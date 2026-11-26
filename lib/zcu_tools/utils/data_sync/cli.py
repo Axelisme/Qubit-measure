@@ -14,17 +14,17 @@ from pathlib import Path
 from zcu_tools.utils import atomic_replace
 
 from . import rclone, setup
-from .binding import bind_checkout, inspect_binding
+from .binding import BindingInspection, bind_checkout, inspect_binding
 from .discovery import list_sources
 from .settings import (
+    STATE_DIR,
+    TRANSFER_FILTERS,
     SyncSettings,
     load_settings,
     local_scope,
     physical_labdata,
     save_settings,
 )
-
-_EXCLUSIONS = ("- .data-sync", "- .data-sync/**", "- *.lock", "- *.lock/**")
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -171,7 +171,7 @@ def _transfer(
 ) -> int:
     local = str(local_scope(checkout, selection.labdata, args.prefix))
     remote = selection.remote_path(args.prefix)
-    runtime_cache = cache_dir / ".data-sync" / "runtime"
+    runtime_cache = cache_dir / STATE_DIR / "runtime"
     options = [
         "--cache-dir",
         str(runtime_cache),
@@ -183,11 +183,13 @@ def _transfer(
     ]
     source, target = local, remote
     if args.action == "bisync":
-        options += _bisync_options(args, runtime_cache / "bisync", local, remote)
+        options += _prepare_bisync_options(
+            args, runtime_cache / "bisync", local, remote
+        )
     else:
         if args.direction == "pull":
             source, target = remote, local
-        for rule in _EXCLUSIONS:
+        for rule in TRANSFER_FILTERS:
             options += ["--filter", rule]
     if args.dry_run:
         options.append("--dry-run")
@@ -204,7 +206,7 @@ def _transfer(
     ).returncode
 
 
-def _bisync_options(
+def _prepare_bisync_options(
     args: argparse.Namespace, workdir: Path, local: str, remote: str
 ) -> list[str]:
     # rclone stores the filter checksum beside the filter file. Give each pair
@@ -212,10 +214,13 @@ def _bisync_options(
     pair_id = hashlib.sha256(f"{local}\0{remote}".encode("utf-8")).hexdigest()
     filters_dir = workdir / "filters"
     filters_dir.mkdir(parents=True, exist_ok=True)
-    filters = filters_dir / f"{pair_id}.rules"
+    # Grep for the fixed bisync-filters- prefix to find these cached files.
+    filters = filters_dir / f"bisync-filters-{pair_id}.rules"
     with tempfile.TemporaryDirectory(dir=filters_dir) as staging:
         staged = Path(staging) / "filters.rules"
-        staged.write_text("\n".join(_EXCLUSIONS) + "\n", encoding="utf-8", newline="\n")
+        staged.write_text(
+            "\n".join(TRANSFER_FILTERS) + "\n", encoding="utf-8", newline="\n"
+        )
         atomic_replace(staged, filters)
     options = ["--workdir", str(workdir), "--filters-file", str(filters)]
     if args.resync:
@@ -233,11 +238,14 @@ def _print_roots(selection: SyncSettings) -> None:
 def _status(
     selection: SyncSettings | None, checkout: Path, *, has_account: bool, as_json: bool
 ) -> int:
-    prefix, issues = (
+    binding = (
         inspect_binding(checkout, selection.labdata)
         if selection is not None
-        else (None, ["Set the LabData root before checking checkout links."])
+        else BindingInspection(
+            None, ["Set the LabData root before checking checkout links."]
+        )
     )
+    prefix = binding.prefix
     configured = selection is not None and has_account
     if as_json:
         print(
@@ -245,7 +253,7 @@ def _status(
                 {
                     "configured": configured,
                     "bound": prefix is not None,
-                    "binding_errors": issues,
+                    "binding_errors": binding.issues,
                     "remote_root": selection.remote_root if selection else None,
                     "prefix": prefix,
                     "labdata": str(selection.labdata) if selection else None,
@@ -259,13 +267,20 @@ def _status(
             _print_roots(selection)
         if not configured:
             print("Not configured. Run 'sync_data.py setup' first.")
-        print(f"Checkout links: {prefix}" if prefix is not None else "\n".join(issues))
+        print(
+            f"Checkout links: {prefix}"
+            if prefix is not None
+            else "\n".join(binding.issues)
+        )
     return 0 if configured else 1
 
 
 def _run_setup(
     checkout: Path, config_dir: Path, cache_dir: Path, args: argparse.Namespace
 ) -> int:
+    labdata = Path(args.labdata).expanduser() if args.labdata is not None else None
+    if labdata is not None:
+        physical_labdata(checkout, labdata)
     config_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
     remote_root = setup.select_remote_root(
         rclone.prepare_rclone(cache_dir),
@@ -273,8 +288,8 @@ def _run_setup(
         cache_dir,
         no_browser=args.no_browser,
     )
-    selection = _confirm_settings(checkout, remote_root, args.labdata)
-    settings_dir = checkout / ".data-sync"
+    selection = _confirm_settings(checkout, remote_root, labdata)
+    settings_dir = checkout / STATE_DIR
     settings_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
     save_settings(settings_dir, selection)
     print(
@@ -284,16 +299,16 @@ def _run_setup(
 
 
 def _confirm_settings(
-    checkout: Path, remote_root: str, path: str | None
+    checkout: Path, remote_root: str, labdata: Path | None
 ) -> SyncSettings:
     try:
-        if path is None:
+        if labdata is None:
             remote, _, folder = remote_root.partition(":")
             default = Path.home() / (folder.rsplit("/", 1)[-1] or remote)
             path = input(f"Existing local LabData root [{default}]: ") or str(default)
-        selection = SyncSettings(
-            remote_root, physical_labdata(checkout, Path(path).expanduser())
-        )
+            labdata = Path(path).expanduser()
+        # The filesystem may have changed while the remote picker was open.
+        selection = SyncSettings(remote_root, physical_labdata(checkout, labdata))
         _print_roots(selection)
         input("Verify these roots, then press Enter to save (Ctrl+C cancels): ")
     except EOFError as exc:
@@ -306,7 +321,7 @@ def _run(args: argparse.Namespace, checkout: Path) -> int:
     cache_dir = args.cache_dir.expanduser().resolve()
     if args.action == "setup":
         return _run_setup(checkout, config_dir, cache_dir, args)
-    selection = load_settings(checkout / ".data-sync")
+    selection = load_settings(checkout / STATE_DIR)
     account = config_dir / "rclone.conf"
     if args.action == "status":
         return _status(

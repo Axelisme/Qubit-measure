@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import os.path
+import stat
+import sys
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -11,6 +13,13 @@ from pathlib import Path
 from zcu_tools.utils import atomic_replace
 
 DATA_DIRS = ("result", "Database")
+STATE_DIR = ".data-sync"
+_LOCK_SUFFIX = ".lock"
+TRANSFER_FILTERS = tuple(
+    f"- {pattern}{suffix}"
+    for pattern in (STATE_DIR, f"*{_LOCK_SUFFIX}")
+    for suffix in ("", "/**")
+)
 _DATA_DIRS_FOLDED = frozenset(name.casefold() for name in DATA_DIRS)
 
 
@@ -52,11 +61,16 @@ def validate_remote_root(value: str) -> str:
     return name + ":" + folder.rstrip("/")
 
 
+def validate_relative_prefix(value: str) -> str:
+    """Return a slash-separated directory suffix or raise ValueError on unsafe syntax."""
+    if not all(map(_is_folder_name, value.split("/"))):
+        raise ValueError(f"Invalid prefix: {value!r}; use a relative directory.")
+    return value
+
+
 def validate_prefix(value: str) -> str:
-    """Return a safe slash-separated prefix or raise ValueError for an invalid one."""
-    if any(
-        not _is_folder_name(part) or _protected_name(part) for part in value.split("/")
-    ):
+    """Return a relative suffix or raise ValueError on unsafe or protected components."""
+    if any(map(_protected_name, validate_relative_prefix(value).split("/"))):
         raise ValueError(
             f"Invalid prefix: {value!r}; use an unprotected relative directory."
         )
@@ -65,22 +79,36 @@ def validate_prefix(value: str) -> str:
 
 def _protected_name(name: str) -> bool:
     folded = name.casefold()
-    return folded == ".data-sync" or folded.endswith(".lock")
+    return folded == STATE_DIR or folded.endswith(_LOCK_SUFFIX)
 
 
 def physical_labdata(checkout: Path, root: Path) -> Path:
     """Return the physical path to an existing LabData directory.
 
     Raise if the path is unavailable or overlaps the checkout itself, its
-    ancestors, or the checkout's data and state locations.
+    ancestors, its state, or its data locations (including their link targets).
     """
-    physical = root.resolve()
-    if not physical.is_dir():
-        raise ValueError(f"LabData root must be an existing directory: {root}")
-    reserved = [checkout / name for name in (*DATA_DIRS, ".data-sync")]
-    if _within_tree(checkout, physical) or any(
-        root.absolute().is_relative_to(location) or _within_tree(physical, location)
-        for location in reserved
+    return _validate_labdata(checkout, root, for_setup=True)
+
+
+def _validate_labdata(checkout: Path, root: Path, *, for_setup: bool) -> Path:
+    physical = _existing_directory(root)
+    data_locations = [checkout / name for name in DATA_DIRS]
+    state = checkout / STATE_DIR
+    if (
+        _within_tree(checkout, physical)
+        or _within_tree(physical, state)
+        or any(
+            _within_tree(physical, location, follow_symlinks=for_setup)
+            for location in data_locations
+        )
+        or (
+            for_setup
+            and any(
+                root.absolute().is_relative_to(location)
+                for location in (*data_locations, state)
+            )
+        )
     ):
         raise ValueError(
             f"LabData root overlaps checkout, its data or its state: {root}"
@@ -88,12 +116,22 @@ def physical_labdata(checkout: Path, root: Path) -> Path:
     return physical
 
 
-def _within_tree(path: Path, tree: Path) -> bool:
-    # Compare physical directories, including alternate casing on macOS.
+def _existing_directory(root: Path) -> Path:
     try:
-        identity = tree.stat()
-    except OSError:
-        # A missing, broken, or inaccessible checkout link is not a precondition.
+        physical = root.resolve(strict=True)
+        mode = physical.stat().st_mode
+    except (FileNotFoundError, NotADirectoryError) as exc:
+        raise ValueError(f"LabData root must be an existing directory: {root}") from exc
+    if not stat.S_ISDIR(mode):
+        raise ValueError(f"LabData root must be an existing directory: {root}")
+    return physical
+
+
+def _within_tree(path: Path, tree: Path, *, follow_symlinks: bool = True) -> bool:
+    # Compare filesystem identities, including alternate casing on macOS.
+    try:
+        identity = tree.stat(follow_symlinks=follow_symlinks)
+    except FileNotFoundError:
         return False
     return any(
         os.path.samestat(identity, ancestor.stat())
@@ -104,22 +142,44 @@ def _within_tree(path: Path, tree: Path) -> bool:
 def local_scope(checkout: Path, labdata: Path, prefix: str | None) -> Path:
     """Select the saved physical LabData root or a relative subdirectory.
 
+    Check physical checkout data locations but not the targets of its data links.
     Raise for an unavailable or moved root, an unsafe prefix, or an existing
-    prefix component that is not a physical directory.
+    prefix component known not to be a physical directory. Leave missing or
+    inaccessible prefixes to the caller; rclone can create a missing destination.
     """
-    root = physical_labdata(checkout, labdata)
+    root = _validate_labdata(checkout, labdata, for_setup=False)
     if root != labdata:
         raise ValueError(f"LabData root is no longer physical: {labdata}")
     if prefix is None:
         return root
-    scope = root
-    for part in validate_prefix(prefix).split("/"):
-        scope /= part
-        if scope.is_symlink() or scope.is_junction():
-            raise ValueError(f"LabData prefix contains a link: {scope}")
-        if scope.exists() and not scope.is_dir():
-            raise ValueError(f"LabData prefix is not a directory: {scope}")
-    return scope
+    prefix = validate_prefix(prefix)
+    component = root
+    for part in prefix.split("/"):
+        component /= part
+        try:
+            entry = component.lstat()
+        except OSError:
+            # Let rclone handle missing or uninspectable paths, not an empty tree.
+            break
+        if is_link_entry(entry):
+            raise ValueError(f"LabData prefix contains a link: {component}")
+        if not stat.S_ISDIR(entry.st_mode):
+            raise ValueError(f"LabData prefix is not a directory: {component}")
+        try:
+            canonical = component.resolve(strict=True)
+        except OSError:
+            continue  # The directory is real, but its canonical name is unavailable.
+        if _protected_name(canonical.name):
+            raise ValueError(f"Invalid prefix: {component} names protected {canonical}")
+    return root / prefix
+
+
+def is_link_entry(entry: os.stat_result) -> bool:
+    """Identify a symlink or Windows junction from its non-following stat."""
+    return stat.S_ISLNK(entry.st_mode) or (
+        sys.platform == "win32"
+        and entry.st_reparse_tag == stat.IO_REPARSE_TAG_MOUNT_POINT
+    )
 
 
 def _is_folder_name(value: str) -> bool:

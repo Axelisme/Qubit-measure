@@ -1,5 +1,7 @@
 import io
 import json
+import os
+import shutil
 import sys
 from pathlib import Path
 
@@ -128,6 +130,76 @@ def test_link_reports_conflict_without_creating_other_link_or_overwriting_settin
     assert settings.read_bytes() == saved
 
 
+def test_status_explains_broken_and_non_directory_links(
+    checkout: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _configure(checkout, monkeypatch)
+    labdata = checkout.parent / "Labdata"
+    missing = labdata / "missing" / "result"
+    file = labdata / "not-a-directory"
+    file.touch()
+    symlink_or_skip(checkout / "result", missing, target_is_directory=True)
+    symlink_or_skip(checkout / "Database", file)
+    capsys.readouterr()
+
+    assert _run(checkout, "status", "--json") == 0
+    status = json.loads(capsys.readouterr().out)
+    assert status["configured"] and not status["bound"] and status["prefix"] is None
+    errors = "\n".join(status["binding_errors"])
+    assert str(checkout / "result") in errors and "broken link" in errors
+    assert str(checkout / "Database") in errors and "non-directory target" in errors
+
+
+def test_status_reports_link_inspection_error_without_losing_configuration(
+    checkout: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _configure(checkout, monkeypatch)
+    link = checkout / "result"
+    original_lstat = Path.lstat
+
+    def inaccessible(path: Path) -> os.stat_result:
+        if path == link:
+            raise PermissionError("link metadata denied")
+        return original_lstat(path)
+
+    # Inject a filesystem inspection failure without requiring per-file ACLs.
+    monkeypatch.setattr(Path, "lstat", inaccessible)
+    capsys.readouterr()
+
+    assert _run(checkout, "status", "--json") == 0
+    status = json.loads(capsys.readouterr().out)
+    assert status["configured"] and not status["bound"]
+    errors = "\n".join(status["binding_errors"])
+    assert str(link) in errors and "link metadata denied" in errors
+
+
+def test_status_accepts_filesystem_case_aliases_for_both_data_links(
+    checkout: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _configure(checkout, monkeypatch)
+    root = (checkout.parent / "Labdata" / "alice").resolve()
+    aliases = {root / "result": root / "RESULT", root / "Database": root / "DATABASE"}
+    for expected, actual in aliases.items():
+        actual.mkdir(parents=True)
+        symlink_or_skip(checkout / expected.name, actual, target_is_directory=True)
+    if not (root / "result").exists():
+        real_stat = Path.stat
+
+        def stat_case_alias(
+            path: Path, *, follow_symlinks: bool = True
+        ) -> os.stat_result:
+            return real_stat(aliases.get(path, path), follow_symlinks=follow_symlinks)
+
+        # Model case-insensitive lookup on filesystems that distinguish case.
+        monkeypatch.setattr(Path, "stat", stat_case_alias)
+    capsys.readouterr()
+
+    assert _run(checkout, "status", "--json") == 0
+    status = json.loads(capsys.readouterr().out)
+    assert status["configured"] and status["bound"] and status["prefix"] == "alice"
+    assert not status["binding_errors"]
+
+
 def test_link_lists_both_conflicts(
     checkout: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -202,12 +274,57 @@ def test_setup_refuses_unsafe_or_missing_root(
         )
     if labdata == ".data-sync":
         (checkout / labdata).mkdir()
-    monkeypatch.setattr(sys, "stdin", io.StringIO("\n"))
+
+    # An invalid explicit root must be rejected before any download or GUI.
+    def unexpected_setup(*args: object, **kwargs: object) -> None:
+        pytest.fail("entered external setup for an invalid explicit root")
+
+    monkeypatch.setattr(rclone, "prepare_rclone", unexpected_setup)
+    monkeypatch.setattr(setup, "select_remote_root", unexpected_setup)
+    (checkout.parent / "account" / "rclone.conf").unlink()
+    (checkout.parent / "account").rmdir()
 
     assert _run(checkout, "setup", "--labdata", labdata) == 1
+    assert not (checkout.parent / "account").exists()
     expected = "existing directory" if labdata == "../missing" else "overlaps checkout"
     assert expected in capsys.readouterr().err
     assert not (checkout / ".data-sync" / "sync.json").exists()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX reports ELOOP for stat")
+def test_setup_surfaces_io_failure_inspecting_checkout_overlap(
+    checkout: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = checkout.parent / "Labdata"
+    root.mkdir()
+    link = checkout / "result"
+    symlink_or_skip(link, link, target_is_directory=True)
+    monkeypatch.setattr(sys, "stdin", io.StringIO("\n"))
+
+    assert _run(checkout, "setup", "--labdata", str(root)) == 1
+    assert str(link) in capsys.readouterr().err
+    assert not (checkout / ".data-sync" / "sync.json").exists()
+
+
+@pytest.mark.parametrize("reserved", ["result", "Database", ".data-sync"])
+def test_transfer_refuses_root_in_actual_checkout_storage(
+    reserved: str,
+    checkout: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    other_checkout = checkout.parent / "other"
+    root = other_checkout / reserved / "data"
+    root.mkdir(parents=True)
+    monkeypatch.setattr(sys, "stdin", io.StringIO("\n"))
+    assert _run(checkout, "setup", "--labdata", str(root)) == 0
+    # Reusing another checkout's settings must not bypass runtime protection.
+    shutil.copytree(
+        checkout / ".data-sync", other_checkout / ".data-sync", dirs_exist_ok=True
+    )
+
+    assert _run(other_checkout, "copy", "push") == 1
+    assert "overlaps checkout" in capsys.readouterr().err
 
 
 def test_legacy_settings_require_explicit_setup(

@@ -7,9 +7,9 @@
 `scripts/sync_data.py` 把 checkout 交給 `cli.main(argv, checkout=...)`。套件不從安裝位置或 cwd 推導 checkout，也不匯入 scripts。傳輸不解讀資料格式，依 [ADR-0072](../../../../docs/adr/0072-module-boundaries.md#分層) 留在 `utils`。指令與初次操作見[資料同步指南](../../../../docs/data-sync.md)。
 
 - `cli` 選擇根或同名 prefix，把 `bisync`、`copy`、`sync` 各交給同名的 rclone 命令。單向命令按 `push` 或 `pull` 排列來源與目的地。傳輸不以 checkout 的綁定選範圍，也不要求連結有效。
-- `settings` 保存 checkout 的 `.data-sync/sync.json`，只存本機 LabData 根與雲端根。舊版需重跑 setup。執行傳輸時檢查本機實體根與 prefix，以免選到 checkout 的實體資料、狀態或連結後的目錄。
+- `settings` 保存 checkout 的 `.data-sync/sync.json`，只存本機 LabData 根與雲端根。舊版需重跑 setup。傳輸查核實體根、checkout 的資料與狀態目錄，但不跟隨 checkout 資料連結。指定的本機 prefix 不能經過連結，也不能用別名進入排除目錄。
 - `setup` 使用官方 GUI 授權並驗證選定的雲端根。保存根設定不建立 checkout 資料連結。 `binding` 另做 `link` 與本機狀態檢查，使用 Windows junction 或目錄符號連結，不覆寫現有資料。
-- `discovery` 從雲端列舉直接含 `result/` 或 `Database/` 的 GUI 專案來源，不參與選擇傳輸範圍。
+- `discovery` 從雲端列舉直接含 `result/` 或 `Database/` 的 GUI 專案來源。列舉檢查來源的路徑語法，不套用傳輸排除規則。
 - `rclone` 驗證固定版工具，啟動並清理 GUI 和 CLI 程序。使用者層的 `rclone.conf` 與快取沿用 `qubit-measure/result-transfer` 路徑。
 
 ## 傳輸契約

@@ -59,12 +59,12 @@ def test_native_sync_previews_then_mirrors_without_changing_excluded_paths(
         target.joinpath(*prefix),
     )
     write_file(selected_source, "payload.txt", b"from source")
-    write_file(selected_source, ".data-sync/state.json", b"private")
-    write_file(selected_source, "nested/busy.lock/payload.txt", b"locked directory")
-    write_file(selected_source, "nested/other.lock", b"lock")
+    write_file(selected_source, ".DATA-Sync/state.json", b"private")
+    write_file(selected_source, "nested/busy.LoCK/payload.txt", b"locked directory")
+    write_file(selected_source, "nested/other.LOCK", b"lock")
     (selected_source / "empty").mkdir()
     destination_only = write_file(selected_target, "remove.txt", b"only on target")
-    protected = write_file(selected_target, "nested/.data-sync/state.json", b"keep")
+    protected = write_file(selected_target, "nested/.DATA-SYNC/state.json", b"keep")
     outside = write_file(target, "elsewhere/keep.txt", b"outside named prefix")
     broken = checkout / "Database"
     symlink_or_skip(broken, checkout.parent / "absent", target_is_directory=True)
@@ -76,9 +76,9 @@ def test_native_sync_previews_then_mirrors_without_changing_excluded_paths(
     assert invoke(checkout, "sync", direction, *prefix) == 0
     assert received.read_bytes() == b"from source"
     assert not destination_only.exists()
-    assert not (selected_target / ".data-sync/state.json").exists()
-    assert not (selected_target / "nested/busy.lock/payload.txt").exists()
-    assert not (selected_target / "nested/other.lock").exists()
+    assert not (selected_target / ".DATA-Sync/state.json").exists()
+    assert not (selected_target / "nested/busy.LoCK/payload.txt").exists()
+    assert not (selected_target / "nested/other.LOCK").exists()
     assert not (selected_target / "empty").exists()
     assert protected.read_bytes() == b"keep"
     assert outside.exists() == bool(prefix)
@@ -119,8 +119,8 @@ def test_bisync_initializes_then_tracks_changes_in_both_directions(
     write_file(left, "local.txt", b"local only")
     remove_left = write_file(left, "remove.txt", b"will be deleted")
     write_file(right, "cloud.txt", b"cloud only")
-    write_file(right, "nested/.data-sync/state.json", b"do not download")
-    write_file(left, "nested/item.lock", b"do not upload")
+    write_file(right, "nested/.DATA-sync/state.json", b"do not download")
+    write_file(left, "nested/item.LOCK", b"do not upload")
     write_file(local, "sibling.txt", b"outside named scope")
     if not prefix:
         write_file(local, "alpha/item.txt", b"also visible in the nested scope")
@@ -137,8 +137,8 @@ def test_bisync_initializes_then_tracks_changes_in_both_directions(
     assert (right / "local.txt").read_bytes() == b"local only"
     assert (right / "remove.txt").read_bytes() == b"will be deleted"
     assert (cloud / "sibling.txt").exists() == (not prefix)
-    assert not (left / "nested/.data-sync/state.json").exists()
-    assert not (right / "nested/item.lock").exists()
+    assert not (left / "nested/.DATA-sync/state.json").exists()
+    assert not (right / "nested/item.LOCK").exists()
 
     # No initialization flag on later runs: the same path pair uses its native history.
     remove_left.unlink()
@@ -211,6 +211,49 @@ def test_copy_rejects_prefixes_that_could_bypass_scope_or_filters(
     assert not any(cloud.iterdir())
 
 
+def test_copy_rejects_an_alias_for_a_protected_prefix_component(
+    local_pair: tuple[Path, Path, Path],
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    checkout, local, cloud = local_pair
+    alias = local.resolve() / "BUSYAP~1"
+    write_file(alias, "child/keep.txt", b"must not send")
+    real_resolve = Path.resolve
+
+    def resolve_alias(path: Path, strict: bool = False) -> Path:
+        if path == alias:
+            return alias.with_name("Busy apparatus.LOCK")
+        return real_resolve(path, strict=strict)
+
+    # Model a filesystem returning an NTFS long name without requiring 8.3
+    # aliases to be enabled on the test volume. Keep the CLI and rclone real.
+    monkeypatch.setattr(Path, "resolve", resolve_alias)
+    assert invoke(checkout, "copy", "push", "BUSYAP~1/child") == 1
+    assert "Busy apparatus.LOCK" in capsys.readouterr().err
+    assert not any(cloud.iterdir())
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Requires POSIX directory mode bits")
+def test_sync_defers_inaccessible_prefix_to_rclone_without_deleting(
+    local_pair: tuple[Path, Path, Path], capfd: pytest.CaptureFixture[str]
+) -> None:
+    checkout, local, cloud = local_pair
+    source = write_file(local, "restricted/run/measurement.txt", b"inaccessible data")
+    keep = write_file(cloud, "restricted/run/keep.txt", b"stay on cloud")
+    restricted = local / "restricted"
+    restricted.chmod(0o000)
+    try:
+        if os.access(source, os.F_OK):
+            pytest.skip("Process can traverse directories without mode permissions")
+        # The pinned local backend reports an unsearchable path as not found.
+        assert invoke(checkout, "sync", "push", "restricted/run") == 3
+    finally:
+        restricted.chmod(0o700)
+    assert "Failed to sync" in capfd.readouterr().err
+    assert keep.read_bytes() == b"stay on cloud"
+
+
 def test_copy_rejects_a_local_file_as_prefix(
     local_pair: tuple[Path, Path, Path], capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -220,6 +263,17 @@ def test_copy_rejects_a_local_file_as_prefix(
     assert invoke(checkout, "copy", "push", "not-a-directory") == 1
     assert "prefix is not a directory" in capsys.readouterr().err
     assert not any(cloud.iterdir())
+
+
+def test_copy_ignores_a_checkout_link_misdirected_to_the_saved_root(
+    local_pair: tuple[Path, Path, Path],
+) -> None:
+    checkout, local, cloud = local_pair
+    symlink_or_skip(checkout / "result", local, target_is_directory=True)
+    write_file(local, "sample/keep.txt", b"from LabData")
+
+    assert invoke(checkout, "copy", "push", "sample") == 0
+    assert (cloud / "sample/keep.txt").read_bytes() == b"from LabData"
 
 
 def test_sync_does_not_treat_a_missing_configured_local_root_as_empty(
@@ -240,9 +294,20 @@ def test_sources_lists_gui_projects_without_needing_a_local_root(
     checkout, local, cloud = local_pair
     write_file(cloud, "alpha/result/notes.txt", b"a project")
     write_file(cloud, "beta/Database/notes.txt", b"another project")
+    write_file(cloud, ".data-sync/result/notes.txt", b"a GUI-only source")
+    write_file(
+        cloud, "session.LOCK/run/Database/notes.txt", b"a GUI-only nested source"
+    )
     write_file(cloud, "notes/items.txt", b"not a GUI project")
     local.rmdir()
     capsys.readouterr()
 
     assert invoke(checkout, "sources") == 0
-    assert capsys.readouterr().out.splitlines() == ["alpha", "beta"]
+    output = capsys.readouterr()
+    assert output.out.splitlines() == [
+        ".data-sync",
+        "alpha",
+        "beta",
+        "session.LOCK/run",
+    ]
+    assert "Invalid prefix" not in output.err

@@ -13,7 +13,7 @@ mkdir -p ../QubitData
 uv run --directory . --no-sync -- python scripts/sync_data.py setup --labdata ../QubitData
 ```
 
-1. 首次啟動會下載並驗證固定版 rclone，再開啟官方 Web GUI。`setup --no-browser` 只印網址。網址含本機登入憑證，不要分享。
+1. 若指定的本機根不是既存目錄，或與下述 checkout 保護路徑重疊，`setup` 會在開啟 GUI 前報錯。首次啟動會下載並驗證固定版 rclone，再開啟官方 Web GUI。`setup --no-browser` 只印網址。網址含本機登入憑證，不要分享。
 2. 在 **Remotes → Add New Remote** 選雲端服務並完成授權。已有 rclone remote 可直接重用。Google Drive 的共用 OAuth client 有 2026 年停用警告。若無法授權，請用[自有 client](https://rclone.org/drive/#making-your-own-client-id)。只需下載的帳號可設定 `drive.readonly`。
 3. 在 **Explorer** 進入要作為雲端資料根的目錄，例如 `lab-drive:QubitData`，按 **Refresh**。回終端機核對印出的路徑，按 Enter 確認。
 4. 未給 `--labdata` 時，終端機會提示本機根。預設是家目錄下的雲端資料根同名目錄。若選的是整個 remote，則預設以 remote 名稱命名。相對路徑以命令執行時的工作目錄為準。
@@ -25,15 +25,15 @@ uv run --directory . --no-sync -- python scripts/sync_data.py setup --labdata ..
 
 `.data-sync/sync.json` 存在 checkout 下，只保存兩端位置。舊版設定需重跑 `setup`，不必重建已正確的連結，也不搬移既有資料。`rclone.conf` 在使用者層級共用，重跑 setup 可重用它。它含帳號憑證，不要提交或分享。
 
-`status --json` 分開回報 `configured` 和 `bound`。`configured` 表示已保存根設定且有本機 `rclone.conf`，不代表雲端連線或授權可用。`bound` 表示 checkout 的兩個資料目錄都連到同一個本機 LabData prefix。命令不連雲端；只要 `configured` 為真就回傳 0。
+`status --json` 分開回報 `configured` 和 `bound`。`configured` 表示已保存根設定且有本機 `rclone.conf`，不代表雲端連線或授權可用。`bound` 表示 checkout 的兩個資料目錄都連到同一個本機 LabData prefix。`binding_errors` 列出缺失或失效的連結路徑與原因。命令不連雲端；只要 `configured` 為真就回傳 0。
 
 ## 選擇傳輸範圍
 
 不帶 prefix 時，命令操作兩端設定根下所有未排除的檔案。指定一個相對子目錄，就在兩端根加上同樣的 suffix。例如 `copy pull alice/pc1/sim` 從 `lab-drive:QubitData/alice/pc1/sim` 複製到 `../QubitData/alice/pc1/sim`。命令不使用 checkout 連結來選範圍，也不要求子目錄內有 `result/` 或 `Database/`。
 
-Prefix 用 `/` 分隔，不能含空段、`.`、`..` 或反斜線。本機 prefix 不能經過 symlink 或 junction。傳輸不跟隨或複製本機連結，也不額外建立空目錄。`.data-sync` 和 `*.lock` 以及它們下面的內容都排除，不分大小寫。不能直接指定這些目錄來繞過排除。普通備份仍是資料。若不想傳 `alice/pc1/sim-backup/`，把備份放在 LabData 外，或只選 `alice/pc1/sim`。
+Prefix 用 `/` 分隔，不能含空段、`.`、`..` 或反斜線。本機 prefix 不能經過 symlink 或 junction。傳輸不跟隨或複製本機連結，也不額外建立空目錄。`.data-sync` 和 `*.lock` 以及它們下面的內容都排除，不分大小寫。不能指定這些目錄或它們的別名（例如 Windows 短檔名）來繞過排除。普通備份仍是資料。若不想傳 `alice/pc1/sim-backup/`，把備份放在 LabData 外，或只選 `alice/pc1/sim`。
 
-本機設定根必須存在。雲端根或選定的 prefix 不存在時，rclone 按原生命令處理，例如 `copy` 和 `sync` 能建立不存在的目的地。工具不先探測雲端，也不把盤點失敗視為空樹。傳輸命令回傳 rclone 的退出碼；非零時先檢查兩端與錯誤訊息。
+本機設定根必須存在。雲端根或選定的 prefix 不存在或無法存取時，rclone 按原生命令處理，例如 `copy` 和 `sync` 能建立不存在的目的地。工具不先探測雲端，也不把盤點失敗視為空樹。傳輸命令回傳 rclone 的退出碼；非零時先檢查兩端與錯誤訊息。
 
 ## 單向複製與鏡像
 
