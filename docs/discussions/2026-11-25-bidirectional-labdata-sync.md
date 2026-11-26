@@ -1,7 +1,7 @@
 ---
 date: 2026-11-25
-status: active
-superseded_by: null
+status: superseded
+superseded_by: 2026-11-27-native-rclone-labdata.md
 related:
   - docs/discussions/2026-11-25-multi-machine-data-sync.md
   - docs/data-sync.md
@@ -17,7 +17,7 @@ basis:
 
 兩台電腦選同一個 prefix 和雲端根，各自把 checkout 的 `result/` 和 `Database/` 連到實體 Labdata。`push`、`pull` 和 `sync` 共用這對路徑。仍保留單向推拉，讓操作者能明確選擇覆寫方向。
 
-雙向同步在動資料前列出全份計畫。沒有基準時，依檔案的修改時間取較新的一份。同時間需要內容證據。有基準後，依兩端各自相對上次確認一致時的變化選方向。無法裁定或遇到單邊刪除時，不開始該 prefix 的傳輸。操作方式寫在[資料同步指南](../data-sync.md#兩台電腦輪流接手)，驗證與失敗語意寫在[同步模組契約](../../lib/zcu_tools/utils/data_sync/README.md#雙向計畫)。
+雙向同步在動資料前列出全份計畫。沒有基準時，依檔案的修改時間取較新的一份。同時間需要內容證據。有基準後，依兩端各自相對上次確認一致時的變化選方向。無法裁定或遇到單邊刪除時，不開始該 prefix 的傳輸。當時的操作與失敗語意見[後記](#後記)的舊版契約。
 
 ## 問題
 
@@ -45,4 +45,8 @@ basis:
 
 ## 2026-11-26 後記
 
-落地前審查發現，不分大小寫的目的端可能把兩個計畫路徑寫到同一位置。使用者選擇在計畫階段攔下這類衝突，列出原名，不採自動改名或留待複製後驗證。依目的端回報判斷，以免一併擋下能區分大小寫的目的端。現行規則見[同步模組契約](../../lib/zcu_tools/utils/data_sync/README.md#雙向計畫)。
+落地前審查發現，不分大小寫的目的端可能把兩個計畫路徑寫到同一位置。使用者選擇在計畫階段攔下這類衝突，列出原名，不採自動改名或留待複製後驗證。依目的端回報判斷，以免一併擋下能區分大小寫的目的端。
+
+## 後記
+
+2026-11-27 改用 [rclone 原生命令](2026-11-27-native-rclone-labdata.md)。本文記錄的 Python 判斷與基準已退役。舊版契約可用 `git show 7a58bcea3:lib/zcu_tools/utils/data_sync/README.md` 查閱。

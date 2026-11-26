@@ -1,7 +1,7 @@
 ---
 date: 2026-11-25
-status: active
-superseded_by: null
+status: superseded
+superseded_by: 2026-11-27-native-rclone-labdata.md
 related: []
 basis:
   repo: 97a062904dcb156ef8daba6228a55adf9e6b8fa3

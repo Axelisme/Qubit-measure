@@ -1,4 +1,4 @@
-"""Synchronize this checkout's result and Database trees."""
+"""Transfer configured LabData trees with rclone, optionally within one prefix."""
 
 from pathlib import Path
 

@@ -1,1 +1,1 @@
-"""Copy checkout data trees across named sources with pinned rclone."""
+"""Configure and transfer LabData trees with pinned rclone; manage checkout links."""

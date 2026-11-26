@@ -1,14 +1,16 @@
 import io
 import json
-import subprocess
+import os
+import shutil
 import sys
 from pathlib import Path
 
 import pytest
 from zcu_tools.utils.data_sync import rclone, setup
-from zcu_tools.utils.data_sync.cli import main
 
 from tests._filesystem import symlink_or_skip
+
+from ._support import invoke as _run
 
 
 @pytest.fixture
@@ -24,27 +26,10 @@ def checkout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return path
 
 
-def _run(checkout: Path, *args: str) -> int:
-    return main(
-        [
-            "--config-dir",
-            str(checkout.parent / "account"),
-            "--cache-dir",
-            str(checkout.parent / "cache"),
-            *args,
-        ],
-        checkout=checkout,
-    )
-
-
-def _configure(
-    checkout: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    labdata: str = "../Labdata",
-    prefix: str = "alice/pc1",
-) -> int:
+def _configure(checkout: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (checkout.parent / "Labdata").mkdir(exist_ok=True)
     monkeypatch.setattr(sys, "stdin", io.StringIO("\n"))
-    return _run(checkout, "setup", "--prefix", prefix, "--labdata", labdata)
+    assert _run(checkout, "setup", "--labdata", "../Labdata") == 0
 
 
 def _remove_data_link(link: Path) -> None:
@@ -57,7 +42,7 @@ def _remove_data_link(link: Path) -> None:
 @pytest.mark.parametrize(
     ("labdata", "use_flag"), [("../Labdata & 100%! 資料", True), ("Labdata", False)]
 )
-def test_setup_binds_and_retains_both_data_directories(
+def test_setup_saves_roots_and_link_keeps_existing_data(
     labdata: str,
     use_flag: bool,
     checkout: Path,
@@ -67,20 +52,31 @@ def test_setup_binds_and_retains_both_data_directories(
     root = (checkout / labdata / "alice/pc1").resolve()
     (root / "Database").mkdir(parents=True)
     (root / "Database" / "existing").write_text("keep", encoding="utf-8")
-    args = ["setup", "--prefix", "alice/pc1"]
+    args = ["setup"]
     if use_flag:
         args += ["--labdata", labdata]
     confirmation = "\n" if use_flag else f"{labdata}\n\n"
 
     monkeypatch.setattr(sys, "stdin", io.StringIO(confirmation))
     assert _run(checkout, *args) == 0
-    out = capsys.readouterr().out
-    assert "alice/pc1" in out and "lab:Data/alice/pc1" in out and str(root) in out
+    links = [checkout / "result", checkout / "Database"]
+    assert not any(link.exists(follow_symlinks=False) for link in links)
+    capsys.readouterr()
+    assert _run(checkout, "status", "--json") == 0
+    status = json.loads(capsys.readouterr().out)
+    assert status["configured"] and not status["bound"]
+
+    settings = checkout / ".data-sync" / "sync.json"
+    saved = settings.read_bytes()
+    account = checkout.parent / "account" / "rclone.conf"
+    account.unlink()
+    assert _run(checkout, "link", "alice/pc1") == 0
+    assert settings.read_bytes() == saved
+    account.touch()
     assert (checkout / "Database" / "existing").read_text(encoding="utf-8") == "keep"
     (checkout / "result" / "measurement").write_text("data", encoding="utf-8")
     assert (root / "result" / "measurement").read_text(encoding="utf-8") == "data"
 
-    links = [checkout / "result", checkout / "Database"]
     for link in links:
         assert link.resolve(strict=True) == root / link.name
         if sys.platform == "win32":
@@ -98,18 +94,18 @@ def test_setup_binds_and_retains_both_data_directories(
     assert status["configured"] and status["bound"]
     assert status["prefix"] == "alice/pc1"
     assert status["labdata"] == str(root.parent.parent)
-    assert status["local_root"] == str(root)
-    assert status["remote_data_root"] == "lab:Data/alice/pc1"
+    assert status["remote_root"] == "lab:Data"
 
 
 @pytest.mark.parametrize("occupied", ["file", "directory", "wrong link", "broken link"])
-def test_setup_reports_conflict_without_creating_other_link_or_overwriting_settings(
+def test_link_reports_conflict_without_creating_other_link_or_overwriting_settings(
     occupied: str,
     checkout: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    assert _configure(checkout, monkeypatch) == 0
+    _configure(checkout, monkeypatch)
+    assert _run(checkout, "link", "alice/pc1") == 0
     settings = checkout / ".data-sync" / "sync.json"
     saved = settings.read_bytes()
     result, database = checkout / "result", checkout / "Database"
@@ -125,7 +121,7 @@ def test_setup_reports_conflict_without_creating_other_link_or_overwriting_setti
     conflict_id = database.lstat().st_ino
     capsys.readouterr()
 
-    assert _configure(checkout, monkeypatch, prefix="alice/other") != 0
+    assert _run(checkout, "link", "alice/other") == 1
     error = capsys.readouterr().err
     expected = checkout.parent / "Labdata" / "alice" / "other" / "Database"
     assert str(database) in error and str(expected) in error and occupied in error
@@ -134,21 +130,92 @@ def test_setup_reports_conflict_without_creating_other_link_or_overwriting_setti
     assert settings.read_bytes() == saved
 
 
-def test_setup_lists_both_conflicts_without_saving_settings(
+def test_status_explains_broken_and_non_directory_links(
+    checkout: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _configure(checkout, monkeypatch)
+    labdata = checkout.parent / "Labdata"
+    missing = labdata / "missing" / "result"
+    file = labdata / "not-a-directory"
+    file.touch()
+    symlink_or_skip(checkout / "result", missing, target_is_directory=True)
+    symlink_or_skip(checkout / "Database", file)
+    capsys.readouterr()
+
+    assert _run(checkout, "status", "--json") == 0
+    status = json.loads(capsys.readouterr().out)
+    assert status["configured"] and not status["bound"] and status["prefix"] is None
+    errors = "\n".join(status["binding_errors"])
+    assert str(checkout / "result") in errors and "broken link" in errors
+    assert str(checkout / "Database") in errors and "non-directory target" in errors
+
+
+def test_status_reports_link_inspection_error_without_losing_configuration(
+    checkout: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _configure(checkout, monkeypatch)
+    link = checkout / "result"
+    original_lstat = Path.lstat
+
+    def inaccessible(path: Path) -> os.stat_result:
+        if path == link:
+            raise PermissionError("link metadata denied")
+        return original_lstat(path)
+
+    # Inject a filesystem inspection failure without requiring per-file ACLs.
+    monkeypatch.setattr(Path, "lstat", inaccessible)
+    capsys.readouterr()
+
+    assert _run(checkout, "status", "--json") == 0
+    status = json.loads(capsys.readouterr().out)
+    assert status["configured"] and not status["bound"]
+    errors = "\n".join(status["binding_errors"])
+    assert str(link) in errors and "link metadata denied" in errors
+
+
+def test_status_accepts_filesystem_case_aliases_for_both_data_links(
+    checkout: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _configure(checkout, monkeypatch)
+    root = (checkout.parent / "Labdata" / "alice").resolve()
+    aliases = {root / "result": root / "RESULT", root / "Database": root / "DATABASE"}
+    for expected, actual in aliases.items():
+        actual.mkdir(parents=True)
+        symlink_or_skip(checkout / expected.name, actual, target_is_directory=True)
+    if not (root / "result").exists():
+        real_stat = Path.stat
+
+        def stat_case_alias(
+            path: Path, *, follow_symlinks: bool = True
+        ) -> os.stat_result:
+            return real_stat(aliases.get(path, path), follow_symlinks=follow_symlinks)
+
+        # Model case-insensitive lookup on filesystems that distinguish case.
+        monkeypatch.setattr(Path, "stat", stat_case_alias)
+    capsys.readouterr()
+
+    assert _run(checkout, "status", "--json") == 0
+    status = json.loads(capsys.readouterr().out)
+    assert status["configured"] and status["bound"] and status["prefix"] == "alice"
+    assert not status["binding_errors"]
+
+
+def test_link_lists_both_conflicts(
     checkout: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     (checkout / "result").mkdir()
     (checkout / "Database").write_text("keep", encoding="utf-8")
+    _configure(checkout, monkeypatch)
 
-    assert _configure(checkout, monkeypatch) != 0
+    assert _run(checkout, "link", "alice/pc1") == 1
     error = capsys.readouterr().err
     assert str(checkout / "result") in error and str(checkout / "Database") in error
-    assert not (checkout / ".data-sync" / "sync.json").exists()
+    assert not (checkout.parent / "Labdata/alice").exists()
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Inject a symlink failure on POSIX")
 @pytest.mark.parametrize("leaves_directory", [False, True])
-def test_setup_reports_link_creation_failure_without_saving_settings(
+def test_link_reports_partial_creation_failure(
     leaves_directory: bool,
     checkout: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -169,10 +236,11 @@ def test_setup_reports_link_creation_failure_without_saving_settings(
             link.mkdir()
         raise OSError(original_error)
 
+    _configure(checkout, monkeypatch)
     # The CLI cannot trigger this partial failure on demand; replace the OS effect.
     monkeypatch.setattr(Path, "symlink_to", fail_on_database)
 
-    assert _configure(checkout, monkeypatch) == 1
+    assert _run(checkout, "link", "alice/pc1") == 1
     error = capsys.readouterr().err
     assert original_error in error
     assert ("before retrying" in error) == leaves_directory
@@ -182,71 +250,81 @@ def test_setup_reports_link_creation_failure_without_saving_settings(
     else:
         assert not failed_link.exists(follow_symlinks=False)
     assert (checkout / "result").resolve(strict=True) == root / "result"
-    assert not (checkout / ".data-sync" / "sync.json").exists()
 
 
-@pytest.mark.parametrize("layout", ["under link", "same checkout", "aliased target"])
-def test_setup_rejects_overlapping_link_and_target_paths(
-    layout: str,
+@pytest.mark.parametrize(
+    "labdata",
+    ["result", ".", "..", "../alias", "../linked-data", ".data-sync", "../missing"],
+)
+def test_setup_refuses_unsafe_or_missing_root(
+    labdata: str,
     checkout: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    labdata, prefix = "result", "alice/pc1"
-    if layout == "same checkout":
-        labdata, prefix = "..", checkout.name
-    if layout == "aliased target":
-        labdata = "../Labdata"
-        physical_root = checkout.parent / "Labdata" / prefix
-        physical_root.mkdir(parents=True)
+    if labdata == "../linked-data":
+        target = checkout.parent / "linked-data"
+        target.mkdir()
+        symlink_or_skip(checkout / "result", target, target_is_directory=True)
+    else:
+        (checkout / "result").mkdir()
+    if labdata == "../alias":
         symlink_or_skip(
-            physical_root / "Database", checkout / "result", target_is_directory=True
+            checkout.parent / "alias", checkout / "result", target_is_directory=True
         )
+    if labdata == ".data-sync":
+        (checkout / labdata).mkdir()
 
-    assert _configure(checkout, monkeypatch, labdata, prefix) != 0
-    error = capsys.readouterr().err
-    assert "overlap" in error and str(checkout / "result") in error
-    assert not (checkout / "result").exists(follow_symlinks=False)
-    assert not (checkout / "Database").exists(follow_symlinks=False)
+    # An invalid explicit root must be rejected before any download or GUI.
+    def unexpected_setup(*args: object, **kwargs: object) -> None:
+        pytest.fail("entered external setup for an invalid explicit root")
+
+    monkeypatch.setattr(rclone, "prepare_rclone", unexpected_setup)
+    monkeypatch.setattr(setup, "select_remote_root", unexpected_setup)
+    (checkout.parent / "account" / "rclone.conf").unlink()
+    (checkout.parent / "account").rmdir()
+
+    assert _run(checkout, "setup", "--labdata", labdata) == 1
+    assert not (checkout.parent / "account").exists()
+    expected = "existing directory" if labdata == "../missing" else "overlaps checkout"
+    assert expected in capsys.readouterr().err
     assert not (checkout / ".data-sync" / "sync.json").exists()
 
 
-@pytest.mark.parametrize("transfer", [("push",), ("pull",), ("pull", "alice/pc1")])
-@pytest.mark.parametrize("problem", ["missing", "wrong target"])
-def test_invalid_links_disable_status_and_bound_transfer(
-    transfer: tuple[str, ...],
-    problem: str,
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX reports ELOOP for stat")
+def test_setup_surfaces_io_failure_inspecting_checkout_overlap(
+    checkout: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = checkout.parent / "Labdata"
+    root.mkdir()
+    link = checkout / "result"
+    symlink_or_skip(link, link, target_is_directory=True)
+    monkeypatch.setattr(sys, "stdin", io.StringIO("\n"))
+
+    assert _run(checkout, "setup", "--labdata", str(root)) == 1
+    assert str(link) in capsys.readouterr().err
+    assert not (checkout / ".data-sync" / "sync.json").exists()
+
+
+@pytest.mark.parametrize("reserved", ["result", "Database", ".data-sync"])
+def test_transfer_refuses_root_in_actual_checkout_storage(
+    reserved: str,
     checkout: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    assert _configure(checkout, monkeypatch) == 0
-    _remove_data_link(checkout / "Database")
-    if problem == "wrong target":
-        wrong_target = checkout.parent / "wrong"
-        wrong_target.mkdir()
-        symlink_or_skip(checkout / "Database", wrong_target, target_is_directory=True)
-    capsys.readouterr()
+    other_checkout = checkout.parent / "other"
+    root = other_checkout / reserved / "data"
+    root.mkdir(parents=True)
+    monkeypatch.setattr(sys, "stdin", io.StringIO("\n"))
+    assert _run(checkout, "setup", "--labdata", str(root)) == 0
+    # Reusing another checkout's settings must not bypass runtime protection.
+    shutil.copytree(
+        checkout / ".data-sync", other_checkout / ".data-sync", dirs_exist_ok=True
+    )
 
-    assert _run(checkout, "status", "--json") == 1
-    status = json.loads(capsys.readouterr().out)
-    assert not status["configured"] and not status["bound"]
-    assert str(checkout / "Database") in "\n".join(status["binding_errors"])
-
-    commands: list[list[str]] = []
-
-    def run(
-        _binary: Path, _config: Path, args: list[str]
-    ) -> subprocess.CompletedProcess[str]:
-        commands.append(args)
-        return subprocess.CompletedProcess(args, 0)
-
-    # Record any attempted transfer without starting an external process.
-    monkeypatch.setattr(rclone, "run_cli", run)
-    assert _run(checkout, *transfer, "--dry-run") != 0
-    error = capsys.readouterr().err
-    assert str(checkout / "Database") in error and "setup" in error
-    assert not commands
+    assert _run(other_checkout, "copy", "push") == 1
+    assert "overlaps checkout" in capsys.readouterr().err
 
 
 def test_legacy_settings_require_explicit_setup(
@@ -256,9 +334,9 @@ def test_legacy_settings_require_explicit_setup(
     settings.parent.mkdir()
     legacy = json.dumps(
         {
-            "version": 1,
+            "version": 2,
             "remote_root": "lab:Data",
-            "source": "alice/pc1",
+            "prefix": "alice/pc1",
             "labdata": str(checkout.parent / "Labdata"),
         }
     )
@@ -266,8 +344,8 @@ def test_legacy_settings_require_explicit_setup(
 
     assert _run(checkout, "status", "--json") == 1
     error = capsys.readouterr().err
-    assert "predates checkout binding" in error and "run setup again" in error
+    assert "run setup again" in error
     assert settings.read_text(encoding="utf-8") == legacy
     assert not (checkout / "result").exists()
-    assert _configure(checkout, monkeypatch) == 0
+    _configure(checkout, monkeypatch)
     assert _run(checkout, "status") == 0
