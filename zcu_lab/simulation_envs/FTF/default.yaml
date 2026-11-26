@@ -105,20 +105,22 @@ dc_bias:
 
 drive_lines:
   # Illustrative simulation assumptions, not measured line calibrations.
+  # No direct coupler drive: a CZ tone on the fluxonium charge lines reaches |101>-|111> only
+  # through fluxonium/coupler hybridization (Ding et al., PRX 13, 031035 (2023), Sec. III.2, App. G).
   f1_charge:
     gen_ch: 2
     operator: charge
     # GHz/gain multiplying full charge n, not normalized n01.
     charge_drive_ghz_per_gain:
       f1: { real: 0.1, imag: 0.0 }
-      coupler: { real: 0.01, imag: 0.0 }
+      coupler: { real: 0.0, imag: 0.0 }
       f2: { real: 0.0, imag: 0.0 }
   f2_charge:
     gen_ch: 3
     operator: charge
     charge_drive_ghz_per_gain:
       f1: { real: 0.0, imag: 0.0 }
-      coupler: { real: 0.01, imag: 0.0 }
+      coupler: { real: 0.0, imag: 0.0 }
       f2: { real: 0.1, imag: 0.0 }
 
 # Fast-flux routes are separate from linearized drive_lines operator: flux.
