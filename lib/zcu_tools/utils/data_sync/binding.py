@@ -7,51 +7,58 @@ import sys
 from contextlib import suppress
 from pathlib import Path
 
-from .settings import DATA_DIRS, SyncSettings
+from .settings import DATA_DIRS, validate_prefix
 
 if sys.platform == "win32":
     import _winapi
 
 
-def bind_checkout(checkout: Path, selection: SyncSettings) -> None:
+def bind_checkout(checkout: Path, root: Path) -> None:
     """Create missing data links under checkout, leaving valid links in place.
 
-    Check both link locations and physical targets before creating anything.
+    The absolute root is the selected LabData subdirectory. Check both link
+    locations and physical targets before creating anything.
     Create missing target directories, then verify both links. Raise on an
     invalid binding or filesystem failure. Leave any directories or links
     created before the failure in place; never move data or save settings.
     """
-    issues = _binding_issues(checkout, selection, allow_missing=True)
+    issues = _binding_issues(checkout, root, allow_missing=True)
     if issues:
         raise ValueError("\n".join(issues))
-    root = selection.local_root(selection.prefix)
     for name in DATA_DIRS:
         target = root / name
         target.mkdir(parents=True, exist_ok=True)
         link = checkout / name
         if not link.exists(follow_symlinks=False):
             _create_link(link, target)
-    issues = binding_issues(checkout, selection)
+    issues = _binding_issues(checkout, root, allow_missing=False)
     if issues:
         raise ValueError("\n".join(issues))
 
 
-def binding_issues(checkout: Path, selection: SyncSettings) -> list[str]:
-    """Return diagnostics for invalid checkout links or targets, or an empty list."""
-    return _binding_issues(checkout, selection, allow_missing=False)
+def inspect_binding(checkout: Path, labdata: Path) -> tuple[str | None, list[str]]:
+    """Infer the linked prefix from checkout links within the absolute LabData root.
+
+    Return the prefix and no errors when both links reach the same physical
+    subdirectory; otherwise return no prefix and a diagnostic.
+    """
+    for name in DATA_DIRS:
+        link = checkout / name
+        if not (link.is_symlink() or link.is_junction()):
+            continue
+        try:
+            target = link.resolve(strict=True)
+            if target.name != name:
+                continue
+            prefix = validate_prefix(target.parent.relative_to(labdata).as_posix())
+        except (ValueError, OSError, RuntimeError):
+            continue
+        issues = _binding_issues(checkout, labdata / prefix, allow_missing=False)
+        return (None, issues) if issues else (prefix, [])
+    return None, ["Checkout data links do not point to a LabData subdirectory."]
 
 
-def require_binding(checkout: Path, selection: SyncSettings) -> None:
-    """Raise ValueError unless both checkout data links reach the saved Labdata targets."""
-    issues = binding_issues(checkout, selection)
-    if issues:
-        raise ValueError("\n".join([*issues, "Run 'sync_data.py setup' again."]))
-
-
-def _binding_issues(
-    checkout: Path, selection: SyncSettings, *, allow_missing: bool
-) -> list[str]:
-    root = selection.local_root(selection.prefix)
+def _binding_issues(checkout: Path, root: Path, *, allow_missing: bool) -> list[str]:
     links = [checkout / name for name in DATA_DIRS]
     issues: list[str] = []
     for link in links:

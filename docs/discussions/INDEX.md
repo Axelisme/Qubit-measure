@@ -261,7 +261,8 @@
 - 2026-11-24 [Run 時固定值另存 Native 文件](2026-11-24-run-values-native-document.md)：資料格式。Run 時固定值另存獨立的 `docs/run_values` 文件，由實驗層宣告與編解碼；缺文件等同缺欄。
 
 - 2026-11-25 [多台電腦使用同構資料樹](2026-11-25-multi-machine-data-sync.md)：資料格式。每個來源 prefix 自成 project root，當時的 push 只寫設定的雲端前綴，彙整機分開開啟各來源。
-- 2026-11-25 [以逐檔基準交接 Labdata](2026-11-25-bidirectional-labdata-sync.md)：雙向同步。同一 prefix 共用兩端位置，逐檔計畫先攔下未解衝突，再按方向批量傳輸並核對基準。
+- 2026-11-25 [以逐檔基準交接 Labdata](2026-11-25-bidirectional-labdata-sync.md)：雙向同步。當時的逐檔計畫先攔下未解衝突，再按方向傳輸與核對基準。
+- 2026-11-27 [LabData 用 rclone 原生命令傳輸](2026-11-27-native-rclone-labdata.md)：原生命令。每個動詞採同名 rclone 命令，預設整根，checkout 資料另行連結。
 
 ## 量測策略
 

@@ -1,13 +1,13 @@
 # zcu_tools.utils
 
-**Last updated:** 2026-11-25
+**Last updated:** 2026-11-27
 
 **讀者：** framework-dev。共用 helper、cache 與原子檔案替換機制。
 
 `utils` 放可被 experiment / GUI 共用、且不反向依賴上層 domain 的 helper。
 資料檔格式、讀寫與 streaming 見 `zcu_tools.datafile`。
 
-[`utils.data_sync`](data_sync/README.md) 管理固定版 rclone、桌面設定和多來源資料樹同步。
+[`utils.data_sync`](data_sync/README.md) 管理固定版 rclone、傳輸根設定與 checkout 資料連結。檔案傳輸用 rclone 原生 `bisync`、`copy` 或 `sync`。
 `scripts/sync_data.py` 注入 checkout；套件不從安裝位置推導資料根，也不匯入 scripts。
 
 Package 初始化不載入 QICK。`format_obj` 在 caller 呼叫時才載入 QickParam，保留其

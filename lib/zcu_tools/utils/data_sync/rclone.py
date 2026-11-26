@@ -174,12 +174,14 @@ def run_cli(
     arguments: list[str],
     *,
     capture_output: bool = False,
+    interactive: bool = False,
 ) -> subprocess.CompletedProcess[str]:
-    """Run arguments against config_dir/rclone.conf without interactive prompts.
+    """Run arguments against config_dir/rclone.conf without a password prompt.
 
     The caller supplies a verified binary and CLI arguments without global account
-    flags. Inherit stdout and stderr unless capture_output requests both as UTF-8
-    text. Return the subprocess status, and stop the subprocess if interrupted.
+    flags. Inherit stdin only for native interactive commands. Inherit stdout and
+    stderr unless capture_output requests both as UTF-8 text. Return the subprocess
+    status, and stop the subprocess if interrupted.
     """
     command = [
         str(binary),
@@ -190,7 +192,7 @@ def run_cli(
     ]
     with subprocess.Popen(
         command,
-        stdin=subprocess.DEVNULL,
+        stdin=None if interactive else subprocess.DEVNULL,
         stdout=subprocess.PIPE if capture_output else None,
         stderr=subprocess.PIPE if capture_output else None,
         encoding="utf-8",
@@ -202,33 +204,6 @@ def run_cli(
             )
         finally:
             _stop_process(process)
-
-
-def case_insensitive(binary: Path, config_dir: Path, root: str) -> bool:
-    """Read the reported path-case flag for a local or named remote root.
-
-    Use the verified binary and config_dir/rclone.conf. Do not create the root.
-    Raise RuntimeError if rclone fails or does not return a boolean flag.
-    """
-    result = run_cli(
-        binary, config_dir, ["backend", "features", root], capture_output=True
-    )
-    message = f"Could not determine case sensitivity for {root!r}"
-    if result.returncode:
-        raise RuntimeError(
-            f"{message} (rclone exit {result.returncode}).\n{result.stderr.rstrip()}"
-        )
-    try:
-        report: object = json.loads(result.stdout)
-    except json.JSONDecodeError as exc:
-        raise RuntimeError(f"{message}: invalid rclone features JSON.") from exc
-    features: object = report.get("Features") if isinstance(report, dict) else None
-    flag: object = (
-        features.get("CaseInsensitive") if isinstance(features, dict) else None
-    )
-    if not isinstance(flag, bool):
-        raise RuntimeError(f"{message}: missing boolean Features.CaseInsensitive.")
-    return flag
 
 
 @dataclass(frozen=True)

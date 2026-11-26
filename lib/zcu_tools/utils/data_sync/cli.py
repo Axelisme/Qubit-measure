@@ -1,33 +1,50 @@
-"""Copy result and Database trees between Labdata and the cloud."""
+"""Manage the LabData roots and transfer them with rclone."""
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import subprocess
 import sys
+import tempfile
 import zipfile
-from dataclasses import dataclass
 from pathlib import Path
 
+from zcu_tools.utils import atomic_replace
+
 from . import rclone, setup
-from .baseline import BaselineEntry, BaselineStore, verify_pair
-from .bidirectional import SyncPair, sync_pair
-from .binding import bind_checkout, binding_issues, require_binding
+from .binding import bind_checkout, inspect_binding
 from .discovery import list_sources
-from .inventory import data_filters
 from .settings import (
-    DATA_DIRS,
     SyncSettings,
     load_settings,
+    local_scope,
+    physical_labdata,
     save_settings,
-    validate_prefix,
 )
+
+_EXCLUSIONS = ("- .data-sync", "- .data-sync/**", "- *.lock", "- *.lock/**")
 
 
 def _parser() -> argparse.ArgumentParser:
     config_dir, cache_dir = rclone.user_directories()
-    parser = argparse.ArgumentParser(prog="sync_data.py", description=__doc__)
+    parser = argparse.ArgumentParser(
+        prog="sync_data.py",
+        description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=(
+            "Transfers use both entire configured roots unless you give one relative\n"
+            "prefix, which selects the same subdirectory on both sides.\n"
+            "For copy and sync, push goes local → cloud; pull goes cloud → local.\n"
+            "Use --dry-run to preview or --interactive for native prompts. Without\n"
+            "--interactive, the tool does not ask before transferring or deleting.\n\n"
+            "For a new bisync path pair, preview with bisync --resync --dry-run.\n"
+            "Check the preview before resyncing. Path1 (local) wins differing files\n"
+            "by default on resync; rclone determines content and time comparisons,\n"
+            "conflicts and deletion propagation. See COMMAND --help for details."
+        ),
+    )
     parser.add_argument(
         "--config-dir",
         type=Path,
@@ -38,101 +55,200 @@ def _parser() -> argparse.ArgumentParser:
         "--cache-dir",
         type=Path,
         default=cache_dir,
-        help="Verified rclone download cache",
+        help="Verified rclone download cache and native bisync history",
     )
-    actions = parser.add_subparsers(dest="action", required=True)
-    configure = actions.add_parser("setup", help="Authorize and select the cloud root")
-    configure.add_argument(
-        "--prefix",
-        required=True,
-        help="Labdata prefix to bind to this checkout, e.g. alice/pc1/sim",
+    actions = parser.add_subparsers(dest="action", required=True, metavar="COMMAND")
+    configure = actions.add_parser(
+        "setup",
+        help="Save the local and cloud roots without linking the checkout",
+        description="Select the cloud root in rclone's Web GUI and save the two roots. Does not create checkout links.",
     )
     configure.add_argument(
         "--labdata",
-        help="Local Labdata root; relative paths use the working directory",
+        help="Existing local LabData root (prompt if omitted); relative to the working directory",
     )
     configure.add_argument(
-        "--no-browser", action="store_true", help="Print a private setup link"
+        "--no-browser",
+        action="store_true",
+        help="Print a private setup link instead of opening it",
+    )
+    link = actions.add_parser(
+        "link",
+        help="Connect the checkout data directories to a local LabData prefix",
+        description="Link checkout result/ and Database/ to a local LabData subdirectory. Preserve existing data and transfer settings.",
+    )
+    link.add_argument(
+        "prefix", help="Relative subdirectory under the configured local LabData root"
     )
     status = actions.add_parser(
-        "status", help="Read this checkout's local settings only"
+        "status",
+        help="Report transfer settings and checkout links locally",
+        description=(
+            "Report transfer settings and checkout links separately without contacting the cloud. "
+            "Exit 0 when roots and account config are saved, even if checkout links are missing."
+        ),
     )
     status.add_argument(
         "--json", action="store_true", help="Emit machine-readable status"
     )
-    push = actions.add_parser("push", help="Copy a Labdata prefix to the cloud")
-    push.set_defaults(all=False, prefixes=())
-    push.add_argument(
-        "prefix", nargs="?", help="Labdata prefix (default: bound prefix)"
+    actions.add_parser(
+        "sources",
+        help="List cloud project prefixes for opening in the GUI",
+        description="List cloud subdirectories containing result/ or Database/ for opening in the GUI. Does not select transfer scopes.",
     )
-    _add_copy_options(push)
-    pull = actions.add_parser("pull", help="Copy cloud data to Labdata")
-    pull.set_defaults(prefix=None)
-    pull.add_argument(
-        "prefixes", nargs="*", help="Labdata prefixes (default: bound prefix)"
+    copy = actions.add_parser(
+        "copy",
+        help="Copy in one direction without deleting destination-only files",
+        description="Run rclone copy in one direction. Copy does not delete destination-only files.",
     )
-    pull.add_argument(
-        "--all",
-        action="store_true",
-        help="Pull all discovered sources except this checkout's",
+    _add_direction(copy)
+    _add_transfer_options(copy)
+    sync = actions.add_parser(
+        "sync",
+        help="Mirror in one direction, deleting destination-only files",
+        description="Run rclone sync in one direction. Sync deletes destination-only files to mirror the source; use copy to keep them.",
     )
-    _add_copy_options(pull)
-    sync = actions.add_parser("sync", help="Plan and copy changes in both directions")
-    sync.add_argument(
-        "prefix", nargs="?", help="Labdata prefix (default: bound prefix)"
-    )
+    _add_direction(sync)
     _add_transfer_options(sync)
-    actions.add_parser("sources", help="List discovered cloud source prefixes")
+    bisync = actions.add_parser(
+        "bisync",
+        help="Synchronize in both directions using native bisync history",
+        description=(
+            "Run rclone bisync with local LabData as Path1 and the cloud as Path2. "
+            "Each path pair needs its own initialization: first preview with "
+            "bisync --resync --dry-run (include the same prefix, if any), then "
+            "rerun without --dry-run after checking the preview. Later runs use "
+            "the saved native history without --resync. rclone handles conflicts "
+            "and deletion propagation."
+        ),
+    )
+    _add_transfer_options(bisync)
+    bisync.add_argument(
+        "--resync",
+        action="store_true",
+        help="Initialize or rebuild native history, preferring local Path1 for differing files by default",
+    )
+    bisync.add_argument(
+        "--resync-mode",
+        choices=("path1", "path2", "newer", "older", "larger", "smaller"),
+        help="Resync and choose which version to keep when files differ (Path1: local; Path2: cloud)",
+    )
     return parser
 
 
-def _add_copy_options(parser: argparse.ArgumentParser) -> None:
-    _add_transfer_options(parser)
+def _add_direction(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
-        "--force", action="store_true", help="Overwrite from the source for one prefix"
+        "direction",
+        choices=("push", "pull"),
+        help="push: local → cloud; pull: cloud → local",
     )
 
 
 def _add_transfer_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
-        "--dry-run", action="store_true", help="Report changes without copying"
+        "prefix",
+        nargs="?",
+        help="Same relative subdirectory on both sides (default: both entire roots)",
     )
     parser.add_argument(
-        "-j", "--jobs", type=int, default=8, help="Parallel transfers (default: 8)"
+        "--dry-run",
+        action="store_true",
+        help="Preview native changes without transferring or deleting files",
     )
+    parser.add_argument(
+        "--interactive",
+        action="store_true",
+        help="Ask before changes using rclone's prompts; otherwise no confirmation",
+    )
+
+
+def _transfer(
+    args: argparse.Namespace,
+    checkout: Path,
+    selection: SyncSettings,
+    config_dir: Path,
+    cache_dir: Path,
+) -> int:
+    local = str(local_scope(checkout, selection.labdata, args.prefix))
+    remote = selection.remote_path(args.prefix)
+    runtime_cache = cache_dir / ".data-sync" / "runtime"
+    options = [
+        "--cache-dir",
+        str(runtime_cache),
+        "--copy-links=false",
+        "--links=false",
+        "--local-links=false",
+        "--delete-excluded=false",
+        "--ignore-case",
+    ]
+    source, target = local, remote
+    if args.action == "bisync":
+        options += _bisync_options(args, runtime_cache / "bisync", local, remote)
+    else:
+        if args.direction == "pull":
+            source, target = remote, local
+        for rule in _EXCLUSIONS:
+            options += ["--filter", rule]
+    if args.dry_run:
+        options.append("--dry-run")
+    if args.interactive:
+        options.append("--interactive")
+    binary = rclone.prepare_rclone(cache_dir)
+    arrow = "<->" if args.action == "bisync" else "->"
+    print(f"{args.action}: {source} {arrow} {target}", flush=True)
+    return rclone.run_cli(
+        binary,
+        config_dir,
+        [args.action, source, target, *options],
+        interactive=args.interactive,
+    ).returncode
+
+
+def _bisync_options(
+    args: argparse.Namespace, workdir: Path, local: str, remote: str
+) -> list[str]:
+    # rclone stores the filter checksum beside the filter file. Give each pair
+    # its own stable file so resyncing one pair cannot revalidate another's rules.
+    pair_id = hashlib.sha256(f"{local}\0{remote}".encode("utf-8")).hexdigest()
+    filters_dir = workdir / "filters"
+    filters_dir.mkdir(parents=True, exist_ok=True)
+    filters = filters_dir / f"{pair_id}.rules"
+    with tempfile.TemporaryDirectory(dir=filters_dir) as staging:
+        staged = Path(staging) / "filters.rules"
+        staged.write_text("\n".join(_EXCLUSIONS) + "\n", encoding="utf-8", newline="\n")
+        atomic_replace(staged, filters)
+    options = ["--workdir", str(workdir), "--filters-file", str(filters)]
+    if args.resync:
+        options.append("--resync")
+    if args.resync_mode is not None:
+        options += ["--resync-mode", args.resync_mode]
+    return options
 
 
 def _print_roots(selection: SyncSettings) -> None:
-    print(f"Labdata: {selection.labdata}")
-    print(f"Labdata prefix: {selection.prefix}")
-    print(f"Local data root: {selection.local_root(selection.prefix)}")
-    print(f"Cloud data root: {selection.remote_path(selection.prefix)}")
+    print(f"LabData: {selection.labdata}")
+    print(f"Cloud root: {selection.remote_root}")
 
 
 def _status(
     selection: SyncSettings | None, checkout: Path, *, has_account: bool, as_json: bool
 ) -> int:
-    issues = binding_issues(checkout, selection) if selection is not None else []
-    bound = selection is not None and not issues
-    configured = bound and has_account
+    prefix, issues = (
+        inspect_binding(checkout, selection.labdata)
+        if selection is not None
+        else (None, ["Set the LabData root before checking checkout links."])
+    )
+    configured = selection is not None and has_account
     if as_json:
         print(
             json.dumps(
                 {
                     "configured": configured,
-                    "bound": bound,
+                    "bound": prefix is not None,
                     "binding_errors": issues,
                     "remote_root": selection.remote_root if selection else None,
-                    "prefix": selection.prefix if selection else None,
+                    "prefix": prefix,
                     "labdata": str(selection.labdata) if selection else None,
-                    "local_root": (
-                        str(selection.local_root(selection.prefix))
-                        if selection
-                        else None
-                    ),
-                    "remote_data_root": (
-                        selection.remote_path(selection.prefix) if selection else None
-                    ),
                     "project_root": str(checkout),
                 },
                 ensure_ascii=False,
@@ -141,192 +257,15 @@ def _status(
     else:
         if selection is not None:
             _print_roots(selection)
-            print("Checkout binding: valid." if bound else "\n".join(issues))
         if not configured:
             print("Not configured. Run 'sync_data.py setup' first.")
+        print(f"Checkout links: {prefix}" if prefix is not None else "\n".join(issues))
     return 0 if configured else 1
-
-
-def _copy_tuning(jobs: int) -> list[str]:
-    command = [
-        "--fast-list",
-        "--checkers",
-        "16",
-        "--transfers",
-        str(jobs),
-        "--drive-pacer-min-sleep",
-        "10ms",
-        "--drive-pacer-burst",
-        "200",
-        "-v",
-    ]
-    return command + (
-        ["--progress"]
-        if sys.stdout.isatty()
-        else ["--stats", "10s", "--stats-one-line"]
-    )
-
-
-def _copy_options(args: argparse.Namespace) -> list[str]:
-    command = _copy_tuning(args.jobs)
-    # Dropping --update alone would still skip files with equal size and mtime.
-    command.append("--ignore-times" if args.force else "--update")
-    if args.dry_run:
-        command.append("--dry-run")
-    return [*command, *data_filters()]
-
-
-def _transfer_root(checkout: Path, selection: SyncSettings, prefix: str) -> Path:
-    local = selection.local_root(prefix)
-    if prefix == selection.prefix:
-        return local
-
-    trees = [local / directory for directory in DATA_DIRS]
-    # A real in-repo prefix is valid unless it overlaps the checkout or its data.
-    owned_trees = [
-        (root / directory).resolve()
-        for root in (checkout, selection.local_root(selection.prefix))
-        for directory in DATA_DIRS
-    ]
-    if (
-        local == checkout
-        or any(checkout.is_relative_to(tree) for tree in trees)
-        or any(
-            tree.is_relative_to(owned) or owned.is_relative_to(tree)
-            for tree in trees
-            for owned in owned_trees
-        )
-    ):
-        raise ValueError(f"Local data root overlaps the checkout or its data: {local}")
-
-    for expected in (local, *trees):
-        actual = expected.resolve()
-        if actual != expected:
-            raise ValueError(
-                f"Local data path {expected} aliases {actual}; expected a physical directory."
-            )
-    return local
-
-
-def _transfer(
-    checkout: Path,
-    selection: SyncSettings,
-    cache_dir: Path,
-    config_dir: Path,
-    args: argparse.Namespace,
-) -> int:
-    named = args.prefixes if args.prefix is None else [args.prefix]
-    if args.force and (args.all or len(named) > 1):
-        raise ValueError("--force requires one prefix; omit --all and extra prefixes.")
-    if args.all and named:
-        raise ValueError("Specify prefixes or --all, but not both.")
-
-    prefixes = [validate_prefix(prefix) for prefix in named]
-    if not args.all:
-        prefixes = prefixes or [selection.prefix]
-        if selection.prefix in prefixes:
-            require_binding(checkout, selection)
-
-    binary = rclone.prepare_rclone(cache_dir)
-    if args.all:
-        prefixes = [
-            prefix
-            for prefix in list_sources(binary, config_dir, selection.remote_root)
-            if prefix != selection.prefix
-        ]
-    targets = [
-        _preflight_transfer(checkout, selection, prefix, dry_run=args.dry_run)
-        for prefix in prefixes
-    ]
-    for target in targets:
-        code = _copy_and_record(binary, config_dir, target, args)
-        if code:
-            return code
-    return 0
-
-
-@dataclass(frozen=True)
-class _TransferTarget:
-    local: str
-    remote: str
-    store: BaselineStore | None  # None for dry-run only.
-    previous: dict[str, BaselineEntry] | None  # None when no baseline was read.
-
-
-def _preflight_transfer(
-    checkout: Path, selection: SyncSettings, prefix: str, *, dry_run: bool
-) -> _TransferTarget:
-    local = str(_transfer_root(checkout, selection, prefix))
-    remote = selection.remote_path(prefix)
-    store = (
-        None
-        if dry_run
-        else BaselineStore(selection.labdata, selection.remote_root, prefix)
-    )
-    return _TransferTarget(
-        local, remote, store, store.load() if store is not None else None
-    )
-
-
-def _copy_and_record(
-    binary: Path, config_dir: Path, target: _TransferTarget, args: argparse.Namespace
-) -> int:
-    push = args.action == "push"
-    origin, destination = (
-        (target.local, target.remote) if push else (target.remote, target.local)
-    )
-    print(f"{args.action.capitalize()}: {origin} -> {destination}", flush=True)
-    result = rclone.run_cli(
-        binary, config_dir, ["copy", origin, destination, *_copy_options(args)]
-    )
-    store = target.store
-    if result.returncode or store is None:
-        return result.returncode
-
-    try:
-        verified = verify_pair(
-            binary, config_dir, target.local, target.remote, push=push
-        )
-        entries = target.previous if target.previous is not None else {}
-        updated = entries | verified
-        if updated != entries:
-            store.save(updated)
-    except (OSError, RuntimeError, ValueError) as exc:
-        raise RuntimeError(
-            f"Files may have been copied, but the sync baseline was not updated: "
-            f"{store.path}. {exc}"
-        ) from exc
-    return 0
-
-
-def _run_sync(
-    checkout: Path,
-    selection: SyncSettings,
-    cache_dir: Path,
-    config_dir: Path,
-    args: argparse.Namespace,
-) -> int:
-    prefix = selection.prefix if args.prefix is None else validate_prefix(args.prefix)
-    if prefix == selection.prefix:
-        require_binding(checkout, selection)
-    pair = SyncPair(
-        str(_transfer_root(checkout, selection, prefix)),
-        selection.remote_path(prefix),
-        BaselineStore(selection.labdata, selection.remote_root, prefix),
-    )
-    return sync_pair(
-        rclone.prepare_rclone(cache_dir),
-        config_dir,
-        pair,
-        dry_run=args.dry_run,
-        copy_tuning=_copy_tuning(args.jobs),
-    )
 
 
 def _run_setup(
     checkout: Path, config_dir: Path, cache_dir: Path, args: argparse.Namespace
 ) -> int:
-    prefix = validate_prefix(args.prefix)
     config_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
     remote_root = setup.select_remote_root(
         rclone.prepare_rclone(cache_dir),
@@ -334,24 +273,29 @@ def _run_setup(
         cache_dir,
         no_browser=args.no_browser,
     )
-    selection = _confirm_settings(remote_root, prefix, args.labdata)
-    bind_checkout(checkout, selection)
+    selection = _confirm_settings(checkout, remote_root, args.labdata)
     settings_dir = checkout / ".data-sync"
     settings_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
     save_settings(settings_dir, selection)
-    print(f"Saved settings for {prefix}.")
+    print(
+        "Saved transfer settings. Use 'link <prefix>' only if this checkout needs data links."
+    )
     return 0
 
 
-def _confirm_settings(remote_root: str, prefix: str, path: str | None) -> SyncSettings:
+def _confirm_settings(
+    checkout: Path, remote_root: str, path: str | None
+) -> SyncSettings:
     try:
         if path is None:
             remote, _, folder = remote_root.partition(":")
             default = Path.home() / (folder.rsplit("/", 1)[-1] or remote)
-            path = input(f"Local Labdata root [{default}]: ") or str(default)
-        selection = SyncSettings(remote_root, prefix, Path(path).expanduser().resolve())
+            path = input(f"Existing local LabData root [{default}]: ") or str(default)
+        selection = SyncSettings(
+            remote_root, physical_labdata(checkout, Path(path).expanduser())
+        )
         _print_roots(selection)
-        input("Verify these settings, then press Enter to bind (Ctrl+C cancels): ")
+        input("Verify these roots, then press Enter to save (Ctrl+C cancels): ")
     except EOFError as exc:
         raise RuntimeError("Setup cancelled: no settings were saved.") from exc
     return selection
@@ -360,46 +304,36 @@ def _confirm_settings(remote_root: str, prefix: str, path: str | None) -> SyncSe
 def _run(args: argparse.Namespace, checkout: Path) -> int:
     config_dir = args.config_dir.expanduser().resolve()
     cache_dir = args.cache_dir.expanduser().resolve()
-    settings_dir = checkout / ".data-sync"
     if args.action == "setup":
         return _run_setup(checkout, config_dir, cache_dir, args)
-    selection = load_settings(settings_dir)
-    has_account = (config_dir / "rclone.conf").is_file()
+    selection = load_settings(checkout / ".data-sync")
+    account = config_dir / "rclone.conf"
     if args.action == "status":
         return _status(
-            selection,
-            checkout,
-            has_account=has_account,
-            as_json=args.json,
+            selection, checkout, has_account=account.is_file(), as_json=args.json
         )
-    if selection is None or not has_account:
+    if selection is None or (args.action != "link" and not account.is_file()):
         print("Not configured. Run 'sync_data.py setup' first.", file=sys.stderr)
         return 2
+    if args.action == "link":
+        bind_checkout(checkout, local_scope(checkout, selection.labdata, args.prefix))
+        return 0
     if args.action == "sources":
         for source in list_sources(
             rclone.prepare_rclone(cache_dir), config_dir, selection.remote_root
         ):
             print(source)
         return 0
-    if args.jobs < 1:
-        raise ValueError("--jobs must be positive.")
-    if args.action == "sync":
-        return _run_sync(checkout, selection, cache_dir, config_dir, args)
-    return _transfer(checkout, selection, cache_dir, config_dir, args)
+    return _transfer(args, checkout, selection, config_dir, cache_dir)
 
 
 def main(argv: list[str] | None = None, *, checkout: Path) -> int:
-    """Run argv (None reads sys.argv) using checkout for data and .data-sync.
+    """Run argv (None reads sys.argv) using checkout for settings and links.
 
-    Return a shell exit status; argparse raises SystemExit for help or invalid
-    syntax. Only setup opens the browser. Transfers copy result/ and Database/
-    under the chosen Labdata prefix, defaulting to the checkout's bound prefix.
-    Transferring the bound prefix requires both checkout links to be valid.
-    push and pull accept --force for a single prefix; sync does not. Transfers
-    do not propagate deletions. sync plans both directions before copying and
-    returns nonzero for conflicts or unverified transfers. Dry runs do not write
-    dataset files or the baseline, but rclone bootstrap may update its cache.
-    Non-preview transfers verify file contents before advancing the baseline.
+    Only setup opens the browser. Transfers select the whole roots or the same
+    relative subdirectory on both sides, independent of checkout links. Return
+    rclone's status after a transfer or report a setup/scope error and return
+    nonzero. Argparse raises SystemExit for help or invalid syntax.
     """
     # ADR-0072: The script supplies the checkout; this module does not locate it.
     parser = _parser()
