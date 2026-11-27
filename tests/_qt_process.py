@@ -136,8 +136,8 @@ def pytest_runtest_makereport(
         return report
     try:
         violation = _check_application(teardown=teardown)
-    except BaseException as exc:
-        # A failed probe must not escape the hook and corrupt pytest's setup state.
+    except Exception as exc:
+        # Report ordinary probe errors without swallowing interrupts or pytest outcomes.
         logging.getLogger(__name__).exception("Qt process probe failed")
         violation = f"Cannot check Qt process invariants: {type(exc).__name__}: {exc}"
     if teardown and violation:
