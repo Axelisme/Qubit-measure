@@ -2,13 +2,7 @@
 
 from __future__ import annotations
 
-import os
-
 import pytest
-
-# Force a deterministic headless-safe Qt platform before any QApplication.
-os.environ["QT_QPA_PLATFORM"] = "offscreen"
-os.environ["QT_QPA_PLATFORMTHEME"] = "generic"
 
 
 @pytest.fixture(autouse=True, name="_drain_qt_events")

@@ -3,15 +3,9 @@
 from __future__ import annotations
 
 import gc
-import os
 from collections.abc import Generator, Iterator
 
 import pytest
-
-# Force a deterministic headless-safe backend for GUI tests.
-os.environ["QT_QPA_PLATFORM"] = "offscreen"
-os.environ["QT_QPA_PLATFORMTHEME"] = "generic"
-
 from qtpy.QtCore import QCoreApplication, QEvent
 from qtpy.QtGui import QColor, QPalette
 from qtpy.QtWidgets import QApplication
@@ -41,19 +35,6 @@ def pytest_runtest_makereport(
             )
             report.outcome = "failed"
     return report
-
-
-@pytest.fixture(scope="session")
-def qapp() -> QApplication:
-    """Provide a single QApplication with a headless-safe platform."""
-    app = QApplication.instance()
-    if app is None:
-        app = QApplication([])
-    if not isinstance(app, QApplication):
-        raise RuntimeError(
-            f"GUI tests require a QApplication, got {type(app).__name__}"
-        )
-    return app
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -91,7 +72,7 @@ def window_palette(qapp, request):
 def fixture_drain_qt_events(qapp):
     """Drain pending Qt events before and after every test.
 
-    Each test process re-uses its session ``QApplication`` across many tests.
+    Each test process reuses pytest-qt's ``QApplication`` across sessions.
     A ``BackgroundRunner`` task delivers its outcome to the main thread via a
     *queued* cross-thread signal (a ``QMetaCallEvent``), and a dedicated
     ``_OpWorker`` posts a ``deleteLater`` (a ``DeferredDelete`` event); both sit

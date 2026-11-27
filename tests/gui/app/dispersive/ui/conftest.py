@@ -2,15 +2,8 @@
 
 from __future__ import annotations
 
-import os
-
-import pytest
-
-# Force a deterministic headless-safe Qt platform before any QApplication.
-os.environ["QT_QPA_PLATFORM"] = "offscreen"
-os.environ["QT_QPA_PLATFORMTHEME"] = "generic"
-
 import matplotlib
+import pytest
 
 matplotlib.use("Agg")
 

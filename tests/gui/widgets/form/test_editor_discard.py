@@ -15,12 +15,9 @@ class NumericForm(FormModel):
     value: float = Field(default=1.0)
 
 
-def test_discard_local_text_keeps_parsed_draft_and_restores_display() -> None:
-    app = QApplication.instance()
-    if app is None:
-        app = QApplication([])
-    if not isinstance(app, QApplication):
-        raise RuntimeError("Discard tests require a QApplication")
+def test_discard_local_text_keeps_parsed_draft_and_restores_display(
+    qapp: QApplication,
+) -> None:
     env = FormEnv()
     state = FormState(NumericForm.default_input(env))
     editor = FormEditor(state, env)
@@ -41,4 +38,4 @@ def test_discard_local_text_keeps_parsed_draft_and_restores_display() -> None:
     finally:
         editor.close()
         editor.deleteLater()
-        app.processEvents()
+        qapp.processEvents()
