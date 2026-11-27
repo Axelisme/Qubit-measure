@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta, tzinfo
 from hashlib import sha256
@@ -13,8 +13,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 from qtpy import QtCore
-from qtpy.QtCore import QCoreApplication, QTimer
-from qtpy.QtWidgets import QApplication
+from qtpy.QtCore import QTimer
 from zcu_tools import program
 from zcu_tools.gui.app.measure import Registry, controller
 from zcu_tools.gui.app.measure.events.run import RunFinishedPayload
@@ -142,33 +141,6 @@ def _use_virtual_deadline(monkeypatch: pytest.MonkeyPatch, clock: _Clock) -> Non
     monkeypatch.setattr(QtCore, "QTimer", DeadlineTimer)
 
 
-@pytest.fixture(scope="session")
-def core_app() -> Iterator[QApplication]:
-    """Keep one headless Qt owner loop alive without opening windows.
-
-    Creates a QApplication rather than a bare QCoreApplication because Qt allows
-    only one application instance per process: leaving a QCoreApplication alive
-    in a shared xdist worker aborts any later GUI test that creates a QWidget.
-    """
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setenv("QT_QPA_PLATFORM", "offscreen")
-        patch.setenv("QT_QPA_PLATFORMTHEME", "generic")
-        app = QApplication.instance()
-        if app is None:
-            app = QApplication([])
-    if not isinstance(app, QApplication):
-        raise RuntimeError(f"Qt tests require a QApplication, got {type(app).__name__}")
-    yield app
-
-
-def test_core_app_provides_a_widget_compatible_qapplication(
-    core_app: QApplication,
-) -> None:
-    """Running wall-time controller tests must leave a QApplication for GUI tests."""
-    assert isinstance(core_app, QApplication)
-    assert QCoreApplication.instance() is core_app
-
-
 def _headless_inputs(
     directory: Path, *adapters: str, metric: dict[str, object] | None = None
 ) -> None:
@@ -270,7 +242,7 @@ def _install_headless_controller(
     return register
 
 
-@pytest.mark.usefixtures("core_app")
+@pytest.mark.usefixtures("qapp")
 def test_main_prepares_run_from_a_disposable_copy_of_the_manifest_point(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -318,7 +290,7 @@ def test_main_prepares_run_from_a_disposable_copy_of_the_manifest_point(
         pytest.param({"unpinned": None}, {"basis": []}, id="opaque"),
     ],
 )
-@pytest.mark.usefixtures("core_app")
+@pytest.mark.usefixtures("qapp")
 def test_main_applies_selected_overrides_without_reading_review_notes(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -385,7 +357,7 @@ def test_main_applies_selected_overrides_without_reading_review_notes(
 @pytest.mark.parametrize(
     ("worker_args", "expected"), [([], 1), (["--workers", "3"], 3)]
 )
-@pytest.mark.usefixtures("core_app")
+@pytest.mark.usefixtures("qapp")
 def test_main_configures_ftf_workers_and_stamps_batch_telemetry(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -440,7 +412,7 @@ def test_main_configures_ftf_workers_and_stamps_batch_telemetry(
         pytest.param(1, False, TypeError, id="wrong-record-type"),
     ],
 )
-@pytest.mark.usefixtures("core_app")
+@pytest.mark.usefixtures("qapp")
 def test_main_uses_only_the_current_controller_run_record_for_scan_grid_points(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -499,7 +471,7 @@ def test_main_uses_only_the_current_controller_run_record_for_scan_grid_points(
 
 
 @pytest.mark.parametrize("orphan", [False, True], ids=["paired", "orphan"])
-@pytest.mark.usefixtures("core_app")
+@pytest.mark.usefixtures("qapp")
 def test_main_times_only_dispatch_to_terminal_and_sums_its_acquires(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -628,7 +600,7 @@ def test_main_times_only_dispatch_to_terminal_and_sums_its_acquires(
     [(1.0, True, 0), (31.0, True, 3), (1.0, False, 3)],
     ids=["ready-before-deadline", "late-terminal", "terminal-but-busy"],
 )
-@pytest.mark.usefixtures("core_app")
+@pytest.mark.usefixtures("qapp")
 def test_timeout_continues_only_when_terminal_and_idle_are_observed_in_grace(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -705,7 +677,7 @@ def test_timeout_continues_only_when_terminal_and_idle_are_observed_in_grace(
     [(173.5001, 180.0001, True), (173.5, 180.0, False), (None, None, False)],
     ids=["above-target", "at-target", "no-complete-acquire"],
 )
-@pytest.mark.usefixtures("core_app")
+@pytest.mark.usefixtures("qapp")
 def test_timeout_judges_only_the_measured_core_lower_bound(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

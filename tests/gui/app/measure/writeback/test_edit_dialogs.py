@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
+from PyQt6 import sip
 from qtpy.QtCore import QCoreApplication, QEvent, Qt
 from qtpy.QtGui import QColor, QPalette
 from qtpy.QtWidgets import QDialog, QLabel, QLineEdit, QMessageBox, QPushButton
@@ -63,7 +64,9 @@ def value_editor(
     button(widget, "Edit").click()
     dialog = next(d for d in widget.findChildren(QDialog) if d.isVisible())
     yield widget, dialog, item, ctrl, modal_messages
-    dialog.close()
+    # pytest-qt may already have processed deletion if the test closed the dialog.
+    if not sip.isdeleted(dialog):
+        dialog.close()
     widget.close()
     widget.deleteLater()
     QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)

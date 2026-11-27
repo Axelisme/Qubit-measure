@@ -22,6 +22,7 @@ def checkout(pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch) -> Path
         "conftest.py",
         "_cache_environment.py",
         "_failure_log.py",
+        "_qt_process.py",
         "_temp_directory_guard.py",
     ):
         shutil.copyfile(repo / "tests" / name, tests / name)

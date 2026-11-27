@@ -1,6 +1,6 @@
 # `tests/` — test suite
 
-**Last updated:** 2026-11-23，離線 probe 的保存差異與 fit 失敗
+**Last updated:** 2026-11-27，測試進程的 QApplication 所有權
 
 **讀者：** framework-dev、agent。查閱測試的 owner、fixture、執行方式與搬遷驗收契約。
 
@@ -48,6 +48,26 @@ Root session fixture 將 `tempfile.tempdir` 指向 `tmp_path_factory` 建立的�
 裸 `tempfile` 呼叫仍須負責清理。Session guard 檢查私有目錄中殘留的 `context-*`，
 讓 session 失敗並列出首次觀察到它的 nodeid。Guard 不掃描全域 `/tmp`，避免其他 lane
 同時跑測試造成誤報；顯式指定其他 `dir` 的呼叫與獨立 subprocess 不在此 guard 的範圍內。
+
+## 決策
+
+### 測試進程的 QApplication 所有權
+
+需要 Qt application 的測試與 fixture 一律宣告 pytest-qt 的 `qapp` fixture 依賴。每個測試進程最多有一個 `QApplication`，按需取得，持有到進程結束。巢狀 in-process pytest session 沿用同一個 app。測試不自行建立、替換或析構 application，也不覆寫 `qapp`。
+
+例如 measure MCP 測試需要 Qt 時，在 fixture 參數列宣告 `qapp`，不用 `QApplication([])`。這條規則適用於所有 pytest 測試目錄與 xdist worker。驗證 app 本身的建立、退出或析構時，把這些操作放在子進程；一般測試仍由各 owner 清理自己建立的視窗與 Qt 物件。
+
+[Qt 進程守衛](_qt_process.py) 會接管觀察到的 `QApplication`，包括產品 runtime 先建立的 app。守衛持有它到進程結束，不把接管本身視為違規。Qt 載入後，守衛在每個測試 teardown 後檢查三件事：
+
+- 原先觀察到的 app 沒有被析構或替換。
+- 目前沒有非 `QApplication` 的 app，例如裸 `QCoreApplication`。
+- C++ 擁有的 child 被刪除後，其 Python wrapper 仍會失效。沒有 app 時仍會用 QtCore 檢查。
+
+進程已有非 `QApplication` 的 app 時，`qapp` 在 fixture setup 就失敗，避免測試用它建立 widget。守衛把違規寫進肇事測試的 teardown report，列出 nodeid、後果與修法。同一進程後續直接或間接宣告 `qapp` 依賴的測試在 fixture 執行前以 setup error 回報原肇事者；非 Qt 測試照常執行。這項阻擋不涵蓋 `request.getfixturevalue("qapp")` 的動態查找，請宣告 fixture 依賴。
+
+測試 plugin 一載入就覆寫 `QT_QPA_PLATFORM=offscreen` 和 `QT_QPA_PLATFORMTHEME=generic`，不提供 opt-out。pytest-qt 的例外捕獲預設開啟。Qt slot 或虛擬方法拋出未處理例外時，pytest-qt 以 traceback 回報測試失敗。
+
+使用者於 2026-11-27 選擇所有權與例外捕獲方案：「好，我采用你的建议」。同日確認守衛行為、外部 app 接管與強制 headless：「都采用建议。」調查、比較與裁決見[測試進程的 QApplication 所有權與 Qt 進程守衛](../docs/discussions/2026-11-27-qt-app-owner.md)。
 
 ## UI 驗證
 
@@ -447,6 +467,7 @@ Fixture 必須在 `deleteLater()` 或放 GC 前等待背景工作與 queued deli
 持有 measure `Controller` 的 fixture 呼叫公開 `close()`，不讀取內部 runner。
 它先永久停止 admission，再等待 worker 與 queued owner deliveries。逾時會 raise
 `TimeoutError`，teardown 不應吞掉例外或當作已完成。成功後可重複呼叫。
+下例以 pytest-qt 的 `qapp` 處理已交付的事件，只清理 fixture 自己的 Controller 與 view，不清理 app。
 
 ```python
 @pytest.fixture
@@ -467,7 +488,9 @@ Controller 的 terminal close。見 `tests/gui/session/services/test_device_mana
 `tests/gui/conftest.py` 在每個測試的 teardown report 產生時檢查可見 top-level 視窗。
 此時 pytest 已拆除該測試的 fixtures，不會把等待 fixture 清理的正常視窗誤判成殘留。
 殘留視窗讓該 nodeid 的 teardown 失敗，訊息列出類別、objectName 與標題，並保留原有 teardown 錯誤。
-Guard 直接取樣，不在取樣前交付 `DeferredDelete`、GC 或 drain，也不自動 close 或 hide 視窗。
+可見視窗 guard 直接取樣，不另交付 `DeferredDelete`、觸發 GC 或清空事件佇列。它不自動 close 或 hide 視窗。
+pytest-qt 會在測試各階段處理事件。測試若已安排對話框自行刪除，fixture teardown 不得假設它仍存在。
+這項 guard 只查視窗殘留；app 生命週期與 wrapper 失效由[Qt 進程守衛](#測試進程的-qapplication-所有權)檢查。
 建立視窗的測試或 fixture 負責在 `deleteLater()` 前明確 `close()`。
 Fixture 只關閉並釋放自己建立或明確登記的視窗，不以「測試期間新增的 top-level」推定擁有權；不屬於 fixture 的視窗留給 guard 報出。
 Measure `MainWindow.close()` 會進非同步互動 shutdown；fixture 在完成 owner shutdown、drain 與其擁有的 callback／hardware cleanup 後使用公開 `dispose()`，不另追加 `deleteLater()`。
@@ -536,9 +559,9 @@ Finish-boundary hammer 等取樣型也只限沒有公開抵達點的負向檢查
 
 ### Qt owner-loop 等待
 
-需要真實 Qt signal／owner delivery 的測試保留該整合，統一使用
-`tests/gui/_qt_waits.py::qt_until(completed, *, label="completion")`，不再新增本地 duration helper
-或另一套等待 framework。它以 0ms QTimer probe 在 owner-loop turn 取樣受控 Event 或公開終局
+需要真實 Qt signal／owner delivery 的測試使用共用 `qapp`。等待完成仍統一使用
+`tests/gui/_qt_waits.py::qt_until(completed, *, label="completion")`，不改用 pytest-qt 的等待 API，
+也不新增本地 duration helper 或另一套等待 framework。它以 0ms QTimer probe 在 owner-loop turn 取樣受控 Event 或公開終局
 條件，條件成立才成功。獨立 single-shot 30 秒 timer 只作 watchdog。Probe 次數或經過時間都不是
 成功條件，probe 也不證明 queue arrival。Helper 會把 predicate 例外傳回 caller，並停掉兩個 timer。
 不要在 predicate 重入阻塞 RPC。非 Qt 契約可使用既有 manual owner scheduler。

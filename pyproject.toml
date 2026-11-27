@@ -80,6 +80,7 @@ dev = [
   "import-linter>=2.15",
   "xarray",
   "h5netcdf",
+  "pytest-qt>=4.5.0",
 ]
 # Development diagnostics; include this group when bootstrapping dev environments.
 quality = ["pytest-randomly", "deptry", "pip-audit", "radon>=6.0.1,<7"]
@@ -234,7 +235,10 @@ testpaths = ["tests"]
 # simulation package changed.
 # Register --failure-log before conftest discovery so an existing log path
 # cannot be mistaken for a collection path on xdist worker restart.
-addopts = "--import-mode=importlib --strict-markers --strict-config -p no:randomly -p tests._failure_log -m 'not slow and not sim'"
+# Load the Qt environment plugin before any conftest can create an application.
+addopts = "--import-mode=importlib --strict-markers --strict-config -p no:randomly -p tests._failure_log -p tests._qt_process -m 'not slow and not sim'"
+required_plugins = ["pytest-qt"]
+qt_api = "pyqt6"
 filterwarnings = [
   "ignore::DeprecationWarning:matplotlib.*",
   "ignore:invalid escape sequence.*:SyntaxWarning:qick\\..*",
