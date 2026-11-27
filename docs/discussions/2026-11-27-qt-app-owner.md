@@ -28,7 +28,7 @@ basis:
 
 [Qt 進程守衛](../../tests/_qt_process.py)在 pytest 載入 plugin 時強制 `offscreen` 平台與 `generic` theme。它持有觀察到的 `QApplication`，即使是產品 runtime 先建立的 app。測試 teardown 後，守衛檢查 app 身份未變、沒有非 `QApplication` 的 app，以及 C++ 擁有的 child 被刪除後其 wrapper 仍會失效。有 app 時檢查 `QScrollArea` 的 viewport；沒有 app 時檢查 `QStringListModel` 建立並擁有的 MIME data，不需要 event dispatcher。後者能在第一個 Qt 測試已把 app 建立又析構的情況下報錯。
 
-守衛把違規加在肇事測試的 teardown report，不從 hook 拋例外。同進程後續宣告 `qapp` 依賴的測試在 fixture 執行前收到 setup error，訊息列出原肇事測試的 nodeid 與違規。非 Qt 測試繼續執行。[回歸測試](../../tests/test_pytest_qt.py)在獨立 pytest 進程核對這些報告，也確認巢狀 GUI session 結束後 app 身份不變，wrapper 仍會失效。
+守衛把違規加在肇事測試的 teardown report，不從 report hook 拋例外。進程已有非 `QApplication` 的 app 時，守衛讓 `qapp` 在 fixture setup 失敗，避免測試用它建立 widget。同進程後續宣告 `qapp` 依賴的測試在 fixture 執行前收到 setup error，訊息列出原肇事測試的 nodeid 與違規。非 Qt 測試繼續執行。[回歸測試](../../tests/test_pytest_qt.py)在獨立 pytest 進程核對這些報告，也確認巢狀 GUI session 結束後 app 身份不變，wrapper 仍會失效。
 
 ## 問題
 
@@ -67,7 +67,7 @@ PyQt6 6.11.0 的 `QApplication` 和 `QGuiApplication` 析構會呼叫 `pyqt6_cle
 
 ### 例外捕獲試跑
 
-在 `d5606b645` 加 pytest-qt 4.5.0 與 pytest 9.0.3，不改測試。完整非模擬選集 `-n 4 --dist=worksteal -m "not sim"` 分別關閉與開啟捕獲，各跑一輪，兩輪同時執行。排除偽造 app instance 的巢狀案例後，兩輪均為 17985 passed、19 skipped、8 errors。8 個 errors 來自同一個 writeback edit-dialog fixture。Dialog 在測試內排程刪除，pytest-qt 在 call 後處理事件，fixture teardown 又對已刪除的 dialog 呼叫 `close()`。捕獲開啟沒有增加失敗。未排除偽造 instance 的案例時，pytest-qt hook 拋例外，破壞 pytest 的 setup 狀態，同一 worker 之後逾 20000 個測試以 error 回報。
+在 `d5606b645` 加 pytest-qt 4.5.0 與 pytest 9.0.3，不改測試。完整非模擬選集 `-n 4 --dist=worksteal -m "not sim"` 分別關閉與開啟捕獲，各跑一輪，兩輪同時執行。排除偽造 app instance 的巢狀案例後，兩輪均為 17985 passed、19 skipped、8 errors。8 個 errors 來自同一個 writeback edit-dialog fixture。Dialog 在測試內排程刪除，pytest-qt 在 call 後處理事件，fixture teardown 又對已刪除的 dialog 呼叫 `close()`。捕獲開啟沒有增加失敗。未排除偽造 instance 的案例時，在相同 commit、版本與選集下也各跑一輪。pytest-qt hook 拋例外，破壞 pytest 的 setup 狀態。捕獲關閉時有 20377 份 error report，開啟時有 20463 份。計數包含 setup 與 teardown 報告，不是測試數。
 
 提案曾把 9 個檔案裡的 `sys.excepthook` 還原誤稱為手動替換，並建議刪除。那些程式碼還原的是產品組裝經 [`install_global_exception_hook()`](../../lib/zcu_tools/gui/app/measure/utils/error_handler.py) 安裝的鉤子。產品鉤子會呼叫先前的鉤子，因此仍把例外交給 pytest-qt 捕獲。這些還原保留，避免測試把會顯示對話框的鉤子留給後續案例。
 
@@ -86,11 +86,13 @@ PyQt6 6.11.0 的 `QApplication` 和 `QGuiApplication` 析構會呼叫 `pyqt6_cle
 - 循環垃圾會延長過期 wrapper 的留存。當時在 `d5606b645` 的調查中，Matplotlib mathtext 的 pyparsing 例外、traceback 與 frame 形成循環，留住一次 `allWidgets()` 快照的 978 個 wrapper。`ExpTabWidget._mount_figure_area` 的 lambda 循環也會留住 wrapper。Python 3.13 較少執行 full GC。本次未更改這些循環、`LiveWidgetSnapshot` 的留存或測試的 GC 策略。
 - Python slot 若接收 `destroyed(QObject*)` 的參數，PyQt 會為正在析構的 widget 建立不會失效的 wrapper。探針在 slot 留住該 wrapper 時看到了問題；本次沒有處理這條路徑。
 - `qt_log_level_fail` 未設定。本次只採用例外捕獲預設，Qt 訊息捕獲與失敗等級另案決定。
-- 已有 app 的 worker 仍會遇到 Matplotlib callback 例外只列印的行為，已登記 backlog。試跑也曾出現沒有歸到任何測試的 `FigureCanvasQTAgg` 已刪除 traceback，沒有造成測試失敗。當時未確認是否來自 pytest-qt 逐階段處理事件。
+- `FigureCanvasQTAgg` 已刪除的 traceback 在引入 pytest-qt 前就出現，已另列 backlog。Matplotlib 的 `_draw_idle` 會列印例外。pytest-qt 在 pytest 輸出捕獲範圍外呼叫階段結束後的 `processEvents()`，讓同樣的 traceback 直接出現在終端機。本次未修正 Matplotlib callback 或 canvas 的生命週期。
 
 ## 依據
 
 - 調查基準為 `d5606b645`。原始工作檔未入庫，包括 core dump、探針腳本與 log；必要的觀測結果記在本文。
 - PyQt6 6.11.0 原始碼的 `qpy/QtCore/qpycore_public_api.cpp` 定義 `pyqt6_cleanup_qobjects()`；`sip/QtWidgets/qapplication.sip` 記載 `QApplication` 析構時呼叫它。外部做法見上面的 Qt 6、pytest-qt 4.5.0 與 napari 0.6.6 來源。
 - `ff2e93c1c` 採用 pytest-qt 所有權後，完整非模擬選集 `-n 4 --dist=worksteal -m "not sim"` 單輪為 17986 passed、19 skipped，例外捕獲開啟。`1c86777ff` 加入守衛後，以同一選集再跑一輪，守衛與例外捕獲開啟，234.10 s，17997 passed、19 skipped。單輪結果不估算偶發崩潰率。
+- 在 main `d5606b645` 跑完整非模擬選集 `-n 4 --dist=worksteal -m "not sim"`，有無 `-rP` 各一輪。不加 `-rP` 時，終端機未出現 `FigureCanvasQTAgg` 已刪除的 traceback，17986 passed。加 `-rP` 時出現 4 份，全在通過的 `test_search_button_commits_before_rendering[submit]` 和 `test_standalone_envelope_editor` 的捕獲輸出內。該輪的 `gw3` 在 `tests/gui/app/fluxdep/ui/test_fit_stages.py::test_holder_edit_opens_a_session_and_leaving_filter_keeps_its_draft` 崩潰，328.63 s，1 failed、17986 passed。
+- 落地審查在候選 commit `aa5f767a1` 以同一選集跑一輪。守衛與例外捕獲開啟，409.46 s，17997 passed、19 skipped，沒有 worker 崩潰。
 - 在 `1c86777ff` 以合成測試迴圈量守衛，有 app 時每次 13.31 µs，無 app 時 4.80 µs。兩個數字各為 5 輪平均值的中位數，每輪 20000 次。

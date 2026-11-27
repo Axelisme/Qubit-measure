@@ -68,6 +68,17 @@ def test_pytest_forces_headless_qt_before_qapp(pytester: pytest.Pytester) -> Non
     """The suite overrides desktop settings before creating the application."""
     # Start the command offscreen. Simulate desktop settings inside the fresh
     # interpreter before pytest loads plugins, without changing the outer process.
+    pytester.makeconftest(
+        """
+import os
+
+
+def pytest_configure():
+    # Fail before fixture setup if desktop settings survived plugin loading.
+    assert os.environ["QT_QPA_PLATFORM"] == "offscreen"
+    assert os.environ["QT_QPA_PLATFORMTHEME"] == "generic"
+"""
+    )
     pytester.makepyfile(
         sitecustomize="""
 import os
@@ -76,14 +87,7 @@ os.environ["QT_QPA_PLATFORM"] = "wayland"
 os.environ["QT_QPA_PLATFORMTHEME"] = "synthetic-desktop-theme"
 """,
         test_platform="""
-import os
-
-
-def test_headless_platform(request):
-    # Fail safely before requesting an application if desktop settings survived.
-    assert os.environ["QT_QPA_PLATFORM"] == "offscreen"
-    assert os.environ["QT_QPA_PLATFORMTHEME"] == "generic"
-    qapp = request.getfixturevalue("qapp")
+def test_headless_platform(qapp):
     assert qapp.platformName() == "offscreen"
 """,
     )
@@ -214,6 +218,45 @@ def test_disable_monitor():
     )
 
 
+def test_probe_exception_is_reported_as_teardown_failure(
+    pytester: pytest.Pytester,
+) -> None:
+    result = _run_guard_session(
+        pytester,
+        """
+from PyQt6.QtCore import QStringListModel
+
+
+def test_break_probe():
+    # Inject a Qt probe failure without depending on the guard's private functions.
+    def broken_mime_data(self, indexes):
+        raise ValueError("synthetic Qt probe failure")
+
+    # Leave the fault active through report generation in this subprocess only.
+    QStringListModel.mimeData = broken_mime_data
+
+
+def test_unrelated():
+    pass
+
+
+def test_requests_qapp(qapp):
+    pass
+""",
+    )
+
+    result.assert_outcomes(passed=2, errors=2)
+    result.stdout.fnmatch_lines(
+        [
+            "*test_guard.py::test_unrelated PASSED*",
+            "*ERROR at teardown of test_break_probe*",
+            "*Cannot check Qt process invariants: ValueError: synthetic Qt probe failure*",
+            "*ERROR at setup of test_requests_qapp*",
+            "*test_guard.py::test_break_probe*synthetic Qt probe failure*",
+        ]
+    )
+
+
 def test_bare_qcoreapplication_fails_at_teardown(pytester: pytest.Pytester) -> None:
     result = _run_guard_session(
         pytester,
@@ -232,6 +275,37 @@ def test_leave_bare_app():
     result.stdout.fnmatch_lines(
         [
             "*ERROR at teardown of test_leave_bare_app*",
+            "*bare QCoreApplication*Use qapp*application lifecycle tests in a subprocess*",
+        ]
+    )
+
+
+def test_bare_qcoreapplication_blocks_qapp_fixture_setup(
+    pytester: pytest.Pytester,
+) -> None:
+    result = _run_guard_session(
+        pytester,
+        """
+import pytest
+from PyQt6.QtCore import QCoreApplication
+from PyQt6.QtWidgets import QWidget
+
+
+@pytest.fixture(scope="session", autouse=True)
+def bare_app():
+    return QCoreApplication([])
+
+
+def test_build_widget(qapp):
+    widget = QWidget()
+    assert not widget.isVisible()
+""",
+    )
+
+    assert result.ret == pytest.ExitCode.TESTS_FAILED
+    result.stdout.fnmatch_lines(
+        [
+            "*ERROR at setup of test_build_widget*",
             "*bare QCoreApplication*Use qapp*application lifecycle tests in a subprocess*",
         ]
     )

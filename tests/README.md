@@ -63,7 +63,7 @@ Root session fixture 將 `tempfile.tempdir` 指向 `tmp_path_factory` 建立的�
 - 目前沒有非 `QApplication` 的 app，例如裸 `QCoreApplication`。
 - C++ 擁有的 child 被刪除後，其 Python wrapper 仍會失效。沒有 app 時仍會用 QtCore 檢查。
 
-守衛把違規寫進肇事測試的 teardown report，列出 nodeid、後果與修法。同一進程後續直接或間接宣告 `qapp` 依賴的測試在 fixture 執行前以 setup error 回報原肇事者；非 Qt 測試照常執行。
+進程已有非 `QApplication` 的 app 時，`qapp` 在 fixture setup 就失敗，避免測試用它建立 widget。守衛把違規寫進肇事測試的 teardown report，列出 nodeid、後果與修法。同一進程後續直接或間接宣告 `qapp` 依賴的測試在 fixture 執行前以 setup error 回報原肇事者；非 Qt 測試照常執行。這項阻擋不涵蓋 `request.getfixturevalue("qapp")` 的動態查找，請宣告 fixture 依賴。
 
 測試 plugin 一載入就覆寫 `QT_QPA_PLATFORM=offscreen` 和 `QT_QPA_PLATFORMTHEME=generic`，不提供 opt-out。pytest-qt 的例外捕獲預設開啟。Qt slot 或虛擬方法拋出未處理例外時，pytest-qt 以 traceback 回報測試失敗。
 
