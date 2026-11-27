@@ -80,6 +80,7 @@ dev = [
   "import-linter>=2.15",
   "xarray",
   "h5netcdf",
+  "pytest-qt>=4.5.0",
 ]
 # Development diagnostics; include this group when bootstrapping dev environments.
 quality = ["pytest-randomly", "deptry", "pip-audit", "radon>=6.0.1,<7"]
