@@ -60,17 +60,17 @@ def _check_wrapper_monitor(*, has_application: bool) -> str | None:
             return "Cannot check the PyQt wrapper monitor: QScrollArea has no viewport"
         invalidated = sip.isdeleted(viewport)
     else:
-        from PyQt6.QtCore import QFileSystemWatcher
+        from PyQt6.QtCore import QStringListModel
 
-        # This QtCore object creates a C++ child without requiring any app.
-        watcher = QFileSystemWatcher()
-        children = watcher.children()
-        sip.delete(watcher)
-        if not children:
-            return (
-                "Cannot check the PyQt wrapper monitor: QFileSystemWatcher has no child"
-            )
-        invalidated = sip.isdeleted(children[0])
+        # Qt creates the MIME data in C++. Parenting it to the model gives Qt
+        # ownership without needing an application or an event dispatcher.
+        model = QStringListModel(["monitor probe"])
+        data = model.mimeData([model.index(0)])
+        if data is None:
+            return "Cannot check the PyQt wrapper monitor: model returned no MIME data"
+        data.setParent(model)
+        sip.delete(model)
+        invalidated = sip.isdeleted(data)
     if not invalidated:
         return "PyQt wrapper monitor no longer invalidates C++-owned wrappers"
     return None

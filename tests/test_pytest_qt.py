@@ -300,6 +300,22 @@ def test_direct_request(qapp):
     assert not (pytester.path / "qt_dependency_ran").exists()
 
 
+def test_healthy_monitor_without_app_passes_quietly(pytester: pytest.Pytester) -> None:
+    result = _run_guard_session(
+        pytester,
+        """
+from PyQt6.QtCore import QCoreApplication
+
+
+def test_no_application():
+    assert QCoreApplication.instance() is None
+""",
+    )
+
+    result.assert_outcomes(passed=1)
+    assert "QSocketNotifier" not in result.stderr.str()
+
+
 def test_guard_does_not_load_qt(pytester: pytest.Pytester) -> None:
     pytester.makeini(
         f"[pytest]\npythonpath = {_REPO}\naddopts = -p no:pytest-qt -p tests._qt_process\n"
