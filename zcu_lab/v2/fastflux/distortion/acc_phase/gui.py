@@ -11,6 +11,7 @@ from zcu_tools.gui.app.measure.adapter import (
     Adapter,
     Analysis,
     AnalyzeRequest,
+    Guide,
 )
 from zcu_tools.plotting.plots import Plots
 
@@ -46,6 +47,6 @@ DEFINITION = Adapter(
     spec=AccPhaseExp.AXES_SPEC,
     make_form=make_form,
     run=run,
-    guide=Path(__file__).with_name("guide.md"),
+    guide=Guide(markdown=Path(__file__).with_name("guide.md")),
     analysis=Analysis(fn=_analyze, summary_lines=_summary_lines),
 )

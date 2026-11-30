@@ -37,4 +37,4 @@ from .types import (
     WritebackRequest,
 )
 from .validation import require_soc_handles
-from .value import Adapter, Analysis, Interactive, PostAnalysis
+from .value import Adapter, Analysis, Guide, Interactive, PostAnalysis

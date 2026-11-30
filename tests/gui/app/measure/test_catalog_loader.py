@@ -23,12 +23,12 @@ def test_measure_adapter_keeps_registration_and_validation_contract(
     (root / "__init__.py").write_text("")
     path = root / "catalog.py"
     source = """from pathlib import Path
-from zcu_tools.gui.app.measure.adapter import Adapter as Definition
+from zcu_tools.gui.app.measure.adapter import Adapter as Definition, Guide
 from tests.gui._adapter_fakes import DummyAdapter
 guide = Path(__file__).with_name("guide-VERSION.md")
 guide.write_text("VERSION")
 Adapter = Definition(spec=DummyAdapter.spec, make_form=DummyAdapter.make_form,
-                     run=DummyAdapter.run, guide=guide)
+                     run=DummyAdapter.run, guide=Guide(markdown=guide))
 def register_all(registry):
     registry.register("demo", Adapter)
 """

@@ -17,6 +17,7 @@ from zcu_tools.gui.app.measure.adapter import (
     Adapter,
     Analysis,
     AnalyzeRequest,
+    Guide,
 )
 from zcu_tools.plotting.plots import Plots
 
@@ -78,7 +79,7 @@ GAIN_DEFINITION = Adapter(
     spec=T1WithToneSweepExp.AXES_SPEC,
     make_form=make_form_gain,
     run=_run_gain,
-    guide=Path(__file__).with_name("guide.gain.md"),
+    guide=Guide(markdown=Path(__file__).with_name("guide.gain.md")),
     analysis=Analysis(fn=_analyze_gain),
 )
 
@@ -99,6 +100,6 @@ FREQ_DEFINITION = Adapter(
     spec=T1WithToneSweepExp.AXES_SPEC,
     make_form=make_form_freq,
     run=_run_freq,
-    guide=Path(__file__).with_name("guide.freq.md"),
+    guide=Guide(markdown=Path(__file__).with_name("guide.freq.md")),
     analysis=Analysis(fn=_analyze_freq),
 )

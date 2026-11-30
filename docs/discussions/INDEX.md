@@ -173,6 +173,7 @@
 
 ## Measure UI
 
+- 2026-11-30 [Guide 示意圖以宣告指名](2026-11-30-guide-schematic-declaration.md)：宣告或發現。`guide=Guide(markdown, schematic=None)` 指名 guide 與 Guide 頁右側的圖；GUI 顯示的檔案一律由宣告指名，缺檔只警告。
 - 2026-11-26 [實驗選單 key 路徑警告](2026-11-26-registry-key-path-warning.md)：公開命名。目錄對齊是慣例；成功登錄後的來源與命名診斷只警告。
 - 2026-11-24 [實驗選單 key 跟隨定義目錄](2026-11-24-registry-key-paths.md)：公開命名。分組目錄出現在選單，多入口加一段變體名，gate 核對完整登錄。
 - 2026-11-23 [Heralded RB 與 conditional phase 合併顯示 gg、ee](2026-11-23-heralded-pooled-display.md)：圖形呈現。逐點合併主圖與 Live，保留分組診斷；後記說明合併範圍由 gg、ee 擴為四類。

@@ -75,8 +75,9 @@ RAM snapshot、retry 與 tab 恢復由 [framework reload owner](../../lib/zcu_to
 
 每個實驗的 `gui.py` 是其 GUI policy 的修改入口。至少被兩個 adapter 共用的 mechanics 或已定案初值政策才放進公開支援套件 `support/measure/`。單一實驗的初值政策留在 `form.py`。
 
-Adapter 以 `guide=Path(__file__).with_name("guide.md")` 宣告 operator guide。
-框架每次 `guide()` 讀 UTF-8 檔案，回 `AdapterGuide(markdown, resource_dir)`。
+Adapter 以 `guide=Guide(markdown=Path(__file__).with_name("guide.md"))` 宣告 operator guide，
+需要時在同一個 `Guide` 加 `schematic=`，見 [Operator guide 格式](#operator-guide-格式)。
+框架每次 `guide()` 讀 UTF-8 檔案，回 `AdapterGuide(markdown, resource_dir, schematic)`。
 `run(inp, *, context)` 接收 Form 驗證後的輸入，轉成實驗 cfg，再回傳 `RunRecord(cfg=cfg, result=...)`。
 不需轉換時也在本地宣告 run 並配對同次 cfg 與 Result。額外驗證放在 run 開頭，硬體 I/O 前失敗。
 Run 不重新讀目前的 point、library 或 alias。所有 Run 都需要 SoC，框架不提供額外 preflight hook。
@@ -491,8 +492,9 @@ Adapter 明確宣告檔案，不依 class 名稱推導路徑：
 
 ```python
 from pathlib import Path
+from zcu_tools.gui.app.measure.adapter import Guide
 # In the Adapter declaration:
-guide=Path(__file__).with_name("guide.md"),
+guide=Guide(markdown=Path(__file__).with_name("guide.md")),
 ```
 
 同目錄的 gain／freq adapters 各自指定 `guide.gain.md`／`guide.freq.md`。
@@ -513,6 +515,17 @@ Alias 引用一律寫成 code span，例如 `$qubit.freq`、`$resonator.module.r
 GUI 支援 PNG／JPG，過寬圖片縮到分頁寬度，不載入網路圖片或 SVG。
 MCP 只回 Markdown 原文與資源目錄的絕對路徑，不讀圖或附圖。
 Agent 需要圖片時自行讀取該目錄；遠端 agent 可能無法存取 GUI 主機上的路徑。
+
+選 Guide 分頁時，右側顯示 `Guide` 宣告的示意圖。框架不依檔名自動找圖；不寫 `schematic=` 或寫 `None`，右側顯示 `(no schematic)`：
+
+```python
+guide=Guide(
+    markdown=Path(__file__).with_name("guide.md"),
+    schematic=Path(__file__).with_name("schematic.png"),
+),
+```
+
+同目錄有多個 adapter 時，各自宣告自己的圖檔，例如 `schematic.gain.png`。圖檔用 PNG 或 JPG。GUI 在開 tab 時讀一次圖檔：比右側區域大的圖等比縮小，較小的圖保持原尺寸。只替換圖檔時重開 tab 即可；新增或修改 `schematic=` 宣告後先執行 Reload experiments。宣告的檔案讀不到時，log 記一筆 warning，右側顯示「Schematic not loaded:」與路徑，tab 照常開啟。MCP 不回傳示意圖。
 
 網址使用 angle brackets 或 Markdown link 語法，例如：
 

@@ -13,6 +13,7 @@ from zcu_tools.gui.app.measure.adapter import (
     Adapter,
     Analysis,
     AnalyzeRequest,
+    Guide,
     ParameterWriteback,
     ParamMeta,
     WritebackItem,
@@ -95,7 +96,7 @@ DEFINITION = Adapter(
     spec=AcStarkExp.AXES_SPEC,
     make_form=_AcStark_make_form,
     run=_run_acstark,
-    guide=Path(__file__).with_name("guide.md"),
+    guide=Guide(markdown=Path(__file__).with_name("guide.md")),
     analysis=Analysis(
         fn=_AcStark_analyze,
         options=lambda source, env: AcStarkAnalyzeParams(),

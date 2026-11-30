@@ -35,6 +35,7 @@ def area(qapp):
         AdapterCapabilities(analysis=AnalysisMode.FIT, post_analysis=True),
         lambda pane: widget.get_current_figure_for_pane(pane),
         preview_renderer=fake_renderer,
+        schematic=None,
     )
     widget.resize(1100, 760)
     widget.show()

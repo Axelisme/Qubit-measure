@@ -10,6 +10,7 @@ from zcu_tools.gui.app.measure.adapter import (
     Adapter,
     Analysis,
     AnalyzeRequest,
+    Guide,
     ParamMeta,
 )
 from zcu_tools.plotting.plots import Plots
@@ -67,7 +68,7 @@ DEFINITION = Adapter(
     spec=PowerExp.AXES_SPEC,
     make_form=make_form,
     run=_run,
-    guide=Path(__file__).with_name("guide.md"),
+    guide=Guide(markdown=Path(__file__).with_name("guide.md")),
     analysis=Analysis(
         fn=_analyze,
         options=lambda source, env: MistPowerAnalyzeParams(),

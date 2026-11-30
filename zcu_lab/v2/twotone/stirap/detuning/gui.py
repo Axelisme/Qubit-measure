@@ -4,7 +4,7 @@ from pathlib import Path
 
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.gui.app.measure.adapter import Adapter, Analysis, AnalyzeRequest
+from zcu_tools.gui.app.measure.adapter import Adapter, Analysis, AnalyzeRequest, Guide
 from zcu_tools.plotting.plots import Plots
 
 from .core import (
@@ -41,6 +41,6 @@ DEFINITION = Adapter(
     spec=StirapDetuningExp.AXES_SPEC,
     make_form=make_form,
     run=_run,
-    guide=Path(__file__).with_name("guide.md"),
+    guide=Guide(markdown=Path(__file__).with_name("guide.md")),
     analysis=Analysis(fn=_analyze, summary_lines=_summary_lines),
 )

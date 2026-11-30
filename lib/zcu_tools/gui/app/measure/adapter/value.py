@@ -207,6 +207,23 @@ class PostAnalysis[
     ) = None
 
 
+@dataclass(frozen=True, kw_only=True)
+class Guide:
+    """Frozen declaration of an experiment's operator documentation files.
+
+    markdown is the UTF-8 Markdown guide shown in the Guide subtab; relative
+    image paths inside it resolve against its directory. schematic is an
+    optional PNG/JPG shown on the right side while the Guide subtab is
+    selected, or None for no schematic. Each file is named here; the host
+    discovers nothing from file names. Declaring performs no I/O and checks no
+    existence: Adapter.guide() reads markdown when presenting, and the Guide
+    page reads schematic when a tab opens.
+    """
+
+    markdown: Path
+    schematic: Path | None = None
+
+
 T_Cfg = TypeVar("T_Cfg", bound=ConfigBase)
 T_Result = TypeVar("T_Result")
 T_Options = TypeVar("T_Options", default=None)
@@ -234,8 +251,9 @@ class Adapter(
     ordered role values with hyphens and the complete run_id.
     Invalid stems fail SaveLayout validation; callback failures propagate.
 
-    guide is a required Markdown Path or None, read only by guide(). analysis
-    is Analysis, Interactive or None, selecting one primary mode or none.
+    guide is a required Guide declaration or None for no documentation; only
+    guide() reads its Markdown. analysis is Analysis, Interactive or None,
+    selecting one primary mode or none.
     post_analysis is PostAnalysis or None, independently enabling the second
     stage. The host owns preparation, retained options, result adoption, failure
     isolation and all session/widget lifetimes.
@@ -244,7 +262,7 @@ class Adapter(
     spec: AxesSpec[T_Result, T_Cfg] | GroupedAxesSpec[T_Result, T_Cfg]
     make_form: Callable[[FormContext], Form[T_Input]]
     run: RunHook[T_Input, T_Cfg, T_Result]
-    _guide: Path | None
+    _guide: Guide | None
     analysis: _PrimaryStage[T_Cfg, T_Result, T_Options, T_Analysis] | None
     post_analysis: (
         PostAnalysis[T_Cfg, T_Result, T_Analysis, T_PostOptions, T_PostAnalysis] | None
@@ -256,7 +274,7 @@ class Adapter(
         spec: AxesSpec[T_Result, T_Cfg] | GroupedAxesSpec[T_Result, T_Cfg],
         make_form: Callable[[FormContext], Form[T_Input]],
         run: RunHook[T_Input, T_Cfg, T_Result],
-        guide: Path | None,
+        guide: Guide | None,
         analysis: _PrimaryStage[T_Cfg, T_Result, T_Options, T_Analysis] | None = None,
         post_analysis: PostAnalysis[
             T_Cfg, T_Result, T_Analysis, T_PostOptions, T_PostAnalysis
@@ -267,7 +285,8 @@ class Adapter(
 
         See the class docstring for each input. None for spec, make_form or run
         raises TypeError. guide must be supplied but may be None; both analysis
-        stages default to None. No guide existence or callback result is checked.
+        stages default to None. No guide file existence or callback result is
+        checked.
         """
         for name, value in (("spec", spec), ("make_form", make_form), ("run", run)):
             if value is None:
@@ -310,24 +329,29 @@ class Adapter(
     # ADR-0067: catalog consumers read the declaration without presenting the guide.
     @property
     def guide_path(self) -> Path | None:
-        """Return the declared guide path, or None if no guide was declared.
+        """Return the declared Guide.markdown path, or None without a Guide.
 
         This reads no files and does not check whether the path exists.
         """
-        return self._guide
+        if self._guide is None:
+            return None
+        return self._guide.markdown
 
     def guide(self) -> AdapterGuide:
-        """Read the declared UTF-8 Markdown and return text/resource directory.
+        """Read the declared UTF-8 Markdown; return it with resources and schematic.
 
-        A None guide returns an unwritten-guide notice and resource_dir=None.
-        Each call reads afresh. File I/O and decoding failures propagate; no
-        images are read and no fallback replaces a failed declared guide.
+        A None guide returns an unwritten-guide notice, resource_dir=None and
+        schematic=None. Otherwise schematic is Guide.schematic unchanged. Each
+        call reads Guide.markdown afresh. File I/O and decoding failures
+        propagate; no images are read, including the schematic, and no fallback
+        replaces a failed declared guide.
         """
         if self._guide is None:
             return AdapterGuide(markdown="(no guide written yet)", resource_dir=None)
         return AdapterGuide(
-            markdown=self._guide.read_text(encoding="utf-8"),
-            resource_dir=self._guide.parent,
+            markdown=self._guide.markdown.read_text(encoding="utf-8"),
+            resource_dir=self._guide.markdown.parent,
+            schematic=self._guide.schematic,
         )
 
     def restore(self, stored: Container) -> RestoredRun[RunRecord[T_Cfg, T_Result]]:

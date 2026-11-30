@@ -58,17 +58,21 @@ class AdapterCapabilities:
 
 @dataclass(frozen=True)
 class AdapterGuide:
-    """Human-facing Markdown and the directory for its relative resources.
+    """Human-facing Markdown, its resource directory and the declared schematic.
 
     markdown is the complete guide text, without section parsing or rewriting.
     An adapter without a guide returns an unwritten-guide notice instead.
     resource_dir is the directory against which consumers resolve relative image
     paths, or None when the adapter declares no guide. It does not imply that
     any referenced image exists or has been read.
+    schematic is the adapter's declared Guide.schematic path, unchanged, or
+    None when it declared none. It does not imply that the file exists or has
+    been read.
     """
 
     markdown: str
     resource_dir: Path | None
+    schematic: Path | None = None
 
 
 # None means no numeric result or no parameters; omitted slots use it too.

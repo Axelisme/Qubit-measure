@@ -10,6 +10,7 @@ from zcu_tools.gui.app.measure.adapter import (
     Adapter,
     Analysis,
     AnalyzeRequest,
+    Guide,
     ParameterWriteback,
     WritebackRequest,
 )
@@ -54,6 +55,6 @@ DEFINITION = Adapter(
     spec=T1Exp.AXES_SPEC,
     make_form=make_form,
     run=_run,
-    guide=Path(__file__).with_name("guide.md"),
+    guide=Guide(markdown=Path(__file__).with_name("guide.md")),
     analysis=Analysis(fn=_analyze, writeback=_writeback, summary_lines=_summary_lines),
 )
