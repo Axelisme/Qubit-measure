@@ -150,7 +150,10 @@ DEFINITION = Adapter(
     spec=AmpRabiExp.AXES_SPEC,
     make_form=_AmpRabi_make_form,
     run=_run,
-    guide=Guide(markdown=Path(__file__).with_name("guide.md")),
+    guide=Guide(
+        markdown=Path(__file__).with_name("guide.md"),
+        schematic=Path(__file__).with_name("schematic.png"),
+    ),
     analysis=Analysis(
         fn=_AmpRabi_analyze,
         summary_lines=_summary_lines,

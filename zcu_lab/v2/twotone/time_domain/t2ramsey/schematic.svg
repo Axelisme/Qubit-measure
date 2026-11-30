@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540" viewBox="0 0 960 540">
+  <title>Ramsey</title>
+  <desc>Apply π/2, sweep Free-evolution delay, apply a second π/2, then read IQ.</desc>
+  <rect width="960" height="540" fill="#ffffff"/>
+  <g font-family="DejaVu Sans, sans-serif" fill="#172033">
+    <text x="48" y="66" font-size="44" font-weight="700">Ramsey</text>
+    <text x="48" y="224" font-size="28">Qubit drive</text>
+    <text x="48" y="398" font-size="28">Readout</text>
+    <path d="M236 216H901M236 390H901" fill="none" stroke="#8a98ac" stroke-width="3"/>
+
+    <g fill="#1e40af">
+      <rect x="246" y="184" width="96" height="64" rx="8"/>
+      <rect x="727" y="184" width="96" height="64" rx="8"/>
+    </g>
+    <g fill="#ffffff" font-size="36" font-weight="700" text-anchor="middle">
+      <text x="294" y="229">π/2</text>
+      <text x="775" y="229">π/2</text>
+    </g>
+
+    <path d="M342 265v23m0-6h385m0-17v23" fill="none" stroke="#9a3412" stroke-width="3"/>
+    <text x="534.5" y="327" font-size="28" text-anchor="middle" fill="#7c2d12">Sweep: Free-evolution delay</text>
+
+    <rect x="832" y="358" width="69" height="64" rx="8" fill="#115e59"/>
+    <text x="866.5" y="401" font-size="32" font-weight="700" text-anchor="middle" fill="#ffffff">IQ</text>
+
+    <path d="M236 442H901m-14-8 14 8-14 8" fill="none" stroke="#58677e" stroke-width="2.5"/>
+    <text x="902" y="473" text-anchor="end" font-size="24" fill="#45546a">Time</text>
+  </g>
+</svg>

@@ -2,11 +2,11 @@
 
 ## Sequence and key settings
 
-Optional **Reset** → optional **Init Pulse** → gain-swept **Rabi Pulse** → calibrated **Readout**. Leave Init Pulse off for ground-state preparation; otherwise choose a calibrated fixed preparation. Use a measured drive carrier and check readout timing. A prior π calibration is not needed if the pulse and sweep are set directly.
+Optional **Reset** → optional **Init Pulse** → gain-swept **Rabi Pulse** → calibrated **Readout**. Reset and Init Pulse are independent. Leave Init Pulse off for a ground-state scan. To scan from a prepared state, use a calibrated fixed Init Pulse after any Reset. Use a measured drive carrier and check readout timing. A prior π calibration is not needed if the pulse and sweep are set directly.
 
-- **Pulse gain › Stop** starts at `min(1.0, 1.2 × stored X180 gain)`; enter it when the stored gain is unavailable. Span enough gain to see at least one period, roughly two π gains.
+- Under **Pulse gain**, the form prefills **Start** at −0.3 and **Stop** at `min(1.0, 1.2 × stored X180 gain)`. If Stop is blank, set both endpoints within a drive gain range already verified for your setup. Check that the measured trace spans at least one full oscillation before using the fit. If it does not, adjust the endpoints within that verified range.
 - The editable X180 copy starts at `1.5 × X180 length × X180 gain` in µs. This needs finite positive length and finite gain in (0, 1]; invalid input leaves length blank. Without X180, the spectroscopy template starts at gain 1 and length 1 µs. A saved arbitrary waveform keeps its asset and duration; select an editable shape to change the duration.
-- **Relax delay** starts at `5 × qubit.t1` (150 µs if T₁ is absent). **Skip points** drops leading gain points before fitting; use it only if those points are distorted.
+- **Relax delay** is the wait between shots. The form prefills it with `5 × qubit.t1` (150 µs if T₁ is absent). **Skip points** drops leading gain points before fitting; use it only if those points are distorted.
 
 See [`zcu_lab/v2/operator-workflow.md`](../../../operator-workflow.md) for the shared GUI steps.
 

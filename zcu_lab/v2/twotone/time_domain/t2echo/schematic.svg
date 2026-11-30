@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="480" viewBox="0 0 960 480">
+  <title>Spin echo</title>
+  <desc>π/2, wait τ/2, π, wait τ/2, π/2, then IQ readout. Total echo delay τ is the sum of the two waits.</desc>
+  <rect width="960" height="480" fill="#ffffff"/>
+  <g font-family="DejaVu Sans, sans-serif" fill="#172033">
+    <text x="48" y="66" font-size="44" font-weight="700">Spin echo</text>
+    <text x="48" y="109" font-size="33" fill="#7c2d12">Sweep: Total echo delay τ = τ/2 + τ/2</text>
+    <text x="48" y="200" font-size="28">Qubit drive</text>
+    <text x="48" y="366" font-size="28">Readout</text>
+    <g stroke="#8a98ac" stroke-width="3">
+      <path d="M236 192H901M236 358H901"/>
+    </g>
+
+    <g fill="#1e40af">
+      <rect x="256" y="160" width="96" height="64" rx="8"/>
+      <rect x="488" y="160" width="96" height="64" rx="8"/>
+      <rect x="720" y="160" width="96" height="64" rx="8"/>
+    </g>
+    <g fill="#ffffff" font-size="36" font-weight="700" text-anchor="middle">
+      <text x="304" y="205">π/2</text>
+      <text x="536" y="205">π</text>
+      <text x="768" y="205">π/2</text>
+    </g>
+
+    <g stroke="#9a3412" fill="none" stroke-width="3">
+      <path d="M352 241v23m0-6h136m0-17v23M584 241v23m0-6h136m0-17v23"/>
+    </g>
+    <g fill="#7c2d12" text-anchor="middle" font-size="34">
+      <text x="420" y="303">τ/2</text>
+      <text x="652" y="303">τ/2</text>
+    </g>
+
+    <rect x="832" y="326" width="69" height="64" rx="8" fill="#115e59"/>
+    <text x="866.5" y="369" text-anchor="middle" font-size="32" font-weight="700" fill="#ffffff">IQ</text>
+
+    <path d="M236 412H901m-14-8 14 8-14 8" fill="none" stroke="#58677e" stroke-width="2.5"/>
+    <text x="902" y="443" text-anchor="end" font-size="24" fill="#45546a">Time</text>
+  </g>
+</svg>

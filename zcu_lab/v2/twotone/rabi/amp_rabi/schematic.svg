@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540" viewBox="0 0 960 540">
+  <title>Amplitude Rabi</title>
+  <desc>Sweep Pulse gain on the Rabi Pulse, then read IQ.</desc>
+  <rect width="960" height="540" fill="#ffffff"/>
+  <g font-family="DejaVu Sans, sans-serif" fill="#172033">
+    <text x="48" y="66" font-size="44" font-weight="700">Amplitude Rabi</text>
+    <text x="48" y="224" font-size="28">Qubit drive</text>
+    <text x="48" y="398" font-size="28">Readout</text>
+    <path d="M236 216H901M236 390H901" fill="none" stroke="#8a98ac" stroke-width="3"/>
+
+    <text x="455" y="163" font-size="32" text-anchor="middle" fill="#7c2d12">Sweep: Pulse gain</text>
+    <rect x="345" y="184" width="220" height="64" rx="8" fill="#1e40af"/>
+    <text x="455" y="227" font-size="32" font-weight="700" text-anchor="middle" fill="#ffffff">Rabi Pulse</text>
+
+    <rect x="601" y="358" width="111" height="64" rx="8" fill="#115e59"/>
+    <text x="656.5" y="401" font-size="32" font-weight="700" text-anchor="middle" fill="#ffffff">IQ</text>
+
+    <path d="M236 442H901m-14-8 14 8-14 8" fill="none" stroke="#58677e" stroke-width="2.5"/>
+    <text x="902" y="473" text-anchor="end" font-size="24" fill="#45546a">Time</text>
+  </g>
+</svg>
