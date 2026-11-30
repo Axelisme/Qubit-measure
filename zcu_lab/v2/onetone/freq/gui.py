@@ -81,11 +81,12 @@ class OneToneFreqAnalyzeParams:
     ] = None
     """Electrical-delay branch seed in µs, default None, shown as blank.
 
-    A finite number, including zero or a negative value, seeds the delay branch.
-    Blank first uses a finite route-matched calibration as the seed.
-    Otherwise automatic branch selection uses an internal 100 µs search cap.
-    Fitting starts from the selected branch and stores the fitted delay in the
-    analysis result. The input field retains the supplied seed or blank state.
+    A finite number, including zero or a negative value, supplies a delay prior.
+    Blank uses a finite route-matched calibration if available. Without a prior
+    the automatic search has a 100 µs cap. The default hanger fit can reject
+    a conflicting prior without rejecting the resonance. Other fit options use
+    the prior to seed their existing delay fit. The input retains the seed or
+    blank state; the analysis result holds the fitted delay.
     Invalid seeds raise ValueError at analyze entry.
     """
 
@@ -195,6 +196,13 @@ def _analyze(
     edelay = finite_real(answer.params.get("edelay"))
     if edelay is None:
         raise ValueError("one-tone fit result must contain a finite edelay")
+    delay = answer.delay_diagnostics
+    if delay is not None:
+        delay_supported = delay.identifiable
+    else:
+        delay_supported = edelay_seed is not None or _has_nonuniform_fitting_grid(
+            req.run_result
+        )
     return OneToneFreqAnalyzeResult(
         freq=answer.freq,
         fwhm=answer.fwhm,
@@ -202,12 +210,7 @@ def _analyze(
         fit_quality=answer.fit_quality,
         edelay=edelay,
         edelay_source=edelay_source,
-        edelay_persistable=(
-            route is not None
-            and (
-                edelay_seed is not None or _has_nonuniform_fitting_grid(req.run_result)
-            )
-        ),
+        edelay_persistable=route is not None and delay_supported,
     )
 
 
