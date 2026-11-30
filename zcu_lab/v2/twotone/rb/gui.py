@@ -7,7 +7,7 @@ from typing import TypeAlias
 
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.gui.app.measure.adapter import Adapter, Analysis, AnalyzeRequest
+from zcu_tools.gui.app.measure.adapter import Adapter, Analysis, AnalyzeRequest, Guide
 from zcu_tools.gui.form_adapter import Form, FormContext
 from zcu_tools.plotting.plots import Plots
 
@@ -42,6 +42,6 @@ DEFINITION = Adapter(
     spec=RB_Exp.AXES_SPEC,
     make_form=_RB_make_form,
     run=_run,
-    guide=Path(__file__).with_name("guide.md"),
+    guide=Guide(markdown=Path(__file__).with_name("guide.md")),
     analysis=Analysis(fn=_RB_analyze, summary_lines=_summary_lines),
 )

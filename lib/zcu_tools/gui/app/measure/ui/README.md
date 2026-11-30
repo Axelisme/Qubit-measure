@@ -1,6 +1,6 @@
 # Measure Qt views
 
-**Last updated:** 2026-11-23，Data 縮圖對齊與錯誤通知
+**Last updated:** 2026-11-30，Guide 示意圖
 
 **讀者：** framework-dev。量測 Qt views、對話框與呈現生命週期。
 
@@ -93,6 +93,13 @@ stage and member without leaving Data. Long headings wrap without widening the
 reading pane. The reader renders the same 12×9 in layout as the figure tiles.
 The pane scales and centers the whole raster without cropping. `Back to previews`
 or Escape returns to the selected card and restores its focus and page.
+
+Selecting Guide shows the adapter's declared schematic on the right through
+`SchematicView`. The view reads the file once when the tab opens. An image
+larger than the area shrinks with its aspect ratio preserved; a smaller image
+keeps its own size. Without a declaration the area shows `(no schematic)`.
+An unreadable declared file logs a warning and shows the path as selectable
+text; the tab still opens.
 
 `ExperimentFigureArea` resolves the request against the current native Figure on
 its Qt thread. The gallery holds only the raster. It discards that raster on a

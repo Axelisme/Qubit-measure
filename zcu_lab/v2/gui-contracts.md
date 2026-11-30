@@ -70,13 +70,14 @@ T1、T2Echo、T2Ramsey、AmpRabi、LenRabi 與 GE 的 summary 包含 core-owned 
 
 ## 共用 lifecycle hooks
 
-作者宣告四種 frozen、keyword-only 值。完整簽名見
+作者宣告五種 frozen、keyword-only 值。完整簽名見
 [Adapter 與 stage values](../../lib/zcu_tools/gui/app/measure/adapter/value.py) 和
 [typed hooks](../../lib/zcu_tools/gui/app/measure/adapter/hooks.py)。
 
 | 宣告 | 來源與結果契約 |
 | --- | --- |
 | `Adapter(spec, make_form, run, guide, analysis=None, post_analysis=None)` | 接上保存 spec、表單、Run 與 guide，不宣告 capability 或 artifact hooks。 |
+| `Guide(markdown, schematic=None)` | 指名 operator guide 的 Markdown 與選填的 Guide 頁右側示意圖；之後的說明類宣告加在這裡，不加 Adapter 參數。寫法見 [Operator guide 格式](measure-authoring.md#operator-guide-格式)。 |
 | `make_form(ctx)` | 回傳 Form[T_Input]，型別可不同於實驗 cfg。Open／Reset 用固定來源建 fresh input；Refresh 保留輸入與已解析初值。 |
 | `run(inp, *, context)` | 接收 Form 輸出，自行轉成實驗 cfg、呼叫 core 並回傳 RunRecord。沒有轉換也宣告本地 run。Host 保留 record 與實際 cfg，不另外包 record。額外驗證在 run 開頭進行。 |
 | `Analysis(fn, options=None, writeback=None, summary_lines=None)` | 同步分析接既有 typed request。options(source, env) 生成初值物件；其型別提供欄位。 |

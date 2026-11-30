@@ -14,6 +14,7 @@ from zcu_tools.experiment.context import RunContext
 from zcu_tools.gui.app.measure.adapter import (
     Adapter,
     Analysis,
+    Guide,
     PostAnalysis,
 )
 from zcu_tools.gui.expected_error import FailedPreconditionError
@@ -674,7 +675,7 @@ def test_adapter_guide_returns_markdown_and_absolute_resource_directory(
         spec=SampleAdapter.spec,
         make_form=SampleAdapter.make_form,
         run=SampleAdapter.run,
-        guide=Path("guide.md") if declared else None,
+        guide=Guide(markdown=Path("guide.md")) if declared else None,
         analysis=SampleAdapter.analysis,
         post_analysis=SampleAdapter.post_analysis,
     )

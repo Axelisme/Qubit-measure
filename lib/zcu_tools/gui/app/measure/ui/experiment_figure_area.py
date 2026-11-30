@@ -18,8 +18,11 @@ from .figure_pager import FigurePager
 from .figure_pane_layout import FigurePaneLayout
 from .interactive_frontend import InteractiveFrontend
 from .named_figure_presentation import present_named_figure_tiles, sync_figure_selection
+from .schematic_view import SchematicView
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from matplotlib.figure import Figure
 
     from zcu_tools.plotting.figures import FigureCollection
@@ -44,6 +47,7 @@ class ExperimentFigureArea(QWidget):
         read_figure: Callable[[str], Figure | None],
         *,
         preview_renderer: Callable[[Figure], bytes] | None = None,
+        schematic: Path | None,
     ) -> None:
         """Build panes for the tab's fixed capabilities without reading figures.
 
@@ -53,7 +57,9 @@ class ExperimentFigureArea(QWidget):
         leave only that preview empty. preview_renderer follows the gallery's
         Figure-to-PNG contract; None uses its production renderer. Invalid
         renderers fail in gallery construction, and rendering failures stay local
-        to the affected card. The splitter takes Qt ownership of this widget.
+        to the affected card. schematic is the adapter's declared Guide image
+        or None; SchematicView reads it once here and never raises for it.
+        The splitter takes Qt ownership of this widget.
         """
         super().__init__()
         self.tab_id = tab_id
@@ -63,7 +69,7 @@ class ExperimentFigureArea(QWidget):
         self._read_figure = read_figure
         self._preview_renderer = preview_renderer
         self._data_active = False
-        self._build_plot_area()
+        self._build_plot_area(schematic)
 
     def _build_analysis_figure_pane(self) -> None:
         # Analysis figure pane (only when analysis present)
@@ -115,7 +121,7 @@ class ExperimentFigureArea(QWidget):
             post_right.addWidget(FigurePager(self._post_stack, "post_analysis"))
             post_right.addWidget(self._post_stack, stretch=1)
 
-    def _build_plot_area(self) -> None:
+    def _build_plot_area(self, schematic: Path | None) -> None:
         # ── Right pane: per-pane figure containers ────────────────
         self._plot_layout = QVBoxLayout(self)
         self._plot_layout.setContentsMargins(0, 0, 0, 0)
@@ -151,9 +157,7 @@ class ExperimentFigureArea(QWidget):
             read_png=self._render_data_figure,
         )
 
-        # Placeholder for Guide (no figure) — Data now shows gallery (S4)
-        self._right_placeholder = QLabel("(no plot yet)")
-        self._right_placeholder.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._guide_schematic = SchematicView(schematic)
 
         self._right_stack.addWidget(self._run_panel_right)
         if self._has_analysis:
@@ -161,7 +165,7 @@ class ExperimentFigureArea(QWidget):
         if self._has_post:
             self._right_stack.addWidget(self._post_panel_right)
         self._right_stack.addWidget(self._data_gallery)
-        self._right_stack.addWidget(self._right_placeholder)
+        self._right_stack.addWidget(self._guide_schematic)
 
         self._plot_layout.addWidget(self._right_stack, stretch=1)
 
@@ -176,7 +180,7 @@ class ExperimentFigureArea(QWidget):
     def select_pane(
         self, pane: Literal["run", "analysis", "post_analysis", "data", "guide"]
     ) -> None:
-        """Present a source pane, Guide placeholder or freshly rendered Data gallery.
+        """Present a source pane, Guide schematic or freshly rendered Data gallery.
 
         Data activation reads current figures synchronously before switching the
         page, then reflows the visible gallery. Reader/render failures are isolated
@@ -205,7 +209,7 @@ class ExperimentFigureArea(QWidget):
             except Exception:  # noqa: BLE001
                 pass
         elif pane == "guide":
-            self._right_stack.setCurrentWidget(self._right_placeholder)
+            self._right_stack.setCurrentWidget(self._guide_schematic)
         else:
             raise ValueError(f"unknown pane {pane!r}")
 

@@ -11,6 +11,7 @@ from zcu_tools.gui.app.measure.adapter import (
     Adapter,
     Analysis,
     AnalyzeRequest,
+    Guide,
     ParameterWriteback,
     ParamMeta,
     WritebackItem,
@@ -96,7 +97,7 @@ DEFINITION = Adapter(
     spec=FreqExp.AXES_SPEC,
     make_form=_DualToneFreq_make_form,
     run=_run,
-    guide=Path(__file__).with_name("guide.md"),
+    guide=Guide(markdown=Path(__file__).with_name("guide.md")),
     analysis=Analysis(
         fn=_DualToneFreq_analyze,
         options=lambda source, env: DualToneFreqAnalyzeParams(),

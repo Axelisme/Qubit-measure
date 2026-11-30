@@ -13,6 +13,7 @@ from zcu_tools.experiment.records import RunRecord
 from zcu_tools.gui.app.measure.adapter import (
     Adapter,
     AnalyzeRequest,
+    Guide,
     Interactive,
     ParameterWriteback,
     WritebackItem,
@@ -295,7 +296,7 @@ DEFINITION = Adapter(
     spec=RangeFindExp.AXES_SPEC,
     make_form=make_form,
     run=run,
-    guide=Path(__file__).with_name("guide.md"),
+    guide=Guide(markdown=Path(__file__).with_name("guide.md")),
     analysis=Interactive(
         plugin=_make_interactive_plugin,
         frontend=make_range_find_frontend,

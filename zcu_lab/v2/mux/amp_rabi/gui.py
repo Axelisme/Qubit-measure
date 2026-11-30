@@ -17,6 +17,7 @@ from zcu_tools.gui.app.measure.adapter import (
     Adapter,
     Analysis,
     AnalyzeRequest,
+    Guide,
     ParameterWriteback,
     WritebackItem,
     WritebackRequest,
@@ -178,7 +179,7 @@ DEFINITION = Adapter(
     spec=replace(MuxAmpRabiExp.AXES_SPEC, save_stem=mux_save_stem),
     make_form=make_form,
     run=run,
-    guide=Path(__file__).with_name("guide.md"),
+    guide=Guide(markdown=Path(__file__).with_name("guide.md")),
     analysis=Analysis(
         summary_lines=_summary_lines,
         fn=_analyze,

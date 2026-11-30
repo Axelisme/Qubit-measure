@@ -1,6 +1,6 @@
 # `zcu_tools.gui.app.measure`
 
-**Last updated:** 2026-11-23，Data 縮圖對齊
+**Last updated:** 2026-11-30，Guide 示意圖宣告
 
 **讀者：** framework-dev。量測 GUI 的組裝、分頁、tab admission 與 Run／Load／Save 分工。
 
@@ -19,9 +19,12 @@ None 結果產生空摘要與零 writeback 候選，圖與空摘要沿用既有�
 
 ## Immutable definition values
 
-[`adapter/value.py`](adapter/value.py) defines four frozen, keyword-only values.
+[`adapter/value.py`](adapter/value.py) defines five frozen, keyword-only values.
 `Adapter(spec, make_form, run, guide, analysis=None, post_analysis=None)` connects
 native persistence, captured Form construction and adapter-owned acquisition.
+`Guide(markdown, schematic=None)` names the operator documentation files that
+`guide` accepts; later documentation declarations belong in Guide, not in new
+Adapter parameters.
 `Analysis(fn, options=None, writeback=None, summary_lines=None)` and
 `Interactive(plugin, frontend, options=None, writeback=None, summary_lines=None)` occupy the same
 primary slot. `PostAnalysis(fn, options=None, writeback=None)` declares the
@@ -59,9 +62,12 @@ registration. Capabilities derive from the primary value and post declaration.
 Every value requires SoC for Run and permits a Load attempt; restore compatibility
 is decided by the declared spec. `restore`, `data_item` and `analysis_item`
 provide framework projections without I/O. `Adapter.guide_path` returns the
-original guide path or None without reading or checking the file.
-`Adapter.guide()` reads the declared Markdown for presentation. Record proposals
-contain adapter-owned JSON, with no coordinate declaration.
+declared `Guide.markdown` path or None without reading or checking the file.
+`Adapter.guide()` reads that Markdown for presentation and reports
+`Guide.schematic` without reading the image. Files shown in the GUI are
+always named by a declaration; the framework discovers no guide or schematic
+by file name (ADR-0067). Record proposals contain adapter-owned JSON, with no
+coordinate declaration.
 
 Each adapter declares `run(inp, *, context) -> RunRecord`, converts its input
 to the actual experiment cfg and invokes the experiment. Even without a
@@ -128,7 +134,7 @@ rejects Done without closing input.
 
 ## Owners
 
-- [`adapter/`](adapter/value.py)：四種定義值、typed callback hooks、request/result 與分析參數。
+- [`adapter/`](adapter/value.py)：五種定義值、typed callback hooks、request/result 與分析參數。
   `spec.tag` 提供 experiment tag。`restore` 將已讀 Container 與 spec 交給 `restore_run`，不建構 core。
   Writeback 型別由 `writeback/` 擁有，adapter 公開入口再匯出。ModuleWriteback proposal 直接使用持久 ModuleSpec。
 - [`services/`](services/app_services.py)：app service layer。Run、Analyze、PostAnalyze、Load 與 Tab 將 pane 提交及退役資源清理交給 `pane_commit`。

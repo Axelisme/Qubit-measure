@@ -4,7 +4,7 @@ status: accepted
 
 # 0067 — GUI 應用核心與前端邊界
 
-**Last updated:** 2026-11-17，文件組由 session 持有、Entry 視窗命名；2026-10-29，workflow 嵌入 measure 與 headless owner；獨立 SoC dialog 與窄 control ports；predictor 與 experiment figure area 的控件 owner；腳本 session 所有權、動態資源與儀器 adapter 邊界
+**Last updated:** 2026-11-30，GUI 顯示的檔案由宣告指名、Guide 示意圖；2026-11-17，文件組由 session 持有、Entry 視窗命名；2026-10-29，workflow 嵌入 measure 與 headless owner；獨立 SoC dialog 與窄 control ports；predictor 與 experiment figure area 的控件 owner；腳本 session 所有權、動態資源與儀器 adapter 邊界
 
 ## 問題與決策
 
@@ -95,7 +95,7 @@ State 的 owner loop 可用 Qt queued signal 或 headless queue，不要求 core
 
 ## Experiment figure area
 
-**規則。** `ExpTabWidget` 持有具體 child QWidget `ExperimentFigureArea`。Child 管右側 Run、Analysis、Post 的 canvas hosts、具名圖的選取及 cache、interactive presentation、Data gallery 和頁面切換。Root 管左側表單與 ledger、動作、訂閱、progress、splitter 寬度和 State 投影。公開的 figure/container 方法委派給 child。
+**規則。** `ExpTabWidget` 持有具體 child QWidget `ExperimentFigureArea`。Child 管右側 Run、Analysis、Post 的 canvas hosts、具名圖的選取及 cache、interactive presentation、Data gallery、Guide 示意圖和頁面切換。Root 管左側表單與 ledger、動作、訂閱、progress、splitter 寬度和 State 投影。公開的 figure/container 方法委派給 child。
 
 **例子。** 啟用 Data 時，child 透過 typed callback 讀 root 當時的公開 figure-reader，先刷新預覽，再切頁，最後 reflow。覆寫仍生效，單一 pane 讀取失敗不影響其他 pane。清除 canvas 不銷毀 caller 保留的 Figure。切圖與清理契約見 [Measure UI README](../../lib/zcu_tools/gui/app/measure/ui/README.md)。
 
@@ -118,7 +118,7 @@ State 的 owner loop 可用 Qt queued signal 或 headless queue，不要求 core
 
 ## Adapter capability 與事件
 
-**規則。** Framework 擁有自己消費的 adapter interface，實驗側提供宣告和行為，app composition 注入 catalog。`AdapterCapabilities` 由 Analysis／Interactive 和 PostAnalysis 的定義值推導，不是作者旗標。Adapter 擁有 cfg、Result 及 guide 宣告；Run／restore 用 RunRecord envelope 交接，RunService 只裝入 acquisition metadata、持有並轉交 record。Artifact 保存與 Writeback 各有 owner，不直接互相 import，由 app composition 協調，可共用 State、events 與 context。見 [Measure owners](../../lib/zcu_tools/gui/app/measure/README.md#owners)、[Artifacts](../../lib/zcu_tools/gui/app/measure/artifacts/README.md)、[Writeback](../../lib/zcu_tools/gui/app/measure/writeback/README.md)。
+**規則。** Framework 擁有自己消費的 adapter interface，實驗側提供宣告和行為，app composition 注入 catalog。`AdapterCapabilities` 由 Analysis／Interactive 和 PostAnalysis 的定義值推導，不是作者旗標。Adapter 擁有 cfg、Result、guide 及示意圖宣告；Run／restore 用 RunRecord envelope 交接，RunService 只裝入 acquisition metadata、持有並轉交 record。Artifact 保存與 Writeback 各有 owner，不直接互相 import，由 app composition 協調，可共用 State、events 與 context。見 [Measure owners](../../lib/zcu_tools/gui/app/measure/README.md#owners)、[Artifacts](../../lib/zcu_tools/gui/app/measure/artifacts/README.md)、[Writeback](../../lib/zcu_tools/gui/app/measure/writeback/README.md)。
 
 Domain 模組定義事件 enum、payload 及已提交的 fact，不傳 widget 名稱、刷新旗標或重畫遮罩。App 組裝訂閱及投影，GUI coordinator 將 fact 轉為畫面動作，remote 投影同一事實，不由本篇規定 wire payload 或診斷通道。Interactive 的提交走同一份 Qt-free plugin Action，以最新 snapshot 驗證後一次提交。
 
@@ -130,7 +130,9 @@ Adapter 只交 data_item、analysis_item 與結果內容，不挑格式或路徑
 
 LoadService 讀 native 檔及比對 tag，交 `adapter.restore(stored)`，由 adapter 依 spec 呼叫 `restore_run`。框架只讀 `RestoredRun` 的 envelope、metadata 及 `cfg_issue`。無可用 cfg 仍可成功 Load，回覆的 `cfg_issue` 是原因文字或 null，不另給 `has_cfg_snapshot`。讀檔、restore 或建立歷史來源失敗時保留舊成果。Load 不回填表單；離線可用 `datafile.load` 把 native cfg 讀為 Container，或用 Results browser 唯讀檢視。`open_tab_from_file` 是唯一隔離 `make_form` 失敗的建 tab 路徑，保留明確無 Form 狀態與錯誤，不造空 Form 或回填 cfg。範本綁定、defaults 及 Load 失敗仍傳出；Load 失敗移除新 tab 並還原焦點。無 Form 的 Reset 準備失敗更新原錯呈現並拋出該次例外，有 Form 的 Reset 失敗則保留舊 Form。保存與 typed restore 見 [[0063]]、[[0069]]，Factory 與 Reset 見 [[0073]]。
 
-`Adapter.guide_path` 回傳唯讀的宣告路徑，None 表示未宣告，不讀檔或檢查存在。呈現用 `Adapter.guide()` 讀 Markdown，失敗原樣拋出。
+`Adapter.guide_path` 回傳 `Guide.markdown` 的宣告路徑，None 表示未宣告，不讀檔或檢查存在。呈現用 `Adapter.guide()` 讀 Markdown，失敗原樣拋出。
+
+GUI 要顯示的檔案一律由宣告指名，框架不依檔名或目錄慣例自動發現。實驗由 lab 的註冊清單指名，guide Markdown 與 Guide 頁右側的示意圖由 Adapter 的 `guide=Guide(markdown=..., schematic=...)` 指名，guide 內的圖片由 Markdown 引用指名。`schematic` 選填，None 表示沒有示意圖；宣告的檔案讀不到時記 warning 並在右側顯示路徑，不阻擋開 tab。之後給操作員的說明類宣告加在 `Guide`，不增加 Adapter 參數。
 
 `gui.interactive` 有單層 undo、沒有 redo。App 持有已提交 plugin session 並負責終結和 operation settle，Qt 可有未提交 pointer preview，不另建分析狀態。`.importlinter` 的 `interactive-below-apps`（C17）禁止共用層反向依賴 app policy。`tab.interact` 的讀取與命令都要求 RPC holder，保留 active-session、command、terminal 驗證；accepted commands 按 owner loop 提交順序生效，不存 last-operator 或 plugin revision。MCP 的 `tab_interact` 只轉送一個 read 或 command；read 不切焦點，驗證過的 command 切到 Analysis pane，PNG 以記憶體 image content 回傳，不建 session 暫存檔。見 [[0070]]、[Interactive README](../../lib/zcu_tools/gui/interactive/README.md) 與 [Measure app](../../lib/zcu_tools/gui/app/measure/README.md)。
 
@@ -138,6 +140,7 @@ LoadService 讀 native 檔及比對 tag，交 `adapter.restore(stored)`，由 ad
 - 2026-10-14，使用者說：「擴充空間，那這兩個功能的定位應該是gui框架下的一個子模塊，對外解耦，對內可擴充。」並釐清：「Artifact目前，一個Artifact是一個寫入單位，但內部支援多個不同的項目。」對 adapter 只交內容答「好，同意做法一」。2026-10-15，以「1可以，2採用忽略不支援欄位的方式，3同意，4一起做吧」確認 Load 不回填和兩個子模組一起做。原裁決未附入庫討論，見 Git `2976f23d3`。
 - 2026-10-22，使用者裁定：「存讀檔接口也不用RunRecord外的資訊了」。同一 envelope 避免 metadata 和資料錯配，不保留 opaque Run fallback。原裁決未附入庫討論，見 Git `727ce8483`。
 - 2026-10-24，使用者裁定：「只在 open_tab_from_file 路徑隔離 make_form 失敗，tab 照常建立並 Load，表單區與 Run 顯示 factory 原文錯誤，Reset 走一般 fail-fast；一般 new-tab／Reset 不變」。原裁決未附入庫討論，見 Git `6db415d26`。
+- 2026-11-30，使用者指出：「一半发现一半注册，很容易搞混，维护造成困难的感觉。」並以「那目前看来 B2 就是最佳的选择了」採用顯式宣告；對缺檔裁定：「文件不存在就抛警告就好了，不用报错。」同日評估把 guide 與示意圖合成一個宣告時說「我想評估2，他潛力比較大」，並以「採用2，採用Guide」定案。見[Guide 示意圖以宣告指名](../discussions/2026-11-30-guide-schematic-declaration.md)。
 - 2026-11-18，使用者對 capability 與 admission 過目：「我大概看了一遍，基本上是没问题」，並說明「并不算是裁决，而算是建议」。這是 agent 的選擇，引用時是僅供參考的先例，不是使用者裁定。原覆核未附入庫討論，見 Git `1f4b16aa0`。
 
 ## 繪圖與限制

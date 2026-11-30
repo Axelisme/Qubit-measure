@@ -76,12 +76,13 @@ def source_catalog(
             from reload_fixture.core import Base
             from reload_fixture.domain import Experiment
             from pathlib import Path
+            from zcu_tools.gui.app.measure.adapter import Guide
             from tests.gui._adapter_fakes import DummyAdapter
             label = Experiment().label()
             guide = Path(__file__).with_name("guide-" + label + ".md")
             guide.write_text(label)
             Adapter = Base(spec=DummyAdapter.spec, make_form=DummyAdapter.make_form,
-                           run=DummyAdapter.run, guide=guide)
+                           run=DummyAdapter.run, guide=Guide(markdown=guide))
         """,
         "catalog.py": """
             from .adapters import Adapter
@@ -212,11 +213,12 @@ def test_new_adapter_and_shared_helper(source_catalog: CatalogFixture) -> None:
         from .example import Adapter
         from reload_fixture.domain.seed import LABEL
         from pathlib import Path
+        from zcu_tools.gui.app.measure.adapter import Guide
         from zcu_tools.gui.app.measure.adapter import Adapter as Definition
         guide = Path(__file__).with_name("guide-" + LABEL + ".md")
         guide.write_text(LABEL)
         NewAdapter = Definition(spec=Adapter.spec, make_form=Adapter.make_form,
-                                run=Adapter.run, guide=guide)
+                                run=Adapter.run, guide=Guide(markdown=guide))
     """,
     )
     source_catalog.write(
@@ -423,12 +425,13 @@ def dual_catalog(
             from loader_framework.core import Base
             from loader_user.domain import Experiment
             from pathlib import Path
+            from zcu_tools.gui.app.measure.adapter import Guide
             from tests.gui._adapter_fakes import DummyAdapter
             label = Experiment().label()
             guide = Path(__file__).with_name("guide-" + label + ".md")
             guide.write_text(label)
             Adapter = Base(spec=DummyAdapter.spec, make_form=DummyAdapter.make_form,
-                           run=DummyAdapter.run, guide=guide)
+                           run=DummyAdapter.run, guide=Guide(markdown=guide))
             def register_all(registry):
                 registry.register("demo", Adapter)
         """,
@@ -571,6 +574,7 @@ def leaf_catalog(
         """,
         "v2/family/demo/gui.py": """
             from pathlib import Path
+            from zcu_tools.gui.app.measure.adapter import Guide
             from zcu_tools.gui.app.measure.adapter import Adapter as Definition
             from tests.gui._adapter_fakes import DummyAdapter
             from .core import Experiment
@@ -578,7 +582,7 @@ def leaf_catalog(
             guide = Path(__file__).with_name("guide-" + label + ".md")
             guide.write_text(label)
             Adapter = Definition(spec=DummyAdapter.spec, make_form=DummyAdapter.make_form,
-                                 run=DummyAdapter.run, guide=guide)
+                                 run=DummyAdapter.run, guide=Guide(markdown=guide))
         """,
         "definitions.py": """
             from .v2.family.demo.gui import Adapter

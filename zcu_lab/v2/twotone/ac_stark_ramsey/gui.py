@@ -11,6 +11,7 @@ from zcu_tools.gui.app.measure.adapter import (
     Adapter,
     Analysis,
     AnalyzeRequest,
+    Guide,
 )
 from zcu_tools.gui.form_adapter import Form, FormContext
 from zcu_tools.gui.session.types import SessionEnv
@@ -72,7 +73,7 @@ DEFINITION = Adapter(
     spec=AcStarkRamseyExp.AXES_SPEC,
     make_form=_AcStarkRamsey_make_form,
     run=_run_acstarkramsey,
-    guide=Path(__file__).with_name("guide.md"),
+    guide=Guide(markdown=Path(__file__).with_name("guide.md")),
     analysis=Analysis(
         fn=_AcStarkRamsey_analyze,
         options=_AcStarkRamsey_get_analyze_params,

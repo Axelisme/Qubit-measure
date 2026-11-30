@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field
 from zcu_tools.analysis.readout_chain import SweepSums
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.gui.app.measure.adapter import Adapter, Analysis, AnalyzeRequest
+from zcu_tools.gui.app.measure.adapter import Adapter, Analysis, AnalyzeRequest, Guide
 from zcu_tools.plotting.plots import Plots
 
 from zcu_lab.v2.twotone.chain.core import (
@@ -59,7 +59,7 @@ DEFINITION = Adapter(
     spec=ChainExp.AXES_SPEC,
     make_form=make_form,
     run=_run,
-    guide=Path(__file__).with_name("guide.md"),
+    guide=Guide(markdown=Path(__file__).with_name("guide.md")),
     analysis=Analysis(
         fn=_analyze,
         options=lambda source, env: ChainAnalyzeOptions(),

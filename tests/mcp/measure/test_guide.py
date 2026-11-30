@@ -3,7 +3,7 @@
 from pathlib import Path
 
 import pytest
-from zcu_tools.gui.app.measure.adapter import Adapter
+from zcu_tools.gui.app.measure.adapter import Adapter, Guide
 
 from tests.gui.app.measure._synthetic import SampleAdapter
 from tests.gui.app.measure.remote._helpers import Fixture, mcp_client
@@ -21,7 +21,7 @@ def test_recipe_guide_delivers_markdown_from_registered_adapter(
         spec=SampleAdapter.spec,
         make_form=SampleAdapter.make_form,
         run=SampleAdapter.run,
-        guide=Path("guide.md") if declared else None,
+        guide=Guide(markdown=Path("guide.md")) if declared else None,
         analysis=SampleAdapter.analysis,
         post_analysis=SampleAdapter.post_analysis,
     )

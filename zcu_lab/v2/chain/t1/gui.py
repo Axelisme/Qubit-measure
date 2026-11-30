@@ -6,7 +6,7 @@ from pydantic import Field
 from zcu_tools.analysis.readout_chain import CycleSums
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.gui.app.measure.adapter import Adapter, Analysis, AnalyzeRequest
+from zcu_tools.gui.app.measure.adapter import Adapter, Analysis, AnalyzeRequest, Guide
 from zcu_tools.plotting.plots import Plots
 
 from zcu_lab.v2.chain.t1.core import ChainT1Analysis, ChainT1Cfg, ChainT1Exp
@@ -53,6 +53,6 @@ DEFINITION = Adapter(
     spec=ChainT1Exp.AXES_SPEC,
     make_form=make_form,
     run=_run,
-    guide=Path(__file__).with_name("guide.md"),
+    guide=Guide(markdown=Path(__file__).with_name("guide.md")),
     analysis=Analysis(fn=_analyze, summary_lines=_summary_lines),
 )

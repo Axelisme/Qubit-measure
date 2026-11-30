@@ -33,7 +33,11 @@ from qtpy.QtWidgets import (
 )
 
 from zcu_tools.experiment.artifacts import ArtifactRef
-from zcu_tools.gui.app.measure.adapter import AdapterCapabilities, AnalysisMode
+from zcu_tools.gui.app.measure.adapter import (
+    AdapterCapabilities,
+    AdapterGuide,
+    AnalysisMode,
+)
 from zcu_tools.gui.app.measure.artifacts import ArtifactSaveCenter
 from zcu_tools.gui.app.measure.services import TabAction
 from zcu_tools.gui.app.measure.ui.interactive_frontend import InteractiveFrontend
@@ -73,6 +77,8 @@ _RED_STOP_STYLESHEET = (
 
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from matplotlib.figure import Figure
 
     from zcu_tools.gui.app.measure.controller import Controller
@@ -250,11 +256,11 @@ class ExpTabWidget(QWidget):
         self._build_analysis_panel()
         self._build_post_analysis_panel()
         self._build_data_panel()
-        self._build_guide_panel()
+        guide = self._build_guide_panel()
 
         splitter.addWidget(self._left_tabs)
 
-        self._mount_figure_area(preview_renderer)
+        self._mount_figure_area(preview_renderer, guide.schematic)
 
         splitter.setCollapsible(0, True)
         self._update_left_panel_controls()
@@ -265,13 +271,16 @@ class ExpTabWidget(QWidget):
         self._on_left_tab_changed(self._left_tabs.currentIndex())
 
     def _mount_figure_area(
-        self, preview_renderer: Callable[[Figure], bytes] | None
+        self,
+        preview_renderer: Callable[[Figure], bytes] | None,
+        schematic: Path | None,
     ) -> None:
         self._figure_area = ExperimentFigureArea(
             self.tab_id,
             self._capabilities,
             lambda pane: self.get_current_figure_for_pane(pane),
             preview_renderer=preview_renderer,
+            schematic=schematic,
         )
         self._splitter.addWidget(self._figure_area)
         # ADR-0067: retire Data reading callbacks before Qt deletes the child.
@@ -440,11 +449,18 @@ class ExpTabWidget(QWidget):
         self._save_panel = save_scroll
         self._left_tabs.addTab(save_scroll, "Data")
 
-    def _build_guide_panel(self) -> None:
+    def _build_guide_panel(self) -> AdapterGuide:
+        """Read the adapter guide once, show it on the left and return it.
+
+        The caller passes the returned guide's schematic to the figure area,
+        so one tab reads the guide file only once.
+        """
         # ── Tab: Guide (always) ──────────────────────────────────
         adapter_name = self._ctrl.tab_control.get_tab_adapter_name(self.tab_id)
-        self._guide_panel = GuideView(self._ctrl.get_adapter_guide(adapter_name))
+        guide = self._ctrl.get_adapter_guide(adapter_name)
+        self._guide_panel = GuideView(guide)
         self._left_tabs.addTab(self._guide_panel, "Guide")
+        return guide
 
     # ------------------------------------------------------------------
     # Capability helpers

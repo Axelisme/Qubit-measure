@@ -12,6 +12,7 @@ from zcu_tools.gui.app.measure.adapter import (
     Adapter,
     Analysis,
     AnalyzeRequest,
+    Guide,
     ParamMeta,
 )
 from zcu_tools.gui.form_adapter import Form, FormContext
@@ -73,7 +74,7 @@ GAIN_DEFINITION = Adapter(
     spec=ZigZagScanExp.AXES_SPEC,
     make_form=_ZigZagScanGain_make_form,
     run=_run,
-    guide=Path(__file__).with_name("guide.gain.md"),
+    guide=Guide(markdown=Path(__file__).with_name("guide.gain.md")),
     analysis=Analysis(
         fn=_ZigZagScanBase_analyze,
         summary_lines=_summary_lines,
@@ -86,7 +87,7 @@ FREQ_DEFINITION = Adapter(
     spec=ZigZagScanExp.AXES_SPEC,
     make_form=_ZigZagScanFreq_make_form,
     run=_run,
-    guide=Path(__file__).with_name("guide.freq.md"),
+    guide=Guide(markdown=Path(__file__).with_name("guide.freq.md")),
     analysis=Analysis(
         fn=_ZigZagScanBase_analyze,
         summary_lines=_summary_lines,

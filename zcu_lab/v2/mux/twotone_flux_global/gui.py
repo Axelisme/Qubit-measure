@@ -16,6 +16,7 @@ from zcu_tools.experiment.records import RunRecord
 from zcu_tools.gui.app.measure.adapter import (
     Adapter,
     AnalyzeRequest,
+    Guide,
     Interactive,
     WritebackItem,
     WritebackRequest,
@@ -243,7 +244,7 @@ DEFINITION = Adapter(
     spec=replace(TwotoneFluxGlobalExp.AXES_SPEC, save_stem=mux_save_stem),
     make_form=make_form,
     run=run,
-    guide=Path(__file__).with_name("guide.md"),
+    guide=Guide(markdown=Path(__file__).with_name("guide.md")),
     analysis=Interactive(
         summary_lines=_summary_lines,
         plugin=make_interactive_plugin,

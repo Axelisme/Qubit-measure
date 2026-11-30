@@ -10,6 +10,7 @@ from zcu_tools.gui.app.measure.adapter import (
     Adapter,
     Analysis,
     AnalyzeRequest,
+    Guide,
     ParameterWriteback,
     WritebackItem,
     WritebackRequest,
@@ -101,7 +102,7 @@ DEFINITION = Adapter(
     spec=FreqExp.AXES_SPEC,
     make_form=_SingleToneFreq_make_form,
     run=_run,
-    guide=Path(__file__).with_name("guide.md"),
+    guide=Guide(markdown=Path(__file__).with_name("guide.md")),
     analysis=Analysis(
         fn=_SingleToneFreq_analyze,
         writeback=_SingleToneFreq_get_writeback_items,
