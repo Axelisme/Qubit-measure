@@ -15,7 +15,7 @@
 - 時間由左往右。依 core 的相對時序畫相鄰或重疊的事件。以 `Qubit drive`、`Readout`、`Flux` 等角色命名各列，不用實驗室的通道編號。若操作員需要區分發射脈衝與 ADC 積分窗，再分開畫。
 - 用實色方塊標出脈衝事件，直接寫 `π`、`π/2` 或角色名。方塊不是脈衝包絡。若寬度、高度或間距不按比例，只用一行 `Not to scale` 標記。
 - 可選事件和輔助設定若不影響讀取主序列，留在 Guide，不加省略圖註。省略會讓讀者誤認事件順序、掃描量或讀出時，才在圖上補必要的短標籤。畫出可選事件時，用虛線框和 `Optional` 區分。
-- 掃 delay 時，區間標記的兩端對準等待的起點與終點。若掃描量是多段等待的總和，標出各段如何加總，別把中間的脈衝算進去。掃 gain 時，在圖上把 gain 的掃描標籤放在所掃脈衝旁，不用變寬的方塊表示 gain。固定的 duration 和 carrier 由 Guide 正文交代。掃 phase 或 frequency 時，在受影響的事件旁寫明變動的是相位還是頻率。
+- 掃 delay 時，區間標記的兩端對準等待的起點與終點。若掃描量是多段等待的總和，標出各段如何加總，別把中間的脈衝算進去。掃 gain 時，在圖上把 gain 的掃描標籤放在所掃脈衝旁，不用變寬的方塊表示 gain。固定的 duration 和 carrier 由 Guide 正文交代。主要掃描量是 phase 或 frequency 時，在受影響的事件旁寫明掃的是相位還是頻率。若掃 delay 帶動輔助 phase ramp，省略後不會誤讀主序列，就只在 Guide 正文說明 ramp。
 - 掃描標籤優先使用表單的英文名稱。若用符號，同一張圖要讓讀者對得回欄位。顏色可區分 drive、readout 和 sweep，但各角色仍須有文字或形狀可辨認。
 
 ## 原稿、匯出與宣告
@@ -28,7 +28,7 @@
 rsvg-convert --output schematic.png schematic.svg
 ```
 
-在 adapter 依 [Measure authoring 的 Guide 契約](measure-authoring.md#operator-guide-格式) 明確宣告：設 `Guide.schematic` 為 PNG 的路徑。框架不依檔名找圖，執行時也不需要 SVG 或匯出工具。不必在左欄 Markdown 再嵌入同一張圖。只換 PNG 時重開 experiment tab；新增或改動宣告時，先執行 Reload experiments，再重開 tab。
+在 adapter 依 [Measure authoring 的 Guide 契約](measure-authoring.md#operator-guide-格式) 明確宣告：設 `Guide.schematic` 為 PNG 的路徑。框架不依檔名找圖，執行時也不需要 SVG 或匯出工具。不必在左欄 Markdown 再嵌入同一張圖。
 
 ## 作者驗收
 
