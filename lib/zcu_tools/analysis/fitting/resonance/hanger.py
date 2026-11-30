@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import warnings
-from typing import TypedDict
+from typing import TypedDict, Unpack
 
 import numpy as np
 from matplotlib.axes import Axes
@@ -9,6 +9,7 @@ from matplotlib.figure import Figure
 from matplotlib.patches import Circle
 from numpy.typing import NDArray
 
+from ._plotting import MagnitudePlotLayout, draw_magnitude_parameters
 from .base import (
     align_phase_to_data,
     calc_background,
@@ -454,7 +455,16 @@ class HangerModel:
         figure: Figure,
         fit_bg_amp_slope: bool = True,
         fit_bg_phase_curvature: bool = False,
+        **layout: Unpack[MagnitudePlotLayout],
     ) -> Figure:
+        """Draw the three fit panels for a MHz grid, raw IQ, and fitted parameters.
+
+        Add the panels to the supplied empty figure and return it. The
+        background flags show the corresponding envelope and coefficients.
+        magnitude_notes_outside puts the magnitude parameter box to the right
+        of the axes so it cannot cover the curves. This does not refit IQ;
+        background correction and Matplotlib errors propagate.
+        """
         freq = param_dict["freq"]
         fwhm = param_dict["fwhm"]
         theta0 = param_dict["theta0"]
@@ -494,12 +504,13 @@ class HangerModel:
         xc, yc, _ = circle_params
         norm_xc, norm_yc, norm_r0 = norm_circle_params
 
-        fig = figure
-        fig.set_layout_engine("constrained")
-        spec = fig.add_gridspec(2, 2)
-        ax1 = fig.add_subplot(spec[0, 0])
-        ax2 = fig.add_subplot(spec[0, 1])
-        ax3 = fig.add_subplot(spec[1, :])
+        notes_outside = layout.get("magnitude_notes_outside", False)
+        # The tight extent of Text does not include the parameter box border.
+        figure.set_layout_engine("constrained", w_pad=0.10 if notes_outside else None)
+        spec = figure.add_gridspec(2, 2)
+        ax1 = figure.add_subplot(spec[0, 0])
+        ax2 = figure.add_subplot(spec[0, 1])
+        ax3 = figure.add_subplot(spec[1, :])
 
         base_info = "freq = " + f"{freq:.1f} MHz\n" + r"$FWHM = $" + f"{fwhm:.1f} MHz"
         qi_text = f"{Qi:.0f}" if Qi is not None else qi_status
@@ -545,19 +556,10 @@ class HangerModel:
                 label="multiplicative background envelope",
             )
         ax3.axvline(freq, color="k", linestyle="--", label=base_info)
-        ax3.text(
-            0.98,
-            0.98,
-            Q_info,
-            transform=ax3.transAxes,
-            verticalalignment="top",
-            horizontalalignment="right",
-            fontsize=10,
-            bbox=dict(facecolor="white", edgecolor="lightgray", alpha=0.5),
-        )
+        draw_magnitude_parameters(ax3, Q_info, outside=notes_outside)
         ax3.grid()
         ax3.legend(loc="lower left", fontsize=10)
         ax3.set_xlabel("Frequency (MHz)")
         ax3.set_ylabel("Magnitude (a.u.)")
 
-        return fig
+        return figure
