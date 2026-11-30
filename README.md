@@ -24,7 +24,7 @@ uv run --directory <worktree> --no-sync -- python -m apps.measure
 ## 操作與量測
 
 - [量測領域詞彙](docs/CONTEXT.md) 說明參數、量測成果與分析交接用語。
-- [多台電腦的資料同步](docs/data-sync.md)：用 `scripts/sync_data.py` 設定本機 LabData 與雲端根，選擇複製、單向鏡像或雙向同步。Checkout 的資料連結另行設定。
+- [多台電腦的資料同步](docs/data-sync.md)：用 `scripts/sync_data.py` 設定本機 LabData 與雲端根，選擇複製、單向鏡像或雙向同步。設定 checkout 的 prefix 時，工具會一併建立資料連結。
 - [Notebook 用途入口](notebook_md/README.md) 指向量測、分析與電路設計主題；執行流程由各 Notebook 說明。
 
 ## 資料遷移與升級

@@ -8,7 +8,7 @@
 
 - `cli` 選擇傳輸範圍，把 `bisync`、`copy`、`sync` 各交給同名的 rclone 命令。單向命令按 `push` 或 `pull` 排列來源與目的地。
 - `settings` 在 checkout 的 `.data-sync/sync.json` 保存兩端根，在 `.data-sync/prefix` 保存預設 prefix。傳輸查核實體根、checkout 的資料與狀態目錄，但不跟隨 checkout 資料連結。選定的本機 prefix 不能經過連結，也不能用別名進入排除目錄。
-- `cli` 的 `setup` 可以在終端機沿用已儲存的兩端根，不啟動 rclone。需要設定根時，`setup` 模組使用官方 GUI 授權並驗證選定的雲端根。已有可沿用的根時，`setup --prefix` 只改預設，不啟動 rclone。保存設定不建立 checkout 資料連結。`binding` 另做 `link` 與本機狀態檢查，使用 Windows junction 或目錄符號連結，不覆寫現有資料。
+- `cli` 的 `setup` 可以沿用已儲存的兩端根，不啟動 rclone。需要設定根時，`setup` 模組使用官方 GUI 授權並驗證選定的雲端根。設定 prefix 時，`cli` 先委派 `binding` 建立或確認 Windows junction 或目錄符號連結，再保存設定。`binding` 只驗證指定目標，不推導 prefix。
 - `discovery` 從雲端列舉直接含 `result/` 或 `Database/` 的 GUI 專案來源。列舉檢查來源的路徑語法，不套用傳輸排除規則。
 - `rclone` 驗證固定版工具，啟動並清理 GUI 和 CLI 程序。使用者層的 `rclone.conf` 與快取沿用 `qubit-measure/result-transfer` 路徑。
 
@@ -22,7 +22,7 @@ Bisync 的 Path1 固定是本機根或本機 prefix。rclone 在 `<cache-dir>/.d
 
 ## 預設傳輸範圍的決策
 
-傳輸以 `setup` 明確保存的 prefix 為預設；例如省略 prefix 的 `sync pull` 可操作本機 `alice/pc1/sim`，但不會因 checkout 連結更動而改範圍。這條規則只用於傳輸，不決定 GUI 開啟的資料。使用者在 2026-12-01 確認「我觉得可以用点 data sync， 然后 prefix 这样存」，見[討論紀錄](../../../../docs/discussions/2026-12-01-labdata-default-prefix.md)。
+`.data-sync/prefix` 是 `status` 和預設傳輸範圍的唯一來源。例如 `link alice/pc1/sim` 和 `setup --prefix alice/pc1/sim` 都先確立 checkout 連結，成功後才保存 `alice/pc1/sim`。連結衝突不改設定，手動變更連結也不會改傳輸範圍。明確指定的傳輸範圍不改 checkout 設定。使用者在 2026-12-01 確認「嗯， 同意。行为应该要简单一致」，見[討論紀錄](../../../../docs/discussions/2026-12-01-labdata-checkout-prefix.md)。
 
 ## 固定版工具
 

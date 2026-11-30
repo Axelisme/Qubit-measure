@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-import os.path
 import stat
 import sys
 from contextlib import suppress
-from dataclasses import dataclass
 from pathlib import Path
 
-from .settings import DATA_DIRS, is_link_entry, validate_prefix
+from .settings import DATA_DIRS, is_link_entry
 
 if sys.platform == "win32":
     import _winapi
@@ -36,54 +34,6 @@ def bind_checkout(checkout: Path, root: Path) -> None:
     issues = _binding_issues(checkout, root, allow_missing=False)
     if issues:
         raise ValueError("\n".join(issues))
-
-
-@dataclass(frozen=True)
-class BindingInspection:
-    """Local status of the two checkout data links."""
-
-    prefix: str | None  # Relative LabData prefix when both links are valid, else None.
-    issues: list[str]  # Path-specific diagnostics; empty for a valid binding.
-
-
-def inspect_binding(checkout: Path, labdata: Path) -> BindingInspection:
-    """Check checkout links against the absolute LabData root without modifying them.
-
-    Return the prefix when both links reach the data directories of the same
-    physical subdirectory. Otherwise report which paths failed and why.
-    """
-    discovery_issues: list[str] = []
-    for name in DATA_DIRS:
-        link = checkout / name
-        try:
-            target = _link_target(link)
-            if not _same_target(target, target.with_name(name)):
-                raise ValueError(f"target {target} is not named {name}")
-            prefix = _linked_prefix(target, labdata)
-        except FileNotFoundError:
-            discovery_issues.append(f"{link}: missing")
-            continue
-        except (OSError, ValueError) as exc:
-            discovery_issues.append(f"{link}: {exc}")
-            continue
-        issues = _binding_issues(checkout, labdata / prefix, allow_missing=False)
-        return (
-            BindingInspection(None, issues) if issues else BindingInspection(prefix, [])
-        )
-    return BindingInspection(None, discovery_issues)
-
-
-def _linked_prefix(target: Path, labdata: Path) -> str:
-    try:
-        root_id = labdata.lstat()
-        for parent in target.parents:
-            if os.path.samestat(root_id, parent.stat()):
-                return validate_prefix(target.parent.relative_to(parent).as_posix())
-    except OSError as exc:
-        raise ValueError(
-            f"cannot inspect target {target} against LabData {labdata} ({exc})"
-        ) from exc
-    raise ValueError(f"target {target} is outside LabData {labdata}")
 
 
 def _binding_issues(checkout: Path, root: Path, *, allow_missing: bool) -> list[str]:

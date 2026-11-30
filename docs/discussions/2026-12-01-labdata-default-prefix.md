@@ -1,7 +1,7 @@
 ---
 date: 2026-12-01
-status: active
-superseded_by: null
+status: superseded
+superseded_by: docs/discussions/2026-12-01-labdata-checkout-prefix.md
 related:
   - docs/discussions/2026-11-27-native-rclone-labdata.md
   - docs/discussions/2026-11-30-labdata-setup-reuse.md
@@ -38,3 +38,7 @@ basis:
 ## 依據
 
 - 本 repo 的原生 LabData CLI、checkout 連結狀態及上述兩篇先例。
+
+## 後記
+
+同日裁決讓 `setup` 和 `link` 共用 prefix 設定流程，`status` 不再檢查連結。見 [checkout 的資料連結與傳輸共用 prefix](2026-12-01-labdata-checkout-prefix.md)。

@@ -6,11 +6,11 @@
 
 ## 沿用或修改已儲存的根
 
-每次同步不需要重跑 `setup`。若要核對目前的兩端路徑，執行 `sync_data.py status`。
+每次同步不需要重跑 `setup`。用 `sync_data.py status` 查看已保存的兩端根與 prefix。
 
-重新執行不帶旗標的 `setup` 時，若本機根仍可用且已有 `rclone.conf`，終端機會印出已儲存的兩端根。按 Enter 沿用，不開瀏覽器、不連雲端，也不重寫兩端根。接著可輸入新的預設 prefix。若已有預設，按 Enter 沿用；否則按 Enter 略過。
+重新執行不帶旗標的 `setup` 時，若本機根仍可用且已有 `rclone.conf`，終端機會印出已儲存的兩端根。按 Enter 沿用，不開瀏覽器、不連雲端，也不重寫兩端根。接著可輸入 prefix，建立 checkout 的資料連結並保存傳輸預設。若已有 prefix，按 Enter 沿用；否則按 Enter 略過。
 
-要改根目錄時輸入 `change`，再走下方的 Web GUI 流程。明確指定 `--labdata` 時會直接進入該流程。首次設定、已存路徑無法沿用或缺少 `rclone.conf` 時，也會進入該流程。
+要改根目錄時輸入 `change`，再走下方的 Web GUI 流程。指定 `--labdata`、首次設定、已存路徑無法沿用或缺少 `rclone.conf` 時，也會進入該流程。存有 prefix 時，資料連結必須能指向新本機根下的該 prefix，否則不保存新設定。
 
 ## 第一次設定
 
@@ -25,13 +25,13 @@ uv run --directory . --no-sync -- python scripts/sync_data.py setup --labdata ..
 2. 在 **Remotes → Add New Remote** 選雲端服務並完成授權。已有 rclone remote 可直接重用。Google Drive 的共用 OAuth client 有 2026 年停用警告。若無法授權，請用[自有 client](https://rclone.org/drive/#making-your-own-client-id)。只需下載的帳號可設定 `drive.readonly`。
 3. 在 **Explorer** 進入要作為雲端資料根的目錄，例如 `lab-drive:QubitData`，按 **Refresh**。回終端機核對印出的路徑，按 Enter 確認。
 4. 未給 `--labdata` 時，終端機會提示本機根。預設是家目錄下的雲端資料根同名目錄。若選的是整個 remote，則預設以 remote 名稱命名。相對路徑以命令執行時的工作目錄為準。輸入和輸出都接到終端機時，若本機路徑無法解碼，程式會保留已選的雲端根，只重問本機路徑。若輸入或輸出經過重導，程式遇到解碼錯誤就會退出。
-5. 核對兩端根目錄後按 Enter，再輸入這個 checkout 的預設傳輸 prefix，例如 `alice/pc1/sim`。首次設定可以留空。`setup` 不建立 checkout 連結，也不傳資料。在保存設定前可按 Ctrl+C 取消。rclone 已保存的帳號變更不會還原。
+5. 核對兩端根目錄後按 Enter，再輸入這個 checkout 的 prefix，例如 `alice/pc1/sim`。工具先建立或確認 `result/` 和 `Database/` 連結，再保存設定。首次設定可留空，只保存兩端根。`setup` 不傳資料。開始建立連結和寫入前可按 Ctrl+C 取消；rclone 已保存的帳號變更不會還原。
 
 ![官方 Google Drive 連線表單](images/data-sync/drive-form.jpg)
 
 本機 LabData 可以是 checkout 裡的獨立目錄，也可以在外面。不要選 checkout 本身、其祖先目錄、checkout 的 `result/`、`Database/`、`.data-sync/` 或它們的內容。請把帳號設定和工具快取放在 LabData 之外。
 
-`.data-sync/sync.json` 只保存兩端根，`.data-sync/prefix` 另存一行預設 prefix。兩份檔案都在 checkout 內，不進 Git。若已有可沿用的根，只要執行下例就能設定或修改預設 prefix，不開瀏覽器，也不改連結。工具不從既有連結帶入預設值。
+`.data-sync/sync.json` 保存兩端根，`.data-sync/prefix` 保存一行 prefix。兩份檔案都在 checkout 內，不進 Git。若已有可沿用的根，下例與 `link alice/pc1/sim` 一樣，先建立或確認資料連結，再保存 prefix。不開瀏覽器，也不改兩端根。
 
 ```bash
 uv run --directory . --no-sync -- python scripts/sync_data.py setup --prefix alice/pc1/sim
@@ -39,11 +39,11 @@ uv run --directory . --no-sync -- python scripts/sync_data.py setup --prefix ali
 
 舊版根設定需重跑 `setup`，不必重建已正確的連結，也不搬移既有資料。`rclone.conf` 在使用者層級共用，重跑 setup 可重用它。它含帳號憑證，不要提交或分享。
 
-`status --json` 的 `default_prefix` 是預設傳輸範圍，`prefix` 是 checkout 連結實際指向的範圍。兩者都有值且不同時，`prefix_mismatch` 為真。`bound` 表示兩個資料目錄都連到同一個本機 LabData prefix，`binding_errors` 列出連結問題。`configured` 表示已保存根設定且有本機 `rclone.conf`。命令不連雲端；沒有設定讀取錯誤時，只要 `configured` 為真就回傳 0。
+`status --json` 的 `prefix` 只讀已保存的值。未設定時為 `null`，即使 checkout 已有資料連結。命令不檢查連結，也不連雲端。`configured` 表示已保存根設定且有本機 `rclone.conf`；沒有設定讀取錯誤時，`configured` 為真就回傳 0。
 
 ## 選擇傳輸範圍
 
-`copy`、`sync` 和 `bisync` 省略 prefix 時使用 `setup` 儲存的預設。沒設定預設就報錯，不會跑整根。傳輸不依賴 checkout 連結，也不要求子目錄內有 `result/` 或 `Database/`。
+`copy`、`sync` 和 `bisync` 省略 prefix 時使用 `.data-sync/prefix`。沒設定預設就報錯，不會跑整根。傳輸不依賴 checkout 連結，也不要求子目錄內有 `result/` 或 `Database/`。
 
 在命令列明確指定相對子目錄時，兩端根加上同樣的 suffix，不讀預設。例如 `copy pull alice/pc1/sim` 從 `lab-drive:QubitData/alice/pc1/sim` 複製到 `../QubitData/alice/pc1/sim`。要操作兩端根下所有未排除檔案，改用 `--all`。不能同時指定 prefix 和 `--all`。原本靠省略 prefix 操作整根的命令都需要加 `--all`。
 
@@ -96,14 +96,14 @@ uv run --directory . --no-sync -- python scripts/sync_data.py bisync alice/pc1/s
 
 ## 連結 checkout 與開啟其他來源
 
-需要在 checkout 的 `result/` 和 `Database/` 讀寫某個 prefix 時，執行：
+要連結 checkout 的 `result/` 和 `Database/` 並把該 prefix 設為預設傳輸範圍，執行：
 
 ```bash
 uv run --directory . --no-sync -- python scripts/sync_data.py link alice/pc1/sim
 uv run --directory . --no-sync -- python scripts/sync_data.py status --json
 ```
 
-`link` 在 Windows 建立本機 NTFS junction，在 Linux 和 macOS 建立目錄符號連結。它保留正確的現有連結。若 checkout 有實體檔案、目錄、錯誤或失效連結，命令列出衝突和預期目標，不移動或覆寫資料。若建立第二個連結時失敗，請檢查留下的目錄或第一個連結再重跑。`link` 不改傳輸根設定或 bisync 歷史。
+`link` 和設定 prefix 的 `setup` 都在 Windows 建立本機 NTFS junction，在 Linux 和 macOS 建立目錄符號連結。它們保留正確的現有連結。若 checkout 有實體檔案、目錄、指向別處或失效的連結，命令列出衝突和預期目標，不覆寫資料，也不保存新 prefix。若建立第二個連結時失敗，請檢查留下的目錄或第一個連結再重跑。`link` 不改兩端根或 bisync 歷史。
 
 要搬移 checkout 裡的舊資料，先備份並關閉使用中的 GUI 與工具。核對 `<labdata>/<prefix>/` 是否已有同名目錄，自行整理、移入 `result/` 與 `Database/`，再執行 `link <prefix>`。不要用 `setup` 或 `link` 取代資料核對。
 

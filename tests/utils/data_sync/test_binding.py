@@ -43,7 +43,7 @@ def _remove_data_link(link: Path) -> None:
 @pytest.mark.parametrize(
     ("labdata", "use_flag"), [("../Labdata & 100%! 資料", True), ("Labdata", False)]
 )
-def test_setup_saves_roots_and_link_keeps_existing_data(
+def test_setup_links_and_saves_prefix_without_overwriting_existing_data(
     labdata: str,
     use_flag: bool,
     checkout: Path,
@@ -56,26 +56,12 @@ def test_setup_saves_roots_and_link_keeps_existing_data(
     args = ["setup"]
     if use_flag:
         args += ["--labdata", labdata]
-    setup_input = "\npreferred/run\n" if use_flag else f"{labdata}\n\npreferred/run\n"
-
+    setup_input = "\nalice/pc1\n" if use_flag else f"{labdata}\n\nalice/pc1\n"
     monkeypatch.setattr(sys, "stdin", io.StringIO(setup_input))
-    assert _run(checkout, *args) == 0
-    links = [checkout / "result", checkout / "Database"]
-    assert not any(link.exists(follow_symlinks=False) for link in links)
-    capsys.readouterr()
-    assert _run(checkout, "status", "--json") == 0
-    status = json.loads(capsys.readouterr().out)
-    assert status["configured"] and not status["bound"]
-    assert status["default_prefix"] == "preferred/run"
 
-    settings = checkout / ".data-sync" / "sync.json"
-    saved = settings.read_bytes()
-    account = checkout.parent / "account" / "rclone.conf"
-    account.unlink()
-    assert _run(checkout, "link", "alice/pc1") == 0
-    assert settings.read_bytes() == saved
-    account.touch()
+    assert _run(checkout, *args) == 0
     assert (checkout / "Database" / "existing").read_text(encoding="utf-8") == "keep"
+    links = [checkout / "result", checkout / "Database"]
     (checkout / "result" / "measurement").write_text("data", encoding="utf-8")
     assert (root / "result" / "measurement").read_text(encoding="utf-8") == "data"
 
@@ -93,9 +79,8 @@ def test_setup_saves_roots_and_link_keeps_existing_data(
 
     assert _run(checkout, "status", "--json") == 0
     status = json.loads(capsys.readouterr().out)
-    assert status["configured"] and status["bound"]
+    assert status["configured"]
     assert status["prefix"] == "alice/pc1"
-    assert status["default_prefix"] == "preferred/run"
     assert status["labdata"] == str(root.parent.parent)
     assert status["remote_root"] == "lab:Data"
 
@@ -172,28 +157,37 @@ def test_setup_enter_keeps_saved_roots_without_starting_rclone(
     assert settings.stat().st_mtime_ns == mtime
 
 
-def test_setup_changes_only_the_default_prefix_without_starting_rclone(
-    checkout: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize("command", [("setup", "--prefix"), ("link",)])
+def test_setting_prefix_links_and_saves_without_rewriting_roots_or_starting_rclone(
+    command: tuple[str, ...],
+    checkout: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     _configure(checkout, monkeypatch)
-    assert _run(checkout, "link", "linked") == 0
     settings = checkout / ".data-sync" / "sync.json"
     saved_roots = settings.read_bytes()
+    account = checkout.parent / "account" / "rclone.conf"
+    if command == ("link",):
+        account.unlink()
 
     def unexpected_rclone(cache: Path) -> Path:
-        pytest.fail(f"started rclone at {cache} to change the default prefix")
+        pytest.fail(f"started rclone at {cache} to link the checkout")
 
     monkeypatch.setattr(rclone, "prepare_rclone", unexpected_rclone)
     monkeypatch.setattr(sys, "stdin", io.StringIO())
-    assert _run(checkout, "setup", "--prefix", "preferred/run") == 0
+    assert _run(checkout, *command, "preferred/run") == 0
     assert settings.read_bytes() == saved_roots
+    expected = checkout.parent / "Labdata/preferred/run"
+    for name in ("result", "Database"):
+        link = checkout / name
+        assert link.resolve(strict=True) == expected / name
+        _remove_data_link(link)
+    account.touch()
     capsys.readouterr()
 
     assert _run(checkout, "status", "--json") == 0
-    status = json.loads(capsys.readouterr().out)
-    assert status["default_prefix"] == "preferred/run"
-    assert status["prefix"] == "linked"
-    assert status["prefix_mismatch"] is True
+    assert json.loads(capsys.readouterr().out)["prefix"] == "preferred/run"
 
 
 @pytest.mark.parametrize("command", [("copy", "push"), ("sync", "pull"), ("bisync",)])
@@ -205,6 +199,7 @@ def test_omitting_scope_does_not_implicitly_use_checkout_links_or_entire_roots(
 ) -> None:
     _configure(checkout, monkeypatch)
     assert _run(checkout, "link", "linked") == 0
+    (checkout / ".data-sync" / "prefix").unlink(missing_ok=True)
 
     def unexpected_rclone(cache: Path) -> Path:
         pytest.fail(f"started rclone at {cache} without an explicit or saved scope")
@@ -235,10 +230,16 @@ def test_transfer_rejects_combining_a_prefix_with_all(
     assert "not allowed with argument" in capsys.readouterr().err
 
 
-def test_setup_change_allows_replacing_saved_roots(
-    checkout: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize("has_prefix", [False, True])
+def test_setup_changes_roots_only_when_the_kept_prefix_can_use_them(
+    has_prefix: bool,
+    checkout: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     _configure(checkout, monkeypatch)
+    if has_prefix:
+        assert _run(checkout, "link", "first") == 0
     replacement = checkout.parent / "Other"
     replacement.mkdir()
     monkeypatch.setattr(
@@ -246,16 +247,23 @@ def test_setup_change_allows_replacing_saved_roots(
     )
     monkeypatch.setattr(sys, "stdin", io.StringIO("change\n../Other\n\n\n"))
 
-    assert _run(checkout, "setup") == 0
-    capsys.readouterr()
+    assert _run(checkout, "setup") == int(has_prefix)
+    output = capsys.readouterr()
+    if has_prefix:
+        assert "wrong link" in output.err
     assert _run(checkout, "status", "--json") == 0
     status = json.loads(capsys.readouterr().out)
-    assert status["remote_root"] == "lab:Other"
-    assert status["labdata"] == str(replacement)
+    assert status["prefix"] == ("first" if has_prefix else None)
+    assert status["remote_root"] == ("lab:Data" if has_prefix else "lab:Other")
+    assert status["labdata"] == str(
+        checkout.parent / "Labdata" if has_prefix else replacement
+    )
 
 
 @pytest.mark.parametrize("occupied", ["file", "directory", "wrong link", "broken link"])
-def test_link_reports_conflict_without_creating_other_link_or_overwriting_settings(
+@pytest.mark.parametrize("command", [("setup", "--prefix"), ("link",)])
+def test_conflicting_links_preserve_existing_locations_and_settings(
+    command: tuple[str, ...],
     occupied: str,
     checkout: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -278,83 +286,39 @@ def test_link_reports_conflict_without_creating_other_link_or_overwriting_settin
     conflict_id = database.lstat().st_ino
     capsys.readouterr()
 
-    assert _run(checkout, "link", "alice/other") == 1
+    assert _run(checkout, *command, "alice/other") == 1
     error = capsys.readouterr().err
     expected = checkout.parent / "Labdata" / "alice" / "other" / "Database"
     assert str(database) in error and str(expected) in error and occupied in error
     assert not result.exists(follow_symlinks=False)
     assert database.lstat().st_ino == conflict_id
     assert settings.read_bytes() == saved
-
-
-def test_status_explains_broken_and_non_directory_links(
-    checkout: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    _configure(checkout, monkeypatch)
-    labdata = checkout.parent / "Labdata"
-    missing = labdata / "missing" / "result"
-    file = labdata / "not-a-directory"
-    file.touch()
-    symlink_or_skip(checkout / "result", missing, target_is_directory=True)
-    symlink_or_skip(checkout / "Database", file)
-    capsys.readouterr()
-
     assert _run(checkout, "status", "--json") == 0
-    status = json.loads(capsys.readouterr().out)
-    assert status["configured"] and not status["bound"] and status["prefix"] is None
-    errors = "\n".join(status["binding_errors"])
-    assert str(checkout / "result") in errors and "broken link" in errors
-    assert str(checkout / "Database") in errors and "non-directory target" in errors
+    assert json.loads(capsys.readouterr().out)["prefix"] == "alice/pc1"
 
 
-def test_status_reports_link_inspection_error_without_losing_configuration(
+def test_status_reads_saved_prefix_without_inspecting_checkout_links(
     checkout: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     _configure(checkout, monkeypatch)
-    link = checkout / "result"
+    assert _run(checkout, "link", "alice/pc1") == 0
+    (checkout / "Database").resolve(strict=True).rmdir()
     original_lstat = Path.lstat
+    data_paths = {checkout / "result", checkout / "Database"}
 
-    def inaccessible(path: Path) -> os.stat_result:
-        if path == link:
-            raise PermissionError("link metadata denied")
+    def refuse_link_inspection(path: Path) -> os.stat_result:
+        if path in data_paths:
+            pytest.fail(f"status inspected checkout link {path}")
         return original_lstat(path)
 
-    # Inject a filesystem inspection failure without requiring per-file ACLs.
-    monkeypatch.setattr(Path, "lstat", inaccessible)
+    # Output alone cannot show whether status looked at the filesystem links.
+    monkeypatch.setattr(Path, "lstat", refuse_link_inspection)
     capsys.readouterr()
 
     assert _run(checkout, "status", "--json") == 0
     status = json.loads(capsys.readouterr().out)
-    assert status["configured"] and not status["bound"]
-    errors = "\n".join(status["binding_errors"])
-    assert str(link) in errors and "link metadata denied" in errors
-
-
-def test_status_accepts_filesystem_case_aliases_for_both_data_links(
-    checkout: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    _configure(checkout, monkeypatch)
-    root = (checkout.parent / "Labdata" / "alice").resolve()
-    aliases = {root / "result": root / "RESULT", root / "Database": root / "DATABASE"}
-    for expected, actual in aliases.items():
-        actual.mkdir(parents=True)
-        symlink_or_skip(checkout / expected.name, actual, target_is_directory=True)
-    if not (root / "result").exists():
-        real_stat = Path.stat
-
-        def stat_case_alias(
-            path: Path, *, follow_symlinks: bool = True
-        ) -> os.stat_result:
-            return real_stat(aliases.get(path, path), follow_symlinks=follow_symlinks)
-
-        # Model case-insensitive lookup on filesystems that distinguish case.
-        monkeypatch.setattr(Path, "stat", stat_case_alias)
-    capsys.readouterr()
-
-    assert _run(checkout, "status", "--json") == 0
-    status = json.loads(capsys.readouterr().out)
-    assert status["configured"] and status["bound"] and status["prefix"] == "alice"
-    assert not status["binding_errors"]
+    assert status["configured"]
+    assert status["prefix"] == "alice/pc1"
 
 
 def test_link_lists_both_conflicts(
@@ -407,6 +371,8 @@ def test_link_reports_partial_creation_failure(
     else:
         assert not failed_link.exists(follow_symlinks=False)
     assert (checkout / "result").resolve(strict=True) == root / "result"
+    assert _run(checkout, "status", "--json") == 0
+    assert json.loads(capsys.readouterr().out)["prefix"] is None
 
 
 @pytest.mark.parametrize(

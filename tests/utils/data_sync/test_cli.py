@@ -25,7 +25,7 @@ def test_unconfigured_copy_instructs_unattended_user_to_run_setup(
     [
         ((), {"preferred"}),
         (("elsewhere",), {"elsewhere"}),
-        (("--all",), {"preferred", "elsewhere", "linked"}),
+        (("--all",), {"preferred", "elsewhere"}),
     ],
 )
 def test_copy_uses_saved_prefix_unless_scope_is_explicit(
@@ -34,9 +34,8 @@ def test_copy_uses_saved_prefix_unless_scope_is_explicit(
     local_pair: tuple[Path, Path, Path],
 ) -> None:
     checkout, local, cloud = local_pair
-    assert invoke(checkout, "setup", "--prefix", "preferred") == 0
-    assert invoke(checkout, "link", "linked") == 0
-    for prefix in ("preferred", "elsewhere", "linked"):
+    assert invoke(checkout, "link", "preferred") == 0
+    for prefix in ("preferred", "elsewhere"):
         write_file(local, f"{prefix}/payload.txt", prefix.encode())
 
     assert invoke(checkout, "copy", "push", *scope) == 0
@@ -98,13 +97,15 @@ def test_native_sync_previews_then_mirrors_without_changing_excluded_paths(
     destination_only = write_file(selected_target, "remove.txt", b"only on target")
     protected = write_file(selected_target, "nested/.DATA-SYNC/state.json", b"keep")
     outside = write_file(target, "elsewhere/keep.txt", b"outside named prefix")
-    broken = checkout / "Database"
-    symlink_or_skip(broken, checkout.parent / "absent", target_is_directory=True)
-
-    scope = ("--all",)
     if prefix:
         assert invoke(checkout, "setup", "--prefix", prefix[0]) == 0
+        (checkout / "Database").resolve(strict=True).rmdir()
         scope = ()
+    else:
+        symlink_or_skip(
+            checkout / "Database", checkout.parent / "absent", target_is_directory=True
+        )
+        scope = ("--all",)
     received = selected_target / "payload.txt"
     assert invoke(checkout, "sync", direction, *scope, "--dry-run") == 0
     assert "Transferred:" in capfd.readouterr().out

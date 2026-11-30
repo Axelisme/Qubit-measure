@@ -52,7 +52,7 @@ Entry 已存在時直接重開並選 `initial`，不覆寫。它使用一個 wor
 
 - `upgrade_parameters.py`：長期 component YAML、entry predictor JSON 與 record JSONL 升級入口。Entry 目錄會一併預覽／升級 `predictors/*.json` 的 v1→v2，規則與還原見 [Predictor v2](../docs/storage-format-history/predictor-v2.md)。預設 component 範圍逐欄位 dry-run；`--scope records --device-name <name>` 由 operator 宣告舊值的 device 歸屬，逐列報四類形狀。兩者皆由 `--apply` 先備份原 bytes 再替換，不依賴 migrations。Component 版本、未標版分類的限制與還原見 [參數文件升級](../docs/parameter-upgrades.md)；record 保留範圍、flat-frame fallback 與改名改接線見 [Record device 升級](../docs/record-device-upgrades.md)。
 
-- `sync_data.py`：`setup` 預設沿用已儲存的根；首次設定或修改時，用 rclone GUI 選雲端根並保存兩端設定。需要時用 `link <prefix>` 另建 checkout 的資料連結。`copy push|pull` 保留目的端獨有檔案，`sync push|pull` 鏡像並刪除目的端獨有檔案，`bisync` 執行原生雙向同步。省略 prefix 時使用 `setup` 儲存的預設，沒有預設就報錯。只有 `--all` 操作整根。見[資料同步指南](../docs/data-sync.md)和各子命令的 `--help`。
+- `sync_data.py`：`setup` 預設沿用已儲存的根；首次設定或修改時，用 rclone GUI 選雲端根並保存兩端設定。用 `setup --prefix <prefix>` 或 `link <prefix>` 建立 checkout 資料連結並保存預設 prefix。`copy push|pull` 保留目的端獨有檔案，`sync push|pull` 鏡像並刪除目的端獨有檔案，`bisync` 執行原生雙向同步。省略 prefix 時使用 `.data-sync/prefix`，沒有預設就報錯。只有 `--all` 操作整根。見[資料同步指南](../docs/data-sync.md)和各子命令的 `--help`。
 - `sync.py`：**用途待確認**。觀察到 `md2nb` 在 `notebook_md/` 到 `notebook/` 間同步，`nb2md` 反向同步；使用 Jupytext、Git 與工作站環境。會建立或覆寫對應檔案，`md2nb` 不同步時可互動詢問，`nb2md` 直接覆寫。未確認此流程是否仍為正式的 notebook 發布程序。
 
 ## 模擬資料庫產生

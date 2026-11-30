@@ -15,7 +15,7 @@ from pathlib import Path
 from zcu_tools.utils import atomic_replace
 
 from . import rclone, setup
-from .binding import BindingInspection, bind_checkout, inspect_binding
+from .binding import bind_checkout
 from .discovery import list_sources
 from .settings import (
     STATE_DIR,
@@ -38,8 +38,8 @@ def _parser() -> argparse.ArgumentParser:
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
-            "Transfers use the default prefix saved by setup unless you specify a\n"
-            "different prefix or use --all to transfer both entire roots.\n"
+            "Transfers use the saved checkout prefix unless you specify a different\n"
+            "prefix or use --all to transfer both entire roots.\n"
             "For copy and sync, push goes local → cloud; pull goes cloud → local.\n"
             "All transfers show rclone's live progress, including dry runs.\n"
             "Use --dry-run to preview or --interactive for native prompts. Without\n"
@@ -65,16 +65,17 @@ def _parser() -> argparse.ArgumentParser:
     actions = parser.add_subparsers(dest="action", required=True, metavar="COMMAND")
     configure = actions.add_parser(
         "setup",
-        help="Set the transfer roots and the checkout's default prefix",
+        help="Set the transfer roots and optionally link the checkout to a prefix",
         description=(
             "Press Enter to keep saved roots, or type 'change' to choose new ones in rclone's Web GUI. "
             "The GUI also opens for first setup or when saved settings cannot be reused. "
-            "With reusable roots, --prefix alone saves the default without opening the GUI. "
-            "Does not create checkout links."
+            "Setting a prefix creates or verifies the checkout links before saving it. "
+            "With reusable roots, --prefix does not open the GUI."
         ),
     )
     configure.add_argument(
-        "--prefix", help="Default relative subdirectory to transfer on both sides"
+        "--prefix",
+        help="Relative subdirectory for checkout links and default transfers",
     )
     configure.add_argument(
         "--labdata",
@@ -87,18 +88,21 @@ def _parser() -> argparse.ArgumentParser:
     )
     link = actions.add_parser(
         "link",
-        help="Connect the checkout data directories to a local LabData prefix",
-        description="Link checkout result/ and Database/ to a local LabData subdirectory. Preserve existing data and transfer settings.",
+        help="Link the checkout and save its prefix for default transfers",
+        description=(
+            "Link checkout result/ and Database/ to the given LabData subdirectory, "
+            "then save it as the default transfer prefix. Do not overwrite existing data or conflicting links."
+        ),
     )
     link.add_argument(
         "prefix", help="Relative subdirectory under the configured local LabData root"
     )
     status = actions.add_parser(
         "status",
-        help="Report transfer settings and checkout links locally",
+        help="Report the saved transfer roots and prefix",
         description=(
-            "Report transfer settings and checkout links separately without contacting the cloud. "
-            "Exit 0 when roots and account config are saved, even if checkout links are missing."
+            "Read the saved roots and prefix without inspecting checkout links or contacting the cloud. "
+            "Exit 0 when roots and account config are saved, even if no prefix is set."
         ),
     )
     status.add_argument(
@@ -165,7 +169,7 @@ def _add_transfer_options(parser: argparse.ArgumentParser) -> None:
     scope.add_argument(
         "prefix",
         nargs="?",
-        help="Relative subdirectory on both sides (default: the prefix saved by setup)",
+        help="Relative subdirectory on both sides (default: the saved checkout prefix)",
     )
     scope.add_argument(
         "--all",
@@ -193,7 +197,7 @@ def _transfer_prefix(args: argparse.Namespace, settings_dir: Path) -> str | None
     prefix = load_default_prefix(settings_dir)
     if prefix is None:
         raise ValueError(
-            "No default transfer prefix. Run 'sync_data.py setup --prefix PREFIX', "
+            "No default transfer prefix. Run 'sync_data.py link PREFIX', "
             "pass a prefix to this command, or use --all for both entire roots."
         )
     return prefix
@@ -279,30 +283,15 @@ def _print_roots(selection: SyncSettings) -> None:
 def _status(
     selection: SyncSettings | None, checkout: Path, *, has_account: bool, as_json: bool
 ) -> int:
-    binding = (
-        inspect_binding(checkout, selection.labdata)
-        if selection is not None
-        else BindingInspection(
-            None, ["Set the LabData root before checking checkout links."]
-        )
-    )
-    prefix = binding.prefix
-    default_prefix = load_default_prefix(checkout / STATE_DIR)
-    prefix_mismatch = (
-        prefix is not None and default_prefix is not None and default_prefix != prefix
-    )
+    prefix = load_default_prefix(checkout / STATE_DIR)
     configured = selection is not None and has_account
     if as_json:
         print(
             json.dumps(
                 {
                     "configured": configured,
-                    "bound": prefix is not None,
-                    "binding_errors": binding.issues,
                     "remote_root": selection.remote_root if selection else None,
                     "prefix": prefix,
-                    "default_prefix": default_prefix,
-                    "prefix_mismatch": prefix_mismatch,
                     "labdata": str(selection.labdata) if selection else None,
                     "project_root": str(checkout),
                 },
@@ -314,16 +303,7 @@ def _status(
             _print_roots(selection)
         if not configured:
             print("Not configured. Run 'sync_data.py setup' first.")
-        print(f"Default transfer prefix: {default_prefix or '(not set)'}")
-        print(
-            f"Checkout links: {prefix}"
-            if prefix is not None
-            else "\n".join(binding.issues)
-        )
-        if prefix_mismatch:
-            print(
-                "Warning: the default transfer prefix differs from the checkout links."
-            )
+        print(f"Prefix: {prefix or '(not set)'}")
     return 0 if configured else 1
 
 
@@ -335,13 +315,13 @@ def _run_setup(
     labdata = Path(args.labdata).expanduser() if args.labdata is not None else None
     if labdata is not None:
         physical_labdata(checkout, labdata)
-    reuse_roots = (
-        labdata is None
-        and (config_dir / "rclone.conf").is_file()
-        and _keep_saved_roots(checkout, settings_dir, confirm=prefix is None)
+    selection = (
+        _reuse_saved_roots(checkout, settings_dir, confirm=prefix is None)
+        if labdata is None and (config_dir / "rclone.conf").is_file()
+        else None
     )
-    selection = None
-    if not reuse_roots:
+    new_roots = selection is None
+    if selection is None:
         config_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
         remote_root = setup.select_remote_root(
             rclone.prepare_rclone(cache_dir),
@@ -351,52 +331,67 @@ def _run_setup(
         )
         selection = _confirm_settings(checkout, remote_root, labdata)
     if prefix is None:
-        prefix = _prompt_default_prefix(settings_dir)
+        current = load_default_prefix(settings_dir)
+        prefix = _prompt_prefix(current)
+        if prefix is None and new_roots:
+            prefix = current
 
-    if selection is not None:
-        settings_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-        save_settings(settings_dir, selection)
-        print("Saved transfer roots. Use 'link <prefix>' to create checkout links.")
-    elif prefix is None:
+    if not new_roots and prefix is None:
         print("Kept saved transfer settings.")
-    if prefix is not None:
-        save_default_prefix(settings_dir, prefix)
-        print(f"Saved default transfer prefix: {prefix}")
+        return 0
+    _save_checkout_settings(checkout, selection, prefix=prefix, save_roots=new_roots)
     return 0
 
 
-def _keep_saved_roots(checkout: Path, settings_dir: Path, *, confirm: bool) -> bool:
+def _save_checkout_settings(
+    checkout: Path, selection: SyncSettings, *, prefix: str | None, save_roots: bool
+) -> None:
+    if prefix is not None:
+        bind_checkout(checkout, local_scope(checkout, selection.labdata, prefix))
+
+    settings_dir = checkout / STATE_DIR
+    if save_roots:
+        settings_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+        save_settings(settings_dir, selection)
+        print("Saved transfer roots.")
+    if prefix is not None:
+        save_default_prefix(settings_dir, prefix)
+        print(f"Linked checkout and saved prefix: {prefix}")
+
+
+def _reuse_saved_roots(
+    checkout: Path, settings_dir: Path, *, confirm: bool
+) -> SyncSettings | None:
     try:
         saved = load_settings(settings_dir)
         if saved is None:
-            return False
-        physical_labdata(checkout, saved.labdata)
+            return None
+        local_scope(checkout, saved.labdata, None)
     except ValueError as exc:
         print(f"Cannot reuse saved roots: {exc}", file=sys.stderr)
-        return False
+        return None
 
     if not confirm:
-        return True
+        return saved
     _print_roots(saved)
     try:
         while True:
             choice = input("Press Enter to keep these roots, or type 'change': ")
             match choice.strip().lower():
                 case "":
-                    return True
+                    return saved
                 case "change":
-                    return False
+                    return None
                 case _:
                     print("Press Enter or type 'change' (Ctrl+C cancels).")
     except EOFError as exc:
         raise RuntimeError("Setup cancelled: no settings were saved.") from exc
 
 
-def _prompt_default_prefix(settings_dir: Path) -> str | None:
-    current = load_default_prefix(settings_dir)
+def _prompt_prefix(current: str | None) -> str | None:
     hint = f"Enter to keep {current}" if current is not None else "Enter to skip"
     try:
-        prefix = input(f"Default transfer prefix [{hint}]: ")
+        prefix = input(f"Checkout and transfer prefix [{hint}]: ")
     except EOFError as exc:
         raise RuntimeError("Setup cancelled: no settings were saved.") from exc
     return validate_prefix(prefix) if prefix else None
@@ -449,7 +444,9 @@ def _run(args: argparse.Namespace, checkout: Path) -> int:
         print("Not configured. Run 'sync_data.py setup' first.", file=sys.stderr)
         return 2
     if args.action == "link":
-        bind_checkout(checkout, local_scope(checkout, selection.labdata, args.prefix))
+        _save_checkout_settings(
+            checkout, selection, prefix=args.prefix, save_roots=False
+        )
         return 0
     if args.action == "sources":
         for source in list_sources(
@@ -463,10 +460,10 @@ def _run(args: argparse.Namespace, checkout: Path) -> int:
 def main(argv: list[str] | None = None, *, checkout: Path) -> int:
     """Run argv (None reads sys.argv) using checkout for settings and links.
 
-    Setup saves roots and a default prefix without changing checkout links.
-    New roots are selected in the rclone Web GUI. Transfers select the saved
-    prefix, an explicit override, or both entire roots with --all. Return
-    rclone's status after a transfer, or nonzero for a setup or scope error.
+    Setup can select new roots in the rclone Web GUI. Setting a prefix
+    through setup or link binds checkout data directories before saving it.
+    Transfers select the saved prefix, an override, or both roots with --all.
+    Return rclone's status after a transfer, or nonzero on a local error.
     Argparse raises SystemExit for help or invalid syntax.
     """
     # ADR-0072: The script supplies the checkout; this module does not locate it.
