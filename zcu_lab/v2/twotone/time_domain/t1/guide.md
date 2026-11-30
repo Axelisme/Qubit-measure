@@ -4,7 +4,7 @@
 
 Optional **Reset** → calibrated **Pi Pulse** → swept **Relaxation delay** → calibrated **Readout** → **Relax delay** between shots. Check the π pulse and readout timing before Run.
 
-- The sweep starts at `0…5 × qubit.t1`; the inter-shot **Relax delay** also starts at `5 × qubit.t1`. With no T₁, both are based on 30 µs, giving 150 µs for each. An invalid stored T₁ leaves required values blank. Aim to see the signal reach baseline.
+- The sweep starts at `0…5 × qubit.t1`; the inter-shot **Relax delay** also starts at `5 × qubit.t1`. With no stored T₁, the sweep stops at 150 µs and the inter-shot wait is 150 µs. An invalid stored T₁ leaves required values blank. Aim to see the signal reach baseline.
 - Use decay sampling to put more points early in the same window. Use **Dual exponential** only if the trace has a clear second timescale. **Skip leading points** removes early points from the fit, not the acquisition.
 
 See [`zcu_lab/v2/operator-workflow.md`](../../../operator-workflow.md) for the shared GUI steps.

@@ -218,7 +218,10 @@ DEFINITION = Adapter(
     spec=T2RamseyExp.AXES_SPEC,
     make_form=_T2Ramsey_make_form,
     run=_run,
-    guide=Guide(markdown=Path(__file__).with_name("guide.md")),
+    guide=Guide(
+        markdown=Path(__file__).with_name("guide.md"),
+        schematic=Path(__file__).with_name("schematic.png"),
+    ),
     analysis=Analysis(
         fn=_T2Ramsey_analyze,
         options=lambda source, env: T2RamseyAnalyzeOptions(),
