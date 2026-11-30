@@ -9,7 +9,6 @@ from typing import Annotated, Any, Literal, TypeAlias
 import numpy as np
 from pydantic import BaseModel, Field, JsonValue
 from zcu_tools.analysis.fitting import FitQuality
-from zcu_tools.analysis.fitting.resonance import HangerDelayDiagnostics
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.gui.app.measure.adapter import (
@@ -108,11 +107,7 @@ class OnetoneSpectrumSummary(BaseModel):
         description="Delay seed source: global, calibrated, or manual."
     )
     edelay_persistable: bool = Field(
-        description="Whether the fitted delay may be proposed for writeback."
-    )
-    delay_diagnostics: HangerDelayDiagnostics | None = Field(
-        default=None,
-        description="Delay evidence, present for the projected hanger fit.",
+        description="Whether the fitted delay satisfies the existing writeback gate."
     )
 
 
@@ -127,7 +122,6 @@ class OneToneFreqAnalyzeResult:
     edelay: float | None = None
     edelay_source: EDelaySource = "global"
     edelay_persistable: bool = False
-    delay_diagnostics: HangerDelayDiagnostics | None = None
 
 
 def _readout_route(result: OneToneFreqRunResult) -> tuple[int, int] | None:
@@ -217,7 +211,6 @@ def _analyze(
         edelay=edelay,
         edelay_source=edelay_source,
         edelay_persistable=route is not None and delay_supported,
-        delay_diagnostics=delay,
     )
 
 
