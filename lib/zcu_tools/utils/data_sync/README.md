@@ -1,6 +1,6 @@
 # Data sync
 
-**Last updated:** 2026-11-27
+**Last updated:** 2026-11-30
 
 **讀者：** framework-dev、agent。查閱傳輸 CLI、rclone 與 checkout 設定的責任分工。
 
@@ -8,7 +8,7 @@
 
 - `cli` 選擇根或同名 prefix，把 `bisync`、`copy`、`sync` 各交給同名的 rclone 命令。單向命令按 `push` 或 `pull` 排列來源與目的地。傳輸不以 checkout 的綁定選範圍，也不要求連結有效。
 - `settings` 保存 checkout 的 `.data-sync/sync.json`，只存本機 LabData 根與雲端根。舊版需重跑 setup。傳輸查核實體根、checkout 的資料與狀態目錄，但不跟隨 checkout 資料連結。指定的本機 prefix 不能經過連結，也不能用別名進入排除目錄。
-- `setup` 使用官方 GUI 授權並驗證選定的雲端根。保存根設定不建立 checkout 資料連結。 `binding` 另做 `link` 與本機狀態檢查，使用 Windows junction 或目錄符號連結，不覆寫現有資料。
+- `cli` 的 `setup` 可以在終端機沿用已儲存的兩端根，不啟動 rclone。需要設定根時，`setup` 模組使用官方 GUI 授權並驗證選定的雲端根。保存根設定不建立 checkout 資料連結。`binding` 另做 `link` 與本機狀態檢查，使用 Windows junction 或目錄符號連結，不覆寫現有資料。
 - `discovery` 從雲端列舉直接含 `result/` 或 `Database/` 的 GUI 專案來源。列舉檢查來源的路徑語法，不套用傳輸排除規則。
 - `rclone` 驗證固定版工具，啟動並清理 GUI 和 CLI 程序。使用者層的 `rclone.conf` 與快取沿用 `qubit-measure/result-transfer` 路徑。
 

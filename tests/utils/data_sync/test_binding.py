@@ -84,7 +84,7 @@ def test_setup_saves_roots_and_link_keeps_existing_data(
         else:
             assert link.is_symlink()
     link_ids = [link.lstat().st_ino for link in links]
-    monkeypatch.setattr(sys, "stdin", io.StringIO(confirmation))
+    monkeypatch.setattr(sys, "stdin", io.StringIO("\n"))
     assert _run(checkout, *args) == 0
     assert [link.lstat().st_ino for link in links] == link_ids
     capsys.readouterr()
@@ -95,6 +95,47 @@ def test_setup_saves_roots_and_link_keeps_existing_data(
     assert status["prefix"] == "alice/pc1"
     assert status["labdata"] == str(root.parent.parent)
     assert status["remote_root"] == "lab:Data"
+
+
+def test_setup_enter_keeps_saved_roots_without_starting_rclone(
+    checkout: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _configure(checkout, monkeypatch)
+    settings = checkout / ".data-sync" / "sync.json"
+    os.utime(settings, (1_000_000_000, 1_000_000_000))
+    mtime = settings.stat().st_mtime_ns
+    capsys.readouterr()
+
+    def unexpected_rclone(cache: Path) -> Path:
+        pytest.fail(f"started rclone using {cache} to keep saved roots")
+
+    monkeypatch.setattr(rclone, "prepare_rclone", unexpected_rclone)
+    monkeypatch.setattr(sys, "stdin", io.StringIO("\n"))
+
+    assert _run(checkout, "setup") == 0
+    output = capsys.readouterr().out
+    assert "lab:Data" in output
+    assert str(checkout.parent / "Labdata") in output
+    assert settings.stat().st_mtime_ns == mtime
+
+
+def test_setup_change_allows_replacing_saved_roots(
+    checkout: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _configure(checkout, monkeypatch)
+    replacement = checkout.parent / "Other"
+    replacement.mkdir()
+    monkeypatch.setattr(
+        setup, "select_remote_root", lambda *args, **kwargs: "lab:Other"
+    )
+    monkeypatch.setattr(sys, "stdin", io.StringIO("change\n../Other\n\n"))
+
+    assert _run(checkout, "setup") == 0
+    capsys.readouterr()
+    assert _run(checkout, "status", "--json") == 0
+    status = json.loads(capsys.readouterr().out)
+    assert status["remote_root"] == "lab:Other"
+    assert status["labdata"] == str(replacement)
 
 
 @pytest.mark.parametrize("occupied", ["file", "directory", "wrong link", "broken link"])
@@ -347,5 +388,7 @@ def test_legacy_settings_require_explicit_setup(
     assert "run setup again" in error
     assert settings.read_text(encoding="utf-8") == legacy
     assert not (checkout / "result").exists()
-    _configure(checkout, monkeypatch)
+    (checkout.parent / "Labdata").mkdir()
+    monkeypatch.setattr(sys, "stdin", io.StringIO("../Labdata\n\n"))
+    assert _run(checkout, "setup") == 0
     assert _run(checkout, "status") == 0
