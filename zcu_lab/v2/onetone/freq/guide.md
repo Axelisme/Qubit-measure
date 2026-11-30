@@ -19,14 +19,16 @@ For tab setup, refreshing sources, applying and saving, see [`zcu_lab/v2/operato
 
 - **Run** plots `|mean(I + iQ)|` (a.u.) versus acquired absolute RF (MHz), with no shot SEM. Widen the scan if either flank is clipped. Increase averaging when noise hides the feature.
 - **Analyze** overlays the fit on the magnitude samples and marks its center, which need not coincide with the notch minimum. The fit excludes the first and last samples. FWHM and center are in MHz, without fit standard errors. Choose **Resonance model** `hm` for a hanger notch, `t` for a transmission peak or `auto` to choose from magnitude. The two background controls allow an amplitude slope and quadratic phase curvature; drop a term if the scan cannot distinguish it from the resonance.
-- **Electrical delay seed** (µs) selects a starting branch, not a fixed delay. Blank uses the saved delay for the same generator/ADC pair or searches within 100 µs without one. Enter a signed seed (including zero) only with independent evidence from calibration or a prior spectrum; ADC flight time is not that evidence.
+- **Electrical delay seed** (µs) is a prior, not a fixed delay. Blank uses a saved delay for the same generator/ADC pair when available. With no prior the automatic search has a 100 µs cap. Enter a signed seed, including zero, only if you have independent calibration or a prior spectrum. ADC flight time is not this calibration. The default hanger fit can select a different branch if the seed conflicts with the measured IQ.
 - **IQ diagnostics** compares unwrapped phase and the IQ locus against the fit. Check for systematic mismatch even when magnitude agrees. R² compares with the mean predictor (1 exact, 0 as good as the mean, negative worse); normalized residual RMS divides RMS mismatch by the observed range. Both use the interior I and Q, not the magnitude alone. The summary's Reps × Rounds are configured, not completed shots.
 
 ## Use the fit
 
 For a refined scan use `center_fit ± 1.5·FWHM_fit` with several samples per linewidth. The center correction is `center_fit − center_previous`. Confirm state separation separately; a resonance fit does not measure it.
 
-Writeback proposes resonator frequency, linewidth, circle phase, and a readout differing only in RF frequency (accept the module and slot rows together to select it). Delay is proposed only for a known generator/ADC route and a trusted seed or nonuniform grid; a uniform grid alone leaves the branch ambiguous. A native Load without compatible parameter capture can still fit IQ, but does not supply a source for writeback.
+Writeback proposes resonator frequency, linewidth, circle phase, and a readout differing only in RF frequency (accept the module and slot rows together to select it). With the default hanger settings, delay also needs a known generator/ADC route and a distinguishable nonuniform branch that agrees with the seed, if supplied. Uniform aliases, close nonuniform branches, and seed conflicts suppress the delay proposal without discarding a resolved resonance. Other fit settings retain the seed-or-nonuniform-grid rule for a known route.
+
+The default hanger fit rejects a linewidth if the scan clips either half-width flank or samples the feature too sparsely. Widen a clipped scan and add points around a narrow notch, then reanalyze. A native Load without compatible parameter capture can still fit IQ, but does not supply a source for writeback.
 
 ## Recipe inputs
 

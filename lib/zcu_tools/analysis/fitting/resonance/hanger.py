@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import warnings
+from dataclasses import dataclass
 from typing import TypedDict
 
 import numpy as np
@@ -23,6 +24,7 @@ from .base import (
     run_complex_refinement,
     validate_complex_fit_inputs,
 )
+from .projected import HangerDelayDiagnostics, solve_projected_pole
 from .rational import fit_degree_one_rational
 
 
@@ -60,6 +62,18 @@ class HangerParams(TypedDict):
     bg_amp_slope: float
     bg_phase_curvature: float
     circle_params: tuple[float, float, float]
+
+
+@dataclass(frozen=True)
+class ProjectedHangerFit:
+    """Successful projection with raw-IQ model parameters and delay evidence.
+
+    ``params`` is accepted unchanged by HangerModel.calc_signals and visualize_fit.
+    ``delay`` describes delay identifiability independently of resonance acceptance.
+    """
+
+    params: HangerParams
+    delay: HangerDelayDiagnostics
 
 
 def _draw_corrected_iq(
@@ -109,6 +123,78 @@ class HangerModel:
             bg_phase_curvature=bg_phase_curvature,
         )
         return background * ideal * np.exp(-1j * 2 * np.pi * freqs * edelay)
+
+    @classmethod
+    def fit_projected(
+        cls,
+        freqs: NDArray[np.float64],
+        signals: NDArray[np.complex128],
+        *,
+        edelay_prior: float | None = None,
+        edelay_max_search_radius: float | None = None,
+    ) -> ProjectedHangerFit:
+        """Fit complex hanger IQ with free delay and log-amplitude slope.
+
+        Supply equal, finite 1-D arrays on a strictly monotonic frequency
+        grid with at least nine points. Frequencies normally use MHz; a
+        finite optional delay prior uses inverse frequency units. The prior
+        can select a uniform-grid representative or suggest a nonuniform
+        branch but does not fix delay. A positive finite search radius caps
+        the nonuniform coarse scan in inverse frequency units (default 100,
+        with a separate bound in turns across the sweep).
+        Quadratic phase curvature is fixed at zero. Raise ValueError for
+        invalid inputs or when no physical single pole can be resolved.
+        """
+        if edelay_prior is not None and not np.isfinite(edelay_prior):
+            raise ValueError("projected hanger delay prior must be finite")
+        if edelay_max_search_radius is not None and (
+            not np.isfinite(edelay_max_search_radius) or edelay_max_search_radius <= 0.0
+        ):
+            raise ValueError(
+                "projected hanger delay search radius must be finite and positive"
+            )
+        pole = solve_projected_pole(
+            freqs,
+            signals,
+            prior=edelay_prior,
+            max_search_radius=edelay_max_search_radius,
+        )
+        ql = pole.freq / pole.fwhm
+        phi = float(np.angle(pole.coupling))
+        qc = (ql / abs(pole.coupling)) * complex(np.exp(1j * phi))
+        qi, qi_status = cls._resolve_qi(ql, qc)
+        vector_at_resonance = -pole.a0 * pole.coupling / 2
+        center = pole.a0 + vector_at_resonance
+        circle = (center.real, center.imag, abs(vector_at_resonance))
+        corrected = remove_background(
+            freqs,
+            signals,
+            freq=pole.freq,
+            edelay=pole.edelay,
+            bg_amp_slope=pole.slope,
+        )
+        theta0 = align_phase_to_data(
+            float(np.angle(vector_at_resonance)),
+            freqs,
+            calc_phase(corrected, center.real, center.imag),
+            pole.freq,
+        )
+        params = HangerParams(
+            freq=pole.freq,
+            fwhm=pole.fwhm,
+            Ql=ql,
+            Qc=qc,
+            Qi=qi,
+            qi_status=qi_status,
+            phi=phi,
+            a0=pole.a0,
+            edelay=pole.edelay,
+            theta0=theta0,
+            bg_amp_slope=pole.slope,
+            bg_phase_curvature=0.0,
+            circle_params=circle,
+        )
+        return ProjectedHangerFit(params=params, delay=pole.delay)
 
     @classmethod
     def _fit_sequential(

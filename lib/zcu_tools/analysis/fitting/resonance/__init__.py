@@ -17,7 +17,8 @@ from .base import (
     phase_func,
     remove_edelay,
 )
-from .hanger import HangerModel
+from .hanger import HangerModel, ProjectedHangerFit
+from .projected import HangerDelayDiagnostics
 from .transmission import TransmissionModel
 
 

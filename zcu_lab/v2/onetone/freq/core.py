@@ -10,6 +10,7 @@ from matplotlib.artist import Artist
 from numpy.typing import NDArray
 from pydantic import model_validator
 from zcu_tools.analysis.fitting import FitQuality, HangerModel, TransmissionModel
+from zcu_tools.analysis.fitting.resonance import HangerDelayDiagnostics
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.experiment import AxesSpec, Experiment
 from zcu_tools.experiment.context import RunContext
@@ -44,12 +45,16 @@ SamplingMode = Literal["linear", "homophasal"]
 
 @dataclass(frozen=True)
 class FreqAnalysis:
-    """Resonator center and width in MHz, model parameters and native fit diagnostics."""
+    """Resonator center and width in MHz, model parameters and fit diagnostics.
+
+    delay_diagnostics is None unless the projected hanger path ran.
+    """
 
     freq: float
     fwhm: float
     params: dict[str, Any]
     fit_quality: FitQuality
+    delay_diagnostics: HangerDelayDiagnostics | None = None
 
 
 def freq_signal2real(signals: NDArray[np.complex128]) -> NDArray[np.float64]:
@@ -275,7 +280,7 @@ class FreqExp(Experiment[FreqResult, FreqCfg]):
     ) -> FreqAnalysis:
         """Fit interior complex IQ samples and plot the estimate and raw IQ checks."""
         freqs, signals = source.result.freqs, source.result.signals
-        answer = fit_resonance(freqs, signals, options)
+        answer = fit_resonance(freqs, signals, options, project_hanger=True)
         dense = np.linspace(freqs[1], freqs[-2], max(201, len(freqs)))
         params = answer.params
         if "Qc" in params:
@@ -309,7 +314,13 @@ class FreqExp(Experiment[FreqResult, FreqCfg]):
         ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.16), ncols=3, fontsize=10)
 
         self._plot_iq_diagnostics(freqs, signals, dense, predicted, plots=plots)
-        return FreqAnalysis(answer.freq, answer.fwhm, dict(params), quality)
+        return FreqAnalysis(
+            answer.freq,
+            answer.fwhm,
+            dict(params),
+            quality,
+            delay_diagnostics=answer.delay_diagnostics,
+        )
 
     @staticmethod
     def _plot_iq_diagnostics(
