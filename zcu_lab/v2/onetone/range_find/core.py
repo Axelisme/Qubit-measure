@@ -2,24 +2,23 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable
 from copy import deepcopy
-from dataclasses import dataclass, replace
-from typing import Annotated, ClassVar
+from dataclasses import dataclass
+from typing import Annotated, ClassVar, Literal, NotRequired, TypedDict
 
 import numpy as np
 from matplotlib.artist import Artist
+from matplotlib.font_manager import get_font_names
 from numpy.typing import NDArray
 from pydantic import Field, field_validator
 from pydantic.dataclasses import dataclass as pydantic_dataclass
-from zcu_tools.analysis.dips import (
-    DipFinderOptions,
-    estimate_prominence_factor,
-    find_spectrum_dips,
-)
+from zcu_tools.analysis.dips import SurveyDip, survey_spectrum_dips
+from zcu_tools.analysis.failure import AnalysisFailed
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.experiment import AxesSpec, Experiment
 from zcu_tools.experiment.context import RunContext
+from zcu_tools.experiment.metadata import RunMetadataContent
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.v2.runtime.run_acquire import RunOptions
 from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
@@ -34,73 +33,102 @@ from zcu_lab.v2.onetone._shared import (
 )
 from zcu_lab.v2.support import live_line
 
+DEFAULT_MIN_SNR = 8.0
+DEFAULT_MAX_FWHM_MHZ = 25.0
 DEFAULT_MIN_SEPARATION_MHZ = 1.0
+_MAX_UNNAMED = 10
 
 
-@pydantic_dataclass
+@pydantic_dataclass(frozen=True)
 class RangeFindOptions:
-    """Choose frequency-ordered names and minimum spacing for coarse dip detection.
+    """Name the highest-ranked passing dips in ascending RF frequency order.
 
-    resonators requires at least one unique nonblank name; its length is the
-    expected dip count. Use temporary names for unidentified dips.
-    Names map to selected dips in ascending MHz order, not to a readout label.
-    min_separation is finite positive MHz, default 1 MHz. smoothing_sigma is
-    nonnegative Gaussian sigma in samples, default zero (no smoothing).
-    prominence_factor=None estimates the noise multiplier for the name count;
-    a finite nonnegative number uses that multiplier unchanged.
-    max_fwhm is finite positive MHz, default 25. Selection ranks depth / FWHM.
-    Validation occurs on construction, before analysis or picker setup.
+    resonators is an ordered list of distinct nonblank names without commas.
+    An empty list reports candidates without assigning names. Names never select
+    a readout channel. min_snr is the minimum dimensionless prominence-to-noise
+    ratio (default 8); max_fwhm is the maximum half-prominence width in MHz
+    (default 25); min_separation is the minimum center spacing in MHz (default 1).
+    Construction rejects invalid names or thresholds that are not finite and positive.
     """
 
     resonators: Annotated[list[str], Field(strict=True)]
+    min_snr: Annotated[float, Field(gt=0, strict=True, allow_inf_nan=False)] = (
+        DEFAULT_MIN_SNR
+    )
+    max_fwhm: Annotated[float, Field(gt=0, strict=True, allow_inf_nan=False)] = (
+        DEFAULT_MAX_FWHM_MHZ
+    )
     min_separation: Annotated[float, Field(gt=0, strict=True, allow_inf_nan=False)] = (
         DEFAULT_MIN_SEPARATION_MHZ
     )
-    smoothing_sigma: Annotated[float, Field(ge=0, strict=True, allow_inf_nan=False)] = (
-        0.0
-    )
-    prominence_factor: Annotated[
-        float | None, Field(ge=0, strict=True, allow_inf_nan=False)
-    ] = None
-    max_fwhm: Annotated[float, Field(gt=0, strict=True, allow_inf_nan=False)] = 25.0
 
     @field_validator("resonators")
     @classmethod
     def unique_nonblank_names(cls, names: list[str]) -> list[str]:
-        """Keep names in input order, rejecting blank or duplicate labels."""
-        if not names:
-            raise ValueError("resonators must contain at least one name")
-        if any(not name.strip() for name in names):
-            raise ValueError("resonators must contain nonblank strings")
+        """Trim surrounding whitespace and reject blank, comma-containing or duplicate names."""
+        names = [name.strip() for name in names]
+        if any(not name or "," in name for name in names):
+            raise ValueError("resonators must contain nonblank names without commas")
         if len(set(names)) != len(names):
             raise ValueError("resonators must contain unique names")
         return names
 
 
 @dataclass(frozen=True)
-class ResonatorDip:
-    """One dip: freq is absolute MHz; depth is magnitude prominence in a.u.
+class ResonatorDip(SurveyDip):
+    """A passing dip with its assigned resonator name.
 
-    name comes from Options in frequency order.
-    Names never select a readout channel. depth uses the background-subtracted,
-    optionally Gaussian-smoothed magnitude, not a fit. fwhm is half-prominence
-    width in MHz, at least one local mean frequency step. score is depth / fwhm
-    in a.u./MHz; neither width nor score is a fitted resonator calibration.
+    freq is the sampled RF frequency in MHz, snr the prominence-to-noise ratio,
+    and fwhm the half-prominence width in MHz. name comes from Options in
+    frequency order; it does not establish physical identity.
     """
 
     name: str
+
+
+class RejectedDipSummary(TypedDict):
+    """Sampled RF frequency (MHz), first failed gate, measured value and limit.
+
+    value and limit are dimensionless for snr and in MHz otherwise. neighbor
+    is present only for separation and gives the blocking dip's RF MHz.
+    """
+
     freq: float
-    depth: float
-    fwhm: float
-    score: float
+    gate: Literal["snr", "fwhm", "separation"]
+    value: float
+    limit: float
+    neighbor: NotRequired[float]
 
 
 @dataclass(frozen=True)
-class RangeFindDetection:
-    """Frequency-ordered named dips and the actual prominence noise multiplier."""
+class RangeFindGates:
+    """Applied minimum SNR ratio, maximum width (MHz), and minimum spacing (MHz)."""
 
-    dips: tuple[ResonatorDip, ...]
-    prominence_factor: float
+    min_snr: float
+    max_fwhm: float
+    min_separation: float
+
+
+@dataclass(frozen=True)
+class RangeFindSummary:
+    """Bounded report shared by the analyzed run, GUI save and recipe.
+
+    resonators lists the named dips in ascending MHz. unnamed lists the best
+    ten unpaired candidates in ascending MHz; unnamed_omitted counts the rest.
+    rejected lists up to three misses per gate; edges are flagged scan ends.
+    unused_names is the unmatched tail of the supplied name list. gates are the
+    thresholds used for this analysis. identity_diagnostic warns about uncertain
+    name pairing, or is None when no specific warning applies.
+    """
+
+    resonators: tuple[ResonatorDip, ...]
+    unnamed: tuple[SurveyDip, ...]
+    unnamed_omitted: int
+    rejected: tuple[RejectedDipSummary, ...]
+    edges: tuple[Literal["low", "high"], ...]
+    unused_names: tuple[str, ...]
+    gates: RangeFindGates
+    identity_diagnostic: str | None
 
 
 class RangeFindCfg(ConfigBase):
@@ -219,140 +247,197 @@ class RangeFindExp(Experiment[RangeFindResult, RangeFindCfg]):
         options: RangeFindOptions,
         *,
         plots: Plots,
-    ) -> RangeFindDetection:
-        """Remove linear magnitude background and select prominent interior dips.
+    ) -> RangeFindSummary:
+        """Survey complete spectra and name passing dips without requiring a match.
 
-        source supplies matching (P,) absolute MHz and complex IQ arrays, P >= 11;
-        cfg may be None. Partial/nonfinite scans and duplicate frequencies raise
-        ValueError. Descending scans are sorted. No current Form or capture is read.
+        source supplies matching finite (P,) RF MHz and complex IQ arrays,
+        P >= 11, with distinct frequencies. A recorded partial scan or invalid
+        spectrum raises AnalysisFailed. A stop request alone does not establish
+        whether the scan is partial. Sample order does not affect the result.
 
-        Background joins median magnitude/frequency in each outer 10% of points
-        (at least two per edge). The shared numerical dip finder defaults to no
-        smoothing and max_fwhm=25 MHz. Automatic prominence_factor uses the name
-        count; a number uses that factor unchanged. It rejects wider dips,
-        ranks depth / FWHM and enforces min_separation in actual MHz. Selected
-        dips receive the given names in frequency order. Edge minima are excluded.
-
-        plots receives one measured-magnitude curve with selected dip stars
-        annotated by name and measured MHz frequency.
-        Return requested named dips and the actual factor. Insufficient
-        named dips raise ValueError naming the available count;
-        no partial success or proposals are produced here.
+        Select up to the supplied name count by SNR / FWHM, then pair them
+        in ascending MHz order. Unmatched names produce a warning; zero
+        candidates is a successful analysis. No live parameters are read.
+        plots receives the raw magnitude curve with dip markers, edge flags
+        and thresholds. The returned summary omits excess unnamed candidates.
         """
-        # 1. Require a complete, distinct frequency grid before ranking resonator dips.
+        if (
+            "completion" in source.metadata
+            and RunMetadataContent(source.metadata).completion == "partial"
+        ):
+            raise AnalysisFailed(
+                "Range find needs a complete scan; acquisition is partial"
+            )
         freqs = np.asarray(source.result.freqs, dtype=np.float64)
         signals = np.asarray(source.result.signals, dtype=np.complex128)
-        if freqs.ndim != 1 or signals.shape != freqs.shape or freqs.size < 11:
-            raise ValueError(
-                "Analysis needs matching (P,) frequency/IQ arrays with P >= 11"
+        magnitude = np.abs(signals)
+        summary_gates = RangeFindGates(
+            options.min_snr, options.max_fwhm, options.min_separation
+        )
+        try:
+            survey = survey_spectrum_dips(
+                freqs,
+                magnitude,
+                min_snr=options.min_snr,
+                max_fwhm=options.max_fwhm,
+                min_separation=options.min_separation,
             )
-        if not np.all(np.isfinite(freqs)) or not np.all(np.isfinite(signals)):
-            raise ValueError(
-                "Analysis needs a complete finite scan; partial/NaN points remain"
+        except ValueError as error:
+            # Options are validated at construction; the survey validates the data.
+            raise AnalysisFailed(str(error)) from error
+
+        count = len(options.resonators)
+        selected = sorted(survey.candidates[:count], key=lambda dip: dip.freq)
+        resonators = tuple(
+            ResonatorDip(freq=dip.freq, snr=dip.snr, fwhm=dip.fwhm, name=name)
+            for name, dip in zip(
+                options.resonators[: len(selected)], selected, strict=True
             )
+        )
+        unused_names = tuple(options.resonators[len(selected) :])
+        diagnostic = (
+            f"找到 {len(selected)} 個，名單 {count} 個；"
+            f"{', '.join(unused_names)} 未配到，前面的名稱可能錯位"
+            if unused_names
+            else None
+        )
+        unnamed = survey.candidates[count:]
+        rejected: list[RejectedDipSummary] = []
+        for dip in survey.rejected:
+            row = RejectedDipSummary(
+                freq=dip.freq, gate=dip.gate, value=dip.value, limit=dip.limit
+            )
+            if dip.neighbor is not None:
+                row["neighbor"] = dip.neighbor
+            rejected.append(row)
+
+        summary = RangeFindSummary(
+            resonators=resonators,
+            unnamed=tuple(sorted(unnamed[:_MAX_UNNAMED], key=lambda dip: dip.freq)),
+            unnamed_omitted=max(0, len(unnamed) - _MAX_UNNAMED),
+            rejected=tuple(rejected),
+            edges=survey.edges,
+            unused_names=unused_names,
+            gates=summary_gates,
+            identity_diagnostic=diagnostic,
+        )
         order = np.argsort(freqs)
-        freqs, magnitude = freqs[order], np.abs(signals[order])
-        if np.any(np.diff(freqs) <= 0):
-            raise ValueError("Analysis needs distinct absolute frequencies")
+        _plot_dips(freqs[order], magnitude[order], summary, unnamed, plots=plots)
+        return summary
 
-        # 2. Resolve the requested dip count and its prominence threshold.
-        dip_options = DipFinderOptions(
-            smoothing_sigma=options.smoothing_sigma,
-            prominence_factor=0.0
-            if options.prominence_factor is None
-            else options.prominence_factor,
-            max_fwhm=options.max_fwhm,
-            min_separation=options.min_separation,
-            max_dips=len(options.resonators),
-        )
-        if options.prominence_factor is None:
-            dip_options = replace(
-                dip_options,
-                prominence_factor=estimate_prominence_factor(
-                    freqs, magnitude, dip_options, expected_dips=len(options.resonators)
-                ),
-            )
-        selected = find_spectrum_dips(freqs, magnitude, dip_options)
-        if len(selected) < len(options.resonators):
-            raise ValueError(
-                f"Found {len(selected)} significant separated dips; need {len(options.resonators)} "
-                f"(min_separation={options.min_separation:g} MHz, max_fwhm={options.max_fwhm:g} MHz, "
-                f"prominence_factor={dip_options.prominence_factor:g}). "
-                "Check scan range, resolution, power and requested names."
-            )
-        dips = tuple(
-            ResonatorDip(
-                options.resonators[position],
-                dip.freq,
-                dip.depth,
-                dip.fwhm,
-                dip.score,
-            )
-            for position, dip in enumerate(sorted(selected, key=lambda dip: dip.freq))
-        )
 
-        self.plot_dips(
-            freqs,
-            magnitude,
-            [(dip.name, dip.freq) for dip in dips],
-            candidates=(),
-            prominence_factor=dip_options.prominence_factor,
-            plots=plots,
-        )
-        return RangeFindDetection(dips, dip_options.prominence_factor)
-
-    @staticmethod
-    def plot_dips(
-        freqs: NDArray[np.float64],
-        magnitude: NDArray[np.float64],
-        selected: Sequence[tuple[str | None, float]],
-        *,
-        candidates: Sequence[float],
-        prominence_factor: float,
-        plots: Plots,
-    ) -> None:
-        """Plot sorted MHz samples, candidate frequencies and accepted (name, MHz) pairs.
-
-        None denotes an unassigned selection. Use the magnitude of the original
-        complex means, not the detection algorithm's smoothed data. The noise
-        factor is the actual dimensionless multiplier used to find candidates.
-        """
-        fig, ax = plots.subplots(num="fit", layout="constrained")
-        fig.suptitle("One-tone survey · Resonators · IQ magnitude")
-        ax.set(
-            xlabel="Readout RF frequency (MHz)",
-            ylabel="Magnitude of mean IQ (a.u.)",
-            title=f"Prominence noise factor: {prominence_factor:.4g}",
-        )
-        ax.plot(freqs, magnitude, ".-", color="C0", label="Measured samples")
-        if candidates:
-            ax.plot(
-                candidates,
-                np.interp(candidates, freqs, magnitude),
-                "o",
-                color="0.6",
-                label="Automatic candidates",
-            )
-        frequencies = [freq for _, freq in selected]
-        heights = np.interp(frequencies, freqs, magnitude)
+def _plot_dips(
+    freqs: NDArray[np.float64],
+    magnitude: NDArray[np.float64],
+    summary: RangeFindSummary,
+    unnamed: tuple[SurveyDip, ...],
+    *,
+    plots: Plots,
+) -> None:
+    """Overlay survey markers on the original, sorted magnitude samples."""
+    # Use a local CJK family so that English axis typography stays unchanged.
+    installed = set(get_font_names())
+    label_font = next(
+        (
+            family
+            for family in ("Noto Sans CJK TC", "Microsoft JhengHei", "PingFang TC")
+            if family in installed
+        ),
+        "sans-serif",
+    )
+    gates = summary.gates
+    fig, ax = plots.subplots(num="fit", layout="constrained")
+    fig.suptitle("One-tone survey · Resonators · IQ magnitude")
+    ax.set(
+        xlabel="Readout RF frequency (MHz)",
+        ylabel="Magnitude of mean IQ (a.u.)",
+        title=(
+            f"Min SNR {gates.min_snr:g} · Max FWHM {gates.max_fwhm:g} MHz"
+            f" · Min sep {gates.min_separation:g} MHz"
+        ),
+    )
+    ax.plot(freqs, magnitude, ".-", color="C0", label="Measured samples")
+    if unnamed:
+        centers = [dip.freq for dip in unnamed]
         ax.plot(
-            frequencies,
+            centers,
+            np.interp(centers, freqs, magnitude),
+            "o",
+            color="0.55",
+            markersize=5,
+            label="Unnamed candidates",
+        )
+    for gate, color, label in (
+        ("snr", "tab:orange", "落選：SNR"),
+        ("fwhm", "tab:purple", "落選：FWHM"),
+        ("separation", "tab:green", "落選：間距"),
+    ):
+        centers = [dip["freq"] for dip in summary.rejected if dip["gate"] == gate]
+        if centers:
+            ax.plot(
+                centers,
+                np.interp(centers, freqs, magnitude),
+                "o",
+                markerfacecolor="none",
+                markeredgecolor=color,
+                markeredgewidth=1.5,
+                markersize=8,
+                label=label,
+            )
+    resonators = summary.resonators
+    if resonators:
+        centers = [dip.freq for dip in resonators]
+        heights = np.interp(centers, freqs, magnitude)
+        ax.plot(
+            centers,
             heights,
             "*",
             color="crimson",
             markersize=11,
-            label="Selected dips",
+            label="Named dips",
         )
-        for row, ((name, freq), y) in enumerate(zip(selected, heights, strict=True), 1):
+        # Reserve space above the trace so the frequency labels never hide dip markers.
+        bottom, top = ax.get_ylim()
+        ax.set_ylim(top=top + 0.45 * (top - bottom))
+        span = freqs[-1] - freqs[0]
+        for row, (dip, y) in enumerate(zip(resonators, heights, strict=True)):
+            fraction = (dip.freq - freqs[0]) / span
+            if fraction < 0.16:
+                alignment, anchor = "left", 0.0
+            elif fraction > 0.84:
+                alignment, anchor = "right", 1.0
+            else:
+                alignment, anchor = "center", 0.5
             ax.annotate(
-                f"{name or 'Unassigned'}: {freq:.6f} MHz",
-                (freq, y),
-                xytext=(freq, 0.1 + 0.5 * row / (len(selected) + 1)),
+                f"{dip.name}: {dip.freq:.6f} MHz",
+                (dip.freq, y),
+                xytext=(dip.freq, 0.76 + 0.08 * (row % 3)),
                 textcoords=("data", "axes fraction"),
-                ha="right" if freq > (freqs[0] + freqs[-1]) / 2 else "left",
+                ha=alignment,
+                fontfamily=label_font,
                 fontsize=10,
-                arrowprops={"arrowstyle": "-", "color": "0.35"},
-                bbox={"facecolor": "white", "edgecolor": "none", "alpha": 0.85},
+                arrowprops={"arrowstyle": "-", "color": "0.35", "relpos": (anchor, 0)},
             )
-        ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.17), ncols=3, fontsize=10)
-        fig.show()
+    for edge in summary.edges:
+        is_low = edge == "low"
+        boundary = freqs[0] if is_low else freqs[-1]
+        ax.axvline(boundary, color="0.8", linewidth=1.5)
+        ax.annotate(
+            "可能有谷",
+            (boundary, 0.98),
+            xycoords=("data", "axes fraction"),
+            xytext=(5 if is_low else -5, 0),
+            textcoords="offset points",
+            ha="left" if is_low else "right",
+            va="top",
+            fontfamily=label_font,
+            fontsize=10,
+            color="0.35",
+        )
+    ax.legend(
+        loc="upper center",
+        bbox_to_anchor=(0.5, -0.17),
+        ncols=3,
+        prop={"family": label_font, "size": 10},
+    )
+    fig.show()

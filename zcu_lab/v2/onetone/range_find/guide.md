@@ -12,24 +12,26 @@
 
 開啟表單、更新來源、採用與保存見 [`zcu_lab/v2/operator-workflow.md`](../../operator-workflow.md)。
 
-## 讀圖與選谷
+## 設定 Analyze
 
-Live 顯示 `|mean(I + iQ)|`（a.u.）與量化後的絕對 RF（MHz）。曲線是累積平均，不畫逐點 shot SEM。Stop 保留已完成 acquisition 的資料；Analyze 不接受部分或非有限曲線，需重掃完整頻窗。
+**Resonators** 填逗號分隔的名稱，例如 `R1, R2`，依預期頻率由低到高填寫。Run／Load 後預設為 `R1`，不是現用 alias。整欄留空時不命名；名字不能重複，逗號之間不能有空項。
 
-**Resonators (JSON)** 在 Run／Load 後預設為 `["R1"]`，不是現用 alias。填非空、名稱非空白且不重複的字串清單。自動猜測最多取名稱數量的候選，再按頻率升冪配對。名稱改了須重開 Analyze。猜測不證明身分。
+- **Min SNR**（預設 8）：谷的 prominence 除以去背景後估計的雜訊。值越大，排除的弱谷越多。
+- **Max FWHM (MHz)**（預設 25）：谷的半 prominence 寬度上限。寬度至少為谷兩側步距的平均，不是擬合線寬。
+- **Min separation (MHz)**（預設 1）：候選中心的最小間距。過近時優先保留 SNR ÷ FWHM 較高者。
 
-- **Min separation (MHz)** 限制候選最小間距。**Smoothing sigma (samples)** 以取樣點為單位，0 不平滑。**Max FWHM (MHz)** 篩除過寬候選。**Prominence noise factor** 留空時按預期谷數自動選倍率，**Actual noise factor** 顯示實際值。修改 controls 會重算候選與選點，只保留頻率未變的元件對應。
-- 灰點是自動候選、紅星是選到的量測點。點曲線可新增最近的量測點；點星號或用 **Remove selected dip** 刪除。用 **Selected dip** 和 **Component** 指定元件或 **Unassigned**。同一元件改配另一點時，舊點會變成 Unassigned。
-- **Done** 至少需一個有效選點，才發布結果；**Cancel** 保留前次成功結果。Done 後的 depth 是 prominence，FWHM 是半 prominence 寬度，score 是 depth / FWHM。這些不是擬合線寬或誤差。手選點不是目前的自動候選時，三個值留空。
+Analyze 依 SNR ÷ FWHM 選取候選，最多取名單長度，再按頻率升冪配名。候選不足時回報未配到的名稱，先前配對也可能錯位。沒有候選時仍顯示曲線；若掃描部分缺失或有非有限值，則回報失敗，需重掃完整頻窗。
 
-## 採用頻率
+## 讀圖與採用頻率
 
-若凹陷在邊界，延伸掃描；若只有一兩點寬，縮小步距重掃。先核對身分，再用量到的絕對頻率當 [one-tone 窄掃](../freq/guide.md)中心，另校準線寬。
+Live 和 Analyze 都顯示量化後的絕對 RF（MHz）及複數 IQ 平均的幅值（a.u.）。取數只保留平均 IQ，沒有逐發散布可估計 shot SEM。Analyze 圖標題列出當次門檻。
 
-Done 對每個具名 dip 預選 `<name>.freq`；Unassigned 不提案。採用時更新作用中文件組的頻率；名稱不存在則建立 resonator，所以要核對拼字。任一頻率列失敗，所選列整批不寫。若沒有歷史頻率證明目前排序，摘要與預覽提示身分待確認，但不封鎖寫回；即使有排序也須核對。
+- 紅星標已命名谷及該點頻率。灰點是全部未命名候選；摘要只列排名最高的 10 筆，再回報省略數。
+- 彩色空心圈標出第一個未通過的門檻：SNR、FWHM 或間距。每類最多列三筆；間距落選列另列擋下它的候選頻率。
+- 淡色豎線與「可能有谷」表示端點附近仍低，沒有足夠的掃描範圍確認是否有谷。往該側延伸掃描。
 
-## Recipe 輸入
+若凹陷只有一兩個點寬，縮小步距重掃。先核對名稱與頻率，再用該點當 [one-tone 窄掃](../freq/guide.md)的中心，另校準線寬。
 
-`onetone_range_find` 的 `freq`、`n` 和非空 `resonators` 不可省略或填 null；schema 在開 tab 前即拒絕。Analyze 仍會拒絕無效或重複名稱。Null `reps`／`rounds` 清空表單值；未以 overrides 補齊時在 Run readiness 失敗。省略 `min_separation` 不覆寫；非正或非有限值在輸入驗證失敗，null 則在 Run 完成後的 Analyze 參數驗證失敗。
+每個已命名谷提出一列 `<name>.freq`。未命名候選與落選谷不提案。採用時更新目前作用中的頻率；名稱不存在則建立 resonator，請核對拼字。任一頻率列失敗，所選列整批不寫。當缺少歷史頻率或捕捉到的頻率順序不符時，摘要與寫回說明會提醒核對身分；沒有提示也不代表配對已驗證。
 
-Run 後用 `tab_interact` 審閱 picker，調整選點和對應並送 `done`，即使接受初始猜測也要送出。Done 成功才詢問寫回。Analyze 失敗不詢問寫回，仍保存完成的 Run。
+Recipe `onetone_range_find` 執行 Run 與同步 Analyze。有已命名谷才詢問寫回；Analyze 失敗不詢問，仍保存完成的 Run。輸入見 [recipes README](../../../recipes/README.md)。

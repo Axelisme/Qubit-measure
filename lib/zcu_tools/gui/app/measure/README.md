@@ -1,6 +1,6 @@
 # `zcu_tools.gui.app.measure`
 
-**Last updated:** 2026-11-30，Guide 示意圖宣告
+**Last updated:** 2026-11-30，range_find 靜態分析
 
 **讀者：** framework-dev。量測 GUI 的組裝、分頁、tab admission 與 Run／Load／Save 分工。
 
@@ -103,34 +103,11 @@ result has an empty object summary. Before completion, RPC returns summary=null.
 
 ## Spectrum range selection
 
-`range_find_plugin.RangeFindPlugin` captures numeric MHz/magnitude arrays and
-at least one caller-supplied component label. The label count fixes the expected
-number of dips for one session; change labels by starting Analyze again.
-`RangeFindParameters` keeps requested controls. A null prominence factor uses
-`analysis.dips.estimate_prominence_factor` for that count before
-`find_spectrum_dips`; a numeric factor is used unchanged for initial guesses
-and parameter changes. Use temporary labels for unidentified dips. Manual selection snaps to
-measured samples. Assigning a component to another dip clears its old assignment.
-Changing parameters replaces manual selections and retains assignments only at
-surviving frequencies. `max_dips` limits automatic selection, not manual edits.
-
-`RangeFindState.parameters` retains the requested controls, including null for
-automatic factor. `RangeFindState.options` contains the final numerical controls
-and actual factor. The frontend shows a readonly expected count and actual factor;
-clearing its factor input restores automatic selection. The plot title shows the
-actual factor.
-`RangeFindState.selected` contains frequency-ordered points with optional
-`component` and `estimate`. A manual point outside the current candidates has
-`estimate=None`. The adapter's terminal result builder must retain this state
-in its result if the analysis must be reproducible. The host saves that result
-under the historical analysis document's `summary`; its `parameters` field
-continues to describe the initial Analyze form. No live form or lab config is read.
-
-The Qt frontend and `tab_interact` use the same actions. Plugin commands are
-`set_parameters`, `add_dip`, `remove_dip` and `assign_dip`; the host owns `done`.
-The command schemas describe their arguments. Dip indices are zero based in
-current frequency order. Component null clears an assignment. No selections
-rejects Done without closing input.
+`onetone/range_find` 使用一般同步 Primary Analysis。它由 lab adapter 提供逗號分隔的
+resonator 名單與三個找谷門檻；框架只接收分析結果、Figure 和寫回列，不管理選谷狀態。
+已命名谷提議 `<name>.freq`，使用 ADR-0008 的 parameter upsert。
+未命名候選和落選谷保留在分析摘要，不提議寫回。輸入與讀圖見
+[range find guide](../../../../../zcu_lab/v2/onetone/range_find/guide.md)。
 
 ## Owners
 
@@ -329,8 +306,7 @@ Run／Analysis／Post-analysis 的 RPC screenshot 與 `get_current_figure_for_pa
 同一 FigureCollection 重送時保留頁次與目前圖，清空時隱藏分頁列。
 五個面共用 12×9 in 的 Figure 排版。圖磚只等比縮放整張圖，不依磚形重排。
 互動畫布把滑鼠位置轉回 Figure 座標。`tab_interact` 純讀回圖時保留原先的軸位置，
-所以 Qt 還沒重畫時，點擊仍對準已顯示的圖。Range Find 的非終結命令提交後，
-在回覆前繪出新畫面。不論回覆有無 PNG，下一個點擊都使用這個新畫面的座標。
+所以 Qt 還沒重畫時，點擊仍對準已顯示的圖。
 工具讀取與命令提交方式見 [MCP Measure〈分析、互動與寫回〉](../../../mcp/measure/README.md#分析互動與寫回)。
 Data gallery 用 640×480 縮圖辨識各 stage 和具名圖。`View figure` 以相同的 Figure 幾何
 繪製目前的原生 Figure，再將 raster 等比放入 Data 閱讀面，不移動 canvas，也不新增 Save 工件。

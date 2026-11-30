@@ -62,7 +62,7 @@ ParameterWriteback 與 ParameterUpdate 可帶 `create_kind: str | None = None`�
 
 `EditView.add_component(name, kind=..., **fields)` 與 set、set_meta 共用同一個 draft，不另開 edit。Views owner 內的 `add_component_to_draft` 仍只收文件 draft。EditView 的 source 由 owning view 傳入，只用於新增元件時的錯誤來源。
 
-`onetone/range_find` 對每個有名字的 dip 提出 `<name>.freq` MHz，指定 create_kind="resonator"。不要求 capture，也不依 capture 內名稱篩列。Unassigned 不提案，identity_diagnostic 仍提示配對不確定。Preview 現值缺失時維持缺值顯示。GUI Apply、MCP apply_writeback 與 recipe accept 使用同一個 parameter item ID，不新增列種類、入口或按鈕。
+`onetone/range_find` 對每個有名字的 dip 提出 `<name>.freq` MHz，指定 create_kind="resonator"。不要求 capture，也不依 capture 內名稱篩列。未命名候選不提案，identity_diagnostic 仍提示配對不確定。Preview 現值缺失時維持缺值顯示。GUI Apply、MCP apply_writeback 與 recipe accept 使用同一個 parameter item ID，不新增列種類、入口或按鈕。
 
 例如 R1、R2 的 dip 在 6012.3 與 6123.4 MHz，作用中 point 只有 R1，接受兩列後覆寫 R1.freq 並建立只指定 freq 的 resonator R2。名稱拼錯時會建立多餘元件，這是已接受的取捨，Apply 前可取消勾選。此政策只由 range_find 啟用，onetone/freq 與 mux adapters 維持 create_kind=None；其他實驗需要建立元件時須由其 adapter 明確指定。
 

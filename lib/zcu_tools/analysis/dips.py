@@ -1,12 +1,11 @@
 """Width-sensitive dip selection on magnitude spectra, without plotting or I/O."""
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from math import isfinite
 from typing import Literal
 
 import numpy as np
 from numpy.typing import NDArray
-from scipy.ndimage import gaussian_filter1d
 from scipy.signal import find_peaks, peak_widths
 
 
@@ -14,17 +13,15 @@ from scipy.signal import find_peaks, peak_widths
 class DipFinderOptions:
     """Controls for magnitude dip selection.
 
-    smoothing_sigma is Gaussian sigma in samples; zero disables smoothing.
     prominence_factor multiplies the adjacent-difference robust noise estimate.
     max_fwhm is the largest accepted half-prominence width in MHz.
     min_separation is the minimum selected center spacing in MHz.
     max_dips limits the score-ranked selection; None selects all separated dips.
-    Numeric controls must be finite; sigma and prominence_factor are nonnegative,
-    widths and spacing positive, and max_dips a positive integer or None.
+    Numeric controls must be finite; prominence_factor is nonnegative, widths
+    and spacing positive, and max_dips a positive integer or None.
     Invalid controls raise ValueError on construction; booleans are rejected.
     """
 
-    smoothing_sigma: float = 0.0
     prominence_factor: float = 5.0
     max_fwhm: float = 25.0
     min_separation: float = 1.0
@@ -33,7 +30,6 @@ class DipFinderOptions:
     def __post_init__(self) -> None:
         _validate_controls(
             (
-                ("smoothing_sigma", self.smoothing_sigma, True),
                 ("prominence_factor", self.prominence_factor, True),
                 ("max_fwhm", self.max_fwhm, False),
                 ("min_separation", self.min_separation, False),
@@ -257,7 +253,7 @@ def find_spectrum_dips(
 
     Background joins the median frequency and magnitude in each outer 10% of
     sorted points (at least two per edge). Noise is adjacent-difference MAD /
-    0.67449 / sqrt(2), before optional smoothing. Prominence must exceed the larger
+    0.67449 / sqrt(2). Prominence must exceed the larger
     of prominence_factor * noise, 1e-6 of the magnitude range and machine epsilon.
     FWHM is interpolated at half prominence, floored at the mean of the two steps
     adjacent to the minimum. Width filtering precedes greedy spacing and count
@@ -268,58 +264,6 @@ def find_spectrum_dips(
     freqs, corrected, noise, floor = _prepare_spectrum(freqs, magnitude)
     threshold = max(options.prominence_factor * noise, floor)
     return _select_dips(freqs, corrected, options, threshold)
-
-
-def estimate_prominence_factor(
-    freqs: NDArray[np.float64],
-    magnitude: NDArray[np.float64],
-    options: DipFinderOptions | None = None,
-    *,
-    expected_dips: int,
-) -> float:
-    """Estimate a noise multiplier separating the requested prominence ranks.
-
-    freqs and magnitude follow find_spectrum_dips: matching finite 1-D arrays
-    with >= 11 points, distinct frequencies in MHz and nonnegative magnitude.
-    Inputs are not modified. options=None uses DipFinderOptions defaults.
-    expected_dips must be a positive integer, excluding bool. Invalid counts or
-    arrays raise ValueError.
-
-    options.prominence_factor and options.max_dips are ignored while collecting
-    candidates with the same background, noise, smoothing, width and spacing rules.
-    Candidates are then ranked by prominence / noise, not depth / FWHM.
-    With more than N candidates, return the midpoint of ranks N and N+1, where
-    N=expected_dips. For example, ratios 12, 8 and 4 with N=2 give factor 6.
-    Otherwise return max(1e-6 * ptp(magnitude), machine epsilon) / noise, retaining
-    all candidates. Zero noise returns 0.0, leaving that same floor in effect.
-
-    Apply the factor with max_dips=N in find_spectrum_dips to select N dips (or
-    all candidates if fewer exist). This count guarantee includes max_dips, not
-    just thresholding: equal boundary prominences still use their midpoint, and
-    zero noise cannot separate prominences. The finder resolves excess candidates
-    by its existing depth / FWHM score and stable low-frequency ties.
-    """
-    _validate_expected_dips(expected_dips)
-    if options is None:
-        options = DipFinderOptions()
-    freqs, corrected, noise, floor = _prepare_spectrum(freqs, magnitude)
-    if noise == 0:
-        return 0.0
-    candidates = _select_dips(freqs, corrected, replace(options, max_dips=None), floor)
-    if len(candidates) <= expected_dips:
-        return floor / noise
-    ratios = sorted((dip.depth / noise for dip in candidates), reverse=True)
-    return (ratios[expected_dips - 1] + ratios[expected_dips]) / 2
-
-
-def _validate_expected_dips(expected_dips: object) -> None:
-    # Runtime callers can supply counts outside the public integer annotation.
-    if (
-        isinstance(expected_dips, bool)
-        or not isinstance(expected_dips, int)
-        or expected_dips <= 0
-    ):
-        raise ValueError("expected_dips must be a positive integer")
 
 
 def _prepare_spectrum(
@@ -356,9 +300,7 @@ def _select_dips(
     options: DipFinderOptions,
     threshold: float,
 ) -> tuple[SpectrumDip, ...]:
-    """Apply smoothing, prominence, width and greedy score selection to a residual."""
-    if options.smoothing_sigma > 0:
-        corrected = gaussian_filter1d(corrected, sigma=options.smoothing_sigma)
+    """Apply prominence, width and greedy score selection to a residual."""
     centers, depths, widths = _measure_dips(freqs, corrected, threshold)
     dips = tuple(
         SpectrumDip(float(freq), float(depth), float(width), float(depth / width))

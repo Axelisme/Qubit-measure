@@ -2,7 +2,7 @@
 
 **讀者：** lab-author、agent。查找實驗的檔案分工、作者契約與各家族入口。
 
-**Last updated:** 2026-11-24，heralded 家族
+**Last updated:** 2026-11-30，range_find 靜態分析
 
 先從 [tutorial](../tutorial/README.md) 新增實驗，再按下列入口查契約與操作。
 實驗定義改動的驗收方式與命令範例見 [離線驗收](../README.md#實驗定義的離線驗收)。
@@ -179,13 +179,10 @@ Mux twotone spectrum 的 relax_delay 初值固定為 1.0 µs，不取 captured T
 它與 `onetone/freq` linear 共用純 core cfg 與頻率格點。
 兩個 core 的 `run` 各自列出 reset → PulseReadout → declare_sweep → acquire 序列，並建立及更新自己的圖。
 Raw 是一維頻率與 complex IQ。
-單一 primary 入口為 Interactive，靜態找谷只提供初始猜測。預設不平滑，以 depth / FWHM 排序，
-剔除超過 25 MHz 的寬谷。分析名單只在 Analyze 參數，不進 cfg 或量測表單。
-名單預設 `["R1"]`，至少提供一個元件標籤，初始依頻率升序配對。
-Picker 可調五個找谷 controls、增刪選點與任意調整元件對應。按 Done 才提交最終結果，
-每個 capture 中存在的已指派名稱只提議一列 `freq`，不提出 module、kappa 或 edelay。
-最終 controls／選點／對應保存在分析 summary，parameters 仍是初始表單。
-Recipe 等待 agent 透過 `tab_interact` 確認並送出 done，才詢問 writeback。
+Primary 是同步 Analyze，以 Min SNR、Max FWHM、Min separation 篩谷。
+依 SNR ÷ FWHM 取排名最高的候選，再按頻率配名。逗號分隔名單預設 `R1`，空白表示不命名。
+名單和門檻只屬於 Analyze，不進 cfg。摘要記錄門檻、已命名谷、未命名候選、落選者與邊界提示。
+每個已命名谷提議一列 `<name>.freq`，不提出 module、kappa 或 edelay。
 操作與判讀見 [range find guide](onetone/range_find/guide.md)。
 
 `mux/onetone` 使用 `readout/mux`。**Frequency offset** 是選定 tone 共用、可編輯的 MHz 偏移；每個 sweep 點把名目偏移加到各 tone 的基準 RF。
