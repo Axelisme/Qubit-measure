@@ -24,7 +24,10 @@ def test_unconfigured_copy_instructs_unattended_user_to_run_setup(
     ("direction", "prefix"), [("push", ()), ("pull", ("alpha/notes",))]
 )
 def test_native_copy_preview_then_transfer_without_deleting(
-    direction: str, prefix: tuple[str, ...], local_pair: tuple[Path, Path, Path]
+    direction: str,
+    prefix: tuple[str, ...],
+    local_pair: tuple[Path, Path, Path],
+    capfd: pytest.CaptureFixture[str],
 ) -> None:
     checkout, local, cloud = local_pair
     source, target = (local, cloud) if direction == "push" else (cloud, local)
@@ -39,9 +42,11 @@ def test_native_copy_preview_then_transfer_without_deleting(
     received = selected_target / "payload.txt"
 
     assert invoke(checkout, "copy", direction, *prefix, "--dry-run") == 0
+    assert "Transferred:" in capfd.readouterr().out
     assert not received.exists() and keep.read_bytes() == b"only on target"
 
     assert invoke(checkout, "copy", direction, *prefix) == 0
+    assert "Transferred:" in capfd.readouterr().out
     assert received.read_bytes() == b"from source"
     assert (selected_target / "ordinary-backup/notes.txt").read_bytes() == b"backup"
     assert keep.read_bytes() == b"only on target"
@@ -50,7 +55,10 @@ def test_native_copy_preview_then_transfer_without_deleting(
 
 @pytest.mark.parametrize(("direction", "prefix"), [("push", ("alpha",)), ("pull", ())])
 def test_native_sync_previews_then_mirrors_without_changing_excluded_paths(
-    direction: str, prefix: tuple[str, ...], local_pair: tuple[Path, Path, Path]
+    direction: str,
+    prefix: tuple[str, ...],
+    local_pair: tuple[Path, Path, Path],
+    capfd: pytest.CaptureFixture[str],
 ) -> None:
     checkout, local, cloud = local_pair
     source, target = (local, cloud) if direction == "push" else (cloud, local)
@@ -71,9 +79,11 @@ def test_native_sync_previews_then_mirrors_without_changing_excluded_paths(
 
     received = selected_target / "payload.txt"
     assert invoke(checkout, "sync", direction, *prefix, "--dry-run") == 0
+    assert "Transferred:" in capfd.readouterr().out
     assert destination_only.exists() and not received.exists()
 
     assert invoke(checkout, "sync", direction, *prefix) == 0
+    assert "Transferred:" in capfd.readouterr().out
     assert received.read_bytes() == b"from source"
     assert not destination_only.exists()
     assert not (selected_target / ".DATA-Sync/state.json").exists()
@@ -107,6 +117,7 @@ def test_bisync_initializes_then_tracks_changes_in_both_directions(
     initialize: tuple[str, ...],
     winner: bytes,
     local_pair: tuple[Path, Path, Path],
+    capfd: pytest.CaptureFixture[str],
 ) -> None:
     checkout, local, cloud = local_pair
     left, right = local.joinpath(*prefix), cloud.joinpath(*prefix)
@@ -126,12 +137,15 @@ def test_bisync_initializes_then_tracks_changes_in_both_directions(
         write_file(local, "alpha/item.txt", b"also visible in the nested scope")
 
     assert invoke(checkout, "bisync", *prefix, *initialize, "--dry-run") == 0
+    assert "Transferred:" in capfd.readouterr().out
     assert left_same.read_bytes() == local_initial
     assert right_same.read_bytes() == remote_initial
     assert not (left / "cloud.txt").exists() and not (right / "local.txt").exists()
     assert invoke(checkout, "bisync", *prefix) == 7
+    capfd.readouterr()
 
     assert invoke(checkout, "bisync", *prefix, *initialize) == 0
+    assert "Transferred:" in capfd.readouterr().out
     assert left_same.read_bytes() == right_same.read_bytes() == winner
     assert (left / "cloud.txt").read_bytes() == b"cloud only"
     assert (right / "local.txt").read_bytes() == b"local only"
@@ -145,6 +159,7 @@ def test_bisync_initializes_then_tracks_changes_in_both_directions(
     write_file(left, "new-local.txt", b"new local")
     write_file(right, "new-cloud.txt", b"new cloud")
     assert invoke(checkout, "bisync", *prefix) == 0
+    assert "Transferred:" in capfd.readouterr().out
     assert (left / "new-cloud.txt").read_bytes() == b"new cloud"
     assert (right / "new-local.txt").read_bytes() == b"new local"
     assert not (right / "remove.txt").exists()

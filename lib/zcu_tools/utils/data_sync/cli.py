@@ -37,6 +37,7 @@ def _parser() -> argparse.ArgumentParser:
             "Transfers use both entire configured roots unless you give one relative\n"
             "prefix, which selects the same subdirectory on both sides.\n"
             "For copy and sync, push goes local → cloud; pull goes cloud → local.\n"
+            "All transfers show rclone's live progress, including dry runs.\n"
             "Use --dry-run to preview or --interactive for native prompts. Without\n"
             "--interactive, the tool does not ask before transferring or deleting.\n\n"
             "For a new bisync path pair, preview with bisync --resync --dry-run.\n"
@@ -184,6 +185,7 @@ def _transfer(
         "--local-links=false",
         "--delete-excluded=false",
         "--ignore-case",
+        "--progress",
     ]
     source, target = local, remote
     if args.action == "bisync":
