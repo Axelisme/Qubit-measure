@@ -61,7 +61,7 @@ T1、T2Echo、T2Ramsey、AmpRabi、LenRabi 與 GE 的 summary 包含 core-owned 
   任一無效 T1 留空。
   各 Form 仍明確選擇倍率或場景，並組合表單結構。校準政策不進入 generic framework，也不擴及 writeback 或實驗順序。
   本 package 不擁有 registry order，也不 import concrete adapter。
-- `support/resonator.py` 不依賴 GUI，供 onetone/freq 與 mux/onetone core 共用模型／畫圖 mechanics。Selection、delay mode 與 writeback policy 留 caller，不讓 core 經 `support/measure/` 載入 GUI。
+- `support/resonator.py` 不依賴 GUI，供 onetone/freq 與 mux/onetone core 共用模型擬合。各 core 選擇 renderer 和擬合選項，各 adapter 解析 delay prior 並決定寫回。`onetone/freq` 選用投影擬合時，adapter 讀取回傳的 delay 診斷。Core 不經 `support/measure/` 載入 GUI。
 - `../definitions.py` 明確列出可重載的 adapter catalog；`../components/` 擁有 startup-only component schema 註冊。
 - Reload experiments 會重建 concrete adapters 及 family helpers，但保留 framework `Adapter` 與 `support/measure/`。
   修改這些共用基礎層需重啟 app；concrete module import 不得有硬體或背景工作副作用。

@@ -1,6 +1,6 @@
 # zcu_tools.analysis.fitting
 
-**Last updated:** 2026-11-25，RB 固定漸近值的擬合
+**Last updated:** 2026-11-30，Hanger 投影擬合與 delay 診斷
 
 **讀者：** lab-author。擬合模型、數值輸入、結果與失敗契約速查。
 
@@ -289,8 +289,9 @@ eigenpair 表示圓，不因浮點誤差把 exact-circle eigenvalue 推到微小
 Resonance model 的 optional background 使用兩個具名乘法項：real log-amplitude
 slope `exp(g * (f - f_r))` 與 resonance-centered quadratic phase
 `exp(i * c * (f - f_r)^2)`。`g` 單位為 MHz⁻¹；`c` 單位為 rad/MHz²；`edelay`
-維持唯一 global linear phase slope。兩個 background fit option 彼此獨立，停用的
-term 固定為零且不進 joint-refinement 參數。兩個 option 都停用時保留 sequential
+維持唯一 global linear phase slope。既有 `HangerModel.fit` 與 `TransmissionModel.fit` 的
+兩個 background option 彼此獨立。停用的 term 固定為零且不進 joint-refinement 參數。
+兩個 option 都停用時保留 sequential
 circle/phase path；任一 option 啟用時以 sequential / rational initializer 進 raw
 complex I/Q joint refinement。Hanger 背景擬合保留 caller 提供的 branch seed 作為
 joint fit 的 delay 初值，避免無背景圓形假設的局部搜尋將初值帶偏；delay 仍可在
@@ -320,3 +321,13 @@ Hanger complex fit 的 acceptance 與 derived internal quality factor 分開：�
 結果回傳 finite `Qi` 和 `qi_status="physical"`。Caller 不把 `None` 格式化為數字。
 
 GE histogram fitting 使用 `p_avg ∈ [0, 1]` 允許兩種 readout-transition 方向，以固定數值方向與多組初值維持 g/e label symmetry。Population 以 total occupancy / conditional fraction 參數化，保證非負且總和不超過一；fixed population 與 covariance 皆轉回公開物理座標。GE 使用 strict optimizer，optimizer 失敗直接回報錯誤；`Align T1` 真正固定 shared length ratio，零 ratio 也是可用的固定模型。
+
+## Hanger 投影擬合
+
+[`HangerModel.fit_projected`](resonance/hanger.py) 接收頻率及同形狀的 raw complex IQ。頻率須有限且嚴格單調，至少九點，通常使用 MHz；delay 使用 µs。這個入口總是擬合自由 delay 與 log-amplitude slope，二次相位固定為零。不改呼叫者的資料或既有 `HangerModel.fit` 行為。
+
+初值以複數殘差排名，精修沿用同一個目標。固定中心、線寬、delay 與斜率後，直接解兩個複係數，不用 IQ 圓選 delay。以掃頻中央作相位參考。非等距搜尋的粗掃半徑預設以 100 µs 及掃頻窗上的週期數限制，最多精修四個起點。先精修複數殘差最小的物理候選，只有支持不足或存在接近的解才重啟。
+
+結果的 `params` 可直接傳給 `HangerModel.calc_signals` 和 `visualize_fit`。等距格每隔 `1/Δf` 有等價 delay；選代表時同步調整 `a0`，保持原取樣點的 raw IQ。點與點之間的 raw phase 不受這個等價性約束。若單 pole 無法與背景區分、線寬超出兩側半高窗或取樣不足、存在競爭共振形狀、殘差顯示模型失配，或 optimizer 無有效解，入口拋出 `ValueError`，不回退 sequential。
+
+`delay` 是數值 owner 的 `HangerDelayDiagnostics`。 `uniform_alias` 表示等距 alias，`ambiguous_searched_branches` 表示候選未分出勝負、搜尋觸界，或在 delay 位移上限內（設定半徑及跨窗週期數上限）證實漏點頻率格仍有等價 delay，`best_searched_branch` 只表示在已搜尋範圍內找到可區分的分支。`prior_conflict` 比較 prior 與回傳代表；與 prior 不合不否決共振。只有已區分的非等距分支且沒有 prior 衝突，`identifiable` 才為 True。這不是物理校準認證，也不決定寫回目的地。實驗保留自己的分析選項、`FitQuality` 摘要與寫回政策。

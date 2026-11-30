@@ -16,6 +16,7 @@ from zcu_tools.analysis.fitting import (
     compute_fit_quality,
     get_proper_model,
 )
+from zcu_tools.analysis.fitting.resonance import HangerDelayDiagnostics
 from zcu_tools.analysis.fitting.resonance.hanger import HangerParams
 from zcu_tools.analysis.fitting.resonance.transmission import TransmissionParams
 
@@ -57,6 +58,7 @@ class ResonanceFit:
     model coordinates. Public model fits provide no covariance, so every
     relative parameter error is None with a covariance_unavailable issue.
     Quality is diagnostic only, including for the sequential fit path.
+    delay_diagnostics is present only for the opt-in projected hanger fit.
     """
 
     freq: float
@@ -65,12 +67,22 @@ class ResonanceFit:
     edelay: float
     params: HangerParams | TransmissionParams
     fit_quality: FitQuality
+    delay_diagnostics: HangerDelayDiagnostics | None = None
+
+
+def resonance_fit_window(
+    freqs: NDArray[np.float64], signals: NDArray[np.complex128]
+) -> tuple[NDArray[np.float64], NDArray[np.complex128]]:
+    """Return paired interior MHz and raw IQ views, without validating them."""
+    return freqs[1:-1], signals[1:-1]
 
 
 def fit_resonance(
     freqs: NDArray[np.float64],
     signals: NDArray[np.complex128],
     options: ResonanceOptions,
+    *,
+    project_hanger: bool = False,
 ) -> ResonanceFit:
     """Fit equal 1-D MHz/IQ arrays, dropping both endpoints, without plotting.
 
@@ -79,24 +91,25 @@ def fit_resonance(
     own isolation and diagnostic plots. This function does not select a delay
     prior, decide persistence, or interpret experimental coordinates. The result
     includes reconstruction quality in the raw-IQ representation documented on
-    ResonanceFit, with unavailable covariance left explicit.
+    ResonanceFit, with unavailable covariance left explicit. project_hanger
+    opts in only for an explicit hanger with free delay, amplitude slope and
+    no phase curvature. That path requires at least nine interior samples.
+    An invalid projection raises ValueError, with no fallback.
     """
-    freqs, signals = freqs[1:-1], signals[1:-1]
+    freqs, signals = resonance_fit_window(freqs, signals)
     if options.model_type == "hm":
         model = HangerModel()
     elif options.model_type == "t":
         model = TransmissionModel()
     else:
         model = get_proper_model(freqs, signals)
+    delay_diagnostics = None
     if isinstance(model, HangerModel):
-        params = model.fit(
+        params, delay_diagnostics = _fit_hanger(
             freqs,
             signals,
-            options.edelay,
-            fit_bg_amp_slope=options.fit_bg_amp_slope,
-            fit_bg_phase_curvature=options.fit_bg_phase_curvature,
-            edelay_branch_seed=options.edelay_branch_seed,
-            edelay_max_search_radius=options.edelay_max_search_radius,
+            options,
+            project_hanger=project_hanger,
         )
         freq, fwhm, theta0, edelay = (
             params["freq"],
@@ -153,7 +166,42 @@ def fit_resonance(
         edelay=float(edelay),
         params=values,
         fit_quality=quality,
+        delay_diagnostics=delay_diagnostics,
     )
+
+
+def _fit_hanger(
+    freqs: NDArray[np.float64],
+    signals: NDArray[np.complex128],
+    options: ResonanceOptions,
+    *,
+    project_hanger: bool,
+) -> tuple[HangerParams, HangerDelayDiagnostics | None]:
+    if (
+        project_hanger
+        and options.model_type == "hm"
+        and options.edelay is None
+        and options.fit_bg_amp_slope
+        and not options.fit_bg_phase_curvature
+    ):
+        fit = HangerModel.fit_projected(
+            freqs,
+            signals,
+            edelay_prior=options.edelay_branch_seed,
+            edelay_max_search_radius=options.edelay_max_search_radius,
+        )
+        return fit.params, fit.delay
+
+    params = HangerModel.fit(
+        freqs,
+        signals,
+        options.edelay,
+        fit_bg_amp_slope=options.fit_bg_amp_slope,
+        fit_bg_phase_curvature=options.fit_bg_phase_curvature,
+        edelay_branch_seed=options.edelay_branch_seed,
+        edelay_max_search_radius=options.edelay_max_search_radius,
+    )
+    return params, None
 
 
 def finite_real(value: object) -> float | None:

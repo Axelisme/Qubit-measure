@@ -85,7 +85,8 @@ def get_rough_edelay(
     return -slope / (2 * np.pi)
 
 
-def _is_uniform_frequency_grid(freq_steps: NDArray[np.float64]) -> bool:
+def is_uniform_frequency_grid(freq_steps: NDArray[np.float64]) -> bool:
+    """Check whether the validated adjacent frequency gaps have equal magnitude."""
     abs_steps = np.abs(freq_steps)
     return bool(np.allclose(abs_steps, np.median(abs_steps), rtol=1e-8, atol=0.0))
 
@@ -95,7 +96,7 @@ def _aggregate_rough_edelays(
 ) -> float:
     if len(rough_edelays) == 1:
         return float(rough_edelays[0])
-    if not _is_uniform_frequency_grid(freq_steps):
+    if not is_uniform_frequency_grid(freq_steps):
         return float(np.median(rough_edelays))
 
     alias_period = 1.0 / float(np.median(np.abs(freq_steps)))
@@ -135,7 +136,7 @@ def align_uniform_edelay_aliases(
     This shared analysis operation does not convert or validate inputs.
     Errors propagate unchanged, including NumPy failures; no fallback is supplied.
     """
-    if not _is_uniform_frequency_grid(freq_steps):
+    if not is_uniform_frequency_grid(freq_steps):
         return edelays
 
     alias_period = 1.0 / float(np.median(np.abs(freq_steps)))
@@ -163,7 +164,7 @@ def _find_edelay_branch(
     max_amplitudes = np.max(amplitudes, axis=1, keepdims=True)
     if np.any(max_amplitudes <= 0.0):
         raise ValueError("electrical-delay branch search requires non-zero signal rows")
-    if _is_uniform_frequency_grid(freq_steps):
+    if is_uniform_frequency_grid(freq_steps):
         # A uniform grid cannot distinguish delays separated by 1 / |df|. Keep the
         # local alias supplied by get_rough_edelay rather than selecting an arbitrary
         # equivalent branch from a finite global search interval.

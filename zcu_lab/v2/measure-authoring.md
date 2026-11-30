@@ -579,11 +579,11 @@ readout role proposal。有 capture 時，module 後新增 `$resonator.module.re
 ADC window 設為 `best_ro_length`。Waveform length 比 ADC window 長 0.03 µs，
 使用 `zcu_lab.templates.READOUT_LENGTH_MARGIN_US`。Trigger offset 沿用 Run snapshot。
 
-`onetone/freq` analyze 仍寫回 parameter context `r_f` / `rf_w` / `theta0`；當來源 RunRecord 的
+`onetone/freq` analyze 提議 `$resonator.freq`、`$resonator.kappa` 與 `$resonator.ext.theta0`。當來源 RunRecord 的
 `source.cfg` 非 None 且 `source.cfg.readout` 是 pulse readout 時，adapter 也提出
 ModuleLibrary `readout_rf`，並以 writeback `role_id="readout"` 標示它是 Pulse
 readout role 的 proposal；`readout_rf` 是 target name，不是新的 role id。
-`readout_rf` 以該 snapshot readout 作為 template，只用 fitted `r_f` 覆寫
+`readout_rf` 以該 snapshot readout 作為 template，只用擬合中心覆寫
 平鋪的 `freq`，gain、waveform length/style、channels、ADC
 readout length、trigger timing 等欄位都沿用 snapshot。`source.cfg is None` 或
 readout 不是 pulse readout 時，module writeback graceful skip，只保留 parameter items。
@@ -593,19 +593,17 @@ readout 不是 pulse readout 時，module writeback graceful skip，只保留 pa
 raw-complex refinement；未啟用項固定為零。若 Hanger fit 的 `Qi=None`，consumer 依
 `qi_status` 呈現診斷，不將它當成數字，也不因 derived Qi 不可解釋就否決整個 fit。
 
-`onetone/freq` 的 electrical-delay analyze policy 提供 `auto` / `calibrated` / `manual`。
-`auto` 優先讀取 parameter context 中與本次 pulse generator/readout channel 相符的
-`res_edelay_calibration` prior，缺少時以 bounded adaptive global search 建立 branch；`calibrated`
-要求相符 prior，`manual` 要求 finite seed。prior/manual 都只固定 branch，後續仍作 local
-refinement。只有實際參與 fitting（移除首尾點後）的 nonuniform grid 能自行辨識 absolute
-branch；uniform grid 若沒有可信 seed，不會把 local alias 提案寫成 calibration。可持久化
-的結果以單一 compound parameter writeback item
-`res_edelay_calibration = {edelay, res_ch, ro_ch}` 保存，讓 delay 與 route identity 的選取
-all-or-none。只有可辨識 pulse route 的 run snapshot，且有可信 seed 或 fitting grid 為 nonuniform，
-才提出此 writeback。沒有 cfg snapshot 的舊資料仍可分析，不提出無 route 的 calibration。
-worker 提出 proposal，`ContextService` 在 preview/apply 後負責 parameter context 寫入。
-GUI 的 maximum search radius 預設為 `100.0`（MHz 軸時單位為 µs）；若已明確固定
-`edelay`，不重新搜尋 branch。
+`onetone/freq` 的 electrical-delay 欄位接受 finite seed 或留白。留白先從固定 capture 讀取
+與本次 pulse generator／ADC 相符的 `$resonator.ext.edelay`；沒有相符先驗時，自動搜尋的上限為 100 µs。
+只有明選 hanger、自由 delay、振幅斜率開、二次相位關時選用 [投影擬合](../../lib/zcu_tools/analysis/fitting/README.md#hanger-投影擬合)。
+在這條路徑，adapter 使用 fitting 回傳的 `delay_diagnostics.identifiable`，不重算網格或分支。
+等距 alias、未區分的分支或先驗衝突均省略 delay 列，其餘可用的共振提案保留。其他擬合設定
+仍在有 seed 或實際擬合格非等距時提議 delay。
+
+兩條路徑都要求有可辨識的 saved pulse route，才提出 `$resonator.ext.edelay`。
+這一列的值是 `{edelay, res_ch, ro_ch}`，因此 delay 與 route 一起接受或略過。
+沒有 cfg snapshot 的舊資料仍可分析，但不提出 route calibration。Worker 只產生 proposal，
+`ContextService` 在 preview／Apply 後負責寫入。Core 若收到明確固定的 delay，不搜尋分支。
 
 ---
 

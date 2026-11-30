@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 import warnings
-from typing import TypedDict
+from typing import TypedDict, Unpack
 
 import numpy as np
 from matplotlib.figure import Figure
 from matplotlib.patches import Circle
 from numpy.typing import NDArray
 
+from ._plotting import MagnitudePlotLayout, draw_magnitude_parameters, model_plot_grid
 from .base import (
     align_phase_to_data,
     calc_background,
@@ -325,7 +326,19 @@ class TransmissionModel:
         figure: Figure,
         fit_bg_amp_slope: bool = True,
         fit_bg_phase_curvature: bool = False,
+        **layout: Unpack[MagnitudePlotLayout],
     ) -> Figure:
+        """Draw the three fit panels for a MHz grid, raw IQ, and fitted parameters.
+
+        Add the panels to the supplied empty figure and return it. The
+        background flags show the corresponding envelope and coefficients.
+        magnitude_notes_outside puts the magnitude legend to the right of the
+        axes so it cannot cover the curves. dense_model samples the phase and
+        magnitude models on a dense grid without changing the data points.
+        Unknown layout keys raise TypeError. This does not refit IQ; background
+        correction and plotting errors propagate.
+        """
+        model_freqs = model_plot_grid(freqs, layout)
         freq = param_dict["freq"]
         fwhm = param_dict["fwhm"]
         theta0 = param_dict["theta0"]
@@ -338,7 +351,7 @@ class TransmissionModel:
 
         xc, yc, _ = circle_params
         fit_signals = cls.calc_signals(
-            freqs, freq, Ql, a0, edelay, bg_amp_slope, bg_phase_curvature
+            model_freqs, freq, Ql, a0, edelay, bg_amp_slope, bg_phase_curvature
         )
         corrected = remove_background(
             freqs,
@@ -354,12 +367,11 @@ class TransmissionModel:
         )
         norm_xc, norm_yc, norm_r0 = norm_circle_params
 
-        fig = figure
-        fig.set_layout_engine("constrained")
-        spec = fig.add_gridspec(2, 2)
-        ax1 = fig.add_subplot(spec[0, 0])
-        ax2 = fig.add_subplot(spec[0, 1])
-        ax3 = fig.add_subplot(spec[1, :])
+        figure.set_layout_engine("constrained")
+        spec = figure.add_gridspec(2, 2)
+        ax1 = figure.add_subplot(spec[0, 0])
+        ax2 = figure.add_subplot(spec[0, 1])
+        ax3 = figure.add_subplot(spec[1, :])
 
         base_info = "freq = " + f"{freq:.1f} MHz\n" + "FWHM = " + f"{fwhm:.1f} MHz"
         Q_info = r"$Q_l = $" + f"{Ql:.0f}"
@@ -383,39 +395,34 @@ class TransmissionModel:
             label="corrected data",
         )
         ax2.plot(
-            freqs,
-            phase_func(freqs, freq, Ql, theta0),
+            model_freqs,
+            phase_func(model_freqs, freq, Ql, theta0),
             label="ideal phase fit",
         )
         ax2.axvline(freq, color="k", linestyle="--")
         ax2.grid()
         ax2.legend(fontsize=10)
-        ax2.set_xlabel("Frequency (MHz)")
-        ax2.set_ylabel("Phase (rad)")
+        ax2.set(xlabel="Frequency (MHz)", ylabel="Phase (rad)")
 
         ax3.plot(freqs, np.abs(signals), ".", label="raw data")
-        ax3.plot(freqs, np.abs(fit_signals), label="total fit")
+        ax3.plot(model_freqs, np.abs(fit_signals), label="total fit")
         if fit_bg_amp_slope:
             ax3.plot(
-                freqs,
-                np.abs(a0) * np.exp(bg_amp_slope * (freqs - freq)),
+                model_freqs,
+                np.abs(a0) * np.exp(bg_amp_slope * (model_freqs - freq)),
                 "--",
                 label="multiplicative background envelope",
             )
         ax3.axvline(freq, color="k", linestyle="--", label=base_info)
-        ax3.text(
-            0.98,
-            0.98,
-            Q_info,
-            transform=ax3.transAxes,
-            verticalalignment="top",
-            horizontalalignment="right",
-            fontsize=10,
-            bbox=dict(facecolor="white", edgecolor="lightgray", alpha=0.5),
-        )
+        draw_magnitude_parameters(ax3, Q_info)
         ax3.grid()
-        ax3.legend(loc="lower left", fontsize=10)
-        ax3.set_xlabel("Frequency (MHz)")
-        ax3.set_ylabel("Magnitude (a.u.)")
+        ax3.legend(
+            loc="lower left",
+            bbox_to_anchor=(1.0, 0.0)
+            if layout.get("magnitude_notes_outside")
+            else None,
+            fontsize=10,
+        )
+        ax3.set(xlabel="Frequency (MHz)", ylabel="Magnitude (a.u.)")
 
-        return fig
+        return figure

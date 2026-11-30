@@ -1,24 +1,28 @@
 # Data sync
 
-**Last updated:** 2026-11-30
+**Last updated:** 2026-12-01
 
 **讀者：** framework-dev、agent。查閱傳輸 CLI、rclone 與 checkout 設定的責任分工。
 
 `scripts/sync_data.py` 把 checkout 交給 `cli.main(argv, checkout=...)`。套件不從安裝位置或 cwd 推導 checkout，也不匯入 scripts。傳輸不解讀資料格式，依 [ADR-0072](../../../../docs/adr/0072-module-boundaries.md#分層) 留在 `utils`。指令與初次操作見[資料同步指南](../../../../docs/data-sync.md)。
 
-- `cli` 選擇根或同名 prefix，把 `bisync`、`copy`、`sync` 各交給同名的 rclone 命令。單向命令按 `push` 或 `pull` 排列來源與目的地。傳輸不以 checkout 的綁定選範圍，也不要求連結有效。
-- `settings` 保存 checkout 的 `.data-sync/sync.json`，只存本機 LabData 根與雲端根。舊版需重跑 setup。傳輸查核實體根、checkout 的資料與狀態目錄，但不跟隨 checkout 資料連結。指定的本機 prefix 不能經過連結，也不能用別名進入排除目錄。
-- `cli` 的 `setup` 可以在終端機沿用已儲存的兩端根，不啟動 rclone。需要設定根時，`setup` 模組使用官方 GUI 授權並驗證選定的雲端根。保存根設定不建立 checkout 資料連結。`binding` 另做 `link` 與本機狀態檢查，使用 Windows junction 或目錄符號連結，不覆寫現有資料。
+- `cli` 選擇傳輸範圍，把 `bisync`、`copy`、`sync` 各交給同名的 rclone 命令。單向命令按 `push` 或 `pull` 排列來源與目的地。
+- `settings` 在 checkout 的 `.data-sync/sync.json` 保存兩端根，在 `.data-sync/prefix` 保存預設 prefix。傳輸查核實體根、checkout 的資料與狀態目錄，但不跟隨 checkout 資料連結。選定的本機 prefix 不能經過連結，也不能用別名進入排除目錄。
+- `cli` 的 `setup` 可以在終端機沿用已儲存的兩端根，不啟動 rclone。需要設定根時，`setup` 模組使用官方 GUI 授權並驗證選定的雲端根。已有可沿用的根時，`setup --prefix` 只改預設，不啟動 rclone。保存設定不建立 checkout 資料連結。`binding` 另做 `link` 與本機狀態檢查，使用 Windows junction 或目錄符號連結，不覆寫現有資料。
 - `discovery` 從雲端列舉直接含 `result/` 或 `Database/` 的 GUI 專案來源。列舉檢查來源的路徑語法，不套用傳輸排除規則。
 - `rclone` 驗證固定版工具，啟動並清理 GUI 和 CLI 程序。使用者層的 `rclone.conf` 與快取沿用 `qubit-measure/result-transfer` 路徑。
 
 ## 傳輸契約
 
-未指定 prefix 時，原生命令操作兩端整根。命令排除 `.data-sync`、`*.lock` 和其中的內容，不跟隨或複製本機連結，也不建立空來源目錄的副本。沒有次級的同步計畫、傳輸基準或刪除政策。預覽、確認、衝突、刪除與退出碼由 rclone 處理。
+沒有明確指定 prefix 或 `--all` 時，傳輸讀取 checkout 保存的預設。預設缺失或無效時，命令在呼叫 rclone 前報錯。明確指定 prefix 或 `--all` 時不讀預設。命令排除 `.data-sync`、`*.lock` 和其中的內容，不跟隨或複製本機連結，也不建立空來源目錄的副本。沒有次級的同步計畫、傳輸基準或刪除政策。預覽、確認、衝突、刪除與退出碼由 rclone 處理。所有傳輸命令預設加上 `--fast-list`；若環境已指定 `RCLONE_FAST_LIST`，則由 rclone 讀取該值。
 
 Bisync 的 Path1 固定是本機根或本機 prefix。rclone 在 `<cache-dir>/.data-sync/runtime/bisync/` 保存原生歷史，包裝不讀取這些清單。每個路徑對有固定的 `--filters-file`，以免重同步一對路徑時更新另一對的原生過濾校驗。rclone 負責辨識過濾內容是否改變，並要求重同步。舊 Python 紀錄不匯入新歷史。
 
 傳輸測試透過 `cli.main` 使用暫存資料根和 rclone 本機 alias。執行 `pytest tests/utils/data_sync` 前，將 `DATA_SYNC_TEST_RCLONE` 指向 `rclone.prepare_rclone` 在隔離快取中驗證的執行檔。測試不連雲端，不讀使用者的帳號或 bisync 歷史。
+
+## 預設傳輸範圍的決策
+
+傳輸以 `setup` 明確保存的 prefix 為預設；例如省略 prefix 的 `sync pull` 可操作本機 `alice/pc1/sim`，但不會因 checkout 連結更動而改範圍。這條規則只用於傳輸，不決定 GUI 開啟的資料。使用者在 2026-12-01 確認「我觉得可以用点 data sync， 然后 prefix 这样存」，見[討論紀錄](../../../../docs/discussions/2026-12-01-labdata-default-prefix.md)。
 
 ## 固定版工具
 

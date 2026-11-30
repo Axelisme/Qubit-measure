@@ -21,10 +21,13 @@ from .settings import (
     STATE_DIR,
     TRANSFER_FILTERS,
     SyncSettings,
+    load_default_prefix,
     load_settings,
     local_scope,
     physical_labdata,
+    save_default_prefix,
     save_settings,
+    validate_prefix,
 )
 
 
@@ -35,8 +38,8 @@ def _parser() -> argparse.ArgumentParser:
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
-            "Transfers use both entire configured roots unless you give one relative\n"
-            "prefix, which selects the same subdirectory on both sides.\n"
+            "Transfers use the default prefix saved by setup unless you specify a\n"
+            "different prefix or use --all to transfer both entire roots.\n"
             "For copy and sync, push goes local → cloud; pull goes cloud → local.\n"
             "All transfers show rclone's live progress, including dry runs.\n"
             "Use --dry-run to preview or --interactive for native prompts. Without\n"
@@ -62,12 +65,16 @@ def _parser() -> argparse.ArgumentParser:
     actions = parser.add_subparsers(dest="action", required=True, metavar="COMMAND")
     configure = actions.add_parser(
         "setup",
-        help="Keep or set the local and cloud roots without linking the checkout",
+        help="Set the transfer roots and the checkout's default prefix",
         description=(
             "Press Enter to keep saved roots, or type 'change' to choose new ones in rclone's Web GUI. "
             "The GUI also opens for first setup or when saved settings cannot be reused. "
+            "With reusable roots, --prefix alone saves the default without opening the GUI. "
             "Does not create checkout links."
         ),
+    )
+    configure.add_argument(
+        "--prefix", help="Default relative subdirectory to transfer on both sides"
     )
     configure.add_argument(
         "--labdata",
@@ -122,10 +129,9 @@ def _parser() -> argparse.ArgumentParser:
         description=(
             "Run rclone bisync with local LabData as Path1 and the cloud as Path2. "
             "Each path pair needs its own initialization: first preview with "
-            "bisync --resync --dry-run (include the same prefix, if any), then "
+            "bisync --resync --dry-run using the intended scope, then "
             "rerun without --dry-run after checking the preview. Later runs use "
-            "the saved native history without --resync. Resync enables rclone "
-            "--fast-list by default; set RCLONE_FAST_LIST=false to disable it. "
+            "the saved native history without --resync. "
             "rclone handles conflicts and deletion propagation."
         ),
     )
@@ -152,10 +158,20 @@ def _add_direction(parser: argparse.ArgumentParser) -> None:
 
 
 def _add_transfer_options(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument(
+    parser.epilog = (
+        "Uses rclone --fast-list by default. Set RCLONE_FAST_LIST=false to disable it."
+    )
+    scope = parser.add_mutually_exclusive_group()
+    scope.add_argument(
         "prefix",
         nargs="?",
-        help="Same relative subdirectory on both sides (default: both entire roots)",
+        help="Relative subdirectory on both sides (default: the prefix saved by setup)",
+    )
+    scope.add_argument(
+        "--all",
+        dest="all_roots",
+        action="store_true",
+        help="Transfer both entire roots instead of selecting a prefix",
     )
     parser.add_argument(
         "--dry-run",
@@ -169,6 +185,20 @@ def _add_transfer_options(parser: argparse.ArgumentParser) -> None:
     )
 
 
+def _transfer_prefix(args: argparse.Namespace, settings_dir: Path) -> str | None:
+    if args.all_roots:
+        return None
+    if args.prefix is not None:
+        return args.prefix
+    prefix = load_default_prefix(settings_dir)
+    if prefix is None:
+        raise ValueError(
+            "No default transfer prefix. Run 'sync_data.py setup --prefix PREFIX', "
+            "pass a prefix to this command, or use --all for both entire roots."
+        )
+    return prefix
+
+
 def _transfer(
     args: argparse.Namespace,
     checkout: Path,
@@ -176,8 +206,9 @@ def _transfer(
     config_dir: Path,
     cache_dir: Path,
 ) -> int:
-    local = str(local_scope(checkout, selection.labdata, args.prefix))
-    remote = selection.remote_path(args.prefix)
+    prefix = _transfer_prefix(args, checkout / STATE_DIR)
+    local = str(local_scope(checkout, selection.labdata, prefix))
+    remote = selection.remote_path(prefix)
     runtime_cache = cache_dir / STATE_DIR / "runtime"
     options = [
         "--cache-dir",
@@ -189,6 +220,8 @@ def _transfer(
         "--ignore-case",
         "--progress",
     ]
+    if "RCLONE_FAST_LIST" not in os.environ:
+        options.append("--fast-list")
     source, target = local, remote
     if args.action == "bisync":
         options += _prepare_bisync_options(
@@ -235,9 +268,6 @@ def _prepare_bisync_options(
         options.append("--resync")
     if args.resync_mode is not None:
         options += ["--resync-mode", args.resync_mode]
-    resync = args.resync or args.resync_mode is not None
-    if resync and "RCLONE_FAST_LIST" not in os.environ:
-        options.append("--fast-list")
     return options
 
 
@@ -257,6 +287,10 @@ def _status(
         )
     )
     prefix = binding.prefix
+    default_prefix = load_default_prefix(checkout / STATE_DIR)
+    prefix_mismatch = (
+        prefix is not None and default_prefix is not None and default_prefix != prefix
+    )
     configured = selection is not None and has_account
     if as_json:
         print(
@@ -267,6 +301,8 @@ def _status(
                     "binding_errors": binding.issues,
                     "remote_root": selection.remote_root if selection else None,
                     "prefix": prefix,
+                    "default_prefix": default_prefix,
+                    "prefix_mismatch": prefix_mismatch,
                     "labdata": str(selection.labdata) if selection else None,
                     "project_root": str(checkout),
                 },
@@ -278,11 +314,16 @@ def _status(
             _print_roots(selection)
         if not configured:
             print("Not configured. Run 'sync_data.py setup' first.")
+        print(f"Default transfer prefix: {default_prefix or '(not set)'}")
         print(
             f"Checkout links: {prefix}"
             if prefix is not None
             else "\n".join(binding.issues)
         )
+        if prefix_mismatch:
+            print(
+                "Warning: the default transfer prefix differs from the checkout links."
+            )
     return 0 if configured else 1
 
 
@@ -290,30 +331,41 @@ def _run_setup(
     checkout: Path, config_dir: Path, cache_dir: Path, args: argparse.Namespace
 ) -> int:
     settings_dir = checkout / STATE_DIR
+    prefix = validate_prefix(args.prefix) if args.prefix is not None else None
     labdata = Path(args.labdata).expanduser() if args.labdata is not None else None
     if labdata is not None:
         physical_labdata(checkout, labdata)
-    elif (config_dir / "rclone.conf").is_file() and _keep_saved_roots(
-        checkout, settings_dir
-    ):
-        return 0
-    config_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-    remote_root = setup.select_remote_root(
-        rclone.prepare_rclone(cache_dir),
-        config_dir,
-        cache_dir,
-        no_browser=args.no_browser,
+    reuse_roots = (
+        labdata is None
+        and (config_dir / "rclone.conf").is_file()
+        and _keep_saved_roots(checkout, settings_dir, confirm=prefix is None)
     )
-    selection = _confirm_settings(checkout, remote_root, labdata)
-    settings_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-    save_settings(settings_dir, selection)
-    print(
-        "Saved transfer settings. Use 'link <prefix>' only if this checkout needs data links."
-    )
+    selection = None
+    if not reuse_roots:
+        config_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+        remote_root = setup.select_remote_root(
+            rclone.prepare_rclone(cache_dir),
+            config_dir,
+            cache_dir,
+            no_browser=args.no_browser,
+        )
+        selection = _confirm_settings(checkout, remote_root, labdata)
+    if prefix is None:
+        prefix = _prompt_default_prefix(settings_dir)
+
+    if selection is not None:
+        settings_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+        save_settings(settings_dir, selection)
+        print("Saved transfer roots. Use 'link <prefix>' to create checkout links.")
+    elif prefix is None:
+        print("Kept saved transfer settings.")
+    if prefix is not None:
+        save_default_prefix(settings_dir, prefix)
+        print(f"Saved default transfer prefix: {prefix}")
     return 0
 
 
-def _keep_saved_roots(checkout: Path, settings_dir: Path) -> bool:
+def _keep_saved_roots(checkout: Path, settings_dir: Path, *, confirm: bool) -> bool:
     try:
         saved = load_settings(settings_dir)
         if saved is None:
@@ -323,13 +375,14 @@ def _keep_saved_roots(checkout: Path, settings_dir: Path) -> bool:
         print(f"Cannot reuse saved roots: {exc}", file=sys.stderr)
         return False
 
+    if not confirm:
+        return True
     _print_roots(saved)
     try:
         while True:
             choice = input("Press Enter to keep these roots, or type 'change': ")
             match choice.strip().lower():
                 case "":
-                    print("Kept saved transfer settings.")
                     return True
                 case "change":
                     return False
@@ -337,6 +390,16 @@ def _keep_saved_roots(checkout: Path, settings_dir: Path) -> bool:
                     print("Press Enter or type 'change' (Ctrl+C cancels).")
     except EOFError as exc:
         raise RuntimeError("Setup cancelled: no settings were saved.") from exc
+
+
+def _prompt_default_prefix(settings_dir: Path) -> str | None:
+    current = load_default_prefix(settings_dir)
+    hint = f"Enter to keep {current}" if current is not None else "Enter to skip"
+    try:
+        prefix = input(f"Default transfer prefix [{hint}]: ")
+    except EOFError as exc:
+        raise RuntimeError("Setup cancelled: no settings were saved.") from exc
+    return validate_prefix(prefix) if prefix else None
 
 
 def _prompt_labdata(default: Path) -> Path:
@@ -365,7 +428,7 @@ def _confirm_settings(
         # The filesystem may have changed while the remote picker was open.
         selection = SyncSettings(remote_root, physical_labdata(checkout, labdata))
         _print_roots(selection)
-        input("Verify these roots, then press Enter to save (Ctrl+C cancels): ")
+        input("Verify these roots, then press Enter to continue (Ctrl+C cancels): ")
     except EOFError as exc:
         raise RuntimeError("Setup cancelled: no settings were saved.") from exc
     return selection
@@ -400,11 +463,11 @@ def _run(args: argparse.Namespace, checkout: Path) -> int:
 def main(argv: list[str] | None = None, *, checkout: Path) -> int:
     """Run argv (None reads sys.argv) using checkout for settings and links.
 
-    Setup can keep saved roots without opening the browser. When configuring
-    new roots, setup uses the rclone Web GUI. Transfers select the whole roots
-    or the same relative subdirectory on both sides, independent of checkout
-    links. Return rclone's status after a transfer or report a setup/scope error
-    and return nonzero. Argparse raises SystemExit for help or invalid syntax.
+    Setup saves roots and a default prefix without changing checkout links.
+    New roots are selected in the rclone Web GUI. Transfers select the saved
+    prefix, an explicit override, or both entire roots with --all. Return
+    rclone's status after a transfer, or nonzero for a setup or scope error.
+    Argparse raises SystemExit for help or invalid syntax.
     """
     # ADR-0072: The script supplies the checkout; this module does not locate it.
     parser = _parser()
