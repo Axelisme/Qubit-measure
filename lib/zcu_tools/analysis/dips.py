@@ -122,9 +122,8 @@ class DipSurvey:
     candidates contains every passing dip, ranked by descending SNR / FWHM,
     with ties broken by ascending frequency. rejected groups up to three dips
     per gate in 'snr', 'fwhm', 'separation' order; each group is sorted by descending
-    SNR, then ascending frequency. rejected_freqs lists every rejected center in
-    ascending MHz order, without the diagnostic cap. edges lists 'low' and/or 'high'
-    (in that order) if a point within the corresponding outer three samples falls
+    SNR, then ascending frequency. edges lists 'low' and/or 'high' (in that order)
+    if a point within the corresponding outer three samples falls
     below the negative SNR threshold on the residual. noise is the estimated
     noise in magnitude units; it is zero when the fallback SNR denominator was used.
     """
@@ -133,7 +132,6 @@ class DipSurvey:
     rejected: tuple[RejectedDip, ...]
     edges: tuple[DipEdge, ...]
     noise: float
-    rejected_freqs: tuple[float, ...]
 
 
 def survey_spectrum_dips(
@@ -187,9 +185,6 @@ def survey_spectrum_dips(
         ),
         edges=_flag_edges(corrected, min_snr * noise_scale),
         noise=float(noise),
-        rejected_freqs=tuple(
-            sorted(dip.freq for group in rejections.values() for dip in group)
-        ),
     )
 
 

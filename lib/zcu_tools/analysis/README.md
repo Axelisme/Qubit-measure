@@ -1,6 +1,6 @@
 # `zcu_tools.analysis` 模塊重點文檔
 
-**Last updated:** 2026-12-01，找谷診斷與畫圖座標
+**Last updated:** 2026-12-01，找谷候選與診斷
 
 **讀者：** framework-dev。分析核心、純數值工具與前端 adapter 的分工速查。
 
@@ -24,7 +24,7 @@ FWHM 使用半 prominence 的插值寬度，至少為谷兩側頻率步進的平
 `survey_spectrum_dips(freqs, magnitude, min_snr=..., max_fwhm=..., min_separation=...)`
 接受 MHz 與 magnitude，依序用 SNR、FWHM（MHz）和間距（MHz）篩選谷。
 `DipSurvey` 依 SNR ÷ FWHM 排列全部通過的候選。診斷 `rejected` 每個門檻最多列三個落選谷，依 SNR 降冪排列。
-`rejected_freqs` 提供所有落選谷的 MHz 座標，不受診斷筆數限制。`DipGate` 與 `DipEdge` 是回報使用的門檻與掃描端型別。
+`DipGate` 與 `DipEdge` 是回報使用的門檻與掃描端型別。
 結果也回報雜訊估計。任一端的三個樣本中，若有去背景後的幅值低於 `−min_snr × 雜訊尺度`，就標記該端。
 
 `failure.AnalysisFailed` 表示數值 owner 已辨識的無法產出分析結果，與任意程式錯誤分開。

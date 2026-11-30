@@ -261,8 +261,9 @@ class RangeFindExp(Experiment[RangeFindResult, RangeFindCfg]):
         Select up to the supplied name count by SNR / FWHM, then pair them
         in ascending MHz order. Unmatched names produce a warning; zero
         candidates is a successful analysis. No live parameters are read.
-        plots receives the magnitude curve and markers for all dips. The
-        returned summary bounds the unnamed candidates and rejected dips.
+        plots receives the magnitude curve and markers for all passing dips
+        and the reported rejections. The returned summary caps both unnamed
+        candidates and rejected dips.
         """
         if (
             "completion" in source.metadata
@@ -325,7 +326,8 @@ class RangeFindExp(Experiment[RangeFindResult, RangeFindCfg]):
             identity_diagnostic=diagnostic,
         )
         order = np.argsort(freqs)
-        other_freqs = [*(dip.freq for dip in unnamed), *survey.rejected_freqs]
+        other_freqs = [dip.freq for dip in unnamed]
+        other_freqs.extend(dip.freq for dip in survey.rejected)
         _plot_dips(freqs[order], magnitude[order], resonators, other_freqs, plots=plots)
         return summary
 
