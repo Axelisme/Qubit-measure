@@ -19,6 +19,16 @@ Analyze 對每個已命名谷提議 `<name>.freq` MHz，不要求 capture 或既
 Apply 寫入當下作用中的文件。存在的元件只更新頻率；不存在則建立該名 resonator，其餘欄位沿用 model defaults。
 名稱拼錯也會建立新元件，Apply 前可取消該列。此 upsert 契約由 ADR-0008 管轄；`freq` 與 mux adapters 不採用。
 
+### range_find 的分析決策
+
+- **不互動。** Analyze 按下即出圖、摘要與寫回列；結果不對就改參數重新 Analyze，不重新量測。使用者 2026-11-30：「A」。
+- **名稱數決定命名幾個谷。** 候選依 SNR ÷ FWHM 取前 N 個（N 為名稱數），再依頻率升冪配名；候選不足時多的名稱不用，並提示名稱可能錯位。例：名單 `R1, R2, R3` 只找到兩個谷時配成 R1、R2，R3 列入 `unused_names`。使用者 2026-11-30：「2b，按順序賦值吧，多的就不命名。」、「2X好了，比較智能？」、「好像不錯，採用建議。」
+- **固定門檻，不自動調整。** Min SNR 8、Max FWHM 25 MHz、Min separation 1 MHz，不平滑。自動門檻會為湊滿名稱數把雜訊命名，Apply 後的 upsert 會建立或覆寫該元件。摘要列出落選谷與擋下它的門檻，供調參判斷。
+- **排序偏向窄谷。** 使用者 2026-11-30：「1b，其實這規則我不知道是誰決定的，但可以試試看效果。」six_fluxonium 模擬掃描中，只看 SNR 會以 24.5 MHz 寬的起伏取代 2.4 MHz 的窄谷。
+- **分析圖只畫三個系列。** Measured、Named dips、Other dips（未命名候選與回報中的落選谷合併為小黑叉），不畫邊界提示與門檻值；這些留在摘要。使用者 2026-12-01：「我觉得就不要分，unnamed candidate 跟 reject，统一就是 candidate。」
+
+適用邊界：只約束 `range_find`；`freq` 與 mux adapters 的分析與寫回不受影響。選項比較見 [range find 靜態分析討論](../../../docs/discussions/2026-12-01-range-find-static-analysis.md)。
+
 Open／Reset 從固定 capture 讀取 resonator 校準，並以 `readout` Template 建立初值。
 
 - `kappa` 使用 MHz，時間使用 µs。TOF 讀 resonator 頂層 `$resonator.time_of_fly`，不從 ext 讀取。缺失或 null 時，trigger 與 pulse length 留空必填。
