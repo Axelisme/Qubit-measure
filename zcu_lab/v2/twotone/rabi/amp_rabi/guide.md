@@ -6,7 +6,7 @@ Optional **Reset** → optional **Init Pulse** → gain-swept **Rabi Pulse** →
 
 - **Pulse gain › Stop** starts at `min(1.0, 1.2 × stored X180 gain)`; enter it when the stored gain is unavailable. Span enough gain to see at least one period, roughly two π gains.
 - The editable X180 copy starts at `1.5 × X180 length × X180 gain` in µs. This needs finite positive length and finite gain in (0, 1]; invalid input leaves length blank. Without X180, the spectroscopy template starts at gain 1 and length 1 µs. A saved arbitrary waveform keeps its asset and duration; select an editable shape to change the duration.
-- **Relax delay** starts at `5 × qubit.t1` (150 µs if T₁ is absent). **Skip points** drops leading gain points before fitting; use it only if those points are distorted.
+- **Relax delay** is the wait between shots. The form prefills it with `5 × qubit.t1` (150 µs if T₁ is absent). **Skip points** drops leading gain points before fitting; use it only if those points are distorted.
 
 See [`zcu_lab/v2/operator-workflow.md`](../../../operator-workflow.md) for the shared GUI steps.
 
