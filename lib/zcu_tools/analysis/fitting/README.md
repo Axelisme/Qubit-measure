@@ -330,4 +330,4 @@ GE histogram fitting 使用 `p_avg ∈ [0, 1]` 允許兩種 readout-transition �
 
 結果的 `params` 可直接傳給 `HangerModel.calc_signals` 和 `visualize_fit`。等距格每隔 `1/Δf` 有等價 delay；選代表時同步調整 `a0`，保持原取樣點的 raw IQ。點與點之間的 raw phase 不受這個等價性約束。若單 pole 無法與背景區分、線寬超出兩側半高窗或取樣不足、存在競爭共振形狀、殘差顯示模型失配，或 optimizer 無有效解，入口拋出 `ValueError`，不回退 sequential。
 
-`delay` 是數值 owner 的 `HangerDelayDiagnostics`。 `uniform_alias` 表示等距 alias，`ambiguous_searched_branches` 表示候選未分出勝負或搜尋觸界，`best_searched_branch` 只表示在已搜尋範圍內找到可區分的分支。`prior_conflict` 比較 prior 與回傳代表；與 prior 不合不否決共振。只有已區分的非等距分支且沒有 prior 衝突，`identifiable` 才為 True。這不是物理校準認證，也不決定寫回目的地。實驗保留自己的分析選項、`FitQuality` 摘要與寫回政策。
+`delay` 是數值 owner 的 `HangerDelayDiagnostics`。 `uniform_alias` 表示等距 alias，`ambiguous_searched_branches` 表示候選未分出勝負、搜尋觸界，或在 delay 位移上限內（設定半徑及跨窗週期數上限）證實漏點頻率格仍有等價 delay，`best_searched_branch` 只表示在已搜尋範圍內找到可區分的分支。`prior_conflict` 比較 prior 與回傳代表；與 prior 不合不否決共振。只有已區分的非等距分支且沒有 prior 衝突，`identifiable` 才為 True。這不是物理校準認證，也不決定寫回目的地。實驗保留自己的分析選項、`FitQuality` 摘要與寫回政策。

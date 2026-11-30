@@ -10,7 +10,7 @@ from matplotlib.figure import Figure
 from matplotlib.patches import Circle
 from numpy.typing import NDArray
 
-from ._plotting import MagnitudePlotLayout, draw_magnitude_parameters
+from ._plotting import MagnitudePlotLayout, draw_magnitude_parameters, model_plot_grid
 from .base import (
     align_phase_to_data,
     calc_background,
@@ -548,9 +548,12 @@ class HangerModel:
         Add the panels to the supplied empty figure and return it. The
         background flags show the corresponding envelope and coefficients.
         magnitude_notes_outside puts the magnitude parameter box to the right
-        of the axes so it cannot cover the curves. This does not refit IQ;
-        background correction and Matplotlib errors propagate.
+        of the axes and labels nonphysical internal Q in plain language.
+        dense_model samples the phase and magnitude models on a dense grid
+        without changing the data points. Unknown layout keys raise TypeError.
+        This does not refit IQ; background correction and plotting errors propagate.
         """
+        model_freqs = model_plot_grid(freqs, layout)
         freq = param_dict["freq"]
         fwhm = param_dict["fwhm"]
         theta0 = param_dict["theta0"]
@@ -558,24 +561,13 @@ class HangerModel:
         Qc = param_dict["Qc"]
         Qi = param_dict["Qi"]
         qi_status = param_dict["qi_status"]
-        phi = param_dict["phi"]
         a0 = param_dict["a0"]
         edelay = param_dict["edelay"]
         bg_amp_slope = param_dict["bg_amp_slope"]
         bg_phase_curvature = param_dict["bg_phase_curvature"]
         circle_params = param_dict["circle_params"]
 
-        fit_signals = cls.calc_signals(
-            freqs,
-            freq,
-            Ql,
-            Qc,
-            phi,
-            a0,
-            edelay,
-            bg_amp_slope,
-            bg_phase_curvature,
-        )
+        fit_signals = cls.calc_signals(model_freqs, **param_dict)
         corrected = remove_background(
             freqs,
             signals,
@@ -599,7 +591,9 @@ class HangerModel:
         ax3 = figure.add_subplot(spec[1, :])
 
         base_info = "freq = " + f"{freq:.1f} MHz\n" + r"$FWHM = $" + f"{fwhm:.1f} MHz"
-        qi_text = f"{Qi:.0f}" if Qi is not None else qi_status
+        qi_text = "not physical" if notes_outside else qi_status
+        if Qi is not None:
+            qi_text = f"{Qi:.0f}"
         Q_info = (
             r"$Q_l = $"
             + f"{Ql:.0f}\n"
@@ -622,22 +616,21 @@ class HangerModel:
             label="corrected data",
         )
         ax2.plot(
-            freqs,
-            phase_func(freqs, freq, Ql, theta0),
+            model_freqs,
+            phase_func(model_freqs, freq, Ql, theta0),
             label="ideal phase fit",
         )
         ax2.axvline(freq, color="k", linestyle="--")
         ax2.grid()
         ax2.legend(fontsize=10)
-        ax2.set_xlabel("Frequency (MHz)")
-        ax2.set_ylabel("Phase (rad)")
+        ax2.set(xlabel="Frequency (MHz)", ylabel="Phase (rad)")
 
         ax3.plot(freqs, np.abs(signals), ".", label="raw data")
-        ax3.plot(freqs, np.abs(fit_signals), label="total fit")
+        ax3.plot(model_freqs, np.abs(fit_signals), label="total fit")
         if fit_bg_amp_slope:
             ax3.plot(
-                freqs,
-                np.abs(a0) * np.exp(bg_amp_slope * (freqs - freq)),
+                model_freqs,
+                np.abs(a0) * np.exp(bg_amp_slope * (model_freqs - freq)),
                 "--",
                 label="multiplicative background envelope",
             )
@@ -645,7 +638,6 @@ class HangerModel:
         draw_magnitude_parameters(ax3, Q_info, outside=notes_outside)
         ax3.grid()
         ax3.legend(loc="lower left", fontsize=10)
-        ax3.set_xlabel("Frequency (MHz)")
-        ax3.set_ylabel("Magnitude (a.u.)")
+        ax3.set(xlabel="Frequency (MHz)", ylabel="Magnitude (a.u.)")
 
         return figure

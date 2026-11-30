@@ -38,6 +38,7 @@ from zcu_lab.v2.support.resonator import (
 )
 from zcu_lab.v2.support.resonator import (
     fit_resonance,
+    resonance_fit_window,
 )
 
 SamplingMode = Literal["linear", "homophasal"]
@@ -284,8 +285,7 @@ class FreqExp(Experiment[FreqResult, FreqCfg]):
 
         fig, _ = plots.subplots(num="fit", figsize=(9, 8))
         fig.clear()
-        # Render the same interior samples used by the fit.
-        fit_freqs, fit_signals = freqs[1:-1], signals[1:-1]
+        fit_freqs, fit_signals = resonance_fit_window(freqs, signals)
         params = answer.params
         if "Qc" in params:
             HangerModel.visualize_fit(
@@ -296,6 +296,7 @@ class FreqExp(Experiment[FreqResult, FreqCfg]):
                 fit_bg_amp_slope=options.fit_bg_amp_slope,
                 fit_bg_phase_curvature=options.fit_bg_phase_curvature,
                 magnitude_notes_outside=True,
+                dense_model=True,
             )
         else:
             TransmissionModel.visualize_fit(
@@ -306,8 +307,16 @@ class FreqExp(Experiment[FreqResult, FreqCfg]):
                 fit_bg_amp_slope=options.fit_bg_amp_slope,
                 fit_bg_phase_curvature=options.fit_bg_phase_curvature,
                 magnitude_notes_outside=True,
+                dense_model=True,
             )
         quality = answer.fit_quality
+        r2, rms = quality.r2, quality.normalized_residual_rms
+        r2_text = "unavailable" if r2 is None else f"{r2:.4g}"
+        rms_text = "unavailable" if rms is None else f"{rms:.3g}"
+        fig.suptitle(
+            "One-tone spectrum · Resonator IQ · "
+            f"R² = {r2_text} · Normalized residual RMS = {rms_text}"
+        )
         return FreqAnalysis(
             answer.freq,
             answer.fwhm,

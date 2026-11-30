@@ -9,7 +9,7 @@ from numpy.typing import NDArray
 from scipy.optimize import least_squares
 from scipy.signal import find_peaks, savgol_filter
 
-from .base import validate_complex_fit_inputs
+from .base import is_uniform_frequency_grid, validate_complex_fit_inputs
 
 _DELAY_LOCAL_TURNS = 1.05
 _MAX_LOG_AMPLITUDE_SLOPE = 5.0
@@ -23,8 +23,8 @@ _CLOSE_FIT_EVIDENCE = 10.0
 class HangerDelayDiagnostics:
     """Delay evidence from a projected hanger fit, in inverse frequency units.
 
-    ``status`` distinguishes a uniform-grid alias, an inconclusive search, and
-    a resolved branch within the searched range.
+    ``status`` distinguishes a uniform-grid alias, an inconclusive search
+    (including a proven gapped-grid alias), and a resolved searched branch.
     ``alias_period`` is the spacing of equivalent delays on a uniform grid, or
     None. ``prior_conflict`` means the supplied prior is outside the local
     refinement interval of the returned representative; False if no prior.
@@ -184,8 +184,7 @@ def _delay_starts(
 ) -> _DelayStarts:
     pairs = sweep.y[1:] * sweep.y[:-1].conj()
     unit = pairs / np.maximum(np.abs(pairs), np.finfo(float).tiny)
-    gaps = np.diff(sweep.x)
-    if np.allclose(gaps, np.median(gaps), rtol=1e-8, atol=0.0):
+    if is_uniform_frequency_grid(np.diff(sweep.freqs)):
         return _uniform_delay_starts(sweep, unit)
     seeds = _search_delay_starts(sweep, unit, radius_cap)
     if prior is not None:
@@ -194,6 +193,25 @@ def _delay_starts(
         if abs(prior) <= radius_cap and all(abs(turns - t) > 0.6 for t in seeds.turns):
             seeds.turns.append(turns)
     return seeds
+
+
+def _has_gapped_grid_alias(sweep: _Sweep, radius_cap: float) -> bool:
+    # An equivalent delay must turn an integer number of times across the
+    # shortest gap. Check its bounded multiples, not another optimizer grid.
+    offsets = sweep.freqs - sweep.freqs[0]
+    shortest_gap = float(np.min(np.diff(sweep.freqs)))
+    max_shift = min(radius_cap, _MAX_DELAY_SEARCH_TURNS / sweep.span)
+    tolerance = 4 * np.spacing(np.max(np.abs(sweep.freqs)))
+    for turns in range(1, int((shortest_gap + tolerance) * max_shift) + 1):
+        ticks = np.rint(offsets * (turns / shortest_gap))
+        # The full span estimates the lattice step without amplifying roundoff
+        # in the shortest gap. Verify the reconstructed frequencies themselves.
+        step = sweep.span / ticks[-1]
+        if 1 / step <= max_shift and np.all(
+            np.abs(offsets - ticks * step) <= tolerance
+        ):
+            return True
+    return False
 
 
 @dataclass(frozen=True)
@@ -328,23 +346,27 @@ def _competing_delay_starts(
 
 def _choose_refinements(
     sweep: _Sweep, ranked: list[_Start], delays: _DelayStarts
-) -> list[_Refinement]:
+) -> tuple[list[tuple[_Start, _Refinement]], list[_Start]]:
     first = ranked[0]
     initial = _refine(sweep, first)
     alternatives = _competing_delay_starts(sweep, first, initial, delays)
+    pool = ranked[1:] + alternatives
     if initial.viable(sweep) and initial.linewidth_problem(sweep) is None:
-        # Avoid repeating a solve unless another candidate has comparable loss.
-        pool = [start for start in ranked[1:] if start.sse < 1.10 * initial.sse]
-        pool.extend(start for start in alternatives if start.sse < 1.30 * initial.sse)
-    else:
-        pool = ranked[1:] + alternatives
+        # Screen with the same complex residual evidence as the final comparison.
+        pool = [start for start in pool if _close_loss(sweep, start.sse, initial.sse)]
     selected = [first]
+    unresolved = []
     for start in sorted(pool, key=lambda item: item.sse):
-        if not any(start.overlaps(old) for old in selected):
+        if any(start.overlaps(old) for old in selected):
+            continue
+        if len(selected) < _MAX_REFINEMENTS:
             selected.append(start)
-        if len(selected) == _MAX_REFINEMENTS:
-            break
-    return [initial, *(_refine(sweep, start) for start in selected[1:])]
+        else:
+            unresolved.append(start)
+    refined = [(first, initial)]
+    refined.extend((start, _refine(sweep, start)) for start in selected[1:])
+    unresolved.extend(start for start, fit in refined if not fit.converged)
+    return refined, unresolved
 
 
 def _background_loss(sweep: _Sweep, fit: _Refinement) -> float:
@@ -366,6 +388,10 @@ def _background_loss(sweep: _Sweep, fit: _Refinement) -> float:
         ftol=1e-7,
         max_nfev=30,
     )
+    if not result.success:
+        raise ValueError(
+            f"projected hanger fit: background fit did not converge: {result.message}"
+        )
     return float(np.dot(result.fun, result.fun))
 
 
@@ -392,16 +418,11 @@ def _sse_floor(sweep: _Sweep) -> float:
     return len(sweep.x) * float(np.finfo(float).eps) ** 2
 
 
-def _close_fits(sweep: _Sweep, viable: list[_Refinement]) -> list[_Refinement]:
-    best = viable[0]
+def _close_loss(sweep: _Sweep, candidate: float, reference: float) -> bool:
     # Each complex sample contributes two real quadratures to the likelihood.
-    sse_floor = _sse_floor(sweep)
-    return [
-        fit
-        for fit in viable[1:]
-        if 2 * len(sweep.x) * np.log(max(fit.sse, sse_floor) / max(best.sse, sse_floor))
-        < _CLOSE_FIT_EVIDENCE
-    ]
+    floor = _sse_floor(sweep)
+    gain = 2 * len(sweep.x) * np.log(max(candidate, floor) / max(reference, floor))
+    return bool(gain < _CLOSE_FIT_EVIDENCE)
 
 
 def _validate_resonance(
@@ -447,8 +468,9 @@ def _restore_units(
     sweep: _Sweep,
     fit: _Refinement,
     starts: _DelayStarts,
-    close_fits: list[_Refinement],
     prior: float | None,
+    *,
+    delay_ambiguous: bool,
 ) -> ProjectedPole:
     center, log_width, turns, scaled_slope = map(float, fit.coordinates)
     period = starts.alias_period_turns
@@ -474,12 +496,9 @@ def _restore_units(
         * fit.a
         * np.exp(scaled_slope * center + 2j * np.pi * (phase_turns % 1.0))
     )
-    alternative_delay = any(
-        abs(other.coordinates[2] - turns) > 0.5 for other in close_fits
-    )
     if period is not None:
         status = "uniform_alias"
-    elif starts.at_search_edge or alternative_delay:
+    elif starts.at_search_edge or delay_ambiguous:
         status = "ambiguous_searched_branches"
     else:
         status = "best_searched_branch"
@@ -508,18 +527,27 @@ def solve_projected_pole(
 ) -> ProjectedPole:
     """Fit a bounded single pole without a circle initializer."""
     sweep = _Sweep.from_iq(freqs, signals)
-    starts = _delay_starts(
-        sweep, prior, max_search_radius or _MAX_DEFAULT_SEARCH_RADIUS
-    )
+    radius_cap = max_search_radius or _MAX_DEFAULT_SEARCH_RADIUS
+    starts = _delay_starts(sweep, prior, radius_cap)
     ranked = _rank_starts(sweep, starts.turns)
-    refinements = _choose_refinements(sweep, ranked, starts)
+    refinements, unresolved = _choose_refinements(sweep, ranked, starts)
     viable = sorted(
-        (fit for fit in refinements if fit.viable(sweep)),
-        key=lambda fit: fit.sse,
+        ((start, fit) for start, fit in refinements if fit.viable(sweep)),
+        key=lambda pair: pair[1].sse,
     )
     if not viable:
         raise ValueError("projected hanger fit did not converge to a physical pole")
-    best = viable[0]
-    close = _close_fits(sweep, viable)
+    best_start, best = viable[0]
+    close = [fit for _, fit in viable[1:] if _close_loss(sweep, fit.sse, best.sse)]
     _validate_resonance(sweep, best, close)
-    return _restore_units(sweep, best, starts, close, prior)
+    delay_ambiguous = starts.alias_period_turns is None and (
+        any(abs(other.coordinates[2] - best.coordinates[2]) > 0.5 for other in close)
+        or any(
+            start.branch != best_start.branch
+            and abs(start.coordinates[2] - best.coordinates[2]) > 0.5
+            and _close_loss(sweep, start.sse, best.sse)
+            for start in unresolved
+        )
+        or _has_gapped_grid_alias(sweep, radius_cap)
+    )
+    return _restore_units(sweep, best, starts, prior, delay_ambiguous=delay_ambiguous)

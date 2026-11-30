@@ -93,6 +93,61 @@ def test_nearly_uniform_grid_retains_resonance_but_not_absolute_delay() -> None:
     assert np.sqrt(np.mean(np.abs(predicted - observed) ** 2)) < 0.008
 
 
+def test_sparse_sweep_keeps_the_pole_when_delay_branches_are_close() -> None:
+    rng = np.random.default_rng(7)
+    center, width, delay = 6150.012, 0.65, 0.62
+    freqs = 6150.125 + np.linspace(-0.9, 0.9, 10) + rng.uniform(-0.0005, 0.0005, 10)
+    observed = hanger_truth(
+        freqs,
+        freq=center,
+        Ql=center / width,
+        Qc_abs=center / width / 0.62,
+        phi=0.15,
+        a0=1.0 + 0.1j,
+        edelay=delay,
+        bg_amp_slope=0.015,
+    )
+    observed += 0.008 * (rng.normal(size=10) + 1j * rng.normal(size=10))
+
+    fit = HangerModel.fit_projected(freqs, observed, edelay_prior=delay)
+
+    assert fit.params["freq"] == pytest.approx(center, abs=0.02)
+    assert fit.params["fwhm"] == pytest.approx(width, rel=0.08)
+    predicted = HangerModel.calc_signals(freqs, **fit.params)
+    assert np.sqrt(np.mean(np.abs(predicted - observed) ** 2)) < 0.016
+    assert fit.delay.status == "ambiguous_searched_branches"
+    assert not fit.delay.identifiable
+
+
+def test_missing_grid_points_do_not_identify_an_equivalent_delay() -> None:
+    center, width, delay = 6150.126, 0.45, 0.6
+    # Samples on a 1/32 MHz lattice, with different numbers of missing points.
+    ticks = np.array(
+        [-33, -31, -24, -21, -14, -11, -8, -4, -1, 2, 6, 9, 15, 20, 25, 30, 33]
+    )
+    freqs = 6150.125 + ticks / 32
+    observed = hanger_truth(
+        freqs,
+        freq=center,
+        Ql=center / width,
+        Qc_abs=center / width / 0.62,
+        phi=0.15,
+        a0=1.0 + 0.1j,
+        edelay=delay,
+        bg_amp_slope=0.015,
+    )
+
+    fit = HangerModel.fit_projected(freqs, observed, edelay_prior=delay)
+
+    assert fit.params["freq"] == pytest.approx(center, abs=1e-6)
+    assert fit.params["fwhm"] == pytest.approx(width, abs=1e-6)
+    np.testing.assert_allclose(
+        HangerModel.calc_signals(freqs, **fit.params), observed, rtol=1e-8, atol=1e-9
+    )
+    assert fit.delay.status == "ambiguous_searched_branches"
+    assert not fit.delay.identifiable
+
+
 @pytest.mark.parametrize(
     ("center", "width", "reason"),
     [
@@ -119,6 +174,28 @@ def test_projected_hanger_rejects_an_unresolved_linewidth(
 
     with pytest.raises(ValueError, match=reason):
         HangerModel.fit_projected(freqs, observed)
+
+
+def test_projected_fit_reports_when_the_background_comparison_does_not_converge() -> (
+    None
+):
+    freqs = np.linspace(6149, 6151, 21)
+    center, width = 6150.005, 0.743
+    # Deep, rotated notch with a steep envelope: a pole can converge even
+    # when the background-only model cannot establish its residual loss.
+    observed = hanger_truth(
+        freqs,
+        freq=center,
+        Ql=center / width,
+        Qc_abs=center / width / 1.723,
+        phi=0.941,
+        a0=1.0 + 0.1j,
+        edelay=0.6,
+        bg_amp_slope=0.572,
+    )
+
+    with pytest.raises(ValueError, match="background fit did not converge"):
+        HangerModel.fit_projected(freqs, observed, edelay_prior=0.6)
 
 
 @pytest.mark.parametrize(

@@ -70,6 +70,13 @@ class ResonanceFit:
     delay_diagnostics: HangerDelayDiagnostics | None = None
 
 
+def resonance_fit_window(
+    freqs: NDArray[np.float64], signals: NDArray[np.complex128]
+) -> tuple[NDArray[np.float64], NDArray[np.complex128]]:
+    """Return paired interior MHz and raw IQ views, without validating them."""
+    return freqs[1:-1], signals[1:-1]
+
+
 def fit_resonance(
     freqs: NDArray[np.float64],
     signals: NDArray[np.complex128],
@@ -86,10 +93,10 @@ def fit_resonance(
     includes reconstruction quality in the raw-IQ representation documented on
     ResonanceFit, with unavailable covariance left explicit. project_hanger
     opts in only for an explicit hanger with free delay, amplitude slope and
-    no phase curvature. In that case an invalid projection raises ValueError,
-    with no fallback.
+    no phase curvature. That path requires at least nine interior samples.
+    An invalid projection raises ValueError, with no fallback.
     """
-    freqs, signals = freqs[1:-1], signals[1:-1]
+    freqs, signals = resonance_fit_window(freqs, signals)
     if options.model_type == "hm":
         model = HangerModel()
     elif options.model_type == "t":
