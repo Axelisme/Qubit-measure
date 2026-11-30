@@ -20,6 +20,5 @@
 
     <path d="M236 442H901m-14-8 14 8-14 8" fill="none" stroke="#58677e" stroke-width="2.5"/>
     <text x="902" y="473" text-anchor="end" font-size="24" fill="#45546a">Time</text>
-    <text x="48" y="473" font-size="24" fill="#45546a">Not to scale</text>
   </g>
 </svg>
