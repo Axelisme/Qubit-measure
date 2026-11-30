@@ -278,42 +278,36 @@ class FreqExp(Experiment[FreqResult, FreqCfg]):
         *,
         plots: Plots,
     ) -> FreqAnalysis:
-        """Fit interior complex IQ samples and plot the estimate and raw IQ checks."""
+        """Fit interior IQ and plot the corrected circle, phase and raw magnitude."""
         freqs, signals = source.result.freqs, source.result.signals
         answer = fit_resonance(freqs, signals, options, project_hanger=True)
-        dense = np.linspace(freqs[1], freqs[-2], max(201, len(freqs)))
+
+        fig, _ = plots.subplots(num="fit", figsize=(9, 8))
+        fig.clear()
+        # Render the same interior samples used by the fit.
+        fit_freqs, fit_signals = freqs[1:-1], signals[1:-1]
         params = answer.params
         if "Qc" in params:
-            predicted = HangerModel.calc_signals(dense, **params)
-            model_label = "Hanger fit"
+            HangerModel.visualize_fit(
+                fit_freqs,
+                fit_signals,
+                params,
+                figure=fig,
+                fit_bg_amp_slope=options.fit_bg_amp_slope,
+                fit_bg_phase_curvature=options.fit_bg_phase_curvature,
+                magnitude_notes_outside=True,
+            )
         else:
-            predicted = TransmissionModel.calc_signals(dense, **params)
-            model_label = "Transmission fit"
-
-        fig, ax = plots.subplots(num="fit", layout="constrained")
-        fig.suptitle("One-tone spectrum · Resonator · IQ magnitude")
-        ax.plot(
-            freqs, freq_signal2real(signals), ".", color="C0", label="Measured samples"
-        )
-        ax.plot(dense, freq_signal2real(predicted), color="C1", label=model_label)
-        ax.axvline(answer.freq, color="0.35", linestyle="--", label="Fitted center")
-        ax.set(
-            xlabel="Readout RF frequency (MHz)", ylabel="Magnitude of mean IQ (a.u.)"
-        )
+            TransmissionModel.visualize_fit(
+                fit_freqs,
+                fit_signals,
+                params,
+                figure=fig,
+                fit_bg_amp_slope=options.fit_bg_amp_slope,
+                fit_bg_phase_curvature=options.fit_bg_phase_curvature,
+                magnitude_notes_outside=True,
+            )
         quality = answer.fit_quality
-        r2 = "unavailable" if quality.r2 is None else f"{quality.r2:.4f}"
-        rms = quality.normalized_residual_rms
-        residual = "unavailable" if rms is None else f"{rms:.3g}"
-        ax.set_title(
-            f"Resonator frequency = {answer.freq:.6f} MHz\n"
-            f"Linewidth (FWHM) = {answer.fwhm:.4g} MHz · Fit errors unavailable\n"
-            f"R² = {r2} · Normalized residual RMS = {residual}",
-            loc="left",
-            fontsize=11,
-        )
-        ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.16), ncols=3, fontsize=10)
-
-        self._plot_iq_diagnostics(freqs, signals, dense, predicted, plots=plots)
         return FreqAnalysis(
             answer.freq,
             answer.fwhm,
@@ -321,30 +315,3 @@ class FreqExp(Experiment[FreqResult, FreqCfg]):
             quality,
             delay_diagnostics=answer.delay_diagnostics,
         )
-
-    @staticmethod
-    def _plot_iq_diagnostics(
-        freqs: NDArray[np.float64],
-        signals: NDArray[np.complex128],
-        dense: NDArray[np.float64],
-        predicted: NDArray[np.complex128],
-        *,
-        plots: Plots,
-    ) -> None:
-        """Show fit agreement beyond magnitude in raw phase and the IQ plane."""
-        fig, _ = plots.subplots(1, 2, num="iq-diagnostics", layout="constrained")
-        fig.suptitle("One-tone spectrum · Resonator · Complex fit check")
-        phase_ax, iq_ax = fig.axes
-        phase = np.unwrap(np.angle(signals))
-        fitted_phase = np.unwrap(np.angle(predicted))
-        # Align phase branches at the first fitted frequency, not a skipped edge.
-        fitted_phase += 2 * np.pi * np.round((phase[1] - fitted_phase[0]) / (2 * np.pi))
-        phase_ax.plot(freqs, phase, ".", color="C0", label="Measured samples")
-        phase_ax.plot(dense, fitted_phase, color="C1", label="Complex fit")
-        phase_ax.set(
-            xlabel="Readout RF frequency (MHz)", ylabel="Unwrapped IQ phase (rad)"
-        )
-        iq_ax.plot(signals.real, signals.imag, ".", color="C0")
-        iq_ax.plot(predicted.real, predicted.imag, color="C1")
-        iq_ax.set(xlabel="Mean I (a.u.)", ylabel="Mean Q (a.u.)", aspect="equal")
-        phase_ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.17), fontsize=10)

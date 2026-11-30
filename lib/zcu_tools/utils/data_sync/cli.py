@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -123,8 +124,9 @@ def _parser() -> argparse.ArgumentParser:
             "Each path pair needs its own initialization: first preview with "
             "bisync --resync --dry-run (include the same prefix, if any), then "
             "rerun without --dry-run after checking the preview. Later runs use "
-            "the saved native history without --resync. rclone handles conflicts "
-            "and deletion propagation."
+            "the saved native history without --resync. Resync enables rclone "
+            "--fast-list by default; set RCLONE_FAST_LIST=false to disable it. "
+            "rclone handles conflicts and deletion propagation."
         ),
     )
     _add_transfer_options(bisync)
@@ -233,6 +235,9 @@ def _prepare_bisync_options(
         options.append("--resync")
     if args.resync_mode is not None:
         options += ["--resync-mode", args.resync_mode]
+    resync = args.resync or args.resync_mode is not None
+    if resync and "RCLONE_FAST_LIST" not in os.environ:
+        options.append("--fast-list")
     return options
 
 
