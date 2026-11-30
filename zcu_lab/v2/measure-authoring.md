@@ -516,6 +516,7 @@ GUI 支援 PNG／JPG，過寬圖片縮到分頁寬度，不載入網路圖片或
 MCP 只回 Markdown 原文與資源目錄的絕對路徑，不讀圖或附圖。
 Agent 需要圖片時自行讀取該目錄；遠端 agent 可能無法存取 GUI 主機上的路徑。
 
+繪製、匯出及驗收右側示意圖時，依 [Guide 示意圖慣例白皮書](guide-schematic-style.md)。
 選 Guide 分頁時，右側顯示 `Guide` 宣告的示意圖。框架不依檔名自動找圖；不寫 `schematic=` 或寫 `None`，右側顯示 `(no schematic)`：
 
 ```python

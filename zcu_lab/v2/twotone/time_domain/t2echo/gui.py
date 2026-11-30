@@ -219,7 +219,10 @@ DEFINITION = Adapter(
     spec=T2EchoExp.AXES_SPEC,
     make_form=_T2Echo_make_form,
     run=_run,
-    guide=Guide(markdown=Path(__file__).with_name("guide.md")),
+    guide=Guide(
+        markdown=Path(__file__).with_name("guide.md"),
+        schematic=Path(__file__).with_name("schematic.png"),
+    ),
     analysis=Analysis(
         fn=_T2Echo_analyze,
         options=lambda source, env: T2EchoAnalyzeOptions(),
