@@ -37,6 +37,7 @@ def _parser() -> argparse.ArgumentParser:
             "Transfers use both entire configured roots unless you give one relative\n"
             "prefix, which selects the same subdirectory on both sides.\n"
             "For copy and sync, push goes local → cloud; pull goes cloud → local.\n"
+            "All transfers show rclone's live progress, including dry runs.\n"
             "Use --dry-run to preview or --interactive for native prompts. Without\n"
             "--interactive, the tool does not ask before transferring or deleting.\n\n"
             "For a new bisync path pair, preview with bisync --resync --dry-run.\n"
@@ -60,12 +61,16 @@ def _parser() -> argparse.ArgumentParser:
     actions = parser.add_subparsers(dest="action", required=True, metavar="COMMAND")
     configure = actions.add_parser(
         "setup",
-        help="Save the local and cloud roots without linking the checkout",
-        description="Select the cloud root in rclone's Web GUI and save the two roots. Does not create checkout links.",
+        help="Keep or set the local and cloud roots without linking the checkout",
+        description=(
+            "Press Enter to keep saved roots, or type 'change' to choose new ones in rclone's Web GUI. "
+            "The GUI also opens for first setup or when saved settings cannot be reused. "
+            "Does not create checkout links."
+        ),
     )
     configure.add_argument(
         "--labdata",
-        help="Existing local LabData root (prompt if omitted); relative to the working directory",
+        help="Reconfigure with this existing local LabData root, relative to the working directory",
     )
     configure.add_argument(
         "--no-browser",
@@ -180,6 +185,7 @@ def _transfer(
         "--local-links=false",
         "--delete-excluded=false",
         "--ignore-case",
+        "--progress",
     ]
     source, target = local, remote
     if args.action == "bisync":
@@ -278,9 +284,14 @@ def _status(
 def _run_setup(
     checkout: Path, config_dir: Path, cache_dir: Path, args: argparse.Namespace
 ) -> int:
+    settings_dir = checkout / STATE_DIR
     labdata = Path(args.labdata).expanduser() if args.labdata is not None else None
     if labdata is not None:
         physical_labdata(checkout, labdata)
+    elif (config_dir / "rclone.conf").is_file() and _keep_saved_roots(
+        checkout, settings_dir
+    ):
+        return 0
     config_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
     remote_root = setup.select_remote_root(
         rclone.prepare_rclone(cache_dir),
@@ -289,13 +300,38 @@ def _run_setup(
         no_browser=args.no_browser,
     )
     selection = _confirm_settings(checkout, remote_root, labdata)
-    settings_dir = checkout / STATE_DIR
     settings_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
     save_settings(settings_dir, selection)
     print(
         "Saved transfer settings. Use 'link <prefix>' only if this checkout needs data links."
     )
     return 0
+
+
+def _keep_saved_roots(checkout: Path, settings_dir: Path) -> bool:
+    try:
+        saved = load_settings(settings_dir)
+        if saved is None:
+            return False
+        physical_labdata(checkout, saved.labdata)
+    except ValueError as exc:
+        print(f"Cannot reuse saved roots: {exc}", file=sys.stderr)
+        return False
+
+    _print_roots(saved)
+    try:
+        while True:
+            choice = input("Press Enter to keep these roots, or type 'change': ")
+            match choice.strip().lower():
+                case "":
+                    print("Kept saved transfer settings.")
+                    return True
+                case "change":
+                    return False
+                case _:
+                    print("Press Enter or type 'change' (Ctrl+C cancels).")
+    except EOFError as exc:
+        raise RuntimeError("Setup cancelled: no settings were saved.") from exc
 
 
 def _confirm_settings(
@@ -345,10 +381,11 @@ def _run(args: argparse.Namespace, checkout: Path) -> int:
 def main(argv: list[str] | None = None, *, checkout: Path) -> int:
     """Run argv (None reads sys.argv) using checkout for settings and links.
 
-    Only setup opens the browser. Transfers select the whole roots or the same
-    relative subdirectory on both sides, independent of checkout links. Return
-    rclone's status after a transfer or report a setup/scope error and return
-    nonzero. Argparse raises SystemExit for help or invalid syntax.
+    Setup can keep saved roots without opening the browser. When configuring
+    new roots, setup uses the rclone Web GUI. Transfers select the whole roots
+    or the same relative subdirectory on both sides, independent of checkout
+    links. Return rclone's status after a transfer or report a setup/scope error
+    and return nonzero. Argparse raises SystemExit for help or invalid syntax.
     """
     # ADR-0072: The script supplies the checkout; this module does not locate it.
     parser = _parser()

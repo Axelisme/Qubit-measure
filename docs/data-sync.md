@@ -2,7 +2,15 @@
 
 **讀者：** operator、agent。在本機 LabData 與雲端間複製、鏡像或雙向同步資料。
 
-**Last updated:** 2026-11-27
+**Last updated:** 2026-11-30
+
+## 沿用或修改已儲存的根
+
+每次同步不需要重跑 `setup`。若要核對目前的兩端路徑，執行 `sync_data.py status`。
+
+重新執行不帶 `--labdata` 的 `setup` 時，若已有根設定、本機根仍可用，且本機有 `rclone.conf`，終端機會印出兩端路徑。按 Enter 就沿用，不開瀏覽器、不連雲端，也不重寫設定。這不會驗證雲端連線或授權。
+
+要改根目錄時輸入 `change`，再走下方的 Web GUI 流程。明確指定 `--labdata` 時會直接進入該流程。首次設定、已存路徑無法沿用或缺少 `rclone.conf` 時，也會進入該流程。
 
 ## 第一次設定
 
@@ -34,6 +42,8 @@ uv run --directory . --no-sync -- python scripts/sync_data.py setup --labdata ..
 Prefix 用 `/` 分隔，不能含空段、`.`、`..` 或反斜線。本機 prefix 不能經過 symlink 或 junction。傳輸不跟隨或複製本機連結，也不額外建立空目錄。`.data-sync` 和 `*.lock` 以及它們下面的內容都排除，不分大小寫。不能指定這些目錄或它們的別名（例如 Windows 短檔名）來繞過排除。普通備份仍是資料。若不想傳 `alice/pc1/sim-backup/`，把備份放在 LabData 外，或只選 `alice/pc1/sim`。
 
 本機設定根必須存在。雲端根或選定的 prefix 不存在或無法存取時，rclone 按原生命令處理，例如 `copy` 和 `sync` 能建立不存在的目的地。工具不先探測雲端，也不把盤點失敗視為空樹。傳輸命令回傳 rclone 的退出碼；非零時先檢查兩端與錯誤訊息。
+
+`copy`、`sync` 和 `bisync` 都會自動顯示 rclone 的即時進度，包含 `--dry-run` 預覽。
 
 ## 單向複製與鏡像
 

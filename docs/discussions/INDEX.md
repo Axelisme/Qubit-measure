@@ -265,6 +265,7 @@
 - 2026-11-25 [多台電腦使用同構資料樹](2026-11-25-multi-machine-data-sync.md)：資料格式。每個來源 prefix 自成 project root，當時的 push 只寫設定的雲端前綴，彙整機分開開啟各來源。
 - 2026-11-25 [以逐檔基準交接 Labdata](2026-11-25-bidirectional-labdata-sync.md)：雙向同步。當時的逐檔計畫先攔下未解衝突，再按方向傳輸與核對基準。
 - 2026-11-27 [LabData 用 rclone 原生命令傳輸](2026-11-27-native-rclone-labdata.md)：原生命令。每個動詞採同名 rclone 命令，預設整根，checkout 資料另行連結。
+- 2026-11-30 [LabData setup 預設沿用兩端根](2026-11-30-labdata-setup-reuse.md)：設定流程。已有設定時先讓操作者沿用；首次設定和改根保留官方 Web GUI。
 
 ## 量測策略
 
