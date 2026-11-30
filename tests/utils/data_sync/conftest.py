@@ -39,6 +39,6 @@ def local_pair(
     # Run all transfers against the actual isolated rclone local backend.
     monkeypatch.setattr(rclone, "prepare_rclone", lambda cache: binary)
     monkeypatch.setattr(setup, "select_remote_root", lambda *args, **kwargs: "lab:sets")
-    monkeypatch.setattr(sys, "stdin", io.StringIO("\n"))
+    monkeypatch.setattr(sys, "stdin", io.StringIO("\n\n"))
     assert invoke(checkout, "setup", "--labdata", str(local)) == 0
     return checkout, local, cloud

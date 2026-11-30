@@ -29,7 +29,7 @@ def checkout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 def _configure(checkout: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     (checkout.parent / "Labdata").mkdir(exist_ok=True)
-    monkeypatch.setattr(sys, "stdin", io.StringIO("\n"))
+    monkeypatch.setattr(sys, "stdin", io.StringIO("\n\n"))
     assert _run(checkout, "setup", "--labdata", "../Labdata") == 0
 
 
@@ -56,9 +56,9 @@ def test_setup_saves_roots_and_link_keeps_existing_data(
     args = ["setup"]
     if use_flag:
         args += ["--labdata", labdata]
-    confirmation = "\n" if use_flag else f"{labdata}\n\n"
+    setup_input = "\npreferred/run\n" if use_flag else f"{labdata}\n\npreferred/run\n"
 
-    monkeypatch.setattr(sys, "stdin", io.StringIO(confirmation))
+    monkeypatch.setattr(sys, "stdin", io.StringIO(setup_input))
     assert _run(checkout, *args) == 0
     links = [checkout / "result", checkout / "Database"]
     assert not any(link.exists(follow_symlinks=False) for link in links)
@@ -66,6 +66,7 @@ def test_setup_saves_roots_and_link_keeps_existing_data(
     assert _run(checkout, "status", "--json") == 0
     status = json.loads(capsys.readouterr().out)
     assert status["configured"] and not status["bound"]
+    assert status["default_prefix"] == "preferred/run"
 
     settings = checkout / ".data-sync" / "sync.json"
     saved = settings.read_bytes()
@@ -85,7 +86,7 @@ def test_setup_saves_roots_and_link_keeps_existing_data(
         else:
             assert link.is_symlink()
     link_ids = [link.lstat().st_ino for link in links]
-    monkeypatch.setattr(sys, "stdin", io.StringIO("\n"))
+    monkeypatch.setattr(sys, "stdin", io.StringIO("\n\n"))
     assert _run(checkout, *args) == 0
     assert [link.lstat().st_ino for link in links] == link_ids
     capsys.readouterr()
@@ -94,6 +95,7 @@ def test_setup_saves_roots_and_link_keeps_existing_data(
     status = json.loads(capsys.readouterr().out)
     assert status["configured"] and status["bound"]
     assert status["prefix"] == "alice/pc1"
+    assert status["default_prefix"] == "preferred/run"
     assert status["labdata"] == str(root.parent.parent)
     assert status["remote_root"] == "lab:Data"
 
@@ -118,6 +120,7 @@ def test_setup_retries_undecodable_terminal_path_without_reopening_picker(
                     "utf-8", b"\xe3../LabData\n", 0, 1, "invalid continuation byte"
                 ),
                 "../量測資料\n",
+                "\n",
                 "\n",
             ]
         ),
@@ -160,13 +163,76 @@ def test_setup_enter_keeps_saved_roots_without_starting_rclone(
         pytest.fail(f"started rclone using {cache} to keep saved roots")
 
     monkeypatch.setattr(rclone, "prepare_rclone", unexpected_rclone)
-    monkeypatch.setattr(sys, "stdin", io.StringIO("\n"))
+    monkeypatch.setattr(sys, "stdin", io.StringIO("\n\n"))
 
     assert _run(checkout, "setup") == 0
     output = capsys.readouterr().out
     assert "lab:Data" in output
     assert str(checkout.parent / "Labdata") in output
     assert settings.stat().st_mtime_ns == mtime
+
+
+def test_setup_changes_only_the_default_prefix_without_starting_rclone(
+    checkout: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _configure(checkout, monkeypatch)
+    assert _run(checkout, "link", "linked") == 0
+    settings = checkout / ".data-sync" / "sync.json"
+    saved_roots = settings.read_bytes()
+
+    def unexpected_rclone(cache: Path) -> Path:
+        pytest.fail(f"started rclone at {cache} to change the default prefix")
+
+    monkeypatch.setattr(rclone, "prepare_rclone", unexpected_rclone)
+    monkeypatch.setattr(sys, "stdin", io.StringIO())
+    assert _run(checkout, "setup", "--prefix", "preferred/run") == 0
+    assert settings.read_bytes() == saved_roots
+    capsys.readouterr()
+
+    assert _run(checkout, "status", "--json") == 0
+    status = json.loads(capsys.readouterr().out)
+    assert status["default_prefix"] == "preferred/run"
+    assert status["prefix"] == "linked"
+    assert status["prefix_mismatch"] is True
+
+
+@pytest.mark.parametrize("command", [("copy", "push"), ("sync", "pull"), ("bisync",)])
+def test_omitting_scope_does_not_implicitly_use_checkout_links_or_entire_roots(
+    command: tuple[str, ...],
+    checkout: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _configure(checkout, monkeypatch)
+    assert _run(checkout, "link", "linked") == 0
+
+    def unexpected_rclone(cache: Path) -> Path:
+        pytest.fail(f"started rclone at {cache} without an explicit or saved scope")
+
+    monkeypatch.setattr(rclone, "prepare_rclone", unexpected_rclone)
+    assert _run(checkout, *command) == 1
+    error = capsys.readouterr().err
+    assert "No default transfer prefix" in error and "--all" in error
+
+
+def test_transfer_rejects_a_malformed_default_prefix(
+    checkout: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _configure(checkout, monkeypatch)
+    (checkout / ".data-sync" / "prefix").write_text("../outside\n", encoding="utf-8")
+
+    assert _run(checkout, "sync", "push") == 1
+    assert "Invalid default transfer prefix" in capsys.readouterr().err
+
+
+def test_transfer_rejects_combining_a_prefix_with_all(
+    checkout: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _configure(checkout, monkeypatch)
+
+    with pytest.raises(SystemExit, match="2"):
+        _run(checkout, "sync", "push", "sample", "--all")
+    assert "not allowed with argument" in capsys.readouterr().err
 
 
 def test_setup_change_allows_replacing_saved_roots(
@@ -178,7 +244,7 @@ def test_setup_change_allows_replacing_saved_roots(
     monkeypatch.setattr(
         setup, "select_remote_root", lambda *args, **kwargs: "lab:Other"
     )
-    monkeypatch.setattr(sys, "stdin", io.StringIO("change\n../Other\n\n"))
+    monkeypatch.setattr(sys, "stdin", io.StringIO("change\n../Other\n\n\n"))
 
     assert _run(checkout, "setup") == 0
     capsys.readouterr()
@@ -407,14 +473,14 @@ def test_transfer_refuses_root_in_actual_checkout_storage(
     other_checkout = checkout.parent / "other"
     root = other_checkout / reserved / "data"
     root.mkdir(parents=True)
-    monkeypatch.setattr(sys, "stdin", io.StringIO("\n"))
+    monkeypatch.setattr(sys, "stdin", io.StringIO("\n\n"))
     assert _run(checkout, "setup", "--labdata", str(root)) == 0
     # Reusing another checkout's settings must not bypass runtime protection.
     shutil.copytree(
         checkout / ".data-sync", other_checkout / ".data-sync", dirs_exist_ok=True
     )
 
-    assert _run(other_checkout, "copy", "push") == 1
+    assert _run(other_checkout, "copy", "push", "--all") == 1
     assert "overlaps checkout" in capsys.readouterr().err
 
 
@@ -439,6 +505,6 @@ def test_legacy_settings_require_explicit_setup(
     assert settings.read_text(encoding="utf-8") == legacy
     assert not (checkout / "result").exists()
     (checkout.parent / "Labdata").mkdir()
-    monkeypatch.setattr(sys, "stdin", io.StringIO("../Labdata\n\n"))
+    monkeypatch.setattr(sys, "stdin", io.StringIO("../Labdata\n\n\n"))
     assert _run(checkout, "setup") == 0
     assert _run(checkout, "status") == 0

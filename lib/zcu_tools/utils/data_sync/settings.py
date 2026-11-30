@@ -192,6 +192,22 @@ def _is_folder_name(value: str) -> bool:
     )
 
 
+def load_default_prefix(settings_dir: Path) -> str | None:
+    """Read the checkout's UTF-8 prefix; return None only if the file is absent.
+
+    Raise ValueError for malformed content and propagate other read errors.
+    """
+    path = settings_dir / "prefix"
+    try:
+        return validate_prefix(path.read_text(encoding="utf-8").removesuffix("\n"))
+    except FileNotFoundError:
+        return None
+    except ValueError as exc:
+        raise ValueError(
+            f"Invalid default transfer prefix in {path}; replace it with setup --prefix. {exc}"
+        ) from exc
+
+
 def load_settings(settings_dir: Path) -> SyncSettings | None:
     """Read sync.json from settings_dir; return None only if it does not exist."""
     path = settings_dir / "sync.json"
@@ -231,10 +247,24 @@ def save_settings(settings_dir: Path, selection: SyncSettings) -> None:
         "remote_root": selection.remote_root,
         "labdata": str(selection.labdata),
     }
+    _write_setting(
+        settings_dir,
+        "sync.json",
+        json.dumps(value, ensure_ascii=False, indent=2) + "\n",
+    )
+
+
+def save_default_prefix(settings_dir: Path, prefix: str) -> None:
+    """Atomically save a relative transfer prefix in the existing settings_dir.
+
+    Raise ValueError if the prefix is unsafe, or OSError if it cannot be saved.
+    """
+    _write_setting(settings_dir, "prefix", validate_prefix(prefix) + "\n")
+
+
+def _write_setting(settings_dir: Path, filename: str, text: str) -> None:
     with tempfile.TemporaryDirectory(dir=settings_dir) as staging:
-        temporary = Path(staging) / "sync.json"
-        temporary.write_text(
-            json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-        )
+        temporary = Path(staging) / filename
+        temporary.write_text(text, encoding="utf-8")
         temporary.chmod(0o600)
-        atomic_replace(temporary, settings_dir / "sync.json")
+        atomic_replace(temporary, settings_dir / filename)

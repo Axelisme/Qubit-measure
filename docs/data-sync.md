@@ -2,13 +2,13 @@
 
 **讀者：** operator、agent。在本機 LabData 與雲端間複製、鏡像或雙向同步資料。
 
-**Last updated:** 2026-11-30
+**Last updated:** 2026-12-01
 
 ## 沿用或修改已儲存的根
 
 每次同步不需要重跑 `setup`。若要核對目前的兩端路徑，執行 `sync_data.py status`。
 
-重新執行不帶 `--labdata` 的 `setup` 時，若已有根設定、本機根仍可用，且本機有 `rclone.conf`，終端機會印出兩端路徑。按 Enter 就沿用，不開瀏覽器、不連雲端，也不重寫設定。這不會驗證雲端連線或授權。
+重新執行不帶旗標的 `setup` 時，若本機根仍可用且已有 `rclone.conf`，終端機會印出已儲存的兩端根。按 Enter 沿用，不開瀏覽器、不連雲端，也不重寫兩端根。接著可輸入新的預設 prefix。若已有預設，按 Enter 沿用；否則按 Enter 略過。
 
 要改根目錄時輸入 `change`，再走下方的 Web GUI 流程。明確指定 `--labdata` 時會直接進入該流程。首次設定、已存路徑無法沿用或缺少 `rclone.conf` 時，也會進入該流程。
 
@@ -25,19 +25,27 @@ uv run --directory . --no-sync -- python scripts/sync_data.py setup --labdata ..
 2. 在 **Remotes → Add New Remote** 選雲端服務並完成授權。已有 rclone remote 可直接重用。Google Drive 的共用 OAuth client 有 2026 年停用警告。若無法授權，請用[自有 client](https://rclone.org/drive/#making-your-own-client-id)。只需下載的帳號可設定 `drive.readonly`。
 3. 在 **Explorer** 進入要作為雲端資料根的目錄，例如 `lab-drive:QubitData`，按 **Refresh**。回終端機核對印出的路徑，按 Enter 確認。
 4. 未給 `--labdata` 時，終端機會提示本機根。預設是家目錄下的雲端資料根同名目錄。若選的是整個 remote，則預設以 remote 名稱命名。相對路徑以命令執行時的工作目錄為準。輸入和輸出都接到終端機時，若本機路徑無法解碼，程式會保留已選的雲端根，只重問本機路徑。若輸入或輸出經過重導，程式遇到解碼錯誤就會退出。
-5. 核對兩端根目錄後按 Enter 保存。`setup` 不建立 checkout 連結，也不傳資料。Ctrl+C 可在確認前取消，rclone 已保存的帳號變更不會還原。
+5. 核對兩端根目錄後按 Enter，再輸入這個 checkout 的預設傳輸 prefix，例如 `alice/pc1/sim`。首次設定可以留空。`setup` 不建立 checkout 連結，也不傳資料。在保存設定前可按 Ctrl+C 取消。rclone 已保存的帳號變更不會還原。
 
 ![官方 Google Drive 連線表單](images/data-sync/drive-form.jpg)
 
 本機 LabData 可以是 checkout 裡的獨立目錄，也可以在外面。不要選 checkout 本身、其祖先目錄、checkout 的 `result/`、`Database/`、`.data-sync/` 或它們的內容。請把帳號設定和工具快取放在 LabData 之外。
 
-`.data-sync/sync.json` 存在 checkout 下，只保存兩端位置。舊版設定需重跑 `setup`，不必重建已正確的連結，也不搬移既有資料。`rclone.conf` 在使用者層級共用，重跑 setup 可重用它。它含帳號憑證，不要提交或分享。
+`.data-sync/sync.json` 只保存兩端根，`.data-sync/prefix` 另存一行預設 prefix。兩份檔案都在 checkout 內，不進 Git。若已有可沿用的根，只要執行下例就能設定或修改預設 prefix，不開瀏覽器，也不改連結。工具不從既有連結帶入預設值。
 
-`status --json` 分開回報 `configured` 和 `bound`。`configured` 表示已保存根設定且有本機 `rclone.conf`，不代表雲端連線或授權可用。`bound` 表示 checkout 的兩個資料目錄都連到同一個本機 LabData prefix。`binding_errors` 列出缺失或失效的連結路徑與原因。命令不連雲端；只要 `configured` 為真就回傳 0。
+```bash
+uv run --directory . --no-sync -- python scripts/sync_data.py setup --prefix alice/pc1/sim
+```
+
+舊版根設定需重跑 `setup`，不必重建已正確的連結，也不搬移既有資料。`rclone.conf` 在使用者層級共用，重跑 setup 可重用它。它含帳號憑證，不要提交或分享。
+
+`status --json` 的 `default_prefix` 是預設傳輸範圍，`prefix` 是 checkout 連結實際指向的範圍。兩者都有值且不同時，`prefix_mismatch` 為真。`bound` 表示兩個資料目錄都連到同一個本機 LabData prefix，`binding_errors` 列出連結問題。`configured` 表示已保存根設定且有本機 `rclone.conf`。命令不連雲端；沒有設定讀取錯誤時，只要 `configured` 為真就回傳 0。
 
 ## 選擇傳輸範圍
 
-不帶 prefix 時，命令操作兩端設定根下所有未排除的檔案。指定一個相對子目錄，就在兩端根加上同樣的 suffix。例如 `copy pull alice/pc1/sim` 從 `lab-drive:QubitData/alice/pc1/sim` 複製到 `../QubitData/alice/pc1/sim`。命令不使用 checkout 連結來選範圍，也不要求子目錄內有 `result/` 或 `Database/`。
+`copy`、`sync` 和 `bisync` 省略 prefix 時使用 `setup` 儲存的預設。沒設定預設就報錯，不會跑整根。傳輸不依賴 checkout 連結，也不要求子目錄內有 `result/` 或 `Database/`。
+
+在命令列明確指定相對子目錄時，兩端根加上同樣的 suffix，不讀預設。例如 `copy pull alice/pc1/sim` 從 `lab-drive:QubitData/alice/pc1/sim` 複製到 `../QubitData/alice/pc1/sim`。要操作兩端根下所有未排除檔案，改用 `--all`。不能同時指定 prefix 和 `--all`。原本靠省略 prefix 操作整根的命令都需要加 `--all`。
 
 Prefix 用 `/` 分隔，不能含空段、`.`、`..` 或反斜線。本機 prefix 不能經過 symlink 或 junction。傳輸不跟隨或複製本機連結，也不額外建立空目錄。`.data-sync` 和 `*.lock` 以及它們下面的內容都排除，不分大小寫。不能指定這些目錄或它們的別名（例如 Windows 短檔名）來繞過排除。普通備份仍是資料。若不想傳 `alice/pc1/sim-backup/`，把備份放在 LabData 外，或只選 `alice/pc1/sim`。
 
@@ -61,7 +69,7 @@ Prefix 用 `/` 分隔，不能含空段、`.`、`..` 或反斜線。本機 prefi
 `copy` 仍可能覆寫同名檔案，是否需要傳輸由 rclone 判斷。`sync` 與 `copy` 都不合併檔案內容。以下依序示範預覽整根上傳、下載指定 prefix，以及預覽指定 prefix 的雲端鏡像：
 
 ```bash
-uv run --directory . --no-sync -- python scripts/sync_data.py copy push --dry-run
+uv run --directory . --no-sync -- python scripts/sync_data.py copy push --all --dry-run
 uv run --directory . --no-sync -- python scripts/sync_data.py copy pull alice/pc1/sim
 uv run --directory . --no-sync -- python scripts/sync_data.py sync push alice/pc1/sim --dry-run
 ```
@@ -72,7 +80,7 @@ uv run --directory . --no-sync -- python scripts/sync_data.py sync push alice/pc
 
 要雙向同步就用 `bisync`。在每台電腦各自設定同一個雲端根，並在每個要用的路徑對上初始化。**本機是 Path1，雲端是 Path2。** 一整棵樹和任何具名 prefix 都有不同的 rclone 歷史。若交替操作重疊的範圍，其中一組的修改會在另一組看到；交接同一批資料時，請用同一個範圍。
 
-首次先用 `bisync --resync --dry-run`，核對預覽後才去掉 `--dry-run`。下例初始化 `alice/pc1/sim`；兩端整根要省略該 prefix。
+首次先用 `bisync --resync --dry-run`，核對預覽後才去掉 `--dry-run`。下例初始化 `alice/pc1/sim`。若要為兩端整根初始化，將該 prefix 換成 `--all`。
 
 ```bash
 uv run --directory . --no-sync -- python scripts/sync_data.py bisync alice/pc1/sim --resync --dry-run
@@ -80,7 +88,7 @@ uv run --directory . --no-sync -- python scripts/sync_data.py bisync alice/pc1/s
 uv run --directory . --no-sync -- python scripts/sync_data.py bisync alice/pc1/sim
 ```
 
-`--resync` 會把單邊檔案複製到另一端。若同一路徑兩份檔案有差異，預設本機 Path1 優先，即使雲端版本較新。`--resync-mode path2` 可改選雲端，`--resync-mode newer` 可按修改時間選版本。指定 `--resync-mode` 即執行重同步，請先搭配 `--dry-run`。初始化後用 `bisync` 或 `bisync --dry-run`，平常不再加 `--resync`。
+`--resync` 會把單邊檔案複製到另一端。若同一路徑兩份檔案有差異，預設本機 Path1 優先，即使雲端版本較新。`--resync-mode path2` 可改選雲端，`--resync-mode newer` 可按修改時間選版本。指定 `--resync-mode` 即執行重同步，請先搭配 `--dry-run`。初始化後沿用同一範圍，不再加 `--resync`。只有預設 prefix 就是該範圍時，才可省略命令列上的 prefix。
 
 後續由 rclone 比較各端與上一輪清單的差異。衝突處理與刪除傳播遵循 [rclone bisync](https://github.com/rclone/rclone/blob/v1.75.2/docs/content/bisync.md)；舊 Python 基準不會匯入。若 rclone 要求重同步，先備份並核對兩端，再預覽 `--resync`。不要用它略過失敗或消除尚未核對的差異。刪除工具快取也會失去這台電腦的 bisync 歷史。
 

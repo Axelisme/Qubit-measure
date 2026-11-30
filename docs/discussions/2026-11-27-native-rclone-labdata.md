@@ -42,3 +42,7 @@ basis:
 
 - 本 repo 的既有傳輸工具及兩篇前例。
 - [rclone v1.75.2 的 Bisync 文件](https://github.com/rclone/rclone/blob/v1.75.2/docs/content/bisync.md)，含初始化、路徑對歷史和過濾規則變更時的重同步。
+
+## 後記
+
+2026-12-01，整根不再是預設。新的範圍選擇見 [LabData 的預設傳輸 prefix 由 setup 保存](2026-12-01-labdata-default-prefix.md)。

@@ -27,12 +27,12 @@ Database/
 result/
 /Database
 /result
+# Checkout-local roots and default prefix.
 .data-sync/
 logs/
 scratch/
 .agent_state/
 .sim_telemetry/
-.result-transfer/
 test.py
 test.ipynb
 

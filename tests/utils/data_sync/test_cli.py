@@ -21,6 +21,29 @@ def test_unconfigured_copy_instructs_unattended_user_to_run_setup(
 
 
 @pytest.mark.parametrize(
+    ("scope", "expected"),
+    [
+        ((), {"preferred"}),
+        (("elsewhere",), {"elsewhere"}),
+        (("--all",), {"preferred", "elsewhere", "linked"}),
+    ],
+)
+def test_copy_uses_saved_prefix_unless_scope_is_explicit(
+    scope: tuple[str, ...],
+    expected: set[str],
+    local_pair: tuple[Path, Path, Path],
+) -> None:
+    checkout, local, cloud = local_pair
+    assert invoke(checkout, "setup", "--prefix", "preferred") == 0
+    assert invoke(checkout, "link", "linked") == 0
+    for prefix in ("preferred", "elsewhere", "linked"):
+        write_file(local, f"{prefix}/payload.txt", prefix.encode())
+
+    assert invoke(checkout, "copy", "push", *scope) == 0
+    assert {path.parent.name for path in cloud.glob("*/payload.txt")} == expected
+
+
+@pytest.mark.parametrize(
     ("direction", "prefix"), [("push", ()), ("pull", ("alpha/notes",))]
 )
 def test_native_copy_preview_then_transfer_without_deleting(
@@ -40,12 +63,13 @@ def test_native_copy_preview_then_transfer_without_deleting(
     keep = write_file(selected_target, "keep.txt", b"only on target")
     write_file(source, "elsewhere/sibling.txt", b"outside named prefix")
     received = selected_target / "payload.txt"
+    scope = prefix or ("--all",)
 
-    assert invoke(checkout, "copy", direction, *prefix, "--dry-run") == 0
+    assert invoke(checkout, "copy", direction, *scope, "--dry-run") == 0
     assert "Transferred:" in capfd.readouterr().out
     assert not received.exists() and keep.read_bytes() == b"only on target"
 
-    assert invoke(checkout, "copy", direction, *prefix) == 0
+    assert invoke(checkout, "copy", direction, *scope) == 0
     assert "Transferred:" in capfd.readouterr().out
     assert received.read_bytes() == b"from source"
     assert (selected_target / "ordinary-backup/notes.txt").read_bytes() == b"backup"
@@ -77,12 +101,16 @@ def test_native_sync_previews_then_mirrors_without_changing_excluded_paths(
     broken = checkout / "Database"
     symlink_or_skip(broken, checkout.parent / "absent", target_is_directory=True)
 
+    scope = ("--all",)
+    if prefix:
+        assert invoke(checkout, "setup", "--prefix", prefix[0]) == 0
+        scope = ()
     received = selected_target / "payload.txt"
-    assert invoke(checkout, "sync", direction, *prefix, "--dry-run") == 0
+    assert invoke(checkout, "sync", direction, *scope, "--dry-run") == 0
     assert "Transferred:" in capfd.readouterr().out
     assert destination_only.exists() and not received.exists()
 
-    assert invoke(checkout, "sync", direction, *prefix) == 0
+    assert invoke(checkout, "sync", direction, *scope) == 0
     assert "Transferred:" in capfd.readouterr().out
     assert received.read_bytes() == b"from source"
     assert not destination_only.exists()
@@ -133,18 +161,22 @@ def test_bisync_initializes_then_tracks_changes_in_both_directions(
     write_file(right, "nested/.DATA-sync/state.json", b"do not download")
     write_file(left, "nested/item.LOCK", b"do not upload")
     write_file(local, "sibling.txt", b"outside named scope")
-    if not prefix:
+    if prefix:
+        assert invoke(checkout, "setup", "--prefix", prefix[0]) == 0
+        scope = ()
+    else:
         write_file(local, "alpha/item.txt", b"also visible in the nested scope")
+        scope = ("--all",)
 
-    assert invoke(checkout, "bisync", *prefix, *initialize, "--dry-run") == 0
+    assert invoke(checkout, "bisync", *scope, *initialize, "--dry-run") == 0
     assert "Transferred:" in capfd.readouterr().out
     assert left_same.read_bytes() == local_initial
     assert right_same.read_bytes() == remote_initial
     assert not (left / "cloud.txt").exists() and not (right / "local.txt").exists()
-    assert invoke(checkout, "bisync", *prefix) == 7
+    assert invoke(checkout, "bisync", *scope) == 7
     capfd.readouterr()
 
-    assert invoke(checkout, "bisync", *prefix, *initialize) == 0
+    assert invoke(checkout, "bisync", *scope, *initialize) == 0
     assert "Transferred:" in capfd.readouterr().out
     assert left_same.read_bytes() == right_same.read_bytes() == winner
     assert (left / "cloud.txt").read_bytes() == b"cloud only"
@@ -158,13 +190,13 @@ def test_bisync_initializes_then_tracks_changes_in_both_directions(
     remove_left.unlink()
     write_file(left, "new-local.txt", b"new local")
     write_file(right, "new-cloud.txt", b"new cloud")
-    assert invoke(checkout, "bisync", *prefix) == 0
+    assert invoke(checkout, "bisync", *scope) == 0
     assert "Transferred:" in capfd.readouterr().out
     assert (left / "new-cloud.txt").read_bytes() == b"new cloud"
     assert (right / "new-local.txt").read_bytes() == b"new local"
     assert not (right / "remove.txt").exists()
     # Neither the root history nor the prefixed history initializes the other scope.
-    other_scope = () if prefix else ("alpha",)
+    other_scope = ("--all",) if prefix else ("alpha",)
     assert invoke(checkout, "bisync", *other_scope) == 7
 
 
@@ -192,13 +224,13 @@ def test_transfers_default_to_fast_list_unless_overridden(
     payload = write_file(local, "shared.txt", b"both sides")
     shutil.copy2(payload, cloud / payload.name)
     if command == ("bisync",):
-        assert invoke(checkout, "bisync", "--resync") == 0
+        assert invoke(checkout, "bisync", "--all", "--resync") == 0
 
     monkeypatch.setenv("RCLONE_LOG_LEVEL", "DEBUG")
     if fast_list_override is not None:
         monkeypatch.setenv("RCLONE_FAST_LIST", fast_list_override)
 
-    assert invoke(checkout, *command, "--dry-run") == 0
+    assert invoke(checkout, *command, "--all", "--dry-run") == 0
     # The local alias cannot show Drive's batching; inspect the actual child argv.
     (native_start,) = (
         line
@@ -226,7 +258,7 @@ def test_interactive_sync_respects_native_confirmation(
         original = os.dup(0)
         try:
             os.dup2(stdin.fileno(), 0)
-            assert invoke(checkout, "sync", "push", "--interactive") == 0
+            assert invoke(checkout, "sync", "push", "--all", "--interactive") == 0
         finally:
             os.dup2(original, 0)
             os.close(original)
@@ -243,7 +275,7 @@ def test_copy_omits_links_and_rejects_a_prefix_through_one(
     symlink_or_skip(local / "alias", outside, target_is_directory=True)
     write_file(local, "payload.txt", b"in scope")
 
-    assert invoke(checkout, "copy", "push") == 0
+    assert invoke(checkout, "copy", "push", "--all") == 0
     assert not (cloud / "alias").exists(follow_symlinks=False)
     assert (cloud / "payload.txt").read_bytes() == b"in scope"
     assert invoke(checkout, "copy", "push", "alias/child") == 1
@@ -338,7 +370,7 @@ def test_sync_does_not_treat_a_missing_configured_local_root_as_empty(
     keep = write_file(cloud, "keep.txt", b"do not delete")
     local.rmdir()
 
-    assert invoke(checkout, "sync", "push") == 1
+    assert invoke(checkout, "sync", "push", "--all") == 1
     assert "existing directory" in capsys.readouterr().err
     assert keep.read_bytes() == b"do not delete"
 
