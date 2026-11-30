@@ -45,6 +45,10 @@ Prefix 用 `/` 分隔，不能含空段、`.`、`..` 或反斜線。本機 prefi
 
 `copy`、`sync` 和 `bisync` 都會自動顯示 rclone 的即時進度，包含 `--dry-run` 預覽。
 
+這三個命令預設使用 rclone 的 `--fast-list`，包含一般 `bisync` 和重同步。Google Drive 等支援遞迴列舉的後端會批次查詢目錄，以減少請求次數，但會使用更多記憶體。設定 `RCLONE_FAST_LIST=false` 可關閉，Windows CMD 用 `set "RCLONE_FAST_LIST=false"`。
+
+如果預覽沒列出共用雲端硬碟上剛上傳的檔案，或出現意外的刪除，先不要正式執行。等檔案可列出後再預覽，或關閉 `--fast-list` 重跑預覽並核對兩端。
+
 ## 單向複製與鏡像
 
 | 命令 | 效果 |
@@ -77,8 +81,6 @@ uv run --directory . --no-sync -- python scripts/sync_data.py bisync alice/pc1/s
 ```
 
 `--resync` 會把單邊檔案複製到另一端。若同一路徑兩份檔案有差異，預設本機 Path1 優先，即使雲端版本較新。`--resync-mode path2` 可改選雲端，`--resync-mode newer` 可按修改時間選版本。指定 `--resync-mode` 即執行重同步，請先搭配 `--dry-run`。初始化後用 `bisync` 或 `bisync --dry-run`，平常不再加 `--resync`。
-
-重同步預設啟用 rclone 的 `--fast-list`。Google Drive 等支援遞迴列舉的後端可以批次查詢目錄，以減少請求次數，但會使用更多記憶體。若共用雲端硬碟上剛上傳的檔案沒有出現在預覽中，等檔案可列出後再核對，或設定 `RCLONE_FAST_LIST=false` 關閉後重試。Windows CMD 用 `set "RCLONE_FAST_LIST=false"`。一般 `bisync`、`copy` 和 `sync` 不改動 rclone 的列舉設定。
 
 後續由 rclone 比較各端與上一輪清單的差異。衝突處理與刪除傳播遵循 [rclone bisync](https://github.com/rclone/rclone/blob/v1.75.2/docs/content/bisync.md)；舊 Python 基準不會匯入。若 rclone 要求重同步，先備份並核對兩端，再預覽 `--resync`。不要用它略過失敗或消除尚未核對的差異。刪除工具快取也會失去這台電腦的 bisync 歷史。
 

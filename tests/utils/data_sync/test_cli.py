@@ -169,22 +169,21 @@ def test_bisync_initializes_then_tracks_changes_in_both_directions(
 
 
 @pytest.mark.parametrize(
-    ("command", "fast_list_override", "adds_fast_list"),
+    "command",
     [
-        pytest.param(("bisync", "--resync"), None, True, id="resync"),
-        pytest.param(
-            ("bisync", "--resync-mode", "newer"), None, True, id="resync-mode"
-        ),
-        pytest.param(("bisync", "--resync"), "false", False, id="resync-opt-out"),
-        pytest.param(("bisync",), None, False, id="bisync"),
-        pytest.param(("copy", "push"), None, False, id="copy"),
-        pytest.param(("sync", "push"), None, False, id="sync"),
+        pytest.param(("bisync", "--resync"), id="resync"),
+        pytest.param(("bisync", "--resync-mode", "newer"), id="resync-mode"),
+        pytest.param(("bisync",), id="bisync"),
+        pytest.param(("copy", "push"), id="copy"),
+        pytest.param(("sync", "push"), id="sync"),
     ],
 )
-def test_fast_list_default_applies_only_to_resync(
+@pytest.mark.parametrize(
+    "fast_list_override", [None, "false"], ids=["default", "opt-out"]
+)
+def test_transfers_default_to_fast_list_unless_overridden(
     command: tuple[str, ...],
     fast_list_override: str | None,
-    adds_fast_list: bool,
     local_pair: tuple[Path, Path, Path],
     monkeypatch: pytest.MonkeyPatch,
     capfd: pytest.CaptureFixture[str],
@@ -206,7 +205,7 @@ def test_fast_list_default_applies_only_to_resync(
         for line in capfd.readouterr().err.splitlines()
         if "starting with parameters" in line
     )
-    assert ('"--fast-list"' in native_start) == adds_fast_list
+    assert ('"--fast-list"' in native_start) == (fast_list_override is None)
 
 
 @pytest.mark.skipif(os.name == "nt", reason="Inject answers into native POSIX stdin")
