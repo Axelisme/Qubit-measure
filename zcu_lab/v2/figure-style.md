@@ -120,10 +120,17 @@ GE Post 分格畫 g／e 準備的 IQ。兩格都按分類結果混色：g 藍、
 
 ### R6：用操作員的物理用語
 
-標題寫「實驗 · 目標 · 量」。免責聲明放 guide，圖上不印 `True`、`None`、enum 名或內部座標名。每個軸寫量與單位；多 tone 的每個 panel 都寫 qubit 或 resonator 名。
+標題寫實驗名稱，例如 `One-tone range find`。重要的分析結果可以接在名稱後，例如 `T1 · T1 = 35.2 ± 1.1 µs`。
+同一實驗有多張圖時，可加圖的用途，例如 `One-tone spectrum · Complex fit check`。
+每個軸寫量與單位，標題不重複軸上已有的資訊。多 tone 圖的每個 panel 仍寫 qubit 或 resonator 名。
+免責聲明放 guide，圖上不印 `True`、`None`、enum 名或內部座標名。
 
 - 壞例：標題 `terminal_gg · herald=True`，軸名 `df`。
-- 好例：Ding 圖 5-8(b)（頁 151）寫出驅動頻率、脈衝平台（plateau）長度與色階所指的態。[本地 CZ Chevron](two_qubit/chevron/guide.md) 掃的是兩路共用的驅動頻率與波形包絡長度，不是論文的 plateau。改寫時，標題可用「CZ Chevron · Q1/Q2 · P(g,g)」，軸標「共用驅動頻率 (MHz)」和「共用波形包絡長度 (µs)」，色棒標「雙 Xπ 後的 P(g,g)」。
+- 好例：[CZ Chevron](two_qubit/chevron/guide.md) 的標題寫 `CZ Chevron`。軸標寫「共用驅動頻率 (MHz)」和「共用波形包絡長度 (µs)」，色棒標「雙 Xπ 後的 P(g,g)」。
+
+使用者 2026-12-01：「为什么要重复你轴上就可以直接看到的讯息呢？」
+「那应该要修改那个 figure style， 那个 figure style 怪怪的，应该标题就是标明实验的名称的概念，然后如果有一些重要的分析量，可以也写在标题，大概这样就可以了吧。」
+對具體改寫與多張圖可加用途答：「那就采用推荐吧。」見[實驗圖標題討論](../../docs/discussions/2026-12-01-experiment-figure-titles.md)。
 
 ### R7：在固定存檔幾何檢查版面
 

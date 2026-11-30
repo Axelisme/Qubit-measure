@@ -74,8 +74,11 @@ class SpectrumDip:
     score: float
 
 
-_DipGate = Literal["snr", "fwhm", "separation"]
-_DipEdge = Literal["low", "high"]
+type DipGate = Literal["snr", "fwhm", "separation"]
+"""First gate failed: minimum SNR, maximum FWHM or minimum center separation."""
+
+type DipEdge = Literal["low", "high"]
+"""Low- or high-frequency end of the scan."""
 
 
 @dataclass(frozen=True)
@@ -106,7 +109,7 @@ class RejectedDip:
     freq: float
     snr: float
     fwhm: float
-    gate: _DipGate
+    gate: DipGate
     value: float
     limit: float
     neighbor: float | None = None
@@ -119,16 +122,18 @@ class DipSurvey:
     candidates contains every passing dip, ranked by descending SNR / FWHM,
     with ties broken by ascending frequency. rejected groups up to three dips
     per gate in 'snr', 'fwhm', 'separation' order; each group is sorted by descending
-    SNR, then ascending frequency. edges lists 'low' and/or 'high' (in that order)
-    if a point within the corresponding outer three samples falls below the
-    negative SNR threshold on the residual. noise is the estimated noise in
-    magnitude units; it is zero when the fallback SNR denominator was used.
+    SNR, then ascending frequency. rejected_freqs lists every rejected center in
+    ascending MHz order, without the diagnostic cap. edges lists 'low' and/or 'high'
+    (in that order) if a point within the corresponding outer three samples falls
+    below the negative SNR threshold on the residual. noise is the estimated
+    noise in magnitude units; it is zero when the fallback SNR denominator was used.
     """
 
     candidates: tuple[SurveyDip, ...]
     rejected: tuple[RejectedDip, ...]
-    edges: tuple[_DipEdge, ...]
+    edges: tuple[DipEdge, ...]
     noise: float
+    rejected_freqs: tuple[float, ...]
 
 
 def survey_spectrum_dips(
@@ -172,17 +177,28 @@ def survey_spectrum_dips(
         SurveyDip(float(freq), float(depth) / noise_scale, float(width))
         for freq, depth, width in zip(centers, depths, widths, strict=True)
     )
-    candidates, rejected = _apply_gates(dips, min_snr, max_fwhm, min_separation)
-    edges = _flag_edges(corrected, min_snr * noise_scale)
-    return DipSurvey(candidates, rejected, edges, float(noise))
+    candidates, rejections = _apply_gates(dips, min_snr, max_fwhm, min_separation)
+    return DipSurvey(
+        candidates=candidates,
+        rejected=tuple(
+            dip
+            for group in rejections.values()
+            for dip in sorted(group, key=lambda dip: (-dip.snr, dip.freq))[:3]
+        ),
+        edges=_flag_edges(corrected, min_snr * noise_scale),
+        noise=float(noise),
+        rejected_freqs=tuple(
+            sorted(dip.freq for group in rejections.values() for dip in group)
+        ),
+    )
 
 
 def _apply_gates(
     dips: tuple[SurveyDip, ...], min_snr: float, max_fwhm: float, min_separation: float
-) -> tuple[tuple[SurveyDip, ...], tuple[RejectedDip, ...]]:
-    """Keep passing dips in score order and the three highest-SNR misses per gate."""
+) -> tuple[tuple[SurveyDip, ...], dict[DipGate, list[RejectedDip]]]:
+    """Keep passing dips in score order and group all misses by first failed gate."""
     candidates: list[SurveyDip] = []
-    rejected: dict[_DipGate, list[RejectedDip]] = {
+    rejected: dict[DipGate, list[RejectedDip]] = {
         "snr": [],
         "fwhm": [],
         "separation": [],
@@ -220,18 +236,14 @@ def _apply_gates(
                     neighbor,
                 )
             )
-    return tuple(candidates), tuple(
-        dip
-        for group in rejected.values()
-        for dip in sorted(group, key=lambda dip: (-dip.snr, dip.freq))[:3]
-    )
+    return tuple(candidates), rejected
 
 
 def _flag_edges(
     corrected: NDArray[np.float64], threshold: float
-) -> tuple[_DipEdge, ...]:
+) -> tuple[DipEdge, ...]:
     """Report each side whose outer three samples reach below -threshold."""
-    edges: list[_DipEdge] = []
+    edges: list[DipEdge] = []
     if np.any(corrected[:3] < -threshold):
         edges.append("low")
     if np.any(corrected[-3:] < -threshold):

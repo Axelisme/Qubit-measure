@@ -14,7 +14,7 @@
 
 ## 設定 Analyze
 
-**Resonators** 填逗號分隔的名稱，例如 `R1, R2`，依預期頻率由低到高填寫。Run／Load 後預設為 `R1`，不是現用 alias。整欄留空時不命名；名字不能重複，逗號之間不能有空項。
+**Resonators** 填逗號分隔的名稱，例如 `R1, R2`，依預期頻率由低到高填寫。Run／Load 後預設為 `R1`，不是現用 alias。整欄留空時不命名。最多填 64 個名稱，名稱不得重複，逗號之間不能有空項。
 
 - **Min SNR**（預設 8）：谷的 prominence 除以去背景後估計的雜訊。值越大，排除的弱谷越多。
 - **Max FWHM (MHz)**（預設 25）：谷的半 prominence 寬度上限。寬度至少為谷兩側步距的平均，不是擬合線寬。
@@ -24,14 +24,18 @@ Analyze 依 SNR ÷ FWHM 選取候選，最多取名單長度，再按頻率升�
 
 ## 讀圖與採用頻率
 
-Live 和 Analyze 都顯示量化後的絕對 RF（MHz）及複數 IQ 平均的幅值（a.u.）。取數只保留平均 IQ，沒有逐發散布可估計 shot SEM。Analyze 圖標題列出當次門檻。
+Live 和 Analyze 的圖都叫 `One-tone range find`。橫軸是量化後的絕對 RF（MHz），縱軸是複數 IQ 平均的幅值（a.u.）。
+取數只保留平均 IQ，沒有逐發散布可估計 shot SEM。
 
-- 紅星標已命名谷及該點頻率。灰點是全部未命名候選；摘要只列排名最高的 10 筆，再回報省略數。
-- 彩色空心圈標出第一個未通過的門檻：SNR、FWHM 或間距。每類最多列三筆；間距落選列另列擋下它的候選頻率。
-- 淡色豎線與「可能有谷」表示端點附近仍低，沒有足夠的掃描範圍確認是否有谷。往該側延伸掃描。
+- **Measured** 是量測曲線。**Named dips** 用紅星標出已命名谷，星號下方列出名稱與頻率。
+- **Other dips** 用小黑叉標出全部未命名候選與落選谷。查摘要可區分兩者。摘要只列排名最高的 10 個未命名候選，並回報省略數。
+- 摘要列出當次門檻、落選谷第一個未通過的門檻及數值，每類最多三筆。間距落選列另列擋下它的候選頻率。
+- 摘要的 `edges` 標出仍可能有谷的掃描端。往該側延伸掃描，確認範圍外是否有谷。
 
 若凹陷只有一兩個點寬，縮小步距重掃。先核對名稱與頻率，再用該點當 [one-tone 窄掃](../freq/guide.md)的中心，另校準線寬。
 
 每個已命名谷提出一列 `<name>.freq`。未命名候選與落選谷不提案。採用時更新目前作用中的頻率；名稱不存在則建立 resonator，請核對拼字。任一頻率列失敗，所選列整批不寫。當缺少歷史頻率或捕捉到的頻率順序不符時，摘要與寫回說明會提醒核對身分；沒有提示也不代表配對已驗證。
 
-Recipe `onetone_range_find` 執行 Run 與同步 Analyze。有已命名谷才詢問寫回；Analyze 失敗不詢問，仍保存完成的 Run。輸入見 [recipes README](../../../recipes/README.md)。
+Recipe `onetone_range_find` 執行 Run 與同步 Analyze。有已命名谷才詢問寫回。
+分析例外使 recipe 回 `status="failed"` 與 `failure.reason`。子層分析取消時，報告的 `summary` 為 null，原因見 `analysis_failure`。兩種情況都不詢問寫回，仍保存已取得的 Run。
+若在 recipe 將 `reps` 或 `rounds` 傳 null，又未用 `overrides` 補齊，Run readiness 會失敗。其餘輸入見 [recipes README](../../../recipes/README.md)。

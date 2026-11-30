@@ -1,32 +1,27 @@
 """Wide absolute-frequency survey with static analysis and optional writeback."""
 
-from typing import Annotated, Literal
+from typing import Annotated
 
-from pydantic import AfterValidator, BaseModel, Field
-from zcu_tools.analysis.dips import SurveyDip
+from pydantic import AfterValidator, Field
 from zcu_tools.mcp.measure.recipe_api import (
     KEEP,
     Keep,
     Overrides,
     RecipeInputs,
+    RecipeReport,
     RecipeSession,
     ReuseTabId,
     SingleTarget,
     recipe,
 )
-from zcu_tools.mcp.measure.session import GuiRpcError
 
 from zcu_lab.v2.onetone.range_find.core import (
-    RangeFindGates,
+    RangeFindGateValue,
     RangeFindOptions,
     RangeFindSummary,
-    RejectedDipSummary,
-    ResonatorDip,
 )
 
 from .mux_helpers import ToneRangeInputs
-
-type _PositiveGate = Annotated[float, Field(strict=True, gt=0, allow_inf_nan=False)]
 
 
 class OnetoneRangeFindInputs(RecipeInputs):
@@ -55,16 +50,18 @@ class OnetoneRangeFindInputs(RecipeInputs):
     resonators: Annotated[
         list[str], AfterValidator(RangeFindOptions.unique_nonblank_names)
     ] = Field(
-        description="Unique, nonblank, comma-free names in ascending RF order. Use [] for no writeback."
+        description="Up to 64 distinct nonblank, comma-free names in ascending RF order. Use [] to skip naming."
     )
-    min_snr: _PositiveGate | Keep = Field(
-        KEEP, description="Minimum prominence/noise ratio; omit to keep (initially 8)."
+    min_snr: RangeFindGateValue | Keep = Field(
+        KEEP,
+        description="Set Analyze › Min SNR (prominence/noise); omit to keep (initially 8).",
     )
-    max_fwhm: _PositiveGate | Keep = Field(
-        KEEP, description="Maximum dip width (MHz); omit to keep (initially 25)."
+    max_fwhm: RangeFindGateValue | Keep = Field(
+        KEEP, description="Set Analyze › Max FWHM (MHz); omit to keep (initially 25)."
     )
-    min_separation: _PositiveGate | Keep = Field(
-        KEEP, description="Minimum dip spacing (MHz); omit to keep (initially 1)."
+    min_separation: RangeFindGateValue | Keep = Field(
+        KEEP,
+        description="Set Analyze › Min separation (MHz); omit to keep (initially 1).",
     )
     reps: Annotated[int, Field(strict=True, gt=0)] | None | Keep = Field(
         KEEP,
@@ -76,38 +73,13 @@ class OnetoneRangeFindInputs(RecipeInputs):
     )
 
 
-class OnetoneRangeFindReport(BaseModel):
-    """The owner summary and writeback outcome; failed analysis has no summary."""
+class OnetoneRangeFindReport(RecipeReport):
+    """Range-find summary and writeback outcome.
 
-    resonators: tuple[ResonatorDip, ...] = Field(
-        default=(), description="Named dips in ascending RF order (MHz)."
-    )
-    unnamed: tuple[SurveyDip, ...] = Field(
-        default=(), description="Up to ten passing dips without names."
-    )
-    unnamed_omitted: int = Field(default=0, description="Unlisted passing dips.")
-    rejected: tuple[RejectedDipSummary, ...] = Field(
-        default=(),
-        description="Up to three dips per failed gate, with value and limit.",
-    )
-    edges: tuple[Literal["low", "high"], ...] = Field(
-        default=(), description="Scan ends where a dip may lie beyond the window."
-    )
-    unused_names: tuple[str, ...] = Field(
-        default=(), description="Names left unmatched by passing dips."
-    )
-    gates: RangeFindGates | None = Field(
-        default=None, description="Applied gates; null when no summary is available."
-    )
-    identity_diagnostic: str | None = Field(
-        default=None, description="Owner warning about uncertain dip/name pairing."
-    )
-    writeback_applied: bool = Field(
-        default=False, description="Whether the owner confirmed a selected writeback."
-    )
-    analysis_failure: str | None = Field(
-        default=None, description="Owner analysis failure or cancellation reason."
-    )
+    summary is the owner result, or None when the child analysis was cancelled.
+    """
+
+    summary: RangeFindSummary | None
 
 
 @recipe(
@@ -117,13 +89,14 @@ class OnetoneRangeFindReport(BaseModel):
 async def onetone_range_find(
     session: RecipeSession, inputs: OnetoneRangeFindInputs
 ) -> OnetoneRangeFindReport:
-    """Acquire the requested RF sweep, analyze once, then save raw and artifacts.
+    """Sweep absolute RF in MHz (n → freq.expts), analyze once, then save.
 
-    Missing Form values stop before Run. The names (possibly empty) and gates
-    update only analysis. Ask about selected frequency writeback only when
-    the summary has named dips. A failed or child-cancelled analysis returns
-    its reason without writeback. Other recipe errors and root cancellation
-    propagate. Save once after Run even if analysis fails.
+    Omitted reps, rounds and gates keep current values. Null reps or rounds
+    clear the Form; unresolved fields fail Run readiness after overrides.
+    Names (possibly empty) and gates only affect Analyze. Ask about writeback
+    only for named dips. Report child analysis cancellation without a summary.
+    Analysis exceptions and root cancellation propagate; once Run returns,
+    save the acquired data and any completed analysis even if Analyze fails.
     """
     tab = session.open_tab(
         "onetone/range_find",
@@ -140,25 +113,21 @@ async def onetone_range_find(
 
     await tab.run()
     try:
-        try:
-            analysis = await tab.analyze(
-                "primary",
-                result=RangeFindSummary,
-                updates={
-                    "resonators": ", ".join(inputs.resonators),
-                    "min_snr": inputs.min_snr,
-                    "max_fwhm": inputs.max_fwhm,
-                    "min_separation": inputs.min_separation,
-                },
-            )
-        except GuiRpcError as error:
-            if error.reason != "operation_failed":
-                raise
-            return OnetoneRangeFindReport(analysis_failure=error.message)
-
+        analysis = await tab.analyze(
+            "primary",
+            result=RangeFindSummary,
+            updates={
+                "resonators": ", ".join(inputs.resonators),
+                "min_snr": inputs.min_snr,
+                "max_fwhm": inputs.max_fwhm,
+                "min_separation": inputs.min_separation,
+            },
+        )
         summary = analysis.result
         if summary is None:
-            return OnetoneRangeFindReport(analysis_failure=analysis.reason)
+            return OnetoneRangeFindReport(
+                summary=None, analysis_failure=analysis.reason
+            )
 
         applied = False
         if summary.resonators:
@@ -168,17 +137,7 @@ async def onetone_range_find(
                 receipt.raise_for_error()
                 applied = bool(receipt.items)
 
-        return OnetoneRangeFindReport(
-            resonators=summary.resonators,
-            unnamed=summary.unnamed,
-            unnamed_omitted=summary.unnamed_omitted,
-            rejected=summary.rejected,
-            edges=summary.edges,
-            unused_names=summary.unused_names,
-            gates=summary.gates,
-            identity_diagnostic=summary.identity_diagnostic,
-            writeback_applied=applied,
-        )
+        return OnetoneRangeFindReport(summary=summary, writeback_applied=applied)
     finally:
         tab.save()
 

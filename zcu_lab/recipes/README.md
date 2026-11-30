@@ -22,7 +22,7 @@ Mux 的 participants 使用完整 tones 清單的原始 index，逐 tone 範圍�
 框架從這個 model 產生 MCP JSON schema，不另維護手寫 schema。
 Recipe inputs 只作 JSON schema／pydantic 驗證，不渲染 GUI Form。
 Recipe 的 `Report` 可繼承 `RecipeReport`，基底提供 `writeback_applied`、`analysis_failure`、`fit_quality` 與 `diagnostics`。
-`onetone_range_find` 沒有擬合，只回傳分析摘要、寫回結果與分析失敗原因。
+`onetone_range_find` 沒有擬合。報告的 `summary` 直接使用分析的 `RangeFindSummary`。
 單目標的 `fit_quality` 轉出 owner 已計算的主擬合診斷。Mux 把這個欄位放在各 tone，頂層不做合併。
 沒有可轉出的診斷就回 null，不新增品質門檻或改變 writeback。Mux Ramsey 也轉出各 tone 的 `sampling_quality`。
 GE 的 `fit_quality` 是 joint 擬合診斷，另用 `ground_fit_quality`、`excited_fit_quality` 回報各 histogram 的擬合。Mux GE 在 Primary 的各 tone 回報這三份診斷。
@@ -198,7 +198,7 @@ QND 軸固定 0..1，但回報不裁切。Score 軸只按 score 值決定，不�
 | MCP tool | Adapter | 掃描與回報 |
 | --- | --- | --- |
 | `mux_onetone` | `mux/onetone` | `participants` 收完整 readout 的原始整數 index，依清單順序執行，不以名稱查位置。`df:{start,stop}` 是共同 MHz offset，`n` 是共用點數。回覆每 tone 的 index、name、freq、kappa、fit_quality 與 identity 診斷。 |
-| `onetone_range_find` | [`onetone/range_find`](../v2/onetone/range_find/guide.md) | 必填絕對 MHz `freq:{start,stop}`、`n` 和按預期頻率升冪排列的 `resonators` 名單。用 `[]` 只找谷。`min_snr`、`max_fwhm`（MHz）、`min_separation`（MHz）只影響分析，提供時須為有限正數，省略保留分析值。Run 後直接 Analyze；有已命名谷才詢問 `<name>.freq` 寫回，所選列覆寫或建立 resonator。回報已命名谷、未命名候選與省略數、落選門檻、邊界、未配到的名稱、實際門檻及身分提示。分析失敗時回 `analysis_failure`，不詢問寫回。完成 Run 後仍保存。 |
+| `onetone_range_find` | [`onetone/range_find`](../v2/onetone/range_find/guide.md) | 必填絕對 MHz `freq:{start,stop}`、`n` 和按預期頻率升冪排列的 `resonators` 名單，最多 64 個名稱。用 `[]` 只找谷。`min_snr`、`max_fwhm`（MHz）、`min_separation`（MHz）只影響分析，提供時須為有限正數，省略保留分析值。Run 後直接 Analyze，回報 `summary`。有已命名谷才詢問 `<name>.freq` 寫回，所選列覆寫頻率或建立 resonator。分析拋錯時回 `status="failed"` 與 `failure.reason`；只有子層分析取消才回 `summary=null` 與 `analysis_failure`。兩種情況都仍保存已取得的 Run。 |
 | `stirap_amplitude` | `twotone/stirap/amplitude` | `pump_start/pump_stop/pump_n` 與 `stokes_start/stokes_stop/stokes_n` 指定兩條獨立 gain 軸，兩組 `n → expts`。支援 signed gain 與零值，超出 [-1, 1] 在 Run 編譯時報錯。同一 program 用兩個硬體 sweep 取得二維 g/e/f counts。Pump/Stokes 各選 gauss、cosine、drag 或 arb，`pump_waveform_ref/stokes_waveform_ref` 選 library key 或 inline Form 選項，overrides 設波形參數。載波用 MHz，固定 `stokes_lead_us` 正值表示 Stokes 先。Run、Analyze、Save，不提出 writeback。 |
 | `stirap_delay` | `twotone/stirap/delay` | `start_us/stop_us/n` 掃描 Stokes lead，正值 Stokes 先、負值 Pump 先。兩條各自選 gauss、cosine、drag 或 arb 與各自時長。必填量得的 `pump_freq_mhz/stokes_freq_mhz` 與 signed gains。完整 Run、Analyze、Save，分析保存的分類計數，只套用保存的校正，不提出 writeback。 |
 | `stirap_detuning` | `twotone/stirap/detuning` | Pump 與 Stokes 各自選 gauss、cosine、drag 或 arb。`pump_start_mhz/pump_stop_mhz/pump_n` 掃內層 Pump，`stokes_start_mhz/stokes_stop_mhz/stokes_n` 掃外層 Stokes。兩軸都是加到量得載波的 MHz offset。`pump_waveform_ref/stokes_waveform_ref` 選 library key 或 `Inline: cosine` 等 Form 選項，overrides 設所選波形參數。完整 Run、Analyze、Save，不提出 writeback。 |

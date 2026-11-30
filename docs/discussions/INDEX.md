@@ -173,6 +173,7 @@
 
 ## Measure UI
 
+- 2026-12-01 [實驗圖標題只寫實驗名稱](2026-12-01-experiment-figure-titles.md)：圖形呈現。標題可補重要分析結果或區分圖的用途，不重複軸上的量與單位。
 - 2026-12-01 [Range find 改用靜態分析](2026-12-01-range-find-static-analysis.md)：刪除互動。固定門檻區分候選與落選，只為已命名谷提議寫回，不再等待 picker 確認。
 - 2026-11-30 [Guide 示意圖以宣告指名](2026-11-30-guide-schematic-declaration.md)：宣告或發現。`guide=Guide(markdown, schematic=None)` 指名 guide 與 Guide 頁右側的圖；GUI 顯示的檔案一律由宣告指名，缺檔只警告。
 - 2026-11-26 [實驗選單 key 路徑警告](2026-11-26-registry-key-path-warning.md)：公開命名。目錄對齊是慣例；成功登錄後的來源與命名診斷只警告。

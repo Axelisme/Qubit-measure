@@ -57,7 +57,7 @@ class RangeFindParams:
         """Return validated core options from comma-separated names and three gates.
 
         Whitespace-only text means an empty list. Core trims each name and raises
-        ValueError for blank list items, duplicate names or invalid thresholds.
+        ValueError for invalid names, more than 64 names or invalid thresholds.
         """
         return RangeFindOptions(
             resonators=self.resonators.split(",") if self.resonators.strip() else [],

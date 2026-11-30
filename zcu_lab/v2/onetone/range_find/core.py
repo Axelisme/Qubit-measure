@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from copy import deepcopy
 from dataclasses import dataclass
-from typing import Annotated, ClassVar, Literal, NotRequired, TypedDict
+from typing import Annotated, ClassVar, NotRequired, TypedDict
 
 import numpy as np
 from matplotlib.artist import Artist
@@ -13,7 +13,7 @@ from matplotlib.font_manager import get_font_names
 from numpy.typing import NDArray
 from pydantic import Field, field_validator
 from pydantic.dataclasses import dataclass as pydantic_dataclass
-from zcu_tools.analysis.dips import SurveyDip, survey_spectrum_dips
+from zcu_tools.analysis.dips import DipEdge, DipGate, SurveyDip, survey_spectrum_dips
 from zcu_tools.analysis.failure import AnalysisFailed
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.experiment import AxesSpec, Experiment
@@ -37,35 +37,38 @@ DEFAULT_MIN_SNR = 8.0
 DEFAULT_MAX_FWHM_MHZ = 25.0
 DEFAULT_MIN_SEPARATION_MHZ = 1.0
 _MAX_UNNAMED = 10
+_MAX_NAMES = 64  # The framework caps each summary sequence at 64 elements.
+_FIGURE_TITLE = "One-tone range find"
+
+type RangeFindGateValue = Annotated[
+    float, Field(gt=0, strict=True, allow_inf_nan=False)
+]
+"""Positive finite numeric threshold for a range-find analysis gate."""
 
 
 @pydantic_dataclass(frozen=True)
 class RangeFindOptions:
     """Name the highest-ranked passing dips in ascending RF frequency order.
 
-    resonators is an ordered list of distinct nonblank names without commas.
-    An empty list reports candidates without assigning names. Names never select
-    a readout channel. min_snr is the minimum dimensionless prominence-to-noise
+    resonators is an ordered list of up to 64 distinct nonblank names without
+    commas. An empty list reports candidates without assigning names. Names never
+    select a readout channel. min_snr is the minimum dimensionless prominence-to-noise
     ratio (default 8); max_fwhm is the maximum half-prominence width in MHz
     (default 25); min_separation is the minimum center spacing in MHz (default 1).
     Construction rejects invalid names or thresholds that are not finite and positive.
     """
 
     resonators: Annotated[list[str], Field(strict=True)]
-    min_snr: Annotated[float, Field(gt=0, strict=True, allow_inf_nan=False)] = (
-        DEFAULT_MIN_SNR
-    )
-    max_fwhm: Annotated[float, Field(gt=0, strict=True, allow_inf_nan=False)] = (
-        DEFAULT_MAX_FWHM_MHZ
-    )
-    min_separation: Annotated[float, Field(gt=0, strict=True, allow_inf_nan=False)] = (
-        DEFAULT_MIN_SEPARATION_MHZ
-    )
+    min_snr: RangeFindGateValue = DEFAULT_MIN_SNR
+    max_fwhm: RangeFindGateValue = DEFAULT_MAX_FWHM_MHZ
+    min_separation: RangeFindGateValue = DEFAULT_MIN_SEPARATION_MHZ
 
     @field_validator("resonators")
     @classmethod
     def unique_nonblank_names(cls, names: list[str]) -> list[str]:
-        """Trim surrounding whitespace and reject blank, comma-containing or duplicate names."""
+        """Trim up to 64 names; reject excess, blank, comma-containing or duplicate names."""
+        if len(names) > _MAX_NAMES:
+            raise ValueError(f"resonators must contain at most {_MAX_NAMES} names")
         names = [name.strip() for name in names]
         if any(not name or "," in name for name in names):
             raise ValueError("resonators must contain nonblank names without commas")
@@ -94,7 +97,7 @@ class RejectedDipSummary(TypedDict):
     """
 
     freq: float
-    gate: Literal["snr", "fwhm", "separation"]
+    gate: DipGate
     value: float
     limit: float
     neighbor: NotRequired[float]
@@ -125,7 +128,7 @@ class RangeFindSummary:
     unnamed: tuple[SurveyDip, ...]
     unnamed_omitted: int
     rejected: tuple[RejectedDipSummary, ...]
-    edges: tuple[Literal["low", "high"], ...]
+    edges: tuple[DipEdge, ...]
     unused_names: tuple[str, ...]
     gates: RangeFindGates
     identity_diagnostic: str | None
@@ -203,7 +206,7 @@ class RangeFindExp(Experiment[RangeFindResult, RangeFindCfg]):
         freqs = linear_freqs(cfg.freq, cfg.readout, context=context)
         # 2. Preview magnitude dips while preserving complex IQ for dip detection.
         fig, ax = context.plots.subplots(num="measurement", layout="constrained")
-        fig.suptitle("One-tone survey · Resonators · IQ magnitude")
+        fig.suptitle(_FIGURE_TITLE)
         ax.set(
             xlabel="Readout RF frequency (MHz)", ylabel="Magnitude of mean IQ (a.u.)"
         )
@@ -258,8 +261,8 @@ class RangeFindExp(Experiment[RangeFindResult, RangeFindCfg]):
         Select up to the supplied name count by SNR / FWHM, then pair them
         in ascending MHz order. Unmatched names produce a warning; zero
         candidates is a successful analysis. No live parameters are read.
-        plots receives the raw magnitude curve with dip markers, edge flags
-        and thresholds. The returned summary omits excess unnamed candidates.
+        plots receives the magnitude curve and markers for all dips. The
+        returned summary bounds the unnamed candidates and rejected dips.
         """
         if (
             "completion" in source.metadata
@@ -322,122 +325,87 @@ class RangeFindExp(Experiment[RangeFindResult, RangeFindCfg]):
             identity_diagnostic=diagnostic,
         )
         order = np.argsort(freqs)
-        _plot_dips(freqs[order], magnitude[order], summary, unnamed, plots=plots)
+        other_freqs = [*(dip.freq for dip in unnamed), *survey.rejected_freqs]
+        _plot_dips(freqs[order], magnitude[order], resonators, other_freqs, plots=plots)
         return summary
 
 
 def _plot_dips(
     freqs: NDArray[np.float64],
     magnitude: NDArray[np.float64],
-    summary: RangeFindSummary,
-    unnamed: tuple[SurveyDip, ...],
+    resonators: tuple[ResonatorDip, ...],
+    other_freqs: list[float],
     *,
     plots: Plots,
 ) -> None:
-    """Overlay survey markers on the original, sorted magnitude samples."""
-    # Use a local CJK family so that English axis typography stays unchanged.
-    installed = set(get_font_names())
-    label_font = next(
-        (
-            family
-            for family in ("Noto Sans CJK TC", "Microsoft JhengHei", "PingFang TC")
-            if family in installed
-        ),
-        "sans-serif",
-    )
-    gates = summary.gates
+    """Overlay named and other dips on the original, sorted magnitude samples."""
     fig, ax = plots.subplots(num="fit", layout="constrained")
-    fig.suptitle("One-tone survey · Resonators · IQ magnitude")
-    ax.set(
-        xlabel="Readout RF frequency (MHz)",
-        ylabel="Magnitude of mean IQ (a.u.)",
-        title=(
-            f"Min SNR {gates.min_snr:g} · Max FWHM {gates.max_fwhm:g} MHz"
-            f" · Min sep {gates.min_separation:g} MHz"
-        ),
+    fig.suptitle(_FIGURE_TITLE)
+    ax.set(xlabel="Readout RF frequency (MHz)", ylabel="Magnitude of mean IQ (a.u.)")
+    ax.plot(
+        freqs,
+        magnitude,
+        ".-",
+        color="C0",
+        linewidth=1.2,
+        markersize=3,
+        label="Measured",
     )
-    ax.plot(freqs, magnitude, ".-", color="C0", label="Measured samples")
-    if unnamed:
-        centers = [dip.freq for dip in unnamed]
-        ax.plot(
-            centers,
-            np.interp(centers, freqs, magnitude),
-            "o",
-            color="0.55",
-            markersize=5,
-            label="Unnamed candidates",
-        )
-    for gate, color, label in (
-        ("snr", "tab:orange", "落選：SNR"),
-        ("fwhm", "tab:purple", "落選：FWHM"),
-        ("separation", "tab:green", "落選：間距"),
-    ):
-        centers = [dip["freq"] for dip in summary.rejected if dip["gate"] == gate]
-        if centers:
-            ax.plot(
-                centers,
-                np.interp(centers, freqs, magnitude),
-                "o",
-                markerfacecolor="none",
-                markeredgecolor=color,
-                markeredgewidth=1.5,
-                markersize=8,
-                label=label,
-            )
-    resonators = summary.resonators
+    named_freqs = [dip.freq for dip in resonators]
+    named_heights = np.interp(named_freqs, freqs, magnitude)
+    ax.plot(
+        named_freqs,
+        named_heights,
+        "*",
+        color="crimson",
+        markersize=20,
+        markeredgecolor="black",
+        markeredgewidth=0.6,
+        zorder=5,
+        label="Named dips",
+    )
+    ax.plot(
+        other_freqs,
+        np.interp(other_freqs, freqs, magnitude),
+        "x",
+        color="black",
+        markersize=6,
+        markeredgewidth=1.2,
+        label="Other dips",
+    )
     if resonators:
-        centers = [dip.freq for dip in resonators]
-        heights = np.interp(centers, freqs, magnitude)
-        ax.plot(
-            centers,
-            heights,
-            "*",
-            color="crimson",
-            markersize=11,
-            label="Named dips",
-        )
-        # Reserve space above the trace so the frequency labels never hide dip markers.
+        # Reserve space for both label depths below the lowest dip.
         bottom, top = ax.get_ylim()
-        ax.set_ylim(top=top + 0.45 * (top - bottom))
-        span = freqs[-1] - freqs[0]
-        for row, (dip, y) in enumerate(zip(resonators, heights, strict=True)):
-            fraction = (dip.freq - freqs[0]) / span
-            if fraction < 0.16:
-                alignment, anchor = "left", 0.0
-            elif fraction > 0.84:
-                alignment, anchor = "right", 1.0
-            else:
-                alignment, anchor = "center", 0.5
-            ax.annotate(
-                f"{dip.name}: {dip.freq:.6f} MHz",
-                (dip.freq, y),
-                xytext=(dip.freq, 0.76 + 0.08 * (row % 3)),
-                textcoords=("data", "axes fraction"),
-                ha=alignment,
-                fontfamily=label_font,
-                fontsize=10,
-                arrowprops={"arrowstyle": "-", "color": "0.35", "relpos": (anchor, 0)},
-            )
-    for edge in summary.edges:
-        is_low = edge == "low"
-        boundary = freqs[0] if is_low else freqs[-1]
-        ax.axvline(boundary, color="0.8", linewidth=1.5)
-        ax.annotate(
-            "可能有谷",
-            (boundary, 0.98),
-            xycoords=("data", "axes fraction"),
-            xytext=(5 if is_low else -5, 0),
-            textcoords="offset points",
-            ha="left" if is_low else "right",
-            va="top",
-            fontfamily=label_font,
-            fontsize=10,
-            color="0.35",
+        ax.set_ylim(bottom=bottom - 0.14 * (top - bottom))
+        # Names can contain CJK text. Leave the axes and legend in the shared font.
+        installed = set(get_font_names())
+        label_font = next(
+            (
+                family
+                for family in ("Noto Sans CJK TC", "Microsoft JhengHei", "PingFang TC")
+                if family in installed
+            ),
+            "sans-serif",
         )
-    ax.legend(
-        loc="upper center",
-        bbox_to_anchor=(0.5, -0.17),
-        ncols=3,
-        prop={"family": label_font, "size": 10},
-    )
+        for row, (dip, height) in enumerate(
+            zip(resonators, named_heights, strict=True)
+        ):
+            ax.annotate(
+                f"{dip.name}\n{dip.freq:.3f}",
+                (dip.freq, height),
+                xytext=(0, -22 - 26 * (row % 2)),
+                textcoords="offset points",
+                ha="center",
+                va="top",
+                fontfamily=label_font,
+                fontsize=12,
+                color="crimson",
+                bbox={
+                    "facecolor": "white",
+                    "edgecolor": "none",
+                    "alpha": 0.85,
+                    "pad": 1,
+                },
+            )
+    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.1), ncols=3, fontsize=12)
     fig.show()
