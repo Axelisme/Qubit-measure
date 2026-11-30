@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass, replace
 from math import isfinite
+from typing import Literal
 
 import numpy as np
 from numpy.typing import NDArray
@@ -75,6 +76,171 @@ class SpectrumDip:
     depth: float
     fwhm: float
     score: float
+
+
+_DipGate = Literal["snr", "fwhm", "separation"]
+_DipEdge = Literal["low", "high"]
+
+
+@dataclass(frozen=True)
+class SurveyDip:
+    """An accepted minimum on the background-subtracted spectrum.
+
+    freq is the sampled center in MHz. snr is the dimensionless prominence-to-noise
+    ratio. fwhm is the half-prominence width in MHz, floored at the local mean step.
+    """
+
+    freq: float
+    snr: float
+    fwhm: float
+
+
+@dataclass(frozen=True)
+class RejectedDip:
+    """A minimum excluded by its first failed gate.
+
+    freq is the sampled center in MHz, snr is dimensionless, and fwhm is the
+    half-prominence width in MHz, floored at the local mean step. gate is 'snr',
+    'fwhm', or 'separation'. value and limit are the measured quantity and its
+    threshold: dimensionless for 'snr', MHz for 'fwhm' and 'separation'. For
+    'separation', value is the distance to neighbor, the blocking candidate's
+    frequency in MHz. Otherwise neighbor is None.
+    """
+
+    freq: float
+    snr: float
+    fwhm: float
+    gate: _DipGate
+    value: float
+    limit: float
+    neighbor: float | None = None
+
+
+@dataclass(frozen=True)
+class DipSurvey:
+    """Candidates, rejections and diagnostics for a single magnitude spectrum.
+
+    candidates contains every passing dip, ranked by descending SNR / FWHM,
+    with ties broken by ascending frequency. rejected groups up to three dips
+    per gate in 'snr', 'fwhm', 'separation' order; each group is sorted by descending
+    SNR, then ascending frequency. edges lists 'low' and/or 'high' (in that order)
+    if a point within the corresponding outer three samples falls below the
+    negative SNR threshold on the residual. noise is the estimated noise in
+    magnitude units; it is zero when the fallback SNR denominator was used.
+    """
+
+    candidates: tuple[SurveyDip, ...]
+    rejected: tuple[RejectedDip, ...]
+    edges: tuple[_DipEdge, ...]
+    noise: float
+
+
+def survey_spectrum_dips(
+    freqs: NDArray[np.float64],
+    magnitude: NDArray[np.float64],
+    *,
+    min_snr: float,
+    max_fwhm: float,
+    min_separation: float,
+) -> DipSurvey:
+    """Survey interior magnitude minima and report the first gate each fails.
+
+    freqs and magnitude must be matching finite 1-D arrays with >= 11 points,
+    distinct frequencies in MHz (any order), and nonnegative magnitude. Inputs
+    are not modified. All three thresholds must be finite and positive, excluding
+    booleans. Invalid spectra or thresholds raise ValueError.
+
+    Subtract the line through the outer 10% medians (at least two points per
+    side). Estimate noise as adjacent-difference MAD / 0.67449 / sqrt(2). If noise
+    is zero, use max(1e-6 * magnitude range, machine epsilon) as the denominator
+    for SNR and as the noise scale for edge flags. Flag a side if any of its outer
+    three residuals is below -min_snr times that scale.
+
+    Reject minima with prominence / noise below min_snr or with half-prominence
+    width above max_fwhm (MHz), in that order. For the rest, reject any center
+    less than min_separation (MHz) from an already accepted center, in descending
+    SNR / FWHM order (lower frequency first on ties).
+    """
+    _validate_controls(
+        (
+            ("min_snr", min_snr, False),
+            ("max_fwhm", max_fwhm, False),
+            ("min_separation", min_separation, False),
+        ),
+        None,
+    )
+    freqs, corrected, noise, floor = _prepare_spectrum(freqs, magnitude)
+    noise_scale = float(noise or floor)
+    centers, depths, widths = _measure_dips(freqs, corrected, threshold=0.0)
+    dips = tuple(
+        SurveyDip(float(freq), float(depth) / noise_scale, float(width))
+        for freq, depth, width in zip(centers, depths, widths, strict=True)
+    )
+    candidates, rejected = _apply_gates(dips, min_snr, max_fwhm, min_separation)
+    edges = _flag_edges(corrected, min_snr * noise_scale)
+    return DipSurvey(candidates, rejected, edges, float(noise))
+
+
+def _apply_gates(
+    dips: tuple[SurveyDip, ...], min_snr: float, max_fwhm: float, min_separation: float
+) -> tuple[tuple[SurveyDip, ...], tuple[RejectedDip, ...]]:
+    """Keep passing dips in score order and the three highest-SNR misses per gate."""
+    candidates: list[SurveyDip] = []
+    rejected: dict[_DipGate, list[RejectedDip]] = {
+        "snr": [],
+        "fwhm": [],
+        "separation": [],
+    }
+    for dip in sorted(dips, key=lambda dip: (-dip.snr / dip.fwhm, dip.freq)):
+        if dip.snr < min_snr:
+            rejected["snr"].append(
+                RejectedDip(dip.freq, dip.snr, dip.fwhm, "snr", dip.snr, min_snr)
+            )
+            continue
+        if dip.fwhm > max_fwhm:
+            rejected["fwhm"].append(
+                RejectedDip(dip.freq, dip.snr, dip.fwhm, "fwhm", dip.fwhm, max_fwhm)
+            )
+            continue
+        neighbor = next(
+            (
+                other.freq
+                for other in candidates
+                if abs(other.freq - dip.freq) < min_separation
+            ),
+            None,
+        )
+        if neighbor is None:
+            candidates.append(dip)
+        else:
+            rejected["separation"].append(
+                RejectedDip(
+                    dip.freq,
+                    dip.snr,
+                    dip.fwhm,
+                    "separation",
+                    abs(neighbor - dip.freq),
+                    min_separation,
+                    neighbor,
+                )
+            )
+    return tuple(candidates), tuple(
+        dip
+        for group in rejected.values()
+        for dip in sorted(group, key=lambda dip: (-dip.snr, dip.freq))[:3]
+    )
+
+
+def _flag_edges(
+    corrected: NDArray[np.float64], threshold: float
+) -> tuple[_DipEdge, ...]:
+    """Report each side whose outer three samples reach below -threshold."""
+    edges: list[_DipEdge] = []
+    if np.any(corrected[:3] < -threshold):
+        edges.append("low")
+    if np.any(corrected[-3:] < -threshold):
+        edges.append("high")
+    return tuple(edges)
 
 
 def find_spectrum_dips(
@@ -193,6 +359,27 @@ def _select_dips(
     """Apply smoothing, prominence, width and greedy score selection to a residual."""
     if options.smoothing_sigma > 0:
         corrected = gaussian_filter1d(corrected, sigma=options.smoothing_sigma)
+    centers, depths, widths = _measure_dips(freqs, corrected, threshold)
+    dips = tuple(
+        SpectrumDip(float(freq), float(depth), float(width), float(depth / width))
+        for freq, depth, width in zip(centers, depths, widths, strict=True)
+        if width <= options.max_fwhm
+    )
+    selected: list[SpectrumDip] = []
+    for dip in sorted(dips, key=lambda dip: -dip.score):
+        if all(
+            abs(dip.freq - other.freq) >= options.min_separation for other in selected
+        ):
+            selected.append(dip)
+            if len(selected) == options.max_dips:
+                break
+    return tuple(selected)
+
+
+def _measure_dips(
+    freqs: NDArray[np.float64], corrected: NDArray[np.float64], threshold: float
+) -> tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.float64]]:
+    """Return centers (MHz), prominences (magnitude), and floored widths (MHz)."""
     indices, properties = find_peaks(-corrected, prominence=threshold)
     _, _, left, right = peak_widths(
         -corrected,
@@ -209,21 +396,4 @@ def _select_dips(
         left, sample_indices, freqs
     )
     steps = (freqs[indices + 1] - freqs[indices - 1]) / 2
-    dips = tuple(
-        SpectrumDip(
-            float(freqs[index]), float(depth), float(width), float(depth / width)
-        )
-        for index, depth, width in zip(
-            indices, properties["prominences"], np.maximum(widths, steps), strict=True
-        )
-        if width <= options.max_fwhm
-    )
-    selected: list[SpectrumDip] = []
-    for dip in sorted(dips, key=lambda dip: -dip.score):
-        if all(
-            abs(dip.freq - other.freq) >= options.min_separation for other in selected
-        ):
-            selected.append(dip)
-            if len(selected) == options.max_dips:
-                break
-    return tuple(selected)
+    return freqs[indices], properties["prominences"], np.maximum(widths, steps)
