@@ -1,6 +1,6 @@
 # `zcu_tools.analysis` 模塊重點文檔
 
-**Last updated:** 2026-11-25，K-cycle Rabi joint 起點
+**Last updated:** 2026-12-01，找谷候選與診斷
 
 **讀者：** framework-dev。分析核心、純數值工具與前端 adapter 的分工速查。
 
@@ -15,21 +15,20 @@ fluxdep 的互動 line picker，也不要求 QICK。
 
 `dips.py` 的 `find_spectrum_dips(freqs, magnitude, options)` 接受 MHz 與 magnitude，
 以兩端中位數直線去背景，回傳依 depth / FWHM 降冪排列的 `SpectrumDip`。
-`DipFinderOptions` 預設不平滑、prominence 雜訊倍率 5、FWHM 上限 25 MHz、
+`DipFinderOptions` 預設 prominence 雜訊倍率 5、FWHM 上限 25 MHz、
 最小間距 1 MHz，`max_dips=None` 保留全部符合條件的谷。
 FWHM 使用半 prominence 的插值寬度，至少為谷兩側頻率步進的平均。
 函式先剔除過寬的谷，再依分數貪婪套用間距與數量上限。
 它不命名元件、不讀寫資料，也不畫圖。
 
-`estimate_prominence_factor(freqs, magnitude, options, expected_dips=N)` 依正整數峰數
-估計門檻倍率，忽略 options 原有的 prominence 倍率與數量上限。
-它先沿用 finder 的背景、雜訊、平滑、寬度與間距規則取得候選，再取第 N 與第 N+1 強
-prominence／noise 的中點。候選不足或剛好 N 個時使用現有最低門檻，保留全部候選。
-零雜訊回傳 0.0，仍受最低門檻限制。將回傳倍率與 `max_dips=N` 一起交給 finder，
-才能限制最終數量；prominence 同值或零雜訊時，finder 依既有分數與頻率順序選取。
+`survey_spectrum_dips(freqs, magnitude, min_snr=..., max_fwhm=..., min_separation=...)`
+接受 MHz 與 magnitude，依序用 SNR、FWHM（MHz）和間距（MHz）篩選谷。
+`DipSurvey` 依 SNR ÷ FWHM 排列全部通過的候選。診斷 `rejected` 每個門檻最多列三個落選谷，依 SNR 降冪排列。
+`DipGate` 與 `DipEdge` 是回報使用的門檻與掃描端型別。
+結果也回報雜訊估計。任一端的三個樣本中，若有去背景後的幅值低於 `−min_snr × 雜訊尺度`，就標記該端。
 
 `failure.AnalysisFailed` 表示數值 owner 已辨識的無法產出分析結果，與任意程式錯誤分開。
-Experiment 公開同一型別，GUI analyze work 經分類後才讓 recipe 交付 failed 值。
+Experiment 公開同一型別。Analyze 例外未被 recipe 攔截時，recipe 失敗並保留錯誤診斷。
 分類範圍由各數值 owner 文件列明，不以 ValueError／RuntimeError 的文字猜測。
 
 ## 逐點 shot SEM

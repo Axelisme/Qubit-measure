@@ -1,41 +1,35 @@
 """Measure GUI attachment for coarse pulse-readout resonance discovery."""
 
-import json
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Annotated, TypeAlias
 
-import numpy as np
-from pydantic import BaseModel, Field, TypeAdapter
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.gui.app.measure.adapter import (
     Adapter,
+    Analysis,
     AnalyzeRequest,
     Guide,
-    Interactive,
     ParameterWriteback,
     WritebackItem,
     WritebackRequest,
 )
 from zcu_tools.gui.app.measure.adapter.analyze_params import ParamMeta
-from zcu_tools.gui.app.measure.range_find_frontend import make_range_find_frontend
-from zcu_tools.gui.app.measure.range_find_plugin import (
-    DipSelection,
-    RangeFindParameters,
-    RangeFindPlugin,
-    RangeFindState,
-)
-from zcu_tools.gui.session.types import SessionEnv
+from zcu_tools.gui.expected_error import InvalidInputError
+from zcu_tools.gui.session.types import DocumentSetCapture, SessionEnv
 from zcu_tools.plotting.plots import Plots
 
 from .core import (
+    DEFAULT_MAX_FWHM_MHZ,
     DEFAULT_MIN_SEPARATION_MHZ,
+    DEFAULT_MIN_SNR,
     RangeFindCfg,
     RangeFindExp,
     RangeFindOptions,
     RangeFindResult,
+    RangeFindSummary,
 )
 from .form import make_form, resonator_frequencies
 
@@ -44,238 +38,101 @@ RangeFindRun: TypeAlias = RunRecord[RangeFindCfg, RangeFindResult]
 
 @dataclass
 class RangeFindParams:
-    """Seed the interactive guess and available labels from a JSON name list.
+    """Operator inputs for one static analysis, independent of the acquisition.
 
-    resonators is nonempty JSON text such as '["R2", "R1"]'.
-    Use temporary names for unidentified dips; the name count fixes the picker count.
-    Names initially pair in frequency order; the picker can reassign them freely.
-    min_separation is positive finite MHz, default 1 MHz as in core Options.
-    smoothing_sigma is Gaussian sigma in samples, default zero. prominence_factor
-    is the noise multiplier; None (an empty GUI field) estimates it from the name
-    count. max_fwhm limits width in MHz, default 25.
-    to_options rejects invalid JSON and delegates the domain checks to core.
+    resonators is comma-separated names in frequency order (default R1); blank
+    names on the whole field mean no assignment. min_snr is the dimensionless
+    prominence-to-noise floor (default 8), max_fwhm is the width ceiling in MHz
+    (default 25), and min_separation is the minimum gap in MHz (default 1).
     """
 
-    resonators: Annotated[str, ParamMeta(label="Resonators (JSON)")] = '["R1"]'
+    resonators: Annotated[str, ParamMeta(label="Resonators")] = "R1"
+    min_snr: Annotated[float, ParamMeta(label="Min SNR")] = DEFAULT_MIN_SNR
+    max_fwhm: Annotated[float, ParamMeta(label="Max FWHM (MHz)")] = DEFAULT_MAX_FWHM_MHZ
     min_separation: Annotated[float, ParamMeta(label="Min separation (MHz)")] = (
         DEFAULT_MIN_SEPARATION_MHZ
     )
-    smoothing_sigma: Annotated[float, ParamMeta(label="Smoothing sigma (samples)")] = (
-        0.0
-    )
-    prominence_factor: Annotated[
-        float | None, ParamMeta(label="Prominence noise factor")
-    ] = None
-    max_fwhm: Annotated[float, ParamMeta(label="Max FWHM (MHz)")] = 25.0
 
     def to_options(self) -> RangeFindOptions:
-        """Parse JSON names and return validated core Options, or raise ValueError.
+        """Return validated core options from comma-separated names and three gates.
 
-        Blank/malformed JSON, non-list values and non-string elements fail with
-        input guidance. Core rejects blank/duplicate names and invalid spacing.
-        No invalid value is replaced with a default or an empty list.
+        Whitespace-only text means an empty list. Core trims each name and raises
+        ValueError for invalid names, more than 64 names or invalid thresholds.
         """
-        try:
-            decoded: object = json.loads(self.resonators)
-        except json.JSONDecodeError as error:
-            raise ValueError(
-                f'Resonators must be a JSON list such as ["R2", "R1"]: {error.msg}'
-            ) from error
-        return TypeAdapter(RangeFindOptions).validate_python(
-            {
-                "resonators": decoded,
-                "min_separation": self.min_separation,
-                "smoothing_sigma": self.smoothing_sigma,
-                "prominence_factor": self.prominence_factor,
-                "max_fwhm": self.max_fwhm,
-            }
+        return RangeFindOptions(
+            resonators=self.resonators.split(",") if self.resonators.strip() else [],
+            min_snr=self.min_snr,
+            max_fwhm=self.max_fwhm,
+            min_separation=self.min_separation,
         )
 
 
-class ResonatorDipSummary(BaseModel):
-    """Decode one native dip; null scalars retain unavailable estimates."""
-
-    name: str | None = Field(
-        description="Assigned analysis name, or null for an unassigned manual point."
-    )
-    freq: float | None = Field(description="Absolute dip frequency in MHz.")
-    depth: float | None = Field(description="Magnitude prominence depth in a.u.")
-    fwhm: float | None = Field(description="Half-prominence dip width in MHz.")
-    score: float | None = Field(description="Depth divided by FWHM in a.u./MHz.")
-
-
-class RangeFindSummary(BaseModel):
-    """Decode accepted dips, final picker state and pairing uncertainty."""
-
-    dips: list[ResonatorDipSummary] = Field(
-        description="Dips in ascending frequency order."
-    )
-    selection: RangeFindState = Field(
-        description="Final numerical controls, candidates and selected points with component assignments."
-    )
-    prominence_factor: float = Field(
-        description="Actual prominence noise multiplier used for selection."
-    )
-    identity_diagnostic: str | None = Field(
-        description="Pairing uncertainty; null is not proof of identity."
-    )
-
-
-@dataclass
-class RangeFindAnalysis:
-    """Accepted frequency-ordered dips, final state and pairing uncertainty.
-
-    selection retains the final controls, selected samples and component mapping.
-    dips contains optional name, absolute MHz, magnitude prominence depth,
-    half-prominence FWHM in MHz and depth / FWHM score in a.u./MHz.
-    Manual points outside the current candidates have null depth/FWHM/score.
-    prominence_factor is the actual noise multiplier used for the final guess.
-    Every named selection proposes a frequency; unassigned selections do not.
-    Unassigned selections have no identity diagnostic.
-    identity_diagnostic warns that dip/component pairing needs confirmation when
-    captured frequencies do not establish strictly ascending name order. None
-    means that ordering has a finite captured frequency basis, not proven identity.
-    """
-
-    dips: tuple[ResonatorDipSummary, ...]
-    selection: RangeFindState
-    identity_diagnostic: str | None
-    prominence_factor: float
-
-
-def _get_analyze_params(result: RangeFindRun, ctx: SessionEnv) -> RangeFindParams:
-    """Start Run/Load analysis with R1 and automatic threshold.
-
-    result and ctx do not seed names. The operator can replace the name list
-    before Analyze without changing the acquisition cfg.
-    """
-    del result, ctx
+def _get_analyze_params(_source: RangeFindRun, _ctx: SessionEnv) -> RangeFindParams:
     return RangeFindParams()
 
 
-def _make_interactive_plugin(
+def _analyze(
     req: AnalyzeRequest[RangeFindRun, RangeFindParams], *, plots: Plots
-) -> RangeFindPlugin[RangeFindAnalysis]:
-    """Seed one picker from captured IQ and Analyze controls, publishing only on Done.
+) -> RangeFindSummary:
+    try:
+        options = req.analyze_params.to_options()
+    except ValueError as error:
+        raise InvalidInputError(str(error)) from error
+    summary = RangeFindExp().analyze(req.run_result, options, plots=plots)
+    if not summary.resonators:
+        return summary
+    names = [dip.name for dip in summary.resonators]
+    if _has_captured_order(req.parameters, names):
+        return summary
+    diagnostic = "dip 與元件身分配對待確認"
+    if summary.identity_diagnostic is not None:
+        diagnostic += f"；{summary.identity_diagnostic}"
+    return replace(summary, identity_diagnostic=diagnostic)
 
-    Names supply the available component labels and initial frequency-order pairing.
-    The shared static finder supplies the initial guess. Invalid curves/options
-    raise ValueError; an empty guess stays editable for manual selection.
-    Final controls and assignments, not the initial form, determine saved results
-    and writeback. Cancel leaves the previous accepted result unchanged.
-    """
-    options = req.analyze_params.to_options()
-    result = req.run_result.result
 
-    def build_result(state: RangeFindState) -> RangeFindAnalysis:
-        """Render the committed dip choices without changing picker state."""
-        analysis = _build_analysis(req, state)
-        RangeFindExp.plot_dips(
-            plugin.freqs,
-            plugin.magnitude,
-            [(dip.component, dip.freq) for dip in state.selected],
-            candidates=[dip.freq for dip in state.candidates],
-            prominence_factor=state.options.prominence_factor,
-            plots=plots,
-        )
-        return analysis
-
-    plugin = RangeFindPlugin(
-        np.asarray(result.freqs, dtype=np.float64),
-        np.abs(np.asarray(result.signals, dtype=np.complex128)),
-        components=tuple(options.resonators),
-        parameters=RangeFindParameters(
-            prominence_factor=options.prominence_factor,
-            min_separation=options.min_separation,
-            smoothing_sigma=options.smoothing_sigma,
-            max_fwhm=options.max_fwhm,
-        ),
-        build_result=build_result,
+def _has_captured_order(
+    parameters: DocumentSetCapture | None, names: list[str]
+) -> bool:
+    """Use the fixed Run/Load capture to check for strictly increasing frequencies."""
+    if parameters is None:
+        return False
+    captured_names = parameters.document().components
+    frequencies = resonator_frequencies(
+        parameters, [name for name in names if name in captured_names]
     )
-    return plugin
-
-
-def _summarize_dip(dip: DipSelection) -> ResonatorDipSummary:
-    """Keep measured MHz and optional candidate metrics without inventing a fit."""
-    return ResonatorDipSummary(
-        name=dip.component,
-        freq=dip.freq,
-        depth=None if dip.estimate is None else dip.estimate.depth,
-        fwhm=None if dip.estimate is None else dip.estimate.fwhm,
-        score=None if dip.estimate is None else dip.estimate.score,
-    )
-
-
-def _build_analysis(
-    req: AnalyzeRequest[RangeFindRun, RangeFindParams], state: RangeFindState
-) -> RangeFindAnalysis:
-    """Project accepted selections, using capture only for pairing uncertainty."""
-    dips = tuple(_summarize_dip(dip) for dip in state.selected)
-    names = [dip.name for dip in dips if dip.name is not None]
-    if not names:
-        return RangeFindAnalysis(dips, state, None, state.options.prominence_factor)
-    captured_names = (
-        req.parameters.document().components if req.parameters is not None else {}
-    )
-    frequencies = (
-        resonator_frequencies(
-            req.parameters, [name for name in names if name in captured_names]
-        )
-        if req.parameters is not None
-        else None
-    )
-    identity_diagnostic = (
-        "dip 與元件身分配對待確認"
-        if frequencies is None
-        or len(frequencies) != len(names)
-        or any(
-            left >= right
+    return (
+        frequencies is not None
+        and len(frequencies) == len(names)
+        and all(
+            left < right
             for left, right in zip(frequencies, frequencies[1:], strict=False)
         )
-        else None
-    )
-    return RangeFindAnalysis(
-        dips,
-        state,
-        identity_diagnostic,
-        state.options.prominence_factor,
     )
 
 
 def _get_writeback_items(
-    req: WritebackRequest[RangeFindRun, RangeFindAnalysis],
+    req: WritebackRequest[RangeFindRun, RangeFindSummary],
 ) -> Sequence[WritebackItem]:
-    """Propose one independently selectable <name>.freq MHz row per named dip.
+    """Propose independently selectable <name>.freq MHz rows, without applying them.
 
-    req pairs the accepted analysis with its fixed source. No module, kappa
-    or electrical-delay rows are produced. Unconfirmed dip/component pairing
-    is carried from the analysis into every row description. The warning does
-    not disable selection or Apply. No capture or existing component is required.
-    Apply creates a missing resonator with this frequency and model defaults,
-    or updates only the existing component's frequency (ADR-0008).
-    This method never applies changes.
+    Carry the pairing warning in each description without disabling Apply.
+    ADR-0008 upserts existing resonators or creates missing ones with defaults.
+    Unnamed or rejected dips never contribute rows.
     """
+    summary = req.analyze_result
+    diagnostic = (
+        ""
+        if summary.identity_diagnostic is None
+        else f"; {summary.identity_diagnostic}"
+    )
     return [
         ParameterWriteback(
             target_name=f"{dip.name}.freq",
-            description=(
-                "Coarse dip frequency (MHz)"
-                + (
-                    f", depth {dip.depth:.6g} a.u."
-                    if dip.depth is not None
-                    else ", manual sample"
-                )
-                + (
-                    f"; {req.analyze_result.identity_diagnostic}"
-                    if req.analyze_result.identity_diagnostic is not None
-                    else ""
-                )
-            ),
+            description=f"Coarse dip frequency (MHz), SNR {dip.snr:.6g}{diagnostic}",
             proposed_value=dip.freq,
             create_kind="resonator",
         )
-        for dip in req.analyze_result.dips
-        if dip.name is not None
+        for dip in summary.resonators
     ]
 
 
@@ -297,9 +154,8 @@ DEFINITION = Adapter(
     make_form=make_form,
     run=run,
     guide=Guide(markdown=Path(__file__).with_name("guide.md")),
-    analysis=Interactive(
-        plugin=_make_interactive_plugin,
-        frontend=make_range_find_frontend,
+    analysis=Analysis(
+        fn=_analyze,
         options=_get_analyze_params,
         writeback=_get_writeback_items,
         summary_lines=_summary_lines,

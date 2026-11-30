@@ -1,6 +1,6 @@
 # `zcu_tools/mcp/measure/`
 
-**Last updated:** 2026-11-23，`tab_interact` 的 frame 發布、Measure 契約連結與 `device_setup` 等待
+**Last updated:** 2026-11-30，range_find 靜態分析
 
 **讀者：** agent、framework-dev。查閱量測 MCP 的啟動、表單、operation 與寫回契約。
 
@@ -245,8 +245,9 @@ Lab 新增 `mux_onetone`、`onetone_range_find`、`twotone_flux_dep` 三個工�
 它們分別操作 `mux/onetone`、`onetone/range_find`、`twotone/flux_dep`。
 用這些 adapter 名呼叫 `recipe_guide` 可讀各自的參數、分析與 writeback 說明。
 三者都先 Run，再 Analyze，經問答接受選定候選後才寫入，最後保存。
-Range find 的 `min_separation` 透過同一 tracked Analyze 的 `updates` 傳給 owner。
-它使用 MHz，預設 1 MHz，必須有限且大於零，只影響 dip 選取，不改 acquisition grid。
+Range find 使用同步 Primary，無互動交接。透過 `updates` 傳入逗號分隔的 `resonators`，
+以及 `min_snr`、`max_fwhm`（MHz）和 `min_separation`（MHz）；它們不改掃描格點。
+空白名單只報候選，不提議寫回。操作與結果欄位見 [range find guide](../../../../zcu_lab/v2/onetone/range_find/guide.md)。
 
 作者用 `await tab.run()`、`await tab.analyze("primary"|"post", result=T)`、
 `await tab.ask_writeback()` 串接流程。
@@ -632,9 +633,8 @@ Owner 在同一個 tracked Primary／Post operation 驗證並套用更新，不�
 `done` 加入原 operation 的完成，不另建 analysis runner。
 Recipe 的 done 跳過剛完成 operation 的舊 interactive 快照，回原 recipe 的下一個 handoff 或終局；standalone 則完成自己的 execution。
 純讀與 command 都要求 holder，owner-loop commit 依序生效，沒有自動 retry。
-純讀回傳 PNG 不會發布原生 frame。Range Find 非終結命令的重畫時機與後續點擊座標，
-見 [Measure：Figure presentation](../../gui/app/measure/README.md#figure-presentation)。
-用 `h_tab_interact`、`RangeFindFrontend._refresh` 與 `FigureTileCanvas.draw` 可定位實作；
+純讀回傳 PNG 不會發布原生 frame。互動畫布的座標契約見
+[Measure：Figure presentation](../../gui/app/measure/README.md#figure-presentation)。
 提交與事件邊界見 [ADR-0067〈Adapter capability 與事件〉](../../../../docs/adr/0067-gui-application.md#adapter-capability-與事件)。
 
 GUI 將 analysis summary 的非有限數字投影為 null，以 invalid 記路徑與原因。

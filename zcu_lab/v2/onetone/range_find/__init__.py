@@ -5,6 +5,7 @@ from .core import (
     RangeFindExp,
     RangeFindOptions,
     RangeFindResult,
+    RangeFindSummary,
     ResonatorDip,
 )
 
@@ -13,5 +14,6 @@ __all__ = [
     "RangeFindExp",
     "RangeFindOptions",
     "RangeFindResult",
+    "RangeFindSummary",
     "ResonatorDip",
 ]
