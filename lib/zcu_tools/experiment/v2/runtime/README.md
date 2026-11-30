@@ -1,6 +1,6 @@
 # `zcu_tools.experiment.v2.runtime` — experiment runtime
 
-**Last updated:** 2026-11-23，取數與 GUI 的停止來源
+**Last updated:** 2026-12-01，取數預設重試一次
 
 **讀者：** framework-dev。Schedule、buffer、program acquire、停止與重試契約。
 
@@ -200,7 +200,7 @@ Data stop 是正常完成，不設 scope event，也不標記 partial。
   Acquire-only cancel 不改 Schedule outcome 或父 stop；作者可用 callback 記自己的分類，不能用父 stop 判斷 acquire 是否被取消。
 - `sched.run_acquire(program, soc, options=RunOptions(retry=N))` 設定單次 program acquire retry。
 - 所有 producer failure（包含 shot 超量 `AcquisitionContractError`）的額外重試次數都是 `options.retry`。
-  預設 `retry=0` 不重試。需要一次重試時明確傳入 `RunOptions(retry=1)`。
+  未指定 `retry` 時預設重試一次。傳入 `RunOptions(retry=0)` 可停用重試；實驗或 workflow 傳入的值優先。
   耗盡後拋出最後一次 attempt 的同一例外。若失敗時 Schedule 本身也已停止，不再重試，但仍拋出 producer 例外，不當作正常 partial。
   每次從第一 round 重跑，producer 重建 raw buffers。超量 attempt 已發布的 slot 資料回復為本次 acquire 開始前的值，耗盡重試時也不保留該 attempt 的資料。
   Warning 保留 expected／received／chunk shots 與 round index。

@@ -36,6 +36,8 @@ if TYPE_CHECKING:
         SignalSlot,
     )
 
+DEFAULT_ACQUIRE_RETRIES = 1
+
 T_Raw = TypeVar("T_Raw")
 T_KeywordRaw_contra = TypeVar("T_KeywordRaw_contra", contravariant=True)
 SignalArray: TypeAlias = NDArray[Any]
@@ -127,7 +129,7 @@ def default_decimated_raw2signal_fn(
 class AcquireOptions:
     """Policy shared by integrated and decimated program acquisition.
 
-    retry is a non-negative number of extra attempts, default zero, including
+    retry is a non-negative number of extra attempts, default one, including
     shot overrun (AcquisitionContractError). Zero never retries. Exhausted
     producer failures propagate unchanged, even if cancellation was also requested.
     Each retry reruns all rounds on the same program with fresh producer buffers;
@@ -152,7 +154,7 @@ class AcquireOptions:
     exceptions propagate unchanged without retry or changing Schedule outcome.
     """
 
-    retry: int = 0
+    retry: int = DEFAULT_ACQUIRE_RETRIES
     progress: bool = False
     progress_label: str = "rounds"
     progress_leave: bool | None = None
@@ -232,8 +234,7 @@ class AcquisitionRunner:
         Schedule itself records its stopped outcome. options.on_stop observes
         cancellation after scope release and progress cleanup.
         KeyboardInterrupt propagates unchanged without retry. Producer failures
-        use the explicit retry budget, including zero
-        retries, then propagate unchanged. A concurrent stop prevents retry but
+        use options.retry, then propagate unchanged. A concurrent stop prevents retry but
         does not suppress the failure. Overrun restores the pre-acquire slot.
         Conversion/update errors propagate without retry.
         """

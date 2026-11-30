@@ -19,6 +19,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from zcu_tools.experiment.v2.runtime.acquisition import (
+    DEFAULT_ACQUIRE_RETRIES,
     AcquireOptions,
     AcquisitionRunner,
     SignalArray,
@@ -41,7 +42,7 @@ T_Raw_co = TypeVar("T_Raw_co", covariant=True)
 class RunOptions(Generic[T_Raw]):
     """Policy for Schedule run acquisition and slot conversion.
 
-    retry is the nonnegative number of extra attempts (default zero), including
+    retry is the nonnegative number of extra attempts (default one), including
     shot overrun. Zero never retries. Exhausted producer failures propagate as
     the original exception; concurrent cancellation does not suppress them.
     Overrun restores the pre-acquire slot. External stop and interruption never
@@ -67,7 +68,7 @@ class RunOptions(Generic[T_Raw]):
     Observer exceptions propagate unchanged without retry or outcome changes.
     """
 
-    retry: int = 0
+    retry: int = DEFAULT_ACQUIRE_RETRIES
     progress: bool = False
     stop_condition: StopCondition | None = None
     converter: Callable[[T_Raw], SignalArray] | None = None

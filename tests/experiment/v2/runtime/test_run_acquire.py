@@ -58,6 +58,32 @@ class RawProgram:
         return self.acquire(soc, **kwargs)
 
 
+@pytest.mark.parametrize("failures", [1, 2])
+def test_default_acquire_retries_readout_failure_once(
+    monkeypatch: pytest.MonkeyPatch, failures: int
+) -> None:
+    soc, program = make_chunk_acquisition(reads=1)
+    read_data = soc.poll_data
+    polls = 0
+
+    def poll():
+        nonlocal polls
+        polls += 1
+        if polls <= failures:
+            raise RuntimeError("exception in readout loop")
+        return read_data()
+
+    # Inject a transport failure without replacing the program's acquire path.
+    monkeypatch.setattr(soc, "poll_data", poll)
+    with Schedule(SignalBuffer(()), scope=Scope("run")) as schedule:
+        if failures == 1:
+            np.testing.assert_array_equal(schedule.run_acquire(program, soc), 0j)
+        else:
+            with pytest.raises(RuntimeError, match="exception in readout loop"):
+                schedule.run_acquire(program, soc)
+    assert polls == 2
+
+
 @pytest.mark.parametrize("entry", ["schedule"])
 @pytest.mark.parametrize("mode", ["integrated", "decimated", "summed"])
 @pytest.mark.parametrize("retry", [0, 2])
