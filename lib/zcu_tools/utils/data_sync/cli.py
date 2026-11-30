@@ -334,6 +334,21 @@ def _keep_saved_roots(checkout: Path, settings_dir: Path) -> bool:
         raise RuntimeError("Setup cancelled: no settings were saved.") from exc
 
 
+def _prompt_labdata(default: Path) -> Path:
+    prompt = f"Existing local LabData root [{default}]: "
+    while True:
+        try:
+            path = input(prompt)
+        except UnicodeDecodeError as exc:
+            message = f"Local LabData path input is not valid {exc.encoding}."
+            # Buffered input may have consumed more than just the failed line.
+            if not (sys.stdin.isatty() and sys.stdout.isatty()):
+                raise ValueError(message) from exc
+            print(f"{message} Retype the path.", file=sys.stderr)
+        else:
+            return Path(path or default).expanduser()
+
+
 def _confirm_settings(
     checkout: Path, remote_root: str, labdata: Path | None
 ) -> SyncSettings:
@@ -341,8 +356,7 @@ def _confirm_settings(
         if labdata is None:
             remote, _, folder = remote_root.partition(":")
             default = Path.home() / (folder.rsplit("/", 1)[-1] or remote)
-            path = input(f"Existing local LabData root [{default}]: ") or str(default)
-            labdata = Path(path).expanduser()
+            labdata = _prompt_labdata(default)
         # The filesystem may have changed while the remote picker was open.
         selection = SyncSettings(remote_root, physical_labdata(checkout, labdata))
         _print_roots(selection)

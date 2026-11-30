@@ -4,6 +4,7 @@ import os
 import shutil
 import sys
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 from zcu_tools.utils.data_sync import rclone, setup
@@ -95,6 +96,55 @@ def test_setup_saves_roots_and_link_keeps_existing_data(
     assert status["prefix"] == "alice/pc1"
     assert status["labdata"] == str(root.parent.parent)
     assert status["remote_root"] == "lab:Data"
+
+
+def test_setup_retries_undecodable_terminal_path_without_reopening_picker(
+    checkout: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = checkout.parent / "量測資料"
+    root.mkdir()
+    select_remote = Mock(return_value="lab:Data")
+    monkeypatch.setattr(setup, "select_remote_root", select_remote)
+    # Model the terminal delivering a malformed line and then a fresh line.
+    stdin = io.StringIO()
+    monkeypatch.setattr(stdin, "isatty", lambda: True)
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
+    monkeypatch.setattr(
+        stdin,
+        "readline",
+        Mock(
+            side_effect=[
+                UnicodeDecodeError(
+                    "utf-8", b"\xe3../LabData\n", 0, 1, "invalid continuation byte"
+                ),
+                "../量測資料\n",
+                "\n",
+            ]
+        ),
+    )
+    monkeypatch.setattr(sys, "stdin", stdin)
+
+    assert _run(checkout, "setup") == 0
+    select_remote.assert_called_once()
+    error = capsys.readouterr().err
+    assert "Local LabData path" in error and "Retype" in error
+    assert _run(checkout, "status", "--json") == 0
+    status = json.loads(capsys.readouterr().out)
+    assert status["remote_root"] == "lab:Data"
+    assert status["labdata"] == str(root.resolve())
+
+
+def test_setup_rejects_undecodable_redirected_path_input(
+    checkout: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with io.TextIOWrapper(io.BytesIO(b"\xe3../LabData\n\n"), encoding="utf-8") as stdin:
+        monkeypatch.setattr(sys, "stdin", stdin)
+        assert _run(checkout, "setup") == 1
+
+    output = capsys.readouterr()
+    assert "Local LabData path" in output.err and "utf-8" in output.err
+    assert output.out.count("Existing local LabData root") == 1
+    assert not (checkout / ".data-sync" / "sync.json").exists()
 
 
 def test_setup_enter_keeps_saved_roots_without_starting_rclone(

@@ -24,7 +24,7 @@ uv run --directory . --no-sync -- python scripts/sync_data.py setup --labdata ..
 1. 若指定的本機根不是既存目錄，或與下述 checkout 保護路徑重疊，`setup` 會在開啟 GUI 前報錯。首次啟動會下載並驗證固定版 rclone，再開啟官方 Web GUI。`setup --no-browser` 只印網址。網址含本機登入憑證，不要分享。
 2. 在 **Remotes → Add New Remote** 選雲端服務並完成授權。已有 rclone remote 可直接重用。Google Drive 的共用 OAuth client 有 2026 年停用警告。若無法授權，請用[自有 client](https://rclone.org/drive/#making-your-own-client-id)。只需下載的帳號可設定 `drive.readonly`。
 3. 在 **Explorer** 進入要作為雲端資料根的目錄，例如 `lab-drive:QubitData`，按 **Refresh**。回終端機核對印出的路徑，按 Enter 確認。
-4. 未給 `--labdata` 時，終端機會提示本機根。預設是家目錄下的雲端資料根同名目錄。若選的是整個 remote，則預設以 remote 名稱命名。相對路徑以命令執行時的工作目錄為準。
+4. 未給 `--labdata` 時，終端機會提示本機根。預設是家目錄下的雲端資料根同名目錄。若選的是整個 remote，則預設以 remote 名稱命名。相對路徑以命令執行時的工作目錄為準。輸入和輸出都接到終端機時，若本機路徑無法解碼，程式會保留已選的雲端根，只重問本機路徑。若輸入或輸出經過重導，程式遇到解碼錯誤就會退出。
 5. 核對兩端根目錄後按 Enter 保存。`setup` 不建立 checkout 連結，也不傳資料。Ctrl+C 可在確認前取消，rclone 已保存的帳號變更不會還原。
 
 ![官方 Google Drive 連線表單](images/data-sync/drive-form.jpg)
