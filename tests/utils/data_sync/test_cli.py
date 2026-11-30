@@ -168,6 +168,47 @@ def test_bisync_initializes_then_tracks_changes_in_both_directions(
     assert invoke(checkout, "bisync", *other_scope) == 7
 
 
+@pytest.mark.parametrize(
+    ("command", "fast_list_override", "adds_fast_list"),
+    [
+        pytest.param(("bisync", "--resync"), None, True, id="resync"),
+        pytest.param(
+            ("bisync", "--resync-mode", "newer"), None, True, id="resync-mode"
+        ),
+        pytest.param(("bisync", "--resync"), "false", False, id="resync-opt-out"),
+        pytest.param(("bisync",), None, False, id="bisync"),
+        pytest.param(("copy", "push"), None, False, id="copy"),
+        pytest.param(("sync", "push"), None, False, id="sync"),
+    ],
+)
+def test_fast_list_default_applies_only_to_resync(
+    command: tuple[str, ...],
+    fast_list_override: str | None,
+    adds_fast_list: bool,
+    local_pair: tuple[Path, Path, Path],
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    checkout, local, cloud = local_pair
+    payload = write_file(local, "shared.txt", b"both sides")
+    shutil.copy2(payload, cloud / payload.name)
+    if command == ("bisync",):
+        assert invoke(checkout, "bisync", "--resync") == 0
+
+    monkeypatch.setenv("RCLONE_LOG_LEVEL", "DEBUG")
+    if fast_list_override is not None:
+        monkeypatch.setenv("RCLONE_FAST_LIST", fast_list_override)
+
+    assert invoke(checkout, *command, "--dry-run") == 0
+    # The local alias cannot show Drive's batching; inspect the actual child argv.
+    (native_start,) = (
+        line
+        for line in capfd.readouterr().err.splitlines()
+        if "starting with parameters" in line
+    )
+    assert ('"--fast-list"' in native_start) == adds_fast_list
+
+
 @pytest.mark.skipif(os.name == "nt", reason="Inject answers into native POSIX stdin")
 @pytest.mark.parametrize(("reply", "removed"), [(b"n\n", False), (b"y\n", True)])
 def test_interactive_sync_respects_native_confirmation(
