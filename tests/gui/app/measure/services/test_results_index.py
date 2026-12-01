@@ -3,7 +3,6 @@
 import errno
 import json
 import os
-import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from threading import Event
@@ -33,10 +32,9 @@ from zcu_tools.resources.entry import (
     SaveLayout,
 )
 
-from ._workflow_harness import DeferredBackground
+from tests.gui.app.measure._directory_link import link_directory, unlink_directory_link
 
-if sys.platform == "win32":
-    import _winapi
+from ._workflow_harness import DeferredBackground
 
 _RUN1 = "20261023T010000Z-aaaaaa"
 _RUN2 = "20261023T020000Z-bbbbbb"
@@ -166,14 +164,6 @@ def project(tmp_path: Path) -> Path:
     return tmp_path
 
 
-def _link_directory(link: Path, target: Path) -> None:
-    if sys.platform == "win32":
-        _winapi.CreateJunction(str(target), str(link))
-        assert link.is_junction()
-    else:
-        link.symlink_to(target, target_is_directory=True)
-
-
 def test_linked_roots_match_a_physical_project_without_writes(project: Path) -> None:
     database = project / "Database"
     result = project / "result"
@@ -188,8 +178,8 @@ def test_linked_roots_match_a_physical_project_without_writes(project: Path) -> 
     checkout.mkdir()
     ledger_storage.mkdir()
     result = result.rename(ledger_storage / "result")
-    _link_directory(checkout / "Database", database)
-    _link_directory(checkout / "result", result)
+    link_directory(checkout / "Database", database)
+    link_directory(checkout / "result", result)
 
     def saved_files() -> dict[Path, bytes | None]:
         return {
@@ -221,9 +211,9 @@ def test_figure_only_ledger_requires_the_exact_configured_or_physical_path(
     database = project / "Database"
     checkout = project / "checkout"
     checkout.mkdir()
-    _link_directory(checkout / "Database", database)
-    _link_directory(checkout / "result", project / "result")
-    _link_directory(project / "unrelated-alias", database)
+    link_directory(checkout / "Database", database)
+    link_directory(checkout / "result", project / "result")
+    link_directory(project / "unrelated-alias", database)
     for name, spelling in (
         ("alpha", checkout / "Database"),
         ("beta", project / "unrelated-alias"),
@@ -258,8 +248,8 @@ def test_figure_only_ledger_requires_the_exact_configured_or_physical_path(
 def test_first_background_batch_can_read_linked_contents(project: Path) -> None:
     checkout = project / "checkout"
     checkout.mkdir()
-    _link_directory(checkout / "Database", project / "Database")
-    _link_directory(checkout / "result", project / "result")
+    link_directory(checkout / "Database", project / "Database")
+    link_directory(checkout / "result", project / "result")
     background = DeferredBackground()
     scheduler = ManualOwnerScheduler()
     owner = ResultsIndexOwner(checkout, background, scheduler)
@@ -304,23 +294,31 @@ def test_scan_keeps_both_bound_roots_when_links_are_retargeted(project: Path) ->
     figure.parent.mkdir(parents=True)
     figure.write_bytes(b"different source")
     for name in ("Database", "result"):
-        _link_directory(checkout / name, project / name)
+        link_directory(checkout / name, project / name)
 
     def retarget(batch: ResultEntryBatch) -> None:
         if batch.entry != "alpha":
             return
         for name in ("Database", "result"):
             link = checkout / name
-            if link.is_junction():
-                link.rmdir()
-            else:
-                link.unlink()
-            _link_directory(link, alternate / name)
+            unlink_directory_link(link)
+            link_directory(link, alternate / name)
 
     retained = scan_results(checkout, on_entry=retarget)
     assert retained.runs == expected.runs  # Includes the ledger identity of beta.
     assert not retained.issues
-    # Only a new scan is allowed to index the new source.
+    # Published rows still describe A, but their files cannot be opened once
+    # the configured Database points elsewhere. A new query can index B.
+    for read in (
+        lambda: retained.read_figure(key, "readout.png"),
+        lambda: retained.read_analysis(key, "analysis.json"),
+        lambda: retained.read_metadata(key),
+        lambda: retained.read_cfg(key),
+    ):
+        with pytest.raises(
+            ValueError, match="Database source changed.*Restart Measure GUI"
+        ):
+            read()
     fresh = scan_results(checkout)
     other = fresh.get_run(key)
     assert other.run_path == replacement
@@ -825,11 +823,12 @@ def test_reads_reject_replaced_ancestor_roots(project: Path, ancestor: str) -> N
     moved = project / "detached"
     source.rename(moved)
     source.symlink_to(moved, target_is_directory=True)
-    with pytest.raises(ValueError, match="escapes"):
+    reason = "Database source changed" if ancestor == "Database" else "escapes"
+    with pytest.raises(ValueError, match=reason):
         index.read_figure(run.key, "readout.png")
-    with pytest.raises(ValueError, match="escapes"):
+    with pytest.raises(ValueError, match=reason):
         index.read_cfg(run.key)
-    with pytest.raises(ValueError, match="escapes"):
+    with pytest.raises(ValueError, match=reason):
         index.read_analysis(run.key, "analysis.json")
 
 
@@ -954,7 +953,7 @@ def test_data_root_faults_are_distinct_from_missing_roots(
     if fault == "dangling":
         target = tmp_path / "target"
         target.mkdir()
-        _link_directory(root, target)
+        link_directory(root, target)
         target.rmdir()
     elif fault == "file":
         root.write_text("not a directory", encoding="utf-8")

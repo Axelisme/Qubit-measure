@@ -6,6 +6,7 @@ import os
 import stat
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from functools import cached_property
 from pathlib import Path
 from types import MappingProxyType
 
@@ -123,8 +124,10 @@ class ResultsIndex:
     issues records entries/run directories that could not be safely enumerated;
     per-file and Result ledger failures remain in ResultRun.issues.
     Member selectors are exact indexed filenames, never arbitrary paths.
-    Filesystem/schema errors propagate from document reads. Refresh by calling
-    scan_results again; membership is fixed but reads see current file contents.
+    If the configured Database resolves away from the bound directory or cannot
+    be resolved, file access raises ValueError with restart guidance (ADR-0067).
+    Filesystem/schema errors propagate from document reads. A new scan binds its
+    own roots; within one index, membership is fixed but file contents can change.
     """
 
     project_root: Path
@@ -132,63 +135,94 @@ class ResultsIndex:
     issues: tuple[ResultItemIssue, ...] = ()
     database_root: Path | None = field(default=None, kw_only=True)
 
+    @cached_property
+    def _runs_by_key(self) -> Mapping[str, ResultRun]:
+        # A gallery pass checks every displayed member. Index the rows once,
+        # not the file state, so lookup cost does not grow with every check.
+        return MappingProxyType({run.key: run for run in reversed(self.runs)})
+
     def get_run(self, key: str) -> ResultRun:
         """Return the run with opaque key; unknown keys raise KeyError."""
-        for run in self.runs:
-            if run.key == key:
-                return run
-        raise KeyError(f"unknown run key: {key!r}")
+        try:
+            return self._runs_by_key[key]
+        except KeyError:
+            raise KeyError(f"unknown run key: {key!r}") from None
 
     def _checked_run(self, key: str) -> ResultRun:
         run = self.get_run(key)
-        _checked_run(
-            self.database_root or self.project_root / "Database",
-            run.entry,
-            run.run_path,
-        )
+        configured = self.project_root / "Database"
+        database = self.database_root or configured
+        if self.database_root is not None:
+            message = "Database source changed. Restart Measure GUI to browse the current source."
+            try:
+                current = configured.resolve(strict=True)
+            except (OSError, RuntimeError) as error:
+                raise ValueError(message) from error
+            if current != database:
+                raise ValueError(message)
+        _checked_run(database, run.entry, run.run_path)
         return run
 
-    def read_metadata(self, key: str) -> JsonObject:
-        """Read the saved metadata JSON without admitting it as current RunMetadata.
+    def checked_data_path(self, key: str) -> Path:
+        """Return the exact indexed data.h5 path after source and containment checks.
 
-        Unknown keys raise KeyError; absent data.h5 raises FileNotFoundError.
-        Container/document errors and containment checks match read_cfg.
+        Unknown run keys raise KeyError; a run without indexed data.h5 raises
+        FileNotFoundError. Changed Database sources and escaping paths raise
+        ValueError. The path can still be missing or unreadable; callers that
+        load results must run normal admission.
         """
         run = self._checked_run(key)
         if run.data_path is None:
             raise FileNotFoundError(run.run_path / "data.h5")
-        return read_doc(_inside(run.run_path, run.data_path), "metadata")
+        return _inside(run.run_path, run.data_path)
+
+    def read_metadata(self, key: str) -> JsonObject:
+        """Read the saved metadata JSON for key without current RunMetadata admission.
+
+        Path errors match checked_data_path; container/document errors propagate
+        from datafile.read_doc.
+        """
+        return read_doc(self.checked_data_path(key), "metadata")
 
     def read_cfg(self, key: str) -> JsonObject:
         """Read the full native cfg envelope for key, without arrays.
 
-        Unknown keys raise KeyError; absent data.h5 raises FileNotFoundError.
-        Missing docs and invalid containers retain datafile.read_doc errors.
+        Path errors match checked_data_path; container/document errors propagate
+        from datafile.read_doc.
         """
-        run = self._checked_run(key)
-        if run.data_path is None:
-            raise FileNotFoundError(run.run_path / "data.h5")
-        return read_doc(_inside(run.run_path, run.data_path), "cfg")
+        return read_doc(self.checked_data_path(key), "cfg")
 
     def read_analysis(self, key: str, selector: str) -> JsonObject:
         """Read a finite JSON object from an indexed analysis filename.
 
         Unknown keys/selectors raise KeyError; invalid JSON raises ValueError.
-        No producer envelope fields are removed or interpreted.
+        Source and containment errors match checked_data_path. No producer
+        envelope fields are removed or interpreted.
         """
         run = self._checked_run(key)
         path = _select_member(run.analysis_paths, selector, kind="analysis")
         return _read_json(_inside(run.run_path, path))
 
     def read_figure(self, key: str, selector: str) -> bytes:
-        """Read PNG bytes for an exact indexed filename; unknowns raise KeyError.
+        """Read PNG bytes for a run key and exact indexed filename.
 
-        Paths resolving outside the indexed run root raise ValueError, including
-        symlinks changed after scanning. I/O errors propagate without writes.
+        Unknown keys or filenames raise KeyError. Source and containment errors
+        match checked_data_path. I/O errors propagate without writes.
         """
+        return self._checked_figure_path(key, selector).read_bytes()
+
+    def stat_figure(self, key: str, selector: str) -> os.stat_result:
+        """Return current file status for a run key and exact indexed PNG name.
+
+        Source and containment checks match read_figure. Unknown selectors and
+        filesystem errors propagate; no PNG bytes are read.
+        """
+        return self._checked_figure_path(key, selector).stat()
+
+    def _checked_figure_path(self, key: str, selector: str) -> Path:
         run = self._checked_run(key)
         path = _select_member(run.figure_paths, selector, kind="figure")
-        return _inside(run.run_path, path).read_bytes()
+        return _inside(run.run_path, path)
 
 
 class ResultsScanCancelled(RuntimeError):

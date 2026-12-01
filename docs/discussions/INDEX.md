@@ -270,6 +270,7 @@
 - 2026-11-30 [LabData setup 預設沿用兩端根](2026-11-30-labdata-setup-reuse.md)：設定流程。已有設定時先讓操作者沿用；首次設定和改根保留官方 Web GUI。
 - 2026-12-01 [LabData 的預設傳輸 prefix 由 setup 保存](2026-12-01-labdata-default-prefix.md)：傳輸範圍（superseded）。當時的預設獨立於資料連結，整根改用 `--all`。
 - 2026-12-01 [Checkout 的資料連結與傳輸共用 prefix](2026-12-01-labdata-checkout-prefix.md)：設定流程。`setup` 和 `link` 共用保存流程，`status` 只讀設定。
+- 2026-12-02 [Results Browser 資料根連結](2026-12-02-results-browser-linked-data-roots.md)：索引來源。只在設定的資料根接受目錄連結；`Database` 改指後舊索引拒絕讀檔與 Open。
 
 ## 量測策略
 

@@ -645,10 +645,12 @@ class ResultsBrowser(QWidget):
             )
         )
         if already_in_run:
-            self._lightbox.present(
-                self._gallery.original_pixmap(run, figure),
-                f"{run.run_path.name[-6:]} / {figure}",
-            )
+            try:
+                raster = self._gallery.original_pixmap(run, figure)
+            except (OSError, ValueError, KeyError) as error:
+                self._feedback.setText(f"Cannot open saved figure: {error}")
+                return
+            self._lightbox.present(raster, f"{run.run_path.name[-6:]} / {figure}")
 
     def _render_details(self, runs: tuple[ResultRun, ...]) -> None:
         run = (
@@ -697,11 +699,12 @@ class ResultsBrowser(QWidget):
 
     def _load_run(self, run: ResultRun) -> None:
         try:
+            path = self._index.checked_data_path(run.key)
             resolution = self._resolve_experiment(run.experiment)
             if resolution.adapter_name is None:
                 self._feedback.setText(f"Cannot open analysis tab: {resolution.reason}")
                 return
-            outcome = self._open_run(resolution.adapter_name, str(run.data_path))
+            outcome = self._open_run(resolution.adapter_name, str(path))
         except Exception as error:
             logger.exception("Cannot open saved history in a new tab")
             self._feedback.setText(f"Cannot open analysis tab: {error}")

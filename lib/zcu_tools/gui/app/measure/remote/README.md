@@ -1,6 +1,6 @@
 # `gui.app.measure.remote`
 
-**Last updated:** 2026-11-23，Figures-only Analyze 的 RPC 空摘要與 recipe 結果連結
+**Last updated:** 2026-12-02，Results Browser 資料根
 
 **讀者：** framework-dev。量測 GUI 的 RPC 方法、控制權與來源投影契約。
 
@@ -83,9 +83,10 @@ See [Wire contract](#wire-contract) for the current wire and GUI versions.
 `results.list()` returns `{runs: [...], issues: [...]}` from a fresh project-wide Database
 snapshot through `Controller.query_results() -> ResultsIndex`. It uses the same
 scanner as the Results Browser but runs a new complete scan for each request,
-without using the browser's partial or retained index. It needs neither an opened
-entry nor a selected point and does not switch either. A missing Database returns
-empty runs and issues.
+without using the browser's partial or retained index. Each request binds its
+own physical `Database` and `result` roots, including configured directory links
+(ADR-0067). It needs neither an opened entry nor a selected point and does not
+switch either. A missing Database returns empty runs and issues.
 Top-level issues contain `entry`, absolute `path` and `reason` for Database items
 that could not be safely enumerated. `entry` is null for a Database root error.
 Escaping paths are not followed and do not hide healthy entries. Global parameters and ledger

@@ -1,6 +1,6 @@
 # Measure services
 
-**Last updated:** 2026-11-19，Results Browser 索引
+**Last updated:** 2026-12-02，Results Browser 資料根
 
 **讀者：** framework-dev、agent。查找 Measure application 操作的 owner，以及 service 與 session、UI、remote 的接縫。
 
@@ -29,6 +29,7 @@ Ledger 讀取使用 resources 的無 lock typed partial snapshot，只消費 acq
 沒有對應 Result entry 的 Database run 仍可瀏覽。無法安全列舉的 Database 項目
 以 `ResultsIndex.issues` 回報 entry、路徑與原因，不偽造 run；可列出的 run
 則沿用 `ResultRun.issues`。Symlink escape 項目不讀、不跟隨。
+`ResultsIndex` 固定掃描時解析的 `Database`。文件和圖檔讀取、縮圖 stat、Open 的 native path 都重驗設定根與 run 範圍。`checked_data_path` 不讀檔、不做 Load admission。行為見 [ADR-0067〈Results browser 唯讀檢視〉](../../../../../../docs/adr/0067-gui-application.md#results-browser-唯讀檢視)。
 
 `RunService` 在提交 worker 前固定 DocumentSetCapture 的參數快照。Worker 以 RunMetadata 組內容並將 JSON dump 放入 record.metadata，後續切換 point 不改這份分析環境。
 RunService 自己記錄 Stop 與成功的 selector cancel，交付 stop_requested。

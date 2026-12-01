@@ -40,7 +40,7 @@ ADR 宣告 package 之間的依賴方向時，同時在 `.importlinter` 建立�
 ## GUI Service Architecture
 
 - [0064 — GUI process startup 與 app composition](0064-process-startup.md)：Launcher、runtime、composition 與 startup／on_close 的資源和 session 交接。
-- [0067 — GUI 應用核心與前端邊界](0067-gui-application.md)：Shared session、應用核心、前端反應與各 GUI pane 的 owner。
+- [0067 — GUI 應用核心與前端邊界](0067-gui-application.md)：Shared session、應用核心、前端反應與各 GUI pane 的 owner；含 [Results Browser 的唯讀索引與資料根](0067-gui-application.md#results-browser-唯讀檢視)。
 - [0076 — Device 活動快照與 run 後讀回](0076-device-activity-and-readback.md)：Driver 活動狀態、DeviceManager 快照、單名稱 registry 與 run 後 cache 讀回。局部規則見 [FakeDevice 的 address 身分](../../lib/zcu_tools/device/README.md#fakedevice-的-address-身分)與[裝置活動標記](../../lib/zcu_tools/gui/session/ui/README.md#裝置活動標記)。
 
 ## Cfg / Value Model
