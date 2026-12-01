@@ -226,6 +226,11 @@ class ResultEntry:
         return self._result_path / "predictors"
 
     @property
+    def fast_drag_designs_path(self) -> Path:
+        """Return this entry's Result FAST-DRAG designs directory without I/O."""
+        return self._result_path / "fast_drag_designs"
+
+    @property
     def database_path(self) -> Path:
         """Return this entry's exact Database directory, not the parent root."""
         return self._database_path
