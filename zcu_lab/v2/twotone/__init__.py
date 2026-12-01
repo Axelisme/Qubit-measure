@@ -39,9 +39,11 @@ from zcu_lab.v2.twotone.zigzag.core import ZigZagCfg, ZigZagExp
 from zcu_lab.v2.twotone.zigzag_scan.core import (
     ZigZagScanAnalysis,
     ZigZagScanAnalyzeOptions,
-    ZigZagScanCfg,
-    ZigZagScanExp,
 )
+from zcu_lab.v2.twotone.zigzag_scan.freq import ZigZagScanCfg as ZigZagScanFreqCfg
+from zcu_lab.v2.twotone.zigzag_scan.freq import ZigZagScanFreqExp
+from zcu_lab.v2.twotone.zigzag_scan.gain import ZigZagScanCfg as ZigZagScanGainCfg
+from zcu_lab.v2.twotone.zigzag_scan.gain import ZigZagScanGainExp
 
 __all__ = [
     # modules
@@ -90,8 +92,10 @@ __all__ = [
     # zigzag
     "ZigZagExp",
     "ZigZagCfg",
-    "ZigZagScanExp",
-    "ZigZagScanCfg",
+    "ZigZagScanFreqExp",
+    "ZigZagScanFreqCfg",
+    "ZigZagScanGainExp",
+    "ZigZagScanGainCfg",
     "ZigZagScanAnalyzeOptions",
     "ZigZagScanAnalysis",
 ]

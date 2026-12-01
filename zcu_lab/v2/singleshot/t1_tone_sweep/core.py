@@ -9,7 +9,7 @@ from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 from matplotlib.ticker import MaxNLocator
 from numpy.typing import NDArray
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 from qick import QickConfig
 from zcu_tools.analysis.fitting.multi_decay import fit_dual_transition_rates
@@ -162,6 +162,10 @@ def _fit_transition_rates(
 
 
 class T1WithToneSweepCfg(ConfigBase):
+    """Shared fields for both outer sweep variants; concrete cfgs select one axis."""
+
+    _sweep: ClassVar[Literal["gain", "freq"] | None] = None
+
     reset: Annotated[Reset.Cfg | None, FieldMeta(label="Reset")] = None
     pi_pulse: Annotated[Pulse.Cfg, FieldMeta(label="Pi Pulse")]
     probe_pulse: Annotated[Pulse.Cfg, FieldMeta(label="Probe Pulse")]
@@ -211,13 +215,21 @@ class T1WithToneSweepCfg(ConfigBase):
         ),
     ] = Field(default=0, ge=0)
 
+    @model_validator(mode="before")
+    @classmethod
+    def _require_variant_sweep(cls, values: object) -> object:
+        if cls._sweep is not None and isinstance(values, dict):
+            other = "freq" if cls._sweep == "gain" else "gain"
+            if values.get(cls._sweep) is None or values.get(other) is not None:
+                raise ValueError(f"Set only the {cls._sweep} outer sweep, not {other}")
+        return values
 
-class T1WithToneSweepExp(Experiment[T1WithToneSweepResult, T1WithToneSweepCfg]):
-    Options: ClassVar[type[T1WithToneSweepAnalyzeOptions]] = (
-        T1WithToneSweepAnalyzeOptions
-    )
 
-    AXES_SPEC: ClassVar[AxesSpec[T1WithToneSweepResult, T1WithToneSweepCfg]] = AxesSpec(
+def tone_sweep_axes[CfgT: T1WithToneSweepCfg](
+    cfg_type: type[CfgT], *, tag: str
+) -> AxesSpec[T1WithToneSweepResult, CfgT]:
+    """Declare the Native count mapping for this variant's cfg type and tag."""
+    return AxesSpec(
         axes=(
             AxesSpec.Axis(
                 values=(0, 1, 2), label="Population", unit="None", dtype=np.int64
@@ -233,9 +245,19 @@ class T1WithToneSweepExp(Experiment[T1WithToneSweepResult, T1WithToneSweepCfg]):
         z=AxesSpec.Z("counts", label="Class counts", unit="count", dtype=np.float64),
         data_variable=DataVariable("counts"),
         result_type=T1WithToneSweepResult,
-        cfg_type=T1WithToneSweepCfg,
+        cfg_type=cfg_type,
         cfg_schema_version="5.0",
-        tag="singleshot/t1/t1_with_tone_sweep",
+        tag=tag,
+    )
+
+
+class T1WithToneSweepBase[CfgT: T1WithToneSweepCfg](
+    Experiment[T1WithToneSweepResult, CfgT]
+):
+    """Share acquisition and analysis; a gain or frequency subclass supplies the spec."""
+
+    Options: ClassVar[type[T1WithToneSweepAnalyzeOptions]] = (
+        T1WithToneSweepAnalyzeOptions
     )
 
     def _resolve_outer_sweep(
@@ -303,9 +325,7 @@ class T1WithToneSweepExp(Experiment[T1WithToneSweepResult, T1WithToneSweepCfg]):
         figure.show()
         return (*heatmaps, *lines)
 
-    def run(
-        self, cfg: T1WithToneSweepCfg, *, context: RunContext
-    ) -> T1WithToneSweepResult:
+    def run(self, cfg: CfgT, *, context: RunContext) -> T1WithToneSweepResult:
         """Measure tone-driven relaxation versus probe gain or frequency.
 
         For each outer sweep value, prepare without/with a pi pulse, apply
@@ -313,10 +333,17 @@ class T1WithToneSweepExp(Experiment[T1WithToneSweepResult, T1WithToneSweepCfg]):
         g/e/other counts summed over rounds with axes (outer value, initial g/e, length, state).
         Lengths are in us; missing acquisitions remain NaN.
 
-        cfg.delay supplies a SweepCfg time window for linear or decay sampling.
-        Invalid or non-positive lengths fail
-        before acquisition. Classification uses the first readout tone's circle classifier.
+        Pass this variant's cfg; another type raises TypeError. cfg.delay
+        supplies a SweepCfg time window for linear or decay sampling. Invalid or
+        non-positive lengths fail before acquisition. Classification uses the
+        first readout tone's circle classifier.
         """
+        spec = self.AXES_SPEC
+        if spec is None or not isinstance(cfg, spec.cfg_type):
+            raise TypeError(
+                "Use the gain or frequency experiment with its matching cfg"
+            )
+
         # 1. Prepare the classified outer-sweep and pulse-length coordinates.
         # Copy the cfg and select the classifier before dispatching acquisition.
         cfg = deepcopy(cfg)
@@ -407,7 +434,7 @@ class T1WithToneSweepExp(Experiment[T1WithToneSweepResult, T1WithToneSweepCfg]):
 
     def analyze(
         self,
-        source: RunRecord[T1WithToneSweepCfg, T1WithToneSweepResult],
+        source: RunRecord[CfgT, T1WithToneSweepResult],
         options: T1WithToneSweepAnalyzeOptions,
         *,
         plots: Plots,

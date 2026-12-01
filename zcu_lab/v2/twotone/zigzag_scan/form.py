@@ -5,13 +5,14 @@ from zcu_tools.gui.form_adapter import Form, FormContext
 
 from zcu_lab.v2.support.measure.ctx_helpers import source, t1_initial_time
 
-from .core import ZigZagScanCfg
+from .freq import ZigZagScanCfg as FreqCfg
+from .gain import ZigZagScanCfg as GainCfg
 
 
-def make_gain_form(ctx: FormContext) -> Form[ZigZagScanCfg]:
+def make_gain_form(ctx: FormContext) -> Form[GainCfg]:
     """Build starting values and shape from the captured source availability."""
     return Form(
-        ZigZagScanCfg,
+        GainCfg,
         tree={
             "reset": Slot("$qubit.module.reset"),
             "X90_pulse": source(
@@ -44,10 +45,10 @@ def make_gain_form(ctx: FormContext) -> Form[ZigZagScanCfg]:
     )
 
 
-def make_freq_form(ctx: FormContext) -> Form[ZigZagScanCfg]:
+def make_freq_form(ctx: FormContext) -> Form[FreqCfg]:
     """Build starting values and shape from the captured source availability."""
     return Form(
-        ZigZagScanCfg,
+        FreqCfg,
         tree={
             "reset": Slot("$qubit.module.reset"),
             "X90_pulse": source(

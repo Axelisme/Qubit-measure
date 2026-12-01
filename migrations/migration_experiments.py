@@ -3,6 +3,8 @@
 from functools import partial
 
 import numpy as np
+from zcu_tools.datafile import DataVariable
+from zcu_tools.experiment import AxesSpec
 
 from migrations.experiment_declaration import (
     declare_migration_experiment as _declaration,
@@ -141,6 +143,42 @@ _MIST_GAIN_SCHEMA = (
     ),
 )
 
+# ADR-0063: Keep these historical Labber identities and disk layouts offline.
+# Their old tags do not identify which variant ran. Keep the original output
+# tags and validate with the common cfg fields, not a gain/freq-only validator.
+# These are equivalent to the prior declarations; profile revisions are unchanged.
+_LEGACY_T1_TONE_SWEEP = AxesSpec(
+    axes=(
+        AxesSpec.Axis(
+            values=(0, 1, 2), label="Population", unit="None", dtype=np.int64
+        ),
+        AxesSpec.Axis("lengths", label="Time", unit="s", scale=1e-6, dtype=np.float64),
+        AxesSpec.Axis(
+            values=(0, 1), label="Initial State", unit="None", dtype=np.int64
+        ),
+        AxesSpec.Axis("xs", label="Sweep Value", unit="a.u.", dtype=np.float64),
+    ),
+    z=AxesSpec.Z("counts", label="Class counts", unit="count", dtype=np.float64),
+    data_variable=DataVariable("counts"),
+    result_type=singleshot_t1_tone_sweep.T1WithToneSweepResult,
+    cfg_type=singleshot_t1_tone_sweep.T1WithToneSweepCfg,
+    cfg_schema_version="5.0",
+    tag="singleshot/t1/t1_with_tone_sweep",
+)
+
+_LEGACY_ZIGZAG_SCAN = AxesSpec(
+    axes=(
+        AxesSpec.Axis("values", label="Sweep value", unit="a.u."),
+        AxesSpec.Axis("times", label="Times", unit="a.u.", dtype=np.int64),
+    ),
+    z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
+    result_type=twotone_zigzag_scan.ZigZagScanResult,
+    cfg_type=twotone_zigzag_scan.ZigZagScanCfg,
+    cfg_schema_version="3.0",
+    tag="twotone/ge/zigzag_scan",
+)
+
+
 # Explicit core declarations, including notebook-only experiments. No discovery,
 # import of GUI definitions, mutable registry or kind registration occurs here.
 # Changes to this declaration surface also bump the concrete mapping revisions.
@@ -210,7 +248,7 @@ MIGRATION_EXPERIMENTS = (
     _declaration(singleshot_reset_check.ResetCheckExp.AXES_SPEC),
     _declaration(singleshot_t1.T1Exp.AXES_SPEC),
     _declaration(singleshot_t1_tone.T1WithToneExp.AXES_SPEC),
-    _declaration(singleshot_t1_tone_sweep.T1WithToneSweepExp.AXES_SPEC),
+    _declaration(_LEGACY_T1_TONE_SWEEP),
     _declaration(twotone_ac_stark.AcStarkExp.AXES_SPEC),
     _declaration(twotone_ac_stark_ramsey.AcStarkRamseyExp.AXES_SPEC),
     _declaration(twotone_allxy.AllXY_Exp.AXES_SPEC),
@@ -259,5 +297,5 @@ MIGRATION_EXPERIMENTS = (
         ),
     ),
     _declaration(twotone_zigzag.ZigZagExp.AXES_SPEC),
-    _declaration(twotone_zigzag_scan.ZigZagScanExp.AXES_SPEC),
+    _declaration(_LEGACY_ZIGZAG_SCAN),
 )

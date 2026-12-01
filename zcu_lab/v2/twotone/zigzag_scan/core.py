@@ -8,6 +8,7 @@ import numpy as np
 from matplotlib.artist import Artist
 from matplotlib.ticker import MaxNLocator, ScalarFormatter
 from numpy.typing import NDArray
+from pydantic import model_validator
 from pydantic.dataclasses import dataclass as validated_dataclass
 from scipy.ndimage import gaussian_filter1d
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
@@ -59,6 +60,10 @@ def zigzag_signal2real(signals: NDArray[np.complex128]) -> NDArray[np.float64]:
 
 
 class ZigZagScanCfg(ConfigBase):
+    """Shared fields for both repeated-gate sweep variants."""
+
+    _sweep: ClassVar[Literal["gain", "freq"] | None] = None
+
     reset: Annotated[Reset.Cfg | None, FieldMeta(label="Reset")] = None
     X90_pulse: Annotated[Pulse.Cfg, FieldMeta(label="X90 Pulse")]
     X180_pulse: Annotated[Pulse.Cfg | None, FieldMeta(label="X180 Pulse")] = None
@@ -119,6 +124,15 @@ class ZigZagScanCfg(ConfigBase):
         ),
     ]
 
+    @model_validator(mode="before")
+    @classmethod
+    def _require_variant_sweep(cls, values: object) -> object:
+        if cls._sweep is not None and isinstance(values, dict):
+            other = "freq" if cls._sweep == "gain" else "gain"
+            if values.get(cls._sweep) is None or values.get(other) is not None:
+                raise ValueError(f"Set only the {cls._sweep} sweep, not {other}")
+        return values
+
 
 def _live_plot(
     plots: Plots,
@@ -159,29 +173,29 @@ def _live_plot(
     return update
 
 
-class ZigZagScanExp(Experiment[ZigZagScanResult, ZigZagScanCfg]):
-    Options: ClassVar[type[ZigZagScanAnalyzeOptions]] = ZigZagScanAnalyzeOptions
-
-    SWEEP_MAP = {
-        "gain": {"name": "Gain (a.u.)", "param_key": "gain"},
-        "freq": {"name": "Frequency (MHz)", "param_key": "freq"},
-    }
-
-    # inner-first: signals are (times, values), so values is inner and times
-    # (int64) outer; both a.u. -> IDENTITY
-    AXES_SPEC: ClassVar[AxesSpec[ZigZagScanResult, ZigZagScanCfg]] = AxesSpec(
+def zigzag_scan_axes[CfgT: ZigZagScanCfg](
+    cfg_type: type[CfgT], *, tag: str
+) -> AxesSpec[ZigZagScanResult, CfgT]:
+    """Declare the Native mapping of (times, values) IQ for this cfg type and tag."""
+    return AxesSpec(
         axes=(
             AxesSpec.Axis("values", label="Sweep value", unit="a.u."),
             AxesSpec.Axis("times", label="Times", unit="a.u.", dtype=np.int64),
         ),
         z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
         result_type=ZigZagScanResult,
-        cfg_type=ZigZagScanCfg,
+        cfg_type=cfg_type,
         cfg_schema_version="3.0",
-        tag="twotone/ge/zigzag_scan",
+        tag=tag,
     )
 
-    def run(self, cfg: ZigZagScanCfg, *, context: RunContext) -> ZigZagScanResult:
+
+class ZigZagScanBase[CfgT: ZigZagScanCfg](Experiment[ZigZagScanResult, CfgT]):
+    """Share acquisition and analysis; a gain or frequency subclass supplies the spec."""
+
+    Options: ClassVar[type[ZigZagScanAnalyzeOptions]] = ZigZagScanAnalyzeOptions
+
+    def run(self, cfg: CfgT, *, context: RunContext) -> ZigZagScanResult:
         """Scan repeated-gate errors versus pulse gain or frequency.
 
         After optional reset and a fixed X90 preparation, repeat the selected
@@ -189,11 +203,17 @@ class ZigZagScanExp(Experiment[ZigZagScanResult, ZigZagScanCfg]):
         zero through n_times. Only the repeated pulse uses the swept parameter;
         the preparation keeps its original settings.
 
-        cfg must provide the selected repeat_on pulse and a gain or frequency
-        sweep, or ValueError is raised. Frequency takes precedence if both
-        sweeps are present. Return counts, rounded sweep values and mean IQ.
+        Pass this variant's cfg; another type raises TypeError. An absent
+        repeat_on pulse or an ambiguous sweep raises ValueError. Return counts,
+        rounded sweep values and mean IQ.
         analyze selects the value with least signal variation across counts.
         """
+        spec = self.AXES_SPEC
+        if spec is None or not isinstance(cfg, spec.cfg_type):
+            raise TypeError(
+                "Use the gain or frequency experiment with its matching cfg"
+            )
+
         # 1. Select the repeated pulse and round its gain or frequency sweep.
         cfg = deepcopy(cfg)
         soc, soccfg = context.soc, context.soccfg
@@ -201,14 +221,14 @@ class ZigZagScanExp(Experiment[ZigZagScanResult, ZigZagScanCfg]):
 
         times = np.arange(0, cfg.n_times + 1)
 
-        if cfg.freq is not None:
+        if cfg.freq is not None and cfg.gain is None:
             x_key = "freq"
             x_sweep = cfg.freq
-        elif cfg.gain is not None:
+        elif cfg.gain is not None and cfg.freq is None:
             x_key = "gain"
             x_sweep = cfg.gain
         else:
-            raise ValueError("No sweep parameter found in cfg")
+            raise ValueError("Set exactly one sweep: gain or freq")
 
         repeat_pulse = getattr(cfg, repeat_on)
         if repeat_pulse is None:
@@ -279,7 +299,7 @@ class ZigZagScanExp(Experiment[ZigZagScanResult, ZigZagScanCfg]):
 
     def analyze(
         self,
-        source: RunRecord[ZigZagScanCfg, ZigZagScanResult],
+        source: RunRecord[CfgT, ZigZagScanResult],
         options: ZigZagScanAnalyzeOptions,
         *,
         plots: Plots,

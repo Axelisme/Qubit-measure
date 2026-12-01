@@ -2,7 +2,7 @@
 
 **讀者：** lab-author、agent。查找實驗的檔案分工、作者契約與各家族入口。
 
-**Last updated:** 2026-11-30，range_find 靜態分析
+**Last updated:** 2026-12-01，掃描方向的 Native tag
 
 先從 [tutorial](../tutorial/README.md) 新增實驗，再按下列入口查契約與操作。
 實驗定義改動的驗收方式與命令範例見 [離線驗收](../README.md#實驗定義的離線驗收)。
@@ -73,6 +73,10 @@ Core 擁有 run 與 analyze 的計算，GUI 只接線、解析來源與決定 wr
 Mux/onetone core 也擁有逐 tone 數值 outcomes 與擬合失敗隔離。
 GUI 只接線、解析固定 capture 的 route prior／resonator 來源與提出 writeback。
 Leaf 的 `__init__.py` 只提供 core exports，不載入 GUI。
+
+Notebook 量測 Single-shot T1 tone sweep 時，從 [`singleshot.t1_tone_sweep`](singleshot/t1_tone_sweep/__init__.py) 選 `T1WithToneSweepGainExp` 或 `T1WithToneSweepFreqExp`。
+Zigzag scan 從 [`twotone`](twotone/__init__.py) 選 `ZigZagScanGainExp` 或 `ZigZagScanFreqExp`。
+使用與 Exp 同名配對的 Cfg，例如 `ZigZagScanGainCfg`。每份 cfg 只接受所選方向的 sweep，且 Exp 的 `AXES_SPEC.tag` 與對應 registry key 相同。
 
 同目錄的獨立實驗各有量測入口。TwoTone T1 的 [core.py](twotone/time_domain/t1/core.py)
 只放基本 T1，[t1_with_tone.py](twotone/time_domain/t1/t1_with_tone.py) 與

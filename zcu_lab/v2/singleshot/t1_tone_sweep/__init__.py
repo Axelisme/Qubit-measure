@@ -1,8 +1,13 @@
 """User-owned experiment package; attachments load only when requested."""
 
-from zcu_lab.v2.singleshot.t1_tone_sweep.core import (
-    T1WithToneSweepCfg,
-    T1WithToneSweepExp,
-)
+from .freq import T1WithToneSweepCfg as T1WithToneSweepFreqCfg
+from .freq import T1WithToneSweepFreqExp
+from .gain import T1WithToneSweepCfg as T1WithToneSweepGainCfg
+from .gain import T1WithToneSweepGainExp
 
-__all__ = ["T1WithToneSweepCfg", "T1WithToneSweepExp"]
+__all__ = [
+    "T1WithToneSweepFreqCfg",
+    "T1WithToneSweepFreqExp",
+    "T1WithToneSweepGainCfg",
+    "T1WithToneSweepGainExp",
+]

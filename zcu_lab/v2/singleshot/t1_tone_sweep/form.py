@@ -3,7 +3,8 @@
 from zcu_tools.cfg_model import Hidden, Range, Slot, Template
 from zcu_tools.gui.form_adapter import Form, FormContext
 
-from zcu_lab.v2.singleshot.t1_tone_sweep.core import T1WithToneSweepCfg
+from zcu_lab.v2.singleshot.t1_tone_sweep.freq import T1WithToneSweepCfg as FreqCfg
+from zcu_lab.v2.singleshot.t1_tone_sweep.gain import T1WithToneSweepCfg as GainCfg
 from zcu_lab.v2.support.measure.ctx_helpers import source, t1_initial_time
 
 
@@ -13,11 +14,11 @@ def _length_sweep(ctx: FormContext) -> Range:
     return Range(None, stop, expts=51)
 
 
-def make_form_gain(ctx: FormContext) -> Form[T1WithToneSweepCfg]:
+def make_form_gain(ctx: FormContext) -> Form[GainCfg]:
     """Build starting values and shape from the captured source availability."""
     relax_delay = t1_initial_time(ctx.parameters, multiplier=5.0)
     return Form(
-        T1WithToneSweepCfg,
+        GainCfg,
         tree={
             "reset": Slot("$qubit.module.reset"),
             "pi_pulse": source(
@@ -47,11 +48,11 @@ def make_form_gain(ctx: FormContext) -> Form[T1WithToneSweepCfg]:
     )
 
 
-def make_form_freq(ctx: FormContext) -> Form[T1WithToneSweepCfg]:
+def make_form_freq(ctx: FormContext) -> Form[FreqCfg]:
     """Build starting values and shape from the captured source availability."""
     relax_delay = t1_initial_time(ctx.parameters, multiplier=5.0)
     return Form(
-        T1WithToneSweepCfg,
+        FreqCfg,
         tree={
             "reset": Slot("$qubit.module.reset"),
             "pi_pulse": source(
