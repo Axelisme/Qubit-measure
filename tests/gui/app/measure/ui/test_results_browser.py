@@ -26,6 +26,7 @@ from zcu_tools.gui.session.context_types import (
 )
 
 from tests.gui._user_input import ComponentDriver
+from tests.gui.app.measure._directory_link import link_directory
 from tests.gui.app.measure._native_save_support import (
     AnalysisSavingAdapter,
     NativeSaveSession,
@@ -76,6 +77,30 @@ def test_browser_shows_item_read_issues_alongside_healthy_results(
     assert ui.observe(object_name="results.focus").text == "All results · 1 runs"
     assert ui.observe(object_name="results.issues").visible
     ui.screenshot(tmp_path / "item-issues-filtered.png")
+
+
+def test_browser_names_broken_result_root_in_empty_index(
+    browser_host: MainWindow, tmp_path: Path
+) -> None:
+    (tmp_path / "Database").mkdir()
+    target = tmp_path / "detached"
+    target.mkdir()
+    source = tmp_path / "result"
+    link_directory(source, target)
+    target.rmdir()
+
+    ui = ComponentDriver(browser_host)
+    ui.click("Results browser…")
+    wait_for_results(ui)
+    assert (
+        ui.observe(object_name="results.index_status").text
+        == "Index ready: 0 runs · 1 issues"
+    )
+    issue = ui.observe(object_name="results.issues")
+    assert issue.visible
+    assert issue.text == "Cannot index: result"
+    assert str(source) in issue.tooltip and "directory target" in issue.tooltip
+    ui.screenshot(tmp_path / "empty-index-result-root.png")
 
 
 @pytest.mark.parametrize("run_focus", [False, True])

@@ -107,7 +107,12 @@ uv run --directory . --no-sync -- python scripts/sync_data.py status --json
 
 要搬移 checkout 裡的舊資料，先備份並關閉使用中的 GUI 與工具。核對 `<labdata>/<prefix>/` 是否已有同名目錄，自行整理、移入 `result/` 與 `Database/`，再執行 `link <prefix>`。不要用 `setup` 或 `link` 取代資料核對。
 
-`sources` 列出雲端直接含有 `result/` 或 `Database/` 的來源 prefix。下載後，在彙整機用實體 prefix 目錄當作 `--project-root`；不要傳 LabData 根或 `Database/` 本身。Measure 的唯讀 Results Browser 不跟隨 checkout 的資料根 symlink，也可用此方式開啟。
+Measure 的 [Results Browser](adr/0067-gui-application.md#results-browser-唯讀檢視) 可瀏覽 checkout 的 `result/` 和 `Database/` 目錄連結，無須為了連結改用 `--project-root`。
+若 `Database` 在掃描後改指，或原目錄換成普通檔案，舊清單會拒絕讀檔和開啟分析 tab。看到「Restart Measure GUI」時，請重啟 Measure GUI 重新索引。只關掉再開 Results Browser 仍會沿用舊清單。
+如果索引指出 `Database` 連結無效，請先確認目標是可讀目錄再重啟。只有 `result` 無效時，仍能瀏覽 Database runs，但無法讀取 ledger。若 Database 可讀但沒有 run，問題會顯示為「Cannot index: result」。
+
+若要明確選擇另一個來源，用 `sources` 查找雲端直接含有 `result/` 或 `Database/` 的來源 prefix。
+下載後，在彙整機用實體 prefix 目錄當作 `--project-root`；不要傳 LabData 根或 `Database/` 本身。
 
 ```bash
 uv run --directory . --no-sync -- python -m apps.measure \

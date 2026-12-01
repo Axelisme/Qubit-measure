@@ -107,14 +107,17 @@ State 的 owner loop 可用 Qt queued signal 或 headless queue，不要求 core
 
 **規則。** Results browser 是 Measure 選單開啟的獨立頂層視窗。它唯讀索引 Database runs 與 Result ledger，畫面只用保存的圖、metadata、cfg 及 analysis 文件，不問目前 catalog。首次開窗由 app 的索引 owner 借用共用 executor 掃描，逐個 Database entry 在 owner thread 交付。隱藏再開沿用同一份索引，RPC 每次仍完整掃描。
 
-**例子。** 實驗已從 catalog 刪除，仍可用保存的 experiment 字串分組、搜尋或比較。Cfg 顯示 cfg_type、schema_version 及相對欄位路徑；analysis summary 也用相對路徑並另列 parameters。`datafile.read_docs` 同次開檔讀 metadata 與 cfg；壞一份只在該 run 留 issue，不遮住同檔另一份，也不影響其他 runs。查詢與投影見 [Measure owners](../../lib/zcu_tools/gui/app/measure/README.md#owners)。
+掃描各自綁定 checkout 設定的 `Database` 與 `result` 到實體目錄。兩個資料根可為目錄連結，也可位於不同位置。背景批次及最終索引共用同一組來源。索引根以下仍以 run key 和已索引的成員檔名讀取，重驗路徑範圍；ledger 的路徑只作精確身分比對，不授權讀檔。縮圖重用前也經索引檢查檔案狀態。點擊 Comparison 圖格開光箱時重新檢查該 PNG，不刷新已顯示的圖格。
 
-**邊界。** 瀏覽不回填表單、不重新分析、不寫結果，不遷移 cfg schema，也不取代 Load／Save 的 RunMetadata 驗證。只有按 Open 才由 catalog owner 解析 adapter，沿既有 Load admission 開 tab，成功後選新 tab 並 raise 主視窗。這是 [[0063]] 不新增 cfg 檢視入口的例外，不讓 GUI 探測 adapter 的 live cfg／result。Ledger 由 Result entry owner 唯讀提供，不解析 component、不建立檔案或 lock。依賴沿 C8、C9，framework 不依賴使用者實驗定義。索引不是 operation；光有索引在跑時，關閉主窗不跳 operation 確認，`Controller.close()` 先取消索引再 drain。
+**例子。** 實驗已從 catalog 刪除，仍可用保存的 experiment 字串分組、搜尋或比較。Cfg 顯示 cfg_type、schema_version 及相對欄位路徑；analysis summary 也用相對路徑並另列 parameters。`datafile.read_docs` 同次開檔讀 metadata 與 cfg；壞一份只在該 run 留 issue，不遮住同檔另一份，也不影響其他 runs。查詢與投影見 [Measure owners](../../lib/zcu_tools/gui/app/measure/README.md#owners)。若 `Database` 連結由 A 改指 B，或原目錄換成普通檔案，舊清單不再讀取檔案或移交 Open，並提示重啟 Measure GUI；不自動重掃。只有 `result` 無法讀取時，Database runs 仍可瀏覽並附 ledger 診斷。若 Database 已綁定但沒有 run，索引只回報一次 `result` 根的問題。
+
+**邊界。** 瀏覽不回填表單、不重新分析、不寫結果，不遷移 cfg schema，也不取代 Load／Save 的 RunMetadata 驗證。只有按 Open 才由 catalog owner 解析 adapter，並將索引確認的精確 `data.h5` 路徑交給既有 Load admission。成功後選新 tab 並 raise 主視窗。索引固定來源路徑，不凍結檔案內容，也不保證檢查與開檔之間不發生檔案變更。直接 Load／Save 不經由這份索引。這是 [[0063]] 不新增 cfg 檢視入口的例外，不讓 GUI 探測 adapter 的 live cfg／result。Ledger 由 Result entry owner 唯讀提供，不解析 component、不建立檔案或 lock。依賴沿 C8、C9，framework 不依賴使用者實驗定義。索引不是 operation；光有索引在跑時，關閉主窗不跳 operation 確認，`Controller.close()` 先取消索引再 drain。
 
 **依據。**
 - 2026-10-23，使用者裁定：「我傾向與可以在measure-gui中開啟，我考慮的是一個獨立視窗而不是dialog，因為這樣空間比較充足。」同次納入原型的 cfg 身分、版本及相對欄位檢視。原裁決未附入庫討論，見 Git `2bc9107ea`。
 - 2026-10-24，使用者裁定：「result browser應該與目前的實驗定義解耦，只是單純的解析cfg與顯示圖就好，就算cfg已經是舊版本version，或是實驗已經刪掉了，應該也不會影響使用。」原裁決未附入庫討論，見 Git `2bc9107ea`。
 - 關閉行為由 designer 代裁，使用者 2026-11-19 追認，答「A」。見[開窗與背景索引討論](../discussions/2026-11-18-results-browser-open-speed.md#依據)。
+- 2026-12-02，使用者對只在兩個資料根接受目錄連結並固定索引來源答「好，採用」。見[資料根連結討論](../discussions/2026-12-02-results-browser-linked-data-roots.md)。
 
 ## Adapter capability 與事件
 

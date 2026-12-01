@@ -65,7 +65,8 @@ def comparison(qapp: QApplication, tmp_path: Path) -> Iterator[ResultsComparison
                 assert image.save(str(path))
             run = replace(run, figure_paths=paths)
         runs.append(run)
-    widget = ResultsComparison(ResultsIndex(tmp_path, tuple(runs)))
+    index = ResultsIndex(tmp_path, tuple(runs), database_root=tmp_path / "Database")
+    widget = ResultsComparison(index)
     for run in runs:
         widget.pin_run(run)
     widget.resize(1400, 900)
@@ -127,7 +128,8 @@ def test_unknown_summary_value_is_visible(qapp: QApplication, tmp_path: Path) ->
     run = saved_run(
         tmp_path, "historical", "deleted/arbitrary", {"unexpected": {"leaf": 19.75}}
     )
-    widget = ResultsComparison(ResultsIndex(tmp_path, (run,)))
+    index = ResultsIndex(tmp_path, (run,), database_root=tmp_path / "Database")
+    widget = ResultsComparison(index)
     widget.pin_run(run)
     widget.resize(1400, 700)
     widget.show()
@@ -181,7 +183,8 @@ def test_pin_api_is_atomic_and_preserves_insertion_order(
     run = replace(
         run, figure_paths=(run.run_path / "first.png", run.run_path / "second.png")
     )
-    widget = ResultsComparison(ResultsIndex(tmp_path, (run,)))
+    index = ResultsIndex(tmp_path, (run,), database_root=tmp_path / "Database")
+    widget = ResultsComparison(index)
     changes = []
     widget.pins_changed.connect(lambda: changes.append("changed"))
     widget.pin_run(run)

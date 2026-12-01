@@ -38,9 +38,9 @@ class ResultRunReply(TypedDict):
 
 
 class ResultItemIssueReply(TypedDict):
-    """An unreadable Database item, without inventing a run identity.
+    """An unreadable data-root or Database item, without inventing a run identity.
 
-    entry names the Database entry, or null for its root. path is the absolute
+    entry names the Database entry, or null for a data root. path is the absolute
     location that could not be indexed. reason contains its read/path error.
     """
 

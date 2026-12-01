@@ -24,7 +24,7 @@ def test_summary_paths_union_follows_pin_and_json_order(
     second = saved_run(
         tmp_path, "second", "arbitrary/name", {"zero": False, "later": "saved"}
     )
-    index = ResultsIndex(tmp_path, (first, second))
+    index = ResultsIndex(tmp_path, (first, second), database_root=tmp_path / "Database")
     table = build_comparison(index, (first.key, second.key))
     assert table.columns == (
         "entry",
@@ -86,7 +86,8 @@ def test_object_lists_union_leaf_paths_and_use_indices_not_labels(
             "null_value": None,
         },
     )
-    table = build_comparison(ResultsIndex(tmp_path, (run,)), (run.key,))
+    index = ResultsIndex(tmp_path, (run,), database_root=tmp_path / "Database")
+    table = build_comparison(index, (run.key,))
     assert table.columns[4:] == (
         "items.name",
         "items.value",
@@ -132,7 +133,7 @@ def test_analysis_members_merge_without_parameters_and_isolate_bad_json(
     broken = first.with_name("broken.json")
     broken.write_text("broken JSON", encoding="utf-8")
     run = replace(run, analysis_paths=(first, second, broken))
-    index = ResultsIndex(tmp_path, (run,))
+    index = ResultsIndex(tmp_path, (run,), database_root=tmp_path / "Database")
     with pytest.raises(KeyError):
         build_comparison(index, ("missing",))
     table = build_comparison(index, (run.key,))

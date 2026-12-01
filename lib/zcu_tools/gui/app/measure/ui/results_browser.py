@@ -336,16 +336,18 @@ class ResultsBrowser(QWidget):
         return layout
 
     def _show_item_issues(self) -> None:
-        issues = self._index.issues
-        entries = ", ".join(sorted({issue.entry or "Database" for issue in issues}))
-        self._issues_label.setText(f"Cannot index: {entries}")
+        items = [
+            (issue.entry if issue.entry is not None else issue.path.name, issue)
+            for issue in self._index.issues
+        ]
+        labels = ", ".join(sorted({label for label, _ in items}))
+        self._issues_label.setText(f"Cannot index: {labels}")
         self._issues_label.setToolTip(
             "\n".join(
-                f"{issue.entry or 'Database'}: {issue.path}: {issue.reason}"
-                for issue in issues
+                f"{label}: {issue.path}: {issue.reason}" for label, issue in items
             )
         )
-        self._issues_label.setVisible(bool(issues))
+        self._issues_label.setVisible(bool(items))
 
     def _refresh_filter_choices(self) -> None:
         selected = self._experiment.currentText()
@@ -645,10 +647,12 @@ class ResultsBrowser(QWidget):
             )
         )
         if already_in_run:
-            self._lightbox.present(
-                self._gallery.original_pixmap(run, figure),
-                f"{run.run_path.name[-6:]} / {figure}",
-            )
+            try:
+                raster = self._gallery.original_pixmap(run, figure)
+            except (OSError, ValueError, KeyError) as error:
+                self._feedback.setText(f"Cannot open saved figure: {error}")
+                return
+            self._lightbox.present(raster, f"{run.run_path.name[-6:]} / {figure}")
 
     def _render_details(self, runs: tuple[ResultRun, ...]) -> None:
         run = (
@@ -671,6 +675,13 @@ class ResultsBrowser(QWidget):
         return "No data.h5 in this saved run" if run.data_path is None else ""
 
     def _show_compared_image(self, key: str, figure: str, raster: QPixmap) -> None:
+        try:
+            # ADR-0067: a new lightbox request must check the indexed PNG even
+            # when the comparison cell still shows its original pixels.
+            self._index.stat_figure(key, figure)
+        except (OSError, ValueError, KeyError) as error:
+            self._feedback.setText(f"Cannot open saved figure: {error}")
+            return
         run = self._index.get_run(key)
         self._lightbox.present(raster, f"{run.run_path.name[-6:]} / {figure}")
 
@@ -697,11 +708,13 @@ class ResultsBrowser(QWidget):
 
     def _load_run(self, run: ResultRun) -> None:
         try:
+            # ADR-0067: pass the exact checked path to existing Load admission.
+            path = self._index.checked_data_path(run.key)
             resolution = self._resolve_experiment(run.experiment)
             if resolution.adapter_name is None:
                 self._feedback.setText(f"Cannot open analysis tab: {resolution.reason}")
                 return
-            outcome = self._open_run(resolution.adapter_name, str(run.data_path))
+            outcome = self._open_run(resolution.adapter_name, str(path))
         except Exception as error:
             logger.exception("Cannot open saved history in a new tab")
             self._feedback.setText(f"Cannot open analysis tab: {error}")

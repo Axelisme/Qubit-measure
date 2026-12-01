@@ -6,6 +6,7 @@ from qtpy.QtCore import Qt
 from zcu_tools.gui.app.measure.ui.main_window import MainWindow
 
 from tests.gui._user_input import ComponentDriver
+from tests.gui.app.measure._directory_link import link_directory
 
 
 def visible_bounds(ui: ComponentDriver, name: str) -> tuple[int, int, int, int]:
@@ -100,6 +101,20 @@ def test_comparison_lightbox_uses_clicked_run_and_exact_png_not_gallery_focus(
     assert ui.image_center_colour(object_name="results.lightbox.image") == "#00ffff"
     ui.screenshot(tmp_path / "comparison-exact-png-lightbox.png")
     ui.press_key(Qt.Key.Key_Escape)
+
+    figures = tmp_path / "Database/alpha/runs/20261021T010000Z-aaaaaa/figures"
+    detached = figures.rename(tmp_path / "outside-run")
+    link_directory(figures, detached)
+    assert ui.observe(object_name="results.compare.image.1.0").visible
+    ui.screenshot(tmp_path / "comparison-retained-cells.png")
+    ui.click(object_name="results.compare.image.1.0")
+    assert not ui.observe(object_name="results.lightbox").visible
+    feedback = ui.observe(object_name="results.feedback").text
+    assert feedback.startswith("Cannot open saved figure:")
+    assert "plot-1.png" in feedback and "escapes indexed root" in feedback
+    assert ui.tabs("Comparison (2)").current == "Comparison (2)"
+    ui.screenshot(tmp_path / "comparison-refused-lightbox.png")
+
     ui.click(object_name="results.compare.missing.1.1")
     assert not ui.observe(object_name="results.lightbox").visible
     ui.click(object_name="results.compare.image.0.1")
@@ -107,6 +122,7 @@ def test_comparison_lightbox_uses_clicked_run_and_exact_png_not_gallery_focus(
         ui.observe(object_name="results.lightbox.caption").text == "bbbbbb / plot-0.png"
     )
     assert ui.image_center_colour(object_name="results.lightbox.image") == "#ffff00"
+    ui.screenshot(tmp_path / "comparison-other-cell-lightbox.png")
     ui.click(object_name="results.lightbox.caption")
     ui.select_tab("Gallery")
     assert (

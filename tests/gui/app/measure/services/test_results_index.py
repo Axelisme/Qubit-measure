@@ -12,9 +12,15 @@ from zcu_tools.datafile import Container, ContainerAttrs, JsonObject, save
 from zcu_tools.experiment.metadata import RunMetadata, RunSnapshot, SoftwareProvenance
 from zcu_tools.gui.app.measure.services.results_index import (
     ResultEntryBatch,
+    ResultsIndex,
     ResultsScanCancelled,
     scan_results,
 )
+from zcu_tools.gui.app.measure.services.results_index_owner import (
+    ResultsIndexOwner,
+    ResultsScanState,
+)
+from zcu_tools.gui.session.adapters.manual_owner_scheduler import ManualOwnerScheduler
 from zcu_tools.resources.entry import (
     AcquiredPayload,
     AnalyzedPayload,
@@ -24,6 +30,10 @@ from zcu_tools.resources.entry import (
     SavedPayload,
     SaveLayout,
 )
+
+from tests.gui.app.measure._directory_link import link_directory, unlink_directory_link
+
+from ._workflow_harness import DeferredBackground
 
 _RUN1 = "20261023T010000Z-aaaaaa"
 _RUN2 = "20261023T020000Z-bbbbbb"
@@ -151,6 +161,169 @@ def project(tmp_path: Path) -> Path:
     for lock in tmp_path.rglob("*.lock"):
         lock.unlink()
     return tmp_path
+
+
+def test_linked_roots_match_a_physical_project_without_writes(project: Path) -> None:
+    database = project / "Database"
+    result = project / "result"
+    figure_only = _layout(project, "beta", "mux/readout", _RUN1).run_path
+    (figure_only / "data.h5").unlink()
+    physical = scan_results(project)
+    assert physical.get_run(f"beta/{figure_only.name}").registered
+
+    # The Database stays where the saved ledger paths name it; the two data
+    # roots now have different physical parents and are reached from a checkout.
+    checkout, ledger_storage = project / "checkout", project / "ledger-storage"
+    checkout.mkdir()
+    ledger_storage.mkdir()
+    result = result.rename(ledger_storage / "result")
+    link_directory(checkout / "Database", database)
+    link_directory(checkout / "result", result)
+
+    def saved_files() -> dict[Path, bytes | None]:
+        return {
+            path: path.read_bytes() if path.is_file() else None
+            for root in (database, result)
+            for path in root.rglob("*")
+        }
+
+    before = saved_files()
+    linked = scan_results(checkout)
+    assert not linked.issues
+    assert linked.runs == physical.runs
+    for run in linked.runs:
+        if run.data_path is not None:
+            assert linked.read_cfg(run.key) == _CFG
+        for figure in run.figure_paths:
+            assert linked.read_figure(run.key, figure.name) == physical.read_figure(
+                run.key, figure.name
+            )
+        for analysis in run.analysis_paths:
+            assert linked.read_analysis(run.key, analysis.name) == _ANALYSIS
+    assert saved_files() == before
+    assert set(p.name for p in checkout.iterdir()) == {"Database", "result"}
+
+
+def test_figure_only_ledger_requires_the_exact_configured_or_physical_path(
+    project: Path,
+) -> None:
+    database = project / "Database"
+    checkout = project / "checkout"
+    checkout.mkdir()
+    link_directory(checkout / "Database", database)
+    link_directory(checkout / "result", project / "result")
+    link_directory(project / "unrelated-alias", database)
+    for name, spelling in (
+        ("alpha", checkout / "Database"),
+        ("beta", project / "unrelated-alias"),
+    ):
+        run = _layout(project, name, "mux/readout", _RUN1).run_path
+        # The new stem has no exact saved evidence at the physical path.
+        custom = run.with_name("custom")
+        run.rename(custom)
+        (custom / "data.h5").unlink()
+        entry = ResultEntry.open(
+            name, result_root=project / "result", database_root=database
+        )
+        _saved_figure(entry, spelling / custom.relative_to(database), _RUN1)
+
+    index = scan_results(checkout)
+
+    configured = index.get_run("alpha/custom")
+    assert (configured.registered, configured.run_id, configured.point) == (
+        True,
+        _RUN1,
+        "p1",
+    )
+    unrelated = index.get_run("beta/custom")
+    assert (unrelated.registered, unrelated.run_id, unrelated.point) == (
+        False,
+        None,
+        None,
+    )
+    assert index.read_figure(unrelated.key, "readout.png").startswith(b"\x89PNG")
+
+
+def test_first_background_batch_can_read_linked_contents(project: Path) -> None:
+    checkout = project / "checkout"
+    checkout.mkdir()
+    link_directory(checkout / "Database", project / "Database")
+    link_directory(checkout / "result", project / "result")
+    background = DeferredBackground()
+    scheduler = ManualOwnerScheduler()
+    owner = ResultsIndexOwner(checkout, background, scheduler)
+    delivered: list[ResultsScanState] = []
+    unsubscribe = owner.watch(delivered.append)
+    try:
+        background.execute()
+        assert scheduler.pump_once()
+        first = delivered[-1]
+        assert (first.phase, first.completed_entries, first.total_entries) == (
+            "indexing",
+            1,
+            3,
+        )
+        key = f"alpha/mux_readout_{_RUN1}"
+        assert first.index.read_cfg(key) == _CFG
+        assert first.index.read_figure(key, "readout.png").startswith(b"\x89PNG")
+        assert first.index.read_analysis(key, "analysis.json") == _ANALYSIS
+        scheduler.pump_all()
+        background.deliver()
+        complete = delivered[-1]
+        assert complete.phase == "ready"
+        assert complete.index.get_run(key) == first.index.get_run(key)
+        assert complete.index.read_cfg(key) == first.index.read_cfg(key)
+    finally:
+        unsubscribe()
+        owner.cancel()
+
+
+def test_scan_keeps_both_bound_roots_when_links_are_retargeted(project: Path) -> None:
+    checkout = project / "checkout"
+    checkout.mkdir()
+    alternate = project / "alternate"
+    (alternate / "result").mkdir(parents=True)
+    expected = scan_results(project)
+    key = f"beta/mux_readout_{_RUN1}"
+    run = expected.get_run(key)
+    replacement = (
+        alternate / "Database" / run.run_path.relative_to(project / "Database")
+    )
+    figure = replacement / "figures/readout.png"
+    figure.parent.mkdir(parents=True)
+    figure.write_bytes(b"different source")
+    for name in ("Database", "result"):
+        link_directory(checkout / name, project / name)
+
+    def retarget(batch: ResultEntryBatch) -> None:
+        if batch.entry != "alpha":
+            return
+        for name in ("Database", "result"):
+            link = checkout / name
+            unlink_directory_link(link)
+            link_directory(link, alternate / name)
+
+    retained = scan_results(checkout, on_entry=retarget)
+    assert retained.runs == expected.runs  # Includes the ledger identity of beta.
+    assert not retained.issues
+    # Published rows still describe A, but their files cannot be opened once
+    # the configured Database points elsewhere. A new query can index B.
+    for read in (
+        lambda: retained.read_figure(key, "readout.png"),
+        lambda: retained.read_analysis(key, "analysis.json"),
+        lambda: retained.read_metadata(key),
+        lambda: retained.read_cfg(key),
+    ):
+        with pytest.raises(
+            ValueError, match="Database source changed.*Restart Measure GUI"
+        ):
+            read()
+    fresh = scan_results(checkout)
+    other = fresh.get_run(key)
+    assert other.run_path == replacement
+    assert not other.registered
+    assert fresh.read_figure(key, "readout.png") == b"different source"
+    assert retained.get_run(key).figure_paths == run.figure_paths
 
 
 def test_old_metadata_and_cfg_are_browsed_without_current_experiment_schema(
@@ -649,12 +822,36 @@ def test_reads_reject_replaced_ancestor_roots(project: Path, ancestor: str) -> N
     moved = project / "detached"
     source.rename(moved)
     source.symlink_to(moved, target_is_directory=True)
-    with pytest.raises(ValueError, match="escapes"):
+    reason = "Database source changed" if ancestor == "Database" else "escapes"
+    with pytest.raises(ValueError, match=reason):
         index.read_figure(run.key, "readout.png")
-    with pytest.raises(ValueError, match="escapes"):
+    with pytest.raises(ValueError, match=reason):
         index.read_cfg(run.key)
-    with pytest.raises(ValueError, match="escapes"):
+    with pytest.raises(ValueError, match=reason):
         index.read_analysis(run.key, "analysis.json")
+
+
+def test_open_path_rejects_database_replaced_with_file(project: Path) -> None:
+    index = scan_results(project, entries=("alpha",))
+    run = index.runs[0]
+    assert index.checked_data_path(run.key) == run.run_path / "data.h5"
+
+    source = project / "Database"
+    source.rename(project / "detached")
+    source.write_text("not a directory", encoding="utf-8")
+
+    with pytest.raises(
+        ValueError, match="Database source changed.*Restart Measure GUI"
+    ):
+        index.checked_data_path(run.key)
+
+
+def test_nonempty_index_requires_bound_database(project: Path) -> None:
+    scanned = scan_results(project, entries=("alpha",))
+    assert scanned.runs
+
+    with pytest.raises(ValueError, match="bound Database"):
+        ResultsIndex(scanned.project_root, scanned.runs)
 
 
 @pytest.mark.parametrize("target", ["entry", "runs", "run"])
@@ -765,8 +962,3 @@ def test_entry_read_failures_do_not_hide_other_results(
     assert index.get_run(f"beta/mux_readout_{_RUN1}").registered
     assert all(not run.issues for run in index.runs if run.entry != "alpha")
     assert index.get_run(f"orphan/unknown_{_RUN3}").figure_paths
-
-
-def test_missing_database_is_an_empty_read_only_index(tmp_path: Path) -> None:
-    assert scan_results(tmp_path).runs == ()
-    assert list(tmp_path.iterdir()) == []

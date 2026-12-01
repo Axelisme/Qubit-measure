@@ -1,6 +1,6 @@
 # Measure Qt views
 
-**Last updated:** 2026-11-30，Guide 示意圖
+**Last updated:** 2026-12-02，Results Browser 資料根
 
 **讀者：** framework-dev。量測 Qt views、對話框與呈現生命週期。
 
@@ -172,7 +172,9 @@ shutdown, the controller cancels and drains the scan before the window detaches
 the browser's subscription. After a drain timeout, the user can explicitly
 force teardown without a completed drain (ADR-0066).
 Unenumerable Database items appear beside the filters as Cannot index, with
-entry, rejected path and reason in the tooltip. They do not hide healthy runs.
+entry, rejected path and reason in the tooltip. With a bound Database but no runs,
+a broken `result` appears there once, under its own name. Issues do not hide
+healthy runs.
 The navigation tree starts with entries, then experiment → point → run or
 point → experiment → run. Both orders share focus history and keep entries
 isolated even when experiment, point and run names match. Group galleries show
@@ -181,21 +183,28 @@ vertically scrolling gallery, separate from the measure figure pager.
 Runs without PNGs remain selectable in the tree.
 Both grouping orders and the experiment filter use the saved experiment string.
 Browsing never queries the catalog. Only Load into analysis tab resolves an
-adapter through the catalog owner, then delegates to existing Load admission. Success selects the
-new history tab and raises the measure window; failure stays in the right-side
-feedback. Deleted experiments and old cfg versions remain browsable.
+adapter through the catalog owner and passes the exact index-checked native path
+to existing Load admission. Success selects the new history tab and raises the
+measure window. Failure stays in the right-side feedback. If `Database` no longer
+resolves to the indexed source, Open does not call Load and tells the user to
+restart Measure GUI (ADR-0067). Deleted experiments and old cfg versions remain
+browsable.
 A left click on a group image opens its run directly and selects that figure.
 Within a run, left clicks select the current figure and open a browser-owned
 lightbox. Comparison PNG cells open the same overlay with that cell's run and
-exact PNG, independently of Gallery focus. The translucent backdrop covers the
-browser content and blocks clicks on the underlying gallery. The native raster
+exact PNG, independently of Gallery focus. Before opening, the Comparison cell
+rechecks the indexed PNG and reports a failure without refreshing the existing
+grid. The translucent backdrop covers the browser content and blocks clicks on
+the underlying gallery. The native raster
 fits the available area with its aspect ratio preserved as the browser resizes.
 The caption shows the short run id and filename. Clicking outside the image,
 including its caption, or pressing Esc dismisses it. Clicking the image keeps it
 open. Closing the browser dismisses the overlay before reopening.
 Gallery cards and decoded rasters stay local to one gallery, with at most one retained
-card per indexed PNG. File identity, size and timestamps invalidate changed
-members. Back/Forward and grouping reuse unchanged cards and rasters.
+card per indexed PNG. The index checks source and containment before the gallery
+inspects file identity, size and timestamps. Back/Forward and grouping reuse
+unchanged cards and rasters. Failed checks show the filename and error instead
+of an interactive image.
 Gallery context menus copy a member path or image and pin its run in
 ResultsComparison. Tree run context menus pin the clicked run or Load into
 analysis tab through the same Load owner as the right-side button. Group nodes
