@@ -5,7 +5,7 @@ import json
 import os
 import stat
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from types import MappingProxyType
 
@@ -93,7 +93,8 @@ class ResultItemIssue:
 class ResultEntryBatch:
     """Detached rows and item issues from one completed Database entry.
 
-    project_root is the canonical absolute scan root. entry is the scanned name.
+    project_root is the canonical absolute scan root. database_root is the
+    physical Database directory bound for this scan. entry is the scanned name.
     completed_entries counts this and earlier names;
     total_entries counts all names selected at the start, including unreadable
     or empty entries. runs is ordered by run directory name. issues records
@@ -106,15 +107,19 @@ class ResultEntryBatch:
     total_entries: int
     runs: tuple[ResultRun, ...]
     issues: tuple[ResultItemIssue, ...]
+    database_root: Path = field(kw_only=True)
 
 
 @dataclass(frozen=True)
 class ResultsIndex:
     """Detached project query snapshot; no open files, locks or live entry state.
 
-    project_root is absolute. runs is sorted by entry then run-directory name.
-    The snapshot may contain only completed entries during a background scan;
-    scan_results returns a complete snapshot on success.
+    project_root is absolute. database_root is the physical directory bound
+    at scan start, or None when unavailable. Manually constructed indexes
+    without a binding check file paths under project_root/Database.
+    runs is sorted by entry then run-directory name. The snapshot may contain
+    only completed entries during a background scan; scan_results returns a
+    complete snapshot on success.
     issues records entries/run directories that could not be safely enumerated;
     per-file and Result ledger failures remain in ResultRun.issues.
     Member selectors are exact indexed filenames, never arbitrary paths.
@@ -125,6 +130,7 @@ class ResultsIndex:
     project_root: Path
     runs: tuple[ResultRun, ...]
     issues: tuple[ResultItemIssue, ...] = ()
+    database_root: Path | None = field(default=None, kw_only=True)
 
     def get_run(self, key: str) -> ResultRun:
         """Return the run with opaque key; unknown keys raise KeyError."""
@@ -133,14 +139,22 @@ class ResultsIndex:
                 return run
         raise KeyError(f"unknown run key: {key!r}")
 
+    def _checked_run(self, key: str) -> ResultRun:
+        run = self.get_run(key)
+        _checked_run(
+            self.database_root or self.project_root / "Database",
+            run.entry,
+            run.run_path,
+        )
+        return run
+
     def read_metadata(self, key: str) -> JsonObject:
         """Read the saved metadata JSON without admitting it as current RunMetadata.
 
         Unknown keys raise KeyError; absent data.h5 raises FileNotFoundError.
         Container/document errors and containment checks match read_cfg.
         """
-        run = self.get_run(key)
-        _checked_run(self.project_root, run.entry, run.run_path)
+        run = self._checked_run(key)
         if run.data_path is None:
             raise FileNotFoundError(run.run_path / "data.h5")
         return read_doc(_inside(run.run_path, run.data_path), "metadata")
@@ -151,8 +165,7 @@ class ResultsIndex:
         Unknown keys raise KeyError; absent data.h5 raises FileNotFoundError.
         Missing docs and invalid containers retain datafile.read_doc errors.
         """
-        run = self.get_run(key)
-        _checked_run(self.project_root, run.entry, run.run_path)
+        run = self._checked_run(key)
         if run.data_path is None:
             raise FileNotFoundError(run.run_path / "data.h5")
         return read_doc(_inside(run.run_path, run.data_path), "cfg")
@@ -163,8 +176,7 @@ class ResultsIndex:
         Unknown keys/selectors raise KeyError; invalid JSON raises ValueError.
         No producer envelope fields are removed or interpreted.
         """
-        run = self.get_run(key)
-        _checked_run(self.project_root, run.entry, run.run_path)
+        run = self._checked_run(key)
         path = _select_member(run.analysis_paths, selector, kind="analysis")
         return _read_json(_inside(run.run_path, path))
 
@@ -174,8 +186,7 @@ class ResultsIndex:
         Paths resolving outside the indexed run root raise ValueError, including
         symlinks changed after scanning. I/O errors propagate without writes.
         """
-        run = self.get_run(key)
-        _checked_run(self.project_root, run.entry, run.run_path)
+        run = self._checked_run(key)
         path = _select_member(run.figure_paths, selector, kind="figure")
         return _inside(run.run_path, path).read_bytes()
 
@@ -194,7 +205,11 @@ def scan_results(
     """Scan project_root/Database and same-named project_root/result ledgers.
 
     None selects all Database entries; entries limits to safe single-segment
-    names (invalid names raise ValueError). Missing roots produce no runs.
+    names (invalid names raise ValueError). Bind both data roots to physical
+    directories once. The configured roots may be directory links; containment
+    still applies below them. Missing Database yields an empty index; a broken
+    or unreadable Database also produces a root issue. Missing result leaves
+    runs unregistered; a broken or unreadable result also produces ledger issues.
     Inspect run directories even without native data; no ledger-only acquisitions
     are listed. Without readable native metadata, match acquired events through
     successful saved events' exact member paths, never directory-name suffixes.
@@ -221,12 +236,17 @@ def scan_results(
         for entry in entries:
             validate_path_segment(entry, field="entry")
     _check_cancelled(cancelled)
-    names, issues = _database_entries(root / "Database", entries)
+    database = _bind_data_root(root / "Database")
+    result = _bind_data_root(root / "result")
+    names, issues = _database_entries(database, entries)
+    if database.physical is None:
+        _check_cancelled(cancelled)
+        return ResultsIndex(root, (), tuple(issues))
     runs: list[ResultRun] = []
     for completed, entry in enumerate(names, 1):
         _check_cancelled(cancelled)
         entry_issues: list[ResultItemIssue] = []
-        entry_runs = _scan_entry(root, entry, entry_issues, cancelled)
+        entry_runs = _scan_entry(database, result, entry, entry_issues, cancelled)
         _check_cancelled(cancelled)
         runs.extend(entry_runs)
         issues.extend(entry_issues)
@@ -239,10 +259,13 @@ def scan_results(
                     len(names),
                     tuple(entry_runs),
                     tuple(entry_issues),
+                    database_root=database.physical,
                 )
             )
     _check_cancelled(cancelled)
-    return ResultsIndex(root, tuple(runs), tuple(issues))
+    return ResultsIndex(
+        root, tuple(runs), tuple(issues), database_root=database.physical
+    )
 
 
 def _check_cancelled(cancelled: Callable[[], bool] | None) -> None:
@@ -250,20 +273,52 @@ def _check_cancelled(cancelled: Callable[[], bool] | None) -> None:
         raise ResultsScanCancelled("Results scan cancelled")
 
 
+@dataclass(frozen=True)
+class _DataRoot:
+    configured: Path
+    physical: Path | None = None
+    error: str | None = None
+
+
+def _bind_data_root(configured: Path) -> _DataRoot:
+    try:
+        # lstat distinguishes a missing root from a present but broken link.
+        configured.lstat()
+    except FileNotFoundError:
+        return _DataRoot(configured)
+    except OSError as error:
+        return _DataRoot(configured, error=str(error))
+    try:
+        physical = configured.resolve(strict=True)
+        if not stat.S_ISDIR(physical.stat().st_mode):
+            return _DataRoot(configured, error=f"Not a directory: {physical}")
+        # Open the directory even for scoped scans where no enumeration is
+        # otherwise needed. This rejects non-directories and unreadable roots.
+        with os.scandir(physical):
+            return _DataRoot(configured, physical)
+    except FileNotFoundError as error:
+        return _DataRoot(configured, error=f"Missing directory target: {error}")
+    except (OSError, RuntimeError) as error:
+        return _DataRoot(configured, error=str(error))
+
+
 def _database_entries(
-    database: Path, entries: tuple[str, ...] | None
+    binding: _DataRoot, entries: tuple[str, ...] | None
 ) -> tuple[list[str], list[ResultItemIssue]]:
+    if binding.error is not None:
+        return [], [ResultItemIssue(None, binding.configured, binding.error)]
+    database = binding.physical
+    if database is None:
+        return [], []
     try:
         _inside(database, database)
-        if not database.exists():
-            return [], []
         candidates = (
             [database / name for name in set(entries)]
             if entries is not None
             else list(database.iterdir())
         )
     except (OSError, ValueError) as error:
-        return [], [ResultItemIssue(None, database, str(error))]
+        return [], [ResultItemIssue(None, binding.configured, str(error))]
 
     names: list[str] = []
     for path in candidates:
@@ -283,12 +338,16 @@ def _database_entries(
 
 
 def _scan_entry(
-    root: Path,
+    database: _DataRoot,
+    result: _DataRoot,
     entry: str,
     issues: list[ResultItemIssue],
     cancelled: Callable[[], bool] | None,
 ) -> list[ResultRun]:
-    location = root / "Database" / entry
+    physical = database.physical
+    if physical is None:
+        raise ValueError(f"Unbound Database: {database.configured}")
+    location = physical / entry
     try:
         _inside(location, location)
         if not location.is_dir():
@@ -302,11 +361,11 @@ def _scan_entry(
         issues.append(ResultItemIssue(entry, location, str(error)))
         return []
     entry_issues: list[str] = []
-    events = _entry_events(root, entry, entry_issues)
+    events = _entry_events(result, entry, entry_issues)
     try:
         acquisitions = _acquisitions(events)
         saved_outputs = {
-            Path(path): saved.run_id
+            _saved_member_path(Path(path), database.configured, physical): saved.run_id
             for event in events
             if (saved := event.saved_paths()) is not None
             for path in saved.paths
@@ -324,7 +383,7 @@ def _scan_entry(
         _check_cancelled(cancelled)
         try:
             info = directory.child_stat(
-                path, lambda child: _checked_run(root, entry, child)
+                path, lambda child: _checked_run(physical, entry, child)
             )
             if info is not None and stat.S_ISDIR(info.st_mode):
                 runs.append(
@@ -341,10 +400,22 @@ def _scan_entry(
     return runs
 
 
+def _saved_member_path(path: Path, configured: Path, physical: Path) -> Path:
+    # Compare exact member names in either spelling of this scan's Database.
+    # Ledger evidence never resolves an arbitrary alias or grants file access.
+    if path.is_relative_to(configured):
+        return physical / path.relative_to(configured)
+    return path
+
+
 def _entry_events(
-    root: Path, entry: str, issues: list[str]
+    binding: _DataRoot, entry: str, issues: list[str]
 ) -> tuple[LedgerEventContent, ...]:
-    result = root / "result"
+    if binding.error is not None:
+        issues.append(f"{binding.configured}: {binding.error}")
+    result = binding.physical
+    if result is None:
+        return ()
     global_path = result / entry / PARAMETERS_FILENAME
     try:
         _inside(result, result)
@@ -365,9 +436,8 @@ def _inside(root: Path, path: Path) -> Path:
     return path
 
 
-def _checked_run(project: Path, entry: str, run: Path) -> None:
-    _inside(project, project)
-    database = _inside(project / "Database", project / "Database")
+def _checked_run(database: Path, entry: str, run: Path) -> None:
+    _inside(database, database)
     entry_root = _inside(database / entry, database / entry)
     runs = _inside(entry_root / "runs", entry_root / "runs")
     _inside(runs, run)

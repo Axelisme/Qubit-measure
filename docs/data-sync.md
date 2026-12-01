@@ -107,7 +107,9 @@ uv run --directory . --no-sync -- python scripts/sync_data.py status --json
 
 要搬移 checkout 裡的舊資料，先備份並關閉使用中的 GUI 與工具。核對 `<labdata>/<prefix>/` 是否已有同名目錄，自行整理、移入 `result/` 與 `Database/`，再執行 `link <prefix>`。不要用 `setup` 或 `link` 取代資料核對。
 
-`sources` 列出雲端直接含有 `result/` 或 `Database/` 的來源 prefix。下載後，在彙整機用實體 prefix 目錄當作 `--project-root`；不要傳 LabData 根或 `Database/` 本身。Measure 的唯讀 Results Browser 不跟隨 checkout 的資料根 symlink，也可用此方式開啟。
+Measure 的唯讀 Results Browser 可用 checkout 的 `result/` 和 `Database/` 目錄連結，瀏覽已保存的成果。
+若要明確選擇另一個來源，用 `sources` 查找雲端直接含有 `result/` 或 `Database/` 的來源 prefix。
+下載後，在彙整機用實體 prefix 目錄當作 `--project-root`；不要傳 LabData 根或 `Database/` 本身。
 
 ```bash
 uv run --directory . --no-sync -- python -m apps.measure \

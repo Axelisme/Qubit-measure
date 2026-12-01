@@ -118,6 +118,7 @@ class ResultsIndexOwner:
             batch.project_root,
             previous.runs + batch.runs,
             previous.issues + batch.issues,
+            database_root=batch.database_root,
         )
         self._publish(
             ResultsScanState(

@@ -1,6 +1,9 @@
 """Project result queries preserve historical facts and restrict file access."""
 
+import errno
 import json
+import os
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from threading import Event
@@ -15,6 +18,11 @@ from zcu_tools.gui.app.measure.services.results_index import (
     ResultsScanCancelled,
     scan_results,
 )
+from zcu_tools.gui.app.measure.services.results_index_owner import (
+    ResultsIndexOwner,
+    ResultsScanState,
+)
+from zcu_tools.gui.session.adapters.manual_owner_scheduler import ManualOwnerScheduler
 from zcu_tools.resources.entry import (
     AcquiredPayload,
     AnalyzedPayload,
@@ -24,6 +32,11 @@ from zcu_tools.resources.entry import (
     SavedPayload,
     SaveLayout,
 )
+
+from ._workflow_harness import DeferredBackground
+
+if sys.platform == "win32":
+    import _winapi
 
 _RUN1 = "20261023T010000Z-aaaaaa"
 _RUN2 = "20261023T020000Z-bbbbbb"
@@ -151,6 +164,169 @@ def project(tmp_path: Path) -> Path:
     for lock in tmp_path.rglob("*.lock"):
         lock.unlink()
     return tmp_path
+
+
+def _link_directory(link: Path, target: Path) -> None:
+    if sys.platform == "win32":
+        _winapi.CreateJunction(str(target), str(link))
+        assert link.is_junction()
+    else:
+        link.symlink_to(target, target_is_directory=True)
+
+
+def test_linked_roots_match_a_physical_project_without_writes(project: Path) -> None:
+    database = project / "Database"
+    result = project / "result"
+    figure_only = _layout(project, "beta", "mux/readout", _RUN1).run_path
+    (figure_only / "data.h5").unlink()
+    physical = scan_results(project)
+    assert physical.get_run(f"beta/{figure_only.name}").registered
+
+    # The Database stays where the saved ledger paths name it; the two data
+    # roots now have different physical parents and are reached from a checkout.
+    checkout, ledger_storage = project / "checkout", project / "ledger-storage"
+    checkout.mkdir()
+    ledger_storage.mkdir()
+    result = result.rename(ledger_storage / "result")
+    _link_directory(checkout / "Database", database)
+    _link_directory(checkout / "result", result)
+
+    def saved_files() -> dict[Path, bytes | None]:
+        return {
+            path: path.read_bytes() if path.is_file() else None
+            for root in (database, result)
+            for path in root.rglob("*")
+        }
+
+    before = saved_files()
+    linked = scan_results(checkout)
+    assert not linked.issues
+    assert linked.runs == physical.runs
+    for run in linked.runs:
+        if run.data_path is not None:
+            assert linked.read_cfg(run.key) == _CFG
+        for figure in run.figure_paths:
+            assert linked.read_figure(run.key, figure.name) == physical.read_figure(
+                run.key, figure.name
+            )
+        for analysis in run.analysis_paths:
+            assert linked.read_analysis(run.key, analysis.name) == _ANALYSIS
+    assert saved_files() == before
+    assert set(p.name for p in checkout.iterdir()) == {"Database", "result"}
+
+
+def test_figure_only_ledger_requires_the_exact_configured_or_physical_path(
+    project: Path,
+) -> None:
+    database = project / "Database"
+    checkout = project / "checkout"
+    checkout.mkdir()
+    _link_directory(checkout / "Database", database)
+    _link_directory(checkout / "result", project / "result")
+    _link_directory(project / "unrelated-alias", database)
+    for name, spelling in (
+        ("alpha", checkout / "Database"),
+        ("beta", project / "unrelated-alias"),
+    ):
+        run = _layout(project, name, "mux/readout", _RUN1).run_path
+        # The new stem has no exact saved evidence at the physical path.
+        custom = run.with_name("custom")
+        run.rename(custom)
+        (custom / "data.h5").unlink()
+        entry = ResultEntry.open(
+            name, result_root=project / "result", database_root=database
+        )
+        _saved_figure(entry, spelling / custom.relative_to(database), _RUN1)
+
+    index = scan_results(checkout)
+
+    configured = index.get_run("alpha/custom")
+    assert (configured.registered, configured.run_id, configured.point) == (
+        True,
+        _RUN1,
+        "p1",
+    )
+    unrelated = index.get_run("beta/custom")
+    assert (unrelated.registered, unrelated.run_id, unrelated.point) == (
+        False,
+        None,
+        None,
+    )
+    assert index.read_figure(unrelated.key, "readout.png").startswith(b"\x89PNG")
+
+
+def test_first_background_batch_can_read_linked_contents(project: Path) -> None:
+    checkout = project / "checkout"
+    checkout.mkdir()
+    _link_directory(checkout / "Database", project / "Database")
+    _link_directory(checkout / "result", project / "result")
+    background = DeferredBackground()
+    scheduler = ManualOwnerScheduler()
+    owner = ResultsIndexOwner(checkout, background, scheduler)
+    delivered: list[ResultsScanState] = []
+    unsubscribe = owner.watch(delivered.append)
+    try:
+        background.execute()
+        assert scheduler.pump_once()
+        first = delivered[-1]
+        assert (first.phase, first.completed_entries, first.total_entries) == (
+            "indexing",
+            1,
+            3,
+        )
+        key = f"alpha/mux_readout_{_RUN1}"
+        assert first.index.read_cfg(key) == _CFG
+        assert first.index.read_figure(key, "readout.png").startswith(b"\x89PNG")
+        assert first.index.read_analysis(key, "analysis.json") == _ANALYSIS
+        scheduler.pump_all()
+        background.deliver()
+        complete = delivered[-1]
+        assert complete.phase == "ready"
+        assert complete.index.get_run(key) == first.index.get_run(key)
+        assert complete.index.read_cfg(key) == first.index.read_cfg(key)
+    finally:
+        unsubscribe()
+        owner.cancel()
+
+
+def test_scan_keeps_both_bound_roots_when_links_are_retargeted(project: Path) -> None:
+    checkout = project / "checkout"
+    checkout.mkdir()
+    alternate = project / "alternate"
+    (alternate / "result").mkdir(parents=True)
+    expected = scan_results(project)
+    key = f"beta/mux_readout_{_RUN1}"
+    run = expected.get_run(key)
+    replacement = (
+        alternate / "Database" / run.run_path.relative_to(project / "Database")
+    )
+    figure = replacement / "figures/readout.png"
+    figure.parent.mkdir(parents=True)
+    figure.write_bytes(b"different source")
+    for name in ("Database", "result"):
+        _link_directory(checkout / name, project / name)
+
+    def retarget(batch: ResultEntryBatch) -> None:
+        if batch.entry != "alpha":
+            return
+        for name in ("Database", "result"):
+            link = checkout / name
+            if link.is_junction():
+                link.rmdir()
+            else:
+                link.unlink()
+            _link_directory(link, alternate / name)
+
+    retained = scan_results(checkout, on_entry=retarget)
+    assert retained.runs == expected.runs  # Includes the ledger identity of beta.
+    assert not retained.issues
+    # Only a new scan is allowed to index the new source.
+    fresh = scan_results(checkout)
+    other = fresh.get_run(key)
+    assert other.run_path == replacement
+    assert not other.registered
+    assert fresh.read_figure(key, "readout.png") == b"different source"
+    assert retained.get_run(key).figure_paths == run.figure_paths
 
 
 def test_old_metadata_and_cfg_are_browsed_without_current_experiment_schema(
@@ -767,6 +943,52 @@ def test_entry_read_failures_do_not_hide_other_results(
     assert index.get_run(f"orphan/unknown_{_RUN3}").figure_paths
 
 
-def test_missing_database_is_an_empty_read_only_index(tmp_path: Path) -> None:
-    assert scan_results(tmp_path).runs == ()
-    assert list(tmp_path.iterdir()) == []
+@pytest.mark.parametrize("name", ["Database", "result"])
+@pytest.mark.parametrize("fault", ["missing", "dangling", "file", "unreadable"])
+def test_data_root_faults_are_distinct_from_missing_roots(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, fault: str
+) -> None:
+    if name == "result":
+        (tmp_path / "Database/alpha/runs/one").mkdir(parents=True)
+    root = tmp_path / name
+    if fault == "dangling":
+        target = tmp_path / "target"
+        target.mkdir()
+        _link_directory(root, target)
+        target.rmdir()
+    elif fault == "file":
+        root.write_text("not a directory", encoding="utf-8")
+    elif fault == "unreadable":
+        root.mkdir()
+        scan_directory = os.scandir
+
+        def deny_root(path: Path):
+            if path == root:
+                raise PermissionError(errno.EACCES, "root read denied", path)
+            return scan_directory(path)
+
+        # An OS-level failure is deterministic even when pytest runs as root.
+        monkeypatch.setattr(os, "scandir", deny_root)
+
+    # A scoped scan must not turn an inaccessible directory into an empty one.
+    index = scan_results(tmp_path, entries=("alpha",))
+    if name == "Database":
+        assert not index.runs
+        reasons = [issue.reason for issue in index.issues]
+        assert all(issue.entry is None and issue.path == root for issue in index.issues)
+    else:
+        assert not index.issues
+        run = index.get_run("alpha/one")
+        assert not run.registered
+        reasons = list(run.issues)
+        assert all(str(root) in reason for reason in reasons)
+    if fault == "missing":
+        assert not reasons
+        assert not root.exists()
+    else:
+        [reason] = reasons
+        assert reason
+        if fault == "dangling":
+            assert "directory target" in reason
+        elif fault == "unreadable":
+            assert "root read denied" in reason
