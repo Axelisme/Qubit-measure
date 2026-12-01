@@ -207,10 +207,10 @@ def test_more_menu_projects_recovery_and_write_gates(
     expected = [reload]
     if skipped_count:
         expected.append("Retry skipped tabs (2)")
-    expected.append("Workflow tabs")
+    expected.extend(("Workflow tabs", "FAST-DRAG designer…"))
     assert [a.text for a in actions] == expected
     assert [a.enabled for a in actions] == (
-        [writable] * (2 if skipped_count else 1) + [True]
+        [writable] * (2 if skipped_count else 1) + [True, True]
     )
     assert driver.observe(object_name="main.more").enabled
     assert driver.observe("New Tab ▾").enabled == writable
@@ -231,6 +231,7 @@ def test_more_menu_projects_recovery_and_write_gates(
     assert tuple(a.text for a in restored) == (
         "Reload experiments",
         "Workflow tabs",
+        "FAST-DRAG designer…",
     )
     assert all(a.enabled for a in restored)
 

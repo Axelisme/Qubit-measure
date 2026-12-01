@@ -1,6 +1,6 @@
 # Measure Qt views
 
-**Last updated:** 2026-12-02，Results Browser 資料根
+**Last updated:** 2026-12-02，FAST-DRAG designer
 
 **讀者：** framework-dev。量測 Qt views、對話框與呈現生命週期。
 
@@ -230,6 +230,16 @@ a failed retry leaves the notice and shows the current preparation error.
 `ArtifactSaveCenter` shows each output on two lines: the filename, status and
 actions above, and the secondary-colour path below. Failure messages appear
 below the path and use the shared `gui.widgets.error_colour` rule.
+
+## FAST-DRAG designer
+
+More ▾ 的 FAST-DRAG designer… 開啟具名視窗 `fast_drag_designer`。使用者提交載頻後，
+「新增」以該載頻建立避開頻率列。「設計」呼叫 `analysis.fast_drag.design`，只更新權重和 β。
+手改欄位在提交後重畫；N 的箭頭立即重畫。三張圖共用 `analysis.fast_drag.render`，
+視窗不自行求解或計算頻譜。
+
+關閉只隱藏視窗。每次提交與關閉以 `SingleFileCaretaker` 更新本機
+`fast_drag_designer.json`，重新啟動 Measure 時從快取恢復，不讀寫 component。
 
 ## 錯誤通知
 

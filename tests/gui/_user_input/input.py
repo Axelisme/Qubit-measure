@@ -31,6 +31,24 @@ def type_text(widget: QWidget, text: str) -> None:
         key_click(widget, Qt.Key(ord(char.upper())), text=char)
 
 
+def type_focused_text(
+    window: QWidget, text: str, *, start: QWidget | None = None
+) -> None:
+    """Type into focus (or start), following a new editor opened by a key."""
+    widget = window.focusWidget() if start is None else start
+    if widget is None:
+        raise LookupError("No focused input")
+    for char in text:
+        if not can_interact(widget):
+            break
+        focus = window.focusWidget()
+        type_text(widget, char)
+        QApplication.processEvents()
+        next_focus = window.focusWidget()
+        if next_focus is not None and next_focus is not focus:
+            widget = next_focus
+
+
 def mouse_click(widget: QWidget, at: QPoint) -> None:
     """Press and release the left mouse button at widget coordinates at."""
     local = QPointF(at)

@@ -1,0 +1,241 @@
+"""Operator-facing FAST-DRAG designer interactions in Measure's named window."""
+
+from collections.abc import Callable
+from pathlib import Path
+
+import pytest
+from qtpy.QtCore import Qt
+from qtpy.QtWidgets import QApplication
+from zcu_tools.gui.app.measure.remote.dialogs import DialogName
+from zcu_tools.gui.app.measure.ui.main_window import MainWindow
+
+from tests.gui._dialog_fakes import RecordingDialogPresenter
+from tests.gui._user_input import ComponentDriver
+from tests.gui.app.measure.ui._main_window_fakes import (
+    MainWindowControlFactory,
+    apply_window_defaults,
+    mock_ctrl,
+)
+
+_TITLE = "FAST-DRAG designer"
+_TABLE = "fast_drag.avoid"
+
+
+@pytest.fixture(autouse=True)
+def isolate_designer_cache(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setenv("ZCU_TOOLS_CACHE_DIR", str(tmp_path / "cache"))
+
+
+def _open(main: ComponentDriver) -> ComponentDriver:
+    main.select_menu("More ▾", (f"{_TITLE}…",))
+    return main.dialog(_TITLE)
+
+
+def _open_and_commit_carrier(main: ComponentDriver, evidence: Path) -> ComponentDriver:
+    main.menu_actions("More ▾", evidence=evidence / "01-more.png")
+    designer = _open(main)
+    designer.screenshot(evidence / "01-open.png")
+    assert not designer.observe("新增").enabled
+    assert not designer.observe("設計").enabled
+    assert all(axis.visible_curves == 0 for axis in designer.plots().axes)
+
+    designer.enter_text("載頻 (MHz)", "100001")
+    assert not designer.observe("新增").enabled
+    assert not designer.observe("設計").enabled
+
+    designer.enter_text("載頻 (MHz)", "0")
+    designer.screenshot(evidence / "01-carrier-committed.png")
+    assert designer.observe("新增").enabled
+    assert designer.observe("設計").enabled
+    assert [axis.visible_curves for axis in designer.plots().axes] == [3, 2, 2]
+    return designer
+
+
+def _rows(designer: ComponentDriver) -> tuple[tuple[str, ...], ...]:
+    return tuple(row.columns for row in designer.table_rows(object_name=_TABLE))
+
+
+def _replace_focused(designer: ComponentDriver, value: str) -> None:
+    designer.press_key(Qt.Key.Key_A, modifiers=Qt.KeyboardModifier.ControlModifier)
+    if value:
+        designer.type_text(value)
+    else:
+        designer.press_key(Qt.Key.Key_Backspace)
+
+
+def _edit_avoid_table(designer: ComponentDriver, evidence: Path) -> None:
+    designer.enter_text("載頻 (MHz)", "5100")
+    designer.click("新增")
+    assert _rows(designer) == (("5100", "3", "1", "1"),)
+    designer.click_table_cell(0, 3, object_name=_TABLE)
+    designer.press_key(Qt.Key.Key_F2, object_name=_TABLE)
+    _replace_focused(designer, "7")
+    assert designer.focused_input().text == "7"
+    assert len(designer.plots().axes[1].annotations) == 1
+    assert not designer.plots().axes[2].annotations
+    designer.press_key(Qt.Key.Key_Return)
+    assert _rows(designer) == (("5100", "3", "1", "2"),)
+    assert not designer.plots().axes[1].annotations
+    assert len(designer.plots().axes[2].annotations) == 1
+
+    designer.click_table_cell(0, 0, object_name=_TABLE, double_click=True)
+    _replace_focused(designer, "abc")
+    assert designer.focused_input().text in ("", "5100")
+    _replace_focused(designer, "")
+    designer.press_key(Qt.Key.Key_Return)
+    assert _rows(designer)[0][0] == "5100"
+
+    designer.click_table_cell(0, 1, object_name=_TABLE)
+    designer.type_text("100001", object_name=_TABLE)
+    assert designer.focused_input().text == "100001"
+    designer.press_key(Qt.Key.Key_Tab)
+    assert _rows(designer)[0][1] == "3"
+    designer.press_key(Qt.Key.Key_Escape)  # Tab may open the adjacent cell editor.
+    designer.click_table_cell(0, 0, object_name=_TABLE)
+    designer.type_text("5080", object_name=_TABLE)
+    designer.press_key(Qt.Key.Key_Return)
+    assert _rows(designer) == (("5080", "3", "1", "2"),)
+    designer.screenshot(evidence / "02-edit-table.png")
+
+
+def test_avoid_table_stops_growing_at_eight_rows(
+    browser_host: MainWindow, tmp_path: Path
+) -> None:
+    designer = _open(ComponentDriver(browser_host))
+    designer.enter_text("載頻 (MHz)", "5100")
+    for _ in range(8):
+        designer.click("新增")
+    assert len(_rows(designer)) == 8
+    eight_rows = designer.observe(object_name=_TABLE).bounds
+    designer.click("新增")
+    assert designer.observe(object_name=_TABLE).bounds == eight_rows
+    assert len(_rows(designer)) == 8
+    designer.screenshot(tmp_path / "scrolling-table.png")
+    designer.click_table_cell(0, 0, object_name=_TABLE)
+    designer.click("刪除選取列")
+    assert len(_rows(designer)) == 8
+    designer.click_table_cell(0, 0, object_name=_TABLE)
+    designer.click("刪除選取列")
+    assert len(_rows(designer)) == 7
+    assert designer.observe(object_name=_TABLE).bounds != eight_rows
+
+
+def _edit_cell(designer: ComponentDriver, row: int, col: int, value: str) -> None:
+    designer.click_table_cell(row, col, object_name=_TABLE, double_click=True)
+    _replace_focused(designer, value)
+    designer.press_key(Qt.Key.Key_Return)
+
+
+def _design_and_edit_preview(designer: ComponentDriver, evidence: Path) -> None:
+    designer.enter_text("時長 (ns)", "80")
+    _edit_cell(designer, 0, 0, "5112.5")
+    _edit_cell(designer, 0, 1, "1.25")
+    _edit_cell(designer, 0, 3, "-5")
+    designer.click("新增")
+    _edit_cell(designer, 1, 0, "5106.25")
+    _edit_cell(designer, 1, 1, "0.25")
+    _edit_cell(designer, 1, 3, "2")
+    cosine = designer.plots()
+    designer.click("設計")
+    designer.screenshot(evidence / "03-design.png")
+    assert "設計完成" in designer.status().text
+    assert _rows(designer) == (
+        ("5112.5", "1.25", "1", "1"),
+        ("5106.25", "0.25", "1", "2"),
+    )
+    assert any(
+        float(designer.text_input(object_name=f"fast_drag.{name}").text) != 0
+        for name in ("c2", "c3")
+    )
+    designed = designer.plots()
+    assert designed.axes[1].annotations != cosine.axes[1].annotations
+    assert designed.axes[2].annotations != cosine.axes[2].annotations
+
+    designer.enter_text("β (ns)", "7", commit=False)
+    assert designer.plots() == designed
+    designer.press_key(Qt.Key.Key_Return, object_name="fast_drag.beta")
+    assert designer.plots() != designed
+    assert designer.text_input(object_name="fast_drag.beta").text == "7"
+    designer.enter_text("c₂", "0.25", commit=False)
+    manual = designer.plots()
+    designer.press_key(Qt.Key.Key_Return, object_name="fast_drag.c2")
+    assert designer.plots() != manual
+
+    designer.enter_text("時長 (ns)", "95", commit=False)
+    assert designer.plots().axes[0].xlim == (0.0, 80.0)
+    designer.press_key(Qt.Key.Key_Return, object_name="fast_drag.duration")
+    assert designer.plots().axes[0].xlim == (0.0, 95.0)
+    before_arrow = designer.plots().axes[1].xlim
+    spin = designer.observe(object_name="fast_drag.harmonics")
+    assert spin.bounds is not None
+    x, y, width, height = spin.bounds
+    designer.click_at(x + width - 7, y + height // 4)
+    assert designer.observe(object_name="fast_drag.c4").visible
+    assert designer.plots().axes[1].xlim != before_arrow
+    assert designer.text_input(object_name="fast_drag.c2").text == "0.25"
+    assert designer.text_input(object_name="fast_drag.beta").text == "7"
+    designer.screenshot(evidence / "03-manual.png")
+
+
+@pytest.fixture
+def make_measure_window(
+    qapp: QApplication, main_window_control_factory: MainWindowControlFactory
+) -> Callable[[], MainWindow]:
+    def make() -> MainWindow:
+        ctrl = apply_window_defaults(mock_ctrl(main_window_control_factory))
+        host = MainWindow(
+            ctrl, templates=lambda: {}, dialog_presenter=RecordingDialogPresenter()
+        )
+        main_window_control_factory.own(host)
+        host.show()
+        qapp.processEvents()
+        return host
+
+    return make
+
+
+def _inputs(designer: ComponentDriver) -> tuple[str, ...]:
+    return tuple(
+        designer.text_input(object_name=f"fast_drag.{name}").text
+        for name in ("duration", "carrier", "c1", "c2", "c3", "c4", "beta")
+    )
+
+
+def test_designer_operator_workflow(
+    make_measure_window: Callable[[], MainWindow], tmp_path: Path
+) -> None:
+    host = make_measure_window()
+    main = ComponentDriver(host)
+    designer = _open_and_commit_carrier(main, tmp_path)
+    _edit_avoid_table(designer, tmp_path)
+    _design_and_edit_preview(designer, tmp_path)
+    expected_inputs = _inputs(designer)
+    expected_rows = _rows(designer)
+
+    designer.close_window()
+    main.screenshot(tmp_path / "06-closed.png")
+    assert all(dialog.title != _TITLE for dialog in main.dialogs())
+    designer = _open(main)
+    designer.screenshot(tmp_path / "06-reopened.png")
+    assert _inputs(designer) == expected_inputs
+    assert _rows(designer) == expected_rows
+
+    host.dispose()
+    restarted = _open(ComponentDriver(make_measure_window()))
+    restarted.screenshot(tmp_path / "06-restarted.png")
+    assert restarted.observe(object_name="fast_drag.c4").visible
+    assert _inputs(restarted) == expected_inputs
+    assert _rows(restarted) == expected_rows
+    assert restarted.plots().axes[0].xlim == (0.0, 95.0)
+
+
+def test_designer_named_window_can_open_in_read_only_measure(
+    browser_host: MainWindow,
+) -> None:
+    name = DialogName.FAST_DRAG_DESIGNER
+    browser_host.set_writable(writable=False)
+    browser_host.open_dialog(name)
+    assert name in browser_host.list_open_dialogs()
+    assert browser_host.take_dialog_screenshot(name).startswith(b"\x89PNG")
+    browser_host.close_dialog(name)
+    assert name not in browser_host.list_open_dialogs()

@@ -5,9 +5,8 @@ and the key ``MainWindow.open_dialog`` uses for its named-dialog registry.
 ``MainDialogRegistry`` owns the per-name factory that builds or reuses a
 ``QDialog`` for a toolbar click or the app's ``after_show`` hook.
 
-All dialogs are opened **non-modal** (``dlg.open()``) so that the Qt event
-loop keeps pumping while the dialog is visible — this is mandatory for
-remote-driven flows where a follow-up RPC must still be dispatchable.
+Named dialogs use non-modal ``show()``, not window-modal ``open()``, so the Qt
+event loop can keep serving other UI and RPC work while a dialog is visible.
 Most dialogs use ``WA_DeleteOnClose`` + ``finished`` cleanup; expensive
 persistent dialogs can instead hide on close and stay cached in the registry.
 """
@@ -24,6 +23,7 @@ class DialogName(str, Enum):
     SOC = "soc"
     DEVICE = "device"
     PREDICTOR = "predictor"
+    FAST_DRAG_DESIGNER = "fast_drag_designer"
     INSPECT = "inspect"
     ARB_WAVEFORM = "arb_waveform"
 
