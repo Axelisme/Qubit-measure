@@ -10,6 +10,7 @@
 | Native 舊文件檔名 | 原長期 CLI 的 [`--scope filenames`](../docs/parameter-upgrades.md#先改檔名再升級內容)，先改名再跑 components | 備份後只改名，bytes 不變，新舊並存拒絕 |
 | Native 舊 component YAML 或未標版文件 | 長期 [`upgrade_parameters.py`](../docs/flux-migration.md)，預設 dry-run | 完整分類後 v1→v2→v3，不補 records；先在副本核對 |
 | 舊樣本 CSV | [`sample_csv`](#sample-csv--jsonl) | JSONL 樣本歷史，保留來源 CSV |
+| Container 3.x 舊 Zigzag gain | [Zigzag gain 另存指南](zigzag-gain.md) | 現行 Load 可讀的 Native 結果；原始 cfg 保留但不能重跑 |
 | Record 舊 `dev_value/dev_unit` | 同一長期 CLI 的 [`--scope records --device-name`](../docs/record-device-upgrades.md) | Operator 宣告的 `devices.<name>` 值，不合成 frame/component |
 | Device 改名或改接線 | [人工改名／重校準流程](../docs/record-device-upgrades.md#改名與改接線) | Component 更新，歷史 record 名稱與 frame 不變 |
 
@@ -39,6 +40,14 @@ Operator 的路徑、授權、dry-run、備份與重跑程序見 [storage migrat
 根 `module_cfg.yaml` 寫成 global 的 `library.yaml`，entry 與 point 參數直接產出 `parameters.yaml`。Exps 外的 `image/` 保留完整來源相對路徑，發布到 `result/<entry>/figures/`。其他未支援 result 檔與 `autofluxdep_runs/**` 保留在新 result entry 的相對位置，exps 附屬未知檔放到對應 point。Database 未支援檔保留 entry 相對位置，所有 Labber 原檔則統一放 `Database/<entry>/Labber/<來源相對路徑>`，不依 native 轉換成功與否分流。成功者另產 native，失敗者仍列 pending。CSV 有無法轉換的列時，合法列照常寫入樣本表，另將完整原文保存在 `result/<entry>/samples.csv`。`params.json` 不在新 entry 留副本，原文由完整備份保存。
 
 原樣保全只標 `preserved`，不代表已轉成 native 或可由分析工具解析。首次執行在備份及 entry 寫入前預檢保全目的。與新格式保留位置、其他來源的目的或既有檔案有同名及祖先／後代衝突時，工具列出來源與目的並停止，不覆寫、不改名。Resume 只重用 manifest 擁有且 hash 一致的發布，沿用 prepared publication 的既有復原協定。Data-only 不預建缺少的 point；附屬檔保持 located pending，parameters 建 point 後再 resume data。未完成保全發布不得清理來源。
+
+## 舊 Zigzag gain → native
+
+`migrations.convert_zigzag_gain` 按順序辨識 experiment tag、量測 layout 和 cfg。只有辨識出 `twotone/ge/zigzag_sweep` 的舊 `signal` 版面，並從 `LegacyLabberCfg` 1.x 找到唯一的 `sweep.gain`，才另存為現行 gain 格式。後層出錯不清除前層已辨識的結果。例如 `docs/cfg` 不是合法 JSON 時，預覽仍能辨識舊 tag 和兩軸版面，但不產檔。
+
+現行 gain 宣告 [`ZigZagScanGainExp.AXES_SPEC`](../zcu_lab/v2/twotone/zigzag_scan/gain.py) 定義目的 tag 和資料版面。轉換器用既有 Native Load 契約驗證結果，不另做 runtime reader。原 cfg envelope 保留，不拿現行預設替換。命令和回報見[另存指南](zigzag-gain.md)。
+
+2026-12-02 的切換按使用者的要求決定順序：「我认为迁移的重点， 第一个是实验的识别。再来是数据的识别， 最后才是 confi 这类 metadata 的识别。后者的问题不应该影响前者的读取，你可以参考这个设计理念」。選項和先例見[討論快照](../docs/discussions/2026-12-02-zigzag-gain-offline-cutover.md)。
 
 ## Sample CSV → JSONL
 
