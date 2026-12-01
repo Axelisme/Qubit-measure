@@ -30,6 +30,7 @@ from ._waveform_formula import (
     ARB_WAVEFORM_RENDER_SAMPLES_PER_US,
     FormulaRecipe,
     FormulaSegment,
+    fast_drag_formula_recipe,
     render_formula_recipe,
 )
 from ._waveform_npz import load_npz, write_npz
@@ -301,16 +302,22 @@ class ArbWaveformDatabase:
         *,
         overwrite: bool = False,
     ) -> None:
-        """Persist a recipe and its arrays; inspect/preview are separate reads."""
+        """Render and persist a recipe and its arrays; inspect/preview are separate.
+
+        Without overwrite, raise ArbWaveformError with reason data_key_exists
+        if the key is already occupied or becomes occupied before publication.
+        Recipe validation and other I/O errors propagate.
+        """
         path = self.path_for(data_key)
-        if path.exists() and not overwrite:
-            raise ArbWaveformError(
-                f"Arbitrary waveform {data_key!r} already exists",
-                reason="data_key_exists",
-                data={"data_key": data_key},
-            )
+        if not overwrite and (path.exists() or path.is_symlink()):
+            raise _formula_key_exists(data_key)
         data = render_formula_recipe(recipe)
-        write_npz(path, data)
+        try:
+            write_npz(path, data, replace=overwrite)
+        except FileExistsError as exc:
+            if overwrite:
+                raise
+            raise _formula_key_exists(data_key) from exc
 
     def update_formula(
         self, data_key: str, recipe: FormulaRecipe | dict[str, object]
@@ -354,6 +361,14 @@ class ArbWaveformDatabase:
                 data={"data_key": new_data_key},
             )
         old_path.rename(new_path)
+
+
+def _formula_key_exists(data_key: str) -> ArbWaveformError:
+    return ArbWaveformError(
+        f"Arbitrary waveform {data_key!r} already exists",
+        reason="data_key_exists",
+        data={"data_key": data_key},
+    )
 
 
 def _asset_path(directory: Path, data_key: str) -> Path:
@@ -452,6 +467,7 @@ __all__ = [
     "FormulaSegment",
     "FormulaValidationResult",
     "arb_sample_summary",
+    "fast_drag_formula_recipe",
     "prepare_preview_series",
     "render_formula_recipe",
     "validate_arb_data_key",

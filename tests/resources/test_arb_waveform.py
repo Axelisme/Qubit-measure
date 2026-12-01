@@ -8,6 +8,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 from zcu_tools.core.waveform_format import validate_samples
+from zcu_tools.resources import waveform_assets
 from zcu_tools.resources.waveform_assets import (
     ArbWaveformData,
     ArbWaveformDatabase,
@@ -357,6 +358,33 @@ def test_create_from_formula_embeds_loadable_recipe_and_preserves_formula_text(
     with np.load(root / "formula1.npz", allow_pickle=False) as archive:
         saved = json.loads(str(archive["recipe_json"].item()))
     assert saved == recipe
+
+
+def test_create_from_formula_does_not_replace_a_late_asset(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repository = ArbWaveformDatabase(tmp_path)
+    recipe: dict[str, object] = {
+        "segments": [{"duration": 0.002, "formula": "1"}],
+        "normalize": "peak",
+    }
+
+    def render_with_late_asset(
+        recipe: FormulaRecipe | dict[str, object],
+    ) -> ArbWaveformData:
+        data = render_formula_recipe(recipe)
+        _save_zero_q_asset(repository, "pulse")
+        return data
+
+    # Insert the other writer after preflight, which the public call cannot schedule.
+    monkeypatch.setattr(
+        waveform_assets, "render_formula_recipe", render_with_late_asset
+    )
+    with pytest.raises(ArbWaveformError, match="already exists") as failure:
+        repository.create_from_formula("pulse", recipe, overwrite=False)
+
+    assert failure.value.reason == "data_key_exists"
+    np.testing.assert_array_equal(repository.load("pulse").idata, [0.0, 0.4])
 
 
 def test_formula_sample_count_and_non_grid_segment_durations():

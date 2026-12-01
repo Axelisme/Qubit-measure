@@ -1,6 +1,6 @@
 # `waveform_assets` 參考
 
-**Last updated:** 2026-11-20
+**Last updated:** 2026-12-02，FAST-DRAG 公式資產
 
 **讀者：** framework-dev。Arb 波形資產的格式、方法與 recipe 約束。
 
@@ -65,6 +65,7 @@ I/O 失敗時保留已發布的前綴，不重試或 rollback，見 [ADR-0063](.
 
 Formula 寫入方法 `create_from_formula`／`update_formula` 完成寫入後返回 `None`。
 需要 metadata 時，caller 另呼叫 `inspect`；讀取失敗時已完成的寫入仍保留。
+`create_from_formula` 在 `overwrite=False` 時原子建立目的檔名。若另一筆資產在檢查後占用該名稱，仍拋 `data_key_exists` 且不改舊檔。
 
 **約束**：
 
@@ -78,6 +79,12 @@ Formula 寫入方法 `create_from_formula`／`update_formula` 完成寫入後返
 - `ArbWaveform`（`program/v2/modules/waveform.py`）在建立波形時 lazy load asset，以完整 asset 時間軸（`time[-1]`）作為播放長度，依 generator 的 sample rate 用 `np.interp` 重採樣 I/Q；不截斷、不重設時間軸。
 
 **Preview helper**：`prepare_preview_series(data, normalize: bool) -> ArbWaveformPreview` 是純 numpy domain 函式，統一計算 peak-normalize（可選）+ I/Q/Abs 三條 series。GUI dialog 與 agent PNG service 共用此 helper，而非各自重寫 normalization 算式。
+
+## FAST-DRAG 公式資產
+
+`fast_drag_formula_recipe(i_weights=..., beta_ns=..., duration_ns=...)` 把 I 的諧波權重、帶符號的 β 和時長轉成一段可編輯的複數公式。β 和時長的輸入單位都是 ns。一般 formula renderer 將整段 I 與 Q 同比縮放，使取樣後的 `max(abs(I + iQ))` 為 1。全零權重無法正規化，builder 會拒絕。
+
+Caller 用 [`default_fast_drag_name` 與 `unique_fast_drag_name`](fast_drag_design_file.py) 依時長、載頻與已占用的 key 選名。重名從 `_2` 起找下一個未用的 key。GUI 以 `ArbWaveformPort.set_formula` 寫入，notebook 以 `ArbWaveformDatabase.create_from_formula` 寫入，均傳 `overwrite=False`。選名不會預留 key；若寫入時 key 已被占用，回報衝突，不換掉原資產。註冊不讀取或修改 pulse。
 
 ## 資產與 recipe 約束
 
