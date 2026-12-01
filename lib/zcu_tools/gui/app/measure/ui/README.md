@@ -172,7 +172,9 @@ shutdown, the controller cancels and drains the scan before the window detaches
 the browser's subscription. After a drain timeout, the user can explicitly
 force teardown without a completed drain (ADR-0066).
 Unenumerable Database items appear beside the filters as Cannot index, with
-entry, rejected path and reason in the tooltip. They do not hide healthy runs.
+entry, rejected path and reason in the tooltip. With a bound Database but no runs,
+a broken `result` appears there once, under its own name. Issues do not hide
+healthy runs.
 The navigation tree starts with entries, then experiment → point → run or
 point → experiment → run. Both orders share focus history and keep entries
 isolated even when experiment, point and run names match. Group galleries show
@@ -190,8 +192,10 @@ browsable.
 A left click on a group image opens its run directly and selects that figure.
 Within a run, left clicks select the current figure and open a browser-owned
 lightbox. Comparison PNG cells open the same overlay with that cell's run and
-exact PNG, independently of Gallery focus. The translucent backdrop covers the
-browser content and blocks clicks on the underlying gallery. The native raster
+exact PNG, independently of Gallery focus. Before opening, the Comparison cell
+rechecks the indexed PNG and reports a failure without refreshing the existing
+grid. The translucent backdrop covers the browser content and blocks clicks on
+the underlying gallery. The native raster
 fits the available area with its aspect ratio preserved as the browser resizes.
 The caption shows the short run id and filename. Clicking outside the image,
 including its caption, or pressing Esc dismisses it. Clicking the image keeps it

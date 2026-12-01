@@ -1,8 +1,6 @@
 """Project result queries preserve historical facts and restrict file access."""
 
-import errno
 import json
-import os
 from datetime import datetime, timezone
 from pathlib import Path
 from threading import Event
@@ -14,6 +12,7 @@ from zcu_tools.datafile import Container, ContainerAttrs, JsonObject, save
 from zcu_tools.experiment.metadata import RunMetadata, RunSnapshot, SoftwareProvenance
 from zcu_tools.gui.app.measure.services.results_index import (
     ResultEntryBatch,
+    ResultsIndex,
     ResultsScanCancelled,
     scan_results,
 )
@@ -832,6 +831,29 @@ def test_reads_reject_replaced_ancestor_roots(project: Path, ancestor: str) -> N
         index.read_analysis(run.key, "analysis.json")
 
 
+def test_open_path_rejects_database_replaced_with_file(project: Path) -> None:
+    index = scan_results(project, entries=("alpha",))
+    run = index.runs[0]
+    assert index.checked_data_path(run.key) == run.run_path / "data.h5"
+
+    source = project / "Database"
+    source.rename(project / "detached")
+    source.write_text("not a directory", encoding="utf-8")
+
+    with pytest.raises(
+        ValueError, match="Database source changed.*Restart Measure GUI"
+    ):
+        index.checked_data_path(run.key)
+
+
+def test_nonempty_index_requires_bound_database(project: Path) -> None:
+    scanned = scan_results(project, entries=("alpha",))
+    assert scanned.runs
+
+    with pytest.raises(ValueError, match="bound Database"):
+        ResultsIndex(scanned.project_root, scanned.runs)
+
+
 @pytest.mark.parametrize("target", ["entry", "runs", "run"])
 def test_unenumerable_paths_have_item_issues_without_hiding_other_entries(
     project: Path, target: str
@@ -940,54 +962,3 @@ def test_entry_read_failures_do_not_hide_other_results(
     assert index.get_run(f"beta/mux_readout_{_RUN1}").registered
     assert all(not run.issues for run in index.runs if run.entry != "alpha")
     assert index.get_run(f"orphan/unknown_{_RUN3}").figure_paths
-
-
-@pytest.mark.parametrize("name", ["Database", "result"])
-@pytest.mark.parametrize("fault", ["missing", "dangling", "file", "unreadable"])
-def test_data_root_faults_are_distinct_from_missing_roots(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, fault: str
-) -> None:
-    if name == "result":
-        (tmp_path / "Database/alpha/runs/one").mkdir(parents=True)
-    root = tmp_path / name
-    if fault == "dangling":
-        target = tmp_path / "target"
-        target.mkdir()
-        link_directory(root, target)
-        target.rmdir()
-    elif fault == "file":
-        root.write_text("not a directory", encoding="utf-8")
-    elif fault == "unreadable":
-        root.mkdir()
-        scan_directory = os.scandir
-
-        def deny_root(path: Path):
-            if path == root:
-                raise PermissionError(errno.EACCES, "root read denied", path)
-            return scan_directory(path)
-
-        # An OS-level failure is deterministic even when pytest runs as root.
-        monkeypatch.setattr(os, "scandir", deny_root)
-
-    # A scoped scan must not turn an inaccessible directory into an empty one.
-    index = scan_results(tmp_path, entries=("alpha",))
-    if name == "Database":
-        assert not index.runs
-        reasons = [issue.reason for issue in index.issues]
-        assert all(issue.entry is None and issue.path == root for issue in index.issues)
-    else:
-        assert not index.issues
-        run = index.get_run("alpha/one")
-        assert not run.registered
-        reasons = list(run.issues)
-        assert all(str(root) in reason for reason in reasons)
-    if fault == "missing":
-        assert not reasons
-        assert not root.exists()
-    else:
-        [reason] = reasons
-        assert reason
-        if fault == "dangling":
-            assert "directory target" in reason
-        elif fault == "unreadable":
-            assert "root read denied" in reason

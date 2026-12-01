@@ -80,8 +80,8 @@ class ResultRun:
 class ResultItemIssue:
     """An unreadable item that cannot be represented by a run row.
 
-    entry is the Database entry name, or None for the Database root. path is the
-    absolute rejected/unreadable location. reason preserves the read or path
+    entry is the Database entry name, or None for a data-root issue. path is
+    the absolute rejected/unreadable location. reason preserves the read or path
     containment error. No contents below an escaping path have been indexed.
     """
 
@@ -116,16 +116,17 @@ class ResultsIndex:
     """Detached project query snapshot; no open files, locks or live entry state.
 
     project_root is absolute. database_root is the physical directory bound
-    at scan start, or None when unavailable. Manually constructed indexes
-    without a binding check file paths under project_root/Database.
+    at scan start. Only an empty index may have no binding; nonempty indexes
+    without one raise ValueError on construction.
     runs is sorted by entry then run-directory name. The snapshot may contain
     only completed entries during a background scan; scan_results returns a
     complete snapshot on success.
-    issues records entries/run directories that could not be safely enumerated;
-    per-file and Result ledger failures remain in ResultRun.issues.
+    issues records roots, entries and run directories that could not be safely
+    enumerated. Per-file and Result ledger failures remain in ResultRun.issues
+    when there are affected rows.
     Member selectors are exact indexed filenames, never arbitrary paths.
-    If the configured Database resolves away from the bound directory or cannot
-    be resolved, file access raises ValueError with restart guidance (ADR-0067).
+    If the configured Database no longer resolves to the bound directory,
+    file access raises ValueError with restart guidance (ADR-0067).
     Filesystem/schema errors propagate from document reads. A new scan binds its
     own roots; within one index, membership is fixed but file contents can change.
     """
@@ -134,6 +135,10 @@ class ResultsIndex:
     runs: tuple[ResultRun, ...]
     issues: tuple[ResultItemIssue, ...] = ()
     database_root: Path | None = field(default=None, kw_only=True)
+
+    def __post_init__(self) -> None:
+        if self.runs and self.database_root is None:
+            raise ValueError("A nonempty ResultsIndex requires a bound Database")
 
     @cached_property
     def _runs_by_key(self) -> Mapping[str, ResultRun]:
@@ -151,15 +156,17 @@ class ResultsIndex:
     def _checked_run(self, key: str) -> ResultRun:
         run = self.get_run(key)
         configured = self.project_root / "Database"
-        database = self.database_root or configured
-        if self.database_root is not None:
-            message = "Database source changed. Restart Measure GUI to browse the current source."
-            try:
-                current = configured.resolve(strict=True)
-            except (OSError, RuntimeError) as error:
-                raise ValueError(message) from error
-            if current != database:
+        database = self.database_root
+        assert database is not None  # Only empty indexes may be unbound.
+        message = (
+            "Database source changed. Restart Measure GUI to browse the current source."
+        )
+        try:
+            current = configured.resolve(strict=True)
+            if current != database or not stat.S_ISDIR(current.stat().st_mode):
                 raise ValueError(message)
+        except (OSError, RuntimeError) as error:
+            raise ValueError(message) from error
         _checked_run(database, run.entry, run.run_path)
         return run
 
@@ -244,9 +251,11 @@ def scan_results(
     still applies below them. Missing Database yields an empty index; a broken
     or unreadable Database also produces a root issue. Missing result leaves
     runs unregistered; a broken or unreadable result also produces ledger issues.
-    Inspect run directories even without native data; no ledger-only acquisitions
-    are listed. Without readable native metadata, match acquired events through
-    successful saved events' exact member paths, never directory-name suffixes.
+    If Database is bound but returns no runs, report that result fault once as
+    an index-level issue instead. Inspect run directories even without native
+    data; no ledger-only acquisitions are listed. Without readable native
+    metadata, match acquired events through successful saved events' exact
+    member paths, never directory-name suffixes.
     Preserve unknown identities rather than guessing experiment or time from names.
     Isolate global, ledger and native/document failures in the affected runs'
     issues. Missing global means no Result entry, not an error. A failed ledger
@@ -257,7 +266,7 @@ def scan_results(
     on_entry, if given, receives a detached batch on the calling thread after
     each entry and before reading the next. Empty directories and entries with
     item issues count toward progress; loose files and absent names do not.
-    Database root issues appear only in the returned complete snapshot.
+    Data-root item issues appear only in the returned complete snapshot.
     Callback exceptions propagate.
 
     cancelled is a calling-thread predicate (for example Event.is_set). It is
@@ -296,6 +305,8 @@ def scan_results(
                     database_root=database.physical,
                 )
             )
+    if not runs and result.error is not None:
+        issues.append(ResultItemIssue(None, result.configured, result.error))
     _check_cancelled(cancelled)
     return ResultsIndex(
         root, tuple(runs), tuple(issues), database_root=database.physical

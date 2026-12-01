@@ -206,7 +206,7 @@ class ResultsGallery(QScrollArea):
         # Stretch a second column only when it has cards; a lone card uses all width.
         grid.setColumnStretch(1, int(len(members) > 1))
         for number, (run, path, signature) in enumerate(members):
-            saved = self._card_or_error(run, path, signature)
+            saved = self._card_or_error(run.key, path.name, signature)
             if isinstance(saved, str):
                 label = QLabel(f"{path.name}: {saved}")
                 label.setWordWrap(True)
@@ -218,6 +218,7 @@ class ResultsGallery(QScrollArea):
                 else f"{run.experiment or 'Unknown experiment'} · {run.run_path.name[-6:]}\n"
                 f"{run.entry} / {run.point or 'Global / unknown'} · {run.at or 'Unknown time'}"
             )
+            self._describe_image(saved.image, run, path)
             saved.frame.setObjectName(f"results.card.{number}")
             saved.image.setObjectName(f"results.figure.{number}")
             grid.addWidget(saved.frame, number // 2, number % 2)
@@ -229,19 +230,22 @@ class ResultsGallery(QScrollArea):
         self._presentation = presentation
         self._all_figures = all_figures
 
+    @staticmethod
+    def _describe_image(image: ResultImage, run: ResultRun, path: Path) -> None:
+        image.setToolTip(
+            f"{run.entry} / {run.point or 'Global / unknown'}\n"
+            f"{run.experiment or 'Unknown experiment'}\n{run.run_path.name}\n"
+            f"{run.at or 'Unknown date'}\n{path}"
+        )
+
     def original_pixmap(self, run: ResultRun, selector: str) -> QPixmap:
         """Return the indexed PNG's native raster, reusing an unchanged card.
 
         Unknown run/member raises KeyError; read/decode errors propagate.
         The caller owns presentation; this gallery never opens another window.
         """
-        run = self._index.get_run(run.key)
-        path = next((path for path in run.figure_paths if path.name == selector), None)
-        if path is None:
-            raise KeyError(selector)
-        return self._saved_card(
-            run, path, self._signature(run.key, path.name)
-        ).image.original_pixmap()
+        signature = self._signature(run.key, selector)
+        return self._saved_card(run.key, selector, signature).image.original_pixmap()
 
     def _signature_or_error(self, key: str, selector: str) -> _FileSignature | str:
         try:
@@ -250,6 +254,7 @@ class ResultsGallery(QScrollArea):
             return str(error)
 
     def _signature(self, key: str, selector: str) -> _FileSignature:
+        # ADR-0067: recheck the bound source and indexed member before cache reuse.
         stat = self._index.stat_figure(key, selector)
         return (
             stat.st_dev,
@@ -260,33 +265,33 @@ class ResultsGallery(QScrollArea):
         )
 
     def _card_or_error(
-        self, run: ResultRun, path: Path, signature: _FileSignature | str
+        self, key: str, selector: str, signature: _FileSignature | str
     ) -> _SavedCard | str:
         if isinstance(signature, str):
             return signature
         try:
-            return self._saved_card(run, path, signature)
+            return self._saved_card(key, selector, signature)
         except (OSError, ValueError, KeyError) as error:
             return str(error)
 
     def _saved_card(
-        self, run: ResultRun, path: Path, signature: _FileSignature
+        self, key: str, selector: str, signature: _FileSignature
     ) -> _SavedCard:
-        key = (run.key, path.name)
-        saved = self._cards.get(key)
+        member = (key, selector)
+        saved = self._cards.get(member)
         if saved is not None and saved.signature != signature:
             saved.frame.deleteLater()
-            del self._cards[key]
+            del self._cards[member]
             saved = None
         if saved is None:
-            saved = self._read_card(run, path)
+            saved = self._read_card(key, selector)
             saved.frame.setParent(self._retained)
-            self._cards[key] = saved
+            self._cards[member] = saved
         return saved
 
-    def _read_card(self, run: ResultRun, path: Path) -> _SavedCard:
-        png = self._index.read_figure(run.key, path.name)
-        signature = self._signature(run.key, path.name)
+    def _read_card(self, key: str, selector: str) -> _SavedCard:
+        png = self._index.read_figure(key, selector)
+        signature = self._signature(key, selector)
         image = ResultImage(png)
         card = QFrame()
         card.setFrameShape(QFrame.Shape.StyledPanel)
@@ -296,14 +301,11 @@ class ResultsGallery(QScrollArea):
         make_label_selectable(caption)
         caption.setStyleSheet("font-weight: 600; padding-bottom: 3px;")
         layout.addWidget(caption)
-        image.setToolTip(
-            f"{run.entry} / {run.point or 'Global / unknown'}\n"
-            f"{run.experiment or 'Unknown experiment'}\n{run.run_path.name}\n"
-            f"{run.at or 'Unknown date'}\n{path}"
+        image.activated.connect(
+            lambda: self._activate(self._index.get_run(key), selector)
         )
-        image.activated.connect(lambda: self._activate(run, path.name))
         image.action_requested.connect(
-            lambda command: self._action(run, path.name, command)
+            lambda command: self._action(self._index.get_run(key), selector, command)
         )
         layout.addWidget(image)
         return _SavedCard(signature, card, caption, image)

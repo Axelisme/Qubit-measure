@@ -88,9 +88,11 @@ own physical `Database` and `result` roots, including configured directory links
 (ADR-0067). It needs neither an opened entry nor a selected point and does not
 switch either. A missing Database returns empty runs and issues.
 Top-level issues contain `entry`, absolute `path` and `reason` for Database items
-that could not be safely enumerated. `entry` is null for a Database root error.
-Escaping paths are not followed and do not hide healthy entries. Global parameters and ledger
-errors stay in the affected runs' issues; failed ledgers leave runs unregistered.
+that could not be safely enumerated. `entry` is null for a data-root error; `path`
+identifies the root. Escaping paths are not followed and do not hide healthy entries.
+Global parameters and ledger errors stay in the affected runs' issues; failed ledgers
+leave runs unregistered. If Database is bound but contains no indexed runs, a broken
+or unreadable `result` contributes one top-level issue instead.
 
 Each run includes opaque `key`, `entry`, historical `run_id`, `experiment`,
 `point`, captured `roles`, `at`, `registered`, absolute `run_path`,
