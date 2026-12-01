@@ -1,6 +1,6 @@
 # `zcu_tools.resources` experiment work resources
 
-**Last updated:** 2026-11-20
+**Last updated:** 2026-12-02
 
 **讀者：** framework-dev。實驗資源的 scope、讀寫與持久化 owner 導覽。
 
@@ -45,6 +45,8 @@ Reader 回傳 `DispersiveFileView`，要求 `format`、嚴格整數 `version: 1`
 `params.g` 與 `params.bare_rf` 是 GHz，可省略或 null。`params.plot_transitions.r_f` 是 GHz 的 resonator seed，可省略或 null。其餘 transition keys 保留原始 JsonValue，不解釋躍遷名稱。
 
 Load 讀 caller 指定的 exact path，缺檔與格式錯誤直接拋出。Save 以嚴格 writer model 重新驗證，保留 explicit null、未提供的欄位與來源字串；讀取 view 若缺合法 source 或 g 非法則拒絕寫入。Parent directory 必須存在。Writer 先寫 sibling temporary，再 atomic replace，失敗清 temporary。這不是多檔交易、multiwriter lock 或掉電持久保證。ResultEntry 只提供 `dispersive_path` 目錄，caller 選擇檔名。
+
+[`fast_drag_design_file.py`](fast_drag_design_file.py) 擁有 FAST-DRAG 設計檔 v1。它保存設計輸入、係數與建立時間，不呼叫求解器。GUI 與 notebook 使用同一份 codec，並共用 `default_fast_drag_name` 與 `unique_fast_drag_name` 為設計檔和波形資產選名。選名不保留名稱；設計檔 writer 拒絕覆寫。欄位、路徑與讀寫規則見[格式史](../../../docs/storage-format-history/fast-drag-design-v1.md)。
 
 離線 T1 分析格式與 codec 由 `migrations/storage_migration/t1_curve_file.py` 擁有，runtime 不讀寫。
 
