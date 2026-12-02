@@ -14,6 +14,7 @@ from zcu_tools.analysis.fast_drag import (
     design,
     evaluate,
     render,
+    sample_asset_waveform,
     sample_waveform,
     spectrum,
 )
@@ -29,6 +30,22 @@ def test_samples_use_continuous_peak_and_derivative_quadrature() -> None:
     assert samples.i == pytest.approx(np.array([0, 1, 2, 0]) / peak)
     assert samples.q == pytest.approx(np.array([0, 2, 0, 0]) / peak)
     assert samples.magnitude == pytest.approx(np.array([0, np.sqrt(5), 2, 0]) / peak)
+
+
+@pytest.mark.parametrize("duration_ns", [80.0, 80.7291666667])
+def test_asset_samples_have_unit_peak_and_preserve_the_duration(
+    duration_ns: float,
+) -> None:
+    shape = FastDragShape((0.0, 1.0), beta_ns=80.0)
+    samples = sample_asset_waveform(duration_ns, shape)
+
+    assert samples.time[0] == 0.0
+    assert samples.time[-1] == pytest.approx(duration_ns / 1000)
+    spacing_us = np.diff(samples.time)
+    np.testing.assert_allclose(spacing_us[:-1], 0.0001, atol=1e-15)
+    assert 0.0 < spacing_us[-1] <= 0.0001 + 1e-15
+    assert samples.peak_abs <= 1.0
+    assert samples.peak_abs == pytest.approx(1.0, abs=1e-14)
 
 
 def test_spectra_scale_rf_by_photon_order_and_reference_their_own_carrier() -> None:

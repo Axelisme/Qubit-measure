@@ -1,6 +1,6 @@
 # gui/session/ — 量測 session core
 
-**Last updated:** 2026-11-20，arb 資產 writeback 版本
+**Last updated:** 2026-12-02，arb 資產 raw 匯入
 
 **讀者：** framework-dev。Session 層的資源綁定、operation 與共用對話框分工。
 
@@ -22,6 +22,8 @@ Availability 不作為 use_point、Load、Save 或其他讀取的額外前置條
 `ContextService.apply_writeback` 驗證 caller 明示的 entry／point target，再綁定資源交 [共用 executor](../../resources/entry/README.md#records-ledger)。
 Executor 追加 accepted 後依序提交資產、參數、library 與逐筆 records。成功前綴與 accepted event 保留，首錯停止，不自動建點、回滾或重試。
 每個已提交文件只發布一次。資產組共用 entry 的 `arb_waveforms` 版本，完成整組或 I/O 失敗但留下已確認前綴時加一。
+
+`ArbWaveformPort.import_data` 把 I/Q 樣本與參考時間軸註冊為目前 entry 的 raw arb 資產，不帶公式，也不覆寫。成功寫入後把 `arb_waveforms` 版本加一。若 key 已被占用，回報衝突，版本不變。
 Global 寫入不要求選 point；detached target 不改目前 selection。
 Receipt 的 committed index 保留供應位置，不用成功項目數切供應序前綴。
 Application 的 proposal、目的地與 receipt 契約見 [writeback owner](../app/measure/writeback/README.md)。

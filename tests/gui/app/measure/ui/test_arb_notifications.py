@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Never
 
 import pytest
+from numpy.typing import ArrayLike
 from qtpy.QtCore import QCoreApplication, QEvent, QTimer
 from qtpy.QtWidgets import QApplication, QInputDialog, QMessageBox
 from zcu_tools.gui.app.measure.controller import Controller
@@ -78,6 +79,16 @@ class FailingAssets:
 
     def delete(self, data_key: str) -> None:
         self.fail("delete")
+
+    def import_data(
+        self,
+        data_key: str,
+        *,
+        idata: ArrayLike,
+        qdata: ArrayLike | None,
+        time: ArrayLike,
+    ) -> Never:
+        raise AssertionError("The formula dialog must not import raw samples")
 
     def get_preview(self, data_key: str) -> Never:
         raise AssertionError("ARB preview must render locally")

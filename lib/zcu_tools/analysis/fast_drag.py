@@ -13,6 +13,9 @@ from numpy.polynomial import chebyshev, legendre
 from numpy.typing import ArrayLike, NDArray
 from scipy import optimize
 
+from zcu_tools.core.waveform_format import MAX_ARB_WAVEFORM_SAMPLES, validate_samples
+from zcu_tools.core.waveform_format import WaveformSamples as AssetWaveformSamples
+
 from .failure import AnalysisFailed
 
 if TYPE_CHECKING:
@@ -20,6 +23,7 @@ if TYPE_CHECKING:
 
 _FloatArray = NDArray[np.float64]
 _MAX_HARMONICS = 7
+_ASSET_SAMPLES_PER_US = 10_000
 _PARAMETER_BOUND_TOLERANCE = 1e-8
 _ONE_PHOTON_POWER_RATIO = 10 ** (-0.2 / 10)
 _WINDOW_NODES, _WINDOW_WEIGHTS = legendre.leggauss(32)
@@ -372,6 +376,40 @@ def sample_waveform(
         np.complex128, copy=False
     )
     return WaveformSamples(envelope.real, envelope.imag, np.abs(envelope))
+
+
+def sample_asset_waveform(
+    duration_ns: float, shape: FastDragShape
+) -> AssetWaveformSamples:
+    """Sample a shape for raw arb playback, without reading or writing files.
+
+    duration_ns is the positive finite pulse length in ns. Evaluate shape at
+    0.1 ns intervals from zero, including the exact endpoint (a shorter final
+    interval if needed). Return time in µs and I/Q with unit sampled magnitude
+    peak to float64 precision; qdata is None if Q is entirely zero.
+
+    Raise ValueError if the duration exceeds the arb sample limit or no
+    finite nonzero sample peak can be normalized.
+    """
+    _validate_duration(duration_ns)
+    duration_us = duration_ns / 1000
+    if duration_us > (MAX_ARB_WAVEFORM_SAMPLES - 1) / _ASSET_SAMPLES_PER_US:
+        raise ValueError("duration_ns exceeds the raw arb sample limit")
+    steps = int(np.ceil(duration_us * _ASSET_SAMPLES_PER_US))
+    time_us = np.arange(steps, dtype=np.float64) / _ASSET_SAMPLES_PER_US
+    time_us = np.append(time_us[time_us < duration_us], duration_us)
+    time_ns = time_us * 1000
+    time_ns[-1] = duration_ns
+    samples = sample_waveform(duration_ns, shape, time_ns)
+    peak = np.max(np.hypot(samples.i, samples.q))
+    if not np.isfinite(peak) or peak == 0.0:
+        raise ValueError("raw arb samples must have a finite nonzero peak")
+    idata, qdata = samples.i / peak, samples.q / peak
+    if np.max(np.hypot(idata, qdata)) > 1.0:
+        # Rounding during division can put the sampled peak just above one.
+        peak = np.nextafter(peak, np.inf)
+        idata, qdata = samples.i / peak, samples.q / peak
+    return validate_samples(time=time_us, idata=idata, qdata=qdata)
 
 
 def evaluate(request: DesignRequest, shape: FastDragShape) -> DesignEvaluation:

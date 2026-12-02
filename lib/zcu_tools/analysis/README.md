@@ -1,6 +1,6 @@
 # `zcu_tools.analysis` 模塊重點文檔
 
-**Last updated:** 2026-12-02，FAST-DRAG β 聯合搜尋
+**Last updated:** 2026-12-02，FAST-DRAG raw 波形取樣
 
 **讀者：** framework-dev。分析核心、純數值工具與前端 adapter 的分工速查。
 
@@ -40,7 +40,9 @@ Experiment 公開同一型別。Analyze 例外未被 recipe 攔截時，recipe �
 當 β 達搜尋邊界，或 N ≥ 2 且最高階權重的絕對值最大時，`DesignResult.warning` 提醒能量可能移到避開清單外。
 求解未通過驗收時拋出帶原因的 `AnalysisFailed`，不回退成 cosine。
 
-`sample_waveform` 回傳峰值正規化的取樣。`evaluate` 回傳評分及依輸入順序排列的各窗 dBc，
+`sample_waveform` 以連續波形的峰值正規化呼叫端給定的時間點。`sample_asset_waveform` 則以每 µs 10000 點取樣，保留原時長並將樣本峰值縮放至 1。它不寫檔。呼叫端把結果註冊為 [raw 資產](../resources/waveform_assets.md#fast-drag-raw-資產)。公式資產只以每 µs 1000 點儲存，播放時線性內插，會改變遠離載頻的一光子窗功率。
+
+`evaluate` 回傳評分及依輸入順序排列的各窗 dBc，
 `spectrum` 則回傳指定 RF 座標的 dBc。dBc 以該波形同階的載頻功率為參考。
 `render` 在呼叫端的三個 axes 上畫波形、包絡頻譜與包絡平方頻譜。
 I 權重總和非正時評分未定義，仍可取樣與畫圖；評分只用來比較形狀，不是漏出機率。

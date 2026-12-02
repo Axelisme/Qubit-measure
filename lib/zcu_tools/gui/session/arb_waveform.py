@@ -9,6 +9,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal, Protocol
 
+from numpy.typing import ArrayLike
+
 from zcu_tools.resources.waveform_assets import (
     ArbWaveformData,
     ArbWaveformInfo,
@@ -48,6 +50,24 @@ class ArbWaveformPort(ArbWaveformKeys, Protocol):
         *,
         overwrite: bool,
     ) -> ArbWaveformWriteStatus: ...
+
+    def import_data(
+        self,
+        data_key: str,
+        *,
+        idata: ArrayLike,
+        qdata: ArrayLike | None,
+        time: ArrayLike,
+    ) -> ArbWaveformInfo:
+        """Create a raw asset in the current entry and return its metadata.
+
+        data_key names an unused asset. Supply finite 1D I/Q arrays with
+        |I+iQ| <= 1 (qdata=None for zero Q) and matching, strictly increasing
+        time in µs starting at zero, within the repository's sample limits.
+        No recipe is saved. Missing entry raises FailedPreconditionError;
+        invalid input or any key collision raises ArbWaveformError.
+        """
+        ...
 
     def get_preview(self, data_key: str) -> ArbWaveformPreviewResult: ...
 

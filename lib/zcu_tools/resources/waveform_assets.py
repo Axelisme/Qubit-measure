@@ -30,7 +30,6 @@ from ._waveform_formula import (
     ARB_WAVEFORM_RENDER_SAMPLES_PER_US,
     FormulaRecipe,
     FormulaSegment,
-    fast_drag_formula_recipe,
     render_formula_recipe,
 )
 from ._waveform_npz import load_npz, write_npz
@@ -258,20 +257,17 @@ class ArbWaveformDatabase:
         equal in length, with 2 to MAX_ARB_WAVEFORM_SAMPLES elements. Time is in
         us, starts at zero and increases strictly. I/Q magnitude cannot exceed
         one; qdata=None supplies zeros. No recipe is stored.
-        An existing key raises ArbWaveformError unless overwrite=True. Invalid
-        keys or payloads also raise ArbWaveformError; I/O errors propagate.
+        Unless overwrite=True, a key already occupied or claimed before
+        publication raises ArbWaveformError with reason data_key_exists.
+        Invalid keys or payloads also raise ArbWaveformError; I/O errors propagate.
         Metadata inspection can fail after the write has completed.
         """
         path = self.path_for(data_key)
-        if path.exists() and not overwrite:
-            raise ArbWaveformError(
-                f"Arbitrary waveform {data_key!r} already exists",
-                reason="data_key_exists",
-                data={"data_key": data_key},
-            )
+        if not overwrite and (path.exists() or path.is_symlink()):
+            raise _asset_key_exists(data_key)
         qdata_save = np.zeros_like(idata) if qdata is None else qdata
         data = validate_payload(idata=idata, qdata=qdata_save, time=time, recipe=None)
-        write_npz(path, data)
+        _write_asset(path, data, overwrite=overwrite)
         return self.inspect(data_key)
 
     def import_file(
@@ -310,14 +306,9 @@ class ArbWaveformDatabase:
         """
         path = self.path_for(data_key)
         if not overwrite and (path.exists() or path.is_symlink()):
-            raise _formula_key_exists(data_key)
+            raise _asset_key_exists(data_key)
         data = render_formula_recipe(recipe)
-        try:
-            write_npz(path, data, replace=overwrite)
-        except FileExistsError as exc:
-            if overwrite:
-                raise
-            raise _formula_key_exists(data_key) from exc
+        _write_asset(path, data, overwrite=overwrite)
 
     def update_formula(
         self, data_key: str, recipe: FormulaRecipe | dict[str, object]
@@ -363,7 +354,16 @@ class ArbWaveformDatabase:
         old_path.rename(new_path)
 
 
-def _formula_key_exists(data_key: str) -> ArbWaveformError:
+def _write_asset(path: Path, data: ArbWaveformData, *, overwrite: bool) -> None:
+    try:
+        write_npz(path, data, replace=overwrite)
+    except FileExistsError as exc:
+        if overwrite:
+            raise
+        raise _asset_key_exists(path.stem) from exc
+
+
+def _asset_key_exists(data_key: str) -> ArbWaveformError:
     return ArbWaveformError(
         f"Arbitrary waveform {data_key!r} already exists",
         reason="data_key_exists",
@@ -467,7 +467,6 @@ __all__ = [
     "FormulaSegment",
     "FormulaValidationResult",
     "arb_sample_summary",
-    "fast_drag_formula_recipe",
     "prepare_preview_series",
     "render_formula_recipe",
     "validate_arb_data_key",

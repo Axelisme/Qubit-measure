@@ -102,6 +102,38 @@ def test_import_data_uses_single_file_layout_and_runtime_get(tmp_path):
     assert np.allclose(time, [0.0, 0.25, 0.75])
 
 
+def test_import_data_does_not_replace_a_late_asset(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repository = ArbWaveformDatabase(tmp_path)
+    write_npz = waveform_assets.write_npz
+    competing_key = "pulse"
+
+    def write_with_late_asset(
+        path: Path, data: ArbWaveformData, *, replace: bool = True
+    ) -> None:
+        if not path.exists():
+            # The nested write uses the real publisher without reentering this hook.
+            with monkeypatch.context() as nested:
+                nested.setattr(waveform_assets, "write_npz", write_npz)
+                _save_zero_q_asset(repository, competing_key)
+        write_npz(path, data, replace=replace)
+
+    # The public import cannot pause at publication to schedule the other writer.
+    monkeypatch.setattr(waveform_assets, "write_npz", write_with_late_asset)
+    with pytest.raises(ArbWaveformError, match="already exists") as failure:
+        repository.import_data(
+            competing_key,
+            idata=[0.0, 0.8],
+            qdata=None,
+            time=[0.0, 1.0],
+            overwrite=False,
+        )
+
+    assert failure.value.reason == "data_key_exists"
+    np.testing.assert_array_equal(repository.load(competing_key).idata, [0.0, 0.4])
+
+
 def test_info_at_binds_explicit_scope_without_switching_repository(
     tmp_path: Path,
 ) -> None:
