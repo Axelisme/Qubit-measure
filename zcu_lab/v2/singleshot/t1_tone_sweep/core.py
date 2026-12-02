@@ -10,14 +10,12 @@ from matplotlib.figure import Figure
 from matplotlib.ticker import MaxNLocator
 from numpy.typing import NDArray
 from pydantic import Field
-from pydantic.dataclasses import dataclass as pydantic_dataclass
 from zcu_tools.analysis.fitting.multi_decay import fit_dual_transition_rates
 from zcu_tools.analysis.singleshot import correct_populations
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.datafile import DataVariable
 from zcu_tools.experiment import AxesSpec, Axis, Experiment
 from zcu_tools.experiment.context import RunContext
-from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.v2.runtime import RunOptions
 from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
@@ -54,13 +52,6 @@ class T1WithToneSweepResult:
     xs: NDArray[np.float64]
     lengths: NDArray[np.float64]
     counts: NDArray[np.float64]
-
-
-@pydantic_dataclass(frozen=True, config={"arbitrary_types_allowed": True})
-class T1WithToneSweepAnalyzeOptions:
-    ac_coeff: float | None = None
-    confusion_matrix: NDArray[np.float64] | None = None
-    xlabel: str = ""
 
 
 def _plot_transition_rates(
@@ -241,11 +232,7 @@ def tone_sweep_axes[CfgT: T1WithToneSweepCommonCfg](
 class T1WithToneSweepBase[CfgT: T1WithToneSweepCommonCfg](
     Experiment[T1WithToneSweepResult, CfgT]
 ):
-    """Share acquisition and analysis; a gain or frequency subclass supplies the spec."""
-
-    Options: ClassVar[type[T1WithToneSweepAnalyzeOptions]] = (
-        T1WithToneSweepAnalyzeOptions
-    )
+    """Share acquisition, fitting and plotting; subclasses choose the Analyze axis."""
 
     _scan_field: ClassVar[Literal["gain", "freq"]]
     _scan_label: ClassVar[str]
@@ -401,34 +388,26 @@ class T1WithToneSweepBase[CfgT: T1WithToneSweepCommonCfg](
         # 4. Keep cumulative counts, including partial rows, in saved-axis order.
         return T1WithToneSweepResult(xs=xs, lengths=lengths, counts=buffer.array)
 
-    def analyze(
+    def _analyze_at(
         self,
-        source: RunRecord[CfgT, T1WithToneSweepResult],
-        options: T1WithToneSweepAnalyzeOptions,
+        result: T1WithToneSweepResult,
+        xs: NDArray[np.float64],
         *,
+        xlabel: str,
+        confusion_matrix: NDArray[np.float64] | None,
         plots: Plots,
+        x_tick_bins: int | None = None,
     ) -> None:
-        """Plot three-state transition rates from both initial-state decays.
+        """Publish maps and rate panels at the given coordinates; propagate fit errors.
 
-        Normalize complete outer-sweep rows from source, apply the optional confusion
-        matrix, and fit rates in inverse us. options.ac_coeff converts the outer
-        axis to photon number as ac_coeff * xs**2; options.xlabel overrides its
-        label. Publish population maps and rate panels to plots; return no value.
-        Fitting failures propagate.
+        xs contains the final display coordinates, one per result row before
+        filtering. xlabel names those coordinates on the rate panels.
+        confusion_matrix is the optional g/e/Other correction. x_tick_bins
+        limits major x-axis intervals when set; None keeps Matplotlib defaults.
         """
         # 1. Keep complete rows and correct their measured state populations.
-        result = source.result
-        ac_coeff, confusion_matrix, xlabel = (
-            options.ac_coeff,
-            options.confusion_matrix,
-            options.xlabel,
-        )
-
-        xs, Ts, populations = (
-            result.xs,
-            result.lengths,
-            result.counts / result.counts.sum(axis=-1, keepdims=True),
-        )
+        Ts = result.lengths
+        populations = result.counts / result.counts.sum(axis=-1, keepdims=True)
 
         valid_mask = np.all(np.isfinite(populations), axis=(1, 2, 3))
         xs = xs[valid_mask]
@@ -438,16 +417,8 @@ class T1WithToneSweepBase[CfgT: T1WithToneSweepCommonCfg](
             populations, confusion_matrix, fallback_on_nonfinite=True
         )
 
-        # 2. Fit both preparations together, then choose the displayed outer axis.
+        # 2. Fit both preparations together.
         rates, rate_Covs = _fit_transition_rates(Ts, populations)
-
-        if ac_coeff is not None:
-            xs = ac_coeff * xs**2
-
-        # default the rate-panel x-label to the photon-number symbol when xs is in
-        # photon units (matches the MIST overnight plot's r"$\bar n$" axis)
-        if not xlabel:
-            xlabel = r"$\bar n$" if ac_coeff is not None else self._scan_label
 
         # 3. Show the six population maps above the transition-rate panels.
         fig = Figure(figsize=(12, 8))
@@ -486,9 +457,8 @@ class T1WithToneSweepBase[CfgT: T1WithToneSweepCommonCfg](
         ax_eg.set_ylabel("Time (µs)")
         ax_Tg.set_ylabel("Rate (µs⁻¹)")
 
-        if self._scan_field == "freq" and ac_coeff is None:
-            # Full MHz labels need more space in each of the three columns.
+        if x_tick_bins is not None:
             for ax in fig.axes:
-                ax.xaxis.set_major_locator(MaxNLocator(nbins=3))
+                ax.xaxis.set_major_locator(MaxNLocator(nbins=x_tick_bins))
 
         fig.tight_layout()

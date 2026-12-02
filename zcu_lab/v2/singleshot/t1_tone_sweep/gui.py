@@ -3,7 +3,7 @@
 GAIN_DEFINITION exposes length + gain at 'singleshot/t1_tone_sweep/gain'.
 FREQ_DEFINITION exposes length + frequency at 'singleshot/t1_tone_sweep/freq'.
 Each form supplies exactly one outer sweep, as required by the core run.
-Analysis uses captured correction inputs; the core labels the plotted coordinate.
+Gain Analyze reads its captured calibration; both hooks use the saved readout cfg.
 """
 
 from __future__ import annotations
@@ -21,8 +21,6 @@ from zcu_tools.gui.app.measure.adapter import (
 from zcu_tools.plotting.plots import Plots
 
 from zcu_lab.v2.singleshot.t1_tone_sweep.core import (
-    T1WithToneSweepAnalyzeOptions,
-    T1WithToneSweepBase,
     T1WithToneSweepCommonCfg,
     T1WithToneSweepResult,
 )
@@ -48,30 +46,18 @@ type SsT1ToneSweepRunResult[CfgT: T1WithToneSweepCommonCfg] = RunRecord[
 ]
 
 
-def _analyze[CfgT: T1WithToneSweepCommonCfg](
-    experiment: T1WithToneSweepBase[CfgT],
-    req: AnalyzeRequest[SsT1ToneSweepRunResult[CfgT], None],
-    *,
-    plots: Plots,
-) -> None:
-    # The AC-Stark coefficient and readout correction come from the Run's
-    # parameter source and cfg, respectively, not from Analyze controls.
-    ac_coeff = read_analysis_float(req.parameters, "$qubit.ext.ac_stark_coeff")
-    confusion = readout_confusion_matrix(
-        None if req.run_result.cfg is None else req.run_result.cfg.readout
-    )
-    experiment.analyze(
-        req.run_result,
-        T1WithToneSweepAnalyzeOptions(ac_coeff=ac_coeff, confusion_matrix=confusion),
-        plots=plots,
-    )
-    return
-
-
 def _analyze_gain(
     req: AnalyzeRequest[SsT1ToneSweepRunResult[GainCfg], None], *, plots: Plots
 ) -> None:
-    _analyze(T1WithToneSweepGainExp(), req, plots=plots)
+    ac_coeff = read_analysis_float(req.parameters, "$qubit.ext.ac_stark_coeff")
+    cfg = req.run_result.cfg
+    confusion = readout_confusion_matrix(None if cfg is None else cfg.readout)
+    experiment = T1WithToneSweepGainExp()
+    experiment.analyze(
+        req.run_result,
+        experiment.Options(ac_coeff=ac_coeff, confusion_matrix=confusion),
+        plots=plots,
+    )
 
 
 def _run_gain(cfg: GainCfg, *, context: RunContext) -> SsT1ToneSweepRunResult[GainCfg]:
@@ -90,7 +76,14 @@ GAIN_DEFINITION = Adapter(
 def _analyze_freq(
     req: AnalyzeRequest[SsT1ToneSweepRunResult[FreqCfg], None], *, plots: Plots
 ) -> None:
-    _analyze(T1WithToneSweepFreqExp(), req, plots=plots)
+    cfg = req.run_result.cfg
+    confusion = readout_confusion_matrix(None if cfg is None else cfg.readout)
+    experiment = T1WithToneSweepFreqExp()
+    experiment.analyze(
+        req.run_result,
+        experiment.Options(confusion_matrix=confusion),
+        plots=plots,
+    )
 
 
 def _run_freq(cfg: FreqCfg, *, context: RunContext) -> SsT1ToneSweepRunResult[FreqCfg]:

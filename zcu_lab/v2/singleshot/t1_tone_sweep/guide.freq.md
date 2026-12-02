@@ -17,14 +17,14 @@ For each frequency and exposure time: optional **Reset** → no pulse for g prep
 
 Run shows six population maps (preparation by column, final class by row) versus probe frequency and duration. The bottom two panels connect the measured fractions versus probe duration at the current frequency, one per preparation.
 
-Analyze drops incomplete outer rows and applies the saved readout correction if available. A singular matrix or a nonfinite solve at a valid point logs one warning, then Analyze fits the classified fractions. Its six population maps put g and e preparations in separate rows, and final g/e/Other in columns. Color shows population, not shot SEM. The bottom panels compare Γ₀L with Γ₀₁, Γ₁L with Γ₁₀, then Γ₁L with Γ₀L. Lines join rates fitted separately at each sweep point on log-scale axes. Bars at the first and every fifth point after it are the rates' fit SE from their covariance, not shot SEM or run-to-run variation.
+Analyze drops incomplete outer rows. It takes readout correction from the saved cfg, not the parameter capture. If the saved cfg is missing, it fits without correction and does not read the current form. A singular matrix or a nonfinite solve at a valid point logs one warning, then Analyze fits the classified fractions. Its six population maps put g and e preparations in separate rows, and final g/e/Other in columns. Color shows population, not shot SEM. The bottom panels compare Γ₀L with Γ₀₁, Γ₁L with Γ₁₀, then Γ₁L with Γ₀L. Lines join rates fitted separately at each sweep point on log-scale axes. Bars at the first and every fifth point after it are the rates' fit SE from their covariance, not shot SEM or run-to-run variation.
 
-The Analyze maps and rates use the same outer coordinate. Without an AC-Stark coefficient, the rate panels show the original sweep and say **Probe frequency (MHz)**. With `$qubit.ext.ac_stark_coeff` from the run's parameter source, Analyze plots `coefficient × (RF frequency in MHz)²` and labels all three rate panels **n̄** (photon number). Do not read the converted coordinates as MHz.
+Analyze uses the recorded RF frequencies in MHz for both the maps and the rates. The rate panels say **Probe frequency (MHz)**. Analyze does not use the gain-to-photon calibration or require a Run or Load parameter capture. A fixed probe gain does not imply a fixed mean cavity photon number across the frequency sweep.
 
 ## Next step
 
 If the populations have not approached a plateau, extend **Probe length** and keep enough early points to resolve the slope. Compare rates only where both preparations constrain the fit. No calibration is written. Older files without class counts cannot be converted on Load.
 
-Save identifies this run as `singleshot/t1_tone_sweep/freq`. The Native file stores the scan coordinates in Hz; Run and untransformed Analyze plots use MHz. Load does not accept the old shared tag.
+Save identifies this run as `singleshot/t1_tone_sweep/freq`. The Native file stores the scan coordinates in Hz; Run and Analyze plots use MHz. Load does not accept the old shared tag.
 
 For general operations, see [`zcu_lab/v2/operator-workflow.md`](../../operator-workflow.md).
