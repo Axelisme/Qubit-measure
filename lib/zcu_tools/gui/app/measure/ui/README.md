@@ -1,6 +1,6 @@
 # Measure Qt views
 
-**Last updated:** 2026-12-02，FAST-DRAG 波形資產與設計檔
+**Last updated:** 2026-12-02，FAST-DRAG 公式資產與設計檔
 
 **讀者：** framework-dev。量測 Qt views、對話框與呈現生命週期。
 
@@ -246,7 +246,7 @@ More ▾ 的 FAST-DRAG designer… 開啟具名視窗 `fast_drag_designer`。使
 `fast_drag_designer.json`，重新啟動 Measure 時從快取恢復，不讀寫 component。
 
 主視窗推送 entry 路徑與 writability，視窗不訂閱控制權（ADR-0070）。
-「註冊波形」用 `analysis.fast_drag.sample_asset_waveform` 取樣並經 `ArbWaveformPort` 寫 raw 資產。
+「註冊波形」用 resources 的 `fast_drag_formula_recipe` 產生 [FAST-DRAG recipe](../../../../resources/waveform_assets.md#fast-drag-公式資產)，經 `ArbWaveformPort.set_formula(overwrite=False)` 寫入。
 「存設計檔…」與「載入設計檔…」使用 `resources.fast_drag_design_file` codec。
 存檔與註冊都不覆寫。開啟唯讀 entry 時可載入設計，載入只替換畫面草稿。
 三個動作都不讀寫 pulse。操作流程見 [FAST-DRAG 設計指南](../../../../../../docs/fast-drag-guide.md)。

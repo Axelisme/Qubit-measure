@@ -1,6 +1,6 @@
 # `zcu_tools.analysis` 模塊重點文檔
 
-**Last updated:** 2026-12-02，FAST-DRAG raw 波形取樣
+**Last updated:** 2026-12-02，FAST-DRAG β 草稿決策
 
 **讀者：** framework-dev。分析核心、純數值工具與前端 adapter 的分工速查。
 
@@ -40,12 +40,16 @@ Experiment 公開同一型別。Analyze 例外未被 recipe 攔截時，recipe �
 當 β 達搜尋邊界，或 N ≥ 2 且最高階權重的絕對值最大時，`DesignResult.warning` 提醒能量可能移到避開清單外。
 求解未通過驗收時拋出帶原因的 `AnalysisFailed`，不回退成 cosine。
 
-`sample_waveform` 以連續波形的峰值正規化呼叫端給定的時間點。`sample_asset_waveform` 則以每 µs 10000 點取樣，保留原時長並將樣本峰值縮放至 1。它不寫檔。呼叫端把結果註冊為 [raw 資產](../resources/waveform_assets.md#fast-drag-raw-資產)。公式資產只以每 µs 1000 點儲存，播放時線性內插，會改變遠離載頻的一光子窗功率。
+`sample_waveform` 在呼叫端指定的時間點計算 I、Q 與模長，並以連續波形的峰值正規化。要註冊[公式資產](../resources/waveform_assets.md#fast-drag-公式資產)，呼叫端將時長與係數交給 resources，由它產生與渲染 recipe。
 
 `evaluate` 回傳評分及依輸入順序排列的各窗 dBc，
 `spectrum` 則回傳指定 RF 座標的 dBc。dBc 以該波形同階的載頻功率為參考。
 `render` 在呼叫端的三個 axes 上畫波形、包絡頻譜與包絡平方頻譜。
 I 權重總和非正時評分未定義，仍可取樣與畫圖；評分只用來比較形狀，不是漏出機率。
+
+### β 草稿的決策
+
+`design` 與 I 權重一起搜尋 β，輸出的 β 只是上機前的草稿。上機後以掃 β 的實驗校準決定實際值。例如設計器給出 β = −7 ns，operator 註冊資產後，在 CZ 校準前先掃 β，再以量到的值為準。這條只約束設計器輸出的用途：`design` 不讀量測資料，也不自動跑校準；掃 β 的步驟屬於 CZ 校準路線，目前尚未實作。固定 β = 0 的替代方案在模擬中漏出較高，比較與數字見[討論紀錄](../../../docs/discussions/2026-12-02-fast-drag-designer.md)。使用者 2026-12-02：「那不然这样吧，就恢复贝塔。但实验上的话，应该还是要加一个扫贝塔的前置校准，也就是这个计算机生成的波形应该只是一个草稿的感觉。」
 
 ## 逐點 shot SEM
 

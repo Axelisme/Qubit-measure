@@ -13,6 +13,7 @@
 | [Component flux v3](component-flux-v3.md) | YAML `schema_version: 3`，`flux: {offset, period}` 與 `flux_dev` | V1→v2→v3 保留主儀器 half 分支、不 mod 1，coil 舊 half／int 列報告並提醒重校 |
 | [Predictor v2](predictor-v2.md) | JSON `format: zcu.predictor`、`version: 2`，能量與 `flux: {offset, period, unit}` 分開 | Entry upgrade 預覽／備份替換，runtime 拒讀 v1 |
 | [FAST-DRAG 設計檔 v1](fast-drag-design-v1.md) | JSON `format: zcu.fast_drag_design`、`version: 1` | 新格式，沒有舊檔要遷移；未知版本拒讀 |
+| [Arb formula recipe 渲染密度](arb-formula-render-density.md) | NPZ 的 `recipe_json` 可含 `render_samples_per_us` | 舊 recipe 照常讀取，不補欄位；舊版 recipe reader 拒讀帶新欄位的資產 |
 | [Component schema 版本](parameter-schema-version.md) | YAML 含整份文件的 `schema_version` | 明確執行長期 upgrade；runtime 不猜版本或改檔 |
 
 ## 其他格式變更

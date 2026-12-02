@@ -15,6 +15,7 @@ from typing_extensions import TypedDict
 from zcu_tools.cfg_model import WaveformAssetInfo
 from zcu_tools.core.waveform_format import WaveformSamples
 
+from ._fast_drag_waveform import fast_drag_formula_recipe, register_fast_drag_asset
 from ._waveform_data import (
     MAX_ARB_WAVEFORM_SAMPLES,
     ArbWaveformData,
@@ -467,7 +468,9 @@ __all__ = [
     "FormulaSegment",
     "FormulaValidationResult",
     "arb_sample_summary",
+    "fast_drag_formula_recipe",
     "prepare_preview_series",
+    "register_fast_drag_asset",
     "render_formula_recipe",
     "validate_arb_data_key",
     "validate_payload",

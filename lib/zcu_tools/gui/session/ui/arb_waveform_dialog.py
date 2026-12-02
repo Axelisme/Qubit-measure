@@ -10,6 +10,7 @@ from matplotlib.figure import Figure
 from matplotlib.lines import Line2D
 from numpy.typing import NDArray
 from qtpy.QtCore import Qt, QTimer
+from qtpy.QtGui import QShowEvent
 from qtpy.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
@@ -29,6 +30,7 @@ from qtpy.QtWidgets import (
     QWidget,
 )
 
+from zcu_tools.gui.lifetime import LifetimeScope
 from zcu_tools.gui.widgets import (
     DialogPresenter,
     QtDialogPresenter,
@@ -39,6 +41,7 @@ from zcu_tools.gui.widgets import (
 )
 from zcu_tools.gui.widgets.selectable_text import make_label_selectable
 from zcu_tools.resources.waveform_assets import (
+    ARB_WAVEFORM_RENDER_SAMPLES_PER_US,
     ArbWaveformData,
     ArbWaveformError,
     FormulaRecipe,
@@ -267,8 +270,27 @@ class ArbWaveformDialog(QDialog):
         footer.addWidget(self._close_btn)
         root.addLayout(footer)
         self._close_btn.clicked.connect(self.reject)
+        self._connect_density_input()
         self.refresh()
         self._reset_draft()
+
+    def _connect_density_input(self) -> None:
+        # ADR-0067: retire the input callback when the dialog finishes.
+        self._density_scope = LifetimeScope(self)
+        self._density_scope.connect(
+            self._density_edit.textChanged, self._on_structure_changed
+        )
+
+    def done(self, a0: int) -> None:
+        """Disconnect the density input before finishing with Qt result ``a0``."""
+        self._density_scope.close()
+        super().done(a0)
+
+    def showEvent(self, a0: QShowEvent | None) -> None:
+        """Restore the density input callback if the dialog is shown again."""
+        super().showEvent(a0)
+        if self._density_scope.closed:
+            self._connect_density_input()
 
     def set_read_only(self, *, read_only: bool) -> None:
         """Lock or unlock editing and Save without replacing the current draft.
@@ -278,6 +300,7 @@ class ArbWaveformDialog(QDialog):
         """
         self._read_only = read_only
         self._data_key_edit.setReadOnly(read_only)
+        self._density_edit.setReadOnly(read_only)
         self._segment_table.setEditTriggers(
             QAbstractItemView.EditTrigger.NoEditTriggers
             if read_only
@@ -323,6 +346,7 @@ class ArbWaveformDialog(QDialog):
         layout = QVBoxLayout(group)
 
         self._asset_table = QTableWidget(0, 3)
+        self._asset_table.setObjectName("waveform_assets")
         self._asset_table.setHorizontalHeaderLabels(["data_key", "duration", "mtime"])
         self._asset_table.setSelectionBehavior(
             QAbstractItemView.SelectionBehavior.SelectRows
@@ -359,10 +383,7 @@ class ArbWaveformDialog(QDialog):
         self._delete_btn.clicked.connect(self._delete_selected)
         return group
 
-    def _build_recipe_group(self) -> QGroupBox:
-        group = QGroupBox("Formula Recipe")
-        layout = QVBoxLayout(group)
-
+    def _build_recipe_controls(self) -> QHBoxLayout:
         key_row = QHBoxLayout()
         key_row.addWidget(QLabel("f(t) data_key:"))
         self._data_key_edit = QLineEdit()
@@ -370,9 +391,21 @@ class ArbWaveformDialog(QDialog):
         self._normalize_check = QCheckBox("Normalize")
         self._normalize_check.setChecked(True)
         key_row.addWidget(self._normalize_check)
-        layout.addLayout(key_row)
+        density_label = QLabel("Samples/µs")
+        self._density_edit = QLineEdit()
+        self._density_edit.setObjectName("render_samples_per_us")
+        density_label.setBuddy(self._density_edit)
+        key_row.addWidget(density_label)
+        key_row.addWidget(self._density_edit)
+        return key_row
+
+    def _build_recipe_group(self) -> QGroupBox:
+        group = QGroupBox("Formula Recipe")
+        layout = QVBoxLayout(group)
+        layout.addLayout(self._build_recipe_controls())
 
         self._segment_table = QTableWidget(0, 2)
+        self._segment_table.setObjectName("formula_segments")
         self._segment_edit_triggers = self._segment_table.editTriggers()
         self._segment_table.setHorizontalHeaderLabels(["duration (us)", "formula"])
         segment_header = self._segment_table.horizontalHeader()
@@ -443,8 +476,24 @@ class ArbWaveformDialog(QDialog):
         """
         try:
             recipe = self._recipe_from_ui()
-        except (ArbWaveformError, ValueError) as exc:
-            self._structure_error = str(exc)
+        except ValueError as exc:
+            if (
+                isinstance(exc, ArbWaveformError)
+                and exc.reason == "invalid_recipe"
+                and exc.data.get("path") == "render_samples_per_us"
+            ):
+                limit = exc.data.get("max_sample_count")
+                if isinstance(limit, int):
+                    self._structure_error = (
+                        f"formula render exceeds {limit:,} samples; "
+                        "reduce Samples/µs or the total duration"
+                    )
+                else:
+                    self._structure_error = (
+                        "Samples/µs must be a finite positive number"
+                    )
+            else:
+                self._structure_error = str(exc)
             self._valid_recipe = None
             return None
         self._structure_error = None
@@ -479,7 +528,7 @@ class ArbWaveformDialog(QDialog):
     # ------------------------------------------------------------------
 
     def _on_structure_changed(self, *_: object) -> None:
-        """Slot for cellChanged / normalize toggled.
+        """Slot for edits to formula segments, normalization or density.
 
         Runs cheap validation immediately; clears old render verdict (pending);
         restarts debounce timer for the expensive render path if structure is valid.
@@ -618,10 +667,14 @@ class ArbWaveformDialog(QDialog):
         self._on_structure_changed()
 
     def _set_segments(self, recipe: FormulaRecipe) -> None:
-        """Populate segment table from a typed FormulaRecipe; suppresses cellChanged."""
+        """Populate recipe controls without starting a preview render."""
         self._suppress_segment_change = True
         try:
             self._normalize_check.setChecked(recipe.normalize == "peak")
+            density = recipe.render_samples_per_us
+            if density is None:
+                density = ARB_WAVEFORM_RENDER_SAMPLES_PER_US
+            self._density_edit.setText(str(density).removesuffix(".0"))
             self._segment_table.setRowCount(0)
             for segment in recipe.segments:
                 # from_raw guarantees ≥1 segment; no empty-table fallback needed.
@@ -662,11 +715,11 @@ class ArbWaveformDialog(QDialog):
         self._on_structure_changed()
 
     def _recipe_from_ui(self) -> FormulaRecipe:
-        """Read the segment table and normalize checkbox into a typed FormulaRecipe.
-
-        Passes duration as a string so _coerce_positive_float handles both numeric
-        and textual input in a single validation point inside from_raw.
-        """
+        """Read the recipe controls; leave domain validation to FormulaRecipe."""
+        try:
+            density = float(self._density_edit.text())
+        except ValueError as exc:
+            raise ValueError("Samples/µs must be a number") from exc
         raw_segments: list[dict[str, object]] = []
         for row in range(self._segment_table.rowCount()):
             duration_item = self._segment_table.item(row, 0)
@@ -674,10 +727,13 @@ class ArbWaveformDialog(QDialog):
             duration_text = duration_item.text().strip() if duration_item else ""
             formula = formula_item.text().strip() if formula_item else ""
             raw_segments.append({"duration": duration_text, "formula": formula})
-        normalize = "peak" if self._normalize_check.isChecked() else "none"
-        return FormulaRecipe.from_raw(
-            {"segments": raw_segments, "normalize": normalize}
-        )
+        raw: dict[str, object] = {
+            "segments": raw_segments,
+            "normalize": "peak" if self._normalize_check.isChecked() else "none",
+        }
+        if density != ARB_WAVEFORM_RENDER_SAMPLES_PER_US:
+            raw["render_samples_per_us"] = density
+        return FormulaRecipe.from_raw(raw)
 
     # ------------------------------------------------------------------
     # Save path (override design: render done once inside service)

@@ -14,7 +14,7 @@ jupyter:
     name: python3
 ---
 
-**Readers:** operator, lab-author. Design a FAST-DRAG starting waveform, inspect the three plots, and save a raw asset and an editable design file.
+**Readers:** operator, lab-author. Design a FAST-DRAG starting waveform, inspect the three plots, and save a formula asset and an editable design file.
 
 This example runs offline on four example frequencies. It does not run an FTF simulation, connect to hardware, or read or change a pulse.
 
@@ -32,7 +32,6 @@ from zcu_tools.analysis.fast_drag import (
     DesignRequest,
     design,
     render,
-    sample_asset_waveform,
 )
 from zcu_tools.resources.fast_drag_design_file import (
     FastDragAvoidLine,
@@ -43,7 +42,11 @@ from zcu_tools.resources.fast_drag_design_file import (
     save_fast_drag_design_file,
     unique_fast_drag_name,
 )
-from zcu_tools.resources.waveform_assets import ArbWaveformDatabase
+from zcu_tools.resources.waveform_assets import (
+    ArbWaveformDatabase,
+    fast_drag_formula_recipe,
+    register_fast_drag_asset,
+)
 
 rows = [
     (4777.1, 3.0, 0.459, 2),
@@ -90,11 +93,11 @@ render(
 plt.show()
 ```
 
-## Register the raw waveform
+## Register the formula asset
 
 The example writes under `fast_drag_demo/` in the kernel's working directory. To register in Measure, set `waveforms_dir` to the entry's Database `arb_waveforms` directory and `designs_dir` to its Result `fast_drag_designs` directory before running the write cells. Use a writable entry. The example does not create a Measure entry.
 
-The sampler produces peak-normalized I/Q samples every 0.1 ns and includes the exact endpoint. The asset stores the samples, not the formula. If the default name is in use, the naming helper picks the next free suffix. The writer still refuses to overwrite if that name is taken before the write.
+The same builder as in Measure creates an editable formula from the I weights, β, and duration. The asset stores the formula and its peak-normalized I/Q samples, rendered at 10,000 samples per µs. If a key is already in use or another writer takes it before registration, the example uses the next free suffix, starting with `_2`. It never overwrites an asset.
 
 ```python
 waveforms_dir = Path("fast_drag_demo/Database/example/arb_waveforms")
@@ -102,12 +105,17 @@ designs_dir = Path("fast_drag_demo/result/example/fast_drag_designs")
 base_name = default_fast_drag_name(request.duration_ns, request.carrier_mhz)
 
 waveforms = ArbWaveformDatabase(waveforms_dir)
-asset_key = unique_fast_drag_name(base_name, waveforms.list())
-samples = sample_asset_waveform(request.duration_ns, result.shape)
-waveforms.import_data(
-    asset_key, idata=samples.idata, qdata=samples.qdata, time=samples.time, overwrite=False
+recipe = fast_drag_formula_recipe(
+    duration_ns=request.duration_ns,
+    i_weights=result.shape.i_weights,
+    beta_ns=result.shape.beta_ns,
 )
-print("Registered raw asset:", waveforms.path_for(asset_key))
+asset_key = register_fast_drag_asset(
+    base_name,
+    waveforms.list(),
+    create=lambda key: waveforms.create_from_formula(key, recipe, overwrite=False),
+)
+print("Registered formula asset:", waveforms.path_for(asset_key))
 ```
 
 ## Save and load the design
