@@ -977,16 +977,19 @@ estimate hardware error or apply to other timings or calibrations.
   the effects of TLS-driven T1 fluctuations.
 - **Ideal microwave DAC.** As described in [Control conversion](#control-conversion),
   evolution uses the programmed complex envelope, carrier and calibration
-  coefficients. Drive amplitude scales linearly with gain. The model omits
-  DAC sinc attenuation, Nyquist images, gain changes across Nyquist zones and
-  output compression. These omissions matter for near-Nyquist microwave and CZ
-  drives and broadband short pulses. FTF misses extra excitation from DAC
-  images that land on nearby transitions. It also misses shifts in Rabi and CZ
-  amplitude calibrations caused by DAC gain variation or compression. The
-  separate fast-flux path rounds pulse endpoints to a 2 ns DAC grid, filters
-  each flux source and quantizes bath levels. See [Flux pulses](#flux-pulses).
-  For mux readout, the receive-side PFB selects carriers by channel without
-  modeling the FIR response, as noted in Control conversion.
+  coefficients. With the envelope and calibration coefficients fixed, drive
+  amplitude is proportional to the event's
+  [normalized compiled gain](../../../program/v2/simulation/README.md#output-amplitude-scale)
+  (`EventSlot.gain`). The model omits DAC sinc attenuation, Nyquist images, gain
+  changes across Nyquist zones and output compression. These omissions matter
+  for near-Nyquist microwave and CZ drives and broadband short pulses. FTF
+  misses extra excitation from DAC images that land on nearby transitions. It
+  also misses shifts in Rabi and CZ amplitude calibrations caused by DAC gain
+  variation or compression.
+  Fast-flux controls take a separate path with their own 2 ns DAC grid,
+  quantization and filtering (see [Flux pulses](#flux-pulses)). This entry
+  covers the transmit side; [Control conversion](#control-conversion) covers
+  the receive-side (ADC) limits.
 
 ### Physical applicability
 
