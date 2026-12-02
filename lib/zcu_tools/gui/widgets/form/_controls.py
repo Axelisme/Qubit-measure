@@ -767,6 +767,20 @@ class FieldRow:
             self.input.text(), expression=self._expression_selected()
         )
 
+    def record_pending_parse_error(self) -> LocalText | None:
+        """Keep any pending syntax error locally and return it, without committing."""
+        widget = self.input
+        if not isinstance(widget, QLineEdit) or not self.has_pending_text():
+            return None
+        text = widget.text()
+        expression = self._expression_selected()
+        try:
+            _parse(self.field, text, expression=expression)
+        except ValueError as exc:
+            self._local = LocalText(text, str(exc), expression, section=False)
+            return self._local
+        return None
+
     def _shows_state(self, text: str, *, expression: bool) -> bool:
         """Whether text in the given mode already shows state's input.
 

@@ -13,7 +13,7 @@ from qtpy.QtWidgets import QApplication, QLabel, QPushButton, QVBoxLayout, QWidg
 from zcu_tools.gui import form as api
 from zcu_tools.gui.form import FormEnv, FormInput, FormModel, FormState
 from zcu_tools.gui.form.commands import ReadonlyFormInput
-from zcu_tools.gui.widgets.form import FormEditor
+from zcu_tools.gui.widgets.form import FormEditor, FormHostCommands
 
 from tests.gui._user_input import ComponentDriver
 
@@ -234,9 +234,13 @@ def test_converter_rejection_restores_selector_and_preserves_visible_drafts(
     editor = FormEditor(
         state,
         env,
-        write=write if guarded else None,
-        select=select if guarded else None,
-        run_command=command if guarded else None,
+        commands=FormHostCommands(
+            write=write,
+            select=select,
+            run_command=command,
+        )
+        if guarded
+        else None,
     )
     editor.resize(620, 300)
     editor.show()

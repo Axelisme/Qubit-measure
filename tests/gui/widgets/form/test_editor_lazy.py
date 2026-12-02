@@ -30,7 +30,7 @@ from zcu_tools.gui.form import (
     WriteRejected,
 )
 from zcu_tools.gui.lifetime import LifetimeScope
-from zcu_tools.gui.widgets.form import FormEditor
+from zcu_tools.gui.widgets.form import FormEditor, FormHostCommands
 
 from tests.gui._form_converters import RebuildingForm
 from tests.gui._user_input import ComponentDriver, mouse_click, type_text
@@ -252,11 +252,13 @@ def test_restored_focused_draft_commits_once_on_normal_focus_loss(
     editor = FormEditor(
         state,
         env,
-        write=write,
-        select=lambda path, selection: select_unless_busy(
-            state, env, reject, path, selection
+        commands=FormHostCommands(
+            write=write,
+            select=lambda path, selection: select_unless_busy(
+                state, env, reject, path, selection
+            ),
+            run_command=lambda _path, _name: None,
         ),
-        run_command=lambda _path, _name: None,
     )
     try:
         editor.show()
@@ -307,9 +309,11 @@ def test_replacing_a_focused_branch_does_not_commit_retired_text(
     editor = FormEditor(
         state,
         env,
-        write=lambda batch: batches.append(dict(batch)),
-        select=lambda path, selection: state.select(path, selection, env),
-        run_command=lambda _path, _name: None,
+        commands=FormHostCommands(
+            write=lambda batch: batches.append(dict(batch)),
+            select=lambda path, selection: state.select(path, selection, env),
+            run_command=lambda _path, _name: None,
+        ),
     )
     try:
         editor.show()

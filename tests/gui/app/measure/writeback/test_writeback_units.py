@@ -97,9 +97,13 @@ def test_scalar_duration_editor_displays_microseconds_without_converting_input(
     facts = WritebackValues("Q1.duration", 0.125, 0.25, "us")
     ctrl = MagicMock()
     ctrl.writeback_control.get_writeback_applied_for_pane.return_value = {}
-    ctrl.writeback_control.get_writeback_values_for_pane.return_value = {
-        item.session_id: facts
-    }
+    ctrl.writeback_control.get_writeback_values_for_pane.side_effect = (
+        lambda *_args, **_kwargs: {
+            item.session_id: WritebackValues(
+                facts.actual_path, facts.current, item.proposed_value, facts.unit
+            )
+        }
+    )
     widget = WritebackWidget(ctrl, tab_id="captured", pane="analysis")
     try:
         widget.populate([item], {item.session_id: facts})
@@ -120,14 +124,14 @@ def test_scalar_duration_editor_displays_microseconds_without_converting_input(
         assert "± 0.015 µs (fit stderr)" in texts
 
         dialog.enter_text(value="0.375 us", object_name="writebackValue", commit=False)
+        dialog.screenshot(evidence / "scalar-editor-input.png")
+        assert dialog.text_input(object_name="writebackValue").text == "0.375 us"
+        assert dialog.observe("Save").enabled
         dialog.click("Save")
+        driver.screenshot(evidence / "scalar-editor-saved.png")
         assert not driver.dialogs()
-        ctrl.writeback_control.set_writeback_item_for_pane.assert_called_once_with(
-            "captured",
-            "analysis",
-            "param-1",
-            target_name="Q1.duration",
-            proposed_value=0.375,
+        assert (
+            driver.observe(object_name="writebackProposed").text == "0.375 ± 0.015 µs"
         )
     finally:
         widget.detach()

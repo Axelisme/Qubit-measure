@@ -23,7 +23,7 @@ from zcu_tools.gui.expected_error import ExpectedError
 from zcu_tools.gui.form import FormErrors, FormInputRejected, FormModel, WriteRejected
 from zcu_tools.gui.lifetime import LifetimeScope
 from zcu_tools.gui.widgets import error_colour, secondary_colour
-from zcu_tools.gui.widgets.form import FormEditor
+from zcu_tools.gui.widgets.form import FormEditor, FormHostCommands
 from zcu_tools.gui.widgets.selectable_text import make_label_selectable
 
 from ._presentation import display_unit
@@ -163,9 +163,15 @@ class WritebackEditDialogs:
         editor = FormEditor(
             copy.state,
             copy.env,
-            write=lambda batch: copy.state.write(batch, copy.env),
-            select=lambda path, selection: copy.state.select(path, selection, copy.env),
-            run_command=lambda path, name: copy.state.run_command(path, name, copy.env),
+            commands=FormHostCommands(
+                write=lambda batch: copy.state.write(batch, copy.env),
+                select=lambda path, selection: copy.state.select(
+                    path, selection, copy.env
+                ),
+                run_command=lambda path, name: copy.state.run_command(
+                    path, name, copy.env
+                ),
+            ),
         )
         dialog = _ModuleDialog(self._parent, item, editor, save)
         self._track(dialog)

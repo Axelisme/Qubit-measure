@@ -1,6 +1,8 @@
 """Place current Form diagnostics on mounted fields or in the summary."""
 
 from collections.abc import Collection, Mapping
+from dataclasses import dataclass, field
+from types import MappingProxyType
 
 from qtpy.QtWidgets import QLabel, QWidget
 
@@ -10,8 +12,27 @@ from zcu_tools.gui.widgets import error_colour, set_foreground
 from ._controls import FieldRow, GroupBlock
 
 
+@dataclass(frozen=True)
+class EditorErrors(FormErrors):
+    """Current editor diagnostics, with distinct reasons for coincident paths.
+
+    unmapped_overlaps holds summary-only native reasons whose paths are also
+    used by local text errors in messages. Those paths do not identify the
+    same field.
+    """
+
+    unmapped_overlaps: Mapping[FormPath, str] = field(
+        default_factory=lambda: MappingProxyType({})
+    )
+
+    @property
+    def count(self) -> int:
+        """Number of current reasons after replacing same-field errors."""
+        return len(self.messages) + len(self.unmapped_overlaps)
+
+
 def render_errors(
-    errors: FormErrors | None,
+    errors: EditorErrors | None,
     local_paths: Collection[FormWritePath],
     rows: Mapping[FormWritePath, FieldRow],
     groups: Collection[GroupBlock],
@@ -30,10 +51,9 @@ def render_errors(
     inline: dict[FormWritePath, list[str]] = {}
     descendants: dict[FormWritePath, list[str]] = {}
     summary = ""
-    unmapped = errors.unmapped_paths if errors else frozenset()
-    messages = errors.messages if errors else {}
-    for path, message in messages.items():
-        row = _visible_ancestor(path, rows, content) if path not in unmapped else None
+    reasons = _presentation_reasons(errors)
+    for path, message, mapped in reasons:
+        row = _visible_ancestor(path, rows, content) if mapped else None
         location = ".".join(str(part) for part in path)
         detail = f"{location}: {message}" if location else message
         if row is not None:
@@ -63,9 +83,21 @@ def render_errors(
         )
         if path in local_paths:
             row.clear_value()
-    mapped_paths = tuple(path for path in messages if path not in unmapped)
+    mapped_paths = tuple(path for path, _, mapped in reasons if mapped)
     for block in groups:
         block.set_errors(mapped_paths)
+
+
+def _presentation_reasons(
+    errors: EditorErrors | None,
+) -> list[tuple[FormPath, str, bool]]:
+    """Return path, message and whether that path locates a Form field."""
+    if errors is None:
+        return []
+    return [
+        (path, message, path not in errors.unmapped_paths)
+        for path, message in errors.messages.items()
+    ] + [(path, message, False) for path, message in errors.unmapped_overlaps.items()]
 
 
 def _shows_inline(

@@ -20,7 +20,7 @@ status: accepted
 
 ### 表單錯誤的呈現
 
-**規則。** 共用 FormEditor 在可見且能定位的欄位下方顯示理由。折疊、hidden、非當前元素、model／group 及無法對應到 Form 欄位的錯誤，只有第一項理由及路徑顯示於底部摘要。同一理由不在祖先控制項或 Run 重印。Measure 以已接受草稿的 Form／cfg 驗證為準，再由 editor 疊加未接受的無效文字，同路徑以文字為先。Run 區只計數並指向表單。
+**規則。** 共用 FormEditor 在可見且能定位的欄位下方顯示理由。折疊、hidden、非當前元素、model／group 及無法對應到 Form 欄位的錯誤，只有第一項理由及路徑顯示於底部摘要。同一理由不在祖先控制項或 Run 重印。Measure 以已接受草稿的 Form／cfg 驗證為準，再由 editor 疊加未接受的無效文字。只有確認是同一個 Form 欄位才以文字為先。未對應的 native 理由不因路徑同名而消失。Run 區只計數並指向表單。
 
 **例子。** Start 與 Stop 都無效且展開時，各自顯示一行理由，Run 區顯示 `Config invalid: 2 fields`。折疊後，摘要顯示第一項理由。改選項若遭拒並跳回原值，底部狀態列說明未套用及原因，不新增 Run 阻擋。計數與按鈕行為見 [Tab admission](../../lib/zcu_tools/gui/app/measure/README.md#tab-admission)。
 

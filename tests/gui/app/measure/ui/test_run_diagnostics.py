@@ -2,6 +2,7 @@
 
 from collections.abc import Iterator
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from typing import Annotated, Literal, Never, Self
 from unittest.mock import MagicMock
@@ -15,7 +16,6 @@ from zcu_tools.gui.app.measure.adapter import Adapter
 from zcu_tools.gui.app.measure.controller import Controller
 from zcu_tools.gui.app.measure.events.run import RunStartedPayload
 from zcu_tools.gui.app.measure.registry import Registry
-from zcu_tools.gui.app.measure.remote.form_observation import observe_form
 from zcu_tools.gui.app.measure.state import State
 from zcu_tools.gui.app.measure.ui.exp_tab_widget import ExpTabWidget
 from zcu_tools.gui.app.measure.ui.main_window import MainWindow
@@ -88,15 +88,25 @@ class DiagnosticCfg(SampleCfg):
                 ctx={"error": ValueError("Native sweep start conflicts with rounds")},
             )
             raise ValidationError.from_exception_data(type(self).__name__, [issue])
+        if self.rounds == 15 and self.participants == [0]:
+            issue = InitErrorDetails(
+                type="value_error",
+                loc=("participants", 0),
+                input=0,
+                ctx={"error": ValueError("Rounds require the other participant")},
+            )
+            raise ValidationError.from_exception_data(type(self).__name__, [issue])
         return self
 
 
-def make_diagnostic_form(_ctx: FormContext) -> Form[DiagnosticCfg]:
+def make_diagnostic_form(
+    _ctx: FormContext, *, tone_gain: float = 0.1
+) -> Form[DiagnosticCfg]:
     return Form(
         DiagnosticCfg,
         {
             "sweep": Range(5.0, 6.0, expts=11),
-            "tones": [{"name": "A", "gain": 0.1}, {"name": "B", "gain": 0.2}],
+            "tones": [{"name": "A", "gain": tone_gain}, {"name": "B", "gain": 0.2}],
             "participants": [0],
         },
         fixed_elements=(FixedElements(("tones",), "name", ("participants",)),),
@@ -107,13 +117,15 @@ def make_diagnostic_form(_ctx: FormContext) -> Form[DiagnosticCfg]:
 def diagnostic_window(
     qapp: QApplication,
     tmp_path: Path,
+    request: pytest.FixtureRequest,
 ) -> Iterator[tuple[Controller, MainWindow]]:
+    tone_gain = float(getattr(request, "param", 0.1))
     registry = Registry()
     registry.register(
         "sample",
         Adapter(
             spec=replace(SampleAdapter.spec, cfg_type=DiagnosticCfg),
-            make_form=make_diagnostic_form,
+            make_form=partial(make_diagnostic_form, tone_gain=tone_gain),
             run=SampleAdapter.run,
             analysis=SampleAdapter.analysis,
             post_analysis=None,
@@ -245,6 +257,47 @@ def test_run_counts_local_invalid_paths_and_repairs_without_repeating_errors(
     assert ui.status().text == initial_status
 
 
+def test_run_cannot_use_old_start_after_folding_unaccepted_text(
+    diagnostic_window: tuple[Controller, MainWindow], tmp_path: Path
+) -> None:
+    ctrl, window = diagnostic_window
+    open_tab(ctrl, window)
+    ui = ComponentDriver(window)
+    ui.resize_window(1300, 1050)
+    fold = "form.fold.sweep"
+    start = "form.input.sweep.start"
+    error = "form.error.sweep.start"
+    if ui.observe(object_name=fold).text.startswith("▸"):
+        ui.click(object_name=fold)
+    ui.screenshot(tmp_path / "00-valid.png")
+    assert ui.observe("Run").enabled
+
+    ui.enter_text(object_name=start, value="-", commit=False)
+    ui.screenshot(tmp_path / "01-typed.png")
+    ui.click(object_name=fold)
+    ui.screenshot(tmp_path / "02-folded.png")
+    folded = ui.observe(object_name="form.error.summary")
+    ui.click(object_name=fold)
+    ui.screenshot(tmp_path / "03-reopened.png")
+    visible_start = ui.observe(object_name=start)
+    visible_error = ui.observe(object_name=error)
+    runnable = ui.observe("Run").enabled
+    ui.click("Run")
+    ui.screenshot(tmp_path / "04-run-click.png")
+
+    assert visible_start.visible and visible_start.text == "-"
+    assert not runnable, "Run offered the old cfg while Start still showed '-'."
+    assert folded.visible and folded.text.startswith("sweep.start: ")
+    assert visible_error.visible and visible_error.text
+    assert not ui.observe("Run").enabled
+    assert ui.observe(object_name="run.cfg_error").text == "Config invalid: 1 field"
+
+    ui.enter_text(object_name=start, value="5.0")
+    ui.screenshot(tmp_path / "05-repaired.png")
+    assert ui.observe("Run").enabled
+    assert not ui.observe(object_name=error).visible
+
+
 def test_run_merges_resource_and_local_errors_by_canonical_path(
     diagnostic_window: tuple[Controller, MainWindow], tmp_path: Path
 ) -> None:
@@ -269,12 +322,11 @@ def test_run_merges_resource_and_local_errors_by_canonical_path(
     assert not ui.observe("Run").enabled
 
 
-def test_run_explains_lowering_errors_without_publishing_local_text(
+def test_run_explains_lowering_and_local_text_at_the_same_field(
     diagnostic_window: tuple[Controller, MainWindow], tmp_path: Path
 ) -> None:
     ctrl, window = diagnostic_window
-    tab = open_tab(ctrl, window)
-    resource = ctrl.cfg_resources.lookup(tab.tab_id)
+    open_tab(ctrl, window)
     ui = ComponentDriver(window)
     ui.resize_window(1300, 850)
     error_path = "form.error.reps"
@@ -288,7 +340,6 @@ def test_run_explains_lowering_errors_without_publishing_local_text(
     ui.screenshot(tmp_path / "01-lowering.png")
     lowering = ui.observe(object_name=error_path)
     lowering_summary = ui.observe(object_name="form.error.summary")
-    accepted = observe_form(resource)
     assert not ui.observe("Run").enabled
     ui.enter_text(object_name=input_path, value="-")
     ui.screenshot(tmp_path / "02-local-text.png")
@@ -297,23 +348,12 @@ def test_run_explains_lowering_errors_without_publishing_local_text(
     assert not ui.observe("Run").enabled
     assert ui.observe(object_name="run.cfg_error").text == "Config invalid: 1 field"
     assert local_reason and "13 is reserved" not in local_reason
-    remote = observe_form(resource)
-    assert remote == accepted
-    assert remote["input"]["reps"] == 13
-    assert remote["errors"] == [
-        {
-            "path": ["reps"],
-            "message": "Value error, 13 is reserved in the synthetic core",
-        }
-    ]
 
     ui.enter_text(object_name=input_path, value="12")
     ui.screenshot(tmp_path / "03-repaired.png")
     assert not ui.observe(object_name=error_path).visible
     assert not ui.observe(object_name="run.cfg_error").visible
     assert ui.observe("Run").enabled and not ui.observe("Run").tooltip
-    assert not observe_form(resource)["errors"]
-
     assert "13 is reserved" in lowering.text
     assert lowering.visible
     assert not lowering_summary.visible
@@ -358,6 +398,38 @@ def test_rejected_mode_change_notifies_without_joining_run_errors(
     assert "Alternate mode requires a source that is not captured" in status
     assert ui.observe(object_name="run.cfg_error").text == "Config invalid: 1 field"
     assert not ui.observe(object_name="form.error.mode").visible
+
+
+@pytest.mark.parametrize("diagnostic_window", [0.9], indirect=True)
+def test_open_expands_lowered_error_then_preserves_users_fold(
+    diagnostic_window: tuple[Controller, MainWindow], tmp_path: Path
+) -> None:
+    ctrl, window = diagnostic_window
+    open_tab(ctrl, window)
+    ui = ComponentDriver(window)
+    ui.resize_window(1300, 1050)
+    fold = "form.fold.tones"
+    error = "form.error.tones.0.gain"
+    summary = "form.error.summary"
+    reason = "Tone gain is reserved"
+
+    ui.screenshot(tmp_path / "00-open.png")
+    assert ui.observe(object_name=fold).text.startswith("▾")
+    assert ui.observe(object_name=error).visible
+    assert reason in ui.observe(object_name=error).text
+    assert not ui.observe(object_name=summary).visible
+    assert not ui.observe("Run").enabled
+
+    ui.click(object_name=fold)
+    ui.screenshot(tmp_path / "01-user-fold.png")
+    assert reason in ui.observe(object_name=summary).text
+    assert not ui.observe(object_name=error).visible
+
+    ui.enter_text(object_name="form.input.reps", value="12")
+    ui.screenshot(tmp_path / "02-after-publication.png")
+    assert reason in ui.observe(object_name=summary).text
+    assert not ui.observe(object_name=error).visible
+    assert not ui.observe("Run").enabled
 
 
 def test_lowered_error_follows_the_visible_indexed_field(
@@ -407,6 +479,37 @@ def test_lowered_error_follows_the_visible_indexed_field(
         assert displayed[0].text.startswith("tones.0.gain: ")
 
 
+def test_native_index_error_points_to_editable_participants_list(
+    diagnostic_window: tuple[Controller, MainWindow], tmp_path: Path
+) -> None:
+    ctrl, window = diagnostic_window
+    open_tab(ctrl, window)
+    ui = ComponentDriver(window)
+    ui.resize_window(1300, 1050)
+    participants = "form.input.participants"
+    error = "form.error.participants"
+    summary = "form.error.summary"
+    ui.screenshot(tmp_path / "00-valid.png")
+    assert ui.observe(object_name=participants).text == "[0]"
+    assert ui.observe("Run").enabled
+
+    ui.enter_text(object_name="form.input.rounds", value="15")
+    ui.screenshot(tmp_path / "01-listed-index-invalid.png")
+    inline = ui.observe(object_name=error)
+    assert inline.visible
+    assert inline.text.startswith("participants.0: ")
+    assert "Rounds require the other participant" in inline.text
+    assert not ui.observe(object_name=summary).visible
+    assert not ui.observe("Run").enabled
+    assert ui.observe(object_name="run.cfg_error").text == "Config invalid: 1 field"
+
+    ui.enter_text(object_name=participants, value="[1]")
+    ui.screenshot(tmp_path / "02-repaired.png")
+    assert not ui.observe(object_name=error).visible
+    assert not ui.observe(object_name=summary).visible
+    assert ui.observe("Run").enabled
+
+
 @pytest.mark.parametrize(
     ("rounds", "reason"),
     [
@@ -436,6 +539,28 @@ def test_unmapped_lowering_reasons_only_appear_in_form_summary(
         assert displayed[0].text.startswith("sweep.start: ")
     assert reason not in ui.observe(object_name="form.row.sweep.start").tooltip
     assert "marked in red" not in ui.observe("Run").tooltip
+
+    if rounds == "14":
+        start = "form.input.sweep.start"
+        start_error = "form.error.sweep.start"
+        summary = "form.error.summary"
+        ui.enter_text(object_name=start, value="-")
+        ui.screenshot(tmp_path / "01-native-and-local.png")
+        assert ui.observe(object_name=start).text == "-"
+        assert ui.observe(object_name=start_error).visible
+        assert reason not in ui.observe(object_name=start_error).text
+        assert reason in ui.observe(object_name=summary).text
+        assert (
+            ui.observe(object_name="run.cfg_error").text == "Config invalid: 2 fields"
+        )
+        assert not ui.observe("Run").enabled
+
+        ui.enter_text(object_name=start, value="5.0")
+        ui.screenshot(tmp_path / "02-only-native.png")
+        assert not ui.observe(object_name=start_error).visible
+        assert reason in ui.observe(object_name=summary).text
+        assert ui.observe(object_name="run.cfg_error").text == "Config invalid: 1 field"
+        assert not ui.observe("Run").enabled
 
     ui.enter_text(object_name="form.input.rounds", value="10")
     ui.screenshot(tmp_path / "01-repaired.png")

@@ -53,7 +53,7 @@ from zcu_tools.gui.widgets import (
     secondary_colour,
     set_foreground,
 )
-from zcu_tools.gui.widgets.form import FormEditor
+from zcu_tools.gui.widgets.form import FormEditor, FormHostCommands, FormHostFeedback
 from zcu_tools.gui.widgets.selectable_text import make_label_selectable
 
 from ..remote.analysis_types import AnalysisPresentation, project_analysis_presentation
@@ -890,15 +890,19 @@ class ExpTabWidget(QWidget):
         editor = FormEditor(
             state,
             self._cfg.env,
-            write=self._cfg.write,
-            select=self._cfg.select,
-            run_command=self._cfg.run_command,
+            commands=FormHostCommands(
+                write=self._cfg.write,
+                select=self._cfg.select,
+                run_command=self._cfg.run_command,
+            ),
+            feedback=FormHostFeedback(
+                validation_errors=self._editor_scope.callback(validation_errors),
+                report_rejection=self._editor_scope.callback(
+                    self._on_cfg_edit_rejected
+                ),
+            ),
         )
         self._editor_scope.add_cleanup(editor.detach)
-        editor.set_host_feedback(
-            validation_errors=self._editor_scope.callback(validation_errors),
-            report_rejection=self._editor_scope.callback(self._on_cfg_edit_rejected),
-        )
         editor.setContentsMargins(4, 4, 4, 4)
         self._editor_scope.connect(editor.errors_changed, self._on_cfg_errors_changed)
         editor.set_editing_enabled(enabled=self._editing_enabled)
@@ -1100,15 +1104,15 @@ class ExpTabWidget(QWidget):
         *,
         writable: bool,
     ) -> None:
-        """Show ``Config invalid: N fields`` (``1 field`` for one canonical path).
+        """Show ``Config invalid: N fields`` (``1 field`` for one reason).
 
-        Count the editor's current diagnostic paths, not message text.
+        Count the editor's current diagnostics after same-field replacement.
         ADR-0065 keeps details at the fields and a repair hint in the tooltip.
         Other domain denials precede local errors and hardware exclusion;
         unavailable form factories retain their original preparation reason.
         """
         errors = None if self._editor is None else self._editor.errors()
-        count = len(errors.messages) if errors is not None else 0
+        count = errors.count if errors is not None else 0
         noun = "field" if count == 1 else "fields"
         self._run_cfg_notice.setText(f"Config invalid: {count} {noun}" if count else "")
         self._run_cfg_notice.setVisible(count > 0)

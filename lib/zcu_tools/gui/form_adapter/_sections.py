@@ -782,21 +782,13 @@ class Section:
         """Whether a native diagnostic path addresses the same generated field.
 
         Ordinary model fields and model-list indexes preserve their paths.
-        Derived representations and tagged branch locations are not addresses
-        into the active draft; retain such locations only as diagnostic text.
+        An unchanged JSON container owns the errors below it. Locations in
+        derived representations are not addresses into the draft.
         """
         if (
             not path
             or not isinstance(name := path[0], str)
             or name not in self.model.model_fields
-        ):
-            return False
-        info = self.core.model_fields[name]
-        if (
-            name in self.modules
-            or name in self.branches
-            or isinstance(self.tree.get(name), LogPoints)
-            or SweepCfg in _members(info.annotation)
         ):
             return False
         if any(
@@ -812,7 +804,15 @@ class Section:
                 and isinstance(path[1], int)
                 and self.lists[name].preserves_field_path(path[2:])
             )
-        return len(path) == 1
+        annotation = self.core.model_fields[name].annotation
+        if self.model.model_fields[name].annotation != annotation:
+            return False
+        members = tuple(
+            member for member in _members(annotation) if member is not type(None)
+        )
+        return len(path) == 1 or (
+            len(members) == 1 and get_origin(members[0]) in (list, tuple, dict, Mapping)
+        )
 
     def to_raw(
         self,

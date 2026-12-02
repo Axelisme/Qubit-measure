@@ -478,8 +478,8 @@ Run facet 只呼叫 `capture_run_inputs`，由 capture 呼叫一次 admit，inva
 Resource revocation 與 author lower-hook 例外仍傳出，不偽裝成放行。
 
 UI 的 domain 拒絕停用按鈕並顯示 decision.message，Run 的表單錯誤 tooltip 則指向表單。
-`TabFormResource.result()` 先驗 Form，再轉 cfg。Measure 的 FormEditor 只將未接受的無效文字加到這份結論，同路徑以眼前文字為準。
-Run 區的 `run.cfg_error` 讀 editor 的錯誤路徑數，顯示 `Config invalid: N fields`，單數用 `Config invalid: 1 field`。每次 editor `errors_changed` 都更新計數；全部修正後清空提示並恢復既有 admission。
+`TabFormResource.result()` 先驗 Form，再轉 cfg。Measure 的 FormEditor 將未接受的無效文字加到這份結論。能確認是同一欄位時以眼前文字為準，無法對應的 native 理由則保留在表單摘要。
+Run 區的 `run.cfg_error` 讀 editor 的診斷數，顯示 `Config invalid: N fields`，單數用 `Config invalid: 1 field`。每次 editor `errors_changed` 都更新計數；全部修正後清空提示並恢復既有 admission。
 還原原值的拒絕只更新底部狀態列，不是表單錯誤。欄位和摘要的分工見 [Measure Qt views](ui/README.md#measure-qt-views) 和 ADR-0065。
 Run admission 放行後，UI 仍依序以 editor-local 錯誤、startup、其他 tab Run 阻擋 Run。
 Admission 不取得 lease，hardware exclusion 仍由 operation gate 在啟動時裁決，放行不保證啟動成功。

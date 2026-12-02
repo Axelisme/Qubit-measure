@@ -126,7 +126,8 @@ describes how `ExpTabWidget` and `ExperimentFigureArea` divide presentation
 responsibilities. `ExperimentFigureArea` is not a second application controller.
 
 FormEditor displays accepted draft errors from `TabFormResource.result()`.
-Unaccepted invalid text overrides an error at the same path. A reason appears
+Unaccepted invalid text overrides an error for the same Form field. Unmapped native
+reasons stay in the summary even if their paths have the same name. A reason appears
 at its visible field or in the form summary, not both. The summary shows the
 first error without a visible match, including folded and unpicked fields,
 whole-form errors and native paths not mapped to the Form. Run counts current

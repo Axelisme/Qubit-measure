@@ -65,7 +65,7 @@ from zcu_tools.gui.session.ui.file_banner import FileBanner
 from zcu_tools.gui.session.ui.new_entry_dialog import NewEntryDialog
 from zcu_tools.gui.session.ui.tree_filter import TreeFilter
 from zcu_tools.gui.widgets import set_foreground, success_colour
-from zcu_tools.gui.widgets.form import FormEditor
+from zcu_tools.gui.widgets.form import FormEditor, FormHostCommands
 
 if TYPE_CHECKING:
     from zcu_tools.cfg_model import TemplateDef
@@ -536,9 +536,11 @@ class InspectDialog(QDialog):
         editor = FormEditor(
             entry.state,
             entry.env,
-            write=self._entry_scope.callback(write),
-            select=self._entry_scope.callback(select),
-            run_command=self._entry_scope.callback(run_command),
+            commands=FormHostCommands(
+                write=self._entry_scope.callback(write),
+                select=self._entry_scope.callback(select),
+                run_command=self._entry_scope.callback(run_command),
+            ),
         )
         editor.set_idle_commit(enabled=False)
         editor.set_editing_enabled(enabled=not self._read_only)
