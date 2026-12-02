@@ -242,8 +242,10 @@ def test_repository_rejects_formula_semantics_not_just_json(tmp_path: Path) -> N
         qdata=[0, 0],
         recipe_json=np.array('{"future_recipe": true}'),
     )
-    with pytest.raises(ArbWaveformError):
+    with pytest.raises(ArbWaveformError) as exc:
         repository.load("invalid_formula")
+    assert exc.value.reason == "invalid_recipe_json"
+    assert exc.value.data["unknown_keys"] == ["future_recipe"]
 
 
 @pytest.mark.parametrize("operation", ["duration", "samples"])
@@ -387,9 +389,102 @@ def test_create_from_formula_embeds_loadable_recipe_and_preserves_formula_text(
     loaded_recipe = repository.load_recipe("formula1")
     assert loaded_recipe is not None
     assert loaded_recipe.segments[0].formula == " sin(2*pi*t) "
+    assert json.loads(loaded_recipe.to_json()) == recipe
+    assert FormulaRecipe.from_json(loaded_recipe.to_json()) == loaded_recipe
     with np.load(root / "formula1.npz", allow_pickle=False) as archive:
         saved = json.loads(str(archive["recipe_json"].item()))
     assert saved == recipe
+
+
+def test_formula_density_round_trips_and_drives_asset_rendering(tmp_path: Path):
+    repository = ArbWaveformDatabase(tmp_path)
+    raw: dict[str, object] = {
+        "segments": [
+            {"duration": 0.002, "formula": "0"},
+            {"duration": 0.001, "formula": "1"},
+        ],
+        "normalize": "none",
+        "render_samples_per_us": 2500.5,
+    }
+
+    # The total is 0.003 µs, so 7.5015 intervals round to 8.
+    repository.create_from_formula("pulse", raw)
+    asset = repository.load("pulse")
+    assert asset.time.size == 9
+    assert asset.recipe is not None
+    assert asset.recipe.render_samples_per_us == 2500.5
+    assert json.loads(asset.recipe.to_json()) == raw
+    assert FormulaRecipe.from_json(asset.recipe.to_json()) == asset.recipe
+
+    rerender = FormulaRecipe.from_raw({**raw, "render_samples_per_us": 4000})
+    preview = repository.validate_formula(rerender)
+    assert preview.ok and preview.data is not None
+    assert preview.data.time.size == 13
+    repository.update_formula("pulse", rerender)
+    assert repository.inspect("pulse").sample_count == 13
+    assert repository.load_recipe("pulse") == rerender
+
+
+@pytest.mark.parametrize(
+    "density",
+    [
+        0,
+        -1,
+        float("nan"),
+        float("inf"),
+        True,
+        "1000",
+        None,
+        pytest.param(10**400, id="overflowing-int"),
+    ],
+)
+def test_formula_recipe_rejects_invalid_density(density: object):
+    with pytest.raises(ArbWaveformError) as exc:
+        FormulaRecipe.from_raw(
+            {
+                "segments": [{"duration": 1.0, "formula": "0"}],
+                "normalize": "none",
+                "render_samples_per_us": density,
+            }
+        )
+
+    assert exc.value.reason == "invalid_recipe"
+    assert exc.value.data["path"] == "render_samples_per_us"
+
+
+@pytest.mark.parametrize(
+    ("duration", "density"),
+    [(1.0, 1_000_000.75), (2.0, 1e308), (1001.0, None)],
+    ids=["rounded-over-limit", "product-overflow", "omitted-density"],
+)
+def test_formula_recipe_rejects_density_over_sample_limit(
+    duration: float, density: float | None
+):
+    raw: dict[str, object] = {
+        "segments": [{"duration": duration, "formula": "0"}],
+        "normalize": "none",
+    }
+    if density is not None:
+        raw["render_samples_per_us"] = density
+
+    with pytest.raises(ArbWaveformError) as exc:
+        FormulaRecipe.from_raw(raw)
+
+    assert exc.value.reason == "invalid_recipe"
+    assert exc.value.data["path"] == "render_samples_per_us"
+
+
+def test_formula_recipe_accepts_density_rounded_to_sample_limit():
+    recipe = FormulaRecipe.from_raw(
+        {
+            "segments": [{"duration": 1.0, "formula": "0"}],
+            "normalize": "none",
+            # Ties round to even, so this requests exactly 1,000,001 samples.
+            "render_samples_per_us": 1_000_000.5,
+        }
+    )
+
+    assert recipe.render_samples_per_us == 1_000_000.5
 
 
 def test_create_from_formula_does_not_replace_a_late_asset(
