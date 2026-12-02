@@ -8,6 +8,15 @@ from qtpy.QtCore import Qt
 from qtpy.QtWidgets import QApplication
 from zcu_tools.gui.app.measure.remote.dialogs import DialogName
 from zcu_tools.gui.app.measure.ui.main_window import MainWindow
+from zcu_tools.gui.control_identity import ControlIdentity
+from zcu_tools.gui.event_bus import BaseEventBus
+from zcu_tools.gui.session.services.arb_waveform import ArbWaveformService
+from zcu_tools.gui.session.services.context import ContextService
+from zcu_tools.gui.session.state import SessionState
+from zcu_tools.gui.session.types import SessionEnv
+from zcu_tools.resources.entry import ResultEntry
+from zcu_tools.resources.fast_drag_design_file import load_fast_drag_design_file
+from zcu_tools.resources.waveform_assets import ArbWaveformDatabase
 
 from tests.gui._dialog_fakes import RecordingDialogPresenter
 from tests.gui._user_input import ComponentDriver
@@ -183,11 +192,43 @@ def _design_and_edit_preview(designer: ComponentDriver, evidence: Path) -> None:
 
 
 @pytest.fixture
+def designer_session() -> tuple[BaseEventBus, ContextService, ArbWaveformService]:
+    bus = BaseEventBus()
+    state = SessionState(SessionEnv(parameters=None, soc=None, soccfg=None))
+    context = ContextService(state, bus, bind_assets=ArbWaveformDatabase.info_at)
+    return bus, context, ArbWaveformService(state)
+
+
+@pytest.fixture
+def example_entry(tmp_path: Path) -> ResultEntry:
+    return ResultEntry.create(
+        "example", result_root=tmp_path / "result", database_root=tmp_path / "Database"
+    )
+
+
+@pytest.fixture
+def designer_authority(
+    main_window_control_factory: MainWindowControlFactory,
+) -> ControlIdentity:
+    return main_window_control_factory()
+
+
+@pytest.fixture
 def make_measure_window(
-    qapp: QApplication, main_window_control_factory: MainWindowControlFactory
+    qapp: QApplication,
+    main_window_control_factory: MainWindowControlFactory,
+    designer_session: tuple[BaseEventBus, ContextService, ArbWaveformService],
+    designer_authority: ControlIdentity,
 ) -> Callable[[], MainWindow]:
+    bus, context, assets = designer_session
+
     def make() -> MainWindow:
         ctrl = apply_window_defaults(mock_ctrl(main_window_control_factory))
+        ctrl.control_identity = designer_authority
+        ctrl.get_bus.return_value = bus
+        ctrl.context_control = context
+        ctrl.get_session_env.side_effect = context.get_session_env
+        ctrl.arb_waveforms = assets
         host = MainWindow(
             ctrl, templates=lambda: {}, dialog_presenter=RecordingDialogPresenter()
         )
@@ -258,13 +299,154 @@ def test_design_warns_when_beta_reaches_the_bound(
     ) == pytest.approx(-80.0)
 
 
-def test_designer_named_window_can_open_in_read_only_measure(
-    browser_host: MainWindow,
+def test_register_waveform_creates_raw_asset_without_replacing_it(
+    make_measure_window: Callable[[], MainWindow],
+    designer_session: tuple[BaseEventBus, ContextService, ArbWaveformService],
+    example_entry: ResultEntry,
+    tmp_path: Path,
+    designer_authority: ControlIdentity,
 ) -> None:
+    _, context, assets = designer_session
+    designer = _open(ComponentDriver(make_measure_window()))
+    designer.enter_text("時長 (ns)", "80.13")
+    designer.enter_text("載頻 (MHz)", "4772.093")
+    designer.enter_text("β (ns)", "7")
+    assert not designer.observe("註冊波形").enabled
+    assert designer.observe("設計").enabled
+    designer.screenshot(tmp_path / "04-no-entry.png")
+
+    context.install_entry(example_entry)
+    assert designer.observe("註冊波形").enabled
+    designer_authority.connect("remote-client", "remote", "owner")
+    assert not designer.observe("註冊波形").enabled
+    assert designer.observe("設計").enabled
+    assert [axis.visible_curves for axis in designer.plots().axes] == [3, 2, 2]
+    designer.screenshot(tmp_path / "04-read-only.png")
+    designer_authority.reclaim_local()
+
+    stem = "fast_drag_80p13ns_4772p093MHz"
+    _accept_waveform_name(designer, stem, tmp_path / "04-name.png")
+    assert stem in designer.status().text
+    waveform = assets.load_data(stem)
+    assert waveform.recipe is None
+    designer.screenshot(tmp_path / "04-registered.png")
+
+    designer.enter_text("β (ns)", "-7")
+    _accept_waveform_name(designer, stem, tmp_path / "04-name-again.png")
+    assert f"{stem}_2" in designer.status().text
+    assert set(assets.list_data_keys()) == {stem, f"{stem}_2"}
+    assert (assets.load_data(stem).qdata == waveform.qdata).all()
+    assert (assets.load_data(f"{stem}_2").qdata != waveform.qdata).any()
+    designer.screenshot(tmp_path / "04-registered-again.png")
+
+    _accept_waveform_name(
+        designer, stem, tmp_path / "04-custom-name.png", new_name="custom_drag"
+    )
+    assert "custom_drag" in designer.status().text
+    assert assets.load_data("custom_drag").recipe is None
+    designer.screenshot(tmp_path / "04-registered-custom.png")
+
+
+def _accept_waveform_name(
+    designer: ComponentDriver,
+    default: str,
+    evidence: Path,
+    *,
+    new_name: str | None = None,
+) -> None:
+    designer.click("註冊波形")
+    prompt = designer.dialog("註冊波形")
+    assert prompt.focused_input().text == default
+    if new_name is not None:
+        _replace_focused(prompt, new_name)
+    prompt.screenshot(evidence)
+    prompt.click("OK")
+
+
+def _author_design_to_save(designer: ComponentDriver) -> None:
+    designer.enter_text("時長 (ns)", "80.13")
+    designer.enter_text("載頻 (MHz)", "4772.093")
+    designer.press_key(Qt.Key.Key_Up, object_name="fast_drag.harmonics")
+    designer.click("新增")
+    _edit_cell(designer, 0, 0, "4712.5")
+    _edit_cell(designer, 0, 1, "2.5")
+    _edit_cell(designer, 0, 2, "0.75")
+    _edit_cell(designer, 0, 3, "2")
+    designer.enter_text("c₄", "0.125")
+    designer.enter_text("β (ns)", "-2.5")
+
+
+def test_save_and_load_design_round_trips_fields_without_writing_on_load(
+    make_measure_window: Callable[[], MainWindow],
+    designer_session: tuple[BaseEventBus, ContextService, ArbWaveformService],
+    example_entry: ResultEntry,
+    tmp_path: Path,
+    designer_authority: ControlIdentity,
+) -> None:
+    _, context, assets = designer_session
+    designer = _open(ComponentDriver(make_measure_window()))
+    directory = example_entry.fast_drag_designs_path
+    assert not designer.observe("存設計檔…").enabled
+    assert not directory.exists()
+    context.install_entry(example_entry)
+    _author_design_to_save(designer)
+    expected_inputs = tuple(map(float, _inputs(designer)))
+    expected_rows = _rows(designer)
+
+    assert designer.observe("存設計檔…").enabled
+    designer.click("存設計檔…")
+    original = directory / "fast_drag_80p13ns_4772p093MHz.json"
+    assert original.name in designer.status().text
+    before = original.read_bytes()
+    designer.screenshot(tmp_path / "05-saved.png")
+
+    designer.enter_text("β (ns)", "5")
+    designer.click("存設計檔…")
+    duplicate = directory / "fast_drag_80p13ns_4772p093MHz_2.json"
+    assert duplicate.name in designer.status().text
+    assert load_fast_drag_design_file(duplicate).beta_ns == 5
+    assert original.read_bytes() == before
+    designer.screenshot(tmp_path / "05-saved-again.png")
+
+    designer.enter_text("時長 (ns)", "90")
+    designer.enter_text("載頻 (MHz)", "5100")
+    designer.press_key(Qt.Key.Key_Down, object_name="fast_drag.harmonics")
+    designer.click_table_cell(0, 0, object_name=_TABLE)
+    designer.click("刪除選取列")
+    assert not designer.observe(object_name="fast_drag.c4").visible
+    assert not _rows(designer)
+    designer_authority.connect("remote-client", "remote", "owner")
+    assert not designer.observe("存設計檔…").enabled
+    assert designer.observe("載入設計檔…").enabled
+    designer.screenshot(tmp_path / "05-before-read-only-load.png")
+
+    cache = tmp_path / "cache" / "gui" / "fast_drag_designer.json"
+    cache_before = cache.read_bytes()
+    duplicate_before = duplicate.read_bytes()
+    designer.choose_file("載入設計檔…", original, evidence=tmp_path / "05-chooser.png")
+    assert designer.observe(object_name="fast_drag.c4").visible
+    assert tuple(map(float, _inputs(designer))) == expected_inputs
+    assert _rows(designer) == expected_rows
+    assert designer.plots().axes[0].xlim == (0.0, 80.13)
+    assert designer.observe("設計").enabled
+    assert set(directory.iterdir()) == {original, duplicate}
+    assert (
+        original.read_bytes() == before and duplicate.read_bytes() == duplicate_before
+    )
+    assert cache.read_bytes() == cache_before
+    assert not assets.list_data_keys()
+    designer.screenshot(tmp_path / "05-loaded-read-only.png")
+
+
+def test_designer_named_window_can_open_in_read_only_measure(
+    make_measure_window: Callable[[], MainWindow],
+    designer_authority: ControlIdentity,
+) -> None:
+    host = make_measure_window()
+    designer_authority.connect("remote-client", "remote", "owner")
     name = DialogName.FAST_DRAG_DESIGNER
-    browser_host.set_writable(writable=False)
-    browser_host.open_dialog(name)
-    assert name in browser_host.list_open_dialogs()
-    assert browser_host.take_dialog_screenshot(name).startswith(b"\x89PNG")
-    browser_host.close_dialog(name)
-    assert name not in browser_host.list_open_dialogs()
+    host.open_dialog(name)
+    assert name in host.list_open_dialogs()
+    assert host.take_dialog_screenshot(name).startswith(b"\x89PNG")
+    host.close_dialog(name)
+    assert name not in host.list_open_dialogs()

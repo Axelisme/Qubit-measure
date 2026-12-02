@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
+from pathlib import Path
 from time import perf_counter
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
@@ -11,9 +13,11 @@ from pydantic import BaseModel, ConfigDict, Field
 from qtpy.QtCore import QSignalBlocker
 from qtpy.QtWidgets import (
     QDialog,
+    QFileDialog,
     QFormLayout,
     QGroupBox,
     QHBoxLayout,
+    QInputDialog,
     QLineEdit,
     QPushButton,
     QSpinBox,
@@ -29,11 +33,26 @@ from zcu_tools.analysis.fast_drag import (
     FastDragShape,
     design,
     render,
+    sample_asset_waveform,
 )
+from zcu_tools.gui.expected_error import FailedPreconditionError
 from zcu_tools.gui.lifetime import LifetimeScope
 from zcu_tools.gui.session.persistence import PersistenceError, SingleFileCaretaker
+from zcu_tools.resources.fast_drag_design_file import (
+    FastDragAvoidLine,
+    FastDragDesignFile,
+    FastDragDesignSource,
+    default_fast_drag_name,
+    load_fast_drag_design_file,
+    save_fast_drag_design_file,
+    unique_fast_drag_name,
+)
+from zcu_tools.resources.waveform_assets import ArbWaveformError
 
 from .fast_drag_avoid_table import MAX_FREQUENCY_MHZ, AvoidTable
+
+if TYPE_CHECKING:
+    from zcu_tools.gui.session.arb_waveform import ArbWaveformPort
 
 _SUBSCRIPTS = "₁₂₃₄₅₆₇"
 
@@ -64,16 +83,19 @@ class _DesignerSnapshotCodec:
 
 
 class FastDragDesigner(QDialog):
-    """Edit and preview a FAST-DRAG design without touching session resources.
+    """Edit, register, save and load a standalone FAST-DRAG design.
 
-    Construct on the Qt owner thread. Reject hides the retained dialog;
-    done is the terminal cleanup used by the owning registry.
+    Construct on the Qt owner thread. arb_waveforms writes to the current entry;
+    the host supplies that entry's storage projection separately. Reject hides
+    the retained dialog; done is terminal cleanup. No action edits a pulse.
     """
 
-    def __init__(self, *, parent: QWidget) -> None:
+    def __init__(self, arb_waveforms: ArbWaveformPort, *, parent: QWidget) -> None:
         super().__init__(parent)
         self.setWindowTitle("FAST-DRAG designer")
         self._scope = LifetimeScope(self)
+        self._arb_waveforms = arb_waveforms
+        self._designs_path: Path | None = None
         self._duration = self._field("duration")
         self._carrier = self._field("carrier")
         self._harmonics = QSpinBox()
@@ -88,6 +110,13 @@ class FastDragDesigner(QDialog):
         self._add_line_button = self._button("新增")
         self._remove_lines_button = self._button("刪除選取列")
         self._design_button = self._button("設計")
+        self._register_button = self._button("註冊波形")
+        self._save_button = self._button("存設計檔…")
+        self._load_button = self._button("載入設計檔…")
+        self._name_prompt = QInputDialog(self)
+        self._name_prompt.setWindowTitle("註冊波形")
+        self._name_prompt.setLabelText("波形名稱")
+        self.set_entry_storage(None, writable=False)
         self._status = QStatusBar()
         self._status.setSizeGripEnabled(False)
 
@@ -108,6 +137,12 @@ class FastDragDesigner(QDialog):
         )
         self._scope.connect(self._avoid.lines_changed, self._commit)
         self._scope.connect(self._design_button.clicked, self._design)
+        self._scope.connect(self._register_button.clicked, self._prompt_waveform_name)
+        self._scope.connect(
+            self._name_prompt.textValueSelected, self._register_waveform
+        )
+        self._scope.connect(self._save_button.clicked, self._save_design_file)
+        self._scope.connect(self._load_button.clicked, self._load_design_file)
         self._caretaker: SingleFileCaretaker[_DesignerSnapshot, None] = (
             SingleFileCaretaker(
                 self, codec=_DesignerSnapshotCodec(), filename="fast_drag_designer.json"
@@ -152,9 +187,7 @@ class FastDragDesigner(QDialog):
         self._weight_fields.addRow("β (ns)", self._beta)
 
         actions = QHBoxLayout()
-        for caption in ("註冊波形", "存設計檔…", "載入設計檔…"):
-            button = self._button(caption)
-            button.setEnabled(False)
+        for button in (self._register_button, self._save_button, self._load_button):
             actions.addWidget(button)
 
         form = QVBoxLayout()
@@ -171,6 +204,146 @@ class FastDragDesigner(QDialog):
         sidebar.setMinimumWidth(405)
         body.addWidget(sidebar)
         body.addWidget(self._canvas, stretch=1)
+
+    def set_entry_storage(self, directory: Path | None, *, writable: bool) -> None:
+        """Set the current entry's design directory, or None without an entry.
+
+        writable is the host's current permission to mutate that entry.
+        Entry and permission changes do not affect the editable local draft.
+        """
+        can_write = directory is not None and writable
+        if not can_write or directory != self._designs_path:
+            self._name_prompt.reject()
+        self._designs_path = directory
+        self._register_button.setEnabled(can_write)
+        self._save_button.setEnabled(can_write)
+        self._load_button.setEnabled(directory is not None)
+
+    def _prompt_waveform_name(self) -> None:
+        try:
+            request = self._request()
+        except ValueError as exc:
+            self._status.showMessage(str(exc))
+            return
+        self._name_prompt.setTextValue(
+            default_fast_drag_name(request.duration_ns, request.carrier_mhz)
+        )
+        self._name_prompt.open()
+        # Qt sizes QInputDialog on open, without accounting for the default text.
+        self._name_prompt.resize(360, self._name_prompt.height())
+
+    def _register_waveform(self, base_name: str) -> None:
+        if not self._register_button.isEnabled():
+            return
+        try:
+            request = self._request()
+            samples = sample_asset_waveform(request.duration_ns, self._shape())
+            occupied = set(self._arb_waveforms.list_data_keys())
+            while True:
+                name = unique_fast_drag_name(base_name.strip(), occupied)
+                try:
+                    self._arb_waveforms.import_data(
+                        name,
+                        idata=samples.idata,
+                        qdata=samples.qdata,
+                        time=samples.time,
+                    )
+                except ArbWaveformError as exc:
+                    if exc.reason != "data_key_exists":
+                        raise
+                    occupied.add(name)
+                else:
+                    break
+        except (ValueError, ArithmeticError, OSError, FailedPreconditionError) as exc:
+            if not self._scope.closed:
+                self._status.showMessage(str(exc))
+            return
+        if not self._scope.closed:
+            self._status.showMessage(f"已註冊波形：{name}")
+
+    def _save_design_file(self) -> None:
+        directory = self._designs_path
+        if directory is None or not self._save_button.isEnabled():
+            return
+        try:
+            request = self._request()
+            shape = self._shape()
+            record = FastDragDesignFile(
+                duration_ns=request.duration_ns,
+                design_carrier_mhz=request.carrier_mhz,
+                avoid=tuple(
+                    FastDragAvoidLine(
+                        freq_mhz=line.freq_mhz,
+                        half_width_mhz=line.half_width_mhz,
+                        weight=line.weight,
+                        photons=line.photons,
+                    )
+                    for line in request.avoid
+                ),
+                i_weights=shape.i_weights,
+                beta_ns=shape.beta_ns,
+                source=FastDragDesignSource(
+                    created_at=datetime.now(timezone.utc).isoformat()
+                ),
+            )
+            base_name = default_fast_drag_name(request.duration_ns, request.carrier_mhz)
+            occupied = {path.stem for path in directory.glob("*.json")}
+            while True:
+                name = unique_fast_drag_name(base_name, occupied)
+                path = directory / f"{name}.json"
+                try:
+                    save_fast_drag_design_file(path, record)
+                except FileExistsError:
+                    if not (path.exists() or path.is_symlink()):
+                        raise
+                    occupied.add(name)
+                else:
+                    break
+        except (ValueError, OSError) as exc:
+            self._status.showMessage(str(exc))
+            return
+        self._status.showMessage(f"已存設計檔：{path.name}")
+
+    def _load_design_file(self) -> None:
+        directory = self._designs_path
+        if directory is None:
+            return
+        try:
+            if not directory.is_dir():
+                raise ValueError(f"找不到設計檔目錄：{directory}")
+            filename, _ = QFileDialog.getOpenFileName(
+                self,
+                "載入設計檔",
+                str(directory),
+                "FAST-DRAG design (*.json)",
+                options=(
+                    QFileDialog.Option.DontUseNativeDialog | QFileDialog.Option.ReadOnly
+                ),
+            )
+            if not filename or self._scope.closed or directory != self._designs_path:
+                return
+            path = Path(filename).resolve()
+            if path.parent != directory.resolve():
+                raise ValueError(f"請從目前 entry 的設計檔目錄選檔：{directory}")
+            record = load_fast_drag_design_file(path)
+            state = _DesignerSnapshot(
+                duration=str(record.duration_ns),
+                carrier=str(record.design_carrier_mhz),
+                weights=tuple(map(str, record.i_weights)),
+                beta=str(record.beta_ns),
+                avoid=tuple(
+                    AvoidLine(
+                        line.freq_mhz, line.half_width_mhz, line.weight, line.photons
+                    )
+                    for line in record.avoid
+                ),
+            )
+        except (ValueError, OSError) as exc:
+            self._status.showMessage(str(exc))
+            return
+        self.restore_persisted_state(state)
+        if not self._status.currentMessage():
+            self._status.showMessage(f"已載入設計檔：{path.name}")
 
     def _read_carrier(self) -> float | None:
         try:
@@ -309,11 +482,13 @@ class FastDragDesigner(QDialog):
 
     def reject(self) -> None:
         """Save and hide without finishing so the registry can show this instance again."""
+        self._name_prompt.reject()
         self._save_on_close()
         self.hide()
 
     def done(self, a0: int) -> None:
         """Save, retire editor callbacks and finish this retained dialog."""
+        self._name_prompt.reject()
         self._save_on_close()
         self._scope.close()
         super().done(a0)

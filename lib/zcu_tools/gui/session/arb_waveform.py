@@ -65,7 +65,8 @@ class ArbWaveformPort(ArbWaveformKeys, Protocol):
         |I+iQ| <= 1 (qdata=None for zero Q) and matching, strictly increasing
         time in µs starting at zero, within the repository's sample limits.
         No recipe is saved. Missing entry raises FailedPreconditionError;
-        invalid input or any key collision raises ArbWaveformError.
+        invalid input or any key collision raises ArbWaveformError. A collision
+        has reason "data_key_exists" even if the key was just claimed.
         """
         ...
 

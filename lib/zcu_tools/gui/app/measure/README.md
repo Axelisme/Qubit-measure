@@ -204,8 +204,9 @@ Remote control disables reload and retry while leaving the inspection and tab
 navigation entries available.
 
 More ▾ 固定提供 FAST-DRAG designer…。這個非模態具名視窗不需開啟 entry，
-也可在 Remote 持有控制權時設計和預覽波形。關閉只隱藏視窗，詳見
-[FAST-DRAG designer 的編輯與快取](ui/README.md#fast-drag-designer)。
+也可在 Remote 持有控制權時設計和預覽波形。註冊波形和保存設計檔需要可寫的 entry。
+操作流程見 [FAST-DRAG 設計指南](../../../../../docs/fast-drag-guide.md)，視窗分工見
+[FAST-DRAG designer](ui/README.md#fast-drag-designer)。
 
 Overflowed experiment tabs use Qt's native scroll arrows. The top-right all-tabs
 menu still lists every tab. Close buttons remain hidden when Local editing is

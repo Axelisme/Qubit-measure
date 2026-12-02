@@ -44,8 +44,8 @@ class MainDialogRegistry:
     """Retain the named dialogs exposed through ``MainWindow``.
 
     Use on the Qt owner thread. Named windows are non-modal. The host pushes
-    Local writability to new and retained Entry, SoC, Inspect, Device and ARB
-    windows; dialogs never observe authority. Run separately locks Entry/SoC.
+    Local writability to new and retained editors; dialogs never observe
+    authority. Run separately locks Entry/SoC.
     """
 
     def __init__(
@@ -154,7 +154,12 @@ class MainDialogRegistry:
         if name is DialogName.FAST_DRAG_DESIGNER:
             from .fast_drag_designer import FastDragDesigner
 
-            return FastDragDesigner(parent=self._parent)
+            dialog = FastDragDesigner(self._ctrl.arb_waveforms, parent=self._parent)
+            dialog.set_entry_storage(
+                self._ctrl.context_control.get_fast_drag_designs_path(),
+                writable=self._writable,
+            )
+            return dialog
 
         from zcu_tools.gui.session.ui.predictor_dialog import PredictorDialog
 
@@ -179,6 +184,7 @@ class MainDialogRegistry:
         from zcu_tools.gui.session.ui.soc_dialog import SocDialog
 
         self._writable = writable
+        self.refresh_fast_drag_storage()
         for name in tuple(self._dialog_names):
             dialog = self._dialog(name)
             if isinstance(
@@ -193,6 +199,19 @@ class MainDialogRegistry:
             ):
                 run_locked = self._running and name in _RUN_LOCKED_DIALOGS
                 dialog.set_read_only(read_only=not writable or run_locked)
+
+    def refresh_fast_drag_storage(self) -> None:
+        """Push the current entry's directory and local writability to its designer."""
+        dialog = self._dialog(DialogName.FAST_DRAG_DESIGNER)
+        if dialog is None:
+            return
+        from .fast_drag_designer import FastDragDesigner
+
+        if isinstance(dialog, FastDragDesigner):
+            dialog.set_entry_storage(
+                self._ctrl.context_control.get_fast_drag_designs_path(),
+                writable=self._writable,
+            )
 
     def set_running(self, *, running: bool) -> None:
         """Lock only Entry/SoC submissions during Run, retaining Local authority."""

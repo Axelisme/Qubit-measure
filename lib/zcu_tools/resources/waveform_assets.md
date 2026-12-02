@@ -84,7 +84,7 @@ Formula 寫入方法 `create_from_formula`／`update_formula` 完成寫入後返
 
 呼叫端用 [`sample_asset_waveform`](../analysis/fast_drag.py) 產生 raw 樣本。資產不帶公式，I 權重與 β 另存於[設計檔](fast_drag_design_file.py)。
 
-用 [`default_fast_drag_name` 與 `unique_fast_drag_name`](fast_drag_design_file.py) 依時長、載頻和已占用的 key 選名。若重名，從 `_2` 起找下一個未用的 key。GUI 用 `ArbWaveformPort.import_data` 註冊，notebook 呼叫 `ArbWaveformDatabase.import_data(overwrite=False)`。選名不預留 key。若寫入時 key 已被占用，回報衝突並保留原資產。註冊不讀取或修改 pulse。
+用 [`default_fast_drag_name` 與 `unique_fast_drag_name`](fast_drag_design_file.py) 依時長、載頻和已占用的 key 選名。若重名，從 `_2` 起找下一個未用的 key。GUI 用 `ArbWaveformPort.import_data` 註冊，notebook 呼叫 `ArbWaveformDatabase.import_data(overwrite=False)`。選名不預留 key。若寫入時 key 已被占用，寫入介面回報衝突並保留原資產。FAST-DRAG designer 收到衝突後改用下一個序號再寫。註冊不讀取或修改 pulse。
 
 ## 資產與 recipe 約束
 
