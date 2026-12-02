@@ -34,7 +34,7 @@ Overnight 與 overnight_mux 的工具只收 `--result`，用與自動寫入相�
 例如，Overnight 的 T1 與 T2 Echo 用實心點加擬合誤差棒。若另一個 workflow 同時畫每輪採用的脈衝增益，增益用空心點。
 這套畫法適用於 workflow 的逐輪趨勢圖，不套用於單輪的原始衰減資料、擬合曲線或 heatmap。
 
-2026-12-03，在規劃 CZ 週期重校 workflow 的逐輪趨勢圖時，使用者說：「其實我沒有很喜歡階梯線，我認為overnight應該用帶誤差散點圖比較好」。未另存討論快照。
+2026-12-03，在規劃 CZ 週期重校 workflow 的逐輪趨勢圖時，使用者說：「其實我沒有很喜歡階梯線，我認為overnight應該用帶誤差散點圖比較好」。出處見[討論快照](../../docs/discussions/2026-12-03-workflow-trend-errorbars.md)。
 
 ## 每點 sample 與重新匯出
 
