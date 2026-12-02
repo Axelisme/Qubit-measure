@@ -20,6 +20,7 @@ if TYPE_CHECKING:
 
 _FloatArray = NDArray[np.float64]
 _MAX_HARMONICS = 7
+_PARAMETER_BOUND_TOLERANCE = 1e-8
 _ONE_PHOTON_POWER_RATIO = 10 ** (-0.2 / 10)
 _WINDOW_NODES, _WINDOW_WEIGHTS = legendre.leggauss(32)
 
@@ -112,10 +113,16 @@ class DesignResult:
         bounded by ±duration_ns.
     score: Nonnegative weighted power relative to cosine carrier power at
         each order, using the request's original weights; not a leakage rate.
+    warning: Message advising the caller to check for unlisted strong
+        one-photon lines, or None. Present when |beta_ns| / duration_ns
+        reaches one (within 1e-8), or when there are at least two harmonics
+        and the highest harmonic has a maximum absolute I weight, including
+        ties. This diagnostic does not change the optimized shape or score.
     """
 
     shape: FastDragShape
     score: float
+    warning: str | None
 
 
 @dataclass(frozen=True)
@@ -151,10 +158,12 @@ class WaveformSamples:
 def design(request: DesignRequest) -> DesignResult:
     """Design a unit-I-area FAST-DRAG pulse for the supplied request.
 
-    Minimize the weighted window score from a cosine starting point, with
-    one-photon windows at least 0.2 dB below cosine at equal I area. The
-    fundamental is fixed by the required sum of one; all other weights are
-    in [-1, 1] and beta is in ±duration_ns.
+    Search the higher I weights and beta/duration_ns in [-1, 1], starting
+    at zero (cosine). The fundamental makes the I weights sum to one.
+    Limit each one-photon window power to 10**(-0.2/10) times the power
+    of an equal-I-area cosine (beta=0). For N=1, I stays cosine and only
+    beta varies. Return the optimized shape, weighted score and any warning
+    that the solution may shift energy outside the avoid list (see DesignResult).
 
     Recheck feasibility for SLSQP success and status 8; status 8 also
     requires first-order KKT stationarity and complementarity for the
@@ -216,7 +225,18 @@ def design(request: DesignRequest) -> DesignResult:
         float(parameters[-1]) * request.duration_ns,
     )
     score = score_weights @ window_powers(tuple(parameters)).values
-    return DesignResult(shape, float(score))
+    warning = _design_warning(shape.i_weights, float(parameters[-1]))
+    return DesignResult(shape, float(score), warning)
+
+
+def _design_warning(i_weights: tuple[float, ...], beta_fraction: float) -> str | None:
+    beta_at_bound = abs(beta_fraction) >= 1 - _PARAMETER_BOUND_TOLERANCE
+    highest_harmonic_dominates = len(i_weights) > 1 and abs(i_weights[-1]) == max(
+        map(abs, i_weights)
+    )
+    if beta_at_bound or highest_harmonic_dominates:
+        return "能量可能移到清單外，請列齊強一光子線"
+    return None
 
 
 def _accepted_parameters(
@@ -236,7 +256,7 @@ def _accepted_parameters(
         raise AnalysisFailed(f"{failure}: nonfinite parameters")
 
     box_slack = np.r_[1 + parameters, 1 - parameters]
-    if np.min(box_slack) < -1e-8:
+    if np.min(box_slack) < -_PARAMETER_BOUND_TOLERANCE:
         raise AnalysisFailed(f"{failure}: parameter bounds violated")
 
     spectral_slack = constraint_values(parameters)

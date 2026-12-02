@@ -189,6 +189,11 @@ class MainWindowToolbar:
         self._workflow_action = self._add_more_action(
             "Workflow tabs", "workflow", self._host.toggle_workflows
         )
+        self._add_more_action(
+            "FAST-DRAG designer…",
+            "fast_drag_designer",
+            lambda: self._host.open_dialog(DialogName.FAST_DRAG_DESIGNER),
+        )
         self._predictor_action = self._add_more_action(
             "Predictor…",
             "predictor",

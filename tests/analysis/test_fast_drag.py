@@ -107,6 +107,35 @@ def test_one_harmonic_changes_beta_but_preserves_cosine_i() -> None:
     assert samples.i == pytest.approx([0, 0.5, 1, 0.5, 0])
 
 
+@pytest.mark.parametrize("sign", [-1, 1])
+def test_design_warns_at_either_beta_bound(sign: int) -> None:
+    request = DesignRequest(80.0, 0.0, 1, (AvoidLine(sign * 6.25, 0.0, 1.0, 2),))
+
+    result = design(request)
+
+    assert result.shape.beta_ns == pytest.approx(sign * request.duration_ns)
+    assert result.warning
+
+
+def test_design_warns_when_the_highest_harmonic_dominates() -> None:
+    request = DesignRequest(80.0, 0.0, 2, (AvoidLine(-13.75, 0.0, 1.0, 1),))
+
+    result = design(request)
+
+    assert abs(result.shape.beta_ns) < request.duration_ns
+    c1, c2 = result.shape.i_weights
+    assert abs(c2) > abs(c1)
+    assert result.warning
+
+
+@pytest.mark.parametrize("n_harmonics", [1, 2])
+def test_design_does_not_warn_for_an_interior_cosine(n_harmonics: int) -> None:
+    result = design(DesignRequest(80.0, 0.0, n_harmonics, ()))
+
+    assert result.shape == FastDragShape((1.0,) + (0.0,) * (n_harmonics - 1), 0.0)
+    assert result.warning is None
+
+
 def test_one_photon_window_is_constrained_even_at_zero_weight() -> None:
     # The two-photon line alone favors negative beta. That would increase
     # the one-photon power on the opposite side of the carrier.

@@ -183,6 +183,24 @@ def status(window: QWidget) -> StatusObservation:
     return StatusObservation(message)
 
 
+def _shown_dialogs(snapshot: LiveWidgetSnapshot, window: QWidget) -> list[QDialog]:
+    return [
+        dialog
+        for dialog in snapshot.descendants(window, QDialog)
+        if snapshot.on_screen(dialog)
+    ]
+
+
+def find_dialog(window: QWidget, title: str) -> QDialog:
+    """Find the unique visible descendant dialog with the exact title."""
+    shown = _shown_dialogs(LiveWidgetSnapshot(), window)
+    return unique(
+        title,
+        [dialog for dialog in shown if dialog.windowTitle() == title],
+        [dialog.windowTitle() for dialog in shown],
+    )
+
+
 def dialogs(window: QWidget) -> tuple[DialogObservation, ...]:
     """List visible descendant dialogs and their visible, nonempty widget text."""
     snapshot = LiveWidgetSnapshot()
@@ -197,8 +215,7 @@ def dialogs(window: QWidget) -> tuple[DialogObservation, ...]:
             _dialog_frame_within_screen(dialog),
             _dialog_height_fraction(dialog),
         )
-        for dialog in snapshot.descendants(window, QDialog)
-        if snapshot.on_screen(dialog)
+        for dialog in _shown_dialogs(snapshot, window)
     )
 
 

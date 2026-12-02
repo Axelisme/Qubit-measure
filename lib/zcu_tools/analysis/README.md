@@ -1,6 +1,6 @@
 # `zcu_tools.analysis` 模塊重點文檔
 
-**Last updated:** 2026-12-02，FAST-DRAG 設計
+**Last updated:** 2026-12-02，FAST-DRAG β 聯合搜尋
 
 **讀者：** framework-dev。分析核心、純數值工具與前端 adapter 的分工速查。
 
@@ -34,9 +34,11 @@ Experiment 公開同一型別。Analyze 例外未被 recipe 攔截時，recipe �
 ## FAST-DRAG 設計
 
 [`fast_drag`](fast_drag.py) 依 ADR-0072 擁有求解、數值診斷與共用 renderer，不讀寫檔案，也不依賴 Qt。
-以時長、載頻、1–7 個諧波及避開窗建立 `DesignRequest`，交給 `design` 求 I 權重與 β。
-載頻設為 0 時，避開窗填帶正負號的頻率偏移。一光子窗的平均功率比同 I 面積的 cosine 至少低 0.2 dB。
-求解未通過驗收時拋出 `AnalysisFailed` 並附原因，不回退成 cosine。
+以時長、載頻、1–7 個諧波及避開窗建立 `DesignRequest`。
+`design` 聯合搜尋 I 權重與 β，β 的絕對值不超過時長。N = 1 時，I 維持 cosine，只搜尋 β。
+載頻設為 0 時，避開窗填帶正負號的頻率偏移。一光子窗的功率上限是同 I 面積、β = 0 的 cosine 窗功率乘以 10^(−0.2/10)。
+當 β 達搜尋邊界，或 N ≥ 2 且最高階權重的絕對值最大時，`DesignResult.warning` 提醒能量可能移到避開清單外。
+求解未通過驗收時拋出帶原因的 `AnalysisFailed`，不回退成 cosine。
 
 `sample_waveform` 回傳峰值正規化的取樣。`evaluate` 回傳評分及依輸入順序排列的各窗 dBc，
 `spectrum` 則回傳指定 RF 座標的 dBc。dBc 以該波形同階的載頻功率為參考。

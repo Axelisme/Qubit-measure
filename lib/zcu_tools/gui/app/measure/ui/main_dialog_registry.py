@@ -18,7 +18,7 @@ if TYPE_CHECKING:
     from zcu_tools.gui.widgets import DialogPresenter
 
 
-_PERSISTENT_DIALOGS: frozenset[DialogName] = frozenset({DialogName.PREDICTOR})
+_PERSISTENT_DIALOGS = frozenset({DialogName.PREDICTOR, DialogName.FAST_DRAG_DESIGNER})
 _RUN_LOCKED_DIALOGS: frozenset[DialogName] = frozenset(
     {DialogName.ENTRY, DialogName.SOC}
 )
@@ -118,20 +118,8 @@ class MainDialogRegistry:
             )
             dialog.set_read_only(read_only=not writable)
             return dialog
-        if name is DialogName.PREDICTOR:
-            from zcu_tools.gui.session.ui.predictor_dialog import PredictorDialog
-
-            dialog = PredictorDialog(
-                self._ctrl.predictor_control,
-                parent=self._parent,
-                device=self._ctrl.device_control,
-                parameter_provider=lambda: self._ctrl.context_control.read_context(
-                    point=self._ctrl.context_control.current_point_label()
-                ),
-                persistent_on_close=True,
-            )
-            dialog.enable_parameter_cache()
-            return dialog
+        if name in _PERSISTENT_DIALOGS:
+            return self._build_persistent_dialog(name)
         if name is DialogName.INSPECT:
             from zcu_tools.gui.session.ui.inspect_dialog import InspectDialog
 
@@ -161,6 +149,26 @@ class MainDialogRegistry:
             dialog.set_read_only(read_only=not writable)
             return dialog
         raise ValueError(f"Unknown DialogName: {name!r}")  # pragma: no cover
+
+    def _build_persistent_dialog(self, name: DialogName) -> QDialog:
+        if name is DialogName.FAST_DRAG_DESIGNER:
+            from .fast_drag_designer import FastDragDesigner
+
+            return FastDragDesigner(parent=self._parent)
+
+        from zcu_tools.gui.session.ui.predictor_dialog import PredictorDialog
+
+        dialog = PredictorDialog(
+            self._ctrl.predictor_control,
+            parent=self._parent,
+            device=self._ctrl.device_control,
+            parameter_provider=lambda: self._ctrl.context_control.read_context(
+                point=self._ctrl.context_control.current_point_label()
+            ),
+            persistent_on_close=True,
+        )
+        dialog.enable_parameter_cache()
+        return dialog
 
     def set_writable(self, *, writable: bool) -> None:
         """Push Local authority to all editors, preserving their Run policy."""

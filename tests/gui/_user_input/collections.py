@@ -1,10 +1,11 @@
 """Observe and drive visible table/tree viewports without model mutation."""
 
-from PyQt6.QtCore import QEvent, QPoint, QPointF, QRect, Qt
+from PyQt6.QtCore import QEvent, QModelIndex, QPoint, QPointF, QRect, Qt
 from PyQt6.QtGui import QMouseEvent
 from PyQt6.QtWidgets import (
     QApplication,
     QLineEdit,
+    QTableView,
     QTableWidget,
     QTableWidgetItem,
     QTreeWidget,
@@ -12,7 +13,7 @@ from PyQt6.QtWidgets import (
 )
 
 from .._observations import TableRowObservation
-from .input import key_click, mouse_click, type_text
+from .input import key_click, mouse_click, mouse_double_click, type_text
 from .selection import LiveWidgetSnapshot, can_interact, unique
 
 
@@ -67,35 +68,60 @@ def visible_tree_items(
     return rows
 
 
-def table_rows(table: QTableWidget) -> tuple[TableRowObservation, ...]:
+def _cell_caption(index: QModelIndex, role: Qt.ItemDataRole) -> str:
+    value = index.data(role)
+    return "" if value is None else str(value)
+
+
+def table_rows(table: QTableView) -> tuple[TableRowObservation, ...]:
     """Read rows intersecting the already-visible table viewport."""
     viewport = table.viewport()
-    assert viewport is not None
+    model = table.model()
+    selection = table.selectionModel()
+    assert viewport is not None and model is not None and selection is not None
+    region = viewport.visibleRegion()
     rows = []
-    for row in range(table.rowCount()):
-        items = [table.item(row, col) for col in range(table.columnCount())]
-        visible = [
-            item is not None
-            and viewport.visibleRegion().intersects(table.visualItemRect(item))
-            for item in items
-        ]
-        if any(visible):
+    for row in range(model.rowCount()):
+        cells = [model.index(row, col) for col in range(model.columnCount())]
+        shown = [cell for cell in cells if region.intersects(table.visualRect(cell))]
+        if shown:
             rows.append(
                 TableRowObservation(
                     columns=tuple(
-                        item.text() if item is not None and shown else ""
-                        for item, shown in zip(items, visible, strict=True)
+                        _cell_caption(cell, Qt.ItemDataRole.DisplayRole)
+                        if cell in shown
+                        else ""
+                        for cell in cells
                     ),
                     tooltips=tuple(
-                        item.toolTip() if item is not None and shown else ""
-                        for item, shown in zip(items, visible, strict=True)
+                        _cell_caption(cell, Qt.ItemDataRole.ToolTipRole)
+                        if cell in shown
+                        else ""
+                        for cell in cells
                     ),
-                    selected=any(
-                        item is not None and item.isSelected() for item in items
-                    ),
+                    selected=any(selection.isSelected(cell) for cell in cells),
                 )
             )
     return tuple(rows)
+
+
+def click_table_cell(
+    table: QTableView, row: int, column: int, *, double_click: bool = False
+) -> None:
+    """Deliver a mouse click to a fully visible cell of an interactable table."""
+    if not can_interact(table):
+        return
+    model = table.model()
+    viewport = table.viewport()
+    assert model is not None and viewport is not None
+    index = model.index(row, column)
+    if not index.isValid():
+        raise IndexError((row, column))
+    rect = table.visualRect(index)
+    if not rect.isEmpty() and viewport.visibleRegion().contains(rect):
+        click = mouse_double_click if double_click else mouse_click
+        click(viewport, rect.center())
+    QApplication.processEvents()
 
 
 def select_table_row(

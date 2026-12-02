@@ -1262,6 +1262,7 @@ class MainWindow(QMainWindow):
             DialogName.INSPECT,
             DialogName.DEVICE,
             DialogName.ARB_WAVEFORM,
+            DialogName.FAST_DRAG_DESIGNER,
         ):
             return
         self._dialog_registry.set_running(

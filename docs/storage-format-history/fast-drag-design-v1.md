@@ -27,7 +27,7 @@
 
 - `duration_ns` 是波形時長，必須大於零。`design_carrier_mhz` 不得小於零。載頻為零時，`freq_mhz` 代表相對偏移，可以是負數。
 - `avoid` 依原順序保存避開線，可以是空陣列。`half_width_mhz` 與無因次相對 `weight` 不得小於零。`photons` 只能是整數 1 或 2。
-- `i_weights` 依諧波順序保存一至七個無因次 I 權重，從基頻開始。`beta_ns` 是 Q 的帶符號微分係數。所有數字都必須有限。
+- `i_weights` 依諧波順序保存一至七個無因次 I 權重，從基頻開始。`beta_ns` 是 Q 的帶符號微分係數，單位 ns。所有數字都必須有限。載入時還原這些係數；重新設計時再一起求 I 權重與 β。設計警示不入檔，JSON 欄位與版本不變。
 - `source.created_at` 由 caller 提供，使用含 `Z` 或 `±HH:MM` 時區的延伸 ISO 8601 時間。讀寫保留原文，不補時間。
 
 欄位全部必填，不接受額外欄位。Reader 只接受整數 `version: 1`，遇到未知版本或欄位錯誤會指名欄位，不改檔。v1 是第一版，沒有舊檔需要遷移。讀寫入口見 [resources codec](../../lib/zcu_tools/resources/fast_drag_design_file.py)。

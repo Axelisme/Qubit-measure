@@ -290,14 +290,28 @@ class ComponentDriver:
                     matches.append((listing, item))
         return unique(text, matches, [i.text() for _, i in matches])
 
-    def table_rows(self, *, object_name: str) -> tuple[TableRowObservation, ...]:
-        """Observe rows intersecting the named QTableWidget viewport."""
+    def _table_view(self, object_name: str) -> QTableView:
         table = self._find(None, object_name)
-        if not isinstance(table, QTableWidget):
-            raise TypeError(f"{object_name!r} is not a QTableWidget")
-        if not on_screen(table):
-            return ()
-        return collections.table_rows(table)
+        if not isinstance(table, QTableView):
+            raise TypeError(f"{object_name!r} is not a QTableView")
+        return table
+
+    def table_rows(self, *, object_name: str) -> tuple[TableRowObservation, ...]:
+        """Observe rows intersecting the named QTableView viewport."""
+        table = self._table_view(object_name)
+        return collections.table_rows(table) if on_screen(table) else ()
+
+    def click_table_cell(
+        self, row: int, column: int, *, object_name: str, double_click: bool = False
+    ) -> None:
+        """Click a visible table cell at zero-based row and column without scrolling.
+
+        Out-of-range indices raise IndexError; clipped and unavailable cells
+        are not driven. Double click sends the native edit gesture.
+        """
+        collections.click_table_cell(
+            self._table_view(object_name), row, column, double_click=double_click
+        )
 
     def select_table_row(
         self, text: str, *, object_name: str, double_click: bool = False
@@ -763,14 +777,14 @@ class ComponentDriver:
                 key_click(widget, Qt.Key.Key_Return)
         QApplication.processEvents()
 
-    def type_text(self, value: str) -> None:
-        """Type into the current visible, enabled keyboard focus without moving it."""
-        widget = self._window.focusWidget()
-        if widget is None:
-            raise LookupError("No focused input")
-        if can_interact(widget):
-            type_text(widget, value)
-        QApplication.processEvents()
+    def type_text(self, value: str, *, object_name: str | None = None) -> None:
+        """Type into focus or start at a named control, following any new editor.
+
+        A table may move keyboard focus to a cell editor on the first key.
+        Unavailable inputs receive no keys. This never moves focus directly.
+        """
+        start = None if object_name is None else self._find(None, object_name)
+        input.type_focused_text(self._window, value, start=start)
 
     def press_key(
         self,
@@ -906,6 +920,10 @@ class ComponentDriver:
         """Read the one visible status bar's message or selectable direct labels."""
 
         return observing.status(self._window)
+
+    def dialog(self, title: str) -> "ComponentDriver":
+        """Scope input and observations to the unique visible dialog titled title."""
+        return ComponentDriver(observing.find_dialog(self._window, title))
 
     def dialogs(self) -> tuple[DialogObservation, ...]:
         """List visible descendant dialogs and their visible, nonempty widget text."""
