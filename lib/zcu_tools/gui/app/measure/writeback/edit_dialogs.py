@@ -26,6 +26,7 @@ from zcu_tools.gui.widgets import error_colour, secondary_colour
 from zcu_tools.gui.widgets.form import FormEditor
 from zcu_tools.gui.widgets.selectable_text import make_label_selectable
 
+from ._presentation import display_unit
 from .foregrounds import ThemedForegrounds
 from .items import ModuleWriteback, ParameterWriteback
 
@@ -473,6 +474,7 @@ class _ValueDialog(_EditDialog):
         self.resize(520, self.sizeHint().height())
         self._item = item
         self._unit = values.unit
+        unit = display_unit(values.unit)
         self._save = save
         layout = QVBoxLayout(self)
         layout.setSpacing(10)
@@ -483,8 +485,8 @@ class _ValueDialog(_EditDialog):
         form = QFormLayout()
         form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
         current = "—" if values.current is None else str(values.current)
-        if values.current is not None and values.unit:
-            current += f" {values.unit}"
+        if values.current is not None and unit:
+            current += f" {unit}"
         current_label = self.context_label(current)
         current_label.setObjectName("writebackCurrentReadonly")
         self.foregrounds.set(current_label, secondary_colour)
@@ -493,13 +495,13 @@ class _ValueDialog(_EditDialog):
         self._value.setObjectName("writebackValue")
         proposal = QHBoxLayout()
         proposal.addWidget(self._value, stretch=1)
-        if values.unit:
-            proposal.addWidget(QLabel(values.unit))
+        if unit:
+            proposal.addWidget(QLabel(unit))
         form.addRow("Proposed", proposal)
         if item.stderr is not None:
             stderr = format(item.stderr, ".6g")
-            if values.unit:
-                stderr += f" {values.unit}"
+            if unit:
+                stderr += f" {unit}"
             stderr_label = self.context_label(f"± {stderr} (fit stderr)")
             self.foregrounds.set(stderr_label, secondary_colour)
             form.addRow("", stderr_label)
