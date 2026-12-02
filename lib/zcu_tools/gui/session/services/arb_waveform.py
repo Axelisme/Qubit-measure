@@ -6,8 +6,6 @@ from pathlib import Path
 from tempfile import gettempdir
 from typing import TYPE_CHECKING
 
-from numpy.typing import ArrayLike
-
 from zcu_tools.gui.expected_error import FailedPreconditionError
 from zcu_tools.gui.session.arb_waveform import (
     ArbWaveformPreviewResult,
@@ -84,25 +82,6 @@ class ArbWaveformService:
         repository.create_from_formula(data_key, recipe, overwrite=overwrite)
         self._state.version.bump(ARB_WAVEFORMS_VERSION_KEY)
         return "overwritten" if existed else "created"
-
-    def import_data(
-        self,
-        data_key: str,
-        *,
-        idata: ArrayLike,
-        qdata: ArrayLike | None,
-        time: ArrayLike,
-    ) -> ArbWaveformInfo:
-        """Save raw I/Q and time (µs) without replacing an existing key.
-
-        See ArbWaveformPort.import_data for input and error semantics.
-        Bump the waveform version only after the repository returns metadata.
-        """
-        info = ArbWaveformDatabase(self.root_path()).import_data(
-            data_key, idata=idata, qdata=qdata, time=time, overwrite=False
-        )
-        self._state.version.bump(ARB_WAVEFORMS_VERSION_KEY)
-        return info
 
     def delete(self, data_key: str) -> None:
         ArbWaveformDatabase(self.root_path()).delete(data_key)

@@ -1,6 +1,6 @@
 # `waveform_assets` 參考
 
-**Last updated:** 2026-12-02，FAST-DRAG raw 資產
+**Last updated:** 2026-12-02，Formula recipe 渲染密度
 
 **讀者：** framework-dev。Arb 波形資產的格式、方法與 recipe 約束。
 
@@ -28,6 +28,7 @@ repository.create_from_formula(
     {
         "segments": [{"duration": 1.0, "formula": "sin(2*pi*t)"}],
         "normalize": "peak",
+        "render_samples_per_us": 2500,
     },
     overwrite=False,
 )
@@ -80,11 +81,11 @@ Formula 寫入方法 `create_from_formula`／`update_formula` 完成寫入後返
 
 **Preview helper**：`prepare_preview_series(data, normalize: bool) -> ArbWaveformPreview` 是純 numpy domain 函式，統一計算 peak-normalize（可選）+ I/Q/Abs 三條 series。GUI dialog 與 agent PNG service 共用此 helper，而非各自重寫 normalization 算式。
 
-## FAST-DRAG raw 資產
+## FAST-DRAG 公式資產
 
-呼叫端用 [`sample_asset_waveform`](../analysis/fast_drag.py) 產生 raw 樣本。資產不帶公式，I 權重與 β 另存於[設計檔](fast_drag_design_file.py)。
+GUI 與 notebook 共用 [`fast_drag_formula_recipe`](waveform_assets.py)，以時長、I 權重與 β 產生一段公式。Recipe 設為峰值正規化、每 µs 10000 點。NPZ 同時保存公式與渲染後的樣本。Program 仍以線性內插將樣本重採樣到 generator 格點，不在播放時求值公式。較密的樣本減少內插對遠處一光子窗功率的影響，不改其他 recipe 的預設密度。
 
-用 [`default_fast_drag_name` 與 `unique_fast_drag_name`](fast_drag_design_file.py) 依時長、載頻和已占用的 key 選名。若重名，從 `_2` 起找下一個未用的 key。GUI 用 `ArbWaveformPort.import_data` 註冊，notebook 呼叫 `ArbWaveformDatabase.import_data(overwrite=False)`。選名不預留 key。若寫入時 key 已被占用，寫入介面回報衝突並保留原資產。FAST-DRAG designer 收到衝突後改用下一個序號再寫。註冊不讀取或修改 pulse。
+[`default_fast_drag_name`](fast_drag_design_file.py) 依時長與載頻產生預設 key。GUI 用 `ArbWaveformPort.set_formula(overwrite=False)` 寫入，notebook 用 `ArbWaveformDatabase.create_from_formula(overwrite=False)`。兩者都用 `register_fast_drag_asset` 選名。若重名，包括選名後才被占用，從 `_2` 起找下一個未用的 key。註冊不讀取或修改 pulse。另存的[設計檔](fast_drag_design_file.py)保留載頻、避開窗與係數，供設計器還原。
 
 ## 資產與 recipe 約束
 
@@ -96,13 +97,20 @@ Data key 符合 `^[A-Za-z][A-Za-z0-9_]*$`，單一檔案為 `<data_key>.npz`。`
 匯入 raw `.npz` 的 time 軸可不等距，但必須從 0 開始並嚴格遞增。
 `inspect` 即時計算衍生摘要，不另存 duration、sample count 或 `peak_abs`。
 
-Formula recipe 只保存 `segments` 與 `normalize`。每段有正的 `duration` 和非空的
-`formula`；解析時去除前後空白，保存時保留原字串。每段一條 SymPy-compatible expression，
+Formula recipe 必須有 `segments` 與 `normalize`，可以另加 `render_samples_per_us`。
+其餘欄位一律拒絕。每段有正的 `duration` 和非空的 `formula`；解析時去除前後空白，
+保存時保留原字串。每段一條 SymPy-compatible expression，
 實數輸出進 I，複數輸出分配到 I/Q。`t` 是段內時間，`T` 是全長時間，單位都是 us。
 總長是各段 duration 的和，增刪段不會重新分配其他段的長度。除最後一段含終點外，
 每段使用半開區間，內部交界點交給下一段。條件式 `Piecewise` 不屬於支援的 v1 expression。
 
-渲染以 `round(total_duration * 1000) + 1` 個點覆蓋完整時間軸；超過樣本上限會拒絕。
+`render_samples_per_us` 是每 µs 的樣本數，必須是有限正數，不接受布林值或字串。
+省略時以每 µs 1000 點渲染，序列化也不補寫欄位。渲染以
+`round(總時長 µs × 密度) + 1` 個點覆蓋完整時間軸，含起點與終點。
+密度無效或樣本數超過 1,000,001 時，recipe 錯誤的 `data.path` 為 `render_samples_per_us`。
+資產建立、`validate_formula` 產生的預覽樣本與 `update_formula` 重算都使用 recipe 的密度。
+舊版 recipe reader 會拒絕含新欄位的資產，見[格式史](../../../docs/storage-format-history/arb-formula-render-density.md)。
+
 `normalize` 必填，只接受 `none`、`peak`。`none` 對超出單位幅度的輸出 fast-fail；
 `peak` 以全長 `max(hypot(I, Q))` 同時縮放 I/Q，正 peak 即使小於 1 也放大至 1，
 零波形保持零。播放讀取保存的 arrays，不依 recipe 在播放時重新渲染。

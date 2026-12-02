@@ -33,7 +33,6 @@ from zcu_tools.analysis.fast_drag import (
     FastDragShape,
     design,
     render,
-    sample_asset_waveform,
 )
 from zcu_tools.gui.expected_error import FailedPreconditionError
 from zcu_tools.gui.lifetime import LifetimeScope
@@ -47,7 +46,10 @@ from zcu_tools.resources.fast_drag_design_file import (
     save_fast_drag_design_file,
     unique_fast_drag_name,
 )
-from zcu_tools.resources.waveform_assets import ArbWaveformError
+from zcu_tools.resources.waveform_assets import (
+    fast_drag_formula_recipe,
+    register_fast_drag_asset,
+)
 
 from .fast_drag_avoid_table import MAX_FREQUENCY_MHZ, AvoidTable
 
@@ -237,23 +239,19 @@ class FastDragDesigner(QDialog):
             return
         try:
             request = self._request()
-            samples = sample_asset_waveform(request.duration_ns, self._shape())
-            occupied = set(self._arb_waveforms.list_data_keys())
-            while True:
-                name = unique_fast_drag_name(base_name.strip(), occupied)
-                try:
-                    self._arb_waveforms.import_data(
-                        name,
-                        idata=samples.idata,
-                        qdata=samples.qdata,
-                        time=samples.time,
-                    )
-                except ArbWaveformError as exc:
-                    if exc.reason != "data_key_exists":
-                        raise
-                    occupied.add(name)
-                else:
-                    break
+            shape = self._shape()
+            recipe = fast_drag_formula_recipe(
+                duration_ns=request.duration_ns,
+                i_weights=shape.i_weights,
+                beta_ns=shape.beta_ns,
+            )
+            name = register_fast_drag_asset(
+                base_name.strip(),
+                self._arb_waveforms.list_data_keys(),
+                create=lambda key: self._arb_waveforms.set_formula(
+                    key, recipe, overwrite=False
+                ),
+            )
         except (ValueError, ArithmeticError, OSError, FailedPreconditionError) as exc:
             if not self._scope.closed:
                 self._status.showMessage(str(exc))

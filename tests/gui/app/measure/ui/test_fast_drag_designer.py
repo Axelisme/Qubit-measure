@@ -299,12 +299,13 @@ def test_design_warns_when_beta_reaches_the_bound(
     ) == pytest.approx(-80.0)
 
 
-def test_register_waveform_creates_raw_asset_without_replacing_it(
+def test_register_waveform_creates_formula_asset_without_replacing_it(
     make_measure_window: Callable[[], MainWindow],
     designer_session: tuple[BaseEventBus, ContextService, ArbWaveformService],
     example_entry: ResultEntry,
     tmp_path: Path,
     designer_authority: ControlIdentity,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _, context, assets = designer_session
     designer = _open(ComponentDriver(make_measure_window()))
@@ -328,7 +329,10 @@ def test_register_waveform_creates_raw_asset_without_replacing_it(
     _accept_waveform_name(designer, stem, tmp_path / "04-name.png")
     assert stem in designer.status().text
     waveform = assets.load_data(stem)
-    assert waveform.recipe is None
+    recipe = waveform.recipe
+    assert recipe is not None
+    assert recipe.render_samples_per_us == 10_000
+    assert recipe.segments[0].formula
     designer.screenshot(tmp_path / "04-registered.png")
 
     designer.enter_text("β (ns)", "-7")
@@ -339,11 +343,26 @@ def test_register_waveform_creates_raw_asset_without_replacing_it(
     assert (assets.load_data(f"{stem}_2").qdata != waveform.qdata).any()
     designer.screenshot(tmp_path / "04-registered-again.png")
 
-    _accept_waveform_name(
-        designer, stem, tmp_path / "04-custom-name.png", new_name="custom_drag"
+    list_data_keys = assets.list_data_keys
+    repository = ArbWaveformDatabase(assets.root_path())
+
+    def list_with_late_asset() -> list[str]:
+        keys = list_data_keys()
+        repository.create_from_formula("custom_drag", recipe, overwrite=False)
+        return keys
+
+    # The port has no hook between the designer's listing and write. Publish as
+    # another writer after the returned snapshot, leaving the real writer active.
+    with monkeypatch.context() as publication:
+        publication.setattr(assets, "list_data_keys", list_with_late_asset)
+        _accept_waveform_name(
+            designer, stem, tmp_path / "04-custom-name.png", new_name="custom_drag"
+        )
+    assert "custom_drag_2" in designer.status().text
+    assert assets.load_data("custom_drag").recipe == recipe
+    assert (
+        assets.load_data("custom_drag_2").recipe == assets.load_data(f"{stem}_2").recipe
     )
-    assert "custom_drag" in designer.status().text
-    assert assets.load_data("custom_drag").recipe is None
     designer.screenshot(tmp_path / "04-registered-custom.png")
 
 

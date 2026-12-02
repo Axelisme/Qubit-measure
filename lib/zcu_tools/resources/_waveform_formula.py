@@ -6,6 +6,7 @@ import ast
 import json
 import math
 from dataclasses import dataclass
+from numbers import Real
 from typing import Literal
 
 import numpy as np
@@ -93,11 +94,39 @@ class FormulaSegment:
 
 @dataclass(frozen=True)
 class FormulaRecipe:
+    """Ordered formula segments and the settings used to render them.
+
+    segments defines consecutive durations in microseconds and expressions.
+    normalize is "none" to keep the evaluated amplitudes or "peak" to scale
+    the peak magnitude to one. render_samples_per_us is a finite positive
+    density, or None to use 1000 samples per microsecond and omit the field
+    from JSON.
+
+    Direct construction raises ArbWaveformError if a supplied density is
+    boolean, is not a real number, or cannot convert to a finite positive
+    float. It also raises if the render grid exceeds MAX_ARB_WAVEFORM_SAMPLES
+    or overflows during calculation. Both errors have reason "invalid_recipe"
+    and data["path"] == "render_samples_per_us". The grid error also carries
+    the limit in data["max_sample_count"].
+    """
+
     segments: tuple[FormulaSegment, ...]
     normalize: NormalizeMode
+    render_samples_per_us: float | None = None
+
+    def __post_init__(self) -> None:
+        if self.render_samples_per_us is not None:
+            density = _parse_render_density(self.render_samples_per_us)
+            object.__setattr__(self, "render_samples_per_us", density)
+        _render_grid(self)
 
     @classmethod
     def from_raw(cls, raw: object) -> FormulaRecipe:
+        """Decode a recipe dict or return the supplied recipe.
+
+        Reject invalid fields or a render above the sample limit with
+        ArbWaveformError (invalid_recipe).
+        """
         if isinstance(raw, FormulaRecipe):
             return raw
         if not isinstance(raw, dict):
@@ -106,7 +135,7 @@ class FormulaRecipe:
                 reason="invalid_recipe",
                 data={"path": ""},
             )
-        extra = set(raw) - {"segments", "normalize"}
+        extra = set(raw) - {"segments", "normalize", "render_samples_per_us"}
         if extra:
             raise ArbWaveformError(
                 f"recipe has unsupported key(s): {sorted(extra)}",
@@ -145,16 +174,21 @@ class FormulaRecipe:
                 reason="invalid_recipe",
                 data={"path": "normalize"},
             )
+        density = raw.get("render_samples_per_us")
+        if density is None and "render_samples_per_us" in raw:
+            raise _invalid_render_density()
         return cls(
             segments=tuple(
                 FormulaSegment.from_raw(item, index=index)
                 for index, item in enumerate(segments_raw)
             ),
             normalize=normalize,
+            render_samples_per_us=density,
         )
 
     @classmethod
     def from_json(cls, text: str) -> FormulaRecipe:
+        """Decode recipe JSON or raise ArbWaveformError (invalid_recipe_json)."""
         try:
             raw = json.loads(text)
         except json.JSONDecodeError as exc:
@@ -173,35 +207,83 @@ class FormulaRecipe:
             raise
 
     def to_dict(self) -> dict[str, object]:
-        return {
+        """Return the recipe fields, omitting the density when it is unset."""
+        data: dict[str, object] = {
             "segments": [segment.to_dict() for segment in self.segments],
             "normalize": self.normalize,
         }
+        if self.render_samples_per_us is not None:
+            data["render_samples_per_us"] = self.render_samples_per_us
+        return data
 
     def to_json(self) -> str:
+        """Serialize the recipe as compact JSON, omitting any unset density."""
         return json.dumps(self.to_dict(), ensure_ascii=False, separators=(",", ":"))
 
 
+def _parse_render_density(value: object) -> float:
+    if not isinstance(value, bool) and isinstance(value, Real):
+        try:
+            density = float(value)
+        except OverflowError:
+            pass
+        else:
+            if math.isfinite(density) and density > 0:
+                return density
+    raise _invalid_render_density()
+
+
+def _invalid_render_density() -> ArbWaveformError:
+    return ArbWaveformError(
+        "render_samples_per_us must be a finite positive number",
+        reason="invalid_recipe",
+        data={"path": "render_samples_per_us"},
+    )
+
+
+def _render_grid(recipe: FormulaRecipe) -> tuple[float, int]:
+    """Return total duration and sample count, enforcing the render limit."""
+    density = (
+        ARB_WAVEFORM_RENDER_SAMPLES_PER_US
+        if recipe.render_samples_per_us is None
+        else recipe.render_samples_per_us
+    )
+    try:
+        duration = math.fsum(segment.duration for segment in recipe.segments)
+        sample_count = round(duration * density) + 1
+    except OverflowError as exc:
+        raise _render_limit_error() from exc
+    if sample_count > MAX_ARB_WAVEFORM_SAMPLES:
+        raise _render_limit_error()
+    return duration, sample_count
+
+
+def _render_limit_error() -> ArbWaveformError:
+    return ArbWaveformError(
+        f"formula render exceeds {MAX_ARB_WAVEFORM_SAMPLES:,} samples; "
+        "reduce render_samples_per_us or the total duration",
+        reason="invalid_recipe",
+        data={
+            "path": "render_samples_per_us",
+            "max_sample_count": MAX_ARB_WAVEFORM_SAMPLES,
+        },
+    )
+
+
 def render_formula_recipe(recipe: FormulaRecipe | dict[str, object]) -> ArbWaveformData:
+    """Render a recipe or recipe dict to equally spaced I/Q reference samples.
+
+    The sample count is round(total duration in µs × render density) + 1,
+    including both endpoints. Use 1000 samples/µs when the density is unset.
+    Raise ArbWaveformError for invalid recipes or unrenderable samples.
+    """
     parsed = FormulaRecipe.from_raw(recipe)
-    total_duration = math.fsum(segment.duration for segment in parsed.segments)
-    sample_count = round(total_duration * ARB_WAVEFORM_RENDER_SAMPLES_PER_US) + 1
+    total_duration, sample_count = _render_grid(parsed)
     if sample_count < 2:
         raise ArbWaveformError(
             "formula duration is too short for the internal render resolution",
             reason="sample_count_too_small",
             data={"sample_count": sample_count, "total_duration": total_duration},
-        )
-    if sample_count > MAX_ARB_WAVEFORM_SAMPLES:
-        raise ArbWaveformError(
-            f"formula render would produce {sample_count} samples, exceeding "
-            f"{MAX_ARB_WAVEFORM_SAMPLES}",
-            reason="sample_count_too_large",
-            data={
-                "sample_count": sample_count,
-                "max_sample_count": MAX_ARB_WAVEFORM_SAMPLES,
-                "total_duration": total_duration,
-            },
         )
 
     time = np.linspace(0.0, total_duration, sample_count, dtype=np.float64)
