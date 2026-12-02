@@ -1,14 +1,27 @@
 """Starting values for singleshot/ac_stark; sources are captured at Open/Reset."""
 
-from zcu_tools.cfg_model import Expr, Hidden, Range, Template
+from zcu_tools.cfg_model import Expr, Hidden, PulseSpec, Range, Template
 from zcu_tools.gui.form_adapter import Form, FormContext
+from zcu_tools.resources.context.library import library_key_kind
 
 from zcu_lab.v2.singleshot.ac_stark.core import AcStarkCfg
 from zcu_lab.v2.support.measure.ctx_helpers import source, t1_initial_time
 
 
 def make_form(ctx: FormContext) -> Form[AcStarkCfg]:
-    """Build starting values and shape from the captured source availability."""
+    """Build starting values from the fixed capture; source faults propagate."""
+    x180 = "$qubit.module.x180"
+    mixer_seed: Expr | None = Expr(f"{x180}.mixer_freq")
+    # Choose the seed from the fixed capture (ADR-0073) without expanding the pulse.
+    parameters = ctx.parameters
+    if parameters is not None and parameters.has_library_key(x180):
+        key = parameters.library_key(x180)
+        if library_key_kind(key) == "module":
+            pulse = parameters.library.module_spec(key)
+            # A stored null is valid directly, not as a numeric expression.
+            if isinstance(pulse, PulseSpec) and pulse.mixer_freq is None:
+                mixer_seed = None
+
     return Form(
         AcStarkCfg,
         tree={
@@ -32,7 +45,7 @@ def make_form(ctx: FormContext) -> Form[AcStarkCfg]:
                     # Run supplies the qubit frequency scan.
                     "freq": Hidden(0.0),
                     "waveform.length": Expr("$qubit.module.x180.waveform.length"),
-                    "mixer_freq": Expr("$qubit.module.x180.mixer_freq"),
+                    "mixer_freq": mixer_seed,
                     "pre_delay": Expr("1.0 / $resonator.kappa"),
                     "post_delay": Expr("0.5 / $resonator.kappa"),
                 },
