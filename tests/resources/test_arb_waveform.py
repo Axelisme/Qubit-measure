@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import errno
 import json
 import os
 from copy import deepcopy
@@ -132,6 +133,113 @@ def test_import_data_does_not_replace_a_late_asset(
 
     assert failure.value.reason == "data_key_exists"
     np.testing.assert_array_equal(repository.load(competing_key).idata, [0.0, 0.4])
+
+
+def test_import_file_does_not_replace_a_late_asset(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repository = ArbWaveformDatabase(tmp_path / "destination")
+    sources = ArbWaveformDatabase(tmp_path / "sources")
+    sources.save("source", idata=[0.0, 0.8], time=[0.0, 1.0])
+    _save_zero_q_asset(sources, "competing")
+    competing_bytes = sources.path_for("competing").read_bytes()
+    write_npz = waveform_assets.write_npz
+
+    def write_after_competing_asset(
+        path: Path, data: ArbWaveformData, *, replace: bool = True
+    ) -> None:
+        with path.open("xb") as competing:
+            competing.write(competing_bytes)
+        write_npz(path, data, replace=replace)
+
+    # The public import cannot pause between its initial check and publication.
+    monkeypatch.setattr(waveform_assets, "write_npz", write_after_competing_asset)
+    with pytest.raises(ArbWaveformError, match="already exists") as failure:
+        repository.import_file("pulse", sources.path_for("source"))
+
+    assert failure.value.reason == "data_key_exists"
+    assert repository.path_for("pulse").read_bytes() == competing_bytes
+
+
+def test_import_file_propagates_file_exists_for_obstructed_asset_root(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "destination"
+    repository = ArbWaveformDatabase(root)
+    source = tmp_path / "source.npz"
+    np.savez(source, idata=[0.0, 0.8], qdata=[0.0, 0.0], time=[0.0, 1.0])
+    blocker = b"not a directory"
+    write_npz = waveform_assets.write_npz
+
+    def write_after_root_is_obstructed(
+        path: Path, data: ArbWaveformData, *, replace: bool = True
+    ) -> None:
+        root.rmdir()
+        root.write_bytes(blocker)
+        write_npz(path, data, replace=replace)
+
+    # Schedule a directory obstruction after preflight, then run the real writer.
+    monkeypatch.setattr(waveform_assets, "write_npz", write_after_root_is_obstructed)
+    with pytest.raises(FileExistsError) as failure:
+        repository.import_file("pulse", source)
+
+    assert failure.value.errno == errno.EEXIST
+    assert failure.value.filename == str(root)
+    assert root.read_bytes() == blocker
+
+
+def test_import_file_rejects_an_existing_key_before_reading_the_source(
+    tmp_path: Path,
+) -> None:
+    repository = ArbWaveformDatabase(tmp_path)
+    _save_zero_q_asset(repository)
+    source = tmp_path / "source.npz"
+    source.write_bytes(b"not an NPZ archive")
+    destination = repository.path_for("pulse")
+    before = destination.read_bytes()
+
+    with pytest.raises(ArbWaveformError, match="already exists") as failure:
+        repository.import_file("pulse", source)
+
+    assert failure.value.reason == "data_key_exists"
+    assert destination.read_bytes() == before
+
+
+@pytest.mark.parametrize("overwrite", [False, True], ids=["new-key", "replace"])
+def test_import_file_preserves_samples_and_recipe_and_returns_metadata(
+    tmp_path: Path, overwrite: bool
+) -> None:
+    repository = ArbWaveformDatabase(tmp_path / "destination")
+    if overwrite:
+        _save_zero_q_asset(repository)
+
+    source = tmp_path / "source.npz"
+    idata = np.array([0.0, 0.5, 0.25])
+    qdata = np.array([0.0, -0.3, 0.1])
+    time = np.array([0.0, 0.25, 1.0])
+    # The samples differ from a fresh render of the recipe.
+    recipe = {
+        "segments": [{"duration": 1.0, "formula": " 0 "}],
+        "normalize": "none",
+        "render_samples_per_us": 4,
+    }
+    np.savez(
+        source, idata=idata, qdata=qdata, time=time, recipe_json=json.dumps(recipe)
+    )
+
+    info = repository.import_file("pulse", source, overwrite=overwrite)
+
+    asset = repository.load("pulse")
+    np.testing.assert_array_equal(asset.idata, idata)
+    np.testing.assert_array_equal(asset.qdata, qdata)
+    np.testing.assert_array_equal(asset.time, time)
+    assert info.data_key == "pulse"
+    assert info.duration == 1.0
+    assert info.sample_count == 3
+    assert info.has_q
+    assert info.recipe is not None
+    assert info.recipe.to_dict() == recipe
+    assert asset.recipe == info.recipe
 
 
 def test_info_at_binds_explicit_scope_without_switching_repository(

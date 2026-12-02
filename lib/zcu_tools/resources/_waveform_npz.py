@@ -20,6 +20,10 @@ from ._waveform_data import ArbWaveformData, ArbWaveformError
 from ._waveform_formula import FormulaRecipe
 
 
+class NpzDestinationExistsError(FileExistsError):
+    """The destination was occupied at atomic no-replace publication."""
+
+
 def load_npz(path: Path) -> ArbWaveformData:
     """Read and validate playback arrays and optional recipe from an NPZ path.
 
@@ -61,8 +65,9 @@ def write_npz(path: Path, data: ArbWaveformData, *, replace: bool = True) -> Non
     """Publish validated data and optional recipe JSON to an NPZ path.
 
     Stage in the parent directory and publish atomically. With replace=False,
-    an existing destination raises FileExistsError without changing its bytes.
-    Clean up the temporary file and propagate I/O failures.
+    an occupied destination raises NpzDestinationExistsError (a FileExistsError)
+    without changing its bytes. Clean up the temporary file and propagate other
+    I/O failures unchanged.
     """
     try:
         payload = encode_npz(
@@ -93,7 +98,16 @@ def write_npz(path: Path, data: ArbWaveformData, *, replace: bool = True) -> Non
             atomic_replace(Path(tmp_name), path)
         else:
             # The completed archive becomes visible without clobbering a late arrival.
-            path.hardlink_to(Path(tmp_name))
+            try:
+                path.hardlink_to(Path(tmp_name))
+            except FileExistsError as exc:
+                raise NpzDestinationExistsError(
+                    exc.errno,
+                    exc.strerror,
+                    exc.filename,
+                    getattr(exc, "winerror", None),
+                    exc.filename2,
+                ) from exc
     finally:
         if tmp_name is not None:
             Path(tmp_name).unlink(missing_ok=True)

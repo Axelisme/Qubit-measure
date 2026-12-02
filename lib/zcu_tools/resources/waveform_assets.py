@@ -33,7 +33,7 @@ from ._waveform_formula import (
     FormulaSegment,
     render_formula_recipe,
 )
-from ._waveform_npz import load_npz, write_npz
+from ._waveform_npz import NpzDestinationExistsError, load_npz, write_npz
 
 _DATA_KEY_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")
 
@@ -243,6 +243,13 @@ class ArbWaveformDatabase:
             )
         return data
 
+    def _path_for_write(self, data_key: str, *, overwrite: bool) -> Path:
+        """Validate the key and reject early collisions without reserving the path."""
+        path = self.path_for(data_key)
+        if not overwrite and (path.exists() or path.is_symlink()):
+            raise _asset_key_exists(data_key)
+        return path
+
     def import_data(
         self,
         data_key: str,
@@ -263,9 +270,7 @@ class ArbWaveformDatabase:
         Invalid keys or payloads also raise ArbWaveformError; I/O errors propagate.
         Metadata inspection can fail after the write has completed.
         """
-        path = self.path_for(data_key)
-        if not overwrite and (path.exists() or path.is_symlink()):
-            raise _asset_key_exists(data_key)
+        path = self._path_for_write(data_key, overwrite=overwrite)
         qdata_save = np.zeros_like(idata) if qdata is None else qdata
         data = validate_payload(idata=idata, qdata=qdata_save, time=time, recipe=None)
         _write_asset(path, data, overwrite=overwrite)
@@ -274,6 +279,20 @@ class ArbWaveformDatabase:
     def import_file(
         self, data_key: str, source_path: str | Path, *, overwrite: bool = False
     ) -> ArbWaveformInfo:
+        """Import a waveform file and return metadata from the saved asset.
+
+        data_key starts with an ASCII letter, followed by zero or more ASCII
+        letters, digits, or underscores. source_path is a str or Path to an NPZ
+        archive with a case-insensitive .npz suffix. This method validates and
+        preserves the source samples and optional recipe without re-rendering.
+
+        By default, a key occupied at preflight or publication raises
+        ArbWaveformError with reason data_key_exists. Set overwrite=True to
+        allow atomically replacing an existing destination. Invalid keys and
+        unsupported, unreadable, or invalid sources raise ArbWaveformError.
+        Destination write I/O errors propagate. Metadata inspection can fail
+        after the write has completed.
+        """
         source = Path(source_path)
         if source.suffix.lower() != ".npz":
             raise ArbWaveformError(
@@ -281,15 +300,9 @@ class ArbWaveformDatabase:
                 reason="unsupported_import_format",
                 data={"path": str(source)},
             )
-        path = self.path_for(data_key)
-        if path.exists() and not overwrite:
-            raise ArbWaveformError(
-                f"Arbitrary waveform {data_key!r} already exists",
-                reason="data_key_exists",
-                data={"data_key": data_key},
-            )
+        path = self._path_for_write(data_key, overwrite=overwrite)
         data = load_npz(source)
-        write_npz(path, data)
+        _write_asset(path, data, overwrite=overwrite)
         return self.inspect(data_key)
 
     def create_from_formula(
@@ -305,9 +318,7 @@ class ArbWaveformDatabase:
         if the key is already occupied or becomes occupied before publication.
         Recipe validation and other I/O errors propagate.
         """
-        path = self.path_for(data_key)
-        if not overwrite and (path.exists() or path.is_symlink()):
-            raise _asset_key_exists(data_key)
+        path = self._path_for_write(data_key, overwrite=overwrite)
         data = render_formula_recipe(recipe)
         _write_asset(path, data, overwrite=overwrite)
 
@@ -358,9 +369,7 @@ class ArbWaveformDatabase:
 def _write_asset(path: Path, data: ArbWaveformData, *, overwrite: bool) -> None:
     try:
         write_npz(path, data, replace=overwrite)
-    except FileExistsError as exc:
-        if overwrite:
-            raise
+    except NpzDestinationExistsError as exc:
         raise _asset_key_exists(path.stem) from exc
 
 
