@@ -81,11 +81,11 @@ Formula 寫入方法 `create_from_formula`／`update_formula` 完成寫入後返
 
 **Preview helper**：`prepare_preview_series(data, normalize: bool) -> ArbWaveformPreview` 是純 numpy domain 函式，統一計算 peak-normalize（可選）+ I/Q/Abs 三條 series。GUI dialog 與 agent PNG service 共用此 helper，而非各自重寫 normalization 算式。
 
-## FAST-DRAG raw 資產
+## FAST-DRAG 公式資產
 
-呼叫端用 [`sample_asset_waveform`](../analysis/fast_drag.py) 產生 raw 樣本。資產不帶公式，I 權重與 β 另存於[設計檔](fast_drag_design_file.py)。
+GUI 與 notebook 共用 [`fast_drag_formula_recipe`](waveform_assets.py)，以時長、I 權重與 β 產生一段公式。Recipe 設為峰值正規化、每 µs 10000 點。NPZ 同時保存公式與渲染後的樣本。Program 仍以線性內插將樣本重採樣到 generator 格點，不在播放時求值公式。較密的樣本減少內插對遠處一光子窗功率的影響，不改其他 recipe 的預設密度。
 
-用 [`default_fast_drag_name` 與 `unique_fast_drag_name`](fast_drag_design_file.py) 依時長、載頻和已占用的 key 選名。若重名，從 `_2` 起找下一個未用的 key。GUI 用 `ArbWaveformPort.import_data` 註冊，notebook 呼叫 `ArbWaveformDatabase.import_data(overwrite=False)`。選名不預留 key。若寫入時 key 已被占用，寫入介面回報衝突並保留原資產。FAST-DRAG designer 收到衝突後改用下一個序號再寫。註冊不讀取或修改 pulse。
+[`default_fast_drag_name`](fast_drag_design_file.py) 依時長與載頻產生預設 key。GUI 用 `ArbWaveformPort.set_formula(overwrite=False)` 寫入，notebook 用 `ArbWaveformDatabase.create_from_formula(overwrite=False)`。兩者都用 `register_fast_drag_asset` 選名。若重名，包括選名後才被占用，從 `_2` 起找下一個未用的 key。註冊不讀取或修改 pulse。另存的[設計檔](fast_drag_design_file.py)保留載頻、避開窗與係數，供設計器還原。
 
 ## 資產與 recipe 約束
 

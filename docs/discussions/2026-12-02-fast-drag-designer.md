@@ -68,3 +68,11 @@ CZ 的 cosine pulse 會驅動載頻附近的雙光子漏出線，也會驅動較
 ## 依據
 
 原始工作檔、原型腳本與逐臂輸出未入庫。本篇保留了比較用的輸入、驗收門檻、主要結果與裁決。論文依據為 [Hyyppä et al., *Reducing leakage of single-qubit gates for superconducting quantum processors using analytical control pulse envelopes*, arXiv:2402.17757v2](https://arxiv.org/abs/2402.17757v2)。模組分工沿用 [ADR-0072](../adr/0072-module-boundaries.md)，求解與繪圖見 [analysis](../../lib/zcu_tools/analysis/fast_drag.py)，取樣資產與設計檔的契約分別見 [arb 資產](../../lib/zcu_tools/resources/waveform_assets.md)與 [設計檔格式史](../storage-format-history/fast-drag-design-v1.md)。
+
+## 後記
+
+落地後，使用者問為何 FAST-DRAG 資產沒有公式。前面的頻譜比較已指出成因：公式資產以每 µs 1000 點渲染，program 播放時再線性內插。遠離載頻的一光子窗可能因此超出設計餘裕。
+
+維持 raw 可以保留高密度樣本，但資產不能在公式編輯器檢視或修改公式。把公式當註記附在 raw 樣本旁，則無法保證公式能重建原樣本。一旦編輯後用預設密度重算，同一問題會再出現。提高全域密度會增加其他公式資產的樣本數，也會在相同樣本數上限下縮短可存時長。改用三次樣條會改變其他資產的播放，對階梯波形還可能過衝。
+
+採用 [逐筆渲染密度](../storage-format-history/arb-formula-render-density.md)。使用者 2026-12-02：「好，那就开后续 task 做 A 吧。」FAST-DRAG 改回公式資產，由 recipe 指定每 µs 10000 點。其餘 recipe 省略密度時仍以每 µs 1000 點渲染。公式編輯器保留資產的密度，program 照舊線性內插。不遷移既有資產，也不改 pulse。
