@@ -17,12 +17,18 @@ For each frequency and exposure time: optional **Reset** → no pulse for g prep
 
 Run shows six population maps (preparation by column, final class by row) versus probe frequency and duration. The bottom two panels connect the measured fractions versus probe duration at the current frequency, one per preparation.
 
-Analyze drops incomplete outer rows and applies the saved readout correction if available. A singular matrix or a nonfinite solve at a valid point logs one warning, then Analyze fits the classified fractions. Its six population maps put g and e preparations in separate rows, and final g/e/Other in columns. Color shows population, not shot SEM. The bottom panels compare Γ₀L with Γ₀₁, Γ₁L with Γ₁₀, then Γ₁L with Γ₀L. Lines join rates fitted separately at each sweep point on log-scale axes. Bars at the first and every fifth point after it are the rates' fit SE from their covariance, not shot SEM or run-to-run variation. The Analyze maps and rates use the same outer coordinate. If the Run captured an AC-Stark coefficient, Analyze transforms the outer coordinate by coefficient × RF frequency² even though the rate axis still says **Probe frequency (MHz)**. Do not treat those transformed coordinates as RF frequencies; use a run without that coefficient for frequency interpretation.
+Analyze reads the saved cfg for readout correction, not the parameter capture or the current form. If the cfg is missing, Analyze fits the classified fractions without correction. A singular saved matrix or a solve that returns a nonfinite value at a measured point logs a warning and also leaves the fractions uncorrected.
+
+The six population maps show g and e preparations in separate rows, and final g, e, and Other in columns. Read probe length in µs on the vertical axis. At a measured length and sweep value, the color gives the population, not shot SEM. Cells meet halfway between adjacent coordinates in the recorded grid, so unequal steps produce unequal cell widths or heights. The color between measurements does not add a data point. When there is only one sweep coordinate, the column width is for display only. Incomplete sweep rows leave blank columns and have no rate marker.
+
+Match a map column to the rate markers at the same horizontal coordinate. The bottom panels compare Γ₀L with Γ₀₁, Γ₁L with Γ₁₀, then Γ₁L with Γ₀L, using log-scale rate axes. Lines join rates fitted separately at each complete sweep point. Bars at the first and every fifth fitted point after it show fit standard error from the rate covariance, not shot SEM or run-to-run variation.
+
+Both the maps and the rate panels show **Probe frequency (MHz)** using the recorded RF frequencies. Analyze does not use the gain-to-photon calibration or require a Run or Load parameter capture. A fixed probe gain does not fix the mean cavity photon number across the frequency sweep.
 
 ## Next step
 
 If the populations have not approached a plateau, extend **Probe length** and keep enough early points to resolve the slope. Compare rates only where both preparations constrain the fit. No calibration is written. Older files without class counts cannot be converted on Load.
 
-Save identifies this run as `singleshot/t1_tone_sweep/freq`. The Native file stores the scan coordinates in Hz; Run and untransformed Analyze plots use MHz. Load does not accept the old shared tag.
+Save identifies this run as `singleshot/t1_tone_sweep/freq`. The Native file stores the scan coordinates in Hz; Run and Analyze plots use MHz. Load does not accept the old shared tag.
 
 For general operations, see [`zcu_lab/v2/operator-workflow.md`](../../operator-workflow.md).

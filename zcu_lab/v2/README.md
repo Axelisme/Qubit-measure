@@ -87,6 +87,16 @@ Exp 與 Cfg 按變體配對。每份 cfg 要求自己的 sweep，不宣告另一
 
 頻率在 Result、Notebook 和 GUI 用 MHz。原始掃描軸的圖名和單位由變體提供，不要求可還原 cfg。Zigzag 不補未知的重複 gate。Native Load 不接舊共用 tag。
 
+<a id="t1-tone-sweep-analyze"></a>
+
+Single-shot T1 的 Gain 和 RF 各自選 Analyze 座標並組圖，共用布居校正和躍遷率擬合。Gain 用原始 gain；有 AC-Stark 係數才以 `係數 × gain²` 換成平均光子數。RF 一律用記錄的 MHz，固定 gain 不代表固定光子數。Notebook 設定的 `xlabel` 只覆寫速率軸文字。讀出校正矩陣只讀同一次 Run 的 saved cfg。
+
+熱圖與速率點使用相同的真實橫座標。熱圖以上下或左右相鄰樣本的中點劃分顏色，不補插值或擬合點。例如 RF 在 7190、7191、7194 MHz 取數，7191 MHz 的色格和速率點都從 7191 MHz 的資料算出；缺列留白。若兩個完整列的顯示座標相同，Analyze 報錯，不丟棄或移動任何列。舊檔可保留有正負的 gain；若原始座標不同，Notebook 可省略 `ac_coeff` 來重畫。
+
+新 Gain Run 在取數前拒絕負的 Start 或 Stop。例如 0.25 降到 0 合法，0.25 降到 −0.125 則整次不取數。檢查留在 Run，不改表單的四種掃描輸入，也不妨礙舊 signed gain cfg 還原和讀出校正。依 [ADR-0073 的掃描端點規則](../../docs/adr/0073-measure-form-derivation.md#表單只做現成機制做得到的簡單檢查)，不新增端點型別或表單投影。
+
+2026-12-02，使用者：「根據實驗設計指南，在gui中應該拆成兩個實驗adapter，各自分析」。「那就限制這個實驗的gain必須大於等於0」，並對在按 Run 後、取數前檢查答「可以」。比較過的選項見[座標切分討論](../../docs/discussions/2026-12-02-singleshot-t1-sweep-analysis-coordinates.md)，操作見 [Gain guide](singleshot/t1_tone_sweep/guide.gain.md#how-to-read-the-results) 和 [RF guide](singleshot/t1_tone_sweep/guide.freq.md#how-to-read-the-results)。
+
 同目錄的獨立實驗各有量測入口。TwoTone T1 的 [core.py](twotone/time_domain/t1/core.py)
 只放基本 T1，[t1_with_tone.py](twotone/time_domain/t1/t1_with_tone.py) 與
 [scan_t1_with_tone.py](twotone/time_domain/t1/scan_t1_with_tone.py) 各放固定 tone 與 gain sweep。

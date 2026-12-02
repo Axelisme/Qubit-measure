@@ -6,18 +6,14 @@ from typing import Annotated, ClassVar, Literal
 
 import numpy as np
 from matplotlib.axes import Axes
-from matplotlib.figure import Figure
-from matplotlib.ticker import MaxNLocator
 from numpy.typing import NDArray
 from pydantic import Field
-from pydantic.dataclasses import dataclass as pydantic_dataclass
 from zcu_tools.analysis.fitting.multi_decay import fit_dual_transition_rates
 from zcu_tools.analysis.singleshot import correct_populations
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.datafile import DataVariable
 from zcu_tools.experiment import AxesSpec, Axis, Experiment
 from zcu_tools.experiment.context import RunContext
-from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.v2.runtime import RunOptions
 from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
@@ -56,73 +52,116 @@ class T1WithToneSweepResult:
     counts: NDArray[np.float64]
 
 
-@pydantic_dataclass(frozen=True, config={"arbitrary_types_allowed": True})
-class T1WithToneSweepAnalyzeOptions:
-    ac_coeff: float | None = None
-    confusion_matrix: NDArray[np.float64] | None = None
-    xlabel: str = ""
+def complete_sweep_populations(
+    result: T1WithToneSweepResult, confusion_matrix: NDArray[np.float64] | None
+) -> tuple[NDArray[np.bool_], NDArray[np.float64]]:
+    """Return a complete-row mask and the corresponding g/e/Other fractions.
+
+    Normalize counts and exclude outer rows with any missing fraction. Correct
+    complete rows with the optional 3×3 readout matrix in g/e/Other order.
+    Invalid matrices raise; a nonfinite solve falls back to classified fractions.
+    """
+    populations = result.counts / result.counts.sum(axis=-1, keepdims=True)
+    complete = np.all(np.isfinite(populations), axis=(1, 2, 3))
+    corrected = correct_populations(
+        populations[complete], confusion_matrix, fallback_on_nonfinite=True
+    )
+    return complete, corrected
 
 
-def _plot_transition_rates(
+def population_map_grid(
+    xs: NDArray[np.float64],
+    complete: NDArray[np.bool_],
+    populations: NDArray[np.float64],
+    xlabel: str,
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    """Place complete-row populations on the sorted display x grid.
+
+    xs contains every outer coordinate, including incomplete rows. complete
+    selects the rows in populations, in acquisition order. Incomplete-only
+    coordinates stay NaN; two complete rows at the same x raise ValueError.
+    xlabel names the coordinate in that error.
+    """
+    centers, columns = np.unique(xs, return_inverse=True)
+    valid_columns = columns[complete]
+    shared, counts = np.unique(valid_columns, return_counts=True)
+    overlaps = shared[counts > 1]
+    if overlaps.size:
+        raise ValueError(
+            f"Cannot draw a population map with overlapping complete rows at "
+            f"{xlabel} = {centers[overlaps[0]]:g}"
+        )
+    grid = np.full((centers.size, *populations.shape[1:]), np.nan)
+    grid[valid_columns] = populations
+    return centers, grid
+
+
+def mesh_edges(centers: NDArray[np.float64]) -> NDArray[np.float64]:
+    """Return nearest-sample cell edges for a nonempty, ordered display axis.
+
+    Adjacent samples meet halfway between their coordinates. Extrapolated
+    edges are for display only; a single sample gets a one-unit-wide cell.
+    """
+    if centers.size == 1:
+        return centers[0] + np.array([-0.5, 0.5])
+    half_steps = np.diff(centers) / 2
+    return np.concatenate(
+        (
+            [centers[0] - half_steps[0]],
+            centers[:-1] + half_steps,
+            [centers[-1] + half_steps[-1]],
+        )
+    )
+
+
+def plot_population_panel(
+    ax: Axes,
+    x_edges: NDArray[np.float64],
+    length_edges: NDArray[np.float64],
+    populations: NDArray[np.float64],
+    label: str,
+) -> None:
+    """Draw one population map and its legend on the supplied axes.
+
+    Edges bound one cell per sample. Populations has shape (x, time); NaNs
+    leave cells blank. Probe length increases down the panel.
+    """
+    ax.grid(False)
+    ax.scatter([], [], s=0, label=label)
+    ax.pcolormesh(x_edges, length_edges, populations.T, shading="flat", cmap="RdBu_r")
+    ax.set_ylim(length_edges[-1], length_edges[0])
+    ax.legend()
+
+
+_RATE_SERIES = {
+    "ge": (0, r"$\Gamma_{01}$", "blue"),
+    "eg": (1, r"$\Gamma_{10}$", "red"),
+    "eo": (2, r"$\Gamma_{1L}$", "darkorange"),
+    "go": (4, r"$\Gamma_{0L}$", "dodgerblue"),
+}
+
+
+def plot_rate_panel(
+    ax: Axes,
     xs: NDArray[np.float64],
     rates: NDArray[np.float64],
-    rate_Covs: NDArray[np.float64],
-    axes: tuple[Axes, Axes, Axes],
-    xlabel: str,
+    covariances: NDArray[np.float64],
+    transitions: tuple[Literal["ge", "eg", "eo", "go"], ...],
 ) -> None:
-    """Plot three-state transition rates, showing covariance errors at every fifth point.
+    """Draw the selected transition rates on one log-scale panel with a legend.
 
-    Read outer-axis xs, rates shaped (N, 6) and covariance blocks (N, 6, 6)
-    in ge, eg, eo, oe, go, og order without changing them. Update the three
-    caller-owned axes and their xlabel, returning None. Plot errors propagate.
+    xs gives the complete rows, rates has shape (N, 6), and covariances has
+    shape (N, 6, 6), both in ge, eg, eo, oe, go, og order. Draw covariance
+    errors at the first and every fifth row after it. Plot errors propagate.
     """
-    ax_Tg, ax_Te, ax_To = axes
-    # Rate order: ge, eg, eo, oe, go, og.
-    R_go = rates[:, 4]
-    R_ge = rates[:, 0]
-    R_eo = rates[:, 2]
-    R_eg = rates[:, 1]
-    Rerr_go = np.sqrt(rate_Covs[:, 4, 4])
-    Rerr_ge = np.sqrt(rate_Covs[:, 0, 0])
-    Rerr_eo = np.sqrt(rate_Covs[:, 2, 2])
-    Rerr_eg = np.sqrt(rate_Covs[:, 1, 1])
-    for i in range(rates.shape[0]):
-        if i % 5 == 0:
-            continue
-        Rerr_go[i] = np.nan
-        Rerr_ge[i] = np.nan
-        Rerr_eo[i] = np.nan
-        Rerr_eg[i] = np.nan
-
-    ax_Tg.errorbar(
-        xs, R_go, yerr=Rerr_go, fmt=".-", label=r"$\Gamma_{0L}$", color="dodgerblue"
-    )
-    ax_Tg.errorbar(
-        xs, R_ge, yerr=Rerr_ge, fmt=".-", label=r"$\Gamma_{01}$", color="blue"
-    )
-
-    ax_Te.errorbar(
-        xs, R_eo, yerr=Rerr_eo, fmt=".-", label=r"$\Gamma_{1L}$", color="darkorange"
-    )
-    ax_Te.errorbar(
-        xs, R_eg, yerr=Rerr_eg, fmt=".-", label=r"$\Gamma_{10}$", color="red"
-    )
-
-    ax_To.errorbar(
-        xs, R_eo, yerr=Rerr_eo, fmt=".-", label=r"$\Gamma_{1L}$", color="darkorange"
-    )
-    ax_To.errorbar(
-        xs, R_go, yerr=Rerr_go, fmt=".-", label=r"$\Gamma_{0L}$", color="dodgerblue"
-    )
-
-    max_rate = np.nanmax([R_go, R_ge, R_eo, R_eg]).item()
-    for ax in (ax_Tg, ax_Te, ax_To):
-        ax.legend()
-        ax.grid(True)
-        ax.set_xlabel(xlabel)
-        ax.set_yscale("log")
-        ax.set_ylim(1e-3, 2 * max_rate)
-        ax.set_xlim(xs[0], xs[-1])
+    for transition in transitions:
+        i, label, color = _RATE_SERIES[transition]
+        error = np.sqrt(covariances[:, i, i])
+        error[np.arange(error.size) % 5 != 0] = np.nan
+        ax.errorbar(xs, rates[:, i], yerr=error, fmt=".-", label=label, color=color)
+    ax.legend()
+    ax.grid(True)
+    ax.set_yscale("log")
 
 
 def _require_positive_lengths(lengths: NDArray[np.float64]) -> None:
@@ -134,7 +173,7 @@ def _require_positive_lengths(lengths: NDArray[np.float64]) -> None:
         )
 
 
-def _fit_transition_rates(
+def fit_transition_rates(
     Ts: NDArray[np.float64], populations: NDArray[np.float64]
 ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
     """Fit sweep rows with a progress bar, closing it and propagating any fitting failure.
@@ -241,11 +280,7 @@ def tone_sweep_axes[CfgT: T1WithToneSweepCommonCfg](
 class T1WithToneSweepBase[CfgT: T1WithToneSweepCommonCfg](
     Experiment[T1WithToneSweepResult, CfgT]
 ):
-    """Share acquisition and analysis; a gain or frequency subclass supplies the spec."""
-
-    Options: ClassVar[type[T1WithToneSweepAnalyzeOptions]] = (
-        T1WithToneSweepAnalyzeOptions
-    )
+    """Share acquisition and the live view; subclasses own Analyze."""
 
     _scan_field: ClassVar[Literal["gain", "freq"]]
     _scan_label: ClassVar[str]
@@ -298,8 +333,10 @@ class T1WithToneSweepBase[CfgT: T1WithToneSweepCommonCfg](
 
         Pass this variant's cfg; another type raises TypeError. cfg.delay
         supplies a SweepCfg time window for linear or decay sampling. Invalid or
-        non-positive lengths fail before acquisition. Classification uses the
-        first readout tone's circle classifier.
+        non-positive lengths fail before acquisition. For the gain variant, a
+        negative sweep Start or Stop raises ValueError before acquisition.
+        Zero and descending nonnegative gain sweeps are allowed. Classification
+        uses the first readout tone's circle classifier.
         """
         spec = self.AXES_SPEC
         if spec is None or not isinstance(cfg, spec.cfg_type):
@@ -400,95 +437,3 @@ class T1WithToneSweepBase[CfgT: T1WithToneSweepCommonCfg](
 
         # 4. Keep cumulative counts, including partial rows, in saved-axis order.
         return T1WithToneSweepResult(xs=xs, lengths=lengths, counts=buffer.array)
-
-    def analyze(
-        self,
-        source: RunRecord[CfgT, T1WithToneSweepResult],
-        options: T1WithToneSweepAnalyzeOptions,
-        *,
-        plots: Plots,
-    ) -> None:
-        """Plot three-state transition rates from both initial-state decays.
-
-        Normalize complete outer-sweep rows from source, apply the optional confusion
-        matrix, and fit rates in inverse us. options.ac_coeff converts the outer
-        axis to photon number as ac_coeff * xs**2; options.xlabel overrides its
-        label. Publish population maps and rate panels to plots; return no value.
-        Fitting failures propagate.
-        """
-        # 1. Keep complete rows and correct their measured state populations.
-        result = source.result
-        ac_coeff, confusion_matrix, xlabel = (
-            options.ac_coeff,
-            options.confusion_matrix,
-            options.xlabel,
-        )
-
-        xs, Ts, populations = (
-            result.xs,
-            result.lengths,
-            result.counts / result.counts.sum(axis=-1, keepdims=True),
-        )
-
-        valid_mask = np.all(np.isfinite(populations), axis=(1, 2, 3))
-        xs = xs[valid_mask]
-        populations = populations[valid_mask]
-
-        populations = correct_populations(
-            populations, confusion_matrix, fallback_on_nonfinite=True
-        )
-
-        # 2. Fit both preparations together, then choose the displayed outer axis.
-        rates, rate_Covs = _fit_transition_rates(Ts, populations)
-
-        if ac_coeff is not None:
-            xs = ac_coeff * xs**2
-
-        # default the rate-panel x-label to the photon-number symbol when xs is in
-        # photon units (matches the MIST overnight plot's r"$\bar n$" axis)
-        if not xlabel:
-            xlabel = r"$\bar n$" if ac_coeff is not None else self._scan_label
-
-        # 3. Show the six population maps above the transition-rate panels.
-        fig = Figure(figsize=(12, 8))
-        plots.adopt("fit", fig)
-        grid_spec = fig.add_gridspec(3, 3)
-        ax_gg = fig.add_subplot(grid_spec[0, 0])
-        ax_ge = fig.add_subplot(grid_spec[0, 1])
-        ax_go = fig.add_subplot(grid_spec[0, 2])
-        ax_eg = fig.add_subplot(grid_spec[1, 0])
-        ax_ee = fig.add_subplot(grid_spec[1, 1])
-        ax_eo = fig.add_subplot(grid_spec[1, 2])
-        ax_Tg = fig.add_subplot(grid_spec[2, 0])
-        ax_Te = fig.add_subplot(grid_spec[2, 1])
-        ax_To = fig.add_subplot(grid_spec[2, 2])
-
-        def _plot_population(ax, pop, label):
-            ax.scatter([], [], s=0, label=label)
-            ax.imshow(
-                pop.T,
-                aspect="auto",
-                cmap="RdBu_r",
-                extent=(xs[0], xs[-1], Ts[-1], Ts[0]),
-            )
-            ax.legend()
-
-        _plot_population(ax_gg, populations[:, 0, :, 0], "Ground")
-        _plot_population(ax_ge, populations[:, 0, :, 1], "Excited")
-        _plot_population(ax_go, populations[:, 0, :, 2], "Other")
-        _plot_population(ax_eg, populations[:, 1, :, 0], "Ground")
-        _plot_population(ax_ee, populations[:, 1, :, 1], "Excited")
-        _plot_population(ax_eo, populations[:, 1, :, 2], "Other")
-
-        _plot_transition_rates(xs, rates, rate_Covs, (ax_Tg, ax_Te, ax_To), xlabel)
-
-        ax_gg.set_ylabel("Time (µs)")
-        ax_eg.set_ylabel("Time (µs)")
-        ax_Tg.set_ylabel("Rate (µs⁻¹)")
-
-        if self._scan_field == "freq" and ac_coeff is None:
-            # Full MHz labels need more space in each of the three columns.
-            for ax in fig.axes:
-                ax.xaxis.set_major_locator(MaxNLocator(nbins=3))
-
-        fig.tight_layout()
