@@ -234,7 +234,8 @@ below the path and use the shared `gui.widgets.error_colour` rule.
 ## FAST-DRAG designer
 
 More ▾ 的 FAST-DRAG designer… 開啟具名視窗 `fast_drag_designer`。使用者提交載頻後，
-「新增」以該載頻建立避開頻率列。「設計」呼叫 `analysis.fast_drag.design`，只更新權重和 β。
+「新增」以該載頻建立避開頻率列。β 的預設值是 0。「設計」使用目前的 β 呼叫
+`analysis.fast_drag.design`，只填回 I 權重，不改 β 欄位。
 手改欄位在提交後重畫；N 的箭頭立即重畫。三張圖共用 `analysis.fast_drag.render`，
 視窗不自行求解或計算頻譜。
 

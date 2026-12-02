@@ -60,8 +60,11 @@ class DesignRequest:
     carrier_mhz: Finite RF carrier in MHz; use zero to work in signed offsets.
     n_harmonics: Integer from 1 to 7, including the fundamental.
     avoid: Windows in display order, possibly empty.
+    beta_ns: Fixed, finite DRAG derivative coefficient in ns (default 0).
+        The solver uses it for scoring and constraints without optimizing it.
+        Evaluation and rendering of a supplied shape use that shape's beta.
 
-    Raise ValueError for a duration, carrier or harmonic count outside
+    Raise ValueError for a duration, carrier, harmonic count or beta outside
     these ranges.
     """
 
@@ -69,6 +72,7 @@ class DesignRequest:
     carrier_mhz: float
     n_harmonics: int
     avoid: tuple[AvoidLine, ...]
+    beta_ns: float = 0.0
 
     def __post_init__(self) -> None:
         _validate_duration(self.duration_ns)
@@ -79,6 +83,8 @@ class DesignRequest:
             or not 1 <= self.n_harmonics <= _MAX_HARMONICS
         ):
             raise ValueError("n_harmonics must be an integer from one to seven")
+        if not np.isfinite(self.beta_ns):
+            raise ValueError("beta_ns must be finite")
 
 
 @dataclass(frozen=True)
@@ -109,7 +115,7 @@ class DesignResult:
     """Accepted output of the FAST-DRAG solver.
 
     shape: The requested number of I coefficients with unit sum and beta_ns
-        bounded by ±duration_ns.
+        equal to the request's input.
     score: Nonnegative weighted power relative to cosine carrier power at
         each order, using the request's original weights; not a leakage rate.
     """
@@ -151,15 +157,17 @@ class WaveformSamples:
 def design(request: DesignRequest) -> DesignResult:
     """Design a unit-I-area FAST-DRAG pulse for the supplied request.
 
-    Minimize the weighted window score from a cosine starting point, with
-    one-photon windows at least 0.2 dB below cosine at equal I area. The
-    fundamental is fixed by the required sum of one; all other weights are
-    in [-1, 1] and beta is in ±duration_ns.
+    Search only the higher I weights in [-1, 1], starting at zero. The
+    fundamental makes their sum one. Keep request.beta_ns fixed and use
+    it for the weighted window score and the one-photon constraints.
+    Limit each one-photon power to 10**(-0.2/10) times the equal-I-area
+    cosine reference power (beta=0). Return the I weights, unchanged
+    beta and score. For N=1, check the fixed shape without optimization.
 
     Recheck feasibility for SLSQP success and status 8; status 8 also
     requires first-order KKT stationarity and complementarity for the
-    weight-rescaled objective. Raise AnalysisFailed with the solver's
-    status and the reason when a candidate cannot be accepted.
+    weight-rescaled objective. Raise AnalysisFailed with the reason and
+    solver status, if available, when a candidate cannot be accepted.
     """
     windows = _windows(request)
     score_weights = np.array(
@@ -170,14 +178,18 @@ def design(request: DesignRequest) -> DesignResult:
     weights = score_weights / (largest_weight or 1.0)
 
     n = request.n_harmonics
-    start = np.zeros(n)
+    start = np.zeros(n - 1)
+    beta_fraction = request.beta_ns / request.duration_ns
 
     @lru_cache(maxsize=1)
     def window_powers(parameters: tuple[float, ...]) -> _WindowPowers:
-        return _power_and_jacobian(np.asarray(parameters), windows)
+        return _power_and_jacobian(np.asarray(parameters), windows, beta_fraction)
 
     one_photon = np.array([window.line.photons == 1 for window in windows], dtype=bool)
-    cosine_powers = window_powers(tuple(start)).values[one_photon]
+    cosine = _coefficients(_area_weights(start), 0.0)
+    cosine_powers = np.array(
+        [window.power(cosine) for window in windows if window.line.photons == 1]
+    )
     ceiling = _ONE_PHOTON_POWER_RATIO * cosine_powers
     # At an exact cosine null the limit is zero; use cosine's carrier power
     # as the residual scale rather than divide by the zero window power.
@@ -193,27 +205,34 @@ def design(request: DesignRequest) -> DesignResult:
     def constraint_jacobian(parameters: _FloatArray) -> _FloatArray:
         return -window_powers(tuple(parameters)).jacobian[one_photon] / scale[:, None]
 
-    constraints = (
-        ({"type": "ineq", "fun": constraint_values, "jac": constraint_jacobian},)
-        if np.any(one_photon)
-        else ()
-    )
-    result = optimize.minimize(
-        objective,
-        start,
-        jac=True,
-        method="SLSQP",
-        bounds=[(-1.0, 1.0)] * n,
-        constraints=constraints,
-        options={"ftol": 1e-11, "maxiter": 115 if n <= 3 else 160},
-    )
-    window_powers.cache_clear()
-    parameters = _accepted_parameters(
-        result, objective, constraint_values, constraint_jacobian
-    )
+    if n == 1:
+        if not np.all(constraint_values(start) >= 0):
+            raise AnalysisFailed(
+                "Design did not complete: one-photon constraint violated "
+                f"for N=1 at beta_ns={request.beta_ns:g}"
+            )
+        parameters = start
+    else:
+        constraints = (
+            ({"type": "ineq", "fun": constraint_values, "jac": constraint_jacobian},)
+            if np.any(one_photon)
+            else ()
+        )
+        result = optimize.minimize(
+            objective,
+            start,
+            jac=True,
+            method="SLSQP",
+            bounds=[(-1.0, 1.0)] * start.size,
+            constraints=constraints,
+            options={"ftol": 1e-11, "maxiter": 115 if n <= 3 else 160},
+        )
+        window_powers.cache_clear()
+        parameters = _accepted_parameters(
+            result, objective, constraint_values, constraint_jacobian
+        )
     shape = FastDragShape(
-        tuple(float(c) for c in _area_weights(parameters)),
-        float(parameters[-1]) * request.duration_ns,
+        tuple(float(c) for c in _area_weights(parameters)), request.beta_ns
     )
     score = score_weights @ window_powers(tuple(parameters)).values
     return DesignResult(shape, float(score))
@@ -290,8 +309,7 @@ def _certify_kkt(
         )
 
 
-def _area_weights(parameters: _FloatArray) -> _FloatArray:
-    higher = parameters[:-1]
+def _area_weights(higher: _FloatArray) -> _FloatArray:
     return np.r_[1 - np.sum(higher), higher]
 
 
@@ -302,24 +320,22 @@ class _WindowPowers:
 
 
 def _power_and_jacobian(
-    parameters: _FloatArray, windows: tuple[_Window, ...]
+    parameters: _FloatArray, windows: tuple[_Window, ...], beta_fraction: float
 ) -> _WindowPowers:
     weights = _area_weights(parameters)
-    beta = float(parameters[-1])
-    envelope = _coefficients(weights, beta)
+    envelope = _coefficients(weights, beta_fraction)
     # A higher harmonic takes the same weight away from the fundamental.
     basis = np.eye(weights.size)
-    dcoeffs_dweights = _coefficients(basis[1:] - basis[0], beta)
-    dcoeffs_dbeta = _coefficients(weights, 1) - _coefficients(weights, 0)
-    jac = np.vstack((dcoeffs_dweights, dcoeffs_dbeta))
+    jac = _coefficients(basis[1:] - basis[0], beta_fraction)
 
     coeffs_by_order = {1: envelope}
     jac_by_order = {1: jac}
     if any(window.line.photons == 2 for window in windows):
-        coeffs_by_order[2] = np.convolve(envelope, envelope)
+        squared = np.convolve(envelope, envelope)
+        coeffs_by_order[2] = squared
         jac_by_order[2] = np.array(
             [2 * np.convolve(envelope, row) for row in jac], dtype=np.float64
-        )
+        ).reshape(parameters.size, squared.size)
 
     values = np.empty(len(windows))
     jacobian = np.empty((len(windows), parameters.size))

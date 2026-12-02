@@ -135,10 +135,14 @@ def _design_and_edit_preview(designer: ComponentDriver, evidence: Path) -> None:
     _edit_cell(designer, 1, 0, "5106.25")
     _edit_cell(designer, 1, 1, "0.25")
     _edit_cell(designer, 1, 3, "2")
-    cosine = designer.plots()
+    beta_text = "007.0"
+    designer.enter_text("β (ns)", beta_text)
+    before_design = designer.plots()
+    designer.screenshot(evidence / "03-beta-input.png")
     designer.click("設計")
     designer.screenshot(evidence / "03-design.png")
     assert "設計完成" in designer.status().text
+    assert designer.text_input(object_name="fast_drag.beta").text == beta_text
     assert _rows(designer) == (
         ("5112.5", "1.25", "1", "1"),
         ("5106.25", "0.25", "1", "2"),
@@ -148,14 +152,14 @@ def _design_and_edit_preview(designer: ComponentDriver, evidence: Path) -> None:
         for name in ("c2", "c3")
     )
     designed = designer.plots()
-    assert designed.axes[1].annotations != cosine.axes[1].annotations
-    assert designed.axes[2].annotations != cosine.axes[2].annotations
+    assert designed.axes[1].annotations != before_design.axes[1].annotations
+    assert designed.axes[2].annotations != before_design.axes[2].annotations
 
-    designer.enter_text("β (ns)", "7", commit=False)
+    designer.enter_text("β (ns)", "-7", commit=False)
     assert designer.plots() == designed
     designer.press_key(Qt.Key.Key_Return, object_name="fast_drag.beta")
     assert designer.plots() != designed
-    assert designer.text_input(object_name="fast_drag.beta").text == "7"
+    assert designer.text_input(object_name="fast_drag.beta").text == "-7"
     designer.enter_text("c₂", "0.25", commit=False)
     manual = designer.plots()
     designer.press_key(Qt.Key.Key_Return, object_name="fast_drag.c2")
@@ -173,7 +177,7 @@ def _design_and_edit_preview(designer: ComponentDriver, evidence: Path) -> None:
     assert designer.observe(object_name="fast_drag.c4").visible
     assert designer.plots().axes[1].xlim != before_arrow
     assert designer.text_input(object_name="fast_drag.c2").text == "0.25"
-    assert designer.text_input(object_name="fast_drag.beta").text == "7"
+    assert designer.text_input(object_name="fast_drag.beta").text == "-7"
     designer.screenshot(evidence / "03-manual.png")
 
 

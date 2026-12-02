@@ -34,9 +34,10 @@ Experiment 公開同一型別。Analyze 例外未被 recipe 攔截時，recipe �
 ## FAST-DRAG 設計
 
 [`fast_drag`](fast_drag.py) 依 ADR-0072 擁有求解、數值診斷與共用 renderer，不讀寫檔案，也不依賴 Qt。
-以時長、載頻、1–7 個諧波及避開窗建立 `DesignRequest`，交給 `design` 求 I 權重與 β。
-載頻設為 0 時，避開窗填帶正負號的頻率偏移。一光子窗的平均功率比同 I 面積的 cosine 至少低 0.2 dB。
-求解未通過驗收時拋出 `AnalysisFailed` 並附原因，不回退成 cosine。
+以時長、載頻、1–7 個諧波、避開窗及有限的 `beta_ns` 建立 `DesignRequest`。β 預設為 0。
+`design` 用固定的 β 計算評分與約束，只求 I 權重，並原樣回傳 β。
+載頻設為 0 時，避開窗填帶正負號的頻率偏移。一光子窗的功率上限是同 I 面積、β = 0 的 cosine 窗功率乘以 10^(−0.2/10)。
+N = 1 時直接檢查 cosine I 加上輸入 β 的形狀。求解或檢查未通過時拋出帶原因的 `AnalysisFailed`。
 
 `sample_waveform` 回傳峰值正規化的取樣。`evaluate` 回傳評分及依輸入順序排列的各窗 dBc，
 `spectrum` 則回傳指定 RF 座標的 dBc。dBc 以該波形同階的載頻功率為參考。

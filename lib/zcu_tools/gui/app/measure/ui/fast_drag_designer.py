@@ -193,6 +193,7 @@ class FastDragDesigner(QDialog):
             carrier,
             self._harmonics.value(),
             self._avoid.lines(),
+            beta_ns=float(self._beta.text()),
         )
 
     def _shape(self) -> FastDragShape:
@@ -204,10 +205,9 @@ class FastDragDesigner(QDialog):
             beta_ns=float(self._beta.text()),
         )
 
-    def _fill_shape(self, shape: FastDragShape) -> None:
-        for i, coefficient in enumerate(shape.i_weights):
+    def _fill_weights(self, weights: tuple[float, ...]) -> None:
+        for i, coefficient in enumerate(weights):
             self._weights[i].setText(str(coefficient))
-        self._beta.setText(str(shape.beta_ns))
 
     def _sync_weight_fields(self) -> None:
         count = self._harmonics.value()
@@ -269,7 +269,7 @@ class FastDragDesigner(QDialog):
             self._status.showMessage(str(exc))
             return
         elapsed = perf_counter() - started
-        self._fill_shape(result.shape)
+        self._fill_weights(result.shape.i_weights)
         self._commit()
         if not self._status.currentMessage():
             self._status.showMessage(f"設計完成 ({elapsed:.3f} s)")
