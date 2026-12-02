@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import errno
 import json
 import os
 from copy import deepcopy
@@ -160,17 +161,45 @@ def test_import_file_does_not_replace_a_late_asset(
     assert repository.path_for("pulse").read_bytes() == competing_bytes
 
 
-def test_import_file_rejects_an_existing_key_without_changing_its_bytes(
+def test_import_file_propagates_file_exists_for_obstructed_asset_root(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "destination"
+    repository = ArbWaveformDatabase(root)
+    source = tmp_path / "source.npz"
+    np.savez(source, idata=[0.0, 0.8], qdata=[0.0, 0.0], time=[0.0, 1.0])
+    blocker = b"not a directory"
+    write_npz = waveform_assets.write_npz
+
+    def write_after_root_is_obstructed(
+        path: Path, data: ArbWaveformData, *, replace: bool = True
+    ) -> None:
+        root.rmdir()
+        root.write_bytes(blocker)
+        write_npz(path, data, replace=replace)
+
+    # Schedule a directory obstruction after preflight, then run the real writer.
+    monkeypatch.setattr(waveform_assets, "write_npz", write_after_root_is_obstructed)
+    with pytest.raises(FileExistsError) as failure:
+        repository.import_file("pulse", source)
+
+    assert failure.value.errno == errno.EEXIST
+    assert failure.value.filename == str(root)
+    assert root.read_bytes() == blocker
+
+
+def test_import_file_rejects_an_existing_key_before_reading_the_source(
     tmp_path: Path,
 ) -> None:
     repository = ArbWaveformDatabase(tmp_path)
     _save_zero_q_asset(repository)
-    repository.save("source", idata=[0.0, 0.8], time=[0.0, 1.0])
+    source = tmp_path / "source.npz"
+    source.write_bytes(b"not an NPZ archive")
     destination = repository.path_for("pulse")
     before = destination.read_bytes()
 
     with pytest.raises(ArbWaveformError, match="already exists") as failure:
-        repository.import_file("pulse", repository.path_for("source"))
+        repository.import_file("pulse", source)
 
     assert failure.value.reason == "data_key_exists"
     assert destination.read_bytes() == before
