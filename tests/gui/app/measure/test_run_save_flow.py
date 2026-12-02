@@ -275,7 +275,7 @@ def test_invalid_cfg_enter_explains_run_block_and_repair_clears_reason(
     notice = flow.observe(object_name="run.cfg_error")
     assert notice.visible
     assert notice.text == "Config invalid: 1 field"
-    assert blocked_run.tooltip == "Fix the fields marked in red"
+    assert blocked_run.tooltip == "See the configuration form for errors"
     inline_error = flow.observe(object_name="form.error.gain")
     assert inline_error.visible
     assert inline_error.text

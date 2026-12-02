@@ -1,0 +1,101 @@
+"""Place current Form diagnostics on mounted fields or in the summary."""
+
+from collections.abc import Collection, Mapping
+
+from qtpy.QtWidgets import QLabel, QWidget
+
+from zcu_tools.gui.form import FormErrors, FormPath, FormWritePath
+from zcu_tools.gui.widgets import error_colour, set_foreground
+
+from ._controls import FieldRow, GroupBlock
+
+
+def render_errors(
+    errors: FormErrors | None,
+    local_paths: Collection[FormWritePath],
+    rows: Mapping[FormWritePath, FieldRow],
+    groups: Collection[GroupBlock],
+    content: QWidget,
+    summary_label: QLabel,
+) -> None:
+    """Show reasons inline and the first reason without a visible field.
+
+    errors is the editor's combined snapshot. local_paths identifies text
+    rows whose effective values must clear and legacy row-local rejections.
+    rows and groups belong to content, the visibility boundary for folds and
+    element pickers. summary_label displays the first reason without a row.
+    This changes appearance only, not the draft, folds or selection.
+    """
+    # ADR-0065: each reason goes inline or into the summary, not both.
+    inline: dict[FormWritePath, list[str]] = {}
+    descendants: dict[FormWritePath, list[str]] = {}
+    summary = ""
+    unmapped = errors.unmapped_paths if errors else frozenset()
+    messages = errors.messages if errors else {}
+    for path, message in messages.items():
+        row = _visible_ancestor(path, rows, content) if path not in unmapped else None
+        location = ".".join(str(part) for part in path)
+        detail = f"{location}: {message}" if location else message
+        if row is not None:
+            target = row.field.path
+            if _shows_inline(row, path, local_paths):
+                inline.setdefault(target, []).append(
+                    message if target == path else detail
+                )
+                continue
+            if row.field.section:
+                hint = (
+                    _element_text(row, path)
+                    if row.picker is not None and target != path
+                    else location
+                )
+                descendants.setdefault(target, []).append(hint)
+        if not summary:
+            summary = detail
+    summary_label.setText(summary)
+    set_foreground(summary_label, error_colour(summary_label))
+    summary_label.setVisible(bool(summary))
+    for path, row in rows.items():
+        names = ", ".join(descendants.get(path, ()))
+        row.set_error(
+            "\n".join(inline.get(path, ())),
+            descendant_hint=f"Contains errors: {names}" if names else "",
+        )
+        if path in local_paths:
+            row.clear_value()
+    mapped_paths = tuple(path for path in messages if path not in unmapped)
+    for block in groups:
+        block.set_errors(mapped_paths)
+
+
+def _shows_inline(
+    row: FieldRow, path: FormPath, local_paths: Collection[FormWritePath]
+) -> bool:
+    # A JSON editor owns its elements; model sections only mark their location.
+    return row.field.kind == "json" or (
+        row.field.path == path and (not row.field.section or path in local_paths)
+    )
+
+
+def _visible_ancestor(
+    path: FormPath, rows: Mapping[FormWritePath, FieldRow], content: QWidget
+) -> FieldRow | None:
+    for length in range(len(path), 0, -1):
+        row = rows.get(path[:length])
+        if (
+            row is not None
+            and not row.label.isHidden()
+            and row.widget.isVisibleTo(content)
+        ):
+            return row
+    return None
+
+
+def _element_text(row: FieldRow, path: FormPath) -> str:
+    """Name the element and field a path below a picker row addresses."""
+    index = path[len(row.field.path)]
+    name = next(
+        (item.name for item in row.field.elements or () if item.index == index),
+        str(index),
+    )
+    return ".".join((name, *(str(part) for part in path[len(row.field.path) + 1 :])))

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from types import MappingProxyType
 from weakref import ref
 
 from pydantic import JsonValue
@@ -29,9 +30,9 @@ from zcu_tools.gui.form import (
 )
 from zcu_tools.gui.lifetime import LifetimeScope
 from zcu_tools.gui.session.context_types import ContextSourceUnavailableError
-from zcu_tools.gui.widgets import error_colour, set_foreground
 
 from ._controls import FieldRow, GroupBlock, LocalText, RowActions, make_error_label
+from ._feedback import render_errors
 from ._fold import ROW_SPACING
 from ._view import FieldView, present_fields, project_field
 
@@ -333,7 +334,8 @@ class FormEditor[F: FormModel](QWidget):
         write, select and run_command are all supplied or all omitted; a partial
         set raises ValueError before subscribing. FormConversionError and
         FormInputRejected show recoverable row errors and preserve state.
-        Other exceptions propagate.
+        Other exceptions propagate. Hosts can replace the feedback policy
+        through set_host_feedback before showing the editor.
         """
         if len({write is None, run_command is None, select is None}) != 1:
             raise ValueError("FormEditor needs write, select and run_command together")
@@ -347,6 +349,8 @@ class FormEditor[F: FormModel](QWidget):
         self._host_write = write
         self._host_command = run_command
         self._host_select = select
+        self._validation_errors: Callable[[], FormErrors | None] | None = None
+        self._report_rejection: Callable[[str], None] | None = None
         self._scope = LifetimeScope(self)
         self._close_control: dict[QWidget, Callable[[], None]] = {}
         self._scope.add_cleanup(self._discard_view)
@@ -359,14 +363,12 @@ class FormEditor[F: FormModel](QWidget):
         self._model_expanded: dict[FormWritePath, bool] = {}
         self._group_expanded: dict[tuple[FormWritePath, str], bool] = {}
         self._state_errors: FormErrors | None = None
-        self._last_errors: FormErrors | None = None
+        self._errors: FormErrors | None = None
         self._valid: bool | None = None
         # Hosts own outer margins; rows keep ROW_SPACING apart.
         self._layout = QVBoxLayout(self)
         self._layout.setContentsMargins(0, 0, 0, 0)
         self._layout.setSpacing(ROW_SPACING)
-        self._root_error = make_error_label(self, "form.error")
-        self._layout.addWidget(self._root_error)
         self._content = QWidget(self)
         self._layout.addWidget(self._content, stretch=1)
         content_layout = QVBoxLayout(self._content)
@@ -414,6 +416,29 @@ class FormEditor[F: FormModel](QWidget):
         names = _completion_candidates(env)
         self._env = env
         self._completion_names = names
+        self._publish()
+
+    def set_host_feedback(
+        self,
+        *,
+        validation_errors: Callable[[], FormErrors | None],
+        report_rejection: Callable[[str], None],
+    ) -> None:
+        """Use the host's current validation and report edits that roll back.
+
+        validation_errors reads the complete errors for the published state and
+        captured env, or returns None when valid. It must not mutate state. Its
+        result replaces preview errors, not preview values. Local text errors
+        still take priority, including refused text that stays in its field.
+
+        report_rejection receives the reason after a refused selection, command
+        or non-text write restores the accepted setting. That refusal does not
+        count as an input error. This method redraws the form immediately and
+        raises RuntimeError after detach.
+        """
+        self._require_state()
+        self._validation_errors = validation_errors
+        self._report_rejection = report_rejection
         self._publish()
 
     def discard_local_text(self) -> None:
@@ -489,11 +514,7 @@ class FormEditor[F: FormModel](QWidget):
         Querying performs no state write. Raises RuntimeError after detach.
         """
         self._require_state()
-        messages = dict(self._state_errors.messages) if self._state_errors else {}
-        local_errors = self.local_parse_errors()
-        if local_errors is not None:
-            messages.update(local_errors.messages)
-        return FormErrors(messages) if messages else None
+        return self._errors
 
     def detach(self) -> None:
         """Idempotently unsubscribe, disable the view and discard local text.
@@ -514,6 +535,8 @@ class FormEditor[F: FormModel](QWidget):
     def _discard_view(self) -> None:
         self._state = None
         self._env = None
+        self._validation_errors = None
+        self._report_rejection = None
         self._local.clear()
         self.setEnabled(False)
 
@@ -536,6 +559,11 @@ class FormEditor[F: FormModel](QWidget):
     def _publish(self, *, redraw: bool = True) -> None:
         state = self._require_state()
         preview = state.preview(self._require_env())
+        self._state_errors = (
+            preview.errors
+            if self._validation_errors is None
+            else self._validation_errors()
+        )
         data = state.input.data
         fields = state.describe((), self._require_env()).children
         self._sync_level(self._level, fields, data, preview, redraw=redraw)
@@ -548,7 +576,6 @@ class FormEditor[F: FormModel](QWidget):
             if path in self._rows
             and local.section == (self._rows[path].field.kind == "model")
         }
-        self._state_errors = preview.errors
         self._show_errors()
         self._publication_count += 1
 
@@ -658,7 +685,7 @@ class FormEditor[F: FormModel](QWidget):
             row = level.rows.get(field.path)
             fresh = row is None or _shape(row.field) != _shape(field)
             if fresh:
-                self._remember_initial_fold(field, preview.errors)
+                self._remember_initial_fold(field, self._state_errors)
                 if row is not None:
                     child = level.children.pop(field.path, None)
                     if child is not None:
@@ -780,12 +807,11 @@ class FormEditor[F: FormModel](QWidget):
             FormInputRejected,
             PydanticCustomError,
         ) as exc:
-            # Both routes installed nothing. Redraw the committed selector,
-            # retaining unrelated local text; never retry a refused conversion.
             message = exc.message if isinstance(exc, WriteRejected) else str(exc)
-            self._local[path] = self._rows[path].rejected_input(message)
+            self._reject(path, message, keep_text=self._rows[path].has_pending_text())
+            return
         # A changed write already rendered synchronously in the subscriber.
-        # Unchanged/rejected writes still need to update view-local errors.
+        # An unchanged write may still clear a local error.
         if not self._scope.closed and self._publication_count == publication:
             self._publish()
 
@@ -806,7 +832,8 @@ class FormEditor[F: FormModel](QWidget):
             PydanticCustomError,
         ) as exc:
             message = exc.message if isinstance(exc, WriteRejected) else str(exc)
-            self._local[path] = self._rows[path].rejected_input(message)
+            self._reject(path, message)
+            return
         if self._publication_count == publication:
             self._publish()
 
@@ -849,13 +876,15 @@ class FormEditor[F: FormModel](QWidget):
                 self._host_command(path, name)
         except (WriteRejected, FormInputRejected, PydanticCustomError) as exc:
             message = exc.message if isinstance(exc, WriteRejected) else str(exc)
-            self._local[path] = self._rows[path].rejected_input(message)
-        except FormCommandError:
+            self._reject(path, message)
+            return
+        except FormCommandError as exc:
+            if self._report_rejection is not None:
+                self._reject(path, str(exc))
+                return
             if inputs is None:
                 raise
-            # State preview already reports the participating expression/missing
-            # error. Do not create a local parse error on a valid peer field.
-            self._local.update(saved)
+            # A field command did not install any changes or alter local text.
         else:
             if inputs is not None:
                 self._local.update(
@@ -864,76 +893,43 @@ class FormEditor[F: FormModel](QWidget):
         if self._publication_count == publication or saved:
             self._publish()
 
+    def _reject(
+        self, path: FormWritePath, message: str, *, keep_text: bool = False
+    ) -> None:
+        """Redraw a refused edit, keeping text errors or reporting a restored edit."""
+        report = None if keep_text else self._report_rejection
+        if report is None:
+            self._local[path] = self._rows[path].rejected_input(message)
+        self._publish()
+        if report is not None:
+            report(message)
+
     def _unparsed(self, path: FormWritePath, local: LocalText) -> None:
         self._local[path] = local
         self._show_errors()
 
     def _show_errors(self) -> None:
-        errors = self.errors()
-        messages = dict(errors.messages) if errors else {}
-        summary = self._error_summary(messages)
-        self._summary.setText(summary)
-        set_foreground(self._summary, error_colour(self))
-        self._summary.setVisible(bool(summary))
-        self._root_error.setText(messages.pop((), ""))
-        by_row: dict[FormWritePath, list[str]] = {}
-        for path, message in messages.items():
-            target = self._error_target(path)
-            if target is not None:
-                row = self._rows[target]
-                if row.picker is not None and len(path) > len(target):
-                    # The picked element is not drawn: name it in this row.
-                    message = f"{_element_text(row, path)}: {message}"
-                by_row.setdefault(target, []).append(message)
-            else:
-                root = self._root_error.text()
-                self._root_error.setText("\n".join(filter(None, (root, message))))
-        self._root_error.setVisible(bool(self._root_error.text()))
-        for path, row in self._rows.items():
-            row.set_error("\n".join(by_row.get(path, ())))
-            if path in self._local:
-                row.clear_value()
-        for block in self._groups:
-            block.set_errors(
-                tuple(
-                    path
-                    for path in (errors.messages if errors else {})
-                    if any(path[: len(member)] == member for member in block.members)
-                )
-            )
+        previous = self._errors
+        self._errors = errors = self._combined_errors()
+        render_errors(
+            errors, self._local, self._rows, self._groups, self._content, self._summary
+        )
         valid = errors is None
         if valid != self._valid:
             self._valid = valid
             self.validity_changed.emit(valid)
-        if self._state is not None and errors != self._last_errors:
-            self._last_errors = errors
+        if self._state is not None and errors != previous:
             self.errors_changed.emit(errors)
 
-    def _error_summary(self, messages: Mapping[FormPath, str]) -> str:
-        """Locate the first error without its own visible scalar/container field."""
-        # ADR-0065: repeat only errors without their own visible field.
-        for path, message in messages.items():
-            if self._error_target(path) == path and self._rows[path].field.kind not in (
-                "model",
-                "elements",
-            ):
-                continue
-            location = ".".join(str(part) for part in path)
-            return f"{location}: {message}" if location else message
-        return ""
-
-    def _error_target(self, path: FormPath) -> FormWritePath | None:
-        for length in range(len(path), 0, -1):
-            prefix = path[:length]
-            for candidate in self._rows:
-                row = self._rows[candidate]
-                if (
-                    candidate == prefix
-                    and not row.label.isHidden()
-                    and row.widget.isVisibleTo(self._content)
-                ):
-                    return candidate
-        return None
+    def _combined_errors(self) -> FormErrors | None:
+        accepted = self._state_errors
+        messages = dict(accepted.messages) if accepted else {}
+        local = self.local_parse_errors()
+        unmapped = accepted.unmapped_paths if accepted else frozenset()
+        if local is not None:
+            messages.update(local.messages)
+            unmapped = unmapped.difference(local.messages)
+        return FormErrors(MappingProxyType(messages), unmapped) if messages else None
 
 
 def _show_picked(row: FieldRow, rows: Mapping[FormWritePath, FieldRow]) -> None:
@@ -942,16 +938,6 @@ def _show_picked(row: FieldRow, rows: Mapping[FormWritePath, FieldRow]) -> None:
     for path, element in rows.items():
         if len(path) == len(row.field.path) + 1 and path[:-1] == row.field.path:
             element.widget.setVisible(path[-1] == picked)
-
-
-def _element_text(row: FieldRow, path: FormPath) -> str:
-    """Name the element and field a path below a picker row addresses."""
-    index = path[len(row.field.path)]
-    name = next(
-        (item.name for item in row.field.elements or () if item.index == index),
-        str(index),
-    )
-    return ".".join((name, *(str(part) for part in path[len(row.field.path) + 1 :])))
 
 
 def _align_scalar_columns(rows: list[FieldRow]) -> None:

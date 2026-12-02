@@ -1,6 +1,6 @@
 # `gui.app.measure.remote`
 
-**Last updated:** 2026-12-02，Results Browser 資料根
+**Last updated:** 2026-12-03，表單診斷來源
 
 **讀者：** framework-dev。量測 GUI 的 RPC 方法、控制權與來源投影契約。
 
@@ -320,7 +320,7 @@ and advances `GUI_VERSION` to 175. MCP imports `WIRE_VERSION` from
 
 ## Form commands
 
-`tab.get_cfg` 與 `tab.describe_cfg` 的 `diagnostics` 都涵蓋完整表單，包括未參與或未在 picker 顯示的 tone。每列保存 canonical path、目前 message，以及原始 name／index。Seed_source 是初值 expression、slot、template 或作者來源說明。Seed_status 的 missing／available／literal 是 Open／Reset 的事實，Refresh 和手動補值不改寫它。Uncalibrated 只投影作者的 seed metadata，未宣告則為 null，不從缺值或數值推論。全表 diagnostics 合併 preview 與 lowered cfg errors，describe 的局部 errors 保持原契約。Owner 為 `Form.diagnostics` 與 `TabFormResource.diagnostics`，remote 不另建缺值規則。
+`tab.get_cfg` 與 `tab.describe_cfg` 的 `diagnostics` 都涵蓋完整表單，包括未參與或未在 picker 顯示的 tone。每列保存 canonical path、目前 message，以及原始 name／index。Seed_source 是初值 expression、slot、template 或作者來源說明。Seed_status 的 missing／available／literal 是 Open／Reset 的事實，Refresh 和手動補值不改寫它。Uncalibrated 只投影作者的 seed metadata，未宣告則為 null，不從缺值或數值推論。全表 diagnostics 取目前已接受的 Form 驗證結果，Form 通過才轉 cfg。它不讀 Qt 本地文字；describe 的局部 errors 保持原契約。Owner 為 `Form.diagnostics` 與 `TabFormResource.diagnostics`，remote 不另建缺值規則。
 
 內部 `tab.run_cfg_command(tab_id, path, name)` 在 canonical model-field path 執行 Form command。
 Description 的 commands 列出 name、label、target 與 inputs。Sweep 指令掛在 sweep 欄位，不掛在座標或採樣葉欄位。控制身份、busy、lifetime 與 mutation guard 沿用 `resource.run_command`。

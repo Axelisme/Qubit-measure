@@ -111,6 +111,9 @@ class _MainWindowTabActions:
     def refresh_interaction(self, tab_id: str) -> None:
         self._window.refresh_tab_interaction(tab_id)
 
+    def show_status_message(self, message: str) -> None:
+        self._window.show_status_message(message)
+
     def run_or_stop(self, tab_id: str) -> None:
         self._window.run_or_stop_tab(tab_id)
 

@@ -309,9 +309,12 @@ class FormErrors:
     messages maps model fields/mapping keys/sequence indexes to human-readable
     messages. An empty path () means a model-wide error not directed through
     field_error. Result/changes use this type only when messages is nonempty.
+    unmapped_paths marks original diagnostic paths that do not identify a
+    corresponding Form field. The paths and messages stay available to readers.
     """
 
     messages: Mapping[FormPath, str]
+    unmapped_paths: frozenset[FormPath] = frozenset()
 
 
 @dataclass(frozen=True)

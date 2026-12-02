@@ -93,6 +93,10 @@ class TabActions(Protocol):
 
     def refresh_interaction(self, tab_id: str) -> None: ...
 
+    def show_status_message(self, message: str) -> None:
+        """Replace the bottom status text without requesting confirmation."""
+        ...
+
     def run_or_stop(self, tab_id: str) -> None: ...
 
     def load_data(self, tab_id: str) -> None: ...
@@ -829,15 +833,13 @@ class ExpTabWidget(QWidget):
     def cfg_invalid_reason(self) -> str | None:
         """Return the first message blocking Run on the displayed config, or None.
 
-        Unparseable text and input the resource rejected count first, then the
-        resource's model and lowering errors. Raises RuntimeError once detached.
+        A missing form reports its preparation failure. Otherwise this reads
+        the editor's current diagnostics, including local text. Run admission
+        still validates and captures the cfg at submission.
         """
         if self._cfg.unavailable_reason is not None:
             return self._cfg.unavailable_reason
-        return self._local_cfg_invalid_reason() or self._cfg.run_invalid_reason()
-
-    def _local_cfg_invalid_reason(self) -> str | None:
-        errors = None if self._editor is None else self._editor.local_parse_errors()
+        errors = None if self._editor is None else self._editor.errors()
         if errors is None:
             return None
         path, message = next(iter(errors.messages.items()))
@@ -879,9 +881,12 @@ class ExpTabWidget(QWidget):
             self._editor_state = None
             return
         state = self._cfg.editor_state
-        # Writes and option commands go to the resource unchanged, so its busy,
-        # lifetime and notification guards and its subscriber publication
-        # cover editor input; the editor never changes the borrowed state.
+
+        def validation_errors() -> FormErrors | None:
+            result = self._cfg.result()
+            return result if isinstance(result, FormErrors) else None
+
+        # Resource mutations retain their busy, lifetime and publication guards.
         editor = FormEditor(
             state,
             self._cfg.env,
@@ -889,12 +894,13 @@ class ExpTabWidget(QWidget):
             select=self._cfg.select,
             run_command=self._cfg.run_command,
         )
-        editor.setContentsMargins(4, 4, 4, 4)
         self._editor_scope.add_cleanup(editor.detach)
-        self._editor_scope.connect(
-            editor.validity_changed, self._on_cfg_validity_changed
+        editor.set_host_feedback(
+            validation_errors=self._editor_scope.callback(validation_errors),
+            report_rejection=self._editor_scope.callback(self._on_cfg_edit_rejected),
         )
-        self._editor_scope.connect(editor.errors_changed, self._on_cfg_validity_changed)
+        editor.setContentsMargins(4, 4, 4, 4)
+        self._editor_scope.connect(editor.errors_changed, self._on_cfg_errors_changed)
         editor.set_editing_enabled(enabled=self._editing_enabled)
         self._editor = editor
         self._editor_state = state
@@ -911,7 +917,13 @@ class ExpTabWidget(QWidget):
         if self._actions is not None:
             self._actions.refresh_interaction(self.tab_id)
 
-    def _on_cfg_validity_changed(self) -> None:
+    def _on_cfg_edit_rejected(self, reason: str) -> None:
+        if self._actions is not None:
+            self._actions.show_status_message(
+                f"Change not applied. Configuration unchanged: {reason}"
+            )
+
+    def _on_cfg_errors_changed(self) -> None:
         if self._actions is not None:
             self._actions.refresh_interaction(self.tab_id)
 
@@ -1090,17 +1102,18 @@ class ExpTabWidget(QWidget):
     ) -> None:
         """Show ``Config invalid: N fields`` (``1 field`` for one canonical path).
 
-        Count resource and editor-local errors by FormPath, not message text.
+        Count the editor's current diagnostic paths, not message text.
         ADR-0065 keeps details at the fields and a repair hint in the tooltip.
         Other domain denials precede local errors and hardware exclusion;
         unavailable form factories retain their original preparation reason.
         """
-        count = self._cfg_error_count()
+        errors = None if self._editor is None else self._editor.errors()
+        count = len(errors.messages) if errors is not None else 0
         noun = "field" if count == 1 else "fields"
         self._run_cfg_notice.setText(f"Config invalid: {count} {noun}" if count else "")
         self._run_cfg_notice.setVisible(count > 0)
         decision = self._ctrl.admit(self.tab_id, TabAction.RUN)
-        repair_hint = "Fix the fields marked in red"
+        repair_hint = "See the configuration form for errors"
         if not decision.allowed:
             reason = (
                 repair_hint
@@ -1117,17 +1130,6 @@ class ExpTabWidget(QWidget):
             reason = ""
         self.run_btn.setEnabled(writable and decision.allowed and not reason)
         self.run_btn.setToolTip(reason)
-
-    def _cfg_error_count(self) -> int:
-        """Count canonical resource/visible-draft error paths, including local text."""
-        if self._cfg.unavailable_reason is not None:
-            return 0
-        result = self._cfg.result()
-        paths = set(result.messages) if isinstance(result, FormErrors) else set()
-        errors = self._editor.errors() if self._editor is not None else None
-        if errors is not None:
-            paths.update(errors.messages)
-        return len(paths)
 
     def _bind_to_controller(self, actions: TabActions) -> None:
         tab_id = self.tab_id

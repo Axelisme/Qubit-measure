@@ -30,6 +30,7 @@ from zcu_tools.gui.form import (
     Display,
     FormEnv,
     FormModel,
+    FormPath,
     FormWritePath,
     InputConverter,
     Option,
@@ -776,6 +777,42 @@ class Section:
                     raw[name] = branch.to_raw(item, env, errors, (*prefix, name))
                     break
         return raw
+
+    def preserves_field_path(self, path: FormPath) -> bool:
+        """Whether a native diagnostic path addresses the same generated field.
+
+        Ordinary model fields and model-list indexes preserve their paths.
+        Derived representations and tagged branch locations are not addresses
+        into the active draft; retain such locations only as diagnostic text.
+        """
+        if (
+            not path
+            or not isinstance(name := path[0], str)
+            or name not in self.model.model_fields
+        ):
+            return False
+        info = self.core.model_fields[name]
+        if (
+            name in self.modules
+            or name in self.branches
+            or isinstance(self.tree.get(name), LogPoints)
+            or SweepCfg in _members(info.annotation)
+        ):
+            return False
+        if any(
+            field.validation_alias is not None
+            for field in self.core.model_fields.values()
+        ):
+            return False
+        if name in self.children:
+            return self.children[name].preserves_field_path(path[1:])
+        if name in self.lists:
+            return (
+                len(path) > 2
+                and isinstance(path[1], int)
+                and self.lists[name].preserves_field_path(path[2:])
+            )
+        return len(path) == 1
 
     def to_raw(
         self,
