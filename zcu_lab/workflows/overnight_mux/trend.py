@@ -1,4 +1,4 @@
-"""Draw one scalar lifetime trace per mux participant without refitting."""
+"""Plot the recorded T1 and Echo lifetimes of each mux participant."""
 
 from __future__ import annotations
 
@@ -12,19 +12,42 @@ from matplotlib.figure import Figure
 from zcu_tools.plotting.plots import Plots
 
 if TYPE_CHECKING:
-    from .workflow import OvernightMuxPoint
+    from .workflow import OvernightMuxPoint, OvernightMuxQubit
+
+
+def _trend_columns(
+    qubits: Sequence[OvernightMuxQubit], member: str
+) -> tuple[list[float | None], list[float | None], list[str | None]]:
+    """Return lifetimes, errors, and missing-value reasons in round order."""
+    if member == "t1":
+        return (
+            [qubit.t1_us for qubit in qubits],
+            [qubit.t1_error_us for qubit in qubits],
+            [qubit.t1_reason for qubit in qubits],
+        )
+    return (
+        [qubit.t2_us for qubit in qubits],
+        [qubit.t2_error_us for qubit in qubits],
+        [qubit.t2_reason for qubit in qubits],
+    )
 
 
 def draw_overnight_mux_trend(
     plots: Plots, points: Sequence[OvernightMuxPoint], *, start_interval_s: float
 ) -> None:
-    """Draw T1/Echo panels with named qubit lines and gaps at missing values.
+    """Draw each qubit's accepted T1 and Echo as unconnected points.
 
-    plots is active env.plots. points is workflow-ordered scalar history, each
-    with aware UTC actual_start and the same ordered participants. A single
-    pair spans +/- start_interval_s seconds. UTC ticks show HH:MM:SS. Updates
-    precede journal commit, do not fit data and do not save a file. Invalid
-    interval/timestamps raise ValueError; plotting errors propagate.
+    plots is the active env.plots, not finished/released. points is the
+    workflow-ordered history, each with aware UTC actual_start and the same
+    ordered participants. Lifetimes and their recorded fit errors are in
+    microseconds. Missing errors leave points without bars; missing lifetimes
+    leave only a vertical qubit diagnosis. Points, bars, and diagnoses share
+    the qubit's legend color.
+    start_interval_s is the finite positive plan interval in seconds; a single
+    pair spans its actual start plus/minus that interval. UTC ticks show
+    HH:MM:SS. Updates precede journal commit, do not fit data, and do not save
+    a file. Invalid interval/timestamps raise ValueError; plotting errors
+    propagate.
     """
     if not isfinite(start_interval_s) or start_interval_s <= 0:
         raise ValueError("Overnight mux trend interval must be finite and positive")
@@ -46,23 +69,22 @@ def draw_overnight_mux_trend(
         for axis, member in zip(axes, ("t1", "t2"), strict=True):
             for index, first in enumerate(points[0].qubits if points else ()):
                 qubits = [point.qubits[index] for point in points]
-                values = [q.t1_us if member == "t1" else q.t2_us for q in qubits]
-                reasons = [
-                    q.t1_reason if member == "t1" else q.t2_reason for q in qubits
-                ]
-                (line,) = axis.plot(
+                values, errors, reasons = _trend_columns(qubits, member)
+                markers, _, _ = axis.errorbar(
                     times,
-                    [nan if v is None else v for v in values],
-                    "o-",
-                    label=first.name,
-                )
+                    [nan if value is None else value for value in values],
+                    yerr=[nan if error is None else error for error in errors],
+                    fmt="o",
+                    capsize=3,
+                ).lines
+                markers.set_label(first.name)
                 for time, value, reason in zip(times, values, reasons, strict=True):
                     if value is None:
                         axis.text(
                             time,
                             0.02,
                             f"{first.name}: {reason or 'missing'}",
-                            color=line.get_color(),
+                            color=markers.get_color(),
                             transform=axis.get_xaxis_transform(),
                             rotation=90,
                             va="bottom",

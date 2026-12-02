@@ -166,8 +166,9 @@ Tunables 的 `sampling` 預設 linear，控制 T1 的線性 delay sweep。設 de
 下一 pair 在 max(now, previous actual start + interval) 開始，不做 catch-up bursts。
 Stop 保留既有 commits。要接續量測，開新 run 並從 saved_run 初始化 history。
 區域變數 `trend_points` 保留具名 scalar pair tuple，不保存 Figure 或 axes。
-`overnight.trend.draw_overnight_trend` 直接畫這些 pair，缺值維持 gaps，不重 fit。
-缺值在資料區只標 `× [編號]`，完整原因依編號列在兩個 panel 下方的換行註腳。
+`overnight.trend.draw_overnight_trend` 用實心點畫每輪接受的 T1／T2 Echo，不連線、不重 fit。
+誤差棒取自同一筆接受紀錄的 `t1_error_us`／`t2_error_us`，缺誤差時只畫點。
+缺值留空，在資料區只標 `× [編號]`，完整原因依編號列在兩個 panel 下方的換行註腳。
 圖高隨註腳行數增加，保留軸標籤空間。沒有缺值時不留註腳區。
 每個 pair 開始與完整 pair 提交前更新 `overnight_trend`。圖可能先於 journal commit 顯示，不是提交證據。
 只有一個 pair 時，以 actual_start 為中心取 ±plan.start_interval_s，UTC 刻度顯示 HH:MM:SS。多 pair 保留實際時間與自動範圍。
@@ -185,7 +186,10 @@ Mux tunables 與 overnight 的欄位及意義相同。`sampling` 預設 linear�
 Overnight 與 mux 沿用 Coherence 的雙模型診斷，分別保存在 point 與每個 qubit 的 `t1_models/t2_models`。
 T1 的副模型為雙指數，零 detune Echo 的副模型為零中心高斯；圖上兩條曲線都標示。`max_model_window_factor` 只控制診斷 discarded，不改接受值、Echo relax 或趨勢圖。
 每輪保存兩個 native 檔名、排程與實際 UTC 開始時間、status，以及每個 participant 的名稱、T1/Echo 接受值、誤差與原因。
-`overnight_mux_trend` 的 T1/Echo panels 各為每個 qubit 畫一條線，缺值留 gap。單輪範圍、更新時機與不自動保存的契約同 overnight。
+`overnight_mux.trend.draw_overnight_mux_trend` 更新 `overnight_mux_trend` 的 T1／Echo panels。
+各 qubit 的接受值畫實心點，不連線。
+誤差棒取自該 qubit 同一筆接受紀錄，缺誤差時只畫點。點、誤差棒與圖例沿用 qubit 的顏色。
+缺值留空，原位置用同色的垂直 `qubit: reason` 註記。單輪範圍、更新時機與不自動保存的契約同 overnight。
 
 ## Run 摘要
 

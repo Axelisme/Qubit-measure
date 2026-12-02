@@ -48,16 +48,17 @@ def _draw_rejection_notes(figure: Figure, notes: Sequence[str]) -> None:
 def draw_overnight_trend(
     plots: Plots, points: Sequence[OvernightPoint], *, start_interval_s: float
 ) -> None:
-    """Show T1 and Echo lifetime drift without recomputing any scientific values.
+    """Show accepted T1 and Echo lifetimes as unconnected points.
 
     plots is the active env.plots, not finished/released. points contains typed
     pair summaries in workflow order with aware UTC actual_start timestamps.
+    Each point and its recorded fit error are in microseconds. A missing error
+    leaves the point without a bar; a missing lifetime leaves only a numbered
+    marker. Complete diagnoses wrap below both panels; figure height grows
+    with the footnote lines. No missing values means no footnote space.
     start_interval_s is the finite positive plan interval in seconds; a single
     pair spans its actual start plus/minus that interval. All ticks show UTC
-    HH:MM:SS. Lifetimes stay in microseconds; missing values remain NaN gaps
-    with short numbered markers. Complete diagnoses wrap below both panels;
-    figure height grows with the footnote lines. No missing values means no
-    footnote space. Empty input draws empty axes.
+    HH:MM:SS. Empty input draws empty axes.
     Updates occur when the workflow calls this function, not after a journal
     commit notification. No file is saved. Invalid time/interval raises
     ValueError; plotting errors propagate without retry.
@@ -87,12 +88,21 @@ def draw_overnight_trend(
             values = [
                 point.t1_us if member == "t1" else point.t2_us for point in points
             ]
+            errors = [
+                point.t1_error_us if member == "t1" else point.t2_error_us
+                for point in points
+            ]
             reasons = [
                 point.t1_reason if member == "t1" else point.t2_reason
                 for point in points
             ]
-            axis.plot(
-                times, [nan if value is None else value for value in values], "o-"
+            # A NaN error omits the bar without hiding its lifetime point.
+            axis.errorbar(
+                times,
+                [nan if value is None else value for value in values],
+                yerr=[nan if error is None else error for error in errors],
+                fmt="o",
+                capsize=3,
             )
             label = "T1" if member == "t1" else "T2 Echo"
             axis.set_ylabel(f"{label} (µs)")
