@@ -21,17 +21,17 @@ from zcu_lab.v2.twotone.zigzag_scan.core import (
     ZigZagScanAnalysis,
     ZigZagScanAnalyzeOptions,
     ZigZagScanBase,
-    ZigZagScanCfg,
+    ZigZagScanCommonCfg,
     ZigZagScanResult,
 )
 
 from .form import make_freq_form, make_gain_form
-from .freq import ZigZagScanCfg as FreqCfg
+from .freq import ZigZagScanFreqCfg as FreqCfg
 from .freq import ZigZagScanFreqExp
-from .gain import ZigZagScanCfg as GainCfg
+from .gain import ZigZagScanGainCfg as GainCfg
 from .gain import ZigZagScanGainExp
 
-type ZigZagScanRunResult[CfgT: ZigZagScanCfg] = RunRecord[CfgT, ZigZagScanResult]
+type ZigZagScanRunResult[CfgT: ZigZagScanCommonCfg] = RunRecord[CfgT, ZigZagScanResult]
 
 
 @dataclass
@@ -40,7 +40,7 @@ class ZigZagScanAnalyzeParams:
     find_max: Annotated[float | None, ParamMeta(label="Search to")] = None
 
 
-def _analyze[CfgT: ZigZagScanCfg](
+def _analyze[CfgT: ZigZagScanCommonCfg](
     experiment: ZigZagScanBase[CfgT],
     req: AnalyzeRequest[ZigZagScanRunResult[CfgT], ZigZagScanAnalyzeParams],
     *,
@@ -78,7 +78,7 @@ def _run_freq(cfg: FreqCfg, *, context: RunContext) -> ZigZagScanRunResult[FreqC
     return RunRecord(cfg=cfg, result=ZigZagScanFreqExp().run(cfg, context=context))
 
 
-def _summary_lines[CfgT: ZigZagScanCfg](
+def _summary_lines[CfgT: ZigZagScanCommonCfg](
     source: ZigZagScanRunResult[CfgT],
 ) -> tuple[str, ...]:
     cfg = source.cfg

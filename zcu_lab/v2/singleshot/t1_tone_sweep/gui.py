@@ -23,7 +23,7 @@ from zcu_tools.plotting.plots import Plots
 from zcu_lab.v2.singleshot.t1_tone_sweep.core import (
     T1WithToneSweepAnalyzeOptions,
     T1WithToneSweepBase,
-    T1WithToneSweepCfg,
+    T1WithToneSweepCommonCfg,
     T1WithToneSweepResult,
 )
 from zcu_lab.v2.singleshot.t1_tone_sweep.form import (
@@ -31,11 +31,11 @@ from zcu_lab.v2.singleshot.t1_tone_sweep.form import (
     make_form_gain,
 )
 from zcu_lab.v2.singleshot.t1_tone_sweep.freq import (
-    T1WithToneSweepCfg as FreqCfg,
+    T1WithToneSweepFreqCfg as FreqCfg,
 )
 from zcu_lab.v2.singleshot.t1_tone_sweep.freq import T1WithToneSweepFreqExp
 from zcu_lab.v2.singleshot.t1_tone_sweep.gain import (
-    T1WithToneSweepCfg as GainCfg,
+    T1WithToneSweepGainCfg as GainCfg,
 )
 from zcu_lab.v2.singleshot.t1_tone_sweep.gain import T1WithToneSweepGainExp
 from zcu_lab.v2.support.measure.singleshot_shared import (
@@ -43,12 +43,12 @@ from zcu_lab.v2.support.measure.singleshot_shared import (
 )
 from zcu_lab.v2.support.singleshot.util import readout_confusion_matrix
 
-type SsT1ToneSweepRunResult[CfgT: T1WithToneSweepCfg] = RunRecord[
+type SsT1ToneSweepRunResult[CfgT: T1WithToneSweepCommonCfg] = RunRecord[
     CfgT, T1WithToneSweepResult
 ]
 
 
-def _analyze[CfgT: T1WithToneSweepCfg](
+def _analyze[CfgT: T1WithToneSweepCommonCfg](
     experiment: T1WithToneSweepBase[CfgT],
     req: AnalyzeRequest[SsT1ToneSweepRunResult[CfgT], None],
     *,

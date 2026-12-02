@@ -1,10 +1,10 @@
-"""Each form exposes length and exactly one outer sweep; the other stays None."""
+"""Each form exposes length and its own required outer sweep."""
 
 from zcu_tools.cfg_model import Hidden, Range, Slot, Template
 from zcu_tools.gui.form_adapter import Form, FormContext
 
-from zcu_lab.v2.singleshot.t1_tone_sweep.freq import T1WithToneSweepCfg as FreqCfg
-from zcu_lab.v2.singleshot.t1_tone_sweep.gain import T1WithToneSweepCfg as GainCfg
+from zcu_lab.v2.singleshot.t1_tone_sweep.freq import T1WithToneSweepFreqCfg as FreqCfg
+from zcu_lab.v2.singleshot.t1_tone_sweep.gain import T1WithToneSweepGainCfg as GainCfg
 from zcu_lab.v2.support.measure.ctx_helpers import source, t1_initial_time
 
 
@@ -39,7 +39,6 @@ def make_form_gain(ctx: FormContext) -> Form[GainCfg]:
             ),
             "delay": _length_sweep(ctx),
             "gain": Range(0.0, 1.0, expts=31),
-            "freq": Hidden(),
             "relax_delay": relax_delay,
             "sampling": "linear",
             "reps": 1000,
@@ -73,7 +72,6 @@ def make_form_freq(ctx: FormContext) -> Form[FreqCfg]:
             ),
             "delay": _length_sweep(ctx),
             "freq": Range.around("$resonator.freq", "1.5 * $resonator.kappa", expts=31),
-            "gain": Hidden(),
             "relax_delay": relax_delay,
             "sampling": "linear",
             "reps": 1000,

@@ -2,7 +2,7 @@
 
 **讀者：** lab-author、agent。查找實驗的檔案分工、作者契約與各家族入口。
 
-**Last updated:** 2026-12-01，掃描方向的 Native tag
+**Last updated:** 2026-12-02，掃描身分與 Native 單位
 
 先從 [tutorial](../tutorial/README.md) 新增實驗，再按下列入口查契約與操作。
 實驗定義改動的驗收方式與命令範例見 [離線驗收](../README.md#實驗定義的離線驗收)。
@@ -76,7 +76,16 @@ Leaf 的 `__init__.py` 只提供 core exports，不載入 GUI。
 
 Notebook 量測 Single-shot T1 tone sweep 時，從 [`singleshot.t1_tone_sweep`](singleshot/t1_tone_sweep/__init__.py) 選 `T1WithToneSweepGainExp` 或 `T1WithToneSweepFreqExp`。
 Zigzag scan 從 [`twotone`](twotone/__init__.py) 選 `ZigZagScanGainExp` 或 `ZigZagScanFreqExp`。
-使用與 Exp 同名配對的 Cfg，例如 `ZigZagScanGainCfg`。每份 cfg 只接受所選方向的 sweep，且 Exp 的 `AXES_SPEC.tag` 與對應 registry key 相同。
+Exp 與 Cfg 按變體配對。每份 cfg 要求自己的 sweep，不宣告另一軸。Native `cfg_type` 是表內的實際類別名，`AXES_SPEC.tag` 與 GUI／MCP registry key 相同。
+
+| Registry key／Native tag | Cfg | Native 掃描座標 |
+| --- | --- | --- |
+| `singleshot/t1_tone_sweep/gain` | `T1WithToneSweepGainCfg` 6.0 | a.u. |
+| `singleshot/t1_tone_sweep/freq` | `T1WithToneSweepFreqCfg` 6.0 | Hz |
+| `twotone/zigzag_scan/gain` | `ZigZagScanGainCfg` 4.0 | a.u. |
+| `twotone/zigzag_scan/freq` | `ZigZagScanFreqCfg` 4.0 | Hz |
+
+頻率在 Result、Notebook 和 GUI 用 MHz。原始掃描軸的圖名和單位由變體提供，不要求可還原 cfg。Zigzag 不補未知的重複 gate。Native Load 不接舊共用 tag。
 
 同目錄的獨立實驗各有量測入口。TwoTone T1 的 [core.py](twotone/time_domain/t1/core.py)
 只放基本 T1，[t1_with_tone.py](twotone/time_domain/t1/t1_with_tone.py) 與

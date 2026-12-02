@@ -1,12 +1,14 @@
 """Retire with the offline Zigzag gain converter once no old runs need it."""
 
 import json
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import h5py as h5
 import numpy as np
 import pytest
+from numpy.typing import NDArray
+from zcu_tools.cfg_model import ConfigBase
 from zcu_tools.datafile import (
     Axis,
     Container,
@@ -15,17 +17,40 @@ from zcu_tools.datafile import (
     JsonObject,
     Variable,
     load,
+    read_variable,
     save,
 )
-from zcu_tools.experiment import CfgUnavailableWarning, load_run
+from zcu_tools.experiment import AxesSpec, CfgUnavailableWarning, load_run
 
 from migrations.convert_zigzag_gain import main
 from tests._native_support import hdf_dataset, hdf_group, native_metadata
-from zcu_lab.v2.twotone.zigzag_scan.gain import ZigZagScanGainExp
 
 LEGACY_TAG = "twotone/ge/zigzag_sweep"
 GAIN_TAG = "twotone/zigzag_scan/gain"
 RUN_ID = "20261006T010000Z-a1b2c3"
+
+
+class GainCfg(ConfigBase):
+    gain: float
+
+
+@dataclass
+class GainResult:
+    values: NDArray[np.float64]
+    times: NDArray[np.int64]
+    signals: NDArray[np.complex128]
+
+
+SPEC = AxesSpec(
+    axes=(
+        AxesSpec.Axis("values", label="Gain", unit="a.u."),
+        AxesSpec.Axis("times", label="Repetitions", unit="count", dtype=np.int64),
+    ),
+    z=AxesSpec.Z("signals", label="IQ", unit="a.u."),
+    result_type=GainResult,
+    cfg_type=GainCfg,
+    tag=GAIN_TAG,
+)
 
 
 @pytest.fixture
@@ -76,10 +101,22 @@ def write_source(root: Path, container: Container, *, run_id: str = RUN_ID) -> P
     return source
 
 
+def assert_signal_unchanged(actual: Variable, original: Variable) -> None:
+    assert actual.unit == original.unit
+    np.testing.assert_array_equal(actual.values, original.values, strict=True)
+    for axis, expected in zip(actual.axes, original.axes, strict=True):
+        assert (axis.name, axis.unit) == (expected.name, expected.unit)
+        np.testing.assert_array_equal(axis.values, expected.values, strict=True)
+
+
 def test_previews_then_converts_with_current_load_and_preserves_history(
     tmp_path: Path, historical: Container, capsys: pytest.CaptureFixture[str]
 ) -> None:
     source = write_source(tmp_path / "old", historical)
+    with h5.File(source, "r+") as file:
+        lab = hdf_group(file, "/groups/lab")
+        lab["iq"] = h5.SoftLink("/vars/signal/values")
+        lab.attrs["times"] = hdf_dataset(file, "/vars/signal/axes/Times").ref
     ledger = source.parent / "acquired.jsonl"
     ledger.write_bytes(b'{"history":"kept"}\n')
     before = (source.read_bytes(), source.stat().st_mtime_ns, ledger.read_bytes())
@@ -87,18 +124,20 @@ def test_previews_then_converts_with_current_load_and_preserves_history(
     destination = output / RUN_ID / "data.h5"
     args = ["--output-dir", str(output), str(source)]
 
-    assert main(args) == 0, "A supported old gain run must be ready in dry-run"
+    assert main(args, spec=SPEC) == 0, (
+        "A supported old gain run must be ready in dry-run"
+    )
     (preview,) = json.loads(capsys.readouterr().out)
     assert preview["source"] == str(source)
     assert preview["destination"] == str(destination)
-    assert preview["experiment"] == LEGACY_TAG
+    assert preview["source_tag"] == LEGACY_TAG
     assert preview["target_tag"] == GAIN_TAG
     assert preview["data_status"] == "recognized"
     assert preview["cfg_status"] == "unavailable"
     assert preview["status"] == "ready"
     assert not output.exists()
 
-    assert main([*args, "--write"]) == 0
+    assert main([*args, "--write"], spec=SPEC) == 0
     (written,) = json.loads(capsys.readouterr().out)
     assert written["status"] == "converted"
     assert (
@@ -109,7 +148,7 @@ def test_previews_then_converts_with_current_load_and_preserves_history(
     assert list(output.rglob("*.h5")) == [destination]
 
     with pytest.warns(CfgUnavailableWarning, match="LegacyLabberCfg"):
-        record, snapshot = load_run(destination, spec=ZigZagScanGainExp.AXES_SPEC)
+        record, snapshot = load_run(destination, spec=SPEC)
     assert record.cfg is None
     assert snapshot.roles == {"qubit": "Q1"}
     np.testing.assert_array_equal(record.result.times, [0, 3], strict=True)
@@ -126,22 +165,32 @@ def test_previews_then_converts_with_current_load_and_preserves_history(
     }
     assert result.attrs == historical.attrs
     assert result.vars["aux"].values.item() == 42
-    assert set(result.vars) == {"aux", "data"}
+    assert set(result.vars) == {"aux", "signal", "data"}
+    assert_signal_unchanged(result.vars["signal"], historical.vars["signal"])
     assert set(result.groups) == {"lab"}
     with h5.File(destination, "r") as file:
-        assert hdf_group(file, "/groups/lab").attrs["note"] == "untouched"
+        lab = hdf_group(file, "/groups/lab")
+        assert lab.attrs["note"] == "untouched"
+        linked = hdf_dataset(file, "/groups/lab/iq")
+        assert linked.id == hdf_dataset(file, "/vars/signal/values").id
+        reference = lab.attrs["times"]
+        assert isinstance(reference, h5.Reference)
+        assert file[reference].id == hdf_dataset(file, "/vars/signal/axes/Times").id
 
 
 @pytest.mark.parametrize(
-    ("defect", "cfg_status", "target", "values_checked"),
+    ("defect", "cfg_status", "target", "status"),
     [
-        ("missing", "missing", None, True),
-        ("broken_json", "invalid", None, False),
-        ("bad_envelope", "invalid", GAIN_TAG, True),
-        ("no_subtype", "unresolved", None, True),
-        ("ambiguous", "unresolved", None, True),
-        ("length", "unresolved", None, True),
-        ("modern_cfg", "unsupported", None, True),
+        ("missing", "missing", None, "pending"),
+        ("broken_json", "invalid", None, "failed"),
+        ("bad_envelope", "invalid", GAIN_TAG, "failed"),
+        ("no_subtype", "unresolved", None, "pending"),
+        ("ambiguous", "unresolved", None, "pending"),
+        ("length", "unsupported", None, "unsupported"),
+        ("freq", "unsupported", None, "unsupported"),
+        ("modern_cfg", "unsupported", None, "unsupported"),
+        ("other_doc", "recognized", GAIN_TAG, "failed"),
+        ("other_var", "recognized", GAIN_TAG, "failed"),
     ],
 )
 def test_cfg_cannot_erase_recognition_or_publish_without_loadable_evidence(
@@ -151,7 +200,7 @@ def test_cfg_cannot_erase_recognition_or_publish_without_loadable_evidence(
     defect: str,
     cfg_status: str,
     target: str | None,
-    values_checked: bool,
+    status: str,
 ) -> None:
     docs = dict(historical.docs)
     cfg = dict(docs["cfg"])
@@ -160,34 +209,41 @@ def test_cfg_cannot_erase_recognition_or_publish_without_loadable_evidence(
     else:
         docs["cfg"] = cfg
     if defect == "bad_envelope":
-        del cfg["schema_version"]
+        cfg["schema_version"] = "1.invalid"
     if defect == "no_subtype":
         cfg["values"] = {"sweep": {"times": [0, 3]}}
     if defect == "ambiguous":
         cfg["values"] = {"sweep": {"gain": {"expts": 3}, "freq": {"expts": 3}}}
     if defect == "length":
         cfg["values"] = {"sweep": {"length": {"expts": 3}}}
+    if defect == "freq":
+        cfg["values"] = {"sweep": {"freq": {"expts": 3}}}
     if defect == "modern_cfg":
         cfg["cfg_type"] = "ZigZagScanCfg"
     source = write_source(tmp_path / "old", replace(historical, docs=docs))
-    if defect == "broken_json":
-        with h5.File(source, "r+") as file:
+    with h5.File(source, "r+") as file:
+        if defect == "broken_json":
             hdf_dataset(file, "/docs/cfg")[()] = "not JSON"
+        if defect == "other_doc":
+            hdf_dataset(file, "/docs/other")[()] = "not JSON"
+        if defect == "other_var":
+            file.create_group("vars/broken")
     before = source.read_bytes()
     output = tmp_path / "out"
 
-    assert main(["--write", "--output-dir", str(output), str(source)]) == 1
+    assert main(["--write", "--output-dir", str(output), str(source)], spec=SPEC) == 1
     (row,) = json.loads(capsys.readouterr().out)
-    assert row["experiment"] == LEGACY_TAG
+    assert row["values_checked"] is True
+    assert row["source_tag"] == LEGACY_TAG
     assert row["data_status"] == "recognized"
-    assert row["values_checked"] is values_checked
     assert row["cfg_status"] == cfg_status
     assert row["target_tag"] == target
     assert row["destination"] is None
-    assert row["status"] == "pending"
-    assert "cfg" in row["reason"]
+    assert row["status"] == status
+    assert row["reason"]
     assert not output.exists()
     assert source.read_bytes() == before
+    assert_signal_unchanged(read_variable(source, "signal"), historical.vars["signal"])
 
 
 @pytest.mark.parametrize(
@@ -222,10 +278,11 @@ def test_data_outside_historical_layout_is_not_repaired_from_cfg(
     source = write_source(tmp_path / "old", replace(historical, vars=variables))
     output = tmp_path / "out"
 
-    assert main(["--write", "--output-dir", str(output), str(source)]) == 1
+    assert main(["--write", "--output-dir", str(output), str(source)], spec=SPEC) == 1
     (row,) = json.loads(capsys.readouterr().out)
-    assert row["experiment"] == LEGACY_TAG
+    assert row["source_tag"] == LEGACY_TAG
     assert row["data_status"] == data_status
+    assert row["status"] == "unsupported"
     assert row["values_checked"] is False
     assert row["cfg_status"] == "not_checked"
     assert row["target_tag"] is None
@@ -261,11 +318,11 @@ def test_destination_conflict_cancels_every_write_in_the_batch(
     before = {source: source.read_bytes() for source in sources}
     args = ["--output-dir", str(output), *(str(source) for source in sources)]
     for flags in ([], ["--write"]):
-        assert main([*flags, *args]) == 2
+        assert main([*flags, *args], spec=SPEC) == 2
         rows = json.loads(capsys.readouterr().out)
         assert len(rows) == len(sources)
         assert rows[0]["status"] == "ready"
-        assert rows[1]["status"] == "conflict"
+        assert rows[1]["status"] == "failed"
         assert rows[1]["destination"] == str(destination)
         assert rows[1]["reason"]
         assert not (output / first_id).exists()

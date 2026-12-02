@@ -7,17 +7,27 @@ from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import Literal
 
 import numpy as np
+from numpy.typing import NDArray
 from pydantic import TypeAdapter
-from zcu_tools.datafile import Container, FormatError, inspect, load, read_doc, save
-from zcu_tools.experiment import CfgSnapshot, CfgUnavailableWarning, restore_run
-from zcu_tools.experiment.metadata import RunMetadataContent, validate_cfg_snapshot
-
-from zcu_lab.v2.twotone.zigzag_scan.gain import ZigZagScanGainExp
+from zcu_tools.cfg_model import ConfigBase
+from zcu_tools.datafile import (
+    Axis,
+    Container,
+    FormatError,
+    JsonObject,
+    Variable,
+    load,
+    read_doc,
+    read_variable,
+    save,
+)
+from zcu_tools.experiment import AxesSpec, CfgUnavailableWarning, restore_run
+from zcu_tools.experiment.metadata import RunMetadataContent
 
 _LEGACY_TAG = "twotone/ge/zigzag_sweep"
-_SPEC = ZigZagScanGainExp.AXES_SPEC
 
 
 @dataclass
@@ -25,42 +35,49 @@ class _Report:
     """Per-file CLI report; earlier findings survive failures in later stages."""
 
     source: Path
-    experiment: str | None = None
-    data_status: str = "not_checked"
+    source_tag: str | None = None
+    data_status: Literal["not_checked", "unsupported", "recognized"] = "not_checked"
     values_checked: bool = False
-    cfg_status: str = "not_checked"
+    cfg_status: Literal[
+        "not_checked",
+        "missing",
+        "invalid",
+        "unsupported",
+        "unresolved",
+        "recognized",
+        "available",
+        "unavailable",
+    ] = "not_checked"
     cfg_issue: str | None = None
     target_tag: str | None = None
     destination: Path | None = None
-    status: str = "pending"
+    status: Literal["failed", "unsupported", "pending", "ready", "converted"] = "failed"
     reason: str | None = None
 
 
-def _check_layout(source: Path) -> None:
-    """Require the historical NumPy axis order, units and numeric representations."""
-    variables = inspect(source).vars
-    signal = variables.get("signal")
-    if signal is None or str(_SPEC.data_variable) in variables:
-        raise ValueError("historical layout requires /vars/signal without /vars/data")
-    axes = tuple(
-        (axis.name, axis.unit, axis.values.dtype.kind, axis.values.itemsize)
-        for axis in signal.axes
-    )
+def _historical_signal(report: _Report) -> tuple[Variable, NDArray[np.int64]] | None:
+    """Select only the historical signal, checking layout and lossless counts."""
+    try:
+        signal = read_variable(report.source, "signal")
+    except KeyError:
+        report.data_status = "unsupported"
+        report.status = "unsupported"
+        report.reason = "historical layout requires /vars/signal"
+        return None
+    axes = tuple((axis.name, axis.unit, axis.values.dtype.name) for axis in signal.axes)
     if (
-        axes != (("Sweep value", "a.u.", "f", 8), ("Times", "a.u.", "f", 8))
+        axes != (("Sweep value", "a.u.", "float64"), ("Times", "a.u.", "float64"))
         or signal.unit != "a.u."
-        or signal.dtype.kind != "c"
-        or signal.dtype.itemsize != 16
-        or not all(signal.shape)
+        or signal.values.dtype.name != "complex128"
+        or not all(signal.values.shape)
     ):
-        raise ValueError("unsupported /vars/signal layout, units or dtypes")
+        report.data_status = "unsupported"
+        report.status = "unsupported"
+        report.reason = "unsupported /vars/signal layout, units or dtypes"
+        return None
 
-
-def _transpose(stored: Container) -> Container:
-    """Build the current variable without altering IQ, gain or opaque content."""
-    variables = dict(stored.vars)
-    old = variables.pop("signal")
-    gain, times = old.axes
+    report.data_status = "recognized"
+    gain, times = signal.axes
     counts = times.values
     # The exclusive upper bound is exact in float64; int64.max is not.
     if not np.all(
@@ -69,92 +86,161 @@ def _transpose(stored: Container) -> Container:
         & (counts < float(2**63))
         & (counts == np.trunc(counts))
     ):
-        raise ValueError(
-            "/vars/signal: Times must be lossless nonnegative int64 counts"
-        )
-    if not np.all(np.isfinite(gain.values)):
-        raise ValueError("/vars/signal: Sweep value coordinates must be finite")
-    variables[str(_SPEC.data_variable)] = replace(
-        old,
-        values=old.values.T,
-        axes=(times._replace(values=counts.astype(np.int64)), gain),
-    )
-    return replace(stored, vars=variables)
+        report.reason = "/vars/signal: Times must be lossless nonnegative int64 counts"
+    elif not np.all(np.isfinite(gain.values)):
+        report.reason = "/vars/signal: Sweep value coordinates must be finite"
+    else:
+        report.values_checked = True
+        return signal, counts.astype(np.int64)
+    report.status = "unsupported"
+    return None
 
 
-def _load_source(report: _Report) -> Container:
-    """Distinguish unreadable cfg from other errors in a strict full load."""
+def _recognize_gain(report: _Report) -> bool:
+    """Use only historical identity and sweep keys; leave envelope validation to Load."""
     try:
-        return load(report.source)
+        doc = read_doc(report.source, "cfg")
+    except KeyError as error:
+        report.cfg_status = "missing"
+        report.status = "pending"
+        report.reason = str(error)
+        return False
     except FormatError:
-        try:
-            read_doc(report.source, "cfg")
-        except KeyError:
-            report.cfg_status = "missing"
-        except FormatError:
-            report.cfg_status = "invalid"
+        report.cfg_status = "invalid"
         raise
 
-
-def _require_legacy_gain(stored: Container, report: _Report) -> None:
-    """Identify gain using stored sweep keys, then validate the original envelope."""
-    doc = stored.docs.get("cfg")
-    if doc is None:
-        report.cfg_status = "missing"
-        raise ValueError("/docs/cfg: missing document")
-    values = doc.get("values")
-    sweep = values.get("sweep") if isinstance(values, dict) else None
-    gain = sweep.get("gain") if isinstance(sweep, dict) else None
-    unique_gain = (
-        isinstance(sweep, dict)
-        and isinstance(gain, dict)
-        and bool(gain)
-        and all(sweep.get(key) is None for key in ("freq", "length"))
-    )
-    if doc.get("cfg_type") == "LegacyLabberCfg" and unique_gain:
-        report.target_tag = _SPEC.tag
-
-    report.cfg_status = "invalid"
-    cfg = TypeAdapter(CfgSnapshot).validate_python(doc)
-    validate_cfg_snapshot(cfg)
+    family = doc.get("cfg_type")
+    version = doc.get("schema_version")
+    major = version.partition(".")[0] if isinstance(version, str) else ""
     if (
-        cfg.cfg_type != "LegacyLabberCfg"
-        or cfg.schema_version.split(".")[0].lstrip("0") != "1"
+        not isinstance(family, str)
+        or not family
+        or not major.isascii()
+        or not major.isdigit()
     ):
-        report.target_tag = None
+        report.cfg_status = "invalid"
+        report.reason = (
+            "/docs/cfg: missing or invalid historical cfg type or schema major"
+        )
+        return False
+    if family != "LegacyLabberCfg" or major.lstrip("0") != "1":
         report.cfg_status = "unsupported"
-        raise ValueError("/docs/cfg: only LegacyLabberCfg 1.x is supported")
-    if not unique_gain:
+        report.status = "unsupported"
+        report.reason = "/docs/cfg: only LegacyLabberCfg 1.x is supported"
+        return False
+
+    values = doc.get("values")
+    if not isinstance(values, dict):
+        report.cfg_status = "invalid"
+        report.reason = "/docs/cfg: expected object at values"
+        return False
+    sweep = values.get("sweep")
+    axis = _unique_sweep_axis(sweep) if isinstance(sweep, dict) else None
+    if axis == "gain":
+        report.cfg_status = "recognized"
+        return True
+    if axis is None:
         report.cfg_status = "unresolved"
-        raise ValueError("/docs/cfg: expected unique historical sweep.gain evidence")
+        report.status = "pending"
+        report.reason = "/docs/cfg: expected unique historical sweep.gain evidence"
+    else:
+        report.cfg_status = "unsupported"
+        report.status = "unsupported"
+        report.reason = f"/docs/cfg: historical sweep.{axis} is not a gain sweep"
+    return False
 
 
-def _plan(report: _Report, output_dir: Path) -> Container:
-    """Read recognition layers in order and validate against the real gain Load."""
+type _SweepAxis = Literal["gain", "freq", "length"]
+
+
+def _unique_sweep_axis(sweep: JsonObject) -> _SweepAxis | None:
+    """Require exactly one non-null historical axis with a nonempty descriptor."""
+    historical_axes: tuple[_SweepAxis, ...] = ("gain", "freq", "length")
+    present: list[_SweepAxis] = [
+        key for key in historical_axes if sweep.get(key) is not None
+    ]
+    if len(present) != 1:
+        return None
+    key = present[0]
+    descriptor = sweep[key]
+    return key if isinstance(descriptor, dict) and descriptor else None
+
+
+def _project_signal[ResultT, CfgT: ConfigBase](
+    signal: Variable, counts: NDArray[np.int64], spec: AxesSpec[ResultT, CfgT]
+) -> Variable:
+    """Transpose IQ and label unchanged gain/repetition quantities from the target spec."""
+    gain_axis, times_axis = spec.axes
+    if (gain_axis.scale, times_axis.scale, spec.z.scale) != (1.0, 1.0, 1.0):
+        raise ValueError("target spec would scale historical gain, repetitions or IQ")
+    return Variable(
+        signal.values.T,
+        (
+            Axis(times_axis.label, times_axis.unit, counts),
+            Axis(gain_axis.label, gain_axis.unit, signal.axes[0].values),
+        ),
+        spec.z.unit,
+    )
+
+
+def _plan[ResultT, CfgT: ConfigBase](
+    report: _Report, output_dir: Path, spec: AxesSpec[ResultT, CfgT]
+) -> Container | None:
+    """Recognize by selective reads before validating the complete new Run."""
     metadata = RunMetadataContent(read_doc(report.source, "metadata"))
-    report.experiment = metadata.experiment
-    if report.experiment != _LEGACY_TAG:
-        raise ValueError(f"not the historical {_LEGACY_TAG} experiment")
-    report.data_status = "unsupported"
-    _check_layout(report.source)
-    report.data_status = "recognized"
-    stored = _load_source(report)
-    output = _transpose(stored)
-    report.values_checked = True
-    _require_legacy_gain(stored, report)
-    doc = {**stored.docs["metadata"], "experiment": _SPEC.tag}
-    output = replace(output, docs={**stored.docs, "metadata": doc})
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", CfgUnavailableWarning)
-        restored = restore_run(output, spec=_SPEC)
-    report.cfg_status = "unavailable"
-    report.cfg_issue = restored.cfg_issue
-    current_metadata = RunMetadataContent(restored.record.metadata)
-    # load_run also projects the complete historical snapshot.
-    _ = current_metadata.snapshot
-    report.destination = output_dir / current_metadata.run_id / "data.h5"
+    report.source_tag = metadata.experiment
+    if report.source_tag != _LEGACY_TAG:
+        report.status = "unsupported"
+        report.reason = f"not the historical {_LEGACY_TAG} experiment"
+        return None
+    checked = _historical_signal(report)
+    if checked is None or not _recognize_gain(report):
+        return None
+    report.target_tag = spec.tag
+
+    # Full Load is a publication condition, not a prerequisite for recognition.
+    stored = load(report.source)
+    if spec.data_variable in stored.vars:
+        report.status = "unsupported"
+        report.reason = f"/vars/{spec.data_variable}: target variable already exists"
+        return None
+    signal, counts = checked
+    output = replace(
+        stored,
+        vars={**stored.vars, spec.data_variable: _project_signal(signal, counts, spec)},
+        docs={
+            **stored.docs,
+            "metadata": {**stored.docs["metadata"], "experiment": spec.tag},
+        },
+    )
+    destination = _validate_output(output, output_dir, report, spec)
+    report.destination = destination
     report.status = "ready"
     return output
+
+
+def _validate_output[ResultT, CfgT: ConfigBase](
+    output: Container,
+    output_dir: Path,
+    report: _Report,
+    spec: AxesSpec[ResultT, CfgT],
+) -> Path:
+    """Validate the complete typed Load contract and report its historical cfg result."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", CfgUnavailableWarning)
+        try:
+            restored = restore_run(output, spec=spec)
+        except ValueError as error:
+            # The owner's validation locates envelope errors at the cfg paths.
+            if str(error).startswith(("/docs/cfg:", "/cfg:")):
+                report.cfg_status = "invalid"
+            raise
+    report.cfg_issue = restored.cfg_issue
+    report.cfg_status = "available" if report.cfg_issue is None else "unavailable"
+    metadata = RunMetadataContent(restored.record.metadata)
+    # load_run also projects the complete historical snapshot.
+    _ = metadata.snapshot
+    return output_dir / metadata.run_id / "data.h5"
 
 
 def _check_destination(destination: Path) -> None:
@@ -185,7 +271,7 @@ def _batch_has_conflicts(reports: Sequence[_Report]) -> bool:
                 )
             _check_destination(destination)
         except OSError as error:
-            row.status = "conflict"
+            row.status = "failed"
             row.reason = str(error)
             conflict = True
     return conflict
@@ -201,43 +287,67 @@ def _publish(plans: Sequence[tuple[_Report, Container]]) -> bool:
             destination.parent.mkdir(parents=True, exist_ok=True)
             save(destination, output)  # ADR-0063: never replace an existing file.
         except (OSError, ValueError) as error:
-            row.status = "write_failed"
+            row.status = "failed"
             row.reason = str(error)
             return False
         row.status = "converted"
     return True
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+def main[ResultT, CfgT: ConfigBase](
+    argv: Sequence[str] | None = None,
+    *,
+    spec: AxesSpec[ResultT, CfgT] | None = None,
+) -> int:
     """Plan explicit source paths from argv (or sys.argv) and print JSON rows.
 
     --output-dir selects an output tree; --write publishes ready files there.
     Without --write nothing is created. Conflicts block all writes; an error
     during publication stops later writes without rolling back converted files.
-    Existing files and ledgers are not changed. Return 2 for conflicts or write
-    errors, 1 if any source is pending, and 0 otherwise.
+    Existing files and ledgers are not changed. spec selects the current
+    gain reader and disk mapping; None uses the installed lab declaration.
+    Return 2 for destination conflicts or write errors, 1 if any source could
+    not be planned, and 0 otherwise.
     """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output-dir", required=True, type=Path)
     parser.add_argument("--write", action="store_true")
     parser.add_argument("sources", nargs="+", type=Path)
     args = parser.parse_args(argv)
-    output_dir = args.output_dir.resolve()
+    output_dir: Path = args.output_dir.resolve()
+    if spec is None:
+        from zcu_lab.v2.twotone.zigzag_scan.gain import ZigZagScanGainExp
+
+        return _run_batch(
+            args.sources, output_dir, ZigZagScanGainExp.AXES_SPEC, write=args.write
+        )
+    return _run_batch(args.sources, output_dir, spec, write=args.write)
+
+
+def _run_batch[ResultT, CfgT: ConfigBase](
+    sources: Sequence[Path],
+    output_dir: Path,
+    spec: AxesSpec[ResultT, CfgT],
+    *,
+    write: bool,
+) -> int:
+    """Plan all specified sources, checking collisions before the first write."""
     reports: list[_Report] = []
     plans: list[tuple[_Report, Container]] = []
-    for source in args.sources:
+    for source in sources:
         report = _Report(source=source)
         reports.append(report)
         try:
-            output = _plan(report, output_dir)
-        except (KeyError, OSError, ValueError) as error:
+            output = _plan(report, output_dir, spec)
+        except (KeyError, OSError, RuntimeError, ValueError, TypeError) as error:
             report.reason = str(error)
         else:
-            plans.append((report, output))
-    if _batch_has_conflicts(reports) or (args.write and not _publish(plans)):
+            if output is not None:
+                plans.append((report, output))
+    if _batch_has_conflicts(reports) or (write and not _publish(plans)):
         code = 2
     else:
-        code = int(any(report.status == "pending" for report in reports))
+        code = int(len(plans) != len(reports))
     print(TypeAdapter(list[_Report]).dump_json(reports, indent=2).decode())
     return code
 

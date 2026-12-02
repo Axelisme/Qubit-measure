@@ -1,6 +1,6 @@
 # zcu_tools.datafile
 
-**Last updated:** 2026-11-23，Labber 匯出拒絕無軸變數
+**Last updated:** 2026-12-02，Container 變數選讀
 
 **讀者：** framework-dev。讀寫通用 HDF5 容器，或獨立轉出 Labber。
 
@@ -71,6 +71,10 @@ Caller 也可以用 `GroupSource(existing_path, "/subtree")` 提供自己的子�
 格式或文件非法 raise 指名來源檔的 `FormatError`，I/O 錯誤原樣傳遞。
 此入口與 load 都只接受 zcu.container 3.x。
 讀到合法文件不代表整份容器可由 load 成功載入。
+
+`read_variable(path, name)` 讀取一個具名 `Variable`。它和 `load` 使用同一個解碼器，回傳關檔後仍可用的值、座標與單位。
+只驗 Container 3.x header、`vars` 及所選變數。不讀其他變數、docs 或 groups；成功不代表整檔有效。
+`name` 和 `read_doc` 一樣只接受單一路徑段。缺指定名稱報 `KeyError`；格式或連結壞掉報指名檔案的 `FormatError`。檔案 I/O 錯誤原樣傳出。
 
 `read_docs(path, names)` 在一次開檔中讀取 tuple 指定的多份文件，關檔後回傳以名稱為 key 的 dict。
 每份文件的值是 detached `JsonObject` 或 `read_doc` 會為該份文件拋出的錯誤。

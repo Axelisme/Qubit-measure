@@ -30,22 +30,23 @@ CLI 以 `python -m migrations.migrate_storage` 執行。同來源、同宣告可
 
 Mux／單 qubit 的 Ramsey、Echo 共四個歷史 Labber 宣告由 [`migration_experiments.py`](migration_experiments.py) 固定，不從現行 Native 或 Labber 匯出選集推導。
 Mux 讀三個歷史 log，核對 Tone 原順序，把實際 detune 存入 Native 的 `docs/run_values`，保留原始 Labber carrier log，但 typed Load 的 carrier 只取歷史 cfg。單 qubit 讀一個歷史 log，將實際 detune 寫為 null，不以 cfg 名目值補入。
-Fluxonium profile 使用 `1.30`，transmon 使用 `1.31`。舊 revision 的 manifest 不續跑或重驗；用該 revision 對應的工具完成舊作業。
+兩個共用 tag 的歷史 Labber 身分改為原樣保全，詳見[歷史身分](storage_migration/README.md#native-歷史證據)。
+Fluxonium profile 使用 `1.32`，transmon 使用 `1.33`。新工具不續跑舊 revision 的 manifest，也不復用其中已分配的 Native 路徑。
 
 MIST gain 的歷史 `mist/gain / PowerDepCfg` 單 log 宣告同樣由 [`migration_experiments.py`](migration_experiments.py) 固定；[兩種 profile 的合成等價驗收](../docs/discussions/2026-11-23-mist-legacy-labber-equivalence.md#依據)當時維持 fluxonium `1.28`、transmon `1.29`，不是一般免升版規則。
 
 Operator 的路徑、授權、dry-run、備份與重跑程序見 [storage migration CLI 指南](../docs/storage-migration.md#確認路徑與授權)，欄位與單位宣告見 [先執行 dry-run](../docs/storage-migration.md#先執行-dry-run)。
 磁通與樣本的來源優先序、pending 與覆寫規則由 [storage mapping](storage_migration/README.md#meta-欄位對照) 和 [samples mapping](storage_migration/README.md#samples-mapping) 擁有。
 
-根 `module_cfg.yaml` 寫成 global 的 `library.yaml`，entry 與 point 參數直接產出 `parameters.yaml`。Exps 外的 `image/` 保留完整來源相對路徑，發布到 `result/<entry>/figures/`。其他未支援 result 檔與 `autofluxdep_runs/**` 保留在新 result entry 的相對位置，exps 附屬未知檔放到對應 point。Database 未支援檔保留 entry 相對位置，所有 Labber 原檔則統一放 `Database/<entry>/Labber/<來源相對路徑>`，不依 native 轉換成功與否分流。成功者另產 native，失敗者仍列 pending。CSV 有無法轉換的列時，合法列照常寫入樣本表，另將完整原文保存在 `result/<entry>/samples.csv`。`params.json` 不在新 entry 留副本，原文由完整備份保存。
+根 `module_cfg.yaml` 寫成 global 的 `library.yaml`，entry 與 point 參數直接產出 `parameters.yaml`。Exps 外的 `image/` 保留完整來源相對路徑，發布到 `result/<entry>/figures/`。其他未支援 result 檔與 `autofluxdep_runs/**` 保留在新 result entry 的相對位置，exps 附屬未知檔放到對應 point。Database 未支援檔保留 entry 相對位置，所有 Labber 原檔則統一放 `Database/<entry>/Labber/<來源相對路徑>`，不依 native 轉換成功與否分流。支援且驗證通過的來源另產 Native；支援但缺證據的來源列 pending。明確只保全的歷史身分不列 pending。CSV 有無法轉換的列時，合法列照常寫入樣本表，另將完整原文保存在 `result/<entry>/samples.csv`。`params.json` 不在新 entry 留副本，原文由完整備份保存。
 
 原樣保全只標 `preserved`，不代表已轉成 native 或可由分析工具解析。首次執行在備份及 entry 寫入前預檢保全目的。與新格式保留位置、其他來源的目的或既有檔案有同名及祖先／後代衝突時，工具列出來源與目的並停止，不覆寫、不改名。Resume 只重用 manifest 擁有且 hash 一致的發布，沿用 prepared publication 的既有復原協定。Data-only 不預建缺少的 point；附屬檔保持 located pending，parameters 建 point 後再 resume data。未完成保全發布不得清理來源。
 
 ## 舊 Zigzag gain → native
 
-`migrations.convert_zigzag_gain` 按順序辨識 experiment tag、量測 layout 和 cfg。只有辨識出 `twotone/ge/zigzag_sweep` 的舊 `signal` 版面，並從 `LegacyLabberCfg` 1.x 找到唯一的 `sweep.gain`，才另存為現行 gain 格式。後層出錯不清除前層已辨識的結果。例如 `docs/cfg` 不是合法 JSON 時，預覽仍能辨識舊 tag 和兩軸版面，但不產檔。
+`migrations.convert_zigzag_gain` 按順序辨識 experiment tag、量測 layout 和 cfg。只有辨識出 `twotone/ge/zigzag_sweep` 的舊 `signal` 版面，並從 `LegacyLabberCfg` 1.x 找到唯一的 `sweep.gain`，才另存為現行 gain 格式。工具先用 `datafile.read_variable` 讀實際 IQ 和座標，再查 cfg。壞 cfg 或無關內容不抹去已確認的 tag、資料版面或數值核對。
 
-現行 gain 宣告 [`ZigZagScanGainExp.AXES_SPEC`](../zcu_lab/v2/twotone/zigzag_scan/gain.py) 定義目的 tag 和資料版面。轉換器用既有 Native Load 契約驗證結果，不另做 runtime reader。原 cfg envelope 保留，不拿現行預設替換。命令和回報見[另存指南](zigzag-gain.md)。
+現行 gain 宣告 [`ZigZagScanGainExp.AXES_SPEC`](../zcu_lab/v2/twotone/zigzag_scan/gain.py) 定義目的 tag 和資料版面。轉換器用既有 Native Load 契約驗證結果，不另做 runtime reader。另存保留原 `vars.signal` 路徑、資料與引用，追加現行 `vars.data`。原 cfg envelope 原樣保留，不拿現行預設替換。命令和回報見[另存指南](zigzag-gain.md)。
 
 2026-12-02 的切換按使用者的要求決定順序：「我认为迁移的重点， 第一个是实验的识别。再来是数据的识别， 最后才是 confi 这类 metadata 的识别。后者的问题不应该影响前者的读取，你可以参考这个设计理念」。選項和先例見[討論快照](../docs/discussions/2026-12-02-zigzag-gain-offline-cutover.md)。
 

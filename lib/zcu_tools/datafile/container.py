@@ -10,7 +10,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import h5py as h5
-import numpy as np
 
 from .container_models import (
     Container,
@@ -25,9 +24,7 @@ from .container_nodes import (
     json_text,
     name_segment,
     root_attrs,
-    text_attr,
     validate_variable,
-    variable_parts,
     variable_schema,
     write_attrs,
     write_doc,
@@ -35,6 +32,9 @@ from .container_nodes import (
 )
 from .container_nodes import (
     read_doc as read_document,
+)
+from .container_nodes import (
+    read_variable as read_numeric_variable,
 )
 from .native_nodes import known_group
 
@@ -166,10 +166,7 @@ def load(path: Path) -> Container:
             result: dict[str, Variable] = {}
             for name in node_names(variables):
                 name_segment(name)
-                values, axes = variable_parts(known_group(variables, name), arrays=True)
-                result[name] = Variable(
-                    np.asarray(values[()]), axes, text_attr(values, "unit")
-                )
+                result[name] = read_numeric_variable(known_group(variables, name))
             docs = {}
             for name in node_names(documents):
                 name_segment(name)
@@ -182,6 +179,29 @@ def load(path: Path) -> Container:
             return _DetachedContainer(result, docs, groups, attrs, image)
         except ValueError as error:
             raise FormatError(f"{path}: {error}") from error
+
+
+# ADR-0080: Select one variable without validating the rest of the container.
+def read_variable(path: Path, name: str) -> Variable:
+    """Read a named major-3 variable with detached values, coordinates and units.
+
+    path is the exact container path. name is a nonempty path segment excluding
+    '.', '..', slash and NUL; invalid names raise ValueError before I/O. Only the
+    header, vars group and selected variable are validated. Success does not
+    imply load will work. Missing names raise KeyError naming the path and name.
+    Malformed headers, ancestors or selected nodes (including invalid links)
+    raise path-qualified FormatError. File I/O errors propagate.
+    """
+    name_segment(name)
+    with h5.File(path, "r") as file:
+        try:
+            root_attrs(file)
+            variables = known_group(file, "vars")
+            if variables.get(name, getlink=True) is None:
+                raise KeyError(f"{path}: variable {name!r} not found")
+            return read_numeric_variable(known_group(variables, name))
+        except (ValueError, TypeError, RuntimeError) as error:
+            raise FormatError(f"{path}: /vars/{name}: {error}") from error
 
 
 def read_doc(path: Path, name: str) -> JsonObject:
