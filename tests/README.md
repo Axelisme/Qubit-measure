@@ -1,6 +1,6 @@
 # `tests/` — test suite
 
-**Last updated:** 2026-11-27，測試進程的 QApplication 所有權
+**Last updated:** 2026-12-03，共同浴的獨立參考解
 
 **讀者：** framework-dev、agent。查閱測試的 owner、fixture、執行方式與搬遷驗收契約。
 
@@ -177,8 +177,8 @@ CPU lane 明確加 `not requires_opencl`，例如 `-m "sim and not requires_open
 Guard edge、sweep、history 與 multisegment accuracy 案例仍由下面的精度矩陣擁有，不從工具 producer 反向取得。
 
 準備參考解時，呼叫端明示每份 index 的 solver，並傳入顯式 `--scene-cache` 路徑。
-Git 只留名稱與三個 hash 的兩份小清單。數值放 repo 共用的 `scenes/v1-physical-v2` 快取，不隨 task 清理。
-首次遷移只核既有 payload 身份、point order 與 reference key，不是 builders 冷重建。
+Git 只留名稱與三個 hash 的兩份小清單。數值放 repo 共用的 `scenes/v1-physical-v3` 快取，不隨 task 清理。
+v3 reader 拒讀舊容器，使用 producer 重建。對沒有共同浴群組的模型，payload 身份、point order 與 reference key 不變。
 量測與成對工具共用每筆 name、physical_sha256、oracle_sha256、metadata_sha256 身份，不用 manifest 路徑或檔案 SHA。
 求解必須先取得成本授權，並套用當次 heavy runner 與鎖的規則。這不是量測 preflight，也不保證既有 cache 已涵蓋全部場景。
 
@@ -191,7 +191,8 @@ uv run --directory "$PWD" --no-sync -- python -m tests.simulate.evolution.contra
 ```
 
 `--converged` 與 `--interaction` 可重複指定。Producer 只讀 record 的 name、physical，既有 key 命中就讀取，只有 missing key 才用指定 solver 求解。
-目前兩個 solver 只支援 secular bath。若 cache miss 的模型帶完整 collapse operators，producer 報錯，不發布參考解。
+兩個內建 solver 都支援 secular bath 的共同浴群組。模型帶群組且 cache miss 時，其他 solver 不得發布結果。
+若內建 solver 遇到帶完整 collapse operators 的 cache miss，producer 也報錯。
 它不讀 metadata、不維護場景名稱清單，也不在失敗後換 solver。
 
 Interaction solver 適用於每個 shot 只有一個 schedule level 的靜態 schedule，各 point 的 level 可以不同。

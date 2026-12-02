@@ -14,6 +14,82 @@ from zcu_tools.simulate import evolution
 from tests.simulate.evolution.contract.accuracy_cases import accuracy_case
 
 
+def test_coherence_groups_round_trip_with_phase_sensitive_physical_hash(
+    tmp_path: Path,
+) -> None:
+    case = accuracy_case("idle_coherence")
+    with closing(case.source):
+        model = case.source.model((0,))
+        initial = case.source.initial_density
+    groups = (((0, 1, 0.1 + 0j), (1, 2, 0.05j)),)
+    grouped = replace(model, coherence_groups=groups)
+    rephased = replace(model, coherence_groups=(((0, 1, 0.1 + 0j), (1, 2, -0.05j)),))
+    path = tmp_path / "grouped-input.json"
+    with (
+        closing(evolution.ModelSource(initial, lambda level: grouped)) as source,
+        closing(evolution.ModelSource(initial, lambda level: rephased)) as other,
+    ):
+        physical = evolution.physical_input(source, case.batch)
+        record = evolution.FrozenRecord("grouped", physical)
+        other_record = replace(
+            record, physical=evolution.physical_input(other, case.batch)
+        )
+        assert record.physical_sha256 != other_record.physical_sha256
+        assert record.oracle_sha256 != other_record.oracle_sha256
+        evolution.write_frozen_input(path, source, case.batch)
+    manifest = tmp_path / "grouped-inputs.json.gz"
+    evolution.write_frozen_manifest(manifest, (record,))
+    (restored_record,) = evolution.read_frozen_manifest(manifest)
+    for decode in (
+        lambda: evolution.read_physical_input(physical),
+        lambda: evolution.read_frozen_input(path),
+        lambda: evolution.read_physical_input(restored_record.physical),
+    ):
+        with closing(decode().source) as restored:
+            assert restored.model((0,)).coherence_groups == groups
+            assert restored.model((0,)).content_identity == grouped.content_identity
+
+
+def test_no_group_model_keeps_base_content_identity_pin_and_reference_key() -> None:
+    # Preserve the no-group cache namespace across physical container upgrades.
+    case = accuracy_case("idle_coherence")
+    with closing(case.source):
+        assert case.source.model((0,)).content_identity == "synthetic-3"
+        record = evolution.FrozenRecord(
+            case.name, evolution.physical_input(case.source, case.batch)
+        )
+        assert (
+            record.physical_sha256
+            == "3a3fbbdd517f58edc8bad8519d14440cb70a33a82f571adbfafda50991e2f267"
+        )
+        assert (
+            evolution.reference_key(case.source, case.batch)
+            == "c49b3f512016cb83d3b1f2bc2f89192753772da5a83e6e4c4da4109c4d4a62ee"
+        )
+
+
+@pytest.mark.parametrize("container", ["input", "manifest"])
+def test_previous_physical_containers_are_rejected_with_valid_hashes(
+    tmp_path: Path, container: str
+) -> None:
+    case = accuracy_case("idle_coherence")
+    with closing(case.source):
+        physical = evolution.physical_input(case.source, case.batch)
+    physical["models"] = [
+        {key: value for key, value in model.items() if key != "coherence_groups"}
+        for model in json.loads(evolution.canonical_json(physical))["models"]
+    ]
+    standalone, manifest = _signed_frozen_files(
+        tmp_path, evolution.FrozenRecord(case.name, physical), version=2
+    )
+    decode = {
+        "input": lambda: evolution.read_frozen_input(standalone).source.close(),
+        "manifest": lambda: evolution.read_frozen_manifest(manifest),
+    }
+    with pytest.raises(ValueError, match=f"unsupported frozen {container} version"):
+        decode[container]()
+
+
 def test_manifest_round_trip_is_deterministic_and_rejects_invalid_identity(
     tmp_path: Path,
 ) -> None:
@@ -255,11 +331,14 @@ def test_explicit_invalid_collapse_is_rejected_even_with_correct_hashes(
 
 
 def _signed_frozen_files(
-    directory: Path, record: evolution.FrozenRecord
+    directory: Path,
+    record: evolution.FrozenRecord,
+    *,
+    version: int = evolution.FROZEN_PHYSICAL_VERSION,
 ) -> tuple[Path, Path]:
     # An external producer can supply matching digests for malformed physics.
     payload = {
-        "version": evolution.FROZEN_PHYSICAL_VERSION,
+        "version": version,
         "physical": record.physical,
         "physical_sha256": record.physical_sha256,
     }
@@ -270,7 +349,7 @@ def _signed_frozen_files(
         gzip.compress(
             evolution.canonical_json(
                 {
-                    "version": evolution.FROZEN_PHYSICAL_VERSION,
+                    "version": version,
                     "inputs": [
                         {
                             **payload,

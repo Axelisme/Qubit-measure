@@ -79,6 +79,29 @@ def require_secular_bath(model: evolution.SecularModel) -> None:
         )
 
 
+def recycling_terms(
+    model: evolution.SecularModel,
+) -> tuple[NDArray[np.float64], tuple[NDArray[np.complex128], ...]]:
+    """Return independent rank-one recycling rates and dense common jumps.
+
+    Construct full jump matrices directly from the public lines. The two
+    oracles use the model's total outgoing rates for their anticommutators,
+    since each matching jump contributes only a diagonal L†L.
+    """
+    if not model.coherence_groups:
+        return model.rates_per_ns, ()
+    rates = model.rates_per_ns.copy()
+    jumps = []
+    for group in model.coherence_groups:
+        jump = np.zeros_like(rates, dtype=np.complex128)
+        for target, source, amplitude in group:
+            jump[target, source] = amplitude
+            rates[target, source] -= abs(amplitude) ** 2
+        jumps.append(jump)
+    # A square root rounded up can leave a roundoff-sized negative residual.
+    return np.maximum(rates, 0), tuple(jumps)
+
+
 @dataclass(frozen=True)
 class _Dynamics:
     hamiltonian: Callable[[float], NDArray[np.complex128]]
@@ -95,9 +118,9 @@ def _lindblad_rhs(
     left, right = interval
     size = len(bath.energies_ghz)
     overlap = dynamics.basis.conj().T @ bath.eigenvectors
-    rates = np.where(bath.rates_per_ns > 0, bath.rates_per_ns, 0.0)
-    np.fill_diagonal(rates, 0.0)
-    outgoing = rates.sum(axis=0)
+    residual_rates, group_jumps = recycling_terms(bath)
+    jumps = tuple((jump, jump.conj().T) for jump in group_jumps)
+    outgoing = bath.rates_per_ns.sum(axis=0)
     damping = bath.dephasing_per_ns + (outgoing[:, None] + outgoing[None, :]) / 2
 
     def rhs(time: float, flat: NDArray[np.complex128]) -> NDArray[np.complex128]:
@@ -107,10 +130,10 @@ def _lindblad_rhs(
         h = dynamics.hamiltonian(interior)
         derivative = -2j * np.pi * (h @ rho - rho @ h)
         bath_rho = overlap.conj().T @ rho @ overlap
-        # Each secular jump |target><origin| feeds only target population;
-        # its anticommutator damps each entry by half the two outgoing rates.
         dissipation = -damping * bath_rho
-        dissipation[np.diag_indices(size)] += rates @ np.diag(bath_rho)
+        dissipation[np.diag_indices(size)] += residual_rates @ np.diag(bath_rho)
+        for jump, adjoint in jumps:
+            dissipation += jump @ bath_rho @ adjoint
         return (derivative + overlap @ dissipation @ overlap.conj().T).ravel()
 
     return rhs

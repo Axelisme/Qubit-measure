@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from contextlib import closing
 from dataclasses import replace
 
@@ -10,6 +11,7 @@ import pytest
 import zcu_tools.simulate.evolution as evolution
 from numpy.typing import NDArray
 
+from .interaction_reference import interaction_reference
 from .reference import (
     SolverTolerances,
     converged_reference,
@@ -80,6 +82,63 @@ def drive_track(
         np.array([0]),
         np.array([True]),
     )
+
+
+@pytest.mark.parametrize("solver", [converged_reference, interaction_reference])
+def test_reference_keeps_complex_common_jump_and_residual_direction_rates(
+    solver: Callable[
+        [evolution.ModelSource, evolution.TimelineBatch], evolution.ReferenceResult
+    ],
+) -> None:
+    # One spectator decay has both a common jump and independent residual loss.
+    # The two Bohr frequencies differ, so the interaction solver must rotate
+    # the common jump, not treat its recycling as stationary.
+    ground_rate, excited_rate, time = 0.06, 0.12, 3.4
+    rates = np.zeros((4, 4))
+    rates[0, 1], rates[2, 3] = ground_rate, excited_rate
+    energies = np.array([0.0, 0.07, 0.13, 0.26])
+    model = evolution.SecularModel(
+        (0,),
+        "complex-group",
+        energies,
+        np.eye(4, dtype=complex),
+        (),
+        rates,
+        np.zeros((4, 4)),
+        coherence_groups=(((0, 1, 0.20j), (2, 3, -0.15 + 0j)),),
+    )
+    vector = np.array([0, 1, 0, 1], dtype=complex) / np.sqrt(2)
+    batch = idle_batch(np.array([time]))
+    with (
+        closing(
+            evolution.ModelSource(np.outer(vector, vector.conj()), lambda level: model)
+        ) as source,
+        closing(evolution.Engine(1, families=("t4",))) as engine,
+    ):
+        result = solver(source, batch)
+        static = engine.evolve(source, (batch,)).densities
+
+    # Only ρ[3,1] feeds ρ[2,0], with strength +0.03i. Integrate the
+    # exponentially decaying source against the target's free phase.
+    source_pole = -0.09 - 2j * np.pi * 0.19
+    target_pole = -2j * np.pi * 0.13
+    survival = np.exp(-time * np.array([ground_rate, excited_rate]))
+    expected = (
+        np.diag([1 - survival[0], survival[0], 1 - survival[1], survival[1]]).astype(
+            complex
+        )
+        / 2
+    )
+    expected[3, 1] = 0.5 * np.exp(time * source_pole)
+    expected[2, 0] = (
+        0.015j
+        * (np.exp(time * source_pole) - np.exp(time * target_pole))
+        / (source_pole - target_pole)
+    )
+    expected[1, 3] = expected[3, 1].conjugate()
+    expected[0, 2] = expected[2, 0].conjugate()
+    np.testing.assert_allclose(result.density, expected[None], atol=2e-10, rtol=0)
+    np.testing.assert_allclose(static, result.density, atol=2e-10, rtol=0)
 
 
 def test_two_tolerance_reference_converges_to_analytic_rabi() -> None:

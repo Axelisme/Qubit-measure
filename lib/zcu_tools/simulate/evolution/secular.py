@@ -4,6 +4,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from functools import cached_property
 from hashlib import sha256
+from math import isclose, isfinite
+from struct import pack
 from threading import Lock
 from typing import ClassVar, Literal
 
@@ -126,14 +128,88 @@ class SecularDrive:
         object.__setattr__(self, "quadrature_ghz", y)
 
 
+type CoherenceLine = tuple[int, int, complex]
+"""One (target, source, amplitude) line in the energy basis; amplitude in ns^-1/2."""
+
+type CoherenceGroup = tuple[CoherenceLine, ...]
+"""Lines in one common-bath jump, with unique sources and unique targets."""
+
+
+def _coherence_line(line: object, size: int, label: str) -> CoherenceLine:
+    if not isinstance(line, tuple) or len(line) != 3:
+        raise ValueError(f"{label} must be (target, source, amplitude)")
+    target, source, amplitude = line
+    for index in (target, source):
+        if (
+            isinstance(index, bool)
+            or not isinstance(index, (int, np.integer))
+            or not 0 <= index < size
+        ):
+            raise ValueError(f"{label} indices must be integers in [0, {size})")
+    if target == source:
+        raise ValueError(f"{label} must connect off-diagonal states")
+    if not isinstance(amplitude, (int, float, complex, np.number)):
+        raise ValueError(f"{label} amplitude must be a finite complex number")
+    try:
+        value = complex(amplitude)
+    except OverflowError as exc:
+        raise ValueError(f"{label} amplitude must be finite") from exc
+    if not (isfinite(value.real) and isfinite(value.imag)):
+        raise ValueError(f"{label} amplitude must be finite")
+    return int(target), int(source), value
+
+
+def validate_coherence_groups(
+    groups: object, rates: NDArray[np.float64]
+) -> tuple[CoherenceGroup, ...]:
+    """Normalize group tuples against the square total directional rate matrix.
+
+    Return tuples of built-in ints and complex values. Raise ValueError naming
+    the first malformed group/line, repeated endpoint or rate over-allocation.
+    """
+    if not isinstance(groups, tuple):
+        raise ValueError("coherence_groups must be a tuple of groups")
+    if not groups:
+        return ()
+    validated: list[CoherenceGroup] = []
+    assigned: dict[tuple[int, int], float] = {}
+    for group_index, group in enumerate(groups):
+        label = f"coherence_groups group {group_index}"
+        if not isinstance(group, tuple) or len(group) < 2:
+            raise ValueError(f"{label} must be a tuple of at least two lines")
+        sources, targets = set(), set()
+        lines: list[CoherenceLine] = []
+        for index, line in enumerate(group):
+            name = f"{label} line {index}"
+            target, source, amplitude = _coherence_line(line, len(rates), name)
+            if source in sources or target in targets:
+                endpoint = "source" if source in sources else "target"
+                raise ValueError(f"{name} repeats a {endpoint} in its group")
+            sources.add(source)
+            targets.add(target)
+            pair = (target, source)
+            power = amplitude.real * amplitude.real + amplitude.imag * amplitude.imag
+            total = assigned.get(pair, 0.0) + power
+            limit = float(rates[pair])
+            # sqrt(rate) followed by squaring can round above the supplied rate.
+            if total > limit and not isclose(
+                total, limit, rel_tol=8 * np.finfo(float).eps
+            ):
+                raise ValueError(f"{name} exceeds the total rate for {pair}")
+            assigned[pair] = total
+            lines.append((target, source, amplitude))
+        validated.append(tuple(lines))
+    return tuple(validated)
+
+
 @dataclass(frozen=True)
 class SecularModel:
     """One flux level's Lindblad model, in its own H0 eigenbasis.
 
     level: quantized flux, one integer per loop; zero is round DC.
     identity: caller's nonempty namespace for the level and its secular model
-        data. Shifted models append the correction fingerprint. It does not
-        distinguish explicit collapse operators; use content_identity for that.
+        data. Shifted models append the correction fingerprint. Use
+        content_identity to distinguish explicit collapse operators or groups.
     energies_ghz: float64 (M,), H0/h eigenvalues in cycles/ns. A physical
         model must be ascending. ModelSource.shifted_model keeps the physical
         indices even when its corrected energies no longer ascend.
@@ -142,18 +218,28 @@ class SecularModel:
     drives: uniquely named ports in this eigenbasis, all of dimension M.
     rates_per_ns: nonnegative float64 (M,M), R[target,source], zero diagonal;
         population generator is R - diag(R.sum(axis=0)).
-    dephasing_per_ns: nonnegative symmetric float64 (M,M), zero diagonal;
-        coherence decay is (R.sum(0)[i]+R.sum(0)[j])/2 + dephasing[i,j].
+    dephasing_per_ns: nonnegative symmetric float64 (M,M), zero diagonal.
     collapse_operators: optional full Lindblad matrices L (M,M) in this same
-        eigenbasis, in ns**(-1/2). Applied in addition to the rates and dephasing.
+        eigenbasis, in ns**(-1/2). Applied in addition to the secular bath.
+    coherence_groups: optional tuple of common-bath jumps. Each group is a
+        tuple of at least two (target, source, complex amplitude) lines with
+        distinct sources and distinct targets. State indices are zero-based
+        and each line is off-diagonal in this energy basis. Amplitudes are
+        finite and in ns**(-1/2). Their squared magnitudes already count toward
+        R; the sum across groups for any direction cannot exceed its total R.
+    The secular contribution to dρ[i,j]/dt (i != j) is
+    -((R.sum(0)[i]+R.sum(0)[j])/2 + dephasing[i,j])*ρ[i,j], plus
+    a*conj(b)*ρ[s,u] for every ordered pair of distinct lines (i,s,a) and
+    (j,u,b) in a group. `kernels._secular` owns the mapping. Groups do not
+    change the population generator.
     Arrays own read-only copies. Shape, ordering, Hermiticity or unitary errors
     raise ValueError (matrix absolute tolerance 1e-10). Secular applicability
     and complete positivity of pure dephasing remain the builder's contract.
 
     Raises:
         ValueError: message names shape, finite data, ascending energies,
-        unitary vectors, nonnegative rates, zero diagonal, or symmetric
-        dephasing, according to the violated condition.
+        unitary vectors, nonnegative rates, zero diagonal, symmetric
+        dephasing, or the invalid coherence group and line.
     """
 
     level: FluxLevel
@@ -165,6 +251,7 @@ class SecularModel:
     dephasing_per_ns: NDArray[np.float64]
 
     collapse_operators: tuple[NDArray[np.complex128], ...] = ()
+    coherence_groups: tuple[CoherenceGroup, ...] = ()
 
     _requires_ascending_energies: ClassVar[bool] = True
 
@@ -204,6 +291,8 @@ class SecularModel:
         for matrix in collapse:
             shape(matrix, (size, size), "collapse operator")
         object.__setattr__(self, "collapse_operators", collapse)
+        groups = validate_coherence_groups(self.coherence_groups, rates)
+        object.__setattr__(self, "coherence_groups", groups)
         for name, value in (
             ("energies_ghz", energies),
             ("eigenvectors", vectors),
@@ -214,18 +303,30 @@ class SecularModel:
 
     @cached_property
     def content_identity(self) -> str:
-        """Return the Engine model key, including ordered complex jump matrices.
+        """Return the Engine model key, including explicit jumps and group lines.
 
-        With no explicit operators this equals identity. A shifted model's
-        identity already includes the registered correction fingerprint.
-        The frozen codec stores identity and the matrices separately.
+        With neither addition this equals identity. A shifted model's identity
+        already includes the registered correction fingerprint. The frozen
+        codec stores identity, explicit jump matrices and group lines separately.
         """
-        if not self.collapse_operators:
-            return self.identity
-        digest = sha256()
-        for jump in self.collapse_operators:
-            digest.update(jump.astype("<c16", copy=False).tobytes())
-        return f"{self.identity}:collapse:{len(self.energies_ghz)}:{digest.hexdigest()}"
+        identity = self.identity
+        if self.collapse_operators:
+            digest = sha256()
+            for jump in self.collapse_operators:
+                digest.update(jump.astype("<c16", copy=False).tobytes())
+            identity = (
+                f"{identity}:collapse:{len(self.energies_ghz)}:{digest.hexdigest()}"
+            )
+        if self.coherence_groups:
+            digest = sha256()
+            for group in self.coherence_groups:
+                digest.update(pack("<Q", len(group)))
+                for target, source, amplitude in group:
+                    digest.update(
+                        pack("<QQdd", target, source, amplitude.real, amplitude.imag)
+                    )
+            identity = f"{identity}:coherence_groups:{digest.hexdigest()}"
+        return identity
 
 
 class _ShiftedSecularModel(SecularModel):
@@ -450,8 +551,10 @@ class ModelSource:
         Adds the registered GHz energies and ns^-1 coherence-pair dephasing to
         model(level) and includes content in the returned model's identity.
         Physical level, eigenvectors, drive quadratures, transition rates,
-        collapse operators and initial_density stay unchanged; no state reordering or basis rotation
-        occurs. Successful shifted models are cached per (level, content), with
+        collapse operators and initial_density stay unchanged. The builder's
+        coherence groups are retained without rechecking the shifted Bohr
+        frequencies. No state reordering or basis rotation occurs.
+        Successful shifted models are cached per (level, content), with
         serialized cache access. close() clears this cache and registrations.
 
         Builder errors propagate unchanged, before content lookup. Unregistered
@@ -477,6 +580,7 @@ class ModelSource:
                     rates_per_ns=model.rates_per_ns,
                     dephasing_per_ns=model.dephasing_per_ns + shift.dephasing_per_ns,
                     collapse_operators=model.collapse_operators,
+                    coherence_groups=model.coherence_groups,
                 )
             return self._shift_models[identity]
 

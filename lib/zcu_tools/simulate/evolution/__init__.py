@@ -84,6 +84,8 @@ from .scene_cache import (
     write_scene_record,
 )
 from .secular import (
+    CoherenceGroup,
+    CoherenceLine,
     FluxExpansion,
     FluxLevel,
     FluxSchedule,

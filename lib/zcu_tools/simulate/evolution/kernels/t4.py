@@ -7,19 +7,24 @@ from numba import njit
 from numpy.typing import NDArray
 from scipy.linalg import expm
 
-from ...baths import population_generator
 from ..kernel import ApplyContext, KernelContext, Prepared, SegmentTable
-from ._secular import coherence_decay
+from ..secular import FluxLevel
+from ._secular import CoupledCoherences, SecularBath, secular_bath
 
 
 @dataclass(frozen=True)
 class _Static:
     population: NDArray[np.float64]
     coherence: NDArray[np.complex128]
+    coupled: tuple[CoupledCoherences | None, ...]
 
     @property
     def nbytes(self) -> int:
-        return self.population.nbytes + self.coherence.nbytes
+        return (
+            self.population.nbytes
+            + self.coherence.nbytes
+            + sum(step.nbytes for step in self.coupled if step is not None)
+        )
 
 
 @njit(nogil=True, cache=True)
@@ -43,8 +48,9 @@ def _apply(population, coherence, indices, states):
 class T4:
     """Zero-tone static Lindblad channel; keys encode level and duration in ns.
 
-    Population propagation is exp(Q*t). Each off-diagonal element acquires
-    its exact energy phase and secular decay. No density is read in prepare.
+    Population propagation is exp(Q*t). Uncoupled coherences get their exact
+    energy phase and decay. Connected coherences evolve together with the same
+    phase and decay in each exact block. No density is read in prepare.
     """
 
     name = "t4"
@@ -91,31 +97,31 @@ class T4:
         rows: NDArray[np.int64],
         context: KernelContext,
     ) -> Prepared:
-        """Build immutable population matrices and coherence factors per key."""
+        """Build immutable population and coherence maps per key."""
         source, budget = context.source, context.budget
         del table, rows, budget
-        populations, coherences = [], []
+        baths: dict[
+            tuple[FluxLevel, bytes], tuple[SecularBath, NDArray[np.float64]]
+        ] = {}
+        populations, coherences, coupled = [], [], []
         for key in keys:
-            model = source.shifted_model(
-                tuple(int(v) for v in key["level"]), bytes(key["shift"])
-            )
+            model_key = (tuple(int(v) for v in key["level"]), bytes(key["shift"]))
+            if model_key not in baths:
+                model = source.shifted_model(*model_key)
+                energy = model.energies_ghz
+                phase_rate = -2 * np.pi * (energy[:, None] - energy[None, :])
+                baths[model_key] = secular_bath(model), phase_rate
+            bath, phase_rate = baths[model_key]
             duration = float(key["duration"])
-            populations.append(
-                expm(duration * population_generator(model.rates_per_ns))
-            )
-            gamma = coherence_decay(model)
-            energy = model.energies_ghz
-            coherences.append(
-                np.exp(
-                    duration
-                    * (-2j * np.pi * (energy[:, None] - energy[None, :]) - gamma)
-                )
-            )
+            populations.append(expm(duration * bath.population_generator))
+            factors, blocks = bath.coherence_step(duration, phase_rate)
+            coherences.append(factors)
+            coupled.append(blocks)
         population = np.asarray(populations, dtype=np.float64)
         coherence = np.asarray(coherences, dtype=np.complex128)
         population.setflags(write=False)
         coherence.setflags(write=False)
-        return _Static(population, coherence)
+        return _Static(population, coherence, tuple(coupled) if any(coupled) else ())
 
     def guard_prepared(
         self,
@@ -159,4 +165,9 @@ class T4:
         if not isinstance(prepared, _Static):
             raise ValueError("T4 requires its own prepared payload")
         _apply(prepared.population, prepared.coherence, key_index, states)
+        if prepared.coupled:
+            for key, rho in zip(key_index, states, strict=True):
+                step = prepared.coupled[key]
+                if step is not None:
+                    step.apply(rho)
         return np.zeros(len(rows), dtype=np.bool_)

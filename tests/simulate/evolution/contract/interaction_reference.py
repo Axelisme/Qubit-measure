@@ -8,7 +8,12 @@ from numpy.typing import NDArray
 from scipy.integrate import solve_ivp
 from zcu_tools.simulate.evolution import ModelSource, SecularModel, TimelineBatch
 
-from .reference import ReferenceResult, SolverTolerances, require_secular_bath
+from .reference import (
+    ReferenceResult,
+    SolverTolerances,
+    recycling_terms,
+    require_secular_bath,
+)
 
 _COARSE = SolverTolerances(2e-10, 2e-12)
 _FINE = SolverTolerances(2e-12, 2e-14)
@@ -38,9 +43,10 @@ def interaction_reference(
     2e-12/2e-14. max_step_ns is the positive step ceiling for both solves;
     long sampled inputs can use a larger ceiling while retaining adaptive
     tolerances. Integrations stop at envelope knots, drive support and explicit
-    segment boundaries. The exact H0 interaction transform drops no drive terms;
-    secular jumps and elementwise dephasing are invariant under this transform.
-    The final state is rotated back to the lab frame and DC energy basis.
+    segment boundaries. The exact H0 interaction transform keeps all drive
+    terms and rotates the common-bath jumps. Rank-one jump dissipators and
+    elementwise dephasing stay invariant. The final state is rotated back to
+    the lab frame and DC energy basis.
 
     Raise ValueError for any continuous flux waveform (even constant), multiple
     schedule levels within a shot, or segment shifts. Waveforms need a separate
@@ -173,7 +179,8 @@ def _interval_rhs(
     gaps = model.energies_ghz[:, None] - model.energies_ghz[None, :]
     outgoing = model.rates_per_ns.sum(axis=0)
     damping = model.dephasing_per_ns + (outgoing[:, None] + outgoing[None, :]) / 2
-    bath = np.stack((model.rates_per_ns, damping))
+    residual_rates, jumps = recycling_terms(model)
+    bath = np.stack((residual_rates, damping))
     tones, drives = [], []
     for track in batch.tracks:
         origin = track.start_ns[point]
@@ -206,9 +213,16 @@ def _interval_rhs(
 
     def rhs(time: float, flat: NDArray[np.complex128]) -> NDArray[np.complex128]:
         interior = min(max(time, np.nextafter(left, right)), np.nextafter(right, left))
-        return _interaction_derivative(
+        derivative = _interaction_derivative(
             interior, flat, gaps, bath, tone_data, drive_data
         )
+        if jumps:
+            phase = np.exp(2j * np.pi * gaps * interior)
+            state = flat.reshape(size, size)
+            for jump in jumps:
+                rotated = jump * phase
+                derivative += (rotated @ state @ rotated.conj().T).ravel()
+        return derivative
 
     return rhs
 

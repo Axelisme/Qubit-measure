@@ -1,6 +1,6 @@
 # Segment evolution
 
-**Last updated:** 2026-11-24, same-carrier folding and single-tone gate admission
+**Last updated:** 2026-12-03, coherence transfer in the secular bath
 
 **讀者：** framework-dev、agent。Segment evolution 的公開輸入、路由與數值邊界。
 
@@ -42,7 +42,7 @@ The exports in [__init__.py](__init__.py) fall into these groups:
 | Execution and results | `Engine`, `EvolutionResult`, `PathDiagnostics`, `FamilyRouting`, `StarkOrderInversion`, `Cancelled`, `SEGMENT_NUMERIC_VERSION` |
 | Execution capture | `CaptureBuffer`, `CaptureMetadata`, `CaptureRoute`, `CaptureCandidate`, `CapturePrefixRun`, `CapturePosition`, `CaptureAdopter`, `CaptureSampledAdmission`, `CaptureSampledSpot`, `CaptureRowKey` |
 | Dispatch inspection | `DispatchInspection`, `DispatchRow`, `DispatchCandidate`, `RowKey` |
-| Engine model source and routing history | `ModelSource`, `SecularModel`, `SecularDrive`, `RoutingHistory` |
+| Engine model source and routing history | `ModelSource`, `SecularModel`, `SecularDrive`, `CoherenceGroup`, `CoherenceLine`, `RoutingHistory` |
 | Sampled guard reuse within one preparation | `SampledRWAProbeMemo` |
 | Flux description | `FluxExpansion`, `FluxTerm`, `FluxLevel`, `FluxSchedule`, `FluxWaveform` |
 | Batched timelines | `TimelineBatch`, `DriveTrack`, `EnvelopeSpec`, `SegmentShift`, `segment_spans` |
@@ -77,22 +77,31 @@ ns times `exp(i*(phase_rad + 2π*frequency_ghz*t_ns))`, where `t_ns` is measured
 from the shot's common time origin.
 
 `SecularModel` supplies energies, drive quadratures, directional rates and pure
-dephasing in each quantized flux level's energy basis. The optional
-`collapse_operators` tuple supplies full complex `L` matrices in that basis,
-in ns⁻½. CPU `dop853` adds each `LρL† − {L†L,ρ}/2` to the secular bath and
-transforms it with the Hamiltonian into the integration frame.
-Keep the coherent components of one physical jump in one matrix. Use `()` when
-there are no explicit operators; the existing secular routes are unchanged.
+dephasing in each quantized flux level's energy basis. Its optional
+`coherence_groups` describe common-bath jumps as tuples of `(target, source,
+complex amplitude)` lines in ns⁻½. Each group has distinct sources and distinct
+targets. The total directional rates already include the squared amplitudes.
+A group adds cross terms that transfer coherence between pairs of states without
+changing the populations' generator. The group field does not select the
+`full_loss` domain. A segment energy shift keeps the builder's groups even when
+the shift changes the transition frequencies.
+
+The optional `collapse_operators` tuple supplies full complex `L` matrices in
+that basis, also in ns⁻½. CPU `dop853` adds each `LρL† − {L†L,ρ}/2` to the
+secular bath and transforms it with the Hamiltonian into the integration frame.
+Keep the coherent components of one explicit jump in one matrix. Use `()` when
+there are no explicit operators.
+
 The model builder owns physical applicability. Records own read-only copies
-and reject invalid shapes or nonfinite operators. `SecularModel.identity` is the
+and reject malformed groups and operators. `SecularModel.identity` is the
 caller's model namespace, not a complete physics key. A shifted model appends
 the correction fingerprint to that namespace. An evolve-local model with folded
 ports keeps the original namespace. The virtual port bank is not part of the
 model identity. Keys that outlive the evolve use the row's drive recipe instead.
-`SecularModel.content_identity` adds the ordered complex jump matrices to the
-namespace and equals `identity` when there are no jumps. The Engine uses it for
-preparation and routing reuse.
-The frozen codec stores the namespace and matrices separately.
+`SecularModel.content_identity` adds the ordered group lines and explicit jump
+matrices to the namespace when present. The Engine uses it for preparation and
+routing reuse. The frozen codec stores the namespace, groups and matrices
+separately.
 
 For a row with explicit operators, `dop853` is the only candidate. The timeline
 must stay at a fixed flux level without a supplied flux waveform. `families=` can
@@ -290,14 +299,14 @@ owns the OpenCL context and releases it on `close()` after active work ends.
 [`FROZEN_PHYSICAL_VERSION`](frozen.py) owns the physical decoding contract for
 manifests and standalone inputs. It changes when fields, units, dtypes, defaults
 or Engine-input reconstruction change. [`SCENE_CACHE_VERSION`](scene_cache.py)
-owns the index JSON and cache-directory revision. The physical version is 2;
+owns the index JSON and cache-directory revision. The physical version is 3;
 the scene-cache version is 1. Consumers compare both without parsing storage
 layout. `SEGMENT_NUMERIC_VERSION` records numerical algorithm semantics, not
 input-format compatibility.
 
 The public codec snapshots a `ModelSource` and one `TimelineBatch` without
 running an Engine or a solver. `write_frozen_input(path, source, batch)` writes
-physical version 2, a complete `physical` record and its `physical_sha256`.
+physical version 3, a complete `physical` record and its `physical_sha256`.
 `read_frozen_input(path)` checks the version and hash, then returns a
 `FrozenInput(source, batch)`. The caller closes the returned source.
 
@@ -311,9 +320,13 @@ source has a fresh owned history and a finite level-to-model mapping. Each flux
 level may appear only once in the model table. Unlisted levels raise `KeyError`.
 Omit `collapse_operators` for models without explicit jumps. When present, it
 must be a nonempty ordered list of finite complex matrices of the model's size.
-The v2 standalone reader rejects v1 containers even with matching hashes.
-No-jump snapshots keep their v1 physical and oracle hashes. The codec does not
-store Python builders, devices or registered source shifts.
+Omit `coherence_groups` for models without groups. When present, it is a nonempty
+ordered list of groups, each containing `[target, source, amplitude]` lines.
+The complex amplitudes use the same real/imag encoding as the jump matrices.
+Readers reject older containers even with matching hashes. Snapshots without
+groups keep their physical hash, oracle hash and reference key. Recreate old
+containers with the producer rather than copying them into the new cache root.
+The codec does not store Python builders, devices or registered source shifts.
 
 `canonical_json` uses sorted keys, compact separators, nested array lists and
 real/imag objects for complex values. It rejects nonfinite values. `digest`
@@ -322,12 +335,12 @@ model namespaces. Complete physical hashes include those namespaces;
 identity-free hashes allow oracle sharing. Neither hash is a reference key.
 
 `write_frozen_manifest(path, records)` writes ordered `FrozenRecord` values as
-physical-version-2 canonical JSON inside stdlib gzip. `FrozenRecord(name, physical,
+physical-version-3 canonical JSON inside stdlib gzip. `FrozenRecord(name, physical,
 metadata=None)` keeps caller metadata opaque. Its `physical_sha256` and
 `oracle_sha256` properties calculate the complete and identity-free hashes.
 The writer calculates both hashes. `read_frozen_manifest(path)` checks the
 version and both hashes, then returns a tuple in original order. Both reject
-duplicate names, duplicate flux levels and invalid collapse operators. The
+duplicate names, duplicate flux levels, invalid jumps and invalid groups. The
 gzip header has mtime=0 and no filename, so identical records produce identical bytes
 at different paths. Reconstruct a source separately with
 `read_physical_input(record.physical)` and close it after use. The container
@@ -366,9 +379,9 @@ The independent preparation entry point is
 It reads only frozen record names and physics. The caller explicitly maps each
 index to the independent lab-frame or interaction-picture solver and supplies
 an explicit scene cache. The producer checks the reference cache first. A miss
-calls only the selected solver. If the selected bath has explicit collapse
-operators, the built-in solvers raise `ValueError` and the producer writes no
-result.
+calls only the selected solver. Only the two built-in solvers can prepare a
+miss with coherence groups. Neither supports explicit collapse operators. For
+unsupported baths the producer raises `ValueError` without writing a result.
 `--scenario NAME` requires one matching row across the
 supplied indexes before reading payloads. Zero or multiple matches fail without
 solving; other rows need no payload. Without a scenario, all indexed rows remain
@@ -620,7 +633,7 @@ manifest. `read_frozen_manifest` returns only the Engine records and requires
 the current physical version.
 
 `capture_directory() -> Path` returns the absolute
-`<user-cache-root>/simulator-debug/v2` directory without creating it.
+`<user-cache-root>/simulator-debug/v3` directory without creating it.
 The writer and Numba use the same resolver. Set `ZCU_TOOLS_CACHE_DIR` before
 use to select another non-empty absolute cache root. Without an override,
 platformdirs selects the root, with the system temporary directory as fallback.
@@ -1040,7 +1053,7 @@ and the original route.
 
 | Family and use | Dispatch domain | Approximation and numerical admission | Pinned accuracy cases | Full density ≤ 2e-3 |
 | --- | --- | --- | --- | --- |
-| [`t4`](kernels/t4.py), static idle evolution | `idle` | Exact secular population semigroup and coherence phases/decay. Guard requires zero tones; no approximation threshold. | [`idle_coherence`](../../../../tests/simulate/evolution/contract/accuracy_cases.py) | PASS |
+| [`t4`](kernels/t4.py), static idle evolution | `idle` | Exact population semigroup. Exponentiates each connected coherence block with transfer, decay and H0 phases together. Uncoupled entries use scalar factors. Guard requires zero tones; no approximation threshold. | [`idle_coherence`](../../../../tests/simulate/evolution/contract/accuracy_cases.py), [spectator Ramsey and echo](../../../../tests/simulate/evolution/test_coherent_bath.py) | PASS |
 | [`adiabatic_map`](kernels/adiabatic_map.py), undriven flux transport | `adiabatic` | Preserve ordered populations, integrate dynamical/gauge phases and decay coherences. Requires waveform samples. Quadrature doubles from 4 to 4096 nodes per knot interval until phase-factor change ≤ B/10; overlap < 0.25 forces refinement. This does not check nonadiabatic transitions, degeneracy or crossings. | [`adiabatic_ramp`](../../../../tests/simulate/evolution/contract/accuracy_cases.py) | PASS |
 | <a id="flux-dop853"></a>[`flux_dop853`](kernels/flux_dop853.py), driven continuous flux | `flux` | Integrate full H(flux(t)) with a fixed quantized secular bath per row, stopping at active flux/envelope knots. Requires tones and waveform samples. Local rtol = min(1e-4, 0.03B), atol = min(1e-6, 0.0003B), from the [shared solver](kernels/_dop853.py). | [`continuous_flux`](../../../../tests/simulate/evolution/contract/accuracy_cases.py) | PASS |
 | [`slow_envelope`](kernels/slow_envelope.py), low-carrier constant drive | `slow`, carrier magnitude strictly below 30 MHz | Nonzero carriers use midpoint-held full Hamiltonians with Strang bath half-steps, default 20 holds per period. Dissipative DC uses the exact constant Lindblad channel without splitting, storing O(M⁴) complex values for M levels. Bath-free DC uses one unitary. Dispatch and kernel guard share the strict absolute-carrier < 30 MHz comparison; exactly ±30 MHz belongs to plateau. No budget adaptation; historical population calibration is separate from this density measurement. | [`low_carrier`, `dephasing_pump`, `raman_decay`, `raman_weak_legs`](../../../../tests/simulate/evolution/contract/accuracy_cases.py); [boundary contract](../../../../tests/simulate/evolution/contract/test_routing_boundaries.py) | PASS |
@@ -1104,10 +1117,12 @@ The earlier 8.066669e-3 edge is replaced, not retained as an expected failure.
 Both independent timeline solvers,
 [lab-frame `reference_timeline`](../../../../tests/simulate/evolution/contract/reference.py)
 and [interaction-picture `interaction_density`](../../../../tests/simulate/evolution/contract/interaction_reference.py),
-build their dissipative terms from the secular bath's `rates_per_ns` and
-`dephasing_per_ns`. On inputs both support, they integrate the same Lindblad
-equation with this secular bath and retain all Hamiltonian drive terms, without
-a rotating-wave approximation. Both raise `ValueError` for explicit collapse
+use the secular bath's directional rates, pure dephasing and coherence groups.
+They subtract the grouped power from rank-one recycling rates and construct
+dense jump matrices directly from the grouped lines. The interaction-picture
+solver rotates those matrices along with the full Hamiltonian drive. On shared
+inputs the two solvers integrate the same equation without a rotating-wave
+approximation. Both raise `ValueError` for explicit collapse
 operators in a selected bath. Neither accepts a full Lindblad superoperator.
 Both also reject batches with `segment_shifts`. The matrix does not certify
 shifted spans.
@@ -1533,7 +1548,7 @@ class's methods.
 | Flux-level and shift-content model keys | `model_keys` in [kernels/_workload_facts.py](kernels/_workload_facts.py), shared by Dyson preparation and flux DOP853 grouping. Dyson modal packing and model iteration remain in `_dyson_model.py`. |
 | Continuous flux waveform interpolation, term-kind interpretation and Hamiltonian accumulation | [kernels/_flux_expansion.py](kernels/_flux_expansion.py), shared by [adiabatic_map](kernels/adiabatic_map.py) and [flux_dop853](kernels/flux_dop853.py). Each kernel owns packing and integration. |
 | Rates → population generator Q | [../baths.py](../baths.py), shared by evolution propagators, ADC conditional responses and fluxonium manifold modes. |
-| Secular coherence decay and split-step maps | [kernels/_secular.py](kernels/_secular.py) provides decay to static, split, modal and direct propagators. `multitone_gate`, `gate_cache` and `single_tone_gate` use its population and coherence half-step maps with their own durations. |
+| Secular bath mapping | [kernels/_secular.py](kernels/_secular.py) combines the population generator, element-wise decay and sparse coherence transfer. `t4` supplies its durations and H0 phase rates for exact block maps. The element-wise helpers still serve split, modal and direct propagators during migration. |
 | Density basis conversion | `transform_density` in [state.py](state.py), shared by population conversion, scheduler boundaries, Dyson input bounds and compiled DOP853 chains. Callers retain basis selection and traversal. |
 | Adaptive DOP853 and DP5(4) tableaux, tolerances and integration | [kernels/_dop853.py](kernels/_dop853.py), used by density solvers and Hilbert endpoint builders. Packing and chain traversal live in [kernels/_dop853_data.py](kernels/_dop853_data.py) and [kernels/_dop853_chain.py](kernels/_dop853_chain.py). [kernels/_dop853_intervals.py](kernels/_dop853_intervals.py) owns density knot partitioning and source-coordinate playback clocks. |
 | Ordinary density endpoints, including H0-rotating-frame integration | `advance_endpoints` in [kernels/dop853.py](kernels/dop853.py) owns the full-drive density equation and exact return to the model eigenbasis. CPU `dop853` rows, `t6` direct rows, period fractional tails and sampled multitone RWA probes share this entry point, supplying explicit frames and budgets. The CPU `dop853` plan selects DP5(4) and its tighter local tolerances for eligible rows. [OpenCL `dop853`](#gpu-backend) uses the same tableaux and tolerance rule in its device runner. |
@@ -1671,7 +1686,7 @@ initial density, reset sampling RNG or reset a simulation clock. It owns none
 of those states. Callers with history-sensitive preparations use `Engine.reuse`
 or `Engine.evolve` to resolve the current route.
 
-`SEGMENT_NUMERIC_VERSION` is `segment-engine-v15`. Engine captures and paired
+`SEGMENT_NUMERIC_VERSION` is `segment-engine-v16`. Engine captures and paired
 benchmark reports record the numeric version. Evolution does not persist
 densities or offline tables across processes or Engine lifetimes.
 

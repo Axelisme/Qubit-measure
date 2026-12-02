@@ -1,6 +1,6 @@
 # Evolution kernels
 
-**Last updated:** 2026-11-23，CPU DOP853 與 DP5(4) 的適用條件
+**Last updated:** 2026-12-03，Secular 相干轉移
 
 **讀者：** framework-dev、agent。查找演化算法的數值 owner，以及 kernel 與 dispatch、scheduler 的接縫。
 
@@ -9,8 +9,10 @@
 本目錄實作各 family 的 preparation、guard certificate 與 density propagation。
 每個算法將數值實作與專用 helpers 留在自己的模組。
 多個算法需要同一運算時，共用其數值 owner，不呼叫另一個 kernel class 的方法。
-例如 `simulate/baths.py` 擁有 rates 到 population generator 的換算，
-`_secular.py` 擁有 coherence decay 與三種 gate 共用的耗散半步映射，`evolution/state.py` 擁有 density 基底轉換。
+`simulate/baths.py` 將方向率換成 population generator。
+`_secular.py` 組合該 generator、逐元素相干衰減與共同浴的稀疏相干轉移。
+`t4` 提供時長與 H0 相位速率，由 `_secular.py` 對相連的 coherence block 一起解。
+逐元素耗散半步仍供尚未遷移的 gate family 使用。`evolution/state.py` 擁有 density 基底轉換。
 `slow_envelope` 的耗散 DC channel 重用 `_dyson_model.py` 的 row-major generator
 與 commutator，不改 secular bath 定義。非零載波仍使用 midpoint-held Strang steps。
 `_flux_expansion.py` 擁有連續 flux 的插值與 Hamiltonian 累加。

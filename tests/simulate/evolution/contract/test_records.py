@@ -94,6 +94,49 @@ def test_model_rejects_invalid_secular_data(fault: str) -> None:
         construct()
 
 
+def test_model_records_matching_coherence_groups() -> None:
+    model = synthetic_model(4)
+    assert hasattr(model, "coherence_groups"), "missing secular coherence groups"
+    groups = (((0, 1, 0.1j), (1, 2, -0.05 + 0j)),)
+    assert replace(model, coherence_groups=groups).coherence_groups == groups
+
+
+@pytest.mark.parametrize(
+    ("groups", "violation"),
+    [
+        (None, r"coherence_groups.*tuple"),
+        (((),), r"group 0.*at least two"),
+        ((((0, 1), (1, 2, 0.05)),), r"group 0 line 0.*target, source, amplitude"),
+        ((((0, 1.0, 0.1), (1, 2, 0.05)),), r"group 0 line 0.*indices"),
+        ((((0, 4, 0.1), (1, 2, 0.05)),), r"group 0 line 0.*indices"),
+        ((((0, 0, 0.1), (1, 2, 0.05)),), r"group 0 line 0.*off-diagonal"),
+        ((((0, 1, np.inf * 1j), (1, 2, 0.05)),), r"group 0 line 0.*finite"),
+        ((((0, 1, 0.1), (2, 1, 0.05)),), r"group 0 line 1.*source"),
+        ((((0, 1, 0.1), (0, 2, 0.05)),), r"group 0 line 1.*target"),
+        ((((0, 1, 0.13j), (1, 2, 0.05)),), r"group 0 line 0.*total rate"),
+        (
+            (((0, 1, 0.1), (1, 2, 0.05)), ((0, 1, 0.1), (1, 2, 0.05))),
+            r"group 1 line 0.*total rate",
+        ),
+    ],
+)
+def test_model_rejects_invalid_coherence_group_lines(
+    groups: object, violation: str
+) -> None:
+    fields = {"coherence_groups": groups}
+    with pytest.raises(ValueError, match=violation):
+        replace(synthetic_model(4), **fields)
+
+
+def test_model_content_identity_distinguishes_coherence_group_line_phase() -> None:
+    model = synthetic_model(4)
+    first_line = (0, 1, 0.1 + 0j)
+    first = replace(model, coherence_groups=((first_line, (1, 2, 0.05 + 0j)),))
+    shifted_phase = replace(model, coherence_groups=((first_line, (1, 2, 0.05j)),))
+    assert first.identity == shifted_phase.identity == model.identity
+    assert first.content_identity != shifted_phase.content_identity
+
+
 def test_flux_records_validate_ragged_layout_and_hamiltonian() -> None:
     schedule = evolution.FluxSchedule(
         np.array([0, 2, 3]), np.array([0.0, 2.0, 0.0]), np.array([[0], [1], [0]])

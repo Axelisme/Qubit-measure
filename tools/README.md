@@ -1183,7 +1183,7 @@ or reference keys. Numeric gzip files are no longer tracked at the tip.
 The old gzip files are not reachable from the landed history. The migration did not validate a complete cold builder rebuild.
 
 Without `--scene-cache`, [`scene_cache_directory`](family_pareto_storage.py)
-resolves `.agent_state/benchmark/family_pareto/scenes/v1-physical-v2`
+resolves `.agent_state/benchmark/family_pareto/scenes/v1-physical-v3`
 relative to the parent of Git's common directory. An absolute override selects
 that path unchanged. The v2 readers reject v1 payloads; the producer leaves any
 matching v1 file in place.
@@ -1194,7 +1194,7 @@ preflight:
 
 ```bash
 uv run --directory "$PWD" --no-sync -- python -m tools.family_pareto_scenarios \
-  --index-dir tools/data/family_pareto --scene-cache /absolute/scenes/v1-physical-v2
+  --index-dir tools/data/family_pareto --scene-cache /absolute/scenes/v1-physical-v3
 ```
 
 Use a new directory for v2 and omit `--update-index` during migration. Use

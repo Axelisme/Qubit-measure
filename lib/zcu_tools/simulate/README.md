@@ -1,6 +1,6 @@
 # Numeric simulation tools
 
-**Last updated:** 2026-11-24, simulator speed ranking
+**Last updated:** 2026-12-03, secular bath and frozen inputs
 
 **讀者：** framework-dev、agent。查閱數值模擬的責任邊界、快取契約與實測效能。
 
@@ -100,7 +100,7 @@ A failed bootstrap propagates its error and is retried on the next tool import.
 Without `NUMBA_CACHE_DIR`, it uses `<user-cache-root>/numba/<digest>/`.
 The simulator resolves this root with `_numba_cache.user_cache_root()` without
 importing `utils.cache`. The debug capture writer uses the same resolver for
-`simulator-debug/v2`; see [capture persistence](evolution/README.md#capture-persistence).
+`simulator-debug/v3`; see [capture persistence](evolution/README.md#capture-persistence).
 `ZCU_TOOLS_CACHE_DIR` must be a non-empty absolute path; invalid values raise
 `ValueError`. Without this override, the root is
 `platformdirs.user_cache_dir("zcu_tools", "zcu_tools")`. If platform lookup fails,
@@ -140,9 +140,12 @@ policy changes.
 
 Import records and functions from `zcu_tools.simulate.evolution`.
 `SecularModel` supplies energy-basis Hamiltonians, drive quadratures, directional
-rates and pure dephasing. It can also supply full complex collapse operators
-for fixed-flux CPU `dop853`. `ModelSource` provides these models at quantized flux
-levels. Energies use H/h in GHz, time is ns and phase is radians.
+rates and pure dephasing. Matching lines in an optional common-bath group
+transfer coherence without changing the population generator. See the
+[evolution model contract](evolution/README.md#public-entry-points).
+Full complex collapse operators are a separate addition for fixed-flux CPU
+`dop853`. `ModelSource` provides these models at quantized flux levels. Energies
+use H/h in GHz, time is ns and phase is radians.
 
 `Engine.evolve` takes a `ModelSource` with the initial DC density and a sequence
 of `TimelineBatch` records. It returns densities at readout start in the DC

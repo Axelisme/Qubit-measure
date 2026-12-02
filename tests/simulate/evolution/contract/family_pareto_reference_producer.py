@@ -44,10 +44,10 @@ def prepare_references(
     None selects the entire index. Zero/multiple matches raise ValueError.
     Read only selected record names and physical; metadata never selects a solver.
     Existing keys are loaded cache-only. Only a missing key calls the given
-    solver, without trying another solver after failure. The built-in solvers
-    reject baths with explicit collapse operators; the producer reports the
-    rejection as a ValueError with the scene name. Each decoded source is closed
-    on success or failure; earlier writes remain after later failure.
+    solver, without trying another solver after failure. Only the two built-in
+    solvers accept a grouped bath on a miss. They reject explicit collapse
+    operators. Rejections raise ValueError with the scene name. Each decoded
+    source is closed on success or failure; earlier writes remain after failure.
     Container, numeric, solver and I/O errors propagate. Run separately under
     approved compute limits, never during timing.
     """
@@ -89,10 +89,23 @@ def _read_scenes(
         ) from error
 
 
+def _require_supported_coherence_groups(
+    name: str, source: ModelSource, batch: TimelineBatch, solver: Solver
+) -> None:
+    if solver is converged_reference or solver is interaction_reference:
+        return
+    dc = (0,) * batch.flux.level.shape[1]
+    levels = {dc} | {tuple(int(v) for v in row) for row in batch.flux.level}
+    for level in sorted(levels):
+        if source.model(level).coherence_groups:
+            raise ValueError(
+                f"{name}: selected reference solver does not support coherence groups "
+                f"at flux level {level}"
+            )
+
+
 def _prepare_records(
-    records: tuple[FrozenRecord, ...],
-    cache: Path,
-    solver: Callable[[ModelSource, TimelineBatch], ReferenceResult],
+    records: tuple[FrozenRecord, ...], cache: Path, solver: Solver
 ) -> dict[str, str]:
     prepared = {}
     for record in records:
@@ -101,6 +114,9 @@ def _prepare_records(
             try:
                 load_reference(cache, frozen.source, frozen.batch)
             except FileNotFoundError:
+                _require_supported_coherence_groups(
+                    record.name, frozen.source, frozen.batch, solver
+                )
                 try:
                     result = solver(frozen.source, frozen.batch)
                 except UnsupportedCollapseOperators as exc:
