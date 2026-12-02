@@ -94,78 +94,56 @@ def test_exact_zero_area_stays_undefined_when_weights_need_rescaling() -> None:
     assert scored.window_dbc == pytest.approx((20 * np.log10(2 / 7),))
 
 
-@pytest.mark.parametrize("beta_ns", [float("nan"), float("inf"), float("-inf")])
-def test_request_rejects_nonfinite_beta(beta_ns: float) -> None:
-    with pytest.raises(ValueError, match="beta_ns"):
-        DesignRequest(80.0, 0.0, 1, (), beta_ns=beta_ns)
-
-
-def test_one_harmonic_keeps_cosine_i_and_default_beta() -> None:
+def test_one_harmonic_changes_beta_but_preserves_cosine_i() -> None:
+    # At this two-photon point the squared-envelope coefficient vanishes for
+    # beta/T=-1. N=1 has no independent I coefficient to trade against beta.
     request = DesignRequest(80.0, 0.0, 1, (AvoidLine(-6.25, 0.0, 1.0, 2),))
     result = design(request)
 
     assert result.shape.i_weights == pytest.approx((1.0,))
-    assert result.shape.beta_ns == 0.0
-    assert result.score == pytest.approx(4 / 9)
+    assert result.shape.beta_ns == pytest.approx(-80.0)
+    assert result.score == pytest.approx(0.0, abs=1e-12)
     samples = sample_waveform(80.0, result.shape, [0.0, 20.0, 40.0, 60.0, 80.0])
     assert samples.i == pytest.approx([0, 0.5, 1, 0.5, 0])
 
 
-def test_one_harmonic_uses_input_beta_for_score_and_waveform() -> None:
-    line = AvoidLine(-6.25, 0.0, 1.0, 2)
-    request = DesignRequest(80.0, 0.0, 1, (line,), beta_ns=-120.0)
+@pytest.mark.parametrize("sign", [-1, 1])
+def test_design_warns_at_either_beta_bound(sign: int) -> None:
+    request = DesignRequest(80.0, 0.0, 1, (AvoidLine(sign * 6.25, 0.0, 1.0, 2),))
 
     result = design(request)
 
-    assert result.shape.i_weights == (1.0,)
-    assert result.shape.beta_ns == -120.0
-    # At beta/T=-1.5, E² has amplitude 0.5 in mode -1; cosine's DC is 1.5.
-    assert result.score == pytest.approx(1 / 9)
-    samples = sample_waveform(80.0, result.shape, [20.0, 40.0, 60.0])
-    assert samples.q[0] < 0 < samples.q[2]
-    assert samples.i[1] == pytest.approx(2 * samples.i[0])
+    assert result.shape.beta_ns == pytest.approx(sign * request.duration_ns)
+    assert result.warning
 
 
-def test_one_harmonic_cannot_fix_a_violated_constraint() -> None:
-    line = AvoidLine(12.5, 0.0, 1.0, 1)
-    request = DesignRequest(80.0, 0.0, 1, (line,))
-
-    with pytest.raises(AnalysisFailed, match="Design did not complete.*one-photon"):
-        design(request)
-
-
-@pytest.mark.parametrize(("freq_mhz", "beta_ns"), [(25.0, 0.0), (12.5, 20.0)])
-def test_one_harmonic_accepts_a_feasible_constraint(
-    freq_mhz: float, beta_ns: float
-) -> None:
-    # At +25 MHz cosine has a null; at +12.5 MHz beta=20 ns reduces power.
-    request = DesignRequest(
-        80.0, 0.0, 1, (AvoidLine(freq_mhz, 0.0, 1.0, 1),), beta_ns=beta_ns
-    )
-
-    assert design(request).shape == FastDragShape((1.0,), beta_ns)
-
-
-def test_design_optimizes_weights_for_input_beta() -> None:
-    line = AvoidLine(12.5, 0.0, 1.0, 2)
-    request = DesignRequest(80.0, 0.0, 2, (line,), beta_ns=120.0)
+def test_design_warns_when_the_highest_harmonic_dominates() -> None:
+    request = DesignRequest(80.0, 0.0, 2, (AvoidLine(-13.75, 0.0, 1.0, 1),))
 
     result = design(request)
 
-    assert result.shape.beta_ns == 120.0
-    # For beta/T=1.5 the E² mode +2 amplitude is 2*c2 + c1²/16.
-    # Its zero needs a negative c2. A zero-beta solve instead takes c2 > 0.
-    assert result.shape.i_weights[1] < 0.0
-    assert result.score == pytest.approx(0.0, abs=1e-10)
-    assert evaluate(request, result.shape).score == pytest.approx(result.score)
+    assert abs(result.shape.beta_ns) < request.duration_ns
+    c1, c2 = result.shape.i_weights
+    assert abs(c2) > abs(c1)
+    assert result.warning
+
+
+@pytest.mark.parametrize("n_harmonics", [1, 2])
+def test_design_does_not_warn_for_an_interior_cosine(n_harmonics: int) -> None:
+    result = design(DesignRequest(80.0, 0.0, n_harmonics, ()))
+
+    assert result.shape == FastDragShape((1.0,) + (0.0,) * (n_harmonics - 1), 0.0)
+    assert result.warning is None
 
 
 def test_one_photon_window_is_constrained_even_at_zero_weight() -> None:
-    one_photon = AvoidLine(12.5, 0.0, 0.0, 1)
-    two_photon = AvoidLine(18.75, 0.0, 1.0, 2)
-    request = DesignRequest(80.0, 0.0, 2, (one_photon, two_photon))
+    # The two-photon line alone favors negative beta. That would increase
+    # the one-photon power on the opposite side of the carrier.
+    one_photon = AvoidLine(12.5, 1.25, 0.0, 1)
+    two_photon = AvoidLine(-6.25, 0.0, 1.0, 2)
+    request = DesignRequest(80.0, 0.0, 1, (one_photon, two_photon))
 
-    baseline = evaluate(request, FastDragShape((1.0, 0.0), 0.0)).window_dbc[0]
+    baseline = evaluate(request, FastDragShape((1.0,), 0.0)).window_dbc[0]
     designed = evaluate(request, design(request).shape).window_dbc[0]
 
     # Both envelopes have the same one-photon carrier power (unit I area).
@@ -173,8 +151,8 @@ def test_one_photon_window_is_constrained_even_at_zero_weight() -> None:
 
 
 def test_common_weight_scaling_does_not_change_shape() -> None:
-    avoid = (AvoidLine(6.25, 0.0, 4e-6, 2), AvoidLine(12.5, 0.0, 1e-6, 2))
-    request = DesignRequest(80.0, 0.0, 2, avoid, beta_ns=7.0)
+    avoid = (AvoidLine(-6.25, 0.0, 4e-6, 2), AvoidLine(6.25, 0.0, 1e-6, 2))
+    request = DesignRequest(80.0, 0.0, 1, avoid)
 
     result = design(request)
     scaled = design(
@@ -184,14 +162,17 @@ def test_common_weight_scaling_does_not_change_shape() -> None:
         )
     )
 
+    # Each point contributes a term proportional to (1 ± beta/T)².
+    assert scaled.shape.beta_ns == pytest.approx(result.shape.beta_ns)
+    assert result.shape.beta_ns == pytest.approx(-48.0)
     assert scaled.shape.i_weights == pytest.approx(result.shape.i_weights)
     assert scaled.score / 10 == pytest.approx(result.score, rel=1e-9, abs=0.0)
 
 
 def test_two_photon_only_design_can_increase_another_two_photon_window() -> None:
-    avoid = (AvoidLine(6.25, 0.25, 4.0, 2), AvoidLine(12.5, 0.25, 1.0, 2))
-    request = DesignRequest(80.0, 0.0, 2, avoid)
-    baseline = evaluate(request, FastDragShape((1.0, 0.0), 0.0))
+    avoid = (AvoidLine(-6.25, 0.25, 4.0, 2), AvoidLine(6.25, 0.25, 1.0, 2))
+    request = DesignRequest(80.0, 0.0, 1, avoid)
+    baseline = evaluate(request, FastDragShape((1.0,), 0.0))
 
     result = design(request)
     designed = evaluate(request, result.shape)
@@ -206,7 +187,7 @@ def test_zero_carrier_signed_offsets_give_same_design_as_absolute_frequencies() 
         AvoidLine(12.5, 1.25, 1.0, 1),
         AvoidLine(18.5, 0.5, 2.0, 2),
     )
-    request = DesignRequest(80.0, 0.0, 3, avoid, beta_ns=7.0)
+    request = DesignRequest(80.0, 0.0, 3, avoid)
     carrier = 1000.0
     absolute = replace(
         request,
@@ -226,46 +207,42 @@ def test_zero_carrier_signed_offsets_give_same_design_as_absolute_frequencies() 
 
 
 @pytest.mark.parametrize(
-    "one_photon_mhz, two_photon_mhz, c2, reason",
+    "one_photon_mhz, beta_fraction, reason",
     [
-        (12.5, 18.75, 1 - 10 ** (-0.2 / 20), None),
-        (12.5, 18.75, 0.0, "one-photon"),
-        (12.5, 18.75, 0.25, "stationarity"),
-        (12.5, 18.75, 1.1, "parameter bounds"),
-        # At 2.5 MHz the second harmonic's amplitude is 32/33 of cosine's.
-        # This c2 makes g=8e-7: the constraint is active but λg is too large.
-        (2.5, 12.5, 33 * (1 - np.sqrt(10 ** (-0.2 / 10) - 8e-7)), "complementarity"),
+        (12.5, 1 - 10 ** (-0.2 / 20), None),
+        (12.5, 0.0, "one-photon"),
+        (12.5, 0.5, "stationarity"),
+        (12.5, 1.1, "parameter bounds"),
+        # At 2.5 MHz, g=8e-7 is active but λg exceeds the complementarity
+        # tolerance. The candidate can otherwise balance the gradient.
+        (2.5, (1 - np.sqrt(10 ** (-0.2 / 10) - 8e-7)) / 0.2, "complementarity"),
     ],
 )
 def test_status_eight_requires_a_feasible_stationary_design(
     monkeypatch: pytest.MonkeyPatch,
     one_photon_mhz: float,
-    two_photon_mhz: float,
-    c2: float,
+    beta_fraction: float,
     reason: str | None,
 ) -> None:
     request = DesignRequest(
         80.0,
         0.0,
-        2,
-        (
-            AvoidLine(one_photon_mhz, 0.0, 0.0, 1),
-            AvoidLine(two_photon_mhz, 0.0, 1.0, 2),
-        ),
+        1,
+        (AvoidLine(one_photon_mhz, 0.0, 0.0, 1), AvoidLine(-6.25, 0.0, 1.0, 2)),
     )
 
     # Status 8 with a specified candidate is not reproducible via public
     # design inputs alone. Replace only SciPy's result, not certification.
     def status_eight(*args: object, **kwargs: object) -> optimize.OptimizeResult:
         return optimize.OptimizeResult(
-            x=np.array([c2]), status=8, success=False, message="line search"
+            x=np.array([beta_fraction]), status=8, success=False, message="line search"
         )
 
     monkeypatch.setattr(optimize, "minimize", status_eight)
     if reason is None:
         result = design(request)
-        assert result.shape.i_weights == pytest.approx((1 - c2, c2))
-        assert result.score == pytest.approx(((1 - c2) * c2 / 3) ** 2)
+        assert result.shape.beta_ns == pytest.approx(80.0 * beta_fraction)
+        assert result.score == pytest.approx(((1 + beta_fraction) / 1.5) ** 2)
     else:
         with pytest.raises(AnalysisFailed, match=f"status 8.*{reason}"):
             design(request)

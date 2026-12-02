@@ -132,20 +132,21 @@ def _design_and_edit_preview(designer: ComponentDriver, evidence: Path) -> None:
     _edit_cell(designer, 0, 1, "1.25")
     _edit_cell(designer, 0, 3, "-5")
     designer.click("新增")
-    _edit_cell(designer, 1, 0, "5106.25")
+    _edit_cell(designer, 1, 0, "5105")
     _edit_cell(designer, 1, 1, "0.25")
     _edit_cell(designer, 1, 3, "2")
-    beta_text = "007.0"
-    designer.enter_text("β (ns)", beta_text)
+    designer.enter_text("β (ns)", "7")
     before_design = designer.plots()
-    designer.screenshot(evidence / "03-beta-input.png")
+    designer.screenshot(evidence / "03-beta-before-design.png")
     designer.click("設計")
     designer.screenshot(evidence / "03-design.png")
-    assert "設計完成" in designer.status().text
-    assert designer.text_input(object_name="fast_drag.beta").text == beta_text
+    status = designer.status().text
+    assert status.startswith("設計完成")
+    assert "清單外" not in status
+    assert float(designer.text_input(object_name="fast_drag.beta").text) != 7.0
     assert _rows(designer) == (
         ("5112.5", "1.25", "1", "1"),
-        ("5106.25", "0.25", "1", "2"),
+        ("5105", "0.25", "1", "2"),
     )
     assert any(
         float(designer.text_input(object_name=f"fast_drag.{name}").text) != 0
@@ -231,6 +232,30 @@ def test_designer_operator_workflow(
     assert _inputs(restarted) == expected_inputs
     assert _rows(restarted) == expected_rows
     assert restarted.plots().axes[0].xlim == (0.0, 95.0)
+
+
+def test_design_warns_when_beta_reaches_the_bound(
+    make_measure_window: Callable[[], MainWindow], tmp_path: Path
+) -> None:
+    designer = _open(ComponentDriver(make_measure_window()))
+    designer.enter_text("時長 (ns)", "80")
+    designer.enter_text("載頻 (MHz)", "0")
+    for _ in range(2):
+        designer.press_key(Qt.Key.Key_Down, object_name="fast_drag.harmonics")
+    designer.click("新增")
+    _edit_cell(designer, 0, 0, "-6.25")
+    _edit_cell(designer, 0, 1, "0")
+    _edit_cell(designer, 0, 3, "2")
+    designer.screenshot(tmp_path / "01-before-design.png")
+
+    designer.click("設計")
+    designer.screenshot(tmp_path / "02-design-warning.png")
+    status = designer.status().text
+    assert status.startswith("設計完成")
+    assert "清單外" in status
+    assert float(
+        designer.text_input(object_name="fast_drag.beta").text
+    ) == pytest.approx(-80.0)
 
 
 def test_designer_named_window_can_open_in_read_only_measure(

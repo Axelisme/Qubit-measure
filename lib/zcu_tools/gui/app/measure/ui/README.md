@@ -1,6 +1,6 @@
 # Measure Qt views
 
-**Last updated:** 2026-12-02，FAST-DRAG designer
+**Last updated:** 2026-12-02，FAST-DRAG 設計警示
 
 **讀者：** framework-dev。量測 Qt views、對話框與呈現生命週期。
 
@@ -234,8 +234,10 @@ below the path and use the shared `gui.widgets.error_colour` rule.
 ## FAST-DRAG designer
 
 More ▾ 的 FAST-DRAG designer… 開啟具名視窗 `fast_drag_designer`。使用者提交載頻後，
-「新增」以該載頻建立避開頻率列。β 的預設值是 0。「設計」使用目前的 β 呼叫
-`analysis.fast_drag.design`，只填回 I 權重，不改 β 欄位。
+「新增」以該載頻建立避開頻率列。β 的預設值是 0。「設計」呼叫
+`analysis.fast_drag.design`，填回 I 權重與 β，不用欄位原有的係數求解。
+如果結果帶警示，狀態列在「設計完成」後顯示警示。看到警示時，先確認避開清單已列出強一光子線。
+設計結果是校準起點，上機後仍要用實驗校 β。
 手改欄位在提交後重畫；N 的箭頭立即重畫。三張圖共用 `analysis.fast_drag.render`，
 視窗不自行求解或計算頻譜。
 
