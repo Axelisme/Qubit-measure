@@ -1,4 +1,4 @@
-"""Check FAST-DRAG raw registration and playback through public interfaces."""
+"""Check FAST-DRAG formula registration and playback through public interfaces."""
 
 from pathlib import Path
 
@@ -9,47 +9,55 @@ from qick.asm_v2 import QickProgramV2
 from zcu_tools.analysis.fast_drag import (
     AvoidLine,
     DesignRequest,
-    FastDragShape,
     design,
     evaluate,
-    sample_asset_waveform,
 )
 from zcu_tools.program.v2.modules.waveform import ArbWaveformCfg
-from zcu_tools.resources.fast_drag_design_file import (
-    default_fast_drag_name,
-    unique_fast_drag_name,
+from zcu_tools.resources.fast_drag_design_file import default_fast_drag_name
+from zcu_tools.resources.waveform_assets import (
+    ArbWaveformDatabase,
+    fast_drag_formula_recipe,
+    register_fast_drag_asset,
 )
-from zcu_tools.resources.waveform_assets import ArbWaveformDatabase
 
 from tests.program._profiles import load_soccfg
 
 
-def test_raw_registration_round_trips_samples_and_preserves_the_first_asset(
-    tmp_path: Path,
+@pytest.mark.parametrize("late_collision", [False, True], ids=["known", "late"])
+def test_formula_registration_preserves_an_occupied_key_and_retries(
+    tmp_path: Path, late_collision: bool
 ) -> None:
     repository = ArbWaveformDatabase(tmp_path)
     duration_ns = 8.0
     base_key = default_fast_drag_name(duration_ns, 0.0)
-    first = sample_asset_waveform(duration_ns, FastDragShape((2.0,), 4.0))
-    second = sample_asset_waveform(duration_ns, FastDragShape((2.0,), -4.0))
+    first = fast_drag_formula_recipe(
+        duration_ns=duration_ns, i_weights=(2.0,), beta_ns=4.0
+    )
+    second = fast_drag_formula_recipe(
+        duration_ns=duration_ns, i_weights=(2.0,), beta_ns=-4.0
+    )
 
-    for samples in (first, second):
-        key = unique_fast_drag_name(base_key, repository.list())
-        repository.import_data(
-            key,
-            idata=samples.idata,
-            qdata=samples.qdata,
-            time=samples.time,
-            overwrite=False,
-        )
+    occupied = repository.list()
+    repository.create_from_formula(base_key, first, overwrite=False)
+    if not late_collision:
+        occupied = repository.list()
+    key = register_fast_drag_asset(
+        base_key,
+        occupied,
+        create=lambda name: repository.create_from_formula(
+            name, second, overwrite=False
+        ),
+    )
 
-    assert repository.list() == [base_key, f"{base_key}_2"]
-    for key, samples in zip(repository.list(), (first, second), strict=True):
-        loaded = repository.load(key)
-        assert loaded.recipe is None
-        np.testing.assert_array_equal(loaded.time, samples.time)
-        np.testing.assert_array_equal(loaded.idata, samples.idata)
-        np.testing.assert_array_equal(loaded.qdata, samples.qdata)
+    assert key == f"{base_key}_2"
+    assert repository.list() == [base_key, key]
+    original, added = repository.load(base_key), repository.load(key)
+    assert original.recipe == first
+    assert added.recipe is not None and added.recipe == second
+    assert added.recipe.render_samples_per_us == 10_000
+    assert added.time.size == 81
+    assert added.peak_abs == pytest.approx(1.0)
+    np.testing.assert_array_equal(original.qdata, -added.qdata)
 
 
 def _played_window_dbc(
@@ -96,17 +104,13 @@ def test_registered_fast_drag_preserves_designed_window_power_at_playback(
         lines = (far_line, *lines)
     request = DesignRequest(duration_ns, 4772.093, 3, lines)
     shape = design(request).shape
-    samples = sample_asset_waveform(duration_ns, shape)
+    recipe = fast_drag_formula_recipe(
+        duration_ns=duration_ns, i_weights=shape.i_weights, beta_ns=shape.beta_ns
+    )
 
     repository = ArbWaveformDatabase(tmp_path)
     key = default_fast_drag_name(duration_ns, request.carrier_mhz)
-    repository.import_data(
-        key,
-        idata=samples.idata,
-        qdata=samples.qdata,
-        time=samples.time,
-        overwrite=False,
-    )
+    repository.create_from_formula(key, recipe, overwrite=False)
     waveform = ArbWaveformCfg(data=key, path=str(repository.path_for(key)))
     idata, qdata = waveform.build("played").make_iqdata(0, program)
     assert qdata is not None

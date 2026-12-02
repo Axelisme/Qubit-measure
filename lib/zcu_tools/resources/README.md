@@ -1,6 +1,6 @@
 # `zcu_tools.resources` experiment work resources
 
-**Last updated:** 2026-12-02，Formula recipe 渲染密度
+**Last updated:** 2026-12-02，Formula recipe 渲染密度與 FAST-DRAG 公式資產
 
 **讀者：** framework-dev。實驗資源的 scope、讀寫與持久化 owner 導覽。
 
@@ -11,7 +11,7 @@
 - `simulation_schema.py` and `yaml.py` own neutral physical records and safe YAML decoding. Model-specific YAML validation belongs to [`simulators`](../simulators/README.md). Resources does not import those models. Neutral records retain off/identity defaults; receiver background period and pivot are required shape inputs.
 - [`qubit_params.py`](qubit_params.py) 直接管理 result scope 的 typed `params.json` handoff。公開讀寫先重新讀取 JSON，寫入採原子替換；方法與 section 規則見 [qubit_params.md](qubit_params.md)。
 - [`record_table/`](record_table/README.md) 管理條目的只追加 JSONL 樣本歷史、CSV 匯出與 opt-in v2 欄位協定。它也擁有 explicit record upgrade 的逐列分類、原 bytes 備份與原子替換，CLI 只呼叫該公開接縫。
-- [`waveform_assets.py`](waveform_assets.py) 是 entry-scoped arbitrary waveform asset 的公開入口。每個 Database instance 持有固定 root，capture capability 固定原目錄但每次讀現在 bytes；沒有全域 repository 選擇器。core.waveform_format 負責 NPZ samples codec；內部 data、formula 與 NPZ 模組分別負責 payload／preview、formula 語意／rendering 與實體 I/O。Formula recipe 可指定每 µs 的渲染點數；省略時沿用每 µs 1000 點。FAST-DRAG 註冊 raw 樣本，不帶公式。`import_data` 與 `create_from_formula` 在不允許覆寫時，也會拒絕在預先檢查後才被占用的 key。見[格式與註冊步驟](waveform_assets.md)。
+- [`waveform_assets.py`](waveform_assets.py) 是 entry-scoped arbitrary waveform asset 的公開入口。每個 Database instance 持有固定 root，capture capability 固定原目錄但每次讀現在 bytes；沒有全域 repository 選擇器。core.waveform_format 負責 NPZ samples codec；內部 data、formula 與 NPZ 模組分別負責 payload／preview、formula 語意／rendering 與實體 I/O。Formula recipe 可指定每 µs 的渲染點數；省略時沿用每 µs 1000 點。FAST-DRAG 用共用 builder 產生每 µs 10000 點的 recipe，資產保留公式與樣本。`import_data` 與 `create_from_formula` 在不允許覆寫時，也會拒絕在預先檢查後才被占用的 key。見[格式與註冊步驟](waveform_assets.md)。
 - [`document_store.py`](document_store.py) 提供 typed YAML 的記憶體快照、單檔樂觀交易與跨程序鎖。公開 `DocumentRevision(path, revision)` 記錄絕對路徑與已安裝原始 bytes 的 SHA-256。`DocumentStore.document_revision` 與 entry 的 `document_revision(handle)` 都不重新讀檔。後者接受 ParameterView、ModuleLibrary 與 AliasFile。缺 library 或 aliases 時 revision 為 None，讀取不建檔。Aliases 的 revision 也可指向無效 bytes，是否可用由觀察的 error 判定。提交或 refresh 成功才更新版本，失敗保留舊版本。Entry／point ModuleLibrary 與 GUI／MCP 參數操作使用它。
 - [`entry/`](entry/README.md) 組合條目身分、global 文件組與獨立完整的 point。每個視圖綁自己的 DocumentStore；新 point 預設繼承 global，也可明確建 empty 或 clone。
 - `upgrade_backup.py` 集中 parameter、predictor、record 與 spectrum 明確升級的備份定位。來源最近的 `result`／`Database` 所屬專案決定 `<專案根>-backup/`，鏡像相對路徑並加 UUID。CLI `--backup-root` 與 runner `backup_root` 可覆寫。解析後的根若直接含 `result`／`Database` 子目錄，名稱必須以 `-backup` 結尾；此名稱允許接續鏡像與遷移備份共處。未依此命名的空根首次產生鏡像後，後續 apply 會拒絕。Standalone 來源必須覆寫；資料樹內目的地、跳出鏡像根或導入另一資料樹的 symlink 在任何寫入前拒絕。它不依賴 migrations；操作規則見 [備份位置](../../../docs/parameter-upgrades.md#備份位置)。
