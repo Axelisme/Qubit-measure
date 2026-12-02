@@ -8,6 +8,7 @@ import numpy as np
 from matplotlib.artist import Artist
 from matplotlib.ticker import ScalarFormatter
 from numpy.typing import NDArray
+from zcu_tools.analysis.failure import AnalysisFailed
 from zcu_tools.analysis.fitting import fitlor
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.experiment import AxesSpec, Experiment, config
@@ -172,8 +173,10 @@ class FreqExp(Experiment[FreqResult, FreqCfg]):
         """Fit each finite spectroscopy row to obtain resonance versus time.
 
         Return probe-center times in us and Lorentzian centers in MHz, skipping
-        rows containing NaN. Require source.cfg for probe/flux timing, otherwise
-        raise ValueError; the ideal curve is only a timing reference.
+        rows containing NaN. Below ten successful fits, annotate the plot instead
+        of drawing an Ideal timing reference. Raise AnalysisFailed if no row can
+        be fitted and ValueError if source.cfg cannot supply the timing. Fitting
+        errors propagate.
         """
         # 1. Require saved pulse timing to interpret the delayed spectroscopy map.
         del options  # This analysis has no configurable options.
@@ -207,22 +210,12 @@ class FreqExp(Experiment[FreqResult, FreqCfg]):
             fit_freqs.append(curr_freq)
 
         s_lengths, s_freqs = np.array(fit_lengths), np.array(fit_freqs)
+        if s_freqs.size == 0:
+            raise AnalysisFailed("No time points with a complete spectrum to fit")
 
-        # 4. Use low/high detuning bands to construct a flux-timing reference.
-        sort_idxs = np.argsort(np.abs(s_freqs - s_freqs[0]))
-        mean_background = np.mean(s_freqs[sort_idxs[: int(len(s_freqs) * 0.1)]])
-        mean_topdetune = np.mean(s_freqs[sort_idxs[int(len(s_freqs) * 0.9) :]])
-
+        # 4. Plot the fitted resonance track and finite-probe edge windows.
         start_t = float(flux_pulse.pre_delay)
         end_t = start_t + float(flux_pulse.waveform.length)
-
-        ideal_lengths = np.linspace(lengths[0], lengths[-1], 1000)
-        ideal_curve = np.full_like(ideal_lengths, mean_background)
-        ideal_curve[(ideal_lengths >= start_t) & (ideal_lengths <= end_t)] = (
-            mean_topdetune
-        )
-
-        # 5. Compare resonance tracks with ideal timing and finite-probe edge windows.
         fig, ax = plots.subplots(num="fit", figsize=config.figsize)
 
         ax.imshow(
@@ -235,17 +228,33 @@ class FreqExp(Experiment[FreqResult, FreqCfg]):
         )
 
         ax.plot(s_lengths, s_freqs, ".", c="k")
-        ax.plot(ideal_lengths, ideal_curve, "g-", label="Ideal")
-
         ax.axvspan(
             start_t - qub_len / 2, start_t + qub_len / 2, color="gray", alpha=0.3
         )
         ax.axvspan(end_t - qub_len / 2, end_t + qub_len / 2, color="gray", alpha=0.3)
 
+        # 5. Draw the reference only when the rounded-down baseline decile has a point.
+        n_fits = len(s_freqs)
+        min_reference_points = 10
+        if n_fits < min_reference_points:
+            ax.set_title(
+                f"Ideal reference not shown: {n_fits} fitted (at least "
+                f"{min_reference_points} time points needed)"
+            )
+        else:
+            sort_idxs = np.argsort(np.abs(s_freqs - s_freqs[0]))
+            mean_background = np.mean(s_freqs[sort_idxs[: int(n_fits * 0.1)]])
+            mean_topdetune = np.mean(s_freqs[sort_idxs[int(n_fits * 0.9) :]])
+            ideal_lengths = np.linspace(lengths[0], lengths[-1], 1000)
+            ideal_curve = np.full_like(ideal_lengths, mean_background)
+            ideal_curve[(ideal_lengths >= start_t) & (ideal_lengths <= end_t)] = (
+                mean_topdetune
+            )
+            ax.plot(ideal_lengths, ideal_curve, "g-", label="Ideal")
+            ax.legend(fontsize="x-large")
+
         ax.set_ylabel("Qubit Frequency (MHz)", fontsize=14)
         ax.set_xlabel("Time (µs)", fontsize=14)
-        ax.legend(fontsize="x-large")
-
         fig.tight_layout()
 
         return FreqAnalysis(lengths_us=s_lengths, freqs_mhz=s_freqs)
