@@ -712,6 +712,123 @@ def test_preview_and_close_remain_visible_when_window_shrinks(tmp_path: Path) ->
         dialog.deleteLater()
 
 
+@pytest.fixture
+def density_editor(qapp):
+    assets = _FakeController()
+    recipe: dict[str, object] = {
+        "segments": [{"duration": 0.01, "formula": "0.5"}],
+        "normalize": "none",
+    }
+    assets.set_formula("dense", {**recipe, "render_samples_per_us": 2500})
+    assets.set_formula("legacy", recipe)
+    dialog = ArbWaveformDialog(assets)
+    dialog.show()
+    try:
+        yield ComponentDriver(dialog), assets
+    finally:
+        dialog.close()
+        qapp.processEvents()
+        dialog.deleteLater()
+
+
+def test_formula_editor_loads_asset_density(density_editor, tmp_path: Path) -> None:
+    ui, _ = density_editor
+    qt_until(lambda: bool(ui.legends().texts), label="default waveform preview")
+    ui.screenshot(tmp_path / "01-default-draft.png")
+    assert ui.text_input(object_name="render_samples_per_us").text == "1000"
+
+    ui.select_table_row("dense", object_name="waveform_assets")
+    ui.screenshot(tmp_path / "02-dense-asset.png")
+    assert ui.text_input(object_name="render_samples_per_us").text == "2500"
+
+    ui.select_table_row("legacy", object_name="waveform_assets")
+    ui.screenshot(tmp_path / "03-legacy-asset.png")
+    assert ui.text_input(object_name="render_samples_per_us").text == "1000"
+
+
+def test_formula_edit_preserves_density_when_saved(
+    density_editor, tmp_path: Path
+) -> None:
+    ui, assets = density_editor
+    ui.select_table_row("dense", object_name="waveform_assets")
+    ui.edit_table_value(
+        "0.5", "-0.25", object_name="formula_segments", column="formula"
+    )
+    qt_until(lambda: "I:-0.25" in ui.legends().texts, label="edited formula preview")
+    ui.screenshot(tmp_path / "04-formula-preview.png")
+    ui.click("Save")
+    ui.screenshot(tmp_path / "05-formula-saved.png")
+
+    stored = assets.load_data("dense")
+    assert stored.recipe is not None
+    assert stored.recipe.segments[0].formula == "-0.25"
+    assert stored.recipe.render_samples_per_us == 2500
+    assert stored.time.size == 26
+
+
+def test_density_edit_updates_preview_and_saved_samples(
+    preview_clock: PreviewClock, density_editor, tmp_path: Path
+) -> None:
+    ui, assets = density_editor
+    ui.select_table_row("legacy", object_name="waveform_assets")
+    # 1000 samples/µs observes only the peaks of this 1000-cycle/µs cosine.
+    ui.edit_table_value(
+        "0.5", "cos(2000*pi*t)", object_name="formula_segments", column="formula"
+    )
+    preview_clock.drain()
+    assert ui.plots().axes[0].ylim[0] > -0.1
+
+    ui.enter_text("Samples/µs", "2000", commit=False)
+    preview_clock.drain()
+    ui.screenshot(tmp_path / "06-density-preview.png")
+    assert ui.plots().axes[0].ylim[0] < -0.9
+    ui.click("Save")
+    ui.screenshot(tmp_path / "07-density-saved.png")
+    stored = assets.load_data("legacy")
+    assert stored.recipe is not None
+    assert stored.recipe.render_samples_per_us == 2000
+    assert stored.time.size == 21
+
+    ui.enter_text("Samples/µs", "1000.0", commit=False)
+    preview_clock.drain()
+    assert ui.plots().axes[0].ylim[0] > -0.1
+    ui.click("Save")
+    ui.screenshot(tmp_path / "08-default-density-saved.png")
+    stored = assets.load_data("legacy")
+    assert stored.recipe is not None
+    assert "render_samples_per_us" not in stored.recipe.to_dict()
+    assert stored.time.size == 11
+
+
+@pytest.mark.parametrize(
+    ("value", "message"),
+    [
+        ("0", "finite positive number"),
+        ("oops", "must be a number"),
+        ("100000100", "exceeds 1,000,001 samples"),
+    ],
+)
+def test_invalid_density_warns_and_blocks_save(
+    density_editor, tmp_path: Path, value: str, message: str
+) -> None:
+    ui, assets = density_editor
+    ui.select_table_row("dense", object_name="waveform_assets")
+    ui.enter_text("Samples/µs", value, commit=False)
+    ui.screenshot(tmp_path / f"09-invalid-density-{value}.png")
+    warnings = [
+        widget
+        for widget in ui.visible().widgets
+        if widget.kind == "QLabel" and message in widget.text
+    ]
+    assert len(warnings) == 1 and "Samples/µs" in warnings[0].text
+    assert not ui.observe("Save").enabled
+    ui.click("Save")
+    stored = assets.load_data("dense")
+    assert stored.recipe is not None
+    assert stored.recipe.render_samples_per_us == 2500
+    assert stored.time.size == 26
+
+
 def test_empty_assets_hint_tracks_refresh(entry_waveform_dialog) -> None:
     from qtpy.QtWidgets import QLabel
 
