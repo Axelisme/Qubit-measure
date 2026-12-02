@@ -1,6 +1,6 @@
 # Shared session UI
 
-**Last updated:** 2026-12-02，公式波形渲染密度
+**Last updated:** 2026-12-02，公式波形渲染密度與其決策
 
 **讀者：** framework-dev、agent。查找共用 dialog 的 owner，以及 UI 命令交給 session 的接縫。
 
@@ -19,6 +19,8 @@ ArbWaveformDialog 的公式編輯器在 Normalize 旁提供 Samples/µs。預覽
 資產的 recipe 未指定密度時顯示 1000；儲存時若填 1000，recipe 不寫出密度欄位。
 密度不是有限正數，或算出的樣本數超過上限時，編輯器用同一個警示標籤顯示原因並停用 Save。
 密度與樣本上限的契約見 [資產與 recipe 約束](../../../resources/waveform_assets.md#資產與-recipe-約束)。
+
+公式編輯器把渲染密度放在畫面上，不只在背後保留原值。例如打開 FAST-DRAG 資產時 Samples/µs 顯示 10000，改公式後照 10000 重算與預覽。這條只約束 ArbWaveformDialog 的公式編輯器；密度的格式與上限由 resources 擁有。使用者 2026-12-02 採用這個建議：「好，这两个都采用建议」。比較過的選項見[討論紀錄](../../../../../docs/discussions/2026-12-02-fast-drag-formula-render-density.md)。
 
 本目錄只依賴所需的窄 control ports，不反向 import app。
 ContextControlPort 與 PredictorControlPort 直接由 owner service 實作，UI 不因移除純轉發層而取得額外能力。

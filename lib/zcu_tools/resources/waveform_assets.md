@@ -1,6 +1,6 @@
 # `waveform_assets` 參考
 
-**Last updated:** 2026-12-02，Formula recipe 渲染密度
+**Last updated:** 2026-12-02，Formula recipe 渲染密度與其決策
 
 **讀者：** framework-dev。Arb 波形資產的格式、方法與 recipe 約束。
 
@@ -110,6 +110,10 @@ Formula recipe 必須有 `segments` 與 `normalize`，可以另加 `render_sampl
 密度無效或樣本數超過 1,000,001 時，recipe 錯誤的 `data.path` 為 `render_samples_per_us`。
 資產建立、`validate_formula` 產生的預覽樣本與 `update_formula` 重算都使用 recipe 的密度。
 舊版 recipe reader 會拒絕含新欄位的資產，見[格式史](../../../docs/storage-format-history/arb-formula-render-density.md)。
+
+### 渲染密度欄位的決策
+
+Recipe 以選填欄位 `render_samples_per_us` 記錄渲染密度，不加版本欄位。例如 FAST-DRAG recipe 寫 `"render_samples_per_us": 10000`；其他 recipe 省略欄位，照舊以每 µs 1000 點渲染，JSON 不變。這條只決定公式樣本怎麼算與怎麼存：program 照舊對存下的樣本線性內插，不在播放時求值公式。日後格式需要不相容的改動時，再評估版本欄位。使用者 2026-12-02 同時採用這個欄位格式與編輯器的密度欄位：「好，这两个都采用建议」。比較過的選項見[討論紀錄](../../../docs/discussions/2026-12-02-fast-drag-formula-render-density.md)。
 
 `normalize` 必填，只接受 `none`、`peak`。`none` 對超出單位幅度的輸出 fast-fail；
 `peak` 以全長 `max(hypot(I, Q))` 同時縮放 I/Q，正 peak 即使小於 1 也放大至 1，
