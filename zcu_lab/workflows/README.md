@@ -2,7 +2,7 @@
 
 **讀者：** lab-author。查找各量測 workflow 的科學流程、表單與註冊入口。
 
-**Last updated:** 2026-11-01，workflow 自行取數與 retry 來源
+**Last updated:** 2026-12-03，逐輪趨勢圖畫法
 
 - `coherence_fluxdep/`：逐個 flux 點校準，可選擇保存 singleshot GE 原始資料，再量測 T1、Ramsey 與 Hahn echo。
 - `mist_fluxdep/`：逐個 flux 點校準並掃描 MIST disturbance gain。
@@ -22,6 +22,19 @@ Overnight 與 overnight_mux 的工具只收 `--result`，用與自動寫入相�
 `registry.py` 依上述順序配對 workflow 與表單，交給 scripts 注入 lib 宿主。
 
 科學流程與保存契約見 [definitions](definitions.md)，表單與宿主接線見 [forms](forms.md)。
+
+## 決策
+
+### 逐輪趨勢圖只畫點與誤差棒
+
+每輪的估計值畫實心點，誤差棒使用同一筆紀錄的不確定度，依[繪圖規則 R11](../v2/figure-style.md#r11一維資料的逐點誤差棒)逐點畫。
+沒有誤差就只畫點。每輪採用的設定值畫空心點。兩者都不連線、不畫階梯，缺值留空。
+每輪是獨立估計，輪間沒有量測，連線會畫出沒量到的值。誤差棒用來分辨真實變化與擬合雜訊。
+
+例如，Overnight 的 T1 與 T2 Echo 用實心點加擬合誤差棒。若另一個 workflow 同時畫每輪採用的脈衝增益，增益用空心點。
+這套畫法適用於 workflow 的逐輪趨勢圖，不套用於單輪的原始衰減資料、擬合曲線或 heatmap。
+
+2026-12-03，在規劃 CZ 週期重校 workflow 的逐輪趨勢圖時，使用者說：「其實我沒有很喜歡階梯線，我認為overnight應該用帶誤差散點圖比較好」。出處見[討論快照](../../docs/discussions/2026-12-03-workflow-trend-errorbars.md)。
 
 ## 每點 sample 與重新匯出
 
@@ -191,7 +204,7 @@ MIST 的 measure_mode 可選 excited、ground 或 both，預設 excited。Ground
 MIST 的 gain-<mode>.png 使用 Result 的實際 gains/signals；map-<mode>.png 使用保留的 traces，扣中位數背景並截斷於 3σ。
 `cal.rabi_mode` 預設 `len_then_amp`，先由 LenRabi 找 π 長度，再以 AmpRabi 的 π/π2 gain 建立下游 pulse。`amp_only` 固定目標長度只掃 gain，`len_only` 保留長度校準。範圍與接受門檻見 [definitions](definitions.md#獨立校準與-point)。
 所有用到 π 的下游都要求本點 accepted π，Ramsey／Echo 另要求本點可信 π/π2 pair。Readout 與 excited MIST 只要求 π。Ground MIST 不加 π，不受 Rabi 接受狀態限制。Point 的 calibration_sources 記本點 pulse 來源；readout_source 另記保留的 readout 校準來源。
-這些保存不讀 operation 圖、不改 native raw／export 格式，也不更動科學序列。Overnight 的趨勢圖維持原樣，新增的 model comparison 圖不自動保存。
+這些保存不讀 operation 圖、不改 native raw／export 格式，也不更動科學序列。Overnight 的趨勢圖不使用副模型，model comparison 圖不自動保存。
 
 每個 operation 只呼叫一次。框架不丟棄合作停止的回傳值，也不自動重跑。
 子層取消後，取數 helper 回傳就交付 Completed。作者先保存 raw，再檢查 Completed.facts.stopped。
