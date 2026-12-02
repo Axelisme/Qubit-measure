@@ -39,6 +39,13 @@ from .preservation import preserve_database_files, preserve_result_files
 from .processed_spectrums import convert_processed_spectrums
 from .state import MigrationSession, clear_pending, record_pending
 
+# ADR-0063: These historical Labber pairs have no current single-variant
+# Native declaration. Preserve the original without allocating a Native run.
+_PRESERVATION_ONLY = {
+    ("singleshot/t1/t1_with_tone_sweep", "T1WithToneSweepCfg"),
+    ("twotone/ge/zigzag_scan", "ZigZagScanCfg"),
+}
+
 
 def _check_evidence(evidence: LegacyRunEvidence, entry: ResultEntry | None) -> None:
     if evidence.cfg is None:
@@ -100,7 +107,10 @@ def _load_payload(
         )
     _check_evidence(legacy, entry)
     payload, metadata = load_legacy_labber_payload(source, schema=schema)
-    tags = set(metadata.tags) & {tag for tag, _cfg_type in mapping.data_schemas}
+    known_tags = {
+        tag for tag, _cfg_type in mapping.data_schemas.keys() | _PRESERVATION_ONLY
+    }
+    tags = set(metadata.tags) & known_tags
     if tags and tags != {legacy.experiment}:
         raise ValueError(
             f"experiment: evidence {legacy.experiment!r} disagrees with file tags {sorted(tags)!r}"
@@ -341,6 +351,8 @@ def convert_data(
     identity/hash and I/O failures propagate and retain owned recovery state.
     All originals share Labber/<source-relative-path>. Failed conversion keeps
     its evidence pending and publishes an exact preservation copy, not native.
+    The two superseded shared-tag sweep identities are preservation-only, not
+    pending: neither identifies a current Native gain/frequency variant.
     Other unknown Database files keep entry-relative paths. Only validated native
     permits individual source removal; full cleanup still requires both parts.
     dry_run invokes only the pure cfg check and never writes or validates native."""
@@ -373,6 +385,13 @@ def convert_data(
                 "run evidence",
                 "Missing explicit historical experiment/cfg/snapshot evidence; native conversion pending",
             )
+            continue
+        if (
+            legacy.cfg is not None
+            and (legacy.experiment, legacy.cfg.cfg_type) in _PRESERVATION_ONLY
+        ):
+            # The existing raw copy pass preserves these bytes and evidence.
+            clear_pending(session, source, "run evidence")
             continue
         _convert_run(session, entry, mapping, legacy, validate_cfg, validate_native)
     preserve_database_files(session)

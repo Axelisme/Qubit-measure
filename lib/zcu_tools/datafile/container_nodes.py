@@ -272,6 +272,12 @@ def variable_parts(
     return values, tuple(axes)
 
 
+def read_variable(group: h5.Group) -> Variable:
+    """Decode a local variable group, detaching its coordinates and values."""
+    values, axes = variable_parts(group, arrays=True)
+    return Variable(np.asarray(values[()]), axes, text_attr(values, "unit"))
+
+
 def variable_schema(group: h5.Group) -> VariableSchema:
     """Read a variable declaration without loading values or coordinates."""
     values, axes = variable_parts(group, arrays=False)

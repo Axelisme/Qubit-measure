@@ -11,12 +11,11 @@ from matplotlib.ticker import MaxNLocator
 from numpy.typing import NDArray
 from pydantic import Field
 from pydantic.dataclasses import dataclass as pydantic_dataclass
-from qick import QickConfig
 from zcu_tools.analysis.fitting.multi_decay import fit_dual_transition_rates
 from zcu_tools.analysis.singleshot import correct_populations
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.datafile import DataVariable
-from zcu_tools.experiment import AxesSpec, Experiment
+from zcu_tools.experiment import AxesSpec, Axis, Experiment
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.v2.runtime import RunOptions
@@ -47,7 +46,8 @@ from zcu_lab.v2.support import live_heatmap, live_line
 class T1WithToneSweepResult:
     """G/E/Other shot counts summed over acquired rounds in (outer value, initial state, length, population state) order.
 
-    Lengths are in us. Initial states are 0/1 for I/pi preparation;
+    xs is probe gain (a.u.) or RF frequency (MHz). Lengths are in us.
+    Initial states are 0/1 for I/pi preparation;
     population states are 0/1/2 for g/e/other. Unmeasured entries are NaN.
     """
 
@@ -161,13 +161,13 @@ def _fit_transition_rates(
     return rates, rate_Covs
 
 
-class T1WithToneSweepCfg(ConfigBase):
+class T1WithToneSweepCommonCfg(ConfigBase):
+    """Run settings shared by both T1 tone sweeps, excluding the outer axis."""
+
     reset: Annotated[Reset.Cfg | None, FieldMeta(label="Reset")] = None
     pi_pulse: Annotated[Pulse.Cfg, FieldMeta(label="Pi Pulse")]
     probe_pulse: Annotated[Pulse.Cfg, FieldMeta(label="Probe Pulse")]
     readout: Annotated[PulseReadout.Cfg, FieldMeta(label="Readout")]
-    gain: Annotated[SweepCfg | None, FieldMeta(label="Gain", unit="a.u.")] = None
-    freq: Annotated[SweepCfg | None, FieldMeta(label="Frequency", unit="MHz")] = None
     delay: Annotated[
         SweepCfg,
         FieldMeta(
@@ -212,12 +212,11 @@ class T1WithToneSweepCfg(ConfigBase):
     ] = Field(default=0, ge=0)
 
 
-class T1WithToneSweepExp(Experiment[T1WithToneSweepResult, T1WithToneSweepCfg]):
-    Options: ClassVar[type[T1WithToneSweepAnalyzeOptions]] = (
-        T1WithToneSweepAnalyzeOptions
-    )
-
-    AXES_SPEC: ClassVar[AxesSpec[T1WithToneSweepResult, T1WithToneSweepCfg]] = AxesSpec(
+def tone_sweep_axes[CfgT: T1WithToneSweepCommonCfg](
+    cfg_type: type[CfgT], *, tag: str, outer_axis: Axis
+) -> AxesSpec[T1WithToneSweepResult, CfgT]:
+    """Map classified counts and the variant's xs axis to Native storage."""
+    return AxesSpec(
         axes=(
             AxesSpec.Axis(
                 values=(0, 1, 2), label="Population", unit="None", dtype=np.int64
@@ -228,48 +227,36 @@ class T1WithToneSweepExp(Experiment[T1WithToneSweepResult, T1WithToneSweepCfg]):
             AxesSpec.Axis(
                 values=(0, 1), label="Initial State", unit="None", dtype=np.int64
             ),
-            AxesSpec.Axis("xs", label="Sweep Value", unit="a.u.", dtype=np.float64),
+            outer_axis,
         ),
         z=AxesSpec.Z("counts", label="Class counts", unit="count", dtype=np.float64),
         data_variable=DataVariable("counts"),
         result_type=T1WithToneSweepResult,
-        cfg_type=T1WithToneSweepCfg,
-        cfg_schema_version="5.0",
-        tag="singleshot/t1/t1_with_tone_sweep",
+        cfg_type=cfg_type,
+        cfg_schema_version="6.0",
+        tag=tag,
     )
 
-    def _resolve_outer_sweep(
-        self, cfg: T1WithToneSweepCfg, soccfg: QickConfig
-    ) -> tuple[str, NDArray[np.float64]]:
-        """Return the hardware-rounded gain/frequency axis; raise if neither or both are set.
 
-        Read cfg and the board configuration without changing them. Return the
-        selected field name and its rounded values in gain units or MHz.
-        Hardware conversion errors propagate; no plotting or acquisition occurs.
-        """
-        # The outer scan is the probe gain or frequency field, set exclusively.
-        sweep_name: Literal["gain", "freq"]
-        if cfg.gain is not None and cfg.freq is None:
-            sweep_name, x_sweep = "gain", cfg.gain
-        elif cfg.freq is not None and cfg.gain is None:
-            sweep_name, x_sweep = "freq", cfg.freq
-        else:
-            raise ValueError("Set exactly one outer sweep: gain or freq")
-        xs = sweep2array(
-            x_sweep,
-            sweep_name,
-            round_info={"soccfg": soccfg, "gen_ch": cfg.probe_pulse.ch},
-            allow_array=True,
-        )
-        return sweep_name, xs
+class T1WithToneSweepBase[CfgT: T1WithToneSweepCommonCfg](
+    Experiment[T1WithToneSweepResult, CfgT]
+):
+    """Share acquisition and analysis; a gain or frequency subclass supplies the spec."""
 
-    def _make_viewers(self, plots: Plots, sweep_name: str):
-        """Show six population heatmaps and two current-trace panels; return their viewers.
+    Options: ClassVar[type[T1WithToneSweepAnalyzeOptions]] = (
+        T1WithToneSweepAnalyzeOptions
+    )
 
-        Use plots to own the figure and sweep_name to label gain or frequency.
-        Return six heatmap viewers in initial-state-major order, followed by
-        two three-population line viewers. Plot errors propagate.
-        """
+    _scan_field: ClassVar[Literal["gain", "freq"]]
+    _scan_label: ClassVar[str]
+
+    def _outer_sweep(self, cfg: CfgT) -> SweepCfg:
+        """Return the concrete variant's required sweep."""
+        raise NotImplementedError
+
+    def _make_viewers(self, plots: Plots):
+        """Return six population heatmap and two current-trace viewers."""
+
         figure, _ = plots.subplots(
             nrows=4, ncols=2, num="measurement", figsize=(12, 10), layout="constrained"
         )
@@ -280,9 +267,7 @@ class T1WithToneSweepExp(Experiment[T1WithToneSweepResult, T1WithToneSweepCfg]):
             for row, state in enumerate(("g", "e", "other")):
                 ax = cells[2 * row + column]
                 ax.set(
-                    xlabel="Probe gain (a.u.)"
-                    if sweep_name == "gain"
-                    else "Probe frequency (MHz)",
+                    xlabel=self._scan_label,
                     ylabel="Time (µs)" if column == 0 else "",
                 )
                 ax.grid(False)
@@ -303,9 +288,7 @@ class T1WithToneSweepExp(Experiment[T1WithToneSweepResult, T1WithToneSweepCfg]):
         figure.show()
         return (*heatmaps, *lines)
 
-    def run(
-        self, cfg: T1WithToneSweepCfg, *, context: RunContext
-    ) -> T1WithToneSweepResult:
+    def run(self, cfg: CfgT, *, context: RunContext) -> T1WithToneSweepResult:
         """Measure tone-driven relaxation versus probe gain or frequency.
 
         For each outer sweep value, prepare without/with a pi pulse, apply
@@ -313,17 +296,30 @@ class T1WithToneSweepExp(Experiment[T1WithToneSweepResult, T1WithToneSweepCfg]):
         g/e/other counts summed over rounds with axes (outer value, initial g/e, length, state).
         Lengths are in us; missing acquisitions remain NaN.
 
-        cfg.delay supplies a SweepCfg time window for linear or decay sampling.
-        Invalid or non-positive lengths fail
-        before acquisition. Classification uses the first readout tone's circle classifier.
+        Pass this variant's cfg; another type raises TypeError. cfg.delay
+        supplies a SweepCfg time window for linear or decay sampling. Invalid or
+        non-positive lengths fail before acquisition. Classification uses the
+        first readout tone's circle classifier.
         """
+        spec = self.AXES_SPEC
+        if spec is None or not isinstance(cfg, spec.cfg_type):
+            raise TypeError(
+                "Use the gain or frequency experiment with its matching cfg"
+            )
+
         # 1. Prepare the classified outer-sweep and pulse-length coordinates.
         # Copy the cfg and select the classifier before dispatching acquisition.
         cfg = deepcopy(cfg)
         require_circle_classifiers(cfg.readout)
         axis = Classify("readout")
         soc, soccfg = context.soc, context.soccfg
-        sweep_name, xs = self._resolve_outer_sweep(cfg, soccfg)
+        sweep_name = self._scan_field
+        xs = sweep2array(
+            self._outer_sweep(cfg),
+            sweep_name,
+            round_info={"soccfg": soccfg, "gen_ch": cfg.probe_pulse.ch},
+            allow_array=True,
+        )
         if cfg.sampling == "linear":
             lengths = sweep2array(
                 cfg.delay, "time", {"soccfg": soccfg, "gen_ch": cfg.probe_pulse.ch}
@@ -336,7 +332,7 @@ class T1WithToneSweepExp(Experiment[T1WithToneSweepResult, T1WithToneSweepCfg]):
 
         # 2. Display populations for both preparations and the current scan row.
         gg_2d, ge_2d, go_2d, eg_2d, ee_2d, eo_2d, g_1d, e_1d = self._make_viewers(
-            context.plots, sweep_name
+            context.plots
         )
         current_index = 0
 
@@ -407,7 +403,7 @@ class T1WithToneSweepExp(Experiment[T1WithToneSweepResult, T1WithToneSweepCfg]):
 
     def analyze(
         self,
-        source: RunRecord[T1WithToneSweepCfg, T1WithToneSweepResult],
+        source: RunRecord[CfgT, T1WithToneSweepResult],
         options: T1WithToneSweepAnalyzeOptions,
         *,
         plots: Plots,
@@ -451,7 +447,7 @@ class T1WithToneSweepExp(Experiment[T1WithToneSweepResult, T1WithToneSweepCfg]):
         # default the rate-panel x-label to the photon-number symbol when xs is in
         # photon units (matches the MIST overnight plot's r"$\bar n$" axis)
         if not xlabel:
-            xlabel = r"$\bar n$" if ac_coeff is not None else "probe gain (a.u.)"
+            xlabel = r"$\bar n$" if ac_coeff is not None else self._scan_label
 
         # 3. Show the six population maps above the transition-rate panels.
         fig = Figure(figsize=(12, 8))
@@ -490,7 +486,7 @@ class T1WithToneSweepExp(Experiment[T1WithToneSweepResult, T1WithToneSweepCfg]):
         ax_eg.set_ylabel("Time (µs)")
         ax_Tg.set_ylabel("Rate (µs⁻¹)")
 
-        if source.cfg is not None and source.cfg.freq is not None and ac_coeff is None:
+        if self._scan_field == "freq" and ac_coeff is None:
             # Full MHz labels need more space in each of the three columns.
             for ax in fig.axes:
                 ax.xaxis.set_major_locator(MaxNLocator(nbins=3))

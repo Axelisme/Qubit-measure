@@ -23,4 +23,6 @@ Analyze drops incomplete outer rows and applies the saved readout correction if 
 
 If the populations have not approached a plateau, extend **Probe length** and keep enough early points to resolve the slope. Compare rates only where both preparations constrain the fit. No calibration is written. Older files without class counts cannot be converted on Load.
 
+Save identifies this run as `singleshot/t1_tone_sweep/freq`. The Native file stores the scan coordinates in Hz; Run and untransformed Analyze plots use MHz. Load does not accept the old shared tag.
+
 For general operations, see [`zcu_lab/v2/operator-workflow.md`](../../operator-workflow.md).

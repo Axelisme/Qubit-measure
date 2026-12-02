@@ -93,28 +93,32 @@ def write_meta(request: MigrationRequest, label: str, values: JsonObject) -> Pat
 
 
 def write_run(
-    request: MigrationRequest, *, cfg_values: JsonObject | None = None
+    request: MigrationRequest,
+    *,
+    cfg_values: JsonObject | None = None,
+    experiment: str = "synthetic_scan",
+    cfg_type: str = "SyntheticCfg",
 ) -> tuple[MigrationRequest, Path]:
     """Write one canonical synthetic Labber run plus its acquisition evidence.
 
     request uses fixture chip/qubit roots. Return a replaced request carrying the
     full evidence document and the Labber Path. cfg_values supplies exact comment
-    and evidence values, or None for the valid default. Use SyntheticCfg/synthetic_scan
-    with a stopped historical snapshot. Create parents and replace fixture
+    and evidence values, or None for the valid default. experiment and cfg_type
+    set the exact historical identities. Use a stopped snapshot. Create parents and replace fixture
     evidence JSON; writer/I/O errors propagate.
     """
     source = request.database_root / "chip" / "qubit" / "2025" / "10" / "scan.hdf5"
     source.parent.mkdir(parents=True, exist_ok=True)
     cfg = CfgSnapshot(
         values={"frequency": 12.5} if cfg_values is None else cfg_values,
-        cfg_type="SyntheticCfg",
+        cfg_type=cfg_type,
         schema_version="1.0",
     )
     LabberData(
         ("signal", "V", np.array([1 + 2j, 3 + 4j])),
         [("x", "s", np.array([0.0, 1.0]))],
         metadata=LabberMetadata(
-            tags=["synthetic_scan"], comment=encode_labber_comment(cfg.values)
+            tags=[experiment], comment=encode_labber_comment(cfg.values)
         ),
     ).save(str(source))
     with source.open("rb") as stream:
@@ -122,7 +126,7 @@ def write_run(
     evidence = LegacyRunEvidence(
         source=Path("2025/10/scan.hdf5"),
         source_hash=digest,
-        experiment="synthetic_scan",
+        experiment=experiment,
         cfg=cfg,
         started_at="2025-10-01T00:00:00Z",
         finished_at=None,
