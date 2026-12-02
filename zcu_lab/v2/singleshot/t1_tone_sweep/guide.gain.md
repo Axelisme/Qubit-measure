@@ -9,7 +9,7 @@ For each gain and exposure time: optional **Reset** → no pulse for g preparati
 ## Key settings
 
 - Before Run, use Pulse **Readout** (not Mux) with a circle classifier and a positive radius under **Advanced**. If the radius is missing, obtain it from [GE Post-Analysis](../ge/guide.md#next-step) and apply it before Run. Linear cannot report Other. Calibrate the π pulse before comparing preparations.
-- **Gain** starts at 0–1. Confirm the fixed **Probe Pulse** RF frequency. Keep the outer grid coarse enough to repeat a full exposure sweep at each point.
+- **Gain** starts at 0–1. Both ends must be nonnegative; zero and descending sweeps are allowed. Run rejects a negative endpoint before collecting any data, even if the form accepted the edit. Confirm the fixed **Probe Pulse** RF frequency. Keep the outer grid coarse enough to repeat a full exposure sweep at each point.
 - Set a finite, strictly positive **Probe length** Start. Stop starts at 5 × the stored tone T1, falling back to ordinary T1 and then 30 µs as the time scale. An invalid stored value leaves the required Stop blank. **Relax delay** is separate: it starts at 5 × ordinary T1 (150 µs if absent; blank if invalid) and is not shortened automatically by reset.
 - **Sampling** `linear` (default) spaces the exposures evenly; `decay` concentrates points early without changing the window or point count.
 
@@ -17,9 +17,15 @@ For each gain and exposure time: optional **Reset** → no pulse for g preparati
 
 Run shows six population maps (preparation by column, final class by row) versus probe gain and duration. The bottom two panels connect the measured fractions versus probe duration at the current gain, one per preparation.
 
-Analyze drops incomplete outer rows. It takes readout correction from the saved cfg, not the parameter capture. If the saved cfg is missing, it fits without correction and does not read the current form. A singular matrix or a nonfinite solve at a valid point logs one warning, then Analyze fits the classified fractions. Its six population maps put g and e preparations in separate rows, and final g/e/Other in columns. Color shows population, not shot SEM. The bottom panels compare Γ₀L with Γ₀₁, Γ₁L with Γ₁₀, then Γ₁L with Γ₀L. Lines join rates fitted separately at each sweep point on log-scale axes. Bars at the first and every fifth point after it are the rates' fit SE from their covariance, not shot SEM or run-to-run variation.
+Analyze reads the saved cfg for readout correction, not the parameter capture or the current form. If the cfg is missing, Analyze fits the classified fractions without correction. A singular saved matrix or a solve that returns a nonfinite value at a measured point logs a warning and also leaves the fractions uncorrected.
 
-The Analyze maps and rates use the same outer coordinate. If `$qubit.ext.ac_stark_coeff` has a value in the selected result's Run or Load parameter capture, Analyze plots `coefficient × gain²` and labels the rate panels **Mean cavity photon number (count)**. If the field is missing or null in the capture, Analyze uses the original gain and labels the rate panels **Probe gain (a.u.)**. If the entire capture is missing, Analyze reports an error rather than reading the current aliases.
+The six population maps show g and e preparations in separate rows, and final g, e, and Other in columns. Read probe length in µs on the vertical axis. At a measured length and sweep value, the color gives the population, not shot SEM. Cells meet halfway between adjacent coordinates in the recorded grid, so unequal steps produce unequal cell widths or heights. The color between measurements does not add a data point. When there is only one sweep coordinate, the column width is for display only. Incomplete sweep rows leave blank columns and have no rate marker.
+
+Match a map column to the rate markers at the same horizontal coordinate. The bottom panels compare Γ₀L with Γ₀₁, Γ₁L with Γ₁₀, then Γ₁L with Γ₀L, using log-scale rate axes. Lines join rates fitted separately at each complete sweep point. Bars at the first and every fifth fitted point after it show fit standard error from the rate covariance, not shot SEM or run-to-run variation.
+
+Analyze uses **Mean cavity photon number (count)** on both the maps and the rate panels when the selected result's Run or Load capture contains `$qubit.ext.ac_stark_coeff`. The coordinate is `coefficient × gain²`. If the field is missing or null, both use **Probe gain (a.u.)** with the original values. If the entire capture is missing, Analyze reports an error instead of reading the current aliases.
+
+If two complete rows in an older run map to the same photon count, Analyze reports overlapping coordinates. It does not choose or move a row. In a Notebook, omit `ac_coeff` to plot that run against the original gain values if those values are distinct.
 
 ## Next step
 
