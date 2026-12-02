@@ -9,7 +9,6 @@ import numpy as np
 import pytest
 from matplotlib.axes import Axes
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
-from numpy.typing import ArrayLike
 from zcu_tools.gui.session.services import arb_waveform
 from zcu_tools.gui.session.state import SessionState
 from zcu_tools.gui.session.types import SessionEnv
@@ -66,16 +65,6 @@ class _FakeController:
             raise RuntimeError("exists")
         self.assets[data_key] = render_formula_recipe(recipe)
         return "overwritten" if overwrite else "created"
-
-    def import_data(
-        self,
-        data_key: str,
-        *,
-        idata: ArrayLike,
-        qdata: ArrayLike | None,
-        time: ArrayLike,
-    ) -> Never:
-        raise AssertionError("The formula dialog must not import raw samples")
 
     def get_preview(self, data_key: str) -> Never:
         raise AssertionError("The dialog must render locally, not request a remote PNG")
