@@ -274,6 +274,15 @@ class ArbWaveformDatabase:
     def import_file(
         self, data_key: str, source_path: str | Path, *, overwrite: bool = False
     ) -> ArbWaveformInfo:
+        """Import a .npz source_path under data_key and return saved metadata.
+
+        Validate and preserve the source samples and optional recipe without
+        re-rendering. Unless overwrite=True, a key occupied at preflight or
+        publication raises ArbWaveformError with reason data_key_exists.
+        Invalid keys and unsupported, unreadable or invalid sources raise
+        ArbWaveformError. Destination write I/O errors propagate, and metadata
+        inspection can fail after the write has completed.
+        """
         source = Path(source_path)
         if source.suffix.lower() != ".npz":
             raise ArbWaveformError(
@@ -282,14 +291,10 @@ class ArbWaveformDatabase:
                 data={"path": str(source)},
             )
         path = self.path_for(data_key)
-        if path.exists() and not overwrite:
-            raise ArbWaveformError(
-                f"Arbitrary waveform {data_key!r} already exists",
-                reason="data_key_exists",
-                data={"data_key": data_key},
-            )
+        if not overwrite and (path.exists() or path.is_symlink()):
+            raise _asset_key_exists(data_key)
         data = load_npz(source)
-        write_npz(path, data)
+        _write_asset(path, data, overwrite=overwrite)
         return self.inspect(data_key)
 
     def create_from_formula(

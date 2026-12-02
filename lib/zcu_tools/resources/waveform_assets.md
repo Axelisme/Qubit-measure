@@ -1,6 +1,6 @@
 # `waveform_assets` 參考
 
-**Last updated:** 2026-12-02，Formula recipe 渲染密度與其決策
+**Last updated:** 2026-12-02，Arb 波形檔案匯入的重名保護
 
 **讀者：** framework-dev。Arb 波形資產的格式、方法與 recipe 約束。
 
@@ -56,7 +56,7 @@ data = repository.load("my_pulse")
 | `publish_batch(assets)` | 呼叫時檢查整組 `WaveformSamples`；迭代回傳值才發布不含 recipe 的 NPZ，依 mapping 順序產出 `created` 或 `existing` |
 | `save(name, idata, time, qdata=None)` | Notebook 用的 raw 寫入；一律覆寫同名 asset，不寫 recipe（`qdata` 省略時存成全 0）。需要 collision 檢查時改用 `import_data(..., overwrite=False)` |
 | `create_from_formula(data_key, recipe, *, overwrite=False)` / `update_formula(data_key, recipe)` | 渲染 formula recipe，並把 arrays 與 recipe 寫進同一個 `.npz`。`create_from_formula` 在 key 已存在且 `overwrite=False` 時拋 `data_key_exists`；`update_formula` 只更新已存在的 asset，不存在時拋 not found。建立新 recipe 或依 recipe 重新渲染，只能經這兩個方法；`import_file` 例外，會原樣保存來源 `.npz` 已有的 recipe |
-| `import_file(data_key, source_path, *, overwrite=False)` / `import_data(data_key, *, idata, qdata, time, overwrite=False)` | `import_file` 只接受 `.npz`，原檔若含 recipe 會一併保留；`import_data` 接受記憶體中的三條 1D array，不寫 recipe。兩者在 key 已存在且 `overwrite=False` 時拋 `data_key_exists` |
+| `import_file(data_key, source_path, *, overwrite=False)` / `import_data(data_key, *, idata, qdata, time, overwrite=False)` | `import_file` 驗證 `.npz`，保存來源的播放樣本與已有的 recipe，不重新渲染；`import_data` 接受記憶體中的三條 1D array，不寫 recipe。兩者都回傳寫入後的 metadata |
 | `delete(...)` / `rename(...)` | 只操作 asset 檔案，不掃描 `ModuleLibrary` references |
 
 `publish_batch` 不覆寫。Time、I、Q 逐值相同時回 `existing`，保留原 bytes 與 recipe；缺席的 Q 與全零 Q 等價。
@@ -66,7 +66,7 @@ I/O 失敗時保留已發布的前綴，不重試或 rollback，見 [ADR-0063](.
 
 Formula 寫入方法 `create_from_formula`／`update_formula` 完成寫入後返回 `None`。
 需要 metadata 時，caller 另呼叫 `inspect`；讀取失敗時已完成的寫入仍保留。
-`import_data` 與 `create_from_formula` 在 `overwrite=False` 時原子建立目的檔名。若另一筆資產在檢查後占用該名稱，兩者仍拋 `ArbWaveformError(reason="data_key_exists")`，不改舊檔。
+`import_data`、`import_file` 與 `create_from_formula` 預設以原子操作建立目的檔名。若 key 在預檢時已存在，或在發布前才被占用，方法會拋 `ArbWaveformError(reason="data_key_exists")`，不改動占用者的檔案。明示 `overwrite=True` 才允許替換同名檔。
 
 **約束**：
 
@@ -75,7 +75,7 @@ Formula 寫入方法 `create_from_formula`／`update_formula` 完成寫入後返
 - `idata`、`qdata`、`time` 必須是一維、同長度、finite array；`time[0] == 0` 且嚴格遞增，單位固定為 us。
 - `Abs = hypot(I, Q)` 必須落在 `[0, 1]`；I/Q 可為負值。
 - formula recipe 是可選資料；用 recipe 生成等於完全覆寫原本 data，並把 recipe 一起寫入同一個 `.npz`。
-- `import_data`、`import_file` 與 `create_from_formula` 預設先檢查 key，已存在就拒絕；caller 可明示 `overwrite=True` 跳過檢查。`rename` 永不覆蓋新 key；`update_formula` 覆寫既有 playback arrays 與 recipe。`save` 是固定覆寫的 raw asset 便利入口。
+- `rename` 永不覆蓋新 key；`update_formula` 覆寫既有 playback arrays 與 recipe。`save` 是固定覆寫的 raw asset 便利入口。
 - `rename`／`delete` 後，舊 key 的 ModuleLibrary 引用可能失效；repository 不修改引用，使用端在載入缺失 asset 時報錯。
 - `ArbWaveform`（`program/v2/modules/waveform.py`）在建立波形時 lazy load asset，以完整 asset 時間軸（`time[-1]`）作為播放長度，依 generator 的 sample rate 用 `np.interp` 重採樣 I/Q；不截斷、不重設時間軸。
 
