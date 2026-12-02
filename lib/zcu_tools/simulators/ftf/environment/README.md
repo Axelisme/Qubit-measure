@@ -1,6 +1,6 @@
 # FTF environment composition
 
-**Last updated:** 2026-11-25, start-independent drive duration
+**Last updated:** 2026-12-03, TLS and microwave DAC approximations
 
 **讀者：** framework-dev、agent。FTF 環境的組裝接縫、數值接線與 acquisition 契約。
 
@@ -964,6 +964,29 @@ this fixture.
 Neither comparison measures the contribution of block 62's pulse to column
 63's I/Q when the terminal event shares the pulse union. The numbers do not
 estimate hardware error or apply to other timings or calibrations.
+
+- **No dynamic TLS.** The [FTF bath](../physics/README.md) includes circuit loss
+  and Markov dephasing only. Within an acquisition, it models no two-level
+  system (TLS) telegraph switching, bursts, discrete frequency jumps or extra
+  loss at a TLS resonance. Optional `settings.drift` updates selected losses
+  between acquisitions with a log-OU process and holds them fixed within each
+  acquisition. See [Acquisition clock and loss drift](#acquisition-clock-and-loss-drift).
+  `FloquetWithTLSBranchAnalysis` is a standalone Floquet analysis with static
+  TLS coupling. Neither FTF model facts nor readout use it. Simulated QND and
+  chain readout results omit TLS-induced jumps and dephasing and do not capture
+  the effects of TLS-driven T1 fluctuations.
+- **Ideal microwave DAC.** As described in [Control conversion](#control-conversion),
+  evolution uses the programmed complex envelope, carrier and calibration
+  coefficients. Drive amplitude scales linearly with gain. The model omits
+  DAC sinc attenuation, Nyquist images, gain changes across Nyquist zones and
+  output compression. These omissions matter for near-Nyquist microwave and CZ
+  drives and broadband short pulses. FTF misses extra excitation from DAC
+  images that land on nearby transitions. It also misses shifts in Rabi and CZ
+  amplitude calibrations caused by DAC gain variation or compression. The
+  separate fast-flux path rounds pulse endpoints to a 2 ns DAC grid, filters
+  each flux source and quantizes bath levels. See [Flux pulses](#flux-pulses).
+  For mux readout, the receive-side PFB selects carriers by channel without
+  modeling the FIR response, as noted in Control conversion.
 
 ### Physical applicability
 
