@@ -101,6 +101,13 @@ class FormulaRecipe:
     the peak magnitude to one. render_samples_per_us is a finite positive
     density, or None to use 1000 samples per microsecond and omit the field
     from JSON.
+
+    Direct construction raises ArbWaveformError if a supplied density is
+    boolean, is not a real number, or cannot convert to a finite positive
+    float. It also raises if the render grid exceeds MAX_ARB_WAVEFORM_SAMPLES
+    or overflows during calculation. Both errors have reason "invalid_recipe"
+    and data["path"] == "render_samples_per_us". The grid error also carries
+    the limit in data["max_sample_count"].
     """
 
     segments: tuple[FormulaSegment, ...]

@@ -476,10 +476,24 @@ class ArbWaveformDialog(QDialog):
         """
         try:
             recipe = self._recipe_from_ui()
-        except (ArbWaveformError, ValueError) as exc:
-            self._structure_error = str(exc).replace(
-                "render_samples_per_us", "Samples/µs"
-            )
+        except ValueError as exc:
+            if (
+                isinstance(exc, ArbWaveformError)
+                and exc.reason == "invalid_recipe"
+                and exc.data.get("path") == "render_samples_per_us"
+            ):
+                limit = exc.data.get("max_sample_count")
+                if isinstance(limit, int):
+                    self._structure_error = (
+                        f"formula render exceeds {limit:,} samples; "
+                        "reduce Samples/µs or the total duration"
+                    )
+                else:
+                    self._structure_error = (
+                        "Samples/µs must be a finite positive number"
+                    )
+            else:
+                self._structure_error = str(exc)
             self._valid_recipe = None
             return None
         self._structure_error = None
