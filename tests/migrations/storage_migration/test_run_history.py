@@ -5,12 +5,14 @@ import json
 from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
+from typing import Literal
 
 import numpy as np
 import pytest
 from pydantic import TypeAdapter
 from zcu_tools.datafile import JsonObject
 
+from migrations.storage_mapping import build_mapping
 from migrations.storage_migration import (
     MigrationInputError,
     MigrationManifest,
@@ -324,6 +326,83 @@ def test_unknown_history_does_not_relax_other_required_evidence(
     assert any(item.source == source for item in report.pending)
     assert hashlib.sha256(source.read_bytes()).hexdigest() == digest
     assert not tuple((request.database_root / request.name).rglob("data.h5"))
+
+
+@pytest.mark.parametrize(
+    ("experiment", "cfg_type"),
+    [
+        ("singleshot/t1/t1_with_tone_sweep", "T1WithToneSweepCfg"),
+        ("twotone/ge/zigzag_scan", "ZigZagScanCfg"),
+    ],
+)
+def test_ambiguous_legacy_sweep_identity_is_preserved_not_published(
+    request_data: MigrationRequest,
+    mapping: MigrationMapping,
+    experiment: str,
+    cfg_type: str,
+) -> None:
+    request, source = write_run(
+        replace(request_data, part="data"), experiment=experiment, cfg_type=cfg_type
+    )
+    before = source.read_bytes()
+    schema = mapping.data_schemas["synthetic_scan", "SyntheticCfg"]
+    report = migrate_storage(
+        request,
+        mapping=replace(mapping, data_schemas={(experiment, cfg_type): schema}),
+        validate_cfg=lambda _tag, _cfg: None,
+        validate_native=lambda _path, _tag, _cfg_type: None,
+    )
+
+    (preserved,) = report.preserved_files
+    assert preserved.status == "preserved"
+    assert preserved.destination.read_bytes() == source.read_bytes() == before
+    assert not report.converted_files
+    assert not report.pending
+    assert not list(report.destination.database_path.rglob("data.h5"))
+    assert not list(report.destination.result_path.rglob("acquired.jsonl"))
+    manifest = TypeAdapter(MigrationManifest).validate_json(
+        manifest_path(request).read_bytes()
+    )
+    assert not manifest.runs
+    assert request.run_evidence is not None
+    assert manifest.evidence == request.run_evidence.raw
+
+
+@pytest.mark.parametrize(
+    ("kind", "old_revision"), [("qubit/fluxonium", "1.30"), ("qubit/transmon", "1.31")]
+)
+def test_revised_profile_cannot_resume_old_native_allocation(
+    request_data: MigrationRequest,
+    mapping: MigrationMapping,
+    kind: Literal["qubit/fluxonium", "qubit/transmon"],
+    old_revision: str,
+) -> None:
+    request, _ = write_run(replace(request_data, part="data"))
+
+    def validate_native(path: Path, tag: str, cfg_type: str) -> None:
+        read_history(path, tag, cfg_type)
+
+    report = migrate_storage(
+        request,
+        mapping=replace(mapping, mapping_version=old_revision),
+        validate_cfg=validate_cfg,
+        validate_native=validate_native,
+    )
+    (native,) = report.converted_files
+    manifest = manifest_path(request)
+    before = manifest.read_bytes(), native.destination.read_bytes()
+    profile = build_mapping(
+        qubit_kind=kind, data_schemas=mapping.data_schemas, native_tags={}
+    )
+
+    with pytest.raises(MigrationInputError, match="mapping_version changed"):
+        migrate_storage(
+            replace(request, resume=True),
+            mapping=replace(mapping, mapping_version=profile.mapping_version),
+            validate_cfg=validate_cfg,
+            validate_native=validate_native,
+        )
+    assert (manifest.read_bytes(), native.destination.read_bytes()) == before
 
 
 @pytest.mark.parametrize("claim", ["different_id", "assigned_id_as_history"])

@@ -13,3 +13,5 @@ See [`zcu_lab/v2/operator-workflow.md`](../../operator-workflow.md) for the shar
 Run and Analyze map projected mean IQ (a.u.), not population, versus repetition count and gain of the repeated gate. The Analyze curve is the smoothed sum of absolute IQ differences between adjacent counts. It measures flatness, not a separate IQ measurement or gate fidelity. The map and derived loss have no pointwise shot SEM.
 
 The minimum marker and `best_value` identify a gain candidate within the search interval. If the minimum sits at an edge, shift or widen the search before using it. If it is interior, scan more finely around it and check the repeat trace. There is no writeback; update only the intended pulse after review.
+
+Save identifies this run as `twotone/zigzag_scan/gain`. To load a supported old gain scan, first [convert it into a separate file](../../../../migrations/zigzag-gain.md). Analyze labels its gain axis even if the old cfg cannot be restored. It does not infer the repeated gate.

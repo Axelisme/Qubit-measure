@@ -48,6 +48,7 @@ related: [0063, 0072]
 - `load(path) -> Container`：`groups` 是 detached opaque handle，只供寫回，原檔關閉或刪除後仍可使用。`attrs` 是 frozen `ContainerAttrs(format_version: str, producer: str, kind: str | None, extra: Mapping[str, JsonScalar])`。新檔由 caller 指定 3.0 與 producer，kind 可為 None。讀回的同 major 來源 minor 與未知根屬性 extra 在 save 保留，不降版。`format` 固定為 zcu.container，不接受 extra 覆寫 header keys。extra 只接受有限 JSON scalar，null 以 HDF5 null-dataspace attribute 表示。
 - `read_doc(path, name) -> JsonObject`：只讀指定的有限 JSON object，不讀 vars、其他 docs 或 opaque groups。只接受與 load 相同的 zcu.container 3.x。缺文件 raise 指名來源檔與文件名的 KeyError；格式或文件非法 raise 指名來源檔的 FormatError。壞 vars 不阻礙合法文件讀取。
 - `read_docs(path, names)`：在一次開檔中讀取指定名稱，關檔後依名稱回傳 detached JSON 或該份文件的錯誤。只驗 header、docs group 與指定文件。檔案 I/O 或共用格式檢查失敗時 raise；一份文件失敗不遮住其他文件。不指定或解釋任何生產者的文件名稱。
+- `read_variable(path, name) -> Variable`：只讀一個變數的值、座標和單位，見[選讀單一變數](#選讀單一變數)。
 - `inspect(path) -> ContainerInfo`：只讀根屬性與 var schema、doc/group 名稱，不解碼 docs，也不載陣列。
 - `validate_variable(variable: Variable) -> None`：重用 native 與 Labber writer 的單一變數結構檢查，不做 I/O。檢查數值 dtype、rank 與軸數、合法且唯一的軸名、一維數值座標、座標長度與對應維度一致。Scalar 不帶軸。違規時拋 `ValueError`，不修改陣列。
 - `Variable(values, axes: tuple[Axis, ...], unit)`、`Axis(name, unit, values)`：axes 按 NumPy 維度順序排列。`VariableSchema` 回報 inspect 的形狀、軸、dtype 與單位。`ContainerInfo` 的 axes 不載座標值。另提供 `JsonObject`、`JsonScalar` 與 `FormatError`。
@@ -59,6 +60,16 @@ Labber 轉出保留為 datafile 內的獨立模組。`write_labber` 消費 Conta
 **邊界。** `validate_variable` 不檢查外層 key、整份 Container、Labber 網格、單位、有限值或統計語意。成功只代表這個 Variable 當下符合結構，不保證陣列修改後仍有效，也不保證寫檔成功。不改 `Variable` 建構、writer 或 reader。
 
 **依據。** 2026-11-22，designer 代裁共用既有檢查，使用者 2026-11-23 追認（「都採用建議」）。選項與驗收見 [Amp Rabi 的 shot moments](../discussions/2026-11-22-amp-rabi-shot-moments.md)。
+
+### 選讀單一變數
+
+**規則。** `datafile.read_variable(path, name)` 與 `load` 共用 Container 3.x 變數解碼。它驗 header、`vars` 祖先和具名節點，關檔後回傳 detached `Variable`。
+
+**例子。** `read_variable(path, "signal")` 可在 cfg 壞掉時讀到 IQ、座標和單位。它不代實驗判斷座標的物理意義。
+
+**邊界。** 不讀其他變數、文件或 opaque groups，也不承諾整檔有效。非法名稱、缺名稱和壞格式分別報 `ValueError`、`KeyError` 和 `FormatError`；I/O 錯誤原樣傳出。不新增舊版本 reader 或通用 selector。按需原則見 [[0063]]。
+
+**依據。** 2026-12-02，使用者覆核窄選讀與不重做解碼的方案：「好， 那就照这样子」。見[掃描身分與容器選讀](../discussions/2026-12-02-native-sweep-identity-and-selective-read.md)。
 
 ### 獨立性
 

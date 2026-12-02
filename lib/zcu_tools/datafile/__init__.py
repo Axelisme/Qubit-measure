@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from .comment import encode_labber_comment
-    from .container import inspect, load, read_doc, read_docs, save
+    from .container import inspect, load, read_doc, read_docs, read_variable, save
     from .container_models import (
         Axis,
         Container,
@@ -45,6 +45,7 @@ __all__ = [
     "load",
     "read_doc",
     "read_docs",
+    "read_variable",
     "inspect",
     "Axis",
     "Variable",
@@ -81,6 +82,7 @@ _EXPORT_MODULES = {
     "load": ".container",
     "read_doc": ".container",
     "read_docs": ".container",
+    "read_variable": ".container",
     "inspect": ".container",
     "Axis": ".container_models",
     "Variable": ".container_models",

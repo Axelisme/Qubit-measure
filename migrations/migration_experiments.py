@@ -54,7 +54,6 @@ from zcu_lab.v2.singleshot.mist.pre_freq import core as singleshot_mist_pre_freq
 from zcu_lab.v2.singleshot.reset_check import core as singleshot_reset_check
 from zcu_lab.v2.singleshot.t1 import core as singleshot_t1
 from zcu_lab.v2.singleshot.t1_tone import core as singleshot_t1_tone
-from zcu_lab.v2.singleshot.t1_tone_sweep import core as singleshot_t1_tone_sweep
 from zcu_lab.v2.two_qubit.chevron import core as ftf_chevron
 from zcu_lab.v2.two_qubit.conditional_phase import core as ftf_conditional_phase
 from zcu_lab.v2.two_qubit.conditional_spectroscopy import (
@@ -113,7 +112,6 @@ from zcu_lab.v2.twotone.time_domain.t1 import (
 from zcu_lab.v2.twotone.time_domain.t2echo import core as twotone_time_domain_t2echo
 from zcu_lab.v2.twotone.time_domain.t2ramsey import core as twotone_time_domain_t2ramsey
 from zcu_lab.v2.twotone.zigzag import core as twotone_zigzag
-from zcu_lab.v2.twotone.zigzag_scan import core as twotone_zigzag_scan
 
 # Historical disk schemas precede shot moments and run values. Neither the
 # current native variables nor the Labber export projection defines these logs.
@@ -210,7 +208,6 @@ MIGRATION_EXPERIMENTS = (
     _declaration(singleshot_reset_check.ResetCheckExp.AXES_SPEC),
     _declaration(singleshot_t1.T1Exp.AXES_SPEC),
     _declaration(singleshot_t1_tone.T1WithToneExp.AXES_SPEC),
-    _declaration(singleshot_t1_tone_sweep.T1WithToneSweepExp.AXES_SPEC),
     _declaration(twotone_ac_stark.AcStarkExp.AXES_SPEC),
     _declaration(twotone_ac_stark_ramsey.AcStarkRamseyExp.AXES_SPEC),
     _declaration(twotone_allxy.AllXY_Exp.AXES_SPEC),
@@ -259,5 +256,4 @@ MIGRATION_EXPERIMENTS = (
         ),
     ),
     _declaration(twotone_zigzag.ZigZagExp.AXES_SPEC),
-    _declaration(twotone_zigzag_scan.ZigZagScanExp.AXES_SPEC),
 )

@@ -181,6 +181,7 @@ RunMetadata、RunSnapshot 與 SoftwareProvenance 由 [experiment](../../lib/zcu_
 
   [`declare_migration_experiment`](../experiment_declaration.py) 未收到 `schemas` 時，由 `_legacy_schemas` 按 Native spec 的全部變數建立 disk schema；歷史 log 與現行 Native 變數不同時，明列 `schemas`。MIST gain 在 [`migration_experiments.py`](../migration_experiments.py) 以 `_MIST_GAIN_SCHEMA` 固定 `mist/gain / PowerDepCfg` 的歷史單 log。Profile 版號查 [`storage_mapping.py`](../storage_mapping.py) 的 `_KIND_REVISIONS`，另見[遷移總覽的兩種 profile 摘要](../README.md#legacy-resultdatabase--native-storage)。[MIST gain 的等價驗收依據](../../docs/discussions/2026-11-23-mist-legacy-labber-equivalence.md#依據)記錄當時保留版號的依據。
 
+- **只原樣保全的身分。** `singleshot/t1/t1_with_tone_sweep / T1WithToneSweepCfg` 與 `twotone/ge/zigzag_scan / ZigZagScanCfg` 都無法從共用 tag 確定當次掃描軸。保留歷史 evidence 與原始 Labber bytes，回報 `preserved`，不分配 Native Run ID、不新增 Native 檔或 ledger 事件。兩個現行 profile 皆拒絕續跑帶有舊分配的 manifest。
 - **現行 Native 驗證。** `declare_migration_experiment` 以目前的 Native spec 驗 cfg，並以 `load_run` 做 typed Native Load。Native 的必填與可選變數規則見 [ADR-0069〈Native 可選變數與 Labber 投影〉](../../docs/adr/0069-experiment-core-and-frontends.md#native-可選變數與-labber-投影)。
 
 - **現行 Labber 輸出。** `GroupedAxesSpec.labber_variables` 只選新匯出的變數，不決定 Native 必填欄位，也不供離線 reader 推導歷史輸入。
@@ -199,7 +200,7 @@ RunMetadata、RunSnapshot 與 SoftwareProvenance 由 [experiment](../../lib/zcu_
 
 - 原 Labber 的保存路徑記在 migration report／manifest，例如 entry Database 根下的 `Labber/2025/10/scan.hdf5`。原 comment、tags、project、user 與 creation_time 留在保存的 Labber。`Instrument config` 透過本 package 的 `labber_snapshot.py` 轉為 device_snapshot，只用舊檔中的值。不能表示的 snapshot 列 `device snapshot pending`，該 run snapshot 為 None，但量測資料仍轉 native，原設定留在保存的 Labber。
 
-- 所有 Labber 原檔一律保存到 `Database/<entry>/Labber/<來源相對路徑>`，不依 native 轉換成功與否分流。Native publication 與驗證完成後才安全搬移對應原檔，先複製、驗證雜湊，再刪來源。無法轉換者先發布 byte-identical copy，仍保留必要證據的 pending；兩部分完成後才隨完整來源清理。Source_removed 只驗證目的 hash，舊位置重用不改既有 run，也不刪新檔。開始時間與 run_id 可以未知。缺 experiment tag、cfg_type、完整歷史 cfg 或必要 mapping，或量測資料未通過 disk schema 與 shape 檢查時，工具不產生 native，不猜名稱或補量測時間。原樣發布只固定來源 bytes/hash 與目的 ownership，不提前凍結外部 run evidence。尚無 native 規劃或 run assignment 時，可在 resume 補足證據；成功後重驗原樣副本，再沿既有 native 驗證與安全搬移協定完成。
+- 所有 Labber 原檔一律保存到 `Database/<entry>/Labber/<來源相對路徑>`，不依 native 轉換成功與否分流。Native publication 與驗證完成後才安全搬移對應原檔，先複製、驗證雜湊，再刪來源。無法轉換者先發布 byte-identical copy；只有支援而缺必要證據的來源列 pending。原樣保全的來源兩部分完成後才隨完整來源清理。Source_removed 只驗證目的 hash，舊位置重用不改既有 run，也不刪新檔。開始時間與 run_id 可以未知。缺 experiment tag、cfg_type、完整歷史 cfg 或必要 mapping，或量測資料未通過 disk schema 與 shape 檢查時，工具不產生 native，不猜名稱或補量測時間。原樣發布只固定來源 bytes/hash 與目的 ownership，不提前凍結外部 run evidence。尚無 native 規劃或 run assignment 時，可在 resume 補足證據；成功後重驗原樣副本，再沿既有 native 驗證與安全搬移協定完成。
 
 ## 備份與初始化
 
