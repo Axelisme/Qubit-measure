@@ -3,7 +3,7 @@
 GAIN_DEFINITION exposes length + gain at 'singleshot/t1_tone_sweep/gain'.
 FREQ_DEFINITION exposes length + frequency at 'singleshot/t1_tone_sweep/freq'.
 Each form supplies exactly one outer sweep, as required by the core run.
-Analysis shares the captured correction inputs but labels its own outer axis.
+Analysis uses captured correction inputs; the core labels the plotted coordinate.
 """
 
 from __future__ import annotations
@@ -53,21 +53,16 @@ def _analyze[CfgT: T1WithToneSweepCommonCfg](
     req: AnalyzeRequest[SsT1ToneSweepRunResult[CfgT], None],
     *,
     plots: Plots,
-    xlabel: str,
 ) -> None:
-    # ``ac_coeff`` (= md 'ac_stark_coeff') rescales the outer x-axis to photon
-    # number; ``confusion_matrix`` readout-corrects; both are md inputs, not
-    # user knobs. ``xlabel`` labels the rate plots with this adapter's outer
-    # axis.
+    # The AC-Stark coefficient and readout correction come from the Run's
+    # parameter source and cfg, respectively, not from Analyze controls.
     ac_coeff = read_analysis_float(req.parameters, "$qubit.ext.ac_stark_coeff")
     confusion = readout_confusion_matrix(
         None if req.run_result.cfg is None else req.run_result.cfg.readout
     )
     experiment.analyze(
         req.run_result,
-        T1WithToneSweepAnalyzeOptions(
-            ac_coeff=ac_coeff, confusion_matrix=confusion, xlabel=xlabel
-        ),
+        T1WithToneSweepAnalyzeOptions(ac_coeff=ac_coeff, confusion_matrix=confusion),
         plots=plots,
     )
     return
@@ -76,7 +71,7 @@ def _analyze[CfgT: T1WithToneSweepCommonCfg](
 def _analyze_gain(
     req: AnalyzeRequest[SsT1ToneSweepRunResult[GainCfg], None], *, plots: Plots
 ) -> None:
-    _analyze(T1WithToneSweepGainExp(), req, plots=plots, xlabel="Probe gain (a.u.)")
+    _analyze(T1WithToneSweepGainExp(), req, plots=plots)
 
 
 def _run_gain(cfg: GainCfg, *, context: RunContext) -> SsT1ToneSweepRunResult[GainCfg]:
@@ -95,7 +90,7 @@ GAIN_DEFINITION = Adapter(
 def _analyze_freq(
     req: AnalyzeRequest[SsT1ToneSweepRunResult[FreqCfg], None], *, plots: Plots
 ) -> None:
-    _analyze(T1WithToneSweepFreqExp(), req, plots=plots, xlabel="Probe frequency (MHz)")
+    _analyze(T1WithToneSweepFreqExp(), req, plots=plots)
 
 
 def _run_freq(cfg: FreqCfg, *, context: RunContext) -> SsT1ToneSweepRunResult[FreqCfg]:
