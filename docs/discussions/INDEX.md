@@ -276,6 +276,7 @@
 
 ## 量測策略
 
+- 2026-12-02 [FAST-DRAG 起始波形怎麼設計與保存](2026-12-02-fast-drag-designer.md)：波形設計。獨立設計器聯合搜尋 I 權重與 β，保護列出的一光子窗，並用 raw arb 保存待校準的波形。
 - 2026-11-30 [預設 hanger 的複數投影擬合](2026-11-30-onetone-hanger-projection.md)：數值選路。只替換 `onetone/freq` 的預設 hanger 擬合，將共振可用性與 delay 寫回分開。
 - 2026-11-22 [K-cycle chain 只留主擬合](2026-11-22-chain-joint-fit-only.md)：刪除或收窄。移除巢狀擬合與 `CycleCheck`，用白化殘差和 live 方向投影判讀，不讓第一讀估計或投影缺席蓋掉 joint 結果。
 - 2026-11-22 [Fast-flux 頻譜擬合失敗](2026-11-22-fastflux-distortion-fit-failure.md)：失敗語意。保留整次 Analyze 失敗，不用部分成功圖掩蓋不可辨識的掃描。

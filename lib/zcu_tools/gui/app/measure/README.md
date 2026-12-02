@@ -1,6 +1,6 @@
 # `zcu_tools.gui.app.measure`
 
-**Last updated:** 2026-12-02，Results Browser 資料根
+**Last updated:** 2026-12-02，FAST-DRAG designer
 
 **讀者：** framework-dev。量測 GUI 的組裝、分頁、tab admission 與 Run／Load／Save 分工。
 
@@ -202,6 +202,11 @@ Experiment tabs before any folded tools. The tab switch names the family
 it will reveal. Catalog recovery changes Reload experiments to Retry reload.
 Remote control disables reload and retry while leaving the inspection and tab
 navigation entries available.
+
+More ▾ 固定提供 FAST-DRAG designer…。這個非模態具名視窗不需開啟 entry，
+也可在 Remote 持有控制權時設計和預覽波形。註冊波形和保存設計檔需要可寫的 entry。
+操作流程見 [FAST-DRAG 設計指南](../../../../../docs/fast-drag-guide.md)，視窗分工見
+[FAST-DRAG designer](ui/README.md#fast-drag-designer)。
 
 Overflowed experiment tabs use Qt's native scroll arrows. The top-right all-tabs
 menu still lists every tab. Close buttons remain hidden when Local editing is

@@ -1,6 +1,6 @@
 # `waveform_assets` 參考
 
-**Last updated:** 2026-11-20
+**Last updated:** 2026-12-02，FAST-DRAG raw 資產
 
 **讀者：** framework-dev。Arb 波形資產的格式、方法與 recipe 約束。
 
@@ -65,6 +65,7 @@ I/O 失敗時保留已發布的前綴，不重試或 rollback，見 [ADR-0063](.
 
 Formula 寫入方法 `create_from_formula`／`update_formula` 完成寫入後返回 `None`。
 需要 metadata 時，caller 另呼叫 `inspect`；讀取失敗時已完成的寫入仍保留。
+`import_data` 與 `create_from_formula` 在 `overwrite=False` 時原子建立目的檔名。若另一筆資產在檢查後占用該名稱，兩者仍拋 `ArbWaveformError(reason="data_key_exists")`，不改舊檔。
 
 **約束**：
 
@@ -73,11 +74,17 @@ Formula 寫入方法 `create_from_formula`／`update_formula` 完成寫入後返
 - `idata`、`qdata`、`time` 必須是一維、同長度、finite array；`time[0] == 0` 且嚴格遞增，單位固定為 us。
 - `Abs = hypot(I, Q)` 必須落在 `[0, 1]`；I/Q 可為負值。
 - formula recipe 是可選資料；用 recipe 生成等於完全覆寫原本 data，並把 recipe 一起寫入同一個 `.npz`。
-- `import_data`、`import_file` 與 `create_from_formula` 預設在 key collision 時拒絕；caller 明示 `overwrite=True` 才可覆寫。`rename` 永不覆蓋新 key；`update_formula` 覆寫既有 playback arrays 與 recipe。`save` 是固定覆寫的 raw asset 便利入口。
+- `import_data`、`import_file` 與 `create_from_formula` 預設先檢查 key，已存在就拒絕；caller 可明示 `overwrite=True` 跳過檢查。`rename` 永不覆蓋新 key；`update_formula` 覆寫既有 playback arrays 與 recipe。`save` 是固定覆寫的 raw asset 便利入口。
 - `rename`／`delete` 後，舊 key 的 ModuleLibrary 引用可能失效；repository 不修改引用，使用端在載入缺失 asset 時報錯。
 - `ArbWaveform`（`program/v2/modules/waveform.py`）在建立波形時 lazy load asset，以完整 asset 時間軸（`time[-1]`）作為播放長度，依 generator 的 sample rate 用 `np.interp` 重採樣 I/Q；不截斷、不重設時間軸。
 
 **Preview helper**：`prepare_preview_series(data, normalize: bool) -> ArbWaveformPreview` 是純 numpy domain 函式，統一計算 peak-normalize（可選）+ I/Q/Abs 三條 series。GUI dialog 與 agent PNG service 共用此 helper，而非各自重寫 normalization 算式。
+
+## FAST-DRAG raw 資產
+
+呼叫端用 [`sample_asset_waveform`](../analysis/fast_drag.py) 產生 raw 樣本。資產不帶公式，I 權重與 β 另存於[設計檔](fast_drag_design_file.py)。
+
+用 [`default_fast_drag_name` 與 `unique_fast_drag_name`](fast_drag_design_file.py) 依時長、載頻和已占用的 key 選名。若重名，從 `_2` 起找下一個未用的 key。GUI 用 `ArbWaveformPort.import_data` 註冊，notebook 呼叫 `ArbWaveformDatabase.import_data(overwrite=False)`。選名不預留 key。若寫入時 key 已被占用，寫入介面回報衝突並保留原資產。FAST-DRAG designer 收到衝突後改用下一個序號再寫。註冊不讀取或修改 pulse。
 
 ## 資產與 recipe 約束
 

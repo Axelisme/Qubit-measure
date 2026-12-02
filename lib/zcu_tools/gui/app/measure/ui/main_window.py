@@ -599,6 +599,7 @@ class MainWindow(QMainWindow):
         Refresh tab interaction state without changing titles or result panes.
         """
         entry = self._ctrl.context_control.get_entry_info()
+        self._dialog_registry.refresh_fast_drag_storage()
         parameters = self._ctrl.get_session_env().parameters
         target = parameters.target if parameters is not None else None
         if entry is None:
@@ -1262,6 +1263,7 @@ class MainWindow(QMainWindow):
             DialogName.INSPECT,
             DialogName.DEVICE,
             DialogName.ARB_WAVEFORM,
+            DialogName.FAST_DRAG_DESIGNER,
         ):
             return
         self._dialog_registry.set_running(

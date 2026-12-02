@@ -8,6 +8,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 from zcu_tools.core.waveform_format import validate_samples
+from zcu_tools.resources import waveform_assets
 from zcu_tools.resources.waveform_assets import (
     ArbWaveformData,
     ArbWaveformDatabase,
@@ -99,6 +100,38 @@ def test_import_data_uses_single_file_layout_and_runtime_get(tmp_path):
     assert np.allclose(idata, [0.0, 0.5, 0.0])
     assert qdata is None
     assert np.allclose(time, [0.0, 0.25, 0.75])
+
+
+def test_import_data_does_not_replace_a_late_asset(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repository = ArbWaveformDatabase(tmp_path)
+    write_npz = waveform_assets.write_npz
+    competing_key = "pulse"
+
+    def write_with_late_asset(
+        path: Path, data: ArbWaveformData, *, replace: bool = True
+    ) -> None:
+        if not path.exists():
+            # The nested write uses the real publisher without reentering this hook.
+            with monkeypatch.context() as nested:
+                nested.setattr(waveform_assets, "write_npz", write_npz)
+                _save_zero_q_asset(repository, competing_key)
+        write_npz(path, data, replace=replace)
+
+    # The public import cannot pause at publication to schedule the other writer.
+    monkeypatch.setattr(waveform_assets, "write_npz", write_with_late_asset)
+    with pytest.raises(ArbWaveformError, match="already exists") as failure:
+        repository.import_data(
+            competing_key,
+            idata=[0.0, 0.8],
+            qdata=None,
+            time=[0.0, 1.0],
+            overwrite=False,
+        )
+
+    assert failure.value.reason == "data_key_exists"
+    np.testing.assert_array_equal(repository.load(competing_key).idata, [0.0, 0.4])
 
 
 def test_info_at_binds_explicit_scope_without_switching_repository(
@@ -357,6 +390,33 @@ def test_create_from_formula_embeds_loadable_recipe_and_preserves_formula_text(
     with np.load(root / "formula1.npz", allow_pickle=False) as archive:
         saved = json.loads(str(archive["recipe_json"].item()))
     assert saved == recipe
+
+
+def test_create_from_formula_does_not_replace_a_late_asset(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repository = ArbWaveformDatabase(tmp_path)
+    recipe: dict[str, object] = {
+        "segments": [{"duration": 0.002, "formula": "1"}],
+        "normalize": "peak",
+    }
+
+    def render_with_late_asset(
+        recipe: FormulaRecipe | dict[str, object],
+    ) -> ArbWaveformData:
+        data = render_formula_recipe(recipe)
+        _save_zero_q_asset(repository, "pulse")
+        return data
+
+    # Insert the other writer after preflight, which the public call cannot schedule.
+    monkeypatch.setattr(
+        waveform_assets, "render_formula_recipe", render_with_late_asset
+    )
+    with pytest.raises(ArbWaveformError, match="already exists") as failure:
+        repository.create_from_formula("pulse", recipe, overwrite=False)
+
+    assert failure.value.reason == "data_key_exists"
+    np.testing.assert_array_equal(repository.load("pulse").idata, [0.0, 0.4])
 
 
 def test_formula_sample_count_and_non_grid_segment_durations():

@@ -1,4 +1,4 @@
-"""Entry predictor-directory binding has no filesystem side effects."""
+"""Entry analysis-directory bindings have no filesystem side effects."""
 
 from pathlib import Path
 
@@ -6,21 +6,26 @@ import pytest
 from zcu_tools.resources.entry import ResultEntry
 
 
-def test_predictors_path_is_read_only_and_does_not_create_directory(
-    entry: ResultEntry,
+@pytest.mark.parametrize(
+    ("property_name", "directory_name"),
+    [
+        ("predictors_path", "predictors"),
+        ("fast_drag_designs_path", "fast_drag_designs"),
+    ],
+)
+def test_entry_analysis_path_is_read_only_and_does_not_create_directory(
+    entry: ResultEntry, property_name: str, directory_name: str
 ) -> None:
-    expected = entry.result_path / "predictors"
+    expected = entry.result_path / directory_name
 
-    assert entry.predictors_path == expected
+    assert getattr(entry, property_name) == expected
     assert not expected.exists()
-    # Dynamic assignment tests runtime rejection without typed illegal assignment or suppression.
-    property_name = "predictors_path"
     with pytest.raises(AttributeError):
         setattr(entry, property_name, Path("other"))
-    assert entry.predictors_path == expected
+    assert getattr(entry, property_name) == expected
 
     expected.mkdir()
     saved = expected / "existing.json"
     saved.write_text("retained", encoding="utf-8")
-    assert entry.predictors_path == expected
+    assert getattr(entry, property_name) == expected
     assert saved.read_text(encoding="utf-8") == "retained"

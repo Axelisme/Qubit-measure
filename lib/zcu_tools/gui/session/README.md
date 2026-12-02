@@ -1,6 +1,6 @@
 # gui/session/ — 量測 session core
 
-**Last updated:** 2026-11-20，arb 資產 writeback 版本
+**Last updated:** 2026-12-02，arb 資產 raw 匯入與 FAST-DRAG 設計目錄
 
 **讀者：** framework-dev。Session 層的資源綁定、operation 與共用對話框分工。
 
@@ -22,6 +22,8 @@ Availability 不作為 use_point、Load、Save 或其他讀取的額外前置條
 `ContextService.apply_writeback` 驗證 caller 明示的 entry／point target，再綁定資源交 [共用 executor](../../resources/entry/README.md#records-ledger)。
 Executor 追加 accepted 後依序提交資產、參數、library 與逐筆 records。成功前綴與 accepted event 保留，首錯停止，不自動建點、回滾或重試。
 每個已提交文件只發布一次。資產組共用 entry 的 `arb_waveforms` 版本，完成整組或 I/O 失敗但留下已確認前綴時加一。
+
+`ArbWaveformPort.import_data` 把 I/Q 樣本與參考時間軸註冊為目前 entry 的 raw arb 資產，不帶公式，也不覆寫。成功寫入後把 `arb_waveforms` 版本加一。若 key 已被占用，回報衝突，版本不變。
 Global 寫入不要求選 point；detached target 不改目前 selection。
 Receipt 的 committed index 保留供應位置，不用成功項目數切供應序前綴。
 Application 的 proposal、目的地與 receipt 契約見 [writeback owner](../app/measure/writeback/README.md)。
@@ -223,7 +225,7 @@ from these markers. The selected-device value poller keeps its independent lifet
 - **app 繼承/實作**：measure `State(SessionState)`；Controller 暴露 `entry_control: EntryControlPort` / `soc_control: SocControlPort` / `context_control: ContextControlPort` / `device_control: DeviceControlPort` / `predictor_control: PredictorControlPort` / `progress_control: ProgressControlPort` 供 shared dialog、main remote handler 與 app-local run UI 走窄 ports。Context 與 Predictor 直接使用 owner service；Device、Entry、Soc 保留組合 facet，Progress facet 不變。SessionServices 的 context_control／predictor_control 與各自 owner 是同一物件，欄位與參數仍標 Port 型別。
 - **Inspect 元件樹**：`ComponentTreeWidget` 透過 ContextControlPort 讀取 global／point 文件並提交元件與參數命令。獨立的 general/ext 分支顯示所選文件的擴充欄位與巢狀 mapping，不把 general 當成 component。可定址欄位沿用 Value 就地編輯與唯讀限制。`ContextService` 擁有驗證與資源交易，widget 不寫檔。Global 文件編輯不改現有 point 或 alias 表。Modules 與 Aliases 在明確完成編輯時 write-through，Invalid 與 local parse error 不寫入。Modules 子項 library key 保持 key，Name 與 Spec 一次 replace 保存；Delete 先固定 capture 再確認。
 - **Entry binding**：GUI Entry 和 remote entry.new/open 使用同一個 ProjectSettingsService。EntryInfo 提供目錄名稱與 result／database 絕對路徑，不帶 UUID。Open 只開既有 entry，New 明確建立。成功發布 entry metadata，不自選 point、不碰硬體。失敗保留舊 binding；New 已建資源而安裝失敗時保留 entry，以 Open 恢復，不重試 New
-- **Entry 與 point**：ResultEntry 擁有 entry roots、global 與 points。ProjectSettingsService 只負責明確 open/new 與 preferences，ContextService 安裝 binding。Point 操作作用在目前 opened entry，不從 chip／qubit／resonator 推導身分
+- **Entry 與 point**：ResultEntry 擁有 entry roots、global 與 points。ProjectSettingsService 只負責明確 open/new 與 preferences，ContextService 安裝 binding。Point 操作作用在目前 opened entry，不從 chip／qubit／resonator 推導身分。`ContextControlPort.get_fast_drag_designs_path()` 回傳 opened entry 的設計檔目錄，不建立目錄，也不要求選 point。
 - **operation callback 邊界**：`OperationRunner` terminal delivery 會 catch/log policy callback 例外並把 operation settle failed；`settle()` 的 progress discard / handle settle / exclusion release 各自 best-effort 執行，避免 progress UI 或 cleanup 例外讓 handle 永遠 pending。第二次呼叫同一 settle closure 會記 error 並 no-op，讓 double-terminal policy bug 可診斷但不破壞 cleanup idempotence。`ProgressService` owner listener 逐一隔離，壞 listener 不阻斷其他 view 或 terminal cleanup。
 - **共用層邊界**：types、events、operation_handles、ports、state、pbar_host 與 control facets 不依賴 Qt widgets。UI 和 Qt adapters 承接 Qt；headless composition 的行為由 `tests/gui/session/test_headless_composition.py` 驗證。Session 不反向依賴 app，由 `.importlinter` 的 `session-no-app` contract（C2）檢查，不把 composition 測試當成所有 leaf 的 import 禁令。
 - **wire name 來源**：`SessionEvent.X` 的字串值即 wire event name；measure-gui 的 wire-name lock 測試（`test_remote_event_dialog_view.py`）鎖全集，搬移/改名 payload 不得動字串值。

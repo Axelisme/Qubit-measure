@@ -196,6 +196,10 @@ class ContextControlPort(Protocol):
         """Return the opened entry predictor directory, or None; no I/O or creation."""
         ...
 
+    def get_fast_drag_designs_path(self) -> Path | None:
+        """Return the opened entry's FAST-DRAG design directory, or None; no I/O."""
+        ...
+
     def get_file_revisions(self) -> tuple[FileRevision, ...]:
         """Read the active global/point file versions, or (); no I/O or refresh."""
         ...

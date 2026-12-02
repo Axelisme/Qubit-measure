@@ -1,6 +1,6 @@
 # `zcu_tools.resources.entry` result entry composition
 
-**Last updated:** 2026-11-20，arb 資產 writeback
+**Last updated:** 2026-12-02，FAST-DRAG 設計檔
 
 **讀者：** framework-dev。Result entry、point、ledger 與輸出位置契約。
 
@@ -176,6 +176,8 @@ GUI 不事後重讀目的地。GUI service 標記已確認前綴後原樣拋 cau
 `entry_predictor_paths(entry_root)` 為明確 entry upgrade 列出 sorted `predictors/*.json`，不讀內容、不建目錄，拒絕逃出 entry 的 symlink。與 `entry_component_paths` 一樣，以 `parameters.yaml` 識別既有 entry。
 
 `ResultEntry.dispersive_path` 回傳 Result 條目下的 `dispersive/` 目錄。屬性不建立目錄、不讀 component 或 ledger，並拒絕逃出條目的 symlink。Entry 不提供這些檔案的 codec，也不把它們複製到 point。Caller 以 component 名或自選名稱組成 JSON 檔名，再經 [resources 分析格式 owner](../README.md#entry-分析格式檔) 的具名 load/save 讀寫。
+
+`ResultEntry.fast_drag_designs_path` 回傳 Result 條目下的 `fast_drag_designs/`。和 `predictors_path` 一樣，該屬性唯讀，不建立目錄，也不列檔或驗證內容。Caller 選擇檔名並交給 [FAST-DRAG 設計檔 codec](../fast_drag_design_file.py)。
 
 `ResultEntry.result_path` 是唯讀的 Result 條目路徑，`database_path` 是唯讀的 Database 輸出位置，不是上層 roots，也不保證 Database 已存在。`SaveLayout` 接收這兩個 exact paths、caller 產生的 stem、可選 point 與帶 timezone 的 saved_at，集中計算輸出位置。Stem 原樣使用，框架不補前綴或 run_id；非法路徑段直接拒絕。它不建立目錄或檔案。共用 saver 使用這些輸出，entry 不編排保存。`capture_storage(view, roles=None)` 從 global／point view 的 constructor origin 與 cached snapshot 捕捉 entry 名稱、point、description、exact paths 與 scoped ledger，不 refresh 或重開 ResultEntry。Global 的 point 為 None，point view 保留其 label。可選的 RoleView 必須綁同一 source 與 Result／Database roots，另一個合法 handle 可以使用。錯誤來源即使 roles 為空也拒絕。回傳的 roles 是解析當下名稱的隔離唯讀 mapping，不重新解角色或查目前焦點；省略 roles 時回傳空 mapping。
 

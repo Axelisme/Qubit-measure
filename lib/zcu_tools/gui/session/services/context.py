@@ -304,6 +304,10 @@ class ContextService:
         """
         return None if self._entry is None else self._entry.predictors_path
 
+    def get_fast_drag_designs_path(self) -> Path | None:
+        """Return the opened entry's FAST-DRAG design directory without I/O."""
+        return None if self._entry is None else self._entry.fast_drag_designs_path
+
     def get_entry_info(self) -> EntryInfo | None:
         """Return cached entry metadata, or None when no entry is opened.
 
