@@ -99,7 +99,7 @@ class PreFreqCfg(ConfigBase):
         FieldMeta(
             label="Preparation RF frequency",
             unit="MHz",
-            description="Set the preparation pulse RF sweep in MHz before the fixed MIST tone.",
+            description="Fill in the preparation pulse RF endpoints (MHz) around the known qubit transition if the linewidth is missing.",
         ),
     ]
     reps: Annotated[
