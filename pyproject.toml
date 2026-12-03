@@ -236,6 +236,7 @@ testpaths = ["tests"]
 # Register --failure-log before conftest discovery so an existing log path
 # cannot be mistaken for a collection path on xdist worker restart.
 # Load the Qt and Matplotlib test policies before any conftest can create apps or registries.
+# If a local bootstrap plugin or its local imports change, also update the copy list in tests/_pytest_checkout.py.
 addopts = "--import-mode=importlib --strict-markers --strict-config -p no:randomly -p tests._failure_log -p tests._qt_process -p tests._matplotlib_callbacks -m 'not slow and not sim'"
 required_plugins = ["pytest-qt"]
 qt_api = "pyqt6"

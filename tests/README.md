@@ -71,9 +71,11 @@ Root session fixture 將 `tempfile.tempdir` 指向 `tmp_path_factory` 建立的�
 
 ### pytest 中的 Matplotlib callback
 
-在 pytest 收集前，[Matplotlib 測試 plugin](_matplotlib_callbacks.py) 將新建 `CallbackRegistry` 省略的例外處理器設為 `None`。Callback 拋出的例外會帶著原 traceback 傳出，不再取決於進程是否已有 `QApplication`。明定的處理器照常執行，一般 stderr 輸出不會讓測試失敗。
+在 pytest 載入 conftest 前，[Matplotlib 測試 plugin](_matplotlib_callbacks.py) 將新建 `CallbackRegistry` 省略的例外處理器設為 `None`。Callback 拋出的例外會帶著原 traceback 傳出，不再取決於進程是否已有 `QApplication`。明定的處理器照常執行，一般 stderr 輸出不會讓測試失敗。
 
 巢狀 pytest 沿用外層設定。外層 pytest 結束後，新建的 registry 恢復 Matplotlib 預設行為。這項設定不改動已建好的 registry，也不改動產品執行期或 pytest-qt 的例外捕獲。
+
+使用者於 2026-12-03 回覆「好，採用」。對照結果與取捨見[pytest 中的 Matplotlib callback 討論](../docs/discussions/2026-12-03-pytest-matplotlib-callbacks.md)。
 
 ## UI 驗證
 

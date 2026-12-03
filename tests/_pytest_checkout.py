@@ -9,7 +9,17 @@ _REPO = Path(__file__).resolve().parents[1]
 
 
 def install_pytest_checkout(root: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """Copy the real pytest configuration and its local bootstrap into root."""
+    """Stage the repo pytest bootstrap in an existing, writable root with no tests entry.
+
+    Write an empty root __init__.py, copy pyproject.toml (overwriting any
+    existing files at those two paths), and return the new root/tests directory
+    populated with the local bootstrap files. Use monkeypatch to replace
+    PYTHONPATH with the repo's lib path and unset PYTEST_ADDOPTS. Undoing
+    monkeypatch restores the environment, not the files.
+
+    Raise FileExistsError if root/tests already exists. Other filesystem
+    errors also propagate, without rolling back files already written.
+    """
     # Give copied conftests distinct importlib names in nested pytest sessions.
     # Process-scoped plugins keep their canonical names and share outer state.
     (root / "__init__.py").write_text("", encoding="utf-8")
