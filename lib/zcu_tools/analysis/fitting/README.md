@@ -1,6 +1,6 @@
 # zcu_tools.analysis.fitting
 
-**Last updated:** 2026-11-30，Hanger 投影擬合與 delay 診斷
+**Last updated:** 2026-12-03，移除舊讀出鏈
 
 **讀者：** lab-author。擬合模型、數值輸入、結果與失敗契約速查。
 
@@ -132,7 +132,7 @@ Prominence 須同時超過相對 ptp 門檻與 `min_snr * σ`。
 局部 Lorentzian 的 baseline 允許低於窗口最小值，避免有限窗口的峰尾使線寬偏小。
 局部 sinc 從偵測到的主峰寬度初始化，避免以裁切後的 span 初始化到錯誤窄峰。
 無附近候選的 `AnalysisFailed` 列出候選數及門檻，不改擬合遠處的峰。
-只有 `twotone/freq` 選用此策略。`twotone/chain` 保留預設的最近候選與中點窗口。
+`twotone/freq` 選用此局部策略。呼叫端不選用時，預設用最近候選與中點窗口。
 Notebook fluxdep 的同名 `fit_spectrum` 是另一個數值入口，不受影響。
 實驗各自宣告表單選項、轉換成數值 options，並在自己的 analyze 畫圖。
 選項與圖形政策的責任依 [ADR-0072](../../../../docs/adr/0072-module-boundaries.md#two-tone-廣掃的選峰與窗口)。

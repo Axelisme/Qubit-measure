@@ -2,14 +2,14 @@
 
 **讀者：** lab-author、agent。查找 recipe 宣告、操作順序與作者契約。
 
-**Last updated:** 2026-12-01，one-tone range find 靜態分析
+**Last updated:** 2026-12-03，移除舊讀出鏈 recipe
 
 Recipe 是操作 GUI tab 的 async 函式。Core 擁有 cfg、量測與分析計算，Adapter 接上表單、RunRecord 與分析來源。
 Recipe 選來源、設參數，再決定 Run、Analyze 與 writeback 問答的順序。
 
 ## 宣告與註冊
 
-[__init__.py](__init__.py) 的 `RECIPES` 明列 50 個 recipe，不掃描目錄。
+[__init__.py](__init__.py) 的 `RECIPES` 明列 41 個 recipe，不掃描目錄。
 每個模組用 `@recipe(name, description)` 裝飾
 `async def (session: RecipeSession, inputs: Inputs) -> Report`。
 每個 recipe 的 `Inputs` 繼承 `RecipeInputs`。實驗欄位逐欄寫單位、預設與 null 政策。
@@ -34,7 +34,6 @@ Import 不開 GUI、不註冊 adapter，也不執行量測。新增宣告後須�
 `mux_helpers.py` 只共用 tone 範圍輸入與報告欄位，不組裝 Form edits。
 [`two_qubit_helpers.py`](two_qubit_helpers.py) 提供 `TwoQubitTarget`，以 `qubit1`、`qubit2`、`coupler`、`mux` 綁定同一次 Open／Reset。省略或填 null 就保留目前的 alias。此模組也處理選定候選的寫回與收據；recipe 主體決定何時詢問寫回。
 [`two_qubit_rb_helpers.py`](two_qubit_rb_helpers.py) 共用兩個 paired RB recipe 的輸入與 CZ 誤差估計欄位。
-`ro_optimize_chain_helpers.py` 共用三個 readout-chain ro_optimize recipe 的報告欄位，並複製最佳 setting 的 score、QND、M 與模型近似誤差尺度。
 `mux_flux_helpers.py` 共用四個 flux recipe 的輸入、報告與逐 Q 分析 updates。
 Updates helper 只把完整 tones 的原始位置與 Q 名對應到分析參數，不改量測設定或選來源。
 每個 Q 都明送 `flux_half`／`flux_int`，未指定的線送 null，讓 owner 使用該 Q 的 Run capture。
@@ -182,17 +181,6 @@ Recipe 可以串多個 adapter，宣告不另設單一 adapter mapping。
 十二個 mux 的輸入、原始 tone 位置與報告見 [mux guide](mux-guide.md)。
 Two-qubit 的位置綁定、舊 point 重綁、herald reset、寫回與 RB 波形覆寫見 [two-qubit guide](two-qubit-guide.md)。[Heralded 家族](../v2/heralded/README.md) 列出八個可直接開啟的 tab；下表的 `heralded_rb` 和 `heralded_conditional_phase` 是這個家族的兩個 recipes，名稱不同於 registry key。
 
-三個 thermal-chain ro_optimize recipe 以 K 等待熱平衡，再無 drive 連讀 16 次。
-`relax_delay` 設 K，單位 µs。K 後熱態不同於 readout-driven steady state。
-Score 是受限二態模型的資訊 proxy，乘上 M 相關增量懲罰。M 不等於可辨識的 leakage，純二態再布居也會受罰。
-只取 score 最大的 setting，同分保留 acquisition order，誤差不參與排名。
-最佳 setting 在邊界時，擴大該側範圍後重測。
-Live 與 analysis 都顯示 score、QND、M 與 |ρ| 三個 panel，紅線標最佳點。
-QND 軸固定 0..1，但回報不裁切。Score 軸只按 score 值決定，不被大誤差棒撐大。
-誤差是模型條件式近似尺度，不是一般 one-sigma；score 傳播忽略 M、主軸及共享 covariance 的不確定度。
-稀少遠端第三態、相關雜訊及 IQ 重疊可能誤導 score 或隱藏 leakage。實機 K R^16 尚未驗證此效用。
-各實驗 guide 說明 clipping 斜率、熱態對比與偵測限制。Saved record 保留 count 加完整 107 sums，不只存 M aggregate。
-
 新增流程：
 
 | MCP tool | Adapter | 掃描與回報 |
@@ -203,16 +191,7 @@ QND 軸固定 0..1，但回報不裁切。Score 軸只按 score 值決定，不�
 | `stirap_delay` | `twotone/stirap/delay` | `start_us/stop_us/n` 掃描 Stokes lead，正值 Stokes 先、負值 Pump 先。兩條各自選 gauss、cosine、drag 或 arb 與各自時長。必填量得的 `pump_freq_mhz/stokes_freq_mhz` 與 signed gains。完整 Run、Analyze、Save，分析保存的分類計數，只套用保存的校正，不提出 writeback。 |
 | `stirap_detuning` | `twotone/stirap/detuning` | Pump 與 Stokes 各自選 gauss、cosine、drag 或 arb。`pump_start_mhz/pump_stop_mhz/pump_n` 掃內層 Pump，`stokes_start_mhz/stokes_stop_mhz/stokes_n` 掃外層 Stokes。兩軸都是加到量得載波的 MHz offset。`pump_waveform_ref/stokes_waveform_ref` 選 library key 或 `Inline: cosine` 等 Form 選項，overrides 設所選波形參數。完整 Run、Analyze、Save，不提出 writeback。 |
 | `raman_gf` | `twotone/raman_gf` | `carrier_mhz` 由操作者提供；drive 接受任何受支援波形，`waveform_asset` 可指定已建立的 arbitrary envelope（sqrt(sin) 形狀需 arb）。`scan_mode` 使用 frequency、gain、frequency_gain；detuning 使用 two-photon MHz，正值使單 carrier 增加一半 detuning，gain 直接使用 DAC full-scale fraction（a.u.）。Analyze 讀保存的分類計數，只套用保存的校正。完整 Run、Analyze、Save，不提出 writeback。 |
-| `ro_optimize_chain_power` | `twotone/ro_optimize/chain_power` | 可省略 `gain_start`／`gain_stop`（a.u.）、`points`、`relax_delay`（µs）、`reps`、`rounds`。每 shot 等待 K 後連讀 16 次，無 drive。回報最佳 `gain`、`score`、`score_error`、`qnd`、`qnd_error`、`correlation`、`amplification`、`mist`（M 診斷）。完整 Run、Analyze、Save，不提出 writeback。 |
-| `ro_optimize_chain_freq` | `twotone/ro_optimize/chain_freq` | 同上，掃描端點為 `freq_start_mhz`／`freq_stop_mhz`（MHz），回報 `freq_mhz`。 |
-| `ro_optimize_chain_length` | [`twotone/ro_optimize/chain_length`](../v2/twotone/ro_optimize/chain_length/guide.md) | 同上，`length_start_us`／`length_stop_us` 設 ADC window 掃描端點（µs）。Run 用各 window 加表單的 `length_margin` 設 pulse 長度，回報 `length_us`。 |
-| `twotone_chain` | `twotone/chain` | 必填 drive 的 `center_mhz`、`span_mhz`、`points`。每點 48 次無 reset 的（驅動、讀出），`reps` 是每輪快掃次數。分析以 `twotone/freq` 的峰擬合擬合離背景的 sigma 曲線，`expected_center_mhz` 選峰。回報中心、近似寬度與 5% 誤報門檻，完整 Run、Analyze、Save，不提出 writeback。 |
-| `chain_amp_rabi` | `chain/amp_rabi` | 掃 drive gain，`gain_range`、`points`。每個 rep 是一個 cycle：K（`relax_delay`）後 (Rabi pulse, 讀, 讀) × 8，`reps` 是每輪每點 cycle 數。用第一讀的擬合取起點；無估計則用保存的 gain 軸取起點，`first_read_pi_gain` 為 `null`。聯合擬合 65 個數一次。回報 π gain 與頻率的估值、Wald 標準誤、R、J、df、J/df、χ² 參考帶端點，以及白化殘差分量 \|r\| > 3 的比例。數值不作通過門檻。逐點投影只在圖上，無 writeback。 |
-| `chain_len_rabi` | [`chain/len_rabi`](../v2/chain/len_rabi/guide.md) | 以 `max_length_us`、`points` 掃 const／flat_top drive 的長度。Cycle 與 `reps` 同上。用第一讀擬合取起點；無估計則用保存的長度軸取起點，`first_read_pi_length_us` 為 `null`。聯合擬合 65 個數一次。回報 π 長度（µs）、Rabi 頻率（MHz）、Wald 標準誤、R、J、df、J/df、χ² 參考帶端點與白化殘差分量 \|r\| > 3 的比例。數值不作通過門檻，逐點投影只在圖上，無 writeback。 |
 | `t1_cov` | `twotone/time_domain/t1_cov` | 用單 tone pulse readout 讀取 π 與掃描等待前後的 IQ。`use_reset` 選讀取前的脈衝 reset，`points` 設 Expts。回報狀態改變機率擬合的 T1 與誤差，詢問 `$qubit.t1` 寫回並保存二階矩總和。 |
-| `chain_t1` | [`chain/t1`](../v2/chain/t1/guide.md) | `max_delay_us`、`points` 設定 π 後的等待掃描。每個 block 是 (π, 等待, 讀, 讀)。聯合擬合用 rate-equation 模型，起點取自第一讀；無估計時用保存等待跨度的三分之一（至少 0.001 µs），只嘗試一次。回報 T1（振幅較大的 eigen time）、secondary time 及各自的 Wald 標準誤，也回報 J、df、J/df、χ² 參考帶端點與白化殘差分量 \|r\| > 3 的比例。數值不作通過門檻；逐點投影只在圖上。保存，不提出 writeback。 |
-| `chain_t2ramsey` | `chain/t2ramsey` | 掃 Ramsey 等待，`max_delay_us`、`points`、`detune_mhz`（第二個 π/2 的相位斜率）。每個 block 是 (π/2, 等待, 反相 π/2, 讀, 讀)。第一讀無估計時，從保存的等待座標選一個 joint fit 起點。回報 T2*、fringe 頻率、第三態衰減時間與 Wald 誤差、R、第一讀 T2*（無估計為 null）、J、df、J/df、χ² 參考帶與尾端比例。不提出 writeback。 |
-| `chain_t2echo` | `chain/t2echo` | 掃總 echo 等待，`max_delay_us`（總長）、`points`。每個 block 是 (π/2, x/2, π, x/2, π/2, 讀, 讀)。排除首點後若不足兩個相異 waits 就略過第一讀擬合。無第一讀估計時改用保存等待軸，`first_read_t2_us` 為 null。回報 T2 echo、第三態衰減時間與 Wald 誤差，以及 `J`、`df`、`J/df`、χ² 期望帶兩端與 `\|r\| > 3` 比例，不提出 writeback。 |
 | `twotone_flux_dep` | `twotone/flux_dep` | 必填 drive 的 `center_mhz`、`span_mhz`、`freq_points` 及 native flux device、unit、端點、點數。互動 picker 完成後詢問寫回 qubit flux 校準。 |
 | [`two_qubit_cz_amplitude`](two-qubit-guide.md#two_qubit_cz_amplitude) | `two_qubit/cz_amplitude` | `scale_range`、`scale_points` 掃兩路共同 gain 倍率。回報第一個 return scale 與擬合診斷。有候選才問 Primary 寫回；完成 Run 後保存。 |
 | [`two_qubit_local_z`](two-qubit-guide.md#two_qubit_local_z) | `two_qubit/local_z` | 掃 `gate_count`，分別以 `qubit1`、`qubit2` 回報相位擬合。兩條擬合都給出 correction 才詢問寫回校正對。 |

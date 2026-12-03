@@ -1,11 +1,6 @@
 """Explicit user recipe declarations supplied only by composition roots."""
 
 from .amplitude_rabi import DEFINITION as AMPLITUDE_RABI
-from .chain_amp_rabi import DEFINITION as CHAIN_AMP_RABI
-from .chain_len_rabi import DEFINITION as CHAIN_LEN_RABI
-from .chain_t1 import DEFINITION as CHAIN_T1
-from .chain_t2echo import DEFINITION as CHAIN_T2ECHO
-from .chain_t2ramsey import DEFINITION as CHAIN_T2RAMSEY
 from .cpmg import DEFINITION as CPMG
 from .heralded_conditional_phase import (
     DEFINITION as TWO_QUBIT_CONDITIONAL_PHASE_HERALDED,
@@ -32,9 +27,6 @@ from .onetone_spectrum import DEFINITION as ONETONE_SPECTRUM
 from .onetone_spectrum_over_flux import DEFINITION as ONETONE_FLUX
 from .onetone_spectrum_over_power import DEFINITION as ONETONE_POWER
 from .raman_gf import DEFINITION as RAMAN_GF
-from .ro_optimize_chain_freq import DEFINITION as RO_OPTIMIZE_CHAIN_FREQ
-from .ro_optimize_chain_length import DEFINITION as RO_OPTIMIZE_CHAIN_LENGTH
-from .ro_optimize_chain_power import DEFINITION as RO_OPTIMIZE_CHAIN_POWER
 from .singleshot_ge import DEFINITION as SINGLESHOT_GE
 from .stirap_amplitude import DEFINITION as STIRAP_AMPLITUDE
 from .stirap_delay import DEFINITION as STIRAP_DELAY
@@ -49,7 +41,6 @@ from .two_qubit_constructive_phase import DEFINITION as TWO_QUBIT_CONSTRUCTIVE_P
 from .two_qubit_cz_amplitude import DEFINITION as TWO_QUBIT_CZ_AMPLITUDE
 from .two_qubit_local_z import DEFINITION as TWO_QUBIT_LOCAL_Z
 from .two_qubit_rb import DEFINITION as TWO_QUBIT_RB
-from .twotone_chain import DEFINITION as TWOTONE_CHAIN
 from .twotone_flux_dep import DEFINITION as TWOTONE_FLUX_DEP
 from .twotone_spectrum import DEFINITION as TWOTONE_SPECTRUM
 
@@ -69,12 +60,6 @@ RECIPES = (
     AMPLITUDE_RABI,
     TIME_RABI,
     TWOTONE_SPECTRUM,
-    TWOTONE_CHAIN,
-    CHAIN_AMP_RABI,
-    CHAIN_LEN_RABI,
-    CHAIN_T1,
-    CHAIN_T2RAMSEY,
-    CHAIN_T2ECHO,
     MIST_FLUX_DEP,
     MUX_ONETONE,
     ONETONE_RANGE_FIND,
@@ -94,9 +79,6 @@ RECIPES = (
     STIRAP_DELAY,
     STIRAP_DETUNING,
     RAMAN_GF,
-    RO_OPTIMIZE_CHAIN_POWER,
-    RO_OPTIMIZE_CHAIN_FREQ,
-    RO_OPTIMIZE_CHAIN_LENGTH,
     TWO_QUBIT_CZ_AMPLITUDE,
     TWO_QUBIT_LOCAL_Z,
     TWO_QUBIT_CONSTRUCTIVE_PHASE,

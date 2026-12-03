@@ -7,11 +7,6 @@ from zcu_tools.gui.app.measure.registry import Registry
 from zcu_tools.resources.entry.registry import ComponentRegistry
 
 from zcu_lab.components import register_all as register_components
-from zcu_lab.v2.chain.amp_rabi import gui as chain_amp_rabi_gui
-from zcu_lab.v2.chain.len_rabi import gui as chain_len_rabi_gui
-from zcu_lab.v2.chain.t1 import gui as chain_t1_gui
-from zcu_lab.v2.chain.t2echo import gui as chain_t2echo_gui
-from zcu_lab.v2.chain.t2ramsey import gui as chain_t2ramsey_gui
 from zcu_lab.v2.fastflux.distortion.acc_phase import gui as acc_phase_gui
 from zcu_lab.v2.fastflux.distortion.freq import gui as distortion_freq_gui
 from zcu_lab.v2.fastflux.distortion.phase import gui as distortion_phase_gui
@@ -85,7 +80,6 @@ from zcu_lab.v2.two_qubit.rb import gui as two_qubit_rb_gui
 from zcu_lab.v2.twotone.ac_stark import gui as twotone_ac_stark_gui
 from zcu_lab.v2.twotone.ac_stark_ramsey import gui as ac_stark_ramsey_gui
 from zcu_lab.v2.twotone.allxy import gui as allxy_gui
-from zcu_lab.v2.twotone.chain import gui as chain_gui
 from zcu_lab.v2.twotone.ckp import gui as ckp_gui
 from zcu_lab.v2.twotone.dispersive import gui as dispersive_gui
 from zcu_lab.v2.twotone.flux_dep import gui as twotone_flux_dep_gui
@@ -107,16 +101,10 @@ from zcu_lab.v2.twotone.reset.rabi_check import gui as rabi_check_gui
 from zcu_lab.v2.twotone.reset.single_tone.freq import gui as single_tone_freq_gui
 from zcu_lab.v2.twotone.reset.single_tone.length import gui as single_tone_length_gui
 from zcu_lab.v2.twotone.ro_optimize.auto import gui as auto_gui
-from zcu_lab.v2.twotone.ro_optimize.chain_freq import gui as chain_freq_gui
-from zcu_lab.v2.twotone.ro_optimize.chain_length import gui as chain_length_gui
-from zcu_lab.v2.twotone.ro_optimize.chain_power import gui as chain_power_gui
 from zcu_lab.v2.twotone.ro_optimize.freq import gui as ro_optimize_freq_gui
 from zcu_lab.v2.twotone.ro_optimize.freq_gain import gui as ro_optimize_freq_gain_gui
 from zcu_lab.v2.twotone.ro_optimize.length import gui as ro_optimize_length_gui
 from zcu_lab.v2.twotone.ro_optimize.power import gui as ro_optimize_power_gui
-from zcu_lab.v2.twotone.ro_optimize.rpi_freq import gui as rpi_freq_gui
-from zcu_lab.v2.twotone.ro_optimize.rpi_length import gui as rpi_length_gui
-from zcu_lab.v2.twotone.ro_optimize.rpi_power import gui as rpi_power_gui
 from zcu_lab.v2.twotone.stirap.amplitude import gui as amplitude_gui
 from zcu_lab.v2.twotone.stirap.delay import gui as delay_gui
 from zcu_lab.v2.twotone.stirap.detuning import gui as detuning_gui
@@ -137,11 +125,6 @@ def register_all(
 ) -> None:
     """Register adapters into the caller-owned registry.
 
-    Bind the chain_length and rpi_length Form factories to this registry's
-    persistent template catalog (ADR-0073). Reload binds the catalog of the
-    Registry passed to that call. Library creation reads registry.templates
-    directly.
-
     Pass the shared ComponentRegistry as components at startup to register
     component models and roles. Omit it on reload to preserve that registry.
     If supplied, record_source receives each registered key and its direct
@@ -151,14 +134,13 @@ def register_all(
     """
     if components is not None:
         register_components(components)
-    # Keep the definition (or factory result) and its declaring module together.
+    # Keep each definition and its declaring module together.
     adapters: dict[str, tuple[object, ModuleType]] = {
         "lookback": (lookback_gui.DEFINITION, lookback_gui),
         "onetone/freq": (onetone_freq_gui.DEFINITION, onetone_freq_gui),
         "onetone/power_dep": (onetone_power_dep_gui.DEFINITION, onetone_power_dep_gui),
         "onetone/flux_dep": (onetone_flux_dep_gui.DEFINITION, onetone_flux_dep_gui),
         "twotone/freq": (twotone_freq_gui.DEFINITION, twotone_freq_gui),
-        "twotone/chain": (chain_gui.DEFINITION, chain_gui),
         "twotone/stirap/delay": (delay_gui.DEFINITION, delay_gui),
         "twotone/stirap/detuning": (detuning_gui.DEFINITION, detuning_gui),
         "twotone/stirap/amplitude": (amplitude_gui.DEFINITION, amplitude_gui),
@@ -177,11 +159,6 @@ def register_all(
             time_domain_t2echo_gui.DEFINITION,
             time_domain_t2echo_gui,
         ),
-        "chain/amp_rabi": (chain_amp_rabi_gui.DEFINITION, chain_amp_rabi_gui),
-        "chain/len_rabi": (chain_len_rabi_gui.DEFINITION, chain_len_rabi_gui),
-        "chain/t1": (chain_t1_gui.DEFINITION, chain_t1_gui),
-        "chain/t2ramsey": (chain_t2ramsey_gui.DEFINITION, chain_t2ramsey_gui),
-        "chain/t2echo": (chain_t2echo_gui.DEFINITION, chain_t2echo_gui),
         "singleshot/ge": (ge_gui.DEFINITION, ge_gui),
         "singleshot/qutrit_population": (
             qutrit_population_gui.DEFINITION,
@@ -241,21 +218,6 @@ def register_all(
             ro_optimize_freq_gain_gui,
         ),
         "twotone/ro_optimize/auto": (auto_gui.DEFINITION, auto_gui),
-        "twotone/ro_optimize/chain_power": (
-            chain_power_gui.DEFINITION,
-            chain_power_gui,
-        ),
-        "twotone/ro_optimize/chain_freq": (chain_freq_gui.DEFINITION, chain_freq_gui),
-        "twotone/ro_optimize/chain_length": (
-            chain_length_gui.build_adapter(registry.templates),
-            chain_length_gui,
-        ),
-        "twotone/ro_optimize/rpi_power": (rpi_power_gui.DEFINITION, rpi_power_gui),
-        "twotone/ro_optimize/rpi_freq": (rpi_freq_gui.DEFINITION, rpi_freq_gui),
-        "twotone/ro_optimize/rpi_length": (
-            rpi_length_gui.build_adapter(registry.templates),
-            rpi_length_gui,
-        ),
         "twotone/reset/single_tone/freq": (
             single_tone_freq_gui.DEFINITION,
             single_tone_freq_gui,

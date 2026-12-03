@@ -132,7 +132,7 @@ GUI 為 writeback 檢查有限值或整理摘要不算分析。發布前 `summar
 
 **例子。** 同一廣掃有強 transition 與一個高度不到它 0.2 的弱 transition 時，可用 Expected center 選附近最高的局部極大值，而不因全譜 range 比例拒絕。中心空白時選最顯著峰。Min SNR 仍可拒絕弱峰；失敗回報候選數與門檻，不改擬合遠處強峰。預設 SNR 5 見 frequency guide 的[序列與設定](../../zcu_lab/v2/twotone/freq/guide.md#sequence-and-key-settings)；左右各六個半高寬、中點裁切但至少取最近六點的契約見[頻譜判讀](../../zcu_lab/v2/twotone/freq/guide.md#read-the-spectrum)。
 
-**邊界。** 只改 `twotone/freq`。`SpectrumFitOptions` 保留欄位，`twotone/chain` 仍用最近候選與中點窗口；Notebook fluxdep 與 workflow calibration 不改。其他 caller 自行明選門檻或窗口，不繼承 freq 的 GUI 選項。C8、C9、C15、C16 下仍是 lab → analysis。
+**邊界。** 此 GUI 策略只適用於 `twotone/freq`。Notebook fluxdep 與 workflow calibration 不受影響。其他 caller 自行選擇門檻或窗口，不繼承 `twotone/freq` 的 GUI 選項。C8、C9、C15、C16 下仍是 lab → analysis。
 
 **依據。** 2026-11-16，使用者：「你twotone/freq的算法不好，對於廣掃，多transition peaks是很常見的，gui控制應該只需要model type/expected center兩個就好。」並補充「取6個半高寬。其他門檻，如果預設可能會導致找不到峰，那要考慮曝露。」對保留 Min SNR、移除相對 prominence、其餘兩門檻固定為零答「A」。依使用者要求未另建討論快照，見 Git `e827dbecc`。2026-11-18，使用者過目說「我大概看了一遍，基本上是没问题」，但說明這類規則「并不算是裁决，而算是建议」。此實作是 agent 的選擇，只作參考先例，見 Git `1f4b16aa0`。
 

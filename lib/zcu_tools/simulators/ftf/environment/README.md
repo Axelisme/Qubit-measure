@@ -661,6 +661,7 @@ The terminal transition still solves each selected source separately to keep the
 full DC density.
 
 In the Markov model, six same-seed comparisons of the template floor against floor zero, including the original first point of chain amp_rabi, found maximum differences of 6.921e-6 in the full final density and 6.964e-6 in per-readout populations (commit cc6b252c0). This checks the floor within the model, not accuracy against an independent reference.
+The removed experiments last existed at commit `f38c8a925`.
 
 `FTFModelFacts.joint` supplies the fixed-DC model for the cavity calculation.
 `simulate.adc` solves the linear, state-conditioned cavity fields. The incident
@@ -931,6 +932,7 @@ for scope and provenance. The receiver flight time is 400 ns, and R1's photon de
 from the same two DC states, `joint-0` and `joint-2`, corresponding to F1 g and e
 with the coupler and F2 in their ground states. These are conditional simulations
 without qubit evolution, ADC jumps, sampled noise or rounding.
+The removed experiments in the table last existed at commit `f38c8a925`.
 
 | Comparison | Worst history | ΔI | ΔQ | \|ΔIQ\| | Reference g/e distance | Single-shot noise RMS | \|ΔIQ\| / distance | \|ΔIQ\| / noise |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -954,10 +956,9 @@ a projection.
 The `rpi_length` comparison (G3) changes the state at the projection in the
 reference and uses the owner state throughout the window in the approximation.
 Both sides use the same pulses and start from vacuum. The comparison uses the
-original fixed 0.11 µs length margin, not the margin now seeded from the readout
-module. Each 0.2 µs nominal crossing window has 25 samples before projection
-and 36 at or after it. The
-other two windows cross no projection and serve as controls. The ratio exceeds
+original fixed 0.11 µs length margin, not the readout-seeded margin used later.
+Each 0.2 µs nominal crossing window has 25 samples before projection
+and 36 at or after it. The other two windows cross no projection and serve as controls. The ratio exceeds
 one because the short post-projection segment gives a small g/e separation in
 this fixture.
 
@@ -972,9 +973,9 @@ estimate hardware error or apply to other timings or calibrations.
   between acquisitions with a log-OU process and holds them fixed within each
   acquisition. See [Acquisition clock and loss drift](#acquisition-clock-and-loss-drift).
   `FloquetWithTLSBranchAnalysis` is a standalone Floquet analysis with static
-  TLS coupling. Neither FTF model facts nor readout use it. Simulated QND and
-  chain readout results omit TLS-induced jumps and dephasing and do not capture
-  the effects of TLS-driven T1 fluctuations.
+  TLS coupling. Neither FTF model facts nor readout use it. Simulated readout
+  results omit TLS-induced jumps and dephasing and do not capture TLS-driven
+  T1 fluctuations.
 - **Ideal microwave DAC.** As described in [Control conversion](#control-conversion),
   evolution uses the programmed complex envelope, carrier and calibration
   coefficients. With the envelope and calibration coefficients fixed, drive

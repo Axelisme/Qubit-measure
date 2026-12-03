@@ -95,7 +95,7 @@ Open／Reset 呼叫 `make_form(ctx)`，依固定來源建立 fresh input。Run �
 Form lowering 將表單結果轉成 adapter 的具名輸入，失敗時回報欄位或模型錯誤。
 Qt 呈現框架的 [Tab admission 決定](../../lib/zcu_tools/gui/app/measure/README.md#tab-admission)，另處理編輯器中尚未提交的解析錯誤。
 
-組合根以 `Registry(templates=TEMPLATES)` 注入預設持久範本，Library 新建選單也讀這份 catalog。chain_length 與 rpi_length 的 Form factory 由 `register_all` 綁定 `registry.templates`，讓長度差初值與 Form 展開使用同一份範本。
+組合根以 `Registry(templates=TEMPLATES)` 注入預設持久範本，Library 新建選單與 Form 範本展開都讀 `registry.templates`。
 範本儲存 Spec defaults 與 seeds，不維護另一份角色 shape／blank／ref 表。
 Library、writeback 與 Inspect 也使用 gui.form／FormEditor，透過 gui.form_adapter
 投影持久 Spec。Adapter 的 ModuleWriteback 直接提供 ModuleSpec proposal，不組編輯樹。

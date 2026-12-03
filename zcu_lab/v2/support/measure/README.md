@@ -62,7 +62,7 @@ helper 留在群組內 `_shared.py`。
 
 表單形狀與初值由各實驗的 `form.py` 定義，共用生成器位於 `zcu_tools.gui.form_adapter`。
 組合根將預設的 `zcu_lab.templates.TEMPLATES` 注入 Registry，Library 新建選單與 Form 展開都讀 `registry.templates`。
-`register_all` 將這份 catalog 綁給 chain_length 與 rpi_length 的 factory。框架仍呼叫 `make_form(ctx)`。
+框架呼叫 `make_form(ctx)` 建立表單。
 
 `record_frame.captured_qubit_flux` 從固定 Run／Start parameter capture 複製具名 qubit 的 flux 區塊。
 GUI record writers 與 workflow Plan 接線共用這個查詢。缺 capture 或非 qubit 會報錯，不以未校準形狀代替。尚未校準的 qubit 回傳 `{offset: null, period: {}}`。
@@ -80,11 +80,6 @@ Group model 仍擁有長度與重複 qubit 的結構規則。
 `ctx_helpers.source(ctx, path, template)` 依固定 capture 的 `ctx.has(path)` 回傳 ref-only `Slot(path)` 或原樣的 Template。
 Template 持有自己的 set 與 seed metadata。
 路徑語法與來源故障由 `ctx.has` 傳出，family 不相容由 Form 報錯。
-
-`readout_initial_values.pulse_readout_length_margin(ctx, readout, templates=...)` 從選定的 readout 取 `waveform.length − ro_length`，單位為 µs。
-Slot 讀固定 capture。Template 從傳入的 catalog 讀取初值，優先使用 `Template.set` 的覆寫，不另讀預設 catalog。未知的範本 ID 報錯。任一長度無法解析時，必填欄位留空。
-Form 在覆寫模組內的掃描欄位前取得差值及診斷 metadata，不寫回模組。
-只有實際填入的固定範本差值標為 uncalibrated；捕捉的差值與空白欄位不標記校準狀態。
 
 `rabi_initial_values.len_rabi_length_stop` 只推導四個 Length Rabi Forms 的掃描上限。
 無 capture、缺失或 null x180、arb waveform 時上限為 1 µs。

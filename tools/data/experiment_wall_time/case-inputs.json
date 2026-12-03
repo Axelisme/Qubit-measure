@@ -7,58 +7,6 @@
   },
   "scenes": [
     {
-      "scene_id": "chain/amp_rabi",
-      "adapter": "chain/amp_rabi",
-      "metric": {"kind": "scan", "axes": [{"field": "axis"}]},
-      "basis": "The earlier slow-workload selection identified this adapter as slow; keep it in the curated table.",
-      "overrides": []
-    },
-    {
-      "scene_id": "chain/len_rabi",
-      "adapter": "chain/len_rabi",
-      "metric": {"kind": "scan", "axes": [{"field": "axis"}]},
-      "basis": "The earlier slow-workload selection identified this adapter as slow; keep it in the curated table.",
-      "overrides": []
-    },
-    {
-      "scene_id": "chain/t1",
-      "adapter": "chain/t1",
-      "metric": {"kind": "scan", "axes": [{"field": "axis"}]},
-      "basis": "The earlier slow-workload selection identified this adapter as slow; keep it in the curated table.",
-      "overrides": []
-    },
-    {
-      "scene_id": "chain/t2echo",
-      "adapter": "chain/t2echo",
-      "metric": {"kind": "scan", "axes": [{"field": "axis"}]},
-      "basis": "The earlier workload selection retained this adapter to exercise its bounded setup or a named prerequisite.",
-      "overrides": [
-        {
-          "path": ["delay", "stop"],
-          "value": 465,
-          "basis": "Keep the same bounded delay stop as twotone/time_domain/t2echo so both echo workloads cover the same waiting window. This is a timing input, not a Q1 T2e calibration."
-        }
-      ]
-    },
-    {
-      "scene_id": "chain/t2ramsey",
-      "adapter": "chain/t2ramsey",
-      "metric": {"kind": "scan", "axes": [{"field": "axis"}]},
-      "basis": "The earlier workload selection retained this adapter to exercise its bounded setup or a named prerequisite.",
-      "overrides": [
-        {
-          "path": ["delay", "stop"],
-          "value": 180,
-          "basis": "Keep the same bounded delay stop as twotone/time_domain/t2ramsey so both Ramsey workloads cover the same waiting window. This is a timing input, not a Q1 T2r calibration."
-        },
-        {
-          "path": ["detune"],
-          "value": 0.027777777777777776,
-          "basis": "Five programmed fringes across the 180 us window, per the Chain Ramsey guide; the default 101 points give 20 intervals per programmed fringe."
-        }
-      ]
-    },
-    {
       "scene_id": "fastflux/distortion/acc_phase",
       "adapter": "fastflux/distortion/acc_phase",
       "metric": {"kind": "scan", "axes": [{"field": "lengths"}, {"field": "phases"}]},
@@ -942,24 +890,6 @@
       "overrides": []
     },
     {
-      "scene_id": "twotone/chain",
-      "adapter": "twotone/chain",
-      "metric": {"kind": "scan", "axes": [{"field": "axis"}]},
-      "basis": "The earlier workload selection retained this adapter to exercise its bounded setup or a named prerequisite.",
-      "overrides": [
-        {
-          "path": ["freq", "start"],
-          "value": 253.812,
-          "basis": "Keep the same fixed wide Q1 scout as twotone/freq to time the chained sweep rather than the Form's narrow seed."
-        },
-        {
-          "path": ["freq", "stop"],
-          "value": 341.672,
-          "basis": "Keep the same fixed wide Q1 scout as twotone/freq to time the chained sweep rather than the Form's narrow seed."
-        }
-      ]
-    },
-    {
       "scene_id": "twotone/ckp",
       "adapter": "twotone/ckp",
       "metric": {"kind": "scan", "axes": [{"field": "res_freqs"}, {"field": "qub_freqs"}]},
@@ -1188,33 +1118,6 @@
       "overrides": []
     },
     {
-      "scene_id": "twotone/ro_optimize/chain_freq",
-      "adapter": "twotone/ro_optimize/chain_freq",
-      "metric": {"kind": "scan", "axes": [{"field": "axis"}]},
-      "basis": "The earlier slow-workload selection identified this adapter as slow; keep it in the curated table.",
-      "overrides": []
-    },
-    {
-      "scene_id": "twotone/ro_optimize/chain_length",
-      "adapter": "twotone/ro_optimize/chain_length",
-      "metric": {"kind": "scan", "axes": [{"field": "axis"}]},
-      "basis": "Simulator speed survey scene; scan axes shortened to about 11 points per field; path timing only.",
-      "overrides": [
-        {
-          "path": ["length", "n"],
-          "value": 11,
-          "basis": "Reduce this speed survey axis to about 11 points; retain the Form window."
-        }
-      ]
-    },
-    {
-      "scene_id": "twotone/ro_optimize/chain_power",
-      "adapter": "twotone/ro_optimize/chain_power",
-      "metric": {"kind": "scan", "axes": [{"field": "axis"}]},
-      "basis": "The earlier slow-workload selection identified this adapter as slow; keep it in the curated table.",
-      "overrides": []
-    },
-    {
       "scene_id": "twotone/ro_optimize/freq",
       "adapter": "twotone/ro_optimize/freq",
       "metric": {"kind": "scan", "axes": [{"field": "freqs"}]},
@@ -1263,27 +1166,6 @@
       "adapter": "twotone/ro_optimize/power",
       "metric": {"kind": "scan", "axes": [{"field": "gains"}]},
       "basis": "The earlier slow-workload selection identified this adapter as slow; keep it in the curated table.",
-      "overrides": []
-    },
-    {
-      "scene_id": "twotone/ro_optimize/rpi_freq",
-      "adapter": "twotone/ro_optimize/rpi_freq",
-      "metric": {"kind": "scan", "axes": [{"field": "freqs"}]},
-      "basis": "The earlier workload selection named this previously unmeasured twotone workload.",
-      "overrides": []
-    },
-    {
-      "scene_id": "twotone/ro_optimize/rpi_length",
-      "adapter": "twotone/ro_optimize/rpi_length",
-      "metric": {"kind": "scan", "axes": [{"field": "lengths"}]},
-      "basis": "The earlier workload selection named this previously unmeasured twotone workload.",
-      "overrides": []
-    },
-    {
-      "scene_id": "twotone/ro_optimize/rpi_power",
-      "adapter": "twotone/ro_optimize/rpi_power",
-      "metric": {"kind": "scan", "axes": [{"field": "gains"}]},
-      "basis": "The earlier workload selection named this previously unmeasured twotone workload.",
       "overrides": []
     },
     {
