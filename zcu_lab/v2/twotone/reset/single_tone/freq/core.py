@@ -86,7 +86,7 @@ class FreqCfg(ConfigBase):
         FieldMeta(
             label="Reset drive RF frequency",
             unit="MHz",
-            description="Enter the RF frequency range of the tested sideband drive (MHz).",
+            description="Fill in the reset drive RF endpoints (MHz) by hand for a wider first-scan window when sideband calibration is missing, using resonator frequency minus qubit frequency as a rough center only if both frequencies are known.",
         ),
     ]
 
