@@ -416,9 +416,10 @@ Evolution 精度矩陣的 reference 成本依〈Evolution 精度矩陣〉的處�
 
 Store 效率以工作量測試保護，不斷言實測秒數。使用 synthetic 規模，從公開讀寫接縫操作，透過 I/O 或驗證協作者觀察讀取次數、parse 範圍與驗證次數，不直接呼叫或替換被測私有函式。例如先讀取 1000 筆 ledger，再 append 一筆並查詢，只應 parse 新增尾段；文件內容不變時連續讀取應重用已驗證快照，外部改檔後必須重新驗證。實際延遲另以同一 harness 在相同資源配置下背靠背比較 old／new，工作量斷言不取代量測。
 
-`tests/conftest.py` 在每個 xdist worker 啟動時，把
-`OMP_NUM_THREADS / OPENBLAS_NUM_THREADS / MKL_NUM_THREADS` 預設設為 `"1"`，
-避免 worker 與 BLAS 執行緒超額競爭。Serial 跑法不設這些變數，適合 debug。
+[BLAS 啟動設定](_blas_environment.py) 在 xdist worker 中將尚未設定的
+`OMP_NUM_THREADS`、`OPENBLAS_NUM_THREADS` 和 `MKL_NUM_THREADS` 預設為 `"1"`，避免 worker 與 BLAS 執行緒搶用 CPU。
+Matplotlib 測試 plugin 和 `tests/conftest.py` 都在載入 NumPy 前套用同一設定。
+呼叫端提供的值優先，serial 跑法不設定這些變數。
 Qt GUI 子套件可選 `tests/gui tests/gui/app/fluxdep tests/gui/app/dispersive`。
 
 ### 歷史速度比較

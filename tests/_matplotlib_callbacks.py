@@ -4,6 +4,8 @@ from collections.abc import Callable, Iterable
 
 import pytest
 
+from tests._blas_environment import configure_worker_blas_threads
+
 _patch_active = False
 
 
@@ -15,6 +17,8 @@ def pytest_load_initial_conftests(early_config: pytest.Config) -> None:
         # The outer pytest invocation owns the patch and its cleanup.
         return
 
+    # Matplotlib imports NumPy before the root conftest can set BLAS defaults.
+    configure_worker_blas_threads()
     from matplotlib.cbook import CallbackRegistry
 
     original_init = CallbackRegistry.__init__
