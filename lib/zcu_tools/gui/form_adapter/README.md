@@ -1,6 +1,6 @@
 # gui/form_adapter — 從輸入型別生成 Form
 
-**Last updated:** 2026-11-23，FieldMeta 與表單呈現入口
+**Last updated:** 2026-12-03，native cfg 診斷路徑
 
 **讀者：** framework-dev。Adapter 輸入型別與持久 Spec 的表單推導與轉換契約。
 
@@ -10,7 +10,7 @@
 
 主要生成入口如下：
 
-- `Form(core_cfg, tree, *, fixed_elements=(), field_order=())`：生成 FormModel 子類別、defaults hook、choices、options 與 `to_cfg`。`Form[T_Input].to_cfg` 回傳 T_Input 或 FormErrors。輸入型別的 annotations 決定形狀與驗證；樹決定起始值、唯讀屬性、隱藏欄位與 module 預設。Expr 初值欄位在生成的 model 中不帶靜態預設，算不出時保持未填。Range 的端點與點數也沒有數值預設。端點為 None 或 Expr 求值失敗時保持空白必填。樹中明填的端點與點數保留原值。未宣告的掃描只選 Range + Expts，start／stop／n 留空必填。
+- `Form(core_cfg, tree, *, fixed_elements=(), field_order=())`：生成 FormModel 子類別、defaults hook、choices、options 與 `to_cfg`。`Form[T_Input].to_cfg` 回傳 T_Input 或 FormErrors。Native validation 保留原路徑與理由。只有生成時保留原欄位名與元素索引的路徑可定位到 Form 欄位；例如轉換後的 sweep 路徑不當成 editor 欄位。輸入型別的 annotations 決定形狀與驗證；樹決定起始值、唯讀屬性、隱藏欄位與 module 預設。Expr 初值欄位在生成的 model 中不帶靜態預設，算不出時保持未填。Range 的端點與點數也沒有數值預設。端點為 None 或 Expr 求值失敗時保持空白必填。樹中明填的端點與點數保留原值。未宣告的掃描只選 Range + Expts，start／stop／n 留空必填。
 - `module_form(spec_type)`：為一個具體持久 module 或 waveform Spec class 建 Form。生成的 model 可當 FormState root，也可當 `ModuleInline` 的 module 欄位；host 的選項沿用自己的 `choices(env)`。`to_cfg` 回傳同一個 Spec，child library key 保持字串，不讀 library、asset，也不轉 native cfg。`Form.input_from_spec(spec, env)` 把既有 Spec（library entry 或 writeback proposal）投影成 input；它只接受這類 Form 的同型 Spec。
 - `Form(Cfg, tree, initial_values=factory)` 在 `default_input(env)` 呼叫 `model.defaults(env)` 一次，取得宣告 raw 初值，再呼叫 `factory(env, defaults)` 一次。env 是同一個固定 `FormEnv`，defaults 是 `model.defaults(env)` 每次剛建的宣告 raw 初值 dict，尚未求值 expression，傳入前不深複製。Factory 可原地修補 defaults 後回傳它，也可回傳新的完整初值。回傳值使用 public input JSON，不回傳 native cfg 或 FormNode。Owner 深複製回傳資料並整份採用，不與宣告 defaults 合併，再走原 seed、expression、來源與 fixed-element admission。每次 fresh input 的 defaults 與採用的 input 互相隔離。未知 root 欄位報 ValueError，普通無效值保留為 FormState errors；factory 的來源故障原樣傳出。Factory 不改欄位形狀、requiredness、Hidden 或 generated model。此入口只用於 Open／Reset fresh input，不在編輯、preview 或 Run 時重算。
 - `FormContext(parameters)`：實驗 `make_form(ctx)` 使用的固定來源查詢。parameters 是捕捉的 DocumentSetCapture，缺來源時為 None。`has(ref)` 接受 library root 或 point module slot，含 `$alias` 前綴。缺 key、未設定或懸空的 slot、缺或未綁 alias 回 False；語法錯誤、其他 alias 解析錯誤與來源故障仍 raise。它不 materialize module、不讀 asset、不 refresh。

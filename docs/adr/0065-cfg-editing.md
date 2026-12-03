@@ -20,13 +20,13 @@ status: accepted
 
 ### 表單錯誤的呈現
 
-**規則。** 共用 FormEditor 讓每個可見的無效欄位保留 inline 紅字。底部摘要只顯示第一個沒有可見欄位承接的錯誤及完整路徑，包括折疊、hidden 與 model／group 錯誤。錯誤都已由可見欄位呈現時，摘要隱藏。Measure 的 Run 區顯示無效欄位總數，tooltip 只提示修正標紅欄位。Run 保持停用，修正後清空提示並恢復既有 admission。
+**規則。** 共用 FormEditor 在可見且能定位的欄位下方顯示理由。折疊、hidden、非當前元素、model／group 及無法對應到 Form 欄位的錯誤，只有第一項理由及路徑顯示於底部摘要。同一理由不在祖先控制項或 Run 重印。Measure 以已接受草稿的 Form／cfg 驗證為準，再由 editor 疊加未接受的無效文字。只有確認是同一個 Form 欄位才以文字為先。未對應的 native 理由不因路徑同名而消失。Run 區只計數並指向表單。
 
-**例子。** Start 與 Stop 都無效且展開時，表單只留兩行 inline 錯誤，Run 區顯示 `Config invalid: 2 fields`。收起這兩欄後，底部摘要顯示第一個未呈現的錯誤及路徑。計數按 canonical FormPath 合併 resource model／lowering 與 editor-local 錯誤，包含未提交的 parse errors，不按訊息去重。單複數與 `errors_changed` 的更新方式見 [Tab admission](../../lib/zcu_tools/gui/app/measure/README.md#tab-admission)。
+**例子。** Start 與 Stop 都無效且展開時，各自顯示一行理由，Run 區顯示 `Config invalid: 2 fields`。折疊後，摘要顯示第一項理由。改選項若遭拒並跳回原值，底部狀態列說明未套用及原因，不新增 Run 阻擋。計數與按鈕行為見 [Tab admission](../../lib/zcu_tools/gui/app/measure/README.md#tab-admission)。
 
-**邊界。** 這只改呈現，不改驗證、提交或 domain admission。MainWindow 的 Ready、Saved 等狀態列訊息不變；無 Form 的歷史 tab 仍依 [[0073]] 顯示 factory 原因。Workflow、Inspect 與 writeback 共用摘要規則，各自保留提交政策。
+**邊界。** 這不改驗證、提交或 domain admission。歷史 tab 沒有 Form 時保留 [[0073]] 的 factory 原因。已送出的 Run 若失敗，不回填目前草稿。Qt 尚未接受的文字不進遠端診斷。Workflow、Inspect 與 writeback 共用摘要規則，各自保留提交政策。
 
-**依據。** 2026-11-16，使用者指出：「我說的重複是UIUX的layout問題，比如說這張圖，應該只有兩個問題，但4個提示」，並選擇選項 B。沒有另建討論快照，裁決見 Git `8ea32f872`。
+**依據。** 2026-11-16，使用者指出：「我說的重複是UIUX的layout問題，比如說這張圖，應該只有兩個問題，但4個提示」，並選擇選項 B。沒有另建討論快照，裁決見 Git `8ea32f872`。2026-12-03，使用者確認跳回有效選項時，底部訊息列提供拒絕原因就足夠：「目前是後者就足夠了」。見[表單診斷與操作拒絕的討論](../discussions/2026-12-03-measure-form-feedback.md)。
 
 ## 共用機制與領域 owner
 
@@ -55,7 +55,7 @@ status: accepted
 **例子。** Sweep 的 Range／Center 與 Expts／Step 各只保存 active 欄位。座標切換保留 n／step 的原文、錯誤或缺席，採樣切換才用目前的採樣值。掛在 sweep row 的 command 只求值參與欄位；無關錯誤不阻擋換算。成功才把參與的 expression 改成 direct 數字，之後新輸入的 expression 照常保存。失敗保留模式與全部原稿。FormState 核對 annotation 和 subtree 後原子安裝，不改 parent 或 siblings。普通切換也走 [[0079]] 的安裝流程，不由核心另補 defaults。Step 的 `start=0`、`stop=1`、`step=0.3` 保留原稿 `stop=1`，Qt 顯示有效 stop 0.9。點數為 `floor(|span|/|step|)+1`，有效 stop 為 `start + step × (n−1)`；零 span 只接受 `step=0` 的單點。Center 用有效端點投影 center／span。Adapter 用同一投影與原 step 產生 SweepCfg，不重算；執行端仍驗證方向、單點與點數一致性。非零 span 的步長、方向與 `1e-9` 相對容差見[生成器的 Sweep 表示](../../lib/zcu_tools/gui/form_adapter/README.md#sweep-表示)。非法或未完成的 draft 不縮成其他可執行掃描。Memento 保留四種 active input 與 expression，Reset 回 fresh Range + Expts。
 
 **邊界。**
-- Cfg 讀寫回 input、values、errors，不附 schema。Values 列出 path／value，errors 列出 path／message。Canonical path 以 `str` 欄位名、`int` list index 組成。`tab.describe_cfg` 只讀宣告、目前 input 和一層 children，不 materialize 或呼叫 `to_cfg`。普通單一 model wrapper 可攤平一層，完整 path 仍保留 wrapper。欄位回覆含局部 input_present、input、value 與定向 preview errors；get_cfg 或 Run admission 檢查 lowered errors。Get 與 describe 另回全表 diagnostics，合併 preview／lowered errors，不受 picker 或 describe path 限制。逐位置種子及未知校準狀態見 [Seed diagnostics](../../lib/zcu_tools/gui/form_adapter/README.md#seed-diagnostics)。Unknown、inactive 或 whole-leaf 子路徑回 `invalid_params`／`form_path`，保留請求的 `data.form_path`，其他 ValueError 維持 `controller_error`。Writeback 的 `observe_entry` 也只回 input、values、errors。Agent 的 logical 路徑、GUI 內部 canonical 入口及各方法的回覆見 [[0068]] 與 [Tab cfg 協定](../../lib/zcu_tools/mcp/measure/README.md#tab-cfg-協定)。
+- Cfg 讀寫回 input、values、errors，不附 schema。Values 列出 path／value，errors 列出 path／message。Canonical path 以 `str` 欄位名、`int` list index 組成。`tab.describe_cfg` 的單層 description 讀宣告和目前 input，不會轉 cfg。普通單一 model wrapper 可攤平一層，完整 path 仍保留 wrapper。欄位回覆含局部 input_present、input、value 與定向 preview errors；get_cfg 或 Run admission 檢查 lowered errors。Get 與 describe 的全表 diagnostics 取已接受草稿的 Form 驗證結果，Form 通過才轉 cfg。不受 picker 或 describe path 限制，也不讀 Qt 本地輸入。逐位置種子及未知校準狀態見 [Seed diagnostics](../../lib/zcu_tools/gui/form_adapter/README.md#seed-diagnostics)。Unknown、inactive 或 whole-leaf 子路徑回 `invalid_params`／`form_path`，保留請求的 `data.form_path`，其他 ValueError 維持 `controller_error`。Writeback 的 `observe_entry` 也只回 input、values、errors。Agent 的 logical 路徑、GUI 內部 canonical 入口及各方法的回覆見 [[0068]] 與 [Tab cfg 協定](../../lib/zcu_tools/mcp/measure/README.md#tab-cfg-協定)。
 - Description 只列 active path 宣告的 command。`tab.run_cfg_command` 經 resource 的控制身份、busy、lifetime 與 mutation guard，成功回 input／values／errors。Qt 檢查參與欄位的 local parse errors，不猜模型、不換算。Sweep 指令放在 row 的右鍵選單，標準文字與 Expression 選單不變。禁編輯時也禁指令。Options 投影、fixed 與延遲展開見 [Form README](../../lib/zcu_tools/gui/form/README.md)。Editor 第一次展開才查 children，收起保留 widgets 與未提交文字，換選項只換該子樹。折疊錯誤聚合到可見祖先。各宿主共用 editor，不共用 capture、Apply／Cancel、guard 或 lifetime。
 - Read、preview、result 與 accept 都不捕捉來源。通知期間能讀，不能 mutation、accept、Run 或 close。Subscriber 出錯記 traceback，不回滾 input，也不阻擋其他 subscriber。來源就緒才建立 tab，建立即捕捉並可 headless 編輯。腳本只把 opaque `TabInput` 交 Form owner 還原，不重建 Form 或來源。未知 adapter、無效 JSON 或來源建立失敗在發布前報錯。輸入範圍與丟棄路徑見 [Measure README](../../lib/zcu_tools/gui/app/measure/README.md#composition-root)；框架沒有 pending 還原，啟動責任見 [[0064]]。
 - Qt attach／detach 只管理 view 與訂閱。Idle close 撤銷舊 handle，同名重開仍是新資源。Active Run 禁同 tab 的人工 Edit、Reset、replacement 與 close，其他 tab 仍能編輯。控制身份見 [[0070]]，hardware guard、lease 和 operation lifecycle 見 [[0066]]。Load 只載結果與分析來源，不要求現有 cfg 有效，不回填任何 Form input，也不換其固定來源。Wire 回結果與分析準備狀態，不回填表單狀態。保存的 native cfg 可經公開 `datafile.load` 離線讀為 Container，也可在 Results browser 唯讀查看，見 [[0063]]。

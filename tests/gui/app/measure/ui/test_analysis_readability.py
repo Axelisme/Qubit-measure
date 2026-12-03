@@ -79,10 +79,10 @@ def test_scalar_values_and_stderr_are_compact_with_full_precision_tooltips(
 ):
     widget, item = scalar_ledger
     current, proposed = value_labels(widget)
-    assert current.text() == "20.1235 us"
-    assert proposed.text() == "33.8724 ± 66.9146 us"
-    assert current.toolTip() == "20.1234567890123 us"
-    assert proposed.toolTip() == "33.8724123470065 ± 66.9146381234567 us"
+    assert current.text() == "20.1235 µs"
+    assert proposed.text() == "33.8724 ± 66.9146 µs"
+    assert current.toolTip() == "20.1234567890123 µs"
+    assert proposed.toolTip() == "33.8724123470065 ± 66.9146381234567 µs"
     assert item.proposed_value == 33.8724123470065
     assert item.stderr == 66.9146381234567
 
@@ -94,15 +94,15 @@ def test_value_labels_elide_in_the_middle_and_restore_on_resize(scalar_ledger, q
     qapp.processEvents()
     assert "…" in proposed.text()
     assert proposed.text().startswith("33")
-    assert proposed.text().endswith("us")
+    assert proposed.text().endswith("µs")
     assert (
         proposed.fontMetrics().horizontalAdvance(proposed.text())
         <= proposed.contentsRect().width()
     )
-    assert proposed.toolTip() == "33.8724123470065 ± 66.9146381234567 us"
+    assert proposed.toolTip() == "33.8724123470065 ± 66.9146381234567 µs"
     proposed.setFixedWidth(300)
     qapp.processEvents()
-    assert proposed.text() == "33.8724 ± 66.9146 us"
+    assert proposed.text() == "33.8724 ± 66.9146 µs"
 
 
 def test_edit_retains_full_precision_and_refreshes_display_and_tooltip(
@@ -114,14 +114,14 @@ def test_edit_retains_full_precision_and_refreshes_display_and_tooltip(
     try:
         current = dialog.findChild(QLabel, "writebackCurrentReadonly")
         assert current is not None
-        assert current.text() == "20.1234567890123 us"
+        assert current.text() == "20.1234567890123 µs"
         edit = dialog.findChild(QLineEdit, "writebackValue")
         assert edit.text() == "33.8724123470065"
         edit.setText("5999.30228396247")
         next(b for b in dialog.findChildren(QPushButton) if b.text() == "Save").click()
         _, proposed = value_labels(widget)
-        assert proposed.text() == "5999.3 ± 66.9146 us"
-        assert proposed.toolTip() == "5999.30228396247 ± 66.9146381234567 us"
+        assert proposed.text() == "5999.3 ± 66.9146 µs"
+        assert proposed.toolTip() == "5999.30228396247 ± 66.9146381234567 µs"
         assert item.proposed_value == 5999.30228396247
     finally:
         dialog.close()

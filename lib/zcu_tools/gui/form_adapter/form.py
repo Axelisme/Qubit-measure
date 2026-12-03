@@ -685,8 +685,9 @@ class Form[C: ConfigBase]:
         value must be a result of this generated model or its template_input
         subclass; another model raises TypeError. env is the same captured
         source used by result. Core validation
-        failures return FormErrors at their cfg field paths. Conversion does not
-        mutate input or sources. The result type is adapter-owned input, which
+        failures return FormErrors at their cfg field paths. Unmapped paths
+        identify diagnostics that cannot be placed at a generated Form field.
+        Conversion does not mutate input or sources. The result type is adapter-owned input, which
         may differ from the experiment cfg built by adapter.run.
         """
         if not isinstance(value, self.model):
@@ -698,8 +699,16 @@ class Form[C: ConfigBase]:
         try:
             cfg = self.core_cfg.model_validate(raw)
         except ValidationError as exc:
+            messages = {tuple(error["loc"]): error["msg"] for error in exc.errors()}
+            section = self._section
             return FormErrors(
-                {tuple(error["loc"]): error["msg"] for error in exc.errors()}
+                messages,
+                frozenset(
+                    path
+                    for path in messages
+                    if not isinstance(section, Section)
+                    or not section.preserves_field_path(path)
+                ),
             )
         return cfg
 

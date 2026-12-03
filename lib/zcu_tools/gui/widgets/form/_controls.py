@@ -327,6 +327,7 @@ class FieldRow:
         # The view-local input this row shows instead of state's, if any.
         self._local: LocalText | None = None
         self._error = ""
+        self._error_hint = ""
         self.widget = QWidget(parent)
         self._scope = LifetimeScope(self.widget)
         self.widget.setObjectName(self._name("row"))
@@ -449,22 +450,25 @@ class FieldRow:
                 expanded=self._folds.get(self.field.path, not self.field.collapsed),
             )
 
-    def set_error(self, text: str) -> None:
-        """Mark the input or name label; lead the row tooltip with text.
+    def set_error(self, text: str, *, descendant_hint: str = "") -> None:
+        """Show text inline and mark the row for text or a descendant hint.
 
-        Empty text restores the normal mode colours and description/hint.
-        Nonempty text also shows a selectable inline label below the control.
+        descendant_hint names a hidden descendant, not its error reason.
+        An empty pair restores the mode colours and regular tooltip.
         """
         self._error = text
+        self._error_hint = descendant_hint
         self._error_label.setText(text)
         self._error_label.setVisible(bool(text))
         set_foreground(self._error_label, error_colour(self.widget))
-        self.widget.setToolTip("\n\n".join(filter(None, (text, self._tooltip))))
+        self.widget.setToolTip(
+            "\n\n".join(filter(None, (text, descendant_hint, self._tooltip)))
+        )
         self._restyle_input()
 
     def _restyle_input(self) -> None:
         """Apply the current mode tint and error styling without stacking colours."""
-        invalid = bool(self._error)
+        invalid = bool(self._error or self._error_hint)
         widget = self.input
         if not isinstance(widget, QLineEdit | QComboBox):
             self.label.setProperty("formError", invalid)
@@ -763,6 +767,20 @@ class FieldRow:
             self.input.text(), expression=self._expression_selected()
         )
 
+    def record_pending_parse_error(self) -> LocalText | None:
+        """Keep any pending syntax error locally and return it, without committing."""
+        widget = self.input
+        if not isinstance(widget, QLineEdit) or not self.has_pending_text():
+            return None
+        text = widget.text()
+        expression = self._expression_selected()
+        try:
+            _parse(self.field, text, expression=expression)
+        except ValueError as exc:
+            self._local = LocalText(text, str(exc), expression, section=False)
+            return self._local
+        return None
+
     def _shows_state(self, text: str, *, expression: bool) -> bool:
         """Whether text in the given mode already shows state's input.
 
@@ -1016,15 +1034,20 @@ class GroupBlock:
         self._scope.close()
 
     def set_errors(self, paths: tuple[FormPath, ...]) -> None:
-        """Name invalid descendant paths in the header, without changing its fold.
+        """Mark the current canonical error paths below this group's members.
 
-        Empty paths hides the note. Paths use canonical form field names.
+        Paths outside this group do not affect the note. The fold never changes.
         """
-        names = ", ".join(".".join(str(part) for part in path) for path in paths)
+        members = tuple(
+            path
+            for path in paths
+            if any(path[: len(member)] == member for member in self.members)
+        )
+        names = ", ".join(".".join(str(part) for part in path) for path in members)
         self._errors_note.setText(
             f"{GROUP_ERRORS_NOTE}: {names}" if names else GROUP_ERRORS_NOTE
         )
         self._errors_note.setWordWrap(True)
         make_label_selectable(self._errors_note)
         set_foreground(self._errors_note, error_colour(self.widget))
-        self._errors_note.setVisible(bool(paths))
+        self._errors_note.setVisible(bool(members))

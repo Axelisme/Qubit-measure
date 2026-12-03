@@ -1,6 +1,6 @@
 # Measure Qt views
 
-**Last updated:** 2026-12-02，FAST-DRAG 公式資產與設計檔
+**Last updated:** 2026-12-03，Run 前表單診斷
 
 **讀者：** framework-dev。量測 Qt views、對話框與呈現生命週期。
 
@@ -125,21 +125,24 @@ form/action builders live in `experiment_ledger.py`.
 describes how `ExpTabWidget` and `ExperimentFigureArea` divide presentation
 responsibilities. `ExperimentFigureArea` is not a second application controller.
 
-Cfg invalid reasons stay inline in the form area. The FormEditor bottom summary
-appears only for errors without their own visible field, including folded/hidden
-fields and model/group errors. Run shows `Config invalid: N fields`, with
-`Config invalid: 1 field` for one error path. It counts the union of canonical
-FormPaths from resource model/lowering errors and editor-local errors, including
-uncommitted parse failures. `errors_changed` refreshes the count even while
-validity stays false. Repairing every field clears the notice and restores the
-existing Run admission. The Run tooltip says to fix fields marked in red rather
-than repeating the first error. MainWindow bottom-status messages do not change.
-This presentation policy follows ADR-0065.
+FormEditor displays accepted draft errors from `TabFormResource.result()`.
+Unaccepted invalid text overrides an error for the same Form field. Unmapped native
+reasons stay in the summary even if their paths have the same name. A reason appears
+at its visible field or in the form summary, not both. The summary shows the
+first error without a visible match, including folded and unpicked fields,
+whole-form errors and native paths not mapped to the Form. Run counts current
+editor errors and points back to the form, following ADR-0065.
+
+A refused edit that restores the accepted setting reports the reason and
+unchanged configuration in the bottom status bar. It does not require
+confirmation or add a Run blocker. Refreshes and tab switches do not replace
+unrelated status text.
+
 Run, Analyze, Post-Analyze and writeback project the domain decision from
-`Controller.admit`; non-field denials retain their shared message. After admission,
-local uncommitted parse errors and hardware exclusion still disable Run. Authority remains a separate UI gate. Edits, interaction
-refreshes and tab selection preserve unrelated bottom-status messages. They do
-not cover the tab or figure area with a cfg diagnostic. Load behavior is unchanged.
+`Controller.admit`; non-field denials retain their shared message. Unaccepted
+invalid text and hardware exclusion can still disable Run in the UI. Authority
+remains a separate UI gate. Submission still validates and captures the current
+cfg. Load behavior is unchanged.
 
 `AnalyzeFormWidget` keeps invalid optional scalar text visible. Only blank text
 means None. Dataclass constructor constraints, including pydantic field limits,

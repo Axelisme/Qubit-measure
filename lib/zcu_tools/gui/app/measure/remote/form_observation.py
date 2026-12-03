@@ -230,9 +230,7 @@ def _observation(
     preview: FormPreview,
     result: ConfigBase | FormErrors | None,
 ) -> FormObservation:
-    errors = dict(preview.errors.messages) if preview.errors is not None else {}
-    if isinstance(result, FormErrors):
-        errors.update(result.messages)
+    errors = result.messages if isinstance(result, FormErrors) else {}
     return {
         "input": data,
         "values": [

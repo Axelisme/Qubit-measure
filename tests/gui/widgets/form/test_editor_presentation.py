@@ -259,7 +259,7 @@ def test_rows_and_groups_are_dense_and_do_not_overlap(
         control = child(view, QWidget, f"form.input.{path}")
         assert control.height() >= control.minimumSizeHint().height(), path
     # The form-wide error stays hidden when valid.
-    assert child(view, QLabel, "form.error").isHidden()
+    assert child(view, QLabel, "form.error.summary").isHidden()
     for path in ROWS:
         assert not field_error(view, path), path
 
@@ -419,8 +419,12 @@ def test_error_tints_and_tooltips_restore_in_both_palettes(
         target = error_widget(view, path)
         message = errors.messages[(path,)]
         assert target.property("formError") is True
-        assert row_tooltip(view, path).startswith(message)
-        assert field_error(view, path) == message
+        if path == "inner":
+            assert message in child(view, QLabel, "form.error.summary").text()
+            assert message not in row_tooltip(view, path)
+        else:
+            assert row_tooltip(view, path).startswith(message)
+            assert field_error(view, path) == message
         role = (
             QPalette.ColorRole.Base
             if path in ("amount", "unit")

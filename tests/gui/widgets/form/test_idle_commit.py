@@ -15,7 +15,7 @@ from pydantic import Field, JsonValue
 from qtpy.QtCore import Qt
 from qtpy.QtWidgets import QApplication, QLineEdit, QSpinBox, QVBoxLayout, QWidget
 from zcu_tools.gui.form import FormEnv, FormModel, FormState, FormWritePath
-from zcu_tools.gui.widgets.form import FormEditor, value_widgets
+from zcu_tools.gui.widgets.form import FormEditor, FormHostCommands, value_widgets
 from zcu_tools.gui.widgets.spinbox import TrimDoubleSpinBox
 
 from tests.gui._user_input import ComponentDriver, key_click, type_text
@@ -57,9 +57,11 @@ def form(
     editor = FormEditor(
         state,
         env,
-        write=write,
-        select=lambda path, value: state.select(path, value, env),
-        run_command=lambda path, name: state.run_command(path, name, env),
+        commands=FormHostCommands(
+            write=write,
+            select=lambda path, value: state.select(path, value, env),
+            run_command=lambda path, name: state.run_command(path, name, env),
+        ),
     )
     editor.resize(700, 500)
     editor.show()

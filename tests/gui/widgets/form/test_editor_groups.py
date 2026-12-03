@@ -234,7 +234,8 @@ def test_refresh_keeps_user_fold_of_an_invalid_section(
     driver.screenshot(tmp_path / "after-refresh.png")
     assert float(driver.observe(object_name="form.input.other").text) == 2.0
     assert driver.observe(object_name="form.fold.invalid").text == FOLDED + "Invalid"
-    assert "Field required" in driver.observe(object_name="form.row.invalid").tooltip
+    assert "invalid.value" in driver.observe(object_name="form.row.invalid").tooltip
+    assert "Field required" in driver.observe(object_name="form.error.summary").text
     assert not driver.observe(object_name="form.input.invalid.value").visible
 
 

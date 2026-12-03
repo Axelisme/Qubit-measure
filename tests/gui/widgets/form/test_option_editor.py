@@ -38,7 +38,7 @@ from zcu_tools.gui.form import (
     OptionCommand,
     WriteRejected,
 )
-from zcu_tools.gui.widgets.form import FormEditor
+from zcu_tools.gui.widgets.form import FormEditor, FormHostCommands
 from zcu_tools.resources.context.library import (
     ComponentLibrary,
     LibrarySnapshot,
@@ -53,11 +53,7 @@ from tests.gui.widgets.form._sections import expand_sections
 type Editor = FormEditor[FormModel]
 type Batch = Mapping[FormWritePath, JsonValue]
 type Write = Callable[[Batch], None]
-type Command = Callable[[FormWritePath, str], None]
-type Select = Callable[[FormWritePath, JsonValue], None]
-type Build = Callable[
-    [FormState[FormModel], FormEnv, Write | None, Command | None, Select | None], Editor
-]
+type Build = Callable[[FormState[FormModel], FormEnv, FormHostCommands | None], Editor]
 
 KEY = "Q.waveforms.flat"
 
@@ -117,16 +113,9 @@ def build(qapp: QApplication) -> Iterator[Build]:
     def make(
         state: FormState[FormModel],
         env: FormEnv,
-        write: Write | None,
-        command: Command | None,
-        select: Select | None,
+        commands: FormHostCommands | None,
     ) -> Editor:
-        if write is None and command is None and select is None:
-            editor = FormEditor(state, env)
-        else:
-            editor = FormEditor(
-                state, env, write=write, select=select, run_command=command
-            )
+        editor = FormEditor(state, env, commands=commands)
         editors.append(editor)
         return editor
 
@@ -199,7 +188,7 @@ def test_a_valid_waveform_key_selects_its_own_option_label_and_value(
 ) -> None:
     env = waveform_env()
     state = pulse_state(KEY, env)
-    editor = build(state, env, None, None, None)
+    editor = build(state, env, None)
     current = state.input.data["waveform"]
     declared = form_adapter.module_form(PulseSpec).model.options(env)[("waveform",)]
     first = next(option for option in declared if option.matches(current))
@@ -226,7 +215,13 @@ def test_choosing_an_option_selects_its_value_once_and_draws_its_fields(
         state.select(path, selection, env)
 
     editor = build(
-        state, env, recording_write(state, env, batches), lambda _p, _n: None, select
+        state,
+        env,
+        FormHostCommands(
+            write=recording_write(state, env, batches),
+            select=select,
+            run_command=lambda _p, _n: None,
+        ),
     )
 
     choose(child(editor, QComboBox, "form.input.waveform"), "Inline: gauss")
@@ -260,7 +255,7 @@ def test_unmatched_input_shows_the_current_value_as_missing_and_keeps_state(
 ) -> None:
     env = waveform_env()
     state = pulse_state("Q.waveforms.gone", env)
-    editor = build(state, env, None, None, None)
+    editor = build(state, env, None)
     current = state.input.data["waveform"]
 
     dropdown = child(editor, QComboBox, "form.input.waveform")
@@ -311,7 +306,7 @@ def test_dangling_module_blocks_unrelated_text_write_without_qt_slot_exception(
     monkeypatch.setattr(
         sys, "excepthook", lambda _kind, error, _tb: unhandled.append(error)
     )
-    editor = build(state, env, None, None, None)
+    editor = build(state, env, None)
     editor.resize(760, 360)
     editor.show()
     qapp.processEvents()
@@ -347,7 +342,7 @@ def test_nullable_modules_offer_none_keys_and_inline_kinds_without_enabled(
     env = module_env()
     form = form_adapter.Form(ModuleCore, {})
     state = new_state(form.model, {"pulse": None, "reset": None})
-    editor = build(state, env, None, None, None)
+    editor = build(state, env, None)
 
     pulse = child(editor, QComboBox, "form.input.pulse")
     assert [text for text, _ in items(pulse)] == ["None", "Q1.pulses.pi", "Inline"]
@@ -391,7 +386,7 @@ def test_default_none_module_selection_via_component_events(
     env = module_env()
     form = form_adapter.Form(EventCore, {})
     state = FormState(form.default_input(env))
-    editor = build(state, env, None, None, None)
+    editor = build(state, env, None)
     editor.resize(760, 360)
     editor.show()
     qapp.processEvents()
@@ -441,7 +436,7 @@ def test_literal_enum_and_choice_leaves_use_the_same_option_dropdown(
         "device": "yoko1",
     }
     state = new_state(PickForm, data)
-    editor = build(state, env, None, None, None)
+    editor = build(state, env, None)
 
     for name in ("nqz", "maybe", "color", "device"):
         dropdown = child(editor, QComboBox, f"form.input.{name}")
@@ -500,7 +495,7 @@ def test_tagged_union_dropdown_draws_the_selected_branch_and_starts_new_ones_fre
 ) -> None:
     env = FormEnv()
     state = new_state(ShapeForm, {"shape": {"kind": "flat", "length": 5.0}})
-    editor = build(state, env, None, None, None)
+    editor = build(state, env, None)
 
     expand_sections(editor, "shape")
     dropdown = child(editor, QComboBox, "form.input.shape")
@@ -546,7 +541,7 @@ class NumericForm(RebuildingForm):
 def test_numeric_tags_are_written_as_typed_option_values(build: Build) -> None:
     env = FormEnv()
     state = new_state(NumericForm, {"branch": {"kind": 1}})
-    editor = build(state, env, None, None, None)
+    editor = build(state, env, None)
 
     expand_sections(editor, "branch")
     dropdown = child(editor, QComboBox, "form.input.branch")
@@ -580,7 +575,7 @@ class AliasShapeForm(RebuildingForm):
 def test_an_alias_tag_is_its_own_option_with_its_branch_fields(build: Build) -> None:
     env = FormEnv()
     state = new_state(AliasShapeForm, {"shape": {"kind": "plateau", "length": 5.0}})
-    editor = build(state, env, None, None, None)
+    editor = build(state, env, None)
 
     expand_sections(editor, "shape")
     dropdown = child(editor, QComboBox, "form.input.shape")
@@ -630,7 +625,7 @@ def test_a_numeric_alias_tag_is_a_typed_option_with_its_branch_fields(
 ) -> None:
     env = FormEnv()
     state = new_state(NumericAliasForm, {"branch": {"kind": 2, "a_only": 7.0}})
-    editor = build(state, env, None, None, None)
+    editor = build(state, env, None)
 
     expand_sections(editor, "branch")
     dropdown = child(editor, QComboBox, "form.input.branch")
@@ -662,7 +657,7 @@ def test_a_key_option_lists_its_commands_and_runs_them_on_the_state(
 ) -> None:
     env = waveform_env()
     state = pulse_state(KEY, env)
-    editor = build(state, env, None, None, None)
+    editor = build(state, env, None)
     dropdown = child(editor, QComboBox, "form.input.waveform")
 
     assert dropdown.contextMenuPolicy() == Qt.ContextMenuPolicy.ActionsContextMenu
@@ -704,9 +699,11 @@ def test_host_command_route_receives_the_command_and_its_rejection_shows(
     editor = build(
         state,
         env,
-        recording_write(state, env, batches),
-        run,
-        lambda path, selection: state.select(path, selection, env),
+        FormHostCommands(
+            write=recording_write(state, env, batches),
+            select=lambda path, selection: state.select(path, selection, env),
+            run_command=run,
+        ),
     )
     before = state.input.data
 
@@ -772,9 +769,11 @@ def test_fixed_option_keeps_editable_children_and_guarded_commands(
     editor = build(
         state,
         env,
-        lambda batch: state.write(batch, env),
-        run,
-        lambda path, selection: state.select(path, selection, env),
+        FormHostCommands(
+            write=lambda batch: state.write(batch, env),
+            select=lambda path, selection: state.select(path, selection, env),
+            run_command=run,
+        ),
     )
     expand_sections(editor, "shape")
     length = child(editor, QLineEdit, "form.input.shape.length")
@@ -796,7 +795,7 @@ def test_fixed_option_keeps_editable_children_and_guarded_commands(
 def test_read_only_editor_keeps_commands_listed_but_disabled(build: Build) -> None:
     env = waveform_env()
     state = pulse_state(KEY, env)
-    editor = build(state, env, None, None, None)
+    editor = build(state, env, None)
     before = state.input.data
 
     editor.set_editing_enabled(enabled=False)
@@ -807,24 +806,6 @@ def test_read_only_editor_keeps_commands_listed_but_disabled(build: Build) -> No
 
     editor.set_editing_enabled(enabled=True)
     assert command(editor, "waveform", "to_inline").isEnabled()
-
-
-def test_a_host_write_without_a_host_command_route_is_refused(
-    qapp: QApplication,
-) -> None:
-    del qapp
-    env = waveform_env()
-    state = pulse_state(KEY, env)
-    before = state.input.data
-    notices: list[int] = []
-    state.subscribe(lambda: notices.append(1))
-
-    with pytest.raises(ValueError, match="run_command"):
-        FormEditor(state, env, write=lambda batch: state.write(batch, env))
-
-    state.write({("gain",): 0.5}, env)
-    assert notices == [1]
-    assert state.input.data == {**before, "gain": 0.5}
 
 
 def test_generated_nested_copy_and_fresh_selection_via_component_events(
@@ -868,7 +849,7 @@ def test_generated_nested_copy_and_fresh_selection_via_component_events(
             },
         )
     )
-    editor = build(state, env, None, None, None)
+    editor = build(state, env, None)
     editor.resize(760, 1000)
     editor.show()
     qapp.processEvents()
