@@ -11,6 +11,34 @@ from typing import Any, Literal, TypedDict
 
 from zcu_tools.mcp.measure.session import GuiConnection, GuiRpcError
 
+MAX_WAIT_SECONDS = 300.0
+
+
+def wait_timeout(value: object) -> float:
+    """Validate a caller's wait budget before sending any control or GUI call."""
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not 0 <= value <= MAX_WAIT_SECONDS
+    ):
+        raise ValueError("timeout must be between 0 and 300 seconds")
+    return float(value)
+
+
+def wait_timeout_schema(
+    *, default: float | None = None, description: str
+) -> dict[str, Any]:
+    """Describe the same wait budget for tools with different defaults."""
+    schema = {
+        "type": "number",
+        "minimum": 0,
+        "maximum": MAX_WAIT_SECONDS,
+        "description": description,
+    }
+    if default is not None:
+        schema["default"] = default
+    return schema
+
 
 @dataclass(frozen=True)
 class OperationCompletion:

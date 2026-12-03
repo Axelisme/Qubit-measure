@@ -9,6 +9,8 @@ from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import dataclass, replace
+from itertools import count
+from pathlib import Path
 from threading import RLock
 from typing import Literal, Self
 
@@ -43,16 +45,10 @@ from zcu_tools.mcp.measure.recipe_api import (
     FormField,
     FormSource,
     FormValue,
-    InvalidWritebackSelectionError,
     RecipeRun,
     RecipeTab,
     RunResult,
     SaveResult,
-    WritebackDestination,
-    WritebackItem,
-    WritebackProposal,
-    WritebackReceipt,
-    WritebackStageNotAnalyzedError,
 )
 from zcu_tools.mcp.measure.recipe_contracts import (
     MissingParameter,
@@ -66,29 +62,23 @@ from zcu_tools.mcp.measure.recipe_form import (
     field_observation,
     read_form_field,
 )
+from zcu_tools.mcp.measure.recipe_writeback import (
+    WRITEBACK_PANES,
+    WritebackDestination,
+    WritebackEvidence,
+    WritebackFigure,
+    WritebackItem,
+    WritebackProposal,
+    WritebackQuestion,
+    WritebackReceipt,
+    WritebackSelection,
+    WritebackStageNotAnalyzedError,
+    submit_writeback,
+)
 from zcu_tools.mcp.measure.session import GuiRpcError
 from zcu_tools.mcp.measure.tool_context import MeasureToolContext
-from zcu_tools.mcp.measure.writeback_recovery import (
-    CHECK_WRITEBACK_STATUS,
-    begin_writeback,
-    writeback_recovery,
-)
 
 logger = logging.getLogger(__name__)
-
-
-def _writeback_failure_receipt(
-    error: GuiRpcError, identity: str | None
-) -> WritebackReceipt:
-    """Keep a known submission queryable when a timeout hides the owner outcome."""
-    uncertain = identity is not None and error.code == "timeout"
-    return WritebackReceipt(
-        "unknown" if uncertain else "failed",
-        (),
-        f"{error}. {CHECK_WRITEBACK_STATUS}" if uncertain else str(error),
-        identity,
-        writeback_recovery(identity) if identity is not None else None,
-    )
 
 
 @dataclass(frozen=True)
@@ -118,17 +108,6 @@ class _ResultState(BaseModel):
 class _Interaction(BaseModel):
     is_running: bool
     is_analyzing: bool
-
-
-class _AppliedPane(BaseModel):
-    subtab_id: Literal["analysis", "post_analysis"]
-    ids: tuple[str, ...]
-
-
-class _Acceptance(BaseModel):
-    status: Literal["completed", "failed"]
-    written: tuple[_AppliedPane, ...]
-    error: str | None
 
 
 class _DeviceSnapshot(BaseModel):
@@ -237,11 +216,13 @@ class RecipeRuntime:
         self._run_ops: dict[str, int] = {}
         self._analysis_ops: dict[tuple[str, str], int] = {}
         self._candidates: dict[str, tuple[tuple[WritebackItem, str], ...]] = {}
+        self._writeback_ids = count(1)
         self._pending_analysis: PendingAnalysis | None = None
         self._on_change = on_change
         self._images: list[PngImage] = []
         self._run_scope: Scope | None = None
         self._run_handle: int | None = None
+        self._run_progress: OperationProgress = {}
         self._failures: list[
             tuple[Exception, ExecutionPhase, AnalysisRecovery | None]
         ] = []
@@ -290,14 +271,22 @@ class RecipeRuntime:
             return deepcopy(tuple(self._details))
 
     def run_progress(self) -> OperationProgress:
-        """Read this recipe's bound GUI Run progress, or {} with no active Run."""
-        try:
-            handle = self.host.control(lambda: self._run_handle)
-        except RuntimeError:
-            return {}  # A finished host no longer accepts control requests.
-        return (
-            {} if handle is None else read_operation_progress(self._tools.gui, handle)
-        )
+        """Refresh the current Run's progress through the bound GUI."""
+        with self._lock:
+            handle = self._run_handle
+        if handle is None:
+            return {}
+        progress = read_operation_progress(self._tools.gui, handle)
+        with self._lock:
+            if self._run_handle != handle:
+                return {}
+            self._run_progress = deepcopy(progress)
+        return progress
+
+    def observed_run_progress(self) -> OperationProgress:
+        """Read detached progress from the last status query on the active Run."""
+        with self._lock:
+            return deepcopy(self._run_progress)
 
     def scope_status(self) -> ScopeProjection:
         """Read the local tree and project descendants of its exact GUI Run.
@@ -410,9 +399,11 @@ class RecipeRuntime:
         tail = gui_path.partition("/")[2]
         return f"{prefix}/{tail}" if tail else prefix
 
-    def _retain_run(self, scope: Scope, handle: int | None = None) -> None:
-        self._run_scope = scope
-        self._run_handle = handle
+    def _retain_run(self, scope: Scope | None, handle: int | None = None) -> None:
+        with self._lock:
+            self._run_scope = scope
+            self._run_handle = handle
+            self._run_progress = {}
 
     def images(self) -> tuple[PngImage, ...]:
         """Read explicit previews retained in memory; this never captures new PNGs."""
@@ -595,8 +586,7 @@ class RecipeRuntime:
                 self._runs[index] = replace(self._runs[index], status="failed")
             raise
         finally:
-            self._run_scope = None
-            self._run_handle = None
+            self._retain_run(None)
         return completion.result
 
     async def analyze[T](
@@ -684,7 +674,67 @@ class RecipeRuntime:
             encoded = TypeAdapter(str).validate_python(reply["png_b64"])
             self._images.append(validated_png(base64.b64decode(encoded, validate=True)))
 
-    def writeback_proposal(
+    def writeback_question(
+        self, tab: str, *, stage: Literal["primary", "post"] | None = None
+    ) -> WritebackQuestion | None:
+        """Capture a proposal and save its analysis figures when there are choices.
+
+        stage restricts the question to that completed analysis. None includes
+        current Primary and Post. Return None when the proposal is empty.
+        Figure save/read failures propagate before ask.
+        """
+        proposal = self._writeback_proposal(tab, stage=stage)
+        if not proposal.items:
+            return None
+        with self._lock:
+            detail = self._details[self._detail_index(tab)]
+            analyses = tuple(
+                analysis
+                for analysis in detail.analyses
+                if stage in (None, analysis.stage)
+                and self._analysis_ops[(tab, analysis.stage)] == analysis.op
+            )
+        figures: list[WritebackFigure] = []
+        images: list[PngImage] = []
+        for analysis in analyses:
+            for figure, image in self._writeback_figures(tab, analysis):
+                figures.append(figure)
+                images.append(image)
+        return WritebackQuestion(
+            proposal=proposal,
+            evidence=WritebackEvidence(tab, detail.run_id, analyses, tuple(figures)),
+            images=tuple(images),
+        )
+
+    def _writeback_figures(
+        self, tab: str, analysis: RecipeAnalysisDetail
+    ) -> Generator[tuple[WritebackFigure, PngImage]]:
+        names = analysis.presentation["figure_names"] if analysis.presentation else []
+        if not names:
+            return
+        pane = WRITEBACK_PANES[analysis.stage]
+        with self._failure_phase("image_save"):
+            reply = self._tools.gui.send_gui_rpc(
+                "tab.save_artifacts",
+                {"tab_id": tab, "artifacts": [{"section": pane, "name": "results"}]},
+                run_operation_handle=self._run_ops[tab],
+                operation_handle=analysis.op,
+            )
+            report = TypeAdapter(SaveReport).validate_python(reply)
+            self._record_save(tab, report)
+        for name in names:
+            with self._failure_phase("image_save"):
+                # The tab.save_artifacts wire contract puts the native PNG first.
+                output = report.artifacts[pane]["results"].members[f"figure:{name}"][0]
+                if output.status != "saved":
+                    raise RuntimeError(
+                        output.error or f"Analysis figure {name!r} was not saved"
+                    )
+            with self._failure_phase("figure_read"):
+                image = validated_png(Path(output.path).read_bytes())
+            yield WritebackFigure(analysis.stage, name, output.path), image
+
+    def _writeback_proposal(
         self, tab: str, *, stage: Literal["primary", "post"] | None = None
     ) -> WritebackProposal:
         """Capture candidates for one completed stage or all if stage is None.
@@ -698,10 +748,7 @@ class RecipeRuntime:
                     f"Complete {stage} analysis before requesting its writeback candidates"
                 )
             retained: list[tuple[WritebackItem, str]] = []
-            for candidate_stage, pane in (
-                ("primary", "analysis"),
-                ("post", "post_analysis"),
-            ):
+            for candidate_stage, pane in WRITEBACK_PANES.items():
                 if stage is not None and candidate_stage != stage:
                     continue
                 op = self._analysis_ops.get((tab, candidate_stage))
@@ -716,6 +763,7 @@ class RecipeRuntime:
                 )
                 for candidate in preview.items if preview.has_draft else ():
                     item = WritebackItem(
+                        f"wb-{next(self._writeback_ids)}",
                         candidate.target_name,
                         WritebackDestination(
                             candidate.actual_path,
@@ -724,7 +772,7 @@ class RecipeRuntime:
                         ),
                         candidate.proposed,
                         None,
-                        "primary" if candidate_stage == "primary" else "post",
+                        candidate_stage,
                     )
                     retained.append((item, candidate.id))
             # Author-visible YamlValue mappings must not edit retained acceptance evidence.
@@ -738,74 +786,15 @@ class RecipeRuntime:
             return proposal
 
     def accept_writeback(
-        self, tab: str, items: Sequence[WritebackItem]
+        self, tab: str, selections: Sequence[WritebackSelection]
     ) -> WritebackReceipt:
         """Write IDs from the latest tab proposal using current owner drafts.
 
-        InvalidWritebackSelectionError rejects duplicate or unmatched items
-        before any write. Receipt items are the original captured candidates
-        for confirmed IDs, not written-value snapshots. Preserve confirmed prefixes.
+        Reject duplicate or unknown IDs. The GUI owner validates edits before
+        writing. The receipt retains the confirmed prefix and captured candidates.
         """
         captured = self._candidates.get(tab, ())
-        chosen = tuple(items)
-        if len({(item.stage, item.name) for item in chosen}) != len(chosen):
-            raise InvalidWritebackSelectionError("Duplicate writeback candidate")
-        available = tuple(item for item, _ in captured)
-        for item in chosen:
-            if item not in available:
-                raise InvalidWritebackSelectionError(
-                    f"Unknown or modified writeback candidate from {item.stage!r}; "
-                    "accept_writeback uses the latest proposal for the tab. "
-                    f"Ask again for stage {item.stage!r} and use that question's items."
-                )
-        stages: list[dict[str, object]] = []
-        for stage, pane in (("primary", "analysis"), ("post", "post_analysis")):
-            ids = [
-                identity
-                for item, identity in captured
-                if item.stage == stage and item in chosen
-            ]
-            if ids:
-                stages.append(
-                    {
-                        "subtab_id": pane,
-                        "ids": ids,
-                    }
-                )
-        identity: str | None = None
-        try:
-            identity = begin_writeback(self._tools, tab)
-            reply = _Acceptance.model_validate(
-                self._tools.gui.send_gui_rpc(
-                    "tab.writeback_accept",
-                    {"tab_id": tab, "stages": stages, "submission_id": identity},
-                )
-            )
-        except GuiRpcError as error:
-            receipt = _writeback_failure_receipt(error, identity)
-        else:
-            confirmed = {
-                (row.subtab_id, identity)
-                for row in reply.written
-                for identity in row.ids
-            }
-            applied = tuple(
-                item
-                for item, identity in captured
-                if item in chosen
-                and (
-                    "analysis" if item.stage == "primary" else "post_analysis",
-                    identity,
-                )
-                in confirmed
-            )
-            receipt = WritebackReceipt(
-                reply.status,
-                deepcopy(applied),
-                reply.error,
-                identity,
-                writeback_recovery(identity),
-            )
+        receipt = submit_writeback(self._tools, tab, captured, selections)
         with self._lock:
             index = self._detail_index(tab)
             detail = self._details[index]
@@ -884,6 +873,7 @@ class RecipeRuntime:
             self._details[index] = replace(self._details[index], op=started.handle)
         self._analysis_ops.pop((tab, "primary"), None)
         self._analysis_ops.pop((tab, "post"), None)
+        self._candidates.pop(tab, None)
         try:
             completion = self._await(started.handle, ctx)
         except Exception:

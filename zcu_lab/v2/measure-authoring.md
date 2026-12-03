@@ -296,7 +296,7 @@ async def custom_spectrum(session: RecipeSession, inputs: Inputs) -> Report:
         decision = await tab.ask_writeback()
         applied = False
         if decision.accepted:
-            receipt = tab.accept_writeback(decision.items)
+            receipt = tab.accept_writeback(decision.selections)
             receipt.raise_for_error()
             applied = bool(receipt.items)
         return Report(

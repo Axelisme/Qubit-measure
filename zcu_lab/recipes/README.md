@@ -112,7 +112,7 @@ try:
     decision = await tab.ask_writeback()
     writeback_applied = False
     if decision.accepted:
-        receipt = tab.accept_writeback(decision.items)
+        receipt = tab.accept_writeback(decision.selections)
         receipt.raise_for_error()
         writeback_applied = bool(receipt.items)
     return Report(
@@ -153,10 +153,11 @@ Analyze 不會自動保存。各 recipe 在已有 Run 結果後進入 `try/final
 
 ## 問答與取消
 
-`ask_writeback()` 捕捉當次候選，再等待回答。回答本身不寫入校準。
-只有 `accept_writeback(decision.items)` 以選定候選 IDs 寫入 owner 當下 draft 的值與目的地。
+需要 agent 決定時，`ask_writeback()` 捕捉當次候選、adapter 分析證據與保存的圖，再等待回答。
+候選為空時，helper 直接回傳略過決定，跳過存圖與等待。
+`accept_writeback(decision.selections)` 將選定 ID 與覆寫交給 GUI owner，使用當下 draft 的值與目的地。
 略過時不寫入。Draft 的初始目的地來自 Run capture，後續 retarget 編輯以 draft 為準，不重新套用目前 aliases。
-接受時 owner 一次核對 Primary／Post 全部選定 IDs，unknown／duplicate 在第一筆寫入前拒絕。
+接受時 owner 一次核對 Primary／Post 選定的 IDs 與草稿編輯，再執行寫入。
 問答期間的 draft 編輯與替換會被接受，不還原舊 proposal，見 ADR-0075 的 2026-10-23 使用者裁定。
 `accept_writeback` 回 `WritebackReceipt`，失敗收據保留已確認項目與錯誤。
 Receipt.items 是成功 ID 對應的原捕捉候選，不是寫入值快照。實際值與目的地取 owner 當下 draft。

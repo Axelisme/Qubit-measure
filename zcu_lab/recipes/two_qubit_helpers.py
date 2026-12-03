@@ -45,6 +45,6 @@ def apply_selected_writeback(tab: RecipeTab, decision: WritebackAnswer) -> bool:
     """
     if not decision.accepted:
         return False
-    receipt = tab.accept_writeback(decision.items)
+    receipt = tab.accept_writeback(decision.selections)
     receipt.raise_for_error()
     return bool(receipt.items)

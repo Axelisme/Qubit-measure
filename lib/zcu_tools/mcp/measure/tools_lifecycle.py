@@ -6,12 +6,15 @@ from functools import partial
 from typing import Any
 
 from zcu_tools.mcp.core.control import ControlConnection
+from zcu_tools.mcp.core.reply import ToolReply
 from zcu_tools.mcp.measure.session import ConnectIdentity, GuiStartupPaths
 from zcu_tools.mcp.measure.tool_context import MeasureToolContext
 from zcu_tools.mcp.measure.tools_operation import status
 
 
-def tool_connect(ctx: MeasureToolContext, arguments: dict[str, Any]) -> dict[str, Any]:
+def tool_connect(
+    ctx: MeasureToolContext, arguments: dict[str, Any]
+) -> dict[str, Any] | ToolReply:
     port = arguments.get("port")
     if port is not None and (isinstance(port, bool) or not isinstance(port, int)):
         raise ValueError("port must be an integer")
@@ -42,7 +45,10 @@ def tool_connect(ctx: MeasureToolContext, arguments: dict[str, Any]) -> dict[str
         token=token,
         identity=ConnectIdentity(arguments.get("label"), arguments.get("mode")),
     )
-    return {**connection, "status": status(ctx, {})}
+    observation = status(ctx, {})
+    if isinstance(observation, ToolReply):
+        return ToolReply({**connection, "status": observation.data}, observation.images)
+    return {**connection, "status": observation}
 
 
 CONNECT_TOOL: dict[str, Any] = {

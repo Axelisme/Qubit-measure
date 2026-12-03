@@ -212,7 +212,7 @@ def test_writeback_question_validates_before_accept_and_save(
         decision = await tab.ask_writeback()
         assert decision is not None
         if decision.accepted:
-            receipt = tab.accept_writeback(decision.items)
+            receipt = tab.accept_writeback(decision.selections)
             assert receipt.status == "completed"
             assert receipt.items[0].destination.path == "Q1.freq"
             assert receipt.items[0].destination.entry_name == entry_name
@@ -230,20 +230,23 @@ def test_writeback_question_validates_before_accept_and_save(
         question = pending.question
         items = question.model_dump(mode="json")["proposal"]["items"]
         with pytest.raises((ValueError, ValidationError)):
-            execution.answer(
+            execution.answer_and_wait(
                 {
                     "request_id": pending.request_id,
                     "answer": {
                         "accepted": True,
-                        "items": [{**items[0], "name": "unknown"}],
+                        "selections": [{"id": "unknown"}],
                     },
                 }
             )
         assert execution.snapshot().pending_question is not None
-        reply = execution.answer(
+        reply = execution.answer_and_wait(
             {
                 "request_id": pending.request_id,
-                "answer": {"accepted": True, "items": items},
+                "answer": {
+                    "accepted": True,
+                    "selections": [{"id": item["id"]} for item in items],
+                },
             }
         )
         assert reply.data["outcome"]["status"] == "completed"
@@ -329,6 +332,7 @@ def test_run_cancel_during_ask_is_acknowledged_noop(tmp_path: Path) -> None:
     async def synthetic(session: RecipeSession, inputs: Inputs) -> Report:
         tab = session.open_tab("synthetic")
         await tab.run()
+        await tab.analyze("primary", result=Fit)
         answer = await tab.ask_writeback()
         assert answer is not None and answer.accepted
         return Report(count=inputs.count)
@@ -343,10 +347,10 @@ def test_run_cancel_during_ask_is_acknowledged_noop(tmp_path: Path) -> None:
         assert reply.data["cancelled"] is False
         assert reply.data["reason"] == "no run in progress"
         assert execution.snapshot().pending_question == pending
-        answered = execution.answer(
+        answered = execution.answer_and_wait(
             {
                 "request_id": pending.request_id,
-                "answer": {"accepted": True, "items": []},
+                "answer": {"accepted": True, "selections": []},
             }
         )
         assert answered.data["outcome"]["status"] == "completed"
@@ -659,6 +663,7 @@ def test_mcp_rejected_answer_preserves_question_and_reports_pending_id(
     async def synthetic(session: RecipeSession, inputs: Inputs) -> Report:
         tab = session.open_tab("synthetic")
         await tab.run()
+        await tab.analyze("primary", result=Fit)
         answer = await tab.ask_writeback()
         assert answer is not None and answer.accepted
         return Report(count=inputs.count)
@@ -671,18 +676,18 @@ def test_mcp_rejected_answer_preserves_question_and_reports_pending_id(
         assert pending is not None
         key = execution.snapshot().execution
         if answer_state == "none":
-            execution.answer(
+            execution.answer_and_wait(
                 {
                     "request_id": pending.request_id,
-                    "answer": {"accepted": True, "items": []},
+                    "answer": {"accepted": True, "selections": []},
                 }
             )
         reply = client.call(
-            "answer",
+            "answer_and_wait",
             {
                 "execution": key,
                 "request_id": "old-id",
-                "answer": {"accepted": True, "items": []},
+                "answer": {"accepted": True, "selections": []},
             },
         )
         assert reply.data == {
@@ -695,11 +700,11 @@ def test_mcp_rejected_answer_preserves_question_and_reports_pending_id(
         if answer_state == "stale":
             assert execution.snapshot().pending_question == pending
             answered = client.call(
-                "answer",
+                "answer_and_wait",
                 {
                     "execution": key,
                     "request_id": pending.request_id,
-                    "answer": {"accepted": True, "items": []},
+                    "answer": {"accepted": True, "selections": []},
                 },
             )
             assert answered.data == {
@@ -726,6 +731,7 @@ def test_mcp_answer_requires_request_id_before_delivery(tmp_path: Path) -> None:
     async def synthetic(session: RecipeSession, inputs: Inputs) -> Report:
         tab = session.open_tab("synthetic")
         await tab.run()
+        await tab.analyze("primary", result=Fit)
         await tab.ask_writeback()
         return Report(count=inputs.count)
 
@@ -735,10 +741,10 @@ def test_mcp_answer_requires_request_id_before_delivery(tmp_path: Path) -> None:
         execution.wait(3)
         with pytest.raises(ValueError, match="request_id"):
             client.call(
-                "answer",
+                "answer_and_wait",
                 {
                     "execution": execution.snapshot().execution,
-                    "answer": {"accepted": True, "items": []},
+                    "answer": {"accepted": True, "selections": []},
                 },
             )
         assert execution.snapshot().pending_question is not None
@@ -880,7 +886,7 @@ def test_mapping_writeback_round_trips_without_guessing_or_mutating_owner_values
         await tab.analyze("primary", result=Fit)
         answer = await tab.ask_writeback()
         assert answer is not None
-        receipt = tab.accept_writeback(answer.items)
+        receipt = tab.accept_writeback(answer.selections)
         assert receipt.items[0].value == proposed
         return Report(count=inputs.count)
 
@@ -892,10 +898,13 @@ def test_mapping_writeback_round_trips_without_guessing_or_mutating_owner_values
         assert pending is not None
         items = pending.question.model_dump(mode="json")["proposal"]["items"]
         assert items[0]["value"] == proposed
-        reply = execution.answer(
+        reply = execution.answer_and_wait(
             {
                 "request_id": pending.request_id,
-                "answer": {"accepted": True, "items": items},
+                "answer": {
+                    "accepted": True,
+                    "selections": [{"id": item["id"]} for item in items],
+                },
             }
         )
         assert reply.data["outcome"]["status"] == "completed"

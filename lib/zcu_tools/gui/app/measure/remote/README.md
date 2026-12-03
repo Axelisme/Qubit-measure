@@ -1,6 +1,6 @@
 # `gui.app.measure.remote`
 
-**Last updated:** 2026-12-03，表單診斷來源
+**Last updated:** 2026-12-03，跨 pane 寫回與分析圖保存
 
 **讀者：** framework-dev。量測 GUI 的 RPC 方法、控制權與來源投影契約。
 
@@ -122,9 +122,10 @@ creates files or locks, writes results, or changes entry/point selection.
 未開 entry 仍可預覽合法 tab，current 值為 null。Apply 仍以 no_context 拒絕。
 Arb 資產提案的 kind 是 `arb_asset`。Preview 回樣本數、微秒長度、峰值與現有資產的比較結果，不回樣本陣列。
 提交收據回資產 owner 確認的 `status`、`sample_count` 與 `duration_us`，不是 preview 摘要。
-`tab.writeback_accept(tab_id, stages)` 接受有序的 `{subtab_id, ids}` 清單，不帶 `expected_revision`。
-Owner 在同一次 dispatch 核對 Primary／Post 全部選定 IDs，unknown／duplicate 在第一筆寫入前拒絕。
-通過後按 Primary、Post、各 pane 的候選順序寫入 owner 當下 draft 的值與目的地，不還原捕捉時的 proposal。
+`tab.writeback_accept(tab_id, stages)` 接受有序的 `{subtab_id, ids, edits?}` 清單。
+`edits` 使用 `tab.writeback_write` 的單項格式，每筆必須對應同 pane 的已選 ID。
+Owner 在同一次 dispatch 核對全部 IDs、套用草稿編輯，並驗證所有選定的最終草稿，再依 Primary、Post 和各 pane 的候選順序寫入。
+草稿驗證失敗保留已完成的草稿變更，目的地寫入尚未開始。
 接受回覆 `{status, written, error}`，written 以 pane 與穩定 item ID 記錄已確認成功前綴。
 先呼叫 `tab.writeback_begin(tab_id)` 取得 owner 配置的一次性 `submission_id`，再帶到
 `tab.writeback_write` 或 `tab.writeback_accept`。Begin 不代表已寫入，同 ID 重複提交會拒絕。
@@ -300,8 +301,9 @@ unchanged. Qt's deferred close turn avoids reentrancy, not socket delivery races
 
 ## Wire contract
 
-Wire version 142 adds optional `presentation.summary_lines` for Primary analysis
-and advances `GUI_VERSION` to 175. MCP imports `WIRE_VERSION` from
+Wire version 143 lets captured writeback edit selected IDs across panes before
+Apply and advances `GUI_VERSION` to 176. Version 142 added optional Primary
+`presentation.summary_lines`. MCP imports `WIRE_VERSION` from
 [`wire_version.py`](wire_version.py) and rejects a GUI with a different wire version.
 
 - One connection has at most one in-flight RPC.
@@ -495,6 +497,13 @@ snapshots retain confirmed identity: null until a persistent output succeeds.
 They do not return a Save handle or require
 `operation.await` followed by `tab.snapshot`. Optional Run/Analyze source IDs
 still bind the result being saved; they are not Save IDs.
+
+Use `{section:"analysis", name:"results"}` for Primary or
+`{section:"post_analysis", name:"results"}` for Post. In that artifact,
+`members["figure:<name>"]` lists the native Database PNG first, then its
+point or global copy. The order includes failed attempts. Read the status and
+path of the first output to retrieve the native PNG for the selected source.
+Figure names come from the bound analysis reply's `presentation.figure_names`.
 
 ## Contract references
 

@@ -97,12 +97,9 @@ class RecipeExecutions:
         if isinstance(op, bool) or op <= 0:
             raise ValueError("op must be a positive integer")
         for execution in self._items():
-            snapshot = execution.snapshot()
-            if (
-                snapshot.pending_analysis is not None
-                and snapshot.pending_analysis.op == op
-            ):
+            if execution.owns_interaction(op):
                 return execution
+            snapshot = execution.snapshot()
             if any(
                 detail.op == op
                 or any(analysis.op == op for analysis in detail.analyses)

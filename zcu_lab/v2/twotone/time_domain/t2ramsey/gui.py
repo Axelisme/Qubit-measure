@@ -95,6 +95,11 @@ def _T2Ramsey_analyze(
 
 def _summary_lines(source: T2RamseyRunResult) -> tuple[str, ...]:
     lines: list[str] = []
+    times = source.result.times
+    if times.size:
+        lines.append(
+            f"Sampled delay: {times[0]:g}–{times[-1]:g} µs ({times.size} points)"
+        )
     if source.cfg is not None:
         lines.append(f"Reps × Rounds: {source.cfg.reps} × {source.cfg.rounds}")
     if source.result.true_activate_detune is not None:

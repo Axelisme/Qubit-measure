@@ -97,11 +97,13 @@ class WritebackSelection:
     """One captured draft submission, in caller-specified group order.
 
     draft is an active owner handle. ids lists explicit draft-local IDs,
-    independent of GUI selection. Submission uses current values and destinations.
+    independent of GUI selection. edits updates selected draft items before
+    submission. Submission uses the resulting values and current destinations.
     """
 
     draft: WritebackDraft
     ids: tuple[str, ...]
+    edits: tuple[WritebackEdit, ...] = ()
 
 
 class WritebackDestination(TypedDict):

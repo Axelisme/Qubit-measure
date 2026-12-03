@@ -154,7 +154,7 @@ async def mux_onetone(
         answer = await tab.ask_writeback()
         applied = False
         if answer.accepted:
-            receipt = tab.accept_writeback(answer.items)
+            receipt = tab.accept_writeback(answer.selections)
             receipt.raise_for_error()
             applied = bool(receipt.items)
 

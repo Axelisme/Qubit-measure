@@ -163,7 +163,7 @@ async def mux_len_rabi(
         answer = await tab.ask_writeback()
         writeback_applied = False
         if answer.accepted:
-            receipt = tab.accept_writeback(answer.items)
+            receipt = tab.accept_writeback(answer.selections)
             receipt.raise_for_error()
             writeback_applied = bool(receipt.items)
 

@@ -133,7 +133,7 @@ async def onetone_range_find(
         if summary.resonators:
             answer = await tab.ask_writeback(stage="primary")
             if answer.accepted:
-                receipt = tab.accept_writeback(answer.items)
+                receipt = tab.accept_writeback(answer.selections)
                 receipt.raise_for_error()
                 applied = bool(receipt.items)
 

@@ -99,7 +99,7 @@ async def mux_onetone_flux_global(
             decision = await tab.ask_writeback()
             applied = False
             if decision.accepted:
-                receipt = tab.accept_writeback(decision.items)
+                receipt = tab.accept_writeback(decision.selections)
                 receipt.raise_for_error()
                 applied = bool(receipt.items)
 

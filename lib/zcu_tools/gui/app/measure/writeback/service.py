@@ -477,7 +477,7 @@ class WritebackDraft:
         return self._apply_draft(item_ids=item_ids, origin=origin, capture_values=True)
 
     def _prepare_writes(
-        self, entries: list[_DraftEntry], current: DocumentSetCapture
+        self, entries: list[_DraftEntry], current: DocumentSetCapture | None
     ) -> tuple[tuple[concrete.WritebackItem, ...], dict[str, list[str]]]:
         """Lower selected Forms and check destinations and arb references without writing."""
         parameters = self._require_parameters()
@@ -518,19 +518,42 @@ class WritebackDraft:
             else:
                 path = destination_path(item, parameters)
                 spec = self._module_spec(entry)
-                require_arb_references(
-                    spec,
-                    current.library,
-                    selected_assets,
-                    session_id=item.session_id,
-                    target=path,
-                )
+                if current is not None:
+                    require_arb_references(
+                        spec,
+                        current.library,
+                        selected_assets,
+                        session_id=item.session_id,
+                        target=path,
+                    )
                 items.append(concrete.ModuleWriteback(path, spec))
                 written["ml_modules"].append(path)
             if path in destinations:
                 raise InvalidInputError(f"duplicate writeback destination: {path!r}")
             destinations.add(path)
         return tuple(items), written
+
+    def validate_proposals(
+        self, item_ids: tuple[str, ...], *, origin: CommandOrigin
+    ) -> None:
+        """Check the selected final draft's values and paths without applying it.
+
+        Report malformed proposals before a captured submission can write.
+        Apply resolves resource availability against the live destination.
+        """
+        entries = self._selected_entries(item_ids)
+        if not entries:
+            return
+        try:
+            items, _ = self._prepare_writes(entries, None)
+            concrete.validate_writeback(
+                items,
+                evidence=concrete.WritebackEvidence(
+                    origin=origin.origin, run_id=self.run_id
+                ),
+            )
+        except ValueError as exc:
+            raise InvalidInputError(str(exc)) from exc
 
     def _apply_draft(
         self,
@@ -616,21 +639,7 @@ class WritebackDraft:
             return []
         parameters = self._require_parameters()
         ids = tuple(change.session_id for change in changes)
-        if len(set(ids)) != len(ids):
-            raise InvalidInputError("Repeated writeback IDs")
-        items = []
-        for change in changes:
-            self.edit(
-                change.session_id,
-                target_name=change.target_name,
-                proposed_value=change.proposed_value,
-                edits=change.edits,
-            )
-            entry = self._find_draft_entry(change.session_id)
-            if isinstance(entry.item, ModuleWriteback):
-                # Built only to reject invalid input before any context read or write.
-                self._module_spec(entry)
-            items.append(entry.item)
+        items = self.edit_items(changes)
         paths = [destination_path(item, parameters) for item in items]
         target, _ = self._current_destination()
         current = self._write.read_target(target)
@@ -698,6 +707,28 @@ class WritebackDraft:
         # never removed and its unsubscribe handle is not kept.
         form.state.subscribe(lambda: self._mark_unapplied(entry))
         return form
+
+    def edit_items(self, changes: tuple[WritebackEdit, ...]) -> list[WritebackItem]:
+        """Apply distinct draft edits and validate edited module Forms before Apply.
+
+        Return the affected draft items in edit order. Invalid edits propagate
+        with any earlier draft edits retained. This never writes a destination.
+        """
+        if len({change.session_id for change in changes}) != len(changes):
+            raise InvalidInputError("Repeated writeback IDs")
+        items = []
+        for change in changes:
+            self.edit(
+                change.session_id,
+                target_name=change.target_name,
+                proposed_value=change.proposed_value,
+                edits=change.edits,
+            )
+            entry = self._find_draft_entry(change.session_id)
+            if isinstance(entry.item, ModuleWriteback):
+                self._module_spec(entry)
+            items.append(entry.item)
+        return items
 
     @staticmethod
     def _require_form(entry: _DraftEntry) -> ModuleEntryForm:
@@ -922,8 +953,8 @@ class WritebackService:
 
         Call synchronously on the owner thread; no yield separates validation
         from application. Unknown/duplicate IDs, foreign/closed/repeated drafts
-        raise before any write. Use current draft values and destinations;
-        do not edit or restore proposals here. Write failures
+        raise before any write. Apply edits and validate all selected proposals
+        before writing to current destinations. Write failures
         return the confirmed prefix and diagnostic, without retry or rollback.
         """
         seen: set[WritebackDraft] = set()
@@ -934,7 +965,19 @@ class WritebackService:
             if draft in seen:
                 raise InvalidInputError("Repeated captured writeback draft")
             draft.validate_selection(self, selection.ids)
+            edit_ids = {change.session_id for change in selection.edits}
+            if len(edit_ids) != len(selection.edits) or not edit_ids.issubset(
+                selection.ids
+            ):
+                raise InvalidInputError("Edits require distinct selected writeback IDs")
             seen.add(draft)
+        for selection in selections:
+            selection.draft.edit_items(selection.edits)
+        # ADR-0075: check the final drafts, including edits made during Ask,
+        # before the first pane writes. Resource reads use the live destination
+        # during Apply so Post can reference assets saved by Primary.
+        for selection in selections:
+            selection.draft.validate_proposals(selection.ids, origin=origin)
         applied: list[tuple[str, ...]] = [() for _ in selections]
         written: list[tuple[WritebackApplied, ...]] = [() for _ in selections]
         for index, selection in enumerate(selections):

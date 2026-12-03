@@ -233,6 +233,36 @@ def test_mixed_submission_receipts_and_applied_flags_follow_committed_indices(
     assert (result.error is not None) == fails
 
 
+def test_single_pane_destination_error_retains_all_draft_edits(
+    session: WritebackSession,
+) -> None:
+    draft = session.service.create_draft(
+        [
+            ParameterWriteback("Q1.ext.first", "First", proposed_value=20.0),
+            ParameterWriteback("Q1.ext.second", "Second", proposed_value=30.0),
+        ],
+        parameters=capture_focus(session.control),
+        experiment_name="synthetic",
+    )
+    events = session.entry.ledger.events()
+    with pytest.raises(ValueError, match="nonempty dotted path"):
+        draft.writeback_write(
+            (
+                WritebackEdit(
+                    "param-1", target_name="general..invalid", proposed_value=1
+                ),
+                WritebackEdit("param-2", proposed_value=99.0),
+            )
+        )
+    assert [
+        (item.target_name, item.proposed_value)
+        for item in draft.items
+        if isinstance(item, ParameterWriteback)
+    ] == [("general..invalid", 1), ("Q1.ext.second", 99.0)]
+    assert not capture_focus(session.control).lookup("Q1.ext.second").present
+    assert session.entry.ledger.events() == events
+
+
 def test_write_draft_associates_before_and_after_values_after_group_reordering(
     session: WritebackSession,
 ) -> None:

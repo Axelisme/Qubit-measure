@@ -33,11 +33,13 @@ class CapturedWritebackPane:
     """One pane's explicit acceptance of its current draft.
 
     subtab_id is analysis or post_analysis. ids are unique nonempty draft-local
-    item IDs whose current values and destinations will be written.
+    item IDs whose current values and destinations will be written. edits updates
+    selected items in that same pane before writing.
     """
 
     subtab_id: WritebackPane
     ids: tuple[str, ...]
+    edits: tuple[WritebackEdit, ...] = ()
 
 
 class WritebackControlPort(Protocol):
@@ -265,7 +267,7 @@ class WritebackControlFacet:
             groups: list[WritebackSelection] = []
             for selection in selections:
                 draft = self._draft_for_pane(tab_id, selection.subtab_id)
-                groups.append(WritebackSelection(draft, selection.ids))
+                groups.append(WritebackSelection(draft, selection.ids, selection.edits))
             try:
                 result = self._writeback.accept_drafts(tuple(groups))
                 if receipt is not None:

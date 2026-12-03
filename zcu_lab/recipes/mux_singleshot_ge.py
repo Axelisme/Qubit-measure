@@ -170,7 +170,7 @@ async def mux_singleshot_ge(
         primary_writeback_applied = False
         primary_answer = await tab.ask_writeback(stage="primary")
         if primary_answer.accepted:
-            receipt = tab.accept_writeback(primary_answer.items)
+            receipt = tab.accept_writeback(primary_answer.selections)
             receipt.raise_for_error()
             primary_writeback_applied = bool(receipt.items)
 
@@ -188,7 +188,7 @@ async def mux_singleshot_ge(
         post_writeback_applied = False
         post_answer = await tab.ask_writeback(stage="post")
         if post_answer.accepted:
-            receipt = tab.accept_writeback(post_answer.items)
+            receipt = tab.accept_writeback(post_answer.selections)
             receipt.raise_for_error()
             post_writeback_applied = bool(receipt.items)
 

@@ -121,13 +121,13 @@ Measure、workflows、fluxdep 與 dispersive 的 MCP 各有工具。Agent 需要
 
 ### Captured writeback acceptance
 
-**規則。** Recipe 問答捕捉候選，接受時只把所選 item IDs 一次交給 GUI owner 的 `tab.writeback_accept`。Owner 依當下 draft 的值與目的地寫入。問答期間 holder 編輯或替換 draft 是有效意圖，不做 stale 拒絕，不還原舊 proposal。Owner 在第一筆寫入前核對 Primary／Post 全部 IDs，拒絕 unknown 或 duplicate；通過後按 Primary、Post、各 pane 的候選順序寫。首錯停止，保留成功前綴與診斷，不 retry 或 rollback。
+**規則。** Recipe 問答捕捉候選，接受時把所選 IDs 及可選的覆寫一次交給 GUI owner 的 `tab.writeback_accept`。問答期間 holder 編輯或替換 draft 是有效意圖。Owner 在第一筆目的地寫入前核對 Primary／Post IDs 並驗證草稿編輯，通過後按 Primary、Post 和各 pane 的候選順序寫入當下草稿的值與目的地。首錯停止，保留成功前綴與診斷。
 
 **例子。** 同步寫入前先向 owner 取得一次性 `submission_id`，再帶同一 ID 提交；begin 不表示已寫入，重複提交會拒絕。若 10 秒 handler 逾時，拿回 ID 先查唯讀收據，再決定是否重送。收據只活在 GUI 記憶體，記當次成功 ID、實際值與固定目的地，不重讀當前 draft 或目的地。後續父／子路徑寫入可能改變先寫的值，不能在整批之後 readback；讀取失敗也不能抹去成功前綴。Wire 細節見 [Measure remote 收據契約](../../lib/zcu_tools/gui/app/measure/remote/README.md#captured-writeback)，具名結果與單一 accepted event 見 [ADR-0063](0063-persistence-ownership.md#失敗路徑與遷移邊界)。
 
 **邊界。** `WritebackReceipt.items` 按成功 ID 關聯原捕捉候選，不比較 authored alias 與 concrete target，也不是實際值的快照；每筆實際值由寫入 owner 回傳，由 executor 保存，GUI 關聯 ID、pane 與固定目的地。作者處理 failed receipt，或用 `raise_for_error()` 保留診斷並終止，`finally` 仍可 Save。Report 不以 `answer.accepted` 宣稱已寫入；full execution details 保留每次接受收據。單 pane L1 `writeback_write` 仍編輯並寫入當前 draft。Preview 不回 revision，accept 不帶 `expected_revision`；workflow tunables 的 revision 是另一機制，見 [[0062]]。
 
-**依據。** 2026-10-23，使用者：「0464沒意義，目前gui/mcp是所有權模型，如果中途改了writeback那就是agent有意的」「那本來就該接受。」這取代 2026-10-22 的 revision 綁定，保留跨 pane 一次提交。原裁決未附入庫討論，見 Git `acab11b8e`。2026-10-23 補充的一次性 ID 與逾時收據，以及 owner 回實際值的由來，見 Git `6b571aa5a`、`927b14e7a`。
+**依據。** 2026-10-23，使用者：「0464沒意義，目前gui/mcp是所有權模型，如果中途改了writeback那就是agent有意的」「那本來就該接受。」原裁決未附入庫討論，見 Git `acab11b8e`。一次性 ID 與逾時收據見 Git `6b571aa5a`、`927b14e7a`。2026-12-03，使用者以「第一個寫回，第二個覆寫成某個值寫回，第三個不要寫回」確認逐筆選擇與覆寫的需求。見 [Recipe 寫回題的分析證據與選擇](../discussions/2026-12-03-recipe-writeback-review.md)。
 
 ### 自動推導的 owner
 
@@ -182,6 +182,16 @@ Measure、workflows、fluxdep 與 dispersive 的 MCP 各有工具。Agent 需要
 **邊界。** Fluxdep 的過期或缺 recorded quality 的結果不回疊圖，這是 app 的結果契約，不是通則。
 
 **依據。** 見 2026-10-12 的 [Fluxdep MCP 設計](../discussions/2026-10-12-fluxdep-mcp-design.md#mcp-設計範式)。
+
+### Recipe 等到下一個交接
+
+**規則。** 啟動、`answer_and_wait` 與互動分析的 `done` 在命令確認後等到下一個需要 agent 介入的問題、互動分析或 recipe 終態。Caller 設定等待預算，期滿後用同一 execution ID 接續觀察。
+
+**例子。** 長掃描用 `timeout=0` 在啟動確認後取得 execution ID，再用 `wait` 接續。送出寫回答覆後，可以在同一呼叫等到下一題或終態。
+
+**邊界。** 等待時間只限制 MCP 回覆等待下一次交接的時間。Recipe 本身持續執行，已交付的題目仍等原請求的有效回答。公開的回答入口是 `answer_and_wait`。
+
+**依據。** 2026-12-03，使用者要求釐清 agent 何時需要等待，並確認用單一工具表達答覆與後續等待。[Recipe 交接的等待預算](../discussions/2026-12-03-recipe-handoff-wait.md)
 
 ### Tool 即意圖
 

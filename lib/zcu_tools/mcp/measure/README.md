@@ -33,7 +33,7 @@ creates its entry, first point and tab without a separate entry CLI or setup RPC
 
 ## 固定工具與 RPC
 
-`mcp_servers/measure.py` 把使用者的 `RecipeDeclaration` 清單注入 session 與 `assembly.py`。`@recipe(name, description)` 從 async 函式的 inputs model 產生 MCP JSON schema；工具表拒絕不一致的注入及重名。Framework 不反向 import 使用者 recipes，也不從 GUI catalog 產生 tools。共用工具為 `connect`、`status`、`wait`、`cancel`、`rpc_list`、`rpc_describe`、`rpc_call`、`tab_analyze`、`tab_interact`、`tab_close`、`answer` 與 `apply_writeback`，以及 `device_setup`、`recipe_guide`。
+`mcp_servers/measure.py` 把使用者的 `RecipeDeclaration` 清單注入 session 與 `assembly.py`。`@recipe(name, description)` 從 async 函式的 inputs model 產生 MCP JSON schema，工具表拒絕不一致的注入及重名。Framework 不反向 import 使用者 recipes，也不從 GUI catalog 產生 tools。共用工具為 `connect`、`status`、`wait`、`cancel`、`rpc_list`、`rpc_describe`、`rpc_call`、`tab_analyze`、`tab_interact`、`tab_close`、`answer_and_wait` 與 `apply_writeback`，以及 `device_setup`、`recipe_guide`。
 
 Server instructions 保留入口索引與共用 execution 生命週期，recipe description 只寫該 recipe 的用途。
 Tool description 與 schema 說明參數、回覆與錯誤，第一句寫用途與搜尋關鍵字。
@@ -259,27 +259,36 @@ Status／wait 提前回 `status="interactive"`，GUI 完成同一 operation 後�
 `ask_writeback(stage="primary")` 或 `ask_writeback(stage="post")` 只詢問指定階段目前的候選。
 省略 stage 或傳 `None` 會詢問所有已分析階段的候選。
 指定階段尚未完成分析時，helper 在讀取候選前向 recipe 作者拋出 `WritebackStageNotAnalyzedError`。
-Recipe 可按任意順序多次詢問；這不改變通用 `ask`／`answer` 的契約。
+Recipe 可按任意順序多次呼叫 `ask_writeback`。空候選直接返回略過決定。
 單 qubit 與 mux GE recipes 都在 Primary 分析後先詢問並處理該階段的寫回，再分析 Post 並詢問 Post 的寫回。
 
-回答不寫入。同名的 Primary 與 Post 候選是兩筆；同一 `(stage, name)` 不能重複選。
-拒絕卻選了候選、重複選擇或候選不存在／被修改時，helper 拋出 `InvalidWritebackSelectionError`。
-MCP `answer` 回 `reason="invalid_input"`、`message` 與原 `pending_request_id`，caller 可用同一 request ID 重答。
+回答不寫入。同名的 Primary 與 Post 候選使用不同 ID。
+題目給每個候選一個 ID。`answer_and_wait` 的 `answer.selections` 只列要採用的候選。
+每筆填 `{id}` 沿用草稿、`{id,value}` 覆寫參數，或 `{id,edits:[{path,value}]}` 編輯 module Form。
+省略整筆候選可略過，整題略過用 `{accepted:false,selections:[]}`。明填 `value:null` 交 owner 驗證。
+拒絕卻選了候選、重複 ID 或未知 ID 時，helper 拋出 `InvalidWritebackSelectionError`。
+MCP `answer_and_wait` 回 `reason="invalid_input"`、`message` 與原 `pending_request_id`，caller 可用同一 request ID 重答。
 這兩種錯誤由 helper 依 ADR-0068 的 producer 分類規則宣告在 MCP，因 C13 禁止 MCP import `gui.expected_error`。
 
-只有 `tab.accept_writeback(decision.items)` 寫入選定 IDs 對應的 owner 當下 draft 值與目的地。
+`question.evidence` 附 tab、Run ID、指定階段的 adapter 分析 `summary`、`invalid`、`presentation` 與 PNG 路徑。
+Helper 提問前依 [分析保存契約](../../gui/app/measure/remote/README.md#completion-and-provenance) 保存該 Run 和分析 operation 的 PNG。
+首次交付同一題時附上 PNG，包含由 `status` 或 `connect` 帶出的題目。
+後續查詢仍回題目與路徑。沒有產圖時 `figures` 為空。存圖或讀圖失敗沿 execution 回報錯誤。
+是否需要問由 recipe 決定。分析欄位、單位與摘要文字由 adapter 定義。
+
+`tab.accept_writeback(decision.selections)` 把選取與覆寫交給 GUI owner，使用當下 draft 的值與目的地。
 每次詢問都替換該 tab 的 proposal。作者只可接受最新 proposal 的候選。
-不在最新 proposal、重複或經作者修改的候選會在第一筆寫入前拋出 `InvalidWritebackSelectionError`。
+不在最新 proposal 或重複的 ID 會在第一筆寫入前拋出 `InvalidWritebackSelectionError`。
 要接受已不在最新 proposal 的候選，先重新詢問其 stage。
-Recipe 將選定 IDs 一次交給 `tab.writeback_accept`，不帶 `expected_revision`，preview 也不回 revision。
-Owner 在同一提交核對 Primary／Post 全部選定 IDs。問答期間的 draft 編輯或替換不觸發 stale 拒絕，也不還原舊 proposal。
+Recipe 將選定 IDs 及覆寫一次交給 `tab.writeback_accept`。
+Owner 在同一提交核對 Primary／Post 全部選定 IDs 與草稿編輯。問答期間的 draft 編輯或替換仍有效。
 這沿用 GUI／MCP 的所有權模型，見 ADR-0075 的 2026-10-23 使用者裁定。
 單 pane L1 `tab.writeback_write` 仍編輯並寫入當前 draft，不供 recipe captured acceptance 使用。
 Primary 先於 Post，首錯停止，成功前綴保留，不 retry 或 rollback。
 `WritebackReceipt.items` 是 owner 確認成功 ID 對應的原捕捉候選，不是寫入值快照。
 實際寫入值與目的地取 owner 當下 draft。Receipt 以 pane 與 owner item ID 關聯 confirmed items，不拿 alias 名稱比 concrete target。
 Proposal、receipt 與 full details 的 structured mappings 各自分離，不共用 retained acceptance evidence。
-作者原地修改 proposal 的 nested value 後接受，會在任何 owner write 前拒絕。
+以 selection 的 `value` 或 `edits` 指定覆寫。Proposal 的巢狀值與 owner 草稿各自獨立。
 作者可檢查收據或呼叫 `receipt.raise_for_error()`，不可將 decision.accepted 當作寫入成功。
 Full details 的 writeback_receipts 保留每次接受的確認項目與錯誤，失敗後的 finally Save 仍執行。
 `WritebackDestination.path` 是 owner 原樣的 opaque actual_path，
@@ -470,12 +479,14 @@ Acknowledgement 不是 operation drain 的證明。
 `control(fn)` 的公開 memory-only callback ABI 見
 [experiment README](../../experiment/README.md#shared-async-script-host)。
 
-首次 recipe 呼叫最多等 300 秒，缺參、失敗、互動分析或問題可提前交付。
-仍執行時回 execution，逾時不停止背景流程，也不自動重跑。
-Client deadline 應超過 300 秒並預留 transport overhead。
-Stdio server 同步處理請求，不保證首次等待期間同連線的控制請求立即處理。
+啟動 recipe、`answer_and_wait` 與 recipe 的 `tab_interact` 的 `done` 都接受頂層
+`timeout`，單位為秒，範圍為 0 至 300，預設 300。Recipe 作者宣告的輸入保留 `timeout` 給 MCP。
+工具先確認啟動、答覆送達或 GUI 接受 `done`，再等下個問題、互動分析或終態。
+`timeout=0` 在確認後立即回當前狀態。等待期滿時保留同一 execution，背景流程繼續。
+用 `wait(execution=...)` 接續觀察，下次呼叫的等待時間可另外設定。
+Client deadline 需涵蓋命令確認、等待及傳輸回覆。Stdio server 同步處理請求。
 
-`answer(execution, request_id, answer)` 必須帶目前問題的 request id，
+`answer_and_wait(execution, request_id, answer, timeout=300)` 必須帶目前問題的 request id，
 answer 符合 pending question 的 Answer schema 與 evidence 規則。
 錯誤、遲到、重複答案回 accepted／reason／pending_request_id，
 不消耗問題、不記 answered。
@@ -516,8 +527,8 @@ Status 的 active_path 會讀 GUI 當前 scope，其餘 captured detail 不重�
 包含 completed、failed、cancelled 與 needs_parameters。索引不含 standalone analysis。
 超出最近 10 筆的 recipe 仍可按 ID 查詢；全域回覆保留 query_hint。
 `wait(op)` 只觀察 GUI operation，`wait(execution)` 等本地後續處理與當次 image 交付。
-Recipe 正在 Run 取數時，`status(execution)` 與 `wait(execution)` 交付和 `wait(op)` 相同的 `progress` bars 投影。若有 ETA，`eta_s` 取各 bar 的最大秒數。
-沒有 Run 正在取數時（例如分析、等回答或終態），兩欄都省略，不回 null。
+Recipe 正在 Run 取數時，`status(execution)` 讀取 GUI 的 `progress` bars，`wait(execution)` 使用同一 Run 最近一次由 status 取得的進度。
+若有 ETA，`eta_s` 取各 bar 的最大秒數。當前 Run 尚無進度快照或取數已結束時，省略兩欄。
 `wait.timeout` 單位為秒，預設 60，上限 300。逾時回目前狀態，不取消工作。
 Execution ID 是 session-local，不是持久恢復機制；query 不建立新的寫回授權。
 
@@ -527,7 +538,7 @@ Lab 作者的 await 邊界與檢查入口見 [recipe 作者契約](../../../../z
 
 ## Workflow tools
 
-Workflow 工具在同一 measure MCP session，與既有 recipe `answer` 分開命名。
+Workflow 工具在同一 measure MCP session，透過 `workflow_answer` 回答 workflow 的問題。
 所有命令都不以 GUI toggle 或目前選中的 tab 作為 target，沒有 workflow 模式切換 RPC。
 名稱必須明填，不預選實驗室 workflow。GUI 掛載新開的 owner 時會選中新 tab，並切到 Workflow 模式。
 
@@ -625,13 +636,13 @@ RecipeTab 送 owner 前略過 KEEP 項，明填 null 原樣傳給 owner。
 省略、空 mapping 或全 KEEP 都保留 owner 參數。
 Owner 在同一個 tracked Primary／Post operation 驗證並套用更新，不先開另一個分析 operation。
 `interactive=True` 仍交付 PendingAnalysis，由 `tab_interact` 的 done 完成原 operation，恢復原 recipe await。
-`answer` 只回答 recipe 明確提出的問題，不控制 picker，也不直接寫回。
+`answer_and_wait` 將回答交給明確提出問題的 recipe，由 recipe 決定後續動作。
 未知參數、型別不符與 owner admission 錯誤直接回報，不重試。
 
 `tab_interact` 不帶 payload 時讀 committed state、commands、info、preview_active 與圖，
 不改焦點。帶 payload 時 GUI 驗證命令並跟隨 Analysis pane。
-`done` 加入原 operation 的完成，不另建 analysis runner。
-Recipe 的 done 跳過剛完成 operation 的舊 interactive 快照，回原 recipe 的下一個 handoff 或終局；standalone 則完成自己的 execution。
+`done` 由原 operation 的 owner 接著處理。它接受頂層 `timeout`，recipe 預設 300 秒，
+standalone analysis 預設 2 秒。GUI 確認後，當前互動從待辦移除，並在等待期限內回傳下一個交接或終態。
 純讀與 command 都要求 holder，owner-loop commit 依序生效，沒有自動 retry。
 純讀回傳 PNG 不會發布原生 frame。互動畫布的座標契約見
 [Measure：Figure presentation](../../gui/app/measure/README.md#figure-presentation)。

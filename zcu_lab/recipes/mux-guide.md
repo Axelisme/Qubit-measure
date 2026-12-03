@@ -154,13 +154,13 @@ When the reply contains `PendingAnalysis`, use `tab_interact` without payload
 to inspect state and available commands. Move the native half/integer lines
 with its commands and finish with `done`. This settles that analysis and resumes
 the recipe. A following picker handoff means the next participant is ready.
-A writeback question instead includes a request id and proposals for the Q that
-just completed. `answer` answers only that question; it cannot move picker lines
-or finish analysis.
+A writeback question includes a request ID and proposals for the qubit that
+just completed. Call `answer_and_wait` with that request ID to continue.
 
-Review each proposal's original index, Q and destination. Respond with selected
-items or decline. The recipe applies only those selected IDs and reports
-`writeback_applied` from the owner receipt, not from accepted alone.
+Review the figure and each proposal's qubit and destination. List the IDs to
+apply in `answer.selections` and include any overrides. To decline, set
+`answer.accepted=false` and use empty selections. The recipe reports
+`writeback_applied` from confirmed owner receipts.
 Both global and local analysis propose `<Q>.flux.period.<scanned device>` and
 a separate, default-selected `<Q>.flux.offset`. Global uses cfg.flux_dev; local
 uses that Q's selected device. Period updates its magnitude and keeps its sign,
@@ -550,18 +550,17 @@ source for Load Data. Ramsey and Echo exports keep IQ on the delay/tone grid and
 actual detune and source frequency on the tone-only grid in both native and
 Labber files.
 
-Review each candidate's original index, qubit name, value, error, fit quality and
-destination. Destinations come from that Run or Load's captured bindings.
+Use the adapter summary and figures to review each tone. Check each candidate's
+proposed value and destination against that Run or Load's captured bindings.
 Current aliases cannot replace missing historical bindings. Failed or partially
 acquired rows do not produce candidates.
 
-The pending question includes its request id and captured candidates. Answer
-with that request id, `accepted: true` and the selected unchanged `items`, or
-with `accepted: false` and an empty item list. The host rejects stale request
-IDs and changed, unknown or duplicate candidates. If the selection is invalid,
-correct it and answer again with the same request ID. Answering alone does not write.
-The recipe explicitly applies each stage's accepted items. Analysis, preview and
-waiting for an answer do not write calibrations.
+Call `answer_and_wait` with the current `request_id`. To apply candidates, set
+`answer.accepted` to true and include their IDs and any overrides in
+`answer.selections`. To skip the stage, set `answer.accepted` to false and use
+empty selections. A duplicate or unknown ID leaves the question pending, so
+correct the selection and retry with the same request ID. The recipe applies
+each stage's accepted selections.
 
 `cancel(execution=..., scope="run")` stops only acquisition and retains partial
 data for subsequent analysis and Save. With no Run in progress it is a no-op.

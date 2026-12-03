@@ -83,6 +83,6 @@ Operation 不綁啟動者身份。控制權轉移或斷線不取消已接受 Run
 
 單一 holder 省去 per-connection seen guard、guard dependencies、observation rollback 及 cfg ref／revision admission。它不保證 holder 已讀最新資料，也不防止同名 owner 連線互相覆蓋。Source 自動 publication 屬於 holder 操作的結果，不再加 observation 保護。
 
-直接編輯就接管會讓滾輪或誤點搶走控制權，所以除了上述 Stop，只接受明確按燈收回。離線 holder 不自動 release，使用者可按燈收回，其他 owner 可明確 acquire。GUI 不啟動 agent，agent prompt／notify 接口不提供；MCP 的 recipe `answer` 仍只回答已捕捉的提問。
+直接編輯就接管會讓滾輪或誤點搶走控制權，所以除了上述 Stop，只接受明確按燈收回。離線 holder 不自動 release，使用者可按燈收回，其他 owner 可明確 acquire。GUI 不啟動 agent，agent prompt／notify 接口不提供；MCP 的 recipe `answer_and_wait` 仍只回答已捕捉的提問。
 
 GUI owner 邊界見 [[0067]]，wire、authentication 與錯誤投影見 [[0068]]。本篇不新增硬體操作授權、不改 lease 或 shutdown 安全承諾。

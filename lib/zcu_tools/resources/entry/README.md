@@ -1,6 +1,6 @@
 # `zcu_tools.resources.entry` result entry composition
 
-**Last updated:** 2026-12-02，FAST-DRAG 設計檔
+**Last updated:** 2026-12-03，寫回 payload 預檢
 
 **讀者：** framework-dev。Result entry、point、ledger 與輸出位置契約。
 
@@ -140,6 +140,7 @@ Accepted 不要求前序事件或 run。Producer 先 append accepted，再提交
 Kind 與欄位由 caller 註冊，框架不指定實驗 kind。任一筆驗證失敗，建立、值與 metadata 整組不寫，見 ADR-0008。
 
 `writeback` 提供共用 arb asset／parameter／module／waveform／record 項目與 `apply_writeback`。RecordWriteback 接受具體元件名與 producer JSON 欄位，補上 captured run_id、目的地 point、accepted 時間與事件 source。Global target 的 point 為 None，ledger 與 record row 都可保存 null。
+`validate_writeback` 讓跨 pane 呼叫者先核對每組提案與 Run 證據。目的地的資源可用性、schema 和 I/O 由各寫入 owner 在 Apply 處理。
 
 Writeback 入口遞迴將 record dict／list 內的 numpy floating／integer scalar 轉為 Python float／int，不修改 producer 的資料。
 Float 沿用 Python rounding，integer 保留精確值；非有限結果與其他非 JSON 值在追加 accepted 前拒絕。

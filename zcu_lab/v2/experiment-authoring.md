@@ -31,7 +31,7 @@ Adapter 決定手動值、capture prior 與全域搜尋的優先序，記錄來�
 
 Recipe 主體依序開 tab、選 module、逐欄 set、套 overrides、check_ready、Run、Analyze，再詢問 writeback。
 來源選擇與掃描端點留在主體，helper 只共用數字呈現、逐 Q 分析 updates 等機械對應。
-接受答案後才呼叫 `tab.accept_writeback(decision.items)`。
+接受答案後才呼叫 `tab.accept_writeback(decision.selections)`。
 Analyze 的 fitting 等例外交作者決定是否捕捉，未捕捉就使 recipe failed。
 每次 Analyze 後先檢查 `analysis.result`，子層取消可能回 `result=None, status="failed"`。
 此時回報 `analysis.reason` 並結束相依流程，跳過 Ask、接受 writeback 與相依 Post。此分支只處理取消。

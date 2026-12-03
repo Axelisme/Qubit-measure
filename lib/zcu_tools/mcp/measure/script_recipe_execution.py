@@ -8,7 +8,6 @@ from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timezone
-from math import isfinite
 from threading import Condition, Event, Thread, current_thread
 from typing import Literal
 from uuid import uuid4
@@ -20,9 +19,13 @@ from zcu_tools.experiment import ScriptCancelled
 from zcu_tools.experiment.scope import parse_cancel_scope
 from zcu_tools.experiment.script_host import ScriptStatus
 from zcu_tools.experiment.stop_signal import CancelResult
-from zcu_tools.mcp.core.reply import ToolReply
+from zcu_tools.mcp.core.reply import PngImage, ToolReply
 from zcu_tools.mcp.measure.analysis_execution import AnalysisRecovery, ExecutionPhase
-from zcu_tools.mcp.measure.operation_wait import OperationProgress
+from zcu_tools.mcp.measure.operation_wait import (
+    MAX_WAIT_SECONDS,
+    OperationProgress,
+    wait_timeout,
+)
 from zcu_tools.mcp.measure.recipe_api import (
     RecipeDeclaration,
     RecipeOutcome,
@@ -32,6 +35,7 @@ from zcu_tools.mcp.measure.recipe_details import RecipeRunDetail
 from zcu_tools.mcp.measure.recipe_form import RecipeFormError
 from zcu_tools.mcp.measure.recipe_host import RecipeHost, RecipeHostFactory
 from zcu_tools.mcp.measure.recipe_runtime import PendingAnalysis, ScopeProjection
+from zcu_tools.mcp.measure.recipe_writeback import WritebackQuestion
 from zcu_tools.mcp.measure.tool_context import MeasureToolContext
 
 logger = logging.getLogger(__name__)
@@ -128,6 +132,8 @@ class ScriptRecipeExecution:
         self._condition = Condition()
         self._cancelled = Event()
         self._progress = ScriptRecipeSnapshot(f"recipe-{uuid4()}", definition.name)
+        self._interaction_done: dict[int, bool] = {}
+        self._delivered_writeback_images: str | None = None
         self._worker = Thread(target=self._run, daemon=True)
         try:
             self._worker.start()
@@ -146,52 +152,64 @@ class ScriptRecipeExecution:
                 else "recipe",
             )
 
-    def wait(
-        self, timeout: float, *, skip_interactive_op: int | None = None
-    ) -> ToolReply:
+    def wait(self, timeout: float) -> ToolReply:
         """Wait up to 300 seconds for an explicit handoff or terminal result.
 
-        skip_interactive_op is the session handle just completed by done. Ignore
-        interactive publications for that same handle and wait for the next
-        handoff or terminal result. None accepts any interactive handoff.
-        timeout must be finite/nonnegative. Expiry only returns current progress;
+        timeout must be between zero and 300 seconds. Expiry returns current progress;
         it never cancels work, supplies an answer, or reconnects to the GUI.
         """
-        if not isfinite(timeout) or timeout < 0:
-            raise ValueError("timeout must be finite and nonnegative")
+        timeout = wait_timeout(timeout)
         began = time.monotonic()
         with self._condition:
             self._condition.wait_for(
                 lambda: (
                     self._progress.status in SCRIPT_TERMINAL
-                    or self._progress.status == "waiting"
-                    or (
-                        self._progress.status == "interactive"
-                        and (
-                            skip_interactive_op is None
-                            or self._progress.pending_analysis is None
-                            or self._progress.pending_analysis.op != skip_interactive_op
-                        )
-                    )
+                    or self._progress.status in {"waiting", "interactive"}
                 ),
-                min(timeout, 300.0),
+                timeout,
             )
-            host = self._host
             return ToolReply(
                 {**asdict(self.snapshot()), "elapsed_s": time.monotonic() - began},
-                images=host.runtime.images() if host is not None else (),
+                images=self._wait_images(),
                 is_error=self._progress.status == "failed",
             )
 
-    def answer(self, mapping: Mapping[str, object]) -> ToolReply:
+    def _wait_images(self) -> tuple[PngImage, ...]:
+        host = self._host
+        images = host.runtime.images() if host is not None else ()
+        pending = self._progress.pending_question
+        return (
+            images
+            if pending is None
+            else (*images, *self.take_question_images(pending.request_id))
+        )
+
+    def take_question_images(self, request_id: str) -> tuple[PngImage, ...]:
+        """Claim the current question's PNGs once, for the matching reply."""
+        with self._condition:
+            pending = self._progress.pending_question
+            if (
+                pending is None
+                or pending.request_id != request_id
+                or self._delivered_writeback_images == request_id
+                or not isinstance(pending.question, WritebackQuestion)
+            ):
+                return ()
+            self._delivered_writeback_images = request_id
+            return pending.question.images
+
+    def answer_and_wait(
+        self, mapping: Mapping[str, object], *, timeout: object = MAX_WAIT_SECONDS
+    ) -> ToolReply:
         """Deliver {request_id, answer} after validating the exact pending question.
 
         Late/duplicate IDs and absent questions return accepted=False, reason
         and pending_request_id, without consuming a question. Invalid fields or
         writeback choices raise and preserve the request. The shared host owns
-        validation and delivery. Accepted answers return at the next handoff or
-        terminal, without author-thread reentry.
+        validation and delivery. timeout is 0 to 300 seconds after acknowledgement.
+        An invalid budget raises before delivery.
         """
+        budget = wait_timeout(timeout)
         if set(mapping) != {"request_id", "answer"}:
             raise ValueError("Answers require exactly request_id and answer")
         request_id = TypeAdapter(str).validate_python(mapping["request_id"])
@@ -200,15 +218,23 @@ class ScriptRecipeExecution:
         answer = TypeAdapter(dict[str, object]).validate_python(mapping["answer"])
         with self._condition:
             host = self._host
-            terminal = self._progress.status in SCRIPT_TERMINAL
-        if host is None or terminal or host.scheduler.pending_question is None:
+            pending = self._progress.pending_question
+        if host is None or pending is None:
             return self._rejected_answer(None)
 
         def deliver() -> ToolReply | None:
-            pending = host.scheduler.pending_question
+            with self._condition:
+                pending = self._progress.pending_question
             if pending is None or pending.request_id != request_id:
                 return self._rejected_answer(pending.request_id if pending else None)
             host.scheduler.answer(request_id, answer)
+            with self._condition:
+                # Retire the acknowledged request before the author coroutine resumes.
+                status = "interactive" if self._progress.pending_analysis else "running"
+                self._progress = replace(
+                    self._progress, status=status, pending_question=None
+                )
+                self._condition.notify_all()
             return None
 
         try:
@@ -219,16 +245,33 @@ class ScriptRecipeExecution:
             raise
         if rejected is not None:
             return rejected
-        # The acknowledgement precedes author continuation. Wait must not return
-        # the old question while the loop is about to clear its Future.
+        return self.wait(budget)
+
+    def owns_interaction(self, op: int) -> bool:
+        """Retain the owner through done, including analysis failures."""
         with self._condition:
-            self._condition.wait_for(
-                lambda: (
-                    self._progress.pending_question is None
-                    or self._progress.pending_question.request_id != request_id
+            return op in self._interaction_done
+
+    def interaction_done_and_wait(self, op: int, timeout: float) -> ToolReply:
+        """Retire the acknowledged GUI handle and wait 0 to 300 seconds.
+
+        Reject an invalid budget before retiring the handoff.
+        """
+        timeout = wait_timeout(timeout)
+        with self._condition:
+            self._interaction_done[op] = True
+            analysis = self._progress.pending_analysis
+            if analysis is not None and analysis.op == op:
+                status = (
+                    "running"
+                    if self._progress.status == "interactive"
+                    else self._progress.status
                 )
-            )
-        return self.wait(300.0)
+                self._progress = replace(
+                    self._progress, status=status, pending_analysis=None
+                )
+                self._condition.notify_all()
+        return self.wait(timeout)
 
     @staticmethod
     def _rejected_answer(pending_request_id: str | None) -> ToolReply:
@@ -247,6 +290,13 @@ class ScriptRecipeExecution:
             if host is None or self._progress.status != "running":
                 return {}
         return host.runtime.run_progress()
+
+    def observed_run_progress(self) -> OperationProgress:
+        """Read the latest Run progress without waiting for the host or GUI."""
+        with self._condition:
+            if self._host is None or self._progress.status != "running":
+                return {}
+            return self._host.runtime.observed_run_progress()
 
     def scope_status(self) -> ScopeProjection:
         """Read composite active_path and structured live_paths without driving code."""
@@ -337,6 +387,10 @@ class ScriptRecipeExecution:
         )
         analysis = host.runtime.pending_analysis
         with self._condition:
+            if analysis is not None and self._interaction_done.setdefault(
+                analysis.op, False
+            ):
+                analysis = None
             if self._progress.status not in SCRIPT_TERMINAL:
                 self._progress = replace(
                     self._progress,

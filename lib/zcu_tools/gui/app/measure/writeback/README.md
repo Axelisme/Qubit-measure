@@ -1,6 +1,6 @@
 # `gui.app.measure.writeback`
 
-**Last updated:** 2026-11-20，arb 資產提案
+**Last updated:** 2026-12-03，跨 pane 寫回預檢
 
 **讀者：** framework-dev。寫回提案、review widget 與逐項 Apply 契約。
 
@@ -127,7 +127,7 @@ Post draft 延續 Primary 的 reader，沒有裝置需求的 Analyze／Post 不�
 
 ## Captured acceptance
 
-`accept_drafts` 在同一次 owner 呼叫核對全部 selected drafts 的 IDs，再依輸入群組順序寫入。
+`accept_drafts` 在同一次 owner 呼叫核對全部選定的 IDs 與草稿編輯，再依輸入群組順序寫入。
 值與目的地取 owner 當下的 draft，不比對 preview、不還原捕捉時的 proposal。
 Writeback control 固定 Primary 在 Post 前，並在提交前檢查 permission、idle 與 active draft。
 Unknown／duplicate IDs 在第一筆寫入前拒絕。Draft 編輯或替換本身不拒絕接受，見 ADR-0075。
@@ -136,7 +136,8 @@ Actual values 由 resources/context 的實際寫入 owner 逐項捕捉，整組�
 不在整批後 readback，後項覆寫與讀取故障不改先前已確認的 receipt。
 Draft 的 `apply` 與 `writeback_write` 保留原有 raise 與 edit/write 契約。
 Service 先用 draft 的 `validate_selection` 檢查 owner、closed 與 IDs，不解析值或固定目的地。
-再用 draft 的 `accept` 取得逐 draft application result；`applied_ids` 與 `values` 是已確認前綴，
+套用編輯後，先驗證所有選定草稿的最終內容，包括問答期間的既有編輯。若預檢失敗，目的地尚未寫入，先前的草稿編輯仍保留。
+再用 draft 的 `accept` 依當下目的地處理每個群組。`applied_ids` 與 `values` 是已確認前綴，
 `written` 則包含全部準備好的路徑，不能當成已提交清單。
 
 ## Submission receipts

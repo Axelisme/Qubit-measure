@@ -85,25 +85,30 @@ from zcu_tools.mcp.measure.tool_context import MeasureToolContext  # noqa: E402
 # v123: actionable launch collisions and explicit raw-save analysis observations.
 # v124: Async declarations, request-scoped answers, full owner evidence and scoped cancel.
 # v126: Queryable writeback receipts, complete cfg preflight and source-bound analysis recovery.
-MCP_VERSION = 126
+# v127: Writeback selections with edits and source-bound analysis evidence.
+# v128: Bounded recipe handoff waits and answer_and_wait.
+# v129: First status delivery includes question images and wait returns cached progress.
+MCP_VERSION = 129
 
 _SERVER_INSTRUCTIONS = """\
 Attach with connect and inspect connect.status before acting. Launch a GUI only
 with authorization; startup scripts may connect hardware. Keep tokens secret.
 
-Prefer the recipe matching the measurement goal; read its schema and
-recipe_guide(adapter). Analyze existing data with tab_analyze and tab_interact.
-For other setup, cfg, save, writeback or diagnosis, use rpc_list, rpc_describe,
-then rpc_call. All public catalog methods remain callable.
+Prefer the recipe matching the goal. Read its schema and recipe_guide(adapter).
+Analyze existing data with tab_analyze and tab_interact. For other setup, cfg,
+save, writeback or diagnosis, use rpc_list, rpc_describe, then rpc_call.
 
-Recipes admit one nonterminal execution. Calls and answer wait up to 300 seconds;
-timeout does not cancel. Keep execution IDs. status(execution) reads progress;
-detail="full" adds captured native evidence. wait(execution) includes downstream
-reads, saves and image delivery; wait(op) observes only the GUI operation.
+Recipes admit one active execution. Recipe calls, answer_and_wait and recipe
+tab_interact(done) wait for the next handoff or terminal result (default 300s).
+Use timeout=0 for progress after acknowledgement. Timeout leaves work running.
+Keep the execution ID.
+status(execution, detail="full") adds captured evidence. wait(execution) includes
+reads, saves and image delivery. wait(op) observes the GUI operation.
 Terminal replies retain execution, status, report and runs; failed replies add
 failure.phase and failure.reason. needs_parameters returns missing paths and
 outcome=null; parameter_errors supplies owner paths/reasons. pending_question
-carries request_id, evidence and answer_schema: use answer with that request_id.
+carries request_id, evidence and answer_schema: use answer_and_wait with that ID.
+Writeback answers use selections with candidate IDs and optional value or edits.
 Answering does not write; only explicit recipe accept_writeback writes.
 Interactive pending={tab,stage,op} continues through tab_interact on that tab.
 cancel requests stop; use wait/status to confirm completion.

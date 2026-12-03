@@ -163,7 +163,7 @@ def test_updates_reach_owner_and_done_resumes_same_recipe_before_writeback_answe
         )
         assert picked.result is not None
         answer = await tab.ask_writeback()
-        receipt = tab.accept_writeback(answer.items if answer.accepted else ())
+        receipt = tab.accept_writeback(answer.selections if answer.accepted else ())
         receipt.raise_for_error()
         return Report(half=picked.result.flx_half, written=len(receipt.items))
 
@@ -179,7 +179,7 @@ def test_updates_reach_owner_and_done_resumes_same_recipe_before_writeback_answe
     assert read["state"]["flux_int"] == -0.75
     assert call("status", {"execution": execution})["pending"] == pending
     rejected = call(
-        "answer",
+        "answer_and_wait",
         {"execution": execution, "request_id": "not-a-question", "answer": {}},
     )
     assert rejected["accepted"] is False
@@ -198,11 +198,14 @@ def test_updates_reach_owner_and_done_resumes_same_recipe_before_writeback_answe
     assert before_answer is not None
     assert before_answer.lookup("general.ext.recipe_half").value == 0.0
     completed = call(
-        "answer",
+        "answer_and_wait",
         {
             "execution": execution,
             "request_id": question["request_id"],
-            "answer": {"accepted": True, "items": items},
+            "answer": {
+                "accepted": True,
+                "selections": [{"id": item["id"]} for item in items],
+            },
         },
     )
     assert completed["status"] == "completed"

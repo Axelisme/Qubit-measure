@@ -44,12 +44,13 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
         "writeback:h_tab_writeback_accept",
         MethodSpec(
             10.0,
-            "Accept stages=[{subtab_id,ids}] in Primary then Post order. "
-            "The owner checks all IDs before any write, then uses the current draft "
-            "values and destinations without restoring captured proposals. Returns "
+            "Accept stages=[{subtab_id,ids,edits?}] in Primary then Post order. "
+            "Each edit uses the tab.writeback_write item format for a selected ID. "
+            "The owner checks IDs and applies draft edits before any context write, "
+            "then uses the resulting values and current destinations. Returns "
             "{status,written:[{subtab_id,ids}],error}, retaining only confirmed successful "
             "prefixes on write failure, without retry or rollback. Confirmed IDs are not "
-            "written-value snapshots. Does not edit the draft. A reserved submission_id "
+            "written-value snapshots. A reserved submission_id "
             "retains actual confirmed values via tab.writeback_receipt. Duplicate "
             "submissions are rejected. Timeout is not a failed-write outcome.",
             (

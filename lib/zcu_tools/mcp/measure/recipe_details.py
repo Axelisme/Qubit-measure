@@ -1,13 +1,20 @@
-"""Detached owner evidence for full recipe execution queries."""
+"""Detached owner evidence for recipe execution queries and writeback."""
+
+from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from zcu_tools.format_version import YamlValue
 from zcu_tools.gui.app.measure.remote.analysis_types import AnalysisPresentation
 from zcu_tools.gui.app.measure.remote.form_description import RecipeFieldObservation
 from zcu_tools.mcp.measure.analysis_execution import InvalidAnalysisValue
-from zcu_tools.mcp.measure.recipe_api import WritebackProposal, WritebackReceipt
+
+if TYPE_CHECKING:
+    from zcu_tools.mcp.measure.recipe_writeback import (
+        WritebackProposal,
+        WritebackReceipt,
+    )
 
 
 @dataclass(frozen=True)

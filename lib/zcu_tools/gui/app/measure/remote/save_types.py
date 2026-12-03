@@ -62,6 +62,8 @@ class SaveArtifactWire(BaseModel):
     status is the GUI aggregate for the latest report or dirty annotation.
     members maps data, figure:<name> or analysis:<pane> to ordered outputs;
     member kinds remain distinct even when their names coincide.
+    For analysis and post_analysis results, a figure member starts with the
+    native Database PNG, followed by its copy. Failed outputs keep their place.
     """
 
     model_config = ConfigDict(frozen=True)
