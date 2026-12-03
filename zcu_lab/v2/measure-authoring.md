@@ -640,7 +640,7 @@ Alias 未綁、namespace／path 錯誤與來源讀取故障保留 owner 錯誤�
 | Twotone freq、power_dep、flux_dep，共 3 個頻譜 adapter | 維持 1 µs |
 | Lookback、Onetone freq／power_dep／flux_dep、Mux Onetone、JPA flux_onetone／check，共 7 個 | 維持各自原值 |
 
-普通 T1 的掃描終點為上述時間尺度的五倍，缺 T1 時為 150 µs。
+普通 T1 的掃描終點為上述時間尺度的五倍，缺 T1 時為 150 µs。[Fast-flux T1](fastflux/t1/guide.md#set-up-the-scan) 的磁通脈衝時長 Stop 只從有效的校準 T1 推算，缺值時留給操作者填寫，不取 shot 間等待的初值。
 T1 with tone 的掃描終點依序使用歷史 t1_with_tone、普通 T1、30 µs，再乘五。
 只有缺值才下探下一來源；tone T1 無效時留空，不跳過它。
 自然等待仍用普通 T1，不用 tone T1。這些初值不保證熱平衡或指定保真度。
