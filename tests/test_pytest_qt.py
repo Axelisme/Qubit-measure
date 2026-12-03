@@ -104,6 +104,88 @@ def _run_guard_session(pytester: pytest.Pytester, source: str) -> pytest.RunResu
     )
 
 
+def test_matplotlib_callback_outcome_does_not_depend_on_qapp(
+    pytester: pytest.Pytester,
+) -> None:
+    """A draw callback must fail the test before and after another test uses qapp."""
+    pytester.makepyfile(
+        test_callbacks="""
+import sys
+
+from matplotlib.backends.backend_agg import FigureCanvasAgg
+from matplotlib.figure import Figure
+from PyQt6.QtWidgets import QApplication
+
+
+def draw(callback):
+    canvas = FigureCanvasAgg(Figure())
+    canvas.mpl_connect("draw_event", callback)
+    canvas.draw()
+
+
+def check_normal_callback():
+    calls = []
+    draw(lambda event: calls.append(event.name))
+    assert calls == ["draw_event"]
+    print("ordinary diagnostic from the callback test", file=sys.stderr)
+
+
+def test_normal_without_app():
+    assert QApplication.instance() is None
+    check_normal_callback()
+
+
+def test_broken_without_app():
+    assert QApplication.instance() is None
+
+    def explode_without_app(event):
+        raise ValueError("synthetic draw failure without app")
+
+    draw(explode_without_app)
+
+
+def test_use_qapp(qapp):
+    assert QApplication.instance() is qapp
+
+
+def test_normal_after_qapp():
+    assert QApplication.instance() is not None
+    check_normal_callback()
+
+
+def test_broken_after_qapp():
+    assert QApplication.instance() is not None
+
+    def explode_after_qapp(event):
+        raise ValueError("synthetic draw failure after qapp")
+
+    draw(explode_after_qapp)
+"""
+    )
+    result = pytester.runpytest_subprocess(
+        "-c", str(_REPO / "pyproject.toml"), "-v", "-rP", "test_callbacks.py"
+    )
+    assert result.ret == pytest.ExitCode.TESTS_FAILED
+    result.assert_outcomes(passed=3, failed=2)
+    result.stdout.fnmatch_lines(
+        [
+            "*test_callbacks.py::test_normal_without_app PASSED*",
+            "*test_callbacks.py::test_broken_without_app FAILED*",
+            "*test_callbacks.py::test_use_qapp PASSED*",
+            "*test_callbacks.py::test_normal_after_qapp PASSED*",
+            "*test_callbacks.py::test_broken_after_qapp FAILED*",
+        ]
+    )
+    result.stdout.fnmatch_lines(
+        [
+            "*def explode_without_app(event):*",
+            "*ValueError: synthetic draw failure without app*",
+            "*def explode_after_qapp(event):*",
+            "*ValueError: synthetic draw failure after qapp*",
+        ]
+    )
+
+
 @pytest.mark.parametrize("replace", [False, True], ids=["destroyed", "replaced"])
 def test_qapplication_identity_violation_fails_at_teardown(
     pytester: pytest.Pytester, replace: bool
