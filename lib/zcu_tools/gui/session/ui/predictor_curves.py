@@ -11,13 +11,21 @@ import numpy as np
 from matplotlib import rcParams
 from matplotlib.backends.backend_qt import NavigationToolbar2QT
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
-from qtpy.QtWidgets import QFileDialog, QMessageBox, QTabWidget, QVBoxLayout, QWidget
+from qtpy.QtCore import Qt
+from qtpy.QtWidgets import (
+    QDialog,
+    QFileDialog,
+    QTabWidget,
+    QVBoxLayout,
+    QWidget,
+)
 
 from zcu_tools.analysis.flux import flux_from_device_values
 from zcu_tools.gui.expected_error import FailedPreconditionError
 from zcu_tools.gui.session.predictor_trial import CurveCoordinates
 from zcu_tools.gui.session.services.predictor import PredictMatrixCurveRequest
 from zcu_tools.gui.session.ui.predictor_canvas import CurveView, PredictorCurveCanvas
+from zcu_tools.gui.widgets import DialogPresenter, QtDialogPresenter
 from zcu_tools.simulate.parameters import ModelParams
 from zcu_tools.simulate.predictor import MatrixPredictor, PredictorInputError
 
@@ -33,16 +41,41 @@ _CURVE_GRID_N = 200
 class _PredictorToolbar(NavigationToolbar2QT):
     """Keep Matplotlib navigation and use a Qt-visible modal export picker."""
 
-    def __init__(self, canvas: FigureCanvasQTAgg, parent: QWidget) -> None:
+    def __init__(
+        self, canvas: FigureCanvasQTAgg, parent: QWidget, presenter: DialogPresenter
+    ) -> None:
         super().__init__(canvas, parent)
         self._export_canvas = canvas
-        self._save_action = next(
-            action for action in self.actions() if action.text() == "Save"
-        )
+        self.dialog_presenter = presenter
+        actions = {action.text(): action for action in self.actions()}
+        self._save_action = actions["Save"]
+        self._customize_action = actions["Customize"]
+        self._subplots_action = actions["Subplots"]
 
-    def set_export_enabled(self, *, enabled: bool) -> None:
-        """Set availability of the native Save button and its callback."""
-        self._save_action.setEnabled(enabled)
+    def set_write_actions_enabled(self, *, enabled: bool) -> None:
+        # Matplotlib exposes Customize and Subplots to the keyboard through
+        # these Qt actions only. Save also has a Matplotlib keymap callback.
+        for action in (
+            self._save_action,
+            self._customize_action,
+            self._subplots_action,
+        ):
+            action.setEnabled(enabled)
+
+    def edit_parameters(self) -> None:
+        """Open figure settings only when writable and keep the editor modal."""
+        if not self._customize_action.isEnabled():
+            return
+        direct = Qt.FindChildOption.FindDirectChildrenOnly
+        existing = set(self.findChildren(QDialog, options=direct))
+        super().edit_parameters()
+        # Make Matplotlib's new figure editor modal on the same Qt turn.
+        # ADR-0070 admission can then detect it without another authority check.
+        for dialog in self.findChildren(QDialog, options=direct):
+            if dialog not in existing and dialog.isVisible() and not dialog.isModal():
+                dialog.hide()
+                dialog.setModal(True)
+                dialog.show()
 
     def save_figure(self, *_args: object) -> str | None:
         """Ask where to export the current figure; a locked toolbar does not prompt."""
@@ -76,7 +109,7 @@ class _PredictorToolbar(NavigationToolbar2QT):
             try:
                 canvas.figure.savefig(filename)
             except (OSError, RuntimeError, ValueError) as exc:
-                QMessageBox.critical(self, "Error saving file", str(exc))
+                self.dialog_presenter.critical(self, "Error saving file", str(exc))
         return filename
 
 
@@ -140,10 +173,15 @@ class PredictorCurveTabs(QTabWidget):
             )
             canvas.bind_xlim_changed(self._on_canvas_xlim_changed)
 
-        self._freq_tab, self._freq_toolbar = self._make_canvas_tab(self._freq_canvas)
-        self._mat_n_tab, self._mat_n_toolbar = self._make_canvas_tab(self._mat_n_canvas)
+        presenter = QtDialogPresenter()
+        self._freq_tab, self._freq_toolbar = self._make_canvas_tab(
+            self._freq_canvas, presenter
+        )
+        self._mat_n_tab, self._mat_n_toolbar = self._make_canvas_tab(
+            self._mat_n_canvas, presenter
+        )
         self._mat_phi_tab, self._mat_phi_toolbar = self._make_canvas_tab(
-            self._mat_phi_canvas
+            self._mat_phi_canvas, presenter
         )
         self._all_toolbars = (
             self._freq_toolbar,
@@ -157,12 +195,12 @@ class PredictorCurveTabs(QTabWidget):
 
     @staticmethod
     def _make_canvas_tab(
-        canvas: PredictorCurveCanvas,
+        canvas: PredictorCurveCanvas, presenter: DialogPresenter
     ) -> tuple[QWidget, _PredictorToolbar]:
         page = QWidget()
         layout = QVBoxLayout(page)
         layout.setContentsMargins(0, 0, 0, 0)
-        toolbar = _PredictorToolbar(canvas.canvas, page)
+        toolbar = _PredictorToolbar(canvas.canvas, page, presenter)
         layout.addWidget(toolbar)
         layout.addWidget(canvas, stretch=1)
         return page, toolbar
@@ -178,10 +216,15 @@ class PredictorCurveTabs(QTabWidget):
         for canvas in self._all_canvases:
             canvas.set_interaction_enabled(enabled=enabled)
 
-    def set_export_enabled(self, *, enabled: bool) -> None:
-        """Allow or deny in-window image saves on all plots without locking navigation."""
+    def set_dialog_presenter(self, presenter: DialogPresenter) -> None:
+        """Replace standalone Qt notifications with the host's image export error policy."""
         for toolbar in self._all_toolbars:
-            toolbar.set_export_enabled(enabled=enabled)
+            toolbar.dialog_presenter = presenter
+
+    def set_write_actions_enabled(self, *, enabled: bool) -> None:
+        """Allow plot settings, subplot layout and image export without locking navigation."""
+        for toolbar in self._all_toolbars:
+            toolbar.set_write_actions_enabled(enabled=enabled)
 
     def set_marker(self, value: float) -> None:
         """Move the marker on every canvas to ``value`` (no recompute)."""

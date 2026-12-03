@@ -41,6 +41,7 @@ def named_dialog_host(
 
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("ZCU_TOOLS_CACHE_DIR", str(tmp_path / "cache"))
+    # Controller composes the PredictorService internally without a solver injection seam.
     monkeypatch.setattr(
         Controller, "predictor_control", property(lambda _: SyntheticCurves())
     )

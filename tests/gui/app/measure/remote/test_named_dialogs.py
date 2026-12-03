@@ -77,7 +77,7 @@ def test_holder_can_open_focus_and_capture_all_named_windows(
         entry_window.showMinimized()
         rejected = call(client, "view.dialog_screenshot", {"name": "entry"})
         assert rejected["error"]["code"] == "precondition_failed"
-        assert "entry" not in call(client, "view.snapshot")["result"]["open_dialogs"]
+        assert "entry" in call(client, "view.snapshot")["result"]["open_dialogs"]
         assert call(client, "view.open_dialog", {"name": "entry"})["ok"]
         assert QApplication.activeWindow() is entry_window
         assert not entry_window.isMinimized()

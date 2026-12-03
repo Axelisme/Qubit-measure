@@ -71,13 +71,13 @@ Measure 量測 Stop 與 device operation Stop 在 Remote 仍可按。按下先�
 
 ### Measure Predictor
 
-**規則。** Remote 時，Measure 主視窗允許開啟 Predictor，並將同一個唯讀狀態套到新開與已開的 Predictor。不能編輯試算草稿、另存模型或用圖表工具列另存圖片。仍可縮放、切圖、查看表格與用 MCP 擷取視窗。交回 Local 恢復原有操作，保留原草稿與編輯條件。
+**規則。** Remote 時，Measure 主視窗允許開啟 Predictor，並將同一個唯讀狀態套到新開與已開的 Predictor。不能編輯試算草稿、另存模型、修改圖表設定或另存圖片。仍可縮放、平移、切圖、查看表格與用 MCP 擷取視窗。交回 Local 恢復原有操作，保留原草稿與編輯條件。
 
-**例子。** Remote holder 可用 `view.open_dialog(name="predictor")` 開窗。Local 操作者可切圖和選表格列，但不能變更參數、按 Save as 或用圖表的 Save。
+**例子。** Remote holder 可用 `view.open_dialog(name="predictor")` 開窗。Local 操作者可切圖和選表格列，但不能變更參數、按 Save as 或用圖表的 Customize、Subplots 和 Save。
 
-**邊界。** 唯讀不切換 live mode，也不改計算或其他視窗的政策。模型與圖表的儲存 chooser 均使用 Qt 的非 native modal，開著時走既有交接規則。
+**邊界。** 唯讀不切換 live mode，也不改計算或其他視窗的政策。模型與圖表的儲存 chooser 使用 Qt 非 native modal，圖表編輯器也以 modal 開啟。這些視窗開啟時沿用既有的 `local_busy` 規則。
 
-**依據。** 使用者覆核全部具名視窗與 Predictor 唯讀的方案：「第一項可以」。2026-12-04 另確認停用圖表另存：「可以」。比較見[討論紀錄](../discussions/2026-12-03-measure-named-dialogs.md)。
+**依據。** 2026-12-03，使用者覆核全部具名視窗與 Predictor 唯讀的方案：「第一項可以」。2026-12-04 另確認停用圖表另存：「可以」。比較見[討論紀錄](../discussions/2026-12-03-measure-named-dialogs.md)。
 
 ## Cfg 與 operation
 

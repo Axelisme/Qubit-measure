@@ -61,6 +61,7 @@ if TYPE_CHECKING:
     from zcu_tools.gui.session.device_control import DeviceControlPort
     from zcu_tools.gui.session.parameters import DocumentSetCapture
     from zcu_tools.gui.session.predictor_control import PredictorControlPort
+    from zcu_tools.gui.widgets import DialogPresenter
 
 logger = logging.getLogger(__name__)
 
@@ -439,18 +440,13 @@ class PredictorDialog(QDialog):
         self._set_status(f"Saved predictor: {filename}")
 
     def enable_parameter_cache(self, *, cache_dir: Path | None = None) -> None:
-        """Restore and enable versioned user-cache persistence for this trial.
+        """Restore and enable predictor.json user-cache persistence.
 
-        None uses SingleFileCaretaker's existing zcu_tools/gui user-cache root
-        (platformdirs, with a temporary-directory fallback). An explicit directory
-        isolates a caller's cache. The file is predictor.json, never a component
-        DocumentStore. Enabling restores immediately, replacing current inputs;
-        subsequent edits and close atomically save local model, energy params,
-        flux frame, known native device_values and axis_device. Restore replaces
-        all five parts of the editable trial, not component storage.
-        Read, version or data errors restore an empty trial and display an error.
-        Save I/O errors leave the trial editable and display an error. Calling
-        twice raises ValueError rather than silently changing the cache owner.
+        None uses the default user cache; pass a directory to isolate the file.
+        Restore replaces model, energies, flux, device values and axis, not component
+        storage. Writable edits and close save atomically; read-only close skips saving.
+        An invalid cache restores an empty trial and displays an error. Save I/O
+        errors report a failure and leave the draft editable. Calling twice raises ValueError.
         """
         if self._caretaker is not None:
             raise ValueError("Parameter cache is already enabled")
@@ -619,8 +615,12 @@ class PredictorDialog(QDialog):
     def _on_close_requested(self) -> None:
         self.reject()
 
+    def set_dialog_presenter(self, presenter: DialogPresenter) -> None:
+        """Use the host's notification policy for image export errors."""
+        self._curve_tabs.set_dialog_presenter(presenter)
+
     def set_read_only(self, *, read_only: bool) -> None:
-        """Lock local trial edits, model saves and image saves; keep the plots and table.
+        """Lock local trial/figure edits, model saves and image saves; keep viewing.
 
         The host supplies this flag. Clearing it preserves the live-mode and
         calibration gates and the existing draft. This does not switch live
@@ -629,7 +629,7 @@ class PredictorDialog(QDialog):
         if read_only != self._read_only:
             self._read_only = read_only
             self._sync_edit_controls()
-            self._curve_tabs.set_export_enabled(enabled=not read_only)
+            self._curve_tabs.set_write_actions_enabled(enabled=not read_only)
 
     def set_live_mode(self, *, enabled: bool, status: str | None = None) -> None:
         """Toggle app-driven live display mode.

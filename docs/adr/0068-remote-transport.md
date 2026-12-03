@@ -50,7 +50,7 @@ Setup 工具只編排既有 GUI owners。呼叫 [`recipe_guide(adapter)`](../../
 
 **邊界。** 不擷取任意 Qt 視窗、modal prompt 或桌面，不接受截圖輸出路徑。無掛載的程序拒絕兩個操作。具體參數、回覆與錯誤見 [Measure RPC](../../lib/zcu_tools/gui/app/measure/remote/README.md#named-dialogs)。
 
-**依據。** 使用者問為何兩種 dialog 的行為會與其他視窗不同，並覆核全部具名視窗與 Predictor 唯讀的方案：「第一項可以」。見[討論紀錄](../discussions/2026-12-03-measure-named-dialogs.md)。
+**依據。** 2026-12-03，使用者問為何兩種 dialog 的行為會與其他視窗不同，並覆核全部具名視窗與 Predictor 唯讀的方案：「第一項可以」。見[討論紀錄](../discussions/2026-12-03-measure-named-dialogs.md)。
 
 ### Device setup
 

@@ -290,12 +290,14 @@ parameter errors retain their existing predictor reasons in `method_entries`.
 ## Named dialogs
 
 `view.open_dialog(name)` opens or focuses a named non-modal window and returns
-`{name}` only after the window is visible. The same name reuses the current window.
+`{name}` only after the window is visible. The same name reuses the current window
+and restores it if minimized.
 `view.dialog_screenshot(name)` returns `{name, png_b64, bytes}` for an already-visible
 window. It does not open a window, restore a minimized window, move focus, or write a file.
 
 Both commands require the holder. `rpc.catalog` derives their `name` enum from
 [`DialogName`](dialogs.py), also used for the GUI registry and `view.snapshot.open_dialogs`.
+The snapshot includes shown, minimized windows even though they cannot be captured.
 An unknown name returns `invalid_params`. A process with no Qt view, an open
 that does not display its window, or a capture of a closed, hidden or minimized
 window returns `precondition_failed`. No automatic retry. See ADR-0068 and ADR-0070.

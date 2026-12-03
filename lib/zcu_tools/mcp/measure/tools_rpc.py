@@ -57,10 +57,24 @@ def _dialog_screenshot(ctx: MeasureToolContext, arguments: dict[str, Any]) -> To
 RPC_TOOLS: dict[str, dict[str, Any]] = {
     "dialog_screenshot": {
         "handler": _dialog_screenshot,
-        "description": "Capture a visible named Measure window as an inline PNG without opening or focusing it. Get the supported names from rpc_describe for view.dialog_screenshot.",
+        "description": (
+            "Capture a named Measure window without opening or focusing it. "
+            "Requires the control holder and an open, visible, non-minimized window. "
+            "An unknown name, missing Qt view, or failed capture returns an error. "
+            "Success returns one inline PNG and text metadata {name, bytes}, "
+            "where bytes is the PNG byte count. No file is written."
+        ),
         "inputSchema": {
             "type": "object",
-            "properties": {"name": {"type": "string"}},
+            "properties": {
+                "name": {
+                    "type": "string",
+                    "description": (
+                        "Open, visible, non-minimized window. "
+                        "See rpc_describe for view.dialog_screenshot."
+                    ),
+                }
+            },
             "required": ["name"],
             "additionalProperties": False,
         },
