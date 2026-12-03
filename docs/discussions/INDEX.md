@@ -21,6 +21,8 @@
 - 2026-11-20 [Two-qubit MCP recipes 的首版範圍與輸入](2026-11-20-two-qubit-recipes.md)：介面設計。首版選七個實驗，每個 recipe 跑一輪，由各 recipe 宣告 Open／Reset 欄位。
 - 2026-11-20 [fluxdep GUI 跟隨 agent 操作](2026-11-20-fluxdep-gui-follows-agent.md)：顯示跟隨。成功的非唯讀操作切到目標譜、主頁與階段，不轉移控制權。
 
+- 2026-12-03 [Measure 具名視窗的遠端開啟與取圖](2026-12-03-measure-named-dialogs.md)：介面擴充。由同一份 GUI 名單開窗與取圖，Predictor 在 Remote 下可看不可改。見 [ADR-0068](../adr/0068-remote-transport.md#measure-具名視窗) 與 [ADR-0070](../adr/0070-control-identity.md#measure-predictor)。
+
 ## 模擬量測環境
 
 - 2026-11-24 [ADC raw 停線只放行一次 flat 跳轉試驗](2026-11-24-adc-raw-flat-jump-exception.md)：停線例外。只試跳轉所用的兩態基線，通過兩場配對後保留；其餘 raw 與統計量停線不變（designer 代裁，待使用者覆核）。

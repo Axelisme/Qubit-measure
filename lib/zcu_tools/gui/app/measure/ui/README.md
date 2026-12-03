@@ -1,6 +1,6 @@
 # Measure Qt views
 
-**Last updated:** 2026-12-03，Run 前表單診斷
+**Last updated:** 2026-12-04，具名視窗
 
 **讀者：** framework-dev。量測 Qt views、對話框與呈現生命週期。
 
@@ -11,12 +11,14 @@ not confirm socket delivery.
 
 Views project controller snapshots and submit commands through control facets.
 They do not own result data or Save policy. `MainDialogRegistry` retains truly
-non-modal named windows. `MainWindow` synchronizes Entry, SoC, Devices,
-Inspect and ARB editing on control transfer, including windows already open.
-It also toggles the FAST-DRAG designer’s entry writes, not its local draft.
-Run separately locks Entry and SoC submissions; Inspect, Devices and ARB keep
-their existing Run policy. Entry… and SoC… have separate toolbar entries; the named `soc`
-window participates in remote screenshots.
+non-modal named windows. Toolbar actions and [named-window RPC](../remote/README.md#named-dialogs)
+use this registry. `MainWindow` synchronizes Entry, SoC, Devices, Inspect, ARB
+and Predictor editing on control transfer, including windows already open.
+Remote can open Predictor to view its plots and table. Trial edits, model Save as
+and the plot toolbar's image Save are disabled without switching live mode. Zoom
+and plot tabs remain available. Returning control to Local preserves the draft
+and restores the normal edit and save gates. The FAST-DRAG designer only locks
+entry writes, not its local draft. Run separately locks Entry and SoC submissions.
 See [錯誤通知](#錯誤通知) for diagnostic presentation and the [Measure README](../README.md)
 for pane ownership and operation lifecycles.
 

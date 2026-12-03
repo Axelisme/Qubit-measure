@@ -85,7 +85,8 @@ from zcu_tools.mcp.measure.tool_context import MeasureToolContext  # noqa: E402
 # v123: actionable launch collisions and explicit raw-save analysis observations.
 # v124: Async declarations, request-scoped answers, full owner evidence and scoped cancel.
 # v126: Queryable writeback receipts, complete cfg preflight and source-bound analysis recovery.
-MCP_VERSION = 126
+# v127: PNG image delivery for named Measure windows.
+MCP_VERSION = 127
 
 _SERVER_INSTRUCTIONS = """\
 Attach with connect and inspect connect.status before acting. Launch a GUI only

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 from qtpy.QtCore import QPoint, QTimer
-from qtpy.QtGui import QPalette
+from qtpy.QtGui import QContextMenuEvent, QPalette
 from qtpy.QtWidgets import (
     QApplication,
     QDoubleSpinBox,
@@ -156,6 +156,37 @@ def test_eval_to_direct_carries_resolved_value(qapp):
     result = field.read_raw()
     assert isinstance(result, float)
     assert result == pytest.approx(0.5)
+
+
+def test_disabling_field_dismisses_open_expression_mode_menu(qapp) -> None:
+    field = _field()
+    field.load_expression("1.5")
+    field.show()
+    expression = _edit(field)
+    popups_still_open = []
+
+    def disable_field() -> None:
+        menu = QApplication.activePopupWidget()
+        field.setEnabled(False)
+        if isinstance(menu, QMenu):
+            popups_still_open.append(menu.isVisible())
+            menu.close()  # Unwind the nested loop even on the pre-fix path.
+
+    point = expression.rect().center()
+    QTimer.singleShot(0, disable_field)
+    try:
+        QApplication.sendEvent(
+            expression,
+            QContextMenuEvent(
+                QContextMenuEvent.Reason.Mouse, point, expression.mapToGlobal(point)
+            ),
+        )
+        assert popups_still_open == [False]
+        assert isinstance(field.read_raw(), EvalRef)
+    finally:
+        field.close()
+        field.deleteLater()
+        qapp.processEvents()
 
 
 def test_eval_to_direct_falls_back_to_stored_value_on_unresolved(qapp):

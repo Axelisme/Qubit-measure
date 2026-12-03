@@ -10,6 +10,8 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
+from qtpy import QtCore
+
 # tolerated: qtpy exposes Signal at runtime but its QtCore stub does not export it.
 from qtpy.QtCore import Qt, Signal  # pyright: ignore[reportPrivateImportUsage]
 from qtpy.QtGui import QCloseEvent
@@ -18,6 +20,7 @@ from qtpy.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QMenu,
     QWidget,
 )
 
@@ -68,6 +71,7 @@ class EvalNumericField(QWidget):
     ) -> None:
         super().__init__(parent)
         self._scope = LifetimeScope(self)
+        self._context_menu: QMenu | None = None
         self._minimum = minimum
         self._maximum = maximum
         self._decimals = decimals
@@ -139,6 +143,17 @@ class EvalNumericField(QWidget):
         Hiding is not terminal: hide/reopen callers must not call dispose.
         """
         self._scope.close()
+
+    def changeEvent(self, a0: QtCore.QEvent | None) -> None:
+        """Dismiss pending context-menu edits when the host disables this field."""
+        if (
+            a0 is not None
+            and a0.type() == QtCore.QEvent.Type.EnabledChange
+            and not self.isEnabled()
+            and self._context_menu is not None
+        ):
+            self._context_menu.close()
+        super().changeEvent(a0)
 
     def closeEvent(self, a0: QCloseEvent | None) -> None:
         """Retire callbacks before closing the numeric field."""
@@ -333,4 +348,9 @@ class EvalNumericField(QWidget):
         menu = self._build_context_menu(line_edit)
         if menu is None:
             return
-        menu.exec_(global_pos)
+        self._context_menu = menu
+        try:
+            menu.exec_(global_pos)
+        finally:
+            self._context_menu = None
+            menu.deleteLater()

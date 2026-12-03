@@ -1,10 +1,12 @@
-"""The three fixed low-frequency tools backed by the live GUI catalog."""
+"""Fixed RPC and named-window tools backed by the live GUI catalog."""
 
 from __future__ import annotations
 
 from functools import partial
 from typing import Any
 
+from zcu_tools.mcp.core.images import png_rpc_reply
+from zcu_tools.mcp.core.reply import ToolReply
 from zcu_tools.mcp.measure.session import CatalogEntry, GuiRpcError
 from zcu_tools.mcp.measure.tool_context import MeasureToolContext
 
@@ -47,7 +49,22 @@ def rpc_call(ctx: MeasureToolContext, arguments: dict[str, Any]) -> dict[str, An
     return ctx.gui.send_gui_rpc(entry["method"], params)
 
 
+def _dialog_screenshot(ctx: MeasureToolContext, arguments: dict[str, Any]) -> ToolReply:
+    ctx = ctx.bound()
+    return png_rpc_reply(ctx.send_gui_rpc("view.dialog_screenshot", arguments))
+
+
 RPC_TOOLS: dict[str, dict[str, Any]] = {
+    "dialog_screenshot": {
+        "handler": _dialog_screenshot,
+        "description": "Capture a visible named Measure window as an inline PNG without opening or focusing it. Get the supported names from rpc_describe for view.dialog_screenshot.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"name": {"type": "string"}},
+            "required": ["name"],
+            "additionalProperties": False,
+        },
+    },
     "rpc_list": {
         "handler": rpc_list,
         "description": "List public live GUI wire methods, optionally by domain. Tool names identify available higher-level helpers.",

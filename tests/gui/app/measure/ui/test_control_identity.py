@@ -176,6 +176,7 @@ def control_ui(
     monkeypatch: pytest.MonkeyPatch,
 ) -> Iterator[ControlUi]:
     monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("ZCU_TOOLS_CACHE_DIR", str(tmp_path / "cache"))
     registry = Registry()
     registry.register("stoppable", StoppableAdapter)
     registry.register("loadable", ModalLoadAdapter)

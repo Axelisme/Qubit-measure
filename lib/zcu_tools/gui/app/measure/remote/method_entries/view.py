@@ -5,12 +5,17 @@ from __future__ import annotations
 from zcu_tools.gui.remote.method_spec import MethodSpec
 from zcu_tools.gui.remote.param_spec import JsonType, ParamSpec
 
+from ..dialogs import DialogName
 from ._params import (
     optional_integer,
     optional_string,
     required_string,
 )
 from ._registry import AgentMethodPolicy, RemoteMethodEntry, method_entry
+
+_DIALOG_NAME = ParamSpec(
+    "name", JsonType.STRING, enum=tuple(name.value for name in DialogName)
+)
 
 METHODS: tuple[RemoteMethodEntry, ...] = (
     method_entry(
@@ -62,6 +67,27 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
             readonly=True,
         ),
         agent=AgentMethodPolicy(exposure="internal"),
+    ),
+    # ADR-0068 / ADR-0070: Qt presents named windows; both methods require holder.
+    method_entry(
+        "view.open_dialog",
+        "view:h_open_dialog",
+        MethodSpec(
+            5.0,
+            "Open or focus a named non-modal GUI window. Returns {name} once visible.",
+            (_DIALOG_NAME,),
+        ),
+    ),
+    method_entry(
+        "view.dialog_screenshot",
+        "view:h_dialog_screenshot",
+        MethodSpec(
+            10.0,
+            "Capture an already-visible named GUI window as {name, png_b64, bytes}. "
+            "Does not open or focus the window and does not write a file.",
+            (_DIALOG_NAME,),
+        ),
+        agent=AgentMethodPolicy(exposure="tool", tool_names=("dialog_screenshot",)),
     ),
     method_entry(
         "tab.get_figure",

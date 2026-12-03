@@ -33,7 +33,7 @@ def _visible_dialog_names(
         if dialog is None:
             continue
         try:
-            if dialog.isVisible():
+            if dialog.isVisible() and not dialog.isMinimized():
                 visible.append(name)
         except RuntimeError:
             continue
@@ -172,6 +172,7 @@ class MainDialogRegistry:
             ),
             persistent_on_close=True,
         )
+        dialog.set_read_only(read_only=not self._writable)
         dialog.enable_parameter_cache()
         return dialog
 
@@ -187,7 +188,12 @@ class MainDialogRegistry:
         self.refresh_fast_drag_storage()
         for name in tuple(self._dialog_names):
             dialog = self._dialog(name)
-            if isinstance(
+            if name is DialogName.PREDICTOR:
+                from zcu_tools.gui.session.ui.predictor_dialog import PredictorDialog
+
+                if isinstance(dialog, PredictorDialog):
+                    dialog.set_read_only(read_only=not writable)
+            elif isinstance(
                 dialog,
                 (
                     EntryDialog,
@@ -224,10 +230,14 @@ class MainDialogRegistry:
         existing = self._dialog(name)
         if existing is not None:
             try:
-                existing.raise_()
-                existing.activateWindow()
+                if existing.isMinimized():
+                    existing.setWindowState(
+                        existing.windowState() & ~Qt.WindowState.WindowMinimized
+                    )
                 if not existing.isVisible():
                     existing.show()
+                existing.raise_()
+                existing.activateWindow()
                 return
             except RuntimeError:
                 self._forget(name)
@@ -286,7 +296,7 @@ class MainDialogRegistry:
     def take_screenshot(self, dialog_name: DialogName) -> bytes:
         """Grab a currently-open dialog and return raw PNG bytes."""
         dialog = self._dialog(dialog_name)
-        if dialog is not None and dialog.isVisible():
+        if dialog is not None and dialog.isVisible() and not dialog.isMinimized():
             return widget_to_png_bytes(dialog, subject=f"{dialog_name.value!r} dialog")
         raise FailedPreconditionError(
             f"dialog {dialog_name.value!r} is not currently open"

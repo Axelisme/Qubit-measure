@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import logging
+import os
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Literal
 
 import numpy as np
+from matplotlib import rcParams
 from matplotlib.backends.backend_qt import NavigationToolbar2QT
-from qtpy.QtWidgets import QTabWidget, QVBoxLayout, QWidget
+from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
+from qtpy.QtWidgets import QFileDialog, QMessageBox, QTabWidget, QVBoxLayout, QWidget
 
 from zcu_tools.analysis.flux import flux_from_device_values
 from zcu_tools.gui.expected_error import FailedPreconditionError
@@ -25,6 +28,56 @@ logger = logging.getLogger(__name__)
 
 _DEFAULT_FLUX_WINDOW: tuple[float, float] = (0.4, 1.1)
 _CURVE_GRID_N = 200
+
+
+class _PredictorToolbar(NavigationToolbar2QT):
+    """Keep Matplotlib navigation and use a Qt-visible modal export picker."""
+
+    def __init__(self, canvas: FigureCanvasQTAgg, parent: QWidget) -> None:
+        super().__init__(canvas, parent)
+        self._export_canvas = canvas
+        self._save_action = next(
+            action for action in self.actions() if action.text() == "Save"
+        )
+
+    def set_export_enabled(self, *, enabled: bool) -> None:
+        """Set availability of the native Save button and its callback."""
+        self._save_action.setEnabled(enabled)
+
+    def save_figure(self, *_args: object) -> str | None:
+        """Ask where to export the current figure; a locked toolbar does not prompt."""
+        if not self._save_action.isEnabled():
+            return None  # Also guard Matplotlib's keyboard-save path.
+        canvas = self._export_canvas
+        formats = canvas.get_supported_filetypes_grouped()
+        default_format = canvas.get_default_filetype()
+        filters = {
+            f"{label} ({' '.join(f'*.{ext}' for ext in extensions)})": extensions
+            for label, extensions in sorted(formats.items())
+        }
+        selected = next(
+            label
+            for label, extensions in filters.items()
+            if default_format in extensions
+        )
+        directory = os.path.expanduser(rcParams["savefig.directory"])
+        # ADR-0070: a non-native modal blocks Remote takeover during Local export.
+        filename, _ = QFileDialog.getSaveFileName(
+            self,
+            "Choose a filename to save to",
+            os.path.join(directory, canvas.get_default_filename()),
+            ";;".join(filters),
+            selected,
+            options=QFileDialog.Option.DontUseNativeDialog,
+        )
+        if filename:
+            if directory:
+                rcParams["savefig.directory"] = os.path.dirname(filename)
+            try:
+                canvas.figure.savefig(filename)
+            except (OSError, RuntimeError, ValueError) as exc:
+                QMessageBox.critical(self, "Error saving file", str(exc))
+        return filename
 
 
 class PredictorCurveTabs(QTabWidget):
@@ -105,11 +158,11 @@ class PredictorCurveTabs(QTabWidget):
     @staticmethod
     def _make_canvas_tab(
         canvas: PredictorCurveCanvas,
-    ) -> tuple[QWidget, NavigationToolbar2QT]:
+    ) -> tuple[QWidget, _PredictorToolbar]:
         page = QWidget()
         layout = QVBoxLayout(page)
         layout.setContentsMargins(0, 0, 0, 0)
-        toolbar = NavigationToolbar2QT(canvas.canvas, page)
+        toolbar = _PredictorToolbar(canvas.canvas, page)
         layout.addWidget(toolbar)
         layout.addWidget(canvas, stretch=1)
         return page, toolbar
@@ -124,6 +177,11 @@ class PredictorCurveTabs(QTabWidget):
         """Enable/disable marker interaction on every canvas without locking tabs."""
         for canvas in self._all_canvases:
             canvas.set_interaction_enabled(enabled=enabled)
+
+    def set_export_enabled(self, *, enabled: bool) -> None:
+        """Allow or deny in-window image saves on all plots without locking navigation."""
+        for toolbar in self._all_toolbars:
+            toolbar.set_export_enabled(enabled=enabled)
 
     def set_marker(self, value: float) -> None:
         """Move the marker on every canvas to ``value`` (no recompute)."""

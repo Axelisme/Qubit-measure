@@ -42,6 +42,16 @@ Setup 工具只編排既有 GUI owners。`recipe_guide` 從 authoritative recipe
 
 模擬環境由啟動腳本安裝。用 `connect(launch="new", script=...)` 啟動新 GUI 時可指定腳本；attach 不重跑腳本，MCP 不提供連線後切換模擬環境的工具。見 [Measure MCP README〈Startup scripts〉](../../lib/zcu_tools/mcp/measure/README.md#startup-scripts)。
 
+### Measure 具名視窗
+
+**規則。** GUI 的 `DialogName` 同時定義 catalog 參數與 Qt 視窗身份。`view.open_dialog` 與 `view.dialog_screenshot` 均由 GUI 檢查 holder，見 [[0070]]。MCP 以 `rpc_call` 開窗。固定 `dialog_screenshot` 工具把 GUI 的 PNG 交付為 image content，文字只保留名稱與大小。
+
+**例子。** `view.open_dialog(name="predictor")` 開啟或聚焦同一視窗，Qt 確認可見才回成功。`dialog_screenshot(name="predictor")` 只取已開且可見的目標，不開窗或改焦點。
+
+**邊界。** 不擷取任意 Qt 視窗、modal prompt 或桌面，不接受截圖輸出路徑。無掛載的程序拒絕兩個操作。具體參數、回覆與錯誤見 [Measure RPC](../../lib/zcu_tools/gui/app/measure/remote/README.md#named-dialogs)。
+
+**依據。** 使用者問為何兩種 dialog 的行為會與其他視窗不同，並覆核全部具名視窗與 Predictor 唯讀的方案：「第一項可以」。見[討論紀錄](../discussions/2026-12-03-measure-named-dialogs.md)。
+
 ### Device setup
 
 RPC `device.setup(name, cfg)` 只收完整 Info constructor cfg，不合併 cached 舊值。RPC 以既有 Info 的 model class 驗 required、extra、validator 和 limits；connected admission 由 DeviceService 擁有。YOKO mode 必填，value_unit 可省略，由 Info 依 mode 產生並保存，顯式矛盾拒絕。RPC 保非同步 operation handle。Raw caller 明確讀 snapshot、改完整 cfg、setup、wait，再讀 snapshot，不新增 `device.set_value` RPC。
