@@ -80,7 +80,7 @@ class TwotoneCfg(ConfigBase):
         FieldMeta(
             label="Qubit probe frequency",
             unit="MHz",
-            description="Fill in the probe RF endpoints (MHz) around the known qubit transition if the linewidth is missing, allowing for the expected flux shift.",
+            description="Fill in the confirmed probe RF endpoints (MHz) if blank, using the qubit transition as a reference with room for the expected flux shift and finding the transition frequency first if unknown.",
         ),
     ]
     reps: Annotated[

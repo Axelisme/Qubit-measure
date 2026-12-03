@@ -99,7 +99,7 @@ class PreFreqCfg(ConfigBase):
         FieldMeta(
             label="Preparation RF frequency",
             unit="MHz",
-            description="Fill in the preparation pulse RF endpoints (MHz) around the known qubit transition if the linewidth is missing.",
+            description="Fill in the confirmed preparation pulse RF endpoints (MHz) if blank, using the qubit transition as the center and finding that frequency first if unknown.",
         ),
     ]
     reps: Annotated[

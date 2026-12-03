@@ -77,7 +77,7 @@ Measure `tab.get_cfg` 回 Form authored input、ordinary leaf values 與 directe
 
 Agent 透過 `rpc_call` 呼叫 catalog 上的 `tab.run_recipe_command`，傳 logical path 與欄位列出的 command 名稱。例如 `to_inline` 複製固定的 Library 來源。路徑與輸入契約見 [Measure MCP README〈Tab cfg 協定〉](../../lib/zcu_tools/mcp/measure/README.md#tab-cfg-協定)。
 
-[[0079]] 的 indexed editing 與逐元素 recipe 設計已採用，實作尚待完成。Describe 列出 list index 與元素 name，不增加名稱 path grammar。Owner 在單次 readonly 呼叫提供完整元素觀察，MCP 不以 N 次讀取拼接。Recipe 使用 participants 與 name-keyed overrides，由 owner 在 Run 前解析位置；逐葉保留 explicit／default／derived，actual、estimates 與 writeback candidates 以同次元素 name 標示。既有 Run facts capture 與 writeback owner 邊界不變。
+Logical path 使用欄位名字串與原始清單整數索引，不以元素名稱定位。`tab.read_elements` 由 owner 一次唯讀回傳全部元素及其原始索引與名稱，MCP 不逐項讀取再拼接。`tab.edit_recipe_fields` 可批次寫入這些 logical 路徑。Canonical Form command 的整數索引，以及尚未完整交付的跨 recipe 逐元素來源追蹤與結果投影，仍以 [[0079]] 為目標契約。既有 Run facts capture 與 writeback owner 邊界不變。
 
 Edit 以 model-field paths 原子寫入目前 input。`tab.refresh_sources(aliases=...)` 重新 capture，保留全部 authored input 與 explicit selections，包括 expression 原稿和既有 direct 值。`tab.reset_cfg(aliases=...)` 重新 capture 並重算 defaults。兩者的單次 aliases 都不改全域列或保存為來源覆寫。Run 只接受畫面上目前有效的 Form result，在 focus 或 operation 效果前拒絕非空 aliases。直接 RPC 只轉送一次，不隱藏 refresh 或 retry。Recipe 在建立或重用 tab 後都先 Reset，再設定參數與 Run，只有 Reset 收單次 aliases。Fixed sources、source provenance 與 acceptance 見 [[0065]]。Holder、authentication、domain busy 與硬體 guards 分別檢查，不以 cfg 版本授權。
 
