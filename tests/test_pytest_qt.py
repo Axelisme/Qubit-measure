@@ -186,6 +186,83 @@ def test_broken_after_qapp():
     )
 
 
+def test_matplotlib_callback_policy_lasts_until_outer_pytest_returns(
+    pytester: pytest.Pytester,
+) -> None:
+    """Run pytest.main in a fresh process so we can observe outer-session cleanup."""
+    pytester.makepyfile(
+        callback_example="""
+import pytest
+
+
+def process_failure(registry):
+    calls = []
+
+    def fail():
+        calls.append("event")
+        raise ValueError("synthetic registry failure")
+
+    registry.connect("event", fail)
+    registry.process("event")
+    assert calls == ["event"]
+
+
+def expect_callback_failure(registry):
+    with pytest.raises(ValueError, match="synthetic registry failure"):
+        process_failure(registry)
+""",
+        test_inner="""
+from matplotlib.cbook import CallbackRegistry
+
+from callback_example import expect_callback_failure
+
+
+def test_nested_session(qapp):
+    expect_callback_failure(CallbackRegistry())
+""",
+        test_outer="""
+import pytest
+from matplotlib.cbook import CallbackRegistry
+
+from callback_example import expect_callback_failure, process_failure
+
+
+collection_registry = CallbackRegistry()
+
+
+def test_explicit_handler(qapp):
+    errors = []
+    process_failure(CallbackRegistry(errors.append))
+    process_failure(CallbackRegistry(exception_handler=errors.append))
+    assert [str(error) for error in errors] == ["synthetic registry failure"] * 2
+
+
+def test_outer_session(qapp, pytestconfig):
+    expect_callback_failure(collection_registry)
+    assert pytest.main(["-c", str(pytestconfig.inipath), "-q", "test_inner.py"]) == 0
+    expect_callback_failure(CallbackRegistry())
+""",
+    )
+    runner = pytester.makepyfile(
+        f"""
+import pytest
+from matplotlib.cbook import CallbackRegistry
+from PyQt6.QtWidgets import QApplication
+
+from callback_example import process_failure
+
+
+assert pytest.main(["-c", {str(_REPO / "pyproject.toml")!r}, "-q", "test_outer.py"]) == 0
+assert QApplication.instance() is not None
+process_failure(CallbackRegistry())
+"""
+    )
+
+    result = pytester.runpython(runner)
+    assert result.ret == pytest.ExitCode.OK
+    result.assert_outcomes(passed=2)
+
+
 @pytest.mark.parametrize("replace", [False, True], ids=["destroyed", "replaced"])
 def test_qapplication_identity_violation_fails_at_teardown(
     pytester: pytest.Pytester, replace: bool

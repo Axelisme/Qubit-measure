@@ -1,6 +1,6 @@
 # `tests/` — test suite
 
-**Last updated:** 2026-11-27，測試進程的 QApplication 所有權
+**Last updated:** 2026-12-03，pytest 中的 Matplotlib callback 例外
 
 **讀者：** framework-dev、agent。查閱測試的 owner、fixture、執行方式與搬遷驗收契約。
 
@@ -68,6 +68,12 @@ Root session fixture 將 `tempfile.tempdir` 指向 `tmp_path_factory` 建立的�
 測試 plugin 一載入就覆寫 `QT_QPA_PLATFORM=offscreen` 和 `QT_QPA_PLATFORMTHEME=generic`，不提供 opt-out。pytest-qt 的例外捕獲預設開啟。Qt slot 或虛擬方法拋出未處理例外時，pytest-qt 以 traceback 回報測試失敗。
 
 使用者於 2026-11-27 選擇所有權與例外捕獲方案：「好，我采用你的建议」。同日確認守衛行為、外部 app 接管與強制 headless：「都采用建议。」調查、比較與裁決見[測試進程的 QApplication 所有權與 Qt 進程守衛](../docs/discussions/2026-11-27-qt-app-owner.md)。
+
+### pytest 中的 Matplotlib callback
+
+在 pytest 收集前，[Matplotlib 測試 plugin](_matplotlib_callbacks.py) 將新建 `CallbackRegistry` 省略的例外處理器設為 `None`。Callback 拋出的例外會帶著原 traceback 傳出，不再取決於進程是否已有 `QApplication`。明定的處理器照常執行，一般 stderr 輸出不會讓測試失敗。
+
+巢狀 pytest 沿用外層設定。外層 pytest 結束後，新建的 registry 恢復 Matplotlib 預設行為。這項設定不改動已建好的 registry，也不改動產品執行期或 pytest-qt 的例外捕獲。
 
 ## UI 驗證
 

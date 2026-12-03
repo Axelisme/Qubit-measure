@@ -235,8 +235,8 @@ testpaths = ["tests"]
 # simulation package changed.
 # Register --failure-log before conftest discovery so an existing log path
 # cannot be mistaken for a collection path on xdist worker restart.
-# Load the Qt environment plugin before any conftest can create an application.
-addopts = "--import-mode=importlib --strict-markers --strict-config -p no:randomly -p tests._failure_log -p tests._qt_process -m 'not slow and not sim'"
+# Load the Qt and Matplotlib test policies before any conftest can create apps or registries.
+addopts = "--import-mode=importlib --strict-markers --strict-config -p no:randomly -p tests._failure_log -p tests._qt_process -p tests._matplotlib_callbacks -m 'not slow and not sim'"
 required_plugins = ["pytest-qt"]
 qt_api = "pyqt6"
 filterwarnings = [
