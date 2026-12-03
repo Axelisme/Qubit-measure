@@ -1,6 +1,6 @@
 # `zcu_tools/mcp/measure/`
 
-**Last updated:** 2026-12-03，表單診斷來源
+**Last updated:** 2026-12-03，具名視窗
 
 **讀者：** agent、framework-dev。查閱量測 MCP 的啟動、表單、operation 與寫回契約。
 
@@ -33,7 +33,7 @@ creates its entry, first point and tab without a separate entry CLI or setup RPC
 
 ## 固定工具與 RPC
 
-`mcp_servers/measure.py` 把使用者的 `RecipeDeclaration` 清單注入 session 與 `assembly.py`。`@recipe(name, description)` 從 async 函式的 inputs model 產生 MCP JSON schema；工具表拒絕不一致的注入及重名。Framework 不反向 import 使用者 recipes，也不從 GUI catalog 產生 tools。共用工具為 `connect`、`status`、`wait`、`cancel`、`rpc_list`、`rpc_describe`、`rpc_call`、`tab_analyze`、`tab_interact`、`tab_close`、`answer` 與 `apply_writeback`，以及 `device_setup`、`recipe_guide`。
+`mcp_servers/measure.py` 把使用者的 `RecipeDeclaration` 清單注入 session 與 `assembly.py`。`@recipe(name, description)` 從 async 函式的 inputs model 產生 MCP JSON schema；工具表拒絕不一致的注入及重名。Framework 不反向 import 使用者 recipes，也不從 GUI catalog 產生 tools。共用工具為 `connect`、`status`、`wait`、`cancel`、`rpc_list`、`rpc_describe`、`rpc_call`、`tab_analyze`、`tab_interact`、`tab_close`、`answer` 與 `apply_writeback`，以及 `device_setup`、`recipe_guide`、`dialog_screenshot`。
 
 Server instructions 保留入口索引與共用 execution 生命週期，recipe description 只寫該 recipe 的用途。
 Tool description 與 schema 說明參數、回覆與錯誤，第一句寫用途與搜尋關鍵字。
@@ -41,6 +41,14 @@ Tool description 與 schema 說明參數、回覆與錯誤，第一句寫用途�
 硬預算與檢查命令見 [Measure MCP text budget](../../../../tools/README.md#measure-mcp-text-budget)。
 操作程序與判斷放在 `run-measure-gui` skill，量測策略放在 `measure-task` skill，
 檔案與協定契約放在本 README。Launch 授權硬規則仍在 instructions 或 `connect` description 留一句。
+
+## 具名視窗
+
+先用 `rpc_describe(method="view.open_dialog")` 查詢 GUI 支援的名稱。
+例如 `rpc_call(method="view.open_dialog", params={"name":"predictor"})` 開啟或聚焦 Predictor，看到 `{name}` 表示 GUI 已顯示該視窗。
+`dialog_screenshot(name="predictor")` 回同一視窗當下的 PNG。前提是視窗已開、可見且未最小化。取圖不開窗、不還原視窗或改焦點。
+回覆附一張 PNG，文字只含 `name` 和 PNG 的 `bytes`，不存檔或重複放入 base64。
+兩個操作都要求 holder。名稱錯誤、未掛載 Qt 或不可擷取時，依 [GUI RPC 契約](../../gui/app/measure/remote/README.md#named-dialogs) 回報，不重送。
 
 ## Point 檔案讀寫
 

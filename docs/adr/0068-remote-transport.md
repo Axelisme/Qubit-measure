@@ -38,9 +38,19 @@ Measure GUI 的 `RemoteMethodEntry` 同時宣告 method schema、agent exposure�
 
 Agent 只用 logical 路徑操作 tab cfg。`tab.read_recipe_field`、`tab.read_elements`、`tab.edit_recipe_fields`、`tab.select_recipe_option`、`tab.run_recipe_command` 與 `tab.check_recipe_ready` 列在 catalog；`tab.read_elements` 的目標與回傳 row 都用 logical 路徑。Canonical 路徑的 `tab.describe_cfg`、`tab.edit_cfg`、`tab.run_cfg_command` 是 internal，GUI 內部照常 dispatch，不列入 catalog，`rpc_call` 不接受。`tab.get_cfg` 保留公開，是唯一回 canonical 路徑的方法，用來讀完整 input、values、errors 與 diagnostics。2026-11-19，使用者在「agent 只看 logical 路徑」與保留兩套路徑的方案之間選前者：「我傾向X2，這樣行為才一致。」推導見 [logical cfg 路徑與 recipe overrides](../discussions/2026-11-20-logical-cfg-paths-and-overrides.md)。
 
-Setup 工具只編排既有 GUI owners。`recipe_guide` 從 authoritative recipe registry 的 adapter mapping 讀 native guide。這些流程不改 GUI method policy，也不授權 raw RPC 隱藏讀取。
+Setup 工具只編排既有 GUI owners。呼叫 [`recipe_guide(adapter)`](../../lib/zcu_tools/mcp/measure/README.md#setup-工具) 時須明填 adapter 名；工具透過 GUI `adapter.guide` 取得指南，回傳 adapter 名與 `guide: {markdown, resource_dir}`，不從 recipe registry 推測對應的 adapter。這些流程不改 GUI method policy，也不授權 raw RPC 隱藏讀取。
 
 模擬環境由啟動腳本安裝。用 `connect(launch="new", script=...)` 啟動新 GUI 時可指定腳本；attach 不重跑腳本，MCP 不提供連線後切換模擬環境的工具。見 [Measure MCP README〈Startup scripts〉](../../lib/zcu_tools/mcp/measure/README.md#startup-scripts)。
+
+### Measure 具名視窗
+
+**規則。** GUI 的 `DialogName` 同時定義 catalog 參數與 Qt 視窗身份。`view.open_dialog` 與 `view.dialog_screenshot` 均由 GUI 檢查 holder，見 [[0070]]。MCP 以 `rpc_call` 開窗。固定 `dialog_screenshot` 工具把 GUI 的 PNG 交付為 image content，文字只保留名稱與大小。
+
+**例子。** `view.open_dialog(name="predictor")` 開啟或聚焦同一視窗，Qt 確認可見才回成功。`dialog_screenshot(name="predictor")` 只取已開且可見的目標，不開窗或改焦點。
+
+**邊界。** 不擷取任意 Qt 視窗、modal prompt 或桌面，不接受截圖輸出路徑。無掛載的程序拒絕兩個操作。具體參數、回覆與錯誤見 [Measure RPC](../../lib/zcu_tools/gui/app/measure/remote/README.md#named-dialogs)。
+
+**依據。** 2026-12-03，使用者問為何兩種 dialog 的行為會與其他視窗不同，並覆核全部具名視窗與 Predictor 唯讀的方案：「第一項可以」。見[討論紀錄](../discussions/2026-12-03-measure-named-dialogs.md)。
 
 ### Device setup
 

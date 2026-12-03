@@ -53,7 +53,7 @@ class _DestroyedDialog:
         self.finished = _Signal()
         self.destroyed = _Signal()
 
-    def raise_(self) -> None:
+    def isMinimized(self) -> bool:
         raise RuntimeError("wrapped C/C++ object has been deleted")
 
 

@@ -1,6 +1,6 @@
 # gui/session/ — 量測 session core
 
-**Last updated:** 2026-12-02，arb 公式資產與 FAST-DRAG 設計目錄
+**Last updated:** 2026-12-04，Predictor 編輯狀態
 
 **讀者：** framework-dev。Session 層的資源綁定、operation 與共用對話框分工。
 
@@ -125,7 +125,7 @@ session/
     ├── entry_dialog.py — EntryDialog 由上到下為 Result entry、Working points 清單與 New working point；拉高視窗只增加清單高度。New entry／Open 與 point Switch／Create 都交既有 owner。Working points 清單包含 Global，選取它回到 global 文件組。Create 提交 Label、Mode、Clone from 與 Description。Mode 預設 inherit，繼承 global 三檔；empty 只建最小有效 parameters；clone 必須帶來源，其他模式禁止帶來源。Track device 只用 cached value＋unit 建議可修改的 Label，不讀硬體、不綁裝置。Reopen 使用 cached queries，不切 binding、不連硬體
     ├── device_dialog.py  — 設備管理；吃 `DeviceControlPort` + 獨立 parameter provider，eval mode apply-time resolve 不污染 device facet；專屬 panel 由 device adapter 建立並按需保留；host 可切 `set_read_only(read_only=True)` 進 inspection mode：Add/Drop/Apply/Reconnect/Stop 與 panel edit controls 禁用，Refresh、selection、poll、Close 保持可用；dialog-scoped + selection-scoped QTimer（1s）對當前選取 device 呼 `try_poll_device_info`，結果經 DEVICE_CHANGED 流回並保留目前選取；timer 僅可見+有選取時跑，hide/close/無選取即停（不常駐、不全 device 輪詢）
     ├── predictor_dialog.py — Detached energy/frame trials and local Calibrate. Calibration adds the shared result's Phi0 correction to the current offset and displays actual MHz/clamped. Save as writes v2; other edits never write the source or a component.
-    ├── predictor_parameters.py — PredictorParameterEditor：持有 model／nullable 參數控件、已知欄位與 live lock，以及顯式 file 預填。完整替換以同步 callback 通知 dialog，保留立即刷新與 cache 保存次序及例外傳遞。
+    ├── predictor_parameters.py — PredictorParameterEditor：持有 model／nullable 參數控件、已知欄位與宿主傳入的編輯狀態，以及顯式 file 預填。完整替換以同步 callback 通知 dialog，保留立即刷新與 cache 保存次序及例外傳遞。
     ├── predictor_flux.py — PredictorFluxEditor：檔案決定儀器列、signed periods 與各台單位，操作者編輯 offset／native 值並單選橫軸。缺 cache 的值留白，查詢時指名拒絕。
     ├── predictor_curves.py — PredictorCurveTabs：持有三張 canvas、toolbars、matrix capability 與跨圖 marker／highlight／xlim。CurveCoordinates 明示 frame、橫軸與固定儀器值；以公開 Service requests 查詢，不保留物理模型。
     ├── predictor_canvas.py — PredictorCurveCanvas：f_ij 曲線 over device value（雙 x 軸 flux/value）+ 可拖動 flux 垂線（方案 B：marker 不折、出窗平移）；支援多條 transition 同時 highlight；host 可關閉 marker interaction 讓 live view 只由外部 value 驅動；主線程同步繪圖不需 marshal
@@ -251,4 +251,4 @@ Qt-free 的 `PredictorTrial` 保存 model、能量草稿、可選 flux frame、o
 PredictorService 透過 ContextControlPort 取得 ResultEntry 擁有的 predictors_path。list_files 列出當前 entry 的 predictors/*.json 檔名，load_file 只接受含 .json 的單一檔名，拒絕絕對路徑與路徑片段。resources.predictor_file 擁有 JSON 格式與驗證。未開 entry 時清單為空，load_file 拒絕；開 entry 後不必選工作點就能載入。格式與檔案錯誤向 caller 傳遞，不以預設參數代替。
 Dialog 選檔後按 Load 才預填本地 energy/frame trial。每台儀器的值由 device cache 帶入，缺值留白，操作者可改。預設橫軸為檔案第一台儀器，不讀 component。Refresh files 保留選取但不載入；沒有檔案時提示開 entry 或新增檔案。重開視窗不覆寫手動值。能量旁標 GHz，d 無因次；儀器值各用檔內單位，offset 用 Φ0。校準式預設空白。能量留空代表 None，非法文字顯示具名錯誤。查詢與 Calibrate 不寫元件、來源檔案或版本，只有 Save as 明確寫出指定 v2 檔。
 模型選單有 Fluxonium 與 SQUID transmon，各自顯示自己的能量欄位，flux 欄位共用。載入檔案會依其 model 選模型。Fluxonium 顯示頻率與 |n|、|phi| 曲線。Transmon 沒有矩陣元素能力，只顯示頻率曲線。
-Measure registry 啟用獨立 predictor.json user cache。`gui/session/predictor_cache.py` 擁有 PredictorSnapshot v2 與 codec，格式不變。Trial 的 snapshot／restore 保存及替換 model、nullable 能量、可選 flux frame、已知 native 值與所選軸；PredictorFile 匯出只含能量與 frame，來源未知。Dialog 只協調控件呈現、SingleFileCaretaker 與另存 I/O。Caretaker 在可解析編輯與關閉時保存，非法草稿不覆寫上次 cache。Standalone caller 用 enable_parameter_cache(cache_dir=...) 啟用隔離 cache，立即還原。舊版或無效 cache 回空 trial 並顯示錯誤，不遷移、不讀寫 component DocumentStore。
+Measure registry 啟用獨立 predictor.json user cache。`gui/session/predictor_cache.py` 擁有 PredictorSnapshot v2 與 codec，格式不變。Trial 的 snapshot／restore 保存及替換 model、nullable 能量、可選 flux frame、已知 native 值與所選軸；PredictorFile 匯出只含能量與 frame，來源未知。Dialog 只協調控件呈現、SingleFileCaretaker 與另存 I/O。Caretaker 在可寫且草稿可解析時保存。唯讀時關窗不寫 cache，非法草稿不覆寫上次 cache。Standalone caller 用 enable_parameter_cache(cache_dir=...) 啟用隔離 cache，立即還原。舊版或無效 cache 回空 trial 並顯示錯誤，不遷移、不讀寫 component DocumentStore。

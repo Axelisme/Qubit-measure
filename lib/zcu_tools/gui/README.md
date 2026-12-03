@@ -1,6 +1,6 @@
 # `zcu_tools.gui` — GUI framework cheat-sheet
 
-**Last updated:** 2026-11-20
+**Last updated:** 2026-12-04，具名視窗控制權
 
 **讀者：** framework-dev。共用 GUI 層、app 邊界與生命週期速查。
 
@@ -59,9 +59,10 @@ write controls and pushes availability into existing and new tabs/views. Domain
 busy/valid gates and pure viewing remain separate. Local modal dialogs refuse
 owner acquisition with `local_busy` and "Local 使用中" on the Qt owner turn.
 Choosers use non-native presentation so Qt can detect them. Dialogs do not
-subscribe to authority or recheck holder after choices. Measure Entry, Inspect,
-Device and ARB windows receive read-only state on open and on control transfers.
-Local restores editing without overriding busy/valid gates.
+subscribe to authority or recheck holder after choices. Measure Entry, SoC,
+Inspect, Devices, ARB Waveforms and Predictor receive read-only state on open
+and on control transfers. Local restores editing without overriding busy/valid
+gates. See [Measure Qt views](app/measure/ui/README.md) for Predictor's viewing and edit controls.
 Only Measure experiment, embedded workflow and device Stop reclaim
 locked Local before requesting cancellation. Main windows dispose their own
 watch on final teardown; domain sessions and background drains retain their
