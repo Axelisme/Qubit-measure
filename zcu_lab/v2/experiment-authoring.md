@@ -202,7 +202,7 @@ Live artists 與多面板格式依 [v2 README](README.md#即時圖工具)。
 
 ## 目錄佈局
 
-Leaf 位置與附件見 [套件 README](README.md)。量測核心與 GUI 分離，import 邊界依 [風格指南](experiment-style.md#4-自查)。
+Leaf 位置與附件見 [套件 README](README.md)。量測核心與 GUI 分離，import 邊界依 [風格指南](experiment-style.md#5-自查)。
 跨實驗 singleshot 數值 helpers 放 `support/singleshot/`，reset fit 與 JPA optimizer 留在各自 leaf。
 通用 runtime 與量化工具放框架。儀器角色 helper 位於 `support/device.py`，見 [device 操作](README.md#實驗角色與-device-操作)。
 
@@ -470,7 +470,7 @@ Reference 回報 error per Clifford=(1-p_reference)/2；有 interleaved arm 時�
 
 ## 寫新 Experiment 時的檢查清單
 
-1. 已依 [風格指南自查](experiment-style.md#4-自查) 核對 core 的局部性、import、description、掃描與檢查授權。
+1. 已依 [風格指南自查](experiment-style.md#5-自查) 核對 core 的局部性、import、description、掃描與檢查授權。
 2. Cfg 名稱、順序與 module 型別符合 [cfg 契約](#cfg-名稱順序與取數欄位)，版本與表單符合 [cfg 組合](#v2-cfg-組合慣例)。
 3. Experiment[Result, Cfg] 的 Result dataclass 只含資料，RunRecord 持有 cfg 與歷史 metadata。
 4. 需要 typed 持久化時宣告 class-level AXES_SPEC，single／grouped 共用入口，tag 使用有層次的 on-disk 名字。
