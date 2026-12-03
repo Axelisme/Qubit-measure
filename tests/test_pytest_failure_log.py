@@ -1,12 +1,12 @@
 """Exercise opt-in failure logging through real pytest sessions."""
 
 import json
-import os
-import shutil
 from datetime import datetime
 from pathlib import Path
 
 import pytest
+
+from tests._pytest_checkout import install_pytest_checkout
 
 pytest_plugins = ["pytester"]
 
@@ -14,21 +14,7 @@ pytest_plugins = ["pytester"]
 @pytest.fixture
 def checkout(pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Install the real conftest in a synthetic checkout with mixed outcomes."""
-    repo = Path(__file__).resolve().parents[1]
-    tests = pytester.path / "tests"
-    tests.mkdir()
-    for name in (
-        "__init__.py",
-        "conftest.py",
-        "_cache_environment.py",
-        "_failure_log.py",
-        "_qt_process.py",
-        "_temp_directory_guard.py",
-    ):
-        shutil.copyfile(repo / "tests" / name, tests / name)
-    shutil.copyfile(repo / "pyproject.toml", pytester.path / "pyproject.toml")
-    monkeypatch.setenv("PYTHONPATH", os.pathsep.join((str(repo), str(repo / "lib"))))
-    monkeypatch.delenv("PYTEST_ADDOPTS", raising=False)
+    tests = install_pytest_checkout(pytester.path, monkeypatch)
     (tests / "test_outcomes.py").write_text(
         """
 import pytest

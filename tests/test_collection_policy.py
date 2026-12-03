@@ -5,6 +5,8 @@ from pathlib import Path
 
 import pytest
 
+from tests._pytest_checkout import install_pytest_checkout
+
 pytest_plugins = ["pytester"]
 
 
@@ -12,18 +14,8 @@ pytest_plugins = ["pytester"]
 def checkout(pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Load the suite's real hooks in a small checkout with sibling subtrees."""
     repo = Path(__file__).resolve().parents[1]
-    # Give copied conftests unique importlib names, rather than reusing the
-    # outer session's tests.conftest module and its original __file__ path.
-    (pytester.path / "__init__.py").write_text("", encoding="utf-8")
-    tests = pytester.path / "tests"
-    tests.mkdir()
+    tests = install_pytest_checkout(pytester.path, monkeypatch)
     for name in (
-        "__init__.py",
-        "conftest.py",
-        "_cache_environment.py",
-        "_failure_log.py",
-        "_qt_process.py",
-        "_temp_directory_guard.py",
         "simulate/__init__.py",
         "simulate/conftest.py",
         "simulate/evolution/contract/accuracy.py",
@@ -32,8 +24,6 @@ def checkout(pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch) -> Path
         target = tests / name
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(repo / "tests" / name, target)
-    shutil.copyfile(repo / "pyproject.toml", pytester.path / "pyproject.toml")
-    monkeypatch.delenv("PYTEST_ADDOPTS", raising=False)
     for subtree in (tests, tests / "simulate", tests / "simulators/ftf/physics"):
         (subtree / "test_example.py").write_text(
             "def test_example():\n    pass\n", encoding="utf-8"

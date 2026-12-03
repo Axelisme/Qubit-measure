@@ -418,7 +418,8 @@ Store 效率以工作量測試保護，不斷言實測秒數。使用 synthetic 
 
 [BLAS 啟動設定](_blas_environment.py) 在 xdist worker 中將尚未設定的
 `OMP_NUM_THREADS`、`OPENBLAS_NUM_THREADS` 和 `MKL_NUM_THREADS` 預設為 `"1"`，避免 worker 與 BLAS 執行緒搶用 CPU。
-Matplotlib 測試 plugin 和 `tests/conftest.py` 都在載入 NumPy 前套用同一設定。
+Matplotlib 測試 plugin 在載入 Matplotlib（會匯入 NumPy）前套用設定。
+未載入該 plugin 時，`tests/conftest.py` 也會套用設定。
 呼叫端提供的值優先，serial 跑法不設定這些變數。
 Qt GUI 子套件可選 `tests/gui tests/gui/app/fluxdep tests/gui/app/dispersive`。
 
@@ -429,7 +430,7 @@ Qt GUI 子套件可選 `tests/gui tests/gui/app/fluxdep tests/gui/app/dispersive
 
 ### Numba cache 重用與冷跑
 
-Root `tests/conftest.py` 在載入第三方套件與產品模組前，把 `NUMBA_CACHE_DIR` 設為
+Root `tests/conftest.py` 在子目錄 conftest 與測試載入 Numba 前，把 `NUMBA_CACHE_DIR` 設為
 `<worktree>/.pytest-tmp-numba-cache`。同一 worktree 的 xdist workers 與後續 pytest
 呼叫共用這個持久目錄，process 結束與 pytest basetemp 清理都不會刪它。
 它在既有 `.pytest-tmp*` ignore 規則內，不 commit `.nbc`／`.nbi`。
@@ -454,12 +455,11 @@ rm -rf -- <worktree>/.pytest-tmp-numba-cache
 
 ### GUI cache 隔離
 
-`tests/conftest.py` 在第三方套件、子目錄 conftest 與產品模組 import 前設定
+`tests/conftest.py` 在子目錄 conftest 與測試讀取 GUI cache 根目錄前設定
 `ZCU_TOOLS_CACHE_DIR`，指向 worktree 內獨立的暫存目錄。
-建立與退出清理由可在第三方 import 前載入的 `tests/_cache_environment.py` 負責。
 GUI persistence 與 session discovery 在 Linux、Windows 和 macOS 都使用這個根目錄。
 每個 xdist worker 各自建立目錄，不使用會被 pytest 清掉的 basetemp。
-這些目錄保留到 process 結束，再由 `atexit` 清理。
+`tests/_cache_environment.py` 建立這些目錄，並用 `atexit` 在 process 結束時清理。
 巢狀 `pytest.main()` session 的 teardown 不還原 `ZCU_TOOLS_CACHE_DIR`，後續 cleanup 仍使用隔離目錄。
 
 ### Background work — 測試 teardown 必要模式
