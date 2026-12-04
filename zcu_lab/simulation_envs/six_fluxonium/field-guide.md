@@ -336,6 +336,7 @@ Readout uses DC energy levels and dressed cavity shifts. After each projection,
 the qubit evolves from the projected DC state without cavity-field carryover
 or readout-induced Stark shifts. ADC jumps during herald readout affect IQ but
 do not feed back into later evolution.
+Weak dispersive coupling and Markov baths remain assumptions.
 
 Basis truncation and solver tolerances have different roles. A tighter solver
 tolerance does not establish basis convergence. Check convergence again after
