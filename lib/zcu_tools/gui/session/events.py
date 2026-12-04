@@ -134,12 +134,11 @@ class MlChangedPayload(SessionPayload):
 
 @dataclass(frozen=True)
 class SocChangedPayload(SessionPayload):
-    """Payload for SOC_CHANGED: soc/soccfg connection changed."""
+    """Installed SoC and QICK configuration, both None after uninstall."""
 
     EVENT: ClassVar[SessionEvent] = SessionEvent.SOC_CHANGED
     soc: SocHandle | None
     soccfg: SocCfgHandle | None
-    is_mock: bool = False
 
 
 @dataclass(frozen=True)
@@ -191,11 +190,10 @@ class GateChangedPayload(SessionPayload):
 
 @dataclass(frozen=True)
 class ConnectionFinishedPayload(SessionPayload):
-    """In-process terminal outcome for an asynchronous SoC connection."""
+    """Async SoC connection outcome; error_message is set on failure."""
 
     EVENT: ClassVar[SessionEvent] = SessionEvent.CONNECTION_FINISHED
     success: bool
-    is_mock: bool
     error_message: str | None = None
 
 

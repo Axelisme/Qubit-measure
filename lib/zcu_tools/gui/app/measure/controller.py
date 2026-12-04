@@ -759,7 +759,6 @@ class Controller:
 
         return project_soc_info(
             self._soc_svc.get_soccfg(),
-            is_mock=self._soc_svc.is_mock_soc(),
             endpoint=self._soc_svc.connected_endpoint(),
             include_cfg=include_cfg,
         )
@@ -1225,9 +1224,10 @@ class Controller:
         """Connect the SoC synchronously (blocks until connected + side effects
         applied). The wire ``soc.connect`` path uses this so the handler can return
         the SoC summary directly; the GUI's connect button keeps using the async
-        start_connect + completion facts. Both share SoCConnectionService._apply_connection,
-        so the post-connect side effects (State write, soc version bump,
-        SocChangedPayload → FLUX-AWARE-MOCK provisioning) are identical."""
+        start_connect + completion facts. Both install the new board, bump the
+        SoC version and publish SocChangedPayload before reporting success.
+        A failed connection leaves the currently installed board unchanged.
+        """
         self._soc_svc.connect_sync(req)
 
     # ------------------------------------------------------------------

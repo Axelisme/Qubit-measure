@@ -37,8 +37,9 @@ from __future__ import annotations
 # Arb asset writeback previews and receipts expose the arb_asset kind.
 # Primary analysis presentations include optional adapter-authored summary lines.
 # Holder-gated open and capture methods use the named dialog registry.
-WIRE_VERSION = 143
+# SoC connection and info replies report board data without a mock flag.
+WIRE_VERSION = 144
 
 # Bump for meaningful GUI code changes that need a reload signal.
 # Wire-contract changes bump both versions.
-GUI_VERSION = 176
+GUI_VERSION = 177

@@ -1,6 +1,6 @@
 # `gui.app.measure.remote`
 
-**Last updated:** 2026-12-03，具名視窗
+**Last updated:** 2026-12-04，SoC replies
 
 **讀者：** framework-dev。量測 GUI 的 RPC 方法、控制權與來源投影契約。
 
@@ -315,13 +315,23 @@ unchanged. Qt's deferred close turn avoids reentrancy, not socket delivery races
 
 ## Wire contract
 
-Wire version 143 adds [named dialog commands](#named-dialogs) and advances
-`GUI_VERSION` to 176. MCP imports `WIRE_VERSION` from
+Wire version 144 removes the simulation flag from the SoC replies and advances
+`GUI_VERSION` to 177. MCP imports `WIRE_VERSION` from
 [`wire_version.py`](wire_version.py) and rejects a GUI with a different wire version.
 
 - One connection has at most one in-flight RPC.
 - Request and response roots are JSON objects.
 - `value.read` reports unregistered keys as `invalid_params` with `reason="unregistered_source"` and `data.path`; other source failures keep their existing error categories.
+
+### SoC replies
+
+- `soc.connect(kind="remote", ip, port)` returns `{soc: {description}}` once the
+  board is installed. A failed connection keeps any previously installed board.
+- `soc.info(include_cfg=false)` returns `description`, `address` and `port`.
+  The description lists the board's generator and readout channels. `address`
+  and `port` are null when a caller installed the board directly. Pass
+  `include_cfg=true` to also receive the full QICK `cfg`. With no SoC installed,
+  the method returns `precondition_failed`.
 
 ## Fixed element paths
 

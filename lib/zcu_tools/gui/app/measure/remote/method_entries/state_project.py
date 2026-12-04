@@ -47,13 +47,10 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
             5.0,
             "Read the connected SoC's hardware summary (QICK soccfg): a compact "
             "human-readable 'description' table (per-channel generator/readout type, "
-            "converter port, sample rate, max pulse/buffer length), 'is_mock', "
-            "and the successful GUI connection's address/port (null for mock). "
-            "The structured 'cfg' (the full ~2 KB QICK config) is included only when "
-            "include_cfg=true (default false), so the common case pays nothing for it. "
-            "Requires a connected SoC. The SoC has no teardown "
-            "(Pyro4-backed): there is no disconnect / reconnect / health-check "
-            "tool (deferred, E3).",
+            "converter port, sample rate, max pulse/buffer length) and 'address'/'port' "
+            "from the last successful remote connection (null for a caller-installed board). "
+            "The structured 'cfg' (the full QICK config) is included only when "
+            "include_cfg=true (default false). Requires a connected SoC.",
             (
                 default_boolean(
                     "include_cfg", default=False, desc="Include the full ~2 KB QICK cfg"

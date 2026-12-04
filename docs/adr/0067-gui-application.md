@@ -76,7 +76,7 @@ State 的 owner loop 可用 Qt queued signal 或 headless queue，不要求 core
 
 **例子。** 腳本可用 `register_device` 將已建好的 driver 交給 GUI。Idle 的 MEMORY_ONLY row 可替換並保留 remember；live 同名、Run、同名 mutation 或 info／registry 失敗時，GUI 不接管，caller 仍須清理。單名稱與 address 規則見 [[0076]]。`user_connectable=False` 只擋 GUI 手動 Add，不擋已知的既有 row 透過 adapter 在原 address Reconnect，改名後也一樣。
 
-**邊界。** SoC 的 `is_mock` 由 SoC 自述，缺旗標時為 False；GUI 不以此選模擬模式。Caller 提供的 SoC 仍歸 caller，不假設有通用 close；service 自建連線在發布替換或卸載後釋放。正常關閉先 drain、再反序執行 script callbacks 一次、最後嘗試全部 GUI 管理的 drivers，不自動重試。關閉後的 device 狀態與錯誤處理見 [Session README](../../lib/zcu_tools/gui/session/README.md)、[[0064]]、[[0066]]。FakeDevice、YOKO、SGS 用專屬 panel，不改成 Form；未知 type 顯示空白頁，沒有 generic／read-only info panel 或預設 factory。`bias_source` 管 cached bias／unit 能力；連線不以模擬身份特判。`BaseDeviceAdapter` 宣告 driver_cls、panel_cls 與 `DeviceCapabilities`，並提供 `connect(address)`，panel 依 base 的 protocol。見 [Session 結構](../../lib/zcu_tools/gui/session/README.md#結構)。
+**邊界。** GUI 不查詢或投影 SoC 的模擬身份。Caller 提供的 SoC 仍歸 caller，不假設有通用 close；service 自建連線在發布替換或卸載後釋放。正常關閉先 drain、再反序執行 script callbacks 一次、最後嘗試全部 GUI 管理的 drivers，不自動重試。關閉後的 device 狀態與錯誤處理見 [Session README](../../lib/zcu_tools/gui/session/README.md)、[[0064]]、[[0066]]。FakeDevice、YOKO、SGS 用專屬 panel，不改成 Form；未知 type 顯示空白頁，沒有 generic／read-only info panel 或預設 factory。`bias_source` 管 cached bias／unit 能力；連線不以模擬身份特判。`BaseDeviceAdapter` 宣告 driver_cls、panel_cls 與 `DeviceCapabilities`，並提供 `connect(address)`，panel 依 base 的 protocol。見 [Session 結構](../../lib/zcu_tools/gui/session/README.md#結構)。
 
 **依據。** 2026-10-19，使用者要求：「我認為service層儘量與具體儀器類別解耦」「我認為應該參考core->adapter->service的設計，由一個歸屬於gui層的adapter來描述device」。同日對 adapter 和 panel 同檔、明確登錄及搬移現有面板答「可以」。原裁決未附入庫討論，見 Git `a1377ef12`。
 

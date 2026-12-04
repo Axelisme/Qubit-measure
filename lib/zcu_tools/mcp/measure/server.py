@@ -86,7 +86,8 @@ from zcu_tools.mcp.measure.tool_context import MeasureToolContext  # noqa: E402
 # v124: Async declarations, request-scoped answers, full owner evidence and scoped cancel.
 # v126: Queryable writeback receipts, complete cfg preflight and source-bound analysis recovery.
 # v127: PNG image delivery for named Measure windows.
-MCP_VERSION = 127
+# v128: SoC readiness does not query the board summary.
+MCP_VERSION = 128
 
 _SERVER_INSTRUCTIONS = """\
 Attach with connect and inspect connect.status before acting. Launch a GUI only

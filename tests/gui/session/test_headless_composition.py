@@ -207,7 +207,6 @@ def test_session_core_connects_and_cancels_on_owner_thread(  # noqa: PLR0915
     success_outcome = handles.poll(success_token)
     assert success_outcome is not None and success_outcome.status == "finished"
     assert session.soc_connection.has_soc()
-    assert session.soc_connection.is_mock_soc()
     assert state.session_env.soc is not None
     assert state.session_env.soccfg is not None
     assert state.version.get("soc") == 1

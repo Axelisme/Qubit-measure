@@ -62,7 +62,8 @@ def status(ctx: MeasureToolContext, arguments: dict[str, Any]) -> dict[str, Any]
     With no execution argument, files mirrors entry.info: ordered parameters,
     library and aliases records with absolute paths and installed SHA-256
     revisions. Missing aliases uses null; no selected point returns []. This
-    query does not read point files or implicitly refresh them.
+    query does not read point files or implicitly refresh them. ``soc.connected``
+    reports whether a board is installed, without reading its configuration.
     """
     detail = arguments.get("detail", "summary")
     if detail not in ("summary", "full"):
@@ -82,9 +83,6 @@ def status(ctx: MeasureToolContext, arguments: dict[str, Any]) -> dict[str, Any]
         else {"entry": None, "files": []}
     )
     entry = entry_info["entry"]
-    soc = {"connected": has_soc, "mock": False}
-    if has_soc:
-        soc["mock"] = bool(session.read_internal("soc.info", {})["is_mock"])
 
     tabs = [
         {
@@ -117,7 +115,7 @@ def status(ctx: MeasureToolContext, arguments: dict[str, Any]) -> dict[str, Any]
     return {
         "entry": entry,
         "files": entry_info["files"],
-        "soc": soc,
+        "soc": {"connected": has_soc},
         "context": {"active": session.read_internal("context.active", {})["label"]},
         "devices": [
             {**device, "connected": device["status"] == "connected"}
@@ -320,7 +318,7 @@ def build_operation_tools(ctx: MeasureToolContext) -> dict[str, dict[str, Any]]:
     return {
         "status": {
             "handler": partial(status, ctx),
-            "description": "Read execution progress/full evidence or global GUI status. Global status lists operations, active executions, terminal_count and 10 recent terminal recipes. ready.can_run is environment readiness, not Form validity: read tab.get_cfg before Run. files lists active document paths/revisions, not disk contents. No images or implicit refresh.",
+            "description": "Read execution progress/full evidence or global GUI status. Global status lists operations, active executions, terminal_count and 10 recent terminal recipes. soc.connected reports whether a board is installed. ready.can_run is environment readiness, not Form validity: read tab.get_cfg before Run. files lists active document paths/revisions, not disk contents. No images or implicit refresh.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
