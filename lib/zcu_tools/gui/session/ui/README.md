@@ -35,9 +35,9 @@ Modules New 固定 capture 與 Create 的 scope，不能從 point 取 alias 卻�
 
 ## Arb 波形預覽
 
-Dialog 把驗證成功的 preview series 交給本機預覽元件。Agg 依預覽區的實際寬、高排版，按裝置像素比產生 RGBA 像素與圖框座標，不傳回 Figure、Axes 或 canvas。Qt 用同一個圖框放置游標、換算滑鼠時間並插值 I/Q/Abs。游標拖曳和 paint 不呼叫 Agg。
+Dialog 在 waveform 變動時交既有 preview series 給本機 Agg renderer。Renderer 同步回傳獨立 RGBA 像素與圖框座標，不傳 Figure、Axes 或 canvas。Qt widget 等比顯示圖像，使用同一組比例放置游標、換算滑鼠時間並插值 I/Q/Abs。拖曳和 resize 不重畫 Agg。
 
-預覽元件合併連續尺寸變動，用最後一筆成功的預覽重畫，保留游標時間。這個計時器不驗證公式、不讀取資產、不改警示或 Save。改公式後，原公式 debounce 成功才換圖；公式錯誤保留上一筆預覽。Dialog 關閉時經 LifetimeScope 退休公式與尺寸計時器。重開只接收新的工作。
+例如改公式後，debounce 成功才換圖；公式錯誤保留上一張圖及游標。Dialog 結束前經 LifetimeScope 退休 timeout 並停 timer。同一個 dialog 重開時只接收新的 debounce 工作。
 
 規則只適用 Arb 本機預覽，不改資產、遠端 PNG 或其他 QtAgg 圖。使用者 2026-12-04 回覆「可以」。取捨見[討論紀錄](../../../../../docs/discussions/2026-12-04-arb-preview-detached-agg.md)，生命週期依 [ADR-0067](../../../../../docs/adr/0067-gui-application.md#gui-callback-lifetime)。
 

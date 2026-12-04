@@ -44,6 +44,7 @@ from zcu_tools.resources.waveform_assets import (
     render_formula_recipe,
 )
 
+from ._arb_preview_render import render_preview
 from ._arb_preview_widget import ArbPreviewWidget
 
 if TYPE_CHECKING:
@@ -456,17 +457,20 @@ class ArbWaveformDialog(QDialog):
             return
         normalized = recipe.normalize == "peak"
         series = prepare_preview_series(data, normalize=normalized)
+        frame = render_preview(title, series, normalized=normalized)
         if scope.closed:
             return
         self._valid_data = data
         self._render_error = None
         self._apply_feedback()
-        self._preview.set_preview(title, series, normalized=normalized)
+        self._preview.set_frame(frame, series)
 
     def _show_preview(self, title: str, data: ArbWaveformData) -> None:
         normalized = self._normalize_check.isChecked()
         series = prepare_preview_series(data, normalize=normalized)
-        self._preview.set_preview(title, series, normalized=normalized)
+        self._preview.set_frame(
+            render_preview(title, series, normalized=normalized), series
+        )
 
     # ------------------------------------------------------------------
     # Asset selection
@@ -499,7 +503,7 @@ class ArbWaveformDialog(QDialog):
         try:
             data = self._assets.load_data(data_key)
         except ArbWaveformError as exc:
-            self._preview.set_preview(str(exc))
+            self._preview.set_frame(render_preview(str(exc)))
             self._set_warning(str(exc))
             return
         self._current_data_key = data_key
@@ -539,7 +543,7 @@ class ArbWaveformDialog(QDialog):
         self._current_data_key = None
         self._data_key_edit.setText(self._next_data_key())
         self._set_segments(_DEFAULT_RECIPE)
-        self._preview.set_preview("Preview updates after a valid recipe")
+        self._preview.set_frame(render_preview("Preview updates after a valid recipe"))
         # _on_structure_changed clears _render_error before re-validating.
         self._on_structure_changed()
 
