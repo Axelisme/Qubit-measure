@@ -1,9 +1,9 @@
 """Pieces shared by the K-cycle readout-chain experiments of this family.
 
-One cycle is one shot (one rep). It starts after the thermalisation wait K,
-which is the program's relax_delay, and then plays eight blocks of
-(D(x), read, read): the experiment's operation D at the sweep point x, then
-two reads of the same pulse readout. Read 2k follows D_k and read 2k+1 follows
+One cycle is one shot (one rep). It plays eight blocks of (D(x), read, read):
+the experiment's operation D at the sweep point x, then two reads of the same
+pulse readout. The first cycle starts after 1.0 µs. Every cycle ends with the
+thermalisation wait K (relax_delay). Read 2k follows D_k and read 2k+1 follows
 a read; chain_cycle_sums groups its 65 numbers by this order. Each experiment
 writes this loop in its own run; every read is followed by delay_auto, so the
 second read starts after the first ADC window and the next D after the second.

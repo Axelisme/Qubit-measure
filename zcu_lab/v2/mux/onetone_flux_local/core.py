@@ -71,7 +71,7 @@ class OnetoneFluxLocalCfg(ConfigBase):
     participants selects unique original indices in acquisition/result row order.
     flux_unit is the driver's native A/V unit or native, with no conversion.
     settle waits in seconds after all DC writes. reps and rounds count averaging;
-    initial_delay and relax_delay are program delays in us.
+    relax_delay is the recovery wait after each repetition in us.
     """
 
     reset: Annotated[
@@ -135,9 +135,6 @@ class OnetoneFluxLocalCfg(ConfigBase):
             description="Enter the software averaging rounds.",
         ),
     ] = 1
-    initial_delay: Annotated[
-        float, FieldMeta(unit="µs", description="Delay before the first repetition.")
-    ] = 1.0
     relax_delay: Annotated[
         float,
         FieldMeta(unit="µs", decimals=3, description="Delay after each repetition."),
@@ -255,7 +252,8 @@ class OnetoneFluxLocalExp(Experiment[MuxFluxResult, OnetoneFluxLocalCfg]):
         mux_flux_spec(
             OnetoneFluxLocalCfg,
             tag="mux/onetone_flux_local",
-            cfg_schema_version="5.0",
+            # ADR-0069: Removing persisted initial_delay requires a new cfg major.
+            cfg_schema_version="6.0",
         )
     )
 
@@ -350,7 +348,6 @@ class OnetoneFluxLocalExp(Experiment[MuxFluxResult, OnetoneFluxLocalCfg]):
                         builder = TimelineBuilder(
                             context.soccfg,
                             reps=cfg.reps,
-                            initial_delay=cfg.initial_delay,
                             relax_delay=cfg.relax_delay,
                         )
                         if cfg.reset is not None:

@@ -24,9 +24,7 @@ class MuxAcquisition(Protocol):
     @property
     def rounds(self) -> int: ...
 
-    @property
-    def initial_delay(self) -> float: ...
-
+    # ADR-0069: The shared acquisition cfg only exposes the post-shot wait.
     @property
     def relax_delay(self) -> float: ...
 

@@ -74,7 +74,8 @@ def coherence_spec[T: ConfigBase](
         tag=tag,
         result_builder=build,
         result_validator=validate_coherence_result,
-        cfg_schema_version="3.0",
+        # ADR-0069: New major: mux echo and Ramsey cfgs dropped initial_delay.
+        cfg_schema_version="4.0",
         run_values=(
             RunValueSpec(
                 field_name="actual_detunes",

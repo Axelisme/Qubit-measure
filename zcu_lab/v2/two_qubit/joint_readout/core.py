@@ -145,14 +145,6 @@ class JointReadoutCfg(ConfigBase):
             description="Enter how many times to repeat the four-preparation acquisition.",
         ),
     ] = Field(default=1, gt=0)
-    initial_delay: Annotated[
-        float,
-        FieldMeta(
-            label="Initial wait",
-            unit="µs",
-            description="Enter the wait before the first shot of each round.",
-        ),
-    ] = 1.0
     relax_delay: Annotated[
         float,
         FieldMeta(
@@ -264,7 +256,8 @@ class JointReadoutExp(Experiment[JointReadoutResult, JointReadoutCfg]):
             ),
             result_type=JointReadoutResult,
             cfg_type=JointReadoutCfg,
-            cfg_schema_version="6.0",
+            # ADR-0069: Removing persisted initial_delay requires a new cfg major.
+            cfg_schema_version="7.0",
             tag="two_qubit/joint_readout",
             result_builder=restore_result,
         )
@@ -299,7 +292,6 @@ class JointReadoutExp(Experiment[JointReadoutResult, JointReadoutCfg]):
             builder = TimelineBuilder(
                 context.soccfg,
                 reps=config.reps,
-                initial_delay=config.initial_delay,
                 relax_delay=config.relax_delay,
             )
             builder.add_loop("prepared_qubit1", 2)  # 0 = g, 1 = e (outer)

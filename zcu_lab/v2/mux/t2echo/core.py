@@ -118,7 +118,7 @@ class MuxT2EchoCfg(ConfigBase):
     distinct from readout for selected tones only.
     delay is a finite nonnegative total wait in us, split into two native half
     waits. Each tone's detune ramps its final x90 phase. reps/rounds are positive;
-    initial_delay/relax_delay are finite nonnegative us shared by all tones.
+    relax_delay is finite and nonnegative in us and shared by all tones.
     """
 
     reset: Annotated[
@@ -170,14 +170,6 @@ class MuxT2EchoCfg(ConfigBase):
             description="Stop when every active tone reaches this trace SNR; None disables.",
         ),
     ] = Field(default=None, gt=0)
-    initial_delay: Annotated[
-        float,
-        FieldMeta(
-            label="Initial delay",
-            unit="µs",
-            description="Delay before the first repetition.",
-        ),
-    ] = Field(default=1.0, ge=0, allow_inf_nan=False)
     relax_delay: Annotated[
         float,
         FieldMeta(
@@ -324,7 +316,6 @@ class MuxT2EchoExp(Experiment[MuxCoherenceResult, MuxT2EchoCfg]):
             builder = TimelineBuilder(
                 context.soccfg,
                 reps=cfg.reps,
-                initial_delay=cfg.initial_delay,
                 relax_delay=cfg.relax_delay,
             )
             delay = builder.add_sweep("delay", cfg.delay)

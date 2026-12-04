@@ -1,6 +1,6 @@
 """Starting values for singleshot/ge; sources are captured at Open/Reset."""
 
-from zcu_tools.cfg_model import Hidden, Slot, Template
+from zcu_tools.cfg_model import Slot, Template
 from zcu_tools.gui.form_adapter import Form, FormContext
 
 from zcu_lab.v2.singleshot.ge.core import GE_Cfg
@@ -33,6 +33,5 @@ def make_form(ctx: FormContext) -> Form[GE_Cfg]:
             ),
             "relax_delay": t1_initial_time(ctx.parameters, multiplier=5),
             "shots": 100000,
-            "initial_delay": Hidden(),
         },
     )

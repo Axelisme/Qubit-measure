@@ -66,7 +66,6 @@ def make_form(ctx: FormContext) -> Form[TwotoneFluxGlobalCfg]:
         ("reps", "Fixed 1000 repetitions per round candidate"),
         ("rounds", "Fixed 10 software rounds candidate"),
         ("relax_delay", "Fixed 1.0 µs recovery delay candidate"),
-        ("initial_delay", "Fixed 1.0 µs initial delay candidate"),
         ("settle", "Fixed 0.1 s DC settling candidate; confirm for each driver"),
     ):
         metadata[(field,)] = seed_metadata(description, fallback=True)
@@ -95,7 +94,6 @@ def make_form(ctx: FormContext) -> Form[TwotoneFluxGlobalCfg]:
             "settle": 0.1,
             "reps": 1000,
             "rounds": 10,
-            "initial_delay": 1.0,
             "relax_delay": 1.0,
         },
         initial_values=partial(global_flux_initial_values, names=names),
