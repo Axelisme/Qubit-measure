@@ -188,6 +188,7 @@ class ChainT1Exp(Experiment[CycleSums, ChainT1Cfg]):
 
         # 2. One cycle per rep: (π pulse, wait x, read, read) eight times, then K.
         with Schedule(augmented_sums, scope=context.scope) as sched:
+            # ADR-0069: Use the builder's first-shot default, not relax_delay.
             builder = TimelineBuilder(
                 context.soccfg,
                 reps=cfg.reps,

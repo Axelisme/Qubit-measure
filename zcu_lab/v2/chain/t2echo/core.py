@@ -199,6 +199,7 @@ class ChainT2EchoExp(Experiment[CycleSums, ChainT2EchoCfg]):
 
         # 2. One cycle per rep: (π/2, x/2, π, x/2, π/2, read, read) x 8, then K.
         with Schedule(augmented_sums, scope=context.scope) as sched:
+            # ADR-0069: Use the builder's first-shot default, not relax_delay.
             builder = TimelineBuilder(
                 context.soccfg,
                 reps=cfg.reps,

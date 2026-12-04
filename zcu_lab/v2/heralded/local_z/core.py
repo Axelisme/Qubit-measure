@@ -305,6 +305,7 @@ class LocalZHeraldedExp(Experiment[LocalZHeraldedResult, LocalZHeraldedCfg]):
             ),
             result_type=LocalZHeraldedResult,
             cfg_type=LocalZHeraldedCfg,
+            # ADR-0069: Removing persisted initial_delay requires a new cfg major.
             cfg_schema_version="2.0",
             tag="heralded/local_z",
             result_builder=restore_result,

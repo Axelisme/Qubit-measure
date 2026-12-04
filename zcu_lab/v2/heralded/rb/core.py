@@ -667,6 +667,7 @@ class RBHeraldedExp(Experiment[RBHeraldedResult, RBHeraldedCfg]):
             ),
             result_type=RBHeraldedResult,
             cfg_type=RBHeraldedCfg,
+            # ADR-0069: New major because RBInputs no longer stores initial_delay.
             cfg_schema_version="5.0",
             tag="two_qubit/rb_heralded",
             result_builder=restore_result,

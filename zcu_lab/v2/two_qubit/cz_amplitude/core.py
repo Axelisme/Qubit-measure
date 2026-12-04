@@ -323,6 +323,7 @@ class CZAmplitudeExp(Experiment[CZAmplitudeResult, CZAmplitudeCfg]):
             ),
             result_type=CZAmplitudeResult,
             cfg_type=CZAmplitudeCfg,
+            # ADR-0069: Removing persisted initial_delay requires a new cfg major.
             cfg_schema_version="7.0",
             tag="two_qubit/cz_amplitude",
             result_builder=restore_result,

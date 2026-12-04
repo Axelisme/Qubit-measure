@@ -224,6 +224,7 @@ class TwotoneFluxGlobalExp(Experiment[MuxFluxResult, TwotoneFluxGlobalCfg]):
         mux_flux_spec(
             TwotoneFluxGlobalCfg,
             tag="mux/twotone_flux_global",
+            # ADR-0069: Removing persisted initial_delay requires a new cfg major.
             cfg_schema_version="6.0",
         )
     )

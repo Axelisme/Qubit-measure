@@ -31,7 +31,7 @@
 | `heralded/conditional_phase` | `two_qubit/conditional_phase_heralded` |
 | `heralded/conditional_spectroscopy` | `two_qubit/conditional_spectroscopy_heralded` |
 
-以上三個舊 tag 也是搬移前的 registry keys。現在不註冊這些 key，不留舊 Python import 路徑，也不新增舊 schema reader。搬移當時保留 cfg schema 與 HDF5 映射。開新入口後，用 **Load** 讀取 Native 檔。移除首發等待欄位前的 cfg major 不會還原設定；結果格式相容時，仍可讀取結果與 metadata。需要原 cfg 的 Analyze 不會改用表單初值。五個新入口中，`heralded/cz_optimize` 使用 Native tag `heralded/cz_optimize/fourier-v2`，其餘四個 tag 等於 registry key。CZ optimize 的舊節點格式不相容，請用原寫檔版本開啟。
+以上三個舊 tag 也是搬移前的 registry keys。現在不註冊這些 key，不留舊 Python import 路徑，也不新增舊 schema reader。搬移當時保留 cfg schema 與 HDF5 映射。開新入口後，用 **Load** 讀取 Native 檔。移除首發等待欄位前的 cfg major 不會還原設定；結果格式相容時，仍可讀取結果與 metadata。需要原 cfg 的 Analyze 不會改用表單初值。舊 cfg 的載入規則見 [ADR-0069〈Cfg 欄位改名與 schema 版本〉](../../../docs/adr/0069-experiment-core-and-frontends.md#cfg-欄位改名與-schema-版本)。五個新入口中，`heralded/cz_optimize` 使用 Native tag `heralded/cz_optimize/fourier-v2`，其餘四個 tag 等於 registry key。CZ optimize 的舊節點格式不相容，請用原寫檔版本開啟。
 
 既有 MCP recipes 改名為 [`heralded_rb`](../../recipes/two-qubit-guide.md#heralded_rb) 和 [`heralded_conditional_phase`](../../recipes/two-qubit-guide.md#heralded_conditional_phase)。RB recipe 仍只回報 gg、ee 兩類各兩臂的品質欄位，主估計仍用四類。Conditional spectroscopy 沒有對應 recipe，直接開 tab。
 

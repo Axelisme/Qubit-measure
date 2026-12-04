@@ -575,6 +575,7 @@ class MuxT1Exp(Experiment[MuxT1Result, MuxT1Cfg]):
         ),
         result_type=MuxT1Result,
         cfg_type=MuxT1Cfg,
+        # ADR-0069: Removing persisted initial_delay requires a new cfg major.
         cfg_schema_version="5.0",
         tag="mux/t1",
         result_builder=_restore_t1,

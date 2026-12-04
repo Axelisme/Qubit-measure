@@ -270,6 +270,7 @@ class TwotoneFluxLocalExp(Experiment[MuxFluxResult, TwotoneFluxLocalCfg]):
         mux_flux_spec(
             TwotoneFluxLocalCfg,
             tag="mux/twotone_flux_local",
+            # ADR-0069: Removing persisted initial_delay requires a new cfg major.
             cfg_schema_version="6.0",
         )
     )

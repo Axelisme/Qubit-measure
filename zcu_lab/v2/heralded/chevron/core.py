@@ -265,6 +265,7 @@ class HeraldedChevronExp(Experiment[HeraldedChevronResult, HeraldedChevronCfg]):
             ),
             result_type=HeraldedChevronResult,
             cfg_type=HeraldedChevronCfg,
+            # ADR-0069: Removing persisted initial_delay requires a new cfg major.
             cfg_schema_version="2.0",
             tag="heralded/chevron",
             result_builder=restore_result,

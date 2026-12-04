@@ -290,6 +290,7 @@ class ChevronExp(Experiment[ChevronResult, ChevronCfg]):
         ),
         result_type=ChevronResult,
         cfg_type=ChevronCfg,
+        # ADR-0069: Removing persisted initial_delay requires a new cfg major.
         cfg_schema_version="6.0",
         tag="two_qubit/chevron",
         result_builder=restore_result,

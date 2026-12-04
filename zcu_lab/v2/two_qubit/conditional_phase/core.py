@@ -442,6 +442,7 @@ class ConditionalPhaseExp(Experiment[ConditionalPhaseResult, ConditionalPhaseCfg
         ),
         result_type=ConditionalPhaseResult,
         cfg_type=ConditionalPhaseCfg,
+        # ADR-0069: Removing persisted initial_delay requires a new cfg major.
         cfg_schema_version="8.0",
         tag="two_qubit/conditional_phase",
         result_builder=restore_result,

@@ -282,6 +282,7 @@ class HeraldedCZAmplitudeExp(
         ),
         result_type=HeraldedCZAmplitudeResult,
         cfg_type=HeraldedCZAmplitudeCfg,
+        # ADR-0069: Removing persisted initial_delay requires a new cfg major.
         cfg_schema_version="2.0",
         tag="heralded/cz_amplitude",
         result_builder=_restore_result,

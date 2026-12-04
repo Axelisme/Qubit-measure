@@ -240,6 +240,7 @@ class ChainT2RamseyExp(Experiment[CycleSums, ChainT2RamseyCfg]):
 
         # 2. One cycle per rep: (π/2, wait x, inverse π/2, read, read) x 8, then K.
         with Schedule(augmented_sums, scope=context.scope) as sched:
+            # ADR-0069: Use the builder's first-shot default, not relax_delay.
             builder = TimelineBuilder(
                 context.soccfg,
                 reps=cfg.reps,

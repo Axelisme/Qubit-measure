@@ -264,6 +264,7 @@ class RBExp(Experiment[RBResult, RBCfg]):
         ),
         result_type=RBResult,
         cfg_type=RBCfg,
+        # ADR-0069: New major because RBInputs no longer stores initial_delay.
         cfg_schema_version="8.0",
         tag="two_qubit/rb",
         result_builder=restore_result,

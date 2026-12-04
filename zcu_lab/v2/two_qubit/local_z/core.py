@@ -357,6 +357,7 @@ class LocalZExp(Experiment[LocalZResult, LocalZCfg]):
         ),
         result_type=LocalZResult,
         cfg_type=LocalZCfg,
+        # ADR-0069: Removing persisted initial_delay requires a new cfg major.
         cfg_schema_version="7.0",
         tag="two_qubit/local_z",
         result_builder=restore_result,

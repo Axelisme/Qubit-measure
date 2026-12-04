@@ -319,6 +319,7 @@ class LenRabiExp(Experiment[LenRabiResult, LenRabiCfg]):
         z=AxesSpec.Z("signals", label="Signal", unit="a.u.", dtype=np.complex128),
         result_type=LenRabiResult,
         cfg_type=LenRabiCfg,
+        # ADR-0069: Removing persisted initial_delay requires a new cfg major.
         cfg_schema_version="4.0",
         tag="singleshot/len_rabi",
     )

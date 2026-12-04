@@ -225,6 +225,7 @@ def axes_spec[CfgT: ConfigBase](
         run_values=(
             RunValueSpec(field_name="start_duration_s", wire_name="duration", unit="s"),
         ),
+        # ADR-0069: Removing persisted initial_delay requires a new cfg major.
         cfg_schema_version="6.0",
         labber_layout="independent",
         labber_variables=(*(param.name for param in PARAMETERS), "peak"),

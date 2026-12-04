@@ -171,6 +171,7 @@ class ChainAmpRabiExp(Experiment[CycleSums, ChainAmpRabiCfg]):
 
         # 2. One cycle per rep: (Rabi pulse, read, read) eight times, then K.
         with Schedule(augmented_sums, scope=context.scope) as sched:
+            # ADR-0069: Use the builder's first-shot default, not relax_delay.
             builder = TimelineBuilder(
                 context.soccfg,
                 reps=cfg.reps,

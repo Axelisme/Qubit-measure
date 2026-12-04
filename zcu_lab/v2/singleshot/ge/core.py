@@ -232,6 +232,7 @@ class GE_Exp(Experiment[GE_Result, GE_Cfg]):
         z=AxesSpec.Z("signals", label="Signal", unit="a.u.", dtype=np.complex128),
         result_type=GE_Result,
         cfg_type=GE_Cfg,
+        # ADR-0069: Removing persisted initial_delay requires a new cfg major.
         cfg_schema_version="4.0",
         tag="singleshot/ge",
     )

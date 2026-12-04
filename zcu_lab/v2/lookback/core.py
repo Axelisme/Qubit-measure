@@ -87,6 +87,7 @@ class LookbackExp(Experiment[LookbackResult, LookbackCfg]):
         z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
         result_type=LookbackResult,
         cfg_type=LookbackCfg,
+        # ADR-0069: Removing persisted initial_delay requires a new cfg major.
         cfg_schema_version="4.0",
         tag="lookback",
     )

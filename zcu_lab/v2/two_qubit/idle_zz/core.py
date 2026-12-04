@@ -333,6 +333,7 @@ class IdleZZExp(Experiment[IdleZZResult, IdleZZCfg]):
         ),
         result_type=IdleZZResult,
         cfg_type=IdleZZCfg,
+        # ADR-0069: Removing persisted initial_delay requires a new cfg major.
         cfg_schema_version="8.0",
         tag="two_qubit/idle_zz",
         result_builder=restore_result,
