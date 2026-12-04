@@ -178,7 +178,8 @@ def deliver_file_choice(
             if dialog is None or QApplication.activeModalWidget() is not dialog:
                 raise LookupError("No visible Qt file chooser")
             fill_chooser(dialog)
-        except (LookupError, OSError, RuntimeError, TypeError, ValueError) as error:
+        except Exception as error:
+            # Keep exceptions out of this Qt slot; the caller gets them after unwind.
             logging.exception("File chooser input delivery failed")
             errors.append(error)
             dismiss()

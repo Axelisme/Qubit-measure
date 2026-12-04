@@ -5,10 +5,12 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import pytest
+from PyQt6.QtCore import QMetaObject, Qt
 from PyQt6.QtGui import QImage
 from PyQt6.QtWidgets import (
     QDialog,
     QFileDialog,
+    QLineEdit,
     QMainWindow,
     QPushButton,
     QScrollArea,
@@ -98,6 +100,46 @@ def test_file_chooser_leaves_another_windows_modal_untouched(
         )
         assert filename.visible
         assert filename.text == ""
+    finally:
+        other.close()
+        other_window.close()
+
+
+def test_file_chooser_reports_interrupted_filename_input(
+    surface, chooser_directory: Path, qapp
+) -> None:
+    native = Path("native.h5")
+    native.write_bytes(b"synthetic native file")
+    button = QPushButton("Choose file")
+    surface.setCentralWidget(button)
+
+    dialog = QFileDialog(surface, "Open native data", str(chooser_directory))
+    dialog.setOption(QFileDialog.Option.DontUseNativeDialog)
+    filename = dialog.findChild(QLineEdit, "fileNameEdit")
+    assert filename is not None
+    other_window = QWidget()
+    other = QFileDialog(other_window, "Unrelated chooser", str(chooser_directory))
+    other.setOption(QFileDialog.Option.DontUseNativeDialog)
+
+    def queue_rejection() -> None:
+        QMetaObject.invokeMethod(dialog, "reject", Qt.ConnectionType.QueuedConnection)
+
+    # Actual typing queues the modal switch on the Qt owner loop without a delay.
+    filename.textEdited.connect(queue_rejection)
+    dialog.rejected.connect(other.open)
+    button.clicked.connect(dialog.exec)
+    qapp.processEvents()
+    driver = _user_input.ComponentDriver(surface)
+    try:
+        with pytest.raises(
+            LookupError, match="stopped being active during filename input"
+        ):
+            driver.choose_file("Choose file", native)
+        filename_in_other = _user_input.ComponentDriver(other).observe(
+            object_name="fileNameEdit"
+        )
+        assert filename_in_other.visible
+        assert filename_in_other.text == ""
     finally:
         other.close()
         other_window.close()

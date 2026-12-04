@@ -731,7 +731,7 @@ class ComponentDriver:
             type_text(filename, char)
             QApplication.processEvents()
             if QApplication.activeModalWidget() is not dialog:
-                return
+                raise LookupError("Chooser stopped being active during filename input")
         # Only dismiss the completion popup belonging to this filename field.
         if (
             isinstance(filename, QLineEdit)
