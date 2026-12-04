@@ -7,9 +7,8 @@ from unittest.mock import MagicMock
 
 import numpy as np
 import pytest
-from PIL import Image
-from qtpy.QtGui import QImage
-from qtpy.QtWidgets import QLabel, QWidget
+from matplotlib.axes import Axes
+from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from zcu_tools.gui.session.services import arb_waveform
 from zcu_tools.gui.session.state import SessionState
 from zcu_tools.gui.session.types import SessionEnv
@@ -124,16 +123,10 @@ class _Editor:
         )
 
 
-def _preview_image(dialog: ArbWaveformDialog) -> QImage:
-    preview = dialog.findChild(QWidget, "arb_preview")
-    assert preview is not None
-    return preview.grab().toImage()
-
-
-def _preview_readout(dialog: ArbWaveformDialog) -> str:
-    label = dialog.findChild(QLabel, "arb_preview_i")
-    assert label is not None
-    return label.text()
+def _preview_axes(dialog: ArbWaveformDialog) -> Axes:
+    canvas = dialog.findChild(FigureCanvasQTAgg)
+    assert canvas is not None
+    return canvas.figure.axes[0]
 
 
 def _assert_formula_error_recovery(
@@ -155,7 +148,9 @@ def _assert_formula_error_recovery(
     assert editor.save.isEnabled()
     assert editor.warning.isHidden()
     preview_clock.drain()
-    assert _preview_readout(dlg) == "I:0.00"
+    label = _preview_axes(dlg).lines[0].get_label()
+    assert isinstance(label, str)
+    assert label.startswith("I:")
 
 
 # ---------------------------------------------------------------------------
@@ -235,6 +230,88 @@ def test_dialog_validates_segments_and_saves_preview(
     assert "arb_data1" not in ctrl.assets
 
 
+def test_preview_canvas_autoscales_y_axis_for_normalized_and_raw(
+    qapp, preview_clock: PreviewClock
+) -> None:
+    data = render_formula_recipe(
+        {
+            "segments": [{"duration": 0.002, "formula": "0.25 + 0.5*I"}],
+            "normalize": "none",
+        }
+    )
+    ctrl = _FakeController()
+    ctrl.assets["subunit"] = data
+    dlg = ArbWaveformDialog(ctrl)
+    try:
+        editor = _Editor(dlg)
+        editor.assets.selectRow(0)
+        editor.normalize.setChecked(True)
+        preview_clock.drain()
+
+        axes = _preview_axes(dlg)
+        i_line = next(
+            (
+                line
+                for line in axes.lines
+                if isinstance(label := line.get_label(), str) and label.startswith("I:")
+            ),
+            None,
+        )
+        q_line = next(
+            (
+                line
+                for line in axes.lines
+                if isinstance(label := line.get_label(), str) and label.startswith("Q:")
+            ),
+            None,
+        )
+        assert i_line is not None
+        assert q_line is not None
+        assert axes.get_ylabel() == "Normalized amplitude"
+        assert np.asarray(i_line.get_ydata(), dtype=float)[0] == pytest.approx(
+            0.25 / data.peak_abs
+        )
+        assert np.asarray(q_line.get_ydata(), dtype=float)[0] == pytest.approx(
+            0.5 / data.peak_abs
+        )
+        normalized_y_min, normalized_y_max = axes.get_ylim()
+        assert -0.1 < normalized_y_min < 0.0
+        assert 1.0 < normalized_y_max < 1.1
+
+        editor.normalize.setChecked(False)
+        preview_clock.drain()
+
+        axes = _preview_axes(dlg)
+        i_line = next(
+            (
+                line
+                for line in axes.lines
+                if isinstance(label := line.get_label(), str) and label.startswith("I:")
+            ),
+            None,
+        )
+        q_line = next(
+            (
+                line
+                for line in axes.lines
+                if isinstance(label := line.get_label(), str) and label.startswith("Q:")
+            ),
+            None,
+        )
+        assert i_line is not None
+        assert q_line is not None
+        assert axes.get_ylabel() == "Amplitude"
+        assert np.asarray(i_line.get_ydata(), dtype=float)[0] == pytest.approx(0.25)
+        assert np.asarray(q_line.get_ydata(), dtype=float)[0] == pytest.approx(0.5)
+        raw_y_min, raw_y_max = axes.get_ylim()
+        assert -0.1 < raw_y_min < 0.0
+        assert 0.5 < raw_y_max < 1.0
+        assert raw_y_max < normalized_y_max
+    finally:
+        dlg.close()
+        dlg.deleteLater()
+
+
 # ---------------------------------------------------------------------------
 # A. Debounce state machine tests
 # ---------------------------------------------------------------------------
@@ -248,8 +325,8 @@ def test_A1_cheap_structure_error_is_immediate(
     dlg = ArbWaveformDialog(ctrl)
     editor = _Editor(dlg)
     preview_clock.drain()
-    initial_image = _preview_image(dlg)
-    assert not initial_image.isNull()
+    initial_lines = tuple(_preview_axes(dlg).lines)
+    assert initial_lines
     assert editor.save.isEnabled()
     deliveries = preview_clock.deliveries
 
@@ -263,7 +340,7 @@ def test_A1_cheap_structure_error_is_immediate(
     assert "duration" in editor.warning.text()
     preview_clock.drain()
     assert preview_clock.deliveries == deliveries
-    assert _preview_image(dlg) == initial_image
+    assert tuple(_preview_axes(dlg).lines) == initial_lines
 
 
 def test_A2_deep_render_error_surfaces_after_debounce(
@@ -274,8 +351,8 @@ def test_A2_deep_render_error_surfaces_after_debounce(
     dlg = ArbWaveformDialog(ctrl)
     editor = _Editor(dlg)
     preview_clock.drain()
-    initial_image = _preview_image(dlg)
-    assert not initial_image.isNull()
+    initial_lines = tuple(_preview_axes(dlg).lines)
+    assert initial_lines
     deliveries = preview_clock.deliveries
 
     formula_item = editor.segments.item(0, 1)
@@ -288,32 +365,32 @@ def test_A2_deep_render_error_surfaces_after_debounce(
     assert preview_clock.deliveries == deliveries
     assert editor.save.isEnabled()
     assert editor.warning.isHidden()
-    assert _preview_image(dlg) == initial_image
+    assert tuple(_preview_axes(dlg).lines) == initial_lines
 
     preview_clock.drain()
     assert preview_clock.deliveries == deliveries + 1
     assert not editor.save.isEnabled()
     assert not editor.warning.isHidden()
     assert "unsupported" in editor.warning.text()
-    assert _preview_image(dlg) == initial_image
+    assert tuple(_preview_axes(dlg).lines) == initial_lines
 
 
 def test_A3_data_key_change_does_not_trigger_render(
     qapp, preview_clock: PreviewClock
 ) -> None:
-    """Key edits neither schedule timeouts nor replace the displayed preview."""
+    """Key edits neither schedule timeouts nor replace the rendered artists."""
     ctrl = _FakeController()
     dlg = ArbWaveformDialog(ctrl)
     editor = _Editor(dlg)
     preview_clock.drain()
-    initial_image = _preview_image(dlg)
-    assert not initial_image.isNull()
+    initial_lines = tuple(_preview_axes(dlg).lines)
+    assert initial_lines
     deliveries = preview_clock.deliveries
 
     editor.key.setText("some_valid_key")
     preview_clock.drain()
     assert preview_clock.deliveries == deliveries
-    assert _preview_image(dlg) == initial_image
+    assert tuple(_preview_axes(dlg).lines) == initial_lines
 
     editor.key.setText("1invalid")
     assert not editor.save.isEnabled()
@@ -321,7 +398,7 @@ def test_A3_data_key_change_does_not_trigger_render(
     assert editor.save.isEnabled()
     preview_clock.drain()
     assert preview_clock.deliveries == deliveries
-    assert _preview_image(dlg) == initial_image
+    assert tuple(_preview_axes(dlg).lines) == initial_lines
 
 
 def test_A4_save_uses_valid_recipe_without_waiting_for_debounce(
@@ -344,11 +421,16 @@ def test_A4_save_uses_valid_recipe_without_waiting_for_debounce(
     stored_recipe = ctrl.assets["arb_data1"].recipe
     assert stored_recipe is not None
     assert stored_recipe.segments[0].formula == "sin(2*pi*t)"
-    saved_image = _preview_image(dlg)
-    assert _preview_readout(dlg) == "I:0.00"
+    saved_lines = tuple(_preview_axes(dlg).lines)
+    assert saved_lines
     preview_clock.drain()
     assert preview_clock.deliveries == deliveries
-    assert _preview_image(dlg) == saved_image
+    assert tuple(_preview_axes(dlg).lines) == saved_lines
+    saved_data = ctrl.assets["arb_data1"]
+    np.testing.assert_allclose(
+        np.asarray(saved_lines[0].get_ydata(), dtype=float),
+        saved_data.idata / saved_data.peak_abs,
+    )
 
 
 def test_A5_render_failure_leaves_no_half_baked_state(
@@ -359,14 +441,14 @@ def test_A5_render_failure_leaves_no_half_baked_state(
     dlg = ArbWaveformDialog(ctrl)
     editor = _Editor(dlg)
     preview_clock.drain()
-    initial_image = _preview_image(dlg)
-    assert not initial_image.isNull()
+    initial_lines = tuple(_preview_axes(dlg).lines)
+    assert initial_lines
 
     formula_item = editor.segments.item(0, 1)
     assert formula_item is not None
     formula_item.setText("unknown_symbol")
     preview_clock.drain()
-    assert _preview_image(dlg) == initial_image
+    assert tuple(_preview_axes(dlg).lines) == initial_lines
     assert not editor.save.isEnabled()
     assert not editor.warning.isHidden()
 
@@ -374,13 +456,17 @@ def test_A5_render_failure_leaves_no_half_baked_state(
     preview_clock.drain()
     assert editor.save.isEnabled()
     assert editor.warning.isHidden()
-    assert _preview_image(dlg) != initial_image
-    assert _preview_readout(dlg) == "I:1.00"
+    recovered_lines = tuple(_preview_axes(dlg).lines)
+    assert recovered_lines != initial_lines
     # Save independently renders the current recipe through the asset collaborator.
     editor.save.click()
     saved_data = ctrl.assets["arb_data1"]
     assert saved_data.recipe is not None
     assert saved_data.recipe.segments[0].formula == "cos(2*pi*t)"
+    np.testing.assert_allclose(
+        np.asarray(recovered_lines[0].get_ydata(), dtype=float),
+        saved_data.idata / saved_data.peak_abs,
+    )
 
 
 def test_A6_save_with_deep_invalid_formula_reports_save_failed(
@@ -577,132 +663,36 @@ def test_save_button_persists_without_remote_png(
         dialog.close()
 
 
-def test_close_retires_pending_preview_before_reopening(
-    qtbot, preview_clock: PreviewClock, tmp_path: Path
-) -> None:
-    assets = _FakeController()
-    assets.set_formula(
-        "pulse", {"segments": [{"duration": 1, "formula": "1"}], "normalize": "none"}
-    )
-    dialog = ArbWaveformDialog(assets)
-    qtbot.addWidget(dialog)
-    dialog.show()
-    driver = ComponentDriver(dialog)
-    driver.select_table_row("pulse", object_name="waveform_assets")
-    preview_clock.drain()
-
-    driver.edit_table_value(
-        "1", "unknown_symbol", object_name="formula_segments", column="formula"
-    )
-    assert driver.observe("Save").enabled
-    driver.screenshot(tmp_path / "01-pending.png")
-    driver.click("Close")
-    assert driver.dialogs() == ()
-
-    # Reopen the same Qt object before delivering the old deadline.
-    dialog.show()
-    preview_clock.drain()
-    assert driver.observe("Save").enabled, "closed draft rendered after reopening"
-    driver.screenshot(tmp_path / "02-reopened.png")
-
-    # Reopening must also accept fresh edits, not silence all later deliveries.
-    driver.edit_table_value(
-        "unknown_symbol",
-        "another_unknown",
-        object_name="formula_segments",
-        column="formula",
-    )
-    preview_clock.drain()
-    assert not driver.observe("Save").enabled
-    driver.screenshot(tmp_path / "03-fresh-edit-delivered.png")
-
-
-def _plot_point(
-    driver: ComponentDriver, screenshot: Path, fraction: float
-) -> tuple[int, int]:
-    """Find both visible vertical spines from pixels, not the widget transform."""
-    window = next(
-        widget
-        for widget in driver.visible().widgets
-        if widget.kind == "ArbWaveformDialog"
-    )
-    preview = driver.observe(object_name="arb_preview")
-    assert window.bounds is not None and preview.bounds is not None
-    wx, wy, window_width, _ = window.bounds
-    x, y, width, height = preview.bounds
-    with Image.open(screenshot) as image:
-        scale = image.width / window_width
-        strip = image.crop(
-            (
-                round((x - wx) * scale),
-                round((y - wy + 0.4 * height) * scale),
-                round((x - wx + width) * scale),
-                round((y - wy + 0.6 * height) * scale),
-            )
-        ).convert("L")
-    # Gridlines are light, and tick labels do not fill the center strip.
-    spine_cols = np.flatnonzero(np.mean(np.asarray(strip) < 160, axis=0) > 0.8)
-    assert spine_cols.size >= 2
-    left, right = spine_cols[0], spine_cols[-1]
-    return round(x + (left + fraction * (right - left)) / scale), y + height // 2
-
-
-def _readouts(driver: ComponentDriver) -> tuple[float, ...]:
-    return tuple(
-        float(driver.observe(object_name=f"arb_preview_{name}").text.split(":")[1])
-        for name in ("i", "q", "abs")
-    )
-
-
 def test_preview_and_close_remain_visible_when_window_shrinks(tmp_path: Path) -> None:
-    formula = "0.8*(1-t) + 0.6*I*t"
-    assets = _FakeController()
-    assets.set_formula(
-        "ramp",
-        {"segments": [{"duration": 1, "formula": formula}], "normalize": "none"},
-    )
-    dialog = ArbWaveformDialog(assets)
+    dialog = ArbWaveformDialog(_FakeController())
     dialog.show()
     driver = ComponentDriver(dialog)
     try:
-        driver.resize_window(1100, 700)
-        qt_until(
-            lambda: driver.observe(object_name="arb_preview_i").visible,
-            label="initial normalized draft",
-        )
         driver.screenshot(tmp_path / "01-open.png")
-        driver.select_table_row("ramp", object_name="waveform_assets")
-        asset = driver.screenshot(tmp_path / "02-asset.png")
-        assert _readouts(driver) == (0.80, 0.00, 0.80)
-
-        driver.drag_at(
-            _plot_point(driver, asset, 0.1), _plot_point(driver, asset, 0.25)
+        driver.click("Refresh")
+        driver.screenshot(tmp_path / "02-refresh.png")
+        qt_until(
+            lambda: bool(driver.plots().axes[0].visible_curves),
+            label="waveform preview",
         )
-        driver.screenshot(tmp_path / "03-drag.png")
-        assert _readouts(driver) == pytest.approx((0.60, 0.15, 0.62), abs=0.01)
 
-        driver.resize_window(980, 560)
-        narrow = driver.screenshot(tmp_path / "04-narrow.png")
-        size = driver.window_size()
-        assert size.width() <= 980
-        assert size.height() <= 560
-        close = driver.observe("Close")
-        assert close.enabled and close.fully_visible
-        assert _readouts(driver) == pytest.approx((0.60, 0.15, 0.62), abs=0.01)
-
-        driver.drag_at(
-            _plot_point(driver, narrow, 0.25), _plot_point(driver, narrow, 0.75)
-        )
-        driver.screenshot(tmp_path / "05-narrow-drag.png")
-        assert _readouts(driver) == pytest.approx((0.20, 0.45, 0.49), abs=0.01)
-
-        driver.edit_table_value(
-            formula, "unknown_symbol", object_name="formula_segments", column="formula"
-        )
-        qt_until(lambda: not driver.observe("Save").enabled, label="formula error")
-        driver.screenshot(tmp_path / "06-invalid-retains-plot.png")
-        assert _readouts(driver) == pytest.approx((0.20, 0.45, 0.49), abs=0.01)
-        assert any("unsupported" in widget.text for widget in driver.visible().widgets)
+        for step, (width, height) in enumerate(((1100, 700), (980, 560)), 3):
+            driver.resize_window(width, height)
+            driver.screenshot(tmp_path / f"{step:02}-{width}x{height}.png")
+            size = driver.window_size()
+            assert size.width() <= width
+            assert size.height() <= height
+            close = driver.observe("Close")
+            assert close.enabled and close.fully_visible
+            assert driver.plots().axes[0].visible_curves >= 3
+            assert all(
+                bounds.canvas_left
+                <= bounds.ylabel_left
+                < bounds.ylabel_right
+                <= bounds.axes_left
+                < bounds.canvas_right
+                for bounds in driver.plot_label_bounds()
+            )
 
         driver.click("Close")
         assert driver.dialogs() == ()
@@ -732,10 +722,7 @@ def density_editor(qapp):
 
 def test_formula_editor_loads_asset_density(density_editor, tmp_path: Path) -> None:
     ui, _ = density_editor
-    qt_until(
-        lambda: ui.observe(object_name="arb_preview_i").visible,
-        label="default waveform preview",
-    )
+    qt_until(lambda: bool(ui.legends().texts), label="default waveform preview")
     ui.screenshot(tmp_path / "01-default-draft.png")
     assert ui.text_input(object_name="render_samples_per_us").text == "1000"
 
@@ -756,10 +743,7 @@ def test_formula_edit_preserves_density_when_saved(
     ui.edit_table_value(
         "0.5", "-0.25", object_name="formula_segments", column="formula"
     )
-    qt_until(
-        lambda: ui.observe(object_name="arb_preview_i").text == "I:-0.25",
-        label="edited formula preview",
-    )
+    qt_until(lambda: "I:-0.25" in ui.legends().texts, label="edited formula preview")
     ui.screenshot(tmp_path / "04-formula-preview.png")
     ui.click("Save")
     ui.screenshot(tmp_path / "05-formula-saved.png")
@@ -776,43 +760,33 @@ def test_density_edit_updates_preview_and_saved_samples(
 ) -> None:
     ui, assets = density_editor
     ui.select_table_row("legacy", object_name="waveform_assets")
-    # With 1000 samples/µs the preview connects peaks only. At 2000, its
-    # midpoint is the eleventh sample step, which falls on a trough.
-    ui.edit_table_value(
-        "0.01", "0.011", object_name="formula_segments", column="duration (us)"
-    )
+    # 1000 samples/µs observes only the peaks of this 1000-cycle/µs cosine.
     ui.edit_table_value(
         "0.5", "cos(2000*pi*t)", object_name="formula_segments", column="formula"
     )
     preview_clock.drain()
-    legacy = ui.screenshot(tmp_path / "06-legacy-preview.png")
-    ui.click_at(*_plot_point(ui, legacy, 0.5))
-    assert _readouts(ui)[0] == 1.0
+    assert ui.plots().axes[0].ylim[0] > -0.1
 
     ui.enter_text("Samples/µs", "2000", commit=False)
     preview_clock.drain()
-    dense = ui.screenshot(tmp_path / "07-density-preview.png")
-    ui.click_at(*_plot_point(ui, dense, 0.5))
-    ui.screenshot(tmp_path / "08-density-cursor.png")
-    assert _readouts(ui)[0] < -0.8
+    ui.screenshot(tmp_path / "06-density-preview.png")
+    assert ui.plots().axes[0].ylim[0] < -0.9
     ui.click("Save")
-    ui.screenshot(tmp_path / "09-density-saved.png")
+    ui.screenshot(tmp_path / "07-density-saved.png")
     stored = assets.load_data("legacy")
     assert stored.recipe is not None
     assert stored.recipe.render_samples_per_us == 2000
-    assert stored.time.size == 23
+    assert stored.time.size == 21
 
     ui.enter_text("Samples/µs", "1000.0", commit=False)
     preview_clock.drain()
-    restored = ui.screenshot(tmp_path / "10-default-density-preview.png")
-    ui.click_at(*_plot_point(ui, restored, 0.5))
-    assert _readouts(ui)[0] == 1.0
+    assert ui.plots().axes[0].ylim[0] > -0.1
     ui.click("Save")
-    ui.screenshot(tmp_path / "11-default-density-saved.png")
+    ui.screenshot(tmp_path / "08-default-density-saved.png")
     stored = assets.load_data("legacy")
     assert stored.recipe is not None
     assert "render_samples_per_us" not in stored.recipe.to_dict()
-    assert stored.time.size == 12
+    assert stored.time.size == 11
 
 
 @pytest.mark.parametrize(

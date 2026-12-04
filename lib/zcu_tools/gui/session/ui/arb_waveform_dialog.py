@@ -4,6 +4,11 @@ import re
 from datetime import datetime
 from typing import TYPE_CHECKING
 
+import numpy as np
+from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
+from matplotlib.figure import Figure
+from matplotlib.lines import Line2D
+from numpy.typing import NDArray
 from qtpy.QtCore import Qt, QTimer
 from qtpy.QtGui import QShowEvent
 from qtpy.QtWidgets import (
@@ -44,9 +49,6 @@ from zcu_tools.resources.waveform_assets import (
     render_formula_recipe,
 )
 
-from ._arb_preview_render import render_preview
-from ._arb_preview_widget import ArbPreviewWidget
-
 if TYPE_CHECKING:
     from zcu_tools.gui.session.arb_waveform import ArbWaveformPort
 
@@ -64,6 +66,144 @@ _DEFAULT_RECIPE: FormulaRecipe = FormulaRecipe.from_raw(
     }
 )
 _PREVIEW_DEBOUNCE_MS = 250
+
+
+class _PreviewCanvas(QWidget):
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.figure = Figure(figsize=(7.0, 3.0), dpi=100, layout="constrained")
+        self.canvas = FigureCanvasQTAgg(self.figure)
+        self._ax = self.figure.subplots()
+        self._time: NDArray[np.float64] | None = None
+        self._idata: NDArray[np.float64] | None = None
+        self._qdata: NDArray[np.float64] | None = None
+        self._abs_data: NDArray[np.float64] | None = None
+        self._marker: Line2D | None = None
+        self._i_line: Line2D | None = None
+        self._q_line: Line2D | None = None
+        self._abs_line: Line2D | None = None
+        self._dragging = False
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(self.canvas)
+
+        self.canvas.mpl_connect("button_press_event", self._on_press)
+        self.canvas.mpl_connect("motion_notify_event", self._on_move)
+        self.canvas.mpl_connect("button_release_event", self._on_release)
+        self.clear("No waveform selected")
+
+    def clear(self, message: str = "") -> None:
+        self._time = None
+        self._idata = None
+        self._qdata = None
+        self._abs_data = None
+        self._marker = None
+        self._i_line = None
+        self._q_line = None
+        self._abs_line = None
+        self._ax.clear()
+        self._ax.set_xlabel("Time (µs)")
+        self._ax.set_ylabel("Normalized amplitude")
+        self._ax.set_ylim(-1.05, 1.05)
+        self._ax.grid(True, alpha=0.3)
+        if message:
+            self._ax.text(0.5, 0.5, message, transform=self._ax.transAxes, ha="center")
+        self.canvas.draw_idle()
+
+    def plot(self, data_key: str, data: ArbWaveformData, *, normalize: bool) -> None:
+        # Delegate normalize + I/Q/Abs computation to resources.waveform_assets.
+        series = prepare_preview_series(data, normalize=normalize)
+
+        self._time = series.time
+        self._idata = series.idata
+        self._qdata = series.qdata
+        self._abs_data = series.abs_data
+
+        self._ax.clear()
+        (self._i_line,) = self._ax.plot(series.time, series.idata, label="I:0.00")
+        (self._q_line,) = self._ax.plot(series.time, series.qdata, label="Q:0.00")
+        (self._abs_line,) = self._ax.plot(
+            series.time, series.abs_data, label="Abs:0.00"
+        )
+        self._marker = self._ax.axvline(
+            float(series.time[0]), color="black", linewidth=1.0
+        )
+        self._ax.set_title(data_key)
+        self._ax.set_xlabel("Time (µs)")
+        self._ax.set_ylabel("Normalized amplitude" if normalize else "Amplitude")
+        self._ax.set_xlim(float(series.time[0]), float(series.time[-1]))
+        self._ax.set_ylim(self._data_ylim(series.idata, series.qdata, series.abs_data))
+        self._ax.grid(True, alpha=0.3)
+        self._move_marker(float(series.time[0]), draw=False)
+        self.canvas.draw_idle()
+
+    @staticmethod
+    def _data_ylim(
+        idata: NDArray[np.float64],
+        qdata: NDArray[np.float64],
+        abs_data: NDArray[np.float64],
+    ) -> tuple[float, float]:
+        low = min(
+            float(np.min(idata)), float(np.min(qdata)), float(np.min(abs_data)), 0.0
+        )
+        high = max(
+            float(np.max(idata)), float(np.max(qdata)), float(np.max(abs_data)), 0.0
+        )
+        if low == high:
+            pad = max(abs(low) * 0.05, 0.05)
+        else:
+            pad = max((high - low) * 0.05, 0.05)
+        return low - pad, high + pad
+
+    def _on_press(self, event: object) -> None:
+        if getattr(event, "inaxes", None) is not self._ax:
+            return
+        xdata = getattr(event, "xdata", None)
+        if xdata is None:
+            return
+        self._dragging = True
+        self._move_marker(float(xdata), draw=True)
+
+    def _on_move(self, event: object) -> None:
+        if not self._dragging or getattr(event, "inaxes", None) is not self._ax:
+            return
+        xdata = getattr(event, "xdata", None)
+        if xdata is not None:
+            self._move_marker(float(xdata), draw=True)
+
+    def _on_release(self, event: object) -> None:
+        if self._dragging:
+            xdata = getattr(event, "xdata", None)
+            if xdata is not None:
+                self._move_marker(float(xdata), draw=True)
+        self._dragging = False
+
+    def _move_marker(self, x: float, *, draw: bool) -> None:
+        if (
+            self._time is None
+            or self._idata is None
+            or self._qdata is None
+            or self._abs_data is None
+            or self._marker is None
+            or self._i_line is None
+            or self._q_line is None
+            or self._abs_line is None
+        ):
+            return
+        left = float(self._time[0])
+        right = float(self._time[-1])
+        x = min(max(x, left), right)
+        self._marker.set_xdata([x, x])
+        i_val = float(np.interp(x, self._time, self._idata))
+        q_val = float(np.interp(x, self._time, self._qdata))
+        abs_val = float(np.interp(x, self._time, self._abs_data))
+        self._i_line.set_label(f"I:{i_val:.2f}")
+        self._q_line.set_label(f"Q:{q_val:.2f}")
+        self._abs_line.set_label(f"Abs:{abs_val:.2f}")
+        self._ax.legend(loc="upper right")
+        if draw:
+            self.canvas.draw_idle()
 
 
 class ArbWaveformDialog(QDialog):
@@ -101,7 +241,7 @@ class ArbWaveformDialog(QDialog):
         # Debounce timer fires _render_preview (the expensive render path).
         self._preview_timer = QTimer(self)
         self._preview_timer.setSingleShot(True)
-        self._connect_preview_timer()
+        self._preview_timer.timeout.connect(self._render_preview)
 
         self.setWindowTitle("Arbitrary Waveforms")
         self.setMinimumSize(980, 560)
@@ -119,7 +259,7 @@ class ArbWaveformDialog(QDialog):
 
         preview_group = QGroupBox("Preview")
         preview_layout = QVBoxLayout(preview_group)
-        self._preview = ArbPreviewWidget()
+        self._preview = _PreviewCanvas()
         preview_layout.addWidget(self._preview)
         splitter.addWidget(preview_group)
         splitter.setSizes([360, 360])
@@ -141,24 +281,16 @@ class ArbWaveformDialog(QDialog):
             self._density_edit.textChanged, self._on_structure_changed
         )
 
-    def _connect_preview_timer(self) -> None:
-        self._preview_scope = LifetimeScope(self)
-        self._preview_scope.connect(self._preview_timer.timeout, self._render_preview)
-        self._preview_scope.add_cleanup(self._preview_timer.stop)
-
     def done(self, a0: int) -> None:
-        """Retire pending preview work and the density input before closing."""
-        self._preview_scope.close()
+        """Disconnect the density input before finishing with Qt result ``a0``."""
         self._density_scope.close()
         super().done(a0)
 
     def showEvent(self, a0: QShowEvent | None) -> None:
-        """Reconnect a reopened dialog without rearming its previous deadline."""
+        """Restore the density input callback if the dialog is shown again."""
         super().showEvent(a0)
         if self._density_scope.closed:
             self._connect_density_input()
-        if self._preview_scope.closed:
-            self._connect_preview_timer()
 
     def set_read_only(self, *, read_only: bool) -> None:
         """Lock or unlock editing and Save without replacing the current draft.
@@ -412,8 +544,7 @@ class ArbWaveformDialog(QDialog):
             self._preview_timer.stop()
             self._valid_data = None
             return
-        if not self._preview_scope.closed:
-            self._preview_timer.start(_PREVIEW_DEBOUNCE_MS)
+        self._preview_timer.start(_PREVIEW_DEBOUNCE_MS)
 
     def _on_data_key_changed(self, *_: object) -> None:
         """Slot for data_key textChanged.
@@ -437,39 +568,27 @@ class ArbWaveformDialog(QDialog):
         On success: sets _valid_data, clears _render_error, enables Save, plots preview.
         A render error shows a warning; read-only mode independently gates Save.
         """
-        scope = self._preview_scope
         recipe = self._validate_structure()  # re-read; also updates _valid_recipe
         if recipe is None:
             self._valid_data = None
             self._render_error = None
             self._apply_feedback()
             return
-        title = self._data_key_edit.text().strip()
         try:
             data = render_formula_recipe(recipe)
         except (ArbWaveformError, ValueError) as exc:
-            if scope.closed:
-                return
             # Render failure: no half-baked state — clear _valid_data.
             self._valid_data = None
             self._render_error = str(exc)
             self._apply_feedback()
             return
-        normalized = recipe.normalize == "peak"
-        series = prepare_preview_series(data, normalize=normalized)
-        frame = render_preview(title, series, normalized=normalized)
-        if scope.closed:
-            return
         self._valid_data = data
         self._render_error = None
         self._apply_feedback()
-        self._preview.set_frame(frame, series)
-
-    def _show_preview(self, title: str, data: ArbWaveformData) -> None:
-        normalized = self._normalize_check.isChecked()
-        series = prepare_preview_series(data, normalize=normalized)
-        self._preview.set_frame(
-            render_preview(title, series, normalized=normalized), series
+        self._preview.plot(
+            self._data_key_edit.text().strip(),
+            data,
+            normalize=self._normalize_check.isChecked(),
         )
 
     # ------------------------------------------------------------------
@@ -503,7 +622,7 @@ class ArbWaveformDialog(QDialog):
         try:
             data = self._assets.load_data(data_key)
         except ArbWaveformError as exc:
-            self._preview.set_frame(render_preview(str(exc)))
+            self._preview.clear(str(exc))
             self._set_warning(str(exc))
             return
         self._current_data_key = data_key
@@ -524,7 +643,7 @@ class ArbWaveformDialog(QDialog):
             self._set_segments(data.recipe)
         self._revalidate_cheap()
         # Use already-loaded data directly; no debounce render needed.
-        self._show_preview(data_key, data)
+        self._preview.plot(data_key, data, normalize=self._normalize_check.isChecked())
         self._valid_data = data
         self._render_error = None
         if data.recipe is None:
@@ -543,7 +662,7 @@ class ArbWaveformDialog(QDialog):
         self._current_data_key = None
         self._data_key_edit.setText(self._next_data_key())
         self._set_segments(_DEFAULT_RECIPE)
-        self._preview.set_frame(render_preview("Preview updates after a valid recipe"))
+        self._preview.clear("Preview updates after a valid recipe")
         # _on_structure_changed clears _render_error before re-validating.
         self._on_structure_changed()
 
@@ -656,7 +775,7 @@ class ArbWaveformDialog(QDialog):
             self.refresh()
             self._select_data_key(data_key)
             return
-        self._show_preview(data_key, data)
+        self._preview.plot(data_key, data, normalize=self._normalize_check.isChecked())
         self.refresh()
         self._select_data_key(data_key)
 

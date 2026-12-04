@@ -181,8 +181,6 @@
 
 ## Measure UI
 
-- 2026-12-04 [Arb 波形預覽不持有 QtAgg canvas](2026-12-04-arb-preview-detached-agg.md)：繪圖生命週期。僅 Arb 預覽以 Agg 交圖像，Qt 管游標，關窗退休 debounce。
-
 - 2026-12-03 [Workflow 趨勢圖用點與誤差棒](2026-12-03-workflow-trend-errorbars.md)：圖形呈現。逐輪估計值畫點加誤差棒，設定值畫空心點，都不連線。
 - 2026-12-02 [Single-shot T1 的 gain 與 RF 分別決定分析座標](2026-12-02-singleshot-t1-sweep-analysis-coordinates.md)：分析座標。只有 gain 能用 AC-Stark 係數換算光子數，RF 在 GUI 和 Notebook 都使用原始 MHz。
 - 2026-12-01 [實驗圖標題只寫實驗名稱](2026-12-01-experiment-figure-titles.md)：圖形呈現。標題可補重要分析結果或區分圖的用途，不重複軸上的量與單位。

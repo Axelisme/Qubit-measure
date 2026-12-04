@@ -20,7 +20,6 @@ include_external_packages = True
 contract_types =
     experiment-imports: tools.check_experiment_imports.ExperimentImportsContract
     program-simulation-imports: tools.check_program_simulation_imports.ProgramSimulationImportsContract
-    arb-preview-imports: tools.check_arb_preview_imports.ArbPreviewImportsContract
 
 [importlinter:contract:experiment-directories-independent]
 name = Experiment directories do not import other experiments or foreign family helpers
@@ -308,23 +307,6 @@ source_modules =
     zcu_tools.gui.session.parameters
 forbidden_modules =
     zcu_tools.experiment
-
-# Only the private Agg renderer may reach Matplotlib from the Arb preview path.
-[importlinter:contract:arb-preview-matplotlib-boundary]
-name = Arb waveform preview depends only on detached Agg drawing
-type = arb-preview-imports
-
-[importlinter:contract:arb-preview-renderer-qt-free]
-name = Arb waveform renderer is Qt-free
-type = forbidden
-source_modules =
-    zcu_tools.gui.session.ui._arb_preview_render
-forbidden_modules =
-    qtpy
-    PyQt5
-    PyQt6
-    PySide2
-    PySide6
 
 # ADR-0067: shared session primitives cannot import app policy.
 [importlinter:contract:session-no-app]
