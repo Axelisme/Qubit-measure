@@ -9,6 +9,8 @@ from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
 from matplotlib.lines import Line2D
 from numpy.typing import NDArray
+from PyQt6.QtCore import pyqtSignal
+from qtpy import QtCore
 from qtpy.QtCore import Qt, QTimer
 from qtpy.QtGui import QShowEvent
 from qtpy.QtWidgets import (
@@ -68,11 +70,19 @@ _DEFAULT_RECIPE: FormulaRecipe = FormulaRecipe.from_raw(
 _PREVIEW_DEBOUNCE_MS = 250
 
 
+class _OwnedQtAggCanvas(FigureCanvasQTAgg):
+    redraw_requested = pyqtSignal()
+
+    def draw_idle(self) -> None:
+        # Backend resize and DPR changes use this same public entry point.
+        self.redraw_requested.emit()
+
+
 class _PreviewCanvas(QWidget):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.figure = Figure(figsize=(7.0, 3.0), dpi=100, layout="constrained")
-        self.canvas = FigureCanvasQTAgg(self.figure)
+        self.canvas = _OwnedQtAggCanvas(self.figure)
         self._ax = self.figure.subplots()
         self._time: NDArray[np.float64] | None = None
         self._idata: NDArray[np.float64] | None = None
@@ -88,10 +98,19 @@ class _PreviewCanvas(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.canvas)
 
-        self.canvas.mpl_connect("button_press_event", self._on_press)
-        self.canvas.mpl_connect("motion_notify_event", self._on_move)
-        self.canvas.mpl_connect("button_release_event", self._on_release)
         self.clear("No waveform selected")
+
+    def connect_cursor(self, scope: LifetimeScope) -> None:
+        self._dragging = False
+        canvas = self.canvas
+        for cid in (
+            canvas.mpl_connect("button_press_event", scope.callback(self._on_press)),
+            canvas.mpl_connect("motion_notify_event", scope.callback(self._on_move)),
+            canvas.mpl_connect(
+                "button_release_event", scope.callback(self._on_release)
+            ),
+        ):
+            scope.add_cleanup(lambda cid=cid: canvas.mpl_disconnect(cid))
 
     def clear(self, message: str = "") -> None:
         self._time = None
@@ -238,10 +257,14 @@ class ArbWaveformDialog(QDialog):
         # Deep path state: updated only by the debounce timer callback.
         self._valid_data: ArbWaveformData | None = None
         self._render_error: str | None = None
-        # Debounce timer fires _render_preview (the expensive render path).
+        # Formula debounce and Agg redraw have separate deadlines, one owner.
         self._preview_timer = QTimer(self)
         self._preview_timer.setSingleShot(True)
-        self._preview_timer.timeout.connect(self._render_preview)
+        self._redraw_timer = QtCore.QTimer(self)
+        self._redraw_timer.setSingleShot(True)
+        self._drawing_preview = False
+        self._finish_result: int | None = None
+        self._resume_preview = False
 
         self.setWindowTitle("Arbitrary Waveforms")
         self.setMinimumSize(980, 560)
@@ -270,27 +293,64 @@ class ArbWaveformDialog(QDialog):
         footer.addWidget(self._close_btn)
         root.addLayout(footer)
         self._close_btn.clicked.connect(self.reject)
-        self._connect_density_input()
+        self._connect_preview()
         self.refresh()
         self._reset_draft()
 
-    def _connect_density_input(self) -> None:
-        # ADR-0067: retire the input callback when the dialog finishes.
-        self._density_scope = LifetimeScope(self)
-        self._density_scope.connect(
-            self._density_edit.textChanged, self._on_structure_changed
-        )
+    def _connect_preview(self) -> None:
+        # ADR-0067: retire Qt and Matplotlib callbacks before finishing the dialog.
+        scope = self._preview_scope = LifetimeScope(self)
+        scope.connect(self._density_edit.textChanged, self._on_structure_changed)
+        scope.connect(self._segment_table.cellChanged, self._on_structure_changed)
+        scope.connect(self._normalize_check.toggled, self._on_structure_changed)
+        self._preview.connect_cursor(scope)
+        scope.connect(self._preview.canvas.redraw_requested, self._schedule_redraw)
+        scope.connect(self._preview_timer.timeout, self._render_preview)
+        scope.connect(self._redraw_timer.timeout, self._draw_preview)
+        scope.add_cleanup(self._preview_timer.stop)
+        scope.add_cleanup(self._redraw_timer.stop)
+
+    def _schedule_redraw(self) -> None:
+        if not self._drawing_preview:
+            self._redraw_timer.start(0)
+
+    def _draw_preview(self) -> None:
+        canvas = self._preview.canvas
+        if canvas.width() <= 0 or canvas.height() <= 0:
+            return
+        # Retain the dialog and its Qt parent chain for this draw, not while queued.
+        owners: list[QWidget] = [self]
+        while (parent := owners[-1].parentWidget()) is not None:
+            owners.append(parent)
+        self._drawing_preview = True
+        try:
+            canvas.draw()
+        finally:
+            self._drawing_preview = False
+            if (result := self._finish_result) is not None:
+                self._finish_result = None
+                super().done(result)
 
     def done(self, a0: int) -> None:
-        """Disconnect the density input before finishing with Qt result ``a0``."""
-        self._density_scope.close()
+        """Retire queued preview work; finish after any active native draw returns."""
+        if not self._preview_scope.closed:
+            self._resume_preview = self._preview_timer.isActive()
+        self._preview_scope.close()
+        if self._drawing_preview:
+            if self._finish_result is None:
+                self._finish_result = a0
+            return
         super().done(a0)
 
     def showEvent(self, a0: QShowEvent | None) -> None:
-        """Restore the density input callback if the dialog is shown again."""
+        """Start a fresh preview lifetime when reusing a finished dialog."""
+        if self._preview_scope.closed and self._finish_result is None:
+            self._connect_preview()
+            if self._resume_preview:
+                self._resume_preview = False
+                self._preview_timer.start(_PREVIEW_DEBOUNCE_MS)
+            self._preview.canvas.draw_idle()
         super().showEvent(a0)
-        if self._density_scope.closed:
-            self._connect_density_input()
 
     def set_read_only(self, *, read_only: bool) -> None:
         """Lock or unlock editing and Save without replacing the current draft.
@@ -412,7 +472,6 @@ class ArbWaveformDialog(QDialog):
         assert segment_header is not None
         segment_header.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
         segment_header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
-        self._segment_table.cellChanged.connect(self._on_structure_changed)
         layout.addWidget(self._segment_table)
 
         segment_btns = QHBoxLayout()
@@ -445,7 +504,6 @@ class ArbWaveformDialog(QDialog):
 
         # data_key edits only re-validate the key; structure/render state is unchanged.
         self._data_key_edit.textChanged.connect(self._on_data_key_changed)
-        self._normalize_check.toggled.connect(self._on_structure_changed)
         self._insert_before_btn.clicked.connect(
             lambda: self._insert_segment(before=True)
         )
@@ -533,7 +591,7 @@ class ArbWaveformDialog(QDialog):
         Runs cheap validation immediately; clears old render verdict (pending);
         restarts debounce timer for the expensive render path if structure is valid.
         """
-        if self._suppress_segment_change:
+        if self._suppress_segment_change or self._preview_scope.closed:
             return
         recipe = self._validate_structure()
         # Structure changed → old render result is stale; mark pending.

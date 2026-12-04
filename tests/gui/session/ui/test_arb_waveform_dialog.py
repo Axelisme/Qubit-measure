@@ -1,8 +1,6 @@
 from __future__ import annotations
 
-import time
 from pathlib import Path
-from typing import Literal, Never
 from unittest.mock import MagicMock
 
 import numpy as np
@@ -16,7 +14,6 @@ from zcu_tools.gui.session.ui.arb_waveform_dialog import ArbWaveformDialog
 from zcu_tools.gui.widgets import error_colour
 from zcu_tools.resources.waveform_assets import (
     ArbWaveformData,
-    ArbWaveformInfo,
     FormulaRecipe,
     render_formula_recipe,
 )
@@ -25,73 +22,14 @@ from tests.gui._dialog_fakes import RecordingDialogPresenter
 from tests.gui._qt_waits import qt_until
 from tests.gui._user_input import ComponentDriver
 
+from ._arb_assets import FakeArbAssets as _FakeController
 from ._waveform_timer import PreviewClock
-
-
-class _FakeController:
-    def __init__(self) -> None:
-        self.assets: dict[str, ArbWaveformData] = {}
-
-    def list_infos(self) -> list[ArbWaveformInfo]:
-        return [
-            ArbWaveformInfo(
-                data_key=name,
-                duration=data.duration,
-                sample_count=int(data.time.size),
-                has_q=data.has_q,
-                peak_abs=data.peak_abs,
-                has_recipe=data.recipe is not None,
-                mtime=time.time(),
-                file_size=0,
-                recipe=data.recipe,
-            )
-            for name, data in sorted(self.assets.items())
-        ]
-
-    def list_data_keys(self) -> list[str]:
-        return sorted(self.assets)
-
-    def load_data(self, data_key: str) -> ArbWaveformData:
-        return self.assets[data_key]
-
-    def set_formula(
-        self,
-        data_key: str,
-        recipe: FormulaRecipe | dict[str, object],
-        *,
-        overwrite: bool = False,
-    ) -> Literal["created", "overwritten"]:
-        if data_key in self.assets and not overwrite:
-            raise RuntimeError("exists")
-        self.assets[data_key] = render_formula_recipe(recipe)
-        return "overwritten" if overwrite else "created"
-
-    def get_preview(self, data_key: str) -> Never:
-        raise AssertionError("The dialog must render locally, not request a remote PNG")
-
-    def rename(self, old_data_key: str, new_data_key: str) -> None:
-        self.assets[new_data_key] = self.assets.pop(old_data_key)
-
-    def delete(self, data_key: str) -> None:
-        del self.assets[data_key]
 
 
 @pytest.fixture(autouse=True, name="_qt")
 def fixture_qt(qapp):
     """Keep the QApplication available throughout each test."""
     yield
-
-
-@pytest.fixture
-def preview_clock(monkeypatch: pytest.MonkeyPatch):
-    clock = PreviewClock()
-    monkeypatch.setattr(
-        "zcu_tools.gui.session.ui.arb_waveform_dialog.QTimer", clock.timer
-    )
-    try:
-        yield clock
-    finally:
-        clock.close()
 
 
 class _Editor:

@@ -1,6 +1,6 @@
 # Shared session UI
 
-**Last updated:** 2026-12-04，Predictor 唯讀
+**Last updated:** 2026-12-04，Arb 預覽重畫與關閉
 
 **讀者：** framework-dev、agent。查找共用 dialog 的 owner，以及 UI 命令交給 session 的接縫。
 
@@ -19,6 +19,12 @@ ArbWaveformDialog 的公式編輯器在 Normalize 旁提供 Samples/µs。預覽
 資產的 recipe 未指定密度時顯示 1000；儲存時若填 1000，recipe 不寫出密度欄位。
 密度不是有限正數，或算出的樣本數超過上限時，編輯器用同一個警示標籤顯示原因並停用 Save。
 密度與樣本上限的契約見 [資產與 recipe 約束](../../../resources/waveform_assets.md#資產與-recipe-約束)。
+
+Arb 使用原生 QtAgg。資料、游標、resize 與 DPR 經 canvas 的 `draw_idle()` 請同一個 dialog 排重畫。
+QtAgg 仍負責繪製、調整 Figure 尺寸與轉換滑鼠座標。
+Dialog 用 [LifetimeScope](../../README.md#callback-lifetime-lifetimepy) 管理重畫 timer、公式 debounce 和預覽回呼。
+關閉先取消未開始的工作。若重畫已開始，dialog 持有 Qt parent chain 到原生 `draw()` 返回，再發出 Qt `finished`。
+同一 instance 重新顯示時建立新 scope，未算完的 draft 重新排程，不沿用舊回呼。
 
 公式編輯器把渲染密度放在畫面上，不只在背後保留原值。例如打開 FAST-DRAG 資產時 Samples/µs 顯示 10000，改公式後照 10000 重算與預覽。這條只約束 ArbWaveformDialog 的公式編輯器；密度的格式與上限由 resources 擁有。使用者 2026-12-02 採用這個建議：「好，这两个都采用建议」。比較過的選項見[討論紀錄](../../../../../docs/discussions/2026-12-02-fast-drag-formula-render-density.md)。
 

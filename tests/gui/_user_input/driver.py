@@ -145,18 +145,11 @@ class ComponentDriver:
             self._window.close()
         QApplication.processEvents()
 
-    def click_at(self, x: int, y: int) -> None:
-        """Click global logical coordinates through the window's actual hit target.
-
-        Coordinates outside this shown window are a no-op. Child overlays receive
-        the event instead of covered controls, just as with physical mouse input.
-        """
-        point = self._window.mapFromGlobal(QPoint(x, y))
-        if can_interact(self._window) and self._window.rect().contains(point):
-            target = self._window.childAt(point) or self._window
-            if can_interact(target):
-                mouse_click(target, target.mapFromGlobal(QPoint(x, y)))
-        QApplication.processEvents()
+    def click_at(
+        self, x: int, y: int, *, button: Qt.MouseButton = Qt.MouseButton.LeftButton
+    ) -> None:
+        """Click global logical coordinates through the window's actual hit target."""
+        input.click_at(self._window, QPoint(x, y), button=button)
 
     def drag_at(self, start: tuple[int, int], end: tuple[int, int]) -> None:
         """Drag between global logical points on one visible, enabled hit target.
@@ -976,6 +969,10 @@ class ComponentDriver:
         """
 
         return observing.plots(self._window)
+
+    def plot_point(self, x: float, y: float) -> tuple[int, int]:
+        """Map data to logical screen pixels; raise LookupError if not on one axes."""
+        return observing.plot_point(self._window, x, y)
 
     def plot_label_bounds(self) -> tuple[PlotLabelBoundsObservation, ...]:
         """Read renderer bounds for nonempty visible ylabels on shown canvases.

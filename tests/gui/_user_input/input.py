@@ -49,21 +49,32 @@ def type_focused_text(
             widget = next_focus
 
 
-def mouse_click(widget: QWidget, at: QPoint) -> None:
-    """Press and release the left mouse button at widget coordinates at."""
+def mouse_click(
+    widget: QWidget, at: QPoint, *, button: Qt.MouseButton = Qt.MouseButton.LeftButton
+) -> None:
+    """Press and release a mouse button at a widget-local point."""
     local = QPointF(at)
     screen = QPointF(widget.mapToGlobal(at))
-    left = Qt.MouseButton.LeftButton
     for kind, buttons in (
-        (QEvent.Type.MouseButtonPress, left),
+        (QEvent.Type.MouseButtonPress, button),
         (QEvent.Type.MouseButtonRelease, Qt.MouseButton.NoButton),
     ):
         QApplication.sendEvent(
             widget,
             QMouseEvent(
-                kind, local, screen, left, buttons, Qt.KeyboardModifier.NoModifier
+                kind, local, screen, button, buttons, Qt.KeyboardModifier.NoModifier
             ),
         )
+
+
+def click_at(window: QWidget, at: QPoint, *, button: Qt.MouseButton) -> None:
+    """Click through the shown window's hit target, not through child overlays."""
+    point = window.mapFromGlobal(at)
+    if can_interact(window) and window.rect().contains(point):
+        target = window.childAt(point) or window
+        if can_interact(target):
+            mouse_click(target, target.mapFromGlobal(at), button=button)
+    QApplication.processEvents()
 
 
 def mouse_double_click(widget: QWidget, at: QPoint) -> None:
