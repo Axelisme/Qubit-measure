@@ -340,6 +340,7 @@ def _load_saved_signal(
             flow.choose_file(
                 "File…",
                 Path(native_path).relative_to(Path.cwd(), walk_up=True),
+                chooser_title="Load native data file",
                 evidence=shots / "07-file-chooser.png",
             )
         except Exception as error:
