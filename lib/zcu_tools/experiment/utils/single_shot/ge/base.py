@@ -495,10 +495,12 @@ def _plot_raw_ge_iq(
         label="Fitted centers",
     )
     ax.set(xlabel="I (a.u.)", ylabel="Q (a.u.)")
-    ax.set_title("Raw IQ with fitted g/e centers", fontsize=10, pad=23)
+    ax.set_title("Raw IQ with fitted g/e centers", fontsize=10)
+    # Reserve Q headroom for the legend without changing the density or I limits.
+    q_min, q_max = ax.get_ylim()
+    ax.set_ylim(q_min, q_max + 0.14 * (q_max - q_min))
     ax.legend(
-        loc="lower center",
-        bbox_to_anchor=(0.5, 1),
+        loc="upper center",
         ncols=3,
         fontsize=10,
         handlelength=1,
@@ -548,13 +550,10 @@ def _plot_ge_histograms(
                 linewidth=0 if annotated else None,
             )
         _plot_population_histogram(panel, xs, ge_params, histogram, annotated=annotated)
-    combined.legend(
-        loc="lower center" if annotated else "upper right",
-        bbox_to_anchor=(0.5, 1) if annotated else None,
-        ncols=2 if annotated else 1,
-        fontsize=10 if annotated else None,
-        frameon=False if annotated else None,
-    )
+    if annotated:
+        _legend_ge_histogram(combined)
+    else:
+        combined.legend(loc="upper right", ncols=1)
     combined.plot(xs, histograms[0].fitted, "b-", label="g")
     combined.plot(xs, histograms[1].fitted, "r-", label="e")
     combined.set_ylabel(
@@ -577,7 +576,6 @@ def _layout_ge_diagnostic(
         combined.set_title(
             f"Prepared assignment: {prepared:.1%}\nIdeal model: {ideal:.1%}",
             fontsize=10,
-            pad=23,
         )
         for ax in axes:
             ax.tick_params(labelsize=10)
@@ -587,16 +585,7 @@ def _layout_ge_diagnostic(
             histogram.xaxis.set_major_locator(MaxNLocator(nbins=5, min_n_ticks=2))
             histogram.set_xlabel("Projected I (a.u.)", fontsize=10)
         for panel, prep in ((ground, "g"), (excited, "e")):
-            panel.set_title(f"{prep} prep · {panel.get_title()}", fontsize=10, pad=40)
-            panel.legend(
-                loc="lower center",
-                bbox_to_anchor=(0.5, 1),
-                ncols=3,
-                fontsize=10,
-                columnspacing=1,
-                handlelength=1.5,
-                frameon=False,
-            )
+            panel.set_title(f"{prep} prep · {panel.get_title()}", fontsize=10)
         fig.set_layout_engine("constrained", hspace=0.08)
     else:
         combined.set_xlabel("I [ADC levels]", fontsize=14)
@@ -763,9 +752,14 @@ def _plot_population_histogram(
     remainder = max(0.0, 1 - pg - pe)
     if annotated:
         ax.set_title(f"g {pg:.1%} · e {pe:.1%} · remainder {remainder:.1%}")
+        _legend_ge_histogram(ax)
     else:
         ax.set_title(f"{pg:.1%} / {pe:.1%} / {remainder:.1%}", fontsize=14)
-    ax.legend()
+        ax.legend()
+
+
+def _legend_ge_histogram(ax: Axes) -> None:
+    ax.legend(loc="best", ncols=1, fontsize=10, handlelength=1.5, frameon=False)
 
 
 def _format_ge_fit_axes(
