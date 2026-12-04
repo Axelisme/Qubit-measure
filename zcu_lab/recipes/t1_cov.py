@@ -116,7 +116,7 @@ async def t1_cov(session: RecipeSession, inputs: T1CovInputs) -> T1CovReport:
     tab.check_ready()
 
     await tab.run()
-    try:
+    with tab.save_on_exit():
         analysis = await tab.analyze(
             "primary",
             result=T1CovAnalysis,
@@ -138,7 +138,7 @@ async def t1_cov(session: RecipeSession, inputs: T1CovInputs) -> T1CovReport:
         decision = await tab.ask_writeback()
         writeback_applied = False
         if decision.accepted:
-            receipt = tab.accept_writeback(decision.items)
+            receipt = tab.accept_writeback(decision.selections)
             receipt.raise_for_error()
             writeback_applied = bool(receipt.items)
 
@@ -150,8 +150,6 @@ async def t1_cov(session: RecipeSession, inputs: T1CovInputs) -> T1CovReport:
             t1b_err_us=report_number(analysis.result.t1b_err),
             writeback_applied=writeback_applied,
         )
-    finally:
-        tab.save()
 
 
 DEFINITION = t1_cov

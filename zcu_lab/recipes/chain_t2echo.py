@@ -113,7 +113,7 @@ async def chain_t2echo(
     tab.check_ready()
 
     await tab.run()
-    try:
+    with tab.save_on_exit():
         analysis = await tab.analyze("primary", result=ChainT2EchoSummary)
         if analysis.result is None:
             return ChainT2EchoReport(
@@ -143,8 +143,6 @@ async def chain_t2echo(
             tail_fraction=analysis.result.tail_fraction,
             first_read_t2_us=report_number(analysis.result.first_read_t2),
         )
-    finally:
-        tab.save()
 
 
 DEFINITION = chain_t2echo

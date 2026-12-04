@@ -2,10 +2,12 @@
 
 import base64
 from copy import deepcopy
+from pathlib import Path
 
 import pytest
 from zcu_tools.mcp.core.reply import PngImage
 from zcu_tools.mcp.measure.recipe_api import RecipeSession, recipe
+from zcu_tools.mcp.measure.session import GuiRpcError
 
 from ._analyze_support import (
     PNG,
@@ -13,7 +15,7 @@ from ._analyze_support import (
     analysis_result_reply,
     analysis_start_reply,
 )
-from ._script_recipe_support import Inputs, Report, SyntheticGui, start
+from ._script_recipe_support import Inputs, Report, SyntheticGui
 from ._support import make_client
 
 
@@ -150,21 +152,21 @@ def test_interaction_delivers_committed_state_and_inline_png(tmp_path, clients):
     assert client.transport.sent[before:] == [("tab.interact", {"tab_id": "t"})]
 
 
-@pytest.mark.parametrize("failed_format", [None, "labber"])
-def test_recipe_save_exports_each_output_once_per_explicit_attempt(
-    tmp_path, failed_format
-):
+@pytest.mark.parametrize("use_save_scope", [False, True])
+@pytest.mark.parametrize("fail_second_save", [False, True])
+def test_recipe_save_keeps_each_attempt_in_terminal_and_full_status(
+    tmp_path: Path, use_save_scope: bool, fail_second_save: bool
+) -> None:
     gui = SyntheticGui()
     exports: dict[str, list[str]] = {}
+    formats = ("data_h5", "labber", "json", "png")
 
     def respond(method, params):
-        if method not in {"tab.save_data", "tab.save_artifacts"}:
+        assert method != "tab.save_data"
+        if method != "tab.save_artifacts":
             return gui.respond(method, params)
-        formats = (
-            ("data_h5", "labber")
-            if method == "tab.save_data"
-            else ("data_h5", "labber", "json", "png")
-        )
+        assert params == {"tab_id": "tab-1", "artifacts": "all", "run_operation_id": 1}
+        failed_format = "png" if fail_second_save and exports else None
         members = {}
         for output_format in formats:
             paths = exports.setdefault(output_format, [])
@@ -180,48 +182,242 @@ def test_recipe_save_exports_each_output_once_per_explicit_attempt(
             ]
         return {
             "run_id": "native-1",
-            "artifacts": {"run": {"results": {"status": "Saved", "members": members}}},
+            "artifacts": {
+                "run": {
+                    "results": {
+                        "status": "Partially saved" if failed_format else "Saved",
+                        "members": members,
+                    }
+                }
+            },
         }
 
-    @recipe("synthetic", "Save twice only when explicitly requested")
+    @recipe("synthetic", "Save twice with separate receipts")
     async def synthetic(session: RecipeSession, inputs: Inputs) -> Report:
         tab = session.open_tab("synthetic")
         await tab.run()
+        if use_save_scope:
+            with tab.save_on_exit():
+                tab.save()
+                return Report(count=inputs.count)
         tab.save()
         tab.save()
         return Report(count=inputs.count)
 
     client = make_client(tmp_path, respond, recipes=(synthetic,))
     try:
-        execution = start(client, "synthetic")
-        execution.join()
-        snapshot = execution.snapshot()
-        assert snapshot.status == "completed", snapshot.error
+        reply = client.call("synthetic", {"count": 9}).data
+        assert reply["status"] == "completed"
+        full = client.call(
+            "status", {"execution": reply["execution"], "detail": "full"}
+        )
+        assert full["outcome"]["runs"] == reply["runs"]
         assert exports == {
             output_format: [
                 f"/synthetic/{output_format}-1",
                 f"/synthetic/{output_format}-2",
             ]
-            for output_format in ("data_h5", "labber", "json", "png")
+            for output_format in formats
         }
-        assert snapshot.outcome is not None
-        saves = snapshot.outcome.runs[0].saves
+        [run] = reply["runs"]
+        saves = run["saves"]
         assert len(saves) == 2
-        for saved in saves:
-            assert len(saved.reports) == 1
-            assert saved.status == ("failed" if failed_format else "completed")
-            assert {output.format for output in saved.outputs} == {
-                "data_h5",
-                "labber",
-                "json",
-                "png",
+        for index, saved in enumerate(saves):
+            failed = fail_second_save and index == 1
+            assert saved["status"] == ("failed" if failed else "completed")
+            assert saved["run_id"] == run["run_id"] == "native-1"
+            assert len(saved["reports"]) == 1
+            assert len(saved["outputs"]) == len(formats)
+            assert {output["format"]: output for output in saved["outputs"]} == {
+                output_format: {
+                    "format": output_format,
+                    "path": exports[output_format][index],
+                    "status": "failed"
+                    if failed and output_format == "png"
+                    else "saved",
+                    "error": "copy refused"
+                    if failed and output_format == "png"
+                    else None,
+                }
+                for output_format in formats
             }
-            for output in saved.outputs:
-                assert output.status == (
-                    "failed" if output.format == failed_format else "saved"
-                )
-                assert output.error == (
-                    "copy refused" if output.format == failed_format else None
-                )
+    finally:
+        client.context.session.close()
+
+
+def test_recipe_save_records_receipt_on_previous_run_when_new_start_is_refused(
+    tmp_path: Path,
+) -> None:
+    gui = SyntheticGui()
+
+    @recipe("synthetic", "Save the previous Run after a refused start")
+    async def synthetic(session: RecipeSession, inputs: Inputs) -> Report:
+        tab = session.open_tab("synthetic")
+        await tab.run()
+        try:
+            await tab.run()
+        except GuiRpcError:
+            assert tab.save().run_id == "native-1"
+        return Report(count=inputs.count)
+
+    def start_run(params: dict[str, object]) -> dict[str, object]:
+        if gui.runs:
+            return {
+                "ok": False,
+                "error": {"code": "precondition_failed", "message": "start refused"},
+            }
+        return {"ok": True, "result": gui.respond("tab.run_start", params)}
+
+    client = make_client(tmp_path, gui.respond, recipes=(synthetic,))
+    client.transport.replies["tab.run_start"] = start_run
+    try:
+        reply = client.call("synthetic", {"count": 9}).data
+        assert reply["status"] == "completed"
+        first, second = reply["runs"]
+        assert (first["status"], first["run_id"]) == ("completed", "native-1")
+        assert [saved["run_id"] for saved in first["saves"]] == ["native-1"]
+        assert (second["status"], second["run_id"], second["saves"]) == (
+            "failed",
+            None,
+            [],
+        )
+        sources = [
+            params["run_operation_id"]
+            for method, params in client.transport.sent
+            if method == "tab.save_artifacts"
+        ]
+        assert sources == [1]
+    finally:
+        client.context.session.close()
+
+
+@pytest.mark.parametrize("save_fails", [False, True])
+def test_needs_parameters_retains_previous_run_save_result(
+    tmp_path: Path, save_fails: bool
+) -> None:
+    gui = SyntheticGui()
+    parameter_errors = [{"path": ["count"], "message": "required for the next Run"}]
+
+    def respond(method: str, params: dict[str, object]) -> dict[str, object]:
+        reply = gui.respond(method, params)
+        if method == "tab.read_recipe_field" and gui.runs:
+            return {**reply, "errors": parameter_errors}
+        return reply
+
+    @recipe("synthetic", "Report missing parameters for a second Run")
+    async def synthetic(session: RecipeSession, inputs: Inputs) -> Report:
+        tab = session.open_tab("synthetic")
+        await tab.run()
+        with tab.save_on_exit():
+            await tab.run()
+        return Report(count=inputs.count)
+
+    client = make_client(tmp_path, respond, recipes=(synthetic,))
+    if save_fails:
+        client.transport.replies["tab.save_artifacts"] = {
+            "ok": False,
+            "error": {"code": "internal", "message": "save refused"},
+        }
+    try:
+        reply = client.call("synthetic", {"count": 9}).data
+        assert reply["status"] == "needs_parameters"
+        assert reply["missing"] == ["count"]
+        assert reply["parameter_errors"] == parameter_errors
+        assert reply["outcome"] is None
+        first, second = reply["runs"]
+        assert (first["status"], first["run_id"]) == ("completed", "native-1")
+        assert (second["status"], second["run_id"]) == ("failed", None)
+        assert second["saves"] == second["save_errors"] == []
+        if save_fails:
+            assert first["saves"] == []
+            assert first["save_errors"] == [
+                {
+                    "type": "GuiRpcError",
+                    "phase": "image_save",
+                    "message": "GUI Error (internal): save refused",
+                    "recovery": None,
+                }
+            ]
+        else:
+            assert first["save_errors"] == []
+            [receipt] = first["saves"]
+            assert (receipt["status"], receipt["run_id"]) == ("completed", "native-1")
+            assert len(receipt["reports"]) == 1
+        assert [
+            params["run_operation_id"]
+            for method, params in client.transport.sent
+            if method == "tab.save_artifacts"
+        ] == [1]
+        execution = {"execution": reply["execution"]}
+        assert client.call("wait", execution).data == reply
+        for detail in ("summary", "full"):
+            queried = client.call("status", {**execution, "detail": detail})
+            assert {key: queried[key] for key in reply} == reply
+    finally:
+        client.context.session.close()
+
+
+def test_save_on_exit_asks_gui_to_save_the_run_captured_on_entry(
+    tmp_path: Path,
+) -> None:
+    gui = SyntheticGui()
+
+    @recipe("synthetic", "Replace the Run before leaving its Save scope")
+    async def synthetic(session: RecipeSession, inputs: Inputs) -> Report:
+        tab = session.open_tab("synthetic")
+        await tab.run()
+        try:
+            with tab.save_on_exit():
+                await tab.run()
+                return Report(count=inputs.count)
+        except GuiRpcError as error:
+            assert error.reason == "result_superseded"
+            raise
+
+    def save(params: dict[str, object]) -> dict[str, object]:
+        assert params == {"tab_id": "tab-1", "artifacts": "all", "run_operation_id": 1}
+        assert gui.runs == 2
+        return {
+            "ok": False,
+            "error": {
+                "code": "precondition_failed",
+                "message": "Run result was replaced",
+                "reason": "result_superseded",
+            },
+        }
+
+    client = make_client(tmp_path, gui.respond, recipes=(synthetic,))
+    client.transport.replies["tab.save_artifacts"] = save
+    try:
+        reply = client.call("synthetic", {"count": 9}).data
+        assert reply["status"] == "failed"
+        assert reply["failure"]["phase"] == "image_save"
+        assert "Run result was replaced" in reply["failure"]["reason"]
+        assert [run["run_id"] for run in reply["runs"]] == ["native-1", "native-2"]
+        assert all(not run["saves"] for run in reply["runs"])
+    finally:
+        client.context.session.close()
+
+
+def test_save_on_exit_requires_a_run_before_entering_the_block(tmp_path: Path) -> None:
+    gui = SyntheticGui()
+
+    @recipe("synthetic", "Enter a save scope without a Run")
+    async def synthetic(session: RecipeSession, inputs: Inputs) -> Report:
+        tab = session.open_tab("synthetic")
+        with tab.save_on_exit():
+            pytest.fail("Entered the Save scope without a Run")
+        return Report(count=inputs.count)
+
+    client = make_client(tmp_path, gui.respond, recipes=(synthetic,))
+    try:
+        reply = client.call("synthetic", {"count": 9}).data
+        assert reply["status"] == "failed"
+        assert (
+            reply["failure"]["reason"] == "Run the tab before entering save_on_exit()"
+        )
+        assert not any(
+            method == "tab.save_artifacts" for method, _ in client.transport.sent
+        )
     finally:
         client.context.session.close()

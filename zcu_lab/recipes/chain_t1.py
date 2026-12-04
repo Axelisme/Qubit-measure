@@ -108,7 +108,7 @@ async def chain_t1(session: RecipeSession, inputs: ChainT1Inputs) -> ChainT1Repo
     tab.check_ready()
 
     await tab.run()
-    try:
+    with tab.save_on_exit():
         analysis = await tab.analyze("primary", result=ChainT1Summary)
         if analysis.result is None:
             return ChainT1Report(
@@ -136,8 +136,6 @@ async def chain_t1(session: RecipeSession, inputs: ChainT1Inputs) -> ChainT1Repo
             expected_band_high=analysis.result.expected_band_high,
             tail_fraction=analysis.result.tail_fraction,
         )
-    finally:
-        tab.save()
 
 
 DEFINITION = chain_t1

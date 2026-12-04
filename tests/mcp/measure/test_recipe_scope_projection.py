@@ -164,11 +164,11 @@ def test_execution_projects_only_the_current_run_progress(tmp_path: Path) -> Non
         assert waiting["status"] == "waiting"
         waiting_status = client.call("status", selector)
         client.call(
-            "answer",
+            "answer_and_wait",
             {
                 **selector,
                 "request_id": waiting["pending_question"]["request_id"],
-                "answer": {"accepted": False, "items": []},
+                "answer": {"accepted": False, "selections": []},
             },
         )
         wait_for_terminal(execution)

@@ -109,7 +109,7 @@ async def two_qubit_cz_amplitude(
     tab.check_ready()
 
     await tab.run()
-    try:
+    with tab.save_on_exit():
         analysis = await tab.analyze("primary", result=CZAmplitudeAnalysis)
         if analysis.result is None:
             return CZAmplitudeReport(analysis_failure=analysis.reason)
@@ -131,8 +131,6 @@ async def two_qubit_cz_amplitude(
             analysis_failure=fit.reason,
             writeback_applied=applied,
         )
-    finally:
-        tab.save()
 
 
 DEFINITION = two_qubit_cz_amplitude

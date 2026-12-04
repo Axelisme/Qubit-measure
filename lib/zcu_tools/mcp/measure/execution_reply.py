@@ -197,6 +197,7 @@ def _script_execution(
 ) -> dict[str, YamlValue]:
     projected = TypeAdapter(dict[str, YamlValue]).validate_python(snapshot)
     status = projected["status"]
+    preflight_runs = projected.pop("preflight_runs")
     failure: dict[str, YamlValue] = {}
     if status == "failed":
         error = projected["error"]
@@ -206,10 +207,16 @@ def _script_execution(
         if error.get("recovery") is not None:
             failure["recovery"] = error["recovery"]
     if detail == "full":
-        return {**projected, **failure}
+        return {
+            **projected,
+            **failure,
+            **({"runs": preflight_runs} if status == "needs_parameters" else {}),
+        }
     if status == "needs_parameters":
         return {
             "status": status,
+            "execution": projected["execution"],
+            "runs": preflight_runs,
             "missing": projected["missing"],
             "outcome": None,
             **(
@@ -246,8 +253,8 @@ def project_execution(
     Recipe terminal summaries contain status/report/runs/execution; failed
     replies also contain failure with attempted phase and human reason, without
     a formatted traceback. Nonterminal replies retain execution and explicit
-    pending question/analysis. Missing
-    parameters return needs_parameters/missing/outcome=None. Full replies retain
+    pending question/analysis. Missing parameters retain execution, runs,
+    missing and outcome=None. Full replies retain
     the complete snapshot, including detached per-Run conditions, native analysis
     estimates/invalid paths, explicit writeback candidates and errors.
     Estimates remain at each stage\'s owner-native summary, with original values,
