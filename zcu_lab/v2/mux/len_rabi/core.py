@@ -21,7 +21,7 @@ compiles once per point and reuses each program across rounds. Each program runs
 one round. Both paths apply optional common reset, simultaneous drives and mux readout.
 Branches start together; short branches wait for the longest branch at that point. Pre/post delays stay
 unchanged. There is no end alignment, end padding or sweep-wide maximum padding.
-All participants share reps, rounds, initial_delay and relax_delay.
+All participants share reps, rounds and relax_delay.
 Program modules perform native conversion and averaging.
 
 Results and cancellation
@@ -232,8 +232,8 @@ class MuxLenRabiCfg(ConfigBase):
     participants. Arb duration belongs to its asset and cannot be swept.
     earlystop_snr optionally stops the host scan after a full round when every
     participant reaches the threshold; None disables it. Hardware scans ignore it.
-    Explicit reps/rounds are positive; initial_delay/relax_delay are finite
-    nonnegative us. No capture, bindings or writeback destinations are stored.
+    Explicit reps/rounds are positive. relax_delay is finite and nonnegative
+    in us. No capture, bindings or writeback destinations are stored.
     """
 
     reset: Annotated[
@@ -285,14 +285,6 @@ class MuxLenRabiCfg(ConfigBase):
             description="Host scan stops after a full round when every tone reaches this SNR; None disables.",
         ),
     ] = Field(default=None, gt=0)
-    initial_delay: Annotated[
-        float,
-        FieldMeta(
-            label="Initial delay",
-            unit="µs",
-            description="Delay before the first repetition.",
-        ),
-    ] = Field(default=1.0, ge=0, allow_inf_nan=False)
     relax_delay: Annotated[
         float,
         FieldMeta(
@@ -482,7 +474,6 @@ class MuxLenRabiExp(Experiment[MuxRabiResult, MuxLenRabiCfg]):
             builder = TimelineBuilder(
                 context.soccfg,
                 reps=cfg.reps,
-                initial_delay=cfg.initial_delay,
                 relax_delay=cfg.relax_delay,
             )
             builder.add_loop("point", cfg.expts)
@@ -568,7 +559,6 @@ class MuxLenRabiExp(Experiment[MuxRabiResult, MuxLenRabiCfg]):
                         builder = TimelineBuilder(
                             context.soccfg,
                             reps=cfg.reps,
-                            initial_delay=cfg.initial_delay,
                             relax_delay=cfg.relax_delay,
                         )
                         if cfg.reset is not None:

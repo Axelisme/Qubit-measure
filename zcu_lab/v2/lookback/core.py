@@ -74,12 +74,6 @@ class LookbackCfg(ConfigBase):
             description="Enter the wait after each shot (µs) before repeating the readout.",
         ),
     ]
-    initial_delay: Annotated[
-        float,
-        FieldMeta(
-            label="Initial delay", unit="µs", description="Delay before the first shot."
-        ),
-    ] = 1.0
 
 
 class LookbackExp(Experiment[LookbackResult, LookbackCfg]):
@@ -93,7 +87,8 @@ class LookbackExp(Experiment[LookbackResult, LookbackCfg]):
         z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
         result_type=LookbackResult,
         cfg_type=LookbackCfg,
-        cfg_schema_version="3.0",
+        # ADR-0069: Removing persisted initial_delay requires a new cfg major.
+        cfg_schema_version="4.0",
         tag="lookback",
     )
 
@@ -121,7 +116,6 @@ class LookbackExp(Experiment[LookbackResult, LookbackCfg]):
         builder = TimelineBuilder(
             context.soccfg,
             reps=self.REPS,
-            initial_delay=run_cfg.initial_delay,
             relax_delay=run_cfg.relax_delay,
         )
         if run_cfg.reset is not None:

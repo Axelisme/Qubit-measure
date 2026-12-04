@@ -203,14 +203,6 @@ class IdleZZCfg(ConfigBase):
             description="Enter repeated delay scans at each DC bias point.",
         ),
     ] = Field(default=1, gt=0)
-    initial_delay: Annotated[
-        float,
-        FieldMeta(
-            label="Initial wait",
-            unit="µs",
-            description="Enter the wait before the first shot of each round.",
-        ),
-    ] = 1.0
     relax_delay: Annotated[
         float,
         FieldMeta(
@@ -341,7 +333,8 @@ class IdleZZExp(Experiment[IdleZZResult, IdleZZCfg]):
         ),
         result_type=IdleZZResult,
         cfg_type=IdleZZCfg,
-        cfg_schema_version="7.0",
+        # ADR-0069: Removing persisted initial_delay requires a new cfg major.
+        cfg_schema_version="8.0",
         tag="two_qubit/idle_zz",
         result_builder=restore_result,
     )
@@ -400,7 +393,6 @@ class IdleZZExp(Experiment[IdleZZResult, IdleZZCfg]):
                 builder = TimelineBuilder(
                     context.soccfg,
                     reps=config.reps,
-                    initial_delay=config.initial_delay,
                     relax_delay=config.relax_delay,
                 )
                 builder.add_loop("spectator_states", 2)  # 0 = I, 1 = Xπ (outer)

@@ -1,8 +1,8 @@
 """T2 Hahn echo with a K-cycle readout chain at every delay.
 
-One cycle is one rep: the thermalisation wait K (relax_delay), then eight
-blocks of (π/2, wait x/2, π, wait x/2, π/2, read, read). The host
-reduces each cycle to 65 numbers and keeps only running sums. Analysis fits
+One cycle is one rep with eight blocks of (π/2, wait x/2, π, wait x/2,
+π/2, read, read). The host reduces each cycle to 65 numbers and keeps only
+running sums. Analysis fits
 all 65 numbers jointly with echo curves. The starting values come from the
 first-read fit when available, or from the saved wait span otherwise.
 """
@@ -136,7 +136,7 @@ class ChainT2EchoCfg(ConfigBase):
             label="Cycle thermalisation wait K",
             unit="µs",
             decimals=3,
-            description="Enter the wait before each cycle (µs); use at least 5 × T1 to start near thermal equilibrium.",
+            description="Wait K after each cycle. Use at least 5 × T1 between cycles. The first cycle starts after a fixed 1.0 µs.",
         ),
     ]
 
@@ -155,10 +155,11 @@ class ChainT2EchoExp(Experiment[CycleSums, ChainT2EchoCfg]):
     def run(self, cfg: ChainT2EchoCfg, *, context: RunContext) -> CycleSums:
         """Sweep the total echo wait with one K-cycle per rep.
 
-        Each cycle waits relax_delay (K), then plays eight blocks of π/2, wait
-        x/2, π, wait x/2, π/2 and two reads. With the π pulse on the π/2
-        pulse's axis, a zero-delay block is a 2π rotation and returns the
-        qubit to its start. One round makes cfg.reps cycles at every delay. After each round the live plot
+        Each cycle plays eight blocks of π/2, wait x/2, π, wait x/2, π/2
+        and two reads, then waits relax_delay (K). The first cycle starts
+        after 1.0 µs. With the π pulse on the π/2 pulse's axis, a zero-delay
+        block is a 2π rotation and returns the qubit to its start. One round
+        makes cfg.reps cycles at every delay. After each round the live plot
         shows the all-number and first-read curves in sigma. Return the
         running sums of all completed rounds as CycleSums along the total
         delay axis in us, rounded so both halves are on the hardware grid.
@@ -196,12 +197,12 @@ class ChainT2EchoExp(Experiment[CycleSums, ChainT2EchoCfg]):
             on_update=update,
         )
 
-        # 2. One cycle per rep: K, then (π/2, x/2, π, x/2, π/2, read, read) x 8.
+        # 2. One cycle per rep: (π/2, x/2, π, x/2, π/2, read, read) x 8, then K.
         with Schedule(augmented_sums, scope=context.scope) as sched:
+            # ADR-0069: Use the builder's first-shot default, not relax_delay.
             builder = TimelineBuilder(
                 context.soccfg,
                 reps=cfg.reps,
-                initial_delay=cfg.relax_delay,
                 relax_delay=cfg.relax_delay,
             )
             delay = builder.add_sweep("delay", cfg.delay)

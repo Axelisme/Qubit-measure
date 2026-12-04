@@ -95,7 +95,6 @@ def make_form(ctx: FormContext) -> Form[LookbackCfg]:
             ),
             "relax_delay": 0.0,
             "rounds": 10,
-            "initial_delay": Hidden(),
         },
     ).with_seed_metadata(
         {

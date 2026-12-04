@@ -45,4 +45,4 @@ CZ 結果可提案更新 `$coupler.pulses.cz_qubit1`、`cz_qubit2` 及對應的�
 
 共用操作見 [`zcu_lab/v2/operator-workflow.md`](../operator-workflow.md)。Analyze 用來源 Run／Load 的 cfg 與計數，不用目前表單替代；沒有來源 capture 不能寫回。Load 不改現有表單。
 
-搬移前同 schema 的 Native 結果用新入口 Load，不必轉檔。見 [registry key 與 Native tag 對照](../heralded/README.md#開新-tab-與載入搬移前的結果)。軸名、tag 或 layout 不相容的舊檔（例如早期 IQ 格式或 RB 的 round 軸）不自動轉換，保留原檔並用寫出版本開啟。結果相容但 cfg major 不合時保留結果和 metadata，不還原 cfg。需 cfg 的分析不能據此給提案。原生結果保存計數，不保存逐 shot IQ，見 [Two-qubit 實驗清單](../README.md#two-qubit-實驗清單)。
+用新入口 Load 搬移前的 Native 檔，入口見 [registry key 與 Native tag 對照](../heralded/README.md#開新-tab-與載入搬移前的結果)。Tag、軸名及 layout 相容時，不必轉檔。若 cfg major 不合，Load 仍保留結果和 metadata，但不還原 cfg。需要原 cfg 的分析請用能讀該 cfg 的舊版。結果格式不相容的檔案，例如早期 IQ 格式或 RB 的 round 軸，請保留原檔並用寫檔時的版本開啟。原生結果保存計數，不保存逐 shot IQ，見 [Two-qubit 實驗清單](../README.md#two-qubit-實驗清單)。

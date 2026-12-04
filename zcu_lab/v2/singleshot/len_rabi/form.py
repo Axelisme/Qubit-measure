@@ -42,6 +42,5 @@ def make_form(ctx: FormContext) -> Form[LenRabiCfg]:
             "length": Range(0.03, length_stop, expts=51),
             "relax_delay": t1_initial_time(ctx.parameters, multiplier=5),
             "shots": 1000,
-            "initial_delay": Hidden(),
         },
     )

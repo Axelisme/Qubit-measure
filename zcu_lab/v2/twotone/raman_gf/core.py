@@ -105,9 +105,6 @@ class RamanGFCfg(ConfigBase):
     relax_delay: Annotated[float, FieldMeta(label="Relax delay", unit="µs")] = Field(
         ge=0
     )
-    initial_delay: Annotated[float, FieldMeta(label="Initial delay", unit="µs")] = (
-        Field(default=1, ge=0)
-    )
 
 
 def restore_result(data: GroupedLoadData[RamanGFCfg]) -> RamanGFResult:
@@ -150,7 +147,8 @@ class RamanGFExp(Experiment[RamanGFResult, RamanGFCfg]):
         cfg_type=RamanGFCfg,
         result_builder=restore_result,
         tag="twotone/raman_gf",
-        cfg_schema_version="4.0",
+        # ADR-0069: Removing persisted initial_delay requires a new cfg major.
+        cfg_schema_version="5.0",
         labber_layout="independent",
     )
 
@@ -194,7 +192,6 @@ class RamanGFExp(Experiment[RamanGFResult, RamanGFCfg]):
                 builder = TimelineBuilder(
                     context.soccfg,
                     reps=cfg.shots,
-                    initial_delay=cfg.initial_delay,
                     relax_delay=cfg.relax_delay,
                 )
                 builder.emit(

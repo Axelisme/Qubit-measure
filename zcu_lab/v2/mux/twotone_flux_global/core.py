@@ -60,7 +60,7 @@ class TwotoneFluxGlobalCfg(ConfigBase):
     participants selects unique original indices in acquisition/result order.
     flux_unit is A, V or native without conversion; settle is a finite
     nonnegative wait in seconds after each coil write. reps/rounds are positive
-    averaging counts; initial_delay/relax_delay are finite nonnegative us.
+    averaging counts; relax_delay is finite and nonnegative in us.
     Selected tones need drive and frequency settings, with independent drive
     generators separate from readout. Invalid settings raise before any DC write.
     """
@@ -136,14 +136,6 @@ class TwotoneFluxGlobalCfg(ConfigBase):
             description="Number of software acquisition rounds.",
         ),
     ] = Field(default=1, gt=0)
-    initial_delay: Annotated[
-        float,
-        FieldMeta(
-            label="Initial delay",
-            unit="µs",
-            description="Delay before the first repetition.",
-        ),
-    ] = Field(default=1.0, ge=0, allow_inf_nan=False)
     relax_delay: Annotated[
         float,
         FieldMeta(
@@ -232,7 +224,8 @@ class TwotoneFluxGlobalExp(Experiment[MuxFluxResult, TwotoneFluxGlobalCfg]):
         mux_flux_spec(
             TwotoneFluxGlobalCfg,
             tag="mux/twotone_flux_global",
-            cfg_schema_version="5.0",
+            # ADR-0069: Removing persisted initial_delay requires a new cfg major.
+            cfg_schema_version="6.0",
         )
     )
 
@@ -314,7 +307,6 @@ class TwotoneFluxGlobalExp(Experiment[MuxFluxResult, TwotoneFluxGlobalCfg]):
                 builder = TimelineBuilder(
                     context.soccfg,
                     reps=cfg.reps,
-                    initial_delay=cfg.initial_delay,
                     relax_delay=cfg.relax_delay,
                 )
                 builder.add_loop("point", cfg.expts)

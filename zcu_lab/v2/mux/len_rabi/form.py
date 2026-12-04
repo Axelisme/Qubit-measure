@@ -71,7 +71,6 @@ def make_form(ctx: FormContext) -> Form[MuxLenRabiCfg]:
             "expts": 101,
             "participants": [index for index in participants],
             "relax_delay": mux_relax_delay(ctx, names),
-            "initial_delay": Hidden(),
             "reps": 1000,
             "rounds": 10,
         },
