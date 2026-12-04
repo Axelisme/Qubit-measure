@@ -8,16 +8,14 @@ import scipy as sp
 from numpy.typing import NDArray
 
 from ..base import fit_func
+from ._delay import (
+    AdjacentPhase,
+    DelaySearchBoundaryError,
+    find_branch,
+    is_uniform_frequency_grid,
+)
 
 _DEFAULT_EDELAY_SEARCH_PERIODS = 2.0
-_EDELAY_BRANCH_OVERSAMPLING = 8.0
-_EDELAY_BRANCH_CHUNK_SIZE = 512
-_MAX_EDELAY_BRANCH_CANDIDATES = 100_001
-_EDELAY_AMBIGUITY_MARGIN = 1e-6
-
-
-class _EDelaySearchBoundaryError(ValueError):
-    """Internal signal that the current branch-search radius was truncated."""
 
 
 def run_complex_refinement(
@@ -85,12 +83,6 @@ def get_rough_edelay(
     return -slope / (2 * np.pi)
 
 
-def is_uniform_frequency_grid(freq_steps: NDArray[np.float64]) -> bool:
-    """Check whether the validated adjacent frequency gaps have equal magnitude."""
-    abs_steps = np.abs(freq_steps)
-    return bool(np.allclose(abs_steps, np.median(abs_steps), rtol=1e-8, atol=0.0))
-
-
 def _aggregate_rough_edelays(
     freq_steps: NDArray[np.float64], rough_edelays: NDArray[np.float64]
 ) -> float:
@@ -143,101 +135,6 @@ def align_uniform_edelay_aliases(
     offsets = (edelays - reference + 0.5 * alias_period) % alias_period
     offsets -= 0.5 * alias_period
     return reference + offsets
-
-
-def _find_edelay_branch(
-    freqs: NDArray[np.float64],
-    signal_rows: NDArray[np.complex128],
-    rough_edelay: float,
-    search_radius: float,
-) -> float:
-    """Find the nonuniform-grid delay branch from adjacent unit-phasor coherence."""
-    if not np.isfinite(search_radius) or search_radius <= 0.0:
-        raise ValueError(
-            "electrical-delay branch search radius must be positive and finite"
-        )
-
-    freq_steps = np.diff(freqs)
-    if not (np.all(freq_steps > 0.0) or np.all(freq_steps < 0.0)):
-        raise ValueError("resonance fit frequencies must be strictly monotonic")
-    amplitudes = np.abs(signal_rows)
-    max_amplitudes = np.max(amplitudes, axis=1, keepdims=True)
-    if np.any(max_amplitudes <= 0.0):
-        raise ValueError("electrical-delay branch search requires non-zero signal rows")
-    if is_uniform_frequency_grid(freq_steps):
-        # A uniform grid cannot distinguish delays separated by 1 / |df|. Keep the
-        # local alias supplied by get_rough_edelay rather than selecting an arbitrary
-        # equivalent branch from a finite global search interval.
-        return rough_edelay
-    valid = amplitudes > max_amplitudes * 1e-12
-    valid_pairs = valid[:, 1:] & valid[:, :-1]
-    if np.count_nonzero(valid_pairs) < 3:
-        raise ValueError(
-            "electrical-delay branch search requires at least three valid signal pairs"
-        )
-
-    units = np.zeros_like(signal_rows)
-    units[valid] = signal_rows[valid] / amplitudes[valid]
-    phase_steps = units[:, 1:] * np.conj(units[:, :-1])
-    weighted_phase_steps = np.sum(valid_pairs * phase_steps, axis=0)
-    weight_sum = float(np.count_nonzero(valid_pairs))
-
-    span = float(np.ptp(freqs))
-    candidate_step = 1.0 / (_EDELAY_BRANCH_OVERSAMPLING * span)
-    max_steps_each_side = (_MAX_EDELAY_BRANCH_CANDIDATES - 1) // 2
-    if search_radius > max_steps_each_side * candidate_step:
-        raise ValueError(
-            "electrical-delay branch search exceeds the candidate resource limit; "
-            "reduce search_radius or pass an explicit edelay"
-        )
-    steps_each_side = int(np.floor(search_radius / candidate_step))
-    candidate_count = 2 * steps_each_side + 1
-    if candidate_count > _MAX_EDELAY_BRANCH_CANDIDATES:
-        raise ValueError(
-            "electrical-delay branch search would require "
-            f"{candidate_count} candidates; reduce search_radius or pass an explicit "
-            "edelay"
-        )
-    offsets = candidate_step * np.arange(
-        -steps_each_side, steps_each_side + 1, dtype=np.float64
-    )
-    candidates = rough_edelay + offsets
-    scores = np.empty(candidate_count, dtype=np.float64)
-    for start in range(0, candidate_count, _EDELAY_BRANCH_CHUNK_SIZE):
-        stop = min(start + _EDELAY_BRANCH_CHUNK_SIZE, candidate_count)
-        corrections = np.exp(
-            1j * 2.0 * np.pi * candidates[start:stop, None] * freq_steps[None, :]
-        )
-        scores[start:stop] = np.real(corrections @ weighted_phase_steps) / weight_sum
-
-    best_score = float(np.max(scores))
-    tie_atol = 64.0 * np.finfo(np.float64).eps * max(1.0, abs(best_score))
-    tied = np.flatnonzero(scores >= best_score - tie_atol)
-    best_index = int(tied[np.argmin(np.abs(offsets[tied]))])
-    if best_index == 0 or best_index == candidate_count - 1:
-        raise _EDelaySearchBoundaryError(
-            "electrical-delay branch optimum reached the search boundary; increase "
-            "search_radius or pass an explicit edelay"
-        )
-
-    peak_indices = (
-        np.flatnonzero((scores[1:-1] > scores[:-2]) & (scores[1:-1] >= scores[2:])) + 1
-    )
-    other_peaks = peak_indices[peak_indices != best_index]
-    score_margin = (
-        best_score - float(np.max(scores[other_peaks]))
-        if len(other_peaks) > 0
-        else None
-    )
-    if score_margin is not None and score_margin < _EDELAY_AMBIGUITY_MARGIN:
-        warnings.warn(
-            "electrical-delay branch search is ambiguous; using the strongest "
-            "adjacent-phase-coherence branch",
-            RuntimeWarning,
-            stacklevel=2,
-        )
-
-    return float(candidates[best_index])
 
 
 def _validate_edelay_branch_inputs(
@@ -307,11 +204,12 @@ def find_edelay_branch(
             "electrical-delay maximum search radius must be positive and finite"
         )
 
+    coherence = AdjacentPhase(freqs, signal_rows)
     current_radius = search_radius
     while True:
         try:
-            return _find_edelay_branch(freqs, signal_rows, rough_edelay, current_radius)
-        except _EDelaySearchBoundaryError as exc:
+            return find_branch(coherence, rough_edelay, current_radius)
+        except DelaySearchBoundaryError as exc:
             if max_search_radius is None:
                 raise
             if current_radius >= max_search_radius:

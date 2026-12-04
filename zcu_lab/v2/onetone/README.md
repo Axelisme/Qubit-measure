@@ -1,8 +1,8 @@
 # One-tone 掃頻初值
 
-**讀者：** lab-author。查閱 one-tone 表單的 readout timing 初值與共用來源。
+**讀者：** lab-author。查閱 one-tone 表單的 readout timing 初值與 `freq` 的 Python 分析入口。
 
-**Last updated:** 2026-12-01，range_find 靜態分析；`freq` 預設 hanger 選用投影擬合
+**Last updated:** 2026-12-04，`freq` 的 Python 分析選項
 
 `freq`、`power_dep`、`flux_dep`、`range_find` 的 `make_form` 共用
 [`_form_shared.py`](_form_shared.py) 的 `initial_readout_timing`。
@@ -45,7 +45,7 @@ Open／Reset 從固定 capture 讀取 resonator 校準，並以 `readout` Templa
 
 ## `freq` 的 hanger 初值與 delay
 
-只有 `freq` 的 Analyze 明選 hanger、自由 delay、開振幅斜率及關二次相位時，才選用
+`freq` 的 One pole Analyze 明選 hanger、自由 delay、開振幅斜率及關二次相位時，才選用
 [投影擬合](../../../lib/zcu_tools/analysis/fitting/README.md#hanger-投影擬合)。
 例如，以預設 Analyze 擬合等距掃描時，共振可供使用，但不提議該次 delay 作校準。
 其他設定與 mux、power sweep 不改算法。實驗 adapter 用數值 owner 回傳的診斷決定
@@ -53,6 +53,21 @@ Open／Reset 從固定 capture 讀取 resonator 校準，並以 `readout` Templa
 
 2026-11-30，使用者：「好，那就照這樣實作，也請你還原我原本的onetone/freq分析圖格式」。
 使用者確認範圍及接縫時答「可以」。選項比較見 [Hanger 投影擬合討論](../../../docs/discussions/2026-11-30-onetone-hanger-projection.md)。
+
+`freq` 在 Run／Load 建立 Analyze options 時，用 sweep 的 generator／ADC 與固定參數來源核對 `$resonator.ext.edelay`。兩個通道都符合才預填有限的 delay seed。One pole 和 [Two poles](freq/guide.md#fit-a-two-pole-mixture) 都只用表單值。清空走受限搜尋，Analyze 不再查校準。
+Two poles 分析同一條 IQ，不改 Run 或 cfg，也不產生寫回提案。
+
+## `freq` 的 Python 分析選項
+
+依 [ADR-0069](../../../docs/adr/0069-experiment-core-and-frontends.md#核心與前端)，
+[`FreqExp.analyze`](freq/core.py) 只接受 `FreqExp.Options()` 建立的實驗選項。
+`fit_mode` 是實驗的 pole 數選擇，不是共用擬合器的設定。
+
+舊程式若直接傳 `ResonanceOptions(model_type="hm", fit_bg_amp_slope=True)`，現在會在擬合前收到 `TypeError`。
+改傳 `FreqExp.Options(model_type="hm", fit_bg_amp_slope=True)`。模型、背景與 delay 參數的名稱和預設值不變。
+已用 `FreqExp.Options()` 的程式不需改；其他實驗與共用擬合器不受影響。
+
+使用者 2026-12-04：「这属于是巧合的偶合， 也就是原本只是刚好有一样的需求， 所以共用。这种东西的处理方式就是一旦有不同的需求， 那就要结偶合。所以我会认为只有第二种」。兩個選項見[分析選項的討論](../../../docs/discussions/2026-12-04-onetone-freq-analysis-options.md)。
 
 ## Mux 初值
 
