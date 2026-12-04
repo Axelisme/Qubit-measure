@@ -7,8 +7,11 @@ from typing import Any, cast
 
 import numpy as np
 from matplotlib.axes import Axes
+from matplotlib.backend_bases import RendererBase
 from matplotlib.figure import Figure
+from matplotlib.legend import Legend
 from matplotlib.ticker import MaxNLocator
+from matplotlib.transforms import Bbox
 from numpy.typing import NDArray
 from pydantic import Field
 from pydantic.dataclasses import dataclass as pydantic_dataclass
@@ -485,21 +488,19 @@ def _plot_raw_ge_iq(
     plot_ge_iq_density(ax, signals[0], signals[1])
     ax.scatter([], [], marker="s", color="b", label="g prep")
     ax.scatter([], [], marker="s", color="r", label="e prep")
+    center_size, center_stroke = 26, 1.5
     ax.scatter(
         [z.real for z in centers],
         [z.imag for z in centers],
         color=["navy", "darkred"],
         marker="x",
-        s=26,
-        linewidths=1.5,
+        s=center_size,
+        linewidths=center_stroke,
         label="Fitted centers",
     )
     ax.set(xlabel="I (a.u.)", ylabel="Q (a.u.)")
     ax.set_title("Raw IQ with fitted g/e centers", fontsize=10)
-    # Reserve Q headroom for the legend without changing the density or I limits.
-    q_min, q_max = ax.get_ylim()
-    ax.set_ylim(q_min, q_max + 0.14 * (q_max - q_min))
-    ax.legend(
+    legend = ax.legend(
         loc="upper center",
         ncols=3,
         fontsize=10,
@@ -510,6 +511,68 @@ def _plot_raw_ge_iq(
         frameon=False,
     )
     ax.grid(False)
+    _reserve_raw_iq_legend_space(
+        ax,
+        legend,
+        max(z.imag for z in centers),
+        (math.sqrt(center_size) + center_stroke) / 2,
+    )
+
+
+def _reserve_raw_iq_legend_space(
+    ax: Axes, legend: Legend, center_top: float, center_radius_pt: float
+) -> None:
+    i_min, i_max = ax.get_xlim()
+    q_min, data_top = ax.get_ylim()
+    i_span = i_max - i_min
+    q_max = data_top + 0.14 * (data_top - q_min)
+    ax.set_ylim(q_min, q_max)
+    legend.set_in_layout(
+        False
+    )  # This artist belongs inside the axes, not in its margins.
+    fig = ax.get_figure(root=False)
+    assert fig is not None
+    i_view, q_view = (i_min, i_max), (q_min, q_max)
+
+    def reserve_space(_: object, renderer: RendererBase) -> Bbox:
+        nonlocal i_view, q_view
+        # A caller's explicit view (including zoom) takes precedence.
+        position = ax.get_position(original=True)
+        if ax.get_xlim() != i_view or ax.get_ylim() != q_view:
+            return position
+        # Measure the subplot slot before Matplotlib applies equal aspect.
+        slot = position.transformed(fig.transSubfigure)
+        box = legend.get_window_extent(renderer)
+        px_per_pt = float(np.asarray(renderer.points_to_pixels(1.0)).item())
+        pad = legend.borderaxespad * legend.prop.get_size_in_points() * px_per_pt
+        above_data = box.height + pad + px_per_pt
+        above_center = above_data + center_radius_pt * px_per_pt
+        if slot.width < box.width or slot.height <= above_center:
+            return position  # A physically smaller slot cannot fit the legend at this font size.
+
+        # Adding Q headroom to a height-limited box changes pixels per unit in
+        # both directions. Solve for the scale before expanding either limit.
+        scale = min(
+            slot.width / i_span,
+            slot.height / (q_max - q_min),
+            (slot.height - above_data) / (data_top - q_min),
+        )
+        if center_top > q_min:
+            scale = min(scale, (slot.height - above_center) / (center_top - q_min))
+        i_extra = 0.0
+        if i_span * scale < box.width:
+            padded_width = min(box.width + 2 * pad, slot.width)
+            i_extra = (padded_width / scale - i_span) / 2
+        upper_q = max(
+            q_max, data_top + above_data / scale, center_top + above_center / scale
+        )
+        if i_view != (i_min - i_extra, i_max + i_extra):
+            i_view = ax.set_xlim(i_min - i_extra, i_max + i_extra, emit=False)
+        if q_view != (q_min, upper_q):
+            q_view = ax.set_ylim(q_min, upper_q, emit=False)
+        return position
+
+    ax.set_axes_locator(reserve_space)
 
 
 def _mark_rotated_centers(ax: Axes, centers: tuple[complex, complex]) -> None:
