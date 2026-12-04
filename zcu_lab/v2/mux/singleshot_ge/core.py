@@ -273,8 +273,7 @@ class MuxGECfg(ConfigBase):
     Selected drives are required/validated on independent
     generators distinct from readout. shots is positive. Run sets program rounds=1
     and reps=shots; these derived runtime counts are not experiment inputs.
-    initial_delay/relax_delay are finite
-    nonnegative us. No capture, bindings or writeback destinations are stored.
+    relax_delay is finite and nonnegative in us. No capture, bindings or writeback destinations are stored.
     """
 
     reset: Annotated[
@@ -307,12 +306,6 @@ class MuxGECfg(ConfigBase):
         ),
     ] = Field(gt=0)
 
-    initial_delay: Annotated[
-        float,
-        FieldMeta(
-            label="Initial delay", unit="µs", description="Delay before the first shot."
-        ),
-    ] = Field(default=1.0, ge=0, allow_inf_nan=False)
     relax_delay: Annotated[
         float,
         FieldMeta(
@@ -586,7 +579,8 @@ class MuxGEExp(Experiment[MuxGEResult, MuxGECfg]):
         z=AxesSpec.Z("signals", label="Signal", unit="a.u.", dtype=np.complex128),
         result_type=MuxGEResult,
         cfg_type=MuxGECfg,
-        cfg_schema_version="3.0",
+        # ADR-0069: Removing persisted initial_delay requires a new cfg major.
+        cfg_schema_version="4.0",
         tag="mux/singleshot/ge",
     )
 
@@ -647,7 +641,6 @@ class MuxGEExp(Experiment[MuxGEResult, MuxGECfg]):
                 builder = TimelineBuilder(
                     context.soccfg,
                     reps=cfg.shots,
-                    initial_delay=cfg.initial_delay,
                     relax_delay=cfg.relax_delay,
                 )
                 if cfg.reset is not None:

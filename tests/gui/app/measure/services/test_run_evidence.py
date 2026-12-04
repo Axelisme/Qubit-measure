@@ -24,7 +24,6 @@ from zcu_tools.experiment.metadata import (
 )
 from zcu_tools.experiment.native_persistence import metadata_from_container
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.simulation import white_noise
 from zcu_tools.gui.app.measure.adapter import (
     Adapter,
     RunRequest,
@@ -37,6 +36,7 @@ from zcu_tools.gui.app.measure.services.tab_form import TabFormResource, TabForm
 from zcu_tools.gui.form import FormEnv
 from zcu_tools.gui.form_adapter import Form, FormContext
 from zcu_tools.gui.session.state import DeviceState, DeviceStatus
+from zcu_tools.simulators.environment import white_noise
 
 from tests.device._snapshot_fakes import SnapshotDevice
 from tests.experiment._saving_support import SavingCfg, SavingCore, SavingResult

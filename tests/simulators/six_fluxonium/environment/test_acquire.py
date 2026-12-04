@@ -44,9 +44,10 @@ def environment(document=None, *, soccfg=None):
     try:
         yield env
     finally:
-        if env.close_backend is not None:
-            env.close_backend()
-        env.devices.close_all_devices()
+        try:
+            env.close()
+        finally:
+            env.devices.close_all_devices()
 
 
 def mux_program(
@@ -141,27 +142,23 @@ def test_six_tones_follow_frequency_not_adc_or_declaration_order_and_keep_raw():
         request = request_of(env)
         # First materialization occurs after another acquisition and backend close.
         mux_program(env).acquire(env.soc, progress=False)
-        cleanup = env.close_backend
-        if cleanup is None:
-            raise AssertionError("six-cavity environment must expose backend cleanup")
-        cleanup()
-        raw = program.get_raw()
-        assert raw is not None and len(raw) == 6
-        for value, result, window in zip(raw, average, request.readouts, strict=True):
-            assert value.shape == (256, 1, 2) and value.dtype == np.int64
-            # Raw rounds one integrated sum to int64, at most 0.5 ADC sums.
-            # Divide by samples, then allow the direct mean's 0.03 ADC units.
-            np.testing.assert_allclose(
-                value.mean(axis=0) / window.samples,
-                result,
-                atol=0.5 / window.samples + 0.03,
-                rtol=1e-5,
-            )
-        retained = program.get_raw()
-        if retained is None:
-            raise AssertionError("completed acquire must retain materialized shots")
-        for value, expected in zip(retained, raw, strict=True):
-            np.testing.assert_array_equal(value, expected)
+    raw = program.get_raw()
+    assert raw is not None and len(raw) == 6
+    for value, result, window in zip(raw, average, request.readouts, strict=True):
+        assert value.shape == (256, 1, 2) and value.dtype == np.int64
+        # Raw rounds one integrated sum to int64, at most 0.5 ADC sums.
+        # Divide by samples, then allow the direct mean's 0.03 ADC units.
+        np.testing.assert_allclose(
+            value.mean(axis=0) / window.samples,
+            result,
+            atol=0.5 / window.samples + 0.03,
+            rtol=1e-5,
+        )
+    retained = program.get_raw()
+    if retained is None:
+        raise AssertionError("completed acquire must retain materialized shots")
+    for value, expected in zip(retained, raw, strict=True):
+        np.testing.assert_array_equal(value, expected)
 
 
 def test_single_pulse_sweep_visits_all_six_cavities_per_point():

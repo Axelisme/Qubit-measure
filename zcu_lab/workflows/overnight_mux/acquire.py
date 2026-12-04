@@ -21,6 +21,7 @@ from zcu_lab.v2.support.mux import averaged_mux_signal
 from zcu_lab.v2.support.mux_coherence import MuxCoherenceResult
 
 
+# ADR-0069: All mux acquisition paths here use the builder's first-shot default.
 def run_mux_t1(cfg: MuxT1Cfg, *, context: RunContext, retry: int) -> MuxT1Result:
     """Acquire simultaneous pi pulses, shared wait and mux readout.
 
@@ -65,7 +66,6 @@ def _run_t1_linear(cfg: MuxT1Cfg, *, context: RunContext, retry: int) -> MuxT1Re
         builder = TimelineBuilder(
             context.soccfg,
             reps=cfg.reps,
-            initial_delay=cfg.initial_delay,
             relax_delay=cfg.relax_delay,
         )
         delay = builder.add_sweep("delay", cfg.delay)
@@ -128,7 +128,6 @@ def _run_t1_decay(cfg: MuxT1Cfg, *, context: RunContext, retry: int) -> MuxT1Res
         builder = TimelineBuilder(
             context.soccfg,
             reps=cfg.reps,
-            initial_delay=cfg.initial_delay,
             relax_delay=cfg.relax_delay,
         )
         delay = builder.add_table_sweep("delay_idx", table.times_us.tolist())
@@ -227,7 +226,6 @@ def run_mux_t2echo(
         builder = TimelineBuilder(
             context.soccfg,
             reps=cfg.reps,
-            initial_delay=cfg.initial_delay,
             relax_delay=cfg.relax_delay,
         )
         delay = builder.add_sweep("delay", cfg.delay)

@@ -153,14 +153,6 @@ class HeraldedSpectroscopyCfg(ConfigBase):
             description="Enter repeated frequency scans at each DC bias point.",
         ),
     ] = Field(default=1, gt=0)
-    initial_delay: Annotated[
-        float,
-        FieldMeta(
-            label="Initial wait",
-            unit="µs",
-            description="Enter the wait before the first shot of each round.",
-        ),
-    ] = 1.0
     relax_delay: Annotated[
         float,
         FieldMeta(
@@ -257,7 +249,8 @@ class HeraldedSpectroscopyExp(
         ),
         result_type=HeraldedSpectroscopyResult,
         cfg_type=HeraldedSpectroscopyCfg,
-        cfg_schema_version="3.1",
+        # ADR-0069: Removing persisted initial_delay requires a new cfg major.
+        cfg_schema_version="4.0",
         tag="two_qubit/conditional_spectroscopy_heralded",
         result_builder=restore_result,
     )
@@ -292,7 +285,6 @@ class HeraldedSpectroscopyExp(
                 builder = TimelineBuilder(
                     context.soccfg,
                     reps=config.reps,
-                    initial_delay=config.initial_delay,
                     relax_delay=config.relax_delay,
                 )
                 builder.add_loop("prepared_qubit1", 2)  # 0 = g, 1 = e (outer)

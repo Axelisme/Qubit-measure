@@ -1,8 +1,10 @@
 """Build compile-only QICK configurations from independent board settings."""
 
 from collections.abc import Mapping
+from pathlib import Path
 from typing import Annotated, Literal
 
+import yaml
 from pydantic import BaseModel, ConfigDict, Field
 from qick import QickConfig
 
@@ -255,6 +257,19 @@ def _apply_mux(
                 f_dds=fs / dds_div,
                 fdds_div=ro_group.fs_div * dds_div,
             )
+
+
+def load_soccfg(path: str | Path) -> QickConfig:
+    """Read a UTF-8 board YAML file and return its detached QickConfig.
+
+    The file must contain the mapping accepted by build_soccfg. File and YAML
+    errors propagate; invalid board settings raise ValueError. No acquisition
+    SoC, model or hardware connection is created.
+    """
+    profile = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
+    if not isinstance(profile, Mapping):
+        raise ValueError(f"board profile must be a YAML mapping: {path}")
+    return build_soccfg(profile)
 
 
 def build_soccfg(profile: Mapping[str, object]) -> QickConfig:

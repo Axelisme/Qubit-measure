@@ -39,8 +39,9 @@ from __future__ import annotations
 # Captured writeback can edit selected IDs across panes before Apply.
 # Named figure reads bind to a committed analysis operation.
 # Holder-gated open and capture methods use the named dialog registry.
-WIRE_VERSION = 145
+# SoC connection and info replies report board data without a mock flag.
+WIRE_VERSION = 146
 
 # Bump for meaningful GUI code changes that need a reload signal.
 # Wire-contract changes bump both versions.
-GUI_VERSION = 178
+GUI_VERSION = 179

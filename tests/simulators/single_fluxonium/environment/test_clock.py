@@ -55,9 +55,10 @@ def test_source_plan_and_preparation_reinterpret_ticks_when_clock_changes():
         )
     finally:
         source.close()
-        if env.close_backend is not None:
-            env.close_backend()
-        env.devices.close_all_devices()
+        try:
+            env.close()
+        finally:
+            env.devices.close_all_devices()
 
 
 def test_extra_declared_clock_preserves_original_channel_physical_iq_bits():
@@ -107,6 +108,7 @@ def test_extra_declared_clock_preserves_original_channel_physical_iq_bits():
         assert np.linalg.norm(a) > 0
         np.testing.assert_array_equal(a.view(np.uint64), b.view(np.uint64))
     finally:
-        if env.close_backend is not None:
-            env.close_backend()
-        env.devices.close_all_devices()
+        try:
+            env.close()
+        finally:
+            env.devices.close_all_devices()

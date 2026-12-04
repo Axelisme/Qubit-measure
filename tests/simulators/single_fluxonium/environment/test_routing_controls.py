@@ -99,9 +99,10 @@ def test_source_passes_projective_spans_and_honors_engine_reuse_answer():
         finally:
             source.close()
     finally:
-        if env.close_backend is not None:
-            env.close_backend()
-        env.devices.close_all_devices()
+        try:
+            env.close()
+        finally:
+            env.devices.close_all_devices()
 
 
 def test_builder_close_preserves_borrowed_history():
@@ -115,9 +116,10 @@ def test_builder_close_preserves_borrowed_history():
         read_program(env).acquire(env.soc, progress=False)
         generation = history.generation
     finally:
-        if env.close_backend is not None:
-            env.close_backend()
-        env.devices.close_all_devices()
+        try:
+            env.close()
+        finally:
+            env.devices.close_all_devices()
     assert history.generation == generation
 
 
@@ -159,9 +161,10 @@ def test_acquire_propagates_engine_failure(
             program.acquire(env.soc, progress=False)
         assert caught.value is error
     finally:
-        if env.close_backend is not None:
-            env.close_backend()
-        env.devices.close_all_devices()
+        try:
+            env.close()
+        finally:
+            env.devices.close_all_devices()
 
 
 @pytest.mark.parametrize("mode", ["integrated", "decimated"])
@@ -205,6 +208,7 @@ def test_history_clear_preserves_complete_same_seed_acquire_iq_sequence(mode):
                 np.testing.assert_array_equal(actual_iq, expected_iq)
     finally:
         for env in (cleared, retained):
-            if env.close_backend is not None:
-                env.close_backend()
-            env.devices.close_all_devices()
+            try:
+                env.close()
+            finally:
+                env.devices.close_all_devices()

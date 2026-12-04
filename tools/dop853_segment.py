@@ -155,8 +155,7 @@ def dop853_segment_input(coordinates: Dop853Coordinates) -> Input:
     name = _segment_name(coordinates)
     with ExitStack() as stack:
         stack.callback(env.devices.close_all_devices)
-        if env.close_backend is not None:
-            stack.callback(env.close_backend)
+        stack.callback(env.close)
         owner = stack.enter_context(
             closing(SingleFluxoniumSource(settings, env.devices))
         )

@@ -80,7 +80,8 @@ def _status_data(ctx: MeasureToolContext, arguments: dict[str, Any]) -> dict[str
     With no execution argument, files mirrors entry.info: ordered parameters,
     library and aliases records with absolute paths and installed SHA-256
     revisions. Missing aliases uses null; no selected point returns []. This
-    query does not read point files or implicitly refresh them.
+    query does not read point files or implicitly refresh them. ``soc.connected``
+    reports whether a board is installed, without reading its configuration.
     """
     detail = arguments.get("detail", "summary")
     if detail not in ("summary", "full"):
@@ -100,9 +101,6 @@ def _status_data(ctx: MeasureToolContext, arguments: dict[str, Any]) -> dict[str
         else {"entry": None, "files": []}
     )
     entry = entry_info["entry"]
-    soc = {"connected": has_soc, "mock": False}
-    if has_soc:
-        soc["mock"] = bool(session.read_internal("soc.info", {})["is_mock"])
 
     tabs = [
         {
@@ -135,7 +133,7 @@ def _status_data(ctx: MeasureToolContext, arguments: dict[str, Any]) -> dict[str
     return {
         "entry": entry,
         "files": entry_info["files"],
-        "soc": soc,
+        "soc": {"connected": has_soc},
         "context": {"active": session.read_internal("context.active", {})["label"]},
         "devices": [
             {**device, "connected": device["status"] == "connected"}
@@ -325,7 +323,7 @@ def build_operation_tools(ctx: MeasureToolContext) -> dict[str, dict[str, Any]]:
     return {
         "status": {
             "handler": partial(status, ctx),
-            "description": "Read an execution or global GUI status. First delivery of a writeback question attaches its PNGs. Global status lists operations, active executions, terminal_count and 10 recent terminal recipes. ready.can_run indicates environment readiness. Read tab.get_cfg for Form validity. files lists installed document paths and revisions.",
+            "description": "Read execution progress, full evidence, or global GUI status. First delivery of a writeback question attaches its PNGs. Global status lists operations, active executions, terminal_count and 10 recent terminal recipes. soc.connected reports board presence. ready.can_run is environment readiness; read tab.get_cfg for Form validity. files lists installed paths and revisions; no refresh.",
             "inputSchema": {
                 "type": "object",
                 "properties": {

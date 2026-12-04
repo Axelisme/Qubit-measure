@@ -1,6 +1,6 @@
 # gui/session/ — 量測 session core
 
-**Last updated:** 2026-12-04，Predictor 編輯狀態
+**Last updated:** 2026-12-04，SoC 連線事件
 
 **讀者：** framework-dev。Session 層的資源綁定、operation 與共用對話框分工。
 
@@ -138,8 +138,8 @@ session/
 
 `SoCConnectionService.install_soc(soc, soccfg)` 可在 owner thread 替換 board/config，
 `uninstall_soc()` 發布空 pair。兩者走 SOC_CONNECT gate，Run 或 connect 中拒絕。
-Board 自述的 optional `is_mock` 直接轉發，缺旗標時為 False；session 不判斷來源，
-也不對 board 假定 close 契約。建立者保留 board 外部資源的清理責任。
+Session 記錄一般 SoC 安裝、替換與卸載，並發布當前 pair，不查板子來源。
+由 caller 安裝的板子仍由 caller 清理。Service 自建連線在被替換或卸載後釋放。
 
 `DeviceService.register_device(name, driver)` 接受已建好的 BaseDevice，先讀 info，
 成功後才接管並發布 cache。Live 同名拒絕，idle MEMORY_ONLY 可替換並保留 remember。

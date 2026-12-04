@@ -5,7 +5,6 @@ import base64
 import pytest
 from pydantic import BaseModel, ConfigDict, create_model
 from zcu_tools.cfg_model import PulseSpec
-from zcu_tools.experiment.simulation import white_noise
 from zcu_tools.experiment.workflows import (
     Live,
     WorkflowEnv,
@@ -24,6 +23,7 @@ from zcu_tools.gui.remote.errors import RemoteError
 from zcu_tools.gui.remote.rpc_endpoint import ClientLink
 from zcu_tools.mcp.measure.session import GuiRpcError
 from zcu_tools.resources.entry import ResultEntry
+from zcu_tools.simulators.environment import white_noise
 
 from tests.gui._qt_waits import qt_until
 from tests.gui.app.measure._operation_plots import attachment as plot_attachment

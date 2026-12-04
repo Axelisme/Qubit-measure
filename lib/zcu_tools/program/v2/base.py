@@ -12,7 +12,7 @@ from qick.asm_v2 import AveragerProgramV2, QickParam, QickRawParam
 from .ir import IRCompileMixin
 from .macro import ImproveAsmV2
 from .modules.registry import PulseRegistry
-from .simulation import SimulationAcquireMixin
+from .simulation.mixin import FrameworkSimulationAcquireMixin
 from .utils import is_qick_param
 
 logger = logging.getLogger(__name__)
@@ -45,7 +45,7 @@ def _require_positive_integer(value: object, name: str) -> None:
 # QICK annotates single ndarrays; our existing mixin returns one array per ADC.
 # tolerated: QICK annotates acquisition buffers as ndarray although its implementations return per-channel lists.
 class MyProgramV2(  # pyright: ignore[reportIncompatibleMethodOverride]
-    SimulationAcquireMixin, ImproveAsmV2, AveragerProgramV2, IRCompileMixin
+    FrameworkSimulationAcquireMixin, ImproveAsmV2, AveragerProgramV2, IRCompileMixin
 ):
     def __init__(
         self,
@@ -69,7 +69,7 @@ class MyProgramV2(  # pyright: ignore[reportIncompatibleMethodOverride]
             cfg=None,
             reps=reps,
             initial_delay=initial_delay,
-            final_wait=0.0,
+            final_wait=0,
             final_delay=relax_delay,
             **kwargs,
         )

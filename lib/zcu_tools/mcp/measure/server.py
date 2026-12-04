@@ -90,7 +90,8 @@ from zcu_tools.mcp.measure.tool_context import MeasureToolContext  # noqa: E402
 # v129: First status delivery includes question images and wait returns cached progress.
 # v130: Session writeback previews and per-Run recipe Save diagnostics.
 # v131: PNG image delivery for named Measure windows alongside recipe previews.
-MCP_VERSION = 131
+# v132: Global status returns only soc.connected and does not call soc.info.
+MCP_VERSION = 132
 
 _SERVER_INSTRUCTIONS = """\
 Attach with connect and inspect connect.status before acting. Launch a GUI only

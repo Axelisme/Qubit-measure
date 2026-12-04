@@ -3,7 +3,6 @@
 from fractions import Fraction
 
 import pytest
-from zcu_tools.experiment.simulation import white_noise
 from zcu_tools.program.v2 import TimelineBuilder
 from zcu_tools.program.v2.modules import Delay, LoadValue
 from zcu_tools.program.v2.modules.computed_pulse import ComputedPulse
@@ -17,6 +16,7 @@ from zcu_tools.program.v2.modules.reset import (
     TwoPulseResetCfg,
 )
 from zcu_tools.program.v2.modules.waveform import ConstWaveformCfg
+from zcu_tools.simulators.environment import white_noise
 
 from tests.program._profiles import GEN_MHZ, TPROC_MHZ, load_soccfg
 from tests.program._timing_expectations import (

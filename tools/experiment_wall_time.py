@@ -473,8 +473,7 @@ def _measure_run(
             dirty=owner.dirty,
         )
         env = ftf(settings, soccfg=soccfg, workers=owner.workers, time_scale=0.0)
-        if env.close_backend is not None:
-            cleanup.callback(env.close_backend)
+        cleanup.callback(env.close)
         try:
             ctrl = Controller(
                 state=State(SessionEnv(parameters=None, soc=None, soccfg=None)),

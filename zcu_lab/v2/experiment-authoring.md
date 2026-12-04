@@ -87,7 +87,7 @@ Result 欄位、儲存軸名與 label／unit 維持原樣。
 新實驗的軸 label 沿用同一個字，如 `Delay`。既有存檔 label／unit 保持不變以便載入舊檔。
 Module 名稱等於提供設定的 cfg 欄位名，例如 `Pulse("qub_pulse", cfg.qub_pulse)`。
 欄位名寫角色，如 `stark_tone`、`probe`，角色對稱時才用 `gain1`／`gain2`。
-持久 cfg 改名時，明定歷史 cfg 的處置並更新 `cfg_schema_version`。
+持久 cfg 改名或移除欄位時，依 [ADR-0069 的 schema 規則](../../docs/adr/0069-experiment-core-and-frontends.md#cfg-欄位改名與-schema-版本) 提升 `cfg_schema_version` 的 major，並記錄舊檔的讀取方式。
 
 Cfg 依序放播放順序的 modules、外到內的掃描量、取樣方式、取數欄位。
 Form 預設按 cfg 宣告順序顯示，adapter 有獨立輸入型別時按該型別排序。
@@ -102,7 +102,7 @@ GUI 作者依 [表單設計與預演](measure-authoring.md#表單設計與預演
 Linear 是線性格點，decay 將同一時間窗的點集中在衰減段，這類時間掃描只接受這兩種模式。
 各實驗保留原取樣預設，既有 `uniform` 欄位遷移時改名。
 取數欄位在每個 cfg 最後完整宣告，保持欄位可見。
-平均類建議提供 `reps`、`rounds`、`relax_delay`，有 SNR 定義才加 `earlystop_snr`，需要才加 `initial_delay`。
+平均類建議提供 `reps`、`rounds`、`relax_delay`，有 SNR 定義才加 `earlystop_snr`。
 這是建議，缺少其中一項本身不阻擋 review。預設值與欄位 description 依 [風格指南](experiment-style.md#3-寫法判斷)。
 `acquire_retry` 只開放超長掃描 `twotone/flux_dep` 與 `singleshot/t1_tone_sweep`。
 Workflow 從自己的 settings 傳 retry 給取數 helper，core cfg 不承接 workflow retry。
@@ -122,7 +122,7 @@ Cfg 從 `zcu_tools.cfg_model` import `ConfigBase`，modules 與掃描欄位平�
 Module 保留 selector 與子表單，掃描保留 SweepCfg 子表單，FieldMeta 提供 label、unit 等提示。
 Pulse Advanced group 保留 NQZ、Phase、Pre-delay、Post-delay、Mixer freq 的既有摺疊。
 Tone lists 保留逐元素結構。只宣告實驗會使用的取數欄位。
-Initial delay 需編輯或驗證時才宣告，否則沿用 program 的 1.0 µs。
+實驗 cfg 不宣告 `initial_delay`，共用 cfg 與 workflow 的輸入也不代傳。Notebook 建構 cfg 時省略這個 key，新版 cfg 會拒絕它。首發等待見[下方 builder 用法](#builder-與-module-的生命週期)。
 平鋪 cfg 使用 `cfg_schema_version="3.0"`，後續契約變更依各實驗提升版本。
 Load 保留舊 major 的資料與 metadata，回 `record.cfg=None` 與 `cfg_issue`，不轉換舊巢狀 cfg。
 Core 按需 import 實際使用的 module、SweepCfg 與硬體指令。
@@ -325,7 +325,9 @@ Scheduled timing analysis 不驗證 CPU 等待或跨 shot 實機排程。
 ### Builder 與 module 的生命週期
 
 一維序列與取數見 [`AmpRabiExp.run`](twotone/rabi/amp_rabi/core.py)，以 branch 比較 g/e 的二維掃描見 `twotone/ro_optimize/freq_gain/core.py` 的 `FreqGainExp.run`。
-Builder 明傳 reps、relax_delay 與需要的 initial_delay，取數時另傳 rounds。
+建 builder 時傳 `reps` 與 `relax_delay`，取數時另傳 `rounds`。
+省略 `initial_delay` 時，Program 在第一發前等 1.0 µs。確定不需要首發等待的實驗，才在取數程式明填 `initial_delay=0.0`。
+不要從 `relax_delay` 或其他 cfg 值推導首發等待。`relax_delay` 仍在每發後生效。外部儀器的 settle 與序列內的 delay 不變。
 `add_sweep` 同時宣告 loop 並回 QickParam，獨立成行，loops 按宣告順序外到內。
 `add_loop` 搭 LoadValue 用於整數 selector 或候選 pulse 選擇。
 Emit、delay、timeline、repeat、branch 等方法沿用 [program API](../../lib/zcu_tools/program/v2/README.md#原生寫法與具名-timeline)，布林控制選項用 keyword。
@@ -367,7 +369,7 @@ Device setup 留在 run，先 set_*_in_dev_cfg，再用 setup_devices 初始化�
 傳 context.devices、progress=True、cancel_signal=context.scope.stop，helper 到 driver 邊界才轉 Event。
 Progress=True 已提供通知，直接 acquire 路徑也須傳 cancel flag。
 Raw-shot GE／Check／Len Rabi／Mux GE cfg 以 shots 宣告取數量，builder 用 reps=cfg.shots，取數固定 rounds=1。
-有 initial_delay 時明傳，這些 runtime 固定值留在 run。Lookback 固定 reps=1，rounds 仍由 cfg 編輯。
+這些固定取數值留在 run。Lookback 固定 `reps=1`，`rounds` 仍由 cfg 編輯。
 
 Onetone freq 的 linear 用 SweepCfg，homophasal 從 fitted resonator circle 產生非均勻頻率表。
 兩者保留同一 freq UI、存檔 freqs 軸與 cfg，由 PulseReadout 覆寫 freq。

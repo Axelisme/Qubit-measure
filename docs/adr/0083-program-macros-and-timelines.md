@@ -192,6 +192,16 @@ Label 名非空且唯一，編譯器避免撞到機器 label。位置不合法�
 - 2026-11-21，使用者確認零輪判定由 `EarlyStopMixin` 擁有，原話：「好吧，那就先保留。但这个东西应该属于 early stop mixing 的内容，而不只是模拟器或者是一些其他的模块的内容。其他模块应该只是利用这个机制而已。」模擬器只回報中斷；實機路徑不變。原始簡短問答未入庫；本 ADR 保留使用者原話與現行 owner 契約。
 - 2026-11-21，當輪 required raw 的 optional cancellation、SoC publish、clock credit、QICK `start_readout()` 與 deferred getter 界線是 **designer 代裁，使用者未覆核（Review: pending）**。此代理裁決受先前使用者的 5 秒放點方向約束，不宣稱量測達標。比較與限制見 [FTF Stop required raw 討論](../discussions/2026-11-21-required-raw-stop-publication.md)。
 
+### 原生 QICK 與 repo 擴展共用編譯紀錄
+
+**規則。** 原生 QICK 用法是 repo 擴展編譯資料流的子集。兩者共用指令、labels、結構標記與同一個 request builder。Mixin 可包裝原生方法以留下結構證據；repo 擴展自己的 lowering 提供擴展標記。實際波形、sweep 值和時序以 QICK 編譯結果為準。
+
+**例子。** `pulse(t="auto")` 用編譯的落點，不用呼叫參數重建排程；`Repeat` 自己留下迴圈結構標記。原生 `label()`、`jump()` 與 `cond_jump()` 在符合既有具名往後跳轉邊界時，交給同一 frontend 核對指令及結構標記。
+
+**邊界。** 不重跑作者的 `_body()`，不複製 QICK compiler，不從無標記的 raw JUMP 猜結構。來源可供診斷，不決定物理行為。非模擬 SoC 仍走 QICK 取數路徑。原生 shot 的時長下界見 [ADR-0084](0084-simulation-integer-time-base.md#原生-qick-shot-時長下界)。
+
+**依據。** 2026-12-04，使用者：「我的想法是：原生qick用法與本repo的擴展用法走同一個資料記錄格式與流程，前者作為後者的子集，Mixin可以包裝qick的方法，比如pulse或delay_auto，自動記錄需要用的資訊，而擴展也可以給自己加入的機制，比如Repeat加入自己的標記，你認為呢？」見[原生 QICK 模擬邊界的討論](../discussions/2026-12-04-native-qick-simulation-boundary.md)。
+
 ### IR analysis 與驗收責任
 
 **規則。** `program/v2/ir` 擁有唯讀時序 analysis，不讀 frontend 私有 macro 或從 module `total_length` 猜行為。Program owner 透過既有 IR metadata 傳遞 body boundaries 及 loop 名稱／次數，依最終 linked addresses 公開為 `timing_layout`。Loop 資料只標掃描座標，不能代替指令中的初值、更新與跳轉。驗收以合法輸入和現行 B1／規則 b 獨立手算逐點事件以及 body／shot 結尾，不把新舊結果相等、指令數、register 排法或逐位相同當正確性。

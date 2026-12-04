@@ -103,10 +103,10 @@ class SoftwareProvenance:
     """Historical software/host facts, with None for unavailable evidence.
 
     software_versions maps package names to versions. git_commit is a SHA or
-    None; git_dirty is true, false or unknown. qick_version, soc_fingerprint and
-    hostname identify the runtime when known. simulation_id is an optional public
-    environment identifier, never replay inputs or model truth. No field captures
-    live state; an empty version mapping means no package evidence was recorded.
+    None; git_dirty is true, false or unknown. qick_version is the installed QICK
+    version; soc_fingerprint hashes the cached SoC configuration; hostname names
+    the host. No field captures live state; an empty version mapping means no
+    package evidence was recorded.
     """
 
     software_versions: Annotated[
@@ -118,7 +118,6 @@ class SoftwareProvenance:
     qick_version: str | None
     soc_fingerprint: str | None
     hostname: str | None
-    simulation_id: str | None = None
 
 
 class RunMetadata(BaseModel):
