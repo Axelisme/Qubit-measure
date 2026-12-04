@@ -3,8 +3,8 @@
 from collections.abc import Callable
 from pathlib import Path
 
-from PyQt6.QtCore import QEvent, QPoint, QPointF, QSize, Qt
-from PyQt6.QtGui import QKeySequence, QMouseEvent
+from PyQt6.QtCore import QPoint, QSize, Qt
+from PyQt6.QtGui import QKeySequence
 from PyQt6.QtWidgets import (
     QAbstractScrollArea,
     QApplication,
@@ -148,8 +148,18 @@ class ComponentDriver:
     def click_at(
         self, x: int, y: int, *, button: Qt.MouseButton = Qt.MouseButton.LeftButton
     ) -> None:
-        """Click global logical coordinates through the window's actual hit target."""
-        input.click_at(self._window, QPoint(x, y), button=button)
+        """Click the window's actual hit target at global logical coordinates.
+
+        A point outside this window is a no-op, as is an unusable target.
+        """
+        window = self._window
+        screen = QPoint(x, y)
+        point = window.mapFromGlobal(screen)
+        if can_interact(window) and window.rect().contains(point):
+            target = window.childAt(point) or window
+            if can_interact(target):
+                mouse_click(target, target.mapFromGlobal(screen), button=button)
+        QApplication.processEvents()
 
     def drag_at(self, start: tuple[int, int], end: tuple[int, int]) -> None:
         """Drag between global logical points on one visible, enabled hit target.
@@ -157,43 +167,13 @@ class ComponentDriver:
         Both endpoints must remain in that target. Covered or clipped targets
         are not driven. Delivers a left press, move and release, then flushes Qt.
         """
-        target = self._window.childAt(self._window.mapFromGlobal(QPoint(*start)))
+        start_point, end_point = QPoint(*start), QPoint(*end)
+        target = self._window.childAt(self._window.mapFromGlobal(start_point))
         if target is None or not can_interact(target):
             return
-        if not target.visibleRegion().contains(target.mapFromGlobal(QPoint(*end))):
+        if not target.visibleRegion().contains(target.mapFromGlobal(end_point)):
             return
-        for kind, at, button, buttons in (
-            (
-                QEvent.Type.MouseButtonPress,
-                start,
-                Qt.MouseButton.LeftButton,
-                Qt.MouseButton.LeftButton,
-            ),
-            (
-                QEvent.Type.MouseMove,
-                end,
-                Qt.MouseButton.NoButton,
-                Qt.MouseButton.LeftButton,
-            ),
-            (
-                QEvent.Type.MouseButtonRelease,
-                end,
-                Qt.MouseButton.LeftButton,
-                Qt.MouseButton.NoButton,
-            ),
-        ):
-            screen = QPoint(*at)
-            QApplication.sendEvent(
-                target,
-                QMouseEvent(
-                    kind,
-                    QPointF(target.mapFromGlobal(screen)),
-                    QPointF(screen),
-                    button,
-                    buttons,
-                    Qt.KeyboardModifier.NoModifier,
-                ),
-            )
+        input.mouse_drag(target, start_point, end_point)
         QApplication.processEvents()
 
     def window_size(self) -> QSize:
@@ -971,7 +951,12 @@ class ComponentDriver:
         return observing.plots(self._window)
 
     def plot_point(self, x: float, y: float) -> tuple[int, int]:
-        """Map data to logical screen pixels; raise LookupError if not on one axes."""
+        """Map a data point to logical screen pixels on the window's native plot.
+
+        Requires exactly one visible native axes in this window. Raises
+        LookupError if that axes cannot be resolved or the point falls outside
+        the axes or is clipped by the canvas's visible region.
+        """
         return observing.plot_point(self._window, x, y)
 
     def plot_label_bounds(self) -> tuple[PlotLabelBoundsObservation, ...]:

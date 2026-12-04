@@ -67,14 +67,39 @@ def mouse_click(
         )
 
 
-def click_at(window: QWidget, at: QPoint, *, button: Qt.MouseButton) -> None:
-    """Click through the shown window's hit target, not through child overlays."""
-    point = window.mapFromGlobal(at)
-    if can_interact(window) and window.rect().contains(point):
-        target = window.childAt(point) or window
-        if can_interact(target):
-            mouse_click(target, target.mapFromGlobal(at), button=button)
-    QApplication.processEvents()
+def mouse_drag(widget: QWidget, start: QPoint, end: QPoint) -> None:
+    """Send left press, move and release to a resolved widget at global points."""
+    for kind, point, button, buttons in (
+        (
+            QEvent.Type.MouseButtonPress,
+            start,
+            Qt.MouseButton.LeftButton,
+            Qt.MouseButton.LeftButton,
+        ),
+        (
+            QEvent.Type.MouseMove,
+            end,
+            Qt.MouseButton.NoButton,
+            Qt.MouseButton.LeftButton,
+        ),
+        (
+            QEvent.Type.MouseButtonRelease,
+            end,
+            Qt.MouseButton.LeftButton,
+            Qt.MouseButton.NoButton,
+        ),
+    ):
+        QApplication.sendEvent(
+            widget,
+            QMouseEvent(
+                kind,
+                QPointF(widget.mapFromGlobal(point)),
+                QPointF(point),
+                button,
+                buttons,
+                Qt.KeyboardModifier.NoModifier,
+            ),
+        )
 
 
 def mouse_double_click(widget: QWidget, at: QPoint) -> None:
