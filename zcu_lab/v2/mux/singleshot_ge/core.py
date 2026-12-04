@@ -698,8 +698,8 @@ class MuxGEExp(Experiment[MuxGEResult, MuxGECfg]):
 
         options selects GE fitting settings by original tone index. Return each
         tone's calibration and fit quality, or its failure reason, and draw fit_i
-        in plots. Successful fits also draw diagnostic_i at the original tone index.
-        Incomplete pairs do not fit. Source cfg may be absent; malformed
+        in plots. Successful fits also draw diagnostic_i at the original tone index,
+        with the same tone label as fit_i. Incomplete pairs do not fit. Source cfg may be absent; malformed
         axes, mismatched cfg or invalid options raise before fitting.
         If any active fit_i or diagnostic_i name already exists, raise
         ValueError before fitting or drawing any tone.
@@ -752,6 +752,11 @@ class MuxGEExp(Experiment[MuxGEResult, MuxGECfg]):
                         ),
                         plots=plots,
                         figure_name=f"diagnostic_{index}",
+                    )
+                    diagnostic = plots[f"diagnostic_{index}"]
+                    diagnostic.suptitle(
+                        f"Mux single-shot GE · {tone}\n{diagnostic.get_suptitle()}",
+                        fontsize=10,
                     )
                     primary = GEAnalysis(
                         initial_state=option.initial_state,
