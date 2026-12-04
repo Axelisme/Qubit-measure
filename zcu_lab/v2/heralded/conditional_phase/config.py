@@ -122,14 +122,6 @@ class ConditionalPhaseHeraldedCfg(ConfigBase):
             description="Number of acquisitions accumulated at each sweep point.",
         ),
     ] = 1
-    initial_delay: Annotated[
-        float,
-        FieldMeta(
-            label="Initial delay",
-            unit="µs",
-            description="Delay before the first repetition.",
-        ),
-    ] = 1.0
     relax_delay: Annotated[
         float,
         FieldMeta(

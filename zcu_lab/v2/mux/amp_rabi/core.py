@@ -20,7 +20,7 @@ Each point executes optional common reset, parallel emission of independent driv
 then active mux readout. Branches start together; short branches wait for the
 longest branch at that point. Pre/post delays stay
 unchanged. There is no end alignment, end padding or sweep-wide maximum padding.
-All participants share reps, rounds, initial_delay and relax_delay.
+All participants share reps, rounds and relax_delay.
 The Program reducer applies each active ADC's native correction before forming
 shot sums (ADR-0074).
 
@@ -201,8 +201,8 @@ class MuxAmpRabiCfg(ConfigBase):
     Selected drives are required/validated on independent
     generators distinct from readout. Independent DAC gain ranges in a.u. within [-1, 1] stay
     in [-1,1]; expts is the positive hardware point count shared by all tones.
-    Explicit reps/rounds are positive; initial_delay/relax_delay are finite
-    nonnegative us. No capture, bindings or writeback destinations are stored.
+    Explicit reps/rounds are positive. relax_delay is finite and nonnegative
+    in us. No capture, bindings or writeback destinations are stored.
     """
 
     reset: Annotated[
@@ -247,14 +247,6 @@ class MuxAmpRabiCfg(ConfigBase):
             description="Number of software acquisition rounds.",
         ),
     ] = Field(default=1, gt=0)
-    initial_delay: Annotated[
-        float,
-        FieldMeta(
-            label="Initial delay",
-            unit="µs",
-            description="Delay before the first repetition.",
-        ),
-    ] = Field(default=1.0, ge=0, allow_inf_nan=False)
     relax_delay: Annotated[
         float,
         FieldMeta(
@@ -429,7 +421,6 @@ class MuxAmpRabiExp(Experiment[MuxRabiResult, MuxAmpRabiCfg]):
             builder = TimelineBuilder(
                 context.soccfg,
                 reps=cfg.reps,
-                initial_delay=cfg.initial_delay,
                 relax_delay=cfg.relax_delay,
             )
             builder.add_loop("point", cfg.expts)

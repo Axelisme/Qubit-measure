@@ -147,10 +147,10 @@ def run_ge(cfg: GE_Cfg, *, context: RunContext) -> GE_Result:
             probe_cfg = cfg.probe_pulse if with_probe else None
 
             # Compare identical preparations with the probe omitted/applied.
+            # ADR-0069: Leave the first-shot wait to the builder, not the GE cfg.
             builder = TimelineBuilder(
                 soccfg,
                 reps=cfg.shots,
-                initial_delay=cfg.initial_delay,
                 relax_delay=cfg.relax_delay,
             )
             if cfg.reset is not None:

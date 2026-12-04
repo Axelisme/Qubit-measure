@@ -271,7 +271,7 @@ Notebook save 吸收 unique path 的便利層並回傳實際 path，再呼叫 ex
 
 ### Cfg 欄位改名與 schema 版本
 
-為了讓同一角色用同一名稱，可以改既有實驗的持久 cfg 欄位。改名時提升 `cfg_schema_version` 的 major，不遷移舊 cfg，也不提供 alias。只要舊 run 的 tag 與結果資料仍相容，Load 就保留 Result 與 metadata，令 `RunRecord.cfg=None`。需要 cfg 的分析不會改用新預設值繼續跑。
+為了讓同一角色用同一名稱，可以改既有實驗的持久 cfg 欄位。改名或移除欄位時提升受影響實驗的 `cfg_schema_version` major，不遷移舊 cfg，也不提供 alias。只要舊 run 的 tag 與結果資料仍相容，Load 就保留 Result 與 metadata，令 `RunRecord.cfg=None`，並回報 `cfg_issue`、發出 `CfgUnavailableWarning`。需要原 cfg 的分析不使用目前表單或新版預設值，請用能讀該 cfg 的舊版。
 
 例如 `two_qubit/local_z` 將掃描欄位 `gate_counts` 改為 `gate_count` 並提升 cfg schema major，Result 欄位與存檔軸維持原樣。若只改 guide、表單標籤或圖上的文字就能達到目的，保留 cfg 欄位與版本。若必須保留舊 run 依原 cfg 重新分析的能力，先不改名；相容方案要另外裁定。
 
@@ -283,7 +283,7 @@ Notebook save 吸收 unique path 的便利層並回傳實際 path，再呼叫 ex
 
 **例子。** 掃頻 drive 允許兩路來源 carrier 不同後，Chevron 從 5.0 升至 5.1，Conditional phase 從 7.0 升至 7.1，其 heralded 入口從 4.0 升至 4.1。Conditional spectroscopy 從 7.0 升至 7.1，其 heralded 入口從 3.0 升至 3.1。
 
-**邊界。** 這條規則適用於 cfg 結構不變、舊合法值仍合法的值域擴張。欄位改名仍升 major。舊版若能驗過新檔的 cfg，就照常讀取，不因 minor 不同而拒讀。長期從原始 `data.h5` 搭配實驗程式碼及其 Git 歷史找回原值與數組。不要求舊 Analyze 仍能執行，也不為此打包 decoder。
+**邊界。** 這條規則適用於 cfg 結構不變、舊合法值仍合法的值域擴張。欄位改名或移除仍升 major。舊版若能驗過新檔的 cfg，就照常讀取，不因 minor 不同而拒讀。長期從原始 `data.h5` 搭配實驗程式碼及其 Git 歷史找回原值與數組。不要求舊 Analyze 仍能執行，也不為此打包 decoder。
 
 **依據。** 2026-11-24，liaison 依使用者的「讓agent解析或是經Load看，前者是當資料格式不兼容時使用」和「其實是可以依賴程式碼的，至少是當前的對應實驗，只要能讀得懂就好」代答。使用者覆核代裁並回覆「接受代采。」升 minor 標記 writer 的值域改變，又不切斷新版讀取舊合法 cfg 的路徑。見[掃頻 drive cfg 的版號討論](../discussions/2026-11-24-swept-drive-cfg-minor.md)。
 
@@ -296,6 +296,16 @@ Notebook save 吸收 unique path 的便利層並回傳實際 path，再呼叫 ex
 **邊界。** 有實機資料的家族沿用本 ADR 的載入相容規則。不確定某家族有沒有實機資料，先問使用者。這項例外不授權刪除舊檔，也不要求其他家族改格式。
 
 **依據。** 2026-11-22，使用者答「我沒有舊資料，可以直接換到新格式」，並補充「像是chain/herald/two_qubit等實驗，我都沒在真實硬體上跑過，只有測試用的模擬器數據，後者不重要，所以這些都不用在意舊格式數據的載入問題」。見[two-qubit native 軸名討論](../discussions/2026-11-22-two-qubit-native-axis-cutover.md)。
+
+### 首發等待屬於 Program
+
+**規則。** Lab 實驗 cfg 不宣告 `initial_delay`，Form 與其他呼叫端不代傳。首發等待不從 `relax_delay` 或其他 cfg 欄位推導。省略 `initial_delay` 時，builder 使用 1.0 µs；實驗確定不需要首發等待時，在取數程式內明填 `initial_delay=0.0`。
+
+**例子。** K-cycle 讀出鏈的 `relax_delay` 仍是每個 cycle 後的熱化等待。第一個 cycle 前等 1.0 µs，不隨 K 改變。這些 core 只解除時序連動，沒有移除持久欄位，所以不升 cfg 版本。
+
+**邊界。** Program／QICK 保留底層參數；外部儀器的 settle 與序列內的等待不受這條規則影響。實際移除持久欄位的入口各升一次 cfg major，包含繼承該欄位的入口。相容結果的舊檔依[上方版本規則](#cfg-欄位改名與-schema-版本)讀取，不丟掉舊 key 後重驗。
+
+**依據。** 2026-12-04，使用者：「initial_delay我的態度是雖然最底層qick支援，但我沒有要讓實驗使用這個欄位的意思，不該出現在cfg裡。」針對需要零等待的實驗，使用者答「1採用建議 2對於不想要inital_delay的實驗自己在內部寫死值，對外不曝露cfg欄位。」並確認解除與 `relax_delay` 的連動。見[首發等待討論](../discussions/2026-12-04-lab-first-shot-wait.md)。
 
 ## 顯式 cfg 與裝置環境
 

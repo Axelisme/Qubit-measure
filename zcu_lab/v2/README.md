@@ -2,7 +2,7 @@
 
 **讀者：** lab-author、agent。查找實驗的檔案分工、作者契約與各家族入口。
 
-**Last updated:** 2026-12-02，掃描身分與 Native 單位
+**Last updated:** 2026-12-04，首發等待與舊 cfg 讀取
 
 先從 [tutorial](../tutorial/README.md) 新增實驗，再按下列入口查契約與操作。
 實驗定義改動的驗收方式與命令範例見 [離線驗收](../README.md#實驗定義的離線驗收)。
@@ -13,7 +13,7 @@
 - 設計 liveplot 與 Analyze 圖、檢查操作員能否判讀：讀 [實驗呈現指南](figure-style.md)。圖顯示後的 artist 更新與 refresh 契約見 [plotting〈原生 matplotlib 更新〉](../../lib/zcu_tools/plotting/README.md#原生-matplotlib-更新)。
 - [Two-qubit bring-up 與 CZ 校準](two_qubit/guide.md) 說明 Qubit1、Qubit2 的單 qubit 校準、位置綁定、舊 point 重綁與資料保存。FTF 控制鏈可執行仍不代表物理校準或 fidelity 已驗收。
 - [Heralded 實驗家族](heralded/README.md) 列出八個保留多類 herald 計數的入口。用各入口的 guide 判讀主估計和診斷。
-- [K-cycle 讀出鏈 amp Rabi](chain/amp_rabi/guide.md)、[len Rabi](chain/len_rabi/guide.md)、[T1](chain/t1/guide.md)、[T2 Ramsey](chain/t2ramsey/guide.md) 與 [T2 echo](chain/t2echo/guide.md) 說明每個 rep 是一個 cycle（K 後 (D, 讀, 讀) × 8）、兩條 live 曲線、聯合擬合與 joint residual 的判讀方式。數值契約見 [analysis〈Readout chain K-cycle〉](../../lib/zcu_tools/analysis/README.md#readout-chain-k-cycle)。
+- [K-cycle 讀出鏈 amp Rabi](chain/amp_rabi/guide.md)、[len Rabi](chain/len_rabi/guide.md)、[T1](chain/t1/guide.md)、[T2 Ramsey](chain/t2ramsey/guide.md) 與 [T2 echo](chain/t2echo/guide.md) 說明兩條 live 曲線、聯合擬合與 joint residual 的判讀方式。每個 rep 是一個 cycle，先做八組（D、讀、讀），再等 K。第一個 cycle 前固定等 1.0 µs，不受 K 影響。數值契約見 [analysis〈Readout chain K-cycle〉](../../lib/zcu_tools/analysis/README.md#readout-chain-k-cycle)。
 - [`twotone/time_domain/t1_cov`](twotone/time_domain/t1_cov/guide.md) 用兩次單 tone 讀出的二階矩自校準，擬合狀態改變機率以估計 T1。可選脈衝 reset，不需 classifier。
 - [Experiment authoring](experiment-authoring.md) 說明核心 records 與資料形狀，新實驗從[寫法慣例](experiment-authoring.md#寫法慣例)選 cfg、分析與圖 API 的寫法。
 - [Measure authoring](measure-authoring.md) 說明 cfg defaults、operator guides、writeback 與 reload。
@@ -60,7 +60,7 @@ Open／Defaults 使用 point aliases `qubit1`、`qubit2` 和 `mux`。表單要�
 | Native HDF5 變數名 | `sums`；CZ optimize 另存具名參數（`i_coeff_1`、`i_coeff_2`、`i_coeff_3`、`beta`（秒）、`gain_scale`、`local_z_qubit1` 和 `local_z_qubit2`（rad））、`peak` 和起點顯示資料（如 `start_iq`、`start_style`） | 各 core 的 `AXES_SPEC` 宣告 `VariableSpec.variable`，例如 [joint readout](two_qubit/joint_readout/core.py) 與 [CZ optimize](two_qubit/cz_optimize/core.py)；[`save_run`](../../lib/zcu_tools/experiment/native_persistence.py) 寫入 `/vars`。 | Native Load 的 [`restore_run`](../../lib/zcu_tools/experiment/native_persistence.py) 按同一宣告讀取，再交給實驗的 `result_builder`。 |
 | CZ optimize 結果版本 | `two_qubit/cz_optimize/fourier-v2`、`heralded/cz_optimize/fourier-v2` | 各自的 `AXES_SPEC.tag` 標記 Fourier 結果格式。Registry key 不變。 | Load 遇到舊節點格式的 tag 會拒讀並指出需要 `fourier-v2`。 |
 | CZ 起點時長 | `/docs/run_values` 的 `duration`（秒） | CZ optimize 的 [普通](two_qubit/cz_optimize/_result.py)與 [heralded](heralded/cz_optimize/_result.py) Result spec 均宣告必填 `RunValueSpec`。 | Native Load 還原 `start_duration_s`；缺欄或缺文件時拒讀。 |
-| Heralded registry key 與 Native tag | [入口與 Native tag 對照](heralded/README.md#開新-tab-與載入搬移前的結果) | New Tab／MCP 用 registry key。寫檔用該實驗的 `AXES_SPEC.tag`。 | 搬移前同 schema 的結果用新入口 Load。普通與 heralded CZ optimize 的 Native tag 和計數映射不同。 |
+| Heralded registry key 與 Native tag | [入口與 Native tag 對照](heralded/README.md#開新-tab-與載入搬移前的結果) | New Tab／MCP 用 registry key。寫檔用該實驗的 `AXES_SPEC.tag`。 | 用新入口 Load 搬移前結果。Tag 與結果格式相容時，舊 cfg major 仍可讀取 Result 與 metadata，但不還原 cfg；需要原 cfg 的 Analyze 請用寫檔時的版本。普通與 heralded CZ optimize 的 Native tag 和計數映射不同。 |
 | Native HDF5 的分類軸名 | `terminal_qubit1`、`terminal_qubit2`；`heralded/` 入口另有 `herald_qubit1`、`herald_qubit2`。普通 CZ optimize 的分類軸是 `Qubit1 class`、`Qubit2 class`。 | 各 core 的 `AXES_SPEC` 宣告 `VariableAxisSpec.label`，例如 [heralded RB](heralded/rb/core.py)、[heralded CZ optimize](heralded/cz_optimize/_result.py) 與 [普通 CZ optimize](two_qubit/cz_optimize/core.py)。 | Native Load 用 [`VariableSpec.loaded_from_variable`](../../lib/zcu_tools/experiment/axes_spec.py) 核對同一宣告的軸名。 |
 
 ## 套件邊界

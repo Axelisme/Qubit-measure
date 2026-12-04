@@ -4,14 +4,14 @@
 
 For opening, refreshing and saving, see [`zcu_lab/v2/operator-workflow.md`](../../operator-workflow.md).
 
-Each rep is one 16-read cycle: `wait K → (length-swept Drive pulse → readout → same readout) × 8`. There is no reset inside the cycle.
+Each rep is one 16-read cycle: `(length-swept Drive pulse → readout → same readout) × 8 → wait K`. There is no reset inside the cycle.
 
 ## Set the sweep
 
 Bind the qubit and its resonator. Select a calibrated single-tone pulse Readout; mux is not supported. Check frequency, drive gain and the readout trigger and integration window before Run. Fill any required blanks.
 - Select a const or flat_top Drive pulse. The starting const probe uses uncalibrated gain 1.0, not x180; confirm the gain before Run.
 - Drive duration starts at 0.03 µs and stops at 4 × x180 length (1.0 µs without x180). Extend the window if it misses the first extremum.
-- **Cycle thermalisation wait K** starts at 5 × the captured T1, or 150 µs if T1 is missing. Use at least 5 × T1 for a near-thermal start, including the first cycle.
+- **Cycle thermalisation wait K** starts at 5 × the captured T1, or 150 µs if T1 is missing. Use at least 5 × T1 between cycles for a near-thermal start. The first cycle uses a fixed 1.0 µs wait instead.
 - Readout `post_delay` runs from pulse end, not ADC close. Check that windows on the same ADC do not overlap and that the next drive has enough ring-down time. Start at `5/(2π·κ)` µs for linewidth κ in MHz; compare with a longer wait before interpreting changes as qubit dynamics. The fallback readout template leaves 0.015 µs of arriving drive on each side of the ADC window.
 - Reps counts cycles per point per round. Use at least 66, so a round has at least 65 within-point noise degrees of freedom even for one sweep point. Rounds counts passes through the sweep.
 

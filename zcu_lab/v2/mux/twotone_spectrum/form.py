@@ -54,7 +54,6 @@ def make_form(ctx: FormContext) -> Form[MuxFreqCfg]:
             "expts": 301,
             "participants": [index for index in participants],
             "relax_delay": 1.0,
-            "initial_delay": Hidden(),
             "reps": 1000,
             "rounds": 10,
         },
@@ -65,7 +64,7 @@ def make_form(ctx: FormContext) -> Form[MuxFreqCfg]:
     ).with_seed_metadata(
         {
             ("relax_delay",): FieldMeta(
-                description="Fixed 1.0 µs initial recovery delay"
+                description="Fixed 1.0 µs recovery delay candidate"
             ),
         }
     )

@@ -136,14 +136,6 @@ class HeraldedCZAmplitudeCfg(ConfigBase):
             description="Number of complete gain sweeps whose class counts are added.",
         ),
     ] = Field(default=1, gt=0)
-    initial_delay: Annotated[
-        float,
-        FieldMeta(
-            label="Initial delay",
-            unit="µs",
-            description="Delay before the first repetition.",
-        ),
-    ] = 1.0
     relax_delay: Annotated[
         float,
         FieldMeta(
@@ -290,7 +282,8 @@ class HeraldedCZAmplitudeExp(
         ),
         result_type=HeraldedCZAmplitudeResult,
         cfg_type=HeraldedCZAmplitudeCfg,
-        cfg_schema_version="1.0",
+        # ADR-0069: Removing persisted initial_delay requires a new cfg major.
+        cfg_schema_version="2.0",
         tag="heralded/cz_amplitude",
         result_builder=_restore_result,
         result_validator=_validate_result_shape,
@@ -316,7 +309,6 @@ class HeraldedCZAmplitudeExp(
         builder = TimelineBuilder(
             context.soccfg,
             reps=config.reps,
-            initial_delay=config.initial_delay,
             relax_delay=config.relax_delay,
         )
         builder.add_loop("prepared_qubit1", 2)

@@ -1,6 +1,6 @@
 # `zcu_tools.experiment` — 實驗層
 
-**Last updated:** 2026-12-04，離線 probe 借用 SoC 與裝置
+**Last updated:** 2026-12-04，離線 probe 的 SoC 與裝置借用、實驗 cfg 與首發等待
 
 **讀者：** framework-dev。實驗介面、Run 資料、持久化映射與裝置操作邊界。
 
@@ -151,8 +151,8 @@ Schedule acquisition 的 retry 與 data-driven early stop 改由日誌提供診�
 ## Cfg 與父層支援
 
 - 實驗 cfg 從 `zcu_tools.cfg_model` import `ConfigBase`，直接繼承它宣告輸入。
-  Cfg 自行宣告用到的 reps、rounds、initial_delay、relax_delay 與驗證，不繼承 program 設定。
-  Core 將執行控制參數明確交給 program builder 與 acquire。
+  Cfg 自行宣告用到的 `reps`、`rounds`、`relax_delay` 與驗證，不繼承 program 設定。
+  Core 將取數參數交給 program builder 與 acquire。Lab 不把首發等待放入 cfg，也不從 cfg 推導首發等待。Program 仍接受 `initial_delay`，預設 1.0 µs。見 [ADR-0069〈首發等待屬於 Program〉](../../../docs/adr/0069-experiment-core-and-frontends.md#首發等待屬於-program)。
 - `ConfigBase` 不宣告 `dev`。
   需要 device 的實驗 cfg 自行宣告角色到 device 名稱的 mapping；只有確實可選的實驗才宣告 optional dev。Dev 不保存 DeviceInfo、設定 patch 或 snapshot。
   使用 flux 的實驗 cfg 必填 `flux_unit`，值為 A、V 或 native，core 不提供隱含 default。

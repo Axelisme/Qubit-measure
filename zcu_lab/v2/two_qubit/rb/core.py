@@ -146,7 +146,6 @@ def build_program(config: RBCfg, soccfg: QickConfig, arm: RBArm) -> TimelineProg
     builder = TimelineBuilder(
         soccfg,
         reps=config.reps,
-        initial_delay=config.initial_delay,
         relax_delay=config.relax_delay,
     )
     readout = MuxReadout("readout", config.readout)
@@ -265,7 +264,8 @@ class RBExp(Experiment[RBResult, RBCfg]):
         ),
         result_type=RBResult,
         cfg_type=RBCfg,
-        cfg_schema_version="7.0",
+        # ADR-0069: New major because RBInputs no longer stores initial_delay.
+        cfg_schema_version="8.0",
         tag="two_qubit/rb",
         result_builder=restore_result,
     )
