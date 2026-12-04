@@ -40,7 +40,7 @@ class QutritPopulationCfg(ConfigBase):
 
     pi01 prepares e; pi03 followed by pi32 prepares f. readout collects one ADC.
     shots counts raw shots per preparation, not averages; >=6 permits splitting.
-    initial_delay precedes acquisition; relax_delay follows each repetition.
+    relax_delay follows each repetition.
     """
 
     pi01: Annotated[
@@ -73,9 +73,6 @@ class QutritPopulationCfg(ConfigBase):
             description="Enter the number of single-shot IQ readouts per preparation.",
         ),
     ] = Field(default=4096, ge=6)
-    initial_delay: Annotated[float, FieldMeta(label="Initial delay", unit="µs")] = (
-        Field(default=1.0, ge=0)
-    )
     relax_delay: Annotated[float, FieldMeta(label="Relax delay", unit="µs")] = Field(
         ge=0
     )
@@ -100,7 +97,7 @@ class QutritPopulationExp(Experiment[QutritPopulationResult, QutritPopulationCfg
             z=AxesSpec.Z("signals", label="Signal", unit="a.u.", dtype=np.complex128),
             result_type=QutritPopulationResult,
             cfg_type=QutritPopulationCfg,
-            cfg_schema_version="3.0",
+            cfg_schema_version="4.0",
             tag="singleshot/qutrit_population",
         )
     )
@@ -135,7 +132,6 @@ class QutritPopulationExp(Experiment[QutritPopulationResult, QutritPopulationCfg
                 builder = TimelineBuilder(
                     context.soccfg,
                     reps=cfg.shots,
-                    initial_delay=cfg.initial_delay,
                     relax_delay=cfg.relax_delay,
                 )
                 if label == 1:
