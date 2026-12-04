@@ -5,6 +5,7 @@ from qick.asm_v2 import (
     CloseLoop,
     OpenLoop,
     Pulse,
+    QickProgramV2,
     QickRawParam,
     ReadDmem,
     ReadWmem,
@@ -16,6 +17,43 @@ from ..ir.compiled_stream import SOURCE_END, SOURCE_START
 from ..table_param import TableRawParam
 
 _WAVE_FIELDS = ("freq", "phase", "env", "gain", "length", "conf")
+
+
+def native_loop_sweeps(prog: QickProgramV2, name: str) -> dict[str, object]:
+    """Read a named loop's resolved QICK register and waveform start/step words.
+
+    Call after QICK preprocess resolves sweeps. The returned ``registers`` map
+    is keyed by hardware register; ``waves`` uses WMEM addresses and indexes
+    in frequency, phase, envelope, gain, length and configuration order.
+    Non-swept fields and fields not changed by this loop are omitted.
+    """
+    return {
+        "registers": {
+            reg.full_addr(): {
+                "start": int(reg.init.start),
+                "step": int(steps[name]["step"]),
+            }
+            for reg in prog.reg_dict.values()
+            if isinstance(reg.init, QickRawParam)
+            and (steps := reg.init.steps) is not None
+            and name in steps
+        },
+        "waves": {
+            int(prog.wave2idx[wave.name]): {
+                _WAVE_FIELDS.index(sweep.par): {
+                    "start": int(sweep.start),
+                    "step": int(steps[name]["step"]),
+                }
+                for sweep in wave.sweeps()
+                if (steps := sweep.steps) is not None and name in steps
+            }
+            for wave in prog.waves
+            if any(
+                sweep.steps is not None and name in sweep.steps
+                for sweep in wave.sweeps()
+            )
+        },
+    }
 
 
 class SourcePulse(Pulse):
@@ -77,32 +115,7 @@ class MarkedOpenLoop(OpenLoop):
                 "native": True,
                 "tables": self.tables,
                 "register_tables": prog.loop_register_tables.get(self.name, {}),
-                "sweeps": {
-                    "registers": {
-                        reg.full_addr(): {
-                            "start": int(reg.init.start),
-                            "step": int(steps[self.name]["step"]),
-                        }
-                        for reg in prog.reg_dict.values()
-                        if isinstance(reg.init, QickRawParam)
-                        and (steps := reg.init.steps) is not None
-                        and self.name in steps
-                    },
-                    "waves": {
-                        int(prog.wave2idx[wave.name]): {
-                            ("freq", "phase", "env", "gain", "length", "conf").index(
-                                sweep.par
-                            ): {
-                                "start": int(sweep.start),
-                                "step": int(sweep.steps[self.name]["step"]),
-                            }
-                            for sweep in wave.sweeps()
-                            if self.name in sweep.steps
-                        }
-                        for wave in prog.waves
-                        if any(self.name in sweep.steps for sweep in wave.sweeps())
-                    },
-                },
+                "sweeps": native_loop_sweeps(prog, self.name),
             },
             regs={"counter_reg": self.name},
         )
