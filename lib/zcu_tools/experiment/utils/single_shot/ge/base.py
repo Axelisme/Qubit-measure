@@ -547,9 +547,7 @@ def _plot_ge_histograms(
                 edgecolor="none" if annotated else None,
                 linewidth=0 if annotated else None,
             )
-        _plot_population_histogram(
-            panel, xs, ge_params, histogram, show_ideal=ge_params[-1] != 0.0
-        )
+        _plot_population_histogram(panel, xs, ge_params, histogram, annotated=annotated)
     combined.legend(
         loc="lower center" if annotated else "upper right",
         bbox_to_anchor=(0.5, 1) if annotated else None,
@@ -738,16 +736,16 @@ def _plot_population_histogram(
     ge_params: tuple[float, float, float, float, float, float, float],
     histogram: _PopulationHistogram,
     *,
-    show_ideal: bool,
+    annotated: bool,
 ) -> None:
     """Plot total, Gaussian components and residual for one prepared state."""
-    sg, se, width, *_ = ge_params
+    sg, se, width, *_, length_ratio = ge_params
     pg, pe = histogram.ground_population, histogram.excited_population
     ground = pg * gauss_func(xs, sg, width)
     excited = pe * gauss_func(xs, se, width)
     residual = np.clip(histogram.observed - histogram.fitted, 0.0, None)
     ax.plot(xs, histogram.fitted, "k-", label="total")
-    if show_ideal:
+    if length_ratio != 0.0:
         ax.plot(xs, ground + excited, "k--", alpha=0.5, label="ideal total")
     if histogram.prepared_ground:
         ax.plot(xs, ground, "b-", alpha=0.4, label="ground")
@@ -755,8 +753,18 @@ def _plot_population_histogram(
     else:
         ax.plot(xs, excited, "r-", alpha=0.4, label="excited")
         ax.plot(xs, ground, "b--", alpha=0.4, label="ground")
-    ax.plot(xs, residual, "g--", alpha=0.5, label="other")
-    ax.set_title(f"{pg:.1%} / {pe:.1%} / {max(0.0, 1 - pg - pe):.1%}", fontsize=14)
+    ax.plot(
+        xs,
+        residual,
+        "g--",
+        alpha=0.5,
+        label="positive residual" if annotated else "other",
+    )
+    remainder = max(0.0, 1 - pg - pe)
+    if annotated:
+        ax.set_title(f"g {pg:.1%} · e {pe:.1%} · remainder {remainder:.1%}")
+    else:
+        ax.set_title(f"{pg:.1%} / {pe:.1%} / {remainder:.1%}", fontsize=14)
     ax.legend()
 
 
