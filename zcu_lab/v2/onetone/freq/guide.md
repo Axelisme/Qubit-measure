@@ -29,7 +29,11 @@ For tab setup, refreshing sources, applying and saving, see [`zcu_lab/v2/operato
 
 Set **Resonance model** to `hm` for Hanger, `t` for Transmission, or `auto` to choose the response from the fitted window's magnitude. `auto` does not change **Fit mode**. The amplitude-slope and phase-curvature switches and electrical-delay seed apply to this fit too.
 
-The figure and summary name the response used. The three panels compare the measured IQ, phase and magnitude with the same complex mixture. Corrected Hanger IQ preserves the shared mismatch angle; Transmission has no direct path or mismatch angle. The **FWHM fit estimate** is the mixture's shared width estimate. This mode does not yet evaluate whether the data separate the poles, so it does not display individual centers or weights. Two poles makes no writeback proposals.
+The figure and summary name the response used. All three panels compare the data with the same complex IQ mixture. Corrected Hanger IQ keeps the fitted mismatch angle. Transmission has no direct path or mismatch angle.
+
+When the scan resolves both poles, the summary lists the centers from low to high frequency, their effective weights, and the **Common FWHM**. Blue marks the lower frequency and red the higher frequency, not qubit states. The IQ dots are the total fit evaluated at those centers. The dashed phase and magnitude curves show each pole at 100% weight using the shared fit parameters. The vertical lines mark centers, which need not be at magnitude minima or maxima.
+
+When the scan is unresolved, the panels show only the data and the total fit. **FWHM fit estimate** is a point estimate from that fit, not a verified linewidth. A failed total fit reports an error instead. Neither outcome proposes writeback.
 
 ## Use the One pole fit
 

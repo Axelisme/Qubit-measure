@@ -579,7 +579,7 @@ readout role proposal。有 capture 時，module 後新增 `$resonator.module.re
 ADC window 設為 `best_ro_length`。Waveform length 比 ADC window 長 0.03 µs，
 使用 `zcu_lab.templates.READOUT_LENGTH_MARGIN_US`。Trigger offset 沿用 Run snapshot。
 
-`onetone/freq` 的 Two poles Analyze 使用所選響應模型，或在實際擬合的 IQ 窗內由 magnitude 選模型。它只發布雙 pole 總擬合，不產生 writeback。
+`onetone/freq` 的 Two poles Analyze 使用所選響應模型，或在實際擬合的 IQ 窗內由 magnitude 選模型。它發布總擬合，並且只在資料支持拆分時發布有序中心、權重與共同線寬。兩種狀態都不產生 writeback。
 
 `onetone/freq` 的 One pole Analyze 提議 `$resonator.freq`、`$resonator.kappa` 與 `$resonator.ext.theta0`。當來源 RunRecord 的
 `source.cfg` 非 None 且 `source.cfg.readout` 是 pulse readout 時，adapter 也提出
