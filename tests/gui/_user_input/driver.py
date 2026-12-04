@@ -12,6 +12,7 @@ from PyQt6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QDateTimeEdit,
+    QDialog,
     QFileDialog,
     QFormLayout,
     QLabel,
@@ -456,7 +457,11 @@ class ComponentDriver:
         widget centre can be outside Qt's clickable label/indicator region.
         Other widgets use their rectangle centre. Availability rules are unchanged.
         """
-        widget = self._find(text, object_name)
+        self._click_widget(self._find(text, object_name), double_click)
+        QApplication.processEvents()
+
+    @staticmethod
+    def _click_widget(widget: QWidget, double_click: bool = False) -> None:
         if can_interact(widget):
             if isinstance(widget, QDateTimeEdit):
                 editor = widget.findChild(QLineEdit)
@@ -475,7 +480,6 @@ class ComponentDriver:
                 mouse_double_click(widget, point)
             else:
                 mouse_click(widget, point)
-        QApplication.processEvents()
 
     def drag_splitter(self, delta: int, *, object_name: str) -> None:
         """Drag the first visible splitter handle by delta pixels along its axis.
@@ -659,26 +663,24 @@ class ComponentDriver:
         menus.visit_menu(lambda: self.click(opener), visit)
 
     def choose_file(
-        self, opener: str, path: Path, *, evidence: Path | None = None
+        self,
+        opener: str,
+        path: Path,
+        *,
+        chooser_title: str,
+        evidence: Path | None = None,
     ) -> None:
-        """Click opener, enter path in its modal Qt file chooser, and click Open.
+        """Click opener by exact caption and select path with real keys and a click.
 
-        The opener must synchronously show a non-native modal QFileDialog
-        parented within the opener's window, with Qt's visible fileNameEdit.
-        Supply an existing file path (spaces allowed, hidden parents unsupported).
-        For relative paths, match cwd to the chooser's initial directory. Before
-        opener lookup, missing paths raise FileNotFoundError and existing non-files
-        raise ValueError. Prefer visible caption matches over hidden copies. With
-        none visible, a unique unseen opener is a no-op; ambiguity or absence raises
-        LookupError.
-        If evidence is a PNG path, capture the visible file chooser
-        there before typing or accepting; None skips capture. Capture creates
-        parent directories and raises OSError on save failure. Missing/ambiguous
-        widgets or a different modal raise LookupError. Disabled/hidden/clipped/
-        modal-blocked openers are no-ops, including no evidence capture.
-        Real input is queued once when that chooser is shown. A 30-second
-        watchdog guards that delivery. On delivery failure Escape dismisses the
-        target if still active before raising. No dialog return value is patched.
+        The synchronous opener must show a new non-native modal QFileDialog with
+        an exact, unique chooser_title (parent optional) and visible fileNameEdit.
+        For a relative path, match cwd to its initial directory. Hidden parents are
+        unsupported. Before clicking, a missing path raises FileNotFoundError and a
+        non-file ValueError. Prefer on-screen opener matches. Unavailable openers
+        are no-ops. If given, save evidence as PNG before typing (OSError on failure).
+        Missing/ambiguous controls, no chooser or unfinished delivery raise LookupError.
+        The 30-second watchdog raises TimeoutError after opener unwind. Failure
+        cancels only the target; an unrelated modal can still block opener return.
         """
         if not path.exists():
             raise FileNotFoundError(path)
@@ -690,8 +692,7 @@ class ComponentDriver:
             for w in snapshot.descendants(self._window, QWidget, include_root=True)
             if display_text(w) == opener
         ]
-        visible = [w for w in matches if snapshot.on_screen(w)]
-        candidates = visible or matches
+        candidates = [w for w in matches if snapshot.on_screen(w)] or matches
         button = unique(
             opener,
             candidates,
@@ -700,27 +701,25 @@ class ComponentDriver:
         if not can_interact(button):
             return
         menus.deliver_file_choice(
-            button,
-            lambda: self.click(opener),
-            lambda dialog: self._choose_visible_file(dialog, path, evidence),
+            chooser_title,
+            lambda: self._click_widget(button),
+            lambda dialog, check: self._fill_chooser(dialog, path, evidence, check),
         )
 
     @staticmethod
-    def _choose_visible_file(
-        dialog: QFileDialog, path: Path, evidence: Path | None
+    def _fill_chooser(
+        dialog: QFileDialog,
+        path: Path,
+        evidence: Path | None,
+        check: Callable[[], None],
     ) -> None:
-        """Capture and fill only this active external chooser using real input."""
         # Flush already-posted focus events so Ctrl+A reaches the filename field.
         QApplication.processEvents()
-        if QApplication.activeModalWidget() is not dialog:
-            raise LookupError("No visible Qt file chooser")
+        check()
         chooser = ComponentDriver(dialog)
-        if not on_screen(dialog):
-            raise LookupError("Qt file chooser is not on screen")
         if evidence is not None:
-            # This callback is executing, not queued behind the screenshot flush,
-            # so capture occurs while the chooser is still awaiting input.
             chooser.screenshot(evidence)
+            check()
         filename = chooser._find(None, "fileNameEdit", editable=True)
         if not can_interact(filename):
             raise LookupError("Qt file chooser filename is not available")
@@ -730,8 +729,7 @@ class ComponentDriver:
         for char in str(path):
             type_text(filename, char)
             QApplication.processEvents()
-            if QApplication.activeModalWidget() is not dialog:
-                raise LookupError("Chooser stopped being active during filename input")
+            check()
         # Only dismiss the completion popup belonging to this filename field.
         if (
             isinstance(filename, QLineEdit)
@@ -740,7 +738,10 @@ class ComponentDriver:
             and completer.popup() is popup
         ):
             key_click(popup, Qt.Key.Key_Escape)
-        chooser.click("&Open")
+        check()
+        chooser._click_widget(chooser._find("&Open", None))
+        if not is_live_widget(dialog) or dialog.result() != QDialog.DialogCode.Accepted:
+            raise LookupError("Qt file chooser did not accept the filename")
 
     def focused_input(self) -> WidgetObservation:
         """Observe the currently focused visible input without moving focus."""

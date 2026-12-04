@@ -73,6 +73,7 @@ def test_predictor_and_native_load_are_driven_through_visible_controls(
         driver.choose_file(
             "Browse…",
             native_path.relative_to(database),
+            chooser_title="Load spectrum",
             evidence=tmp_path / "source-chooser.png",
         )
         driver.screenshot(tmp_path / "source-selected.png")

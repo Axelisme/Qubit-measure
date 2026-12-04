@@ -54,7 +54,12 @@ def test_preview_axis_labels_follow_transpose_and_restore(
     driver = ComponentDriver(dialog)
     driver.resize_window(1100, 700)
     driver.screenshot(tmp_path / "initial.png")
-    driver.choose_file("Browse…", filename, evidence=tmp_path / "chooser.png")
+    driver.choose_file(
+        "Browse…",
+        filename,
+        chooser_title="Load spectrum",
+        evidence=tmp_path / "chooser.png",
+    )
     driver.screenshot(tmp_path / "original.png")
     original = driver.plots().axes[0]
     assert (original.xlabel, original.ylabel) == ("Device value (flux)", "Frequency")

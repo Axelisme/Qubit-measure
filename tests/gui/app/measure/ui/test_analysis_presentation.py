@@ -190,7 +190,10 @@ def test_analysis_shows_source_and_mcp_summary_lines_for_the_same_run(
             (
                 RunLoadDialog,
                 lambda dialog: ComponentDriver(dialog).choose_file(
-                    "File…", no_id_path, evidence=tmp_path / "04-file-picker.png"
+                    "File…",
+                    no_id_path,
+                    chooser_title="Load native data file",
+                    evidence=tmp_path / "04-file-picker.png",
                 ),
             )
         ],

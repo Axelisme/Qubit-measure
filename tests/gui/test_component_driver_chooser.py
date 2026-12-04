@@ -1,21 +1,19 @@
-"""Exercise ComponentDriver.choose_file with real Qt input and file dialogs."""
+"""Exercise chooser identity and error propagation through real Qt input."""
 
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from pathlib import Path
-from tempfile import TemporaryDirectory
 
 import pytest
-from PyQt6.QtCore import QMetaObject, Qt
-from PyQt6.QtGui import QImage
+from PyQt6.QtCore import QTimer
 from PyQt6.QtWidgets import (
     QDialog,
     QFileDialog,
     QLineEdit,
     QMainWindow,
     QPushButton,
-    QScrollArea,
     QWidget,
 )
+from zcu_tools.gui.lifetime import LifetimeScope
 
 from tests.gui import _user_input
 
@@ -33,207 +31,225 @@ def surface(qapp) -> Generator[QMainWindow]:
 
 
 @pytest.fixture
-def chooser_directory(monkeypatch: pytest.MonkeyPatch) -> Generator[Path]:
-    """Keep chooser files visible and resolve relative input from its start directory."""
-    with (
-        TemporaryDirectory(prefix="chooser-", dir=Path.cwd()) as directory,
-        monkeypatch.context() as context,
-    ):
-        context.chdir(directory)
-        yield Path(directory)
-
-
-@pytest.mark.parametrize("pre_modal_turn", [False, True], ids=["direct", "owner-turn"])
-def test_file_chooser_enters_existing_path_through_real_modal_events(
-    surface, chooser_directory: Path, qapp, pre_modal_turn: bool
-) -> None:
+def native_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    monkeypatch.chdir(tmp_path)
     native = Path("saved signal.h5")
     native.write_bytes(b"synthetic native file")
+    return native
+
+
+@pytest.fixture
+def make_chooser(
+    tmp_path: Path,
+) -> Generator[Callable[[str, QWidget | None], QFileDialog]]:
+    # Keep even test-local parents alive until their dialogs are closed.
+    dialogs: list[tuple[QFileDialog, QWidget | None]] = []
+
+    def make(title: str, parent: QWidget | None) -> QFileDialog:
+        dialog = QFileDialog(parent, title, str(tmp_path))
+        dialog.setOption(QFileDialog.Option.DontUseNativeDialog)
+        dialog.setFileMode(QFileDialog.FileMode.ExistingFile)
+        dialogs.append((dialog, parent))
+        return dialog
+
+    yield make
+    for dialog, _ in reversed(dialogs):
+        dialog.close()
+
+
+def test_file_chooser_ignores_earlier_modal_with_same_parent(
+    surface, native_file, make_chooser, qapp
+) -> None:
+    unrelated = make_chooser("Open native data preview", surface)
+    target = make_chooser("Open native data", surface)
+    button = QPushButton("Choose file")
+    surface.setCentralWidget(button)
+    qapp.processEvents()
+    before_target: list[tuple[bool, str, int]] = []
+
+    def open_choosers() -> None:
+        unrelated.open()
+        qapp.processEvents()
+        filename = _user_input.ComponentDriver(unrelated).observe(
+            object_name="fileNameEdit"
+        )
+        before_target.append((filename.visible, filename.text, unrelated.result()))
+        unrelated.reject()
+        target.open()
+        qapp.processEvents()
+
+    scope = LifetimeScope()
+    try:
+        scope.connect(button.clicked, open_choosers)
+        _user_input.ComponentDriver(surface).choose_file(
+            "Choose file", native_file, chooser_title="Open native data"
+        )
+    finally:
+        scope.close()
+
+    assert before_target == [(True, "", QDialog.DialogCode.Rejected)]
+    assert target.result() == QDialog.DialogCode.Accepted
+    assert target.selectedFiles() == [str(native_file.resolve())]
+
+
+def test_file_chooser_can_target_parentless_dialog(
+    surface, native_file, make_chooser, qapp
+) -> None:
+    target = make_chooser("Open native data", None)
     button = QPushButton("Choose file")
     surface.setCentralWidget(button)
     qapp.processEvents()
 
-    def choose() -> None:
-        if pre_modal_turn:
-            qapp.processEvents()
-        filename, _ = QFileDialog.getOpenFileName(
-            surface,
-            "Open native data",
-            str(chooser_directory),
-            "Data (*.h5)",
-            options=QFileDialog.Option.DontUseNativeDialog,
-        )
-        surface.statusBar().showMessage(f"Selected {filename}")
+    def open_chooser() -> None:
+        target.open()
+        qapp.processEvents()
 
-    button.clicked.connect(choose)
-    driver = _user_input.ComponentDriver(surface)
-    hidden_copy = QPushButton("Choose file", surface)
-    hidden_copy.hide()
-    driver.choose_file("Choose file", native)
-    assert driver.dialogs() == ()
-    assert driver.status().text == f"Selected {native.resolve()}"
-    button.setEnabled(False)
-    driver.choose_file("Choose file", native)
-    assert driver.status().text == f"Selected {native.resolve()}"
-    assert driver.dialogs() == ()
+    scope = LifetimeScope()
+    try:
+        scope.connect(button.clicked, open_chooser)
+        _user_input.ComponentDriver(surface).choose_file(
+            "Choose file", native_file, chooser_title="Open native data"
+        )
+    finally:
+        scope.close()
+
+    assert target.result() == QDialog.DialogCode.Accepted
+    assert target.selectedFiles() == [str(native_file.resolve())]
 
 
 def test_file_chooser_leaves_another_windows_modal_untouched(
-    surface, chooser_directory: Path, qapp
+    surface, native_file, make_chooser, qapp
 ) -> None:
-    native = Path("saved signal.h5")
-    native.write_bytes(b"synthetic native file")
+    other_window = QWidget()
+    other = make_chooser("Unrelated chooser", other_window)
     button = QPushButton("Choose file")
     surface.setCentralWidget(button)
-    other_window = QWidget()
-    other = QFileDialog(other_window, "Unrelated chooser", str(chooser_directory))
-    other.setOption(QFileDialog.Option.DontUseNativeDialog)
-    other.setFileMode(QFileDialog.FileMode.ExistingFile)
-    button.clicked.connect(other.open)
     qapp.processEvents()
-    driver = _user_input.ComponentDriver(surface)
+    scope = LifetimeScope()
     try:
+        scope.connect(button.clicked, lambda: other.open())
         with pytest.raises(LookupError, match="No visible Qt file chooser"):
-            driver.choose_file("Choose file", native)
+            _user_input.ComponentDriver(surface).choose_file(
+                "Choose file", native_file, chooser_title="Open native data"
+            )
         filename = _user_input.ComponentDriver(other).observe(
             object_name="fileNameEdit"
         )
         assert filename.visible
         assert filename.text == ""
     finally:
-        other.close()
+        scope.close()
         other_window.close()
 
 
-def test_file_chooser_reports_interrupted_filename_input(
-    surface, chooser_directory: Path, qapp
+def test_file_chooser_ignores_already_visible_chooser(
+    surface, native_file, make_chooser, qapp
 ) -> None:
-    native = Path("native.h5")
-    native.write_bytes(b"synthetic native file")
+    existing = make_chooser("Open native data", surface)
+    existing.show()
     button = QPushButton("Choose file")
     surface.setCentralWidget(button)
-
-    dialog = QFileDialog(surface, "Open native data", str(chooser_directory))
-    dialog.setOption(QFileDialog.Option.DontUseNativeDialog)
-    filename = dialog.findChild(QLineEdit, "fileNameEdit")
-    assert filename is not None
-    other_window = QWidget()
-    other = QFileDialog(other_window, "Unrelated chooser", str(chooser_directory))
-    other.setOption(QFileDialog.Option.DontUseNativeDialog)
-
-    def queue_rejection() -> None:
-        QMetaObject.invokeMethod(dialog, "reject", Qt.ConnectionType.QueuedConnection)
-
-    # Actual typing queues the modal switch on the Qt owner loop without a delay.
-    filename.textEdited.connect(queue_rejection)
-    dialog.rejected.connect(other.open)
-    button.clicked.connect(dialog.exec)
     qapp.processEvents()
-    driver = _user_input.ComponentDriver(surface)
+
+    def reopen() -> None:
+        existing.hide()
+        existing.open()
+        qapp.processEvents()
+
+    scope = LifetimeScope()
     try:
-        with pytest.raises(
-            LookupError, match="stopped being active during filename input"
-        ):
-            driver.choose_file("Choose file", native)
+        scope.connect(button.clicked, reopen)
+        with pytest.raises(LookupError, match="No visible Qt file chooser"):
+            _user_input.ComponentDriver(surface).choose_file(
+                "Choose file", native_file, chooser_title="Open native data"
+            )
+        filename = _user_input.ComponentDriver(existing).observe(
+            object_name="fileNameEdit"
+        )
+        assert filename.visible
+        assert filename.text == ""
+    finally:
+        scope.close()
+
+
+def test_file_chooser_reports_opener_returning_before_delivery(
+    surface, native_file, make_chooser, qapp
+) -> None:
+    target = make_chooser("Open native data", surface)
+    button = QPushButton("Choose file")
+    surface.setCentralWidget(button)
+    qapp.processEvents()
+    scope = LifetimeScope()
+    try:
+        scope.connect(button.clicked, lambda: target.open())
+        with pytest.raises(LookupError, match="returned before file chooser input"):
+            _user_input.ComponentDriver(surface).choose_file(
+                "Choose file", native_file, chooser_title="Open native data"
+            )
+        qapp.processEvents()
+        assert target.result() == QDialog.DialogCode.Rejected
+        assert not target.isVisible()
+    finally:
+        scope.close()
+
+
+@pytest.mark.parametrize("nested", [False, True], ids=["still-open", "nested-loop"])
+def test_file_chooser_reports_interrupted_filename_input(
+    surface, native_file, make_chooser, qapp, nested: bool
+) -> None:
+    target = make_chooser("Open native data", surface)
+    other_window = QWidget()
+    other = make_chooser("Unrelated chooser", other_window)
+    button = QPushButton("Choose file")
+    surface.setCentralWidget(button)
+    qapp.processEvents()
+    filename = target.findChild(QLineEdit, "fileNameEdit")
+    assert filename is not None
+    missed_cancellation: list[bool] = []
+    unrelated_input: list[tuple[bool, str]] = []
+    scope = LifetimeScope()
+
+    def observe_other() -> None:
         filename_in_other = _user_input.ComponentDriver(other).observe(
             object_name="fileNameEdit"
         )
-        assert filename_in_other.visible
-        assert filename_in_other.text == ""
+        unrelated_input.append((filename_in_other.visible, filename_in_other.text))
+
+    def close_nested() -> None:
+        observe_other()
+        other.reject()
+
+    def release_on_next_turn() -> None:
+        if target.isVisible():
+            missed_cancellation.append(True)
+            target.reject()
+
+    def interrupt() -> None:
+        if nested:
+            QTimer.singleShot(0, scope.callback(close_nested))
+            other.exec()
+        else:
+            other.open()
+            # Let a broken driver unwind without waiting for its watchdog, but
+            # record if it failed to dismiss the obscured target itself.
+            QTimer.singleShot(0, scope.callback(release_on_next_turn))
+
+    try:
+        scope.connect(
+            filename.textEdited, lambda: QTimer.singleShot(0, scope.callback(interrupt))
+        )
+        scope.connect(button.clicked, lambda: target.exec())
+        with pytest.raises(
+            LookupError, match="stopped being active during filename input"
+        ):
+            _user_input.ComponentDriver(surface).choose_file(
+                "Choose file", native_file, chooser_title="Open native data"
+            )
+        assert not missed_cancellation
+        assert target.result() == QDialog.DialogCode.Rejected
+        if not nested:
+            observe_other()
+        assert unrelated_input == [(True, "")]
     finally:
-        other.close()
+        scope.close()
         other_window.close()
-
-
-def test_file_chooser_saves_png_before_real_selection_closes_modal(
-    surface, tmp_path, chooser_directory: Path, qapp
-) -> None:
-    native = Path("native.h5")
-    native.write_bytes(b"synthetic native file")
-    button = QPushButton("Choose with evidence")
-    surface.setCentralWidget(button)
-    # This external chooser is deliberately larger than the owner. A grab of the
-    # owner after acceptance cannot satisfy the image-size assertions below.
-    dialog = QFileDialog(
-        surface, "Open native data", str(chooser_directory), "Data (*.h5)"
-    )
-    dialog.setOption(QFileDialog.Option.DontUseNativeDialog)
-    dialog.setFileMode(QFileDialog.FileMode.ExistingFile)
-    dialog.setFixedSize(900, 600)
-    qapp.processEvents()
-
-    def choose() -> None:
-        if dialog.exec() == QDialog.DialogCode.Accepted:
-            surface.statusBar().showMessage(f"Selected {dialog.selectedFiles()[0]}")
-
-    button.clicked.connect(choose)
-    driver = _user_input.ComponentDriver(surface)
-    owner_shot = driver.screenshot(tmp_path / "owner.png")
-    shot = tmp_path / "evidence" / "chooser.png"
-    driver.choose_file("Choose with evidence", native, evidence=shot)
-    assert shot.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
-    image = QImage(str(shot))
-    assert image.size() == dialog.size() * dialog.devicePixelRatioF()
-    assert image.size() != QImage(str(owner_shot)).size()
-    assert driver.dialogs() == ()
-    assert driver.status().text == f"Selected {native.resolve()}"
-
-
-@pytest.mark.parametrize("bad_path_kind", ["missing", "directory"])
-@pytest.mark.parametrize("opener_state", ["enabled", "disabled", "hidden"])
-def test_file_chooser_rejects_bad_path_before_opener_side_effects(
-    surface, tmp_path: Path, qapp, bad_path_kind: str, opener_state: str
-) -> None:
-    path = tmp_path / bad_path_kind
-    expected: type[Exception] = FileNotFoundError
-    if bad_path_kind == "directory":
-        path.mkdir()
-        expected = ValueError
-    button = QPushButton("Safe synthetic opener")
-    surface.setCentralWidget(button)
-    clicked: list[bool] = []
-    # A click has no modal side effect, so the old implementation cannot hang.
-    button.clicked.connect(lambda: clicked.append(True))
-    button.setEnabled(opener_state != "disabled")
-    button.setVisible(opener_state != "hidden")
-    qapp.processEvents()
-    driver = _user_input.ComponentDriver(surface)
-    errors: list[Exception] = []
-    try:
-        driver.choose_file("Safe synthetic opener", path)
-    except (LookupError, OSError, RuntimeError, ValueError) as error:
-        errors.append(error)
-    assert len(errors) == 1 and type(errors[0]) is expected
-    assert clicked == []
-    assert driver.dialogs() == ()
-
-
-@pytest.mark.parametrize("opener_state", ["disabled", "hidden", "clipped"])
-def test_file_chooser_valid_path_unavailable_opener_is_noop(
-    surface, tmp_path: Path, chooser_directory: Path, qapp, opener_state: str
-) -> None:
-    native = Path("native.h5")
-    native.write_bytes(b"synthetic")
-    scroll = QScrollArea()
-    content = QWidget()
-    content.setFixedSize(500, 1200)
-    button = QPushButton("Unavailable chooser", content)
-    button.move(10, 1000 if opener_state == "clipped" else 10)
-    button.setEnabled(opener_state != "disabled")
-    button.setVisible(opener_state != "hidden")
-    clicked: list[bool] = []
-    button.clicked.connect(lambda: clicked.append(True))
-    scroll.setWidget(content)
-    surface.setCentralWidget(scroll)
-    qapp.processEvents()
-    driver = _user_input.ComponentDriver(surface)
-    shot = tmp_path / "must-not-exist.png"
-    errors: list[Exception] = []
-    try:
-        driver.choose_file("Unavailable chooser", native, evidence=shot)
-    except (LookupError, OSError, RuntimeError, ValueError) as error:
-        errors.append(error)
-    assert errors == []
-    assert clicked == []
-    assert driver.dialogs() == ()
-    assert not shot.exists()

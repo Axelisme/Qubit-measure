@@ -16,7 +16,7 @@ from zcu_tools.gui.lifetime import LifetimeScope
 
 from . import observing
 from .input import key_click, mouse_click
-from .selection import unique
+from .selection import is_live_widget, on_screen, unique
 
 
 def dismiss_menus() -> None:
@@ -126,79 +126,144 @@ def invoke_context_action(
 
 
 def deliver_file_choice(
-    opener: QWidget,
+    chooser_title: str,
     open_chooser: Callable[[], None],
-    fill_chooser: Callable[[QFileDialog], None],
+    fill_chooser: Callable[[QFileDialog, Callable[[], None]], None],
 ) -> None:
-    """Fill a newly shown modal of the opener's window during its nested Qt loop.
+    """Run open_chooser and call fill_chooser once on a new active QFileDialog.
 
-    Call open_chooser to activate opener. Pass only its matching QFileDialog to
-    fill_chooser. Dismiss that dialog on failure and raise after the loop unwinds.
+    Only a previously hidden chooser with the exact, unique chooser_title can
+    match, with or without a parent. Call the fill callback's second argument
+    after pumping events to raise if the chooser stopped being active. The fill
+    callback must finish input or raise. Cancel only the matched chooser on
+    failure. Propagate input errors, LookupError for missing or unfinished
+    delivery, or TimeoutError after 30 seconds pending, once open_chooser
+    returns. An unrelated modal is not dismissed and can delay that return.
     """
     app = QApplication.instance()
-    if app is None:
+    if not isinstance(app, QApplication):
         raise RuntimeError("File chooser input requires a QApplication")
-    owner = opener.window()
-    already_visible = {
-        widget
-        for widget in QApplication.topLevelWidgets()
-        if isinstance(widget, QFileDialog) and widget.isVisible()
-    }
-    dialog: QFileDialog | None = None
-    errors: list[Exception] = []
-    scope = LifetimeScope()
-    delivery = QTimer()
-    delivery.setSingleShot(True)
-    watchdog = QTimer()
-    watchdog.setSingleShot(True)
+    _FileChoiceDelivery(chooser_title, fill_chooser).run(app, open_chooser)
 
-    def arm_delivery(watched: QObject | None, event: QEvent | None) -> bool:
-        nonlocal dialog
+
+class _FileChoiceDelivery:
+    """Own the observer, timers and input outcome for one chooser invocation."""
+
+    _interruption = "Chooser stopped being active during filename input"
+
+    def __init__(
+        self, title: str, fill: Callable[[QFileDialog, Callable[[], None]], None]
+    ) -> None:
+        self._title = title
+        self._fill = fill
+        self._already_visible = {
+            widget
+            for widget in QApplication.topLevelWidgets()
+            if isinstance(widget, QFileDialog) and widget.isVisible()
+        }
+        self._dialog: QFileDialog | None = None
+        self._started = False
+        self._delivered = False
+        self._error: Exception | None = None
+        self._delivery = QTimer()
+        self._delivery.setSingleShot(True)
+        self._watchdog = QTimer()
+        self._watchdog.setSingleShot(True)
+
+    def run(self, app: QApplication, open_chooser: Callable[[], None]) -> None:
+        scope = LifetimeScope()
+        try:
+            scope.connect(self._delivery.timeout, self._choose)
+            scope.connect(self._watchdog.timeout, self._timed_out)
+            scope.add_cleanup(self._delivery.stop)
+            scope.add_cleanup(self._watchdog.stop)
+            scope.install_event_filter(app, self._watch_chooser)
+            self._watchdog.start(30_000)
+            open_chooser()
+        finally:
+            scope.close()
+            if not self._delivered:
+                self._dismiss()
+        if self._error is not None:
+            raise self._error
+        if self._dialog is None:
+            raise LookupError(f"No visible Qt file chooser with title {self._title!r}")
+        if not self._delivered:
+            raise LookupError(
+                f"Opener returned before file chooser input completed: {self._title!r}"
+            )
+
+    def _watch_chooser(self, watched: QObject | None, event: QEvent | None) -> bool:
+        if event is None or self._error is not None or self._delivered:
+            return False
+        kind = event.type()
+        if self._started:
+            if watched is self._dialog and kind == QEvent.Type.WindowBlocked:
+                # A covering modal can disappear in a nested loop before input resumes.
+                self._error = LookupError(self._interruption)
+                self._delivery.start(0)
+            return False
         if (
-            dialog is None
-            and event is not None
-            and event.type() == QEvent.Type.Show
+            self._dialog is None
+            and kind == QEvent.Type.Show
             and isinstance(watched, QFileDialog)
-            and watched not in already_visible
+            and watched not in self._already_visible
             and watched.isModal()
-            and (parent := watched.parentWidget()) is not None
-            and parent.window() is owner
+            and watched.windowTitle() == self._title
         ):
-            dialog = watched
-            # Let Qt finish showing the dialog before delivering input.
-            delivery.start(0)
+            self._dialog = watched
+        if (
+            self._dialog is not None
+            and watched is self._dialog
+            and kind
+            in (
+                QEvent.Type.Show,
+                QEvent.Type.WindowActivate,
+                QEvent.Type.WindowUnblocked,
+            )
+        ):
+            # Check readiness after Qt has processed the event.
+            self._delivery.start(0)
         return False
 
-    def dismiss() -> None:
-        if dialog is not None and QApplication.activeModalWidget() is dialog:
-            key_click(dialog, Qt.Key.Key_Escape)
+    def _dismiss(self) -> None:
+        dialog = self._dialog
+        if dialog is not None and is_live_widget(dialog) and dialog.isVisible():
+            # Escape would target the active modal, not necessarily this chooser.
+            dialog.reject()
 
-    def choose() -> None:
+    @staticmethod
+    def _ready(dialog: QFileDialog) -> bool:
+        return QApplication.activeModalWidget() is dialog and on_screen(dialog)
+
+    def _ensure_active(self) -> None:
+        if self._error is not None:
+            raise self._error
+        if self._dialog is None or not self._ready(self._dialog):
+            raise LookupError(self._interruption)
+
+    def _choose(self) -> None:
+        if self._error is not None:
+            self._dismiss()
+            return
+        dialog = self._dialog
+        if self._started or dialog is None or not self._ready(dialog):
+            return
+        self._started = True
         try:
-            if dialog is None or QApplication.activeModalWidget() is not dialog:
-                raise LookupError("No visible Qt file chooser")
-            fill_chooser(dialog)
-        except Exception as error:
+            self._fill(dialog, self._ensure_active)
+        except Exception as failure:
             # Keep exceptions out of this Qt slot; the caller gets them after unwind.
             logging.exception("File chooser input delivery failed")
-            errors.append(error)
-            dismiss()
+            self._error = self._error or failure
+            self._dismiss()
+        else:
+            if self._error is None:
+                self._delivered = True
+                self._watchdog.stop()
 
-    def timed_out() -> None:
-        errors.append(TimeoutError("File chooser input delivery did not finish"))
-        dismiss()
-
-    try:
-        scope.connect(delivery.timeout, choose)
-        scope.connect(watchdog.timeout, timed_out)
-        scope.add_cleanup(delivery.stop)
-        scope.add_cleanup(watchdog.stop)
-        scope.install_event_filter(app, arm_delivery)
-        watchdog.start(30_000)
-        open_chooser()
-    finally:
-        scope.close()
-    if errors:
-        raise errors[0]
-    if dialog is None:
-        raise LookupError("No visible Qt file chooser")
+    def _timed_out(self) -> None:
+        self._error = self._error or TimeoutError(
+            "File chooser input delivery did not finish"
+        )
+        self._dismiss()
