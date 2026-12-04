@@ -1,6 +1,5 @@
 """Read-only editing contract of the shared arbitrary waveform dialog."""
 
-from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from qtpy.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
@@ -10,6 +9,8 @@ from qtpy.QtWidgets import (
 )
 from zcu_tools.gui.session.ui.arb_waveform_dialog import ArbWaveformDialog
 from zcu_tools.resources.waveform_assets import FormulaRecipe
+
+from tests.gui._user_input import ComponentDriver
 
 
 def _dialog_button(dialog: ArbWaveformDialog, text: str) -> QPushButton:
@@ -91,10 +92,10 @@ def test_read_only_allows_asset_selection_preview_refresh_and_close(
     assert key is not None and key.text() == "wave"
     formula = _recipe_table(dialog).item(0, 1)
     assert formula is not None and formula.text() == "0.5"
-    canvas = dialog.findChild(FigureCanvasQTAgg)
-    assert canvas is not None and canvas.isEnabled()
-    assert canvas.figure.axes[0].get_title() == "wave"
-    assert len(canvas.figure.axes[0].lines) >= 3
+    driver = ComponentDriver(dialog)
+    assert driver.observe(object_name="arb_preview").enabled
+    for channel, text in (("i", "I:0.50"), ("q", "Q:0.00"), ("abs", "Abs:0.50")):
+        assert driver.observe(object_name=f"arb_preview_{channel}").text == text
     for text in ("Rename", "Delete", "Save"):
         assert not _dialog_button(dialog, text).isEnabled(), text
     dialog.set_read_only(read_only=False)

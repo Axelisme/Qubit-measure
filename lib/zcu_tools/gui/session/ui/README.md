@@ -1,6 +1,6 @@
 # Shared session UI
 
-**Last updated:** 2026-12-04，Predictor 唯讀
+**Last updated:** 2026-12-04，Arb 波形預覽
 
 **讀者：** framework-dev、agent。查找共用 dialog 的 owner，以及 UI 命令交給 session 的接縫。
 
@@ -32,6 +32,14 @@ Global 讀 owner 已安裝的 global cache，選了 point 也不讀磁碟候選�
 乾淨頁面更新顯示，dirty draft 保留原值與原 revision。
 Modules New 固定 capture 與 Create 的 scope，不能從 point 取 alias 卻寫 entry。
 各 port 與組合 facet 的完整責任見 [session README](../README.md)。
+
+## Arb 波形預覽
+
+Dialog 在 waveform 變動時交既有 preview series 給本機 Agg renderer。Renderer 同步回傳獨立 RGBA 像素與圖框座標，不傳 Figure、Axes 或 canvas。Qt widget 等比顯示圖像，使用同一組比例放置游標、換算滑鼠時間並插值 I/Q/Abs。拖曳和 resize 不重畫 Agg。
+
+例如改公式後，debounce 成功才換圖；公式錯誤保留上一張圖及游標。Dialog 結束前經 LifetimeScope 退休 timeout 並停 timer。同一個 dialog 重開時只接收新的 debounce 工作。
+
+規則只適用 Arb 本機預覽，不改資產、遠端 PNG 或其他 QtAgg 圖。使用者 2026-12-04 回覆「可以」。取捨見[討論紀錄](../../../../../docs/discussions/2026-12-04-arb-preview-detached-agg.md)，生命週期依 [ADR-0067](../../../../../docs/adr/0067-gui-application.md#gui-callback-lifetime)。
 
 ## 裝置活動標記
 
