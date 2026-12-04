@@ -203,14 +203,6 @@ class CZAmplitudeCfg(ConfigBase):
             description="Number of complete gain sweeps whose class counts are added.",
         ),
     ] = Field(default=1, gt=0)
-    initial_delay: Annotated[
-        float,
-        FieldMeta(
-            label="Initial delay",
-            unit="µs",
-            description="Delay before the first repetition.",
-        ),
-    ] = 1.0
     relax_delay: Annotated[
         float,
         FieldMeta(
@@ -331,7 +323,7 @@ class CZAmplitudeExp(Experiment[CZAmplitudeResult, CZAmplitudeCfg]):
             ),
             result_type=CZAmplitudeResult,
             cfg_type=CZAmplitudeCfg,
-            cfg_schema_version="6.0",
+            cfg_schema_version="7.0",
             tag="two_qubit/cz_amplitude",
             result_builder=restore_result,
         )
@@ -371,7 +363,6 @@ class CZAmplitudeExp(Experiment[CZAmplitudeResult, CZAmplitudeCfg]):
         builder = TimelineBuilder(
             context.soccfg,
             reps=config.reps,
-            initial_delay=config.initial_delay,
             relax_delay=config.relax_delay,
         )
         scale = builder.add_sweep("scale", config.scale)

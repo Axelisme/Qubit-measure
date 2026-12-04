@@ -112,7 +112,7 @@ class ConstructivePhaseCfg(ConfigBase):
     phases in degrees and timing. The two tone indices address the full mux readout.
     Preparation and contrast use x180_qubit1/x180_qubit2 on the drive generators.
     Acquisition sums repetitions across rounds without storing individual shots.
-    initial_delay precedes the first repetition; relax_delay follows each one.
+    relax_delay is the wait in µs after each repetition.
     Invalid routes, classifiers, durations or unscalable waveforms raise ValueError.
     """
 
@@ -200,14 +200,6 @@ class ConstructivePhaseCfg(ConfigBase):
             description="Number of acquisitions accumulated at each sweep point.",
         ),
     ] = 1
-    initial_delay: Annotated[
-        float,
-        FieldMeta(
-            label="Initial delay",
-            unit="µs",
-            description="Delay before the first repetition.",
-        ),
-    ] = 1.0
     relax_delay: Annotated[
         float,
         FieldMeta(
@@ -422,7 +414,7 @@ class ConstructivePhaseExp(Experiment[ConstructivePhaseResult, ConstructivePhase
         ),
         result_type=ConstructivePhaseResult,
         cfg_type=ConstructivePhaseCfg,
-        cfg_schema_version="5.0",
+        cfg_schema_version="6.0",
         tag="two_qubit/constructive_phase",
         result_builder=restore_result,
     )
@@ -468,7 +460,6 @@ class ConstructivePhaseExp(Experiment[ConstructivePhaseResult, ConstructivePhase
             builder = TimelineBuilder(
                 context.soccfg,
                 reps=config.reps,
-                initial_delay=config.initial_delay,
                 relax_delay=config.relax_delay,
             )
             coordinate = builder.add_sweep("relative_phase", config.relative_phase)
@@ -544,7 +535,6 @@ class ConstructivePhaseExp(Experiment[ConstructivePhaseResult, ConstructivePhase
                 builder = TimelineBuilder(
                     context.soccfg,
                     reps=config.reps,
-                    initial_delay=config.initial_delay,
                     relax_delay=config.relax_delay,
                 )
                 coordinate = builder.add_sweep("relative_phase", config.relative_phase)

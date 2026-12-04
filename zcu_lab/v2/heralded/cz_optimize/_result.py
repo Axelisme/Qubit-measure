@@ -231,7 +231,7 @@ def axes_spec[CfgT: ConfigBase](
         run_values=(
             RunValueSpec(field_name="start_duration_s", wire_name="duration", unit="s"),
         ),
-        cfg_schema_version="2.0",
+        cfg_schema_version="3.0",
         labber_layout="independent",
         labber_variables=(*(param.name for param in PARAMETERS), "peak"),
     )

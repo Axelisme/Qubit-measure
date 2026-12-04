@@ -231,12 +231,6 @@ class HeraldedCZOptimizeCfg(ConfigBase):
             description="Shots per evaluation and Clifford seed; all herald classes are retained.",
         ),
     ] = Field(gt=0)
-    initial_delay: Annotated[
-        float,
-        FieldMeta(
-            label="Initial delay", unit="µs", description="Delay before the first shot."
-        ),
-    ] = 1.0
     relax_delay: Annotated[
         float,
         FieldMeta(
@@ -734,7 +728,6 @@ class HeraldedCZOptimizeExp(
                         builder = TimelineBuilder(
                             context.soccfg,
                             reps=cfg.reps,
-                            initial_delay=cfg.initial_delay,
                             relax_delay=cfg.relax_delay,
                         )
                         readout = MuxReadout("readout", cfg.readout)

@@ -531,7 +531,6 @@ def build_program(
     builder = TimelineBuilder(
         soccfg,
         reps=config.reps,
-        initial_delay=config.initial_delay,
         relax_delay=config.relax_delay,
     )
     readout = MuxReadout("readout", config.readout)
@@ -668,7 +667,7 @@ class RBHeraldedExp(Experiment[RBHeraldedResult, RBHeraldedCfg]):
             ),
             result_type=RBHeraldedResult,
             cfg_type=RBHeraldedCfg,
-            cfg_schema_version="4.0",
+            cfg_schema_version="5.0",
             tag="two_qubit/rb_heralded",
             result_builder=restore_result,
         )
