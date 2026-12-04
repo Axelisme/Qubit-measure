@@ -1,5 +1,6 @@
 """Synchronous, Qt-free rasterization for the local Arb waveform preview."""
 
+import math
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -27,10 +28,23 @@ class ArbPreviewFrame:
 
 
 def render_preview(
-    title: str, series: "ArbWaveformPreview | None" = None, *, normalized: bool = True
+    title: str,
+    series: "ArbWaveformPreview | None" = None,
+    *,
+    normalized: bool = True,
+    viewport: tuple[int, int] = (700, 300),
+    device_pixel_ratio: float = 1.0,
 ) -> ArbPreviewFrame:
-    """Render waveform axes or a placeholder when no series is available."""
-    figure = Figure(figsize=(7.0, 3.0), dpi=100, layout="constrained")
+    """Lay out in logical pixels and return the raster and axes in device pixels."""
+    dpi = 100 * device_pixel_ratio
+    width, height = (round(size * device_pixel_ratio) for size in viewport)
+    # Agg truncates the float pixel extent. Round the inches up by one ULP
+    # so a product just below an integer does not lose an entire pixel.
+    figsize = (
+        math.nextafter(width / dpi, math.inf),
+        math.nextafter(height / dpi, math.inf),
+    )
+    figure = Figure(figsize=figsize, dpi=dpi, layout="constrained")
     canvas = FigureCanvasAgg(figure)
     axes = figure.subplots()
     axes.set_xlabel("Time (µs)")

@@ -41,3 +41,28 @@ def test_frame_contains_i_q_abs_with_matching_plot_geometry(
     before = bytes(column)
     render_preview("No waveform selected")
     assert bytes(column) == before
+
+
+def test_frame_reflows_in_each_viewport_dimension_at_logical_font_size() -> None:
+    data = ArbWaveformData(
+        np.array([0.8, 0.0]), np.array([0.0, 0.6]), np.array([0.0, 1.0])
+    )
+    series = prepare_preview_series(data, normalize=False)
+    narrow = render_preview("ramp", series, normalized=False, viewport=(933, 237))
+    wide = render_preview("ramp", series, normalized=False, viewport=(1254, 237))
+    tall = render_preview("ramp", series, normalized=False, viewport=(1254, 326))
+    high_dpi = render_preview(
+        "ramp", series, normalized=False, viewport=(933, 237), device_pixel_ratio=1.5
+    )
+
+    assert (narrow.width, narrow.height) == (933, 237)
+    assert (wide.width, wide.height) == (1254, 237)
+    assert (tall.width, tall.height) == (1254, 326)
+    assert (high_dpi.width, high_dpi.height) == (1400, 356)
+    assert len(high_dpi.rgba) == 4 * 1400 * 356
+    assert wide.plot_rect[2] > narrow.plot_rect[2] + 160
+    assert tall.plot_rect[3] > wide.plot_rect[3] + 45
+    assert high_dpi.xlim == narrow.xlim == (0.0, 1.0)
+    assert tuple(p / 1.5 for p in high_dpi.plot_rect) == pytest.approx(
+        narrow.plot_rect, abs=3
+    )

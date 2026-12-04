@@ -1,13 +1,9 @@
 from __future__ import annotations
 
-import time
 from pathlib import Path
-from typing import Literal, Never
 from unittest.mock import MagicMock
 
-import numpy as np
 import pytest
-from PIL import Image
 from qtpy.QtGui import QImage
 from qtpy.QtWidgets import QLabel, QWidget
 from zcu_tools.gui.session.services import arb_waveform
@@ -15,66 +11,18 @@ from zcu_tools.gui.session.state import SessionState
 from zcu_tools.gui.session.types import SessionEnv
 from zcu_tools.gui.session.ui.arb_waveform_dialog import ArbWaveformDialog
 from zcu_tools.gui.widgets import error_colour
-from zcu_tools.resources.waveform_assets import (
-    ArbWaveformData,
-    ArbWaveformInfo,
-    FormulaRecipe,
-    render_formula_recipe,
-)
+from zcu_tools.resources.waveform_assets import ArbWaveformData, FormulaRecipe
 
 from tests.gui._dialog_fakes import RecordingDialogPresenter
 from tests.gui._qt_waits import qt_until
 from tests.gui._user_input import ComponentDriver
 
 from ._waveform_timer import PreviewClock
-
-
-class _FakeController:
-    def __init__(self) -> None:
-        self.assets: dict[str, ArbWaveformData] = {}
-
-    def list_infos(self) -> list[ArbWaveformInfo]:
-        return [
-            ArbWaveformInfo(
-                data_key=name,
-                duration=data.duration,
-                sample_count=int(data.time.size),
-                has_q=data.has_q,
-                peak_abs=data.peak_abs,
-                has_recipe=data.recipe is not None,
-                mtime=time.time(),
-                file_size=0,
-                recipe=data.recipe,
-            )
-            for name, data in sorted(self.assets.items())
-        ]
-
-    def list_data_keys(self) -> list[str]:
-        return sorted(self.assets)
-
-    def load_data(self, data_key: str) -> ArbWaveformData:
-        return self.assets[data_key]
-
-    def set_formula(
-        self,
-        data_key: str,
-        recipe: FormulaRecipe | dict[str, object],
-        *,
-        overwrite: bool = False,
-    ) -> Literal["created", "overwritten"]:
-        if data_key in self.assets and not overwrite:
-            raise RuntimeError("exists")
-        self.assets[data_key] = render_formula_recipe(recipe)
-        return "overwritten" if overwrite else "created"
-
-    def get_preview(self, data_key: str) -> Never:
-        raise AssertionError("The dialog must render locally, not request a remote PNG")
-
-    def rename(self, old_data_key: str, new_data_key: str) -> None:
-        self.assets[new_data_key] = self.assets.pop(old_data_key)
-
-    def delete(self, data_key: str) -> None:
-        del self.assets[data_key]
+from ._waveform_ui import FakeWaveformAssets as _FakeController
+from ._waveform_ui import PlotGeometry as _Plot
+from ._waveform_ui import plot_geometry as _plot_geometry
+from ._waveform_ui import plot_point as _plot_point
+from ._waveform_ui import readouts as _readouts
 
 
 @pytest.fixture(autouse=True, name="_qt")
@@ -578,7 +526,7 @@ def test_save_button_persists_without_remote_png(
 
 
 def test_close_retires_pending_preview_before_reopening(
-    qtbot, preview_clock: PreviewClock, tmp_path: Path
+    qtbot, preview_clock: PreviewClock, resize_clock: PreviewClock, tmp_path: Path
 ) -> None:
     assets = _FakeController()
     assets.set_formula(
@@ -590,20 +538,29 @@ def test_close_retires_pending_preview_before_reopening(
     driver = ComponentDriver(dialog)
     driver.select_table_row("pulse", object_name="waveform_assets")
     preview_clock.drain()
+    driver.resize_window(980, 620)
+    resize_clock.drain()
 
     driver.edit_table_value(
         "1", "unknown_symbol", object_name="formula_segments", column="formula"
     )
     assert driver.observe("Save").enabled
-    driver.screenshot(tmp_path / "01-pending.png")
+    pending = _plot_geometry(driver, driver.screenshot(tmp_path / "01-pending.png"))
+    deliveries = resize_clock.deliveries
+    driver.resize_window(1300, 620)
     driver.click("Close")
     assert driver.dialogs() == ()
+    resize_clock.drain()
+    assert resize_clock.deliveries == deliveries, "resize delivered after Close"
 
-    # Reopen the same Qt object before delivering the old deadline.
+    # Show may render the new viewport, but it must not revalidate the old draft.
     dialog.show()
+    resize_clock.drain()
     preview_clock.drain()
     assert driver.observe("Save").enabled, "closed draft rendered after reopening"
-    driver.screenshot(tmp_path / "02-reopened.png")
+    reopened = _plot_geometry(driver, driver.screenshot(tmp_path / "02-reopened.png"))
+    assert reopened.width - pending.width > 160
+    assert _readouts(driver) == (1.0, 0.0, 1.0)
 
     # Reopening must also accept fresh edits, not silence all later deliveries.
     driver.edit_table_value(
@@ -615,43 +572,6 @@ def test_close_retires_pending_preview_before_reopening(
     preview_clock.drain()
     assert not driver.observe("Save").enabled
     driver.screenshot(tmp_path / "03-fresh-edit-delivered.png")
-
-
-def _plot_point(
-    driver: ComponentDriver, screenshot: Path, fraction: float
-) -> tuple[int, int]:
-    """Find both visible vertical spines from pixels, not the widget transform."""
-    window = next(
-        widget
-        for widget in driver.visible().widgets
-        if widget.kind == "ArbWaveformDialog"
-    )
-    preview = driver.observe(object_name="arb_preview")
-    assert window.bounds is not None and preview.bounds is not None
-    wx, wy, window_width, _ = window.bounds
-    x, y, width, height = preview.bounds
-    with Image.open(screenshot) as image:
-        scale = image.width / window_width
-        strip = image.crop(
-            (
-                round((x - wx) * scale),
-                round((y - wy + 0.4 * height) * scale),
-                round((x - wx + width) * scale),
-                round((y - wy + 0.6 * height) * scale),
-            )
-        ).convert("L")
-    # Gridlines are light, and tick labels do not fill the center strip.
-    spine_cols = np.flatnonzero(np.mean(np.asarray(strip) < 160, axis=0) > 0.8)
-    assert spine_cols.size >= 2
-    left, right = spine_cols[0], spine_cols[-1]
-    return round(x + (left + fraction * (right - left)) / scale), y + height // 2
-
-
-def _readouts(driver: ComponentDriver) -> tuple[float, ...]:
-    return tuple(
-        float(driver.observe(object_name=f"arb_preview_{name}").text.split(":")[1])
-        for name in ("i", "q", "abs")
-    )
 
 
 def test_preview_and_close_remain_visible_when_window_shrinks(tmp_path: Path) -> None:
@@ -682,7 +602,17 @@ def test_preview_and_close_remain_visible_when_window_shrinks(tmp_path: Path) ->
         assert _readouts(driver) == pytest.approx((0.60, 0.15, 0.62), abs=0.01)
 
         driver.resize_window(980, 560)
-        narrow = driver.screenshot(tmp_path / "04-narrow.png")
+        # Observe the real Qt timer via the complete frame, not a fixed delay.
+        narrow = tmp_path / "04-narrow.png"
+        preview_bounds = driver.observe(object_name="arb_preview").bounds
+        assert preview_bounds is not None
+        qt_until(
+            lambda: (
+                _plot_geometry(driver, driver.screenshot(narrow)).width
+                > 0.8 * preview_bounds[2]
+            ),
+            label="narrow frame fills its viewport",
+        )
         size = driver.window_size()
         assert size.width() <= 980
         assert size.height() <= 560
@@ -712,6 +642,96 @@ def test_preview_and_close_remain_visible_when_window_shrinks(tmp_path: Path) ->
 
 
 @pytest.fixture
+def resize_clock(monkeypatch: pytest.MonkeyPatch):
+    """Control external resize delivery without waiting for wall-clock time."""
+    clock = PreviewClock()
+    monkeypatch.setattr(
+        "zcu_tools.gui.session.ui._arb_preview_widget.QTimer",
+        clock.timer,
+        raising=False,
+    )
+    try:
+        yield clock
+    finally:
+        clock.close()
+
+
+def _resize_preview(
+    driver: ComponentDriver,
+    clock: PreviewClock,
+    screenshot: Path,
+    width: int,
+    height: int,
+) -> _Plot:
+    driver.resize_window(width, height)
+    clock.drain()
+    size = driver.window_size()
+    assert (size.width(), size.height()) == (width, height)
+    assert driver.observe("Close").fully_visible
+    return _plot_geometry(driver, driver.screenshot(screenshot))
+
+
+def test_preview_axes_grow_when_only_the_window_width_grows(
+    qtbot, preview_clock: PreviewClock, resize_clock: PreviewClock, tmp_path: Path
+) -> None:
+    formula = "0.8*(1-t) + 0.6*I*t"
+    assets = _FakeController()
+    assets.set_formula(
+        "ramp", {"segments": [{"duration": 1, "formula": formula}], "normalize": "none"}
+    )
+    dialog = ArbWaveformDialog(assets)
+    qtbot.addWidget(dialog)
+    dialog.show()
+    driver = ComponentDriver(dialog)
+    driver.select_table_row("ramp", object_name="waveform_assets")
+    preview_clock.drain()
+
+    narrow = _resize_preview(driver, resize_clock, tmp_path / "01-narrow.png", 980, 620)
+    driver.drag_at(narrow.point(0.1), narrow.point(0.25))
+    driver.screenshot(tmp_path / "02-narrow-drag.png")
+    before = _readouts(driver)
+    assert before == pytest.approx((0.60, 0.15, 0.62), abs=0.01)
+
+    deliveries = resize_clock.deliveries
+    driver.resize_window(1100, 620)
+    driver.resize_window(1210, 620)
+    wide = _resize_preview(driver, resize_clock, tmp_path / "03-wide.png", 1300, 620)
+    assert wide.width - narrow.width > 160, (narrow.width, wide.width)
+    assert resize_clock.deliveries == deliveries + 1
+    assert wide.cursor_fraction == pytest.approx(0.25, abs=0.01)
+    assert _readouts(driver) == before
+
+    driver.edit_table_value(
+        formula, "unknown_symbol", object_name="formula_segments", column="formula"
+    )
+    tall = _resize_preview(
+        driver, resize_clock, tmp_path / "04-tall-pending.png", 1300, 800
+    )
+    assert tall.height - wide.height > 45, (wide.height, tall.height)
+    assert driver.observe("Save").enabled, "resize must not validate a pending draft"
+    assert tall.cursor_fraction == pytest.approx(0.25, abs=0.01)
+    assert _readouts(driver) == before
+
+    preview_clock.drain()
+    assert not driver.observe("Save").enabled
+    invalid = _resize_preview(
+        driver, resize_clock, tmp_path / "05-resized-invalid.png", 1150, 800
+    )
+    assert invalid.width < tall.width - 75
+    assert invalid.cursor_fraction == pytest.approx(0.25, abs=0.01)
+    assert _readouts(driver) == before
+    assert not driver.observe("Save").enabled
+    assert any("unsupported" in widget.text for widget in driver.visible().widgets)
+    driver.drag_at(invalid.point(0.25), invalid.point(0.75))
+    dragged = _plot_geometry(
+        driver, driver.screenshot(tmp_path / "06-resized-drag.png")
+    )
+    assert dragged.cursor_fraction == pytest.approx(0.75, abs=0.01)
+    assert _readouts(driver) == pytest.approx((0.20, 0.45, 0.49), abs=0.01)
+    driver.click("Close")
+
+
+@pytest.fixture
 def density_editor(qapp):
     assets = _FakeController()
     recipe: dict[str, object] = {
@@ -737,6 +757,7 @@ def test_formula_editor_loads_asset_density(density_editor, tmp_path: Path) -> N
         label="default waveform preview",
     )
     ui.screenshot(tmp_path / "01-default-draft.png")
+    assert _readouts(ui) == (0.0, 0.0, 0.0)
     assert ui.text_input(object_name="render_samples_per_us").text == "1000"
 
     ui.select_table_row("dense", object_name="waveform_assets")
@@ -837,6 +858,7 @@ def test_invalid_density_warns_and_blocks_save(
     ]
     assert len(warnings) == 1 and "Samples/µs" in warnings[0].text
     assert not ui.observe("Save").enabled
+    assert _readouts(ui) == (0.5, 0.0, 0.5)
     ui.click("Save")
     stored = assets.load_data("dense")
     assert stored.recipe is not None
