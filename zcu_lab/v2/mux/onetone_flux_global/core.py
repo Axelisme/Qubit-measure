@@ -44,7 +44,7 @@ class OnetoneFluxGlobalCfg(ConfigBase):
     participants is a nonempty unique list of original tone indices in result
     row order. flux_unit is A, V or native, without conversion. settle is a
     finite nonnegative wait in seconds after each DC write. reps and rounds
-    control inner averaging; initial_delay and relax_delay are in microseconds.
+    control inner averaging; relax_delay is the recovery wait in microseconds.
     Invalid identities, selections or nonfinite scans raise validation errors.
     """
 
@@ -122,14 +122,6 @@ class OnetoneFluxGlobalCfg(ConfigBase):
             description="Number of software acquisition rounds.",
         ),
     ] = 1
-    initial_delay: Annotated[
-        float,
-        FieldMeta(
-            label="Initial delay",
-            unit="µs",
-            description="Delay before the first repetition.",
-        ),
-    ] = 1.0
     relax_delay: Annotated[
         float,
         FieldMeta(
@@ -222,7 +214,7 @@ class OnetoneFluxGlobalExp(Experiment[MuxFluxResult, OnetoneFluxGlobalCfg]):
         mux_flux_spec(
             OnetoneFluxGlobalCfg,
             tag="mux/onetone_flux_global",
-            cfg_schema_version="5.0",
+            cfg_schema_version="6.0",
         )
     )
 
@@ -291,7 +283,6 @@ class OnetoneFluxGlobalExp(Experiment[MuxFluxResult, OnetoneFluxGlobalCfg]):
                     builder = TimelineBuilder(
                         context.soccfg,
                         reps=cfg.reps,
-                        initial_delay=cfg.initial_delay,
                         relax_delay=cfg.relax_delay,
                     )
                     if cfg.reset is not None:

@@ -22,7 +22,7 @@ Import `MuxT2RamseyCfg`, `MuxT2RamseyExp` and `MuxCoherenceToneCfg` from
   Each element has a fixed `name`, required `drive` and `detune` in MHz.
   `drive` is the source x90 pulse, not x180. Only selected drives are required; inactive drives may be None.
 - `delay: SweepCfg`, one common requested free-evolution delay in us.
-- Shared `reps`, `rounds`, `initial_delay` and `relax_delay`, with times in us.
+- Shared `reps`, `rounds` and `relax_delay`, with times in us.
 
 Participants must be nonempty. All drives must use independent generators,
 different from the readout generator. Pulse parameters must be fixed and finite.
@@ -198,8 +198,8 @@ class MuxT2RamseyCfg(ConfigBase):
     the readout generator. participants is a nonempty list of unique original indices
     in result-row order (Q3/Q1 selects original positions 2/0).
     delay is the common finite, nonnegative requested-us sweep. Explicit reps
-    and rounds are positive; initial_delay and relax_delay are finite,
-    nonnegative us before acquisition and between repetitions respectively.
+    and rounds are positive; relax_delay is a finite, nonnegative wait after
+    each repetition in us.
     """
 
     reset: Annotated[
@@ -244,14 +244,6 @@ class MuxT2RamseyCfg(ConfigBase):
             description="Number of software acquisition rounds.",
         ),
     ] = Field(default=1, gt=0)
-    initial_delay: Annotated[
-        float,
-        FieldMeta(
-            label="Initial delay",
-            unit="µs",
-            description="Delay before the first repetition.",
-        ),
-    ] = Field(default=1.0, ge=0, allow_inf_nan=False)
     relax_delay: Annotated[
         float,
         FieldMeta(
@@ -385,7 +377,6 @@ class MuxT2RamseyExp(Experiment[MuxCoherenceResult, MuxT2RamseyCfg]):
             builder = TimelineBuilder(
                 context.soccfg,
                 reps=cfg.reps,
-                initial_delay=cfg.initial_delay,
                 relax_delay=cfg.relax_delay,
             )
             delay = builder.add_sweep("delay", cfg.delay)

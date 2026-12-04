@@ -1,6 +1,6 @@
 """Capture-owned native mux Form; the picker never selects participants."""
 
-from zcu_tools.cfg_model import FormNode, Hidden, Range, Slot, Template
+from zcu_tools.cfg_model import FormNode, Range, Slot, Template
 from zcu_tools.gui.form_adapter import FixedElements, Form, FormContext
 
 from zcu_lab.v2.support.measure.ctx_helpers import source
@@ -49,7 +49,6 @@ def make_form(ctx: FormContext) -> Form[MuxT2RamseyCfg]:
             "participants": [index for index in participants],
             "delay": Range(0.0, 30.0, expts=101),
             "relax_delay": mux_relax_delay(ctx, names),
-            "initial_delay": Hidden(),
             "reps": 1000,
             "rounds": 10,
         },

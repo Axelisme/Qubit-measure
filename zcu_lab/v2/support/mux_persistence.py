@@ -81,7 +81,7 @@ def mux_sweep_spec[T: ConfigBase](
         tag=tag,
         result_builder=_sweep_result,
         result_validator=validate_mux_result,
-        cfg_schema_version="4.0",
+        cfg_schema_version="5.0",
     )
 
 
@@ -122,6 +122,6 @@ def mux_rabi_spec[T: ConfigBase](
         tag=tag,
         result_builder=build,
         result_validator=validate,
-        cfg_schema_version="4.0",
+        cfg_schema_version="5.0",
         labber_variables=("coordinates", "signals"),
     )

@@ -169,7 +169,7 @@ class MuxOnetoneCfg(ConfigBase):
     update. Each point's program quantizes these frequencies to the hardware grid.
 
     reps is the required repetitions per round; rounds defaults to one
-    software acquisition round per offset. initial_delay defaults to 1 us;
+    software acquisition round per offset.
     relax_delay is the required delay after each repetition in us.
     No external devices are required.
     participants selects original readout indices in execution/column order.
@@ -219,14 +219,6 @@ class MuxOnetoneCfg(ConfigBase):
             description="Number of software acquisition rounds.",
         ),
     ] = 1
-    initial_delay: Annotated[
-        float,
-        FieldMeta(
-            label="Initial delay",
-            unit="µs",
-            description="Delay before the first repetition.",
-        ),
-    ] = 1.0
     relax_delay: Annotated[
         float,
         FieldMeta(
@@ -311,7 +303,7 @@ class MuxOnetoneExp(Experiment[MuxOnetoneResult, MuxOnetoneCfg]):
         z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
         result_type=MuxOnetoneResult,
         cfg_type=MuxOnetoneCfg,
-        cfg_schema_version="3.0",
+        cfg_schema_version="4.0",
         tag="mux/onetone",
     )
 
@@ -382,7 +374,6 @@ class MuxOnetoneExp(Experiment[MuxOnetoneResult, MuxOnetoneCfg]):
                 builder = TimelineBuilder(
                     context.soccfg,
                     reps=cfg.reps,
-                    initial_delay=cfg.initial_delay,
                     relax_delay=cfg.relax_delay,
                 )
                 if cfg.reset is not None:

@@ -25,9 +25,6 @@ class MuxAcquisition(Protocol):
     def rounds(self) -> int: ...
 
     @property
-    def initial_delay(self) -> float: ...
-
-    @property
     def relax_delay(self) -> float: ...
 
     @property

@@ -65,7 +65,6 @@ def _run_t1_linear(cfg: MuxT1Cfg, *, context: RunContext, retry: int) -> MuxT1Re
         builder = TimelineBuilder(
             context.soccfg,
             reps=cfg.reps,
-            initial_delay=cfg.initial_delay,
             relax_delay=cfg.relax_delay,
         )
         delay = builder.add_sweep("delay", cfg.delay)
@@ -128,7 +127,6 @@ def _run_t1_decay(cfg: MuxT1Cfg, *, context: RunContext, retry: int) -> MuxT1Res
         builder = TimelineBuilder(
             context.soccfg,
             reps=cfg.reps,
-            initial_delay=cfg.initial_delay,
             relax_delay=cfg.relax_delay,
         )
         delay = builder.add_table_sweep("delay_idx", table.times_us.tolist())
@@ -227,7 +225,6 @@ def run_mux_t2echo(
         builder = TimelineBuilder(
             context.soccfg,
             reps=cfg.reps,
-            initial_delay=cfg.initial_delay,
             relax_delay=cfg.relax_delay,
         )
         delay = builder.add_sweep("delay", cfg.delay)

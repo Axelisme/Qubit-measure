@@ -12,7 +12,7 @@ Only participants require valid drives. Inactive drives may be None.
 `MuxT1Exp` excites active qubits with fixed pi pulses on independent drive generators.
 Timeline forks start all pulses together. Each shorter branch waits
 for the longest branch to finish. One common delay follows the join, then one
-active mux readout. Reset, reps, rounds, initial delay and relax delay are shared.
+active mux readout. Reset, reps, rounds and relax delay are shared.
 Pulse pre/post delays remain part of their native branches; no end-alignment
 padding or second compilation is added.
 
@@ -59,7 +59,6 @@ cfg = MuxT1Cfg(
     delay=SweepCfg(start=0.0, stop=8.0, expts=41, step=0.2),
     reps=128,
     rounds=2,
-    initial_delay=1.0,
     relax_delay=40.0,
 )
 core = MuxT1Exp()
@@ -266,8 +265,8 @@ class MuxT1Cfg(ConfigBase):
     linear; decay concentrates points within that window
     using a shared cycle table. Fits retain requested times for uniform sampling,
     quantized times otherwise.
-    Explicit reps/rounds are positive; initial_delay/relax_delay are finite
-    nonnegative us. No capture, bindings or writeback destinations are stored.
+    Explicit reps/rounds are positive. relax_delay is finite and nonnegative
+    in us. No capture, bindings or writeback destinations are stored.
     """
 
     reset: Annotated[
@@ -328,14 +327,6 @@ class MuxT1Cfg(ConfigBase):
             description="Stop when every active tone reaches this trace SNR; None disables.",
         ),
     ] = Field(default=None, gt=0)
-    initial_delay: Annotated[
-        float,
-        FieldMeta(
-            label="Initial delay",
-            unit="µs",
-            description="Delay before the first repetition.",
-        ),
-    ] = Field(default=1.0, ge=0, allow_inf_nan=False)
     relax_delay: Annotated[
         float,
         FieldMeta(
@@ -584,7 +575,7 @@ class MuxT1Exp(Experiment[MuxT1Result, MuxT1Cfg]):
         ),
         result_type=MuxT1Result,
         cfg_type=MuxT1Cfg,
-        cfg_schema_version="4.0",
+        cfg_schema_version="5.0",
         tag="mux/t1",
         result_builder=_restore_t1,
         result_validator=_validate_t1_moments,
@@ -635,7 +626,6 @@ class MuxT1Exp(Experiment[MuxT1Result, MuxT1Cfg]):
             builder = TimelineBuilder(
                 context.soccfg,
                 reps=cfg.reps,
-                initial_delay=cfg.initial_delay,
                 relax_delay=cfg.relax_delay,
             )
             delay = builder.add_sweep("delay", cfg.delay)
@@ -690,7 +680,6 @@ class MuxT1Exp(Experiment[MuxT1Result, MuxT1Cfg]):
             builder = TimelineBuilder(
                 context.soccfg,
                 reps=cfg.reps,
-                initial_delay=cfg.initial_delay,
                 relax_delay=cfg.relax_delay,
             )
             delay = builder.add_table_sweep("delay_idx", table.times_us.tolist())
