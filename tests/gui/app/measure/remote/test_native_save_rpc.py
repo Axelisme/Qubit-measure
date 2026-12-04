@@ -18,7 +18,6 @@ from zcu_tools.experiment.metadata import (
 )
 from zcu_tools.experiment.native_persistence import metadata_from_container
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.simulation import white_noise
 from zcu_tools.gui.app.measure.adapter import Adapter, Analysis
 from zcu_tools.gui.app.measure.controller import Controller
 from zcu_tools.gui.app.measure.registry import Registry
@@ -33,6 +32,7 @@ from zcu_tools.gui.app.measure.state import RunPaneState
 from zcu_tools.gui.session.context_types import EntryRequest
 from zcu_tools.gui.session.parameters import DocumentSetCapture
 from zcu_tools.resources.entry import AcquiredPayload
+from zcu_tools.simulators.environment import white_noise
 
 from tests.experiment._saving_support import SavingCfg, SavingResult
 from tests.gui.app.measure._native_save_support import (

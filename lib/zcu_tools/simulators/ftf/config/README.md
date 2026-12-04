@@ -2,7 +2,7 @@
 
 **讀者：** framework-dev。FTF YAML schema、單位與欄位診斷契約。
 
-**Last updated:** 2026-11-22, projective transition floor, isotropic receiver noise, and telemetry provenance
+**Last updated:** 2026-12-04, board loading and cleanup
 
 `numerics.debug_capture` is optional and defaults to false. True records one
 acquire's Engine inputs and routes using the
@@ -61,19 +61,18 @@ FTF 在每點的每次 projective 轉移各自套用門檻。若來源能階目�
 ```python
 from pathlib import Path
 
-import yaml
-from zcu_tools.program import build_soccfg
+from zcu_tools.program import load_soccfg
 from zcu_tools.simulators.ftf.config import load_ftf
 from zcu_tools.simulators.ftf.environment import ftf
 
 configuration = Path("zcu_lab/simulation_envs/FTF/ftf.yaml")
 settings = load_ftf(configuration)
 board_yaml = configuration.parent.parent / "profiles" / "qick_216_v2.yaml"
-soccfg = build_soccfg(yaml.safe_load(board_yaml.read_text(encoding="utf-8")))
+soccfg = load_soccfg(board_yaml)
 env = ftf(settings.with_telemetry(enabled=False), soccfg=soccfg)
 ```
 
-使用完畢後，caller 呼叫 `env.devices.close_all_devices()`。相同 acquisition 情境沿用這份 `soccfg`，不從模型接線重建板子。
+取數完成後呼叫 `env.close()`，另用 `finally` 關閉 `env.devices`。相同 acquisition 情境沿用這份 `soccfg`，不從模型接線重建板子。
 
 `numerics.telemetry.enabled` 省略為 `true`，記錄每次 acquire 的路由彙總。`numerics.telemetry.directory` 省略或 `null` 時，由環境選擇 project root 下的 `.sim_telemetry/`。明確相對路徑在環境建立時解析。公開方法 `settings.with_telemetry(enabled=False)` 回傳關閉記錄的設定副本，供 `ftf(settings.with_telemetry(enabled=False), soccfg=soccfg)` 使用。`directory=Path(...)` 可指定另一個目錄，省略則保留原設定。在擷取啟動時傳入 `commit` 與 `dirty` 可將版本與工作樹狀態寫到每列；省略則寫 `null`。此方法只建立記憶體中的設定副本，原設定保持不變。欄位、50 MiB 輪替與 warning 語意見 [FTF runtime](../environment/README.md#routing-telemetry)。
 
@@ -95,7 +94,7 @@ Program 提供 tones 的頻率、gain、phase 與順序，YAML 綁定各路徑�
 兩條路徑共用兩個物理 resonator，不新增 tone-to-qubit mapping。
 `readout.receivers` 依 pulse、mux 設定順序回傳全部 receiver，不決定 program 輸出順序。
 
-獨立板子 YAML 擁有 generator／ADC 數量、型別與時脈，caller 用 `program.build_soccfg` 建立 `soccfg` 後明確交給 `ftf`。模型 YAML 只擁有物理接線與校準，不從最大索引推導板子。索引必須是非負整數，caller 要確保每個綁定都符合實際板子的通道與型別。索引空洞不是已綁定的線路。
+獨立板子 YAML 擁有 generator／ADC 數量、型別與時脈，caller 用 `program.load_soccfg` 建立 `soccfg` 後明確交給 `ftf`。模型 YAML 只擁有物理接線與校準，不從最大索引推導板子。索引必須是非負整數，caller 要確保每個綁定都符合實際板子的通道與型別。索引空洞不是已綁定的線路。
 
 Charge 係數與 resonator coupling 乘 full charge operator，不隱藏 n01 正規化。每個 receiver 必填純量 `noise_psd_adc2_ns`，以 ADC²·ns 表示每個 I/Q 分量的雙邊白雜訊 PSD。I 和 Q 獨立，取樣變異數為 PSD/dt_ns。Receiver gain 不縮放 noise。板子設定與物理接線的對照見欄位指南。
 

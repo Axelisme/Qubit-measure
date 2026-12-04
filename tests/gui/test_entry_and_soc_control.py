@@ -256,15 +256,11 @@ def test_soc_control_rebinds_connection_outcome_subscription() -> None:
     facet.bind_connection_outcome(
         lambda: first.append("done"), lambda message: first.append(message)
     )
-    bus.emit(ConnectionFinishedPayload(success=True, is_mock=True))
-    bus.emit(
-        ConnectionFinishedPayload(
-            success=False, is_mock=True, error_message="first failed"
-        )
-    )
+    bus.emit(ConnectionFinishedPayload(success=True))
+    bus.emit(ConnectionFinishedPayload(success=False, error_message="first failed"))
     facet.bind_connection_outcome(
         lambda: second.append("done"), lambda message: second.append(message)
     )
-    bus.emit(ConnectionFinishedPayload(success=True, is_mock=False))
+    bus.emit(ConnectionFinishedPayload(success=True))
     assert first == ["done", "first failed"]
     assert second == ["done"]

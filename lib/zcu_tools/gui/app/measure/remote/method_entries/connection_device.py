@@ -19,10 +19,10 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
             # Synchronous connect (runs on the main thread; the IO worker blocks on it).
             # A margin above make_soc_proxy's 1s COMMTIMEOUT lets its error return.
             3.0,
-            "Connect a real SoC SYNCHRONOUSLY with kind='remote', ip and port. "
-            "Mock connections are rejected; use a trusted startup script (--script) to "
-            "install simulation resources. Returns {soc: {description, is_mock}} once connected; "
-            "read soc.info for structured cfg. Unreachable boards fail fast (~1s).",
+            "Connect to a remote SoC synchronously with kind='remote', ip and port. "
+            "Returns {soc: {description}} once connected; read soc.info for structured cfg. "
+            "Unreachable boards fail fast (~1s). To install an already constructed SoC, "
+            "use the SoC facet of a trusted startup script (--script).",
             (
                 required_string("kind", "Must be 'remote'"),
                 required_string("ip", "Real board IP"),

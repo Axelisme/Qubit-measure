@@ -1,9 +1,12 @@
 """Acquisition boundary for the independent offline run stage."""
 
 from datetime import datetime, timezone
-from typing import TypeVar
+from typing import Protocol, TypeVar
+
+from qick import QickConfig
 
 from zcu_tools.cfg_model import ConfigBase
+from zcu_tools.device import DeviceManager
 from zcu_tools.plotting.plots import Plots
 
 from ..acquisition import (
@@ -16,16 +19,34 @@ from ..context import RunContext
 from ..metadata import RunMetadata, RunSnapshot
 from ..records import RunRecord
 from ..scope import Scope
-from ..simulation import SimulationEnvironment
 
 _Cfg = TypeVar("_Cfg", bound=ConfigBase)
 _Result = TypeVar("_Result")
 
 
+class AcquisitionEnvironment(Protocol):
+    """Caller-owned handles borrowed for one probe acquisition."""
+
+    @property
+    def soc(self) -> object:
+        """Return the SoC handle passed through to the experiment."""
+        ...
+
+    @property
+    def soccfg(self) -> QickConfig:
+        """Return the board configuration paired with the SoC."""
+        ...
+
+    @property
+    def devices(self) -> DeviceManager:
+        """Return the manager of the devices visible to the experiment."""
+        ...
+
+
 def acquire_record(
     experiment: Experiment[_Result, _Cfg],
     cfg: _Cfg,
-    environment: SimulationEnvironment,
+    environment: AcquisitionEnvironment,
     plots: Plots,
 ) -> RunRecord[_Cfg, _Result]:
     """Acquire one record with fresh Scope and caller-owned hardware and plots.

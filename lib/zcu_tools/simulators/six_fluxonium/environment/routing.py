@@ -7,7 +7,6 @@ from math import prod
 import numpy as np
 from numpy.typing import NDArray
 
-from zcu_tools.experiment.readout_plan import ReadoutDrive, classify_readout
 from zcu_tools.resources.simulation_schema import Receiver
 from zcu_tools.simulate.boundary import (
     AcquireRequest,
@@ -15,6 +14,7 @@ from zcu_tools.simulate.boundary import (
     TimeBase,
     TimelineTemplate,
 )
+from zcu_tools.simulators.readout_plan import ReadoutDrive, classify_readout
 from zcu_tools.simulators.six_fluxonium.config import SixFluxoniumSettings
 
 # Cover floating subtraction at nearest-cavity ties, in MHz.

@@ -14,7 +14,6 @@ from types import ModuleType
 import numpy as np
 import pytest
 from tqdm.auto import tqdm
-from zcu_tools.experiment import simulation
 from zcu_tools.program.v2.modules.readout import PulseReadoutCfg
 from zcu_tools.program.v2.modules.waveform import ConstWaveformCfg
 from zcu_tools.simulate.adc import ConditionalReadout, ConditionalSums, ReadoutBatch
@@ -22,6 +21,7 @@ from zcu_tools.simulate.evolution import Engine, EnvelopeSpec
 from zcu_tools.simulators.ftf.config import parse_ftf
 from zcu_tools.simulators.ftf.environment import ftf
 from zcu_tools.simulators.ftf.environment import warmup as ftf_warmup
+from zcu_tools.simulators.warmup import EnvironmentWarmup, WarmupStatus
 
 from tests.program._profiles import profile_soccfg
 from tests.program._timeline import compile_modules
@@ -31,16 +31,10 @@ from tests.simulate.evolution.contract.accuracy_cases import (
     timeline,
 )
 from tests.simulate.evolution.contract.synthetic_models import synthetic_model
+from tests.simulators._sources import own_environment
 from tests.simulators.ftf.config._data import ftf_document
 
 pytestmark = pytest.mark.sim
-
-
-def warmup_type():
-    assert hasattr(simulation, "EnvironmentWarmup"), (
-        "environment needs observable startup warmup"
-    )
-    return simulation.EnvironmentWarmup
 
 
 def program(env):
@@ -105,18 +99,14 @@ def test_gpu_warmup_does_not_block_construction_or_duplicate_discovery(
 
     with ExitStack() as environments:
         try:
-            first = environments.enter_context(
-                simulation.closing_environment(
-                    ftf(settings, soccfg=soccfg, warmup=True)
-                )
+            first = own_environment(
+                environments, ftf(settings, soccfg=soccfg, warmup=True)
             )
             assert first.warmup is not None
             # Construction starts the worker, whose first item calls discovery.
             assert entered.wait(30), "test watchdog: startup must reach discovery"
-            second = environments.enter_context(
-                simulation.closing_environment(
-                    ftf(settings, soccfg=soccfg, warmup=True)
-                )
+            second = own_environment(
+                environments, ftf(settings, soccfg=soccfg, warmup=True)
             )
             assert second.warmup is first.warmup
             with pytest.raises(TimeoutError):
@@ -271,9 +261,10 @@ def test_gpu_warmup_builds_the_dimension_before_acquire(
         return build(program, options=options, devices=devices, cache_dir=cache_dir)
 
     monkeypatch.setattr(cl.Program, "build", pause_build)
-    with simulation.closing_environment(
-        ftf(settings, soccfg=profile_soccfg("ftf"), warmup=True)
-    ) as env:
+    with ExitStack() as cleanup:
+        env = own_environment(
+            cleanup, ftf(settings, soccfg=profile_soccfg("ftf"), warmup=True)
+        )
         try:
             assert env.warmup is not None, "expected background GPU preparation"
             env.warmup.start().add_done_callback(lambda _: progressed.set())
@@ -345,9 +336,10 @@ def test_failed_gpu_build_reports_error_but_allows_acquisition(
         return build(program, options=options, devices=devices, cache_dir=cache_dir)
 
     monkeypatch.setattr(cl.Program, "build", reject_variant)
-    with simulation.closing_environment(
-        ftf(settings, soccfg=profile_soccfg("ftf"), warmup=True)
-    ) as env:
+    with ExitStack() as cleanup:
+        env = own_environment(
+            cleanup, ftf(settings, soccfg=profile_soccfg("ftf"), warmup=True)
+        )
         # The worker encounters the injected rejection and finishes the manifest.
         status = env.wait_ready(timeout=30)
         assert status is not None
@@ -360,7 +352,6 @@ def test_failed_gpu_build_reports_error_but_allows_acquisition(
 
 
 def test_start_is_single_flight_and_progress_is_observable():
-    cls = warmup_type()
     entered, release = Event(), Event()
     calls = []
 
@@ -373,7 +364,7 @@ def test_start_is_single_flight_and_progress_is_observable():
         assert release.wait(30), "test watchdog: main thread must release warmup"
         calls.append("second")
 
-    warmup = cls((("first", first), ("second", second)))
+    warmup = EnvironmentWarmup((("first", first), ("second", second)))
     try:
         future = warmup.start()
         # The first item only appends, so the worker proceeds to the second.
@@ -395,10 +386,9 @@ def test_start_is_single_flight_and_progress_is_observable():
 
 
 def test_acquire_waits_for_startup_future_before_consuming_sequence():
-    cls = warmup_type()
     entered, release, waiting = Event(), Event(), Event()
 
-    class ObservedWarmup(cls):
+    class ObservedWarmup(EnvironmentWarmup):
         def wait_ready(self, timeout=None):
             waiting.set()
             return super().wait_ready(timeout)
@@ -409,12 +399,11 @@ def test_acquire_waits_for_startup_future_before_consuming_sequence():
         assert release.wait(30), "test watchdog: main thread must release warmup"
 
     warmup = ObservedWarmup((("synthetic", prepare),))
-    with (
-        simulation.closing_environment(
-            ftf(parse_ftf(ftf_document()), soccfg=profile_soccfg("ftf"), warmup=warmup)
-        ) as env,
-        ThreadPoolExecutor(max_workers=1) as executor,
-    ):
+    with ExitStack() as cleanup, ThreadPoolExecutor(max_workers=1) as executor:
+        env = own_environment(
+            cleanup,
+            ftf(parse_ftf(ftf_document()), soccfg=profile_soccfg("ftf"), warmup=warmup),
+        )
         try:
             prog = program(env)
             # The factory starts the one-item manifest, which signals entry.
@@ -442,11 +431,13 @@ def test_acquire_waits_for_startup_future_before_consuming_sequence():
         assert warmup.status.state == "ready"
 
 
-def test_close_backend_waits_for_pending_preparation() -> None:
+def test_close_waits_for_pending_preparation_and_releases_backend(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     entered, release, waiting, progressed = Event(), Event(), Event(), Event()
 
-    class ObservedWarmup(simulation.EnvironmentWarmup):
-        def wait_ready(self, timeout: float | None = None) -> simulation.WarmupStatus:
+    class ObservedWarmup(EnvironmentWarmup):
+        def wait_ready(self, timeout: float | None = None) -> WarmupStatus:
             waiting.set()
             progressed.set()
             return super().wait_ready(timeout)
@@ -456,19 +447,23 @@ def test_close_backend_waits_for_pending_preparation() -> None:
         # The test releases preparation after observing the close attempt.
         assert release.wait(30), "test watchdog: release preparation"
 
-    env = ftf(
-        parse_ftf(ftf_document()),
-        soccfg=profile_soccfg("ftf"),
-        warmup=ObservedWarmup((("synthetic", prepare),)),
-    )
+    warmup = ObservedWarmup((("synthetic", prepare),))
+    release_states: list[str] = []
+    close_engine = Engine.close
+
+    def observe_engine_close(engine: Engine) -> None:
+        release_states.append(warmup.status.state)
+        close_engine(engine)
+
+    # FTF does not expose its Engine; observe the real backend release at Engine.close.
+    monkeypatch.setattr(Engine, "close", observe_engine_close)
+    env = ftf(parse_ftf(ftf_document()), soccfg=profile_soccfg("ftf"), warmup=warmup)
     try:
-        close_backend = env.close_backend
-        assert close_backend is not None
         with ThreadPoolExecutor(max_workers=1) as executor:
             try:
                 # The single startup item signals entry before it parks.
                 assert entered.wait(30), "test watchdog: startup must start"
-                closed = executor.submit(close_backend)
+                closed = executor.submit(env.close)
                 closed.add_done_callback(lambda _: progressed.set())
                 # The close call either reaches wait_ready or returns.
                 assert progressed.wait(30), "test watchdog: close must advance"
@@ -478,20 +473,18 @@ def test_close_backend_waits_for_pending_preparation() -> None:
                 release.set()
             # Released preparation completes so backend close can finish.
             closed.result(timeout=30)
-        assert env.warmup is not None and env.warmup.status.state == "ready"
+        assert release_states == ["ready"]
     finally:
         release.set()
-        with simulation.closing_environment(env):
-            pass
+        env.devices.close_all_devices()
 
 
 def test_failed_warmup_reports_error_but_allows_acquisition():
-    cls = warmup_type()
 
     def broken():
         raise ValueError("synthetic compilation failure")
 
-    warmup = cls((("broken", broken),))
+    warmup = EnvironmentWarmup((("broken", broken),))
     env = ftf(parse_ftf(ftf_document()), soccfg=profile_soccfg("ftf"), warmup=warmup)
     try:
         # The only item raises immediately and publishes failed status.
@@ -509,8 +502,7 @@ def test_failed_warmup_reports_error_but_allows_acquisition():
 
 
 def test_worker_start_failure_is_terminal_and_allows_on_demand(monkeypatch):
-    cls = warmup_type()
-    warmup = cls((("synthetic", lambda: None),))
+    warmup = EnvironmentWarmup((("synthetic", lambda: None),))
 
     def unavailable_thread(self):
         raise RuntimeError("cannot start synthetic thread")
@@ -544,12 +536,11 @@ def test_worker_start_failure_is_terminal_and_allows_on_demand(monkeypatch):
 
 
 def test_warmup_does_not_change_rng_or_live_bias():
-    cls = warmup_type()
     settings = parse_ftf(ftf_document())
     prepared = ftf(
         settings,
         soccfg=profile_soccfg("ftf"),
-        warmup=cls((("synthetic", lambda: None),)),
+        warmup=EnvironmentWarmup((("synthetic", lambda: None),)),
     )
     plain = ftf(settings, soccfg=profile_soccfg("ftf"))
     try:

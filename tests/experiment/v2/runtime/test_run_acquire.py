@@ -11,7 +11,6 @@ import pytest
 from numpy.typing import NDArray
 from zcu_tools.experiment.acquisition_facts import StopDecision
 from zcu_tools.experiment.scope import Scope
-from zcu_tools.experiment.simulation import SimulationEnvironment, white_noise
 from zcu_tools.experiment.v2.runtime import RunOptions, Schedule, SignalBuffer
 from zcu_tools.experiment.v2.runtime.acquisition import (
     SynchronousAcquireKeywords,
@@ -25,6 +24,7 @@ from zcu_tools.program.v2 import TimelineProgramV2
 from zcu_tools.program.v2.modules.readout import PulseReadoutCfg
 from zcu_tools.program.v2.modules.waveform import ConstWaveformCfg
 from zcu_tools.progress_bar import use_pbar_factory
+from zcu_tools.simulators.environment import SimulationEnvironment, white_noise
 
 from tests.experiment.v2.runtime._flow_fakes import (
     RecordingProgressBar,

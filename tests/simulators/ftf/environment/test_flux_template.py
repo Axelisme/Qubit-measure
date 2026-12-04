@@ -212,9 +212,10 @@ def test_public_environment_admits_bound_flux_generator_through_acquire() -> Non
         assert np.isfinite(acquired[0]).all()
         assert env.soc.binding.rounds
     finally:
-        if env.close_backend is not None:
-            env.close_backend()
-        env.devices.close_all_devices()
+        try:
+            env.close()
+        finally:
+            env.devices.close_all_devices()
 
 
 def test_cavity_boundaries_merge_with_delayed_flux_events() -> None:

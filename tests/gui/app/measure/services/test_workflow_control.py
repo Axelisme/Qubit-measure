@@ -51,7 +51,7 @@ def make_control(tmp_path):
     harness.services.context.install_entry(entry)
     harness.services.context.use_point("source")
 
-    from zcu_tools.experiment.simulation import white_noise
+    from zcu_tools.simulators.environment import white_noise
 
     board = white_noise(load_soccfg(), std_adc=1.0, seed=None, routes=((0, 0),))
     harness.services.soc_connection.install_soc(board.soc, board.soccfg)

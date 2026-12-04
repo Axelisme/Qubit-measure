@@ -6,9 +6,8 @@ from dataclasses import dataclass
 
 import numpy as np
 from numpy.typing import NDArray
-from qick.asm_v2 import QickParam
+from qick.asm_v2 import AveragerProgramV2, QickParam
 
-from ..base import MyProgramV2
 from ..ir.instructions import ArithInst, DivInst, RegWriteInst, TestInst, TimeInst
 from ..ir.io_instructions import (
     DmemReadInst,
@@ -55,7 +54,7 @@ class WaveReference:
 
 
 def readout_references(
-    prog: MyProgramV2, point_loops: dict[str, int]
+    prog: AveragerProgramV2, point_loops: dict[str, int]
 ) -> dict[int, NDArray[np.float64]]:
     """Map named ADC WMEM addresses to their compiled physical MHz by point.
 
@@ -145,7 +144,7 @@ class Machine:
 
     def __init__(
         self,
-        prog: MyProgramV2,
+        prog: AveragerProgramV2,
         size: int,
         labels: dict[str, int],
         references: dict[int, NDArray[np.float64]],

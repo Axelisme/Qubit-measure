@@ -16,7 +16,7 @@ A separate pulse generator and ADC handle single-tone scans. The environment
 has no coupler, qubit-qubit interaction or crosstalk matrix.
 
 Startup loads [`../profiles/qick_216_v2.yaml`](../profiles/qick_216_v2.yaml)
-through `PROFILE_PATH`, builds it with `program.build_soccfg` and passes it as
+through `PROFILE_PATH`, builds it with `program.load_soccfg` and passes it as
 required `soccfg=`. This shared board YAML follows the port types in
 `bitfiles/qick_216_v2.hwh`, not its channel count or numbering.
 Q1 through Q6 use drive generators 1 through 6. Pulse readout uses gen0/ADC0;

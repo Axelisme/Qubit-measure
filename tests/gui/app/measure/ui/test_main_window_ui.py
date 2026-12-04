@@ -14,7 +14,6 @@ from qtpy.QtWidgets import (
     QPushButton,
     QTabWidget,
 )
-from zcu_tools.experiment.simulation import white_noise
 from zcu_tools.gui.app.measure.adapter import (
     Adapter,
     Analysis,
@@ -37,6 +36,7 @@ from zcu_tools.gui.session.types import SessionEnv
 from zcu_tools.resources.entry import (
     RoleResolutionError,
 )
+from zcu_tools.simulators.environment import white_noise
 
 from tests.gui._dialog_fakes import RecordingDialogPresenter
 from tests.gui._qt_waits import qt_until
