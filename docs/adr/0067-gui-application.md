@@ -80,6 +80,16 @@ State 的 owner loop 可用 Qt queued signal 或 headless queue，不要求 core
 
 **依據。** 2026-10-19，使用者要求：「我認為service層儘量與具體儀器類別解耦」「我認為應該參考core->adapter->service的設計，由一個歸屬於gui層的adapter來描述device」。同日對 adapter 和 panel 同檔、明確登錄及搬移現有面板答「可以」。原裁決未附入庫討論，見 Git `a1377ef12`。
 
+## SoC 連線與模擬來源
+
+**規則。** GUI session 只發布一般 SoC 安裝、替換與卸載事件。RPC `soc.info` 與 `soc.connect` 不回傳 `is_mock`，仍提供各自的連線結果或板子描述。MCP `status()` 的 `soc` 只回 `connected`，不為判斷來源另查板子。啟動組裝端在成功安裝模擬 SoC 後，將來源、模型 YAML 與板子 profile YAML 的實際路徑寫進該程序的既有 session log，並在交接時提供 log 路徑。沒有來源檔時明記。
+
+**例子。** Agent 讀交接給它的日誌，先對上當前 GUI 程序和最近一次 SoC 安裝，再確認該次安裝的 YAML 路徑。如果之後換板或卸載，就不沿用先前的來源紀錄。
+
+**邊界。** 缺少可對照的紀錄時，來源未知，不將缺值或連線成功解讀為實機。日誌只記來源，不提供模型真值，不改操作授權或 Run readiness，也不新增依 port 尋找來源的 GUI、RPC 或 MCP 介面。Run 的保存邊界見 [ADR-0069](0069-experiment-core-and-frontends.md#實驗與-run-不解析模擬來源)。
+
+**依據。** 2026-12-04，使用者對移除旗標答「同意，但我想知道agent如果想確認是否使用模擬soc還是真實soc，有辦法確認嗎？」並要求「那我希望存在一個渠道讓agent知道是否是模擬，甚至是模擬的yaml位置，但不要特化一個mcp/gui通道」。對啟動方交付日誌路徑答「好，可以」。見[原生 QICK 模擬邊界的討論](../discussions/2026-12-04-native-qick-simulation-boundary.md)。
+
 ## 獨立 predictor
 
 **規則。** Predictor 不持有 installed session model，不參與 Run、Analyze 或 Post-analyze。`simulate` 擁有內建 fluxonium／transmon 的具名參數及中性 query 契約。`resources.predictor_file` 擁有 `zcu.predictor` JSON 的讀寫與驗證；session predictor service 透過 ContextControlPort 取得 ResultEntry 的 `predictors/` 目錄並列檔、驗檔名和載入。Dialog 和 remote 用檔名或明確參數，不讀 component 欄位，也不由 alias 選來源。

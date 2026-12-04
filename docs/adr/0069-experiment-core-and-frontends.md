@@ -72,6 +72,16 @@ GUI 插件自行定義 typed 成功輸出的欄位。插件決定是否輸出選
 
 實驗跨入 zcu_tools 時使用公開絕對 import，預設置頂。只有具體重型依賴或初始化限制才延遲，不藉此外移模組或建立設定式 discovery。
 
+### 實驗與 Run 不解析模擬來源
+
+**規則。** Experiment 與 Run 包裝層使用一般 SoC、板子設定與裝置介面，不辨認模擬型別，不讀取模擬 binding。新 Run 不寫 `simulation_id`。框架不以模擬身分選擇取數或保存路徑。
+
+**例子。** 同一實驗接收實機 SoC 或模擬 SoC，仍用相同的 Run 入口和結果保存流程。要確認啟動方安裝了哪個模擬環境，查 [ADR-0067 的來源日誌](0067-gui-application.md#soc-連線與模擬來源)，不查 Run。
+
+**邊界。** 不遷移或覆寫既有 Run。不用其他欄位替代 `simulation_id`。模擬判定留在 [Program 與 SoC 的接縫](0072-module-boundaries.md#真實-acquire-與模擬邊界)。
+
+**依據。** 2026-12-04，使用者：「實驗不要再解析模擬資訊，刪掉simulation_id資訊。」見[原生 QICK 模擬邊界的討論](../discussions/2026-12-04-native-qick-simulation-boundary.md)。
+
 ### 身分、定位與顯示
 
 #### 綁定身分留在 adapter

@@ -98,7 +98,7 @@ last_round_raw = program.get_raw()
 decimated_iq = program.acquire_decimated(env.soc, rounds=2, progress=False)
 ```
 
-Use I/Q and ordinary analysis to find working points. Normal GUI/MCP metadata exposes only the environment's public capabilities and opaque provenance ID. It does not expose populations, state labels or a calibrated working point. Environment authors may separately call `simulators.ftf.environment.plan_template`, `Engine.evolve` and `populations` to inspect numeric states, outside the operator calibration path.
+Use I/Q and ordinary analysis to find working points. GUI/MCP status does not identify a simulated SoC, and new runs do not store a simulation ID. To check which YAML files supplied the current simulation, match the [startup session log](../docs/adr/0067-gui-application.md#soc-連線與模擬來源) to the current GUI process and its latest SoC installation. The log records setup sources, not populations, state labels or calibrated working points. Environment authors may separately call `simulators.ftf.environment.plan_template`, `Engine.evolve` and `populations` to inspect numeric states, outside the operator calibration path.
 
 The YAML example supplies native/local/global dimensions and solver tolerances explicitly. Check larger fixed parent spaces, thermal-state coverage and segment refinement for your sample. This model uses weak dispersive readout, Markov/secular baths and exponential echo-characteristic dephasing. It does not guarantee arbitrary truncations or reproduce a full 1/f Ramsey/echo envelope.
 
