@@ -1,6 +1,6 @@
 # `zcu_tools.gui.app.measure`
 
-**Last updated:** 2026-12-03，Run 前表單診斷
+**Last updated:** 2026-12-04，具名視窗唯讀
 
 **讀者：** framework-dev。量測 GUI 的組裝、分頁、tab admission 與 Run／Load／Save 分工。
 
@@ -217,8 +217,9 @@ result entries and working points; SoC connects the board and displays soccfg
 through `Controller.soc_control`. The named `soc` window supports remote screenshots.
 Session dialogs remain available for inspection during Run or remote control.
 Run disables Entry and SoC submissions. Inspect, Devices and ARB retain their
-existing Run policy. Remote control makes all five shared dialogs read-only;
-Local restores editing subject to each dialog's Run and validation gates.
+existing Run policy. Remote control makes the shared dialogs read-only,
+including [Predictor](ui/README.md). Local restores editing subject to each
+dialog's Run and validation gates.
 
 `Controller.session_services.soc_connection.install_soc` / `uninstall_soc` publish
 a caller-built board on the owner thread. `register_device` adopts a built driver through DeviceService.

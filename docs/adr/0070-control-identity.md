@@ -51,7 +51,7 @@ RPC 預設要求 holder。Method 明確宣告 `readonly=True` 才允許 observer
 
 Remote 時，GUI 停用欄位與寫入容器，不改變子元件原本的 busy／valid／input-open gate。純檢視、縮放、捲動、截圖、Log Browser 及 Inspect 只讀照常可用。Fluxdep spectrum 清單只切換顯示，非 holder 也能使用。切換不建立、提交或取消 context，也不改業務輸入版本。已有草稿顯示同一份 context，非 holder 只能讀；沒有草稿則顯示已發布資料。本機 holder 點譜的開 picker 意圖是另一步寫入，經既有 holder gate 執行。Readonly render RPC 不建立 picker。開 picker、Filter 切換、search cancel 與 interactive cancel 仍屬寫入，Remote 時須先收回。
 
-主視窗是唯一的 Qt 控制狀態訂閱者。`set_writable(bool)` 設定主窗的寫入按鈕與選單，並推送給開著的 tab／view。Measure 同時推送給仍開著的 Entry、Devices、Inspect 與 ARB Waveforms。新 view 建立時套用當下狀態。Tab、interactive frontend、component tree 與 dialog 不訂閱 authority，也不為 authority 管理解除綁定或覆寫 `deleteLater`。
+主視窗是唯一的 Qt 控制狀態訂閱者。`set_writable(bool)` 設定主窗的寫入按鈕與選單，並推送給開著的 tab／view。Measure 同時推送給仍開著的 Entry、SoC、Devices、Inspect、ARB Waveforms 與 Predictor。新 view 建立時套用當下狀態。Tab、interactive frontend、component tree 與 dialog 不訂閱 authority，也不為 authority 管理解除綁定或覆寫 `deleteLater`。
 
 Local 有任何 modal dialog 時，owner connect 自動取得與 acquire 回 `local_busy`，訊息為「Local 使用中」。Qt app remote adapter 在 owner turn 查詢 `QApplication.activeModalWidget()`；共用 ControlIdentity 不依賴 Qt。相關 file chooser 使用非 native option，讓 Qt 能查到。Readonly 連線、既有冪等 connect 與 Remote 同 label 重連不因純檢視 modal 而拒絕。拒絕不轉移 holder、不寫入 domain。
 
@@ -68,6 +68,16 @@ Measure 的無需回答錯誤通知見 [Measure UI README](../../lib/zcu_tools/g
 Wire 仍交付同一診斷，見 [[0068]]；呈現方式不改變 operation 的結果或取消契約。
 
 Measure 量測 Stop 與 device operation Stop 在 Remote 仍可按。按下先收回成 Local 鎖定，再請求取消。嵌入 measure GUI 的 workflow Stop 同此規則（2026-10-22 advisor 代裁，待使用者確認）。Stop 是僅有的自動收回入口，取消不代表硬體已停止。Remote 關主窗先確認，拒絕不開始 teardown，接受沿既有 shutdown／cancel／cleanup 契約，不另加 reclaim。Fluxdep 沒有硬體緊急 Stop。
+
+### Measure Predictor
+
+**規則。** Remote 時，Measure 主視窗允許開啟 Predictor，並將同一個唯讀狀態套到新開與已開的 Predictor。不能編輯試算草稿、另存模型、修改圖表設定或另存圖片。仍可縮放、平移、切圖、查看表格與用 MCP 擷取視窗。交回 Local 恢復原有操作，保留原草稿與編輯條件。
+
+**例子。** Remote holder 可用 `view.open_dialog(name="predictor")` 開窗。Local 操作者可切圖和選表格列，但不能變更參數、按 Save as 或用圖表的 Customize、Subplots 和 Save。
+
+**邊界。** 唯讀不切換 live mode，也不改計算或其他視窗的政策。模型與圖表的儲存 chooser 使用 Qt 非 native modal，圖表編輯器也以 modal 開啟。這些視窗開啟時沿用既有的 `local_busy` 規則。
+
+**依據。** 2026-12-03，使用者覆核全部具名視窗與 Predictor 唯讀的方案：「第一項可以」。2026-12-04 另確認停用圖表另存：「可以」。比較見[討論紀錄](../discussions/2026-12-03-measure-named-dialogs.md)。
 
 ## Cfg 與 operation
 

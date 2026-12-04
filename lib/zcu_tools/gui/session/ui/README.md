@@ -1,6 +1,6 @@
 # Shared session UI
 
-**Last updated:** 2026-12-02，公式波形渲染密度與其決策
+**Last updated:** 2026-12-04，Predictor 唯讀
 
 **讀者：** framework-dev、agent。查找共用 dialog 的 owner，以及 UI 命令交給 session 的接縫。
 
@@ -49,6 +49,7 @@ Dialog 保留版面、tracked table、live mode、timer、status、檔案對話�
 Dialog 將保存、還原與匯出交給 trial，再協調 caretaker、控件呈現與檔案 I/O。Programmatic 預填只通知一次；user edit 保留清結果、同步狀態、保存與 debounce 順序。校準先呈現 offset，再發布成功 status。
 Snapshot 與 codec 位於 `gui/session/predictor_cache.py`，predictor.json v2 格式不變，非法草稿不覆寫上次 cache。
 Trial 不安裝到量測 session，也不寫回 component。明確的 Save as 才寫指定 predictor 檔案。
+宿主以 `set_read_only` 停用 Predictor 的本機編輯、模型另存與圖表工具列的 Customize、Subplots 和 Save，不切換 live mode。唯讀時關窗不寫 cache。表格與曲線仍可查看，縮放、平移與切圖照常。圖表編輯器使用 Qt modal，模型與圖片的儲存 chooser 使用 Qt 非 native modal。圖片匯出失敗由宿主提供的 `DialogPresenter` 呈現。控制權交接由宿主決定，見 ADR-0070。
 
 UI 回呼、訂閱與 timer 經 [LifetimeScope](../../README.md#callback-lifetime-lifetimepy) 登記。
 Owner 在拆除時關閉 scope，先停用回呼再釋放資源。

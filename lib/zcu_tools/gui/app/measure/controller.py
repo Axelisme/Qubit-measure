@@ -9,7 +9,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal, Protocol, TypedDict
+from typing import TYPE_CHECKING, Literal, Protocol, TypedDict
 
 from pydantic import JsonValue
 from pydantic_core import PydanticCustomError
@@ -271,11 +271,21 @@ class RenderView(Protocol):
         """
         ...
 
-    def take_dialog_screenshot(self, dialog_name: Any) -> bytes: ...
+    def take_dialog_screenshot(self, dialog_name: DialogName) -> bytes:
+        """Grab the visible named window without focusing it; fail if not visible."""
+        ...
+
     def take_window_screenshot(self) -> bytes: ...
-    def open_dialog(self, name: DialogName) -> None: ...
+    def open_dialog(self, name: DialogName) -> None:
+        """Show or focus the named non-modal window under current host policy."""
+        ...
+
     def close_dialog(self, name: DialogName) -> None: ...
-    def list_open_dialogs(self) -> list[DialogName]: ...
+
+    def list_open_dialogs(self) -> list[DialogName]:
+        """List the named windows currently visible in Qt."""
+        ...
+
     def request_shutdown(self) -> None: ...
 
 

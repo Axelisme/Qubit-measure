@@ -80,7 +80,7 @@ class TwotoneCfg(ConfigBase):
         FieldMeta(
             label="Qubit probe frequency",
             unit="MHz",
-            description="Enter the absolute RF carrier scan that spans the qubit resonance.",
+            description="Fill in the confirmed probe RF endpoints (MHz) if blank, using the qubit transition as a reference with room for the expected flux shift and finding the transition frequency first if unknown.",
         ),
     ]
     reps: Annotated[

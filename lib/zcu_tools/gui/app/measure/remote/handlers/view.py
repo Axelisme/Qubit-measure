@@ -12,6 +12,7 @@ from zcu_tools.gui.remote.errors import ErrorCode, RemoteError
 if TYPE_CHECKING:
     from ..service import RemoteControlAdapter
 
+from ..dialogs import DialogName
 from ..guide_types import AdapterGuideView
 from ._common import render_view
 
@@ -66,6 +67,29 @@ def h_view_snapshot(
 ) -> Mapping[str, object]:
     del params
     return render_view(adapter).get_view_snapshot()
+
+
+def h_open_dialog(
+    adapter: RemoteControlAdapter, params: Mapping[str, object]
+) -> Mapping[str, object]:
+    """Open the catalog-validated name; fail unless Qt confirms it is visible."""
+    name = DialogName(params["name"])
+    view = render_view(adapter)
+    view.open_dialog(name)
+    if name not in view.list_open_dialogs():
+        raise RemoteError(
+            ErrorCode.PRECONDITION_FAILED, f"dialog {name.value!r} is not visible"
+        )
+    return {"name": name.value}
+
+
+def h_dialog_screenshot(
+    adapter: RemoteControlAdapter, params: Mapping[str, object]
+) -> Mapping[str, object]:
+    """Return the visible named window's PNG and size without presenting it."""
+    name = DialogName(params["name"])
+    png = render_view(adapter).take_dialog_screenshot(name)
+    return {"name": name.value, **_png_reply(png, description="dialog screenshot")}
 
 
 def _png_reply(

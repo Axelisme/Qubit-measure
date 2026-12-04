@@ -4,7 +4,7 @@ status: accepted
 
 # 0068 — 遠端前端、傳輸與 agent 介面
 
-**Last updated:** 2026-11-01，移除 Pause／Resume、Ask waiting 與 GUI Run terminal
+**Last updated:** 2026-12-04，Measure MCP 具名視窗、審查圖與交接
 
 ## 問題與選擇
 
@@ -34,11 +34,23 @@ Measure `connect(script=...)` 只在 launch 新 GUI 時選擇可信 `startup(ctx
 
 ## Method 與一致性
 
-Measure GUI 的 `RemoteMethodEntry` 同時宣告 method schema、agent exposure、readonly 與 operation key。GUI 的 `rpc.catalog` 只投影非 internal method 呼叫所需的名稱、描述、參數 schema、timeout、exposure、tool 路由與 operation key，不把 holder 規則複製到 MCP。MCP 每次連線重新讀 catalog。MCP 組合根 `mcp_servers/measure.py` 將 `zcu_lab` 的 generator recipe definitions 注入 framework。共用工具固定包含分析／控制／關閉、`answer_and_wait`、`apply_writeback`、`rpc_list`、`rpc_describe`、`rpc_call`，以及 `simulation_initialize`、`device_setup`、`recipe_guide`。日常量測優先 recipe，既有資料分析使用 `tab_analyze` 與 `tab_interact`，細部操作及排查使用 RPC。這是指引，不是權限模式。固定工具不從 catalog 動態生成。`rpc_call` 接受 catalog 中的 `rpc` 與 `tool` method，tool 路由只提示可用的高層工具。`internal` 不列入 catalog。`entry.info` 與 `point.list` 是公開 metadata 查詢，分別提供 opened entry 的 name／owner paths、目前 entry 的工作點清單。`entry.new/open` 明確建立／開啟 entry，成功發布 entry metadata 與 point list，不自選 point。此時安裝 GLOBAL，entry.info、point.list 與 global source binding 仍可查。Writeback 只要求已開啟 entry，依作用中的 GLOBAL 或 POINT 文件組提交，見 [[0008]]；其他 Run／Inspect admission 仍依各入口規則。SoC、device 與獨立 predictor 沿自己的 admission。不從 chip／qubit 名稱推導 entry。每個入口最終仍經 GUI 驗證，不提供任意程式碼執行。載入、cfg、保存及個別 writeback 由公開 RPC 承接。`tab.save_data` 與 `tab.save_artifacts` 同步回傳當次完整 Save report，沒有 Save handle、await 或保存後 snapshot 二讀。Raw RPC 不接管 recipe 或共用分析的後續保存。Recipe 與共用分析的 execution 由 MCP session 持有，`wait(execution)` 觀察完整接續；`cancel` 記錄停止接續的意圖，GUI cancellation 的結果另外回報。Recipe 的 `finish_early` 停止採集後繼續處理可用結果，`cancel` 則不啟動新的分析或保存。固定的 `tab_interact` 對應 GUI `tab.interact`，讀取不切焦點、command 跟隨 Analysis pane；此 method 的純讀與 command 都要求 holder。工具的個別輸入、畫面跟隨與 operation 結果見 [measure MCP README](../../lib/zcu_tools/mcp/measure/README.md)。
+Measure GUI 的 `RemoteMethodEntry` 同時宣告 method schema、agent exposure、readonly 與 operation key。GUI 的 `rpc.catalog` 只投影非 internal method 呼叫所需的名稱、描述、參數 schema、timeout、exposure、tool 路由與 operation key，不把 holder 規則複製到 MCP。MCP 每次連線重新讀 catalog。MCP 組合根 `mcp_servers/measure.py` 將 `zcu_lab` 的 async recipe declarations 注入 framework。共用工具固定包含分析／控制／關閉、`answer_and_wait`、`apply_writeback`、`rpc_list`、`rpc_describe`、`rpc_call`，以及 `device_setup`、`recipe_guide`、`dialog_screenshot`。日常量測優先 recipe，既有資料分析使用 `tab_analyze` 與 `tab_interact`，細部操作及排查使用 RPC。這是指引，不是權限模式。固定工具不從 catalog 動態生成。`rpc_call` 接受 catalog 中的 `rpc` 與 `tool` method，tool 路由只提示可用的高層工具。`internal` 不列入 catalog。`entry.info` 與 `point.list` 是公開 metadata 查詢，分別提供 opened entry 的 name／owner paths、目前 entry 的工作點清單。`entry.new/open` 明確建立／開啟 entry，成功發布 entry metadata 與 point list，不自選 point。此時安裝 GLOBAL，entry.info、point.list 與 global source binding 仍可查。Writeback 只要求已開啟 entry，依作用中的 GLOBAL 或 POINT 文件組提交，見 [[0008]]；其他 Run／Inspect admission 仍依各入口規則。SoC、device 與獨立 predictor 沿自己的 admission。不從 chip／qubit 名稱推導 entry。每個入口最終仍經 GUI 驗證，不提供任意程式碼執行。載入、cfg、保存及個別 writeback 由公開 RPC 承接。`tab.save_data` 與 `tab.save_artifacts` 同步回傳當次完整 Save report，沒有 Save handle、await 或保存後 snapshot 二讀。Raw RPC 不接管 recipe 或共用分析的後續保存。Recipe 與共用分析的 execution 由 MCP session 持有，`wait(execution)` 觀察完整接續；`cancel` 記錄停止接續的意圖，GUI cancellation 的結果另外回報。Recipe 的 `cancel(scope="run")` 請求停止取得並保留已取得的結果。根取消在下一個 await 傳出，作者在 `save_on_exit()` 收尾保存，見 [[0075]]。固定的 `tab_interact` 對應 GUI `tab.interact`，讀取不切焦點、command 跟隨 Analysis pane；此 method 的純讀與 command 都要求 holder。工具的個別輸入、畫面跟隨與 operation 結果見 [measure MCP README](../../lib/zcu_tools/mcp/measure/README.md)。
 
 Agent 只用 logical 路徑操作 tab cfg。`tab.read_recipe_field`、`tab.read_elements`、`tab.edit_recipe_fields`、`tab.select_recipe_option`、`tab.run_recipe_command` 與 `tab.check_recipe_ready` 列在 catalog；`tab.read_elements` 的目標與回傳 row 都用 logical 路徑。Canonical 路徑的 `tab.describe_cfg`、`tab.edit_cfg`、`tab.run_cfg_command` 是 internal，GUI 內部照常 dispatch，不列入 catalog，`rpc_call` 不接受。`tab.get_cfg` 保留公開，是唯一回 canonical 路徑的方法，用來讀完整 input、values、errors 與 diagnostics。2026-11-19，使用者在「agent 只看 logical 路徑」與保留兩套路徑的方案之間選前者：「我傾向X2，這樣行為才一致。」推導見 [logical cfg 路徑與 recipe overrides](../discussions/2026-11-20-logical-cfg-paths-and-overrides.md)。
 
-Setup 工具只編排既有 GUI owners。`simulation_initialize` 走現行 coordinator，切換時可能斷開真實裝置。`recipe_guide` 從 authoritative recipe registry 的 adapter mapping 讀 native guide。這些流程不改 GUI method policy，也不授權 raw RPC 隱藏讀取。
+Setup 工具只編排既有 GUI owners。呼叫 [`recipe_guide(adapter)`](../../lib/zcu_tools/mcp/measure/README.md#setup-工具) 時須明填 adapter 名；工具透過 GUI `adapter.guide` 取得指南，回傳 adapter 名與 `guide: {markdown, resource_dir}`，不從 recipe registry 推測對應的 adapter。這些流程不改 GUI method policy，也不授權 raw RPC 隱藏讀取。
+
+模擬環境由啟動腳本安裝。用 `connect(launch="new", script=...)` 啟動新 GUI 時可指定腳本；attach 不重跑腳本，MCP 不提供連線後切換模擬環境的工具。見 [Measure MCP README〈Startup scripts〉](../../lib/zcu_tools/mcp/measure/README.md#startup-scripts)。
+
+### Measure 具名視窗
+
+**規則。** GUI 的 `DialogName` 同時定義 catalog 參數與 Qt 視窗身份。`view.open_dialog` 與 `view.dialog_screenshot` 均由 GUI 檢查 holder，見 [[0070]]。MCP 以 `rpc_call` 開窗。固定 `dialog_screenshot` 工具把 GUI 的 PNG 交付為 image content，文字只保留名稱與大小。
+
+**例子。** `view.open_dialog(name="predictor")` 開啟或聚焦同一視窗，Qt 確認可見才回成功。`dialog_screenshot(name="predictor")` 只取已開且可見的目標，不開窗或改焦點。
+
+**邊界。** 不擷取任意 Qt 視窗、modal prompt 或桌面，不接受截圖輸出路徑。無掛載的程序拒絕兩個操作。具體參數、回覆與錯誤見 [Measure RPC](../../lib/zcu_tools/gui/app/measure/remote/README.md#named-dialogs)。
+
+**依據。** 2026-12-03，使用者問為何兩種 dialog 的行為會與其他視窗不同，並覆核全部具名視窗與 Predictor 唯讀的方案：「第一項可以」。見[討論紀錄](../discussions/2026-12-03-measure-named-dialogs.md)。
 
 ### Device setup
 
@@ -71,9 +83,11 @@ MCP 在任何寫入前讀完所選 pane 的當前 preview，拒絕未知、重�
 
 Measure `tab.get_cfg` 回 Form authored input、ordinary leaf values 與 directed errors。`tab.edit_cfg`、`tab.reset_cfg` 與 `tab.run_start` 不收 cfg ref 或 expected revision。`tab.describe_cfg` 另回單層 metadata 與同次局部 input／value／Form preview errors，不附 lowered cfg errors。Workflows 的 `workflow.form` 不附 schema，`workflow.describe_form` 可描述同次 batch candidate，不提交 draft 或 Engine。
 
-`tab.run_cfg_command` 是 live catalog 的通用 Form 指令入口，由既有 rpc_call 使用，不另增 MCP tool。Path 依 [[0079]] 的目標契約使用 str 欄位名／int list index，name 只選目前 active description 的公開 command，不提供任意方法執行。Remote 呼叫 resource.run_command，保留控制身份、busy、lifetime 與 mutation guard。成功回 Form input／values／errors；未知指令、inactive path 與換算失敗不留下部分寫入。Command 只修改掛載欄位與 descendants，sweep 的指令掛在 sweep row。Remote 不求值、不重建座標或採樣。Step 的 input 保留 authored 原稿，values 使用共用 Form 的有效端點投影，read 不寫回原稿。to_inline 專用入口不變。
+`tab.run_cfg_command` 是 GUI 內部 dispatch 的 canonical Form 指令，不列入 agent catalog，`rpc_call` 不接受。`path` 目前只收欄位名字串組成的陣列；整數索引的目標契約見 [[0079]]。`name` 只選目前 active description 列出的 command，不提供任意方法執行。Remote 呼叫 `resource.run_command`，保留控制身份、busy、lifetime 與 mutation guard。成功回 Form input／values／errors；未知指令、inactive path 與換算失敗不留下部分寫入。Command 只修改掛載欄位與 descendants，sweep 的指令掛在 sweep row。Remote 不求值、不重建座標或採樣。Step 的 input 保留 authored 原稿，values 使用共用 Form 的有效端點投影，read 不寫回原稿。
 
-[[0079]] 的 indexed editing 與逐元素 recipe 設計已採用，實作尚待完成。Describe 列出 list index 與元素 name，不增加名稱 path grammar。Owner 在單次 readonly 呼叫提供完整元素觀察，MCP 不以 N 次讀取拼接。Recipe 使用 participants 與 name-keyed overrides，由 owner 在 Run 前解析位置；逐葉保留 explicit／default／derived，actual、estimates 與 writeback candidates 以同次元素 name 標示。既有 Run facts capture 與 writeback owner 邊界不變。
+Agent 透過 `rpc_call` 呼叫 catalog 上的 `tab.run_recipe_command`，傳 logical path 與欄位列出的 command 名稱。例如 `to_inline` 複製固定的 Library 來源。路徑與輸入契約見 [Measure MCP README〈Tab cfg 協定〉](../../lib/zcu_tools/mcp/measure/README.md#tab-cfg-協定)。
+
+Logical path 使用欄位名字串與原始清單整數索引，不以元素名稱定位。`tab.read_elements` 由 owner 一次唯讀回傳全部元素及其原始索引與名稱，MCP 不逐項讀取再拼接。`tab.edit_recipe_fields` 可批次寫入這些 logical 路徑。Canonical Form command 的整數索引，以及尚未完整交付的跨 recipe 逐元素來源追蹤與結果投影，仍以 [[0079]] 為目標契約。既有 Run facts capture 與 writeback owner 邊界不變。
 
 Edit 以 model-field paths 原子寫入目前 input。`tab.refresh_sources(aliases=...)` 重新 capture，保留全部 authored input 與 explicit selections，包括 expression 原稿和既有 direct 值。`tab.reset_cfg(aliases=...)` 重新 capture 並重算 defaults。兩者的單次 aliases 都不改全域列或保存為來源覆寫。Run 只接受畫面上目前有效的 Form result，在 focus 或 operation 效果前拒絕非空 aliases。直接 RPC 只轉送一次，不隱藏 refresh 或 retry。Recipe 在建立或重用 tab 後都先 Reset，再設定參數與 Run，只有 Reset 收單次 aliases。Fixed sources、source provenance 與 acceptance 見 [[0065]]。Holder、authentication、domain busy 與硬體 guards 分別檢查，不以 cfg 版本授權。
 

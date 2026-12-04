@@ -38,8 +38,9 @@ from __future__ import annotations
 # Primary analysis presentations include optional adapter-authored summary lines.
 # Captured writeback can edit selected IDs across panes before Apply.
 # Named figure reads bind to a committed analysis operation.
-WIRE_VERSION = 144
+# Holder-gated open and capture methods use the named dialog registry.
+WIRE_VERSION = 145
 
 # Bump for meaningful GUI code changes that need a reload signal.
 # Wire-contract changes bump both versions.
-GUI_VERSION = 177
+GUI_VERSION = 178

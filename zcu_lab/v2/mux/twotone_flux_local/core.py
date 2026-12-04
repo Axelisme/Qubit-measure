@@ -52,7 +52,7 @@ class TwotoneFluxLocalToneCfg(MuxDriveToneCfg):
         FieldMeta(
             label="Frequency",
             unit="MHz",
-            description="Enter this tone's qubit drive RF frequency range in MHz.",
+            description="Fill in this tone's confirmed drive RF endpoints (MHz) if blank, using its qubit transition as the center and finding that frequency first if unknown.",
         ),
     ] = None
     flux_dev: Annotated[

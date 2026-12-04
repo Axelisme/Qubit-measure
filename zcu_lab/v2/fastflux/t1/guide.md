@@ -7,7 +7,9 @@ Each shot is optional Reset → calibrated π pulse → Flux pulse at the scanne
 ## Set up the scan
 
 - Bind qubit and resonator. Check the **π pulse** (x180) and **Readout** calibration. Verify the fast-flux channel and permitted gain. The two scans override the module gain and duration; use a waveform with sweepable duration, such as const or flat_top.
-- **Flux pulse gain** starts at one zero-gain point. Enter a signed DAC range in a.u. to measure gain dependence. **Flux pulse duration** starts at 0.1 µs and ends at five times captured T1; **Relax delay** starts at the same upper limit. Without T1 the limit is 150 µs; invalid stored T1 leaves the derived values blank. Keep durations positive and include the baseline at long times.
+- **Flux pulse gain** starts at one zero-gain point. Enter a signed DAC range in a.u. to measure gain dependence.
+- **Flux pulse duration** starts at 0.1 µs. Stop defaults to five times the calibrated T1. If T1 is missing or invalid, enter Stop yourself. Choose positive durations that reach the long-time baseline.
+- **Relax delay** sets the wait between shots, not the scan endpoint. It defaults to five times T1, or 150 µs if T1 is missing. An invalid stored T1 leaves the wait blank. You can edit either field without changing the other.
 
 For tab setup, refreshing sources and saving, see [`zcu_lab/v2/operator-workflow.md`](../../operator-workflow.md).
 

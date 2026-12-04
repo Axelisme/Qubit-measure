@@ -15,7 +15,9 @@ jupyter:
 
 **Readers:** operator, lab-author. Run a finite FTF acquisition with a shared simulated environment and change DC bias between rounds.
 
-This notebook uses the F1-SQUID-F2 environment with a finite charge-drive pulse, terminal readout and live DC bias changes between software rounds. It does not connect to hardware or save into a result directory. FTF supports static DC bias, charge drive and linearized small-signal flux drive. It does not implement large-amplitude fast-flux pulses.
+This notebook uses the F1-SQUID-F2 environment with a finite charge-drive pulse, terminal readout and live DC bias changes between software rounds. It does not connect to hardware or save into a result directory.
+
+The example does not play fast-flux pulses. See the [FTF flux pulse contract](../lib/zcu_tools/simulators/ftf/environment/README.md#flux-pulses) for line bindings and model limits.
 
 ## Load the environment
 

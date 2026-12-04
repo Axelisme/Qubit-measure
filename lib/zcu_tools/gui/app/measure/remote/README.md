@@ -1,6 +1,6 @@
 # `gui.app.measure.remote`
 
-**Last updated:** 2026-12-04，具名審查圖
+**Last updated:** 2026-12-04，具名視窗與審查圖
 
 **讀者：** framework-dev。量測 GUI 的 RPC 方法、控制權與來源投影契約。
 
@@ -37,7 +37,7 @@ Neither method returns a kind discriminator.
 
 ## Context snapshot
 
-`context.snapshot` 回傳固定 capture 的 target、point、library 與完整 aliases。Library 只投影持久 Specs，不回傳 `provenance`，也不 materialize assets。Entry 視窗在 `open_dialogs` 回報 `entry`，不接受舊視窗值。Target 統一為 `{entry_name, point}`，global 的 point 是 null，不再傳 kind。Source binding 的文件種類使用 `global`、`point` 與 `module_cfg`，不接受舊種類值。133／166 涵蓋 global／point 的作用中三筆 files、EMPTY／GLOBAL／POINT readiness、point.use 的必填 nullable label 與無 kind 回覆，以及 writeback preview／receipt 只報 entry_name、point 的目的地。Entry 與 point 共用 `parameters.yaml`／`library.yaml`／`aliases.yaml`；前次檔名統一對應的版本是 132／165。
+`context.snapshot` 回傳固定 capture 的 target、point、library 與完整 aliases。Library 只投影持久 Specs，不回傳 `provenance`，也不 materialize assets。Target 統一為 `{entry_name, point}`，global 的 point 是 null，不再傳 kind。Source binding 的文件種類使用 `global`、`point` 與 `module_cfg`，不接受舊種類值。133／166 涵蓋 global／point 的作用中三筆 files、EMPTY／GLOBAL／POINT readiness、point.use 的必填 nullable label 與無 kind 回覆，以及 writeback preview／receipt 只報 entry_name、point 的目的地。Entry 與 point 共用 `parameters.yaml`／`library.yaml`／`aliases.yaml`；前次檔名統一對應的版本是 132／165。
 
 省略 path 與 summaries 時，owner 驗證完整 schema，wire encoder 再驗證所有輸出值。`path` 使用 dotted keys 與 canonical 非負 list indices，只由 owner 讀驗所選部分，並優先於 summaries。選整個 component 或 subtree 時，該層的完整投影契約仍適用。未選 sibling 的壞 schema、nonfinite 或 library source fault 不再擋住正常 point leaf。Invalid path 保留第一個不可讀 segment，不先驗其他 sibling。
 
@@ -288,6 +288,21 @@ Unreadable files return `precondition_failed/predictor_file_unavailable`; no ent
 returns `precondition_failed/no_entry`. Source conflicts and numeric
 parameter errors retain their existing predictor reasons in `method_entries`.
 
+## Named dialogs
+
+`view.open_dialog(name)` opens or focuses a named non-modal window and returns
+`{name}` only after the window is visible. The same name reuses the current window
+and restores it if minimized.
+`view.dialog_screenshot(name)` returns `{name, png_b64, bytes}` for an already-visible
+window. It does not open a window, restore a minimized window, move focus, or write a file.
+
+Both commands require the holder. `rpc.catalog` derives their `name` enum from
+[`DialogName`](dialogs.py), also used for the GUI registry and `view.snapshot.open_dialogs`.
+The snapshot includes shown, minimized windows even though they cannot be captured.
+An unknown name returns `invalid_params`. A process with no Qt view, an open
+that does not display its window, or a capture of a closed, hidden or minimized
+window returns `precondition_failed`. No automatic retry. See ADR-0068 and ADR-0070.
+
 ## Shutdown receipt
 
 `app.shutdown` checks idle, unsaved-data policy and view availability before
@@ -301,9 +316,9 @@ unchanged. Qt's deferred close turn avoids reentrancy, not socket delivery races
 
 ## Wire contract
 
-Wire version 144 supports named reads from a committed analysis operation
-and advances `GUI_VERSION` to 177. Version 143 added edits to captured
-writeback selections. MCP imports `WIRE_VERSION` from
+Wire version 145 includes [named dialog commands](#named-dialogs), named reads
+from committed analysis operations, and edits to captured writeback selections.
+It advances `GUI_VERSION` to 178. MCP imports `WIRE_VERSION` from
 [`wire_version.py`](wire_version.py) and rejects a GUI with a different wire version.
 
 - One connection has at most one in-flight RPC.

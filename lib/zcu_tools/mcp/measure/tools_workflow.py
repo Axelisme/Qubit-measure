@@ -1,9 +1,8 @@
 """Handwritten workflow tools using the measure session's live wire policy."""
 
-import base64
 from functools import partial
 
-from zcu_tools.mcp.core.images import validated_png
+from zcu_tools.mcp.core.images import png_rpc_reply
 from zcu_tools.mcp.core.reply import ToolReply
 from zcu_tools.mcp.core.stdio_server import ToolTable
 from zcu_tools.mcp.measure.tool_context import MeasureToolContext
@@ -38,11 +37,7 @@ def _call(
     ctx = ctx.bound()
     reply = ctx.send_gui_rpc(method, arguments)
     if method == "workflow.figure":
-        png = reply.pop("png_b64")
-        if not isinstance(png, str):
-            raise ValueError("Invalid PNG image encoding")
-        image = validated_png(base64.b64decode(png, validate=True))
-        return ToolReply(reply, (image,))
+        return png_rpc_reply(reply)
     result = _operation(ctx, reply)
     if isinstance(reply.get("tab"), dict):
         result["tab"] = _operation(ctx, reply["tab"])
