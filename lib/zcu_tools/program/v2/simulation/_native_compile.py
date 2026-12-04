@@ -2,9 +2,18 @@
 
 from collections.abc import Callable
 
-from qick.asm_v2 import AveragerProgramV2, CloseLoop, Macro, OpenLoop
+from qick.asm_v2 import (
+    AveragerProgramV2,
+    CloseLoop,
+    CondJump,
+    Jump,
+    Label,
+    Macro,
+    OpenLoop,
+)
 
 from ..ir import CompiledStream
+from ..ir.compiled_stream import CONTROL_JUMP, CONTROL_LABEL
 from ..ir.linker import IRLinker
 from ..macro.structure import native_loop_sweeps
 
@@ -24,7 +33,8 @@ class NativeCompileObserver:
     """Collect body, loop and label positions without writing any instructions.
 
     One observer belongs to one native QICK compile. The caller inserts body
-    boundaries, marks loops, compiles normally, then may derive a detached stream.
+    boundaries, marks named control and loops, compiles normally, then may
+    derive a detached stream.
     """
 
     def __init__(self) -> None:
@@ -33,6 +43,35 @@ class NativeCompileObserver:
     def boundary(self, name: str) -> Macro:
         """Return the marker to append immediately at body_start or body_end."""
         return self._marker("TIMING_BOUNDARY", name)
+
+    def mark_body_control(self, prog: AveragerProgramV2, first: int) -> None:
+        """Mark native label/jump macros from index first through the body end.
+
+        Leave raw ASM and expanded loop backedges unmarked. The frontend checks
+        the markers against the actual lowered instructions, not the macro types
+        (ADR-0083).
+        """
+        body: list[Macro] = []
+        for macro in prog.macro_list[first:]:
+            if isinstance(macro, Label):
+                body.append(
+                    self._marker(CONTROL_LABEL, macro.label, {"label": macro.label})
+                )
+            elif isinstance(macro, (Jump, CondJump)):
+                conditional = isinstance(macro, CondJump)
+                body.append(
+                    self._marker(
+                        CONTROL_JUMP,
+                        macro.label,
+                        {
+                            "target": macro.label,
+                            "conditional": conditional,
+                            "test": macro.test if conditional else None,
+                        },
+                    )
+                )
+            body.append(macro)
+        prog.macro_list[first:] = body
 
     def mark_loops(self, prog: AveragerProgramV2) -> None:
         """Insert sidecars around existing native QICK loop macros before lowering."""
@@ -71,8 +110,12 @@ class NativeCompileObserver:
             IRLinker().unlink(prog.prog_list, prog.labels, self._metadata)
         )
 
-    def _marker(self, kind: str, name: str) -> Macro:
-        return _Observation(lambda position: self._record(kind, name, position, {}))
+    def _marker(
+        self, kind: str, name: str, info: dict[str, object] | None = None
+    ) -> Macro:
+        return _Observation(
+            lambda position: self._record(kind, name, position, info or {})
+        )
 
     def _open_loop(self, prog: AveragerProgramV2, macro: OpenLoop) -> Macro:
         def note(position: int) -> None:

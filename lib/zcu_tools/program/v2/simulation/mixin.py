@@ -51,7 +51,7 @@ class SimulationAcquireMixin(AveragerProgramV2):
     _native_observer: NativeCompileObserver | None = None
 
     def make_program(self) -> None:
-        """Run the QICK shell builder and retain native body and loop boundaries."""
+        """Run the QICK shell builder and observe native body, control and loops."""
         if isinstance(self, IRCompileMixin):
             super().make_program()
             return
@@ -61,7 +61,9 @@ class SimulationAcquireMixin(AveragerProgramV2):
 
         def observed_body(cfg) -> None:
             self.append_macro(observer.boundary("body_start"))
+            first = len(self.macro_list)
             body(cfg)
+            observer.mark_body_control(self, first)
             self.append_macro(observer.boundary("body_end"))
 
         # QICK 0.2.436 offers no hooks around its _body call. Observe the

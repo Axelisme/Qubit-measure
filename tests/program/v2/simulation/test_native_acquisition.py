@@ -1,8 +1,13 @@
 """Native QICK acquisition at the compiled request and SoC transport seams."""
 
+from dataclasses import replace
+from math import prod
+
 import numpy as np
 import pytest
-from qick.asm_v2 import AveragerProgramV2, Pulse
+from numpy.typing import NDArray
+from qick.asm_v2 import AveragerProgramV2, Pulse, QickSweep1D
+from zcu_tools.program.v2 import TimelineProgramV2
 from zcu_tools.program.v2.simulation import (
     IntegratedRound,
     SimulationAcquireMixin,
@@ -57,6 +62,171 @@ class ReadoutProgram(AveragerProgramV2):
 
 class SimReadoutProgram(SimulationAcquireMixin, ReadoutProgram):
     """The same QICK sequence, with simulation opt-in only."""
+
+
+class SweepDefinition(AveragerProgramV2):
+    def _initialize(self, cfg):
+        self.add_loop("frequency", 3)
+        self.add_loop("timing", 2)
+        freq = QickSweep1D("frequency", 99.9, 100.2)
+        self.declare_gen(ch=0, nqz=1)
+        self.declare_readout(ch=0, length=self.cycles2us(8, ro_ch=0))
+        self.add_readoutconfig(ch=0, name="adc", freq=freq, gen_ch=0)
+        self.add_pulse(
+            ch=0,
+            name="readout",
+            ro_ch=0,
+            style="const",
+            freq=freq,
+            phase=35,
+            gain=0.25,
+            length=0.125,
+        )
+
+    def _body(self, cfg):
+        self.send_readoutconfig(ch=0, name="adc", t=0)
+        self.pulse(ch=0, name="readout", t=0)
+        self.delay(QickSweep1D("timing", 0.2, 0.35), tag="swept_delay")
+        self.trigger(ros=[0], t=0)
+
+
+class NativeSweep(SimulationAcquireMixin, SweepDefinition):
+    """Use the common sweep definition with native QICK lowering."""
+
+
+class RepoSweep(SweepDefinition, TimelineProgramV2):
+    """Use the same author hooks with the repo IR compiler."""
+
+
+def sweep_traces(request: RoundRequest) -> RoundSignals:
+    acquire = request.acquire
+    (window,) = acquire.readouts
+    signals = np.zeros((prod(acquire.loop_dims), window.reads, window.samples, 2))
+    return RoundSignals((ChannelSignals(window.channel, signals),))
+
+
+@pytest.mark.parametrize("reps_innermost", [False, True])
+def test_native_and_repo_use_the_same_resolved_sweep(reps_innermost):
+    soccfg = load_soccfg()
+    binding = SimulationBinding(
+        lambda: EnvironmentSnapshot("synthetic", "test", ()),
+        sweep_traces,
+        backend_version="test",
+    )
+    soc = SimulationSoc(soccfg, binding, routes=((0, 0),))
+    native = NativeSweep(soccfg, 4, 0.25, reps_innermost=reps_innermost)
+    repo = RepoSweep(soccfg, reps=4, relax_delay=0.25, reps_innermost=reps_innermost)
+    native.acquire_decimated(soc, progress=False, remove_offset=False)
+    request = binding.last_request
+    repo.acquire_decimated(soc, progress=False, remove_offset=False)
+    expected = binding.last_request
+    assert request is not None and expected is not None
+    assert request.point_names == expected.point_names == ("frequency", "timing")
+    assert request.point_dims == expected.point_dims == (3, 2)
+    assert request.reps == expected.reps == 4
+    assert request.avg_level == expected.avg_level == (2 if reps_innermost else 0)
+    layout = (3, 2, 4) if reps_innermost else (4, 3, 2)
+    assert request.loop_dims == expected.loop_dims == layout
+    assert request.time_base == expected.time_base
+    assert request.relax_delay_ticks == expected.relax_delay_ticks
+    frequency = np.asarray(native.get_pulse_param("readout", "freq", as_array=True))
+    delay = np.asarray(native.get_time_param("swept_delay", "t", as_array=True))
+    for i, (f, t) in enumerate(np.ndindex(3, 2)):
+        point = request.materialize_point(i)
+        repo_point = expected.materialize_point(i)
+        assert point.duration_ticks == repo_point.duration_ticks
+        assert point.readouts == repo_point.readouts
+        (event,) = point.events
+        (repo_event,) = repo_point.events
+        assert replace(event, source="") == replace(repo_event, source="")
+        assert event.frequency_mhz == pytest.approx(frequency[f], abs=1e-9)
+        (window,) = point.readouts
+        assert window.frequency_mhz == pytest.approx([frequency[f]], abs=1e-9)
+        assert point.time_base.ns(window.trigger_ticks[0]) == pytest.approx(
+            1000 * delay[t]
+        )
+
+
+class RawReadoutProgram(SimulationAcquireMixin, AveragerProgramV2):
+    def _initialize(self, cfg):
+        self.declare_gen(ch=0, nqz=1)
+        for adc, samples in ((1, 16), (0, 8)):
+            self.declare_readout(ch=adc, length=self.cycles2us(samples, ro_ch=adc))
+            self.add_readoutconfig(ch=adc, name=f"adc{adc}", freq=100, gen_ch=0)
+            self.send_readoutconfig(ch=adc, name=f"adc{adc}", t=0)
+
+    def _body(self, cfg):
+        self.trigger(ros=[1, 0], t=1)
+
+
+def test_native_raw_is_last_completed_round_and_threshold_uses_fresh_shots():
+    offsets = iter((-3, 1, 2, -1))
+    draws: list[int] = []
+    normalized_shots = np.array([[3, -2], [4, -1], [5, 1], [6, 2]])
+
+    def shots(adc: int, samples: int, offset: int) -> NDArray[np.int64]:
+        iq = np.asarray(normalized_shots + [10 * adc, 2 * adc + offset], dtype=np.int64)
+        return (iq * samples)[:, None, :]
+
+    def execute(request: RoundRequest) -> IntegratedRound:
+        acquire = request.acquire
+        offset = next(offsets)
+        raw = {w.channel: shots(w.channel, w.samples, offset) for w in acquire.readouts}
+
+        class Shots:
+            def materialize(self, reps, avg_level):
+                draws.append(offset)
+                return raw
+
+        return IntegratedRound(
+            RoundStatistics(
+                np.array([acquire.reps]),
+                tuple(
+                    ChannelStatistics(
+                        adc,
+                        raw[adc].sum(axis=0, dtype=float),
+                        raw[adc].mean(axis=0)[:, None, :],
+                        np.zeros((2, 2)),
+                    )
+                    for adc in (0, 1)
+                ),
+                SamplingIdentity(
+                    acquire.root_seed, (acquire.sequence, request.index, 1)
+                ),
+            ),
+            Shots(),
+        )
+
+    soccfg = load_soccfg(n_readouts=2)
+    binding = SimulationBinding(
+        lambda: EnvironmentSnapshot("synthetic", "test", ()),
+        execute,
+        backend_version="test",
+    )
+    soc = SimulationSoc(soccfg, binding, routes=((0, 0), (0, 1)))
+    prog = RawReadoutProgram(soccfg, 4, 0.25)
+    options = dict(rounds=2, progress=False, remove_offset=False)
+    np.testing.assert_array_equal(
+        prog.acquire(soc, **options), [[[14.5, 1]], [[4.5, -1]]]
+    )
+    assert draws == []
+
+    def check_raw(last_offset: int) -> None:
+        raw = prog.get_raw()
+        assert raw is not None
+        for sums, (adc, samples) in zip(raw, ((1, 16), (0, 8)), strict=True):
+            assert sums.dtype == np.int64
+            assert sums.shape == (4, 1, 2)
+            np.testing.assert_array_equal(sums, shots(adc, samples, last_offset))
+
+    check_raw(1)
+    check_raw(1)
+    assert draws == [1]
+
+    classified = prog.acquire(soc, threshold=0.5, angle=np.pi / 2, **options)
+    np.testing.assert_array_equal(classified, [[[0.75, 0]], [[0.5, 0]]])
+    check_raw(-1)
+    assert draws == [1, 2, -1]
 
 
 class UnusedRawShots:

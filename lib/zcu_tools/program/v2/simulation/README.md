@@ -1,6 +1,6 @@
 # Explicit acquisition environments
 
-**Last updated:** 2026-12-04, native QICK acquisition and standalone environments
+**Last updated:** 2026-12-04, native QICK sweeps, raw shots and forward jumps
 
 **讀者：** framework-dev。模擬 acquisition 的 request、round 與 raw source 契約。
 
@@ -22,6 +22,11 @@ Pass the environment's paired `soccfg` to the constructor and its `soc` to acqui
 A `SimulationSoc` admits one synchronous call, builds one `AcquireRequest`, and
 supplies numeric round data to the acquisition pipeline. An ordinary SoC uses
 QICK's original transport. Stepped simulation is not supported.
+
+Native simulation uses QICK's resolved uniform sweeps and acquisition layout,
+including reps. After `acquire`, `get_raw()` returns the last completed software
+round in ADC declaration order. Each array contains unnormalized integer I/Q
+sums with the axes `(*loop_dims, reads, 2)`, including individual reps.
 
 `with binding.acquire() as sequence:` admits one call and yields its zero-based
 integer sequence. Reentry or concurrent entry raises before consuming a sequence.
@@ -130,7 +135,9 @@ Hardware acquisition does not call the binding or this clock.
 `simulation.compiled.build_compiled_request(prog, mode, binding, sequence, routes=soc.routes)`
 reads a `CompiledStream` and returns detached numeric slots without calling a backend.
 The framework supplies its pre-optimization IR snapshot. Native QICK supplies
-resolved instructions and labels with zero-word body and loop annotations.
+resolved instructions and labels with zero-word annotations for the body, loops
+and named control. Native `label()`, `jump()` and `cond_jump()` in `_body` use the
+same forward jump checks as the framework. Raw ASM does not supply those markers.
 QICK builds the sequence once; observation does not change the emitted ASM or binary.
 The builder predecodes the stream once and evaluates scan points as independent
 array lanes. `LOOP_START` provides resolved register/wave start and step words.
