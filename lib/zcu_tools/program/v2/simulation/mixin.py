@@ -35,6 +35,21 @@ from .soc import SimulationSoc
 _acquire_signature: tuple[Callable[..., object], Signature] | None = None
 
 
+def _integrated_signature() -> Signature:
+    global _acquire_signature
+    acquire = AcquireMixin.acquire
+    cached = _acquire_signature
+    if cached is None or cached[0] is not acquire:
+        cached = (acquire, signature(acquire))
+        _acquire_signature = cached
+    return cached[1]
+
+
+def _reject_stepping(options: dict[str, object]) -> None:
+    if options.get("step_rounds"):
+        raise ValueError("simulation does not support step_rounds=True")
+
+
 class SimulationAcquireMixin(AveragerProgramV2):
     """Add simulation to a QICK 0.2.436 AveragerProgramV2.
 
@@ -100,20 +115,18 @@ class SimulationAcquireMixin(AveragerProgramV2):
     def _acquire_entry(
         self, soc: SimulationSoc, *args, **kwargs
     ) -> list[NDArray[np.float64]] | None:
-        # Bind against QICK so its positional API and invalid-argument errors
-        # remain intact; processing modifiers have already populated extra_args.
-        global _acquire_signature
-        acquire = AcquireMixin.acquire
-        cached = _acquire_signature
-        if cached is None or cached[0] is not acquire:
-            cached = (acquire, signature(acquire))
-            _acquire_signature = cached
-        bound = cached[1].bind(self, soc, *args, **kwargs)
-        if bound.arguments.get("step_rounds"):
-            raise ValueError("simulation does not support step_rounds=True")
-        options = dict(bound.arguments)
+        options = self._integrated_options(soc, *args, **kwargs)
+        with self._simulation_call(soc, "integrated", kwargs):
+            return self._acquire_integrated(soc, **options)
+
+    def _integrated_options(
+        self, soc: SimulationSoc, *args, **kwargs
+    ) -> dict[str, object]:
+        # QICK owns the native positional API and invalid-argument checks.
+        options = _integrated_signature().bind(self, soc, *args, **kwargs).arguments
+        _reject_stepping(options)
         del options["self"], options["soc"]
-        return self._acquire_integrated(soc, **options)
+        return options
 
     def _acquire_integrated(
         self, soc: SimulationSoc, **options
@@ -347,14 +360,16 @@ class SimulationAcquireMixin(AveragerProgramV2):
         QICK threshold/angle projects normalized shots into excited fraction I
         and zero Q. True step_rounds prepares hardware and returns None;
         SimulationSoc rejects stepped calls with ValueError. Native argument,
-        transport and backend errors propagate. The framework's acquisition
-        mixin additionally handles shot processing, hooks and early Stop.
+        transport and backend errors propagate. Compact simulation statistics
+        are averaged without calling private QICK processing overrides such as
+        _process_accumulated or _average_buf. Threshold projection still uses
+        raw shots, as do the framework mask and reducer paths. The framework's
+        acquisition mixin also handles round hooks and early Stop.
         """
         if not isinstance(soc, SimulationSoc):
             self._simulation_raw = None
             return super().acquire(soc, *args, **kwargs)
-        with self._simulation_call(soc, "integrated", kwargs):
-            return self._acquire_entry(soc, *args, **kwargs)
+        return self._acquire_entry(soc, *args, **kwargs)
 
     @overload
     def acquire_decimated(
@@ -388,7 +403,10 @@ class SimulationAcquireMixin(AveragerProgramV2):
 
         True prepares hardware and returns None; SimulationSoc rejects stepped
         calls with ValueError. The result averages matching traces over the
-        requested rounds. Native argument, transport and backend errors propagate.
+        requested rounds. A backend Cancelled propagates to native callers.
+        The framework returns the average of completed traces instead, or raises
+        StoppedPartialAcquireError if no round completed. Other argument,
+        transport and backend errors propagate.
         """
         if not isinstance(soc, SimulationSoc):
             self._simulation_raw = None
@@ -397,8 +415,8 @@ class SimulationAcquireMixin(AveragerProgramV2):
             bound = signature(AcquireMixin.acquire_decimated).bind_partial(
                 self, soc, *args
             )
-            if bound.arguments.get("step_rounds"):
-                raise ValueError("simulation does not support step_rounds=True")
+            _reject_stepping(bound.arguments)
+        _reject_stepping(kwargs)
         with self._simulation_call(soc, "decimated", kwargs):
             self._simulation_raw = None
             return super().acquire_decimated(soc, *args, **kwargs)
@@ -412,8 +430,6 @@ class SimulationAcquireMixin(AveragerProgramV2):
     ) -> Generator[None]:
         from .compiled import build_compiled_request
 
-        if kwargs.get("step_rounds", False):
-            raise ValueError("simulation does not support step_rounds=True")
         if self._simulation_active:
             raise RuntimeError("simulation acquisition is already active (reentry)")
         with soc.binding.acquire() as sequence:
@@ -436,16 +452,31 @@ class FrameworkSimulationAcquireMixin(SimulationAcquireMixin, ImproveAcquireMixi
     def _acquire_entry(
         self, soc: SimulationSoc, *args, **kwargs
     ) -> list[NDArray[np.float64]] | None:
-        # The common gateway has admitted the acquire. Let the framework set
-        # its round and shot options before starting the same integrated loop.
-        return super(SimulationAcquireMixin, self).acquire(soc, *args, **kwargs)
+        _reject_stepping(kwargs)
+        if args:
+            self._check_positional_stepping(soc, args)
+        with self._simulation_call(soc, "integrated", kwargs):
+            # Let the framework's modifiers populate extra_args before QICK binding.
+            return super(SimulationAcquireMixin, self).acquire(soc, *args, **kwargs)
+
+    def _check_positional_stepping(
+        self, soc: SimulationSoc, args: tuple[object, ...]
+    ) -> None:
+        # The framework adds its own options. Preflight only stepping; other
+        # positional binding errors still belong to the configured acquire.
+        try:
+            bound = _integrated_signature().bind_partial(self, soc, *args)
+        except TypeError:
+            return
+        _reject_stepping(bound.arguments)
 
     def _acquire_configured(
         self, soc, *args, **kwargs
     ) -> list[NDArray[np.float64]] | None:
         if not isinstance(soc, SimulationSoc):
             return super()._acquire_configured(soc, *args, **kwargs)
-        return super()._acquire_entry(soc, *args, **kwargs)
+        options = self._integrated_options(soc, *args, **kwargs)
+        return self._acquire_integrated(soc, **options)
 
     def _requires_raw(self) -> bool:
         return (

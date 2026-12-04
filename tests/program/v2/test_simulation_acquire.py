@@ -598,6 +598,31 @@ def test_step_rounds_rejected_before_consuming_sequence(mode, options):
     assert env.soc.binding.last_request.sequence == 0
 
 
+@pytest.mark.parametrize(
+    ("mode", "positional"),
+    [
+        ("acquire", (1, True, "internal", None, None, False, False, True)),
+        ("acquire_decimated", (1, True, "internal", False, False, True)),
+    ],
+)
+def test_framework_positional_stepping_preserves_prior_rounds(mode, positional):
+    env = environment(seed=11)
+    prog = program(env)
+    acquire = getattr(prog, mode)
+    acquire(env.soc, progress=False)
+    (previous,) = env.soc.binding.rounds
+    rounds = prog.get_rounds()
+
+    with pytest.raises(ValueError, match="step_rounds=True"):
+        acquire(env.soc, *positional)
+
+    assert len(env.soc.binding.rounds) == 1 and env.soc.binding.rounds[0] is previous
+    np.testing.assert_array_equal(prog.get_rounds(), rounds)
+    acquire(env.soc, progress=False)
+    (current,) = env.soc.binding.rounds
+    assert current.acquire.sequence == previous.acquire.sequence + 1
+
+
 def test_reentry_does_not_corrupt_original_rounds_and_stop_consumes_sequence():
     env = environment(seed=21)
     prog = program(

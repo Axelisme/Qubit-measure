@@ -43,8 +43,12 @@ ready interface before starting if startup time should be excluded.
 sums template durations and relaxation as Python integers, multiplies by reps,
 and converts the total to seconds once via `TimeBase.seconds`. Aggregate totals
 may exceed int64 and the per-request ns bound without rejecting a long acquisition.
-Timeline durations include readout, pre/post delays and pending ADC activity;
-structural templates cover every scan point once. The binding subtracts snapshot
+Timeline durations include readout, pre/post delays and pending ADC activity.
+For native QICK, the executed shot tail sets a lower bound on each point's total
+because QICK may schedule against a pulse that a jump skips. The total also
+covers the physical outputs and body plus one quantized relaxation interval.
+If QICK emits no tail delay, there is no separate native relaxation interval.
+Structural templates cover every scan point once. The binding subtracts snapshot
 and execution wall time, then sleeps only for a positive remainder. Startup
 preparation, program construction, raw materialization and round hooks are
 outside this budget. Failures during snapshot capture or execution do not wait.
@@ -171,7 +175,8 @@ raises `ValueError` with the ADC channel and trigger time. The raw word does not
 identify a physical DDS image. Use a named ADC config for that window. No pulse
 carrier is needed for frequency decoding; the route checks still apply.
 Static-config ADCs retain the full frequency from the shared QICK
-`calc_ro_freq` adapter.
+`calc_ro_freq` adapter. An omitted or undeclared matched generator contributes
+zero mixer offset; the explicit wiring still determines the route.
 Wave writes dispatch by `(port, tmux_ch)` across the program's declared generators
 and tProc-controlled readouts. For a port with tmux selectors, conf bits 8–15
 select the registered user with `(conf >> 8) & 0xFF`. Active lanes must select the same user;
@@ -570,8 +575,8 @@ It models no pulse response. The root seed is supplied or generated once.
 Integrated totals use PCG64 with
 `SeedSequence([root_seed, acquire_sequence, round_index, 0])`; deferred raw uses
 stream suffix 1. Decimated draws retain the three-component seed sequence.
-NumPy, backend and derivation versions are retained. Calls, including failed or stopped calls, consume distinct
-sequences. Deferred getters reuse the retained round's sampling identity.
+NumPy, backend and derivation versions are retained. Admitted calls, including
+failed or stopped calls, consume distinct sequences. Deferred getters reuse the retained round's sampling identity.
 Recreating an environment with the same seed and call sequence reproduces results
 within the recorded library versions.
 
@@ -598,8 +603,10 @@ interrupted round and raises `StoppedPartialAcquireError` at finalization if no
 round completed. A Stop observed after publication does not roll back transport.
 Successfully processed rounds still count, and no new round starts. Non-cancellation
 raw errors and processor or hook errors still propagate. Decimated acquisition
-retains the trace when Stop interrupts only pacing. Warmup and hardware acquisition
-are unchanged.
+retains the trace when Stop interrupts only pacing. A backend `Cancelled` in
+native decimated acquisition propagates to the caller. Framework decimated
+acquisition averages the completed traces, or raises `StoppedPartialAcquireError`
+if no round completed. Warmup and hardware acquisition are unchanged.
 
 The simulation binding keeps its identifier, backend/RNG versions and round
 requests for diagnostics. Run provenance does not read the binding. Seeds,

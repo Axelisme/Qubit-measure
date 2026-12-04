@@ -12,6 +12,7 @@ from zcu_tools.program.v2.simulation import (
     IntegratedRound,
     SimulationAcquireMixin,
     SimulationBinding,
+    SimulationCallbacks,
     SimulationSoc,
 )
 from zcu_tools.simulate.boundary import (
@@ -308,21 +309,73 @@ def test_native_acquire_uses_compiled_timing_and_delivers_round_data(mode):
     assert prog.body_calls == 1
 
 
-def test_native_decimated_rejects_positional_stepping():
+@pytest.mark.parametrize(
+    ("mode", "positional"),
+    [
+        ("acquire", (1, True, "internal", None, None, False, False, True)),
+        ("acquire_decimated", (1, True, "internal", False, False, True)),
+    ],
+)
+def test_native_stepping_is_rejected_without_admitting_an_acquire(mode, positional):
     soccfg = load_soccfg()
+    begins = []
+    binding = SimulationBinding(
+        lambda: EnvironmentSnapshot("synthetic", "test", ()),
+        synthetic_round,
+        backend_version="test",
+        callbacks=SimulationCallbacks(on_begin=lambda: begins.append("begin")),
+    )
+    soc = SimulationSoc(soccfg, binding, routes=((0, 0),))
+    prog = SimReadoutProgram(soccfg, 1, 0.25, cfg={"freq": 100.0})
+    acquire = getattr(prog, mode)
+    acquire(soc, progress=False, remove_offset=False)
+    rounds = prog.get_rounds()
+    (previous,) = binding.rounds
+
+    with pytest.raises(ValueError, match="step_rounds=True"):
+        acquire(soc, *positional)
+    with pytest.raises(ValueError, match="step_rounds=True"):
+        acquire(soc, progress=False, step_rounds=True)
+
+    assert begins == ["begin"]
+    assert len(binding.rounds) == 1 and binding.rounds[0] is previous
+    np.testing.assert_array_equal(prog.get_rounds(), rounds)
+    acquire(soc, progress=False, remove_offset=False)
+    (current,) = binding.rounds
+    assert current.acquire.sequence == previous.acquire.sequence + 1
+
+
+class StaticReadoutProgram(SimulationAcquireMixin, AveragerProgramV2):
+    def _initialize(self, cfg):
+        self.declare_readout(ch=0, length=self.cycles2us(8, ro_ch=0), freq=101.23)
+
+    def _body(self, cfg):
+        self.trigger(ros=[0], t=1)
+
+
+def test_native_static_readout_uses_explicit_wiring_without_declared_generator():
+    soccfg = load_soccfg()
+    soccfg["readouts"][0].pop("tproc_ctrl")
     binding = SimulationBinding(
         lambda: EnvironmentSnapshot("synthetic", "test", ()),
         synthetic_round,
         backend_version="test",
     )
     soc = SimulationSoc(soccfg, binding, routes=((0, 0),))
-    prog = SimReadoutProgram(soccfg, 1, 0.25, cfg={"freq": 100.0})
-    positional = (1, True, "internal", False, False, True)
+    prog = StaticReadoutProgram(soccfg, 1, 0.25)
+    board = RecordingSoc(soccfg.get_cfg())
+    prog.config_readouts(board)
+    (config,) = board.readout_configs
 
-    with pytest.raises(ValueError, match="step_rounds=True"):
-        prog.acquire_decimated(soc, *positional)
+    traces = prog.acquire_decimated(soc, progress=False, remove_offset=False)
 
-    assert not binding.rounds
+    np.testing.assert_array_equal(traces, [np.arange(8)[:, None] + [2.0, -3.0]])
+    request = binding.last_request
+    assert request is not None
+    (window,) = request.materialize_point(0).readouts
+    assert window.gen_ch == 0
+    assert window.frequency_mhz == (config["f_rounded"],)
+    assert window.phase_deg == (0.0,)
 
 
 class RecordingSoc(AcquisitionSoc):
@@ -331,6 +384,10 @@ class RecordingSoc(AcquisitionSoc):
     def __init__(self, cfg):
         super().__init__(cfg)
         self.calls: list[tuple[str, tuple[object, ...], dict[str, object]]] = []
+        self.readout_configs: list[dict[str, float]] = []
+
+    def configure_readout(self, ch, config):
+        self.readout_configs.append(config.copy())
 
     def start_readout(self, *args, **kwargs):
         self.calls.append(("start_readout", args, kwargs))

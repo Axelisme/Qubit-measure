@@ -8,7 +8,9 @@ from qick.asm_v2 import AveragerProgramV2
 from zcu_tools.program.v2.simulation import (
     SimulationAcquireMixin,
     SimulationBinding,
+    SimulationClock,
     SimulationSoc,
+    SimulationTiming,
 )
 from zcu_tools.simulate.boundary import (
     ChannelSignals,
@@ -51,6 +53,14 @@ class ForwardProgram(AveragerProgramV2):
 
 class SimForwardProgram(SimulationAcquireMixin, ForwardProgram):
     """Use native QICK control without rewriting the body."""
+
+
+class LateSkippedPulseProgram(SimForwardProgram):
+    def _body(self, cfg):
+        self.jump("read")
+        self.pulse(ch=0, name="drive", t=9)
+        self.label("read")
+        self.trigger(ros=[0], t=1)
 
 
 class BareJumpProgram(SimForwardProgram):
@@ -111,6 +121,67 @@ def test_native_forward_jumps_select_pulses_and_adc_timing(pmem_size):
         (readout,) = point.readouts
         assert (readout.channel, readout.samples) == (0, 8)
         assert point.time_base.ns(readout.trigger_ticks[0]) == pytest.approx(adc_ns)
+
+
+@pytest.mark.parametrize("final_delay", [0, 0.253])
+def test_native_round_keeps_compiled_tail_for_skipped_late_pulse(final_delay):
+    soccfg = load_soccfg()
+    clock = SimulationClock(monotonic=lambda: 0.0)
+    binding = SimulationBinding(
+        lambda: EnvironmentSnapshot("synthetic", "test", ()),
+        zeros,
+        backend_version="test",
+        timing=SimulationTiming(clock=clock),
+    )
+    soc = SimulationSoc(soccfg, binding, routes=((0, 0),))
+    prog = LateSkippedPulseProgram(soccfg, 2, final_delay, initial_delay=0)
+    # No body delay executes. QICK quantizes the final reference advance from
+    # the schedule including the skipped pulse.
+    tail = [
+        int(str(inst["LIT"])[1:])
+        for inst in prog.prog_list
+        if inst["CMD"] == "TIME" and inst["C_OP"] == "inc_ref"
+    ][-1]
+
+    prog.acquire_decimated(soc, progress=False, remove_offset=False)
+
+    request = binding.last_request
+    assert request is not None
+    expected_ticks = tail * request.time_base.period_ticks(prog.tproccfg["f_time"])
+    for index in range(prod(request.point_dims)):
+        point = request.materialize_point(index)
+        assert not point.events
+        assert point.duration_ticks + request.relax_delay_ticks == expected_ticks
+    round_ticks = expected_ticks * prod(request.loop_dims)
+    assert clock.now() == pytest.approx(request.time_base.seconds(round_ticks))
+
+
+class EmptyShotProgram(SimulationAcquireMixin, AveragerProgramV2):
+    def _initialize(self, cfg):
+        pass
+
+    def _body(self, cfg):
+        pass
+
+
+def test_native_compiled_tail_without_outputs_does_not_add_relaxation():
+    soccfg = load_soccfg(n_gens=0, n_readouts=0)
+    binding = SimulationBinding(
+        lambda: EnvironmentSnapshot("synthetic", "test", ()),
+        lambda _: RoundSignals(()),
+        backend_version="test",
+    )
+    soc = SimulationSoc(soccfg, binding, routes=())
+    prog = EmptyShotProgram(soccfg, 2, 0.253, initial_delay=0)
+    assert not any(
+        inst["CMD"] == "TIME" and inst["C_OP"] == "inc_ref" for inst in prog.prog_list
+    )
+
+    prog.acquire_decimated(soc, progress=False)
+
+    request = binding.last_request
+    assert request is not None
+    assert request.materialize_point(0).duration_ticks + request.relax_delay_ticks == 0
 
 
 @pytest.mark.parametrize(

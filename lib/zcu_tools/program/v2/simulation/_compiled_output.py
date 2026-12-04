@@ -475,13 +475,7 @@ class Outputs:
             read = self.reads[ch][index]
             read.start[self.points[active]] = start[active]
             if cfg.get("tproc_ctrl") is None:
-                gen = self.prog.ro_chs[ch]["gen_ch"]
-                mixer = float(
-                    self.prog.gen_chs[gen].get("mixer_freq", {}).get("rounded", 0)
-                )
-                frequency, phase = static_readout_parameters(
-                    self.prog, ch, mixer_mhz=mixer
-                )
+                frequency, phase = static_readout_parameters(self.prog, ch)
                 read.frequency[self.points[active]] = frequency
                 read.phase[self.points[active]] = phase
             self.read_count[ch] += active
@@ -507,6 +501,14 @@ class Outputs:
         end = self._ticks(machine.ref - self.origin, self.prog.tproccfg["f_time"])
         self._put(self.duration, np.maximum(self.current_end, end), machine)
         self.visited[self.points] = True
+
+    def include_shot_tail(self, machine: Machine, relax_ticks: int) -> None:
+        """Keep the compiled native shot end as a lower bound on total duration."""
+        tail_end = self._ticks(machine.ref - self.origin, self.prog.tproccfg["f_time"])
+        # Native delay_auto already includes relaxation. ADR-0084 adds the
+        # separate relax field once, so retain only the rest in point duration.
+        duration = np.maximum(self.duration[self.points], tail_end - relax_ticks)
+        self._put(self.duration, duration, machine)
 
     def _resolve_configs(self, machine: Machine) -> None:
         for ch, reads in self.reads.items():

@@ -581,7 +581,7 @@ def _build_lanes(
     loops: dict[str, NativeLoop],
     branches: tuple[StructuredBranch, ...],
     outputs: Outputs,
-) -> None:
+) -> int:
     boundaries = [
         i
         for i, r in enumerate(records)
@@ -626,16 +626,35 @@ def _build_lanes(
     outputs.begin(machine, np.arange(outputs.size, dtype=np.int64))
     _run_body(records, loops, branches, machine, outputs, (start + 1, end))
     outputs.finish(machine)
-    _finish_shell(records, loops, machine, outputs, end)
+    has_tail_delay = _run_shot_tail(records, loops, machine, outputs, end)
+    relax_ticks = _relax_ticks(prog, outputs.time_base, has_tail_delay=has_tail_delay)
+    if not isinstance(prog, MyProgramV2):
+        outputs.include_shot_tail(machine, relax_ticks)
+    outputs.validate_fifo(machine)
+    _validate_epilogue(records, loops, machine, outputs)
+    return relax_ticks
 
 
-def _finish_shell(
+def _relax_ticks(
+    prog: AveragerProgramV2, time_base: TimeBase, *, has_tail_delay: bool
+) -> int:
+    if isinstance(prog, MyProgramV2):
+        delay = prog.relax_delay
+    else:
+        delay = prog.final_delay if has_tail_delay else None
+    return int(prog.us2cycles(0 if delay is None else delay)) * time_base.period_ticks(
+        prog.tproccfg["f_time"]
+    )
+
+
+def _run_shot_tail(
     records: tuple[DecodedInstruction, ...],
     loops: dict[str, NativeLoop],
     machine: Machine,
     outputs: Outputs,
     end: int,
-) -> None:
+) -> bool:
+    """Execute the per-shot shell and report whether it advances the reference."""
     # Shot timing and progress counter are outside the user body. Native closing
     # shells are validated, not iterated; reps never enter the execution path.
     tail_end = min(
@@ -647,8 +666,9 @@ def _finish_shell(
         if loop.native
         for address in _loop_info(records, loop)["tables"]
     }
-    timing = _timing_writes(records[end + 1 : tail_end])
-    for record in records[end + 1 : tail_end]:
+    tail = records[end + 1 : tail_end]
+    timing = _timing_writes(tail)
+    for record in tail:
         inst = record.instruction
         if table_addresses and isinstance(
             inst, (RegWriteInst, DmemReadInst, WmemWriteInst)
@@ -660,7 +680,18 @@ def _finish_shell(
             ) or inst.dst.canonical_name not in timing | {"s12", "s15"}:
                 continue
         _located_execute(record, machine, outputs)
-    outputs.validate_fifo(machine)
+    return any(
+        isinstance(r.instruction, TimeInst) and r.instruction.c_op == "inc_ref"
+        for r in tail
+    )
+
+
+def _validate_epilogue(
+    records: tuple[DecodedInstruction, ...],
+    loops: dict[str, NativeLoop],
+    machine: Machine,
+    outputs: Outputs,
+) -> None:
     terminal = next(r for r in reversed(records) if isinstance(r.instruction, BaseInst))
     for record in records[max(loop.end for loop in loops.values()) + 1 :]:
         inst = record.instruction
@@ -743,7 +774,7 @@ def build_compiled_request(
     clocks.extend(float(prog.soccfg["readouts"][ch]["f_output"]) for ch in prog.ro_chs)
     time_base = TimeBase.from_clocks(clocks)
     outputs = Outputs(prog, prod(dims), routes, binding.envelope_pool, time_base)
-    _build_lanes(prog, records, loops, branches, outputs)
+    relax_ticks = _build_lanes(prog, records, loops, branches, outputs)
     template = outputs.template()
     windows = tuple(
         s.window_at(0, gen_ch=int(s.generator_channels[0, -1]))
@@ -751,9 +782,6 @@ def build_compiled_request(
     )
     if prog.loop_dims is None or prog.avg_level is None:
         raise ValueError("compiled acquisition layout is missing")
-    relax_delay = (
-        prog.relax_delay if isinstance(prog, MyProgramV2) else prog.final_delay
-    )
     return AcquireRequest(
         mode,
         tuple(prog.loop_dims),
@@ -766,7 +794,6 @@ def build_compiled_request(
         names,
         prog.loop_dict["reps"],
         (template,),
-        int(prog.us2cycles(0 if relax_delay is None else relax_delay))
-        * time_base.period_ticks(prog.tproccfg["f_time"]),
+        relax_ticks,
         time_base=time_base,
     )

@@ -7,13 +7,17 @@ from qick.asm_v2 import (
     CloseLoop,
     CondJump,
     Jump,
-    Label,
     Macro,
     OpenLoop,
+)
+from qick.asm_v2 import (
+    Label as QickLabel,
 )
 
 from ..ir import CompiledStream
 from ..ir.compiled_stream import CONTROL_JUMP, CONTROL_LABEL
+from ..ir.instructions import LabelInst, MetaInst
+from ..ir.labels import Label
 from ..ir.linker import IRLinker
 from ..macro.structure import native_loop_sweeps
 
@@ -53,7 +57,7 @@ class NativeCompileObserver:
         """
         body: list[Macro] = []
         for macro in prog.macro_list[first:]:
-            if isinstance(macro, Label):
+            if isinstance(macro, QickLabel):
                 body.append(
                     self._marker(CONTROL_LABEL, macro.label, {"label": macro.label})
                 )
@@ -102,7 +106,7 @@ class NativeCompileObserver:
 
     def label(self, name: str, position: int) -> None:
         """Retain the position and insertion order of one compiled label."""
-        self._metadata.append(dict(kind="label", name=name, p_addr=position))
+        self._append_marker(LabelInst(Label(name)), position)
 
     def stream(self, prog: AveragerProgramV2) -> CompiledStream:
         """Detach QICK's resolved instructions and labels with the observed markers."""
@@ -138,6 +142,9 @@ class NativeCompileObserver:
     def _record(
         self, kind: str, name: str, position: int, info: dict[str, object]
     ) -> None:
-        self._metadata.append(
-            dict(kind="meta", type=kind, name=name, info=info, p_addr=position)
-        )
+        self._append_marker(MetaInst(type=kind, name=name, info=info), position)
+
+    def _append_marker(self, marker: LabelInst | MetaInst, position: int) -> None:
+        row = marker.to_dict()
+        row["p_addr"] = position
+        self._metadata.append(row)

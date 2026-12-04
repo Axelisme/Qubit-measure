@@ -1,19 +1,15 @@
-"""Bind injected numeric sources to an already assembled environment's transport."""
+"""Bind non-evolving Engines while keeping builder-owned environment lifetimes."""
 
-from contextlib import ExitStack
-from dataclasses import replace
+from contextlib import ExitStack, contextmanager
+from types import ModuleType
 
 import pytest
-from zcu_tools.program.v2.simulation import SimulationBinding, SimulationCallbacks
 from zcu_tools.simulators.environment import SimulationEnvironment
 from zcu_tools.simulators.ftf.config import FTFSettings
-from zcu_tools.simulators.ftf.environment import FTFSource, ftf
-from zcu_tools.simulators.single_fluxonium.environment.runtime import (
-    SingleFluxoniumRuntimeOptions,
-    SingleFluxoniumSource,
-    single_fluxonium,
-)
-from zcu_tools.simulators.telemetry import RoutingTelemetry
+from zcu_tools.simulators.ftf.environment import runtime as ftf_runtime
+from zcu_tools.simulators.single_fluxonium.config import SingleFluxoniumSettings
+from zcu_tools.simulators.single_fluxonium.environment import runtime as single_runtime
+from zcu_tools.simulators.telemetry import TelemetrySettings
 
 from tests.simulators._engine import EngineDouble
 
@@ -44,65 +40,42 @@ def own_environment(
     return env
 
 
-def bind_source(
-    env: SimulationEnvironment,
-    source: SingleFluxoniumSource | FTFSource,
-    seed: int | None,
-) -> SimulationEnvironment:
-    """Keep builder-owned devices/routes and replace only the numeric callbacks.
-
-    The original backend has not acquired. Close it before installing the source
-    with its injected Engine. The returned environment owns the new source.
-    """
-    env.close()
-    binding = SimulationBinding(
-        source.snapshot,
-        source.execute,
-        backend_version="environment-test",
-        seed=seed,
-        callbacks=SimulationCallbacks(
-            on_begin=lambda: source.begin_acquire(seed=binding.root_seed),
-            on_end=source.finish_acquire if isinstance(source, FTFSource) else None,
-        ),
-    )
-    env.soc.binding = binding
-    return replace(env, _release_backend=source.close)
+def close_environment(env: SimulationEnvironment) -> None:
+    """Close the acquired backend before releasing its fixture drivers."""
+    try:
+        env.close()
+    finally:
+        env.devices.close_all_devices()
 
 
-def single_environment(configuration, *, soccfg, engine=None, **kwargs):
-    """Use the public source injection seam without changing builder wiring."""
-    env = single_fluxonium(configuration, soccfg=soccfg, **kwargs)
-    source = SingleFluxoniumSource(
-        configuration,
-        env.devices,
-        runtime=SingleFluxoniumRuntimeOptions(
-            engine=EngineDouble(families=kwargs.get("families"))
-            if engine is None
-            else engine,
-            history=kwargs.get("history"),
-        ),
-    )
-    return bind_source(env, source, configuration.numerics.seed)
+@contextmanager
+def _use_engine(runtime: ModuleType, engine: EngineDouble | None):
+    # Sources accept an Engine, but the builder owns its source and exposes no
+    # Engine argument. Replace only the numeric collaborator during construction.
+    def create(*args, **kwargs):
+        return EngineDouble(*args, **kwargs) if engine is None else engine
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(runtime, "Engine", create)
+        yield
 
 
-def ftf_environment(
-    configuration: FTFSettings,
-    *,
-    soccfg,
-    engine=None,
-    telemetry: RoutingTelemetry | None = None,
-    **kwargs,
+def single_environment(
+    configuration: SingleFluxoniumSettings, *, soccfg, engine=None, **kwargs
 ):
-    """Bind an FTFSource with a non-evolving collaborator to existing routes."""
-    env = ftf(configuration, soccfg=soccfg, **kwargs)
-    source = FTFSource(
-        configuration,
-        env.devices,
-        soccfg=soccfg,
-        telemetry=telemetry,
-        engine=EngineDouble(families=kwargs.get("families"))
-        if engine is None
-        else engine,
-        history=kwargs.get("history"),
+    """Use the real builder with a non-evolving Engine and no diagnostic writes."""
+    numerics = configuration.numerics.model_copy(
+        update={"telemetry": TelemetrySettings(enabled=False)}
     )
-    return bind_source(env, source, configuration.numerics.seed)
+    with _use_engine(single_runtime, engine):
+        return single_runtime.single_fluxonium(
+            configuration.model_copy(update={"numerics": numerics}),
+            soccfg=soccfg,
+            **kwargs,
+        )
+
+
+def ftf_environment(configuration: FTFSettings, *, soccfg, engine=None, **kwargs):
+    """Keep the real builder and bind its source to a non-evolving Engine."""
+    with _use_engine(ftf_runtime, engine):
+        return ftf_runtime.ftf(configuration, soccfg=soccfg, **kwargs)

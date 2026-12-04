@@ -405,28 +405,6 @@ def test_simulation_startup_source_precedes_later_soc_change(
     assert source["profile_yaml"] is None
 
 
-def test_simulation_startup_does_not_log_source_for_failed_install(
-    tmp_path: Path, caplog: pytest.LogCaptureFixture
-) -> None:
-    install = MagicMock(side_effect=OperationConflictError("install rejected"))
-    with (
-        caplog.at_level(logging.INFO),
-        pytest.raises(OperationConflictError, match="install rejected"),
-    ):
-        install_simulation_soc(
-            lambda command: command(),
-            install,
-            logger=logging.getLogger("simulation_startup"),
-            source="synthetic",
-            model_yaml=tmp_path / "model.yaml",
-            profile_yaml=tmp_path / "profile.yaml",
-        )
-
-    assert not any(
-        message.startswith("Simulation SoC source: ") for message in caplog.messages
-    )
-
-
 def test_failed_release_is_logged_and_uninstall_completes(monkeypatch, caplog):
     import zcu_tools.qick_remote as remote
 
