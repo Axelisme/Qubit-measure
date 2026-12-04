@@ -1,6 +1,6 @@
 # Physical simulator models
 
-**Last updated:** 2026-12-04, standalone environment and separate cleanup
+**Last updated:** 2026-12-04, standalone environments and startup source logging
 
 **Readers:** framework-dev, lab-author, agent. Build and own offline environments. Locate model configuration and numerics.
 
@@ -50,6 +50,9 @@ C9 also checks top-level import cycles. C16 prevents models from importing lab d
 
 Startup scripts and caller-owned model YAML live in
 [`zcu_lab/simulation_envs`](../../../zcu_lab/simulation_envs/README.md).
+`startup.install_simulation_soc` runs the caller's install and source log in one
+session-owner command. The caller supplies the logger and paths. Environment
+factories never log GUI provenance. See [source handoff](../../../zcu_lab/simulation_envs/README.md#查核目前的模擬來源).
 
 ## Environment ownership
 

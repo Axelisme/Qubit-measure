@@ -12,6 +12,7 @@ from zcu_tools.gui.session.aliases import AliasRow
 from zcu_tools.program import load_soccfg
 from zcu_tools.resources.entry import DestinationExistsError, load_entry_template
 from zcu_tools.simulators.six_fluxonium.environment import six_fluxonium
+from zcu_tools.simulators.startup import install_simulation_soc
 
 PROFILE_PATH = Path(__file__).resolve().parent.parent / "profiles" / "qick_216_v2.yaml"
 
@@ -63,7 +64,9 @@ def startup(ctx: StartupContext) -> None:
         _seed_entry(ctx)
 
     ctx.progress("Building offline six-fluxonium resources")
-    soccfg = load_soccfg(PROFILE_PATH)
+    settings_path = settings_path.resolve()
+    profile_path = PROFILE_PATH.resolve()
+    soccfg = load_soccfg(profile_path)
     environment = six_fluxonium(
         settings_path, workers=simulation_workers(os.cpu_count()), soccfg=soccfg
     )
@@ -88,7 +91,14 @@ def startup(ctx: StartupContext) -> None:
             raise ExceptionGroup("six-fluxonium resource cleanup failed", errors)
 
     ctx.on_close(close_environment)
-    ctx.soc.install(environment.soc, environment.soccfg)
+    install_simulation_soc(
+        ctx.calls.call,
+        lambda: ctx.soc.install(environment.soc, environment.soccfg),
+        logger=logging.getLogger("zcu_lab.simulation_envs"),
+        source="six_fluxonium",
+        model_yaml=settings_path,
+        profile_yaml=profile_path,
+    )
     for name, driver in environment.devices.get_all_devices().items():
         ctx.devices.register(name, driver)
         transferred.add(name)

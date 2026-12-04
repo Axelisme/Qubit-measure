@@ -34,6 +34,7 @@ from zcu_tools.simulate.fluxonium.predict import FluxoniumParams
 from zcu_tools.simulators.ftf.config import load_ftf
 from zcu_tools.simulators.ftf.config.schema import FTFSettings
 from zcu_tools.simulators.ftf.environment import ftf
+from zcu_tools.simulators.startup import install_simulation_soc
 
 from zcu_lab.components.fluxonium import QubitSchema
 
@@ -65,7 +66,8 @@ def startup(ctx: StartupContext) -> None:
     or controls hardware. Successfully registered drivers become GUI-owned.
     The close callback drains preparation and closes only untransferred drivers.
     """
-    settings = load_ftf(Path(__file__).with_name("ftf.yaml"))
+    settings_path = Path(__file__).with_name("ftf.yaml").resolve()
+    settings = load_ftf(settings_path)
     template = load_entry_template(Path(__file__).with_name("entry-template.yaml"))
     try:
         ctx.setup.new_entry("ftf-demo")
@@ -93,7 +95,8 @@ def startup(ctx: StartupContext) -> None:
         )
 
     ctx.progress("Building offline FTF resources")
-    soccfg = load_soccfg(PROFILE_PATH)
+    profile_path = PROFILE_PATH.resolve()
+    soccfg = load_soccfg(profile_path)
     environment = ftf(
         settings,
         workers=simulation_workers(os.cpu_count()),
@@ -123,7 +126,14 @@ def startup(ctx: StartupContext) -> None:
             raise ExceptionGroup("FTF resource cleanup failed", errors)
 
     ctx.on_close(close_environment)
-    ctx.soc.install(environment.soc, environment.soccfg)
+    install_simulation_soc(
+        ctx.calls.call,
+        lambda: ctx.soc.install(environment.soc, environment.soccfg),
+        logger=logging.getLogger("zcu_lab.simulation_envs"),
+        source="ftf",
+        model_yaml=settings_path,
+        profile_yaml=profile_path,
+    )
     for name, driver in environment.devices.get_all_devices().items():
         ctx.devices.register(name, driver)
         transferred.add(name)
