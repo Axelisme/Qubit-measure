@@ -36,10 +36,10 @@ Herald 與終端讀取用同一份完整 mux readout。模組的 `keep` 使用�
 ## 回答寫回問題
 
 Run 後執行 Primary Analysis。若分析有寫回候選，recipe 停在問答處，列出本次候選的值和目的地。
-檢查圖與候選後，用 `answer` 回覆該問題的 `request_id`。接受時填 `accepted: true` 和選定的原樣 `items`。
-略過時填 `accepted: false` 和空 `items`，不改校準。沒有候選就不詢問。
+檢查圖與候選後，用 `answer_and_wait` 回覆該問題的 `request_id`。接受時填 `accepted: true`，在 `selections` 列出要採用的 ID 和可選的覆寫。
+略過時填 `accepted: false` 和空 `selections`。只有存在候選時才詢問。
 
-Recipe 只提交選定項目的 ID，並查寫回收據。`writeback_applied` 只在收據確認有成功項目時為 true。
+Recipe 提交選定項目的 ID 和覆寫，並查寫回收據。`writeback_applied` 只在收據確認有成功項目時為 true。
 完成 Run 後即使沒有擬合結果、略過寫回或寫回失敗，仍嘗試保存原始資料與已完成的產物。
 用回覆的 `runs` 檢查各次 Save 的輸出與狀態。
 

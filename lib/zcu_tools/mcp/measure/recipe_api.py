@@ -8,6 +8,7 @@ Only explicit questions expose authored evidence to the responder.
 from __future__ import annotations
 
 from collections.abc import Callable, Coroutine, Mapping, Sequence
+from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from inspect import Parameter, iscoroutinefunction, signature
 from math import isfinite
@@ -37,14 +38,25 @@ from pydantic_core import PydanticOmit, PydanticUndefined, core_schema
 from zcu_tools.analysis.fitting.quality import FitQuality as FitQuality
 from zcu_tools.analysis.fitting.quality import QualityIssue as QualityIssue
 from zcu_tools.cfg_model.template_nodes import Expr as Expr
-from zcu_tools.core.script_protocol import (
-    Answer,
-    OperationStatus,
-    Question,
-)
+from zcu_tools.core.script_protocol import OperationStatus
 from zcu_tools.format_version import YamlValue
 from zcu_tools.mcp.measure.raw_save import SaveOutput, SaveReport
-from zcu_tools.mcp.measure.writeback_recovery import WritebackRecovery
+from zcu_tools.mcp.measure.recipe_details import RecipeFailure
+from zcu_tools.mcp.measure.recipe_writeback import (
+    InvalidWritebackSelectionError as InvalidWritebackSelectionError,
+)
+from zcu_tools.mcp.measure.recipe_writeback import (
+    WritebackAnswer as WritebackAnswer,
+)
+from zcu_tools.mcp.measure.recipe_writeback import (
+    WritebackReceipt as WritebackReceipt,
+)
+from zcu_tools.mcp.measure.recipe_writeback import (
+    WritebackSelection,
+)
+from zcu_tools.mcp.measure.recipe_writeback import (
+    WritebackStageNotAnalyzedError as WritebackStageNotAnalyzedError,
+)
 
 if TYPE_CHECKING:
     from zcu_tools.mcp.measure.recipe_runtime import RecipeRuntime
@@ -345,136 +357,6 @@ class SaveResult:
 
 
 @dataclass(frozen=True)
-class WritebackDestination:
-    """Owner's concrete destination path and preview-time display context.
-
-    path is the opaque captured actual_path string, never a logical Form path.
-    entry_name and point report the active entry and optional point at preview
-    time; both are None without an open entry. They are not the source capture
-    or permission to write. Apply selects the then-active document set.
-    """
-
-    path: str
-    entry_name: str | None
-    point: str | None
-
-
-@dataclass(frozen=True)
-class WritebackItem:
-    """One existing candidate available for selection, not an arbitrary new value.
-
-    name is the stable owner target name. destination is the captured location.
-    value is the owner's proposed YamlValue in destination units. Module
-    mappings remain unchanged; no authored model is inferred. quality is the
-    producer's named quality model, or None when none was recorded. It carries
-    producer-defined fields without a framework acceptance threshold. stage is
-    primary or post. Items never authorize writing to another location.
-    """
-
-    name: str
-    destination: WritebackDestination
-    value: YamlValue
-    quality: BaseModel | None
-    stage: Literal["primary", "post"]
-
-
-@dataclass(frozen=True)
-class WritebackProposal:
-    """Detached candidates from the current completed analysis draft.
-
-    items is the ordered collection of existing candidates, possibly empty.
-    Reading a proposal neither asks a question nor writes a destination.
-    """
-
-    items: tuple[WritebackItem, ...]
-
-
-class InvalidWritebackSelectionError(ValueError):
-    """The responder or author selected candidates outside the helper contract.
-
-    Classified here by the helper producer (ADR-0068); C13 keeps the recipe
-    API independent of the GUI's internal expected-error types.
-    """
-
-
-class WritebackStageNotAnalyzedError(ValueError):
-    """The requested stage has no completed analysis for the current run.
-
-    Classified here by the helper producer (ADR-0068); C13 keeps the recipe
-    API independent of the GUI's internal expected-error types.
-    """
-
-
-class WritebackAnswer(Answer):
-    """Decision about a captured writeback question; answering never writes.
-
-    accepted distinguishes acceptance from skip. items selects unchanged
-    candidates from that question; skip requires an empty tuple. The host
-    rejects unknown/modified/duplicate choices before resuming the author.
-    Script cancellation raises ScriptCancelled, never a fabricated decision model.
-    """
-
-    accepted: bool
-    items: tuple[WritebackItem, ...]
-
-
-class WritebackQuestion(Question[WritebackAnswer]):
-    """Ask whether to accept selected existing candidates from proposal.
-
-    proposal contains the destinations, values and recorded quality to show.
-    RecipeTab.ask_writeback captures the proposal and constructs this question.
-    The answer tool returns WritebackAnswer with the selected candidates.
-    Neither the question nor its answer performs a write.
-    """
-
-    proposal: WritebackProposal
-
-    def validate_answer(self, answer: Answer) -> None:
-        """Reject duplicate, unknown or changed candidates before author delivery."""
-        if not isinstance(answer, WritebackAnswer):
-            raise TypeError("Writeback requires WritebackAnswer")
-        if not answer.accepted and answer.items:
-            raise InvalidWritebackSelectionError(
-                "Rejected writeback cannot select items"
-            )
-        if len({(item.stage, item.name) for item in answer.items}) != len(answer.items):
-            raise InvalidWritebackSelectionError("Duplicate writeback candidate")
-        if any(item not in self.proposal.items for item in answer.items):
-            raise InvalidWritebackSelectionError(
-                "Unknown or modified writeback candidate"
-            )
-
-
-@dataclass(frozen=True)
-class WritebackReceipt:
-    """GUI-confirmed writeback result, including a successful prefix on failure.
-
-    status is completed, cancelled, failed or unknown after a write timeout.
-    submission_id/recovery query the GUI-lifetime owner receipt before resending.
-    items lists original captured
-    candidates for owner-confirmed applied IDs, in owner order. Actual written
-    values and destinations come from the owner's current draft; items is not a
-    written-value snapshot. error describes a failed or uncertain attempt,
-    otherwise None. No rollback or automatic retry follows a failed write.
-    """
-
-    status: OperationStatus | Literal["unknown"]
-    items: tuple[WritebackItem, ...]
-    error: str | None = None
-    submission_id: str | None = None
-    recovery: WritebackRecovery | None = None
-
-    def raise_for_error(self) -> None:
-        """Raise RuntimeError with the owner diagnostic unless status is completed.
-
-        The receipt retains its confirmed prefix. Authors may inspect it instead
-        of raising; accept_writeback always returns the receipt on write failure.
-        """
-        if self.status != "completed":
-            raise RuntimeError(self.error or f"Writeback {self.status}")
-
-
-@dataclass(frozen=True)
 class RecipeRun:
     """One acquisition and its Save attempts in execution order.
 
@@ -483,8 +365,9 @@ class RecipeRun:
     completed/failed operation delivery. stop_requested is True when the GUI
     frontend sent Stop or an accepted selector cancel during this Run; it does
     not classify the returned data's completeness.
-    saves retains every Save report attempt, including confirmed prefixes on
-    failure. No identity or completed status implies persistence.
+    saves retains each received GUI Save report, including confirmed prefixes
+    on failure. save_errors retains exceptions from Save on scope exit in
+    occurrence order. No identity or completed status implies persistence.
     """
 
     tab: str
@@ -493,6 +376,7 @@ class RecipeRun:
     status: Literal["completed", "failed"] = "completed"
     stop_requested: bool = False
     saves: tuple[SaveResult, ...] = ()
+    save_errors: tuple[RecipeFailure, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -712,32 +596,49 @@ class RecipeTab:
         """
         return self._runtime.save(self.tab)
 
+    def save_on_exit(self) -> AbstractContextManager[None]:
+        """After a Run returns, wrap its analysis and writeback in a Save scope.
+
+        Enter on the recipe worker to fix that Run. Leaving the block, including
+        on return or cancellation, attempts one synchronous Save of that source
+        and retains its receipt. Entering before a Run has been acknowledged
+        raises RuntimeError. Save errors propagate on normal exit or script
+        cancellation. When an ordinary exception leaves the block and Save
+        also fails, the block exception propagates with both execution diagnostics.
+        The Run retains any cleanup exception in save_errors.
+        """
+        return self._runtime.save_on_exit(self.tab)
+
     async def ask_writeback(
         self, *, stage: Literal["primary", "post"] | None = None
     ) -> WritebackAnswer:
-        """Ask about existing candidates from stage, or all analyzed stages if None.
+        """Ask about candidates from stage, or all analyzed stages if None.
 
         A specified stage without a completed analysis for the current run
-        raises WritebackStageNotAnalyzedError before asking. Preview errors
-        propagate. Script cancellation raises ScriptCancelled.
-        Calls may be repeated in any order. Each ask replaces the tab's
-        proposal for accept_writeback. To write, explicitly accept items from
-        the latest proposal before asking again.
+        raises WritebackStageNotAnalyzedError. An empty proposal returns a
+        declined answer immediately. For a nonempty proposal, render the
+        named analysis PNGs and write session preview files before asking.
+        The files last until MCP shutdown. Preview and figure errors propagate.
+        Script cancellation raises ScriptCancelled.
+        Each call replaces the tab's proposal. Pass the latest answer's
+        selections to accept_writeback to apply them.
         """
-        proposal = self._runtime.writeback_proposal(self.tab, stage=stage)
-        return await self._runtime.host.ask(WritebackQuestion(proposal=proposal))
+        question = self._runtime.writeback_question(self.tab, stage=stage)
+        if question is None:
+            return WritebackAnswer(accepted=False, selections=())
+        return await self._runtime.host.ask(question)
 
-    def accept_writeback(self, items: Sequence[WritebackItem]) -> WritebackReceipt:
-        """Write selected IDs from current owner drafts, Primary then Post.
+    def accept_writeback(
+        self, selections: Sequence[WritebackSelection]
+    ) -> WritebackReceipt:
+        """Apply selected IDs and optional edits, Primary then Post.
 
-        Use items from the latest proposal for this tab. Stale, unknown,
-        duplicate or modified selections raise InvalidWritebackSelectionError
-        before writing. Owner draft edits are accepted, including retargets.
-        Return original captured candidates for confirmed IDs, not written-value
-        snapshots. First failure leaves the successful prefix and diagnostic,
-        without retry or rollback.
+        Use selections from the latest proposal for this tab. Repeated or unknown
+        IDs raise before Apply. The GUI owner validates edits and writes the
+        resulting plans at the current destinations. Existing draft edits and
+        retargets remain in effect. Confirmed prefixes survive write failures.
         """
-        return self._runtime.accept_writeback(self.tab, items)
+        return self._runtime.accept_writeback(self.tab, selections)
 
 
 @dataclass(frozen=True)

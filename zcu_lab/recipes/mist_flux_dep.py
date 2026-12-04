@@ -115,7 +115,7 @@ async def mist_flux_dep(
     tab.check_ready()
 
     await tab.run()
-    try:
+    with tab.save_on_exit():
         analysis = await tab.analyze(
             "primary",
             result=MistFluxDepAnalysis,
@@ -131,8 +131,6 @@ async def mist_flux_dep(
                 analysis_completed=False, analysis_failure=analysis.reason
             )
         return MistFluxDepReport(analysis_completed=True)
-    finally:
-        tab.save()
 
 
 DEFINITION = mist_flux_dep

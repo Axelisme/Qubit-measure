@@ -7,6 +7,7 @@ from collections.abc import Callable, Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
+from tempfile import TemporaryDirectory, mkdtemp
 from threading import Event, Lock, RLock
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Literal, TypedDict
@@ -313,6 +314,7 @@ class MeasureMcpSession:
         self.recipes = RecipeExecutions(
             self._closed, recipes=recipes, host_factory=recipe_host_factory
         )
+        self._recipe_preview_root: TemporaryDirectory[str] | None = None
         self._generation = 0
         self._bridge = bridge
         self._resolve_connect_port = resolve_connect_port
@@ -330,7 +332,7 @@ class MeasureMcpSession:
         self._control_connection = ControlConnection()
 
     def close(self) -> None:
-        """Permanently stop admission, disconnect and drain work."""
+        """Permanently stop admission, disconnect, drain work and remove preview files."""
         self._closed.set()
         self.recipes.stop_admission()
         self.executions.stop_admission()
@@ -345,6 +347,20 @@ class MeasureMcpSession:
                 self._bridge.disconnect()
             self.recipes.join()
             self.executions.join()
+            # ADR-0075: retain all review PNGs until workers drain at session shutdown.
+            if self._recipe_preview_root is not None:
+                self._recipe_preview_root.cleanup()
+
+    def new_recipe_preview_directory(self) -> Path:
+        """Allocate one execution's private preview directory until MCP shutdown.
+
+        Call on the recipe worker. Allocation errors propagate to the recipe.
+        """
+        with self._rpc_lock:
+            self._require_open()
+            if self._recipe_preview_root is None:
+                self._recipe_preview_root = TemporaryDirectory(prefix="measure-mcp-")
+            return Path(mkdtemp(prefix="recipe-", dir=self._recipe_preview_root.name))
 
     def _require_open(self) -> None:
         if self._closed.is_set():

@@ -9,6 +9,7 @@ from typing import Any
 from zcu_tools.mcp.core.reply import ToolReply
 from zcu_tools.mcp.measure.execution_reply import project_execution
 from zcu_tools.mcp.measure.interaction import handoff_interaction, interact
+from zcu_tools.mcp.measure.operation_wait import wait_timeout_schema
 from zcu_tools.mcp.measure.tool_context import MeasureToolContext
 
 logger = logging.getLogger(__name__)
@@ -60,7 +61,9 @@ def tab_interact(ctx: MeasureToolContext, arguments: dict[str, Any]) -> ToolRepl
         if not isinstance(payload, dict):
             raise ValueError("payload must be an object")
         params["payload"] = payload
-    reply = interact(ctx.bound(), params)
+    if "timeout" in arguments:
+        params["timeout"] = arguments["timeout"]
+    reply = interact(ctx, params)
     if params.get("payload", {}).get("command") == "done":
         return ToolReply(
             project_execution(reply.data),
@@ -74,7 +77,7 @@ def build_run_analyze_tools(ctx: MeasureToolContext) -> dict[str, dict[str, Any]
     return {
         "tab_interact": {
             "handler": partial(tab_interact, ctx),
-            "description": "Interact with the active analysis plugin. Omit payload to read committed state, commands, info and image without changing focus. Commands follow Analysis; done joins original completion and recipe continuation. preview_active marks local preview. Last commit wins; no retry.",
+            "description": "Interact with the active analysis plugin. Omit payload to read committed state, commands, info and image without changing focus. done waits for original completion or the next recipe handoff within timeout. preview_active marks local preview. Last commit wins; no retry.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -83,6 +86,9 @@ def build_run_analyze_tools(ctx: MeasureToolContext) -> dict[str, dict[str, Any]
                         "type": "object",
                         "description": "One plugin action: {command, args}. Use commands from the committed state.",
                     },
+                    "timeout": wait_timeout_schema(
+                        description="Seconds to wait after done. Default 300 for recipes, 2 for standalone. Zero returns progress."
+                    ),
                 },
                 "required": ["tab"],
             },

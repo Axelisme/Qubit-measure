@@ -14,6 +14,7 @@ from zcu_tools.gui.app.measure.events.tab import (
     TabContentChangedPayload,
     TabContentFact,
 )
+from zcu_tools.gui.app.measure.figure_export import render_figure_reading_png
 from zcu_tools.gui.expected_error import FailedPreconditionError
 from zcu_tools.gui.interactive import PluginDefinition, Session
 from zcu_tools.gui.plotting.explicit import QtPlotHost
@@ -143,6 +144,21 @@ class RunAnalyzeControlPort(Protocol):
         subtab_id: Literal["analysis", "post_analysis"],
         operation_id: int,
     ) -> None: ...
+    def analysis_figure_png(
+        self,
+        tab_id: str,
+        subtab_id: Literal["analysis", "post_analysis"],
+        operation_id: int,
+        name: str,
+    ) -> bytes:
+        """Render a named figure from a committed analysis without changing the view.
+
+        The caller must be on the owner thread. Unknown tabs raise KeyError.
+        Replaced operations and missing names raise FailedPreconditionError.
+        Rendering errors propagate.
+        """
+        ...
+
     def finish_interactive(self, tab_id: str) -> bool: ...
 
     def start_post_analyze(
@@ -318,6 +334,21 @@ class RunAnalyzeControlFacet:
         operation_id: int,
     ) -> None:
         self._state.require_analysis_operation(tab_id, subtab_id, operation_id)
+
+    def analysis_figure_png(
+        self,
+        tab_id: str,
+        subtab_id: Literal["analysis", "post_analysis"],
+        operation_id: int,
+        name: str,
+    ) -> bytes:
+        """Implement the owner-thread named-figure read."""
+        self.require_analysis_operation(tab_id, subtab_id, operation_id)
+        tab = self._state.get_tab(tab_id)
+        pane = tab.analysis if subtab_id == "analysis" else tab.post_analysis
+        if pane.plots is None or name not in pane.plots:
+            raise FailedPreconditionError(f"{subtab_id} has no figure named {name!r}")
+        return render_figure_reading_png(pane.plots[name])
 
     def finish_interactive(self, tab_id: str) -> bool:
         active = self._analyze.get_interactive(tab_id)

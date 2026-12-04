@@ -76,7 +76,7 @@ async def mist_drive_frequency(
     tab.check_ready()
 
     await tab.run()
-    try:
+    with tab.save_on_exit():
         analysis = await tab.analyze("primary", result=dict)
         if analysis.result is None:
             return MistDriveFrequencyReport(
@@ -84,8 +84,6 @@ async def mist_drive_frequency(
             )
         tab.preview()
         return MistDriveFrequencyReport(analysis_completed=True)
-    finally:
-        tab.save()
 
 
 DEFINITION = mist_drive_frequency

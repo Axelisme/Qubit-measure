@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import asdict, replace
-from typing import TYPE_CHECKING, Final, cast
+from typing import TYPE_CHECKING, Final, Literal, NotRequired, TypedDict, cast
 
 from pydantic import TypeAdapter, ValidationError
 
@@ -32,6 +32,12 @@ from ._common import follow_tab, require_tab_admission
 from ._wire_values import coerce_wire_value, context_wire_value
 
 _VALID_WRITEBACK_SUBTABS: Final = ("analysis", "post_analysis")
+
+
+class _CapturedPaneInput(TypedDict):
+    subtab_id: Literal["analysis", "post_analysis"]
+    ids: tuple[str, ...]
+    edits: NotRequired[list[object]]
 
 
 def _destination_context(adapter: RemoteControlAdapter) -> dict[str, object]:
@@ -211,25 +217,33 @@ def h_tab_writeback_write(
 def h_tab_writeback_accept(
     adapter: RemoteControlAdapter, params: Mapping[str, object]
 ) -> Mapping[str, object]:
-    """Submit all captured panes in one owner dispatch, without editing them.
+    """Edit selected candidates and submit all captured panes in one dispatch.
 
-    stages contains subtab_id and ids for each selected pane. All IDs are checked
-    before the first write. Values and destinations come from current owner drafts.
+    stages contains subtab_id, ids and optional edits for each selected pane.
+    All selected IDs and edits are checked before the first context write.
     Return stage-qualified confirmed IDs and the first write diagnostic.
     With a reserved submission_id, actual values remain queryable through
     tab.writeback_receipt even if this handler's reply times out.
     """
     tab_id = str(params["tab_id"])
     try:
-        stages = TypeAdapter(tuple[CapturedWritebackPane, ...]).validate_python(
+        rows = TypeAdapter(tuple[_CapturedPaneInput, ...]).validate_python(
             params["stages"]
         )
     except ValidationError as exc:
         raise RemoteError(ErrorCode.INVALID_PARAMS, str(exc)) from exc
-    if any(not row.ids or any(not identity for identity in row.ids) for row in stages):
+    if any(not row["ids"] or not all(row["ids"]) for row in rows):
         raise RemoteError(
             ErrorCode.INVALID_PARAMS, "captured stages require nonempty item IDs"
         )
+    stages = tuple(
+        CapturedWritebackPane(
+            row["subtab_id"],
+            row["ids"],
+            tuple(_batch_change(item) for item in row.get("edits", ())),
+        )
+        for row in rows
+    )
     try:
         result = adapter.writeback_control.accept_writeback(
             tab_id,

@@ -230,12 +230,17 @@ def answer_writeback(execution: ScriptRecipeExecution) -> None:
     execution.wait(3)
     pending = execution.snapshot().pending_question
     assert pending is not None
-    execution.answer(
+    execution.answer_and_wait(
         {
             "request_id": pending.request_id,
             "answer": {
                 "accepted": True,
-                "items": pending.question.model_dump(mode="json")["proposal"]["items"],
+                "selections": [
+                    {"id": item["id"]}
+                    for item in pending.question.model_dump(mode="json")["proposal"][
+                        "items"
+                    ]
+                ],
             },
         }
     )

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 import time
 from dataclasses import asdict
 from functools import partial
@@ -18,6 +17,8 @@ from zcu_tools.mcp.measure.execution_reply import (
 from zcu_tools.mcp.measure.operation_wait import (
     read_operation_progress,
     require_operation_failure_message,
+    wait_timeout,
+    wait_timeout_schema,
 )
 from zcu_tools.mcp.measure.script_recipe_execution import (
     ScriptRecipeExecution,
@@ -56,7 +57,24 @@ def _recent_terminal_recipes(
     )[:10]
 
 
-def status(ctx: MeasureToolContext, arguments: dict[str, Any]) -> dict[str, Any]:
+def status(
+    ctx: MeasureToolContext, arguments: dict[str, Any]
+) -> dict[str, Any] | ToolReply:
+    """Read execution or global status and attach PNGs on first question delivery."""
+    data = _status_data(ctx, arguments)
+    executions = [data] if "execution" in arguments else data["executions"]
+    images = tuple(
+        image
+        for item in executions
+        if (question := item.get("pending_question")) is not None
+        for image in ctx.session.recipes.get(item["execution"]).take_question_images(
+            question["request_id"]
+        )
+    )
+    return ToolReply(data, images) if images else data
+
+
+def _status_data(ctx: MeasureToolContext, arguments: dict[str, Any]) -> dict[str, Any]:
     """Read one execution, or GUI orientation with installed point file versions.
 
     With no execution argument, files mirrors entry.info: ordered parameters,
@@ -174,19 +192,6 @@ def _execution_id(arguments: dict[str, Any]) -> str:
     return execution
 
 
-def wait_timeout(arguments: dict[str, Any]) -> float:
-    """Validate the shared operation/setup waiting budget before GUI access."""
-    timeout = arguments.get("timeout", 60)
-    if (
-        isinstance(timeout, bool)
-        or not isinstance(timeout, (int, float))
-        or not math.isfinite(timeout)
-        or not 0 <= timeout <= 300
-    ):
-        raise ValueError("timeout must be between 0 and 300 seconds")
-    return float(timeout)
-
-
 def _wait_tool(
     ctx: MeasureToolContext, arguments: dict[str, Any]
 ) -> dict[str, Any] | ToolReply:
@@ -194,7 +199,7 @@ def _wait_tool(
     if ("op" in arguments) == ("execution" in arguments):
         raise ValueError("provide exactly one of op or execution")
     if "execution" in arguments:
-        timeout = wait_timeout(arguments)
+        timeout = wait_timeout(arguments.get("timeout", 60))
         start = time.monotonic()
         key = _execution_id(arguments)
         execution = (
@@ -206,7 +211,7 @@ def _wait_tool(
         data = project_execution(reply.data)
         if isinstance(execution, ScriptRecipeExecution):
             if reply.data["status"] == "running":
-                data.update(execution.run_progress())
+                data.update(execution.observed_run_progress())
         else:
             data["elapsed_s"] = max(0.0, time.monotonic() - start)
         return ToolReply(
@@ -229,7 +234,7 @@ def wait(ctx: MeasureToolContext, arguments: dict[str, Any]) -> dict[str, Any]:
     malformed failures raise ValueError before returning any outcome data.
     """
     op = _operation_id(arguments)
-    timeout = wait_timeout(arguments)
+    timeout = wait_timeout(arguments.get("timeout", 60))
     ctx = ctx.bound()
     start = time.monotonic()
     reply = ctx.send_gui_rpc(
@@ -320,7 +325,7 @@ def build_operation_tools(ctx: MeasureToolContext) -> dict[str, dict[str, Any]]:
     return {
         "status": {
             "handler": partial(status, ctx),
-            "description": "Read execution progress/full evidence or global GUI status. Global status lists operations, active executions, terminal_count and 10 recent terminal recipes. ready.can_run is environment readiness, not Form validity: read tab.get_cfg before Run. files lists active document paths/revisions, not disk contents. No images or implicit refresh.",
+            "description": "Read an execution or global GUI status. First delivery of a writeback question attaches its PNGs. Global status lists operations, active executions, terminal_count and 10 recent terminal recipes. ready.can_run indicates environment readiness. Read tab.get_cfg for Form validity. files lists installed document paths and revisions.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -345,13 +350,10 @@ def build_operation_tools(ctx: MeasureToolContext) -> dict[str, dict[str, Any]]:
                 "properties": {
                     "op": {"type": "integer"},
                     "execution": {"type": "string", "minLength": 1},
-                    "timeout": {
-                        "type": "number",
-                        "default": 60,
-                        "minimum": 0,
-                        "maximum": 300,
-                        "description": "Seconds (default 60, max 300). Timeout returns current status without cancelling work.",
-                    },
+                    "timeout": wait_timeout_schema(
+                        default=60,
+                        description="Seconds to wait before returning current status. Timeout leaves work running.",
+                    ),
                 },
                 "oneOf": [
                     {"required": ["op"], "not": {"required": ["execution"]}},
