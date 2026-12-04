@@ -1,0 +1,100 @@
+"""Record structural positions while QICK lowers the native program once."""
+
+from collections.abc import Callable
+
+from qick.asm_v2 import AveragerProgramV2, CloseLoop, Macro, OpenLoop
+
+from ..ir import CompiledStream
+from ..ir.linker import IRLinker
+from ..macro.structure import native_loop_sweeps
+
+
+class _Observation(Macro):
+    """Zero-word sidecar. Leave QICK's preprocess and translation order intact."""
+
+    def __init__(self, note: Callable[[int], None]) -> None:
+        super().__init__()
+        self._note = note
+
+    def translate(self, prog: AveragerProgramV2) -> None:
+        self._note(prog.p_addr)
+
+
+class NativeCompileObserver:
+    """Collect body, loop and label positions without writing any instructions.
+
+    One observer belongs to one native QICK compile. The caller inserts body
+    boundaries, marks loops, compiles normally, then may derive a detached stream.
+    """
+
+    def __init__(self) -> None:
+        self._metadata: list[dict[str, object]] = []
+
+    def boundary(self, name: str) -> Macro:
+        """Return the marker to append immediately at body_start or body_end."""
+        return self._marker("TIMING_BOUNDARY", name)
+
+    def mark_loops(self, prog: AveragerProgramV2) -> None:
+        """Insert sidecars around existing native QICK loop macros before lowering."""
+        macros: list[Macro] = []
+        loops: list[str] = []
+        for macro in prog.macro_list:
+            if isinstance(macro, OpenLoop):
+                loops.append(macro.name)
+                macros.extend(
+                    (
+                        self._open_loop(prog, macro),
+                        macro,
+                        self._marker("LOOP_BODY_START", macro.name),
+                    )
+                )
+            elif isinstance(macro, CloseLoop) and loops:
+                name = loops.pop()
+                macros.extend(
+                    (
+                        self._marker("LOOP_BODY_END", name),
+                        macro,
+                        self._marker("LOOP_END", name),
+                    )
+                )
+            else:
+                macros.append(macro)
+        prog.macro_list = macros
+
+    def label(self, name: str, position: int) -> None:
+        """Retain the position and insertion order of one compiled label."""
+        self._metadata.append(dict(kind="label", name=name, p_addr=position))
+
+    def stream(self, prog: AveragerProgramV2) -> CompiledStream:
+        """Detach QICK's resolved instructions and labels with the observed markers."""
+        return CompiledStream.from_instructions(
+            IRLinker().unlink(prog.prog_list, prog.labels, self._metadata)
+        )
+
+    def _marker(self, kind: str, name: str) -> Macro:
+        return _Observation(lambda position: self._record(kind, name, position, {}))
+
+    def _open_loop(self, prog: AveragerProgramV2, macro: OpenLoop) -> Macro:
+        def note(position: int) -> None:
+            # QICK has preprocessed all macros and resolved the native sweeps.
+            self._record(
+                "LOOP_START",
+                macro.name,
+                position,
+                {
+                    "n": macro.n,
+                    "native": True,
+                    "counter_reg": prog.reg_dict[macro.name].full_addr(),
+                    "tables": {},
+                    "sweeps": native_loop_sweeps(prog, macro.name),
+                },
+            )
+
+        return _Observation(note)
+
+    def _record(
+        self, kind: str, name: str, position: int, info: dict[str, object]
+    ) -> None:
+        self._metadata.append(
+            dict(kind="meta", type=kind, name=name, info=info, p_addr=position)
+        )

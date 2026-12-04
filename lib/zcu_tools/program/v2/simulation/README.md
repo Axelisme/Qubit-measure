@@ -1,6 +1,6 @@
 # Explicit acquisition environments
 
-**Last updated:** 2026-12-04, standalone environment and GUI boundary
+**Last updated:** 2026-12-04, native QICK acquisition and standalone environments
 
 **讀者：** framework-dev。模擬 acquisition 的 request、round 與 raw source 契約。
 
@@ -9,9 +9,20 @@
 [ADR-0083](../../../../../docs/adr/0083-program-macros-and-timelines.md) defines compiled snapshots and the simulation frontend boundary.
 [ADR-0084](../../../../../docs/adr/0084-simulation-integer-time-base.md) defines the common integer request time base and pacing conversion.
 
-`SimulationAcquireMixin` enters once through `MyProgramV2`. With a
-`SimulationSoc`, it admits a synchronous call, builds one `AcquireRequest`,
-and supplies numeric round data to the existing QICK acquisition pipeline.
+For a native QICK 0.2.436 `AveragerProgramV2`, import `SimulationAcquireMixin`
+from `zcu_tools.program.v2.simulation` and list it before your program base:
+
+```python
+class SimulatedProgram(SimulationAcquireMixin, ExistingProgram):
+    pass
+```
+
+Keep the native constructor, sequence and `acquire` or `acquire_decimated` call.
+Pass the environment's paired `soccfg` to the constructor and its `soc` to acquire.
+A `SimulationSoc` admits one synchronous call, builds one `AcquireRequest`, and
+supplies numeric round data to the acquisition pipeline. An ordinary SoC uses
+QICK's original transport. Stepped simulation is not supported.
+
 `with binding.acquire() as sequence:` admits one call and yields its zero-based
 integer sequence. Reentry or concurrent entry raises before consuming a sequence.
 `SimulationBinding` optionally accepts `SimulationCallbacks(wait_ready=callback)`.
@@ -117,9 +128,12 @@ Hardware acquisition does not call the binding or this clock.
 ## Compiled request builder
 
 `simulation.compiled.build_compiled_request(prog, mode, binding, sequence, routes=soc.routes)`
-reads `prog.compiled_stream` and returns detached numeric slots without calling a backend.
-It predecodes the snapshot once and evaluates scan points as independent array
-lanes. `LOOP_START` provides resolved register/wave start and step words.
+reads a `CompiledStream` and returns detached numeric slots without calling a backend.
+The framework supplies its pre-optimization IR snapshot. Native QICK supplies
+resolved instructions and labels with zero-word body and loop annotations.
+QICK builds the sequence once; observation does not change the emitted ASM or binary.
+The builder predecodes the stream once and evaluates scan points as independent
+array lanes. `LOOP_START` provides resolved register/wave start and step words.
 Its `tables` map associates WMEM word addresses and field indexes with rotated
 DMEM offsets. Its `register_tables` map associates canonical register addresses
 with `offset` and ordered integer `values`. The builder applies each point's
@@ -179,9 +193,8 @@ mutable in the shot, even when later updates have equal values. Pending FIFO
 updates cannot carry across points/reps.
 This timing rule is a simulation model, not a sample-exact hardware claim.
 
-`SimulationAcquireMixin` calls this builder for `TimelineProgramV2`,
-passing the bound SoC's routes. Other SoC objects keep the
-original QICK acquisition path.
+`SimulationAcquireMixin` calls this builder for native and framework programs,
+passing the bound SoC's routes. Only `SimulationSoc` triggers request conversion.
 The core interpreter supports register ALU operations, Z/S flags, DMEM/WMEM and
 native sweep/reps shells, marked inner loops and register-selected branches.
 Body boundaries distinguish acquisition axes from body-local Repeat counters,
@@ -277,8 +290,8 @@ Other generator types are **未對照**; they are outside QICK 0.2.436's
 add their support or invent coefficients.
 
 Simulation acquisition has one frontend. `build_compiled_request` reads the
-pre-optimization compiled stream, including supported instruction effects from
-native calls and Module lowering. This does not imply support for every native
+compiled stream, including supported instruction effects from native QICK and
+framework Module lowering. This does not imply support for every native
 operation. There is no runtime frontend selector or fallback. Module lowering
 remains part of program construction; acquisition does not interpret the Module tree.
 

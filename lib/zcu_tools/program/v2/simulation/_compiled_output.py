@@ -7,6 +7,7 @@ from dataclasses import dataclass, replace
 
 import numpy as np
 from numpy.typing import NDArray
+from qick.asm_v2 import AveragerProgramV2
 
 from zcu_tools.simulate.boundary import (
     EventSlot,
@@ -17,7 +18,6 @@ from zcu_tools.simulate.boundary import (
 )
 
 from ...wave_ports import wave_port_conflicts
-from ..base import MyProgramV2
 from ..ir.io_instructions import DportWriteInst, PortWriteInst, TrigInst
 from ..ir.operands import Register, SrcKeyword
 from ..utils import generator_frequencies_from_words, readout_frequencies_from_words
@@ -83,7 +83,7 @@ class Outputs:
 
     def __init__(
         self,
-        prog: MyProgramV2,
+        prog: AveragerProgramV2,
         size: int,
         routes: Sequence[tuple[int, int]],
         pool: EnvelopePool,

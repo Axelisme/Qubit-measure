@@ -1,10 +1,10 @@
 """Resolve static ADC demodulation parameters using QICK's compiled config."""
 
-from ..base import MyProgramV2
+from qick.asm_v2 import AveragerProgramV2
 
 
 def static_readout_parameters(
-    prog: MyProgramV2, channel: int, *, mixer_mhz: float
+    prog: AveragerProgramV2, channel: int, *, mixer_mhz: float
 ) -> tuple[float, float]:
     """Return resolved static ADC demodulation MHz/degrees without hardware I/O.
 

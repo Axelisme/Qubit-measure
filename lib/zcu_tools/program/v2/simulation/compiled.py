@@ -8,6 +8,7 @@ from math import prod
 from typing import Any
 
 import numpy as np
+from qick.asm_v2 import AveragerProgramV2
 
 from zcu_tools.simulate.boundary import AcquireRequest, AcquisitionMode, TimeBase
 
@@ -45,6 +46,7 @@ from ._compiled_stream import (
     predecode,
 )
 from .binding import SimulationBinding
+from .mixin import SimulationAcquireMixin
 
 
 def _execute(record: DecodedInstruction, machine: Machine, outputs: Outputs) -> None:
@@ -102,7 +104,7 @@ def _point_names(
     )
 
 
-def _native_grid(prog: MyProgramV2, names: tuple[str, ...]) -> IntArray:
+def _native_grid(prog: AveragerProgramV2, names: tuple[str, ...]) -> IntArray:
     dims = tuple(prog.loop_dict[n] for n in names)
     return (
         np.indices(dims, dtype=np.int64).reshape(len(dims), prod(dims))
@@ -297,7 +299,7 @@ def _check_update(
 
 
 def _validate_native_sweeps(
-    prog: MyProgramV2,
+    prog: AveragerProgramV2,
     records: tuple[DecodedInstruction, ...],
     loops: dict[str, NativeLoop],
     seed: Machine,
@@ -574,7 +576,7 @@ def _run_forward_segments(
 
 
 def _build_lanes(
-    prog: MyProgramV2,
+    prog: AveragerProgramV2,
     records: tuple[DecodedInstruction, ...],
     loops: dict[str, NativeLoop],
     branches: tuple[StructuredBranch, ...],
@@ -702,7 +704,7 @@ def _located_execute(
 
 
 def build_compiled_request(
-    prog: MyProgramV2,
+    prog: SimulationAcquireMixin,
     mode: AcquisitionMode,
     binding: SimulationBinding,
     sequence: int,
@@ -722,7 +724,9 @@ def build_compiled_request(
     SimulationSoc acquisition uses this builder for native programs.
     """
     prog.compile()
-    records, loops, branches = predecode(prog)
+    records, loops, branches = predecode(
+        prog.simulation_compiled_stream(), prog.loop_dict
+    )
     for channel, config in prog.ro_chs.items():
         if config["trigs"] == 0:
             raise ValueError(
@@ -747,6 +751,9 @@ def build_compiled_request(
     )
     if prog.loop_dims is None or prog.avg_level is None:
         raise ValueError("compiled acquisition layout is missing")
+    relax_delay = (
+        prog.relax_delay if isinstance(prog, MyProgramV2) else prog.final_delay
+    )
     return AcquireRequest(
         mode,
         tuple(prog.loop_dims),
@@ -759,7 +766,7 @@ def build_compiled_request(
         names,
         prog.loop_dict["reps"],
         (template,),
-        int(prog.us2cycles(prog.relax_delay))
+        int(prog.us2cycles(0 if relax_delay is None else relax_delay))
         * time_base.period_ticks(prog.tproccfg["f_time"]),
         time_base=time_base,
     )
