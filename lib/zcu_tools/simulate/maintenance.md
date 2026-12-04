@@ -33,7 +33,7 @@
 
 **1.4 已知路徑失準且修法時程未定時，先收窄放行範圍。** 改走可用候選，修好再放回。
 修法已經在做、很快落地時，過渡期維持現狀。
-既有採 `2e-3` 的 guard 照原門檻判定，新取捨依 §3.1 驗收。
+依 [§3.1](#3-精度驗收) 區分既有 guard 與新取捨的驗收方式。
 
 - 依據：ADR-0078〈[先求效率，正確性事後補](../../../docs/adr/0078-evolution-module-boundary.md#先求效率正確性事後補)〉〈[歷史控制與精度驗收](../../../docs/adr/0078-evolution-module-boundary.md#歷史控制與精度驗收)〉。
 - 實例：sampled multitone 在修法研究期間暫停 admission，改由其他候選計算；速度代價照樣用 benchmark 判斷（[Sampled multitone 的過渡期拒收](../../../docs/discussions/2026-11-14-sampled-multitone-interim.md)）。
@@ -69,12 +69,10 @@
 既有 guard、驗收與 family 比較照原預算判定，包括已採用的 `2e-3` 門檻。
 既有 strict xfail 不放寬，逐段 `budget` 不改值。
 
-驗收新取捨時，分別量完整序列的最終 density 與各讀出 population 對獨立參考解的最大絕對差。新增或擬放寬容差也按這套規則驗收。
-各項誤差都在 `1e-2` 以內時，視為一樣準，選耗時較短的做法。
-只有為了達成[模擬器速度目標](../../../docs/adr/0078-evolution-module-boundary.md#模擬器速度目標)而無法避免時，才接受超過 `1e-2` 的誤差，並記錄誤差。
-任一誤差達 `1e-1`，即使會超時也不採用。
-
-- 依據：ADR-0078〈[歷史控制與精度驗收](../../../docs/adr/0078-evolution-module-boundary.md#歷史控制與精度驗收)〉〈[Family 去留：合格只比耗時](../../../docs/adr/0078-evolution-module-boundary.md#family-去留合格只比耗時)〉。
+驗收新取捨或新增容差時，分別量完整序列的最終 density 與各讀出 population 對獨立參考解的最大絕對差。
+常規目標是 `1e-2`；任一誤差達 `1e-1` 就不採用。
+依 ADR-0078〈[歷史控制與精度驗收](../../../docs/adr/0078-evolution-module-boundary.md#歷史控制與精度驗收)〉比選並判定能否採用速度例外。採用例外時，記錄耗時及實測誤差。
+Family 比較見 ADR-0078〈[Family 去留：合格只比耗時](../../../docs/adr/0078-evolution-module-boundary.md#family-去留合格只比耗時)〉。
 
 **3.2 精度矩陣跟著 family 改。** 每個 family 在精度矩陣有代表輸入；有數值 guard 的 family 另有一個剛好在 guard 邊緣內側的案例。
 新增 family 或改 guard 時，同一個 diff 補這兩類案例，並更新 kernel 表。
@@ -83,8 +81,12 @@
 - 實例：邊緣案例上線時找出四個超標的 family，現以 strict xfail 保留實測誤差（ADR-0078〈歷史控制與精度驗收〉）。
 - 自查：terminal summary 裡該 family 是 `PASS`；不是 `PASS` 的，是帶實測誤差的 strict xfail，且已回報使用者。
 
-**3.3 既有驗收超標時不放寬原門檻。** 已知超標以 strict xfail 保留實測誤差，新發現的超標回報使用者。
+**3.3 既有驗收超標時先處理失準。** 已知超標以 strict xfail 保留實測誤差，新發現的超標回報使用者。
 修正照 1.3、1.4 處理。
+
+擬放寬既有精度 guard 或驗收門檻時，按 §3.1 量誤差，再交 designer 逐案裁定。附上變更前後的耗時和誤差，以及受影響的實驗。裁定前維持原門檻。
+
+- 依據：ADR-0078〈[模擬器裁決是暫時取捨，精度逐案裁定](../../../docs/adr/0078-evolution-module-boundary.md#模擬器裁決是暫時取捨精度逐案裁定)〉。
 
 **3.4 選路歷史用公開參數控制。** 測試與量測用 `RoutingHistory` 與 `families=` 控制空歷史、沿用歷史與允許的 family，不 monkeypatch 內部狀態。
 

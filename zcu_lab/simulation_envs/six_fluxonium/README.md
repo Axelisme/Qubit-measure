@@ -222,9 +222,10 @@ a response; the accepted qubit Runs used 16384 reps. Start with a short scan,
 then choose averaging from the observed contrast and scatter. A finite curve
 or nonzero span alone is not a calibration result.
 
-Both the pulse and mux routes support mid-sequence projective readout when the
-readout block has a matching ADC trigger. The environment rejects untriggered
-cavity drives before evolution. See the
+Both the pulse and mux routes support mid-sequence projective readout. Each
+mid-sequence readout block requires a matching ADC trigger. The request still
+requires a terminal readout tone. The environment rejects untriggered cavity
+drives before evolution. Check the remaining constraints in the
 [environment's routing and acquisition contract](../../../lib/zcu_tools/simulators/six_fluxonium/environment/README.md#routing-and-acquisition).
 The six cavities do not form a joint radiatively coupled readout model. This
 environment cannot validate coupled-qubit gates or shared-line collective
