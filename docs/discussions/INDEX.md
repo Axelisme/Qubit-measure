@@ -289,6 +289,9 @@
 
 ## 量測策略
 
+- 2026-12-04 [One-tone 用同一條 IQ 檢查兩個 pole](2026-12-04-onetone-two-pole-analysis.md)：分析選項。保留 One pole 預設；Two poles 只發布資料支持的結果，拆分與未拆分都不提出寫回。
+- 2026-12-04 [在 Analyze 表單預填電延遲](2026-12-04-onetone-delay-seed.md)：分析選項。用 Run／Load 的固定來源預填，清空即自動搜尋，不在擬合時補值。
+- 2026-12-04 [One-tone 頻譜擁有自己的分析選項](2026-12-04-onetone-freq-analysis-options.md)：刪除或收窄。Python 入口只收實驗的選項，共用的 One pole 擬合不變。
 - 2026-12-02 [FAST-DRAG 公式資產怎麼選渲染密度](2026-12-02-fast-drag-formula-render-density.md)：資料格式。用逐筆渲染密度保存可編輯的 FAST-DRAG 公式，不改其他波形的播放。
 - 2026-12-02 [FAST-DRAG 起始波形怎麼設計與保存](2026-12-02-fast-drag-designer.md)：波形設計。獨立設計器聯合搜尋 I 權重與 β，保護列出的一光子窗，並用 raw arb 保存待校準的波形。
 - 2026-11-30 [預設 hanger 的複數投影擬合](2026-11-30-onetone-hanger-projection.md)：數值選路。只替換 `onetone/freq` 的預設 hanger 擬合，將共振可用性與 delay 寫回分開。

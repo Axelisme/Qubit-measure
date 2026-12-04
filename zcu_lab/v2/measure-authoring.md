@@ -86,7 +86,7 @@ Open／Reset 呼叫 `make_form(ctx)`，依固定來源建立 fresh input。Run �
 但保留 authored input、explicit selections 與既有初值，不重新套 defaults。
 `ctx.has(ref)` 用固定來源選 Slot 或 Template，缺參照回 False，來源故障 raise。
 單音 readout module 與 `module.readout` slot 由 resonator 擁有。單 qubit 表單透過 `resonator: $qubit.resonator` alias 讀取 `$resonator.module.readout`，沒有 slot 時使用 `Template("readout")`，不讀 qubit 上的舊 slot。
-既有 point 不自動遷移，需重跑 onetone/freq 並 Apply module／slot，或手動設定 `R1.module.readout` 指向有效的 library module，否則表單使用 readout 範本。
+既有 point 不自動遷移，需用 `onetone/freq` 的 One pole Analyze 並 Apply module／slot，或手動設定 `R1.module.readout` 指向有效的 library module，否則表單使用 readout 範本。
 字串是 literal，Expr 才是運算式。
 初值 expression 在建立 input 時先求值並檢查欄位接受條件。具 Eval 能力的 leaf 保留原文，初開顯示 Expression；Refresh 保留原文並以新 capture 求值。
 宣告 choices 的文字或數值 leaf 沿用既有初值求值能力，以可接受的 direct 值保存，不開放 authored Expr input。Literal、Enum、bool 與 InputPolicy 禁用 expression 的 leaf 不新增初值求值能力。使用者輸入的 expression 仍保留原文交一般驗證。
@@ -577,7 +577,9 @@ readout role proposal。有 capture 時，module 後新增 `$resonator.module.re
 ADC window 設為 `best_ro_length`。Waveform length 比 ADC window 長 0.03 µs，
 使用 `zcu_lab.templates.READOUT_LENGTH_MARGIN_US`。Trigger offset 沿用 Run snapshot。
 
-`onetone/freq` analyze 提議 `$resonator.freq`、`$resonator.kappa` 與 `$resonator.ext.theta0`。當來源 RunRecord 的
+`onetone/freq` 的 Two poles Analyze 使用所選響應模型，或在實際擬合的 IQ 窗內由 magnitude 選模型。它發布總擬合，並且只在資料支持拆分時發布有序中心、權重與共同線寬。兩種狀態都不產生 writeback。
+
+`onetone/freq` 的 One pole Analyze 提議 `$resonator.freq`、`$resonator.kappa` 與 `$resonator.ext.theta0`。當來源 RunRecord 的
 `source.cfg` 非 None 且 `source.cfg.readout` 是 pulse readout 時，adapter 也提出
 ModuleLibrary `readout_rf`，並以 writeback `role_id="readout"` 標示它是 Pulse
 readout role 的 proposal；`readout_rf` 是 target name，不是新的 role id。
@@ -591,9 +593,10 @@ readout 不是 pulse readout 時，module writeback graceful skip，只保留 pa
 raw-complex refinement；未啟用項固定為零。若 Hanger fit 的 `Qi=None`，consumer 依
 `qi_status` 呈現診斷，不將它當成數字，也不因 derived Qi 不可解釋就否決整個 fit。
 
-`onetone/freq` 的 electrical-delay 欄位接受 finite seed 或留白。留白先從固定 capture 讀取
-與本次 pulse generator／ADC 相符的 `$resonator.ext.edelay`；沒有相符先驗時，自動搜尋的上限為 100 µs。
-只有明選 hanger、自由 delay、振幅斜率開、二次相位關時選用 [投影擬合](../../lib/zcu_tools/analysis/fitting/README.md#hanger-投影擬合)。
+`onetone/freq` 建立 Run／Load 的 Analyze options 時，從固定 capture 讀取與掃描的 pulse generator／ADC
+相符的 `$resonator.ext.edelay`，用有效值預填電延遲欄位。One pole 與 Two poles 都使用表單值作為 seed。
+欄位留白或清空時，Analyze 以 100 µs 為上限自動搜尋，不再讀取 capture 找校準。
+One pole 只有明選 hanger、自由 delay、振幅斜率開、二次相位關時選用 [投影擬合](../../lib/zcu_tools/analysis/fitting/README.md#hanger-投影擬合)。
 在這條路徑，adapter 使用 fitting 回傳的 `delay_diagnostics.identifiable`，不重算網格或分支。
 等距 alias、未區分的分支或先驗衝突均省略 delay 列，其餘可用的共振提案保留。其他擬合設定
 仍在有 seed 或實際擬合格非等距時提議 delay。
@@ -601,7 +604,7 @@ raw-complex refinement；未啟用項固定為零。若 Hanger fit 的 `Qi=None`
 兩條路徑都要求有可辨識的 saved pulse route，才提出 `$resonator.ext.edelay`。
 這一列的值是 `{edelay, res_ch, ro_ch}`，因此 delay 與 route 一起接受或略過。
 沒有 cfg snapshot 的舊資料仍可分析，但不提出 route calibration。Worker 只產生 proposal，
-`ContextService` 在 preview／Apply 後負責寫入。Core 若收到明確固定的 delay，不搜尋分支。
+`ContextService` 在 preview／Apply 後負責寫入。One pole core 若收到明確固定的 delay，不搜尋分支。
 
 ---
 
