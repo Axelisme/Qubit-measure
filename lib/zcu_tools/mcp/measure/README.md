@@ -1,6 +1,6 @@
 # `zcu_tools/mcp/measure/`
 
-**Last updated:** 2026-12-04，具名視窗、recipe 審查圖與保存收尾
+**Last updated:** 2026-12-04，具名視窗、recipe 審查圖、保存收尾與 SoC 就緒狀態
 
 **讀者：** agent、framework-dev。查閱量測 MCP 的啟動、表單、operation 與寫回契約。
 
@@ -530,6 +530,8 @@ Status 的 active_path 會讀 GUI 當前 scope，其餘 captured detail 不重�
 
 全域 status 的 entry 是 null 或 GUI entry.info 的 name、result_path、database_path，
 只讀 metadata，不建立 context observation。
+`status()` 的 `soc` 只回 `{connected: bool}`，不呼叫 `soc.info`。
+需要板子描述或 QICK cfg 時，用 `rpc_call` 呼叫 [`soc.info`](../../gui/app/measure/remote/README.md#soc-replies)。
 `ready.can_run` 只表示環境 readiness。它檢查 entry、active context、SoC 與至少一張 tab 是否存在，缺項列在 `ready.missing`。未 open entry 時 missing 包含 `entry`。它不驗證任何 tab 的表單，也不保證 holder、busy 或硬體 guard 會允許 Run。
 
 即使 `ready.can_run=true` 且 `ready.missing=[]`，表單仍可能缺必填值。Run 前用 `tab.check_recipe_ready` 讀 logical errors，再用 `tab.read_recipe_field` 查欄位能力。環境 readiness 不能代替表單驗證。

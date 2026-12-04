@@ -2,9 +2,9 @@
 
 import numpy as np
 import pytest
-from zcu_tools.experiment.simulation import white_noise
 from zcu_tools.program.v2.modules.readout import PulseReadoutCfg
 from zcu_tools.program.v2.modules.waveform import ConstWaveformCfg
+from zcu_tools.simulators.environment import white_noise
 
 from tests.program._profiles import load_soccfg
 from tests.program._timeline import compile_modules

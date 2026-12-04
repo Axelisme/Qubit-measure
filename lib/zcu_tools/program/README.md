@@ -1,6 +1,6 @@
 # `zcu_tools.program` — QICK integration
 
-**Last updated:** 2026-11-23，模擬 mixin 邊界與兩種估時的 owner
+**Last updated:** 2026-12-04，從 YAML 載入板子 profile
 
 **讀者：** framework-dev。QICK 整合、程式建構與 acquisition 依賴速查。
 
@@ -16,9 +16,10 @@
 
 ## YAML compile profiles
 
-`build_soccfg(profile)` accepts a YAML-decoded mapping and returns a detached
-`QickConfig`. It constructs no hardware or acquisition source and reads no files
-or environment state. The caller owns YAML loading. Every input is required,
+`load_soccfg(path)` reads a UTF-8 board YAML file and delegates to
+`build_soccfg(profile)`, which accepts a decoded mapping without doing I/O.
+Both return a detached `QickConfig`. Neither selects a model, creates an
+acquisition SoC or connects to hardware. Every profile field is required,
 including QICK software metadata and tProc revision; the builder never substitutes
 the installed version. Invalid or missing fields raise `ValueError` with dotted
 paths such as `generators.0.fs_mult`. Unknown fields are rejected, including

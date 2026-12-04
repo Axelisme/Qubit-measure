@@ -41,11 +41,9 @@ def h_soc_connect(
     # COMMTIMEOUT bounds unreachable-board failures; simulation is a separate operation.
     req = coerce_connect_request(params)
     adapter.ctrl.connect_sync(req)
-    # Return the SoC summary directly — the same {description, is_mock} the old
-    # finished short-wait reply folded in. The structured cfg is fetched on demand
-    # via soc.info (it is ~2 KB and rarely needed at connect time).
+    # Return the description directly; callers can request the full cfg via soc.info.
     info = adapter.ctrl.get_soc_info()
-    return {"soc": {"description": info["description"], "is_mock": info["is_mock"]}}
+    return {"soc": {"description": info["description"]}}
 
 
 def h_device_setup(

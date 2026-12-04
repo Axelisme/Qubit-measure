@@ -1,6 +1,6 @@
 # Six independent fluxonium cavities
 
-**Last updated:** 2026-11-23, acquisition routing
+**Last updated:** 2026-12-04, environment cleanup
 
 **Readers:** framework-dev, lab-author, agent. Build and acquire six independent cavities through the normal simulation SoC.
 
@@ -17,7 +17,7 @@ its own circuit. The shared coil affects all six, with each circuit's own
 current offsets and periods. There is no local-line crosstalk, joint Hilbert
 space or fast-flux input. Construction does not evolve states, warm numeric
 caches or open hardware. Required `soccfg` comes from caller-owned board YAML
-through `program.build_soccfg`. It supplies the mux and ordinary channel
+through `program.load_soccfg`. It supplies the mux and ordinary channel
 capabilities independently of the physical model settings.
 
 Every round captures all seven native currents without changing the devices.
@@ -31,7 +31,7 @@ The outer `EnvironmentSnapshot` retains all seven raw currents and the full
 six-system settings identity. Bound drivers survive registry removal or rename;
 no acquisition restores startup currents.
 
-The host calls `close_backend()` after acquisitions drain, then closes its devices.
+The host calls `env.close()` after acquisitions finish, then closes its devices separately.
 Backend close leaves all seven DC drivers untouched. Delivered raw sources retain their
 noiseless ADC inputs after later acquisitions and backend close.
 
@@ -129,7 +129,7 @@ CTMC path. Independent cavities keep separate histories and sampling streams.
 Projection uses rank-1 DC energy states, not groups inferred from IQ separation.
 ADC jumps during herald affect IQ but do not feed back into later evolution.
 This does not add MIST or data-dependent feedback for active reset. The shared
-[readout planner](../../../experiment/README.md#explicit-simulation-environments)
+[readout planner](../../README.md#shared-readout-planning)
 pairs each ADC window with block intervals using that receiver's calibrated
 flight time.
 Each qubit's `numerics.projection_prune_floor` controls continuation at each point.

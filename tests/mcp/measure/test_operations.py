@@ -115,7 +115,6 @@ def test_status_indexes_gui_operations_and_session_executions(
         "state.has_active_context": {"value": True},
         "context.active": {"label": "bias"},
         "state.has_soc": {"value": True},
-        "soc.info": {"is_mock": True},
         "device.list": {"devices": [{"name": "flux", "status": "connected"}]},
         "predictor.info": {"loaded": False},
         "tab.snapshot": {
@@ -135,6 +134,10 @@ def test_status_indexes_gui_operations_and_session_executions(
         },
     }
     client = make_client(tmp_path, lambda method, params: replies[method])
+    client.transport.replies["soc.info"] = {
+        "ok": False,
+        "error": {"code": "internal_error", "message": "Board summary unavailable"},
+    }
     executions = []
     for index in range(analysis_count):
         replies["tab.analyze"] = {
@@ -176,10 +179,12 @@ def test_status_indexes_gui_operations_and_session_executions(
         client.context.session.bind(), "pending-tab", "post"
     )
     pending_summary = client.call("status", {"execution": pending.snapshot().execution})
-    assert client.call("status", {}) == {
+    # Readiness and connection status work even without a board summary.
+    status = client.call("status", {})
+    assert status.pop("soc")["connected"] is True
+    assert status == {
         "entry": replies["entry.info"]["entry"],
         "files": replies["entry.info"]["files"],
-        "soc": {"connected": True, "mock": True},
         "context": {"active": "bias"},
         "devices": [{"name": "flux", "status": "connected", "connected": True}],
         "ready": {"can_run": True, "missing": []},

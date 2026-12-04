@@ -3,7 +3,6 @@
 import numpy as np
 import pytest
 from qick.asm_v2 import QickRawParam, QickSweep1D
-from zcu_tools.experiment.simulation import white_noise
 from zcu_tools.program.v2.ir import CompiledRecord, CompiledStream
 from zcu_tools.program.v2.ir.instructions import MetaInst
 from zcu_tools.program.v2.modules.delay import Delay, DelayAuto, SoftDelay
@@ -12,6 +11,7 @@ from zcu_tools.program.v2.modules.readout import PulseReadoutCfg
 from zcu_tools.program.v2.modules.waveform import ConstWaveformCfg
 from zcu_tools.program.v2.timeline import TimelineProgramV2
 from zcu_tools.simulate.boundary import TimeBase
+from zcu_tools.simulators.environment import white_noise
 
 from tests.program._profiles import GEN_MAXV, RO_MHZ, TPROC_MHZ, load_soccfg
 from tests.program._timeline import compile_modules

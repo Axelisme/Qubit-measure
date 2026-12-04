@@ -1,6 +1,6 @@
 # `zcu_tools.experiment` — 實驗層
 
-**Last updated:** 2026-12-04，實驗 cfg 與首發等待
+**Last updated:** 2026-12-04，離線 probe 的 SoC 與裝置借用、實驗 cfg 與首發等待
 
 **讀者：** framework-dev。實驗介面、Run 資料、持久化映射與裝置操作邊界。
 
@@ -28,129 +28,6 @@ Scope.dir 第一次使用才建目錄，按 kind／作者 label 與六位 sequen
 
 Recipe 與 workflow 都使用此 host，作者以原生 async／await 等待，不使用 generator protocol 或 ScriptDriver。Workflow 在作者 finally 與 executor drain 後嘗試關閉所有 progress bars，再發布終態。Cleanup 失敗保留原始執行錯誤並附 note；沒有執行錯誤時，cleanup 失敗使 run failed。
 
-## Explicit simulation environments
-
-`simulation.py` provides `SimulationEnvironment`, `white_noise`,
-`load_environment` and `closing_environment`. A trusted Python file defines zero-argument `build_environment`.
-It returns a bound SoC, its matching compile config, the exact populated
-`DeviceManager` and a public description. GUI and Notebook share this bundle;
-there is no controller argument, registry discovery or runtime mode switch.
-`create_device(type_name, address)` retrieves explicitly addressed startup
-FakeDevices from their process-wide class container, preserving model bindings
-and settings after disconnect/name changes. The environment keeps only modeled
-address metadata, not another instance registry. Unknown types/addresses fail
-explicitly. Anonymous startup devices have no reconnect identity.
-Successful builder return transfers cleanup to the host. Read the
-[acquisition environment contract](../program/v2/simulation/README.md) before
-writing a builder or numeric source. Public Run metadata contains only the
-optional opaque `simulation_id`; private acquisition inputs remain on the binding.
-`white_noise(soccfg, *, std_adc, seed, routes)` requires a caller-built QICK
-profile, ADC sample standard deviation, seed and wiring. `routes` is a tuple of
-(generator, ADC) pairs or `"all"` for every generator × ADC pair. The environment
-does not infer board settings or select a profile file. WhiteNoise numeric code lives in `simulate.white_noise`. This composition root
-wraps its statistics and complete raw source in program's `IntegratedRound`.
-Decimated acquisition keeps per-execution `RoundSignals`. ADC and white_noise
-structurally satisfy program's `RawShots` without importing program. Processing
-or a getter requests shots from a separate retained identity. Direct means keep
-their existing moment calculation and RNG stream.
-
-The physical models live in [`simulators`](../simulators/README.md), above the framework.
-The `framework-no-simulators` import contract prevents framework packages from importing them.
-[`ftf`](../simulators/ftf/environment/README.md) composes a named YAML sample, fixed V/A memory devices,
-fixed-coordinate joint circuits, explicit evolution/population conversion and the
-single-receiver ADC. It uses the same bundle and acquisition contracts, without
-adding GUI physics or exposing state labels to ordinary Run metadata.
-
-[`single_fluxonium`](../simulators/single_fluxonium/environment/README.md) plans complete microwave/fast-flux
-timelines and assembles a one-source mock environment. Its source composes DC-basis
-population conversion, one-cavity ADC statistics, deferred raw shots and decimated
-traces. Hosts can call the optional `SimulationEnvironment.close_backend` after
-acquisition drains; device cleanup remains separate.
-
-[`six_fluxonium`](../simulators/six_fluxonium/environment/README.md) composes six independent single-cavity
-sources with six local DC drivers and one shared coil. Each circuit uses the sum
-of its local and coil reduced flux. The caller's model YAML selects mux and
-pulse generator/ADC routes; gen0/ADC0..5 and gen13/ADC6 are the supplied YAML
-example, not fixed runtime channels. The independent board YAML owns channel
-counts, types and clocks; the caller must keep both YAML files consistent.
-Readout uses per-point nearest-bare-cavity routing. Sparse integrated histograms preserve
-marginal counts without building a joint model; raw shots retain physical ADC
-sources independently of backend lifetime.
-
-`readout_plan.py` owns shared QICK drive/readout waveform conversion without
-settings or circuit physics. `drive_track` converts compiled start and duration
-ticks separately, so identical duration ticks give identical durations at any
-onset. The track ends at `start_ns + duration_ns`, which can differ by one ulp
-from converting the absolute end tick. The readout planner converts absolute
-start and end ticks separately. Neither path resnaps to 2 ns. All three
-environments share this timing, carrier-phase and envelope contract.
-See [ADR-0084](../../../docs/adr/0084-simulation-integer-time-base.md#時間契約).
-`classify_readout` separates terminal blocks, triggered nonterminal projective
-reads and untriggered cavity drives at each point. Projective reads group the
-coherent tones and bound receiver triggers at one projection time. The planner
-uses the ADC conversion to subtract the receiver's flight time from the window
-endpoints without moving the sample grid. A block's pairing interval starts at
-emission and includes ringdown until the next block starts or the point ends.
-The planner records each window's intersecting blocks separately. The last
-intersection sets its owner. At one point, windows with the same ADC and owner
-share one event and one pulse history: the union of their intersecting blocks,
-once per block. An earlier member pulse can leave a field in a later window that
-does not intersect that pulse's block. Membership never comes from another ADC
-or owner. ADCs observing the same event share the CTMC path, not pulse lists or
-receiver noise.
-
-A window entirely before the first block produces only its receiver baseline.
-It uses an existing event without field grids for that ADC at that point.
-Across points the planner first fills the per-event grid counts set by field
-windows. Remaining baseline grids use an event with no field grids at any point,
-preferring terminal. The planner neither mixes baseline and field grids nor adds
-a projection. It rejects an unrepresentable placement with the ADC, trigger and
-reason.
-`ReadoutPartition.terminal_pulses` retains terminal tones even when no ADC observes
-them. Projective block counts and each ADC's per-event grid counts must match
-across points.
-`read_event_contents` detaches each trigger's matched pulses and grid.
-`readout_contents` detaches terminal pulses and ADC grids without pairing.
-Callers can opt in to `allow_receiver_only` on `classify_readout` and
-`readout_contents`. If the selected generator has no active pulses at any point,
-classification returns no pulse blocks and contents retain the bound ADC grids
-with empty pulses. Each point's first trigger supplies its endpoint. Missing
-terminal pulses at only some points still raise `ValueError`.
-Both content functions pass each trigger's demodulation frequency and phase to
-its sample grid. `logical_event_contents` retains chronological physical events
-and each grid's original channel-local trigger column. `map_readout_events` localizes phases,
-expands point/event contents and supplies the per-content output permutation.
-Single and FTF share this mapping; six uses single's preparation interface.
-The shared planner converts common-origin carrier phases to pulse-local phases. Environment planners supply
-`ReadoutDrive` calibration and retain responsibility for receiver binding,
-physical models, evolution and sampling.
-
-Before evolution or sampling, each environment also requires equal projective
-counts and per-ADC/event grid counts across templates in one numeric preparation.
-Conflicts name the templates and layouts. Six applies this rule per routed
-physical source, not across independent cavities. Single's public `preflight`
-validates a cavity's complete ADC observation set; `prepare_readouts` builds one
-shared projection chain. Six preflights all routed sources before preparing any.
-All ADCs retain the same logical-event axis, using empty grids for events they
-do not observe. No ADC must observe terminal, but each must observe some event.
-
-Environment runtimes apply rank-1 DC energy projections at the start of each
-triggered nonterminal readout block. FTF resets the cavity field to vacuum at
-each projection and continues each DC state whose probability meets the floor
-once per point and layer. ADC samples one chain per shot for raw
-and trace, keeping herald and terminal reads paired. Compact integrated bins
-encode per-event state counts, not a physical joint across events. Program uses
-single-shot IQ for masks, classification and reducers when those require shots.
-ADC CTMC jumps during herald affect IQ only, not later density evolution. The
-projective model excludes MIST, IQ-clustered projection and data-dependent
-feedback for active reset.
-Pruning thresholds and diagnostics belong to the
-[single](../simulators/single_fluxonium/environment/README.md#complete-timelines),
-[six](../simulators/six_fluxonium/environment/README.md#routing-and-acquisition) and
-[FTF](../simulators/ftf/environment/README.md#cavity-drives) settings/runtime contracts.
-Templates without projective reads retain their existing raw, integrated and
-decimated outputs.
-
 ## Offline experiment probe
 
 `probe` 是可獨立呼叫階段的 Python package，不提供 CLI 或全流程 wrapper。
@@ -159,7 +36,7 @@ decimated outputs.
 
 | API | 輸入與效果 | 回傳 |
 | --- | --- | --- |
-| `probe.run_stage(experiment, cfg, environment)` | 借用 caller 的 SimulationEnvironment 執行公開 run，驗 Result shape／dtype 與 AXES_SPEC，更新 live 圖。不存檔或分析。 | RunStageResult 的 record、elapsed_seconds 與 pngs。 |
+| `probe.run_stage(experiment, cfg, environment)` | 借用 caller 的 `soc`、`soccfg` 與 `devices` 執行公開 run，驗 Result shape／dtype 與 AXES_SPEC，更新 live 圖。不存檔或分析。 | RunStageResult 的 record、elapsed_seconds 與 pngs。 |
 | `probe.save_stage(record, spec, directory)` | 寫 directory/data.h5，再 native restore 並逐欄比較。不執行 run 或 analyze。 | SaveStageResult 的還原 record、native_path、roundtrip_equal 與 cfg_issue。 |
 | `probe.analysis_stage(experiment, record, options)` | 對明確來源呼叫公開 analyze。不執行 run 或存檔。 | AnalysisStageResult 的 analysis 與 pngs，analysis 保留實際回傳物件。 |
 
@@ -179,9 +56,8 @@ Key 是 `live-`／`analysis-` 加 URL-escaped 圖名與 `.png`。
 Caller 自行保存 bytes 並逐張看圖。建立 Plots 前套用[共用樣式](../plotting/README.md#預設外觀)，
 實驗的原生 Matplotlib 參數與 style context 可覆寫外觀。
 Caller 負責環境 backend 與 devices 的清理，階段不更改 seed 或接線。
-以 `with closing_environment(env) as env:` 借用已建好的環境。離開時先呼叫可選的
-`close_backend`，再關閉所有 devices；正常返回與例外離開都清理，backend 清理失敗仍關閉 devices。
-進入前須已完成 builder，離開前須 drain acquisition。清理錯誤傳出，不自動重試。
+使用模擬環境時，等所有取數結束後呼叫 `env.close()`。另用 `finally` 關閉自己持有的裝置。
+見[模擬環境的清理契約](../simulators/README.md#environment-ownership)。
 既有手寫關閉區塊可維持原樣，frozen `SimulationEnvironment` 不實作 `with env`。
 Snapshot 檔案與比較由 [`tools/probe_snapshot.py`](../../../tools/README.md#probe-snapshots) 擁有，
 不放進 stage 結果或 `experiment` 的檔案格式。

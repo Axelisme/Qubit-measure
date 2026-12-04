@@ -2,9 +2,9 @@
 
 import numpy as np
 from qick import QickConfig
-from zcu_tools.experiment.simulation import white_noise
 from zcu_tools.program.v2.simulation.compiled import build_compiled_request
 from zcu_tools.program.v2.timeline import TimelineProgramV2
+from zcu_tools.simulators.environment import white_noise
 
 from tests.program._profiles import load_soccfg
 from tests.program.v2.wave_observations import analyze

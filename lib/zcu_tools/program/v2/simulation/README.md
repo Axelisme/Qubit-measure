@@ -1,6 +1,6 @@
 # Explicit acquisition environments
 
-**Last updated:** 2026-11-25, start-independent drive duration
+**Last updated:** 2026-12-04, native QICK sweeps, raw shots and forward jumps
 
 **讀者：** framework-dev。模擬 acquisition 的 request、round 與 raw source 契約。
 
@@ -9,9 +9,25 @@
 [ADR-0083](../../../../../docs/adr/0083-program-macros-and-timelines.md) defines compiled snapshots and the simulation frontend boundary.
 [ADR-0084](../../../../../docs/adr/0084-simulation-integer-time-base.md) defines the common integer request time base and pacing conversion.
 
-`SimulationAcquireMixin` enters once through `MyProgramV2`. With a
-`SimulationSoc`, it admits a synchronous call, builds one `AcquireRequest`,
-and supplies numeric round data to the existing QICK acquisition pipeline.
+For a native QICK 0.2.436 `AveragerProgramV2`, import `SimulationAcquireMixin`
+from `zcu_tools.program.v2.simulation` and list it before your program base:
+
+```python
+class SimulatedProgram(SimulationAcquireMixin, ExistingProgram):
+    pass
+```
+
+Keep the native constructor, sequence and `acquire` or `acquire_decimated` call.
+Pass the environment's paired `soccfg` to the constructor and its `soc` to acquire.
+A `SimulationSoc` admits one synchronous call, builds one `AcquireRequest`, and
+supplies numeric round data to the acquisition pipeline. An ordinary SoC uses
+QICK's original transport. Stepped simulation is not supported.
+
+Native simulation uses QICK's resolved uniform sweeps and acquisition layout,
+including reps. After `acquire`, `get_raw()` returns the last completed software
+round in ADC declaration order. Each array contains unnormalized integer I/Q
+sums with the axes `(*loop_dims, reads, 2)`, including individual reps.
+
 `with binding.acquire() as sequence:` admits one call and yields its zero-based
 integer sequence. Reentry or concurrent entry raises before consuming a sequence.
 `SimulationBinding` optionally accepts `SimulationCallbacks(wait_ready=callback)`.
@@ -27,8 +43,12 @@ ready interface before starting if startup time should be excluded.
 sums template durations and relaxation as Python integers, multiplies by reps,
 and converts the total to seconds once via `TimeBase.seconds`. Aggregate totals
 may exceed int64 and the per-request ns bound without rejecting a long acquisition.
-Timeline durations include readout, pre/post delays and pending ADC activity;
-structural templates cover every scan point once. The binding subtracts snapshot
+Timeline durations include readout, pre/post delays and pending ADC activity.
+For native QICK, the executed shot tail sets a lower bound on each point's total
+because QICK may schedule against a pulse that a jump skips. The total also
+covers the physical outputs and body plus one quantized relaxation interval.
+If QICK emits no tail delay, there is no separate native relaxation interval.
+Structural templates cover every scan point once. The binding subtracts snapshot
 and execution wall time, then sleeps only for a positive remainder. Startup
 preparation, program construction, raw materialization and round hooks are
 outside this budget. Failures during snapshot capture or execution do not wait.
@@ -117,9 +137,14 @@ Hardware acquisition does not call the binding or this clock.
 ## Compiled request builder
 
 `simulation.compiled.build_compiled_request(prog, mode, binding, sequence, routes=soc.routes)`
-reads `prog.compiled_stream` and returns detached numeric slots without calling a backend.
-It predecodes the snapshot once and evaluates scan points as independent array
-lanes. `LOOP_START` provides resolved register/wave start and step words.
+reads a `CompiledStream` and returns detached numeric slots without calling a backend.
+The framework supplies its pre-optimization IR snapshot. Native QICK supplies
+resolved instructions and labels with zero-word annotations for the body, loops
+and named control. Native `label()`, `jump()` and `cond_jump()` in `_body` use the
+same forward jump checks as the framework. Raw ASM does not supply those markers.
+QICK builds the sequence once; observation does not change the emitted ASM or binary.
+The builder predecodes the stream once and evaluates scan points as independent
+array lanes. `LOOP_START` provides resolved register/wave start and step words.
 Its `tables` map associates WMEM word addresses and field indexes with rotated
 DMEM offsets. Its `register_tables` map associates canonical register addresses
 with `offset` and ordered integer `values`. The builder applies each point's
@@ -150,7 +175,8 @@ raises `ValueError` with the ADC channel and trigger time. The raw word does not
 identify a physical DDS image. Use a named ADC config for that window. No pulse
 carrier is needed for frequency decoding; the route checks still apply.
 Static-config ADCs retain the full frequency from the shared QICK
-`calc_ro_freq` adapter.
+`calc_ro_freq` adapter. An omitted or undeclared matched generator contributes
+zero mixer offset; the explicit wiring still determines the route.
 Wave writes dispatch by `(port, tmux_ch)` across the program's declared generators
 and tProc-controlled readouts. For a port with tmux selectors, conf bits 8–15
 select the registered user with `(conf >> 8) & 0xFF`. Active lanes must select the same user;
@@ -179,9 +205,8 @@ mutable in the shot, even when later updates have equal values. Pending FIFO
 updates cannot carry across points/reps.
 This timing rule is a simulation model, not a sample-exact hardware claim.
 
-`SimulationAcquireMixin` calls this builder for `TimelineProgramV2`,
-passing the bound SoC's routes. Other SoC objects keep the
-original QICK acquisition path.
+`SimulationAcquireMixin` calls this builder for native and framework programs,
+passing the bound SoC's routes. Only `SimulationSoc` triggers request conversion.
 The core interpreter supports register ALU operations, Z/S flags, DMEM/WMEM and
 native sweep/reps shells, marked inner loops and register-selected branches.
 Body boundaries distinguish acquisition axes from body-local Repeat counters,
@@ -277,8 +302,8 @@ Other generator types are **未對照**; they are outside QICK 0.2.436's
 add their support or invent coefficients.
 
 Simulation acquisition has one frontend. `build_compiled_request` reads the
-pre-optimization compiled stream, including supported instruction effects from
-native calls and Module lowering. This does not imply support for every native
+compiled stream, including supported instruction effects from native QICK and
+framework Module lowering. This does not imply support for every native
 operation. There is no runtime frontend selector or fallback. Module lowering
 remains part of program construction; acquisition does not interpret the Module tree.
 
@@ -297,21 +322,19 @@ For example, save this as `noise_environment.py`:
 ```python
 from pathlib import Path
 
-import yaml
-from zcu_tools.experiment.simulation import white_noise
-from zcu_tools.program import build_soccfg
+from zcu_tools.program import load_soccfg
+from zcu_tools.simulators.environment import white_noise
 
 
 def build_environment():
-    profile = yaml.safe_load(Path(__file__).with_name("profile.yaml").read_text())
-    return white_noise(build_soccfg(profile), std_adc=1.0, seed=27, routes="all")
+    soccfg = load_soccfg(Path(__file__).with_name("profile.yaml"))
+    return white_noise(soccfg, std_adc=1.0, seed=27, routes="all")
 ```
 
 The caller imports the builder and owns the returned environment. GUI startup
 scripts can install its board and register its built drivers through public
-facets. The GUI does not load or select an environment. `SimulationSoc.is_mock`
-is True, so consumers can forward the board's identity without importing the
-simulation implementation.
+facets. The GUI does not load or select an environment or report the board's
+simulation identity.
 
 Notebook callers import the same builder and use its returned objects:
 
@@ -334,18 +357,17 @@ try:
     averaged = prog.acquire(env.soc, rounds=2, progress=False)
     raw = prog.get_raw()
 finally:
-    env.devices.close_all_devices()
+    try:
+        env.close()
+    finally:
+        env.devices.close_all_devices()
 ```
 
 `SimulationEnvironment` returns `soc`, matching `soccfg`, `devices` and a public
 `description`. The builder owns cleanup before successful return. The caller
-owns cleanup after return. Standalone callers can use
-`with zcu_tools.experiment.simulation.closing_environment(env) as env:` after
-building the environment. On normal or exceptional exit, it releases the optional
-backend and then closes devices, even if backend release fails. Acquisition must
-have drained before exit. The helper does not change `SimulationEnvironment` into
-a context manager or transfer GUI ownership. See the
-[experiment environment API](../../../experiment/README.md#explicit-simulation-environments).
+owns cleanup after return. Let all acquisitions finish before calling `env.close()`.
+Close the device manager separately, even if backend cleanup fails.
+See [environment ownership](../../../simulators/README.md#environment-ownership).
 GUI registration transfers each accepted driver's
 lifetime to DeviceService; rejected candidates remain caller-owned. The caller
 retains ownership of the board and other environment resources. Register their
@@ -553,8 +575,8 @@ It models no pulse response. The root seed is supplied or generated once.
 Integrated totals use PCG64 with
 `SeedSequence([root_seed, acquire_sequence, round_index, 0])`; deferred raw uses
 stream suffix 1. Decimated draws retain the three-component seed sequence.
-NumPy, backend and derivation versions are retained. Calls, including failed or stopped calls, consume distinct
-sequences. Deferred getters reuse the retained round's sampling identity.
+NumPy, backend and derivation versions are retained. Admitted calls, including
+failed or stopped calls, consume distinct sequences. Deferred getters reuse the retained round's sampling identity.
 Recreating an environment with the same seed and call sequence reproduces results
 within the recorded library versions.
 
@@ -581,13 +603,15 @@ interrupted round and raises `StoppedPartialAcquireError` at finalization if no
 round completed. A Stop observed after publication does not roll back transport.
 Successfully processed rounds still count, and no new round starts. Non-cancellation
 raw errors and processor or hook errors still propagate. Decimated acquisition
-retains the trace when Stop interrupts only pacing. Warmup and hardware acquisition
-are unchanged.
+retains the trace when Stop interrupts only pacing. A backend `Cancelled` in
+native decimated acquisition propagates to the caller. Framework decimated
+acquisition averages the completed traces, or raises `StoppedPartialAcquireError`
+if no round completed. Warmup and hardware acquisition are unchanged.
 
-Only `SimulationProvenance.identifier` is copied to public Run metadata as optional
-`simulation_id`. Backend/RNG versions and private requests remain on the typed
-binding. Seeds, device-round inputs and model content are not put in normal GUI
-or MCP metadata. Physical environments can publish a separate [debug capture](../../../simulators/README.md#debug-capture).
+The simulation binding keeps its identifier, backend/RNG versions and round
+requests for diagnostics. Run provenance does not read the binding. Seeds,
+device-round inputs and model content stay out of normal GUI and MCP metadata.
+Physical environments can publish a separate [debug capture](../../../simulators/README.md#debug-capture).
 
 General program classes depend on the public mixin entry, not frontend, binding,
 signal-packing or SoC internals. `.importlinter` enforces that direct dependency
@@ -595,7 +619,7 @@ boundary while allowing the entry to delegate internally. The
 `program-simulation-imports` contract prevents the rest of Program from importing
 `zcu_tools.simulate` or `zcu_tools.simulators` directly. The framework-wide
 `framework-no-simulators` contract still forbids dependencies on
-`zcu_tools.simulators`, including from this package. `experiment.simulation`
+`zcu_tools.simulators`, including from this package. `simulators.environment`
 composes program and device capabilities. Numeric backends depend on core records,
 not on program or GUI owners.
 

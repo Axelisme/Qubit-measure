@@ -72,6 +72,16 @@ GUI 插件自行定義 typed 成功輸出的欄位。插件決定是否輸出選
 
 實驗跨入 zcu_tools 時使用公開絕對 import，預設置頂。只有具體重型依賴或初始化限制才延遲，不藉此外移模組或建立設定式 discovery。
 
+### 實驗與 Run 不解析模擬來源
+
+**規則。** Experiment 與 Run 包裝層使用一般 SoC、板子設定與裝置介面，不辨認模擬型別，不讀取模擬 binding。新 Run 不寫 `simulation_id`。框架不以模擬身分選擇取數或保存路徑。
+
+**例子。** 同一實驗接收實機 SoC 或模擬 SoC，仍用相同的 Run 入口和結果保存流程。要確認啟動方安裝了哪個模擬環境，查 [ADR-0067 的來源日誌](0067-gui-application.md#soc-連線與模擬來源)，不查 Run。
+
+**邊界。** 不遷移或覆寫既有 Run。不用其他欄位替代 `simulation_id`。模擬判定留在 [Program 與 SoC 的接縫](0072-module-boundaries.md#真實-acquire-與模擬邊界)。
+
+**依據。** 2026-12-04，使用者：「實驗不要再解析模擬資訊，刪掉simulation_id資訊。」見[原生 QICK 模擬邊界的討論](../discussions/2026-12-04-native-qick-simulation-boundary.md)。
+
 ### 身分、定位與顯示
 
 #### 綁定身分留在 adapter
@@ -323,7 +333,7 @@ FTF Notebook 範例在組裝時明確傳 `warmup=True`，worker 數保留兩顆 
 
 2026-11-18，使用者說：「这个 ADR 0069不预编译的裁决，我怎么没印象呢？我好像没有。…我预期 GUI 启动时会预编译啊。」對兩案「A：GUI 傳 `warmup=True`，CPU 準備與 GPU 預編譯都在背景做；B：只預編譯 GPU」答「A」。原先「GUI 不預編譯」由 2026-10-20 的 `4302e30d8` 改入，沒有使用者裁決紀錄。使用者希望「使用者体感到的执行模拟速度才不会不一致」。代價是新機器或 Numba／OpenCL 快取失效後，factory 一返回就 acquire，第一次就得等全部準備。Intel Arc、d=24、7 workers 的冷快取量測中，立即 acquire 花 76.9 s，不預編譯花 22.3 s，等準備完成再 acquire 花 3.3 s。量測條件見[討論紀錄](../discussions/2026-11-18-ftf-gpu-dop853-backend.md#留下的問題)。
 
-`zcu_tools.simulators.ftf` 擁有具體 FTF 模型。其 `config` 驗證模型 YAML，`environment` 負責接線、裝置與逐 round snapshot，`physics` 提供 joint model。`simulate` 只收數值並提供通用的 evolution、population conversion 與 ADC。分工見 [[0072]]〈模組定位〉。初值只在 startup 套用，每 round 讀當下 device 值；讀取失敗不降級。正常 metadata 只保留 I/Q 與公開 provenance，不含模型真值。舊 TLS 執行機制不留相容層。依賴由 .importlinter C8、C9、C10、C12 約束；完整物理限制與 readout 起點凍結近似見 [模擬環境契約](draft/simulation-environments.md)。
+`zcu_tools.simulators.ftf` 擁有具體 FTF 模型。其 `config` 驗證模型 YAML，`environment` 負責接線、裝置與逐 round snapshot，`physics` 提供 joint model。`simulate` 只收數值並提供通用的 evolution、population conversion 與 ADC。分工見 [[0072]]〈模組定位〉。初值只在 startup 套用，每 round 讀當下 device 值；讀取失敗不降級。實機與模擬沿用同一 Run 保存流程。Run provenance 記錄軟體、主機與已有的 SoC 設定，不讀模擬 binding，也不保存模擬身分或模型真值。舊 TLS 執行機制不留相容層。依賴由 .importlinter C8、C9、C10、C12 約束；完整物理限制與 readout 起點凍結近似見 [模擬環境契約](draft/simulation-environments.md)。
 
 可信 Python 不是硬體 sandbox。使用者自行隔離主機資源，不新增模擬專用裝置黑名單或自動斷線政策，也不預建 plugin registry 或空 backend。
 

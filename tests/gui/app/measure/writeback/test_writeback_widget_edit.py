@@ -17,7 +17,6 @@ from qtpy.QtWidgets import (
     QPushButton,
 )
 from zcu_tools.cfg_model import ConstWaveformCfg, PulseSpec
-from zcu_tools.experiment.simulation import white_noise
 from zcu_tools.gui.app.measure.adapter import SessionEnv
 from zcu_tools.gui.app.measure.controller import Controller
 from zcu_tools.gui.app.measure.registry import Registry
@@ -34,6 +33,7 @@ from zcu_tools.gui.session.context_types import (
     PointCreateRequest,
 )
 from zcu_tools.gui.widgets.form import FormEditor
+from zcu_tools.simulators.environment import white_noise
 
 from tests._filesystem import DIRECTORY_OPEN_ERROR
 from tests.gui._context_reads import capture_focus

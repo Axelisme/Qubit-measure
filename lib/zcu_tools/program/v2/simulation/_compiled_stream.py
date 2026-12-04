@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from typing import NoReturn
 
-from ..base import MyProgramV2
-from ..ir.compiled_stream import CONTROL_JUMP, CONTROL_LABEL, SOURCE_END, SOURCE_START
+from ..ir.compiled_stream import (
+    CONTROL_JUMP,
+    CONTROL_LABEL,
+    SOURCE_END,
+    SOURCE_START,
+    CompiledStream,
+)
 from ..ir.hw_semantics import PORT_RESULT_REGS
 from ..ir.instruction_fields import CondCode, parse_cond_code
 from ..ir.instructions import (
@@ -325,7 +330,7 @@ class _Scopes:
         if inst.type == "LOOP_END":
             self.loops.pop()
 
-    def finish(self, prog: MyProgramV2) -> dict[str, NativeLoop]:
+    def finish(self, loop_names: Iterable[str]) -> dict[str, NativeLoop]:
         if (
             self.sources
             or self.branches
@@ -337,7 +342,7 @@ class _Scopes:
                 "MetaInst at preopt end: missing/unbalanced source, loop or body boundary markers"
             )
         if tuple(name for name in self.parts if name not in self.local_loops) != tuple(
-            name for name in prog.loop_dict if name not in self.local_loops
+            name for name in loop_names if name not in self.local_loops
         ):
             raise ValueError(
                 "MetaInst LOOP_START at preopt: native loops do not match compiled acquisition layout"
@@ -602,7 +607,8 @@ def _validate_body_jumps(
 
 
 def predecode(
-    prog: MyProgramV2,
+    stream: CompiledStream,
+    loop_names: Iterable[str],
 ) -> tuple[
     tuple[DecodedInstruction, ...], dict[str, NativeLoop], tuple[StructuredBranch, ...]
 ]:
@@ -615,7 +621,7 @@ def predecode(
     scopes = _Scopes()
     records = []
     has_control = False
-    for record in prog.compiled_stream.records:
+    for record in stream.records:
         inst = record.instruction
         try:
             if isinstance(inst, MetaInst):
@@ -641,7 +647,7 @@ def predecode(
             scopes.check_control(decoded, inst.type)
             has_control = True
         records.append(decoded)
-    loops = scopes.finish(prog)
+    loops = scopes.finish(loop_names)
     if has_control:
         _decode_control(records)
     decoded = tuple(records)

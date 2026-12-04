@@ -14,7 +14,6 @@ from numpy.typing import NDArray
 from qick import QickConfig
 
 from zcu_tools.device import DeviceManager, FakeDevice, FakeDeviceInfo
-from zcu_tools.experiment.simulation import SimulationEnvironment
 from zcu_tools.program.v2.simulation import (
     AcquireOutcome,
     IntegratedRound,
@@ -42,6 +41,7 @@ from zcu_tools.simulate.evolution import (
     RoutingHistory,
     write_capture,
 )
+from zcu_tools.simulators.environment import SimulationEnvironment
 from zcu_tools.simulators.single_fluxonium.config.schema import (
     DCBias,
     DCSource,
@@ -570,7 +570,7 @@ def six_fluxonium(  # noqa: PLR0913  # tolerated: independent optional controls 
     board YAML. It must include the configured drive/readout channels; this builder
     does not infer board capabilities or channel counts from physical wiring. Startup
     applies each initial current once. No hardware or numerical warmup runs.
-    The host owns devices after return and calls close_backend after work drains.
+    After acquisition drains, call env.close(); clean up its devices separately.
     YAML supplies the shared mux generator, six mux ADCs and separate pulse route.
     Each qubit's microwave generator binds those ADCs for transport admission;
     numeric routing keeps each control on its own circuit. Other IDs are unbound.
@@ -664,7 +664,7 @@ def six_fluxonium(  # noqa: PLR0913  # tolerated: independent optional controls 
             soccfg,
             devices,
             "Six independent fluxonium cavities with six local DC sources and one coil",
-            close_backend=source.close,
+            _release_backend=source.close,
         )
     except Exception as error:
         errors = [error]

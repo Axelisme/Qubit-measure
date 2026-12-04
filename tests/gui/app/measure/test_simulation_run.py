@@ -8,7 +8,6 @@ import pytest
 from zcu_tools.datafile import load
 from zcu_tools.experiment.native_persistence import metadata_from_container
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.simulation import white_noise
 from zcu_tools.gui.app.measure.adapter import Adapter
 from zcu_tools.gui.app.measure.app import MeasureGuiBehavior
 from zcu_tools.gui.app.measure.controller import Controller
@@ -22,6 +21,7 @@ from zcu_tools.gui.session.context_types import (
 )
 from zcu_tools.program.v2.modules.readout import PulseReadoutCfg
 from zcu_tools.program.v2.modules.waveform import ConstWaveformCfg
+from zcu_tools.simulators.environment import white_noise
 
 from tests._lab import synthetic_lab
 from tests.experiment._saving_support import SavingResult
@@ -121,7 +121,7 @@ def noise_run(qapp, tmp_path, outcome):
         )
         tab = ctrl.tab_control.new_tab("noise")
         sock = open_client(remote.start())
-        yield env, ctrl, sock, tab, entered, release
+        yield ctrl, sock, tab, entered, release
     finally:
         release.set()
         if sock is not None:
@@ -136,10 +136,8 @@ def noise_run(qapp, tmp_path, outcome):
 
 
 @pytest.mark.parametrize("outcome", ["complete", "stopped", "failure_then_retry"])
-def test_window_rpc_acquisition_saves_iq_and_public_environment_identity(
-    noise_run, outcome
-):
-    env, ctrl, sock, tab, entered, release = noise_run
+def test_window_rpc_acquisition_saves_iq_and_completion(noise_run, outcome):
+    ctrl, sock, tab, entered, release = noise_run
     started = call(sock, "tab.run_start", {"tab_id": tab})["result"]["operation_id"]
     if outcome == "stopped":
         # The accepted run reaches the held second round through real owner delivery.
@@ -173,8 +171,4 @@ def test_window_rpc_acquisition_saves_iq_and_public_environment_identity(
     np.testing.assert_array_equal(variable.values, 0)
     assert metadata_from_container(stored).completion == (
         "stopped" if outcome == "stopped" else "complete"
-    )
-    assert (
-        getattr(metadata_from_container(stored).provenance, "simulation_id", None)
-        == env.soc.binding.provenance.identifier
     )
