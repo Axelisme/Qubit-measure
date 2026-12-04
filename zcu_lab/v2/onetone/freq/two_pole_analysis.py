@@ -13,7 +13,11 @@ from zcu_tools.plotting.plots import Plots
 
 @dataclass(frozen=True)
 class TwoPoleAnalysis:
-    """Summary of a usable Two poles fit; neither outcome proposes writeback."""
+    """Summary of a usable mixture fit, never a writeback proposal.
+
+    `model` names the fitted response, Hanger or Transmission. `fit_mode`
+    identifies the selected Two poles analysis independently of the response.
+    """
 
     model: Literal["Hanger", "Transmission"]
     fit_mode: Literal["Two poles"] = field(default="Two poles", init=False)
@@ -21,6 +25,12 @@ class TwoPoleAnalysis:
 
 @dataclass(frozen=True)
 class ResolvedTwoPoleAnalysis(TwoPoleAnalysis):
+    """Resolved centers in ascending MHz and effective weights in the same order.
+
+    The weights sum to one. `common_fwhm_mhz` is the positive shared full
+    linewidth. All are point estimates; `pole_decomposition` is `resolved`.
+    """
+
     centers_mhz: tuple[float, float]
     weights: tuple[float, float]
     common_fwhm_mhz: float
@@ -29,6 +39,12 @@ class ResolvedTwoPoleAnalysis(TwoPoleAnalysis):
 
 @dataclass(frozen=True)
 class UnresolvedTwoPoleAnalysis(TwoPoleAnalysis):
+    """Usable total fit without identifiable individual poles.
+
+    `fwhm_fit_estimate_mhz` is a positive point estimate, not a verified
+    linewidth or interval. `pole_decomposition` is `unresolved`.
+    """
+
     fwhm_fit_estimate_mhz: float
     pole_decomposition: Literal["unresolved"] = field(default="unresolved", init=False)
 
@@ -40,7 +56,19 @@ def show_mixture_fit(
     *,
     plots: Plots,
 ) -> TwoPoleAnalysis:
-    """Draw the total fit and publish only the poles supported by the same fit."""
+    """Draw corrected IQ, phase and raw magnitude in the caller's `fit` figure.
+
+    Pass the fit's MHz samples and complex IQ as nonempty, finite, paired
+    vectors. The figure uses ascending frequency order without changing the
+    inputs. Raise ValueError for invalid sample arrays before touching `plots`.
+    Return the model and shared width, plus centers and weights only when resolved.
+    """
+    if freqs.ndim != 1 or signals.shape != freqs.shape or freqs.size == 0:
+        raise ValueError(
+            "mixture plot requires nonempty paired one-dimensional frequency and IQ arrays"
+        )
+    if not np.all(np.isfinite(freqs)) or not np.all(np.isfinite(signals)):
+        raise ValueError("mixture plot requires finite frequency and IQ samples")
     model = "Hanger" if fit.model == "hm" else "Transmission"
     centers, weights = fit.centers_mhz, fit.weights
     if centers is not None and weights is not None:
@@ -75,7 +103,9 @@ def show_mixture_fit(
     if (mismatch := fit.mismatch_rad) is not None:
         title += f" · mismatch fit {np.rad2deg(mismatch):+.1f}°"
     iq_ax.set(
-        title=title, xlabel="Normalized resonant I", ylabel="Normalized resonant Q"
+        title=title,
+        xlabel="Normalized resonant I (a.u.)",
+        ylabel="Normalized resonant Q (a.u.)",
     )
     iq_ax.set_aspect("equal")
     iq_ax.axhline(0, color="black", linestyle="--", linewidth=1)
@@ -103,7 +133,7 @@ def show_mixture_fit(
         iq_ax.text(
             0.5,
             0.34,
-            "Separate pole circles\nnot supported by this scan",
+            "Individual pole circles\nnot resolved",
             color="0.4",
             ha="center",
             va="center",
@@ -144,7 +174,7 @@ def _draw_poles(
             fill=False,
             edgecolor="0.55",
             linestyle="--",
-            label="Shared unweighted circle",
+            label="Unweighted reference",
         )
     )
     if fit.mismatch_rad is not None:

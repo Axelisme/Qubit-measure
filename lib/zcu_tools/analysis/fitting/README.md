@@ -1,6 +1,6 @@
 # zcu_tools.analysis.fitting
 
-**Last updated:** 2026-12-04，Two poles 複數 IQ 擬合
+**Last updated:** 2026-12-04，Two poles 取樣 aliases 與直達路徑判定
 
 **讀者：** lab-author。擬合模型、數值輸入、結果與失敗契約速查。
 
@@ -336,7 +336,9 @@ GE histogram fitting 使用 `p_avg ∈ [0, 1]` 允許兩種 readout-transition �
 
 [`fit_two_pole`](resonance/two_pole.py) 擬合至少九個有限、嚴格單調的 MHz 與複數 IQ 配對樣本。Caller 選擇 Hanger 或 Transmission，並獨立控制對數振幅斜率與相位曲率。有 delay seed 時仍在該分支擬合 delay；無 seed 時根據取樣相位搜尋分支，可限制搜尋半徑。
 
-兩個條件響應加權成一條複數 IQ 曲線。兩 pole 共用 FWHM、背景與複數共振增益，Hanger 另有共同直接路徑。結果可預測 raw IQ，也可把資料和預測轉成同一組校正 IQ 座標。只有 `resolved` 才提供有序的 `centers_mhz`、對應的 `weights` 與 `predict_pole`。未拆分時中心和權重為 `None`，FWHM 只供點估計，仍可呼叫 `predict`。無效輸入或無可用總擬合時拋出 `ValueError`；不回退成 One pole。實驗持有選點、auto 模型分類、繪圖與摘要。
+兩個條件響應加權成一條複數 IQ 曲線。兩 pole 共用 FWHM、背景與複數共振增益，Hanger 另有共同直接路徑。`predict` 預測 raw IQ，`correct_iq` 以一對一的頻率與 IQ 向量校正資料或預測。只有 `resolved` 才提供有序的 `centers_mhz` 和對應的 `weights`，並允許用 `predict_pole` 預測低頻（0）或高頻（1）pole 的 100% 權重響應。未拆分時中心和權重為 `None`，FWHM 只供點估計，仍可呼叫 `predict`。
+
+無效輸入或無可用總擬合時拋出 `ValueError`，不回退成 One pole。例如，Hanger 若只用直接路徑的包絡就能在浮點捨入精度內重現所有 IQ，不發布線寬。這不是殘差品質或最小訊噪比門檻。實驗持有選點、auto 模型分類、繪圖與摘要，見 [One-tone operator guide](../../../../zcu_lab/v2/onetone/freq/guide.md#fit-a-two-pole-mixture)。
 
 拆分判準從總擬合的 IQ 殘差估計每個 quadrature 的共同變異：用殘差平方和除以 (2N) 減自由參數數（含投影的複數係數）。以該變異乘上三自由度卡方分布的 99% 分位數作殘差增量預算。依同一預算檢查三類替代解：
 
@@ -346,4 +348,6 @@ GE histogram fitting 使用 `p_avg ∈ [0, 1]` 允許兩種 readout-transition �
 
 能支持單一有效 pole、存在跨界的競爭解、任一 profile 界線仍有可接受的解，或 profile 未收斂時，不發布個別 pole。判準假設各點、各 quadrature 的誤差獨立、同變異且近似高斯，共用背景模型也須適用。它以有限多起點與局部 profile 排查，不保證找到所有極小值。退化模型不滿足常規卡方近似；這個預算是離線辨識規則，不是 p 值、信賴區間或實機通用門檻。
 
-輸出的 delay 只對已驗證為等價的取樣格 aliases 選最小絕對值代表，正負並列取負。擬合仍使用指定的 seed 或搜尋半徑。驗證時檢查所有頻率的相對相位，變換代表時同步旋轉共用複數係數，保持取樣 IQ 不變。代表不是實體絕對 delay；不同代表在取樣點之間的 raw IQ 預測不必相同。
+輸出的 delay 只對已驗證為等價的取樣格 aliases 選最小絕對值代表，正負並列取負。等距軸容許 RF 座標捨入；有缺點的軸用原始 float64 RF 座標找精確格點。擬合仍使用指定的 seed 或搜尋半徑。驗證時檢查所有頻率的相對相位與搬移累積的相位誤差。搬移時旋轉共用複數係數，保持取樣 IQ 不變。代表不是實體絕對 delay；不同代表在取樣點之間的 raw IQ 預測不必相同。這和 [One pole 投影擬合](#hanger-投影擬合) 不同，後者用現有搜尋上限與 RF 容差判斷是否抑制 delay 寫回，不換代表。
+
+模式、拆分狀態與不寫回的取捨見 [Two poles 討論](../../../../docs/discussions/2026-12-04-onetone-two-pole-analysis.md)。

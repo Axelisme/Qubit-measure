@@ -1,9 +1,11 @@
-from dataclasses import replace
+from dataclasses import dataclass, replace
+from operator import methodcaller
 
 import numpy as np
 import pytest
 from numpy.typing import NDArray
 from zcu_tools.analysis.fitting.resonance.two_pole import (
+    TwoPoleFit,
     TwoPoleModel,
     TwoPoleOptions,
     fit_two_pole,
@@ -160,36 +162,166 @@ def test_equivalent_delay_seeds_share_the_canonical_prediction(
             assert fit.mismatch_rad == pytest.approx(_MISMATCH, abs=2e-6)
 
 
+def test_exact_gapped_grid_canonicalizes_a_high_order_delay_alias() -> None:
+    # The shortest gap contains 4097 ticks, while the final sample makes
+    # the common tick 1/32768 MHz. The RF reference falls on a half tick.
+    freqs = _REFERENCE + np.array([*(4097 * np.arange(8)), 32777]) / 32768
+    reference = (freqs[0] + freqs[-1]) / 2
+    centers = (_REFERENCE + 0.38, _REFERENCE + 0.64)
+    width = 0.23
+    detuning = freqs[:, None] - np.array(centers)
+    susceptibility = (1 + 2j * detuning / width) ** -1 @ np.array([0.6, 0.4])
+    iq = _GAIN * np.exp(-2j * np.pi * _DELAY_US * (freqs - reference)) * susceptibility
+
+    for seed in (_DELAY_US, _DELAY_US + 32768):
+        fit = fit_two_pole(
+            freqs, iq, TwoPoleOptions(model="t", edelay_branch_seed=seed)
+        )
+        assert fit.edelay_us == pytest.approx(_DELAY_US, abs=2e-6)
+        assert fit.centers_mhz == pytest.approx(centers, abs=2e-6)
+        assert fit.weights == pytest.approx((0.6, 0.4), abs=2e-6)
+        assert fit.fwhm_mhz == pytest.approx(width, abs=2e-6)
+        assert fit.resonant_gain == pytest.approx(_GAIN, abs=2e-6)
+        np.testing.assert_allclose(fit.predict(freqs), iq, atol=2e-6, rtol=0)
+
+
+def test_hanger_rejects_an_exact_direct_path_envelope_without_resonance() -> None:
+    freqs = np.linspace(5998.5, 6001.5, 101)
+    iq = (0.8 + 0.3j) * np.exp((0.17 - 2j * np.pi * 0.29) * (freqs - 6000))
+    options = TwoPoleOptions(model="hm", fit_bg_amp_slope=True, edelay_branch_seed=0.29)
+
+    with pytest.raises(ValueError, match="no usable two-pole fit"):
+        fit_two_pole(freqs, iq, options)
+
+
+@dataclass(frozen=True)
+class _ResponseCase:
+    fit: TwoPoleFit
+    freqs: NDArray[np.float64]
+    normalized: NDArray[np.complex128]
+    isolated: NDArray[np.complex128]
+
+
+@pytest.fixture(params=["hm", "t"])
+def response_fit(request: pytest.FixtureRequest) -> _ResponseCase:
+    model: TwoPoleModel = request.param
+    freqs = np.linspace(_REFERENCE - 1.5, _REFERENCE + 1.5, 101)
+    responses = (1 + 2j * (freqs[:, None] - _CENTERS)) ** -1
+    rotation = np.exp(1j * _MISMATCH) if model == "hm" else 1
+    normalized = rotation * (responses @ np.array([0.6, 0.4]))
+    physical = 1 - _COUPLING * rotation * responses if model == "hm" else responses
+    envelope = _GAIN * np.exp((_SLOPE - 2j * np.pi * _DELAY_US) * (freqs - _REFERENCE))
+    isolated = envelope[:, None] * physical
+    fit = fit_two_pole(
+        freqs,
+        isolated @ np.array([0.6, 0.4]),
+        TwoPoleOptions(
+            model=model, fit_bg_amp_slope=True, edelay_branch_seed=_DELAY_US
+        ),
+    )
+    return _ResponseCase(
+        fit, freqs, np.asarray(normalized, dtype=np.complex128), isolated
+    )
+
+
+@pytest.mark.parametrize("pole", [-1, 2, 0.0])
+def test_predict_pole_rejects_invalid_indices(
+    response_fit: _ResponseCase, pole: int | float
+) -> None:
+    # Untyped callers still get the public domain error before tuple indexing.
+    predict = methodcaller("predict_pole", response_fit.freqs, pole)
+    with pytest.raises(ValueError, match="pole index"):
+        predict(response_fit.fit)
+
+
+def test_predict_pole_evaluates_each_isolated_full_weight_response(
+    response_fit: _ResponseCase,
+) -> None:
+    case = response_fit
+    for pole in (0, 1):
+        np.testing.assert_allclose(
+            case.fit.predict_pole(case.freqs, pole),
+            case.isolated[:, pole],
+            atol=2e-6,
+            rtol=0,
+        )
+
+
+def test_correct_iq_uses_matching_frequencies_and_retains_hanger_rotation(
+    response_fit: _ResponseCase,
+) -> None:
+    case = response_fit
+    order = slice(None, None, -3)
+    raw = case.isolated @ np.array([0.6, 0.4])
+    corrected = case.fit.correct_iq(case.freqs[order], raw[order])
+    assert corrected.shape == case.freqs[order].shape
+    np.testing.assert_allclose(corrected, case.normalized[order], atol=2e-6, rtol=0)
+    expected_reference = 0.5 * np.exp(1j * _MISMATCH) if case.fit.model == "hm" else 0.5
+    assert case.fit.phase_reference == pytest.approx(expected_reference, abs=2e-6)
+
+
+@pytest.mark.parametrize("layout", ["length", "broadcast", "paired matrices"])
+def test_correct_iq_rejects_unpaired_or_non_vector_samples(
+    response_fit: _ResponseCase, layout: str
+) -> None:
+    freq = response_fit.freqs
+    raw = response_fit.isolated[:, 0]
+    if layout == "length":
+        raw = raw[:1]  # Broadcastable, but not a sample per frequency.
+    elif layout == "broadcast":
+        raw = raw[:, None]
+    else:
+        freq, raw = freq[:, None], raw[:, None]
+    with pytest.raises(ValueError, match="paired one-dimensional"):
+        response_fit.fit.correct_iq(freq, raw)
+
+
+def test_requires_an_explicit_supported_response_model() -> None:
+    freqs = np.linspace(_REFERENCE - 1.5, _REFERENCE + 1.5, 101)
+    bad_model = {"model": "auto"}
+    with pytest.raises(ValueError, match="model"):
+        fit_two_pole(
+            freqs, _mixture(freqs), replace(TwoPoleOptions(model="t"), **bad_model)
+        )
+
+
+@pytest.mark.parametrize("model", ["hm", "t"])
 @pytest.mark.parametrize(
     ("overrides", "message"),
     [
-        ({"model": "auto"}, "model"),
+        ({"fit_bg_amp_slope": 1}, "switches.*boolean"),
         ({"edelay_branch_seed": np.inf}, "seed.*finite"),
         ({"edelay_branch_seed": True}, "seed.*finite"),
         ({"edelay_max_search_radius": -1.0}, "radius.*positive"),
         ({"edelay_branch_seed": 0.0, "edelay_max_search_radius": 10.0}, "seed.*radius"),
     ],
 )
-def test_rejects_invalid_controls(overrides: dict[str, object], message: str) -> None:
+def test_rejects_invalid_controls(
+    model: TwoPoleModel, overrides: dict[str, object], message: str
+) -> None:
     freqs = np.linspace(_REFERENCE - 1.5, _REFERENCE + 1.5, 101)
     iq = _mixture(freqs)
     with pytest.raises(ValueError, match=message):
-        fit_two_pole(freqs, iq, replace(TwoPoleOptions(model="t"), **overrides))
+        fit_two_pole(freqs, iq, replace(TwoPoleOptions(model=model), **overrides))
 
 
+@pytest.mark.parametrize("model", ["hm", "t"])
 @pytest.mark.parametrize(
     ("case", "message"),
     [
+        ("mismatched lengths", "paired one-dimensional"),
         ("short", "nine samples"),
         ("duplicates", "monotonic"),
         ("nonfinite", "finite"),
         ("flat", "no usable"),
     ],
 )
-def test_rejects_unusable_samples(case: str, message: str) -> None:
+def test_rejects_unusable_samples(model: TwoPoleModel, case: str, message: str) -> None:
     freqs = np.linspace(_REFERENCE - 1.5, _REFERENCE + 1.5, 101)
     iq = _mixture(freqs)
-    if case == "short":
+    if case == "mismatched lengths":
+        iq = iq[:-1]
+    elif case == "short":
         freqs, iq = freqs[:8], iq[:8]
     elif case == "duplicates":
         freqs[2] = freqs[1]
@@ -198,4 +330,4 @@ def test_rejects_unusable_samples(case: str, message: str) -> None:
     else:
         iq.fill(1.0 + 1j)
     with pytest.raises(ValueError, match=message):
-        fit_two_pole(freqs, iq, TwoPoleOptions(model="t"))
+        fit_two_pole(freqs, iq, TwoPoleOptions(model=model))

@@ -2,20 +2,27 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
+from enum import IntEnum
 from itertools import product
-from math import isfinite
+from math import gcd, isfinite
 from numbers import Real
+from operator import index
 from typing import Literal
 
 import numpy as np
 from numpy.typing import NDArray
 from scipy.optimize import least_squares
+from scipy.signal import find_peaks
 from scipy.stats import chi2
 
-from .base import find_edelay_branch, get_rough_edelay
+from ._delay import AdjacentPhase, find_branch, max_grid_offset_error
+from .base import get_rough_edelay
 
 TwoPoleModel = Literal["hm", "t"]
+# Roundoff budget for complex arithmetic on IQ scaled to unit peak magnitude.
+_IQ_ROUNDOFF = 64.0 * np.finfo(np.float64).eps
 
 
 @dataclass(frozen=True)
@@ -108,13 +115,23 @@ class TwoPoleFit:
     def predict_pole(
         self, freqs: NDArray[np.float64], pole: Literal[0, 1]
     ) -> NDArray[np.complex128]:
-        """Evaluate with the low (0) or high (1) pole at 100% weight, without refitting."""
+        """Evaluate raw IQ at MHz coordinates with one pole at 100% weight.
+
+        Use index 0 for the lower frequency and 1 for the higher. Raise
+        ValueError for other indices or if the fit is unresolved.
+        """
+        try:
+            pole_index = index(pole)
+        except TypeError as exc:
+            raise ValueError("pole index must be 0 (lower) or 1 (higher)") from exc
+        if type(pole) is bool or pole_index not in (0, 1):
+            raise ValueError("pole index must be 0 (lower) or 1 (higher)")
         if not self.resolved:
             raise ValueError("cannot predict an individual pole of an unresolved fit")
         return self._raw_iq(
             freqs,
             self.resonant_gain
-            * _lorentzian(freqs, self._centers_mhz[pole], self.fwhm_mhz),
+            * _lorentzian(freqs, self._centers_mhz[pole_index], self.fwhm_mhz),
         )
 
     def _raw_iq(
@@ -127,10 +144,18 @@ class TwoPoleFit:
     ) -> NDArray[np.complex128]:
         """Remove the common envelope from raw IQ at the matching MHz samples.
 
+        Pass one-dimensional arrays with the same shape, one raw IQ per
+        frequency. Return one corrected IQ per pair in input order. Raise
+        ValueError if the shapes do not match this contract.
+
         Transmission divides out the complex gain. Hanger subtracts the
         direct path, uses its phase as the reference, and divides by the
         magnitude of the coupling, retaining the shared mismatch rotation.
         """
+        if freqs.ndim != 1 or raw_iq.shape != freqs.shape:
+            raise ValueError(
+                "correction requires paired one-dimensional frequency and IQ arrays"
+            )
         corrected = raw_iq / self._envelope(freqs)
         direct = self.direct_path
         if direct is None:
@@ -164,6 +189,7 @@ def _envelope(
 
 @dataclass(frozen=True)
 class _Sweep:
+    freqs_mhz: NDArray[np.float64]
     xs: NDArray[np.float64]
     iq: NDArray[np.complex128]
     reference_mhz: float
@@ -203,6 +229,7 @@ class _Sweep:
         max_rf = float(np.max(np.abs(freqs)))
         tolerance = (4 * np.finfo(float).eps * max(max_rf, span)) / span
         return cls(
+            freqs,
             (freqs - reference) / span,
             signals / scale,
             reference,
@@ -211,43 +238,80 @@ class _Sweep:
             tolerance,
         )
 
-    def on_grid(self, ticks: NDArray[np.float64], period: float) -> bool:
-        """Validate one proposed alias lattice on all samples, not just its gaps."""
-        error = np.abs((self.xs - self.xs[0]) - ticks / period)
-        return bool(
-            np.all(error <= self.grid_tolerance) and np.max(error) * period <= 1e-8
-        )
-
     def uniform(self) -> bool:
-        return self.on_grid(np.arange(len(self.xs), dtype=np.float64), len(self.xs) - 1)
+        """Recognize a uniform grid, allowing RF rounding but not phase drift."""
+        span_ticks = len(self.xs) - 1
+        uniform = np.arange(len(self.xs), dtype=np.float64) / span_ticks
+        error = max_grid_offset_error(self.xs - self.xs[0], uniform)
+        return error <= self.grid_tolerance and error * span_ticks <= 1e-8
 
     def canonical_delay(self, turns: float) -> tuple[float, complex]:
         """Return equivalent delay and coefficient rotation, in the sweep basis."""
         offsets = self.xs - self.xs[0]
-        shortest = float(np.min(np.diff(self.xs)))
-        # A useful alias period cannot exceed 2|turns|. Its phase across the
-        # shortest gap must be an integer. Only accept a verified lattice.
-        trials = int(min((shortest + self.grid_tolerance) * 2 * abs(turns) + 1, 4096))
-        for multiplier in range(1, trials + 1):
-            ticks = np.rint(offsets * (multiplier / shortest))
-            period = float(ticks[-1] / offsets[-1])
-            if not self.on_grid(ticks, period):
-                continue
-            half = 0.5 * period
-            shift = np.floor(turns / period + 0.5) * period
+        # Intended uniform RF grids can accumulate rounding before normalization.
+        # For gapped samples use their exact float64 lattice, not a gap scan.
+        span_ticks = (
+            len(self.xs) - 1 if self.uniform() else _lattice_span(self.freqs_mhz)
+        )
+        rounding = 32 * np.finfo(float).eps * abs(turns)
+        if span_ticks > 2 * (abs(turns) + rounding):
+            return turns, 1 + 0j
+        period = float(span_ticks) / float(offsets[-1])
+        lattice = np.rint(offsets * period) / period
+        error = max_grid_offset_error(offsets, lattice)
+        if error > self.grid_tolerance or error * period > 1e-8:
+            return turns, 1 + 0j
+        shift = np.floor(turns / period + 0.5) * period
+        canonical = turns - shift
+        if abs(canonical - 0.5 * period) <= rounding:
+            shift += period  # An exact half-period tie uses the negative alias.
             canonical = turns - shift
-            rounding = 32 * np.finfo(float).eps * max(abs(turns), period)
-            if abs(canonical - half) <= rounding:
-                shift += period  # An exact half-period tie uses the negative alias.
-                canonical = turns - shift
-            phase_error = np.abs(shift * offsets - np.rint(shift * offsets))
-            if np.max(phase_error) > 1e-8:
-                return turns, 1 + 0j
-            rotation = complex(
-                np.exp(-2j * np.pi * np.remainder(shift * self.xs[0], 1))
-            )
-            return float(canonical), rotation
-        return turns, 1 + 0j
+        # A large shift magnifies RF rounding. Bound that drift before taking
+        # the floating-point phase remainder, which can round it away.
+        phase_error = np.abs(shift * offsets - np.rint(shift * offsets))
+        if error * abs(shift) > 1e-8 or np.max(phase_error) > 1e-8:
+            return turns, 1 + 0j
+        rotation = complex(np.exp(-2j * np.pi * np.remainder(shift * self.xs[0], 1)))
+        return float(canonical), rotation
+
+
+def _lattice_span(freqs_mhz: NDArray[np.float64]) -> int:
+    """Return the exact RF span in coarsest common lattice ticks."""
+    # Float64 denominators are powers of two. The common scale therefore
+    # has bounded bit size, even for subnormal frequencies.
+    ratios = [float(freq).as_integer_ratio() for freq in freqs_mhz]
+    scale = max(denominator for _, denominator in ratios)
+    first, last = (n * (scale // d) for n, d in (ratios[0], ratios[-1]))
+    span = last - first
+    tick = span
+    for numerator, denominator in ratios[1:-1]:
+        tick = gcd(tick, numerator * (scale // denominator) - first)
+        if tick == 1:
+            break
+    return span // tick
+
+
+class _Coordinate(IntEnum):
+    """Positions in the SciPy vector; optional envelope terms follow DELAY."""
+
+    LOW_CENTER = 0
+    HIGH_CENTER = 1
+    WIDTH = 2
+    HIGH_WEIGHT = 3
+    DELAY = 4
+    LOG_SLOPE = 5
+
+
+def _profile_rss(
+    residual: Callable[[NDArray[np.float64]], NDArray[np.float64]],
+    start: NDArray[np.float64],
+    lower: NDArray[np.float64],
+    upper: NDArray[np.float64],
+) -> float:
+    candidate = least_squares(
+        residual, np.clip(start, lower, upper), bounds=(lower, upper), max_nfev=300
+    )
+    return 2 * float(candidate.cost) if candidate.success else float("nan")
 
 
 @dataclass(frozen=True)
@@ -266,7 +330,7 @@ class _Profile:
 
     def background(self, coordinates: NDArray[np.float64]) -> tuple[float, float]:
         """Return the enabled envelope coefficients in the normalized frequency basis."""
-        slope = float(coordinates[5]) if self.fit_slope else 0.0
+        slope = float(coordinates[_Coordinate.LOG_SLOPE]) if self.fit_slope else 0.0
         curvature = float(coordinates[-1]) if self.fit_curvature else 0.0
         return slope, curvature
 
@@ -274,7 +338,9 @@ class _Profile:
         self, coordinates: NDArray[np.float64]
     ) -> tuple[NDArray[np.complex128], NDArray[np.complex128]]:
         """Solve the linear IQ coefficients for fixed nonlinear coordinates."""
-        low, high, width, weight, turns = map(float, coordinates[:5])
+        low, high, width, weight, turns = map(
+            float, coordinates[: _Coordinate.DELAY + 1]
+        )
         slope, curvature = self.background(coordinates)
         xs = self.sweep.xs
         envelope = _envelope(xs, turns, slope, curvature)
@@ -344,8 +410,14 @@ class _Profile:
             )
             if candidate.success and np.isfinite(candidate.cost):
                 xs = np.asarray(candidate.x, dtype=np.float64)
-                if xs[0] > xs[1]:
-                    xs[0], xs[1], xs[3] = xs[1], xs[0], 1 - xs[3]
+                low, high, weight = (
+                    _Coordinate.LOW_CENTER,
+                    _Coordinate.HIGH_CENTER,
+                    _Coordinate.HIGH_WEIGHT,
+                )
+                if xs[low] > xs[high]:
+                    xs[low], xs[high] = xs[high], xs[low]
+                    xs[weight] = 1 - xs[weight]
                 converged.append(_Solution(xs, 2 * float(candidate.cost), delay))
         return converged
 
@@ -353,54 +425,49 @@ class _Profile:
         """Profile the coincident and one-effective-pole null (the same response)."""
         lower, upper = self.bounds(solution.delay)
         coords = solution.coordinates
-        start = np.r_[
-            (1 - coords[3]) * coords[0] + coords[3] * coords[1], coords[2], coords[4:]
+        low, high, width, weight, *envelope = coords
+        start = np.asarray([(1 - weight) * low + weight * high, width, *envelope])
+        free = [
+            _Coordinate.LOW_CENTER,
+            _Coordinate.WIDTH,
+            *range(_Coordinate.DELAY, len(coords)),
         ]
-        free = [0, 2, *range(4, len(coords))]
 
         def residual(values: NDArray[np.float64]) -> NDArray[np.float64]:
-            return self.residual(
-                np.r_[values[0], values[0], values[1], 0.5, values[2:]]
-            )
+            center, width, *envelope = values
+            return self.residual(np.asarray([center, center, width, 0.5, *envelope]))
 
-        candidate = least_squares(
-            residual,
-            np.clip(start, lower[free], upper[free]),
-            bounds=(lower[free], upper[free]),
-            max_nfev=300,
-        )
-        return 2 * float(candidate.cost) if candidate.success else float("nan")
+        return _profile_rss(residual, start, lower[free], upper[free])
 
-    def boundary_rss(self, solution: _Solution, index: int, value: float) -> float:
-        """Refit all nuisance coordinates at one boundary of the pole region."""
+    def boundary_rss(
+        self, solution: _Solution, fixed: _Coordinate, value: float
+    ) -> float:
+        """Refit nuisance coordinates with one center or the high weight fixed."""
         lower, upper = self.bounds(solution.delay)
-        if not lower[index] < value < upper[index]:
+        if not lower[fixed] < value < upper[fixed]:
             return float("inf")  # This boundary is outside the fit domain.
         start = solution.coordinates.copy()
-        if index == 0:
-            lower[1] = value
-        elif index == 1:
-            upper[0] = value
+        low, high = _Coordinate.LOW_CENTER, _Coordinate.HIGH_CENTER
+        if fixed == low:
+            lower[high] = value
+        elif fixed == high:
+            upper[low] = value
         else:
             # Parameterize the second center as a fraction of the available
             # interval above the first. A fixed weight must refer to the high pole.
-            start[1] = (start[1] - start[0]) / max(0.5 - start[0], np.finfo(float).eps)
-            lower[1], upper[1] = 0, 1
-        free = [i for i in range(len(start)) if i != index]
+            start[high] = (start[high] - start[low]) / max(
+                0.5 - start[low], np.finfo(float).eps
+            )
+            lower[high], upper[high] = 0, 1
+        free = [i for i in range(len(start)) if i != fixed]
 
         def residual(values: NDArray[np.float64]) -> NDArray[np.float64]:
-            coords = np.insert(values, index, value)
-            if index == 3:
-                coords[1] = coords[0] + (0.5 - coords[0]) * coords[1]
+            coords = np.insert(values, fixed, value)
+            if fixed == _Coordinate.HIGH_WEIGHT:
+                coords[high] = coords[low] + (0.5 - coords[low]) * coords[high]
             return self.residual(coords)
 
-        candidate = least_squares(
-            residual,
-            np.clip(start[free], lower[free], upper[free]),
-            bounds=(lower[free], upper[free]),
-            max_nfev=300,
-        )
-        return 2 * float(candidate.cost) if candidate.success else float("nan")
+        return _profile_rss(residual, start[free], lower[free], upper[free])
 
     def is_resolved(self, best: _Solution, alternatives: list[_Solution]) -> bool:
         """Check the null, disconnected minima, and local profile boundaries."""
@@ -410,15 +477,15 @@ class _Profile:
         dof = 2 * len(self.sweep.xs) - fitted_reals
         sigma2 = max(best.rss / dof, (64 * np.finfo(float).eps) ** 2)
         cutoff = best.rss + float(chi2.ppf(0.99, df=3)) * sigma2
-        low, high, _, weight = map(float, best.coordinates[:4])
+        low, high, _, weight = map(float, best.coordinates[: _Coordinate.DELAY])
         if not low < high or not 0 < weight < 1:
             return False
         # To label two centers, each must stay in its own neighborhood. The
         # weight must be useful beyond just excluding zero and one.
         limits = (
-            (0, low, (high - low) / 4),
-            (1, high, (high - low) / 4),
-            (3, weight, 0.15),
+            (_Coordinate.LOW_CENTER, low, (high - low) / 4),
+            (_Coordinate.HIGH_CENTER, high, (high - low) / 4),
+            (_Coordinate.HIGH_WEIGHT, weight, 0.15),
         )
         competitive: dict[_DelayWindow, _Solution] = {}
         for candidate in alternatives:
@@ -439,14 +506,39 @@ class _Profile:
                         return False
         return True
 
+    def is_direct_path_only(self, fit: TwoPoleFit) -> bool:
+        """Check whether the enabled hanger envelope alone explains IQ to roundoff."""
+        if self.model != "hm" or np.any(self.sweep.iq == 0):
+            return False  # Transmission has no direct path; an envelope has no zero.
+        xs, iq = self.sweep.xs, self.sweep.iq
+        # De-rotate by the fitted branch so unwrap need only recover the small
+        # remaining phase. Fit the null independently of optimizer stop tolerances.
+        phase = xs * (-2 * np.pi * fit.edelay_us * self.sweep.span_mhz)
+        if self.fit_curvature:
+            offsets_mhz = xs * self.sweep.span_mhz
+            phase += fit.bg_phase_curvature * offsets_mhz**2
+        phase_residual = np.unwrap(np.angle(iq * np.exp(-1j * phase)))
+        constant = np.ones_like(xs)
+        phase_terms = np.column_stack(
+            (constant, xs, xs**2) if self.fit_curvature else (constant, xs)
+        )
+        amp_terms = phase_terms[:, :2] if self.fit_slope else phase_terms[:, :1]
+        amp, *_ = np.linalg.lstsq(amp_terms, np.log(np.abs(iq)), rcond=None)
+        angle, *_ = np.linalg.lstsq(phase_terms, phase_residual, rcond=None)
+        null_iq = np.exp(amp_terms @ amp + 1j * (phase + phase_terms @ angle))
+        return bool(np.max(np.abs(null_iq - iq)) <= _IQ_ROUNDOFF)
+
     def restore(self, coordinates: NDArray[np.float64]) -> TwoPoleFit:
         """Convert a nonlinear solution and its projected gains back to MHz and IQ."""
-        first, second, width, weight, turns = map(float, coordinates[:5])
+        low, high, width, weight, turns = map(
+            float, coordinates[: _Coordinate.DELAY + 1]
+        )
         _, coefficients = self.project(coordinates)
         direct = complex(coefficients[0]) if self.model == "hm" else None
         gain = complex(coefficients[-1])
-        floor = 64.0 * np.finfo(np.float64).eps
-        if abs(gain) <= floor or (direct is not None and abs(direct) <= floor):
+        if abs(gain) <= _IQ_ROUNDOFF or (
+            direct is not None and abs(direct) <= _IQ_ROUNDOFF
+        ):
             raise ValueError(
                 "no usable two-pole fit: the complex response scale vanishes"
             )
@@ -459,7 +551,7 @@ class _Profile:
         turns, rotation = self.sweep.canonical_delay(turns)
         fit = TwoPoleFit(
             model=self.model,
-            _centers_mhz=(ref + span * first, ref + span * second),
+            _centers_mhz=(ref + span * low, ref + span * high),
             _high_weight=weight,
             resolved=False,
             fwhm_mhz=span * width,
@@ -513,7 +605,8 @@ def _delay_windows(sweep: _Sweep, options: TwoPoleOptions) -> list[_DelayWindow]
     radius = float(2 * (len(sweep.xs) - 1))
     if options.edelay_max_search_radius is not None:
         radius = min(radius, options.edelay_max_search_radius * sweep.span_mhz)
-    seed = find_edelay_branch(sweep.xs, sweep.iq, search_radius=radius)
+    coherence = AdjacentPhase(sweep.xs, sweep.iq[None, :])
+    seed = find_branch(coherence, rough, radius)
     low, high = rough - radius, rough + radius
 
     def window(turns: float) -> _DelayWindow:
@@ -524,35 +617,30 @@ def _delay_windows(sweep: _Sweep, options: TwoPoleOptions) -> list[_DelayWindow]
     windows = [window(seed)]
     if sweep.uniform():
         return windows  # Every exact alias yields the same sampled pole problem.
-    for other in _competing_delay_seeds(sweep, low, high):
+    for other in _competing_delay_seeds(coherence, low, high):
         if all(abs(other - branch.seed) >= local_radius for branch in windows):
             windows.append(window(other))
     return windows
 
 
-def _competing_delay_seeds(sweep: _Sweep, low: float, high: float) -> list[float]:
+def _competing_delay_seeds(
+    coherence: AdjacentPhase, low: float, high: float
+) -> list[float]:
     """Nominate other nonuniform-grid branches from adjacent phase coherence.
 
     Coherence only scouts branches. Compare them by re-optimizing the same
     complex objective, not by treating a phase-score tie as ambiguous poles.
     """
-    magnitude = np.abs(sweep.iq)
-    units = np.divide(
-        sweep.iq, magnitude, out=np.zeros_like(sweep.iq), where=magnitude > 1e-12
-    )
-    cross = units[1:] * units[:-1].conj()
     turns = np.linspace(low, high, int(np.ceil(8 * (high - low))) + 1)
-    steps = np.diff(sweep.xs)
-    scores = np.empty_like(turns)
-    for start in range(0, len(turns), 256):
-        grid = turns[start : start + 256, None]
-        scores[start : start + len(grid)] = np.real(
-            np.exp(2j * np.pi * grid * steps) @ cross
-        )
-    peaks = np.flatnonzero(
-        (scores >= np.r_[float("-inf"), scores[:-1]])
-        & (scores > np.r_[scores[1:], float("-inf")])
-    )
+    scores = coherence.score(turns, chunk_size=256)
+    # Include the endpoints. For ties keep the last point of a leveling
+    # shoulder as well as a flat peak; find_peaks omits flat shoulders.
+    padded = np.r_[-np.inf, scores, -np.inf]
+    if np.any(scores[1:] == scores[:-1]):
+        peaks = np.flatnonzero((scores >= padded[:-2]) & (scores > padded[2:]))
+    else:
+        peaks, _ = find_peaks(padded)
+        peaks -= 1
     ranked = sorted(peaks, key=lambda index: (-scores[index], turns[index]))
     return [float(turns[index]) for index in ranked[:8]]
 
@@ -624,6 +712,10 @@ def fit_two_pole(
         except ValueError:
             continue
         if np.all(np.isfinite(total.predict(freqs))):
+            if profile.is_direct_path_only(total):
+                raise ValueError(
+                    "no usable two-pole fit: the direct path explains IQ to roundoff"
+                )
             if profile.is_resolved(candidate, candidates):
                 return replace(total, resolved=True)
             return total

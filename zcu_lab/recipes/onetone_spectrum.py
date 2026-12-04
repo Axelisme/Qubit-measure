@@ -81,7 +81,7 @@ class OnetoneSpectrumInputs(RecipeInputs):
     )
     edelay: float | None | Keep = Field(
         KEEP,
-        description="Set Analyze delay seed (µs); omit to keep the prefill, or pass null for automatic search.",
+        description="Set Analyze › Electrical delay seed (µs); omit to keep the prefill, or pass null for auto search.",
     )
 
 
