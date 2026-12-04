@@ -1,6 +1,6 @@
 # `gui.app.measure.remote`
 
-**Last updated:** 2026-12-04，SoC replies
+**Last updated:** 2026-12-04，具名視窗、審查圖與 SoC 回覆
 
 **讀者：** framework-dev。量測 GUI 的 RPC 方法、控制權與來源投影契約。
 
@@ -122,9 +122,10 @@ creates files or locks, writes results, or changes entry/point selection.
 未開 entry 仍可預覽合法 tab，current 值為 null。Apply 仍以 no_context 拒絕。
 Arb 資產提案的 kind 是 `arb_asset`。Preview 回樣本數、微秒長度、峰值與現有資產的比較結果，不回樣本陣列。
 提交收據回資產 owner 確認的 `status`、`sample_count` 與 `duration_us`，不是 preview 摘要。
-`tab.writeback_accept(tab_id, stages)` 接受有序的 `{subtab_id, ids}` 清單，不帶 `expected_revision`。
-Owner 在同一次 dispatch 核對 Primary／Post 全部選定 IDs，unknown／duplicate 在第一筆寫入前拒絕。
-通過後按 Primary、Post、各 pane 的候選順序寫入 owner 當下 draft 的值與目的地，不還原捕捉時的 proposal。
+`tab.writeback_accept(tab_id, stages)` 接受有序的 `{subtab_id, ids, edits?}` 清單。
+`edits` 使用 `tab.writeback_write` 的單項格式，每筆必須對應同 pane 的已選 ID。
+Owner 在同一次 dispatch 核對全部 IDs、套用草稿編輯，並驗證所有選定的最終草稿，再依 Primary、Post 和各 pane 的候選順序寫入。
+草稿驗證失敗保留已完成的草稿變更，目的地寫入尚未開始。
 接受回覆 `{status, written, error}`，written 以 pane 與穩定 item ID 記錄已確認成功前綴。
 先呼叫 `tab.writeback_begin(tab_id)` 取得 owner 配置的一次性 `submission_id`，再帶到
 `tab.writeback_write` 或 `tab.writeback_accept`。Begin 不代表已寫入，同 ID 重複提交會拒絕。
@@ -315,8 +316,11 @@ unchanged. Qt's deferred close turn avoids reentrancy, not socket delivery races
 
 ## Wire contract
 
-Wire version 144 removes the simulation flag from the SoC replies and advances
-`GUI_VERSION` to 177. MCP imports `WIRE_VERSION` from
+Wire version 145 includes [named dialog commands](#named-dialogs), named reads
+from committed analysis operations, and edits to captured writeback selections.
+It advances `GUI_VERSION` to 178. Wire version 146 removes `is_mock` from
+[SoC replies](#soc-replies) and advances `GUI_VERSION` to 179.
+MCP imports `WIRE_VERSION` from
 [`wire_version.py`](wire_version.py) and rejects a GUI with a different wire version.
 
 - One connection has at most one in-flight RPC.
@@ -521,6 +525,20 @@ They do not return a Save handle or require
 `operation.await` followed by `tab.snapshot`. Optional Run/Analyze source IDs
 still bind the result being saved; they are not Save IDs.
 
+Use `{section:"analysis", name:"results"}` for Primary or
+`{section:"post_analysis", name:"results"}` for Post. In that artifact,
+`members["figure:<name>"]` lists the native Database PNG first, then its
+point or global copy. The order includes failed attempts. Read the status and
+path of the first output to retrieve the native PNG for the selected source.
+Figure names come from the bound analysis reply's `presentation.figure_names`.
+`tab.get_figure` with `name`, `operation_id`, and the corresponding
+`subtab_id` renders that named figure from the committed analysis on the GUI owner thread.
+The reply contains `png_b64` and the decoded size in `bytes`. The read leaves
+the view selection and formal Save untouched. A missing name returns
+`precondition_failed`. A replaced result returns `precondition_failed` with
+reason `result_superseded`. Passing `out_path` with `name` returns
+`invalid_params`. Unnamed view reads still accept `out_path`.
+
 ## Contract references
 
 - [Shared GUI](../../../README.md)：frame/queue limits and response-delivery failures。
@@ -529,6 +547,7 @@ still bind the result being saved; they are not Save IDs.
 - [`wire_version.py`](wire_version.py)：wire handshake and version bump rules。
 - [ADR-0070](../../../../../../docs/adr/0070-control-identity.md)：control identity and GUI gates。
 - [ADR-0068](../../../../../../docs/adr/0068-remote-transport.md)：transport、expected errors、events 與 GUI／MCP 分工。
+- [ADR-0075](../../../../../../docs/adr/0075-agent-interface-layers.md#recipe-寫回審查圖) covers named review images and recipe persistence.
 - [ADR-0065](../../../../../../docs/adr/0065-cfg-editing.md)／[ADR-0008](../../../../../../docs/adr/0008-cfg-editor-session.md)：Form 與 writeback。
 - [ADR-0066](../../../../../../docs/adr/0066-operation-lifecycle.md)／[ADR-0063](../../../../../../docs/adr/0063-persistence-ownership.md)：operation、shutdown、provenance 與 persistence。
 - [Measure framework](../README.md)／[MCP bridge](../../../../mcp/measure/README.md)：application owners 與 agent-facing policy。

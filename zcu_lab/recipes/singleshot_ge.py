@@ -138,7 +138,7 @@ async def singleshot_ge(
     tab.check_ready()
 
     await tab.run()
-    try:
+    with tab.save_on_exit():
         primary = await tab.analyze(
             "primary",
             result=GESummary,
@@ -164,7 +164,7 @@ async def singleshot_ge(
         primary_writeback_applied = False
         primary_answer = await tab.ask_writeback(stage="primary")
         if primary_answer.accepted:
-            receipt = tab.accept_writeback(primary_answer.items)
+            receipt = tab.accept_writeback(primary_answer.selections)
             receipt.raise_for_error()
             primary_writeback_applied = bool(receipt.items)
 
@@ -187,7 +187,7 @@ async def singleshot_ge(
         post_writeback_applied = False
         post_answer = await tab.ask_writeback(stage="post")
         if post_answer.accepted:
-            receipt = tab.accept_writeback(post_answer.items)
+            receipt = tab.accept_writeback(post_answer.selections)
             receipt.raise_for_error()
             post_writeback_applied = bool(receipt.items)
 
@@ -204,8 +204,6 @@ async def singleshot_ge(
             primary_writeback_applied=primary_writeback_applied,
             post_writeback_applied=post_writeback_applied,
         )
-    finally:
-        tab.save()
 
 
 DEFINITION = singleshot_ge

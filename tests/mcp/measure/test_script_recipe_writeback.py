@@ -4,13 +4,12 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
-from pydantic import TypeAdapter
+from pydantic import TypeAdapter, ValidationError
 from zcu_tools.format_version import YamlValue
 from zcu_tools.gui.app.measure.writeback import ParameterWriteback
 from zcu_tools.gui.app.measure.writeback.submissions import WritebackCompleted
 from zcu_tools.gui.remote.errors import ErrorCode, RemoteError
 from zcu_tools.mcp.measure.recipe_api import (
-    InvalidWritebackSelectionError,
     RecipeSession,
     WritebackReceipt,
     recipe,
@@ -64,11 +63,11 @@ def test_ask_writeback_can_select_either_analyzed_stage(tmp_path: Path) -> None:
                 (stage, "Q1.freq")
             ]
             reply = client.call(
-                "answer",
+                "answer_and_wait",
                 {
                     "execution": key,
                     "request_id": pending["request_id"],
-                    "answer": {"accepted": False, "items": []},
+                    "answer": {"accepted": False, "selections": []},
                 },
             )
         assert reply.data["status"] == "completed"
@@ -87,7 +86,7 @@ def test_accept_writeback_rejects_candidates_from_an_earlier_question(
         await tab.analyze("post", result=Fit)
         earlier = await tab.ask_writeback(stage="post")
         await tab.ask_writeback(stage="primary")
-        tab.accept_writeback(earlier.items)
+        tab.accept_writeback(earlier.selections)
         return Report(count=inputs.count)
 
     client = make_client(tmp_path, TwoStageWritebackGui().respond, recipes=(synthetic,))
@@ -96,29 +95,31 @@ def test_accept_writeback_rejects_candidates_from_an_earlier_question(
         key = pending_post["execution"]
         post = pending_post["pending_question"]
         pending_primary = client.call(
-            "answer",
+            "answer_and_wait",
             {
                 "execution": key,
                 "request_id": post["request_id"],
                 "answer": {
                     "accepted": True,
-                    "items": post["question"]["proposal"]["items"],
+                    "selections": [
+                        {"id": item["id"]}
+                        for item in post["question"]["proposal"]["items"]
+                    ],
                 },
             },
         ).data
         reply = client.call(
-            "answer",
+            "answer_and_wait",
             {
                 "execution": key,
                 "request_id": pending_primary["pending_question"]["request_id"],
-                "answer": {"accepted": False, "items": []},
+                "answer": {"accepted": False, "selections": []},
             },
         )
         assert reply.data["status"] == "failed"
         detail = client.call("status", {"execution": key, "detail": "full"})
         assert detail["error"]["type"] == "InvalidWritebackSelectionError"
-        assert "latest proposal" in detail["error"]["message"]
-        assert "Ask again for stage 'post'" in detail["error"]["message"]
+        assert "Unknown writeback candidate" in detail["error"]["message"]
         assert not any(
             method == "tab.writeback_begin" for method, _ in client.transport.sent
         )
@@ -159,7 +160,7 @@ def test_ask_writeback_fails_before_preview_for_unanalyzed_stage(
     [
         ("duplicate", "Duplicate writeback candidate"),
         ("rejected", "Rejected writeback cannot select items"),
-        ("unknown", "Unknown or modified writeback candidate"),
+        ("unknown", "Unknown writeback candidate"),
     ],
 )
 def test_invalid_writeback_selection_can_be_corrected_on_same_request(
@@ -178,20 +179,24 @@ def test_invalid_writeback_selection_can_be_corrected_on_same_request(
         waiting = client.call("synthetic", {"count": 9}).data
         pending = waiting["pending_question"]
         (item,) = pending["question"]["proposal"]["items"]
-        items = (
-            [item, item]
+        choice = {"id": item["id"]}
+        choices = (
+            [choice, choice]
             if problem == "duplicate"
-            else [{**item, "name": "Q2.freq"}]
+            else [{"id": "unknown-id"}]
             if problem == "unknown"
-            else [item]
+            else [choice]
         )
         request = {
             "execution": waiting["execution"],
             "request_id": pending["request_id"],
         }
         rejected = client.call(
-            "answer",
-            {**request, "answer": {"accepted": problem != "rejected", "items": items}},
+            "answer_and_wait",
+            {
+                **request,
+                "answer": {"accepted": problem != "rejected", "selections": choices},
+            },
         )
         assert rejected.is_error is True
         assert rejected.data == {
@@ -201,7 +206,8 @@ def test_invalid_writeback_selection_can_be_corrected_on_same_request(
             "pending_request_id": pending["request_id"],
         }
         corrected = client.call(
-            "answer", {**request, "answer": {"accepted": True, "items": [item]}}
+            "answer_and_wait",
+            {**request, "answer": {"accepted": True, "selections": [choice]}},
         )
         assert corrected.data["status"] == "completed"
     finally:
@@ -227,7 +233,7 @@ def test_recipe_timeout_retains_owner_submission_for_receipt_query(
         await tab.run()
         await tab.analyze("primary", result=Fit)
         proposal = await tab.ask_writeback()
-        receipts.append(tab.accept_writeback(proposal.items))
+        receipts.append(tab.accept_writeback(proposal.selections))
         return Report(count=inputs.count)
 
     client = make_client(tmp_path, respond, recipes=(synthetic,))
@@ -268,7 +274,7 @@ def test_failed_receipt_raises_with_owner_diagnostic_and_finally_saves(
         try:
             await tab.analyze("primary", result=Fit)
             answer = await tab.ask_writeback()
-            receipt = tab.accept_writeback(answer.items)
+            receipt = tab.accept_writeback(answer.selections)
             receipts.append(receipt)
             receipt.raise_for_error()
             return Report(count=inputs.count)
@@ -281,13 +287,16 @@ def test_failed_receipt_raises_with_owner_diagnostic_and_finally_saves(
         execution.wait(3)
         pending = execution.snapshot().pending_question
         assert pending is not None
-        execution.answer(
+        execution.answer_and_wait(
             {
                 "request_id": pending.request_id,
                 "answer": {
                     "accepted": True,
-                    "items": pending.question.model_dump(mode="json")["proposal"][
-                        "items"
+                    "selections": [
+                        {"id": item["id"]}
+                        for item in pending.question.model_dump(mode="json")[
+                            "proposal"
+                        ]["items"]
                     ],
                 },
             }
@@ -396,6 +405,55 @@ def test_owner_submission_receipt_retains_prefix_and_rejects_duplicate_commit(
     assert gui.read_context().value("general.ext.first") == 20.0
 
 
+@pytest.mark.parametrize(
+    ("invalid", "message"),
+    [
+        ("nonfinite", "finite numbers"),
+        ("retarget", "nonempty dot-separated segments"),
+        ("existing_form", "gain"),
+    ],
+)
+def test_invalid_post_proposal_fails_before_primary_writes(
+    writeback_gui: Callable[[bool, bool], WritebackGui], invalid: str, message: str
+) -> None:
+    gui = writeback_gui(invalid == "existing_form", False)
+    post: dict[str, object] = {"subtab_id": "post_analysis", "ids": ["param-1"]}
+    if invalid == "existing_form":
+        gui.owner.submit(
+            gui.writeback_control.set_writeback_item_for_pane,
+            "tab-1",
+            "post_analysis",
+            "ml-1",
+            edits={("gain",): "invalid"},
+        ).result()
+        post["ids"] = ["ml-1"]
+    elif invalid == "retarget":
+        post["edits"] = [{"id": "param-1", "target": "general..bad"}]
+    else:
+        post["edits"] = [{"id": "param-1", "value": float("inf")}]
+    submission = gui.respond("tab.writeback_begin", {"tab_id": "tab-1"})
+    with pytest.raises(RemoteError, match=message):
+        gui.respond(
+            "tab.writeback_accept",
+            {
+                "tab_id": "tab-1",
+                "submission_id": submission["submission_id"],
+                "stages": [
+                    {"subtab_id": "analysis", "ids": ["param-1"]},
+                    post,
+                ],
+            },
+        )
+    current = gui.read_context()
+    assert not current.lookup("general.ext.first").present
+    assert not current.lookup("general.ext.second").present
+    receipt = gui.respond(
+        "tab.writeback_receipt", {"submission_id": submission["submission_id"]}
+    )
+    assert receipt["status"] == "failed"
+    assert receipt["completed"] == []
+
+
 def test_accept_same_target_across_stages_writes_primary_before_post(
     tmp_path: Path, writeback_gui: Callable[[bool, bool], WritebackGui]
 ) -> None:
@@ -415,7 +473,7 @@ def test_accept_same_target_across_stages_writes_primary_before_post(
         await tab.analyze("primary", result=Fit)
         await tab.analyze("post", result=Fit)
         decision = await tab.ask_writeback()
-        tab.accept_writeback(decision.items).raise_for_error()
+        tab.accept_writeback(decision.selections).raise_for_error()
         return Report(count=inputs.count)
 
     client = make_client(tmp_path, gui.respond, recipes=(synthetic,))
@@ -428,11 +486,14 @@ def test_accept_same_target_across_stages_writes_primary_before_post(
             ("post", "general.ext.first"),
         ]
         accepted = client.call(
-            "answer",
+            "answer_and_wait",
             {
                 "execution": waiting["execution"],
                 "request_id": pending["request_id"],
-                "answer": {"accepted": True, "items": items[::-1]},
+                "answer": {
+                    "accepted": True,
+                    "selections": [{"id": item["id"]} for item in reversed(items)],
+                },
             },
         )
         assert accepted.data["status"] == "completed"
@@ -463,7 +524,7 @@ def test_accept_writes_current_post_draft_after_question(
             await tab.analyze("primary", result=Fit)
             await tab.analyze("post", result=Fit)
             answer = await tab.ask_writeback()
-            receipts.append(tab.accept_writeback(answer.items))
+            receipts.append(tab.accept_writeback(answer.selections))
             return Report(count=inputs.count)
         finally:
             tab.save()
@@ -503,10 +564,13 @@ def test_accept_writes_current_post_draft_after_question(
                     else {"proposed_value": 99.0}
                 ),
             ).result()
-        execution.answer(
+        execution.answer_and_wait(
             {
                 "request_id": pending.request_id,
-                "answer": {"accepted": True, "items": items},
+                "answer": {
+                    "accepted": True,
+                    "selections": [{"id": item["id"]} for item in items],
+                },
             }
         )
         assert receipts[0].status == "completed"
@@ -524,6 +588,68 @@ def test_accept_writes_current_post_draft_after_question(
             )
         assert [item.stage for item in receipts[0].items] == ["primary", "post"]
         assert receipts[0].error is None
+    finally:
+        client.context.session.close()
+
+
+@pytest.mark.parametrize("kind", ["value", "module", "invalid_module"])
+def test_writeback_answer_can_keep_override_and_skip(
+    tmp_path: Path, kind: str, writeback_gui: Callable[[bool, bool], WritebackGui]
+) -> None:
+    gui = writeback_gui(kind != "value", kind == "value")
+
+    @recipe("synthetic", "Apply selected entries from both analysis stages")
+    async def synthetic(session: RecipeSession, inputs: Inputs) -> Report:
+        tab = session.open_tab("synthetic")
+        await tab.run()
+        await tab.analyze("primary", result=Fit)
+        await tab.analyze("post", result=Fit)
+        decision = await tab.ask_writeback()
+        tab.accept_writeback(decision.selections).raise_for_error()
+        return Report(count=inputs.count)
+
+    client = make_client(tmp_path, gui.respond, recipes=(synthetic,))
+    try:
+        waiting = client.call("synthetic", {"count": 9}).data
+        pending = waiting["pending_question"]
+        first, second, *_ = pending["question"]["proposal"]["items"]
+        override = (
+            {"value": 99.0}
+            if kind == "value"
+            else {
+                "edits": [
+                    {"path": ["gain"], "value": 0.9 if kind == "module" else "invalid"}
+                ]
+            }
+        )
+        reply = client.call(
+            "answer_and_wait",
+            {
+                "execution": waiting["execution"],
+                "request_id": pending["request_id"],
+                "answer": {
+                    "accepted": True,
+                    "selections": [
+                        {"id": first["id"]},
+                        {"id": second["id"], **override},
+                    ],
+                },
+            },
+        )
+        context = gui.read_context()
+        if kind == "invalid_module":
+            assert reply.data["status"] == "failed"
+            assert not context.lookup("general.ext.first").present
+        else:
+            assert reply.data["status"] == "completed"
+            assert context.value("general.ext.first") == 20.0
+            if kind == "module":
+                pulse = context.library.entry_value("Q1.pulses.pi", kind="module")
+                assert isinstance(pulse, dict) and pulse["gain"] == 0.9
+            else:
+                assert context.value("general.ext.second") == 99.0
+                assert not context.lookup("general.ext.rejected").present
+                assert not context.lookup("general.ext.later").present
     finally:
         client.context.session.close()
 
@@ -574,7 +700,7 @@ def test_accept_upserts_at_active_target_with_original_item_ids(
         await tab.run()
         await tab.analyze("primary", result=Fit)
         answer = await tab.ask_writeback()
-        receipts.append(tab.accept_writeback(answer.items))
+        receipts.append(tab.accept_writeback(answer.selections))
         receipts[-1].raise_for_error()
         return Report(count=inputs.count)
 
@@ -625,7 +751,7 @@ def test_captured_owner_writes_in_order_and_retains_confirmed_prefix(
             await tab.analyze("primary", result=Fit)
             await tab.analyze("post", result=Fit)
             answer = await tab.ask_writeback()
-            receipt = tab.accept_writeback(answer.items)
+            receipt = tab.accept_writeback(answer.selections)
             receipts.append(receipt)
             receipt.raise_for_error()
             return Report(count=inputs.count)
@@ -639,10 +765,13 @@ def test_captured_owner_writes_in_order_and_retains_confirmed_prefix(
         pending = execution.snapshot().pending_question
         assert pending is not None
         items = pending.question.model_dump(mode="json")["proposal"]["items"]
-        execution.answer(
+        execution.answer_and_wait(
             {
                 "request_id": pending.request_id,
-                "answer": {"accepted": True, "items": items},
+                "answer": {
+                    "accepted": True,
+                    "selections": [{"id": item["id"]} for item in items],
+                },
             }
         )
         current = gui.read_context()
@@ -681,29 +810,42 @@ def change_gain(value: YamlValue, gain: float) -> None:
     pulse["gain"] = gain
 
 
-def test_mutated_nested_proposal_is_rejected_without_owner_write(
+def test_legacy_answer_items_leave_question_pending_without_owner_write(
     tmp_path: Path,
 ) -> None:
     gui = MappingWritebackGui()
 
-    @recipe("synthetic", "Reject author edits to captured module values")
+    @recipe("synthetic", "Review the captured module proposal")
     async def synthetic(session: RecipeSession, inputs: Inputs) -> Report:
         tab = session.open_tab("synthetic")
         await tab.run()
         await tab.analyze("primary", result=Fit)
-        proposal = await tab.ask_writeback()
-        change_gain(proposal.items[0].value, 0.9)
-        with pytest.raises(
-            InvalidWritebackSelectionError,
-            match="Unknown or modified writeback candidate",
-        ):
-            tab.accept_writeback(proposal.items)
+        decision = await tab.ask_writeback()
+        if decision.accepted:
+            tab.accept_writeback(decision.selections)
         return Report(count=inputs.count)
 
     client = make_client(tmp_path, gui.respond, recipes=(synthetic,))
     try:
         execution = start(client, "synthetic")
-        answer_writeback(execution)
+        execution.wait(3)
+        pending = execution.snapshot().pending_question
+        assert pending is not None
+        items = pending.question.model_dump(mode="json")["proposal"]["items"]
+        with pytest.raises(ValidationError, match="selections"):
+            execution.answer_and_wait(
+                {
+                    "request_id": pending.request_id,
+                    "answer": {"accepted": True, "items": items},
+                }
+            )
+        assert execution.snapshot().pending_question == pending
+        execution.answer_and_wait(
+            {
+                "request_id": pending.request_id,
+                "answer": {"accepted": False, "selections": []},
+            }
+        )
         assert gui.writes == 0
         snapshot = execution.snapshot()
         assert snapshot.status == "completed"
@@ -729,10 +871,10 @@ def test_receipt_mapping_cannot_mutate_retained_candidates_or_details(
         await tab.run()
         await tab.analyze("primary", result=Fit)
         proposal = await tab.ask_writeback()
-        receipt = tab.accept_writeback(proposal.items)
+        receipt = tab.accept_writeback(proposal.selections)
         change_gain(receipt.items[0].value, 0.9)
         try:
-            tab.accept_writeback(proposal.items).raise_for_error()
+            tab.accept_writeback(proposal.selections).raise_for_error()
         except ValueError as error:
             failures.append(str(error))
         return Report(count=inputs.count)
@@ -786,7 +928,7 @@ def test_alias_receipt_confirms_by_item_id_not_authored_target(tmp_path: Path) -
         await tab.run()
         await tab.analyze("primary", result=Fit)
         proposal = await tab.ask_writeback()
-        receipts.append(tab.accept_writeback(proposal.items))
+        receipts.append(tab.accept_writeback(proposal.selections))
         return Report(count=inputs.count)
 
     client = make_client(tmp_path, respond, recipes=(synthetic,))

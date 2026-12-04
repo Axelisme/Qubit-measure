@@ -137,7 +137,7 @@ async def amplitude_rabi(
     tab.check_ready()
 
     await tab.run()
-    try:
+    with tab.save_on_exit():
         analysis = await tab.analyze(
             "primary",
             result=AmplitudeRabiSummary,
@@ -156,7 +156,7 @@ async def amplitude_rabi(
         decision = await tab.ask_writeback()
         writeback_applied = False
         if decision.accepted:
-            receipt = tab.accept_writeback(decision.items)
+            receipt = tab.accept_writeback(decision.selections)
             receipt.raise_for_error()
             writeback_applied = bool(receipt.items)
 
@@ -172,8 +172,6 @@ async def amplitude_rabi(
             pi2_gain_err=report_number(analysis.result.pi2_amp_err),
             writeback_applied=writeback_applied,
         )
-    finally:
-        tab.save()
 
 
 DEFINITION = amplitude_rabi

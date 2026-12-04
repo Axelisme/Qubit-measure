@@ -20,6 +20,10 @@
 - 2026-11-20 [Recipe 報告與執行進度](2026-11-20-recipe-report-polish.md)：介面回報。轉出 owner 的 fit quality 與 STIRAP 網格峰值；取數中的 execution 顯示 Run 進度。
 - 2026-11-20 [Two-qubit MCP recipes 的首版範圍與輸入](2026-11-20-two-qubit-recipes.md)：介面設計。首版選七個實驗，每個 recipe 跑一輪，由各 recipe 宣告 Open／Reset 欄位。
 - 2026-11-20 [fluxdep GUI 跟隨 agent 操作](2026-11-20-fluxdep-gui-follows-agent.md)：顯示跟隨。成功的非唯讀操作切到目標譜、主頁與階段，不轉移控制權。
+- 2026-12-03 [Recipe 寫回題的分析證據與選擇](2026-12-03-recipe-writeback-review.md) 記錄逐筆覆寫、adapter 證據、PNG 交付和存圖錯誤的取捨。
+- 2026-12-03 [Recipe 交接的等待預算](2026-12-03-recipe-handoff-wait.md) 記錄啟動、回答、互動完成的等待邊界與工具命名。
+- 2026-12-04 [Recipe 審查圖與正式存檔](2026-12-04-recipe-review-figures.md)：保存時機。審查圖隨 MCP 服務保留，正式產物由 recipe 收尾保存。
+- 2026-12-04 [Recipe 固定 Run 的收尾與保存收據](2026-12-04-recipe-run-save-scope.md) 記錄收尾區塊固定的來源、收據歸屬及雙重失敗診斷。
 
 - 2026-12-03 [Measure 具名視窗的遠端開啟與取圖](2026-12-03-measure-named-dialogs.md)：介面擴充。由同一份 GUI 名單開窗與取圖，Predictor 在 Remote 下可看不可改。見 [ADR-0068](../adr/0068-remote-transport.md#measure-具名視窗) 與 [ADR-0070](../adr/0070-control-identity.md#measure-predictor)。
 

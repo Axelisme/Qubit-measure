@@ -102,7 +102,7 @@ async def ro_optimize_chain_length(
     tab.check_ready()
 
     await tab.run()
-    try:
+    with tab.save_on_exit():
         analysis = await tab.analyze("primary", result=ChainAnalysis)
         if analysis.result is None:
             return RoOptimizeChainLengthReport(analysis_failure=analysis.reason)
@@ -110,8 +110,6 @@ async def ro_optimize_chain_length(
             length_us=report_number(analysis.result.best.setting),
             **chain_report_fields(analysis.result),
         )
-    finally:
-        tab.save()
 
 
 DEFINITION = ro_optimize_chain_length

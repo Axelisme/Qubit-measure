@@ -36,10 +36,12 @@ from __future__ import annotations
 # Named Entry windows now report their "entry" identifier in open_dialogs.
 # Arb asset writeback previews and receipts expose the arb_asset kind.
 # Primary analysis presentations include optional adapter-authored summary lines.
+# Captured writeback can edit selected IDs across panes before Apply.
+# Named figure reads bind to a committed analysis operation.
 # Holder-gated open and capture methods use the named dialog registry.
 # SoC connection and info replies report board data without a mock flag.
-WIRE_VERSION = 144
+WIRE_VERSION = 146
 
 # Bump for meaningful GUI code changes that need a reload signal.
 # Wire-contract changes bump both versions.
-GUI_VERSION = 177
+GUI_VERSION = 179

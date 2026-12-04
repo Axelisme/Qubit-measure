@@ -625,6 +625,14 @@ def test_save_rpc_selects_primary_and_post_results_without_name_collision(
             assert snapshot["artifacts"][section]["results"] == artifact.model_dump(
                 mode="json"
             )
+            for member, saved in artifact.members.items():
+                if member.startswith("figure:"):
+                    native, copy = saved
+                    assert native.format == copy.format == "png"
+                    assert Path(native.path).is_relative_to(
+                        session.entry.database_path / "runs"
+                    )
+                    assert Path(copy.path).is_relative_to(session.entry.result_path)
             outputs = [
                 output for members in artifact.members.values() for output in members
             ]

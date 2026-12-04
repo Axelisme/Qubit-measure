@@ -131,11 +131,9 @@ async def onetone_spectrum_over_power(
     tab.check_ready()
 
     await tab.run()
-    try:
+    with tab.save_on_exit():
         tab.preview()
         return OnetoneSpectrumOverPowerReport(map_acquired=True)
-    finally:
-        tab.save()
 
 
 DEFINITION = onetone_spectrum_over_power

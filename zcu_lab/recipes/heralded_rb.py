@@ -56,7 +56,7 @@ async def heralded_rb(
     tab.check_ready()
 
     await tab.run()
-    try:
+    with tab.save_on_exit():
         analysis = await tab.analyze("primary", result=RBHeraldedAnalysis)
         if analysis.result is None:
             return RBHeraldedReport(
@@ -87,8 +87,6 @@ async def heralded_rb(
             ee_reference_fit_quality=ee_reference,
             ee_interleaved_fit_quality=ee_interleaved,
         )
-    finally:
-        tab.save()
 
 
 DEFINITION = heralded_rb

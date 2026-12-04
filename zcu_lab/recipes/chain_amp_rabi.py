@@ -138,7 +138,7 @@ async def chain_amp_rabi(
     tab.check_ready()
 
     await tab.run()
-    try:
+    with tab.save_on_exit():
         analysis = await tab.analyze("primary", result=ChainAmpRabiSummary)
         if analysis.result is None:
             return ChainAmpRabiReport(
@@ -170,8 +170,6 @@ async def chain_amp_rabi(
             tail_fraction=analysis.result.tail_fraction,
             first_read_pi_gain=report_number(analysis.result.first_read_pi_amp),
         )
-    finally:
-        tab.save()
 
 
 DEFINITION = chain_amp_rabi
