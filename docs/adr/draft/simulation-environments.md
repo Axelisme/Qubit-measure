@@ -182,7 +182,7 @@ Adapter 處理 QICK channel ordering、shape 與 nearest-even int64 rounding；�
 
 Root seed 可指定或生成。各 acquire 使用獨立抽樣流，round／point／shot 有明確身份；取消不重用已消耗的 acquire 序號。只快取確定性計算，完整 key 與 round index／seed 分開；清 cache 不改相同輸入與 seed 的結果，不承諾跨 library 版本 bit-exact。
 
-Acquire 與 round 記錄可引用去重，但模型、waveform、設定內容必須保留且可解析，不能只留下可被覆寫的路徑。正常 GUI／MCP 只取得 I/Q、分析、控制值與公開 provenance；private truth／重播資料分開，不以模型真值幫操作者校準。這是介面界線，不是對本機檔案權限的 sandbox。
+Acquire 與 round 記錄可引用去重，但模型、waveform、設定內容必須保留且可解析，不能只留下可被覆寫的路徑。正常 GUI／MCP 取得 I/Q、分析、控制值與一般 Run provenance。Run provenance 不讀模擬 binding。模型真值與重播資料另存，不以模型真值幫操作者校準。這是介面界線，不是對本機檔案權限的 sandbox。
 
 量測 agent 同樣以量測取得初值、估計與裁定。模擬器真值是 preset YAML 的模型參數（例如 FTF `ftf.yaml` 的 chip 與 dc_bias），以及由它們推出的頻譜與矩陣元素。只有使用者為 debug 明確授權的任務才讀真值，讀到的數字記為 debug 對照，不寫成量測結果。
 

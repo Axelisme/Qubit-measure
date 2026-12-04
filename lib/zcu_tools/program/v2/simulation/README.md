@@ -584,10 +584,10 @@ raw errors and processor or hook errors still propagate. Decimated acquisition
 retains the trace when Stop interrupts only pacing. Warmup and hardware acquisition
 are unchanged.
 
-Only `SimulationProvenance.identifier` is copied to public Run metadata as optional
-`simulation_id`. Backend/RNG versions and private requests remain on the typed
-binding. Seeds, device-round inputs and model content are not put in normal GUI
-or MCP metadata. Physical environments can publish a separate [debug capture](../../../simulators/README.md#debug-capture).
+The simulation binding keeps its identifier, backend/RNG versions and round
+requests for diagnostics. Run provenance does not read the binding. Seeds,
+device-round inputs and model content stay out of normal GUI and MCP metadata.
+Physical environments can publish a separate [debug capture](../../../simulators/README.md#debug-capture).
 
 General program classes depend on the public mixin entry, not frontend, binding,
 signal-packing or SoC internals. `.importlinter` enforces that direct dependency
