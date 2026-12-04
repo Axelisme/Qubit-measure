@@ -433,7 +433,7 @@ def fitting_ge_and_plot(
             threshold,
             g_pdfs,
             e_pdfs,
-            logscale=options.logscale,
+            options=options,
         )
 
         title = _diagnostic_title(
@@ -768,14 +768,19 @@ def _format_ge_fit_axes(
     g_pdfs: NDArray[np.float64],
     e_pdfs: NDArray[np.float64],
     *,
-    logscale: bool,
+    options: GEFitOptions,
 ) -> None:
-    """Apply the shared threshold and optional histogram logarithmic limits."""
+    """Format the combined, ground-preparation and excited-preparation axes in order."""
     for ax in axes:
         ax.axvline(threshold, color="0.2", linestyle="--")
 
-    if logscale:
+    if options.logscale:
         y_max, y_min = 1.5 * np.max([g_pdfs, e_pdfs]), np.min([g_pdfs, e_pdfs]) + 1e-4
-        for ax in axes:
+        population_y_max = y_max
+        if options.raw_iq_diagnostic:
+            # Reserve 15% of the original log span for the two in-axes legends.
+            population_y_max *= (y_max / y_min) ** 0.15
+        upper_limits = (y_max, population_y_max, population_y_max)
+        for ax, upper in zip(axes, upper_limits, strict=True):
             ax.set_yscale("log")
-            ax.set_ylim(y_min, y_max)
+            ax.set_ylim(y_min, upper)
