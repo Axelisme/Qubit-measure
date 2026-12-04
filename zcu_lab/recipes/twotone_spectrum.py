@@ -135,7 +135,7 @@ async def twotone_spectrum(
     tab.check_ready()
 
     await tab.run()
-    try:
+    with tab.save_on_exit():
         analysis = await tab.analyze(
             "primary",
             result=TwotoneSpectrumSummary,
@@ -165,8 +165,6 @@ async def twotone_spectrum(
             linewidth_err_mhz=report_number(analysis.result.fwhm_err),
             writeback_applied=writeback_applied,
         )
-    finally:
-        tab.save()
 
 
 DEFINITION = twotone_spectrum

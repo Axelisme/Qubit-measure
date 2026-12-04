@@ -37,8 +37,9 @@ from __future__ import annotations
 # Arb asset writeback previews and receipts expose the arb_asset kind.
 # Primary analysis presentations include optional adapter-authored summary lines.
 # Captured writeback can edit selected IDs across panes before Apply.
-WIRE_VERSION = 143
+# Named figure reads bind to a committed analysis operation.
+WIRE_VERSION = 144
 
 # Bump for meaningful GUI code changes that need a reload signal.
 # Wire-contract changes bump both versions.
-GUI_VERSION = 176
+GUI_VERSION = 177

@@ -259,8 +259,9 @@ def test_stopped_script_await_unwinds_author_and_preserves_cleanup_error(
 
 
 @pytest.mark.parametrize("await_kind", ["analyze", "writeback"])
-def test_cancel_pending_value_await_unwinds_without_an_error(
-    tmp_path: Path, await_kind: Literal["analyze", "writeback"]
+@pytest.mark.parametrize("save_fails", [False, True])
+def test_cancel_pending_value_await_unwinds_through_save_scope(
+    tmp_path: Path, await_kind: Literal["analyze", "writeback"], save_fails: bool
 ) -> None:
     gui = SyntheticGui()
     analysis_started = Event()
@@ -281,16 +282,15 @@ def test_cancel_pending_value_await_unwinds_without_an_error(
     async def synthetic(session: RecipeSession, inputs: Inputs) -> Report:
         tab = session.open_tab("synthetic")
         await tab.run()
-        try:
-            if await_kind == "analyze":
+        with tab.save_on_exit():
+            try:
                 await tab.analyze("primary", result=Fit)
-            else:
-                await tab.analyze("primary", result=Fit)
-                await tab.ask_writeback()
-            continued.append(True)
-            return Report(count=inputs.count)
-        finally:
-            unwinding.append(sys.exception())
+                if await_kind == "writeback":
+                    await tab.ask_writeback()
+                continued.append(True)
+                return Report(count=inputs.count)
+            finally:
+                unwinding.append(sys.exception())
 
     # Only the analysis case holds the operation; writeback reaches a real question.
     client = make_client(
@@ -298,6 +298,11 @@ def test_cancel_pending_value_await_unwinds_without_an_error(
         respond if await_kind == "analyze" else gui.respond,
         recipes=(synthetic,),
     )
+    if save_fails:
+        client.transport.replies["tab.save_artifacts"] = {
+            "ok": False,
+            "error": {"code": "internal", "message": "save refused"},
+        }
     try:
         execution = start(client, "synthetic")
         if await_kind == "analyze":
@@ -312,11 +317,24 @@ def test_cancel_pending_value_await_unwinds_without_an_error(
         assert len(unwinding) == 1
         assert isinstance(unwinding[0], ScriptCancelled)
         assert snapshot.status == "cancelled"
-        assert snapshot.error is None
         assert snapshot.outcome is not None
         assert snapshot.outcome.report is None
         assert len(snapshot.outcome.runs) == 1
         assert not snapshot.outcome.runs[0].stop_requested
+        assert len(snapshot.outcome.runs[0].saves) == (0 if save_fails else 1)
+        if save_fails:
+            full = client.call(
+                "status", {"execution": snapshot.execution, "detail": "full"}
+            )
+            assert full["error"] == {
+                "type": "GuiRpcError",
+                "phase": "image_save",
+                "message": "GUI Error (internal): save refused",
+                "recovery": None,
+            }
+            assert full["outcome"]["runs"][0]["save_errors"] == [full["error"]]
+        else:
+            assert snapshot.error is None
     finally:
         client.context.session.close()
 

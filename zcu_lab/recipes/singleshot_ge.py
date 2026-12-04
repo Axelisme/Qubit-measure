@@ -138,7 +138,7 @@ async def singleshot_ge(
     tab.check_ready()
 
     await tab.run()
-    try:
+    with tab.save_on_exit():
         primary = await tab.analyze(
             "primary",
             result=GESummary,
@@ -204,8 +204,6 @@ async def singleshot_ge(
             primary_writeback_applied=primary_writeback_applied,
             post_writeback_applied=post_writeback_applied,
         )
-    finally:
-        tab.save()
 
 
 DEFINITION = singleshot_ge

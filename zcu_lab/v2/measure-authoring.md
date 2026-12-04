@@ -2,7 +2,7 @@
 
 **讀者：** lab-author、framework-dev、agent。撰寫 Measure adapter、Form、recipe、operator guide 與校準 writeback。
 
-**Last updated:** 2026-11-09
+**Last updated:** 2026-12-04，recipe 保存收尾
 
 使用者入口見 [tutorial](../tutorial/README.md)。
 
@@ -286,7 +286,7 @@ async def custom_spectrum(session: RecipeSession, inputs: Inputs) -> Report:
     tab.check_ready()
 
     await tab.run()
-    try:
+    with tab.save_on_exit():
         analysis = await tab.analyze(
             "primary", result=TwotoneSpectrumSummary,
             updates={"model_type": inputs.model_type},
@@ -303,8 +303,6 @@ async def custom_spectrum(session: RecipeSession, inputs: Inputs) -> Report:
             freq=report_number(analysis.result.freq),
             writeback_applied=applied,
         )
-    finally:
-        tab.save()
 ```
 
 這個例子的 report 與 Analyze 摘要都呈現擬合的 qubit 頻率。若擬合值為 5800.125 MHz，兩處都寫 `Qubit frequency (MHz) = 5800.125`。
@@ -323,8 +321,8 @@ Center／span 成對提供或成對省略，不從目前 endpoints 或校準補�
 全 KEEP 等同不帶 updates。Null 原樣交分析 owner 判定，不在 recipe 偷換成省略。
 參數讀取用 `tab.read_parameter`，裝置快取單位用 `session.device_unit`，不使用 RPC models。
 
-`select`、`set`、`command`、`apply_overrides`、`check_ready`、`run`、`analyze`、問答、寫回與 `save` 沿用 RecipeTab 的公開介面。
-`run` 成功後才進入 Save 的 `finally`，分析失敗仍保存 raw data 與已完成產物。
+`select`、`set`、`command`、`apply_overrides`、`check_ready`、`run`、`analyze`、問答、寫回與 `save_on_exit` 沿用 RecipeTab 的公開介面。
+`run` 成功後才進入 `with tab.save_on_exit():`。分析拋錯離開區塊時，仍保存該 Run 的 raw data 與已完成產物。
 不要把整段改成無法插入步驟的 `run_all`。需要換分析時，就在 `analyze` 呼叫處換 stage、
 owner 型別或分析參數，不必先修改基底。
 

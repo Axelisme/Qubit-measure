@@ -117,7 +117,7 @@ async def mux_twotone_flux_local(
 
     await tab.run()
     tones: list[MuxFluxToneReport] = []
-    try:
+    with tab.save_on_exit():
         for update in updates:
             analysis = await tab.analyze(
                 "primary", result=MuxFluxPickSummary, interactive=True, updates=update
@@ -144,8 +144,6 @@ async def mux_twotone_flux_local(
                 )
             )
         return MuxFluxReport(tones=tones)
-    finally:
-        tab.save()
 
 
 DEFINITION = mux_twotone_flux_local

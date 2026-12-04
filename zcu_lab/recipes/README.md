@@ -2,7 +2,7 @@
 
 **讀者：** lab-author、agent。查找 recipe 宣告、操作順序與作者契約。
 
-**Last updated:** 2026-12-01，one-tone range find 靜態分析
+**Last updated:** 2026-12-04，recipe 保存收尾
 
 Recipe 是操作 GUI tab 的 async 函式。Core 擁有 cfg、量測與分析計算，Adapter 接上表單、RunRecord 與分析來源。
 Recipe 選來源、設參數，再決定 Run、Analyze 與 writeback 問答的順序。
@@ -100,7 +100,7 @@ Lab async 函式的 await 與序列執行限制遵循 [ADR-0075](../../docs/adr/
 
 ```python
 await tab.run()
-try:
+with tab.save_on_exit():
     analysis = await tab.analyze("primary", result=FitSummary)
     if analysis.result is None:
         # Descendant analysis cancellation, not a fitting exception.
@@ -120,8 +120,6 @@ try:
         writeback_applied=writeback_applied,
         analysis_failure=None,
     )
-finally:
-    tab.save()
 ```
 
 `FitSummary` 應直接 import 分析 owner 的具名 summary，不在 recipe 重宣告鏡像。
@@ -146,34 +144,34 @@ Report 的 nullable value、writeback_applied 與 nullable analysis_failure 由�
 在解參照 result 或開始下一個分析前先檢查 result。
 取消而無結果時不詢問或接受 writeback，也不跑相依 Post；先前成功的估計仍可由作者保留。
 
-`tab.save()` 同步保存 raw data 與全部已完成階段的 artifacts。
-Analyze 不會自動保存。各 recipe 在已有 Run 結果後進入 `try/finally`，收尾只 save 一次。
-缺參數或 Run 啟動失敗不進入這個 finalizer，避免無來源的 Save 蓋掉原錯誤。
+取得 Run 後進入 `with tab.save_on_exit():`，離開區塊時同步保存該 Run 的 raw data 與 GUI 已登記的分析產物。
+提前回傳、失敗或區塊內的取消都會執行收尾。需要立即保存及檢查收據時，可明確呼叫 `tab.save()`。
 每個輸出的成功與失敗由 `runs` 中的 Save 收據回報，完成不代表所有格式都保存成功。
 
 ## 問答與取消
 
-需要 agent 決定時，`ask_writeback()` 捕捉當次候選、adapter 分析證據與保存的圖，再等待回答。
-候選為空時，helper 直接回傳略過決定，跳過存圖與等待。
+需要 agent 決定時，`ask_writeback()` 捕捉當次候選與 adapter 分析證據，將當次 PNG 寫到 MCP 暫存目錄，再等待回答。
+正式分析圖和資料由 `tab.save_on_exit()` 收尾保存。候選為空時，helper 直接回傳略過決定。
 `accept_writeback(decision.selections)` 將選定 ID 與覆寫交給 GUI owner，使用當下 draft 的值與目的地。
 略過時不寫入。Draft 的初始目的地來自 Run capture，後續 retarget 編輯以 draft 為準，不重新套用目前 aliases。
 接受時 owner 一次核對 Primary／Post 選定的 IDs 與草稿編輯，再執行寫入。
 問答期間的 draft 編輯與替換會被接受，不還原舊 proposal，見 ADR-0075 的 2026-10-23 使用者裁定。
 `accept_writeback` 回 `WritebackReceipt`，失敗收據保留已確認項目與錯誤。
 Receipt.items 是成功 ID 對應的原捕捉候選，不是寫入值快照。實際值與目的地取 owner 當下 draft。
-作者呼叫 `receipt.raise_for_error()` 將失敗交給 execution，`finally` 仍 Save。
+作者呼叫 `receipt.raise_for_error()` 將失敗交給 execution，離開 `save_on_exit()` 區塊時仍會保存。
 報告的 `writeback_applied` 只依完成收據中的已確認項目，不依回答的 accepted。
 
-Run scope cancel 只停止正在取得資料的 Run，回傳 partial，recipe 繼續後續分析。
+Run scope cancel 請求停止當前取得。Run 正常返回時交付已取得的資料，可能只有部分結果，recipe 繼續後續分析。
 取消 recipe 根則讓下一個 call／ask await raise `ScriptCancelled`。
-進行中的 Run 先合作 drain，runtime 保留 run_id、partial 與完成事實，再 raise。
+進行中的 Run 先合作 drain，runtime 保留 `run_id`、`stop_requested` 與完成事實，再 raise。
+`stop_requested` 記錄停止請求，資料完整性以實際結果為準。
 這是普通例外，不是 `asyncio.CancelledError`。
 `tab.analyze` 與 `tab.ask_writeback` 都回非 Optional 物件，不用 None 表示根取消。
 子層分析取消且無結果時，AnalysisResult.result 為 null；fitting 例外與根取消都不走這個值路徑。
-作者不 catch 根取消。已進入 try 的 `finally` 仍在原 worker 同步 Save。
-本目錄的 `await tab.run()` 保持在 try 外，根取消在此 raise 時不進入 Save finalizer。
-Drained partial 留在 tab，交由 agent 決定是否另行保存。
+作者讓根取消繼續傳播。離開 `save_on_exit()` 區塊時，原 worker 會同步保存固定的 Run。
+本目錄在 `await tab.run()` 返回後才進入區塊。若根取消發生在 Run await，已取得的資料留在 tab，由 agent 決定是否另存。
 Runtime 回覆 `status="cancelled"`、`report=null` 與各次 `runs`。
+收尾 Save 拋出的例外記入該 Run 的 `save_errors`。完整 `status` 可從 `outcome.runs[].save_errors` 查詢，`error.phase` 則描述主錯誤的階段。
 其他錯誤仍保留失敗診斷，不重跑 acquisition。
 
 ## 操作文件與驗收

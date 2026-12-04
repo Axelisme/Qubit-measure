@@ -8,13 +8,32 @@ from typing import TYPE_CHECKING, Literal
 from zcu_tools.format_version import YamlValue
 from zcu_tools.gui.app.measure.remote.analysis_types import AnalysisPresentation
 from zcu_tools.gui.app.measure.remote.form_description import RecipeFieldObservation
-from zcu_tools.mcp.measure.analysis_execution import InvalidAnalysisValue
+from zcu_tools.mcp.measure.analysis_execution import (
+    AnalysisRecovery,
+    ExecutionPhase,
+    InvalidAnalysisValue,
+)
 
 if TYPE_CHECKING:
     from zcu_tools.mcp.measure.recipe_writeback import (
         WritebackProposal,
         WritebackReceipt,
     )
+
+
+@dataclass(frozen=True)
+class RecipeFailure:
+    """Primary exception type, human diagnostic and attempted action phase.
+
+    message can include a formal Save error encountered while unwinding the
+    primary error. phase uses operation for unclassified author or Run errors.
+    recovery is the source-bound Post read route, when available.
+    """
+
+    type: str
+    message: str
+    phase: ExecutionPhase = "operation"
+    recovery: AnalysisRecovery | None = None
 
 
 @dataclass(frozen=True)

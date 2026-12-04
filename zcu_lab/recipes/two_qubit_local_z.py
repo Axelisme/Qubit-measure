@@ -94,7 +94,7 @@ async def two_qubit_local_z(
     tab.check_ready()
 
     await tab.run()
-    try:
+    with tab.save_on_exit():
         analysis = await tab.analyze("primary", result=LocalZAnalysis)
         if analysis.result is None:
             return LocalZReport(analysis_failure=analysis.reason)
@@ -106,8 +106,6 @@ async def two_qubit_local_z(
             applied = apply_selected_writeback(tab, decision)
 
         return LocalZReport(qubit1=qubit1, qubit2=qubit2, writeback_applied=applied)
-    finally:
-        tab.save()
 
 
 DEFINITION = two_qubit_local_z

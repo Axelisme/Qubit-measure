@@ -719,6 +719,7 @@ def test_mcp_rejected_answer_preserves_question_and_reports_pending_id(
                         "status": "completed",
                         "stop_requested": False,
                         "saves": [],
+                        "save_errors": [],
                     }
                 ],
             }
@@ -785,9 +786,15 @@ def test_mcp_missing_parameters_does_not_create_failed_outcome(tmp_path: Path) -
         reply = client.call("synthetic", {"count": 9})
         assert reply.data == {
             "status": "needs_parameters",
+            "execution": reply.data["execution"],
+            "runs": [],
             "missing": ["frequency"],
             "outcome": None,
         }
+        full = client.call(
+            "status", {"execution": reply.data["execution"], "detail": "full"}
+        )
+        assert full["runs"] == []
     finally:
         client.context.session.close()
 
@@ -848,6 +855,7 @@ def test_mcp_interactive_wait_and_status_project_same_pending_owner(
                     "status": "completed",
                     "stop_requested": False,
                     "saves": [],
+                    "save_errors": [],
                 }
             ],
         }

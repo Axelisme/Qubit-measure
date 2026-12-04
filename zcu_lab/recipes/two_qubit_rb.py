@@ -48,7 +48,7 @@ async def two_qubit_rb(session: RecipeSession, inputs: RBRecipeInputs) -> RBRepo
     tab.check_ready()
 
     await tab.run()
-    try:
+    with tab.save_on_exit():
         analysis = await tab.analyze("primary", result=RBAnalysis)
         if analysis.result is None:
             return RBReport(reason=analysis.reason, analysis_failure=analysis.reason)
@@ -64,8 +64,6 @@ async def two_qubit_rb(session: RecipeSession, inputs: RBRecipeInputs) -> RBRepo
             reference_fit_quality=reference,
             interleaved_fit_quality=interleaved,
         )
-    finally:
-        tab.save()
 
 
 DEFINITION = two_qubit_rb

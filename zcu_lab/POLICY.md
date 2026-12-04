@@ -2,7 +2,7 @@
 
 **讀者：** lab-author、agent。逐條核對 zcu_lab 的程式碼規則、檢查方式與契約來源。
 
-**Last updated:** 2026-11-01
+**Last updated:** 2026-12-04，recipe 保存收尾
 
 修改 `zcu_lab` 時逐條核對本頁。每條列出檢查方式與來源，細節以連結的文件為準。
 新增 component、實驗與 recipe 的步驟見 [tutorial](tutorial/README.md)。
@@ -19,7 +19,7 @@
 Recipe 函式本體直接列出開 tab、選 module、逐欄 set、逐筆套 overrides、check_ready、Run、Analyze 與 writeback 問答。選來源與掃描端點不藏進 helper。
 檢查：從 async 函式本體依序指出步驟，確認接受 writeback 後才呼叫 `accept_writeback(items)`。Inputs 繼承 RecipeInputs，由框架產生 MCP JSON schema，不渲染 recipe inputs 的 GUI Form。
 可省略欄位用 KEEP，明填 null 原樣交 owner，分析 updates 也只濾 KEEP。Read 與寫入都用 dotted string。
-Run 子層取消返回 partial。根取消在下一個 await raise 普通 ScriptCancelled；進行中的 Run 先 drain 並保留 facts。Run 留在 try 外，根取消該 await 時 partial 留 tab，不新增 Save finalizer。已進入 try 的流程仍以既有 finally 同步 Save，作者不寫取消分支。
+Run 子層取消請求停止取得，Run 正常返回時交付已取得的資料，可能只有部分結果。根取消在下一個 await raise 普通 `ScriptCancelled`，進行中的 Run 先 drain 並保留 facts。`await tab.run()` 返回後才進入 `with tab.save_on_exit():`，離開區塊時同步保存這次 Run。若根取消發生在 Run await，已取得的資料留在 tab，由 agent 決定是否另存。作者讓根取消繼續傳播。
 Analyze／Ask await 回具名值，不以 None 表示根取消。Analyze 例外交給作者，包含 fitting 例外；作者決定是否捕捉，未捕捉就使 recipe failed。只有子層分析取消且無結果的路徑以 AnalysisResult.result=None、status="failed" 與 reason 表示。每次 Analyze 後先檢查 result，取消而無結果時不 Ask、不接受 writeback、不跑相依 Post。
 Lab async 函式的 await 與序列執行限制遵循 [ADR-0075](../docs/adr/0075-agent-interface-layers.md#async-協作與控制命令)。
 來源：[recipe 操作流程](v2/experiment-authoring.md#2-在-recipe-函式本體寫出操作流程)。

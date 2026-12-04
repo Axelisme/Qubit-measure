@@ -36,10 +36,9 @@ Analyze 的 fitting 等例外交作者決定是否捕捉，未捕捉就使 recip
 每次 Analyze 後先檢查 `analysis.result`，子層取消可能回 `result=None, status="failed"`。
 此時回報 `analysis.reason` 並結束相依流程，跳過 Ask、接受 writeback 與相依 Post。此分支只處理取消。
 
-Run 放在 try 外，成功返回後以既有 finally 同步 `tab.save()`。
-根取消使下一個 await raise 普通 ScriptCancelled，進行中的 Run 先 drain 並保留 facts。
-該 Run await 被根取消時跳過後續 Save finalizer，partial 留在 tab 交 agent 決定。
-沿用此取消與保存流程，不新增取消分支或 Save finalizer。
+`await tab.run()` 返回後，用 `with tab.save_on_exit():` 包住分析、寫回與報告。離開區塊時同步保存這次 Run。
+根取消使下一個 await raise 普通 `ScriptCancelled`，進行中的 Run 先 drain 並保留 facts。
+若根取消發生在 Run await，已取得的資料留在 tab，交由 agent 決定是否另存。
 Inputs 繼承 RecipeInputs，框架只作 pydantic／MCP JSON schema 驗證，recipe inputs 沒有 Form。
 可省略欄位用 KEEP，null 原樣交 owner。讀寫都用 dotted string。
 明填 scalar 前直接 command `to_inline`，保留 waveform family；已 inline 時保留原值。

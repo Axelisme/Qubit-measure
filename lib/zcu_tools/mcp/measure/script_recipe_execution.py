@@ -20,7 +20,6 @@ from zcu_tools.experiment.scope import parse_cancel_scope
 from zcu_tools.experiment.script_host import ScriptStatus
 from zcu_tools.experiment.stop_signal import CancelResult
 from zcu_tools.mcp.core.reply import PngImage, ToolReply
-from zcu_tools.mcp.measure.analysis_execution import AnalysisRecovery, ExecutionPhase
 from zcu_tools.mcp.measure.operation_wait import (
     MAX_WAIT_SECONDS,
     OperationProgress,
@@ -29,9 +28,10 @@ from zcu_tools.mcp.measure.operation_wait import (
 from zcu_tools.mcp.measure.recipe_api import (
     RecipeDeclaration,
     RecipeOutcome,
+    RecipeRun,
 )
 from zcu_tools.mcp.measure.recipe_contracts import RecipeNeedsParameters
-from zcu_tools.mcp.measure.recipe_details import RecipeRunDetail
+from zcu_tools.mcp.measure.recipe_details import RecipeFailure, RecipeRunDetail
 from zcu_tools.mcp.measure.recipe_form import RecipeFormError
 from zcu_tools.mcp.measure.recipe_host import RecipeHost, RecipeHostFactory
 from zcu_tools.mcp.measure.recipe_runtime import PendingAnalysis, ScopeProjection
@@ -40,21 +40,6 @@ from zcu_tools.mcp.measure.tool_context import MeasureToolContext
 
 logger = logging.getLogger(__name__)
 SCRIPT_TERMINAL = frozenset({"completed", "cancelled", "failed", "needs_parameters"})
-
-
-@dataclass(frozen=True)
-class ScriptRecipeError:
-    """Unhandled failure: class name, human diagnostic and attempted action phase.
-
-    phase uses ExecutionPhase; unclassified author/Run errors are operation.
-    message is str(exception), without a formatted traceback.
-    recovery is the source-bound Post read route after delivery failure, else None.
-    """
-
-    type: str
-    message: str
-    phase: ExecutionPhase = "operation"
-    recovery: AnalysisRecovery | None = None
 
 
 @dataclass(frozen=True)
@@ -80,12 +65,13 @@ class ScriptRecipeSnapshot:
     phase is preparing before host binding, waiting while live, or terminal.
     pending_question exists only at explicit ask. pending_analysis identifies
     the GUI-owned interactive operation while status is interactive; no second
-    runner is started. outcome exists at terminal;
+    runner is started. outcome exists at terminal except for needs_parameters;
     cancelled outcomes suppress report, retaining all runs and any error.
     cancel_requested records script-stop intent, not completion of GUI cleanup.
     details retains detached per-Run conditions, analyses and explicit proposals.
     missing lists authored parameter paths only at needs_parameters terminal;
     that state has no outcome/error and releases registry admission.
+    preflight_runs retains its Run history, including prior Saves and failures.
     parameter_errors retains owner cfg paths/reasons for preflight rejection;
     an empty tuple means no cfg diagnostics were supplied.
     active_path is the detached local host path; status adds the live GUI tail.
@@ -99,10 +85,11 @@ class ScriptRecipeSnapshot:
     pending_question: ScriptPendingQuestion | None = None
     pending_analysis: PendingAnalysis | None = None
     outcome: RecipeOutcome[BaseModel] | None = None
-    error: ScriptRecipeError | None = None
+    error: RecipeFailure | None = None
     cancel_requested: bool = False
     missing: tuple[str, ...] = ()
     parameter_errors: tuple[RecipeFormError, ...] = ()
+    preflight_runs: tuple[RecipeRun, ...] = ()
     details: tuple[RecipeRunDetail, ...] = ()
     active_path: str = "recipe"
     finished_at: str | None = None
@@ -448,11 +435,19 @@ class ScriptRecipeExecution:
                     pending_question=None,
                     missing=tuple(item.parameter for item in error.missing),
                     parameter_errors=error.parameter_errors,
+                    preflight_runs=runs,
                     outcome=None,
                     error=None,
                 )
                 self._condition.notify_all()
             return
+        diagnostic = None
+        if error is not None and not isinstance(error, ScriptCancelled):
+            diagnostic = (
+                host.runtime.failure(error)
+                if host is not None
+                else RecipeFailure(type(error).__name__, str(error))
+            )
         with self._condition:
             self._progress = replace(
                 self._progress,
@@ -461,15 +456,6 @@ class ScriptRecipeExecution:
                 finished_at=datetime.now(timezone.utc).isoformat(),
                 pending_question=None,
                 outcome=RecipeOutcome(status, None if cancelled else report, runs),
-                error=ScriptRecipeError(
-                    type(error).__name__,
-                    str(error),
-                    host.runtime.failure_phase(error)
-                    if host is not None
-                    else "operation",
-                    host.runtime.failure_recovery(error) if host is not None else None,
-                )
-                if error is not None and not isinstance(error, ScriptCancelled)
-                else None,
+                error=diagnostic,
             )
             self._condition.notify_all()

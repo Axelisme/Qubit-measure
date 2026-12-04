@@ -146,7 +146,7 @@ async def stirap_amplitude(
     tab.check_ready()
 
     await tab.run()
-    try:
+    with tab.save_on_exit():
         analysis = await tab.analyze("primary", result=StirapAmplitudeSummary)
         if analysis.result is None:
             return StirapAmplitudeReport(
@@ -164,8 +164,6 @@ async def stirap_amplitude(
                 analysis.result.minimum_singular_value
             ),
         )
-    finally:
-        tab.save()
 
 
 DEFINITION = stirap_amplitude

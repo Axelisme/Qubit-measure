@@ -141,7 +141,7 @@ async def raman_gf(session: RecipeSession, inputs: RamanGFInputs) -> RamanGFRepo
     tab.check_ready()
 
     await tab.run()
-    try:
+    with tab.save_on_exit():
         analysis = await tab.analyze("primary", result=Centroid3Summary)
         if analysis.result is None:
             return RamanGFReport(analysis_failure=analysis.reason)
@@ -151,8 +151,6 @@ async def raman_gf(session: RecipeSession, inputs: RamanGFInputs) -> RamanGFRepo
                 analysis.result.minimum_singular_value
             ),
         )
-    finally:
-        tab.save()
 
 
 DEFINITION = raman_gf

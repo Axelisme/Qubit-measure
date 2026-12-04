@@ -127,7 +127,7 @@ def validate_selection_ids(
 
 @dataclass(frozen=True)
 class WritebackFigure:
-    """One analysis stage's named PNG and its confirmed absolute save path."""
+    """One analysis stage's named PNG at an absolute MCP-session preview path."""
 
     stage: Literal["primary", "post"]
     name: str
@@ -136,7 +136,7 @@ class WritebackFigure:
 
 @dataclass(frozen=True)
 class WritebackEvidence:
-    """A recipe tab's Run ID, native analyses and saved figures in image order."""
+    """A recipe tab's Run ID, native analyses and review PNGs in image order."""
 
     tab: str
     run_id: str | None
@@ -148,7 +148,7 @@ class WritebackQuestion(Question[WritebackAnswer]):
     """Review captured candidates and adapter-owned analysis before Apply.
 
     proposal holds existing choices, evidence identifies their source and
-    saved figures, and images carries those PNGs for the first MCP delivery.
+    review PNG paths, and images carries those PNGs for the first MCP delivery.
     """
 
     proposal: WritebackProposal

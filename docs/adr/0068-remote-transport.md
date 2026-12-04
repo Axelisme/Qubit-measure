@@ -55,7 +55,7 @@ RPC `device.setup(name, cfg)` 只收完整 Info constructor cfg，不合併 cach
 
 Recipe、`tab_analyze`、`wait(execution)` 與互動完成回覆使用同一 execution 摘要。MCP 在 Run 前捕捉宣告的 resolved summary facts，以它們投影條件與來源，不保留 publication 或 raw input 副本，也不以後來的 GUI 狀態代替當次事實。`status(execution, detail="full")` 讀同一已保存的 native snapshot，不新增 RPC。摘要列出 Primary/Post 結果、全部 writeback candidates 及 destination 身分。
 
-Artifact 依 section、名稱與 members 分層，每個 member 保留當次報告的全部 format、path、status 與 error。預留目的地不代表保存成功；partial 與失敗也保留同次全部輸出。Resave 取代選中 artifact 的報告，不累積跨次成功路徑。當次 MCP image content 只在記憶體中交付，不建立 session preview 檔案或 previews 欄位。之後 tab.get_figure 取得 GUI 當下的圖，不保證是先前回覆的圖。
+Artifact 依 section、名稱與 members 分層，每個 member 保留當次報告的全部 format、path、status 與 error。預留目的地不代表保存成功；partial 與失敗也保留同次全部輸出。Resave 取代選中 artifact 的報告，不累積跨次成功路徑。一般 MCP 圖片在當次回覆中以記憶體交付。Recipe 寫回題另附當次分析的暫存路徑，見 [ADR-0075](0075-agent-interface-layers.md#recipe-寫回審查圖)。`tab.get_figure` 以目前 GUI 狀態取圖。
 
 Execution ID 只屬於 MCP session。`run_id` 取已捕捉 Save report 的原 Run 身分，全部輸出失敗也保留同一 ID。沒有捕捉到 report 時才為 null。各 output 的 status/error 表示保存結果。Readonly tab snapshot 的 confirmed run_id 仍在尚無持久輸出成功時為 null。路徑描述本機輸出，不保證檔案仍在；同一 run 再 Save 可以覆寫 run 成員，Labber 每次另存新檔。全域 status 列非終態 executions 與終態數量，完整歷史按已知 ID 查詢。Run 或分析已送出而 receipt 未確認時保留 unknown，不從缺少 handle 推斷未啟動。這個表示層不改 GUI facts、保存、domain gate 或 writeback owner。
 

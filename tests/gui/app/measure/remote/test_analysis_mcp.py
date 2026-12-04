@@ -1,12 +1,16 @@
 """Real MCP/socket analysis uses GUI parameters and pane-owned writeback."""
 
 import json
+from base64 import b64decode
 from dataclasses import dataclass, replace
+from functools import partial
+from io import BytesIO
 
 import pytest
 from matplotlib.figure import Figure
+from PIL import Image
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.gui.app.measure.adapter import Adapter, PostAnalysis
+from zcu_tools.gui.app.measure.adapter import Adapter, Analysis, PostAnalysis
 from zcu_tools.gui.app.measure.services.pane_commit import (
     commit_analysis,
     commit_post_analysis,
@@ -20,8 +24,9 @@ from zcu_tools.gui.app.measure.state import (
 from zcu_tools.plotting.plots import NonPresentingHost, Plots
 
 from tests.gui.app.measure._load_support import historical_metadata
+from tests.gui.app.measure._synthetic import SampleAdapter
 
-from ._helpers import Fixture, call, mcp_client, open_client
+from ._helpers import Fixture, call, mcp_client, observe_run_inputs, open_client
 
 
 @dataclass
@@ -346,6 +351,98 @@ def test_operation_bound_run_figure_is_rejected(fx):
             {"tab_id": tab, "subtab_id": "run", "operation_id": 101},
         )
         assert rejected["error"]["code"] == "invalid_params"
+
+
+def _draw_named_figures(
+    _request: object, *, plots: Plots, fit: str, residual: str
+) -> None:
+    plots.adopt("fit", Figure(facecolor=fit))
+    plots.adopt("residual", Figure(facecolor=residual))
+
+
+@pytest.fixture()
+def named_figure_gui(tmp_path, qapp):
+    fixture = Fixture(headless=True, project_root=str(tmp_path / "project"))
+    fixture.registry.register(
+        "named_figures",
+        Adapter(
+            spec=SampleAdapter.spec,
+            make_form=SampleAdapter.make_form,
+            run=SampleAdapter.run,
+            guide=None,
+            analysis=Analysis(
+                fn=partial(_draw_named_figures, fit="red", residual="blue")
+            ),
+            post_analysis=PostAnalysis(
+                fn=partial(_draw_named_figures, fit="blue", residual="red")
+            ),
+        ),
+    )
+    fixture.start()
+    try:
+        yield fixture
+    finally:
+        fixture.stop()
+
+
+@pytest.mark.parametrize("stage", ["analysis", "post_analysis"])
+def test_named_figure_reads_committed_analysis_without_a_view(
+    named_figure_gui, stage, tmp_path
+):
+    with open_client(named_figure_gui.service.port) as sock:
+
+        def invoke(method, arguments):
+            reply = call(sock, method, arguments)
+            assert reply["ok"], reply
+            return reply["result"]
+
+        tab = invoke("tab.new", {"adapter_name": "named_figures"})["tab_id"]
+        observe_run_inputs(named_figure_gui, tab, invoke)
+
+        def run_operation(method: str, **sources: int) -> int:
+            operation = invoke(method, {"tab_id": tab, **sources})["operation_id"]
+            terminal = invoke(
+                "operation.await", {"operation_id": operation, "timeout": 15}
+            )
+            assert terminal == {"reason": "completed", "status": "finished"}, terminal
+            return operation
+
+        run = run_operation("tab.run_start")
+        method, sources = "tab.analyze", {"run_operation_id": run}
+        fit_rgb, residual_rgb = (255, 0, 0), (0, 0, 255)
+        if stage == "post_analysis":
+            primary = run_operation(method, **sources)
+            method, sources = "tab.post_analyze", {**sources, "operation_id": primary}
+            fit_rgb, residual_rgb = residual_rgb, fit_rgb
+        operation = run_operation(method, **sources)
+        params = {
+            "tab_id": tab,
+            "subtab_id": stage,
+            "name": "fit",
+            "operation_id": operation,
+        }
+        for name, rgb in {"fit": fit_rgb, "residual": residual_rgb}.items():
+            result = invoke("tab.get_figure", {**params, "name": name})
+            png = b64decode(result["png_b64"])
+            assert result["bytes"] == len(png)
+            with Image.open(BytesIO(png), formats=["PNG"]) as image:
+                assert image.convert("RGB").getpixel((0, 0)) == rgb
+        destination = tmp_path / "named-figure.png"
+        rejected = call(
+            sock, "tab.get_figure", {**params, "out_path": str(destination)}
+        )
+        assert rejected["error"]["code"] == "invalid_params"
+        assert not destination.exists()
+        missing = call(sock, "tab.get_figure", {**params, "name": "missing"})
+        assert not missing["ok"]
+        assert missing["error"]["code"] == "precondition_failed"
+        assert "has no figure named 'missing'" in missing["error"]["message"]
+        unbound = call(sock, "tab.get_figure", {**params, "operation_id": None})
+        assert unbound["error"]["code"] == "invalid_params"
+        run_operation(method, **sources)
+        replaced = call(sock, "tab.get_figure", params)
+        assert replaced["error"]["code"] == "precondition_failed"
+        assert replaced["error"]["reason"] == "result_superseded"
 
 
 def test_result_without_figure_does_not_report_a_saved_image(fx, tmp_path):

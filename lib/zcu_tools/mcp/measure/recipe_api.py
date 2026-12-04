@@ -8,6 +8,7 @@ Only explicit questions expose authored evidence to the responder.
 from __future__ import annotations
 
 from collections.abc import Callable, Coroutine, Mapping, Sequence
+from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from inspect import Parameter, iscoroutinefunction, signature
 from math import isfinite
@@ -40,6 +41,7 @@ from zcu_tools.cfg_model.template_nodes import Expr as Expr
 from zcu_tools.core.script_protocol import OperationStatus
 from zcu_tools.format_version import YamlValue
 from zcu_tools.mcp.measure.raw_save import SaveOutput, SaveReport
+from zcu_tools.mcp.measure.recipe_details import RecipeFailure
 from zcu_tools.mcp.measure.recipe_writeback import (
     InvalidWritebackSelectionError as InvalidWritebackSelectionError,
 )
@@ -363,8 +365,9 @@ class RecipeRun:
     completed/failed operation delivery. stop_requested is True when the GUI
     frontend sent Stop or an accepted selector cancel during this Run; it does
     not classify the returned data's completeness.
-    saves retains every Save report attempt, including confirmed prefixes on
-    failure. No identity or completed status implies persistence.
+    saves retains each received GUI Save report, including confirmed prefixes
+    on failure. save_errors retains exceptions from Save on scope exit in
+    occurrence order. No identity or completed status implies persistence.
     """
 
     tab: str
@@ -373,6 +376,7 @@ class RecipeRun:
     status: Literal["completed", "failed"] = "completed"
     stop_requested: bool = False
     saves: tuple[SaveResult, ...] = ()
+    save_errors: tuple[RecipeFailure, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -592,6 +596,19 @@ class RecipeTab:
         """
         return self._runtime.save(self.tab)
 
+    def save_on_exit(self) -> AbstractContextManager[None]:
+        """After a Run returns, wrap its analysis and writeback in a Save scope.
+
+        Enter on the recipe worker to fix that Run. Leaving the block, including
+        on return or cancellation, attempts one synchronous Save of that source
+        and retains its receipt. Entering before a Run has been acknowledged
+        raises RuntimeError. Save errors propagate on normal exit or script
+        cancellation. When an ordinary exception leaves the block and Save
+        also fails, the block exception propagates with both execution diagnostics.
+        The Run retains any cleanup exception in save_errors.
+        """
+        return self._runtime.save_on_exit(self.tab)
+
     async def ask_writeback(
         self, *, stage: Literal["primary", "post"] | None = None
     ) -> WritebackAnswer:
@@ -599,9 +616,10 @@ class RecipeTab:
 
         A specified stage without a completed analysis for the current run
         raises WritebackStageNotAnalyzedError. An empty proposal returns a
-        declined answer without saving figures or asking. For a nonempty
-        proposal, save and read analysis PNGs before asking. Preview and
-        figure errors propagate. Script cancellation raises ScriptCancelled.
+        declined answer immediately. For a nonempty proposal, render the
+        named analysis PNGs and write session preview files before asking.
+        The files last until MCP shutdown. Preview and figure errors propagate.
+        Script cancellation raises ScriptCancelled.
         Each call replaces the tab's proposal. Pass the latest answer's
         selections to accept_writeback to apply them.
         """

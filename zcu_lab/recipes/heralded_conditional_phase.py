@@ -48,7 +48,7 @@ async def heralded_conditional_phase(
     tab.check_ready()
 
     await tab.run()
-    try:
+    with tab.save_on_exit():
         analysis = await tab.analyze("primary", result=ConditionalPhaseHeraldedAnalysis)
         if analysis.result is None:
             return ConditionalPhaseReport(analysis_failure=analysis.reason)
@@ -65,8 +65,6 @@ async def heralded_conditional_phase(
             analysis_failure=crossing.frequency_reason,
             writeback_applied=applied,
         )
-    finally:
-        tab.save()
 
 
 DEFINITION = heralded_conditional_phase

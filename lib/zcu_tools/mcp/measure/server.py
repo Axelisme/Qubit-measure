@@ -88,7 +88,8 @@ from zcu_tools.mcp.measure.tool_context import MeasureToolContext  # noqa: E402
 # v127: Writeback selections with edits and source-bound analysis evidence.
 # v128: Bounded recipe handoff waits and answer_and_wait.
 # v129: First status delivery includes question images and wait returns cached progress.
-MCP_VERSION = 129
+# v130: Session writeback previews and per-Run recipe Save diagnostics.
+MCP_VERSION = 130
 
 _SERVER_INSTRUCTIONS = """\
 Attach with connect and inspect connect.status before acting. Launch a GUI only
@@ -104,9 +105,10 @@ Use timeout=0 for progress after acknowledgement. Timeout leaves work running.
 Keep the execution ID.
 status(execution, detail="full") adds captured evidence. wait(execution) includes
 reads, saves and image delivery. wait(op) observes the GUI operation.
-Terminal replies retain execution, status, report and runs; failed replies add
-failure.phase and failure.reason. needs_parameters returns missing paths and
-outcome=null; parameter_errors supplies owner paths/reasons. pending_question
+Terminal replies retain execution and runs. Failures include failure.phase and
+failure.reason. Run saves holds receipts and save_errors holds cleanup errors.
+needs_parameters includes missing, outcome=null and optional parameter_errors.
+pending_question
 carries request_id, evidence and answer_schema: use answer_and_wait with that ID.
 Writeback answers use selections with candidate IDs and optional value or edits.
 Answering does not write; only explicit recipe accept_writeback writes.

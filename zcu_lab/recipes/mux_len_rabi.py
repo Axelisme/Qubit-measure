@@ -143,7 +143,7 @@ async def mux_len_rabi(
     tab.check_ready()
 
     await tab.run()
-    try:
+    with tab.save_on_exit():
         fit = await tab.analyze(
             "primary",
             updates={
@@ -191,8 +191,6 @@ async def mux_len_rabi(
                     )
                 )
         return MuxLenRabiReport(tones=tones, writeback_applied=writeback_applied)
-    finally:
-        tab.save()
 
 
 DEFINITION = mux_len_rabi

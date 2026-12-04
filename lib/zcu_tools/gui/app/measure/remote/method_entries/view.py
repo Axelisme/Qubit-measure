@@ -68,17 +68,17 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
         "view:h_tab_get_figure",
         MethodSpec(
             10.0,
-            "Get a tab pane's figure as PNG (subtab-qualified). Run reads the live "
-            "FigureContainer (view-only, not canonical); analysis/post read their "
-            "canonical figures from State. Requires (tab_id, subtab_id) with closed "
-            "values run|analysis|post_analysis. The PNG is rendered at a fixed "
-            "small geometry (token-light), independent of the GUI window size. "
+            "Get a tab pane's figure as PNG (run|analysis|post_analysis). "
+            "With name and an analysis operation_id, render the committed figure "
+            "on the GUI owner thread at reading resolution and return base64 PNG in png_b64. Without name, "
+            "render the current view figure at a small fixed size. "
             "Optional operation_id applies only to analysis panes and rejects replaced results. "
             "Optional run_operation_id binds the run pane to its original Run. "
             "The two operation tokens are mutually exclusive.",
             (
                 required_string("tab_id"),
                 required_string("subtab_id", "Pane: run|analysis|post_analysis"),
+                optional_string("name", "Named analysis figure from the bound result"),
                 optional_integer(
                     "operation_id", "Require this analysis operation's current result"
                 ),
@@ -86,7 +86,8 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
                     "run_operation_id", "Require this Run's result for the run pane"
                 ),
                 optional_string(
-                    "out_path", "Write PNG here instead of returning base64"
+                    "out_path",
+                    "Write the unnamed view figure here instead of returning base64",
                 ),
             ),
             readonly=True,

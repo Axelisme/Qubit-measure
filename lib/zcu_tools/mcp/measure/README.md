@@ -1,6 +1,6 @@
 # `zcu_tools/mcp/measure/`
 
-**Last updated:** 2026-12-03，表單診斷來源
+**Last updated:** 2026-12-04，recipe 寫回審查圖與保存收尾
 
 **讀者：** agent、framework-dev。查閱量測 MCP 的啟動、表單、operation 與寫回契約。
 
@@ -271,9 +271,11 @@ MCP `answer_and_wait` 回 `reason="invalid_input"`、`message` 與原 `pending_r
 這兩種錯誤由 helper 依 ADR-0068 的 producer 分類規則宣告在 MCP，因 C13 禁止 MCP import `gui.expected_error`。
 
 `question.evidence` 附 tab、Run ID、指定階段的 adapter 分析 `summary`、`invalid`、`presentation` 與 PNG 路徑。
-Helper 提問前依 [分析保存契約](../../gui/app/measure/remote/README.md#completion-and-provenance) 保存該 Run 和分析 operation 的 PNG。
+Helper 提問前以分析 operation 及圖名向 GUI [取圖](../../gui/app/measure/remote/README.md#completion-and-provenance)，將 PNG 寫入該 execution 的暫存目錄。
 首次交付同一題時附上 PNG，包含由 `status` 或 `connect` 帶出的題目。
-後續查詢仍回題目與路徑。沒有產圖時 `figures` 為空。存圖或讀圖失敗沿 execution 回報錯誤。
+後續查詢在題目等待期間仍回題目與路徑。路徑在 recipe 完成後仍可讀，MCP 服務關閉時清除。
+沒有產圖時 `figures` 為空。取圖或寫暫存圖失敗沿 execution 回報錯誤。
+若收尾 Save 同時拋錯，`failure.phase` 保留先前失敗的階段，`failure.reason` 回報兩項錯誤。
 是否需要問由 recipe 決定。分析欄位、單位與摘要文字由 adapter 定義。
 
 `tab.accept_writeback(decision.selections)` 把選取與覆寫交給 GUI owner，使用當下 draft 的值與目的地。
@@ -290,7 +292,7 @@ Primary 先於 Post，首錯停止，成功前綴保留，不 retry 或 rollback
 Proposal、receipt 與 full details 的 structured mappings 各自分離，不共用 retained acceptance evidence。
 以 selection 的 `value` 或 `edits` 指定覆寫。Proposal 的巢狀值與 owner 草稿各自獨立。
 作者可檢查收據或呼叫 `receipt.raise_for_error()`，不可將 decision.accepted 當作寫入成功。
-Full details 的 writeback_receipts 保留每次接受的確認項目與錯誤，失敗後的 finally Save 仍執行。
+Full details 的 writeback_receipts 保留每次接受的確認項目與錯誤。寫回失敗離開 `save_on_exit()` 區塊時仍會保存。
 `WritebackDestination.path` 是 owner 原樣的 opaque actual_path，
 entry_name 與 point 是 preview 當下作用中的位置，不是固定來源或寫入授權。
 Global 的 point 為 null，未開 entry 時兩欄皆為 null。Apply 重新取得作用中的文件組。
@@ -300,11 +302,15 @@ Global 的 point 為 null，未開 entry 時兩欄皆為 null。Apply 重新取�
 RPC 在 GUI owner 同步完成，沒有 Save operation 或 handle 要 await。
 個別輸出失敗沿 owner report 回報，不阻止其他輸出。
 Transport 失敗會傳遞錯誤，不宣稱任何未收到的 raw 收據。
-每次 Save 的完整 owner report 記在 runs，不累積跨次成功宣稱。
+每次 Save 的完整 owner report 記在對應 Run 的 `runs[].saves`。寫回題的暫存圖由 `question.evidence.figures` 回報。
+`save_on_exit()` 收尾 Save 拋出的例外記入同一 Run 的 `save_errors`，即使作者接住區塊例外後照常回傳，仍可查到保存診斷。
+Save 收據各自保留當次逐檔結果。
 同 run 的 native 成員可覆寫，Labber 每次另產新檔。
 每個 output 的 status／error 才是保存結果，不能只看 run_id。
-通常在 return 前以 finally Save 一次；想先保住 raw 也可在 Run 後另存。
-Run 未成功取得來源前不要進 Save finalizer，避免 Save 蓋掉原錯誤。
+取得 Run 結果後，用 `with tab.save_on_exit():` 包住分析、寫回與回傳報告的程式碼。
+區塊在進入時固定這次 Run，離開時同步嘗試保存一次。GUI 以 `result_superseded` 拒絕已被新結果取代的來源。
+若 tab 尚無已受理的 Run，進入區塊會拋出 `RuntimeError`。
+需要立即保存及檢查收據時，可另外呼叫 `tab.save()`。
 
 ### 共用輸入與自訂步驟
 
@@ -351,10 +357,8 @@ async def synthetic_pulse(session: RecipeSession, inputs: PulseInputs) -> Recipe
     tab.apply_overrides(inputs.overrides)
     tab.check_ready()
     await tab.run()
-    try:
+    with tab.save_on_exit():
         return RecipeReport()
-    finally:
-        tab.save()
 ```
 
 來源選擇、編輯、驗證與 Run 都由主體明寫。分析、問答、寫回與保存仍是各自獨立的操作。
@@ -432,7 +436,8 @@ Host 已退出但 owner 尚未 finalization 時，接受 Stop 仍可使終態為
 
 根 recipe／workflow 取消在下一個 await 丟共用 ScriptCancelled，普通 Exception 子類，
 不是 asyncio.CancelledError。進行中的 Run 先合作 drain、保留 run_id／stop_requested，再讓 await raise。
-作者 finally 在同一 worker 照跑，同步 Save 可保留已取得資料；不在 finally 開新的 await。
+Recipe 在 `await tab.run()` 返回後進入 `save_on_exit()`，離開區塊時由同一 worker 同步保存固定的 Run。
+若根取消發生在 Run await，已取得的資料留在 tab，由 agent 決定是否另存。
 Recipe 終態為 `RecipeOutcome(status="cancelled", report=None, runs=[...])`。
 ScriptCancelled 不記入 error，真實 owner、作者或 cleanup 例外仍保留診斷。
 Standalone analysis 取消會停止後續接續；未登記的 cancel(op) 仍走直接 GUI operation hook。
@@ -444,8 +449,9 @@ Analyze 回傳就發布結果。Analyze、record 或 writeback 拋錯時，recip
 作者可自行接住錯誤，選擇保存、跳過、重試或停止。
 成功 result 按作者提供的 T 驗證，缺欄位與型別不合仍 raise。
 
-Run 前的 `RecipeNeedsParameters` 使 execution 終態為 needs_parameters，
-snapshot 列具名 missing paths、outcome=None，並釋放 admission。
+`RecipeNeedsParameters` 使 execution 終態為 `needs_parameters` 並釋放 admission。
+摘要與完整 `status` 都回 `execution`、具名 `missing` 路徑、`outcome=null` 和當時的 `runs`。
+如果下一次 Run 缺參，先前 Run 的保存收據和收尾錯誤仍在各自的 Run 下。
 Cfg preflight 額外回 `parameter_errors: [{path, message}]`，保留 owner 的全部 typed paths 與理由，包含未參與的 tone。
 有作者說明的必填空白 errors message 包含欄位與父欄位的 label、unit 及 description。
 回覆時分開報告 readout slot found 與 form valid：slot lookup 只證明來源存在，`status.ready.can_run` 只檢查環境就緒；目標表單是否有效要另讀 `tab.get_cfg.errors`，recipe preflight 則讀 `parameter_errors`，不新增重複的 readiness 欄位。
@@ -502,10 +508,12 @@ Post 的 `result_read` 失敗另附 `recovery`，保留 owner 的唯讀 RPC、�
 相符後以 `rpc_call(method=recovery.rpc, params=recovery.params)` 讀回，不重跑分析。
 不相符表示結果已被替換，回報 superseded，不取用新結果代替舊結果。
 即使 snapshot 後發生替換，source-bound RPC 仍以 `result_superseded` 拒絕。
-Reason 是 `str(exception)`，不附格式化 traceback。作者 catch 後的新錯誤不沿用舊 phase，
-成功的 finally Save 也不覆蓋原失敗的 phase。
+Reason 取自例外訊息。若一般例外離開 `save_on_exit()` 區塊且收尾 Save 也拋錯，
+原例外繼續傳出，failed 回覆保留原 phase 並列出兩項診斷。
+根取消時若收尾 Save 拋錯，從摘要的 `runs[].save_errors` 或完整 `status` 的 `outcome.runs[].save_errors` 查詢。
+完整 `status` 的 `error` 保留主錯誤。當收尾 Save 例外成為主錯誤時，`error.phase` 為 `image_save`。
 Report 由作者定義，runs 記每次 Run 的 tab、adapter、run_id、operation status、
-stop_requested 與 Save 收據，不靠作者補取消報告。
+stop_requested、Save 收據與收尾錯誤。`stop_requested` 記錄停止請求，資料完整性以實際結果為準。
 非終態另帶 execution 與明確的 pending question／analysis。
 `status(execution, detail="full")` 保留 detached Run 前 Form 條件、
 各 stage 的 owner-native summary／invalid、最後明確捕捉的 writeback proposal、各次 writeback_receipts 與 error。
@@ -626,8 +634,7 @@ Standalone analysis execution 等原 GUI operation 完成，讀結果、保存 a
 Post start receipt 的 `result_read_timeout_seconds` 來自 owner，以 5 秒加每個 measured tone 5 秒計算，上限 60 秒。
 Standalone 與 recipe 使用同一欄位，缺欄時用 5 秒。GUI Post read handler 的 ceiling 是 60 秒。
 Post 結果讀取失敗時，execution 回覆保留同一份 `recovery`；依上方 Runtime 的 snapshot 與 source-bound RPC 步驟讀回。
-這個自動保存是 standalone 工具契約，不適用 recipe 的 `await tab.analyze()`；
-recipe 作者另外明確 `tab.save()`。
+這個自動保存是 standalone 工具契約。Recipe 作者用 `save_on_exit()` 收尾，或直接呼叫 `tab.save()`。
 
 `RecipeTab.analyze(stage, result=T, updates=...)` 接受 `Mapping[str, YamlValue | Keep]`。
 Recipe 直接傳 dict，例如 `updates={"dual_exp": inputs.dual_exp, "skip": inputs.skip}`。
@@ -693,8 +700,8 @@ Full 查詢保留原生候選與目的地，不把 preview 當成授權。
 Reserved 不代表已保存，run_id 存在也不代表任一輸出成功。
 同 run 重存可覆寫 native 成員，Labber 另產新檔。
 查詢不 stat 檔案、不補存，也不累積跨次成功路徑。
-當次回覆可附記憶體中的 MCP image content，不落地暫存 PNG。
-之後用 tab.get_figure 讀 GUI 當下圖，不保證等於先前回覆；status 不附圖或重新 render。
+Standalone 分析的當次回覆可附記憶體中的 MCP image content。Standalone `status` 回傳已捕捉的摘要與收據。
+之後用 `tab.get_figure` 讀 GUI 當下圖。Recipe 寫回題的首次交付（包含由 `status` 首次收到）則附審查圖與暫存路徑，見 [Recipe 與 Execution](#recipe-與-execution)。
 
 候選編輯用 tab.writeback_* RPC，module edit 與 tab Form 共用 typed path 陣列。
 參數、Library 與 aliases 的日常操作依上方「Point 檔案讀寫」直接讀檔、編輯並 reload。

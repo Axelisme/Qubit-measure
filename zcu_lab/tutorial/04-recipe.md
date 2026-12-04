@@ -2,7 +2,7 @@
 
 **讀者：** lab-author、agent。為已註冊的實驗新增 async recipe，串接 Run、保存與 preview。
 
-**Last updated:** 2026-10-31
+**Last updated:** 2026-12-04，recipe 保存收尾
 
 Recipe 把 GUI tab 操作串成一個 MCP 流程，量測仍由 adapter 執行。
 這篇接續 [實驗與表單](03-experiment.md)，為 `twotone/power_map` 加入 `power_map` recipe。
@@ -57,9 +57,10 @@ async def power_map(
 
     Target selects this Reset's qubit alias; overrides edit the captured Form.
     Form defaults supply the scan and pulses. check_ready reports missing cfg
-    values before Run. A child Run stop returns partial data, then finally saves
-    it on this worker. Root cancellation drains
-    the Run and raises before this Save finalizer; the partial stays in the tab.
+    values before Run. After a child Run stop, the Run can return the data it
+    acquired, which the Save scope saves on this worker. A root cancellation
+    during Run drains it and raises before the scope is entered, leaving any
+    acquired data in the tab.
     """
     # Capture the requested target without changing the global aliases.
     tab = session.open_tab(
@@ -70,13 +71,10 @@ async def power_map(
     tab.apply_overrides(inputs.overrides)
     tab.check_ready()
 
-    # Only enter the Save finalizer once a Run source exists.
     await tab.run()
-    try:
+    with tab.save_on_exit():
         tab.preview("run")
         return PowerMapReport(map_acquired=True)
-    finally:
-        tab.save()
 
 
 DEFINITION = power_map
@@ -119,7 +117,7 @@ FIT adapter 的 Run 後可使用以下流程。Analysis updates 只濾 KEEP，�
 
 ```python
 await tab.run()
-try:
+with tab.save_on_exit():
     analysis = await tab.analyze("primary", result=FitSummary)
     if analysis.result is None:
         # Descendant analysis cancellation, not a fitting exception.
@@ -139,8 +137,6 @@ try:
         writeback_applied=writeback_applied,
         analysis_failure=None,
     )
-finally:
-    tab.save()
 ```
 
 Analyze 的例外交給作者，包含 fitting 的 `AnalysisFailed`，框架不辨識原因。
@@ -151,23 +147,22 @@ Analyze 的例外交給作者，包含 fitting 的 `AnalysisFailed`，框架不�
 每次 Analyze 後先檢查 result，再解參照估計或開始下一個分析。
 取消而無結果時不詢問或接受 writeback，也不跑相依 Post，先前成功的估計可由作者保留。
 
-Analyze 不自動保存。`tab.save()` 同步保存 raw 與全部已完成階段的 artifacts，沒有 Save handle 要 await。
-如果要先保住 raw，可以在 Run 後再額外 Save 一次。
-不要在 Run 取得來源前進入 Save finalizer，避免保存失敗蓋掉原來的 Run 錯誤。
+離開 `save_on_exit()` 區塊時會同步保存進入時固定的 Run，包含 raw 與已完成的分析產物。
+需要立即保存及取得收據時，可在 Run 返回後另外呼叫 `tab.save()`。
 回答本身不寫回，只有明確 accept_writeback 才寫已捕捉的項目。
 它回傳收據，`receipt.raise_for_error()` 在失敗時保留 owner 診斷並終止作者流程。
 不要以 decision.accepted 宣稱已寫入。Owner 一次核對兩個 stages 的選定 IDs，unknown／duplicate 在第一筆寫入前拒絕。
 問答期間 draft 編輯或替換不觸發 stale 拒絕，寫入採 owner 當下 draft 的值與目的地，不還原舊 proposal。
 
-Run scope cancel 使 Run 回 partial，之後步驟仍繼續。
+Run scope cancel 請求停止當前取得。Run 正常返回時交付已取得的資料，可能只有部分結果，之後步驟仍繼續。
 取消 recipe 根則讓下一個 call／ask await raise 普通 `ScriptCancelled`。
-進行中的 Run 先合作 drain，保留 run_id、partial 與完成事實，再 raise。
+進行中的 Run 先合作 drain，保留 `run_id`、`stop_requested` 與完成事實，再 raise。
+`stop_requested` 記錄停止請求，資料完整性以實際結果為準。
 Analyze／ask_writeback／session.ask 回非 Optional 物件，不用 None 表示根取消。
 子層分析取消且無結果時，AnalysisResult.result 為 null；fitting 例外與根取消都不走這個值路徑。
-作者不 catch 根取消，已進入 try 的 finally 仍在同一 worker 同步保存已有結果。
-範例的 `await tab.run()` 在 try 外，根取消在此 raise 不會進入 Save finalizer。
-Drained partial 留在 tab，交由 agent 決定是否另行保存。
-Runtime 回 cancelled、report=null 與 runs，這個普通例外不記成 error。
+作者讓根取消繼續傳播。離開 `save_on_exit()` 時由同一 worker 同步保存固定的 Run。
+範例先等 `await tab.run()` 返回，再進入區塊。若根取消發生在 Run await，已取得的資料留在 tab，交由 agent 決定是否另存。
+Runtime 回 `cancelled`、`report=null` 與 `runs`。若收尾 Save 拋錯，可從摘要的 `runs[].save_errors` 或完整 `status` 的 `outcome.runs[].save_errors` 查詢。
 作者 task 不會收到 `asyncio.CancelledError`，真正的 owner 或 cleanup 例外仍保留診斷。
 
 Lab async 函式的 await 與序列執行限制遵循 [ADR-0075](../../docs/adr/0075-agent-interface-layers.md#async-協作與控制命令)。

@@ -142,7 +142,7 @@ async def onetone_spectrum(
     tab.check_ready()
 
     await tab.run()
-    try:
+    with tab.save_on_exit():
         analysis = await tab.analyze(
             "primary",
             result=OnetoneSpectrumSummary,
@@ -174,8 +174,6 @@ async def onetone_spectrum(
             linewidth_mhz=report_number(analysis.result.fwhm),
             writeback_applied=writeback_applied,
         )
-    finally:
-        tab.save()
 
 
 DEFINITION = onetone_spectrum

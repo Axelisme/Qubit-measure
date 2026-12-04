@@ -105,7 +105,7 @@ async def lookback(session: RecipeSession, inputs: LookbackInputs) -> LookbackRe
     tab.check_ready()
 
     await tab.run()
-    try:
+    with tab.save_on_exit():
         analysis = await tab.analyze(
             "primary",
             result=LookbackSummary,
@@ -133,8 +133,6 @@ async def lookback(session: RecipeSession, inputs: LookbackInputs) -> LookbackRe
             trigger_offset_us=report_number(analysis.result.predict_offset),
             writeback_applied=writeback_applied,
         )
-    finally:
-        tab.save()
 
 
 DEFINITION = lookback

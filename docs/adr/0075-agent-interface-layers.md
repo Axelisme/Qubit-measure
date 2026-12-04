@@ -65,7 +65,7 @@ Measure、workflows、fluxdep 與 dispersive 的 MCP 各有工具。Agent 需要
 
 **規則。** Experiment 擁有包裝 `StopSignal` 的 Scope，底層 driver、clock、program builder 只收 `scope.stop`。作者以顯式 parent 決定工作歸屬，沒有隱式 current scope。取消表示盡快合法結束目標 Scope，不再為它排新工作。Root Stop 結束腳本；下一個 call 或 ask 拋普通 `ScriptCancelled`，不是 `asyncio.CancelledError`。進行中的 call 先合作 drain、記完成事實再拋出；`fn`、recording hook 或 cleanup 的真錯誤優先。根以下停的是這次等待的工作，正常回傳照常交付，拋錯原樣傳出，由作者選擇攔錯、保存、跳過或重試。
 
-**例子。** Workflow 用 `with env.scope(label) as scope` 或 `for item, iteration in zip(items, env.iterations())` 管 scope 壽命。Acquire 只停一次取得，schedule 停該段後續取得，iteration 跳過目前 point。作者在主迴圈 `continue`、在 point helper `return`。Point 用 `try/finally` 同步 commit 一次，不在 `finally` await，也不吞根 `ScriptCancelled`。Commit 寫 snapshot，不啟動硬體、不換 iteration。Recipe 的 `finally` 也留在原 worker，可 Save 已有的 Run。根取消時 `report=None`，runtime 回 cancelled 與帶 `run_id`、`stop_requested`、Save 收據的 runs；`ScriptCancelled` 不記入 Host.error 或 recipe error。
+**例子。** Workflow 用 `with env.scope(label) as scope` 或 `for item, iteration in zip(items, env.iterations())` 管 scope 壽命。Acquire 只停一次取得，schedule 停該段後續取得，iteration 跳過目前 point。作者在主迴圈 `continue`、在 point helper `return`。Point 用 `try/finally` 同步 commit 一次，不在 `finally` await，也不吞根 `ScriptCancelled`。Commit 寫 snapshot，不啟動硬體、不換 iteration。Recipe 的 `save_on_exit()` 留在原 worker，同步保存進入區塊時固定的 Run。根取消時 `report=None`，runtime 回 cancelled 與帶 `run_id`、`stop_requested`、Save 收據的 runs；`ScriptCancelled` 不記入 Host.error 或 recipe error。
 
 **邊界。**
 - 根限 workflow／recipe／run；框架與作者分別用 `branch` 和 `child` 建子層。With 或 release 收尾，release 只 detach，之後不能再建 child。Iteration generator 的 next／close 釋放前一趟／最後一趟。Recipe 無作者 iteration。Workflow 的根與 child 能力見 [workflow Scope 契約](../../lib/zcu_tools/experiment/workflows/README.md#顯式-scope-與生命週期)。Scope 不提供 run。
@@ -125,9 +125,20 @@ Measure、workflows、fluxdep 與 dispersive 的 MCP 各有工具。Agent 需要
 
 **例子。** 同步寫入前先向 owner 取得一次性 `submission_id`，再帶同一 ID 提交；begin 不表示已寫入，重複提交會拒絕。若 10 秒 handler 逾時，拿回 ID 先查唯讀收據，再決定是否重送。收據只活在 GUI 記憶體，記當次成功 ID、實際值與固定目的地，不重讀當前 draft 或目的地。後續父／子路徑寫入可能改變先寫的值，不能在整批之後 readback；讀取失敗也不能抹去成功前綴。Wire 細節見 [Measure remote 收據契約](../../lib/zcu_tools/gui/app/measure/remote/README.md#captured-writeback)，具名結果與單一 accepted event 見 [ADR-0063](0063-persistence-ownership.md#失敗路徑與遷移邊界)。
 
-**邊界。** `WritebackReceipt.items` 按成功 ID 關聯原捕捉候選，不比較 authored alias 與 concrete target，也不是實際值的快照；每筆實際值由寫入 owner 回傳，由 executor 保存，GUI 關聯 ID、pane 與固定目的地。作者處理 failed receipt，或用 `raise_for_error()` 保留診斷並終止，`finally` 仍可 Save。Report 不以 `answer.accepted` 宣稱已寫入；full execution details 保留每次接受收據。單 pane L1 `writeback_write` 仍編輯並寫入當前 draft。Preview 不回 revision，accept 不帶 `expected_revision`；workflow tunables 的 revision 是另一機制，見 [[0062]]。
+**邊界。** `WritebackReceipt.items` 按成功 ID 關聯原捕捉候選，不比較 authored alias 與 concrete target，也不是實際值的快照；每筆實際值由寫入 owner 回傳，由 executor 保存，GUI 關聯 ID、pane 與固定目的地。作者處理 failed receipt，或用 `raise_for_error()` 保留診斷並終止，離開 `save_on_exit()` 區塊時仍保存。Report 不以 `answer.accepted` 宣稱已寫入；full execution details 保留每次接受收據。單 pane L1 `writeback_write` 仍編輯並寫入當前 draft。Preview 不回 revision，accept 不帶 `expected_revision`；workflow tunables 的 revision 是另一機制，見 [[0062]]。
 
 **依據。** 2026-10-23，使用者：「0464沒意義，目前gui/mcp是所有權模型，如果中途改了writeback那就是agent有意的」「那本來就該接受。」原裁決未附入庫討論，見 Git `acab11b8e`。一次性 ID 與逾時收據見 Git `6b571aa5a`、`927b14e7a`。2026-12-03，使用者以「第一個寫回，第二個覆寫成某個值寫回，第三個不要寫回」確認逐筆選擇與覆寫的需求。見 [Recipe 寫回題的分析證據與選擇](../discussions/2026-12-03-recipe-writeback-review.md)。
+
+### Recipe 寫回審查圖
+
+**規則。** 有候選且分析產圖時，GUI 從已提交的分析 operation 按名稱回傳 PNG。MCP 把 PNG 存到該 execution 的暫存目錄，在寫回題首次交付附圖及絕對路徑。暫存圖活到 MCP 服務關閉。取圖或寫檔錯誤沿 execution 傳出。
+
+**例子。** T1 在 `with tab.save_on_exit():` 內分析並發出寫回題，提供當次分析曲線。離開區塊時保存進入時固定的 Run，逐檔結果進對應的 `runs[].saves`。
+
+**邊界。** 每題的路徑指向當次審查 PNG。`save_on_exit()` 與 `tab.save()` 都由 GUI owner 核對 Run 來源並保存正式產物。收尾 Save 拋出的例外記入固定 Run 的 `save_errors`。如果區塊也傳出一般例外，原例外繼續傳播，failed 回覆保留原階段與兩項診斷。缺參終態同樣保留已發生的 Run 與保存結果。存檔時機與回覆契約見 [Measure MCP](../../lib/zcu_tools/mcp/measure/README.md#recipe-與-execution)。
+
+**依據。** 2026-12-04，使用者：「這樣有點複雜了，我傾向給agent看的圖與之後實際存的圖分開儲存」；對暫存圖保留到 MCP 服務結束回覆「可以」。見 [Recipe 審查圖與正式存檔](../discussions/2026-12-04-recipe-review-figures.md)。
+同日確認固定 Run 的收尾與收據歸屬，見 [Recipe 固定 Run 的收尾與保存收據](../discussions/2026-12-04-recipe-run-save-scope.md)。
 
 ### 自動推導的 owner
 

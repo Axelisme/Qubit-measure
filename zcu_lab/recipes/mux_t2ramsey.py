@@ -101,7 +101,7 @@ async def mux_t2ramsey(
     tab.check_ready()
 
     await tab.run()
-    try:
+    with tab.save_on_exit():
         fit = await tab.analyze(
             "primary",
             updates={
@@ -148,8 +148,6 @@ async def mux_t2ramsey(
                     )
                 )
         return MuxT2RamseyReport(tones=tones, writeback_applied=writeback_applied)
-    finally:
-        tab.save()
 
 
 DEFINITION = mux_t2ramsey

@@ -113,7 +113,7 @@ async def t1(session: RecipeSession, inputs: T1Inputs) -> T1Report:
     tab.check_ready()
 
     await tab.run()
-    try:
+    with tab.save_on_exit():
         analysis = await tab.analyze(
             "primary",
             result=T1Summary,
@@ -151,8 +151,6 @@ async def t1(session: RecipeSession, inputs: T1Inputs) -> T1Report:
             t1b_err_us=report_number(analysis.result.t1b_err),
             writeback_applied=writeback_applied,
         )
-    finally:
-        tab.save()
 
 
 DEFINITION = t1

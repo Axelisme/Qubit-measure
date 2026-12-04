@@ -134,7 +134,7 @@ async def mux_twotone_spectrum(
     tab.check_ready()
 
     await tab.run()
-    try:
+    with tab.save_on_exit():
         fit = await tab.analyze(
             "primary",
             updates={"model_type": inputs.model_type},
@@ -179,8 +179,6 @@ async def mux_twotone_spectrum(
         return MuxTwotoneSpectrumReport(
             tones=tones, writeback_applied=writeback_applied
         )
-    finally:
-        tab.save()
 
 
 DEFINITION = mux_twotone_spectrum

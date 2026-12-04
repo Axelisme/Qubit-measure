@@ -357,11 +357,13 @@ For Q3/Q1, the first row has `index: 2`, not index 0. Use that original index
 in override paths. GE reports Primary `tones` and Post `post_tones` separately.
 
 `writeback_applied` is true only when a completed receipt confirms applied items.
-A failed receipt ends the recipe with the owner diagnostic; finally Save still runs.
+A failed receipt ends the recipe with the owner diagnostic and triggers the Run's `save_on_exit()` cleanup.
 It does not certify every fit or every saved format. `runs` identifies each tab,
-adapter and acquisition, with its operation status, partial flag and Save
-receipts. Full execution status also exposes owner conditions, summaries and
-writeback candidates. Read the tab's fixed capture to inspect unmeasured tones;
+adapter and acquisition, with its operation status, `stop_requested`, Save
+receipts and cleanup errors. `stop_requested` records a stop request. Inspect
+the actual result to assess data completeness. Full execution status also
+exposes owner conditions, summaries and writeback candidates. Read the tab's
+fixed capture to inspect unmeasured tones;
 the authored report does not recreate a separate complete-list `actual` table.
 
 Field edits retain their supplied provenance. Expressions are labeled derived;
@@ -541,9 +543,8 @@ Review the available diagnostics before each [Apply](#save-review-and-apply).
 
 After Run, each recipe analyzes Primary and asks for a writeback decision.
 On acceptance it applies the selected captured items. GE then analyzes Post
-and asks for a second decision. A single synchronous Save writes raw data and all completed
-artifacts before returning. The Run's `finally` also saves available output if
-analysis or review raises. Analyze does not save automatically.
+and asks for a second decision. Leaving `save_on_exit()` synchronously saves the Run's
+raw data and completed artifacts, including when analysis or review raises.
 Inspect each output's save status and error in `runs`. Recipe completion alone does not
 mean every requested output format saved successfully. Native `data.h5` is the
 source for Load Data. Ramsey and Echo exports keep IQ on the delay/tone grid and
@@ -562,9 +563,13 @@ empty selections. A duplicate or unknown ID leaves the question pending, so
 correct the selection and retry with the same request ID. The recipe applies
 each stage's accepted selections.
 
-`cancel(execution=..., scope="run")` stops only acquisition and retains partial
-data for subsequent analysis and Save. With no Run in progress it is a no-op.
-`scope="recipe"` ends the script as cancelled, with a null report and the run
-receipts. The recipe's finalizer still saves available output after Run.
+`cancel(execution=..., scope="run")` requests that acquisition stop. When the Run
+returns normally, the recipe can analyze and save the available data, which may
+be partial. With no Run in progress it is a no-op.
+`scope="recipe"` ends the script as cancelled, with a null report and Run history.
+Cancellation during `await tab.run()` leaves acquired data in the tab. After the
+recipe enters `save_on_exit()`, leaving that scope attempts one synchronous Save.
+Check `runs[].save_errors` in the summary or `outcome.runs[].save_errors` in full
+`status` for an exception from that Save.
 A failed step reports its error without retrying acquisition. Inspect saved data
 and artifact statuses before starting another run.

@@ -147,7 +147,7 @@ async def mux_singleshot_ge(
     tab.check_ready()
 
     await tab.run()
-    try:
+    with tab.save_on_exit():
         primary = await tab.analyze(
             "primary",
             updates={
@@ -199,8 +199,6 @@ async def mux_singleshot_ge(
             primary_writeback_applied=primary_writeback_applied,
             post_writeback_applied=post_writeback_applied,
         )
-    finally:
-        tab.save()
 
 
 def _primary_tone_reports(result: MuxGESummary) -> list[MuxGEToneReport]:

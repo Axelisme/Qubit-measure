@@ -1,6 +1,6 @@
 # `gui.app.measure.remote`
 
-**Last updated:** 2026-12-03，跨 pane 寫回與分析圖保存
+**Last updated:** 2026-12-04，具名審查圖
 
 **讀者：** framework-dev。量測 GUI 的 RPC 方法、控制權與來源投影契約。
 
@@ -301,9 +301,9 @@ unchanged. Qt's deferred close turn avoids reentrancy, not socket delivery races
 
 ## Wire contract
 
-Wire version 143 lets captured writeback edit selected IDs across panes before
-Apply and advances `GUI_VERSION` to 176. Version 142 added optional Primary
-`presentation.summary_lines`. MCP imports `WIRE_VERSION` from
+Wire version 144 supports named reads from a committed analysis operation
+and advances `GUI_VERSION` to 177. Version 143 added edits to captured
+writeback selections. MCP imports `WIRE_VERSION` from
 [`wire_version.py`](wire_version.py) and rejects a GUI with a different wire version.
 
 - One connection has at most one in-flight RPC.
@@ -504,6 +504,13 @@ Use `{section:"analysis", name:"results"}` for Primary or
 point or global copy. The order includes failed attempts. Read the status and
 path of the first output to retrieve the native PNG for the selected source.
 Figure names come from the bound analysis reply's `presentation.figure_names`.
+`tab.get_figure` with `name`, `operation_id`, and the corresponding
+`subtab_id` renders that named figure from the committed analysis on the GUI owner thread.
+The reply contains `png_b64` and the decoded size in `bytes`. The read leaves
+the view selection and formal Save untouched. A missing name returns
+`precondition_failed`. A replaced result returns `precondition_failed` with
+reason `result_superseded`. Passing `out_path` with `name` returns
+`invalid_params`. Unnamed view reads still accept `out_path`.
 
 ## Contract references
 
@@ -513,6 +520,7 @@ Figure names come from the bound analysis reply's `presentation.figure_names`.
 - [`wire_version.py`](wire_version.py)：wire handshake and version bump rules。
 - [ADR-0070](../../../../../../docs/adr/0070-control-identity.md)：control identity and GUI gates。
 - [ADR-0068](../../../../../../docs/adr/0068-remote-transport.md)：transport、expected errors、events 與 GUI／MCP 分工。
+- [ADR-0075](../../../../../../docs/adr/0075-agent-interface-layers.md#recipe-寫回審查圖) covers named review images and recipe persistence.
 - [ADR-0065](../../../../../../docs/adr/0065-cfg-editing.md)／[ADR-0008](../../../../../../docs/adr/0008-cfg-editor-session.md)：Form 與 writeback。
 - [ADR-0066](../../../../../../docs/adr/0066-operation-lifecycle.md)／[ADR-0063](../../../../../../docs/adr/0063-persistence-ownership.md)：operation、shutdown、provenance 與 persistence。
 - [Measure framework](../README.md)／[MCP bridge](../../../../mcp/measure/README.md)：application owners 與 agent-facing policy。

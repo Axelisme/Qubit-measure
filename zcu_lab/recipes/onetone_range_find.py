@@ -112,7 +112,7 @@ async def onetone_range_find(
     tab.check_ready()
 
     await tab.run()
-    try:
+    with tab.save_on_exit():
         analysis = await tab.analyze(
             "primary",
             result=RangeFindSummary,
@@ -138,8 +138,6 @@ async def onetone_range_find(
                 applied = bool(receipt.items)
 
         return OnetoneRangeFindReport(summary=summary, writeback_applied=applied)
-    finally:
-        tab.save()
 
 
 DEFINITION = onetone_range_find

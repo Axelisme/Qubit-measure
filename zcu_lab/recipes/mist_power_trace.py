@@ -79,7 +79,7 @@ async def mist_power_trace(
     tab.check_ready()
 
     await tab.run()
-    try:
+    with tab.save_on_exit():
         analysis = await tab.analyze(
             "primary",
             result=dict,
@@ -94,8 +94,6 @@ async def mist_power_trace(
                 analysis_completed=False, analysis_failure=analysis.reason
             )
         return MistPowerTraceReport(analysis_completed=True)
-    finally:
-        tab.save()
 
 
 DEFINITION = mist_power_trace

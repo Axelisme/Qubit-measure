@@ -135,7 +135,7 @@ async def mux_amp_rabi(
     tab.check_ready()
 
     await tab.run()
-    try:
+    with tab.save_on_exit():
         fit = await tab.analyze(
             "primary",
             updates={"skip": inputs.skip},
@@ -178,8 +178,6 @@ async def mux_amp_rabi(
                     )
                 )
         return MuxAmpRabiReport(tones=tones, writeback_applied=writeback_applied)
-    finally:
-        tab.save()
 
 
 DEFINITION = mux_amp_rabi

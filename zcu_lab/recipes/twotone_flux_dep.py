@@ -133,7 +133,7 @@ async def twotone_flux_dep(
     tab.check_ready()
 
     await tab.run()
-    try:
+    with tab.save_on_exit():
         analysis = await tab.analyze("primary", result=FluxPickResult, interactive=True)
         if analysis.result is None:
             return TwotoneFluxDepReport(
@@ -157,8 +157,6 @@ async def twotone_flux_dep(
             flux_period=report_number(analysis.result.flx_period),
             writeback_applied=writeback_applied,
         )
-    finally:
-        tab.save()
 
 
 DEFINITION = twotone_flux_dep
