@@ -595,8 +595,9 @@ readout 不是 pulse readout 時，module writeback graceful skip，只保留 pa
 raw-complex refinement；未啟用項固定為零。若 Hanger fit 的 `Qi=None`，consumer 依
 `qi_status` 呈現診斷，不將它當成數字，也不因 derived Qi 不可解釋就否決整個 fit。
 
-`onetone/freq` 的 electrical-delay 欄位接受 finite seed 或留白。留白先從固定 capture 讀取
-與本次 pulse generator／ADC 相符的 `$resonator.ext.edelay`；沒有相符先驗時，自動搜尋的上限為 100 µs。
+`onetone/freq` 建立 Run／Load 的 Analyze options 時，從固定 capture 讀取與掃描的 pulse generator／ADC
+相符的 `$resonator.ext.edelay`，用有效值預填電延遲欄位。One pole 與 Two poles 都使用表單值作為 seed。
+欄位留白或清空時，Analyze 以 100 µs 為上限自動搜尋，不再讀取 capture 找校準。
 One pole 只有明選 hanger、自由 delay、振幅斜率開、二次相位關時選用 [投影擬合](../../lib/zcu_tools/analysis/fitting/README.md#hanger-投影擬合)。
 在這條路徑，adapter 使用 fitting 回傳的 `delay_diagnostics.identifiable`，不重算網格或分支。
 等距 alias、未區分的分支或先驗衝突均省略 delay 列，其餘可用的共振提案保留。其他擬合設定

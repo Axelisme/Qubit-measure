@@ -2,7 +2,7 @@
 
 **讀者：** lab-author。查閱 one-tone 表單的 readout timing 初值與共用來源。
 
-**Last updated:** 2026-12-04，`freq` 支援 Two poles Analyze
+**Last updated:** 2026-12-04，`freq` 預填 Analyze 的電延遲 seed
 
 `freq`、`power_dep`、`flux_dep`、`range_find` 的 `make_form` 共用
 [`_form_shared.py`](_form_shared.py) 的 `initial_readout_timing`。
@@ -54,7 +54,8 @@ Open／Reset 從固定 capture 讀取 resonator 校準，並以 `readout` Templa
 2026-11-30，使用者：「好，那就照這樣實作，也請你還原我原本的onetone/freq分析圖格式」。
 使用者確認範圍及接縫時答「可以」。選項比較見 [Hanger 投影擬合討論](../../../docs/discussions/2026-11-30-onetone-hanger-projection.md)。
 
-[`freq` 的 Two poles](freq/guide.md#fit-a-two-pole-mixture) 分析同一條 IQ，不改 Run 或 cfg，也不產生寫回提案。它沿用相同的 delay prior 來源。
+`freq` 在 Run／Load 建立 Analyze options 時，用 sweep 的 generator／ADC 與固定參數來源核對 `$resonator.ext.edelay`。兩個通道都符合才預填有限的 delay seed。One pole 和 [Two poles](freq/guide.md#fit-a-two-pole-mixture) 都只用表單值。清空走受限搜尋，Analyze 不再查校準。
+Two poles 分析同一條 IQ，不改 Run 或 cfg，也不產生寫回提案。
 
 ## Mux 初值
 

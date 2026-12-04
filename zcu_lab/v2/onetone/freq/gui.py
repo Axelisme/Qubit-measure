@@ -18,10 +18,10 @@ from zcu_tools.gui.app.measure.adapter import (
     Guide,
     ParameterWriteback,
     ParamMeta,
+    SessionEnv,
     WritebackItem,
     WritebackRequest,
 )
-from zcu_tools.gui.session.parameters import DocumentSetCapture
 from zcu_tools.plotting.plots import Plots
 
 from zcu_lab.v2.onetone.freq.core import (
@@ -41,7 +41,6 @@ from zcu_lab.v2.support.resonator import finite_real, route_matched_delay
 
 OneToneFreqRunResult: TypeAlias = RunRecord[FreqCfg, FreqResult]
 SamplingMode: TypeAlias = Literal["linear", "homophasal"]
-EDelaySource: TypeAlias = Literal["global", "calibrated", "manual"]
 
 _EDELAY_PARAMETER_PATH = "resonator.ext.edelay"
 _DEFAULT_MAX_EDELAY_SEARCH_RADIUS = 100.0
@@ -86,14 +85,12 @@ class OneToneFreqAnalyzeParams:
     edelay: Annotated[
         float | None, ParamMeta(label="Electrical delay seed (µs; blank = auto)")
     ] = None
-    """Electrical-delay branch seed in µs, default None, shown as blank.
+    """Electrical-delay branch seed in µs, not a fixed delay.
 
-    A finite number, including zero or a negative value, supplies a delay prior.
-    Blank uses a finite route-matched calibration if available. Without a prior
-    the automatic search has a 100 µs cap. The default hanger fit can reject
-    a conflicting prior without rejecting the resonance. Other fit options use
-    the prior to seed their existing delay fit. The input retains the seed or
-    blank state; the analysis result holds the fitted delay.
+    The form starts with a finite route-matched calibration from the Run/Load
+    capture, if available. A finite value, including zero or a negative value,
+    seeds the fit. Blank starts automatic search with a 100 µs cap. The default
+    hanger fit can reject a conflicting seed without rejecting the resonance.
     Invalid seeds raise ValueError at analyze entry.
     """
 
@@ -110,9 +107,6 @@ class OnetoneSpectrumSummary(BaseModel):
         description="Owner diagnostics for the fitted resonator."
     )
     edelay: float | None = Field(description="Fitted electrical delay in us.")
-    edelay_source: EDelaySource = Field(
-        description="Delay seed source: global, calibrated, or manual."
-    )
     edelay_persistable: bool = Field(
         description="Whether the fitted delay satisfies the existing writeback gate."
     )
@@ -127,7 +121,6 @@ class OneToneFreqAnalyzeResult:
     params: dict[str, Any]
     fit_quality: FitQuality
     edelay: float | None = None
-    edelay_source: EDelaySource = "global"
     edelay_persistable: bool = False
 
 
@@ -147,27 +140,16 @@ def _readout_route(result: OneToneFreqRunResult) -> tuple[int, int] | None:
     return int(res_ch), int(ro_ch)
 
 
-def _route_matched_prior(
-    parameters: DocumentSetCapture | None, route: tuple[int, int] | None
-) -> float | None:
-    if parameters is None or route is None:
-        return None
-    lookup = parameters.lookup(f"${_EDELAY_PARAMETER_PATH}")
-    return route_matched_delay(lookup.value, route) if lookup.present else None
-
-
-def _resolve_edelay_seed(
-    params: OneToneFreqAnalyzeParams,
-    parameters: DocumentSetCapture | None,
-    route: tuple[int, int] | None,
-) -> tuple[float | None, EDelaySource]:
-    if params.edelay is not None:
-        return params.edelay, "manual"
-
-    prior = _route_matched_prior(parameters, route)
-    if prior is not None:
-        return prior, "calibrated"
-    return None, "global"
+def _analyze_options(
+    source: OneToneFreqRunResult, env: SessionEnv
+) -> OneToneFreqAnalyzeParams:
+    """Prefill from the fixed Run/Load capture and its saved readout route."""
+    route = _readout_route(source)
+    if env.parameters is None or route is None:
+        return OneToneFreqAnalyzeParams()
+    lookup = env.parameters.lookup(f"${_EDELAY_PARAMETER_PATH}")
+    seed = route_matched_delay(lookup.value, route) if lookup.present else None
+    return OneToneFreqAnalyzeParams(edelay=seed)
 
 
 def _has_nonuniform_fitting_grid(result: OneToneFreqRunResult) -> bool:
@@ -185,7 +167,7 @@ def _analyze(
 ) -> OneToneFreqAnalyzeResult | TwoPoleAnalysis:
     params = req.analyze_params
     route = _readout_route(req.run_result)
-    edelay_seed, edelay_source = _resolve_edelay_seed(params, req.parameters, route)
+    edelay_seed = params.edelay
     max_search_radius = (
         _DEFAULT_MAX_EDELAY_SEARCH_RADIUS if edelay_seed is None else None
     )
@@ -220,7 +202,6 @@ def _analyze(
         params=answer.params,
         fit_quality=answer.fit_quality,
         edelay=edelay,
-        edelay_source=edelay_source,
         edelay_persistable=route is not None and delay_supported,
     )
 
@@ -342,7 +323,7 @@ DEFINITION = Adapter(
     guide=Guide(markdown=Path(__file__).with_name("guide.md")),
     analysis=Analysis(
         fn=_analyze,
-        options=lambda source, env: OneToneFreqAnalyzeParams(),
+        options=_analyze_options,
         writeback=_get_writeback_items,
         summary_lines=_summary_lines,
     ),
