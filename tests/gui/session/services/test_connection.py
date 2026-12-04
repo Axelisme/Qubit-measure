@@ -8,7 +8,11 @@ async signal tests (offline remote success / failure) where the bg submit matter
 
 from __future__ import annotations
 
+import json
+import logging
+import os
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock
 
@@ -30,6 +34,7 @@ from zcu_tools.gui.session.services.connection import (
     SoCConnectionService,
 )
 from zcu_tools.gui.session.services.progress import ProgressService
+from zcu_tools.simulators.startup import install_simulation_soc
 
 from tests.gui._completion_helpers import on_connection_failed
 from tests.gui._progress_fakes import DirectProgressTransport
@@ -324,6 +329,102 @@ def test_service_releases_only_the_boards_it_connected(monkeypatch, released_boa
 
     svc.uninstall_soc()
     assert released_boards == [first, second]
+
+
+def test_simulation_startup_logs_paths_after_install(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    svc, _, _ = _make_svc()
+    model_yaml = tmp_path / "working model.yaml"
+    profile_yaml = tmp_path / "board profile.yaml"
+
+    with caplog.at_level(logging.INFO):
+        install_simulation_soc(
+            lambda command: command(),
+            lambda: svc.install_soc(MagicMock(), MagicMock()),
+            logger=logging.getLogger("simulation_startup"),
+            source="synthetic",
+            model_yaml=model_yaml,
+            profile_yaml=profile_yaml,
+        )
+
+    installed = caplog.messages.index("SoC installed")
+    records = [
+        json.loads(message.removeprefix("Simulation SoC source: "))
+        for message in caplog.messages[installed + 1 :]
+        if message.startswith("Simulation SoC source: ")
+    ]
+    assert records == [
+        {
+            "pid": os.getpid(),
+            "source": "synthetic",
+            "model_yaml": str(model_yaml),
+            "profile_yaml": str(profile_yaml),
+        }
+    ]
+
+
+@pytest.mark.parametrize("transition", ["replace", "uninstall"])
+def test_simulation_startup_source_precedes_later_soc_change(
+    transition: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    svc, _, _ = _make_svc()
+    svc.install_soc(MagicMock(), MagicMock())
+
+    def owner_then_next_command(command: Callable[[], None]) -> None:
+        command()
+        # Another owner command can run before the startup worker resumes.
+        if transition == "replace":
+            svc.install_soc(MagicMock(), MagicMock())
+        else:
+            svc.uninstall_soc()
+
+    with caplog.at_level(logging.INFO):
+        install_simulation_soc(
+            owner_then_next_command,
+            lambda: svc.install_soc(MagicMock(), MagicMock()),
+            logger=logging.getLogger("simulation_startup"),
+            source="in-memory",
+            model_yaml=None,
+            profile_yaml=None,
+        )
+
+    facts = [
+        message
+        for message in caplog.messages
+        if message.startswith("Simulation SoC source: ")
+        or message in {"SoC replaced", "SoC uninstalled"}
+    ]
+    install, source_record, later_change = facts
+    assert install == "SoC replaced"
+    assert later_change == (
+        "SoC replaced" if transition == "replace" else "SoC uninstalled"
+    )
+    source = json.loads(source_record.removeprefix("Simulation SoC source: "))
+    assert source["model_yaml"] is None
+    assert source["profile_yaml"] is None
+
+
+def test_simulation_startup_does_not_log_source_for_failed_install(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    install = MagicMock(side_effect=OperationConflictError("install rejected"))
+    with (
+        caplog.at_level(logging.INFO),
+        pytest.raises(OperationConflictError, match="install rejected"),
+    ):
+        install_simulation_soc(
+            lambda command: command(),
+            install,
+            logger=logging.getLogger("simulation_startup"),
+            source="synthetic",
+            model_yaml=tmp_path / "model.yaml",
+            profile_yaml=tmp_path / "profile.yaml",
+        )
+
+    assert not any(
+        message.startswith("Simulation SoC source: ") for message in caplog.messages
+    )
 
 
 def test_failed_release_is_logged_and_uninstall_completes(monkeypatch, caplog):

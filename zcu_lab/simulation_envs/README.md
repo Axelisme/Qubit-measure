@@ -1,6 +1,6 @@
 # Simulation environments
 
-**Last updated:** 2026-12-04，板子載入與環境清理
+**Last updated:** 2026-12-04，板子載入、環境清理與模擬來源交接
 
 **讀者：** lab-author、agent。查找 GUI／Notebook 模擬環境、參數與 compile profile 的入口。
 
@@ -97,6 +97,25 @@ STIRAP Pump/Stokes gain `0.015/0.05` 的連續刻度等效值約為
 Raman arb gain 0.9 的等效值約為 1.800109869987182，超過 gain 上限 1。
 目前 0.1 us 的設定無法在新刻度重現該 Raman 記錄，不能沿用它的轉移率結論。
 詳見 [integer 歷史記錄說明](integer_fluxonium/field-guide.md#envelope-amplitude-revision)。
+
+## 查核目前的模擬來源
+
+啟動方交付目前 GUI 的 session log 絕對路徑。啟動時會印出
+`Logging DEBUG output to:`。若同時啟動多個 GUI，CLI 可用既有 `--log-file`
+為各程序指定不同檔案。核對目前 GUI 的 PID 和啟動時間，確認交付的檔案只屬於這次啟動。
+無法確認時向啟動方查證。不要使用 MCP server 的 log 或依 port 猜路徑。
+
+1. 讀交付的 log，依檔案行序找 `zcu_tools.gui.session.services.connection` 最後一筆
+   `SoC installed`、`SoC replaced` 或 `SoC uninstalled`。最後一筆若是卸載，沒有目前的 SoC 可核對。
+2. 若最後一筆是安裝或替換，找它之後的 `zcu_lab.simulation_envs` 記錄
+   `Simulation SoC source:`。它須是同一程序的成功安裝紀錄，且 `pid` 要符合啟動方確認的 GUI PID。
+   `source` 是環境名稱，`model_yaml` 和 `profile_yaml` 分別是當次讀取的模型與板子 YAML 絕對路徑。
+   任一欄是 JSON `null` 表示該設定沒有來源檔。
+3. 後來若有安裝、替換或卸載，先前的來源紀錄不再適用。若缺紀錄、缺 log、程序對不上，
+   或不能把來源唯一對上最後一次成功安裝，回報「來源未知」。未知不表示實機。
+
+紀錄只證明讀 log 時最近一次成功安裝的來源，不證明檔案內容未變或裝置已就緒。
+知道 YAML 路徑不授權讀取模型真值，也不授權操作儀器。
 
 ## FTF startup 與 YAML 設定
 
