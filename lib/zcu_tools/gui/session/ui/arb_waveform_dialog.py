@@ -288,6 +288,8 @@ class ArbWaveformDialog(QDialog):
         self._preview_timer.setSingleShot(True)
         self._redraw_timer = QtCore.QTimer(self)
         self._redraw_timer.setSingleShot(True)
+        self._finish_timer = QtCore.QTimer(self)
+        self._finish_timer.setSingleShot(True)
         self._drawing_geometry: tuple[float, float, float] | None = None
         self._redraw_pending = False
         self._finish_result: int | None = None
@@ -320,10 +322,19 @@ class ArbWaveformDialog(QDialog):
         footer.addWidget(self._close_btn)
         root.addLayout(footer)
         self._close_btn.clicked.connect(self.reject)
-        self._preview.canvas.paint_returned.connect(self._schedule_finish_after_paint)
+        self._connect_finish()
         self._connect_preview()
         self.refresh()
         self._reset_draft()
+
+    def _connect_finish(self) -> None:
+        # Finish delivery outlives preview retirement, not the dialog close.
+        scope = self._finish_scope = LifetimeScope(self)
+        scope.connect(
+            self._preview.canvas.paint_returned, self._schedule_finish_after_paint
+        )
+        scope.connect(self._finish_timer.timeout, self._try_finish_close)
+        scope.add_cleanup(self._finish_timer.stop)
 
     def _connect_preview(self) -> None:
         # ADR-0067: retire Qt and Matplotlib callbacks before finishing the dialog.
@@ -389,17 +400,18 @@ class ArbWaveformDialog(QDialog):
             self._drawing_geometry = None
             if self._redraw_pending:
                 self._redraw_timer.start(0)
-            self._finish_deferred_close()
+            self._try_finish_close()
 
     def _schedule_finish_after_paint(self) -> None:
         if self._finish_result is not None and self._drawing_geometry is None:
             # The native QWidget paint/grab still has our virtual on its stack.
-            QtCore.QTimer.singleShot(0, self._finish_deferred_close)
+            self._finish_timer.start(0)
 
-    def _finish_deferred_close(self) -> None:
+    def _try_finish_close(self) -> None:
         if self._drawing_geometry is not None or self._preview.canvas.painting:
             return
         if (result := self._finish_result) is not None:
+            self._finish_scope.close()
             self._finish_result = None
             super().done(result)
 
@@ -411,14 +423,13 @@ class ArbWaveformDialog(QDialog):
         self._preview_scope.close()
         if self._finish_result is not None:
             return
-        if self._drawing_geometry is not None or self._preview.canvas.painting:
-            self._finish_result = a0
-            return
-        super().done(a0)
+        self._finish_result = a0
+        self._try_finish_close()
 
     def showEvent(self, a0: QShowEvent | None) -> None:
-        """Start a fresh preview lifetime when reusing a finished dialog."""
+        """Start fresh callback lifetimes when reusing a finished dialog."""
         if self._preview_scope.closed and self._finish_result is None:
+            self._connect_finish()
             self._connect_preview()
             if self._resume_preview:
                 self._resume_preview = False
