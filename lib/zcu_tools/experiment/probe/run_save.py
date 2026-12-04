@@ -17,8 +17,7 @@ from .. import native_persistence
 from ..axes_spec import AxesSpec, GroupedAxesSpec
 from ..base import Experiment
 from ..records import RunRecord
-from ..simulation import SimulationEnvironment
-from ._acquisition import acquire_record
+from ._acquisition import AcquisitionEnvironment, acquire_record
 from ._comparison import compare_roundtrip
 from ._png import encode_pngs
 
@@ -113,7 +112,7 @@ def _validate_dtypes(
 def run_stage(
     experiment: Experiment[_Result, _Cfg],
     cfg: _Cfg,
-    environment: SimulationEnvironment,
+    environment: AcquisitionEnvironment,
 ) -> RunStageResult[_Cfg, _Result]:
     """Acquire a record and render its live figures without writing files.
 

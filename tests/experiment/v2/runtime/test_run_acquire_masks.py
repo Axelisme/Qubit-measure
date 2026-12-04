@@ -9,7 +9,6 @@ from numpy.typing import NDArray
 from zcu_tools.cfg_model import CircleClassifier, LinearClassifier
 from zcu_tools.cfg_model import ModuleCfgFactory as CoreModuleCfgFactory
 from zcu_tools.experiment.scope import Scope
-from zcu_tools.experiment.simulation import SimulationEnvironment, white_noise
 from zcu_tools.experiment.v2.runtime import RunOptions, Schedule, SignalBuffer
 from zcu_tools.program.v2 import (
     IQ,
@@ -27,6 +26,7 @@ from zcu_tools.simulate.boundary import (
     RoundStatistics,
     SamplingIdentity,
 )
+from zcu_tools.simulators.environment import SimulationEnvironment, white_noise
 
 from tests.program._profiles import load_soccfg
 from tests.program.v2._mux_support import mux_soccfg, native_mux

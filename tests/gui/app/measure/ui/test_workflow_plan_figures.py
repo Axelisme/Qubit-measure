@@ -11,7 +11,6 @@ from pydantic import BaseModel, ConfigDict, Field
 from qtpy.QtWidgets import QApplication
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.simulation import white_noise
 from zcu_tools.experiment.workflows import Live, WorkflowEnv, workflow
 from zcu_tools.gui.app.measure.adapter import (
     Adapter,
@@ -30,6 +29,7 @@ from zcu_tools.gui.session.context_types import (
     PointCreateRequest,
 )
 from zcu_tools.gui.session.types import SessionEnv
+from zcu_tools.simulators.environment import white_noise
 
 from tests._plotting import create_trace
 from tests.gui._dialog_fakes import RecordingDialogPresenter

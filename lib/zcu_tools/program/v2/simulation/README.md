@@ -1,6 +1,6 @@
 # Explicit acquisition environments
 
-**Last updated:** 2026-12-04, native QICK acquisition
+**Last updated:** 2026-12-04, native QICK acquisition and standalone environments
 
 **讀者：** framework-dev。模擬 acquisition 的 request、round 與 raw source 契約。
 
@@ -310,21 +310,19 @@ For example, save this as `noise_environment.py`:
 ```python
 from pathlib import Path
 
-import yaml
-from zcu_tools.experiment.simulation import white_noise
-from zcu_tools.program import build_soccfg
+from zcu_tools.program import load_soccfg
+from zcu_tools.simulators.environment import white_noise
 
 
 def build_environment():
-    profile = yaml.safe_load(Path(__file__).with_name("profile.yaml").read_text())
-    return white_noise(build_soccfg(profile), std_adc=1.0, seed=27, routes="all")
+    soccfg = load_soccfg(Path(__file__).with_name("profile.yaml"))
+    return white_noise(soccfg, std_adc=1.0, seed=27, routes="all")
 ```
 
 The caller imports the builder and owns the returned environment. GUI startup
 scripts can install its board and register its built drivers through public
-facets. The GUI does not load or select an environment. `SimulationSoc.is_mock`
-is True, so consumers can forward the board's identity without importing the
-simulation implementation.
+facets. The GUI does not load or select an environment or report the board's
+simulation identity.
 
 Notebook callers import the same builder and use its returned objects:
 
@@ -347,18 +345,17 @@ try:
     averaged = prog.acquire(env.soc, rounds=2, progress=False)
     raw = prog.get_raw()
 finally:
-    env.devices.close_all_devices()
+    try:
+        env.close()
+    finally:
+        env.devices.close_all_devices()
 ```
 
 `SimulationEnvironment` returns `soc`, matching `soccfg`, `devices` and a public
 `description`. The builder owns cleanup before successful return. The caller
-owns cleanup after return. Standalone callers can use
-`with zcu_tools.experiment.simulation.closing_environment(env) as env:` after
-building the environment. On normal or exceptional exit, it releases the optional
-backend and then closes devices, even if backend release fails. Acquisition must
-have drained before exit. The helper does not change `SimulationEnvironment` into
-a context manager or transfer GUI ownership. See the
-[experiment environment API](../../../experiment/README.md#explicit-simulation-environments).
+owns cleanup after return. Let all acquisitions finish before calling `env.close()`.
+Close the device manager separately, even if backend cleanup fails.
+See [environment ownership](../../../simulators/README.md#environment-ownership).
 GUI registration transfers each accepted driver's
 lifetime to DeviceService; rejected candidates remain caller-owned. The caller
 retains ownership of the board and other environment resources. Register their
@@ -597,10 +594,10 @@ raw errors and processor or hook errors still propagate. Decimated acquisition
 retains the trace when Stop interrupts only pacing. Warmup and hardware acquisition
 are unchanged.
 
-Only `SimulationProvenance.identifier` is copied to public Run metadata as optional
-`simulation_id`. Backend/RNG versions and private requests remain on the typed
-binding. Seeds, device-round inputs and model content are not put in normal GUI
-or MCP metadata. Physical environments can publish a separate [debug capture](../../../simulators/README.md#debug-capture).
+The simulation binding keeps its identifier, backend/RNG versions and round
+requests for diagnostics. Run provenance does not read the binding. Seeds,
+device-round inputs and model content stay out of normal GUI and MCP metadata.
+Physical environments can publish a separate [debug capture](../../../simulators/README.md#debug-capture).
 
 General program classes depend on the public mixin entry, not frontend, binding,
 signal-packing or SoC internals. `.importlinter` enforces that direct dependency
@@ -608,7 +605,7 @@ boundary while allowing the entry to delegate internally. The
 `program-simulation-imports` contract prevents the rest of Program from importing
 `zcu_tools.simulate` or `zcu_tools.simulators` directly. The framework-wide
 `framework-no-simulators` contract still forbids dependencies on
-`zcu_tools.simulators`, including from this package. `experiment.simulation`
+`zcu_tools.simulators`, including from this package. `simulators.environment`
 composes program and device capabilities. Numeric backends depend on core records,
 not on program or GUI owners.
 

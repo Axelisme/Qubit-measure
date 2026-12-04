@@ -87,10 +87,6 @@ class SoCConnectionService:
     def get_soccfg(self) -> SocCfgHandle | None:
         return self._state.session_env.soccfg
 
-    def is_mock_soc(self) -> bool:
-        """Forward the installed board's optional ``is_mock`` flag, else False."""
-        return bool(getattr(self._state.session_env.soc, "is_mock", False))
-
     def install_soc(self, soc: SocHandle, soccfg: SocCfgHandle) -> None:
         """Publish an already constructed board and its QICK configuration.
 
@@ -225,19 +221,13 @@ class SoCConnectionService:
                 soc, soccfg = bg.result
                 self._apply_connection(soc, soccfg, req)
                 settle(OperationOutcome("finished"))
-                self._bus.emit(
-                    ConnectionFinishedPayload(success=True, is_mock=self.is_mock_soc())
-                )
+                self._bus.emit(ConnectionFinishedPayload(success=True))
             else:
                 assert bg.error is not None
                 msg = _format_error(bg.error)
                 settle(OperationOutcome.from_exception(bg.error))
                 self._bus.emit(
-                    ConnectionFinishedPayload(
-                        success=False,
-                        is_mock=self.is_mock_soc(),
-                        error_message=msg,
-                    )
+                    ConnectionFinishedPayload(success=False, error_message=msg)
                 )
 
         spec = OperationSpec(
@@ -262,8 +252,6 @@ class SoCConnectionService:
         soccfg: SocCfgHandle | None,
         req: ConnectRequest | None,
     ) -> None:
-        is_mock = bool(getattr(soc, "is_mock", False))
-        logger.info("SoC changed: connected=%s mock=%s", soc is not None, is_mock)
         previous = self._state.session_env.soc
         previous_request = self._connected_request
         new_ctx = dataclasses.replace(self._state.session_env, soc=soc, soccfg=soccfg)
@@ -275,9 +263,13 @@ class SoCConnectionService:
         # does not change md/ml — bumping context would spuriously mark md/ml-
         # dependent ops (run / editor.commit / writeback) stale.
         self._state.version.bump("soc")
-        self._bus.emit(
-            SocChangedPayload(soc=soc, soccfg=soccfg, is_mock=is_mock),
-        )
+        if soc is None:
+            logger.info("SoC uninstalled")
+        elif previous is None:
+            logger.info("SoC installed")
+        else:
+            logger.info("SoC replaced")
+        self._bus.emit(SocChangedPayload(soc=soc, soccfg=soccfg))
         # Release after publication so no subscriber still holds the old board.
         if (
             previous_request is not None

@@ -12,8 +12,8 @@ from matplotlib import image as mpl_image
 from zcu_tools.experiment import Experiment, probe
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.simulation import SimulationEnvironment, white_noise
 from zcu_tools.plotting.plots import Plots
+from zcu_tools.simulators.environment import SimulationEnvironment, white_noise
 
 from tests.experiment._optional_variables_support import (
     DiagnosticCfg,

@@ -190,7 +190,7 @@ def test_session_core_connects_and_cancels_on_owner_thread(  # noqa: PLR0915
     worker_threads: list[int] = []
 
     import zcu_tools.qick_remote as remote
-    from zcu_tools.experiment.simulation import white_noise
+    from zcu_tools.simulators.environment import white_noise
 
     env = white_noise(load_soccfg(), std_adc=1.0, seed=None, routes=((0, 0),))
     monkeypatch.setattr(
@@ -207,7 +207,6 @@ def test_session_core_connects_and_cancels_on_owner_thread(  # noqa: PLR0915
     success_outcome = handles.poll(success_token)
     assert success_outcome is not None and success_outcome.status == "finished"
     assert session.soc_connection.has_soc()
-    assert session.soc_connection.is_mock_soc()
     assert state.session_env.soc is not None
     assert state.session_env.soccfg is not None
     assert state.version.get("soc") == 1

@@ -96,9 +96,10 @@ def test_source_passes_cavity_spans_and_honors_engine_reuse_answer():
         finally:
             source.close()
     finally:
-        if env.close_backend is not None:
-            env.close_backend()
-        env.devices.close_all_devices()
+        try:
+            env.close()
+        finally:
+            env.devices.close_all_devices()
 
 
 def test_builder_rejects_unknown_family_before_acquire():
@@ -128,9 +129,10 @@ def test_acquire_passes_family_policy_and_propagates_engine_failure(six_engines)
             read_program(env).acquire(env.soc, progress=False)
         assert caught.value is error
     finally:
-        if env.close_backend is not None:
-            env.close_backend()
-        env.devices.close_all_devices()
+        try:
+            env.close()
+        finally:
+            env.devices.close_all_devices()
 
 
 @pytest.mark.parametrize("borrowed", [False, True])
@@ -160,9 +162,10 @@ def test_source_keeps_six_owned_histories_or_borrows_one_without_clearing_on_clo
         finally:
             source.close()
     finally:
-        if env.close_backend is not None:
-            env.close_backend()
-        env.devices.close_all_devices()
+        try:
+            env.close()
+        finally:
+            env.devices.close_all_devices()
 
 
 def test_builder_close_preserves_borrowed_history():
@@ -176,9 +179,10 @@ def test_builder_close_preserves_borrowed_history():
         read_program(env).acquire(env.soc, progress=False)
         generation = history.generation
     finally:
-        if env.close_backend is not None:
-            env.close_backend()
-        env.devices.close_all_devices()
+        try:
+            env.close()
+        finally:
+            env.devices.close_all_devices()
     assert history.generation == generation
 
 
@@ -223,6 +227,7 @@ def test_history_clear_preserves_complete_same_seed_cavity_iq_sequence(mode):
                 np.testing.assert_array_equal(actual_iq, expected_iq)
     finally:
         for env in (cleared, retained):
-            if env.close_backend is not None:
-                env.close_backend()
-            env.devices.close_all_devices()
+            try:
+                env.close()
+            finally:
+                env.devices.close_all_devices()

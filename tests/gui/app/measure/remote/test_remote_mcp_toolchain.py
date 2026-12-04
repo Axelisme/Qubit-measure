@@ -482,7 +482,6 @@ def test_soc_info_returns_description_and_cfg(fx):
         # structured cfg carries the DAC generators with their sample rate
         gens = result["cfg"]["gens"]
         assert gens and "fs" in gens[0]
-        assert isinstance(result["is_mock"], bool)
     finally:
         sock.close()
 
@@ -633,13 +632,7 @@ def test_soc_connect_remote_returns_summary_directly(fx):
     # soc.connect is synchronous: the handler calls Controller.connect_sync then
     # reads back the SoC summary via get_soc_info — no operation_id / handle.
     fx.ctrl.connect_sync = MagicMock()
-    fx.ctrl.get_soc_info = MagicMock(
-        return_value={
-            "description": "QICK remote board",
-            "cfg": {},
-            "is_mock": False,
-        }
-    )
+    fx.ctrl.get_soc_info = MagicMock(return_value={"description": "QICK remote board"})
     sock = open_client(fx.service.port)
     try:
         resp = call(
@@ -647,12 +640,7 @@ def test_soc_connect_remote_returns_summary_directly(fx):
         )
         assert resp["ok"] is True
         fx.ctrl.connect_sync.assert_called_once()
-        # The reply carries the soc summary directly (description + is_mock), with
-        # no operation_id (connect is no longer an async handle).
-        assert resp["result"]["soc"] == {
-            "description": "QICK remote board",
-            "is_mock": False,
-        }
+        assert resp["result"]["soc"]["description"] == "QICK remote board"
         assert "operation_id" not in resp["result"]
     finally:
         sock.close()

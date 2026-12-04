@@ -31,20 +31,17 @@ from .signals import materialize_shots
 
 @dataclass(frozen=True)
 class SimulationProvenance:
-    """Binding identity and versions, with only identifier intended for publication.
+    """Binding identity and versions for simulation diagnostics, not Run metadata.
 
     Attributes:
-        identifier: Opaque UUID4 hex string generated once per binding. This is
-            the only field copied to public Run metadata as simulation_id. It
-            identifies the environment instance, not model content or a seed.
+        identifier: Opaque UUID4 hex string generated once per binding. It
+            identifies the environment instance, not model content or a seed,
+            and forms part of each acquire's telemetry ID.
         backend_version: Environment-author-supplied backend implementation
             version string for private diagnostics. The binding imposes no
             format or version compatibility check.
         rng_version: Binding-generated private RNG/seed-derivation version,
             currently "PCG64/SeedSequence-v2/numpy-<version>".
-
-    backend_version and rng_version are not normal GUI/MCP metadata. Publishing
-    identifier does not authorize publishing this whole record or numeric inputs.
     """
 
     identifier: str
@@ -122,8 +119,7 @@ class SimulationBinding:
             by NumPy SeedSequence when seed is None. Private sampling entropy.
         rng_version: Private RNG/derivation version string, currently
             "PCG64/SeedSequence-v2/numpy-<version>".
-        provenance: SimulationProvenance for this binding. Only its identifier
-            is intended for public Run metadata.
+        provenance: SimulationProvenance for this binding's diagnostics.
         envelope_pool: Byte-bounded immutable DAC envelope pool shared across
             this binding's acquisitions. It retains no mutable program buffers.
         last_request: Most recently installed AcquireRequest, or None before any

@@ -1,6 +1,6 @@
 # Simulation environments
 
-**Last updated:** 2026-11-18，FTF GPU 預編譯
+**Last updated:** 2026-12-04，板子載入與環境清理
 
 **讀者：** lab-author、agent。查找 GUI／Notebook 模擬環境、參數與 compile profile 的入口。
 
@@ -13,7 +13,7 @@
 三個物理模型的 builder 位於 `zcu_tools.simulators.<model>.environment`，
 YAML loader 位於對應的 `config` package。框架不 import 這些模型。
 
-板子 YAML 由 startup 或範例呼叫端指名，再交給 `program.build_soccfg` 建立 compile config。
+Startup 或範例呼叫端選定板子 YAML，用 `program.load_soccfg` 建立 compile config。
 各環境目前使用的來源如下。
 
 - single_fluxonium、integer_fluxonium、FTF 與 six_fluxonium 的 startup 共讀
@@ -60,17 +60,15 @@ hwh 的 `C_ADC_Decimation_Mode21=2`。Builder 依這些設定推導時脈與 PFB
 更換 QICK 或板子能力時，由環境作者更新對應 YAML，不由 builder 查環境補值。
 Tests 在 `tests/program/profiles/` 自備資料，不讀這裡的設定。
 
-呼叫端先讀 YAML，再交給 program 機制。路徑由呼叫端選定：
+選定 YAML 路徑後載入板子：
 
 ```python
 from pathlib import Path
 
-import yaml
-from zcu_tools.program import build_soccfg
+from zcu_tools.program import load_soccfg
 
 profile_path = Path("zcu_lab/simulation_envs/profiles/mux.yaml")
-with profile_path.open() as stream:
-    soccfg = build_soccfg(yaml.safe_load(stream))
+soccfg = load_soccfg(profile_path)
 ```
 
 這只產生 compile config，不建立 SoC、不提供 IQ，也不操作硬體。
@@ -117,17 +115,17 @@ Profiling 時可明確覆寫 `time_scale=0`，不改 numeric settings、RNG、de
 ```python
 from pathlib import Path
 
-import yaml
-from zcu_tools.program import build_soccfg
+from zcu_tools.program import load_soccfg
 from zcu_tools.simulators.ftf.environment import ftf
 
 configuration = Path("zcu_lab/simulation_envs/FTF/ftf.yaml")
 board_yaml = configuration.parent.parent / "profiles" / "qick_216_v2.yaml"
-soccfg = build_soccfg(yaml.safe_load(board_yaml.read_text(encoding="utf-8")))
+soccfg = load_soccfg(board_yaml)
 env = ftf(configuration, soccfg=soccfg, time_scale=0)
 ```
 
-使用完畢後呼叫 `env.close_backend()` 釋放引擎，再關閉 `env.devices` 的 drivers。若要排除 startup preparation 的計時，先呼叫 `env.wait_ready()` 再啟動 timer。
+取數完成後呼叫 `env.close()` 釋放引擎，另用 `finally` 關閉自己持有的裝置。
+若要排除 startup preparation 的計時，先呼叫 `env.wait_ready()` 再啟動 timer。
 也可在工作副本設定 `numerics.time_scale: 0`。預設 `time_scale=None` 時 builder 使用 YAML 值。
 
 要一併停用 telemetry，先以 `from zcu_tools.simulators.ftf.config import load_ftf` 匯入 loader，

@@ -18,6 +18,20 @@ def profile(request):
 
 
 @pytest.mark.parametrize("profile", ["wiring"], indirect=True)
+def test_load_soccfg_applies_the_board_profile_contract(profile, tmp_path):
+    path = tmp_path / "board.yaml"
+    path.write_text(yaml.safe_dump(profile), encoding="utf-8")
+    cfg = program.load_soccfg(path)
+    assert cfg.get_cfg() == program.build_soccfg(profile).get_cfg()
+    assert cfg.us2cycles(1.0, ro_ch=0) == 60
+
+    profile["readouts"][0]["fs_mult"] = 0
+    path.write_text(yaml.safe_dump(profile), encoding="utf-8")
+    with pytest.raises(ValueError, match=r"readouts\.0\.fs_mult"):
+        program.load_soccfg(path)
+
+
+@pytest.mark.parametrize("profile", ["wiring"], indirect=True)
 def test_explicit_wiring_and_optional_connections_reach_qick(profile):
     cfg = program.build_soccfg(profile)
     for section, output_section, fields in (

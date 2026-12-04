@@ -5,12 +5,11 @@ import os
 from pathlib import Path
 from shlex import quote
 
-import yaml
 from pydantic import TypeAdapter
 from zcu_tools.format_version import YamlMap
 from zcu_tools.gui.app.measure.startup_context import StartupContext, simulation_workers
 from zcu_tools.gui.session.aliases import AliasRow
-from zcu_tools.program import build_soccfg
+from zcu_tools.program import load_soccfg
 from zcu_tools.resources.entry import DestinationExistsError, load_entry_template
 from zcu_tools.simulators.single_fluxonium.environment import single_fluxonium
 
@@ -60,7 +59,7 @@ def startup(ctx: StartupContext) -> None:
         _seed_entry(ctx)
 
     ctx.progress("Building offline integer-fluxonium resources")
-    soccfg = build_soccfg(yaml.safe_load(PROFILE_PATH.read_text()))
+    soccfg = load_soccfg(PROFILE_PATH)
     environment = single_fluxonium(
         settings_path, workers=simulation_workers(os.cpu_count()), soccfg=soccfg
     )
@@ -68,19 +67,19 @@ def startup(ctx: StartupContext) -> None:
 
     def close_environment() -> None:
         errors: list[Exception] = []
-        if environment.close_backend is not None:
-            try:
-                environment.close_backend()
-            except Exception as error:
-                logging.exception("Integer-fluxonium backend cleanup failed")
-                errors.append(error)
         try:
-            for name in transferred:
-                environment.devices.drop_device(name)
-            environment.devices.close_all_devices()
+            environment.close()
         except Exception as error:
-            logging.exception("Integer-fluxonium device cleanup failed")
+            logging.exception("Integer-fluxonium backend cleanup failed")
             errors.append(error)
+        finally:
+            try:
+                for name in transferred:
+                    environment.devices.drop_device(name)
+                environment.devices.close_all_devices()
+            except Exception as error:
+                logging.exception("Integer-fluxonium device cleanup failed")
+                errors.append(error)
         if errors:
             raise ExceptionGroup("integer-fluxonium resource cleanup failed", errors)
 

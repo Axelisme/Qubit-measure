@@ -10,7 +10,7 @@ They are synthetic inputs, not laboratory calibration.
 The model has one fluxonium, two charge-drive lines and one terminal cavity
 readout. It has no fast-flux route, coupler, mux or real hardware connection.
 
-The startup loads `../profiles/qick_216_v2.yaml` with `program.build_soccfg`
+The startup loads `../profiles/qick_216_v2.yaml` with `program.load_soccfg`
 and passes it as required `soccfg=`. The caller-owned shared YAML defines the
 board's channel inventory. This environment uses generators 0–2, all v6,
 and readout 0, a dyn readout on ADC "20".

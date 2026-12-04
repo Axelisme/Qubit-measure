@@ -141,9 +141,10 @@ def test_representative_single_points_deliver_given_populations_to_adc(experimen
         assert result.statistics.raw_identity.stream == (0, 0, 1)
     finally:
         source.close()
-        if env.close_backend is not None:
-            env.close_backend()
-        env.devices.close_all_devices()
+        try:
+            env.close()
+        finally:
+            env.devices.close_all_devices()
 
 
 def test_onetone_mean_matches_causal_scalar_cavity_solution():
@@ -271,9 +272,10 @@ def test_preflight_routes_overlapping_events_to_their_own_named_source():
         np.testing.assert_allclose(tracks[1].amplitude, [-0.35, -0.35])
     finally:
         source.close()
-        if env.close_backend is not None:
-            env.close_backend()
-        env.devices.close_all_devices()
+        try:
+            env.close()
+        finally:
+            env.devices.close_all_devices()
 
 
 @pytest.mark.parametrize("channel", [3, 6])
@@ -297,9 +299,10 @@ def test_preflight_rejects_unknown_generator_with_event_path(channel):
             source.preflight(request, source.snapshot())
     finally:
         source.close()
-        if env.close_backend is not None:
-            env.close_backend()
-        env.devices.close_all_devices()
+        try:
+            env.close()
+        finally:
+            env.devices.close_all_devices()
 
 
 def test_program_acquire_raw_decimated_and_live_round_refresh():
@@ -402,15 +405,7 @@ def test_builder_backend_cleanup_rejects_later_work_but_leaves_drivers_owned():
     )
     driver = env.create_device("FakeDevice", physical_settings().dc_bias.source.name)
     try:
-        try:
-            cleanup = env.close_backend
-        except AttributeError:
-            pytest.fail(
-                "single-fluxonium builder must expose backend cleanup to its host"
-            )
-        if cleanup is None:
-            pytest.fail("single-fluxonium builder must install its source cleanup")
-        cleanup()
+        env.close()
         with pytest.raises(RuntimeError, match="closed"):
             env.soc.binding.capture_snapshot()
         assert driver.get_value() == 0
@@ -449,9 +444,10 @@ def test_dc_only_single_source_acquires_without_a_fast_flux_route():
         assert average is not None and np.linalg.norm(average[0]) > 1
         assert program.get_raw() is not None
     finally:
-        if env.close_backend is not None:
-            env.close_backend()
-        env.devices.close_all_devices()
+        try:
+            env.close()
+        finally:
+            env.devices.close_all_devices()
 
 
 def test_source_rejects_nonterminal_cavity_pulses_before_evolution():
@@ -527,9 +523,10 @@ def test_preflight_uses_calibrated_delay_to_pair_a_trigger_after_terminal_start(
         assert terminal.read_indices == ((1,), (1,))
     finally:
         source.close()
-        if env.close_backend is not None:
-            env.close_backend()
-        env.devices.close_all_devices()
+        try:
+            env.close()
+        finally:
+            env.devices.close_all_devices()
 
 
 def test_source_rejects_invalidated_session_and_refreshes_mutated_controls():

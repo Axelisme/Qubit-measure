@@ -10,7 +10,6 @@ from threading import Event
 import numpy as np
 import pytest
 from zcu_tools.cfg_model import MuxReadoutTone
-from zcu_tools.experiment.simulation import SimulationEnvironment
 from zcu_tools.program.v2 import TimelineBuilder
 from zcu_tools.program.v2.modules.readout import MuxReadoutCfg
 from zcu_tools.program.v2.simulation import IntegratedRound
@@ -23,6 +22,7 @@ from zcu_tools.simulate.boundary import (
     RoundRequest,
     RoundSignals,
 )
+from zcu_tools.simulators.environment import SimulationEnvironment
 from zcu_tools.simulators.six_fluxonium.config import parse_six_fluxonium
 from zcu_tools.simulators.six_fluxonium.environment import six_fluxonium
 from zcu_tools.simulators.six_fluxonium.environment.routing import route_request
@@ -104,9 +104,10 @@ def projection_environment() -> Generator[
         yield env, source
     finally:
         source.close()
-        if env.close_backend is not None:
-            env.close_backend()
-        env.devices.close_all_devices()
+        try:
+            env.close()
+        finally:
+            env.devices.close_all_devices()
 
 
 def repeated_mux_program(env: SimulationEnvironment, *, reads=2, reps=4096):

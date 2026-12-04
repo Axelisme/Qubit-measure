@@ -3,7 +3,6 @@
 import json
 
 import pytest
-from zcu_tools.experiment.simulation import white_noise
 from zcu_tools.gui.app.measure.adapter import SessionEnv
 from zcu_tools.gui.app.measure.controller import Controller
 from zcu_tools.gui.app.measure.registry import Registry
@@ -13,6 +12,7 @@ from zcu_tools.gui.event_bus import BaseEventBus
 from zcu_tools.gui.remote.errors import RemoteError
 from zcu_tools.mcp.measure.session import GuiRpcError
 from zcu_tools.resources.entry import ResultEntry
+from zcu_tools.simulators.environment import white_noise
 
 from tests.gui._qt_waits import qt_until
 from tests.gui.app.measure._workflow_ask import AskAuthor

@@ -1,9 +1,9 @@
 """Detached readout values and the public settings-to-author adapter contract."""
 
+from contextlib import ExitStack
 from dataclasses import replace
 
 import pytest
-from zcu_tools.experiment.simulation import closing_environment
 from zcu_tools.resources.simulation_schema import ReceiverBackground
 from zcu_tools.simulate.adc import (
     BackgroundBandEdge,
@@ -18,6 +18,7 @@ from zcu_tools.simulators.ftf.environment.preparation import preparation_key
 from zcu_tools.simulators.ftf.environment.readout import readout_configuration
 
 from tests.program._profiles import load_mux_soccfg, load_soccfg
+from tests.simulators._sources import own_environment
 from tests.simulators.ftf.config._data import dual_readout_document, ftf_document
 from tests.simulators.ftf.environment._templates import request
 
@@ -49,7 +50,9 @@ def test_environment_declares_only_configured_adc_routes(
         readout["mux"]["gen_ch"] = mux_gen
         board = load_mux_soccfg(8, 5, gen_ch=mux_gen, ro_chs=mux_adcs)
 
-    with closing_environment(ftf(parse_ftf(document), soccfg=board)) as env:
+    with ExitStack() as cleanup:
+        env = own_environment(cleanup, ftf(parse_ftf(document), soccfg=board))
+        assert env.soccfg.get_cfg() == board.get_cfg() == env.soc.get_cfg()
         assert tuple(sorted(env.soc.routes)) == expected
 
 
@@ -59,10 +62,10 @@ def test_environment_rejects_a_drive_generator_missing_from_the_board() -> None:
     board = load_soccfg(2, 1)
 
     with (
+        ExitStack() as cleanup,
         pytest.raises(ValueError, match=r"invalid simulation .*\b2\b"),
-        closing_environment(ftf(settings, soccfg=board)),
     ):
-        pass
+        own_environment(cleanup, ftf(settings, soccfg=board))
 
 
 def test_readout_configuration_preserves_pulse_without_mux() -> None:

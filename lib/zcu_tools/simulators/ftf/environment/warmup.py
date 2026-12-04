@@ -18,7 +18,6 @@ from typing import Literal
 import numpy as np
 from numpy.typing import NDArray
 
-from zcu_tools.experiment.warmup import EnvironmentWarmup
 from zcu_tools.program.v2.simulation.signals import StatisticsCopier
 from zcu_tools.simulate.adc import (
     ConditionalReadout,
@@ -48,6 +47,7 @@ from zcu_tools.simulate.evolution import (
     SecularModel,
     TimelineBatch,
 )
+from zcu_tools.simulators.warmup import EnvironmentWarmup
 
 # Each name is both a progress item and a coverage-manifest entry. Workloads use
 # public numeric seams so private kernel layouts remain owned by evolution/ADC.

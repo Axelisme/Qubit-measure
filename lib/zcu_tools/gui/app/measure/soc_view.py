@@ -13,7 +13,6 @@ from zcu_tools.program import describe_soc
 def project_soc_info(
     soccfg: SocCfgHandle | None,
     *,
-    is_mock: bool,
     endpoint: Mapping[str, str | int | None],
     include_cfg: bool,
 ) -> dict[str, object]:
@@ -22,7 +21,6 @@ def project_soc_info(
         raise FailedPreconditionError("No SoC connected")
     info: dict[str, object] = {
         "description": describe_soc(soccfg),
-        "is_mock": is_mock,
         **endpoint,
     }
     if include_cfg:

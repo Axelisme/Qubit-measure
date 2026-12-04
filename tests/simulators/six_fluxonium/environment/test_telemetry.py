@@ -8,7 +8,6 @@ from unittest.mock import patch
 import pytest
 from zcu_tools.cfg_model import MuxReadoutTone
 from zcu_tools.device import DeviceManager
-from zcu_tools.experiment.simulation import SimulationEnvironment
 from zcu_tools.program.v2 import TimelineBuilder
 from zcu_tools.program.v2.modules.readout import (
     MuxReadoutCfg,
@@ -17,6 +16,7 @@ from zcu_tools.program.v2.modules.readout import (
 )
 from zcu_tools.program.v2.modules.waveform import ConstWaveformCfg
 from zcu_tools.program.v2.simulation import AcquireOutcome
+from zcu_tools.simulators.environment import SimulationEnvironment
 from zcu_tools.simulators.single_fluxonium.environment import (
     projection,
 )
@@ -82,9 +82,10 @@ def telemetry_environment(
     try:
         yield env
     finally:
-        if env.close_backend is not None:
-            env.close_backend()
-        env.devices.close_all_devices()
+        try:
+            env.close()
+        finally:
+            env.devices.close_all_devices()
 
 
 @pytest.mark.parametrize("complete", [False, True])

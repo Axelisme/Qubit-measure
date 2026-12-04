@@ -4,11 +4,6 @@ from math import prod
 
 import numpy as np
 from numpy.typing import NDArray
-from zcu_tools.experiment.readout_plan import (
-    ReadoutDrive,
-    map_readout_events,
-    readout_contents,
-)
 from zcu_tools.program.v2 import (
     PulseReadout,
     PulseReadoutCfg,
@@ -29,6 +24,11 @@ from zcu_tools.simulate.boundary import (
     RoundRequest,
     RoundSignals,
     SamplingIdentity,
+)
+from zcu_tools.simulators.readout_plan import (
+    ReadoutDrive,
+    map_readout_events,
+    readout_contents,
 )
 
 from tests.program._profiles import load_soccfg
