@@ -220,14 +220,6 @@ class LocalZHeraldedCfg(ConfigBase):
             description="Number of times to accumulate each projection.",
         ),
     ] = Field(default=1, gt=0)
-    initial_delay: Annotated[
-        float,
-        FieldMeta(
-            label="Initial delay",
-            unit="µs",
-            description="Delay before the first repetition.",
-        ),
-    ] = 1.0
     relax_delay: Annotated[
         float,
         FieldMeta(
@@ -313,7 +305,7 @@ class LocalZHeraldedExp(Experiment[LocalZHeraldedResult, LocalZHeraldedCfg]):
             ),
             result_type=LocalZHeraldedResult,
             cfg_type=LocalZHeraldedCfg,
-            cfg_schema_version="1.0",
+            cfg_schema_version="2.0",
             tag="heralded/local_z",
             result_builder=restore_result,
         )
@@ -335,7 +327,6 @@ class LocalZHeraldedExp(Experiment[LocalZHeraldedResult, LocalZHeraldedCfg]):
                 builder = TimelineBuilder(
                     context.soccfg,
                     reps=config.reps,
-                    initial_delay=config.initial_delay,
                     relax_delay=config.relax_delay,
                 )
                 builder.add_loop("target", 2)

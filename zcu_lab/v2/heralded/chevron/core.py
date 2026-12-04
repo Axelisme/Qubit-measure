@@ -154,14 +154,6 @@ class HeraldedChevronCfg(ConfigBase):
             description="Number of complete acquisitions accumulated at each point.",
         ),
     ] = Field(default=1, gt=0)
-    initial_delay: Annotated[
-        float,
-        FieldMeta(
-            label="Initial delay",
-            unit="µs",
-            description="Delay before the first repetition of each acquisition.",
-        ),
-    ] = 1.0
     relax_delay: Annotated[
         float,
         FieldMeta(
@@ -273,7 +265,7 @@ class HeraldedChevronExp(Experiment[HeraldedChevronResult, HeraldedChevronCfg]):
             ),
             result_type=HeraldedChevronResult,
             cfg_type=HeraldedChevronCfg,
-            cfg_schema_version="1.0",
+            cfg_schema_version="2.0",
             tag="heralded/chevron",
             result_builder=restore_result,
         )
@@ -441,7 +433,6 @@ def _build_shot_program(
     builder = TimelineBuilder(
         context.soccfg,
         reps=cfg.reps,
-        initial_delay=cfg.initial_delay,
         relax_delay=cfg.relax_delay,
     )
     builder.add_loop("prepared_qubit1", 2)

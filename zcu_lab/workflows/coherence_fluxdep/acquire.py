@@ -150,7 +150,6 @@ def run_ge(cfg: GE_Cfg, *, context: RunContext) -> GE_Result:
             builder = TimelineBuilder(
                 soccfg,
                 reps=cfg.shots,
-                initial_delay=cfg.initial_delay,
                 relax_delay=cfg.relax_delay,
             )
             if cfg.reset is not None:

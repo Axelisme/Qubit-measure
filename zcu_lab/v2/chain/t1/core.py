@@ -1,8 +1,7 @@
 """T1 with a K-cycle readout chain at every delay.
 
-One cycle is one rep: the thermalisation wait K (relax_delay), then eight
-blocks of (π pulse, wait x, read, read). The host reduces each cycle to 65
-numbers and keeps only running sums. Analysis fits all 65 numbers jointly with
+One cycle is one rep with eight blocks of (π pulse, wait x, read, read).
+The host reduces each cycle to 65 numbers and keeps only running sums. Analysis fits all 65 numbers jointly with
 a rate-equation model, seeded by a single-decay fit of the first read or by
 one third of the saved wait span when the first-read fit is unavailable.
 """
@@ -131,7 +130,7 @@ class ChainT1Cfg(ConfigBase):
             label="Cycle thermalisation wait K",
             unit="µs",
             decimals=3,
-            description="Enter the wait before each cycle (µs); use at least 5 × T1 to start near thermal equilibrium.",
+            description="Wait K after each cycle. Use at least 5 × T1 between cycles. The first cycle starts after a fixed 1.0 µs.",
         ),
     ]
 
@@ -150,8 +149,9 @@ class ChainT1Exp(Experiment[CycleSums, ChainT1Cfg]):
     def run(self, cfg: ChainT1Cfg, *, context: RunContext) -> CycleSums:
         """Sweep the wait after a π pulse with one K-cycle per rep.
 
-        Each cycle waits relax_delay (K), then plays eight blocks of π pulse,
-        wait x and two reads. One round makes cfg.reps cycles at every delay.
+        Each cycle plays eight blocks of π pulse, wait x and two reads, then
+        waits relax_delay (K). The first cycle starts after 1.0 µs. One round
+        makes cfg.reps cycles at every delay.
         After each round the live plot shows the all-number and first-read
         curves in sigma. Return the running sums of all completed rounds as
         CycleSums along the delay axis in us. A stop keeps completed rounds;
@@ -186,12 +186,11 @@ class ChainT1Exp(Experiment[CycleSums, ChainT1Cfg]):
             on_update=update,
         )
 
-        # 2. One cycle per rep: K, then (π pulse, wait x, read, read) eight times.
+        # 2. One cycle per rep: (π pulse, wait x, read, read) eight times, then K.
         with Schedule(augmented_sums, scope=context.scope) as sched:
             builder = TimelineBuilder(
                 context.soccfg,
                 reps=cfg.reps,
-                initial_delay=cfg.relax_delay,
                 relax_delay=cfg.relax_delay,
             )
             delay = builder.add_sweep("delay", cfg.delay)

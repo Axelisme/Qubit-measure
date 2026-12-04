@@ -293,14 +293,6 @@ class IdleZZHeraldedCfg(ConfigBase):
             description="Enter repeated delay scans at each DC bias point.",
         ),
     ] = Field(default=1, gt=0)
-    initial_delay: Annotated[
-        float,
-        FieldMeta(
-            label="Initial wait",
-            unit="µs",
-            description="Enter the wait before the first shot of each round.",
-        ),
-    ] = 1.0
     relax_delay: Annotated[
         float,
         FieldMeta(
@@ -406,7 +398,7 @@ class IdleZZHeraldedExp(Experiment[IdleZZHeraldedResult, IdleZZHeraldedCfg]):
             ),
             result_type=IdleZZHeraldedResult,
             cfg_type=IdleZZHeraldedCfg,
-            cfg_schema_version="1.0",
+            cfg_schema_version="2.0",
             tag="heralded/idle_zz",
             result_builder=restore_result,
         )
@@ -469,7 +461,6 @@ class IdleZZHeraldedExp(Experiment[IdleZZHeraldedResult, IdleZZHeraldedCfg]):
                 builder = TimelineBuilder(
                     context.soccfg,
                     reps=config.reps,
-                    initial_delay=config.initial_delay,
                     relax_delay=config.relax_delay,
                 )
                 builder.add_loop("spectator_states", 2)  # 0 = I, 1 = Xπ (outer)

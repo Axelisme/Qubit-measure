@@ -351,7 +351,7 @@ class ConditionalPhaseHeraldedExp(
         ),
         result_type=ConditionalPhaseHeraldedResult,
         cfg_type=ConditionalPhaseHeraldedCfg,
-        cfg_schema_version="4.1",
+        cfg_schema_version="5.0",
         tag="two_qubit/conditional_phase_heralded",
         result_builder=restore_result,
     )
@@ -387,7 +387,6 @@ class ConditionalPhaseHeraldedExp(
                 builder = TimelineBuilder(
                     context.soccfg,
                     reps=config.reps,
-                    initial_delay=config.initial_delay,
                     relax_delay=config.relax_delay,
                 )
                 builder.add_loop("spectator_states", 2)  # 0 = I, 1 = Xπ

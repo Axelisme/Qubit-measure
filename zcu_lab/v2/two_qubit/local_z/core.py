@@ -195,14 +195,6 @@ class LocalZCfg(ConfigBase):
             description="Number of acquisitions accumulated at each sweep point.",
         ),
     ] = 1
-    initial_delay: Annotated[
-        float,
-        FieldMeta(
-            label="Initial delay",
-            unit="µs",
-            description="Delay before the first repetition.",
-        ),
-    ] = 1.0
     relax_delay: Annotated[
         float,
         FieldMeta(
@@ -365,7 +357,7 @@ class LocalZExp(Experiment[LocalZResult, LocalZCfg]):
         ),
         result_type=LocalZResult,
         cfg_type=LocalZCfg,
-        cfg_schema_version="6.0",
+        cfg_schema_version="7.0",
         tag="two_qubit/local_z",
         result_builder=restore_result,
     )
@@ -392,7 +384,6 @@ class LocalZExp(Experiment[LocalZResult, LocalZCfg]):
                 builder = TimelineBuilder(
                     context.soccfg,
                     reps=config.reps,
-                    initial_delay=config.initial_delay,
                     relax_delay=config.relax_delay,
                 )
                 builder.add_loop("target", 2)  # 0 = Qubit1, 1 = Qubit2
