@@ -663,24 +663,22 @@ class ComponentDriver:
     ) -> None:
         """Click opener, enter path in its modal Qt file chooser, and click Open.
 
-        The opener must synchronously open a non-native QFileDialog with Qt's
-        visible fileNameEdit. Input paths containing hidden parent directories
-        are not supported. The caller supplies an existing file path (spaces
-        allowed). Relative paths require cwd and the chooser's initial directory
-        to refer to the same directory, configured by the caller before opening.
-        Before looking up the opener or applying unavailable no-ops,
-        nonexistent paths raise FileNotFoundError and existing non-files raise
-        ValueError. Visible caption matches take precedence over hidden copies;
-        if none are on screen, a unique unseen opener is a no-op (multiple or
-        missing matches still raise LookupError).
+        The opener must synchronously show a non-native modal QFileDialog
+        parented within the opener's window, with Qt's visible fileNameEdit.
+        Supply an existing file path (spaces allowed, hidden parents unsupported).
+        For relative paths, match cwd to the chooser's initial directory. Before
+        opener lookup, missing paths raise FileNotFoundError and existing non-files
+        raise ValueError. Prefer visible caption matches over hidden copies. With
+        none visible, a unique unseen opener is a no-op; ambiguity or absence raises
+        LookupError.
         If evidence is a PNG path, capture the visible file chooser
         there before typing or accepting; None skips capture. Capture creates
         parent directories and raises OSError on save failure. Missing/ambiguous
         widgets or a different modal raise LookupError. Disabled/hidden/clipped/
         modal-blocked openers are no-ops, including no evidence capture.
-        A queued event supplies real input inside the modal loop; a 30-second
+        Real input is queued once when that chooser is shown. A 30-second
         watchdog guards that delivery. On delivery failure Escape dismisses the
-        chooser before the exception returns. No dialog return value is patched.
+        target if still active before raising. No dialog return value is patched.
         """
         if not path.exists():
             raise FileNotFoundError(path)
@@ -702,17 +700,19 @@ class ComponentDriver:
         if not can_interact(button):
             return
         menus.deliver_file_choice(
+            button,
             lambda: self.click(opener),
-            lambda: self._choose_visible_file(path, evidence),
+            lambda dialog: self._choose_visible_file(dialog, path, evidence),
         )
 
     @staticmethod
-    def _choose_visible_file(path: Path, evidence: Path | None) -> None:
-        """Capture and fill the active external chooser using real input."""
+    def _choose_visible_file(
+        dialog: QFileDialog, path: Path, evidence: Path | None
+    ) -> None:
+        """Capture and fill only this active external chooser using real input."""
         # Flush already-posted focus events so Ctrl+A reaches the filename field.
         QApplication.processEvents()
-        dialog = QApplication.activeModalWidget()
-        if not isinstance(dialog, QFileDialog):
+        if QApplication.activeModalWidget() is not dialog:
             raise LookupError("No visible Qt file chooser")
         chooser = ComponentDriver(dialog)
         if not on_screen(dialog):
@@ -722,14 +722,23 @@ class ComponentDriver:
             # so capture occurs while the chooser is still awaiting input.
             chooser.screenshot(evidence)
         filename = chooser._find(None, "fileNameEdit", editable=True)
+        if not can_interact(filename):
+            raise LookupError("Qt file chooser filename is not available")
         mouse_click(filename, filename.rect().center())
         key_click(filename, Qt.Key.Key_A, Qt.KeyboardModifier.ControlModifier)
         # Let QFileDialog's filesystem/completion events run between typed keys.
         for char in str(path):
             type_text(filename, char)
             QApplication.processEvents()
-        # Completion popups consume Enter and may replace the typed path.
-        if (popup := QApplication.activePopupWidget()) is not None:
+            if QApplication.activeModalWidget() is not dialog:
+                return
+        # Only dismiss the completion popup belonging to this filename field.
+        if (
+            isinstance(filename, QLineEdit)
+            and (completer := filename.completer()) is not None
+            and (popup := QApplication.activePopupWidget()) is not None
+            and completer.popup() is popup
+        ):
             key_click(popup, Qt.Key.Key_Escape)
         chooser.click("&Open")
 

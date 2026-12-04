@@ -4,7 +4,7 @@ import logging
 from collections.abc import Callable
 from pathlib import Path
 
-from PyQt6.QtCore import QPoint, Qt, QTimer
+from PyQt6.QtCore import QEvent, QObject, QPoint, Qt, QTimer
 from PyQt6.QtGui import QContextMenuEvent
 from PyQt6.QtWidgets import (
     QApplication,
@@ -12,6 +12,7 @@ from PyQt6.QtWidgets import (
     QMenu,
     QWidget,
 )
+from zcu_tools.gui.lifetime import LifetimeScope
 
 from . import observing
 from .input import key_click, mouse_click
@@ -125,40 +126,78 @@ def invoke_context_action(
 
 
 def deliver_file_choice(
-    open_chooser: Callable[[], None], fill_chooser: Callable[[], None]
+    opener: QWidget,
+    open_chooser: Callable[[], None],
+    fill_chooser: Callable[[QFileDialog], None],
 ) -> None:
-    """Fill a synchronous opener's file chooser and dismiss it on delivery failure."""
+    """Fill a newly shown modal of the opener's window during its nested Qt loop.
+
+    Call open_chooser to activate opener. Pass only its matching QFileDialog to
+    fill_chooser. Dismiss that dialog on failure and raise after the loop unwinds.
+    """
+    app = QApplication.instance()
+    if app is None:
+        raise RuntimeError("File chooser input requires a QApplication")
+    owner = opener.window()
+    already_visible = {
+        widget
+        for widget in QApplication.topLevelWidgets()
+        if isinstance(widget, QFileDialog) and widget.isVisible()
+    }
+    dialog: QFileDialog | None = None
     errors: list[Exception] = []
+    scope = LifetimeScope()
+    delivery = QTimer()
+    delivery.setSingleShot(True)
+    watchdog = QTimer()
+    watchdog.setSingleShot(True)
+
+    def arm_delivery(watched: QObject | None, event: QEvent | None) -> bool:
+        nonlocal dialog
+        if (
+            dialog is None
+            and event is not None
+            and event.type() == QEvent.Type.Show
+            and isinstance(watched, QFileDialog)
+            and watched not in already_visible
+            and watched.isModal()
+            and (parent := watched.parentWidget()) is not None
+            and parent.window() is owner
+        ):
+            dialog = watched
+            # Let Qt finish showing the dialog before delivering input.
+            delivery.start(0)
+        return False
+
+    def dismiss() -> None:
+        if dialog is not None and QApplication.activeModalWidget() is dialog:
+            key_click(dialog, Qt.Key.Key_Escape)
 
     def choose() -> None:
         try:
-            fill_chooser()
-        except Exception as error:
+            if dialog is None or QApplication.activeModalWidget() is not dialog:
+                raise LookupError("No visible Qt file chooser")
+            fill_chooser(dialog)
+        except (LookupError, OSError, RuntimeError, TypeError, ValueError) as error:
             logging.exception("File chooser input delivery failed")
             errors.append(error)
             dismiss()
-
-    def dismiss() -> None:
-        if isinstance(dialog := QApplication.activeModalWidget(), QFileDialog):
-            key_click(dialog, Qt.Key.Key_Escape)
 
     def timed_out() -> None:
         errors.append(TimeoutError("File chooser input delivery did not finish"))
         dismiss()
 
-    watchdog = QTimer()
-    watchdog.setSingleShot(True)
-    watchdog.timeout.connect(timed_out)
-    delivery = QTimer()
-    delivery.setSingleShot(True)
-    delivery.timeout.connect(choose)
-    # The synchronous opener enters a nested Qt loop that must deliver choose.
-    watchdog.start(30_000)
-    delivery.start(0)
     try:
+        scope.connect(delivery.timeout, choose)
+        scope.connect(watchdog.timeout, timed_out)
+        scope.add_cleanup(delivery.stop)
+        scope.add_cleanup(watchdog.stop)
+        scope.install_event_filter(app, arm_delivery)
+        watchdog.start(30_000)
         open_chooser()
     finally:
-        delivery.stop()
-        watchdog.stop()
+        scope.close()
     if errors:
         raise errors[0]
+    if dialog is None:
+        raise LookupError("No visible Qt file chooser")
