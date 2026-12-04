@@ -42,8 +42,8 @@ address metadata, not another instance registry. Unknown types/addresses fail
 explicitly. Anonymous startup devices have no reconnect identity.
 Successful builder return transfers cleanup to the host. Read the
 [acquisition environment contract](../program/v2/simulation/README.md) before
-writing a builder or numeric source. Public Run metadata contains only the
-optional opaque `simulation_id`; private acquisition inputs remain on the binding.
+writing a builder or numeric source. Run provenance records software and cached
+SoC configuration facts without inspecting the simulation binding.
 `white_noise(soccfg, *, std_adc, seed, routes)` requires a caller-built QICK
 profile, ADC sample standard deviation, seed and wiring. `routes` is a tuple of
 (generator, ADC) pairs or `"all"` for every generator × ADC pair. The environment

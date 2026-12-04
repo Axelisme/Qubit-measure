@@ -167,4 +167,3 @@ def test_ftf_yaml_environment_runs_and_saves_only_public_iq(ftf_window):
     assert np.any(values != 0)
     assert metadata_from_container(stored).completion == "complete"
     assert metadata_from_container(stored).provenance is not None
-    assert metadata_from_container(stored).provenance.simulation_id is not None
