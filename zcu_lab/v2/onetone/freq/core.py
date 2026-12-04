@@ -8,7 +8,7 @@ from typing import Annotated, Any, ClassVar, Literal
 import numpy as np
 from matplotlib.artist import Artist
 from numpy.typing import NDArray
-from pydantic import model_validator
+from pydantic import Field, model_validator
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 from zcu_tools.analysis.fitting import (
     FitQuality,
@@ -51,15 +51,35 @@ SamplingMode = Literal["linear", "homophasal"]
 FitMode = Literal["One pole", "Two poles"]
 
 
+# ADR-0069: the core owns its analysis options; pole count is not a fitter setting.
 @pydantic_dataclass(frozen=True)
-class FreqAnalyzeOptions(ResonanceOptions):
-    """Resonance options plus the explicit pole count, defaulting to One pole.
+class FreqAnalyzeOptions:
+    """Settings for ``FreqExp.analyze``; construct with ``FreqExp.Options()``.
 
-    Two poles fits a free delay with an optional branch seed; a fixed edelay
-    is only supported by One pole. Model auto selects the response, not the
-    pole count.
+    ``fit_mode`` selects ``One pole`` (default) or ``Two poles``.
+    ``model_type`` selects hanger (``hm``), transmission (``t``), or ``auto``
+    (default), which uses the measured magnitude without changing pole count.
+    ``fit_bg_amp_slope`` fits a slope in log amplitude and
+    ``fit_bg_phase_curvature`` fits a quadratic phase term. Both default to False.
+
+    Delay fields use µs (inverse MHz) and default to None. ``edelay`` fixes the
+    delay for One pole; None leaves it free. ``edelay_branch_seed`` starts a
+    free fit on a selected delay branch without fixing it. With no seed,
+    ``edelay_max_search_radius`` caps the automatic search; None uses the
+    fitter's default. Construction rejects invalid choices, nonnumeric or
+    nonfinite delay values, and nonpositive radii with ValueError.
     """
 
+    model_type: Literal["hm", "t", "auto"] = "auto"
+    edelay: Annotated[float | None, Field(strict=True, allow_inf_nan=False)] = None
+    fit_bg_amp_slope: bool = False
+    fit_bg_phase_curvature: bool = False
+    edelay_branch_seed: Annotated[
+        float | None, Field(strict=True, allow_inf_nan=False)
+    ] = None
+    edelay_max_search_radius: Annotated[
+        float | None, Field(gt=0, strict=True, allow_inf_nan=False)
+    ] = None
     fit_mode: FitMode = "One pole"
 
 
@@ -294,20 +314,47 @@ class FreqExp(Experiment[FreqResult, FreqCfg]):
     def analyze(
         self,
         source: RunRecord[FreqCfg, FreqResult],
-        options: ResonanceOptions,
+        options: FreqAnalyzeOptions,
         *,
         plots: Plots,
     ) -> FreqAnalysis | TwoPoleAnalysis:
-        """Fit interior IQ and plot the corrected IQ, phase and raw magnitude.
+        """Fit a saved or acquired spectrum without hardware or writeback.
 
-        Shared resonance options keep the One pole path. Use FreqAnalyzeOptions
-        to select Two poles and obtain its mixture summary.
+        ``source.result`` supplies paired 1-D RF frequencies in MHz and mean
+        complex IQ. Drop both endpoints and fit the finite, strictly monotonic
+        interior grid. Use ``FreqExp.Options()`` to select the fit. Draw corrected
+        IQ, phase and raw magnitude in the caller's ``plots`` under ``fit``.
+
+        One pole returns the center and FWHM in MHz, model parameters and fit
+        diagnostics. Two poles returns the fitted response and shared width,
+        with individual centers and weights only if the fit resolves them.
+        One pole requires at least four interior points, or nine for the
+        projected hanger fit. Two poles requires at least nine and a free delay.
+
+        Raise TypeError before fitting if options is not a FreqAnalyzeOptions
+        object. Invalid fit inputs or incompatible settings raise ValueError;
+        numerical fitting failures propagate.
         """
+        if type(options) is not FreqAnalyzeOptions:
+            raise TypeError("FreqExp.analyze requires options from FreqExp.Options()")
+
         freqs, signals = source.result.freqs, source.result.signals
-        if isinstance(options, FreqAnalyzeOptions) and options.fit_mode == "Two poles":
+        if options.fit_mode == "Two poles":
             return _analyze_two_pole(source.result, options, plots=plots)
 
-        answer = fit_resonance(freqs, signals, options, project_hanger=True)
+        answer = fit_resonance(
+            freqs,
+            signals,
+            ResonanceOptions(
+                model_type=options.model_type,
+                edelay=options.edelay,
+                fit_bg_amp_slope=options.fit_bg_amp_slope,
+                fit_bg_phase_curvature=options.fit_bg_phase_curvature,
+                edelay_branch_seed=options.edelay_branch_seed,
+                edelay_max_search_radius=options.edelay_max_search_radius,
+            ),
+            project_hanger=True,
+        )
 
         fig, _ = plots.subplots(num="fit", figsize=(9, 8))
         fig.clear()
