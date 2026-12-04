@@ -8,7 +8,6 @@ import pytest
 from zcu_tools.datafile import load
 from zcu_tools.experiment.native_persistence import metadata_from_container
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.simulation import white_noise
 from zcu_tools.gui.app.measure.adapter import Adapter
 from zcu_tools.gui.app.measure.app import MeasureGuiBehavior
 from zcu_tools.gui.app.measure.controller import Controller
@@ -22,6 +21,7 @@ from zcu_tools.gui.session.context_types import (
 )
 from zcu_tools.program.v2.modules.readout import PulseReadoutCfg
 from zcu_tools.program.v2.modules.waveform import ConstWaveformCfg
+from zcu_tools.simulators.environment import white_noise
 
 from tests._lab import synthetic_lab
 from tests.experiment._saving_support import SavingResult

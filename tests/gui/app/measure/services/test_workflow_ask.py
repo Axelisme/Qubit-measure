@@ -5,7 +5,6 @@ from threading import Event, get_ident
 
 import pytest
 from pydantic import ValidationError
-from zcu_tools.experiment.simulation import white_noise
 from zcu_tools.experiment.workflows import (
     Actor,
     QuestionMismatch,
@@ -15,6 +14,7 @@ from zcu_tools.gui.app.measure.services.workflow_control import WorkflowControlF
 from zcu_tools.gui.form import FormErrors
 from zcu_tools.gui.session.ports import OperationConflictError
 from zcu_tools.resources.entry import ResultEntry
+from zcu_tools.simulators.environment import white_noise
 
 from tests._filesystem import DIRECTORY_OPEN_ERROR
 from tests.gui.app.measure._workflow_ask import AskAuthor, Decision, OtherAnswer

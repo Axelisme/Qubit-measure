@@ -53,7 +53,7 @@ def real_bg(qapp):
 def released_boards(monkeypatch) -> list[object]:
     """Stand in for the Pyro boundary: offline proxies and a release recorder."""
     import zcu_tools.qick_remote as remote
-    from zcu_tools.experiment.simulation import white_noise
+    from zcu_tools.simulators.environment import white_noise
 
     def proxy(ip, port):
         env = white_noise(load_soccfg(), std_adc=1.0, seed=None, routes=((0, 0),))
@@ -212,7 +212,7 @@ def test_successful_endpoint_changes_and_failed_reconnect_preserves_it(
     qapp, monkeypatch
 ):
     import zcu_tools.qick_remote as remote
-    from zcu_tools.experiment.simulation import white_noise
+    from zcu_tools.simulators.environment import white_noise
 
     svc, _bg, _handles = _make_svc()
     assert not svc.has_soc()
@@ -240,7 +240,7 @@ def test_successful_endpoint_changes_and_failed_reconnect_preserves_it(
 
 def test_gui_async_remote_connect_updates_the_successful_endpoint(qapp, monkeypatch):
     import zcu_tools.qick_remote as remote
-    from zcu_tools.experiment.simulation import white_noise
+    from zcu_tools.simulators.environment import white_noise
 
     def proxy(ip: str, port: int):
         assert (ip, port) == ("192.0.2.3", 8000)

@@ -4,11 +4,11 @@ import json
 from threading import Thread
 
 import pytest
-from zcu_tools.experiment.simulation import white_noise
 from zcu_tools.experiment.workflows import QuestionMismatch
 from zcu_tools.gui.app.measure.services.workflow_control import WorkflowControlFacet
 from zcu_tools.gui.form import FormErrors
 from zcu_tools.resources.entry import ResultEntry
+from zcu_tools.simulators.environment import white_noise
 
 from tests.gui._qt_waits import qt_until
 from tests.gui.app.measure._workflow_ask import AskAuthor

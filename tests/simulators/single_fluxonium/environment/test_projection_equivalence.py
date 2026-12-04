@@ -13,7 +13,6 @@ from typing import override
 import numpy as np
 import pytest
 from numpy.typing import NDArray
-from zcu_tools.experiment.readout_plan import ReadoutContents
 from zcu_tools.simulate.adc import ProjectionChain
 from zcu_tools.simulate.boundary import CancellationQuery
 from zcu_tools.simulate.evolution import (
@@ -27,6 +26,7 @@ from zcu_tools.simulate.evolution import (
     SecularModel,
     TimelineBatch,
 )
+from zcu_tools.simulators.readout_plan import ReadoutContents
 from zcu_tools.simulators.single_fluxonium.environment.projection import (
     ProjectionRunner,
 )

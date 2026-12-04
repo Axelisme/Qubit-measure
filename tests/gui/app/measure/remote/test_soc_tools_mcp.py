@@ -14,7 +14,7 @@ def test_soc_tools_observe_gui_connection_without_hardware(
     qapp, tmp_path: Path, monkeypatch
 ) -> None:
     import zcu_tools.qick_remote as remote
-    from zcu_tools.experiment.simulation import white_noise
+    from zcu_tools.simulators.environment import white_noise
 
     def offline_proxy(ip: str, port: int):
         assert (ip, port) == ("192.0.2.1", 8888)

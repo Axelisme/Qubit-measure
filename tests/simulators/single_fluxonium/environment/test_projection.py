@@ -6,8 +6,6 @@ from threading import Event
 
 import numpy as np
 import pytest
-from zcu_tools.experiment.readout_plan import local_readout_pulses
-from zcu_tools.experiment.simulation import SimulationEnvironment
 from zcu_tools.program.v2.modules.delay import SoftDelay
 from zcu_tools.program.v2.modules.readout import PulseReadoutCfg
 from zcu_tools.program.v2.modules.waveform import ConstWaveformCfg
@@ -15,6 +13,8 @@ from zcu_tools.program.v2.simulation import IntegratedRound
 from zcu_tools.simulate import adc
 from zcu_tools.simulate.boundary import SamplingIdentity
 from zcu_tools.simulate.evolution import Cancelled
+from zcu_tools.simulators.environment import SimulationEnvironment
+from zcu_tools.simulators.readout_plan import local_readout_pulses
 from zcu_tools.simulators.single_fluxonium.config import parse_single_fluxonium
 from zcu_tools.simulators.single_fluxonium.environment.runtime import (
     SingleFluxoniumRuntimeOptions,
@@ -56,9 +56,10 @@ def projection_environment() -> Generator[
         yield env, source
     finally:
         source.close()
-        if env.close_backend is not None:
-            env.close_backend()
-        env.devices.close_all_devices()
+        try:
+            env.close()
+        finally:
+            env.devices.close_all_devices()
 
 
 def repeated_read_program(env, reads=2, reps=4096):

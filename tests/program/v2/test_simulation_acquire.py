@@ -29,7 +29,7 @@ from tests.program.v2.simulation.time_observations import time_us, times_us
 
 
 def environment(*, std_adc=1.0, seed=None, n_gens=None, n_readouts=None, routes=None):
-    name = "zcu_tools.experiment.simulation"
+    name = "zcu_tools.simulators.environment"
     assert importlib.util.find_spec(name) is not None, (
         "explicit environment API required"
     )

@@ -1,10 +1,11 @@
 """Bind injected numeric sources to an already assembled environment's transport."""
 
+from contextlib import ExitStack
 from dataclasses import replace
 
 import pytest
-from zcu_tools.experiment.simulation import SimulationEnvironment
 from zcu_tools.program.v2.simulation import SimulationBinding, SimulationCallbacks
+from zcu_tools.simulators.environment import SimulationEnvironment
 from zcu_tools.simulators.ftf.config import FTFSettings
 from zcu_tools.simulators.ftf.environment import FTFSource, ftf
 from zcu_tools.simulators.single_fluxonium.environment.runtime import (
@@ -34,6 +35,15 @@ def six_engines(monkeypatch: pytest.MonkeyPatch):
     return created
 
 
+def own_environment(
+    stack: ExitStack, env: SimulationEnvironment
+) -> SimulationEnvironment:
+    """Register independent backend and device cleanups for an offline test."""
+    stack.callback(env.devices.close_all_devices)
+    stack.callback(env.close)
+    return env
+
+
 def bind_source(
     env: SimulationEnvironment,
     source: SingleFluxoniumSource | FTFSource,
@@ -44,8 +54,7 @@ def bind_source(
     The original backend has not acquired. Close it before installing the source
     with its injected Engine. The returned environment owns the new source.
     """
-    if env.close_backend is not None:
-        env.close_backend()
+    env.close()
     binding = SimulationBinding(
         source.snapshot,
         source.execute,
@@ -57,7 +66,7 @@ def bind_source(
         ),
     )
     env.soc.binding = binding
-    return replace(env, close_backend=source.close)
+    return replace(env, _release_backend=source.close)
 
 
 def single_environment(configuration, *, soccfg, engine=None, **kwargs):

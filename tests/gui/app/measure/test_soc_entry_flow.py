@@ -9,7 +9,6 @@ import pytest
 from qtpy.QtWidgets import QApplication
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.simulation import white_noise
 from zcu_tools.gui.app.measure.adapter import Adapter
 from zcu_tools.gui.app.measure.registry import Registry
 from zcu_tools.gui.session.context_types import (
@@ -18,6 +17,7 @@ from zcu_tools.gui.session.context_types import (
     PointCreateRequest,
 )
 from zcu_tools.gui.session.ui.arb_waveform_dialog import ArbWaveformDialog
+from zcu_tools.simulators.environment import white_noise
 
 from tests.experiment._saving_support import SavingCfg, SavingResult
 from tests.gui._qt_waits import qt_until

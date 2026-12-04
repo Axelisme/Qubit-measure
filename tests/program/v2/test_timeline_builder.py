@@ -14,7 +14,6 @@ import pytest
 from qick import QickConfig
 from qick.asm_v2 import QickParam, QickSweep1D
 from zcu_tools.cfg_model import MuxReadoutTone
-from zcu_tools.experiment.simulation import white_noise
 from zcu_tools.program import v2
 from zcu_tools.program.v2.modules.readout import (
     MuxReadoutCfg,
@@ -24,6 +23,7 @@ from zcu_tools.program.v2.modules.readout import (
 from zcu_tools.program.v2.modules.reset import TwoPulseResetCfg
 from zcu_tools.program.v2.modules.waveform import ConstWaveformCfg
 from zcu_tools.program.v2.simulation.compiled import build_compiled_request
+from zcu_tools.simulators.environment import white_noise
 
 from tests.program._profiles import GEN_MHZ, TPROC_MHZ, load_mux_soccfg, load_soccfg
 from tests.program._timing_expectations import (

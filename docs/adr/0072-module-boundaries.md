@@ -26,7 +26,7 @@ status: accepted
 | `analysis` | 分析工具及模型自己的公開 renderer，使用與客製化由 caller 決定 | 檔案讀寫；實驗的圖形政策 |
 | `plotting` | 具名 Figure、owner 更新機制、共用診斷圖 | 分析計算；lab 的 live 工具與格式 |
 | `simulate` | 數值模擬、通用數值輸入與參考解 codec | 讀取量測資料容器、裝置佈局或使用者環境參數；模型數值由 caller 提供 |
-| `simulators` | FTF、single_fluxonium、six_fluxonium 的具體物理模型與 environment | 通用演化、ADC、bath、元件 Hamiltonian 等，這些留在 `simulate` |
+| `simulators` | 白噪音與具體物理模型的 environment、共用組裝、讀出規劃與 warmup | 通用演化、ADC、bath、元件 Hamiltonian 等，這些留在 `simulate` |
 | `resources` | 實驗領域資料容器與 YAML、JSON、CSV I/O；waveform 資產命名、formula 語意與 NPZ 實體 I/O | 量測資料檔；program 執行機制；重複實作 waveform codec |
 | `core` | 共用無狀態型別與格式，例如 `core.waveform_format` 的樣本驗證、雜湊、NPZ 及 opaque JSON recipe codec | 檔案 I/O、formula 語意、GUI、資源 scope 或硬體 |
 | `cfg_model` | 配置 schema 與注入依賴契約；仍在原位置，見[共享核心](#共享核心-core-與-cfg_model) | 執行行為與 I/O |
@@ -39,7 +39,7 @@ status: accepted
 | `apps`、`mcp_servers`（repo 根目錄） | GUI 與 MCP 組合根，注入 lab 定義與 GUI module 名稱 | framework 與 lab 的可重用實作 |
 | `zcu_lab`（repo 根目錄） | 具體實驗、recipes 與 GUI、Notebook 附件 | 離線遷移的對照與宣告，這些放 `migrations/` |
 
-**例子。** 需要從 caller 的板子 profile mapping 建 QickConfig，用 `program` 的 `build_soccfg`。如果要查 FTF 或 single_fluxonium 某次演化的 Engine 輸入、逐列 routes、seed、每輪 DC、model identity 或當時有效設定，開 `numerics.debug_capture` 後讀 manifest。見[模擬器的 debug capture](../../lib/zcu_tools/simulators/README.md#debug-capture)。
+**例子。** 從板子 YAML 建 QickConfig 用 `program.load_soccfg`，已解碼的 mapping 用 `program.build_soccfg`。如果要查 FTF 或 single_fluxonium 某次演化的 Engine 輸入、逐列 routes、seed、每輪 DC、model identity 或當時有效設定，開 `numerics.debug_capture` 後讀 manifest。見[模擬器的 debug capture](../../lib/zcu_tools/simulators/README.md#debug-capture)。
 
 **邊界。** 需要更多除錯資訊就補 manifest，不為了重播重建舊數值路徑。設定與機制的分工見[下一節](#框架機制與模型參數)。
 
@@ -61,7 +61,7 @@ status: accepted
 
 **例子。** Caller 以 `ModelSource` 注入 `build: Callable[[FluxLevel], SecularModel]`。`SingleFluxoniumModel`、transmon 和 resonator 模態 builder 只接物理參數，留在 `simulate`；FTF 耦合與 resonator 配置、six 路由由 `simulators` 定義。邊界資料與 Numba 快取細節見 [Acquisition boundary](../../lib/zcu_tools/simulate/README.md#acquisition-boundary) 和 [Numba machine-code cache](../../lib/zcu_tools/simulate/README.md#numba-machine-code-cache)。`simulate` 自行解析快取根目錄，規則與 `utils.cache.user_cache_root` 相同，封閉不改快取位置。
 
-**邊界。** 測試用的兩能階等合成模型可隨 `simulate` 的測試放置。三個 environment 不共用基底或 acquire 流程，只共用中性的 telemetry writer、欄位型別與 evolution 錄製 buffer。FTF 的腔記憶和 six 的 scatter 不做成可選 hook，見 [ADR-0078〈模擬器帶通用調試介面〉](0078-evolution-module-boundary.md#模擬器帶通用調試介面)。C19 仍禁止 `core` import `simulate`，舊 `core.simulation` 不留 re-export；`simulate-closed` 連間接 import 也檢查，不設 `ignore_imports`。新增頂層 package 時同步加進清單。本節不改 `simulators` 的定位或[工具與測試不讀使用者環境參數的規則](#使用者空間的依賴原則)。整包獨立仍是[草稿方向](draft/simulator-standalone-package.md)。
+**邊界。** 測試用的兩能階等合成模型可隨 `simulate` 的測試放置。三個 environment 不共用基底或 acquire 流程，只共用中性的 telemetry writer、欄位型別與 evolution 錄製 buffer。FTF 的腔記憶和 six 的 scatter 不做成可選 hook，見 [ADR-0078〈模擬器帶通用調試介面〉](0078-evolution-module-boundary.md#模擬器帶通用調試介面)。C19 仍禁止 `core` import `simulate`，舊 `core.simulation` 不留 re-export；`simulate-closed` 連間接 import 也檢查，不設 `ignore_imports`。新增頂層 package 時同步加進清單。`simulators` 組合板子、程式與裝置介面，但不依賴 Experiment 或 GUI。`simulator-environments-no-host` 禁止直接與間接依賴。不改[工具與測試不讀使用者環境參數的規則](#使用者空間的依賴原則)。整包獨立仍是[草稿方向](draft/simulator-standalone-package.md)。
 
 **依據。** 2026-11-15，使用者：「先告訴你，我預計將模擬器功能獨立出zcu_tools成獨立的package，後者依賴前者，目前作為封閉子模塊可以」。對模型位置答「C，模擬器應該提供一個方法讓使用方透過繼承或是組合或是依賴注入的方式讓使用方聲明模型」，對 `SingleFluxoniumModel` 的位置答「1A」，對原則與真實 FTF 量測的推論答「A」。見[模擬器封閉成子模塊](../discussions/2026-11-15-simulator-closed-submodule.md)與[搬遷順序](../discussions/2026-11-17-simulate-closure-expand-order.md)。
 

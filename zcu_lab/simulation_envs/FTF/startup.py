@@ -4,7 +4,6 @@ import logging
 import os
 from pathlib import Path
 
-import yaml
 from pydantic import TypeAdapter
 from zcu_tools.analysis.flux import DevicePeriod, offset_for_flux
 from zcu_tools.device import DeviceManager
@@ -18,7 +17,7 @@ from zcu_tools.gui.app.measure.startup_context import (
 )
 from zcu_tools.gui.session.aliases import AliasRow
 from zcu_tools.gui.session.context_types import LibraryChange
-from zcu_tools.program import build_soccfg
+from zcu_tools.program import load_soccfg
 from zcu_tools.resources.context.library import ModuleLibrary
 from zcu_tools.resources.entry import (
     DestinationExistsError,
@@ -94,7 +93,7 @@ def startup(ctx: StartupContext) -> None:
         )
 
     ctx.progress("Building offline FTF resources")
-    soccfg = build_soccfg(yaml.safe_load(PROFILE_PATH.read_text()))
+    soccfg = load_soccfg(PROFILE_PATH)
     environment = ftf(
         settings,
         workers=simulation_workers(os.cpu_count()),
@@ -105,21 +104,21 @@ def startup(ctx: StartupContext) -> None:
 
     def close_environment() -> None:
         errors: list[Exception] = []
-        if environment.close_backend is not None:
-            try:
-                environment.close_backend()
-            except Exception as error:
-                logging.exception("FTF backend cleanup failed")
-                errors.append(error)
         try:
-            # Only the GUI closes transferred drivers. Rejected drivers remain
-            # script-owned.
-            for name in transferred:
-                environment.devices.drop_device(name)
-            environment.devices.close_all_devices()
+            environment.close()
         except Exception as error:
-            logging.exception("FTF device cleanup failed")
+            logging.exception("FTF backend cleanup failed")
             errors.append(error)
+        finally:
+            try:
+                # Only the GUI closes transferred drivers. Rejected drivers remain
+                # script-owned.
+                for name in transferred:
+                    environment.devices.drop_device(name)
+                environment.devices.close_all_devices()
+            except Exception as error:
+                logging.exception("FTF device cleanup failed")
+                errors.append(error)
         if errors:
             raise ExceptionGroup("FTF resource cleanup failed", errors)
 
