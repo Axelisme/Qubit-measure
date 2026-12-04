@@ -9,8 +9,15 @@ import numpy as np
 from matplotlib.artist import Artist
 from numpy.typing import NDArray
 from pydantic import model_validator
-from zcu_tools.analysis.fitting import FitQuality, HangerModel, TransmissionModel
+from pydantic.dataclasses import dataclass as pydantic_dataclass
+from zcu_tools.analysis.fitting import (
+    FitQuality,
+    HangerModel,
+    TransmissionModel,
+    get_proper_model,
+)
 from zcu_tools.analysis.fitting.resonance import HangerDelayDiagnostics
+from zcu_tools.analysis.fitting.resonance.two_pole import TwoPoleOptions, fit_two_pole
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.experiment import AxesSpec, Experiment
 from zcu_tools.experiment.context import RunContext
@@ -32,16 +39,28 @@ from zcu_lab.v2.onetone._shared import (
 from zcu_lab.v2.onetone._shared import (
     linear_freqs,
 )
+from zcu_lab.v2.onetone.freq.two_pole_analysis import TwoPoleAnalysis, show_mixture_fit
 from zcu_lab.v2.support import live_line
 from zcu_lab.v2.support.resonator import (
-    ResonanceOptions as FreqAnalyzeOptions,
-)
-from zcu_lab.v2.support.resonator import (
+    ResonanceOptions,
     fit_resonance,
     resonance_fit_window,
 )
 
 SamplingMode = Literal["linear", "homophasal"]
+FitMode = Literal["One pole", "Two poles"]
+
+
+@pydantic_dataclass(frozen=True)
+class FreqAnalyzeOptions(ResonanceOptions):
+    """Resonance options plus the explicit pole count, defaulting to One pole.
+
+    Two poles fits a free delay with an optional branch seed; a fixed edelay
+    is only supported by One pole. Model auto selects the response, not the
+    pole count.
+    """
+
+    fit_mode: FitMode = "One pole"
 
 
 @dataclass(frozen=True)
@@ -275,12 +294,19 @@ class FreqExp(Experiment[FreqResult, FreqCfg]):
     def analyze(
         self,
         source: RunRecord[FreqCfg, FreqResult],
-        options: FreqAnalyzeOptions,
+        options: ResonanceOptions,
         *,
         plots: Plots,
-    ) -> FreqAnalysis:
-        """Fit interior IQ and plot the corrected circle, phase and raw magnitude."""
+    ) -> FreqAnalysis | TwoPoleAnalysis:
+        """Fit interior IQ and plot the corrected IQ, phase and raw magnitude.
+
+        Shared resonance options keep the One pole path. Use FreqAnalyzeOptions
+        to select Two poles and obtain its mixture summary.
+        """
         freqs, signals = source.result.freqs, source.result.signals
+        if isinstance(options, FreqAnalyzeOptions) and options.fit_mode == "Two poles":
+            return _analyze_two_pole(source.result, options, plots=plots)
+
         answer = fit_resonance(freqs, signals, options, project_hanger=True)
 
         fig, _ = plots.subplots(num="fit", figsize=(9, 8))
@@ -324,3 +350,32 @@ class FreqExp(Experiment[FreqResult, FreqCfg]):
             quality,
             delay_diagnostics=answer.delay_diagnostics,
         )
+
+
+def _analyze_two_pole(
+    result: FreqResult, options: FreqAnalyzeOptions, *, plots: Plots
+) -> TwoPoleAnalysis:
+    freqs, signals = resonance_fit_window(result.freqs, result.signals)
+    if options.edelay is not None:
+        raise ValueError(
+            "Two poles requires a free electrical delay; use a branch seed"
+        )
+    model = options.model_type
+    if model == "auto":
+        if signals.size == 0:
+            raise ValueError("Two poles requires interior IQ samples")
+        model = (
+            "hm" if isinstance(get_proper_model(freqs, signals), HangerModel) else "t"
+        )
+    fit = fit_two_pole(
+        freqs,
+        signals,
+        TwoPoleOptions(
+            model=model,
+            fit_bg_amp_slope=options.fit_bg_amp_slope,
+            fit_bg_phase_curvature=options.fit_bg_phase_curvature,
+            edelay_branch_seed=options.edelay_branch_seed,
+            edelay_max_search_radius=options.edelay_max_search_radius,
+        ),
+    )
+    return show_mixture_fit(freqs, signals, fit, plots=plots)

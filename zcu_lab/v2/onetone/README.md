@@ -2,7 +2,7 @@
 
 **讀者：** lab-author。查閱 one-tone 表單的 readout timing 初值與共用來源。
 
-**Last updated:** 2026-12-01，range_find 靜態分析；`freq` 預設 hanger 選用投影擬合
+**Last updated:** 2026-12-04，`freq` 支援 Two poles Analyze
 
 `freq`、`power_dep`、`flux_dep`、`range_find` 的 `make_form` 共用
 [`_form_shared.py`](_form_shared.py) 的 `initial_readout_timing`。
@@ -45,7 +45,7 @@ Open／Reset 從固定 capture 讀取 resonator 校準，並以 `readout` Templa
 
 ## `freq` 的 hanger 初值與 delay
 
-只有 `freq` 的 Analyze 明選 hanger、自由 delay、開振幅斜率及關二次相位時，才選用
+`freq` 的 One pole Analyze 明選 hanger、自由 delay、開振幅斜率及關二次相位時，才選用
 [投影擬合](../../../lib/zcu_tools/analysis/fitting/README.md#hanger-投影擬合)。
 例如，以預設 Analyze 擬合等距掃描時，共振可供使用，但不提議該次 delay 作校準。
 其他設定與 mux、power sweep 不改算法。實驗 adapter 用數值 owner 回傳的診斷決定
@@ -53,6 +53,8 @@ Open／Reset 從固定 capture 讀取 resonator 校準，並以 `readout` Templa
 
 2026-11-30，使用者：「好，那就照這樣實作，也請你還原我原本的onetone/freq分析圖格式」。
 使用者確認範圍及接縫時答「可以」。選項比較見 [Hanger 投影擬合討論](../../../docs/discussions/2026-11-30-onetone-hanger-projection.md)。
+
+[`freq` 的 Two poles](freq/guide.md#fit-a-two-pole-mixture) 分析同一條 IQ，不改 Run 或 cfg，也不產生寫回提案。它沿用相同的 delay prior 來源。
 
 ## Mux 初值
 

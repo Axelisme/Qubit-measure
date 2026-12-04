@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from numbers import Integral, Real
 from pathlib import Path
 from typing import Annotated, Any, Literal, TypeAlias
@@ -25,6 +25,7 @@ from zcu_tools.gui.session.parameters import DocumentSetCapture
 from zcu_tools.plotting.plots import Plots
 
 from zcu_lab.v2.onetone.freq.core import (
+    FitMode,
     FreqAnalyzeOptions,
     FreqCfg,
     FreqExp,
@@ -32,6 +33,7 @@ from zcu_lab.v2.onetone.freq.core import (
     HomophasalSamplingCfg,
 )
 from zcu_lab.v2.onetone.freq.form import FreqInput, HomophasalInput, make_form
+from zcu_lab.v2.onetone.freq.two_pole_analysis import TwoPoleAnalysis
 from zcu_lab.v2.support.measure.writeback_helpers import (
     pulse_readout_module_writeback_items,
 )
@@ -47,7 +49,12 @@ _DEFAULT_MAX_EDELAY_SEARCH_RADIUS = 100.0
 
 @dataclass
 class OneToneFreqAnalyzeParams:
-    """Shared resonance fit controls for single-tone and mux analysis."""
+    """Pole count, response model and background controls for this Analyze."""
+
+    fit_mode: Annotated[FitMode, ParamMeta(label="Fit mode")] = field(
+        default="One pole", kw_only=True
+    )
+    """Select One pole (default) or Two poles; auto never changes this choice."""
 
     model_type: Annotated[
         Literal["hm", "t", "auto"], ParamMeta(label="Resonance model")
@@ -175,7 +182,7 @@ def _analyze(
     req: AnalyzeRequest[OneToneFreqRunResult, OneToneFreqAnalyzeParams],
     *,
     plots: Plots,
-) -> OneToneFreqAnalyzeResult:
+) -> OneToneFreqAnalyzeResult | TwoPoleAnalysis:
     params = req.analyze_params
     route = _readout_route(req.run_result)
     edelay_seed, edelay_source = _resolve_edelay_seed(params, req.parameters, route)
@@ -185,6 +192,7 @@ def _analyze(
     answer = FreqExp().analyze(
         req.run_result,
         FreqAnalyzeOptions(
+            fit_mode=params.fit_mode,
             model_type=params.model_type,
             fit_bg_amp_slope=params.fit_bg_amp_slope,
             fit_bg_phase_curvature=params.fit_bg_phase_curvature,
@@ -193,6 +201,9 @@ def _analyze(
         ),
         plots=plots,
     )
+    if isinstance(answer, TwoPoleAnalysis):
+        return answer
+
     edelay = finite_real(answer.params.get("edelay"))
     if edelay is None:
         raise ValueError("one-tone fit result must contain a finite edelay")
@@ -215,9 +226,11 @@ def _analyze(
 
 
 def _get_writeback_items(
-    req: WritebackRequest[OneToneFreqRunResult, OneToneFreqAnalyzeResult],
+    req: WritebackRequest[
+        OneToneFreqRunResult, OneToneFreqAnalyzeResult | TwoPoleAnalysis
+    ],
 ) -> Sequence[WritebackItem]:
-    """Propose scalars and a readout from the saved pulse-readout cfg.
+    """Propose scalars and a readout for One pole only.
 
     A captured parameter context adds a following readout slot row pointing
     to the resolved module root. Missing cfg skips the module and slot;
@@ -226,6 +239,9 @@ def _get_writeback_items(
     failures propagate.
     """
     result = req.analyze_result
+    if isinstance(result, TwoPoleAnalysis):
+        return ()
+
     theta0 = result.params.get("theta0")
     if isinstance(theta0, bool) or not isinstance(theta0, Real):
         raise ValueError(

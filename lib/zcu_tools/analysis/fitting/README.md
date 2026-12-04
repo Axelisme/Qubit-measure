@@ -1,6 +1,6 @@
 # zcu_tools.analysis.fitting
 
-**Last updated:** 2026-11-30，Hanger 投影擬合與 delay 診斷
+**Last updated:** 2026-12-04，Two poles 複數 IQ 擬合
 
 **讀者：** lab-author。擬合模型、數值輸入、結果與失敗契約速查。
 
@@ -331,3 +331,9 @@ GE histogram fitting 使用 `p_avg ∈ [0, 1]` 允許兩種 readout-transition �
 結果的 `params` 可直接傳給 `HangerModel.calc_signals` 和 `visualize_fit`。等距格每隔 `1/Δf` 有等價 delay；選代表時同步調整 `a0`，保持原取樣點的 raw IQ。點與點之間的 raw phase 不受這個等價性約束。若單 pole 無法與背景區分、線寬超出兩側半高窗或取樣不足、存在競爭共振形狀、殘差顯示模型失配，或 optimizer 無有效解，入口拋出 `ValueError`，不回退 sequential。
 
 `delay` 是數值 owner 的 `HangerDelayDiagnostics`。 `uniform_alias` 表示等距 alias，`ambiguous_searched_branches` 表示候選未分出勝負、搜尋觸界，或在 delay 位移上限內（設定半徑及跨窗週期數上限）證實漏點頻率格仍有等價 delay，`best_searched_branch` 只表示在已搜尋範圍內找到可區分的分支。`prior_conflict` 比較 prior 與回傳代表；與 prior 不合不否決共振。只有已區分的非等距分支且沒有 prior 衝突，`identifiable` 才為 True。這不是物理校準認證，也不決定寫回目的地。實驗保留自己的分析選項、`FitQuality` 摘要與寫回政策。
+
+## Two-pole IQ fitting
+
+[`fit_two_pole`](resonance/two_pole.py) 擬合至少九個有限、嚴格單調的 MHz 與複數 IQ 配對樣本。Caller 選擇 Hanger 或 Transmission，並獨立控制對數振幅斜率與相位曲率。有 delay seed 時仍在該分支擬合 delay；無 seed 時根據取樣相位搜尋分支，可限制搜尋半徑。
+
+兩個條件響應加權成一條複數 IQ 曲線。兩 pole 共用 FWHM、背景與複數共振增益，Hanger 另有共同直接路徑。結果可預測 raw IQ，也可把資料和預測轉成同一組校正 IQ 座標。中心與權重是數值點估計，不代表資料已能拆分兩 pole。無效輸入或無可用擬合時拋出 `ValueError`；不回退成 One pole。實驗持有選點、auto 模型分類、繪圖與摘要。

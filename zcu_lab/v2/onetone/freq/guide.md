@@ -18,13 +18,20 @@ For tab setup, refreshing sources, applying and saving, see [`zcu_lab/v2/operato
 ## Read the plots
 
 - **Run** plots `|mean(I + iQ)|` (a.u.) versus acquired absolute RF (MHz), with no shot SEM. Widen the scan if either flank is clipped. Increase averaging when noise hides the feature.
-- **Analyze** shows three panels in one `fit` figure. All three omit the first and last measured sweep points, which are not fitted. The phase and magnitude model curves use a denser frequency grid. In the upper left, check whether normalized IQ follows the fitted circle after removing electrical delay and the fitted background. In the upper right, compare corrected phase (rad) with the ideal phase fit versus RF frequency (MHz). Systematic departures in either panel can reveal a mismatch even when magnitude agrees.
+- In **Analyze**, leave **Fit mode** at **One pole** for the single-resonance result below. Choose **Two poles** to fit a mixture to the same sweep without running again.
+- **One pole** shows three panels in one `fit` figure. All three omit the first and last measured sweep points, which are not fitted. The phase and magnitude model curves use a denser frequency grid. In the upper left, check whether normalized IQ follows the fitted circle after removing electrical delay and the fitted background. In the upper right, compare corrected phase (rad) with the ideal phase fit versus RF frequency (MHz). Systematic departures in either panel can reveal a mismatch even when magnitude agrees.
 - The bottom panel compares raw IQ magnitude (a.u.) with the total fit versus RF frequency (MHz). The dashed black line marks the fitted center, which need not coincide with the notch minimum. The legend gives center and FWHM in MHz, without fit standard errors. The panel also lists the loaded quality factor; for a hanger, it adds the coupling and internal quality factors. If the fitted parameters do not imply a positive internal quality factor, the panel labels it “not physical”. Choose **Resonance model** `hm` for a hanger notch, `t` for a transmission peak or `auto` to choose from magnitude.
 - The bottom panel draws the background envelope and lists its slope when **Fit amplitude background slope** is enabled. It lists the quadratic coefficient when **Fit phase background curvature** is enabled. Drop a term if the scan cannot distinguish it from the resonance.
 - **Electrical delay seed** (µs) is a prior, not a fixed delay. Blank uses a saved delay for the same generator/ADC pair when available. With no prior the automatic search has a 100 µs cap. Enter a signed seed, including zero, only if you have independent calibration or a prior spectrum. ADC flight time is not this calibration. The default hanger fit can select a different branch if the seed conflicts with the measured IQ.
 - The **Analyze figure** title and **Analyze summary** report the same fit-quality metrics. R² compares with the mean predictor (1 exact, 0 as good as the mean, negative worse). Normalized residual RMS divides RMS mismatch by the observed range. Both use the interior I and Q, not the magnitude alone. The title shows “unavailable” when a metric cannot be computed. Reps × Rounds are configured, not completed shots.
 
-## Use the fit
+## Fit a two-pole mixture
+
+Set **Resonance model** to `hm` for Hanger, `t` for Transmission, or `auto` to choose the response from the fitted window's magnitude. `auto` does not change **Fit mode**. The amplitude-slope and phase-curvature switches and electrical-delay seed apply to this fit too.
+
+The figure and summary name the response used. The three panels compare the measured IQ, phase and magnitude with the same complex mixture. Corrected Hanger IQ preserves the shared mismatch angle; Transmission has no direct path or mismatch angle. The **FWHM fit estimate** is the mixture's shared width estimate. This mode does not yet evaluate whether the data separate the poles, so it does not display individual centers or weights. Two poles makes no writeback proposals.
+
+## Use the One pole fit
 
 For a refined scan use `center_fit ± 1.5·FWHM_fit` with several samples per linewidth. The center correction is `center_fit − center_previous`. Confirm state separation separately; a resonance fit does not measure it.
 
