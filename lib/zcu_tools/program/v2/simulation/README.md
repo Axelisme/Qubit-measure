@@ -1,6 +1,6 @@
 # Explicit acquisition environments
 
-**Last updated:** 2026-11-25, start-independent drive duration
+**Last updated:** 2026-12-04, GUI environment boundary
 
 **讀者：** framework-dev。模擬 acquisition 的 request、round 與 raw source 契約。
 
@@ -309,9 +309,8 @@ def build_environment():
 
 The caller imports the builder and owns the returned environment. GUI startup
 scripts can install its board and register its built drivers through public
-facets. The GUI does not load or select an environment. `SimulationSoc.is_mock`
-is True, so consumers can forward the board's identity without importing the
-simulation implementation.
+facets. The GUI does not load or select an environment or report the board's
+simulation identity.
 
 Notebook callers import the same builder and use its returned objects:
 

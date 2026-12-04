@@ -28,7 +28,7 @@ def test_soc_tools_observe_gui_connection_without_hardware(
     sock = open_client(fx.service.port)
     try:
         invoke("connect", {"port": fx.service.port})
-        assert invoke("status", {})["soc"] == {"connected": False, "mock": False}
+        assert invoke("status", {})["soc"]["connected"] is False
         entry = invoke(
             "rpc_call",
             {
@@ -45,7 +45,6 @@ def test_soc_tools_observe_gui_connection_without_hardware(
         )
         summary = invoke("rpc_call", {"method": "soc.info"})
         assert invoke("status", {})["soc"]["connected"] is True
-        assert summary["is_mock"] is True
         assert summary["address"] == "192.0.2.1" and summary["port"] == 8888
         assert call(sock, "soc.info", {})["result"]["address"] == "192.0.2.1"
         assert "Generators" in summary["description"]
@@ -65,7 +64,7 @@ def test_soc_tools_observe_gui_connection_without_hardware(
             "entry_name": entry["name"],
             "point": "base",
         }
-        assert invoke("status", {})["soc"] == {"connected": True, "mock": True}
+        assert invoke("status", {})["soc"]["connected"] is True
     finally:
         bridge.disconnect()
         sock.close()
