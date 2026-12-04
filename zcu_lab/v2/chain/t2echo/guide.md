@@ -4,14 +4,14 @@
 
 For opening, refreshing and saving, see [`zcu_lab/v2/operator-workflow.md`](../../operator-workflow.md).
 
-Each rep is one 16-read cycle: `wait K → (π/2 → Delay/2 → π → Delay/2 → π/2 → readout → same readout) × 8`. There is no reset or phase ramp. With all pulses on the same axis, zero delay gives a 2π rotation.
+Each rep is one 16-read cycle: `(π/2 → Delay/2 → π → Delay/2 → π/2 → readout → same readout) × 8 → wait K`. There is no reset or phase ramp. With all pulses on the same axis, zero delay gives a 2π rotation.
 
 ## Set the sweep
 
 Bind the qubit and its resonator. Select a calibrated single-tone pulse Readout; mux is not supported. Check frequency, drive gain and the readout trigger and integration window before Run. Fill any required blanks. Use calibrated x90 and x180 pulses.
 - Total echo wait starts at `0…1.5 × T2e`; supply the range if T2e is missing. Delay is the sum of the two waits; each half is rounded to the hardware time grid.
 - Use a window near 3 × the expected echo time. A short window leaves only shallow decay and forces extrapolation. The fit assumes no fringe. If you see ripple, take at least 10 points per period to resolve it and check pulse calibration before treating it as decay.
-- **Cycle thermalisation wait K** starts at 5 × the captured T1, or 150 µs if T1 is missing. Use at least 5 × T1 for a near-thermal start, including the first cycle.
+- **Cycle thermalisation wait K** starts at 5 × the captured T1, or 150 µs if T1 is missing. Use at least 5 × T1 between cycles for a near-thermal start. The first cycle uses a fixed 1.0 µs wait instead.
 - Readout `post_delay` runs from pulse end, not ADC close. Check that windows on the same ADC do not overlap and that the next drive has enough ring-down time. Start at `5/(2π·κ)` µs for linewidth κ in MHz; compare with a longer wait before interpreting changes as qubit dynamics. The fallback readout template leaves 0.015 µs of arriving drive on each side of the ADC window.
 - Reps counts cycles per point per round. Use at least 66, so a round has at least 65 within-point noise degrees of freedom even for one sweep point. Rounds counts passes through the sweep.
 

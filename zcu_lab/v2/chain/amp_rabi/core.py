@@ -1,8 +1,7 @@
 """Amplitude Rabi with a K-cycle readout chain at every gain.
 
-One cycle is one rep: the thermalisation wait K (relax_delay), then eight
-blocks of (Rabi pulse at gain x, read, read). The host reduces each cycle to
-65 numbers and keeps only running sums. Analysis scores trial frequencies
+One cycle is one rep with eight blocks of (Rabi pulse at gain x, read, read).
+The host reduces each cycle to 65 numbers and keeps only running sums. Analysis scores trial frequencies
 on all 65 numbers, then fits them jointly with a Rabi curve.
 """
 
@@ -116,7 +115,7 @@ class ChainAmpRabiCfg(ConfigBase):
             label="Relax delay",
             unit="µs",
             decimals=3,
-            description="Thermalisation wait K before every cycle; set at least 5 T1 so each cycle starts in thermal equilibrium.",
+            description="Wait K after each cycle. Use at least 5 × T1 between cycles. The first cycle starts after a fixed 1.0 µs.",
         ),
     ]
 
@@ -135,12 +134,13 @@ class ChainAmpRabiExp(Experiment[CycleSums, ChainAmpRabiCfg]):
     def run(self, cfg: ChainAmpRabiCfg, *, context: RunContext) -> CycleSums:
         """Sweep the Rabi pulse gain with one K-cycle per rep.
 
-        Each cycle waits relax_delay (K), then plays eight blocks of the
-        gain-swept Rabi pulse and two reads. One round makes cfg.reps cycles at
-        every gain. After each round the live plot shows the all-number and
-        first-read curves in sigma. Return the running sums of all completed
-        rounds as CycleSums along the gain axis. A stop keeps completed rounds;
-        a stop before the first round finishes raises RuntimeError.
+        Each cycle plays eight blocks of the gain-swept Rabi pulse and two
+        reads, then waits relax_delay (K). The first cycle starts after 1.0 µs.
+        One round makes cfg.reps cycles at every gain. After each round the
+        live plot shows the all-number and first-read curves in sigma. Return
+        the running sums of all completed rounds as CycleSums along the gain
+        axis. A stop keeps completed rounds; a stop before the first round
+        finishes raises RuntimeError.
         """
         # 1. Gain axis and the live plot.
         gains = sweep2array(
@@ -169,12 +169,11 @@ class ChainAmpRabiExp(Experiment[CycleSums, ChainAmpRabiCfg]):
             on_update=update,
         )
 
-        # 2. One cycle per rep: K, then (Rabi pulse, read, read) eight times.
+        # 2. One cycle per rep: (Rabi pulse, read, read) eight times, then K.
         with Schedule(augmented_sums, scope=context.scope) as sched:
             builder = TimelineBuilder(
                 context.soccfg,
                 reps=cfg.reps,
-                initial_delay=cfg.relax_delay,
                 relax_delay=cfg.relax_delay,
             )
             gain = builder.add_sweep("gain", cfg.gain)
