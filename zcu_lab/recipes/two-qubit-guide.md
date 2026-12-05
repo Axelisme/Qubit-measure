@@ -73,7 +73,7 @@ Recipe 提交選定項目的 ID 和覆寫，並查寫回收據。`writeback_appl
 ## two_qubit_local_z
 
 `two_qubit_local_z` 執行一次 `two_qubit/local_z`。`target` 用 `qubit1`、`qubit2`、`coupler`、`mux` 綁定本次 Open／Reset。
-量測前依 [adapter 的準備說明](../v2/two_qubit/local_z/guide.md#run-前) 檢查兩顆 qubit 的 Xπ/2 脈衝與 CZ 脈衝。
+量測前依 [adapter 的準備說明](../v2/two_qubit/local_z/guide.md#run-前) 檢查兩顆 qubit 的 Xπ/2 脈衝與 `$coupler.module.cz` 指向的 gate。
 `gate_count` 對應 Form 的 CZ gates per shot (count)，填連續的非負整數，至少三個，例如 `[0, 1, 2, 3, 4]`。省略就保留 Reset 值；填 null 將 null 交給 Form 驗證。
 `reps` 和 `rounds` 分別設定 Reps (count) 和 Rounds (count)。
 
@@ -81,8 +81,7 @@ Recipe 提交選定項目的 ID 和覆寫，並查寫回收據。`writeback_appl
 `slope_deg` 和它的 1σ 不確定度 `slope_error_deg` 都按每個 CZ gate 計。`correction_deg` 是不重新 wrap 的負斜率。
 頂層 `fit_quality` 為 null。任一角色擬合不可用時，該角色的 `reason` 說明原因，另一角色的結果仍會回報。
 
-兩條擬合都給出 correction 才詢問是否寫入 `$coupler.ext.cz_phase`。候選的 `qubit1`、`qubit2` 是同次 Run 捕捉的元件名，兩個校正值是 `correction_qubit1_deg`、`correction_qubit2_deg`。
-寫回不改脈衝或 slot。參見 [擬合解讀](../v2/two_qubit/local_z/guide.md#怎麼讀圖) 和 [候選內容](../v2/two_qubit/local_z/guide.md#preview-與-apply)。
+兩條擬合都給出 correction 才詢問寫回。第一行更新 `$coupler.gates.cz`，保留同次 Run 的元件名與兩支 pulse，只替換 `correction_qubit1_deg` 和 `correction_qubit2_deg`。第二行把 `$coupler.module.cz` 指向該 gate。一起選取兩行。參見 [擬合解讀](../v2/two_qubit/local_z/guide.md#怎麼讀圖) 和 [候選內容](../v2/two_qubit/local_z/guide.md#preview-與-apply)。
 
 ## two_qubit_constructive_phase
 
@@ -141,7 +140,7 @@ Recipe 的 `target` 物件仍用來綁定 aliases。
 `two_qubit_rb` 執行一次 `two_qubit/rb`，量測 reference 與 CZ-interleaved 兩臂。
 按 [adapter 的準備說明](../v2/two_qubit/rb/guide.md#before-run) 校準脈衝、mux readout 和 local Z。
 `target` 用 `qubit1`、`qubit2`、`coupler`、`mux` 綁定本次 Open／Reset。
-Form 檢查 `$coupler.ext.cz_phase` 的元件名是否依序符合 `qubit1`、`qubit2`。不符就指出位置，符合才帶入兩個修正角度。
+Form 從 `$coupler.module.cz` 取得 gate，按 `qubit1`、`qubit2` 的順序核對元件名。任一 correction 缺值時不能 Run。
 
 `depths` 設定 Random Clifford depths (count)，不含 recovery。
 `seeds` 設定 Sequence seeds，兩臂共用 0 到 2147483647 的序列 ID。
@@ -157,17 +156,16 @@ Form 檢查 `$coupler.ext.cz_phase` 的元件名是否依序符合 `qubit1`、`q
 ### 長序列改用 const 波形
 
 若長序列用光 waveform buffer，可在 `overrides` 把波形換成不佔 buffer 的 const。
-先將 pulse 轉為 inline，再選 `Inline: const` 波形並設長度。以下在 tab 內換掉兩路 CZ 波形：
+先對整個 gate 執行 **Convert to inline**，再為兩支 pulse 選 `Inline: const` 波形並設長度。以下在 tab 內換掉兩路 CZ 波形：
 
 ```json
 {
   "overrides": [
-    {"path": "drive.qubit1", "command": "to_inline"},
-    {"path": "drive.qubit1.waveform", "select": "Inline: const"},
-    {"path": "drive.qubit1.waveform.length", "value": 2.0},
-    {"path": "drive.qubit2", "command": "to_inline"},
-    {"path": "drive.qubit2.waveform", "select": "Inline: const"},
-    {"path": "drive.qubit2.waveform.length", "value": 2.0}
+    {"path": "gate", "command": "to_inline"},
+    {"path": "gate.pulse_qubit1.waveform", "select": "Inline: const"},
+    {"path": "gate.pulse_qubit1.waveform.length", "value": 2.0},
+    {"path": "gate.pulse_qubit2.waveform", "select": "Inline: const"},
+    {"path": "gate.pulse_qubit2.waveform.length", "value": 2.0}
   ]
 }
 ```

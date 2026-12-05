@@ -1,10 +1,11 @@
 """Shared per-qubit pulse timing and virtual frames for two-qubit RB."""
 
 import math
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 from zcu_tools.program.v2 import (
+    CZGate,
     Pulse,
     TimelineBuilder,
     TimelineProgramV2,
@@ -18,18 +19,39 @@ from zcu_lab.v2.support.paired_rb_sequence import RBArm, TwoQubitGate
 _QUBIT_TIMELINES = ("rb_qubit1_time", "rb_qubit2_time")
 
 
+def cz_corrections(gate: CZGate.Cfg) -> tuple[float, float]:
+    """Return Qubit1 and Qubit2 frame increments in degrees from gate.
+
+    RB requires both measured corrections. Raise ValueError naming the
+    correction field when either is null. The gate is not changed.
+    """
+    first = gate.correction_qubit1_deg
+    second = gate.correction_qubit2_deg
+    if first is None:
+        raise ValueError("Gate correction_qubit1_deg is required for RB")
+    if second is None:
+        raise ValueError("Gate correction_qubit2_deg is required for RB")
+    return first, second
+
+
 def validate_x_pulses(
     x90: tuple[Pulse.Cfg, Pulse.Cfg],
     x180: tuple[Pulse.Cfg, Pulse.Cfg],
-    drive: QubitDriveCfg,
+    drive: QubitDriveCfg | CZGate.Cfg,
 ) -> None:
-    """Check the Qubit1/Qubit2 X pulses in each pair against the corresponding CZ line.
+    """Check each ordered Qubit1/Qubit2 X pulse pair against the corresponding CZ line.
 
+    drive is the calibrated gate or CZ optimization's candidate drive pair.
     Raise ValueError if a pulse uses another generator or its phase is not a
     finite scalar in degrees. Leave the supplied cfgs unchanged.
     """
+    lines = (
+        (drive.pulse_qubit1, drive.pulse_qubit2)
+        if isinstance(drive, CZGate.Cfg)
+        else (drive.qubit1, drive.qubit2)
+    )
     for role, line, half, full in zip(
-        ("Qubit1", "Qubit2"), (drive.qubit1, drive.qubit2), x90, x180, strict=True
+        ("Qubit1", "Qubit2"), lines, x90, x180, strict=True
     ):
         for gate, pulse in (("X90", half), ("X180", full)):
             if line.ch != pulse.ch:
@@ -46,22 +68,30 @@ def emit_depth_sweep(
     *,
     x90: tuple[Pulse.Cfg, Pulse.Cfg],
     x180: tuple[Pulse.Cfg, Pulse.Cfg],
-    drive: QubitDriveCfg,
-    phase_pair: CZPhasePair,
+    gate: CZGate.Cfg,
 ) -> None:
     """Play one arm at every requested depth; loop index k plays arm.depths[k].
 
     Emit reset or herald before this call, and terminal readout after it.
     Each shot plays its Clifford prefix, takes its recovery and jumps once to
     readout (the deepest shot falls through). x90 and x180 each supply the
-    calibrated Qubit1/Qubit2 pulses, in that order. drive is the two-line CZ pulse and
-    phase_pair gives its two virtual-Z corrections. Timing follows emit_sequence.
+    calibrated Qubit1/Qubit2 pulses, in that order. gate provides the two
+    aligned CZ pulses and both virtual Z corrections. Each CZ advances the
+    frames before the next X pulse, whose calibrated phase is reduced by
+    its frame. Clifford and CZ boundaries align both qubits.
     Reserve the depth loop, rb_skip_* and rb_readout labels, and RB timelines.
-    Compilation errors propagate at build.
+    A missing correction raises ValueError; compilation errors propagate at build.
     """
+    corrections = cz_corrections(gate)
     builder.add_loop("depth", len(arm.depths))
     builder.fork("default", into=list(_QUBIT_TIMELINES))
-    player = _GatePlayer(builder, x90, x180, drive, phase_pair)
+    player = _GatePlayer(
+        builder,
+        x90,
+        x180,
+        lambda index: builder.emit(CZGate(f"gate_{index}_cz", gate)),
+        corrections,
+    )
 
     *shallower, deepest = arm.depths
     done = 0
@@ -106,9 +136,26 @@ def emit_sequence(
     recovery = arm.recoveries[depth]
     builder.fork("default", into=list(_QUBIT_TIMELINES))
     drive, phase_pair = cz
-    player = _GatePlayer(builder, x90, x180, drive, phase_pair)
+    player = _GatePlayer(
+        builder,
+        x90,
+        x180,
+        lambda index: _emit_drive_pair(builder, index, drive),
+        (phase_pair.correction_qubit1_deg, phase_pair.correction_qubit2_deg),
+    )
     player.play(arm.cliffords[:depth])
     player.recover(recovery)
+
+
+def _emit_drive_pair(
+    builder: TimelineBuilder, index: int, drive: QubitDriveCfg
+) -> None:
+    """Emit the optimizer's candidate from default and leave its later end there."""
+    line1, line2 = f"gate_{index}_cz_qubit1_time", f"gate_{index}_cz_qubit2_time"
+    builder.fork("default", into=[line1, line2])
+    builder.emit(Pulse(f"gate_{index}_cz_qubit1", drive.qubit1), timeline=line1)
+    builder.emit(Pulse(f"gate_{index}_cz_qubit2", drive.qubit2), timeline=line2)
+    builder.join(line1, line2, into="default")
 
 
 def compile_depth_sweep(builder: TimelineBuilder, arm: RBArm) -> TimelineProgramV2:
@@ -137,8 +184,8 @@ class _GatePlayer:
     builder: TimelineBuilder
     x90: tuple[Pulse.Cfg, Pulse.Cfg]
     x180: tuple[Pulse.Cfg, Pulse.Cfg]
-    drive: QubitDriveCfg
-    phase_pair: CZPhasePair
+    emit_cz: Callable[[int], None]
+    corrections: tuple[float, float]
     frames: tuple[float, float] = (0.0, 0.0)
     next_gate: int = 0
 
@@ -172,12 +219,8 @@ class _GatePlayer:
                     )
                 case TwoQubitGate.CZ:
                     self._play_cz(index)
-                    frames[0] = (
-                        frames[0] + self.phase_pair.correction_qubit1_deg
-                    ) % 360.0
-                    frames[1] = (
-                        frames[1] + self.phase_pair.correction_qubit2_deg
-                    ) % 360.0
+                    frames[0] = (frames[0] + self.corrections[0]) % 360.0
+                    frames[1] = (frames[1] + self.corrections[1]) % 360.0
         self._align_qubits()
         return frames[0], frames[1]
 
@@ -190,19 +233,8 @@ class _GatePlayer:
 
     def _play_cz(self, index: int) -> None:
         """Align both qubits, play both CZ lines together, restart at the CZ end."""
-        line_qubit1, line_qubit2 = (
-            f"gate_{index}_cz_qubit1_time",
-            f"gate_{index}_cz_qubit2_time",
-        )
         self.builder.join(*_QUBIT_TIMELINES, into="default")
-        self.builder.fork("default", into=[line_qubit1, line_qubit2])
-        self.builder.emit(
-            Pulse(f"gate_{index}_cz_qubit1", self.drive.qubit1), timeline=line_qubit1
-        )
-        self.builder.emit(
-            Pulse(f"gate_{index}_cz_qubit2", self.drive.qubit2), timeline=line_qubit2
-        )
-        self.builder.join(line_qubit1, line_qubit2, into="default")
+        self.emit_cz(index)
         for timeline in _QUBIT_TIMELINES:
             self.builder.join("default", into=timeline)
 

@@ -39,7 +39,7 @@
 
 ### Coupler 保存與 local Z 重測
 
-CZ 結果可提案更新 `$coupler.pulses.cz_qubit1`、`cz_qubit2` 及對應的獨立 module slot；local Z 寫入一筆 `$coupler.ext.cz_phase`，含有序元件名和兩個角度。只採用部分 rows 時，要核對兩線 pulse、slot 與 phase 是否仍屬同一組。改 amplitude、frequency、duration、waveform、relative phase、bias 或交換位置後，重測 local Z；不沿用不合配對的舊值。
+Local Z 以本次 Run 的 gate 為基礎，只替換兩個 correction。它提案將完整 gate 寫入 `$coupler.gates.cz`，並將 `$coupler.module.cz` 指向它。一起 Apply 兩行，讓 RB 讀到更新後的 gate。改 amplitude、frequency、duration、waveform、relative phase、bias 或交換位置後，重測 local Z。
 
 ## Open、Defaults 與人工 Apply
 
