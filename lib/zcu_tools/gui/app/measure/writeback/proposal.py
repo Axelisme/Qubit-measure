@@ -5,7 +5,9 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
-from zcu_tools.cfg_model import CfgInputValue, module_spec_from_raw
+from pydantic import TypeAdapter
+
+from zcu_tools.cfg_model import CfgInputValue, ModuleMetadata, module_spec_from_raw
 from zcu_tools.program.v2.modules import ModuleCfgFactory
 from zcu_tools.resources.parameter_fields import set_model_value
 
@@ -14,6 +16,8 @@ from .items import ModuleWriteback
 if TYPE_CHECKING:
     from zcu_tools.gui.session.parameters import DocumentSetCapture
     from zcu_tools.program.v2.modules import AbsModuleCfg
+
+_MODULE_METADATA = TypeAdapter(ModuleMetadata)
 
 
 def calibrated_module_writeback(
@@ -28,10 +32,12 @@ def calibrated_module_writeback(
 
     parameters is the Run/Load read-only capture. target is a library root or
     module slot (including scalar aliases). tested_module is its materialized
-    native Run cfg. field_updates maps exact dotted Spec paths to new values;
-    only these paths may differ from the captured materialized library cfg.
-    Missing paths, invalid Specs or any other differing field raise ValueError
-    or the path owner's error. The proposal retains untouched child keys.
+    native Run cfg. field_updates maps exact dotted Spec paths to new values.
+    A path beginning with metadata. sets the literal key after that prefix to
+    a finite JSON value, keeping the other captured keys. The tested cfg may
+    differ at updated paths or in module metadata. Missing paths, invalid Specs
+    or any other differing field raise ValueError or the path owner's error.
+    The proposal retains untouched child keys and starts from captured metadata.
     No files, live selection, provenance, draft or apply state are modified.
     """
     key = parameters.library_key(target)
@@ -48,12 +54,22 @@ def calibrated_module_writeback(
     if differences:
         raise ValueError(f"Tested module differs from {key}: {', '.join(differences)}")
     candidate = parameters.library.module_spec(key)
+    metadata_updates: dict[str, CfgInputValue] = {}
     for path, value in field_updates.items():
-        set_model_value(candidate, path, value)
+        if path.startswith("metadata."):
+            metadata_updates[path.removeprefix("metadata.")] = value
+        else:
+            set_model_value(candidate, path, value)
+    raw = candidate.to_dict()
+    if metadata_updates:
+        # Validate before the Spec factory can normalize non-JSON inputs.
+        raw["metadata"] = _MODULE_METADATA.validate_python(
+            candidate.metadata | metadata_updates
+        )
     return ModuleWriteback(
         target_name=key,
         description=description,
-        proposal=module_spec_from_raw(candidate.to_dict()),
+        proposal=module_spec_from_raw(raw),
     )
 
 
@@ -69,7 +85,7 @@ def _differing_fields(
         differences: list[str] = []
         for name in sorted(expected.keys() | actual.keys()):
             child_path = (*path, name)
-            if child_path in ignored:
+            if name == "metadata" or child_path in ignored:
                 continue
             if name not in expected or name not in actual:
                 differences.append(".".join(child_path))

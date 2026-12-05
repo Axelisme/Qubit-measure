@@ -34,6 +34,10 @@ Primary rotates the IQ plane and fits the projected histograms to estimate the g
 
 Primary preselection checks joint-fit quality. If it is unchecked, read the **Writeback** note. Post must also have a finite condition number ≤ 10 for preselection. A candidate left unchecked is still selectable. Inspect IQ separation and fit quality before accepting either proposal; if the clouds overlap, check preparation and readout before rerunning.
 
-Writeback replaces the Run's bound readout module classifier: Primary writes g/e centers, and Post adds radius and the 3×3 confusion matrix. Primary applied *after* Post clears the radius and matrix. Post can be accepted on its own; the recipe asks separately for each stage. Writeback requires the measured readout settings to match the captured library module apart from its classifier. Changing readout settings does not invalidate the stored classifier automatically; rerun GE and Post before using it for the new settings.
+Writeback replaces the Run's bound readout module. Primary writes g/e centers. Post also writes the radius and the 3×3 confusion matrix. Both write the same prepared-label assignment score to `metadata.fidelity`. The fitted width `ge_s` stays in the analysis result.
+
+Applying Primary after Post clears the radius and matrix but keeps the fidelity. You can accept Post on its own. The recipe asks separately for each stage.
+
+The measured readout settings must match the captured library module apart from its classifier and metadata. Changing readout settings does not invalidate the stored classifier automatically. Rerun GE and Post before using it with the new settings.
 
 For general operations, see [`zcu_lab/v2/operator-workflow.md`](../../operator-workflow.md).

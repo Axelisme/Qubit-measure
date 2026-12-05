@@ -1,0 +1,21 @@
+# Module 描述移入 metadata
+
+**讀者：** operator、lab-author、framework-dev、agent。辨識需要遷移的 Library，確認舊 Run 的 Load 行為。
+
+2026-12-05，Module 的人類描述改存 `metadata.desc`。實驗與 Program 不讀這個值。表單與 Library 條目編輯器的分工見 [ADR-0065](../adr/0065-cfg-editing.md#共用機制與領域-owner)。
+
+## Library
+
+`library.yaml` 的 `format_version` 仍為 `'2.0'`。舊條目若有頂層 `desc`，現行 Library reader 將它列入 invalid entries，其他合法條目照常讀取。當前格式把描述和其他 metadata 放在一起：
+
+```yaml
+metadata:
+  desc: Drive pulse
+  fidelity: 0.99
+```
+
+對要保留的舊 Library 先跑[離線預覽](../../migrations/README.md#module-描述--metadata)，再決定是否加 `--apply`。套用時先備份原始 bytes。有 `metadata.desc` 的條目報衝突，不覆寫。
+
+## Run 存檔
+
+新 Run 的 cfg 保存 module metadata。此變更不提升實驗的 `cfg_schema_version`。Load 用既有的忽略未知 cfg 欄位規則還原舊 Run；舊的 module `desc` 不會變成 `metadata.desc`。舊 Run 不需要重寫。

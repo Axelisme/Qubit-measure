@@ -65,9 +65,7 @@ class LogicalCfg(ConfigBase):
 
 
 def captured() -> FormEnv:
-    pulse = PulseSpec(
-        ch=1, nqz=1, freq=4100, gain=0.3, waveform="Q.waveforms.wave", desc="stored"
-    )
+    pulse = PulseSpec(ch=1, nqz=1, freq=4100, gain=0.3, waveform="Q.waveforms.wave")
     return FormEnv(
         library=LibrarySnapshot(
             ModuleLibraryDocument(

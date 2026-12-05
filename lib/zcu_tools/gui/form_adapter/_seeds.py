@@ -228,7 +228,7 @@ def disabled_model_defaults(model: type[BaseModel]) -> dict[str, JsonValue]:
 
 def unsupported_module_field(name: str, info: FieldInfo) -> bool:
     """Exclude optional annotations from editable input, not from persistent Specs."""
-    return not info.is_required() and name in {"desc", "metadata"}
+    return not info.is_required() and name == "metadata"
 
 
 def _persistent_defaults(model: type[BaseModel]) -> dict[str, JsonValue]:

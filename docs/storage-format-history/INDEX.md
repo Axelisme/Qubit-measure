@@ -4,6 +4,7 @@
 
 | 格式變更 | 辨識方式 | 舊資料處理 |
 | --- | --- | --- |
+| [Module 描述移入 metadata](module-descriptions.md) | Library 仍是 2.0；人類描述存 `metadata.desc` | Library 用離線工具預覽及轉換；舊 Run 照常 Load，不改檔 |
 | [Entry／point 文件檔名](document-file-names.md) | 兩層使用 `parameters.yaml`、`library.yaml`、`aliases.yaml` | 先用原 CLI 的 `--scope filenames` 備份改名，再按需升級內容；runtime 不讀舊名 |
 | [Fluxdep spectrums v2](fluxdep-spectrums-v2.md) | HDF5 根 attrs `format=zcu.fluxdep-spectrums`、`version=2` | `scripts/upgrade_spectrums.py` 預設預覽，`--apply` 先備份再換算 |
 | [Record component 信封](record-component.md) | JSONL 列含 `component` | 舊列照常讀取，不補寫 |
