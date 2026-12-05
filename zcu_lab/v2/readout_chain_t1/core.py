@@ -5,7 +5,6 @@ from typing import Annotated, ClassVar
 
 import numpy as np
 from matplotlib.artist import Artist
-from matplotlib.container import ErrorbarContainer
 from numpy.typing import NDArray
 from pydantic import Field
 from zcu_tools.analysis.readout_chain_correlation import readout_chain_correlation
@@ -24,6 +23,8 @@ from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.program.shot_processing import AdditiveShotReducer, ShotIQ
 from zcu_tools.program.v2 import PulseReadout, SweepCfg, TimelineBuilder
+
+from zcu_lab.v2.support import live_errorbar
 
 _SEGMENTS = 8
 _N90 = 90
@@ -163,26 +164,13 @@ class ReadoutChainT1Exp(Experiment[ReadoutChainT1Result, ReadoutChainT1Cfg]):
             xlabel="Wait τ (µs)",
             ylabel="Correlation of the reads around the wait, r(τ)",
         )
-        measured: ErrorbarContainer | None = None
+        viewer = live_errorbar(ax, connect=False, capsize=3, label="Measured")
+        ax.legend()
 
         @context.plots.on_plot_thread
         def update(data: NDArray[np.float64]) -> tuple[Artist, ...]:
-            nonlocal measured
             correlation = readout_chain_correlation(data[:, :_N90], _cycle_counts(data))
-            if measured is not None:
-                measured.remove()
-                ax.relim()
-            measured = ax.errorbar(
-                delays,
-                correlation.values,
-                yerr=_round_sem(data),
-                fmt="o",
-                color="C0",
-                capsize=3,
-                label="Measured",
-            )
-            ax.legend()
-            return (fig,)
+            return viewer.set(delays, correlation.values, _round_sem(data))
 
         fig.show()
 
