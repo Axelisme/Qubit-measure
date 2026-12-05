@@ -77,6 +77,33 @@ def test_whitening_matches_research_long_run_metric(sample: _Sample) -> None:
     assert float(np.sum(weighted**2)) == pytest.approx(sample.cost, rel=1e-8)
 
 
+@pytest.mark.parametrize("states", [2, 3])
+def test_whitening_keeps_serial_variance_for_nearly_isolated_states(
+    states: int,
+) -> None:
+    switch = 1e-22
+    f_switch = switch if states == 3 else 0.0
+    params = ReadoutChainParams(
+        g_iq=(-1.0, 0.0),
+        e_iq=(1.0, 0.0),
+        f_iq=(0.0, 1.0),
+        ge_sigma=0.5,
+        f_sigma=0.5,
+        during_readout=(0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+        after_readout=(switch, f_switch, switch, f_switch, f_switch, f_switch),
+        wait_rates=WaitRates(0.0, 0.0, 0.0, 0.0),
+    )
+    sweep = ReadoutChainSweep(np.zeros(1), np.zeros((1, 90)), np.ones(1, dtype=int))
+
+    weights = whiten_n90(sweep, params)[0]
+
+    # The first I sample has state-signal variance 2/states. Each cycle
+    # has 16 transitions, so lag-one correlation is (1 - states*switch)**16.
+    # Use the leading term of the two-sided geometric sum at this tiny rate.
+    variance = np.sum(np.linalg.inv(weights)[0] ** 2)
+    assert variance == pytest.approx(4 / (states**2 * 16 * switch), rel=1e-6)
+
+
 @pytest.mark.parametrize("offset_in_se", [0.0, 4.0])
 def test_lm_reaches_the_research_solution(sample: _Sample, offset_in_se: float) -> None:
     start = replace(

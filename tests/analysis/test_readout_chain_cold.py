@@ -9,13 +9,17 @@ from typing import TypedDict
 
 import numpy as np
 import pytest
+from numpy.typing import NDArray
 from threadpoolctl import threadpool_limits
+from zcu_tools.analysis import _readout_chain_stages as stages
+from zcu_tools.analysis import readout_chain_cold
 from zcu_tools.analysis.readout_chain_cold import (
     ColdReadoutChainFit,
     ReadoutChainStatus,
     fit_readout_chain_cold,
 )
 from zcu_tools.analysis.readout_chain_fit import ReadoutChainSweep
+from zcu_tools.analysis.readout_chain_model import ReadoutChainParams
 
 _DATA = Path(__file__).with_name("readout_chain_cold_data")
 
@@ -103,13 +107,80 @@ def _assert_matches_reference(
         )
 
 
+@pytest.mark.slow
+@pytest.mark.parametrize("sample", ["s137", "s165"])
+def test_cold_fit_completes_after_reweighting_near_disconnected_cycles(
+    sample: str,
+) -> None:
+    result = fit_readout_chain_cold(_sweep(sample))
+
+    assert result is not None
+    _assert_matches_reference(result, _reference(sample))
+
+
+@pytest.mark.parametrize("cpu_expires", [False, True])
+def test_deadline_counts_fit_cpu_not_wall_time(
+    monkeypatch: pytest.MonkeyPatch, *, cpu_expires: bool
+) -> None:
+    ticks = count()
+    # Replace the clocks to model a stalled wall interval without actually waiting.
+    monkeypatch.setattr(readout_chain_cold, "monotonic", lambda: 100.0 * next(ticks))
+    cpu = count()
+    monkeypatch.setattr(
+        readout_chain_cold,
+        "thread_time",
+        lambda: 100.0 * next(cpu) if cpu_expires else 0.0,
+        raising=False,
+    )
+
+    result = fit_readout_chain_cold(_sweep("s170"))
+
+    if cpu_expires:
+        assert result is None
+    else:
+        assert result is not None
+        assert result.status is ReadoutChainStatus.F_NOT_SIGNIFICANT
+        assert result.selected == "A"
+
+
+@pytest.mark.parametrize(
+    "after_first_solve", [True, False], ids=["first-a", "refined-a"]
+)
+def test_reweighting_failure_returns_available_a(
+    monkeypatch: pytest.MonkeyPatch, *, after_first_solve: bool
+) -> None:
+    # Public inputs cannot force the linear algebra to fail at one selected pass.
+    owner = stages if after_first_solve else readout_chain_cold
+    original = owner.whiten_n90
+    successful_weights = 0
+
+    def fail_reweighting(
+        sweep: ReadoutChainSweep, params: ReadoutChainParams
+    ) -> NDArray[np.float64]:
+        nonlocal successful_weights
+        if after_first_solve and successful_weights == 0:
+            successful_weights += 1
+            return original(sweep, params)
+        raise np.linalg.LinAlgError("Injected reweighting failure after A solved.")
+
+    monkeypatch.setattr(owner, "whiten_n90", fail_reweighting)
+
+    result = fit_readout_chain_cold(_sweep("s170"))
+
+    assert result is not None
+    assert result.status is ReadoutChainStatus.THREE_STATE_INCOMPLETE
+    assert result.selected == "A"
+    assert result.f_parameters is None
+    assert isfinite(result.estimates.t1_us)
+    assert isfinite(result.residual_j)
+
+
 def test_expiry_after_a_returns_two_state_fallback() -> None:
     ticks = count()
     # A finishes within this synthetic minute; the f search does not.
     result = fit_readout_chain_cold(_sweep("s118"), clock=lambda: 0.4 * next(ticks))
 
     assert result is not None
-    assert result.elapsed_s >= 60.0
     _assert_matches_reference(result, _reference("s118-deadline"))
 
 

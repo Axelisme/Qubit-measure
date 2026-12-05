@@ -4,7 +4,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from enum import StrEnum
 from math import isfinite, sqrt
-from time import monotonic
+from time import monotonic, thread_time
 from typing import Annotated, Literal
 
 import numpy as np
@@ -41,7 +41,8 @@ class ReadoutChainStatus(StrEnum):
 
     COMPLETED selects a converged three-state B fit. F_NOT_SIGNIFICANT
     selects a converged two-state A fit whose score did not support adding f.
-    THREE_STATE_INCOMPLETE selects A when B is unusable or the deadline expires.
+    THREE_STATE_INCOMPLETE selects A when B is unusable, a numerical failure
+    prevents completion, or the deadline expires.
     """
 
     COMPLETED = "completed"
@@ -91,14 +92,14 @@ class ColdReadoutChainFit:
     for any status. All f parameters are fixed to zero for A. f_parameters
     reports the fitted f parameters on COMPLETED only; it is None for the
     two-state statuses. estimates gives T1, thermal e and up/down rates for
-    all three statuses. standard_errors gives
-    Fisher errors, or NaN for an unidentifiable quantity or for thermal e
-    when up_rate is zero. Only at zero up_rate can thermal_e_upper95 carry
+    all three statuses. standard_errors gives Fisher errors, or NaN when
+    Fisher errors could not be computed, a quantity is unidentifiable, or
+    thermal e has a zero up_rate. Only at zero up_rate can thermal_e_upper95 carry
     a one-sided population upper limit; None means no such limit is reported.
     residual_j is the squared norm in the final fitting weights, dof is
     the number of moments minus the number of fitted parameters, and
     residual_warning is whether residual_j exceeds residual_line.
-    elapsed_s is wall time in seconds, measured by the caller's clock.
+    elapsed_s is the elapsed wall time in seconds, separate from the CPU budget.
     """
 
     status: ReadoutChainStatus
@@ -134,38 +135,55 @@ def fit_readout_chain_cold(
     sweep: ReadoutChainSweep,
     *,
     timeout_s: float = 60.0,
-    clock: Callable[[], float] = monotonic,
+    clock: Callable[[], float] | None = None,
 ) -> ColdReadoutChainFit | None:
     """Fit one N90 wait sweep without a supplied initial model.
 
     Pass finite means and positive cycle counts from at least two distinct
     waits, with positive IQ variance in the last row. Invalid input raises
-    ValueError. timeout_s is a nonnegative finite wall-time budget in seconds;
-    clock returns monotonic seconds. Check the deadline between numerical work
-    units. If it expires, return the two-state fallback if A finished, even
-    if a B attempt succeeded. None is an expected no-output result when no
-    usable A exists, for example if the deadline expires before A finishes.
+    ValueError. timeout_s is a nonnegative finite CPU budget in seconds.
+    clock returns CPU seconds for the fitting thread (the default), so waiting
+    for the scheduler and work on other threads do not count. Check the deadline
+    between numerical work units. On deadline or numerical failure, return
+    the latest usable A as THREE_STATE_INCOMPLETE, even if a B attempt
+    succeeded. If no usable A exists, return None.
     """
     validate_sweep_data(sweep.waits_us, sweep.n90_means, sweep.cycle_counts)
     if np.unique(sweep.waits_us).size < 2:
         raise ValueError("Cold start requires at least two distinct waiting times.")
     if not isfinite(timeout_s) or timeout_s < 0:
         raise ValueError("Cold-start timeout must be finite and nonnegative.")
-    started = clock()
+    # Count CPU on the fitting thread, not time lost to unrelated machine load.
+    cpu_clock = thread_time if clock is None else clock
+    cpu_started = cpu_clock()
+    wall_started = monotonic()
 
     def checkpoint() -> None:
-        if clock() - started >= timeout_s:
+        if cpu_clock() - cpu_started >= timeout_s:
             raise _DeadlineExceeded
 
     fallback = None
     try:
         seeds = initial_seeds(sweep, checkpoint)
-        a = refit(sweep, seeds.start, seeds.two_state, checkpoint, three_state=False)
-        if not a.usable():
-            return None
-        weights = whiten_n90(sweep, a.fit.parameters)
         choice = ("A", ReadoutChainStatus.THREE_STATE_INCOMPLETE)
-        fallback = _deliver(sweep, a.fit, seeds.two_state, weights, choice)
+
+        def keep_a(fit: ReadoutChainFit) -> None:
+            nonlocal fallback
+            fallback = _summarize(sweep, fit, seeds.two_state, choice)
+
+        a = refit(
+            sweep,
+            seeds.start,
+            seeds.two_state,
+            checkpoint,
+            three_state=False,
+            keep_first=keep_a,
+        )
+        if not a.usable():
+            raise AnalysisFailed("A refinement did not return a usable fit.")
+        fallback = _summarize(sweep, a.fit, seeds.two_state, choice)
+        weights = whiten_n90(sweep, a.fit.parameters)
+        fallback = _with_fisher_errors(sweep, fallback, seeds.two_state, weights)
         checkpoint()
         start_b = seeds.with_f_defaults(a.fit.parameters)
         centers = scan_f_centers(sweep, start_b, seeds, weights, checkpoint)
@@ -176,12 +194,17 @@ def fit_readout_chain_cold(
                 _fit_three_state(sweep, start_b, seeds.three_state, centers, checkpoint)
                 or fallback
             )
-    except (_DeadlineExceeded, AnalysisFailed, np.linalg.LinAlgError):
-        # Preserve A if the score or B cannot deliver a usable result in time.
+    except (
+        _DeadlineExceeded,
+        AnalysisFailed,
+        np.linalg.LinAlgError,
+        FloatingPointError,
+    ):
+        # Keep the latest usable A, even if its uncertainty calculation failed.
         result = fallback
-    elapsed = clock() - started
-    if elapsed >= timeout_s:
+    if cpu_clock() - cpu_started >= timeout_s:
         result = fallback
+    elapsed = monotonic() - wall_started
     return replace(result, elapsed_s=elapsed) if result is not None else None
 
 
@@ -198,27 +221,17 @@ def _fit_three_state(
     label, fit = b
     checkpoint()
     weights = whiten_n90(sweep, fit.parameters)
-    return _deliver(sweep, fit, bounds, weights, (label, ReadoutChainStatus.COMPLETED))
+    result = _summarize(sweep, fit, bounds, (label, ReadoutChainStatus.COMPLETED))
+    return _with_fisher_errors(sweep, result, bounds, weights)
 
 
-def _deliver(
+def _summarize(
     sweep: ReadoutChainSweep,
     fit: ReadoutChainFit,
     bounds: ReadoutChainBounds,
-    whitener: NDArray[np.float64],
     choice: tuple[_SelectedFit, ReadoutChainStatus],
 ) -> ColdReadoutChainFit:
     selected, status = choice
-    fisher = fisher_errors(sweep, fit.parameters, bounds, whitener=whitener)
-    errors = fisher.standard_errors
-    upper95 = None
-    if fit.estimates.up_rate == 0.0:
-        errors = replace(errors, thermal_e_population=np.nan)
-        information = fisher.up_rate_profile_information
-        if information is not None and information > 0.0:
-            ratio = _Z95 / (sqrt(information) * fit.estimates.down_rate)
-            if 0.0 < ratio < 1.0:
-                upper95 = ratio / (1.0 + ratio)
     free = parameter_vector(bounds.lower) < parameter_vector(bounds.upper)
     dof = sweep.n90_means.size - int(free.sum())
     line = dof + 3 * sqrt(2 * dof)
@@ -227,11 +240,30 @@ def _deliver(
         selected,
         fit.parameters,
         fit.estimates,
-        errors,
-        upper95,
+        RelaxationEstimates(np.nan, np.nan, np.nan, np.nan),
+        None,
         fit.cost,
         dof,
         line,
         fit.cost > line,
         0.0,
     )
+
+
+def _with_fisher_errors(
+    sweep: ReadoutChainSweep,
+    result: ColdReadoutChainFit,
+    bounds: ReadoutChainBounds,
+    whitener: NDArray[np.float64],
+) -> ColdReadoutChainFit:
+    fisher = fisher_errors(sweep, result.parameters, bounds, whitener=whitener)
+    errors = fisher.standard_errors
+    upper95 = None
+    if result.estimates.up_rate == 0.0:
+        errors = replace(errors, thermal_e_population=np.nan)
+        information = fisher.up_rate_profile_information
+        if information is not None and information > 0.0:
+            ratio = _Z95 / (sqrt(information) * result.estimates.down_rate)
+            if 0.0 < ratio < 1.0:
+                upper95 = ratio / (1.0 + ratio)
+    return replace(result, standard_errors=errors, thermal_e_upper95=upper95)

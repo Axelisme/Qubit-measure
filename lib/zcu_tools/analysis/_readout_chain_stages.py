@@ -61,8 +61,13 @@ def refit(
     checkpoint: Callable[[], None],
     *,
     three_state: bool,
+    keep_first: Callable[[ReadoutChainFit], None] | None = None,
 ) -> Refit:
-    """Run two fixed-weight LM passes, preceded by TRF for a three-state seed."""
+    """Run two fixed-weight LM passes, preceded by TRF for a three-state seed.
+
+    If supplied, keep_first receives the first usable fit before the next
+    checkpoint and reweighting, which can both prevent a second result.
+    """
     checkpoint()
     weights = whiten_n90(sweep, start)
     lower, upper = parameter_vector(box.lower), parameter_vector(box.upper)
@@ -77,6 +82,12 @@ def refit(
     if three_state:
         objective = replace(objective, template=_trf_start(objective, lower, upper))
     first = objective.fit(lower, upper)
+    if (
+        keep_first is not None
+        and isfinite(first.estimates.t1_us)
+        and isfinite(first.cost)
+    ):
+        keep_first(first)
     checkpoint()
     weights = whiten_n90(sweep, first.parameters)
     objective = replace(

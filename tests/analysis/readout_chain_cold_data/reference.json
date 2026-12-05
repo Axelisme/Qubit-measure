@@ -59,6 +59,30 @@
     "thermal_e_se": null,
     "thermal_e_upper95": 0.0050338604509416384
   },
+  "s137": {
+    "status": "completed",
+    "selected": "B1",
+    "residual_warning": false,
+    "residual_j": 2888.5892399918016,
+    "dof": 2766,
+    "t1_us": 149.38806504671265,
+    "t1_se_us": 2.02427000341147,
+    "thermal_e": 0.3563015621809402,
+    "thermal_e_se": 0.00598292222456953,
+    "thermal_e_upper95": null
+  },
+  "s165": {
+    "status": "completed",
+    "selected": "B1",
+    "residual_warning": false,
+    "residual_j": 2681.3901705767216,
+    "dof": 2766,
+    "t1_us": 93.06992004894903,
+    "t1_se_us": 0.6153446145306115,
+    "thermal_e": 0.2261772099754425,
+    "thermal_e_se": 0.001658345092389113,
+    "thermal_e_upper95": null
+  },
   "s118-deadline": {
     "status": "three_state_incomplete",
     "selected": "A",

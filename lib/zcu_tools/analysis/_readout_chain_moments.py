@@ -15,6 +15,9 @@ _BLOCKS = 8
 _RADIX = 9
 _PLACE = (_RADIX ** np.arange(4)).astype(np.intp)
 _N90 = len(N90_POLYNOMIALS)
+# I - P + 1π has eigenvalue 1 along the stationary mode. Below √eps,
+# O(eps) rounding in its entries can cost over half the digits of the slow gap.
+_SMALL_CYCLE_GAP = np.sqrt(np.finfo(np.float64).eps)
 
 
 @dataclass(frozen=True)
@@ -77,6 +80,25 @@ def _block_moments(
     return blocks
 
 
+def _jump_probabilities(transition: NumericArray) -> NumericArray:
+    """Copy the off-diagonal probabilities; row sums give escape probabilities."""
+    jumps = transition.copy()
+    states = np.arange(transition.shape[-1])
+    jumps[..., states, states] = 0.0
+    return jumps
+
+
+def _tree_weights(jumps: NumericArray) -> NumericArray:
+    """Three-state stationary weights from directed trees feeding each state."""
+    ge, gf = jumps[..., 0, 1], jumps[..., 0, 2]
+    eg, ef = jumps[..., 1, 0], jumps[..., 1, 2]
+    fg, fe = jumps[..., 2, 0], jumps[..., 2, 1]
+    return np.stack(
+        (eg * (fg + fe) + ef * fg, ge * (fg + fe) + gf * fe, gf * (eg + ef) + ge * ef),
+        axis=-1,
+    )
+
+
 def _stationary(transition: NumericArray) -> NumericArray:
     """Solve a batch of stationary rows, restricting to g/e where f is unreachable."""
     result = np.zeros((len(transition), 3), dtype=transition.dtype)
@@ -90,11 +112,30 @@ def _stationary(transition: NumericArray) -> NumericArray:
             )
         result[two_state, 0], result[two_state, 1] = eg / switch, ge / switch
     if not np.all(two_state):
-        system = (transition[~two_state] - np.eye(3)).swapaxes(-1, -2)
+        result[~two_state] = _stationary_three(transition[~two_state])
+    return result
+
+
+def _stationary_three(transition: NumericArray) -> NumericArray:
+    """Use directed trees when subtracting from the diagonal loses the slow mode."""
+    jumps = _jump_probabilities(transition)
+    # Scale before multiplying probabilities so uniformly tiny jumps do not underflow.
+    scale = np.max(np.abs(jumps), axis=(-2, -1))
+    jumps /= scale[:, None, None]
+    weights = _tree_weights(jumps)
+    total = weights.sum(axis=-1)
+    if np.any(total == 0.0):
+        raise np.linalg.LinAlgError("The cycle has no unique stationary distribution.")
+    # s/tr(L) estimates the magnitude of the slow mode when it is separated.
+    small = np.abs(total) * scale < _SMALL_CYCLE_GAP * np.abs(jumps.sum(axis=(-2, -1)))
+    stationary = np.empty_like(weights)
+    stationary[small] = weights[small] / total[small, None]
+    if not np.all(small):
+        system = (transition[~small] - np.eye(3)).swapaxes(-1, -2)
         system[:, -1] = 1.0
         rhs = np.broadcast_to(np.array([[0.0], [0.0], [1.0]]), (*system.shape[:-1], 1))
-        result[~two_state] = np.linalg.solve(system, rhs)[..., 0]
-    return result
+        stationary[~small] = np.linalg.solve(system, rhs)[..., 0]
+    return stationary
 
 
 def means(readout: NumericArray, waiting: NumericArray) -> NumericArray:
@@ -184,6 +225,34 @@ def _cycle_second_moment(
     return second
 
 
+def _serial_transfer(
+    cycle: NDArray[np.float64], stationary: NDArray[np.float64]
+) -> NDArray[np.float64]:
+    """Sum positive cycle lags on stationary support, excluding the stationary mode."""
+    size = len(stationary)
+    identity = np.eye(size)
+    if size == 2:
+        # I - P = switch * (I - 1π). Adding 1π before inversion can round
+        # away the slow mode, so read switch directly from the off-diagonals.
+        switch = cycle[0, 1] + cycle[1, 0]
+        if switch < _SMALL_CYCLE_GAP:
+            return (identity - stationary) / switch
+    elif size == 3:
+        jumps = _jump_probabilities(cycle)
+        scale = np.max(jumps)
+        jumps /= scale
+        exits = jumps.sum(axis=-1)
+        trace = exits.sum()
+        trees = _tree_weights(jumps).sum()
+        if trees * scale < _SMALL_CYCLE_GAP * trace:
+            laplacian = np.diag(exits) - jumps
+            # Cayley–Hamilton gives L⁻¹ = (tr(L)I - L)/s on the centered
+            # subspace. s is the sum of principal minors (rooted tree weights).
+            return (trace * (identity - stationary) - laplacian) / trees / scale
+    fundamental = np.linalg.solve(identity - cycle + stationary, identity)
+    return fundamental - stationary
+
+
 def _cycle_statistics(
     waits: NDArray[np.float64], blocks: NDArray[np.float64]
 ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
@@ -219,12 +288,8 @@ def _cycle_statistics(
     # Restrict to stationary support: an isolated f makes the unused
     # part of the system singular.
     active = stationary > 0.0
-    stationary_part = np.broadcast_to(stationary[active], (active.sum(), active.sum()))
-    identity = np.eye(active.sum())
-    fundamental = np.linalg.solve(
-        identity - cycle[np.ix_(active, active)] + stationary_part, identity
-    )
-    lag = at_end[:, active] @ (fundamental - stationary_part) @ conditional[:, active].T
+    serial = _serial_transfer(cycle[np.ix_(active, active)], stationary[active])
+    lag = at_end[:, active] @ serial @ conditional[:, active].T
     return within, lag + lag.T
 
 
