@@ -38,7 +38,7 @@
 | `check_registry_key_paths.py` | `tools/check_registry_key_paths.py` | 0 登錄成功（可有警告）；載入或登錄失敗時非零 | 現況計數、比較提示 |
 | `check_experiment_imports.py` | `lint-imports`，不經 Python 前綴 | 由 lint-imports 回報 0 通過、1 失敗 | import contracts |
 | `check_doc_readers.py` | `tools/check_doc_readers.py [--root <repo>]` | 0 宣告完整、1 有缺口 | 否 |
-| `doc_relations.py` | `tools/doc_relations.py <base>` 或 `tools/doc_relations.py --check` | diff 0；check 0 連結存在、1 有違規 | 否 |
+| `doc_relations.py` | `tools/doc_relations.py <base>` 或 `tools/doc_relations.py --check` | diff 0 成功、2 base 錯誤；check 0 連結存在、1 有違規 | 否 |
 | `check_pytest_collection.py` | `tools/check_pytest_collection.py` | 0 四組一致、1 收集失敗或不一致 | 否，另跑 |
 | `quality_report.py` | `tools/quality_report.py snapshot` 或 `tools/quality_report.py compare <before> <after>` | 0 報表完成、2 無法產生或比較 | 否 |
 | `entry_snapshot.py` | `tools/entry_snapshot.py capture --output DIR [--select NAME ...]` 或 `tools/entry_snapshot.py compare BEFORE AFTER`，見 [Entry 快照](#entry-快照) | capture：0 每個所選 adapter 都有記錄，1 工具或環境錯誤，2 用法錯誤；compare：0 表單相同，1 有差異，2 用法、讀取或格式錯誤 | 否，手動比較表單 |
@@ -1370,7 +1370,8 @@ uv run --directory <worktree> --no-sync -- python tools/doc_relations.py <base> 
 uv run --directory <worktree> --no-sync -- python tools/doc_relations.py --check
 ```
 
-`doc_relations.py <base>` 比較 commit `<base>` 與工作目錄，列出這次改動可能讓哪些 tracked 文件過時。
+`doc_relations.py <base>` 以 `<base>` 與 `HEAD` 的 merge-base 比較工作目錄，列出這次改動可能讓哪些 tracked 文件過時。
+這會排除 base 分支在分岔後新增的改動，並納入候選的未提交改動與未追蹤檔案。比較前的檔案內容也從 merge-base 讀取。
 輸出兩種行：
 
 - `related: <path>  (<reason>)`：由引用關係找到的文件。包含每個改動路徑上各層的 `README.md`、
@@ -1384,7 +1385,8 @@ uv run --directory <worktree> --no-sync -- python tools/doc_relations.py --check
   名稱以完整單詞比對，路徑以子字串比對。方法名稱不納入，因為會命中不相干的敘述。
 
 單一搜尋詞的命中超過 `--max-hits`（預設 40）時，只印一行 `too many:`，請換更精確的詞。
-討論快照與 `docs/adr/retired/` 是凍結文件，兩種行都不列。這個模式一律回傳 0。
+討論快照與 `docs/adr/retired/` 是凍結文件，兩種行都不列。比較完成回傳 0；無法解析 base 則回傳 2。
+如果 `<base>` 與 `HEAD` 沒有共同祖先，錯誤會列出 `<base>`。
 
 `doc_relations.py --check` 檢查所有 tracked Markdown：相對連結必須指到 tracked 檔案或含有 tracked 檔案的目錄，
 不得用 `.py#L<n>` 釘行號；`ADR-NNNN` 必須對應 `docs/adr/` 或 `docs/adr/retired/` 下的檔案。
@@ -1521,9 +1523,10 @@ uv run --directory <worktree> --no-sync -- python tools/gate.py --with-pyright  
 
 「這棵樹現在欠多少」和「這次改動有沒有加重」是兩個問題，所以給兩個答案。相對比較必須明填 base。
 在長命分支上，自動選用 `merge-base HEAD main` 可能掃入大量無關變更。
+`gate.py --base <ref>` 以該 ref 與 `HEAD` 的 merge-base 判定，不把移動中的 base 分支在分岔後新增的改動算給候選。
 
 ```text
---base <ref>     判定基準。省略則改報現況
+--base <ref>     以 ref 與 HEAD 的 merge-base 判定。省略則改報現況
 --no-fix         不改寫檔案，只判定。CI 或想先看再決定要不要格式化時用
 --with-pyright   現況模式加上 pyright
 ```
@@ -1781,9 +1784,12 @@ owner／branch 與 line role 識別位置，保留 comment 增刪與 formatter �
 其他 escape families 及 configuration 仍分別比較計數。
 
 ```bash
---base <ref>        比較基準，預設 git merge-base HEAD main
+--base <ref>        以 ref 與 HEAD 的 merge-base 比較，預設 ref 為 main
 --detector <name>   只跑一項，可重複；查看上升細節時用
 ```
+
+Ratchet 從 merge-base 取得改動路徑、改名對照與 base tree，不把移動中的 base 分支在分岔後新增的改動算給候選。
+候選端仍以工作目錄為準，納入未提交改動與未追蹤檔案。明填的 ref 若與 `HEAD` 沒有共同祖先，命令會列出該 ref 並回傳 2。
 
 兩側都用 candidate 的規則量測。base tree 透過 `git archive` 展開後拿到 candidate 的
 `pyproject.toml`，避免新啟用的規則只出現在 candidate。base 同時保留原設定於
