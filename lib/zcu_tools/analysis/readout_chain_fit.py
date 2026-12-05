@@ -5,17 +5,17 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.typing import NDArray
 
-from ._readout_chain_lm import solve_lm
 from ._readout_chain_moments import long_run_covariances
+from ._readout_chain_objective import ReadoutChainFit as ReadoutChainFit
+from ._readout_chain_objective import RelaxationEstimates as RelaxationEstimates
+from ._readout_chain_objective import SweepObjective, validate_sweep_data
 from ._readout_chain_parameters import (
-    model_means,
     parameter_vector,
     physical_parameters,
     validate_parameters,
-    validate_waits,
     wait_transfers,
 )
-from .readout_chain_model import ReadoutChainParams, t1_from_wait_rates
+from .readout_chain_model import ReadoutChainParams
 from .readout_chain_stats import N90_POLYNOMIALS
 
 
@@ -44,39 +44,6 @@ class ReadoutChainBounds:
 
     lower: ReadoutChainParams
     upper: ReadoutChainParams
-
-
-@dataclass(frozen=True)
-class RelaxationEstimates:
-    """T1 in μs, thermal e population in [0, 0.5], and rates in μs⁻¹.
-
-    For positive temperatures, up_rate is min(Γ_ge, Γ_eg) and down_rate
-    is max(Γ_ge, Γ_eg). thermal_e_population is up_rate divided by their sum.
-    With no g/e relaxation T1 is infinite and the population is NaN. When
-    this type carries standard errors, fields are nonnegative or NaN, with
-    the same units as the corresponding estimates.
-    """
-
-    t1_us: float
-    thermal_e_population: float
-    up_rate: float
-    down_rate: float
-
-
-@dataclass(frozen=True)
-class ReadoutChainFit:
-    """One weighted LM result, retaining the model's input g/e labels.
-
-    parameters is the best accepted point; estimates gives its physical
-    relaxation quantities. cost is the squared whitened residual norm.
-    newton_decrement is the squared undamped decrement on the active face;
-    values under 0.01 indicate convergence.
-    """
-
-    parameters: ReadoutChainParams
-    estimates: RelaxationEstimates
-    cost: float
-    newton_decrement: float
 
 
 @dataclass(frozen=True)
@@ -116,8 +83,12 @@ def fisher_errors(
     """
     vector, lower, upper = _fit_inputs(sweep, parameters, bounds)
     free = lower < upper
-    objective = _SweepObjective(
-        sweep, _use_whitener(sweep, vector, whitener), vector, free
+    objective = SweepObjective(
+        sweep.waits_us,
+        sweep.n90_means,
+        _use_whitener(sweep, vector, whitener),
+        vector,
+        free,
     )
     jac = objective.jacobian(vector[free])
     grads, up_idx = _relaxation_gradients(vector)
@@ -188,20 +159,20 @@ def fit_readout_chain(
     """
     vector, lower, upper = _fit_inputs(sweep, start, bounds)
     free = lower < upper
-    objective = _SweepObjective(
-        sweep, _use_whitener(sweep, vector, whitener), vector, free
+    objective = SweepObjective(
+        sweep.waits_us,
+        sweep.n90_means,
+        _use_whitener(sweep, vector, whitener),
+        vector,
+        free,
     )
-    lm = solve_lm(
-        objective.residual, objective.jacobian, vector[free], lower[free], upper[free]
-    )
-    parameters = physical_parameters(objective.full_vector(lm.point))
-    return ReadoutChainFit(parameters, _estimates(parameters), lm.cost, lm.decrement)
+    return objective.fit(lower, upper)
 
 
 def _fit_inputs(
     sweep: ReadoutChainSweep, start: ReadoutChainParams, bounds: ReadoutChainBounds
 ) -> tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.float64]]:
-    _validate_sweep(sweep)
+    validate_sweep_data(sweep.waits_us, sweep.n90_means, sweep.cycle_counts)
     vector = parameter_vector(start)
     validate_parameters(vector)
     lower, upper = parameter_vector(bounds.lower), parameter_vector(bounds.upper)
@@ -226,51 +197,6 @@ def _use_whitener(
     return whitener
 
 
-def _estimates(parameters: ReadoutChainParams) -> RelaxationEstimates:
-    rates = parameters.wait_rates
-    up, down = sorted((rates.ge, rates.eg))
-    total = up + down
-    return RelaxationEstimates(
-        t1_us=t1_from_wait_rates(rates),
-        thermal_e_population=up / total if total > 0.0 else np.nan,
-        up_rate=up,
-        down_rate=down,
-    )
-
-
-@dataclass(frozen=True)
-class _SweepObjective:
-    """Weighted model at movable parameters, preserving fixed values."""
-
-    sweep: ReadoutChainSweep
-    whitener: NDArray[np.float64]
-    template: NDArray[np.float64]
-    free: NDArray[np.bool_]
-
-    def full_vector(self, u: NDArray[np.float64]) -> NDArray[np.float64]:
-        vector = self.template.copy()
-        vector[self.free] = u
-        return vector
-
-    def residual(self, u: NDArray[np.float64]) -> NDArray[np.float64]:
-        vector = self.full_vector(u)
-        validate_parameters(vector)
-        model = model_means(self.sweep.waits_us, vector).real
-        diff = self.sweep.n90_means - model
-        return np.asarray(self.whitener @ diff[..., None], dtype=np.float64).ravel()
-
-    def jacobian(self, u: NDArray[np.float64]) -> NDArray[np.float64]:
-        vector = self.full_vector(u).astype(np.complex128)
-        h = 1e-30
-        columns = np.flatnonzero(self.free)
-        jac = np.empty((*self.sweep.n90_means.shape, len(columns)))
-        for col, idx in enumerate(columns):
-            vector[idx] += 1j * h
-            jac[..., col] = -model_means(self.sweep.waits_us, vector).imag / h
-            vector[idx] -= 1j * h
-        return (self.whitener @ jac).reshape(self.sweep.n90_means.size, len(columns))
-
-
 def whiten_n90(
     sweep: ReadoutChainSweep, parameters: ReadoutChainParams
 ) -> NDArray[np.float64]:
@@ -283,26 +209,10 @@ def whiten_n90(
     Invalid inputs raise ValueError; a singular stationary system raises
     LinAlgError.
     """
-    _validate_sweep(sweep)
+    validate_sweep_data(sweep.waits_us, sweep.n90_means, sweep.cycle_counts)
     vector = parameter_vector(parameters)
     validate_parameters(vector)
     return _whitener(sweep, vector)
-
-
-def _validate_sweep(sweep: ReadoutChainSweep) -> None:
-    validate_waits(sweep.waits_us)
-    if (
-        sweep.n90_means.shape != (sweep.waits_us.size, len(N90_POLYNOMIALS))
-        or not np.isfinite(sweep.n90_means).all()
-    ):
-        raise ValueError("Expected one finite N90 mean vector per wait.")
-    counts = sweep.cycle_counts
-    if (
-        counts.shape != sweep.waits_us.shape
-        or not np.issubdtype(counts.dtype, np.integer)
-        or np.any(counts <= 0)
-    ):
-        raise ValueError("Expected one positive integer cycle count per wait.")
 
 
 def _whitener(

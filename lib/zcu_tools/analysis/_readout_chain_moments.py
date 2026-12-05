@@ -78,40 +78,39 @@ def _block_moments(
 
 
 def _stationary(transition: NumericArray) -> NumericArray:
-    """Solve the stationary row distribution, using g/e if f cannot be reached."""
-    if np.all(transition[:2, 2] == 0):
-        switch = transition[0, 1] + transition[1, 0]
-        if switch == 0:
+    """Solve a batch of stationary rows, restricting to g/e where f is unreachable."""
+    result = np.zeros((len(transition), 3), dtype=transition.dtype)
+    two_state = np.all(transition[:, :2, 2] == 0, axis=1)
+    if np.any(two_state):
+        ge, eg = transition[two_state, 0, 1], transition[two_state, 1, 0]
+        switch = ge + eg
+        if np.any(switch == 0):
             raise np.linalg.LinAlgError(
                 "The cycle has no unique stationary g/e distribution."
             )
-        return np.array([transition[1, 0] / switch, transition[0, 1] / switch, 0.0])
-    system = (transition - np.eye(3)).T
-    system[-1] = 1.0
-    return np.asarray(
-        np.linalg.solve(system, np.array([0.0, 0.0, 1.0], dtype=system.dtype)),
-        dtype=transition.dtype,
-    )
-
-
-def _mean_at_wait(waits: NumericArray, blocks: NumericArray) -> NumericArray:
-    """Propagate stationary probabilities and accumulate local monomial means."""
-    cycle = np.linalg.matrix_power(waits @ blocks[0], _BLOCKS)
-    entry = _stationary(cycle) @ waits
-    between_entries = blocks[0] @ waits
-    result = np.zeros(_N90, dtype=blocks.dtype)
-    for terms in _TERMS:
-        left = entry @ blocks[terms.left]
-        right = blocks[terms.right].sum(axis=-1) @ waits.T
-        result += terms.coefficients @ np.einsum("mi,mi->m", left, right)
-        entry = entry @ between_entries
+        result[two_state, 0], result[two_state, 1] = eg / switch, ge / switch
+    if not np.all(two_state):
+        system = (transition[~two_state] - np.eye(3)).swapaxes(-1, -2)
+        system[:, -1] = 1.0
+        rhs = np.broadcast_to(np.array([[0.0], [0.0], [1.0]]), (*system.shape[:-1], 1))
+        result[~two_state] = np.linalg.solve(system, rhs)[..., 0]
     return result
 
 
 def means(readout: NumericArray, waiting: NumericArray) -> NumericArray:
     """Model means for wait transfer matrices of shape (points, 3, 3)."""
     blocks = _block_moments(readout, 4, _MEAN_CODES)
-    return np.stack([_mean_at_wait(wait, blocks) for wait in waiting])
+    cycle = np.linalg.matrix_power(waiting @ blocks[0], _BLOCKS)
+    entry = _stationary(cycle)[:, None, :] @ waiting
+    between_entries = blocks[0] @ waiting
+    result = np.zeros((len(waiting), _N90), dtype=blocks.dtype)
+    for terms in _TERMS:
+        left = (entry[:, None] @ blocks[terms.left]).squeeze(-2)
+        right = blocks[terms.right].sum(axis=-1) @ waiting.swapaxes(-1, -2)
+        products = np.einsum("pmi,pmi->pm", left, right)
+        result += (terms.coefficients @ products.T).T
+        entry = entry @ between_entries
+    return result
 
 
 def _product_codes() -> NDArray[np.intp]:
@@ -194,7 +193,7 @@ def _cycle_statistics(
         [np.linalg.matrix_power(transition, k) for k in range(_BLOCKS + 1)]
     )
     cycle = powers[-1]
-    stationary = _stationary(cycle).real
+    stationary = _stationary(cycle[None])[0].real
     entries = stationary @ powers[:-1] @ waits
 
     markers: list[NDArray[np.float64]] = []

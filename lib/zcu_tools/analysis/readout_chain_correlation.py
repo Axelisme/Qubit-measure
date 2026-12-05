@@ -5,6 +5,8 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.typing import NDArray
 
+from ._readout_chain_iq import across_wait_projection, pair_iq_moments
+
 
 @dataclass(frozen=True)
 class ReadoutChainCorrelation:
@@ -49,27 +51,12 @@ def readout_chain_correlation(
     if not np.isfinite(means).all():
         raise ValueError("Measured N90 sums must be finite")
 
-    # The N90 RR basis uses M = (first + second)/2 and D = second - first.
-    # Reconstruct the symmetrized pair moments in the research observable.
-    mean, difference = means[:, 5:7], means[:, 7:9]
-    mean_outer = mean[:, :, None] * mean[:, None, :]
-    difference_outer = difference[:, :, None] * difference[:, None, :]
-    cross_center = mean_outer - difference_outer / 4
-    rr_mean_sq = _symmetric_iq(means, (9, 10, 13))
-    rr_diff_sq = _symmetric_iq(means, (16, 17, 18))
-    single_read_sq = rr_mean_sq + rr_diff_sq / 4
-    variance = single_read_sq - mean_outer - difference_outer / 4
-    within_wait = rr_mean_sq - rr_diff_sq / 4 - cross_center
-
-    # The RDR basis averages (previous second + next first)/2 over waits.
-    rdr_mean_sq = _symmetric_iq(means, (21, 22, 25))
-    across_wait = 2 * rdr_mean_sq - single_read_sq - cross_center
-    axis = np.linalg.eigh(within_wait[-1]).eigenvectors[:, -1]
-    cov_along_axis = axis @ across_wait @ axis
-    var_along_axis = axis @ variance @ axis
+    moments = pair_iq_moments(means)
+    axis, cov_along_axis = across_wait_projection(moments)
+    var_along_axis = axis @ moments.variance @ axis
     # Centering subtracts moments at the scale of raw IQ power. Do not turn
     # cancellation roundoff into a finite ratio for a constant IQ trace.
-    raw_power = np.trace(single_read_sq, axis1=-2, axis2=-1)
+    raw_power = np.trace(moments.raw_variance, axis1=-2, axis2=-1)
     roundoff = np.finfo(np.float64).eps * (cycle_counts[measured] + 32.0)
     covariance[measured] = cov_along_axis
     values[measured] = np.divide(
@@ -79,10 +66,3 @@ def readout_chain_correlation(
         where=var_along_axis > roundoff * raw_power,
     )
     return ReadoutChainCorrelation(axis, covariance, values)
-
-
-def _symmetric_iq(
-    means: NDArray[np.float64], indices: tuple[int, int, int]
-) -> NDArray[np.float64]:
-    ii, iq, qq = means[:, indices].T
-    return np.stack((np.stack((ii, iq), axis=-1), np.stack((iq, qq), axis=-1)), axis=-2)

@@ -1,6 +1,6 @@
 # `zcu_tools.analysis` 模塊重點文檔
 
-**Last updated:** 2026-12-05，N90 讀出鏈統計、跨等待相關、模型與擬合
+**Last updated:** 2026-12-05，N90 讀出鏈冷起點擬合
 
 **讀者：** framework-dev。分析核心、純數值工具與前端 adapter 的分工速查。
 
@@ -122,6 +122,10 @@ centers／radius／confusion matrix 有限時才提出校準。
 等待只允許 g/e 互轉和 f 向外衰減。T1 取 g/e 本徵模態，不取 f 尾巴或振幅最大的衰減。
 [擬合](readout_chain_fit.py)接受 N90 平均、cycle 數、等待時間、起點及界限。每次呼叫只跑一組固定權重的 LM。
 權重包含跨 cycle 相關；Fisher 標準誤由呼叫端在選出解後另外計算。冷起點與候選選擇不在這個求解器內。
+[`fit_readout_chain_cold`](readout_chain_cold.py) 只用等待掃描的 N90 平均、cycle 數和等待時間，
+建立起點與界限，再從兩態與三態結果選解。輸出 T1、熱 e 布居、上躍率、下躍率與 Fisher 標準誤。
+上躍率為零時，熱 e 改報單側 95% 上限，不輸出對稱標準誤。殘差警示獨立於擬合狀態。
+達到 60 秒期限時，有兩態結果就回傳，否則回傳 `None`。
 
 ## Readout QND 指標
 
