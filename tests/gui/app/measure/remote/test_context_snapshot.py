@@ -590,6 +590,7 @@ def browse_context(application: PointApplication) -> PointApplication:
             "scalar": 7.5,
             "unset": None,
             "list": [1, 2, {"fit.r2": {"0": 0.99}}],
+            "fit.r2": {"0": 0.98},
             "matrix": [[1, 2], [3, 4]],
             "empty": [],
         },
@@ -708,6 +709,7 @@ def test_snapshot_summary_keeps_scalars_and_complete_aliases(
         "scalar": 7.5,
         "unset": None,
         "list": "3 items",
+        "fit.r2": {"0": 0.98},
         "matrix": "2 × 2 matrix",
         "empty": "0 items",
     }
@@ -722,6 +724,7 @@ def test_snapshot_summary_keeps_scalars_and_complete_aliases(
                 "scalar": 7.5,
                 "unset": None,
                 "list": [1, 2, {"fit.r2": {"0": 0.99}}],
+                "fit.r2": {"0": 0.98},
                 "matrix": [[1, 2], [3, 4]],
                 "empty": [],
             },

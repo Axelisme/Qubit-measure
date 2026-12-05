@@ -320,6 +320,13 @@ Wire version 145 includes [named dialog commands](#named-dialogs), named reads
 from committed analysis operations, and edits to captured writeback selections.
 It advances `GUI_VERSION` to 178. Wire version 146 removes `is_mock` from
 [SoC replies](#soc-replies) and advances `GUI_VERSION` to 179.
+Wire version 147 adds read-only [template rendering](#library-creation) and
+removes the four agent RPCs that wrote persistent documents. Edit those
+documents as files, then call `context.reload`; its revision contract stays
+the same. [Snapshot](#context-snapshot) requests and replies use array paths.
+Recipe overrides use array paths in inputs and failure reports.
+Both use literal strings for keys and integers for list indices.
+This advances `GUI_VERSION` to 180.
 MCP imports `WIRE_VERSION` from
 [`wire_version.py`](wire_version.py) and rejects a GUI with a different wire version.
 

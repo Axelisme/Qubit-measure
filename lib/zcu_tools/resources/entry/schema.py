@@ -450,18 +450,23 @@ class ParameterContent(RootModel[YamlValue]):
             name: self.projection((name,))
             for name in ("format", "format_version", "schema_version")
         }
-        result["general"] = self._summary_model(ParameterGeneral, "general", describe)
+        result["general"] = self._summary_model(
+            ParameterGeneral, ("general",), describe
+        )
         result["components"] = {
-            name: self._summary_model(self._root_field(name)[1], name, describe)
+            name: self._summary_model(self._root_field(name)[1], (name,), describe)
             for name in self.component_names()
         }
         result["metadata"] = self._summary_opaque(self.metadata, describe)
         return result
 
     def _summary_model(
-        self, model: type[BaseModel], path: str, describe: Callable[[object], object]
+        self,
+        model: type[BaseModel],
+        path: tuple[str, ...],
+        describe: Callable[[object], object],
     ) -> dict[str, object]:
-        node = self.node(path)
+        node, _ = self._field(path)
         if not isinstance(node, dict):
             raise ValueError(f"{path}: expected a model mapping")
         fields = [
@@ -471,18 +476,18 @@ class ParameterContent(RootModel[YamlValue]):
         if model.model_config.get("extra") == "allow":
             fields.extend(extras)
         return {
-            name: self._summary_field(f"{path}.{name}", model, name, describe)
+            name: self._summary_field((*path, name), model, name, describe)
             for name in fields
         }
 
     def _summary_field(
         self,
-        path: str,
+        path: tuple[str, ...],
         parent: type[BaseModel],
         name: str,
         describe: Callable[[object], object],
     ) -> object:
-        node = self.node(path)
+        node, schema = self._field(path)
         field = parent.model_fields.get(name)
         annotation = None if field is None else field.annotation
         nested = next(
@@ -496,26 +501,26 @@ class ParameterContent(RootModel[YamlValue]):
         if nested is not None and isinstance(node, dict):
             return self._summary_model(nested, path, describe)
         if isinstance(node, list):
-            return describe(sequence_shape(node, self._field(path)[1]))
+            return describe(sequence_shape(node, schema))
         if isinstance(node, dict):
-            mapping_shape(node, self._field(path)[1])
+            mapping_shape(node, schema)
             return self._summary_mapping(path, node, describe)
-        return self.value(path)
+        return self._field_value(path)
 
     def _summary_mapping(
         self,
-        path: str,
+        path: tuple[str, ...],
         node: dict[str, YamlValue],
         describe: Callable[[object], object],
     ) -> object:
         if "__complex__" in node:
-            return self.value(path)
+            return self._field_value(path)
         return {
-            key: self._summary_mapping(f"{path}.{key}", value, describe)
+            key: self._summary_mapping((*path, key), value, describe)
             if isinstance(value, dict)
             else describe(value)
             if isinstance(value, list)
-            else self.value(f"{path}.{key}")
+            else self._field_value((*path, key))
             for key, value in node.items()
         }
 
