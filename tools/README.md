@@ -1,6 +1,6 @@
 # tools/
 
-**Last updated:** 2026-11-26（Registry key 路徑診斷）
+**Last updated:** 2026-12-05（Entry 快照）
 
 **讀者：** framework-dev。查閱 repo 開發工具的 CLI、輸出與比較機制。
 
@@ -178,16 +178,17 @@ uv run --directory "$candidate" --no-sync -- \
 
 工具透過 [lab assembly](../docs/adr/0072-module-boundaries.md#使用者空間的依賴原則) 註冊 adapter，並和[實驗 Run 牆鐘](#實驗-run-牆鐘)共用 fixture project、工作點和 FTF 環境。它以無視窗 Controller 逐一開新分頁，不套用計時場景的覆寫，也不執行 Run 或連接硬體。
 
-`summary.json` 記錄 commit、擷取前的 dirty flag 及 adapter key 對應的檔名。每個 adapter 的 JSON 記錄表單欄位及順序、preview 值及錯誤，以及 `result()` 的 JSON-mode cfg 或 FormErrors。開表失敗會記錄例外類別與訊息，仍算完成該 adapter。不要使用沒有 `summary.json` 的未完成輸出。
-預設開表的資料記錄完畢後，工具用表單的 Convert to inline 逐一展開 library reference，也遞迴展開子欄位的 reference。展開的子樹或轉換錯誤分開記錄在 `inline`，不改寫預設開表的資料。
+`summary.json` 記錄 commit、擷取前的 dirty flag 及 adapter key 對應的檔名。每個 adapter 的 JSON 記錄表單欄位、順序、preview 值和錯誤，以及 `result()` 的 JSON-mode cfg 或 FormErrors。開表、describe、preview 或 result 若拋出例外，工具記錄失敗階段、例外類別與訊息，再擷取下一個 adapter。
+預設表單的資料記錄完畢後，工具用表單的 Convert to inline 逐一展開 library reference，包括子欄位的 reference。展開的子樹及轉換或讀取子樹的錯誤記在 `inline`，不改寫預設表單的資料。
 
-Compare 只比表單記錄，不比 commit 或 dirty flag。輸出逐 adapter 列出增刪、欄位與屬性、preview 值和錯誤、cfg 葉值，以及開表或轉換錯誤的差異。例如：
+Compare 只比表單記錄，不比 commit 或 dirty flag。輸出逐 adapter 列出增刪、欄位屬性與位置、preview 值和錯誤、cfg 葉值及各階段的例外。`[inline]` 表示差異來自轉為 inline 後才看得到的子樹：
 
 ```text
-two_qubit/chevron gate.module.pulse_qubit1.freq hidden: true -> false
+two_qubit/chevron [inline] gate.module.pulse_qubit1.freq hidden: true -> false
 ```
 
-Exit 1 表示找到差異，不表示 regression。依[實驗定義驗收](../tests/README.md#實驗定義)逐條標記預期或非預期。
+Capture 擷取完所有選定 adapter 時回傳 0，工具或環境失敗回傳 1，用法錯誤回傳 2。不要使用沒有 `summary.json` 的未完成輸出。
+Compare 無差異時回傳 0，有差異時回傳 1，用法、讀取或格式錯誤時回傳 2。找到差異不代表 regression。依[實驗定義驗收](../tests/README.md#實驗定義)逐條標記預期或非預期。
 
 在 `26206a37a` 上，使用 `ftf-demo` 的 `initial` fixture 工作點，以 `QT_QPA_PLATFORM=offscreen` 單輪擷取整個 lab registry（不加 `--select`）：實測耗時 44.3 s。116 個 adapter 中，110 個開表成功（其中 34 個回傳 FormErrors），6 個因 fixture 未定義 `$jpa` 而無法開表。
 

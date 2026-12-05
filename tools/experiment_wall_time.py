@@ -32,9 +32,7 @@ if TYPE_CHECKING:
     from zcu_tools.simulators.ftf.config import FTFSettings
 
 from tools._entry_fixture import (
-    DATA_DIR as _DATA_DIR,
-)
-from tools._entry_fixture import (
+    WALL_TIME_DATA_DIR,
     SimulationOptions,
     headless_application,
     open_controller,
@@ -677,7 +675,7 @@ def _recover_report(output: Path) -> int:
 def main(
     argv: Sequence[str] | None = None,
     *,
-    data_dir: Path = _DATA_DIR,
+    data_dir: Path = WALL_TIME_DATA_DIR,
     discover: Callable[[], Inventory] | None = None,
     registry_factory: Callable[[], Registry] = register_lab,
     read_commit: Callable[[], str] = _current_commit,
@@ -890,7 +888,7 @@ def _cli() -> int:
         sig: signal.signal(sig, stop.request) for sig in (signal.SIGINT, signal.SIGTERM)
     }
     try:
-        code = _main(None, _DATA_DIR, _discover, _current_commit, stop, owner)
+        code = _main(None, WALL_TIME_DATA_DIR, _discover, _current_commit, stop, owner)
     except Exception:
         if owner.retained:
             traceback.print_exc()

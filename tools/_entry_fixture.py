@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 
 import yaml
 
-from tools._experiment_wall_time_inputs import Sources
+from tools._experiment_wall_time_inputs import FixturePoint, Sources
 
 if TYPE_CHECKING:
     from qtpy.QtCore import QCoreApplication
@@ -19,12 +19,16 @@ if TYPE_CHECKING:
     from zcu_tools.gui.app.measure.controller import Controller
     from zcu_tools.simulators.ftf.config import FTFSettings
 
-DATA_DIR = Path(__file__).resolve().parent / "data" / "experiment_wall_time"
+WALL_TIME_DATA_DIR = Path(__file__).resolve().parent / "data" / "experiment_wall_time"
 
 
 @dataclass(frozen=True)
 class SimulationOptions:
-    """FTF setup. workers is the worker count; configure optionally enables telemetry."""
+    """Set the FTF worker count and optionally transform its loaded settings.
+
+    configure takes the settings read from the fixture and returns the settings
+    to use for this environment. None keeps the loaded settings unchanged.
+    """
 
     workers: int = 1
     configure: Callable[[FTFSettings], FTFSettings] | None = None
@@ -115,6 +119,14 @@ def open_controller(
     cleanup.callback(_finish_controller, ctrl, cleanup, retained)
     ctrl.session_services.soc_connection.install_soc(env.soc, env.soccfg)
     return ctrl
+
+
+def read_fixture_point(sources: Sources) -> FixturePoint:
+    """Read the entry and point from the fixture metadata, ignoring wall-time scenes.
+
+    I/O and invalid or missing fixture labels raise without opening an entry.
+    """
+    return FixturePoint.model_validate_json(sources.manifest.read_bytes())
 
 
 def use_fixture_point(ctrl: Controller, entry: str, point: str) -> None:

@@ -20,10 +20,12 @@ from zcu_tools.cfg_model import (
 from zcu_tools.experiment import AxesSpec, ZSpec
 from zcu_tools.gui.app.measure import Registry
 from zcu_tools.gui.app.measure.adapter import Adapter
+from zcu_tools.gui.app.measure.services.tab_form import TabFormResource
 from zcu_tools.gui.form_adapter import Form, FormContext
 from zcu_tools.program.v2.modules import PulseCfg
 from zcu_tools.resources.entry import ResultEntry
 
+from tools._entry_fixture import WALL_TIME_DATA_DIR
 from tools.entry_snapshot import main
 
 _ADAPTER = "synthetic/tone"
@@ -113,29 +115,10 @@ def snapshot_data(tmp_path: Path) -> Path:
                 waveform="Q.waveforms.tone",
             ),
         )
-    ftf_data = (
-        Path(__file__).resolve().parents[2] / "tools" / "data" / "experiment_wall_time"
-    )
     for name in ("ftf-settings.yaml", "board-profile.yaml"):
-        copyfile(ftf_data / name, directory / name)
+        copyfile(WALL_TIME_DATA_DIR / name, directory / name)
     (directory / "case-inputs.json").write_text(
-        json.dumps(
-            {
-                "entry": "example",
-                "point": "working",
-                "scenes": [
-                    {
-                        "scene_id": _ADAPTER,
-                        "adapter": _ADAPTER,
-                        "metric": {"kind": "shots"},
-                        "overrides": [
-                            {"path": ["pulse", "module", "freq"], "value": 9999.0}
-                        ],
-                    }
-                ],
-            }
-        ),
-        encoding="utf-8",
+        json.dumps({"entry": "example", "point": "working"}), encoding="utf-8"
     )
     return directory
 
@@ -210,6 +193,59 @@ def test_capture_isolates_an_adapter_that_fails_to_open(
 
 
 @pytest.mark.usefixtures("qapp")
+@pytest.mark.parametrize("stage", ["describe", "preview", "result", "inline"])
+def test_capture_isolates_an_adapter_that_raises_after_open(
+    tmp_path: Path,
+    snapshot_data: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    stage: str,
+) -> None:
+    operation = "describe" if stage == "inline" else stage
+    observe = getattr(TabFormResource, operation)
+    message = "synthetic Form observation failed"
+
+    def fail_selected(form: TabFormResource, *args: object) -> object:
+        if form.input.data["reps"] == 17 and (
+            stage != "inline" or args == (("pulse",),)
+        ):
+            raise LookupError(message)
+        return observe(form, *args)
+
+    def factory() -> Registry:
+        registry = _registry(
+            lambda _: Form(_ToneCfg, {"pulse": Slot("Q.pulses.tone"), "reps": 17}),
+            "synthetic/broken",
+        )
+        registry.register(_ADAPTER, _registry(lambda _: _tone()).create(_ADAPTER))
+        return registry
+
+    output = tmp_path / "snapshot"
+    with monkeypatch.context() as patch:
+        patch.setattr(TabFormResource, operation, fail_selected)
+        _capture(output, snapshot_data, factory)
+    summary = json.loads((output / "summary.json").read_text(encoding="utf-8"))
+    assert set(summary["adapters"]) == {"synthetic/broken", _ADAPTER}
+    failed = json.loads(
+        (output / summary["adapters"]["synthetic/broken"]).read_text(encoding="utf-8")
+    )
+    error = {"type": "LookupError", "message": message}
+    if stage == "inline":
+        assert failed["inline"]["pulse"]["inline_error"] == error
+        assert failed["result"]["cfg"]["pulse"]["freq"] == 234.0
+        expected = f'synthetic/broken [inline] pulse inline error: LookupError: "{message}" -> expanded'
+    else:
+        assert failed["form_error"] == {"stage": stage, **error}
+        expected = f'synthetic/broken <root> form error: {stage}: LookupError: "{message}" -> opened'
+    assert (output / summary["adapters"][_ADAPTER]).is_file()
+
+    fixed = tmp_path / "fixed"
+    _capture(fixed, snapshot_data, factory)
+    assert main(["compare", str(output), str(fixed)]) == 1
+    assert expected in capsys.readouterr().out.splitlines()
+
+
+@pytest.mark.usefixtures("qapp")
 def test_compare_reports_only_the_changed_hidden_attribute(
     tmp_path: Path, snapshot_data: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -258,7 +294,7 @@ def test_compare_reports_hidden_change_inside_a_library_reference(
 
     assert main(["compare", str(before), str(after)]) == 1
     assert capsys.readouterr().out.splitlines() == [
-        f"{_ADAPTER} {_FREQ} hidden: true -> false",
+        f"{_ADAPTER} [inline] {_FREQ} hidden: true -> false",
     ]
 
 
@@ -278,7 +314,7 @@ def test_compare_reports_changed_waveform_inside_a_referenced_module(
 
     assert main(["compare", str(before), str(after)]) == 1
     assert capsys.readouterr().out.splitlines() == [
-        f"{_ADAPTER} pulse.module.waveform.module.length hidden: true -> false",
+        f"{_ADAPTER} [inline] pulse.module.waveform.module.length hidden: true -> false",
     ]
 
 
@@ -328,6 +364,100 @@ def test_compare_reports_field_removal_and_form_errors(
     assert f"{_ADAPTER} reps: field removed" in report
     assert f"{_ADAPTER} {_FREQ} preview error: <missing> -> " in report
     assert f"{_ADAPTER} {_FREQ} result error: <missing> -> " in report
+
+
+@pytest.mark.parametrize(
+    ("selectors", "message"),
+    [
+        (["missing"], "unknown adapter key or family: 'missing'"),
+        (["synthetic", "synthetic"], "duplicate selector: 'synthetic'"),
+    ],
+)
+def test_capture_rejects_unknown_or_duplicate_selectors(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    selectors: list[str],
+    message: str,
+) -> None:
+    assert (
+        main(
+            ["capture", "--output", str(tmp_path / "snapshot"), "--select", *selectors],
+            registry_factory=lambda: _registry(lambda _: _tone()),
+        )
+        == 2
+    )
+    assert message in capsys.readouterr().err
+
+
+@pytest.mark.usefixtures("qapp")
+def test_capture_prefers_an_exact_adapter_key_to_its_family(
+    tmp_path: Path, snapshot_data: Path
+) -> None:
+    output = tmp_path / "snapshot"
+    _capture(
+        output,
+        snapshot_data,
+        lambda: _registry(lambda _: _tone(), "synthetic", _ADAPTER),
+        "--select",
+        "synthetic",
+    )
+    summary = json.loads((output / "summary.json").read_text(encoding="utf-8"))
+    assert set(summary["adapters"]) == {"synthetic"}
+
+
+@pytest.mark.usefixtures("qapp")
+def test_compare_reports_field_position_with_all_fields_still_present(
+    tmp_path: Path, snapshot_data: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def registry(*order: str) -> Registry:
+        return _registry(
+            lambda _: Form(
+                _ToneCfg, {"pulse": Slot("Q.pulses.tone")}, field_order=order
+            )
+        )
+
+    before, after = tmp_path / "before", tmp_path / "after"
+    _capture(before, snapshot_data, registry)
+    _capture(after, snapshot_data, lambda: registry("reps"))
+
+    assert main(["compare", str(before), str(after)]) == 1
+    assert capsys.readouterr().out.splitlines() == [
+        f"{_ADAPTER} pulse field position: 0 -> 1",
+        f"{_ADAPTER} reps field position: 1 -> 0",
+    ]
+
+
+@pytest.mark.usefixtures("qapp")
+@pytest.mark.parametrize(
+    ("problem", "message"),
+    [
+        ("filename", "invalid record filename"),
+        ("field_order", "field_order must contain every field path once"),
+    ],
+)
+def test_compare_rejects_records_with_invalid_names_or_field_order(
+    tmp_path: Path,
+    snapshot_data: Path,
+    capsys: pytest.CaptureFixture[str],
+    problem: str,
+    message: str,
+) -> None:
+    output = tmp_path / "snapshot"
+    _capture(output, snapshot_data, lambda: _registry(lambda _: _tone()))
+    summary_path = output / "summary.json"
+    summary = json.loads(summary_path.read_text(encoding="utf-8"))
+    record_path = output / summary["adapters"][_ADAPTER]
+    if problem == "filename":
+        record_path.rename(output / "tone.json")
+        summary["adapters"][_ADAPTER] = "tone.json"
+        summary_path.write_text(json.dumps(summary), encoding="utf-8")
+    else:
+        record = json.loads(record_path.read_text(encoding="utf-8"))
+        record["field_order"].remove(_FREQ)
+        record_path.write_text(json.dumps(record), encoding="utf-8")
+
+    assert main(["compare", str(output), str(output)]) == 2
+    assert message in capsys.readouterr().err
 
 
 def test_compare_rejects_bad_usage_or_unreadable_and_malformed_snapshots(

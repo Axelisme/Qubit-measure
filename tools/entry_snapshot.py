@@ -14,9 +14,22 @@ from contextlib import ExitStack
 from dataclasses import asdict
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import TYPE_CHECKING, Never
+from typing import TYPE_CHECKING, Literal, Never
 
-from pydantic import BaseModel, ConfigDict, JsonValue, TypeAdapter
+from pydantic import BaseModel, ConfigDict, JsonValue, TypeAdapter, model_validator
+
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from tools._entry_fixture import (
+    WALL_TIME_DATA_DIR,
+    headless_application,
+    open_controller,
+    read_fixture_point,
+    register_lab,
+    use_fixture_point,
+)
+from tools._experiment_wall_time_inputs import Sources
 
 if TYPE_CHECKING:
     from zcu_tools.core.complex_codec import ComplexTag
@@ -77,15 +90,21 @@ def _encode_complex(value: object) -> ComplexTag:
     return encode_complex(value)
 
 
-def _write(path: Path, data: object) -> None:
+def _json_object(data: Mapping[str, object]) -> dict[str, JsonValue]:
+    # Normalize Form tuples and complex values at the snapshot boundary.
+    return _JSON_OBJECT.validate_json(
+        json.dumps(data, allow_nan=False, default=_encode_complex)
+    )
+
+
+def _write(path: Path, data: _SnapshotData) -> None:
     path.write_text(
         json.dumps(
-            data,
+            data.model_dump(mode="json"),
             indent=2,
             sort_keys=True,
             ensure_ascii=False,
             allow_nan=False,
-            default=_encode_complex,
         )
         + "\n",
         encoding="utf-8",
@@ -101,29 +120,42 @@ def _descriptions(
             yield from _descriptions(form, field.path)
 
 
-def _field_tree(descriptions: Sequence[FormFieldDescription]) -> dict[str, object]:
-    fields = {_path_text(field.path): asdict(field) for field in descriptions}
-    return {"fields": fields, "field_order": list(fields)}
+def _fields(
+    descriptions: Sequence[FormFieldDescription],
+) -> dict[str, dict[str, JsonValue]]:
+    return {
+        _path_text(field.path): _json_object(asdict(field)) for field in descriptions
+    }
 
 
 def _inline_observations(
     form: TabFormResource, descriptions: Sequence[FormFieldDescription]
-) -> dict[str, dict[str, object]]:
-    observations = {}
+) -> dict[str, _Inline]:
+    observations: dict[str, _Inline] = {}
     for field in descriptions:
-        if not isinstance(field.branch, dict) or field.branch.get("kind") != "ref":
+        if (
+            field.options is None
+            or field.selected is None
+            or not any(
+                command.name == "to_inline"
+                for command in field.options[field.selected].commands
+            )
+        ):
             continue
         path = _path_text(field.path)
         try:
             form.run_command(field.path, "to_inline")
+            children = tuple(_descriptions(form, field.path))
         except Exception as exc:
-            _LOGGER.error("Could not convert %s to inline", path, exc_info=True)
-            observations[path] = {
-                "inline_error": {"type": type(exc).__name__, "message": str(exc)}
-            }
+            _LOGGER.error("Could not observe inline subtree %s", path, exc_info=True)
+            observations[path] = _FailedInline(
+                inline_error=_ObservationError(
+                    type=type(exc).__name__, message=str(exc)
+                )
+            )
             continue
-        children = tuple(_descriptions(form, field.path))
-        observations[path] = _field_tree(children)
+        fields = _fields(children)
+        observations[path] = _FieldTree(fields=fields, field_order=list(fields))
         observations.update(_inline_observations(form, children))
     return observations
 
@@ -134,7 +166,7 @@ def _errors(errors: FormErrors | None) -> dict[str, str]:
     return {_path_text(path): message for path, message in errors.messages.items()}
 
 
-def _observe(ctrl: Controller, name: str) -> dict[str, object]:
+def _observe(ctrl: Controller, name: str) -> _Record:
     from zcu_tools.gui.form import FormErrors
 
     try:
@@ -143,28 +175,42 @@ def _observe(ctrl: Controller, name: str) -> dict[str, object]:
         # A Form factory can fail without publishing a tab. Keep the rest of the
         # registry observable, but let fixture, read and output failures abort.
         _LOGGER.error("Could not open %s", name, exc_info=True)
-        return {"open_error": {"type": type(exc).__name__, "message": str(exc)}}
+        return _FailedForm(
+            open_error=_ObservationError(type=type(exc).__name__, message=str(exc))
+        )
     try:
         form = ctrl.cfg_resources.lookup(tab)
-        descriptions = tuple(_descriptions(form))
-        preview = form.preview()
-        cfg = form.result()
-        record = {
-            **_field_tree(descriptions),
-            "preview": {
-                "values": {
-                    _path_text(path): value for path, value in preview.values.items()
-                },
-                "errors": _errors(preview.errors),
-            },
-            "result": (
-                {"errors": _errors(cfg)}
-                if isinstance(cfg, FormErrors)
-                else {"cfg": cfg.model_dump(mode="json")}
+        stage: Literal["describe", "preview", "result"] = "describe"
+        try:
+            descriptions = tuple(_descriptions(form))
+            stage = "preview"
+            preview = form.preview()
+            stage = "result"
+            cfg = form.result()
+        except Exception as exc:
+            _LOGGER.error("Could not %s Form for %s", stage, name, exc_info=True)
+            return _FailedRead(
+                form_error=_ReadError(
+                    stage=stage, type=type(exc).__name__, message=str(exc)
+                )
+            )
+        fields = _fields(descriptions)
+        return _OpenForm(
+            fields=fields,
+            field_order=list(fields),
+            preview=_Preview(
+                values=_json_object(
+                    {_path_text(path): value for path, value in preview.values.items()}
+                ),
+                errors=_errors(preview.errors),
             ),
-        }
-        record["inline"] = _inline_observations(form, descriptions)
-        return record
+            result=(
+                _Errors(errors=_errors(cfg))
+                if isinstance(cfg, FormErrors)
+                else _Cfg(cfg=cfg.model_dump(mode="json"))
+            ),
+            inline=_inline_observations(form, descriptions),
+        )
     finally:
         ctrl.tab_control.close_tab(tab)
 
@@ -172,33 +218,25 @@ def _observe(ctrl: Controller, name: str) -> dict[str, object]:
 def _capture(
     output: Path,
     selectors: list[str],
-    registry_factory: Callable[[], Registry] | None,
-    data_dir: Path | None,
+    registry_factory: Callable[[], Registry],
+    data_dir: Path,
 ) -> None:
-    from tools._entry_fixture import (
-        DATA_DIR,
-        headless_application,
-        open_controller,
-        register_lab,
-        use_fixture_point,
-    )
-    from tools._experiment_wall_time_inputs import Sources, read_manifest
-
-    factory = register_lab if registry_factory is None else registry_factory
-    registry = factory()
+    registry = registry_factory()
     selected = _select(registry.list_names(), selectors)
     commit = _git("rev-parse", "HEAD")
     dirty = bool(_git("status", "--porcelain", "--untracked-files=normal"))
     output.mkdir(parents=True)
-    sources = Sources(DATA_DIR if data_dir is None else data_dir)
-    manifest = read_manifest(sources.manifest.read_bytes())
+    sources = Sources(data_dir)
+    fixture_point = read_fixture_point(sources)
+    # Qt needs a live application reference through Controller teardown.
     _app = headless_application()
+    # On a drain timeout, retain cleanup callbacks rather than close FTF during active work.
     retained: list[ExitStack] = []
     with TemporaryDirectory(prefix="entry-snapshot-") as temp, ExitStack() as cleanup:
         ctrl = open_controller(
             registry, sources, Path(temp) / "project", cleanup, retained
         )
-        use_fixture_point(ctrl, manifest.entry, manifest.point)
+        use_fixture_point(ctrl, fixture_point.entry, fixture_point.point)
         adapters = {}
         for index, name in enumerate(selected, start=1):
             filename = f"{index:04d}.json"
@@ -206,7 +244,7 @@ def _capture(
             adapters[name] = filename
     _write(
         output / "summary.json",
-        {"commit": commit, "dirty": dirty, "adapters": adapters},
+        _Summary(commit=commit, dirty=dirty, adapters=adapters),
     )
 
 
@@ -237,6 +275,12 @@ class _FieldTree(_SnapshotData):
     fields: dict[str, dict[str, JsonValue]]
     field_order: list[str]
 
+    @model_validator(mode="after")
+    def _validate_order(self) -> _FieldTree:
+        if sorted(self.fields) != sorted(self.field_order):
+            raise ValueError("field_order must contain every field path once")
+        return self
+
 
 class _ObservationError(_SnapshotData):
     type: str
@@ -247,18 +291,30 @@ class _FailedInline(_SnapshotData):
     inline_error: _ObservationError
 
 
+type _Inline = _FieldTree | _FailedInline
+
+
 class _OpenForm(_FieldTree):
     preview: _Preview
     result: _Cfg | _Errors
-    inline: dict[str, _FieldTree | _FailedInline]
+    inline: dict[str, _Inline]
 
 
 class _FailedForm(_SnapshotData):
     open_error: _ObservationError
 
 
-type _Record = _OpenForm | _FailedForm
+class _ReadError(_ObservationError):
+    stage: Literal["describe", "preview", "result"]
 
+
+class _FailedRead(_SnapshotData):
+    form_error: _ReadError
+
+
+type _Record = _OpenForm | _FailedForm | _FailedRead
+
+_JSON_OBJECT = TypeAdapter(dict[str, JsonValue])
 _SUMMARY = TypeAdapter(_Summary)
 _RECORD = TypeAdapter(_Record)
 
@@ -296,17 +352,7 @@ def _read_records(directory: Path) -> dict[str, _Record]:
     for name, filename in sorted(summary.adapters.items()):
         if not re.fullmatch(r"[0-9]{4,}\.json", filename):
             raise ValueError(f"{summary_path}: invalid record filename {filename!r}")
-        path = directory / filename
-        record = _read(path, _RECORD)
-        if isinstance(record, _OpenForm):
-            for tree in (record, *record.inline.values()):
-                if isinstance(tree, _FieldTree) and sorted(tree.fields) != sorted(
-                    tree.field_order
-                ):
-                    raise ValueError(
-                        f"{path}: field_order must contain every field path once"
-                    )
-        records[name] = record
+        records[name] = _read(directory / filename, _RECORD)
     # Commit and dirty state explain provenance, not Form behaviour.
     return records
 
@@ -368,41 +414,54 @@ def _form_errors(result: _Cfg | _Errors) -> dict[str, str]:
     return result.errors if isinstance(result, _Errors) else {}
 
 
-def _open_status(record: _Record) -> str:
-    if isinstance(record, _FailedForm):
-        error = record.open_error
-        return f"{error.type}: {_shown(error.message)}"
-    return "opened"
+def _observation_status(observation: _Record | _Inline | None) -> str:
+    match observation:
+        case _FailedForm(open_error=error) | _FailedInline(inline_error=error):
+            return f"{error.type}: {_shown(error.message)}"
+        case _FailedRead(form_error=error):
+            return f"{error.stage}: {error.type}: {_shown(error.message)}"
+        case _OpenForm():
+            return "opened"
+        case _FieldTree():
+            return "expanded"
+        case None:
+            return "not referenced"
 
 
-def _inline_status(observation: _FieldTree | _FailedInline | None) -> str:
-    if isinstance(observation, _FailedInline):
-        error = observation.inline_error
-        return f"{error.type}: {_shown(error.message)}"
-    return "not referenced" if observation is None else "expanded"
-
-
-def _inline_changes(name: str, before: _OpenForm, after: _OpenForm) -> Iterator[str]:
-    empty = _FieldTree(fields={}, field_order=[])
-    for path in sorted(before.inline.keys() | after.inline.keys()):
-        old, new = before.inline.get(path), after.inline.get(path)
-        if isinstance(old, _FailedInline) or isinstance(new, _FailedInline):
-            old_status, new_status = _inline_status(old), _inline_status(new)
-            if old_status != new_status:
-                yield f"{name} {path} inline error: {old_status} -> {new_status}"
-        else:
-            yield from _field_changes(name, old or empty, new or empty)
+def _tree_changes(
+    prefix: str,
+    error_at: str,
+    before: _Record | _Inline | None,
+    after: _Record | _Inline | None,
+) -> Iterator[str]:
+    if (before is None or isinstance(before, _FieldTree)) and (
+        after is None or isinstance(after, _FieldTree)
+    ):
+        empty = _FieldTree(fields={}, field_order=[])
+        yield from _field_changes(prefix, before or empty, after or empty)
+    else:
+        old, new = _observation_status(before), _observation_status(after)
+        if old != new:
+            yield f"{prefix} {error_at}: {old} -> {new}"
 
 
 def _record_changes(name: str, before: _Record, after: _Record) -> Iterator[str]:
-    if isinstance(before, _FailedForm) or isinstance(after, _FailedForm):
-        old, new = _open_status(before), _open_status(after)
-        if old != new:
-            yield f"{name} <root> open error: {old} -> {new}"
+    label = (
+        "form error"
+        if isinstance(before, _FailedRead) or isinstance(after, _FailedRead)
+        else "open error"
+    )
+    yield from _tree_changes(name, f"<root> {label}", before, after)
+    if not isinstance(before, _OpenForm) or not isinstance(after, _OpenForm):
         return
 
-    yield from _field_changes(name, before, after)
-    yield from _inline_changes(name, before, after)
+    for path in sorted(before.inline.keys() | after.inline.keys()):
+        yield from _tree_changes(
+            f"{name} [inline]",
+            f"{path} inline error",
+            before.inline.get(path),
+            after.inline.get(path),
+        )
     for label, old_values, new_values in (
         ("preview", before.preview.values, after.preview.values),
         ("preview error", before.preview.errors, after.preview.errors),
@@ -448,15 +507,16 @@ def _parser() -> argparse.ArgumentParser:
 def main(
     argv: Sequence[str] | None = None,
     *,
-    registry_factory: Callable[[], Registry] | None = None,
-    data_dir: Path | None = None,
+    registry_factory: Callable[[], Registry] = register_lab,
+    data_dir: Path = WALL_TIME_DATA_DIR,
 ) -> int:
     """Run the snapshot CLI; None argv reads sys.argv.
 
     registry_factory supplies registered adapters for capture in place of the
-    default lab assembly. data_dir overrides the board, FTF settings, manifest
-    and fixture project for an injected environment. Capture returns 0 for completed output, 1 for a tool
-    or environment error and 2 for misuse. Compare returns 0 for identical
+    default lab assembly. data_dir supplies the board, FTF settings and fixture
+    project with its entry and point metadata. Capture returns 0 when all
+    selected adapters have records, 1 for a tool or environment error and 2
+    for misuse. Compare returns 0 for identical
     Forms, 1 for differences and 2 for misuse or a snapshot read/format error.
     """
     parser = _parser()
@@ -482,6 +542,4 @@ def main(
 
 
 if __name__ == "__main__":
-    if not __package__:
-        sys.path.insert(0, str(_REPO_ROOT))
     raise SystemExit(main())
