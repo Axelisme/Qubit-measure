@@ -73,6 +73,8 @@ def _base_readout(raw: JsonObject) -> LegacyModuleCandidate:
     }
     if "desc" in raw:
         values["desc"] = raw["desc"]
+        if "metadata" in remainder:
+            values["metadata"] = remainder.pop("metadata")
     pulse_raw = generator.unrecognized
     readout_raw: JsonObject = {}
     for key, value in readout.items():

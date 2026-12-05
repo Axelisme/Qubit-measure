@@ -123,10 +123,11 @@ def h_context_set_parameter(
 def h_context_ml_edit(
     adapter: RemoteControlAdapter, params: Mapping[str, object]
 ) -> Mapping[str, object]:
-    """Write one atomic Form edit batch to a library entry; reply {valid, errors}.
+    """Write one atomic library-entry edit batch; reply {valid, errors}.
 
-    Edits use the library editor's canonical Form paths and values. Values
-    carrying retired __kind tags are rejected before any write.
+    Edits use canonical Form paths and values or the module's metadata paths.
+    Metadata values are literal JSON. Form values carrying retired __kind
+    tags are rejected before any write.
     """
     from ..form_observation import form_writes
 
@@ -134,14 +135,19 @@ def h_context_ml_edit(
     if not isinstance(raw, list) or not raw:
         raise RemoteError(ErrorCode.INVALID_PARAMS, "edits must be a nonempty list")
     for index, item in enumerate(raw):
-        value = item.get("value") if isinstance(item, dict) else None
+        if not isinstance(item, dict):
+            continue  # The edit decoder reports malformed rows.
+        path = item.get("path")
+        if isinstance(path, list) and path[:1] == ["metadata"]:
+            continue  # Form tags have no meaning in metadata.
+        value = item.get("value")
         if isinstance(value, dict) and "__kind" in value:
             raise RemoteError(
                 ErrorCode.INVALID_PARAMS,
                 f"edits[{index}].value uses a retired __kind tag; write an "
                 'expression as {"expr": "<text>"} and other values directly',
             )
-    batch = form_writes(raw)
+    batch = form_writes(raw, literal_key_root="metadata")
     kind = params["kind"]
     # The method entry restricts kind to these names; this narrows its type.
     if kind not in ("module", "waveform"):
@@ -354,15 +360,19 @@ def h_context_ml_create_from_role(
 ) -> Mapping[str, object]:
     """Create a ModuleLibrary entry from the template ID in wire role_id.
 
-    Optional edits use context.ml_edit's path/value Form input shape and apply
-    before validating the captured template. Only a valid Spec is written.
-    Invalid paths, values or Form results return invalid_params with
-    data.errors containing path/message pairs; nothing is written.
+    Optional edits use context.ml_edit's path/value shape, including module
+    metadata paths. Only a valid Spec is written. Invalid entry paths, values
+    or Form results return invalid_params with data.errors containing
+    path/message pairs; nothing is written.
     """
-    from ..form_observation import form_writes
+    from ..form_observation import entry_invalid_to_remote, form_writes
 
     raw_edits = params.get("edits")
-    edits = form_writes(raw_edits) if raw_edits is not None else None
+    edits = (
+        form_writes(raw_edits, literal_key_root="metadata")
+        if raw_edits is not None
+        else None
+    )
     template_id = str(params["role_id"])
     name = str(params["name"])
     # The item kind is a property of the template, not an independent agent input —
@@ -376,17 +386,7 @@ def h_context_ml_create_from_role(
     try:
         adapter.ctrl.create_from_template(item_kind, template_id, name, edits=edits)
     except LibraryEntryInvalid as exc:
-        raise RemoteError(
-            ErrorCode.INVALID_PARAMS,
-            str(exc),
-            reason="form_errors",
-            data={
-                "errors": [
-                    {"path": list(path), "message": message}
-                    for path, message in exc.errors.messages.items()
-                ]
-            },
-        ) from exc
+        raise entry_invalid_to_remote(exc) from exc
     except KeyError as exc:
         raise RemoteError(ErrorCode.INVALID_PARAMS, str(exc)) from exc
     return {"created": name}

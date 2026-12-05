@@ -200,17 +200,18 @@ components:
 
 
 @pytest.mark.parametrize(
-    ("metadata", "path"),
+    ("field", "path"),
     [
-        ("{1: bad}", "metadata[1]"),
-        ('{section: {"": empty}}', "metadata['section']['']"),
-        ("{values: [0, .nan]}", "metadata['values'][1]"),
-        ("{limits: {high: .inf}}", "metadata['limits']['high']"),
-        ("{measured: 2026-12-05}", "metadata['measured']"),
+        ("metadata: {1: bad}", "metadata[1]"),
+        ('metadata: {section: {"": empty}}', "metadata['section']['']"),
+        ("metadata: {values: [0, .nan]}", "metadata['values'][1]"),
+        ("metadata: {limits: {high: .inf}}", "metadata['limits']['high']"),
+        ("metadata: {measured: 2026-12-05}", "metadata['measured']"),
+        pytest.param("desc: legacy note", "desc", id="legacy-desc"),
     ],
 )
-def test_invalid_module_metadata_yields_a_path_without_hiding_valid_entries(
-    library_path: Path, metadata: str, path: str
+def test_invalid_module_field_yields_a_path_without_hiding_valid_entries(
+    library_path: Path, field: str, path: str
 ) -> None:
     original = f"""format: zcu.module-library
 format_version: '2.0'
@@ -225,7 +226,7 @@ components:
         freq: 100
         gain: 0.25
         nqz: 1
-        metadata: {metadata}
+        {field}
     waveforms:
       base: {{style: const, length: 0.05}}
       bad: {{style: const, length: 0.05, metadata: {{no: waveform}}}}

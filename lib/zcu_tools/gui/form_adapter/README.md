@@ -28,8 +28,8 @@ Whole `dict`／`Mapping` 欄位的 `Expr(...)` 在 `Form(...)` 宣告入口以 `
 生成器集中處理兩條翻譯政策，host 與 `gui.form` 使用轉換結果：
 
 - `FieldMeta` 的 label、unit、decimals、description、group、readonly 與 element_label 轉成 `Display`，core 欄位與 module 欄位共用同一個翻譯。`Display` 按明示屬性疊加，外層明示的 False／None 也優先；未指定屬性沿用 alias。生成器用 `Display.overlay` 加上 hidden 或 sweep 政策，保留其餘屬性的未指定狀態。`InputDefault` 等其他 metadata 仍整份覆蓋。唯讀不把欄位改成單值 Literal，原有數值型別與精度保留。Sweep 型別分支上的 annotation validators 也保留於 nullable 欄位，驗證投影後的實際座標；None 不執行該分支驗證。Sweep 的 decimals 與 unit 傳到 start／stop、center／span 與 step float 欄位，不套 n。外層保留 unit 作為軸標示。
-- 選填的 module `metadata` 與 `desc` 不在生成的表單欄位、input 或寫入路徑。從 library Convert to inline、用 Slot 複製，或以 `input_from_spec` 投影時，生成器不帶入這兩個欄位。保留 library 引用的 Slot 照常 materialize，包括來源的 metadata。Module 條目編輯器另外保留 metadata，見 [session](../session/README.md#結構)。
-  範本不能 seed 這兩個欄位，錯誤指出 template id 與欄位路徑。Readout 的必填通道仍可編輯；Pulse cfg 不保存 `ro_ch`、`mux_*`、`mask` 或 `outsel`。
+- Module `metadata` 不在生成的表單欄位、input 或寫入路徑。Convert to inline、`Slot(copy=True)` 和 `input_from_spec` 都不帶入 metadata。保留 library 引用的 Slot 照常 materialize，包含來源的 metadata。Module 條目編輯器在表單外保留 metadata，見 [session](../session/README.md#結構)。
+  範本不能 seed metadata，錯誤指出 template id 與欄位路徑。Readout 的必填通道仍可編輯；Pulse cfg 不保存 `ro_ch`、`mux_*`、`mask` 或 `outsel`。
 
 一般 tagged-model union 也由生成器宣告 converter，不依欄位名選擇行為。Native model branches 遞迴投影其內的 SweepCfg、module 與巢狀 model，並在 to_cfg 還原當前 branch 的 native 值。手寫 FormModel branches 保留作者的輸入宣告與 hooks。None→分支使用目標初值，必填欄位保持未填。不同分支沿 ADR-0079 繼承同名同可編輯型別的 raw，其餘欄位使用目標初值。同分支重選保留 raw，不保存離開分支的草稿。作者的 metadata 或 model hook converter 優先。明確預設 None 的 model union 補入 null，讓初始選單顯示 None。此政策不改 `gui.form` 無 converter 時只切 selection 的契約。
 
