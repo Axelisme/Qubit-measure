@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 import pytest
 from pydantic import TypeAdapter
-from zcu_tools.format_version import FormatVersion, YamlMap
+from zcu_tools.format_version import FormatVersion
 from zcu_tools.resources.document_store import DocumentStore
 
 from tests.resources._document_store_fakes import SyntheticDocument
@@ -47,7 +47,9 @@ def test_unchanged_reads_reuse_validation_and_isolate_mutable_snapshots(
     def validate(document: SyntheticDocument) -> None:
         validations.append(document.values["left"])
 
-    def normalize(document: YamlMap, version: FormatVersion) -> YamlMap:
+    def normalize(
+        document: dict[str, object], version: FormatVersion
+    ) -> dict[str, object]:
         cleanups.append(version)
         return document
 
