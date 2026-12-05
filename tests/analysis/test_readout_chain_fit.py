@@ -1,11 +1,15 @@
 import json
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
 import pytest
+from numpy.typing import NDArray
+from zcu_tools.analysis import _readout_chain_objective as objective_module
+from zcu_tools.analysis._readout_chain_lm import LmResult
 from zcu_tools.analysis._readout_chain_objective import SweepObjective
-from zcu_tools.analysis._readout_chain_parameters import parameter_vector
+from zcu_tools.analysis._readout_chain_parameters import physical_parameters
 from zcu_tools.analysis.readout_chain_fit import (
     ReadoutChainBounds,
     ReadoutChainSweep,
@@ -68,38 +72,50 @@ def sample() -> _Sample:
     )
 
 
-@pytest.mark.parametrize("point", ["two-state", "three-state", "zero-up-rate"])
-def test_analytic_residual_jacobian_matches_complex_step(
-    sample: _Sample, point: str
-) -> None:
-    vector = parameter_vector(sample.weight_at)
-    free = np.ones_like(vector, dtype=bool)
-    if point == "two-state":
-        free[[4, 5, 7, 9, 11, 12, 13, 15, 17, 18, 19, 22, 23]] = False
-        vector[~free] = 0.0
-    elif point == "zero-up-rate":
-        vector[20] = 0.0
-    objective = SweepObjective(
-        sample.sweep.waits_us,
-        sample.sweep.n90_means,
-        whiten_n90(sample.sweep, sample.weight_at),
-        vector,
-        free,
-    )
-    u = vector[free]
-    analytic = objective.analytic_jacobian(u)
-    h = 1e-30
-    complex_step = np.column_stack(
-        [
-            objective.complex_step_residual(u + 1j * h * axis).imag / h
-            for axis in np.eye(u.size)
-        ]
-    )
+type _Point = NDArray[np.float64]
 
-    relative = np.linalg.norm(analytic - complex_step, axis=0) / np.linalg.norm(
-        complex_step, axis=0
+
+@pytest.mark.parametrize(
+    "point", ["two-state", "three-state", "zero-up-rate", "s295-near-disconnected"]
+)
+def test_lm_jacobian_matches_high_precision_reference(
+    point: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data = Path(__file__).with_name("readout_chain_cold_data") / "lm_jacobian.npz"
+    with np.load(data, allow_pickle=False) as reference:
+        waits = reference[f"{point}_waits_us"]
+        vector = reference[f"{point}_point"]
+        free = np.zeros(vector.size, dtype=bool)
+        free[reference[f"{point}_columns"]] = True
+        expected = reference[f"{point}_residual_jacobian"]
+    means = expected_n90(waits, physical_parameters(vector))
+    objective = SweepObjective(waits, means, np.eye(means.shape[1]), vector, free)
+    solve_lm = objective_module.solve_lm
+    jacobians: list[_Point] = []
+
+    def record_first_jacobian(
+        residual: Callable[[_Point], _Point],
+        jacobian: Callable[[_Point], _Point],
+        start: _Point,
+        lower: _Point,
+        upper: _Point,
+    ) -> LmResult:
+        def record(u: _Point) -> _Point:
+            value = jacobian(u)
+            if not jacobians:
+                jacobians.append(value)
+            return value
+
+        return solve_lm(residual, record, start, lower, upper)
+
+    # The fit result does not expose the Jacobian used by the LM solver.
+    monkeypatch.setattr(objective_module, "solve_lm", record_first_jacobian)
+    objective.fit(np.r_[vector[:6] - 1.0, np.zeros(18)], vector + 1.0)
+
+    relative = np.linalg.norm(jacobians[0] - expected, axis=0) / np.linalg.norm(
+        expected, axis=0
     )
-    assert relative.max() < 1e-6
+    assert relative.max() <= 1e-12
 
 
 def test_whitening_matches_research_long_run_metric(sample: _Sample) -> None:

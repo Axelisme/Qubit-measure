@@ -6,7 +6,6 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.typing import NDArray
 
-from ._readout_chain_emission import NumericArray
 from ._readout_chain_lm import solve_lm
 from ._readout_chain_parameters import (
     model_mean_jacobian,
@@ -117,17 +116,13 @@ class SweepObjective:
         return vector
 
     def residual(self, u: NDArray[np.float64]) -> NDArray[np.float64]:
-        return self.complex_step_residual(u).real
-
-    def complex_step_residual(self, u: NumericArray) -> NumericArray:
-        """Keep the imaginary perturbation when SciPy differentiates by complex step."""
+        """Return the flattened, whitened observed-minus-model residual at u."""
         if self.checkpoint is not None:
             self.checkpoint()
-        vector = self.template.astype(u.dtype)
-        vector[self.free] = u
-        validate_parameters(vector.real)
+        vector = self.full_vector(u)
+        validate_parameters(vector)
         diff = self.n90_means - model_means(self.waits_us, vector)
-        return (self.whitener @ diff[..., None]).ravel()
+        return (self.whitener @ diff[..., None]).ravel().real
 
     def analytic_jacobian(self, u: NDArray[np.float64]) -> NDArray[np.float64]:
         """Return the analytic residual Jacobian in movable parameter order.
@@ -143,19 +138,20 @@ class SweepObjective:
         jac = -model_mean_jacobian(self.waits_us, vector)[..., self.free]
         return (self.whitener @ jac).reshape(self.n90_means.size, u.size)
 
-    def fisher_jacobian(self, u: NDArray[np.float64]) -> NDArray[np.float64]:
-        """Return the weighted Jacobian along all movable Fisher directions."""
+    def jacobian(self, u: NDArray[np.float64]) -> NDArray[np.float64]:
+        """Return the weighted Jacobian along all movable directions."""
         if u.size == 0:
             # Return an empty Jacobian without evaluating the model.
-            return self.jacobian(u)
+            return self.complex_step_jacobian(u)
         inflows = [9, 11, 15, 17]
         if np.any(self.free[inflows]) and not np.any(self.full_vector(u)[inflows]):
             # A movable f inflow at zero can enter the three-state support.
             # The analytic derivative on the two-state support holds f fixed.
-            return self.jacobian(u)
+            return self.complex_step_jacobian(u)
         return self.analytic_jacobian(u)
 
-    def jacobian(self, u: NDArray[np.float64]) -> NDArray[np.float64]:
+    def complex_step_jacobian(self, u: NDArray[np.float64]) -> NDArray[np.float64]:
+        """Return the fixed-weight residual Jacobian using complex perturbations."""
         if self.checkpoint is not None:
             self.checkpoint()
         vector = self.full_vector(u).astype(np.complex128)
