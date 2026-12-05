@@ -1,8 +1,8 @@
 # 為實驗加入 MCP recipe
 
-**讀者：** lab-author、agent。為已註冊的實驗新增 async recipe，串接 Run、保存與 preview。
+**讀者：** lab-author、agent。為已註冊的實驗新增 async recipe，離線驗證操作流程。
 
-**Last updated:** 2026-12-04，recipe 保存收尾
+**Last updated:** 2026-12-05，Recipe 離線驗收範例
 
 Recipe 把 GUI tab 操作串成一個 MCP 流程，量測仍由 adapter 執行。
 這篇接續 [實驗與表單](03-experiment.md)，為 `twotone/power_map` 加入 `power_map` recipe。
@@ -178,11 +178,98 @@ from .power_map import DEFINITION as POWER_MAP
 再在 `RECIPES` tuple 加入 `POWER_MAP,`。
 只新增檔案不會出現 MCP tool，import 也不自動註冊或開始量測。
 [mcp_servers/measure.py](../../mcp_servers/measure.py) 把清單注入 session 與 tool table。
-重啟 MCP server 重新載入清單。
+要從 MCP 使用新 recipe 時，重啟 MCP server 重新載入清單。
 GUI 的 Reload experiments 只更新 adapter catalog，不更新另一個 process 的 recipe registry。
 若也新增 adapter，先在 GUI 重載 catalog 或重啟 GUI，再連線。
 
-## 5. 用 adapter 查 operator guide
+## 5. 離線驗證 recipe 流程
+
+從 repo 根目錄執行下面的範例。它直接執行已註冊的 Echo recipe，不啟動 MCP server、GUI 或儀器。
+[`make_client`](../../tests/mcp/measure/_support.py) 建立程序內測試 session，記錄 recipe 送出的請求。
+[`SyntheticGui`](../../tests/mcp/measure/_script_recipe_support.py) 為 Run 與 Save 提供合成回覆。
+本例提供 Analyze 摘要和 T₂ 寫回候選，再回答「拒絕寫回」。兩個 helper 都是本 repo 的內部測試支援，不是安裝後的公開 API。
+
+```bash
+PYTHONPATH="$PWD:$PWD/lib" uv run --directory "$PWD" --no-sync -- python - <<'PY'
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from tests.mcp.measure._script_recipe_support import SyntheticGui
+from tests.mcp.measure._support import make_client
+from zcu_lab.assembly import lab_definitions
+
+name = "t2echo"
+inputs = {"max_delay_us": 42.0}
+(recipe,) = (item for item in lab_definitions().recipes if item.name == name)
+owner = SyntheticGui()
+
+
+def respond(method: str, params: dict[str, object]) -> dict[str, object]:
+    """Supply the Echo summary and candidate; delegate other requests to the fixture."""
+    if method == "tab.get_analyze_result":
+        return {
+            "summary": {"fit_quality": None, "t2e": 20.0, "t2e_err": 1.0},
+            "invalid": [],
+        }
+    if method == "tab.writeback_preview":
+        return {
+            **owner.respond(method, params),
+            "items": [
+                {
+                    "id": "echo-t2",
+                    "target_name": "$qubit.t2e",
+                    "actual_path": "Q1.t2e",
+                    "proposed": 20.0,
+                    "current": 18.0,
+                    "stderr": 1.0,
+                    "kind": "parameter",
+                }
+            ],
+        }
+    return owner.respond(method, params)
+
+
+with TemporaryDirectory() as directory:
+    client = make_client(Path(directory), respond, recipes=(recipe,))
+    try:
+        waiting = client.call(name, {**inputs, "timeout": 10}).data
+        assert waiting["status"] == "waiting", waiting
+        pending = waiting["pending_question"]
+        final = client.call(
+            "answer_and_wait",
+            {
+                "execution": waiting["execution"],
+                "request_id": pending["request_id"],
+                "answer": {"accepted": False, "selections": []},
+                "timeout": 10,
+            },
+        ).data
+        assert final["status"] == "completed", final
+        assert final["report"]["t2echo_us"] == 20.0, final
+        assert final["report"]["writeback_applied"] is False, final
+        methods = [method for method, _ in client.transport.sent]
+        assert "tab.writeback_accept" not in methods, methods
+        assert methods.count("tab.save_artifacts") == 1, methods
+        (run,) = final["runs"]
+        (save,) = run["saves"]
+        assert save["status"] == "completed" and save["run_id"] == run["run_id"], run
+        print("Echo: writeback skipped; one Save requested for the completed Run.")
+    finally:
+        client.context.session.close()
+PY
+```
+
+成功時最後一行是 `Echo: writeback skipped; one Save requested for the completed Run.`
+要換測別的 recipe，改 `name`、`inputs`、`respond` 和斷言，保留 session 的建立與關閉。
+若案例不提問，直接檢查第一次呼叫的終態，不送 `answer_and_wait`。
+不要用一律回成功的回覆補齊未知的請求。先核對 recipe 為何送出該請求，再為案例提供對應結果。
+
+這個範例驗證 recipe 是否送出寫回或保存請求，沒有套用真實 Form、擬合或寫出資料檔。
+需要驗證實驗的 Run、分析或存檔還原時，分別使用[實驗定義的離線驗收](../README.md#實驗定義的離線驗收)。
+Recipe 定義以 schema 審閱、guide 與離線 smoke 驗收，不為這份 lab source 新增 pytest。
+Framework tests 用合成 recipe 驗證執行契約，不 import zcu_lab。
+
+## 6. 用 adapter 查 operator guide
 
 連到已有新 adapter 的 GUI 後，呼叫：
 
@@ -200,6 +287,3 @@ recipe_guide(adapter="twotone/power_map")
 Unknown tool 時檢查 RECIPES 並重啟 MCP server。
 Adapter 查詢失敗時檢查 GUI catalog 與重載狀態。
 看到 guide 只證明文件能讀取，不代表校準齊全或已允許操作硬體。
-
-Recipe 定義以直接 schema 審閱、guide 與離線 smoke 驗收，不為這份 lab source 新增 pytest。
-Framework tests 用合成 recipe 驗證執行契約，不 import zcu_lab。
