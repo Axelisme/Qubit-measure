@@ -1,6 +1,6 @@
 # `zcu_tools.analysis` 模塊重點文檔
 
-**Last updated:** 2026-12-05，N90 讀出鏈統計
+**Last updated:** 2026-12-05，N90 讀出鏈統計與跨等待相關
 
 **讀者：** framework-dev。分析核心、純數值工具與前端 adapter 的分工速查。
 
@@ -115,6 +115,8 @@ centers／radius／confusion matrix 有限時才提出校準。
 `n90_sums(iq)` 將每個 cycle 的 8 段雙發 IQ 累加成 90 個總和，保留前置批次軸。
 呼叫端沿 round 加總這些向量，另從每輪 IQ 形狀累計 cycle 數，不需保留單發資料。
 數值計算沿用 IQ 的原單位，不做正規化。
+[`readout_chain_correlation`](readout_chain_correlation.py) 從累計 N90 與 cycle 數重建跨等待的 IQ 共變異。
+它用最後一個已量測點的同段雙發共變異選投影軸，再以各點的投影單發變異將跨等待共變異轉為無因次相關，不做擬合。
 
 ## Readout QND 指標
 
