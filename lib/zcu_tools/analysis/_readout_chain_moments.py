@@ -216,11 +216,14 @@ def _stationary_jacobian(
     two = np.all(cycle[:, :2, 2] == 0.0, axis=1)
     result = np.zeros(d_cycle.shape[:-1])
     if np.any(two):
-        switch = cycle[two, 0, 1] + cycle[two, 1, 0]
-        incoming = d_cycle[:, two][..., [1, 0], [0, 1]]
-        result[:, two, :2] = (
-            incoming - stationary[two, :2] * incoming.sum(axis=-1, keepdims=True)
-        ) / switch[:, None]
+        ge, eg = cycle[two, 0, 1], cycle[two, 1, 0]
+        switch = ge + eg
+        d_ge, d_eg = d_cycle[:, two, 0, 1], d_cycle[:, two, 1, 0]
+        # Differentiate e = ge / (ge + eg) without subtracting nearly equal
+        # terms when either state dominates. Divide before multiplying so we
+        # never square a tiny switch probability.
+        d_e = ((eg / switch) * d_ge - (ge / switch) * d_eg) / switch
+        result[:, two, 0], result[:, two, 1] = -d_e, d_e
     if not np.all(two):
         result[:, ~two] = _stationary_three_jacobian(
             cycle[~two], stationary[~two], d_cycle[:, ~two]

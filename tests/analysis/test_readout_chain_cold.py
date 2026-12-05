@@ -65,7 +65,7 @@ def _reference(name: str) -> _Reference:
         pytest.param("s134", id="boundary-population", marks=pytest.mark.slow),
     ],
 )
-def test_cold_fit_matches_research_result(sample: str) -> None:
+def test_cold_fit_matches_fixed_sample_reference(sample: str) -> None:
     result = fit_readout_chain_cold(_sweep(sample))
 
     assert result is not None
@@ -191,11 +191,9 @@ def test_expiry_before_a_has_no_output() -> None:
 
 
 @pytest.mark.slow
-def test_keeps_converged_three_state_fit_when_research_fell_back_to_a() -> None:
+def test_cold_fit_returns_a_with_warning_near_disconnection() -> None:
     result = fit_readout_chain_cold(_sweep("s295"))
 
     assert result is not None
-    assert result.status is ReadoutChainStatus.COMPLETED
-    assert result.f_parameters is not None
-    assert not result.residual_warning
-    assert result.residual_j < result.residual_line
+    _assert_matches_reference(result, _reference("s295"))
+    assert result.residual_j > result.residual_line

@@ -90,7 +90,7 @@ def fisher_errors(
         vector,
         free,
     )
-    jac = objective.fisher_jacobian(vector[free])
+    jac = objective.jacobian(vector[free])
     grads, up_idx = _relaxation_gradients(vector)
     errors = _standard_errors(jac, np.vstack((grads[:, free], np.eye(free.sum()))))
     if not np.any(vector[20:22]):

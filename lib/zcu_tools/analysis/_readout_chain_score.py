@@ -54,7 +54,9 @@ def scan_f_centers(
         sweep.waits_us, sweep.n90_means, whitener, vector, free, checkpoint
     )
     baseline = model_means(sweep.waits_us, vector).real
-    subspace = _column_space(objective.jacobian(vector[free]))
+    # Keep the f-center ranking on its original nuisance projection. Changing
+    # the LM derivative should not also change the seed scoring rule.
+    subspace = _column_space(objective.complex_step_jacobian(vector[free]))
 
     def project(matrix: NDArray[np.float64]) -> NDArray[np.float64]:
         return matrix - subspace @ (subspace.T @ matrix)
