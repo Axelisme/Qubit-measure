@@ -78,7 +78,7 @@ def dump_spectrums(
             ):
                 raise ValueError(
                     f"{path}: expected zcu.fluxdep-spectrums version 2; "
-                    f"upgrade with: python scripts/upgrade_spectrums.py {path!r} --apply"
+                    f"upgrade with: python -m migrations.upgrade_spectrums {path!r} --apply"
                 )
     with h5.File(path, mode) as handle:
         handle.attrs["format"] = "zcu.fluxdep-spectrums"
@@ -118,7 +118,7 @@ def load_spectrums(path: str) -> dict[str, SpectrumResult]:
         ):
             raise ValueError(
                 f"{path}: expected zcu.fluxdep-spectrums version 2; "
-                f"upgrade with: python scripts/upgrade_spectrums.py {path!r} --apply"
+                f"upgrade with: python -m migrations.upgrade_spectrums {path!r} --apply"
             )
         for name in list(handle.keys()):
             group = _group(handle, name)

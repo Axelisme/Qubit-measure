@@ -25,7 +25,7 @@
 | 2026-10-27 | `2254bf410`（`107678a15`） | [Component flux v1→v2，歷史](component-flux.md) | YAML `schema_version: 2`、`flux.<device>.{half, integer, period}`、`flux_source` | 保留 main v2 參考點語義，由現行升級鏈轉為 v3 |
 | 2026-10-27 | `17d87057c`（`450ffa07f`） | [Record flux frame](flux-frame.md) | JSONL `flux_frame: {offset, period: {<device>: …}}`；CSV `flux_frame.offset`、`flux_frame.period.<device>` | 舊 records 不重寫；作者確認校準後明確轉換分析副本或提供 fallback |
 | 2026-10-27 | `beb5d0182`（`04f43c72e`） | [Predictor v2](predictor-v2.md) | JSON `format: zcu.predictor`、`version: 2`，能量與 `flux: {offset, period, unit}` 分開 | Entry upgrade 預覽／備份替換；runtime 拒讀 v1 |
-| 2026-10-27 | `12ee05f5f`（`a49e684b0`） | [Fluxdep spectrums v2](fluxdep-spectrums-v2.md) | HDF5 根 attrs `format=zcu.fluxdep-spectrums`、`version=2`；舊檔沒有這兩個 attr | `scripts/upgrade_spectrums.py` 預設預覽，`--apply` 先備份再換算 |
+| 2026-10-27 | `12ee05f5f`（`a49e684b0`） | [Fluxdep spectrums v2](fluxdep-spectrums-v2.md) | HDF5 根 attrs `format=zcu.fluxdep-spectrums`、`version=2`；舊檔沒有這兩個 attr | `python -m migrations.upgrade_spectrums` 預設預覽，`--apply` 先備份再換算 |
 | 2026-10-27 | `bbdc3897f` | [Record component 信封](record-component.md) | JSONL 列含 `component` | 舊列照常讀取，不補寫 |
 | 2026-10-27 | `9fb9f2bfb`（`1e756a1ed`） | [Labber 目標身分與 caller 命名](2026-10-27-labber-identity.md) | Labber comment JSON 的 `snapshot: {point, roles}` | Labber 與 native 路徑改用 caller 的 save_stem；既有檔案不改名 |
 | 2026-10-27 | `d2cef6a3f` | [移除 acquisition facts](2026-10-26-remove-acquisition-facts.md) | `docs/metadata`、journal `operation`、`record.json` 的 `operations[i]` 不再有 `acquisitions`；`summary.json` 不再有 `early_stops`、`acquire_retries` | 舊 acquisitions key 只讀取忽略；條目檔名的 2026-10-26 是裁決日 |

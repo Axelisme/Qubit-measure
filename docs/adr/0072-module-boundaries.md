@@ -168,7 +168,7 @@ GUI 為 writeback 檢查有限值或整理摘要不算分析。發布前 `summar
 
 **例子。** `scripts/sync_data.py` 是獨立使用者入口，只把 checkout 交給 `utils.data_sync`。Rclone 傳輸不解讀量測資料格式或實驗容器，依[模組定位](#模組定位)由 lib 實作。C21 禁止 lib 反向依賴 scripts。
 
-**邊界。** `zcu_tools` 不 import `zcu_lab`；框架也不 import `simulators`，由 `framework-no-simulators` 檢查。`tools/` 對 lab 也只直接 import assembly，固定 Pareto 場景不 import lab。`migrations/` 可直接 import 舊資料所屬的實驗與元件。Tests 不依賴 `zcu_lab`、`scripts`、實驗流程或預設值；`tests/scripts/` 既有的 `main` import 是債務。框架測試用最小合成 workflow／adapter，框架 UI 用 ComponentDriver。Review 檢查 import，必要時 grep，不暫移 lab 跑 pytest、不加 `ZCU_LAB` 環境變數或 import hook。
+**邊界。** `zcu_tools` 不 import `zcu_lab`；框架也不 import `simulators`，由 `framework-no-simulators` 檢查。`tools/` 對 lab 也只直接 import assembly，固定 Pareto 場景不 import lab。`migrations/` 可直接 import 舊資料所屬的實驗與元件。Tests 不依賴 `zcu_lab`、`scripts`、實驗流程或預設值。框架測試用最小合成 workflow／adapter，框架 UI 用 ComponentDriver。Review 檢查 import，必要時 grep，不暫移 lab 跑 pytest、不加 `ZCU_LAB` 環境變數或 import hook。
 
 Lab 定義改動（含畫面）以 `experiment.probe` 分別驗 `run_stage`、`save_stage`、`analysis_stage`，各回具名結果。Run 和 analysis 回 PNG bytes，不寫磁碟、不串 e2e；save 寫 native `data.h5` 並 restore。三階段無 CLI。Agent 用 `synthesize` 與回傳 ArrayLike 的模型合成輸入，或用 `sample_iq_shots` 合成 raw IQ。Agent 看圖並記下判讀。Probe 與結果留 task scratch，不入庫為 durable 測試。API 與完成條件見 [offline experiment probe](../../lib/zcu_tools/experiment/README.md#offline-experiment-probe)及[測試文件](../../tests/README.md#ui-驗證)。
 
