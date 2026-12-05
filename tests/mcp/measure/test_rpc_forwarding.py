@@ -58,11 +58,6 @@ def test_rpc_preserves_reply_and_sends_one_request(tmp_path: Path) -> None:
     ("method", "params", "reply"),
     [
         (
-            "context.ml_edit",
-            {"kind": "module", "name": "Q1.readout.seed", "edits": []},
-            {"applied": [], "failed": None, "skipped": []},
-        ),
-        (
             "entry.info",
             {},
             {
@@ -106,16 +101,6 @@ def test_rpc_preserves_reply_and_sends_one_request(tmp_path: Path) -> None:
             "tab.parameter_read",
             {"tab_id": "tab-1", "path": "Q1.rate"},
             {"value": 10.0},
-        ),
-        (
-            "context.set_parameter",
-            {"path": "Q1.rate", "value": 20.0, "expected_revision": "a" * 64},
-            {"before": 10.0, "after": 20.0},
-        ),
-        (
-            "context.aliases_set",
-            {"rows": [{"alias": "driver", "value": "Q1"}]},
-            {"rows": [{"alias": "driver", "value": "Q1"}]},
         ),
         ("context.labels", {}, {"labels": ["zero", "half"]}),
     ],

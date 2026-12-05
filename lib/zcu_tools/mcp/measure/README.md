@@ -1,6 +1,6 @@
 # `zcu_tools/mcp/measure/`
 
-**Last updated:** 2026-12-05，Library metadata edits
+**Last updated:** 2026-12-05，持久檔案編輯與範本 render
 
 **讀者：** agent、framework-dev。查閱量測 MCP 的啟動、表單、operation 與寫回契約。
 
@@ -61,7 +61,7 @@ label 必填，可為 point 字串或 null；省略為 invalid_params。回覆�
 clone 必須帶 clone_from，inherit 與 empty 禁止帶來源。GUI 與 `StartupSetup.use_point(None)` 使用相同選組規則。
 既有資料先依[升級指南](../../../../docs/parameter-upgrades.md#先改檔名再升級內容)離線改名，runtime 不讀舊名。
 GUI、writeback、recipe 與啟動腳本經 owner 寫入時，成功即落盤。
-Agent 直接讀寫這些檔案，固定工具不提供參數／modules／aliases 特化讀寫。
+Agent 一律直接讀寫這三份檔案，改完呼叫 `context.reload`。
 `entry.info` 與 `context.reload` 是 RPC methods，經 `rpc_call` 呼叫，不另設固定工具。
 
 1. 先用 `status()` 或 `rpc_call(method="entry.info")` 取得頂層 `files`。
@@ -85,7 +85,6 @@ Agent 直接讀寫這些檔案，固定工具不提供參數／modules／aliases
 `zcu.module-library` 2.1 文件，接著以 `expected_revision: null` 呼叫 `context.reload`。
 Owner 驗證後才安裝，既有 Tab／Run capture 不變。
 GUI library 編輯或 writeback 首次觸及 library 時，owner 會在單檔交易內建立文件。
-若外部已先建檔，帶 null 的 library writer 回 `revision_mismatch`，不覆寫外部內容。
 `context.reload` 接受任一已安裝文件的絕對路徑，包括選 point 時的 global 文件。
 非作用中 entry 文件重載只發布 file status，不推進作用中 content version 或改既有 capture。
 Inspect 對 entry 的明確寫入先更新 owner cache 與 revision，再發布非作用中通知，不冒充外部 reload。
@@ -99,37 +98,30 @@ Watcher 在 agent 持有時也可能先安裝合法候選；此時舊 revision �
 這些操作不改既有 Tab／Run 的固定 capture；Tab Refresh 保留 input 並捕捉新來源，
 Reset 重新捕捉來源並重算 defaults。
 
-Live catalog 的 `value.read`／`value.list`、`tab.parameter_read`、
-`context.set_parameter`、`context.ml_*` 與 `context.aliases_set` 仍可經 `rpc_call` 使用。
-這些 RPC 沿 owner 驗證與 holder admission，不是額外的固定工具。
+經 `rpc_call` 可用 `context.snapshot` 讀已安裝的資料，或用
+`tab.parameter_read` 查分頁擷取的來源。這些讀取都不改檔。
 Recipe 內部仍走 owner API，無須改成直接編輯檔案。
 各檔獨立提交，不提供跨檔交易或自動合併。
 
 ## Library template RPC
 
-從 owner template 建立 Library 項目時，先經 `rpc_call` 呼叫
-`context.ml_list_roles`，再呼叫 `context.ml_create_from_role`。
-Params 提供 `role_id` 與未使用的 `name`，例如 `R1.readout.mux`。
-可選的 `edits` 與 `context.ml_edit` 同形狀。每筆提供 `path` 陣列與 `value`：
+1. 經 `rpc_call` 呼叫 `context.ml_list_roles`，選一個 `role_id`。
+2. 呼叫 `context.ml_render_role`，例如傳 `{"role_id": "readout/mux:blank"}`。
+   回覆包含 `kind`、`partition`、`default_name`、`content` 與 `errors`。
+   Render 不需要 holder，不改檔、不切換焦點，也不更新既有 capture。
+   範本的佔位符取自同名的已解析 alias。缺少綁定或 role 不存在時回 `invalid_params`。
+3. 補齊 `errors` 列出的每個欄位，再依[檔案讀寫流程](#point-檔案讀寫)取得控制權並編輯
+   `library.yaml`。將 `content` 放入 `components.<component>.<partition>.<name>`，
+   例如 `components.R1.readout.mux`。可以用 `default_name`，或自己選未使用的名稱。
+   最後呼叫 `context.reload`。
 
-```json
-{"role_id": "readout/mux:blank", "name": "R1.readout.mux",
- "edits": [{"path": ["tones"], "value": [{"freq": 100.0, "gain": 0.2, "ro_ch": 0}]}]}
-```
+`errors` 為空表示 `content` 已是合法 Spec。不完整的範本只回已有值。
+每筆 error 有 `path` 與 `message`。Path 是存檔欄位的陣列，例如 `["tones"]` 或
+`["waveform", "length"]`，不含 Form wrapper。範本可能要求本來有 Spec 預設值的欄位。
+例如 blank mux 的 `trig_offset` 必須補齊，否則 reload 會使用 Spec 預設值而不報錯。
 
-Template 有必填欄位時，先在 edits 補齊，例如 blank mux 的 tones。
-Form 路徑沿用表單欄位與 wrappers，expression 使用 `{"expr": "<text>"}`。
-
-兩個 RPC 都接受 module 的 metadata 路徑。Waveform 不接受這些路徑。
-
-- `{"path": ["metadata", "fidelity"], "value": 0.99}` 設定一個 key，保留其他 key。
-- `{"path": ["metadata"], "value": {"note": "GE, 10k shots"}}` 替換整份 mapping。省略的 key 會刪除，傳 `{}` 清空。
-- Key 必須是非空字串。值可用有限的 JSON 資料，包含巢狀陣列、物件與 `null`。Metadata 不求值，巢狀資料要以整個 key 的值寫入，不用更深的路徑。
-
-Form 與 metadata edits 可放在同一批。Metadata edits 依列出順序套用。整批合法才寫一次，否則 Library 不變。
-Entry 驗證失敗時，`context.ml_create_from_role` 回 `invalid_params`，`data.errors` 列出 `{path, message}`；成功回 `{created: name}`。
-`context.ml_edit` 的 metadata 批次驗證失敗時回 `{valid: false, errors: [{path, message}]}`。
-直接編輯 Library 檔案時仍走上節 reload 流程。
+`content` 中的 expression 已求成數字，Slot 保留 library key，inline 子項保留自己的
+`type` 或 `style`。要編輯既有條目或 module 的 `metadata`，直接修改檔案後 reload。
 
 ## Setup 工具
 
@@ -165,7 +157,7 @@ Device setup 保留 pre_read、start、wait、post_read、requested、before/aft
 
 ## 日常與細部操作
 
-日常量測優先 recipe，既有資料分析使用共用分析工具。細部 setup、cfg、保存、writeback 及排查由 RPC 承接。日常／排查是使用指引，不是權限模式。`rpc_call` 接受 catalog 中全部 `rpc` 與 `tool` methods；tool 名稱只提示高層入口。GUI 仍驗證每次操作。公開 method 的參數、回覆及前置條件由 `rpc_describe` 提供。
+日常量測優先 recipe，既有資料分析使用共用分析工具。細部 setup、cfg、保存、writeback 及排查由 RPC 承接。日常／排查是使用指引，不是權限模式。`rpc_call` 接受 catalog 中全部 `rpc` 與 `tool` methods；tool 名稱只提示高層入口。GUI 仍驗證每次操作。公開 method 的參數、回覆及前置條件由 `rpc_describe` 提供。編輯 parameters、library 或 aliases 一律走[檔案讀寫流程](#point-檔案讀寫)，不從 cfg 編輯 RPC 寫入。
 
 `rpc_call(method="predictor.list_files")` 回傳 `{files: [filename, ...]}`，列出目前 entry 的 `predictors/` 內按名稱排序的 `.json` 檔名。不需要選 point。未開 entry 或目錄不存在時回 `{files: []}`，其他 I/O 錯誤保留診斷。列表不讀取或驗證內容，也不建立目錄或寫入檔案。把回傳的 filename 交給 `predictor.info`、`predictor.predict` 或 `predictor.calibrate`。
 
@@ -723,8 +715,7 @@ Standalone 分析的當次回覆可附記憶體中的 MCP image content。Standa
 
 候選編輯用 tab.writeback_* RPC，module edit 與 tab Form 共用 typed path 陣列。
 參數、Library 與 aliases 的日常操作依上方「Point 檔案讀寫」直接讀檔、編輯並 reload。
-需要 owner 命令時，既有 context.ml_edit、context.aliases_set、context.set_parameter
-與 value.list／value.read 仍經 rpc_call 可達，不開 Inspect、不切頁，也不改既有 Form／Run 的 capture。
+`value.list`／`value.read` 仍可經 `rpc_call` 查詢已註冊的值來源，不開 Inspect、不切頁，也不改既有 Form／Run 的 capture。
 Aliases 在 Inspect 第三頁。
 GUI 在每次 dispatch 檢查 holder、source 與 readiness，preview 不取代這些檢查。
 

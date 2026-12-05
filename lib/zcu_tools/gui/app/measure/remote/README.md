@@ -1,6 +1,6 @@
 # `gui.app.measure.remote`
 
-**Last updated:** 2026-12-05，Library metadata edits 與 inline CZ pulse paths
+**Last updated:** 2026-12-05，持久檔案編輯與範本 render
 
 **讀者：** framework-dev。量測 GUI 的 RPC 方法、控制權與來源投影契約。
 
@@ -343,11 +343,15 @@ MCP imports `WIRE_VERSION` from
 
 ## Library creation
 
-`context.ml_create_from_role(role_id, name, edits=...)` 使用 `component.partition.name` 名稱。Module 可存入 `pulses`、`readout`、`reset`、`gates`，對應各自的 Spec family；waveform 存入 `waveforms`。Blank pulse／readout 不填通道、gain 或時長，使用 edits 補齊必填欄位。Pulse waveform 時長的 Form 路徑是 `["waveform", "module", "length"]`，不是 YAML 的 waveform.length。Mux tone 使用 `["tones", index, "ro_ch"]`。CZ 子 pulse 是 inline model，第一支的 gain 路徑是 `["pulse_qubit1", "gain"]`，第二支的 waveform 長度路徑是 `["pulse_qubit2", "waveform", "module", "length"]`。Describe 列出主要必填欄位與路徑。明填值的 generator／ADC capability 相容性由 Run admission 檢查。
+`context.ml_list_roles` 列出範本。唯讀的 `context.ml_render_role(role_id)` 以作用中
+global 或 point 的固定 capture 建立內容，回 `{kind, partition, default_name, content, errors}`。
+完整內容使用 library 寫檔形狀，保留根與 inline 子項的 `type` 或 `style`，Slot 保留 key。
+不完整時回已有的值，errors 用存檔欄位的陣列路徑，不含 Form wrapper。例如 pulse 時長
+是 `["waveform", "length"]`，mux tone 的 ADC 是 `["tones", index, "ro_ch"]`。
 
-`context.ml_create_from_role` 與 `context.ml_edit` 都接受 [Form 與 module metadata 路徑](../../../../mcp/measure/README.md#library-template-rpc)。兩種 edits 同批驗證，成功才寫一次 Spec。Entry 驗證失敗時，建立 RPC 回 `invalid_params`，`data.errors` 列出 `{path, message}`；編輯 RPC 的混合批次回 `{valid: false, errors: [{path, message}]}`。Library 不變。
-
-帶佔位符的 role 使用固定 capture 的同名 resolved aliases。例如 qub_probe 要先在 Aliases 綁定 qubit。Name 的 component 不決定 alias；缺必要 alias 時回 invalid_params 並指名要綁定的名稱。`context.set_parameter(path="MG12.module.readout", value="MG12.readout.mux_ro")` 可建立缺失的 module slot，也可用 MG12.module 整份 mapping 寫入。回覆的 before 是原始 slot 值，不 materialize module。
+角色的佔位符取自同名 resolved aliases，不由條目名稱決定。缺少必要 alias 或 role 不存在時回
+`invalid_params`。Render 不需要 holder，不寫檔，也不改焦點或既有 capture。
+呼叫端補齊所有錯誤欄位後才[寫檔並 reload](../../../../mcp/measure/README.md#library-template-rpc)。
 
 ## Form commands
 
@@ -432,24 +436,18 @@ UI disabled rows, clone-source exclusion, tooltips and remote error presentation
 remain unchanged. Availability is not an extra precondition for use_point, Load,
 Save or other reads. Directory discovery errors still fail the request.
 
-## Installed-file reload and guarded writes
+## Installed-file reload
 
 For active file discovery, holder checks, `context.reload`, installed revisions
 and reload failures, follow [Point file read/write](../../../../mcp/measure/README.md#point-檔案讀寫).
 Invalid paths or contents return `invalid_params` with the path and reason.
 A stale installed base returns `precondition_failed` with `reason=revision_mismatch`.
 A non-holder receives the existing `not_holder` rejection before domain effects.
-The guarded owner-write contracts below are separate from the reload procedure.
 
-`context.set_parameter`, `context.aliases_set`, `context.ml_edit` and
-`context.ml_create_from_role` accept optional `expected_revision`.
-If supplied, the session owner compares it with that document's current disk hash
-before writing. Explicit null checks for
-a missing library or aliases file; parameters reject null. A library writer
-creates the absent file on its first nonempty edit. If the file already exists,
-null returns `revision_mismatch` without overwriting it. Omission keeps the
-original unguarded writer contract. These checks are optimistic, without a
-cross-process lock or a multi-file transaction.
+For `context.reload`, the caller must supply `expected_revision` with the
+installed base revision, not the hash of the edited file. Use null if the
+installed library or aliases file was absent. Reload reads the candidate and
+does not write it back.
 
 Recipe and startup code still use the context owner facets. Startup opens an
 entry before `ctx.context.apply_alias_rows(rows)`. That command validates and

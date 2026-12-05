@@ -339,12 +339,9 @@ def test_missing_library_allows_clone_and_use_without_creating_files(
         invoke("connect", {"port": fx.service.port})
         entry = invoke("rpc_call", {"method": "entry.new", "params": {"name": "q"}})
         invoke("rpc_call", {"method": "point.new", "params": {"label": "source"}})
-        invoke(
-            "rpc_call",
-            {
-                "method": "context.set_parameter",
-                "params": {"path": "general.ext.freq", "value": 5.0},
-            },
+        control = fx.ctrl.context_control
+        control.set_parameter(
+            require_target(capture_focus(control)), "general.ext.freq", 5.0
         )
         files = invoke("rpc_call", {"method": "entry.info"})["files"]
         library_source = Path(

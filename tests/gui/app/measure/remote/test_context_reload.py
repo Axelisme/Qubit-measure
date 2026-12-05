@@ -1,11 +1,11 @@
-"""Point-file reload and optimistic RPC writes through registered dispatch."""
+"""Point-file reload through registered RPC dispatch."""
 
 from hashlib import sha256
 from pathlib import Path
 from typing import Literal
 
 import pytest
-from zcu_tools.cfg_model import ConstWaveformCfg, PulseSpec, TemplateDef
+from zcu_tools.cfg_model import ConstWaveformCfg, PulseSpec
 from zcu_tools.gui.remote.errors import ErrorCode
 from zcu_tools.gui.session.aliases import AliasRow
 from zcu_tools.gui.session.context_types import FileRevision
@@ -16,15 +16,6 @@ from tests.gui.app.measure._record_support import require_target
 from ._point_application import PointApplication
 
 Document = Literal["parameters", "library", "aliases"]
-
-
-@pytest.fixture
-def application_templates() -> dict[str, TemplateDef]:
-    return {
-        "synthetic.const": TemplateDef(
-            ConstWaveformCfg, "Synthetic constant", {"length": 1.0}
-        )
-    }
 
 
 @pytest.fixture
@@ -98,45 +89,6 @@ def test_reload_installs_edited_disk_using_installed_base_revision(
         assert control.get_alias_rows(point=control.current_point_label()) == (
             AliasRow("driver", "Q1"),
         )
-
-
-@pytest.mark.parametrize("external_exists", [False, True])
-def test_library_writer_null_checks_absence_before_first_creation(
-    application: PointApplication, external_exists: bool
-) -> None:
-    info = application.open_entry()
-    application.result("point.new", {"label": "portable"})
-    path = info.result_path / "points/portable/library.yaml"
-    external = path.read_bytes() + b"# external creation\n"
-    path.unlink()
-    application.result("point.use", {"label": "portable"})
-    files = application.result("entry.info", {})["files"]
-    assert isinstance(files, list)
-    assert files[1] == {"document": "library", "path": str(path), "revision": None}
-    assert not path.exists()
-    if external_exists:
-        path.write_bytes(external)
-    params: dict[str, object] = {
-        "role_id": "synthetic.const",
-        "name": "Q1.waveforms.new",
-        "edits": [{"path": ["length"], "value": 0.2}],
-        "expected_revision": None,
-    }
-    if external_exists:
-        error = error_reply(application, "context.ml_create_from_role", params)
-        assert (error["code"], error.get("reason")) == (
-            ErrorCode.PRECONDITION_FAILED,
-            "revision_mismatch",
-        )
-        assert path.read_bytes() == external
-        assert application.result("entry.info", {})["files"] == files
-    else:
-        reply = application.rpc("context.ml_create_from_role", params)
-        assert reply["ok"] is True, reply
-        assert capture_focus(
-            application.controller.context_control
-        ).library.waveform_keys() == ("Q1.waveforms.new",)
-        assert path.is_file()
 
 
 def test_absent_library_reports_null_and_reloads_external_file(
@@ -326,104 +278,3 @@ def test_reload_requires_explicit_string_base_for_existing_parameter_file(
         application, "context.reload", {"path": str(file.path), **expected}
     )
     assert error["code"] == ErrorCode.INVALID_PARAMS, error
-
-
-WRITERS: tuple[tuple[str, Document, dict[str, object]], ...] = (
-    ("context.set_parameter", "parameters", {"path": "Q1.rate", "value": 30.0}),
-    ("context.aliases_set", "aliases", {"rows": [{"alias": "driver", "value": "Q1"}]}),
-    (
-        "context.ml_edit",
-        "library",
-        {
-            "kind": "waveform",
-            "name": "Q1.waveforms.seed",
-            "edits": [{"path": ["length"], "value": 30.0}],
-        },
-    ),
-    (
-        "context.ml_create_from_role",
-        "library",
-        {
-            "role_id": "synthetic.const",
-            "name": "Q1.waveforms.new",
-            "edits": [{"path": ["length"], "value": 30.0}],
-        },
-    ),
-)
-
-
-@pytest.mark.parametrize(("method", "document", "params"), WRITERS)
-def test_optional_writer_revision_rejects_stale_disk_without_side_effects(
-    application: PointApplication,
-    point_files: dict[Document, FileRevision],
-    method: str,
-    document: Document,
-    params: dict[str, object],
-) -> None:
-    control = application.controller.context_control
-    file = point_files[document]
-    before = capture_focus(control)
-    candidate = external_edit(file)
-    error = error_reply(
-        application, method, {**params, "expected_revision": file.revision}
-    )
-    assert (error["code"], error.get("reason")) == (
-        ErrorCode.PRECONDITION_FAILED,
-        "revision_mismatch",
-    ), error
-    assert file.path.read_bytes() == candidate
-    assert capture_focus(control).document() == before.document()
-    assert capture_focus(control).library.document() == before.library.document()
-    assert control.get_alias_rows(point=control.current_point_label()) == ()
-    assert control.get_file_revisions() == tuple(point_files.values())
-
-
-@pytest.mark.parametrize(
-    ("method", "document", "params"),
-    [writer for writer in WRITERS if writer[1] != "aliases"],
-)
-def test_optional_writer_revision_accepts_matching_disk_and_checks_null(
-    application: PointApplication,
-    point_files: dict[Document, FileRevision],
-    method: str,
-    document: Document,
-    params: dict[str, object],
-) -> None:
-    file = point_files[document]
-    error = error_reply(application, method, {**params, "expected_revision": None})
-    if document == "parameters":
-        assert error["code"] == ErrorCode.INVALID_PARAMS, error
-    else:
-        assert (error["code"], error.get("reason")) == (
-            ErrorCode.PRECONDITION_FAILED,
-            "revision_mismatch",
-        ), error
-    reply = application.rpc(method, {**params, "expected_revision": file.revision})
-    assert reply["ok"] is True, reply
-    installed = {
-        item.document: item
-        for item in application.controller.context_control.get_file_revisions()
-    }
-    assert installed[document].revision == sha256(file.path.read_bytes()).hexdigest()
-    assert installed[document].revision != file.revision
-
-
-def test_alias_writer_explicit_null_does_not_skip_missing_file_guard(
-    application: PointApplication, point_files: dict[Document, FileRevision]
-) -> None:
-    file = point_files["aliases"]
-    candidate = external_edit(file)
-    error = error_reply(
-        application, "context.aliases_set", {"rows": [], "expected_revision": None}
-    )
-    assert (error["code"], error.get("reason")) == (
-        ErrorCode.PRECONDITION_FAILED,
-        "revision_mismatch",
-    )
-    assert file.path.read_bytes() == candidate
-    assert (
-        application.controller.context_control.get_alias_rows(
-            point=application.controller.context_control.current_point_label()
-        )
-        == ()
-    )

@@ -28,6 +28,7 @@ from pydantic import (
 
 from zcu_tools.cfg_model import (
     CfgValidationContext,
+    ConfigBase,
     CZGateSpec,
     ModuleCfg,
     ModuleCfgFactory,
@@ -39,6 +40,8 @@ from zcu_tools.cfg_model import (
     WaveformCfg,
     WaveformCfgFactory,
     WaveformSpec,
+    concrete_spec_types,
+    is_waveform_spec_type,
     module_spec_from_raw,
     waveform_spec_from_raw,
 )
@@ -60,13 +63,38 @@ MODULE_LIBRARY_VERSION_TEXT = (
 # ADR-0072: the library owner defines concrete key partitions.
 MODULE_PARTITIONS = ("pulses", "readout", "reset", "gates")
 LIBRARY_PARTITIONS = (*MODULE_PARTITIONS, "waveforms")
-LIBRARY_PARTITION_DESCRIPTION = (
-    f"Module partitions: {', '.join(MODULE_PARTITIONS)}; waveform partition: waveforms."
-)
+type LibraryPartition = Literal["pulses", "readout", "reset", "gates", "waveforms"]
 _YAML_MAP = TypeAdapter(YamlMap)
 _YAML_VALUE = TypeAdapter(YamlValue)
 _READOUT_SPEC = TypeAdapter(ReadoutSpec)
 _RESET_SPEC = TypeAdapter(ResetWithHeraldSpec)
+
+
+def library_spec_partition(spec_type: type[ConfigBase]) -> LibraryPartition:
+    """Return the on-disk partition for a concrete ModuleSpec or WaveformSpec class.
+
+    Unknown classes raise TypeError. This does not validate values or read a file.
+    """
+    if issubclass(spec_type, PulseSpec):
+        return "pulses"
+    if issubclass(spec_type, concrete_spec_types(ReadoutSpec)):
+        return "readout"
+    if issubclass(spec_type, concrete_spec_types(ResetWithHeraldSpec)):
+        return "reset"
+    if issubclass(spec_type, CZGateSpec):
+        return "gates"
+    if is_waveform_spec_type(spec_type):
+        return "waveforms"
+    raise TypeError(f"Not a persistent library Spec: {spec_type.__name__}")
+
+
+def library_spec_content(spec: ModuleSpec | WaveformSpec) -> YamlMap:
+    """Return a Spec in library.yaml shape, with tags and unexpanded child keys.
+
+    Use the same model serialization as the library document. Non-YAML values
+    raise ValidationError. This does not read assets or mutate the Spec.
+    """
+    return _YAML_MAP.validate_python(spec.model_dump(mode="python"))
 
 
 class ComponentLibrary(BaseModel):
@@ -470,7 +498,7 @@ class LibrarySnapshot:
         """Copy a root's Spec mapping without materialization; ValueError/KeyError on bad/missing root."""
         _root_parts(path, kind=kind)
         spec = self.module_spec(path) if kind == "module" else self.waveform_spec(path)
-        return _YAML_MAP.validate_python(spec.model_dump(mode="python"))
+        return library_spec_content(spec)
 
     def invalid_entries(self) -> dict[str, str]:
         """Return omitted disk roots and their Spec validation diagnostics."""
