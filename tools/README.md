@@ -190,7 +190,7 @@ two_qubit/chevron [inline] gate.module.pulse_qubit1.freq hidden: true -> false
 Capture 擷取完所有選定 adapter 時回傳 0，工具或環境失敗回傳 1，用法錯誤回傳 2。不要使用沒有 `summary.json` 的未完成輸出。
 Compare 無差異時回傳 0，有差異時回傳 1，用法、讀取或格式錯誤時回傳 2。找到差異不代表 regression。依[實驗定義驗收](../tests/README.md#實驗定義)逐條標記預期或非預期。
 
-在 `b060b060f` 上，以 `QT_QPA_PLATFORM=offscreen` 使用 `ftf-demo` 的 `initial` fixture 工作點，不加 `--select` 跑兩輪擷取。每輪涵蓋整個 lab registry，耗時分別為 37.8 s 與 37.7 s。每輪的 116 個 adapter 中，110 個開表成功，其中 34 個回傳 FormErrors；6 個因 fixture 未定義 `$jpa` 而無法開表。兩份快照比較無差異。
+在 `2ffb7c7cb` 上，以 `QT_QPA_PLATFORM=offscreen` 使用 `ftf-demo` 的 `initial` fixture 工作點，不加 `--select` 跑兩輪擷取。每輪涵蓋整個 lab registry，整條 `uv run` 命令耗時分別為 39.8 s 與 38.9 s。116 個 adapter 全部開表成功，其中 34 個回傳 FormErrors。兩份快照比較無差異。Fixture 的 JPA 元件 `J1` 與 `$jpa` 別名只供本工具開 JPA 表單；FTF 沒有 JPA 模型，牆鐘不量 JPA 場景。
 
 ## 實驗 Run 牆鐘
 
