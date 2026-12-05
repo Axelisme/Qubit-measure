@@ -1,6 +1,6 @@
 # `gui.app.measure.writeback`
 
-**Last updated:** 2026-12-05，CZ gate 寫回格式
+**Last updated:** 2026-12-05，module metadata 編輯與 CZ gate 寫回
 
 **讀者：** framework-dev。寫回提案、review widget 與逐項 Apply 契約。
 
@@ -18,16 +18,23 @@ The caller supplies a read-only Run/Load DocumentSetCapture, the native tested
 module cfg, and exact dotted Spec paths with new values.
 The builder resolves the captured slot, copies `LibrarySnapshot.module_spec()`,
 and materializes `get_module()` through the existing native converter.
-It compares every other field and reports differing dotted paths.
-Equivalent inline values or different child keys with equal materialized values
-are accepted. The proposal preserves the library's original child keys.
+It compares materialized cfgs except for the exact updated paths and module
+metadata. Updating `tones.1.classifier` still checks that tone's frequency and
+ADC. An inline copy can omit metadata and still match. Equivalent materialized
+values can also match across different child keys. The proposal preserves the
+captured library's original child keys.
 
-Only the exact updated paths are excluded from comparison. Updating
-`tones.1.classifier` still checks that tone's frequency and ADC.
-`resources.parameter_fields.set_model_value` writes existing indexed elements;
-Spec validation remains with cfg_model. Circle and centroid3 proposals use the same builder and Apply contract.
-The builder has no classifier policy.
-It does not read the live target, write files or change Apply semantics.
+`metadata.<key>` sets or overwrites one literal key with a finite JSON value,
+creating the mapping if absent and keeping the other captured keys.
+`resources.parameter_fields.set_model_value` handles other updates, including
+existing indexed elements. The cfg_model validates the complete Spec.
+
+The builder follows ADR-0008: it has no classifier policy and does not read
+or write the live library. Apply replaces the complete Spec with the proposal,
+including its metadata. If the library changed after the Run,
+**Changes from library** compares the current and proposed leaves, including
+metadata additions and removals. JSON booleans differ from numbers, and keys
+containing dots use bracket notation, for example `metadata["fit.ci"]`.
 
 Primary and Post remain complete replacements. One batch accepts Primary before
 Post. Separate Apply calls use the last replacement, so applying center-only
@@ -39,10 +46,13 @@ The ledger owns a LifetimeScope and retires all open scalar/module editors when
 its host calls `detach()`. ExpTabWidget registers that cleanup for Analysis and
 Post-Analysis. Each dialog closes its own scope before completion. Module-form
 subscriptions and editor callbacks are removed before the tab's Qt children are
-deleted. Module editing uses a detached input copy. Cancel, Esc, window close
-and owner retirement reject the copy without changing the shared draft or Apply-as.
-Save installs the copy through controller admission, then commits a changed Apply-as
-name. Only successful Save closes the dialog; refusals stay inline for correction.
+deleted. Module editing uses a detached copy of the form input and metadata.
+The [same Metadata editor as Inspect](../../../session/README.md#結構) updates
+that copy, so its OK changes the preview without writing the library.
+Cancel, Esc, window close and owner retirement reject the copy without changing
+the shared draft or Apply-as. Save installs the form and metadata in the shared
+draft through controller admission, then commits a changed Apply-as name.
+Only successful Save closes the dialog; refusals stay inline for correction.
 Invalid local input disables Save. An invalid shared draft can still be opened
 and repaired. While the shared draft is invalid, Writes to library and Changes
 from library show unavailable, even after the local copy becomes valid. Saving

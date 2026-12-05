@@ -12,6 +12,8 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Mapping, Sequence
+from copy import copy, deepcopy
+from dataclasses import dataclass
 from types import UnionType, new_class
 from typing import (
     Annotated,
@@ -19,16 +21,18 @@ from typing import (
     Literal,
     Self,
     TypeAliasType,
+    TypeIs,
     Union,
     get_args,
     get_origin,
 )
 
-from pydantic import BaseModel, JsonValue
+from pydantic import BaseModel, JsonValue, TypeAdapter
 
 from zcu_tools.cfg_model import (
     ArbWaveformCfg,
     ConfigBase,
+    ModuleMetadata,
     ModuleSpec,
     Template,
     TemplateDef,
@@ -50,6 +54,8 @@ from zcu_tools.gui.session.context_types import LibraryChange
 from zcu_tools.gui.session.parameters import DocumentSetCapture
 
 type LibraryKind = Literal["module", "waveform"]
+
+_MODULE_METADATA = TypeAdapter(ModuleMetadata)
 
 # What a rejected put/replace/delete raises through apply_library_change and
 # put/replace: ExpectedError for the target, selection or invalid form input,
@@ -75,6 +81,13 @@ class LibraryEntryInvalid(InvalidInputError):
         super().__init__(f"Invalid {kind} entry: {details}")
 
 
+@dataclass(frozen=True)
+class _EntryTemplate[S: ConfigBase]:
+    spec_type: type[S]
+    template: Template
+    catalog: Mapping[str, TemplateDef]
+
+
 class LibraryEntryForm[S: ConfigBase](ABC):
     """Form editing state for one persistent module or waveform Spec.
 
@@ -83,7 +96,7 @@ class LibraryEntryForm[S: ConfigBase](ABC):
     "module" or "waveform", the library family that put/replace write.
     parameters is the fixed capture given at construction; env is the FormEnv
     built from it once (its parameters and library). state is the FormState
-    whose base and input start as the Spec's projection. Callers write
+    whose base and input start as the Spec's projection or template input. Callers write
     state with env, for example state.write(batch, env) or a FormEditor
     built on (state, env); Revert is state.reset(state.base). Discarding the
     form is dropping it: it holds no session or resource. Single-threaded.
@@ -92,24 +105,30 @@ class LibraryEntryForm[S: ConfigBase](ABC):
     kind: ClassVar[LibraryKind]
 
     def __init__(
-        self, spec: S, parameters: DocumentSetCapture, *, arb_names: Sequence[str]
+        self,
+        spec: S | _EntryTemplate[S],
+        parameters: DocumentSetCapture,
+        *,
+        arb_names: Sequence[str],
     ) -> None:
-        """Project spec into a new form that evaluates against parameters.
+        """Build a form that evaluates against parameters.
 
-        spec is a concrete persistent module or waveform Spec of this form's
-        family; it is not modified. Child library keys stay keys. The shared
-        generator leaves out optional desc fields; the produced
-        Spec has their defaults, not spec's values. arb_names are the arb
-        waveform asset keys captured by the host: every arb waveform data
-        field in this Spec, at the root or inline, accepts only these names.
+        An existing Spec must belong to this form's family. It is not modified,
+        and child library keys stay keys. from_template supplies template input
+        instead when no Spec exists yet. Every arb waveform data field, at the
+        root or inline, accepts only the asset keys captured in arb_names.
         An empty sequence accepts none.
-        A spec that is not a concrete persistent Spec raises TypeError.
-        Values that do not fit the generated input raise ValueError.
         """
-        self._form = module_form(type(spec))
+        spec_type = spec.spec_type if isinstance(spec, _EntryTemplate) else type(spec)
+        self._form = module_form(spec_type)
         self._parameters = parameters
         self._env = FormEnv(parameters=parameters, library=parameters.library)
-        projected = self._form.input_from_spec(spec, self._env)
+        if isinstance(spec, _EntryTemplate):
+            projected = self._form.template_input(
+                spec.template, spec.catalog, self._env
+            )
+        else:
+            projected = self._form.input_from_spec(spec, self._env)
         model = _with_arb_choices(projected.model, tuple(arb_names))
         self._state: FormState[FormModel] = FormState(FormInput(model, projected.data))
 
@@ -134,18 +153,11 @@ class LibraryEntryForm[S: ConfigBase](ABC):
         Bad templates raise the generator's errors; incomplete inputs remain
         editable and spec()/put() reject them with LibraryEntryInvalid.
         """
-        # Template input may be incomplete, so there is no Spec for __init__ yet.
-        entry = cls.__new__(cls)
-        entry._form = module_form(spec_type)
-        entry._parameters = parameters
-        entry._env = FormEnv(
-            parameters=parameters,
-            library=parameters.library,
+        return cls(
+            _EntryTemplate(spec_type, template, catalog),
+            parameters,
+            arb_names=arb_names,
         )
-        projected = entry._form.template_input(template, catalog, entry._env)
-        model = _with_arb_choices(projected.model, tuple(arb_names))
-        entry._state = FormState(FormInput(model, projected.data))
-        return entry
 
     @property
     def parameters(self) -> DocumentSetCapture:
@@ -163,15 +175,12 @@ class LibraryEntryForm[S: ConfigBase](ABC):
         return self._state
 
     def detached_copy(self) -> Self:
-        """Return independent input/base with the same declaration and capture.
+        """Return an independent draft with the same declaration and capture.
 
-        The copy starts at this form's current input. It subscribes to nothing
-        and writes nothing. The caller installs its input on Save.
+        The copy starts at this form's current input and module metadata. It
+        subscribes to nothing and writes nothing.
         """
-        entry = type(self).__new__(type(self))
-        entry._form = self._form
-        entry._parameters = self._parameters
-        entry._env = self._env
+        entry = copy(self)
         entry._state = FormState(self.state.input)
         return entry
 
@@ -220,14 +229,106 @@ class LibraryEntryForm[S: ConfigBase](ABC):
 
 
 class ModuleEntryForm(LibraryEntryForm[ModuleSpec]):
-    """Library entry form for a module Spec: pulse, readout, reset or gate."""
+    """Edit a pulse, readout, reset or gate Spec and its separate metadata draft."""
 
     kind = "module"
+
+    def __init__(
+        self,
+        spec: ModuleSpec | _EntryTemplate[ModuleSpec],
+        parameters: DocumentSetCapture,
+        *,
+        arb_names: Sequence[str],
+    ) -> None:
+        """Build the form, retaining metadata only when opening an existing Spec."""
+        super().__init__(spec, parameters, arb_names=arb_names)
+        self._opened_spec = (
+            None if isinstance(spec, _EntryTemplate) else spec.model_copy(deep=True)
+        )
+        self._metadata: ModuleMetadata | None = None
+        self._metadata_callbacks: list[Callable[[], None]] = []
+
+    def detached_copy(self) -> Self:
+        """Copy current fields and metadata without carrying any subscribers."""
+        entry = super().detached_copy()
+        entry._metadata_callbacks = []
+        return entry
+
+    def subscribe_metadata(self, callback: Callable[[], None]) -> Callable[[], None]:
+        """Call callback after a metadata change; return its unsubscribe operation.
+
+        Callbacks run synchronously on this draft's owner thread. Validation
+        failures and unchanged replacements do not notify.
+        """
+        self._metadata_callbacks.append(callback)
+
+        def unsubscribe() -> None:
+            self._metadata_callbacks.remove(callback)
+
+        return unsubscribe
+
+    def metadata(self) -> ModuleMetadata:
+        """Return a detached copy of the root metadata draft, empty when absent."""
+        if self._metadata is not None:
+            return deepcopy(self._metadata)
+        if self._opened_spec is not None:
+            return deepcopy(self._opened_spec.metadata)
+        return {}
+
+    def replace_metadata(self, metadata: ModuleMetadata) -> None:
+        """Replace root metadata in the draft; an empty mapping clears it.
+
+        Invalid keys or non-JSON values raise ValueError without changing the
+        draft. A changed mapping notifies metadata subscribers. Use replace()
+        to include the validated draft in a library write.
+        """
+        candidate = _MODULE_METADATA.validate_python(metadata)
+        # Python equality conflates bools with numbers and ignores mapping order.
+        if _MODULE_METADATA.dump_json(candidate) == _MODULE_METADATA.dump_json(
+            self.metadata()
+        ):
+            return
+        self._metadata = candidate
+        for callback in tuple(self._metadata_callbacks):
+            callback()
+
+    def set_metadata_key(self, key: str, value: JsonValue) -> None:
+        """Set one literal root metadata key, keeping other keys in the draft.
+
+        Invalid keys or values raise ValueError without changing the draft.
+        Use replace() to include the change in a library write.
+        """
+        self.replace_metadata(self.metadata() | {key: value})
+
+    def result(self) -> ModuleSpec | FormErrors:
+        """Return a Spec with the draft metadata and valid form values, or field errors."""
+        value = super().result()
+        if isinstance(value, FormErrors):
+            return value
+        value.metadata = self.metadata()
+        if self._opened_spec is not None:
+            _retain_inline_metadata(value, self._opened_spec)
+        return value
 
     def _change(
         self, action: Literal["put", "replace"], path: str, new_path: str | None
     ) -> LibraryChange:
         return LibraryChange("module", action, path, new_path, module=self.spec())
+
+
+def _is_module_spec(value: object) -> TypeIs[ModuleSpec]:
+    return isinstance(value, ConfigBase) and is_module_spec_type(type(value))
+
+
+def _retain_inline_metadata(edited: ModuleSpec, opened: ModuleSpec) -> None:
+    """Keep metadata on existing inline module children, not refs or new families."""
+    for name, child in edited:
+        if not _is_module_spec(child):
+            continue
+        previous: object = getattr(opened, name, None)
+        if _is_module_spec(previous) and type(child) is type(previous):
+            child.metadata = deepcopy(previous.metadata)
+            _retain_inline_metadata(child, previous)
 
 
 class WaveformEntryForm(LibraryEntryForm[WaveformSpec]):

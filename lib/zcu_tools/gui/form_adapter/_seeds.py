@@ -4,6 +4,7 @@ from collections.abc import Mapping
 from typing import Literal, get_args, get_origin
 
 from pydantic import BaseModel, JsonValue
+from pydantic.fields import FieldInfo
 from pydantic_core import PydanticUndefinedType
 
 from zcu_tools.cfg_model import (
@@ -225,6 +226,21 @@ def disabled_model_defaults(model: type[BaseModel]) -> dict[str, JsonValue]:
     }
 
 
+def unsupported_module_field(name: str, info: FieldInfo) -> bool:
+    """Exclude optional annotations from editable input, not from persistent Specs."""
+    return not info.is_required() and name == "metadata"
+
+
+def _persistent_defaults(model: type[BaseModel]) -> dict[str, JsonValue]:
+    """Fill editable defaults without turning omitted annotations into seeds."""
+    defaults = {
+        name: value
+        for name, value in static_defaults(model).items()
+        if not unsupported_module_field(name, model.model_fields[name])
+    }
+    return disabled_model_defaults(model) | persistent_input(model, defaults)
+
+
 def complete_input(
     model: type[BaseModel],
     authored: Mapping[str, JsonValue],
@@ -242,8 +258,7 @@ def complete_input(
     if unknown:
         paths = sorted(".".join((*path, name)) for name in unknown)
         raise ValueError(f"Unknown or unsupported seeds for {model.__name__}: {paths}")
-    data = persistent_input(model, static_defaults(model))
-    data = disabled_model_defaults(model) | data
+    data = _persistent_defaults(model)
     data.update(authored)
     for name, value in tuple(data.items()):
         info = model.model_fields[name]

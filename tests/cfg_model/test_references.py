@@ -29,7 +29,7 @@ def pulse() -> PulseSpec:
         freq=123.5,
         gain=0.25,
         waveform="wave",
-        desc="wave",
+        metadata={"desc": "wave"},
     )
 
 
@@ -75,7 +75,7 @@ def test_inline_pulses_rewrite_waveforms_without_mutating_input(
     children = [child for _, child in mapped if isinstance(child, PulseSpec)]
     assert children
     assert all(child.waveform == "Q1.waveforms.base" for child in children)
-    assert all(child.desc == "wave" for child in children)
+    assert all(child.metadata == {"desc": "wave"} for child in children)
     children[0].gain = 0.75
     assert spec.model_dump() == original
 
@@ -103,7 +103,7 @@ def test_nested_inline_flat_top_rewrites_only_its_ramp_reference() -> None:
     assert mapped.waveform.raise_waveform == "Q1.waveforms.ramp"
     assert mapped.waveform.length == 0.125
     assert mapped.freq == 123.5
-    assert mapped.desc == "wave"
+    assert mapped.metadata == {"desc": "wave"}
     mapped.waveform.length = 0.5
     assert spec.waveform.length == 0.125
     assert spec.waveform.raise_waveform == "ramp"

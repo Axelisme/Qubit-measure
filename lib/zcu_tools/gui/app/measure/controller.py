@@ -1016,9 +1016,11 @@ class Controller:
         aliases raise InvalidInputError naming the required bindings. Expr seeds
         use the fixed alias-aware capture, and bound Slots keep child library keys.
         The new state uses template_input's specialized model. Optional edits
-        map model-field paths to Form input JSON and are applied as one batch
-        before validation. Invalid edits or Form results raise LibraryEntryInvalid
-        with field errors and leave the library unchanged.
+        map model-field paths to Form input JSON. For modules, ("metadata",)
+        replaces the metadata mapping and ("metadata", key) sets one literal key.
+        All edits are staged before validation and a single write. Invalid edits
+        or Form results raise LibraryEntryInvalid with field errors and leave
+        the library unchanged.
         """
         if not name:
             raise FailedPreconditionError("Entry name must not be empty.")
@@ -1070,7 +1072,7 @@ class Controller:
         )
         if edits is not None:
             try:
-                entry.state.write(edits, entry.env)
+                self._write_library_edits(entry, edits)
             except (
                 FormPathError,
                 FormInputRejected,
@@ -1108,15 +1110,72 @@ class Controller:
             arb_names=self._arb_waveform_svc.list_data_keys(),
         )
 
-    def _commit_library_entry(
-        self, entry: ModuleEntryForm | WaveformEntryForm, name: str
+    def _write_library_edits(
+        self,
+        entry: ModuleEntryForm | WaveformEntryForm,
+        batch: Mapping[FormWritePath, JsonValue],
     ) -> None:
-        """Put entry's current Spec at root name in its captured library.
+        """Stage edits on a disposable entry; mixed batches report errors by path."""
+        form_edits = {
+            path: value for path, value in batch.items() if path[:1] != ("metadata",)
+        }
+        if len(form_edits) == len(batch):
+            entry.state.write(batch, entry.env)
+            return
 
-        Invalid input raises LibraryEntryInvalid without writing. Target,
-        conflict and I/O failures from apply_library_change propagate.
-        """
-        self._context_control.apply_library_change(entry.parameters, entry.put(name))
+        errors = self._stage_metadata_edits(
+            entry,
+            {path: value for path, value in batch.items() if path not in form_edits},
+        )
+        try:
+            if form_edits:
+                entry.state.write(form_edits, entry.env)
+        except (FormPathError, FormInputRejected, StructureError) as exc:
+            errors[exc.path] = str(exc)
+        except FormCommandError as exc:
+            errors[()] = str(exc)
+        except PydanticCustomError as exc:
+            if exc.type != "form_field" or exc.context is None:
+                raise
+            errors[exc.context["path"]] = exc.context["message"]
+        else:
+            if errors:
+                result = entry.result()
+                if isinstance(result, FormErrors):
+                    errors.update(result.messages)
+        if errors:
+            raise LibraryEntryInvalid(entry.kind, FormErrors(errors))
+
+    def _stage_metadata_edits(
+        self,
+        entry: ModuleEntryForm | WaveformEntryForm,
+        edits: Mapping[FormWritePath, JsonValue],
+    ) -> dict[FormWritePath, str]:
+        """Apply metadata edits in request order and collect rejections by path."""
+        errors: dict[FormWritePath, str] = {}
+        for path, value in edits.items():
+            try:
+                self._write_metadata_edit(entry, path, value)
+            except ValueError as exc:
+                errors[path] = str(exc)
+        return errors
+
+    @staticmethod
+    def _write_metadata_edit(
+        entry: ModuleEntryForm | WaveformEntryForm,
+        path: FormWritePath,
+        value: JsonValue,
+    ) -> None:
+        if not isinstance(entry, ModuleEntryForm):
+            raise ValueError("metadata is only supported on modules")
+        if path == ("metadata",):
+            if not isinstance(value, dict):
+                raise ValueError("metadata replacement must be a mapping")
+            entry.replace_metadata(value)
+        elif len(path) == 2 and isinstance(path[1], str):
+            entry.set_metadata_key(path[1], value)
+        else:
+            raise ValueError("expected ['metadata'] or ['metadata', '<key>']")
 
     def edit_library_entry(
         self,
@@ -1126,21 +1185,19 @@ class Controller:
         *,
         save_as: str | None = None,
     ) -> FormErrors | None:
-        """Apply one Form write batch to library root name and write it if valid.
+        """Validate one library-entry edit batch and write it if valid.
 
-        The root opens at one fixed selected-point capture. batch maps model-field leaf
-        paths to Form input values, such as {"expr": text} for an expression
-        or a plain key string for a child library entry, and is written in one
-        FormState.write. A valid result is put at save_as, which must be a
-        new root of this kind, or at name when save_as is None; save_as leaves
-        name unchanged. Returns None after the write, or the form's FormErrors
-        with the library unchanged. Unknown or overlapping paths, an existing
-        save_as root, an unknown kind or a missing root raise
-        InvalidInputError before any write. Form structural/owner refusals and
-        directed form_field source errors also raise InvalidInputError with
-        reason_code form_errors. Unexpected provider failures retain their
-        original types. Target, conflict and I/O failures from
-        apply_library_change propagate.
+        The root opens at one fixed selected-point capture. batch maps model-field
+        paths to Form input JSON, e.g. {"expr": text} for an expression or a
+        plain string for a child library key. For modules, ("metadata",) replaces
+        the metadata mapping and ("metadata", key) sets one literal key.
+        A valid result is written once at name or at the unused save_as root
+        of this kind; save_as leaves name unchanged. Returns None after the
+        write, or FormErrors for invalid input with the library unchanged.
+        With metadata edits, path and structural/owner refusals also return
+        FormErrors; otherwise they raise InvalidInputError with reason_code
+        form_errors. An existing save_as, unknown kind or missing root raises
+        InvalidInputError. Provider, target, conflict and I/O failures propagate.
         """
         entry = self._open_library_entry(item_kind, name)
         if save_as is not None:
@@ -1155,7 +1212,9 @@ class Controller:
                     f"{item_kind} destination already exists: {save_as!r}"
                 )
         try:
-            entry.state.write(batch, entry.env)
+            self._write_library_edits(entry, batch)
+        except LibraryEntryInvalid as exc:
+            return exc.errors
         except (
             FormPathError,
             FormInputRejected,
@@ -1168,7 +1227,12 @@ class Controller:
                 raise
             raise InvalidInputError(str(exc), reason_code="form_errors") from exc
         try:
-            self._commit_library_entry(entry, name if save_as is None else save_as)
+            change = (
+                entry.replace(name, name)
+                if save_as is None and isinstance(entry, ModuleEntryForm)
+                else entry.put(name if save_as is None else save_as)
+            )
+            self._context_control.apply_library_change(entry.parameters, change)
         except LibraryEntryInvalid as exc:
             return exc.errors
         return None

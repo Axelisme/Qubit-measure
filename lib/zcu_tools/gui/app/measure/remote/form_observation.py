@@ -247,11 +247,27 @@ def _error_rows(messages: Mapping[FormPath, str]) -> list[FormError]:
     ]
 
 
-def form_writes(raw: object) -> Mapping[FormWritePath, JsonValue]:
-    """Decode unique path/value edits; Form owns leaf and value validation.
+def _edit_path_error(message: str, path: list[object] | None) -> RemoteError:
+    if path is None:
+        return RemoteError(ErrorCode.INVALID_PARAMS, message)
+    return RemoteError(
+        ErrorCode.INVALID_PARAMS,
+        f"{message}: {path!r}",
+        reason="form_errors",
+        data={"errors": [{"path": path, "message": message}]},
+    )
+
+
+def form_writes(
+    raw: object, *, literal_key_root: str | None = None
+) -> Mapping[FormWritePath, JsonValue]:
+    """Decode unique path/value edits; the resource owns path and value semantics.
 
     Reject malformed edit objects, paths, duplicate paths and non-JSON input
     with invalid_params before invoking the resource. Values retain Form tags.
+    Under literal_key_root, pass empty string segments to the resource for
+    key-specific errors rather than treating them as missing Form field names;
+    decoder errors on those paths also carry the original path.
     """
     if not isinstance(raw, list):
         raise RemoteError(ErrorCode.INVALID_PARAMS, "edits must be an array")
@@ -262,19 +278,23 @@ def form_writes(raw: object) -> Mapping[FormWritePath, JsonValue]:
         raw_path = edit["path"]
         if not isinstance(raw_path, list) or not raw_path:
             raise RemoteError(ErrorCode.INVALID_PARAMS, "path must be a nonempty array")
+        literal_path = (
+            raw_path
+            if literal_key_root is not None and raw_path[0] == literal_key_root
+            else None
+        )
         segments: list[str | int] = []
         for segment in raw_path:
             if not isinstance(segment, (str, int)) or (
-                isinstance(segment, str) and not segment
+                segment == "" and literal_path is None
             ):
-                raise RemoteError(
-                    ErrorCode.INVALID_PARAMS,
-                    "path segments must be field names or integer indexes",
+                raise _edit_path_error(
+                    "path segments must be field names or integer indexes", literal_path
                 )
             segments.append(segment)
         path = tuple(segments)
         if path in batch:
-            raise RemoteError(ErrorCode.INVALID_PARAMS, "duplicate edit path")
+            raise _edit_path_error("duplicate edit path", literal_path)
         try:
             value = TypeAdapter(JsonValue).validate_python(edit["value"])
         except ValueError as error:

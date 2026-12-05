@@ -17,6 +17,7 @@ from zcu_tools.cfg_model import (
     waveform_spec_from_raw,
 )
 from zcu_tools.core.waveform_format import WaveformSamples
+from zcu_tools.program.v2.modules import ModuleCfgFactory, PulseResetCfg
 from zcu_tools.resources.context.library import (
     ComponentLibrary,
     LibrarySnapshot,
@@ -139,6 +140,110 @@ def test_library_without_assets_supports_specs_but_rejects_arb_materialization(
     )
     with pytest.raises(ValueError, match="assets"):
         snapshot.get_waveform("Q1.waveforms.arb")
+
+
+def test_module_metadata_round_trips_from_library_to_native_cfg(
+    library_path: Path,
+) -> None:
+    library_path.write_text(
+        """format: zcu.module-library
+format_version: '2.0'
+components:
+  Q1:
+    pulses:
+      plain: {type: pulse, waveform: Q1.waveforms.base, ch: 0, freq: 100, gain: 0.25, nqz: 1}
+      empty: {type: pulse, waveform: Q1.waveforms.base, ch: 0, freq: 100, gain: 0.25, nqz: 1, metadata: {}}
+      pi:
+        type: pulse
+        waveform: Q1.waveforms.base
+        ch: 0
+        freq: 100
+        gain: 0.25
+        nqz: 1
+        metadata:
+          fidelity: 0.9992
+          trials: [1000, 1001]
+          context: {note: '2026-12-05', repeated: true, error: null}
+    waveforms:
+      base: {style: const, length: 0.05}
+    reset:
+      active:
+        type: reset/pulse
+        pulse_cfg: Q1.pulses.pi
+        metadata: {label: fast}
+""",
+        encoding="utf-8",
+    )
+    expected = {
+        "fidelity": 0.9992,
+        "trials": [1000, 1001],
+        "context": {"note": "2026-12-05", "repeated": True, "error": None},
+    }
+    library = open_library(library_path)
+    snapshot = library.snapshot()
+    assert snapshot.entry_value("Q1.pulses.pi", kind="module")["metadata"] == expected
+    with library.edit() as draft:
+        draft.set_module("Q1.pulses.new", pulse())
+    # Only the annotated pulse and reset retain metadata keys on disk.
+    assert library_path.read_text(encoding="utf-8").count("metadata:") == 2
+    snapshot = open_library(library_path).snapshot()
+    assert snapshot.entry_value("Q1.pulses.pi", kind="module")["metadata"] == expected
+    cfg = snapshot.get_module("Q1.reset.active")
+    assert cfg.to_dict()["metadata"] == {"label": "fast"}
+    cfg.set_param("gain", 0.5)
+    native = ModuleCfgFactory.from_core(cfg, context=None)
+    assert isinstance(native, PulseResetCfg)
+    assert native.pulse_cfg.gain == 0.5
+    saved_cfg = json.loads(native.model_dump_json())
+    assert saved_cfg["metadata"] == {"label": "fast"}
+    assert saved_cfg["pulse_cfg"]["metadata"] == expected
+
+
+@pytest.mark.parametrize(
+    ("field", "path"),
+    [
+        ("metadata: {1: bad}", "metadata[1]"),
+        ('metadata: {section: {"": empty}}', "metadata['section']['']"),
+        ("metadata: {values: [0, .nan]}", "metadata['values'][1]"),
+        ("metadata: {limits: {high: .inf}}", "metadata['limits']['high']"),
+        ("metadata: {measured: 2026-12-05}", "metadata['measured']"),
+        pytest.param("desc: legacy note", "desc", id="legacy-desc"),
+    ],
+)
+def test_invalid_module_field_yields_a_path_without_hiding_valid_entries(
+    library_path: Path, field: str, path: str
+) -> None:
+    original = f"""format: zcu.module-library
+format_version: '2.0'
+components:
+  Q1:
+    pulses:
+      good: {{type: pulse, waveform: Q1.waveforms.base, ch: 0, freq: 100, gain: 0.25, nqz: 1}}
+      bad:
+        type: pulse
+        waveform: Q1.waveforms.base
+        ch: 0
+        freq: 100
+        gain: 0.25
+        nqz: 1
+        {field}
+    waveforms:
+      base: {{style: const, length: 0.05}}
+      bad: {{style: const, length: 0.05, metadata: {{no: waveform}}}}
+"""
+    library_path.write_text(original, encoding="utf-8")
+    library = open_library(library_path)
+    snapshot = library.snapshot()
+    assert snapshot.module_keys() == ("Q1.pulses.good",)
+    assert snapshot.waveform_keys() == ("Q1.waveforms.base",)
+    assert path in snapshot.invalid_entries()["Q1.pulses.bad"]
+    assert not library.refresh()
+    assert library_path.read_text(encoding="utf-8") == original
+    with library.edit() as draft:
+        draft.set_module("Q1.pulses.good", pulse(gain=0.5))
+    reopened = open_library(library_path).snapshot()
+    assert not reopened.invalid_entries()
+    assert reopened.entry_value("Q1.pulses.good", kind="module")["gain"] == 0.5
 
 
 def test_header_only_open_and_empty_edit_do_not_rewrite(

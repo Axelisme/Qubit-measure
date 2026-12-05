@@ -137,15 +137,18 @@ class ModuleCfgFactory:
             )
         if isinstance(core_cfg, core_cfgs.PulseResetCfg):
             return PulseResetCfg(
-                pulse_cfg=_pulse_from_core(core_cfg.pulse_cfg, context=context)
+                metadata=core_cfg.metadata,
+                pulse_cfg=_pulse_from_core(core_cfg.pulse_cfg, context=context),
             )
         if isinstance(core_cfg, core_cfgs.TwoPulseResetCfg):
             return TwoPulseResetCfg(
+                metadata=core_cfg.metadata,
                 pulse1_cfg=_pulse_from_core(core_cfg.pulse1_cfg, context=context),
                 pulse2_cfg=_pulse_from_core(core_cfg.pulse2_cfg, context=context),
             )
         if isinstance(core_cfg, core_cfgs.BathResetCfg):
             return BathResetCfg(
+                metadata=core_cfg.metadata,
                 cavity_tone_cfg=_pulse_from_core(
                     core_cfg.cavity_tone_cfg, context=context
                 ),

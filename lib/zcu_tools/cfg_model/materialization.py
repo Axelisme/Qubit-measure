@@ -86,7 +86,11 @@ def _persistent_raw(value: object) -> object:
     if isinstance(value, Mapping):
         if not all(isinstance(key, str) for key in value):
             raise ValueError("Not a persistent value: mapping keys must be strings")
-        return {key: _persistent_raw(child) for key, child in value.items()}
+        # Module metadata validates the original JSON values and reports their paths.
+        return {
+            key: child if key == "metadata" else _persistent_raw(child)
+            for key, child in value.items()
+        }
     if isinstance(value, list):
         return [_persistent_raw(child) for child in value]
     if type(value) in (type(None), bool, int, float, str):

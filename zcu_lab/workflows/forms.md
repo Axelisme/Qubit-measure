@@ -68,7 +68,7 @@ Defaults 在同一 capture 解析 $qubit.module.x180.waveform.length，以具體
 Frequency stage 保留 probe waveform/長度，頻率由 tracker 掃描設定，線寬自適應 gain 從 probe 的 gain 起跑。Rabi 與下游仍用 `qub_pulse`。
 每次 attempt 的實際 probe gain 照舊存入 `frequency.probe_gains`。
 三個 plan 表單用 `gui.form_adapter.ModuleInputField` 生成 tagged module 欄位，在 `converters(env)` 與 `options(env)` 綁同一份固定 capture，經公開 `to_spec` 取 key 或持久 Spec，再交 captured core/native factories materialize modules 與 assets。Inline 保留全部 module 家族，ref choices 仍依各欄位的原篩選，nullable reset 保 None。科學檢查仍由 workflows 負責。
-Inline module 子表單與 `input_schema` 不含 `desc`，`to_spec` 使用 Spec 預設值。把 library key 複製成 Inline 時，description 捨棄 library 原值、改用預設。Pulse 不保存 `ro_ch`。Flat `PulseReadoutCfg.ro_ch` 是必填 ADC 通道，表單照常提供編輯。
+Inline module 子表單與 `input_schema` 不含 metadata。`to_spec` 產出的 inline Spec 使用空 metadata。把 library key 複製成 Inline 時不複製來源的 metadata。Pulse 不保存 `ro_ch`。Flat `PulseReadoutCfg.ro_ch` 是必填 ADC 通道，表單照常提供編輯。
 Pure arb drive 不能改 Length-Rabi duration，回 qub_pulse consuming-field error；flat_top arb ramp 與 arb readout 保留。
 這裡不提供 gain-Rabi、time-scaling、live repository lookup 或 guessed modules。
 

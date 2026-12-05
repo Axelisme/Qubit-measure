@@ -224,6 +224,20 @@ def test_module_leaf_changes_include_additions_removals_and_nested_fields():
     assert edit_dialogs.module_changes({"freq": 1}, {"freq": 1}) == []
 
 
+def test_module_preview_distinguishes_literal_dotted_keys_and_json_booleans():
+    from zcu_tools.gui.app.measure.writeback import edit_dialogs
+
+    changes = edit_dialogs.module_changes(
+        {"metadata": {"fit.ci": [0.8], "fit": {"ci": [0.9]}, "valid": True}},
+        {"metadata": {"fit": {"ci": [0.95]}, "valid": 1}},
+    )
+    assert {c.path: (c.current, c.proposed) for c in changes} == {
+        'metadata["fit.ci"].0': ("0.8", "—"),
+        "metadata.fit.ci.0": ("0.9", "0.95"),
+        "metadata.valid": ("True", "1"),
+    }
+
+
 @pytest.fixture
 def module_editor(qapp, monkeypatch):
     callback_errors = []

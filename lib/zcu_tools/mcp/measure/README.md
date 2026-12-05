@@ -1,6 +1,6 @@
 # `zcu_tools/mcp/measure/`
 
-**Last updated:** 2026-12-04，具名視窗、recipe 審查圖、保存收尾與 SoC 就緒狀態
+**Last updated:** 2026-12-05，Library metadata edits
 
 **讀者：** agent、framework-dev。查閱量測 MCP 的啟動、表單、operation 與寫回契約。
 
@@ -110,7 +110,7 @@ Recipe 內部仍走 owner API，無須改成直接編輯檔案。
 從 owner template 建立 Library 項目時，先經 `rpc_call` 呼叫
 `context.ml_list_roles`，再呼叫 `context.ml_create_from_role`。
 Params 提供 `role_id` 與未使用的 `name`，例如 `R1.readout.mux`。
-可選 `edits` 與 `context.ml_edit` 同形狀，path 是 model-field 陣列：
+可選的 `edits` 與 `context.ml_edit` 同形狀。每筆提供 `path` 陣列與 `value`：
 
 ```json
 {"role_id": "readout/mux:blank", "name": "R1.readout.mux",
@@ -118,10 +118,18 @@ Params 提供 `role_id` 與未使用的 `name`，例如 `R1.readout.mux`。
 ```
 
 Template 有必填欄位時，先在 edits 補齊，例如 blank mux 的 tones。
-Expression 使用 `{"expr": "<text>"}`。GUI 先把 edits 套到 template input，
-再驗證並寫入合法 Spec。錯誤 path、value 或 Form result 回
-`invalid_params`，`data.errors` 列 `{path, message}`，Library 不變。
-成功回 `{created: name}`。直接編輯 Library 檔案時仍走上節 reload 流程。
+Form 路徑沿用表單欄位與 wrappers，expression 使用 `{"expr": "<text>"}`。
+
+兩個 RPC 都接受 module 的 metadata 路徑。Waveform 不接受這些路徑。
+
+- `{"path": ["metadata", "fidelity"], "value": 0.99}` 設定一個 key，保留其他 key。
+- `{"path": ["metadata"], "value": {"note": "GE, 10k shots"}}` 替換整份 mapping。省略的 key 會刪除，傳 `{}` 清空。
+- Key 必須是非空字串。值可用有限的 JSON 資料，包含巢狀陣列、物件與 `null`。Metadata 不求值，巢狀資料要以整個 key 的值寫入，不用更深的路徑。
+
+Form 與 metadata edits 可放在同一批。Metadata edits 依列出順序套用。整批合法才寫一次，否則 Library 不變。
+Entry 驗證失敗時，`context.ml_create_from_role` 回 `invalid_params`，`data.errors` 列出 `{path, message}`；成功回 `{created: name}`。
+`context.ml_edit` 的 metadata 批次驗證失敗時回 `{valid: false, errors: [{path, message}]}`。
+直接編輯 Library 檔案時仍走上節 reload 流程。
 
 ## Setup 工具
 

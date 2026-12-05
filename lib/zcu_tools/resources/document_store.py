@@ -30,7 +30,7 @@ from io import StringIO
 from math import isnan
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-from typing import Literal, cast
+from typing import Literal, TypeIs, overload
 
 from filelock import FileLock, Timeout
 from pydantic import BaseModel, TypeAdapter
@@ -182,7 +182,7 @@ class LockTimeoutError(TimeoutError):
         super().__init__(f"{lock_path}: lock acquisition timed out after {timeout}s")
 
 
-def _same_value(original: YamlValue | _Missing, current: YamlValue | _Missing) -> bool:
+def _same_value(original: object, current: object) -> bool:
     if isinstance(original, dict) and isinstance(current, dict):
         return original.keys() == current.keys() and all(
             _same_value(value, current[key]) for key, value in original.items()
@@ -357,26 +357,30 @@ def _public_snapshot[T: BaseModel](validated: T) -> T:
     return snapshot
 
 
-def _changes(
-    base: YamlValue | _Missing, draft: YamlValue | _Missing, path: FieldPath = ()
-) -> Iterator[tuple[FieldPath, YamlValue | _Missing]]:
-    """Yield changed mapping leaves; treat each list as one conflict/notice path."""
-    if isinstance(base, dict) and isinstance(draft, dict):
+def _string_mapping(value: object) -> TypeIs[dict[str, object]]:
+    return isinstance(value, dict) and all(isinstance(key, str) for key in value)
+
+
+def _changed_paths(
+    base: object, draft: object, path: FieldPath = ()
+) -> Iterator[FieldPath]:
+    """Yield changed addressable leaves; lists and invalid raw mappings are atomic."""
+    if _string_mapping(base) and _string_mapping(draft):
         for key in dict.fromkeys((*base, *draft)):
-            yield from _changes(
+            yield from _changed_paths(
                 base.get(key, _Missing.VALUE),
                 draft.get(key, _Missing.VALUE),
                 (*path, key),
             )
     elif not _same_value(base, draft):
-        yield path, draft
+        yield path
 
 
-def _patch_node(
-    current_node: YamlValue | _Missing,
-    base: YamlValue | _Missing,
+def _patch_node[NodeT](
+    current_node: NodeT | _Missing,
+    base: object,
     draft: YamlValue | _Missing,
-) -> YamlValue | _Missing:
+) -> NodeT | YamlValue | _Missing:
     """Merge typed differences, preserving untouched normalized/raw nodes.
 
     Equal-length lists retain untouched fields by position. Resized lists keep
@@ -406,13 +410,14 @@ def _patch_node(
         and isinstance(base, list)
         and isinstance(draft, list)
     ):
-        return _merge_sequence(current_node, base, draft)
+        _merge_sequence(current_node, base, draft)
+        return current_node
     return draft
 
 
 def _merge_sequence(
-    current: list[YamlValue], base: list[YamlValue], draft: list[YamlValue]
-) -> list[YamlValue]:
+    current: list[object], base: list[object], draft: list[YamlValue]
+) -> None:
     """Preserve positions for equal lengths, or only the equal prefix on resize."""
     if len(base) != len(draft):
         prefix = 0
@@ -421,7 +426,7 @@ def _merge_sequence(
                 break
             prefix += 1
         current[prefix:] = draft[prefix:]
-        return current
+        return
     for index, value in enumerate(draft):
         if index < len(current):
             merged = _patch_node(current[index], base[index], value)
@@ -430,11 +435,18 @@ def _merge_sequence(
         else:
             current.append(value)
     del current[len(draft) :]
-    return current
 
 
-def _lookup(document: YamlValue, path: FieldPath) -> YamlValue | _Missing:
-    value: YamlValue | _Missing = document
+@overload
+def _lookup(document: YamlValue, path: FieldPath) -> YamlValue | _Missing: ...
+
+
+@overload
+def _lookup(document: object, path: FieldPath) -> object: ...
+
+
+def _lookup(document: object, path: FieldPath) -> object:
+    value = document
     for key in path:
         if not isinstance(value, dict) or key not in value:
             return _Missing.VALUE
@@ -442,14 +454,10 @@ def _lookup(document: YamlValue, path: FieldPath) -> YamlValue | _Missing:
     return value
 
 
-def _apply(document: YamlMap, path: FieldPath, value: YamlValue | _Missing) -> None:
-    parent = document
-    for key in path[:-1]:
-        child = parent.get(key)
-        if not isinstance(child, dict):
-            child = {}
-            parent[key] = child
-        parent = child
+def _apply(document: Mapping[str, object], path: FieldPath, value: object) -> None:
+    parent = _lookup(document, path[:-1])
+    if not isinstance(parent, dict):
+        raise ValueError(f"Patch has no mapping parent: {path!r}")
     if isinstance(value, _Missing):
         parent.pop(path[-1], None)
     else:
@@ -477,7 +485,8 @@ class DocumentStore[T: BaseModel]:
         format: str,
         supported_version: FormatVersion = _SUPPORTED_VERSION,
         validate: Callable[[T], None] | None = None,
-        read_normalize: Callable[[YamlMap, FormatVersion], YamlMap] | None = None,
+        read_normalize: Callable[[dict[str, object], FormatVersion], dict[str, object]]
+        | None = None,
         read_validate: Callable[[YamlMap], None] | None = None,
         absent_document: T | None = None,
         lock_path: Path | None = None,
@@ -497,10 +506,11 @@ class DocumentStore[T: BaseModel]:
         receives each typed model after schema validation and may raise to reject it.
         Disk reads hash the complete bytes. Unchanged content reuses a
         detached validated snapshot without rerunning schema or validation.
-        read_normalize optionally transforms a detached disk mapping before model
-        validation. It never changes disk bytes and never runs on authored drafts.
-        Strict refresh bypasses this transformation and neither uses nor updates
-        the ordinary read cache.
+        read_normalize optionally receives detached raw YAML after header validation.
+        It must return a YAML value tree for model validation. It can reject or
+        isolate invalid decoded values before the store checks the whole tree.
+        It never changes disk bytes or runs on authored drafts. Strict refresh
+        bypasses this transformation and neither uses nor updates the read cache.
         read_validate opts into detached content reads: initialization and ordinary
         refresh validate the header and this structural callback, not model T.
         content() exposes that content; snapshot() explicitly requests full T.
@@ -545,12 +555,14 @@ class DocumentStore[T: BaseModel]:
         self._next_subscription_id = 0
         self._deferred_until_unlock: list[DocumentChange] = []
         self._validated_key: tuple[int, bytes] | None = None
-        self._validated_read: tuple[YamlMap, YamlMap, T] | None = None
+        self._validated_read: tuple[dict[str, object], YamlMap, T] | None = None
+        self._document: dict[str, object]
         self._snapshot: T | None = None
         if self._read_validate is None:
             self._document, _, self._snapshot, self._revision = self._read()
         else:
-            self._document, self._revision = self._read_content()
+            content, self._revision = self._read_content()
+            self._document = dict(content)
 
     @property
     def source_path(self) -> Path:
@@ -576,7 +588,7 @@ class DocumentStore[T: BaseModel]:
         defaults and normalization. Edits still validate the complete model T.
         """
         if self._read_validate is not None:
-            return deepcopy(self._document)
+            return TypeAdapter(YamlMap).validate_python(self._document, strict=True)
         return TypeAdapter(YamlMap).validate_python(
             self.snapshot().model_dump(mode="python", serialize_as_any=True)
         )
@@ -656,11 +668,14 @@ class DocumentStore[T: BaseModel]:
 
     def _commit(
         self, base_normalized: YamlMap, base: T, draft: T, base_revision: str | None
-    ) -> tuple[YamlMap, T, tuple[FieldPath, ...], str | None]:
+    ) -> tuple[dict[str, object], T, tuple[FieldPath, ...], str | None]:
         """Merge canonical-path edits, validate, then patch raw nodes atomically."""
         base_values = _projection(base)
         draft_values = _draft_projection(base, draft)
-        patches = tuple(_changes(base_values, draft_values))
+        patches = tuple(
+            (path, _lookup(draft_values, path))
+            for path in _changed_paths(base_values, draft_values)
+        )
         self._check_absent_revision(base_revision, proposed=draft_values)
         document, normalized, snapshot, revision = self._read()
         if not patches:
@@ -669,10 +684,11 @@ class DocumentStore[T: BaseModel]:
             normalized, base_normalized, base_values, draft_values, patches
         )
         final_normalized, snapshot = self._model_snapshot(normalized)
-        disk_patches = tuple(_changes(document, final_normalized))
+        disk_paths = tuple(_changed_paths(document, final_normalized))
         # Use the same positional merge for raw nodes so unchanged comments survive.
-        for path, value in disk_patches:
+        for path in disk_paths:
             raw_node = _lookup(document, path)
+            value = _lookup(final_normalized, path)
             _apply(document, path, _patch_node(raw_node, raw_node, value))
         content = self._replace_document(document)
         self._cache_read(content, (document, final_normalized, snapshot))
@@ -683,7 +699,7 @@ class DocumentStore[T: BaseModel]:
             sha256(content).hexdigest(),
         )
 
-    def _replace_document(self, document: YamlMap) -> bytes:
+    def _replace_document(self, document: dict[str, object]) -> bytes:
         """Atomically replace via a sibling temporary and return the written bytes."""
         stream_text = StringIO()
         YAML(typ="rt").dump(document, stream_text)
@@ -749,7 +765,9 @@ class DocumentStore[T: BaseModel]:
                     proposed=_lookup(draft, prefix),
                 )
 
-    def _read(self, *, strict: bool = False) -> tuple[YamlMap, YamlMap, T, str | None]:
+    def _read(
+        self, *, strict: bool = False
+    ) -> tuple[dict[str, object], YamlMap, T, str | None]:
         """Read raw nodes, normalized YAML values and a public typed snapshot.
 
         No lock is acquired here. Edit/refresh callers own their lock scope;
@@ -760,11 +778,11 @@ class DocumentStore[T: BaseModel]:
         except FileNotFoundError:
             if self._absent_document is None:
                 raise
-            document = TypeAdapter(YamlMap).validate_python(
+            absent = TypeAdapter(YamlMap).validate_python(
                 _projection(self._absent_document)
             )
-            normalized, snapshot = self._model_snapshot(document)
-            return document, normalized, snapshot, None
+            normalized, snapshot = self._model_snapshot(absent)
+            return dict(absent), normalized, snapshot, None
         key = (len(original), sha256(original).digest())
         if (
             not strict
@@ -775,12 +793,14 @@ class DocumentStore[T: BaseModel]:
             return document, normalized, snapshot, key[1].hex()
         yaml = YAML(typ="rt")
         yaml.preserve_quotes = True
-        raw = yaml.load(original.decode("utf-8"))
-        # Validate the recursive shape without discarding ruamel's round-trip nodes.
-        TypeAdapter(YamlMap).validate_python(raw, strict=True)
-        # tolerated(cast): Strict validation cannot narrow raw; its return drops round-trip nodes.
-        document = cast(YamlMap, raw)
-        candidate = document
+        raw: object = yaml.load(original.decode("utf-8"))
+        # Retain round-trip nodes on the valid path and the schema error on bad roots.
+        document = (
+            raw
+            if _string_mapping(raw)
+            else dict(TypeAdapter(YamlMap).validate_python(raw, strict=True))
+        )
+        candidate: Mapping[str, object] = document
         if not strict and self._read_normalize is not None:
             version = validate_header(
                 document,
@@ -789,17 +809,21 @@ class DocumentStore[T: BaseModel]:
                 source=self._path,
             )
             candidate = self._read_normalize(deepcopy(document), version)
+        # Validate admitted values without discarding ruamel's raw round-trip nodes.
+        TypeAdapter(YamlMap).validate_python(candidate, strict=True)
         normalized, snapshot = self._model_snapshot(candidate)
         if not strict:
             self._cache_read(original, (document, normalized, snapshot))
         return document, normalized, snapshot, sha256(original).hexdigest()
 
-    def _cache_read(self, content: bytes, values: tuple[YamlMap, YamlMap, T]) -> None:
+    def _cache_read(
+        self, content: bytes, values: tuple[dict[str, object], YamlMap, T]
+    ) -> None:
         """Retain isolated read results only after validation and any write succeed."""
         self._validated_read = deepcopy(values)
         self._validated_key = (len(content), sha256(content).digest())
 
-    def _model_snapshot(self, document: YamlMap) -> tuple[YamlMap, T]:
+    def _model_snapshot(self, document: Mapping[str, object]) -> tuple[YamlMap, T]:
         """Check the header, validate T and custom rules without converting values.
 
         Future-minor leftovers are preserved in normalization and hidden from
@@ -837,10 +861,11 @@ class DocumentStore[T: BaseModel]:
         with self.locked():
             snapshot: T | None = None
             if self._read_validate is not None and not strict:
-                document, revision = self._read_content()
+                content, revision = self._read_content()
+                document: dict[str, object] = dict(content)
             else:
                 document, _, snapshot, revision = self._read(strict=strict)
-            paths = tuple(path for path, _ in _changes(self._document, document))
+            paths = tuple(_changed_paths(self._document, document))
             self._snapshot = snapshot
             self._document = document
             self._revision = revision

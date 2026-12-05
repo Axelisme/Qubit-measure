@@ -8,6 +8,7 @@
 
 | 日期 | Commit | 變更 | 資料中的識別 | 舊資料處理 |
 | --- | --- | --- | --- | --- |
+| 2026-12-05 | `6fcb945d5`（`1bbebfb61`、`966791bc4`） | [Module 描述移入 metadata](module-descriptions.md) | Library 條目的 `metadata: {desc: …}`；舊條目的頂層 `desc`；`format_version` 不變（2.0 或 2.1） | 舊條目的頂層 `desc` 列為 invalid entry，用離線工具預覽及轉換；舊 Run 照常 Load，不改檔，`cfg_schema_version` 不升 |
 | 2026-12-05 | `4d8607bda`（`b3c8c8b92`） | [Module library 2.1：`gates` 分區與 `gate/cz`](2026-12-05-cz-gate-module.md#module-library-21) | `format: zcu.module-library`、`format_version: '2.1'`；元件下的 `gates`、`type: gate/cz` | 2.0 照常讀取，第一次實際 edit 寫成 2.1；clone 保留來源 bytes；子 pulse 寫成 key 的 gate 列為 invalid entry |
 | 2026-12-05 | `b9476b3f8`、`c3c08d6a3`、`0dcaadd44`（`7521adbc8`） | [CZ 改由 `$coupler.module.cz` 選用](2026-12-05-cz-gate-module.md#point-上的-cz-位置) | 新 `$coupler.module.cz`；舊 `$coupler.module.cz_qubit1`／`cz_qubit2`（更早 `cz_f1`／`cz_f2`）、`$coupler.ext.cz_phase` | Runtime 不讀舊位置、不改檔，依 two-qubit 指南手動重綁 |
 | 2026-12-05 | `b9476b3f8`、`c3c08d6a3`、`0dcaadd44` | [15 個 two_qubit／heralded 實驗的 cfg `drive` 併為 `gate`](2026-12-05-cz-gate-module.md#實驗-cfg-schema-major) | `cfg_schema_version`，例如 `two_qubit/rb` 8.0 → 9.0；完整清單見條目 | 舊結果照常 Load 資料與 metadata，不還原 cfg |
