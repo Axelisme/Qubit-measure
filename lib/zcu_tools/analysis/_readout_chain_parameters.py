@@ -7,7 +7,7 @@ from numpy.typing import NDArray
 from scipy.linalg import expm
 
 from ._readout_chain_emission import NumericArray
-from ._readout_chain_moments import means
+from ._readout_chain_moments import mean_jacobian, means
 
 type _SixTransitions = tuple[float, float, float, float, float, float]
 
@@ -133,3 +133,20 @@ def wait_transfers(waits_us: NDArray[np.float64], vector: NumericArray) -> Numer
 def model_means(waits_us: NDArray[np.float64], vector: NumericArray) -> NumericArray:
     """Evaluate (points, 90) means, allowing complex-step differentiation."""
     return means(vector[:20], wait_transfers(waits_us, vector))
+
+
+def model_mean_jacobian(
+    waits_us: NDArray[np.float64], vector: NDArray[np.float64]
+) -> NDArray[np.float64]:
+    """Analytic N90 derivatives in (wait, statistic, packed parameter) order."""
+    generator = waits_us[:, None, None] * wait_generator(vector[20:])
+    # The upper-right block of exp([A, E; 0, A]) is the Fréchet derivative.
+    augmented = np.zeros((4, len(waits_us), 6, 6))
+    augmented[..., :3, :3] = generator.real
+    augmented[..., 3:, 3:] = generator.real
+    directions = np.stack([wait_generator(axis).real for axis in np.eye(4)])
+    augmented[..., :3, 3:] = directions[:, None] * waits_us[:, None, None]
+    d_wait = np.asarray(expm(augmented)[..., :3, 3:], dtype=np.float64)
+    return np.moveaxis(
+        mean_jacobian(vector[:20], wait_transfers(waits_us, vector).real, d_wait), 0, -1
+    )

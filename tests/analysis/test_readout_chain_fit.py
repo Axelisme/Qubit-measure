@@ -4,6 +4,8 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from zcu_tools.analysis._readout_chain_objective import SweepObjective
+from zcu_tools.analysis._readout_chain_parameters import parameter_vector
 from zcu_tools.analysis.readout_chain_fit import (
     ReadoutChainBounds,
     ReadoutChainSweep,
@@ -64,6 +66,40 @@ def sample() -> _Sample:
         up_rate_profile_information=reference["up_rate_profile_information"],
         cost=reference["cost"],
     )
+
+
+@pytest.mark.parametrize("point", ["two-state", "three-state", "zero-up-rate"])
+def test_analytic_residual_jacobian_matches_complex_step(
+    sample: _Sample, point: str
+) -> None:
+    vector = parameter_vector(sample.weight_at)
+    free = np.ones_like(vector, dtype=bool)
+    if point == "two-state":
+        free[[4, 5, 7, 9, 11, 12, 13, 15, 17, 18, 19, 22, 23]] = False
+        vector[~free] = 0.0
+    elif point == "zero-up-rate":
+        vector[20] = 0.0
+    objective = SweepObjective(
+        sample.sweep.waits_us,
+        sample.sweep.n90_means,
+        whiten_n90(sample.sweep, sample.weight_at),
+        vector,
+        free,
+    )
+    u = vector[free]
+    analytic = objective.analytic_jacobian(u)
+    h = 1e-30
+    complex_step = np.column_stack(
+        [
+            objective.complex_step_residual(u + 1j * h * axis).imag / h
+            for axis in np.eye(u.size)
+        ]
+    )
+
+    relative = np.linalg.norm(analytic - complex_step, axis=0) / np.linalg.norm(
+        complex_step, axis=0
+    )
+    assert relative.max() < 1e-6
 
 
 def test_whitening_matches_research_long_run_metric(sample: _Sample) -> None:

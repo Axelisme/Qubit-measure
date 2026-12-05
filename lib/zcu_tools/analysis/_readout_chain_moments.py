@@ -1,12 +1,17 @@
 """N90 polynomial evaluation over a stationary sequence of two-read blocks."""
 
 from dataclasses import dataclass
+from functools import cache
 
 import numpy as np
 from numpy.typing import NDArray
-from scipy.sparse import csr_matrix
+from scipy.sparse import csr_matrix, hstack
 
-from ._readout_chain_emission import NumericArray, emission_moments
+from ._readout_chain_emission import (
+    NumericArray,
+    emission_moment_jacobian,
+    emission_moments,
+)
 from .readout_chain_stats import N90_POLYNOMIALS
 
 _BLOCKS = 8
@@ -90,11 +95,19 @@ def _jump_probabilities(transition: NumericArray) -> NumericArray:
 
 def _tree_weights(jumps: NumericArray) -> NumericArray:
     """Three-state stationary weights from directed trees feeding each state."""
-    ge, gf = jumps[..., 0, 1], jumps[..., 0, 2]
-    eg, ef = jumps[..., 1, 0], jumps[..., 1, 2]
-    fg, fe = jumps[..., 2, 0], jumps[..., 2, 1]
+    return _tree_products(jumps, jumps)
+
+
+def _tree_products(left: NumericArray, right: NumericArray) -> NumericArray:
+    ge, gf = left[..., 0, 1], left[..., 0, 2]
+    eg, ef = left[..., 1, 0], left[..., 1, 2]
+    fg, fe = right[..., 2, 0], right[..., 2, 1]
     return np.stack(
-        (eg * (fg + fe) + ef * fg, ge * (fg + fe) + gf * fe, gf * (eg + ef) + ge * ef),
+        (
+            eg * (fg + fe) + ef * fg,
+            ge * (fg + fe) + gf * fe,
+            gf * (right[..., 1, 0] + right[..., 1, 2]) + ge * right[..., 1, 2],
+        ),
         axis=-1,
     )
 
@@ -154,6 +167,140 @@ def means(readout: NumericArray, waiting: NumericArray) -> NumericArray:
     return result
 
 
+def _stationary_three_jacobian(
+    cycle: NDArray[np.float64],
+    stationary: NDArray[np.float64],
+    d_cycle: NDArray[np.float64],
+) -> NDArray[np.float64]:
+    jumps = _jump_probabilities(cycle).real
+    scale = np.max(np.abs(jumps), axis=(-2, -1))
+    jumps /= scale[:, None, None]
+    total = _tree_weights(jumps).real.sum(axis=-1)
+    small = np.abs(total) * scale < _SMALL_CYCLE_GAP * np.abs(jumps.sum(axis=(-2, -1)))
+    result = np.empty(d_cycle.shape[:-1])
+    if np.any(small):
+        # The tree ratio is homogeneous of degree zero: scale may stay fixed.
+        base = jumps[small]
+        tangent = _jump_probabilities(d_cycle[:, small]).real / scale[small, None, None]
+        trees = (_tree_products(base, tangent) + _tree_products(tangent, base)).real
+        result[:, small] = (
+            trees - stationary[small] * trees.sum(axis=-1, keepdims=True)
+        ) / total[small, None]
+    if not np.all(small):
+        # Differentiate πP = π with sum(dπ) = 0.
+        system = (cycle[~small] - np.eye(3)).swapaxes(-1, -2)
+        system[:, -1] = 1.0
+        rhs = -(stationary[~small, None, :] @ d_cycle[:, ~small]).squeeze(-2)
+        rhs[..., -1] = 0.0
+        result[:, ~small] = np.linalg.solve(system, rhs[..., None])[..., 0]
+    return result
+
+
+def _stationary_jacobian(
+    cycle: NDArray[np.float64],
+    stationary: NDArray[np.float64],
+    d_cycle: NDArray[np.float64],
+) -> NDArray[np.float64]:
+    two = np.all(cycle[:, :2, 2] == 0.0, axis=1)
+    result = np.zeros(d_cycle.shape[:-1])
+    if np.any(two):
+        switch = cycle[two, 0, 1] + cycle[two, 1, 0]
+        incoming = d_cycle[:, two][..., [1, 0], [0, 1]]
+        result[:, two, :2] = (
+            incoming - stationary[two, :2] * incoming.sum(axis=-1, keepdims=True)
+        ) / switch[:, None]
+    if not np.all(two):
+        result[:, ~two] = _stationary_three_jacobian(
+            cycle[~two], stationary[~two], d_cycle[:, ~two]
+        )
+    return result
+
+
+def _block_moment_jacobian(
+    readout: NDArray[np.float64], n_parameters: int
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    i0, q0, i1, q1 = (_MEAN_CODES[:, None] // _PLACE % _RADIX).T
+    left, right = _moment_indices(i0, q0), _moment_indices(i1, q1)
+    read = emission_moments(readout, 4).real
+    d_read = emission_moment_jacobian(readout)
+    tangent = np.zeros((n_parameters, len(_MEAN_CODES), 3, 3))
+    tangent[: len(readout)] = (
+        d_read[:, left] @ read[right] + read[left] @ d_read[:, right]
+    )
+    return read[left] @ read[right], tangent
+
+
+def _cycle_power_jacobian(
+    transition: NDArray[np.float64], tangent: NDArray[np.float64]
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    # Three squares give the eight-block cycle, matching matrix_power.
+    for _ in range(3):
+        tangent = transition @ tangent + tangent @ transition
+        transition = transition @ transition
+    return transition, tangent
+
+
+def _stationary_mean_terms() -> _BlockTerms:
+    """Combine terms with equal local monomials, regardless of block offset."""
+    pairs = np.concatenate([np.stack((t.left, t.right), axis=1) for t in _TERMS])
+    local, mapping = np.unique(pairs, axis=0, return_inverse=True)
+    merge = csr_matrix(
+        (np.ones(len(pairs)), (np.arange(len(pairs)), mapping)),
+        shape=(len(pairs), len(local)),
+    )
+    coefficients = hstack([t.coefficients for t in _TERMS], format="csr") @ merge
+    return _BlockTerms(local[:, 0], local[:, 1], coefficients)
+
+
+_STATIONARY_MEAN_TERMS = _stationary_mean_terms()
+
+
+def mean_jacobian(
+    readout: NDArray[np.float64],
+    waiting: NDArray[np.float64],
+    d_wait: NDArray[np.float64],
+) -> NDArray[np.float64]:
+    """Differentiate N90 means, returning (parameter, wait, statistic) order.
+
+    The first 20 parameter directions are the readout parameters; d_wait
+    supplies the transfer derivatives for the remaining directions.
+    """
+    n_parameters = len(readout) + len(d_wait)
+    blocks, d_blocks = _block_moment_jacobian(readout, n_parameters)
+    d_wait_full = np.zeros((n_parameters, *waiting.shape))
+    d_wait_full[len(readout) :] = d_wait
+    cycle, d_cycle = _cycle_power_jacobian(
+        waiting @ blocks[0], d_wait_full @ blocks[0] + waiting @ d_blocks[:, :1]
+    )
+    stationary = _stationary(cycle).real
+    d_stationary = _stationary_jacobian(cycle, stationary, d_cycle)
+    entry = stationary[:, None, :] @ waiting
+    d_entry = (
+        d_stationary[..., None, :] @ waiting + stationary[:, None, :] @ d_wait_full
+    )
+    # A unique stationary row for P⁸ is also stationary for P. Every
+    # block therefore has the same entry row and the same derivative.
+    terms = _STATIONARY_MEAN_TERMS
+    left_idx = np.searchsorted(_MEAN_CODES, terms.left)
+    right_idx = np.searchsorted(_MEAN_CODES, terms.right)
+    left = (entry[:, None] @ blocks[left_idx]).squeeze(-2)
+    d_left = (
+        d_entry[:, :, None] @ blocks[left_idx]
+        + entry[:, None] @ d_blocks[:, None, left_idx]
+    ).squeeze(-2)
+    right_blocks = blocks[right_idx].sum(axis=-1)
+    right = right_blocks @ waiting.swapaxes(-1, -2)
+    d_right = d_blocks[:, right_idx].sum(axis=-1)[:, None] @ waiting.swapaxes(
+        -1, -2
+    ) + right_blocks @ d_wait_full.swapaxes(-1, -2)
+    d_products = np.einsum("kpmi,pmi->kpm", d_left, right) + np.einsum(
+        "pmi,kpmi->kpm", left, d_right
+    )
+    return (terms.coefficients @ d_products.reshape(-1, len(left_idx)).T).T.reshape(
+        n_parameters, len(waiting), _N90
+    )
+
+
 def _product_codes() -> NDArray[np.intp]:
     codes = [_MEAN_CODES]
     for terms in _TERMS:
@@ -168,6 +315,34 @@ _PRODUCT_CODES = _product_codes()
 _PRODUCT_INDEX = np.searchsorted(_PRODUCT_CODES, np.arange(_RADIX**4))
 
 
+def _same_block_indices() -> tuple[tuple[NDArray[np.intp], NDArray[np.intp]], ...]:
+    @cache
+    def pair_indices(codes: tuple[int, ...]) -> NDArray[np.intp]:
+        return _PRODUCT_INDEX[np.add.outer(codes, codes)]
+
+    return tuple(
+        (pair_indices(tuple(t.left)), pair_indices(tuple(t.right))) for t in _TERMS
+    )
+
+
+def _adjacent_block_indices() -> tuple[tuple[NDArray[np.intp], ...], tuple[int, ...]]:
+    # Most blocks use the same local monomials; gather their matrices once.
+    patterns: dict[tuple[tuple[int, ...], tuple[int, ...]], int] = {}
+    indices: list[NDArray[np.intp]] = []
+    positions: list[int] = []
+    for before, after in zip(_TERMS[:-1], _TERMS[1:], strict=True):
+        key = (tuple(before.right), tuple(after.left))
+        if key not in patterns:
+            patterns[key] = len(indices)
+            indices.append(np.add.outer(before.right, after.left))
+        positions.append(patterns[key])
+    return tuple(indices), tuple(positions)
+
+
+_SAME_BLOCK = _same_block_indices()
+_ADJACENT_CODES, _ADJACENT_POSITIONS = _adjacent_block_indices()
+
+
 def _pair_statistics(
     before: _BlockTerms, after: _BlockTerms, products: NDArray[np.float64]
 ) -> NDArray[np.float64]:
@@ -179,13 +354,13 @@ def _shared_block_products(
     entry: NDArray[np.float64],
     waits: NDArray[np.float64],
     blocks: NDArray[np.float64],
-    dh: NDArray[np.float64],
     block: int,
+    shared: NDArray[np.float64],
+    dh: NDArray[np.float64],
 ) -> NDArray[np.float64]:
     """Cross moments of terms starting one block apart."""
     before, after = _TERMS[block : block + 2]
     start = entry @ blocks[before.left] @ waits
-    shared = blocks[np.add.outer(before.right, after.left)]
     end = dh[after.right]
     products = np.einsum("ui,uvij,vj->uv", start, shared, end)
     return _pair_statistics(before, after, products)
@@ -196,6 +371,7 @@ def _cycle_second_moment(
     blocks: NDArray[np.float64],
     entries: NDArray[np.float64],
     markers: list[NDArray[np.float64]],
+    shared_blocks: tuple[NDArray[np.float64], ...],
 ) -> NDArray[np.float64]:
     """Sum products of terms that start together, overlap, or are disjoint."""
     h = blocks.sum(axis=-1)
@@ -209,13 +385,11 @@ def _cycle_second_moment(
         second += _pair_statistics(
             terms,
             terms,
-            same[
-                _PRODUCT_INDEX[np.add.outer(terms.left, terms.left)],
-                _PRODUCT_INDEX[np.add.outer(terms.right, terms.right)],
-            ],
+            same[_SAME_BLOCK[k]],
         )
         if k < _BLOCKS - 1:
-            adjacent = _shared_block_products(entry, waits, blocks, dh, k)
+            shared = shared_blocks[_ADJACENT_POSITIONS[k]]
+            adjacent = _shared_block_products(entry, waits, blocks, k, shared, dh)
             second += adjacent + adjacent.T
         if k >= 2:
             # Earlier terms end at least one wait before the current term.
@@ -254,7 +428,9 @@ def _serial_transfer(
 
 
 def _cycle_statistics(
-    waits: NDArray[np.float64], blocks: NDArray[np.float64]
+    waits: NDArray[np.float64],
+    blocks: NDArray[np.float64],
+    shared_blocks: tuple[NDArray[np.float64], ...],
 ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
     """Return within-cycle covariance plus exact serial covariance correction."""
     transition = waits @ blocks[0]
@@ -281,7 +457,7 @@ def _cycle_statistics(
     conditional = joint.sum(axis=-1)
     at_end = stationary @ joint
     mean = at_end.sum(axis=-1)
-    second = _cycle_second_moment(waits, blocks, entries, markers)
+    second = _cycle_second_moment(waits, blocks, entries, markers, shared_blocks)
     within = second - np.outer(mean, mean)
 
     # Sum all positive cycle lags using the Markov fundamental matrix.
@@ -298,8 +474,9 @@ def long_run_covariances(
 ) -> NDArray[np.float64]:
     """Exact N90 covariance per wait, including all inter-cycle lags."""
     blocks = _block_moments(readout, 8, _PRODUCT_CODES).real
+    shared_blocks = tuple(blocks[codes] for codes in _ADJACENT_CODES)
     covariances = []
     for wait in waiting:
-        within, serial = _cycle_statistics(wait, blocks)
+        within, serial = _cycle_statistics(wait, blocks, shared_blocks)
         covariances.append(within + serial)
     return np.stack(covariances)

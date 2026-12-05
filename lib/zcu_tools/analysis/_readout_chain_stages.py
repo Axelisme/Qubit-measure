@@ -2,12 +2,14 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+from functools import partial
+from importlib import import_module
 from math import isfinite
-from typing import Literal
+from typing import Literal, Protocol
 
 import numpy as np
 from numpy.typing import NDArray
-from scipy.optimize import least_squares
+from scipy.optimize import OptimizeResult
 
 from ._readout_chain_lm import DEC_TOL
 from ._readout_chain_objective import SweepObjective
@@ -37,17 +39,42 @@ class Refit:
         return isfinite(self.fit.estimates.t1_us) and isfinite(self.fit.cost)
 
 
+type _Point = NDArray[np.float64]
+
+
+class _TrfSolver(Protocol):
+    """Typed subset of SciPy least_squares used for the three-state start."""
+
+    def __call__(
+        self,
+        fun: Callable[[_Point], _Point],
+        x0: _Point,
+        /,
+        *,
+        jac: Callable[[_Point], _Point],
+        bounds: tuple[_Point, _Point],
+        x_scale: Literal["jac"],
+        max_nfev: int,
+    ) -> OptimizeResult: ...
+
+
+# Without stubs Pyright infers only str for jac from SciPy's "2-point" default.
+# Keep the annotation gap at the backend binding, not at the call site.
+_solve_trf: _TrfSolver = partial(
+    import_module("scipy.optimize").least_squares, method="trf"
+)
+
+
 def _trf_start(
     objective: SweepObjective, lower: NDArray[np.float64], upper: NDArray[np.float64]
 ) -> NDArray[np.float64]:
     """Improve the three-state seed within the first pass's fixed weights."""
     free = objective.free
-    trial = least_squares(
-        objective.complex_step_residual,
+    trial = _solve_trf(
+        objective.residual,
         objective.template[free],
-        jac="cs",
+        jac=objective.analytic_jacobian,
         bounds=(lower[free], upper[free]),
-        method="trf",
         x_scale="jac",
         max_nfev=30,
     )

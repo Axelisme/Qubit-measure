@@ -9,6 +9,7 @@ from numpy.typing import NDArray
 from ._readout_chain_emission import NumericArray
 from ._readout_chain_lm import solve_lm
 from ._readout_chain_parameters import (
+    model_mean_jacobian,
     model_means,
     physical_parameters,
     validate_parameters,
@@ -127,6 +128,20 @@ class SweepObjective:
         validate_parameters(vector.real)
         diff = self.n90_means - model_means(self.waits_us, vector)
         return (self.whitener @ diff[..., None]).ravel()
+
+    def analytic_jacobian(self, u: NDArray[np.float64]) -> NDArray[np.float64]:
+        """Return the analytic residual Jacobian in movable parameter order.
+
+        Pass the same real point as for residual(). The derivative uses the
+        stationary support at that point: when f is unreachable, keep its
+        parameters fixed. Rows are the flattened, whitened residuals.
+        """
+        if self.checkpoint is not None:
+            self.checkpoint()
+        vector = self.full_vector(u)
+        validate_parameters(vector)
+        jac = -model_mean_jacobian(self.waits_us, vector)[..., self.free]
+        return (self.whitener @ jac).reshape(self.n90_means.size, u.size)
 
     def jacobian(self, u: NDArray[np.float64]) -> NDArray[np.float64]:
         if self.checkpoint is not None:
