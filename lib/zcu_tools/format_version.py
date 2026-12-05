@@ -26,7 +26,7 @@ class FormatVersion:
 
 class FormatError(ValueError):
     def __init__(
-        self, source: Path, field: str, actual: YamlValue, expected: YamlValue
+        self, source: Path, field: str, actual: object, expected: YamlValue
     ) -> None:
         self.source = source
         self.field = field
@@ -39,7 +39,7 @@ class VersionError(FormatError):
     pass
 
 
-def _parse_version(raw_version: YamlValue, source: Path) -> FormatVersion:
+def _parse_version(raw_version: object, source: Path) -> FormatVersion:
     expected = "non-negative major.minor"
     if (
         not isinstance(raw_version, str)
@@ -54,7 +54,7 @@ def _parse_version(raw_version: YamlValue, source: Path) -> FormatVersion:
 
 
 def validate_header(
-    document: Mapping[str, YamlValue],
+    document: Mapping[str, object],
     *,
     expected_format: str,
     supported_version: FormatVersion,

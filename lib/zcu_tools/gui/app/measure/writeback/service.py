@@ -706,6 +706,7 @@ class WritebackDraft:
         # The Form lives exactly as long as its entry, so the subscription is
         # never removed and its unsubscribe handle is not kept.
         form.state.subscribe(lambda: self._mark_unapplied(entry))
+        form.subscribe_metadata(lambda: self._mark_unapplied(entry))
         return form
 
     def edit_items(self, changes: tuple[WritebackEdit, ...]) -> list[WritebackItem]:

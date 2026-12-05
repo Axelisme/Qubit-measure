@@ -19,6 +19,8 @@ Analyze fits `A × p^depth + B`. Reference error per Clifford = `(1 − p_ref)/2
 
 ## Next step
 
-Check that the deepest points approach the fitted offset. Paired Analyze reports R² when available; the reference-only figure does not. A high R² alone cannot constrain a decay whose tail is outside the scan. Extend depth and recheck with independent seeds before adopting a calibration. Analyze does not write back.
+Check that the deepest points approach the fitted offset. Paired Analyze reports R² when available; the reference-only figure does not. A high R² alone cannot constrain a decay whose tail is outside the scan. Extend depth and recheck with independent seeds before adopting a calibration.
+
+For interleaved X180 or X90, Analyze proposes the target fidelity and its 95% interval as `metadata.fidelity` and `metadata.fidelity_ci95` (`[low, high]`). The proposal targets the library pulse bound to `$qubit.module.x180` or `$qubit.module.x90` in the fixed Run capture. The tested pulse must match that captured pulse except for metadata, so an identical inline copy also qualifies. If the slot is missing, the pulse differs, or the run has no X180 or X90 interleaving, there is no proposal. Review the unclipped values before applying.
 
 Load rejects older files with a round axis and does not convert old standalone RB/IRB files.

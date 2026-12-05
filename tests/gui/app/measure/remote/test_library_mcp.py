@@ -314,6 +314,8 @@ def test_ml_create_from_role_applies_edits_before_validation(role_socket):
             "edits": [
                 {"path": ["tones"], "value": MUX_TONES},
                 {"path": ["length"], "value": {"expr": "0.25 + 0.5"}},
+                {"path": ["metadata"], "value": {"note": "initial calibration"}},
+                {"path": ["metadata", "fidelity"], "value": 0.95},
             ],
         },
     )
@@ -327,6 +329,33 @@ def test_ml_create_from_role_applies_edits_before_validation(role_socket):
         for tone in MUX_TONES
     ]
     assert written.model_dump(mode="json")["length"] == 0.75
+    assert written.metadata == {"note": "initial calibration", "fidelity": 0.95}
+
+
+def test_ml_create_from_role_rejects_invalid_metadata_without_writing(role_socket):
+    fx, sock = role_socket
+    control = fx.ctrl.context_control
+    before = capture_focus(control).library.document()
+    reply = call(
+        sock,
+        "context.ml_create_from_role",
+        {
+            "role_id": "mux:blank",
+            "name": "R1.readout.mux_readout",
+            "edits": [
+                {"path": ["tones"], "value": MUX_TONES},
+                {"path": ["metadata", ""], "value": 0.95},
+            ],
+        },
+    )
+    assert reply["ok"] is False, reply
+    error = reply["error"]
+    assert error["code"] == "invalid_params"
+    assert error["reason"] == "form_errors"
+    (row,) = error["data"]["errors"]
+    assert row["path"] == ["metadata", ""]
+    assert "nonempty string key" in row["message"]
+    assert capture_focus(control).library.document() == before
 
 
 @pytest.mark.parametrize(

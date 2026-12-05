@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -24,6 +25,7 @@ from zcu_tools.gui.form import FormErrors, FormInputRejected, FormModel, WriteRe
 from zcu_tools.gui.lifetime import LifetimeScope
 from zcu_tools.gui.widgets import error_colour, secondary_colour
 from zcu_tools.gui.widgets.form import FormEditor, FormHostCommands
+from zcu_tools.gui.widgets.module_metadata import ModuleMetadataBlock
 from zcu_tools.gui.widgets.selectable_text import make_label_selectable
 
 from ._presentation import display_unit
@@ -31,6 +33,7 @@ from .foregrounds import ThemedForegrounds
 from .items import ModuleWriteback, ParameterWriteback
 
 if TYPE_CHECKING:
+    from zcu_tools.cfg_model import ModuleMetadata
     from zcu_tools.gui.app.measure.controller import Controller
     from zcu_tools.gui.session.library_entry import ModuleEntryForm
 
@@ -145,10 +148,12 @@ class WritebackEditDialogs:
 
         copy = form.detached_copy()
 
+        def install_draft(form: ModuleEntryForm) -> None:
+            form.state.install_input(copy.state.input)
+            form.replace_metadata(copy.metadata())
+
         def save(name: str) -> None:
-            self._edit_module_form(
-                item.session_id, lambda form: form.state.install_input(copy.state.input)
-            )
+            self._edit_module_form(item.session_id, install_draft)
             if name != item.target_name:
                 self._ctrl.writeback_control.set_writeback_item_for_pane(
                     self._tab_id, self._pane, item.session_id, target_name=name
@@ -173,7 +178,7 @@ class WritebackEditDialogs:
                 ),
             ),
         )
-        dialog = _ModuleDialog(self._parent, item, editor, save)
+        dialog = _ModuleDialog(self._parent, item, editor, copy, save)
         self._track(dialog)
 
         def refresh_preview(*_: object) -> None:
@@ -189,6 +194,7 @@ class WritebackEditDialogs:
         scope.add_cleanup(editor.detach)
         scope.connect(editor.errors_changed, refresh_preview)
         scope.add_cleanup(copy.state.subscribe(scope.callback(refresh_preview)))
+        scope.add_cleanup(copy.subscribe_metadata(scope.callback(refresh_preview)))
         self._module_dialogs[item.session_id] = dialog
 
         def on_finished(*_: object) -> None:
@@ -257,8 +263,9 @@ class _EditDialog(QDialog):
 class ModuleChange:
     """One changed JSON-like leaf, formatted for library comparison views.
 
-    path is a dotted field/key/index path. current and proposed are display
-    strings (full numeric precision); an absent leaf is shown as an em dash.
+    path is a field/key/index path with dotted keys quoted in brackets.
+    current and proposed are display strings (full numeric precision); an
+    absent leaf is shown as an em dash.
     """
 
     path: str
@@ -270,27 +277,40 @@ class ModuleChange:
         return f"{self.path}  {self.current} → {self.proposed}"
 
 
-def _module_leaves(value: object, path: str = "") -> dict[str, object]:
+def _module_leaves(
+    value: object, path: tuple[str, ...] = ()
+) -> dict[tuple[str, ...], object]:
     if isinstance(value, dict) and value:
-        leaves: dict[str, object] = {}
+        leaves: dict[tuple[str, ...], object] = {}
         for key, child in value.items():
-            child_path = f"{path}.{key}" if path else str(key)
-            leaves.update(_module_leaves(child, child_path))
+            leaves.update(_module_leaves(child, (*path, str(key))))
         return leaves
     if isinstance(value, (list, tuple)) and value:
         leaves = {}
         for index, child in enumerate(value):
-            child_path = f"{path}.{index}" if path else str(index)
-            leaves.update(_module_leaves(child, child_path))
+            leaves.update(_module_leaves(child, (*path, str(index))))
         return leaves
     return {path: value}
+
+
+def _module_path(path: tuple[str, ...]) -> str:
+    text = ""
+    for segment in path:
+        if "." in segment:
+            text += f"[{json.dumps(segment, ensure_ascii=False)}]"
+        elif text:
+            text += f".{segment}"
+        else:
+            text = segment
+    return text
 
 
 def module_changes(current: object, proposed: object) -> list[ModuleChange]:
     """Compare JSON-like library entry previews by leaf, in sorted path order.
 
-    Dict keys and sequence indexes become dotted paths. Empty containers are
-    leaves; additions/removals display an em dash. Equal values are omitted.
+    Paths use dots except for keys that themselves contain dots. Empty containers
+    are leaves; additions/removals display an em dash. Equal values are omitted,
+    but JSON booleans are distinct from numbers.
     A missing library entry (current=None) is reported by the caller separately.
     No preview lookup, draft mutation, or unit conversion occurs here.
     """
@@ -298,16 +318,21 @@ def module_changes(current: object, proposed: object) -> list[ModuleChange]:
     after = _module_leaves(proposed)
     changes: list[ModuleChange] = []
     for path in sorted(before.keys() | after.keys()):
-        if path in before and path in after and before[path] == after[path]:
+        if (
+            path in before
+            and path in after
+            and isinstance(before[path], bool) == isinstance(after[path], bool)
+            and before[path] == after[path]
+        ):
             continue
         changes.append(
             ModuleChange(
-                path,
+                _module_path(path),
                 repr(before[path]) if path in before else "—",
                 repr(after[path]) if path in after else "—",
             )
         )
-    return changes
+    return sorted(changes, key=lambda change: change.path)
 
 
 def _bounded_lines(lines: list[str], limit: int) -> str:
@@ -343,6 +368,7 @@ class _ModuleDialog(_EditDialog):
         parent: QWidget,
         item: ModuleWriteback,
         editor: FormEditor[FormModel],
+        draft: ModuleEntryForm,
         save: Callable[[str], None],
     ) -> None:
         super().__init__(parent)
@@ -381,6 +407,18 @@ class _ModuleDialog(_EditDialog):
         scroll.setWidgetResizable(True)
         scroll.setWidget(editor)
         layout.addWidget(scroll, stretch=1)
+
+        def replace_metadata(metadata: ModuleMetadata) -> None:
+            draft.replace_metadata(metadata)
+
+        metadata = ModuleMetadataBlock(self, replace_metadata)
+        metadata.show_entry(item.target_name, draft.metadata())
+
+        def close_metadata() -> None:
+            metadata.close()
+
+        self.scope.add_cleanup(close_metadata)
+        layout.addWidget(metadata)
         self._error = self.context_label("")
         self._error.setObjectName("writebackEditError")
         self.foregrounds.set(self._error, error_colour)

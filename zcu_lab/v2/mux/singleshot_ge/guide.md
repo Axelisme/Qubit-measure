@@ -28,4 +28,8 @@ In `mux_singleshot_ge`, omission retains settings. Null `participants` leaves a 
 
 Primary preselection checks joint-fit quality for every included tone. If it is unchecked, read the **Writeback** note. Post must also have a finite condition number ≤ 10 to be preselected.
 
-Writeback proposes complete replacements of the captured library readout: Primary adds fitted g/e centers to each successful tone's classifier; Post adds centers, radius and confusion matrix. Failed tones keep their previous classifiers. If applying separately, applying Primary after Post removes radius and matrix. Changing readout settings does not invalidate stored classifiers automatically; run GE and Post again before trusting them. For shared controls see [zcu_lab/v2/operator-workflow.md](../../operator-workflow.md).
+Writeback proposes complete replacements of the captured library readout: Primary adds fitted g/e centers to each successful tone's classifier; Post adds centers, radius and confusion matrix. Failed tones keep their previous classifiers. If applying separately, applying Primary after Post removes radius and matrix.
+
+Both proposals replace `metadata.fidelity` with one entry per readout tone, in module order rather than Participants order. Each updated tone gets its Primary prepared-label assignment fidelity. Tones without a classifier update in that proposal get `null`, not their previous scores. Other captured metadata keys stay unchanged.
+
+Changing readout settings does not invalidate stored classifiers automatically; run GE and Post again before trusting them. For shared controls see [zcu_lab/v2/operator-workflow.md](../../operator-workflow.md).

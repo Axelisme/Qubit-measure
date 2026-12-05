@@ -5,7 +5,6 @@ components:
     readout:
       readout_rf:
         type: readout/mux
-        desc:
         gen_ch: 7
         nqz: 1
         mixer_freq: 7135.0
@@ -31,7 +30,6 @@ components:
     pulses:
       pi2_amp:
         type: pulse
-        desc:
         waveform:
           style: cosine
           length: 0.48
@@ -45,7 +43,6 @@ components:
         mixer_freq:
       pi_amp:
         type: pulse
-        desc:
         waveform:
           style: cosine
           length: 0.48
@@ -61,7 +58,6 @@ components:
     pulses:
       pi2_amp:
         type: pulse
-        desc:
         waveform:
           style: cosine
           length: 0.4
@@ -75,7 +71,6 @@ components:
         mixer_freq:
       pi_amp:
         type: pulse
-        desc:
         waveform:
           style: cosine
           length: 0.4
@@ -91,7 +86,6 @@ components:
     readout:
       readout_rf:
         type: readout/pulse
-        desc:
         waveform:
           style: const
           length: 2.100801351175282
@@ -120,7 +114,6 @@ components:
     readout:
       readout_rf:
         type: readout/pulse
-        desc:
         waveform:
           style: const
           length: 2.100801351175282
@@ -146,7 +139,6 @@ components:
         correction_qubit2_deg: null
         pulse_qubit1:
           type: pulse
-          desc:
           waveform:
             style: const
             length: 0.78
@@ -160,7 +152,6 @@ components:
           mixer_freq:
         pulse_qubit2:
           type: pulse
-          desc:
           waveform:
             style: const
             length: 0.78

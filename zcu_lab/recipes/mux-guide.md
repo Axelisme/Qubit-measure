@@ -533,11 +533,13 @@ Each stage proposes one complete readout module replacement. Primary updates
 successful tones with center-only circle classifiers; Post includes radius and
 the 3×3 confusion matrix. Failed tones keep their library classifier. One Apply
 batch accepts Primary before Post. Separate Apply calls use the last complete
-replacement; Primary after Post removes radius and matrix. Fidelity and sigma
-remain analysis diagnostics, not point values. This is not a four-state joint
-assignment calibration.
+replacement; Primary after Post removes radius and matrix. Both proposals
+replace the readout module's `metadata.fidelity` list. The fitted width `ge_s`
+stays in the analysis result. This is not a four-state joint assignment
+calibration.
 Review the available diagnostics before each [Apply](#save-review-and-apply).
-[The GE guide](../v2/mux/singleshot_ge/guide.md) explains the diagnostics.
+[The GE guide](../v2/mux/singleshot_ge/guide.md#read-the-plots-and-use-the-result)
+explains the diagnostics and how writeback orders the fidelity list.
 
 ## Save, review and Apply
 

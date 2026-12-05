@@ -7,7 +7,7 @@ from unittest.mock import patch
 import pytest
 from pydantic import TypeAdapter
 from ruamel.yaml import YAML
-from zcu_tools.format_version import FormatVersion, YamlMap
+from zcu_tools.format_version import FormatVersion
 from zcu_tools.resources.document_store import DocumentStore
 
 from tests.resources._document_store_fakes import SyntheticDocument
@@ -48,7 +48,9 @@ def test_unchanged_reads_reuse_validation_and_isolate_mutable_snapshots(
     def validate(document: SyntheticDocument) -> None:
         validations.append(document.values["left"])
 
-    def normalize(document: YamlMap, version: FormatVersion) -> YamlMap:
+    def normalize(
+        document: dict[str, object], version: FormatVersion
+    ) -> dict[str, object]:
         cleanups.append(version)
         return document
 
@@ -83,7 +85,9 @@ def test_strict_refresh_does_not_skip_conversion_on_later_normal_reads(
     document_path: Path,
     operation: str,
 ) -> None:
-    def normalize(document: YamlMap, _version: FormatVersion) -> YamlMap:
+    def normalize(
+        document: dict[str, object], _version: FormatVersion
+    ) -> dict[str, object]:
         values = document.get("values")
         if isinstance(values, dict) and values["left"] == 3.0:
             values["left"] = 30.0

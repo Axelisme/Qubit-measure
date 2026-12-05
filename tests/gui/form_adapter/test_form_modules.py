@@ -163,13 +163,14 @@ def test_module_key_command_copies_captured_content_in_one_write() -> None:
         "kind": "inline",
         "module": {"style": "const", "length": 0.1},
     }
+    assert "metadata" not in module
     assert notifications == ["changed"]
     observed = form.read_module(state.input, ("modules", "probe"), FormEnv())
     assert not isinstance(observed, FormErrors), observed
     assert observed.mode == "inline" and observed.value["freq"] == 100.0
     assert env.library is not None
-    assert env.library.module_spec("Q.pulses.probe").desc == "stored"
-    assert observed.value["desc"] is None
+    assert env.library.module_spec("Q.pulses.probe").metadata == {"fidelity": 0.995}
+    assert observed.value.get("metadata", {}) == {}
 
 
 @pytest.mark.parametrize("scope", ["core", "spec"])
@@ -495,7 +496,7 @@ def stored_env() -> FormEnv:
                                     "nqz": 1,
                                     "freq": 100,
                                     "gain": 0.3,
-                                    "desc": "stored",
+                                    "metadata": {"fidelity": 0.995},
                                     "waveform": {"style": "const", "length": 0.1},
                                 }
                             )
@@ -507,8 +508,7 @@ def stored_env() -> FormEnv:
     )
 
 
-@pytest.mark.parametrize("name", ["desc"])
-def test_inline_module_rejects_unsupported_field_writes(name: str) -> None:
+def test_inline_module_rejects_metadata_writes() -> None:
     form = Form(ModuleCore, {})
     env = module_env()
     state = FormState(
@@ -523,7 +523,20 @@ def test_inline_module_rejects_unsupported_field_writes(name: str) -> None:
     state.select(("modules", "probe"), inline, env)
 
     with pytest.raises(ValueError, match="Unknown.*field path"):
-        state.write({("modules", "probe", "module", name): 1}, env)
+        state.write({("modules", "probe", "module", "metadata"): {"note": "new"}}, env)
+
+
+def test_bound_slot_materializes_metadata_without_putting_it_in_form_input() -> None:
+    env = stored_env()
+    form = Form(ModuleCore, {"modules": {"probe": Slot("Q.pulses.probe")}})
+    state = FormState(form.default_input(env))
+    probe = expect_object(expect_object(state.input.data["modules"])["probe"])
+    assert probe == {"kind": "ref", "name": "Q.pulses.probe"}
+    value = state.result(env)
+    assert not isinstance(value, FormErrors), value
+    cfg = form.to_cfg(value, env)
+    assert isinstance(cfg, ModuleCore), cfg
+    assert cfg.modules.probe.metadata == {"fidelity": 0.995}
 
 
 @pytest.mark.parametrize("path", ["command", "copy"])
@@ -554,7 +567,7 @@ def test_inline_copy_of_library_entry_replaces_unsupported_values_with_defaults(
     assert isinstance(cfg, ModuleCore), cfg
     probe = cfg.modules.probe
     assert (probe.freq, probe.gain) == (100, 0.3)
-    assert probe.desc is None
+    assert probe.metadata == {}
 
 
 @pytest.mark.parametrize("missing", ["library", "key"])

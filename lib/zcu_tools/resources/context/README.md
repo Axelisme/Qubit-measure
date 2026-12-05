@@ -1,6 +1,6 @@
 # `zcu_tools.resources.context` global and point module libraries
 
-**Last updated:** 2026-12-05，Library 2.1 與 inline CZ pulse
+**Last updated:** 2026-12-05，Library 2.1、inline CZ pulse 與 module metadata
 
 **讀者：** framework-dev。Global 與 point module library 的讀取、編輯與來源契約。
 
@@ -24,6 +24,9 @@ Library owner 先驗 header、容器與可定址名稱，再逐 root 驗證 Spec
 
 現行分組為 `pulses`、`readout`、`reset`、`gates`、`waveforms`，key 是 `Q1.pulses.pi` 這類具體三段路徑。`gate/cz` 是 module，存入 `gates`，例如 `coupler.gates.cz`。兩支子 pulse 一律 inline。子 pulse 寫成 key 時，讀取將整筆 gate 隔離到 invalid entries，編輯拒絕寫入。診斷指出無效條目的 key 與錯誤分組或欄位。
 文件存持久 ModuleSpec／WaveformSpec，保留 inline child 或具體 key 引用，不存 provider 或 asset bytes。
+Module 可保存選填的 `metadata`，例如 `{desc: "Drive pulse", fidelity: 0.9992}`，waveform 不接受此欄位。
+值規則由 [cfg_model](../../cfg_model/README.md) 定義。NaN、inf、非字串或空的 key 和未加引號的 YAML 日期會使該條目無效，原因指出 metadata 內的路徑。
+空 mapping 視同未填，library 提交寫檔時省略該 key。舊 reader 會略過含 metadata 的 module，不影響其他有效條目。
 Readout 使用平鋪的 `readout/pulse` Spec，見 ADR-0074。舊 nested readout 依無效 Spec 政策略過。
 Herald Spec 存在 `reset` 分組。`reset/mux_herald.keep` 的 tone 位置在 YAML 寫成加引號的十進位字串，如 `{'0': g, '2': g}`。
 

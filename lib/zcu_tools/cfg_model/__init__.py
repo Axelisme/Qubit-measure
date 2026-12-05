@@ -63,6 +63,7 @@ from .module import (
     TwoPulseResetCfg,
     TwoPulseResetSpec,
 )
+from .module_metadata import ModuleMetadata
 from .partition import SpecPartition, partition_module_spec, partition_waveform_spec
 from .references import (
     module_arb_keys,
@@ -124,6 +125,7 @@ __all__ = [
     "CfgInputMap",
     "CfgInputValue",
     "ModuleCfgFactory",
+    "ModuleMetadata",
     "WaveformCfgFactory",
     "module_spec_from_raw",
     "waveform_spec_from_raw",

@@ -81,9 +81,8 @@ class Form[C: ConfigBase]:
     remove static defaults in this form only; failed evaluation requires input
     instead of falling back to core defaults. Range endpoints authored as None
     are also blank required input, never inherited 0/1 defaults.
-    Generated module input omits optional desc; conversion restores its
-    Spec default, and copying a library entry inline discards its description.
-    Templates cannot seed desc (see bind_templates); there is no override.
+    Generated module input omits metadata, including when copying a library
+    entry inline. Templates cannot seed metadata (see bind_templates).
     Readout ro_ch remains required input; Pulse has no persistent ro_ch. FieldMeta label, unit,
     decimals, description, group and readonly become Display metadata.
     Readonly fixes the current subtree, not an ancestor's source selection.
@@ -177,11 +176,10 @@ class Form[C: ConfigBase]:
 
         The host's registration entry calls this explicitly. adapter is the
         registered definition name, included with the consuming field path in ValueError for unknown IDs,
-        incompatible families or malformed seed trees. A template seed for an
-        unsupported module field (optional desc)
-        raises the same ValueError, naming the template id and the dotted seed
-        path; to_cfg fills desc only from its Spec default. Seeds for other
-        fields, including $-prefixed strings, stay literal. No sources are read.
+        incompatible families or malformed seed trees. A seed for module
+        metadata raises ValueError with the template id and dotted seed path.
+        Seeds for editable fields, including $-prefixed strings, stay literal.
+        No sources are read.
         Call before default_input when the tree contains Template nodes.
         Definitions remain immutable and the caller's mapping is never retained.
         """
@@ -723,9 +721,9 @@ def module_form[S: ConfigBase](spec_type: type[S]) -> Form[S]:
     their own choices(env). to_cfg returns spec_type and keeps child library
     keys without reading the library, assets or building native cfg. Generated
     str-or-model children use kind=ref/name or kind=inline/module, including
-    nested waveform kinds; to_cfg reverses those wrappers. Generated
-    input omits optional desc fields, whose Spec
-    defaults return in to_cfg. Use input_from_spec to edit an existing Spec.
+    nested waveform kinds; to_cfg reverses those wrappers. Generated input
+    omits module metadata, so to_cfg uses the empty metadata default.
+    Use input_from_spec to project the editable fields of an existing Spec.
     """
     if spec_type not in PERSISTENT_SPECS:
         raise TypeError(

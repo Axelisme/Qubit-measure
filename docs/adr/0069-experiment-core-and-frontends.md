@@ -281,11 +281,13 @@ Notebook save 吸收 unique path 的便利層並回傳實際 path，再呼叫 ex
 
 ### Cfg 欄位改名與 schema 版本
 
-為了讓同一角色用同一名稱，可以改既有實驗的持久 cfg 欄位。改名或移除欄位時提升受影響實驗的 `cfg_schema_version` major，不遷移舊 cfg，也不提供 alias。只要舊 run 的 tag 與結果資料仍相容，Load 就保留 Result 與 metadata，令 `RunRecord.cfg=None`，並回報 `cfg_issue`、發出 `CfgUnavailableWarning`。需要原 cfg 的分析不使用目前表單或新版預設值，請用能讀該 cfg 的舊版。
+為了讓同一角色用同一名稱，可以改既有實驗的持久 cfg 欄位。改名或移除實驗自己的 cfg 欄位時提升受影響實驗的 `cfg_schema_version` major，不遷移舊 cfg，也不提供 alias。只要舊 run 的 tag 與結果資料仍相容，Load 就保留 Result 與 metadata，令 `RunRecord.cfg=None`，並回報 `cfg_issue`、發出 `CfgUnavailableWarning`。需要原 cfg 的分析不使用目前表單或新版預設值，請用能讀該 cfg 的舊版。
 
 例如 `two_qubit/local_z` 將掃描欄位 `gate_counts` 改為 `gate_count` 並提升 cfg schema major，Result 欄位與存檔軸維持原樣。若只改 guide、表單標籤或圖上的文字就能達到目的，保留 cfg 欄位與版本。若必須保留舊 run 依原 cfg 重新分析的能力，先不改名；相容方案要另外裁定。
 
 使用者在 2026-11-19 對以單數改名為先例、不提供 alias 的提案回覆「全采用建议」。選項與首批範圍見[實驗命名與顯示討論](../discussions/2026-11-20-experiment-naming-and-display.md)。
+
+新增或移除共用的純顯示 module 欄位時，若 program 與 analysis 都不讀該欄位，就不變更任何實驗的 `cfg_schema_version`。例如 module 的 `desc` 移到 `metadata`，native Load 會忽略未知的 module 欄位，新舊 Run 檔仍可載入 cfg。2026-12-05，使用者確認：「确认。」見 [module metadata 討論紀錄](../discussions/2026-12-05-module-metadata.md)。
 
 #### Cfg 值域擴張升 minor
 
@@ -293,7 +295,7 @@ Notebook save 吸收 unique path 的便利層並回傳實際 path，再呼叫 ex
 
 **例子。** 掃頻 drive 允許兩路來源 carrier 不同後，Chevron 從 5.0 升至 5.1，Conditional phase 從 7.0 升至 7.1，其 heralded 入口從 4.0 升至 4.1。Conditional spectroscopy 從 7.0 升至 7.1，其 heralded 入口從 3.0 升至 3.1。
 
-**邊界。** 這條規則適用於 cfg 結構不變、舊合法值仍合法的值域擴張。欄位改名或移除仍升 major。舊版若能驗過新檔的 cfg，就照常讀取，不因 minor 不同而拒讀。長期從原始 `data.h5` 搭配實驗程式碼及其 Git 歷史找回原值與數組。不要求舊 Analyze 仍能執行，也不為此打包 decoder。
+**邊界。** 這條規則適用於 cfg 結構不變、舊合法值仍合法的值域擴張。實驗自己的 cfg 欄位改名或移除仍升 major。舊版若能驗過新檔的 cfg，就照常讀取，不因 minor 不同而拒讀。長期從原始 `data.h5` 搭配實驗程式碼及其 Git 歷史找回原值與數組。不要求舊 Analyze 仍能執行，也不為此打包 decoder。
 
 **依據。** 2026-11-24，liaison 依使用者的「讓agent解析或是經Load看，前者是當資料格式不兼容時使用」和「其實是可以依賴程式碼的，至少是當前的對應實驗，只要能讀得懂就好」代答。使用者覆核代裁並回覆「接受代采。」升 minor 標記 writer 的值域改變，又不切斷新版讀取舊合法 cfg 的路徑。見[掃頻 drive cfg 的版號討論](../discussions/2026-11-24-swept-drive-cfg-minor.md)。
 

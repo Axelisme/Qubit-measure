@@ -14,7 +14,7 @@ status: accepted
 
 **規則。** 持久 `PulseReadoutSpec` 與展開後的 `PulseReadoutCfg` 都使用 `readout/pulse`。Readout 平鋪保存 generator 通道 `gen_ch`、ADC 通道 `ro_ch`、waveform 和讀出時序，不內嵌 `pulse_cfg` 或 `ro_cfg`。單一 `freq` 以 MHz 同時指定兩端的頻率。
 
-**例子。** Onetone 的 linear 與 homophasal 取樣共用同一個 Readout。`set_param` 接受 `freq`、`gain`、`length` 與 `ro_length`。只有 `length` 委派給 waveform，其餘更新同名欄位。平鋪欄位另有 `nqz`、`phase`、`mixer_freq`、`pre_delay`、`post_delay`、`trig_offset` 與 `desc`。時間用 us，phase 用 deg，gain 用 normalized gain。
+**例子。** Onetone 的 linear 與 homophasal 取樣共用同一個 Readout。`set_param` 接受 `freq`、`gain`、`length` 與 `ro_length`。只有 `length` 委派給 waveform，其餘更新同名欄位。平鋪欄位另有 `nqz`、`phase`、`mixer_freq`、`pre_delay`、`post_delay` 與 `trig_offset`。給人看的描述存 `metadata.desc`，不參與 readout。時間用 us，phase 用 deg，gain 用 normalized gain。
 
 **邊界。** 不提供 `readout/direct`、Direct 範本、獨立的 `ro_freq` 或 `onetone/sa`。不支援的 `set_param` 名稱回報 `ValueError`。整個 Readout 可以引用 library key；waveform 可 inline 或引用 waveform key，flat-top ramp 也可遞迴引用。Readout 不引用 Pulse 條目，Reset 的 Pulse 引用不變。共享配置由 [cfg_model](../../lib/zcu_tools/cfg_model/README.md) 擁有。
 

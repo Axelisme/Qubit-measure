@@ -122,17 +122,21 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
         "context:h_context_ml_edit",
         MethodSpec(
             10.0,
-            "Edit one ModuleLibrary entry as one atomic library Form batch. "
-            "Each edit has path: [model-field segments] and value: Form input JSON. "
+            "Edit one ModuleLibrary entry in one atomic batch of {path, value} edits. "
+            "Form edits use model-field path segments and Form input JSON. "
             "Paths use generated Form wrappers, not YAML: pulse duration is "
             "['waveform', 'module', 'length']; waveform selection uses "
             "['waveform'] = {kind: 'inline', module: {style: 'const', length: 5}}. "
             'Expressions use {"expr": text} and are evaluated once to numbers; '
             "child library keys are plain strings; the root type/style tag is fixed. "
-            "Only a valid form is written; otherwise the library is unchanged. "
-            "Returns {valid, errors: [{path, message}]}. Unknown paths and retired "
-            "__kind value tags are rejected before any write. save_as writes a new "
-            "entry, rejects an existing name and leaves 'name' unchanged.",
+            "For modules only, ['metadata'] replaces the whole mapping ({} clears it) "
+            "and ['metadata', '<key>'] sets one nonempty literal key. Metadata values "
+            "are finite JSON data, not Form expressions. Metadata paths cannot go deeper. "
+            "Validates metadata and Form edits together and writes only a valid entry. "
+            "Returns {valid, errors: [{path, message}]}; invalid edits leave the library "
+            "unchanged. Unknown Form-only paths and retired Form __kind tags are rejected "
+            "before any write. save_as writes a new entry, rejects an existing name "
+            "and leaves 'name' unchanged.",
             (
                 ParamSpec(
                     "kind",
@@ -254,8 +258,9 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
             "qub_probe/pi_pulse; name.component does not select the qubit. Missing "
             "aliases return invalid_params and name the required alias. One-shot: seeds the role's "
             "defaults from one fixed capture, applies optional edits, then validates "
-            "and writes the Spec. Edits have the same path/value Form input shape as "
-            "context.ml_edit; expressions use {expr: text}. Paths address Form input, "
+            "and writes the Spec once. Edits use the same {path, value} shape as "
+            "context.ml_edit, including ['metadata'] and ['metadata', '<key>'] for modules. "
+            "Form edits use {expr: text} for expressions. Form paths address Form input, "
             "not stored YAML: pulse waveform duration is ['waveform', 'module', 'length'], "
             "pulse wiring is ['ch'], readout wiring is ['gen_ch'] and ['ro_ch'] "
             "(mux ADCs are ['tones', index, 'ro_ch']). Supply required fields "
@@ -279,8 +284,8 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
                     JsonType.JSON,
                     required=False,
                     description=(
-                        "Optional initial Form edits: [{path: [model-field segments], "
-                        "value: Form input JSON}]. Expressions use {expr: text}."
+                        "Optional initial [{path: [segments], value}] edits. "
+                        "Use Form input paths or a module metadata path from context.ml_edit."
                     ),
                 ),
                 _EXPECTED_REVISION,

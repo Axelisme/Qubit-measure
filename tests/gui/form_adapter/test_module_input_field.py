@@ -366,7 +366,7 @@ def test_flat_readout_ref_conversion_keeps_captured_channels_and_waveform_key() 
         waveform="Q.waveforms.const",
         ro_ch=3,
         ro_length=1.0,
-        desc="captured",
+        metadata={"desc": "captured"},
     )
     env = FormEnv(
         library=LibrarySnapshot(
@@ -396,5 +396,5 @@ def test_flat_readout_ref_conversion_keeps_captured_channels_and_waveform_key() 
     assert isinstance(spec, PulseReadoutSpec)
     assert (spec.gen_ch, spec.ro_ch, spec.freq) == (2, 4, 100.0)
     assert spec.waveform == "Q.waveforms.const"
-    assert spec.desc is None
+    assert spec.metadata == {}
     assert source.ro_ch == 3

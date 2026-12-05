@@ -257,6 +257,7 @@ def _get_writeback_items(
     """Propose one complete module with all successful tones' circle centers.
 
     Use the Run/Load readout slot and captured binding, never the current Form.
+    Replace metadata.fidelity in full tone order, with None for skipped tones.
     Failed/partial tones keep their library classifiers. Review notes from any
     successful tone deselect the whole proposal for manual review. No Apply.
     """
@@ -267,6 +268,7 @@ def _get_writeback_items(
     if qubits is None:
         return []
     updates: dict[str, CircleClassifier] = {}
+    fidelities: list[float | None] = [None] * len(snapshot.readout.tones)
     notes: list[str] = []
     for row, outcome in enumerate(req.analyze_result.outcomes):
         if (
@@ -282,6 +284,7 @@ def _get_writeback_items(
         updates[f"tones.{outcome.index}.classifier"] = CircleClassifier(
             g_center=primary.g_center, e_center=primary.e_center
         )
+        fidelities[outcome.index] = primary.fidelity
     if not updates:
         return []
     item = calibrated_module_writeback(
@@ -289,7 +292,7 @@ def _get_writeback_items(
         snapshot.readout,
         target="$mux.module.readout",
         description="Mux single-shot ground/excited centers",
-        field_updates=updates,
+        field_updates={**updates, "metadata.fidelity": fidelities},
     )
     item.selected, item.note = not notes, "\n".join(notes) or None
     return [item]
@@ -302,9 +305,10 @@ def _get_post_writeback_items(
 ) -> Sequence[WritebackItem]:
     """Propose one complete module with successful same-source Post classifiers.
 
-    Keep failed/partial tones unchanged. Every updated circle contains its
+    Keep failed/partial classifiers unchanged. Every updated circle contains its
     primary centers and Post radius/3x3 prepared-to-measured confusion matrix.
-    Any primary or Post review note deselects the whole proposal. No Apply.
+    Replace metadata.fidelity with primary scores for updated tones and None
+    for the other tones. Any review note deselects the whole proposal. No Apply.
     """
     snapshot = req.run_result.cfg
     if snapshot is None or req.ctx.parameters is None:
@@ -313,6 +317,7 @@ def _get_post_writeback_items(
     if qubits is None:
         return []
     updates: dict[str, CircleClassifier] = {}
+    fidelities: list[float | None] = [None] * len(snapshot.readout.tones)
     notes: list[str] = []
     for row, (outcome, primary) in enumerate(
         zip(req.post_analyze_result.outcomes, req.analyze_result.outcomes, strict=True)
@@ -334,6 +339,7 @@ def _get_post_writeback_items(
             radius=outcome.post.confusion.radius,
             confusion_matrix=outcome.post.confusion.matrix.tolist(),
         )
+        fidelities[outcome.index] = primary.primary.fidelity
     if not updates:
         return []
     item = calibrated_module_writeback(
@@ -341,7 +347,7 @@ def _get_post_writeback_items(
         snapshot.readout,
         target="$mux.module.readout",
         description="Mux single-shot centers, radius and confusion",
-        field_updates=updates,
+        field_updates={**updates, "metadata.fidelity": fidelities},
     )
     item.selected, item.note = not notes, "\n".join(notes) or None
     return [item]
