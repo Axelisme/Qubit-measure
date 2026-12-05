@@ -6,6 +6,7 @@ from dataclasses import replace
 import numpy as np
 import pytest
 from zcu_tools.simulate import evolution
+from zcu_tools.simulate.baths import DEFAULT_GROUPING_K
 from zcu_tools.simulators.ftf import physics as ftf
 from zcu_tools.simulators.ftf.physics.model import prefix_model_source
 
@@ -32,6 +33,13 @@ def nominal() -> ftf.JointModel:
     )
 
 
+@pytest.fixture
+def broader_bath(nominal: ftf.JointModel) -> ftf.JointModel:
+    # The four-state projection drops thermal leakage and narrows its lines.
+    # Use a wider window to keep the prefix and shift comparisons non-vacuous.
+    return ftf.JointModel(nominal.parameters, nominal.dc_flux, temperature_k=0.05, k=64)
+
+
 def test_nominal_ftf_builds_groups_without_changing_adc_rates(
     nominal, resonators
 ) -> None:
@@ -43,13 +51,28 @@ def test_nominal_ftf_builds_groups_without_changing_adc_rates(
     )
 
 
-def test_prefix_recomputes_groups_in_its_own_projection(nominal, resonators) -> None:
+def test_prefix_recomputes_groups_in_its_own_projection(
+    nominal, broader_bath, resonators
+) -> None:
     upper = ftf.model_source(nominal, (), resonators=resonators)
     assert upper.model(_DC).coherence_groups, (
         "FTF builder did not supply common-bath groups"
     )
-    prefix_joint = nominal.energy_prefix(4)
-    prefix = prefix_model_source(prefix_joint, upper, resonators=resonators).model(_DC)
+    narrowed = ftf.JointModel(
+        nominal.parameters, nominal.dc_flux, temperature_k=0.05, k=1
+    )
+    narrow = narrowed.energy_prefix(4)
+    narrow_source = ftf.model_source(narrowed, (), resonators=resonators)
+    narrow_prefix = prefix_model_source(
+        narrow, narrow_source, resonators=resonators
+    ).model(_DC)
+    assert not narrow_prefix.coherence_groups
+
+    broader_upper = ftf.model_source(broader_bath, (), resonators=resonators)
+    prefix_joint = broader_bath.energy_prefix(4)
+    prefix = prefix_model_source(
+        prefix_joint, broader_upper, resonators=resonators
+    ).model(_DC)
     direct = prefix_joint.secular_model(_DC, (), resonators=resonators)
     assert direct.coherence_groups and prefix.coherence_groups
     assert {frozenset(group) for group in prefix.coherence_groups} == {
@@ -57,7 +80,9 @@ def test_prefix_recomputes_groups_in_its_own_projection(nominal, resonators) -> 
     }
 
 
-@pytest.mark.parametrize("change", [{"k": 1.000001}, {"minimum_rate_per_ns": 1e-30}])
+@pytest.mark.parametrize(
+    "change", [{"k": DEFAULT_GROUPING_K * 1.000001}, {"minimum_rate_per_ns": 1e-30}]
+)
 def test_ftf_model_identity_covers_grouping_parameters(
     nominal, resonators, change
 ) -> None:
@@ -71,12 +96,17 @@ def test_ftf_model_identity_covers_grouping_parameters(
     assert changed.identity != model.identity
 
 
-def test_shifted_model_keeps_the_builders_groups(nominal, resonators) -> None:
+def test_shifted_model_keeps_the_builders_groups(
+    nominal, broader_bath, resonators
+) -> None:
+    assert nominal.secular_model(_DC, (), resonators=resonators).coherence_groups, (
+        "FTF builder did not supply common-bath groups"
+    )
     with closing(
-        ftf.model_source(nominal.energy_prefix(4), (), resonators=resonators)
+        ftf.model_source(broader_bath.energy_prefix(4), (), resonators=resonators)
     ) as source:
         model = source.model(_DC)
-        assert model.coherence_groups, "FTF builder did not supply common-bath groups"
+        assert model.coherence_groups
         shifts = np.array([0.0, 0.004, 0.01, 0.02])
         content = source.register_shift(
             evolution.SegmentShift(0, 3, shifts, np.zeros((4, 4)))
