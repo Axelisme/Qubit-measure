@@ -16,12 +16,10 @@ from contextlib import ExitStack
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from shutil import copytree
 from time import perf_counter
 from types import FrameType
 from typing import TYPE_CHECKING, Protocol
 
-import yaml
 from pydantic import JsonValue
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.gui.form import FormErrors, FormWritePath
@@ -31,7 +29,16 @@ if TYPE_CHECKING:
     from zcu_tools.gui.app.measure import Registry
     from zcu_tools.gui.app.measure.controller import Controller
     from zcu_tools.gui.app.measure.events.run import RunFinishedPayload
+    from zcu_tools.simulators.ftf.config import FTFSettings
 
+from tools._entry_fixture import (
+    WALL_TIME_DATA_DIR,
+    SimulationOptions,
+    headless_application,
+    open_controller,
+    register_lab,
+    use_fixture_point,
+)
 from tools._experiment_wall_time_inputs import (
     Extrapolation,
     Manifest,
@@ -58,7 +65,6 @@ from tools.analyze_routing_telemetry import (
 )
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
-_DATA_DIR = _REPO_ROOT / "tools" / "data" / "experiment_wall_time"
 _OUTPUT_ROOT = _REPO_ROOT / ".agent_state" / "benchmark" / "wall-time"
 _DEFAULT_ROW_TIMEOUT_S = 360.0
 _MIN_ROW_TIMEOUT_S = 180.0
@@ -422,22 +428,9 @@ class _RunOwner:
     retained: list[ExitStack] = field(default_factory=list)
 
     def application(self) -> QCoreApplication:
-        from qtpy.QtCore import QCoreApplication
-
         if self.app is None:
-            self.app = QCoreApplication.instance() or QCoreApplication([])
+            self.app = headless_application()
         return self.app
-
-
-def _close_controller(ctrl: Controller, cleanup: ExitStack, owner: _RunOwner) -> None:
-    try:
-        ctrl.finish_close()
-    except TimeoutError:
-        # An idle operation registry is not a successful background drain.
-        pending = cleanup.pop_all()
-        pending.callback(ctrl.finish_close)
-        owner.retained.append(pending)
-        raise
 
 
 def _measure_run(
@@ -449,48 +442,28 @@ def _measure_run(
     record_attempt: _RecordAttempt,
 ) -> None:
     # ADR-0078: this tool measures the original Open/Run path, not a simulator test.
-    from zcu_tools.gui.app.measure import State
-    from zcu_tools.gui.app.measure.adapter import SessionEnv
-    from zcu_tools.gui.app.measure.controller import Controller
     from zcu_tools.gui.app.measure.events.run import RunFinishedPayload
-    from zcu_tools.gui.event_bus import BaseEventBus
-    from zcu_tools.gui.session.context_types import EntryRequest
-    from zcu_tools.program import build_soccfg
-    from zcu_tools.simulators.ftf.config import load_ftf
-    from zcu_tools.simulators.ftf.environment import ftf
 
-    app = owner.application()
-    sources = Sources(data_dir)
-    # Run writes an acquired ledger event. Only the disposable project is writable.
-    with ExitStack() as cleanup:
-        project = telemetry.parent / "project"
-        copytree(sources.fixture, project)
-        soccfg = build_soccfg(yaml.safe_load(sources.board.read_text(encoding="utf-8")))
-        settings = load_ftf(sources.settings).with_telemetry(
+    def enable_telemetry(settings: FTFSettings) -> FTFSettings:
+        return settings.with_telemetry(
             enabled=True,
             directory=telemetry.resolve(),
             commit=owner.commit,
             dirty=owner.dirty,
         )
-        env = ftf(settings, soccfg=soccfg, workers=owner.workers, time_scale=0.0)
-        cleanup.callback(env.close)
-        try:
-            ctrl = Controller(
-                state=State(SessionEnv(parameters=None, soc=None, soccfg=None)),
-                registry=registry,
-                view=None,
-                bus=BaseEventBus(),
-                project_root=str(project),
-                device_registry=env.devices,
-                driver_factory=env.create_device,
-            )
-        except Exception:
-            env.devices.close_all_devices()
-            raise
-        cleanup.callback(_close_controller, ctrl, cleanup, owner)
-        ctrl.session_services.soc_connection.install_soc(env.soc, env.soccfg)
-        ctrl.entry_control.open_entry(EntryRequest(case.entry))
-        ctrl.entry_control.use_point(case.point)
+
+    app = owner.application()
+    # Run writes an acquired ledger event. Only the disposable project is writable.
+    with ExitStack() as cleanup:
+        ctrl = open_controller(
+            registry,
+            Sources(data_dir),
+            telemetry.parent / "project",
+            cleanup,
+            owner.retained,
+            simulation=SimulationOptions(owner.workers, enable_telemetry),
+        )
+        use_fixture_point(ctrl, case.entry, case.point)
         tab = ctrl.tab_control.new_tab(case.adapter)
         form = ctrl.cfg_resources.lookup(tab)
         if case.overrides:
@@ -510,22 +483,8 @@ def _measure_run(
                 owner.retained.append(cleanup.pop_all())
 
 
-def _register_lab() -> Registry:
-    from zcu_tools.gui.app.measure import Registry
-    from zcu_tools.resources.entry.registry import component_registry
-
-    from zcu_lab.assembly import lab_definitions
-
-    # ADR-0072: lab declarations enter only through the assembly callbacks.
-    lab = lab_definitions()
-    lab.register_components(component_registry)
-    registry = Registry(templates=lab.templates)
-    lab.register_experiments(registry)
-    return registry
-
-
 def _discover(
-    owner: _RunOwner, registry_factory: Callable[[], Registry] = _register_lab
+    owner: _RunOwner, registry_factory: Callable[[], Registry] = register_lab
 ) -> Inventory:
     owner.dirty = bool(
         subprocess.check_output(
@@ -716,9 +675,9 @@ def _recover_report(output: Path) -> int:
 def main(
     argv: Sequence[str] | None = None,
     *,
-    data_dir: Path = _DATA_DIR,
+    data_dir: Path = WALL_TIME_DATA_DIR,
     discover: Callable[[], Inventory] | None = None,
-    registry_factory: Callable[[], Registry] = _register_lab,
+    registry_factory: Callable[[], Registry] = register_lab,
     read_commit: Callable[[], str] = _current_commit,
 ) -> int:
     """Write report.json, summary.md and isolated telemetry for selected Runs.
@@ -929,7 +888,7 @@ def _cli() -> int:
         sig: signal.signal(sig, stop.request) for sig in (signal.SIGINT, signal.SIGTERM)
     }
     try:
-        code = _main(None, _DATA_DIR, _discover, _current_commit, stop, owner)
+        code = _main(None, WALL_TIME_DATA_DIR, _discover, _current_commit, stop, owner)
     except Exception:
         if owner.retained:
             traceback.print_exc()

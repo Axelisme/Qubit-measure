@@ -1,6 +1,6 @@
 # tools/
 
-**Last updated:** 2026-11-26（Registry key 路徑診斷）
+**Last updated:** 2026-12-05（Entry 快照）
 
 **讀者：** framework-dev。查閱 repo 開發工具的 CLI、輸出與比較機制。
 
@@ -41,6 +41,7 @@
 | `doc_relations.py` | `tools/doc_relations.py <base>` 或 `tools/doc_relations.py --check` | diff 0；check 0 連結存在、1 有違規 | 否 |
 | `check_pytest_collection.py` | `tools/check_pytest_collection.py` | 0 四組一致、1 收集失敗或不一致 | 否，另跑 |
 | `quality_report.py` | `tools/quality_report.py snapshot` 或 `tools/quality_report.py compare <before> <after>` | 0 報表完成、2 無法產生或比較 | 否 |
+| `entry_snapshot.py` | `tools/entry_snapshot.py capture --output DIR [--select NAME ...]` 或 `tools/entry_snapshot.py compare BEFORE AFTER`，見 [Entry 快照](#entry-快照) | capture：0 每個所選 adapter 都有記錄，1 工具或環境錯誤，2 用法錯誤；compare：0 表單相同，1 有差異，2 用法、讀取或格式錯誤 | 否，手動比較表單 |
 | `probe_snapshot.py` | `tools/probe_snapshot.py compare A B [--rtol R] [--atol A]` | 0 輸出相同或容差內且輸入相同；1 陣列、PNG 或 case 不同／缺漏，優先於 3；2 用法、讀寫或格式錯誤；3 輸出相同或容差內但輸入不同 | 否，手動比較離線 probe 輸出 |
 | `run_heavy.py` | `tools/run_heavy.py --log <file> <timeout> -- <command>` | 子程序狀態；2 啟動前失敗、70 runner 失敗、75 等待逾時、124 執行逾時 | 否，重計算外層 |
 | `analyze_routing_telemetry.py` | `tools/analyze_routing_telemetry.py <path> ...` | 0 完成，無法讀檔時非零 | 否 |
@@ -156,6 +157,40 @@ write_snapshot(
 符合容差但非完全相同時顯示 `WITHIN TOL`，PNG 仍須像素相同。
 輸出差異的 exit 1 優先於輸入差異的 exit 3。Exit 3 需要人工判讀，不表示通過或失敗。
 比較結果不宣稱是 regression；模擬器或環境改動本來就可能改變結果。仍須逐張看圖驗收。
+
+## Entry 快照
+
+在 base 與 candidate 各自的 checkout 根目錄執行 capture；兩側的工具須支援相同的快照格式。將輸出放到尚不存在的 scratch 目錄，不入庫。下例中的 worktree 與 scratch 路徑皆換成實際的絕對路徑。
+
+```bash
+# 在 base checkout
+QT_QPA_PLATFORM=offscreen uv run --directory "$base" --no-sync -- \
+  python tools/entry_snapshot.py capture --output "$scratch/before"
+
+# 在 candidate checkout
+QT_QPA_PLATFORM=offscreen uv run --directory "$candidate" --no-sync -- \
+  python tools/entry_snapshot.py capture --output "$scratch/after"
+uv run --directory "$candidate" --no-sync -- \
+  python tools/entry_snapshot.py compare "$scratch/before" "$scratch/after"
+```
+
+省略 `--select` 會擷取 lab 註冊的所有實驗 adapter。可用 `--select two_qubit mux/onetone` 指定家族或精確的 adapter key；精確 key 優先。可重複給 `--select`，重疊選集只擷取一次。未知或重複的 selector 是用法錯誤。
+
+工具透過 [lab assembly](../docs/adr/0072-module-boundaries.md#使用者空間的依賴原則) 註冊 adapter，並和[實驗 Run 牆鐘](#實驗-run-牆鐘)共用 fixture project、工作點和 FTF 環境。它以無視窗 Controller 逐一開新分頁，不套用計時場景的覆寫，也不執行 Run 或連接硬體。
+
+`summary.json` 記錄 commit、擷取前的 dirty flag 及 adapter key 對應的檔名。每個 adapter 的 JSON 記錄表單欄位、順序、preview 值和錯誤，以及 `result()` 的 JSON-mode cfg 或 FormErrors。開表、describe、preview 或 result 若拋出例外，工具記錄失敗階段、例外類別與訊息，再擷取下一個 adapter。
+預設表單的資料記錄完畢後，工具用表單的 Convert to inline 逐一展開 library reference，包括子欄位的 reference。展開的子樹及轉換或讀取子樹的錯誤記在 `inline`，不改寫預設表單的資料。
+
+Compare 只比表單記錄，不比 commit 或 dirty flag。輸出逐 adapter 列出增刪、欄位屬性與位置、preview 值和錯誤、cfg 葉值及各階段的例外。`[inline]` 表示差異來自轉為 inline 後才看得到的子樹：
+
+```text
+two_qubit/chevron [inline] gate.module.pulse_qubit1.freq hidden: true -> false
+```
+
+Capture 擷取完所有選定 adapter 時回傳 0，工具或環境失敗回傳 1，用法錯誤回傳 2。不要使用沒有 `summary.json` 的未完成輸出。
+Compare 無差異時回傳 0，有差異時回傳 1，用法、讀取或格式錯誤時回傳 2。找到差異不代表 regression。依[實驗定義驗收](../tests/README.md#實驗定義)逐條標記預期或非預期。
+
+在 `2ffb7c7cb` 上，以 `QT_QPA_PLATFORM=offscreen` 使用 `ftf-demo` 的 `initial` fixture 工作點，不加 `--select` 跑兩輪擷取。每輪涵蓋整個 lab registry，整條 `uv run` 命令耗時分別為 39.8 s 與 38.9 s。116 個 adapter 全部開表成功，其中 34 個回傳 FormErrors。兩份快照比較無差異。Fixture 的 JPA 元件 `J1` 與 `$jpa` 別名只供本工具開 JPA 表單；FTF 沒有 JPA 模型，牆鐘不量 JPA 場景。
 
 ## 實驗 Run 牆鐘
 

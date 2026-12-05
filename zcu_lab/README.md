@@ -105,6 +105,7 @@ Predictor 使用 entry 的 `predictors/*.json` 或手動參數，不從實驗室
 ## 實驗定義的離線驗收
 
 實驗定義改動，包含 live plot 與分析圖的畫面改動，依 [實驗定義驗收規則](../tests/README.md#實驗定義) 執行離線 probe。
+若改動也觸及 Form、adapter 或預設值，另跑 [Entry 快照](../tools/README.md#entry-快照)比較表單差異。
 若只改 adapter 的寫回初選或理由，依[作者指南〈Readout 分析與 writeback〉](v2/measure-authoring.md#readout-分析與-writeback)
 核對公開 proposal 的 `selected` 和 `note`。框架 UI 的 ComponentDriver 驗收仍走測試規則的框架 UI 分支。
 

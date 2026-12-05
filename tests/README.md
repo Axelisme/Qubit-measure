@@ -1,6 +1,6 @@
 # `tests/` — test suite
 
-**Last updated:** 2026-12-03，pytest 中的 Matplotlib callback 例外
+**Last updated:** 2026-12-05，實驗表單的 Entry 快照
 
 **讀者：** framework-dev、agent。查閱測試的 owner、fixture、執行方式與搬遷驗收契約。
 
@@ -107,11 +107,17 @@ Agent 在 review-done 前須跑完情境並親自看過每步截圖，留下精�
 
 ### 實驗定義
 
-在 task scratch 寫 Python probe 檔，import 受影響的 Experiment 與它自己的 Cfg／Result 型別。
+改動 lab 實驗定義（含畫面）時，在 task scratch 寫 Python probe 檔，import 受影響的 Experiment 與它自己的 Cfg／Result 型別。
 以型別化物件填寫完整 cfg 與分析 options，不用 GUI Form 自動組 cfg，也不手寫 JSON cfg。
 先對腳本跑 Pyright 與 Ruff，兩者通過後才執行。
 命令與腳本片段見 [zcu_lab 驗收說明](../zcu_lab/README.md#實驗定義的離線驗收)，
 API 契約見 [experiment probe](../lib/zcu_tools/experiment/README.md#offline-experiment-probe)。
+
+改動也觸及 Form、adapter 或預設值時，另依 [Entry 快照用法](../tools/README.md#entry-快照)在
+base 跑 `capture --output "$scratch/before"`，在 candidate 跑 `capture --output "$scratch/after"`，
+再跑 `compare "$scratch/before" "$scratch/after"`。在 task scratch 逐條標記差異為預期或非預期，交付時附上判讀。
+差異也可能出現在未直接修改的 adapter。Land review 對 target branch 比較一次並核對這些標記。
+快照與判讀不入庫，不把 lab 預設值加進 pytest 或 gate。
 
 依改動選擇階段，不要求串成完整流程。Run 改動選 `run_stage`，保存映射改動選
 `save_stage`，分析改動選 `analysis_stage`。同時影響多個階段時分別驗收。
