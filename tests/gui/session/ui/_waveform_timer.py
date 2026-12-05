@@ -64,5 +64,8 @@ class _PreviewTimer(QObject):
     def start(self, milliseconds: int) -> None:
         self.deadline = self.clock.now + milliseconds
 
+    def isActive(self) -> bool:
+        return self.deadline is not None
+
     def stop(self) -> None:
         self.deadline = None

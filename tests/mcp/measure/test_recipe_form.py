@@ -363,11 +363,20 @@ def test_named_reads_use_fixed_parameters_and_cached_device_units(
 
 
 @pytest.mark.parametrize(
-    "path", ["", "tones..gain", ".gain", "tones.-1.gain", "tones. gain"]
+    "path, message",
+    [
+        ("tones.1.gain", "array"),
+        ([], "nonempty"),
+        (["tones", True, "gain"], "names or nonnegative"),
+        (["tones", -1, "gain"], "names or nonnegative"),
+        (["tones", 1, " "], "names or nonnegative"),
+    ],
 )
-def test_override_paths_reject_malformed_dotted_input(path: str) -> None:
-    with pytest.raises(ValidationError):
-        api.FieldEdit(path=path, value=1)
+def test_recipe_inputs_reject_malformed_override_paths(
+    path: object, message: str
+) -> None:
+    with pytest.raises(ValidationError, match=message):
+        OverrideInputs.model_validate({"overrides": [{"path": path, "value": 1}]})
 
 
 @pytest.mark.parametrize(
@@ -378,15 +387,18 @@ def test_override_admission_requires_exactly_one_operation(
     operation: dict[str, object],
 ) -> None:
     with pytest.raises(ValidationError, match="exactly one of value, select, command"):
-        api.FieldEdit.model_validate({"path": "pulse", **operation})
+        api.FieldEdit.model_validate({"path": ["pulse"], **operation})
 
 
 def test_override_admission_distinguishes_null_selection_from_omission() -> None:
-    selection = api.FieldEdit.model_validate({"path": "pulse", "select": None})
-    value = api.FieldEdit.model_validate({"path": "label", "value": None})
+    selection = api.FieldEdit.model_validate({"path": ["pulse"], "select": None})
+    value = api.FieldEdit.model_validate({"path": ["label"], "value": None})
 
-    assert selection.model_dump(exclude_unset=True) == {"path": "pulse", "select": None}
-    assert value.model_dump(exclude_unset=True) == {"path": "label", "value": None}
+    assert selection.model_dump(exclude_unset=True) == {
+        "path": ["pulse"],
+        "select": None,
+    }
+    assert value.model_dump(exclude_unset=True) == {"path": ["label"], "value": None}
 
 
 def test_json_overrides_preserve_expression_sweep_nested_objects_and_null(
@@ -426,9 +438,9 @@ def test_json_overrides_preserve_expression_sweep_nested_objects_and_null(
             "synthetic",
             {
                 "overrides": [
-                    {"path": "count", "value": {"expr": "2 + 3"}},
+                    {"path": ["count"], "value": {"expr": "2 + 3"}},
                     {
-                        "path": "sweep",
+                        "path": ["sweep"],
                         "value": {
                             "kind": "linrange",
                             "start": 10.0,
@@ -436,8 +448,8 @@ def test_json_overrides_preserve_expression_sweep_nested_objects_and_null(
                             "n": 7,
                         },
                     },
-                    {"path": "payload", "value": [[{"count": 2}]]},
-                    {"path": "label", "value": None},
+                    {"path": ["payload"], "value": [[{"count": 2}]]},
+                    {"path": ["label"], "value": None},
                 ],
             },
         )
@@ -451,32 +463,34 @@ def test_apply_overrides_stops_on_owner_error_and_keeps_successful_prefix(
     form_owner: tuple[TabFormResource, Responder],
 ) -> None:
     _owner, respond = form_owner
-    edits = TypeAdapter(list[api.FieldEdit]).validate_python(
-        [
-            {"path": "pulse", "select": "Q.pulses.drive"},
-            {"path": "pulse", "command": "to_inline"},
-            {"path": "pulse.gain", "value": 0.7},
-            {"path": "mode", "select": "unknown"},
-            {"path": "pulse", "select": None},
+    arguments = {
+        "overrides": [
+            {"path": ["pulse"], "select": "Q.pulses.drive"},
+            {"path": ["pulse"], "command": "to_inline"},
+            {"path": ["pulse", "gain"], "value": 0.7},
+            {"path": ["tones", 1, "gain"], "value": 0.8},
+            {"path": ["mode"], "select": "unknown"},
+            {"path": ["pulse"], "select": None},
         ]
-    )
+    }
 
     @api.recipe("synthetic", "Apply mixed overrides without rollback")
-    async def synthetic(session: api.RecipeSession, inputs: Inputs) -> Report:
+    async def synthetic(session: api.RecipeSession, inputs: OverrideInputs) -> Report:
         tab = session.open_tab("synthetic")
         with pytest.raises(
             RuntimeError,
-            match=r"overrides\[3\] \(mode\): .*Unknown or ambiguous Form option",
+            match=r'overrides\[4\] \(\["mode"\]\): .*Unknown or ambiguous Form option',
         ):
-            tab.apply_overrides(edits)
+            tab.apply_overrides(inputs.overrides)
         assert tab.read("pulse.gain").value == 0.7
-        return Report(count=inputs.count)
+        assert tab.read("tones.1.gain").value == 0.8
+        assert tab.read("tones.0.gain").value == 0.2
+        return Report(count=1)
 
     client = make_client(tmp_path, respond, recipes=(synthetic,))
     try:
-        execution = start(client, "synthetic")
-        execution.join()
-        assert execution.snapshot().status == "completed", execution.snapshot()
+        reply = client.call("synthetic", arguments)
+        assert reply.data["status"] == "completed", reply.data
         assert [
             method
             for method, _ in client.transport.sent
@@ -489,6 +503,7 @@ def test_apply_overrides_stops_on_owner_error_and_keeps_successful_prefix(
         ] == [
             "tab.select_recipe_option",
             "tab.run_recipe_command",
+            "tab.edit_recipe_fields",
             "tab.edit_recipe_fields",
             "tab.select_recipe_option",
         ]
@@ -517,7 +532,7 @@ def test_structured_overrides_cannot_replace_generated_selectors(
             {
                 "overrides": [
                     {
-                        "path": "pulse",
+                        "path": ["pulse"],
                         "value": {"kind": "ref", "name": "Q.pulses.drive"},
                     }
                 ],
@@ -711,8 +726,8 @@ def test_keep_defaults_are_omittable_but_null_reaches_the_form(tmp_path: Path) -
             "synthetic",
             {
                 "overrides": [
-                    {"path": "gain", "value": 0.3},
-                    {"path": "gain", "value": None},
+                    {"path": ["gain"], "value": 0.3},
+                    {"path": ["gain"], "value": None},
                 ],
             },
         )

@@ -1,6 +1,6 @@
 # `zcu_tools.gui` — GUI framework cheat-sheet
 
-**Last updated:** 2026-11-20
+**Last updated:** 2026-12-05，snapshot 路徑與遠端參數宣告
 
 **讀者：** framework-dev。共用 GUI 層、app 邊界與生命週期速查。
 
@@ -59,9 +59,10 @@ write controls and pushes availability into existing and new tabs/views. Domain
 busy/valid gates and pure viewing remain separate. Local modal dialogs refuse
 owner acquisition with `local_busy` and "Local 使用中" on the Qt owner turn.
 Choosers use non-native presentation so Qt can detect them. Dialogs do not
-subscribe to authority or recheck holder after choices. Measure Entry, Inspect,
-Device and ARB windows receive read-only state on open and on control transfers.
-Local restores editing without overriding busy/valid gates.
+subscribe to authority or recheck holder after choices. Measure Entry, SoC,
+Inspect, Devices, ARB Waveforms and Predictor receive read-only state on open
+and on control transfers. Local restores editing without overriding busy/valid
+gates. See [Measure Qt views](app/measure/ui/README.md) for Predictor's viewing and edit controls.
 Only Measure experiment, embedded workflow and device Stop reclaim
 locked Local before requesting cancellation. Main windows dispose their own
 watch on final teardown; domain sessions and background drains retain their
@@ -72,8 +73,9 @@ existing lifetimes. See [ADR-0070](../../../docs/adr/0070-control-identity.md).
 `gui.remote.ParamSpec` owns optional string enum declarations, schema projection
 and request membership validation. Callers without an enum keep their existing
 required/null/default behavior. ARRAY declarations also own the schema element
-kind, with string as the default and number available for native fit bounds.
-Element shape/type/finite validation remains with each domain handler. MCP preserves
+kind. The default is string. Fit bounds can declare number, and path arrays
+can declare string keys or integer indexes. The domain handler still validates
+array elements. MCP preserves
 scalar JSON types for GUI admission instead of converting malformed inputs.
 Domain plugins supply their own authoritative choices; MCP does not maintain
 another allowlist.

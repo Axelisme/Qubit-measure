@@ -5,6 +5,7 @@ import tempfile
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from tests._blas_environment import configure_worker_blas_threads
 from tests._cache_environment import persistent_numba_cache_root, temporary_cache_root
 from tests._temp_directory_guard import ContextDirectoryGuard
 
@@ -18,21 +19,10 @@ os.environ["ZCU_TOOLS_CACHE_DIR"] = temporary_cache_root()
 # Numba parent. The simulator retains ownership of source/version invalidation.
 os.environ["NUMBA_CACHE_DIR"] = persistent_numba_cache_root()
 
-# BLAS thread pinning for xdist workers — must happen BEFORE numpy is imported
-# so that OpenBLAS / MKL / OpenMP size their thread pools from the environment
-# at library load time (setting them post-load has no effect on OpenBLAS).
-#
-# Without pinning, 8 xdist workers each spawn 8 BLAS threads → 64 threads
-# competing for 8 cores.  Measured penalty: -n auto without pinning = 70.5 s;
-# with pinning = 15.1 s.  Serial runs (no PYTEST_XDIST_WORKER) keep the
-# default multithreaded BLAS so CPU-bound simulate/* tests run at full speed.
-if os.environ.get("PYTEST_XDIST_WORKER"):
-    os.environ.setdefault("OMP_NUM_THREADS", "1")
-    os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
-    os.environ.setdefault("MKL_NUM_THREADS", "1")
-
-import numpy as np
 import pytest
+
+# Set the defaults before loading NumPy, even without the Matplotlib plugin.
+configure_worker_blas_threads()
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _LIB_PATH = os.path.join(_REPO_ROOT, "lib")
@@ -162,6 +152,8 @@ def fixture_isolated_fake_device_instances():
 @pytest.fixture(autouse=True, name="_np_seed")
 def fixture_np_seed():
     """Seed NumPy randomness before each test."""
+    import numpy as np
+
     np.random.seed(0)
 
 

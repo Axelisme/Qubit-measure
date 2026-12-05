@@ -27,6 +27,7 @@ from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
     Classify,
+    CZGate,
     Pulse,
     PulseCfg,
     SweepCfg,
@@ -46,7 +47,6 @@ from zcu_lab.v2.support.paired_counts import (
     joint_probabilities,
     validate_qubit_tones,
 )
-from zcu_lab.v2.support.paired_drive import SweptQubitDriveCfg
 from zcu_lab.v2.support.rabi_duration import (
     RabiRate,
     ReturnData,
@@ -73,12 +73,12 @@ class ChevronCfg(ConfigBase):
     Both frequencies change together. Gain ratio, phases and source waveforms remain fixed.
     Optional reset precedes preparation. Qubit1/Qubit2 classifiers require GE Post radii.
     duration sets both positive envelope lengths in us; scalar length-settable
-    envelopes are required. drive carries signed gains, phases in degrees and
+    envelopes are required. gate carries signed gains, phases in degrees and
     timing; frequency supplies the common MHz carrier. The tone indices address
     the full readout.
     Preparation and contrast use x180_qubit1/x180_qubit2 on the drive generators.
     Acquisition sums repetitions across rounds without storing individual shots.
-    initial_delay precedes the first repetition; relax_delay follows each one.
+    relax_delay is the wait in µs after each repetition.
     Invalid routes, classifiers, durations or unscalable waveforms raise ValueError.
     """
 
@@ -103,11 +103,11 @@ class ChevronCfg(ConfigBase):
             description="Calibrated Qubit2 X180 pulse, frequency MHz, gain [-1, 1] and duration us.",
         ),
     ]
-    drive: Annotated[
-        SweptQubitDriveCfg,
+    gate: Annotated[
+        CZGate.Cfg,
         FieldMeta(
-            label="Dual-line drive",
-            description="Set the two charge-line pulses. The scan varies their common frequency and envelope duration.",
+            label="Gate",
+            description="Use both CZ pulses with fixed signed gains and relative phase. The scan replaces their common carrier and duration.",
         ),
     ]
     readout: Annotated[
@@ -166,14 +166,6 @@ class ChevronCfg(ConfigBase):
             description="Number of acquisitions accumulated at each sweep point.",
         ),
     ] = 1
-    initial_delay: Annotated[
-        float,
-        FieldMeta(
-            label="Initial delay",
-            unit="µs",
-            description="Delay before the first repetition.",
-        ),
-    ] = 1.0
     relax_delay: Annotated[
         float,
         FieldMeta(
@@ -189,8 +181,8 @@ class ChevronCfg(ConfigBase):
         """Reject invalid tones, routes and nonpositive durations."""
         validate_qubit_tones(self.readout, self.qubit1_tone, self.qubit2_tone)
         if (
-            self.drive.qubit1.ch != self.x180_qubit1.ch
-            or self.drive.qubit2.ch != self.x180_qubit2.ch
+            self.gate.pulse_qubit1.ch != self.x180_qubit1.ch
+            or self.gate.pulse_qubit2.ch != self.x180_qubit2.ch
         ):
             raise ValueError("Each drive must use its qubit's calibrated Xπ generator")
         durations = sweep2array(self.duration)
@@ -298,7 +290,8 @@ class ChevronExp(Experiment[ChevronResult, ChevronCfg]):
         ),
         result_type=ChevronResult,
         cfg_type=ChevronCfg,
-        cfg_schema_version="5.1",
+        # ADR-0069: Removing persisted initial_delay requires a new cfg major.
+        cfg_schema_version="7.0",
         tag="two_qubit/chevron",
         result_builder=restore_result,
     )
@@ -314,7 +307,7 @@ class ChevronExp(Experiment[ChevronResult, ChevronCfg]):
         # 1. Use hardware duration sweeps only when both drives are constant or flat-top.
         if all(
             isinstance(pulse.waveform, (ConstWaveformCfg, FlatTopWaveformCfg))
-            for pulse in (config.drive.qubit1, config.drive.qubit2)
+            for pulse in (config.gate.pulse_qubit1, config.gate.pulse_qubit2)
         ):
             return self._run_hardware_duration(config, context=context)
         # 2. Rebuild sampled drive envelopes on the host while keeping the other axis in hardware.
@@ -342,16 +335,15 @@ class ChevronExp(Experiment[ChevronResult, ChevronCfg]):
             builder = TimelineBuilder(
                 context.soccfg,
                 reps=config.reps,
-                initial_delay=config.initial_delay,
                 relax_delay=config.relax_delay,
             )
             coordinate = builder.add_sweep("frequency", config.frequency)
             length = builder.add_sweep("duration", config.duration)
             drive_qubit1 = Pulse(
-                "drive_qubit1", config.drive.qubit1, length=length, freq=coordinate
+                "drive_qubit1", config.gate.pulse_qubit1, length=length, freq=coordinate
             )
             drive_qubit2 = Pulse(
-                "drive_qubit2", config.drive.qubit2, length=length, freq=coordinate
+                "drive_qubit2", config.gate.pulse_qubit2, length=length, freq=coordinate
             )
             prepare_qubit1 = Pulse("prepare_qubit1", config.x180_qubit1)
             prepare_qubit2 = Pulse("prepare_qubit2", config.x180_qubit2)
@@ -417,16 +409,21 @@ class ChevronExp(Experiment[ChevronResult, ChevronCfg]):
                 builder = TimelineBuilder(
                     context.soccfg,
                     reps=config.reps,
-                    initial_delay=config.initial_delay,
                     relax_delay=config.relax_delay,
                 )
                 coordinate = builder.add_sweep("frequency", config.frequency)
                 length = duration
                 drive_qubit1 = Pulse(
-                    "drive_qubit1", config.drive.qubit1, length=length, freq=coordinate
+                    "drive_qubit1",
+                    config.gate.pulse_qubit1,
+                    length=length,
+                    freq=coordinate,
                 )
                 drive_qubit2 = Pulse(
-                    "drive_qubit2", config.drive.qubit2, length=length, freq=coordinate
+                    "drive_qubit2",
+                    config.gate.pulse_qubit2,
+                    length=length,
+                    freq=coordinate,
                 )
                 prepare_qubit1 = Pulse("prepare_qubit1", config.x180_qubit1)
                 prepare_qubit2 = Pulse("prepare_qubit2", config.x180_qubit2)

@@ -228,15 +228,17 @@ def test_snapshot_path_validates_only_the_selected_parameter_subtree(
     )
 
     selected = application.result(
-        "context.snapshot", {"path": "point.components.Q1.rate"}
+        "context.snapshot", {"path": ["point", "components", "Q1", "rate"]}
     )
     assert selected["value"] == 10.0
-    component = application.result("context.snapshot", {"path": "point.components.Q1"})
+    component = application.result(
+        "context.snapshot", {"path": ["point", "components", "Q1"]}
+    )
     assert snapshot_mapping(component["value"])["rate"] == 10.0
     for params in (
-        {"path": "point.components.Broken.rate"},
-        {"path": "point.components.Broken"},
-        {"path": "point.components"},
+        {"path": ["point", "components", "Broken", "rate"]},
+        {"path": ["point", "components", "Broken"]},
+        {"path": ["point", "components"]},
         {},
     ):
         error = snapshot_mapping(application.rpc("context.snapshot", params)["error"])
@@ -244,7 +246,8 @@ def test_snapshot_path_validates_only_the_selected_parameter_subtree(
         assert error["reason"] == "unserializable_context"
     invalid = snapshot_mapping(
         application.rpc(
-            "context.snapshot", {"path": "point.components.Q1.missing.child"}
+            "context.snapshot",
+            {"path": ["point", "components", "Q1", "missing", "child"]},
         )["error"]
     )
     assert invalid["code"] == ErrorCode.INVALID_PARAMS
@@ -319,7 +322,7 @@ def test_snapshot_summary_checks_fields_it_outputs_not_list_item_schemas(
             "trace": "1 items",
             "scale": 2.0,
         }
-        for params in ({}, {"path": "point.components.Trace.trace.0"}):
+        for params in ({}, {"path": ["point", "components", "Trace", "trace", 0]}):
             error = snapshot_mapping(
                 application.rpc("context.snapshot", params)["error"]
             )
@@ -353,14 +356,14 @@ def test_snapshot_path_reads_a_leaf_without_validating_same_component_sibling(
         )
     )
     assert (
-        application.result("context.snapshot", {"path": "point.components.Q1.rate"})[
-            "value"
-        ]
+        application.result(
+            "context.snapshot", {"path": ["point", "components", "Q1", "rate"]}
+        )["value"]
         == 10.0
     )
     for params in (
-        {"path": "point.components.Q1.sense"},
-        {"path": "point.components.Q1"},
+        {"path": ["point", "components", "Q1", "sense"]},
+        {"path": ["point", "components", "Q1"]},
         {"summaries": True},
         {},
     ):
@@ -387,6 +390,7 @@ def test_snapshot_library_path_reads_only_selected_spec_fields(
                                 "ch": 0,
                                 "nqz": 1,
                                 "freq": 100.0,
+                                "metadata": {"fit.r2": 0.99, "fit": {"r2": 0.1}},
                                 "gain": "bad gain",
                                 "waveform": "missing",
                             }
@@ -412,16 +416,29 @@ def test_snapshot_library_path_reads_only_selected_spec_fields(
     )
     assert (
         application.result(
-            "context.snapshot", {"path": "library.components.Q1.pulses.pi.freq"}
+            "context.snapshot",
+            {"path": ["library", "components", "Q1", "pulses", "pi", "freq"]},
         )["value"]
         == 100.0
     )
-    for path in (
-        "library.components.Q1.pulses.pi.gain",
-        "library.components.Q1.pulses.pi",
-        "library.components.Q1.pulses",
-        "library.components.Q1",
+    metadata_path = [
         "library",
+        "components",
+        "Q1",
+        "pulses",
+        "pi",
+        "metadata",
+        "fit.r2",
+    ]
+    selected = application.result("context.snapshot", {"path": metadata_path})
+    assert selected["path"] == metadata_path
+    assert selected["value"] == 0.99
+    for path in (
+        ["library", "components", "Q1", "pulses", "pi", "gain"],
+        ["library", "components", "Q1", "pulses", "pi"],
+        ["library", "components", "Q1", "pulses"],
+        ["library", "components", "Q1"],
+        ["library"],
     ):
         error = snapshot_mapping(
             application.rpc("context.snapshot", {"path": path})["error"]
@@ -429,11 +446,27 @@ def test_snapshot_library_path_reads_only_selected_spec_fields(
         assert error["reason"] == "unserializable_context"
     invalid = snapshot_mapping(
         application.rpc(
-            "context.snapshot", {"path": "library.components.Q1.pulses.missing.freq"}
+            "context.snapshot",
+            {"path": ["library", "components", "Q1", "pulses", "missing", "freq"]},
         )["error"]
     )
     assert invalid["code"] == ErrorCode.INVALID_PARAMS
     assert "'missing'" in str(invalid["message"])
+
+
+def test_snapshot_reads_an_empty_string_as_a_literal_mapping_key(
+    application: PointApplication,
+) -> None:
+    application.open_entry()
+    application.result("point.new", {"label": "working"})
+    context = application.controller.context_control
+    context.set_parameter(saved_target(capture_focus(context)), "general.ext", {"": 7})
+
+    path = ["point", "general", "ext", ""]
+    selected = application.result("context.snapshot", {"path": path})
+
+    assert selected["path"] == path
+    assert selected["value"] == 7
 
 
 def test_snapshot_point_path_does_not_consume_unselected_library_source_fault(
@@ -457,19 +490,51 @@ def test_snapshot_point_path_does_not_consume_unselected_library_source_fault(
         replace(application.state.session_env, parameters=unavailable)
     )
     assert (
-        application.result("context.snapshot", {"path": "point.general.description"})[
-            "value"
-        ]
+        application.result(
+            "context.snapshot", {"path": ["point", "general", "description"]}
+        )["value"]
         == "available"
     )
-    for params in ({}, {"path": "library"}, {"summaries": True}):
+    for params in ({}, {"path": ["library"]}, {"summaries": True}):
         error = snapshot_mapping(application.rpc("context.snapshot", params)["error"])
         assert error["reason"] == "source_unavailable"
     invalid = snapshot_mapping(
-        application.rpc("context.snapshot", {"path": "point.general.missing"})["error"]
+        application.rpc("context.snapshot", {"path": ["point", "general", "missing"]})[
+            "error"
+        ]
     )
     assert invalid["code"] == ErrorCode.INVALID_PARAMS
     assert "'missing'" in str(invalid["message"])
+
+
+def test_snapshot_path_names_general_when_the_section_is_absent(
+    application: PointApplication,
+) -> None:
+    application.open_entry()
+    application.result("point.new", {"label": "working"})
+    captured = capture_focus(application.controller.context_control)
+    content = captured.point_content()
+    del snapshot_mapping(content.root)["general"]
+    application.state.set_context(
+        replace(
+            application.state.session_env,
+            parameters=DocumentSetCapture(
+                point=content,
+                library=captured.library,
+                target=captured.target,
+                roles=None,
+            ),
+        )
+    )
+
+    reply = application.rpc(
+        "context.snapshot", {"path": ["point", "general", "description"]}
+    )
+
+    assert reply["ok"] is False
+    error = snapshot_mapping(reply["error"])
+    assert error["code"] == ErrorCode.INVALID_PARAMS
+    assert "segment 'general'" in str(error["message"])
 
 
 def test_invalid_snapshot_target_path_precedes_unselected_point_source_fault(
@@ -493,7 +558,7 @@ def test_invalid_snapshot_target_path_precedes_unselected_point_source_fault(
         replace(application.state.session_env, parameters=unavailable)
     )
     error = snapshot_mapping(
-        application.rpc("context.snapshot", {"path": "target.missing"})["error"]
+        application.rpc("context.snapshot", {"path": ["target", "missing"]})["error"]
     )
     assert error["code"] == ErrorCode.INVALID_PARAMS
     assert "'missing'" in str(error["message"])
@@ -516,19 +581,19 @@ def test_snapshot_path_reports_malformed_required_ancestor_as_schema_error(
         replace(application.state.session_env, parameters=restored)
     )
     assert (
-        application.result("context.snapshot", {"path": "point.components.Q1.rate"})[
-            "value"
-        ]
+        application.result(
+            "context.snapshot", {"path": ["point", "components", "Q1", "rate"]}
+        )["value"]
         == 10.0
     )
     error = snapshot_mapping(
-        application.rpc("context.snapshot", {"path": "point.components.Q1.wiring.ch"})[
-            "error"
-        ]
+        application.rpc(
+            "context.snapshot", {"path": ["point", "components", "Q1", "wiring", "ch"]}
+        )["error"]
     )
     assert error["code"] == ErrorCode.PRECONDITION_FAILED
     assert error["reason"] == "unserializable_context"
-    assert "Q1.wiring.ch" in str(error["message"])
+    assert '["point", "components", "Q1", "wiring", "ch"]' in str(error["message"])
     with pytest.raises(ValueError, match="Q1.wiring.ch"):
         restored.value("Q1.wiring.ch")
 
@@ -569,7 +634,8 @@ def browse_context(application: PointApplication) -> PointApplication:
         {
             "scalar": 7.5,
             "unset": None,
-            "list": [1, 2, 3],
+            "list": [1, 2, {"fit.r2": {"0": 0.99}}],
+            "fit.r2": {"0": 0.98},
             "matrix": [[1, 2], [3, 4]],
             "empty": [],
         },
@@ -629,14 +695,16 @@ def test_snapshot_summary_preserves_native_array_shape_and_numpy_scalars(
         assert trace["trace"] == "2 × 3 array"
         assert trace["scalar"] == 4.5
         value = application.result(
-            "context.snapshot", {"path": "point.components.Trace.trace"}
+            "context.snapshot", {"path": ["point", "components", "Trace", "trace"]}
         )
         assert value["value"] == [[0, 1, 2], [3, 4, 5]]
         indexed = application.result(
-            "context.snapshot", {"path": "point.components.Trace.trace.1"}
+            "context.snapshot", {"path": ["point", "components", "Trace", "trace", 1]}
         )
         assert indexed["value"] == [3, 4, 5]
-        subtree = application.result("context.snapshot", {"path": "point.components"})
+        subtree = application.result(
+            "context.snapshot", {"path": ["point", "components"]}
+        )
         assert (
             snapshot_mapping(snapshot_mapping(subtree["value"])["Trace"])["scalar"]
             == 4.5
@@ -686,6 +754,7 @@ def test_snapshot_summary_keeps_scalars_and_complete_aliases(
         "scalar": 7.5,
         "unset": None,
         "list": "3 items",
+        "fit.r2": {"0": 0.98},
         "matrix": "2 × 2 matrix",
         "empty": "0 items",
     }
@@ -695,25 +764,27 @@ def test_snapshot_summary_keeps_scalars_and_complete_aliases(
     "path, expected",
     [
         (
-            "point.general.ext.browse",
+            ["point", "general", "ext", "browse"],
             {
                 "scalar": 7.5,
                 "unset": None,
-                "list": [1, 2, 3],
+                "list": [1, 2, {"fit.r2": {"0": 0.99}}],
+                "fit.r2": {"0": 0.98},
                 "matrix": [[1, 2], [3, 4]],
                 "empty": [],
             },
         ),
-        ("point.general.ext.browse.matrix.1", [3, 4]),
-        ("point.components.Q1.rate", 10.0),
-        ("target.point", "working"),
-        ("library.components", {}),
-        ("aliases.1.resolved", "S1"),
+        (["point", "general", "ext", "browse", "matrix", 1], [3, 4]),
+        (["point", "general", "ext", "browse", "list", 2, "fit.r2", "0"], 0.99),
+        (["point", "components", "Q1", "rate"], 10.0),
+        (["target", "point"], "working"),
+        (["library", "components"], {}),
+        (["aliases", 1, "resolved"], "S1"),
     ],
 )
 def test_snapshot_path_reads_complete_subtree_before_summaries(
     browse_context: PointApplication,
-    path: str,
+    path: list[str | int],
     expected: object,
 ) -> None:
     result = browse_context.result(
@@ -732,21 +803,24 @@ def test_snapshot_path_reads_complete_subtree_before_summaries(
 @pytest.mark.parametrize(
     "path, bad_segment",
     [
-        ("point.components.missing.rate", "missing"),
-        ("aliases.-1.resolved", "-1"),
-        ("aliases.01.resolved", "01"),
-        ("aliases.99.resolved", "99"),
-        ("aliases.x.resolved", "x"),
-        ("point.components.Q1.rate.child", "child"),
-        ("point..components", "''"),
-        ("", "''"),
-        ("$drive.rate", "$drive"),
-        ("md.rate", "md"),
+        (["point", "components", "missing", False], "segment 'missing'"),
+        (["aliases", -1, "resolved"], "segment -1"),
+        (["aliases", "1", "resolved"], "segment '1'"),
+        (["point", "general", "ext", "browse", "list", 2, "fit.r2", 0], "segment 0"),
+        (["aliases", 99, "resolved"], "segment 99"),
+        (["aliases", True, "resolved"], "segment True"),
+        (["point", "components", "Q1", "rate", "child"], "segment 'child'"),
+        (["point", "", "components"], "segment ''"),
+        (["point", "general", "ext", "", "child"], "segment ''"),
+        ([], "nonempty array"),
+        ([0, "rate"], "segment 0"),
+        (["md", "rate"], "segment 'md'"),
+        ("point.components.Q1.rate", "array"),
     ],
 )
 def test_snapshot_invalid_path_names_first_bad_segment_and_does_not_reveal(
     browse_context: PointApplication,
-    path: str,
+    path: object,
     bad_segment: str,
 ) -> None:
     reply = browse_context.rpc("context.snapshot", {"path": path})

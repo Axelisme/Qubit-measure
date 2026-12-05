@@ -7,11 +7,11 @@
 Select `heralded/conditional_phase` and check these inputs before Run:
 
 - Bind `qubit1` and `qubit2` to distinct qubits in `mux`, and bind `coupler` for the CZ pair. Use the full **Mux readout**. Check the tone for each role against the mux order. Both role tones need GE circle classifiers and GE Post radii calibrated with these readout settings.
-- Supply calibrated Xπ and Xπ/2 pulses for each role and both CZ drives. **Dual-line drive** references the coupler's `cz_qubit1` and `cz_qubit2` slots; fill any missing pulse. Each role's pulses share one generator, distinct from the other role's. Match the CZ envelope lengths and pre-delays. See the [ordinary guide](../../two_qubit/conditional_phase/guide.md#prepare-the-inputs) for context.
+- Supply calibrated Xπ and Xπ/2 pulses for each role. **Gate** reads `$coupler.module.cz` and checks the bound qubit names in Qubit1/Qubit2 order. If the slot is missing, Gate stays blank; bind a gate or fill it inline. Choose **Convert to inline** on Gate to edit a reference for one run. Each qubit's pulses share one generator, distinct from the other qubit's. The two CZ pulses must have the same envelope length and pre-delay. The form hides their carrier; Run gets it from the sweep. See the [ordinary guide](../../two_qubit/conditional_phase/guide.md#prepare-the-inputs) for context.
 
 Each shot runs **optional ordinary Reset → herald mux readout → spectator I/Xπ → target Xπ/2 → n CZ pairs → independent X or Y projection → terminal mux readout**. Both reads use the same full mux settings. Blank Reset omits the optional pulse but not herald; do not select a mux-herald reset module.
 
-Set **Ramsey target**, **CZ gates per shot** (at least two unique positive counts with difference gcd 1, e.g. [1,2,3]) and increasing **Common CZ drive frequency** (MHz) across the expected crossing. This sweep sets both carriers and ignores the frequencies saved in the library. [Recipe blank inputs](../../two_qubit/conditional_phase/guide.md#prepare-the-inputs) follow the same rules as ordinary phase.
+Set **Ramsey target**, **CZ gates per shot** (at least two unique positive counts with difference gcd 1, e.g. [1,2,3]) and increasing **Common CZ drive frequency** (MHz) across the expected crossing. The scan replaces both carriers during Run; it does not change the configured gate. [Recipe blank inputs](../../two_qubit/conditional_phase/guide.md#prepare-the-inputs) follow the same rules as ordinary phase.
 
 ## Wait after herald
 
@@ -38,4 +38,4 @@ The third panel subtracts the spectator-g slope from the spectator-e slope. If a
 
 ## Next step
 
-Writeback substitutes the joint crossing frequency in both CZ pulses and offers their two separate coupler slot rows. Recheck amplitude and local Z after accepting. Heralding does not prove gate fidelity. Older files and missing source cfg: see the [family load note](../../two_qubit/guide.md#opendefaults-與人工-apply). For common GUI actions, see [`zcu_lab/v2/operator-workflow.md`](../../operator-workflow.md).
+Writeback proposes the Run's gate at `$coupler.gates.cz` and a second row setting `$coupler.module.cz` to that key. It sets both pulse carriers to the joint crossing. It saves both pulses inline, preserving other Run fields, including any Inline edits and the local Z corrections. Recheck amplitude and local Z after accepting. Heralding does not prove gate fidelity. Older files and missing source cfg: see the [family load note](../../two_qubit/guide.md#opendefaults-與人工-apply). For common GUI actions, see [`zcu_lab/v2/operator-workflow.md`](../../operator-workflow.md).

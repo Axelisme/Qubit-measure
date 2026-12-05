@@ -9,7 +9,6 @@ from math import ceil
 
 import pytest
 from qick.asm_v2 import QickParam
-from zcu_tools.experiment.simulation import white_noise
 from zcu_tools.program.v2 import TimelineBuilder
 from zcu_tools.program.v2.modules.computed_pulse import ComputedPulse
 from zcu_tools.program.v2.modules.delay import DelayAuto
@@ -24,6 +23,7 @@ from zcu_tools.program.v2.modules.reset import (
     TwoPulseResetCfg,
 )
 from zcu_tools.program.v2.modules.waveform import ConstWaveformCfg
+from zcu_tools.simulators.environment import white_noise
 
 from tests.program._profiles import GEN_MHZ, TPROC_MHZ, load_soccfg
 from tests.program._timeline import compile_modules

@@ -15,7 +15,7 @@ from zcu_tools.gui.form import (
     FormWritePath,
     WriteRejected,
 )
-from zcu_tools.gui.widgets.form import FormEditor
+from zcu_tools.gui.widgets.form import FormEditor, FormHostCommands
 
 from tests.gui.widgets.form._field_errors import field_error
 from tests.gui.widgets.form._text_input import commit_text
@@ -63,9 +63,11 @@ def build(qapp: QApplication) -> Iterator[Build]:
             else FormEditor(
                 state,
                 FormEnv(),
-                write=write,
-                select=no_selection,
-                run_command=no_command,
+                commands=FormHostCommands(
+                    write=write,
+                    select=no_selection,
+                    run_command=no_command,
+                ),
             )
         )
         editors.append(editor)

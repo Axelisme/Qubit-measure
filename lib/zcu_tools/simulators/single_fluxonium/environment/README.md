@@ -1,6 +1,6 @@
 # Single-fluxonium acquisition
 
-**Last updated:** 2026-11-25, start-independent drive duration
+**Last updated:** 2026-12-04, environment cleanup
 
 **Readers:** framework-dev, lab-author, agent. Compose complete fluxonium timelines with one physical readout cavity.
 
@@ -10,11 +10,11 @@ one route per named microwave line, an optional fast-flux route and one readout 
 All generators bind to that ADC for transport admission. Only the configured
 readout generator supplies physical readout pulses. No real hardware or numeric
 warmup runs at construction. The caller builds required `soccfg` from its own
-board YAML with `program.build_soccfg`. Board channel counts and clocks are not
+board YAML with `program.load_soccfg`. Board channel counts and clocks are not
 inferred from model wiring or stored in the physical settings schema.
 
 The caller owns resources after return. After acquisition drains, call
-`environment.close_backend()` when present, then clean up caller-owned devices.
+`environment.close()`, then clean up caller-owned devices.
 GUI startup registers the backend cleanup through its normal on-close hook.
 Transferring a driver to the GUI transfers only that driver's cleanup responsibility.
 
@@ -85,7 +85,7 @@ Readout converts absolute start and end ticks separately. Readout grids combine
 trigger and sample offsets in ticks before conversion. Plan and preparation
 caches include the clock.
 Shared
-`experiment.readout_plan.drive_track` preserves signed gains, complex envelopes
+`simulators.readout_plan.drive_track` preserves signed gains, complex envelopes
 and the common carrier origin. Each template remains one `TimelineBatch`.
 `Engine.evolve` owns segmentation, kernel selection and propagation.
 
@@ -103,7 +103,7 @@ The planner never forces the endpoint back to DC.
 
 A nonterminal readout block with an ADC trigger causes one projective read at
 its pulse start. Repeated triggers on that block share one projection and CTMC
-path. The shared [readout planner](../../../experiment/README.md#explicit-simulation-environments)
+path. The shared [readout planner](../../README.md#shared-readout-planning)
 uses each receiver's calibrated flight time to pair its window with intersecting
 block intervals, including ringdown after pulse end. The last intersecting
 block owns the window; its start is unchanged.

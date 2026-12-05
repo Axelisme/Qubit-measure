@@ -528,46 +528,6 @@ def _assert_matrix_row_reflows(row: QFrame, *, narrow: bool) -> None:
 
 
 @pytest.mark.parametrize("pane", ["analysis", "post_analysis"])
-def test_static_units_display_once_after_stderr_without_converting_values(
-    qapp, pane: Literal["analysis", "post_analysis"]
-) -> None:
-    fixed = ParameterWriteback(
-        "driver.frequency", "Frequency", proposed_value=20.09, stderr=0.18
-    )
-    unset = ParameterWriteback("driver.duration", "Duration", proposed_value=0.25)
-    ext = ParameterWriteback("general.ext.value", "Value", proposed_value=9.0)
-    items = [fixed, unset, ext]
-    for index, item in enumerate(items, 1):
-        item.session_id = f"param-{index}"
-    facts = {
-        "param-1": WritebackValues(
-            actual_path="Q1.frequency", current=19.8, proposed=20.09, unit="MHz"
-        ),
-        "param-2": WritebackValues(
-            actual_path="Q1.duration", current=None, proposed=0.25, unit="us"
-        ),
-        "param-3": WritebackValues(
-            actual_path="general.ext.value", current=7.0, proposed=9.0, unit=None
-        ),
-    }
-    ctrl = MagicMock()
-    ctrl.writeback_control.get_writeback_applied_for_pane.return_value = {}
-    widget = WritebackWidget(ctrl, tab_id="captured", pane=pane)
-    try:
-        widget.populate(items, facts)
-        texts = [label.text() for label in widget.findChildren(QLabel)]
-        for expected in ("19.8 MHz", "20.09 ± 0.18 MHz", "—", "0.25 us", "7.0", "9.0"):
-            assert expected in texts
-        assert "— us" not in texts
-        assert fixed.proposed_value == 20.09 and fixed.stderr == 0.18
-        assert all(item.selected for item in items)
-    finally:
-        widget.close()
-        widget.deleteLater()
-        qapp.processEvents()
-
-
-@pytest.mark.parametrize("pane", ["analysis", "post_analysis"])
 def test_captured_paths_stderr_and_matrix_copy_are_visible_in_each_pane(
     qapp, pane: Literal["analysis", "post_analysis"]
 ) -> None:

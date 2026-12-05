@@ -125,7 +125,7 @@ async def chain_len_rabi(
     tab.check_ready()
 
     await tab.run()
-    try:
+    with tab.save_on_exit():
         analysis = await tab.analyze("primary", result=ChainLenRabiSummary)
         if analysis.result is None:
             return ChainLenRabiReport(
@@ -157,8 +157,6 @@ async def chain_len_rabi(
             tail_fraction=analysis.result.tail_fraction,
             first_read_pi_length_us=report_number(analysis.result.first_read_pi_len),
         )
-    finally:
-        tab.save()
 
 
 DEFINITION = chain_len_rabi

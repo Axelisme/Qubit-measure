@@ -71,6 +71,9 @@ class _RecordingTabActions:
     def refresh_interaction(self, tab_id: str) -> None:
         self.calls.append(("refresh_interaction", tab_id))
 
+    def show_status_message(self, message: str) -> None:
+        self.calls.append(("show_status_message", message))
+
     def run_or_stop(self, tab_id: str) -> None:
         self.calls.append(("run_or_stop", tab_id))
 
@@ -270,7 +273,7 @@ def test_exp_tab_run_tooltip_shows_cfg_repair_hint(main_window_control_factory, 
     )
 
     assert tab.run_btn.isEnabled() is False
-    assert tab.run_btn.toolTip() == "Fix the fields marked in red"
+    assert tab.run_btn.toolTip() == "See the configuration form for errors"
 
 
 def test_exp_tab_unselected_context_allows_analysis_but_disables_run_and_save(

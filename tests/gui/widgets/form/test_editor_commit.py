@@ -17,7 +17,7 @@ from zcu_tools.gui.form import (
     FormWritePath,
     WriteRejected,
 )
-from zcu_tools.gui.widgets.form import FormEditor
+from zcu_tools.gui.widgets.form import FormEditor, FormHostCommands
 
 from tests.gui._user_input import key_click
 from tests.gui._user_input import type_text as type_keys
@@ -69,7 +69,11 @@ def build(qapp: QApplication) -> Iterator[Build]:
             state.run_command(path, name, env)
 
         editor = FormEditor(
-            state, env, write=write, select=select, run_command=run_command
+            state,
+            env,
+            commands=FormHostCommands(
+                write=write, select=select, run_command=run_command
+            ),
         )
         editors.append(editor)
         editor.show()

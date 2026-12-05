@@ -18,7 +18,7 @@ participant and sweep contracts.
 | `model_type` | Resonator model: `hm`, `t` or `auto` | Keep analysis settings |
 | `fit_bg_amp_slope`, `fit_bg_phase_curvature` | Fit the background slope or phase curvature | Keep analysis settings |
 | `edelay` | Manual cable-delay seed in inverse MHz | Keep analysis settings |
-| `overrides` | Ordered dotted `path` with one of `value`, `select`, or `command` | No extra edits |
+| `overrides` | Ordered edits with a `path` array and one of `value`, `select`, or `command` | No extra edits |
 
 Indices address the complete captured readout list, not display labels or
 current global aliases. Empty, duplicate, negative and out-of-range indices
@@ -95,8 +95,8 @@ The numeric bounds are illustrative, not device limits or known calibration.
   "flux_half": {"Q3": 0.004},
   "flux_integer": {"Q3": -0.002},
   "overrides": [
-    {"path": "reps", "value": 10},
-    {"path": "rounds", "value": 1}
+    {"path": ["reps"], "value": 10},
+    {"path": ["rounds"], "value": 1}
   ]
 }
 ```
@@ -154,13 +154,13 @@ When the reply contains `PendingAnalysis`, use `tab_interact` without payload
 to inspect state and available commands. Move the native half/integer lines
 with its commands and finish with `done`. This settles that analysis and resumes
 the recipe. A following picker handoff means the next participant is ready.
-A writeback question instead includes a request id and proposals for the Q that
-just completed. `answer` answers only that question; it cannot move picker lines
-or finish analysis.
+A writeback question includes a request ID and proposals for the qubit that
+just completed. Call `answer_and_wait` with that request ID to continue.
 
-Review each proposal's original index, Q and destination. Respond with selected
-items or decline. The recipe applies only those selected IDs and reports
-`writeback_applied` from the owner receipt, not from accepted alone.
+Review the figure and each proposal's qubit and destination. List the IDs to
+apply in `answer.selections` and include any overrides. To decline, set
+`answer.accepted=false` and use empty selections. The recipe reports
+`writeback_applied` from confirmed owner receipts.
 Both global and local analysis propose `<Q>.flux.period.<scanned device>` and
 a separate, default-selected `<Q>.flux.offset`. Global uses cfg.flux_dev; local
 uses that Q's selected device. Period updates its magnitude and keeps its sign,
@@ -219,7 +219,8 @@ frequency, for example with Rabi or zigzag. Check the recalibrated gain and
 length, save the new numeric pulse module and select it for later experiments.
 Changing only the pulse frequency does not calibrate its gain or length.
 Pulse modules can come from calibration writeback, New with a template, or
-`ml_edit`. Library entries store numbers; creation-time expressions do not stay
+[a library file edit followed by reload](../../lib/zcu_tools/mcp/measure/README.md#point-檔案讀寫).
+Library entries store numbers; creation-time expressions do not stay
 bound to future calibration changes. Choose Defaults in downstream tabs to capture the new
 module selection. Historical Run/Load sources retain their original pulses.
 
@@ -253,7 +254,7 @@ All seven recipes accept the following controls and Form edits:
 | `target` | MuxGroup component name, such as `MG3`, for this Reset's `$mux` binding | Use global aliases |
 | `reuse_tab_id` | An idle matching tab to Reset | Open a new tab |
 | `participants` | Nonempty, unique original tone indices in measurement order. Selects active drives and their corresponding mux readout tones. | Keep Reset defaults |
-| `overrides` | Ordered dotted `path` with one of `value`, `select`, or `command` | No extra edits |
+| `overrides` | Ordered edits with a `path` array and one of `value`, `select`, or `command` | No extra edits |
 
 Explicit null clears a Form input. Null `participants` does not retain the
 selection; it produces a missing selection. Null `target` or `reuse_tab_id`
@@ -301,9 +302,9 @@ reason. They prevent Run but do not roll back earlier edits. Readout identities
 must be valid for all tones; only participant drive/sweep settings are required.
 Inactive settings may stay blank.
 
-Paths are dotted strings. Decimal segments address the complete tone list.
+Use path arrays with string field names and integer indexes into the complete tone list.
 For Q1/Q2/Q3, `participants: [2, 0]` measures Q3 then Q1.
-Q3 edits still use `tones.2`, not row 0 or the name `Q3`.
+Q3 edits still start with `["tones", 2]`, not row 0 or the name `Q3`.
 For example, set a common point count and override Q3's amplitude range:
 
 ```json
@@ -312,8 +313,8 @@ For example, set a common point count and override Q3's amplitude range:
   "participants": [2, 0],
   "n": 51,
   "overrides": [
-    {"path": "tones.2.gain.start", "value": 0.0},
-    {"path": "tones.2.gain.stop", "value": 0.3}
+    {"path": ["tones", 2, "gain", "start"], "value": 0.0},
+    {"path": ["tones", 2, "gain", "stop"], "value": 0.3}
   ]
 }
 ```
@@ -329,9 +330,9 @@ copy it inline first. Each entry takes one operation. For example:
 
 ```json
 [
-  {"path": "tones.2.drive", "command": "to_inline"},
-  {"path": "tones.2.drive.waveform", "select": "Inline: cosine"},
-  {"path": "tones.2.drive.waveform.length", "value": 0.1}
+  {"path": ["tones", 2, "drive"], "command": "to_inline"},
+  {"path": ["tones", 2, "drive", "waveform"], "select": "Inline: cosine"},
+  {"path": ["tones", 2, "drive", "waveform", "length"], "value": 0.1}
 ]
 ```
 
@@ -357,11 +358,13 @@ For Q3/Q1, the first row has `index: 2`, not index 0. Use that original index
 in override paths. GE reports Primary `tones` and Post `post_tones` separately.
 
 `writeback_applied` is true only when a completed receipt confirms applied items.
-A failed receipt ends the recipe with the owner diagnostic; finally Save still runs.
+A failed receipt ends the recipe with the owner diagnostic and triggers the Run's `save_on_exit()` cleanup.
 It does not certify every fit or every saved format. `runs` identifies each tab,
-adapter and acquisition, with its operation status, partial flag and Save
-receipts. Full execution status also exposes owner conditions, summaries and
-writeback candidates. Read the tab's fixed capture to inspect unmeasured tones;
+adapter and acquisition, with its operation status, `stop_requested`, Save
+receipts and cleanup errors. `stop_requested` records a stop request. Inspect
+the actual result to assess data completeness. Full execution status also
+exposes owner conditions, summaries and writeback candidates. Read the tab's
+fixed capture to inspect unmeasured tones;
 the authored report does not recreate a separate complete-list `actual` table.
 
 Field edits retain their supplied provenance. Expressions are labeled derived;
@@ -389,8 +392,9 @@ together at each scan point; mux readout waits for the longest drive.
 Drive DAC frequencies advance in one shared hardware loop while mux readout
 tones and ADC frequencies stay fixed.
 
-Choose each `tones[i].drive`. Use dotted-path overrides to set MHz bounds at
-`tones[i].freq.start` and `stop`, or supply the full `sweeps` list.
+Choose each tone's `drive` field. To set MHz bounds with overrides, use paths
+such as `["tones", 2, "freq", "start"]` and `["tones", 2, "freq", "stop"]`,
+or supply the full `sweeps` list.
 Set shared `n` for all tones. The scans advance together by point number, not through every combination
 of frequencies. Set `model_type` to `lor` or `sinc` to select the fit model.
 The fitted curve is always shown.
@@ -460,7 +464,7 @@ and slot destinations in the [review step](#save-review-and-apply).
 and measures mux IQ to fit their energy relaxation.
 
 Select calibrated pi pulses at `tones[i].drive`. Set the shared µs range with
-`"delay.start"`, `"delay.stop"` and `"delay.n"` overrides.
+overrides at `["delay", "start"]`, `["delay", "stop"]` and `["delay", "n"]`.
 `sampling` defaults to `"linear"`; select `"decay"` for a nonuniform delay table.
 There is one requested-delay axis for all participants.
 
@@ -478,7 +482,7 @@ Review the decay, error and destination before [Apply](#save-review-and-apply).
 `mux_t2ramsey` opens `mux/t2ramsey`. It applies x90, a common free-evolution delay
 and a final x90, then fits decay or Ramsey fringes to estimate T2*.
 
-For each tone, set **π/2 pulse** with `tones[i].drive` and **Applied phase-ramp detune** (MHz) with `tones[i].detune`. In `overrides`, use `delay.start` and `delay.stop` for **Delay › Start/Stop** (µs) and `delay.n` for **Delay › Expts** (count).
+For each tone, set **π/2 pulse** with `tones[i].drive` and **Applied phase-ramp detune** (MHz) with `tones[i].detune`. In `overrides`, use `["delay", "start"]` and `["delay", "stop"]` for **Delay › Start/Stop** (µs) and `["delay", "n"]` for **Delay › Expts** (count).
 
 The report uses `t2` / `t2_err` for T2* and its standard error (µs), and `detune` / `detune_err` for Fitted fringe rate and its standard error (MHz). Analyze lists the source carrier and Applied detune separately from the fitted rate.
 
@@ -497,7 +501,7 @@ accepting a correction. Follow the [review procedure](#save-review-and-apply).
 the other half-delay and a final x90. It fits the resulting decay or fringes to
 estimate echo coherence.
 
-For each tone, set **π/2 pulse** with `tones[i].drive`, **Pi pulse** with `tones[i].pi_pulse`, and **Applied phase-ramp detune** (MHz) with `tones[i].detune`. Use the same generator for the two pulses. In `overrides`, use `delay.start` and `delay.stop` for **Delay › Start/Stop** (µs) and `delay.n` for **Delay › Expts** (count).
+For each tone, set **π/2 pulse** with `tones[i].drive`, **Pi pulse** with `tones[i].pi_pulse`, and **Applied phase-ramp detune** (MHz) with `tones[i].detune`. Use the same generator for the two pulses. In `overrides`, use `["delay", "start"]` and `["delay", "stop"]` for **Delay › Start/Stop** (µs) and `["delay", "n"]` for **Delay › Expts** (count).
 
 The report uses `t2` / `t2_err` for T2 echo and its standard error (µs), and `detune` / `detune_err` for Fitted fringe rate and its standard error (MHz). The rate fields are zero for decay-only fits. Analyze lists the actual Applied detune separately.
 
@@ -531,41 +535,45 @@ Each stage proposes one complete readout module replacement. Primary updates
 successful tones with center-only circle classifiers; Post includes radius and
 the 3×3 confusion matrix. Failed tones keep their library classifier. One Apply
 batch accepts Primary before Post. Separate Apply calls use the last complete
-replacement; Primary after Post removes radius and matrix. Fidelity and sigma
-remain analysis diagnostics, not point values. This is not a four-state joint
-assignment calibration.
+replacement; Primary after Post removes radius and matrix. Both proposals
+replace the readout module's `metadata.fidelity` list. The fitted width `ge_s`
+stays in the analysis result. This is not a four-state joint assignment
+calibration.
 Review the available diagnostics before each [Apply](#save-review-and-apply).
-[The GE guide](../v2/mux/singleshot_ge/guide.md) explains the diagnostics.
+[The GE guide](../v2/mux/singleshot_ge/guide.md#read-the-plots-and-use-the-result)
+explains the diagnostics and how writeback orders the fidelity list.
 
 ## Save, review and Apply
 
 After Run, each recipe analyzes Primary and asks for a writeback decision.
 On acceptance it applies the selected captured items. GE then analyzes Post
-and asks for a second decision. A single synchronous Save writes raw data and all completed
-artifacts before returning. The Run's `finally` also saves available output if
-analysis or review raises. Analyze does not save automatically.
+and asks for a second decision. Leaving `save_on_exit()` synchronously saves the Run's
+raw data and completed artifacts, including when analysis or review raises.
 Inspect each output's save status and error in `runs`. Recipe completion alone does not
 mean every requested output format saved successfully. Native `data.h5` is the
 source for Load Data. Ramsey and Echo exports keep IQ on the delay/tone grid and
 actual detune and source frequency on the tone-only grid in both native and
 Labber files.
 
-Review each candidate's original index, qubit name, value, error, fit quality and
-destination. Destinations come from that Run or Load's captured bindings.
+Use the adapter summary and figures to review each tone. Check each candidate's
+proposed value and destination against that Run or Load's captured bindings.
 Current aliases cannot replace missing historical bindings. Failed or partially
 acquired rows do not produce candidates.
 
-The pending question includes its request id and captured candidates. Answer
-with that request id, `accepted: true` and the selected unchanged `items`, or
-with `accepted: false` and an empty item list. The host rejects stale request
-IDs and changed, unknown or duplicate candidates. If the selection is invalid,
-correct it and answer again with the same request ID. Answering alone does not write.
-The recipe explicitly applies each stage's accepted items. Analysis, preview and
-waiting for an answer do not write calibrations.
+Call `answer_and_wait` with the current `request_id`. To apply candidates, set
+`answer.accepted` to true and include their IDs and any overrides in
+`answer.selections`. To skip the stage, set `answer.accepted` to false and use
+empty selections. A duplicate or unknown ID leaves the question pending, so
+correct the selection and retry with the same request ID. The recipe applies
+each stage's accepted selections.
 
-`cancel(execution=..., scope="run")` stops only acquisition and retains partial
-data for subsequent analysis and Save. With no Run in progress it is a no-op.
-`scope="recipe"` ends the script as cancelled, with a null report and the run
-receipts. The recipe's finalizer still saves available output after Run.
+`cancel(execution=..., scope="run")` requests that acquisition stop. When the Run
+returns normally, the recipe can analyze and save the available data, which may
+be partial. With no Run in progress it is a no-op.
+`scope="recipe"` ends the script as cancelled, with a null report and Run history.
+Cancellation during `await tab.run()` leaves acquired data in the tab. After the
+recipe enters `save_on_exit()`, leaving that scope attempts one synchronous Save.
+Check `runs[].save_errors` in the summary or `outcome.runs[].save_errors` in full
+`status` for an exception from that Save.
 A failed step reports its error without retrying acquisition. Inspect saved data
 and artifact statuses before starting another run.

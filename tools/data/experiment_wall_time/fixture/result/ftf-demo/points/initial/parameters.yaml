@@ -45,16 +45,8 @@ components:
     flux_dev: f2_bias
   coupler:
     kind: qubit/transmon
-    ext:
-      # Synthetic Local Z pair for path timing only; not a calibration.
-      cz_phase:
-        qubit1: Q1
-        qubit2: Q2
-        correction_qubit1_deg: 0.0
-        correction_qubit2_deg: 0.0
     module:
-      cz_qubit1: coupler.pulses.cz_qubit1
-      cz_qubit2: coupler.pulses.cz_qubit2
+      cz: coupler.gates.cz
     wiring: {}
     freq:
     flux:
@@ -103,4 +95,12 @@ components:
     - Q1
     - Q2
     flux_dev: coil
+  J1:
+    kind: amplifier/jpa
+    flux_dev: jpa_bias
+    rf_source: jpa_pump
+    pump_freq: 7200.0
+    pump_power: -10.0
+    flux: 0.0
+    flux_unit: A
 metadata: {}

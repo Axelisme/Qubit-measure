@@ -157,7 +157,7 @@ async def onetone_spectrum_over_flux(
     tab.check_ready()
 
     await tab.run()
-    try:
+    with tab.save_on_exit():
         analysis = await tab.analyze("primary", result=FluxPickResult, interactive=True)
         if analysis.result is None:
             return OnetoneSpectrumOverFluxReport(
@@ -171,7 +171,7 @@ async def onetone_spectrum_over_flux(
         decision = await tab.ask_writeback()
         writeback_applied = False
         if decision.accepted:
-            receipt = tab.accept_writeback(decision.items)
+            receipt = tab.accept_writeback(decision.selections)
             receipt.raise_for_error()
             writeback_applied = bool(receipt.items)
 
@@ -181,8 +181,6 @@ async def onetone_spectrum_over_flux(
             flux_period=report_number(analysis.result.flx_period),
             writeback_applied=writeback_applied,
         )
-    finally:
-        tab.save()
 
 
 DEFINITION = onetone_spectrum_over_flux

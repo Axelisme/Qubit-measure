@@ -20,7 +20,7 @@ from zcu_tools.gui.form import (
     OptionCommand,
     WriteRejected,
 )
-from zcu_tools.gui.widgets.form import FormEditor
+from zcu_tools.gui.widgets.form import FormEditor, FormHostCommands
 
 from tests.gui._form_context import captured_ext_env
 from tests.gui._form_converters import RebuildingForm
@@ -196,9 +196,11 @@ def test_local_error_recovery_and_external_publication_keep_single_evaluation(
     editor = FormEditor(
         state,
         env,
-        write=write,
-        select=select,
-        run_command=lambda path, name: state.run_command(path, name, env),
+        commands=FormHostCommands(
+            write=write,
+            select=select,
+            run_command=lambda path, name: state.run_command(path, name, env),
+        ),
     )
     try:
         commit_text(editor, "-")

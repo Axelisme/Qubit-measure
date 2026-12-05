@@ -1,6 +1,6 @@
 # FTF environment composition
 
-**Last updated:** 2026-11-25, start-independent drive duration
+**Last updated:** 2026-12-04, environment cleanup
 
 **讀者：** framework-dev、agent。FTF 環境的組裝接縫、數值接線與 acquisition 契約。
 
@@ -8,7 +8,7 @@
 builds the same `SimulationEnvironment` for GUI startup and Notebook callers. It creates fixed-unit V/A `FakeDevice` sources in one
 `DeviceManager`, uses each source name as its explicit FakeDevice address,
 applies initial values at environment construction and binds the caller's required
-`soccfg`. The caller builds that board from independent YAML with `program.build_soccfg`.
+`soccfg`. The caller builds that board from independent YAML with `program.load_soccfg`.
 The builder does not infer channel counts from wiring. `FTFSource` and
 `plan_template` require the same acquisition profile for numeric PFB carrier selection. The returned manager owns cleanup. A
 builder failure closes its resources and preserves both startup and close errors.
@@ -323,10 +323,9 @@ after successful GPU detection stops the GPU item. Both errors appear in the
 failed status. Acquire still uses on-demand compilation or CPU fallback when
 needed. An eligible acquire reports detection and build failures through routing
 diagnostics.
-The worker exits after completion. Call `env.close_backend()` after acquisitions drain to wait
-for preparation and release the Engine. Device cleanup is separate; use
-`closing_environment(env)` to release both. Closing devices alone does not wait
-for independent numeric preparation.
+The worker exits after completion. Call `env.close()` after acquisitions finish to
+wait for preparation and release the Engine. Call `env.devices.close_all_devices()`
+separately if you own the devices. Closing devices alone does not wait for preparation.
 
 Acquire automatically waits after binding admission and before consuming its RNG
 sequence or constructing its request. Call `env.wait_ready()` **before starting a
@@ -964,6 +963,32 @@ this fixture.
 Neither comparison measures the contribution of block 62's pulse to column
 63's I/Q when the terminal event shares the pulse union. The numbers do not
 estimate hardware error or apply to other timings or calibrations.
+
+- **No dynamic TLS.** The [FTF bath](../physics/README.md) includes circuit loss
+  and Markov dephasing only. Within an acquisition, it models no two-level
+  system (TLS) telegraph switching, bursts, discrete frequency jumps or extra
+  loss at a TLS resonance. Optional `settings.drift` updates selected losses
+  between acquisitions with a log-OU process and holds them fixed within each
+  acquisition. See [Acquisition clock and loss drift](#acquisition-clock-and-loss-drift).
+  `FloquetWithTLSBranchAnalysis` is a standalone Floquet analysis with static
+  TLS coupling. Neither FTF model facts nor readout use it. Simulated QND and
+  chain readout results omit TLS-induced jumps and dephasing and do not capture
+  the effects of TLS-driven T1 fluctuations.
+- **Ideal microwave DAC.** As described in [Control conversion](#control-conversion),
+  evolution uses the programmed complex envelope, carrier and calibration
+  coefficients. With the envelope and calibration coefficients fixed, drive
+  amplitude is proportional to the event's
+  [normalized compiled gain](../../../program/v2/simulation/README.md#output-amplitude-scale)
+  (`EventSlot.gain`). The model omits DAC sinc attenuation, Nyquist images, gain
+  changes across Nyquist zones and output compression. These omissions matter
+  for near-Nyquist microwave and CZ drives and broadband short pulses. FTF
+  misses extra excitation from DAC images that land on nearby transitions. It
+  also misses shifts in Rabi and CZ amplitude calibrations caused by DAC gain
+  variation or compression.
+  Fast-flux controls take a separate path with their own 2 ns DAC grid,
+  quantization and filtering (see [Flux pulses](#flux-pulses)). This entry
+  covers the transmit side; [Control conversion](#control-conversion) covers
+  the receive-side (ADC) limits.
 
 ### Physical applicability
 

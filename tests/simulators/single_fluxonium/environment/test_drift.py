@@ -86,9 +86,10 @@ def environment(config, root: Path, clock: SimulationClock):
     try:
         yield env
     finally:
-        if env.close_backend is not None:
-            env.close_backend()
-        env.devices.close_all_devices()
+        try:
+            env.close()
+        finally:
+            env.devices.close_all_devices()
 
 
 @pytest.mark.sim

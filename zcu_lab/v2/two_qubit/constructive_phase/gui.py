@@ -12,13 +12,12 @@ from zcu_tools.gui.app.measure.adapter import (
     Analysis,
     AnalyzeRequest,
     Guide,
-    ParameterWriteback,
     WritebackItem,
     WritebackRequest,
 )
 from zcu_tools.plotting.plots import Plots
 
-from zcu_lab.v2.support.measure.writeback_helpers import module_writeback
+from zcu_lab.v2.support.measure.cz_gate import cz_gate_writeback_items
 
 from .core import (
     ConstructivePhaseAnalysis,
@@ -45,38 +44,27 @@ def _analyze(
 def _get_writeback_items(
     req: WritebackRequest[ConstructivePhaseRun, ConstructivePhaseAnalysis],
 ) -> Sequence[WritebackItem]:
-    """Propose only Qubit2 phase and its independent coupler slot from saved cfg.
+    """Propose the source gate and slot with only the Qubit2 phase updated.
 
-    Qubit2.phase is source Qubit1.phase plus the identifiable maximum-rate relative
-    phase. Preserve Qubit2 frequency, signed gain, waveform and all other fields.
-    Missing Run/Load parameter capture raises ValueError. Missing cfg or
-    unresolved phase returns no proposal. The capture supplies the coupler; it never reads current pulse values. No writes or atomic pair Apply.
+    Set it to the Run's Qubit1 phase plus the fitted maximum-rate relative
+    phase in degrees. Keep both local Z corrections. Missing Run/Load capture
+    raises ValueError; missing cfg or unresolved phase returns no rows.
     """
     parameters = req.ctx.parameters
     if parameters is None:
         raise ValueError("Constructive phase writeback requires captured parameters")
-    snapshot = req.run_result.cfg
+    cfg = req.run_result.cfg
     phase = req.analyze_result.relative_phase_deg
-    if snapshot is None or phase is None or not np.isfinite(phase):
+    if cfg is None or phase is None or not np.isfinite(phase):
         return []
-    coupler = parameters.resolve_path("$coupler")
-    # Grep bridge for the pulse proposal: $coupler.pulses.cz_qubit2
-    target = f"{coupler}.pulses.cz_qubit2"
-    key = parameters.library_key(target)
-    return [
-        module_writeback(
-            snapshot.drive.qubit2,
-            target=target,
-            description="Constructive Qubit2 charge pulse, source Qubit1 phase reference",
-            field_updates=(("phase", float(snapshot.drive.qubit1.phase) + phase),),
+    return cz_gate_writeback_items(
+        cfg.gate,
+        parameters,
+        description="CZ gate with constructive Qubit2 phase",
+        field_updates=(
+            ("pulse_qubit2.phase", float(cfg.gate.pulse_qubit1.phase) + phase),
         ),
-        ParameterWriteback(
-            # Grep bridge for the slot proposal: $coupler.module.cz_qubit2
-            target_name=f"{coupler}.module.cz_qubit2",
-            description="Qubit2 CZ pulse slot, independent Apply row",
-            proposed_value=key,
-        ),
-    ]
+    )
 
 
 def run(

@@ -288,6 +288,28 @@ def plots(window: QWidget) -> PlotObservation:
     return PlotObservation(tuple(observed))
 
 
+def plot_point(window: QWidget, x: float, y: float) -> tuple[int, int]:
+    """Map visible data coordinates on a single native axes to a screen point."""
+    snapshot = LiveWidgetSnapshot()
+    candidates = [
+        (canvas, axes)
+        for canvas in snapshot.descendants(window, FigureCanvasQTAgg)
+        if snapshot.on_screen(canvas)
+        for axes in canvas.figure.axes
+        if axes.get_visible()
+    ]
+    canvas, axes = unique(
+        "visible plot axes", candidates, [axes.get_title() for _, axes in candidates]
+    )
+    px, py = axes.transData.transform((x, y))
+    dpr = canvas.device_pixel_ratio
+    point = QPoint(round(px / dpr), round((canvas.figure.bbox.height - py) / dpr))
+    if not axes.bbox.contains(px, py) or not canvas.visibleRegion().contains(point):
+        raise LookupError(f"Plot point ({x}, {y}) is not visible")
+    screen = canvas.mapToGlobal(point)
+    return screen.x(), screen.y()
+
+
 def plot_inches(widget: QWidget) -> tuple[float, ...]:
     """Read the shown canvas's native Figure size in inches."""
     if not isinstance(widget, FigureCanvasQTAgg):

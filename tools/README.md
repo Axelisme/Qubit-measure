@@ -1,6 +1,6 @@
 # tools/
 
-**Last updated:** 2026-11-26（Registry key 路徑診斷）
+**Last updated:** 2026-12-05（Entry 快照）
 
 **讀者：** framework-dev。查閱 repo 開發工具的 CLI、輸出與比較機制。
 
@@ -38,9 +38,10 @@
 | `check_registry_key_paths.py` | `tools/check_registry_key_paths.py` | 0 登錄成功（可有警告）；載入或登錄失敗時非零 | 現況計數、比較提示 |
 | `check_experiment_imports.py` | `lint-imports`，不經 Python 前綴 | 由 lint-imports 回報 0 通過、1 失敗 | import contracts |
 | `check_doc_readers.py` | `tools/check_doc_readers.py [--root <repo>]` | 0 宣告完整、1 有缺口 | 否 |
-| `doc_relations.py` | `tools/doc_relations.py <base>` 或 `tools/doc_relations.py --check` | diff 0；check 0 連結存在、1 有違規 | 否 |
+| `doc_relations.py` | `tools/doc_relations.py <base>` 或 `tools/doc_relations.py --check` | diff 0 成功、2 base 錯誤；check 0 連結存在、1 有違規 | 否 |
 | `check_pytest_collection.py` | `tools/check_pytest_collection.py` | 0 四組一致、1 收集失敗或不一致 | 否，另跑 |
 | `quality_report.py` | `tools/quality_report.py snapshot` 或 `tools/quality_report.py compare <before> <after>` | 0 報表完成、2 無法產生或比較 | 否 |
+| `entry_snapshot.py` | `tools/entry_snapshot.py capture --output DIR [--select NAME ...]` 或 `tools/entry_snapshot.py compare BEFORE AFTER`，見 [Entry 快照](#entry-快照) | capture：0 每個所選 adapter 都有記錄，1 工具或環境錯誤，2 用法錯誤；compare：0 表單相同，1 有差異，2 用法、讀取或格式錯誤 | 否，手動比較表單 |
 | `probe_snapshot.py` | `tools/probe_snapshot.py compare A B [--rtol R] [--atol A]` | 0 輸出相同或容差內且輸入相同；1 陣列、PNG 或 case 不同／缺漏，優先於 3；2 用法、讀寫或格式錯誤；3 輸出相同或容差內但輸入不同 | 否，手動比較離線 probe 輸出 |
 | `run_heavy.py` | `tools/run_heavy.py --log <file> <timeout> -- <command>` | 子程序狀態；2 啟動前失敗、70 runner 失敗、75 等待逾時、124 執行逾時 | 否，重計算外層 |
 | `analyze_routing_telemetry.py` | `tools/analyze_routing_telemetry.py <path> ...` | 0 完成，無法讀檔時非零 | 否 |
@@ -157,6 +158,40 @@ write_snapshot(
 輸出差異的 exit 1 優先於輸入差異的 exit 3。Exit 3 需要人工判讀，不表示通過或失敗。
 比較結果不宣稱是 regression；模擬器或環境改動本來就可能改變結果。仍須逐張看圖驗收。
 
+## Entry 快照
+
+在 base 與 candidate 各自的 checkout 根目錄執行 capture；兩側的工具須支援相同的快照格式。將輸出放到尚不存在的 scratch 目錄，不入庫。下例中的 worktree 與 scratch 路徑皆換成實際的絕對路徑。
+
+```bash
+# 在 base checkout
+QT_QPA_PLATFORM=offscreen uv run --directory "$base" --no-sync -- \
+  python tools/entry_snapshot.py capture --output "$scratch/before"
+
+# 在 candidate checkout
+QT_QPA_PLATFORM=offscreen uv run --directory "$candidate" --no-sync -- \
+  python tools/entry_snapshot.py capture --output "$scratch/after"
+uv run --directory "$candidate" --no-sync -- \
+  python tools/entry_snapshot.py compare "$scratch/before" "$scratch/after"
+```
+
+省略 `--select` 會擷取 lab 註冊的所有實驗 adapter。可用 `--select two_qubit mux/onetone` 指定家族或精確的 adapter key；精確 key 優先。可重複給 `--select`，重疊選集只擷取一次。未知或重複的 selector 是用法錯誤。
+
+工具透過 [lab assembly](../docs/adr/0072-module-boundaries.md#使用者空間的依賴原則) 註冊 adapter，並和[實驗 Run 牆鐘](#實驗-run-牆鐘)共用 fixture project、工作點和 FTF 環境。它以無視窗 Controller 逐一開新分頁，不套用計時場景的覆寫，也不執行 Run 或連接硬體。
+
+`summary.json` 記錄 commit、擷取前的 dirty flag 及 adapter key 對應的檔名。每個 adapter 的 JSON 記錄表單欄位、順序、preview 值和錯誤，以及 `result()` 的 JSON-mode cfg 或 FormErrors。開表、describe、preview 或 result 若拋出例外，工具記錄失敗階段、例外類別與訊息，再擷取下一個 adapter。
+預設表單的資料記錄完畢後，工具用表單的 Convert to inline 逐一展開 library reference，包括子欄位的 reference。展開的子樹及轉換或讀取子樹的錯誤記在 `inline`，不改寫預設表單的資料。
+
+Compare 只比表單記錄，不比 commit 或 dirty flag。輸出逐 adapter 列出增刪、欄位屬性與位置、preview 值和錯誤、cfg 葉值及各階段的例外。`[inline]` 表示差異來自轉為 inline 後才看得到的子樹：
+
+```text
+two_qubit/chevron [inline] gate.module.pulse_qubit1.freq hidden: true -> false
+```
+
+Capture 擷取完所有選定 adapter 時回傳 0，工具或環境失敗回傳 1，用法錯誤回傳 2。不要使用沒有 `summary.json` 的未完成輸出。
+Compare 無差異時回傳 0，有差異時回傳 1，用法、讀取或格式錯誤時回傳 2。找到差異不代表 regression。依[實驗定義驗收](../tests/README.md#實驗定義)逐條標記預期或非預期。
+
+在 `2ffb7c7cb` 上，以 `QT_QPA_PLATFORM=offscreen` 使用 `ftf-demo` 的 `initial` fixture 工作點，不加 `--select` 跑兩輪擷取。每輪涵蓋整個 lab registry，整條 `uv run` 命令耗時分別為 39.8 s 與 38.9 s。116 個 adapter 全部開表成功，其中 34 個回傳 FormErrors。兩份快照比較無差異。Fixture 的 JPA 元件 `J1` 與 `$jpa` 別名只供本工具開 JPA 表單；FTF 沒有 JPA 模型，牆鐘不量 JPA 場景。
+
 ## 實驗 Run 牆鐘
 
 [`case-inputs.json`](data/experiment_wall_time/case-inputs.json) 決定全表。首版 62 列包含先前手選的 52 個工作量（選集 commit `4a2dea87690bfcb2764886b2e5feb0b2113510c9`），另有 10 個快磁通或共用 coil 的派送驗收場景。速度普查再補入 40 個場景，並縮減既有部分場景的工作量。每個場景填唯一 `scene_id`、精確 adapter key、速度 `metric`，以及有界 Form 覆寫的 path 和值。同一 adapter 可對應不同場景。Lab 新增 adapter 不會自動增加列。
@@ -175,7 +210,7 @@ Fresh FTF point 的 `qubit.kappa` 是模型線寬，單位是 MHz。用 Q1 的 �
 
 查掃頻窗的校準來源、可編輯的表單初值與案例覆寫的分工，見[作者指南〈校準初值政策〉](../zcu_lab/v2/measure-authoring.md#校準初值政策)。
 
-查 CZ pulse、slot 與相位配對的來源，從 [Joint readout 到 local Z 的校準路線](../zcu_lab/v2/two_qubit/guide.md#joint-readout-到-local-z-的校準路線)看校準順序。工具的 `ftf-demo/initial` 存有 CZ pulse 與 slot，並填入僅供路徑計時的 `$coupler.ext.cz_phase`。量到 local-Z correction 不等於把配對寫入來源；配對的身分檢查和寫回見 [Local Z〈Preview 與 Apply〉](../zcu_lab/v2/two_qubit/local_z/guide.md#preview-與-apply)。
+工具的 `ftf-demo/initial` 將 `$coupler.module.cz` 綁到 `$coupler.gates.cz`。Gate 內有 Q1／Q2、兩支 inline pulse 和兩個僅供路徑計時的 correction。校準順序見 [Joint readout 到 local Z 的校準路線](../zcu_lab/v2/two_qubit/guide.md#joint-readout-到-local-z-的校準路線)。Local Z 的擬合不會直接改 library，參見 [Preview 與 Apply](../zcu_lab/v2/two_qubit/local_z/guide.md#preview-與-apply)。
 
 查序列內的脈衝磁通線設定，見 [FTF `flux_lines` 欄位與限制](../zcu_lab/simulation_envs/FTF/field-guide.md#flux-lines序列內磁通校準與濾波)。查 point 裡的 DC 磁通校準，見 [ADR-0082〈Component 保存 offset 與 signed periods〉](../docs/adr/0082-component-flux-frame.md#component-保存-offset-與-signed-periods)。
 
@@ -246,7 +281,7 @@ Controller 在期限內回報 Run `failed` 時，工具先寫 `run-failure.json`
 
 若 Open 成功，但表單仍缺欄位或 slot，工具記 `missing_defaults`，不派送 Run。計時 fixture 附 R1 合成 GE classifier 和從少量 FTF shots 取得的雙 tone classifier。這些值只供路徑計時，不能用作校準或物理解讀。正式量測需要帶 radius 的 circle classifier 時，依各自 guide 在相同讀出條件下做 GE 與 GE Post。Constructive phase 在 Form 驗證時檢查 classifier，Singleshot AC Stark 在 Run 時檢查。
 
-`not_runnable` 只適用於場景明列的排除。`two_qubit/rb`、`heralded/rb` 和 `two_qubit/cz_optimize` 使用 fixture 的 Q1／Q2 有序 Local Z 配對，兩角都為 0°。只有 CZ optimize 的 Form 覆寫會用共用的 `cz_survey` arb。這些輸入只供路徑計時。JPA 不在這份清單內。
+`not_runnable` 只適用於場景明列的排除。`two_qubit/rb`、`heralded/rb` 和 `two_qubit/cz_optimize` 使用 fixture 的 Q1／Q2 及 0°／0° local Z correction。只有 CZ optimize 的 `gate` 覆寫會讓兩支 pulse 都使用 `cz_survey` arb。這些輸入只供路徑計時。JPA 不在這份清單內。
 
 已選場景的精確 adapter 不再註冊時，工具寫下 `missing_adapter`、scene ID、adapter key 和維護者待辦。不開 project、不派送 Run、不記耗時，也不算已判定。其他場景繼續，續跑不沿用該未量列。這不同於無效 selector，後者不開批次。
 
@@ -1335,7 +1370,8 @@ uv run --directory <worktree> --no-sync -- python tools/doc_relations.py <base> 
 uv run --directory <worktree> --no-sync -- python tools/doc_relations.py --check
 ```
 
-`doc_relations.py <base>` 比較 commit `<base>` 與工作目錄，列出這次改動可能讓哪些 tracked 文件過時。
+`doc_relations.py <base>` 以 `<base>` 與 `HEAD` 的 merge-base 比較工作目錄，列出這次改動可能讓哪些 tracked 文件過時。
+這會排除 base 分支在分岔後新增的改動，並納入候選的未提交改動與未追蹤檔案。比較前的檔案內容也從 merge-base 讀取。
 輸出兩種行：
 
 - `related: <path>  (<reason>)`：由引用關係找到的文件。包含每個改動路徑上各層的 `README.md`、
@@ -1349,7 +1385,8 @@ uv run --directory <worktree> --no-sync -- python tools/doc_relations.py --check
   名稱以完整單詞比對，路徑以子字串比對。方法名稱不納入，因為會命中不相干的敘述。
 
 單一搜尋詞的命中超過 `--max-hits`（預設 40）時，只印一行 `too many:`，請換更精確的詞。
-討論快照與 `docs/adr/retired/` 是凍結文件，兩種行都不列。這個模式一律回傳 0。
+討論快照與 `docs/adr/retired/` 是凍結文件，兩種行都不列。比較完成回傳 0；無法解析 base 則回傳 2。
+如果 `<base>` 與 `HEAD` 沒有共同祖先，錯誤會列出 `<base>`。
 
 `doc_relations.py --check` 檢查所有 tracked Markdown：相對連結必須指到 tracked 檔案或含有 tracked 檔案的目錄，
 不得用 `.py#L<n>` 釘行號；`ADR-NNNN` 必須對應 `docs/adr/` 或 `docs/adr/retired/` 下的檔案。
@@ -1486,9 +1523,10 @@ uv run --directory <worktree> --no-sync -- python tools/gate.py --with-pyright  
 
 「這棵樹現在欠多少」和「這次改動有沒有加重」是兩個問題，所以給兩個答案。相對比較必須明填 base。
 在長命分支上，自動選用 `merge-base HEAD main` 可能掃入大量無關變更。
+`gate.py --base <ref>` 以該 ref 與 `HEAD` 的 merge-base 判定，不把移動中的 base 分支在分岔後新增的改動算給候選。
 
 ```text
---base <ref>     判定基準。省略則改報現況
+--base <ref>     以 ref 與 HEAD 的 merge-base 判定。省略則改報現況
 --no-fix         不改寫檔案，只判定。CI 或想先看再決定要不要格式化時用
 --with-pyright   現況模式加上 pyright
 ```
@@ -1746,9 +1784,12 @@ owner／branch 與 line role 識別位置，保留 comment 增刪與 formatter �
 其他 escape families 及 configuration 仍分別比較計數。
 
 ```bash
---base <ref>        比較基準，預設 git merge-base HEAD main
+--base <ref>        以 ref 與 HEAD 的 merge-base 比較，預設 ref 為 main
 --detector <name>   只跑一項，可重複；查看上升細節時用
 ```
+
+Ratchet 從 merge-base 取得改動路徑、改名對照與 base tree，不把移動中的 base 分支在分岔後新增的改動算給候選。
+候選端仍以工作目錄為準，納入未提交改動與未追蹤檔案。明填的 ref 若與 `HEAD` 沒有共同祖先，命令會列出該 ref 並回傳 2。
 
 兩側都用 candidate 的規則量測。base tree 透過 `git archive` 展開後拿到 candidate 的
 `pyproject.toml`，避免新啟用的規則只出現在 candidate。base 同時保留原設定於

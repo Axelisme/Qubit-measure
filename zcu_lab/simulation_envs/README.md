@@ -1,6 +1,6 @@
 # Simulation environments
 
-**Last updated:** 2026-11-18，FTF GPU 預編譯
+**Last updated:** 2026-12-04，板子載入、環境清理與模擬來源交接
 
 **讀者：** lab-author、agent。查找 GUI／Notebook 模擬環境、參數與 compile profile 的入口。
 
@@ -13,7 +13,7 @@
 三個物理模型的 builder 位於 `zcu_tools.simulators.<model>.environment`，
 YAML loader 位於對應的 `config` package。框架不 import 這些模型。
 
-板子 YAML 由 startup 或範例呼叫端指名，再交給 `program.build_soccfg` 建立 compile config。
+Startup 或範例呼叫端選定板子 YAML，用 `program.load_soccfg` 建立 compile config。
 各環境目前使用的來源如下。
 
 - single_fluxonium、integer_fluxonium、FTF 與 six_fluxonium 的 startup 共讀
@@ -60,17 +60,15 @@ hwh 的 `C_ADC_Decimation_Mode21=2`。Builder 依這些設定推導時脈與 PFB
 更換 QICK 或板子能力時，由環境作者更新對應 YAML，不由 builder 查環境補值。
 Tests 在 `tests/program/profiles/` 自備資料，不讀這裡的設定。
 
-呼叫端先讀 YAML，再交給 program 機制。路徑由呼叫端選定：
+選定 YAML 路徑後載入板子：
 
 ```python
 from pathlib import Path
 
-import yaml
-from zcu_tools.program import build_soccfg
+from zcu_tools.program import load_soccfg
 
 profile_path = Path("zcu_lab/simulation_envs/profiles/mux.yaml")
-with profile_path.open() as stream:
-    soccfg = build_soccfg(yaml.safe_load(stream))
+soccfg = load_soccfg(profile_path)
 ```
 
 這只產生 compile config，不建立 SoC、不提供 IQ，也不操作硬體。
@@ -100,6 +98,25 @@ Raman arb gain 0.9 的等效值約為 1.800109869987182，超過 gain 上限 1�
 目前 0.1 us 的設定無法在新刻度重現該 Raman 記錄，不能沿用它的轉移率結論。
 詳見 [integer 歷史記錄說明](integer_fluxonium/field-guide.md#envelope-amplitude-revision)。
 
+## 查核目前的模擬來源
+
+啟動方交付目前 GUI 的 session log 絕對路徑。啟動時會印出
+`Logging DEBUG output to:`。若同時啟動多個 GUI，CLI 可用既有 `--log-file`
+為各程序指定不同檔案。核對目前 GUI 的 PID 和啟動時間，確認交付的檔案只屬於這次啟動。
+無法確認時向啟動方查證。不要使用 MCP server 的 log 或依 port 猜路徑。
+
+1. 讀交付的 log，依檔案行序找 `zcu_tools.gui.session.services.connection` 最後一筆
+   `SoC installed`、`SoC replaced` 或 `SoC uninstalled`。最後一筆若是卸載，沒有目前的 SoC 可核對。
+2. 若最後一筆是安裝或替換，找它之後的 `zcu_lab.simulation_envs` 記錄
+   `Simulation SoC source:`。它須是同一程序的成功安裝紀錄，且 `pid` 要符合啟動方確認的 GUI PID。
+   `source` 是環境名稱，`model_yaml` 和 `profile_yaml` 分別是當次讀取的模型與板子 YAML 絕對路徑。
+   任一欄是 JSON `null` 表示該設定沒有來源檔。
+3. 後來若有安裝、替換或卸載，先前的來源紀錄不再適用。若缺紀錄、缺 log、程序對不上，
+   或不能把來源唯一對上最後一次成功安裝，回報「來源未知」。未知不表示實機。
+
+紀錄只證明讀 log 時最近一次成功安裝的來源，不證明檔案內容未變或裝置已就緒。
+知道 YAML 路徑不授權讀取模型真值，也不授權操作儀器。
+
 ## FTF startup 與 YAML 設定
 
 GUI 使用 [FTF startup 與 entry 流程](FTF/README.md#建立-entry-與啟動)，Notebook 使用
@@ -117,17 +134,17 @@ Profiling 時可明確覆寫 `time_scale=0`，不改 numeric settings、RNG、de
 ```python
 from pathlib import Path
 
-import yaml
-from zcu_tools.program import build_soccfg
+from zcu_tools.program import load_soccfg
 from zcu_tools.simulators.ftf.environment import ftf
 
 configuration = Path("zcu_lab/simulation_envs/FTF/ftf.yaml")
 board_yaml = configuration.parent.parent / "profiles" / "qick_216_v2.yaml"
-soccfg = build_soccfg(yaml.safe_load(board_yaml.read_text(encoding="utf-8")))
+soccfg = load_soccfg(board_yaml)
 env = ftf(configuration, soccfg=soccfg, time_scale=0)
 ```
 
-使用完畢後呼叫 `env.close_backend()` 釋放引擎，再關閉 `env.devices` 的 drivers。若要排除 startup preparation 的計時，先呼叫 `env.wait_ready()` 再啟動 timer。
+取數完成後呼叫 `env.close()` 釋放引擎，另用 `finally` 關閉自己持有的裝置。
+若要排除 startup preparation 的計時，先呼叫 `env.wait_ready()` 再啟動 timer。
 也可在工作副本設定 `numerics.time_scale: 0`。預設 `time_scale=None` 時 builder 使用 YAML 值。
 
 要一併停用 telemetry，先以 `from zcu_tools.simulators.ftf.config import load_ftf` 匯入 loader，

@@ -26,7 +26,7 @@ status: accepted
 | `analysis` | 分析工具及模型自己的公開 renderer，使用與客製化由 caller 決定 | 檔案讀寫；實驗的圖形政策 |
 | `plotting` | 具名 Figure、owner 更新機制、共用診斷圖 | 分析計算；lab 的 live 工具與格式 |
 | `simulate` | 數值模擬、通用數值輸入與參考解 codec | 讀取量測資料容器、裝置佈局或使用者環境參數；模型數值由 caller 提供 |
-| `simulators` | FTF、single_fluxonium、six_fluxonium 的具體物理模型與 environment | 通用演化、ADC、bath、元件 Hamiltonian 等，這些留在 `simulate` |
+| `simulators` | 白噪音與具體物理模型的 environment、共用組裝、讀出規劃與 warmup | 通用演化、ADC、bath、元件 Hamiltonian 等，這些留在 `simulate` |
 | `resources` | 實驗領域資料容器與 YAML、JSON、CSV I/O；waveform 資產命名、formula 語意與 NPZ 實體 I/O | 量測資料檔；program 執行機制；重複實作 waveform codec |
 | `core` | 共用無狀態型別與格式，例如 `core.waveform_format` 的樣本驗證、雜湊、NPZ 及 opaque JSON recipe codec | 檔案 I/O、formula 語意、GUI、資源 scope 或硬體 |
 | `cfg_model` | 配置 schema 與注入依賴契約；仍在原位置，見[共享核心](#共享核心-core-與-cfg_model) | 執行行為與 I/O |
@@ -39,7 +39,7 @@ status: accepted
 | `apps`、`mcp_servers`（repo 根目錄） | GUI 與 MCP 組合根，注入 lab 定義與 GUI module 名稱 | framework 與 lab 的可重用實作 |
 | `zcu_lab`（repo 根目錄） | 具體實驗、recipes 與 GUI、Notebook 附件 | 離線遷移的對照與宣告，這些放 `migrations/` |
 
-**例子。** 需要從 caller 的板子 profile mapping 建 QickConfig，用 `program` 的 `build_soccfg`。如果要查 FTF 或 single_fluxonium 某次演化的 Engine 輸入、逐列 routes、seed、每輪 DC、model identity 或當時有效設定，開 `numerics.debug_capture` 後讀 manifest。見[模擬器的 debug capture](../../lib/zcu_tools/simulators/README.md#debug-capture)。
+**例子。** 從板子 YAML 建 QickConfig 用 `program.load_soccfg`，已解碼的 mapping 用 `program.build_soccfg`。如果要查 FTF 或 single_fluxonium 某次演化的 Engine 輸入、逐列 routes、seed、每輪 DC、model identity 或當時有效設定，開 `numerics.debug_capture` 後讀 manifest。見[模擬器的 debug capture](../../lib/zcu_tools/simulators/README.md#debug-capture)。
 
 **邊界。** 需要更多除錯資訊就補 manifest，不為了重播重建舊數值路徑。設定與機制的分工見[下一節](#框架機制與模型參數)。
 
@@ -61,19 +61,29 @@ status: accepted
 
 **例子。** Caller 以 `ModelSource` 注入 `build: Callable[[FluxLevel], SecularModel]`。`SingleFluxoniumModel`、transmon 和 resonator 模態 builder 只接物理參數，留在 `simulate`；FTF 耦合與 resonator 配置、six 路由由 `simulators` 定義。邊界資料與 Numba 快取細節見 [Acquisition boundary](../../lib/zcu_tools/simulate/README.md#acquisition-boundary) 和 [Numba machine-code cache](../../lib/zcu_tools/simulate/README.md#numba-machine-code-cache)。`simulate` 自行解析快取根目錄，規則與 `utils.cache.user_cache_root` 相同，封閉不改快取位置。
 
-**邊界。** 測試用的兩能階等合成模型可隨 `simulate` 的測試放置。三個 environment 不共用基底或 acquire 流程，只共用中性的 telemetry writer、欄位型別與 evolution 錄製 buffer。FTF 的腔記憶和 six 的 scatter 不做成可選 hook，見 [ADR-0078〈模擬器帶通用調試介面〉](0078-evolution-module-boundary.md#模擬器帶通用調試介面)。C19 仍禁止 `core` import `simulate`，舊 `core.simulation` 不留 re-export；`simulate-closed` 連間接 import 也檢查，不設 `ignore_imports`。新增頂層 package 時同步加進清單。本節不改 `simulators` 的定位或[工具與測試不讀使用者環境參數的規則](#使用者空間的依賴原則)。整包獨立仍是[草稿方向](draft/simulator-standalone-package.md)。
+**邊界。** 測試用的兩能階等合成模型可隨 `simulate` 的測試放置。三個 environment 不共用基底或 acquire 流程，只共用中性的 telemetry writer、欄位型別與 evolution 錄製 buffer。FTF 的腔記憶和 six 的 scatter 不做成可選 hook，見 [ADR-0078〈模擬器帶通用調試介面〉](0078-evolution-module-boundary.md#模擬器帶通用調試介面)。C19 仍禁止 `core` import `simulate`，舊 `core.simulation` 不留 re-export；`simulate-closed` 連間接 import 也檢查，不設 `ignore_imports`。新增頂層 package 時同步加進清單。`simulators` 組合板子、程式與裝置介面，但不依賴 Experiment 或 GUI。`simulator-environments-no-host` 禁止直接與間接依賴。不改[工具與測試不讀使用者環境參數的規則](#使用者空間的依賴原則)。整包獨立仍是[草稿方向](draft/simulator-standalone-package.md)。
 
 **依據。** 2026-11-15，使用者：「先告訴你，我預計將模擬器功能獨立出zcu_tools成獨立的package，後者依賴前者，目前作為封閉子模塊可以」。對模型位置答「C，模擬器應該提供一個方法讓使用方透過繼承或是組合或是依賴注入的方式讓使用方聲明模型」，對 `SingleFluxoniumModel` 的位置答「1A」，對原則與真實 FTF 量測的推論答「A」。見[模擬器封閉成子模塊](../discussions/2026-11-15-simulator-closed-submodule.md)與[搬遷順序](../discussions/2026-11-17-simulate-closure-expand-order.md)。
 
 ### 真實 acquire 與模擬邊界
 
-**規則。** 真實硬體 acquire 不執行模擬。`MyProgramV2` 只經 `SimulationAcquireMixin` 接入模擬，模擬專用的邏輯、參數與型別留在 `program.v2.simulation`。拿掉 `SimulationAcquireMixin`，Program 不留任何模擬邏輯、參數或型別；docstring 說明模擬時的行為可留；lab 不傳模擬專用參數給 Program。模擬環境依自己的接線與編譯所得的 generator 事件決定路由。
+**規則。** 真實硬體 acquire 不執行模擬。原生 QICK v2 `AveragerProgramV2` 與 repo 的 `MyProgramV2` 都只經 `SimulationAcquireMixin` 接入模擬。Program 的模擬專用邏輯、參數與型別留在 `program.v2.simulation`。拿掉 `SimulationAcquireMixin`，Program 不留任何模擬邏輯、參數或型別；docstring 說明模擬時的行為可留；lab 不傳模擬專用參數給 Program。模擬環境依自己的接線與編譯所得的 generator 事件決定路由。
 
 **例子。** `request_round_time_s` 移進 `program/v2/simulation/`，只供模擬 binding 使用，見 [ADR-0084〈模擬 round 時長〉](0084-simulation-integer-time-base.md#模擬-round-時長)。`charge_requirements` 刪除，STIRAP 用同一個 `Schedule.run_acquire_summed` 呼叫在 FTF 或 Single-fluxonium 取數。編譯所得的 Pump 與 Stokes 事件已有 generator、載波與 envelope。模擬環境用這些事件與自身接線運算，不從脈衝名稱推斷角色，見 [Single-fluxonium 的完整時間軸](../../lib/zcu_tools/simulators/single_fluxonium/environment/README.md#complete-timelines)。Import contract 守住 Program 其他模組不直接 import 模擬套件。
 
-**邊界。** `program-simulation-imports` 禁止 `zcu_tools.program` 在 `zcu_tools.program.v2.simulation` 之外直接 import `zcu_tools.simulate` 或 `zcu_tools.simulators`，包括兩者的子模組。既有 [`framework-no-simulators`](#分層) 不變，整個框架仍不得依賴 `zcu_tools.simulators`，mixin 也不例外。直接 import 檢查不取代執行路徑的審閱。環境仍檢查 generator 與 ADC 路由，operator 仍核對實機接線。Experiment 層的 Run provenance 記錄 `SimulationSoc`，以及 lab 用 `simulate.fluxonium` 做物理擬合，都不算 Program 的模擬邏輯。
+**邊界。** `program-simulation-imports` 禁止 `zcu_tools.program` 在 `zcu_tools.program.v2.simulation` 之外直接 import `zcu_tools.simulate` 或 `zcu_tools.simulators`，包括兩者的子模組。既有 [`framework-no-simulators`](#分層) 不變，整個框架仍不得依賴 `zcu_tools.simulators`，mixin 也不例外。直接 import 檢查不取代執行路徑的審閱。環境仍檢查 generator 與 ADC 路由，operator 仍核對實機接線。Experiment 的 Run provenance 不辨認模擬 SoC，也不讀取模擬 binding。Lab 用 `simulate.fluxonium` 做物理擬合不屬於 Program 的模擬邏輯。
 
 **依據。** 2026-10-26，使用者：「我不太希望真实 acquire 还会走模拟的模块。」2026-11-22，使用者：「据我所知啦，模拟器这个功能啊，应该只局限在一个 mixin 内，也就是说，如果把这个 mixin 拿掉，我的 program 就没有模拟功能。这个是解耦的设计。」「我认为这两处可能有违背了我的设计理念。对我来说，只要把这个 mixin 拿掉，我的 program 就不会有模拟的逻辑存在了。」Designer 依 2026-11-23 的授權代裁，移除僅供模擬端驗證的線路要求，並用 import contract 守住 Program 邊界。使用者於 2026-11-23 追認做法並核准原則措辭：「0242採用建議」。比較與舊裁決見 [Program 的模擬邏輯只在 mixin 內](../discussions/2026-11-23-program-simulation-mixin.md)。
+
+### 獨立模擬的組裝與清理
+
+**規則。** `zcu-tools` 是安裝單位。呼叫方有兩個接入點：組裝端用模型的具名工廠取得 SoC、`soccfg` 與裝置，Program 作者透過 `SimulationAcquireMixin` 接入取數。板子 YAML 用 `load_soccfg(path)` 載入，已解析的板子設定用 `build_soccfg(mapping)`；這兩個函式不選模型、不連硬體。呼叫者讓取數結束後主動呼叫 `env.close()` 收尾後端。裝置由接收方清理，不屬於 `env.close()`。
+
+**例子。** 同一 Notebook 環境可跨 cells 反覆取數，最後手動關閉環境並透過交付的 DeviceManager 關閉裝置。組裝端成功把裝置交給 GUI 後，改由 GUI 清理該批裝置；未交付的仍由組裝端清理。
+
+**邊界。** 不需要 Experiment、RunContext、GUI、另裝模擬套件或模型 registry。環境不追蹤裝置交接。`env.close()` 不取消進行中的取數；無後端資源可用空實作。單次 acquire 結束不自動關閉環境。既有框架與模擬套件的 import 邊界不變。
+
+**依據。** 2026-12-04，使用者：「我可以要求安裝zcu-tools，但模擬功能應該要能單獨使用。」「你建議的兩個接觸點我同意。」「是可以，雖然我傾向手動管理close，因為可能在jupyter notebook中跨cell使用env」。見[原生 QICK 模擬邊界的討論](../discussions/2026-12-04-native-qick-simulation-boundary.md)。
 
 ### Mux PFB channel 查詢與 carrier selection 的 owner
 
@@ -239,13 +249,13 @@ Lab 與合成 lab 以結構符合 Protocol；`CatalogReloadPolicy` 由 measure o
 
 ### Library 分組與 module slot
 
-**規則。** Library 的設計是元件 → 分組 → Pydantic model。Module slot 指向下游實驗要使用的模組，不為每一種校準方案另存 slot。單音 readout 與 readout slot 歸 resonator，不歸 qubit。Qubit 經自己的 `resonator` 欄位與 session 的 `resonator: $qubit.resonator` alias 取得讀出。
+**規則。** Library 的設計是元件 → 分組 → Pydantic model。現行分組為 `pulses`、`readout`、`reset`、`gates`、`waveforms`，分組清單歸 Library owner。前四組存 module，`waveforms` 存包絡。Gate 類型只能寫入 `gates`。Module slot 指向下游實驗要使用的模組，不為每一種校準方案另存 slot。單音 readout 與 readout slot 歸 resonator，不歸 qubit。Qubit 經自己的 `resonator` 欄位與 session 的 `resonator: $qubit.resonator` alias 取得讀出。
 
-**例子。** `R1.module.readout` 可指向 `R1.readout.readout_rf`。`twotone/ro_optimize/*` 把最佳化 module 寫到 `$resonator.readout.readout_dpm`，並提議更新 `$resonator.module.readout`。Apply module 和 slot 後，使用該 resonator 的實驗都沿此 slot 取最佳化讀出。`$qubit.ext.best_ro_freq`、`best_ro_gain`、`best_ro_length` 的位置與用途不變。
+**例子。** `R1.module.readout` 可指向 `R1.readout.readout_rf`。`twotone/ro_optimize/*` 把最佳化 module 寫到 `$resonator.readout.readout_dpm`，並提議更新 `$resonator.module.readout`。Apply module 和 slot 後，使用該 resonator 的實驗都沿此 slot 取最佳化讀出。`$qubit.ext.best_ro_freq`、`best_ro_gain`、`best_ro_length` 的位置與用途不變。`coupler.module.cz` 可指向 `coupler.gates.cz`，其中 `gate/cz` Spec 保存兩個 qubit 元件名、各自的 inline PulseSpec，以及各自的 virtual Z correction（度數或 null）。
 
-**邊界。** 現行格式只接受四個分組，有第五種需求才改容器與 key 驗證。`module` 是可擴充的 `dict[str, str]`，增 slot 不改 component schema。單 qubit 表單不讀 qubit 的舊 readout slot；resonator 無 slot 時用 readout 範本，不遷移既有 point。如何累積參數、哪些實驗提參數、哪些收尾實驗更新 module，由作者決定。Framework 不提供通用齊全檢查或累積機制，欄位、reset 名稱、pair 方向留在 lab 作者文件。
+**邊界。** `zcu.module-library` 新建及非空提交寫 2.1，讀取 2.0 不改原檔。分組是現行格式的一層，不保證未來仍保留。`gate/cz` 的 `pulse_qubit1` 與 `pulse_qubit2` 不接受 pulse key。這兩支 pulse 的 waveform 仍可引用 waveform key 或 arb 資產。`module` 是可擴充的 `dict[str, str]`，增 slot 不改 component schema。單 qubit 表單不讀 qubit 的舊 readout slot；resonator 無 slot 時用 readout 範本，不遷移既有 point。如何累積參數、哪些實驗提參數、哪些收尾實驗更新 module，由作者決定。Framework 不提供通用齊全檢查或累積機制，欄位、reset 名稱、pair 方向留在 lab 作者文件。
 
-**依據。** Library 分組原裁決日期未記錄。使用者原話「我無法知道元件下會需要什麼欄位，我認為元件->xxx->pydantic model比較適合，不規定只有四種」及「我選D，但暫時沒有超過這四種的需求」，是設計方向，不是立即改格式。2026-10-16，使用者在 map 結案時以「都採用建議」確認沿用方向；同日以「都採用建議」確認 module slot 的歸檔範圍。2026-10-25，使用者：「目前onetone/freq的readout module writeback是寫到qubit裡，但我認為應該是寫入到resonator componenet裡。而qubit要使用的readout應該是去綁定的resonator中找才對」。對方案及遷移答「選甲，不遷移，應該說，目前module欄位下應該沒有限制型態吧？應該可以擴充吧？」同日以「Readout採用建議」確認最佳化讀出也寫進 resonator 並換掉 slot 指標。原裁決未附入庫討論，見 Git `854f4198b`、`e150a6c6d`。
+**依據。** Library 分組原裁決日期未記錄。使用者原話「我無法知道元件下會需要什麼欄位，我認為元件->xxx->pydantic model比較適合，不規定只有四種」及「我選D，但暫時沒有超過這四種的需求」，是設計方向，不是立即改格式。2026-10-16，使用者在 map 結案時以「都採用建議」確認沿用方向；同日以「都採用建議」確認 module slot 的歸檔範圍。2026-10-25，使用者：「目前onetone/freq的readout module writeback是寫到qubit裡，但我認為應該是寫入到resonator componenet裡。而qubit要使用的readout應該是去綁定的resonator中找才對」。對方案及遷移答「選甲，不遷移，應該說，目前module欄位下應該沒有限制型態吧？應該可以擴充吧？」同日以「Readout採用建議」確認最佳化讀出也寫進 resonator 並換掉 slot 指標。原裁決未附入庫討論，見 Git `854f4198b`、`e150a6c6d`。2026-12-05，使用者：「我其实不是很满意 coupler 下有一个子分类叫 get 叫 real 叫 post 之类的，就有一点鸡肋这一层中间层，但先不管，那你就先叫 get 吧，之后我再想办法怎么处理它。然后你举的这个例子，确实是我会想要的。然后我也确实是要动 library 格式。之后我应该会设计让 library 对于到底有几种 module 分区是无知的，甚至是根本没有分区。对，暂时先多加一个分区。」（語音輸入：「get」指 gate，「real」指 readout，「post」指 pulse。）同日，使用者裁決 gate 的子 pulse：「那我觉得统一用 inline 吧。不要内部再 reference 其他 pulse」。選項與裁決見 [一個 library gate 保存兩路 CZ 與 local Z](../discussions/2026-12-05-cz-gate-module.md)。原始討論未入庫。
 
 ### Mux group 是實驗室的 component 定義
 
@@ -255,7 +265,7 @@ Lab 與合成 lab 以結構符合 Protocol；`CatalogReloadPolicy` 由 measure o
 
 **邊界。** Model 驗證 1 至 8 個 resonator 名稱、選填 qubits 等長且不重複；`resonators` 取代 `members`，無相容讀取，也不反推 qubits。選填 `flux_dev` 只記預設 global coil，不綁 qubits 或保存各 qubit 校準。Global fluxdep 分別提出 `<qubit>.flux.period.<device>` 和預設勾選的 `<qubit>.flux.offset`，append 原始擬合 record，沿 [[0082]] 的 flux 定義及 [[0063]] 的單文件 mapping-leaf 合併與交易。Group 也容許未知 wiring、`mixer_freq` 或 `time_of_fly`，文件允許 `wiring: {}`，缺 ADC wiring 時各 tone 表單 `ro_ch` 留空必填。Schema 與 I/O 分界見 [lab 組裝](../../zcu_lab/README.md#lab-組裝與註冊)及 [wiring](../../zcu_lab/components/README.md#wiring)。
 
-提供 qubits 時，lab Form 在 Open／Reset 用固定 capture 檢查兩邊元件存在及 kind，逐項核對 `qubits[i].resonator == resonators[i]`，缺失或 null 也拒絕。錯誤指出欄位、index 與實際值，不排序、猜配對、修正或另拒重複 resonator。通用 alias owner 解析 `$participants` 的有序名稱，lab 負責從固定 capture 建立 participants。轉換時機、原始索引及 tone 初值見 [ADR-0079 的固定具名元素與參與清單](0079-form-field-transitions.md#固定具名元素與參與清單)及 [lab 的 Mux 參與名單解析](../../zcu_lab/v2/support/measure/README.md)。Program cfg 的 `active_tones` 驗證沿宿主 result／Run 診斷拒絕 Run，不保證欄位變紅；preview／describe 不 lowering，FormEditor 不投影外部錯誤，見 [[0065]]。
+提供 qubits 時，lab Form 在 Open／Reset 用固定 capture 檢查兩邊元件存在及 kind，逐項核對 `qubits[i].resonator == resonators[i]`，缺失或 null 也拒絕。錯誤指出欄位、index 與實際值，不排序、猜配對、修正或另拒重複 resonator。通用 alias owner 解析 `$participants` 的有序名稱，lab 負責從固定 capture 建立 participants。轉換時機、原始索引及 tone 初值見 [ADR-0079 的固定具名元素與參與清單](0079-form-field-transitions.md#固定具名元素與參與清單)及 [lab 的 Mux 參與名單解析](../../zcu_lab/v2/support/measure/README.md)。Program cfg 的 `active_tones` 驗證沿宿主 result／Run 診斷拒絕 Run。表單無可靠對應欄位時，Qt 顯示原路徑和理由，不猜欄位。Preview／describe 的局部欄位觀察不做 lowering，見 [[0065]]。
 
 Adapter 的 writeback 只從 Run／Load capture 解析 `$mux.resonators` 和成功 active tones。不能猜位置或讀目前 alias。缺 capture 只提 module 並顯示原因；capture 可解析時也提 `$mux.module.readout` 指向新 root，完整 tone 數與 resonators 不符時仍保留 module 與 slot 提案，但省略逐 resonator scalar 並說明。新 qubit 實驗須核對全 tone 數才投影 active tones，成功 tone i 寫 `qubits[i]`；onetone 仍寫 `resonators[i]`。固定 module target 是 `$mux.readout.readout_rf`，與當前 slot 無關。Framework resources、session、program 不解讀這些關係，具體 cfg 與 recipe 由 lab 接線。依賴沿第 4 層到下層、C15 與 C16 不變。
 
@@ -288,7 +298,7 @@ Adapter 的 writeback 只從 Run／Load capture 解析 `$mux.resonators` 和成�
 
 **邊界。** Finite／strict JSON 驗證留在 datafile、resources 各自邊界，方向沿 C8、C9、C12，轉型只需 numpy，符合 C19。`cfg_model` 只依賴外部函式庫、utils、`core.waveform_format`、`core.complex_codec`，不做 I/O；classifier 複數中心共用既有 tag codec。`cfg_model` 和頂層 `format_version.py` 仍在原處，搬遷排在 waveform 接線後，尚無排程。持久 library 不接受 native `arb_memory`，它沒有 key 或 path，不能序列化。兩種 native arb 共用 envelope 取樣，檔案 arb 以 channel＋path、記憶體 arb 以 channel＋樣本雜湊共用。
 
-核心 schema 寫進檔案，例如工作點的 `library.yaml`。Library 的 format／format_version 只管 header 和容器，不因 Spec 欄位變更自動升版。Library 維持 2.0，不遷移或加相容讀取；entry 驗證現行 schema，不以 forward minor 放寬 extra。Library 逐條驗證，個別 Spec 過時不影響合法條目，略過無效 Spec、查原因及讀取不改檔見 [[0063]]。
+核心 schema 寫進檔案，例如工作點的 `library.yaml`。Library 的 format／format_version 只管 header 和容器，不因 Spec 欄位變更自動升版。Library 新增 `gates` 改動容器，因此升為 2.1，仍可讀 2.0 容器。兩版的 entry 均驗證現行 schema，不以 forward minor 放寬 extra。Library 逐條驗證，個別 Spec 過時不影響合法條目，略過無效 Spec、查原因及讀取不改檔見 [[0063]]。
 
 **依據。** 2026-10-12，使用者：「採 1：core.numeric_scalar.normalize_numpy_scalar 放 core（同 complex_codec 的無狀態表示轉換），finite/strict JSON 驗證留在兩個 boundary，core README 補一行。」2026-10-15，使用者：「只是改Module而已真的需要升Library版本嗎？就像加一個Component原件定義，不應該讓舊版本不能讀對吧」「不要一次驗證，而是best-effort」「1可以，2A，3保留2.0」。原裁決未附入庫討論，見 Git `c0158f785`、`fbcb48e91`。2026-11-19，使用者：「我不希望的一个情况是，随机演算法中途的波形被存到永久的资产库里」，對 program 直接收樣本答「可以」。見[記憶體 arb 討論](../discussions/2026-11-20-in-memory-arb-waveforms.md)。
 

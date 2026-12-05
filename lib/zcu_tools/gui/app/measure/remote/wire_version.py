@@ -36,8 +36,13 @@ from __future__ import annotations
 # Named Entry windows now report their "entry" identifier in open_dialogs.
 # Arb asset writeback previews and receipts expose the arb_asset kind.
 # Primary analysis presentations include optional adapter-authored summary lines.
-WIRE_VERSION = 142
+# Captured writeback can edit selected IDs across panes before Apply.
+# Named figure reads bind to a committed analysis operation.
+# Holder-gated open and capture methods use the named dialog registry.
+# SoC connection and info replies report board data without a mock flag.
+# Read-only ml_render_role returns saveable content, partition and field errors; set_parameter, aliases_set, ml_edit and ml_create_from_role give way to file edits and reload (same revisions). Snapshot and recipe overrides use array paths (literal keys or list indices) in requests, snapshot replies and override errors.
+WIRE_VERSION = 147
 
 # Bump for meaningful GUI code changes that need a reload signal.
 # Wire-contract changes bump both versions.
-GUI_VERSION = 175
+GUI_VERSION = 180

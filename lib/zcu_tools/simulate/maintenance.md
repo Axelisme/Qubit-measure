@@ -31,11 +31,11 @@
 - 邊界：已經算得準、卻沒有服務任何現有瓶頸的做法可以移除，例如 `t6` 的 channel 做法（[t6 只保留 direct](../../../docs/discussions/2026-11-15-t6-channel-removal.md)）。
 - 自查：收窄或刪除的提案寫明原因、試過的修法，以及修法為什麼不夠。
 
-**1.4 修法還在研究時，先走慢但對的候選。** Guard 在整個參數空間不放行最終誤差超過 2e-3 的結果。
+**1.4 已知路徑失準且修法時程未定時，先收窄放行範圍。** 改走可用候選，修好再放回。
 修法已經在做、很快落地時，過渡期維持現狀。
-修法時程未定時，先收窄 admission，讓其他候選算對，修好再放回。
+依 [§3.1](#3-精度驗收) 區分既有 guard 與新取捨的驗收方式。
 
-- 依據：ADR-0078〈[先保證正確，再優化瓶頸](../../../docs/adr/0078-evolution-module-boundary.md#先保證正確再優化瓶頸)〉。
+- 依據：ADR-0078〈[先求效率，正確性事後補](../../../docs/adr/0078-evolution-module-boundary.md#先求效率正確性事後補)〉〈[歷史控制與精度驗收](../../../docs/adr/0078-evolution-module-boundary.md#歷史控制與精度驗收)〉。
 - 實例：sampled multitone 在修法研究期間暫停 admission，改由其他候選計算；速度代價照樣用 benchmark 判斷（[Sampled multitone 的過渡期拒收](../../../docs/discussions/2026-11-14-sampled-multitone-interim.md)）。
 
 ## 2. 改哪裡
@@ -62,11 +62,17 @@
 
 ## 3. 精度驗收
 
-**3.1 對獨立參考解量完整序列的最終誤差。** 完整 density 最大絕對差 ≤ 2e-3。
-真值是獨立的完整 Hamiltonian 參考解，不是改動前的輸出；不要求改動前後逐值一致。
-單一 kernel 的誤差或每段 `budget` 不算合格證據。
+**3.1 用獨立參考解驗收完整序列。** 以完整 Hamiltonian 參考解，或對同一模型有誤差界的替代解為準。
+改動前後的比較只用來量遷移差，不當獨立精度證據。
+單一 kernel 的誤差或逐段 `budget` 也不能證明完整序列合格。
 
-- 依據：ADR-0078〈[歷史控制與精度驗收](../../../docs/adr/0078-evolution-module-boundary.md#歷史控制與精度驗收)〉〈[Family 去留：合格只比耗時](../../../docs/adr/0078-evolution-module-boundary.md#family-去留合格只比耗時)〉。
+既有 guard、驗收與 family 比較照原預算判定，包括已採用的 `2e-3` 門檻。
+既有 strict xfail 不放寬，逐段 `budget` 不改值。
+
+驗收新取捨或新增容差時，分別量完整序列的最終 density 與各讀出 population 對獨立參考解的最大絕對差。
+常規目標是 `1e-2`；任一誤差達 `1e-1` 就不採用。
+依 ADR-0078〈[歷史控制與精度驗收](../../../docs/adr/0078-evolution-module-boundary.md#歷史控制與精度驗收)〉比選並判定能否採用速度例外。採用例外時，記錄耗時及實測誤差。
+Family 比較見 ADR-0078〈[Family 去留：合格只比耗時](../../../docs/adr/0078-evolution-module-boundary.md#family-去留合格只比耗時)〉。
 
 **3.2 精度矩陣跟著 family 改。** 每個 family 在精度矩陣有代表輸入；有數值 guard 的 family 另有一個剛好在 guard 邊緣內側的案例。
 新增 family 或改 guard 時，同一個 diff 補這兩類案例，並更新 kernel 表。
@@ -75,8 +81,12 @@
 - 實例：邊緣案例上線時找出四個超標的 family，現以 strict xfail 保留實測誤差（ADR-0078〈歷史控制與精度驗收〉）。
 - 自查：terminal summary 裡該 family 是 `PASS`；不是 `PASS` 的，是帶實測誤差的 strict xfail，且已回報使用者。
 
-**3.3 超標不放寬門檻。** 已知超標以 strict xfail 保留實測誤差，新發現的超標回報使用者。
+**3.3 既有驗收超標時先處理失準。** 已知超標以 strict xfail 保留實測誤差，新發現的超標回報使用者。
 修正照 1.3、1.4 處理。
+
+擬放寬既有精度 guard 或驗收門檻時，按 §3.1 量誤差，再交 designer 逐案裁定。附上變更前後的耗時和誤差，以及受影響的實驗。裁定前維持原門檻。
+
+- 依據：ADR-0078〈[模擬器裁決是暫時取捨，精度逐案裁定](../../../docs/adr/0078-evolution-module-boundary.md#模擬器裁決是暫時取捨精度逐案裁定)〉。
 
 **3.4 選路歷史用公開參數控制。** 測試與量測用 `RoutingHistory` 與 `families=` 控制空歷史、沿用歷史與允許的 family，不 monkeypatch 內部狀態。
 

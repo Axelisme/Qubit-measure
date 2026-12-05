@@ -1,6 +1,6 @@
 """Captured calibration sources for the three reference preparations."""
 
-from zcu_tools.cfg_model import Hidden, Template
+from zcu_tools.cfg_model import Template
 from zcu_tools.gui.form_adapter import Form, FormContext
 
 from zcu_lab.v2.support.measure.ctx_helpers import source, t1_initial_time
@@ -37,6 +37,5 @@ def make_form(ctx: FormContext) -> Form[QutritPopulationCfg]:
             ),
             "shots": 4096,
             "relax_delay": t1_initial_time(ctx.parameters, multiplier=5),
-            "initial_delay": Hidden(),
         },
     )

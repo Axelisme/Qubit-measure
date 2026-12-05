@@ -2,24 +2,23 @@
 
 import numpy as np
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
-from zcu_tools.program.v2 import Pulse, SweepCfg
+from zcu_tools.program.v2 import CZGate, Pulse, SweepCfg
 from zcu_tools.program.v2.modules import MuxReadout
 
 from .paired_counts import validate_qubit_tones
-from .paired_drive import SweptQubitDriveCfg
 
 
 def validate_conditional_phase_inputs(
     readout: MuxReadout.Cfg,
     tones: tuple[int, int],
-    drive: SweptQubitDriveCfg,
+    gate: CZGate.Cfg,
     rotations: tuple[tuple[Pulse.Cfg, Pulse.Cfg], tuple[Pulse.Cfg, Pulse.Cfg]],
     frequency: SweepCfg,
     gate_counts: list[int],
 ) -> None:
     """Validate conditional phase inputs without changing the requested scan.
 
-    Supply full mux readout, selected tone indices, CZ drive and (Xπ, Xπ/2)
+    Supply full mux readout, selected tone indices, CZ gate and (Xπ, Xπ/2)
     pulse pairs in Qubit1/Qubit2 order. Frequency is a sweep in MHz. Raise
     ValueError for invalid classifiers, generators that disagree within a role,
     a nonfinite or nonscalar Xπ/2 phase, nonincreasing scan points or repeated
@@ -27,7 +26,7 @@ def validate_conditional_phase_inputs(
     """
     validate_qubit_tones(readout, *tones)
     for drive_pulse, (pi, half_pi) in zip(
-        (drive.qubit1, drive.qubit2), rotations, strict=True
+        (gate.pulse_qubit1, gate.pulse_qubit2), rotations, strict=True
     ):
         if drive_pulse.ch != pi.ch or drive_pulse.ch != half_pi.ch:
             raise ValueError("CZ, Xπ and X90 must use the same qubit generator")

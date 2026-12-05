@@ -2,7 +2,6 @@
 
 import pytest
 from qick.asm_v2 import QickParam
-from zcu_tools.experiment.simulation import white_noise
 from zcu_tools.program.v2 import TimelineBuilder
 from zcu_tools.program.v2.modules.base import Module
 from zcu_tools.program.v2.modules.computed_pulse import ComputedPulse
@@ -16,6 +15,7 @@ from zcu_tools.program.v2.modules.waveform import (
     GaussWaveformCfg,
 )
 from zcu_tools.program.v2.simulation.compiled import build_compiled_request
+from zcu_tools.simulators.environment import white_noise
 
 from tests.program._profiles import load_soccfg
 from tests.program._timing_expectations import generator_duration

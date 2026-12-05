@@ -4,13 +4,22 @@ import sys
 from collections.abc import Iterator, Mapping
 from pathlib import Path
 from types import TracebackType
+from typing import Annotated, Literal
 
 import pytest
-from pydantic import JsonValue
+from pydantic import Field, JsonValue
 from qtpy.QtCore import Qt
 from qtpy.QtWidgets import QApplication, QLabel, QPushButton, QVBoxLayout, QWidget
-from zcu_tools.gui.form import FormEnv, FormModel, FormState, FormWritePath
-from zcu_tools.gui.widgets.form import FormEditor
+from zcu_tools.gui.form import (
+    FormCommandError,
+    FormEnv,
+    FormModel,
+    FormState,
+    FormWritePath,
+    InputCommand,
+    WriteRejected,
+)
+from zcu_tools.gui.widgets.form import FormEditor, FormHostCommands, FormHostFeedback
 
 from tests.gui._user_input import ComponentDriver
 
@@ -19,13 +28,37 @@ class AmountForm(FormModel):
     amount: float = 1.0
 
 
-@pytest.fixture
+class Primary(FormModel):
+    kind: Literal["primary"] = "primary"
+
+
+class Alternate(FormModel):
+    kind: Literal["alternate"] = "alternate"
+
+
+class HostForm(AmountForm):
+    mode: Annotated[
+        Primary | Alternate,
+        Field(discriminator="kind"),
+        InputCommand(
+            "activate",
+            "Activate",
+            (),
+            lambda *_args: pytest.fail("Command bypassed host"),
+        ),
+    ] = Field(default_factory=Primary)
+
+
+@pytest.fixture(
+    params=["accept write", "reject write", "reject select", "reject command"]
+)
 def detaching_host(
-    qapp: QApplication, monkeypatch: pytest.MonkeyPatch
-) -> Iterator[tuple[ComponentDriver, ComponentDriver]]:
-    """Show a replacement when the host accepts the old editor's last edit."""
+    qapp: QApplication, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+) -> Iterator[tuple[ComponentDriver, ComponentDriver, str]]:
+    """Show a replacement before the old editor's owner callback returns."""
+    operation = str(request.param)
     env = FormEnv()
-    state = FormState(AmountForm.default_input(env))
+    state = FormState(HostForm.default_input(env))
     replacement = QWidget()
     layout = QVBoxLayout(replacement)
     status = QLabel("Waiting for edit", replacement)
@@ -33,11 +66,24 @@ def detaching_host(
     layout.addWidget(status)
     layout.addWidget(FormEditor(FormState(AmountForm.default_input(env)), env))
 
-    def write(_batch: Mapping[FormWritePath, JsonValue]) -> None:
+    def replace_editor() -> None:
         editor.detach()
         status.setText("Detached without late callbacks")
         replacement.show()
         replacement.activateWindow()
+
+    def write(_batch: Mapping[FormWritePath, JsonValue]) -> None:
+        replace_editor()
+        if operation == "reject write":
+            raise WriteRejected("Old write refused")
+
+    def select(_path: FormWritePath, _value: JsonValue) -> None:
+        replace_editor()
+        raise WriteRejected("Old selection refused")
+
+    def command(_path: FormWritePath, _name: str) -> None:
+        replace_editor()
+        raise FormCommandError("Old command refused")
 
     # Report failures at Qt's exception boundary instead of letting PyQt abort.
     def exception(
@@ -49,16 +95,22 @@ def detaching_host(
     editor = FormEditor(
         state,
         env,
-        write=write,
-        select=lambda path, value: state.select(path, value, env),
-        run_command=lambda path, name: state.run_command(path, name, env),
+        commands=FormHostCommands(
+            write=write,
+            select=select,
+            run_command=command,
+        ),
+        feedback=FormHostFeedback(
+            validation_errors=lambda: state.preview(env).errors,
+            report_rejection=lambda message: status.setText(f"Late notice: {message}"),
+        ),
     )
     editor.resize(700, 300)
     replacement.resize(700, 300)
     editor.show()
     editor.activateWindow()
     qapp.processEvents()
-    yield ComponentDriver(editor), ComponentDriver(replacement)
+    yield ComponentDriver(editor), ComponentDriver(replacement), operation
     editor.close()
     replacement.close()
     editor.deleteLater()
@@ -84,9 +136,11 @@ def test_focus_loss_from_host_detach_discards_pending_text(
     editor = FormEditor(
         state,
         env,
-        write=write,
-        select=lambda path, value: state.select(path, value, env),
-        run_command=lambda path, name: state.run_command(path, name, env),
+        commands=FormHostCommands(
+            write=write,
+            select=lambda path, value: state.select(path, value, env),
+            run_command=lambda path, name: state.run_command(path, name, env),
+        ),
     )
     detach = QPushButton("Detach", host)
     # The host retires its form before disabling it causes FocusOut.
@@ -115,11 +169,16 @@ def test_focus_loss_from_host_detach_discards_pending_text(
 
 
 def test_host_detach_during_commit_leaves_the_replacement_usable(
-    detaching_host: tuple[ComponentDriver, ComponentDriver], tmp_path: Path
+    detaching_host: tuple[ComponentDriver, ComponentDriver, str], tmp_path: Path
 ) -> None:
-    old, replacement = detaching_host
+    old, replacement, operation = detaching_host
     old.screenshot(tmp_path / "01-active-editor.png")
-    old.enter_text(object_name="form.input.amount", value="7")
+    if operation == "reject select":
+        old.choose_option(object_name="form.input.mode", value="alternate")
+    elif operation == "reject command":
+        old.invoke_context_action(object_name="form.input.mode", action="Activate")
+    else:
+        old.enter_text(object_name="form.input.amount", value="7")
     old.screenshot(tmp_path / "02-detached-editor.png")
     replacement.screenshot(tmp_path / "03-replacement.png")
     assert not old.observe(object_name="form.input.amount").enabled

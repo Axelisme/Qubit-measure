@@ -6,7 +6,7 @@ status: accepted
 
 使用者於 2026-10-16 以「都採用建議」確認歸檔。本篇記錄入口分層、recipe 與 workflow 的共用 async host、Ask 及取消契約。不新增工具、不改 method policy，也不授權硬體操作。
 
-**Last updated:** 2026-11-21，guide 與知識庫的分工
+**Last updated:** 2026-12-05，agent 編輯規則
 
 **關聯：** [[0068]] 的 remote 與 measure 固定工具、[[0062]] 的 workflow run、[[0063]] 的保存權威、[[0069]] 的核心與前端；控制權見 [[0070]]。
 
@@ -65,7 +65,7 @@ Measure、workflows、fluxdep 與 dispersive 的 MCP 各有工具。Agent 需要
 
 **規則。** Experiment 擁有包裝 `StopSignal` 的 Scope，底層 driver、clock、program builder 只收 `scope.stop`。作者以顯式 parent 決定工作歸屬，沒有隱式 current scope。取消表示盡快合法結束目標 Scope，不再為它排新工作。Root Stop 結束腳本；下一個 call 或 ask 拋普通 `ScriptCancelled`，不是 `asyncio.CancelledError`。進行中的 call 先合作 drain、記完成事實再拋出；`fn`、recording hook 或 cleanup 的真錯誤優先。根以下停的是這次等待的工作，正常回傳照常交付，拋錯原樣傳出，由作者選擇攔錯、保存、跳過或重試。
 
-**例子。** Workflow 用 `with env.scope(label) as scope` 或 `for item, iteration in zip(items, env.iterations())` 管 scope 壽命。Acquire 只停一次取得，schedule 停該段後續取得，iteration 跳過目前 point。作者在主迴圈 `continue`、在 point helper `return`。Point 用 `try/finally` 同步 commit 一次，不在 `finally` await，也不吞根 `ScriptCancelled`。Commit 寫 snapshot，不啟動硬體、不換 iteration。Recipe 的 `finally` 也留在原 worker，可 Save 已有的 Run。根取消時 `report=None`，runtime 回 cancelled 與帶 `run_id`、`stop_requested`、Save 收據的 runs；`ScriptCancelled` 不記入 Host.error 或 recipe error。
+**例子。** Workflow 用 `with env.scope(label) as scope` 或 `for item, iteration in zip(items, env.iterations())` 管 scope 壽命。Acquire 只停一次取得，schedule 停該段後續取得，iteration 跳過目前 point。作者在主迴圈 `continue`、在 point helper `return`。Point 用 `try/finally` 同步 commit 一次，不在 `finally` await，也不吞根 `ScriptCancelled`。Commit 寫 snapshot，不啟動硬體、不換 iteration。Recipe 的 `save_on_exit()` 留在原 worker，同步保存進入區塊時固定的 Run。根取消時 `report=None`，runtime 回 cancelled 與帶 `run_id`、`stop_requested`、Save 收據的 runs；`ScriptCancelled` 不記入 Host.error 或 recipe error。
 
 **邊界。**
 - 根限 workflow／recipe／run；框架與作者分別用 `branch` 和 `child` 建子層。With 或 release 收尾，release 只 detach，之後不能再建 child。Iteration generator 的 next／close 釋放前一趟／最後一趟。Recipe 無作者 iteration。Workflow 的根與 child 能力見 [workflow Scope 契約](../../lib/zcu_tools/experiment/workflows/README.md#顯式-scope-與生命週期)。Scope 不提供 run。
@@ -119,15 +119,42 @@ Measure、workflows、fluxdep 與 dispersive 的 MCP 各有工具。Agent 需要
 
 **依據。** 分層與交接的推導見[分層討論](../discussions/2026-10-12-agent-interface-layers.md)，使用者 2026-10-16 以「都採用建議」確認歸檔。
 
+### Agent 編輯規則
+
+**規則。** Agent 只用一種方式改持久文件（作用中的 `parameters.yaml`、`library.yaml`、`aliases.yaml`）：直接編輯檔案，再呼叫 `context.reload(path, expected_revision)`。RPC 不提供這三份文件的寫入方法。檔案裡引用既有條目時寫 library key 字串，用 inline 時寫 Spec 內容本身，不寫 GUI 表單的選項或包裝層。新建 library 條目時，agent 先用 `context.ml_list_roles` 選範本，再呼叫唯讀的 `context.ml_render_role(role_id)`。回覆包含存檔形狀的內容、條目該放的分組，以及還缺的欄位。Agent 補齊欄位後寫進 `library.yaml`，再 reload。
+
+Agent 傳給 API 的路徑參數一律寫成陣列。字串段是欄位名或 mapping key，字串裡的點不拆開；整數段是清單索引。回覆與錯誤裡的路徑也是陣列，可以直接貼回請求。
+
+**例子。** 把 Q1 的 `pi_amp` 改成長度 5.0 的 const 波形時，agent 在 `library.yaml` 的 `components.Q1.pulses.pi_amp` 下寫 `waveform: {style: const, length: 5.0}`，再 reload；若改用既有波形，就寫 `waveform: Q1.waveforms.base`。讀 metadata 裡名為 `fit.r2` 的 key 時，寫 `context.snapshot(path=["library", …, "metadata", "fit.r2"])`。Recipe override 寫成 `{"path": ["tones", 2, "drive", "waveform"], "select": "Inline: cosine"}`。
+
+**邊界。**
+- 下列路徑維持點字串：值裡的表達式與 alias 連結，例如 `{"expr": "$qubit.freq"}` 與 `$alias.field`；`tab.parameter_read` 的 `paths` 與 `module_refs`，它們和表達式用同一套參數查詢語法；lab-author 的 Python API，即 RecipeTab 的 `set`／`select`／`command`／`read`、`read_parameter` 與 `Template.set`／`Slot.set`。
+- GUI 的 Inspect、New 與寫回 Apply，以及 recipe 內部，仍經 owner API 寫入。
+- GUI 草稿（tab cfg、workflow plan 與 tunables、寫回項目）不是持久文件，不寫成檔案，沿用 [Tab cfg 協定](../../lib/zcu_tools/mcp/measure/README.md#tab-cfg-協定)與 [Workflow tools](../../lib/zcu_tools/mcp/measure/README.md#workflow-tools) 的入口。
+- Reload 的驗證、revision 與 holder 規則見 [[0081]]；操作步驟見 [Point 檔案讀寫](../../lib/zcu_tools/mcp/measure/README.md#point-檔案讀寫)與 [Library template RPC](../../lib/zcu_tools/mcp/measure/README.md#library-template-rpc)。
+
+**依據。** 2026-12-05，使用者在盤點 agent 入口時說：「我认为有一些设计的张力，我们应该把类似的机制都放在一起讲。……我觉得要做一下一致性的讨论，打磨一下。」隨後問：「能不能精簡啊，就像我把library的修改改成讓agent直接去改檔案，或是像pi agent框架那樣只有四個工具，但覆蓋所有用途」。對持久文件只用檔案、移除 RPC 寫入、建立條目改成只產生內容，使用者裁定：「10A 11A  9A 12A」。路徑參數改成陣列，使用者答「6A 7A」，並更正後一題：「對，我打錯，9A才對」。對 `context.ml_render_role` 的回覆形狀答「採用建議。」；回覆是否帶分組欄位，答：「虽然我之后预计会想办法把分组的机制给去掉，因为我觉得很碍事。不过，为了不影响你这个 task，选 A 吧。」`tab.parameter_read` 維持點字串，答「採用建議。」見 [Agent 編輯規則討論](../discussions/2026-12-05-agent-edit-contract.md)。
+
 ### Captured writeback acceptance
 
-**規則。** Recipe 問答捕捉候選，接受時只把所選 item IDs 一次交給 GUI owner 的 `tab.writeback_accept`。Owner 依當下 draft 的值與目的地寫入。問答期間 holder 編輯或替換 draft 是有效意圖，不做 stale 拒絕，不還原舊 proposal。Owner 在第一筆寫入前核對 Primary／Post 全部 IDs，拒絕 unknown 或 duplicate；通過後按 Primary、Post、各 pane 的候選順序寫。首錯停止，保留成功前綴與診斷，不 retry 或 rollback。
+**規則。** Recipe 問答捕捉候選，接受時把所選 IDs 及可選的覆寫一次交給 GUI owner 的 `tab.writeback_accept`。問答期間 holder 編輯或替換 draft 是有效意圖。Owner 在第一筆目的地寫入前核對 Primary／Post IDs 並驗證草稿編輯，通過後按 Primary、Post 和各 pane 的候選順序寫入當下草稿的值與目的地。首錯停止，保留成功前綴與診斷。
 
 **例子。** 同步寫入前先向 owner 取得一次性 `submission_id`，再帶同一 ID 提交；begin 不表示已寫入，重複提交會拒絕。若 10 秒 handler 逾時，拿回 ID 先查唯讀收據，再決定是否重送。收據只活在 GUI 記憶體，記當次成功 ID、實際值與固定目的地，不重讀當前 draft 或目的地。後續父／子路徑寫入可能改變先寫的值，不能在整批之後 readback；讀取失敗也不能抹去成功前綴。Wire 細節見 [Measure remote 收據契約](../../lib/zcu_tools/gui/app/measure/remote/README.md#captured-writeback)，具名結果與單一 accepted event 見 [ADR-0063](0063-persistence-ownership.md#失敗路徑與遷移邊界)。
 
-**邊界。** `WritebackReceipt.items` 按成功 ID 關聯原捕捉候選，不比較 authored alias 與 concrete target，也不是實際值的快照；每筆實際值由寫入 owner 回傳，由 executor 保存，GUI 關聯 ID、pane 與固定目的地。作者處理 failed receipt，或用 `raise_for_error()` 保留診斷並終止，`finally` 仍可 Save。Report 不以 `answer.accepted` 宣稱已寫入；full execution details 保留每次接受收據。單 pane L1 `writeback_write` 仍編輯並寫入當前 draft。Preview 不回 revision，accept 不帶 `expected_revision`；workflow tunables 的 revision 是另一機制，見 [[0062]]。
+**邊界。** `WritebackReceipt.items` 按成功 ID 關聯原捕捉候選，不比較 authored alias 與 concrete target，也不是實際值的快照；每筆實際值由寫入 owner 回傳，由 executor 保存，GUI 關聯 ID、pane 與固定目的地。作者處理 failed receipt，或用 `raise_for_error()` 保留診斷並終止，離開 `save_on_exit()` 區塊時仍保存。Report 不以 `answer.accepted` 宣稱已寫入；full execution details 保留每次接受收據。單 pane L1 `writeback_write` 仍編輯並寫入當前 draft。Preview 不回 revision，accept 不帶 `expected_revision`；workflow tunables 的 revision 是另一機制，見 [[0062]]。
 
-**依據。** 2026-10-23，使用者：「0464沒意義，目前gui/mcp是所有權模型，如果中途改了writeback那就是agent有意的」「那本來就該接受。」這取代 2026-10-22 的 revision 綁定，保留跨 pane 一次提交。原裁決未附入庫討論，見 Git `acab11b8e`。2026-10-23 補充的一次性 ID 與逾時收據，以及 owner 回實際值的由來，見 Git `6b571aa5a`、`927b14e7a`。
+**依據。** 2026-10-23，使用者：「0464沒意義，目前gui/mcp是所有權模型，如果中途改了writeback那就是agent有意的」「那本來就該接受。」原裁決未附入庫討論，見 Git `acab11b8e`。一次性 ID 與逾時收據見 Git `6b571aa5a`、`927b14e7a`。2026-12-03，使用者以「第一個寫回，第二個覆寫成某個值寫回，第三個不要寫回」確認逐筆選擇與覆寫的需求。見 [Recipe 寫回題的分析證據與選擇](../discussions/2026-12-03-recipe-writeback-review.md)。
+
+### Recipe 寫回審查圖
+
+**規則。** 有候選且分析產圖時，GUI 從已提交的分析 operation 按名稱回傳 PNG。MCP 把 PNG 存到該 execution 的暫存目錄，在寫回題首次交付附圖及絕對路徑。暫存圖活到 MCP 服務關閉。取圖或寫檔錯誤沿 execution 傳出。
+
+**例子。** T1 在 `with tab.save_on_exit():` 內分析並發出寫回題，提供當次分析曲線。離開區塊時保存進入時固定的 Run，逐檔結果進對應的 `runs[].saves`。
+
+**邊界。** 每題的路徑指向當次審查 PNG。`save_on_exit()` 與 `tab.save()` 都由 GUI owner 核對 Run 來源並保存正式產物。收尾 Save 拋出的例外記入固定 Run 的 `save_errors`。如果區塊也傳出一般例外，原例外繼續傳播，failed 回覆保留原階段與兩項診斷。缺參終態同樣保留已發生的 Run 與保存結果。存檔時機與回覆契約見 [Measure MCP](../../lib/zcu_tools/mcp/measure/README.md#recipe-與-execution)。
+
+**依據。** 2026-12-04，使用者：「這樣有點複雜了，我傾向給agent看的圖與之後實際存的圖分開儲存」；對暫存圖保留到 MCP 服務結束回覆「可以」。見 [Recipe 審查圖與正式存檔](../discussions/2026-12-04-recipe-review-figures.md)。
+同日確認固定 Run 的收尾與收據歸屬，見 [Recipe 固定 Run 的收尾與保存收據](../discussions/2026-12-04-recipe-run-save-scope.md)。
 
 ### 自動推導的 owner
 
@@ -182,6 +209,16 @@ Measure、workflows、fluxdep 與 dispersive 的 MCP 各有工具。Agent 需要
 **邊界。** Fluxdep 的過期或缺 recorded quality 的結果不回疊圖，這是 app 的結果契約，不是通則。
 
 **依據。** 見 2026-10-12 的 [Fluxdep MCP 設計](../discussions/2026-10-12-fluxdep-mcp-design.md#mcp-設計範式)。
+
+### Recipe 等到下一個交接
+
+**規則。** 啟動、`answer_and_wait` 與互動分析的 `done` 在命令確認後等到下一個需要 agent 介入的問題、互動分析或 recipe 終態。Caller 設定等待預算，期滿後用同一 execution ID 接續觀察。
+
+**例子。** 長掃描用 `timeout=0` 在啟動確認後取得 execution ID，再用 `wait` 接續。送出寫回答覆後，可以在同一呼叫等到下一題或終態。
+
+**邊界。** 等待時間只限制 MCP 回覆等待下一次交接的時間。Recipe 本身持續執行，已交付的題目仍等原請求的有效回答。公開的回答入口是 `answer_and_wait`。
+
+**依據。** 2026-12-03，使用者要求釐清 agent 何時需要等待，並確認用單一工具表達答覆與後續等待。[Recipe 交接的等待預算](../discussions/2026-12-03-recipe-handoff-wait.md)
 
 ### Tool 即意圖
 
@@ -287,3 +324,4 @@ Recipe 與 workflow 把步驟寫在程式裡，省下 agent 的推理和工具�
 - [zcu_lab workflows README](../../zcu_lab/workflows/README.md)：具體 workflow 的校準、接受度與保存。
 - [run-measure-gui skill](../../.agents/skills/run-measure-gui/SKILL.md)：agent 量測時的操作規則。
 - [討論紀錄](../discussions/2026-10-12-agent-interface-layers.md)：本篇的推導過程與被否決的選項。
+- [Agent 編輯規則討論](../discussions/2026-12-05-agent-edit-contract.md)：持久文件只用檔案、路徑參數用陣列的選項比較。

@@ -273,8 +273,7 @@ class MuxGECfg(ConfigBase):
     Selected drives are required/validated on independent
     generators distinct from readout. shots is positive. Run sets program rounds=1
     and reps=shots; these derived runtime counts are not experiment inputs.
-    initial_delay/relax_delay are finite
-    nonnegative us. No capture, bindings or writeback destinations are stored.
+    relax_delay is finite and nonnegative in us. No capture, bindings or writeback destinations are stored.
     """
 
     reset: Annotated[
@@ -307,12 +306,6 @@ class MuxGECfg(ConfigBase):
         ),
     ] = Field(gt=0)
 
-    initial_delay: Annotated[
-        float,
-        FieldMeta(
-            label="Initial delay", unit="µs", description="Delay before the first shot."
-        ),
-    ] = Field(default=1.0, ge=0, allow_inf_nan=False)
     relax_delay: Annotated[
         float,
         FieldMeta(
@@ -586,7 +579,8 @@ class MuxGEExp(Experiment[MuxGEResult, MuxGECfg]):
         z=AxesSpec.Z("signals", label="Signal", unit="a.u.", dtype=np.complex128),
         result_type=MuxGEResult,
         cfg_type=MuxGECfg,
-        cfg_schema_version="3.0",
+        # ADR-0069: Removing persisted initial_delay requires a new cfg major.
+        cfg_schema_version="4.0",
         tag="mux/singleshot/ge",
     )
 
@@ -647,7 +641,6 @@ class MuxGEExp(Experiment[MuxGEResult, MuxGECfg]):
                 builder = TimelineBuilder(
                     context.soccfg,
                     reps=cfg.shots,
-                    initial_delay=cfg.initial_delay,
                     relax_delay=cfg.relax_delay,
                 )
                 if cfg.reset is not None:
@@ -698,8 +691,8 @@ class MuxGEExp(Experiment[MuxGEResult, MuxGECfg]):
 
         options selects GE fitting settings by original tone index. Return each
         tone's calibration and fit quality, or its failure reason, and draw fit_i
-        in plots. Successful fits also draw diagnostic_i at the original tone index.
-        Incomplete pairs do not fit. Source cfg may be absent; malformed
+        in plots. Successful fits also draw diagnostic_i at the original tone index,
+        with the same tone label as fit_i. Incomplete pairs do not fit. Source cfg may be absent; malformed
         axes, mismatched cfg or invalid options raise before fitting.
         If any active fit_i or diagnostic_i name already exists, raise
         ValueError before fitting or drawing any tone.
@@ -752,6 +745,11 @@ class MuxGEExp(Experiment[MuxGEResult, MuxGECfg]):
                         ),
                         plots=plots,
                         figure_name=f"diagnostic_{index}",
+                    )
+                    diagnostic = plots[f"diagnostic_{index}"]
+                    diagnostic.suptitle(
+                        f"Mux single-shot GE · {tone}\n{diagnostic.get_suptitle()}",
+                        fontsize=10,
                     )
                     primary = GEAnalysis(
                         initial_state=option.initial_state,

@@ -48,10 +48,11 @@ class ArbWaveformService:
         return root
 
     def list_data_keys(self) -> list[str]:
+        """List current entry asset keys without creating the asset root."""
         root = try_resolve_arb_waveform_root(self._state.session_env)
         if root is None:
             return []
-        return ArbWaveformDatabase(root).list()
+        return ArbWaveformDatabase.list_keys_at(root)
 
     def list_infos(self) -> list[ArbWaveformInfo]:
         root = try_resolve_arb_waveform_root(self._state.session_env)

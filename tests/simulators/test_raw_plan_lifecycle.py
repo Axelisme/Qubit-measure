@@ -72,9 +72,10 @@ def raw_environment(request, monkeypatch):
         (source,) = sources
         yield env, source, builder.build()
     finally:
-        if env.close_backend is not None:
-            env.close_backend()
-        env.devices.close_all_devices()
+        try:
+            env.close()
+        finally:
+            env.devices.close_all_devices()
 
 
 class IncidentWork:

@@ -65,10 +65,11 @@ from zcu_tools.gui.session.ui.file_banner import FileBanner
 from zcu_tools.gui.session.ui.new_entry_dialog import NewEntryDialog
 from zcu_tools.gui.session.ui.tree_filter import TreeFilter
 from zcu_tools.gui.widgets import set_foreground, success_colour
-from zcu_tools.gui.widgets.form import FormEditor
+from zcu_tools.gui.widgets.form import FormEditor, FormHostCommands
+from zcu_tools.gui.widgets.module_metadata import ModuleMetadataBlock
 
 if TYPE_CHECKING:
-    from zcu_tools.cfg_model import TemplateDef
+    from zcu_tools.cfg_model import ModuleMetadata, TemplateDef
     from zcu_tools.gui.event_bus import BaseEventBus
     from zcu_tools.gui.form import FormModel
     from zcu_tools.gui.session.arb_waveform import ArbWaveformKeys
@@ -124,6 +125,8 @@ class InspectDialog(QDialog):
       - inspect.entry.name: the selected entry's Name QLineEdit.
         inspect.entry.error: the QLabel for rejected writes.
         inspect.entry.scroll: the QScrollArea holding its FormEditor.
+      - Metadata and Edit…: a module-only summary and a popup that replaces
+        the selected module's metadata without submitting other field edits.
 
     Selecting an entry captures its expression environment. Enter, ordinary
     focus loss, dropdown changes and checkbox toggles replace Name and the valid
@@ -340,6 +343,9 @@ class InspectDialog(QDialog):
         self._scroll.setObjectName("inspect.entry.scroll")
         self._scroll.setWidgetResizable(True)
         right_layout.addWidget(self._scroll, stretch=1)
+        self._metadata = ModuleMetadataBlock(right, self._commit_metadata)
+        self._scope.add_cleanup(self._close_metadata)
+        right_layout.addWidget(self._metadata)
         self._scope.connect(self._name_edit.editingFinished, self._commit_entry)
         self._entry_error = QLabel()
         self._entry_error.setObjectName("inspect.entry.error")
@@ -365,6 +371,7 @@ class InspectDialog(QDialog):
         self._library_sync.set_read_only(read_only=read_only)
         self._component_tree.set_read_only(read_only=read_only)
         self._aliases.set_read_only(read_only=read_only)
+        self._metadata.set_read_only(read_only=read_only)
         self._new_btn.setEnabled(not read_only)
         if self._editor is not None:
             self._editor.set_editing_enabled(enabled=not read_only)
@@ -536,9 +543,11 @@ class InspectDialog(QDialog):
         editor = FormEditor(
             entry.state,
             entry.env,
-            write=self._entry_scope.callback(write),
-            select=self._entry_scope.callback(select),
-            run_command=self._entry_scope.callback(run_command),
+            commands=FormHostCommands(
+                write=self._entry_scope.callback(write),
+                select=self._entry_scope.callback(select),
+                run_command=self._entry_scope.callback(run_command),
+            ),
         )
         editor.set_idle_commit(enabled=False)
         editor.set_editing_enabled(enabled=not self._read_only)
@@ -551,8 +560,14 @@ class InspectDialog(QDialog):
         self._name_edit.blockSignals(True)
         self._name_edit.setText(name)
         self._name_edit.blockSignals(False)
+        if isinstance(entry, ModuleEntryForm):
+            self._metadata.show_entry(name, entry.metadata())
+
+    def _close_metadata(self) -> None:
+        self._metadata.close()
 
     def _close_entry(self) -> None:
+        self._metadata.clear_entry()
         self._entry_scope.close()
         self._entry_scope = LifetimeScope(self)
         if self._editor is not None:
@@ -565,6 +580,9 @@ class InspectDialog(QDialog):
         self._name_edit.blockSignals(False)
 
     def _has_library_draft(self) -> bool:
+        return self._metadata.is_editing() or self._has_entry_draft()
+
+    def _has_entry_draft(self) -> bool:
         entry, editor, key = self._entry, self._editor, self._selected
         if entry is None or editor is None or key is None:
             return False
@@ -591,7 +609,7 @@ class InspectDialog(QDialog):
             or entry is None
             or editor is None
             or key is None
-            or not self._has_library_draft()
+            or not self._has_entry_draft()
         ):
             return
         if editor.errors() is not None:
@@ -601,31 +619,66 @@ class InspectDialog(QDialog):
             self._entry_error.setText("Entry name must not be empty.")
             return
         scope = self._entry_scope
-        self._applying = True
         try:
-            self._library_sync.check(self._library_revision)
-            self._ctrl.apply_library_change(
-                entry.parameters, entry.replace(key[1], new_name)
-            )
+            self._replace_entry(entry, key[1], new_name)
         except LIBRARY_WRITE_ERRORS as exc:
             logger.info("Library entry write failed: %s", exc)
             if not scope.closed:
                 self._entry_error.setText(str(exc))
             return
-        finally:
-            self._applying = False
         if scope.closed:
             return
-        # Keep the mounted editor, focus and captured expression environment.
-        # Reset only the accepted base; no undo history is retained.
+        # Keep the mounted form, focus and expression environment.
         entry.state.reset(entry.state.input)
-        self._selected = (key[0], new_name)
         self._name_edit.setText(new_name)
+        self._entry_error.clear()
+        self._entry_written((key[0], new_name))
+        if isinstance(entry, ModuleEntryForm):
+            self._metadata.show_entry(new_name, entry.metadata())
+
+    def _commit_metadata(self, metadata: ModuleMetadata) -> str | None:
+        entry, key = self._entry, self._selected
+        if (
+            self._read_only
+            or self._applying
+            or not isinstance(entry, ModuleEntryForm)
+            or key is None
+        ):
+            return "The module is not available for editing."
+        scope = self._entry_scope
+        # Submit against the same capture and accepted fields, not against
+        # any incomplete or rejected Name/Form input behind the popup.
+        candidate = entry.detached_copy()
+        candidate.state.reset(entry.state.base)
+        try:
+            candidate.replace_metadata(metadata)
+            self._replace_entry(candidate, key[1], key[1])
+        except LIBRARY_WRITE_ERRORS as exc:
+            logger.info("Library metadata write failed: %s", exc)
+            return str(exc)
+        if not scope.closed:
+            entry.replace_metadata(metadata)
+            self._entry_written(key)
+        return None
+
+    def _replace_entry(
+        self, entry: ModuleEntryForm | WaveformEntryForm, source: str, name: str
+    ) -> None:
+        self._applying = True
+        try:
+            self._library_sync.check(self._library_revision)
+            self._ctrl.apply_library_change(
+                entry.parameters, entry.replace(source, name)
+            )
+        finally:
+            self._applying = False
+
+    def _entry_written(self, key: _EntryKey) -> None:
+        self._selected = key
         self._library_revision = self._library_sync.capture()
         self._library = self._ctrl.read_context(point=self._destination.point()).library
-        self._rebuild_tree(self._library, self._selected)
-        self._entry_error.clear()
-        self._library_sync.refresh(has_draft=self._has_library_draft())
+        self._rebuild_tree(self._library, key)
+        self._library_sync.refresh(has_draft=self._has_entry_draft())
 
     # ------------------------------------------------------------------
     # Delete, New and ARB

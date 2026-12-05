@@ -9,7 +9,8 @@ from numpy.typing import NDArray
 from scipy.optimize import least_squares
 from scipy.signal import find_peaks, savgol_filter
 
-from .base import is_uniform_frequency_grid, validate_complex_fit_inputs
+from ._delay import is_uniform_frequency_grid, max_grid_offset_error
+from .base import validate_complex_fit_inputs
 
 _DELAY_LOCAL_TURNS = 1.05
 _MAX_LOG_AMPLITUDE_SLOPE = 5.0
@@ -196,8 +197,9 @@ def _delay_starts(
 
 
 def _has_gapped_grid_alias(sweep: _Sweep, radius_cap: float) -> bool:
-    # An equivalent delay must turn an integer number of times across the
-    # shortest gap. Check its bounded multiples, not another optimizer grid.
+    # This only suppresses delay writeback within the legacy search range.
+    # Retain its RF tolerance and bounded search over rounded gapped grids;
+    # unlike Two poles it neither chooses a canonical delay nor rotates gains.
     offsets = sweep.freqs - sweep.freqs[0]
     shortest_gap = float(np.min(np.diff(sweep.freqs)))
     max_shift = min(radius_cap, _MAX_DELAY_SEARCH_TURNS / sweep.span)
@@ -207,8 +209,9 @@ def _has_gapped_grid_alias(sweep: _Sweep, radius_cap: float) -> bool:
         # The full span estimates the lattice step without amplifying roundoff
         # in the shortest gap. Verify the reconstructed frequencies themselves.
         step = sweep.span / ticks[-1]
-        if 1 / step <= max_shift and np.all(
-            np.abs(offsets - ticks * step) <= tolerance
+        if (
+            1 / step <= max_shift
+            and max_grid_offset_error(offsets, ticks * step) <= tolerance
         ):
             return True
     return False

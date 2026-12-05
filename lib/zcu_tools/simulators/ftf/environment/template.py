@@ -6,17 +6,6 @@ import numpy as np
 from numpy.typing import NDArray
 from qick import QickConfig
 
-from zcu_tools.experiment.readout_plan import (
-    ProjectiveRead,
-    ReadoutDrive,
-    ReadoutMapping,
-    ReadoutPartition,
-    classify_readout,
-    drive_track,
-    logical_event_contents,
-    map_readout_events,
-    readout_contents,
-)
 from zcu_tools.program.v2.mocksoc import pfb_channel
 from zcu_tools.simulate.adc import (
     ReadoutBatch,
@@ -59,6 +48,17 @@ from zcu_tools.simulators.ftf.physics import (
     schedule,
 )
 from zcu_tools.simulators.ftf.physics.model import prefix_model_source
+from zcu_tools.simulators.readout_plan import (
+    ProjectiveRead,
+    ReadoutDrive,
+    ReadoutMapping,
+    ReadoutPartition,
+    classify_readout,
+    drive_track,
+    logical_event_contents,
+    map_readout_events,
+    readout_contents,
+)
 
 BACKEND_VERSION = "ftf-segment-v13"
 

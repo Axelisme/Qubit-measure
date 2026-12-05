@@ -693,7 +693,7 @@ def test_template_binding_error_names_adapter_and_field_path(fault: str) -> None
 
 
 @pytest.mark.parametrize("nested", [False, True], ids=["root", "nested"])
-def test_unsupported_template_seed_names_template_and_seed_path(nested: bool) -> None:
+def test_metadata_template_seed_reports_template_and_seed_path(nested: bool) -> None:
     pulse = {
         "ch": 1,
         "nqz": 1,
@@ -703,18 +703,20 @@ def test_unsupported_template_seed_names_template_and_seed_path(nested: bool) ->
         "waveform.length": 0.2,
     }
     if nested:
-        seeds = {**pulse, "desc": "note"}
+        seeds = {**pulse, "metadata.label": "note"}
         definition = TemplateDef(
             BathResetSpec,
             "Noisy reset",
             {f"cavity_tone_cfg.{path}": value for path, value in seeds.items()},
         )
         form = Form(ResetCore, {"reset": Template("noisy")})
-        path = "cavity_tone_cfg.desc"
+        path = "cavity_tone_cfg.metadata"
     else:
-        definition = TemplateDef(PulseSpec, "Noisy pulse", {**pulse, "desc": "note"})
+        definition = TemplateDef(
+            PulseSpec, "Noisy pulse", {**pulse, "metadata.label": "note"}
+        )
         form = Form(Core, {"probe": Template("noisy")})
-        path = "desc"
+        path = "metadata"
 
     with pytest.raises(ValueError, match="noisy") as caught:
         form.bind_templates({"noisy": definition}, adapter="synthetic")

@@ -345,7 +345,7 @@ def test_nested_and_root_model_errors_are_visible_in_public_labels(
     errors = editor.errors()
     assert isinstance(errors, FormErrors)
     assert () in errors.messages
-    assert label(editor, "form.error").text()
+    assert label(editor, "form.error.summary").text()
 
 
 def test_whole_sequence_and_mapping_text_support_replacement_and_clear(

@@ -27,8 +27,13 @@ def label_text(parent) -> str:
 
 
 @pytest.fixture
+def scalar_unit() -> str:
+    return "MHz"
+
+
+@pytest.fixture
 def value_editor(
-    qapp, monkeypatch, request
+    qapp, monkeypatch, request, scalar_unit: str
 ) -> Iterator[
     tuple[
         WritebackWidget,
@@ -51,7 +56,7 @@ def value_editor(
             actual_path="Q1.freq",
             current=6011.9,
             proposed=item.proposed_value,
-            unit="MHz",
+            unit=scalar_unit,
         )
     }
     modal_messages = []
@@ -107,19 +112,22 @@ def test_value_context_and_live_validation(value_editor, qapp):
     assert messages == []
 
 
-def test_value_matching_unit_save_and_cancel(value_editor):
+@pytest.mark.parametrize(("scalar_unit", "number"), [("MHz", 6013.25), ("us", 0.375)])
+def test_value_matching_unit_save_and_cancel(
+    value_editor, scalar_unit: str, number: float
+):
     _, dialog, item, ctrl, messages = value_editor
     value = next(e for e in dialog.findChildren(QLineEdit) if e.text() == "6012.345678")
-    value.setText("6013.25 MHz")
+    value.setText(f"{number} {scalar_unit}")
     button(dialog, "Save").click()
     assert not dialog.isVisible()
-    assert item.proposed_value == 6013.25
+    assert item.proposed_value == number
     ctrl.writeback_control.set_writeback_item_for_pane.assert_called_once_with(
         "tab-1",
         "analysis",
         "param-1",
         target_name="$resonator.freq",
-        proposed_value=6013.25,
+        proposed_value=number,
     )
     assert messages == []
 
@@ -214,6 +222,20 @@ def test_module_leaf_changes_include_additions_removals_and_nested_fields():
         "added": ("—", "3"),
     }
     assert edit_dialogs.module_changes({"freq": 1}, {"freq": 1}) == []
+
+
+def test_module_preview_distinguishes_literal_dotted_keys_and_json_booleans():
+    from zcu_tools.gui.app.measure.writeback import edit_dialogs
+
+    changes = edit_dialogs.module_changes(
+        {"metadata": {"fit.ci": [0.8], "fit": {"ci": [0.9]}, "valid": True}},
+        {"metadata": {"fit": {"ci": [0.95]}, "valid": 1}},
+    )
+    assert {c.path: (c.current, c.proposed) for c in changes} == {
+        'metadata["fit.ci"].0': ("0.8", "—"),
+        "metadata.fit.ci.0": ("0.9", "0.95"),
+        "metadata.valid": ("True", "1"),
+    }
 
 
 @pytest.fixture

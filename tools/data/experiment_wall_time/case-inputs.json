@@ -3,7 +3,7 @@
   "point": "initial",
   "unpinned": {
     "form": "The live adapter supplies unpinned Form defaults at Open. It can derive fields from the opened point, library and aliases, and leave fields that require operator input blank.",
-    "point": "The tool-owned fixture/result/ftf-demo documents supply unpinned point values and global context. The synthetic R1 GE classifier, the low-shot simulated mux classifiers, the 0-degree Local Z pair and the shared CZ arb are path-timing inputs, not physical calibrations. Simulator and board inputs are the adjacent ftf-settings.yaml and board-profile.yaml."
+    "point": "The tool-owned fixture/result/ftf-demo documents supply unpinned point values and global context. The synthetic R1 GE classifier, the low-shot simulated mux classifiers, the 0-degree Local Z pair and the shared CZ arb are path-timing inputs, not physical calibrations. The J1 JPA component, its jpa_bias and jpa_pump device names and the jpa alias exist only so tools/entry_snapshot.py can open the JPA Forms; FTF has no JPA model and no scene measures JPA. Simulator and board inputs are the adjacent ftf-settings.yaml and board-profile.yaml."
   },
   "scenes": [
     {
@@ -765,54 +765,48 @@
           "basis": "Finite scratch optimizer local-Z spread."
         },
         {
-          "path": ["drive", "qubit1"],
+          "path": ["gate"],
           "value": {
             "kind": "inline",
             "module": {
-              "type": "pulse",
-              "waveform": {
-                "kind": "inline",
-                "module": {
-                  "style": "arb",
-                  "data": "cz_survey"
-                }
+              "type": "gate/cz",
+              "qubit1": "Q1",
+              "qubit2": "Q2",
+              "correction_qubit1_deg": 0.0,
+              "correction_qubit2_deg": 0.0,
+              "pulse_qubit1": {
+                "type": "pulse",
+                "waveform": {
+                  "kind": "inline",
+                  "module": {"style": "arb", "data": "cz_survey"}
+                },
+                "ch": 2,
+                "freq": 5799.976979080261,
+                "gain": 0.024144059109456696,
+                "nqz": 2,
+                "phase": 0,
+                "pre_delay": 0,
+                "post_delay": 0,
+                "mixer_freq": null
               },
-              "ch": 2,
-              "freq": 5799.976979080261,
-              "gain": 0.024144059109456696,
-              "nqz": 2,
-              "phase": 0,
-              "pre_delay": 0,
-              "post_delay": 0,
-              "mixer_freq": null
+              "pulse_qubit2": {
+                "type": "pulse",
+                "waveform": {
+                  "kind": "inline",
+                  "module": {"style": "arb", "data": "cz_survey"}
+                },
+                "ch": 3,
+                "freq": 5799.976979080261,
+                "gain": 0.024144059109456696,
+                "nqz": 2,
+                "phase": -0.21495102875174946,
+                "pre_delay": 0,
+                "post_delay": 0,
+                "mixer_freq": null
+              }
             }
           },
-          "basis": "Match the survey's starting CZ line and use the shared 129-sample, 0.78 µs sin² arb in the fixture. Path timing only, not a calibrated pulse."
-        },
-        {
-          "path": ["drive", "qubit2"],
-          "value": {
-            "kind": "inline",
-            "module": {
-              "type": "pulse",
-              "waveform": {
-                "kind": "inline",
-                "module": {
-                  "style": "arb",
-                  "data": "cz_survey"
-                }
-              },
-              "ch": 3,
-              "freq": 5799.976979080261,
-              "gain": 0.024144059109456696,
-              "nqz": 2,
-              "phase": -0.21495102875174946,
-              "pre_delay": 0,
-              "post_delay": 0,
-              "mixer_freq": null
-            }
-          },
-          "basis": "Match the survey's starting CZ line and use the shared 129-sample, 0.78 µs sin² arb in the fixture. Path timing only, not a calibrated pulse."
+          "basis": "Match both of the survey's starting CZ lines and use the shared 129-sample, 0.78 µs sin² arb in the fixture. The synthetic Local Z corrections and pulses are for path timing only, not calibration."
         }
       ]
     },

@@ -4,13 +4,13 @@ from dataclasses import replace
 
 import pytest
 from qick.asm_v2 import QickSweep1D, Waveform
-from zcu_tools.experiment.simulation import white_noise
 from zcu_tools.program.v2 import TimelineBuilder
 from zcu_tools.program.v2.ir import CompiledRecord, CompiledStream
 from zcu_tools.program.v2.ir.io_instructions import DportWriteInst
 from zcu_tools.program.v2.ir.operands import ImmValue, Register
 from zcu_tools.program.v2.modules import PulseReadout, PulseReadoutCfg
 from zcu_tools.program.v2.modules.waveform import ConstWaveformCfg
+from zcu_tools.simulators.environment import white_noise
 
 from tests.program._profiles import RO_MHZ, TPROC_MHZ, load_soccfg
 from tests.program.v2.simulation._compiled_support import program, request

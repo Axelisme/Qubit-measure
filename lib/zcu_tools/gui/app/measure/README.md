@@ -1,6 +1,6 @@
 # `zcu_tools.gui.app.measure`
 
-**Last updated:** 2026-12-02，FAST-DRAG designer
+**Last updated:** 2026-12-05，持久 Library 範本查詢與 render
 
 **讀者：** framework-dev。量測 GUI 的組裝、分頁、tab admission 與 Run／Load／Save 分工。
 
@@ -181,7 +181,7 @@ Framework 不 import lab 來選腳本。視窗顯示後，`after_show` 在 Qt lo
 `build_app_services()` constructs the app-local services and injects their driven
 ports. UI and remote code submit tab, run/analyze, save, writeback and session
 commands through the exposed control facets. `Controller` owns app composition,
-lifecycle, experiment reload, template creation and library-edit orchestration.
+lifecycle, experiment reload, and library template discovery and rendering.
 It does not duplicate the existing facet commands.
 
 `AppServices.session` and read-only `Controller.session_services` expose that
@@ -217,8 +217,9 @@ result entries and working points; SoC connects the board and displays soccfg
 through `Controller.soc_control`. The named `soc` window supports remote screenshots.
 Session dialogs remain available for inspection during Run or remote control.
 Run disables Entry and SoC submissions. Inspect, Devices and ARB retain their
-existing Run policy. Remote control makes all five shared dialogs read-only;
-Local restores editing subject to each dialog's Run and validation gates.
+existing Run policy. Remote control makes the shared dialogs read-only,
+including [Predictor](ui/README.md). Local restores editing subject to each
+dialog's Run and validation gates.
 
 `Controller.session_services.soc_connection.install_soc` / `uninstall_soc` publish
 a caller-built board on the owner thread. `register_device` adopts a built driver through DeviceService.
@@ -477,10 +478,10 @@ Run facet 只呼叫 `capture_run_inputs`，由 capture 呼叫一次 admit，inva
 這個唯讀查詢不接受或發布 cfg、不捕捉來源，可在 notification 中呼叫。
 Resource revocation 與 author lower-hook 例外仍傳出，不偽裝成放行。
 
-UI 的 domain 拒絕停用按鈕並顯示 decision.message，Run 的欄位錯誤 tooltip 除外。
-Run 區的 `run.cfg_error` 顯示 `Config invalid: N fields`，單數用 `Config invalid: 1 field`。N 計算 resource model／lowering 與 editor-local 錯誤的 canonical FormPath 聯集，包含尚未提交的 parse errors，不按訊息去重，也不從 `run_invalid_reason()` 的後綴推算。
-Run tooltip 只提示修正標紅欄位，不複製首項錯誤。每次 editor `errors_changed` 都更新計數；全部修正後清空提示並恢復既有 admission。
-共用 FormEditor 保留 inline 紅字，底部摘要只呈現折疊、hidden 欄位或 model／group 等沒有可見欄位承接的錯誤。MainWindow 的 Ready、Saved 等狀態列訊息不變。呈現裁決見 ADR-0065。
+UI 的 domain 拒絕停用按鈕並顯示 decision.message，Run 的表單錯誤 tooltip 則指向表單。
+`TabFormResource.result()` 先驗 Form，再轉 cfg。Measure 的 FormEditor 將未接受的無效文字加到這份結論。能確認是同一欄位時以眼前文字為準，無法對應的 native 理由則保留在表單摘要。
+Run 區的 `run.cfg_error` 讀 editor 的診斷數，顯示 `Config invalid: N fields`，單數用 `Config invalid: 1 field`。每次 editor `errors_changed` 都更新計數；全部修正後清空提示並恢復既有 admission。
+還原原值的拒絕只更新底部狀態列，不是表單錯誤。欄位和摘要的分工見 [Measure Qt views](ui/README.md#measure-qt-views) 和 ADR-0065。
 Run admission 放行後，UI 仍依序以 editor-local 錯誤、startup、其他 tab Run 阻擋 Run。
 Admission 不取得 lease，hardware exclusion 仍由 operation gate 在啟動時裁決，放行不保證啟動成功。
 Remote 也讀取 decision；只有 `unknown_tab` 投影成既有 `INVALID_PARAMS` 與空 reason，其餘拒絕保留 decision 的 reason/message。

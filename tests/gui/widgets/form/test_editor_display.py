@@ -26,7 +26,6 @@ from zcu_tools.gui.form_adapter import LinRange
 from zcu_tools.gui.widgets.form import FormEditor
 
 from tests.gui._user_input import mouse_click
-from tests.gui.widgets.form._field_errors import field_error
 from tests.gui.widgets.form._sections import expand_sections
 from tests.gui.widgets.form._text_input import commit_text
 
@@ -217,9 +216,9 @@ def test_hidden_field_is_not_drawn_but_kept_and_validated(build: Build) -> None:
     errors = view.errors()
     assert errors is not None
     assert set(errors.messages) == {("gain",)}
-    root = child(view, QLabel, "form.error")
-    assert not root.isHidden()
-    assert errors.messages["gain",] in root.text()
+    summary = child(view, QLabel, "form.error.summary")
+    assert not summary.isHidden()
+    assert errors.messages["gain",] in summary.text()
 
 
 def test_one_value_tag_outside_a_union_is_not_drawn(build: Build) -> None:
@@ -380,9 +379,11 @@ def test_an_option_holding_one_ordinary_model_draws_that_models_rows(
         "payload": {"level": 1.0, "shape": "ramp", "width": 2.0},
     }
 
-    # An error of the undrawn model shows at the nearest drawn row.
+    # The undrawn model owns the constraint, not one of its scalar children.
     state.write({("choice", "payload", "level"): 5.0}, FormEnv())
-    assert "Width must cover level" in field_error(view, "choice")
+    summary = child(view, QLabel, "form.error.summary")
+    assert "choice.payload" in summary.text()
+    assert "Width must cover level" in summary.text()
 
 
 def test_an_option_whose_lone_field_is_nullable_or_selectable_keeps_its_row(

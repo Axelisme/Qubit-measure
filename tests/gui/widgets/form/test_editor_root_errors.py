@@ -1,4 +1,4 @@
-"""Form-wide errors fit their text and leave spare height below the controls."""
+"""The summary fits unrepresented errors without moving fields on resize."""
 
 from collections.abc import Iterator
 from pathlib import Path
@@ -66,15 +66,15 @@ def test_root_errors_fit_text_without_pushing_controls_down_on_taller_windows(
     ):
         driver.resize_window(width, height)
         driver.screenshot(tmp_path / f"{step}.png")
-        error = driver.observe(object_name="form.error")
+        error = driver.observe(object_name="form.error.summary")
         fold = driver.observe(object_name="form.fold.group.Sensors")
         assert error.visible and error.fully_visible and error.caption_fits
-        assert error.text.count(message) == 2
+        assert "calibration_a" in error.text and error.text.count(message) == 1
         assert error.bounds is not None and fold.bounds is not None
         snapshots.append((error.bounds, fold.bounds))
 
     (initial, initial_fold), (taller, taller_fold), (narrower, _) = snapshots
     assert taller[3] == initial[3], snapshots
-    assert taller_fold[1] - taller[1] == initial_fold[1] - initial[1], snapshots
+    assert taller_fold[1] == initial_fold[1], snapshots
     if message != "Calibration must be positive.":
         assert narrower[3] > taller[3], snapshots

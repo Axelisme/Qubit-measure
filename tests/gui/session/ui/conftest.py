@@ -7,6 +7,22 @@ from zcu_tools.gui.session.types import SessionEnv
 from zcu_tools.gui.session.ui.arb_waveform_dialog import ArbWaveformDialog
 from zcu_tools.resources.waveform_assets import ArbWaveformDatabase
 
+from ._waveform_timer import PreviewClock
+
+
+@pytest.fixture
+def preview_clock(monkeypatch: pytest.MonkeyPatch):
+    clock = PreviewClock()
+    # The UI cannot deliver debounce at a chosen instant. Replace only the
+    # formula timer so tests can do that; canvas redraw and paint use real Qt.
+    monkeypatch.setattr(
+        "zcu_tools.gui.session.ui.arb_waveform_dialog.QTimer", clock.timer
+    )
+    try:
+        yield clock
+    finally:
+        clock.close()
+
 
 @pytest.fixture
 def entry_waveform_dialog(qapp, tmp_path: Path):

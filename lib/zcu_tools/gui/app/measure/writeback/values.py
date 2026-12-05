@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 from zcu_tools.gui.session.context_control import ContextControlPort
 from zcu_tools.gui.session.context_types import DocumentSetRef
 from zcu_tools.gui.session.types import DocumentSetCapture
+from zcu_tools.resources.context.library import MODULE_PARTITIONS
 from zcu_tools.resources.entry import document_value
 from zcu_tools.resources.entry import writeback as concrete
 
@@ -45,7 +46,7 @@ def destination_path(item: WritebackItem, parameters: DocumentSetCapture) -> str
     parts = item.target_name.split(".")
     if (
         len(parts) == 3
-        and parts[1] in ("pulses", "readout", "reset")
+        and parts[1] in MODULE_PARTITIONS
         and not parts[0].startswith("$")
     ):
         return item.target_name

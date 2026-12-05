@@ -2,8 +2,7 @@
 
 import importlib.util
 import sys
-from collections.abc import Callable, Generator
-from contextlib import contextmanager
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
@@ -40,11 +39,10 @@ class SimulationEnvironment:
     startup FakeDevices define the modeled addresses for create_device. Their
     identities live only in FakeDevice's process-wide class container; this
     environment retains only address metadata, not a second instance registry.
-    close_backend optionally releases backend-owned numeric state. The host calls
-    it once after all acquisition work has drained. None leaves backend release
-    to garbage collection. Callback errors propagate to the host; the callback
-    never owns drivers. Hosts must still perform their separate device cleanup,
-    including when backend cleanup fails.
+    soc is the bound offline SoC, and soccfg is its matching board configuration.
+    The optional _release_backend callback frees backend resources, not drivers.
+    Hosts call close() after all acquisitions have finished and must still perform
+    separate device cleanup, including when backend cleanup fails.
     """
 
     soc: SimulationSoc
@@ -52,7 +50,7 @@ class SimulationEnvironment:
     devices: DeviceManager
     description: str
     warmup: EnvironmentWarmup | None = None
-    close_backend: Callable[[], None] | None = None
+    _release_backend: Callable[[], None] | None = field(default=None, repr=False)
     _fake_addresses: frozenset[str] = field(init=False, repr=False)
 
     def create_device(self, type_name: str, address: str) -> FakeDevice:
@@ -83,6 +81,18 @@ class SimulationEnvironment:
         """
         return None if self.warmup is None else self.warmup.wait_ready(timeout)
 
+    def close(self) -> None:
+        """Wait for preparation and release backend resources, if present.
+
+        Call after acquisition has finished. This does not cancel acquisition or
+        close devices; the device recipient cleans them up separately. Do not
+        start another acquisition on this environment after close. Backend
+        cleanup errors propagate to the caller.
+        """
+        self.wait_ready()
+        if self._release_backend is not None:
+            self._release_backend()
+
     def __post_init__(self) -> None:
         if self.soc.get_cfg() != self.soccfg.get_cfg():
             raise ValueError("environment soc and soccfg must use matching profiles")
@@ -100,26 +110,6 @@ class SimulationEnvironment:
         )
 
 
-@contextmanager
-def closing_environment(env: SimulationEnvironment) -> Generator[SimulationEnvironment]:
-    """Yield a caller-owned environment and release it on normal or exceptional exit.
-
-    Enter only after the builder returns; drain acquisition before leaving. Exit
-    calls close_backend when present, then devices.close_all_devices, including
-    when backend release raises. Cleanup errors propagate without retry. If both
-    cleanup steps fail, the device error propagates with the backend error as its
-    context. The helper does not make the frozen bundle a context manager.
-    """
-    try:
-        yield env
-    finally:
-        try:
-            if env.close_backend is not None:
-                env.close_backend()
-        finally:
-            env.devices.close_all_devices()
-
-
 def white_noise(
     soccfg: QickConfig,
     *,
@@ -130,7 +120,7 @@ def white_noise(
     """Bind independent Gaussian ADC noise to the caller-provided QICK config.
 
     soccfg supplies channel capabilities and clocks, for example from
-    program.build_soccfg with a caller-owned YAML mapping. std_adc is the
+    program.load_soccfg with a caller-owned board YAML file. std_adc is the
     nonnegative per-sample ADC standard deviation. seed is an integer for
     reproducible acquisition or None for a fresh random root. All are required.
     routes is a tuple of (generator, ADC) integer pairs or "all" to connect

@@ -111,6 +111,9 @@ class _MainWindowTabActions:
     def refresh_interaction(self, tab_id: str) -> None:
         self._window.refresh_tab_interaction(tab_id)
 
+    def show_status_message(self, message: str) -> None:
+        self._window.show_status_message(message)
+
     def run_or_stop(self, tab_id: str) -> None:
         self._window.run_or_stop_tab(tab_id)
 
@@ -1257,15 +1260,6 @@ class MainWindow(QMainWindow):
         Idempotent: a second ``open_dialog(name)`` while the dialog exists
         raises it if visible, or shows a hidden persistent instance.
         """
-        if not self._writable and name not in (
-            DialogName.ENTRY,
-            DialogName.SOC,
-            DialogName.INSPECT,
-            DialogName.DEVICE,
-            DialogName.ARB_WAVEFORM,
-            DialogName.FAST_DRAG_DESIGNER,
-        ):
-            return
         self._dialog_registry.set_running(
             running=self._ctrl.tab_control.get_running_tab_id() is not None
             or any(s.busy for s in self._ctrl.workflow_control().tabs())

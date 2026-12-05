@@ -33,6 +33,7 @@ from zcu_tools.gui.widgets import (
 )
 from zcu_tools.gui.widgets.selectable_text import make_label_selectable
 
+from ._presentation import display_unit
 from .contracts import ArbAssetValues
 from .edit_dialogs import WritebackEditDialogs, is_scalar_value, module_changes
 from .foregrounds import ThemedForegrounds
@@ -438,12 +439,11 @@ class WritebackWidget(QWidget):
         values maps every item session_id to its current preview. Missing keys
         raise KeyError; the view never resolves a target or substitutes active
         context. Rows show the logical target, actual path, current/proposed
-        values and optional stderr in working units, without conversion. A
-        service fact's display-only static unit follows a present current value
-        and follows proposed stderr once. Missing current has no unit label;
-        unit=None adds no whitespace. Empty items clear the view. Items remain
-        the persistent draft objects so checkbox and Edit commands use the same
-        stable identities. Record rows identify the component with a record suffix,
+        values and optional stderr in working units, without conversion. The
+        schema unit labels present values, using µs for us. If proposed has
+        stderr, the unit appears once after stderr. Empty items clear the view.
+        Items remain the persistent draft objects so checkbox and Edit commands
+        use the same stable identities. Record rows identify the component with a record suffix,
         show current as "entry record", and list every proposed JSON field with
         device units after dev_value. Record Copy preserves the complete JSON;
         records have no Edit action.
@@ -769,8 +769,9 @@ class WritebackWidget(QWidget):
         current = (
             _compact_value(values.current) if compact else _full_value(values.current)
         )
-        if values.unit is not None:
-            current += f" {values.unit}"
+        unit = display_unit(values.unit)
+        if unit is not None:
+            current += f" {unit}"
         return current
 
     def _display_proposed(self, item: WritebackItem, *, compact: bool) -> str:
@@ -800,8 +801,9 @@ class WritebackWidget(QWidget):
                 _compact_value(item.stderr) if compact else _full_value(item.stderr)
             )
             proposed += f" ± {stderr}"
-        if values.unit is not None:
-            proposed += f" {values.unit}"
+        unit = display_unit(values.unit)
+        if values.proposed is not None and unit is not None:
+            proposed += f" {unit}"
         return proposed
 
     def _module_tooltip(self, item: ModuleWriteback) -> str:

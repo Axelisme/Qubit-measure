@@ -329,10 +329,14 @@ any kappa leaves trigger and length required and blank. These editable seeds
 are not device-confirmed calibration. Readout slots retain their mixer and
 existing timing rules.
 
-Only terminal readout is supported. The model does not include cavity memory,
-Stark shifts or backaction from an earlier readout pulse. At terminal readout,
-the model uses DC energy levels and dressed cavity shifts. Weak dispersive
-coupling and Markov baths remain assumptions.
+Both pulse and mux routes support mid-sequence projective readout. For the
+trigger and terminal tone requirements, see the
+[environment's routing and acquisition contract](../../../lib/zcu_tools/simulators/six_fluxonium/environment/README.md#routing-and-acquisition).
+Readout uses DC energy levels and dressed cavity shifts. After each projection,
+the qubit evolves from the projected DC state without cavity-field carryover
+or readout-induced Stark shifts. ADC jumps during herald readout affect IQ but
+do not feed back into later evolution.
+Weak dispersive coupling and Markov baths remain assumptions.
 
 Basis truncation and solver tolerances have different roles. A tighter solver
 tolerance does not establish basis convergence. Check convergence again after

@@ -276,18 +276,15 @@ class TabFormResource:
     def diagnostics(self) -> tuple[FieldDiagnostic, ...]:
         """Return all current canonical errors and seed facts across every element.
 
-        Merges preview and lowered cfg errors, without capture, defaults, edits
-        or UI selection. Unknown calibration stays None. Revocation raises the
-        same RESOURCE_GONE precondition as other reads.
+        Uses result() for validation, without capture, defaults, edits or UI
+        selection. Unknown calibration stays None. Revocation raises the same
+        RESOURCE_GONE precondition as other reads.
         """
-        self._require_open()
-        preview = self.preview()
         result = self.result()
-        messages = dict(preview.errors.messages) if preview.errors else {}
-        if isinstance(result, FormErrors):
-            messages.update(result.messages)
         return self._form.diagnostics(
-            self.input, self._sources.env, FormErrors(messages) if messages else None
+            self.input,
+            self._sources.env,
+            result if isinstance(result, FormErrors) else None,
         )
 
     def accept(self) -> AcceptedFormConfig:

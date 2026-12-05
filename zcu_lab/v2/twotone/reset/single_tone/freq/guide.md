@@ -6,7 +6,8 @@ Optional **Reset** → optional **Preparation pulse** → frequency-swept reset 
 
 ## Key settings
 
-- Verify preparation (if used) and readout. **Reset drive RF frequency** starts at `$qubit.ext.reset_f` ± 1.5 × `$qubit.ext.reset_fwhm`. Widen the window if the center is only a rough estimate.
+- Verify preparation (if used) and readout. **Reset drive RF frequency** starts at `$qubit.ext.reset_f` ± 1.5 × `$qubit.ext.reset_fwhm` in MHz when both are available.
+- Without sideband calibration, use resonator frequency minus qubit frequency as a rough center only if both frequencies are known. Choose and confirm a wider window to cover the uncertainty, then enter its absolute RF endpoints in MHz under **Start** and **Stop**. If either frequency is unknown, obtain it before using this estimate. Do not save the estimate as a reset calibration.
 - Check **Tested reset** gain and duration. For cavity ringdown, start its `post_delay` at 5/(2πκ) µs for resonator linewidth κ in MHz. For readout timing, calibrate with herald → nominal Xπ and compare a longer wait.
 - **Relax delay** starts at 5 × T1 (150 µs if absent); enter the wait if T1 is invalid.
 

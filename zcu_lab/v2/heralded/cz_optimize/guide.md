@@ -7,7 +7,7 @@
 ## 設定
 
 1. 核對[位置與完整 mux](../../two_qubit/guide.md#綁定位置與讀出-tones)。兩個位置都要有 GE Post 的 circle classifier 與 radius。選已校準的 Xπ/2、Xπ，各 X pulse 與同位置的 CZ pulse 用同一 generator。
-2. **Two-line CZ drive** 讀 coupler 的兩個 CZ slots。兩線的起點波形形狀和編譯時長須相同。核對 **Local Z correction pair** 的順序。評估 0 播原 pulse pair 和原 local Z。若用 FAST-DRAG 資產，在 **FAST-DRAG start weights** 填原始三個 I 權重與 β，單位 ns。CMA 直接用這些值起步。用 cosine 時留空，起點只用第一個 I 諧波。候選使用等長 arb，搜尋兩個 **I harmonic ratios**、FAST-DRAG β、共同物理 gain 和兩個 local Z。各 spread 欄位與其他起點的處理方式見[普通 CZ optimize](../../two_qubit/cz_optimize/guide.md#run-前)。
+2. **Gate** 引用 `$coupler.module.cz`，缺 slot 或任一 local Z correction 為 null 時，表單顯示 Invalid。要暫改起點，先對 Gate 按 **Convert to inline**。兩線的波形形狀和編譯時長須相同。評估 0 播原 gate 並套用其 local Z。若用 FAST-DRAG 資產，在 **FAST-DRAG start weights** 填原始三個 I 權重與 β（ns）。CMA 直接用這些值起步。用 cosine 時留空，起點只用第一個 I 諧波。候選使用等長 arb，搜尋兩個 **I harmonic ratios**、FAST-DRAG β、共同物理 gain 和兩個 local Z。各 spread 欄位與其他起點的處理方式見[普通 CZ optimize](../../two_qubit/cz_optimize/guide.md#run-前)。
 3. **Interleaved Clifford depth** 選在已知 IRB 衰減的中段。填 3–5 個不同的 **Clifford sequence seeds**。每次評估都用這些 seed 身分和相同序列。**Optimizer random seed** 只控制候選。**Avoid frequencies (MHz)** 只在頻譜標位置，不影響分數。
 
 ## 分數與停止
@@ -28,8 +28,10 @@
 
 ## 審閱提案與獨立驗收
 
-有效的評估 0 和至少一個有分數的非零包絡候選才能產生提案。缺類停止前已完成的候選也能勝選，即使該代沒有交回 CMA。只有最佳分數嚴格高於評估 0 才預選。沒有改善時提出未預選的原 pulse 與 local Z 設定，不新增 arb 資產。若這些原設定引用的資產缺檔或 SHA-256 改變，則不提出原樣寫回。
+有效的評估 0 和至少一個有分數的非零包絡候選才能產生提案。缺類停止前已完成的候選也能勝選，即使該代沒有交回 CMA。只有最佳分數嚴格高於評估 0 才預選。沒有改善時提出未預選的原 gate 與 slot，不新增 arb 資產。若這些原設定引用的資產缺檔或 SHA-256 改變，則不提出原樣寫回。
 
-CMA 候選勝出時，提案包含一筆共用 arb 資產、兩筆 CZ pulses、兩筆 slots 和一筆有序的 local Z 配對。審閱後再決定是否 Apply。用沒有參與搜尋的 seeds 跑雙臂、多深度的 [heralded RB](../rb/guide.md)，檢查四類共用的衰減、CZ gate error 和信賴區間。不要把搜尋最高分當作改善的獨立證據。
+CMA 候選勝出時，提案包含一筆共用 arb 資產與兩行校準：整個 gate 寫到 `$coupler.gates.cz`，`$coupler.module.cz` 指向它。Gate 內兩支 inline pulse 引用新資產，並保存新 gain 與兩個 local Z correction。其他欄位沿用該次 Run 的 gate。審閱後一起 Apply 相依項目。
+
+用沒有參與搜尋的 seeds 跑雙臂、多深度的 [heralded RB](../rb/guide.md)，檢查四類共用的衰減、CZ gate error 和信賴區間。不要把搜尋最高分當作改善的獨立證據。
 
 共用操作見[量測流程](../../operator-workflow.md)。

@@ -122,7 +122,11 @@ def test_historical_library_reconstructs_eight_modules_and_four_waveforms(
     assert len(library.module_keys()) == 8
     assert len(library.waveform_keys()) == 4
     pulse = library.module_spec("C1.pulses.pi_amp")
-    assert pulse == PulseSpec.model_validate(_historical_pulse())
+    expected_pulse = _historical_pulse()
+    expected_pulse.pop("desc")
+    assert pulse == PulseSpec.model_validate(
+        {**expected_pulse, "metadata": {"desc": "Drive description"}}
+    )
     assert library.value("C1.pulses.pi_amp.phase") == 0.0
     assert library.value("C1.pulses.pi_amp.pre_delay") == 0.0
     assert library.value("C1.pulses.pi_amp.post_delay") == 0.0
@@ -130,7 +134,7 @@ def test_historical_library_reconstructs_eight_modules_and_four_waveforms(
         readout = library.entry_value(f"C1.readout.{name}", kind="module")
         assert readout == {
             "type": "readout/pulse",
-            "desc": "Readout description",
+            "metadata": {"desc": "Readout description"},
             "gen_ch": 2,
             "nqz": 2,
             "freq": 456.75,
@@ -153,9 +157,11 @@ def test_historical_library_reconstructs_eight_modules_and_four_waveforms(
     for name, phase in (("reset_bath", -103.0), ("reset_bath_e", 77.0)):
         bath = library.module_spec(f"C1.reset.{name}")
         assert bath.type == "reset/bath"
-        assert library.value(f"C1.reset.{name}.desc") == "Bath description"
+        assert bath.metadata == {"desc": "Bath description"}
         for child in ("cavity_tone_cfg", "qubit_tone_cfg", "pi2_cfg"):
-            assert library.value(f"C1.reset.{name}.{child}.desc") == "Drive description"
+            assert library.value(f"C1.reset.{name}.{child}.metadata") == {
+                "desc": "Drive description"
+            }
             assert library.value(f"C1.reset.{name}.{child}.mixer_freq") == 100.5
         assert library.value(f"C1.reset.{name}.pi2_cfg.phase") == phase
         assert library.get_module(f"C1.reset.{name}").type == "reset/bath"
@@ -209,7 +215,9 @@ def test_module_unknown_content_is_visible_without_duplicate_converted_leaves(
     point = "context" if label else None
     library = entry.library(point).snapshot()
     assert library.module_keys() == ("C1.pulses.pi",)
-    assert library.value("C1.pulses.pi.desc") == "Formal description"
+    assert library.module_spec("C1.pulses.pi").metadata == {
+        "desc": "Formal description"
+    }
     assert library.value("C1.pulses.pi.mixer_freq") == 80.0
     assert library.get_module("C1.pulses.pi").type == "pulse"
     view = entry.parameters() if point is None else entry.parameters(point)

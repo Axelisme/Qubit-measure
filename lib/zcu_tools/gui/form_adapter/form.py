@@ -21,8 +21,10 @@ from zcu_tools.gui.form import (
     FormInput,
     FormModel,
     FormPathError,
+    FormPreview,
     FormState,
     FormWritePath,
+    preview_tree,
 )
 
 from . import _logical
@@ -33,7 +35,7 @@ from ._modules import (
     editable_spec,
 )
 from ._sections import PERSISTENT_SPECS, Section, SpecSection
-from ._seeds import supported_input, template_seed_tree
+from ._seeds import persistent_input, supported_input, template_seed_tree
 from ._seeds import template_input as _template_input
 from ._types import members as _members
 from .diagnostics import (
@@ -81,9 +83,8 @@ class Form[C: ConfigBase]:
     remove static defaults in this form only; failed evaluation requires input
     instead of falling back to core defaults. Range endpoints authored as None
     are also blank required input, never inherited 0/1 defaults.
-    Generated module input omits optional desc; conversion restores its
-    Spec default, and copying a library entry inline discards its description.
-    Templates cannot seed desc (see bind_templates); there is no override.
+    Generated module input omits metadata, including when copying a library
+    entry inline. Templates cannot seed metadata (see bind_templates).
     Readout ro_ch remains required input; Pulse has no persistent ro_ch. FieldMeta label, unit,
     decimals, description, group and readonly become Display metadata.
     Readonly fixes the current subtree, not an ancestor's source selection.
@@ -177,11 +178,10 @@ class Form[C: ConfigBase]:
 
         The host's registration entry calls this explicitly. adapter is the
         registered definition name, included with the consuming field path in ValueError for unknown IDs,
-        incompatible families or malformed seed trees. A template seed for an
-        unsupported module field (optional desc)
-        raises the same ValueError, naming the template id and the dotted seed
-        path; to_cfg fills desc only from its Spec default. Seeds for other
-        fields, including $-prefixed strings, stay literal. No sources are read.
+        incompatible families or malformed seed trees. A seed for module
+        metadata raises ValueError with the template id and dotted seed path.
+        Seeds for editable fields, including $-prefixed strings, stay literal.
+        No sources are read.
         Call before default_input when the tree contains Template nodes.
         Definitions remain immutable and the caller's mapping is never retained.
         """
@@ -679,14 +679,39 @@ class Form[C: ConfigBase]:
             raise ValueError(f"Spec values do not fit generated input: {dropped}")
         return state.input
 
+    def spec_preview_content(
+        self, input: FormInput[FormModel], preview: FormPreview
+    ) -> dict[str, JsonValue]:
+        """Project available preview fields into partial persistent Spec JSON.
+
+        Pass input and its evaluated preview from this Spec form. Missing and
+        directly invalid leaves are omitted; inline tags and child keys are
+        preserved without Form wrappers. No evaluation or source lookup occurs.
+        Non-Spec forms or an input belonging to another form raise TypeError.
+        """
+        if not isinstance(self._section, SpecSection):
+            raise TypeError("spec_preview_content requires a persistent Spec form")
+        self._check_logical_input(input)
+        errors = preview.errors.messages if preview.errors else {}
+        values = {
+            path: value for path, value in preview.values.items() if path not in errors
+        }
+        if not values:
+            return {}
+        content = preview_tree(values)
+        if not isinstance(content, dict):
+            raise TypeError("Spec preview must contain object fields")
+        return persistent_input(input.model, content)
+
     def to_cfg(self, value: FormModel, env: FormEnv) -> C | FormErrors:
         """Convert this form's ordinary result into validated adapter input.
 
         value must be a result of this generated model or its template_input
         subclass; another model raises TypeError. env is the same captured
         source used by result. Core validation
-        failures return FormErrors at their cfg field paths. Conversion does not
-        mutate input or sources. The result type is adapter-owned input, which
+        failures return FormErrors at their cfg field paths. Unmapped paths
+        identify diagnostics that cannot be placed at a generated Form field.
+        Conversion does not mutate input or sources. The result type is adapter-owned input, which
         may differ from the experiment cfg built by adapter.run.
         """
         if not isinstance(value, self.model):
@@ -698,8 +723,16 @@ class Form[C: ConfigBase]:
         try:
             cfg = self.core_cfg.model_validate(raw)
         except ValidationError as exc:
+            messages = {tuple(error["loc"]): error["msg"] for error in exc.errors()}
+            section = self._section
             return FormErrors(
-                {tuple(error["loc"]): error["msg"] for error in exc.errors()}
+                messages,
+                frozenset(
+                    path
+                    for path in messages
+                    if not isinstance(section, Section)
+                    or not section.preserves_field_path(path)
+                ),
             )
         return cfg
 
@@ -714,9 +747,9 @@ def module_form[S: ConfigBase](spec_type: type[S]) -> Form[S]:
     their own choices(env). to_cfg returns spec_type and keeps child library
     keys without reading the library, assets or building native cfg. Generated
     str-or-model children use kind=ref/name or kind=inline/module, including
-    nested waveform kinds; to_cfg reverses those wrappers. Generated
-    input omits optional desc fields, whose Spec
-    defaults return in to_cfg. Use input_from_spec to edit an existing Spec.
+    nested waveform kinds; to_cfg reverses those wrappers. Generated input
+    omits module metadata, so to_cfg uses the empty metadata default.
+    Use input_from_spec to project the editable fields of an existing Spec.
     """
     if spec_type not in PERSISTENT_SPECS:
         raise TypeError(

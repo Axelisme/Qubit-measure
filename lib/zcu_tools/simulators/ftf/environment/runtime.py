@@ -20,7 +20,6 @@ from qick import QickConfig
 
 from zcu_tools.device import DeviceManager
 from zcu_tools.device.fake import FakeDevice, FakeDeviceInfo
-from zcu_tools.experiment.simulation import EnvironmentWarmup, SimulationEnvironment
 from zcu_tools.program.v2.simulation import (
     AcquireOutcome,
     IntegratedRound,
@@ -65,6 +64,7 @@ from zcu_tools.simulate.evolution import (
     batch_populations,
 )
 from zcu_tools.simulators.capture import AcquireCaptureSettings
+from zcu_tools.simulators.environment import SimulationEnvironment
 from zcu_tools.simulators.ftf.config import FTFSettings, load_ftf, parse_ftf
 from zcu_tools.simulators.ftf.environment.acquisition import FTFAcquisitionOptions
 from zcu_tools.simulators.ftf.environment.cavity import (
@@ -100,6 +100,7 @@ from zcu_tools.simulators.ftf.environment.template import (
     plan_template,
 )
 from zcu_tools.simulators.telemetry import RoutingTelemetry
+from zcu_tools.simulators.warmup import EnvironmentWarmup
 
 # Fixed-size digests and state counts outlive the larger byte-bounded preparations.
 _MAX_DIMENSION_RECORDS = 256
@@ -1177,7 +1178,7 @@ def ftf(  # noqa: PLR0913  # tolerated: independent optional inputs have distinc
     An explicit EnvironmentWarmup runs only the caller's items, which must not sample
     or mutate live devices. env.wait_ready() waits before caller timing; acquire
     also waits automatically.
-    After acquisitions drain, call env.close_backend to wait for startup work
+    After acquisitions drain, call env.close() to wait for startup work
     and release numeric resources. The caller closes the device manager separately.
     time_scale overrides numerics.time_scale (default 1.0 = physical time)
     for binding rounds, including snapshot/execution time. None uses
@@ -1256,12 +1257,6 @@ def ftf(  # noqa: PLR0913  # tolerated: independent optional inputs have distinc
             else (warmup if isinstance(warmup, EnvironmentWarmup) else None)
         )
 
-        def close_backend() -> None:
-            # This callback owns only backend cleanup; readiness failures are status values.
-            if preparation is not None:
-                preparation.wait_ready()
-            coordinator.close()
-
         finish_diagnostics = (
             coordinator.telemetry is not None or settings.numerics.debug_capture
         )
@@ -1306,7 +1301,7 @@ def ftf(  # noqa: PLR0913  # tolerated: independent optional inputs have distinc
             devices,
             "FTF: independent shots, terminal shared-line readout, synchronous acquire/decimated",
             preparation,
-            close_backend=close_backend,
+            _release_backend=coordinator.close,
         )
         if preparation is not None:
             preparation.start()

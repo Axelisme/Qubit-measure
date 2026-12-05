@@ -72,6 +72,16 @@ GUI 插件自行定義 typed 成功輸出的欄位。插件決定是否輸出選
 
 實驗跨入 zcu_tools 時使用公開絕對 import，預設置頂。只有具體重型依賴或初始化限制才延遲，不藉此外移模組或建立設定式 discovery。
 
+### 實驗與 Run 不解析模擬來源
+
+**規則。** Experiment 與 Run 包裝層使用一般 SoC、板子設定與裝置介面，不辨認模擬型別，不讀取模擬 binding。新 Run 不寫 `simulation_id`。框架不以模擬身分選擇取數或保存路徑。
+
+**例子。** 同一實驗接收實機 SoC 或模擬 SoC，仍用相同的 Run 入口和結果保存流程。要確認啟動方安裝了哪個模擬環境，查 [ADR-0067 的來源日誌](0067-gui-application.md#soc-連線與模擬來源)，不查 Run。
+
+**邊界。** 不遷移或覆寫既有 Run。不用其他欄位替代 `simulation_id`。模擬判定留在 [Program 與 SoC 的接縫](0072-module-boundaries.md#真實-acquire-與模擬邊界)。
+
+**依據。** 2026-12-04，使用者：「實驗不要再解析模擬資訊，刪掉simulation_id資訊。」見[原生 QICK 模擬邊界的討論](../discussions/2026-12-04-native-qick-simulation-boundary.md)。
+
 ### 身分、定位與顯示
 
 #### 綁定身分留在 adapter
@@ -98,7 +108,7 @@ GUI 插件自行定義 typed 成功輸出的欄位。插件決定是否輸出選
 
 **規則。** 同一位置從 alias、recipe、cfg、表單到預設顯示只用一個名字。衍生欄位沿用該位置名，不為了在兩套名稱間對照而加轉換。
 
-**例子。** Two-qubit 使用 repo 已有的 `qubit1`、`qubit2`。第一個位置的 tone index 叫 `qubit1_tone`，配對的 CZ slot 叫 `cz_qubit1`，預設圖例叫 Qubit1。
+**例子。** Two-qubit 使用 repo 已有的 `qubit1`、`qubit2`。第一個位置的 tone index 叫 `qubit1_tone`，CZ gate 的第一支 pulse 叫 `pulse_qubit1`，預設圖例叫 Qubit1。
 
 **邊界。** GUI point aliases 與 Notebook 內建角色名稱相同，綁定仍獨立。位置名不是實際元件名，顯示時可用 options 換成元件名。變長的 mux 選取沿用既有 index 契約。舊 point 按[操作指南](../../zcu_lab/v2/two_qubit/guide.md#重綁舊-point)一次重綁，不設舊名 alias。
 
@@ -271,11 +281,13 @@ Notebook save 吸收 unique path 的便利層並回傳實際 path，再呼叫 ex
 
 ### Cfg 欄位改名與 schema 版本
 
-為了讓同一角色用同一名稱，可以改既有實驗的持久 cfg 欄位。改名時提升 `cfg_schema_version` 的 major，不遷移舊 cfg，也不提供 alias。只要舊 run 的 tag 與結果資料仍相容，Load 就保留 Result 與 metadata，令 `RunRecord.cfg=None`。需要 cfg 的分析不會改用新預設值繼續跑。
+為了讓同一角色用同一名稱，可以改既有實驗的持久 cfg 欄位。改名或移除實驗自己的 cfg 欄位時提升受影響實驗的 `cfg_schema_version` major，不遷移舊 cfg，也不提供 alias。只要舊 run 的 tag 與結果資料仍相容，Load 就保留 Result 與 metadata，令 `RunRecord.cfg=None`，並回報 `cfg_issue`、發出 `CfgUnavailableWarning`。需要原 cfg 的分析不使用目前表單或新版預設值，請用能讀該 cfg 的舊版。
 
 例如 `two_qubit/local_z` 將掃描欄位 `gate_counts` 改為 `gate_count` 並提升 cfg schema major，Result 欄位與存檔軸維持原樣。若只改 guide、表單標籤或圖上的文字就能達到目的，保留 cfg 欄位與版本。若必須保留舊 run 依原 cfg 重新分析的能力，先不改名；相容方案要另外裁定。
 
 使用者在 2026-11-19 對以單數改名為先例、不提供 alias 的提案回覆「全采用建议」。選項與首批範圍見[實驗命名與顯示討論](../discussions/2026-11-20-experiment-naming-and-display.md)。
+
+新增或移除共用的純顯示 module 欄位時，若 program 與 analysis 都不讀該欄位，就不變更任何實驗的 `cfg_schema_version`。例如 module 的 `desc` 移到 `metadata`，native Load 會忽略未知的 module 欄位，新舊 Run 檔仍可載入 cfg。2026-12-05，使用者確認：「确认。」見 [module metadata 討論紀錄](../discussions/2026-12-05-module-metadata.md)。
 
 #### Cfg 值域擴張升 minor
 
@@ -283,7 +295,7 @@ Notebook save 吸收 unique path 的便利層並回傳實際 path，再呼叫 ex
 
 **例子。** 掃頻 drive 允許兩路來源 carrier 不同後，Chevron 從 5.0 升至 5.1，Conditional phase 從 7.0 升至 7.1，其 heralded 入口從 4.0 升至 4.1。Conditional spectroscopy 從 7.0 升至 7.1，其 heralded 入口從 3.0 升至 3.1。
 
-**邊界。** 這條規則適用於 cfg 結構不變、舊合法值仍合法的值域擴張。欄位改名仍升 major。舊版若能驗過新檔的 cfg，就照常讀取，不因 minor 不同而拒讀。長期從原始 `data.h5` 搭配實驗程式碼及其 Git 歷史找回原值與數組。不要求舊 Analyze 仍能執行，也不為此打包 decoder。
+**邊界。** 這條規則適用於 cfg 結構不變、舊合法值仍合法的值域擴張。實驗自己的 cfg 欄位改名或移除仍升 major。舊版若能驗過新檔的 cfg，就照常讀取，不因 minor 不同而拒讀。長期從原始 `data.h5` 搭配實驗程式碼及其 Git 歷史找回原值與數組。不要求舊 Analyze 仍能執行，也不為此打包 decoder。
 
 **依據。** 2026-11-24，liaison 依使用者的「讓agent解析或是經Load看，前者是當資料格式不兼容時使用」和「其實是可以依賴程式碼的，至少是當前的對應實驗，只要能讀得懂就好」代答。使用者覆核代裁並回覆「接受代采。」升 minor 標記 writer 的值域改變，又不切斷新版讀取舊合法 cfg 的路徑。見[掃頻 drive cfg 的版號討論](../discussions/2026-11-24-swept-drive-cfg-minor.md)。
 
@@ -296,6 +308,16 @@ Notebook save 吸收 unique path 的便利層並回傳實際 path，再呼叫 ex
 **邊界。** 有實機資料的家族沿用本 ADR 的載入相容規則。不確定某家族有沒有實機資料，先問使用者。這項例外不授權刪除舊檔，也不要求其他家族改格式。
 
 **依據。** 2026-11-22，使用者答「我沒有舊資料，可以直接換到新格式」，並補充「像是chain/herald/two_qubit等實驗，我都沒在真實硬體上跑過，只有測試用的模擬器數據，後者不重要，所以這些都不用在意舊格式數據的載入問題」。見[two-qubit native 軸名討論](../discussions/2026-11-22-two-qubit-native-axis-cutover.md)。
+
+### 首發等待屬於 Program
+
+**規則。** Lab 實驗 cfg 不宣告 `initial_delay`，Form 與其他呼叫端不代傳。首發等待不從 `relax_delay` 或其他 cfg 欄位推導。省略 `initial_delay` 時，builder 使用 1.0 µs；實驗確定不需要首發等待時，在取數程式內明填 `initial_delay=0.0`。
+
+**例子。** K-cycle 讀出鏈的 `relax_delay` 仍是每個 cycle 後的熱化等待。第一個 cycle 前等 1.0 µs，不隨 K 改變。這些 core 只解除時序連動，沒有移除持久欄位，所以不升 cfg 版本。
+
+**邊界。** Program／QICK 保留底層參數；外部儀器的 settle 與序列內的等待不受這條規則影響。實際移除持久欄位的入口各升一次 cfg major，包含繼承該欄位的入口。相容結果的舊檔依[上方版本規則](#cfg-欄位改名與-schema-版本)讀取，不丟掉舊 key 後重驗。
+
+**依據。** 2026-12-04，使用者：「initial_delay我的態度是雖然最底層qick支援，但我沒有要讓實驗使用這個欄位的意思，不該出現在cfg裡。」針對需要零等待的實驗，使用者答「1採用建議 2對於不想要inital_delay的實驗自己在內部寫死值，對外不曝露cfg欄位。」並確認解除與 `relax_delay` 的連動。見[首發等待討論](../discussions/2026-12-04-lab-first-shot-wait.md)。
 
 ## 顯式 cfg 與裝置環境
 
@@ -313,7 +335,7 @@ FTF Notebook 範例在組裝時明確傳 `warmup=True`，worker 數保留兩顆 
 
 2026-11-18，使用者說：「这个 ADR 0069不预编译的裁决，我怎么没印象呢？我好像没有。…我预期 GUI 启动时会预编译啊。」對兩案「A：GUI 傳 `warmup=True`，CPU 準備與 GPU 預編譯都在背景做；B：只預編譯 GPU」答「A」。原先「GUI 不預編譯」由 2026-10-20 的 `4302e30d8` 改入，沒有使用者裁決紀錄。使用者希望「使用者体感到的执行模拟速度才不会不一致」。代價是新機器或 Numba／OpenCL 快取失效後，factory 一返回就 acquire，第一次就得等全部準備。Intel Arc、d=24、7 workers 的冷快取量測中，立即 acquire 花 76.9 s，不預編譯花 22.3 s，等準備完成再 acquire 花 3.3 s。量測條件見[討論紀錄](../discussions/2026-11-18-ftf-gpu-dop853-backend.md#留下的問題)。
 
-`zcu_tools.simulators.ftf` 擁有具體 FTF 模型。其 `config` 驗證模型 YAML，`environment` 負責接線、裝置與逐 round snapshot，`physics` 提供 joint model。`simulate` 只收數值並提供通用的 evolution、population conversion 與 ADC。分工見 [[0072]]〈模組定位〉。初值只在 startup 套用，每 round 讀當下 device 值；讀取失敗不降級。正常 metadata 只保留 I/Q 與公開 provenance，不含模型真值。舊 TLS 執行機制不留相容層。依賴由 .importlinter C8、C9、C10、C12 約束；完整物理限制與 readout 起點凍結近似見 [模擬環境契約](draft/simulation-environments.md)。
+`zcu_tools.simulators.ftf` 擁有具體 FTF 模型。其 `config` 驗證模型 YAML，`environment` 負責接線、裝置與逐 round snapshot，`physics` 提供 joint model。`simulate` 只收數值並提供通用的 evolution、population conversion 與 ADC。分工見 [[0072]]〈模組定位〉。初值只在 startup 套用，每 round 讀當下 device 值；讀取失敗不降級。實機與模擬沿用同一 Run 保存流程。Run provenance 記錄軟體、主機與已有的 SoC 設定，不讀模擬 binding，也不保存模擬身分或模型真值。舊 TLS 執行機制不留相容層。依賴由 .importlinter C8、C9、C10、C12 約束；完整物理限制與 readout 起點凍結近似見 [模擬環境契約](draft/simulation-environments.md)。
 
 可信 Python 不是硬體 sandbox。使用者自行隔離主機資源，不新增模擬專用裝置黑名單或自動斷線政策，也不預建 plugin registry 或空 backend。
 

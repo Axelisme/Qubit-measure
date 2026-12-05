@@ -11,7 +11,6 @@ import pytest
 from numpy.typing import NDArray
 from zcu_tools.device import DeviceManager
 from zcu_tools.experiment.scope import Scope
-from zcu_tools.experiment.simulation import SimulationEnvironment
 from zcu_tools.experiment.v2.runtime import Schedule
 from zcu_tools.program import acquisition as program_acquisition
 from zcu_tools.program.v2.modules import Module
@@ -21,6 +20,7 @@ from zcu_tools.program.v2.modules.readout import PulseReadoutCfg
 from zcu_tools.program.v2.modules.waveform import ConstWaveformCfg
 from zcu_tools.program.v2.simulation import AcquireOutcome, IntegratedRound
 from zcu_tools.simulate.boundary import RoundRequest
+from zcu_tools.simulators.environment import SimulationEnvironment
 from zcu_tools.simulators.single_fluxonium.config import parse_single_fluxonium
 from zcu_tools.simulators.single_fluxonium.environment import (
     acquire as acquisition,
@@ -84,9 +84,10 @@ def telemetry_environment(
     try:
         yield env
     finally:
-        if env.close_backend is not None:
-            env.close_backend()
-        env.devices.close_all_devices()
+        try:
+            env.close()
+        finally:
+            env.devices.close_all_devices()
 
 
 @pytest.mark.parametrize("complete", [False, True])

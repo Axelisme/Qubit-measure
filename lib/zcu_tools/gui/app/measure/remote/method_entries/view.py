@@ -5,12 +5,17 @@ from __future__ import annotations
 from zcu_tools.gui.remote.method_spec import MethodSpec
 from zcu_tools.gui.remote.param_spec import JsonType, ParamSpec
 
+from ..dialogs import DialogName
 from ._params import (
     optional_integer,
     optional_string,
     required_string,
 )
 from ._registry import AgentMethodPolicy, RemoteMethodEntry, method_entry
+
+_DIALOG_NAME = ParamSpec(
+    "name", JsonType.STRING, enum=tuple(name.value for name in DialogName)
+)
 
 METHODS: tuple[RemoteMethodEntry, ...] = (
     method_entry(
@@ -63,22 +68,43 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
         ),
         agent=AgentMethodPolicy(exposure="internal"),
     ),
+    # ADR-0068 / ADR-0070: Qt presents named windows; both methods require holder.
+    method_entry(
+        "view.open_dialog",
+        "view:h_open_dialog",
+        MethodSpec(
+            5.0,
+            "Open or focus a named non-modal GUI window. Returns {name} once visible.",
+            (_DIALOG_NAME,),
+        ),
+    ),
+    method_entry(
+        "view.dialog_screenshot",
+        "view:h_dialog_screenshot",
+        MethodSpec(
+            10.0,
+            "Capture an already-visible named GUI window as {name, png_b64, bytes}. "
+            "Does not open or focus the window and does not write a file.",
+            (_DIALOG_NAME,),
+        ),
+        agent=AgentMethodPolicy(exposure="tool", tool_names=("dialog_screenshot",)),
+    ),
     method_entry(
         "tab.get_figure",
         "view:h_tab_get_figure",
         MethodSpec(
             10.0,
-            "Get a tab pane's figure as PNG (subtab-qualified). Run reads the live "
-            "FigureContainer (view-only, not canonical); analysis/post read their "
-            "canonical figures from State. Requires (tab_id, subtab_id) with closed "
-            "values run|analysis|post_analysis. The PNG is rendered at a fixed "
-            "small geometry (token-light), independent of the GUI window size. "
+            "Get a tab pane's figure as PNG (run|analysis|post_analysis). "
+            "With name and an analysis operation_id, render the committed figure "
+            "on the GUI owner thread at reading resolution and return base64 PNG in png_b64. Without name, "
+            "render the current view figure at a small fixed size. "
             "Optional operation_id applies only to analysis panes and rejects replaced results. "
             "Optional run_operation_id binds the run pane to its original Run. "
             "The two operation tokens are mutually exclusive.",
             (
                 required_string("tab_id"),
                 required_string("subtab_id", "Pane: run|analysis|post_analysis"),
+                optional_string("name", "Named analysis figure from the bound result"),
                 optional_integer(
                     "operation_id", "Require this analysis operation's current result"
                 ),
@@ -86,7 +112,8 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
                     "run_operation_id", "Require this Run's result for the run pane"
                 ),
                 optional_string(
-                    "out_path", "Write PNG here instead of returning base64"
+                    "out_path",
+                    "Write the unnamed view figure here instead of returning base64",
                 ),
             ),
             readonly=True,

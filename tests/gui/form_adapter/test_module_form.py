@@ -48,8 +48,6 @@ from zcu_tools.resources.context.library import (
 )
 from zcu_tools.resources.entry.schema import ParameterDocument, ParameterGeneral
 
-UNSUPPORTED_PULSE_FIELDS = ("desc",)
-
 PULSE_LEAVES: dict[FormWritePath, JsonValue] = {
     ("ch",): 2,
     ("nqz",): 1,
@@ -409,7 +407,7 @@ def test_flat_readout_edits_generator_and_adc_without_expanding_waveform_key() -
     assert (cfg.gen_ch, cfg.ro_ch, cfg.freq, cfg.gain) == (2, 4, 525.0, 0.3)
     assert (cfg.ro_length, cfg.trig_offset) == (1.5, 0.2)
     assert cfg.waveform == "Q.waveforms.ramp"
-    assert cfg.desc is None
+    assert cfg.metadata == {}
     assert source == writeback_proposal()
 
 
@@ -439,16 +437,13 @@ def test_spec_form_evaluates_input_and_keeps_child_library_key() -> None:
     assert cfg.waveform == "Q.flat"
 
 
-@pytest.mark.parametrize("name", UNSUPPORTED_PULSE_FIELDS)
-def test_unsupported_pulse_fields_cannot_be_written_and_use_spec_defaults(
-    name: str,
-) -> None:
+def test_module_metadata_cannot_be_written_in_a_generated_spec_form() -> None:
     form = form_adapter.module_form(PulseSpec)
     env = FormEnv()
     state = FormState(form.default_input(env))
 
     with pytest.raises(ValueError, match="Unknown.*field path"):
-        state.write({(name,): 1}, env)
+        state.write({("metadata",): {"note": "new"}}, env)
     batch: dict[FormWritePath, JsonValue] = {
         **PULSE_LEAVES,
         ("waveform",): {"kind": "ref", "name": "Q.flat"},
@@ -456,7 +451,7 @@ def test_unsupported_pulse_fields_cannot_be_written_and_use_spec_defaults(
     state.write(batch, env)
     cfg = result_spec(form, state, env)
 
-    assert getattr(cfg, name) == PulseSpec.model_fields[name].default
+    assert cfg.metadata == {}
 
 
 def library_entry() -> PulseSpec:
@@ -467,16 +462,16 @@ def library_entry() -> PulseSpec:
             "nqz": 1,
             "freq": 100.0,
             "gain": 0.25,
-            "desc": "stored entry",
+            "metadata": {"desc": "stored entry"},
             "waveform": "Q.flat",
         }
     )
 
 
 def writeback_proposal() -> PulseReadoutSpec:
-    """A proposal keeps its waveform key and optional description."""
+    """A proposal keeps its waveform key and metadata."""
     return PulseReadoutSpec(
-        desc="proposal",
+        metadata={"desc": "proposal"},
         gen_ch=0,
         nqz=2,
         freq=6000.0,
@@ -488,18 +483,12 @@ def writeback_proposal() -> PulseReadoutSpec:
 
 
 @pytest.mark.parametrize(
-    ("spec", "unsupported"),
-    [
-        (library_entry(), {("desc",)}),
-        (
-            writeback_proposal(),
-            {("desc",)},
-        ),
-    ],
+    "spec",
+    [library_entry(), writeback_proposal()],
     ids=["library-entry", "writeback-proposal"],
 )
-def test_existing_spec_round_trips_except_unsupported_values(
-    spec: PulseSpec | PulseReadoutSpec, unsupported: set[tuple[str, ...]]
+def test_existing_spec_round_trips_except_metadata(
+    spec: PulseSpec | PulseReadoutSpec,
 ) -> None:
     form = form_adapter.module_form(type(spec))
     env = FormEnv()
@@ -515,7 +504,7 @@ def test_existing_spec_round_trips_except_unsupported_values(
         for path in leaves(original) | leaves(cfg.model_dump(mode="json"))
         if lookup(original, path) != lookup(cfg.model_dump(mode="json"), path)
     }
-    assert changed == unsupported
+    assert changed == {("metadata", "desc")}
 
 
 def leaves(data: Mapping[str, JsonValue]) -> set[tuple[str, ...]]:
@@ -863,7 +852,7 @@ def test_template_input_slot_keeps_bound_key(
     [
         (Template("unknown"), "unknown"),
         (Template("flat"), "flat.*incompatible"),
-        (Template("pulse", set={"desc": "unsupported"}), "pulse.*desc"),
+        (Template("pulse", set={"metadata.desc": "unsupported"}), "pulse.*metadata"),
         (Template("pulse", set={"waveform.bad": 1}), "pulse.*waveform.bad"),
     ],
     ids=["unknown-id", "wrong-family", "hidden-field", "unknown-path"],

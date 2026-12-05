@@ -22,7 +22,6 @@ def test_numeric_import_defers_stage_dependencies_until_selected():
 
                 specialized = (
                     "qick",
-                    "zcu_tools.experiment.simulation",
                     "zcu_tools.experiment.acquisition",
                     "zcu_tools.program",
                 )

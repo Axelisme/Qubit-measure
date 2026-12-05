@@ -91,7 +91,8 @@ def test_hidden_module_inputs_do_not_block_operator_completion(
     driver.click(object_name="form.fold.readout")
     driver.screenshot(tmp_path / "02-collapsed-error.png")
     assert not driver.observe("Submit").enabled
-    assert "Field required" in driver.observe(object_name="form.row.readout").tooltip
+    assert "gen_ch" in driver.observe(object_name="form.row.readout").tooltip
+    assert "Field required" in driver.observe(object_name="form.error.summary").text
 
     driver.click(object_name="form.fold.readout")
     driver.screenshot(tmp_path / "03-required-channel.png")

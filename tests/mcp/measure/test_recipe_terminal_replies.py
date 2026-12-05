@@ -21,6 +21,7 @@ def test_terminal_recipe_reply_keeps_queryable_execution_id(
         if terminal == "cancelled":
             tab = session.open_tab("synthetic")
             await tab.run()
+            await tab.analyze("primary", result=Fit)
             await tab.ask_writeback()
         return Report(count=inputs.count)
 
@@ -67,6 +68,7 @@ def test_global_status_discovers_latest_terminal_recipes_and_retains_older_ids(
         if inputs.count == 0:
             tab = session.open_tab("synthetic")
             await tab.run()
+            await tab.analyze("primary", result=Fit)
             await tab.ask_writeback()
         return Report(count=inputs.count)
 

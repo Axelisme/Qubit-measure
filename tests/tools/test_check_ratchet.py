@@ -71,7 +71,7 @@ def command_receipts(
             stdout.write(base_archive)
             return subprocess.CompletedProcess(command, 0, "", "")
         outputs: dict[tuple[str, ...], str] = {
-            ("git", "rev-parse", "HEAD"): "HEAD\n",
+            ("git", "merge-base", "--", "HEAD", "HEAD"): "HEAD\n",
             ("git", "diff", "--name-only", "HEAD"): receipts.changed,
             ("git", "ls-files", "--others", "--exclude-standard"): receipts.untracked,
             (
@@ -126,6 +126,56 @@ def save_radon_base(root: Path, path: str, source: str) -> None:
     git_command(root, "add", ".")
     git_command(root, "commit", "-m", "Base source")
     git_command(root, "tag", "base")
+
+
+@pytest.mark.parametrize("base_ref", ["base", "review-base"])
+def test_ratchet_counts_candidate_paths_and_preserves_renamed_baseline(
+    radon_repository: Path, base_ref: str
+) -> None:
+    root = radon_repository
+    save_radon_base(root, "lib/old.py", complexity_source("work", 21))
+    (root / "lib/shared.py").write_text("VALUE = 1\n", encoding="utf-8")
+    (root / "lib/draft.py").write_text("VALUE = 1\n", encoding="utf-8")
+    git_command(root, "add", "lib")
+    git_command(root, "commit", "-m", "Add shared sources")
+    git_command(root, "tag", "-f", "base")
+    git_command(root, "branch", "candidate")
+    git_command(root, "switch", "-c", "review-base")
+    (root / "lib/old.py").write_text(complexity_source("work", 1), encoding="utf-8")
+    (root / "lib/shared.py").write_text("VALUE = 2\n", encoding="utf-8")
+    (root / "lib/base_only.py").write_text("VALUE = 3\n", encoding="utf-8")
+    git_command(root, "add", "lib")
+    git_command(root, "commit", "-m", "Advance review base")
+    git_command(root, "switch", "candidate")
+    git_command(root, "mv", "lib/old.py", "lib/candidate.py")
+    git_command(root, "commit", "-m", "Rename candidate source")
+    (root / "lib/draft.py").write_text("VALUE = 2\n", encoding="utf-8")
+    (root / "lib/untracked.py").write_text("VALUE = 3\n", encoding="utf-8")
+
+    report = ratchet.run(root, base_ref, ["radon"])
+
+    assert report["changed_files"] == [
+        "lib/candidate.py",
+        "lib/draft.py",
+        "lib/untracked.py",
+    ]
+    assert report["detectors"]["radon"]["regressions"] == []
+
+
+def test_main_rejects_a_base_without_a_common_ancestor(
+    radon_repository: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    root = radon_repository
+    save_radon_base(root, "lib/source.py", "VALUE = 1\n")
+    unrelated = git_command(root, "commit-tree", "HEAD^{tree}", "-m", "Other root")
+    git_command(root, "branch", "unrelated", unrelated)
+    # The CLI finds its checkout from its script path; it has no --root option.
+    monkeypatch.setattr(ratchet, "__file__", str(root / "tools" / "check_ratchet.py"))
+
+    assert ratchet.main(["--base", "unrelated", "--detector", "radon"]) == 2
+    assert "unrelated has no common ancestor with HEAD" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(

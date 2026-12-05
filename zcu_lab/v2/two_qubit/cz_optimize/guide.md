@@ -7,7 +7,7 @@
 ## Run 前
 
 1. 核對[位置與完整 mux](../guide.md#綁定位置與讀出-tones)，為兩個位置選已校準的 Xπ/2、Xπ 和 circle classifier。各 X pulse 與同位置 CZ pulse 要用同一 generator。若用 mux herald，核對[讀出與保留條件](../guide.md#herald-reset-與獨立-heralded-入口)。
-2. **Two-line CZ drive** 預填 coupler 的 `cz_qubit1`、`cz_qubit2` slot 引用。若要在表單暫換起點，先對兩支 pulse 按 **Convert to inline**，再選相同形狀、時長的 `cosine`、`gauss`、`drag`、`const`、`arb` 或 `flat_top`。Run 比較兩線在各自 generator 上的編譯總長。若編譯器在脈衝末尾加零振幅段，這段也算入總長。兩線可有不同的帶號 gain 和 phase。核對 **Local Z correction pair** 有序對應目前的 Qubit1、Qubit2，並使用 `$coupler.ext.cz_phase` 校準的角度。
+2. **Gate** 引用 `$coupler.module.cz`。缺 slot 或任一 local Z correction 為 null 時，表單顯示 Invalid。要暫換起點，先對 Gate 按 **Convert to inline**。兩線需用相同形狀和時長的 `cosine`、`gauss`、`drag`、`const`、`arb` 或 `flat_top`。Run 比較兩線在各自 generator 上的編譯總長，包含編譯器加在末尾的零振幅段。兩線的帶號 gain 和 phase 可以不同。
 3. **Interleaved Clifford depth** 選在已量的 IRB 衰減中段。**Clifford sequence seeds** 填 3–5 個不同整數。**Optimizer random seed** 控制候選，不改 Clifford 序列。
 4. **Avoid frequencies (MHz)** 可填絕對實驗室頻率，例如量到但不想驅動的躍遷。留空時頻譜不畫頻帶。這個欄位不加入最優化目標。
 
@@ -40,8 +40,10 @@
 
 ## 審閱寫回並驗收
 
-CMA 候選勝出時，提案包含一筆兩線共用的整段 arb 資產、兩筆 CZ pulse、兩筆 slot 和一筆 `$coupler.ext.cz_phase`。Pulse 的 gain 已按最佳 `g` 和新舊表示的輸出換算；載波、phase 和延遲不變。評估 0 勝出時不新增資產，pulse 與 local Z 維持原設定。如果原資產缺檔或內容已變更，Analyze 摘要指出路徑和原因，並且不產生可寫回的項目。CMA 勝出的提案使用新資產，有效 cfg 下不依賴原資產。只有最佳分數高於評估 0 才預選提案。審閱後一起套用相依項目，再核對收據。
+CMA 候選勝出時，提案包含一筆兩線共用的 arb 資產與兩行校準：整個 gate 寫到 `$coupler.gates.cz`，`$coupler.module.cz` 指向它。Gate 內兩支 inline pulse 共用新資產，gain 按最佳 `g` 和新舊包絡的輸出換算，兩個 local Z correction 也隨 gate 更新。載波、phase 和延遲取自該次 Run，不從目前表單或 Library 重讀。
 
-用[普通 paired RB／IRB](../rb/guide.md)驗收。核對 pulse、slot 和 phase pair，換一組未參與搜尋的 seeds，再比較 gate error 與 CI。不要用搜尋期間最高的 P(g,g) 當作改善證據。
+評估 0 勝出時不新增資產，兩行提案保留該次 Run 的原 gate 設定。若原 gate 引用的資產缺檔或內容已變更，Analyze 摘要指出路徑和原因，不提案原樣寫回。只有最佳分數高於評估 0 才預選提案。審閱後一起套用相依項目，再核對收據。
+
+用[普通 paired RB／IRB](../rb/guide.md)驗收。核對新 gate 的 pulse 和 correction，確認 slot 指向它。換一組未參與搜尋的 seeds，再比較 gate error 與 CI。不要用搜尋期間最高的 P(g,g) 當作改善證據。
 
 共用操作見[量測流程](../../operator-workflow.md)。

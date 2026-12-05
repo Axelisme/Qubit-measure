@@ -484,8 +484,9 @@ def chooser_directory(monkeypatch: pytest.MonkeyPatch) -> Generator[Path]:
         yield Path(directory)
 
 
+@pytest.mark.parametrize("pre_modal_turn", [False, True], ids=["direct", "owner-turn"])
 def test_file_chooser_enters_existing_path_through_real_modal_events(
-    surface, chooser_directory: Path, qapp
+    surface, chooser_directory: Path, qapp, pre_modal_turn: bool
 ) -> None:
     native = Path("saved signal.h5")
     native.write_bytes(b"synthetic native file")
@@ -494,6 +495,8 @@ def test_file_chooser_enters_existing_path_through_real_modal_events(
     qapp.processEvents()
 
     def choose() -> None:
+        if pre_modal_turn:
+            qapp.processEvents()
         filename, _ = QFileDialog.getOpenFileName(
             surface,
             "Open native data",
@@ -507,11 +510,11 @@ def test_file_chooser_enters_existing_path_through_real_modal_events(
     driver = _user_input.ComponentDriver(surface)
     hidden_copy = QPushButton("Choose file", surface)
     hidden_copy.hide()
-    driver.choose_file("Choose file", native)
+    driver.choose_file("Choose file", native, chooser_title="Open native data")
     assert driver.dialogs() == ()
     assert driver.status().text == f"Selected {native.resolve()}"
     button.setEnabled(False)
-    driver.choose_file("Choose file", native)
+    driver.choose_file("Choose file", native, chooser_title="Open native data")
     assert driver.status().text == f"Selected {native.resolve()}"
     assert driver.dialogs() == ()
 
@@ -614,7 +617,9 @@ def test_file_chooser_saves_png_before_real_selection_closes_modal(
     driver = _user_input.ComponentDriver(surface)
     owner_shot = driver.screenshot(tmp_path / "owner.png")
     shot = tmp_path / "evidence" / "chooser.png"
-    driver.choose_file("Choose with evidence", native, evidence=shot)
+    driver.choose_file(
+        "Choose with evidence", native, chooser_title="Open native data", evidence=shot
+    )
     assert shot.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
     image = QImage(str(shot))
     assert image.size() == dialog.size() * dialog.devicePixelRatioF()
@@ -681,7 +686,9 @@ def test_file_chooser_rejects_bad_path_before_opener_side_effects(
     driver = _user_input.ComponentDriver(surface)
     errors: list[Exception] = []
     try:
-        driver.choose_file("Safe synthetic opener", path)
+        driver.choose_file(
+            "Safe synthetic opener", path, chooser_title="Open native data"
+        )
     except (LookupError, OSError, RuntimeError, ValueError) as error:
         errors.append(error)
     assert len(errors) == 1 and type(errors[0]) is expected
@@ -711,7 +718,12 @@ def test_file_chooser_valid_path_unavailable_opener_is_noop(
     shot = tmp_path / "must-not-exist.png"
     errors: list[Exception] = []
     try:
-        driver.choose_file("Unavailable chooser", native, evidence=shot)
+        driver.choose_file(
+            "Unavailable chooser",
+            native,
+            chooser_title="Open native data",
+            evidence=shot,
+        )
     except (LookupError, OSError, RuntimeError, ValueError) as error:
         errors.append(error)
     assert errors == []

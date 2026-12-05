@@ -1,6 +1,6 @@
 # zcu_tools.analysis.fitting
 
-**Last updated:** 2026-11-30，Hanger 投影擬合與 delay 診斷
+**Last updated:** 2026-12-04，Two poles 取樣 aliases 與直達路徑判定
 
 **讀者：** lab-author。擬合模型、數值輸入、結果與失敗契約速查。
 
@@ -331,3 +331,23 @@ GE histogram fitting 使用 `p_avg ∈ [0, 1]` 允許兩種 readout-transition �
 結果的 `params` 可直接傳給 `HangerModel.calc_signals` 和 `visualize_fit`。等距格每隔 `1/Δf` 有等價 delay；選代表時同步調整 `a0`，保持原取樣點的 raw IQ。點與點之間的 raw phase 不受這個等價性約束。若單 pole 無法與背景區分、線寬超出兩側半高窗或取樣不足、存在競爭共振形狀、殘差顯示模型失配，或 optimizer 無有效解，入口拋出 `ValueError`，不回退 sequential。
 
 `delay` 是數值 owner 的 `HangerDelayDiagnostics`。 `uniform_alias` 表示等距 alias，`ambiguous_searched_branches` 表示候選未分出勝負、搜尋觸界，或在 delay 位移上限內（設定半徑及跨窗週期數上限）證實漏點頻率格仍有等價 delay，`best_searched_branch` 只表示在已搜尋範圍內找到可區分的分支。`prior_conflict` 比較 prior 與回傳代表；與 prior 不合不否決共振。只有已區分的非等距分支且沒有 prior 衝突，`identifiable` 才為 True。這不是物理校準認證，也不決定寫回目的地。實驗保留自己的分析選項、`FitQuality` 摘要與寫回政策。
+
+## Two-pole IQ fitting
+
+[`fit_two_pole`](resonance/two_pole.py) 擬合至少九個有限、嚴格單調的 MHz 與複數 IQ 配對樣本。Caller 選擇 Hanger 或 Transmission，並獨立控制對數振幅斜率與相位曲率。有 delay seed 時仍在該分支擬合 delay；無 seed 時根據取樣相位搜尋分支，可限制搜尋半徑。
+
+兩個條件響應加權成一條複數 IQ 曲線。兩 pole 共用 FWHM、背景與複數共振增益，Hanger 另有共同直接路徑。`predict` 預測 raw IQ，`correct_iq` 以一對一的頻率與 IQ 向量校正資料或預測。只有 `resolved` 才提供有序的 `centers_mhz` 和對應的 `weights`，並允許用 `predict_pole` 預測低頻（0）或高頻（1）pole 的 100% 權重響應。未拆分時中心和權重為 `None`，FWHM 只供點估計，仍可呼叫 `predict`。
+
+無效輸入或無可用總擬合時拋出 `ValueError`，不回退成 One pole。例如，Hanger 若只用直接路徑的包絡就能在浮點捨入精度內重現所有 IQ，不發布線寬。這不是殘差品質或最小訊噪比門檻。實驗持有選點、auto 模型分類、繪圖與摘要，見 [One-tone operator guide](../../../../zcu_lab/v2/onetone/freq/guide.md#fit-a-two-pole-mixture)。
+
+拆分判準從總擬合的 IQ 殘差估計每個 quadrature 的共同變異：用殘差平方和除以 (2N) 減自由參數數（含投影的複數係數）。以該變異乘上三自由度卡方分布的 99% 分位數作殘差增量預算。依同一預算檢查三類替代解：
+
+- 重新擬合單一有效 pole。兩中心重合或一個權重為零都等價於此模型。
+- 固定一個中心至最佳解間距的 ±1/4，或固定高頻權重至最佳解的 ±15 個百分點。每次重新擬合其他參數，包括自由 delay 與共用背景。這些界線檢查個別值是否穩定，不是以間距或權重本身判斷拆分。
+- 比較多起點取得的競爭極小值。自動搜尋在半徑內用相鄰取樣相位挑候選 delay 分支，再用同一複數 IQ 目標比較；相位分數相近不等於中心或權重不可辨識。明選 seed 時只搜指定的局部分支。
+
+能支持單一有效 pole、存在跨界的競爭解、任一 profile 界線仍有可接受的解，或 profile 未收斂時，不發布個別 pole。判準假設各點、各 quadrature 的誤差獨立、同變異且近似高斯，共用背景模型也須適用。它以有限多起點與局部 profile 排查，不保證找到所有極小值。退化模型不滿足常規卡方近似；這個預算是離線辨識規則，不是 p 值、信賴區間或實機通用門檻。
+
+輸出的 delay 只對已驗證為等價的取樣格 aliases 選最小絕對值代表，正負並列取負。等距軸容許 RF 座標捨入；有缺點的軸用原始 float64 RF 座標找精確格點。擬合仍使用指定的 seed 或搜尋半徑。驗證時檢查所有頻率的相對相位與搬移累積的相位誤差。搬移時旋轉共用複數係數，保持取樣 IQ 不變。代表不是實體絕對 delay；不同代表在取樣點之間的 raw IQ 預測不必相同。這和 [One pole 投影擬合](#hanger-投影擬合) 不同，後者用現有搜尋上限與 RF 容差判斷是否抑制 delay 寫回，不換代表。
+
+模式、拆分狀態與不寫回的取捨見 [Two poles 討論](../../../../docs/discussions/2026-12-04-onetone-two-pole-analysis.md)。

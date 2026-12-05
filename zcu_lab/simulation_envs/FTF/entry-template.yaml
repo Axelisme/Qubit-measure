@@ -49,8 +49,7 @@ components:
       period:
         coupler_bias: 0.008
     module:
-      cz_qubit1: coupler.pulses.cz_qubit1
-      cz_qubit2: coupler.pulses.cz_qubit2
+      cz: coupler.gates.cz
   R1:
     kind: resonator
     freq: 7189.980642392195

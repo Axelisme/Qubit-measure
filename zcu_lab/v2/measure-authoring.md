@@ -2,7 +2,7 @@
 
 **讀者：** lab-author、framework-dev、agent。撰寫 Measure adapter、Form、recipe、operator guide 與校準 writeback。
 
-**Last updated:** 2026-11-09
+**Last updated:** 2026-12-04，recipe 保存收尾
 
 使用者入口見 [tutorial](../tutorial/README.md)。
 
@@ -86,7 +86,7 @@ Open／Reset 呼叫 `make_form(ctx)`，依固定來源建立 fresh input。Run �
 但保留 authored input、explicit selections 與既有初值，不重新套 defaults。
 `ctx.has(ref)` 用固定來源選 Slot 或 Template，缺參照回 False，來源故障 raise。
 單音 readout module 與 `module.readout` slot 由 resonator 擁有。單 qubit 表單透過 `resonator: $qubit.resonator` alias 讀取 `$resonator.module.readout`，沒有 slot 時使用 `Template("readout")`，不讀 qubit 上的舊 slot。
-既有 point 不自動遷移，需重跑 onetone/freq 並 Apply module／slot，或手動設定 `R1.module.readout` 指向有效的 library module，否則表單使用 readout 範本。
+既有 point 不自動遷移，需用 `onetone/freq` 的 One pole Analyze 並 Apply module／slot，或手動設定 `R1.module.readout` 指向有效的 library module，否則表單使用 readout 範本。
 字串是 literal，Expr 才是運算式。
 初值 expression 在建立 input 時先求值並檢查欄位接受條件。具 Eval 能力的 leaf 保留原文，初開顯示 Expression；Refresh 保留原文並以新 capture 求值。
 宣告 choices 的文字或數值 leaf 沿用既有初值求值能力，以可接受的 direct 值保存，不開放 authored Expr input。Literal、Enum、bool 與 InputPolicy 禁用 expression 的 leaf 不新增初值求值能力。使用者輸入的 expression 仍保留原文交一般驗證。
@@ -286,7 +286,7 @@ async def custom_spectrum(session: RecipeSession, inputs: Inputs) -> Report:
     tab.check_ready()
 
     await tab.run()
-    try:
+    with tab.save_on_exit():
         analysis = await tab.analyze(
             "primary", result=TwotoneSpectrumSummary,
             updates={"model_type": inputs.model_type},
@@ -296,26 +296,24 @@ async def custom_spectrum(session: RecipeSession, inputs: Inputs) -> Report:
         decision = await tab.ask_writeback()
         applied = False
         if decision.accepted:
-            receipt = tab.accept_writeback(decision.items)
+            receipt = tab.accept_writeback(decision.selections)
             receipt.raise_for_error()
             applied = bool(receipt.items)
         return Report(
             freq=report_number(analysis.result.freq),
             writeback_applied=applied,
         )
-    finally:
-        tab.save()
 ```
 
 這個例子的 report 與 Analyze 摘要都呈現擬合的 qubit 頻率。若擬合值為 5800.125 MHz，兩處都寫 `Qubit frequency (MHz) = 5800.125`。
 Report 從 `analysis.result.freq` 取值，core 結果與原生 JSON 摘要的 key 仍是 `freq`。
 範例的 `description` 說明 report 欄位的意義，不設定 Analyze 的顯示名稱。
 
-`FieldEdit` 是 dotted path 加上 `value`、`select`、`command` 其中一個，不帶 source；`select: null` 清空可清空的 selector。Overrides 省略為空 list，不接受 null。
+`FieldEdit` 的 `path` 是陣列，例如 `["tones", 2, "drive"]`。另填 `value`、`select`、`command` 其中一個，不帶 source。`select: null` 清空 nullable selector。Overrides 省略為空 list，不接受 null。
 `tab.apply_overrides` 依序執行、不去重；某筆失敗時報出索引與 path，前面已套用的保留，不 rollback。每次操作允許尚未 ready 的合法草稿。
 `check_ready` 唯讀驗完整 Form／cfg，缺值回 needs_parameters 與所有 path／reason。
 結構、來源與 readonly 錯誤仍在 mutation 時立即拒絕。
-讀取與寫入都用 dotted string，數字段是完整清單的原始位置，不按 participants 重編。
+Python 作者 API `tab.read`、`tab.set`、`tab.select`、`tab.command` 仍用 dotted string。清單位置不按 participants 重編。
 若輸入代表完整 tone 範圍，先檢查與完整 tones 等長，回報缺少或多出的原始位置。
 Center／span 成對提供或成對省略，不從目前 endpoints 或校準補齊。
 明填 null 不做算術，原樣交 owner。全部 module scalar 省略時不轉 inline。
@@ -323,8 +321,8 @@ Center／span 成對提供或成對省略，不從目前 endpoints 或校準補�
 全 KEEP 等同不帶 updates。Null 原樣交分析 owner 判定，不在 recipe 偷換成省略。
 參數讀取用 `tab.read_parameter`，裝置快取單位用 `session.device_unit`，不使用 RPC models。
 
-`select`、`set`、`command`、`apply_overrides`、`check_ready`、`run`、`analyze`、問答、寫回與 `save` 沿用 RecipeTab 的公開介面。
-`run` 成功後才進入 Save 的 `finally`，分析失敗仍保存 raw data 與已完成產物。
+`select`、`set`、`command`、`apply_overrides`、`check_ready`、`run`、`analyze`、問答、寫回與 `save_on_exit` 沿用 RecipeTab 的公開介面。
+`run` 成功後才進入 `with tab.save_on_exit():`。分析拋錯離開區塊時，仍保存該 Run 的 raw data 與已完成產物。
 不要把整段改成無法插入步驟的 `run_all`。需要換分析時，就在 `analyze` 呼叫處換 stage、
 owner 型別或分析參數，不必先修改基底。
 
@@ -377,7 +375,9 @@ service 擁有 session；adapter 不持有分析 operation 或 writeback draft�
 `singleshot/ge` 的 Primary 擬合 centers、fidelity、theta、threshold 與 ge_s。
 Post 使用同次 Primary 計算 radius 與 3×3 confusion matrix。
 Primary 提出只有 g/e 中心的 circle，Post 提出完整 circle，各是一個完整 ModuleWriteback。
-Fidelity 與 ge_s 只留在分析結果，不另寫 point 參數。
+兩個提案都把 Primary 的 assignment fidelity 寫入 readout module 的 `metadata.fidelity`。
+`ge_s` 只留在分析結果；兩者都不另寫 point 參數。
+這取代先前「fidelity 只留在分析結果」的規則：2026-12-05，使用者選擇由 single-qubit RB、`singleshot/ge` 與 `mux/singleshot_ge` 寫 fidelity，答「那就先B 吧。」。各實驗寫的 key 見各自的 guide，比較見 [module metadata 討論紀錄](../../docs/discussions/2026-12-05-module-metadata.md)。
 同批 Apply 固定 Primary→Post；分次 Apply 由最後一次完整 replacement 決定。
 Post 後再單獨 Apply Primary 會移除 radius 與 matrix，需要 radius 的 consumer 提示做 Post。
 
@@ -579,7 +579,9 @@ readout role proposal。有 capture 時，module 後新增 `$resonator.module.re
 ADC window 設為 `best_ro_length`。Waveform length 比 ADC window 長 0.03 µs，
 使用 `zcu_lab.templates.READOUT_LENGTH_MARGIN_US`。Trigger offset 沿用 Run snapshot。
 
-`onetone/freq` analyze 提議 `$resonator.freq`、`$resonator.kappa` 與 `$resonator.ext.theta0`。當來源 RunRecord 的
+`onetone/freq` 的 Two poles Analyze 使用所選響應模型，或在實際擬合的 IQ 窗內由 magnitude 選模型。它發布總擬合，並且只在資料支持拆分時發布有序中心、權重與共同線寬。兩種狀態都不產生 writeback。
+
+`onetone/freq` 的 One pole Analyze 提議 `$resonator.freq`、`$resonator.kappa` 與 `$resonator.ext.theta0`。當來源 RunRecord 的
 `source.cfg` 非 None 且 `source.cfg.readout` 是 pulse readout 時，adapter 也提出
 ModuleLibrary `readout_rf`，並以 writeback `role_id="readout"` 標示它是 Pulse
 readout role 的 proposal；`readout_rf` 是 target name，不是新的 role id。
@@ -593,9 +595,10 @@ readout 不是 pulse readout 時，module writeback graceful skip，只保留 pa
 raw-complex refinement；未啟用項固定為零。若 Hanger fit 的 `Qi=None`，consumer 依
 `qi_status` 呈現診斷，不將它當成數字，也不因 derived Qi 不可解釋就否決整個 fit。
 
-`onetone/freq` 的 electrical-delay 欄位接受 finite seed 或留白。留白先從固定 capture 讀取
-與本次 pulse generator／ADC 相符的 `$resonator.ext.edelay`；沒有相符先驗時，自動搜尋的上限為 100 µs。
-只有明選 hanger、自由 delay、振幅斜率開、二次相位關時選用 [投影擬合](../../lib/zcu_tools/analysis/fitting/README.md#hanger-投影擬合)。
+`onetone/freq` 建立 Run／Load 的 Analyze options 時，從固定 capture 讀取與掃描的 pulse generator／ADC
+相符的 `$resonator.ext.edelay`，用有效值預填電延遲欄位。One pole 與 Two poles 都使用表單值作為 seed。
+欄位留白或清空時，Analyze 以 100 µs 為上限自動搜尋，不再讀取 capture 找校準。
+One pole 只有明選 hanger、自由 delay、振幅斜率開、二次相位關時選用 [投影擬合](../../lib/zcu_tools/analysis/fitting/README.md#hanger-投影擬合)。
 在這條路徑，adapter 使用 fitting 回傳的 `delay_diagnostics.identifiable`，不重算網格或分支。
 等距 alias、未區分的分支或先驗衝突均省略 delay 列，其餘可用的共振提案保留。其他擬合設定
 仍在有 seed 或實際擬合格非等距時提議 delay。
@@ -603,7 +606,7 @@ raw-complex refinement；未啟用項固定為零。若 Hanger fit 的 `Qi=None`
 兩條路徑都要求有可辨識的 saved pulse route，才提出 `$resonator.ext.edelay`。
 這一列的值是 `{edelay, res_ch, ro_ch}`，因此 delay 與 route 一起接受或略過。
 沒有 cfg snapshot 的舊資料仍可分析，但不提出 route calibration。Worker 只產生 proposal，
-`ContextService` 在 preview／Apply 後負責寫入。Core 若收到明確固定的 delay，不搜尋分支。
+`ContextService` 在 preview／Apply 後負責寫入。One pole core 若收到明確固定的 delay，不搜尋分支。
 
 ---
 
@@ -640,7 +643,7 @@ Alias 未綁、namespace／path 錯誤與來源讀取故障保留 owner 錯誤�
 | Twotone freq、power_dep、flux_dep，共 3 個頻譜 adapter | 維持 1 µs |
 | Lookback、Onetone freq／power_dep／flux_dep、Mux Onetone、JPA flux_onetone／check，共 7 個 | 維持各自原值 |
 
-普通 T1 的掃描終點為上述時間尺度的五倍，缺 T1 時為 150 µs。
+普通 T1 的掃描終點為上述時間尺度的五倍，缺 T1 時為 150 µs。[Fast-flux T1](fastflux/t1/guide.md#set-up-the-scan) 的磁通脈衝時長 Stop 只從有效的校準 T1 推算，缺值時留給操作者填寫，不取 shot 間等待的初值。
 T1 with tone 的掃描終點依序使用歷史 t1_with_tone、普通 T1、30 µs，再乘五。
 只有缺值才下探下一來源；tone T1 無效時留空，不跳過它。
 自然等待仍用普通 T1，不用 tone T1。這些初值不保證熱平衡或指定保真度。

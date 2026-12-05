@@ -218,7 +218,7 @@ def _install_headless_controller(
             soccfg=soccfg,
             devices=None,
             create_device=None,
-            close_backend=None,
+            close=lambda: None,
         )
 
     def observe_environment(

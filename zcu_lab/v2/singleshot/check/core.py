@@ -70,12 +70,6 @@ class CheckCfg(ConfigBase):
             description="Enter the number of IQ readouts after the same preparation.",
         ),
     ]
-    initial_delay: Annotated[
-        float,
-        FieldMeta(
-            label="Initial delay", unit="µs", description="Delay before the first shot."
-        ),
-    ] = 1.0
     relax_delay: Annotated[
         float,
         FieldMeta(
@@ -95,7 +89,8 @@ class CheckExp(Experiment[CheckResult, CheckCfg]):
         z=AxesSpec.Z("signals", label="Signal", unit="a.u.", dtype=np.complex128),
         result_type=CheckResult,
         cfg_type=CheckCfg,
-        cfg_schema_version="3.0",
+        # ADR-0069: Removing persisted initial_delay requires a new cfg major.
+        cfg_schema_version="4.0",
         tag="singleshot/check",
     )
 
@@ -138,7 +133,6 @@ class CheckExp(Experiment[CheckResult, CheckCfg]):
             builder = TimelineBuilder(
                 soccfg,
                 reps=cfg.shots,
-                initial_delay=cfg.initial_delay,
                 relax_delay=cfg.relax_delay,
             )
             if cfg.reset is not None:

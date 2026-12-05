@@ -4,7 +4,6 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from zcu_tools.cfg_model import ArbWaveformCfg as ArbWaveformSpec
-from zcu_tools.cfg_model import PulseSpec
 from zcu_tools.core.waveform_format import hash_samples
 from zcu_tools.experiment import RunRecord
 from zcu_tools.experiment.context import RunContext
@@ -14,15 +13,13 @@ from zcu_tools.gui.app.measure.adapter import (
     AnalyzeRequest,
     ArbAssetWriteback,
     Guide,
-    ModuleWriteback,
-    ParameterWriteback,
     WritebackItem,
     WritebackRequest,
 )
 from zcu_tools.plotting.plots import Plots
-from zcu_tools.program.v2 import ModuleCfgFactory
 
 from zcu_lab.v2.support.cz_optimize_assets import start_asset_issues, start_asset_paths
+from zcu_lab.v2.support.measure.cz_gate import cz_gate_writeback_items
 
 from .core import (
     CZOptimizeAnalysis,
@@ -53,7 +50,7 @@ def _get_writeback_items(
     if best.best_evaluation == 0:
         issues = start_asset_issues(
             req.run_result.result.start_asset_fingerprints,
-            paths=start_asset_paths(cfg.drive),
+            paths=start_asset_paths(cfg.gate),
         )
         if issues:
             return []
@@ -72,7 +69,7 @@ def _get_writeback_items(
     elif not selected:
         note = "The best measured survival does not exceed the starting survival."
 
-    # ADR-0008: one draft can publish the asset and apply the pulses that use it.
+    # ADR-0008: one draft can publish the asset and apply the gate that uses it.
     items: list[WritebackItem] = []
     if samples is not None and key is not None:
         items.append(
@@ -84,69 +81,28 @@ def _get_writeback_items(
                 note=note,
             )
         )
-    for index, (position, pulse) in enumerate(
-        (("qubit1", cfg.drive.qubit1), ("qubit2", cfg.drive.qubit2))
-    ):
-        label = position.capitalize()
-        proposal = ModuleCfgFactory.to_spec(pulse)
-        if not isinstance(proposal, PulseSpec):
-            raise TypeError("A CZ drive must project to a pulse Spec")
-        if key is not None:
-            if best.best_raw_gains is None:
-                raise ValueError("The selected CMA candidate has no raw gains")
-            proposal = PulseSpec.model_validate(
-                {
-                    **proposal.model_dump(),
-                    "gain": best.best_raw_gains[index],
-                    "waveform": ArbWaveformSpec(data=key),
-                }
-            )
-        # Pulse library keys: $coupler.pulses.cz_qubit1 and $coupler.pulses.cz_qubit2.
-        target = f"$coupler.pulses.cz_{position}"
-        items.extend(
-            (
-                ModuleWriteback(
-                    target_name=target,
-                    description=f"Selected CZ {label} pulse",
-                    proposal=proposal,
-                    selected=selected,
-                    note=note,
-                ),
-                ParameterWriteback(
-                    # CZ slots: $coupler.module.cz_qubit1 and $coupler.module.cz_qubit2.
-                    target_name=f"$coupler.module.cz_{position}",
-                    description=f"CZ {label} pulse slot",
-                    proposed_value=parameters.library_key(target),
-                    selected=selected,
-                    note=note,
-                ),
-            )
+    field_updates: tuple[tuple[str, float], ...] = ()
+    if key is not None:
+        if best.best_raw_gains is None:
+            raise ValueError("The selected CMA candidate has no raw gains")
+        gain1, gain2 = best.best_raw_gains
+        angle1, angle2 = best.corrections_deg
+        field_updates = (
+            ("pulse_qubit1.gain", gain1),
+            ("pulse_qubit2.gain", gain2),
+            ("correction_qubit1_deg", angle1),
+            ("correction_qubit2_deg", angle2),
         )
-    angle1, angle2 = (
-        best.corrections_deg
-        if best.best_evaluation
-        else (
-            cfg.phase_pair.correction_qubit1_deg,
-            cfg.phase_pair.correction_qubit2_deg,
-        )
+    gate_rows = cz_gate_writeback_items(
+        cfg.gate,
+        parameters,
+        description="Selected CZ gate",
+        field_updates=field_updates,
+        arb_waveform=ArbWaveformSpec(data=key) if key is not None else None,
+        selected=selected,
+        note=note,
     )
-    items.append(
-        ParameterWriteback(
-            # Keys: $coupler.ext.cz_phase.qubit1, $coupler.ext.cz_phase.qubit2,
-            # $coupler.ext.cz_phase.correction_qubit1_deg,
-            # $coupler.ext.cz_phase.correction_qubit2_deg.
-            target_name="$coupler.ext.cz_phase",
-            description="Best logical Z corrections for Qubit1 and Qubit2 (deg)",
-            proposed_value={
-                "qubit1": parameters.resolve_path("$qubit1"),
-                "qubit2": parameters.resolve_path("$qubit2"),
-                "correction_qubit1_deg": angle1,
-                "correction_qubit2_deg": angle2,
-            },
-            selected=selected,
-            note=note,
-        )
-    )
+    items.extend(gate_rows)
     return items
 
 
@@ -159,7 +115,7 @@ def _summary_lines(source: _Run) -> tuple[str, ...]:
     cfg = source.cfg
     duration = f"Starting CZ duration {source.result.start_duration_s * 1e9:.6g} ns"
     acquisition = () if cfg is None else (f"Reps×Rounds {cfg.reps}×1",)
-    paths = start_asset_paths(cfg.drive) if cfg is not None else None
+    paths = start_asset_paths(cfg.gate) if cfg is not None else None
     return (
         *acquisition,
         duration,

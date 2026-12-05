@@ -30,6 +30,7 @@ from zcu_tools.resources.document_names import PARAMETERS_FILENAME
 from zcu_tools.resources.parameter_fields import (
     mapping_shape,
     model_field_schema,
+    sequence_index,
     sequence_shape,
 )
 from zcu_tools.resources.parameter_metadata import (
@@ -38,8 +39,10 @@ from zcu_tools.resources.parameter_metadata import (
     validate_parameter_header,
 )
 from zcu_tools.resources.projection import (
+    ProjectionPath,
     ProjectionPathError,
     projection_child,
+    projection_index,
     projection_value,
 )
 
@@ -254,6 +257,39 @@ def _default_omissions(value: object) -> _DefaultOmissions:
     return fields
 
 
+def _parameter_index(value: list[YamlValue], segment: object, *, dotted: bool) -> int:
+    if dotted and isinstance(segment, str):
+        try:
+            return sequence_index(value, segment)
+        except ValueError as exc:
+            raise ProjectionPathError(segment) from exc
+    return projection_index(value, segment)
+
+
+def _parameter_key(segment: object) -> str:
+    if not isinstance(segment, str):
+        raise ProjectionPathError(segment)
+    return segment
+
+
+def _parameter_path(path: str | ProjectionPath) -> tuple[str, ProjectionPath]:
+    if isinstance(path, str):
+        root, *suffix = path.split(".")
+        if not root or not all(suffix):
+            raise ValueError(f"Invalid parameter path: {path!r}")
+    else:
+        root, *suffix = path
+    return _parameter_key(root), tuple(suffix)
+
+
+def _parameter_field_error(
+    path: str | ProjectionPath, segment: str, *, reason: str = ""
+) -> AttributeError:
+    if isinstance(path, str):
+        return AttributeError(f"{path}: {reason}" if reason else path)
+    return ProjectionPathError(segment)
+
+
 class ParameterContent(RootModel[YamlValue]):
     """Detached working-unit parameter content, decoded only when requested.
 
@@ -264,7 +300,9 @@ class ParameterContent(RootModel[YamlValue]):
     """
 
     root: YamlValue = Field(default_factory=dict)
-    _defaults: dict[str, YamlValue] = PrivateAttr(default_factory=dict)
+    _defaults: dict[tuple[str | int, ...], YamlValue] = PrivateAttr(
+        default_factory=dict
+    )
     _source: Path = PrivateAttr(default=Path("snapshot"))
 
     @classmethod
@@ -312,7 +350,7 @@ class ParameterContent(RootModel[YamlValue]):
                 or (not field.is_required() and field.default is not None)
             ):
                 values[field_name] = self._default_value(
-                    f"{name}.{field_name}", model_field_schema(model, field_name)
+                    (name, field_name), model_field_schema(model, field_name)
                 )
         try:
             return model.model_validate(values)
@@ -329,23 +367,20 @@ class ParameterContent(RootModel[YamlValue]):
         content = self.model_copy(deep=True)
         content.root = self.serialized_content()
         for path, value in sorted(
-            self._defaults.items(), key=lambda item: item[0].count(".")
+            self._defaults.items(), key=lambda item: len(item[0])
         ):
             # Omitted optional nulls remain omitted: a field-level before rule may
             # reject an explicitly supplied null even though its default is None.
             if value is None:
                 continue
-            parts = path.split(".")
-            if parts[0] != "general":
-                parts.insert(0, "components")
-            node = content.root
+            parts = path if path[0] == "general" else ("components", *path)
+            node: object = content.root
             for part in parts[:-1]:
-                if not isinstance(node, dict):
-                    raise ValueError(f"{path}: default ancestor must be a mapping")
-                node = node[part]
-            if not isinstance(node, dict):
+                node = projection_child(node, part)
+            field = parts[-1]
+            if not isinstance(node, dict) or not isinstance(field, str):
                 raise ValueError(f"{path}: default parent must be a mapping")
-            node[parts[-1]] = deepcopy(value)
+            node[field] = deepcopy(value)
         return content
 
     def project(self) -> "ParameterDocument":
@@ -357,9 +392,10 @@ class ParameterContent(RootModel[YamlValue]):
         """
         return ParameterDocument.model_validate(self.captured().root)
 
-    def projection(self, segments: tuple[str, ...]) -> object:
+    def projection(self, segments: ProjectionPath) -> object:
         """Project one native document subtree, validating only that selection.
 
+        Use literal string keys and nonnegative integer sequence indexes.
         Empty segments explicitly validate the complete document. Components,
         general and nested models retain their full projection checks when chosen
         as a whole. Leaves use field checks; unselected siblings stay opaque.
@@ -369,29 +405,31 @@ class ParameterContent(RootModel[YamlValue]):
         if not segments:
             return self.project().model_dump(mode="python", serialize_as_any=True)
         section, *suffix = segments
+        if not isinstance(section, str):
+            raise ProjectionPathError(section)
         if section == "components":
             return self._component_projection(tuple(suffix))
         if section == "general":
             if not suffix:
                 general = self.general
                 return None if general is None else general.model_dump(mode="python")
-            return self._projection_field((section, *suffix))
+            return self._field_value((section, *suffix))
         return self._section_projection(section, tuple(suffix))
 
-    def _component_projection(self, segments: tuple[str, ...]) -> object:
+    def _component_projection(self, segments: ProjectionPath) -> object:
         if not segments:
             return {
                 name: component.model_dump(mode="python", serialize_as_any=True)
                 for name, component in self.components.items()
             }
         name, *fields = segments
-        if name not in self.component_names():
+        if not isinstance(name, str) or name not in self.component_names():
             raise ProjectionPathError(name)
         if not fields:
             return self.component(name).model_dump(mode="python", serialize_as_any=True)
-        return self._projection_field((name, *fields))
+        return self._field_value((name, *fields))
 
-    def _section_projection(self, section: str, suffix: tuple[str, ...]) -> object:
+    def _section_projection(self, section: str, suffix: ProjectionPath) -> object:
         if section == "metadata":
             # Metadata has no component schema; only the selected opaque subtree
             # is consumed, unless the complete section is explicitly requested.
@@ -407,21 +445,11 @@ class ParameterContent(RootModel[YamlValue]):
         value = SchemaValidator(schema).validate_python(raw)
         return SchemaSerializer(schema).to_python(value, mode="python")
 
-    def _projection_field(self, segments: tuple[str, ...]) -> YamlValue:
-        for length in range(2, len(segments) + 1):
-            if not segments[length - 1]:
-                raise ProjectionPathError("")
-            try:
-                self.node(".".join(segments[:length]))
-            except AttributeError as exc:
-                raise ProjectionPathError(segments[length - 1]) from exc
-        return self.value(".".join(segments))
-
     def summary(self, describe: Callable[[object], object]) -> dict[str, object]:
         """Describe sequence leaves and project only the scalar fields emitted.
 
-        describe receives each sequence without consuming its elements. Other
-        output leaves retain their field validation. Nested model dictionaries
+        describe receives detached sequences without validating their elements.
+        Other output leaves retain their field validation. Nested model dictionaries
         are traversed by declared fields, not validated as complete components.
         Missing or malformed fields needed for the output raise owner errors.
         No wire conversion, file access or empty-on-error substitution occurs.
@@ -430,18 +458,23 @@ class ParameterContent(RootModel[YamlValue]):
             name: self.projection((name,))
             for name in ("format", "format_version", "schema_version")
         }
-        result["general"] = self._summary_model(ParameterGeneral, "general", describe)
+        result["general"] = self._summary_model(
+            ParameterGeneral, ("general",), describe
+        )
         result["components"] = {
-            name: self._summary_model(self._root_field(name)[1], name, describe)
+            name: self._summary_model(self._root_field(name)[1], (name,), describe)
             for name in self.component_names()
         }
         result["metadata"] = self._summary_opaque(self.metadata, describe)
         return result
 
     def _summary_model(
-        self, model: type[BaseModel], path: str, describe: Callable[[object], object]
+        self,
+        model: type[BaseModel],
+        path: tuple[str, ...],
+        describe: Callable[[object], object],
     ) -> dict[str, object]:
-        node = self.node(path)
+        node, _ = self._field(path)
         if not isinstance(node, dict):
             raise ValueError(f"{path}: expected a model mapping")
         fields = [
@@ -451,18 +484,18 @@ class ParameterContent(RootModel[YamlValue]):
         if model.model_config.get("extra") == "allow":
             fields.extend(extras)
         return {
-            name: self._summary_field(f"{path}.{name}", model, name, describe)
+            name: self._summary_field((*path, name), model, name, describe)
             for name in fields
         }
 
     def _summary_field(
         self,
-        path: str,
+        path: tuple[str, ...],
         parent: type[BaseModel],
         name: str,
         describe: Callable[[object], object],
     ) -> object:
-        node = self.node(path)
+        node, schema = self._field(path)
         field = parent.model_fields.get(name)
         annotation = None if field is None else field.annotation
         nested = next(
@@ -476,26 +509,26 @@ class ParameterContent(RootModel[YamlValue]):
         if nested is not None and isinstance(node, dict):
             return self._summary_model(nested, path, describe)
         if isinstance(node, list):
-            return describe(sequence_shape(node, self._field(path)[1]))
+            return describe(sequence_shape(node, schema))
         if isinstance(node, dict):
-            mapping_shape(node, self._field(path)[1])
+            mapping_shape(node, schema)
             return self._summary_mapping(path, node, describe)
-        return self.value(path)
+        return self._field_value(path)
 
     def _summary_mapping(
         self,
-        path: str,
+        path: tuple[str, ...],
         node: dict[str, YamlValue],
         describe: Callable[[object], object],
     ) -> object:
         if "__complex__" in node:
-            return self.value(path)
+            return self._field_value(path)
         return {
-            key: self._summary_mapping(f"{path}.{key}", value, describe)
+            key: self._summary_mapping((*path, key), value, describe)
             if isinstance(value, dict)
-            else describe(value)
+            else describe(deepcopy(value))
             if isinstance(value, list)
-            else self.value(f"{path}.{key}")
+            else self._field_value((*path, key))
             for key, value in node.items()
         }
 
@@ -554,6 +587,9 @@ class ParameterContent(RootModel[YamlValue]):
         Unrelated component/general fields stay opaque. Missing fields raise
         AttributeError. Explicit whole-model reads validate that requested model.
         """
+        return self._field_value(path)
+
+    def _field_value(self, path: str | ProjectionPath) -> YamlValue:
         node, schema = self._field(path)
         try:
             validated = SchemaValidator(schema).validate_python(deepcopy(node))
@@ -588,7 +624,9 @@ class ParameterContent(RootModel[YamlValue]):
             raise ValueError(f"{name}.kind must be a string")
         return node, component_registry.get(kind, source=self._source, component=name)
 
-    def _default_value(self, path: str, schema: core_schema.CoreSchema) -> YamlValue:
+    def _default_value(
+        self, path: tuple[str | int, ...], schema: core_schema.CoreSchema
+    ) -> YamlValue:
         if path not in self._defaults:
             default = SchemaValidator(schema).validate_python(PydanticUndefined)
             self._defaults[path] = TypeAdapter(YamlValue).validate_python(
@@ -598,37 +636,45 @@ class ParameterContent(RootModel[YamlValue]):
             )
         return self._defaults[path]
 
-    def _field(self, path: str) -> tuple[YamlValue, core_schema.CoreSchema]:
-        parts = path.split(".")
-        if not all(parts):
-            raise ValueError(f"Invalid parameter path: {path!r}")
-        node, root_model = self._root_field(parts[0])
+    def _field(
+        self, path: str | ProjectionPath
+    ) -> tuple[YamlValue, core_schema.CoreSchema]:
+        root, suffix = _parameter_path(path)
+        try:
+            node, root_model = self._root_field(root)
+        except AttributeError as exc:
+            if isinstance(path, str):
+                raise
+            raise ProjectionPathError(root) from exc
+        prefix: list[str | int] = [root]
         model: type[BaseModel] | None = root_model
         annotation: object = YamlValue
         schema = TypeAdapter(YamlValue).core_schema
         defaulted = False
-        for index, part in enumerate(parts[1:], start=1):
+        for part in suffix:
             defaulted = False
             if model is not None:
                 self._require_model_mapping(node, annotation, path, part)
             if isinstance(node, list):
+                index = _parameter_index(node, part, dotted=isinstance(path, str))
+                prefix.append(index)
                 arguments = get_args(annotation)
-                node = TypeAdapter(YamlValue).validate_python(
-                    projection_child(node, part)
-                )
+                node = node[index]
                 annotation = arguments[0] if arguments else YamlValue
                 schema = TypeAdapter(annotation).core_schema
                 model = self._nested_model(annotation)
                 continue
             if not isinstance(node, dict):
                 raise ProjectionPathError(part)
+            part = _parameter_key(part)
+            prefix.append(part)
             field = None if model is None else model.model_fields.get(part)
             if (
                 field is None
                 and model is not None
                 and model.model_config.get("extra") != "allow"
             ):
-                raise AttributeError(path)
+                raise _parameter_field_error(path, part)
             if field is not None and model is not None:
                 annotation = field.rebuild_annotation()
                 schema = model_field_schema(model, part)
@@ -643,11 +689,10 @@ class ParameterContent(RootModel[YamlValue]):
             if part in node:
                 node = node[part]
             elif field is not None and not field.is_required():
-                prefix = ".".join(parts[: index + 1])
-                node = self._default_value(prefix, schema)
+                node = self._default_value(tuple(prefix), schema)
                 defaulted = True
             else:
-                raise AttributeError(f"{path}: field is not set")
+                raise _parameter_field_error(path, part, reason="field is not set")
             model = self._nested_model(annotation)
         # A default has already passed its own schema. Revalidating its serialized
         # value would turn an omitted optional field into an explicit null input.
@@ -655,7 +700,7 @@ class ParameterContent(RootModel[YamlValue]):
 
     @staticmethod
     def _require_model_mapping(
-        node: YamlValue, annotation: object, path: str, segment: str
+        node: YamlValue, annotation: object, path: str | ProjectionPath, segment: object
     ) -> None:
         if isinstance(node, dict):
             return

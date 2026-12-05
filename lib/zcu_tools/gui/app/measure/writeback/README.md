@@ -1,6 +1,6 @@
 # `gui.app.measure.writeback`
 
-**Last updated:** 2026-11-20，arb 資產提案
+**Last updated:** 2026-12-05，module metadata 編輯與 CZ gate 寫回
 
 **讀者：** framework-dev。寫回提案、review widget 與逐項 Apply 契約。
 
@@ -18,16 +18,23 @@ The caller supplies a read-only Run/Load DocumentSetCapture, the native tested
 module cfg, and exact dotted Spec paths with new values.
 The builder resolves the captured slot, copies `LibrarySnapshot.module_spec()`,
 and materializes `get_module()` through the existing native converter.
-It compares every other field and reports differing dotted paths.
-Equivalent inline values or different child keys with equal materialized values
-are accepted. The proposal preserves the library's original child keys.
+It compares materialized cfgs except for the exact updated paths and module
+metadata. Updating `tones.1.classifier` still checks that tone's frequency and
+ADC. An inline copy can omit metadata and still match. Equivalent materialized
+values can also match across different child keys. The proposal preserves the
+captured library's original child keys.
 
-Only the exact updated paths are excluded from comparison. Updating
-`tones.1.classifier` still checks that tone's frequency and ADC.
-`resources.parameter_fields.set_model_value` writes existing indexed elements;
-Spec validation remains with cfg_model. Circle and centroid3 proposals use the same builder and Apply contract.
-The builder has no classifier policy.
-It does not read the live target, write files or change Apply semantics.
+`metadata.<key>` sets or overwrites one literal key with a finite JSON value,
+creating the mapping if absent and keeping the other captured keys.
+`resources.parameter_fields.set_model_value` handles other updates, including
+existing indexed elements. The cfg_model validates the complete Spec.
+
+The builder follows ADR-0008: it has no classifier policy and does not read
+or write the live library. Apply replaces the complete Spec with the proposal,
+including its metadata. If the library changed after the Run,
+**Changes from library** compares the current and proposed leaves, including
+metadata additions and removals. JSON booleans differ from numbers, and keys
+containing dots use bracket notation, for example `metadata["fit.ci"]`.
 
 Primary and Post remain complete replacements. One batch accepts Primary before
 Post. Separate Apply calls use the last replacement, so applying center-only
@@ -39,10 +46,13 @@ The ledger owns a LifetimeScope and retires all open scalar/module editors when
 its host calls `detach()`. ExpTabWidget registers that cleanup for Analysis and
 Post-Analysis. Each dialog closes its own scope before completion. Module-form
 subscriptions and editor callbacks are removed before the tab's Qt children are
-deleted. Module editing uses a detached input copy. Cancel, Esc, window close
-and owner retirement reject the copy without changing the shared draft or Apply-as.
-Save installs the copy through controller admission, then commits a changed Apply-as
-name. Only successful Save closes the dialog; refusals stay inline for correction.
+deleted. Module editing uses a detached copy of the form input and metadata.
+The [same Metadata editor as Inspect](../../../session/README.md#結構) updates
+that copy, so its OK changes the preview without writing the library.
+Cancel, Esc, window close and owner retirement reject the copy without changing
+the shared draft or Apply-as. Save installs the form and metadata in the shared
+draft through controller admission, then commits a changed Apply-as name.
+Only successful Save closes the dialog; refusals stay inline for correction.
 Invalid local input disables Save. An invalid shared draft can still be opened
 and repaired. While the shared draft is invalid, Writes to library and Changes
 from library show unavailable, even after the local copy becomes valid. Saving
@@ -113,6 +123,7 @@ Ledger append 失敗時不提交任何列。Apply 不提供跨列 rollback 或�
 
 資源層對完整 serialization tree 驗證一次 YAML 表示。
 Library 只保存 Spec，不保存 per-leaf stderr 或 provenance，也不驗來源事件或附件。
+`gate/cz` proposal 必須包含兩支 inline PulseSpec。子 pulse 是 library key 時，寫回拒絕並指出欄位。
 DocumentStore 每次讀取磁碟 bytes，未變內容沿用驗證快取。
 每次 Apply 仍驗證新 draft 的完整模型，並保留 accepted 稽核事件。
 各組提交到固定目的地，錯誤分類與 applied 狀態由已提交項目決定。
@@ -127,7 +138,7 @@ Post draft 延續 Primary 的 reader，沒有裝置需求的 Analyze／Post 不�
 
 ## Captured acceptance
 
-`accept_drafts` 在同一次 owner 呼叫核對全部 selected drafts 的 IDs，再依輸入群組順序寫入。
+`accept_drafts` 在同一次 owner 呼叫核對全部選定的 IDs 與草稿編輯，再依輸入群組順序寫入。
 值與目的地取 owner 當下的 draft，不比對 preview、不還原捕捉時的 proposal。
 Writeback control 固定 Primary 在 Post 前，並在提交前檢查 permission、idle 與 active draft。
 Unknown／duplicate IDs 在第一筆寫入前拒絕。Draft 編輯或替換本身不拒絕接受，見 ADR-0075。
@@ -136,7 +147,8 @@ Actual values 由 resources/context 的實際寫入 owner 逐項捕捉，整組�
 不在整批後 readback，後項覆寫與讀取故障不改先前已確認的 receipt。
 Draft 的 `apply` 與 `writeback_write` 保留原有 raise 與 edit/write 契約。
 Service 先用 draft 的 `validate_selection` 檢查 owner、closed 與 IDs，不解析值或固定目的地。
-再用 draft 的 `accept` 取得逐 draft application result；`applied_ids` 與 `values` 是已確認前綴，
+套用編輯後，先驗證所有選定草稿的最終內容，包括問答期間的既有編輯。若預檢失敗，目的地尚未寫入，先前的草稿編輯仍保留。
+再用 draft 的 `accept` 依當下目的地處理每個群組。`applied_ids` 與 `values` 是已確認前綴，
 `written` 則包含全部準備好的路徑，不能當成已提交清單。
 
 ## Submission receipts

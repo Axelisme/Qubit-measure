@@ -137,7 +137,7 @@ async def twotone_chain(
     tab.check_ready()
 
     await tab.run()
-    try:
+    with tab.save_on_exit():
         analysis = await tab.analyze(
             "primary",
             result=TwotoneChainSummary,
@@ -159,8 +159,6 @@ async def twotone_chain(
             width_err_mhz=report_number(analysis.result.fwhm_err),
             level_sigma=report_number(analysis.result.level),
         )
-    finally:
-        tab.save()
 
 
 DEFINITION = twotone_chain

@@ -37,7 +37,7 @@
 
 **掃描。** QICK 能掃的參數用 `builder.add_sweep`，在同一個 program 裡掃完：頻率、gain、const 與 flat-top 的長度。硬體每個 round 把所有點輪一遍，慢漂移會被平均掉，也不必每點重新編譯。電腦端迴圈（`sched.scan`）用在硬體掃不了的參數，或需要逐列更新即時圖的外層，例如 `power_dep` 的 gain。
 
-**Cfg 欄位的 description。** 用一句短語說明欄位作用。它會顯示在 GUI 表單上，操作的人照它填值。新實驗從上方範本沿用命名。既有 cfg 欄位改名時，依[單數改名先例](experiment-authoring.md#cfg-名稱順序與取數欄位)提升 cfg schema major，不遷移舊 cfg，也不提供 alias。舊 run 仍可載入 Result 與 metadata，但 cfg 為 None，不能重新分析。範例見 [`AmpRabiCfg.init_pulse`](twotone/rabi/amp_rabi/core.py)：
+**Cfg 欄位的 description。** 用一句短語說明欄位作用。它會顯示在 GUI 表單上，操作的人照它填值。新實驗從上方範本沿用命名。既有持久 cfg 欄位改名或移除時，依 [ADR-0069 的 schema 規則](../../docs/adr/0069-experiment-core-and-frontends.md#cfg-欄位改名與-schema-版本)提升 cfg schema major，不遷移舊 cfg，也不提供 alias。舊 run 的結果格式相容時，Load 保留 Result 與 metadata，但不還原 cfg。需要原 cfg 的 Analyze 請用能讀該 cfg 的版本。範例見 [`AmpRabiCfg.init_pulse`](twotone/rabi/amp_rabi/core.py)：
 
 ```python
 description="Fixed preparation pulse before each gain-swept Rabi pulse; None skips preparation."

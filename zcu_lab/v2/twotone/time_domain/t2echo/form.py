@@ -119,7 +119,7 @@ def make_form(ctx: FormContext) -> Form[T2EchoInput]:
                     seed_metadata=pulse_readout_seed_metadata(gain=0.1),
                 ),
             ),
-            "delay": Range(0.0, "1.5 * $qubit.t2e", expts=101),
+            "delay": Range(0.0, "3 * $qubit.t2e", expts=101),
             "relax_delay": t1_initial_time(ctx.parameters, multiplier=5),
             "reps": 1000,
             "rounds": 10,

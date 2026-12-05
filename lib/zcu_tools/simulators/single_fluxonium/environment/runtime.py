@@ -13,7 +13,6 @@ import numpy as np
 from qick import QickConfig
 
 from zcu_tools.device import DeviceManager, FakeDevice, FakeDeviceInfo
-from zcu_tools.experiment.simulation import SimulationEnvironment
 from zcu_tools.program.v2.simulation import (
     AcquireOutcome,
     IntegratedRound,
@@ -57,6 +56,7 @@ from zcu_tools.simulate.fluxonium import (
     SingleFluxoniumModel,
 )
 from zcu_tools.simulators.capture import AcquireCaptureSettings
+from zcu_tools.simulators.environment import SimulationEnvironment
 from zcu_tools.simulators.single_fluxonium.config import (
     load_single_fluxonium,
     parse_single_fluxonium,
@@ -967,7 +967,7 @@ def single_fluxonium(  # noqa: PLR0913  # tolerated: independent optional inputs
             soccfg,
             devices,
             "Single fluxonium with microwave control and one readout cavity",
-            close_backend=source.close,
+            _release_backend=source.close,
         )
     except Exception as error:
         errors = [error]

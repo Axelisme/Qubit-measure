@@ -1,6 +1,6 @@
 # `tests/` — test suite
 
-**Last updated:** 2026-12-03，共同浴的獨立參考解
+**Last updated:** 2026-12-05，實驗表單的 Entry 快照；共同浴的獨立參考解
 
 **讀者：** framework-dev、agent。查閱測試的 owner、fixture、執行方式與搬遷驗收契約。
 
@@ -69,6 +69,24 @@ Root session fixture 將 `tempfile.tempdir` 指向 `tmp_path_factory` 建立的�
 
 使用者於 2026-11-27 選擇所有權與例外捕獲方案：「好，我采用你的建议」。同日確認守衛行為、外部 app 接管與強制 headless：「都采用建议。」調查、比較與裁決見[測試進程的 QApplication 所有權與 Qt 進程守衛](../docs/discussions/2026-11-27-qt-app-owner.md)。
 
+### pytest 中的 Matplotlib callback
+
+在 pytest 載入 conftest 前，[Matplotlib 測試 plugin](_matplotlib_callbacks.py) 將新建 `CallbackRegistry` 省略的例外處理器設為 `None`。Callback 拋出的例外會帶著原 traceback 傳出，不再取決於進程是否已有 `QApplication`。明定的處理器照常執行，一般 stderr 輸出不會讓測試失敗。
+
+巢狀 pytest 沿用外層設定。外層 pytest 結束後，新建的 registry 恢復 Matplotlib 預設行為。這項設定不改動已建好的 registry，也不改動產品執行期或 pytest-qt 的例外捕獲。
+
+使用者於 2026-12-03 回覆「好，採用」。對照結果與取捨見[pytest 中的 Matplotlib callback 討論](../docs/discussions/2026-12-03-pytest-matplotlib-callbacks.md)。
+
+### 實驗定義的快照比較
+
+實驗定義的 Form、adapter 與預設值不寫進 pytest 的預期值。改動時用 [Entry 快照](../tools/README.md#entry-快照)在 base 與 candidate 各擷取一次並比較。實作者在 task scratch 逐條標記預期或非預期，land review 對 target branch 再比一次。快照與判讀都不入庫，所以改預設值不需要維護任何測試。
+
+例如 CZ gate task 曾讓六個入口重新顯示原本隱藏的兩線載波欄位。只撤回那次修正再比較，compare 列出 12 條 `hidden` 差異，每個入口兩條。
+
+這條規則涵蓋每個已註冊入口的 Form 欄位樹、preview 與 cfg。Run、存檔與分析仍依〈[實驗定義](#實驗定義)〉的 stage probe 驗收。編譯出的程式、包絡與寫回提案目前沒有快照。快照工具本身是框架程式，用合成 adapter 測試，不依賴 `zcu_lab`。
+
+使用者於 2026-12-05 說明需求：「我只是不想要让频繁改动的实验被 Py test 给影响，不然我每次改实验改一些预设值，Py test 都会。报错很讨厌……」對分期提案回覆「好，那先是第一期，然后第二期可以考虑。」比較過的做法與裁決見[實驗定義的快照比較討論](../docs/discussions/2026-12-05-entry-snapshot.md)。
+
 ## UI 驗證
 
 框架 UI 改動依下方元件情境驗收。`zcu_lab/` 實驗定義改動，包含 live plot 與分析圖的畫面改動，依下方離線 probe 驗收，不要求 ComponentDriver 走查。同時修改兩者時，分別完成兩種驗收。
@@ -99,11 +117,17 @@ Agent 在 review-done 前須跑完情境並親自看過每步截圖，留下精�
 
 ### 實驗定義
 
-在 task scratch 寫 Python probe 檔，import 受影響的 Experiment 與它自己的 Cfg／Result 型別。
+改動 lab 實驗定義（含畫面）時，在 task scratch 寫 Python probe 檔，import 受影響的 Experiment 與它自己的 Cfg／Result 型別。
 以型別化物件填寫完整 cfg 與分析 options，不用 GUI Form 自動組 cfg，也不手寫 JSON cfg。
 先對腳本跑 Pyright 與 Ruff，兩者通過後才執行。
 命令與腳本片段見 [zcu_lab 驗收說明](../zcu_lab/README.md#實驗定義的離線驗收)，
 API 契約見 [experiment probe](../lib/zcu_tools/experiment/README.md#offline-experiment-probe)。
+
+改動也觸及 Form、adapter 或預設值時，另依 [Entry 快照用法](../tools/README.md#entry-快照)在
+base 跑 `capture --output "$scratch/before"`，在 candidate 跑 `capture --output "$scratch/after"`，
+再跑 `compare "$scratch/before" "$scratch/after"`。在 task scratch 逐條標記差異為預期或非預期，交付時附上判讀。
+差異也可能出現在未直接修改的 adapter。Land review 對 target branch 比較一次並核對這些標記。
+快照與判讀不入庫，不把 lab 預設值加進 pytest 或 gate。
 
 依改動選擇階段，不要求串成完整流程。Run 改動選 `run_stage`，保存映射改動選
 `save_stage`，分析改動選 `analysis_stage`。同時影響多個階段時分別驗收。
@@ -411,9 +435,11 @@ Evolution 精度矩陣的 reference 成本依〈Evolution 精度矩陣〉的處�
 
 Store 效率以工作量測試保護，不斷言實測秒數。使用 synthetic 規模，從公開讀寫接縫操作，透過 I/O 或驗證協作者觀察讀取次數、parse 範圍與驗證次數，不直接呼叫或替換被測私有函式。例如先讀取 1000 筆 ledger，再 append 一筆並查詢，只應 parse 新增尾段；文件內容不變時連續讀取應重用已驗證快照，外部改檔後必須重新驗證。實際延遲另以同一 harness 在相同資源配置下背靠背比較 old／new，工作量斷言不取代量測。
 
-`tests/conftest.py` 在每個 xdist worker 啟動時，把
-`OMP_NUM_THREADS / OPENBLAS_NUM_THREADS / MKL_NUM_THREADS` 預設設為 `"1"`，
-避免 worker 與 BLAS 執行緒超額競爭。Serial 跑法不設這些變數，適合 debug。
+[BLAS 啟動設定](_blas_environment.py) 在 xdist worker 中將尚未設定的
+`OMP_NUM_THREADS`、`OPENBLAS_NUM_THREADS` 和 `MKL_NUM_THREADS` 預設為 `"1"`，避免 worker 與 BLAS 執行緒搶用 CPU。
+Matplotlib 測試 plugin 在載入 Matplotlib（會匯入 NumPy）前套用設定。
+未載入該 plugin 時，`tests/conftest.py` 也會套用設定。
+呼叫端提供的值優先，serial 跑法不設定這些變數。
 Qt GUI 子套件可選 `tests/gui tests/gui/app/fluxdep tests/gui/app/dispersive`。
 
 ### 歷史速度比較
@@ -423,7 +449,7 @@ Qt GUI 子套件可選 `tests/gui tests/gui/app/fluxdep tests/gui/app/dispersive
 
 ### Numba cache 重用與冷跑
 
-Root `tests/conftest.py` 在載入第三方套件與產品模組前，把 `NUMBA_CACHE_DIR` 設為
+Root `tests/conftest.py` 在子目錄 conftest 與測試載入 Numba 前，把 `NUMBA_CACHE_DIR` 設為
 `<worktree>/.pytest-tmp-numba-cache`。同一 worktree 的 xdist workers 與後續 pytest
 呼叫共用這個持久目錄，process 結束與 pytest basetemp 清理都不會刪它。
 它在既有 `.pytest-tmp*` ignore 規則內，不 commit `.nbc`／`.nbi`。
@@ -448,12 +474,11 @@ rm -rf -- <worktree>/.pytest-tmp-numba-cache
 
 ### GUI cache 隔離
 
-`tests/conftest.py` 在第三方套件、子目錄 conftest 與產品模組 import 前設定
+`tests/conftest.py` 在子目錄 conftest 與測試讀取 GUI cache 根目錄前設定
 `ZCU_TOOLS_CACHE_DIR`，指向 worktree 內獨立的暫存目錄。
-建立與退出清理由可在第三方 import 前載入的 `tests/_cache_environment.py` 負責。
 GUI persistence 與 session discovery 在 Linux、Windows 和 macOS 都使用這個根目錄。
 每個 xdist worker 各自建立目錄，不使用會被 pytest 清掉的 basetemp。
-這些目錄保留到 process 結束，再由 `atexit` 清理。
+`tests/_cache_environment.py` 建立這些目錄，並用 `atexit` 在 process 結束時清理。
 巢狀 `pytest.main()` session 的 teardown 不還原 `ZCU_TOOLS_CACHE_DIR`，後續 cleanup 仍使用隔離目錄。
 
 ### Background work — 測試 teardown 必要模式

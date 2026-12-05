@@ -16,7 +16,7 @@ from zcu_tools.resources.entry import (
     snapshot,
     source_path,
 )
-from zcu_tools.resources.entry.schema import ParameterDocument
+from zcu_tools.resources.entry.schema import ParameterContent, ParameterDocument
 
 from .view_support import create_entry, registered_model
 
@@ -333,6 +333,36 @@ def test_document_fields_preserve_logical_rows_metadata_and_literal_keys(
         values.append(9)
         assert document_value(document, "N1.values") == [1, 2]
         assert calls == before_calls
+
+
+def test_summary_describes_sequences_without_exposing_component_defaults(
+    registry_state_guard: None,
+) -> None:
+    class Measured(ComponentSchema):
+        settings: YamlMap = Field(default_factory=lambda: {"samples": [1, 2]})
+
+    def describe_then_mutate(value: object) -> int:
+        assert isinstance(value, list)
+        count = len(value)
+        value.append(9)
+        return count
+
+    with registered_model("summary/defaults", Measured) as kind:
+        content = ParameterContent(
+            {
+                "format": "zcu.parameter-container",
+                "format_version": "2.0",
+                "schema_version": 1,
+                "general": {"created_at": "2026-12-05T00:00:00+00:00"},
+                "components": {"N1": {"kind": kind}},
+            }
+        )
+
+        first = content.summary(describe_then_mutate)
+
+        assert first["components"] == {"N1": {"kind": kind, "settings": {"samples": 2}}}
+        assert content.value("N1.settings.samples") == [1, 2]
+        assert content.summary(describe_then_mutate) == first
 
 
 @pytest.mark.parametrize("path", ["", ".N1", "N1.", "N1..freq"])

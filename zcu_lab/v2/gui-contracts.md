@@ -35,6 +35,8 @@ RPC kind 與 ID prefix 使用 `record`，written key 使用 `records`，不接�
 
 ## Ownership
 
+實驗 Form 不提供首發等待。不要在輸入型別、隱藏欄位、Open／Defaults 初值或來源資訊保留 `initial_delay`。首發等待由[取數程式與 builder](experiment-authoring.md#builder-與-module-的生命週期)決定，不是操作員可調的 `relax_delay`。
+
 T1、T2Echo、T2Ramsey、AmpRabi、LenRabi 與 GE 的 summary 包含 core-owned fit_quality。共用 mechanics 只投影數值與具體 summary 路徑，不重算品質。GUI 與 MCP 讀同一份結果，低 r2 不增加 accept 門檻。GE 保留 joint／ground／excited 身分，post 不產生新 fit。
 
 - `zcu_tools.gui.app.measure.adapter.value.Adapter` 擁有共用的 framework implementation，不含實驗 policy，也不認得 Experiment。作者傳入 spec，experiment_tag 由 spec.tag 取得。此 package 提供實驗定義與 domain support。
@@ -49,8 +51,7 @@ T1、T2Echo、T2Ramsey、AmpRabi、LenRabi 與 GE 的 summary 包含 core-owned 
   以既有機制求值，`seed_sources` 保存 expression 與 available 狀態。
   缺值用 `倍率 × 30 µs` 字面值，無效值留空必填，來源故障傳遞 owner 的原錯誤。
   初值可覆寫，不寫回校準。純反射的 `flux_onetone` / `check` 等待維持
-  `0.1 µs` / `0.5 µs`，六個 adapter 的 `reps` / `rounds` 不變；
-  未使用的 `initial_delay` 不宣告為實驗欄位，builder 沿用 1.0 µs 預設。auto optimizer 的 sweep `expts`
+  `0.1 µs` / `0.5 µs`，六個 adapter 的 `reps` / `rounds` 不變。Auto optimizer 的 sweep `expts`
   是 allocation resolution hint，flux 則使用中性 device-value contract。完整家族
   契約見 `measure-authoring.md`。
 - `support/measure/` 是公開支援 package，提供至少被兩個 concrete adapters 共用的 mechanics。
@@ -61,7 +62,7 @@ T1、T2Echo、T2Ramsey、AmpRabi、LenRabi 與 GE 的 summary 包含 core-owned 
   任一無效 T1 留空。
   各 Form 仍明確選擇倍率或場景，並組合表單結構。校準政策不進入 generic framework，也不擴及 writeback 或實驗順序。
   本 package 不擁有 registry order，也不 import concrete adapter。
-- `support/resonator.py` 不依賴 GUI，供 onetone/freq 與 mux/onetone core 共用模型擬合。各 core 選擇 renderer 和擬合選項，各 adapter 解析 delay prior 並決定寫回。`onetone/freq` 選用投影擬合時，adapter 讀取回傳的 delay 診斷。Core 不經 `support/measure/` 載入 GUI。
+- `support/resonator.py` 不依賴 GUI，供 `onetone/freq` 的 One pole 與 `mux/onetone` 共用模型擬合。各 core 選擇 renderer 和擬合選項，各 adapter 解析 delay prior 並決定寫回。`onetone/freq` 選用投影擬合時，adapter 讀取回傳的 delay 診斷。Two poles 直接呼叫 [fitting 的雙 pole 入口](../../lib/zcu_tools/analysis/fitting/README.md#two-pole-iq-fitting)，不提出寫回。Core 不經 `support/measure/` 載入 GUI。
 - `../definitions.py` 明確列出可重載的 adapter catalog；`../components/` 擁有 startup-only component schema 註冊。
 - Reload experiments 會重建 concrete adapters 及 family helpers，但保留 framework `Adapter` 與 `support/measure/`。
   修改這些共用基礎層需重啟 app；concrete module import 不得有硬體或背景工作副作用。

@@ -1,12 +1,14 @@
 """Single synchronous simulation entry ahead of the original acquisition mixins."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 from inspect import Signature, signature
 from threading import Event
-from typing import TYPE_CHECKING, Literal, overload
+from typing import Literal, overload
 
 import numpy as np
 from numpy.typing import NDArray
+from qick.asm_v2 import AveragerProgramV2
 from qick.qick_asm import AcquireMixin
 
 from zcu_tools.program.acquisition import (
@@ -15,49 +17,116 @@ from zcu_tools.program.acquisition import (
     ShotResult,
 )
 from zcu_tools.progress_bar import make_pbar
-from zcu_tools.simulate.boundary import AcquireRequest, Cancelled, RoundStatistics
+from zcu_tools.simulate.boundary import (
+    AcquireRequest,
+    AcquisitionMode,
+    CancellationQuery,
+    Cancelled,
+    RoundStatistics,
+)
 
+from ..ir import CompiledStream, IRCompileMixin
+from ._native_compile import NativeCompileObserver
 from .binding import SimulationBinding
 from .result import IntegratedRound, RawShots
 from .soc import SimulationSoc
-
-if TYPE_CHECKING:
-    from ..base import MyProgramV2
-
 
 # One unbound callable and its metadata, never an acquiring program instance.
 _acquire_signature: tuple[Callable[..., object], Signature] | None = None
 
 
-class SimulationAcquireMixin(ImproveAcquireMixin):
-    """Delegate rounds/hooks/Stop/processing/averaging to the normal pipeline.
+def _integrated_signature() -> Signature:
+    global _acquire_signature
+    acquire = AcquireMixin.acquire
+    cached = _acquire_signature
+    if cached is None or cached[0] is not acquire:
+        cached = (acquire, signature(acquire))
+        _acquire_signature = cached
+    return cached[1]
 
-    Bound simulations reject stepped ownership and reentry before changing hooks
-    or acquire_params. No binding leaves the original hardware path unchanged.
+
+def _reject_stepping(options: dict[str, object]) -> None:
+    if options.get("step_rounds"):
+        raise ValueError("simulation does not support step_rounds=True")
+
+
+class SimulationAcquireMixin(AveragerProgramV2):
+    """Add simulation to a QICK 0.2.436 AveragerProgramV2.
+
+    List this mixin before the original program base. Keep QICK's constructor
+    and program definition. Pass the paired SimulationSoc to acquire or
+    acquire_decimated for simulation; other SoCs use QICK's normal transport.
+    Simulation rejects stepped acquisition and unsupported compiled operations.
     """
 
     _simulation_active: bool = False
     _simulation_raw: tuple[SimulationBinding, AcquireRequest, RawShots] | None = None
     _deferred_raw_notifications: list[Callable[[], None]] | None = None
 
-    def _acquire_configured(
-        self, soc, *args, **kwargs
+    _native_observer: NativeCompileObserver | None = None
+
+    def make_program(self) -> None:
+        """Run the QICK shell builder and observe native body, control and loops."""
+        if isinstance(self, IRCompileMixin):
+            super().make_program()
+            return
+        observer = NativeCompileObserver()
+        body = self._body
+        original = vars(self).get("_body")
+
+        def observed_body(cfg) -> None:
+            self.append_macro(observer.boundary("body_start"))
+            first = len(self.macro_list)
+            body(cfg)
+            observer.mark_body_control(self, first)
+            self.append_macro(observer.boundary("body_end"))
+
+        # QICK 0.2.436 offers no hooks around its _body call. Observe the
+        # normal invocation on this instance, without replaying author code.
+        self._body = observed_body
+        try:
+            super().make_program()
+        finally:
+            if original is None:
+                del self._body
+            else:
+                self._body = original
+        observer.mark_loops(self)
+        self._native_observer = observer
+
+    def _add_label(self, label: str) -> None:
+        super()._add_label(label)
+        if self._native_observer is not None:
+            self._native_observer.label(label, self.p_addr)
+
+    def simulation_compiled_stream(self) -> CompiledStream:
+        """Return detached records for the current compile, without rerunning it.
+
+        Raise ValueError if the native QICK shell was not observed. Unsupported
+        lowered instructions and invalid structural markers fail when decoded.
+        """
+        if isinstance(self, IRCompileMixin):
+            return self.compiled_stream
+        observer = self._native_observer
+        if observer is None:
+            raise ValueError("native QICK compilation has no structural observations")
+        return observer.stream(self)
+
+    def _acquire_entry(
+        self, soc: SimulationSoc, *args, **kwargs
     ) -> list[NDArray[np.float64]] | None:
-        if not isinstance(soc, SimulationSoc):
-            self._simulation_raw = None
-            return super()._acquire_configured(soc, *args, **kwargs)
-        # Bind against QICK so its positional API and invalid-argument errors
-        # remain intact; processing modifiers have already populated extra_args.
-        global _acquire_signature
-        acquire = AcquireMixin.acquire
-        cached = _acquire_signature
-        if cached is None or cached[0] is not acquire:
-            cached = (acquire, signature(acquire))
-            _acquire_signature = cached
-        bound = cached[1].bind(self, soc, *args, **kwargs)
-        options = dict(bound.arguments)
+        options = self._integrated_options(soc, *args, **kwargs)
+        with self._simulation_call(soc, "integrated", kwargs):
+            return self._acquire_integrated(soc, **options)
+
+    def _integrated_options(
+        self, soc: SimulationSoc, *args, **kwargs
+    ) -> dict[str, object]:
+        # QICK owns the native positional API and invalid-argument checks.
+        options = _integrated_signature().bind(self, soc, *args, **kwargs).arguments
+        _reject_stepping(options)
         del options["self"], options["soc"]
-        return self._acquire_integrated(soc, **options)
+        return options
 
     def _acquire_integrated(
         self, soc: SimulationSoc, **options
@@ -87,10 +156,9 @@ class SimulationAcquireMixin(ImproveAcquireMixin):
         self._simulation_raw = None
         self.rounds_buf = []
         self.stats = []
-        program = self._program()
         # QICK compiles before loading envelopes. Simulation consumes the same
         # compiled buffers directly and has no DAC/weight transport to upload.
-        program.config_all(soc, load_envelopes=False, load_mem=False)
+        self.config_all(soc, load_envelopes=False, load_mem=False)
         if options.get("load_envelopes", True):
             self._validate_simulation_uploads(soc)
         self._prepare_statistics_averaging()
@@ -106,19 +174,18 @@ class SimulationAcquireMixin(ImproveAcquireMixin):
                 raise RuntimeError("simulation acquisition returned no result")
             return result
         finally:
-            self._close_rounds_pbar()
+            self.rounds_pbar.close()
+
+    def _requires_raw(self) -> bool:
+        return self.acquire_params["threshold"] is not None
 
     def _prepare_statistics_averaging(self) -> None:
         assert self.acquire_params is not None
         assert self.loop_dims is not None
         params = self.acquire_params
-        self._simulation_needs_raw = (
-            self.has_shot_mask_sources
-            or self._shot_reduction is not None
-            or params.get("threshold") is not None
-        )
+        self._simulation_needs_raw = self._requires_raw()
         self._simulation_normalization: list[tuple[int | None, float | None]] = []
-        for ch, ro in self._program().ro_chs.items():
+        for ch, ro in self.ro_chs.items():
             length = None if ro["edge_counting"] else ro["length"]
             offset = (
                 self._ro_offset(ch, ro.get("ro_config"))
@@ -132,8 +199,7 @@ class SimulationAcquireMixin(ImproveAcquireMixin):
         self._simulation_average_axes = (point_ndim, *range(point_ndim), point_ndim + 1)
 
     def _validate_simulation_uploads(self, soc: SimulationSoc) -> None:
-        program = self._program()
-        for channel, envelopes in enumerate(program.envelopes):
+        for channel, envelopes in enumerate(self.envelopes):
             contents = envelopes["envs"]
             if not isinstance(contents, dict):
                 raise ValueError("compiled generator envelope table is missing")
@@ -141,8 +207,8 @@ class SimulationAcquireMixin(ImproveAcquireMixin):
                 if pulse["data"].dtype != np.int16:
                     raise AssertionError("envelope data must have dtype int16")
                 soc.load_envelope(channel, pulse["data"], pulse["addr"])
-        for channel, config in program.ro_chs.items():
-            if program.soccfg["readouts"][channel]["has_weights"]:
+        for channel, config in self.ro_chs.items():
+            if self.soccfg["readouts"][channel]["has_weights"]:
                 weights = config["weights"]
                 if weights is not None and weights.dtype != np.int16:
                     raise AssertionError("readout weights must have dtype int16")
@@ -163,20 +229,26 @@ class SimulationAcquireMixin(ImproveAcquireMixin):
         soc.prepare_round()
         soc.start_src(params["start_src"])
 
-    def _finish_accumulated_round(self, cancel_flag: CancelFlagProtocol) -> bool:
+    def finish_round(self) -> bool:
+        """Complete the current round and return whether another is pending."""
         params = self.acquire_params
-        if not isinstance(params["soc"], SimulationSoc):
-            return super()._finish_accumulated_round(cancel_flag)
-        soc = params["soc"]
+        if isinstance(params["soc"], SimulationSoc) and params["type"] == "accumulated":
+            return self._finish_simulated_round(params["soc"])
+        return super().finish_round()
+
+    def _finish_simulated_round(
+        self, soc: SimulationSoc, cancel: CancellationQuery | None = None
+    ) -> bool:
+        params = self.acquire_params
         needs_raw = self._simulation_needs_raw
         try:
             result = soc.run_round(require_raw=needs_raw)
-        except Cancelled:
-            return self._stop_interrupted_round()
-        # For required raw, SoC checked Stop before publishing. A later Stop
-        # does not undo that transport or skip successful round processing.
-        if not needs_raw and cancel_flag.is_set():
-            return self._stop_interrupted_round()
+        except Cancelled as error:
+            return self._simulated_round_cancelled(error)
+        # Required raw has already passed Stop before publication; a later
+        # Stop does not undo that transport or skip successful processing.
+        if not needs_raw and cancel is not None and cancel.is_set():
+            return self._simulated_round_cancelled(Cancelled())
         if not isinstance(result, IntegratedRound):
             raise ValueError("integrated acquisition requires IntegratedRound")
         self._consume_integrated_result(soc, result)
@@ -187,26 +259,12 @@ class SimulationAcquireMixin(ImproveAcquireMixin):
             raise ValueError("rounds_remaining must be an integer")
         params["rounds_remaining"] = remaining - 1
         if remaining <= 1:
-            self._close_rounds_pbar()
+            self.rounds_pbar.close()
             return False
         return True
 
-    def _finish_decimated_round(self) -> bool:
-        soc = self.acquire_params["soc"]
-        if not isinstance(soc, SimulationSoc):
-            return super()._finish_decimated_round()
-
-        try:
-            return super()._finish_decimated_round()
-        except Cancelled:
-            return self._stop_interrupted_round()
-
-    def _program(self) -> "MyProgramV2":
-        from ..base import MyProgramV2
-
-        if not isinstance(self, MyProgramV2):
-            raise ValueError("simulation requires a MyProgramV2 frontend")
-        return self
+    def _simulated_round_cancelled(self, error: Cancelled, /) -> bool:
+        raise error
 
     def _consume_integrated_result(
         self, soc: SimulationSoc, result: IntegratedRound
@@ -214,7 +272,6 @@ class SimulationAcquireMixin(ImproveAcquireMixin):
         assert self.acquire_params is not None
         assert self.rounds_buf is not None
         assert self.avg_level is not None
-        prog = self._program()
         assert self.loop_dims is not None
         request = soc.binding.last_request
         if request is None:
@@ -227,8 +284,8 @@ class SimulationAcquireMixin(ImproveAcquireMixin):
             )
             return
         raw = soc.copy_integrated_raw()
-        self.acc_buf = [raw[ch] for ch in prog.ro_chs]
-        self.rounds_buf.append(prog._process_accumulated(self.acc_buf))
+        self.acc_buf = [raw[ch] for ch in self.ro_chs]
+        self.rounds_buf.append(self._process_accumulated(self.acc_buf))
 
     def _average_statistics(
         self, result: RoundStatistics, reps: int
@@ -265,33 +322,8 @@ class SimulationAcquireMixin(ImproveAcquireMixin):
                 if notifications is not None
                 else None,
             )
-            self.acc_buf = [raw[ch] for ch in self._program().ro_chs]
+            self.acc_buf = [raw[ch] for ch in self.ro_chs]
         return super().get_raw()
-
-    def get_shot_result(self) -> ShotResult | None:
-        """Return visible raw shots and mask for the retained integrated round.
-
-        As in the base getter, no retained raw returns None; a missing required
-        mask raises RuntimeError. Publish newly materialized deferred timing only
-        if the getter builds the shot result successfully.
-        """
-        if (
-            self._simulation_raw is None
-            or self.acc_buf is not None
-            or self._deferred_raw_notifications is not None
-        ):
-            return super().get_shot_result()
-
-        notifications: list[Callable[[], None]] = []
-        self._deferred_raw_notifications = notifications
-        try:
-            result = super().get_shot_result()
-        finally:
-            self._deferred_raw_notifications = None
-        if result is not None:
-            for notify in notifications:
-                notify()
-        return result
 
     @overload
     def acquire(
@@ -322,31 +354,22 @@ class SimulationAcquireMixin(ImproveAcquireMixin):
         **kwargs,
     ) -> list[NDArray[np.float64]] | None: ...
 
-    def acquire(
-        self,
-        soc,
-        *args,
-        rounds: int = 1,
-        **kwargs,
-    ) -> list[NDArray[np.float64]] | None:
+    def acquire(self, soc, *args, **kwargs) -> list[NDArray[np.float64]] | None:
         """Return native averaged IQ, preserving ADC declaration order.
 
         QICK threshold/angle projects normalized shots into excited fraction I
-        and zero Q. Registered shot masks hide consumed reads and mask-only
-        ADCs, use host shot averaging and reject native threshold projection.
-        Masks and shot reducers materialize each round's retained raw
-        source through the same pipeline as hardware.
-        True step_rounds prepares hardware and returns None; SimulationSoc raises
-        ValueError before admission. Extra positional options or a dynamic bool
-        retain the list-or-None type. If the simulation backend raises Cancelled,
-        acquisition discards that round and averages the completed rounds, even
-        if the Stop flag is clear. If none completed, it raises
-        StoppedPartialAcquireError.
+        and zero Q. True step_rounds prepares hardware and returns None;
+        SimulationSoc rejects stepped calls with ValueError. Native argument,
+        transport and backend errors propagate. Compact simulation statistics
+        are averaged without calling private QICK processing overrides such as
+        _process_accumulated or _average_buf. Threshold projection still uses
+        raw shots, as do the framework mask and reducer paths. The framework's
+        acquisition mixin also handles round hooks and early Stop.
         """
         if not isinstance(soc, SimulationSoc):
-            return super().acquire(soc, *args, rounds=rounds, **kwargs)
-        with self._simulation_call(soc, "integrated", kwargs):
-            return super().acquire(soc, *args, rounds=rounds, **kwargs)
+            self._simulation_raw = None
+            return super().acquire(soc, *args, **kwargs)
+        return self._acquire_entry(soc, *args, **kwargs)
 
     @overload
     def acquire_decimated(
@@ -374,57 +397,144 @@ class SimulationAcquireMixin(ImproveAcquireMixin):
     ) -> list[NDArray[np.float64]] | None: ...
 
     def acquire_decimated(
-        self, soc, *args, rounds: int = 1, **kwargs
+        self, soc, *args, **kwargs
     ) -> list[NDArray[np.float64]] | None:
         """Return decimated IQ for omitted/False step_rounds.
 
-        True prepares hardware and returns None; SimulationSoc raises ValueError
-        instead, before admission. Typing is precise with only soc positional;
-        extra positional options or a dynamic bool retain the union.
-        Nonempty herald or registered shot mask sources raise ValueError
-        because post-selection needs integrated shots.
-        If the simulation backend raises Cancelled, acquisition discards that
-        round even if the Stop flag is clear. A round already computed when
-        pacing is interrupted keeps its trace. The result averages completed
-        rounds or raises StoppedPartialAcquireError if none completed. Unbound
-        hardware uses the original QICK round path.
+        True prepares hardware and returns None; SimulationSoc rejects stepped
+        calls with ValueError. The result averages matching traces over the
+        requested rounds. A backend Cancelled propagates to native callers.
+        The framework returns the average of completed traces instead, or raises
+        StoppedPartialAcquireError if no round completed. Other argument,
+        transport and backend errors propagate.
         """
         if not isinstance(soc, SimulationSoc):
-            return super().acquire_decimated(soc, *args, rounds=rounds, **kwargs)
+            self._simulation_raw = None
+            return super().acquire_decimated(soc, *args, **kwargs)
+        if args:
+            bound = signature(AcquireMixin.acquire_decimated).bind_partial(
+                self, soc, *args
+            )
+            _reject_stepping(bound.arguments)
+        _reject_stepping(kwargs)
         with self._simulation_call(soc, "decimated", kwargs):
             self._simulation_raw = None
-            return super().acquire_decimated(soc, *args, rounds=rounds, **kwargs)
+            return super().acquire_decimated(soc, *args, **kwargs)
 
-    def _simulation_call(self, soc, mode, kwargs):
-        from contextlib import contextmanager
+    def _simulation_cancel(self, _kwargs) -> CancellationQuery | None:
+        return None
 
+    @contextmanager
+    def _simulation_call(
+        self, soc: SimulationSoc, mode: AcquisitionMode, kwargs: dict[str, object]
+    ) -> Generator[None]:
         from .compiled import build_compiled_request
 
-        @contextmanager
-        def call():
-            if kwargs.get("step_rounds", False):
-                raise ValueError("simulation does not support step_rounds=True")
-            if getattr(self, "_simulation_active", False):
-                raise RuntimeError("simulation acquisition is already active (reentry)")
-            with soc.binding.acquire() as sequence:
-                self._simulation_active = True
-                try:
-                    with soc.binding.compiling():
-                        request = build_compiled_request(
-                            self._program(),
-                            mode,
-                            soc.binding,
-                            sequence,
-                            routes=soc.routes,
-                        )
-                    cancel_flag = kwargs.get("cancel_flag")
-                    if cancel_flag is None:
-                        cancel_flag = Event()
-                        kwargs["cancel_flag"] = cancel_flag
-                    soc.install_request(request, cancel=cancel_flag)
-                    yield
-                finally:
-                    soc.release_request()
-                    self._simulation_active = False
+        if self._simulation_active:
+            raise RuntimeError("simulation acquisition is already active (reentry)")
+        with soc.binding.acquire() as sequence:
+            self._simulation_active = True
+            try:
+                with soc.binding.compiling():
+                    request = build_compiled_request(
+                        self, mode, soc.binding, sequence, routes=soc.routes
+                    )
+                soc.install_request(request, cancel=self._simulation_cancel(kwargs))
+                yield
+            finally:
+                soc.release_request()
+                self._simulation_active = False
 
-        return call()
+
+class FrameworkSimulationAcquireMixin(SimulationAcquireMixin, ImproveAcquireMixin):
+    """Compose simulation rounds with the framework's Stop and shot processing."""
+
+    def _acquire_entry(
+        self, soc: SimulationSoc, *args, **kwargs
+    ) -> list[NDArray[np.float64]] | None:
+        _reject_stepping(kwargs)
+        if args:
+            self._check_positional_stepping(soc, args)
+        with self._simulation_call(soc, "integrated", kwargs):
+            # Let the framework's modifiers populate extra_args before QICK binding.
+            return super(SimulationAcquireMixin, self).acquire(soc, *args, **kwargs)
+
+    def _check_positional_stepping(
+        self, soc: SimulationSoc, args: tuple[object, ...]
+    ) -> None:
+        # The framework adds its own options. Preflight only stepping; other
+        # positional binding errors still belong to the configured acquire.
+        try:
+            bound = _integrated_signature().bind_partial(self, soc, *args)
+        except TypeError:
+            return
+        _reject_stepping(bound.arguments)
+
+    def _acquire_configured(
+        self, soc, *args, **kwargs
+    ) -> list[NDArray[np.float64]] | None:
+        if not isinstance(soc, SimulationSoc):
+            return super()._acquire_configured(soc, *args, **kwargs)
+        options = self._integrated_options(soc, *args, **kwargs)
+        return self._acquire_integrated(soc, **options)
+
+    def _requires_raw(self) -> bool:
+        return (
+            self.has_shot_mask_sources
+            or self._shot_reduction is not None
+            or super()._requires_raw()
+        )
+
+    def _simulation_cancel(self, kwargs) -> CancellationQuery:
+        cancel_flag = kwargs.get("cancel_flag")
+        if cancel_flag is None:
+            cancel_flag = Event()
+            kwargs["cancel_flag"] = cancel_flag
+        return cancel_flag
+
+    def finish_round(self) -> bool:
+        """Complete one round, then run the framework's Stop and hook logic."""
+        return super(SimulationAcquireMixin, self).finish_round()
+
+    def _finish_accumulated_round(self, cancel_flag: CancelFlagProtocol) -> bool:
+        soc = self.acquire_params["soc"]
+        if not isinstance(soc, SimulationSoc):
+            return super()._finish_accumulated_round(cancel_flag)
+        return self._finish_simulated_round(soc, cancel_flag)
+
+    def _simulated_round_cancelled(self, _error: Cancelled, /) -> bool:
+        return self._stop_interrupted_round()
+
+    def _finish_decimated_round(self) -> bool:
+        soc = self.acquire_params["soc"]
+        if not isinstance(soc, SimulationSoc):
+            return super()._finish_decimated_round()
+        try:
+            return super()._finish_decimated_round()
+        except Cancelled:
+            return self._stop_interrupted_round()
+
+    def get_shot_result(self) -> ShotResult | None:
+        """Return visible raw shots and mask for the retained integrated round.
+
+        As in the base getter, no retained raw returns None; a missing required
+        mask raises RuntimeError. Publish newly materialized deferred timing only
+        if the getter builds the shot result successfully.
+        """
+        if (
+            self._simulation_raw is None
+            or self.acc_buf is not None
+            or self._deferred_raw_notifications is not None
+        ):
+            return super().get_shot_result()
+
+        notifications: list[Callable[[], None]] = []
+        self._deferred_raw_notifications = notifications
+        try:
+            result = super().get_shot_result()
+        finally:
+            self._deferred_raw_notifications = None
+        if result is not None:
+            for notify in notifications:
+                notify()
+        return result

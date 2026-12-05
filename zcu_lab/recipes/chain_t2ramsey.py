@@ -123,7 +123,7 @@ async def chain_t2ramsey(
     tab.check_ready()
 
     await tab.run()
-    try:
+    with tab.save_on_exit():
         analysis = await tab.analyze("primary", result=ChainT2RamseySummary)
         if analysis.result is None:
             return ChainT2RamseyReport(
@@ -159,8 +159,6 @@ async def chain_t2ramsey(
             tail_fraction=analysis.result.tail_fraction,
             first_read_t2_us=report_number(analysis.result.first_read_t2),
         )
-    finally:
-        tab.save()
 
 
 DEFINITION = chain_t2ramsey

@@ -71,9 +71,10 @@ def capture_environment(request, tmp_path, monkeypatch):
         try:
             yield env, engines
         finally:
-            if env.close_backend is not None:
-                env.close_backend()
-            env.devices.close_all_devices()
+            try:
+                env.close()
+            finally:
+                env.devices.close_all_devices()
 
     return name, build
 

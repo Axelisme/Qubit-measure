@@ -55,7 +55,6 @@ def make_form(ctx: FormContext) -> Form[MuxOnetoneCfg]:
             "reset": Hidden(),
             "readout": readout,
             "df": Range(-10.0, 10.0, expts=101),
-            "initial_delay": Hidden(),
         },
         fixed_elements=(READOUT_ELEMENTS,),
     ).with_seed_metadata(mux_readout_seed_metadata(readout))

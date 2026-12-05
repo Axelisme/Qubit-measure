@@ -6,17 +6,16 @@ from pathlib import Path
 import numpy as np
 from numpy.typing import NDArray
 from pydantic import TypeAdapter
+from zcu_tools.program.v2 import CZGate
 from zcu_tools.program.v2.modules import ArbWaveformCfg, FlatTopWaveformCfg
-
-from zcu_lab.v2.support.paired_drive import QubitDriveCfg
 
 _FINGERPRINTS = TypeAdapter(dict[str, str])
 
 
-def start_asset_paths(drive: QubitDriveCfg) -> tuple[str, ...]:
-    """Return distinct file paths referenced by the two starting CZ pulses."""
+def start_asset_paths(gate: CZGate.Cfg) -> tuple[str, ...]:
+    """Return distinct absolute paths for file-backed arb envelopes in the starting gate."""
     paths: dict[str, None] = {}
-    for pulse in (drive.qubit1, drive.qubit2):
+    for pulse in (gate.pulse_qubit1, gate.pulse_qubit2):
         waveform = pulse.waveform
         if isinstance(waveform, FlatTopWaveformCfg):
             waveform = waveform.raise_waveform
@@ -30,13 +29,14 @@ def _sha256(path: str) -> str:
         return file_digest(asset, "sha256").hexdigest()
 
 
-def capture_start_assets(drive: QubitDriveCfg) -> NDArray[np.uint8] | None:
+def capture_start_assets(gate: CZGate.Cfg) -> NDArray[np.uint8] | None:
     """Record SHA-256 of each original file; no snapshot for built-in pulses.
 
-    Native grouped data accepts numeric arrays. Store the optional manifest as
-    UTF-8 bytes so its diagnostic paths also survive an unavailable typed cfg.
+    Take the file references from gate; missing or unreadable files raise.
+    Store the optional manifest as UTF-8 bytes so its diagnostic paths also
+    survive an unavailable typed cfg in native grouped data.
     """
-    paths = start_asset_paths(drive)
+    paths = start_asset_paths(gate)
     if not paths:
         return None
     fingerprints = {path: _sha256(path) for path in paths}

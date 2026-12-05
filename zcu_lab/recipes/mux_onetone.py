@@ -137,7 +137,7 @@ async def mux_onetone(
     )
 
     await tab.run()
-    try:
+    with tab.save_on_exit():
         fit = await tab.analyze(
             "primary",
             updates={
@@ -154,7 +154,7 @@ async def mux_onetone(
         answer = await tab.ask_writeback()
         applied = False
         if answer.accepted:
-            receipt = tab.accept_writeback(answer.items)
+            receipt = tab.accept_writeback(answer.selections)
             receipt.raise_for_error()
             applied = bool(receipt.items)
 
@@ -194,8 +194,6 @@ async def mux_onetone(
             resonators_diagnostic=fit.result.resonators_diagnostic,
             writeback_applied=applied,
         )
-    finally:
-        tab.save()
 
 
 DEFINITION = mux_onetone
