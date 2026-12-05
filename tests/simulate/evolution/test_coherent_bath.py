@@ -143,14 +143,18 @@ def test_idle_omits_negligible_transfer_without_changing_populations(
     assert loose[0, 3, 1] == pytest.approx(0j, abs=1e-14)
     rate = 0.06 + 0.10
     expected = (
-        coherence * (0.06 / rate) * -np.expm1(-rate * duration)
+        coherence
+        * (0.06 / rate)
+        * -np.expm1(-rate * duration)
         * np.exp((-_QUBIT_GAMMA2 - 2j * np.pi * _QUBIT_GHZ) * duration)
     )
     assert tight[0, 3, 1] == pytest.approx(expected, abs=1e-14)
 
 
 def test_unmigrated_dop853_ignores_groups_during_a_drive() -> None:
-    drive = np.kron(np.array([[0, 0.01], [0.01, 0]], dtype=complex), np.eye(2))
+    drive = np.asarray(
+        np.kron(np.array([[0, 0.01], [0.01, 0]]), np.eye(2)), dtype=np.complex128
+    )
     model = replace(
         _model(0.0, 0.06, 0.10),
         drives=(evolution.SecularDrive("drive", drive, np.zeros_like(drive)),),

@@ -9,7 +9,7 @@ from scipy.linalg import expm
 
 from ..kernel import ApplyContext, KernelContext, Prepared, SegmentTable
 from ..secular import FluxLevel
-from ._secular import CoupledCoherences, SecularBath, secular_bath
+from ._secular import CoupledCoherences, SecularBathMap, secular_bath_map
 
 
 @dataclass(frozen=True)
@@ -50,7 +50,8 @@ class T4:
 
     Population propagation is exp(Q*t). Uncoupled coherences get their exact
     energy phase and decay. Connected coherences evolve together with the same
-    phase and decay in each exact block. No density is read in prepare.
+    phase and decay in each exact block unless the input-dependent transfer
+    bound fits inside the omission allowance. No density is read in prepare.
     """
 
     name = "t4"
@@ -101,7 +102,7 @@ class T4:
         source, budget = context.source, context.budget
         del table, rows, budget
         baths: dict[
-            tuple[FluxLevel, bytes], tuple[SecularBath, NDArray[np.float64]]
+            tuple[FluxLevel, bytes], tuple[SecularBathMap, NDArray[np.float64]]
         ] = {}
         populations, coherences, coupled = [], [], []
         for key in keys:
@@ -110,7 +111,7 @@ class T4:
                 model = source.shifted_model(*model_key)
                 energy = model.energies_ghz
                 phase_rate = -2 * np.pi * (energy[:, None] - energy[None, :])
-                baths[model_key] = secular_bath(model), phase_rate
+                baths[model_key] = secular_bath_map(model), phase_rate
             bath, phase_rate = baths[model_key]
             duration = float(key["duration"])
             populations.append(expm(duration * bath.population_generator))
@@ -160,8 +161,7 @@ class T4:
         Return an all-False bool mask aligned with rows; no post-apply check.
         """
         context.require_no_plan()
-        budget = context.budget
-        del table, budget
+        del table
         if not isinstance(prepared, _Static):
             raise ValueError("T4 requires its own prepared payload")
         _apply(prepared.population, prepared.coherence, key_index, states)
@@ -169,5 +169,5 @@ class T4:
             for key, rho in zip(key_index, states, strict=True):
                 step = prepared.coupled[key]
                 if step is not None:
-                    step.apply(rho)
+                    step.apply(rho, context.budget)
         return np.zeros(len(rows), dtype=np.bool_)

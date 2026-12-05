@@ -1,6 +1,6 @@
 # Evolution kernels
 
-**Last updated:** 2026-12-03，Secular 相干轉移
+**Last updated:** 2026-12-06，Secular 相干轉移
 
 **讀者：** framework-dev、agent。查找演化算法的數值 owner，以及 kernel 與 dispatch、scheduler 的接縫。
 
@@ -10,9 +10,11 @@
 每個算法將數值實作與專用 helpers 留在自己的模組。
 多個算法需要同一運算時，共用其數值 owner，不呼叫另一個 kernel class 的方法。
 `simulate/baths.py` 將方向率換成 population generator。
-`_secular.py` 組合該 generator、逐元素相干衰減與共同浴的稀疏相干轉移。
-`t4` 提供時長與 H0 相位速率，由 `_secular.py` 對相連的 coherence block 一起解。
-逐元素耗散半步仍供尚未遷移的 gate family 使用。`evolution/state.py` 擁有 density 基底轉換。
+`_secular.py` 的 `SecularBathMap` 組合該 generator、逐元素相干衰減與共同浴的稀疏相干轉移。
+`t4` 提供時長與 H0 相位速率，由 owner 對相連的 coherence block 一起解。
+套用時若輸入相干所能造成的轉移小於逐段預算的 1%，owner 只套衰減與相位。
+`_workload_facts.py` 的 `SecularBath` 只記錄 population generator 與逐元素相干衰減。
+尚未遷移的 family 忽略群組。`evolution/state.py` 擁有 density 基底轉換。
 `slow_envelope` 的耗散 DC channel 重用 `_dyson_model.py` 的 row-major generator
 與 commutator，不改 secular bath 定義。非零載波仍使用 midpoint-held Strang steps。
 `_flux_expansion.py` 擁有連續 flux 的插值與 Hamiltonian 累加。
