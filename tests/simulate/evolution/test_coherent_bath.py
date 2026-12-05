@@ -115,6 +115,37 @@ def test_ramsey_xy_and_population_follow_spectator_telegraph_model(
         np.testing.assert_allclose(xy, resolvable, rtol=0, atol=2e-4)
 
 
+@pytest.mark.parametrize("coherence", [0.0, 1e-7], ids=["diagonal", "weak"])
+def test_idle_omits_negligible_transfer_without_changing_populations(
+    coherence: float,
+) -> None:
+    duration = 3.0
+    model = _model(0.0, 0.06, 0.10)
+    initial = np.diag([0.5, 0.0, 0.5, 0.0]).astype(complex)
+    initial[2, 0] = initial[0, 2] = coherence
+    timeline = batch(1, duration=duration)
+    with (
+        closing(evolution.ModelSource(initial, lambda level: model)) as source,
+        closing(evolution.Engine(1, families=("t4",))) as engine,
+    ):
+        loose = engine.evolve(source, (timeline,)).densities
+        tight = engine.evolve(source, (timeline,), budget=1e-10).densities
+    np.testing.assert_allclose(
+        loose.diagonal(axis1=1, axis2=2),
+        tight.diagonal(axis1=1, axis2=2),
+        rtol=0,
+        atol=1e-14,
+    )
+    # There is no initial coherence in the excited spectator sector.
+    assert loose[0, 3, 1] == pytest.approx(0j, abs=1e-14)
+    rate = 0.06 + 0.10
+    expected = (
+        coherence * (0.06 / rate) * -np.expm1(-rate * duration)
+        * np.exp((-_QUBIT_GAMMA2 - 2j * np.pi * _QUBIT_GHZ) * duration)
+    )
+    assert tight[0, 3, 1] == pytest.approx(expected, abs=1e-14)
+
+
 def test_echo_continuation_refocuses_stark_detuning_but_not_spectator_switches() -> (
     None
 ):
