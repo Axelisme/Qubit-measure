@@ -3,10 +3,13 @@
 from fractions import Fraction
 from pathlib import Path
 
+import numpy as np
 import pytest
 from qick.asm_v2 import QickSweep1D
 from ruamel.yaml import YAML
-from zcu_tools.program.v2 import ModuleCfgFactory, TimelineBuilder
+from zcu_tools.core.waveform_format import WaveformFile, WaveformSamples, encode_npz
+from zcu_tools.program.v2 import CZGate, ModuleCfgFactory, Pulse, TimelineBuilder
+from zcu_tools.program.v2.modules import ArbWaveformCfg
 from zcu_tools.resources.context.library import ModuleLibrary
 
 from tests.program._profiles import load_soccfg
@@ -84,6 +87,78 @@ def test_persisted_cz_pulses_share_an_origin_and_join_at_the_later_end(
         program.soccfg.deg2reg(17.0, gen_ch=0),
         program.soccfg.deg2reg(61.0, gen_ch=1),
     )
+
+
+@pytest.mark.parametrize(
+    ("overrides", "message"),
+    [
+        ({"freq": 5100.0}, "freq must match pulse_qubit1.freq"),
+        ({"waveform": {"style": "const", "length": 0.3}}, "waveform.length must match"),
+        ({"pre_delay": 0.05}, "pre_delay must match pulse_qubit1.pre_delay"),
+        ({"freq": float("nan")}, "freq must be a finite scalar"),
+        ({"gain": QickSweep1D("scan", 0.1, 0.2)}, "gain must be a finite scalar"),
+        ({"phase": float("inf")}, "phase must be a finite scalar"),
+        ({"pre_delay": float("inf")}, "pre_delay must be a finite scalar"),
+        ({"post_delay": float("inf")}, "post_delay must be a finite scalar"),
+        (
+            {"waveform": {"style": "const", "length": 0.0}},
+            "waveform.length must be a finite positive scalar",
+        ),
+    ],
+)
+def test_native_cz_rejects_invalid_pair(
+    overrides: dict[str, object], message: str
+) -> None:
+    first = {
+        "ch": 0,
+        "nqz": 1,
+        "freq": 5000.0,
+        "gain": 0.1,
+        "waveform": {"style": "const", "length": 0.1},
+    }
+    with pytest.raises(ValueError, match=rf"pulse_qubit2\.{message}"):
+        CZGate.Cfg.model_validate(
+            {
+                "qubit1": "Q1",
+                "qubit2": "Q2",
+                "pulse_qubit1": first,
+                "pulse_qubit2": {**first, "ch": 1, **overrides},
+            }
+        )
+
+
+def arb_pulse(path: Path, ch: int, *, length: float | None) -> Pulse.Cfg:
+    if length is not None:
+        samples = WaveformSamples(np.array([0.0, length]), np.array([0.0, 0.25]), None)
+        path.write_bytes(encode_npz(WaveformFile(samples, recipe_json=None)))
+    return Pulse.Cfg(
+        waveform=ArbWaveformCfg(data=path.stem, path=str(path)),
+        ch=ch,
+        nqz=1,
+        freq=1000.0,
+        gain=0.1,
+    )
+
+
+def test_native_cz_rejects_different_lengths_from_available_arb_assets(
+    tmp_path: Path,
+) -> None:
+    first = arb_pulse(tmp_path / "first.npz", 0, length=0.1)
+    second = arb_pulse(tmp_path / "second.npz", 1, length=0.3)
+    with pytest.raises(ValueError, match=r"pulse_qubit2\.waveform\.length must match"):
+        CZGate.Cfg(qubit1="Q1", qubit2="Q2", pulse_qubit1=first, pulse_qubit2=second)
+
+
+def test_native_cz_retains_missing_arb_path_but_cannot_play_it(tmp_path: Path) -> None:
+    first = arb_pulse(tmp_path / "missing.npz", 0, length=None)
+    second = arb_pulse(tmp_path / "second.npz", 1, length=0.1)
+    cfg = CZGate.Cfg(qubit1="Q1", qubit2="Q2", pulse_qubit1=first, pulse_qubit2=second)
+    builder = TimelineBuilder(
+        load_soccfg(2, 1), reps=1, initial_delay=0, relax_delay=0.02
+    )
+    builder.emit(cfg.build("cz"))
+    with pytest.raises(FileNotFoundError, match=r"missing\.npz"):
+        builder.build()
 
 
 def test_cz_playback_knobs_set_both_lines_or_the_named_gain(tmp_path: Path) -> None:

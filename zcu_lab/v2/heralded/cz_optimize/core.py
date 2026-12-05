@@ -57,6 +57,7 @@ from zcu_lab.v2.support.paired_counts import (
 from zcu_lab.v2.support.paired_rb_scheduling import (
     cz_corrections,
     emit_sequence,
+    require_cz_corrections,
     validate_x_pulses,
 )
 from zcu_lab.v2.support.paired_rb_sequence import make_rb_arms
@@ -264,12 +265,7 @@ class HeraldedCZOptimizeCfg(ConfigBase):
         ),
     ] = Field(default_factory=list)
 
-    @field_validator("gate")
-    @classmethod
-    def require_corrections(cls, gate: CZGate.Cfg) -> CZGate.Cfg:
-        """Return the gate unchanged or reject missing local Z corrections."""
-        cz_corrections(gate)
-        return gate
+    _require_corrections = field_validator("gate")(require_cz_corrections)
 
     @model_validator(mode="after")
     def validate_sequence_inputs(self) -> Self:

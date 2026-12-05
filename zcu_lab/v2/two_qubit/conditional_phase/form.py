@@ -39,7 +39,7 @@ def make_form(ctx: FormContext) -> Form[ConditionalPhaseCfg]:
             "x90_qubit1": Slot("$qubit1.module.x90"),
             "x90_qubit2": Slot("$qubit2.module.x90"),
             "readout": readout,
-            "gate": captured_cz_gate(ctx, qubits),
+            "gate": captured_cz_gate(ctx, qubits, hide_swept_frequency=True),
             "frequency": Range(None, None, expts=101),
         },
     ).with_seed_metadata(mux_readout_seed_metadata(readout))

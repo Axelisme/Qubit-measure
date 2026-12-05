@@ -380,8 +380,10 @@ class LibrarySnapshot:
             spec = TypeAdapter(ModuleSpec).validate_python(
                 self._content.spec(path), extra="ignore"
             )
-            if isinstance(spec, CZGateSpec) != (partition == "gates"):
-                raise ValueError(f"Wrong module family for partition: {path!r}")
+            if partition == "gates" and not isinstance(spec, CZGateSpec):
+                raise ValueError(f"Partition 'gates' requires gate/cz: {path!r}")
+            if partition != "gates" and isinstance(spec, CZGateSpec):
+                raise ValueError(f"gate/cz requires partition 'gates': {path!r}")
             return spec
         library = self._document.components[component]
         match partition:

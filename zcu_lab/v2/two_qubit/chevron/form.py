@@ -35,7 +35,9 @@ def make_form(ctx: FormContext) -> Form[ChevronCfg]:
             "x180_qubit1": Slot("$qubit1.module.x180"),
             "x180_qubit2": Slot("$qubit2.module.x180"),
             "readout": readout,
-            "gate": captured_cz_gate(ctx, qubits, cosine_fallback=True),
+            "gate": captured_cz_gate(
+                ctx, qubits, cosine_fallback=True, hide_swept_frequency=True
+            ),
             "frequency": Range(None, None, expts=31),
             "duration": Range(None, None, expts=101),
         },

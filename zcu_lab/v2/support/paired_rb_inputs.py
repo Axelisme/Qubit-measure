@@ -13,7 +13,10 @@ from zcu_lab.v2.support.paired_counts import (
     POINT_ALIAS_DESCRIPTION,
     validate_qubit_tones,
 )
-from zcu_lab.v2.support.paired_rb_scheduling import cz_corrections, validate_x_pulses
+from zcu_lab.v2.support.paired_rb_scheduling import (
+    require_cz_corrections,
+    validate_x_pulses,
+)
 
 
 class RBInputs[ResetT](ConfigBase):
@@ -136,12 +139,7 @@ class RBInputs[ResetT](ConfigBase):
         ),
     ]
 
-    @field_validator("gate")
-    @classmethod
-    def require_corrections(cls, gate: CZGate.Cfg) -> CZGate.Cfg:
-        """Return the gate unchanged or reject missing local Z corrections."""
-        cz_corrections(gate)
-        return gate
+    _require_corrections = field_validator("gate")(require_cz_corrections)
 
     @field_validator("depth", "seed")
     @classmethod

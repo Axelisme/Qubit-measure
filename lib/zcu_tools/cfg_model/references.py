@@ -29,10 +29,6 @@ def module_arb_keys(spec: ModuleSpec, resolver: ModuleResolver) -> frozenset[str
     """
     if isinstance(spec, (PulseSpec, PulseReadoutSpec)):
         return _waveform_arb_keys(spec.waveform, resolver)
-    if isinstance(spec, CZGateSpec):
-        return _waveform_arb_keys(
-            spec.pulse_qubit1.waveform, resolver
-        ) | _waveform_arb_keys(spec.pulse_qubit2.waveform, resolver)
 
     keys: set[str] = set()
     for field in direct_pulse_fields(spec.type):

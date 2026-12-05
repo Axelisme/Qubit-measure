@@ -181,19 +181,29 @@ def _expand_inline_module(
         raise _resolution_error(root, chain, expected, str(exc)) from exc
 
 
-def direct_pulse_fields(kind: object) -> tuple[str, ...]:
-    """Return direct PulseSpec field names of a composite module kind, or no fields."""
+def _direct_pulse_sources(
+    kind: object,
+) -> dict[str, Literal["ref_or_inline", "inline"]]:
     match kind:
         case "reset/pulse":
-            return ("pulse_cfg",)
+            return {"pulse_cfg": "ref_or_inline"}
         case "reset/two_pulse":
-            return ("pulse1_cfg", "pulse2_cfg")
+            return {"pulse1_cfg": "ref_or_inline", "pulse2_cfg": "ref_or_inline"}
         case "reset/bath":
-            return ("cavity_tone_cfg", "qubit_tone_cfg", "pi2_cfg")
+            return {
+                "cavity_tone_cfg": "ref_or_inline",
+                "qubit_tone_cfg": "ref_or_inline",
+                "pi2_cfg": "ref_or_inline",
+            }
         case "gate/cz":
-            return ("pulse_qubit1", "pulse_qubit2")
+            return {"pulse_qubit1": "inline", "pulse_qubit2": "inline"}
         case _:
-            return ()
+            return {}
+
+
+def direct_pulse_fields(kind: object) -> tuple[str, ...]:
+    """Return direct PulseSpec field names of a composite module kind, or no fields."""
+    return tuple(_direct_pulse_sources(kind))
 
 
 def _expand_module_children(
@@ -208,10 +218,10 @@ def _expand_module_children(
             if (child := data.get(field)) is not None:
                 data[field] = _isolated_raw(_expand_module(child, context, root, chain))
         return
-    expand_pulse = _expand_inline_module if kind == "gate/cz" else _expand_module
-    for field in direct_pulse_fields(kind):
+    for field, source in _direct_pulse_sources(kind).items():
         if field not in data:
             continue
+        expand_pulse = _expand_inline_module if source == "inline" else _expand_module
         try:
             child = expand_pulse(data[field], context, root, chain, expected="pulse")
         except ValueError as exc:

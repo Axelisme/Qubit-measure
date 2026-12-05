@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections.abc import Callable
 from copy import deepcopy
 from math import isfinite
-from typing import Annotated, Literal, Protocol, runtime_checkable
+from typing import Annotated, Literal, Protocol
 
 from pydantic import (
     BeforeValidator,
@@ -481,21 +482,66 @@ class CZGateSpec(_CZGateFields[PulseSpec]):
     """Persistent CZ gate with two inline pulses. Each waveform may use a library key."""
 
 
-@runtime_checkable
 class _TunablePulse(Protocol):
+    @property
+    def freq(self) -> float | QickParam: ...
+    @property
+    def gain(self) -> float | QickParam: ...
+    @property
+    def phase(self) -> float | QickParam: ...
+    @property
+    def pre_delay(self) -> float | QickParam: ...
+    @property
+    def post_delay(self) -> float | QickParam: ...
+
     def set_param(self, name: str, value: float | QickParam) -> None: ...
 
 
-class CZGatePlaybackFields[PulseT: _TunablePulse](_CZGateFields[PulseT]):
+class CZGatePlaybackFields[PulseT](_CZGateFields[PulseT]):
     """CZ settings shared by core and native playback; pulses have resolved knobs."""
 
-    def set_param(self, name: str, value: float | QickParam) -> None:
+    # Keep the Protocol bound off the Pydantic model's schema parameters.
+    def validate_pair[T: _TunablePulse](
+        self: CZGatePlaybackFields[T],
+        length_of: Callable[[T], float | QickParam | None],
+    ) -> None:
+        """Validate both pulses at construction, before set_param can apply sweeps.
+
+        length_of reports each envelope length in µs, or None if its playback
+        asset is missing. Raise ValueError naming non-scalar or non-finite
+        knobs, non-positive known lengths, and mismatches in carrier,
+        pre-delay or two known lengths. Asset read and format errors propagate.
+        """
+        first, second = self.pulse_qubit1, self.pulse_qubit2
+        first_length = _validate_cz_pulse_and_get_length(
+            first, "pulse_qubit1", length_of
+        )
+        second_length = _validate_cz_pulse_and_get_length(
+            second, "pulse_qubit2", length_of
+        )
+        if first.freq != second.freq:
+            raise ValueError("pulse_qubit2.freq must match pulse_qubit1.freq")
+        if (
+            first_length is not None
+            and second_length is not None
+            and first_length != second_length
+        ):
+            raise ValueError(
+                "pulse_qubit2.waveform.length must match pulse_qubit1.waveform.length"
+            )
+        if first.pre_delay != second.pre_delay:
+            raise ValueError("pulse_qubit2.pre_delay must match pulse_qubit1.pre_delay")
+
+    def set_param[T: _TunablePulse](
+        self: CZGatePlaybackFields[T], name: str, value: float | QickParam
+    ) -> None:
         """Set both frequencies (MHz), both lengths (µs), or one gain (gain1/gain2).
 
         Values may be scalar or QICK sweeps. Unknown names and values rejected
         by the child pulse or its waveform raise ValueError.
         """
         if name in ("freq", "length"):
+            # Prepare both updates before committing either in case one rejects the value.
             first = deepcopy(self.pulse_qubit1)
             second = deepcopy(self.pulse_qubit2)
             first.set_param(name, value)
@@ -510,7 +556,9 @@ class CZGatePlaybackFields[PulseT: _TunablePulse](_CZGateFields[PulseT]):
             raise ValueError(f"Unknown CZ gate parameter: {name}")
 
 
-def _cz_pulse_length(pulse: PulseCfg, field: str) -> float:
+def _validate_cz_pulse_and_get_length[T: _TunablePulse](
+    pulse: T, field: str, length_of: Callable[[T], float | QickParam | None]
+) -> float | None:
     for knob, value in (
         ("freq", pulse.freq),
         ("gain", pulse.gain),
@@ -520,7 +568,9 @@ def _cz_pulse_length(pulse: PulseCfg, field: str) -> float:
     ):
         if not isinstance(value, float) or not isfinite(value):
             raise ValueError(f"{field}.{knob} must be a finite scalar")
-    length = pulse.waveform.length
+    length = length_of(pulse)
+    if length is None:
+        return None
     if not isinstance(length, float) or not isfinite(length) or length <= 0:
         raise ValueError(f"{field}.waveform.length must be a finite positive scalar")
     return length
@@ -534,20 +584,9 @@ class CZGateCfg(CZGatePlaybackFields[PulseCfg], AbsModuleCfg):
     """
 
     def model_post_init(self, context: object) -> None:
-        """Reject invalid playbacks at construction; subsequent set_param may apply sweeps."""
+        """Validate scalar playback knobs and compare resolved pulse lengths."""
         del context
-        first, second = self.pulse_qubit1, self.pulse_qubit2
-        first_length = _cz_pulse_length(first, "pulse_qubit1")
-        second_length = _cz_pulse_length(second, "pulse_qubit2")
-        for field, left, right in (
-            ("freq", first.freq, second.freq),
-            ("waveform.length", first_length, second_length),
-            ("pre_delay", first.pre_delay, second.pre_delay),
-        ):
-            if left != right:
-                raise ValueError(
-                    f"pulse_qubit2.{field} must match pulse_qubit1.{field}"
-                )
+        self.validate_pair(lambda pulse: pulse.waveform.length)
 
 
 type ModuleSpec = Annotated[

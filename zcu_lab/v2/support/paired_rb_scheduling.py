@@ -1,7 +1,7 @@
 """Shared per-qubit pulse timing and virtual frames for two-qubit RB."""
 
 import math
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from zcu_tools.program.v2 import (
@@ -34,6 +34,12 @@ def cz_corrections(gate: CZGate.Cfg) -> tuple[float, float]:
             "Gate correction_qubit2_deg is required for RB and CZ optimization"
         )
     return first, second
+
+
+def require_cz_corrections(gate: CZGate.Cfg) -> CZGate.Cfg:
+    """Return gate unchanged or raise ValueError naming a missing local Z correction."""
+    cz_corrections(gate)
+    return gate
 
 
 def validate_x_pulses(
@@ -89,7 +95,7 @@ def emit_depth_sweep(
         builder,
         x90,
         x180,
-        lambda index: builder.emit(CZGate(f"gate_{index}_cz", gate)),
+        gate,
         corrections,
     )
 
@@ -131,9 +137,8 @@ def emit_sequence(
     and Z90 advance the frames. CZ plays both lines at their configured phases.
     Clifford and CZ boundaries align both qubits.
     Leave the recovery's end on default for the next module. Reserve
-    rb_qubit1_time, rb_qubit2_time and gate-indexed CZ timeline names. An unrequested
-    depth raises KeyError; a null correction raises ValueError; compilation
-    errors propagate at build.
+    rb_qubit1_time and rb_qubit2_time. An unrequested depth raises KeyError;
+    a null correction raises ValueError; compilation errors propagate at build.
     """
     recovery = arm.recoveries[depth]
     corrections = cz_corrections(gate)
@@ -142,20 +147,11 @@ def emit_sequence(
         builder,
         x90,
         x180,
-        lambda index: _emit_drive_pair(builder, index, gate),
+        gate,
         corrections,
     )
     player.play(arm.cliffords[:depth])
     player.recover(recovery)
-
-
-def _emit_drive_pair(builder: TimelineBuilder, index: int, gate: CZGate.Cfg) -> None:
-    """Emit the optimizer's candidate from default and leave its later end there."""
-    line1, line2 = f"gate_{index}_cz_qubit1_time", f"gate_{index}_cz_qubit2_time"
-    builder.fork("default", into=[line1, line2])
-    builder.emit(Pulse(f"gate_{index}_cz_qubit1", gate.pulse_qubit1), timeline=line1)
-    builder.emit(Pulse(f"gate_{index}_cz_qubit2", gate.pulse_qubit2), timeline=line2)
-    builder.join(line1, line2, into="default")
 
 
 def compile_depth_sweep(builder: TimelineBuilder, arm: RBArm) -> TimelineProgramV2:
@@ -184,7 +180,7 @@ class _GatePlayer:
     builder: TimelineBuilder
     x90: tuple[Pulse.Cfg, Pulse.Cfg]
     x180: tuple[Pulse.Cfg, Pulse.Cfg]
-    emit_cz: Callable[[int], None]
+    gate: CZGate.Cfg
     corrections: tuple[float, float]
     frames: tuple[float, float] = (0.0, 0.0)
     next_gate: int = 0
@@ -234,7 +230,7 @@ class _GatePlayer:
     def _play_cz(self, index: int) -> None:
         """Align both qubits, play both CZ lines together, restart at the CZ end."""
         self.builder.join(*_QUBIT_TIMELINES, into="default")
-        self.emit_cz(index)
+        self.builder.emit(CZGate(f"gate_{index}_cz", self.gate))
         for timeline in _QUBIT_TIMELINES:
             self.builder.join("default", into=timeline)
 

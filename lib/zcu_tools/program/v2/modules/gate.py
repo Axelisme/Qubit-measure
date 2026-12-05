@@ -2,15 +2,27 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import TYPE_CHECKING, TypeAlias
+
+from qick.asm_v2 import QickParam
 
 from zcu_tools.cfg_model import CZGatePlaybackFields
 
 from .base import AbsModuleCfg, Module
 from .pulse import Pulse, PulseCfg
+from .waveform import ArbWaveformCfg
 
 if TYPE_CHECKING:
     from ..timeline import TimelineProgramV2
+
+
+def _length_when_present(pulse: PulseCfg) -> float | QickParam | None:
+    waveform = pulse.waveform
+    if isinstance(waveform, ArbWaveformCfg) and not Path(waveform.path).exists():
+        # Retain historical cfg for analysis; playback still requires the asset.
+        return None
+    return waveform.length
 
 
 class CZGateCfg(CZGatePlaybackFields[PulseCfg], AbsModuleCfg):
@@ -18,8 +30,17 @@ class CZGateCfg(CZGatePlaybackFields[PulseCfg], AbsModuleCfg):
 
     For a persisted gate, use ModuleCfgFactory.from_core to translate its
     validated pair and resolve any waveform paths before constructing CZGate.
-    Corrections remain metadata for the calling sequence.
+    Construction requires finite scalar pulse knobs and matching carrier
+    frequencies, pre-delays and positive envelope lengths. A missing file-backed
+    arb defers its length check so a saved cfg can still be analyzed, but it
+    cannot play without the asset. Set sweeps after construction with set_param.
+    Post-delays may differ; corrections are metadata for the calling sequence.
     """
+
+    def model_post_init(self, context: object) -> None:
+        """Validate both pulses, checking available envelope lengths."""
+        del context
+        self.validate_pair(_length_when_present)
 
     def build(self, name: str) -> CZGate:
         """Capture this native cfg as a named module ready for declaration and emission."""

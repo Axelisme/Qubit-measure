@@ -115,9 +115,14 @@ In zcu_lab cores, import the runtime module and annotate settings with its
 also expose their paired settings as `Cfg`. These are type aliases, so Pydantic
 fields and static annotations use the existing schemas without a second model.
 The standalone `*Cfg` names remain available to framework code and tests.
-Use `CZGate("cz", cfg)` with native `CZGate.Cfg` from `ModuleCfgFactory.from_core`.
-Before constructing the module, call `cfg.set_param` to change both frequencies
-or lengths (`freq`, `length`), or one amplitude (`gain1`, `gain2`).
+Use `CZGate("cz", cfg)` with native `CZGate.Cfg` from `ModuleCfgFactory.from_core`
+or construct the cfg directly. Construction requires finite scalar frequency,
+gain, phase and delays on both pulses. The carrier, positive envelope length
+and pre-delay must match; post-delays may differ. A missing file-backed arb
+skips its length check so a saved cfg remains available for analysis.
+Playback still requires the asset. Use `cfg.set_param` before
+constructing the module to sweep both frequencies or lengths (`freq`, `length`),
+or one amplitude (`gain1`, `gain2`).
 
 `Readout(name, cfg)` and `Reset(name, cfg)` are factory classes. Their `__new__`
 returns the concrete module from `cfg.build(name)`, not an instance of the

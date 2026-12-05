@@ -99,10 +99,9 @@ def _get_writeback_items(
         description="Selected CZ gate",
         field_updates=field_updates,
         arb_waveform=ArbWaveformSpec(data=key) if key is not None else None,
+        selected=selected,
+        note=note,
     )
-    for row in gate_rows:
-        row.selected = selected
-        row.note = note
     items.extend(gate_rows)
     return items
 
