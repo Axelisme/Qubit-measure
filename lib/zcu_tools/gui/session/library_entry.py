@@ -13,6 +13,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Mapping, Sequence
 from copy import copy, deepcopy
+from dataclasses import dataclass
 from types import UnionType, new_class
 from typing import (
     Annotated,
@@ -81,6 +82,13 @@ class LibraryEntryInvalid(InvalidInputError):
         super().__init__(f"Invalid {kind} entry: {details}")
 
 
+@dataclass(frozen=True)
+class _EntryTemplate[S: ConfigBase]:
+    spec_type: type[S]
+    template: Template
+    catalog: Mapping[str, TemplateDef]
+
+
 class LibraryEntryForm[S: ConfigBase](ABC):
     """Form editing state for one persistent module or waveform Spec.
 
@@ -89,7 +97,7 @@ class LibraryEntryForm[S: ConfigBase](ABC):
     "module" or "waveform", the library family that put/replace write.
     parameters is the fixed capture given at construction; env is the FormEnv
     built from it once (its parameters and library). state is the FormState
-    whose base and input start as the Spec's projection. Callers write
+    whose base and input start as the Spec's projection or template input. Callers write
     state with env, for example state.write(batch, env) or a FormEditor
     built on (state, env); Revert is state.reset(state.base). Discarding the
     form is dropping it: it holds no session or resource. Single-threaded.
@@ -98,23 +106,30 @@ class LibraryEntryForm[S: ConfigBase](ABC):
     kind: ClassVar[LibraryKind]
 
     def __init__(
-        self, spec: S, parameters: DocumentSetCapture, *, arb_names: Sequence[str]
+        self,
+        spec: S | _EntryTemplate[S],
+        parameters: DocumentSetCapture,
+        *,
+        arb_names: Sequence[str],
     ) -> None:
-        """Project spec into a new form that evaluates against parameters.
+        """Build a form that evaluates against parameters.
 
-        spec is a concrete persistent module or waveform Spec of this form's
-        family; it is not modified. Child library keys stay keys. ModuleEntryForm
-        retains module metadata separately from the generated form. arb_names are the arb
-        waveform asset keys captured by the host: every arb waveform data
-        field in this Spec, at the root or inline, accepts only these names.
-        An empty sequence accepts none.
-        A spec that is not a concrete persistent Spec raises TypeError.
+        An existing Spec must belong to this form's family. It is not modified,
+        and child library keys stay keys. from_template supplies template input
+        instead when no Spec exists yet. Every arb waveform data field, at the
+        root or inline, accepts only the asset keys captured in arb_names.
         """
-        self._form = module_form(type(spec))
+        spec_type = spec.spec_type if isinstance(spec, _EntryTemplate) else type(spec)
+        self._form = module_form(spec_type)
         self._parameters = parameters
         self._env = FormEnv(parameters=parameters, library=parameters.library)
-        model = _with_arb_choices(self._form.model, type(spec), tuple(arb_names))
-        projected = self._form.input_from_spec(spec, self._env)
+        if isinstance(spec, _EntryTemplate):
+            projected = self._form.template_input(
+                spec.template, spec.catalog, self._env
+            )
+        else:
+            projected = self._form.input_from_spec(spec, self._env)
+        model = _with_arb_choices(projected.model, spec_type, tuple(arb_names))
         self._state: FormState[FormModel] = FormState(FormInput(model, projected.data))
 
     @classmethod
@@ -138,18 +153,11 @@ class LibraryEntryForm[S: ConfigBase](ABC):
         Bad templates raise the generator's errors; incomplete inputs remain
         editable and spec()/put() reject them with LibraryEntryInvalid.
         """
-        # Template input may be incomplete, so there is no Spec for __init__ yet.
-        entry = cls.__new__(cls)
-        entry._form = module_form(spec_type)
-        entry._parameters = parameters
-        entry._env = FormEnv(
-            parameters=parameters,
-            library=parameters.library,
+        return cls(
+            _EntryTemplate(spec_type, template, catalog),
+            parameters,
+            arb_names=arb_names,
         )
-        projected = entry._form.template_input(template, catalog, entry._env)
-        model = _with_arb_choices(projected.model, spec_type, tuple(arb_names))
-        entry._state = FormState(FormInput(model, projected.data))
-        return entry
 
     @property
     def parameters(self) -> DocumentSetCapture:
@@ -224,19 +232,20 @@ class ModuleEntryForm(LibraryEntryForm[ModuleSpec]):
     """Edit a module's Form fields and its separate metadata draft."""
 
     kind = "module"
-    _opened_spec: ModuleSpec | None = None
-    _metadata: ModuleMetadata | None = None
 
     def __init__(
         self,
-        spec: ModuleSpec,
+        spec: ModuleSpec | _EntryTemplate[ModuleSpec],
         parameters: DocumentSetCapture,
         *,
         arb_names: Sequence[str],
     ) -> None:
-        """Open the Spec and retain its metadata, using the given capture and arb keys."""
+        """Build the form, retaining metadata only when opening an existing Spec."""
         super().__init__(spec, parameters, arb_names=arb_names)
-        self._opened_spec = spec.model_copy(deep=True)
+        self._opened_spec = (
+            None if isinstance(spec, _EntryTemplate) else spec.model_copy(deep=True)
+        )
+        self._metadata: ModuleMetadata | None = None
         self._metadata_callbacks: list[Callable[[], None]] = []
 
     def detached_copy(self) -> Self:

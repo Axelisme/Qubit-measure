@@ -7,6 +7,7 @@ import pytest
 from zcu_tools.cfg_model import (
     ArbWaveformCfg,
     ConstWaveformCfg,
+    ModuleMetadata,
     MuxReadoutSpec,
     PulseResetSpec,
     PulseSpec,
@@ -326,6 +327,33 @@ def test_metadata_draft_uses_the_same_replace_as_other_module_edits(
     written = session.entry.library("a").snapshot().module_spec(PULSE)
     assert isinstance(written, PulseSpec) and written.gain == 0.5
     assert written.metadata == {"fidelity": 0.99, "trials": [1000]}
+
+
+def test_template_module_metadata_notifies_only_its_own_subscribers(
+    session: LibrarySession,
+) -> None:
+    capture = _seed(session)
+    catalog = {"reset": TemplateDef(PulseResetSpec, "Reset", {"pulse_cfg": PULSE})}
+    entry = ModuleEntryForm.from_template(
+        PulseResetSpec, Template("reset"), catalog, capture, arb_names=()
+    )
+    other = ModuleEntryForm.from_template(
+        PulseResetSpec, Template("reset"), catalog, capture, arb_names=()
+    )
+    observed: list[ModuleMetadata] = []
+    entry.subscribe_metadata(lambda: observed.append(entry.metadata()))
+
+    assert entry.spec().metadata == {}
+    entry.replace_metadata({"desc": "Active reset"})
+    entry.set_metadata_key("fidelity", 0.99)
+    assert other.spec().metadata == {}
+    other.set_metadata_key("desc", "Other reset")
+
+    assert observed == [
+        {"desc": "Active reset"},
+        {"desc": "Active reset", "fidelity": 0.99},
+    ]
+    assert entry.spec().metadata == {"desc": "Active reset", "fidelity": 0.99}
 
 
 def test_submission_after_a_point_switch_writes_the_open_target(
