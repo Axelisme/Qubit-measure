@@ -5,6 +5,7 @@ from typing import Annotated, ClassVar
 
 import numpy as np
 from matplotlib.artist import Artist
+from matplotlib.container import ErrorbarContainer
 from numpy.typing import NDArray
 from pydantic import Field
 from zcu_tools.analysis.readout_chain_correlation import readout_chain_correlation
@@ -23,8 +24,6 @@ from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.program.shot_processing import AdditiveShotReducer, ShotIQ
 from zcu_tools.program.v2 import PulseReadout, SweepCfg, TimelineBuilder
-
-from zcu_lab.v2.support import live_errorbar
 
 _SEGMENTS = 8
 _N90 = 90
@@ -46,8 +45,27 @@ class ReadoutChainT1Cfg(ConfigBase):
         SweepCfg,
         FieldMeta(label="Wait before each read pair", unit="µs"),
     ]
-    reps: Annotated[int, Field(gt=0), FieldMeta(label="Reps", unit="count")] = 1000
-    rounds: Annotated[int, Field(gt=0), FieldMeta(label="Rounds", unit="count")] = 6
+    reps: Annotated[
+        int,
+        Field(gt=0),
+        FieldMeta(
+            label="Reps",
+            unit="count",
+            description=(
+                "Number of repetitions per round. Each repetition runs one cycle "
+                "of eight wait–read–read segments."
+            ),
+        ),
+    ] = 1000
+    rounds: Annotated[
+        int,
+        Field(gt=0),
+        FieldMeta(
+            label="Rounds",
+            unit="count",
+            description="Number of software acquisition rounds.",
+        ),
+    ] = 6
 
 
 @dataclass(frozen=True)
@@ -110,6 +128,7 @@ class ReadoutChainT1Exp(Experiment[ReadoutChainT1Result, ReadoutChainT1Cfg]):
             cfg_schema_version="1.0",
             tag="readout_chain_t1",
             result_builder=_restore_result,
+            labber_layout="independent",
         )
     )
 
@@ -141,15 +160,29 @@ class ReadoutChainT1Exp(Experiment[ReadoutChainT1Result, ReadoutChainT1Cfg]):
         fig, ax = context.plots.subplots(num="measurement")
         ax.set(
             title="Readout-chain T1",
-            xlabel="Wait before each read pair (µs)",
-            ylabel="Across-wait IQ correlation r",
+            xlabel="Wait τ (µs)",
+            ylabel="Correlation of the reads around the wait, r(τ)",
         )
-        viewer = live_errorbar(ax)
+        measured: ErrorbarContainer | None = None
 
         @context.plots.on_plot_thread
         def update(data: NDArray[np.float64]) -> tuple[Artist, ...]:
+            nonlocal measured
             correlation = readout_chain_correlation(data[:, :_N90], _cycle_counts(data))
-            return viewer.set(delays, correlation.values, _round_sem(data))
+            if measured is not None:
+                measured.remove()
+                ax.relim()
+            measured = ax.errorbar(
+                delays,
+                correlation.values,
+                yerr=_round_sem(data),
+                fmt="o",
+                color="C0",
+                capsize=3,
+                label="Measured",
+            )
+            ax.legend()
+            return (fig,)
 
         fig.show()
 
