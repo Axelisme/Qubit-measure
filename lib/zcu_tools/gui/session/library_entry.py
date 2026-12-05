@@ -238,6 +238,26 @@ class ModuleEntryForm(LibraryEntryForm[ModuleSpec]):
         """Open the Spec and retain its metadata, using the given capture and arb keys."""
         super().__init__(spec, parameters, arb_names=arb_names)
         self._opened_spec = spec.model_copy(deep=True)
+        self._metadata_callbacks: list[Callable[[], None]] = []
+
+    def detached_copy(self) -> Self:
+        """Copy current fields and metadata without carrying any subscribers."""
+        entry = super().detached_copy()
+        entry._metadata_callbacks = []
+        return entry
+
+    def subscribe_metadata(self, callback: Callable[[], None]) -> Callable[[], None]:
+        """Call callback after a metadata change; return its unsubscribe operation.
+
+        Callbacks run synchronously on this draft's owner thread. Validation
+        failures and unchanged replacements do not notify.
+        """
+        self._metadata_callbacks.append(callback)
+
+        def unsubscribe() -> None:
+            self._metadata_callbacks.remove(callback)
+
+        return unsubscribe
 
     def metadata(self) -> ModuleMetadata:
         """Return a detached copy of the root metadata draft, empty when absent."""
@@ -251,9 +271,18 @@ class ModuleEntryForm(LibraryEntryForm[ModuleSpec]):
         """Replace root metadata in the draft; an empty mapping clears it.
 
         Invalid keys or non-JSON values raise ValueError without changing the
-        draft. Use replace() to include the validated draft in a library write.
+        draft. A changed mapping notifies metadata subscribers. Use replace()
+        to include the validated draft in a library write.
         """
-        self._metadata = _MODULE_METADATA.validate_python(metadata)
+        candidate = _MODULE_METADATA.validate_python(metadata)
+        # Python equality conflates bools with numbers and ignores mapping order.
+        if _MODULE_METADATA.dump_json(candidate) == _MODULE_METADATA.dump_json(
+            self.metadata()
+        ):
+            return
+        self._metadata = candidate
+        for callback in tuple(self._metadata_callbacks):
+            callback()
 
     def set_metadata_key(self, key: str, value: JsonValue) -> None:
         """Set one literal root metadata key, keeping other keys in the draft.

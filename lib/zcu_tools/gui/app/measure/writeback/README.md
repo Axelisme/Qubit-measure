@@ -1,6 +1,6 @@
 # `gui.app.measure.writeback`
 
-**Last updated:** 2026-12-03，跨 pane 寫回預檢
+**Last updated:** 2026-12-05，module metadata 編輯
 
 **讀者：** framework-dev。寫回提案、review widget 與逐項 Apply 契約。
 
@@ -39,10 +39,13 @@ The ledger owns a LifetimeScope and retires all open scalar/module editors when
 its host calls `detach()`. ExpTabWidget registers that cleanup for Analysis and
 Post-Analysis. Each dialog closes its own scope before completion. Module-form
 subscriptions and editor callbacks are removed before the tab's Qt children are
-deleted. Module editing uses a detached input copy. Cancel, Esc, window close
-and owner retirement reject the copy without changing the shared draft or Apply-as.
-Save installs the copy through controller admission, then commits a changed Apply-as
-name. Only successful Save closes the dialog; refusals stay inline for correction.
+deleted. Module editing uses a detached copy of the form input and metadata.
+The [same Metadata editor as Inspect](../../../session/README.md#結構) updates
+that copy, so its OK changes the preview without writing the library.
+Cancel, Esc, window close and owner retirement reject the copy without changing
+the shared draft or Apply-as. Save installs the form and metadata in the shared
+draft through controller admission, then commits a changed Apply-as name.
+Only successful Save closes the dialog; refusals stay inline for correction.
 Invalid local input disables Save. An invalid shared draft can still be opened
 and repaired. While the shared draft is invalid, Writes to library and Changes
 from library show unavailable, even after the local copy becomes valid. Saving

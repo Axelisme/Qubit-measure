@@ -8,7 +8,7 @@ from typing import Literal
 from unittest.mock import MagicMock
 
 import pytest
-from qtpy.QtCore import QCoreApplication, QEvent
+from qtpy.QtCore import QCoreApplication, QEvent, Qt
 from qtpy.QtWidgets import (
     QApplication,
     QDialog,
@@ -645,6 +645,82 @@ def module_host(module_widget, qapp):
         window.dispose()
         QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
         qapp.processEvents()
+
+
+def _add_fidelity_metadata(editor: ComponentDriver, evidence: Path) -> None:
+    editor.click("Edit…")
+    popup = editor.dialog(f"Metadata — {MODULE_PROPOSAL_TARGET}")
+    popup.screenshot(evidence / "03-popup.png")
+    popup.click("Add")
+    popup.screenshot(evidence / "04-add.png")
+    popup.type_text("fidelity")
+    popup.press_key(Qt.Key.Key_Return)
+    popup.screenshot(evidence / "05-key.png")
+    popup.edit_table_value(
+        "", "0.9992", object_name="moduleMetadata.rows", column="Value"
+    )
+    popup.screenshot(evidence / "06-value.png")
+    popup.click("OK")
+
+
+@pytest.mark.parametrize("module_widget", ["analysis"], indirect=True)
+def test_metadata_save_changes_the_proposal_and_apply_changes_the_library(
+    module_host,
+    tmp_path: Path,
+) -> None:
+    _, window, *_ = module_host
+    ledger = ComponentDriver(window)
+    evidence = Path(os.environ.get("METADATA_UI_EVIDENCE", str(tmp_path))) / "writeback"
+    title = f"Edit module — {MODULE_PROPOSAL_TARGET}"
+    summary = "moduleMetadata.summary"
+    changes = "writebackModuleChanges"
+    ledger.screenshot(evidence / "01-ledger.png")
+    ledger.click("Edit")
+    editor = ledger.dialog(title)
+    editor.resize_window(700, 700)
+    editor.screenshot(evidence / "02-open.png")
+    assert editor.observe(object_name=summary).text == "(none)"
+    _add_fidelity_metadata(editor, evidence)
+    editor.screenshot(evidence / "07-local.png")
+    assert editor.observe(object_name=summary).text == "fidelity = 0.9992"
+    assert editor.observe(object_name=changes).text == "New library entry"
+    editor.click("Save")
+    ledger.screenshot(evidence / "08-saved.png")
+    assert not ledger.dialogs()
+
+    ledger.click("Edit")
+    editor = ledger.dialog(title)
+    editor.screenshot(evidence / "09-reopen-before-apply.png")
+    assert editor.observe(object_name=summary).text == "fidelity = 0.9992"
+    assert editor.observe(object_name=changes).text == "New library entry"
+    editor.click("Cancel")
+    ledger.screenshot(evidence / "10-closed-before-apply.png")
+    ledger.click("Apply Selected")
+    ledger.screenshot(evidence / "11-applied.png")
+    assert not any(
+        widget.text == f"{MODULE_PROPOSAL_TARGET}*"
+        for widget in ledger.visible().widgets
+    )
+    ledger.click("Edit")
+    editor = ledger.dialog(title)
+    editor.screenshot(evidence / "12-reopen-after-apply.png")
+    assert editor.observe(object_name=changes).text == "No changes"
+    assert editor.observe(object_name=summary).text == "fidelity = 0.9992"
+    editor.click("Edit…")
+    popup = editor.dialog(f"Metadata — {MODULE_PROPOSAL_TARGET}")
+    popup.screenshot(evidence / "13-popup-again.png")
+    popup.edit_table_value(
+        "0.9992", "0.9993", object_name="moduleMetadata.rows", column="Value"
+    )
+    popup.screenshot(evidence / "14-revised.png")
+    popup.click("OK")
+    editor.screenshot(evidence / "15-local-again.png")
+    assert (
+        "metadata.fidelity  0.9992 → 0.9993" in editor.observe(object_name=changes).text
+    )
+    editor.click("Save")
+    ledger.screenshot(evidence / "16-unapplied.png")
+    assert ledger.observe(f"{MODULE_PROPOSAL_TARGET}*").text.endswith("*")
 
 
 @pytest.mark.parametrize("module_widget", ["analysis"], indirect=True)

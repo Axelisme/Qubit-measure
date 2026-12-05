@@ -24,6 +24,7 @@ from zcu_tools.gui.form import FormErrors, FormInputRejected, FormModel, WriteRe
 from zcu_tools.gui.lifetime import LifetimeScope
 from zcu_tools.gui.widgets import error_colour, secondary_colour
 from zcu_tools.gui.widgets.form import FormEditor, FormHostCommands
+from zcu_tools.gui.widgets.module_metadata import ModuleMetadataBlock
 from zcu_tools.gui.widgets.selectable_text import make_label_selectable
 
 from ._presentation import display_unit
@@ -31,6 +32,7 @@ from .foregrounds import ThemedForegrounds
 from .items import ModuleWriteback, ParameterWriteback
 
 if TYPE_CHECKING:
+    from zcu_tools.cfg_model import ModuleMetadata
     from zcu_tools.gui.app.measure.controller import Controller
     from zcu_tools.gui.session.library_entry import ModuleEntryForm
 
@@ -145,10 +147,12 @@ class WritebackEditDialogs:
 
         copy = form.detached_copy()
 
+        def install_draft(form: ModuleEntryForm) -> None:
+            form.state.install_input(copy.state.input)
+            form.replace_metadata(copy.metadata())
+
         def save(name: str) -> None:
-            self._edit_module_form(
-                item.session_id, lambda form: form.state.install_input(copy.state.input)
-            )
+            self._edit_module_form(item.session_id, install_draft)
             if name != item.target_name:
                 self._ctrl.writeback_control.set_writeback_item_for_pane(
                     self._tab_id, self._pane, item.session_id, target_name=name
@@ -173,7 +177,7 @@ class WritebackEditDialogs:
                 ),
             ),
         )
-        dialog = _ModuleDialog(self._parent, item, editor, save)
+        dialog = _ModuleDialog(self._parent, item, editor, copy, save)
         self._track(dialog)
 
         def refresh_preview(*_: object) -> None:
@@ -189,6 +193,7 @@ class WritebackEditDialogs:
         scope.add_cleanup(editor.detach)
         scope.connect(editor.errors_changed, refresh_preview)
         scope.add_cleanup(copy.state.subscribe(scope.callback(refresh_preview)))
+        scope.add_cleanup(copy.subscribe_metadata(scope.callback(refresh_preview)))
         self._module_dialogs[item.session_id] = dialog
 
         def on_finished(*_: object) -> None:
@@ -343,6 +348,7 @@ class _ModuleDialog(_EditDialog):
         parent: QWidget,
         item: ModuleWriteback,
         editor: FormEditor[FormModel],
+        draft: ModuleEntryForm,
         save: Callable[[str], None],
     ) -> None:
         super().__init__(parent)
@@ -381,6 +387,14 @@ class _ModuleDialog(_EditDialog):
         scroll.setWidgetResizable(True)
         scroll.setWidget(editor)
         layout.addWidget(scroll, stretch=1)
+
+        def replace_metadata(metadata: ModuleMetadata) -> None:
+            draft.replace_metadata(metadata)
+
+        metadata = ModuleMetadataBlock(self, replace_metadata)
+        metadata.show_entry(item.target_name, draft.metadata())
+        self.scope.add_cleanup(metadata.clear_entry)
+        layout.addWidget(metadata)
         self._error = self.context_label("")
         self._error.setObjectName("writebackEditError")
         self.foregrounds.set(self._error, error_colour)

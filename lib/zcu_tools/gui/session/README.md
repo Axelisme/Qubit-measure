@@ -1,6 +1,6 @@
 # gui/session/ — 量測 session core
 
-**Last updated:** 2026-12-05，module 條目 metadata
+**Last updated:** 2026-12-05，module metadata 編輯
 
 **讀者：** framework-dev。Session 層的資源綁定、operation 與共用對話框分工。
 
@@ -61,7 +61,11 @@ DeviceState.info 與 ValueSourceBinder 的 device sources 是已發布 cache，�
 
 `ModuleEntryForm` 保留開啟時的 metadata，包括仍是原 family 的 inline 子 module。編輯一般欄位時，產出的 Spec 同時帶 metadata。
 `metadata()` 回傳根 module 的 metadata 副本，`replace_metadata(mapping)` 替換整份草稿，`set_metadata_key(key, value)` 只設定該 key。
-不合法的值不改草稿。新條目從空 metadata 開始。Caller 把 `replace(source, name)` 回傳的同一筆 `LibraryChange` 交給 `apply_library_change`，一起提交表單欄位與 metadata。
+不合法的值不改草稿。新條目從空 metadata 開始。Caller 把 `replace(source, name)` 回傳的 `LibraryChange` 交給 `apply_library_change`，一次提交完整 Spec。
+
+Inspect 的 Modules 頁在 module 表單下方顯示 Metadata，waveform 不顯示。唯讀時仍可複製摘要，但不能開啟 `Edit…`。
+Key／Value 彈窗用 YAML flow 輸入，值由 cfg_model 驗證。OK 經原來的 library replace 提交，保留已保存的表單欄位及原來的寫入位置。寫入失敗時保留彈窗輸入；Cancel、Esc 和關窗不提交。
+[Writeback 的 module Edit](../app/measure/writeback/README.md#dialog-lifetime) 使用同一個區塊和彈窗，但 Apply Selected 才寫 library。
 
 `persistence.py` 是 app-neutral、強型別的 single-file caretaker；app 注入 codec 並保留
 schema/version/trigger policy，shared 層不依賴 Pydantic、Qt、cfg 或 app module。
