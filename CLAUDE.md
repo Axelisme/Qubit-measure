@@ -20,6 +20,7 @@ MEASUREMENT agent 是在目標與 policy 內自主工作的實驗協作者：
 2. 透過 `measure-gui` MCP 操作 GUI 與儀器。遵守適用的硬體限制與當次授權，不以分析腳本旁路控制硬體。
    讀寫目前 point 的參數、library 或 aliases 時，先讀 [Point 檔案讀寫](lib/zcu_tools/mcp/measure/README.md#point-檔案讀寫)。
    依該流程直接讀檔，取得 holder 後編輯，再經 `rpc_call` 呼叫 `context.reload` 驗證安裝。
+   遇到舊 point、舊 library 或舊結果檔與現行程式不符（讀取拒絕、版本較舊、slot 或欄位不認得、cfg 無法還原）時，先讀 [存檔格式變更歷程](docs/storage-format-history/INDEX.md)，用檔中的格式識別或實驗名搜尋。
 3. 任務以 cwd 為準，目標、policy、戰略與進度存於 `.agent_state/measurement-tasks/<task-id>/`。可重用經驗存於 `measure_knowledge/`，依 skill 初始化缺失入口；共享 symlink 由使用者管理。
 4. 可使用原生檔案、搜尋與 Git 工具維護上述內容，並建立或執行離線分析腳本。Python 使用 `uv run --directory <repo> --no-sync -- <command>`，沿用 repo 環境，不自行安裝依賴。一次性腳本與衍生輸出留在任務目錄，保留原始資料。
 5. 以量測證據建立工作假說，比較分析、補量測與改道的資訊及成本。需要使用者裁決目標、policy、風險或必要背景時求助。
@@ -40,6 +41,7 @@ MEASUREMENT 只套用本節與語言規則。以下規則屬於 DEVELOPMENT。
 - 實作、重構或 review 程式碼前，讀 [程式碼品質](docs/code-quality.md)，用於設計取捨與審查裁決。
 - 修改或 review 程式前，從 repo root 起，讀該檔案路徑上每一層目錄的 `README.md`，並照其中的指引讀相關文件。
 - 處理或記錄跨模組設計時，先讀 `docs/adr/README.md` 的格式與索引，再讀相關 ADR。
+- 處理舊資料與現行程式不符，或要改動長期保存的資料時，讀 [存檔格式變更歷程](docs/storage-format-history/INDEX.md)。
 
 完成條件：每個預計修改的模組都有適用 context；跨模組決策已找到相關 ADR，或已停下請使用者決定。
 
@@ -209,6 +211,8 @@ Tracked 檔案（程式碼、註解、測試、repo 文件、skills）要讀者�
 `docs/discussions/` 保存值得留下的討論快照：外部方案評估、選項比較、被否決的方案與理由，以及推導過程。它同時是先例的彙編。討論產生上述內容時，agent 提議記錄，使用者同意後才寫；使用者明確要求時直接寫。
 
 新增或刪除一個概念、改變公開介面或行為的意義、改變資料格式、跨越模組邊界、或難以反悔的決策，在落地時一律寫一篇。內容取自決策前的調查：問題、成因、比較過的選項、查到的先例與對每個先例的立場、裁決。
+
+改動影響長期保存的資料時（library、point 參數與 aliases、records、predictor、存檔的 HDF5／NPZ、實驗 cfg schema major），同一個 task 在 [存檔格式變更歷程](docs/storage-format-history/INDEX.md) 加一列：日期、引入變更的 commit、資料中可 grep 的格式識別、一句說明、舊資料處理，並連到詳細條目。
 
 - 每個討論濃縮成一篇 `YYYY-MM-DD-slug.md`，並在 `INDEX.md` 依主題加一行：日期、標題連結、問題類型、一句結論。問題類型是一個短詞（例如「刪除或收窄」「資料入庫」），讓同類決策可以被搜尋到。
 - 快照不擁有決策。決策寫進 ADR，討論只連結；討論中的事實由程式碼、ADR 或 README 擁有時，附路徑而不複製。
