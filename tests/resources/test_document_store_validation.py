@@ -7,7 +7,6 @@ from unittest.mock import patch
 import pytest
 from pydantic import TypeAdapter
 from ruamel.yaml import YAML
-
 from zcu_tools.format_version import FormatVersion
 from zcu_tools.resources.document_store import DocumentStore
 

@@ -23,7 +23,7 @@ basis:
 
 Library 條目和寫回 Edit 對話框在表單下方列摘要，透過 Key/Value 表格彈窗編輯。Agent 可用自己的入口改同一份 Spec。寫回沿用整個 module 的提案，其他欄位有變也保留 Run 當時的 metadata。這次由 single-qubit RB、singleshot GE 和 mux singleshot GE 寫入 fidelity。
 
-Library 容器維持 `format_version: "2.0"`，實驗的 `cfg_schema_version` 也不升。舊 Library 用[離線工具](../storage-format-history/module-descriptions.md#library)搬移頂層 `desc`，框架不辨識或轉換舊欄位。
+Metadata 不變更 Library 容器或實驗的 `cfg_schema_version`。本討論以 Library 2.0 為基礎；並行落地的 CZ gate 因新增 `gates` 分組另升到 2.1。舊 Library 用[離線工具](../storage-format-history/module-descriptions.md#library)搬移頂層 `desc`，框架不辨識或轉換舊欄位。
 
 ## 問題
 

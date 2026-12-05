@@ -22,7 +22,7 @@ from zcu_tools.utils.atomic import atomic_replace
 from ._module_descriptions import DescriptionConflict, move_module_descriptions
 
 _MAPPING = TypeAdapter(dict[str, object])
-_MODULE_PARTITIONS = ("pulses", "readout", "reset")
+_MODULE_PARTITIONS = ("pulses", "readout", "reset", "gates")
 
 
 @dataclass

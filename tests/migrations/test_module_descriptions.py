@@ -83,6 +83,35 @@ def test_apply_backs_up_original_and_publishes_readable_library(
     assert list(backup_root.iterdir()) == [backup]
 
 
+def test_apply_moves_cz_gate_and_inline_pulse_descriptions(tmp_path: Path) -> None:
+    path = tmp_path / "live" / "library.yaml"
+    path.parent.mkdir()
+    path.write_text(
+        f"""format: zcu.module-library
+format_version: '2.1'
+components:
+  C12:
+    gates:
+      cz:
+        type: gate/cz
+        qubit1: Q1
+        qubit2: Q2
+        desc: calibrated CZ
+        pulse_qubit1: {{{_PULSE}, desc: first drive}}
+        pulse_qubit2: {{{_PULSE}}}
+""",
+        encoding="utf-8",
+    )
+
+    assert main(["--apply", "--backup-root", str(tmp_path / "backup"), str(path)]) == 0
+
+    snapshot = ModuleLibrary(path).snapshot()
+    assert snapshot.value("C12.gates.cz.metadata") == {"desc": "calibrated CZ"}
+    assert snapshot.value("C12.gates.cz.pulse_qubit1.metadata") == {
+        "desc": "first drive"
+    }
+
+
 def test_conflicting_entry_stays_unchanged_while_a_sibling_is_applied(
     old_library: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

@@ -10,6 +10,7 @@ _INLINE_MODULES = {
     "reset/bath": ("cavity_tone_cfg", "qubit_tone_cfg", "pi2_cfg"),
     "reset/herald": ("readout", "prepare"),
     "reset/mux_herald": ("readout", "prepare"),
+    "gate/cz": ("pulse_qubit1", "pulse_qubit2"),
 }
 _MAPPING = TypeAdapter(dict[object, object])
 

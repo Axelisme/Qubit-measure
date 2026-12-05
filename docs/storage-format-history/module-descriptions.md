@@ -6,7 +6,7 @@
 
 ## Library
 
-`library.yaml` 的 `format_version` 仍為 `'2.0'`。舊條目若有頂層 `desc`，現行 Library reader 將它列入 invalid entries，其他合法條目照常讀取。當前格式把描述和其他 metadata 放在一起：
+`library.yaml` 的 `format_version` 不因 metadata 變更；離線工具保留原版號，接受 2.0 與含 `gates` 的 2.1。舊條目若有頂層 `desc`，現行 Library reader 將它列入 invalid entries，其他合法條目照常讀取。當前格式把描述和其他 metadata 放在一起：
 
 ```yaml
 metadata:
