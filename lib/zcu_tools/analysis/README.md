@@ -1,6 +1,6 @@
 # `zcu_tools.analysis` 模塊重點文檔
 
-**Last updated:** 2026-12-05，N90 讀出鏈擬合與相關標準誤
+**Last updated:** 2026-12-06，五發讀出調參
 
 **讀者：** framework-dev。分析核心、純數值工具與前端 adapter 的分工速查。
 
@@ -127,6 +127,13 @@ centers／radius／confusion matrix 有限時才提出校準。
 建立起點與界限，再從兩態與三態結果選解。輸出 T1、熱 e 布居、上躍率、下躍率與 Fisher 標準誤。
 上躍率為零時，熱 e 改報單側 95% 上限，不輸出對稱標準誤。殘差警示獨立於擬合狀態。
 60 秒期限只計擬合執行緒的 CPU 時間。期限用盡或數值運算失敗時，回傳最近的可用兩態解，狀態為「三態沒跑完」。尚無可用兩態解時回傳 `None`。若來不及算出標準誤，回傳 `NaN`，不報單側上限。
+
+## 五發讀出調參
+
+[`readout_tuning`](readout_tuning.py) 從五發一塊的 IQ 累加 56 個數，跨塊與跨輪可直接相加。
+`score_readout_tuning` 從單輪或多輪的總和估計相鄰讀出相關平方 r²、每發保持率 λ 和單發可靠度 R。
+`analyze_readout_tuning` 沿掃描軸平滑 log r² 並選點。無效格的 r² 為 0，不參與平滑或選點。
+選點與平滑曲線供 caller 顯示，不由分析模組寫回設定。
 
 ## Readout QND 指標
 
