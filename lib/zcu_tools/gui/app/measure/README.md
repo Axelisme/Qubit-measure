@@ -1,6 +1,6 @@
 # `zcu_tools.gui.app.measure`
 
-**Last updated:** 2026-12-04，具名視窗唯讀
+**Last updated:** 2026-12-05，持久 Library 範本查詢與 render
 
 **讀者：** framework-dev。量測 GUI 的組裝、分頁、tab admission 與 Run／Load／Save 分工。
 
@@ -181,7 +181,7 @@ Framework 不 import lab 來選腳本。視窗顯示後，`after_show` 在 Qt lo
 `build_app_services()` constructs the app-local services and injects their driven
 ports. UI and remote code submit tab, run/analyze, save, writeback and session
 commands through the exposed control facets. `Controller` owns app composition,
-lifecycle, experiment reload, template creation and library-edit orchestration.
+lifecycle, experiment reload, and library template discovery and rendering.
 It does not duplicate the existing facet commands.
 
 `AppServices.session` and read-only `Controller.session_services` expose that

@@ -7,12 +7,9 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, Protocol, TypedDict
-
-from pydantic import JsonValue
-from pydantic_core import PydanticCustomError
 
 from zcu_tools.cfg_model import Template, TemplateDef
 from zcu_tools.gui.app.measure.catalog import ExperimentCatalogLoader
@@ -24,14 +21,6 @@ from zcu_tools.gui.app.measure.services.experiment_reload import (
 from zcu_tools.gui.control_identity import ControlIdentity
 from zcu_tools.gui.event_bus import BaseEventBus as EventBus
 from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputError
-from zcu_tools.gui.form import (
-    FormCommandError,
-    FormErrors,
-    FormInputRejected,
-    FormPathError,
-    FormWritePath,
-    StructureError,
-)
 from zcu_tools.gui.plotting import FigureContainer
 from zcu_tools.gui.session.aliases import scalar_alias_bindings
 from zcu_tools.gui.session.events import (
@@ -40,21 +29,15 @@ from zcu_tools.gui.session.events import (
     GatePresence,
 )
 from zcu_tools.gui.session.library_entry import (
-    LibraryEntryInvalid,
     LibraryKind,
-    ModuleEntryForm,
-    WaveformEntryForm,
+    LibraryRoleRender,
+    library_entry_kind,
     new_library_entry,
-    open_library_entry,
 )
 from zcu_tools.gui.session.ports import BackgroundError
 from zcu_tools.gui.session.services.connection import (
     ConnectRequest,
     SoCConnectionService,
-)
-from zcu_tools.resources.context.library import (
-    LIBRARY_PARTITION_DESCRIPTION,
-    library_key_kind,
 )
 
 from .adapter import AdapterGuide, SessionEnv
@@ -967,30 +950,24 @@ class Controller:
         return self._arb_waveform_svc
 
     # ------------------------------------------------------------------
-    # Templates: one-shot create for context.ml_create_from_role.
+    # Persistent library template discovery and rendering
     # ------------------------------------------------------------------
 
     def get_template(self, template_id: str) -> TemplateDef:
         """Return the Registry definition; an unknown ID raises KeyError."""
         return self._registry.templates[template_id]
 
-    def template_kind(self, template_id: str) -> LibraryKind:
-        """Return the definition's library family; an unknown ID raises KeyError."""
-        definition = self.get_template(template_id)
-        return "module" if "type" in definition.module.model_fields else "waveform"
-
     def list_templates(self) -> list[TemplateMetadata]:
         """Return ordered discovery metadata with unchanged wire field names.
 
-        default_name is the authored suggestion, including component
-        placeholders; UI callers expand it against their selected capture.
+        default_name is the authored suggestion, or empty for no suggestion.
         An empty Registry catalog returns an empty list.
         """
         return [
             {
                 "role_id": template_id,
                 "label": definition.label,
-                "item_kind": self.template_kind(template_id),
+                "item_kind": library_entry_kind(definition.module),
                 "default_name": definition.default_name,
             }
             for template_id, definition in self._registry.templates.items()
@@ -999,69 +976,28 @@ class Controller:
     def get_session_env(self) -> SessionEnv:
         return self._ctx_svc.get_session_env()
 
-    def create_from_template(
-        self,
-        item_kind: str,
-        template_id: str,
-        name: str,
-        *,
-        edits: Mapping[FormWritePath, JsonValue] | None = None,
-    ) -> None:
-        """Create a library root from a template using one fixed parameter capture.
+    def render_template(self, template_id: str) -> LibraryRoleRender:
+        """Render the named template against one focused capture without writing.
 
-        item_kind is 'module' or 'waveform' and must match the template. name
-        is an unused '<component>.<partition>.<entry>' root in that family. Template, capture, Form validation,
-        conflict and I/O failures propagate without a write. Placeholders bind
-        to resolved same-named aliases, never the component in name. Missing
-        aliases raise InvalidInputError naming the required bindings. Expr seeds
-        use the fixed alias-aware capture, and bound Slots keep child library keys.
-        The new state uses template_input's specialized model. Optional edits
-        map model-field paths to Form input JSON. For modules, ("metadata",)
-        replaces the metadata mapping and ("metadata", key) sets one literal key.
-        All edits are staged before validation and a single write. Invalid edits
-        or Form results raise LibraryEntryInvalid with field errors and leave
-        the library unchanged.
+        Unknown template IDs and unbound same-named placeholders raise
+        InvalidInputError. Incomplete values return partial content and field errors.
         """
-        if not name:
-            raise FailedPreconditionError("Entry name must not be empty.")
-        template_kind = self.template_kind(template_id)
-        if item_kind != "module" and item_kind != "waveform":
-            raise FailedPreconditionError(f"Unknown library kind: {item_kind!r}")
-        if template_kind != item_kind:
-            raise FailedPreconditionError(
-                f"Template {template_id!r} is a {template_kind}, not a {item_kind}."
-            )
         try:
-            name_kind = library_key_kind(name)
-        except ValueError as exc:
+            definition = self.get_template(template_id)
+        except KeyError as exc:
             raise InvalidInputError(
-                f"Invalid library name {name!r}; use component.partition.name. "
-                f"{LIBRARY_PARTITION_DESCRIPTION}"
+                f"Unknown library template {template_id!r}"
             ) from exc
-        if name_kind != item_kind:
-            raise InvalidInputError(
-                f"Name {name!r} must use component.partition.name for {item_kind}. "
-                f"{LIBRARY_PARTITION_DESCRIPTION}"
-            )
         parameters = self._context_control.read_context(
             point=self._context_control.current_point_label()
         )
-        keys = (
-            parameters.library.module_keys()
-            if item_kind == "module"
-            else parameters.library.waveform_keys()
-        )
-        if name in keys:
-            raise FailedPreconditionError(
-                f"A {item_kind} named {name!r} already exists."
-            )
         bindings = scalar_alias_bindings(
             parameters.resolved_aliases(),
-            self.get_template(template_id).placeholder_names(),
+            definition.placeholder_names(),
             missing_message=lambda missing: (
                 f"Template {template_id!r} requires resolved aliases "
                 f"{', '.join(f'${alias}' for alias in sorted(missing))}. "
-                "Bind these names in Aliases before creating the entry."
+                "Bind these names in Aliases before rendering the entry."
             ),
         )
         entry = new_library_entry(
@@ -1070,172 +1006,7 @@ class Controller:
             self._registry.templates,
             arb_names=self._arb_waveform_svc.list_data_keys(),
         )
-        if edits is not None:
-            try:
-                self._write_library_edits(entry, edits)
-            except (
-                FormPathError,
-                FormInputRejected,
-                FormCommandError,
-                StructureError,
-            ) as exc:
-                path = () if isinstance(exc, FormCommandError) else exc.path
-                raise LibraryEntryInvalid(
-                    entry.kind, FormErrors({path: str(exc)})
-                ) from exc
-        self._context_control.apply_library_change(parameters, entry.put(name))
-
-    # ------------------------------------------------------------------
-    # Library entry editing through the shared Form entry
-    # ------------------------------------------------------------------
-
-    def _open_library_entry(
-        self, item_kind: LibraryKind, name: str
-    ) -> ModuleEntryForm | WaveformEntryForm:
-        """Open a selected library root as a Form at one fixed capture.
-
-        The capture is read once from the selected point; the form evaluates
-        expressions against it and submissions target it. Arb waveform data
-        options are the asset keys listed now. Child library keys stay keys.
-        No selection, an unknown kind or a missing root raises an ExpectedError.
-        The caller owns the returned form; writing and discarding it need no
-        controller call.
-        """
-        return open_library_entry(
-            self._context_control.read_context(
-                point=self._context_control.current_point_label()
-            ),
-            item_kind,
-            name,
-            arb_names=self._arb_waveform_svc.list_data_keys(),
-        )
-
-    def _write_library_edits(
-        self,
-        entry: ModuleEntryForm | WaveformEntryForm,
-        batch: Mapping[FormWritePath, JsonValue],
-    ) -> None:
-        """Stage edits on a disposable entry; mixed batches report errors by path."""
-        form_edits = {
-            path: value for path, value in batch.items() if path[:1] != ("metadata",)
-        }
-        if len(form_edits) == len(batch):
-            entry.state.write(batch, entry.env)
-            return
-
-        errors = self._stage_metadata_edits(
-            entry,
-            {path: value for path, value in batch.items() if path not in form_edits},
-        )
-        try:
-            if form_edits:
-                entry.state.write(form_edits, entry.env)
-        except (FormPathError, FormInputRejected, StructureError) as exc:
-            errors[exc.path] = str(exc)
-        except FormCommandError as exc:
-            errors[()] = str(exc)
-        except PydanticCustomError as exc:
-            if exc.type != "form_field" or exc.context is None:
-                raise
-            errors[exc.context["path"]] = exc.context["message"]
-        else:
-            if errors:
-                result = entry.result()
-                if isinstance(result, FormErrors):
-                    errors.update(result.messages)
-        if errors:
-            raise LibraryEntryInvalid(entry.kind, FormErrors(errors))
-
-    def _stage_metadata_edits(
-        self,
-        entry: ModuleEntryForm | WaveformEntryForm,
-        edits: Mapping[FormWritePath, JsonValue],
-    ) -> dict[FormWritePath, str]:
-        """Apply metadata edits in request order and collect rejections by path."""
-        errors: dict[FormWritePath, str] = {}
-        for path, value in edits.items():
-            try:
-                self._write_metadata_edit(entry, path, value)
-            except ValueError as exc:
-                errors[path] = str(exc)
-        return errors
-
-    @staticmethod
-    def _write_metadata_edit(
-        entry: ModuleEntryForm | WaveformEntryForm,
-        path: FormWritePath,
-        value: JsonValue,
-    ) -> None:
-        if not isinstance(entry, ModuleEntryForm):
-            raise ValueError("metadata is only supported on modules")
-        if path == ("metadata",):
-            if not isinstance(value, dict):
-                raise ValueError("metadata replacement must be a mapping")
-            entry.replace_metadata(value)
-        elif len(path) == 2 and isinstance(path[1], str):
-            entry.set_metadata_key(path[1], value)
-        else:
-            raise ValueError("expected ['metadata'] or ['metadata', '<key>']")
-
-    def edit_library_entry(
-        self,
-        item_kind: LibraryKind,
-        name: str,
-        batch: Mapping[FormWritePath, JsonValue],
-        *,
-        save_as: str | None = None,
-    ) -> FormErrors | None:
-        """Validate one library-entry edit batch and write it if valid.
-
-        The root opens at one fixed selected-point capture. batch maps model-field
-        paths to Form input JSON, e.g. {"expr": text} for an expression or a
-        plain string for a child library key. For modules, ("metadata",) replaces
-        the metadata mapping and ("metadata", key) sets one literal key.
-        A valid result is written once at name or at the unused save_as root
-        of this kind; save_as leaves name unchanged. Returns None after the
-        write, or FormErrors for invalid input with the library unchanged.
-        With metadata edits, path and structural/owner refusals also return
-        FormErrors; otherwise they raise InvalidInputError with reason_code
-        form_errors. An existing save_as, unknown kind or missing root raises
-        InvalidInputError. Provider, target, conflict and I/O failures propagate.
-        """
-        entry = self._open_library_entry(item_kind, name)
-        if save_as is not None:
-            library = entry.parameters.library
-            keys = (
-                library.module_keys()
-                if item_kind == "module"
-                else library.waveform_keys()
-            )
-            if save_as in keys:
-                raise InvalidInputError(
-                    f"{item_kind} destination already exists: {save_as!r}"
-                )
-        try:
-            self._write_library_edits(entry, batch)
-        except LibraryEntryInvalid as exc:
-            return exc.errors
-        except (
-            FormPathError,
-            FormInputRejected,
-            FormCommandError,
-            StructureError,
-        ) as exc:
-            raise InvalidInputError(str(exc), reason_code="form_errors") from exc
-        except PydanticCustomError as exc:
-            if exc.type != "form_field":
-                raise
-            raise InvalidInputError(str(exc), reason_code="form_errors") from exc
-        try:
-            change = (
-                entry.replace(name, name)
-                if save_as is None and isinstance(entry, ModuleEntryForm)
-                else entry.put(name if save_as is None else save_as)
-            )
-            self._context_control.apply_library_change(entry.parameters, change)
-        except LibraryEntryInvalid as exc:
-            return exc.errors
-        return None
+        return entry.render(definition)
 
     # ------------------------------------------------------------------
     # Project root and settings

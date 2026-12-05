@@ -219,7 +219,8 @@ frequency, for example with Rabi or zigzag. Check the recalibrated gain and
 length, save the new numeric pulse module and select it for later experiments.
 Changing only the pulse frequency does not calibrate its gain or length.
 Pulse modules can come from calibration writeback, New with a template, or
-`ml_edit`. Library entries store numbers; creation-time expressions do not stay
+[a library file edit followed by reload](../../lib/zcu_tools/mcp/measure/README.md#point-檔案讀寫).
+Library entries store numbers; creation-time expressions do not stay
 bound to future calibration changes. Choose Defaults in downstream tabs to capture the new
 module selection. Historical Run/Load sources retain their original pulses.
 
