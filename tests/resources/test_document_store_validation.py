@@ -6,6 +6,8 @@ from unittest.mock import patch
 
 import pytest
 from pydantic import TypeAdapter
+from ruamel.yaml import YAML
+
 from zcu_tools.format_version import FormatVersion
 from zcu_tools.resources.document_store import DocumentStore
 
@@ -77,6 +79,41 @@ def test_unchanged_reads_reuse_validation_and_isolate_mutable_snapshots(
     assert store.snapshot().values == {"left": 1.0, "right": 2.0}
     assert validations == [1.0]
     assert cleanups == [FormatVersion(1, 0)]
+
+
+@pytest.mark.parametrize("operation", ["refresh", "edit"])
+def test_strict_refresh_does_not_skip_conversion_on_later_normal_reads(
+    document_path: Path,
+    operation: str,
+) -> None:
+    def normalize(
+        document: dict[str, object], _version: FormatVersion
+    ) -> dict[str, object]:
+        values = document.get("values")
+        if isinstance(values, dict) and values["left"] == 3.0:
+            values["left"] = 30.0
+        return document
+
+    store = DocumentStore(
+        document_path, SyntheticDocument, format="synthetic", read_normalize=normalize
+    )
+    external = document_path.read_bytes().replace(b"left: 1.0", b"left: 3.0")
+    document_path.write_bytes(external)
+    assert store.refresh(strict=True)
+    assert store.snapshot().values == {"left": 3.0, "right": 2.0}
+
+    if operation == "refresh":
+        store.refresh()
+        assert store.snapshot().values == {"left": 30.0, "right": 2.0}
+        assert document_path.read_bytes() == external
+    else:
+        with store.edit() as draft:
+            draft.values["right"] = 4.0
+        assert store.snapshot().values == {"left": 30.0, "right": 4.0}
+        assert YAML(typ="safe").load(document_path)["values"] == {
+            "left": 30.0,
+            "right": 4.0,
+        }
 
 
 def test_external_bytes_revalidate_even_with_identical_size_and_mtime(

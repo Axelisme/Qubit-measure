@@ -249,13 +249,13 @@ Lab 與合成 lab 以結構符合 Protocol；`CatalogReloadPolicy` 由 measure o
 
 ### Library 分組與 module slot
 
-**規則。** Library 的設計是元件 → 分組 → Pydantic model。Module slot 指向下游實驗要使用的模組，不為每一種校準方案另存 slot。單音 readout 與 readout slot 歸 resonator，不歸 qubit。Qubit 經自己的 `resonator` 欄位與 session 的 `resonator: $qubit.resonator` alias 取得讀出。
+**規則。** Library 的設計是元件 → 分組 → Pydantic model。現行分組為 `pulses`、`readout`、`reset`、`gates`、`waveforms`，分組清單歸 Library owner。前四組存 module，`waveforms` 存包絡。Gate 類型只能寫入 `gates`。Module slot 指向下游實驗要使用的模組，不為每一種校準方案另存 slot。單音 readout 與 readout slot 歸 resonator，不歸 qubit。Qubit 經自己的 `resonator` 欄位與 session 的 `resonator: $qubit.resonator` alias 取得讀出。
 
-**例子。** `R1.module.readout` 可指向 `R1.readout.readout_rf`。`twotone/ro_optimize/*` 把最佳化 module 寫到 `$resonator.readout.readout_dpm`，並提議更新 `$resonator.module.readout`。Apply module 和 slot 後，使用該 resonator 的實驗都沿此 slot 取最佳化讀出。`$qubit.ext.best_ro_freq`、`best_ro_gain`、`best_ro_length` 的位置與用途不變。
+**例子。** `R1.module.readout` 可指向 `R1.readout.readout_rf`。`twotone/ro_optimize/*` 把最佳化 module 寫到 `$resonator.readout.readout_dpm`，並提議更新 `$resonator.module.readout`。Apply module 和 slot 後，使用該 resonator 的實驗都沿此 slot 取最佳化讀出。`$qubit.ext.best_ro_freq`、`best_ro_gain`、`best_ro_length` 的位置與用途不變。`coupler.module.cz` 可指向 `coupler.gates.cz`，其中 `gate/cz` Spec 保存兩個 qubit 元件名、各自的 inline PulseSpec，以及各自的 virtual Z correction（度數或 null）。
 
-**邊界。** 現行格式只接受四個分組，有第五種需求才改容器與 key 驗證。`module` 是可擴充的 `dict[str, str]`，增 slot 不改 component schema。單 qubit 表單不讀 qubit 的舊 readout slot；resonator 無 slot 時用 readout 範本，不遷移既有 point。如何累積參數、哪些實驗提參數、哪些收尾實驗更新 module，由作者決定。Framework 不提供通用齊全檢查或累積機制，欄位、reset 名稱、pair 方向留在 lab 作者文件。
+**邊界。** `zcu.module-library` 新建及非空提交寫 2.1，讀取 2.0 不改原檔。分組是現行格式的一層，不保證未來仍保留。`gate/cz` 的 `pulse_qubit1` 與 `pulse_qubit2` 不接受 pulse key。這兩支 pulse 的 waveform 仍可引用 waveform key 或 arb 資產。`module` 是可擴充的 `dict[str, str]`，增 slot 不改 component schema。單 qubit 表單不讀 qubit 的舊 readout slot；resonator 無 slot 時用 readout 範本，不遷移既有 point。如何累積參數、哪些實驗提參數、哪些收尾實驗更新 module，由作者決定。Framework 不提供通用齊全檢查或累積機制，欄位、reset 名稱、pair 方向留在 lab 作者文件。
 
-**依據。** Library 分組原裁決日期未記錄。使用者原話「我無法知道元件下會需要什麼欄位，我認為元件->xxx->pydantic model比較適合，不規定只有四種」及「我選D，但暫時沒有超過這四種的需求」，是設計方向，不是立即改格式。2026-10-16，使用者在 map 結案時以「都採用建議」確認沿用方向；同日以「都採用建議」確認 module slot 的歸檔範圍。2026-10-25，使用者：「目前onetone/freq的readout module writeback是寫到qubit裡，但我認為應該是寫入到resonator componenet裡。而qubit要使用的readout應該是去綁定的resonator中找才對」。對方案及遷移答「選甲，不遷移，應該說，目前module欄位下應該沒有限制型態吧？應該可以擴充吧？」同日以「Readout採用建議」確認最佳化讀出也寫進 resonator 並換掉 slot 指標。原裁決未附入庫討論，見 Git `854f4198b`、`e150a6c6d`。
+**依據。** Library 分組原裁決日期未記錄。使用者原話「我無法知道元件下會需要什麼欄位，我認為元件->xxx->pydantic model比較適合，不規定只有四種」及「我選D，但暫時沒有超過這四種的需求」，是設計方向，不是立即改格式。2026-10-16，使用者在 map 結案時以「都採用建議」確認沿用方向；同日以「都採用建議」確認 module slot 的歸檔範圍。2026-10-25，使用者：「目前onetone/freq的readout module writeback是寫到qubit裡，但我認為應該是寫入到resonator componenet裡。而qubit要使用的readout應該是去綁定的resonator中找才對」。對方案及遷移答「選甲，不遷移，應該說，目前module欄位下應該沒有限制型態吧？應該可以擴充吧？」同日以「Readout採用建議」確認最佳化讀出也寫進 resonator 並換掉 slot 指標。原裁決未附入庫討論，見 Git `854f4198b`、`e150a6c6d`。2026-12-05，使用者：「我其实不是很满意 coupler 下有一个子分类叫 get 叫 real 叫 post 之类的，就有一点鸡肋这一层中间层，但先不管，那你就先叫 get 吧，之后我再想办法怎么处理它。然后你举的这个例子，确实是我会想要的。然后我也确实是要动 library 格式。之后我应该会设计让 library 对于到底有几种 module 分区是无知的，甚至是根本没有分区。对，暂时先多加一个分区。」（語音輸入：「get」指 gate，「real」指 readout，「post」指 pulse。）同日，使用者裁決 gate 的子 pulse：「那我觉得统一用 inline 吧。不要内部再 reference 其他 pulse」。選項與裁決見 [一個 library gate 保存兩路 CZ 與 local Z](../discussions/2026-12-05-cz-gate-module.md)。原始討論未入庫。
 
 ### Mux group 是實驗室的 component 定義
 
@@ -298,7 +298,7 @@ Adapter 的 writeback 只從 Run／Load capture 解析 `$mux.resonators` 和成�
 
 **邊界。** Finite／strict JSON 驗證留在 datafile、resources 各自邊界，方向沿 C8、C9、C12，轉型只需 numpy，符合 C19。`cfg_model` 只依賴外部函式庫、utils、`core.waveform_format`、`core.complex_codec`，不做 I/O；classifier 複數中心共用既有 tag codec。`cfg_model` 和頂層 `format_version.py` 仍在原處，搬遷排在 waveform 接線後，尚無排程。持久 library 不接受 native `arb_memory`，它沒有 key 或 path，不能序列化。兩種 native arb 共用 envelope 取樣，檔案 arb 以 channel＋path、記憶體 arb 以 channel＋樣本雜湊共用。
 
-核心 schema 寫進檔案，例如工作點的 `library.yaml`。Library 的 format／format_version 只管 header 和容器，不因 Spec 欄位變更自動升版。Library 維持 2.0，不遷移或加相容讀取；entry 驗證現行 schema，不以 forward minor 放寬 extra。Library 逐條驗證，個別 Spec 過時不影響合法條目，略過無效 Spec、查原因及讀取不改檔見 [[0063]]。
+核心 schema 寫進檔案，例如工作點的 `library.yaml`。Library 的 format／format_version 只管 header 和容器，不因 Spec 欄位變更自動升版。Library 新增 `gates` 改動容器，因此升為 2.1，仍可讀 2.0 容器。兩版的 entry 均驗證現行 schema，不以 forward minor 放寬 extra。Library 逐條驗證，個別 Spec 過時不影響合法條目，略過無效 Spec、查原因及讀取不改檔見 [[0063]]。
 
 **依據。** 2026-10-12，使用者：「採 1：core.numeric_scalar.normalize_numpy_scalar 放 core（同 complex_codec 的無狀態表示轉換），finite/strict JSON 驗證留在兩個 boundary，core README 補一行。」2026-10-15，使用者：「只是改Module而已真的需要升Library版本嗎？就像加一個Component原件定義，不應該讓舊版本不能讀對吧」「不要一次驗證，而是best-effort」「1可以，2A，3保留2.0」。原裁決未附入庫討論，見 Git `c0158f785`、`fbcb48e91`。2026-11-19，使用者：「我不希望的一个情况是，随机演算法中途的波形被存到永久的资产库里」，對 program 直接收樣本答「可以」。見[記憶體 arb 討論](../discussions/2026-11-20-in-memory-arb-waveforms.md)。
 

@@ -1,9 +1,10 @@
-"""Fixed-capture duration scan with explicit two-line drive and GE calibration inputs."""
+"""Fixed-capture duration scan with a CZ gate and GE calibration inputs."""
 
-from zcu_tools.cfg_model import Expr, Hidden, Range, Slot, Template
+from zcu_tools.cfg_model import Hidden, Range, Slot, Template
 from zcu_tools.gui.form_adapter import Form, FormContext
 
 from zcu_lab.v2.support.measure.ctx_helpers import source
+from zcu_lab.v2.support.measure.cz_gate import captured_cz_gate
 from zcu_lab.v2.support.measure.mux_forms import mux_readout_seed_metadata
 from zcu_lab.v2.support.measure.paired_qubits import TwoQubitForm, captured_qubits
 
@@ -15,30 +16,13 @@ def make_form(ctx: FormContext) -> Form[ConstructivePhaseCfg]:
 
     Relative phase stays editable. The operator supplies both duration endpoints.
 
-    Existing CZ slots supply library references, not certified gate settings.
-    Missing slots offer explicit cosine templates on captured qubit wiring.
-    Missing or linear qubit tone classifiers, or missing radii, stay Invalid. Run GE Post first. Open/Reset never performs acquisition.
+    Use the captured CZ gate or start with cosine pulses on the captured qubit
+    wiring. The template leaves carrier, gain, duration and Nyquist zone unset.
+    Missing or linear qubit tone classifiers, or missing radii, stay Invalid.
+    Run GE Post first; Open/Defaults never performs acquisition.
     """
     qubits = captured_qubits(ctx, require_coupler=True)
-    drive = {}
-    for role in ("qubit1", "qubit2"):
-        # CZ slots: $coupler.module.cz_qubit1 and $coupler.module.cz_qubit2.
-        slot = f"$coupler.module.cz_{role}"
-        drive[role] = source(
-            ctx,
-            slot,
-            Template(
-                "pulse:blank",
-                set={
-                    "ch": Expr(f"${role}.wiring.ch"),
-                    "nqz": None,
-                    "freq": None,
-                    "gain": None,
-                    "waveform.style": "cosine",
-                    "waveform.length": None,
-                },
-            ),
-        )
+    gate_seed = captured_cz_gate(ctx, qubits, cosine_fallback=True)
     readout = source(
         ctx,
         "$mux.module.readout",
@@ -57,7 +41,7 @@ def make_form(ctx: FormContext) -> Form[ConstructivePhaseCfg]:
             "x180_qubit1": Slot("$qubit1.module.x180"),
             "x180_qubit2": Slot("$qubit2.module.x180"),
             "readout": readout,
-            "drive": drive,
+            "gate": gate_seed,
             "relative_phase": Range(-180.0, 180.0, expts=51),
             "duration": Range(None, None, expts=101),
         },

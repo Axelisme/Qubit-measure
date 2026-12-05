@@ -1,7 +1,7 @@
 """Global and point persistent Specs, isolated snapshots and single-file edits.
 
 Library paths are concrete component.partition.name roots. Partitions are
-pulses/readout/reset for modules and waveforms for envelopes. No role expansion,
+pulses/readout/reset/gates for modules and waveforms for envelopes. No role expansion,
 legacy flat-file bridge, implicit synchronization or reference cascade is
 provided. DocumentStore owns version handling, conflicts and atomic replacement.
 """
@@ -28,6 +28,7 @@ from pydantic import (
 
 from zcu_tools.cfg_model import (
     CfgValidationContext,
+    CZGateSpec,
     ModuleCfg,
     ModuleCfgFactory,
     ModuleSpec,
@@ -52,7 +53,16 @@ from ..document_store import (
 from ..projection import typed_projection, typed_summary
 
 MODULE_LIBRARY_FORMAT = "zcu.module-library"
-MODULE_LIBRARY_VERSION = FormatVersion(2, 0)
+MODULE_LIBRARY_VERSION = FormatVersion(2, 1)
+MODULE_LIBRARY_VERSION_TEXT = (
+    f"{MODULE_LIBRARY_VERSION.major}.{MODULE_LIBRARY_VERSION.minor}"
+)
+# ADR-0072: the library owner defines concrete key partitions.
+MODULE_PARTITIONS = ("pulses", "readout", "reset", "gates")
+LIBRARY_PARTITIONS = (*MODULE_PARTITIONS, "waveforms")
+LIBRARY_PARTITION_DESCRIPTION = (
+    f"Module partitions: {', '.join(MODULE_PARTITIONS)}; waveform partition: waveforms."
+)
 _YAML_MAP = TypeAdapter(YamlMap)
 _YAML_VALUE = TypeAdapter(YamlValue)
 _READOUT_SPEC = TypeAdapter(ReadoutSpec)
@@ -63,7 +73,7 @@ class ComponentLibrary(BaseModel):
     """One component's persistent, named Specs, not materialized runtime cfgs.
 
     pulses contains PulseSpecs, readout the readout families, reset the reset
-    families, and waveforms envelope Specs. Each mapping key is a nonempty
+    families, gates contains CZGateSpecs, and waveforms contains envelope Specs. Each mapping key is a nonempty
     dot-free name; omitted partitions are empty, not executable defaults.
     """
 
@@ -72,6 +82,7 @@ class ComponentLibrary(BaseModel):
     pulses: dict[str, PulseSpec] = Field(default_factory=dict)
     readout: dict[str, ReadoutSpec] = Field(default_factory=dict)
     reset: dict[str, ResetWithHeraldSpec] = Field(default_factory=dict)
+    gates: dict[str, CZGateSpec] = Field(default_factory=dict)
     waveforms: dict[str, WaveformSpec] = Field(default_factory=dict)
 
 
@@ -112,7 +123,7 @@ def _root_parts(
     if len(parts) != 3 or not all(parts):
         raise ValueError(f"Invalid library root path: {path!r}")
     component, partition, name = parts
-    partitions = ("pulses", "readout", "reset") if kind == "module" else ("waveforms",)
+    partitions = MODULE_PARTITIONS if kind == "module" else ("waveforms",)
     if kind not in ("module", "waveform") or partition not in partitions:
         raise ValueError(f"Library kind {kind!r} does not match partition: {path!r}")
     return component, partition, name
@@ -133,7 +144,7 @@ def _path_root(path: str) -> tuple[str, Literal["module", "waveform"], tuple[str
 def library_key_kind(path: str) -> Literal["module", "waveform"]:
     """Validate a concrete library root and return its module/waveform family.
 
-    path is exactly component.partition.name. pulses/readout/reset are module
+    path is exactly component.partition.name. pulses/readout/reset/gates are module
     partitions; waveforms is the waveform partition. Empty segments, leaf paths
     and unknown partitions raise ValueError. No document, lookup or I/O is used.
     """
@@ -151,6 +162,7 @@ def _validate_names(document: ModuleLibraryDocument) -> None:
             *library.pulses,
             *library.readout,
             *library.reset,
+            *library.gates,
             *library.waveforms,
         ):
             if not name or "." in name:
@@ -174,6 +186,10 @@ def _put_module(document: ModuleLibraryDocument, path: str, value: ModuleSpec) -
             if not spec.type.startswith("reset/"):
                 raise ValueError(f"Wrong module family for partition: {path!r}")
             library.reset[name] = _RESET_SPEC.validate_python(spec)
+        case "gates":
+            if not isinstance(spec, CZGateSpec):
+                raise ValueError(f"Wrong module family for partition: {path!r}")
+            library.gates[name] = spec
         case _:
             raise ValueError(f"Invalid module partition: {path!r}")
 
@@ -201,6 +217,8 @@ def _delete_entry(
             del library.readout[name]
         case "reset":
             del library.reset[name]
+        case "gates":
+            del library.gates[name]
         case "waveforms":
             del library.waveforms[name]
         case _:
@@ -226,7 +244,7 @@ class LibraryContent(RootModel[YamlValue]):
             components := self.root.get("components"), dict
         ):
             raise ValueError("library components must be a mapping")
-        partitions = ("waveforms",) if waveform else ("pulses", "readout", "reset")
+        partitions = ("waveforms",) if waveform else MODULE_PARTITIONS
         roots: list[str] = []
         for component, library in components.items():
             if not isinstance(library, dict):
@@ -279,7 +297,9 @@ class LibrarySnapshot:
     def from_content(cls, content: LibraryContent) -> LibrarySnapshot:
         """Restore opaque captured content; validate only requested roots on use."""
         result = cls(
-            ModuleLibraryDocument(format="zcu.module-library", format_version="2.0")
+            ModuleLibraryDocument(
+                format=MODULE_LIBRARY_FORMAT, format_version=MODULE_LIBRARY_VERSION_TEXT
+            )
         )
         result._content = content.model_copy(deep=True)
         return result
@@ -320,7 +340,7 @@ class LibrarySnapshot:
         return typed_summary(value, ModuleLibraryDocument, describe)
 
     def module_keys(self) -> tuple[str, ...]:
-        """Return sorted concrete roots in the three module partitions."""
+        """Return sorted concrete roots in the module partitions."""
         if self._content is not None:
             return self._content.keys(waveform=False)
         return tuple(
@@ -331,6 +351,7 @@ class LibrarySnapshot:
                     ("pulses", library.pulses.keys()),
                     ("readout", library.readout.keys()),
                     ("reset", library.reset.keys()),
+                    ("gates", library.gates.keys()),
                 )
                 for name in names
             )
@@ -356,9 +377,14 @@ class LibrarySnapshot:
         """Copy a module Spec; invalid root/kind raises ValueError, missing KeyError."""
         component, partition, name = _root_parts(path, kind="module")
         if self._content is not None:
-            return TypeAdapter(ModuleSpec).validate_python(
+            spec = TypeAdapter(ModuleSpec).validate_python(
                 self._content.spec(path), extra="ignore"
             )
+            if partition == "gates" and not isinstance(spec, CZGateSpec):
+                raise ValueError(f"Partition 'gates' requires gate/cz: {path!r}")
+            if partition != "gates" and isinstance(spec, CZGateSpec):
+                raise ValueError(f"gate/cz requires partition 'gates': {path!r}")
+            return spec
         library = self._document.components[component]
         match partition:
             case "pulses":
@@ -367,6 +393,8 @@ class LibrarySnapshot:
                 spec = library.readout[name]
             case "reset":
                 spec = library.reset[name]
+            case "gates":
+                spec = library.gates[name]
             case _:
                 raise ValueError(f"Invalid module partition: {path!r}")
         return spec.model_copy(deep=True)
@@ -505,6 +533,7 @@ def _validate_document(document: ModuleLibraryDocument) -> None:
             *library.pulses.values(),
             *library.readout.values(),
             *library.reset.values(),
+            *library.gates.values(),
         ):
             module_spec_from_raw(spec)
         for waveform in library.waveforms.values():

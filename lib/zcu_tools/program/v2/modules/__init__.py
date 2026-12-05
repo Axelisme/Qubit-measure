@@ -18,6 +18,7 @@ from .base import AbsModuleCfg, Module, resolve_module_ref
 from .computed_pulse import ComputedPulse
 from .delay import Delay, DelayAuto, SoftDelay
 from .dmem import LoadValue
+from .gate import CZGate, CZGateCfg
 from .herald import HeraldReset, HeraldResetCfg, MuxHeraldResetCfg, ResetWithHeraldCfg
 from .pulse import Pulse, PulseCfg, PulseOverrides
 from .readout import (
@@ -73,7 +74,7 @@ from .waveform import (
 
 
 ModuleCfg: TypeAlias = Annotated[
-    ResetWithHeraldCfg | ReadoutCfg | PulseCfg,
+    ResetWithHeraldCfg | ReadoutCfg | PulseCfg | CZGateCfg,
     BeforeValidator(resolve_module_ref),
     Field(discriminator="type"),
 ]
@@ -116,7 +117,7 @@ class ModuleCfgFactory:
         """Convert a materialized core module tree to native runtime cfg.
 
         Resolve every nested arb through the supplied capture-bound
-        context.assets.path_for, including pulses/readouts/resets and flat-top
+        context.assets.path_for, including pulses/readouts/resets/gates and flat-top
         raise envelopes. Missing context/assets raises ValueError at arb use;
         key/missing-file/I/O failures propagate from the asset owner. No input
         is mutated and no provider/library/context is retained in native cfg.
@@ -157,7 +158,14 @@ class ModuleCfgFactory:
                 pi2_cfg=_pulse_from_core(core_cfg.pi2_cfg, context=context),
             )
         fields = core_cfg.to_dict()
-        if isinstance(
+        if isinstance(core_cfg, core_cfgs.CZGateCfg):
+            fields["pulse_qubit1"] = _pulse_from_core(
+                core_cfg.pulse_qubit1, context=context
+            )
+            fields["pulse_qubit2"] = _pulse_from_core(
+                core_cfg.pulse_qubit2, context=context
+            )
+        elif isinstance(
             core_cfg, (core_cfgs.HeraldResetCfg, core_cfgs.MuxHeraldResetCfg)
         ):
             fields["readout"] = ModuleCfgFactory.from_core(

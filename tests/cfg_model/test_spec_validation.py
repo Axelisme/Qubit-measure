@@ -76,6 +76,24 @@ def test_waveform_spec_validates_readonly_mappings_without_aliases(
     assert ramp["length"] == 0.75
 
 
+@pytest.mark.parametrize("field", ["pulse_qubit1", "pulse_qubit2"])
+def test_cz_spec_rejects_a_pulse_key_at_its_field(field: str) -> None:
+    pulse = PulseSpec(
+        ch=0, nqz=1, freq=100.0, gain=0.1, waveform=ConstWaveformCfg(length=0.5)
+    )
+    raw: dict[str, CfgInputValue] = {
+        "type": "gate/cz",
+        "qubit1": "Q1",
+        "qubit2": "Q2",
+        "pulse_qubit1": pulse,
+        "pulse_qubit2": pulse.model_copy(update={"ch": 1}),
+    }
+    raw[field] = "coupler.pulses.cz_line"
+
+    with pytest.raises(ValueError, match=field):
+        module_spec_from_raw(raw)
+
+
 @pytest.mark.parametrize("readonly_root", [False, True])
 def test_module_spec_validates_readonly_mappings_without_aliases(readonly_root: bool):
     waveform: dict[str, CfgInputValue] = {"style": "const", "length": 0.5}

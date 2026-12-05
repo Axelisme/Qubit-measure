@@ -276,8 +276,8 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
                 required_string("role_id", "role id from context.ml_list_roles"),
                 required_string(
                     "name",
-                    "New component.partition.name root; module partitions: pulses, "
-                    "readout, reset; waveform partition: waveforms. Example: Q1.pulses.probe",
+                    "New component.partition.name root matching the template's family. "
+                    "Examples: Q1.pulses.probe, C12.gates.cz.",
                 ),
                 ParamSpec(
                     "edits",

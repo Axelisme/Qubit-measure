@@ -175,7 +175,7 @@ Fresh FTF point 的 `qubit.kappa` 是模型線寬，單位是 MHz。用 Q1 的 �
 
 查掃頻窗的校準來源、可編輯的表單初值與案例覆寫的分工，見[作者指南〈校準初值政策〉](../zcu_lab/v2/measure-authoring.md#校準初值政策)。
 
-查 CZ pulse、slot 與相位配對的來源，從 [Joint readout 到 local Z 的校準路線](../zcu_lab/v2/two_qubit/guide.md#joint-readout-到-local-z-的校準路線)看校準順序。工具的 `ftf-demo/initial` 存有 CZ pulse 與 slot，並填入僅供路徑計時的 `$coupler.ext.cz_phase`。量到 local-Z correction 不等於把配對寫入來源；配對的身分檢查和寫回見 [Local Z〈Preview 與 Apply〉](../zcu_lab/v2/two_qubit/local_z/guide.md#preview-與-apply)。
+工具的 `ftf-demo/initial` 將 `$coupler.module.cz` 綁到 `$coupler.gates.cz`。Gate 內有 Q1／Q2、兩支 inline pulse 和兩個僅供路徑計時的 correction。校準順序見 [Joint readout 到 local Z 的校準路線](../zcu_lab/v2/two_qubit/guide.md#joint-readout-到-local-z-的校準路線)。Local Z 的擬合不會直接改 library，參見 [Preview 與 Apply](../zcu_lab/v2/two_qubit/local_z/guide.md#preview-與-apply)。
 
 查序列內的脈衝磁通線設定，見 [FTF `flux_lines` 欄位與限制](../zcu_lab/simulation_envs/FTF/field-guide.md#flux-lines序列內磁通校準與濾波)。查 point 裡的 DC 磁通校準，見 [ADR-0082〈Component 保存 offset 與 signed periods〉](../docs/adr/0082-component-flux-frame.md#component-保存-offset-與-signed-periods)。
 
@@ -246,7 +246,7 @@ Controller 在期限內回報 Run `failed` 時，工具先寫 `run-failure.json`
 
 若 Open 成功，但表單仍缺欄位或 slot，工具記 `missing_defaults`，不派送 Run。計時 fixture 附 R1 合成 GE classifier 和從少量 FTF shots 取得的雙 tone classifier。這些值只供路徑計時，不能用作校準或物理解讀。正式量測需要帶 radius 的 circle classifier 時，依各自 guide 在相同讀出條件下做 GE 與 GE Post。Constructive phase 在 Form 驗證時檢查 classifier，Singleshot AC Stark 在 Run 時檢查。
 
-`not_runnable` 只適用於場景明列的排除。`two_qubit/rb`、`heralded/rb` 和 `two_qubit/cz_optimize` 使用 fixture 的 Q1／Q2 有序 Local Z 配對，兩角都為 0°。只有 CZ optimize 的 Form 覆寫會用共用的 `cz_survey` arb。這些輸入只供路徑計時。JPA 不在這份清單內。
+`not_runnable` 只適用於場景明列的排除。`two_qubit/rb`、`heralded/rb` 和 `two_qubit/cz_optimize` 使用 fixture 的 Q1／Q2 及 0°／0° local Z correction。只有 CZ optimize 的 `gate` 覆寫會讓兩支 pulse 都使用 `cz_survey` arb。這些輸入只供路徑計時。JPA 不在這份清單內。
 
 已選場景的精確 adapter 不再註冊時，工具寫下 `missing_adapter`、scene ID、adapter key 和維護者待辦。不開 project、不派送 Run、不記耗時，也不算已判定。其他場景繼續，續跑不沿用該未量列。這不同於無效 selector，後者不開批次。
 

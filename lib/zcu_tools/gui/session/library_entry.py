@@ -37,7 +37,6 @@ from zcu_tools.cfg_model import (
     Template,
     TemplateDef,
     WaveformSpec,
-    concrete_spec_types,
     is_module_spec_type,
     is_waveform_spec_type,
 )
@@ -118,6 +117,7 @@ class LibraryEntryForm[S: ConfigBase](ABC):
         and child library keys stay keys. from_template supplies template input
         instead when no Spec exists yet. Every arb waveform data field, at the
         root or inline, accepts only the asset keys captured in arb_names.
+        An empty sequence accepts none.
         """
         spec_type = spec.spec_type if isinstance(spec, _EntryTemplate) else type(spec)
         self._form = module_form(spec_type)
@@ -129,7 +129,7 @@ class LibraryEntryForm[S: ConfigBase](ABC):
             )
         else:
             projected = self._form.input_from_spec(spec, self._env)
-        model = _with_arb_choices(projected.model, spec_type, tuple(arb_names))
+        model = _with_arb_choices(projected.model, tuple(arb_names))
         self._state: FormState[FormModel] = FormState(FormInput(model, projected.data))
 
     @classmethod
@@ -229,7 +229,7 @@ class LibraryEntryForm[S: ConfigBase](ABC):
 
 
 class ModuleEntryForm(LibraryEntryForm[ModuleSpec]):
-    """Edit a module's Form fields and its separate metadata draft."""
+    """Edit a pulse, readout, reset or gate Spec and its separate metadata draft."""
 
     kind = "module"
 
@@ -345,7 +345,7 @@ class WaveformEntryForm(LibraryEntryForm[WaveformSpec]):
 def library_entry_kind(spec_type: type[ConfigBase]) -> LibraryKind:
     """Return the library family that stores entries of spec_type.
 
-    spec_type is a concrete persistent module Spec (pulse, readout or reset)
+    spec_type is a concrete persistent module Spec (pulse, readout, reset or gate)
     or waveform Spec, such as a TemplateDef's module. Any other class raises
     TypeError.
     """
@@ -430,14 +430,14 @@ def _read_entry[T](read: Callable[[str], T], kind: LibraryKind, name: str) -> T:
 
 
 def _with_arb_choices(
-    model: type[FormModel], spec_type: type[BaseModel], arb_names: tuple[str, ...]
+    model: type[FormModel], arb_names: tuple[str, ...]
 ) -> type[FormModel]:
     """Derive model with arb_names as the options of every arb data leaf.
 
     Hosts supply options through choices(env); the generated model keeps its
     own options for other paths.
     """
-    paths = _arb_data_paths(spec_type, ())
+    paths = _arb_data_paths(model, ())
 
     def choices(
         cls: type[FormModel], env: FormEnv
@@ -460,20 +460,13 @@ def _with_arb_choices(
 def _arb_data_paths(
     model: type[BaseModel], prefix: tuple[str, ...]
 ) -> list[tuple[str, ...]]:
-    """List the data field path of every arb waveform reachable from model."""
+    """Find arb data leaves in the generated Form, including any actual wrappers."""
     if issubclass(model, ArbWaveformCfg):
         return [(*prefix, "data")]
     paths: list[tuple[str, ...]] = []
     for name, info in model.model_fields.items():
         for child in _model_members(info.annotation):
-            child_path = (*prefix, name)
-            if child in (
-                *concrete_spec_types(ModuleSpec),
-                *concrete_spec_types(WaveformSpec),
-            ):
-                # Generated inline Spec children live under a module wrapper.
-                child_path = (*child_path, "module")
-            paths.extend(_arb_data_paths(child, child_path))
+            paths.extend(_arb_data_paths(child, (*prefix, name)))
     return paths
 
 

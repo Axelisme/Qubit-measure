@@ -6,6 +6,8 @@ import pytest
 from pydantic import JsonValue, PydanticSchemaGenerationError
 from zcu_tools.cfg_model import (
     ConfigBase,
+    ConstWaveformCfg,
+    CZGateSpec,
     FieldMeta,
     MuxReadoutCfg,
     MuxReadoutSpec,
@@ -22,12 +24,16 @@ from zcu_tools.gui.form import (
     FormState,
 )
 from zcu_tools.gui.form_adapter import Form, module_form
-from zcu_tools.program.v2.modules import PulseCfg
+from zcu_tools.gui.session.aliases import AliasRow
+from zcu_tools.gui.session.parameters import DocumentSetCapture
+from zcu_tools.program.v2.modules import CZGateCfg, PulseCfg
 from zcu_tools.resources.context.library import (
     ComponentLibrary,
     LibrarySnapshot,
     ModuleLibraryDocument,
 )
+from zcu_tools.resources.entry import ComponentSchema, component_registry
+from zcu_tools.resources.entry.schema import ParameterDocument, ParameterGeneral
 
 
 class ModuleSection(ConfigBase):
@@ -611,6 +617,78 @@ def test_required_module_branch_switch_uses_blank_defaults(missing: str) -> None
         state.select(("modules", "probe"), inline, env)
     assert notifications == []
     assert state.input.data == input.data == before
+
+
+def test_cz_slot_can_convert_the_gate_to_inline_and_edit_both_pulses() -> None:
+    class GateCore(ConfigBase):
+        gate: CZGateCfg
+
+    class GateComponent(ComponentSchema):
+        module: dict[str, str]
+
+    key = "C.gates.cz"
+    pulse = PulseSpec(
+        ch=0, nqz=1, freq=100.0, gain=0.3, waveform=ConstWaveformCfg(length=0.1)
+    )
+    second = pulse.model_copy(update={"ch": 1})
+    source = CZGateSpec(
+        qubit1="Q1",
+        qubit2="Q2",
+        pulse_qubit1=pulse,
+        pulse_qubit2=second,
+        correction_qubit2_deg=12.5,
+    )
+    library = LibrarySnapshot(
+        ModuleLibraryDocument(
+            format="zcu.module-library",
+            format_version="2.1",
+            components={"C": ComponentLibrary(gates={"cz": source})},
+        )
+    )
+    kind = "synthetic/cz-form"
+    component_registry.register(kind, GateComponent)
+    try:
+        point = ParameterDocument(
+            format="zcu.parameter-container",
+            format_version="2.0",
+            schema_version=1,
+            general=ParameterGeneral(created_at="2026-12-05T00:00:00Z"),
+        )
+        point.components["C"] = GateComponent(kind=kind, module={"cz": key})
+        capture = DocumentSetCapture(
+            point=point,
+            library=library,
+            target=None,
+            roles=None,
+        ).bind_aliases((AliasRow("coupler", "C"),), {})
+        env = FormEnv(parameters=capture, library=capture.library)
+        form = Form(GateCore, {"gate": Slot("$coupler.module.cz")})
+        state = FormState(form.default_input(env))
+        assert state.input.data["gate"] == {"kind": "ref", "name": key}
+        value = state.result(env)
+        assert not isinstance(value, FormErrors), value
+        cfg = form.to_cfg(value, env)
+        assert not isinstance(cfg, FormErrors), cfg
+        assert (cfg.gate.pulse_qubit1.ch, cfg.gate.pulse_qubit2.ch) == (0, 1)
+
+        before = capture.library.entry_value(key, kind="module")
+        state.run_command(("gate",), "to_inline", env)
+        state.write(
+            {
+                ("gate", "module", "pulse_qubit1", "gain"): 0.44,
+                ("gate", "module", "pulse_qubit2", "gain"): 0.55,
+            },
+            env,
+        )
+        value = state.result(env)
+        assert not isinstance(value, FormErrors), value
+        cfg = form.to_cfg(value, env)
+        assert not isinstance(cfg, FormErrors), cfg
+        assert (cfg.gate.pulse_qubit1.gain, cfg.gate.pulse_qubit2.gain) == (0.44, 0.55)
+        assert cfg.gate.correction_qubit2_deg == 12.5
+        assert capture.library.entry_value(key, kind="module") == before
+    finally:
+        component_registry.unregister(kind)
 
 
 class MuxCore(ConfigBase):

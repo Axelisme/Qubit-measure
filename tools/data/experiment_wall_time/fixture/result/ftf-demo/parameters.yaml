@@ -46,8 +46,7 @@ components:
     kind: qubit/transmon
     ext: {}
     module:
-      cz_qubit1: coupler.pulses.cz_qubit1
-      cz_qubit2: coupler.pulses.cz_qubit2
+      cz: coupler.gates.cz
     wiring: {}
     freq:
     flux:

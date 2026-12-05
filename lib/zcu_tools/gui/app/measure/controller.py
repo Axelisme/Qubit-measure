@@ -52,7 +52,10 @@ from zcu_tools.gui.session.services.connection import (
     ConnectRequest,
     SoCConnectionService,
 )
-from zcu_tools.resources.context.library import library_key_kind
+from zcu_tools.resources.context.library import (
+    LIBRARY_PARTITION_DESCRIPTION,
+    library_key_kind,
+)
 
 from .adapter import AdapterGuide, SessionEnv
 from .adapter.hooks import InteractiveFrontendEnv
@@ -1033,12 +1036,12 @@ class Controller:
         except ValueError as exc:
             raise InvalidInputError(
                 f"Invalid library name {name!r}; use component.partition.name. "
-                "Module partitions: pulses, readout, reset; waveform partition: waveforms."
+                f"{LIBRARY_PARTITION_DESCRIPTION}"
             ) from exc
         if name_kind != item_kind:
             raise InvalidInputError(
                 f"Name {name!r} must use component.partition.name for {item_kind}. "
-                "Module partitions: pulses, readout, reset; waveform partition: waveforms."
+                f"{LIBRARY_PARTITION_DESCRIPTION}"
             )
         parameters = self._context_control.read_context(
             point=self._context_control.current_point_label()

@@ -3,6 +3,7 @@
 from zcu_tools.cfg_model import Hidden, Slot
 from zcu_tools.gui.form_adapter import Form, FormContext
 
+from zcu_lab.v2.support.measure.cz_gate import captured_cz_gate
 from zcu_lab.v2.support.measure.mux_forms import mux_readout_initial
 from zcu_lab.v2.support.measure.paired_qubits import TwoQubitForm, captured_qubits
 
@@ -10,7 +11,7 @@ from .core import LocalZHeraldedCfg
 
 
 def make_form(ctx: FormContext) -> Form[LocalZHeraldedCfg]:
-    """Use captured tone positions and the paired qubit and coupler slots.
+    """Use captured tone positions, qubit pulse slots and the ordered CZ gate slot.
 
     Keep the full mux readout. Its two role tones need GE circles and GE Post
     radii. Reset starts empty but may be set to a preparation pulse reset.
@@ -29,9 +30,6 @@ def make_form(ctx: FormContext) -> Form[LocalZHeraldedCfg]:
             "x90_qubit1": Slot("$qubit1.module.x90"),
             "x90_qubit2": Slot("$qubit2.module.x90"),
             "readout": mux_readout_initial(ctx),
-            "drive": {
-                "qubit1": Slot("$coupler.module.cz_qubit1"),
-                "qubit2": Slot("$coupler.module.cz_qubit2"),
-            },
+            "gate": captured_cz_gate(ctx, qubits),
         },
     )

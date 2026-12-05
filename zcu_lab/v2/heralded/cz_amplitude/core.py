@@ -30,6 +30,7 @@ from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
     Classify,
+    CZGate,
     Pulse,
     Reset,
     SweepCfg,
@@ -45,7 +46,6 @@ from zcu_lab.v2.support.paired_counts import (
     joint_probabilities,
     validate_qubit_tones,
 )
-from zcu_lab.v2.support.paired_drive import QubitDriveCfg
 
 _HERALDS = ("gg", "ge", "eg", "ee")
 _CZ_INPUTS = ("11", "10", "01", "00")
@@ -83,10 +83,10 @@ class HeraldedCZAmplitudeCfg(ConfigBase):
             description="Calibrated Qubit2 Xπ for nominal preparation and both inversion pairs.",
         ),
     ]
-    drive: Annotated[
-        QubitDriveCfg,
+    gate: Annotated[
+        CZGate.Cfg,
         FieldMeta(
-            label="Two-line CZ drive",
+            label="Gate",
             description="Simultaneous CZ pulses on the two qubit charge lines. Multiply their signed source gains by the common sweep multiplier; keep their relative phase fixed.",
         ),
     ]
@@ -151,8 +151,8 @@ class HeraldedCZAmplitudeCfg(ConfigBase):
         """Require calibrated tone positions, matching drive lines and a valid scan."""
         validate_qubit_tones(self.readout, self.qubit1_tone, self.qubit2_tone)
         if (
-            self.drive.qubit1.ch != self.x180_qubit1.ch
-            or self.drive.qubit2.ch != self.x180_qubit2.ch
+            self.gate.pulse_qubit1.ch != self.x180_qubit1.ch
+            or self.gate.pulse_qubit2.ch != self.x180_qubit2.ch
         ):
             raise ValueError(
                 "Each CZ line must use its qubit's calibrated Xπ generator"
@@ -282,8 +282,8 @@ class HeraldedCZAmplitudeExp(
         ),
         result_type=HeraldedCZAmplitudeResult,
         cfg_type=HeraldedCZAmplitudeCfg,
-        # ADR-0069: Removing persisted initial_delay requires a new cfg major.
-        cfg_schema_version="2.0",
+        # ADR-0069: Replacing drive with gate requires a new cfg major.
+        cfg_schema_version="3.0",
         tag="heralded/cz_amplitude",
         result_builder=_restore_result,
         result_validator=_validate_result_shape,
@@ -349,8 +349,8 @@ class HeraldedCZAmplitudeExp(
         builder.emit(
             Pulse(
                 "cz_qubit1",
-                config.drive.qubit1,
-                gain=float(config.drive.qubit1.gain) * scale,
+                config.gate.pulse_qubit1,
+                gain=float(config.gate.pulse_qubit1.gain) * scale,
             ),
             timeline="cz_q1",
             tag="cz_qubit1",
@@ -358,8 +358,8 @@ class HeraldedCZAmplitudeExp(
         builder.emit(
             Pulse(
                 "cz_qubit2",
-                config.drive.qubit2,
-                gain=float(config.drive.qubit2.gain) * scale,
+                config.gate.pulse_qubit2,
+                gain=float(config.gate.pulse_qubit2.gain) * scale,
             ),
             timeline="cz_q2",
             tag="cz_qubit2",

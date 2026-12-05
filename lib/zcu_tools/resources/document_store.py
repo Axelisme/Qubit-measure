@@ -510,7 +510,7 @@ class DocumentStore[T: BaseModel]:
         It must return a YAML value tree for model validation. It can reject or
         isolate invalid decoded values before the store checks the whole tree.
         It never changes disk bytes or runs on authored drafts. Strict refresh
-        bypasses this transformation and the validation cache.
+        bypasses this transformation and neither uses nor updates the read cache.
         read_validate opts into detached content reads: initialization and ordinary
         refresh validate the header and this structural callback, not model T.
         content() exposes that content; snapshot() explicitly requests full T.
@@ -812,7 +812,8 @@ class DocumentStore[T: BaseModel]:
         # Validate admitted values without discarding ruamel's raw round-trip nodes.
         TypeAdapter(YamlMap).validate_python(candidate, strict=True)
         normalized, snapshot = self._model_snapshot(candidate)
-        self._cache_read(original, (document, normalized, snapshot))
+        if not strict:
+            self._cache_read(original, (document, normalized, snapshot))
         return document, normalized, snapshot, sha256(original).hexdigest()
 
     def _cache_read(

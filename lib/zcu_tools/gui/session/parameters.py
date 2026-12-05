@@ -23,7 +23,11 @@ from zcu_tools.gui.session.context_types import (
     ContextSourceUnavailableError,
     FileRevision,
 )
-from zcu_tools.resources.context.library import LibrarySnapshot, ModuleLibraryDocument
+from zcu_tools.resources.context.library import (
+    LIBRARY_PARTITIONS,
+    LibrarySnapshot,
+    ModuleLibraryDocument,
+)
 from zcu_tools.resources.document_store import DocumentValue
 from zcu_tools.resources.entry import (
     ComponentSchema,
@@ -38,8 +42,6 @@ from zcu_tools.resources.entry.aliases import AliasValue
 from zcu_tools.resources.entry.roles import resolve_names
 from zcu_tools.resources.entry.storage import StorageBinding
 from zcu_tools.resources.projection import ProjectionPathError, projection_value
-
-_LIBRARY_PARTITIONS = ("pulses", "readout", "reset", "waveforms")
 
 if TYPE_CHECKING:
     from zcu_tools.gui.session.context_types import ContextSourceFault, DocumentSetRef
@@ -662,7 +664,7 @@ class DocumentSetCapture:
         if (
             len(parts) != 3
             or parts[0] == "general"
-            or parts[1] not in _LIBRARY_PARTITIONS
+            or parts[1] not in LIBRARY_PARTITIONS
         ):
             raise ValueError(f"Expected a library root: {path!r}")
         kind = "waveform" if parts[1] == "waveforms" else "module"
@@ -705,7 +707,7 @@ class DocumentSetCapture:
         parts = resolved.split(".")
         if len(parts) < 2 or parts[0] == "general":
             return None
-        if parts[1] in _LIBRARY_PARTITIONS:
+        if parts[1] in LIBRARY_PARTITIONS:
             return resolved
         if parts[1] == "module" and len(parts) > 3:
             root = self.library_key(".".join(parts[:3]))
@@ -763,7 +765,7 @@ class DocumentSetCapture:
         if (
             len(parts) > 1
             and parts[0] != "general"
-            and parts[1] in (*_LIBRARY_PARTITIONS, "module")
+            and parts[1] in (*LIBRARY_PARTITIONS, "module")
         ):
             raise InvalidInputError(
                 f"Parameter path is not point-readable: {path!r}",

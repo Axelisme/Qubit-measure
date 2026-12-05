@@ -1,6 +1,6 @@
 # `gui.app.measure.writeback`
 
-**Last updated:** 2026-12-05，module metadata 寫回與編輯
+**Last updated:** 2026-12-05，module metadata 編輯與 CZ gate 寫回
 
 **讀者：** framework-dev。寫回提案、review widget 與逐項 Apply 契約。
 
@@ -123,6 +123,7 @@ Ledger append 失敗時不提交任何列。Apply 不提供跨列 rollback 或�
 
 資源層對完整 serialization tree 驗證一次 YAML 表示。
 Library 只保存 Spec，不保存 per-leaf stderr 或 provenance，也不驗來源事件或附件。
+`gate/cz` proposal 必須包含兩支 inline PulseSpec。子 pulse 是 library key 時，寫回拒絕並指出欄位。
 DocumentStore 每次讀取磁碟 bytes，未變內容沿用驗證快取。
 每次 Apply 仍驗證新 draft 的完整模型，並保留 accepted 稽核事件。
 各組提交到固定目的地，錯誤分類與 applied 狀態由已提交項目決定。

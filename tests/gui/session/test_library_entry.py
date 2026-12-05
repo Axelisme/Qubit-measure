@@ -7,6 +7,7 @@ import pytest
 from zcu_tools.cfg_model import (
     ArbWaveformCfg,
     ConstWaveformCfg,
+    CZGateSpec,
     ModuleMetadata,
     MuxReadoutSpec,
     PulseResetSpec,
@@ -258,6 +259,34 @@ def test_inline_arb_data_in_a_pulse_uses_the_captured_names(
     with pytest.raises(LibraryEntryInvalid) as error:
         entry.put(PULSE)
     assert set(error.value.errors.messages) == {("waveform", "module", "data")}
+
+
+def test_inline_cz_pulse_arb_choices_use_the_captured_names(
+    session: LibrarySession,
+) -> None:
+    capture = _seed(session)
+    inline_arb = PulseSpec(
+        ch=0, nqz=1, freq=100.0, gain=0.2, waveform=ArbWaveformCfg(data="first")
+    )
+    gate = CZGateSpec(
+        qubit1="Q1",
+        qubit2="Q2",
+        pulse_qubit1=inline_arb,
+        pulse_qubit2=inline_arb.model_copy(update={"ch": 1}),
+    )
+    name = "Q1.gates.cz"
+    session.control.set_module(require_target(capture), name, gate)
+    entry = open_library_entry(
+        capture_focus(session.control), "module", name, arb_names=("first", "second")
+    )
+    path = ("pulse_qubit2", "waveform", "module", "data")
+    data = entry.state.describe(path, entry.env).target
+    assert data is not None and data.choices == ("first", "second")
+
+    entry.state.write({path: "unknown"}, entry.env)
+    with pytest.raises(LibraryEntryInvalid) as error:
+        entry.put(name)
+    assert set(error.value.errors.messages) == {path}
 
 
 def test_module_edit_keeps_opened_metadata_on_inline_children(

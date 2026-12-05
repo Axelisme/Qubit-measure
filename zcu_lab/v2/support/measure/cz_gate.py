@@ -1,0 +1,135 @@
+"""Fixed-capture CZ gate seeds and Run-sourced writeback proposals."""
+
+from collections.abc import Sequence
+from typing import TypedDict, Unpack
+
+from zcu_tools.cfg_model import ArbWaveformCfg as ArbWaveformSpec
+from zcu_tools.cfg_model import CZGateSpec, Hidden, Slot, Template, TemplateSeed
+from zcu_tools.gui.app.measure.adapter import ModuleWriteback, ParameterWriteback
+from zcu_tools.gui.form_adapter import FormContext
+from zcu_tools.gui.session.parameters import DocumentSetCapture
+from zcu_tools.program.v2 import CZGate, ModuleCfgFactory
+
+from .paired_qubits import CapturedQubits
+
+_GATE_SLOT = "$coupler.module.cz"
+_GATE_TARGET = "$coupler.gates.cz"
+
+
+def captured_cz_gate(
+    ctx: FormContext,
+    qubits: CapturedQubits,
+    *,
+    cosine_fallback: bool = False,
+    hide_swept_frequency: bool = False,
+) -> Slot | Template:
+    """Seed the CZ gate from the fixed Open/Defaults capture.
+
+    Get qubits via captured_qubits(ctx, require_coupler=True) unless the
+    experiment allows an unbound coupler and passes cosine_fallback=True.
+    An available slot must hold a CZ gate whose names match the captured
+    Qubit1 and Qubit2 positions. Return its reference-only Slot. A mismatch
+    raises ValueError with the position, actual name and expected binding.
+    An incompatible family, missing capture or invalid source data also raises.
+
+    By default, an unset or dangling slot leaves the required gate input
+    blank. With cosine_fallback=True, use the lab's inline cz_gate template
+    instead, including when the coupler is unbound. It supplies the qubit
+    names, generator wiring and cosine shape; carrier, gain, NQZ, and
+    duration are left blank, and both local Z corrections are null.
+    Set hide_swept_frequency only when Run overwrites both frequencies.
+    It hides the inline carriers without changing a captured reference.
+    """
+    parameters = ctx.parameters
+    if parameters is None or (qubits.coupler is None and not cosine_fallback):
+        raise ValueError("CZ gate requires a fixed capture with $coupler bound")
+    seeds: dict[str, TemplateSeed] = {}
+    if hide_swept_frequency:
+        # ADR-0073: Hide both Run-overwritten carriers without copying the ref.
+        seeds = {"pulse_qubit1.freq": Hidden(0.0), "pulse_qubit2.freq": Hidden(0.0)}
+    if ctx.has(_GATE_SLOT):
+        gate = parameters.library.module_spec(parameters.library_key(_GATE_SLOT))
+        if not isinstance(gate, CZGateSpec):
+            raise ValueError(f"{_GATE_SLOT} must provide a gate/cz, got {gate.type!r}")
+        for position, actual, expected in (
+            ("qubit1", gate.qubit1, qubits.qubit1),
+            ("qubit2", gate.qubit2, qubits.qubit2),
+        ):
+            if actual != expected:
+                raise ValueError(
+                    f"{_GATE_SLOT}: {position} names {actual!r}; "
+                    f"expected ${position}={expected!r}"
+                )
+    elif cosine_fallback:
+        return Template(
+            "cz_gate",
+            set=seeds,
+            bindings={"qubit1": qubits.qubit1, "qubit2": qubits.qubit2},
+        )
+    return Slot(_GATE_SLOT, set=seeds)
+
+
+class _InitialSelection(TypedDict, total=False):
+    selected: bool
+    note: str | None
+
+
+def cz_gate_writeback_items(
+    gate: CZGate.Cfg,
+    parameters: DocumentSetCapture,
+    *,
+    description: str,
+    field_updates: Sequence[tuple[str, float]] = (),
+    arb_waveform: ArbWaveformSpec | None = None,
+    **initial_selection: Unpack[_InitialSelection],
+) -> tuple[ModuleWriteback, ParameterWriteback]:
+    """Propose the Run's gate at $coupler.gates.cz and select it via $coupler.module.cz.
+
+    gate is the native cfg actually played by this Run or restored from its
+    record. field_updates replaces named Spec fields with fitted scalars in
+    their working units (e.g. ("pulse_qubit2.phase", 120.0), in degrees).
+    Other fields are retained, including corrections. Both child pulses are
+    written inline; their source library keys are not retained. File-backed
+    arb waveforms retain their logical data keys, not their playback paths.
+    Pass arb_waveform to replace both child waveforms with the same new arb
+    asset reference after projecting the Run gate. The caller supplies any
+    asset publication; this helper neither reads nor writes assets.
+
+    description labels the gate row. Pass selected and note to set both rows'
+    initial checkbox state and explanation; defaults are selected and no note.
+    parameters resolves the coupler alias from the same Run/Load capture.
+    Source, update path and Spec validation failures
+    propagate; a non-gate projection raises TypeError. Nothing is applied
+    and the Run cfg, capture and update values are not modified.
+    """
+    spec = ModuleCfgFactory.to_spec(gate, field_updates=field_updates)
+    if not isinstance(spec, CZGateSpec):
+        raise TypeError("A native CZ gate must project to a gate/cz Spec")
+    if arb_waveform is not None:
+        spec = CZGateSpec.model_validate(
+            {
+                **spec.model_dump(),
+                "pulse_qubit1": {
+                    **spec.pulse_qubit1.model_dump(),
+                    "waveform": arb_waveform,
+                },
+                "pulse_qubit2": {
+                    **spec.pulse_qubit2.model_dump(),
+                    "waveform": arb_waveform,
+                },
+            }
+        )
+    return (
+        ModuleWriteback(
+            target_name=_GATE_TARGET,
+            description=description,
+            proposal=spec,
+            **initial_selection,
+        ),
+        ParameterWriteback(
+            target_name=_GATE_SLOT,
+            description="Select CZ gate for downstream experiments",
+            proposed_value=parameters.library_key(_GATE_TARGET),
+            **initial_selection,
+        ),
+    )

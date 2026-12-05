@@ -1,9 +1,9 @@
 """Fixed-capture two-line CZ amplitude inputs, never borrowed from another Form."""
 
-from zcu_tools.cfg_model import Expr, Hidden, Range, Slot, Template
+from zcu_tools.cfg_model import Hidden, Range, Slot
 from zcu_tools.gui.form_adapter import Form, FormContext
 
-from zcu_lab.v2.support.measure.ctx_helpers import source
+from zcu_lab.v2.support.measure.cz_gate import captured_cz_gate
 from zcu_lab.v2.support.measure.mux_forms import (
     mux_readout_initial,
 )
@@ -17,31 +17,12 @@ def make_form(ctx: FormContext) -> Form[CZAmplitudeCfg]:
 
     Qubit1/Qubit2 require circle classifiers with radius from GE Post. Reset starts None.
 
-    Existing coupler CZ slots supply library references. Otherwise
-    explicit cosine inputs require operator frequency/gain/duration/Nyquist zone;
-    only generator wiring comes from capture. No simulator truth or drive preset
-    supplies missing calibrations. A common scale range is required explicitly.
+    Use the captured CZ gate or start with cosine pulses on the captured qubit
+    wiring. The template leaves carrier, gain, duration and Nyquist zone unset.
+    Enter a common scale range before running.
     """
     qubits = captured_qubits(ctx, require_coupler=True)
-    drive = {}
-    for role in ("qubit1", "qubit2"):
-        # CZ slots: $coupler.module.cz_qubit1 and $coupler.module.cz_qubit2.
-        slot = f"$coupler.module.cz_{role}"
-        drive[role] = source(
-            ctx,
-            slot,
-            Template(
-                "pulse:blank",
-                set={
-                    "ch": Expr(f"${role}.wiring.ch"),
-                    "nqz": None,
-                    "freq": None,
-                    "gain": None,
-                    "waveform.style": "cosine",
-                    "waveform.length": None,
-                },
-            ),
-        )
+    gate_seed = captured_cz_gate(ctx, qubits, cosine_fallback=True)
     readout = mux_readout_initial(ctx)
     return TwoQubitForm(
         CZAmplitudeCfg,
@@ -53,7 +34,7 @@ def make_form(ctx: FormContext) -> Form[CZAmplitudeCfg]:
             "qubit1_tone": Hidden(qubits.qubit1_tone),
             "qubit2_tone": Hidden(qubits.qubit2_tone),
             "reset": None,
-            "drive": drive,
+            "gate": gate_seed,
             "x180_qubit1": Slot("$qubit1.module.x180"),
             "x180_qubit2": Slot("$qubit2.module.x180"),
             "readout": readout,

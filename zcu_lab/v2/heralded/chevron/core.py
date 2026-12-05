@@ -30,6 +30,7 @@ from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
     Classify,
+    CZGate,
     Pulse,
     PulseCfg,
     SweepCfg,
@@ -51,7 +52,6 @@ from zcu_lab.v2.support.paired_counts import (
     joint_probabilities,
     validate_qubit_tones,
 )
-from zcu_lab.v2.support.paired_drive import SweptQubitDriveCfg
 from zcu_lab.v2.support.rabi_duration import (
     RabiRate,
     ReturnData,
@@ -93,11 +93,11 @@ class HeraldedChevronCfg(ConfigBase):
             description="Calibrated Qubit2 Xπ for nominal preparation and terminal contrast.",
         ),
     ]
-    drive: Annotated[
-        SweptQubitDriveCfg,
+    gate: Annotated[
+        CZGate.Cfg,
         FieldMeta(
-            label="Dual-line drive",
-            description="Set the two charge-line drives with fixed signed gains and relative phase.",
+            label="Gate",
+            description="Use both CZ pulses with fixed signed gains and relative phase. The scan replaces their common carrier and duration.",
         ),
     ]
     readout: Annotated[
@@ -169,8 +169,8 @@ class HeraldedChevronCfg(ConfigBase):
         """Reject invalid tones, mismatched generators or Xπ pre-delays, and nonpositive durations."""
         validate_qubit_tones(self.readout, self.qubit1_tone, self.qubit2_tone)
         if (
-            self.drive.qubit1.ch != self.x180_qubit1.ch
-            or self.drive.qubit2.ch != self.x180_qubit2.ch
+            self.gate.pulse_qubit1.ch != self.x180_qubit1.ch
+            or self.gate.pulse_qubit2.ch != self.x180_qubit2.ch
         ):
             raise ValueError("Each drive must use its qubit's calibrated Xπ generator")
         pre1, pre2 = self.x180_qubit1.pre_delay, self.x180_qubit2.pre_delay
@@ -266,7 +266,7 @@ class HeraldedChevronExp(Experiment[HeraldedChevronResult, HeraldedChevronCfg]):
             result_type=HeraldedChevronResult,
             cfg_type=HeraldedChevronCfg,
             # ADR-0069: Removing persisted initial_delay requires a new cfg major.
-            cfg_schema_version="2.0",
+            cfg_schema_version="3.0",
             tag="heralded/chevron",
             result_builder=restore_result,
         )
@@ -299,7 +299,7 @@ class HeraldedChevronExp(Experiment[HeraldedChevronResult, HeraldedChevronCfg]):
 
         if all(
             isinstance(pulse.waveform, (ConstWaveformCfg, FlatTopWaveformCfg))
-            for pulse in (config.drive.qubit1, config.drive.qubit2)
+            for pulse in (config.gate.pulse_qubit1, config.gate.pulse_qubit2)
         ):
             return self._run_fpga_duration(
                 config, context, frequencies, durations, update_view
@@ -470,11 +470,11 @@ def _build_shot_program(
     builder.emit(readout, tag="herald")
     builder.fork("default", into=["drive_qubit1_time", "drive_qubit2_time"])
     builder.emit(
-        Pulse("drive_qubit1", cfg.drive.qubit1, freq=frequency, length=length),
+        Pulse("drive_qubit1", cfg.gate.pulse_qubit1, freq=frequency, length=length),
         timeline="drive_qubit1_time",
     )
     builder.emit(
-        Pulse("drive_qubit2", cfg.drive.qubit2, freq=frequency, length=length),
+        Pulse("drive_qubit2", cfg.gate.pulse_qubit2, freq=frequency, length=length),
         timeline="drive_qubit2_time",
     )
     builder.join("drive_qubit1_time", "drive_qubit2_time", into="default")
