@@ -24,14 +24,13 @@ def resolve_module_ref(value: Any, info: ValidationInfo) -> Any:
 
 
 class AbsModuleCfg(ConfigBase, ABC):
-    """Native module cfg with a family tag, optional prose and display metadata.
+    """Native module cfg with a family tag and display metadata.
 
     An empty metadata mapping is omitted when serializing. Program execution
-    does not read desc or metadata.
+    does not read metadata.
     """
 
     type: str
-    desc: str | None = None
     metadata: ModuleMetadata = Field(
         default_factory=dict, exclude_if=lambda value: not value
     )

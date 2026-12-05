@@ -10,7 +10,7 @@ def test_seeds_expand_explicit_bindings_without_losing_literals() -> None:
         "Synthetic pulse",
         {
             "freq": cfg_model.Expr("{drive}.freq + {sensor}.offset"),
-            "desc": "Literal {drive}",
+            "waveform.data": "Literal {drive}",
             "gain": 0.2,
             "ch": 2,
         },
@@ -21,7 +21,7 @@ def test_seeds_expand_explicit_bindings_without_losing_literals() -> None:
         bindings={"drive": "$source", "sensor": "$detector"}
     ) == {
         "freq": cfg_model.Expr("$source.freq + $detector.offset"),
-        "desc": "Literal $source",
+        "waveform.data": "Literal $source",
         "gain": 0.2,
         "ch": 2,
     }
@@ -37,14 +37,14 @@ def test_seeds_expand_explicit_bindings_without_losing_literals() -> None:
     ("seeds", "expected"),
     [
         ({}, frozenset()),
-        ({"gain": 0.2, "ch": 2, "desc": "{{literal}}"}, frozenset()),
+        ({"gain": 0.2, "ch": 2, "waveform.data": "{{literal}}"}, frozenset()),
         (
             {
                 "freq": cfg_model.Expr("{drive}.freq + {sensor}.offset"),
-                "desc": "{{literal}} {drive!s:>{width}}",
-                "waveform": cfg_model.Slot(
+                "waveform.data": "{{literal}} {drive!s:>{width}}",
+                "waveform.raise_waveform": cfg_model.Slot(
                     "{shape}.waveform",
-                    set={"desc": "{consumer_owned}"},
+                    set={"data": "{consumer_owned}"},
                 ),
             },
             frozenset({"drive", "sensor", "width", "shape"}),
@@ -75,7 +75,11 @@ def test_slot_path_expands_without_resolving_or_rewriting_form_options() -> None
     definition = cfg_model.TemplateDef(
         cfg_model.BathResetSpec,
         "Synthetic reset",
-        {"pi2_cfg": slot, "desc": "$literal", "detune": cfg_model.Expr("{qubit}.freq")},
+        {
+            "pi2_cfg": slot,
+            "cavity_tone_cfg": "$literal",
+            "qubit_tone_cfg.phase": cfg_model.Expr("{qubit}.phase"),
+        },
     )
     expanded = definition.expanded_seeds(
         bindings={"qubit": "$unbound", "resonator": "$r2"}
@@ -85,8 +89,8 @@ def test_slot_path_expands_without_resolving_or_rewriting_form_options() -> None
         copy=True,
         set={"freq": cfg_model.Expr("{resonator}.freq"), "ch": 2},
     )
-    assert expanded["desc"] == "$literal"
-    assert expanded["detune"] == cfg_model.Expr("$unbound.freq")
+    assert expanded["cavity_tone_cfg"] == "$literal"
+    assert expanded["qubit_tone_cfg.phase"] == cfg_model.Expr("$unbound.phase")
     assert definition.expanded_seeds(bindings={"qubit": "$qubit"})[
         "pi2_cfg"
     ] == cfg_model.Slot("$qubit.module.x90", copy=True, set=slot.set)

@@ -32,11 +32,13 @@ status: accepted
 
 **規則。** `gui.form` 擁有 input、FormState、單層 description、preview、result 與錯誤。`widgets/form` 的 FormEditor 依 description 畫欄位與選項，不解讀 library 或實驗語義。`gui.form_adapter` 從 core cfg 或持久 Spec 生成 Form，處理 FieldMeta 投影、key-or-inline wrapper 與屏蔽欄位；Form core 不讀 FieldMeta。實驗 adapter 用 `Form(core_cfg, tree)`，由 annotations 定義可編輯形狀，tree 定義初值、唯讀屬性、Slot 與 Template。
 
-**例子。** Library entry 的表單由 session 持有，初始 input 與提交都保留 child key。不能把既有 pulse 改成 readout；換 concrete Spec family 要新建條目。Optional None 維持缺席。選填 `desc` 由生成器略過，提交時用 Spec 預設，不保留舊值；無預設的必填欄位仍可編輯。None、library key 與 Inline kinds 共用一個下拉，key 只顯示名稱，不展開唯讀 descendants。普通選 Inline 按 converter 的型別配對繼承，明確的 `to_inline` 才從固定 library 複製。Advanced 預設折疊，Expression 只用於支援它的文字欄位，不用於下拉或勾選。
+**例子。** Library entry 的表單由 session 持有，初始 input 與提交都保留 child key。不能把既有 pulse 改成 readout；換 concrete Spec family 要新建條目。Optional None 維持缺席，無預設的必填欄位仍可編輯。模組的人類描述存為 `metadata.desc`。生成器不產生 metadata 欄位，也不接受 metadata 初值。Library 條目編輯器在生成表單外保留 metadata；Measure 的 Convert to inline 不複製 metadata。None、library key 與 Inline kinds 共用一個下拉，key 只顯示名稱，不展開唯讀 descendants。普通選 Inline 按 converter 的型別配對繼承，明確的 `to_inline` 才從固定 library 複製。Advanced 預設折疊，Expression 只用於支援它的文字欄位，不用於下拉或勾選。
 
 **邊界。** 欄位轉換、固定 list 與保存還原以 [[0079]] 為準。[Form core](../../lib/zcu_tools/gui/form/README.md) 的 `select` 執行宣告的 converter；沒有 converter 時只改 selection，子表單結構和 input 不變。Memento 保留 selection／branch 和原始 input，不保存來源覆寫。`restore_input` 不跑 converter；型別與固定元素依 [[0079]] 的還原規則處理。[生成器的固定元素宣告](../../lib/zcu_tools/gui/form_adapter/README.md#固定元素宣告)只約束選用它的表單。Open 與 Reset 計算 defaults；Reset 可在同一資源換形狀及初值，成功後不再接受舊 editor state 寫入。`make_form`、範本及固定來源見 [[0073]]。
 
 **依據。** 2026-10-18 採用的欄位轉換、固定 list 與保存還原設計見 [[0079]]。生成器與 widget 的分層見[選項分層討論](../discussions/2026-10-13-form-options-layering.md)，實作細節見[生成器 README](../../lib/zcu_tools/gui/form_adapter/README.md)。
+
+2026-12-05，使用者選擇把描述合入 metadata：「我建议 C， 然后既有的可能就遵照迁移流程，走迁移工具来更新版本之类的吧。」同日裁定：「关于迁移与升版我的要求是，框架内部不要有兼容邏輯，但麻煩在獨立的migration模塊中加入遷移工具，我讓agent幫我把既有的資料升級格式」。原始討論未入庫。舊 Library 的離線轉換見[格式歷程](../storage-format-history/module-descriptions.md)。
 
 ## Input 與宿主提交
 
