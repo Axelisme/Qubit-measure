@@ -204,6 +204,24 @@ def _source() -> ModelSource:
     return ModelSource(np.diag([0.8, 0.15, 0.05]).astype(complex), lambda _: model)
 
 
+def _t4_source() -> ModelSource:
+    rates = np.zeros((4, 4))
+    rates[0, 1] = rates[2, 3] = 0.01
+    model = SecularModel(
+        (0,),
+        "ftf-startup-idle-grouped",
+        np.array([0.0, 5.0, 7.0, 12.0001]),
+        np.eye(4, dtype=complex),
+        (),
+        rates,
+        np.zeros_like(rates),
+        coherence_groups=(((0, 1, 0.1 + 0j), (2, 3, 0.1j)),),
+    )
+    # Populate the source coherence so t4 does not omit the coupled block.
+    state = np.array([0, 1, 0, 1], dtype=complex) / np.sqrt(2)
+    return ModelSource(np.outer(state, state.conj()), lambda _: model)
+
+
 def _batch(
     frequencies: NDArray[np.float64],
     gains: NDArray[np.float64],
@@ -317,7 +335,7 @@ def _single_track(name: str) -> None:
         batch = replace(
             batch, tracks=(prefix, probe), end_ns=np.full(len(gains), duration + 6)
         )
-    source = _source()
+    source = _t4_source() if name == "t4" else _source()
     if name == "single_tone_gate_adaptive":
         model = source.model((0,))
         model = replace(model, rates_per_ns=model.rates_per_ns * 20_000)

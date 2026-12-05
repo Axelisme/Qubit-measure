@@ -113,7 +113,7 @@ def test_ftf_full_and_secular_baths_evolve_the_same_density(resonators) -> None:
     )
     split = replace(model, coherence_groups=())
     state = np.array([1, 1j, -1j, 1], dtype=complex) / 2
-    initial = np.outer(state, state.conj())
+    initial = np.asarray(np.outer(state, state.conj()), dtype=np.complex128)
     timeline = evolution.TimelineBatch(
         np.arange(2),
         (),

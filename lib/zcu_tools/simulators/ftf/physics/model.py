@@ -10,15 +10,19 @@ from numpy.typing import NDArray
 
 from zcu_tools.simulate.adc import ReadoutModel
 from zcu_tools.simulate.baths import (
+    DEFAULT_GROUPING_K,
     H_OVER_K,
+    BathSource,
     CapacitiveLoss,
     ChargeImpedance,
     FluxLineLoss,
+    GroupedRates,
     InductiveLoss,
+    LossChannel,
     QuasiparticleLoss,
     directional_rates,
     gibbs_weights,
-    jump_operators,
+    grouped_rates,
 )
 from zcu_tools.simulate.dephasing import (
     dephasing_operators,
@@ -53,8 +57,9 @@ from zcu_tools.simulators.ftf.physics.parameters import (
 )
 
 RealArray = NDArray[np.float64]
+type _BathKey = tuple[bytes, bytes, bytes]
 
-# Bound exact-input eigensystem and bath-rate memo residency per joint model.
+# Bound exact-input eigensystem and bath memo residency per joint model.
 _MEMO_CAPACITY = 8
 # Round bath updates to the existing physical integration grid in ns.
 _BATH_GRID_NS = 2.0
@@ -82,6 +87,15 @@ class FluxDynamics:
             raise ValueError("flux event times must be finite ns")
 
 
+@dataclass(frozen=True)
+class BathDiagnostics:
+    """rejected_groups: count of same-source near-frequency candidates left
+    independent because they repeat a source or target state.
+    """
+
+    rejected_groups: int
+
+
 class JointModel:
     """Fixed-DC local projection and lowest-M coupled evolution basis.
 
@@ -93,16 +107,29 @@ class JointModel:
     coordinates into the fixed local product space for author diagnostics.
     energies_ghz and local_energies_ghz are DC spectra in GHz. These author-only
     numeric objects must not be included in ordinary GUI/MCP Run metadata.
-    Circuit parameters, temperature and fixed-DC projection must remain unchanged
-    for this model's lifetime; exact memo results are read-only.
+    k is the nonnegative linewidth multiplier (0 disables grouping).
+    minimum_rate_per_ns is the nonnegative per-source directional rate floor
+    for group eligibility; rates below it still count toward relaxation.
+    Both must be finite; invalid grouping scales raise ValueError when the
+    grouped bath is requested. Circuit parameters, temperature and fixed-DC
+    projection must remain unchanged for this model's lifetime. Memoized bath
+    arrays are read-only.
     """
 
     def __init__(
-        self, parameters: JointParameters, dc_flux: RealArray, *, temperature_k: float
+        self,
+        parameters: JointParameters,
+        dc_flux: RealArray,
+        *,
+        temperature_k: float,
+        k: float = DEFAULT_GROUPING_K,
+        minimum_rate_per_ns: float = 0.0,
     ) -> None:
         self.parameters = parameters
         self.dc_flux = self._flux(dc_flux).copy()
         self.temperature_k = temperature_k
+        self._grouping_k = float(k)
+        self._minimum_rate_per_ns = float(minimum_rate_per_ns)
         gibbs_weights(np.zeros(1), temperature_k=temperature_k)
         parts = (parameters.f1, parameters.coupler, parameters.f2)
         local = tuple(
@@ -131,7 +158,10 @@ class JointModel:
         )
         # Each cache holds only a few exact points in this fixed projection.
         self._eigensystems: dict[bytes, tuple[RealArray, Matrix]] = {}
-        self._rates: dict[tuple[bytes, bytes, bytes], RealArray] = {}
+        self._rates: dict[_BathKey, RealArray] = {}
+        self._grouped_baths: dict[
+            tuple[_BathKey, tuple[Resonator, Resonator]], tuple[GroupedRates, RealArray]
+        ] = {}
         self.dc_flux.setflags(write=False)
         self.energies_ghz.setflags(write=False)
         self.parent_vectors.setflags(write=False)
@@ -163,6 +193,7 @@ class JointModel:
             self.dc_flux.tobytes(): (result.energies_ghz, result.basis.vectors)
         }
         result._rates = {}
+        result._grouped_baths = {}
         return result
 
     def native_embedding(self) -> Matrix:
@@ -276,16 +307,12 @@ class JointModel:
             self._eigensystems[key] = energies, vectors
         return self._eigensystems[key]
 
-    def _bath_rates(
-        self, flux: RealArray, energies: RealArray, vectors: Matrix
-    ) -> RealArray:
-        key = (flux.tobytes(), energies.tobytes(), vectors.tobytes())
-        if key in self._rates:
-            return self._rates[key]
-        rates = np.zeros((len(energies), len(energies)))
+    def _bath_sources(self, flux: RealArray, vectors: Matrix) -> tuple[BathSource, ...]:
+        sources: list[BathSource] = []
+        adjoint = vectors.conj().T
         for i, local in enumerate(self._locals):
             p = local.parameters
-            channels = []
+            channels: list[tuple[Matrix, LossChannel]] = []
             if p.q_cap is not None:
                 channels.append((local.charge, CapacitiveLoss(p.ec_ghz, p.q_cap)))
             if isinstance(p, FluxoniumCircuit):
@@ -305,19 +332,67 @@ class JointModel:
                     )
                 )
             for op, channel in channels:
-                joint = vectors.conj().T @ self._project(self._lift(op, i)) @ vectors
+                joint = adjoint @ self._project(self._lift(op, i)) @ vectors
+                sources.append(BathSource(joint, channel))
+        return tuple(sources)
+
+    def _bath_rates(
+        self, flux: RealArray, energies: RealArray, vectors: Matrix
+    ) -> RealArray:
+        key = (flux.tobytes(), energies.tobytes(), vectors.tobytes())
+        if key not in self._rates:
+            rates = np.zeros((len(energies), len(energies)))
+            for source in self._bath_sources(flux, vectors):
                 rates += directional_rates(
-                    energies, joint, channel, temperature_k=self.temperature_k
+                    energies,
+                    source.matrix_elements,
+                    source.channel,
+                    temperature_k=self.temperature_k,
                 )
-        rates.setflags(write=False)
-        if len(self._rates) == _MEMO_CAPACITY:
-            self._rates.pop(next(iter(self._rates)))
-        self._rates[key] = rates
-        return rates
+            rates.setflags(write=False)
+            self._remember_rates(key, rates)
+        return self._rates[key]
+
+    def _remember_rates(self, key: _BathKey, rates: RealArray) -> None:
+        if key not in self._rates:
+            if len(self._rates) == _MEMO_CAPACITY:
+                self._rates.pop(next(iter(self._rates)))
+            self._rates[key] = rates
+
+    def _grouped_bath(
+        self,
+        flux: RealArray,
+        energies: RealArray,
+        vectors: Matrix,
+        resonators: tuple[Resonator, Resonator],
+    ) -> tuple[GroupedRates, RealArray]:
+        bath_key = (flux.tobytes(), energies.tobytes(), vectors.tobytes())
+        key = (bath_key, resonators)
+        if key not in self._grouped_baths:
+            gamma = self._pure_dephasing(flux, vectors, resonators)
+            bath = grouped_rates(
+                energies,
+                self._bath_sources(flux, vectors),
+                gamma,
+                temperature_k=self.temperature_k,
+                k=self._grouping_k,
+                minimum_rate_per_ns=self._minimum_rate_per_ns,
+            )
+            gamma.setflags(write=False)
+            self._remember_rates(bath_key, bath.total_rates_per_ns)
+            if len(self._grouped_baths) == _MEMO_CAPACITY:
+                self._grouped_baths.pop(next(iter(self._grouped_baths)))
+            self._grouped_baths[key] = bath, gamma
+        return self._grouped_baths[key]
+
+    def _grouping_identity(self) -> str:
+        return f"groups:{self._grouping_k.hex()}:{self._minimum_rate_per_ns.hex()}"
 
     @staticmethod
-    def _coupler_baths(p: SquidCircuit, charge: Matrix, derivative: Matrix):
-        channels = []
+    def _coupler_baths(
+        p: SquidCircuit, charge: Matrix, derivative: Matrix
+    ) -> list[tuple[Matrix, LossChannel]]:
+        channels: list[tuple[Matrix, LossChannel]] = []
         if p.resistance_ohm is not None:
             channels.append((charge, ChargeImpedance(p.resistance_ohm)))
         if p.flux_resistance_ohm is not None and p.mutual_phi0_per_a is not None:
@@ -338,6 +413,23 @@ class JointModel:
         flux = self._flux(flux)
         energies, vectors = self.eigensystem(flux)
         return self._bath_rates(flux, energies, vectors)
+
+    def bath_diagnostics(
+        self, flux: RealArray, resonators: tuple[Resonator, Resonator]
+    ) -> BathDiagnostics:
+        """Report rejected near-frequency candidates for the grouped bath at flux.
+
+        flux is finite reduced (F1, C, F2); resonators supply the photon baths
+        used by both evolution representations. rejected_groups counts one per
+        source/direction candidate with a repeated starting or ending state.
+        Those lines still contribute independent jumps. A new bath emits a
+        RuntimeWarning if there were any rejected candidates. Invalid flux,
+        grouping scales, or secular bath data raise ValueError.
+        """
+        flux = self._flux(flux)
+        energy, vectors = self.eigensystem(flux)
+        bath, _ = self._grouped_bath(flux, energy, vectors, resonators)
+        return BathDiagnostics(bath.rejected_groups)
 
     def readout_frequencies_ghz(
         self, flux: RealArray, resonators: tuple[Resonator, Resonator]
@@ -386,15 +478,15 @@ class JointModel:
         """Return instantaneous dressed relaxation + CP pure dephasing in fixed M.
 
         flux: finite reduced (3,); resonators supplies residual photon pulls/nth.
-        Slopes use rad/us and rates convert explicitly to 1/ns. No added T1/2.
-        Operators include sqrt(1/ns); the evolution tool owns integration.
+        Relaxation uses shared common-bath jumps and residual directional
+        jumps. Slopes use rad/us and rates convert to 1/ns. No added T1/2.
+        Operators are in ns^-1/2. Invalid flux or grouped bath data raise ValueError.
         """
         flux = self._flux(flux)
         energy, v = self.eigensystem(flux)
-        rates = self._bath_rates(flux, energy, v)
-        gamma = self._pure_dephasing(flux, v, resonators)
+        bath, gamma = self._grouped_bath(flux, energy, v, resonators)
         pure = tuple(v @ op @ v.conj().T for op in dephasing_operators(gamma))
-        return jump_operators(rates, v) + pure
+        return bath.collapse_operators(v) + pure
 
     def fixed_numeric_model(
         self,
@@ -416,7 +508,7 @@ class JointModel:
         No physical applicability or basis convergence certification is performed.
         """
         return NumericModel(
-            "ftf-joint-v1",
+            f"ftf-joint-v1:{self._grouping_identity()}",
             self.basis,
             self.hamiltonian(flux),
             sources,
@@ -542,8 +634,9 @@ class JointModel:
 
         level has three integers. sources supplies microwave quadratures in joint's
         fixed DC coordinates; resonators supplies the residual-photon baths. Returns
-        energies, quadratures, directional and pure rates in the instantaneous energy
-        basis, with eigenvectors mapping back to fixed coordinates. Active exact bath
+        energies, quadratures, total directional rates, pure rates and common-bath
+        groups in the instantaneous energy basis, with eigenvectors mapping back to
+        fixed coordinates. Active exact bath
         degeneracy raises ValueError naming the level and secular requirement. Other
         invalid shapes or numeric bath inputs retain their existing ValueError.
         """
@@ -552,7 +645,7 @@ class JointModel:
         flux = self.dc_flux + DELTA * np.array(level)
         energy, vectors = self.eigensystem(flux)
         try:
-            rates = self._bath_rates(flux, energy, vectors)
+            bath, gamma = self._grouped_bath(flux, energy, vectors, resonators)
         except ValueError as error:
             if "degenerate secular transition" not in str(error):
                 raise
@@ -575,12 +668,13 @@ class JointModel:
         )
         return SecularModel(
             level,
-            _identity(self, level, sources, resonators),
+            f"{_identity(self, level, sources, resonators)}:{self._grouping_identity()}",
             energy,
             vectors,
             drives,
-            rates,
-            self._pure_dephasing(flux, vectors, resonators),
+            bath.total_rates_per_ns,
+            gamma,
+            coherence_groups=bath.groups,
         )
 
     def flux_expansion(self) -> FluxExpansion:
@@ -711,40 +805,22 @@ def prefix_model_source(
     """Declare evolution in the prefix joint previously derived from upper's basis.
 
     upper is the original source for the same round; resonators are its photon
-    baths. Project and normalize the original Gibbs state. DC uses the exact
-    upper secular blocks; non-DC models diagonalize in the prefix coordinates.
-    The source borrows upper's routing history and has its own model cache.
+    baths. Project and normalize the original Gibbs state and project DC drives.
+    Rebuild grouping from the prefix's own linewidths, including at DC. Non-DC
+    eigensystems are evaluated in the prefix coordinates. Bath errors propagate
+    from either build. The source borrows upper's routing history and owns its cache.
     """
     size = joint.parameters.retained_levels
     block = np.s_[:size, :size]
     dc = upper.model((0, 0, 0))
-    drives = tuple(
-        SecularDrive(drive.name, drive.in_phase_ghz[block], drive.quadrature_ghz[block])
+    sources = tuple(
+        DriveSource(drive.name, drive.in_phase_ghz[block], drive.quadrature_ghz[block])
         for drive in dc.drives
     )
-    reduced_dc = SecularModel(
-        dc.level,
-        f"{dc.identity}:prefix:{size}",
-        dc.energies_ghz[:size],
-        joint.basis.vectors,
-        drives,
-        dc.rates_per_ns[block],
-        dc.dephasing_per_ns[block],
-    )
-    sources = tuple(
-        DriveSource(drive.name, drive.in_phase_ghz, drive.quadrature_ghz)
-        for drive in drives
-    )
-
-    def build(level: FluxLevel) -> SecularModel:
-        if level == dc.level:
-            return reduced_dc
-        return joint.secular_model(level, sources, resonators=resonators)
-
     initial = upper.initial_density[block]
     return ModelSource(
         initial / initial.trace().real,
-        build,
+        partial(secular_model, joint, sources=sources, resonators=resonators),
         joint.flux_expansion(),
         slow_envelope_segments_per_period=upper.slow_envelope_segments_per_period,
         history=upper.history,

@@ -1,6 +1,6 @@
 # Numeric simulation tools
 
-**Last updated:** 2026-12-03, secular bath and frozen inputs
+**Last updated:** 2026-12-06, FTF common-bath grouping
 
 **讀者：** framework-dev、agent。查閱數值模擬的責任邊界、快取契約與實測效能。
 
@@ -295,9 +295,15 @@ write an offline U-table library or persistent density records. The optional
 
 [`ftf`](../simulators/ftf/physics/README.md) builds the fixed-coordinate F1-SQUID-F2 joint model with
 full charge couplings, native-before-projection n², directional multilevel baths
-and parent virtual readout transitions. `spectra` owns shared scalar/array loss spectra in angular GHz/ns/K;
-`baths` uses them for joint directional rates, while fluxonium coherence combines
-both directions for equilibrium T1. Default Q models and caller-supplied Q,
+and parent virtual readout transitions. `spectra` owns scalar and array loss
+spectra in angular rad/ns at a temperature in K. [`baths.grouped_rates`](baths.py)
+uses those spectra and the complex matrix elements of each noise source. It
+groups matching near-frequency transitions within one source and one direction,
+using the total linewidth at each transition. It returns the common jumps,
+total and residual directional rates, and the number of rejected nonmatching
+candidates. FTF uses the same result for secular evolution and full collapse
+operators. ADC still receives the total directional rates. Fluxonium coherence
+combines both directions for equilibrium T1. Default Q models and caller-supplied Q,
 impedance and admittance options retain their existing definitions;
 `dephasing` owns both the shared Notebook pure-rate formulas and CP multilevel
 Markov dephasing. These tools do not read YAML, drivers or program Modules.
