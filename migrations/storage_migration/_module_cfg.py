@@ -25,6 +25,7 @@ from zcu_tools.resources.document_store import DocumentStore
 from zcu_tools.resources.entry import ResultEntry, document_value, snapshot
 from zcu_tools.resources.entry.views import EditView
 
+from .._module_descriptions import move_module_descriptions
 from ._legacy_modules import legacy_module_candidate
 from .documents import edit_parameter, publish_document
 from .errors import MigrationInputError
@@ -108,7 +109,13 @@ def _convert_spec(
     if rule.kind == "module":
         try:
             legacy = legacy_module_candidate(raw)
-            projection = partition_module_spec(legacy.values)
+            values: dict[object, object] = {
+                key: value for key, value in legacy.values.items()
+            }
+            move_module_descriptions(values, rule.target_path)
+            projection = partition_module_spec(
+                _JSON.validate_python(values, strict=True)
+            )
             module = remap_module_references(
                 projection.spec, modules=modules, waveforms=waveforms
             )

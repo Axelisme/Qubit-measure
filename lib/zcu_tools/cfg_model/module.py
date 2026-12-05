@@ -17,10 +17,9 @@ from .waveform import WaveformCfg, WaveformSpec
 
 
 class _ModuleFields(ConfigBase):
-    """Module family tag, optional prose, and metadata not used during execution."""
+    """Module family tag and metadata not used during execution."""
 
     type: str
-    desc: str | None = None
     metadata: ModuleMetadata = Field(
         default_factory=dict, exclude_if=lambda value: not value
     )
@@ -197,7 +196,7 @@ class _MuxReadoutFields(_ModuleFields):
     length is the common positive const-playback duration in µs; ro_length is
     the common positive ADC window in µs. pre_delay/post_delay bracket playback,
     and trig_offset delays the common ADC trigger, all finite nonnegative µs.
-    desc is optional prose; tone labels are display-only strings. Execution
+    Metadata and tone labels are display-only. Execution
     fields accept only numeric scalars, not references, expressions, waveforms,
     QICK sweeps or register words.
     """

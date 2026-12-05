@@ -23,8 +23,7 @@ class PulseCfg(AbsModuleCfg):
     MHz; phase is degrees; scalar gain must be a DAC full-scale fraction in
     [-1, 1]. waveform is the native envelope; pre_delay/post_delay are us.
     Frequency, phase, gain and delays accept QICK sweeps; swept gain is checked
-    at compile time. mixer_freq optionally configures mixing. desc is optional
-    prose; type is pulse.
+    at compile time. mixer_freq optionally configures mixing. type is pulse.
     """
 
     type: Literal["pulse"] = "pulse"

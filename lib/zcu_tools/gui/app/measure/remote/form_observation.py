@@ -247,11 +247,15 @@ def _error_rows(messages: Mapping[FormPath, str]) -> list[FormError]:
     ]
 
 
-def form_writes(raw: object) -> Mapping[FormWritePath, JsonValue]:
-    """Decode unique path/value edits; Form owns leaf and value validation.
+def form_writes(
+    raw: object, *, literal_key_root: str | None = None
+) -> Mapping[FormWritePath, JsonValue]:
+    """Decode unique path/value edits; the resource owns path and value semantics.
 
     Reject malformed edit objects, paths, duplicate paths and non-JSON input
     with invalid_params before invoking the resource. Values retain Form tags.
+    Under literal_key_root, pass empty string segments to the resource for
+    key-specific errors rather than treating them as missing Form field names.
     """
     if not isinstance(raw, list):
         raise RemoteError(ErrorCode.INVALID_PARAMS, "edits must be an array")
@@ -262,10 +266,11 @@ def form_writes(raw: object) -> Mapping[FormWritePath, JsonValue]:
         raw_path = edit["path"]
         if not isinstance(raw_path, list) or not raw_path:
             raise RemoteError(ErrorCode.INVALID_PARAMS, "path must be a nonempty array")
+        literal_keys = raw_path[0] == literal_key_root
         segments: list[str | int] = []
         for segment in raw_path:
             if not isinstance(segment, (str, int)) or (
-                isinstance(segment, str) and not segment
+                segment == "" and not literal_keys
             ):
                 raise RemoteError(
                     ErrorCode.INVALID_PARAMS,

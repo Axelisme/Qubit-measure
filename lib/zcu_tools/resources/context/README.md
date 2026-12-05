@@ -24,7 +24,7 @@ Library owner 先驗 header、容器與可定址名稱，再逐 root 驗證 Spec
 
 現行分組為 pulses、readout、reset 與 waveforms，key 是 `Q1.pulses.pi` 這類具體三段路徑。
 文件存持久 ModuleSpec／WaveformSpec，保留 inline child 或具體 key 引用，不存 provider 或 asset bytes。
-Module 可保存選填的 `metadata`，例如 `{fidelity: 0.9992}`，waveform 不接受此欄位。
+Module 可保存選填的 `metadata`，例如 `{desc: "Drive pulse", fidelity: 0.9992}`，waveform 不接受此欄位。
 值規則由 [cfg_model](../../cfg_model/README.md) 定義。NaN、inf、非字串或空的 key 和未加引號的 YAML 日期會使該條目無效，原因指出 metadata 內的路徑。
 空 mapping 視同未填，library 提交寫檔時省略該 key。舊 reader 會略過含 metadata 的 module，不影響其他有效條目。
 Readout 使用平鋪的 `readout/pulse` Spec，見 ADR-0074。舊 nested readout 依無效 Spec 政策略過。
