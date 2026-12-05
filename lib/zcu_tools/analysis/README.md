@@ -1,6 +1,6 @@
 # `zcu_tools.analysis` 模塊重點文檔
 
-**Last updated:** 2026-12-05，N90 讀出鏈統計
+**Last updated:** 2026-12-05，N90 讀出鏈模型與擬合
 
 **讀者：** framework-dev。分析核心、純數值工具與前端 adapter 的分工速查。
 
@@ -115,6 +115,11 @@ centers／radius／confusion matrix 有限時才提出校準。
 `n90_sums(iq)` 將每個 cycle 的 8 段雙發 IQ 累加成 90 個總和，保留前置批次軸。
 呼叫端沿 round 加總這些向量，另從每輪 IQ 形狀累計 cycle 數，不需保留單發資料。
 數值計算沿用 IQ 的原單位，不做正規化。
+
+依 ADR-0072，[模型](readout_chain_model.py)用穩態讀出鏈計算各等待點的 N90 期望值。
+等待只允許 g/e 互轉和 f 向外衰減。T1 取 g/e 本徵模態，不取 f 尾巴或振幅最大的衰減。
+[擬合](readout_chain_fit.py)接受 N90 平均、cycle 數、等待時間、起點及界限。每次呼叫只跑一組固定權重的 LM。
+權重包含跨 cycle 相關；Fisher 標準誤由呼叫端在選出解後另外計算。冷起點與候選選擇不在這個求解器內。
 
 ## Readout QND 指標
 

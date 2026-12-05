@@ -1,0 +1,241 @@
+"""N90 polynomial evaluation over a stationary sequence of two-read blocks."""
+
+from dataclasses import dataclass
+
+import numpy as np
+from numpy.typing import NDArray
+from scipy.sparse import csr_matrix
+
+from ._readout_chain_emission import NumericArray, emission_moments
+from .readout_chain_stats import N90_POLYNOMIALS
+
+_BLOCKS = 8
+# Encode the four powers in a block as base-9 digits. Adding two codes
+# represents the product without digit carry (maximum degree 8).
+_RADIX = 9
+_PLACE = (_RADIX ** np.arange(4)).astype(np.intp)
+_N90 = len(N90_POLYNOMIALS)
+
+
+@dataclass(frozen=True)
+class _BlockTerms:
+    """Unique local monomials and their coefficients in each N90 statistic."""
+
+    left: NDArray[np.intp]
+    right: NDArray[np.intp]
+    coefficients: csr_matrix
+
+
+def _compile_terms() -> tuple[_BlockTerms, ...]:
+    rows: list[dict[tuple[int, int], dict[int, float]]] = [{} for _ in range(_BLOCKS)]
+    for statistic, polynomial in enumerate(N90_POLYNOMIALS):
+        for term, coefficient in polynomial:
+            block = min(term, default=0) // 4
+            local_codes = [0, 0]
+            for coordinate in term:
+                local_codes[coordinate // 4 - block] += int(_PLACE[coordinate % 4])
+            pair = (local_codes[0], local_codes[1])
+            coeffs = rows[block].setdefault(pair, {})
+            coeffs[statistic] = coeffs.get(statistic, 0.0) + coefficient
+
+    compiled: list[_BlockTerms] = []
+    for block in rows:
+        pairs = sorted(block)
+        left, right = np.array(pairs, dtype=np.intp).T
+        items = [
+            (value, statistic, index)
+            for index, pair in enumerate(pairs)
+            for statistic, value in block[pair].items()
+        ]
+        values, rs, cs = zip(*items, strict=True)
+        coefficients = csr_matrix((values, (rs, cs)), shape=(_N90, len(pairs)))
+        compiled.append(_BlockTerms(left, right, coefficients))
+    return tuple(compiled)
+
+
+_TERMS = _compile_terms()
+_MEAN_CODES = np.unique(
+    np.concatenate(
+        [np.array([0]), *(np.concatenate((term.left, term.right)) for term in _TERMS)]
+    )
+)
+
+
+def _moment_indices(i: NDArray[np.intp], q: NDArray[np.intp]) -> NDArray[np.intp]:
+    degree = i + q
+    return degree * (degree + 1) // 2 + q
+
+
+def _block_moments(
+    readout: NumericArray, degree: int, codes: NDArray[np.intp]
+) -> NumericArray:
+    """Map block codes to moment-weighted state transfers for two reads."""
+    i0, q0, i1, q1 = (codes[:, None] // _PLACE % _RADIX).T
+    read = emission_moments(readout, degree)
+    blocks = np.empty((_RADIX**4, 3, 3), dtype=readout.dtype)
+    blocks[codes] = read[_moment_indices(i0, q0)] @ read[_moment_indices(i1, q1)]
+    return blocks
+
+
+def _stationary(transition: NumericArray) -> NumericArray:
+    """Solve the stationary row distribution, using g/e if f cannot be reached."""
+    if np.all(transition[:2, 2] == 0):
+        switch = transition[0, 1] + transition[1, 0]
+        if switch == 0:
+            raise np.linalg.LinAlgError(
+                "The cycle has no unique stationary g/e distribution."
+            )
+        return np.array([transition[1, 0] / switch, transition[0, 1] / switch, 0.0])
+    system = (transition - np.eye(3)).T
+    system[-1] = 1.0
+    return np.asarray(
+        np.linalg.solve(system, np.array([0.0, 0.0, 1.0], dtype=system.dtype)),
+        dtype=transition.dtype,
+    )
+
+
+def _mean_at_wait(waits: NumericArray, blocks: NumericArray) -> NumericArray:
+    """Propagate stationary probabilities and accumulate local monomial means."""
+    cycle = np.linalg.matrix_power(waits @ blocks[0], _BLOCKS)
+    entry = _stationary(cycle) @ waits
+    between_entries = blocks[0] @ waits
+    result = np.zeros(_N90, dtype=blocks.dtype)
+    for terms in _TERMS:
+        left = entry @ blocks[terms.left]
+        right = blocks[terms.right].sum(axis=-1) @ waits.T
+        result += terms.coefficients @ np.einsum("mi,mi->m", left, right)
+        entry = entry @ between_entries
+    return result
+
+
+def means(readout: NumericArray, waiting: NumericArray) -> NumericArray:
+    """Model means for wait transfer matrices of shape (points, 3, 3)."""
+    blocks = _block_moments(readout, 4, _MEAN_CODES)
+    return np.stack([_mean_at_wait(wait, blocks) for wait in waiting])
+
+
+def _product_codes() -> NDArray[np.intp]:
+    codes = [_MEAN_CODES]
+    for terms in _TERMS:
+        codes.append(np.add.outer(terms.left, terms.left).ravel())
+        codes.append(np.add.outer(terms.right, terms.right).ravel())
+    for left, right in zip(_TERMS[:-1], _TERMS[1:], strict=True):
+        codes.append(np.add.outer(left.right, right.left).ravel())
+    return np.unique(np.concatenate(codes))
+
+
+_PRODUCT_CODES = _product_codes()
+_PRODUCT_INDEX = np.searchsorted(_PRODUCT_CODES, np.arange(_RADIX**4))
+
+
+def _pair_statistics(
+    before: _BlockTerms, after: _BlockTerms, products: NDArray[np.float64]
+) -> NDArray[np.float64]:
+    """Map expected monomial products to statistic cross moments."""
+    return (after.coefficients @ (before.coefficients @ products).T).T
+
+
+def _shared_block_products(
+    entry: NDArray[np.float64],
+    waits: NDArray[np.float64],
+    blocks: NDArray[np.float64],
+    dh: NDArray[np.float64],
+    block: int,
+) -> NDArray[np.float64]:
+    """Cross moments of terms starting one block apart."""
+    before, after = _TERMS[block : block + 2]
+    start = entry @ blocks[before.left] @ waits
+    shared = blocks[np.add.outer(before.right, after.left)]
+    end = dh[after.right]
+    products = np.einsum("ui,uvij,vj->uv", start, shared, end)
+    return _pair_statistics(before, after, products)
+
+
+def _cycle_second_moment(
+    waits: NDArray[np.float64],
+    blocks: NDArray[np.float64],
+    entries: NDArray[np.float64],
+    markers: list[NDArray[np.float64]],
+) -> NDArray[np.float64]:
+    """Sum products of terms that start together, overlap, or are disjoint."""
+    h = blocks.sum(axis=-1)
+    dh = h @ waits.T
+    second = np.zeros((_N90, _N90))
+    earlier = np.zeros((_N90, 3))
+    for k, (entry, terms) in enumerate(zip(entries, _TERMS, strict=True)):
+        # Products starting together combine the exponents in each block.
+        # Only the moment matrices populated for product codes are valid.
+        same = ((entry @ blocks[_PRODUCT_CODES]) @ waits) @ h[_PRODUCT_CODES].T
+        second += _pair_statistics(
+            terms,
+            terms,
+            same[
+                _PRODUCT_INDEX[np.add.outer(terms.left, terms.left)],
+                _PRODUCT_INDEX[np.add.outer(terms.right, terms.right)],
+            ],
+        )
+        if k < _BLOCKS - 1:
+            adjacent = _shared_block_products(entry, waits, blocks, dh, k)
+            second += adjacent + adjacent.T
+        if k >= 2:
+            # Earlier terms end at least one wait before the current term.
+            earlier = earlier @ (waits @ blocks[0]) + entries[k - 2] @ markers[k - 2]
+            disjoint = (earlier @ waits) @ markers[k].sum(axis=-1).T
+            second += disjoint + disjoint.T
+    return second
+
+
+def _cycle_statistics(
+    waits: NDArray[np.float64], blocks: NDArray[np.float64]
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    """Return within-cycle covariance plus exact serial covariance correction."""
+    transition = waits @ blocks[0]
+    powers = np.stack(
+        [np.linalg.matrix_power(transition, k) for k in range(_BLOCKS + 1)]
+    )
+    cycle = powers[-1]
+    stationary = _stationary(cycle).real
+    entries = stationary @ powers[:-1] @ waits
+
+    markers: list[NDArray[np.float64]] = []
+    joint = np.zeros((_N90, 3, 3))
+    for k, terms in enumerate(_TERMS):
+        # A marker transfers the state through one or two blocks carrying a
+        # statistic factor, conditional on the state before the first read.
+        transfers = blocks[terms.left]
+        span = min(2, _BLOCKS - k)
+        if span == 2:
+            transfers = transfers @ waits @ blocks[terms.right]
+        marker = (terms.coefficients @ transfers.reshape(-1, 9)).reshape(_N90, 3, 3)
+        markers.append(marker)
+        joint += powers[k] @ waits @ marker @ powers[_BLOCKS - k - span]
+
+    conditional = joint.sum(axis=-1)
+    at_end = stationary @ joint
+    mean = at_end.sum(axis=-1)
+    second = _cycle_second_moment(waits, blocks, entries, markers)
+    within = second - np.outer(mean, mean)
+
+    # Sum all positive cycle lags using the Markov fundamental matrix.
+    # Restrict to stationary support: an isolated f makes the unused
+    # part of the system singular.
+    active = stationary > 0.0
+    stationary_part = np.broadcast_to(stationary[active], (active.sum(), active.sum()))
+    identity = np.eye(active.sum())
+    fundamental = np.linalg.solve(
+        identity - cycle[np.ix_(active, active)] + stationary_part, identity
+    )
+    lag = at_end[:, active] @ (fundamental - stationary_part) @ conditional[:, active].T
+    return within, lag + lag.T
+
+
+def long_run_covariances(
+    readout: NDArray[np.float64], waiting: NDArray[np.float64]
+) -> NDArray[np.float64]:
+    """Exact N90 covariance per wait, including all inter-cycle lags."""
+    blocks = _block_moments(readout, 8, _PRODUCT_CODES).real
+    covariances = []
+    for wait in waiting:
+        within, serial = _cycle_statistics(wait, blocks)
+        covariances.append(within + serial)
+    return np.stack(covariances)
