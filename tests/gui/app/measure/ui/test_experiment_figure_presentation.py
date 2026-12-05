@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
+from PIL import Image
 from qtpy.QtCore import QCoreApplication, QEvent
 from qtpy.QtWidgets import QApplication, QLabel, QVBoxLayout, QWidget
 from zcu_tools.experiment.context import RunContext
@@ -26,6 +27,7 @@ from zcu_tools.gui.app.measure.adapter import (
 from zcu_tools.gui.app.measure.registry import Registry
 from zcu_tools.gui.app.measure.ui.exp_tab_widget import ExpTabWidget
 from zcu_tools.gui.app.measure.ui.interactive_frontend import InteractiveFrontend
+from zcu_tools.gui.plotting.figure_export import render_figure_png
 from zcu_tools.gui.session.context_types import (
     CommandOrigin,
     EntryRequest,
@@ -98,11 +100,13 @@ def PresentationAdapter_run(
     cfg: SavingCfg, *, context: RunContext
 ) -> RunRecord[SavingCfg, SavingResult]:
     record = AnalysisSavingAdapter.run(cfg, context=context)
-    figure, axes = context.plots.subplots(num="signal", layout="constrained")
+    figure, axes = context.plots.subplots(num="signal", layout="tight")
     figure.set_facecolor("#edf6ff")
     axes.set_facecolor("#faf5df")
     axes.plot([0, 1, 2], [0, 1, 0], label="Signal")
-    axes.set_xlabel("Time")
+    axes.set_title("Synthetic signal")
+    axes.set_xlabel("Time (μs)")
+    axes.set_ylabel("Amplitude (a.u.)")
     axes.legend()
     figure.show()
     return record
@@ -269,6 +273,55 @@ def test_run_keeps_the_same_complete_figure_in_three_tile_shapes(
             original_axes = relative_axes
         assert relative_axes == pytest.approx(original_axes, abs=0.005)
         assert flow.legends().texts == ("Signal",)
+
+
+def test_run_figure_text_stays_complete_after_export_and_data_preview(
+    presentation_window: QWidget, tmp_path: Path
+) -> None:
+    flow = ComponentDriver(presentation_window)
+    shots = tmp_path / "export-layout"
+    flow.click("Close")
+    flow.click("Run")
+    qt_until(
+        lambda: (
+            flow.legends().texts == ("Signal",)
+            and any(w.text == "Run" and w.enabled for w in flow.visible().widgets)
+        ),
+        label="synthetic Run settled with its figure",
+    )
+    # Use the same native Figure and export seam as tab.get_figure.
+    (tab,) = presentation_window.findChildren(ExpTabWidget)
+    figure = tab.get_current_figure_for_pane("run")
+    assert figure is not None
+    flow.screenshot(shots / "01-run-before-export.png")
+    _assert_run_decorations_fit(figure)
+
+    with Image.open(BytesIO(render_figure_png(figure))) as png:
+        assert png.size == (640, 480)
+    flow.screenshot(shots / "02-run-after-small-export.png")
+    flow.select_tab("Data")
+    flow.screenshot(shots / "03-data-preview.png")
+    flow.click(object_name="dataFigureView/run/signal")
+    flow.screenshot(shots / "04-data-reading.png")
+    flow.select_tab("Run")
+    flow.screenshot(shots / "05-run-after-data.png")
+    assert flow.observe(object_name="figures.tile.run.0").visible
+    _assert_run_decorations_fit(figure)
+
+
+def _assert_run_decorations_fit(figure: Figure) -> None:
+    # Read the public renderer geometry after Qt paints. The tight bounds include
+    # the title, axis labels and ticks, even when their glyphs are outside the image.
+    canvas = figure.canvas
+    assert isinstance(canvas, FigureCanvasQTAgg)
+    (axes,) = figure.axes
+    decorated = axes.get_tightbbox(canvas.get_renderer())
+    assert decorated is not None
+    x0, y0, x1, y1 = decorated.extents
+    left, bottom, right, top = figure.bbox.extents
+    assert left <= x0 < x1 <= right and bottom <= y0 < y1 <= top, (
+        f"Decorations {decorated.extents} exceed canvas {figure.bbox.extents}"
+    )
 
 
 @pytest.mark.parametrize("pane", ["Run", "Analysis", "Data"])
