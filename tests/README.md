@@ -108,7 +108,8 @@ Agent 在 review-done 前須跑完情境並親自看過每步截圖，留下精�
 ### 實驗定義
 
 改動 Form、adapter 或預設值時，依 [Entry 快照用法](../tools/README.md#entry-快照)在
-base 和 candidate 各擷取一次，再比較兩份快照。在 task scratch 逐條標記差異為預期或非預期；
+base 跑 `capture --output "$scratch/before"`，在 candidate 跑 `capture --output "$scratch/after"`，
+再跑 `compare "$scratch/before" "$scratch/after"`。在 task scratch 逐條標記差異為預期或非預期，交付時附上判讀；
 差異也可能出現在未直接修改的 adapter。Land review 對 target branch 比較一次並核對這些標記。
 快照與判讀不入庫，不把 lab 預設值加進 pytest 或 gate。
 

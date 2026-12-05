@@ -23,7 +23,7 @@ if TYPE_CHECKING:
     from zcu_tools.gui.app.measure import Registry
     from zcu_tools.gui.app.measure.controller import Controller
     from zcu_tools.gui.app.measure.services.tab_form import TabFormResource
-    from zcu_tools.gui.form import FormErrors, FormPath
+    from zcu_tools.gui.form import FormErrors, FormFieldDescription, FormPath
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _LOGGER = logging.getLogger(__name__)
@@ -92,13 +92,40 @@ def _write(path: Path, data: object) -> None:
     )
 
 
-def _fields(form: TabFormResource, path: FormPath = ()) -> dict[str, dict[str, object]]:
-    fields: dict[str, dict[str, object]] = {}
+def _descriptions(
+    form: TabFormResource, path: FormPath = ()
+) -> Iterator[FormFieldDescription]:
     for field in form.describe(path).children:
-        fields[_path_text(field.path)] = asdict(field)
+        yield field
         if field.can_expand:
-            fields.update(_fields(form, field.path))
-    return fields
+            yield from _descriptions(form, field.path)
+
+
+def _field_tree(descriptions: Sequence[FormFieldDescription]) -> dict[str, object]:
+    fields = {_path_text(field.path): asdict(field) for field in descriptions}
+    return {"fields": fields, "field_order": list(fields)}
+
+
+def _inline_observations(
+    form: TabFormResource, descriptions: Sequence[FormFieldDescription]
+) -> dict[str, dict[str, object]]:
+    observations = {}
+    for field in descriptions:
+        if not isinstance(field.branch, dict) or field.branch.get("kind") != "ref":
+            continue
+        path = _path_text(field.path)
+        try:
+            form.run_command(field.path, "to_inline")
+        except Exception as exc:
+            _LOGGER.error("Could not convert %s to inline", path, exc_info=True)
+            observations[path] = {
+                "inline_error": {"type": type(exc).__name__, "message": str(exc)}
+            }
+            continue
+        children = tuple(_descriptions(form, field.path))
+        observations[path] = _field_tree(children)
+        observations.update(_inline_observations(form, children))
+    return observations
 
 
 def _errors(errors: FormErrors | None) -> dict[str, str]:
@@ -119,12 +146,11 @@ def _observe(ctrl: Controller, name: str) -> dict[str, object]:
         return {"open_error": {"type": type(exc).__name__, "message": str(exc)}}
     try:
         form = ctrl.cfg_resources.lookup(tab)
-        fields = _fields(form)
+        descriptions = tuple(_descriptions(form))
         preview = form.preview()
         cfg = form.result()
-        return {
-            "fields": fields,
-            "field_order": list(fields),
+        record = {
+            **_field_tree(descriptions),
             "preview": {
                 "values": {
                     _path_text(path): value for path, value in preview.values.items()
@@ -137,6 +163,8 @@ def _observe(ctrl: Controller, name: str) -> dict[str, object]:
                 else {"cfg": cfg.model_dump(mode="json")}
             ),
         }
+        record["inline"] = _inline_observations(form, descriptions)
+        return record
     finally:
         ctrl.tab_control.close_tab(tab)
 
@@ -205,20 +233,28 @@ class _Errors(_SnapshotData):
     errors: dict[str, str]
 
 
-class _OpenForm(_SnapshotData):
+class _FieldTree(_SnapshotData):
     fields: dict[str, dict[str, JsonValue]]
     field_order: list[str]
-    preview: _Preview
-    result: _Cfg | _Errors
 
 
-class _OpenError(_SnapshotData):
+class _ObservationError(_SnapshotData):
     type: str
     message: str
 
 
+class _FailedInline(_SnapshotData):
+    inline_error: _ObservationError
+
+
+class _OpenForm(_FieldTree):
+    preview: _Preview
+    result: _Cfg | _Errors
+    inline: dict[str, _FieldTree | _FailedInline]
+
+
 class _FailedForm(_SnapshotData):
-    open_error: _OpenError
+    open_error: _ObservationError
 
 
 type _Record = _OpenForm | _FailedForm
@@ -262,10 +298,14 @@ def _read_records(directory: Path) -> dict[str, _Record]:
             raise ValueError(f"{summary_path}: invalid record filename {filename!r}")
         path = directory / filename
         record = _read(path, _RECORD)
-        if isinstance(record, _OpenForm) and sorted(record.fields) != sorted(
-            record.field_order
-        ):
-            raise ValueError(f"{path}: field_order must contain every field path once")
+        if isinstance(record, _OpenForm):
+            for tree in (record, *record.inline.values()):
+                if isinstance(tree, _FieldTree) and sorted(tree.fields) != sorted(
+                    tree.field_order
+                ):
+                    raise ValueError(
+                        f"{path}: field_order must contain every field path once"
+                    )
         records[name] = record
     # Commit and dirty state explain provenance, not Form behaviour.
     return records
@@ -285,7 +325,7 @@ def _changes(
             yield key, f"{old} -> {new}"
 
 
-def _field_changes(name: str, before: _OpenForm, after: _OpenForm) -> Iterator[str]:
+def _field_changes(name: str, before: _FieldTree, after: _FieldTree) -> Iterator[str]:
     common = before.fields.keys() & after.fields.keys()
     for path in sorted(before.fields.keys() | after.fields.keys()):
         if path not in after.fields:
@@ -335,6 +375,25 @@ def _open_status(record: _Record) -> str:
     return "opened"
 
 
+def _inline_status(observation: _FieldTree | _FailedInline | None) -> str:
+    if isinstance(observation, _FailedInline):
+        error = observation.inline_error
+        return f"{error.type}: {_shown(error.message)}"
+    return "not referenced" if observation is None else "expanded"
+
+
+def _inline_changes(name: str, before: _OpenForm, after: _OpenForm) -> Iterator[str]:
+    empty = _FieldTree(fields={}, field_order=[])
+    for path in sorted(before.inline.keys() | after.inline.keys()):
+        old, new = before.inline.get(path), after.inline.get(path)
+        if isinstance(old, _FailedInline) or isinstance(new, _FailedInline):
+            old_status, new_status = _inline_status(old), _inline_status(new)
+            if old_status != new_status:
+                yield f"{name} {path} inline error: {old_status} -> {new_status}"
+        else:
+            yield from _field_changes(name, old or empty, new or empty)
+
+
 def _record_changes(name: str, before: _Record, after: _Record) -> Iterator[str]:
     if isinstance(before, _FailedForm) or isinstance(after, _FailedForm):
         old, new = _open_status(before), _open_status(after)
@@ -343,6 +402,7 @@ def _record_changes(name: str, before: _Record, after: _Record) -> Iterator[str]
         return
 
     yield from _field_changes(name, before, after)
+    yield from _inline_changes(name, before, after)
     for label, old_values, new_values in (
         ("preview", before.preview.values, after.preview.values),
         ("preview error", before.preview.errors, after.preview.errors),

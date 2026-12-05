@@ -160,7 +160,7 @@ write_snapshot(
 
 ## Entry 快照
 
-在 base 與 candidate 各自的 checkout 根目錄執行 capture；兩側都要有這支工具。將輸出放到尚不存在的 scratch 目錄，不入庫。下例中的 worktree 與 scratch 路徑皆換成實際的絕對路徑。
+在 base 與 candidate 各自的 checkout 根目錄執行 capture；兩側的工具須支援相同的快照格式。將輸出放到尚不存在的 scratch 目錄，不入庫。下例中的 worktree 與 scratch 路徑皆換成實際的絕對路徑。
 
 ```bash
 # 在 base checkout
@@ -179,8 +179,9 @@ uv run --directory "$candidate" --no-sync -- \
 工具透過 [lab assembly](../docs/adr/0072-module-boundaries.md#使用者空間的依賴原則) 註冊 adapter，並和[實驗 Run 牆鐘](#實驗-run-牆鐘)共用 fixture project、工作點和 FTF 環境。它以無視窗 Controller 逐一開新分頁，不套用計時場景的覆寫，也不執行 Run 或連接硬體。
 
 `summary.json` 記錄 commit、擷取前的 dirty flag 及 adapter key 對應的檔名。每個 adapter 的 JSON 記錄表單欄位及順序、preview 值及錯誤，以及 `result()` 的 JSON-mode cfg 或 FormErrors。開表失敗會記錄例外類別與訊息，仍算完成該 adapter。不要使用沒有 `summary.json` 的未完成輸出。
+預設開表的資料記錄完畢後，工具用表單的 Convert to inline 逐一展開 library reference，也遞迴展開子欄位的 reference。展開的子樹或轉換錯誤分開記錄在 `inline`，不改寫預設開表的資料。
 
-Compare 只比表單記錄，不比 commit 或 dirty flag。輸出逐 adapter 列出增刪、欄位與屬性、preview 值和錯誤、cfg 葉值及開表錯誤的差異。例如：
+Compare 只比表單記錄，不比 commit 或 dirty flag。輸出逐 adapter 列出增刪、欄位與屬性、preview 值和錯誤、cfg 葉值，以及開表或轉換錯誤的差異。例如：
 
 ```text
 two_qubit/chevron gate.pulse_qubit1.freq hidden: true -> false
