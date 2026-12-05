@@ -38,7 +38,7 @@ status: accepted
 
 **依據。** 2026-10-18 採用的欄位轉換、固定 list 與保存還原設計見 [[0079]]。生成器與 widget 的分層見[選項分層討論](../discussions/2026-10-13-form-options-layering.md)，實作細節見[生成器 README](../../lib/zcu_tools/gui/form_adapter/README.md)。
 
-2026-12-05，使用者選擇把描述合入 metadata：「我建议 C， 然后既有的可能就遵照迁移流程，走迁移工具来更新版本之类的吧。」同日裁定：「关于迁移与升版我的要求是，框架内部不要有兼容邏輯，但麻煩在獨立的migration模塊中加入遷移工具，我讓agent幫我把既有的資料升級格式」。原始討論未入庫。舊 Library 的離線轉換見[格式歷程](../storage-format-history/module-descriptions.md)。
+2026-12-05，使用者選擇把描述合入 metadata：「我建议 C， 然后既有的可能就遵照迁移流程，走迁移工具来更新版本之类的吧。」同日裁定：「关于迁移与升版我的要求是，框架内部不要有兼容邏輯，但麻煩在獨立的migration模塊中加入遷移工具，我讓agent幫我把既有的資料升級格式」。原始討論未入庫。舊 Library 的離線轉換見[格式歷程](../storage-format-history/module-descriptions.md)。同日，使用者決定 Measure 表單先不顯示 metadata：「然后表单的部分，可以先选 A， 要怎么呈现 metadata 还没有什么好想法。」選項見 [module metadata 討論紀錄](../discussions/2026-12-05-module-metadata.md)。
 
 ## Input 與宿主提交
 
@@ -82,11 +82,15 @@ status: accepted
 
 **規則。** `open_library_entry` 從持久 ModuleSpec／WaveformSpec 建立表單，以開啟時的 env 求值，寫入 Spec 的是數字，不是 expression。Inspect 三頁採隱式提交，不提供 revert 或 undo。Modules 只在 Enter、一般離開欄位、改下拉或勾選時，把 Name 與有效 Spec 一次 replace 交 `apply_library_change`，打字停頓不提交。
 
+Library 條目編輯器持有 module 的完整 Spec，包括生成表單沒有畫出的 metadata。GUI 與 agent 是改同一份 Spec 的兩個入口：Inspect 用生成表單與 Metadata 區塊，agent 用 `context.ml_edit`。一個欄位在 GUI 怎麼呈現，不決定 agent 能不能改它。例如 metadata 不在生成表單中，agent 仍以 `["metadata"]` 替換整份 mapping，或以 `["metadata", "<key>"]` 設定一個 key。
+
 **例子。** New 從 Registry 注入的 TemplateDef 目錄建立條目。換範本就換 State 與 Editor，欄位、折疊與捲動回初始狀態，只保留 Name。已綁 Slot 保留 child key。生成器負責 defaults 與驗證，caller 不另造 normalization 或 shape catalog。
 
 **邊界。** Invalid 或有 local parse errors 時標紅、不提交。Owner 拒絕時留錯誤與可編輯輸入，不改檔；revision 衝突用 [[0081]] 的 Keep／Reload。切換條目、point 或關閉時丟棄未提交輸入，不問 Save／Discard／Cancel，不顯示 Apply、Revert 或 Saved／Unsaved。`context.ml_list_roles` 列出範本，`context.ml_render_role` 回可存檔的內容及待補欄位，不寫 Library。Agent 改 `library.yaml` 後依 [[0081]] 呼叫 `context.reload`。Module writeback 共用 entry form 與觀察方式，不共用 Inspect 的隱式提交；draft-local editing 與 selected Apply 依 [[0008]]，不保證跨項原子性。
 
 **依據。** 2026-10-25，使用者說：「但我比较想是我改完就自动 apply，有隐式 apply。然后 revert 的话，感觉三个 panel 都可以有，只是 UI UX 怎么设计我还不确定。」「因为目前是 write through，所以我觉得好算了，就不做 reverse undo 功能了。」原始討論未入庫，裁決記於 Git `ac82fca14`；面板細節見 [session README](../../lib/zcu_tools/gui/session/README.md#結構)，範本 RPC 見 [MCP Measure README](../../lib/zcu_tools/mcp/measure/README.md#library-template-rpc)。
+
+2026-12-05，使用者說明兩個入口：「我的设计想法是，有一个编辑器，下面有着全部的资讯，就这个模块全部的资讯，然后有一个 GUI 表单的显示端，然后这个显示端可以用一些自己内建的客制化的 UI/UX 来让用户去修改这个模块的内容。Agent 呢，则是透过 ML-edit 去修改这个模块的内容。也就是说，这两个东西是面对不同对象提供的交互界面接口。你说 metadata 不是表单栏位，所以 agent 不能改。它事实上是说，因为用户看不到，所以 agent 那边不能改，所以是不合理的。因为他们应该是各自用各自的入口去改背后的资料」。使用者同日判定一般欄位的 `ml_edit` 路徑仍跟著 GUI Form 的 wrapper 結構是瑕疵，另行討論。見 [module metadata 討論紀錄](../discussions/2026-12-05-module-metadata.md)。
 
 ## 共用 Inspect 與來源
 

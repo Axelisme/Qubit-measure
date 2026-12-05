@@ -377,6 +377,7 @@ Post 使用同次 Primary 計算 radius 與 3×3 confusion matrix。
 Primary 提出只有 g/e 中心的 circle，Post 提出完整 circle，各是一個完整 ModuleWriteback。
 兩個提案都把 Primary 的 assignment fidelity 寫入 readout module 的 `metadata.fidelity`。
 `ge_s` 只留在分析結果；兩者都不另寫 point 參數。
+這取代先前「fidelity 只留在分析結果」的規則：2026-12-05，使用者選擇由 single-qubit RB、`singleshot/ge` 與 `mux/singleshot_ge` 寫 fidelity，答「那就先B 吧。」。各實驗寫的 key 見各自的 guide，比較見 [module metadata 討論紀錄](../../docs/discussions/2026-12-05-module-metadata.md)。
 同批 Apply 固定 Primary→Post；分次 Apply 由最後一次完整 replacement 決定。
 Post 後再單獨 Apply Primary 會移除 radius 與 matrix，需要 radius 的 consumer 提示做 Post。
 
