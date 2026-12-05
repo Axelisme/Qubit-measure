@@ -33,7 +33,8 @@ The builder follows ADR-0008: it has no classifier policy and does not read
 or write the live library. Apply replaces the complete Spec with the proposal,
 including its metadata. If the library changed after the Run,
 **Changes from library** compares the current and proposed leaves, including
-metadata additions and removals.
+metadata additions and removals. JSON booleans differ from numbers, and keys
+containing dots use bracket notation, for example `metadata["fit.ci"]`.
 
 Primary and Post remain complete replacements. One batch accepts Primary before
 Post. Separate Apply calls use the last replacement, so applying center-only

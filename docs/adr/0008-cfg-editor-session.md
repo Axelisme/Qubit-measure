@@ -31,6 +31,7 @@ Adapter 可提供 `ParameterWriteback`、`ModuleWriteback`、`RecordWriteback` �
 Caller 提供固定 DocumentSetCapture、Run 的 native module cfg、目標與精確欄位路徑及新值。
 Builder 以 `LibrarySnapshot.module_spec()` 的原 Spec 為底。
 它以 `get_module()` 與 program 既有 native converter 取得可比較 cfg，比較時忽略指定更新路徑與 module metadata。
+2026-12-05，使用者說：「写回的部分，应该是 A 吧，但我不想要写其他栏位就把我这些资讯给清掉。然后5/2就保留吧。应该说，我不太想让实验之间有这种太细节的耦合，有人判断会比较简单可预测。这样的话，你就不需要解析它是不是有哪些栏位，是不是合法的之类的。」見 [module metadata 討論紀錄](../discussions/2026-12-05-module-metadata.md)。
 其他數值或結構不同時拒絕，列出 dotted 欄位。
 相同 materialized 值可接受不同 key 或 inline 來源，proposal 保留 library 原 child keys。
 Framework 不解讀 classifier，也不增加 Apply patch 或來源 capture。

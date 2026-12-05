@@ -37,15 +37,22 @@ class _NoArb:
 
 @dataclass(frozen=True)
 class _MetadataUI:
-    dialog: InspectDialog
     driver: ComponentDriver
     evidence: Path
     library_path: Path
 
 
 @pytest.fixture
+def metadata_read_only() -> bool:
+    return False
+
+
+@pytest.fixture
 def metadata_ui(
-    qapp: QApplication, tmp_path: Path, request: pytest.FixtureRequest
+    qapp: QApplication,
+    tmp_path: Path,
+    request: pytest.FixtureRequest,
+    metadata_read_only: bool,
 ) -> Generator[_MetadataUI]:
     metadata: ModuleMetadata = request.param
     entry = ResultEntry.create(
@@ -81,6 +88,7 @@ def metadata_ui(
         open_arb_waveforms=lambda: None,
         dialog_presenter=RecordingDialogPresenter(),
     )
+    dialog.set_read_only(read_only=metadata_read_only)
     dialog.show()
     dialog.activateWindow()
     qapp.processEvents()
@@ -90,7 +98,7 @@ def metadata_ui(
     ui.select_tree_row(_MODULE_ROW, object_name="inspect.library")
     evidence = Path(os.environ.get("METADATA_UI_EVIDENCE", str(tmp_path)))
     try:
-        yield _MetadataUI(dialog, ui, evidence / request.node.name, library_path)
+        yield _MetadataUI(ui, evidence / request.node.name, library_path)
     finally:
         dialog.set_read_only(read_only=True)
         dialog.close()
@@ -213,7 +221,7 @@ def test_metadata_popup_marks_invalid_rows_and_recovers(
 
 @pytest.mark.parametrize("metadata_ui", [{"desc": "Original"}], indirect=True)
 @pytest.mark.parametrize("dismiss", ["cancel", "escape", "close"])
-def test_metadata_popup_dismissal_does_not_change_read_only_summary(
+def test_metadata_popup_dismissal_does_not_change_summary(
     metadata_ui: _MetadataUI, dismiss: str
 ) -> None:
     ui, evidence = metadata_ui.driver, metadata_ui.evidence
@@ -241,8 +249,15 @@ def test_metadata_popup_dismissal_does_not_change_read_only_summary(
     ui.select_tree_row(_MODULE_ROW, object_name="inspect.library")
     ui.screenshot(evidence / "06-reopened.png")
     assert ui.observe(object_name=_METADATA_SUMMARY).text == "desc = Original"
-    metadata_ui.dialog.set_read_only(read_only=True)
-    ui.screenshot(evidence / "07-read-only.png")
+
+
+@pytest.mark.parametrize("metadata_ui", [{"desc": "Original"}], indirect=True)
+@pytest.mark.parametrize("metadata_read_only", [True])
+def test_read_only_inspect_shows_metadata_without_editing(
+    metadata_ui: _MetadataUI,
+) -> None:
+    ui = metadata_ui.driver
+    ui.screenshot(metadata_ui.evidence / "01-read-only.png")
     assert ui.observe(object_name=_METADATA_SUMMARY).text == "desc = Original"
     assert not ui.observe("Edit…").enabled
 

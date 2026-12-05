@@ -20,8 +20,9 @@ from zcu_tools.gui.app.measure.adapter import (
 )
 from zcu_tools.gui.app.measure.writeback import calibrated_module_writeback
 from zcu_tools.gui.form_adapter import Form, FormContext
+from zcu_tools.gui.session.context_types import ContextSourceUnavailableError
+from zcu_tools.gui.session.parameters import ModuleSlotError
 from zcu_tools.plotting.plots import Plots
-from zcu_tools.program.v2.modules import ModuleCfgFactory
 
 from zcu_lab.v2.twotone.rb.core import RB_Exp, RB_Result, RBAnalysis, RBCfg
 
@@ -62,31 +63,15 @@ def _writeback(
             return []
 
     parameters = req.ctx.parameters
-    if parameters is None or not parameters.has_library_key(slot):
-        logger.info(
-            "RB fidelity writeback skipped: %s did not resolve in the run capture", slot
-        )
+    if parameters is None:
+        logger.info("RB fidelity writeback skipped: no run capture for %s", slot)
         return []
 
-    key = parameters.library_key(slot)
-    library = parameters.library
-    captured_pulse = ModuleCfgFactory.from_core(
-        library.get_module(key), context=library.validation_context()
-    )
-    if tested_pulse.model_dump(
-        exclude={"metadata"}, exclude_none=True
-    ) != captured_pulse.model_dump(exclude={"metadata"}, exclude_none=True):
-        logger.info(
-            "RB fidelity writeback skipped: tested pulse differs from %s in the run capture",
-            key,
-        )
-        return []
-
-    return [
-        calibrated_module_writeback(
+    try:
+        proposal = calibrated_module_writeback(
             parameters,
             tested_pulse,
-            target=key,
+            target=slot,
             description=f"Interleaved RB {cfg.target_gate} fidelity",
             field_updates={
                 "metadata.fidelity": result.gate_fidelity,
@@ -96,7 +81,16 @@ def _writeback(
                 ],
             },
         )
-    ]
+    except (
+        ModuleSlotError,
+        ContextSourceUnavailableError,
+        ValueError,
+        KeyError,
+        OSError,
+    ) as exc:
+        logger.info("RB fidelity writeback skipped for %s: %s", slot, exc)
+        return []
+    return [proposal]
 
 
 def _RB_make_form(ctx: FormContext) -> Form[RBCfg]:

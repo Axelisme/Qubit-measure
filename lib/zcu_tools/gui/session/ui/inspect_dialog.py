@@ -344,6 +344,7 @@ class InspectDialog(QDialog):
         self._scroll.setWidgetResizable(True)
         right_layout.addWidget(self._scroll, stretch=1)
         self._metadata = ModuleMetadataBlock(right, self._commit_metadata)
+        self._scope.add_cleanup(self._close_metadata)
         right_layout.addWidget(self._metadata)
         self._scope.connect(self._name_edit.editingFinished, self._commit_entry)
         self._entry_error = QLabel()
@@ -561,6 +562,9 @@ class InspectDialog(QDialog):
         self._name_edit.blockSignals(False)
         if isinstance(entry, ModuleEntryForm):
             self._metadata.show_entry(name, entry.metadata())
+
+    def _close_metadata(self) -> None:
+        self._metadata.close()
 
     def _close_entry(self) -> None:
         self._metadata.clear_entry()

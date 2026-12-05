@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -262,8 +263,9 @@ class _EditDialog(QDialog):
 class ModuleChange:
     """One changed JSON-like leaf, formatted for library comparison views.
 
-    path is a dotted field/key/index path. current and proposed are display
-    strings (full numeric precision); an absent leaf is shown as an em dash.
+    path is a field/key/index path with dotted keys quoted in brackets.
+    current and proposed are display strings (full numeric precision); an
+    absent leaf is shown as an em dash.
     """
 
     path: str
@@ -275,27 +277,40 @@ class ModuleChange:
         return f"{self.path}  {self.current} → {self.proposed}"
 
 
-def _module_leaves(value: object, path: str = "") -> dict[str, object]:
+def _module_leaves(
+    value: object, path: tuple[str, ...] = ()
+) -> dict[tuple[str, ...], object]:
     if isinstance(value, dict) and value:
-        leaves: dict[str, object] = {}
+        leaves: dict[tuple[str, ...], object] = {}
         for key, child in value.items():
-            child_path = f"{path}.{key}" if path else str(key)
-            leaves.update(_module_leaves(child, child_path))
+            leaves.update(_module_leaves(child, (*path, str(key))))
         return leaves
     if isinstance(value, (list, tuple)) and value:
         leaves = {}
         for index, child in enumerate(value):
-            child_path = f"{path}.{index}" if path else str(index)
-            leaves.update(_module_leaves(child, child_path))
+            leaves.update(_module_leaves(child, (*path, str(index))))
         return leaves
     return {path: value}
+
+
+def _module_path(path: tuple[str, ...]) -> str:
+    text = ""
+    for segment in path:
+        if "." in segment:
+            text += f"[{json.dumps(segment, ensure_ascii=False)}]"
+        elif text:
+            text += f".{segment}"
+        else:
+            text = segment
+    return text
 
 
 def module_changes(current: object, proposed: object) -> list[ModuleChange]:
     """Compare JSON-like library entry previews by leaf, in sorted path order.
 
-    Dict keys and sequence indexes become dotted paths. Empty containers are
-    leaves; additions/removals display an em dash. Equal values are omitted.
+    Paths use dots except for keys that themselves contain dots. Empty containers
+    are leaves; additions/removals display an em dash. Equal values are omitted,
+    but JSON booleans are distinct from numbers.
     A missing library entry (current=None) is reported by the caller separately.
     No preview lookup, draft mutation, or unit conversion occurs here.
     """
@@ -303,16 +318,21 @@ def module_changes(current: object, proposed: object) -> list[ModuleChange]:
     after = _module_leaves(proposed)
     changes: list[ModuleChange] = []
     for path in sorted(before.keys() | after.keys()):
-        if path in before and path in after and before[path] == after[path]:
+        if (
+            path in before
+            and path in after
+            and isinstance(before[path], bool) == isinstance(after[path], bool)
+            and before[path] == after[path]
+        ):
             continue
         changes.append(
             ModuleChange(
-                path,
+                _module_path(path),
                 repr(before[path]) if path in before else "—",
                 repr(after[path]) if path in after else "—",
             )
         )
-    return changes
+    return sorted(changes, key=lambda change: change.path)
 
 
 def _bounded_lines(lines: list[str], limit: int) -> str:
@@ -393,7 +413,11 @@ class _ModuleDialog(_EditDialog):
 
         metadata = ModuleMetadataBlock(self, replace_metadata)
         metadata.show_entry(item.target_name, draft.metadata())
-        self.scope.add_cleanup(metadata.clear_entry)
+
+        def close_metadata() -> None:
+            metadata.close()
+
+        self.scope.add_cleanup(close_metadata)
         layout.addWidget(metadata)
         self._error = self.context_label("")
         self._error.setObjectName("writebackEditError")

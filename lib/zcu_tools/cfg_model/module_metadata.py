@@ -6,6 +6,9 @@ from typing import Annotated
 from pydantic import BeforeValidator, JsonValue
 
 
+# JsonValue in Python mode accepts NaN/inf and empty keys. With
+# allow_inf_nan=False, non-finite errors include union tags such as
+# a.list.1.dict.b.float; the editor and RPC need paths without those tags.
 def _validate_value(value: object, path: str, ancestors: set[int]) -> None:
     if value is None or isinstance(value, (str, bool, int)):
         return

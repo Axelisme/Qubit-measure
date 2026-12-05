@@ -5,9 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
-from pydantic import TypeAdapter
-
-from zcu_tools.cfg_model import CfgInputValue, ModuleMetadata, module_spec_from_raw
+from zcu_tools.cfg_model import CfgInputValue, module_spec_from_raw
 from zcu_tools.program.v2.modules import ModuleCfgFactory
 from zcu_tools.resources.parameter_fields import set_model_value
 
@@ -16,8 +14,6 @@ from .items import ModuleWriteback
 if TYPE_CHECKING:
     from zcu_tools.gui.session.parameters import DocumentSetCapture
     from zcu_tools.program.v2.modules import AbsModuleCfg
-
-_MODULE_METADATA = TypeAdapter(ModuleMetadata)
 
 
 def calibrated_module_writeback(
@@ -35,8 +31,12 @@ def calibrated_module_writeback(
     native Run cfg. field_updates maps exact dotted Spec paths to new values.
     A path beginning with metadata. sets the literal key after that prefix to
     a finite JSON value, keeping the other captured keys. The tested cfg may
-    differ at updated paths or in module metadata. Missing paths, invalid Specs
-    or any other differing field raise ValueError or the path owner's error.
+    differ at updated paths or in module metadata. A mismatch or invalid value
+    raises ValueError. Resolution propagates ModuleSlotError for an unset or
+    dangling slot, ContextSourceUnavailableError for missing capture sources,
+    and ValueError for invalid aliases or materialization. Missing keys may
+    raise KeyError, native asset I/O may raise OSError, and non-metadata update
+    paths can also raise the field owner's AttributeError.
     The proposal retains untouched child keys and starts from captured metadata.
     No files, live selection, provenance, draft or apply state are modified.
     """
@@ -62,10 +62,7 @@ def calibrated_module_writeback(
             set_model_value(candidate, path, value)
     raw = candidate.to_dict()
     if metadata_updates:
-        # Validate before the Spec factory can normalize non-JSON inputs.
-        raw["metadata"] = _MODULE_METADATA.validate_python(
-            candidate.metadata | metadata_updates
-        )
+        raw["metadata"] = candidate.metadata | metadata_updates
     return ModuleWriteback(
         target_name=key,
         description=description,

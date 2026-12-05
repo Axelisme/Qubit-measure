@@ -187,6 +187,32 @@ def test_ml_edit_batch_errors_name_paths_and_leave_library_unchanged(
     assert capture_focus(control).library.document() == before
 
 
+@pytest.mark.parametrize(
+    ("paths", "reason"),
+    [
+        ([["metadata", None]], "path segments"),
+        ([["metadata", "fidelity"]] * 2, "duplicate edit path"),
+    ],
+    ids=["null-segment", "duplicate-path"],
+)
+def test_ml_edit_malformed_metadata_batch_names_the_path_without_writing(
+    library_socket, paths: list[list[str | None]], reason: str
+) -> None:
+    fx, sock = library_socket
+    control = fx.ctrl.context_control
+    before = capture_focus(control).library.document()
+    edits: list[dict[str, object]] = [{"path": ["gain"], "value": 0.4}]
+    edits.extend({"path": path, "value": 0.99} for path in paths)
+    reply = ml_edit(sock, "module", PULSE, edits)
+    assert capture_focus(control).library.document() == before
+    assert reply["ok"] is False, reply
+    error = reply["error"]
+    assert error["code"] == "invalid_params"
+    rows = error.get("data", {}).get("errors", [])
+    assert [row["path"] for row in rows] == [paths[-1]]
+    assert reason in rows[0]["message"]
+
+
 def test_ml_edit_invalid_field_leaves_library_unchanged_and_names_its_path(
     library_socket,
 ) -> None:

@@ -100,7 +100,7 @@ class ModuleMetadataBlock(QGroupBox):
         """Attach the block to parent and use commit for each valid popup submission."""
         super().__init__("Metadata", parent)
         self._scope = LifetimeScope(self)
-        self._commit = commit
+        self._commit = self._scope.callback(commit)
         self._name = ""
         self._metadata: ModuleMetadata = {}
         self._popup: _MetadataDialog | None = None
@@ -117,8 +117,14 @@ class ModuleMetadataBlock(QGroupBox):
         self._edit = QPushButton("Edit…")
         self._edit.setAutoDefault(False)
         self._scope.connect(self._edit.clicked, self._open)
+        self._scope.add_cleanup(self._close_popup)
         layout.addWidget(self._edit, alignment=Qt.AlignmentFlag.AlignTop)
         self.hide()
+
+    def close(self) -> bool:
+        """Retire the block and discard any open popup without committing."""
+        self._scope.close()
+        return super().close()
 
     def show_entry(self, name: str, metadata: ModuleMetadata) -> None:
         """Display the named module and its validated, host-owned metadata snapshot."""
@@ -170,7 +176,7 @@ class ModuleMetadataBlock(QGroupBox):
 
     def _replace(self, metadata: ModuleMetadata) -> str | None:
         error = self._commit(metadata)
-        if error is None and self._popup is not None:
+        if error is None and not self._scope.closed and self._popup is not None:
             self.show_entry(self._name, metadata)
         return error
 

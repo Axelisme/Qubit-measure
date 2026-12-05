@@ -9,6 +9,7 @@ from zcu_tools.cfg_model import (
     CfgInputMap,
     CfgInputValue,
     CfgValidationContext,
+    CircleClassifier,
     ConstWaveformCfg,
     FlatTopWaveformCfg,
     FlatTopWaveformSpec,
@@ -86,6 +87,21 @@ def test_mux_herald_keeps_string_spec_keys_and_resolves_native_tone_positions():
     cfg = ModuleCfgFactory.from_raw(spec)
     assert spec.to_dict()["keep"] == {"0": "g"}
     assert cfg.to_dict()["keep"] == {0: "g"}
+
+
+def test_module_spec_factory_rejects_non_json_metadata_at_its_path():
+    with pytest.raises(ValueError, match=r"metadata\['fit'\]\[0\].*CircleClassifier"):
+        module_spec_from_raw(
+            {
+                "type": "pulse",
+                "ch": 0,
+                "nqz": 1,
+                "freq": 100.0,
+                "gain": 0.2,
+                "waveform": "Q1.waveforms.base",
+                "metadata": {"fit": [CircleClassifier(g_center=0j, e_center=1 + 0j)]},
+            }
+        )
 
 
 def test_waveform_adapter_rejects_unknown_style():
