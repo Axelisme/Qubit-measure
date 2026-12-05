@@ -49,6 +49,7 @@ from zcu_lab.v2.onetone.flux_dep import gui as onetone_flux_dep_gui
 from zcu_lab.v2.onetone.freq import gui as onetone_freq_gui
 from zcu_lab.v2.onetone.power_dep import gui as onetone_power_dep_gui
 from zcu_lab.v2.onetone.range_find import gui as range_find_gui
+from zcu_lab.v2.readout_chain_t1 import gui as readout_chain_t1_gui
 from zcu_lab.v2.singleshot.ac_stark import gui as singleshot_ac_stark_gui
 from zcu_lab.v2.singleshot.amp_rabi import gui as singleshot_amp_rabi_gui
 from zcu_lab.v2.singleshot.check import gui as singleshot_check_gui
@@ -137,6 +138,7 @@ def register_all(
     # Keep each definition and its declaring module together.
     adapters: dict[str, tuple[object, ModuleType]] = {
         "lookback": (lookback_gui.DEFINITION, lookback_gui),
+        "readout_chain_t1": (readout_chain_t1_gui.DEFINITION, readout_chain_t1_gui),
         "onetone/freq": (onetone_freq_gui.DEFINITION, onetone_freq_gui),
         "onetone/power_dep": (onetone_power_dep_gui.DEFINITION, onetone_power_dep_gui),
         "onetone/flux_dep": (onetone_flux_dep_gui.DEFINITION, onetone_flux_dep_gui),
