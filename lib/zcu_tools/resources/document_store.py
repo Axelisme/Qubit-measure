@@ -499,7 +499,8 @@ class DocumentStore[T: BaseModel]:
         detached validated snapshot without rerunning schema or validation.
         read_normalize optionally transforms a detached disk mapping before model
         validation. It never changes disk bytes and never runs on authored drafts.
-        strict refresh bypasses this transformation and the validation cache.
+        Strict refresh bypasses this transformation and neither uses nor updates
+        the ordinary read cache.
         read_validate opts into detached content reads: initialization and ordinary
         refresh validate the header and this structural callback, not model T.
         content() exposes that content; snapshot() explicitly requests full T.
@@ -789,7 +790,8 @@ class DocumentStore[T: BaseModel]:
             )
             candidate = self._read_normalize(deepcopy(document), version)
         normalized, snapshot = self._model_snapshot(candidate)
-        self._cache_read(original, (document, normalized, snapshot))
+        if not strict:
+            self._cache_read(original, (document, normalized, snapshot))
         return document, normalized, snapshot, sha256(original).hexdigest()
 
     def _cache_read(self, content: bytes, values: tuple[YamlMap, YamlMap, T]) -> None:

@@ -10,6 +10,7 @@ from zcu_tools.cfg_model import (
     Centroid3Classifier,
     CircleClassifier,
     ConstWaveformCfg,
+    CZGateSpec,
     PulseReadoutSpec,
     PulseSpec,
 )
@@ -444,6 +445,58 @@ def test_default_proposal_selection_and_optional_note(session):
         experiment_name="test/review",
     )
     assert not fresh.preview()[0].selected
+
+
+def cz_proposal() -> CZGateSpec:
+    first = pulse_proposal()
+    second = pulse_proposal(0.3)
+    second.ch = 1
+    return CZGateSpec(
+        qubit1="Q1",
+        qubit2="Q2",
+        pulse_qubit1=first,
+        pulse_qubit2=second,
+        correction_qubit1_deg=-4.0,
+    )
+
+
+@pytest.mark.parametrize("destination", ["$coupler.gates.cz", "Q1.gates.cz"])
+def test_cz_module_writeback_accepts_and_persists_a_gate(
+    session, destination: str
+) -> None:
+    _entry, control, service = session
+    captured = capture_focus(control).bind_aliases((AliasRow("coupler", "Q1"),), {})
+    gate = cz_proposal()
+    draft = service.create_draft(
+        [ModuleWriteback(destination, "CZ gate", gate)],
+        parameters=captured,
+        experiment_name="synthetic",
+    )
+    assert draft.apply()["applied_ids"] == ["ml-1"]
+    assert capture_focus(control).library.module_spec("Q1.gates.cz") == gate
+
+
+def test_cz_module_writeback_rejects_a_gate_with_a_pulse_key(session) -> None:
+    _entry, control, service = session
+    control.set_module(require_target(capture_focus(control)), PULSE, pulse_proposal())
+    capture = capture_focus(control)
+    gate = cz_proposal().model_copy(update={"pulse_qubit2": PULSE})
+    destination = "Q1.gates.cz"
+
+    with (
+        pytest.warns(
+            UserWarning,
+            match=r"Pydantic serializer warnings:[\s\S]*field_name='pulse_qubit2'",
+        ),
+        pytest.raises(ValueError, match="pulse_qubit2"),
+    ):
+        service.create_draft(
+            [ModuleWriteback(destination, "CZ gate", gate)],
+            parameters=capture,
+            experiment_name="synthetic",
+        )
+
+    assert destination not in capture_focus(control).library.module_keys()
 
 
 def test_module_preview_proposes_the_spec_in_the_current_shape(session):

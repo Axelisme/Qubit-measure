@@ -14,6 +14,7 @@ from .dependencies import CfgValidationContext
 from .inputs import CfgInputMap
 from .module import (
     BathResetSpec,
+    CZGateSpec,
     HeraldResetSpec,
     ModuleCfg,
     ModuleSpec,
@@ -66,6 +67,7 @@ def _persistent_raw(value: object) -> object:
                 PulseResetSpec,
                 TwoPulseResetSpec,
                 BathResetSpec,
+                CZGateSpec,
                 HeraldResetSpec,
                 MuxHeraldResetSpec,
                 FlatTopWaveformSpec,
@@ -152,6 +154,17 @@ def _expand_module(
         except (ValueError, KeyError) as exc:
             raise _resolution_error(root, chain, expected, str(exc)) from exc
 
+    return _expand_inline_module(raw, context, root, chain, expected=expected)
+
+
+def _expand_inline_module(
+    raw: object,
+    context: CfgValidationContext,
+    root: str,
+    chain: tuple[str, ...],
+    *,
+    expected: Literal["module", "pulse"],
+) -> ModuleCfg:
     try:
         data = TypeAdapter(dict[str, object]).validate_python(_isolated_raw(raw))
         kind = data.get("type")
@@ -168,17 +181,29 @@ def _expand_module(
         raise _resolution_error(root, chain, expected, str(exc)) from exc
 
 
-def reset_pulse_fields(kind: object) -> tuple[str, ...]:
-    """Return direct pulse-field names of an ordinary reset kind, or no fields."""
+def _direct_pulse_sources(
+    kind: object,
+) -> dict[str, Literal["ref_or_inline", "inline"]]:
     match kind:
         case "reset/pulse":
-            return ("pulse_cfg",)
+            return {"pulse_cfg": "ref_or_inline"}
         case "reset/two_pulse":
-            return ("pulse1_cfg", "pulse2_cfg")
+            return {"pulse1_cfg": "ref_or_inline", "pulse2_cfg": "ref_or_inline"}
         case "reset/bath":
-            return ("cavity_tone_cfg", "qubit_tone_cfg", "pi2_cfg")
+            return {
+                "cavity_tone_cfg": "ref_or_inline",
+                "qubit_tone_cfg": "ref_or_inline",
+                "pi2_cfg": "ref_or_inline",
+            }
+        case "gate/cz":
+            return {"pulse_qubit1": "inline", "pulse_qubit2": "inline"}
         case _:
-            return ()
+            return {}
+
+
+def direct_pulse_fields(kind: object) -> tuple[str, ...]:
+    """Return direct PulseSpec field names of a composite module kind, or no fields."""
+    return tuple(_direct_pulse_sources(kind))
 
 
 def _expand_module_children(
@@ -193,19 +218,23 @@ def _expand_module_children(
             if (child := data.get(field)) is not None:
                 data[field] = _isolated_raw(_expand_module(child, context, root, chain))
         return
-    for field in reset_pulse_fields(kind):
-        if field in data:
-            data[field] = _isolated_raw(
-                _expand_module(data[field], context, root, chain, expected="pulse")
-            )
+    for field, source in _direct_pulse_sources(kind).items():
+        if field not in data:
+            continue
+        expand_pulse = _expand_inline_module if source == "inline" else _expand_module
+        try:
+            child = expand_pulse(data[field], context, root, chain, expected="pulse")
+        except ValueError as exc:
+            raise ValueError(f"{field}: {exc}") from exc
+        data[field] = _isolated_raw(child)
 
 
 def module_spec_from_raw(raw: CfgInputMap | ModuleSpec) -> ModuleSpec:
     """Validate an isolated persistent module candidate without lookups or I/O.
 
-    String children are concrete library keys and remain strings. Invalid fields,
-    families, or non-YAML runtime values raise ValueError; no runtime cfg lowering
-    or lossy serialization is performed.
+    Where allowed by the Spec, string children are concrete library keys and
+    remain strings. CZ pulses must be inline. Invalid fields, families, or
+    non-YAML runtime values raise ValueError; no cfg lowering is performed.
     """
     return TypeAdapter(ModuleSpec).validate_python(_persistent_raw(raw))
 

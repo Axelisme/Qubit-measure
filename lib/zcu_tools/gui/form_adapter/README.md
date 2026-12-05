@@ -1,6 +1,6 @@
 # gui/form_adapter — 從輸入型別生成 Form
 
-**Last updated:** 2026-12-03，native cfg 診斷路徑
+**Last updated:** 2026-12-05，CZ gate 的 inline pulse 編輯
 
 **讀者：** framework-dev。Adapter 輸入型別與持久 Spec 的表單推導與轉換契約。
 
@@ -47,6 +47,8 @@ Standalone native waveform 欄位沿用 module 的 ref／inline 投影。選項�
 `readout/pulse` 直接編輯平鋪的 generator 與 ADC 欄位。`gen_ch` 與 `ro_ch` 必填且可編輯；一般 Pulse 沒有 `ro_ch`。單一 `freq` 同時供兩者使用，不從其他欄位推導通道或補值。Waveform 仍可保留 child library key。
 
 `readout/mux` 沿用 module 的 ref／inline 與 Convert to inline。Scalar 欄位分別編輯，tones 使用一般 model-list 的 indexed editing，每筆 tone 的 freq、gain、phase、ro_ch 與 label 都是獨立欄位。它沒有 waveform 或逐 tone 引用。生成器不推導 mux group 或 resonator 校準初值。
+
+`gate/cz` 的兩支 pulse 是 inline model，不提供 pulse key 選擇。若 `Slot("$coupler.module.cz")` 引用 library gate，先對 gate 執行 Convert to inline，再編輯各支 pulse。編輯只改表單草稿，不改 library。各 pulse 的 waveform 仍可選 key 或 inline。
 
 Core-cfg 表單可用 `field_order=("participants", "tones", ...)` 把指定頂層欄位放在前面。未列欄位維持原相對順序，nested model 不變。空 tuple 沿用原序，tree 的寫入順序不控制畫面。未知或重複欄位在建構時以 ValueError 拒絕。持久 Spec 的非空 field_order 也以 ValueError 拒絕，保留繼承的欄位順序與 validators。
 

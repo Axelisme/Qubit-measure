@@ -31,6 +31,7 @@ from zcu_tools.experiment.v2.runtime import RunOptions, Schedule, SignalBuffer
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
     Classify,
+    CZGate,
     Pulse,
     Reset,
     SweepCfg,
@@ -44,7 +45,6 @@ from zcu_lab.v2.support.paired_counts import (
     POINT_ALIAS_DESCRIPTION,
     validate_qubit_tones,
 )
-from zcu_lab.v2.support.paired_drive import QubitDriveCfg
 from zcu_lab.v2.support.paired_ramsey import (
     CountQuadratures,
     QuadraturePhase,
@@ -142,11 +142,11 @@ class LocalZCfg(ConfigBase):
             description="Prepare and project Qubit2 coherence to measure its logical phase.",
         ),
     ]
-    drive: Annotated[
-        QubitDriveCfg,
+    gate: Annotated[
+        CZGate.Cfg,
         FieldMeta(
-            label="Dual-line drive",
-            description="Use both calibrated CZ drive lines for each gate in the Ramsey train.",
+            label="Gate",
+            description="Use the aligned CZ gate for the Ramsey train; stored corrections are not applied.",
         ),
     ]
     readout: Annotated[
@@ -210,8 +210,8 @@ class LocalZCfg(ConfigBase):
         """Require full readout, correct role generators and consecutive train lengths."""
         validate_qubit_tones(self.readout, self.qubit1_tone, self.qubit2_tone)
         for drive, x90 in (
-            (self.drive.qubit1, self.x90_qubit1),
-            (self.drive.qubit2, self.x90_qubit2),
+            (self.gate.pulse_qubit1, self.x90_qubit1),
+            (self.gate.pulse_qubit2, self.x90_qubit2),
         ):
             if drive.ch != x90.ch:
                 raise ValueError("CZ and X90 must use the same target generator")
@@ -357,8 +357,8 @@ class LocalZExp(Experiment[LocalZResult, LocalZCfg]):
         ),
         result_type=LocalZResult,
         cfg_type=LocalZCfg,
-        # ADR-0069: Removing persisted initial_delay requires a new cfg major.
-        cfg_schema_version="7.0",
+        # ADR-0069: Replacing drive with gate requires a new cfg major.
+        cfg_schema_version="8.0",
         tag="two_qubit/local_z",
         result_builder=restore_result,
     )
@@ -411,25 +411,9 @@ class LocalZExp(Experiment[LocalZResult, LocalZCfg]):
                         builder.emit(prepare_qubit1)
                     with cases.case(1):
                         builder.emit(prepare_qubit2)
-                drive = (
-                    Pulse("cz_qubit1", config.drive.qubit1),
-                    Pulse("cz_qubit2", config.drive.qubit2),
-                )
-                for gate_index in range(n):
-                    builder.fork(
-                        "default",
-                        into=[
-                            f"drive_qubit1_{gate_index}",
-                            f"drive_qubit2_{gate_index}",
-                        ],
-                    )
-                    builder.emit(drive[0], timeline=f"drive_qubit1_{gate_index}")
-                    builder.emit(drive[1], timeline=f"drive_qubit2_{gate_index}")
-                    builder.join(
-                        f"drive_qubit1_{gate_index}",
-                        f"drive_qubit2_{gate_index}",
-                        into="default",
-                    )
+                gate = CZGate("cz", config.gate)
+                for _ in range(n):
+                    builder.emit(gate)
                 builder.delay_by_timeline()  # finish the common train before target projection
                 with builder.branch(by="target", align_timeline=True) as cases:
                     with cases.case(0):

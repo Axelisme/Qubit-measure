@@ -174,6 +174,21 @@ Note 列出每台其他儀器的名稱、Run-start 值、原生單位與 value�
 `run` 保存來源 run_id 與 experiment。Append owner 補 provenance 與 component 信封。
 Point proposal 保存新的 period 與 offset，record 不重複保存它們。接受時不讀目前 point、alias 或儀器。
 
+## CZ gate
+
+[`cz_gate.captured_cz_gate`](cz_gate.py) 用固定 capture 核對 gate 的元件名與
+`captured_qubits` 回傳的位置，再以 `$coupler.module.cz` 初始化 Gate。缺 slot 時，
+預設留空必填的 Gate；選 `cosine_fallback=True` 的表單以固定 qubit 名稱和接線初始化
+inline cosine gate，gain、NQZ 和時長留空。這條路徑也允許 spectroscopy 不綁 coupler。
+Run 掃共同載波的表單設定 `hide_swept_frequency=True`，隱藏兩支 inline pulse 的載波欄位，
+不改 library 引用值。
+
+[`cz_gate.cz_gate_writeback_items`](cz_gate.py) 從來源 Run 的 native gate 產生
+`$coupler.gates.cz` 與 `$coupler.module.cz` 兩行提案。只替換 caller 指定的欄位，
+以 inline 保存本次 Run 的兩支 pulse。`arb_waveform` 可把兩支 pulse 的波形一併換成同一筆
+arb 資產引用；caller 另提案發布資產。兩行沿用 caller 傳入的 `selected` 和 `note`。
+Helper 不重新讀取 slot 或來源 pulse，也不執行 Apply。
+
 ## 其他 measure helpers
 
 `singleshot_shared.py` 從固定 Run DocumentSetCapture 讀取 chi/kappa 與可選 scalar 分析校準。

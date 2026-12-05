@@ -1,6 +1,6 @@
 # zcu_lab
 
-**Last updated:** 2026-11-26，Registry key 路徑提示
+**Last updated:** 2026-12-05，CZ gate 範本
 
 **讀者：** lab-author、agent。查找實驗室定義的套件邊界、註冊入口與操作文件。
 
@@ -44,6 +44,8 @@ Templates 發布後不修改其內容；frozen dataclass 不會遞迴凍結範�
 `pulse_cfg.post_delay` 是回程後等待 flux 尾巴穩定的時間（us），沿用 `PulseSpec`
 的 0.0 預設值，0 代表不等待。實機應依 flux 尾巴量測（例如
 `fastflux/distortion`）設成足夠長，不能把預設 0 當成已穩定。
+
+`cz_gate` 範本建立 `gate/cz`，例如存成 `coupler.gates.cz`。先 bind `qubit1` 與 `qubit2` aliases，範本以兩個名字保存 qubit 順序，並從各自的 `wiring.ch` 設定 cosine pulse 的 generator。每支 pulse 的 `freq`、`gain`、`nqz` 與 `waveform.length` 留空，建立時須填入。兩線填相同的 freq 和 length。Correction 為 null，表示還沒校準 local Z。
 
 各入口的最小 Protocol 與依賴理由見 [ADR-0072](../docs/adr/0072-module-boundaries.md#lab-定義與組合根)。
 

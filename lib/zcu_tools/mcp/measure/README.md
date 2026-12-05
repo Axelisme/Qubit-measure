@@ -82,7 +82,7 @@ Agent 直接讀寫這些檔案，固定工具不提供參數／modules／aliases
    成功回 `{document, path, revision}`，revision 是新安裝版本。
 
 首次建立 global 或 point library 時，先取得 revision=null，再於該 path 寫入完整合法的
-`zcu.module-library` 2.0 文件，接著以 `expected_revision: null` 呼叫 `context.reload`。
+`zcu.module-library` 2.1 文件，接著以 `expected_revision: null` 呼叫 `context.reload`。
 Owner 驗證後才安裝，既有 Tab／Run capture 不變。
 GUI library 編輯或 writeback 首次觸及 library 時，owner 會在單檔交易內建立文件。
 若外部已先建檔，帶 null 的 library writer 回 `revision_mismatch`，不覆寫外部內容。

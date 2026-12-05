@@ -1,4 +1,4 @@
-"""Fixed-capture CZ amplitude calibration and operator-selected pulse writeback."""
+"""Fixed-capture CZ amplitude calibration and gate writeback."""
 
 from collections.abc import Sequence
 from pathlib import Path
@@ -11,14 +11,13 @@ from zcu_tools.gui.app.measure.adapter import (
     Analysis,
     AnalyzeRequest,
     Guide,
-    ParameterWriteback,
     WritebackItem,
     WritebackRequest,
 )
 from zcu_tools.gui.session.parameters import DocumentSetCapture
 from zcu_tools.plotting.plots import Plots
 
-from zcu_lab.v2.support.measure.writeback_helpers import module_writeback
+from zcu_lab.v2.support.measure.cz_gate import cz_gate_writeback_items
 
 from .core import (
     CZAmplitudeAnalysis,
@@ -52,40 +51,27 @@ def amplitude_writeback(
     fit: CZReturnSummary,
     parameters: DocumentSetCapture | None,
 ) -> Sequence[WritebackItem]:
-    """Propose two ordinary coupler pulses and two separate resolved slot keys.
+    """Propose the source CZ gate and its slot using the first fitted return.
 
-    Only source pulse gains change, multiplied by the same valid fitted scale.
-    Preserve generator, waveform, frequency, timing, phases and signed ratio.
-    Missing Run/Load capture raises ValueError. With a capture, missing cfg
-    or an invalid fit returns no items. Read no current library calibration, perform
-    no hardware or persistent writes, and leave source cfg untouched.
+    Multiply each Run pulse's signed gain by the same fitted scale. Keep the
+    other gate fields, including local Z corrections. Missing Run/Load capture
+    raises ValueError. Missing cfg or an unavailable fit returns no rows.
+    The proposal leaves the source cfg and the library unchanged.
     """
     if parameters is None:
         raise ValueError("CZ amplitude writeback requires captured parameters")
     if cfg is None or fit.scale is None:
         return []
-    coupler = parameters.resolve_path("$coupler")
-    items: list[WritebackItem] = []
-    for role, pulse in (("qubit1", cfg.drive.qubit1), ("qubit2", cfg.drive.qubit2)):
-        # Pulse library keys: $coupler.pulses.cz_qubit1 and $coupler.pulses.cz_qubit2.
-        target = f"{coupler}.pulses.cz_{role}"
-        items.append(
-            module_writeback(
-                pulse,
-                target=target,
-                description=f"CZ {role.capitalize()} first-cycle amplitude",
-                field_updates=(("gain", float(pulse.gain) * fit.scale),),
-            )
-        )
-        items.append(
-            ParameterWriteback(
-                # CZ slots: $coupler.module.cz_qubit1 and $coupler.module.cz_qubit2.
-                target_name=f"{coupler}.module.cz_{role}",
-                description=f"CZ {role.capitalize()} pulse slot",
-                proposed_value=parameters.library_key(target),
-            )
-        )
-    return items
+    gate = cfg.gate
+    return cz_gate_writeback_items(
+        gate,
+        parameters,
+        description="CZ gate with first-return signed gains",
+        field_updates=(
+            ("pulse_qubit1.gain", float(gate.pulse_qubit1.gain) * fit.scale),
+            ("pulse_qubit2.gain", float(gate.pulse_qubit2.gain) * fit.scale),
+        ),
+    )
 
 
 def run(

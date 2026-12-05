@@ -7,7 +7,7 @@
 ## Run 前
 
 - 綁定 `$qubit1`、`$qubit2`、`$mux` 和 `$coupler`。讀出 tone 位置跟隨 `$mux.qubits`，不是 ADC 編號。兩顆的 tones 都要有已校準的 GE circles 和 GE Post 半徑。
-- 核對兩顆的 Xπ/2 與 coupler 的兩個 **Dual-line drive** slots。各 Xπ/2 和對應 CZ drive 用同一 generator。先固定 CZ 振幅、頻率和相對相位，再量 local Z。
+- 核對兩顆的 Xπ/2 以及來自 `$coupler.module.cz` 的 **Gate**。表單開啟時核對 gate 內的兩個元件名與位置綁定。各 Xπ/2 和對應 CZ pulse 用同一 generator。先固定 CZ 振幅、頻率和相對相位，再量 local Z。Gate 內的 correction 可留空，此實驗不套用它。
 - **CZ gates per shot** 填至少三個連續遞增非負整數。預設為 0 到 4；n=0 不發 CZ，可用作基線。
 - **Reset** 留空時仍做 herald。要在 herald 前重置時選 pulse reset，不用篩選 shots 的 herald reset。Mux readout 的 post-delay 也用在 herald 後。
 

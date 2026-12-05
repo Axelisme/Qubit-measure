@@ -1,5 +1,5 @@
 format: zcu.module-library
-format_version: '2.0'
+format_version: '2.1'
 components:
   Q1:
     pulses:
@@ -72,19 +72,25 @@ components:
         post_delay: 2.0
         trig_offset: 1.1677958648385653
   coupler:
-    pulses:
-      cz_qubit1:
-        type: pulse
-        waveform: {style: const, length: 0.8}
-        ch: 2
-        nqz: 2
-        freq: 5799.976979080261
-        gain: 0.024144059109456696
-      cz_qubit2:
-        type: pulse
-        waveform: {style: const, length: 0.8}
-        ch: 3
-        nqz: 2
-        freq: 5799.976979080261
-        phase: -0.21495102875174946
-        gain: 0.024144059109456696
+    gates:
+      cz:
+        type: gate/cz
+        qubit1: Q1
+        qubit2: Q2
+        correction_qubit1_deg: null
+        correction_qubit2_deg: null
+        pulse_qubit1:
+          type: pulse
+          waveform: {style: const, length: 0.8}
+          ch: 2
+          nqz: 2
+          freq: 5799.976979080261
+          gain: 0.024144059109456696
+        pulse_qubit2:
+          type: pulse
+          waveform: {style: const, length: 0.8}
+          ch: 3
+          nqz: 2
+          freq: 5799.976979080261
+          phase: -0.21495102875174946
+          gain: 0.024144059109456696
