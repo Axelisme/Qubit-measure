@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | `target` | `{qubit1, qubit2, coupler, mux}`。前兩項填不同的元件名，`coupler` 填保存這一對 CZ 校準的元件名，`mux` 填包含兩顆 qubit 的 mux group 名稱。 | 沿用目前 point 的 aliases。個別欄位省略或填 null 也沿用相應 alias。 |
 | `reuse_tab_id` | 同 adapter 的閒置 tab ID。重用時先 Reset，不保留上次編輯。 | 開新 tab 並 Reset。 |
-| `overrides` | 有順序的操作列表。每項填邏輯 `path` 和一個 `value`、`select` 或 `command`。 | 不做額外編輯。不接受 null。 |
+| `overrides` | 有順序的操作列表。每項填邏輯 `path` 陣列和一個 `value`、`select` 或 `command`。 | 不做額外編輯。不接受 null。 |
 | `reps`、`rounds` | 直接設定 Form 的 Reps 和 Rounds。 | 保留 Reset 值。 |
 
 `target` 只改這次 Open／Reset 的 capture，不改 point aliases。Recipe 不交換兩個位置，也不從 qubit 猜 mux group。
@@ -16,7 +16,7 @@
 本頁的 recipes 都需要 `$coupler`。實驗入口 `joint_readout`、`idle_zz` 與[兩個 conditional spectroscopy 入口](../v2/README.md#two-qubit-實驗清單)不需要。
 使用舊 point 時，依[重綁步驟](../v2/two_qubit/guide.md#重綁舊-point)核對 aliases，把舊 CZ 校準合成一個 gate，並重綁 `$coupler.module.cz`，再開新 tab 或在 Run 頁按 Defaults。Notebook 內建的 `qubit1`、`qubit2` 與 GUI aliases 分開，不會自動互綁。
 
-Reset 後先套具名欄位，再依序套用 `overrides`。要在本次 Run 試調 CZ，先對 `gate` 下 `command: to_inline`，再覆寫子欄位，例如 `gate.pulse_qubit1.gain`。兩支 pulse 都是 gate 內的 inline pulse，不必分別轉換。
+Reset 後先套具名欄位，再依序套用 `overrides`。要在本次 Run 試調 CZ，先對 `["gate"]` 下 `command: to_inline`，再覆寫子欄位，例如 `["gate", "pulse_qubit1", "gain"]`。兩支 pulse 都是 gate 內的 inline pulse，不必分別轉換。
 欄位仍有錯誤時，`check_ready` 回報要修正的路徑，recipe 不啟動 Run。
 
 ## 選用 mux herald
@@ -28,7 +28,7 @@ Herald 與終端讀取用同一份完整 mux readout。模組的 `keep` 使用�
 假設已存成 `CouplerA.reset.cz_herald`，用下列 override 選取實際 library key：
 
 ```json
-{"overrides": [{"path": "reset", "select": "CouplerA.reset.cz_herald"}]}
+{"overrides": [{"path": ["reset"], "select": "CouplerA.reset.cz_herald"}]}
 ```
 
 `select: null` 清空可設為 null 的 Reset。選取 herald reset 不會切換 adapter。
@@ -158,11 +158,11 @@ Form 從 `$coupler.module.cz` 取得 gate，按 `qubit1`、`qubit2` 的順序核
 ```json
 {
   "overrides": [
-    {"path": "gate", "command": "to_inline"},
-    {"path": "gate.pulse_qubit1.waveform", "select": "Inline: const"},
-    {"path": "gate.pulse_qubit1.waveform.length", "value": 2.0},
-    {"path": "gate.pulse_qubit2.waveform", "select": "Inline: const"},
-    {"path": "gate.pulse_qubit2.waveform.length", "value": 2.0}
+    {"path": ["gate"], "command": "to_inline"},
+    {"path": ["gate", "pulse_qubit1", "waveform"], "select": "Inline: const"},
+    {"path": ["gate", "pulse_qubit1", "waveform", "length"], "value": 2.0},
+    {"path": ["gate", "pulse_qubit2", "waveform"], "select": "Inline: const"},
+    {"path": ["gate", "pulse_qubit2", "waveform", "length"], "value": 2.0}
   ]
 }
 ```

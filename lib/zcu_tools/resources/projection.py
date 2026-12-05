@@ -1,6 +1,6 @@
 """Memory-only navigation for owner-controlled document projections."""
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from copy import deepcopy
 from typing import TypeGuard, get_args, get_origin
 
@@ -17,19 +17,21 @@ from zcu_tools.format_version import YamlValue
 from zcu_tools.resources.parameter_fields import (
     mapping_shape,
     model_field_schema,
-    sequence_index,
     sequence_shape,
 )
 
+type ProjectionPath = tuple[object, ...]
+"""Unchecked path segments, validated in traversal order: string keys or int indices."""
+
 
 class ProjectionPathError(AttributeError):
-    """A dotted projection cannot read segment from its requested path.
+    """A projection cannot read a segment from its requested path.
 
     segment is the first missing key, invalid list index or child of a scalar.
     Owners may translate this error to their public path-error representation.
     """
 
-    def __init__(self, segment: str) -> None:
+    def __init__(self, segment: object) -> None:
         self.segment = segment
         super().__init__(f"segment {segment!r} is not readable")
 
@@ -123,10 +125,11 @@ def _field_input(
 
 
 def typed_projection(
-    value: object, annotation: object, segments: tuple[str, ...]
+    value: object, annotation: object, segments: ProjectionPath
 ) -> object:
     """Project one schema-owned subtree without validating unselected siblings.
 
+    Segments use literal string keys and nonnegative integer sequence indexes.
     annotation describes the current model/container. Selected complete models
     retain their validators; selected fields retain field rules. Discriminated
     unions inspect only their tag before choosing the model. Invalid keys/indices
@@ -138,7 +141,11 @@ def typed_projection(
     segment, *suffix = segments
     model = _projection_model(annotation, value)
     if model is not None:
-        if segment not in model.model_fields or model.model_fields[segment].exclude:
+        if (
+            not isinstance(segment, str)
+            or segment not in model.model_fields
+            or model.model_fields[segment].exclude
+        ):
             raise ProjectionPathError(segment)
         child, schema, validated = _field_input(value, model, segment)
         if suffix:
@@ -206,37 +213,47 @@ def typed_summary(
     return TypeAdapter(annotation).validate_python(value)
 
 
-def projection_child(value: object, segment: str) -> object:
-    """Read one mapping/model key or canonical nonnegative sequence index.
+def projection_index(value: Sequence[object], segment: object) -> int:
+    """Return an in-bounds nonnegative integer index for a sequence.
+
+    Only the sequence length is used. Booleans, strings and out-of-range
+    indexes raise ProjectionPathError with the original segment.
+    """
+    if type(segment) is int and 0 <= segment < len(value):
+        return segment
+    raise ProjectionPathError(segment)
+
+
+def projection_child(value: object, segment: object) -> object:
+    """Read one literal string key or nonnegative integer sequence index.
 
     No schema validation, serialization or I/O occurs. The returned child remains
     owner-managed. Missing keys and invalid indices raise ProjectionPathError.
     """
     if isinstance(value, np.ndarray):
         value = value.tolist()
-    if isinstance(value, BaseModel):
-        if (
-            segment in type(value).model_fields
-            and not type(value).model_fields[segment].exclude
-        ):
-            return getattr(value, segment)
-        if segment in (value.model_extra or {}):
-            return (value.model_extra or {})[segment]
-    elif segment and isinstance(value, Mapping) and segment in value:
-        return value[segment]
-    elif isinstance(value, (list, tuple)):
-        try:
-            return value[sequence_index(value, segment)]
-        except ValueError as exc:
-            raise ProjectionPathError(segment) from exc
+    if isinstance(value, (list, tuple)):
+        return value[projection_index(value, segment)]
+    if isinstance(segment, str) and segment:
+        if isinstance(value, BaseModel):
+            if (
+                segment in type(value).model_fields
+                and not type(value).model_fields[segment].exclude
+            ):
+                return getattr(value, segment)
+            if segment in (value.model_extra or {}):
+                return (value.model_extra or {})[segment]
+        elif isinstance(value, Mapping) and segment in value:
+            return value[segment]
     raise ProjectionPathError(segment)
 
 
-def projection_value(value: object, segments: tuple[str, ...]) -> object:
+def projection_value(value: object, segments: ProjectionPath) -> object:
     """Detach a subtree after reading only its ancestors, with no validation.
 
     Owners validate the selected subtree according to their projection contract.
-    Empty segments select the whole value. Invalid paths raise ProjectionPathError
+    Use string keys and integer sequence indexes. Empty segments select the whole
+    value. Invalid paths raise ProjectionPathError
     for the first bad segment. Models retain all subclass fields in the result.
     """
     for segment in segments:

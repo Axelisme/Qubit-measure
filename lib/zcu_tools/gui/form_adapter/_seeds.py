@@ -24,6 +24,19 @@ from zcu_tools.resources.entry.roles import RoleResolutionError
 from ._types import branch_tag, members, type_tag
 
 
+class IncompatibleSlotFamilyError(ValueError):
+    """A captured Slot selects a Spec outside the Form field's allowed families.
+
+    slot_path is the Slot's source path after placeholder binding.
+    """
+
+    slot_path: str
+
+    def __init__(self, slot_path: str) -> None:
+        self.slot_path = slot_path
+        super().__init__(f"Slot {slot_path!r} has incompatible module family")
+
+
 def slot_key(slot: Slot, env: FormEnv, *, waveform: bool = False) -> str | None:
     path = expand_path(slot.path)
     if env.library is None:
@@ -475,7 +488,7 @@ def nested_slot(
     if key is not None and env.library is not None:
         spec = env.library.module_spec(key)
         if type_tag(type(spec)) not in {type_tag(model) for model in expected}:
-            raise ValueError(f"Slot {slot.path!r} has incompatible module family")
+            raise IncompatibleSlotFamilyError(slot.path)
         if not slot.copy:
             return key
         selected = next(

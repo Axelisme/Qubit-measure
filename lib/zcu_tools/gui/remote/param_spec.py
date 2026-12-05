@@ -167,7 +167,8 @@ class ParamSpec:
     Absent optional keys use default unless omit_when_missing is True.
     description documents the input. mcp_hidden omits it only from MCP schemas.
     enum restricts STRING membership. array_item_type declares ARRAY schema
-    items (string by default, or number), without changing handler validation.
+    items (string by default, number, or path_segment for names and indexes),
+    without changing handler validation.
     minimum/maximum declare inclusive numeric schema limits; None omits a limit.
     Domain handlers own range validation, including dependent ranges.
     omit_when_missing omits absent keys from handler params when True; explicit
@@ -188,7 +189,7 @@ class ParamSpec:
     enum: tuple[str, ...] | None = None
     # ARRAY schema element kind, not element validation. Other kinds keep string.
     # Domain handlers still own element type, shape, finite values and reasons.
-    array_item_type: Literal["string", "number"] = "string"
+    array_item_type: Literal["string", "number", "path_segment"] = "string"
     minimum: float | None = None
     maximum: float | None = None
     omit_when_missing: bool = False
@@ -197,8 +198,8 @@ class ParamSpec:
     def __post_init__(self) -> None:
         if self.omit_when_missing and (self.required or self.default is not None):
             raise ValueError("omit_when_missing requires optional with default=None")
-        if self.array_item_type not in ("string", "number"):
-            raise ValueError("array_item_type must be string or number")
+        if self.array_item_type not in ("string", "number", "path_segment"):
+            raise ValueError("array_item_type must be string, number, or path_segment")
         if self.json_type is not JsonType.ARRAY and self.array_item_type != "string":
             raise ValueError("array_item_type requires an ARRAY parameter")
         if self.enum is None:
@@ -432,7 +433,11 @@ def schema_property(spec: ParamSpec) -> SchemaProperty:
         # Concrete array/item kinds prevent MCP clients from stringifying values.
         # Element validation remains with the handler, not this schema projection.
         prop["type"] = "array"
-        prop["items"] = {"type": spec.array_item_type}
+        if spec.array_item_type == "path_segment":
+            prop["minItems"] = 1
+            prop["items"] = {"type": ["string", "integer"], "minimum": 0}
+        else:
+            prop["items"] = {"type": spec.array_item_type}
     elif spec.json_type is JsonType.NUMBER_PAIRS:
         prop.update(
             type="array",

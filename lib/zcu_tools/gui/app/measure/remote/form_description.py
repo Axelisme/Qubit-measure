@@ -1,6 +1,5 @@
 """Public measure wire types for one current, single-layer Form observation."""
 
-from collections.abc import Mapping
 from typing import Literal, NotRequired, TypedDict
 
 from pydantic import JsonValue
@@ -9,8 +8,8 @@ from zcu_tools.core.element import ElementIdentity
 from zcu_tools.gui.form import (
     FormDescription,
     FormFieldDescription,
-    FormValue,
     FormWritePath,
+    preview_tree,
 )
 from zcu_tools.gui.form_adapter import LogicalFieldObservation
 
@@ -271,7 +270,7 @@ def describe_form(
             present, raw = False, None
             break
         raw = child
-    value = _preview_subtree(
+    value = preview_tree(
         {
             leaf[len(path) :]: value
             for leaf, value in preview.values.items()
@@ -290,37 +289,6 @@ def describe_form(
             )
             if not error_path or error_path[: len(path)] == path
         ],
-    }
-
-
-def _preview_subtree(values: Mapping[FormWritePath, FormValue]) -> JsonValue:
-    """Reassemble relative preview leaves without converting indexes to keys.
-
-    Unavailable leaves are absent. Missing list positions remain null, so a
-    later element keeps its original index. Conflicting object/list paths are
-    an owner programming error, not a user draft error.
-    """
-    if () in values:
-        return context_wire_value(values[()])
-    grouped: dict[str | int, dict[FormWritePath, FormValue]] = {}
-    for path, value in values.items():
-        grouped.setdefault(path[0], {})[path[1:]] = value
-    if not grouped:
-        return None
-    if all(isinstance(name, int) for name in grouped):
-        positions = {
-            name: value for name, value in grouped.items() if isinstance(name, int)
-        }
-        return [
-            _preview_subtree(positions.get(index, {}))
-            for index in range(max(positions) + 1)
-        ]
-    if any(not isinstance(name, str) for name in grouped):
-        raise RuntimeError("Conflicting Form preview object/list paths")
-    return {
-        name: _preview_subtree(children)
-        for name, children in grouped.items()
-        if isinstance(name, str)
     }
 
 

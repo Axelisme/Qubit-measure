@@ -82,15 +82,17 @@ status: accepted
 
 **規則。** `open_library_entry` 從持久 ModuleSpec／WaveformSpec 建立表單，以開啟時的 env 求值，寫入 Spec 的是數字，不是 expression。Inspect 三頁採隱式提交，不提供 revert 或 undo。Modules 只在 Enter、一般離開欄位、改下拉或勾選時，把 Name 與有效 Spec 一次 replace 交 `apply_library_change`，打字停頓不提交。
 
-Library 條目編輯器持有 module 的完整 Spec，包括生成表單沒有畫出的 metadata。GUI 與 agent 是改同一份 Spec 的兩個入口：Inspect 用生成表單與 Metadata 區塊，agent 用 `context.ml_edit`。一個欄位在 GUI 怎麼呈現，不決定 agent 能不能改它。例如 metadata 不在生成表單中，agent 仍以 `["metadata"]` 替換整份 mapping，或以 `["metadata", "<key>"]` 設定一個 key。
+Library 條目編輯器持有 module 的完整 Spec，包括生成表單沒有畫出的 metadata。GUI 與 agent 是改同一份 Spec 的兩個入口：Inspect 用生成表單與 Metadata 區塊，agent 直接編輯 `library.yaml`，再依 [[0081]] 呼叫 `context.reload`。一個欄位在 GUI 怎麼呈現，不決定 agent 能不能改它。例如 metadata 不在生成表單中，agent 仍可在 `library.yaml` 改寫該條目的整份 `metadata` mapping，或只改其中一個 key。
 
 **例子。** New 從 Registry 注入的 TemplateDef 目錄建立條目。換範本就換 State 與 Editor，欄位、折疊與捲動回初始狀態，只保留 Name。已綁 Slot 保留 child key。生成器負責 defaults 與驗證，caller 不另造 normalization 或 shape catalog。
 
-**邊界。** Invalid 或有 local parse errors 時標紅、不提交。Owner 拒絕時留錯誤與可編輯輸入，不改檔；revision 衝突用 [[0081]] 的 Keep／Reload。切換條目、point 或關閉時丟棄未提交輸入，不問 Save／Discard／Cancel，不顯示 Apply、Revert 或 Saved／Unsaved。`context.ml_edit` 用 Form 路徑陣列和值套用同一 entry 的整批 edits，錯誤帶欄位路徑，不留成功前綴；只把有效 Spec 交 Library write owner。`ml_list_roles`／`ml_create_from_role` 保留名稱與範本入口。Module writeback 共用 entry form 與觀察方式，不共用 Inspect 的隱式提交；draft-local editing 與 selected Apply 依 [[0008]]，不保證跨項原子性。
+**邊界。** Invalid 或有 local parse errors 時標紅、不提交。Owner 拒絕時留錯誤與可編輯輸入，不改檔；revision 衝突用 [[0081]] 的 Keep／Reload。切換條目、point 或關閉時丟棄未提交輸入，不問 Save／Discard／Cancel，不顯示 Apply、Revert 或 Saved／Unsaved。`context.ml_list_roles` 列出範本，`context.ml_render_role` 回可存檔的內容及待補欄位，不寫 Library。Agent 改 `library.yaml` 後依 [[0081]] 呼叫 `context.reload`。Module writeback 共用 entry form 與觀察方式，不共用 Inspect 的隱式提交；draft-local editing 與 selected Apply 依 [[0008]]，不保證跨項原子性。
 
 **依據。** 2026-10-25，使用者說：「但我比较想是我改完就自动 apply，有隐式 apply。然后 revert 的话，感觉三个 panel 都可以有，只是 UI UX 怎么设计我还不确定。」「因为目前是 write through，所以我觉得好算了，就不做 reverse undo 功能了。」原始討論未入庫，裁決記於 Git `ac82fca14`；面板細節見 [session README](../../lib/zcu_tools/gui/session/README.md#結構)，範本 RPC 見 [MCP Measure README](../../lib/zcu_tools/mcp/measure/README.md#library-template-rpc)。
 
 2026-12-05，使用者說明兩個入口：「我的设计想法是，有一个编辑器，下面有着全部的资讯，就这个模块全部的资讯，然后有一个 GUI 表单的显示端，然后这个显示端可以用一些自己内建的客制化的 UI/UX 来让用户去修改这个模块的内容。Agent 呢，则是透过 ML-edit 去修改这个模块的内容。也就是说，这两个东西是面对不同对象提供的交互界面接口。你说 metadata 不是表单栏位，所以 agent 不能改。它事实上是说，因为用户看不到，所以 agent 那边不能改，所以是不合理的。因为他们应该是各自用各自的入口去改背后的资料」。使用者同日判定一般欄位的 `ml_edit` 路徑仍跟著 GUI Form 的 wrapper 結構是瑕疵，另行討論。見 [module metadata 討論紀錄](../discussions/2026-12-05-module-metadata.md)。
+
+同日稍後，使用者問：「能不能精簡啊，就像我把library的修改改成讓agent直接去改檔案，或是像pi agent框架那樣只有四個工具，但覆蓋所有用途」，並以「10A 11A  9A 12A」裁定 agent 改 parameters、library、aliases 一律直接編輯檔案再 reload，移除 `context.ml_edit`。兩個入口的分工不變，agent 的入口從 `ml_edit` 換成 `library.yaml`，wrapper 路徑的瑕疵隨之消失。規則見 [ADR-0075〈Agent 編輯規則〉](0075-agent-interface-layers.md#agent-編輯規則)，選項比較見 [Agent 編輯規則討論](../discussions/2026-12-05-agent-edit-contract.md)。
 
 ## 共用 Inspect 與來源
 
@@ -100,7 +102,7 @@ Library 條目編輯器持有 module 的完整 Spec，包括生成表單沒有�
 
 **邊界。**
 - Aliases 由 Inspect 第三頁編輯，不另設 AliasDialog 或 aliases wire 名稱。每次完成儲存格編輯或 Remove，把有效有序的整表交 `apply_alias_rows`，寫 Inspect 所選 Global 或目前 point。Add 的名稱有效前只留在畫面，空 Value 是合法的未綁值。無效列標紅不寫入。未開 entry 回 `no_context`；成功先原子保存 `aliases.yaml`，才安裝記憶體與發布。失敗保留舊表、檔案、版本及畫面輸入。Revision 衝突依 [[0081]]。切換 point 或 entry 丟棄未交輸入並載入當前表，關閉不詢問，也不提供 Apply、Revert 或 undo。
-- Run 或 agent 接管時，Inspect 禁止編輯，但仍能選取文字、展開及捲動。MCP 直接呼叫 owning context，不開 dialog、不切頁也不改焦點。`context.aliases_set` 回已安裝的 authored rows，不做解析；解析另讀 snapshot。`context.set_parameter` 一次 capture 固定 target 與 before，保留 metadata，不寫 ledger。這些 mutation 仍走 owner 與 holder admission，Run 中可寫，但不改既有 Form 或 Run 的 capture。`dialog.screenshot` 只擷取已開 dialog 的當前頁。
+- Run 或 agent 接管時，Inspect 禁止編輯，但仍能選取文字、展開及捲動。Agent 直接編輯 parameters 或 aliases 檔，再依 [[0081]] 呼叫 `context.reload`。重載不切頁、不改焦點或既有 Form 與 Run 的 capture；解析後的 aliases 另讀 snapshot。`dialog.screenshot` 只擷取已開 dialog 的當前頁。
 
 **依據。** 2026-10-23，使用者對 alias 表加 participants 列答「甲」。原始討論未入庫，裁決記於 Git `09113733b`。Alias 解析及持久化見 [session README](../../lib/zcu_tools/gui/session/README.md#contextsession-environment-與-run-snapshot) 和 [[0067]]。
 
