@@ -53,7 +53,7 @@ def test_md_rpc_shares_gui_values_and_rejects_reserved_keys(
                 "rpc_call",
                 {
                     "method": "context.snapshot",
-                    "params": {"path": "point.general.ext.matrix"},
+                    "params": {"path": ["point", "general", "ext", "matrix"]},
                 },
             )["value"]
             == matrix
@@ -71,21 +71,21 @@ def test_md_rpc_shares_gui_values_and_rejects_reserved_keys(
                 "rpc_call",
                 {
                     "method": "context.snapshot",
-                    "params": {"path": "point.general.ext.matrix"},
+                    "params": {"path": ["point", "general", "ext", "matrix"]},
                 },
             )["value"]
             == matrix
         )
         assert (
-            call(sock, "context.snapshot", {"path": "point.general.ext.freq"})[
-                "result"
-            ]["value"]
+            call(
+                sock, "context.snapshot", {"path": ["point", "general", "ext", "freq"]}
+            )["result"]["value"]
             == 5.0
         )
         assert (
-            call(sock, "context.snapshot", {"path": "point.general.ext.bias"})[
-                "result"
-            ]["value"]
+            call(
+                sock, "context.snapshot", {"path": ["point", "general", "ext", "bias"]}
+            )["result"]["value"]
             == 0.25
         )
         with pytest.raises(GuiRpcError, match="missing") as missing:
@@ -93,7 +93,7 @@ def test_md_rpc_shares_gui_values_and_rejects_reserved_keys(
                 "rpc_call",
                 {
                     "method": "context.snapshot",
-                    "params": {"path": "point.general.ext.missing"},
+                    "params": {"path": ["point", "general", "ext", "missing"]},
                 },
             )
         assert missing.value.code == "invalid_params"

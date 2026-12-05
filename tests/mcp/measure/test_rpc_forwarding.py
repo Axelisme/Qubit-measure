@@ -16,8 +16,8 @@ from ._support import make_client
         {},
         {"summaries": True},
         {"summaries": False},
-        {"path": "aliases.0.resolved", "summaries": True},
-        {"path": ""},
+        {"path": ["aliases", 0, "resolved"], "summaries": True},
+        {"path": []},
     ],
 )
 def test_context_browse_forwarding_preserves_one_request_and_reply(
@@ -27,7 +27,7 @@ def test_context_browse_forwarding_preserves_one_request_and_reply(
     expected = {
         "target": {"entry_name": "entry", "point": "working"},
         "aliases": [{"alias": "drive", "value": "Q1", "resolved": "Q1"}],
-        "path": "aliases.0.resolved",
+        "path": ["aliases", 0, "resolved"],
         "value": "Q1",
     }
     client = make_client(tmp_path, lambda method, params: expected)

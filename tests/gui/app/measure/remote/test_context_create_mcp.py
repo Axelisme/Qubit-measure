@@ -15,7 +15,7 @@ from ._helpers import Fixture, call, mcp_client, open_client
 def selection(invoke):
     """Read selection metadata without claiming a full-context observation."""
     target = invoke(
-        "rpc_call", {"method": "context.snapshot", "params": {"path": "target"}}
+        "rpc_call", {"method": "context.snapshot", "params": {"path": ["target"]}}
     )["value"]
     return {
         "active": target["point"],
@@ -54,9 +54,9 @@ def test_context_create_named_clone_and_invalid_source_do_not_change_active(
             },
         ) == {"entry_name": entry["name"], "point": "copy"}
         assert (
-            call(sock, "context.snapshot", {"path": "point.general.ext.freq"})[
-                "result"
-            ]["value"]
+            call(
+                sock, "context.snapshot", {"path": ["point", "general", "ext", "freq"]}
+            )["result"]["value"]
             == 5.0
         )
         assert selection(invoke) == {"active": "copy", "labels": ["base", "copy"]}

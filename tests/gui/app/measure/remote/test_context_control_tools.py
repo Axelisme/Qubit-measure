@@ -51,7 +51,7 @@ def test_alias_lists_roundtrip_remote_set_and_projection(
     rows = [{"alias": "participants", "value": ["Q3", "Q1"]}]
     reply = application.rpc("context.aliases_set", {"rows": rows})
     assert reply["ok"] is True, reply
-    assert application.result("context.snapshot", {"path": "aliases"})["value"] == [
+    assert application.result("context.snapshot", {"path": ["aliases"]})["value"] == [
         {"alias": "participants", "value": ["Q3", "Q1"], "resolved": ["Q3", "Q1"]}
     ]
 

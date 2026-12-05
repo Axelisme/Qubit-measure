@@ -96,8 +96,9 @@ Report 是作者選擇的具名 model，不需要 SummaryParameter、SummaryEsti
 省略保留 Form 值，明填 null 原樣交 owner。KEEP 不是 JSON 值，schema 不列 Keep 或 KEEP default。
 主體先明寫選 module 與逐欄 set，再用 `tab.apply_overrides` 依序套 overrides，最後 check_ready。
 `RecipeInputs` 不宣告欄位。`target`、`reuse_tab_id` 與 `overrides` 都由 recipe 按需宣告。
-例如 `tab.set("freq.n", inputs.points)`，寫入與 FieldEdit 用 dotted string。
-每筆 override 是 `{path, value}`、`{path, select}`、`{path, command}` 三選一，`select: null` 清空可清空的 selector。
+作者呼叫 `tab.set("freq.n", inputs.points)` 時仍用 dotted string。
+Recipe 輸入的 `FieldEdit.path` 用陣列，例如 `{"path": ["freq", "n"], "value": 51}`。
+每筆 override 只能填一種操作：`value`、`select` 或 `command`。`select: null` 清空 nullable selector。
 Overrides 省略是空 list，不接受 null，不去重。某筆失敗時報出它的索引與 path，前面已套用的保留，不 rollback。
 `tab.read("qub_pulse")` 用 dotted string，回 FormField。
 明填 scalar 前直接 command to_inline，再 set。已 inline 時 command 不改值。

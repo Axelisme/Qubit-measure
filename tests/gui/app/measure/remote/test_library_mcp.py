@@ -132,7 +132,7 @@ def test_ml_get_index_and_named_cfg_are_read_only(library_client):
         "rpc_call",
         {
             "method": "context.snapshot",
-            "params": {"path": "library.components.Q1.waveforms.seed"},
+            "params": {"path": ["library", "components", "Q1", "waveforms", "seed"]},
         },
     )
     assert named["value"] == waveforms(fx)["Q1.waveforms.seed"]
@@ -141,7 +141,9 @@ def test_ml_get_index_and_named_cfg_are_read_only(library_client):
             "rpc_call",
             {
                 "method": "context.snapshot",
-                "params": {"path": "library.components.Q1.waveforms.missing"},
+                "params": {
+                    "path": ["library", "components", "Q1", "waveforms", "missing"]
+                },
             },
         )
     assert sorted(waveforms(fx)) == ["Q1.waveforms.seed"]
@@ -425,7 +427,7 @@ def test_ml_roles_and_create_use_gui_role_defaults(library_client):
         "rpc_call",
         {
             "method": "context.snapshot",
-            "params": {"path": "library.components.Q1.reset.reset"},
+            "params": {"path": ["library", "components", "Q1", "reset", "reset"]},
         },
     )
     assert stored["value"] == modules(fx)["Q1.reset.reset"]

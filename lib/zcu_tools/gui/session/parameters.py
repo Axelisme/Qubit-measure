@@ -6,6 +6,7 @@ from collections.abc import Callable, Mapping
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from fnmatch import fnmatchcase
+from json import dumps
 from types import MappingProxyType
 from typing import TYPE_CHECKING
 
@@ -41,7 +42,11 @@ from zcu_tools.resources.entry import (
 from zcu_tools.resources.entry.aliases import AliasValue
 from zcu_tools.resources.entry.roles import resolve_names
 from zcu_tools.resources.entry.storage import StorageBinding
-from zcu_tools.resources.projection import ProjectionPathError, projection_value
+from zcu_tools.resources.projection import (
+    ProjectionPath,
+    ProjectionPathError,
+    projection_value,
+)
 
 if TYPE_CHECKING:
     from zcu_tools.gui.session.context_types import ContextSourceFault, DocumentSetRef
@@ -478,16 +483,18 @@ class DocumentSetCapture:
             return self._point.summary(describe)
         return describe(self._point.model_dump(mode="python", serialize_as_any=True))
 
-    def snapshot_value(self, path: str) -> object:
+    def snapshot_value(self, path: ProjectionPath) -> object:
         """Project a native snapshot path from this fixed capture without I/O.
 
-        Dotted paths begin with point, library, target or aliases. Resource owners
-        validate only the chosen subtree; full components keep model invariants.
-        List indices must be canonical nonnegative decimals. InvalidInputError
-        names the first unreadable segment. Schema/source failures propagate.
+        Pass segments starting with point, library, target or aliases. String
+        keys are literal; only nonnegative integers index sequences. Resource
+        owners validate only the chosen subtree. InvalidInputError names the
+        first unreadable segment. Schema/source failures propagate.
         This does not perform wire conversion or grant mutation authority.
         """
-        section, *suffix = path.split(".")
+        if not path:
+            raise InvalidInputError("Snapshot path must be a nonempty array")
+        section, *suffix = path
         segments = tuple(suffix)
         try:
             if section == "point":
@@ -513,7 +520,9 @@ class DocumentSetCapture:
                 return projection_value(rows, segments)
             raise ProjectionPathError(section)
         except ProjectionPathError as exc:
-            raise InvalidInputError(f"Invalid snapshot path {path!r}: {exc}") from exc
+            raise InvalidInputError(
+                f"Invalid snapshot path {dumps(path, ensure_ascii=False, default=repr)}: {exc}"
+            ) from exc
 
     def bind_aliases(
         self,

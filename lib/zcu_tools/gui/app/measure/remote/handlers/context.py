@@ -199,9 +199,9 @@ def h_context_snapshot(
     """Read one fixed native capture with complete resolved alias rows.
 
     Optional summaries=True describes array/list leaves using md_get rules.
-    Optional path selects a full subtree of target/point/library/aliases by
-    dotted mapping keys or canonical nonnegative list indices; it takes priority
-    over summaries. Invalid paths raise InvalidInputError naming the first bad
+    Optional path is a nonempty array starting with target, point, library or
+    aliases. Strings are literal keys; nonnegative integers index sequences.
+    Path takes priority over summaries. Invalid paths raise InvalidInputError naming the first bad
     segment. Path replies include target, aliases, path and value.
     No refresh, file I/O or asset materialization occurs. EMPTY/source faults
     retain owner errors when the requested projection uses that source. Full
@@ -211,13 +211,17 @@ def h_context_snapshot(
     PRECONDITION_FAILED/unserializable_context, never null or empty substitution.
     This read does not establish a per-connection mutation baseline.
     """
+    path = params.get("path")
+    if "path" in params and not isinstance(path, list):
+        raise RemoteError(ErrorCode.INVALID_PARAMS, "path must be an array")
     parameters = adapter.context_control.read_context(
         point=adapter.context_control.current_point_label()
     )
     try:
-        path = params.get("path")
         # Let the selected owner report an invalid path before reading reply siblings.
-        selected = parameters.snapshot_value(path) if isinstance(path, str) else None
+        selected = (
+            parameters.snapshot_value(tuple(path)) if isinstance(path, list) else None
+        )
         aliases: list[dict[str, object]] = []
         for row in parameters.resolved_aliases():
             projected: dict[str, object] = {
@@ -229,7 +233,7 @@ def h_context_snapshot(
                 projected["error"] = row.error
             aliases.append(projected)
         target = parameters.target
-        if isinstance(path, str):
+        if isinstance(path, list):
             return json.loads(
                 json.dumps(
                     context_wire_value(
@@ -270,9 +274,14 @@ def h_context_snapshot(
         )
         return wire
     except (TypeError, ValueError, RecursionError) as exc:
+        selection = (
+            f" at path {json.dumps(path, ensure_ascii=False)}"
+            if path is not None
+            else ""
+        )
         raise RemoteError(
             ErrorCode.PRECONDITION_FAILED,
-            f"cannot fully snapshot the active context: {exc}",
+            f"cannot fully snapshot the active context{selection}: {exc}",
             reason="unserializable_context",
         ) from exc
 

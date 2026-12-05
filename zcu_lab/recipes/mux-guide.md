@@ -18,7 +18,7 @@ participant and sweep contracts.
 | `model_type` | Resonator model: `hm`, `t` or `auto` | Keep analysis settings |
 | `fit_bg_amp_slope`, `fit_bg_phase_curvature` | Fit the background slope or phase curvature | Keep analysis settings |
 | `edelay` | Manual cable-delay seed in inverse MHz | Keep analysis settings |
-| `overrides` | Ordered dotted `path` with one of `value`, `select`, or `command` | No extra edits |
+| `overrides` | Ordered edits with a `path` array and one of `value`, `select`, or `command` | No extra edits |
 
 Indices address the complete captured readout list, not display labels or
 current global aliases. Empty, duplicate, negative and out-of-range indices
@@ -95,8 +95,8 @@ The numeric bounds are illustrative, not device limits or known calibration.
   "flux_half": {"Q3": 0.004},
   "flux_integer": {"Q3": -0.002},
   "overrides": [
-    {"path": "reps", "value": 10},
-    {"path": "rounds", "value": 1}
+    {"path": ["reps"], "value": 10},
+    {"path": ["rounds"], "value": 1}
   ]
 }
 ```
@@ -253,7 +253,7 @@ All seven recipes accept the following controls and Form edits:
 | `target` | MuxGroup component name, such as `MG3`, for this Reset's `$mux` binding | Use global aliases |
 | `reuse_tab_id` | An idle matching tab to Reset | Open a new tab |
 | `participants` | Nonempty, unique original tone indices in measurement order. Selects active drives and their corresponding mux readout tones. | Keep Reset defaults |
-| `overrides` | Ordered dotted `path` with one of `value`, `select`, or `command` | No extra edits |
+| `overrides` | Ordered edits with a `path` array and one of `value`, `select`, or `command` | No extra edits |
 
 Explicit null clears a Form input. Null `participants` does not retain the
 selection; it produces a missing selection. Null `target` or `reuse_tab_id`
@@ -301,9 +301,9 @@ reason. They prevent Run but do not roll back earlier edits. Readout identities
 must be valid for all tones; only participant drive/sweep settings are required.
 Inactive settings may stay blank.
 
-Paths are dotted strings. Decimal segments address the complete tone list.
+Use path arrays with string field names and integer indexes into the complete tone list.
 For Q1/Q2/Q3, `participants: [2, 0]` measures Q3 then Q1.
-Q3 edits still use `tones.2`, not row 0 or the name `Q3`.
+Q3 edits still start with `["tones", 2]`, not row 0 or the name `Q3`.
 For example, set a common point count and override Q3's amplitude range:
 
 ```json
@@ -312,8 +312,8 @@ For example, set a common point count and override Q3's amplitude range:
   "participants": [2, 0],
   "n": 51,
   "overrides": [
-    {"path": "tones.2.gain.start", "value": 0.0},
-    {"path": "tones.2.gain.stop", "value": 0.3}
+    {"path": ["tones", 2, "gain", "start"], "value": 0.0},
+    {"path": ["tones", 2, "gain", "stop"], "value": 0.3}
   ]
 }
 ```
@@ -329,9 +329,9 @@ copy it inline first. Each entry takes one operation. For example:
 
 ```json
 [
-  {"path": "tones.2.drive", "command": "to_inline"},
-  {"path": "tones.2.drive.waveform", "select": "Inline: cosine"},
-  {"path": "tones.2.drive.waveform.length", "value": 0.1}
+  {"path": ["tones", 2, "drive"], "command": "to_inline"},
+  {"path": ["tones", 2, "drive", "waveform"], "select": "Inline: cosine"},
+  {"path": ["tones", 2, "drive", "waveform", "length"], "value": 0.1}
 ]
 ```
 
@@ -391,8 +391,9 @@ together at each scan point; mux readout waits for the longest drive.
 Drive DAC frequencies advance in one shared hardware loop while mux readout
 tones and ADC frequencies stay fixed.
 
-Choose each `tones[i].drive`. Use dotted-path overrides to set MHz bounds at
-`tones[i].freq.start` and `stop`, or supply the full `sweeps` list.
+Choose each tone's `drive` field. To set MHz bounds with overrides, use paths
+such as `["tones", 2, "freq", "start"]` and `["tones", 2, "freq", "stop"]`,
+or supply the full `sweeps` list.
 Set shared `n` for all tones. The scans advance together by point number, not through every combination
 of frequencies. Set `model_type` to `lor` or `sinc` to select the fit model.
 The fitted curve is always shown.
@@ -462,7 +463,7 @@ and slot destinations in the [review step](#save-review-and-apply).
 and measures mux IQ to fit their energy relaxation.
 
 Select calibrated pi pulses at `tones[i].drive`. Set the shared µs range with
-`"delay.start"`, `"delay.stop"` and `"delay.n"` overrides.
+overrides at `["delay", "start"]`, `["delay", "stop"]` and `["delay", "n"]`.
 `sampling` defaults to `"linear"`; select `"decay"` for a nonuniform delay table.
 There is one requested-delay axis for all participants.
 
@@ -480,7 +481,7 @@ Review the decay, error and destination before [Apply](#save-review-and-apply).
 `mux_t2ramsey` opens `mux/t2ramsey`. It applies x90, a common free-evolution delay
 and a final x90, then fits decay or Ramsey fringes to estimate T2*.
 
-For each tone, set **π/2 pulse** with `tones[i].drive` and **Applied phase-ramp detune** (MHz) with `tones[i].detune`. In `overrides`, use `delay.start` and `delay.stop` for **Delay › Start/Stop** (µs) and `delay.n` for **Delay › Expts** (count).
+For each tone, set **π/2 pulse** with `tones[i].drive` and **Applied phase-ramp detune** (MHz) with `tones[i].detune`. In `overrides`, use `["delay", "start"]` and `["delay", "stop"]` for **Delay › Start/Stop** (µs) and `["delay", "n"]` for **Delay › Expts** (count).
 
 The report uses `t2` / `t2_err` for T2* and its standard error (µs), and `detune` / `detune_err` for Fitted fringe rate and its standard error (MHz). Analyze lists the source carrier and Applied detune separately from the fitted rate.
 
@@ -499,7 +500,7 @@ accepting a correction. Follow the [review procedure](#save-review-and-apply).
 the other half-delay and a final x90. It fits the resulting decay or fringes to
 estimate echo coherence.
 
-For each tone, set **π/2 pulse** with `tones[i].drive`, **Pi pulse** with `tones[i].pi_pulse`, and **Applied phase-ramp detune** (MHz) with `tones[i].detune`. Use the same generator for the two pulses. In `overrides`, use `delay.start` and `delay.stop` for **Delay › Start/Stop** (µs) and `delay.n` for **Delay › Expts** (count).
+For each tone, set **π/2 pulse** with `tones[i].drive`, **Pi pulse** with `tones[i].pi_pulse`, and **Applied phase-ramp detune** (MHz) with `tones[i].detune`. Use the same generator for the two pulses. In `overrides`, use `["delay", "start"]` and `["delay", "stop"]` for **Delay › Start/Stop** (µs) and `["delay", "n"]` for **Delay › Expts** (count).
 
 The report uses `t2` / `t2_err` for T2 echo and its standard error (µs), and `detune` / `detune_err` for Fitted fringe rate and its standard error (MHz). The rate fields are zero for decay-only fits. Analyze lists the actual Applied detune separately.
 

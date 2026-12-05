@@ -309,11 +309,11 @@ async def custom_spectrum(session: RecipeSession, inputs: Inputs) -> Report:
 Report 從 `analysis.result.freq` 取值，core 結果與原生 JSON 摘要的 key 仍是 `freq`。
 範例的 `description` 說明 report 欄位的意義，不設定 Analyze 的顯示名稱。
 
-`FieldEdit` 是 dotted path 加上 `value`、`select`、`command` 其中一個，不帶 source；`select: null` 清空可清空的 selector。Overrides 省略為空 list，不接受 null。
+`FieldEdit` 的 `path` 是陣列，例如 `["tones", 2, "drive"]`。另填 `value`、`select`、`command` 其中一個，不帶 source。`select: null` 清空 nullable selector。Overrides 省略為空 list，不接受 null。
 `tab.apply_overrides` 依序執行、不去重；某筆失敗時報出索引與 path，前面已套用的保留，不 rollback。每次操作允許尚未 ready 的合法草稿。
 `check_ready` 唯讀驗完整 Form／cfg，缺值回 needs_parameters 與所有 path／reason。
 結構、來源與 readonly 錯誤仍在 mutation 時立即拒絕。
-讀取與寫入都用 dotted string，數字段是完整清單的原始位置，不按 participants 重編。
+Python 作者 API `tab.read`、`tab.set`、`tab.select`、`tab.command` 仍用 dotted string。清單位置不按 participants 重編。
 若輸入代表完整 tone 範圍，先檢查與完整 tones 等長，回報缺少或多出的原始位置。
 Center／span 成對提供或成對省略，不從目前 endpoints 或校準補齊。
 明填 null 不做算術，原樣交 owner。全部 module scalar 省略時不轉 inline。

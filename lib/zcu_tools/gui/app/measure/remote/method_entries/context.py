@@ -187,14 +187,20 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
             "Complex numbers use {__complex__: [real, imag]}. May return large or sensitive data; "
             "summaries=true preserves dict trees and scalars and describes array/list leaves. "
             "path selects a complete subtree, takes priority over summaries, and returns "
-            "{target, aliases, path, value}. Dotted paths start with target/point/library/aliases; "
-            "list indices must be canonical nonnegative decimals. Invalid paths name the first bad segment. "
+            "{target, aliases, path, value}. Pass a path array starting with target, point, library or aliases. "
+            "Strings are literal keys; nonnegative integers index lists. Invalid paths name the first bad segment. "
             "Full reads validate every schema and wire value. Path reads validate only the "
             "selected subtree; summaries validate emitted fields and described sequence structure, "
             "not hidden elements. Unsupported or nonfinite values actually emitted fail the read.",
             (
                 ParamSpec("summaries", JsonType.BOOLEAN, required=False, default=False),
-                optional_string("path"),
+                ParamSpec(
+                    "path",
+                    JsonType.ARRAY,
+                    required=False,
+                    omit_when_missing=True,
+                    array_item_type="path_segment",
+                ),
             ),
             readonly=True,
         ),

@@ -159,7 +159,9 @@ Device setup 保留 pre_read、start、wait、post_read、requested、before/aft
 
 `rpc_call(method="context.snapshot", params={})` 讀取固定 capture 的完整 target、point、library 與 aliases。完整回覆驗證全部 schema 與 wire 值，不 materialize library assets。
 
-`params={"path":"point.components.Q1.rate"}` 只讀驗指定部分，回覆保留 target、aliases、path 與 value。Path 以 target、point、library 或 aliases 開頭，list index 使用 canonical 非負整數。選整個 component 或 subtree 時保留該層完整投影檢查。未選 sibling 的壞 schema 或 nonfinite 不擋回覆，無效 path 由 owner 指名第一個不可讀 segment。
+`params={"path":["point","components","Q1","freq"]}` 只讀驗指定部分。回覆含 target、aliases、value，以及可貼回請求的同一個 path 陣列。
+第一段只能是 `target`、`point`、`library` 或 `aliases`。字串段是原樣使用的欄位名或 key，例如 `"fit.r2"` 不拆成兩段。清單索引用非負整數，不能寫成數字字串。
+選整個 component 或 subtree 時仍驗證該層的完整內容。未選 sibling 的壞 schema 或 nonfinite 不擋回覆。無效路徑的錯誤指名第一個不可讀的段落。
 
 `params={"summaries":true}` 保留 scalar 與 mapping，將 list/array 改為項數或形狀。只驗產生摘要實際需要或輸出的欄位，不先驗隱藏的 list elements。Path 優先於 summaries。真正輸出的 nonfinite、壞 scalar 與必要結構錯誤仍拒絕，不以 null 或空結果掩蓋。
 
@@ -339,13 +341,14 @@ Save 收據各自保留當次逐檔結果。
 省略或 null 的角色沿用全域 alias。`reuse_tab_id: ReuseTabId` 指定同 adapter 的 idle tab；省略或 null 開新 tab。
 
 需要最終編輯的 recipe 可宣告 `overrides: Overrides`。省略時是空列表，不接受 null。
-每筆 `FieldEdit` 填 dotted logical `path` 和下列其中一項。零項或多項在輸入驗證時拒絕。
+每筆 `FieldEdit` 填非空的 logical `path` 陣列，例如 `["tones",2,"drive","waveform"]`。字串段寫欄位名，含點的名稱不拆開。整數段是完整清單的原始索引，從 0 起算。輸入驗證拒絕點字串路徑、空陣列、空白名稱、bool 與負索引。
+另填下列其中一項操作。零項或多項在輸入驗證時拒絕。
 
 - `value` 原樣交給 `tab.set`。可填原生 Form JSON，expression 用 `{"expr": "2 + 3"}`。Value 不選來源或轉換選項。
 - `select` 交給 `tab.select`。可填精確選項標籤或 captured library key，null 清空可為空的 selector。
 - `command` 交給 `tab.command`。填該欄位宣告的名稱，例如 `to_inline` 或 sweep 的轉換指令。
 
-`apply_overrides` 從頭依序送出每筆操作，不去重。Owner 拒絕時，錯誤指出從 0 起算的序號與路徑。
+`apply_overrides` 從頭依序送出每筆操作，不去重。Owner 拒絕時，錯誤指出從 0 起算的序號與路徑陣列，例如 `overrides[1] (["drive", "gain"])`。
 已完成的操作留在 tab，後續操作不執行。主體先設實驗值，套完 overrides 再檢查整份 Form：
 
 ```python

@@ -60,6 +60,7 @@ from zcu_tools.mcp.measure.recipe_details import (
     RecipeRunDetail,
 )
 from zcu_tools.mcp.measure.recipe_form import (
+    RecipeFieldPath,
     RecipeFormError,
     dotted_path,
     encode_form_value,
@@ -500,15 +501,18 @@ class RecipeRuntime:
         )
 
     def set_field[V: FormValue](
-        self, tab: str, path: str, value: FormValue | list[V]
+        self, tab: str, path: RecipeFieldPath, value: FormValue | list[V]
     ) -> None:
-        """Write one dotted logical field, retaining owner-admitted invalid drafts."""
-        logical = dotted_path(path)
+        """Write a typed logical path; propagate owner refusal without retry.
+
+        path uses field names and original list indexes. Legal invalid drafts
+        remain installed. value is the native Form input in its declared units.
+        """
         self._tools.send_gui_rpc(
             "tab.edit_recipe_fields",
             {
                 "tab_id": tab,
-                "edits": [{"path": list(logical), "value": encode_form_value(value)}],
+                "edits": [{"path": list(path), "value": encode_form_value(value)}],
             },
         )
 
@@ -538,18 +542,25 @@ class RecipeRuntime:
             )
             raise RecipeNeedsParameters(missing, parameter_errors=tuple(errors))
 
-    def select(self, tab: str, path: str, option: str | None) -> None:
-        """Select the owner's exact option label/key without rebuilding Form input."""
+    def select(self, tab: str, path: RecipeFieldPath, option: str | None) -> None:
+        """Select an exact label/key at a typed logical path on the given tab.
+
+        None clears a nullable selector. Invalid paths and options propagate
+        the owner's refusal without rebuilding or replacing the Form input.
+        """
         self._tools.send_gui_rpc(
             "tab.select_recipe_option",
-            {"tab_id": tab, "path": list(dotted_path(path)), "option": option},
+            {"tab_id": tab, "path": list(path), "option": option},
         )
 
-    def command(self, tab: str, path: str, name: str) -> None:
-        """Run one declared owner command at a dotted logical path."""
+    def command(self, tab: str, path: RecipeFieldPath, name: str) -> None:
+        """Run a named command at a typed logical path on the given tab.
+
+        Invalid paths and unavailable commands propagate the owner's refusal.
+        """
         self._tools.send_gui_rpc(
             "tab.run_recipe_command",
-            {"tab_id": tab, "path": list(dotted_path(path)), "name": name},
+            {"tab_id": tab, "path": list(path), "name": name},
         )
 
     async def run(self, tab: str, adapter: str) -> RunResult:
