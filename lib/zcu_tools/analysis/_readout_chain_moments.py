@@ -69,6 +69,15 @@ _MEAN_CODES = np.unique(
 )
 
 
+_MEAN_POSITIONS = tuple(
+    (
+        np.searchsorted(_MEAN_CODES, terms.left),
+        np.searchsorted(_MEAN_CODES, terms.right),
+    )
+    for terms in _TERMS
+)
+
+
 def _moment_indices(i: NDArray[np.intp], q: NDArray[np.intp]) -> NDArray[np.intp]:
     degree = i + q
     return degree * (degree + 1) // 2 + q
@@ -157,11 +166,14 @@ def means(readout: NumericArray, waiting: NumericArray) -> NumericArray:
     cycle = np.linalg.matrix_power(waiting @ blocks[0], _BLOCKS)
     entry = _stationary(cycle)[:, None, :] @ waiting
     between_entries = blocks[0] @ waiting
+    local_blocks = blocks[_MEAN_CODES]
+    terminal = local_blocks.sum(axis=-1) @ waiting.swapaxes(-1, -2)
     result = np.zeros((len(waiting), _N90), dtype=blocks.dtype)
-    for terms in _TERMS:
-        left = (entry[:, None] @ blocks[terms.left]).squeeze(-2)
-        right = blocks[terms.right].sum(axis=-1) @ waiting.swapaxes(-1, -2)
-        products = np.einsum("pmi,pmi->pm", left, right)
+    # Contract distinct local monomials once. Keep the block-by-block entry
+    # propagation and accumulation so the solver sees the same residuals.
+    for terms, (left_idx, right_idx) in zip(_TERMS, _MEAN_POSITIONS, strict=True):
+        start = (entry[:, None] @ local_blocks).squeeze(-2)
+        products = np.einsum("pmi,pmi->pm", start[:, left_idx], terminal[:, right_idx])
         result += (terms.coefficients @ products.T).T
         entry = entry @ between_entries
     return result
@@ -283,16 +295,18 @@ def mean_jacobian(
     terms = _STATIONARY_MEAN_TERMS
     left_idx = np.searchsorted(_MEAN_CODES, terms.left)
     right_idx = np.searchsorted(_MEAN_CODES, terms.right)
-    left = (entry[:, None] @ blocks[left_idx]).squeeze(-2)
+    # Differentiate the distinct monomial contractions before gathering pairs.
+    left = (entry[:, None] @ blocks).squeeze(-2)[:, left_idx]
     d_left = (
-        d_entry[:, :, None] @ blocks[left_idx]
-        + entry[:, None] @ d_blocks[:, None, left_idx]
-    ).squeeze(-2)
-    right_blocks = blocks[right_idx].sum(axis=-1)
-    right = right_blocks @ waiting.swapaxes(-1, -2)
-    d_right = d_blocks[:, right_idx].sum(axis=-1)[:, None] @ waiting.swapaxes(
-        -1, -2
-    ) + right_blocks @ d_wait_full.swapaxes(-1, -2)
+        d_entry[:, :, None] @ blocks + entry[:, None] @ d_blocks[:, None]
+    ).squeeze(-2)[:, :, left_idx]
+    right_blocks = blocks.sum(axis=-1)
+    wait_transposed = waiting.swapaxes(-1, -2)
+    right = (right_blocks @ wait_transposed)[:, right_idx]
+    d_right = (
+        d_blocks.sum(axis=-1)[:, None] @ wait_transposed
+        + right_blocks @ d_wait_full.swapaxes(-1, -2)
+    )[:, :, right_idx]
     d_products = np.einsum("kpmi,pmi->kpm", d_left, right) + np.einsum(
         "pmi,kpmi->kpm", left, d_right
     )
@@ -343,11 +357,21 @@ _SAME_BLOCK = _same_block_indices()
 _ADJACENT_CODES, _ADJACENT_POSITIONS = _adjacent_block_indices()
 
 
+def _apply_coefficients(
+    terms: _BlockTerms, products: NDArray[np.float64]
+) -> NDArray[np.float64]:
+    """Map the monomial axis (axis 1) to statistics at each wait."""
+    points, monomials, *shape = products.shape
+    columns = products.swapaxes(0, 1).reshape(monomials, -1)
+    return (terms.coefficients @ columns).reshape(_N90, points, *shape).swapaxes(0, 1)
+
+
 def _pair_statistics(
     before: _BlockTerms, after: _BlockTerms, products: NDArray[np.float64]
 ) -> NDArray[np.float64]:
-    """Map expected monomial products to statistic cross moments."""
-    return (after.coefficients @ (before.coefficients @ products).T).T
+    """Map batched monomial products to statistic cross moments."""
+    left = _apply_coefficients(before, products)
+    return _apply_coefficients(after, left.swapaxes(-1, -2)).swapaxes(-1, -2)
 
 
 def _shared_block_products(
@@ -360,9 +384,9 @@ def _shared_block_products(
 ) -> NDArray[np.float64]:
     """Cross moments of terms starting one block apart."""
     before, after = _TERMS[block : block + 2]
-    start = entry @ blocks[before.left] @ waits
-    end = dh[after.right]
-    products = np.einsum("ui,uvij,vj->uv", start, shared, end)
+    start = (entry[:, None, None, :] @ blocks[before.left]).squeeze(-2) @ waits
+    end = dh[:, _PRODUCT_INDEX[after.right]]
+    products = np.einsum("pui,uvij,pvj->puv", start, shared, end)
     return _pair_statistics(before, after, products)
 
 
@@ -374,28 +398,29 @@ def _cycle_second_moment(
     shared_blocks: tuple[NDArray[np.float64], ...],
 ) -> NDArray[np.float64]:
     """Sum products of terms that start together, overlap, or are disjoint."""
-    h = blocks.sum(axis=-1)
-    dh = h @ waits.T
-    second = np.zeros((_N90, _N90))
-    earlier = np.zeros((_N90, 3))
+    product_blocks = blocks[_PRODUCT_CODES]
+    h = product_blocks.sum(axis=-1)
+    dh = h @ waits.swapaxes(-1, -2)
+    second = np.zeros((len(waits), _N90, _N90))
+    earlier = np.zeros((len(waits), _N90, 3))
+    transition = waits @ blocks[0]
     for k, (entry, terms) in enumerate(zip(entries, _TERMS, strict=True)):
         # Products starting together combine the exponents in each block.
-        # Only the moment matrices populated for product codes are valid.
-        same = ((entry @ blocks[_PRODUCT_CODES]) @ waits) @ h[_PRODUCT_CODES].T
-        second += _pair_statistics(
-            terms,
-            terms,
-            same[_SAME_BLOCK[k]],
-        )
+        start = (entry[:, None, None, :] @ product_blocks).squeeze(-2)
+        same = (start @ waits) @ h.T
+        left, right = _SAME_BLOCK[k]
+        second += _pair_statistics(terms, terms, same[:, left, right])
         if k < _BLOCKS - 1:
             shared = shared_blocks[_ADJACENT_POSITIONS[k]]
             adjacent = _shared_block_products(entry, waits, blocks, k, shared, dh)
-            second += adjacent + adjacent.T
+            second += adjacent + adjacent.swapaxes(-1, -2)
         if k >= 2:
             # Earlier terms end at least one wait before the current term.
-            earlier = earlier @ (waits @ blocks[0]) + entries[k - 2] @ markers[k - 2]
-            disjoint = (earlier @ waits) @ markers[k].sum(axis=-1).T
-            second += disjoint + disjoint.T
+            delayed = (entries[k - 2, :, None, None, :] @ markers[k - 2]).squeeze(-2)
+            earlier = earlier @ transition + delayed
+            end = markers[k].sum(axis=-1).swapaxes(-1, -2)
+            disjoint = (earlier @ waits) @ end
+            second += disjoint + disjoint.swapaxes(-1, -2)
     return second
 
 
@@ -427,46 +452,54 @@ def _serial_transfer(
     return fundamental - stationary
 
 
-def _cycle_statistics(
+def _cycle_covariances(
     waits: NDArray[np.float64],
     blocks: NDArray[np.float64],
     shared_blocks: tuple[NDArray[np.float64], ...],
-) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
-    """Return within-cycle covariance plus exact serial covariance correction."""
+) -> NDArray[np.float64]:
+    """Batch within-cycle moments, then sum serial lags on each wait's support."""
     transition = waits @ blocks[0]
     powers = np.stack(
         [np.linalg.matrix_power(transition, k) for k in range(_BLOCKS + 1)]
     )
     cycle = powers[-1]
-    stationary = _stationary(cycle[None])[0].real
-    entries = stationary @ powers[:-1] @ waits
+    stationary = _stationary(cycle).real
+    # Keep the eight block rows together in the final matmul. Multiplying
+    # each row separately changes rounding when forming sensitive weights.
+    before_wait = (stationary[:, None, None, :] @ powers[:-1].swapaxes(0, 1)).squeeze(
+        -2
+    )
+    entries = (before_wait @ waits).swapaxes(0, 1)
 
     markers: list[NDArray[np.float64]] = []
-    joint = np.zeros((_N90, 3, 3))
+    joint = np.zeros((len(waits), _N90, 3, 3))
     for k, terms in enumerate(_TERMS):
         # A marker transfers the state through one or two blocks carrying a
         # statistic factor, conditional on the state before the first read.
-        transfers = blocks[terms.left]
+        transfers = blocks[terms.left][None]
         span = min(2, _BLOCKS - k)
         if span == 2:
-            transfers = transfers @ waits @ blocks[terms.right]
-        marker = (terms.coefficients @ transfers.reshape(-1, 9)).reshape(_N90, 3, 3)
+            transfers = transfers @ waits[:, None] @ blocks[terms.right]
+        marker = _apply_coefficients(terms, transfers)
         markers.append(marker)
-        joint += powers[k] @ waits @ marker @ powers[_BLOCKS - k - span]
+        joint += (
+            (powers[k] @ waits)[:, None] @ marker @ powers[_BLOCKS - k - span, :, None]
+        )
 
     conditional = joint.sum(axis=-1)
-    at_end = stationary @ joint
+    at_end = (stationary[:, None, None, :] @ joint).squeeze(-2)
     mean = at_end.sum(axis=-1)
     second = _cycle_second_moment(waits, blocks, entries, markers, shared_blocks)
-    within = second - np.outer(mean, mean)
+    cov = second - mean[:, :, None] * mean[:, None, :]
 
-    # Sum all positive cycle lags using the Markov fundamental matrix.
-    # Restrict to stationary support: an isolated f makes the unused
-    # part of the system singular.
-    active = stationary > 0.0
-    serial = _serial_transfer(cycle[np.ix_(active, active)], stationary[active])
-    lag = at_end[:, active] @ serial @ conditional[:, active].T
-    return within, lag + lag.T
+    # The support and near-singular branch can differ across waits.
+    for p, active in enumerate(stationary > 0.0):
+        serial = _serial_transfer(
+            cycle[p][np.ix_(active, active)], stationary[p, active]
+        )
+        lag = at_end[p][:, active] @ serial @ conditional[p][:, active].T
+        cov[p] += lag + lag.T
+    return cov
 
 
 def long_run_covariances(
@@ -475,8 +508,12 @@ def long_run_covariances(
     """Exact N90 covariance per wait, including all inter-cycle lags."""
     blocks = _block_moments(readout, 8, _PRODUCT_CODES).real
     shared_blocks = tuple(blocks[codes] for codes in _ADJACENT_CODES)
-    covariances = []
-    for wait in waiting:
-        within, serial = _cycle_statistics(wait, blocks, shared_blocks)
-        covariances.append(within + serial)
-    return np.stack(covariances)
+    # Six waits use about 5 MiB for the largest adjacent-monomial product.
+    # Batching the full sweep uses roughly five times as much workspace.
+    batch = 6
+    return np.concatenate(
+        [
+            _cycle_covariances(waiting[i : i + batch], blocks, shared_blocks)
+            for i in range(0, len(waiting), batch)
+        ]
+    )

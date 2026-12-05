@@ -143,6 +143,18 @@ class SweepObjective:
         jac = -model_mean_jacobian(self.waits_us, vector)[..., self.free]
         return (self.whitener @ jac).reshape(self.n90_means.size, u.size)
 
+    def fisher_jacobian(self, u: NDArray[np.float64]) -> NDArray[np.float64]:
+        """Return the weighted Jacobian along all movable Fisher directions."""
+        if u.size == 0:
+            # Return an empty Jacobian without evaluating the model.
+            return self.jacobian(u)
+        inflows = [9, 11, 15, 17]
+        if np.any(self.free[inflows]) and not np.any(self.full_vector(u)[inflows]):
+            # A movable f inflow at zero can enter the three-state support.
+            # The analytic derivative on the two-state support holds f fixed.
+            return self.jacobian(u)
+        return self.analytic_jacobian(u)
+
     def jacobian(self, u: NDArray[np.float64]) -> NDArray[np.float64]:
         if self.checkpoint is not None:
             self.checkpoint()
