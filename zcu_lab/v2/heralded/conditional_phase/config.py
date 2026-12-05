@@ -4,11 +4,10 @@ from typing import Annotated, Literal, Self
 
 from pydantic import Field, model_validator
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.program.v2 import Pulse, Reset, SweepCfg
+from zcu_tools.program.v2 import CZGate, Pulse, Reset, SweepCfg
 from zcu_tools.program.v2.modules import MuxReadout
 
 from zcu_lab.v2.support.paired_counts import POINT_ALIAS_DESCRIPTION
-from zcu_lab.v2.support.paired_drive import SweptQubitDriveCfg
 from zcu_lab.v2.support.paired_phase_inputs import validate_conditional_phase_inputs
 
 
@@ -54,10 +53,10 @@ class ConditionalPhaseHeraldedCfg(ConfigBase):
             description="Prepare and project Ramsey coherence when Qubit2 is the target.",
         ),
     ]
-    drive: Annotated[
-        SweptQubitDriveCfg,
+    gate: Annotated[
+        CZGate.Cfg,
         FieldMeta(
-            label="Dual-line drive",
+            label="Gate",
             description="Use both calibrated CZ drive lines for each gate in the Ramsey train.",
         ),
     ]
@@ -138,7 +137,7 @@ class ConditionalPhaseHeraldedCfg(ConfigBase):
         validate_conditional_phase_inputs(
             self.readout,
             (self.qubit1_tone, self.qubit2_tone),
-            self.drive,
+            self.gate,
             ((self.x180_qubit1, self.x90_qubit1), (self.x180_qubit2, self.x90_qubit2)),
             self.frequency,
             self.gate_count,
