@@ -1,33 +1,33 @@
 # 存檔格式變更歷程
 
-**讀者：** operator、lab-author、framework-dev、agent。依格式辨識方式查找變更原因與遷移範圍。
+**讀者：** operator、lab-author、framework-dev、agent。拿到舊資料與現行程式不符時，從這裡查格式在何時、哪個 commit 改變，以及舊資料怎麼處理。
 
-| 格式變更 | 辨識方式 | 舊資料處理 |
-| --- | --- | --- |
-| [Module 描述移入 metadata](module-descriptions.md) | Library 仍是 2.0；人類描述存 `metadata.desc` | Library 用離線工具預覽及轉換；舊 Run 照常 Load，不改檔 |
-| [Entry／point 文件檔名](document-file-names.md) | 兩層使用 `parameters.yaml`、`library.yaml`、`aliases.yaml` | 先用原 CLI 的 `--scope filenames` 備份改名，再按需升級內容；runtime 不讀舊名 |
-| [Fluxdep spectrums v2](fluxdep-spectrums-v2.md) | HDF5 根 attrs `format=zcu.fluxdep-spectrums`、`version=2` | `scripts/upgrade_spectrums.py` 預設預覽，`--apply` 先備份再換算 |
-| [Record component 信封](record-component.md) | JSONL 列含 `component` | 舊列照常讀取，不補寫 |
-| [Record device 值歸屬](record-devices.md) | 逐列看 flat pair 或 `devices.<name>.value/value_unit` | 同一長期 upgrade CLI 由 operator 宣告名稱，不補 frame/component |
-| [Record flux frame](flux-frame.md) | 現行列含 `flux_frame.offset` 與 `flux_frame.period.<device>`，另列歷史 flat／per-device 形狀 | 舊 records 不重寫；作者確認校準後明確轉換分析副本或提供 fallback |
-| [Component flux v1→v2，歷史](component-flux.md) | YAML `schema_version: 2`，`flux.<device>.{half, integer, period}` 與 `flux_source` | 保留 main v2 參考點語義，由現行升級鏈轉為 v3 |
-| [Component flux v3](component-flux-v3.md) | YAML `schema_version: 3`，`flux: {offset, period}` 與 `flux_dev` | V1→v2→v3 保留主儀器 half 分支、不 mod 1，coil 舊 half／int 列報告並提醒重校 |
-| [Predictor v2](predictor-v2.md) | JSON `format: zcu.predictor`、`version: 2`，能量與 `flux: {offset, period, unit}` 分開 | Entry upgrade 預覽／備份替換，runtime 拒讀 v1 |
-| [FAST-DRAG 設計檔 v1](fast-drag-design-v1.md) | JSON `format: zcu.fast_drag_design`、`version: 1` | 新格式，沒有舊檔要遷移；未知版本拒讀 |
-| [Arb formula recipe 渲染密度](arb-formula-render-density.md) | NPZ 的 `recipe_json` 可含 `render_samples_per_us` | 舊 recipe 照常讀取，不補欄位；舊版 recipe reader 拒讀帶新欄位的資產 |
-| [Component schema 版本](parameter-schema-version.md) | YAML 含整份文件的 `schema_version` | 明確執行長期 upgrade；runtime 不猜版本或改檔 |
+一列是一次影響長期保存資料的變更，新的在上。日期與 commit 指引入變更的程式 commit；repo 以 `--no-ff` 合併，這些 hash 在 main 上不變。括號內是同批的其他 commit。「資料中的識別」照抄檔案裡的字串，可以用舊檔中的檔頭、key、tag 或實驗名直接搜尋本表。
 
-## 其他格式變更
+改動會影響長期保存的資料時，在同一個 task 加一列，並在本目錄寫詳細條目。這類資料包括 library、point 參數與 aliases、records、predictor、存檔的 HDF5／NPZ／JSON，以及實驗 cfg 的 `cfg_schema_version` major。
 
-- 2026-11-01，[Readout power QND](2026-11-01-readout-power-qnd.md)。新 tag 與 grouped paired-IQ sums 取代 SNR-only power，舊 tag 明確拒讀，無法由 SNR 重建 QND moments。
-- 2026-11-01，[Readout optimization SNR dtype](2026-11-01-readout-optimization-snr-dtype.md)。Frequency／power 優化明寫 float64；舊檔的零虛部 complex SNR 照常讀回，不重寫檔案。
-
-- 2026-11-01，[MIST drive-frequency native 軸順序](2026-11-01-mist-drive-frequency-axes.md)。新檔維度為 frequency／gain；舊方陣檔的磁碟 gain 軸在前，Load 明確拒絕。目前無轉換工具，原檔不改不刪。
-
-- 2026-10-28，[Entry 名稱與量測參數快照](2026-10-28-entry-names-and-run-parameters.md)。Entry 移除 UUID，Run 保存參數環境，Load 不讀 live point，Save 依目前 roots 與記錄名稱寫入。
-
-- 2026-10-28，[移除模組來源](2026-10-28-remove-module-provenance.md)。Library 2.0 忽略舊 provenance，讀取不改檔，clone 不匯入事件。
-
-- 2026-10-27，[Labber 目標身分與 caller 命名](2026-10-27-labber-identity.md)。Labber comment 加入 point／roles snapshot，Labber 與 native 路徑改用 caller 的 save_stem，既有檔案不改名。
-- 2026-10-26，[移除 acquisition facts](2026-10-26-remove-acquisition-facts.md)。Run metadata、workflow operation／RPC 與 summary 不再保存 acquisition observations，舊 acquisitions key 只讀取忽略。
-- 2026-10-11，[舊 result／Database 與 sample CSV 遷入 native entry](2026-10-11-legacy-storage-and-sample-csv.md)。整理 chip／qubit 來源到 entry／native 的對照，以及 CSV 到 record JSONL 的 v2 欄位與離線轉換工具。
+| 日期 | Commit | 變更 | 資料中的識別 | 舊資料處理 |
+| --- | --- | --- | --- | --- |
+| 2026-12-05 | `6fcb945d5`（`1bbebfb61`、`966791bc4`） | [Module 描述移入 metadata](module-descriptions.md) | Library 條目的 `metadata: {desc: …}`；舊條目的頂層 `desc`；`format_version` 不變（2.0 或 2.1） | 舊條目的頂層 `desc` 列為 invalid entry，用離線工具預覽及轉換；舊 Run 照常 Load，不改檔，`cfg_schema_version` 不升 |
+| 2026-12-05 | `4d8607bda`（`b3c8c8b92`） | [Module library 2.1：`gates` 分區與 `gate/cz`](2026-12-05-cz-gate-module.md#module-library-21) | `format: zcu.module-library`、`format_version: '2.1'`；元件下的 `gates`、`type: gate/cz` | 2.0 照常讀取，第一次實際 edit 寫成 2.1；clone 保留來源 bytes；子 pulse 寫成 key 的 gate 列為 invalid entry |
+| 2026-12-05 | `b9476b3f8`、`c3c08d6a3`、`0dcaadd44`（`7521adbc8`） | [CZ 改由 `$coupler.module.cz` 選用](2026-12-05-cz-gate-module.md#point-上的-cz-位置) | 新 `$coupler.module.cz`；舊 `$coupler.module.cz_qubit1`／`cz_qubit2`（更早 `cz_f1`／`cz_f2`）、`$coupler.ext.cz_phase` | Runtime 不讀舊位置、不改檔，依 two-qubit 指南手動重綁 |
+| 2026-12-05 | `b9476b3f8`、`c3c08d6a3`、`0dcaadd44` | [15 個 two_qubit／heralded 實驗的 cfg `drive` 併為 `gate`](2026-12-05-cz-gate-module.md#實驗-cfg-schema-major) | `cfg_schema_version`，例如 `two_qubit/rb` 8.0 → 9.0；完整清單見條目 | 舊結果照常 Load 資料與 metadata，不還原 cfg |
+| 2026-12-02 | `6a38c016c` | [Arb formula recipe 渲染密度](arb-formula-render-density.md) | NPZ `recipe_json` 的 `render_samples_per_us` | 舊 recipe 照常讀取，不補欄位；舊版 recipe reader 拒讀帶新欄位的資產 |
+| 2026-12-02 | `f10efea4f` | [FAST-DRAG 設計檔 v1](fast-drag-design-v1.md) | JSON `format: zcu.fast_drag_design`、`version: 1` | 新格式，沒有舊檔要遷移；未知版本拒讀 |
+| 2026-11-01 | `91232f13a` | [Readout power QND](2026-11-01-readout-power-qnd.md) | Tag `twotone/ro_optimize/power_qnd`；舊 tag `twotone/ge/ro_optimize/gain` | 新 tag 與 grouped paired-IQ sums 取代 SNR-only power；舊 tag 明確拒讀，無法由 SNR 重建 QND moments |
+| 2026-11-01 | `b76c50766` | [Readout optimization SNR dtype](2026-11-01-readout-optimization-snr-dtype.md) | Tag `twotone/ge/ro_optimize/freq`、`twotone/ge/ro_optimize/gain` 的 `signals` dtype float64（舊為 complex128） | 舊檔的零虛部 complex SNR 照常讀回，不重寫檔案 |
+| 2026-11-01 | `ee2cf26ae` | [MIST drive-frequency native 軸順序](2026-11-01-mist-drive-frequency-axes.md) | Tag `mist/power_dep/drive_freq`；`data` 維度依序為 `Pulse frequency`、`Pulse gain` | 舊方陣檔的 gain 軸在前，Load 明確拒絕；目前無轉換工具，原檔不改不刪 |
+| 2026-10-29 | `a4565c1e6` | [Entry／point 文件檔名](document-file-names.md) | 檔名 `parameters.yaml`、`library.yaml`、`aliases.yaml`；舊名 `setup.yaml`、`point.yaml`、`module_cfg.yaml` | 先用原 CLI 的 `--scope filenames` 備份改名，再按需升級內容；runtime 不讀舊名 |
+| 2026-10-28 | `0bcf6147a`（`dc5746e5d`、`82b897be2`、`25d3134af`、`69a634620`） | [Entry 名稱與量測參數快照](2026-10-28-entry-names-and-run-parameters.md) | `docs/metadata` 的 `snapshot.entry_name`、`parameter_snapshot`；不再有 `general.entry_id` | Entry 移除 UUID，Run 保存參數環境；Load 不讀 live point，Save 依目前 roots 與記錄名稱寫入 |
+| 2026-10-28 | `b2705f35a` | [移除模組來源](2026-10-28-remove-module-provenance.md) | `format: zcu.module-library`、`format_version: '2.0'`，不再有頂層 `provenance` | 讀取忽略舊 provenance、不改檔；非空寫入自然移除；clone 不匯入事件 |
+| 2026-10-27 | `2a6f685d3` | [Component schema 版本](parameter-schema-version.md) | YAML 頂層 `schema_version` | 明確執行長期 upgrade；runtime 不猜版本或改檔 |
+| 2026-10-27 | `c2ecc8e09`（`f03e7c8ab`、`17d87057c`） | [Component flux v3](component-flux-v3.md) | YAML `schema_version: 3`、`flux: {offset, period}`、`flux_dev` | V1→v2→v3 保留主儀器 half 分支、不 mod 1；coil 舊 half／int 列報告並提醒重校 |
+| 2026-10-27 | `2254bf410`（`107678a15`） | [Component flux v1→v2，歷史](component-flux.md) | YAML `schema_version: 2`、`flux.<device>.{half, integer, period}`、`flux_source` | 保留 main v2 參考點語義，由現行升級鏈轉為 v3 |
+| 2026-10-27 | `17d87057c`（`450ffa07f`） | [Record flux frame](flux-frame.md) | JSONL `flux_frame: {offset, period: {<device>: …}}`；CSV `flux_frame.offset`、`flux_frame.period.<device>` | 舊 records 不重寫；作者確認校準後明確轉換分析副本或提供 fallback |
+| 2026-10-27 | `beb5d0182`（`04f43c72e`） | [Predictor v2](predictor-v2.md) | JSON `format: zcu.predictor`、`version: 2`，能量與 `flux: {offset, period, unit}` 分開 | Entry upgrade 預覽／備份替換；runtime 拒讀 v1 |
+| 2026-10-27 | `12ee05f5f`（`a49e684b0`） | [Fluxdep spectrums v2](fluxdep-spectrums-v2.md) | HDF5 根 attrs `format=zcu.fluxdep-spectrums`、`version=2`；舊檔沒有這兩個 attr | `scripts/upgrade_spectrums.py` 預設預覽，`--apply` 先備份再換算 |
+| 2026-10-27 | `bbdc3897f` | [Record component 信封](record-component.md) | JSONL 列含 `component` | 舊列照常讀取，不補寫 |
+| 2026-10-27 | `9fb9f2bfb`（`1e756a1ed`） | [Labber 目標身分與 caller 命名](2026-10-27-labber-identity.md) | Labber comment JSON 的 `snapshot: {point, roles}` | Labber 與 native 路徑改用 caller 的 save_stem；既有檔案不改名 |
+| 2026-10-27 | `d2cef6a3f` | [移除 acquisition facts](2026-10-26-remove-acquisition-facts.md) | `docs/metadata`、journal `operation`、`record.json` 的 `operations[i]` 不再有 `acquisitions`；`summary.json` 不再有 `early_stops`、`acquire_retries` | 舊 acquisitions key 只讀取忽略；條目檔名的 2026-10-26 是裁決日 |
+| 2026-10-25 | `1a684aa75`（`78a47741b`） | [Record device 值歸屬](record-devices.md) | JSONL `devices.<name>.value`、`value_unit`；舊列為 flat `dev_value`、`dev_unit` | 同一長期 upgrade CLI 由 operator 宣告名稱，不補 frame／component |
+| 2026-10-06 | `56cd6c22f`（`06465058f`、`b41f0153f`） | [舊 result／Database 與 sample CSV 遷入 native entry](2026-10-11-legacy-storage-and-sample-csv.md) | 目的 HDF5 根 `format="zcu.container"`；JSONL `dev_value`、`dev_unit` | 離線轉換工具；commit 是遷移 CLI 的起點，目的格式來自更早與之後的多個 commit |
