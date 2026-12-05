@@ -50,6 +50,8 @@ from zcu_lab.v2.onetone.freq import gui as onetone_freq_gui
 from zcu_lab.v2.onetone.power_dep import gui as onetone_power_dep_gui
 from zcu_lab.v2.onetone.range_find import gui as range_find_gui
 from zcu_lab.v2.readout_chain_t1 import gui as readout_chain_t1_gui
+from zcu_lab.v2.readout_tune_freq import gui as readout_tune_freq_gui
+from zcu_lab.v2.readout_tune_length import gui as readout_tune_length_gui
 from zcu_lab.v2.readout_tune_power import gui as readout_tune_power_gui
 from zcu_lab.v2.singleshot.ac_stark import gui as singleshot_ac_stark_gui
 from zcu_lab.v2.singleshot.amp_rabi import gui as singleshot_amp_rabi_gui
@@ -143,6 +145,14 @@ def register_all(
         "readout_tune_power": (
             readout_tune_power_gui.DEFINITION,
             readout_tune_power_gui,
+        ),
+        "readout_tune_length": (
+            readout_tune_length_gui.DEFINITION,
+            readout_tune_length_gui,
+        ),
+        "readout_tune_freq": (
+            readout_tune_freq_gui.DEFINITION,
+            readout_tune_freq_gui,
         ),
         "onetone/freq": (onetone_freq_gui.DEFINITION, onetone_freq_gui),
         "onetone/power_dep": (onetone_power_dep_gui.DEFINITION, onetone_power_dep_gui),

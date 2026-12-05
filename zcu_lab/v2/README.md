@@ -15,7 +15,7 @@
 - [Heralded 實驗家族](heralded/README.md) 列出八個保留多類 herald 計數的入口。用各入口的 guide 判讀主估計和診斷。
 - [`twotone/time_domain/t1_cov`](twotone/time_domain/t1_cov/guide.md) 用兩次單 tone 讀出的二階矩自校準，擬合狀態改變機率以估計 T1。可選脈衝 reset，不需 classifier。
 - [`readout_chain_t1`](readout_chain_t1/guide.md) 從重複的等待與雙發讀出估計 T1、熱布居與躍遷率，不需要 qubit 脈衝或頻率。
-- [`readout_tune_power`](readout_tune_power/guide.md) 掃讀出 gain，用連續五發讀出的重複性選點，只提議寫回選中的 gain。
+- [`readout_tune_power`](readout_tune_power/guide.md)、[`readout_tune_length`](readout_tune_length/guide.md)、[`readout_tune_freq`](readout_tune_freq/guide.md) 分別掃讀出 gain、長度和頻率。三者用連續讀出的重複性選點，只提議寫回掃描的設定。
 - [Experiment authoring](experiment-authoring.md) 說明核心 records 與資料形狀，新實驗從[寫法慣例](experiment-authoring.md#寫法慣例)選 cfg、分析與圖 API 的寫法。
 - [Measure authoring](measure-authoring.md) 說明 cfg defaults、operator guides、writeback 與 reload。
 - [GUI contracts](gui-contracts.md) 說明 concrete adapter hooks 與 capability。
