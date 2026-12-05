@@ -1,6 +1,6 @@
 # gui/session/ — 量測 session core
 
-**Last updated:** 2026-12-04，SoC 連線事件
+**Last updated:** 2026-12-05，module 條目 metadata
 
 **讀者：** framework-dev。Session 層的資源綁定、operation 與共用對話框分工。
 
@@ -58,6 +58,10 @@ Inspect 的 New 使用所選 Destination 的固定 capture，以其中的同名 
 DeviceState.info 與 ValueSourceBinder 的 device sources 是已發布 cache，供 dialog、defaults 與 resolve-once 輸入使用，不是 Run 的控制命令或硬體 snapshot。GUI Run 框架在 hardware lease 後、adapter.run 前讀一次全部已連線 device 的 get_info。任一讀取失敗拒絕 Run，不以 cache 補值；無 device 記 `{}`。這份實驗前 snapshot 由 RunMetadata 組裝後，以 JSON 保存到 record.metadata，後續 sweep 或 Save 不重讀、不改寫。實驗層 helpers 操作選定 driver，RunContext 不提供 setters。DeviceService 的獨立手動 setup 與 best-effort poll 保留各自責任，不代替 Run snapshot。Run 終局後，host 另請 DeviceService 在背景讀一次已連線儀器。成功讀取由 State owner 更新 cache，失敗台保留原 cache，不改寫固定 snapshot、run 終局或 lease。
 
 ## 結構
+
+`ModuleEntryForm` 保留開啟時的 metadata，包括仍是原 family 的 inline 子 module。編輯一般欄位時，產出的 Spec 同時帶 metadata。
+`metadata()` 回傳根 module 的 metadata 副本，`replace_metadata(mapping)` 替換整份草稿，`set_metadata_key(key, value)` 只設定該 key。
+不合法的值不改草稿。新條目從空 metadata 開始。Caller 把 `replace(source, name)` 回傳的同一筆 `LibraryChange` 交給 `apply_library_change`，一起提交表單欄位與 metadata。
 
 `persistence.py` 是 app-neutral、強型別的 single-file caretaker；app 注入 codec 並保留
 schema/version/trigger policy，shared 層不依賴 Pydantic、Qt、cfg 或 app module。

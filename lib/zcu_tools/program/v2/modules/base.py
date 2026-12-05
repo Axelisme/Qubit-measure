@@ -4,10 +4,10 @@ from abc import ABC, abstractmethod
 from collections.abc import Collection, Mapping
 from typing import TYPE_CHECKING, Any
 
-from pydantic import ValidationInfo
+from pydantic import Field, ValidationInfo
 from qick.asm_v2 import QickParam
 
-from zcu_tools.cfg_model import ConfigBase
+from zcu_tools.cfg_model import ConfigBase, ModuleMetadata
 
 if TYPE_CHECKING:
     from zcu_tools.program.v2.timeline import TimelineProgramV2
@@ -24,8 +24,17 @@ def resolve_module_ref(value: Any, info: ValidationInfo) -> Any:
 
 
 class AbsModuleCfg(ConfigBase, ABC):
+    """Native module cfg with a family tag, optional prose and display metadata.
+
+    An empty metadata mapping is omitted when serializing. Program execution
+    does not read desc or metadata.
+    """
+
     type: str
     desc: str | None = None
+    metadata: ModuleMetadata = Field(
+        default_factory=dict, exclude_if=lambda value: not value
+    )
 
     @abstractmethod
     def build(self, name: str) -> Module:

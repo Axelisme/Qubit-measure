@@ -18,30 +18,33 @@ from .library import (
 )
 
 _PARTITIONS = ("pulses", "readout", "reset", "waveforms")
+_ENTRY_YAML = TypeAdapter(YamlValue)
 
 
 class _ComponentContainer(BaseModel):
     """Validate partition shape without attempting to parse individual Specs."""
 
-    model_config = ConfigDict(extra="forbid")
-    pulses: dict[str, YamlValue] = Field(default_factory=dict)
-    readout: dict[str, YamlValue] = Field(default_factory=dict)
-    reset: dict[str, YamlValue] = Field(default_factory=dict)
-    waveforms: dict[str, YamlValue] = Field(default_factory=dict)
+    model_config = ConfigDict(extra="forbid", strict=True)
+    pulses: dict[str, object] = Field(default_factory=dict)
+    readout: dict[str, object] = Field(default_factory=dict)
+    reset: dict[str, object] = Field(default_factory=dict)
+    waveforms: dict[str, object] = Field(default_factory=dict)
 
 
 class _LibraryContainer(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", strict=True)
     format: str
     format_version: str
     components: dict[str, _ComponentContainer] = Field(default_factory=dict)
 
 
-def _read_document(document: YamlMap, version: FormatVersion) -> YamlMap:
+def _read_document(
+    document: dict[str, object], version: FormatVersion
+) -> dict[str, object]:
     document.pop("provenance", None)
     extra = "allow" if version.minor > MODULE_LIBRARY_VERSION.minor else None
     container = _LibraryContainer.model_validate(document, extra=extra)
-    invalid: dict[str, YamlValue] = {}
+    invalid: dict[str, str] = {}
     components = document.get("components", {})
     if not isinstance(components, dict):
         raise ValueError("Library components must be a mapping")
@@ -64,6 +67,7 @@ def _read_document(document: YamlMap, version: FormatVersion) -> YamlMap:
                     ):
                         raise ValueError("Pulse Spec requires type")
                     ComponentLibrary.model_validate({partition: {name: raw}})
+                    _ENTRY_YAML.validate_python(raw, strict=True)
                 except ValueError as exc:
                     invalid[root] = str(exc)
                     del entries[name]
@@ -109,8 +113,8 @@ def copy_library(source: Path, destination: Path) -> None:
             original = source.read_bytes()
         except FileNotFoundError:
             return
-        document = TypeAdapter(YamlMap).validate_python(
-            YAML(typ="rt").load(original.decode("utf-8"))
+        document = TypeAdapter(dict[str, object]).validate_python(
+            YAML(typ="rt").load(original.decode("utf-8")), strict=True
         )
         version = validate_header(
             document,
@@ -120,6 +124,7 @@ def copy_library(source: Path, destination: Path) -> None:
         )
         candidate = _read_document(deepcopy(document), version)
         candidate.pop("invalid_entries", None)
+        TypeAdapter(YamlMap).validate_python(candidate, strict=True)
         if candidate == document:
             with destination.open("xb") as stream:
                 stream.write(original)

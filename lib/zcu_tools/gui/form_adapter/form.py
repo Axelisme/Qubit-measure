@@ -178,7 +178,7 @@ class Form[C: ConfigBase]:
         The host's registration entry calls this explicitly. adapter is the
         registered definition name, included with the consuming field path in ValueError for unknown IDs,
         incompatible families or malformed seed trees. A template seed for an
-        unsupported module field (optional desc)
+        unsupported module field (optional desc or metadata)
         raises the same ValueError, naming the template id and the dotted seed
         path; to_cfg fills desc only from its Spec default. Seeds for other
         fields, including $-prefixed strings, stay literal. No sources are read.

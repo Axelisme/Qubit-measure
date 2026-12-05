@@ -8,6 +8,7 @@ from zcu_tools.cfg_model import (
     ArbWaveformCfg,
     ConstWaveformCfg,
     MuxReadoutSpec,
+    PulseResetSpec,
     PulseSpec,
     Template,
     TemplateDef,
@@ -19,6 +20,7 @@ from zcu_tools.gui.session.context_control import ContextControlPort
 from zcu_tools.gui.session.events import MlChangedPayload
 from zcu_tools.gui.session.library_entry import (
     LibraryEntryInvalid,
+    ModuleEntryForm,
     library_entry_kind,
     new_library_entry,
     open_library_entry,
@@ -270,6 +272,75 @@ def test_unsupported_fields_return_to_spec_defaults(session: LibrarySession) -> 
     assert isinstance(written, PulseSpec) and written.desc is None
 
 
+def test_module_edit_keeps_opened_metadata_on_inline_children(
+    session: LibrarySession,
+) -> None:
+    capture = _seed(session)
+    path = "Q1.reset.active"
+    session.control.set_module(
+        require_target(capture),
+        path,
+        PulseResetSpec(
+            metadata={"label": "active"},
+            pulse_cfg=PulseSpec(
+                ch=0,
+                nqz=1,
+                freq=100,
+                gain=0.2,
+                waveform=WAVEFORM,
+                metadata={"fidelity": 0.995},
+            ),
+        ),
+    )
+    entry = open_library_entry(
+        capture_focus(session.control), "module", path, arb_names=()
+    )
+    entry.state.write({("pulse_cfg", "module", "gain"): 0.5}, entry.env)
+    session.control.apply_library_change(entry.parameters, entry.replace(path, path))
+    written = session.entry.library("a").snapshot().module_spec(path)
+    assert isinstance(written, PulseResetSpec) and isinstance(
+        written.pulse_cfg, PulseSpec
+    )
+    assert written.pulse_cfg.gain == 0.5
+    assert written.metadata == {"label": "active"}
+    assert written.pulse_cfg.metadata == {"fidelity": 0.995}
+
+
+def test_metadata_draft_uses_the_same_replace_as_other_module_edits(
+    session: LibrarySession,
+) -> None:
+    capture = _seed(
+        session,
+        PulseSpec(
+            ch=0,
+            nqz=1,
+            freq=100,
+            gain=0.2,
+            waveform=WAVEFORM,
+            metadata={"fidelity": 0.96, "old": "remove me"},
+        ),
+    )
+    entry = open_library_entry(capture, "module", PULSE, arb_names=())
+    assert isinstance(entry, ModuleEntryForm)
+    assert entry.metadata() == {"fidelity": 0.96, "old": "remove me"}
+    entry.metadata().clear()
+    draft = entry.detached_copy()
+    draft.replace_metadata({"fidelity": 0.98, "trials": [1000]})
+    draft.set_metadata_key("fidelity", 0.99)
+    with pytest.raises(ValueError, match="metadata.*invalid"):
+        draft.set_metadata_key("invalid", float("inf"))
+    assert entry.metadata() == {"fidelity": 0.96, "old": "remove me"}
+    assert (
+        session.entry.library("a").snapshot().module_spec(PULSE).metadata
+        == entry.metadata()
+    )
+    draft.state.write({("gain",): 0.5}, draft.env)
+    session.control.apply_library_change(draft.parameters, draft.replace(PULSE, PULSE))
+    written = session.entry.library("a").snapshot().module_spec(PULSE)
+    assert isinstance(written, PulseSpec) and written.gain == 0.5
+    assert written.metadata == {"fidelity": 0.99, "trials": [1000]}
+
+
 def test_submission_after_a_point_switch_writes_the_open_target(
     session: LibrarySession,
 ) -> None:
@@ -341,7 +412,8 @@ def test_new_mux_kind_requires_tones_and_saves_labels(session: LibrarySession) -
         )
     }
     entry = new_library_entry(capture, Template("synthetic_mux"), catalog, arb_names=())
-    assert entry.kind == "module"
+    assert isinstance(entry, ModuleEntryForm)
+    assert entry.metadata() == {}
     assert isinstance(entry.result(), FormErrors)
     with pytest.raises(LibraryEntryInvalid):
         entry.put("MG.readout.rf")

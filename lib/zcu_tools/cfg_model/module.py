@@ -12,14 +12,18 @@ from .base import ConfigBase
 from .classifier import ReadoutClassifier
 from .field_meta import FieldMeta
 from .gain import Gain
+from .module_metadata import ModuleMetadata
 from .waveform import WaveformCfg, WaveformSpec
 
 
 class _ModuleFields(ConfigBase):
-    """Common module metadata: type is the family discriminator, desc is optional prose."""
+    """Module family tag, optional prose, and metadata not used during execution."""
 
     type: str
     desc: str | None = None
+    metadata: ModuleMetadata = Field(
+        default_factory=dict, exclude_if=lambda value: not value
+    )
 
 
 class AbsModuleCfg(_ModuleFields, ABC):

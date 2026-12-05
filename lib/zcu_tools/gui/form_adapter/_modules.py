@@ -70,6 +70,7 @@ from ._seeds import (
     supported_input,
     template_input,
     template_seed_tree,
+    unsupported_module_field,
 )
 from ._types import annotated_type, members, union_type
 from .input_types import KeyRef, ModuleInline, ModuleRef
@@ -258,18 +259,6 @@ def _copy_spec(
     )
 
 
-_UNSUPPORTED_FIELDS = frozenset({"desc"})
-
-
-def _unsupported(name: str, info: FieldInfo) -> bool:
-    """Optional description stays out of generated module input.
-
-    Spec defaults restore it when input is validated as the Spec. Required
-    fields stay editable.
-    """
-    return not info.is_required() and name in _UNSUPPORTED_FIELDS
-
-
 def _editable(annotation: object, seeds: Mapping[str, JsonValue]) -> object:
     wrapper = inline_wrapper(annotation)
     if wrapper is not None or (
@@ -391,8 +380,8 @@ def editable_spec(
     QickParam alternatives are removed. FieldMeta becomes Display metadata.
     str-or-model children become tagged ref/name or inline/module wrappers;
     persistent seed paths still name Spec fields, without envelopes.
-    Optional desc is removed, so input,
-    descriptions and writes cannot set them; validating as the Spec restores defaults.
+    Optional desc and metadata are removed from input, descriptions and writes.
+    Validating the projected data as the Spec restores their defaults.
     The Spec's validators are inherited; the Spec class is not modified.
     """
     annotations: dict[str, object] = {}
@@ -401,7 +390,7 @@ def editable_spec(
         "__annotations__": annotations,
     }
     for name, info in model.model_fields.items():
-        if _unsupported(name, info):
+        if unsupported_module_field(name, info):
             # A ClassVar annotation removes the inherited Pydantic field.
             annotations[name] = ClassVar[None]
             continue
