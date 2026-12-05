@@ -184,10 +184,12 @@ uv run --directory "$candidate" --no-sync -- \
 Compare 只比表單記錄，不比 commit 或 dirty flag。輸出逐 adapter 列出增刪、欄位與屬性、preview 值和錯誤、cfg 葉值，以及開表或轉換錯誤的差異。例如：
 
 ```text
-two_qubit/chevron gate.pulse_qubit1.freq hidden: true -> false
+two_qubit/chevron gate.module.pulse_qubit1.freq hidden: true -> false
 ```
 
 Exit 1 表示找到差異，不表示 regression。依[實驗定義驗收](../tests/README.md#實驗定義)逐條標記預期或非預期。
+
+在 `26206a37a` 上，使用 `ftf-demo` 的 `initial` fixture 工作點，以 `QT_QPA_PLATFORM=offscreen` 單輪擷取整個 lab registry（不加 `--select`）：實測耗時 44.3 s。116 個 adapter 中，110 個開表成功（其中 34 個回傳 FormErrors），6 個因 fixture 未定義 `$jpa` 而無法開表。
 
 ## 實驗 Run 牆鐘
 
