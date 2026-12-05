@@ -483,7 +483,13 @@ def test_cz_module_writeback_rejects_a_gate_with_a_pulse_key(session) -> None:
     gate = cz_proposal().model_copy(update={"pulse_qubit2": PULSE})
     destination = "Q1.gates.cz"
 
-    with pytest.raises(ValueError, match="pulse_qubit2"):
+    with (
+        pytest.warns(
+            UserWarning,
+            match=r"Pydantic serializer warnings:[\s\S]*field_name='pulse_qubit2'",
+        ),
+        pytest.raises(ValueError, match="pulse_qubit2"),
+    ):
         service.create_draft(
             [ModuleWriteback(destination, "CZ gate", gate)],
             parameters=capture,

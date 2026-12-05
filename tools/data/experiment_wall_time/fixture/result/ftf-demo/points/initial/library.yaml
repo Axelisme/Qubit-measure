@@ -1,5 +1,5 @@
 format: zcu.module-library
-format_version: '2.0'
+format_version: '2.1'
 components:
   MG12:
     readout:
@@ -155,32 +155,39 @@ components:
         pre_delay: 0.0
         post_delay: 0.0
   coupler:
-    pulses:
-      cz_qubit1:
-        type: pulse
-        desc:
-        waveform:
-          style: const
-          length: 0.78
-        ch: 2
-        freq: 5799.976979080261
-        gain: 0.024144059109456696
-        nqz: 2
-        phase: 0.0
-        pre_delay: 0.0
-        post_delay: 0.0
-        mixer_freq:
-      cz_qubit2:
-        type: pulse
-        desc:
-        waveform:
-          style: const
-          length: 0.78
-        ch: 3
-        freq: 5799.976979080261
-        gain: 0.024144059109456696
-        nqz: 2
-        phase: -0.21495102875174946
-        pre_delay: 0.0
-        post_delay: 0.0
-        mixer_freq:
+    gates:
+      cz:
+        type: gate/cz
+        qubit1: Q1
+        qubit2: Q2
+        # Synthetic local Z corrections for path timing only; not a calibration.
+        correction_qubit1_deg: 0.0
+        correction_qubit2_deg: 0.0
+        pulse_qubit1:
+          type: pulse
+          desc:
+          waveform:
+            style: const
+            length: 0.78
+          ch: 2
+          freq: 5799.976979080261
+          gain: 0.024144059109456696
+          nqz: 2
+          phase: 0.0
+          pre_delay: 0.0
+          post_delay: 0.0
+          mixer_freq:
+        pulse_qubit2:
+          type: pulse
+          desc:
+          waveform:
+            style: const
+            length: 0.78
+          ch: 3
+          freq: 5799.976979080261
+          gain: 0.024144059109456696
+          nqz: 2
+          phase: -0.21495102875174946
+          pre_delay: 0.0
+          post_delay: 0.0
+          mixer_freq:

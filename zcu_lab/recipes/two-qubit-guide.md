@@ -14,9 +14,9 @@
 `target` 只改這次 Open／Reset 的 capture，不改 point aliases。Recipe 不交換兩個位置，也不從 qubit 猜 mux group。
 表單不限制 qubit 的物理子種類或 coupler 的種類，仍要求 `group/mux` 並驗證[有序的 qubit／resonator 綁定](../v2/two_qubit/guide.md#綁定位置與讀出-tones)。兩個元件須不同且都在 `$mux.qubits` 中。已綁定和提交時的 readout 都須有完整 group 的 tone 數；操作員仍須核對 tone 順序。
 本頁的 recipes 都需要 `$coupler`。實驗入口 `joint_readout`、`idle_zz` 與[兩個 conditional spectroscopy 入口](../v2/README.md#two-qubit-實驗清單)不需要。
-使用舊 point 時，依[重綁步驟](../v2/two_qubit/guide.md#重綁舊-point)更新 aliases、CZ pulse library keys、module slots 和 `ext.cz_phase` keys，再開新 tab 或在 Run 頁按 Defaults。Notebook 內建的 `qubit1`、`qubit2` 與 GUI aliases 分開，不會自動互綁。
+使用舊 point 時，依[重綁步驟](../v2/two_qubit/guide.md#重綁舊-point)核對 aliases，把舊 CZ 校準合成一個 gate，並重綁 `$coupler.module.cz`，再開新 tab 或在 Run 頁按 Defaults。Notebook 內建的 `qubit1`、`qubit2` 與 GUI aliases 分開，不會自動互綁。
 
-Reset 後先套具名欄位，再依序套用 `overrides`。要改引用脈衝的子欄位，先對脈衝路徑下 `command: to_inline`，再改子欄位。例如先轉換 `drive.qubit1`，再填 `drive.qubit1.gain`。
+Reset 後先套具名欄位，再依序套用 `overrides`。要在本次 Run 試調 CZ，先對 `gate` 下 `command: to_inline`，再覆寫子欄位，例如 `gate.pulse_qubit1.gain`。兩支 pulse 都是 gate 內的 inline pulse，不必分別轉換。
 欄位仍有錯誤時，`check_ready` 回報要修正的路徑，recipe 不啟動 Run。
 
 ## 選用 mux herald
@@ -66,8 +66,7 @@ Recipe 提交選定項目的 ID 和覆寫，並查寫回收據。`writeback_appl
 `offset` 和 `contrast` 描述回返機率曲線，`fit_quality` 直接轉交擬合診斷。
 無法給出回返時，`scale` 為 null，`reason` 說明原因；若仍有有限的擬合診斷，報告會保留。
 
-有回返時，Primary 提出兩筆 CZ 脈衝 gain 更新和兩筆 coupler slot 更新。
-脈衝和 slot 是獨立候選。需要設定 slot 時，請一併選取對應的脈衝與 slot。
+有回返時，Primary 提出完整的 `$coupler.gates.cz`，只替換兩支 pulse 的 signed gain。第二行將 `$coupler.module.cz` 指向它。要讓下游實驗使用更新後的 gate，請一併選取兩行。
 檢查 [候選目的地與 Apply 規則](../v2/two_qubit/cz_amplitude/guide.md#preview-and-selected-apply) 再回答。
 
 ## two_qubit_local_z
@@ -94,8 +93,7 @@ Recipe 提交選定項目的 ID 和覆寫，並查寫回收據。`writeback_appl
 報告的 `relative_phase_deg` 是最大擬合速率對應的相對相位。找不到相位時，此欄為 null，`reason` 說明原因。
 頂層 `fit_quality` 轉交速率平方的干涉擬合診斷，不回報個別脈衝長度曲線的擬合品質。
 
-相位可辨識時，Primary 提出 Qubit2 脈衝的 phase 更新和 coupler 的 Qubit2 slot 兩筆候選。兩筆可獨立選取。
-Qubit2 的新 phase 是來源 Qubit1 phase 加上擬合的相對相位。參見 [候選目的地與 Apply 規則](../v2/two_qubit/constructive_phase/guide.md#review-and-apply-phase-proposals)。
+相位可辨識時，Primary 提出完整的 `$coupler.gates.cz`，只替換 `pulse_qubit2.phase`。新 phase 是來源 Qubit1 phase 加上擬合的相對相位。第二行將 `$coupler.module.cz` 指向它。請一併選取兩行。參見 [候選目的地與 Apply 規則](../v2/two_qubit/constructive_phase/guide.md#review-and-apply-phase-proposals)。
 
 ## two_qubit_conditional_phase
 
@@ -122,8 +120,7 @@ Recipe 的 `target` 物件仍用來綁定 aliases。
 
 `frequency_mhz` 是掃描範圍內唯一的 π 交點。沒有唯一交點時，`frequency_mhz` 為 null，`frequency_reason` 轉交分析的原因，不詢問寫回。
 `fit_quality` 為 null。
-有交點時，Primary 提出兩筆 CZ 脈衝頻率更新和兩筆 coupler slot 更新。
-[脈衝與 slot 各自套用](../v2/two_qubit/conditional_phase/guide.md#select-a-frequency-and-apply)，回答前請確認兩路需要更新的項目。
+有交點時，Primary 提出完整的 `$coupler.gates.cz`，只把兩支 pulse 的頻率換成擬合的共同載波。第二行將 `$coupler.module.cz` 指向它。請[核對並一併選取兩行](../v2/two_qubit/conditional_phase/guide.md#select-a-frequency-and-apply)。
 
 ## heralded_conditional_phase
 
@@ -133,7 +130,7 @@ Recipe 的 `target` 物件仍用來綁定 aliases。
 
 `frequency_mhz` 來自 [四類共同擬合斜率的 π 交點](../v2/heralded/conditional_phase/guide.md#read-the-joint-conditional-phase)，不以只有 gg 的交點替代。
 沒有唯一交點時同樣回 null 與 `frequency_reason`，不詢問寫回。
-有交點時，候選同樣是兩筆脈衝頻率和兩筆 slot 更新。
+有交點時，候選同樣是更新共同載波的 gate 與指向它的 slot。請一併選取兩行。
 
 ## two_qubit_rb
 

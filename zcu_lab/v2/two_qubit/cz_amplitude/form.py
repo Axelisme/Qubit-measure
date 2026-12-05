@@ -1,6 +1,6 @@
 """Fixed-capture two-line CZ amplitude inputs, never borrowed from another Form."""
 
-from zcu_tools.cfg_model import Hidden, Range, Slot, Template
+from zcu_tools.cfg_model import Hidden, Range, Slot
 from zcu_tools.gui.form_adapter import Form, FormContext
 
 from zcu_lab.v2.support.measure.cz_gate import captured_cz_gate
@@ -22,14 +22,7 @@ def make_form(ctx: FormContext) -> Form[CZAmplitudeCfg]:
     Enter a common scale range before running.
     """
     qubits = captured_qubits(ctx, require_coupler=True)
-    gate = captured_cz_gate(ctx, qubits)
-    gate_seed = (
-        gate
-        if ctx.has(gate.path)
-        else Template(
-            "cz_gate", bindings={"qubit1": qubits.qubit1, "qubit2": qubits.qubit2}
-        )
-    )
+    gate_seed = captured_cz_gate(ctx, qubits, cosine_fallback=True)
     readout = mux_readout_initial(ctx)
     return TwoQubitForm(
         CZAmplitudeCfg,

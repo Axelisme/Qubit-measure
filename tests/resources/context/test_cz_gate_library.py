@@ -12,7 +12,7 @@ from zcu_tools.resources.context.library import (
 )
 
 _GATE = "coupler.gates.cz"
-_CHILD = "coupler.pulses.cz_qubit1"
+_CHILD = "coupler.pulses.drive"
 _PULSE: dict[str, CfgInputValue] = {
     "type": "pulse",
     "ch": 0,
@@ -42,7 +42,7 @@ def library_2_0_path(tmp_path: Path) -> Path:
         {
             "format": "zcu.module-library",
             "format_version": "2.0",
-            "components": {"coupler": {"pulses": {"cz_qubit1": _PULSE}}},
+            "components": {"coupler": {"pulses": {"drive": _PULSE}}},
         },
         path,
     )
@@ -86,7 +86,7 @@ def test_2_0_library_upgrades_when_an_edit_writes_explicit_pulse_defaults(
     with library.edit() as edit:
         edit.set_module(_CHILD, spec)
     written = YAML().load(path)
-    assert written["components"]["coupler"]["pulses"]["cz_qubit1"]["mixer_freq"] is None
+    assert written["components"]["coupler"]["pulses"]["drive"]["mixer_freq"] is None
     assert written["format_version"] == "2.1"
 
 
@@ -162,7 +162,7 @@ def test_invalid_gate_entries_do_not_hide_valid_specs(tmp_path: Path) -> None:
             "format_version": "2.1",
             "components": {
                 "coupler": {
-                    "pulses": {"cz_qubit1": _PULSE, "misplaced": _GATE_RAW},
+                    "pulses": {"drive": _PULSE, "misplaced": _GATE_RAW},
                     "gates": {
                         "cz": _GATE_RAW,
                         "wrong_family": _PULSE,

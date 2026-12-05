@@ -22,14 +22,7 @@ def make_form(ctx: FormContext) -> Form[ConstructivePhaseCfg]:
     Run GE Post first; Open/Defaults never performs acquisition.
     """
     qubits = captured_qubits(ctx, require_coupler=True)
-    gate = captured_cz_gate(ctx, qubits)
-    gate_seed = (
-        gate
-        if ctx.has(gate.path)
-        else Template(
-            "cz_gate", bindings={"qubit1": qubits.qubit1, "qubit2": qubits.qubit2}
-        )
-    )
+    gate_seed = captured_cz_gate(ctx, qubits, cosine_fallback=True)
     readout = source(
         ctx,
         "$mux.module.readout",

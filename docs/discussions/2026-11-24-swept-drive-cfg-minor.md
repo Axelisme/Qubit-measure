@@ -1,7 +1,7 @@
 ---
 date: 2026-11-24
-status: active
-superseded_by: null
+status: superseded
+superseded_by: 2026-12-05-cz-gate-module.md
 related:
   - 2026-11-23-form-ref-not-copy.md
   - 2026-11-22-two-qubit-native-axis-cutover.md
