@@ -174,6 +174,16 @@ Note 列出每台其他儀器的名稱、Run-start 值、原生單位與 value�
 `run` 保存來源 run_id 與 experiment。Append owner 補 provenance 與 component 信封。
 Point proposal 保存新的 period 與 offset，record 不重複保存它們。接受時不讀目前 point、alias 或儀器。
 
+## CZ gate
+
+[`cz_gate.captured_cz_gate`](cz_gate.py) 用固定 capture 核對 gate 的元件名與
+`captured_qubits` 回傳的位置，再以 `$coupler.module.cz` 初始化 Gate。缺 slot 時必填
+欄位留空；不讀其他校準。表單降低成 native cfg 後，可播放的兩支 pulse 已展開。
+
+[`cz_gate.cz_gate_writeback_items`](cz_gate.py) 從來源 Run 的 native gate 產生
+`$coupler.gates.cz` 與 `$coupler.module.cz` 兩行提案。只替換 caller 指定的欄位，
+以 inline 保存本次 Run 的兩支 pulse。它不重新讀取 slot 或來源 pulse，也不執行 Apply。
+
 ## 其他 measure helpers
 
 `singleshot_shared.py` 從固定 Run DocumentSetCapture 讀取 chi/kappa 與可選 scalar 分析校準。

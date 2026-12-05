@@ -156,8 +156,7 @@ def build_program(config: RBCfg, soccfg: QickConfig, arm: RBArm) -> TimelineProg
         arm,
         x90=(config.x90_qubit1, config.x90_qubit2),
         x180=(config.x180_qubit1, config.x180_qubit2),
-        drive=config.drive,
-        phase_pair=config.phase_pair,
+        gate=config.gate,
     )
     builder.emit(readout, tag="terminal")
     return compile_depth_sweep(builder, arm)
@@ -264,8 +263,8 @@ class RBExp(Experiment[RBResult, RBCfg]):
         ),
         result_type=RBResult,
         cfg_type=RBCfg,
-        # ADR-0069: New major because RBInputs no longer stores initial_delay.
-        cfg_schema_version="8.0",
+        # ADR-0069: Replacing drive and phase_pair with gate requires a new cfg major.
+        cfg_schema_version="9.0",
         tag="two_qubit/rb",
         result_builder=restore_result,
     )

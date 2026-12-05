@@ -542,8 +542,7 @@ def build_program(
         arm,
         x90=(config.x90_qubit1, config.x90_qubit2),
         x180=(config.x180_qubit1, config.x180_qubit2),
-        drive=config.drive,
-        phase_pair=config.phase_pair,
+        gate=config.gate,
     )
     builder.emit(readout, tag="terminal")
     return compile_depth_sweep(builder, arm)
@@ -667,8 +666,8 @@ class RBHeraldedExp(Experiment[RBHeraldedResult, RBHeraldedCfg]):
             ),
             result_type=RBHeraldedResult,
             cfg_type=RBHeraldedCfg,
-            # ADR-0069: New major because RBInputs no longer stores initial_delay.
-            cfg_schema_version="5.0",
+            # ADR-0069: Replacing drive and phase_pair with gate requires a new cfg major.
+            cfg_schema_version="6.0",
             tag="two_qubit/rb_heralded",
             result_builder=restore_result,
         )
