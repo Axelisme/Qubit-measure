@@ -9,7 +9,7 @@ from dataclasses import replace
 import numpy as np
 import pytest
 from numpy.typing import NDArray
-from zcu_tools.simulate import evolution
+from zcu_tools.simulate import baths, evolution
 
 from ._engine import batch, track
 
@@ -149,6 +149,51 @@ def test_idle_omits_negligible_transfer_without_changing_populations(
         * np.exp((-_QUBIT_GAMMA2 - 2j * np.pi * _QUBIT_GHZ) * duration)
     )
     assert tight[0, 3, 1] == pytest.approx(expected, abs=1e-14)
+
+
+def test_grouped_evolution_is_covariant_under_eigenvector_phases() -> None:
+    energies = np.array([0.0, 0.03, 0.08, 0.1101])
+    operator = np.zeros((4, 4), dtype=complex)
+    operator[0, 1], operator[2, 3] = 1, 0.6 + 0.8j
+    operator += operator.conj().T
+    channel = baths.CapacitiveLoss(0.8, 1000)
+    phase = np.diag(np.exp(1j * np.array([0.2, -1.1, 0.7, 0.5])))
+    initial = _initial(0)
+    timeline = batch(1, duration=2.3)
+
+    def evolve(op: NDArray[np.complex128], rho: NDArray[np.complex128]):
+        gamma = np.zeros_like(op.real)
+        bath = baths.grouped_rates(
+            energies,
+            (baths.BathSource(op, channel),),
+            gamma,
+            temperature_k=0.08,
+            k=1,
+        )
+        assert bath.groups
+        model = evolution.SecularModel(
+            (0,),
+            "grouped-gauge",
+            energies,
+            np.eye(4, dtype=complex),
+            (),
+            bath.total_rates_per_ns,
+            gamma,
+            coherence_groups=bath.groups,
+        )
+        with (
+            closing(evolution.ModelSource(rho, lambda _: model)) as source,
+            closing(evolution.Engine(1, families=("t4",), backend="cpu")) as engine,
+        ):
+            return engine.evolve(source, (timeline,), budget=1e-9).densities[0]
+
+    density = evolve(operator, initial)
+    # The excited spectator sector had no coherence before the grouped jump.
+    assert abs(density[3, 1]) > 0.01
+    phased = evolve(phase.conj().T @ operator @ phase, phase.conj().T @ initial @ phase)
+    np.testing.assert_allclose(
+        phased, phase.conj().T @ density @ phase, rtol=0, atol=1e-12
+    )
 
 
 def test_unmigrated_dop853_ignores_groups_during_a_drive() -> None:

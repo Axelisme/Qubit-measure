@@ -12,6 +12,8 @@ from typing import ClassVar, Literal
 import numpy as np
 from numpy.typing import NDArray
 
+from ..baths import CoherenceGroup as CoherenceGroup
+from ..baths import CoherenceLine as CoherenceLine
 from ._validation import density, hermitian, integers, owned, ragged, shape
 from .routing_history import RoutingHistory
 
@@ -126,13 +128,6 @@ class SecularDrive:
         shape(y, x.shape, "quadrature drive")
         object.__setattr__(self, "in_phase_ghz", x)
         object.__setattr__(self, "quadrature_ghz", y)
-
-
-type CoherenceLine = tuple[int, int, complex]
-"""One (target, source, amplitude) line in the energy basis; amplitude in ns^-1/2."""
-
-type CoherenceGroup = tuple[CoherenceLine, ...]
-"""Lines in one common-bath jump, with unique sources and unique targets."""
 
 
 def _coherence_line(line: object, size: int, label: str) -> CoherenceLine:

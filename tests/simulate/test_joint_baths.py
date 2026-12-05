@@ -53,6 +53,140 @@ def test_quasiparticle_low_temperature_is_finite_zero_temperature_limit() -> Non
     np.testing.assert_allclose(tiny, cold, rtol=1e-12, atol=0)
 
 
+def test_same_source_near_lines_keep_complex_directional_amplitudes() -> None:
+    from zcu_tools.simulate import baths
+
+    assert callable(getattr(baths, "grouped_rates", None)), "bath grouping is missing"
+    energy = np.array([0.0, 1.0, 4.0, 5.001, 9.0, 11.0])
+    op = np.zeros((6, 6), dtype=complex)
+    op[0, 1], op[2, 3], op[4, 5] = 1j, 0.6 - 0.8j, 1
+    op += op.conj().T
+    channel = baths.CapacitiveLoss(0.8, 1000)
+    warm = baths.directional_rates(energy, op, channel, temperature_k=0.08)
+    result = baths.grouped_rates(
+        energy,
+        (baths.BathSource(op, channel),),
+        np.zeros_like(warm),
+        temperature_k=0.08,
+        k=1,
+    )
+
+    groups = {frozenset((i, j) for i, j, _ in group) for group in result.groups}
+    assert groups == {frozenset({(0, 1), (2, 3)}), frozenset({(1, 0), (3, 2)})}
+    for group in result.groups:
+        for target, source, amplitude in group:
+            assert amplitude == pytest.approx(
+                np.sqrt(warm[target, source]) * op[target, source]
+            )
+    np.testing.assert_allclose(result.total_rates_per_ns, warm, rtol=0, atol=0)
+    residual = np.zeros_like(warm)
+    residual[4, 5], residual[5, 4] = warm[4, 5], warm[5, 4]
+    np.testing.assert_allclose(result.residual_rates_per_ns, residual, rtol=0, atol=0)
+    assert result.rejected_groups == 0
+
+
+def test_grouping_is_pairwise_and_keeps_independent_sources_separate() -> None:
+    from zcu_tools.simulate import baths
+
+    assert callable(getattr(baths, "grouped_rates", None)), "bath grouping is missing"
+    energy = np.array([0.0, 1.0, 4.0, 5.006, 9.0, 10.012])
+    op = np.zeros((6, 6), dtype=complex)
+    op[0, 1] = op[2, 3] = op[4, 5] = 1
+    op += op.conj().T
+    # Cold down rate is about 0.08/ns. Spacing 0.006 GHz is inside its
+    # half-width, but 0.012 GHz is outside (after conversion to rad/ns).
+    channel = baths.CapacitiveLoss(0.8, 1000)
+    gamma = np.zeros_like(op.real)
+    grouped = baths.grouped_rates(
+        energy, (baths.BathSource(op, channel),), gamma, temperature_k=0, k=1
+    )
+    assert len(grouped.groups) == 1 and len(grouped.groups[0]) == 2
+    assert grouped.rejected_groups == 0
+    expected = baths.directional_rates(energy, op, channel, temperature_k=0)
+    np.testing.assert_allclose(grouped.total_rates_per_ns, expected, rtol=0, atol=0)
+
+    separate = []
+    for target, source in [(0, 1), (2, 3), (4, 5)]:
+        isolated = np.zeros_like(op)
+        isolated[target, source] = isolated[source, target] = 1
+        separate.append(baths.BathSource(isolated, channel))
+    independent = baths.grouped_rates(
+        energy, tuple(separate), gamma, temperature_k=0, k=1
+    )
+    assert independent.groups == ()
+    np.testing.assert_allclose(
+        independent.residual_rates_per_ns, expected, rtol=0, atol=0
+    )
+    filtered = baths.grouped_rates(
+        energy,
+        (baths.BathSource(op, channel),),
+        gamma,
+        temperature_k=0,
+        k=1,
+        minimum_rate_per_ns=0.09,
+    )
+    assert filtered.groups == ()
+    np.testing.assert_allclose(filtered.residual_rates_per_ns, expected, rtol=0, atol=0)
+
+
+def test_grouping_uses_the_smaller_total_linewidth_including_pure_dephasing() -> None:
+    from zcu_tools.simulate import baths
+
+    assert callable(getattr(baths, "grouped_rates", None)), "bath grouping is missing"
+    energy = np.array([0.0, 1.0, 4.0, 5.01, 9.0])
+    op = np.zeros((5, 5), dtype=complex)
+    op[0, 1] = op[1, 0] = op[2, 3] = op[3, 2] = 1
+    other = np.zeros_like(op)
+    other[0, 3] = other[3, 0] = other[0, 4] = other[4, 0] = 1
+    channel = baths.CapacitiveLoss(0.8, 1000)
+    common_bath = baths.BathSource(op, channel)
+    gamma = np.zeros((5, 5))
+    gamma[0, 1] = gamma[1, 0] = 0.03
+    # The first line's width exceeds the 0.063 rad/ns split; the second
+    # is narrower unless the independent 3->0 leakage transition is present.
+    narrow = baths.grouped_rates(energy, (common_bath,), gamma, temperature_k=0, k=1)
+    assert narrow.groups == ()
+    broad = baths.grouped_rates(
+        energy,
+        (common_bath, baths.BathSource(other, channel)),
+        gamma,
+        temperature_k=0,
+        k=1,
+    )
+    assert len(broad.groups) == 1
+    assert {(i, j) for i, j, _ in broad.groups[0]} == {(0, 1), (2, 3)}
+
+
+@pytest.mark.parametrize("shared", ["target", "source"])
+def test_nonmatching_near_lines_warn_and_are_counted_as_rejected(shared: str) -> None:
+    from zcu_tools.simulate import baths
+
+    assert callable(getattr(baths, "grouped_rates", None)), "bath grouping is missing"
+    energy = np.array([0.0, 1.0, 1.001] if shared == "target" else [0.0, 0.001, 1.0])
+    op = np.zeros((3, 3), dtype=complex)
+    op[0, 2] = 1
+    op[0, 1] = shared == "target"
+    op[1, 2] = shared == "source"
+    op += op.conj().T
+    channel = baths.CapacitiveLoss(0.8, 1000)
+    with pytest.warns(RuntimeWarning, match="2.*shared source or target"):
+        grouped = baths.grouped_rates(
+            energy,
+            (baths.BathSource(op, channel),),
+            np.zeros((3, 3)),
+            temperature_k=0.08,
+            k=1,
+        )
+    assert grouped.groups == ()
+    assert grouped.rejected_groups == 2  # one candidate each for up and down
+    np.testing.assert_allclose(
+        grouped.residual_rates_per_ns,
+        baths.directional_rates(energy, op, channel, temperature_k=0.08),
+        rtol=0,
+        atol=0,
+    )
+
+
 def test_markov_dephasing_collapse_matches_echo_and_photon_rates() -> None:
     from zcu_tools.simulate.dephasing import (
         dephasing_operators,
