@@ -37,7 +37,14 @@ def library_socket(qapp, tmp_path: Path):
         control.set_module(
             require_target(parameters),
             PULSE,
-            PulseSpec(ch=0, nqz=1, freq=100.0, gain=0.2, waveform=WAVEFORM),
+            PulseSpec(
+                ch=0,
+                nqz=1,
+                freq=100.0,
+                gain=0.2,
+                waveform=WAVEFORM,
+                metadata={"fidelity": 0.8, "note": "prior run"},
+            ),
         )
         fx.start()
         sock = open_client(fx.service.port)
@@ -88,6 +95,96 @@ def test_ml_edit_writes_path_array_edits_and_evaluated_expressions(
     written = capture_focus(fx.ctrl.context_control).library.module_spec(PULSE)
     assert isinstance(written, PulseSpec)
     assert (written.gain, written.freq, written.waveform) == (0.75, 120.0, WAVEFORM)
+
+
+def test_ml_edit_sets_one_metadata_key_with_form_edits(library_socket) -> None:
+    fx, sock = library_socket
+    reply = ml_edit(
+        sock,
+        "module",
+        PULSE,
+        [
+            {"path": ["metadata", "fidelity"], "value": 0.99},
+            {"path": ["gain"], "value": 0.4},
+        ],
+    )
+    assert reply["ok"] is True, reply
+    assert reply["result"] == {"valid": True, "errors": []}
+    written = capture_focus(fx.ctrl.context_control).library.module_spec(PULSE)
+    assert isinstance(written, PulseSpec)
+    assert written.gain == 0.4
+    assert written.metadata == {"fidelity": 0.99, "note": "prior run"}
+
+
+def test_ml_edit_replaces_complete_metadata_with_literal_json(library_socket) -> None:
+    fx, sock = library_socket
+    replacement = {
+        "__kind": "calibration",
+        "result": {"expr": "not code", "ci": [0.9, None]},
+    }
+    reply = ml_edit(
+        sock, "module", PULSE, [{"path": ["metadata"], "value": replacement}]
+    )
+    assert reply["ok"] is True, reply
+    assert reply["result"] == {"valid": True, "errors": []}
+    written = capture_focus(fx.ctrl.context_control).library.module_spec(PULSE)
+    assert written.metadata == replacement
+
+
+@pytest.mark.parametrize(
+    ("edits", "expected"),
+    [
+        (
+            [
+                {"path": ["freq"], "value": 130.0},
+                {"path": ["metadata", "nested", "key"], "value": 0},
+                {"path": ["metadata", "fit"], "value": [float("inf")]},
+            ],
+            {
+                ("metadata", "nested", "key"): "expected",
+                ("metadata", "fit"): "finite number",
+            },
+        ),
+        (
+            [
+                {"path": ["metadata", "fidelity"], "value": 0.99},
+                {"path": ["missing"], "value": 1},
+            ],
+            {("missing",): "Unknown form field"},
+        ),
+        (
+            [
+                {"path": ["gain"], "value": "bad"},
+                {"path": ["metadata"], "value": []},
+            ],
+            {("gain",): "", ("metadata",): "mapping"},
+        ),
+        (
+            [
+                {"path": ["freq"], "value": 130.0},
+                {"path": ["metadata", ""], "value": "bad"},
+            ],
+            {("metadata", ""): "nonempty string key"},
+        ),
+    ],
+    ids=["metadata-paths-and-values", "form-path", "both-invalid", "empty-key"],
+)
+def test_ml_edit_batch_errors_name_paths_and_leave_library_unchanged(
+    library_socket, edits, expected
+) -> None:
+    fx, sock = library_socket
+    control = fx.ctrl.context_control
+    before = capture_focus(control).library.document()
+    reply = ml_edit(sock, "module", PULSE, edits)
+    assert reply["ok"] is True, reply
+    assert reply["result"]["valid"] is False
+    errors = {
+        tuple(error["path"]): error["message"] for error in reply["result"]["errors"]
+    }
+    assert errors.keys() == expected.keys()
+    for path, reason in expected.items():
+        assert errors[path] and reason in errors[path]
+    assert capture_focus(control).library.document() == before
 
 
 def test_ml_edit_invalid_field_leaves_library_unchanged_and_names_its_path(
