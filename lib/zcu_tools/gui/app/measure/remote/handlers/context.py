@@ -11,6 +11,7 @@ import numpy as np
 from zcu_tools.gui.remote.errors import ErrorCode, RemoteError
 from zcu_tools.gui.session.value_lookup import MissingValue, ValueInfo
 
+from ..form_observation import form_error_rows
 from ._wire_values import context_wire_value
 
 if TYPE_CHECKING:
@@ -216,7 +217,8 @@ def h_context_ml_render_role(
     """Render the template named by role_id; unknown IDs return invalid_params.
 
     Return library kind, partition, suggested name, and entry content with
-    errors at saved field paths. Missing required aliases return invalid_params.
+    errors at saved field paths. Missing required aliases and Slots bound to
+    incompatible families return invalid_params.
     This read does not acquire control, write, or change any capture.
     """
     rendered = adapter.ctrl.render_template(str(params["role_id"]))
@@ -225,8 +227,5 @@ def h_context_ml_render_role(
         "partition": rendered.partition,
         "default_name": rendered.default_name,
         "content": rendered.content,
-        "errors": [
-            {"path": list(path), "message": message}
-            for path, message in rendered.errors.items()
-        ],
+        "errors": form_error_rows(rendered.errors),
     }

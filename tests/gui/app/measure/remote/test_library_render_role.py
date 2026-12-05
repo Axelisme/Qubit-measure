@@ -3,9 +3,11 @@
 import pytest
 from ruamel.yaml import YAML
 from zcu_tools.cfg_model import (
+    BathResetSpec,
     ConstWaveformCfg,
     Expr,
     MuxReadoutSpec,
+    PulseReadoutSpec,
     PulseResetSpec,
     PulseSpec,
     Slot,
@@ -14,6 +16,7 @@ from zcu_tools.cfg_model import (
 from zcu_tools.gui.remote.errors import ErrorCode
 from zcu_tools.gui.session.aliases import AliasRow
 from zcu_tools.gui.session.ui.new_entry_dialog import NewEntryDialog
+from zcu_tools.resources.document_names import ARB_WAVEFORMS_DIRNAME
 
 from tests.gui._context_reads import capture_focus
 from tests.gui._dialog_fakes import RecordingDialogPresenter
@@ -41,6 +44,9 @@ def application_templates() -> dict[str, TemplateDef]:
         ),
         "synthetic.reset": TemplateDef(
             PulseResetSpec, "Reset", {"pulse_cfg": Slot("Q1.pulses.seed")}, "seed"
+        ),
+        "synthetic.bath_reset": TemplateDef(
+            BathResetSpec, "Bath reset", {"pi2_cfg": Slot("{qubit}.readout.seed")}
         ),
         "synthetic.const": TemplateDef(ConstWaveformCfg, "Envelope", {"length": 0.5}),
         "synthetic.mux:blank": TemplateDef(
@@ -142,6 +148,23 @@ def test_observer_renders_complete_role_and_file_reload_matches_gui_new(
     assert capture_focus(control).library.module_spec("Q1.pulses.gui_pi") == loaded
 
 
+def test_observer_render_does_not_create_a_missing_arb_asset_directory(
+    working_point: PointApplication,
+) -> None:
+    info = working_point.controller.context_control.get_entry_info()
+    assert info is not None
+    asset_dir = info.database_path / ARB_WAVEFORMS_DIRNAME
+    assert not asset_dir.exists()
+    working_point.result("control.release", {})
+
+    rendered = working_point.result(
+        "context.ml_render_role", {"role_id": "synthetic.const"}
+    )
+
+    assert rendered["errors"] == []
+    assert not asset_dir.exists()
+
+
 def test_blank_role_omits_missing_fields_even_when_spec_has_a_default(
     working_point: PointApplication,
 ) -> None:
@@ -210,6 +233,37 @@ def test_render_preserves_slot_as_a_library_key(
     assert content["type"] == "reset/pulse"
     assert content["pulse_cfg"] == "Q1.pulses.seed"
     assert rendered["errors"] == []
+
+
+def test_render_reports_incompatible_slot_family_as_invalid_params(
+    working_point: PointApplication,
+) -> None:
+    control = working_point.controller.context_control
+    control.apply_alias_rows((AliasRow("qubit", "Q1"),), point="base")
+    control.set_module(
+        require_target(capture_focus(control)),
+        "Q1.readout.seed",
+        PulseReadoutSpec(
+            gen_ch=2,
+            nqz=1,
+            freq=234.0,
+            gain=0.2,
+            ro_ch=0,
+            ro_length=0.5,
+            waveform=ConstWaveformCfg(length=0.5),
+        ),
+    )
+
+    reply = working_point.rpc(
+        "context.ml_render_role", {"role_id": "synthetic.bath_reset"}
+    )
+
+    assert reply["ok"] is False, reply
+    error = reply["error"]
+    assert isinstance(error, dict)
+    assert error["code"] == ErrorCode.INVALID_PARAMS
+    # Diagnostics name the slot after the placeholder resolves against the capture.
+    assert "Q1.readout.seed" in error["message"]
 
 
 def test_render_reports_waveform_partition(working_point: PointApplication) -> None:

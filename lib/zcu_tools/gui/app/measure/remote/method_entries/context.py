@@ -146,7 +146,8 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
             "an array path in saved content and a message. An empty list means "
             "content is a valid Spec. Insert it under "
             "components.<component>.<partition>.<name> in library.yaml, then reload. "
-            "Missing required alias bindings or unknown roles return invalid_params. "
+            "Missing required alias bindings, unknown roles, and Slots bound to "
+            "incompatible module families return invalid_params. "
             "Does not write or change focus or existing captures.",
             (required_string("role_id", "Role id from context.ml_list_roles"),),
             readonly=True,

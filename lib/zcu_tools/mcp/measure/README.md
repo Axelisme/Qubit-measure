@@ -1,6 +1,6 @@
 # `zcu_tools/mcp/measure/`
 
-**Last updated:** 2026-12-05，持久檔案編輯與範本 render
+**Last updated:** 2026-12-05，持久檔案編輯、範本 render 與 Slot 錯誤
 
 **讀者：** agent、framework-dev。查閱量測 MCP 的啟動、表單、operation 與寫回契約。
 
@@ -109,7 +109,8 @@ Recipe 內部仍走 owner API，無須改成直接編輯檔案。
 2. 呼叫 `context.ml_render_role`，例如傳 `{"role_id": "readout/mux:blank"}`。
    回覆包含 `kind`、`partition`、`default_name`、`content` 與 `errors`。
    Render 不需要 holder，不改檔、不切換焦點，也不更新既有 capture。
-   範本的佔位符取自同名的已解析 alias。缺少綁定或 role 不存在時回 `invalid_params`。
+   範本的佔位符取自同名的已解析 alias。缺少綁定、role 不存在，或 Slot 指向不相容的 module family 時回
+   `invalid_params`，並指出缺少的 alias、不存在的 role 或不相容的 Slot 路徑。
 3. 補齊 `errors` 列出的每個欄位，再依[檔案讀寫流程](#point-檔案讀寫)取得控制權並編輯
    `library.yaml`。將 `content` 放入 `components.<component>.<partition>.<name>`，
    例如 `components.R1.readout.mux`。可以用 `default_name`，或自己選未使用的名稱。

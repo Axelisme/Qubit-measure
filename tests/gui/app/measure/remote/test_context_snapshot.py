@@ -454,6 +454,21 @@ def test_snapshot_library_path_reads_only_selected_spec_fields(
     assert "'missing'" in str(invalid["message"])
 
 
+def test_snapshot_reads_an_empty_string_as_a_literal_mapping_key(
+    application: PointApplication,
+) -> None:
+    application.open_entry()
+    application.result("point.new", {"label": "working"})
+    context = application.controller.context_control
+    context.set_parameter(saved_target(capture_focus(context)), "general.ext", {"": 7})
+
+    path = ["point", "general", "ext", ""]
+    selected = application.result("context.snapshot", {"path": path})
+
+    assert selected["path"] == path
+    assert selected["value"] == 7
+
+
 def test_snapshot_point_path_does_not_consume_unselected_library_source_fault(
     application: PointApplication, tmp_path: Path
 ) -> None:
@@ -490,6 +505,36 @@ def test_snapshot_point_path_does_not_consume_unselected_library_source_fault(
     )
     assert invalid["code"] == ErrorCode.INVALID_PARAMS
     assert "'missing'" in str(invalid["message"])
+
+
+def test_snapshot_path_names_general_when_the_section_is_absent(
+    application: PointApplication,
+) -> None:
+    application.open_entry()
+    application.result("point.new", {"label": "working"})
+    captured = capture_focus(application.controller.context_control)
+    content = captured.point_content()
+    del snapshot_mapping(content.root)["general"]
+    application.state.set_context(
+        replace(
+            application.state.session_env,
+            parameters=DocumentSetCapture(
+                point=content,
+                library=captured.library,
+                target=captured.target,
+                roles=None,
+            ),
+        )
+    )
+
+    reply = application.rpc(
+        "context.snapshot", {"path": ["point", "general", "description"]}
+    )
+
+    assert reply["ok"] is False
+    error = snapshot_mapping(reply["error"])
+    assert error["code"] == ErrorCode.INVALID_PARAMS
+    assert "segment 'general'" in str(error["message"])
 
 
 def test_invalid_snapshot_target_path_precedes_unselected_point_source_fault(
@@ -766,6 +811,7 @@ def test_snapshot_path_reads_complete_subtree_before_summaries(
         (["aliases", True, "resolved"], "segment True"),
         (["point", "components", "Q1", "rate", "child"], "segment 'child'"),
         (["point", "", "components"], "segment ''"),
+        (["point", "general", "ext", "", "child"], "segment ''"),
         ([], "nonempty array"),
         ([0, "rate"], "segment 0"),
         (["md", "rate"], "segment 'md'"),

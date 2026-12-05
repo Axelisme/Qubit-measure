@@ -267,7 +267,7 @@ def _parameter_index(value: list[YamlValue], segment: object, *, dotted: bool) -
 
 
 def _parameter_key(segment: object) -> str:
-    if not isinstance(segment, str) or not segment:
+    if not isinstance(segment, str):
         raise ProjectionPathError(segment)
     return segment
 
@@ -280,6 +280,14 @@ def _parameter_path(path: str | ProjectionPath) -> tuple[str, ProjectionPath]:
     else:
         root, *suffix = path
     return _parameter_key(root), tuple(suffix)
+
+
+def _parameter_field_error(
+    path: str | ProjectionPath, segment: str, *, reason: str = ""
+) -> AttributeError:
+    if isinstance(path, str):
+        return AttributeError(f"{path}: {reason}" if reason else path)
+    return ProjectionPathError(segment)
 
 
 class ParameterContent(RootModel[YamlValue]):
@@ -440,8 +448,8 @@ class ParameterContent(RootModel[YamlValue]):
     def summary(self, describe: Callable[[object], object]) -> dict[str, object]:
         """Describe sequence leaves and project only the scalar fields emitted.
 
-        describe receives each sequence without consuming its elements. Other
-        output leaves retain their field validation. Nested model dictionaries
+        describe receives detached sequences without validating their elements.
+        Other output leaves retain their field validation. Nested model dictionaries
         are traversed by declared fields, not validated as complete components.
         Missing or malformed fields needed for the output raise owner errors.
         No wire conversion, file access or empty-on-error substitution occurs.
@@ -518,7 +526,7 @@ class ParameterContent(RootModel[YamlValue]):
         return {
             key: self._summary_mapping((*path, key), value, describe)
             if isinstance(value, dict)
-            else describe(value)
+            else describe(deepcopy(value))
             if isinstance(value, list)
             else self._field_value((*path, key))
             for key, value in node.items()
@@ -632,7 +640,12 @@ class ParameterContent(RootModel[YamlValue]):
         self, path: str | ProjectionPath
     ) -> tuple[YamlValue, core_schema.CoreSchema]:
         root, suffix = _parameter_path(path)
-        node, root_model = self._root_field(root)
+        try:
+            node, root_model = self._root_field(root)
+        except AttributeError as exc:
+            if isinstance(path, str):
+                raise
+            raise ProjectionPathError(root) from exc
         prefix: list[str | int] = [root]
         model: type[BaseModel] | None = root_model
         annotation: object = YamlValue
@@ -661,11 +674,7 @@ class ParameterContent(RootModel[YamlValue]):
                 and model is not None
                 and model.model_config.get("extra") != "allow"
             ):
-                raise (
-                    AttributeError(path)
-                    if isinstance(path, str)
-                    else ProjectionPathError(part)
-                )
+                raise _parameter_field_error(path, part)
             if field is not None and model is not None:
                 annotation = field.rebuild_annotation()
                 schema = model_field_schema(model, part)
@@ -683,11 +692,7 @@ class ParameterContent(RootModel[YamlValue]):
                 node = self._default_value(tuple(prefix), schema)
                 defaulted = True
             else:
-                raise (
-                    AttributeError(f"{path}: field is not set")
-                    if isinstance(path, str)
-                    else ProjectionPathError(part)
-                )
+                raise _parameter_field_error(path, part, reason="field is not set")
             model = self._nested_model(annotation)
         # A default has already passed its own schema. Revalidating its serialized
         # value would turn an omitted optional field into an explicit null input.

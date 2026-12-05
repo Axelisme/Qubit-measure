@@ -108,15 +108,32 @@ class ArbWaveformDatabase:
 
     def list(self) -> list[str]:
         """List all available data keys without opening each archive."""
-        return [entry.data_key for entry in self.list_entries()]
+        return self.list_keys_at(self._root)
+
+    @staticmethod
+    def list_keys_at(directory: Path) -> list[str]:
+        """List keys in an asset directory without creating it or opening archives.
+
+        An absent directory has no keys. Other filesystem failures propagate.
+        """
+        return [
+            entry.data_key for entry in ArbWaveformDatabase._list_entries(directory)
+        ]
 
     def list_entries(self) -> list[ArbWaveformListEntry]:
         """List cheap directory entries without opening each `.npz` payload."""
-        db_path = self._root
+        return self._list_entries(self._root)
+
+    @staticmethod
+    def _list_entries(directory: Path) -> list[ArbWaveformListEntry]:
+        try:
+            paths = list(directory.iterdir())
+        except FileNotFoundError:
+            return []
         entries: list[ArbWaveformListEntry] = []
-        for path in db_path.glob("*.npz"):
+        for path in paths:
             data_key = path.stem
-            if not _DATA_KEY_RE.fullmatch(data_key):
+            if path.suffix != ".npz" or not _DATA_KEY_RE.fullmatch(data_key):
                 continue
             stat = path.stat()
             entries.append(

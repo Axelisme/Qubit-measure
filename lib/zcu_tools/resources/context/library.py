@@ -200,24 +200,18 @@ def _validate_names(document: ModuleLibraryDocument) -> None:
 def _put_module(document: ModuleLibraryDocument, path: str, value: ModuleSpec) -> None:
     component, partition, name = _root_parts(path, kind="module")
     spec = module_spec_from_raw(value)
+    if partition != library_spec_partition(type(spec)):
+        raise ValueError(f"Wrong module family for partition: {path!r}")
     library = document.components.setdefault(component, ComponentLibrary())
     match partition:
         case "pulses":
-            if not isinstance(spec, PulseSpec):
-                raise ValueError(f"Wrong module family for partition: {path!r}")
-            library.pulses[name] = spec
+            library.pulses[name] = PulseSpec.model_validate(spec)
         case "readout":
-            if not spec.type.startswith("readout/"):
-                raise ValueError(f"Wrong module family for partition: {path!r}")
             library.readout[name] = _READOUT_SPEC.validate_python(spec)
         case "reset":
-            if not spec.type.startswith("reset/"):
-                raise ValueError(f"Wrong module family for partition: {path!r}")
             library.reset[name] = _RESET_SPEC.validate_python(spec)
         case "gates":
-            if not isinstance(spec, CZGateSpec):
-                raise ValueError(f"Wrong module family for partition: {path!r}")
-            library.gates[name] = spec
+            library.gates[name] = CZGateSpec.model_validate(spec)
         case _:
             raise ValueError(f"Invalid module partition: {path!r}")
 

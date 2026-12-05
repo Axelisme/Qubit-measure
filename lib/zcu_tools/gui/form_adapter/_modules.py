@@ -57,6 +57,7 @@ from zcu_tools.program.v2.modules.waveform import (
 from ._converters import model_converters, module_converter
 from ._display import field_display
 from ._seeds import (
+    IncompatibleSlotFamilyError,
     complete_input,
     declaration_seed,
     inline_wrapper,
@@ -772,7 +773,7 @@ class ModuleField:
                 else env.library.module_spec(key)
             )
             if not isinstance(spec, self.specs):
-                raise ValueError(f"Slot {node.path!r} has incompatible module family")
+                raise IncompatibleSlotFamilyError(node.path)
             if not node.copy:
                 return {"kind": "ref", "name": key}
             model = selected_model(

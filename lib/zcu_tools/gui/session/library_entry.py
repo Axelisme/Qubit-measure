@@ -148,10 +148,12 @@ class LibraryEntryForm[S: ModuleSpec | WaveformSpec](ABC):
         self._form = module_form(spec_type)
         self._parameters = parameters
         self._env = FormEnv(parameters=parameters, library=parameters.library)
+        self._template_definition: TemplateDef | None = None
         if isinstance(spec, _EntryTemplate):
             projected = self._form.template_input(
                 spec.template, spec.catalog, self._env
             )
+            self._template_definition = spec.catalog[spec.template.id]
         else:
             projected = self._form.input_from_spec(spec, self._env)
         model = _with_arb_choices(projected.model, tuple(arb_names))
@@ -220,12 +222,16 @@ class LibraryEntryForm[S: ModuleSpec | WaveformSpec](ABC):
             return value
         return self._form.to_cfg(value, self._env)
 
-    def render(self, definition: TemplateDef) -> LibraryRoleRender:
-        """Project this fresh template draft with the name and family in definition.
+    def render(self) -> LibraryRoleRender:
+        """Project this draft using the name and family of its own template.
 
-        Use the fixed capture and do not write. Return complete saved Spec
-        content, or surviving preview values with errors at saved field paths.
+        Evaluate current input against the fixed capture without writing.
+        Return saved Spec content or partial content with saved-path errors.
+        Drafts opened from existing Specs raise ValueError.
         """
+        definition = self._template_definition
+        if definition is None:
+            raise ValueError("Only drafts created from a library template can render")
         value = self.result()
         if isinstance(value, FormErrors):
             input = self._state.input

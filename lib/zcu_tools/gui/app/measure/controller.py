@@ -21,6 +21,7 @@ from zcu_tools.gui.app.measure.services.experiment_reload import (
 from zcu_tools.gui.control_identity import ControlIdentity
 from zcu_tools.gui.event_bus import BaseEventBus as EventBus
 from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputError
+from zcu_tools.gui.form_adapter import IncompatibleSlotFamilyError
 from zcu_tools.gui.plotting import FigureContainer
 from zcu_tools.gui.session.aliases import scalar_alias_bindings
 from zcu_tools.gui.session.events import (
@@ -979,8 +980,9 @@ class Controller:
     def render_template(self, template_id: str) -> LibraryRoleRender:
         """Render the named template against one focused capture without writing.
 
-        Unknown template IDs and unbound same-named placeholders raise
-        InvalidInputError. Incomplete values return partial content and field errors.
+        Unknown template IDs, unbound same-named placeholders and Slots with
+        incompatible families raise InvalidInputError. Incomplete values return
+        partial content and field errors.
         """
         try:
             definition = self.get_template(template_id)
@@ -1000,13 +1002,20 @@ class Controller:
                 "Bind these names in Aliases before rendering the entry."
             ),
         )
-        entry = new_library_entry(
-            parameters,
-            Template(template_id, bindings=bindings),
-            self._registry.templates,
-            arb_names=self._arb_waveform_svc.list_data_keys(),
-        )
-        return entry.render(definition)
+        arb_names = self._arb_waveform_svc.list_data_keys()
+        try:
+            entry = new_library_entry(
+                parameters,
+                Template(template_id, bindings=bindings),
+                self._registry.templates,
+                arb_names=arb_names,
+            )
+        except IncompatibleSlotFamilyError as exc:
+            raise InvalidInputError(
+                f"Template {template_id!r} has an incompatible module family "
+                f"at slot {exc.slot_path!r}."
+            ) from exc
+        return entry.render()
 
     # ------------------------------------------------------------------
     # Project root and settings

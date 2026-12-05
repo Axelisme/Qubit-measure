@@ -1,6 +1,6 @@
 # `gui.app.measure.remote`
 
-**Last updated:** 2026-12-05，持久檔案編輯與範本 render
+**Last updated:** 2026-12-05，持久檔案編輯、範本 render 與 Slot 錯誤
 
 **讀者：** framework-dev。量測 GUI 的 RPC 方法、控制權與來源投影契約。
 
@@ -356,8 +356,9 @@ global 或 point 的固定 capture 建立內容，回 `{kind, partition, default
 不完整時回已有的值，errors 用存檔欄位的陣列路徑，不含 Form wrapper。例如 pulse 時長
 是 `["waveform", "length"]`，mux tone 的 ADC 是 `["tones", index, "ro_ch"]`。
 
-角色的佔位符取自同名 resolved aliases，不由條目名稱決定。缺少必要 alias 或 role 不存在時回
-`invalid_params`。Render 不需要 holder，不寫檔，也不改焦點或既有 capture。
+角色的佔位符取自同名 resolved aliases，不由條目名稱決定。缺少必要 alias、role 不存在，
+或 Slot 指向不相容的 module family 時回 `invalid_params`。
+Render 不需要 holder，不寫檔或建立資產目錄，也不改焦點或既有 capture。
 呼叫端補齊所有錯誤欄位後才[寫檔並 reload](../../../../mcp/measure/README.md#library-template-rpc)。
 
 ## Form commands
