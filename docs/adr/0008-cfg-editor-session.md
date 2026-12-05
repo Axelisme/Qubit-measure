@@ -30,7 +30,7 @@ Adapter 可提供 `ParameterWriteback`、`ModuleWriteback`、`RecordWriteback` �
 `gui.app.measure.writeback.calibrated_module_writeback` 擁有中立的完整 module proposal 建構。
 Caller 提供固定 DocumentSetCapture、Run 的 native module cfg、目標與精確欄位路徑及新值。
 Builder 以 `LibrarySnapshot.module_spec()` 的原 Spec 為底。
-它以 `get_module()` 與 program 既有 native converter 取得可比較 cfg，只忽略指定更新路徑。
+它以 `get_module()` 與 program 既有 native converter 取得可比較 cfg，比較時忽略指定更新路徑與 module metadata。
 其他數值或結構不同時拒絕，列出 dotted 欄位。
 相同 materialized 值可接受不同 key 或 inline 來源，proposal 保留 library 原 child keys。
 Framework 不解讀 classifier，也不增加 Apply patch 或來源 capture。
