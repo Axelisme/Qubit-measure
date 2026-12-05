@@ -1,10 +1,15 @@
 """Selection and geometry at the shared figure pane boundary."""
 
+from io import BytesIO
+from operator import attrgetter
 from pathlib import Path
 
+import pytest
+from matplotlib.figure import Figure
 from qtpy.QtCore import QCoreApplication, QEvent, QObject, QRect
 from qtpy.QtWidgets import QApplication, QLabel, QWidget
 from zcu_tools.gui.app.measure.ui.figure_pane_layout import FigurePaneLayout
+from zcu_tools.gui.app.measure.ui.figure_tile import FigureTileCanvas
 
 from tests.gui._user_input import ComponentDriver
 
@@ -61,4 +66,39 @@ def test_selecting_a_tile_keeps_every_visible_member_in_its_bounds(
     finally:
         pane.close()
         pane.deleteLater()
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+
+
+def test_failed_export_restores_subplot_parameters_and_axes_positions(
+    qapp: QApplication,
+) -> None:
+    figure = Figure(layout="tight")
+    canvas = FigureTileCanvas(figure)
+    try:
+        axes = figure.subplots()
+        axes.set_box_aspect(0.65)
+        axes.set(title="Synthetic signal", xlabel="Time", ylabel="Amplitude")
+        canvas.draw()
+        subplot_values = attrgetter(
+            "left", "right", "bottom", "top", "wspace", "hspace"
+        )
+        margins = subplot_values(figure.subplotpars)
+        original = axes.get_position(original=True).bounds
+        active = axes.get_position().bounds
+
+        class BrokenPngSink(BytesIO):
+            def write(self, buffer, /) -> int:
+                # PNG bytes reach the sink only after layout and rendering.
+                assert subplot_values(figure.subplotpars) != margins
+                raise OSError("export sink rejected PNG")
+
+        with BrokenPngSink() as sink, pytest.raises(OSError, match="sink rejected PNG"):
+            figure.savefig(sink, format="png", dpi=80)
+
+        assert axes.get_position(original=True).bounds == pytest.approx(original)
+        assert axes.get_position().bounds == pytest.approx(active)
+        assert subplot_values(figure.subplotpars) == margins
+    finally:
+        canvas.close()
+        canvas.deleteLater()
         QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
