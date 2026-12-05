@@ -1,6 +1,6 @@
 # `tests/` — test suite
 
-**Last updated:** 2026-12-03，pytest 中的 Matplotlib callback 例外
+**Last updated:** 2026-12-05，實驗表單的 Entry 快照
 
 **讀者：** framework-dev、agent。查閱測試的 owner、fixture、執行方式與搬遷驗收契約。
 
@@ -107,7 +107,12 @@ Agent 在 review-done 前須跑完情境並親自看過每步截圖，留下精�
 
 ### 實驗定義
 
-在 task scratch 寫 Python probe 檔，import 受影響的 Experiment 與它自己的 Cfg／Result 型別。
+改動 Form、adapter 或預設值時，依 [Entry 快照用法](../tools/README.md#entry-快照)在
+base 和 candidate 各擷取一次，再比較兩份快照。在 task scratch 逐條標記差異為預期或非預期；
+差異也可能出現在未直接修改的 adapter。Land review 對 target branch 比較一次並核對這些標記。
+快照與判讀不入庫，不把 lab 預設值加進 pytest 或 gate。
+
+改動 Run、保存或分析時，在 task scratch 寫 Python probe 檔，import 受影響的 Experiment 與它自己的 Cfg／Result 型別。
 以型別化物件填寫完整 cfg 與分析 options，不用 GUI Form 自動組 cfg，也不手寫 JSON cfg。
 先對腳本跑 Pyright 與 Ruff，兩者通過後才執行。
 命令與腳本片段見 [zcu_lab 驗收說明](../zcu_lab/README.md#實驗定義的離線驗收)，
