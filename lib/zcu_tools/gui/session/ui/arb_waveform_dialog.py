@@ -9,8 +9,10 @@ from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
 from matplotlib.lines import Line2D
 from numpy.typing import NDArray
+from PyQt6.QtCore import pyqtSignal
+from qtpy import QtCore
 from qtpy.QtCore import Qt, QTimer
-from qtpy.QtGui import QShowEvent
+from qtpy.QtGui import QPaintEvent, QShowEvent
 from qtpy.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
@@ -68,11 +70,45 @@ _DEFAULT_RECIPE: FormulaRecipe = FormulaRecipe.from_raw(
 _PREVIEW_DEBOUNCE_MS = 250
 
 
+def _qt_owners(widget: QWidget) -> list[QWidget]:
+    owners = [widget]
+    while (parent := owners[-1].parentWidget()) is not None:
+        owners.append(parent)
+    return owners
+
+
+class _OwnedQtAggCanvas(FigureCanvasQTAgg):
+    redraw_requested = pyqtSignal()
+    preview_changed = pyqtSignal()
+    paint_requested = pyqtSignal()
+    paint_returned = pyqtSignal()
+    painting = False
+
+    def draw_idle(self) -> None:
+        # Backend resize and DPR changes use this same public entry point.
+        self.redraw_requested.emit()
+
+    def paintEvent(self, event: QPaintEvent | None) -> None:
+        if self.painting:
+            super().paintEvent(event)
+            return
+        # Qt grabs paint synchronously. Flush the owner's pending frame before
+        # native QtAgg copies pixels, and pin Qt owners through the whole paint.
+        _owners = _qt_owners(self)
+        self.painting = True
+        try:
+            self.paint_requested.emit()
+            super().paintEvent(event)
+        finally:
+            self.painting = False
+            self.paint_returned.emit()
+
+
 class _PreviewCanvas(QWidget):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.figure = Figure(figsize=(7.0, 3.0), dpi=100, layout="constrained")
-        self.canvas = FigureCanvasQTAgg(self.figure)
+        self.canvas = _OwnedQtAggCanvas(self.figure)
         self._ax = self.figure.subplots()
         self._time: NDArray[np.float64] | None = None
         self._idata: NDArray[np.float64] | None = None
@@ -88,10 +124,19 @@ class _PreviewCanvas(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.canvas)
 
-        self.canvas.mpl_connect("button_press_event", self._on_press)
-        self.canvas.mpl_connect("motion_notify_event", self._on_move)
-        self.canvas.mpl_connect("button_release_event", self._on_release)
         self.clear("No waveform selected")
+
+    def connect_cursor(self, scope: LifetimeScope) -> None:
+        self._dragging = False
+        canvas = self.canvas
+        press = canvas.mpl_connect("button_press_event", scope.callback(self._on_press))
+        scope.add_cleanup(lambda: canvas.mpl_disconnect(press))
+        move = canvas.mpl_connect("motion_notify_event", scope.callback(self._on_move))
+        scope.add_cleanup(lambda: canvas.mpl_disconnect(move))
+        release = canvas.mpl_connect(
+            "button_release_event", scope.callback(self._on_release)
+        )
+        scope.add_cleanup(lambda: canvas.mpl_disconnect(release))
 
     def clear(self, message: str = "") -> None:
         self._time = None
@@ -109,7 +154,7 @@ class _PreviewCanvas(QWidget):
         self._ax.grid(True, alpha=0.3)
         if message:
             self._ax.text(0.5, 0.5, message, transform=self._ax.transAxes, ha="center")
-        self.canvas.draw_idle()
+        self.canvas.preview_changed.emit()
 
     def plot(self, data_key: str, data: ArbWaveformData, *, normalize: bool) -> None:
         # Delegate normalize + I/Q/Abs computation to resources.waveform_assets.
@@ -136,7 +181,7 @@ class _PreviewCanvas(QWidget):
         self._ax.set_ylim(self._data_ylim(series.idata, series.qdata, series.abs_data))
         self._ax.grid(True, alpha=0.3)
         self._move_marker(float(series.time[0]), draw=False)
-        self.canvas.draw_idle()
+        self.canvas.preview_changed.emit()
 
     @staticmethod
     def _data_ylim(
@@ -203,7 +248,7 @@ class _PreviewCanvas(QWidget):
         self._abs_line.set_label(f"Abs:{abs_val:.2f}")
         self._ax.legend(loc="upper right")
         if draw:
-            self.canvas.draw_idle()
+            self.canvas.preview_changed.emit()
 
 
 class ArbWaveformDialog(QDialog):
@@ -238,10 +283,17 @@ class ArbWaveformDialog(QDialog):
         # Deep path state: updated only by the debounce timer callback.
         self._valid_data: ArbWaveformData | None = None
         self._render_error: str | None = None
-        # Debounce timer fires _render_preview (the expensive render path).
+        # Formula debounce and Agg redraw have separate deadlines, one owner.
         self._preview_timer = QTimer(self)
         self._preview_timer.setSingleShot(True)
-        self._preview_timer.timeout.connect(self._render_preview)
+        self._redraw_timer = QtCore.QTimer(self)
+        self._redraw_timer.setSingleShot(True)
+        self._finish_timer = QtCore.QTimer(self)
+        self._finish_timer.setSingleShot(True)
+        self._drawing_geometry: tuple[float, float, float] | None = None
+        self._redraw_pending = False
+        self._finish_result: int | None = None
+        self._resume_preview = False
 
         self.setWindowTitle("Arbitrary Waveforms")
         self.setMinimumSize(980, 560)
@@ -270,27 +322,120 @@ class ArbWaveformDialog(QDialog):
         footer.addWidget(self._close_btn)
         root.addLayout(footer)
         self._close_btn.clicked.connect(self.reject)
-        self._connect_density_input()
+        self._connect_finish()
+        self._connect_preview()
         self.refresh()
         self._reset_draft()
 
-    def _connect_density_input(self) -> None:
-        # ADR-0067: retire the input callback when the dialog finishes.
-        self._density_scope = LifetimeScope(self)
-        self._density_scope.connect(
-            self._density_edit.textChanged, self._on_structure_changed
+    def _connect_finish(self) -> None:
+        # Finish delivery outlives preview retirement, not the dialog close.
+        scope = self._finish_scope = LifetimeScope(self)
+        scope.connect(
+            self._preview.canvas.paint_returned, self._schedule_finish_after_paint
         )
+        scope.connect(self._finish_timer.timeout, self._try_finish_close)
+        scope.add_cleanup(self._finish_timer.stop)
+
+    def _connect_preview(self) -> None:
+        # ADR-0067: retire Qt and Matplotlib callbacks before finishing the dialog.
+        scope = self._preview_scope = LifetimeScope(self)
+        scope.connect(
+            self._asset_table.itemSelectionChanged, self._on_asset_selection_changed
+        )
+        scope.connect(self._refresh_btn.clicked, self.refresh)
+        scope.connect(self._rename_btn.clicked, self._rename_selected)
+        scope.connect(self._delete_btn.clicked, self._delete_selected)
+        scope.connect(self._data_key_edit.textChanged, self._on_data_key_changed)
+        scope.connect(
+            self._insert_before_btn.clicked, lambda: self._insert_segment(before=True)
+        )
+        scope.connect(
+            self._insert_after_btn.clicked, lambda: self._insert_segment(before=False)
+        )
+        scope.connect(self._delete_segment_btn.clicked, self._delete_segment)
+        scope.connect(self._save_btn.clicked, self._save_recipe)
+        scope.connect(self._density_edit.textChanged, self._on_structure_changed)
+        scope.connect(self._segment_table.cellChanged, self._on_structure_changed)
+        scope.connect(self._normalize_check.toggled, self._on_structure_changed)
+        self._preview.connect_cursor(scope)
+        scope.connect(self._preview.canvas.redraw_requested, self._schedule_redraw)
+        scope.connect(
+            self._preview.canvas.preview_changed,
+            lambda: self._schedule_redraw(preview_changed=True),
+        )
+        scope.connect(self._preview.canvas.paint_requested, self._draw_preview)
+        scope.connect(self._preview_timer.timeout, self._render_preview)
+        scope.connect(self._redraw_timer.timeout, self._draw_preview)
+        scope.add_cleanup(self._preview_timer.stop)
+        scope.add_cleanup(self._redraw_timer.stop)
+
+    def _figure_geometry(self) -> tuple[float, float, float]:
+        figure = self._preview.figure
+        return figure.bbox.width, figure.bbox.height, figure.dpi
+
+    def _schedule_redraw(self, *, preview_changed: bool = False) -> None:
+        if self._drawing_geometry is not None:
+            # A draw_event listener can ask for draw_idle on every frame. Only
+            # changed preview content or native geometry needs a follow-up.
+            if preview_changed or self._figure_geometry() != self._drawing_geometry:
+                self._redraw_pending = True
+            return
+        self._redraw_pending = True
+        self._redraw_timer.start(0)
+
+    def _draw_preview(self) -> None:
+        if not self._redraw_pending or self._drawing_geometry is not None:
+            return
+        self._redraw_pending = False
+        self._redraw_timer.stop()
+        canvas = self._preview.canvas
+        if canvas.width() <= 0 or canvas.height() <= 0:
+            return
+        # Retain the dialog and its Qt parent chain for this draw, not while queued.
+        _owners = _qt_owners(self)
+        self._drawing_geometry = self._figure_geometry()
+        try:
+            canvas.draw()
+        finally:
+            self._drawing_geometry = None
+            if self._redraw_pending:
+                self._redraw_timer.start(0)
+            self._try_finish_close()
+
+    def _schedule_finish_after_paint(self) -> None:
+        if self._finish_result is not None and self._drawing_geometry is None:
+            # The native QWidget paint/grab still has our virtual on its stack.
+            self._finish_timer.start(0)
+
+    def _try_finish_close(self) -> None:
+        if self._drawing_geometry is not None or self._preview.canvas.painting:
+            return
+        if (result := self._finish_result) is not None:
+            self._finish_scope.close()
+            self._finish_result = None
+            super().done(result)
 
     def done(self, a0: int) -> None:
-        """Disconnect the density input before finishing with Qt result ``a0``."""
-        self._density_scope.close()
-        super().done(a0)
+        """Retire queued preview work; finish after native draw and paint return."""
+        if not self._preview_scope.closed:
+            self._resume_preview = self._preview_timer.isActive()
+        self._redraw_pending = False
+        self._preview_scope.close()
+        if self._finish_result is not None:
+            return
+        self._finish_result = a0
+        self._try_finish_close()
 
     def showEvent(self, a0: QShowEvent | None) -> None:
-        """Restore the density input callback if the dialog is shown again."""
+        """Start fresh callback lifetimes when reusing a finished dialog."""
+        if self._preview_scope.closed and self._finish_result is None:
+            self._connect_finish()
+            self._connect_preview()
+            if self._resume_preview:
+                self._resume_preview = False
+                self._preview_timer.start(_PREVIEW_DEBOUNCE_MS)
+            self._preview.canvas.draw_idle()
         super().showEvent(a0)
-        if self._density_scope.closed:
-            self._connect_density_input()
 
     def set_read_only(self, *, read_only: bool) -> None:
         """Lock or unlock editing and Save without replacing the current draft.
@@ -322,8 +467,13 @@ class ArbWaveformDialog(QDialog):
         self._apply_feedback()
 
     def refresh(self) -> None:
+        scope = self._preview_scope
+        if scope.closed:
+            return
         selected = self._current_data_key
         infos = self._assets.list_infos()
+        if scope.closed:
+            return
         self._asset_table.setRowCount(0)
         self._empty_assets_hint.setVisible(not infos)
         for row, info in enumerate(infos):
@@ -363,24 +513,20 @@ class ArbWaveformDialog(QDialog):
         header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         header.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
         header.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
-        self._asset_table.itemSelectionChanged.connect(self._on_asset_selection_changed)
         layout.addWidget(self._asset_table)
         self._empty_assets_hint = QLabel("No waveforms saved yet")
         set_foreground(self._empty_assets_hint, secondary_colour(self))
         layout.addWidget(self._empty_assets_hint)
 
         btns = QHBoxLayout()
-        refresh_btn = QPushButton("Refresh")
+        self._refresh_btn = QPushButton("Refresh")
         self._rename_btn = QPushButton("Rename")
         self._delete_btn = QPushButton("Delete")
-        btns.addWidget(refresh_btn)
+        btns.addWidget(self._refresh_btn)
         btns.addWidget(self._rename_btn)
         btns.addWidget(self._delete_btn)
         layout.addLayout(btns)
 
-        refresh_btn.clicked.connect(self.refresh)
-        self._rename_btn.clicked.connect(self._rename_selected)
-        self._delete_btn.clicked.connect(self._delete_selected)
         return group
 
     def _build_recipe_controls(self) -> QHBoxLayout:
@@ -412,7 +558,6 @@ class ArbWaveformDialog(QDialog):
         assert segment_header is not None
         segment_header.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
         segment_header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
-        self._segment_table.cellChanged.connect(self._on_structure_changed)
         layout.addWidget(self._segment_table)
 
         segment_btns = QHBoxLayout()
@@ -443,22 +588,7 @@ class ArbWaveformDialog(QDialog):
         self._warning.setVisible(False)
         layout.addWidget(self._warning)
 
-        # data_key edits only re-validate the key; structure/render state is unchanged.
-        self._data_key_edit.textChanged.connect(self._on_data_key_changed)
-        self._normalize_check.toggled.connect(self._on_structure_changed)
-        self._insert_before_btn.clicked.connect(
-            lambda: self._insert_segment(before=True)
-        )
-        self._insert_after_btn.clicked.connect(
-            lambda: self._insert_segment(before=False)
-        )
-        self._delete_segment_btn.clicked.connect(self._delete_segment)
-        self._save_btn.clicked.connect(self._save_recipe)
         return group
-
-    # ------------------------------------------------------------------
-    # Cheap validation primitives (no render_formula_recipe call)
-    # ------------------------------------------------------------------
 
     def _validate_data_key(self) -> bool:
         data_key = self._data_key_edit.text().strip()
@@ -523,17 +653,13 @@ class ArbWaveformDialog(QDialog):
         self._validate_structure()
         self._apply_feedback()
 
-    # ------------------------------------------------------------------
-    # Edit event slots
-    # ------------------------------------------------------------------
-
     def _on_structure_changed(self, *_: object) -> None:
         """Slot for edits to formula segments, normalization or density.
 
         Runs cheap validation immediately; clears old render verdict (pending);
         restarts debounce timer for the expensive render path if structure is valid.
         """
-        if self._suppress_segment_change:
+        if self._suppress_segment_change or self._preview_scope.closed:
             return
         recipe = self._validate_structure()
         # Structure changed → old render result is stale; mark pending.
@@ -555,10 +681,6 @@ class ArbWaveformDialog(QDialog):
         """
         self._validate_data_key()
         self._apply_feedback()
-
-    # ------------------------------------------------------------------
-    # Debounced render (expensive path — only called by QTimer.timeout)
-    # ------------------------------------------------------------------
 
     def _render_preview(self) -> None:
         """Expensive render triggered by debounce timer.
@@ -591,10 +713,6 @@ class ArbWaveformDialog(QDialog):
             normalize=self._normalize_check.isChecked(),
         )
 
-    # ------------------------------------------------------------------
-    # Asset selection
-    # ------------------------------------------------------------------
-
     def _selected_data_key(self) -> str | None:
         row = self._asset_table.currentRow()
         if row < 0:
@@ -610,6 +728,7 @@ class ArbWaveformDialog(QDialog):
                 return
 
     def _on_asset_selection_changed(self) -> None:
+        scope = self._preview_scope
         data_key = self._selected_data_key()
         if data_key is None:
             return
@@ -622,8 +741,11 @@ class ArbWaveformDialog(QDialog):
         try:
             data = self._assets.load_data(data_key)
         except ArbWaveformError as exc:
-            self._preview.clear(str(exc))
-            self._set_warning(str(exc))
+            if not scope.closed:
+                self._preview.clear(str(exc))
+                self._set_warning(str(exc))
+            return
+        if scope.closed:
             return
         self._current_data_key = data_key
         self._data_key_edit.setText(data_key)
@@ -653,10 +775,6 @@ class ArbWaveformDialog(QDialog):
                 "Selected asset has no formula recipe; saving will overwrite its data.",
                 is_error=False,
             )
-
-    # ------------------------------------------------------------------
-    # Draft management
-    # ------------------------------------------------------------------
 
     def _reset_draft(self) -> None:
         self._current_data_key = None
@@ -735,18 +853,15 @@ class ArbWaveformDialog(QDialog):
             raw["render_samples_per_us"] = density
         return FormulaRecipe.from_raw(raw)
 
-    # ------------------------------------------------------------------
-    # Save path (override design: render done once inside service)
-    # ------------------------------------------------------------------
-
     def _save_recipe(self) -> None:
+        scope = self._preview_scope
         data_key = self._data_key_edit.text().strip()
-        if not _DATA_KEY_RE.fullmatch(data_key):
-            return  # Save gate should have blocked; defensive return.
         recipe = self._valid_recipe  # cheap path keeps this fresh
-        if recipe is None:
+        if recipe is None or not _DATA_KEY_RE.fullmatch(data_key):
             return  # Save gate should have blocked; defensive return.
         exists = data_key in self._known_data_keys()
+        if scope.closed:
+            return
         if exists and data_key != self._current_data_key:
             answer = QMessageBox.question(
                 self,
@@ -755,35 +870,46 @@ class ArbWaveformDialog(QDialog):
             )
             if answer != QMessageBox.StandardButton.Yes:
                 return
+        if scope.closed:
+            return
         # Save try: service renders the recipe once and persists it.
         try:
             self._assets.set_formula(data_key, recipe, overwrite=exists)
         # tolerated: Isolate provider/render/I/O failures; keep the draft unsaved.
         except Exception as exc:  # noqa: BLE001
-            self._dialog_presenter.critical(self, "Save failed", str(exc))
+            if not scope.closed:
+                self._dialog_presenter.critical(self, "Save failed", str(exc))
+            return
+        if scope.closed:
             return
         self._current_data_key = data_key
         # A pending debounce render would re-render the same recipe we just
         # persisted; cancel it (the reload below repaints the preview).
         self._preview_timer.stop()
-        # Reload try (separate): reload failure is distinct from save failure.
+        self._reload_saved_asset(data_key, scope)
+
+    def _reload_saved_asset(self, data_key: str, scope: LifetimeScope) -> None:
+        # Reload failure is distinct from save failure.
         try:
             data = self._assets.load_data(data_key)
         # tolerated: Keep the saved asset/revision on provider reload failure.
         except Exception as exc:  # noqa: BLE001
+            if scope.closed:
+                return
             self._dialog_presenter.critical(self, "Reload failed", str(exc))
+        else:
+            if scope.closed:
+                return
+            self._preview.plot(
+                data_key, data, normalize=self._normalize_check.isChecked()
+            )
+        if not scope.closed:
             self.refresh()
-            self._select_data_key(data_key)
-            return
-        self._preview.plot(data_key, data, normalize=self._normalize_check.isChecked())
-        self.refresh()
-        self._select_data_key(data_key)
-
-    # ------------------------------------------------------------------
-    # Rename / delete
-    # ------------------------------------------------------------------
+            if not scope.closed:
+                self._select_data_key(data_key)
 
     def _rename_selected(self) -> None:
+        scope = self._preview_scope
         old_key = self._selected_data_key()
         if old_key is None:
             return
@@ -793,10 +919,8 @@ class ArbWaveformDialog(QDialog):
             "New data_key:",
             text=old_key,
         )
-        if not accepted:
-            return
         new_key = new_key.strip()
-        if new_key == old_key:
+        if not accepted or scope.closed or new_key == old_key:
             return
         if not _DATA_KEY_RE.fullmatch(new_key):
             self._dialog_presenter.warning(
@@ -805,7 +929,10 @@ class ArbWaveformDialog(QDialog):
                 "data_key must match ^[A-Za-z][A-Za-z0-9_]*$",
             )
             return
-        if new_key in self._known_data_keys():
+        exists = new_key in self._known_data_keys()
+        if scope.closed:
+            return
+        if exists:
             self._dialog_presenter.warning(
                 self,
                 "Rename failed",
@@ -816,14 +943,18 @@ class ArbWaveformDialog(QDialog):
             self._assets.rename(old_key, new_key)
         # tolerated: Isolate provider/I/O failures before changing draft or selection.
         except Exception as exc:  # noqa: BLE001
-            self._dialog_presenter.critical(self, "Rename failed", str(exc))
+            if not scope.closed:
+                self._dialog_presenter.critical(self, "Rename failed", str(exc))
             return
-        self._current_data_key = new_key
-        self._data_key_edit.setText(new_key)
-        self.refresh()
-        self._select_data_key(new_key)
+        if not scope.closed:
+            self._current_data_key = new_key
+            self._data_key_edit.setText(new_key)
+            self.refresh()
+            if not scope.closed:
+                self._select_data_key(new_key)
 
     def _delete_selected(self) -> None:
+        scope = self._preview_scope
         data_key = self._selected_data_key()
         if data_key is None:
             return
@@ -832,21 +963,20 @@ class ArbWaveformDialog(QDialog):
             "Delete waveform",
             f"Delete arbitrary waveform {data_key!r}?",
         )
-        if answer != QMessageBox.StandardButton.Yes:
+        if answer != QMessageBox.StandardButton.Yes or scope.closed:
             return
         try:
             self._assets.delete(data_key)
         # tolerated: Isolate provider/I/O failures before clearing the selected draft.
         except Exception as exc:  # noqa: BLE001
-            self._dialog_presenter.critical(self, "Delete failed", str(exc))
+            if not scope.closed:
+                self._dialog_presenter.critical(self, "Delete failed", str(exc))
             return
-        self._current_data_key = None
-        self.refresh()
-        self._reset_draft()
-
-    # ------------------------------------------------------------------
-    # Helpers
-    # ------------------------------------------------------------------
+        if not scope.closed:
+            self._current_data_key = None
+            self.refresh()
+            if not scope.closed:
+                self._reset_draft()
 
     def _set_warning(self, message: str, *, is_error: bool = True) -> None:
         # Error feedback is red; purely informational notices (e.g. the
