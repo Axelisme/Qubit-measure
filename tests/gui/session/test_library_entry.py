@@ -259,19 +259,6 @@ def test_inline_arb_data_in_a_pulse_uses_the_captured_names(
     assert set(error.value.errors.messages) == {("waveform", "module", "data")}
 
 
-def test_unsupported_fields_return_to_spec_defaults(session: LibrarySession) -> None:
-    capture = _seed(
-        session,
-        PulseSpec(
-            ch=0, nqz=1, freq=100.0, gain=0.2, waveform=WAVEFORM, desc="stored note"
-        ),
-    )
-    entry = open_library_entry(capture, "module", PULSE, arb_names=())
-    session.control.apply_library_change(entry.parameters, entry.put(PULSE))
-    written = capture_focus(session.control).library.module_spec(PULSE)
-    assert isinstance(written, PulseSpec) and written.desc is None
-
-
 def test_module_edit_keeps_opened_metadata_on_inline_children(
     session: LibrarySession,
 ) -> None:

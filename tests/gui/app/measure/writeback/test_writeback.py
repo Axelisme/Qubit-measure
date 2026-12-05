@@ -144,6 +144,73 @@ def test_calibration_proposal_preserves_library_children_and_ignores_replaced_fi
     )
 
 
+def test_calibration_proposal_accepts_inline_readout_without_captured_metadata(
+    session, readout_source
+):
+    _entry, control, _service = session
+    captured, tested = readout_source
+    target = "Q1.readout.main"
+    recorded = captured.library.module_spec(target).with_updates(
+        metadata={"note": "measured before retuning"}
+    )
+    control.set_module(require_target(captured), target, recorded)
+    item = writeback.calibrated_module_writeback(
+        capture_focus(control),
+        tested,
+        target=target,
+        description="Centers from an inline readout",
+        field_updates={"classifier": CircleClassifier(g_center=0j, e_center=1 + 0j)},
+    )
+    assert item.proposal.metadata == {"note": "measured before retuning"}
+
+
+@pytest.mark.parametrize("had_metadata", [False, True])
+def test_calibration_proposal_sets_metadata_keys_without_replacing_other_keys(
+    session, readout_source, had_metadata
+):
+    _entry, control, _service = session
+    captured, tested = readout_source
+    target = "Q1.readout.main"
+    original_metadata = {"fidelity": 0.7, "note": "untouched"} if had_metadata else {}
+    if had_metadata:
+        recorded = captured.library.module_spec(target).with_updates(
+            metadata=original_metadata
+        )
+        control.set_module(require_target(captured), target, recorded)
+        captured = capture_focus(control)
+    item = writeback.calibrated_module_writeback(
+        captured,
+        tested,
+        target=target,
+        description="Assignment fidelity",
+        field_updates={
+            "metadata.fidelity": 0.96,
+            "metadata.fit.ci95": [0.94, 0.98],
+        },
+    )
+    expected = {"fidelity": 0.96, "fit.ci95": [0.94, 0.98]}
+    assert item.proposal.metadata == (
+        expected | {"note": "untouched"} if had_metadata else expected
+    )
+    assert captured.library.module_spec(target).metadata == original_metadata
+
+
+def test_calibration_proposal_rejects_non_json_metadata_at_the_updated_key(
+    readout_source,
+):
+    captured, tested = readout_source
+    with pytest.raises(ValueError, match=r"metadata\['bad_fit'\].*JSON value"):
+        writeback.calibrated_module_writeback(
+            captured,
+            tested,
+            target="Q1.readout.main",
+            description="Invalid metadata",
+            field_updates={
+                "metadata.bad_fit": CircleClassifier(g_center=0j, e_center=1 + 0j)
+            },
+        )
+
+
 def test_calibration_proposal_rejects_changed_tested_fields(readout_source):
     captured, tested = readout_source
     tested.gain = 0.2

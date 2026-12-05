@@ -103,9 +103,8 @@ class LibraryEntryForm[S: ConfigBase](ABC):
         """Project spec into a new form that evaluates against parameters.
 
         spec is a concrete persistent module or waveform Spec of this form's
-        family; it is not modified. Child library keys stay keys. The shared
-        generator omits optional desc; the produced Spec uses its default.
-        ModuleEntryForm retains metadata separately. arb_names are the arb
+        family; it is not modified. Child library keys stay keys. ModuleEntryForm
+        retains module metadata separately from the generated form. arb_names are the arb
         waveform asset keys captured by the host: every arb waveform data
         field in this Spec, at the root or inline, accepts only these names.
         An empty sequence accepts none.

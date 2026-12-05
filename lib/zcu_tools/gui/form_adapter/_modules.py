@@ -380,8 +380,8 @@ def editable_spec(
     QickParam alternatives are removed. FieldMeta becomes Display metadata.
     str-or-model children become tagged ref/name or inline/module wrappers;
     persistent seed paths still name Spec fields, without envelopes.
-    Optional desc and metadata are removed from input, descriptions and writes.
-    Validating the projected data as the Spec restores their defaults.
+    Module metadata is omitted from input, descriptions and writes.
+    Validating the projected data as the Spec uses the empty metadata default.
     The Spec's validators are inherited; the Spec class is not modified.
     """
     annotations: dict[str, object] = {}

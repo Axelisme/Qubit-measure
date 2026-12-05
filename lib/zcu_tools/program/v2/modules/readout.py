@@ -47,7 +47,7 @@ class PulseReadoutCfg(AbsReadoutCfg):
     offsets generator playback; post_delay follows generator completion once.
     ro_length is the independent ADC window and trig_offset the trigger delay in
     us. Scalar knobs except mixer_freq accept QICK sweeps; swept gain is checked
-    at compile time. desc is optional prose. type is readout/pulse. classifier stores
+    at compile time. type is readout/pulse. classifier stores
     offset-free normalized ADC calibration (including radians for linear angle);
     None means no calibration is available. The module does not apply it.
     """
