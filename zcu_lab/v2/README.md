@@ -14,6 +14,7 @@
 - [Two-qubit bring-up 與 CZ 校準](two_qubit/guide.md) 說明 Qubit1、Qubit2 的單 qubit 校準、位置綁定、舊 point 重綁與資料保存。FTF 控制鏈可執行仍不代表物理校準或 fidelity 已驗收。
 - [Heralded 實驗家族](heralded/README.md) 列出八個保留多類 herald 計數的入口。用各入口的 guide 判讀主估計和診斷。
 - [`twotone/time_domain/t1_cov`](twotone/time_domain/t1_cov/guide.md) 用兩次單 tone 讀出的二階矩自校準，擬合狀態改變機率以估計 T1。可選脈衝 reset，不需 classifier。
+- [`readout_chain_t1`](readout_chain_t1/guide.md) 從重複的等待與雙發讀出估計 T1、熱布居與躍遷率，不需要 qubit 脈衝或頻率。
 - [Experiment authoring](experiment-authoring.md) 說明核心 records 與資料形狀，新實驗從[寫法慣例](experiment-authoring.md#寫法慣例)選 cfg、分析與圖 API 的寫法。
 - [Measure authoring](measure-authoring.md) 說明 cfg defaults、operator guides、writeback 與 reload。
 - [GUI contracts](gui-contracts.md) 說明 concrete adapter hooks 與 capability。

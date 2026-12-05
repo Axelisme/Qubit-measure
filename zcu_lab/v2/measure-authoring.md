@@ -417,7 +417,7 @@ Live 投影與 Analyze 擬合都用狀態改變機率，只有 Analyze 提出 `$
 
 ## Record policy
 
-T1、T2Echo、T2Ramsey、TwoTone frequency 與對應的四個 mux adapter 共用下列記錄格式。
+T1、[Readout-chain T1](readout_chain_t1/guide.md)、T2Echo、T2Ramsey、TwoTone frequency 與對應的四個 mux adapter 共用下列記錄格式。
 每筆 `record` 包含：
 
 - `devices` 是 Run 開始前的完整 `RunMetadataContent(record.metadata).device_snapshot` 深拷貝，必須為 dict。

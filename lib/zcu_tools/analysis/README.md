@@ -1,6 +1,6 @@
 # `zcu_tools.analysis` 模塊重點文檔
 
-**Last updated:** 2026-12-05，N90 讀出鏈冷起點擬合
+**Last updated:** 2026-12-05，N90 讀出鏈擬合與相關標準誤
 
 **讀者：** framework-dev。分析核心、純數值工具與前端 adapter 的分工速查。
 
@@ -117,6 +117,7 @@ centers／radius／confusion matrix 有限時才提出校準。
 數值計算沿用 IQ 的原單位，不做正規化。
 [`readout_chain_correlation`](readout_chain_correlation.py) 從累計 N90 與 cycle 數重建跨等待的 IQ 共變異。
 它用最後一個已量測點的同段雙發共變異選投影軸，再以各點的投影單發變異將跨等待共變異轉為無因次相關，不做擬合。
+傳入固定 `axis` 可在同一 IQ 軸上投影模型 N90。`readout_chain_correlation_sem` 將模型的長程 N90 共變異除以 cycle 數，再用 delta method 求固定軸上相關的標準誤。
 
 依 ADR-0072，[模型](readout_chain_model.py)用穩態讀出鏈計算各等待點的 N90 期望值。
 等待只允許 g/e 互轉和 f 向外衰減。T1 取 g/e 本徵模態，不取 f 尾巴或振幅最大的衰減。

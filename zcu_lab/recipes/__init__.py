@@ -27,6 +27,7 @@ from .onetone_spectrum import DEFINITION as ONETONE_SPECTRUM
 from .onetone_spectrum_over_flux import DEFINITION as ONETONE_FLUX
 from .onetone_spectrum_over_power import DEFINITION as ONETONE_POWER
 from .raman_gf import DEFINITION as RAMAN_GF
+from .readout_chain_t1 import DEFINITION as READOUT_CHAIN_T1
 from .singleshot_ge import DEFINITION as SINGLESHOT_GE
 from .stirap_amplitude import DEFINITION as STIRAP_AMPLITUDE
 from .stirap_delay import DEFINITION as STIRAP_DELAY
@@ -57,6 +58,7 @@ RECIPES = (
     CPMG,
     T1,
     T1_COV,
+    READOUT_CHAIN_T1,
     AMPLITUDE_RABI,
     TIME_RABI,
     TWOTONE_SPECTRUM,

@@ -1,13 +1,27 @@
 """Measure T1 readout-chain statistics without a qubit drive pulse."""
 
 from dataclasses import dataclass
+from math import isfinite
 from typing import Annotated, ClassVar
 
 import numpy as np
 from matplotlib.artist import Artist
+from matplotlib.axes import Axes
 from numpy.typing import NDArray
-from pydantic import Field
-from zcu_tools.analysis.readout_chain_correlation import readout_chain_correlation
+from pydantic import BaseModel, Field
+from zcu_tools.analysis.failure import AnalysisFailed
+from zcu_tools.analysis.readout_chain_cold import (
+    ColdReadoutChainFit,
+    ReadoutChainFParameters,
+    ReadoutChainStatus,
+    fit_readout_chain_cold,
+)
+from zcu_tools.analysis.readout_chain_correlation import (
+    readout_chain_correlation,
+    readout_chain_correlation_sem,
+)
+from zcu_tools.analysis.readout_chain_fit import ReadoutChainSweep
+from zcu_tools.analysis.readout_chain_model import expected_n90
 from zcu_tools.analysis.readout_chain_stats import n90_sums
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.experiment import (
@@ -19,8 +33,10 @@ from zcu_tools.experiment import (
     VariableZSpec,
 )
 from zcu_tools.experiment.context import RunContext
+from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
+from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.shot_processing import AdditiveShotReducer, ShotIQ
 from zcu_tools.program.v2 import PulseReadout, SweepCfg, TimelineBuilder
 
@@ -82,6 +98,65 @@ class ReadoutChainT1Result:
     delays: NDArray[np.float64]
     n90_sums: NDArray[np.float64]
     cycle_counts: NDArray[np.int64]
+
+
+class ReadoutChainT1Analysis(BaseModel):
+    """Scalar Primary results in µs, 1/µs and population fractions, never temperature."""
+
+    t1_us: float | None = Field(
+        description="g/e relaxation time in µs; null if not estimable."
+    )
+    t1_err_us: float | None = Field(
+        description="T1 standard error in µs; null if not estimable."
+    )
+    thermal_e_population: float | None = Field(
+        description="Thermal e fraction (unitless); null at zero up rate or if not estimable."
+    )
+    thermal_e_population_err: float | None = Field(
+        description="Thermal e standard error (unitless); null at zero up rate or if not estimable."
+    )
+    thermal_e_upper95: float | None = Field(
+        description="One-sided 95% thermal e fraction limit; null unless estimable at zero up rate."
+    )
+    gamma_up: float = Field(description="Thermal up-transition rate in 1/µs.")
+    gamma_up_err: float | None = Field(
+        description="Up-rate standard error in 1/µs; null if not estimable."
+    )
+    gamma_down: float = Field(description="Thermal down-transition rate in 1/µs.")
+    gamma_down_err: float | None = Field(
+        description="Down-rate standard error in 1/µs; null if not estimable."
+    )
+    status: ReadoutChainStatus = Field(
+        description="Three-state completion, f not significant, or three-state fit incomplete."
+    )
+    residual_j: float = Field(
+        description="Sum of squared weighted N90 residuals (unitless)."
+    )
+    dof: int = Field(
+        description="Residual degrees of freedom: N90 values minus fitted parameters."
+    )
+    residual_line: float = Field(description="Residual warning line: dof + 3√(2·dof).")
+    residual_warning: bool = Field(
+        description="True if residual J exceeds the warning line."
+    )
+    f_parameters: ReadoutChainFParameters | None = Field(
+        description="Parameters involving f in a completed three-state fit; null for either two-state result."
+    )
+    elapsed_s: float = Field(
+        description="Fit wall time in seconds, excluding plot projection."
+    )
+
+    @property
+    def status_text(self) -> str:
+        """Return the operator-facing model selection and independent residual warning."""
+        text = {
+            ReadoutChainStatus.COMPLETED: "Complete (three-state fit)",
+            ReadoutChainStatus.F_NOT_SIGNIFICANT: "f not significant (two-state fit)",
+            ReadoutChainStatus.THREE_STATE_INCOMPLETE: "Three-state fit incomplete (two-state fit)",
+        }[self.status]
+        if self.residual_warning:
+            return f"{text}; residual above warning line (possible wrong solution)"
+        return text
 
 
 def _restore_result(data: GroupedLoadData[ReadoutChainT1Cfg]) -> ReadoutChainT1Result:
@@ -159,11 +234,7 @@ class ReadoutChainT1Exp(Experiment[ReadoutChainT1Result, ReadoutChainT1Cfg]):
         program = builder.build()
 
         fig, ax = context.plots.subplots(num="measurement")
-        ax.set(
-            title="Readout-chain T1",
-            xlabel="Wait τ (µs)",
-            ylabel="Correlation of the reads around the wait, r(τ)",
-        )
+        _label_correlation_axes(ax, title="Readout-chain T1")
         viewer = live_errorbar(ax, connect=False, capsize=3, label="Measured")
         ax.legend()
 
@@ -200,6 +271,169 @@ class ReadoutChainT1Exp(Experiment[ReadoutChainT1Result, ReadoutChainT1Cfg]):
             )
         data = buffer.array
         return ReadoutChainT1Result(delays, data[:, :_N90].copy(), _cycle_counts(data))
+
+    def analyze(
+        self,
+        source: RunRecord[ReadoutChainT1Cfg, ReadoutChainT1Result],
+        options: None,
+        *,
+        plots: Plots,
+    ) -> ReadoutChainT1Analysis:
+        """Fit the acquired N90 sweep and show correlation and model on one IQ axis.
+
+        Only completed cycles count. Pass None for options; the saved cfg is
+        not needed. The error bars are sampling errors under the fitted model.
+        Raise AnalysisFailed if there are fewer than two measured waits or no
+        usable two-state fit. Invalid N90 data or model errors propagate.
+        """
+        del options
+        result = source.result
+        measured = readout_chain_correlation(result.n90_sums, result.cycle_counts)
+        acquired = result.cycle_counts > 0
+        waits = result.delays[acquired]
+        if np.unique(waits).size < 2:
+            raise AnalysisFailed(
+                "Readout-chain T1 needs at least two distinct measured waits."
+            )
+
+        counts = result.cycle_counts[acquired]
+        sums = result.n90_sums[acquired]
+        fit = fit_readout_chain_cold(
+            ReadoutChainSweep(waits, sums / counts[:, None], counts)
+        )
+        if fit is None:
+            raise AnalysisFailed(
+                "Readout-chain T1 did not obtain a usable two-state fit."
+            )
+        summary = _analysis_summary(fit)
+
+        sem = readout_chain_correlation_sem(
+            waits, counts, fit.parameters, axis=measured.axis
+        )
+        dense = np.linspace(waits.min(), waits.max(), 241)
+        model_means = expected_n90(dense, fit.parameters)
+        # On the measured axis, mean N90 is equivalent to a sum over one cycle.
+        model = readout_chain_correlation(
+            model_means, np.ones(dense.size, dtype=np.int64), axis=measured.axis
+        )
+
+        fig, ax = plots.subplots(num="fit", figsize=(12, 9))
+        _label_correlation_axes(ax, title="Readout-chain T1 · Analyze")
+        viewer = live_errorbar(ax, connect=False, capsize=3, label="Measured")
+        viewer.set(waits, measured.values[acquired], sem)
+        ax.plot(
+            dense,
+            model.values,
+            "-",
+            color="C1",
+            label="Model from joint fit of 90 statistics",
+        )
+        ax.legend(loc="upper right")
+        _annotate_fit(ax, summary)
+        fig.show()
+        return summary
+
+
+def _label_correlation_axes(ax: Axes, *, title: str) -> None:
+    ax.set(
+        title=title,
+        xlabel="Wait τ (µs)",
+        ylabel="Correlation of the reads around the wait, r(τ)",
+    )
+
+
+def _analysis_summary(fit: ColdReadoutChainFit) -> ReadoutChainT1Analysis:
+    estimates, errors = fit.estimates, fit.standard_errors
+    return ReadoutChainT1Analysis(
+        t1_us=_finite_or_none(estimates.t1_us),
+        t1_err_us=_finite_or_none(errors.t1_us),
+        thermal_e_population=(
+            None
+            if estimates.up_rate == 0
+            else _finite_or_none(estimates.thermal_e_population)
+        ),
+        thermal_e_population_err=_finite_or_none(errors.thermal_e_population),
+        thermal_e_upper95=fit.thermal_e_upper95,
+        gamma_up=estimates.up_rate,
+        gamma_up_err=_finite_or_none(errors.up_rate),
+        gamma_down=estimates.down_rate,
+        gamma_down_err=_finite_or_none(errors.down_rate),
+        status=fit.status,
+        residual_j=fit.residual_j,
+        dof=fit.dof,
+        residual_line=fit.residual_line,
+        residual_warning=fit.residual_warning,
+        f_parameters=fit.f_parameters,
+        elapsed_s=fit.elapsed_s,
+    )
+
+
+def _finite_or_none(value: float) -> float | None:
+    return value if isfinite(value) else None
+
+
+def _estimate_line(
+    label: str, value: float | None, error: float | None, unit: str
+) -> str:
+    if value is None:
+        return f"{label}: not estimable"
+    if error is None:
+        return f"{label} = {value:.4g} {unit} (SE unavailable)"
+    return f"{label} = {value:.4g} ± {error:.3g} {unit}"
+
+
+def _population_line(summary: ReadoutChainT1Analysis) -> str:
+    if summary.thermal_e_upper95 is not None:
+        return f"Thermal e population ≤ {100 * summary.thermal_e_upper95:.4g} % (one-sided 95%)"
+    if summary.gamma_up == 0:
+        return "Thermal e population: one-sided 95% limit unavailable"
+    pop, err = summary.thermal_e_population, summary.thermal_e_population_err
+    return _estimate_line(
+        "Thermal e population",
+        None if pop is None else 100 * pop,
+        None if err is None else 100 * err,
+        "%",
+    )
+
+
+def _annotate_fit(ax: Axes, summary: ReadoutChainT1Analysis) -> None:
+    lines = [
+        _estimate_line("T1", summary.t1_us, summary.t1_err_us, "µs"),
+        _population_line(summary),
+        _estimate_line("Up rate Γ↑", summary.gamma_up, summary.gamma_up_err, "1/µs"),
+        _estimate_line(
+            "Down rate Γ↓", summary.gamma_down, summary.gamma_down_err, "1/µs"
+        ),
+        f"Status: {summary.status_text}",
+        f"Residual J = {summary.residual_j:.4g} (dof {summary.dof}, line {summary.residual_line:.4g})",
+        f"Fit time = {summary.elapsed_s:.3g} s",
+    ]
+    if summary.f_parameters is not None:
+        lines.extend(_f_lines(summary.f_parameters))
+    # Reserve room in the lower corner without imposing a fixed correlation range.
+    low, high = ax.get_ylim()
+    ax.set_ylim(bottom=low - 0.04 * len(lines) * (high - low))
+    ax.text(
+        0.02,
+        0.03,
+        "\n".join(lines),
+        transform=ax.transAxes,
+        va="bottom",
+        bbox={"boxstyle": "round", "facecolor": "white", "edgecolor": "0.6"},
+    )
+
+
+def _f_lines(f: ReadoutChainFParameters) -> list[str]:
+    def numbers(values: tuple[float, ...]) -> str:
+        return ", ".join(f"{value:.3g}" for value in values)
+
+    return [
+        f"f center (I, Q) = ({numbers(f.iq)}), width = {f.sigma:.3g} (recorded IQ)",
+        "Readout transitions in order g→f, e→f, f→g, f→e:",
+        f"  Rate × duration = ({numbers(f.during_readout)})",
+        f"  Post-readout probability = ({numbers(f.after_readout)})",
+        f"f→g, f→e wait decay rates = ({numbers(f.wait_decay_rates)}) 1/µs",
+    ]
 
 
 def _cycle_counts(data: NDArray[np.float64]) -> NDArray[np.int64]:

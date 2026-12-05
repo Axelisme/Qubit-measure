@@ -5,10 +5,11 @@ from dataclasses import dataclass, replace
 from enum import StrEnum
 from math import isfinite, sqrt
 from time import monotonic
-from typing import Literal
+from typing import Annotated, Literal
 
 import numpy as np
 from numpy.typing import NDArray
+from pydantic import Field
 
 from ._readout_chain_objective import validate_sweep_data
 from ._readout_chain_parameters import parameter_vector
@@ -58,11 +59,27 @@ class ReadoutChainFParameters:
     respectively. wait_decay_rates contains (fg, fe) decay rates in μs⁻¹.
     """
 
-    iq: tuple[float, float]
-    sigma: float
-    during_readout: tuple[float, float, float, float]
-    after_readout: tuple[float, float, float, float]
-    wait_decay_rates: tuple[float, float]
+    iq: Annotated[
+        tuple[float, float], Field(description="f center (I, Q) in recorded IQ units.")
+    ]
+    sigma: Annotated[
+        float, Field(description="f per-axis Gaussian width in recorded IQ units.")
+    ]
+    during_readout: Annotated[
+        tuple[float, float, float, float],
+        Field(
+            description="Rates × readout duration (unitless) in g→f, e→f, f→g, f→e order."
+        ),
+    ]
+    after_readout: Annotated[
+        tuple[float, float, float, float],
+        Field(
+            description="Post-readout probabilities (unitless) in g→f, e→f, f→g, f→e order."
+        ),
+    ]
+    wait_decay_rates: Annotated[
+        tuple[float, float], Field(description="f→g, f→e wait decay rates in 1/µs.")
+    ]
 
 
 @dataclass(frozen=True)
