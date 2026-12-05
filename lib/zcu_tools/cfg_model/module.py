@@ -3,9 +3,18 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import Annotated, Literal
+from copy import deepcopy
+from math import isfinite
+from typing import Annotated, Literal, Protocol, runtime_checkable
 
-from pydantic import BeforeValidator, ConfigDict, Field, TypeAdapter, field_validator
+from pydantic import (
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    FiniteFloat,
+    TypeAdapter,
+    field_validator,
+)
 from qick.asm_v2 import QickParam
 
 from .base import ConfigBase
@@ -435,9 +444,116 @@ type ResetWithHeraldSpec = Annotated[
 type ResetWithHeraldCfg = Annotated[
     ResetCfg | HeraldResetCfg | MuxHeraldResetCfg, Field(discriminator="type")
 ]
+
+
+class _CZGateFields[PulseT](_ModuleFields):
+    """Two named component positions and their drive pulses.
+
+    qubit1/qubit2 are the component names, in pulse order. The optional
+    correction angles are virtual Z rotations in degrees after one CZ.
+    None means that position's local Z correction has not been calibrated.
+    """
+
+    type: Literal["gate/cz"] = "gate/cz"
+    qubit1: Annotated[str, Field(min_length=1, pattern=r"^[^.]+$")]
+    qubit2: Annotated[str, Field(min_length=1, pattern=r"^[^.]+$")]
+    pulse_qubit1: Annotated[PulseT, FieldMeta(label="Qubit 1 pulse")]
+    pulse_qubit2: Annotated[PulseT, FieldMeta(label="Qubit 2 pulse")]
+    correction_qubit1_deg: (
+        Annotated[
+            FiniteFloat,
+            Field(strict=True),
+            FieldMeta(label="Qubit 1 correction", unit="deg"),
+        ]
+        | None
+    ) = None
+    correction_qubit2_deg: (
+        Annotated[
+            FiniteFloat,
+            Field(strict=True),
+            FieldMeta(label="Qubit 2 correction", unit="deg"),
+        ]
+        | None
+    ) = None
+
+
+class CZGateSpec(_CZGateFields[str | PulseSpec]):
+    """Persistent CZ gate; each pulse is a concrete library key or inline PulseSpec."""
+
+
+@runtime_checkable
+class _TunablePulse(Protocol):
+    def set_param(self, name: str, value: float | QickParam) -> None: ...
+
+
+class CZGatePlaybackFields[PulseT: _TunablePulse](_CZGateFields[PulseT]):
+    """CZ settings shared by core and native playback; pulses have resolved knobs."""
+
+    def set_param(self, name: str, value: float | QickParam) -> None:
+        """Set both frequencies (MHz), both lengths (µs), or one gain (gain1/gain2).
+
+        Values may be scalar or QICK sweeps. Unknown names and values rejected
+        by the child pulse or its waveform raise ValueError.
+        """
+        if name in ("freq", "length"):
+            first = deepcopy(self.pulse_qubit1)
+            second = deepcopy(self.pulse_qubit2)
+            first.set_param(name, value)
+            second.set_param(name, value)
+            self.pulse_qubit1 = first
+            self.pulse_qubit2 = second
+        elif name == "gain1":
+            self.pulse_qubit1.set_param("gain", value)
+        elif name == "gain2":
+            self.pulse_qubit2.set_param("gain", value)
+        else:
+            raise ValueError(f"Unknown CZ gate parameter: {name}")
+
+
+def _cz_pulse_length(pulse: PulseCfg, field: str) -> float:
+    for knob, value in (
+        ("freq", pulse.freq),
+        ("gain", pulse.gain),
+        ("phase", pulse.phase),
+        ("pre_delay", pulse.pre_delay),
+        ("post_delay", pulse.post_delay),
+    ):
+        if not isinstance(value, float) or not isfinite(value):
+            raise ValueError(f"{field}.{knob} must be a finite scalar")
+    length = pulse.waveform.length
+    if not isinstance(length, float) or not isfinite(length) or length <= 0:
+        raise ValueError(f"{field}.waveform.length must be a finite positive scalar")
+    return length
+
+
+class CZGateCfg(CZGatePlaybackFields[PulseCfg], AbsModuleCfg):
+    """Materialized CZ gate with resolved PulseCfgs and matching carrier and timing.
+
+    Both pulse frequencies, gains, phases and delays must start as finite scalars.
+    Frequency, positive envelope length and pre-delay must match; post-delays may differ.
+    """
+
+    def model_post_init(self, context: object) -> None:
+        """Reject invalid playbacks at construction; subsequent set_param may apply sweeps."""
+        del context
+        first, second = self.pulse_qubit1, self.pulse_qubit2
+        first_length = _cz_pulse_length(first, "pulse_qubit1")
+        second_length = _cz_pulse_length(second, "pulse_qubit2")
+        for field, left, right in (
+            ("freq", first.freq, second.freq),
+            ("waveform.length", first_length, second_length),
+            ("pre_delay", first.pre_delay, second.pre_delay),
+        ):
+            if left != right:
+                raise ValueError(
+                    f"pulse_qubit2.{field} must match pulse_qubit1.{field}"
+                )
+
+
 type ModuleSpec = Annotated[
-    PulseSpec | ReadoutSpec | ResetWithHeraldSpec, Field(discriminator="type")
+    PulseSpec | ReadoutSpec | ResetWithHeraldSpec | CZGateSpec,
+    Field(discriminator="type"),
 ]
 type ModuleCfg = Annotated[
-    PulseCfg | ReadoutCfg | ResetWithHeraldCfg, Field(discriminator="type")
+    PulseCfg | ReadoutCfg | ResetWithHeraldCfg | CZGateCfg, Field(discriminator="type")
 ]

@@ -1,6 +1,6 @@
 # program/v2/modules — semantic program modules
 
-**Last updated:** 2026-11-24，in-memory arbitrary waveforms
+**Last updated:** 2026-12-05，CZ gate emission
 
 **讀者：** lab-author、framework-dev、agent。語意 program modules 的宣告、發射與 owner 邊界速查。
 
@@ -34,10 +34,10 @@ Readout 的 ADC 視窗只更新各 ADC channel 的尾端，不延長作者 timel
 前一個原生 trigger 使用 `t=None` 時，後一同 ADC 的 timeline trigger 因起點無法定位而報錯。
 Lowering 直接使用實際事件結尾，不移動 reference。
 省略 timeline 時選 default。其他名字先在 `_body` 用 `fork("default", into="drive")` 宣告。
-同一 emission 內部事件共用起點，TwoPulseReset 的跨 channel 重疊不會被串成序列。
+同一 emission 內部事件共用起點，TwoPulseReset 與 CZGate 的跨 channel 重疊不會被串成序列。
 同 channel 的提前發射則在編譯期報錯，即使改用另一條 timeline 也一樣。
 整數 register 起點也保留事件的分數尾段，直到加上 post-delay 才取整。
-TwoPulseReset 合併各 pulse end 加各自 post-delay。BathReset 的 pi/2 從向上取整後的 cavity end 加 post-delay 開始。
+TwoPulseReset 與 CZGate 各從共同起點加上子 pulse 的 pre-delay 發射，取兩線各自 pulse end 加 post-delay 的最大值作為結尾。CZGate 不套用 virtual Z correction，序列自行管理 frame。BathReset 的 pi/2 從向上取整後的 cavity end 加 post-delay 開始。
 BathReset 最後合併 qubit 與 pi/2 的實際結尾，包含各自 post-delay，不漏掉較長的 qubit。
 Scalar 與可精確表示的整數仿射 sweep 保留靜態時間。
 線性 sweep 沿用 QICK 原生 start round 與逐圈 step 截斷，不配置逐點時間 table。
@@ -65,7 +65,7 @@ PulseReadout 的 runtime gain／generator frequency／ADC frequency words 沿用
 Branch case 只改 timeline 結尾，不推進 reference。Repeat 可巢狀，也可放在 case 內。
 平行序列先 fork 各 child timeline，依作者順序 emit，再 join 取得逐點最大結尾。
 `join` 只合併既有 timeline ends，不發射 children，也不重排序列。
-TwoPulseReset／BathReset 的 children 不得推進 reference。
+TwoPulseReset／BathReset／CZGate 的 children 不得推進 reference。
 Producer provenance、同 generator physical-end、case 與 repeat backedge guards 照常執行，不加 padding 或 reference rewind。
 
 同一個宣告物件可在 body 重複使用。例如以下 `TimelineProgramV2` hooks 只累加等待結尾：
@@ -115,6 +115,9 @@ In zcu_lab cores, import the runtime module and annotate settings with its
 also expose their paired settings as `Cfg`. These are type aliases, so Pydantic
 fields and static annotations use the existing schemas without a second model.
 The standalone `*Cfg` names remain available to framework code and tests.
+Use `CZGate("cz", cfg)` with native `CZGate.Cfg` from `ModuleCfgFactory.from_core`.
+Before constructing the module, call `cfg.set_param` to change both frequencies
+or lengths (`freq`, `length`), or one amplitude (`gain1`, `gain2`).
 
 `Readout(name, cfg)` and `Reset(name, cfg)` are factory classes. Their `__new__`
 returns the concrete module from `cfg.build(name)`, not an instance of the

@@ -1,9 +1,11 @@
 """Observable contracts for injected module/waveform materialization."""
 
+import re
 from types import MappingProxyType
 
 import numpy as np
 import pytest
+from qick.asm_v2 import QickSweep1D
 from zcu_tools.cfg_model import (
     ArbWaveformCfg,
     CfgInputMap,
@@ -24,6 +26,45 @@ from zcu_tools.cfg_model import (
 )
 
 from ._support import AssetInfo, Resolver
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        (field, value)
+        for field in ("freq", "gain", "phase", "pre_delay", "post_delay")
+        for value in (float("nan"), QickSweep1D("scan", 0.1, 0.2))
+    ]
+    + [("freq", 110.0), ("pre_delay", 0.2), ("waveform.length", 0.3)],
+)
+def test_materialized_cz_validation_names_the_bad_pulse_field(
+    field: str, value: CfgInputValue
+) -> None:
+    first: dict[str, CfgInputValue] = {
+        "type": "pulse",
+        "ch": 0,
+        "nqz": 1,
+        "freq": 100.0,
+        "gain": 0.1,
+        "pre_delay": 0.1,
+        "waveform": {"style": "cosine", "length": 0.1},
+    }
+    second = {**first, "ch": 1}
+    if field == "waveform.length":
+        second["waveform"] = {"style": "cosine", "length": value}
+    else:
+        second[field] = value
+
+    with pytest.raises(ValueError, match=rf"(?s)pulse_qubit2.*{re.escape(field)}"):
+        ModuleCfgFactory.from_raw(
+            {
+                "type": "gate/cz",
+                "qubit1": "Q1",
+                "qubit2": "Q2",
+                "pulse_qubit1": first,
+                "pulse_qubit2": second,
+            }
+        )
 
 
 def test_herald_spec_materializes_readout_key_and_inline_prepare():

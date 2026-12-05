@@ -10,14 +10,14 @@ from zcu_tools.format_version import FormatVersion, YamlMap, YamlValue, validate
 
 from ..document_store import DocumentStore
 from .library import (
+    LIBRARY_PARTITIONS,
     MODULE_LIBRARY_FORMAT,
     MODULE_LIBRARY_VERSION,
+    MODULE_LIBRARY_VERSION_TEXT,
     ComponentLibrary,
     ModuleLibraryDocument,
     library_key_kind,
 )
-
-_PARTITIONS = ("pulses", "readout", "reset", "waveforms")
 
 
 class _ComponentContainer(BaseModel):
@@ -27,6 +27,7 @@ class _ComponentContainer(BaseModel):
     pulses: dict[str, YamlValue] = Field(default_factory=dict)
     readout: dict[str, YamlValue] = Field(default_factory=dict)
     reset: dict[str, YamlValue] = Field(default_factory=dict)
+    gates: dict[str, YamlValue] = Field(default_factory=dict)
     waveforms: dict[str, YamlValue] = Field(default_factory=dict)
 
 
@@ -37,7 +38,9 @@ class _LibraryContainer(BaseModel):
     components: dict[str, _ComponentContainer] = Field(default_factory=dict)
 
 
-def _read_document(document: YamlMap, version: FormatVersion) -> YamlMap:
+def _read_document(
+    document: YamlMap, version: FormatVersion, *, upgrade: bool = True
+) -> YamlMap:
     document.pop("provenance", None)
     extra = "allow" if version.minor > MODULE_LIBRARY_VERSION.minor else None
     container = _LibraryContainer.model_validate(document, extra=extra)
@@ -53,7 +56,7 @@ def _read_document(document: YamlMap, version: FormatVersion) -> YamlMap:
             raise ValueError("Library component must be a mapping")
         raw_partitions = copy(raw_partitions)
         components[component] = raw_partitions
-        for partition in _PARTITIONS:
+        for partition in LIBRARY_PARTITIONS:
             entries = copy(getattr(partitions, partition))
             for name, raw in tuple(entries.items()):
                 root = f"{component}.{partition}.{name}"
@@ -65,16 +68,19 @@ def _read_document(document: YamlMap, version: FormatVersion) -> YamlMap:
                         raise ValueError("Pulse Spec requires type")
                     ComponentLibrary.model_validate({partition: {name: raw}})
                 except ValueError as exc:
-                    invalid[root] = str(exc)
+                    invalid[root] = f"{root}: {exc}"
                     del entries[name]
             if partition in raw_partitions:
                 raw_partitions[partition] = entries
     document["invalid_entries"] = invalid
+    if upgrade and version.minor < MODULE_LIBRARY_VERSION.minor:
+        # Leave upgrade out of draft patch conflicts; commit writes the normalized header.
+        document["format_version"] = MODULE_LIBRARY_VERSION_TEXT
     return document
 
 
 def create_empty_library(path: Path) -> None:
-    """Create an empty 2.0 library in a caller-owned unpublished directory.
+    """Create an empty current-version library in a caller-owned unpublished directory.
 
     The parent must exist. This explicit initialization is separate from
     read/empty-edit, which never create a missing library. Existing destinations
@@ -84,7 +90,9 @@ def create_empty_library(path: Path) -> None:
     publish the enclosing directory after initialization; no multi-file or
     concurrent-reader transaction is provided.
     """
-    document = ModuleLibraryDocument(format=MODULE_LIBRARY_FORMAT, format_version="2.0")
+    document = ModuleLibraryDocument(
+        format=MODULE_LIBRARY_FORMAT, format_version=MODULE_LIBRARY_VERSION_TEXT
+    )
     stream = path.open("x", encoding="utf-8")
     try:
         with stream:
@@ -118,7 +126,7 @@ def copy_library(source: Path, destination: Path) -> None:
             supported_version=MODULE_LIBRARY_VERSION,
             source=source,
         )
-        candidate = _read_document(deepcopy(document), version)
+        candidate = _read_document(deepcopy(document), version, upgrade=False)
         candidate.pop("invalid_entries", None)
         if candidate == document:
             with destination.open("xb") as stream:
@@ -149,7 +157,9 @@ def open_library_store(
         validate=lambda document: document.validate_content(),
         read_normalize=_read_document,
         absent_document=(
-            ModuleLibraryDocument(format=MODULE_LIBRARY_FORMAT, format_version="2.0")
+            ModuleLibraryDocument(
+                format=MODULE_LIBRARY_FORMAT, format_version=MODULE_LIBRARY_VERSION_TEXT
+            )
             if allow_absent
             else None
         ),

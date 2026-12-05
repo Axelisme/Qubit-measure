@@ -14,6 +14,7 @@ from .dependencies import CfgValidationContext
 from .inputs import CfgInputMap
 from .module import (
     BathResetSpec,
+    CZGateSpec,
     HeraldResetSpec,
     ModuleCfg,
     ModuleSpec,
@@ -66,6 +67,7 @@ def _persistent_raw(value: object) -> object:
                 PulseResetSpec,
                 TwoPulseResetSpec,
                 BathResetSpec,
+                CZGateSpec,
                 HeraldResetSpec,
                 MuxHeraldResetSpec,
                 FlatTopWaveformSpec,
@@ -168,8 +170,8 @@ def _expand_module(
         raise _resolution_error(root, chain, expected, str(exc)) from exc
 
 
-def reset_pulse_fields(kind: object) -> tuple[str, ...]:
-    """Return direct pulse-field names of an ordinary reset kind, or no fields."""
+def direct_pulse_fields(kind: object) -> tuple[str, ...]:
+    """Return direct PulseSpec field names of a composite module kind, or no fields."""
     match kind:
         case "reset/pulse":
             return ("pulse_cfg",)
@@ -177,6 +179,8 @@ def reset_pulse_fields(kind: object) -> tuple[str, ...]:
             return ("pulse1_cfg", "pulse2_cfg")
         case "reset/bath":
             return ("cavity_tone_cfg", "qubit_tone_cfg", "pi2_cfg")
+        case "gate/cz":
+            return ("pulse_qubit1", "pulse_qubit2")
         case _:
             return ()
 
@@ -193,11 +197,14 @@ def _expand_module_children(
             if (child := data.get(field)) is not None:
                 data[field] = _isolated_raw(_expand_module(child, context, root, chain))
         return
-    for field in reset_pulse_fields(kind):
-        if field in data:
-            data[field] = _isolated_raw(
-                _expand_module(data[field], context, root, chain, expected="pulse")
-            )
+    for field in direct_pulse_fields(kind):
+        if field not in data:
+            continue
+        try:
+            child = _expand_module(data[field], context, root, chain, expected="pulse")
+        except ValueError as exc:
+            raise ValueError(f"{field}: {exc}") from exc
+        data[field] = _isolated_raw(child)
 
 
 def module_spec_from_raw(raw: CfgInputMap | ModuleSpec) -> ModuleSpec:
