@@ -1,15 +1,13 @@
-"""Installed-file reload wire contract and optimistic writer admission."""
+"""Installed-file reload wire contract."""
 
 from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING
 
-from zcu_tools.gui.expected_error import FailedPreconditionError
 from zcu_tools.gui.remote.errors import ErrorCode, RemoteError
-from zcu_tools.gui.session.context_types import FileRevision
 
 from .point import InstalledFile
 
@@ -63,38 +61,3 @@ def h_context_reload(
         "path": str(file.path),
         "revision": file.revision,
     }
-
-
-def check_writer_revision(
-    adapter: RemoteControlAdapter,
-    document: Literal["parameters", "library", "aliases"],
-    params: Mapping[str, object],
-) -> None:
-    """Check an optional wire base against the selected document's disk bytes.
-
-    Omission preserves legacy writer admission without a disk check. Explicit
-    null means a missing library or aliases file, never omission; parameters
-    reject null. An existing optional file returns revision_mismatch.
-    Malformed values raise INVALID_PARAMS. No point raises no_context. The
-    session owner checks disk and raises revision_mismatch without installing,
-    publishing or writing. The caller must invoke this before its mutation.
-    """
-    if "expected_revision" not in params:
-        return
-    revision = params["expected_revision"]
-    if not isinstance(revision, str) and not (
-        revision is None and document in ("library", "aliases")
-    ):
-        raise RemoteError(
-            ErrorCode.INVALID_PARAMS,
-            "'expected_revision' must be a string; only library or aliases accepts null",
-        )
-    for file in adapter.context_control.get_file_revisions():
-        if file.document == document:
-            adapter.context_control.check_file_revision(
-                FileRevision(document, file.path, revision)
-            )
-            return
-    raise FailedPreconditionError(
-        "Select or create a working point first", reason_code="no_context"
-    )

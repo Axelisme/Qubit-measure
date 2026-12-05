@@ -184,7 +184,7 @@ def observe_elements(
                 {"path": list(key), "value": context_wire_value(value)}
                 for key, value in item.values.items()
             ],
-            "errors": _error_rows(item.errors.messages) if item.errors else [],
+            "errors": form_error_rows(item.errors.messages) if item.errors else [],
         }
         for item in observed.elements
     ]
@@ -194,7 +194,7 @@ def observe_elements(
     return {
         "path": list(observed.path),
         "elements": rows,
-        "errors": _error_rows(observed.errors.messages) if observed.errors else [],
+        "errors": form_error_rows(observed.errors.messages) if observed.errors else [],
     }
 
 
@@ -221,7 +221,7 @@ def entry_invalid_to_remote(exc: LibraryEntryInvalid) -> RemoteError:
         ErrorCode.INVALID_PARAMS,
         str(exc),
         reason="form_errors",
-        data={"errors": _error_rows(exc.errors.messages)},
+        data={"errors": form_error_rows(exc.errors.messages)},
     )
 
 
@@ -237,37 +237,25 @@ def _observation(
             {"path": list(path), "value": context_wire_value(value)}
             for path, value in preview.values.items()
         ],
-        "errors": _error_rows(errors),
+        "errors": form_error_rows(errors),
     }
 
 
-def _error_rows(messages: Mapping[FormPath, str]) -> list[FormError]:
+def form_error_rows(messages: Mapping[FormPath, str]) -> list[FormError]:
+    """Turn path-to-message entries into wire rows in mapping order.
+
+    Copy paths to lists, preserving empty paths and any integer indices.
+    """
     return [
         {"path": list(path), "message": message} for path, message in messages.items()
     ]
 
 
-def _edit_path_error(message: str, path: list[object] | None) -> RemoteError:
-    if path is None:
-        return RemoteError(ErrorCode.INVALID_PARAMS, message)
-    return RemoteError(
-        ErrorCode.INVALID_PARAMS,
-        f"{message}: {path!r}",
-        reason="form_errors",
-        data={"errors": [{"path": path, "message": message}]},
-    )
-
-
-def form_writes(
-    raw: object, *, literal_key_root: str | None = None
-) -> Mapping[FormWritePath, JsonValue]:
+def form_writes(raw: object) -> Mapping[FormWritePath, JsonValue]:
     """Decode unique path/value edits; the resource owns path and value semantics.
 
     Reject malformed edit objects, paths, duplicate paths and non-JSON input
     with invalid_params before invoking the resource. Values retain Form tags.
-    Under literal_key_root, pass empty string segments to the resource for
-    key-specific errors rather than treating them as missing Form field names;
-    decoder errors on those paths also carry the original path.
     """
     if not isinstance(raw, list):
         raise RemoteError(ErrorCode.INVALID_PARAMS, "edits must be an array")
@@ -278,23 +266,17 @@ def form_writes(
         raw_path = edit["path"]
         if not isinstance(raw_path, list) or not raw_path:
             raise RemoteError(ErrorCode.INVALID_PARAMS, "path must be a nonempty array")
-        literal_path = (
-            raw_path
-            if literal_key_root is not None and raw_path[0] == literal_key_root
-            else None
-        )
         segments: list[str | int] = []
         for segment in raw_path:
-            if not isinstance(segment, (str, int)) or (
-                segment == "" and literal_path is None
-            ):
-                raise _edit_path_error(
-                    "path segments must be field names or integer indexes", literal_path
+            if not isinstance(segment, (str, int)) or segment == "":
+                raise RemoteError(
+                    ErrorCode.INVALID_PARAMS,
+                    "path segments must be field names or integer indexes",
                 )
             segments.append(segment)
         path = tuple(segments)
         if path in batch:
-            raise _edit_path_error("duplicate edit path", literal_path)
+            raise RemoteError(ErrorCode.INVALID_PARAMS, "duplicate edit path")
         try:
             value = TypeAdapter(JsonValue).validate_python(edit["value"])
         except ValueError as error:

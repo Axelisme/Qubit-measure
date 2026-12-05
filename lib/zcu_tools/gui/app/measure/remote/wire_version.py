@@ -40,8 +40,9 @@ from __future__ import annotations
 # Named figure reads bind to a committed analysis operation.
 # Holder-gated open and capture methods use the named dialog registry.
 # SoC connection and info replies report board data without a mock flag.
-WIRE_VERSION = 146
+# Read-only ml_render_role returns saveable content, partition and field errors; set_parameter, aliases_set, ml_edit and ml_create_from_role give way to file edits and reload (same revisions). Snapshot and recipe overrides use array paths (literal keys or list indices) in requests, snapshot replies and override errors.
+WIRE_VERSION = 147
 
 # Bump for meaningful GUI code changes that need a reload signal.
 # Wire-contract changes bump both versions.
-GUI_VERSION = 179
+GUI_VERSION = 180

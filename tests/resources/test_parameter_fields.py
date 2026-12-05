@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 from pydantic import BaseModel
 from zcu_tools.resources.parameter_fields import set_model_value
-from zcu_tools.resources.projection import ProjectionPathError, projection_value
+from zcu_tools.resources.projection import projection_value
 
 
 class Tone(BaseModel):
@@ -37,13 +37,11 @@ def test_setter_updates_existing_list_model_and_scalar_without_replacing_neighbo
 
 
 @pytest.mark.parametrize("index", ["-1", "01", "2", "", "1:2", "１", "1" * 5000])
-def test_setter_and_reader_reject_noncanonical_or_missing_list_indices(index):
+def test_setter_rejects_noncanonical_or_missing_list_indices(index):
     model = candidate()
     before = model.model_copy(deep=True)
     with pytest.raises((AttributeError, ValueError)):
         set_model_value(model, f"tones.{index}.frequency", 5.0)
-    with pytest.raises(ProjectionPathError):
-        projection_value(model, ("tones", index, "frequency"))
     assert model == before
 
 
@@ -53,6 +51,6 @@ def test_setter_does_not_expand_read_only_sequence_support(container):
         values: object
 
     model = ReadOnly(values=container)
-    assert projection_value(model, ("values", "0")) == 1.0
+    assert projection_value(model, ("values", 0)) == 1.0
     with pytest.raises(AttributeError):
         set_model_value(model, "values.0", 5.0)

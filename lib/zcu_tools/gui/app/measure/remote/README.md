@@ -1,6 +1,6 @@
 # `gui.app.measure.remote`
 
-**Last updated:** 2026-12-05，Library metadata edits 與 inline CZ pulse paths
+**Last updated:** 2026-12-05，持久檔案編輯、範本 render 與 Slot 錯誤
 
 **讀者：** framework-dev。量測 GUI 的 RPC 方法、控制權與來源投影契約。
 
@@ -39,7 +39,7 @@ Neither method returns a kind discriminator.
 
 `context.snapshot` 回傳固定 capture 的 target、point、library 與完整 aliases。Library 只投影持久 Specs，不回傳 `provenance`，也不 materialize assets。Target 統一為 `{entry_name, point}`，global 的 point 是 null，不再傳 kind。Source binding 的文件種類使用 `global`、`point` 與 `module_cfg`，不接受舊種類值。133／166 涵蓋 global／point 的作用中三筆 files、EMPTY／GLOBAL／POINT readiness、point.use 的必填 nullable label 與無 kind 回覆，以及 writeback preview／receipt 只報 entry_name、point 的目的地。Entry 與 point 共用 `parameters.yaml`／`library.yaml`／`aliases.yaml`；前次檔名統一對應的版本是 132／165。
 
-省略 path 與 summaries 時，owner 驗證完整 schema，wire encoder 再驗證所有輸出值。`path` 使用 dotted keys 與 canonical 非負 list indices，只由 owner 讀驗所選部分，並優先於 summaries。選整個 component 或 subtree 時，該層的完整投影契約仍適用。未選 sibling 的壞 schema、nonfinite 或 library source fault 不再擋住正常 point leaf。Invalid path 保留第一個不可讀 segment，不先驗其他 sibling。
+省略 path 與 summaries 時，owner 驗證完整 schema，wire encoder 再驗證所有輸出值。`path` 是從 `target`、`point`、`library` 或 `aliases` 開頭的陣列。字串段是原樣使用的 key，非負整數段是清單索引。Owner 只讀驗所選部分，path 優先於 summaries。回覆帶回同一個陣列。選整個 component 或 subtree 時，該層的完整投影契約仍適用。未選 sibling 的壞 schema、nonfinite 或 library source fault 不再擋住正常 point leaf。Invalid path 保留第一個不可讀 segment，不先驗其他 sibling。
 
 `summaries=true` 保留 scalar 與 mapping，將 array/list leaf 改為形狀或項數。Owner 驗證輸出的欄位與產生形狀所需的結構，不預驗未輸出的 list elements 或未知欄位。輸出的壞 scalar、必要欄位缺漏與 used-source 故障仍失敗。真正送上 wire 的 nonfinite 或 unsupported value 一律拒絕，不換成 null 或空資料。Handler 只做表示與 wire 轉換，不重做 resource schema 驗證。
 
@@ -320,6 +320,13 @@ Wire version 145 includes [named dialog commands](#named-dialogs), named reads
 from committed analysis operations, and edits to captured writeback selections.
 It advances `GUI_VERSION` to 178. Wire version 146 removes `is_mock` from
 [SoC replies](#soc-replies) and advances `GUI_VERSION` to 179.
+Wire version 147 adds read-only [template rendering](#library-creation) and
+removes the four agent RPCs that wrote persistent documents. Edit those
+documents as files, then call `context.reload`; its revision contract stays
+the same. [Snapshot](#context-snapshot) requests and replies use array paths.
+Recipe overrides use array paths in inputs and failure reports.
+Both use literal strings for keys and integers for list indices.
+This advances `GUI_VERSION` to 180.
 MCP imports `WIRE_VERSION` from
 [`wire_version.py`](wire_version.py) and rejects a GUI with a different wire version.
 
@@ -343,11 +350,16 @@ MCP imports `WIRE_VERSION` from
 
 ## Library creation
 
-`context.ml_create_from_role(role_id, name, edits=...)` 使用 `component.partition.name` 名稱。Module 可存入 `pulses`、`readout`、`reset`、`gates`，對應各自的 Spec family；waveform 存入 `waveforms`。Blank pulse／readout 不填通道、gain 或時長，使用 edits 補齊必填欄位。Pulse waveform 時長的 Form 路徑是 `["waveform", "module", "length"]`，不是 YAML 的 waveform.length。Mux tone 使用 `["tones", index, "ro_ch"]`。CZ 子 pulse 是 inline model，第一支的 gain 路徑是 `["pulse_qubit1", "gain"]`，第二支的 waveform 長度路徑是 `["pulse_qubit2", "waveform", "module", "length"]`。Describe 列出主要必填欄位與路徑。明填值的 generator／ADC capability 相容性由 Run admission 檢查。
+`context.ml_list_roles` 列出範本。唯讀的 `context.ml_render_role(role_id)` 以作用中
+global 或 point 的固定 capture 建立內容，回 `{kind, partition, default_name, content, errors}`。
+完整內容使用 library 寫檔形狀，保留根與 inline 子項的 `type` 或 `style`，Slot 保留 key。
+不完整時回已有的值，errors 用存檔欄位的陣列路徑，不含 Form wrapper。例如 pulse 時長
+是 `["waveform", "length"]`，mux tone 的 ADC 是 `["tones", index, "ro_ch"]`。
 
-`context.ml_create_from_role` 與 `context.ml_edit` 都接受 [Form 與 module metadata 路徑](../../../../mcp/measure/README.md#library-template-rpc)。兩種 edits 同批驗證，成功才寫一次 Spec。Entry 驗證失敗時，建立 RPC 回 `invalid_params`，`data.errors` 列出 `{path, message}`；編輯 RPC 的混合批次回 `{valid: false, errors: [{path, message}]}`。Library 不變。
-
-帶佔位符的 role 使用固定 capture 的同名 resolved aliases。例如 qub_probe 要先在 Aliases 綁定 qubit。Name 的 component 不決定 alias；缺必要 alias 時回 invalid_params 並指名要綁定的名稱。`context.set_parameter(path="MG12.module.readout", value="MG12.readout.mux_ro")` 可建立缺失的 module slot，也可用 MG12.module 整份 mapping 寫入。回覆的 before 是原始 slot 值，不 materialize module。
+角色的佔位符取自同名 resolved aliases，不由條目名稱決定。缺少必要 alias、role 不存在，
+或 Slot 指向不相容的 module family 時回 `invalid_params`。
+Render 不需要 holder，不寫檔或建立資產目錄，也不改焦點或既有 capture。
+呼叫端補齊所有錯誤欄位後才[寫檔並 reload](../../../../mcp/measure/README.md#library-template-rpc)。
 
 ## Form commands
 
@@ -432,24 +444,18 @@ UI disabled rows, clone-source exclusion, tooltips and remote error presentation
 remain unchanged. Availability is not an extra precondition for use_point, Load,
 Save or other reads. Directory discovery errors still fail the request.
 
-## Installed-file reload and guarded writes
+## Installed-file reload
 
 For active file discovery, holder checks, `context.reload`, installed revisions
 and reload failures, follow [Point file read/write](../../../../mcp/measure/README.md#point-檔案讀寫).
 Invalid paths or contents return `invalid_params` with the path and reason.
 A stale installed base returns `precondition_failed` with `reason=revision_mismatch`.
 A non-holder receives the existing `not_holder` rejection before domain effects.
-The guarded owner-write contracts below are separate from the reload procedure.
 
-`context.set_parameter`, `context.aliases_set`, `context.ml_edit` and
-`context.ml_create_from_role` accept optional `expected_revision`.
-If supplied, the session owner compares it with that document's current disk hash
-before writing. Explicit null checks for
-a missing library or aliases file; parameters reject null. A library writer
-creates the absent file on its first nonempty edit. If the file already exists,
-null returns `revision_mismatch` without overwriting it. Omission keeps the
-original unguarded writer contract. These checks are optimistic, without a
-cross-process lock or a multi-file transaction.
+For `context.reload`, the caller must supply `expected_revision` with the
+installed base revision, not the hash of the edited file. Use null if the
+installed library or aliases file was absent. Reload reads the candidate and
+does not write it back.
 
 Recipe and startup code still use the context owner facets. Startup opens an
 entry before `ctx.context.apply_alias_rows(rows)`. That command validates and

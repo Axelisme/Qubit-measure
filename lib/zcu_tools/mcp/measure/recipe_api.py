@@ -11,6 +11,7 @@ from collections.abc import Callable, Coroutine, Mapping, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from inspect import Parameter, iscoroutinefunction, signature
+from json import dumps
 from math import isfinite
 from typing import (
     TYPE_CHECKING,
@@ -42,6 +43,7 @@ from zcu_tools.core.script_protocol import OperationStatus
 from zcu_tools.format_version import YamlValue
 from zcu_tools.mcp.measure.raw_save import SaveOutput, SaveReport
 from zcu_tools.mcp.measure.recipe_details import RecipeFailure
+from zcu_tools.mcp.measure.recipe_form import dotted_path, field_path
 from zcu_tools.mcp.measure.recipe_writeback import (
     InvalidWritebackSelectionError as InvalidWritebackSelectionError,
 )
@@ -173,9 +175,11 @@ _OVERRIDE_OPERATIONS = ("value", "select", "command")
 
 
 class FieldEdit(BaseModel):
-    """One ordered override with a dotted logical path and exactly one operation.
+    """One override with a nonempty logical path array and exactly one operation.
 
-    Decimal segments address original full-list positions. Explicit null is a
+    path contains literal field names and nonnegative integer indexes into the
+    original list. value sets a native Form value, select chooses a label or
+    library key, and command runs a declared field command. Explicit null is a
     value or selection, not omission. Apply with RecipeTab.apply_overrides.
     """
 
@@ -187,7 +191,10 @@ class FieldEdit(BaseModel):
         },
     )
 
-    path: str = Field(min_length=1, description="Nonempty dotted logical Form path.")
+    path: list[str | int] = Field(
+        min_length=1,
+        description="Logical Form path array of literal names and nonnegative indexes.",
+    )
     value: Annotated[FormValue | Keep, WithJsonSchema({})] = Field(
         default_factory=lambda: KEEP,
         description='Native Form value in declared units; {"expr": ...} denotes an expression.',
@@ -211,14 +218,15 @@ class FieldEdit(BaseModel):
             raise ValueError("Specify exactly one of value, select, command")
         return self
 
-    @field_validator("path")
+    @field_validator("path", mode="before")
     @classmethod
-    def validate_path(cls, path: str) -> str:
-        """Reject malformed dotted paths before recipe execution."""
-        from zcu_tools.mcp.measure.recipe_form import dotted_path
-
-        dotted_path(path)
-        return path
+    def validate_path(cls, path: object) -> list[str | int]:
+        """Reject non-array and invalid path segments before coercion."""
+        if not isinstance(path, list):
+            raise ValueError(
+                "path must be an array of names and indexes, not a dotted string"
+            )
+        return list(field_path(path))
 
 
 Overrides = Annotated[
@@ -479,7 +487,7 @@ class RecipeTab:
         conversion, defaults or unit inference occurs.
         """
         if not isinstance(value, Keep):
-            self._runtime.set_field(self.tab, path, value)
+            self._runtime.set_field(self.tab, dotted_path(path), value)
 
     def select(self, path: str, option: str | None | Keep) -> None:
         """Select an owner Form option at a dotted logical path.
@@ -492,7 +500,7 @@ class RecipeTab:
         restrictions raise without changing input. Legal invalid drafts remain.
         """
         if not isinstance(option, Keep):
-            self._runtime.select(self.tab, path, option)
+            self._runtime.select(self.tab, dotted_path(path), option)
 
     def command(self, path: str, name: str) -> None:
         """Run a command declared by the owner at a dotted logical path.
@@ -500,25 +508,28 @@ class RecipeTab:
         For example, to_inline copies a reference from the fixed capture and
         preserves child keys. The owner rejects unavailable commands.
         """
-        self._runtime.command(self.tab, path, name)
+        self._runtime.command(self.tab, dotted_path(path), name)
 
     def apply_overrides(self, overrides: Sequence[FieldEdit]) -> None:
         """Apply one owner operation per entry in order, without rollback.
 
-        On failure, raise RuntimeError with the zero-based index and dotted
-        path. Earlier successful operations remain installed; later ones are
-        not attempted.
+        On failure, raise RuntimeError with the zero-based override index and
+        its JSON path array. Earlier operations remain installed; later ones
+        are not attempted.
         """
         for index, edit in enumerate(overrides):
+            path = tuple(edit.path)
             try:
                 if not isinstance(edit.value, Keep):
-                    self.set(edit.path, edit.value)
+                    self._runtime.set_field(self.tab, path, edit.value)
                 elif not isinstance(edit.select, Keep):
-                    self.select(edit.path, edit.select)
+                    self._runtime.select(self.tab, path, edit.select)
                 elif not isinstance(edit.command, Keep):
-                    self.command(edit.path, edit.command)
+                    self._runtime.command(self.tab, path, edit.command)
             except Exception as exc:
-                raise RuntimeError(f"overrides[{index}] ({edit.path}): {exc}") from exc
+                raise RuntimeError(
+                    f"overrides[{index}] ({dumps(edit.path, ensure_ascii=False)}): {exc}"
+                ) from exc
 
     def check_ready(self) -> None:
         """Validate the whole current Form and lowered cfg without mutation.

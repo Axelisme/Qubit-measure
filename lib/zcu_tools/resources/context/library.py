@@ -28,6 +28,7 @@ from pydantic import (
 
 from zcu_tools.cfg_model import (
     CfgValidationContext,
+    ConfigBase,
     CZGateSpec,
     ModuleCfg,
     ModuleCfgFactory,
@@ -39,6 +40,8 @@ from zcu_tools.cfg_model import (
     WaveformCfg,
     WaveformCfgFactory,
     WaveformSpec,
+    concrete_spec_types,
+    is_waveform_spec_type,
     module_spec_from_raw,
     waveform_spec_from_raw,
 )
@@ -50,7 +53,7 @@ from ..document_store import (
     DocumentStore,
     DocumentValue,
 )
-from ..projection import typed_projection, typed_summary
+from ..projection import ProjectionPath, typed_projection, typed_summary
 
 MODULE_LIBRARY_FORMAT = "zcu.module-library"
 MODULE_LIBRARY_VERSION = FormatVersion(2, 1)
@@ -60,13 +63,38 @@ MODULE_LIBRARY_VERSION_TEXT = (
 # ADR-0072: the library owner defines concrete key partitions.
 MODULE_PARTITIONS = ("pulses", "readout", "reset", "gates")
 LIBRARY_PARTITIONS = (*MODULE_PARTITIONS, "waveforms")
-LIBRARY_PARTITION_DESCRIPTION = (
-    f"Module partitions: {', '.join(MODULE_PARTITIONS)}; waveform partition: waveforms."
-)
+type LibraryPartition = Literal["pulses", "readout", "reset", "gates", "waveforms"]
 _YAML_MAP = TypeAdapter(YamlMap)
 _YAML_VALUE = TypeAdapter(YamlValue)
 _READOUT_SPEC = TypeAdapter(ReadoutSpec)
 _RESET_SPEC = TypeAdapter(ResetWithHeraldSpec)
+
+
+def library_spec_partition(spec_type: type[ConfigBase]) -> LibraryPartition:
+    """Return the on-disk partition for a concrete ModuleSpec or WaveformSpec class.
+
+    Unknown classes raise TypeError. This does not validate values or read a file.
+    """
+    if issubclass(spec_type, PulseSpec):
+        return "pulses"
+    if issubclass(spec_type, concrete_spec_types(ReadoutSpec)):
+        return "readout"
+    if issubclass(spec_type, concrete_spec_types(ResetWithHeraldSpec)):
+        return "reset"
+    if issubclass(spec_type, CZGateSpec):
+        return "gates"
+    if is_waveform_spec_type(spec_type):
+        return "waveforms"
+    raise TypeError(f"Not a persistent library Spec: {spec_type.__name__}")
+
+
+def library_spec_content(spec: ModuleSpec | WaveformSpec) -> YamlMap:
+    """Return a Spec in library.yaml shape, with tags and unexpanded child keys.
+
+    Use the same model serialization as the library document. Non-YAML values
+    raise ValidationError. This does not read assets or mutate the Spec.
+    """
+    return _YAML_MAP.validate_python(spec.model_dump(mode="python"))
 
 
 class ComponentLibrary(BaseModel):
@@ -172,24 +200,18 @@ def _validate_names(document: ModuleLibraryDocument) -> None:
 def _put_module(document: ModuleLibraryDocument, path: str, value: ModuleSpec) -> None:
     component, partition, name = _root_parts(path, kind="module")
     spec = module_spec_from_raw(value)
+    if partition != library_spec_partition(type(spec)):
+        raise ValueError(f"Wrong module family for partition: {path!r}")
     library = document.components.setdefault(component, ComponentLibrary())
     match partition:
         case "pulses":
-            if not isinstance(spec, PulseSpec):
-                raise ValueError(f"Wrong module family for partition: {path!r}")
-            library.pulses[name] = spec
+            library.pulses[name] = PulseSpec.model_validate(spec)
         case "readout":
-            if not spec.type.startswith("readout/"):
-                raise ValueError(f"Wrong module family for partition: {path!r}")
             library.readout[name] = _READOUT_SPEC.validate_python(spec)
         case "reset":
-            if not spec.type.startswith("reset/"):
-                raise ValueError(f"Wrong module family for partition: {path!r}")
             library.reset[name] = _RESET_SPEC.validate_python(spec)
         case "gates":
-            if not isinstance(spec, CZGateSpec):
-                raise ValueError(f"Wrong module family for partition: {path!r}")
-            library.gates[name] = spec
+            library.gates[name] = CZGateSpec.model_validate(spec)
         case _:
             raise ValueError(f"Invalid module partition: {path!r}")
 
@@ -318,9 +340,10 @@ class LibrarySnapshot:
             return ModuleLibraryDocument.model_validate(self._content.root)
         return self._document.model_copy(deep=True)
 
-    def projection(self, segments: tuple[str, ...]) -> object:
+    def projection(self, segments: ProjectionPath) -> object:
         """Project a native document subtree without decoding other Specs.
 
+        Use literal string keys and nonnegative integer sequence indexes.
         Empty segments explicitly validate the complete library. Selected
         components, partitions and Specs retain their whole projection checks;
         selected leaves retain field checks. No references or assets are loaded.
@@ -470,7 +493,7 @@ class LibrarySnapshot:
         """Copy a root's Spec mapping without materialization; ValueError/KeyError on bad/missing root."""
         _root_parts(path, kind=kind)
         spec = self.module_spec(path) if kind == "module" else self.waveform_spec(path)
-        return _YAML_MAP.validate_python(spec.model_dump(mode="python"))
+        return library_spec_content(spec)
 
     def invalid_entries(self) -> dict[str, str]:
         """Return omitted disk roots and their Spec validation diagnostics."""

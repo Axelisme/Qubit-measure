@@ -15,7 +15,7 @@ from ._helpers import Fixture, call, mcp_client, open_client
 def selection(invoke):
     """Read selection metadata without claiming a full-context observation."""
     target = invoke(
-        "rpc_call", {"method": "context.snapshot", "params": {"path": "target"}}
+        "rpc_call", {"method": "context.snapshot", "params": {"path": ["target"]}}
     )["value"]
     return {
         "active": target["point"],
@@ -54,9 +54,9 @@ def test_context_create_named_clone_and_invalid_source_do_not_change_active(
             },
         ) == {"entry_name": entry["name"], "point": "copy"}
         assert (
-            call(sock, "context.snapshot", {"path": "point.general.ext.freq"})[
-                "result"
-            ]["value"]
+            call(
+                sock, "context.snapshot", {"path": ["point", "general", "ext", "freq"]}
+            )["result"]["value"]
             == 5.0
         )
         assert selection(invoke) == {"active": "copy", "labels": ["base", "copy"]}
@@ -339,12 +339,9 @@ def test_missing_library_allows_clone_and_use_without_creating_files(
         invoke("connect", {"port": fx.service.port})
         entry = invoke("rpc_call", {"method": "entry.new", "params": {"name": "q"}})
         invoke("rpc_call", {"method": "point.new", "params": {"label": "source"}})
-        invoke(
-            "rpc_call",
-            {
-                "method": "context.set_parameter",
-                "params": {"path": "general.ext.freq", "value": 5.0},
-            },
+        control = fx.ctrl.context_control
+        control.set_parameter(
+            require_target(capture_focus(control)), "general.ext.freq", 5.0
         )
         files = invoke("rpc_call", {"method": "entry.info"})["files"]
         library_source = Path(

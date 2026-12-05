@@ -21,8 +21,10 @@ from zcu_tools.gui.form import (
     FormInput,
     FormModel,
     FormPathError,
+    FormPreview,
     FormState,
     FormWritePath,
+    preview_tree,
 )
 
 from . import _logical
@@ -33,7 +35,7 @@ from ._modules import (
     editable_spec,
 )
 from ._sections import PERSISTENT_SPECS, Section, SpecSection
-from ._seeds import supported_input, template_seed_tree
+from ._seeds import persistent_input, supported_input, template_seed_tree
 from ._seeds import template_input as _template_input
 from ._types import members as _members
 from .diagnostics import (
@@ -676,6 +678,30 @@ class Form[C: ConfigBase]:
         if dropped:
             raise ValueError(f"Spec values do not fit generated input: {dropped}")
         return state.input
+
+    def spec_preview_content(
+        self, input: FormInput[FormModel], preview: FormPreview
+    ) -> dict[str, JsonValue]:
+        """Project available preview fields into partial persistent Spec JSON.
+
+        Pass input and its evaluated preview from this Spec form. Missing and
+        directly invalid leaves are omitted; inline tags and child keys are
+        preserved without Form wrappers. No evaluation or source lookup occurs.
+        Non-Spec forms or an input belonging to another form raise TypeError.
+        """
+        if not isinstance(self._section, SpecSection):
+            raise TypeError("spec_preview_content requires a persistent Spec form")
+        self._check_logical_input(input)
+        errors = preview.errors.messages if preview.errors else {}
+        values = {
+            path: value for path, value in preview.values.items() if path not in errors
+        }
+        if not values:
+            return {}
+        content = preview_tree(values)
+        if not isinstance(content, dict):
+            raise TypeError("Spec preview must contain object fields")
+        return persistent_input(input.model, content)
 
     def to_cfg(self, value: FormModel, env: FormEnv) -> C | FormErrors:
         """Convert this form's ordinary result into validated adapter input.

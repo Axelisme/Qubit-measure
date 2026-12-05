@@ -1,6 +1,6 @@
 # `zcu_tools.gui` — GUI framework cheat-sheet
 
-**Last updated:** 2026-12-04，具名視窗控制權
+**Last updated:** 2026-12-05，snapshot 路徑與遠端參數宣告
 
 **讀者：** framework-dev。共用 GUI 層、app 邊界與生命週期速查。
 
@@ -73,8 +73,9 @@ existing lifetimes. See [ADR-0070](../../../docs/adr/0070-control-identity.md).
 `gui.remote.ParamSpec` owns optional string enum declarations, schema projection
 and request membership validation. Callers without an enum keep their existing
 required/null/default behavior. ARRAY declarations also own the schema element
-kind, with string as the default and number available for native fit bounds.
-Element shape/type/finite validation remains with each domain handler. MCP preserves
+kind. The default is string. Fit bounds can declare number, and path arrays
+can declare string keys or integer indexes. The domain handler still validates
+array elements. MCP preserves
 scalar JSON types for GUI admission instead of converting malformed inputs.
 Domain plugins supply their own authoritative choices; MCP does not maintain
 another allowlist.

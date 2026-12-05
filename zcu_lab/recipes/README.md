@@ -73,11 +73,11 @@ Center／span 必須成對提供或成對省略，缺一個就回 needs_paramete
 完整 tone 範圍清單必須與完整 tones 等長，缺少或多出的原始位置都要回報。
 
 從 `recipe_api` 匯入 `Overrides` 並在 Inputs 宣告 `overrides: Overrides`。省略時是空列表，不接受 null。
-每筆填 dotted logical `path`，另填恰好一個操作：
+每筆填 logical `path` 陣列，例如 `["tones", 2, "drive", "gain"]`。欄位名照字面使用，整數是完整清單的原始索引。另填恰好一個操作：
 
-- `value` 呼叫 `tab.set`。巢狀物件、清單、Expr 與具名 native model 原樣交 owner 驗證。
-- `select` 呼叫 `tab.select`。可填精確選項標籤或 captured library key，null 清空可為空的 selector。
-- `command` 呼叫 `tab.command`。可填欄位宣告的指令，例如 `to_inline`。
+- `value` 替換欄位。巢狀物件、清單、Expr 與具名 native model 原樣交 owner 驗證。
+- `select` 選精確選項標籤或 captured library key。Null 清空 nullable selector。
+- `command` 執行欄位宣告的指令，例如 `to_inline`。
 
 主體先設實驗值，再套 overrides，最後驗整份 Form／cfg：
 
@@ -86,7 +86,7 @@ tab.apply_overrides(inputs.overrides)
 tab.check_ready()
 ```
 
-`apply_overrides` 按列表順序逐筆執行，重複路徑不去重。失敗時錯誤含序號及路徑，例如 `overrides[1] (drive.gain)`。
+`apply_overrides` 按列表順序逐筆執行，重複路徑不去重。失敗時錯誤含序號及路徑，例如 `overrides[1] (["drive", "gain"])`。
 後面的操作不執行，先前成功的操作不回滾。
 `check_ready` 唯讀，不 Run 或刷新 capture。缺參時拋 `RecipeNeedsParameters`，列出全部路徑與原因。
 Run admission 仍會再次驗證。

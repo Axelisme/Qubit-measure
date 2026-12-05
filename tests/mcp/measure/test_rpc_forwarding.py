@@ -16,8 +16,8 @@ from ._support import make_client
         {},
         {"summaries": True},
         {"summaries": False},
-        {"path": "aliases.0.resolved", "summaries": True},
-        {"path": ""},
+        {"path": ["aliases", 0, "resolved"], "summaries": True},
+        {"path": []},
     ],
 )
 def test_context_browse_forwarding_preserves_one_request_and_reply(
@@ -27,7 +27,7 @@ def test_context_browse_forwarding_preserves_one_request_and_reply(
     expected = {
         "target": {"entry_name": "entry", "point": "working"},
         "aliases": [{"alias": "drive", "value": "Q1", "resolved": "Q1"}],
-        "path": "aliases.0.resolved",
+        "path": ["aliases", 0, "resolved"],
         "value": "Q1",
     }
     client = make_client(tmp_path, lambda method, params: expected)
@@ -57,11 +57,6 @@ def test_rpc_preserves_reply_and_sends_one_request(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("method", "params", "reply"),
     [
-        (
-            "context.ml_edit",
-            {"kind": "module", "name": "Q1.readout.seed", "edits": []},
-            {"applied": [], "failed": None, "skipped": []},
-        ),
         (
             "entry.info",
             {},
@@ -106,16 +101,6 @@ def test_rpc_preserves_reply_and_sends_one_request(tmp_path: Path) -> None:
             "tab.parameter_read",
             {"tab_id": "tab-1", "path": "Q1.rate"},
             {"value": 10.0},
-        ),
-        (
-            "context.set_parameter",
-            {"path": "Q1.rate", "value": 20.0, "expected_revision": "a" * 64},
-            {"before": 10.0, "after": 20.0},
-        ),
-        (
-            "context.aliases_set",
-            {"rows": [{"alias": "driver", "value": "Q1"}]},
-            {"rows": [{"alias": "driver", "value": "Q1"}]},
         ),
         ("context.labels", {}, {"labels": ["zero", "half"]}),
     ],

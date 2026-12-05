@@ -40,6 +40,7 @@ from zcu_tools.cfg_model import (
     is_module_spec_type,
     is_waveform_spec_type,
 )
+from zcu_tools.format_version import YamlMap
 from zcu_tools.gui.expected_error import ExpectedError, InvalidInputError
 from zcu_tools.gui.form import (
     FormEnv,
@@ -52,10 +53,34 @@ from zcu_tools.gui.form import (
 from zcu_tools.gui.form_adapter import module_form
 from zcu_tools.gui.session.context_types import LibraryChange
 from zcu_tools.gui.session.parameters import DocumentSetCapture
+from zcu_tools.resources.context.library import (
+    LibraryPartition,
+    library_spec_content,
+    library_spec_partition,
+)
 
 type LibraryKind = Literal["module", "waveform"]
 
 _MODULE_METADATA = TypeAdapter(ModuleMetadata)
+
+
+@dataclass(frozen=True)
+class LibraryRoleRender:
+    """YAML-shaped template output; this is not an installed library entry.
+
+    kind is module or waveform; partition is its library.yaml group.
+    default_name is the authored key suggestion, or empty for no suggestion.
+    content is the detached entry mapping to insert at that key.
+    errors maps entry-relative field paths to messages; an empty mapping means
+    that content is a valid Spec.
+    """
+
+    kind: LibraryKind
+    partition: LibraryPartition
+    default_name: str
+    content: YamlMap
+    errors: Mapping[FormPath, str]
+
 
 # What a rejected put/replace/delete raises through apply_library_change and
 # put/replace: ExpectedError for the target, selection or invalid form input,
@@ -88,7 +113,7 @@ class _EntryTemplate[S: ConfigBase]:
     catalog: Mapping[str, TemplateDef]
 
 
-class LibraryEntryForm[S: ConfigBase](ABC):
+class LibraryEntryForm[S: ModuleSpec | WaveformSpec](ABC):
     """Form editing state for one persistent module or waveform Spec.
 
     Use ModuleEntryForm or WaveformEntryForm for a Spec in hand, such as a
@@ -123,10 +148,12 @@ class LibraryEntryForm[S: ConfigBase](ABC):
         self._form = module_form(spec_type)
         self._parameters = parameters
         self._env = FormEnv(parameters=parameters, library=parameters.library)
+        self._template_definition: TemplateDef | None = None
         if isinstance(spec, _EntryTemplate):
             projected = self._form.template_input(
                 spec.template, spec.catalog, self._env
             )
+            self._template_definition = spec.catalog[spec.template.id]
         else:
             projected = self._form.input_from_spec(spec, self._env)
         model = _with_arb_choices(projected.model, tuple(arb_names))
@@ -194,6 +221,38 @@ class LibraryEntryForm[S: ConfigBase](ABC):
         if isinstance(value, FormErrors):
             return value
         return self._form.to_cfg(value, self._env)
+
+    def render(self) -> LibraryRoleRender:
+        """Project this draft using the name and family of its own template.
+
+        Evaluate current input against the fixed capture without writing.
+        Return saved Spec content or partial content with saved-path errors.
+        Drafts opened from existing Specs raise ValueError.
+        """
+        definition = self._template_definition
+        if definition is None:
+            raise ValueError("Only drafts created from a library template can render")
+        value = self.result()
+        if isinstance(value, FormErrors):
+            input = self._state.input
+            preview = self._state.preview(self._env)
+            content = self._form.spec_preview_content(input, preview)
+            # Failures from lowering an otherwise valid preview are already in Spec paths.
+            errors = (
+                self._form.logical_errors(input, preview.errors, self._env)
+                if preview.errors is not None
+                else value
+            )
+        else:
+            content = library_spec_content(value)
+            errors = None
+        return LibraryRoleRender(
+            kind=self.kind,
+            partition=library_spec_partition(definition.module),
+            default_name=definition.default_name,
+            content=content,
+            errors=errors.messages if errors else {},
+        )
 
     def spec(self) -> S:
         """Return the valid Spec; invalid input raises LibraryEntryInvalid."""
