@@ -480,6 +480,38 @@ def test_module_cancel_then_save_updates_only_saved_ledger(module_ui):
     assert "5100.125" in proposed.tooltip
 
 
+def test_module_changes_from_library_lists_added_and_removed_metadata(
+    module_widget, tmp_path, request
+):
+    ctrl, widget, tab_id, pane = module_widget
+    evidence = (
+        Path(os.environ.get("WRITEBACK_UI_EVIDENCE", str(tmp_path))) / request.node.name
+    )
+    form = ctrl.writeback_control.get_writeback_item_form_for_pane(tab_id, pane, "ml-1")
+    context = ctrl.context_control
+    context.set_module(
+        require_target(capture_focus(context)),
+        MODULE_PROPOSAL_TARGET,
+        form.spec().with_updates(metadata={"note": "added after the Run"}),
+    )
+    form.replace_metadata({"fidelity": 0.96})
+    _populate_module(module_widget)
+
+    driver = ComponentDriver(widget)
+    driver.resize_window(900, 400)
+    driver.screenshot(evidence / "01-proposal.png")
+    driver.click("Edit")
+    editor = driver.dialog(f"Edit module — {MODULE_PROPOSAL_TARGET}")
+    editor.resize_window(700, 700)
+    editor.screenshot(evidence / "02-metadata-changes.png")
+    changes = editor.observe(object_name="writebackModuleChanges").text
+    assert "metadata.fidelity  — → 0.96" in changes
+    assert "metadata.note  'added after the Run' → —" in changes
+    editor.click("Cancel")
+    driver.screenshot(evidence / "03-closed.png")
+    assert not driver.dialogs()
+
+
 def test_module_save_keeps_captured_expression_and_waveform_key(
     module_widget, module_ui
 ):
