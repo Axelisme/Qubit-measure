@@ -321,12 +321,17 @@ def _source_groups(
         if len(set(targets)) != len(edges) or len(set(sources)) != len(edges):
             rejected += 1
             continue
-        groups.append(
-            tuple(
-                (i, j, complex(np.sqrt(rates[i, j]) * (op[i, j] / abs(op[i, j]))))
-                for i, j in edges
+        lines: list[CoherenceLine] = []
+        for target, source in edges:
+            # directional_rates uses this same Hermitian entry for both directions.
+            element = complex(op[min(target, source), max(target, source)])
+            phase = element / abs(element)
+            if target > source:
+                phase = phase.conjugate()
+            lines.append(
+                (target, source, float(np.sqrt(rates[target, source])) * phase)
             )
-        )
+        groups.append(tuple(lines))
     return groups, rejected
 
 

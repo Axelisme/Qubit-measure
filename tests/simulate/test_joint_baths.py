@@ -85,6 +85,30 @@ def test_same_source_near_lines_keep_complex_directional_amplitudes() -> None:
     assert result.rejected_groups == 0
 
 
+def test_grouped_upward_phase_uses_the_same_hermitian_entry_as_its_rate() -> None:
+    from zcu_tools.simulate import baths
+
+    energy = np.array([0.0, 1.0, 4.0, 5.001])
+    op = np.zeros((4, 4), dtype=complex)
+    op[0, 1] = op[1, 0] = 1
+    # The directional-rate API accepts this roundoff-sized asymmetry and
+    # uses the upper triangle for both directions.
+    op[2, 3] = 1e-13j
+    gamma = np.zeros((4, 4))
+    gamma[2, 3] = gamma[3, 2] = 0.01
+    channel = baths.CapacitiveLoss(0.8, 1000)
+    expected = baths.directional_rates(energy, op, channel, temperature_k=0.08)
+    result = baths.grouped_rates(
+        energy, (baths.BathSource(op, channel),), gamma, temperature_k=0.08, k=1
+    )
+    amplitudes = {
+        (i, j): amplitude for group in result.groups for i, j, amplitude in group
+    }
+    assert amplitudes[3, 2] == pytest.approx(
+        -1j * np.sqrt(expected[3, 2]), rel=1e-12, abs=0
+    )
+
+
 def test_grouping_is_pairwise_and_keeps_independent_sources_separate() -> None:
     from zcu_tools.simulate import baths
 
