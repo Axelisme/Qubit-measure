@@ -29,6 +29,7 @@ from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
     Classify,
+    CZGate,
     Pulse,
     Reset,
     SweepCfg,
@@ -44,7 +45,6 @@ from zcu_lab.v2.support.paired_counts import (
     joint_probabilities,
     validate_qubit_tones,
 )
-from zcu_lab.v2.support.paired_drive import QubitDriveCfg
 from zcu_lab.v2.support.rabi_duration import cosine
 
 from .._readout import MuxResetCfg
@@ -122,7 +122,7 @@ class CZAmplitudeCfg(ConfigBase):
     """Optional reset → B11 → simultaneous CZ → Xπ⊗Xπ → terminal mux.
 
     The two tone indices address positions in the full mux readout.
-    drive uses MHz, µs, degrees and signed gains. scale is a finite, increasing
+    The CZ gate uses MHz, µs, degrees and signed gains. scale is a finite, increasing
     nonnegative common gain multiplier; phase, waveform and gain ratio stay fixed.
     Qubit1/Qubit2 need circle classifiers with radius from GE Post. reps is shots per
     round; rounds accumulate counts at acquisition. reset=None emits no reset.
@@ -150,10 +150,10 @@ class CZAmplitudeCfg(ConfigBase):
             description="Calibrated Qubit2 Xπ pulse for preparation and contrast. Enter the RF carrier, signed gain and envelope duration.",
         ),
     ]
-    drive: Annotated[
-        QubitDriveCfg,
+    gate: Annotated[
+        CZGate.Cfg,
         FieldMeta(
-            label="Two-line CZ drive",
+            label="Gate",
             description="Simultaneous CZ pulses on the two qubit charge lines. Multiply their signed source gains by the common sweep multiplier; keep their relative phase fixed.",
         ),
     ]
@@ -218,8 +218,8 @@ class CZAmplitudeCfg(ConfigBase):
         """Reject tone/line mismatches and invalid or degenerate gain axes before I/O."""
         validate_qubit_tones(self.readout, self.qubit1_tone, self.qubit2_tone)
         if (
-            self.drive.qubit1.ch != self.x180_qubit1.ch
-            or self.drive.qubit2.ch != self.x180_qubit2.ch
+            self.gate.pulse_qubit1.ch != self.x180_qubit1.ch
+            or self.gate.pulse_qubit2.ch != self.x180_qubit2.ch
         ):
             raise ValueError(
                 "Each CZ line must use its qubit's calibrated Xπ generator"
@@ -323,8 +323,8 @@ class CZAmplitudeExp(Experiment[CZAmplitudeResult, CZAmplitudeCfg]):
             ),
             result_type=CZAmplitudeResult,
             cfg_type=CZAmplitudeCfg,
-            # ADR-0069: Removing persisted initial_delay requires a new cfg major.
-            cfg_schema_version="7.0",
+            # ADR-0069: Replacing drive with gate requires a new cfg major.
+            cfg_schema_version="8.0",
             tag="two_qubit/cz_amplitude",
             result_builder=restore_result,
         )
@@ -369,13 +369,13 @@ class CZAmplitudeExp(Experiment[CZAmplitudeResult, CZAmplitudeCfg]):
         scale = builder.add_sweep("scale", config.scale)
         drive_qubit1 = Pulse(
             "cz_qubit1",
-            config.drive.qubit1,
-            gain=float(config.drive.qubit1.gain) * scale,
+            config.gate.pulse_qubit1,
+            gain=float(config.gate.pulse_qubit1.gain) * scale,
         )
         drive_qubit2 = Pulse(
             "cz_qubit2",
-            config.drive.qubit2,
-            gain=float(config.drive.qubit2.gain) * scale,
+            config.gate.pulse_qubit2,
+            gain=float(config.gate.pulse_qubit2.gain) * scale,
         )
         readout = MuxReadout("readout", config.readout)
         if config.reset is not None:

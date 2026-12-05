@@ -31,6 +31,7 @@ from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
     Classify,
+    CZGate,
     Pulse,
     Reset,
     SweepCfg,
@@ -41,7 +42,6 @@ from zcu_tools.program.v2.modules import MuxReadout
 
 from zcu_lab.v2.support import live_errorbar
 from zcu_lab.v2.support.paired_counts import POINT_ALIAS_DESCRIPTION, qubit_sigma
-from zcu_lab.v2.support.paired_drive import SweptQubitDriveCfg
 from zcu_lab.v2.support.paired_phase_inputs import validate_conditional_phase_inputs
 from zcu_lab.v2.support.paired_ramsey import (
     CountQuadratures,
@@ -139,10 +139,10 @@ class ConditionalPhaseCfg(ConfigBase):
             description="Prepare and project Ramsey coherence when Qubit2 is the target.",
         ),
     ]
-    drive: Annotated[
-        SweptQubitDriveCfg,
+    gate: Annotated[
+        CZGate.Cfg,
         FieldMeta(
-            label="Dual-line drive",
+            label="Gate",
             description="Use both calibrated CZ drive lines for each gate in the Ramsey train.",
         ),
     ]
@@ -223,7 +223,7 @@ class ConditionalPhaseCfg(ConfigBase):
         validate_conditional_phase_inputs(
             self.readout,
             (self.qubit1_tone, self.qubit2_tone),
-            self.drive,
+            self.gate,
             ((self.x180_qubit1, self.x90_qubit1), (self.x180_qubit2, self.x90_qubit2)),
             self.frequency,
             self.gate_count,
@@ -442,8 +442,8 @@ class ConditionalPhaseExp(Experiment[ConditionalPhaseResult, ConditionalPhaseCfg
         ),
         result_type=ConditionalPhaseResult,
         cfg_type=ConditionalPhaseCfg,
-        # ADR-0069: Removing persisted initial_delay requires a new cfg major.
-        cfg_schema_version="8.0",
+        # ADR-0069: Replacing drive with gate requires a new cfg major.
+        cfg_schema_version="9.0",
         tag="two_qubit/conditional_phase",
         result_builder=restore_result,
     )
@@ -492,8 +492,8 @@ class ConditionalPhaseExp(Experiment[ConditionalPhaseResult, ConditionalPhaseCfg
                     "projection", target, phase=target.phase + quadrature
                 )
                 drive = (
-                    Pulse("cz_qubit1", config.drive.qubit1, freq=frequency),
-                    Pulse("cz_qubit2", config.drive.qubit2, freq=frequency),
+                    Pulse("cz_qubit1", config.gate.pulse_qubit1, freq=frequency),
+                    Pulse("cz_qubit2", config.gate.pulse_qubit2, freq=frequency),
                 )
                 readout = MuxReadout("readout", config.readout)
                 if config.reset is not None:

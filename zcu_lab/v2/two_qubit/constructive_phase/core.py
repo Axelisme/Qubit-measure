@@ -32,6 +32,7 @@ from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
     Classify,
+    CZGate,
     Pulse,
     PulseCfg,
     SweepCfg,
@@ -51,7 +52,6 @@ from zcu_lab.v2.support.paired_counts import (
     joint_probabilities,
     validate_qubit_tones,
 )
-from zcu_lab.v2.support.paired_drive import QubitDriveCfg
 from zcu_lab.v2.support.rabi_duration import (
     RabiRate,
     ReturnData,
@@ -108,8 +108,8 @@ class ConstructivePhaseCfg(ConfigBase):
     Each coordinate sets Qubit2.phase to Qubit1.phase plus the requested phase. Signed gains and source waveforms remain fixed.
     Optional reset precedes preparation. Qubit1/Qubit2 classifiers require GE Post radii.
     duration sets both positive envelope lengths in us; scalar length-settable
-    envelopes are required. drive carries common MHz frequency, signed gains,
-    phases in degrees and timing. The two tone indices address the full mux readout.
+    envelopes are required. The CZ gate carries the common MHz frequency, signed
+    gains, phases in degrees and timing. The two tone indices address the full mux readout.
     Preparation and contrast use x180_qubit1/x180_qubit2 on the drive generators.
     Acquisition sums repetitions across rounds without storing individual shots.
     relax_delay is the wait in µs after each repetition.
@@ -137,10 +137,10 @@ class ConstructivePhaseCfg(ConfigBase):
             description="Calibrated Qubit2 X180 pulse, frequency MHz, gain [-1, 1] and duration us.",
         ),
     ]
-    drive: Annotated[
-        QubitDriveCfg,
+    gate: Annotated[
+        CZGate.Cfg,
         FieldMeta(
-            label="Dual-line drive",
+            label="Gate",
             description="Set the two charge-line pulses. The scan varies only the Qubit2 phase relative to Qubit1.",
         ),
     ]
@@ -215,8 +215,8 @@ class ConstructivePhaseCfg(ConfigBase):
         """Reject invalid tones, routes and nonpositive durations."""
         validate_qubit_tones(self.readout, self.qubit1_tone, self.qubit2_tone)
         if (
-            self.drive.qubit1.ch != self.x180_qubit1.ch
-            or self.drive.qubit2.ch != self.x180_qubit2.ch
+            self.gate.pulse_qubit1.ch != self.x180_qubit1.ch
+            or self.gate.pulse_qubit2.ch != self.x180_qubit2.ch
         ):
             raise ValueError("Each drive must use its qubit's calibrated Xπ generator")
         durations = sweep2array(self.duration)
@@ -414,8 +414,8 @@ class ConstructivePhaseExp(Experiment[ConstructivePhaseResult, ConstructivePhase
         ),
         result_type=ConstructivePhaseResult,
         cfg_type=ConstructivePhaseCfg,
-        # ADR-0069: Removing persisted initial_delay requires a new cfg major.
-        cfg_schema_version="6.0",
+        # ADR-0069: Replacing drive with gate requires a new cfg major.
+        cfg_schema_version="7.0",
         tag="two_qubit/constructive_phase",
         result_builder=restore_result,
     )
@@ -433,7 +433,7 @@ class ConstructivePhaseExp(Experiment[ConstructivePhaseResult, ConstructivePhase
         # 1. Use hardware duration sweeps only when both drives are constant or flat-top.
         if all(
             isinstance(pulse.waveform, (ConstWaveformCfg, FlatTopWaveformCfg))
-            for pulse in (config.drive.qubit1, config.drive.qubit2)
+            for pulse in (config.gate.pulse_qubit1, config.gate.pulse_qubit2)
         ):
             return self._run_hardware_duration(config, context=context)
         # 2. Rebuild sampled drive envelopes on the host while keeping the other axis in hardware.
@@ -465,12 +465,14 @@ class ConstructivePhaseExp(Experiment[ConstructivePhaseResult, ConstructivePhase
             )
             coordinate = builder.add_sweep("relative_phase", config.relative_phase)
             length = builder.add_sweep("duration", config.duration)
-            drive_qubit1 = Pulse("drive_qubit1", config.drive.qubit1, length=length)
+            drive_qubit1 = Pulse(
+                "drive_qubit1", config.gate.pulse_qubit1, length=length
+            )
             drive_qubit2 = Pulse(
                 "drive_qubit2",
-                config.drive.qubit2,
+                config.gate.pulse_qubit2,
                 length=length,
-                phase=float(config.drive.qubit1.phase) + coordinate,
+                phase=float(config.gate.pulse_qubit1.phase) + coordinate,
             )
             prepare_qubit1 = Pulse("prepare_qubit1", config.x180_qubit1)
             prepare_qubit2 = Pulse("prepare_qubit2", config.x180_qubit2)
@@ -540,12 +542,14 @@ class ConstructivePhaseExp(Experiment[ConstructivePhaseResult, ConstructivePhase
                 )
                 coordinate = builder.add_sweep("relative_phase", config.relative_phase)
                 length = duration
-                drive_qubit1 = Pulse("drive_qubit1", config.drive.qubit1, length=length)
+                drive_qubit1 = Pulse(
+                    "drive_qubit1", config.gate.pulse_qubit1, length=length
+                )
                 drive_qubit2 = Pulse(
                     "drive_qubit2",
-                    config.drive.qubit2,
+                    config.gate.pulse_qubit2,
                     length=length,
-                    phase=float(config.drive.qubit1.phase) + coordinate,
+                    phase=float(config.gate.pulse_qubit1.phase) + coordinate,
                 )
                 prepare_qubit1 = Pulse("prepare_qubit1", config.x180_qubit1)
                 prepare_qubit2 = Pulse("prepare_qubit2", config.x180_qubit2)
