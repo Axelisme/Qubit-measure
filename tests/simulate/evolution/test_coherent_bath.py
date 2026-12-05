@@ -1,4 +1,7 @@
-"""Idle Ramsey and echo with a flipping spectator, through the Engine seam."""
+"""Common-bath evolution with a flipping spectator, through the Engine seam.
+
+Remove the driven DOP853 migration pin when DOP853 starts applying groups.
+"""
 
 from contextlib import closing
 from dataclasses import replace
@@ -8,7 +11,7 @@ import pytest
 from numpy.typing import NDArray
 from zcu_tools.simulate import evolution
 
-from ._engine import batch
+from ._engine import batch, track
 
 _QUBIT_GHZ = 0.08
 _QUBIT_RELAXATION = 0.04  # ns^-1
@@ -144,6 +147,28 @@ def test_idle_omits_negligible_transfer_without_changing_populations(
         * np.exp((-_QUBIT_GAMMA2 - 2j * np.pi * _QUBIT_GHZ) * duration)
     )
     assert tight[0, 3, 1] == pytest.approx(expected, abs=1e-14)
+
+
+def test_unmigrated_dop853_ignores_groups_during_a_drive() -> None:
+    drive = np.kron(np.array([[0, 0.01], [0.01, 0]], dtype=complex), np.eye(2))
+    model = replace(
+        _model(0.0, 0.06, 0.10),
+        drives=(evolution.SecularDrive("drive", drive, np.zeros_like(drive)),),
+    )
+    ungrouped = replace(model, coherence_groups=())
+    initial = _initial(0.0)
+    duration = 3.0
+    pulse = track(1, evolution.EnvelopeSpec("constant"), duration=duration)
+    timeline = replace(batch(1, duration=duration), tracks=(pulse,))
+    with (
+        closing(evolution.ModelSource(initial, lambda level: model)) as grouped,
+        closing(evolution.ModelSource(initial, lambda level: ungrouped)) as split,
+        closing(evolution.Engine(1, families=("dop853",), backend="cpu")) as engine,
+    ):
+        result = engine.evolve(grouped, (timeline,))
+        independent = engine.evolve(split, (timeline,)).densities
+    assert result.paths.segments_by_kernel == {"dop853": 1}
+    np.testing.assert_allclose(result.densities, independent, rtol=0, atol=1e-13)
 
 
 def test_echo_continuation_refocuses_stark_detuning_but_not_spectator_switches() -> (
