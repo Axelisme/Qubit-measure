@@ -6,6 +6,8 @@ from matplotlib.axes import Axes
 from matplotlib.colors import to_rgba
 from matplotlib.container import BarContainer
 from matplotlib.figure import Figure
+from matplotlib.lines import Line2D
+from matplotlib.patches import Patch
 from numpy.typing import NDArray
 from pydantic import ValidationError
 from scipy.special import ndtri
@@ -151,6 +153,71 @@ def test_histogram_calibration_retains_centers_populations_and_diagnostics(
     labels = {line.get_label() for line in figure.axes[1].lines}
     assert {"total", "ground", "excited", "other"} <= labels
     assert ("ideal total" in labels) == (length_ratio != 0.0)
+
+
+def _histogram_legend_key_colors(
+    ax: Axes, key_types: list[type[Patch] | type[Line2D]]
+) -> list[tuple[float, float, float, float]]:
+    legend = ax.get_legend()
+    assert legend is not None
+    assert len(legend.legend_handles) == len(key_types)
+    sources, labels = ax.get_legend_handles_labels()
+    source_by_label = dict(zip(labels, sources, strict=True))
+    colors = []
+    for key, expected_type, text in zip(
+        legend.legend_handles, key_types, legend.get_texts(), strict=True
+    ):
+        assert isinstance(key, expected_type)
+        source = source_by_label[text.get_text()]
+        if isinstance(key, Patch):
+            assert isinstance(source, BarContainer)
+            color = to_rgba(key.get_facecolor())
+            assert color == to_rgba(source.patches[0].get_facecolor())
+        else:
+            assert isinstance(key, Line2D) and isinstance(source, Line2D)
+            color = to_rgba(key.get_color(), key.get_alpha())
+            assert color == to_rgba(source.get_color(), source.get_alpha())
+            assert key.get_linestyle() == source.get_linestyle()
+        colors.append(color)
+    return colors
+
+
+@pytest.mark.parametrize(("length_ratio", "model_keys"), [(0.0, 4), (0.4, 5)])
+def test_ge_diagnostic_legends_pair_measurements_with_their_models(
+    length_ratio: float, model_keys: int
+) -> None:
+    xs = np.linspace(-3.0, 3.0, 6001)
+    shots = np.arange(1500)
+    quantiles = (shots + 0.5) / shots.size
+    preparations = []
+    for pg, pe in [(0.96, 0.04), (0.06, 0.94)]:
+        pdf = calc_population_pdf(xs, -1.0, 1.0, 0.25, pg, pe, 0.5, length_ratio)
+        preparations.append(np.interp(quantiles, np.cumsum(pdf) / pdf.sum(), xs))
+    signals = np.asarray(preparations) + 0.1j * np.sin(shots)
+
+    plots = Plots(NonPresentingHost())
+    try:
+        singleshot_ge_analysis(
+            signals,
+            angle=0.0,
+            plots=plots,
+            options=GEFitOptions(length_ratio=length_ratio, raw_iq_diagnostic=True),
+        )
+        _, ground, combined, excited = plots["fit"].axes
+        g_panel, *_ = _histogram_legend_key_colors(
+            ground, [Patch, *[Line2D] * model_keys]
+        )
+        e_panel, *_ = _histogram_legend_key_colors(
+            excited, [Patch, *[Line2D] * model_keys]
+        )
+        g_bars, g_fit, e_bars, e_fit = _histogram_legend_key_colors(
+            combined, [Patch, Line2D, Patch, Line2D]
+        )
+        assert g_bars == g_panel and e_bars == e_panel and g_bars != e_bars
+        assert g_bars[:3] == g_fit[:3] and e_bars[:3] == e_fit[:3]
+    finally:
+        plots.finish(present=False)
+        plots.release()
 
 
 @pytest.mark.parametrize(

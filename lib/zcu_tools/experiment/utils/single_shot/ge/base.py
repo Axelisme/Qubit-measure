@@ -8,7 +8,7 @@ from typing import Any, cast
 import numpy as np
 from matplotlib.axes import Axes
 from matplotlib.backend_bases import RendererBase
-from matplotlib.container import Container
+from matplotlib.container import BarContainer
 from matplotlib.figure import Figure
 from matplotlib.legend import Legend
 from matplotlib.lines import Line2D
@@ -600,38 +600,60 @@ def _plot_ge_histograms(
 ) -> None:
     combined, ground, excited = axes
     xs = 0.5 * (bins[:-1] + bins[1:])
-    for panel, histogram, color, label in zip(
-        (ground, excited), histograms, ("b", "r"), ("g", "e"), strict=True
-    ):
-        for ax in (combined, panel):
-            _, _, bars = ax.hist(
-                xs,
-                bins=bins.tolist(),
-                weights=histogram.observed,
-                color=color,
-                label=label if ax is combined and not annotated else None,
-                alpha=0.5,
-                edgecolor="none" if annotated else None,
-                linewidth=0 if annotated else None,
+    preparations = (
+        ("g", "b", ground, histograms[0]),
+        ("e", "r", excited, histograms[1]),
+    )
+
+    def draw_bars(
+        ax: Axes, histogram: _PopulationHistogram, color: str, label: str | None
+    ) -> BarContainer:
+        _, _, bars = ax.hist(
+            xs,
+            bins=bins.tolist(),
+            weights=histogram.observed,
+            color=color,
+            label=label if not annotated else None,
+            alpha=0.5,
+            edgecolor="none" if annotated else None,
+            linewidth=0 if annotated else None,
+        )
+        assert isinstance(bars, BarContainer)
+        if annotated:
+            # Name the container so the legend key represents all its bars.
+            bars.set_label(label)
+        return bars
+
+    combined_bars = []
+    for prep, color, panel, histogram in preparations:
+        combined_bars.append(
+            draw_bars(
+                combined,
+                histogram,
+                color,
+                f"{prep} prep measured" if annotated else prep,
             )
-            if annotated:
-                # Name the container so the legend key represents all its bars.
-                assert isinstance(bars, Container)
-                bars.set_label(
-                    f"{label} prep measured" if ax is combined else "Measured"
-                )
-        _plot_population_histogram(panel, xs, ge_params, histogram, annotated=annotated)
+        )
+        measured = draw_bars(panel, histogram, color, "Measured" if annotated else None)
+        _plot_population_histogram(
+            panel, xs, ge_params, histogram, measured=measured if annotated else None
+        )
     if not annotated:
         combined.legend(loc="upper right", ncols=1)
-    (g_fit,) = combined.plot(
-        xs, histograms[0].fitted, "b-", label="g prep total fit" if annotated else "g"
-    )
-    (e_fit,) = combined.plot(
-        xs, histograms[1].fitted, "r-", label="e prep total fit" if annotated else "e"
-    )
+
+    handles: list[BarContainer | Line2D] = []
+    for (prep, color, _, histogram), bars in zip(
+        preparations, combined_bars, strict=True
+    ):
+        (fit,) = combined.plot(
+            xs,
+            histogram.fitted,
+            f"{color}-",
+            label=f"{prep} prep total fit" if annotated else prep,
+        )
+        handles.extend((bars, fit))
     if annotated:
-        g_bars, e_bars = combined.containers
-        _legend_ge_histogram(combined, (g_bars, g_fit, e_bars, e_fit))
+        _legend_ge_histogram(combined, handles)
     combined.set_ylabel(
         "Fraction per bin" if annotated else "Counts", fontsize=10 if annotated else 14
     )
@@ -801,49 +823,55 @@ def _plot_population_histogram(
     ge_params: tuple[float, float, float, float, float, float, float],
     histogram: _PopulationHistogram,
     *,
-    annotated: bool,
+    measured: BarContainer | None,
 ) -> None:
-    """Plot total, Gaussian components and residual for one prepared state."""
+    """Plot one preparation's model and residual, with measured bars in the diagnostic legend."""
+    annotated = measured is not None
     sg, se, width, *_, length_ratio = ge_params
     pg, pe = histogram.ground_population, histogram.excited_population
     ground = pg * gauss_func(xs, sg, width)
     excited = pe * gauss_func(xs, se, width)
     residual = np.clip(histogram.observed - histogram.fitted, 0.0, None)
-    ax.plot(xs, histogram.fitted, "k-", label="Total fit" if annotated else "total")
+    lines = ax.plot(
+        xs, histogram.fitted, "k-", label="Total fit" if annotated else "total"
+    )
     if length_ratio != 0.0:
-        ax.plot(
-            xs,
-            ground + excited,
-            "k--",
-            alpha=0.5,
-            label="Ideal total" if annotated else "ideal total",
+        lines.extend(
+            ax.plot(
+                xs,
+                ground + excited,
+                "k--",
+                alpha=0.5,
+                label="Ideal total" if annotated else "ideal total",
+            )
         )
     ground_label = "g component" if annotated else "ground"
     excited_label = "e component" if annotated else "excited"
     if histogram.prepared_ground:
-        ax.plot(xs, ground, "b-", alpha=0.4, label=ground_label)
-        ax.plot(xs, excited, "r--", alpha=0.4, label=excited_label)
+        lines.extend(ax.plot(xs, ground, "b-", alpha=0.4, label=ground_label))
+        lines.extend(ax.plot(xs, excited, "r--", alpha=0.4, label=excited_label))
     else:
-        ax.plot(xs, excited, "r-", alpha=0.4, label=excited_label)
-        ax.plot(xs, ground, "b--", alpha=0.4, label=ground_label)
-    ax.plot(
-        xs,
-        residual,
-        "g--",
-        alpha=0.5,
-        label="Positive residual" if annotated else "other",
+        lines.extend(ax.plot(xs, excited, "r-", alpha=0.4, label=excited_label))
+        lines.extend(ax.plot(xs, ground, "b--", alpha=0.4, label=ground_label))
+    lines.extend(
+        ax.plot(
+            xs,
+            residual,
+            "g--",
+            alpha=0.5,
+            label="Positive residual" if annotated else "other",
+        )
     )
     remainder = max(0.0, 1 - pg - pe)
-    if annotated:
+    if measured is not None:
         ax.set_title(f"g {pg:.1%} · e {pe:.1%} · remainder {remainder:.1%}")
-        (measured,) = ax.containers
-        _legend_ge_histogram(ax, (measured, *ax.lines))
+        _legend_ge_histogram(ax, [measured, *lines])
     else:
         ax.set_title(f"{pg:.1%} / {pe:.1%} / {remainder:.1%}", fontsize=14)
         ax.legend()
 
 
-def _legend_ge_histogram(ax: Axes, handles: tuple[Container | Line2D, ...]) -> None:
+def _legend_ge_histogram(ax: Axes, handles: list[BarContainer | Line2D]) -> None:
     ax.legend(
         handles=handles,
         loc="best",
