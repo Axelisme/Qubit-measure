@@ -1,11 +1,9 @@
 """Fixed-capture thermal spectroscopy Form with explicit two-line probe inputs."""
 
-from dataclasses import replace
-
-from zcu_tools.cfg_model import Expr, Hidden, Range, Slot, Template
+from zcu_tools.cfg_model import Hidden, Range, Slot
 from zcu_tools.gui.form_adapter import Form, FormContext
 
-from zcu_lab.v2.support.measure.ctx_helpers import source
+from zcu_lab.v2.support.measure.cz_gate import captured_cz_gate
 from zcu_lab.v2.support.measure.mux_forms import (
     mux_readout_initial,
 )
@@ -15,38 +13,16 @@ from .core import SpectroscopyCfg
 
 
 def make_form(ctx: FormContext) -> Form[SpectroscopyCfg]:
-    """Seed the spectroscopy form from GUI aliases $qubit1, $qubit2 and $mux.
+    """Seed the common-frequency probe from the fixed qubit and mux bindings.
 
-    The fixed capture seeds hidden tone indices; no $coupler binding is needed.
-    Notebook bindings of the same names are separate. Missing or inconsistent
-    qubit/mux bindings raise ValueError. Available coupler CZ slots start as
-    references, not assumed weak probes. Without a slot, offer a cosine
-    on the qubit's captured channel; gain, duration and Nyquist zone remain
-    required. Run supplies both drive frequencies from the common scan.
-    No model truth or safe-drive defaults are supplied. The frequency scan must
-    be entered. Optional DC starts disabled.
+    Reference the captured CZ gate when available. Convert it to inline
+    before lowering gains for a weak probe. Without a gate slot or coupler
+    binding, start with cosine envelopes on the captured qubit wiring.
+    Missing or inconsistent qubit/mux bindings raise ValueError.
+    Tone indices stay hidden. Fill the scan and missing pulse settings
+    before Run. Optional DC starts disabled.
     """
     qubits = captured_qubits(ctx)
-    drive = {}
-    for position in ("qubit1", "qubit2"):
-        # CZ slots: $coupler.module.cz_qubit1 and $coupler.module.cz_qubit2.
-        slot = f"$coupler.module.cz_{position}"
-        pulse = source(
-            ctx,
-            slot,
-            Template(
-                "pulse:blank",
-                set={
-                    "ch": Expr(f"${position}.wiring.ch"),
-                    "nqz": None,
-                    "gain": None,
-                    "waveform.style": "cosine",
-                    "waveform.length": None,
-                },
-            ),
-        )
-        # Hide the swept frequency in inline without changing a captured ref.
-        drive[position] = replace(pulse, set={**pulse.set, "freq": Hidden(0.0)})
     readout = mux_readout_initial(ctx)
     return TwoQubitForm(
         SpectroscopyCfg,
@@ -61,7 +37,7 @@ def make_form(ctx: FormContext) -> Form[SpectroscopyCfg]:
             "x180_qubit1": Slot("$qubit1.module.x180"),
             "x180_qubit2": Slot("$qubit2.module.x180"),
             "readout": readout,
-            "drive": drive,
+            "gate": captured_cz_gate(ctx, qubits, cosine_fallback=True),
             "frequency": Range(None, None, expts=101),
             "dc_device": None,
             "dc": Range(0, 0, expts=1),

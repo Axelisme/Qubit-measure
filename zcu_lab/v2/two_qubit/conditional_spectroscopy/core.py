@@ -27,6 +27,7 @@ from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
     Classify,
+    CZGate,
     Pulse,
     Reset,
     SweepCfg,
@@ -42,7 +43,6 @@ from zcu_lab.v2.support.conditional_spectra import (
 )
 from zcu_lab.v2.support.device import set_flux
 from zcu_lab.v2.support.paired_counts import validate_qubit_tones
-from zcu_lab.v2.support.paired_drive import SweptQubitDriveCfg
 
 from .._readout import MuxResetCfg
 
@@ -94,11 +94,11 @@ class SpectroscopyCfg(ConfigBase):
             description="Enter the Rabi-calibrated Qubit2 flip for nominal preparation and readout contrast.",
         ),
     ]
-    drive: Annotated[
-        SweptQubitDriveCfg,
+    gate: Annotated[
+        CZGate.Cfg,
         FieldMeta(
-            label="Two-qubit spectroscopy probe",
-            description="Enter the two weak pulses applied together on the respective qubit drive lines at the shared RF sweep frequency.",
+            label="Gate",
+            description="Use both CZ pulses as the probe. Convert the gate to inline to lower their gains. The scan replaces their common carrier.",
         ),
     ]
     readout: Annotated[
@@ -189,8 +189,8 @@ class SpectroscopyCfg(ConfigBase):
         """Require calibrated qubit tones, matched probe lines and finite scans."""
         validate_qubit_tones(self.readout, self.qubit1_tone, self.qubit2_tone)
         if (
-            self.drive.qubit1.ch != self.x180_qubit1.ch
-            or self.drive.qubit2.ch != self.x180_qubit2.ch
+            self.gate.pulse_qubit1.ch != self.x180_qubit1.ch
+            or self.gate.pulse_qubit2.ch != self.x180_qubit2.ch
         ):
             raise ValueError("Each probe must use its qubit's calibrated Xπ generator")
         if self.dc_device is not None and not self.dc_device.strip():
@@ -287,7 +287,7 @@ class SpectroscopyExp(Experiment[SpectroscopyResult, SpectroscopyCfg]):
             result_type=SpectroscopyResult,
             cfg_type=SpectroscopyCfg,
             # ADR-0069: Removing persisted initial_delay requires a new cfg major.
-            cfg_schema_version="8.0",
+            cfg_schema_version="9.0",
             tag="two_qubit/conditional_spectroscopy",
             result_builder=restore_result,
         )
@@ -388,11 +388,11 @@ class SpectroscopyExp(Experiment[SpectroscopyResult, SpectroscopyCfg]):
                 builder.join("qubit1", "qubit2", into="default")
                 builder.fork("default", into=["probe_qubit1_time", "probe_qubit2_time"])
                 builder.emit(
-                    Pulse("probe_qubit1", config.drive.qubit1, freq=frequency),
+                    Pulse("probe_qubit1", config.gate.pulse_qubit1, freq=frequency),
                     timeline="probe_qubit1_time",
                 )
                 builder.emit(
-                    Pulse("probe_qubit2", config.drive.qubit2, freq=frequency),
+                    Pulse("probe_qubit2", config.gate.pulse_qubit2, freq=frequency),
                     timeline="probe_qubit2_time",
                 )
                 builder.join("probe_qubit1_time", "probe_qubit2_time", into="default")

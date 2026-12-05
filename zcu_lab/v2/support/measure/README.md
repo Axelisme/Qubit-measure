@@ -177,12 +177,14 @@ Point proposal 保存新的 period 與 offset，record 不重複保存它們。�
 ## CZ gate
 
 [`cz_gate.captured_cz_gate`](cz_gate.py) 用固定 capture 核對 gate 的元件名與
-`captured_qubits` 回傳的位置，再以 `$coupler.module.cz` 初始化 Gate。缺 slot 時必填
-欄位留空；不讀其他校準。表單降低成 native cfg 後，可播放的兩支 pulse 已展開。
+`captured_qubits` 回傳的位置，再以 `$coupler.module.cz` 初始化 Gate。缺 slot 時，
+預設留空必填的 Gate；選 `cosine_fallback=True` 的表單以固定 qubit 名稱和接線初始化
+inline cosine gate，載波、gain、NQZ 和時長留空。這條路徑也允許 spectroscopy 不綁 coupler。
 
 [`cz_gate.cz_gate_writeback_items`](cz_gate.py) 從來源 Run 的 native gate 產生
 `$coupler.gates.cz` 與 `$coupler.module.cz` 兩行提案。只替換 caller 指定的欄位，
-以 inline 保存本次 Run 的兩支 pulse。它不重新讀取 slot 或來源 pulse，也不執行 Apply。
+以 inline 保存本次 Run 的兩支 pulse。`arb_waveform` 可把兩支 pulse 的波形一併換成同一筆
+arb 資產引用；caller 另提案發布資產。Helper 不重新讀取 slot 或來源 pulse，也不執行 Apply。
 
 ## 其他 measure helpers
 

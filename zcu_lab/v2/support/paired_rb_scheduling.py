@@ -12,8 +12,6 @@ from zcu_tools.program.v2 import (
     TProcMemoryError,
 )
 
-from zcu_lab.v2.support.cz_phase import CZPhasePair
-from zcu_lab.v2.support.paired_drive import QubitDriveCfg
 from zcu_lab.v2.support.paired_rb_sequence import RBArm, TwoQubitGate
 
 _QUBIT_TIMELINES = ("rb_qubit1_time", "rb_qubit2_time")
@@ -22,44 +20,46 @@ _QUBIT_TIMELINES = ("rb_qubit1_time", "rb_qubit2_time")
 def cz_corrections(gate: CZGate.Cfg) -> tuple[float, float]:
     """Return Qubit1 and Qubit2 frame increments in degrees from gate.
 
-    RB requires both measured corrections. Raise ValueError naming the
-    correction field when either is null. The gate is not changed.
+    RB and CZ optimization require both measured angles. Raise ValueError
+    naming the correction field when either is null. The gate is not changed.
     """
     first = gate.correction_qubit1_deg
     second = gate.correction_qubit2_deg
     if first is None:
-        raise ValueError("Gate correction_qubit1_deg is required for RB")
+        raise ValueError(
+            "Gate correction_qubit1_deg is required for RB and CZ optimization"
+        )
     if second is None:
-        raise ValueError("Gate correction_qubit2_deg is required for RB")
+        raise ValueError(
+            "Gate correction_qubit2_deg is required for RB and CZ optimization"
+        )
     return first, second
 
 
 def validate_x_pulses(
     x90: tuple[Pulse.Cfg, Pulse.Cfg],
     x180: tuple[Pulse.Cfg, Pulse.Cfg],
-    drive: QubitDriveCfg | CZGate.Cfg,
+    gate: CZGate.Cfg,
 ) -> None:
     """Check each ordered Qubit1/Qubit2 X pulse pair against the corresponding CZ line.
 
-    drive is the calibrated gate or CZ optimization's candidate drive pair.
-    Raise ValueError if a pulse uses another generator or its phase is not a
-    finite scalar in degrees. Leave the supplied cfgs unchanged.
+    gate is the calibrated CZ gate. Raise ValueError if an X pulse uses
+    another generator or its phase is not a finite scalar in degrees. Leave
+    the supplied cfgs unchanged.
     """
-    lines = (
-        (drive.pulse_qubit1, drive.pulse_qubit2)
-        if isinstance(drive, CZGate.Cfg)
-        else (drive.qubit1, drive.qubit2)
-    )
+    lines = (gate.pulse_qubit1, gate.pulse_qubit2)
     for role, line, half, full in zip(
         ("Qubit1", "Qubit2"), lines, x90, x180, strict=True
     ):
-        for gate, pulse in (("X90", half), ("X180", full)):
+        for rotation, pulse in (("X90", half), ("X180", full)):
             if line.ch != pulse.ch:
-                raise ValueError(f"{role} CZ and {gate} must use the same generator")
+                raise ValueError(
+                    f"{role} CZ and {rotation} must use the same generator"
+                )
             if not isinstance(pulse.phase, (int, float)) or not math.isfinite(
                 pulse.phase
             ):
-                raise ValueError(f"{role} {gate} phase must be a finite scalar")
+                raise ValueError(f"{role} {rotation} phase must be a finite scalar")
 
 
 def emit_depth_sweep(
@@ -119,42 +119,42 @@ def emit_sequence(
     *,
     x90: tuple[Pulse.Cfg, Pulse.Cfg],
     x180: tuple[Pulse.Cfg, Pulse.Cfg],
-    cz: tuple[QubitDriveCfg, CZPhasePair],
+    gate: CZGate.Cfg,
 ) -> None:
     """Play the prefix and recovery for one of arm.depths without any jumps.
 
     Start both qubits at the current default end with zero virtual frames.
     x90 and x180 each give the calibrated Qubit1/Qubit2 pulses in that order. Their
-    phases are the configured degrees minus the role's frame. cz supplies the
-    two-line drive and its virtual-Z corrections in degrees. Those corrections
+    phases are the configured degrees minus the role's frame. gate supplies
+    two calibrated or candidate CZ pulses and both required virtual-Z
+    corrections in degrees. Those corrections
     and Z90 advance the frames. CZ plays both lines at their configured phases.
     Clifford and CZ boundaries align both qubits.
     Leave the recovery's end on default for the next module. Reserve
     rb_qubit1_time, rb_qubit2_time and gate-indexed CZ timeline names. An unrequested
-    depth raises KeyError; compilation errors propagate at build.
+    depth raises KeyError; a null correction raises ValueError; compilation
+    errors propagate at build.
     """
     recovery = arm.recoveries[depth]
+    corrections = cz_corrections(gate)
     builder.fork("default", into=list(_QUBIT_TIMELINES))
-    drive, phase_pair = cz
     player = _GatePlayer(
         builder,
         x90,
         x180,
-        lambda index: _emit_drive_pair(builder, index, drive),
-        (phase_pair.correction_qubit1_deg, phase_pair.correction_qubit2_deg),
+        lambda index: _emit_drive_pair(builder, index, gate),
+        corrections,
     )
     player.play(arm.cliffords[:depth])
     player.recover(recovery)
 
 
-def _emit_drive_pair(
-    builder: TimelineBuilder, index: int, drive: QubitDriveCfg
-) -> None:
+def _emit_drive_pair(builder: TimelineBuilder, index: int, gate: CZGate.Cfg) -> None:
     """Emit the optimizer's candidate from default and leave its later end there."""
     line1, line2 = f"gate_{index}_cz_qubit1_time", f"gate_{index}_cz_qubit2_time"
     builder.fork("default", into=[line1, line2])
-    builder.emit(Pulse(f"gate_{index}_cz_qubit1", drive.qubit1), timeline=line1)
-    builder.emit(Pulse(f"gate_{index}_cz_qubit2", drive.qubit2), timeline=line2)
+    builder.emit(Pulse(f"gate_{index}_cz_qubit1", gate.pulse_qubit1), timeline=line1)
+    builder.emit(Pulse(f"gate_{index}_cz_qubit2", gate.pulse_qubit2), timeline=line2)
     builder.join(line1, line2, into="default")
 
 
