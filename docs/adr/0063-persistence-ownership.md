@@ -146,6 +146,16 @@ Experiment Data File 的映射仍由 experiment 擁有，不沿參數單位。Sp
 - 2026-10-23，使用者對每份文件一次交易答「認同」。見[寫入慣例](../discussions/2026-10-23-store-read-efficiency.md)，該討論的舊 library 來源驗證已不適用。
 - 2026-10-28，使用者：「我其實沒有要知道來源的需求，這功能純屬於錦上添花」「來源我一直以為只是metadata，沒想要解析」。這項決定接替 2026-10-15 的 library 讀取清理政策，見[移除模組來源](../storage-format-history/2026-10-28-remove-module-provenance.md)。
 
+### Module metadata
+
+**規則。** 每個 module Spec 都有選填的 `metadata` mapping，保存給人看的資料；pulse、readout、reset 與 gate 都適用，waveform 沒有這個欄位。Key 是寫入者自取的非空字串。值是有限 JSON：null、bool、數字、字串、list，以及以字串為 key 的 mapping，可以巢狀。NaN、inf 與其他型別一律拒絕，錯誤指出 metadata 內的路徑。空 mapping 等同未填。Metadata 隨 Spec 進入 materialized Cfg、native cfg 與 Run 的 `docs/cfg`，program 與 analysis 不讀它。它是 module 自己的量測摘要，不是來源紀錄，Library 仍不保存 provenance。本節的 module metadata 只指這個欄位，與 Run metadata、參數文件的 metadata 是不同資料。
+
+**例子。** Interleaved RB 的寫回提議把 `fidelity: 0.9992` 與 `fidelity_ci95: [0.9988, 0.9995]` 寫進 `$qubit.module.x180` 指向的 pulse。之後用這個 pulse 的 Run 存檔時，`docs/cfg` 中的 pulse 帶著這兩個值。Slot 改綁另一個 pulse 後，讀到的是新 pulse 自己的 metadata，舊數值留在舊 pulse 上。
+
+**邊界。** 新增或移除 metadata 不變更 Library 容器版號或實驗的 `cfg_schema_version`，見 [[0069]]。寫回保留 metadata 的規則見 [[0008]]，表單與編輯入口見 [[0065]]。實驗之間不解析彼此寫的 key，每個實驗在自己的 guide 列出它寫的 key。欄位契約見 [cfg_model README](../../lib/zcu_tools/cfg_model/README.md)。
+
+**依據。** 2026-12-05，使用者選擇由寫入者命名的 mapping：「第一题我会选 A， 这样子维护会比较方便一点，因为这种东西不断的在更新。B 的话很容易就要处理迁移问题了。」並說明放在 module 而不放在 component 的理由：「如果你是放到 component 下，我换一个绑定的 module， 那些参数就失效了。但重点是，你不会知道它失效了，你要自动侦测清理也很麻烦，这是我的考量。」對進入 cfg 答：「我就是要让 config 的栏位就是多这些资讯，存档的时候可以直接看，重点是给人看，而不是给程式执行。」對值的型別答：「值的类型，我觉得只要可以序列化，Python 读得懂，应该就可以了。」見 [module metadata 討論紀錄](../discussions/2026-12-05-module-metadata.md)。
+
 ### 資料容器的讀取契約
 
 **規則。** 每次操作只讀、只驗所需的檔案、欄位與必要祖先。沒用到的欄位缺少、多出或格式不同，不構成讀取錯誤；也不要求舊欄位有相容別名或轉換。實際使用時發現壞值，要指出來源和欄位，或在功能可選時關閉並註明原因，不把壞值降成空內容。量測與擬合分階段，量測只記原始 JSONL，分析再組合所需資訊，不為分析預定行格式。
