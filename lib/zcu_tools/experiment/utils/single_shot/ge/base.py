@@ -8,8 +8,10 @@ from typing import Any, cast
 import numpy as np
 from matplotlib.axes import Axes
 from matplotlib.backend_bases import RendererBase
+from matplotlib.container import Container
 from matplotlib.figure import Figure
 from matplotlib.legend import Legend
+from matplotlib.lines import Line2D
 from matplotlib.ticker import MaxNLocator
 from matplotlib.transforms import Bbox
 from numpy.typing import NDArray
@@ -602,23 +604,34 @@ def _plot_ge_histograms(
         (ground, excited), histograms, ("b", "r"), ("g", "e"), strict=True
     ):
         for ax in (combined, panel):
-            ax.hist(
+            _, _, bars = ax.hist(
                 xs,
                 bins=bins.tolist(),
                 weights=histogram.observed,
                 color=color,
-                label=label if ax is combined else None,
+                label=label if ax is combined and not annotated else None,
                 alpha=0.5,
                 edgecolor="none" if annotated else None,
                 linewidth=0 if annotated else None,
             )
+            if annotated:
+                # Name the container so the legend key represents all its bars.
+                assert isinstance(bars, Container)
+                bars.set_label(
+                    f"{label} prep measured" if ax is combined else "Measured"
+                )
         _plot_population_histogram(panel, xs, ge_params, histogram, annotated=annotated)
-    if annotated:
-        _legend_ge_histogram(combined)
-    else:
+    if not annotated:
         combined.legend(loc="upper right", ncols=1)
-    combined.plot(xs, histograms[0].fitted, "b-", label="g")
-    combined.plot(xs, histograms[1].fitted, "r-", label="e")
+    (g_fit,) = combined.plot(
+        xs, histograms[0].fitted, "b-", label="g prep total fit" if annotated else "g"
+    )
+    (e_fit,) = combined.plot(
+        xs, histograms[1].fitted, "r-", label="e prep total fit" if annotated else "e"
+    )
+    if annotated:
+        g_bars, e_bars = combined.containers
+        _legend_ge_histogram(combined, (g_bars, g_fit, e_bars, e_fit))
     combined.set_ylabel(
         "Fraction per bin" if annotated else "Counts", fontsize=10 if annotated else 14
     )
@@ -796,33 +809,52 @@ def _plot_population_histogram(
     ground = pg * gauss_func(xs, sg, width)
     excited = pe * gauss_func(xs, se, width)
     residual = np.clip(histogram.observed - histogram.fitted, 0.0, None)
-    ax.plot(xs, histogram.fitted, "k-", label="total")
+    ax.plot(xs, histogram.fitted, "k-", label="Total fit" if annotated else "total")
     if length_ratio != 0.0:
-        ax.plot(xs, ground + excited, "k--", alpha=0.5, label="ideal total")
+        ax.plot(
+            xs,
+            ground + excited,
+            "k--",
+            alpha=0.5,
+            label="Ideal total" if annotated else "ideal total",
+        )
+    ground_label = "g component" if annotated else "ground"
+    excited_label = "e component" if annotated else "excited"
     if histogram.prepared_ground:
-        ax.plot(xs, ground, "b-", alpha=0.4, label="ground")
-        ax.plot(xs, excited, "r--", alpha=0.4, label="excited")
+        ax.plot(xs, ground, "b-", alpha=0.4, label=ground_label)
+        ax.plot(xs, excited, "r--", alpha=0.4, label=excited_label)
     else:
-        ax.plot(xs, excited, "r-", alpha=0.4, label="excited")
-        ax.plot(xs, ground, "b--", alpha=0.4, label="ground")
+        ax.plot(xs, excited, "r-", alpha=0.4, label=excited_label)
+        ax.plot(xs, ground, "b--", alpha=0.4, label=ground_label)
     ax.plot(
         xs,
         residual,
         "g--",
         alpha=0.5,
-        label="positive residual" if annotated else "other",
+        label="Positive residual" if annotated else "other",
     )
     remainder = max(0.0, 1 - pg - pe)
     if annotated:
         ax.set_title(f"g {pg:.1%} · e {pe:.1%} · remainder {remainder:.1%}")
-        _legend_ge_histogram(ax)
+        (measured,) = ax.containers
+        _legend_ge_histogram(ax, (measured, *ax.lines))
     else:
         ax.set_title(f"{pg:.1%} / {pe:.1%} / {remainder:.1%}", fontsize=14)
         ax.legend()
 
 
-def _legend_ge_histogram(ax: Axes) -> None:
-    ax.legend(loc="best", ncols=1, fontsize=10, handlelength=1.5, frameon=False)
+def _legend_ge_histogram(ax: Axes, handles: tuple[Container | Line2D, ...]) -> None:
+    ax.legend(
+        handles=handles,
+        loc="best",
+        ncols=1,
+        fontsize=10,
+        handlelength=1.5,
+        labelspacing=0.2,
+        borderpad=0.3,
+        borderaxespad=0.35,
+        handletextpad=0.55,
+    )
 
 
 def _format_ge_fit_axes(
