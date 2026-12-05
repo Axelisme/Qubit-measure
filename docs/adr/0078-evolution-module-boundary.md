@@ -36,11 +36,11 @@ status: accepted
 
 ### 凍結數值輸入與參考解交接
 
-**規則。** `simulate.evolution` 公開凍結數值的 codec、容器、identity 與 solver-free reference I/O。Tools 擁有場景與 metadata 的解讀，tests 擁有獨立 solver 與參考解 producer。凍結數值不入庫，codec 只接顯式路徑，不解析 Git 位置。存放、場景 producer 與跨 process 計時的分工見 [[0072]]。`FROZEN_PHYSICAL_VERSION=2`。Model row 缺 `collapse_operators` 表示沒有 jump；有 jump 時，依原順序保存完整複數矩陣，單位為 `ns⁻½`。顯式空集合不是缺欄位。沒有 jump 的模型保留原 identity、pin 和 reference key。
+**規則。** `simulate.evolution` 公開凍結數值的 codec、容器、identity 與 solver-free reference I/O。Tools 擁有場景與 metadata 的解讀，tests 擁有獨立 solver 與參考解 producer。凍結數值不入庫，codec 只接顯式路徑，不解析 Git 位置。存放、場景 producer 與跨 process 計時的分工見 [[0072]]。`FROZEN_PHYSICAL_VERSION=3`。Model row 只在非空時寫 `collapse_operators` 或 `coherence_groups`。前者依原順序保存完整跳躍矩陣，後者保存有序的共同浴躍遷線。矩陣元和線振幅皆以 `ns⁻½` 表示。顯式空集合不是缺欄位。沒有群組的模型升版後保留原 identity、pin 和 reference key。
 
-**例子。** 成對計時只讀已備妥的參考解。即使 cache miss 也不就地求解，由 tests 側 producer 按顯式的 manifest-to-solver 對應補出。只補一個場景時，producer 須先找到唯一同名列才讀 payload 或求解。沒有同名列就列出合法名稱；多筆同名則列出來源並報錯。容器欄位、hash 與 key、cache I/O 和單列選取的錯誤契約見 [Frozen numeric inputs and references](../../lib/zcu_tools/simulate/evolution/README.md#frozen-numeric-inputs-and-references)。例如重建原有無 jump 場景時，producer 在預設根 `scenes/v1-physical-v2` 寫入 v2 payload，沿用原 pin，對應的既有參考解仍可讀取。新 capture 寫到 `simulator-debug/v2`。
+**例子。** 成對計時只讀已備妥的參考解。即使 cache miss 也不就地求解，由 tests 側 producer 按顯式的 manifest-to-solver 對應補出。只補一個場景時，producer 須先找到唯一同名列才讀 payload 或求解。沒有同名列就列出合法名稱；多筆同名則列出來源並報錯。容器欄位、hash 與 key、cache I/O 和單列選取的錯誤契約見 [Frozen numeric inputs and references](../../lib/zcu_tools/simulate/evolution/README.md#frozen-numeric-inputs-and-references)。例如重建不含群組的 v2 場景時，producer 在預設根 `scenes/v1-physical-v3` 寫入 v3 payload，沿用原 pin 和既有參考解。新 capture 寫到 `simulator-debug/v3`。
 
-**邊界。** 讀回的是有限的數值模型，不是 Python builder、裝置佈局、routing history 或私有 preparation。容器不解讀 caller metadata，也沒有 solver 欄位。Producer 不 import tools，不從 metadata 或場景名稱猜 solver，失敗不換 solver。Physical 解碼契約變更由 producer 遷移；成對工具核對 physical、scene cache 兩個格式版本與完整 record 身份，不把算法數值版次當作相容性門檻。搬移 owner 不改既有 reference key。v2 readers 拒絕 v1 容器；新預設根不覆寫舊場景或 capture。遇到帶完整 jump 的 cache miss，不支援完整 L 的 solver 必須拒絕，producer 不得發布結果。正式 full-L 參考只由獨立、已驗證相同物理與完整 density 收斂的 solver 產生。
+**邊界。** 讀回的是有限的數值模型，不是 Python builder、裝置佈局、routing history 或私有 preparation。容器不解讀 caller metadata，也沒有 solver 欄位。Producer 不 import tools，不從 metadata 或場景名稱猜 solver，失敗不換 solver。Physical 解碼契約變更由 producer 遷移；成對工具核對 physical、scene cache 兩個格式版本與完整 record 身份，不把算法數值版次當作相容性門檻。搬移 owner 不改既有 reference key。v3 reader 拒絕較舊的容器；新預設根不覆寫舊場景或 capture。遇到含完整跳躍矩陣或共同浴群組的 cache miss，不支援對應物理的 solver 必須拒絕，producer 不得發布結果。正式 full-L 參考只由獨立、已驗證相同物理與完整 density 收斂的 solver 產生。
 
 **依據。**
 - 2026-11-16，使用者以「1核可」核可分層實作計畫。格式與缺資料時的驗證方式見[凍結輸入討論](../discussions/2026-11-16-frozen-simulator-inputs.md)，單列準備見[共用清單與 Pareto 選集討論](../discussions/2026-11-17-pareto-selection-and-scene-append.md)。

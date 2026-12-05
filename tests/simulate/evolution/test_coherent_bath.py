@@ -158,7 +158,10 @@ def test_unmigrated_dop853_ignores_groups_during_a_drive() -> None:
     ungrouped = replace(model, coherence_groups=())
     initial = _initial(0.0)
     duration = 3.0
-    pulse = track(1, evolution.EnvelopeSpec("constant"), duration=duration)
+    envelope = evolution.EnvelopeSpec(
+        "sampled", np.array([1.0, 0.5]), np.array([0.0, duration])
+    )
+    pulse = track(1, envelope, duration=duration)
     timeline = replace(batch(1, duration=duration), tracks=(pulse,))
     with (
         closing(evolution.ModelSource(initial, lambda level: model)) as grouped,

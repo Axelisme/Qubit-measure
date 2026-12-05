@@ -1,6 +1,6 @@
 # Segment evolution
 
-**Last updated:** 2026-12-03, coherence transfer in the secular bath
+**Last updated:** 2026-12-06, coherence transfer in the secular bath
 
 **讀者：** framework-dev、agent。Segment evolution 的公開輸入、路由與數值邊界。
 
@@ -82,8 +82,10 @@ dephasing in each quantized flux level's energy basis. Its optional
 complex amplitude)` lines in ns⁻½. Each group has distinct sources and distinct
 targets. The total directional rates already include the squared amplitudes.
 A group adds cross terms that transfer coherence between pairs of states without
-changing the populations' generator. The group field does not select the
-`full_loss` domain. A segment energy shift keeps the builder's groups even when
+changing the populations' generator. Only idle `t4` applies these cross terms.
+Other families still use only directional rates and pure dephasing from the
+secular bath. Groups do not change dispatch domains or family candidates.
+A segment energy shift keeps the builder's groups even when
 the shift changes the transition frequencies.
 
 The optional `collapse_operators` tuple supplies full complex `L` matrices in
