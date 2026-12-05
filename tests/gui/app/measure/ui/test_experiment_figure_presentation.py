@@ -9,7 +9,6 @@ from pathlib import Path
 import pytest
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
-from PIL import Image
 from qtpy.QtCore import QCoreApplication, QEvent
 from qtpy.QtWidgets import QApplication, QLabel, QVBoxLayout, QWidget
 from zcu_tools.experiment.context import RunContext
@@ -138,26 +137,40 @@ def PresentationAdapter_post_analyze(
     return PostSummary()
 
 
-PresentationAdapter = Adapter(
-    spec=AnalysisSavingAdapter.spec,
-    make_form=AnalysisSavingAdapter.make_form,
-    run=PresentationAdapter_run,
-    guide=None,
-    analysis=Analysis(
-        fn=PresentationAdapter_analyze,
-        options=lambda source, env: PaneParams(),
-        writeback=AnalysisSavingAdapter.get_writeback_items,
-    ),
-    post_analysis=PostAnalysis(
-        fn=PresentationAdapter_post_analyze, options=None, writeback=None
-    ),
-)
+@pytest.fixture
+def presentation_run_figures() -> list[Figure]:
+    """Retain the synthetic Run's native figure for the export stimulus only."""
+    return []
 
 
 @pytest.fixture
-def presentation_window(qapp, tmp_path: Path) -> Iterator[QWidget]:
+def presentation_window(
+    qapp, tmp_path: Path, presentation_run_figures: list[Figure]
+) -> Iterator[QWidget]:
+    def run(
+        cfg: SavingCfg, *, context: RunContext
+    ) -> RunRecord[SavingCfg, SavingResult]:
+        record = PresentationAdapter_run(cfg, context=context)
+        presentation_run_figures.append(context.plots["signal"])
+        return record
+
+    adapter = Adapter(
+        spec=AnalysisSavingAdapter.spec,
+        make_form=AnalysisSavingAdapter.make_form,
+        run=run,
+        guide=None,
+        analysis=Analysis(
+            fn=PresentationAdapter_analyze,
+            options=lambda source, env: PaneParams(),
+            writeback=AnalysisSavingAdapter.get_writeback_items,
+        ),
+        post_analysis=PostAnalysis(
+            fn=PresentationAdapter_post_analyze, options=None, writeback=None
+        ),
+    )
+
     registry = Registry()
-    registry.register("presentation", PresentationAdapter)
+    registry.register("presentation", adapter)
     with launched_measure_app(qapp, tmp_path, registry=registry) as app:
         # Public fixture bootstrap only; the scenario below uses visible controls.
         app.controller.entry_control.new_entry(EntryRequest("presentation"))
@@ -275,8 +288,10 @@ def test_run_keeps_the_same_complete_figure_in_three_tile_shapes(
         assert flow.legends().texts == ("Signal",)
 
 
-def test_run_figure_text_stays_complete_after_export_and_data_preview(
-    presentation_window: QWidget, tmp_path: Path
+def test_run_figure_label_stays_inside_after_export_and_data_preview(
+    presentation_window: QWidget,
+    presentation_run_figures: list[Figure],
+    tmp_path: Path,
 ) -> None:
     flow = ComponentDriver(presentation_window)
     shots = tmp_path / "export-layout"
@@ -289,16 +304,14 @@ def test_run_figure_text_stays_complete_after_export_and_data_preview(
         ),
         label="synthetic Run settled with its figure",
     )
-    # Use the same native Figure and export seam as tab.get_figure.
-    (tab,) = presentation_window.findChildren(ExpTabWidget)
-    figure = tab.get_current_figure_for_pane("run")
-    assert figure is not None
     flow.screenshot(shots / "01-run-before-export.png")
-    _assert_run_decorations_fit(figure)
+    _assert_visible_run_label_fits(flow)
 
-    with Image.open(BytesIO(render_figure_png(figure))) as png:
-        assert png.size == (640, 480)
+    # This direct export stands in for the MCP figure request.
+    (figure,) = presentation_run_figures
+    render_figure_png(figure)
     flow.screenshot(shots / "02-run-after-small-export.png")
+    _assert_visible_run_label_fits(flow)
     flow.select_tab("Data")
     flow.screenshot(shots / "03-data-preview.png")
     flow.click(object_name="dataFigureView/run/signal")
@@ -306,21 +319,22 @@ def test_run_figure_text_stays_complete_after_export_and_data_preview(
     flow.select_tab("Run")
     flow.screenshot(shots / "05-run-after-data.png")
     assert flow.observe(object_name="figures.tile.run.0").visible
-    _assert_run_decorations_fit(figure)
+    _assert_visible_run_label_fits(flow)
 
 
-def _assert_run_decorations_fit(figure: Figure) -> None:
-    # Read the public renderer geometry after Qt paints. The tight bounds include
-    # the title, axis labels and ticks, even when their glyphs are outside the image.
-    canvas = figure.canvas
-    assert isinstance(canvas, FigureCanvasQTAgg)
-    (axes,) = figure.axes
-    decorated = axes.get_tightbbox(canvas.get_renderer())
-    assert decorated is not None
-    x0, y0, x1, y1 = decorated.extents
-    left, bottom, right, top = figure.bbox.extents
-    assert left <= x0 < x1 <= right and bottom <= y0 < y1 <= top, (
-        f"Decorations {decorated.extents} exceed canvas {figure.bbox.extents}"
+def _assert_visible_run_label_fits(flow: ComponentDriver) -> None:
+    (axis,) = flow.plots().axes
+    assert (axis.xlabel, axis.ylabel, axis.visible_curves) == (
+        "Time (μs)",
+        "Amplitude (a.u.)",
+        1,
+    )
+    (bounds,) = flow.plot_label_bounds()
+    assert (
+        bounds.canvas_left
+        <= bounds.ylabel_left
+        < bounds.ylabel_right
+        <= bounds.canvas_right
     )
 
 

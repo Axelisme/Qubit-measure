@@ -1,15 +1,9 @@
 import json
-from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
 import pytest
-from numpy.typing import NDArray
-from zcu_tools.analysis import _readout_chain_objective as objective_module
-from zcu_tools.analysis._readout_chain_lm import LmResult
-from zcu_tools.analysis._readout_chain_objective import SweepObjective
-from zcu_tools.analysis._readout_chain_parameters import physical_parameters
 from zcu_tools.analysis.readout_chain_fit import (
     ReadoutChainBounds,
     ReadoutChainSweep,
@@ -72,50 +66,61 @@ def sample() -> _Sample:
     )
 
 
-type _Point = NDArray[np.float64]
-
-
 @pytest.mark.parametrize(
     "point", ["two-state", "three-state", "zero-up-rate", "s295-near-disconnected"]
 )
-def test_lm_jacobian_matches_high_precision_reference(
-    point: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_fisher_parameter_errors_match_high_precision_reference(point: str) -> None:
     data = Path(__file__).with_name("readout_chain_cold_data") / "lm_jacobian.npz"
     with np.load(data, allow_pickle=False) as reference:
         waits = reference[f"{point}_waits_us"]
         vector = reference[f"{point}_point"]
-        free = np.zeros(vector.size, dtype=bool)
-        free[reference[f"{point}_columns"]] = True
-        expected = reference[f"{point}_residual_jacobian"]
-    means = expected_n90(waits, physical_parameters(vector))
-    objective = SweepObjective(waits, means, np.eye(means.shape[1]), vector, free)
-    solve_lm = objective_module.solve_lm
-    jacobians: list[_Point] = []
+        columns = reference[f"{point}_columns"]
+        jacobian = reference[f"{point}_residual_jacobian"]
+    if point == "s295-near-disconnected":
+        # Condition on the readout transitions: this reference point has
+        # nearly unidentifiable joint directions involving those probabilities.
+        movable = (columns < 8) | (columns >= 20)
+        columns, jacobian = columns[movable], jacobian[:, movable]
 
-    def record_first_jacobian(
-        residual: Callable[[_Point], _Point],
-        jacobian: Callable[[_Point], _Point],
-        start: _Point,
-        lower: _Point,
-        upper: _Point,
-    ) -> LmResult:
-        def record(u: _Point) -> _Point:
-            value = jacobian(u)
-            if not jacobians:
-                jacobians.append(value)
-            return value
-
-        return solve_lm(residual, record, start, lower, upper)
-
-    # The fit result does not expose the Jacobian used by the LM solver.
-    monkeypatch.setattr(objective_module, "solve_lm", record_first_jacobian)
-    objective.fit(np.r_[vector[:6] - 1.0, np.zeros(18)], vector + 1.0)
-
-    relative = np.linalg.norm(jacobians[0] - expected, axis=0) / np.linalg.norm(
-        expected, axis=0
+    params = _parameters(vector.tolist())
+    lower, upper = vector.copy(), vector.copy()
+    upper[columns] += 1.0
+    bounds = ReadoutChainBounds(
+        _parameters(lower.tolist()), _parameters(upper.tolist())
     )
-    assert relative.max() <= 1e-12
+    means = expected_n90(waits, params)
+    sweep = ReadoutChainSweep(waits, means, np.ones(waits.size, dtype=np.int64))
+    whitener = np.broadcast_to(
+        np.eye(means.shape[1]), (waits.size, means.shape[1], means.shape[1])
+    )
+
+    errors = fisher_errors(
+        sweep, params, bounds, whitener=whitener
+    ).parameter_standard_errors
+    reported = np.array(
+        [
+            *errors.g_iq,
+            *errors.e_iq,
+            *errors.f_iq,
+            errors.ge_sigma,
+            errors.f_sigma,
+            *errors.during_readout,
+            *errors.after_readout,
+            errors.wait_rates.ge,
+            errors.wait_rates.eg,
+            errors.wait_rates.fg,
+            errors.wait_rates.fe,
+        ]
+    )
+    # With identity weights, JᵀJ = RᵀR. The diagonal of its inverse is the
+    # squared row norm of R⁻¹, independent of how production computes the SE.
+    factor = np.linalg.qr(jacobian, mode="r")
+    reference_errors = np.linalg.norm(
+        np.linalg.solve(factor, np.eye(columns.size)), axis=1
+    )
+
+    # The joint Fisher solve amplifies float64 rounding in the reference Jacobian.
+    np.testing.assert_allclose(reported[columns], reference_errors, rtol=2e-11)
 
 
 def test_whitening_matches_research_long_run_metric(sample: _Sample) -> None:

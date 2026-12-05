@@ -23,6 +23,7 @@ from zcu_tools.analysis.readout_chain_correlation import (
 from zcu_tools.analysis.readout_chain_fit import ReadoutChainSweep
 from zcu_tools.analysis.readout_chain_model import expected_n90
 from zcu_tools.analysis.readout_chain_stats import n90_sums
+from zcu_tools.analysis.round_uncertainty import round_sem
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.experiment import (
     Experiment,
@@ -201,7 +202,7 @@ class ReadoutChainT1Exp(Experiment[ReadoutChainT1Result, ReadoutChainT1Cfg]):
             ),
             result_type=ReadoutChainT1Result,
             cfg_type=ReadoutChainT1Cfg,
-            cfg_schema_version="1.0",
+            cfg_schema_version="3.0",
             tag="readout_chain_t1",
             result_builder=_restore_result,
             labber_layout="independent",
@@ -241,7 +242,10 @@ class ReadoutChainT1Exp(Experiment[ReadoutChainT1Result, ReadoutChainT1Cfg]):
         @context.plots.on_plot_thread
         def update(data: NDArray[np.float64]) -> tuple[Artist, ...]:
             correlation = readout_chain_correlation(data[:, :_N90], _cycle_counts(data))
-            return viewer.set(delays, correlation.values, _round_sem(data))
+            totals, squares, counts = data[:, _N90 + 1 :].T
+            return viewer.set(
+                delays, correlation.values, round_sem(totals, squares, counts)
+            )
 
         fig.show()
 
@@ -283,8 +287,10 @@ class ReadoutChainT1Exp(Experiment[ReadoutChainT1Result, ReadoutChainT1Cfg]):
 
         Only completed cycles count. Pass None for options; the saved cfg is
         not needed. The error bars are sampling errors under the fitted model.
-        Raise AnalysisFailed if there are fewer than two measured waits or no
-        usable two-state fit. Invalid N90 data or model errors propagate.
+        If their covariance calculation fails numerically, show the measured
+        points without bars and still return the fit. Raise AnalysisFailed if
+        there are fewer than two measured waits or no usable two-state fit.
+        Invalid N90 data and errors outside that calculation propagate.
         """
         del options
         result = source.result
@@ -307,9 +313,13 @@ class ReadoutChainT1Exp(Experiment[ReadoutChainT1Result, ReadoutChainT1Cfg]):
             )
         summary = _analysis_summary(fit)
 
-        sem = readout_chain_correlation_sem(
-            waits, counts, fit.parameters, axis=measured.axis
-        )
+        try:
+            sem = readout_chain_correlation_sem(
+                waits, counts, fit.parameters, axis=measured.axis
+            )
+        except (np.linalg.LinAlgError, FloatingPointError):
+            # The same covariance failure can leave a usable A without fit errors.
+            sem = None
         dense = np.linspace(waits.min(), waits.max(), 241)
         model_means = expected_n90(dense, fit.parameters)
         # On the measured axis, mean N90 is equivalent to a sum over one cycle.
@@ -319,8 +329,11 @@ class ReadoutChainT1Exp(Experiment[ReadoutChainT1Result, ReadoutChainT1Cfg]):
 
         fig, ax = plots.subplots(num="fit", figsize=(12, 9))
         _label_correlation_axes(ax, title="Readout-chain T1 · Analyze")
-        viewer = live_errorbar(ax, connect=False, capsize=3, label="Measured")
-        viewer.set(waits, measured.values[acquired], sem)
+        if sem is None:
+            ax.plot(waits, measured.values[acquired], "o", color="C0", label="Measured")
+        else:
+            viewer = live_errorbar(ax, connect=False, capsize=3, label="Measured")
+            viewer.set(waits, measured.values[acquired], sem)
         ax.plot(
             dense,
             model.values,
@@ -439,16 +452,3 @@ def _f_lines(f: ReadoutChainFParameters) -> list[str]:
 def _cycle_counts(data: NDArray[np.float64]) -> NDArray[np.int64]:
     cycles = data[:, _N90]
     return np.where(np.isnan(cycles), 0, cycles).astype(np.int64)
-
-
-def _round_sem(data: NDArray[np.float64]) -> NDArray[np.float64]:
-    total, squares, count = data[:, _N90 + 1 :].T
-    mean = np.divide(total, count, out=np.zeros_like(total), where=count > 0)
-    centered_squares = np.maximum(squares - total * mean, 0.0)
-    squared_sem = np.divide(
-        centered_squares,
-        count * (count - 1),
-        out=np.full_like(total, np.nan),
-        where=count > 1,
-    )
-    return np.sqrt(squared_sem)

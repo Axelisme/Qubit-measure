@@ -4,30 +4,36 @@ from dataclasses import dataclass
 from typing import Annotated, ClassVar
 
 import numpy as np
+from matplotlib.artist import Artist
+from matplotlib.axes import Axes
+from matplotlib.ticker import ScalarFormatter
 from numpy.typing import NDArray
 from pydantic import Field
+from zcu_tools.analysis.readout_tuning import (
+    ReadoutTuningAnalysis,
+    analyze_readout_tuning,
+)
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.datafile import DataVariable
 from zcu_tools.experiment import AxesSpec, Experiment
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime.schedule import Schedule
+from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import Pulse, PulseReadout, TimelineBuilder
 from zcu_tools.program.v2.modules.waveform import DragWaveformCfg, GaussWaveformCfg
 
 from zcu_lab.v2.support.readout_tuning import (
     SUM_COUNT,
-    TuningAxis,
+    TUNING_BUFFER_COLUMNS,
     TuningSelection,
-    analyze_tuning,
-    emit_tuning_block,
     resized_pulse_length,
-    tuning_live_buffer,
+    tuning_pick,
+    tuning_points,
     tuning_reducer,
+    tuning_round_sem,
 )
 
-_AXIS = TuningAxis("Length", "length", "µs", logarithmic=True)
 _LENGTH_DESCRIPTION = (
     "Length sets the ADC window. The pulse changes by the same amount, "
     "keeping the trigger offset and post-delay. Asset-backed arbitrary "
@@ -164,9 +170,29 @@ class ReadoutTuneLengthExp(Experiment[ReadoutTuneLengthResult, ReadoutTuneLength
         Cancellation retains completed sums and leaves unmeasured rows NaN.
         """
         lengths = np.geomspace(cfg.length_start, cfg.length_stop, cfg.length_expts)
-        buffer = tuning_live_buffer(
-            context.plots, _AXIS, lengths, float(cfg.readout.ro_length)
+        current = float(cfg.readout.ro_length)
+        fig, _ = context.plots.subplots(
+            2, 1, num="measurement", sharex=True, figsize=(12, 9)
         )
+        top, bottom = fig.axes
+
+        @context.plots.on_plot_thread
+        def update(data: NDArray[np.float64]) -> tuple[Artist, ...]:
+            _draw_length(
+                top,
+                bottom,
+                lengths,
+                data[:, :SUM_COUNT],
+                current,
+                sem=tuning_round_sem(data),
+            )
+            return (fig,)
+
+        buffer = SignalBuffer(
+            (len(lengths), TUNING_BUFFER_COLUMNS), dtype=np.float64, on_update=update
+        )
+        update(buffer.array)
+        fig.show()
         reducer = tuning_reducer(cfg.readout.ro_ch)
         with Schedule(buffer, scope=context.scope) as sched:
             for length, step in sched.scan("length", lengths.tolist()):
@@ -175,7 +201,11 @@ class ReadoutTuneLengthExp(Experiment[ReadoutTuneLengthResult, ReadoutTuneLength
                 builder = TimelineBuilder(
                     context.soccfg, reps=cfg.reps, relax_delay=0.0, reps_innermost=True
                 )
-                emit_tuning_block(builder, cfg.qub_pulse, readout)
+                builder.emit(Pulse("qub_pulse", cfg.qub_pulse))
+                for _ in range(5):
+                    builder.emit(readout)
+                    builder.delay_by_timeline()
+                    builder.delay_auto()
                 step.run_acquire_summed(
                     builder.build(), context.soc, rounds=cfg.rounds, reducer=reducer
                 )
@@ -194,9 +224,12 @@ class ReadoutTuneLengthExp(Experiment[ReadoutTuneLengthResult, ReadoutTuneLength
         """
         del options
         current = None if source.cfg is None else float(source.cfg.readout.ro_length)
-        pick = analyze_tuning(
-            plots, _AXIS, source.result.lengths, source.result.sums, current
-        )
+        result = source.result
+        fig, _ = plots.subplots(2, 1, num="fit", sharex=True, figsize=(12, 9))
+        top, bottom = fig.axes
+        analysis = _draw_length(top, bottom, result.lengths, result.sums, current)
+        fig.show()
+        pick = tuning_pick(analysis, result.lengths, current)
         return ReadoutTuneLengthAnalysis(pick.value, pick.r2, pick.selection)
 
 
@@ -217,3 +250,64 @@ def _readout_at_length(cfg: ReadoutTuneLengthCfg, length: float) -> PulseReadout
         gain=cfg.readout_gain,
         freq=cfg.readout_freq,
     )
+
+
+def _draw_length(
+    top: Axes,
+    bottom: Axes,
+    lengths: NDArray[np.float64],
+    sums: NDArray[np.float64],
+    current: float | None,
+    *,
+    sem: NDArray[np.float64] | None = None,
+) -> ReadoutTuningAnalysis:
+    # Clear both shared axes before setting the scale and redrawing this round.
+    bottom.set_xscale("linear")
+    for ax in (top, bottom):
+        ax.clear()
+    bottom.set_xscale("log")
+    bottom.xaxis.set_minor_formatter(ScalarFormatter())
+    for ax in (top, bottom):
+        ax.grid(visible=True, which="both", alpha=0.2)
+        if current is not None and current > 0:
+            ax.axvline(current, color="0.55", linestyle=":", label="Current length")
+
+    stage = "Analyze" if sem is None else "Live"
+    top.set(
+        title=f"Readout tuning · Length sweep · {stage}",
+        ylabel="Repeatability of consecutive reads, r²",
+    )
+    top.tick_params(labelbottom=False)
+    bottom.set(xlabel="Readout length (µs)", ylabel="λ or R (r = λ·R)")
+
+    analysis = analyze_readout_tuning(sums)
+    scores = analysis.scores
+    r2_err, retention_err, reliability_err = (
+        (None, None, None) if sem is None else sem.T
+    )
+    smoothed = np.exp(np.where(scores.valid, analysis.smoothed_log_r2, np.nan))
+    top.plot(lengths, smoothed, color="C1", label="Smoothed (used for the pick)")
+    if (pick := analysis.selected_index) is not None:
+        label = f"Pick: length {lengths[pick]:.5g} µs, r² {scores.r2[pick]:.4g}"
+        if sem is not None and np.isfinite(sem[pick, 0]):
+            label += f" ± {sem[pick, 0]:.3g}"
+        top.axvline(lengths[pick], color="C3", linestyle="--", label=label)
+    tuning_points(
+        top,
+        lengths,
+        np.where(sums[:, 0] > 0, scores.r2, np.nan),
+        r2_err,
+        marker="o",
+        color="C0",
+    ).set_label("Measured")
+    tuning_points(
+        bottom, lengths, scores.lambda_, retention_err, marker="s", color="C2"
+    ).set_label("State kept between reads, λ (QND)")
+    tuning_points(
+        bottom, lengths, scores.reliability, reliability_err, marker="^", color="C4"
+    ).set_label("Single-read reliability, R (SNR)")
+    low, high = bottom.get_ylim()
+    bottom.set_ylim(min(0.0, low), max(1.0, high))
+    top.legend(loc="best")
+    bottom.legend(loc="best")
+    return analysis

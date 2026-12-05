@@ -31,14 +31,14 @@ class ReadoutTuneFreqInputs(RecipeInputs):
         description="Select the single-tone Readout module library key. Null is invalid.",
     )
     freq_start_mhz: float | None = Field(
-        description="Set Frequency start (MHz), the required first frequency of the linear sweep. Null is invalid.",
+        description="Set Frequency › Start (MHz), the required first frequency of the linear sweep. Null is invalid.",
     )
     freq_stop_mhz: float | None = Field(
-        description="Set Frequency stop (MHz), the required last frequency of the linear sweep. Null is invalid.",
+        description="Set Frequency › Stop (MHz), the required last frequency of the linear sweep. Null is invalid.",
     )
     points: int | None | Keep = Field(
         KEEP,
-        description="Set Frequency points, the number of sweep cells (at least 31). Null is invalid.",
+        description="Set Frequency › Expts (count), the number of sweep cells (at least 31). Null is invalid.",
     )
     readout_gain: float | None | Keep = Field(
         KEEP,
@@ -85,9 +85,9 @@ async def readout_tune_freq(
     )
     tab.select("qub_pulse", inputs.x_ref)
     tab.select("readout", inputs.readout_ref)
-    tab.set("freq_start", inputs.freq_start_mhz)
-    tab.set("freq_stop", inputs.freq_stop_mhz)
-    tab.set("freq_expts", inputs.points)
+    tab.set("freq.start", inputs.freq_start_mhz)
+    tab.set("freq.stop", inputs.freq_stop_mhz)
+    tab.set("freq.n", inputs.points)
     tab.set("readout_gain", inputs.readout_gain)
     tab.set("readout_length", inputs.readout_length_us)
     tab.set("reps", inputs.reps)
@@ -96,7 +96,7 @@ async def readout_tune_freq(
     tab.check_ready()
 
     await tab.run()
-    try:
+    with tab.save_on_exit():
         analyzed = await tab.analyze("primary", result=ReadoutTuneFreqAnalysis)
         if analyzed.result is None:
             return ReadoutTuneFreqReport(
@@ -113,8 +113,6 @@ async def readout_tune_freq(
         return ReadoutTuneFreqReport(
             analysis=analyzed.result, writeback_applied=writeback_applied
         )
-    finally:
-        tab.save()
 
 
 DEFINITION = readout_tune_freq

@@ -4,29 +4,34 @@ from dataclasses import dataclass
 from typing import Annotated, ClassVar
 
 import numpy as np
+from matplotlib.artist import Artist
+from matplotlib.axes import Axes
+from matplotlib.ticker import ScalarFormatter
 from numpy.typing import NDArray
 from pydantic import Field
+from zcu_tools.analysis.readout_tuning import (
+    ReadoutTuningAnalysis,
+    analyze_readout_tuning,
+)
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.datafile import DataVariable
 from zcu_tools.experiment import AxesSpec, Experiment
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime.schedule import Schedule
+from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import Pulse, PulseReadout, TimelineBuilder
 
 from zcu_lab.v2.support.readout_tuning import (
     SUM_COUNT,
-    TuningAxis,
+    TUNING_BUFFER_COLUMNS,
     TuningSelection,
-    analyze_tuning,
-    emit_tuning_block,
     resized_pulse_length,
-    tuning_live_buffer,
+    tuning_pick,
+    tuning_points,
     tuning_reducer,
+    tuning_round_sem,
 )
-
-_AXIS = TuningAxis("Power", "gain", "a.u.", logarithmic=True)
 
 
 @dataclass(frozen=True)
@@ -179,7 +184,11 @@ class ReadoutTunePowerExp(Experiment[ReadoutTunePowerResult, ReadoutTunePowerCfg
         )
 
         # 2. Mix the state with X and finish each of the five reads before the next.
-        emit_tuning_block(builder, cfg.qub_pulse, readout)
+        builder.emit(Pulse("qub_pulse", cfg.qub_pulse))
+        for _ in range(5):
+            builder.emit(readout)
+            builder.delay_by_timeline()
+            builder.delay_auto()
         program = builder.build()
         gains = np.asarray(
             program.get_pulse_param(
@@ -189,9 +198,29 @@ class ReadoutTunePowerExp(Experiment[ReadoutTunePowerResult, ReadoutTunePowerCfg
         )
 
         # 3. Accumulate pooled IQ sums and round errors; only the sums leave Run.
-        buffer = tuning_live_buffer(
-            context.plots, _AXIS, gains, float(cfg.readout.gain)
+        current = float(cfg.readout.gain)
+        fig, _ = context.plots.subplots(
+            2, 1, num="measurement", sharex=True, figsize=(12, 9)
         )
+        top, bottom = fig.axes
+
+        @context.plots.on_plot_thread
+        def update(data: NDArray[np.float64]) -> tuple[Artist, ...]:
+            _draw_power(
+                top,
+                bottom,
+                gains,
+                data[:, :SUM_COUNT],
+                current,
+                sem=tuning_round_sem(data),
+            )
+            return (fig,)
+
+        buffer = SignalBuffer(
+            (len(gains), TUNING_BUFFER_COLUMNS), dtype=np.float64, on_update=update
+        )
+        update(buffer.array)
+        fig.show()
         with Schedule(buffer, scope=context.scope) as sched:
             sched.run_acquire_summed(
                 program,
@@ -215,7 +244,71 @@ class ReadoutTunePowerExp(Experiment[ReadoutTunePowerResult, ReadoutTunePowerCfg
         """
         del options
         current = None if source.cfg is None else float(source.cfg.readout.gain)
-        pick = analyze_tuning(
-            plots, _AXIS, source.result.gains, source.result.sums, current
-        )
+        result = source.result
+        fig, _ = plots.subplots(2, 1, num="fit", sharex=True, figsize=(12, 9))
+        top, bottom = fig.axes
+        analysis = _draw_power(top, bottom, result.gains, result.sums, current)
+        fig.show()
+        pick = tuning_pick(analysis, result.gains, current)
         return ReadoutTunePowerAnalysis(pick.value, pick.r2, pick.selection)
+
+
+def _draw_power(
+    top: Axes,
+    bottom: Axes,
+    gains: NDArray[np.float64],
+    sums: NDArray[np.float64],
+    current: float | None,
+    *,
+    sem: NDArray[np.float64] | None = None,
+) -> ReadoutTuningAnalysis:
+    # Clear both shared axes before setting the scale and redrawing this round.
+    bottom.set_xscale("linear")
+    for ax in (top, bottom):
+        ax.clear()
+    bottom.set_xscale("log")
+    bottom.xaxis.set_minor_formatter(ScalarFormatter())
+    for ax in (top, bottom):
+        ax.grid(visible=True, which="both", alpha=0.2)
+        if current is not None and current > 0:
+            ax.axvline(current, color="0.55", linestyle=":", label="Current gain")
+
+    stage = "Analyze" if sem is None else "Live"
+    top.set(
+        title=f"Readout tuning · Power sweep · {stage}",
+        ylabel="Repeatability of consecutive reads, r²",
+    )
+    top.tick_params(labelbottom=False)
+    bottom.set(xlabel="Readout gain (a.u.)", ylabel="λ or R (r = λ·R)")
+
+    analysis = analyze_readout_tuning(sums)
+    scores = analysis.scores
+    r2_err, retention_err, reliability_err = (
+        (None, None, None) if sem is None else sem.T
+    )
+    smoothed = np.exp(np.where(scores.valid, analysis.smoothed_log_r2, np.nan))
+    top.plot(gains, smoothed, color="C1", label="Smoothed (used for the pick)")
+    if (pick := analysis.selected_index) is not None:
+        label = f"Pick: gain {gains[pick]:.5g} a.u., r² {scores.r2[pick]:.4g}"
+        if sem is not None and np.isfinite(sem[pick, 0]):
+            label += f" ± {sem[pick, 0]:.3g}"
+        top.axvline(gains[pick], color="C3", linestyle="--", label=label)
+    tuning_points(
+        top,
+        gains,
+        np.where(sums[:, 0] > 0, scores.r2, np.nan),
+        r2_err,
+        marker="o",
+        color="C0",
+    ).set_label("Measured")
+    tuning_points(
+        bottom, gains, scores.lambda_, retention_err, marker="s", color="C2"
+    ).set_label("State kept between reads, λ (QND)")
+    tuning_points(
+        bottom, gains, scores.reliability, reliability_err, marker="^", color="C4"
+    ).set_label("Single-read reliability, R (SNR)")
+    low, high = bottom.get_ylim()
+    bottom.set_ylim(min(0.0, low), max(1.0, high))
+    top.legend(loc="best")
+    bottom.legend(loc="best")
+    return analysis

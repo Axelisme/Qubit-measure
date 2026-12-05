@@ -2,7 +2,7 @@
 
 # Readout frequency tuning
 
-Enter **Frequency start** and **Frequency stop** in MHz. Neither endpoint has
+In **Frequency**, enter **Start** and **Stop** in MHz. Neither endpoint has
 a default. Set a range that covers both sides of the expected frequency peak.
 The sweep spaces 31 or more frequencies linearly before hardware
 quantization and moves the generator and ADC frequency together.

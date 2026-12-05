@@ -4,30 +4,33 @@ from dataclasses import dataclass
 from typing import Annotated, ClassVar
 
 import numpy as np
+from matplotlib.artist import Artist
+from matplotlib.axes import Axes
 from numpy.typing import NDArray
-from pydantic import Field
+from pydantic import Field, field_validator
+from zcu_tools.analysis.readout_tuning import (
+    ReadoutTuningAnalysis,
+    analyze_readout_tuning,
+)
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.datafile import DataVariable
 from zcu_tools.experiment import AxesSpec, Experiment
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.utils import make_sweep
-from zcu_tools.experiment.v2.runtime.schedule import Schedule
+from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
 from zcu_tools.plotting.plots import Plots
-from zcu_tools.program.v2 import Pulse, PulseReadout, TimelineBuilder
+from zcu_tools.program.v2 import Pulse, PulseReadout, SweepCfg, TimelineBuilder
 
 from zcu_lab.v2.support.readout_tuning import (
     SUM_COUNT,
-    TuningAxis,
+    TUNING_BUFFER_COLUMNS,
     TuningSelection,
-    analyze_tuning,
-    emit_tuning_block,
     resized_pulse_length,
-    tuning_live_buffer,
+    tuning_pick,
+    tuning_points,
     tuning_reducer,
+    tuning_round_sem,
 )
-
-_AXIS = TuningAxis("Frequency", "frequency", "MHz", logarithmic=False, pick_digits=9)
 
 
 @dataclass(frozen=True)
@@ -71,31 +74,13 @@ class ReadoutTuneFreqCfg(ConfigBase):
             description="Supply the readout timing, waveform, and original frequency.",
         ),
     ]
-    freq_start: Annotated[
-        float,
-        Field(allow_inf_nan=False),
+    freq: Annotated[
+        SweepCfg,
         FieldMeta(
-            label="Frequency start",
+            label="Frequency",
             unit="MHz",
             decimals=3,
-            description="First readout frequency of the linear sweep.",
-        ),
-    ]
-    freq_stop: Annotated[
-        float,
-        Field(allow_inf_nan=False),
-        FieldMeta(
-            label="Frequency stop",
-            unit="MHz",
-            decimals=3,
-            description="Last readout frequency of the linear sweep.",
-        ),
-    ]
-    freq_expts: Annotated[
-        int,
-        Field(ge=31),
-        FieldMeta(
-            label="Frequency points", description="Number of linear frequency cells."
+            description="Set the linear readout frequency sweep with at least 31 points.",
         ),
     ]
     readout_gain: Annotated[
@@ -131,6 +116,13 @@ class ReadoutTuneFreqCfg(ConfigBase):
         FieldMeta(label="Rounds", description="Number of full frequency sweeps."),
     ]
 
+    @field_validator("freq")
+    @classmethod
+    def _require_frequency_cells(cls, sweep: SweepCfg) -> SweepCfg:
+        if sweep.expts < 31:
+            raise ValueError("Readout tuning requires at least 31 frequency points.")
+        return sweep
+
 
 class ReadoutTuneFreqExp(Experiment[ReadoutTuneFreqResult, ReadoutTuneFreqCfg]):
     """Measure repeated-read IQ sums over a linear single-tone frequency sweep."""
@@ -160,8 +152,7 @@ class ReadoutTuneFreqExp(Experiment[ReadoutTuneFreqResult, ReadoutTuneFreqCfg]):
         builder = TimelineBuilder(
             context.soccfg, reps=cfg.reps, relax_delay=0.0, reps_innermost=True
         )
-        sweep = make_sweep(cfg.freq_start, cfg.freq_stop, cfg.freq_expts)
-        freq = builder.add_sweep("freq", sweep)
+        freq = builder.add_sweep("freq", cfg.freq)
         readout = PulseReadout(
             "readout",
             cfg.readout,
@@ -174,7 +165,11 @@ class ReadoutTuneFreqExp(Experiment[ReadoutTuneFreqResult, ReadoutTuneFreqCfg]):
                 else None
             ),
         )
-        emit_tuning_block(builder, cfg.qub_pulse, readout)
+        builder.emit(Pulse("qub_pulse", cfg.qub_pulse))
+        for _ in range(5):
+            builder.emit(readout)
+            builder.delay_by_timeline()
+            builder.delay_auto()
         program = builder.build()
         freqs = np.asarray(
             program.get_pulse_param(
@@ -183,9 +178,29 @@ class ReadoutTuneFreqExp(Experiment[ReadoutTuneFreqResult, ReadoutTuneFreqCfg]):
             dtype=np.float64,
         )
 
-        buffer = tuning_live_buffer(
-            context.plots, _AXIS, freqs, float(cfg.readout.freq)
+        current = float(cfg.readout.freq)
+        fig, _ = context.plots.subplots(
+            2, 1, num="measurement", sharex=True, figsize=(12, 9)
         )
+        top, bottom = fig.axes
+
+        @context.plots.on_plot_thread
+        def update(data: NDArray[np.float64]) -> tuple[Artist, ...]:
+            _draw_freq(
+                top,
+                bottom,
+                freqs,
+                data[:, :SUM_COUNT],
+                current,
+                sem=tuning_round_sem(data),
+            )
+            return (fig,)
+
+        buffer = SignalBuffer(
+            (len(freqs), TUNING_BUFFER_COLUMNS), dtype=np.float64, on_update=update
+        )
+        update(buffer.array)
+        fig.show()
         with Schedule(buffer, scope=context.scope) as sched:
             sched.run_acquire_summed(
                 program,
@@ -208,7 +223,70 @@ class ReadoutTuneFreqExp(Experiment[ReadoutTuneFreqResult, ReadoutTuneFreqCfg]):
         """
         del options
         current = None if source.cfg is None else float(source.cfg.readout.freq)
-        pick = analyze_tuning(
-            plots, _AXIS, source.result.freqs, source.result.sums, current
-        )
+        result = source.result
+        fig, _ = plots.subplots(2, 1, num="fit", sharex=True, figsize=(12, 9))
+        top, bottom = fig.axes
+        analysis = _draw_freq(top, bottom, result.freqs, result.sums, current)
+        fig.show()
+        pick = tuning_pick(analysis, result.freqs, current)
         return ReadoutTuneFreqAnalysis(pick.value, pick.r2, pick.selection)
+
+
+def _draw_freq(
+    top: Axes,
+    bottom: Axes,
+    freqs: NDArray[np.float64],
+    sums: NDArray[np.float64],
+    current: float | None,
+    *,
+    sem: NDArray[np.float64] | None = None,
+) -> ReadoutTuningAnalysis:
+    # Clear both shared axes before setting the scale and redrawing this round.
+    bottom.set_xscale("linear")
+    for ax in (top, bottom):
+        ax.clear()
+    bottom.ticklabel_format(axis="x", style="plain", useOffset=False)
+    for ax in (top, bottom):
+        ax.grid(visible=True, which="both", alpha=0.2)
+        if current is not None:
+            ax.axvline(current, color="0.55", linestyle=":", label="Current frequency")
+
+    stage = "Analyze" if sem is None else "Live"
+    top.set(
+        title=f"Readout tuning · Frequency sweep · {stage}",
+        ylabel="Repeatability of consecutive reads, r²",
+    )
+    top.tick_params(labelbottom=False)
+    bottom.set(xlabel="Readout frequency (MHz)", ylabel="λ or R (r = λ·R)")
+
+    analysis = analyze_readout_tuning(sums)
+    scores = analysis.scores
+    r2_err, retention_err, reliability_err = (
+        (None, None, None) if sem is None else sem.T
+    )
+    smoothed = np.exp(np.where(scores.valid, analysis.smoothed_log_r2, np.nan))
+    top.plot(freqs, smoothed, color="C1", label="Smoothed (used for the pick)")
+    if (pick := analysis.selected_index) is not None:
+        label = f"Pick: frequency {freqs[pick]:.9g} MHz, r² {scores.r2[pick]:.4g}"
+        if sem is not None and np.isfinite(sem[pick, 0]):
+            label += f" ± {sem[pick, 0]:.3g}"
+        top.axvline(freqs[pick], color="C3", linestyle="--", label=label)
+    tuning_points(
+        top,
+        freqs,
+        np.where(sums[:, 0] > 0, scores.r2, np.nan),
+        r2_err,
+        marker="o",
+        color="C0",
+    ).set_label("Measured")
+    tuning_points(
+        bottom, freqs, scores.lambda_, retention_err, marker="s", color="C2"
+    ).set_label("State kept between reads, λ (QND)")
+    tuning_points(
+        bottom, freqs, scores.reliability, reliability_err, marker="^", color="C4"
+    ).set_label("Single-read reliability, R (SNR)")
+    low, high = bottom.get_ylim()
+    bottom.set_ylim(min(0.0, low), max(1.0, high))
+    top.legend(loc="best")
+    bottom.legend(loc="best")
+    return analysis

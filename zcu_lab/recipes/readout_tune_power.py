@@ -98,7 +98,7 @@ async def readout_tune_power(
     tab.check_ready()
 
     await tab.run()
-    try:
+    with tab.save_on_exit():
         analyzed = await tab.analyze("primary", result=ReadoutTunePowerAnalysis)
         if analyzed.result is None:
             return ReadoutTunePowerReport(
@@ -115,8 +115,6 @@ async def readout_tune_power(
         return ReadoutTunePowerReport(
             analysis=analyzed.result, writeback_applied=writeback_applied
         )
-    finally:
-        tab.save()
 
 
 DEFINITION = readout_tune_power

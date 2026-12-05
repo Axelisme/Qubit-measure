@@ -67,11 +67,19 @@ for Run, Analyze, Save and writeback steps.
 
 ## Research results and limits
 
-The December 2026 readout-chain research acceptance simulation
-(`t26-interior-v1`) drew 100 new random scenes, swept 31 cells per axis, and
-used 30,000 blocks per cell. These figures describe simulation results, not
-hardware performance. The [replay fixture](../../../tests/analysis/readout_tuning_data/README.md)
-retains one sweep per axis from the first scene.
+The December 2026 acceptance simulation drew 100 new random scenes. It swept
+31 cells on one axis at a time, with 1,000 five-read blocks per round and 30
+rounds per cell. The PCG64 roots for scene, dose and IQ generation were
+`202612052601`, `202612052602` and `202612052603`, respectively. The downstream
+Fisher comparison used 31 waits over 0–1.5 times the true observed T1 and a
+50.28 s reference acquisition budget, excluding tuning time.
+
+The simulation ran from a frozen bundle (SHA-256
+`c5999b216634af3c226f6518b136f344026a57b193508b7b9b85e9546161cb`); the run
+record does not identify a Git commit. Commit `3cfc9596f` records the
+[replay fixture](../../../tests/analysis/readout_tuning_data/README.md),
+which retains one sweep per axis from the first scene. The results below
+cover the 100 simulated scenes, not hardware performance.
 
 - On each axis, 100 of 100 picks retained at least 95% of the exact peak r².
   The lowest ratios were .988 for gain, .992 for length and .994 for

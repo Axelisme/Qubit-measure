@@ -103,7 +103,7 @@ async def readout_tune_length(
     tab.check_ready()
 
     await tab.run()
-    try:
+    with tab.save_on_exit():
         analyzed = await tab.analyze("primary", result=ReadoutTuneLengthAnalysis)
         if analyzed.result is None:
             return ReadoutTuneLengthReport(
@@ -120,8 +120,6 @@ async def readout_tune_length(
         return ReadoutTuneLengthReport(
             analysis=analyzed.result, writeback_applied=writeback_applied
         )
-    finally:
-        tab.save()
 
 
 DEFINITION = readout_tune_length

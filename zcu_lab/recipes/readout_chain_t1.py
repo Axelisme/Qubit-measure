@@ -12,7 +12,6 @@ from zcu_tools.mcp.measure.recipe_api import (
     SingleTarget,
     recipe,
 )
-from zcu_tools.mcp.measure.session import GuiRpcError
 
 from zcu_lab.v2.readout_chain_t1.core import ReadoutChainT1Analysis
 
@@ -79,15 +78,8 @@ async def readout_chain_t1(
     tab.check_ready()
 
     await tab.run()
-    try:
-        try:
-            analyzed = await tab.analyze("primary", result=ReadoutChainT1Analysis)
-        except GuiRpcError as exc:
-            if exc.reason != "operation_failed":
-                raise
-            return ReadoutChainT1Report(
-                analysis=None, analysis_failure=str(exc), writeback_applied=False
-            )
+    with tab.save_on_exit():
+        analyzed = await tab.analyze("primary", result=ReadoutChainT1Analysis)
         if analyzed.result is None:
             return ReadoutChainT1Report(
                 analysis=None, analysis_failure=analyzed.reason, writeback_applied=False
@@ -102,8 +94,6 @@ async def readout_chain_t1(
         return ReadoutChainT1Report(
             analysis=analyzed.result, writeback_applied=writeback_applied
         )
-    finally:
-        tab.save()
 
 
 DEFINITION = readout_chain_t1
