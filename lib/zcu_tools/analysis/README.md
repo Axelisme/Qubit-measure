@@ -1,6 +1,6 @@
 # `zcu_tools.analysis` 模塊重點文檔
 
-**Last updated:** 2026-12-03，移除舊讀出鏈
+**Last updated:** 2026-12-05，N90 讀出鏈統計
 
 **讀者：** framework-dev。分析核心、純數值工具與前端 adapter 的分工速查。
 
@@ -108,6 +108,13 @@ Confusion diagnostic 使用各自 refined 的 preparation populations，不以�
 Optimizer 不收斂時不以 initial guess 當校準。實驗 caller 只有在 backend valid、
 centers／radius／confusion matrix 有限時才提出校準。
 實驗的 acquisition、圖形與 writeback 仍由各 leaf 擁有，不由數值分析決定。
+
+## N90 讀出鏈統計
+
+[`readout_chain_stats`](readout_chain_stats.py) 提供 T1 讀出鏈和 MIST 共用的 N90 多項式定義。
+`n90_sums(iq)` 將每個 cycle 的 8 段雙發 IQ 累加成 90 個總和，保留前置批次軸。
+呼叫端沿 round 加總這些向量，另從每輪 IQ 形狀累計 cycle 數，不需保留單發資料。
+數值計算沿用 IQ 的原單位，不做正規化。
 
 ## Readout QND 指標
 
