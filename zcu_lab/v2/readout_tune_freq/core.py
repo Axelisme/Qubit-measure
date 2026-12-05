@@ -19,6 +19,7 @@ from zcu_tools.program.v2 import Pulse, PulseReadout, TimelineBuilder
 from zcu_lab.v2.support.readout_tuning import (
     SUM_COUNT,
     TuningAxis,
+    TuningSelection,
     analyze_tuning,
     emit_tuning_block,
     resized_pulse_length,
@@ -47,6 +48,7 @@ class ReadoutTuneFreqAnalysis:
 
     freq: float | None
     r2: float | None
+    selection: TuningSelection
 
 
 class ReadoutTuneFreqCfg(ConfigBase):
@@ -209,4 +211,4 @@ class ReadoutTuneFreqExp(Experiment[ReadoutTuneFreqResult, ReadoutTuneFreqCfg]):
         pick = analyze_tuning(
             plots, _AXIS, source.result.freqs, source.result.sums, current
         )
-        return ReadoutTuneFreqAnalysis(pick.value, pick.r2)
+        return ReadoutTuneFreqAnalysis(pick.value, pick.r2, pick.selection)

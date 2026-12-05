@@ -19,6 +19,7 @@ from zcu_tools.program.v2.modules.waveform import DragWaveformCfg, GaussWaveform
 from zcu_lab.v2.support.readout_tuning import (
     SUM_COUNT,
     TuningAxis,
+    TuningSelection,
     analyze_tuning,
     emit_tuning_block,
     resized_pulse_length,
@@ -52,6 +53,7 @@ class ReadoutTuneLengthAnalysis:
 
     length: float | None
     r2: float | None
+    selection: TuningSelection
 
 
 class ReadoutTuneLengthCfg(ConfigBase):
@@ -195,7 +197,7 @@ class ReadoutTuneLengthExp(Experiment[ReadoutTuneLengthResult, ReadoutTuneLength
         pick = analyze_tuning(
             plots, _AXIS, source.result.lengths, source.result.sums, current
         )
-        return ReadoutTuneLengthAnalysis(pick.value, pick.r2)
+        return ReadoutTuneLengthAnalysis(pick.value, pick.r2, pick.selection)
 
 
 def _readout_at_length(cfg: ReadoutTuneLengthCfg, length: float) -> PulseReadout:

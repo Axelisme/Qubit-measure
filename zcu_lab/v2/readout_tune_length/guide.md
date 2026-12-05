@@ -2,22 +2,37 @@
 
 # Readout length tuning
 
-Set a **Length start** and **Length stop** in µs for the ADC integration window.
-The readout pulse changes by the same amount, keeping the source module's
-pulse-minus-window difference. Trigger offset, post-delay and pulse shape
-parameters stay fixed. An asset-backed arbitrary waveform cannot be resized.
+Length means the whole readout. Enter **Length start** and **Length stop** in
+µs for the ADC integration window. The pulse changes by the same amount,
+keeping the source module's pulse-minus-window margin. Trigger offset and
+post-delay stay fixed. Gauss and DRAG keep the same sigma. You cannot sweep
+the length of an asset-backed arbitrary waveform.
 
 The log-spaced range starts at one quarter and ends at four times the current
-window by default. Use at least 31 points. Set the fixed **Readout gain** and
-**Readout frequency**; the form starts with the current module's values.
-Run compiles one program per length and collects all its rounds before
-advancing. Each block plays X followed by five consecutive reads, without an
-extra recovery wait. Set the module's post-delay long enough to remove residual
-photon correlations before running.
+window by default. Use 31 points or more. Set the fixed **Readout gain** and
+**Readout frequency**, or keep their initial values from the current point.
+Choose the order of this sweep and the other two; the experiment does not
+change the fixed settings.
 
-See [Power tuning](../readout_tune_power/guide.md#read-the-plots-and-review-the-gain)
-for the shared score, plots, and flat-peak limitation. Here the horizontal axis
-and proposed value are the window length in µs. Writeback changes the window
-and pulse length in the captured readout module after confirmation. It writes
-the waveform inline from the Run configuration, without changing any shared
-waveform entry.
+Length uses a software sweep because resizing the read changes the timing of
+the whole block. Run builds one program per cell and collects its rounds
+before moving to the next length. Each block plays X followed by five
+consecutive reads, without an extra recovery wait. The X pulse need not
+be calibrated. Set the readout module's post-delay long enough for residual
+photons to decay to a negligible level. Tuning assumes they do not correlate
+consecutive reads.
+
+See the shared [round count](../readout_tune_power/guide.md#choose-the-sweep-order-and-round-count),
+[plot and pick rules](../readout_tune_power/guide.md#read-the-plots-and-review-the-pick),
+and [research limits](../readout_tune_power/guide.md#research-results-and-limits).
+On the length plot, read the horizontal axis and the picked value in µs.
+
+Review the writeback candidate before accepting it. The candidate starts from
+the point's own readout module as captured at Run time, even if you selected a
+different module for the sweep. It changes only the integration window and
+pulse length. It keeps that module's original pulse-minus-window margin and
+all its other settings. If the module references a library waveform, the
+candidate puts an adjusted copy inline and leaves the library waveform
+unchanged. If the point's readout uses an asset-backed arbitrary waveform,
+the experiment proposes no length candidate. A sweep with a resizable module
+can still run and complete analysis.

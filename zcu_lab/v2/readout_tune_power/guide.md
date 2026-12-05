@@ -12,34 +12,79 @@ the two qubit populations across blocks and does not need exact π calibration.
 Every read uses the readout module's trigger timing and post-delay. There is no
 additional recovery wait between blocks.
 
-Set the module's **Post-delay** long enough that residual photons no longer
-correlate consecutive reads. Increase it and repeat the sweep if needed to
-check that the result does not depend on leftover photons.
+Set the module's **Post-delay** long enough for residual photons to decay to a
+negligible level. Tuning assumes no photon-induced correlation between reads.
+The experiment does not add a separate wait for photon decay.
 
-With a positive current gain, the default bounds are 0.5 and 1.41 times that
-gain, with the upper bound capped at 1.0. The sweep is logarithmic and takes at
-least 31 points. Each point takes the same number of blocks, by default
-1,000 per round for 30 rounds. **Readout length** sets the ADC window. The
-pulse length changes by the same amount, leaving the trigger offset unchanged.
+Set **Gain start** and **Gain stop** in DAC full-scale units. With a positive
+current gain, the defaults are 0.5 and 1.41 times that gain, about ¼ to 2 times
+the power. The default stop is capped at 1.0. The form rejects gains above
+1.0. The sweep uses 31 log-spaced points by default and accepts no fewer than
+31. Set the fixed **Readout frequency** and **Readout length**, or keep the
+initial values from the current point. The length sets the ADC window and
+changes the pulse duration by the same amount, preserving the module's
+margin, trigger offset and post-delay.
 
-## Read the plots and review the gain
+## Choose the sweep order and round count
 
-The upper panel shows measured r², the squared correlation of adjacent reads
-after IQ projection. The orange line shows the five-point smoothing in log r²
-converted back to the plotted scale. The red dashed line marks the best cell on
-that curve; a cell scored zero cannot win. The gray dotted line marks the
-original gain. The lower panel separates the retention per read, λ (QND), from
-the single-read reliability, R (SNR), with r = λ·R.
+Sweep one axis at a time. Hold the other two fixed, starting with their values
+at the current point. Choose which axis to sweep first and whether to repeat
+an earlier sweep after changing another setting.
 
-Live error bars show the standard deviation of the valid round estimates divided
-by the square root of the number of valid rounds. A point needs at least two
-valid rounds for a bar. Analyze and reload use the same pooled sums to draw
-the curves and select the gain. Those sums do not retain the round spread, so
-these plots have no error bars.
+Each cell collects the same number of blocks, `Reps × Rounds`. The default is
+1,000 × 30, or 30,000 blocks per cell. Reducing Rounds shortens the run but
+gives a noisier score and can change which cell wins. The experiment does not
+run a pilot or adjust the block count automatically.
 
-The selection rule was checked on simulated sweeps with distinct peaks, not
-on nearly flat peaks. If the curve is flat, inspect the neighboring gains and
-repeat the measurement before accepting the candidate. Writeback changes only
-the gain of the point's captured readout module, and only after confirmation.
-See [`zcu_lab/v2/operator-workflow.md`](../operator-workflow.md) for the common
-Run, Analyze, Save and writeback workflow.
+## Read the plots and review the pick
+
+The upper panel shows r², the squared correlation of the first two reads in
+each block after both IQ values are projected onto the same axis. The lower
+panel shows λ and R. λ is the fraction of the state difference retained per
+read and measures QND behavior. R is the fraction of single-read variance due
+to the qubit state and measures single-read reliability (SNR). The adjacent
+correlation is r = λ·R.
+
+The orange curve shows the score used to pick a cell. The experiment smooths
+log r² with five weights, [1, 4, 6, 4, 1]/16, reflects at the sweep ends, and
+renormalizes the weights over valid neighbors. The red dashed line marks the
+cell with the highest smoothed score. Ties go to the first cell in scan order.
+A measured cell with r² = 0 appears at zero and cannot win. The gray dotted
+line marks the Run's reference setting.
+
+During Run, each bar is the standard deviation of the valid round estimates
+divided by the square root of the number of valid rounds. Fewer than two valid
+rounds leaves the point without a bar. The saved measurement data contains
+only the 56 pooled sums per cell, not the round estimates. Analyze and reload
+recompute the points and the pick from those sums without drawing error bars.
+
+Inspect the peak and neighboring cells before accepting a proposal. If the
+pick sits at an endpoint, review the sweep range before writing back. If the
+curve is flat, repeat the sweep before relying on the pick. Writeback changes
+only the gain in the point's readout module. Review the candidate and confirm
+it to write the setting. See the [common operator workflow](../operator-workflow.md)
+for Run, Analyze, Save and writeback steps.
+
+## Research results and limits
+
+The December 2026 readout-chain research acceptance simulation
+(`t26-interior-v1`) drew 100 new random scenes, swept 31 cells per axis, and
+used 30,000 blocks per cell. These figures describe simulation results, not
+hardware performance. The [replay fixture](../../../tests/analysis/readout_tuning_data/README.md)
+retains one sweep per axis from the first scene.
+
+- On each axis, 100 of 100 picks retained at least 95% of the exact peak r².
+  The lowest ratios were .988 for gain, .992 for length and .994 for
+  frequency. No pick landed at a sweep boundary.
+- All 100 picks on each axis met the reference thresholds for T1 Fisher
+  standard error (+15% or less) and temperature Fisher standard error
+  (+20% or less). The largest increases were 7.1% for T1 and 10.7% for
+  temperature, both on the length axis. These are model-based standard
+  error comparisons, not measured fit errors.
+- Using only the first 10,000 blocks from each cell gave the same pass
+  counts. The number of exact length-peak picks fell from 72 to 52, and the
+  worst length pick retained .976 of the peak r².
+
+Every simulated sweep had a clear interior peak. Even the closest endpoint
+was .373 below its peak in natural-log r². The research did not test nearly
+flat peaks.

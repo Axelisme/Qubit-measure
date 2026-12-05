@@ -1,7 +1,7 @@
 """Shared sequence, acquisition sums and figures for the readout tuning axes."""
 
 from dataclasses import dataclass
-from typing import NamedTuple
+from typing import Literal, NamedTuple
 
 import numpy as np
 from matplotlib.artist import Artist
@@ -40,14 +40,33 @@ class TuningAxis:
     pick_digits: int = 5
 
 
-class TuningPick(NamedTuple):
-    """Selected axis value (in the displayed unit) and its unsmoothed r².
+@dataclass(frozen=True)
+class TuningSelection:
+    """Describe a tuning sweep without returning the per-cell curve.
 
-    Both are None when no cell is usable.
+    index is the zero-based cell in scan order, or None if no cell is usable.
+    current is the Run's reference readout setting in the axis unit, or None
+    if no configuration is available. valid_cells counts scores eligible for
+    selection; total_cells counts all grid cells, including unmeasured cells.
+    position is first, last, or interior in scan order, or None without a pick.
+    """
+
+    index: int | None
+    current: float | None
+    valid_cells: int
+    total_cells: int
+    position: Literal["first", "last", "interior"] | None
+
+
+class TuningPick(NamedTuple):
+    """Return the selected value, unsmoothed r², and sweep coverage.
+
+    value uses the displayed axis unit. value and r2 are None without a pick.
     """
 
     value: float | None
     r2: float | None
+    selection: TuningSelection
 
 
 def resized_pulse_length(readout: PulseReadout.Cfg, window: float) -> float:
@@ -144,9 +163,24 @@ def analyze_tuning(
     top, bottom = fig.axes
     analysis = _draw_tuning((top, bottom), axis, values, sums, current)
     fig.show()
-    if (pick := analysis.selected_index) is None:
-        return TuningPick(None, None)
-    return TuningPick(float(values[pick]), float(analysis.scores.r2[pick]))
+    index = analysis.selected_index
+    position: Literal["first", "last", "interior"] | None = None
+    if index == 0:
+        position = "first"
+    elif index == len(values) - 1:
+        position = "last"
+    elif index is not None:
+        position = "interior"
+    selection = TuningSelection(
+        index=index,
+        current=current,
+        valid_cells=int(np.count_nonzero(analysis.scores.valid)),
+        total_cells=len(values),
+        position=position,
+    )
+    if index is None:
+        return TuningPick(None, None, selection)
+    return TuningPick(float(values[index]), float(analysis.scores.r2[index]), selection)
 
 
 def _round_sem(data: NDArray[np.float64]) -> NDArray[np.float64]:

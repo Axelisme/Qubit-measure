@@ -2,14 +2,14 @@
 
 **讀者：** lab-author、agent。查找 recipe 宣告、操作順序與作者契約。
 
-**Last updated:** 2026-12-03，移除舊讀出鏈 recipe
+**Last updated:** 2026-12-06，讀出調參 recipes
 
 Recipe 是操作 GUI tab 的 async 函式。Core 擁有 cfg、量測與分析計算，Adapter 接上表單、RunRecord 與分析來源。
 Recipe 選來源、設參數，再決定 Run、Analyze 與 writeback 問答的順序。
 
 ## 宣告與註冊
 
-[__init__.py](__init__.py) 的 `RECIPES` 明列 42 個 recipe，不掃描目錄。
+[__init__.py](__init__.py) 的 `RECIPES` 明列 45 個 recipe，不掃描目錄。
 每個模組用 `@recipe(name, description)` 裝飾
 `async def (session: RecipeSession, inputs: Inputs) -> Report`。
 每個 recipe 的 `Inputs` 繼承 `RecipeInputs`。實驗欄位逐欄寫單位、預設與 null 政策。
@@ -193,6 +193,9 @@ Two-qubit 的位置綁定、舊 point 重綁、herald reset、寫回與 RB 波�
 | `raman_gf` | `twotone/raman_gf` | `carrier_mhz` 由操作者提供；drive 接受任何受支援波形，`waveform_asset` 可指定已建立的 arbitrary envelope（sqrt(sin) 形狀需 arb）。`scan_mode` 使用 frequency、gain、frequency_gain；detuning 使用 two-photon MHz，正值使單 carrier 增加一半 detuning，gain 直接使用 DAC full-scale fraction（a.u.）。Analyze 讀保存的分類計數，只套用保存的校正。完整 Run、Analyze、Save，不提出 writeback。 |
 | `t1_cov` | `twotone/time_domain/t1_cov` | 用單 tone pulse readout 讀取 π 與掃描等待前後的 IQ。`use_reset` 選讀取前的脈衝 reset，`points` 設 Expts。回報狀態改變機率擬合的 T1 與誤差，詢問 `$qubit.t1` 寫回並保存二階矩總和。 |
 | `readout_chain_t1` | [`readout_chain_t1`](../v2/readout_chain_t1/guide.md) | 掃描雙發讀出前的等待時間，不打 qubit 脈衝。保存 N90 總和與 cycle 數，`analysis` 回報 T1、熱布居、躍遷率及診斷。只接受確認的寫回候選。 |
+| `readout_tune_power` | [`readout_tune_power`](../v2/readout_tune_power/guide.md) | `gain_start`、`gain_stop` 掃 DAC gain（a.u.）；省略保留表單範圍。固定 `readout_freq_mhz`、`readout_length_us`。 |
+| `readout_tune_length` | [`readout_tune_length`](../v2/readout_tune_length/guide.md) | `length_start_us`、`length_stop_us` 掃 ADC 窗與讀出脈衝，省略保留表單範圍。固定 `readout_gain`、`readout_freq_mhz`。以 Run 捕捉的 point 原有讀出模組為寫回基底，只改積分窗與脈衝長度，保持原差距與其他設定。遇 library 波形引用，把調整後的副本寫成 inline，不改 library 波形。若 point 模組用資產型 arb 波形，量測可使用可調長度的模組，Analyze 不提出寫回。 |
+| `readout_tune_freq` | [`readout_tune_freq`](../v2/readout_tune_freq/guide.md) | 必填 `freq_start_mhz`、`freq_stop_mhz`。固定 `readout_gain`、`readout_length_us`。 |
 | `twotone_flux_dep` | `twotone/flux_dep` | 必填 drive 的 `center_mhz`、`span_mhz`、`freq_points` 及 native flux device、unit、端點、點數。互動 picker 完成後詢問寫回 qubit flux 校準。 |
 | [`two_qubit_cz_amplitude`](two-qubit-guide.md#two_qubit_cz_amplitude) | `two_qubit/cz_amplitude` | `scale_range`、`scale_points` 掃兩路共同 gain 倍率。回報第一個 return scale 與擬合診斷。有候選才問 Primary 寫回；完成 Run 後保存。 |
 | [`two_qubit_local_z`](two-qubit-guide.md#two_qubit_local_z) | `two_qubit/local_z` | 掃 `gate_count`，分別以 `qubit1`、`qubit2` 回報相位擬合。兩條擬合都給出 correction 才詢問寫回校正對。 |
@@ -203,6 +206,19 @@ Two-qubit 的位置綁定、舊 point 重綁、herald reset、寫回與 RB 波�
 | [`heralded_rb`](two-qubit-guide.md#heralded_rb) | `heralded/rb` | 每 shot 先做 herald readout。回報四類共同估計與 gg、ee 各兩臂的擬合診斷。保存，不詢問寫回。 |
 
 有 writeback proposal 的流程先 Run、Analyze，再依各 recipe 的條件詢問寫回，只接受回答選定的候選，最後 Save。
+
+### 讀出調參
+
+每個調參 recipe 只掃一軸。`points` 設該軸點數。`reps × rounds` 設每格的塊數，省略保留表單值。
+開跑前按 guide 設定 readout 的 post-delay，讓殘光衰減到可忽略。
+回報的 `analysis` 包含選中的 `gain`、`length` 或 `freq`，以及該格未平滑的 `r2`。
+`analysis.selection` 回報零起算的 `index`、Run 的讀出參考值 `current`、`valid_cells`、`total_cells`，
+和選點位置 `position`（`first`、`last` 或 `interior`）。沒有有效格時選點值、`r2`、`index` 和 `position` 都是 null，不詢問寫回。
+
+要檢查各格 r²，用 `rpc_call` 呼叫 `tab.get_figure`，傳本次 Run 的 `tab_id` 與 `subtab_id="analysis"`。
+回報不附逐格數列。問答提供 point 讀出模組的候選，亦可在 execution 的 full status 查看。
+略過不改設定；只有接受選定項目後，recipe 才會呼叫 `accept_writeback`。
+
 CPMG report 回傳 `t2_1_us`、`t2_1_err_us`、`gamma`、`gamma_err` 與 `fit_rows`。可加權列少於三列時四個擬合值為 null，仍保存圖與原始資料；分析失敗時 `fit_rows=0` 並附原因。
 STIRAP 與 Raman 的 Run 都要求 centroid3 classifier。Analyze 讀已分類的 g/e/f counts，沒有可用校正時只畫分類圖。Report 的 condition number 與 minimum singular value 指本次套用的矩陣；未校正時兩者都是 null。四個 recipe 都不詢問寫回。
 [`RamanGFReport`](raman_gf.py) 從 `Centroid3Summary` 取這兩個診斷值，不回報 f 峰。

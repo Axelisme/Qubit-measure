@@ -3,17 +3,23 @@
 # Readout frequency tuning
 
 Enter **Frequency start** and **Frequency stop** in MHz. Neither endpoint has
-a default. The sweep spaces at least 31 frequencies linearly before hardware
-quantization, and changes the generator and ADC frequency together.
-**Readout gain** and **Readout length** start with the current module's values.
-Length sets the fixed ADC window. The pulse changes by the same amount if that
-window differs from the original.
+a default. Set a range that covers both sides of the expected frequency peak.
+The sweep spaces 31 or more frequencies linearly before hardware
+quantization and moves the generator and ADC frequency together.
+Set the fixed **Readout gain** and **Readout length**, or keep the initial
+values from the current point. Length sets the ADC window and changes the
+pulse duration by the same amount, preserving the source module's margin,
+trigger offset and post-delay. Choose when to sweep frequency relative to
+gain and length, and whether to repeat it after changing either one.
 
 Each block plays X followed by five consecutive reads, without an extra
-recovery wait. Set the module's post-delay long enough to remove residual
-photon correlations before running.
+recovery wait. The X pulse need not be calibrated. Set the readout module's
+post-delay long enough for residual photons to decay to a negligible level.
+Tuning assumes they do not correlate consecutive reads.
 
-See [Power tuning](../readout_tune_power/guide.md#read-the-plots-and-review-the-gain)
-for the shared score, plots, and flat-peak limitation. Here the horizontal axis
-and proposed value are the readout frequency in MHz. Writeback changes only
-the frequency of the captured readout module and only after confirmation.
+See the shared [round count](../readout_tune_power/guide.md#choose-the-sweep-order-and-round-count),
+[plot and pick rules](../readout_tune_power/guide.md#read-the-plots-and-review-the-pick),
+and [research limits](../readout_tune_power/guide.md#research-results-and-limits).
+On the frequency plot, read the horizontal axis and the picked value in MHz.
+Review the candidate before accepting it. Writeback changes only the
+frequency of the point's readout module and only after confirmation.
