@@ -606,7 +606,7 @@ def test_required_module_branch_switch_uses_blank_defaults(missing: str) -> None
     assert state.input.data == input.data == before
 
 
-def test_cz_slot_uses_capture_and_its_referenced_pulse_can_convert_to_inline() -> None:
+def test_cz_slot_can_convert_the_gate_to_inline_and_edit_both_pulses() -> None:
     class GateCore(ConfigBase):
         gate: CZGateCfg
 
@@ -621,7 +621,7 @@ def test_cz_slot_uses_capture_and_its_referenced_pulse_can_convert_to_inline() -
     source = CZGateSpec(
         qubit1="Q1",
         qubit2="Q2",
-        pulse_qubit1="C.pulses.line1",
+        pulse_qubit1=pulse,
         pulse_qubit2=second,
         correction_qubit2_deg=12.5,
     )
@@ -629,9 +629,7 @@ def test_cz_slot_uses_capture_and_its_referenced_pulse_can_convert_to_inline() -
         ModuleLibraryDocument(
             format="zcu.module-library",
             format_version="2.1",
-            components={
-                "C": ComponentLibrary(pulses={"line1": pulse}, gates={"cz": source})
-            },
+            components={"C": ComponentLibrary(gates={"cz": source})},
         )
     )
     kind = "synthetic/cz-form"
@@ -660,20 +658,22 @@ def test_cz_slot_uses_capture_and_its_referenced_pulse_can_convert_to_inline() -
         assert not isinstance(cfg, FormErrors), cfg
         assert (cfg.gate.pulse_qubit1.ch, cfg.gate.pulse_qubit2.ch) == (0, 1)
 
+        before = capture.library.entry_value(key, kind="module")
         state.run_command(("gate",), "to_inline", env)
-        child = ("gate", "module", "pulse_qubit1")
-        state.run_command(child, "to_inline", env)
-        state.write({(*child, "module", "gain"): 0.44}, env)
+        state.write(
+            {
+                ("gate", "module", "pulse_qubit1", "gain"): 0.44,
+                ("gate", "module", "pulse_qubit2", "gain"): 0.55,
+            },
+            env,
+        )
         value = state.result(env)
         assert not isinstance(value, FormErrors), value
         cfg = form.to_cfg(value, env)
         assert not isinstance(cfg, FormErrors), cfg
-        assert cfg.gate.pulse_qubit1.gain == 0.44
+        assert (cfg.gate.pulse_qubit1.gain, cfg.gate.pulse_qubit2.gain) == (0.44, 0.55)
         assert cfg.gate.correction_qubit2_deg == 12.5
-        assert (
-            capture.library.entry_value(key, kind="module")["pulse_qubit1"]
-            == "C.pulses.line1"
-        )
+        assert capture.library.entry_value(key, kind="module") == before
     finally:
         component_registry.unregister(kind)
 

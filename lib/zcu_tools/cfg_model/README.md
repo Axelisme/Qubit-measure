@@ -1,6 +1,6 @@
 # cfg_model — 共享配置核心
 
-**Last updated:** 2026-12-05，CZ gate Spec 與 cfg
+**Last updated:** 2026-12-05，CZ gate 子 pulse 一律 inline
 
 **讀者：** framework-dev。配置模型、持久 Spec 與 materialization 邊界速查。
 
@@ -30,7 +30,7 @@ Caller 從 package root import 公開名稱。
 - `ModuleCfg`／`WaveformCfg` 表示已展開的執行參數。它們只提供欄位驗證與 `set_param`，不建立 program runtime 物件。
 - `readout/pulse` 獨立持有平鋪的 generator／ADC 欄位與 waveform。唯一 `freq` 同時供 generator／ADC 使用，waveform 仍可引用 key。Readout 不引用 Pulse，也沒有 DirectReadout；Reset 的 Pulse 引用保持不變。Pulse cfg 不保存 `ro_ch`，ADC matching 由 program runtime 提供。
 - `readout/mux` 的持久 Spec 與數字 cfg 共用驗證。Module 明填 generator、Nyquist zone 與 mixer；有序的 1 至 8 筆 tones 各自保存頻率、gain、phase 與 logical ADC channel。每筆 tone 的選填 label 預設空字串，隨 Spec、cfg 與 library 保存，只作顯示且可重複。Tone 序號定義資料軸，program 不解讀 label。時間使用共用 const duration 與 ADC window，不含 waveform、逐 tone 引用或 sweep。整個 module 可透過固定 snapshot 的 key materialize；`set_param` 拒絕更新，caller 必須重建數字 cfg 與 program。
-- `gate/cz` 的 Spec 保存兩個 qubit 元件名、各自的 pulse key 或 inline PulseSpec，以及可為 null 的 virtual Z correction（度）。Materialize 後，兩線的 freq、gain、phase 及前後延遲都是有限 scalar。兩線的 freq、正值 envelope length、pre-delay 必須相等，post-delay 可不同。Correction 由序列使用，program module 不套用。Library 的 `gates` 分組見 [ADR-0072](../../../docs/adr/0072-module-boundaries.md#library-分組與-module-slot)。
+- `gate/cz` 的 Spec 保存兩個 qubit 元件名、各自的 inline PulseSpec，以及可為 null 的 virtual Z correction（度）。子 pulse 不接受 library key，但 pulse 的 waveform 仍可引用 waveform key 或 arb 資產。Materialize 後，兩線的 freq、gain、phase 及前後延遲都是有限 scalar。兩線的 freq、正值 envelope length、pre-delay 必須相等，post-delay 可不同。Correction 由序列使用，program module 不套用。Library 的 `gates` 分組見 [ADR-0072](../../../docs/adr/0072-module-boundaries.md#library-分組與-module-slot)。
 - `reset/herald` 與 `reset/mux_herald` 的 Spec 保存 `readout` 和可選 `prepare` 的 inline Spec 或 library key。Mux `keep` 的 key 在 YAML 用加引號的十進位字串，materialization 轉成完整 tones 列表中的整數位置。普通 `ResetCfg` 不含 herald，`ResetWithHeraldCfg` 才接受兩種 herald。
 - `CfgInputMap`／`CfgInputValue` 是 factory 的未驗證唯讀輸入，接受 recursive mapping／sequence 與 `ConfigBase` token。具體 factory 仍按自己的 schema 驗證，不因 token 已是 model 就信任它。
 - 兩個 cfg factory 透過 `CfgValidationContext` 注入 `ModuleResolver` 與 `WaveformAssetInfo`。單次 materialization 共用引用鏈，錯誤保留 root、chain 與期望 family；既有 cfg child 也重新驗證。

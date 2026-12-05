@@ -477,8 +477,8 @@ class _CZGateFields[PulseT](_ModuleFields):
     ) = None
 
 
-class CZGateSpec(_CZGateFields[str | PulseSpec]):
-    """Persistent CZ gate; each pulse is a concrete library key or inline PulseSpec."""
+class CZGateSpec(_CZGateFields[PulseSpec]):
+    """Persistent CZ gate with two inline pulses. Each waveform may use a library key."""
 
 
 @runtime_checkable

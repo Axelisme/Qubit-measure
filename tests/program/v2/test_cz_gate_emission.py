@@ -33,13 +33,12 @@ def gate_library(path: Path, *, posts: tuple[float, float]) -> ModuleLibrary:
             "format_version": "2.1",
             "components": {
                 "coupler": {
-                    "pulses": {"line1": first},
                     "gates": {
                         "cz": {
                             "type": "gate/cz",
                             "qubit1": "Q1",
                             "qubit2": "Q2",
-                            "pulse_qubit1": "coupler.pulses.line1",
+                            "pulse_qubit1": first,
                             "pulse_qubit2": {
                                 **first,
                                 "ch": 1,

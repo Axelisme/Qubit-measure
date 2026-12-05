@@ -29,6 +29,10 @@ def module_arb_keys(spec: ModuleSpec, resolver: ModuleResolver) -> frozenset[str
     """
     if isinstance(spec, (PulseSpec, PulseReadoutSpec)):
         return _waveform_arb_keys(spec.waveform, resolver)
+    if isinstance(spec, CZGateSpec):
+        return _waveform_arb_keys(
+            spec.pulse_qubit1.waveform, resolver
+        ) | _waveform_arb_keys(spec.pulse_qubit2.waveform, resolver)
 
     keys: set[str] = set()
     for field in direct_pulse_fields(spec.type):
@@ -117,8 +121,8 @@ def remap_module_references(
     spec must satisfy module_spec_from_raw. modules and waveforms map literal
     legacy keys within their respective source partitions to explicit new keys.
     Pulse/readout waveform references use waveforms; reset pulse references use
-    modules, as do CZ pulse references. Inline children follow the same typed schema. Scalar
-    fields, description strings and Arb asset keys remain unchanged.
+    modules. CZ pulses are inline; only their waveform references are rewritten.
+    Scalar fields, description strings and Arb asset keys remain unchanged.
     No canonical-key fallback, evaluation, lookup or I/O occurs.
     Input models and mappings remain independent of the result. Missing mappings
     raise KeyError; invalid persistent inputs or rewritten values raise ValueError.
@@ -140,10 +144,10 @@ def remap_module_references(
         )
         candidate.pi2_cfg = _pulse_child(candidate.pi2_cfg, modules, waveforms)
     elif isinstance(candidate, CZGateSpec):
-        candidate.pulse_qubit1 = _pulse_child(
-            candidate.pulse_qubit1, modules, waveforms
+        candidate.pulse_qubit1 = _remap_module_waveform(
+            candidate.pulse_qubit1, waveforms
         )
-        candidate.pulse_qubit2 = _pulse_child(
-            candidate.pulse_qubit2, modules, waveforms
+        candidate.pulse_qubit2 = _remap_module_waveform(
+            candidate.pulse_qubit2, waveforms
         )
     return module_spec_from_raw(candidate)

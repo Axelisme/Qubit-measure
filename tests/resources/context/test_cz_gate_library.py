@@ -28,7 +28,7 @@ _GATE_RAW: dict[str, CfgInputValue] = {
     "type": "gate/cz",
     "qubit1": "Q1",
     "qubit2": "Q2",
-    "pulse_qubit1": _CHILD,
+    "pulse_qubit1": _PULSE,
     "pulse_qubit2": {**_PULSE, "ch": 1, "post_delay": 0.8},
     "correction_qubit1_deg": -12.3,
     "correction_qubit2_deg": None,
@@ -65,8 +65,8 @@ def test_adding_cz_to_a_2_0_library_round_trips_as_2_1(library_2_0_path: Path) -
     reopened = ModuleLibrary(path).snapshot()
     assert reopened.module_keys() == (_GATE, _CHILD)
     gate = reopened.entry_value(_GATE, kind="module")
-    assert gate["pulse_qubit1"] == _CHILD
-    second = gate["pulse_qubit2"]
+    first, second = gate["pulse_qubit1"], gate["pulse_qubit2"]
+    assert isinstance(first, dict) and first["ch"] == 0
     assert isinstance(second, dict) and second["ch"] == 1
     assert (gate["qubit1"], gate["qubit2"]) == ("Q1", "Q2")
     assert gate["correction_qubit1_deg"] == -12.3
@@ -120,6 +120,20 @@ def test_wrong_gate_partition_is_rejected_on_edit(
     assert partition in str(bad.value)
 
 
+def test_library_edit_rejects_a_gate_with_a_pulse_key(
+    library_2_0_path: Path,
+) -> None:
+    library = ModuleLibrary(library_2_0_path)
+    before = library_2_0_path.read_bytes()
+    gate = module_spec_from_raw(_GATE_RAW).model_copy(update={"pulse_qubit1": _CHILD})
+
+    with pytest.raises(ValueError, match="pulse_qubit1"), library.edit() as edit:
+        edit.set_module(_GATE, gate)
+
+    assert library.snapshot().module_keys() == (_CHILD,)
+    assert library_2_0_path.read_bytes() == before
+
+
 def test_captured_specs_reject_a_gate_from_the_wrong_partition() -> None:
     snapshot = LibrarySnapshot.from_content(
         LibraryContent.model_validate(
@@ -153,6 +167,7 @@ def test_invalid_gate_entries_do_not_hide_valid_specs(tmp_path: Path) -> None:
                         "cz": _GATE_RAW,
                         "wrong_family": _PULSE,
                         "missing_name": no_qubit2,
+                        "child_key": {**_GATE_RAW, "pulse_qubit2": _CHILD},
                         "bad_correction": {
                             **_GATE_RAW,
                             "correction_qubit1_deg": float("inf"),
@@ -169,4 +184,5 @@ def test_invalid_gate_entries_do_not_hide_valid_specs(tmp_path: Path) -> None:
     assert "pulses" in invalid["coupler.pulses.misplaced"]
     assert "gates" in invalid["coupler.gates.wrong_family"]
     assert "qubit2" in invalid["coupler.gates.missing_name"]
+    assert "pulse_qubit2" in invalid["coupler.gates.child_key"]
     assert "correction_qubit1_deg" in invalid["coupler.gates.bad_correction"]

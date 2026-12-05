@@ -154,6 +154,17 @@ def _expand_module(
         except (ValueError, KeyError) as exc:
             raise _resolution_error(root, chain, expected, str(exc)) from exc
 
+    return _expand_inline_module(raw, context, root, chain, expected=expected)
+
+
+def _expand_inline_module(
+    raw: object,
+    context: CfgValidationContext,
+    root: str,
+    chain: tuple[str, ...],
+    *,
+    expected: Literal["module", "pulse"],
+) -> ModuleCfg:
     try:
         data = TypeAdapter(dict[str, object]).validate_python(_isolated_raw(raw))
         kind = data.get("type")
@@ -197,11 +208,12 @@ def _expand_module_children(
             if (child := data.get(field)) is not None:
                 data[field] = _isolated_raw(_expand_module(child, context, root, chain))
         return
+    expand_pulse = _expand_inline_module if kind == "gate/cz" else _expand_module
     for field in direct_pulse_fields(kind):
         if field not in data:
             continue
         try:
-            child = _expand_module(data[field], context, root, chain, expected="pulse")
+            child = expand_pulse(data[field], context, root, chain, expected="pulse")
         except ValueError as exc:
             raise ValueError(f"{field}: {exc}") from exc
         data[field] = _isolated_raw(child)
@@ -210,9 +222,9 @@ def _expand_module_children(
 def module_spec_from_raw(raw: CfgInputMap | ModuleSpec) -> ModuleSpec:
     """Validate an isolated persistent module candidate without lookups or I/O.
 
-    String children are concrete library keys and remain strings. Invalid fields,
-    families, or non-YAML runtime values raise ValueError; no runtime cfg lowering
-    or lossy serialization is performed.
+    Where allowed by the Spec, string children are concrete library keys and
+    remain strings. CZ pulses must be inline. Invalid fields, families, or
+    non-YAML runtime values raise ValueError; no cfg lowering is performed.
     """
     return TypeAdapter(ModuleSpec).validate_python(_persistent_raw(raw))
 

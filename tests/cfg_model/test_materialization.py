@@ -12,6 +12,7 @@ from zcu_tools.cfg_model import (
     CfgInputValue,
     CfgValidationContext,
     ConstWaveformCfg,
+    CZGateCfg,
     FlatTopWaveformCfg,
     FlatTopWaveformSpec,
     GaussWaveformCfg,
@@ -27,6 +28,34 @@ from zcu_tools.cfg_model import (
 
 from ._support import AssetInfo, Resolver
 
+_CZ_PULSE: dict[str, CfgInputValue] = {
+    "type": "pulse",
+    "ch": 0,
+    "nqz": 1,
+    "freq": 100.0,
+    "gain": 0.1,
+    "pre_delay": 0.1,
+    "waveform": {"style": "cosine", "length": 0.1},
+}
+
+
+@pytest.mark.parametrize("field", ["pulse_qubit1", "pulse_qubit2"])
+def test_cz_materialization_rejects_a_resolvable_pulse_key(field: str) -> None:
+    resolver = Resolver()
+    key = "coupler.pulses.cz_line"
+    resolver.modules[key] = module_spec_from_raw(_CZ_PULSE)
+    raw: dict[str, CfgInputValue] = {
+        "type": "gate/cz",
+        "qubit1": "Q1",
+        "qubit2": "Q2",
+        "pulse_qubit1": _CZ_PULSE,
+        "pulse_qubit2": {**_CZ_PULSE, "ch": 1},
+    }
+    raw[field] = key
+
+    with pytest.raises(ValueError, match=field):
+        ModuleCfgFactory.from_raw(raw, context=CfgValidationContext(modules=resolver))
+
 
 @pytest.mark.parametrize(
     ("field", "value"),
@@ -40,16 +69,7 @@ from ._support import AssetInfo, Resolver
 def test_materialized_cz_validation_names_the_bad_pulse_field(
     field: str, value: CfgInputValue
 ) -> None:
-    first: dict[str, CfgInputValue] = {
-        "type": "pulse",
-        "ch": 0,
-        "nqz": 1,
-        "freq": 100.0,
-        "gain": 0.1,
-        "pre_delay": 0.1,
-        "waveform": {"style": "cosine", "length": 0.1},
-    }
-    second = {**first, "ch": 1}
+    second = {**_CZ_PULSE, "ch": 1}
     if field == "waveform.length":
         second["waveform"] = {"style": "cosine", "length": value}
     else:
@@ -61,10 +81,39 @@ def test_materialized_cz_validation_names_the_bad_pulse_field(
                 "type": "gate/cz",
                 "qubit1": "Q1",
                 "qubit2": "Q2",
-                "pulse_qubit1": first,
+                "pulse_qubit1": _CZ_PULSE,
                 "pulse_qubit2": second,
             }
         )
+
+
+def test_inline_cz_pulses_materialize_waveform_key_and_arb_asset() -> None:
+    resolver = Resolver()
+    key = "coupler.waveforms.cz"
+    resolver.waveforms[key] = ConstWaveformCfg(length=2.5)
+    spec = module_spec_from_raw(
+        {
+            "type": "gate/cz",
+            "qubit1": "Q1",
+            "qubit2": "Q2",
+            "pulse_qubit1": {**_CZ_PULSE, "waveform": key},
+            "pulse_qubit2": {
+                **_CZ_PULSE,
+                "ch": 1,
+                "waveform": {"style": "arb", "data": "shape"},
+            },
+        }
+    )
+
+    cfg = ModuleCfgFactory.from_raw(
+        spec, context=CfgValidationContext(modules=resolver, assets=AssetInfo())
+    )
+
+    assert isinstance(cfg, CZGateCfg)
+    assert cfg.pulse_qubit1.waveform == ConstWaveformCfg(length=2.5)
+    arb = cfg.pulse_qubit2.waveform
+    assert isinstance(arb, ArbWaveformCfg)
+    assert arb.data == "shape" and arb.length == 2.5
 
 
 def test_herald_spec_materializes_readout_key_and_inline_prepare():
