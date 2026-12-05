@@ -90,7 +90,9 @@ Library 條目編輯器持有 module 的完整 Spec，包括生成表單沒有�
 
 **依據。** 2026-10-25，使用者說：「但我比较想是我改完就自动 apply，有隐式 apply。然后 revert 的话，感觉三个 panel 都可以有，只是 UI UX 怎么设计我还不确定。」「因为目前是 write through，所以我觉得好算了，就不做 reverse undo 功能了。」原始討論未入庫，裁決記於 Git `ac82fca14`；面板細節見 [session README](../../lib/zcu_tools/gui/session/README.md#結構)，範本 RPC 見 [MCP Measure README](../../lib/zcu_tools/mcp/measure/README.md#library-template-rpc)。
 
-2026-12-05，使用者說明兩個入口：「我的设计想法是，有一个编辑器，下面有着全部的资讯，就这个模块全部的资讯，然后有一个 GUI 表单的显示端，然后这个显示端可以用一些自己内建的客制化的 UI/UX 来让用户去修改这个模块的内容。Agent 呢，则是透过 ML-edit 去修改这个模块的内容。也就是说，这两个东西是面对不同对象提供的交互界面接口。你说 metadata 不是表单栏位，所以 agent 不能改。它事实上是说，因为用户看不到，所以 agent 那边不能改，所以是不合理的。因为他们应该是各自用各自的入口去改背后的资料」。使用者同日判定一般欄位的 `ml_edit` 路徑仍跟著 GUI Form 的 wrapper 結構是瑕疵，另行討論。同日的後續討論改為 agent 改 parameters、library、aliases 一律直接編輯檔案再 reload，並移除 `context.ml_edit`，這個瑕疵因此不再存在。見 [module metadata 討論紀錄](../discussions/2026-12-05-module-metadata.md)。
+2026-12-05，使用者說明兩個入口：「我的设计想法是，有一个编辑器，下面有着全部的资讯，就这个模块全部的资讯，然后有一个 GUI 表单的显示端，然后这个显示端可以用一些自己内建的客制化的 UI/UX 来让用户去修改这个模块的内容。Agent 呢，则是透过 ML-edit 去修改这个模块的内容。也就是说，这两个东西是面对不同对象提供的交互界面接口。你说 metadata 不是表单栏位，所以 agent 不能改。它事实上是说，因为用户看不到，所以 agent 那边不能改，所以是不合理的。因为他们应该是各自用各自的入口去改背后的资料」。使用者同日判定一般欄位的 `ml_edit` 路徑仍跟著 GUI Form 的 wrapper 結構是瑕疵，另行討論。見 [module metadata 討論紀錄](../discussions/2026-12-05-module-metadata.md)。
+
+同日稍後，使用者問：「能不能精簡啊，就像我把library的修改改成讓agent直接去改檔案，或是像pi agent框架那樣只有四個工具，但覆蓋所有用途」，並以「10A 11A  9A 12A」裁定 agent 改 parameters、library、aliases 一律直接編輯檔案再 reload，移除 `context.ml_edit`。兩個入口的分工不變，agent 的入口從 `ml_edit` 換成 `library.yaml`，wrapper 路徑的瑕疵隨之消失。規則見 [ADR-0075〈Agent 編輯規則〉](0075-agent-interface-layers.md#agent-編輯規則)，選項比較見 [Agent 編輯規則討論](../discussions/2026-12-05-agent-edit-contract.md)。
 
 ## 共用 Inspect 與來源
 

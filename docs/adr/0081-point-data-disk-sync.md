@@ -66,7 +66,7 @@ Agent 編輯檔案後呼叫 `context.reload(path, expected_revision)`，path 可
 
 ### MCP 固定工具收斂
 
-Measure 固定工具不提供參數、modules、aliases 的特化讀寫。`status` 固定工具回檔案路徑與已安裝 revision。`entry.info` 與 `context.reload` 經 `rpc_call` 存取，不另設固定工具。Live catalog 提供 `context.ml_list_roles` 選範本，再用唯讀的 `context.ml_render_role` 取得待存的 Library 內容與待補欄位。Recipe 內部仍走 owner API，不受影響。
+Measure 固定工具不提供參數、modules、aliases 的特化讀寫。`status` 固定工具回檔案路徑與已安裝 revision。`entry.info` 與 `context.reload` 經 `rpc_call` 存取，不另設固定工具。Live catalog 提供 `context.ml_list_roles` 選範本，再用唯讀的 `context.ml_render_role` 取得待存的 Library 內容與待補欄位。Recipe 內部仍走 owner API，不受影響。2026-12-05 移除 agent 的 RPC 寫入方法，裁決原話見 [ADR-0075〈Agent 編輯規則〉](0075-agent-interface-layers.md#agent-編輯規則)。
 
 ## 代價與不採用的方案
 

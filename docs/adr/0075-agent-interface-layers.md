@@ -6,7 +6,7 @@ status: accepted
 
 使用者於 2026-10-16 以「都採用建議」確認歸檔。本篇記錄入口分層、recipe 與 workflow 的共用 async host、Ask 及取消契約。不新增工具、不改 method policy，也不授權硬體操作。
 
-**Last updated:** 2026-11-21，guide 與知識庫的分工
+**Last updated:** 2026-12-05，agent 編輯規則
 
 **關聯：** [[0068]] 的 remote 與 measure 固定工具、[[0062]] 的 workflow run、[[0063]] 的保存權威、[[0069]] 的核心與前端；控制權見 [[0070]]。
 
@@ -118,6 +118,22 @@ Measure、workflows、fluxdep 與 dispersive 的 MCP 各有工具。Agent 需要
 **邊界。** Agent 可以讀資料做判斷，但後續實驗應取用共享狀態，不從對話帶入記住的數值。寫回需要明確接受與 provenance。
 
 **依據。** 分層與交接的推導見[分層討論](../discussions/2026-10-12-agent-interface-layers.md)，使用者 2026-10-16 以「都採用建議」確認歸檔。
+
+### Agent 編輯規則
+
+**規則。** Agent 只用一種方式改持久文件（作用中的 `parameters.yaml`、`library.yaml`、`aliases.yaml`）：直接編輯檔案，再呼叫 `context.reload(path, expected_revision)`。RPC 不提供這三份文件的寫入方法。檔案裡引用既有條目時寫 library key 字串，用 inline 時寫 Spec 內容本身，不寫 GUI 表單的選項或包裝層。新建 library 條目時，agent 先用 `context.ml_list_roles` 選範本，再呼叫唯讀的 `context.ml_render_role(role_id)`。回覆包含存檔形狀的內容、條目該放的分組，以及還缺的欄位。Agent 補齊欄位後寫進 `library.yaml`，再 reload。
+
+Agent 傳給 API 的路徑參數一律寫成陣列。字串段是欄位名或 mapping key，字串裡的點不拆開；整數段是清單索引。回覆與錯誤裡的路徑也是陣列，可以直接貼回請求。
+
+**例子。** 把 Q1 的 `pi_amp` 改成長度 5.0 的 const 波形時，agent 在 `library.yaml` 的 `components.Q1.pulses.pi_amp` 下寫 `waveform: {style: const, length: 5.0}`，再 reload；若改用既有波形，就寫 `waveform: Q1.waveforms.base`。讀 metadata 裡名為 `fit.r2` 的 key 時，寫 `context.snapshot(path=["library", …, "metadata", "fit.r2"])`。Recipe override 寫成 `{"path": ["tones", 2, "drive", "waveform"], "select": "Inline: cosine"}`。
+
+**邊界。**
+- 下列路徑維持點字串：值裡的表達式與 alias 連結，例如 `{"expr": "$qubit.freq"}` 與 `$alias.field`；`tab.parameter_read` 的 `paths` 與 `module_refs`，它們和表達式用同一套參數查詢語法；lab-author 的 Python API，即 RecipeTab 的 `set`／`select`／`command`／`read`、`read_parameter` 與 `Template.set`／`Slot.set`。
+- GUI 的 Inspect、New 與寫回 Apply，以及 recipe 內部，仍經 owner API 寫入。
+- GUI 草稿（tab cfg、workflow plan 與 tunables、寫回項目）不是持久文件，不寫成檔案，沿用 [Tab cfg 協定](../../lib/zcu_tools/mcp/measure/README.md#tab-cfg-協定)與 [Workflow tools](../../lib/zcu_tools/mcp/measure/README.md#workflow-tools) 的入口。
+- Reload 的驗證、revision 與 holder 規則見 [[0081]]；操作步驟見 [Point 檔案讀寫](../../lib/zcu_tools/mcp/measure/README.md#point-檔案讀寫)與 [Library template RPC](../../lib/zcu_tools/mcp/measure/README.md#library-template-rpc)。
+
+**依據。** 2026-12-05，使用者在盤點 agent 入口時說：「我认为有一些设计的张力，我们应该把类似的机制都放在一起讲。……我觉得要做一下一致性的讨论，打磨一下。」隨後問：「能不能精簡啊，就像我把library的修改改成讓agent直接去改檔案，或是像pi agent框架那樣只有四個工具，但覆蓋所有用途」。對持久文件只用檔案、移除 RPC 寫入、建立條目改成只產生內容，使用者裁定：「10A 11A  9A 12A」。路徑參數改成陣列，使用者答「6A 7A」，並更正後一題：「對，我打錯，9A才對」。對 `context.ml_render_role` 的回覆形狀答「採用建議。」；回覆是否帶分組欄位，答：「虽然我之后预计会想办法把分组的机制给去掉，因为我觉得很碍事。不过，为了不影响你这个 task，选 A 吧。」`tab.parameter_read` 維持點字串，答「採用建議。」見 [Agent 編輯規則討論](../discussions/2026-12-05-agent-edit-contract.md)。
 
 ### Captured writeback acceptance
 
@@ -308,3 +324,4 @@ Recipe 與 workflow 把步驟寫在程式裡，省下 agent 的推理和工具�
 - [zcu_lab workflows README](../../zcu_lab/workflows/README.md)：具體 workflow 的校準、接受度與保存。
 - [run-measure-gui skill](../../.agents/skills/run-measure-gui/SKILL.md)：agent 量測時的操作規則。
 - [討論紀錄](../discussions/2026-10-12-agent-interface-layers.md)：本篇的推導過程與被否決的選項。
+- [Agent 編輯規則討論](../discussions/2026-12-05-agent-edit-contract.md)：持久文件只用檔案、路徑參數用陣列的選項比較。

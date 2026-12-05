@@ -24,6 +24,7 @@
 - 2026-12-03 [Recipe 交接的等待預算](2026-12-03-recipe-handoff-wait.md) 記錄啟動、回答、互動完成的等待邊界與工具命名。
 - 2026-12-04 [Recipe 審查圖與正式存檔](2026-12-04-recipe-review-figures.md)：保存時機。審查圖隨 MCP 服務保留，正式產物由 recipe 收尾保存。
 - 2026-12-04 [Recipe 固定 Run 的收尾與保存收據](2026-12-04-recipe-run-save-scope.md) 記錄收尾區塊固定的來源、收據歸屬及雙重失敗診斷。
+- 2026-12-05 [Agent 只用檔案改持久文件，路徑參數改用陣列](2026-12-05-agent-edit-contract.md)：刪除或收窄。移除 parameters、library、aliases 的 RPC 寫入，範本改成唯讀 render；snapshot 與 overrides 的路徑改成陣列。決策見 [ADR-0075](../adr/0075-agent-interface-layers.md#agent-編輯規則)。
 
 - 2026-12-03 [Measure 具名視窗的遠端開啟與取圖](2026-12-03-measure-named-dialogs.md)：介面擴充。由同一份 GUI 名單開窗與取圖，Predictor 在 Remote 下可看不可改。見 [ADR-0068](../adr/0068-remote-transport.md#measure-具名視窗) 與 [ADR-0070](../adr/0070-control-identity.md#measure-predictor)。
 

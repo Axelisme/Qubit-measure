@@ -64,6 +64,8 @@ ADR 宣告 package 之間的依賴方向時，同時在 `.importlinter` 建立�
 
 原則：便利性的小功能要等同一個問題多次出現才加，錯誤結果、資料遺失或擋住流程的問題第一次就修，見 [ADR-0075](0075-agent-interface-layers.md#先做簡單設計再按需加法)。
 
+原則：agent 改 parameters、library、aliases 一律直接編輯檔案再呼叫 `context.reload`，傳給 API 的路徑參數寫成陣列，見 [ADR-0075](0075-agent-interface-layers.md#agent-編輯規則)。
+
 原則：guide 寫給懂物理、沒看過實作的讀者，只介紹實驗與它的行為；板子限制與底層報錯的判讀放知識庫的 judge 條目，見 [ADR-0075](0075-agent-interface-layers.md#判讀依據放知識庫)。
 
 - [0068 — 遠端前端、傳輸與 agent 介面](0068-remote-transport.md)：共用傳輸、holder dispatch、RPC／MCP 與事件錯誤投影。局部等待策略見 [Fluxdep Auto Align／search](../../lib/zcu_tools/gui/app/fluxdep/README.md#auto-align-與-search-的等待)與 [Measure MCP `device_setup`](../../lib/zcu_tools/mcp/measure/README.md#device-setup-的等待)。

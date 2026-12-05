@@ -94,3 +94,9 @@ Metadata 不變更 Library 容器或實驗的 `cfg_schema_version`。本討論�
 - **遵循 CZ gate module 的寫回取捨。** 那次決定寫回其他設定時保留 local-Z 修正。這次也讓改其他欄位的寫回保留 metadata，不由寫回流程自行判斷是否該清除。
 
 原始工作檔、討論與 UI 原型未入庫。
+
+## 後記
+
+2026-12-05 稍後的討論改了 agent 的編輯入口。使用者問：「能不能精簡啊，就像我把library的修改改成讓agent直接去改檔案，或是像pi agent框架那樣只有四個工具，但覆蓋所有用途」，並以「10A 11A  9A 12A」裁定 agent 改 parameters、library、aliases 一律直接編輯檔案，再呼叫 `context.reload`。`context.ml_edit` 與 `context.ml_create_from_role` 隨之移除。Agent 改 metadata 時，直接編輯 `library.yaml` 中該條目的 `metadata` mapping。
+
+因此上文三處不再適用：〈編輯入口〉中 `["metadata"]` 與 `["metadata", "<key>"]` 兩種路徑；〈被否決的選項與理由〉中「不為 agent 保留「改檔後 reload」這條唯一途徑」一條；〈留下的問題〉中 `ml_edit` 按 Form wrapper 定址的瑕疵。兩個入口改同一份 Spec，能否編輯不取決於 GUI 是否畫出欄位，這兩點仍然成立。見 [Agent 編輯規則討論](2026-12-05-agent-edit-contract.md) 與 [ADR-0075〈Agent 編輯規則〉](../adr/0075-agent-interface-layers.md#agent-編輯規則)。
