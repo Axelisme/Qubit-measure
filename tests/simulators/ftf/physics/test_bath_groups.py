@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 from zcu_tools.simulate import evolution
 from zcu_tools.simulators.ftf import physics as ftf
+from zcu_tools.simulators.ftf.physics.model import prefix_model_source
 
 _DC = (0, 0, 0)
 
@@ -48,9 +49,7 @@ def test_prefix_recomputes_groups_in_its_own_projection(nominal, resonators) -> 
         "FTF builder did not supply common-bath groups"
     )
     prefix_joint = nominal.energy_prefix(4)
-    prefix = ftf.prefix_model_source(prefix_joint, upper, resonators=resonators).model(
-        _DC
-    )
+    prefix = prefix_model_source(prefix_joint, upper, resonators=resonators).model(_DC)
     direct = prefix_joint.secular_model(_DC, (), resonators=resonators)
     assert direct.coherence_groups and prefix.coherence_groups
     assert {frozenset(group) for group in prefix.coherence_groups} == {
@@ -113,7 +112,7 @@ def test_ftf_full_and_secular_baths_evolve_the_same_density(resonators) -> None:
         ),
     )
     split = replace(model, coherence_groups=())
-    state = np.array([1, 1j, -1j, 1]) / 2
+    state = np.array([1, 1j, -1j, 1], dtype=complex) / 2
     initial = np.outer(state, state.conj())
     timeline = evolution.TimelineBatch(
         np.arange(2),

@@ -271,7 +271,7 @@ def directional_rates(
 @dataclass
 class _FrequencyCandidate:
     first_omega: float
-    upper_omega: float
+    span: float
     edges: list[tuple[int, int]]
 
 
@@ -279,28 +279,28 @@ def _frequency_candidates(
     rates: RealArray, omega: RealArray, bandwidth: RealArray, floor: float
 ) -> list[list[tuple[int, int]]]:
     candidates: list[list[tuple[int, int]]] = []
-    for direction in (np.triu, np.tril):
-        targets, sources = np.nonzero(
-            direction(
-                (rates > 0) & (rates >= floor), k=1 if direction is np.triu else -1
-            )
-        )
+    eligible = (rates > 0) & (rates >= floor)
+    for direction in (np.triu(eligible, k=1), np.tril(eligible, k=-1)):
+        targets, sources = np.nonzero(direction)
         active: list[_FrequencyCandidate] = []
         for index in np.argsort(omega[targets, sources], kind="stable"):
             edge = (int(targets[index]), int(sources[index]))
             frequency = float(omega[edge])
             width = float(bandwidth[edge])
-            active = [group for group in active if frequency < group.upper_omega]
+            active = [
+                group for group in active if frequency - group.first_omega < group.span
+            ]
             for group in active:
-                # The first line maximizes the new line's distance to the group.
-                # The upper bound checks the widths of all previous members.
-                if frequency - group.first_omega < width:
+                # The first line maximizes the incoming line's distance.
+                # span encodes each previous line's bandwidth from that origin.
+                distance = frequency - group.first_omega
+                if distance < width:
                     group.edges.append(edge)
-                    group.upper_omega = min(group.upper_omega, frequency + width)
+                    group.span = min(group.span, distance + width)
                     break
             else:
                 edges = [edge]
-                active.append(_FrequencyCandidate(frequency, frequency + width, edges))
+                active.append(_FrequencyCandidate(frequency, width, edges))
                 candidates.append(edges)
     return candidates
 
@@ -405,7 +405,7 @@ def grouped_rates(
 
     if rejected:
         warnings.warn(
-            f"{rejected} near-frequency bath candidate(s) share a shared source or target; "
+            f"{rejected} near-frequency bath candidate(s) with a shared source or target "
             "left as independent jumps",
             RuntimeWarning,
             stacklevel=2,

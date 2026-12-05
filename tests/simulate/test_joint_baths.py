@@ -96,7 +96,7 @@ def test_grouping_is_pairwise_and_keeps_independent_sources_separate() -> None:
     # Cold down rate is about 0.08/ns. Spacing 0.006 GHz is inside its
     # half-width, but 0.012 GHz is outside (after conversion to rad/ns).
     channel = baths.CapacitiveLoss(0.8, 1000)
-    gamma = np.zeros_like(op.real)
+    gamma = np.zeros(op.shape)
     grouped = baths.grouped_rates(
         energy, (baths.BathSource(op, channel),), gamma, temperature_k=0, k=1
     )
