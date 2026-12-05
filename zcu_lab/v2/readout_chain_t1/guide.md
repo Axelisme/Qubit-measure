@@ -29,6 +29,7 @@ Review candidates before applying them. The candidates are `$qubit.t1` in µs, `
 ## Known limits
 
 - The fit was evaluated with sweeps spanning 0 to 1.5 times the true T1. Performance for a misestimated span and on real hardware has not been verified.
+- Use this method when the thermal g/e populations are not strongly imbalanced. Lower qubit frequencies and higher temperatures favor this condition. When the qubit is very cold, the thermal transition rates approach zero and the fit sits near the boundary where the states no longer exchange population. Numerical noise can then flip the fitted result. The method does not handle this regime, so do not rely on the fit there.
 - Low thermal population gives a large error when few thermal jumps occur. If the model predicts fewer than about 20 up-jumps in 50 s, expect that the fit may report only an upper limit.
 - Two fits can both hit zero up rate without a residual warning. The two-state solution can depend on its starting point. A three-state fit can assign the wrong state labels; the residual warning caught the observed cases but does not certify a fit below the line.
 - Some fits take longer than 5 s on one CPU core.
