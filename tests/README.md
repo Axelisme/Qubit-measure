@@ -77,6 +77,16 @@ Root session fixture 將 `tempfile.tempdir` 指向 `tmp_path_factory` 建立的�
 
 使用者於 2026-12-03 回覆「好，採用」。對照結果與取捨見[pytest 中的 Matplotlib callback 討論](../docs/discussions/2026-12-03-pytest-matplotlib-callbacks.md)。
 
+### 實驗定義的快照比較
+
+實驗定義的 Form、adapter 與預設值不寫進 pytest 的預期值。改動時用 [Entry 快照](../tools/README.md#entry-快照)在 base 與 candidate 各擷取一次並比較。實作者在 task scratch 逐條標記預期或非預期，land review 對 target branch 再比一次。快照與判讀都不入庫，所以改預設值不需要維護任何測試。
+
+例如 CZ gate task 曾讓六個入口重新顯示原本隱藏的兩線載波欄位。只撤回那次修正再比較，compare 列出 12 條 `hidden` 差異，每個入口兩條。
+
+這條規則涵蓋每個已註冊入口的 Form 欄位樹、preview 與 cfg。Run、存檔與分析仍依〈[實驗定義](#實驗定義)〉的 stage probe 驗收。編譯出的程式、包絡與寫回提案目前沒有快照。快照工具本身是框架程式，用合成 adapter 測試，不依賴 `zcu_lab`。
+
+使用者於 2026-12-05 說明需求：「我只是不想要让频繁改动的实验被 Py test 给影响，不然我每次改实验改一些预设值，Py test 都会。报错很讨厌……」對分期提案回覆「好，那先是第一期，然后第二期可以考虑。」比較過的做法與裁決見[實驗定義的快照比較討論](../docs/discussions/2026-12-05-entry-snapshot.md)。
+
 ## UI 驗證
 
 框架 UI 改動依下方元件情境驗收。`zcu_lab/` 實驗定義改動，包含 live plot 與分析圖的畫面改動，依下方離線 probe 驗收，不要求 ComponentDriver 走查。同時修改兩者時，分別完成兩種驗收。
