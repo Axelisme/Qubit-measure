@@ -92,7 +92,7 @@ async def mux_t1(session: RecipeSession, inputs: MuxT1Inputs) -> MuxT1Report:
     tab.check_ready()
 
     await tab.run()
-    try:
+    with tab.save_on_exit():
         fit = await tab.analyze(
             "primary",
             updates={
@@ -112,7 +112,7 @@ async def mux_t1(session: RecipeSession, inputs: MuxT1Inputs) -> MuxT1Report:
         answer = await tab.ask_writeback()
         writeback_applied = False
         if answer.accepted:
-            receipt = tab.accept_writeback(answer.items)
+            receipt = tab.accept_writeback(answer.selections)
             receipt.raise_for_error()
             writeback_applied = bool(receipt.items)
 
@@ -142,8 +142,6 @@ async def mux_t1(session: RecipeSession, inputs: MuxT1Inputs) -> MuxT1Report:
                     )
                 )
         return MuxT1Report(tones=tones, writeback_applied=writeback_applied)
-    finally:
-        tab.save()
 
 
 DEFINITION = mux_t1

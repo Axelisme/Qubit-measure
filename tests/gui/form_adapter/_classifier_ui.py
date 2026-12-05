@@ -73,7 +73,7 @@ def plan_editor(app: QApplication, *, mux: bool):
             "readout": TemplateDef(
                 type(spec),
                 "Synthetic readout",
-                spec.model_dump(mode="python", exclude={"type", "desc", "classifier"}),
+                spec.model_dump(mode="python", exclude={"type", "classifier"}),
             )
         },
         adapter="synthetic",

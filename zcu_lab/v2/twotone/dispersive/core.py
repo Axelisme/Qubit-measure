@@ -196,7 +196,11 @@ class DispersiveExp(Experiment[DispersiveResult, DispersiveCfg]):
         freqs = sweep2array(
             freq_sweep,
             "freq",
-            {"soccfg": soccfg, "gen_ch": cfg.qub_pulse.ch},
+            {
+                "soccfg": soccfg,
+                "gen_ch": cfg.readout.gen_ch,
+                "ro_ch": cfg.readout.ro_ch,
+            },
         )
 
         # 2. Monitor the readout resonance contrast of both preparations.

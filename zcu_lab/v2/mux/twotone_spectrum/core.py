@@ -22,7 +22,7 @@ Each point executes optional common reset, parallel emission of independent driv
 then active fixed-frequency mux readout. Branches start together;
 short branches wait for the longest branch at that point. Pre/post delays stay
 unchanged. There is no end alignment, end padding or sweep-wide maximum padding.
-All participants share reps, rounds, initial_delay and relax_delay.
+All participants share reps, rounds and relax_delay.
 Program modules perform native conversion and averaging.
 
 Results and cancellation
@@ -228,7 +228,7 @@ class MuxFreqCfg(ConfigBase):
     drafts and are not subject to these active generator checks.
     expts is the positive hardware point count shared by all participants.
     Sweeps advance together by point, not as a Cartesian product. reps/rounds are positive averaging counts;
-    initial_delay/relax_delay are finite nonnegative waits in us.
+    relax_delay is a finite, nonnegative wait after each repetition in us.
     """
 
     reset: Annotated[
@@ -273,14 +273,6 @@ class MuxFreqCfg(ConfigBase):
             description="Number of software acquisition rounds.",
         ),
     ] = Field(default=1, gt=0)
-    initial_delay: Annotated[
-        float,
-        FieldMeta(
-            label="Initial delay",
-            unit="µs",
-            description="Delay before the first repetition.",
-        ),
-    ] = Field(default=1.0, ge=0, allow_inf_nan=False)
     relax_delay: Annotated[
         float,
         FieldMeta(
@@ -426,7 +418,6 @@ class MuxFreqExp(Experiment[MuxSweepResult, MuxFreqCfg]):
             builder = TimelineBuilder(
                 context.soccfg,
                 reps=cfg.reps,
-                initial_delay=cfg.initial_delay,
                 relax_delay=cfg.relax_delay,
             )
             builder.add_loop("point", scan.coordinates.shape[1])

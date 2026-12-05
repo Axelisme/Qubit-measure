@@ -8,6 +8,8 @@ from .modules import (
     BathReset,
     BathResetCfg,
     ComputedPulse,
+    CZGate,
+    CZGateCfg,
     Delay,
     DelayAuto,
     HeraldReset,

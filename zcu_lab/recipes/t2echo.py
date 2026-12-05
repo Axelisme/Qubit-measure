@@ -119,7 +119,7 @@ async def t2echo(session: RecipeSession, inputs: T2EchoInputs) -> T2EchoReport:
     tab.check_ready()
 
     await tab.run()
-    try:
+    with tab.save_on_exit():
         analysis = await tab.analyze(
             "primary",
             result=T2EchoSummary,
@@ -139,7 +139,7 @@ async def t2echo(session: RecipeSession, inputs: T2EchoInputs) -> T2EchoReport:
         decision = await tab.ask_writeback()
         writeback_applied = False
         if decision.accepted:
-            receipt = tab.accept_writeback(decision.items)
+            receipt = tab.accept_writeback(decision.selections)
             receipt.raise_for_error()
             writeback_applied = bool(receipt.items)
 
@@ -153,8 +153,6 @@ async def t2echo(session: RecipeSession, inputs: T2EchoInputs) -> T2EchoReport:
             t2echo_err_us=report_number(analysis.result.t2e_err),
             writeback_applied=writeback_applied,
         )
-    finally:
-        tab.save()
 
 
 DEFINITION = t2echo

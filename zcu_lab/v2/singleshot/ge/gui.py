@@ -196,7 +196,8 @@ def _writeback(
             "classifier": CircleClassifier(
                 g_center=result.g_center,
                 e_center=result.e_center,
-            )
+            ),
+            "metadata.fidelity": result.fidelity,
         },
     )
     item.selected, item.note = note is None, note
@@ -221,7 +222,8 @@ def _post_writeback(
                 e_center=req.analyze_result.e_center,
                 radius=result.radius,
                 confusion_matrix=result.matrix.tolist(),
-            )
+            ),
+            "metadata.fidelity": req.analyze_result.fidelity,
         },
     )
     item.selected, item.note = note is None, note

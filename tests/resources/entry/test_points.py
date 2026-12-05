@@ -314,7 +314,7 @@ def test_seed_accepts_omitted_components_without_rewriting_global(
     assert stored["components"] == {}
     module = YAML(typ="safe").load((point_root / "library.yaml").read_text())
     assert module["format"] == "zcu.module-library"
-    assert module["format_version"] == "2.0"
+    assert module["format_version"] == "2.1"
     assert source.read_bytes() == before
 
 

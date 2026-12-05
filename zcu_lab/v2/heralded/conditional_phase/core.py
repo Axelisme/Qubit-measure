@@ -351,7 +351,8 @@ class ConditionalPhaseHeraldedExp(
         ),
         result_type=ConditionalPhaseHeraldedResult,
         cfg_type=ConditionalPhaseHeraldedCfg,
-        cfg_schema_version="4.1",
+        # ADR-0069: Replacing drive with gate requires a new cfg major.
+        cfg_schema_version="6.0",
         tag="two_qubit/conditional_phase_heralded",
         result_builder=restore_result,
     )
@@ -387,7 +388,6 @@ class ConditionalPhaseHeraldedExp(
                 builder = TimelineBuilder(
                     context.soccfg,
                     reps=config.reps,
-                    initial_delay=config.initial_delay,
                     relax_delay=config.relax_delay,
                 )
                 builder.add_loop("spectator_states", 2)  # 0 = I, 1 = Xπ
@@ -401,8 +401,8 @@ class ConditionalPhaseHeraldedExp(
                     "projection", target, phase=target.phase + quadrature
                 )
                 drive = (
-                    Pulse("cz_qubit1", config.drive.qubit1, freq=frequency),
-                    Pulse("cz_qubit2", config.drive.qubit2, freq=frequency),
+                    Pulse("cz_qubit1", config.gate.pulse_qubit1, freq=frequency),
+                    Pulse("cz_qubit2", config.gate.pulse_qubit2, freq=frequency),
                 )
                 readout = MuxReadout("readout", config.readout)
                 if config.reset is not None:

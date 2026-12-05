@@ -18,7 +18,6 @@ class SetupGui:
 
     def __init__(self) -> None:
         self.has_soc = False
-        self.is_mock = False
         self.loaded = False
         self.operation_status = "finished"
         self.wait_reason = "completed"
@@ -48,8 +47,6 @@ class SetupGui:
         response: dict[str, Any]
         if method == "state.has_soc":
             response = {"value": self.has_soc}
-        elif method == "soc.info":
-            response = {"is_mock": self.is_mock, "cfg": {"board": "mock"}}
         elif method == "device.list":
             response = {
                 "devices": [

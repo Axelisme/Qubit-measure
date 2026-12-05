@@ -1,6 +1,6 @@
 # FTF environment composition
 
-**Last updated:** 2026-12-03, TLS and microwave DAC approximations
+**Last updated:** 2026-12-04, environment cleanup
 
 **讀者：** framework-dev、agent。FTF 環境的組裝接縫、數值接線與 acquisition 契約。
 
@@ -8,7 +8,7 @@
 builds the same `SimulationEnvironment` for GUI startup and Notebook callers. It creates fixed-unit V/A `FakeDevice` sources in one
 `DeviceManager`, uses each source name as its explicit FakeDevice address,
 applies initial values at environment construction and binds the caller's required
-`soccfg`. The caller builds that board from independent YAML with `program.build_soccfg`.
+`soccfg`. The caller builds that board from independent YAML with `program.load_soccfg`.
 The builder does not infer channel counts from wiring. `FTFSource` and
 `plan_template` require the same acquisition profile for numeric PFB carrier selection. The returned manager owns cleanup. A
 builder failure closes its resources and preserves both startup and close errors.
@@ -323,10 +323,9 @@ after successful GPU detection stops the GPU item. Both errors appear in the
 failed status. Acquire still uses on-demand compilation or CPU fallback when
 needed. An eligible acquire reports detection and build failures through routing
 diagnostics.
-The worker exits after completion. Call `env.close_backend()` after acquisitions drain to wait
-for preparation and release the Engine. Device cleanup is separate; use
-`closing_environment(env)` to release both. Closing devices alone does not wait
-for independent numeric preparation.
+The worker exits after completion. Call `env.close()` after acquisitions finish to
+wait for preparation and release the Engine. Call `env.devices.close_all_devices()`
+separately if you own the devices. Closing devices alone does not wait for preparation.
 
 Acquire automatically waits after binding admission and before consuming its RNG
 sequence or constructing its request. Call `env.wait_ready()` **before starting a

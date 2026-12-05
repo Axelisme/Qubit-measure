@@ -185,7 +185,7 @@ async def stirap_detuning(
     tab.check_ready()
 
     await tab.run()
-    try:
+    with tab.save_on_exit():
         analysis = await tab.analyze("primary", result=StirapDetuningSummary)
         if analysis.result is None:
             return StirapDetuningReport(analysis_failure=analysis.reason)
@@ -199,8 +199,6 @@ async def stirap_detuning(
                 analysis.result.minimum_singular_value
             ),
         )
-    finally:
-        tab.save()
 
 
 DEFINITION = stirap_detuning

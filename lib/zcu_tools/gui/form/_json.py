@@ -1,11 +1,17 @@
 """JSON boundary conversion, including ordinary Pydantic default values."""
 
+from __future__ import annotations
+
 import math
 from collections.abc import Mapping
+from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, JsonValue
 
 from zcu_tools.core.complex_codec import encode_complex
+
+if TYPE_CHECKING:
+    from .model import FormValue, FormWritePath
 
 
 def copy_json(value: object) -> JsonValue:
@@ -74,6 +80,40 @@ def input_leaves(
             result.update(input_leaves(value, (*path, index)))
         return result
     return {path: data}
+
+
+def preview_tree(values: Mapping[FormWritePath, FormValue]) -> JsonValue:
+    """Reassemble relative preview leaves as detached JSON.
+
+    Empty input returns None. Missing mapping keys stay absent and missing
+    list positions stay null so later elements keep their original indexes.
+    Mixed object/list segments at one node raise RuntimeError. Leaf values
+    use the ordinary JSON encoding for tuples and complex scalars.
+    """
+    if () in values:
+        return default_json(values[()])
+    if not values:
+        return None
+    grouped: dict[str | int, dict[FormWritePath, FormValue]] = {}
+    for path, value in values.items():
+        grouped.setdefault(path[0], {})[path[1:]] = value
+    if all(isinstance(name, int) for name in grouped):
+        positions = {
+            name: children
+            for name, children in grouped.items()
+            if isinstance(name, int)
+        }
+        return [
+            preview_tree(positions.get(index, {}))
+            for index in range(max(positions) + 1)
+        ]
+    if any(not isinstance(name, str) for name in grouped):
+        raise RuntimeError("Conflicting Form preview object/list paths")
+    return {
+        name: preview_tree(children)
+        for name, children in grouped.items()
+        if isinstance(name, str)
+    }
 
 
 def default_json(value: object) -> JsonValue:

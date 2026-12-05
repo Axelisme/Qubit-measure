@@ -442,7 +442,12 @@ def test_save_and_load_design_round_trips_fields_without_writing_on_load(
     cache = tmp_path / "cache" / "gui" / "fast_drag_designer.json"
     cache_before = cache.read_bytes()
     duplicate_before = duplicate.read_bytes()
-    designer.choose_file("載入設計檔…", original, evidence=tmp_path / "05-chooser.png")
+    designer.choose_file(
+        "載入設計檔…",
+        original,
+        chooser_title="載入設計檔",
+        evidence=tmp_path / "05-chooser.png",
+    )
     assert designer.observe(object_name="fast_drag.c4").visible
     assert tuple(map(float, _inputs(designer))) == expected_inputs
     assert _rows(designer) == expected_rows

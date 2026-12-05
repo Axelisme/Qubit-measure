@@ -184,7 +184,7 @@ def observe_elements(
                 {"path": list(key), "value": context_wire_value(value)}
                 for key, value in item.values.items()
             ],
-            "errors": _error_rows(item.errors.messages) if item.errors else [],
+            "errors": form_error_rows(item.errors.messages) if item.errors else [],
         }
         for item in observed.elements
     ]
@@ -194,7 +194,7 @@ def observe_elements(
     return {
         "path": list(observed.path),
         "elements": rows,
-        "errors": _error_rows(observed.errors.messages) if observed.errors else [],
+        "errors": form_error_rows(observed.errors.messages) if observed.errors else [],
     }
 
 
@@ -221,7 +221,7 @@ def entry_invalid_to_remote(exc: LibraryEntryInvalid) -> RemoteError:
         ErrorCode.INVALID_PARAMS,
         str(exc),
         reason="form_errors",
-        data={"errors": _error_rows(exc.errors.messages)},
+        data={"errors": form_error_rows(exc.errors.messages)},
     )
 
 
@@ -237,18 +237,22 @@ def _observation(
             {"path": list(path), "value": context_wire_value(value)}
             for path, value in preview.values.items()
         ],
-        "errors": _error_rows(errors),
+        "errors": form_error_rows(errors),
     }
 
 
-def _error_rows(messages: Mapping[FormPath, str]) -> list[FormError]:
+def form_error_rows(messages: Mapping[FormPath, str]) -> list[FormError]:
+    """Turn path-to-message entries into wire rows in mapping order.
+
+    Copy paths to lists, preserving empty paths and any integer indices.
+    """
     return [
         {"path": list(path), "message": message} for path, message in messages.items()
     ]
 
 
 def form_writes(raw: object) -> Mapping[FormWritePath, JsonValue]:
-    """Decode unique path/value edits; Form owns leaf and value validation.
+    """Decode unique path/value edits; the resource owns path and value semantics.
 
     Reject malformed edit objects, paths, duplicate paths and non-JSON input
     with invalid_params before invoking the resource. Values retain Form tags.
@@ -264,9 +268,7 @@ def form_writes(raw: object) -> Mapping[FormWritePath, JsonValue]:
             raise RemoteError(ErrorCode.INVALID_PARAMS, "path must be a nonempty array")
         segments: list[str | int] = []
         for segment in raw_path:
-            if not isinstance(segment, (str, int)) or (
-                isinstance(segment, str) and not segment
-            ):
+            if not isinstance(segment, (str, int)) or segment == "":
                 raise RemoteError(
                     ErrorCode.INVALID_PARAMS,
                     "path segments must be field names or integer indexes",

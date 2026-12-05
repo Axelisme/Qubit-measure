@@ -60,13 +60,13 @@ Agent 直接讀檔取得磁碟內容。`status` 回已安裝版本的 revision�
 
 Agent 修改 global 前先切回 global，再從作用中的 files 取得路徑與 revision。選 point 時，非作用中的 global 文件組仍由 Inspect 編輯並監看，但不列在 files。
 
-Agent 編輯檔案後呼叫 `context.reload(path, expected_revision)`，path 可為任一已安裝文件的絕對路徑，expected_revision 是編輯前的已安裝版本。Owner 讀檔、驗證、安裝、發布並回新 revision。驗證失敗回檔案路徑與原因，保留舊記憶體及磁碟候選。Revision 不符時重讀狀態與內容再決定，非 holder 則拒絕重載。既有 RPC 寫入可選帶 `expected_revision`。
+Agent 編輯檔案後呼叫 `context.reload(path, expected_revision)`，path 可為任一已安裝文件的絕對路徑，expected_revision 是編輯前的已安裝版本。Owner 讀檔、驗證、安裝、發布並回新 revision。驗證失敗回檔案路徑與原因，保留舊記憶體及磁碟候選。Revision 不符時重讀狀態與內容再決定，非 holder 則拒絕重載。Agent 修改 parameters、library 或 aliases 時，一律改檔再重載。
 
 修復固定 capture 中的壞 aliases 時，agent 仍以該次 observed hash 作為編輯前的 expected_revision，沿原 holder 與 reload 契約提交。外部再次修改造成 revision 不符時照舊拒絕，不新增 wire 欄位。操作步驟見 [MCP Point 檔案讀寫](../../lib/zcu_tools/mcp/measure/README.md#point-檔案讀寫)，capture 行為見 [session owner](../../lib/zcu_tools/gui/session/README.md#contextsession-environment-與-run-snapshot) 與 [alias 檔案 owner](../../lib/zcu_tools/resources/entry/README.md#global-與-point-alias-表)。
 
 ### MCP 固定工具收斂
 
-Measure 固定工具不提供參數、modules、aliases 的特化讀寫。`status` 固定工具回檔案路徑與已安裝 revision。`entry.info` 與 `context.reload` 經 `rpc_call` 存取，不另設固定工具。Live catalog 的既有 method 仍可經 `rpc_call` 使用。Recipe 內部仍走 owner API，不受影響。
+Measure 固定工具不提供參數、modules、aliases 的特化讀寫。`status` 固定工具回檔案路徑與已安裝 revision。`entry.info` 與 `context.reload` 經 `rpc_call` 存取，不另設固定工具。Live catalog 提供 `context.ml_list_roles` 選範本，再用唯讀的 `context.ml_render_role` 取得待存的 Library 內容與待補欄位。Recipe 內部仍走 owner API，不受影響。2026-12-05 移除 agent 的 RPC 寫入方法，裁決原話見 [ADR-0075〈Agent 編輯規則〉](0075-agent-interface-layers.md#agent-編輯規則)。
 
 ## 代價與不採用的方案
 

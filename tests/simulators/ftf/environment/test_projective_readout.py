@@ -32,12 +32,11 @@ from zcu_tools.simulate.evolution import (
 )
 from zcu_tools.simulators.ftf.config.schema import MuxReadoutSource
 from zcu_tools.simulators.ftf.environment import FTFSource, plan_template
-from zcu_tools.simulators.telemetry import RoutingTelemetry
 
 from tests.core._simulation import TIME_BASE, tick_array, ticks
 from tests.program._profiles import profile_soccfg
 from tests.simulators._engine import EngineDouble
-from tests.simulators._sources import ftf_environment as ftf
+from tests.simulators._sources import close_environment, ftf_environment
 from tests.simulators.ftf.environment._templates import (
     expect_statistics,
     herald_template,
@@ -282,11 +281,10 @@ def test_mux_herald_postselection_retains_joint_ground_and_reports_nodes(
     tmp_path, mode
 ):
     numeric = thermal_mux_settings().with_telemetry(enabled=True, directory=tmp_path)
-    env = ftf(
+    env = ftf_environment(
         numeric,
         soccfg=profile_soccfg("ftf"),
         time_scale=0,
-        telemetry=RoutingTelemetry(tmp_path),
     )
     try:
         prog = herald_program(env)
@@ -294,6 +292,10 @@ def test_mux_herald_postselection_retains_joint_ground_and_reports_nodes(
             prog.acquire(env.soc, progress=False)
         else:
             prog.acquire_decimated(env.soc, progress=False)
+        # Deferred raw materialization can append a separate telemetry event.
+        record = json.loads(
+            next(tmp_path.glob("routing-*.jsonl")).read_text().splitlines()[-1]
+        )
         raw = prog.get_raw()
         assert raw is not None
         captured = env.soc.binding.rounds[0]
@@ -320,13 +322,10 @@ def test_mux_herald_postselection_retains_joint_ground_and_reports_nodes(
         assert 0.1 < ground.mean() < 0.5
         assert np.mean(labels[1][ground] == 0) > 0.97
         assert np.mean(labels[1] == labels[0]) > 0.97
-        record = json.loads(
-            next(tmp_path.glob("routing-*.jsonl")).read_text().splitlines()[-1]
-        )
         assert record["extras"]["ftf.projection_continued_states"] == [[4]]
         assert record["extras"]["ftf.projection_identity_weight"] == [[0.0]]
     finally:
-        env.devices.close_all_devices()
+        close_environment(env)
 
 
 class FlipAtSecondRead(EngineDouble):

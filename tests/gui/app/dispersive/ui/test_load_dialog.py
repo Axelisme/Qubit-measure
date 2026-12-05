@@ -146,7 +146,12 @@ def test_native_choices_come_from_predictor_and_are_editable(qapp, tmp_path):
     driver = ComponentDriver(dialog)
     try:
         driver.screenshot(tmp_path / "before.png")
-        driver.choose_file("Browse…", path, evidence=tmp_path / "chooser.png")
+        driver.choose_file(
+            "Browse…",
+            path,
+            chooser_title="Load spectrum",
+            evidence=tmp_path / "chooser.png",
+        )
         driver.screenshot(tmp_path / "preselected.png")
         assert driver.observe(object_name="native_variable").text == "signal"
         assert driver.observe(object_name="native_device_axis").text == "bias"

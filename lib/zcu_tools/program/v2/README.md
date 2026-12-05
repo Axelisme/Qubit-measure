@@ -1,6 +1,6 @@
 # program/v2
 
-**Last updated:** 2026-12-03，移除舊讀出鏈
+**Last updated:** 2026-12-06，原生 QICK 模擬取數；移除舊讀出鏈
 
 **讀者：** lab-author、framework-dev、agent。查找 V2 program 公開 API、型別契約與編譯規則的 owner。
 
@@ -9,6 +9,7 @@
 `TimelineProgramV2` 繼承 `MyProgramV2` 與 `ProgramResourcesMixin`，共用既有 IR compiler 與 acquisition 擴充。
 `TimelineBuilder` 從 package root 匯出，只記錄動作，`build()` 產生並編譯 `TimelineProgramV2`。
 它不接收 SoC、不取數，也不依賴 experiment runtime。
+已有原生 QICK `AveragerProgramV2` 的作者可直接使用 [SimulationAcquireMixin](simulation/README.md)，不用改成 `TimelineProgramV2`。
 
 | 入口 | 用途與限制 |
 | --- | --- |
@@ -302,5 +303,5 @@ Lowering 的 `SR` 加 `AND value_mask` 清除符號擴展，算術或邏輯 shif
 Program 與 sim 從 path 讀 bytes，交 `core.waveform_format` 解碼 samples，不查 global DB 或解讀 formula。
 `ArbWaveform.make_iqdata` 在完整 reference time axis 插值到硬體 timing，不伸縮或裁切。覆寫同 path 會改變之後播放內容。
 
-模擬的 [`build_compiled_request`](simulation/README.md#compiled-request-builder) 讀取 `compiled_stream`，不從 waveform 類別推斷支援範圍。若出現 `mode=periodic cannot be represented`，在該段核對有限事件的限制。編譯器與模擬器的分工見 [ADR-0083〈Compiled snapshot 與 simulation 入口〉](../../../../docs/adr/0083-program-macros-and-timelines.md#compiled-snapshot-與-simulation-入口)。
+模擬的 [`build_compiled_request`](simulation/README.md#compiled-request-builder) 讀取共用的 `CompiledStream`，不從 waveform 類別推斷支援範圍。若出現 `mode=periodic cannot be represented`，在該段核對有限事件的限制。編譯器與模擬器的分工見 [ADR-0083〈Compiled snapshot 與 simulation 入口〉](../../../../docs/adr/0083-program-macros-and-timelines.md#compiled-snapshot-與-simulation-入口)。
 DDS 的 unity envelope 與 DDS × envelope 的振幅比例見 [Output amplitude scale](simulation/README.md#output-amplitude-scale)。[Numeric contract and extension points](simulation/README.md#numeric-contract-and-extension-points) 說明 `MuxReadout` 如何在同一個 generator 產生同時的多個 `EventSlot`。這是 compiled mux tones 的表示，不是普通 `Pulse` 重疊的例外。

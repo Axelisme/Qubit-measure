@@ -52,7 +52,7 @@ class TwotoneFluxLocalToneCfg(MuxDriveToneCfg):
         FieldMeta(
             label="Frequency",
             unit="MHz",
-            description="Enter this tone's qubit drive RF frequency range in MHz.",
+            description="Fill in this tone's confirmed drive RF endpoints (MHz) if blank, using its qubit transition as the center and finding that frequency first if unknown.",
         ),
     ] = None
     flux_dev: Annotated[
@@ -94,8 +94,8 @@ class TwotoneFluxLocalCfg(ConfigBase):
     Selected tones require drive, freq and flux, with distinct DC sources.
     flux_unit is A, V or native without conversion. settle is a nonnegative
     finite wait in seconds after each point's DC writes. reps/rounds are
-    positive averaging counts; initial_delay/relax_delay are finite nonnegative
-    microseconds. Invalid identities, drives, timing or scan bounds raise.
+    positive averaging counts; relax_delay is finite and nonnegative in us.
+    Invalid identities, drives, timing or scan bounds raise.
     """
 
     reset: Annotated[
@@ -157,14 +157,6 @@ class TwotoneFluxLocalCfg(ConfigBase):
             description="Number of software acquisition rounds.",
         ),
     ] = Field(default=1, gt=0)
-    initial_delay: Annotated[
-        float,
-        FieldMeta(
-            label="Initial delay",
-            unit="µs",
-            description="Delay before the first repetition.",
-        ),
-    ] = Field(default=1.0, ge=0, allow_inf_nan=False)
     relax_delay: Annotated[
         float,
         FieldMeta(
@@ -278,7 +270,8 @@ class TwotoneFluxLocalExp(Experiment[MuxFluxResult, TwotoneFluxLocalCfg]):
         mux_flux_spec(
             TwotoneFluxLocalCfg,
             tag="mux/twotone_flux_local",
-            cfg_schema_version="5.0",
+            # ADR-0069: Removing persisted initial_delay requires a new cfg major.
+            cfg_schema_version="6.0",
         )
     )
 
@@ -344,7 +337,6 @@ class TwotoneFluxLocalExp(Experiment[MuxFluxResult, TwotoneFluxLocalCfg]):
         builder = TimelineBuilder(
             context.soccfg,
             reps=cfg.reps,
-            initial_delay=cfg.initial_delay,
             relax_delay=cfg.relax_delay,
         )
         builder.add_loop("point", cfg.expts)

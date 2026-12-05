@@ -10,11 +10,17 @@
 
 - `qubit1` 和 `qubit2` 是位置，須綁不同元件。兩者須出現在同一 `mux` 的有序 qubit 清單；相同位置的 resonator 和 readout tone 須屬於同一 qubit。若 qubit 列表是 Qubit2、Qubit1，兩位置的 tone index 就是 1、0。表單核對完整 tone 數，不會從 ADC 編號或頻率猜順序。Notebook 用同名位置，但不讀取 GUI aliases。
 - **Mux readout** 引用 `$mux.module.readout`，缺 slot 時補全空白表單。保留完整 mux（包括其他 tones）。兩個位置都要有相同讀出設定下的 [mux GE 與 GE Post](../mux/singleshot_ge/guide.md) 圓形分類器及半徑；缺失或使用 linear classifier 會擋住 Run。更改讀出頻率、gain 或積分窗後重校。兩條 tone 必須來自同一 shot；不以各自的平均 IQ 代替聯合計數。
-- 除 joint readout、idle ZZ 及兩個 conditional spectroscopy 入口外，其餘入口須綁 `coupler`，作為雙線 CZ 的 pulse、slot 或 local-Z 校準來源。核對兩線各自的 generator 與 bias 設定，而不只核對表單是否有效。
+- 除 joint readout、idle ZZ 及兩個 conditional spectroscopy 入口外，其餘入口須綁 `coupler`，作為 CZ gate 的來源或寫回目標。核對兩線各自的 generator 與 bias 設定，而不只核對表單是否有效。
 
 ### 重綁舊 point
 
-沒有自動遷移。把 aliases 的 `f1`／`f2` 改為 `qubit1`／`qubit2`，保留原元件與順序；把 coupler 的 library keys 和 slots `cz_f1`／`cz_f2` 改為 `cz_qubit1`／`cz_qubit2`，讓各 slot 指向相應新 key。若已有 `$coupler.ext.cz_phase`，同樣更新兩個元件鍵，將 `correction_f1_deg`／`correction_f2_deg` 改為 `correction_qubit1_deg`／`correction_qubit2_deg`。不交換兩支 pulse 或兩個角度來規避配對檢查；重讀來源後核對脈衝與元件順序。
+沒有自動遷移。備份舊 point 的 aliases、parameters 和 library，再在原 point 做以下修改。下列 `coupler` 是例示的元件名，請代入 `$coupler` 實際綁定的元件。
+
+1. 核對 `qubit1` 和 `qubit2` 綁的是原來的第一、第二顆 qubit。若仍用 `f1`／`f2` aliases，改名為 `qubit1`／`qubit2`，不交換元件。
+2. 在 Library 的 `gates` 分區建立 `coupler.gates.cz`，類型選 `gate/cz`。在 `qubit1`、`qubit2` 填第一、第二顆 qubit 的**實際元件名**。查舊 `$coupler.module.cz_qubit1`、`$coupler.module.cz_qubit2` 指向的 pulse，將完整內容分別複製到 `pulse_qubit1`、`pulse_qubit2`。更早的 slot 名是 `cz_f1`、`cz_f2`。子 pulse 必須 inline，不填 pulse key。波形仍可引用原 waveform key 或 arb 資產。核對兩線頻率、包絡長度和 pre-delay 相同。
+3. 若有 `$coupler.ext.cz_phase`，先核對其中的元件名與同一順序的 alias 相符，再把角度原值搬到 `correction_qubit1_deg`、`correction_qubit2_deg`。舊 `correction_f1_deg`／`correction_f2_deg` 也依原順序搬。不交換角度或 pulse 來規避檢查。沒有已校準角度時留 null，不填 0。
+4. 將 `$coupler.module.cz` 設為新 gate 的 library key，例如 `coupler.gates.cz`。移除兩個舊 slot 及舊相位記錄，確認沒有其他引用後移除舊 CZ pulse keys。
+5. 重讀更新後的 point，再開新 tab 或在 Run 頁按 Defaults。核對 **Gate** 引用了新 key、元件名與 pulse 順序相符。任一 correction 留 null 時，先用 Local Z 校準，再跑 Paired RB 或 CZ optimize。
 
 ## Herald reset 與獨立 heralded 入口
 
@@ -39,10 +45,12 @@
 
 ### Coupler 保存與 local Z 重測
 
-CZ 結果可提案更新 `$coupler.pulses.cz_qubit1`、`cz_qubit2` 及對應的獨立 module slot；local Z 寫入一筆 `$coupler.ext.cz_phase`，含有序元件名和兩個角度。只採用部分 rows 時，要核對兩線 pulse、slot 與 phase 是否仍屬同一組。改 amplitude、frequency、duration、waveform、relative phase、bias 或交換位置後，重測 local Z；不沿用不合配對的舊值。
+Coupler 用 `$coupler.module.cz` 選一個 library gate。Gate 保存兩個有序元件名、兩支 inline pulse 和兩個 local Z correction。要在表單試調 pulse，先對 **Gate** 按 **Convert to inline**；這不改 library。
+
+校準的寫回提案包含兩行：將本次 Run 的完整 gate 存到 `$coupler.gates.cz`，並讓 `$coupler.module.cz` 指向它。核對並一起 Apply 兩行，讓下游實驗讀到更新後的 gate。改 pulse 的提案保留原 correction，供下次校正參考，不代表原值仍有效。改 amplitude、frequency、duration、waveform、relative phase、bias 或交換位置後，重測 local Z。Local Z 的提案只替換本次 Run gate 的兩個 correction。
 
 ## Open、Defaults 與人工 Apply
 
 共用操作見 [`zcu_lab/v2/operator-workflow.md`](../operator-workflow.md)。Analyze 用來源 Run／Load 的 cfg 與計數，不用目前表單替代；沒有來源 capture 不能寫回。Load 不改現有表單。
 
-搬移前同 schema 的 Native 結果用新入口 Load，不必轉檔。見 [registry key 與 Native tag 對照](../heralded/README.md#開新-tab-與載入搬移前的結果)。軸名、tag 或 layout 不相容的舊檔（例如早期 IQ 格式或 RB 的 round 軸）不自動轉換，保留原檔並用寫出版本開啟。結果相容但 cfg major 不合時保留結果和 metadata，不還原 cfg。需 cfg 的分析不能據此給提案。原生結果保存計數，不保存逐 shot IQ，見 [Two-qubit 實驗清單](../README.md#two-qubit-實驗清單)。
+用新入口 Load 搬移前的 Native 檔，入口見 [registry key 與 Native tag 對照](../heralded/README.md#開新-tab-與載入搬移前的結果)。Tag、軸名及 layout 相容時，不必轉檔。若 cfg major 不合，Load 仍保留結果和 metadata，但不還原 cfg。需要原 cfg 的分析請用能讀該 cfg 的舊版。結果格式不相容的檔案，例如早期 IQ 格式或 RB 的 round 軸，請保留原檔並用寫檔時的版本開啟。原生結果保存計數，不保存逐 shot IQ，見 [Two-qubit 實驗清單](../README.md#two-qubit-實驗清單)。

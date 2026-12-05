@@ -2,7 +2,7 @@
 
 **Readers:** operator, agent. Read the pooled return for gg, ge, eg and ee and check the shared decay in each group.
 
-Select `heralded/rb` and use the pulses, ordered local-Z pair and depth/seed settings in [Before run](../../two_qubit/rb/guide.md#before-run), which also covers recipe inputs. Blank **Reset** omits optional preparation; this entry always supplies its own herald and rejects a herald reset module.
+Select `heralded/rb` and use **Gate** from `$coupler.module.cz`. Its component names must match the two bound qubits in order. Either missing correction makes the form Invalid. See [Before run](../../two_qubit/rb/guide.md#before-run) for the remaining pulse, depth and seed settings and recipe inputs. Blank **Reset** omits optional preparation; this entry always supplies its own herald and rejects a herald reset module.
 
 ## Expanded pulse and readout fields
 

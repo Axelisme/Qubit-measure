@@ -148,6 +148,16 @@ forbidden_modules =
     zcu_tools.simulators
     zcu_tools.utils
 
+# ADR-0072: simulator environments compose the device and QICK capabilities without a host.
+[importlinter:contract:simulator-environments-no-host]
+name = Simulator environments do not depend on Experiment or GUI
+type = forbidden
+source_modules =
+    zcu_tools.simulators
+forbidden_modules =
+    zcu_tools.experiment
+    zcu_tools.gui
+
 # Runtime code must not depend on offline data migration tools.
 [importlinter:contract:runtime-no-migrations]
 name = C20: zcu_tools does not depend on offline migrations

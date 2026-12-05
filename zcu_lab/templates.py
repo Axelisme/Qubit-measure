@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from zcu_tools.cfg_model import (
     BathResetSpec,
+    CZGateSpec,
     Expr,
     GaussWaveformCfg,
     MuxReadoutSpec,
@@ -193,6 +194,21 @@ TEMPLATES: dict[str, TemplateDef] = {
             "pi2_cfg": Slot("{qubit}.module.x90"),
         },
         default_name="reset_bath",
+    ),
+    "cz_gate": TemplateDef(
+        CZGateSpec,
+        "CZ gate",
+        {
+            "qubit1": "{qubit1}",
+            "qubit2": "{qubit2}",
+            "pulse_qubit1.ch": Expr("{qubit1}.wiring.ch"),
+            "pulse_qubit1.waveform.style": "cosine",
+            "pulse_qubit2.ch": Expr("{qubit2}.wiring.ch"),
+            "pulse_qubit2.waveform.style": "cosine",
+            "correction_qubit1_deg": None,
+            "correction_qubit2_deg": None,
+        },
+        default_name="cz",
     ),
     "flux_pulse": TemplateDef(
         PulseSpec,

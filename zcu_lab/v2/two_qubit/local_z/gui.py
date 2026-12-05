@@ -1,4 +1,4 @@
-"""Measure adapter for a compound, source-bound local-Z correction pair."""
+"""Measure adapter for fitting and updating a Run's CZ gate corrections."""
 
 from collections.abc import Sequence
 from pathlib import Path
@@ -11,13 +11,14 @@ from zcu_tools.gui.app.measure.adapter import (
     Analysis,
     AnalyzeRequest,
     Guide,
-    ParameterWriteback,
     WritebackItem,
     WritebackRequest,
 )
 from zcu_tools.gui.session.parameters import DocumentSetCapture
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.resources.entry import RoleResolutionError
+
+from zcu_lab.v2.support.measure.cz_gate import cz_gate_writeback_items
 
 from .core import LocalZAnalysis, LocalZCfg, LocalZExp, LocalZOptions, LocalZResult
 from .form import make_form
@@ -50,36 +51,23 @@ def _analyze(req: AnalyzeRequest[LocalZRun, None], *, plots: Plots) -> LocalZAna
 def _get_writeback_items(
     req: WritebackRequest[LocalZRun, LocalZAnalysis],
 ) -> Sequence[WritebackItem]:
-    """Propose one component-named pair only when both target fits are valid.
-
-    Use only the fixed Run/Load capture for names and the coupler target.
-    Raise ValueError without both qubit bindings in the capture. Apply does
-    not alter the CZ pulses or their constructive relative phase.
-    """
-    names = _captured_names(req.ctx.parameters)
-    if names is None:
-        raise ValueError(
-            "Local-Z writeback requires a Run/Load capture with $qubit1 and $qubit2 bindings"
-        )
-    qubit1, qubit2 = names
+    """Propose the Run's gate and slot only when both target fits are valid."""
+    cfg = req.run_result.cfg
     first, second = req.analyze_result.fits
-    if first.correction_deg is None or second.correction_deg is None:
+    if cfg is None or first.correction_deg is None or second.correction_deg is None:
         return []
-    return [
-        ParameterWriteback(
-            # Keys: $coupler.ext.cz_phase.qubit1, $coupler.ext.cz_phase.qubit2,
-            # $coupler.ext.cz_phase.correction_qubit1_deg,
-            # $coupler.ext.cz_phase.correction_qubit2_deg.
-            target_name="$coupler.ext.cz_phase",
-            description="B00 thermal linear-model logical corrections (deg); source Qubit1/Qubit2 identities, correction = −slope",
-            proposed_value={
-                "qubit1": qubit1,
-                "qubit2": qubit2,
-                "correction_qubit1_deg": first.correction_deg,
-                "correction_qubit2_deg": second.correction_deg,
-            },
-        )
-    ]
+    parameters = req.ctx.parameters
+    if parameters is None:
+        raise ValueError("Local-Z writeback requires a Run/Load parameter capture")
+    return cz_gate_writeback_items(
+        cfg.gate,
+        parameters,
+        description="CZ gate with fitted local Z corrections (deg, correction = −slope)",
+        field_updates=(
+            ("correction_qubit1_deg", first.correction_deg),
+            ("correction_qubit2_deg", second.correction_deg),
+        ),
+    )
 
 
 def run(cfg: LocalZCfg, *, context: RunContext) -> RunRecord[LocalZCfg, LocalZResult]:

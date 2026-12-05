@@ -1,6 +1,6 @@
 # `gui.app.measure.remote`
 
-**Last updated:** 2026-12-03，表單診斷來源
+**Last updated:** 2026-12-05，持久檔案編輯、範本 render 與 Slot 錯誤
 
 **讀者：** framework-dev。量測 GUI 的 RPC 方法、控制權與來源投影契約。
 
@@ -37,9 +37,9 @@ Neither method returns a kind discriminator.
 
 ## Context snapshot
 
-`context.snapshot` 回傳固定 capture 的 target、point、library 與完整 aliases。Library 只投影持久 Specs，不回傳 `provenance`，也不 materialize assets。Entry 視窗在 `open_dialogs` 回報 `entry`，不接受舊視窗值。Target 統一為 `{entry_name, point}`，global 的 point 是 null，不再傳 kind。Source binding 的文件種類使用 `global`、`point` 與 `module_cfg`，不接受舊種類值。133／166 涵蓋 global／point 的作用中三筆 files、EMPTY／GLOBAL／POINT readiness、point.use 的必填 nullable label 與無 kind 回覆，以及 writeback preview／receipt 只報 entry_name、point 的目的地。Entry 與 point 共用 `parameters.yaml`／`library.yaml`／`aliases.yaml`；前次檔名統一對應的版本是 132／165。
+`context.snapshot` 回傳固定 capture 的 target、point、library 與完整 aliases。Library 只投影持久 Specs，不回傳 `provenance`，也不 materialize assets。Target 統一為 `{entry_name, point}`，global 的 point 是 null，不再傳 kind。Source binding 的文件種類使用 `global`、`point` 與 `module_cfg`，不接受舊種類值。133／166 涵蓋 global／point 的作用中三筆 files、EMPTY／GLOBAL／POINT readiness、point.use 的必填 nullable label 與無 kind 回覆，以及 writeback preview／receipt 只報 entry_name、point 的目的地。Entry 與 point 共用 `parameters.yaml`／`library.yaml`／`aliases.yaml`；前次檔名統一對應的版本是 132／165。
 
-省略 path 與 summaries 時，owner 驗證完整 schema，wire encoder 再驗證所有輸出值。`path` 使用 dotted keys 與 canonical 非負 list indices，只由 owner 讀驗所選部分，並優先於 summaries。選整個 component 或 subtree 時，該層的完整投影契約仍適用。未選 sibling 的壞 schema、nonfinite 或 library source fault 不再擋住正常 point leaf。Invalid path 保留第一個不可讀 segment，不先驗其他 sibling。
+省略 path 與 summaries 時，owner 驗證完整 schema，wire encoder 再驗證所有輸出值。`path` 是從 `target`、`point`、`library` 或 `aliases` 開頭的陣列。字串段是原樣使用的 key，非負整數段是清單索引。Owner 只讀驗所選部分，path 優先於 summaries。回覆帶回同一個陣列。選整個 component 或 subtree 時，該層的完整投影契約仍適用。未選 sibling 的壞 schema、nonfinite 或 library source fault 不再擋住正常 point leaf。Invalid path 保留第一個不可讀 segment，不先驗其他 sibling。
 
 `summaries=true` 保留 scalar 與 mapping，將 array/list leaf 改為形狀或項數。Owner 驗證輸出的欄位與產生形狀所需的結構，不預驗未輸出的 list elements 或未知欄位。輸出的壞 scalar、必要欄位缺漏與 used-source 故障仍失敗。真正送上 wire 的 nonfinite 或 unsupported value 一律拒絕，不換成 null 或空資料。Handler 只做表示與 wire 轉換，不重做 resource schema 驗證。
 
@@ -122,9 +122,10 @@ creates files or locks, writes results, or changes entry/point selection.
 未開 entry 仍可預覽合法 tab，current 值為 null。Apply 仍以 no_context 拒絕。
 Arb 資產提案的 kind 是 `arb_asset`。Preview 回樣本數、微秒長度、峰值與現有資產的比較結果，不回樣本陣列。
 提交收據回資產 owner 確認的 `status`、`sample_count` 與 `duration_us`，不是 preview 摘要。
-`tab.writeback_accept(tab_id, stages)` 接受有序的 `{subtab_id, ids}` 清單，不帶 `expected_revision`。
-Owner 在同一次 dispatch 核對 Primary／Post 全部選定 IDs，unknown／duplicate 在第一筆寫入前拒絕。
-通過後按 Primary、Post、各 pane 的候選順序寫入 owner 當下 draft 的值與目的地，不還原捕捉時的 proposal。
+`tab.writeback_accept(tab_id, stages)` 接受有序的 `{subtab_id, ids, edits?}` 清單。
+`edits` 使用 `tab.writeback_write` 的單項格式，每筆必須對應同 pane 的已選 ID。
+Owner 在同一次 dispatch 核對全部 IDs、套用草稿編輯，並驗證所有選定的最終草稿，再依 Primary、Post 和各 pane 的候選順序寫入。
+草稿驗證失敗保留已完成的草稿變更，目的地寫入尚未開始。
 接受回覆 `{status, written, error}`，written 以 pane 與穩定 item ID 記錄已確認成功前綴。
 先呼叫 `tab.writeback_begin(tab_id)` 取得 owner 配置的一次性 `submission_id`，再帶到
 `tab.writeback_write` 或 `tab.writeback_accept`。Begin 不代表已寫入，同 ID 重複提交會拒絕。
@@ -287,6 +288,21 @@ Unreadable files return `precondition_failed/predictor_file_unavailable`; no ent
 returns `precondition_failed/no_entry`. Source conflicts and numeric
 parameter errors retain their existing predictor reasons in `method_entries`.
 
+## Named dialogs
+
+`view.open_dialog(name)` opens or focuses a named non-modal window and returns
+`{name}` only after the window is visible. The same name reuses the current window
+and restores it if minimized.
+`view.dialog_screenshot(name)` returns `{name, png_b64, bytes}` for an already-visible
+window. It does not open a window, restore a minimized window, move focus, or write a file.
+
+Both commands require the holder. `rpc.catalog` derives their `name` enum from
+[`DialogName`](dialogs.py), also used for the GUI registry and `view.snapshot.open_dialogs`.
+The snapshot includes shown, minimized windows even though they cannot be captured.
+An unknown name returns `invalid_params`. A process with no Qt view, an open
+that does not display its window, or a capture of a closed, hidden or minimized
+window returns `precondition_failed`. No automatic retry. See ADR-0068 and ADR-0070.
+
 ## Shutdown receipt
 
 `app.shutdown` checks idle, unsaved-data policy and view availability before
@@ -300,13 +316,33 @@ unchanged. Qt's deferred close turn avoids reentrancy, not socket delivery races
 
 ## Wire contract
 
-Wire version 142 adds optional `presentation.summary_lines` for Primary analysis
-and advances `GUI_VERSION` to 175. MCP imports `WIRE_VERSION` from
+Wire version 145 includes [named dialog commands](#named-dialogs), named reads
+from committed analysis operations, and edits to captured writeback selections.
+It advances `GUI_VERSION` to 178. Wire version 146 removes `is_mock` from
+[SoC replies](#soc-replies) and advances `GUI_VERSION` to 179.
+Wire version 147 adds read-only [template rendering](#library-creation) and
+removes the four agent RPCs that wrote persistent documents. Edit those
+documents as files, then call `context.reload`; its revision contract stays
+the same. [Snapshot](#context-snapshot) requests and replies use array paths.
+Recipe overrides use array paths in inputs and failure reports.
+Both use literal strings for keys and integers for list indices.
+This advances `GUI_VERSION` to 180.
+MCP imports `WIRE_VERSION` from
 [`wire_version.py`](wire_version.py) and rejects a GUI with a different wire version.
 
 - One connection has at most one in-flight RPC.
 - Request and response roots are JSON objects.
 - `value.read` reports unregistered keys as `invalid_params` with `reason="unregistered_source"` and `data.path`; other source failures keep their existing error categories.
+
+### SoC replies
+
+- `soc.connect(kind="remote", ip, port)` returns `{soc: {description}}` once the
+  board is installed. A failed connection keeps any previously installed board.
+- `soc.info(include_cfg=false)` returns `description`, `address` and `port`.
+  The description lists the board's generator and readout channels. `address`
+  and `port` are null when a caller installed the board directly. Pass
+  `include_cfg=true` to also receive the full QICK `cfg`. With no SoC installed,
+  the method returns `precondition_failed`.
 
 ## Fixed element paths
 
@@ -314,9 +350,16 @@ and advances `GUI_VERSION` to 175. MCP imports `WIRE_VERSION` from
 
 ## Library creation
 
-`context.ml_create_from_role(role_id, name, edits=...)` 使用 `component.partition.name` 名稱。Module partition 接受 pulses、readout、reset；waveform 使用 waveforms。它先將 Form path/value edits 套入 template input，再驗證及寫入。Blank pulse／readout 不填通道、gain 或時長，使用 edits 補齊必填欄位。Pulse waveform 時長的 Form 路徑是 `["waveform", "module", "length"]`，不是 YAML 的 waveform.length。Mux tone 使用 `["tones", index, "ro_ch"]`。Describe 列出主要必填欄位與路徑。路徑、值或整體 Form 無效時回 invalid_params，data.errors 列出 path/message，library 不變。明填值的 generator／ADC capability 相容性由 Run admission 檢查。
+`context.ml_list_roles` 列出範本。唯讀的 `context.ml_render_role(role_id)` 以作用中
+global 或 point 的固定 capture 建立內容，回 `{kind, partition, default_name, content, errors}`。
+完整內容使用 library 寫檔形狀，保留根與 inline 子項的 `type` 或 `style`，Slot 保留 key。
+不完整時回已有的值，errors 用存檔欄位的陣列路徑，不含 Form wrapper。例如 pulse 時長
+是 `["waveform", "length"]`，mux tone 的 ADC 是 `["tones", index, "ro_ch"]`。
 
-帶佔位符的 role 使用固定 capture 的同名 resolved aliases。例如 qub_probe 要先在 Aliases 綁定 qubit。Name 的 component 不決定 alias；缺必要 alias 時回 invalid_params 並指名要綁定的名稱。`context.set_parameter(path="MG12.module.readout", value="MG12.readout.mux_ro")` 可建立缺失的 module slot，也可用 MG12.module 整份 mapping 寫入。回覆的 before 是原始 slot 值，不 materialize module。
+角色的佔位符取自同名 resolved aliases，不由條目名稱決定。缺少必要 alias、role 不存在，
+或 Slot 指向不相容的 module family 時回 `invalid_params`。
+Render 不需要 holder，不寫檔或建立資產目錄，也不改焦點或既有 capture。
+呼叫端補齊所有錯誤欄位後才[寫檔並 reload](../../../../mcp/measure/README.md#library-template-rpc)。
 
 ## Form commands
 
@@ -401,24 +444,18 @@ UI disabled rows, clone-source exclusion, tooltips and remote error presentation
 remain unchanged. Availability is not an extra precondition for use_point, Load,
 Save or other reads. Directory discovery errors still fail the request.
 
-## Installed-file reload and guarded writes
+## Installed-file reload
 
 For active file discovery, holder checks, `context.reload`, installed revisions
 and reload failures, follow [Point file read/write](../../../../mcp/measure/README.md#point-檔案讀寫).
 Invalid paths or contents return `invalid_params` with the path and reason.
 A stale installed base returns `precondition_failed` with `reason=revision_mismatch`.
 A non-holder receives the existing `not_holder` rejection before domain effects.
-The guarded owner-write contracts below are separate from the reload procedure.
 
-`context.set_parameter`, `context.aliases_set`, `context.ml_edit` and
-`context.ml_create_from_role` accept optional `expected_revision`.
-If supplied, the session owner compares it with that document's current disk hash
-before writing. Explicit null checks for
-a missing library or aliases file; parameters reject null. A library writer
-creates the absent file on its first nonempty edit. If the file already exists,
-null returns `revision_mismatch` without overwriting it. Omission keeps the
-original unguarded writer contract. These checks are optimistic, without a
-cross-process lock or a multi-file transaction.
+For `context.reload`, the caller must supply `expected_revision` with the
+installed base revision, not the hash of the edited file. Use null if the
+installed library or aliases file was absent. Reload reads the candidate and
+does not write it back.
 
 Recipe and startup code still use the context owner facets. Startup opens an
 entry before `ctx.context.apply_alias_rows(rows)`. That command validates and
@@ -496,6 +533,20 @@ They do not return a Save handle or require
 `operation.await` followed by `tab.snapshot`. Optional Run/Analyze source IDs
 still bind the result being saved; they are not Save IDs.
 
+Use `{section:"analysis", name:"results"}` for Primary or
+`{section:"post_analysis", name:"results"}` for Post. In that artifact,
+`members["figure:<name>"]` lists the native Database PNG first, then its
+point or global copy. The order includes failed attempts. Read the status and
+path of the first output to retrieve the native PNG for the selected source.
+Figure names come from the bound analysis reply's `presentation.figure_names`.
+`tab.get_figure` with `name`, `operation_id`, and the corresponding
+`subtab_id` renders that named figure from the committed analysis on the GUI owner thread.
+The reply contains `png_b64` and the decoded size in `bytes`. The read leaves
+the view selection and formal Save untouched. A missing name returns
+`precondition_failed`. A replaced result returns `precondition_failed` with
+reason `result_superseded`. Passing `out_path` with `name` returns
+`invalid_params`. Unnamed view reads still accept `out_path`.
+
 ## Contract references
 
 - [Shared GUI](../../../README.md)：frame/queue limits and response-delivery failures。
@@ -504,6 +555,7 @@ still bind the result being saved; they are not Save IDs.
 - [`wire_version.py`](wire_version.py)：wire handshake and version bump rules。
 - [ADR-0070](../../../../../../docs/adr/0070-control-identity.md)：control identity and GUI gates。
 - [ADR-0068](../../../../../../docs/adr/0068-remote-transport.md)：transport、expected errors、events 與 GUI／MCP 分工。
+- [ADR-0075](../../../../../../docs/adr/0075-agent-interface-layers.md#recipe-寫回審查圖) covers named review images and recipe persistence.
 - [ADR-0065](../../../../../../docs/adr/0065-cfg-editing.md)／[ADR-0008](../../../../../../docs/adr/0008-cfg-editor-session.md)：Form 與 writeback。
 - [ADR-0066](../../../../../../docs/adr/0066-operation-lifecycle.md)／[ADR-0063](../../../../../../docs/adr/0063-persistence-ownership.md)：operation、shutdown、provenance 與 persistence。
 - [Measure framework](../README.md)／[MCP bridge](../../../../mcp/measure/README.md)：application owners 與 agent-facing policy。

@@ -37,7 +37,12 @@ def test_native_uncalibrated_context_preserves_source_unit(
 ):
     driver, path = uncalibrated_native_dialog
     driver.screenshot(tmp_path / "initial.png")
-    driver.choose_file("Browse…", path, evidence=tmp_path / "chooser.png")
+    driver.choose_file(
+        "Browse…",
+        path,
+        chooser_title="Load spectrum",
+        evidence=tmp_path / "chooser.png",
+    )
     driver.screenshot(tmp_path / "uncalibrated.png")
     assert driver.observe(object_name="native_device").text == "unnamed_device"
     assert driver.observe("OK").enabled
@@ -54,11 +59,21 @@ def test_native_read_failure_disables_submission_and_recovers(
     broken = tmp_path / "broken.h5"
     broken.write_bytes(b"not an HDF5 file")
     driver.screenshot(tmp_path / "initial.png")
-    driver.choose_file("Browse…", valid, evidence=tmp_path / "valid-chooser.png")
+    driver.choose_file(
+        "Browse…",
+        valid,
+        chooser_title="Load spectrum",
+        evidence=tmp_path / "valid-chooser.png",
+    )
     driver.screenshot(tmp_path / "valid.png")
     assert driver.observe("OK").enabled
 
-    driver.choose_file("Browse…", broken, evidence=tmp_path / "broken-chooser.png")
+    driver.choose_file(
+        "Browse…",
+        broken,
+        chooser_title="Load spectrum",
+        evidence=tmp_path / "broken-chooser.png",
+    )
     driver.screenshot(tmp_path / "broken.png")
     error = driver.observe(object_name="native_input_error")
     assert error.visible
@@ -70,7 +85,12 @@ def test_native_read_failure_disables_submission_and_recovers(
         assert control.text == ""
     assert not driver.observe(object_name="native_device").enabled
 
-    driver.choose_file("Browse…", valid, evidence=tmp_path / "recovery-chooser.png")
+    driver.choose_file(
+        "Browse…",
+        valid,
+        chooser_title="Load spectrum",
+        evidence=tmp_path / "recovery-chooser.png",
+    )
     driver.screenshot(tmp_path / "recovered.png")
     assert driver.observe("OK").enabled
     assert driver.observe(object_name="native_input_error").text == ""
@@ -97,7 +117,12 @@ def test_native_unique_preselection_and_ambiguous_manual_selection(qapp, tmp_pat
     try:
         driver.click("Axis: X=Flux, Y=Frequency")
         driver.screenshot(tmp_path / "before-native.png")
-        driver.choose_file("Browse…", unique, evidence=tmp_path / "unique-chooser.png")
+        driver.choose_file(
+            "Browse…",
+            unique,
+            chooser_title="Load spectrum",
+            evidence=tmp_path / "unique-chooser.png",
+        )
         driver.screenshot(tmp_path / "unique.png")
         assert (
             driver.observe(object_name="load.axes").text == "Axis: X=Flux, Y=Frequency"
@@ -111,7 +136,10 @@ def test_native_unique_preselection_and_ambiguous_manual_selection(qapp, tmp_pat
         assert driver.observe("OK").enabled
 
         driver.choose_file(
-            "Browse…", ambiguous, evidence=tmp_path / "ambiguous-chooser.png"
+            "Browse…",
+            ambiguous,
+            chooser_title="Load spectrum",
+            evidence=tmp_path / "ambiguous-chooser.png",
         )
         driver.screenshot(tmp_path / "ambiguous.png")
         assert driver.observe(object_name="native_variable").text == "(choose variable)"
@@ -157,7 +185,12 @@ def test_native_axis_ambiguity_requires_explicit_choice_and_shows_context_error(
     qapp.processEvents()
     driver = ComponentDriver(dialog)
     try:
-        driver.choose_file("Browse…", path, evidence=tmp_path / "chooser.png")
+        driver.choose_file(
+            "Browse…",
+            path,
+            chooser_title="Load spectrum",
+            evidence=tmp_path / "chooser.png",
+        )
         driver.screenshot(tmp_path / "axis-required.png")
         assert driver.observe(object_name="native_device_axis").text == "(choose axis)"
         assert not driver.observe("OK").enabled
@@ -189,7 +222,12 @@ def test_native_device_choice_uses_injected_default_and_units(qapp, tmp_path):
     qapp.processEvents()
     driver = ComponentDriver(dialog)
     try:
-        driver.choose_file("Browse…", path, evidence=tmp_path / "chooser.png")
+        driver.choose_file(
+            "Browse…",
+            path,
+            chooser_title="Load spectrum",
+            evidence=tmp_path / "chooser.png",
+        )
         driver.screenshot(tmp_path / "default-bias.png")
         assert driver.observe(object_name="native_device").text == "bias"
         assert driver.observe("OK").enabled

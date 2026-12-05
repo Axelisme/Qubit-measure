@@ -206,11 +206,16 @@ class Scene(_ManifestItem):
         return self
 
 
-class Manifest(_ManifestItem):
-    """Shared Working Point and workloads. Unpinned notes are for review only."""
+class FixturePoint(BaseModel):
+    """Read the fixture entry and point names without validating workload fields."""
 
     entry: _Label
     point: _Label
+
+
+class Manifest(FixturePoint, _ManifestItem):
+    """Shared Working Point and workloads. Unpinned notes are for review only."""
+
     unpinned: object = None
     scenes: Annotated[list[Scene], Field(min_length=1)]
 

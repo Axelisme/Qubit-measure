@@ -22,7 +22,6 @@ from zcu_tools.datafile import JsonObject
 from zcu_tools.device import DeviceMapping
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.metadata import SoftwareProvenance
-from zcu_tools.program.v2.simulation import SimulationSoc
 from zcu_tools.resources.entry import new_run_id as generate_run_id
 
 
@@ -109,7 +108,7 @@ def capture_software_provenance(
 
     context may be absent or have an opaque soccfg without dump_cfg, producing
     soc_fingerprint=None. Otherwise hash the UTF-8 dump_cfg() JSON string with
-    SHA256. Never call soc or devices or request live instrument information.
+    SHA256. Do not inspect the SoC instance or query live instruments.
     Return a detached version mapping. Invalid inputs and failures of available
     version/Git/host/config capture propagate, rather than becoming None.
     Read-only Git commands disable optional index locks and have a ten-second
@@ -136,11 +135,6 @@ def capture_software_provenance(
         qick_version=qick_version,
         soc_fingerprint=_soc_fingerprint(context),
         hostname=socket.gethostname(),
-        simulation_id=(
-            context.soc.binding.provenance.identifier
-            if context is not None and isinstance(context.soc, SimulationSoc)
-            else None
-        ),
     )
 
 

@@ -12,6 +12,8 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Final
 
+import _support
+
 _RECORD: Final = re.compile(r"ADR-(\d{4})|adr/(?:retired/)?(\d{4})-")
 _RECORD_PATH: Final = re.compile(r"^docs/adr/(?:retired/)?(\d{4})-[^/]+\.md$")
 _LINK: Final = re.compile(r"\]\(([^)\s]+)\)")
@@ -322,15 +324,29 @@ def _read_changed(root: Path, paths: Sequence[str]) -> dict[str, str]:
     return sources
 
 
+def _comparison_base(
+    parser: argparse.ArgumentParser, root: Path, ref: str | None
+) -> str:
+    if ref is None:
+        parser.error("give a base ref, or --check")
+    try:
+        return _support.merge_base(root, ref)
+    except _support.MergeBaseError as error:
+        parser.error(str(error))
+
+
 def main(argv: list[str] | None = None) -> int:
     """Print the documents and lines a change touches, or check all references.
 
-    `doc_relations.py <base>` compares commit <base> with the working tree
-    under --root (default: this checkout). It prints one `related:` line per
+    `doc_relations.py <base>` compares the ref's merge-base with HEAD against
+    the working tree under --root (default: this checkout). This excludes later
+    work on a moving base branch but includes uncommitted and untracked changes.
+    It prints one `related:` line per
     document from related_documents, then one `hit:` line per line found by
     find_hits for the terms of search_terms plus each --term, as
     `hit: <path>:<line>: <term> (<source>): <text>`. A term with more than
-    --max-hits hits prints one `too many:` line instead. Returns 0.
+    --max-hits hits prints one `too many:` line instead. Returns 0 after a
+    comparison, or exits with code 2 if the base cannot be resolved.
 
     `doc_relations.py --check` runs check_references over every tracked
     Markdown document, prints `<path>:<line>: <reason>` per violation and
@@ -339,11 +355,13 @@ def main(argv: list[str] | None = None) -> int:
     Changed files that are not valid UTF-8 contribute no ADR citations,
     except Markdown and Python files, whose decoding errors propagate.
     All changed paths still contribute to the README chain.
-    argv=None reads sys.argv. Git and I/O errors propagate.
+    argv=None reads sys.argv. Other Git and I/O errors propagate.
     """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "base", nargs="?", help="commit to compare with the working tree"
+        "base",
+        nargs="?",
+        help="compare with this ref's merge-base with HEAD, not a moving branch's tip",
     )
     parser.add_argument(
         "--check",
@@ -370,23 +388,29 @@ def main(argv: list[str] | None = None) -> int:
     )
     options = parser.parse_args(argv)
     root: Path = options.root
+    base = None if options.check else _comparison_base(parser, root, options.base)
     tracked = _tracked(root)
     documents = _read(root, [path for path in tracked if path.endswith(".md")])
-    if options.check:
+    if base is None:
         violations = check_references(documents, frozenset(tracked))
         for item in violations:
             print(f"{item.path}:{item.line}: {item.reason}")
         return 1 if violations else 0
-    if options.base is None:
-        parser.error("give a base commit, or --check")
 
     changed: list[str] = []
     before: dict[str, str] = {}
-    for line in _git(root, "diff", "--name-status", "-M", options.base).splitlines():
+    for line in _git(root, "diff", "--name-status", "-M", base).splitlines():
         status, old, *renamed = line.split("\t")
         changed.extend([old, *renamed])
         if old.endswith(".py") and not status.startswith("A"):
-            before[old] = _git(root, "show", f"{options.base}:{old}")
+            before[old] = _git(root, "show", f"{base}:{old}")
+    changed.extend(
+        path
+        for path in _git(
+            root, "ls-files", "--others", "--exclude-standard", "-z"
+        ).split("\0")
+        if path
+    )
     after = _read(root, [path for path in changed if path.endswith(".py")])
     for item in related_documents(
         changed, {**documents, **_read_changed(root, changed)}

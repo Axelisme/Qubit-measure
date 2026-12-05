@@ -11,13 +11,12 @@ from zcu_tools.gui.app.measure.adapter import (
     Analysis,
     AnalyzeRequest,
     Guide,
-    ParameterWriteback,
     WritebackItem,
     WritebackRequest,
 )
 from zcu_tools.plotting.plots import Plots
 
-from ...support.measure.writeback_helpers import module_writeback
+from ...support.measure.cz_gate import cz_gate_writeback_items
 from .config import ConditionalPhaseHeraldedCfg
 from .core import (
     ConditionalPhaseHeraldedAnalysis,
@@ -43,12 +42,11 @@ def _get_writeback_items(
         ConditionalPhaseHeraldedRun, ConditionalPhaseHeraldedAnalysis
     ],
 ) -> Sequence[WritebackItem]:
-    """Propose two ordinary source pulses with only common frequency replaced.
+    """Propose the source gate and slot with both carriers set to the fitted root.
 
-    A unique joint per-gate crossing, saved cfg and fixed Run/Load capture are required.
-    Preserve signed gain ratio, phases, waveform and timing. Module roots and
-    independent slot rows target the captured coupler. FIT has no write effects;
-    preview and selected Apply belong to the operator, not a paired transaction.
+    The joint per-gate crossing is in MHz. Keep the other gate fields,
+    including local Z corrections. Missing Run/Load capture raises ValueError;
+    missing cfg or an unavailable crossing returns no rows.
     """
     cfg, parameters = req.run_result.cfg, req.ctx.parameters
     frequency = req.analyze_result.frequency_mhz
@@ -56,28 +54,15 @@ def _get_writeback_items(
         raise ValueError("Conditional phase writeback requires captured parameters")
     if cfg is None or frequency is None:
         return []
-    coupler = parameters.resolve_path("$coupler")
-    items: list[WritebackItem] = []
-    for role, pulse in (("qubit1", cfg.drive.qubit1), ("qubit2", cfg.drive.qubit2)):
-        # Pulse library keys: $coupler.pulses.cz_qubit1 and $coupler.pulses.cz_qubit2.
-        root = f"{coupler}.pulses.cz_{role}"
-        items.append(
-            module_writeback(
-                pulse,
-                target=root,
-                description=f"CZ {role.capitalize()} source pulse with joint fitted common frequency (MHz)",
-                field_updates=(("freq", frequency),),
-            )
-        )
-        items.append(
-            ParameterWriteback(
-                # CZ slots: $coupler.module.cz_qubit1 and $coupler.module.cz_qubit2.
-                target_name=f"{coupler}.module.cz_{role}",
-                description=f"Select captured coupler CZ {role.capitalize()} pulse",
-                proposed_value=parameters.library_key(root),
-            )
-        )
-    return items
+    return cz_gate_writeback_items(
+        cfg.gate,
+        parameters,
+        description="CZ gate with joint fitted common carrier",
+        field_updates=(
+            ("pulse_qubit1.freq", frequency),
+            ("pulse_qubit2.freq", frequency),
+        ),
+    )
 
 
 def run(

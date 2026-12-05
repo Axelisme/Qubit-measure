@@ -2,8 +2,8 @@
 
 The checks stay independent in what they judge; this holds only the mechanics
 they would otherwise each reimplement -- walking the tree, reading an attribute
-chain, resolving a call through the module's imports, and loading a sibling
-check.
+chain, resolving a call through the module's imports, loading a sibling
+check, and finding a Git comparison base.
 
 Import resolution in particular is worth sharing rather than copying. Two checks
 need to know that `from time import sleep` and `import typing as t` both bind a
@@ -19,10 +19,33 @@ from __future__ import annotations
 
 import ast
 import importlib
+import subprocess
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 from types import ModuleType
 from typing import Final
+
+
+class MergeBaseError(RuntimeError):
+    """Git cannot find a comparison base for HEAD and the requested ref."""
+
+
+def merge_base(root: Path, ref: str) -> str:
+    """Find the common ancestor with HEAD without including a moving ref's later work."""
+    completed = subprocess.run(
+        ("git", "merge-base", "--", "HEAD", ref),
+        cwd=root,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    if completed.returncode == 1:
+        raise MergeBaseError(f"{ref} has no common ancestor with HEAD")
+    if completed.returncode != 0:
+        reason = completed.stderr.strip() or f"exit status {completed.returncode}"
+        raise MergeBaseError(f"git merge-base HEAD {ref} failed: {reason}")
+    return completed.stdout.strip()
+
 
 # Include agent composition roots alongside user entrypoints and framework code.
 CHECKED_ROOTS: Final = (

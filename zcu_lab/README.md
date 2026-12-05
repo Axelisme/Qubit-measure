@@ -1,6 +1,6 @@
 # zcu_lab
 
-**Last updated:** 2026-11-26，Registry key 路徑提示
+**Last updated:** 2026-12-05，CZ gate 範本
 
 **讀者：** lab-author、agent。查找實驗室定義的套件邊界、註冊入口與操作文件。
 
@@ -44,6 +44,8 @@ Templates 發布後不修改其內容；frozen dataclass 不會遞迴凍結範�
 `pulse_cfg.post_delay` 是回程後等待 flux 尾巴穩定的時間（us），沿用 `PulseSpec`
 的 0.0 預設值，0 代表不等待。實機應依 flux 尾巴量測（例如
 `fastflux/distortion`）設成足夠長，不能把預設 0 當成已穩定。
+
+`cz_gate` 範本建立 `gate/cz`，例如存成 `coupler.gates.cz`。先 bind `qubit1` 與 `qubit2` aliases，範本以兩個名字保存 qubit 順序，並從各自的 `wiring.ch` 設定 cosine pulse 的 generator。每支 pulse 的 `freq`、`gain`、`nqz` 與 `waveform.length` 留空，建立時須填入。兩線填相同的 freq 和 length。Correction 為 null，表示還沒校準 local Z。
 
 各入口的最小 Protocol 與依賴理由見 [ADR-0072](../docs/adr/0072-module-boundaries.md#lab-定義與組合根)。
 
@@ -103,6 +105,7 @@ Predictor 使用 entry 的 `predictors/*.json` 或手動參數，不從實驗室
 ## 實驗定義的離線驗收
 
 實驗定義改動，包含 live plot 與分析圖的畫面改動，依 [實驗定義驗收規則](../tests/README.md#實驗定義) 執行離線 probe。
+若改動也觸及 Form、adapter 或預設值，另跑 [Entry 快照](../tools/README.md#entry-快照)比較表單差異。
 若只改 adapter 的寫回初選或理由，依[作者指南〈Readout 分析與 writeback〉](v2/measure-authoring.md#readout-分析與-writeback)
 核對公開 proposal 的 `selected` 和 `note`。框架 UI 的 ComponentDriver 驗收仍走測試規則的框架 UI 分支。
 
@@ -116,7 +119,7 @@ Stage API、生成器、PNG 格式與環境清理責任見
 下列片段各自獨立，假設 caller 已填好具名物件。按改動選用，不串成固定流程：
 
 Run 的 caller-owned YAML、`white_noise` 參數與環境清理見
-[simulation environment](../lib/zcu_tools/experiment/README.md#explicit-simulation-environments)。
+[simulation environment](../lib/zcu_tools/simulators/README.md#environment-ownership)。
 
 ```python
 from zcu_tools.experiment.probe import analysis_stage, run_stage, save_stage

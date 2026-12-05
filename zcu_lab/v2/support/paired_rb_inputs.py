@@ -6,23 +6,24 @@ from typing import Annotated, Self
 
 from pydantic import Field, field_validator, model_validator
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.program.v2 import Pulse
+from zcu_tools.program.v2 import CZGate, Pulse
 from zcu_tools.program.v2.modules import MuxReadout
 
-from zcu_lab.v2.support.cz_phase import CZPhasePair
 from zcu_lab.v2.support.paired_counts import (
     POINT_ALIAS_DESCRIPTION,
     validate_qubit_tones,
 )
-from zcu_lab.v2.support.paired_drive import QubitDriveCfg
-from zcu_lab.v2.support.paired_rb_scheduling import validate_x_pulses
+from zcu_lab.v2.support.paired_rb_scheduling import (
+    require_cz_corrections,
+    validate_x_pulses,
+)
 
 
 class RBInputs[ResetT](ConfigBase):
     """Shared RB inputs, parameterized by the experiment's accepted reset cfg.
 
     The tone indices map Q0 to Qubit1 and Q1 to Qubit2 in the full mux group.
-    phase_pair supplies the required logical Z angles in that order. Delays are us, pulse
+    gate supplies the CZ pulses and required logical Z angles in that order. Delays are us, pulse
     frequency MHz and phase degrees. No DC device is driven. reset=None emits
     no reset. Qubit1/Qubit2 need circle classifiers with radius from GE Post before Run.
     depth counts random Cliffords, not primitive gates. seed gives integer
@@ -67,11 +68,11 @@ class RBInputs[ResetT](ConfigBase):
             description="Enter the calibrated Qubit2 Xπ pulse from Rabi for the Clifford rotations.",
         ),
     ]
-    drive: Annotated[
-        QubitDriveCfg,
+    gate: Annotated[
+        CZGate.Cfg,
         FieldMeta(
-            label="Two-line CZ drive",
-            description="Enter the calibrated coupler pulses inserted after each interleaved Clifford.",
+            label="Gate",
+            description="Use a CZ gate with both local Z corrections calibrated.",
         ),
     ]
     readout: Annotated[
@@ -94,13 +95,6 @@ class RBInputs[ResetT](ConfigBase):
         FieldMeta(
             label="Qubit2 tone index",
             description="Zero-based position in the full mux readout.",
-        ),
-    ]
-    phase_pair: Annotated[
-        CZPhasePair,
-        FieldMeta(
-            label="Local Z corrections",
-            description="Enter the pair from Local Z to correct the logical frames after each CZ.",
         ),
     ]
     depth: Annotated[
@@ -134,14 +128,7 @@ class RBInputs[ResetT](ConfigBase):
             description="Enter the acquisition rounds to sum for each seed and arm.",
         ),
     ] = Field(default=1, gt=0)
-    initial_delay: Annotated[
-        float,
-        FieldMeta(
-            label="Initial delay",
-            unit="µs",
-            description="Set the wait (µs) before the first shot in each round.",
-        ),
-    ] = 1.0
+    # ADR-0069: Both RB cfgs leave the first-shot wait to the builder.
     relax_delay: Annotated[
         float,
         FieldMeta(
@@ -151,6 +138,8 @@ class RBInputs[ResetT](ConfigBase):
             description="Enter the relaxation wait (µs) after each shot before the next repetition.",
         ),
     ]
+
+    _require_corrections = field_validator("gate")(require_cz_corrections)
 
     @field_validator("depth", "seed")
     @classmethod
@@ -165,6 +154,6 @@ class RBInputs[ResetT](ConfigBase):
         validate_x_pulses(
             (self.x90_qubit1, self.x90_qubit2),
             (self.x180_qubit1, self.x180_qubit2),
-            self.drive,
+            self.gate,
         )
         return self

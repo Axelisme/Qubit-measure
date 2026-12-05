@@ -106,7 +106,7 @@ async def mux_twotone_flux_global(
 
     await tab.run()
     tones: list[MuxFluxToneReport] = []
-    try:
+    with tab.save_on_exit():
         for update in updates:
             analysis = await tab.analyze(
                 "primary", result=MuxFluxPickSummary, interactive=True, updates=update
@@ -117,7 +117,7 @@ async def mux_twotone_flux_global(
             decision = await tab.ask_writeback()
             applied = False
             if decision.accepted:
-                receipt = tab.accept_writeback(decision.items)
+                receipt = tab.accept_writeback(decision.selections)
                 receipt.raise_for_error()
                 applied = bool(receipt.items)
 
@@ -133,8 +133,6 @@ async def mux_twotone_flux_global(
                 )
             )
         return MuxFluxReport(tones=tones)
-    finally:
-        tab.save()
 
 
 DEFINITION = mux_twotone_flux_global

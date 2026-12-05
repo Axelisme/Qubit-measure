@@ -20,8 +20,17 @@
 - 2026-11-20 [Recipe 報告與執行進度](2026-11-20-recipe-report-polish.md)：介面回報。轉出 owner 的 fit quality 與 STIRAP 網格峰值；取數中的 execution 顯示 Run 進度。
 - 2026-11-20 [Two-qubit MCP recipes 的首版範圍與輸入](2026-11-20-two-qubit-recipes.md)：介面設計。首版選七個實驗，每個 recipe 跑一輪，由各 recipe 宣告 Open／Reset 欄位。
 - 2026-11-20 [fluxdep GUI 跟隨 agent 操作](2026-11-20-fluxdep-gui-follows-agent.md)：顯示跟隨。成功的非唯讀操作切到目標譜、主頁與階段，不轉移控制權。
+- 2026-12-03 [Recipe 寫回題的分析證據與選擇](2026-12-03-recipe-writeback-review.md) 記錄逐筆覆寫、adapter 證據、PNG 交付和存圖錯誤的取捨。
+- 2026-12-03 [Recipe 交接的等待預算](2026-12-03-recipe-handoff-wait.md) 記錄啟動、回答、互動完成的等待邊界與工具命名。
+- 2026-12-04 [Recipe 審查圖與正式存檔](2026-12-04-recipe-review-figures.md)：保存時機。審查圖隨 MCP 服務保留，正式產物由 recipe 收尾保存。
+- 2026-12-04 [Recipe 固定 Run 的收尾與保存收據](2026-12-04-recipe-run-save-scope.md) 記錄收尾區塊固定的來源、收據歸屬及雙重失敗診斷。
+- 2026-12-05 [Agent 只用檔案改持久文件，路徑參數改用陣列](2026-12-05-agent-edit-contract.md)：刪除或收窄。移除 parameters、library、aliases 的 RPC 寫入，範本改成唯讀 render；snapshot 與 overrides 的路徑改成陣列。決策見 [ADR-0075](../adr/0075-agent-interface-layers.md#agent-編輯規則)。
+
+- 2026-12-03 [Measure 具名視窗的遠端開啟與取圖](2026-12-03-measure-named-dialogs.md)：介面擴充。由同一份 GUI 名單開窗與取圖，Predictor 在 Remote 下可看不可改。見 [ADR-0068](../adr/0068-remote-transport.md#measure-具名視窗) 與 [ADR-0070](../adr/0070-control-identity.md#measure-predictor)。
 
 ## 模擬量測環境
+
+- 2026-12-04 [原生 QICK 使用同一條模擬路徑](2026-12-04-native-qick-simulation-boundary.md)：模組邊界。環境工廠與 mixin 接入模擬；編譯資料流共用，Run 不辨認模擬來源。
 
 - 2026-11-24 [ADC raw 停線只放行一次 flat 跳轉試驗](2026-11-24-adc-raw-flat-jump-exception.md)：停線例外。只試跳轉所用的兩態基線，通過兩場配對後保留；其餘 raw 與統計量停線不變（designer 代裁，待使用者覆核）。
 - 2026-11-23 [同頻多線在 Evolution 的表示](2026-11-23-same-carrier-merge.md)：模擬器路由。保留原 slots 的對照，同載波同形線摺成單 tone，異形線保留多 tone 路由。
@@ -222,6 +231,8 @@
 - 2026-11-23 [掃描初值至少 31 點、用奇數](2026-11-23-scan-defaults-min-31-odd.md)：預設值。等距掃描初值每軸 ≥31 點，以中心為準者用奇數；只改初值不擋輸入，離散 protocol 序列除外。
 - 2026-11-23 [表單預設引用 library](2026-11-23-form-ref-not-copy.md)：表單預設。只在表單改了 Run 不會覆寫的欄位時複製，試調先 Convert to inline。
 - 2026-12-03 [Measure 表單診斷與操作拒絕分開](2026-12-03-measure-form-feedback.md)：錯誤呈現。目前無效的輸入擋 Run；選項已還原時只在狀態列說明原因。
+- 2026-12-04 [Lab 實驗不再提供首發等待欄位](2026-12-04-lab-first-shot-wait.md)：刪除或收窄。首發等待沿用 builder 預設或在取數時明填零，不從 `relax_delay` 推導。決策見 [ADR-0069](../adr/0069-experiment-core-and-frontends.md#首發等待屬於-program)。
+- 2026-12-05 [Module metadata 隨設定保存](2026-12-05-module-metadata.md)：資料格式。描述與 fidelity 隨 module 進 Library 和 Run cfg，實驗執行不讀這些值。
 
 ## 模組邊界
 
@@ -236,6 +247,9 @@
 
 ## 測試與驗證
 
+- 2026-12-06 [品質工具的 base 以 merge-base 判定](2026-12-06-gate-base-merge-base.md)：比較基準。明填的 base 解析成與 HEAD 的 merge-base，移動中的 base 分支不再把新改動算給候選；派工時手算的改動清單也用同一個 base。
+- 2026-12-05 [實驗定義的快照比較](2026-12-05-entry-snapshot.md)：驗收方式。改 Form、adapter 或預設值時比較 base 與 candidate 的 entry 快照，不寫 pytest 預期值、不存標準答案；共用 fixture 補合成 JPA 讓 JPA 入口開表。
+- 2026-12-03 [pytest 中的 Matplotlib callback 例外](2026-12-03-pytest-matplotlib-callbacks.md)：測試例外政策。新 registry 省略處理器時重拋原例外，明定處理器、Qt 捕獲與產品行為不變。
 - 2026-11-27 [測試進程的 QApplication 所有權與 Qt 進程守衛](2026-11-27-qt-app-owner.md)：測試護欄。pytest-qt 按需提供進程共用的 app，守衛在破壞 app 生命週期或 wrapper 失效機制的測試 teardown 回報違規。
 - 2026-11-17 [GUI teardown 的可見視窗 guard 與 owner 清理](2026-11-17-gui-teardown-visible-window-guard.md)：測試護欄。GUI 測試 teardown 後仍可見的 top-level 視窗讓該測試失敗；guard 立即取樣，不先交付 DeferredDelete；fixture 只退休自己擁有的視窗；產品退休的 form row 明確隱藏。
 - 2026-11-16 [Tools 標準化：補工具缺口，不搬目錄、不加硬閘](2026-11-16-tools-standardization.md)：工具標準化。品質工具補 `-h`／argv 與 docstring，加只報告的 docstring 現況列與 README 正向規則；不搬目錄、不加硬閘。
@@ -263,7 +277,7 @@
 - 2026-11-23 [Coherence 的 shot SEM 只隨當次 Run 交接](2026-11-23-coherence-run-only-shot-sem.md)：資料入庫（superseded）。只在記憶體交接矩的保存決策已由 [Native 保存六矩](2026-11-23-coherence-native-shot-moments.md) 取代。
 - 2026-11-23 [Coherence 的 shot 矩寫入 Native 檔](2026-11-23-coherence-native-shot-moments.md)：資料入庫。三個 leaf 可選保存同次六矩，重載後重算 SEM；Labber 匯出與三個歷史輸入契約不變。
 - 2026-11-23 [舊 MIST gain Labber 的同版轉換](2026-11-23-mist-legacy-labber-equivalence.md)：歷史格式。固定原單 log 宣告，兩種 profile 證明等價才保留版號。
-- 2026-11-24 [掃頻 drive cfg 的值域擴張升 minor](2026-11-24-swept-drive-cfg-minor.md)：資料格式。五個入口保留完整來源值，舊等頻 cfg 可由新版載入；舊版讀新異頻檔保留結果但不還原 cfg。
+- 2026-11-24 [掃頻 drive cfg 的值域擴張升 minor](2026-11-24-swept-drive-cfg-minor.md)：資料格式（superseded）。保留兩個來源載波的做法已由[單一 CZ gate](2026-12-05-cz-gate-module.md)取代。
 - 2026-11-24 [CZ 最佳化的具名 Native 與 Labber 欄位](2026-11-24-cz-optimize-native-labber-format.md)：資料格式。逐欄保存參數及單位；cfg 無法還原時保留量測和分析，舊格式用原版本開啟。
 - 2026-11-24 [Run 時固定值另存 Native 文件](2026-11-24-run-values-native-document.md)：資料格式。Run 時固定值另存獨立的 `docs/run_values` 文件，由實驗層宣告與編解碼；缺文件等同缺欄。
 - 2026-12-02 [舊 Zigzag gain 離線另存](2026-12-02-zigzag-gain-offline-cutover.md)：資料格式。先辨識實驗和資料，再查 cfg；只將有唯一 gain 證據的舊版面另存。
@@ -276,9 +290,13 @@
 - 2026-12-01 [LabData 的預設傳輸 prefix 由 setup 保存](2026-12-01-labdata-default-prefix.md)：傳輸範圍（superseded）。當時的預設獨立於資料連結，整根改用 `--all`。
 - 2026-12-01 [Checkout 的資料連結與傳輸共用 prefix](2026-12-01-labdata-checkout-prefix.md)：設定流程。`setup` 和 `link` 共用保存流程，`status` 只讀設定。
 - 2026-12-02 [Results Browser 資料根連結](2026-12-02-results-browser-linked-data-roots.md)：索引來源。只在設定的資料根接受目錄連結；`Database` 改指後舊索引拒絕讀檔與 Open。
+- 2026-12-05 [一個 library gate 保存兩路 CZ 與 local Z](2026-12-05-cz-gate-module.md)：資料格式。Coupler 用一個 slot 選擇可播放的 gate，整筆保存兩支 inline pulse 和 local Z correction。
 
 ## 量測策略
 
+- 2026-12-04 [One-tone 用同一條 IQ 檢查兩個 pole](2026-12-04-onetone-two-pole-analysis.md)：分析選項。保留 One pole 預設；Two poles 只發布資料支持的結果，拆分與未拆分都不提出寫回。
+- 2026-12-04 [在 Analyze 表單預填電延遲](2026-12-04-onetone-delay-seed.md)：分析選項。用 Run／Load 的固定來源預填，清空即自動搜尋，不在擬合時補值。
+- 2026-12-04 [One-tone 頻譜擁有自己的分析選項](2026-12-04-onetone-freq-analysis-options.md)：刪除或收窄。Python 入口只收實驗的選項，共用的 One pole 擬合不變。
 - 2026-12-03 [刪除舊讀出鏈原型](2026-12-03-remove-old-readout-chain.md)：刪除或收窄。移除循環式讀出鏈、two-tone 讀出鏈掃頻及兩種讀出調參，不保留舊存檔相容層。
 - 2026-12-02 [FAST-DRAG 公式資產怎麼選渲染密度](2026-12-02-fast-drag-formula-render-density.md)：資料格式。用逐筆渲染密度保存可編輯的 FAST-DRAG 公式，不改其他波形的播放。
 - 2026-12-02 [FAST-DRAG 起始波形怎麼設計與保存](2026-12-02-fast-drag-designer.md)：波形設計。獨立設計器聯合搜尋 I 權重與 β，保護列出的一光子窗，並用 raw arb 保存待校準的波形。

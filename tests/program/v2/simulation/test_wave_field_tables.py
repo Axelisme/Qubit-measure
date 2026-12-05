@@ -5,7 +5,6 @@ from dataclasses import replace
 import numpy as np
 import pytest
 from qick.asm_v2 import QickParam, QickSweep1D
-from zcu_tools.experiment.simulation import white_noise
 from zcu_tools.program.v2 import SweepCfg, TableParam, TimelineBuilder
 from zcu_tools.program.v2.modules.pulse import Pulse, PulseCfg
 from zcu_tools.program.v2.modules.readout import PulseReadout, PulseReadoutCfg
@@ -14,6 +13,7 @@ from zcu_tools.program.v2.modules.waveform import (
     FlatTopWaveformCfg,
     GaussWaveformCfg,
 )
+from zcu_tools.simulators.environment import white_noise
 
 from tests.program._profiles import load_soccfg
 from tests.program.v2.simulation._compiled_support import request

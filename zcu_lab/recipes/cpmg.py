@@ -171,7 +171,7 @@ async def cpmg(session: RecipeSession, inputs: CPMGInputs) -> CPMGReport:
     tab.check_ready()
 
     await tab.run()
-    try:
+    with tab.save_on_exit():
         analysis = await tab.analyze(
             "primary",
             result=CPMGAnalysis,
@@ -190,8 +190,6 @@ async def cpmg(session: RecipeSession, inputs: CPMGInputs) -> CPMGReport:
             gamma_err=analysis.result.gamma_err,
             fit_rows=analysis.result.fit_rows,
         )
-    finally:
-        tab.save()
 
 
 DEFINITION = cpmg

@@ -1,10 +1,12 @@
 """Validate GUI PNG bytes before session persistence or MCP image delivery."""
 
+import base64
+from collections.abc import Mapping
 from io import BytesIO
 
 from PIL import Image
 
-from zcu_tools.mcp.core.reply import PngImage
+from zcu_tools.mcp.core.reply import PngImage, ToolReply
 
 
 def validated_png(png: bytes) -> PngImage:
@@ -25,3 +27,17 @@ def validated_png(png: bytes) -> PngImage:
     except (OSError, SyntaxError, ValueError) as exc:
         raise ValueError("Invalid PNG image") from exc
     return PngImage(png)
+
+
+def png_rpc_reply(reply: Mapping[str, object]) -> ToolReply:
+    """Move a GUI reply's png_b64 into one validated image, leaving other fields.
+
+    The reply is not mutated. Missing png_b64 raises KeyError; invalid base64
+    or PNG raises ValueError. No image data is duplicated in the text result.
+    """
+    data = dict(reply)
+    encoded = data.pop("png_b64")
+    if not isinstance(encoded, str):
+        raise ValueError("Invalid PNG image encoding")
+    image = validated_png(base64.b64decode(encoded, validate=True))
+    return ToolReply(data, (image,))

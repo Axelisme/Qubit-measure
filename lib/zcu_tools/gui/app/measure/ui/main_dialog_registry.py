@@ -62,7 +62,7 @@ class MainDialogRegistry:
         templates returns the composition's current template catalog; it is
         read each time Inspect opens, so a reloaded catalog reaches the next
         Inspect. dialog_presenter shows Inspect's questions and failures and
-        ARB's failure notifications.
+        the ARB and Predictor failure notifications.
         """
         self._ctrl = ctrl
         self._writable = True
@@ -172,6 +172,8 @@ class MainDialogRegistry:
             ),
             persistent_on_close=True,
         )
+        dialog.set_dialog_presenter(self._dialog_presenter)
+        dialog.set_read_only(read_only=not self._writable)
         dialog.enable_parameter_cache()
         return dialog
 
@@ -187,7 +189,12 @@ class MainDialogRegistry:
         self.refresh_fast_drag_storage()
         for name in tuple(self._dialog_names):
             dialog = self._dialog(name)
-            if isinstance(
+            if name is DialogName.PREDICTOR:
+                from zcu_tools.gui.session.ui.predictor_dialog import PredictorDialog
+
+                if isinstance(dialog, PredictorDialog):
+                    dialog.set_read_only(read_only=not writable)
+            elif isinstance(
                 dialog,
                 (
                     EntryDialog,
@@ -224,10 +231,14 @@ class MainDialogRegistry:
         existing = self._dialog(name)
         if existing is not None:
             try:
-                existing.raise_()
-                existing.activateWindow()
+                if existing.isMinimized():
+                    existing.setWindowState(
+                        existing.windowState() & ~Qt.WindowState.WindowMinimized
+                    )
                 if not existing.isVisible():
                     existing.show()
+                existing.raise_()
+                existing.activateWindow()
                 return
             except RuntimeError:
                 self._forget(name)
@@ -276,7 +287,7 @@ class MainDialogRegistry:
             self._forget(name)
 
     def visible_names(self) -> list[DialogName]:
-        """Return named dialogs that are currently visible on screen."""
+        """Return shown named dialogs, including minimized windows."""
         return _visible_dialog_names(self._dialog_names, self._dialog)
 
     def dialog(self, name: DialogName) -> QDialog | None:
@@ -284,9 +295,9 @@ class MainDialogRegistry:
         return self._dialog(name)
 
     def take_screenshot(self, dialog_name: DialogName) -> bytes:
-        """Grab a currently-open dialog and return raw PNG bytes."""
+        """Grab a shown, non-minimized dialog or raise FailedPreconditionError."""
         dialog = self._dialog(dialog_name)
-        if dialog is not None and dialog.isVisible():
+        if dialog is not None and dialog.isVisible() and not dialog.isMinimized():
             return widget_to_png_bytes(dialog, subject=f"{dialog_name.value!r} dialog")
         raise FailedPreconditionError(
             f"dialog {dialog_name.value!r} is not currently open"

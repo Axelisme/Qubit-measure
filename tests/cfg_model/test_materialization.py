@@ -1,15 +1,19 @@
 """Observable contracts for injected module/waveform materialization."""
 
+import re
 from types import MappingProxyType
 
 import numpy as np
 import pytest
+from qick.asm_v2 import QickSweep1D
 from zcu_tools.cfg_model import (
     ArbWaveformCfg,
     CfgInputMap,
     CfgInputValue,
     CfgValidationContext,
+    CircleClassifier,
     ConstWaveformCfg,
+    CZGateCfg,
     FlatTopWaveformCfg,
     FlatTopWaveformSpec,
     GaussWaveformCfg,
@@ -24,6 +28,93 @@ from zcu_tools.cfg_model import (
 )
 
 from ._support import AssetInfo, Resolver
+
+_CZ_PULSE: dict[str, CfgInputValue] = {
+    "type": "pulse",
+    "ch": 0,
+    "nqz": 1,
+    "freq": 100.0,
+    "gain": 0.1,
+    "pre_delay": 0.1,
+    "waveform": {"style": "cosine", "length": 0.1},
+}
+
+
+@pytest.mark.parametrize("field", ["pulse_qubit1", "pulse_qubit2"])
+def test_cz_materialization_rejects_a_resolvable_pulse_key(field: str) -> None:
+    resolver = Resolver()
+    key = "coupler.pulses.cz_line"
+    resolver.modules[key] = module_spec_from_raw(_CZ_PULSE)
+    raw: dict[str, CfgInputValue] = {
+        "type": "gate/cz",
+        "qubit1": "Q1",
+        "qubit2": "Q2",
+        "pulse_qubit1": _CZ_PULSE,
+        "pulse_qubit2": {**_CZ_PULSE, "ch": 1},
+    }
+    raw[field] = key
+
+    with pytest.raises(ValueError, match=field):
+        ModuleCfgFactory.from_raw(raw, context=CfgValidationContext(modules=resolver))
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        (field, value)
+        for field in ("freq", "gain", "phase", "pre_delay", "post_delay")
+        for value in (float("nan"), QickSweep1D("scan", 0.1, 0.2))
+    ]
+    + [("freq", 110.0), ("pre_delay", 0.2), ("waveform.length", 0.3)],
+)
+def test_materialized_cz_validation_names_the_bad_pulse_field(
+    field: str, value: CfgInputValue
+) -> None:
+    second = {**_CZ_PULSE, "ch": 1}
+    if field == "waveform.length":
+        second["waveform"] = {"style": "cosine", "length": value}
+    else:
+        second[field] = value
+
+    with pytest.raises(ValueError, match=rf"(?s)pulse_qubit2.*{re.escape(field)}"):
+        ModuleCfgFactory.from_raw(
+            {
+                "type": "gate/cz",
+                "qubit1": "Q1",
+                "qubit2": "Q2",
+                "pulse_qubit1": _CZ_PULSE,
+                "pulse_qubit2": second,
+            }
+        )
+
+
+def test_inline_cz_pulses_materialize_waveform_key_and_arb_asset() -> None:
+    resolver = Resolver()
+    key = "coupler.waveforms.cz"
+    resolver.waveforms[key] = ConstWaveformCfg(length=2.5)
+    spec = module_spec_from_raw(
+        {
+            "type": "gate/cz",
+            "qubit1": "Q1",
+            "qubit2": "Q2",
+            "pulse_qubit1": {**_CZ_PULSE, "waveform": key},
+            "pulse_qubit2": {
+                **_CZ_PULSE,
+                "ch": 1,
+                "waveform": {"style": "arb", "data": "shape"},
+            },
+        }
+    )
+
+    cfg = ModuleCfgFactory.from_raw(
+        spec, context=CfgValidationContext(modules=resolver, assets=AssetInfo())
+    )
+
+    assert isinstance(cfg, CZGateCfg)
+    assert cfg.pulse_qubit1.waveform == ConstWaveformCfg(length=2.5)
+    arb = cfg.pulse_qubit2.waveform
+    assert isinstance(arb, ArbWaveformCfg)
+    assert arb.data == "shape" and arb.length == 2.5
 
 
 def test_herald_spec_materializes_readout_key_and_inline_prepare():
@@ -86,6 +177,21 @@ def test_mux_herald_keeps_string_spec_keys_and_resolves_native_tone_positions():
     cfg = ModuleCfgFactory.from_raw(spec)
     assert spec.to_dict()["keep"] == {"0": "g"}
     assert cfg.to_dict()["keep"] == {0: "g"}
+
+
+def test_module_spec_factory_rejects_non_json_metadata_at_its_path():
+    with pytest.raises(ValueError, match=r"metadata\['fit'\]\[0\].*CircleClassifier"):
+        module_spec_from_raw(
+            {
+                "type": "pulse",
+                "ch": 0,
+                "nqz": 1,
+                "freq": 100.0,
+                "gain": 0.2,
+                "waveform": "Q1.waveforms.base",
+                "metadata": {"fit": [CircleClassifier(g_center=0j, e_center=1 + 0j)]},
+            }
+        )
 
 
 def test_waveform_adapter_rejects_unknown_style():

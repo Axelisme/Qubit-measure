@@ -5,7 +5,6 @@ from fractions import Fraction
 
 import numpy as np
 import pytest
-from zcu_tools.experiment import readout_plan
 from zcu_tools.simulate import adc
 from zcu_tools.simulate.boundary import (
     EventSlot,
@@ -14,6 +13,7 @@ from zcu_tools.simulate.boundary import (
     TimeBase,
     TimelineTemplate,
 )
+from zcu_tools.simulators import readout_plan
 
 from tests.core._simulation import TIME_BASE, tick_array, ticks
 

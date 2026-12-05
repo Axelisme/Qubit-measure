@@ -7,8 +7,13 @@ from typing import Any, cast
 
 import numpy as np
 from matplotlib.axes import Axes
+from matplotlib.backend_bases import RendererBase
+from matplotlib.container import BarContainer
 from matplotlib.figure import Figure
+from matplotlib.legend import Legend
+from matplotlib.lines import Line2D
 from matplotlib.ticker import MaxNLocator
+from matplotlib.transforms import Bbox
 from numpy.typing import NDArray
 from pydantic import Field
 from pydantic.dataclasses import dataclass as pydantic_dataclass
@@ -433,7 +438,7 @@ def fitting_ge_and_plot(
             threshold,
             g_pdfs,
             e_pdfs,
-            logscale=options.logscale,
+            options=options,
         )
 
         title = _diagnostic_title(
@@ -485,20 +490,20 @@ def _plot_raw_ge_iq(
     plot_ge_iq_density(ax, signals[0], signals[1])
     ax.scatter([], [], marker="s", color="b", label="g prep")
     ax.scatter([], [], marker="s", color="r", label="e prep")
+    center_size, center_stroke = 26, 1.5
     ax.scatter(
         [z.real for z in centers],
         [z.imag for z in centers],
         color=["navy", "darkred"],
         marker="x",
-        s=26,
-        linewidths=1.5,
+        s=center_size,
+        linewidths=center_stroke,
         label="Fitted centers",
     )
     ax.set(xlabel="I (a.u.)", ylabel="Q (a.u.)")
-    ax.set_title("Raw IQ with fitted g/e centers", fontsize=10, pad=23)
-    ax.legend(
-        loc="lower center",
-        bbox_to_anchor=(0.5, 1),
+    ax.set_title("Raw IQ with fitted g/e centers", fontsize=10)
+    legend = ax.legend(
+        loc="upper center",
         ncols=3,
         fontsize=10,
         handlelength=1,
@@ -508,6 +513,68 @@ def _plot_raw_ge_iq(
         frameon=False,
     )
     ax.grid(False)
+    _reserve_raw_iq_legend_space(
+        ax,
+        legend,
+        max(z.imag for z in centers),
+        (math.sqrt(center_size) + center_stroke) / 2,
+    )
+
+
+def _reserve_raw_iq_legend_space(
+    ax: Axes, legend: Legend, center_top: float, center_radius_pt: float
+) -> None:
+    i_min, i_max = ax.get_xlim()
+    q_min, data_top = ax.get_ylim()
+    i_span = i_max - i_min
+    q_max = data_top + 0.14 * (data_top - q_min)
+    ax.set_ylim(q_min, q_max)
+    legend.set_in_layout(
+        False
+    )  # This artist belongs inside the axes, not in its margins.
+    fig = ax.get_figure(root=False)
+    assert fig is not None
+    i_view, q_view = (i_min, i_max), (q_min, q_max)
+
+    def reserve_space(_: object, renderer: RendererBase) -> Bbox:
+        nonlocal i_view, q_view
+        # A caller's explicit view (including zoom) takes precedence.
+        position = ax.get_position(original=True)
+        if ax.get_xlim() != i_view or ax.get_ylim() != q_view:
+            return position
+        # Measure the subplot slot before Matplotlib applies equal aspect.
+        slot = position.transformed(fig.transSubfigure)
+        box = legend.get_window_extent(renderer)
+        px_per_pt = float(np.asarray(renderer.points_to_pixels(1.0)).item())
+        pad = legend.borderaxespad * legend.prop.get_size_in_points() * px_per_pt
+        above_data = box.height + pad + px_per_pt
+        above_center = above_data + center_radius_pt * px_per_pt
+        if slot.width < box.width or slot.height <= above_center:
+            return position  # A physically smaller slot cannot fit the legend at this font size.
+
+        # Adding Q headroom to a height-limited box changes pixels per unit in
+        # both directions. Solve for the scale before expanding either limit.
+        scale = min(
+            slot.width / i_span,
+            slot.height / (q_max - q_min),
+            (slot.height - above_data) / (data_top - q_min),
+        )
+        if center_top > q_min:
+            scale = min(scale, (slot.height - above_center) / (center_top - q_min))
+        i_extra = 0.0
+        if i_span * scale < box.width:
+            padded_width = min(box.width + 2 * pad, slot.width)
+            i_extra = (padded_width / scale - i_span) / 2
+        upper_q = max(
+            q_max, data_top + above_data / scale, center_top + above_center / scale
+        )
+        if i_view != (i_min - i_extra, i_max + i_extra):
+            i_view = ax.set_xlim(i_min - i_extra, i_max + i_extra, emit=False)
+        if q_view != (q_min, upper_q):
+            q_view = ax.set_ylim(q_min, upper_q, emit=False)
+        return position
+
+    ax.set_axes_locator(reserve_space)
 
 
 def _mark_rotated_centers(ax: Axes, centers: tuple[complex, complex]) -> None:
@@ -533,32 +600,60 @@ def _plot_ge_histograms(
 ) -> None:
     combined, ground, excited = axes
     xs = 0.5 * (bins[:-1] + bins[1:])
-    for panel, histogram, color, label in zip(
-        (ground, excited), histograms, ("b", "r"), ("g", "e"), strict=True
-    ):
-        for ax in (combined, panel):
-            ax.hist(
-                xs,
-                bins=bins.tolist(),
-                weights=histogram.observed,
-                color=color,
-                label=label if ax is combined else None,
-                alpha=0.5,
-                edgecolor="none" if annotated else None,
-                linewidth=0 if annotated else None,
-            )
-        _plot_population_histogram(
-            panel, xs, ge_params, histogram, show_ideal=ge_params[-1] != 0.0
-        )
-    combined.legend(
-        loc="lower center" if annotated else "upper right",
-        bbox_to_anchor=(0.5, 1) if annotated else None,
-        ncols=2 if annotated else 1,
-        fontsize=10 if annotated else None,
-        frameon=False if annotated else None,
+    preparations = (
+        ("g", "b", ground, histograms[0]),
+        ("e", "r", excited, histograms[1]),
     )
-    combined.plot(xs, histograms[0].fitted, "b-", label="g")
-    combined.plot(xs, histograms[1].fitted, "r-", label="e")
+
+    def draw_bars(
+        ax: Axes, histogram: _PopulationHistogram, color: str, label: str | None
+    ) -> BarContainer:
+        _, _, bars = ax.hist(
+            xs,
+            bins=bins.tolist(),
+            weights=histogram.observed,
+            color=color,
+            label=label if not annotated else None,
+            alpha=0.5,
+            edgecolor="none" if annotated else None,
+            linewidth=0 if annotated else None,
+        )
+        assert isinstance(bars, BarContainer)
+        if annotated:
+            # Name the container so the legend key represents all its bars.
+            bars.set_label(label)
+        return bars
+
+    combined_bars = []
+    for prep, color, panel, histogram in preparations:
+        combined_bars.append(
+            draw_bars(
+                combined,
+                histogram,
+                color,
+                f"{prep} prep measured" if annotated else prep,
+            )
+        )
+        measured = draw_bars(panel, histogram, color, "Measured" if annotated else None)
+        _plot_population_histogram(
+            panel, xs, ge_params, histogram, measured=measured if annotated else None
+        )
+    if not annotated:
+        combined.legend(loc="upper right", ncols=1)
+
+    handles: list[BarContainer | Line2D] = []
+    for (prep, color, _, histogram), bars in zip(
+        preparations, combined_bars, strict=True
+    ):
+        (fit,) = combined.plot(
+            xs,
+            histogram.fitted,
+            f"{color}-",
+            label=f"{prep} prep total fit" if annotated else prep,
+        )
+        handles.extend((bars, fit))
+    if annotated:
+        _legend_ge_histogram(combined, handles)
     combined.set_ylabel(
         "Fraction per bin" if annotated else "Counts", fontsize=10 if annotated else 14
     )
@@ -579,7 +674,6 @@ def _layout_ge_diagnostic(
         combined.set_title(
             f"Prepared assignment: {prepared:.1%}\nIdeal model: {ideal:.1%}",
             fontsize=10,
-            pad=23,
         )
         for ax in axes:
             ax.tick_params(labelsize=10)
@@ -589,16 +683,7 @@ def _layout_ge_diagnostic(
             histogram.xaxis.set_major_locator(MaxNLocator(nbins=5, min_n_ticks=2))
             histogram.set_xlabel("Projected I (a.u.)", fontsize=10)
         for panel, prep in ((ground, "g"), (excited, "e")):
-            panel.set_title(f"{prep} prep · {panel.get_title()}", fontsize=10, pad=40)
-            panel.legend(
-                loc="lower center",
-                bbox_to_anchor=(0.5, 1),
-                ncols=3,
-                fontsize=10,
-                columnspacing=1,
-                handlelength=1.5,
-                frameon=False,
-            )
+            panel.set_title(f"{prep} prep · {panel.get_title()}", fontsize=10)
         fig.set_layout_engine("constrained", hspace=0.08)
     else:
         combined.set_xlabel("I [ADC levels]", fontsize=14)
@@ -738,26 +823,66 @@ def _plot_population_histogram(
     ge_params: tuple[float, float, float, float, float, float, float],
     histogram: _PopulationHistogram,
     *,
-    show_ideal: bool,
+    measured: BarContainer | None,
 ) -> None:
-    """Plot total, Gaussian components and residual for one prepared state."""
-    sg, se, width, *_ = ge_params
+    """Plot one preparation's model and residual, with measured bars in the diagnostic legend."""
+    annotated = measured is not None
+    sg, se, width, *_, length_ratio = ge_params
     pg, pe = histogram.ground_population, histogram.excited_population
     ground = pg * gauss_func(xs, sg, width)
     excited = pe * gauss_func(xs, se, width)
     residual = np.clip(histogram.observed - histogram.fitted, 0.0, None)
-    ax.plot(xs, histogram.fitted, "k-", label="total")
-    if show_ideal:
-        ax.plot(xs, ground + excited, "k--", alpha=0.5, label="ideal total")
+    lines = ax.plot(
+        xs, histogram.fitted, "k-", label="Total fit" if annotated else "total"
+    )
+    if length_ratio != 0.0:
+        lines.extend(
+            ax.plot(
+                xs,
+                ground + excited,
+                "k--",
+                alpha=0.5,
+                label="Ideal total" if annotated else "ideal total",
+            )
+        )
+    ground_label = "g component" if annotated else "ground"
+    excited_label = "e component" if annotated else "excited"
     if histogram.prepared_ground:
-        ax.plot(xs, ground, "b-", alpha=0.4, label="ground")
-        ax.plot(xs, excited, "r--", alpha=0.4, label="excited")
+        lines.extend(ax.plot(xs, ground, "b-", alpha=0.4, label=ground_label))
+        lines.extend(ax.plot(xs, excited, "r--", alpha=0.4, label=excited_label))
     else:
-        ax.plot(xs, excited, "r-", alpha=0.4, label="excited")
-        ax.plot(xs, ground, "b--", alpha=0.4, label="ground")
-    ax.plot(xs, residual, "g--", alpha=0.5, label="other")
-    ax.set_title(f"{pg:.1%} / {pe:.1%} / {max(0.0, 1 - pg - pe):.1%}", fontsize=14)
-    ax.legend()
+        lines.extend(ax.plot(xs, excited, "r-", alpha=0.4, label=excited_label))
+        lines.extend(ax.plot(xs, ground, "b--", alpha=0.4, label=ground_label))
+    lines.extend(
+        ax.plot(
+            xs,
+            residual,
+            "g--",
+            alpha=0.5,
+            label="Positive residual" if annotated else "other",
+        )
+    )
+    remainder = max(0.0, 1 - pg - pe)
+    if measured is not None:
+        ax.set_title(f"g {pg:.1%} · e {pe:.1%} · remainder {remainder:.1%}")
+        _legend_ge_histogram(ax, [measured, *lines])
+    else:
+        ax.set_title(f"{pg:.1%} / {pe:.1%} / {remainder:.1%}", fontsize=14)
+        ax.legend()
+
+
+def _legend_ge_histogram(ax: Axes, handles: list[BarContainer | Line2D]) -> None:
+    ax.legend(
+        handles=handles,
+        loc="best",
+        ncols=1,
+        fontsize=10,
+        handlelength=1.5,
+        labelspacing=0.2,
+        borderpad=0.3,
+        borderaxespad=0.35,
+        handletextpad=0.55,
+    )
 
 
 def _format_ge_fit_axes(
@@ -766,14 +891,19 @@ def _format_ge_fit_axes(
     g_pdfs: NDArray[np.float64],
     e_pdfs: NDArray[np.float64],
     *,
-    logscale: bool,
+    options: GEFitOptions,
 ) -> None:
-    """Apply the shared threshold and optional histogram logarithmic limits."""
+    """Format the combined, ground-preparation and excited-preparation axes in order."""
     for ax in axes:
         ax.axvline(threshold, color="0.2", linestyle="--")
 
-    if logscale:
+    if options.logscale:
         y_max, y_min = 1.5 * np.max([g_pdfs, e_pdfs]), np.min([g_pdfs, e_pdfs]) + 1e-4
-        for ax in axes:
+        population_y_max = y_max
+        if options.raw_iq_diagnostic:
+            # Reserve 15% of the original log span for the two in-axes legends.
+            population_y_max *= (y_max / y_min) ** 0.15
+        upper_limits = (y_max, population_y_max, population_y_max)
+        for ax, upper in zip(axes, upper_limits, strict=True):
             ax.set_yscale("log")
-            ax.set_ylim(y_min, y_max)
+            ax.set_ylim(y_min, upper)

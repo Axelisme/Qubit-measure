@@ -1,12 +1,17 @@
 """Verify GUI resource ownership through pytest's public test lifecycle."""
 
 import shutil
+from importlib import import_module
 from pathlib import Path
 
 import pytest
 from qtpy.QtWidgets import QApplication
 
 pytest_plugins = ["pytester"]
+
+# Pytester restores sys.modules, but not QtPy's changes to PyQt classes.
+# Load QtGui before pytester takes its snapshots so it only patches them once.
+import_module("qtpy.QtGui")
 
 
 class TeardownReports:

@@ -1,11 +1,10 @@
 format: zcu.module-library
-format_version: '2.0'
+format_version: '2.1'
 components:
   MG12:
     readout:
       readout_rf:
         type: readout/mux
-        desc:
         gen_ch: 7
         nqz: 1
         mixer_freq: 7135.0
@@ -31,7 +30,6 @@ components:
     pulses:
       pi2_amp:
         type: pulse
-        desc:
         waveform:
           style: cosine
           length: 0.48
@@ -45,7 +43,6 @@ components:
         mixer_freq:
       pi_amp:
         type: pulse
-        desc:
         waveform:
           style: cosine
           length: 0.48
@@ -61,7 +58,6 @@ components:
     pulses:
       pi2_amp:
         type: pulse
-        desc:
         waveform:
           style: cosine
           length: 0.4
@@ -75,7 +71,6 @@ components:
         mixer_freq:
       pi_amp:
         type: pulse
-        desc:
         waveform:
           style: cosine
           length: 0.4
@@ -91,7 +86,6 @@ components:
     readout:
       readout_rf:
         type: readout/pulse
-        desc:
         waveform:
           style: const
           length: 2.100801351175282
@@ -120,7 +114,6 @@ components:
     readout:
       readout_rf:
         type: readout/pulse
-        desc:
         waveform:
           style: const
           length: 2.100801351175282
@@ -137,32 +130,36 @@ components:
         pre_delay: 0.0
         post_delay: 0.0
   coupler:
-    pulses:
-      cz_qubit1:
-        type: pulse
-        desc:
-        waveform:
-          style: const
-          length: 0.78
-        ch: 2
-        freq: 5799.976979080261
-        gain: 0.024144059109456696
-        nqz: 2
-        phase: 0.0
-        pre_delay: 0.0
-        post_delay: 0.0
-        mixer_freq:
-      cz_qubit2:
-        type: pulse
-        desc:
-        waveform:
-          style: const
-          length: 0.78
-        ch: 3
-        freq: 5799.976979080261
-        gain: 0.024144059109456696
-        nqz: 2
-        phase: -0.21495102875174946
-        pre_delay: 0.0
-        post_delay: 0.0
-        mixer_freq:
+    gates:
+      cz:
+        type: gate/cz
+        qubit1: Q1
+        qubit2: Q2
+        correction_qubit1_deg: null
+        correction_qubit2_deg: null
+        pulse_qubit1:
+          type: pulse
+          waveform:
+            style: const
+            length: 0.78
+          ch: 2
+          freq: 5799.976979080261
+          gain: 0.024144059109456696
+          nqz: 2
+          phase: 0.0
+          pre_delay: 0.0
+          post_delay: 0.0
+          mixer_freq:
+        pulse_qubit2:
+          type: pulse
+          waveform:
+            style: const
+            length: 0.78
+          ch: 3
+          freq: 5799.976979080261
+          gain: 0.024144059109456696
+          nqz: 2
+          phase: -0.21495102875174946
+          pre_delay: 0.0
+          post_delay: 0.0
+          mixer_freq:

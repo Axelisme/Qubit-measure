@@ -7,12 +7,9 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal, Protocol, TypedDict
-
-from pydantic import JsonValue
-from pydantic_core import PydanticCustomError
+from typing import TYPE_CHECKING, Literal, Protocol, TypedDict
 
 from zcu_tools.cfg_model import Template, TemplateDef
 from zcu_tools.gui.app.measure.catalog import ExperimentCatalogLoader
@@ -24,14 +21,7 @@ from zcu_tools.gui.app.measure.services.experiment_reload import (
 from zcu_tools.gui.control_identity import ControlIdentity
 from zcu_tools.gui.event_bus import BaseEventBus as EventBus
 from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputError
-from zcu_tools.gui.form import (
-    FormCommandError,
-    FormErrors,
-    FormInputRejected,
-    FormPathError,
-    FormWritePath,
-    StructureError,
-)
+from zcu_tools.gui.form_adapter import IncompatibleSlotFamilyError
 from zcu_tools.gui.plotting import FigureContainer
 from zcu_tools.gui.session.aliases import scalar_alias_bindings
 from zcu_tools.gui.session.events import (
@@ -40,19 +30,16 @@ from zcu_tools.gui.session.events import (
     GatePresence,
 )
 from zcu_tools.gui.session.library_entry import (
-    LibraryEntryInvalid,
     LibraryKind,
-    ModuleEntryForm,
-    WaveformEntryForm,
+    LibraryRoleRender,
+    library_entry_kind,
     new_library_entry,
-    open_library_entry,
 )
 from zcu_tools.gui.session.ports import BackgroundError
 from zcu_tools.gui.session.services.connection import (
     ConnectRequest,
     SoCConnectionService,
 )
-from zcu_tools.resources.context.library import library_key_kind
 
 from .adapter import AdapterGuide, SessionEnv
 from .adapter.hooks import InteractiveFrontendEnv
@@ -271,11 +258,21 @@ class RenderView(Protocol):
         """
         ...
 
-    def take_dialog_screenshot(self, dialog_name: Any) -> bytes: ...
+    def take_dialog_screenshot(self, dialog_name: DialogName) -> bytes:
+        """Grab the visible named window without focusing it; fail if not visible."""
+        ...
+
     def take_window_screenshot(self) -> bytes: ...
-    def open_dialog(self, name: DialogName) -> None: ...
+    def open_dialog(self, name: DialogName) -> None:
+        """Show or focus the named non-modal window under current host policy."""
+        ...
+
     def close_dialog(self, name: DialogName) -> None: ...
-    def list_open_dialogs(self) -> list[DialogName]: ...
+
+    def list_open_dialogs(self) -> list[DialogName]:
+        """List the named windows currently visible in Qt."""
+        ...
+
     def request_shutdown(self) -> None: ...
 
 
@@ -749,7 +746,6 @@ class Controller:
 
         return project_soc_info(
             self._soc_svc.get_soccfg(),
-            is_mock=self._soc_svc.is_mock_soc(),
             endpoint=self._soc_svc.connected_endpoint(),
             include_cfg=include_cfg,
         )
@@ -955,30 +951,24 @@ class Controller:
         return self._arb_waveform_svc
 
     # ------------------------------------------------------------------
-    # Templates: one-shot create for context.ml_create_from_role.
+    # Persistent library template discovery and rendering
     # ------------------------------------------------------------------
 
     def get_template(self, template_id: str) -> TemplateDef:
         """Return the Registry definition; an unknown ID raises KeyError."""
         return self._registry.templates[template_id]
 
-    def template_kind(self, template_id: str) -> LibraryKind:
-        """Return the definition's library family; an unknown ID raises KeyError."""
-        definition = self.get_template(template_id)
-        return "module" if "type" in definition.module.model_fields else "waveform"
-
     def list_templates(self) -> list[TemplateMetadata]:
         """Return ordered discovery metadata with unchanged wire field names.
 
-        default_name is the authored suggestion, including component
-        placeholders; UI callers expand it against their selected capture.
+        default_name is the authored suggestion, or empty for no suggestion.
         An empty Registry catalog returns an empty list.
         """
         return [
             {
                 "role_id": template_id,
                 "label": definition.label,
-                "item_kind": self.template_kind(template_id),
+                "item_kind": library_entry_kind(definition.module),
                 "default_name": definition.default_name,
             }
             for template_id, definition in self._registry.templates.items()
@@ -987,179 +977,45 @@ class Controller:
     def get_session_env(self) -> SessionEnv:
         return self._ctx_svc.get_session_env()
 
-    def create_from_template(
-        self,
-        item_kind: str,
-        template_id: str,
-        name: str,
-        *,
-        edits: Mapping[FormWritePath, JsonValue] | None = None,
-    ) -> None:
-        """Create a library root from a template using one fixed parameter capture.
+    def render_template(self, template_id: str) -> LibraryRoleRender:
+        """Render the named template against one focused capture without writing.
 
-        item_kind is 'module' or 'waveform' and must match the template. name
-        is an unused '<component>.<partition>.<entry>' root in that family. Template, capture, Form validation,
-        conflict and I/O failures propagate without a write. Placeholders bind
-        to resolved same-named aliases, never the component in name. Missing
-        aliases raise InvalidInputError naming the required bindings. Expr seeds
-        use the fixed alias-aware capture, and bound Slots keep child library keys.
-        The new state uses template_input's specialized model. Optional edits
-        map model-field paths to Form input JSON and are applied as one batch
-        before validation. Invalid edits or Form results raise LibraryEntryInvalid
-        with field errors and leave the library unchanged.
+        Unknown template IDs, unbound same-named placeholders and Slots with
+        incompatible families raise InvalidInputError. Incomplete values return
+        partial content and field errors.
         """
-        if not name:
-            raise FailedPreconditionError("Entry name must not be empty.")
-        template_kind = self.template_kind(template_id)
-        if item_kind != "module" and item_kind != "waveform":
-            raise FailedPreconditionError(f"Unknown library kind: {item_kind!r}")
-        if template_kind != item_kind:
-            raise FailedPreconditionError(
-                f"Template {template_id!r} is a {template_kind}, not a {item_kind}."
-            )
         try:
-            name_kind = library_key_kind(name)
-        except ValueError as exc:
+            definition = self.get_template(template_id)
+        except KeyError as exc:
             raise InvalidInputError(
-                f"Invalid library name {name!r}; use component.partition.name. "
-                "Module partitions: pulses, readout, reset; waveform partition: waveforms."
+                f"Unknown library template {template_id!r}"
             ) from exc
-        if name_kind != item_kind:
-            raise InvalidInputError(
-                f"Name {name!r} must use component.partition.name for {item_kind}. "
-                "Module partitions: pulses, readout, reset; waveform partition: waveforms."
-            )
         parameters = self._context_control.read_context(
             point=self._context_control.current_point_label()
         )
-        keys = (
-            parameters.library.module_keys()
-            if item_kind == "module"
-            else parameters.library.waveform_keys()
-        )
-        if name in keys:
-            raise FailedPreconditionError(
-                f"A {item_kind} named {name!r} already exists."
-            )
         bindings = scalar_alias_bindings(
             parameters.resolved_aliases(),
-            self.get_template(template_id).placeholder_names(),
+            definition.placeholder_names(),
             missing_message=lambda missing: (
                 f"Template {template_id!r} requires resolved aliases "
                 f"{', '.join(f'${alias}' for alias in sorted(missing))}. "
-                "Bind these names in Aliases before creating the entry."
+                "Bind these names in Aliases before rendering the entry."
             ),
         )
-        entry = new_library_entry(
-            parameters,
-            Template(template_id, bindings=bindings),
-            self._registry.templates,
-            arb_names=self._arb_waveform_svc.list_data_keys(),
-        )
-        if edits is not None:
-            try:
-                entry.state.write(edits, entry.env)
-            except (
-                FormPathError,
-                FormInputRejected,
-                FormCommandError,
-                StructureError,
-            ) as exc:
-                path = () if isinstance(exc, FormCommandError) else exc.path
-                raise LibraryEntryInvalid(
-                    entry.kind, FormErrors({path: str(exc)})
-                ) from exc
-        self._context_control.apply_library_change(parameters, entry.put(name))
-
-    # ------------------------------------------------------------------
-    # Library entry editing through the shared Form entry
-    # ------------------------------------------------------------------
-
-    def _open_library_entry(
-        self, item_kind: LibraryKind, name: str
-    ) -> ModuleEntryForm | WaveformEntryForm:
-        """Open a selected library root as a Form at one fixed capture.
-
-        The capture is read once from the selected point; the form evaluates
-        expressions against it and submissions target it. Arb waveform data
-        options are the asset keys listed now. Child library keys stay keys.
-        No selection, an unknown kind or a missing root raises an ExpectedError.
-        The caller owns the returned form; writing and discarding it need no
-        controller call.
-        """
-        return open_library_entry(
-            self._context_control.read_context(
-                point=self._context_control.current_point_label()
-            ),
-            item_kind,
-            name,
-            arb_names=self._arb_waveform_svc.list_data_keys(),
-        )
-
-    def _commit_library_entry(
-        self, entry: ModuleEntryForm | WaveformEntryForm, name: str
-    ) -> None:
-        """Put entry's current Spec at root name in its captured library.
-
-        Invalid input raises LibraryEntryInvalid without writing. Target,
-        conflict and I/O failures from apply_library_change propagate.
-        """
-        self._context_control.apply_library_change(entry.parameters, entry.put(name))
-
-    def edit_library_entry(
-        self,
-        item_kind: LibraryKind,
-        name: str,
-        batch: Mapping[FormWritePath, JsonValue],
-        *,
-        save_as: str | None = None,
-    ) -> FormErrors | None:
-        """Apply one Form write batch to library root name and write it if valid.
-
-        The root opens at one fixed selected-point capture. batch maps model-field leaf
-        paths to Form input values, such as {"expr": text} for an expression
-        or a plain key string for a child library entry, and is written in one
-        FormState.write. A valid result is put at save_as, which must be a
-        new root of this kind, or at name when save_as is None; save_as leaves
-        name unchanged. Returns None after the write, or the form's FormErrors
-        with the library unchanged. Unknown or overlapping paths, an existing
-        save_as root, an unknown kind or a missing root raise
-        InvalidInputError before any write. Form structural/owner refusals and
-        directed form_field source errors also raise InvalidInputError with
-        reason_code form_errors. Unexpected provider failures retain their
-        original types. Target, conflict and I/O failures from
-        apply_library_change propagate.
-        """
-        entry = self._open_library_entry(item_kind, name)
-        if save_as is not None:
-            library = entry.parameters.library
-            keys = (
-                library.module_keys()
-                if item_kind == "module"
-                else library.waveform_keys()
+        arb_names = self._arb_waveform_svc.list_data_keys()
+        try:
+            entry = new_library_entry(
+                parameters,
+                Template(template_id, bindings=bindings),
+                self._registry.templates,
+                arb_names=arb_names,
             )
-            if save_as in keys:
-                raise InvalidInputError(
-                    f"{item_kind} destination already exists: {save_as!r}"
-                )
-        try:
-            entry.state.write(batch, entry.env)
-        except (
-            FormPathError,
-            FormInputRejected,
-            FormCommandError,
-            StructureError,
-        ) as exc:
-            raise InvalidInputError(str(exc), reason_code="form_errors") from exc
-        except PydanticCustomError as exc:
-            if exc.type != "form_field":
-                raise
-            raise InvalidInputError(str(exc), reason_code="form_errors") from exc
-        try:
-            self._commit_library_entry(entry, name if save_as is None else save_as)
-        except LibraryEntryInvalid as exc:
-            return exc.errors
-        return None
+        except IncompatibleSlotFamilyError as exc:
+            raise InvalidInputError(
+                f"Template {template_id!r} has an incompatible module family "
+                f"at slot {exc.slot_path!r}."
+            ) from exc
+        return entry.render()
 
     # ------------------------------------------------------------------
     # Project root and settings
@@ -1215,9 +1071,10 @@ class Controller:
         """Connect the SoC synchronously (blocks until connected + side effects
         applied). The wire ``soc.connect`` path uses this so the handler can return
         the SoC summary directly; the GUI's connect button keeps using the async
-        start_connect + completion facts. Both share SoCConnectionService._apply_connection,
-        so the post-connect side effects (State write, soc version bump,
-        SocChangedPayload → FLUX-AWARE-MOCK provisioning) are identical."""
+        start_connect + completion facts. Both install the new board, bump the
+        SoC version and publish SocChangedPayload before reporting success.
+        A failed connection leaves the currently installed board unchanged.
+        """
         self._soc_svc.connect_sync(req)
 
     # ------------------------------------------------------------------

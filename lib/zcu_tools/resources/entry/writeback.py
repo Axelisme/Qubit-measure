@@ -555,6 +555,35 @@ def _append_asset_receipts(
             committed.append(CommittedWrite(index, writes[index].path, value))
 
 
+def _prepare_acceptance(
+    items: tuple[WritebackItem, ...], evidence: WritebackEvidence
+) -> tuple[dict[int, ArbAssetWriteback], AcceptedPayload]:
+    if not items:
+        raise ValueError("writeback items must be nonempty")
+    if any(isinstance(item, RecordWriteback) for item in items) and (
+        evidence.run_id is None or not evidence.run_id.strip()
+    ):
+        raise ValueError("record writeback requires a nonempty run_id")
+    assets = _indexed_assets(items)
+    payload = AcceptedPayload(
+        writes=tuple(_accepted_write(item) for item in items),
+        run_id=evidence.run_id,
+        source=evidence.source,
+    )
+    return assets, payload
+
+
+def validate_writeback(
+    items: tuple[WritebackItem, ...], *, evidence: WritebackEvidence
+) -> None:
+    """Validate the payload for a nonempty acceptance without a destination.
+
+    Check proposal values, metadata, asset key uniqueness and record evidence.
+    The destination's schema, resource availability and I/O are checked by Apply.
+    """
+    _prepare_acceptance(items, evidence)
+
+
 def apply_writeback(
     items: tuple[WritebackItem, ...],
     *,
@@ -588,22 +617,14 @@ def apply_writeback(
     groups and retains the accepted event, committed groups and any asset
     prefix confirmed before the I/O error. No cross-file rollback or retry occurs.
     """
-    if not items:
-        raise ValueError("writeback items must be nonempty")
-    if any(isinstance(item, RecordWriteback) for item in items) and (
-        evidence.run_id is None or not evidence.run_id.strip()
-    ):
-        raise ValueError("record writeback requires a nonempty run_id")
-    assets = _indexed_assets(items)
-    writes = tuple(_accepted_write(item) for item in items)
+    assets, payload = _prepare_acceptance(items, evidence)
+    writes = payload.writes
     event = LedgerEvent(
         id=str(uuid4()),
         kind="accepted",
         at=datetime.now(UTC).isoformat(),
         origin=evidence.origin,
-        payload=AcceptedPayload(
-            writes=writes, run_id=evidence.run_id, source=evidence.source
-        ),
+        payload=payload,
     )
     # ADR-0063: acceptance precedes writes; no group rolls back another.
     target.ledger.append(event)

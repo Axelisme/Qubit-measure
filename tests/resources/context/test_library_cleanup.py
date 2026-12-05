@@ -117,6 +117,7 @@ def test_nonempty_edit_drops_legacy_sources_and_preserves_future_fields(
     from ruamel.yaml import YAML
 
     stored = YAML(typ="safe").load(path.read_text())
+    assert stored["format_version"] == "2.9"
     assert stored["future"] == {"x": 1}
     assert stored["components"]["Q1"]["future_partition"] == {"x": 2}
     assert stored["components"]["Q1"]["waveforms"]["pi"]["length"] == 0.2

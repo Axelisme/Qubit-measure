@@ -100,7 +100,7 @@ async def mux_t2echo(
     tab.check_ready()
 
     await tab.run()
-    try:
+    with tab.save_on_exit():
         fit = await tab.analyze(
             "primary",
             updates={
@@ -120,7 +120,7 @@ async def mux_t2echo(
         answer = await tab.ask_writeback()
         writeback_applied = False
         if answer.accepted:
-            receipt = tab.accept_writeback(answer.items)
+            receipt = tab.accept_writeback(answer.selections)
             receipt.raise_for_error()
             writeback_applied = bool(receipt.items)
 
@@ -146,8 +146,6 @@ async def mux_t2echo(
                     )
                 )
         return MuxT2EchoReport(tones=tones, writeback_applied=writeback_applied)
-    finally:
-        tab.save()
 
 
 DEFINITION = mux_t2echo

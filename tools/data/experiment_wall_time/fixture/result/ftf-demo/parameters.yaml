@@ -46,8 +46,7 @@ components:
     kind: qubit/transmon
     ext: {}
     module:
-      cz_qubit1: coupler.pulses.cz_qubit1
-      cz_qubit2: coupler.pulses.cz_qubit2
+      cz: coupler.gates.cz
     wiring: {}
     freq:
     flux:
@@ -96,4 +95,12 @@ components:
     - Q1
     - Q2
     flux_dev: coil
+  J1:
+    kind: amplifier/jpa
+    flux_dev: jpa_bias
+    rf_source: jpa_pump
+    pump_freq: 7200.0
+    pump_power: -10.0
+    flux: 0.0
+    flux_unit: A
 metadata: {}

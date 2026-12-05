@@ -15,6 +15,8 @@ description: GUI 操作。透過 measure-gui MCP 連線或啟動 GUI、執行量
 
 只有當次授權涵蓋啟動 GUI 時，才用 `launch="if_missing"` 或 `launch="new"`。連線本身不連硬體，但 startup script 可能連硬體，啟動前審閱選用腳本與授權。需要換 script 或 project_root 時先關舊 GUI，再 launch new；attach 不重跑 startup，也拒絕顯式 script／project_root。選擇預設、可信 `startup(ctx)` 或 clean，以及隔離資料目錄前，讀 [Startup scripts](../../../lib/zcu_tools/mcp/measure/README.md#startup-scripts)。離線 FTF 使用 `zcu_lab/simulation_envs/FTF/startup.py`，先依該環境 README 準備 YAML。Token 視為秘密；認證或 wire 不相容時先解決連線，不送動作。
 
+查核目前 SoC 的模擬來源時，依 [模擬來源交接](../../../zcu_lab/simulation_envs/README.md#查核目前的模擬來源) 讀啟動方交付的 session log。
+
 讀寫目前 point 的參數、library 或 aliases 前，先讀 [Point 檔案讀寫](../../../lib/zcu_tools/mcp/measure/README.md#point-檔案讀寫)，依該契約取得檔案與已安裝版本。
 
 硬體：有硬體副作用前，確認相關接線、裝置模式、適用限制及當次授權。沿用仍有效的已確認資訊；關鍵條件缺失時先問使用者，只推進不依賴該缺口的操作。
@@ -25,7 +27,7 @@ description: GUI 操作。透過 measure-gui MCP 連線或啟動 GUI、執行量
 
 契約：工具選擇與共用 execution 生命週期以 server instructions 為準，參數與回覆以工具描述及 [Measure MCP 契約](../../../lib/zcu_tools/mcp/measure/README.md) 為準。日常量測先找符合目標的 recipe，讀 schema 與 `recipe_guide(adapter)`。已有資料先用 `tab_analyze`，互動分析用 `tab_interact`，不為分析重做量測。Client 延後載入 tools 時先搜尋 recipe 或共用分析／控制工具。其餘 setup、cfg、保存、寫回與排查先 `rpc_list`、`rpc_describe`，再 `rpc_call`；這些入口不是權限模式。
 
-Recipe、answer 與 device_setup 最多等 300 秒，client deadline 設為大於 300 秒並預留傳輸及回覆時間。Stdio server 同步處理，同連線的下一個請求不保證在等待期間得到服務。需要較短等待或非同步裝置 setup 時，依 [Setup 工具](../../../lib/zcu_tools/mcp/measure/README.md#setup-工具) 用完整 Info cfg 與原生 RPC，不把 partial patch 直接當完整 cfg。
+啟動 recipe、`answer_and_wait` 與 recipe 的 `tab_interact` 的 `done` 預設等下個問題、互動或終態至多 300 秒。`timeout=0` 在啟動或送出命令獲確認後立即回進度，可用同一 execution ID 呼叫 `wait` 接續。Stdio server 同步處理，client deadline 需涵蓋命令確認、等待及傳輸回覆。`device_setup` 最多等 300 秒，需要較短等待或非同步裝置 setup 時，依 [Setup 工具](../../../lib/zcu_tools/mcp/measure/README.md#setup-工具) 使用完整 Info cfg 與原生 RPC。
 
 Tab：新建或重用工作頁、再次呼叫同 adapter 的 recipe、保存不完整或清理 tab 時，讀 [Tab 生命週期](references/tab-strategy.md)。
 

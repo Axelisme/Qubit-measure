@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 from zcu_tools.mcp.core.images import validated_png
 from zcu_tools.mcp.core.reply import PngImage, ToolReply
+from zcu_tools.mcp.measure.operation_wait import MAX_WAIT_SECONDS, wait_timeout
 from zcu_tools.mcp.measure.session import GuiRpcError
 
 if TYPE_CHECKING:
@@ -65,27 +66,36 @@ def interact(
 
     Recipes supply their original analysis handle and phase admission. A reply
     for another operation cannot replace that execution's handoff. Done joins
-    the existing completion owner and returns its next handoff or terminal result;
+    the existing completion owner. An optional timeout in params is local to
+    done and budgets the wait after GUI acknowledgement. It is never sent to
+    the GUI. Invalid timeouts raise before binding or sending the command.
     PNG failure preserves the accepted receipt.
     Native figure bytes are consumed into ToolReply.images only, without a JSON
     figure path, session temporary file or persistent identity. Other native
     committed state/commands/info fields are preserved. Later live reads may
     show a different image. There is no retry or hidden guard refresh.
     """
+    params = dict(params)
     done = params.get("payload", {}).get("command") == "done"
+    timeout = None
+    if "timeout" in params:
+        if not done:
+            raise ValueError("timeout is only supported for the done command")
+        timeout = wait_timeout(params.pop("timeout"))
+    ctx = ctx.bound()
     if done:
-        params = {**params, "include_figure": False}
+        params["include_figure"] = False
     reply = dict(ctx.gui.send_gui_rpc("tab.interact", params, before_send=before_send))
     if expected_op is not None and reply["handle"] != expected_op:
         raise GuiRpcError(
             "Interactive analysis has been replaced", reason="result_superseded"
         )
     figure = reply.pop("figure", None)
-    recipe = ctx.session.recipes.for_op(reply["handle"])
-    if done and recipe is not None:
-        # The recipe runtime already drains this GUI operation. Do not admit a
-        # standalone completion runner, which would repeat result/save work.
-        return recipe.wait(300.0, skip_interactive_op=reply["handle"])
+    if done and (recipe := ctx.session.recipes.for_op(reply["handle"])) is not None:
+        # The recipe runtime already drains this GUI operation.
+        return recipe.interaction_done_and_wait(
+            reply["handle"], MAX_WAIT_SECONDS if timeout is None else timeout
+        )
     execution = ctx.session.executions.for_op(reply["handle"])
     if done:
         if execution is None:
@@ -101,7 +111,7 @@ def interact(
                 interaction=reply,
             )
         execution.observe_interaction(ToolReply(reply), done=True)
-        return execution.wait(2.0)
+        return execution.wait(2.0 if timeout is None else timeout)
     images: tuple[PngImage, ...] = ()
     delivery_error = False
     try:

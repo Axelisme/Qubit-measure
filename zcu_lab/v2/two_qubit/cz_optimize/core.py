@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable
-from dataclasses import dataclass
 from typing import Annotated, ClassVar, Self, override
 
 import cma
@@ -12,7 +11,7 @@ import numpy as np
 from matplotlib.artist import Artist
 from matplotlib.ticker import MaxNLocator
 from numpy.typing import NDArray
-from pydantic import Field, FiniteFloat, model_validator
+from pydantic import Field, FiniteFloat, field_validator, model_validator
 from scipy.fft import fft, fftfreq, fftshift, next_fast_len
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.core.waveform_format import WaveformSamples
@@ -27,6 +26,7 @@ from zcu_tools.experiment.v2.runtime.schedule import (
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
     Classify,
+    CZGate,
     InMemoryArbWaveformCfg,
     Pulse,
     Reset,
@@ -50,14 +50,17 @@ from zcu_lab.v2.support.cz_optimize_waveform import (
     StartShape,
     prepare_start,
 )
-from zcu_lab.v2.support.cz_phase import CZPhasePair
 from zcu_lab.v2.support.paired_counts import (
     POINT_ALIAS_DESCRIPTION,
     joint_probabilities,
     validate_qubit_tones,
 )
-from zcu_lab.v2.support.paired_drive import QubitDriveCfg
-from zcu_lab.v2.support.paired_rb_scheduling import emit_sequence, validate_x_pulses
+from zcu_lab.v2.support.paired_rb_scheduling import (
+    cz_corrections,
+    emit_sequence,
+    require_cz_corrections,
+    validate_x_pulses,
+)
 from zcu_lab.v2.support.paired_rb_sequence import RBArm, make_rb_arms
 
 from ._analysis import (
@@ -117,11 +120,11 @@ class CZOptimizeCfg(ConfigBase):
             description="Full turn for Qubit2 Clifford compilation and recovery.",
         ),
     ]
-    drive: Annotated[
-        QubitDriveCfg,
+    gate: Annotated[
+        CZGate.Cfg,
         FieldMeta(
-            label="Two-line CZ drive",
-            description="Use the same shape and duration on both lines. Evaluation 0 plays the original pulses.",
+            label="Gate",
+            description="Use both calibrated CZ pulses with the same shape and duration, and both local Z corrections in degrees. Evaluation 0 plays this gate unchanged.",
         ),
     ]
     fast_drag_start: Annotated[
@@ -151,13 +154,6 @@ class CZOptimizeCfg(ConfigBase):
         FieldMeta(
             label="Qubit2 tone index",
             description="Zero-based position in the full mux readout.",
-        ),
-    ]
-    phase_pair: Annotated[
-        CZPhasePair,
-        FieldMeta(
-            label="Local Z correction pair",
-            description="Set the two logical frames after each CZ. These are optimized alongside the shape.",
         ),
     ]
     depth: Annotated[
@@ -231,12 +227,6 @@ class CZOptimizeCfg(ConfigBase):
             description="Shots attempted per candidate and Clifford seed, before herald selection.",
         ),
     ] = Field(gt=0)
-    initial_delay: Annotated[
-        float,
-        FieldMeta(
-            label="Initial delay", unit="µs", description="Delay before the first shot."
-        ),
-    ] = 1.0
     relax_delay: Annotated[
         float,
         FieldMeta(
@@ -275,6 +265,8 @@ class CZOptimizeCfg(ConfigBase):
         ),
     ] = Field(default_factory=list)
 
+    _require_corrections = field_validator("gate")(require_cz_corrections)
+
     @model_validator(mode="after")
     def validate_sequence_inputs(self) -> Self:
         """Reject invalid starting ranges, tones, classifiers, seeds or generators."""
@@ -290,7 +282,7 @@ class CZOptimizeCfg(ConfigBase):
         validate_x_pulses(
             (self.x90_qubit1, self.x90_qubit2),
             (self.x180_qubit1, self.x180_qubit2),
-            self.drive,
+            self.gate,
         )
         return self
 
@@ -337,8 +329,7 @@ def _initial_coordinates(cfg: CZOptimizeCfg, start: StartShape) -> NDArray[np.fl
         start.i_ratios,
         start.beta_s * 1e9,
         0.0,
-        cfg.phase_pair.correction_qubit1_deg,
-        cfg.phase_pair.correction_qubit2_deg,
+        cz_corrections(cfg.gate),
     ]
 
 
@@ -365,32 +356,23 @@ def _physical_params(
     return params
 
 
-@dataclass(frozen=True)
-class _CandidateCZ:
-    drive: QubitDriveCfg
-    phases: CZPhasePair
-
-
 def _candidate_cfg(
     cfg: CZOptimizeCfg, samples: WaveformSamples, result: CZOptimizeResult, index: int
-) -> _CandidateCZ:
+) -> CZGate.Cfg:
     waveform = InMemoryArbWaveformCfg(samples=samples)
     params = result.params[index]
     gains = result.candidate_raw_gains(index)
-    drive = QubitDriveCfg(
-        qubit1=cfg.drive.qubit1.model_copy(
+    return CZGate.Cfg(
+        qubit1=cfg.gate.qubit1,
+        qubit2=cfg.gate.qubit2,
+        pulse_qubit1=cfg.gate.pulse_qubit1.model_copy(
             update={"waveform": waveform, "gain": gains[0]}
         ),
-        qubit2=cfg.drive.qubit2.model_copy(
+        pulse_qubit2=cfg.gate.pulse_qubit2.model_copy(
             update={"waveform": waveform, "gain": gains[1]}
         ),
-    )
-    return _CandidateCZ(
-        drive,
-        CZPhasePair(
-            correction_qubit1_deg=math.degrees(params[Z1]),
-            correction_qubit2_deg=math.degrees(params[Z2]),
-        ),
+        correction_qubit1_deg=math.degrees(params[Z1]),
+        correction_qubit2_deg=math.degrees(params[Z2]),
     )
 
 
@@ -399,7 +381,7 @@ def _measure_candidate(
     context: RunContext,
     step: ScheduleStep[int],
     arms: dict[int, RBArm],
-    candidate: _CandidateCZ,
+    candidate: CZGate.Cfg,
 ) -> float:
     """Write one terminal count table per seed and return mean survival or NaN on stop.
 
@@ -410,7 +392,6 @@ def _measure_candidate(
         builder = TimelineBuilder(
             context.soccfg,
             reps=cfg.reps,
-            initial_delay=cfg.initial_delay,
             relax_delay=cfg.relax_delay,
         )
         readout = MuxReadout("readout", cfg.readout)
@@ -422,7 +403,7 @@ def _measure_candidate(
             cfg.depth,
             x90=(cfg.x90_qubit1, cfg.x90_qubit2),
             x180=(cfg.x180_qubit1, cfg.x180_qubit2),
-            cz=(candidate.drive, candidate.phases),
+            gate=candidate,
         )
         builder.emit(readout, tag="terminal")
         prog = builder.build()
@@ -661,9 +642,9 @@ class CZOptimizeExp(Experiment[CZOptimizeResult, CZOptimizeCfg]):
         Invalid starts fail before acquiring. Stop leaves unmeasured entries NaN
         and does not tell CMA a partial generation.
         """
-        start_assets = capture_start_assets(cfg.drive)
+        start_assets = capture_start_assets(cfg.gate)
         start = prepare_start(
-            cfg.drive, context.soccfg, g_max=cfg.g_max, fast_drag=cfg.fast_drag_start
+            cfg.gate, context.soccfg, g_max=cfg.g_max, fast_drag=cfg.fast_drag_start
         )
         initial = _initial_coordinates(cfg, start)
         strategy, active = _make_strategy(cfg, initial)
@@ -705,7 +686,7 @@ class CZOptimizeExp(Experiment[CZOptimizeResult, CZOptimizeCfg]):
         with Schedule(buffer, scope=context.scope) as sched:
             for index, step in sched.repeat("evaluation", evaluations):
                 if index == 0:
-                    candidate = _CandidateCZ(cfg.drive, cfg.phase_pair)
+                    candidate = cfg.gate
                 else:
                     member = (index - 1) % cfg.popsize
                     if member == 0:

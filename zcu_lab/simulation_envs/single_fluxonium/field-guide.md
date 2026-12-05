@@ -86,10 +86,12 @@ statistics, physical raw shots and decimated traces. The density at terminal
 readout converts to populations in the DC energy basis. Readout uses DC energy
 levels and dressed cavity shifts even when a fast-flux tail remains.
 
-Only terminal readout is supported. Any earlier pulse on the readout generator
-raises ValueError before evolution. Cavity-drive Stark shifts, cavity memory
-before readout and their backaction are not implemented. A sequence requiring
-such a pulse must not be interpreted as a supported measurement.
+A nonterminal readout block with an ADC trigger projects the state at the start
+of the readout pulse. Repeated triggers on that block share one projection.
+An earlier pulse on the readout generator without an ADC trigger is a cavity
+drive. The environment raises `ValueError` before evolution rather than modeling
+its Stark shifts, cavity memory or backaction. See the
+[timeline contract](../../../lib/zcu_tools/simulators/single_fluxonium/environment/README.md#complete-timelines).
 
 Solver tolerances control numerical integration, not basis convergence.
 Seed is required and selects the root RNG identity; explicit null chooses once

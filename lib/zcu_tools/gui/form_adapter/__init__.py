@@ -1,6 +1,7 @@
 """Qt-free Form generator from core cfg declarations and authored starting trees."""
 
 from ._modules import ModuleValues
+from ._seeds import IncompatibleSlotFamilyError
 from .context import FormContext
 from .device_name import DeviceName
 from .diagnostics import FieldDiagnostic, SeedSource

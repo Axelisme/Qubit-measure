@@ -135,3 +135,56 @@ def test_done_returns_next_recipe_handoff(tmp_path: Path, following: str) -> Non
         release_first.set()
         release_next.set()
         client.context.session.close()
+
+
+def test_done_with_zero_wait_retires_the_original_handoff(tmp_path: Path) -> None:
+    published, release, done_accepted = Event(), Event(), Event()
+
+    @recipe("synthetic", "Continue after the original interactive analysis")
+    async def synthetic(session: RecipeSession, inputs: Inputs) -> Report:
+        tab = session.open_tab("synthetic")
+        await tab.run()
+        await tab.analyze("primary", result=Fit, interactive=True)
+        return Report(count=inputs.count)
+
+    client = make_client(
+        tmp_path,
+        InteractiveGui(done_accepted).respond,
+        recipes=(synthetic,),
+        recipe_host_factory=blocking_host_factory(published, release, release),
+    )
+    try:
+        initial = client.call("synthetic", {"count": 9}).data
+        key = initial["execution"]
+        assert initial["status"] == "interactive"
+        assert published.wait(10)
+        command = {"tab": "tab-1", "payload": {"command": "done"}}
+        with pytest.raises(ValueError, match="timeout"):
+            client.call("tab_interact", {"tab": "tab-1", "timeout": 0})
+        with pytest.raises(ValueError, match="timeout"):
+            client.call("tab_interact", {**command, "timeout": -1})
+        with pytest.raises(ValueError, match="timeout"):
+            client.call("tab_interact", {**command, "timeout": None})
+        assert not done_accepted.is_set()
+
+        reply = client.call("tab_interact", {**command, "timeout": 0}).data
+        assert done_accepted.is_set()
+        assert reply == {"status": "running", "execution": key}
+        checked = client.context.session.recipes.get(key).snapshot()
+        assert checked.status == "running"
+        assert checked.pending_analysis is None
+
+        release.set()
+        final = client.call("wait", {"execution": key, "timeout": 10}).data
+        assert final["status"] == "completed"
+        assert final["execution"] == key
+        assert final["report"] == {"count": 9}
+        assert sum(name == "tab.interact" for name, _ in client.transport.sent) == 1
+        assert all(
+            "timeout" not in params
+            for name, params in client.transport.sent
+            if name == "tab.interact"
+        )
+    finally:
+        release.set()
+        client.context.session.close()

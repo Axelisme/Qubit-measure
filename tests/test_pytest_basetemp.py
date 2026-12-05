@@ -1,8 +1,6 @@
 """Exercise basetemp ownership at the pytest session/process boundary."""
 
 import json
-import os
-import shutil
 import subprocess
 import sys
 import time
@@ -11,29 +9,15 @@ from pathlib import Path
 
 import pytest
 
+from tests._pytest_checkout import install_pytest_checkout
+
 pytest_plugins = ["pytester"]
 pytestmark = [pytest.mark.requires_subprocess, pytest.mark.uses_wall_clock]
 
 
 @pytest.fixture
 def checkout(pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """Install the real pytest configuration in a small synthetic checkout."""
-    repo = Path(__file__).resolve().parents[1]
-    tests = pytester.path / "tests"
-    tests.mkdir()
-    for name in (
-        "__init__.py",
-        "conftest.py",
-        "_cache_environment.py",
-        "_failure_log.py",
-        "_qt_process.py",
-        "_temp_directory_guard.py",
-    ):
-        shutil.copyfile(repo / "tests" / name, tests / name)
-    shutil.copyfile(repo / "pyproject.toml", pytester.path / "pyproject.toml")
-    monkeypatch.setenv("PYTHONPATH", os.pathsep.join((str(repo), str(repo / "lib"))))
-    monkeypatch.delenv("PYTEST_ADDOPTS", raising=False)
-    return tests
+    return install_pytest_checkout(pytester.path, monkeypatch)
 
 
 @contextmanager

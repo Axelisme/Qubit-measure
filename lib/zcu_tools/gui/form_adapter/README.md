@@ -1,6 +1,6 @@
 # gui/form_adapter — 從輸入型別生成 Form
 
-**Last updated:** 2026-12-03，native cfg 診斷路徑
+**Last updated:** 2026-12-05，module metadata 與 CZ inline pulse 表單
 
 **讀者：** framework-dev。Adapter 輸入型別與持久 Spec 的表單推導與轉換契約。
 
@@ -28,7 +28,8 @@ Whole `dict`／`Mapping` 欄位的 `Expr(...)` 在 `Form(...)` 宣告入口以 `
 生成器集中處理兩條翻譯政策，host 與 `gui.form` 使用轉換結果：
 
 - `FieldMeta` 的 label、unit、decimals、description、group、readonly 與 element_label 轉成 `Display`，core 欄位與 module 欄位共用同一個翻譯。`Display` 按明示屬性疊加，外層明示的 False／None 也優先；未指定屬性沿用 alias。生成器用 `Display.overlay` 加上 hidden 或 sweep 政策，保留其餘屬性的未指定狀態。`InputDefault` 等其他 metadata 仍整份覆蓋。唯讀不把欄位改成單值 Literal，原有數值型別與精度保留。Sweep 型別分支上的 annotation validators 也保留於 nullable 欄位，驗證投影後的實際座標；None 不執行該分支驗證。Sweep 的 decimals 與 unit 傳到 start／stop、center／span 與 step float 欄位，不套 n。外層保留 unit 作為軸標示。
-- 生成 module 欄位時，選填的 `desc` 不在 model、input、description 與寫入路徑。`to_cfg` 驗證成 Spec 時由 Spec 預設補回。從 library 複製成 inline 或 `input_from_spec` 時，原 description 被丟棄，所以編輯後會變回預設。Readout 的必填通道照常可編輯；Pulse cfg 不保存 `ro_ch`、`mux_*`、`mask` 或 `outsel`。範本 seed 屏蔽欄位時，註冊入口拒絕，訊息寫出 template id 與 seed 路徑；`to_cfg` 只由 Spec 預設補回。其他欄位的字串 seed 照舊是字面值。屏蔽政策由生成器固定。
+- Module `metadata` 不在生成的表單欄位、input 或寫入路徑。Convert to inline、`Slot(copy=True)` 和 `input_from_spec` 都不帶入 metadata。保留 library 引用的 Slot 照常 materialize，包含來源的 metadata。Module 條目編輯器在表單外保留 metadata，見 [session](../session/README.md#結構)。
+  範本不能 seed metadata，錯誤指出 template id 與欄位路徑。Readout 的必填通道仍可編輯；Pulse cfg 不保存 `ro_ch`、`mux_*`、`mask` 或 `outsel`。
 
 一般 tagged-model union 也由生成器宣告 converter，不依欄位名選擇行為。Native model branches 遞迴投影其內的 SweepCfg、module 與巢狀 model，並在 to_cfg 還原當前 branch 的 native 值。手寫 FormModel branches 保留作者的輸入宣告與 hooks。None→分支使用目標初值，必填欄位保持未填。不同分支沿 ADR-0079 繼承同名同可編輯型別的 raw，其餘欄位使用目標初值。同分支重選保留 raw，不保存離開分支的草稿。作者的 metadata 或 model hook converter 優先。明確預設 None 的 model union 補入 null，讓初始選單顯示 None。此政策不改 `gui.form` 無 converter 時只切 selection 的契約。
 
@@ -47,6 +48,8 @@ Standalone native waveform 欄位沿用 module 的 ref／inline 投影。選項�
 `readout/pulse` 直接編輯平鋪的 generator 與 ADC 欄位。`gen_ch` 與 `ro_ch` 必填且可編輯；一般 Pulse 沒有 `ro_ch`。單一 `freq` 同時供兩者使用，不從其他欄位推導通道或補值。Waveform 仍可保留 child library key。
 
 `readout/mux` 沿用 module 的 ref／inline 與 Convert to inline。Scalar 欄位分別編輯，tones 使用一般 model-list 的 indexed editing，每筆 tone 的 freq、gain、phase、ro_ch 與 label 都是獨立欄位。它沒有 waveform 或逐 tone 引用。生成器不推導 mux group 或 resonator 校準初值。
+
+`gate/cz` 的兩支 pulse 是 inline model，不提供 pulse key 選擇。若 `Slot("$coupler.module.cz")` 引用 library gate，先對 gate 執行 Convert to inline，再編輯各支 pulse。編輯只改表單草稿，不改 library。各 pulse 的 waveform 仍可選 key 或 inline。
 
 Core-cfg 表單可用 `field_order=("participants", "tones", ...)` 把指定頂層欄位放在前面。未列欄位維持原相對順序，nested model 不變。空 tuple 沿用原序，tree 的寫入順序不控制畫面。未知或重複欄位在建構時以 ValueError 拒絕。持久 Spec 的非空 field_order 也以 ValueError 拒絕，保留繼承的欄位順序與 validators。
 

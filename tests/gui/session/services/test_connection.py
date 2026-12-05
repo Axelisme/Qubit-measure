@@ -8,7 +8,11 @@ async signal tests (offline remote success / failure) where the bg submit matter
 
 from __future__ import annotations
 
+import json
+import logging
+import os
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock
 
@@ -30,6 +34,7 @@ from zcu_tools.gui.session.services.connection import (
     SoCConnectionService,
 )
 from zcu_tools.gui.session.services.progress import ProgressService
+from zcu_tools.simulators.startup import install_simulation_soc
 
 from tests.gui._completion_helpers import on_connection_failed
 from tests.gui._progress_fakes import DirectProgressTransport
@@ -53,7 +58,7 @@ def real_bg(qapp):
 def released_boards(monkeypatch) -> list[object]:
     """Stand in for the Pyro boundary: offline proxies and a release recorder."""
     import zcu_tools.qick_remote as remote
-    from zcu_tools.experiment.simulation import white_noise
+    from zcu_tools.simulators.environment import white_noise
 
     def proxy(ip, port):
         env = white_noise(load_soccfg(), std_adc=1.0, seed=None, routes=((0, 0),))
@@ -184,7 +189,7 @@ def test_connect_bumps_soc_not_context_version(qapp, real_bg):
 # ---------------------------------------------------------------------------
 
 
-def test_connect_sync_mock_sets_soc_and_emits_payload(qapp):
+def test_connect_sync_sets_soc_and_emits_payload(qapp):
     """Synchronous connect publishes board identity and releases its lease."""
     gate = OperationGate(EventBus())
     state = _make_state()
@@ -203,7 +208,8 @@ def test_connect_sync_mock_sets_soc_and_emits_payload(qapp):
     # The shared _apply_connection side effects fired synchronously.
     assert state.version.get("soc") == soc_before + 1
     assert len(payloads) == 1
-    assert payloads[0].is_mock is True
+    assert payloads[0].soc is soc
+    assert payloads[0].soccfg is soccfg
     # Lease released, no lingering active token.
     assert not gate.has_active(OperationKind.SOC_CONNECT)
 
@@ -212,7 +218,7 @@ def test_successful_endpoint_changes_and_failed_reconnect_preserves_it(
     qapp, monkeypatch
 ):
     import zcu_tools.qick_remote as remote
-    from zcu_tools.experiment.simulation import white_noise
+    from zcu_tools.simulators.environment import white_noise
 
     svc, _bg, _handles = _make_svc()
     assert not svc.has_soc()
@@ -224,7 +230,7 @@ def test_successful_endpoint_changes_and_failed_reconnect_preserves_it(
 
     monkeypatch.setattr(remote, "make_soc_proxy", proxy)
     svc.connect_sync(ConnectRemoteRequest(ip="192.0.2.1", port=8888))
-    assert svc.is_mock_soc()
+    assert svc.has_soc()
     assert svc.connected_endpoint() == {"address": "192.0.2.1", "port": 8888}
 
     def fail(ip: str, port: int):
@@ -234,13 +240,12 @@ def test_successful_endpoint_changes_and_failed_reconnect_preserves_it(
     with pytest.raises(ConnectionRefusedError, match="offline"):
         svc.connect_sync(ConnectRemoteRequest(ip="192.0.2.2", port=8888))
     assert svc.has_soc()
-    assert svc.is_mock_soc()
     assert svc.connected_endpoint() == {"address": "192.0.2.1", "port": 8888}
 
 
 def test_gui_async_remote_connect_updates_the_successful_endpoint(qapp, monkeypatch):
     import zcu_tools.qick_remote as remote
-    from zcu_tools.experiment.simulation import white_noise
+    from zcu_tools.simulators.environment import white_noise
 
     def proxy(ip: str, port: int):
         assert (ip, port) == ("192.0.2.3", 8000)
@@ -256,14 +261,10 @@ def test_gui_async_remote_connect_updates_the_successful_endpoint(qapp, monkeypa
     assert svc.connected_endpoint() == {"address": "192.0.2.3", "port": 8000}
 
 
-def test_runtime_soc_replacement_and_uninstall_forward_board_identity(monkeypatch):
-    """Board identity belongs to the installed SoC, not its acquisition path."""
+def test_runtime_soc_replacement_and_uninstall_publish_board_pair(monkeypatch):
     import zcu_tools.qick_remote as remote
 
     class Board:
-        def __init__(self, is_mock: bool) -> None:
-            self.is_mock = is_mock
-
         def get_cfg(self) -> dict[str, object]:
             return {}
 
@@ -272,41 +273,37 @@ def test_runtime_soc_replacement_and_uninstall_forward_board_identity(monkeypatc
     svc, _background, _handles = _make_svc(state=state, bus=bus)
     facts: list[SocChangedPayload] = []
     bus.subscribe(SocChangedPayload, facts.append)
-    remote_board = Board(is_mock=True)
+    remote_board = Board()
     config = MagicMock()
     monkeypatch.setattr(remote, "make_soc_proxy", lambda *_: (remote_board, config))
 
     svc.connect_sync(ConnectRemoteRequest(ip="192.0.2.1", port=8888))
-    assert svc.is_mock_soc() is True
-    assert facts[-1].is_mock is True
+    assert facts[-1].soc is remote_board
+    assert facts[-1].soccfg is config
 
     context_version = state.version.get("context")
     soc_version = state.version.get("soc")
-    local_board = Board(is_mock=False)
-    svc.install_soc(local_board, config)
+    local_board, local_config = Board(), MagicMock()
+    svc.install_soc(local_board, local_config)
     assert state.session_env.soc is local_board
-    assert svc.get_soccfg() is config
-    assert svc.is_mock_soc() is False
+    assert svc.get_soccfg() is local_config
     assert svc.connected_endpoint() == {"address": None, "port": None}
     assert state.version.get("soc") == soc_version + 1
     assert state.version.get("context") == context_version
     assert facts[-1].soc is local_board
-    assert facts[-1].is_mock is False
+    assert facts[-1].soccfg is local_config
 
     svc.uninstall_soc()
     assert svc.has_soc() is False
     assert svc.get_soccfg() is None
-    assert svc.is_mock_soc() is False
     assert state.version.get("soc") == soc_version + 2
     assert state.version.get("context") == context_version
     assert facts[-1].soc is None
     assert facts[-1].soccfg is None
-    assert facts[-1].is_mock is False
 
     # Uninstalling does not permanently lock the connection owner.
     svc.connect_sync(ConnectRemoteRequest(ip="192.0.2.2", port=8888))
     assert svc.has_soc() is True
-    assert svc.is_mock_soc() is True
 
 
 def test_service_releases_only_the_boards_it_connected(monkeypatch, released_boards):
@@ -332,6 +329,80 @@ def test_service_releases_only_the_boards_it_connected(monkeypatch, released_boa
 
     svc.uninstall_soc()
     assert released_boards == [first, second]
+
+
+def test_simulation_startup_logs_paths_after_install(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    svc, _, _ = _make_svc()
+    model_yaml = tmp_path / "working model.yaml"
+    profile_yaml = tmp_path / "board profile.yaml"
+
+    with caplog.at_level(logging.INFO):
+        install_simulation_soc(
+            lambda command: command(),
+            lambda: svc.install_soc(MagicMock(), MagicMock()),
+            logger=logging.getLogger("simulation_startup"),
+            source="synthetic",
+            model_yaml=model_yaml,
+            profile_yaml=profile_yaml,
+        )
+
+    installed = caplog.messages.index("SoC installed")
+    records = [
+        json.loads(message.removeprefix("Simulation SoC source: "))
+        for message in caplog.messages[installed + 1 :]
+        if message.startswith("Simulation SoC source: ")
+    ]
+    assert records == [
+        {
+            "pid": os.getpid(),
+            "source": "synthetic",
+            "model_yaml": str(model_yaml),
+            "profile_yaml": str(profile_yaml),
+        }
+    ]
+
+
+@pytest.mark.parametrize("transition", ["replace", "uninstall"])
+def test_simulation_startup_source_precedes_later_soc_change(
+    transition: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    svc, _, _ = _make_svc()
+    svc.install_soc(MagicMock(), MagicMock())
+
+    def owner_then_next_command(command: Callable[[], None]) -> None:
+        command()
+        # Another owner command can run before the startup worker resumes.
+        if transition == "replace":
+            svc.install_soc(MagicMock(), MagicMock())
+        else:
+            svc.uninstall_soc()
+
+    with caplog.at_level(logging.INFO):
+        install_simulation_soc(
+            owner_then_next_command,
+            lambda: svc.install_soc(MagicMock(), MagicMock()),
+            logger=logging.getLogger("simulation_startup"),
+            source="in-memory",
+            model_yaml=None,
+            profile_yaml=None,
+        )
+
+    facts = [
+        message
+        for message in caplog.messages
+        if message.startswith("Simulation SoC source: ")
+        or message in {"SoC replaced", "SoC uninstalled"}
+    ]
+    install, source_record, later_change = facts
+    assert install == "SoC replaced"
+    assert later_change == (
+        "SoC replaced" if transition == "replace" else "SoC uninstalled"
+    )
+    source = json.loads(source_record.removeprefix("Simulation SoC source: "))
+    assert source["model_yaml"] is None
+    assert source["profile_yaml"] is None
 
 
 def test_failed_release_is_logged_and_uninstall_completes(monkeypatch, caplog):

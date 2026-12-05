@@ -1,6 +1,6 @@
 # Shared session UI
 
-**Last updated:** 2026-12-02，公式波形渲染密度與其決策
+**Last updated:** 2026-12-04，Arb 預覽重畫與關閉
 
 **讀者：** framework-dev、agent。查找共用 dialog 的 owner，以及 UI 命令交給 session 的接縫。
 
@@ -19,6 +19,12 @@ ArbWaveformDialog 的公式編輯器在 Normalize 旁提供 Samples/µs。預覽
 資產的 recipe 未指定密度時顯示 1000；儲存時若填 1000，recipe 不寫出密度欄位。
 密度不是有限正數，或算出的樣本數超過上限時，編輯器用同一個警示標籤顯示原因並停用 Save。
 密度與樣本上限的契約見 [資產與 recipe 約束](../../../resources/waveform_assets.md#資產與-recipe-約束)。
+
+Arb 使用原生 QtAgg。資料、游標、resize 與 DPR 的重畫由同一個 dialog 排程。繪圖期間若內容或尺寸改變，繪圖返回後補畫。
+同步 Qt 截圖會先交付待畫的 frame，再由 QtAgg 畫出像素。QtAgg 仍調整 Figure 尺寸與轉換滑鼠座標。
+Dialog 用 [LifetimeScope](../../README.md#callback-lifetime-lifetimepy) 管理重畫、公式 debounce、編輯動作與預覽回呼。
+關閉先取消未開始的工作。Dialog 在原生繪圖或 paint 期間持有 Qt parent chain，等操作返回後才發出 Qt `finished`。
+同一 instance 重新顯示時建立新 scope，未算完的 draft 重新排程，不沿用舊回呼。
 
 公式編輯器把渲染密度放在畫面上，不只在背後保留原值。例如打開 FAST-DRAG 資產時 Samples/µs 顯示 10000，改公式後照 10000 重算與預覽。這條只約束 ArbWaveformDialog 的公式編輯器；密度的格式與上限由 resources 擁有。使用者 2026-12-02 採用這個建議：「好，这两个都采用建议」。比較過的選項見[討論紀錄](../../../../../docs/discussions/2026-12-02-fast-drag-formula-render-density.md)。
 
@@ -49,6 +55,7 @@ Dialog 保留版面、tracked table、live mode、timer、status、檔案對話�
 Dialog 將保存、還原與匯出交給 trial，再協調 caretaker、控件呈現與檔案 I/O。Programmatic 預填只通知一次；user edit 保留清結果、同步狀態、保存與 debounce 順序。校準先呈現 offset，再發布成功 status。
 Snapshot 與 codec 位於 `gui/session/predictor_cache.py`，predictor.json v2 格式不變，非法草稿不覆寫上次 cache。
 Trial 不安裝到量測 session，也不寫回 component。明確的 Save as 才寫指定 predictor 檔案。
+宿主以 `set_read_only` 停用 Predictor 的本機編輯、模型另存與圖表工具列的 Customize、Subplots 和 Save，不切換 live mode。唯讀時關窗不寫 cache。表格與曲線仍可查看，縮放、平移與切圖照常。圖表編輯器使用 Qt modal，模型與圖片的儲存 chooser 使用 Qt 非 native modal。圖片匯出失敗由宿主提供的 `DialogPresenter` 呈現。控制權交接由宿主決定，見 ADR-0070。
 
 UI 回呼、訂閱與 timer 經 [LifetimeScope](../../README.md#callback-lifetime-lifetimepy) 登記。
 Owner 在拆除時關閉 scope，先停用回呼再釋放資源。

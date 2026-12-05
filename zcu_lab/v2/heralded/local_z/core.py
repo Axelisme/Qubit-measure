@@ -27,6 +27,7 @@ from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
     Classify,
+    CZGate,
     Pulse,
     Reset,
     SweepCfg,
@@ -40,7 +41,6 @@ from zcu_lab.v2.support.paired_counts import (
     POINT_ALIAS_DESCRIPTION,
     validate_qubit_tones,
 )
-from zcu_lab.v2.support.paired_drive import QubitDriveCfg
 from zcu_lab.v2.support.paired_ramsey import (
     CountQuadratures,
     complete_projections,
@@ -167,11 +167,11 @@ class LocalZHeraldedCfg(ConfigBase):
             label="Qubit2 Xπ/2", description="Prepare and project Qubit2 coherence."
         ),
     ]
-    drive: Annotated[
-        QubitDriveCfg,
+    gate: Annotated[
+        CZGate.Cfg,
         FieldMeta(
-            label="Dual-line drive",
-            description="Use both calibrated drive lines for every CZ gate.",
+            label="Gate",
+            description="Use the aligned CZ gate for the Ramsey train; stored corrections are not applied.",
         ),
     ]
     readout: Annotated[
@@ -220,14 +220,6 @@ class LocalZHeraldedCfg(ConfigBase):
             description="Number of times to accumulate each projection.",
         ),
     ] = Field(default=1, gt=0)
-    initial_delay: Annotated[
-        float,
-        FieldMeta(
-            label="Initial delay",
-            unit="µs",
-            description="Delay before the first repetition.",
-        ),
-    ] = 1.0
     relax_delay: Annotated[
         float,
         FieldMeta(
@@ -243,8 +235,8 @@ class LocalZHeraldedCfg(ConfigBase):
         """Raise ValueError for invalid tone calibration, pulses or train lengths."""
         validate_qubit_tones(self.readout, self.qubit1_tone, self.qubit2_tone)
         for drive, x90 in (
-            (self.drive.qubit1, self.x90_qubit1),
-            (self.drive.qubit2, self.x90_qubit2),
+            (self.gate.pulse_qubit1, self.x90_qubit1),
+            (self.gate.pulse_qubit2, self.x90_qubit2),
         ):
             if drive.ch != x90.ch:
                 raise ValueError("CZ and X90 must use the same target generator")
@@ -313,7 +305,8 @@ class LocalZHeraldedExp(Experiment[LocalZHeraldedResult, LocalZHeraldedCfg]):
             ),
             result_type=LocalZHeraldedResult,
             cfg_type=LocalZHeraldedCfg,
-            cfg_schema_version="1.0",
+            # ADR-0069: Replacing drive with gate requires a new cfg major.
+            cfg_schema_version="3.0",
             tag="heralded/local_z",
             result_builder=restore_result,
         )
@@ -335,7 +328,6 @@ class LocalZHeraldedExp(Experiment[LocalZHeraldedResult, LocalZHeraldedCfg]):
                 builder = TimelineBuilder(
                     context.soccfg,
                     reps=config.reps,
-                    initial_delay=config.initial_delay,
                     relax_delay=config.relax_delay,
                 )
                 builder.add_loop("target", 2)
@@ -351,14 +343,9 @@ class LocalZHeraldedExp(Experiment[LocalZHeraldedResult, LocalZHeraldedCfg]):
                     for t, x90 in enumerate(x90s):
                         with cases.case(t):
                             builder.emit(Pulse(f"prepare_qubit{t + 1}", x90))
-                drive1 = Pulse("cz_qubit1", config.drive.qubit1)
-                drive2 = Pulse("cz_qubit2", config.drive.qubit2)
-                for gate in range(n):
-                    line1, line2 = f"drive_qubit1_{gate}", f"drive_qubit2_{gate}"
-                    builder.fork("default", into=[line1, line2])
-                    builder.emit(drive1, timeline=line1)
-                    builder.emit(drive2, timeline=line2)
-                    builder.join(line1, line2, into="default")
+                gate = CZGate("cz", config.gate)
+                for _ in range(n):
+                    builder.emit(gate)
                 builder.delay_by_timeline()
                 with builder.branch(by="target", align_timeline=True) as cases:
                     for t, x90 in enumerate(x90s):

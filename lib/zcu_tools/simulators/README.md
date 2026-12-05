@@ -1,8 +1,8 @@
 # Physical simulator models
 
-**Last updated:** 2026-11-23, telemetry provenance and physical v2 capture
+**Last updated:** 2026-12-04, standalone environments and startup source logging
 
-**Readers:** framework-dev, lab-author, agent. Locate physical model configuration, numerics and environment builders.
+**Readers:** framework-dev, lab-author, agent. Build and own offline environments. Locate model configuration and numerics.
 
 [ADR-0072](../../../docs/adr/0072-module-boundaries.md) defines model placement and framework dependencies.
 [ADR-0078](../../../docs/adr/0078-evolution-module-boundary.md) governs evolution integration and preparation lifetimes.
@@ -13,22 +13,22 @@ Each model owns its topology, YAML schema and environment assembly.
 Import the builder from its `environment` package and the YAML loader from `config`:
 
 ```python
+from zcu_tools.program import load_soccfg
 from zcu_tools.simulators.ftf.config import load_ftf
 from zcu_tools.simulators.ftf.environment import ftf
 
 settings = load_ftf(model_path)
-environment = ftf(settings, soccfg=soccfg)
+environment = ftf(settings, soccfg=load_soccfg(board_path))
 ```
 
-The caller supplies `model_path` and a `QickConfig` built from independent board YAML.
+The caller supplies separate model and board YAML paths. `load_soccfg` reads the board
+without creating a SoC or selecting a model. A caller that already has a decoded
+mapping can use `program.build_soccfg` instead.
 Model YAML explicitly supplies RNG seeds, bath occupations, projection weight floors and
 existing numerical controls. A null root seed chooses once at startup; a null
 bath occupation uses the circuit temperature. Every receiver supplies background
 period and pivot, even when zero depth and slope disable the effect.
 Off/identity defaults remain optional. Missing required fields report dotted paths.
-After acquisitions drain, the host closes the backend and then its devices.
-The builders retain the framework's `SimulationEnvironment` and public acquisition contracts.
-
 | Model | Configuration | Environment | Model numerics |
 | --- | --- | --- | --- |
 | FTF | [config](ftf/config/README.md) | [environment](ftf/environment/README.md) | [physics](ftf/physics/README.md) |
@@ -41,16 +41,133 @@ There are no compatibility imports at the former `experiment`, `resources` or `s
 ## Framework boundary
 
 `simulate` retains evolution, ADC sampling, baths, dephasing, numeric drift,
-source-line response and component Hamiltonians. `experiment` retains environment
-bundles, `white_noise`, readout planning and common drive-track conversion.
+source-line response and component Hamiltonians. `simulators` owns the environment
+bundle, white-noise factory, warmup and shared readout planning.
 `resources.simulation_schema` and `resources.yaml` retain neutral records and YAML decoding.
-The `framework-no-simulators` forbidden import contract covers every framework package.
-`simulators` may consume those mechanisms; framework packages cannot import model code.
+`framework-no-simulators` forbids framework imports of `simulators`.
+`simulator-environments-no-host` forbids `simulators` from importing Experiment or GUI.
 C9 also checks top-level import cycles. C16 prevents models from importing lab definitions.
 
 Startup scripts and caller-owned model YAML live in
 [`zcu_lab/simulation_envs`](../../../zcu_lab/simulation_envs/README.md).
-The startup changes only select the new model imports.
+`startup.install_simulation_soc` runs the caller's install and source log in one
+session-owner command. The caller supplies the logger and paths. Environment
+factories never log GUI provenance. See [source handoff](../../../zcu_lab/simulation_envs/README.md#查核目前的模擬來源).
+
+## Environment ownership
+
+`SimulationEnvironment` carries `soc`, its matching `soccfg`, the `devices`
+manager and a description. Its `create_device(type_name, address)` retrieves an
+explicitly addressed startup `FakeDevice` without resetting its value. It rejects
+unknown types and addresses. The environment keeps address metadata, not a second
+instance registry. Anonymous devices have no reconnect identity.
+
+Reuse the bundle for later acquisitions, including across Notebook cells.
+Acquisition does not close the backend. After all acquisitions finish, call
+`environment.close()` to wait for any startup preparation and release the backend.
+This does not cancel acquisition or close devices. Do not start another acquisition
+on the closed environment. Close is a no-op for white noise, which has no backend
+resources to release.
+
+Standalone callers also close the device manager. In scripts, put the device
+cleanup in a `finally` block so it runs if the backend cleanup raises:
+
+```python
+try:
+    environment.close()
+finally:
+    environment.devices.close_all_devices()
+```
+
+GUI startup closes the backend and any devices it did not transfer. The GUI closes
+devices it accepted. Builders remain responsible for cleanup before they return.
+
+`zcu_tools.simulators.environment.white_noise(soccfg, *, std_adc, seed, routes)`
+uses independent Gaussian I/Q samples with standard deviation `std_adc` in ADC units.
+Routes are `(generator, ADC)` pairs or `"all"`. Use an integer seed to replay the
+same acquisition sequence, or `None` to choose a random root once. This factory
+binds `simulate.white_noise` to Program's acquisition formats and models no pulse response.
+See the [white-noise example](../../../zcu_lab/simulation_envs/white_noise/README.md).
+
+`zcu_tools.simulators.environment.load_environment(path)` runs a trusted Python file
+and calls its zero-argument `build_environment()` once. It requires a returned
+`SimulationEnvironment`. It neither discovers files nor sandboxes the builder.
+
+## Shared readout planning
+
+`readout_plan.py` owns shared QICK drive/readout waveform conversion without
+settings or circuit physics. `drive_track` converts compiled start and duration
+ticks separately, so identical duration ticks give identical durations at any
+onset. The track ends at `start_ns + duration_ns`, which can differ by one ulp
+from converting the absolute end tick. The readout planner converts absolute
+start and end ticks separately. Neither path resnaps to 2 ns. All three
+environments share this timing, carrier-phase and envelope contract.
+See [ADR-0084](../../../docs/adr/0084-simulation-integer-time-base.md#時間契約).
+`classify_readout` separates terminal blocks, triggered nonterminal projective
+reads and untriggered cavity drives at each point. Projective reads group the
+coherent tones and bound receiver triggers at one projection time. The planner
+uses the ADC conversion to subtract the receiver's flight time from the window
+endpoints without moving the sample grid. A block's pairing interval starts at
+emission and includes ringdown until the next block starts or the point ends.
+The planner records each window's intersecting blocks separately. The last
+intersection sets its owner. At one point, windows with the same ADC and owner
+share one event and one pulse history: the union of their intersecting blocks,
+once per block. An earlier member pulse can leave a field in a later window that
+does not intersect that pulse's block. Membership never comes from another ADC
+or owner. ADCs observing the same event share the CTMC path, not pulse lists or
+receiver noise.
+
+A window entirely before the first block produces only its receiver baseline.
+It uses an existing event without field grids for that ADC at that point.
+Across points the planner first fills the per-event grid counts set by field
+windows. Remaining baseline grids use an event with no field grids at any point,
+preferring terminal. The planner neither mixes baseline and field grids nor adds
+a projection. It rejects an unrepresentable placement with the ADC, trigger and
+reason.
+`ReadoutPartition.terminal_pulses` retains terminal tones even when no ADC observes
+them. Projective block counts and each ADC's per-event grid counts must match
+across points.
+`read_event_contents` detaches each trigger's matched pulses and grid.
+`readout_contents` detaches terminal pulses and ADC grids without pairing.
+Callers can opt in to `allow_receiver_only` on `classify_readout` and
+`readout_contents`. If the selected generator has no active pulses at any point,
+classification returns no pulse blocks and contents retain the bound ADC grids
+with empty pulses. Each point's first trigger supplies its endpoint. Missing
+terminal pulses at only some points still raise `ValueError`.
+Both content functions pass each trigger's demodulation frequency and phase to
+its sample grid. `logical_event_contents` retains chronological physical events
+and each grid's original channel-local trigger column. `map_readout_events` localizes phases,
+expands point/event contents and supplies the per-content output permutation.
+Single and FTF share this mapping; six uses single's preparation interface.
+The shared planner converts common-origin carrier phases to pulse-local phases. Environment planners supply
+`ReadoutDrive` calibration and retain responsibility for receiver binding,
+physical models, evolution and sampling.
+
+Before evolution or sampling, each environment also requires equal projective
+counts and per-ADC/event grid counts across templates in one numeric preparation.
+Conflicts name the templates and layouts. Six applies this rule per routed
+physical source, not across independent cavities. Single's public `preflight`
+validates a cavity's complete ADC observation set; `prepare_readouts` builds one
+shared projection chain. Six preflights all routed sources before preparing any.
+All ADCs retain the same logical-event axis, using empty grids for events they
+do not observe. No ADC must observe terminal, but each must observe some event.
+
+Environment runtimes apply rank-1 DC energy projections at the start of each
+triggered nonterminal readout block. FTF resets the cavity field to vacuum at
+each projection and continues each DC state whose probability meets the floor
+once per point and layer. ADC samples one chain per shot for raw
+and trace, keeping herald and terminal reads paired. Compact integrated bins
+encode per-event state counts, not a physical joint across events. Program uses
+single-shot IQ for masks, classification and reducers when those require shots.
+ADC CTMC jumps during herald affect IQ only, not later density evolution. The
+projective model excludes MIST, IQ-clustered projection and data-dependent
+feedback for active reset.
+Pruning thresholds and diagnostics belong to the
+[single](single_fluxonium/environment/README.md#complete-timelines),
+[six](six_fluxonium/environment/README.md#routing-and-acquisition) and
+[FTF](ftf/environment/README.md#cavity-drives) settings/runtime contracts.
+Templates without projective reads retain their existing raw, integrated and
+decimated outputs.
 
 ## Acquire telemetry
 

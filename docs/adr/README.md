@@ -26,7 +26,7 @@ ADR 宣告 package 之間的依賴方向時，同時在 `.importlinter` 建立�
 
 原則：組合根與開發工具只經 assembly 依賴使用者 lab，固定量表場景則不依賴 lab，見 [ADR-0072](0072-module-boundaries.md#使用者空間的依賴原則)。
 原則：模擬器（`simulate`）是封閉的子模塊，不 import `zcu_tools` 其他 package；具體裝置模型由使用方經聲明介面提供，見 [ADR-0072](0072-module-boundaries.md#模擬器是封閉的子模塊模型由使用方聲明)。
-原則：拿掉 `SimulationAcquireMixin`，Program 不留任何模擬邏輯、參數或型別，見 [ADR-0072〈真實 acquire 與模擬邊界〉](0072-module-boundaries.md#真實-acquire-與模擬邊界)。
+原則：拿掉 `SimulationAcquireMixin`，Program 不留任何模擬邏輯、參數或型別，見 [ADR-0072〈真實 acquire 與模擬邊界〉](0072-module-boundaries.md#真實-acquire-與模擬邊界)。環境工廠與呼叫者的清理責任見[獨立模擬的組裝與清理](0072-module-boundaries.md#獨立模擬的組裝與清理)。
 
 - [0072 — 模組定位與依賴邊界](0072-module-boundaries.md)：Package 定位、依賴方向、各實驗獨立取數與 analysis 小摘要契約，依賴方向由 `.importlinter` 檢查。
 
@@ -64,6 +64,8 @@ ADR 宣告 package 之間的依賴方向時，同時在 `.importlinter` 建立�
 
 原則：便利性的小功能要等同一個問題多次出現才加，錯誤結果、資料遺失或擋住流程的問題第一次就修，見 [ADR-0075](0075-agent-interface-layers.md#先做簡單設計再按需加法)。
 
+原則：agent 改 parameters、library、aliases 一律直接編輯檔案再呼叫 `context.reload`，傳給 API 的路徑參數寫成陣列，見 [ADR-0075](0075-agent-interface-layers.md#agent-編輯規則)。
+
 原則：guide 寫給懂物理、沒看過實作的讀者，只介紹實驗與它的行為；板子限制與底層報錯的判讀放知識庫的 judge 條目，見 [ADR-0075](0075-agent-interface-layers.md#判讀依據放知識庫)。
 
 - [0068 — 遠端前端、傳輸與 agent 介面](0068-remote-transport.md)：共用傳輸、holder dispatch、RPC／MCP 與事件錯誤投影。局部等待策略見 [Fluxdep Auto Align／search](../../lib/zcu_tools/gui/app/fluxdep/README.md#auto-align-與-search-的等待)與 [Measure MCP `device_setup`](../../lib/zcu_tools/mcp/measure/README.md#device-setup-的等待)。
@@ -74,7 +76,7 @@ ADR 宣告 package 之間的依賴方向時，同時在 `.importlinter` 建立�
 
 原則：同一種資料不因屬於 global 或 point 分成兩套型別或方法，選檔用 `point: str | None`（None 是 global），見 [ADR-0063](0063-persistence-ownership.md#同一種資料不因-global-或-point-分兩套)。
 
-- [0063 — Persistence 保存權威與資料契約](0063-persistence-ownership.md)：保存權威、Container 讀寫、Run metadata、[Run 時固定值](0063-persistence-ownership.md#run-時固定值)、library 與 component 升級邊界。
+- [0063 — Persistence 保存權威與資料契約](0063-persistence-ownership.md)：保存權威、Container 讀寫、Run metadata、[Run 時固定值](0063-persistence-ownership.md#run-時固定值)、[module metadata](0063-persistence-ownership.md#module-metadata)、library 與 component 升級邊界。
 - [0080 — datafile 通用容器格式與獨立介面](0080-datafile-generic-container.md)：只接受 Container major 3；提供單一 Variable 的選讀與無 I/O 結構檢查。
 - [0081 — Global 與 point 資料以磁碟為真相](0081-point-data-disk-sync.md)：Global／point 以磁碟為真相、write-through、watcher 與 revision 樂觀鎖。
 - [0082 — Component flux frame 與明確升級](0082-component-flux-frame.md)：Component offset／signed periods、flux_dev 與明確 v1→v2→v3 升級鏈。
@@ -83,7 +85,9 @@ ADR 宣告 package 之間的依賴方向時，同時在 `.importlinter` 建立�
 
 原則：一般實驗由取數端加總或平均已完成 rounds，Result 不留 round 軸；這是建議，需要逐輪資料時可把 round 迴圈放在最外層，見 [ADR-0083](0083-program-macros-and-timelines.md#round-在取數端歸約)。
 
-原則：實驗 cfg 可為統一命名改欄位。改名升 schema major，不遷移、不留 alias，舊 run 在結果仍相容時保留 Result 與 metadata。擴張值域而不改結構時，若新 writer 能寫出舊 validator 拒絕的值，就升 schema minor；新版仍讀得回舊合法 cfg。見 [ADR-0069](0069-experiment-core-and-frontends.md#cfg-欄位改名與-schema-版本)。
+原則：實驗 cfg 可為統一命名改欄位。改名或移除持久欄位升 schema major，不遷移、不留 alias，舊 run 在結果仍相容時保留 Result 與 metadata。擴張值域而不改結構時，若新 writer 能寫出舊 validator 拒絕的值，就升 schema minor；新版仍讀得回舊合法 cfg。見 [ADR-0069](0069-experiment-core-and-frontends.md#cfg-欄位改名與-schema-版本)。
+
+原則：首發等待由 Program 處理，Lab 不公開 cfg 欄位，也不從 cfg 推導。見 [ADR-0069〈首發等待屬於 Program〉](0069-experiment-core-and-frontends.md#首發等待屬於-program)。
 
 原則：adapter 解析元件身分，cfg 收位置數值，分析 options 收顯示名。同一位置不跨層翻譯，實驗只驗所需能力，見 [ADR-0069](0069-experiment-core-and-frontends.md#身分定位與顯示)。
 

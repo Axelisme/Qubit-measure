@@ -61,6 +61,7 @@ if TYPE_CHECKING:
     from zcu_tools.gui.session.device_control import DeviceControlPort
     from zcu_tools.gui.session.parameters import DocumentSetCapture
     from zcu_tools.gui.session.predictor_control import PredictorControlPort
+    from zcu_tools.gui.widgets import DialogPresenter
 
 logger = logging.getLogger(__name__)
 
@@ -147,6 +148,7 @@ class PredictorDialog(QDialog):
         self._parameter_provider = parameter_provider or (lambda: None)
         self._persistent_on_close = persistent_on_close
         self._live_mode = False
+        self._read_only = False
         self._suppress_state_changed = False
         self._caretaker: SingleFileCaretaker[PredictorSnapshot, None] | None = None
         self.setWindowTitle("Predictor")
@@ -217,7 +219,6 @@ class PredictorDialog(QDialog):
         self._initialize_trial(params)
 
     def _build_transition_group(self) -> QGroupBox:
-        # ── Tracked transitions group (predict controls + table + remove) ──
         transitions_group = QGroupBox("Tracked transitions")
         transitions_layout = QVBoxLayout(transitions_group)
 
@@ -280,7 +281,6 @@ class PredictorDialog(QDialog):
         return self._transition_controls_row
 
     def _build_calibration_group(self) -> QGroupBox:
-        # ── Calibration: measured frequency -> local offset correction ────────
         calibration_group = QGroupBox("Calibration")
         calibration_form = QFormLayout(calibration_group)
         self._calibration_freq_field = EvalNumericField(
@@ -345,7 +345,7 @@ class PredictorDialog(QDialog):
             self.set_parameters(params)
         else:
             self._refresh_curves()
-        self._sync_live_mode_controls()
+        self._sync_edit_controls()
         self._curve_tabs.currentChanged.connect(self._emit_state_changed)
 
     def parameters(self) -> ModelParams:
@@ -420,8 +420,15 @@ class PredictorDialog(QDialog):
         save_predictor_file(destination, self._trial.predictor_file())
 
     def _on_save_as_clicked(self) -> None:
+        if not self._edits_allowed:
+            return
+        # ADR-0070: keep the modal chooser visible to Local handover admission.
         filename, _filter = QFileDialog.getSaveFileName(
-            self, "Save predictor as", "", "Predictor JSON (*.json)"
+            self,
+            "Save predictor as",
+            "",
+            "Predictor JSON (*.json)",
+            options=QFileDialog.Option.DontUseNativeDialog,
         )
         if not filename:
             return
@@ -433,18 +440,13 @@ class PredictorDialog(QDialog):
         self._set_status(f"Saved predictor: {filename}")
 
     def enable_parameter_cache(self, *, cache_dir: Path | None = None) -> None:
-        """Restore and enable versioned user-cache persistence for this trial.
+        """Restore and enable predictor.json user-cache persistence.
 
-        None uses SingleFileCaretaker's existing zcu_tools/gui user-cache root
-        (platformdirs, with a temporary-directory fallback). An explicit directory
-        isolates a caller's cache. The file is predictor.json, never a component
-        DocumentStore. Enabling restores immediately, replacing current inputs;
-        subsequent edits and close atomically save local model, energy params,
-        flux frame, known native device_values and axis_device. Restore replaces
-        all five parts of the editable trial, not component storage.
-        Read, version or data errors restore an empty trial and display an error.
-        Save I/O errors leave the trial editable and display an error. Calling
-        twice raises ValueError rather than silently changing the cache owner.
+        None uses the default user cache; pass a directory to isolate the file.
+        Restore replaces model, energies, flux, device values and axis, not component
+        storage. Writable edits and close save atomically; read-only close skips saving.
+        An invalid cache restores an empty trial and displays an error. Save I/O
+        errors report a failure and leave the draft editable. Calling twice raises ValueError.
         """
         if self._caretaker is not None:
             raise ValueError("Parameter cache is already enabled")
@@ -479,7 +481,7 @@ class PredictorDialog(QDialog):
         self._parameter_editor.refresh_from_trial()
 
     def _save_parameters(self) -> None:
-        if self._caretaker is not None:
+        if self._caretaker is not None and not self._read_only:
             try:
                 self.capture_persisted_state()
             except PredictorInputError:
@@ -613,6 +615,22 @@ class PredictorDialog(QDialog):
     def _on_close_requested(self) -> None:
         self.reject()
 
+    def set_dialog_presenter(self, presenter: DialogPresenter) -> None:
+        """Use the host's notification policy for image export errors."""
+        self._curve_tabs.set_dialog_presenter(presenter)
+
+    def set_read_only(self, *, read_only: bool) -> None:
+        """Lock local trial/figure edits, model saves and image saves; keep viewing.
+
+        The host supplies this flag. Clearing it preserves the live-mode and
+        calibration gates and the existing draft. This does not switch live
+        mode, query control authority or recalculate the predictor.
+        """
+        if read_only != self._read_only:
+            self._read_only = read_only
+            self._sync_edit_controls()
+            self._curve_tabs.set_write_actions_enabled(enabled=not read_only)
+
     def set_live_mode(self, *, enabled: bool, status: str | None = None) -> None:
         """Toggle app-driven live display mode.
 
@@ -620,7 +638,7 @@ class PredictorDialog(QDialog):
         the host app, while the user can still inspect the plot/table selection.
         """
         self._live_mode = bool(enabled)
-        self._sync_live_mode_controls()
+        self._sync_edit_controls()
         if self._live_mode:
             self._debounce_timer.stop()
             self._refresh_curves()
@@ -637,9 +655,13 @@ class PredictorDialog(QDialog):
                 error=False,
             )
 
-    def _sync_live_mode_controls(self) -> None:
-        enabled = not self._live_mode
-        self._parameter_editor.set_live_mode(enabled=self._live_mode)
+    @property
+    def _edits_allowed(self) -> bool:
+        return not self._read_only and not self._live_mode
+
+    def _sync_edit_controls(self) -> None:
+        enabled = self._edits_allowed
+        self._parameter_editor.set_editable(editable=enabled)
         for widget in (
             self._predict_value_spin,
             self._add_from_spin,
@@ -658,10 +680,6 @@ class PredictorDialog(QDialog):
         self._curve_tabs.clear_curves()
         self._set_all_value_columns("—")
 
-    # ------------------------------------------------------------------
-    # Device-value selector helpers
-    # ------------------------------------------------------------------
-
     def _set_predict_value(self, value: float, *, update_status: bool = True) -> None:
         self._set_axis_input(value)
         self._predict_value_spin.blockSignals(True)
@@ -672,10 +690,6 @@ class PredictorDialog(QDialog):
         self._update_value_columns()
         if update_status:
             self._set_status(f"Device value: {self._predict_value_spin.value():.6g}")
-
-    # ------------------------------------------------------------------
-    # Table helpers
-    # ------------------------------------------------------------------
 
     def _rebuild_table(self) -> None:
         """Rebuild the QTableWidget rows from self._tracked.
@@ -746,6 +760,8 @@ class PredictorDialog(QDialog):
         return resolved.frequency_mhz
 
     def _calibration_block_status(self) -> CalibrationReadiness | None:
+        if self._read_only:
+            return CalibrationReadiness("Read-only predictor view", is_error=False)
         return self._trial.calibration_readiness(
             live_mode=self._live_mode,
             selected=self._selected_transitions(),
@@ -819,10 +835,6 @@ class PredictorDialog(QDialog):
                 if item is not None:
                     item.setText(text)
 
-    # ------------------------------------------------------------------
-    # Curve refresh
-    # ------------------------------------------------------------------
-
     def _refresh_curves(self) -> None:
         """Refresh the curve view, then settle table values only after successful rendering."""
         self._parameter_editor.refresh_errors()
@@ -882,6 +894,8 @@ class PredictorDialog(QDialog):
 
     def _on_add_clicked(self) -> None:
         """Validate and add the transition from the add-row spinboxes."""
+        if self._read_only:
+            return
         if self._live_mode:
             self._set_status(
                 "Live mode keeps tracked transitions read-only.", error=False
@@ -896,6 +910,8 @@ class PredictorDialog(QDialog):
 
     def _on_remove_selected(self) -> None:
         """Remove ALL currently selected transitions and refresh."""
+        if self._read_only:
+            return
         if self._live_mode:
             self._set_status(
                 "Live mode keeps tracked transitions read-only.", error=False
@@ -910,10 +926,6 @@ class PredictorDialog(QDialog):
         self._rebuild_table()
         self._refresh_curves()
         self._emit_state_changed()
-
-    # ------------------------------------------------------------------
-    # Spinbox / canvas bidirectional coupling
-    # ------------------------------------------------------------------
 
     def _set_axis_input(self, value: float) -> None:
         try:
@@ -934,7 +946,7 @@ class PredictorDialog(QDialog):
 
     def _on_spinbox_changed(self, value: float) -> None:
         """Spinbox changed → move all canvas markers; schedule debounced column update."""
-        if self._live_mode:
+        if not self._edits_allowed:
             return
         self._set_axis_input(value)
         self._curve_tabs.set_marker(value)
@@ -949,7 +961,7 @@ class PredictorDialog(QDialog):
         recompute (table f/|n|/|phi|) is debounced so motion does not recompute
         on every pixel.
         """
-        if self._live_mode:
+        if not self._edits_allowed:
             return
         self._set_axis_input(value)
         self._predict_value_spin.blockSignals(True)
@@ -960,7 +972,7 @@ class PredictorDialog(QDialog):
 
     def _on_canvas_lock(self, value: float) -> None:
         """Marker locked (second click) → final immediate recompute of the columns."""
-        if self._live_mode:
+        if not self._edits_allowed:
             return
         self._set_axis_input(value)
         self._predict_value_spin.blockSignals(True)

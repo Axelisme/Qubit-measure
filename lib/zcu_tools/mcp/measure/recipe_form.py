@@ -4,7 +4,7 @@ This module projects the public app wire. It does not generate defaults,
 resolve library entries, evaluate input, or reconstruct a CfgSchema tree.
 """
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
@@ -39,23 +39,23 @@ def dotted_path(path: object) -> RecipeFieldPath:
     return tuple(int(part) if part.isdecimal() else part for part in parts)
 
 
-def field_path(path: RecipeFieldPath) -> RecipeFieldPath:
-    """Validate a nonempty typed path carrier, without resolving owner fields.
+def field_path(path: Sequence[object]) -> RecipeFieldPath:
+    """Return validated logical path segments without resolving owner fields.
 
-    Strings are field names and nonnegative integers are original list indexes.
-    Booleans, blank names and dotted-string carriers raise ValueError. Names
-    containing dots are literal names; no splitting or name/index lookup occurs.
+    Strings are literal names and nonnegative integers are original list indexes.
+    Booleans, blank names and dotted-string carriers raise ValueError.
     """
-    if isinstance(path, str) or not path:
+    if isinstance(path, (str, bytes, bytearray)) or not path:
         raise ValueError("field must be a nonempty typed path")
-    if any(
-        (isinstance(part, str) and (not part or part != part.strip()))
-        or (type(part) is int and part < 0)
-        or (not isinstance(part, str) and type(part) is not int)
-        for part in path
-    ):
-        raise ValueError("field requires nonblank names or nonnegative int indexes")
-    return tuple(path)
+    segments: list[str | int] = []
+    for part in path:
+        if (isinstance(part, str) and part and part == part.strip()) or (
+            type(part) is int and part >= 0
+        ):
+            segments.append(part)
+        else:
+            raise ValueError("field requires nonblank names or nonnegative int indexes")
+    return tuple(segments)
 
 
 @dataclass(frozen=True)

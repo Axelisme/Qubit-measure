@@ -1,6 +1,6 @@
 # `zcu_tools.gui.app.measure`
 
-**Last updated:** 2026-12-03，Run 前表單診斷
+**Last updated:** 2026-12-05，持久 Library 範本查詢與 render
 
 **讀者：** framework-dev。量測 GUI 的組裝、分頁、tab admission 與 Run／Load／Save 分工。
 
@@ -181,7 +181,7 @@ Framework 不 import lab 來選腳本。視窗顯示後，`after_show` 在 Qt lo
 `build_app_services()` constructs the app-local services and injects their driven
 ports. UI and remote code submit tab, run/analyze, save, writeback and session
 commands through the exposed control facets. `Controller` owns app composition,
-lifecycle, experiment reload, template creation and library-edit orchestration.
+lifecycle, experiment reload, and library template discovery and rendering.
 It does not duplicate the existing facet commands.
 
 `AppServices.session` and read-only `Controller.session_services` expose that
@@ -217,8 +217,9 @@ result entries and working points; SoC connects the board and displays soccfg
 through `Controller.soc_control`. The named `soc` window supports remote screenshots.
 Session dialogs remain available for inspection during Run or remote control.
 Run disables Entry and SoC submissions. Inspect, Devices and ARB retain their
-existing Run policy. Remote control makes all five shared dialogs read-only;
-Local restores editing subject to each dialog's Run and validation gates.
+existing Run policy. Remote control makes the shared dialogs read-only,
+including [Predictor](ui/README.md). Local restores editing subject to each
+dialog's Run and validation gates.
 
 `Controller.session_services.soc_connection.install_soc` / `uninstall_soc` publish
 a caller-built board on the owner thread. `register_device` adopts a built driver through DeviceService.

@@ -16,7 +16,7 @@ A separate pulse generator and ADC handle single-tone scans. The environment
 has no coupler, qubit-qubit interaction or crosstalk matrix.
 
 Startup loads [`../profiles/qick_216_v2.yaml`](../profiles/qick_216_v2.yaml)
-through `PROFILE_PATH`, builds it with `program.build_soccfg` and passes it as
+through `PROFILE_PATH`, builds it with `program.load_soccfg` and passes it as
 required `soccfg=`. This shared board YAML follows the port types in
 `bitfiles/qick_216_v2.hwh`, not its channel count or numbering.
 Q1 through Q6 use drive generators 1 through 6. Pulse readout uses gen0/ADC0;
@@ -222,7 +222,11 @@ a response; the accepted qubit Runs used 16384 reps. Start with a short scan,
 then choose averaging from the observed contrast and scatter. A finite curve
 or nonzero span alone is not a calibration result.
 
-Only terminal readout is supported. Earlier readout-generator pulses are outside
-the single-cavity model's supported sequence. The six cavities do not form a
-joint radiatively coupled readout model. This environment cannot validate
-coupled-qubit gates or shared-line collective cavity effects.
+Both the pulse and mux routes support mid-sequence projective readout. Each
+mid-sequence readout block requires a matching ADC trigger. The request still
+requires a terminal readout tone. The environment rejects untriggered cavity
+drives before evolution. Check the remaining constraints in the
+[environment's routing and acquisition contract](../../../lib/zcu_tools/simulators/six_fluxonium/environment/README.md#routing-and-acquisition).
+The six cavities do not form a joint radiatively coupled readout model. This
+environment cannot validate coupled-qubit gates or shared-line collective
+cavity effects.

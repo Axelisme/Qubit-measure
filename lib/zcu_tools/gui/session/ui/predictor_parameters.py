@@ -61,7 +61,7 @@ class PredictorParameterEditor(QGroupBox):
         self._on_replaced = on_replaced
         self._on_status = on_status
         self._on_flux_loaded = on_flux_loaded
-        self._live_mode = False
+        self._editable = True
         self._updating_parameters = False
         self._parameter_fields: dict[QLineEdit, str] = {}
         self._build_controls()
@@ -182,7 +182,7 @@ class PredictorParameterEditor(QGroupBox):
                 self._model_combo.findData(self._trial.model)
             )
             for field in self._selected_parameter_fields():
-                field.setEnabled(not self._live_mode)
+                field.setEnabled(self._editable)
                 field.setText(
                     self._trial.energy_text(
                         self._trial.model, self._parameter_fields[field]
@@ -228,7 +228,7 @@ class PredictorParameterEditor(QGroupBox):
             self._file_combo.setCurrentIndex(index)
 
     def _on_parameters_changed(self, *_args: object) -> None:
-        if self._updating_parameters:
+        if self._updating_parameters or not self._editable:
             return
         self._trial.select_model(str(self._model_combo.currentData()))
         for model, fields in (
@@ -261,14 +261,13 @@ class PredictorParameterEditor(QGroupBox):
         except (ExpectedError, OSError) as exc:
             self._file_hint.setText(str(exc))
             logger.exception("predictor file listing failed")
-        self._file_combo.setEnabled(
-            not self._live_mode and self.selected_file() is not None
-        )
-        self._file_load_btn.setEnabled(
-            not self._live_mode and self.selected_file() is not None
-        )
+        can_load = self._editable and self.selected_file() is not None
+        self._file_combo.setEnabled(can_load)
+        self._file_load_btn.setEnabled(can_load)
 
     def _on_load_file_clicked(self) -> None:
+        if not self._editable:
+            return
         try:
             self.load_file()
         except (ExpectedError, OSError, ValueError) as exc:
@@ -276,10 +275,12 @@ class PredictorParameterEditor(QGroupBox):
         else:
             self._set_status("Loaded predictor file into local trial", error=False)
 
-    def set_live_mode(self, *, enabled: bool) -> None:
-        """Lock/unlock all model and file controls, retaining nullable inputs."""
-        self._live_mode = enabled
-        editable = not enabled
+    def set_editable(self, *, editable: bool) -> None:
+        """Enable local model/file input, or close its pickers and lock it in place."""
+        self._editable = editable
+        if not editable:
+            self._model_combo.hidePopup()
+            self._file_combo.hidePopup()
         for field in self._parameter_fields:
             field.setEnabled(editable)
         self._model_combo.setEnabled(editable)

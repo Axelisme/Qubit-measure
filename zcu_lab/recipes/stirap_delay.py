@@ -145,7 +145,7 @@ async def stirap_delay(
     tab.check_ready()
 
     await tab.run()
-    try:
+    with tab.save_on_exit():
         analysis = await tab.analyze("primary", result=StirapDelaySummary)
         if analysis.result is None:
             return StirapDelayReport(analysis_failure=analysis.reason)
@@ -159,8 +159,6 @@ async def stirap_delay(
             ),
             writeback_applied=False,
         )
-    finally:
-        tab.save()
 
 
 DEFINITION = stirap_delay

@@ -6,6 +6,7 @@ from collections.abc import Callable, Mapping
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from fnmatch import fnmatchcase
+from json import dumps
 from types import MappingProxyType
 from typing import TYPE_CHECKING
 
@@ -23,7 +24,11 @@ from zcu_tools.gui.session.context_types import (
     ContextSourceUnavailableError,
     FileRevision,
 )
-from zcu_tools.resources.context.library import LibrarySnapshot, ModuleLibraryDocument
+from zcu_tools.resources.context.library import (
+    LIBRARY_PARTITIONS,
+    LibrarySnapshot,
+    ModuleLibraryDocument,
+)
 from zcu_tools.resources.document_store import DocumentValue
 from zcu_tools.resources.entry import (
     ComponentSchema,
@@ -37,9 +42,11 @@ from zcu_tools.resources.entry import (
 from zcu_tools.resources.entry.aliases import AliasValue
 from zcu_tools.resources.entry.roles import resolve_names
 from zcu_tools.resources.entry.storage import StorageBinding
-from zcu_tools.resources.projection import ProjectionPathError, projection_value
-
-_LIBRARY_PARTITIONS = ("pulses", "readout", "reset", "waveforms")
+from zcu_tools.resources.projection import (
+    ProjectionPath,
+    ProjectionPathError,
+    projection_value,
+)
 
 if TYPE_CHECKING:
     from zcu_tools.gui.session.context_types import ContextSourceFault, DocumentSetRef
@@ -476,16 +483,18 @@ class DocumentSetCapture:
             return self._point.summary(describe)
         return describe(self._point.model_dump(mode="python", serialize_as_any=True))
 
-    def snapshot_value(self, path: str) -> object:
+    def snapshot_value(self, path: ProjectionPath) -> object:
         """Project a native snapshot path from this fixed capture without I/O.
 
-        Dotted paths begin with point, library, target or aliases. Resource owners
-        validate only the chosen subtree; full components keep model invariants.
-        List indices must be canonical nonnegative decimals. InvalidInputError
-        names the first unreadable segment. Schema/source failures propagate.
+        Pass segments starting with point, library, target or aliases. String
+        keys are literal; only nonnegative integers index sequences. Resource
+        owners validate only the chosen subtree. InvalidInputError names the
+        first unreadable segment. Schema/source failures propagate.
         This does not perform wire conversion or grant mutation authority.
         """
-        section, *suffix = path.split(".")
+        if not path:
+            raise InvalidInputError("Snapshot path must be a nonempty array")
+        section, *suffix = path
         segments = tuple(suffix)
         try:
             if section == "point":
@@ -511,7 +520,9 @@ class DocumentSetCapture:
                 return projection_value(rows, segments)
             raise ProjectionPathError(section)
         except ProjectionPathError as exc:
-            raise InvalidInputError(f"Invalid snapshot path {path!r}: {exc}") from exc
+            raise InvalidInputError(
+                f"Invalid snapshot path {dumps(path, ensure_ascii=False, default=repr)}: {exc}"
+            ) from exc
 
     def bind_aliases(
         self,
@@ -662,7 +673,7 @@ class DocumentSetCapture:
         if (
             len(parts) != 3
             or parts[0] == "general"
-            or parts[1] not in _LIBRARY_PARTITIONS
+            or parts[1] not in LIBRARY_PARTITIONS
         ):
             raise ValueError(f"Expected a library root: {path!r}")
         kind = "waveform" if parts[1] == "waveforms" else "module"
@@ -705,7 +716,7 @@ class DocumentSetCapture:
         parts = resolved.split(".")
         if len(parts) < 2 or parts[0] == "general":
             return None
-        if parts[1] in _LIBRARY_PARTITIONS:
+        if parts[1] in LIBRARY_PARTITIONS:
             return resolved
         if parts[1] == "module" and len(parts) > 3:
             root = self.library_key(".".join(parts[:3]))
@@ -763,7 +774,7 @@ class DocumentSetCapture:
         if (
             len(parts) > 1
             and parts[0] != "general"
-            and parts[1] in (*_LIBRARY_PARTITIONS, "module")
+            and parts[1] in (*LIBRARY_PARTITIONS, "module")
         ):
             raise InvalidInputError(
                 f"Parameter path is not point-readable: {path!r}",

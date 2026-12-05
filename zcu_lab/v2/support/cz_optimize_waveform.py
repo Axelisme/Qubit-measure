@@ -13,6 +13,7 @@ from qick.asm_v2 import QickProgramV2
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.core.waveform_format import WaveformSamples
 from zcu_tools.program.v2 import (
+    CZGate,
     Pulse,
     PulseCfg,
     TimelineBuilder,
@@ -20,8 +21,6 @@ from zcu_tools.program.v2 import (
     pulse_output_scale,
 )
 from zcu_tools.program.v2.modules.waveform import InMemoryArbWaveformCfg, WaveformCfg
-
-from zcu_lab.v2.support.paired_drive import QubitDriveCfg
 
 # Three I harmonics retain the FAST-DRAG spectral design. Q uses their
 # derivative, not separate weights. Fixing one I weight eliminates scale.
@@ -250,7 +249,7 @@ def _starting_coefficients(
 
 
 def prepare_start(
-    drive: QubitDriveCfg,
+    gate: CZGate.Cfg,
     board: QickConfig,
     *,
     g_max: float,
@@ -258,13 +257,14 @@ def prepare_start(
 ) -> StartShape:
     """Evaluate aligned pulses and seed the search without changing evaluation 0.
 
-    Compare shapes on Qubit1's grid and require equal compiled durations. If
+    Use both native pulses from gate and compile them for board. Compare
+    shapes on Qubit1's grid and require equal compiled durations. If
     given, fast_drag must describe the selected calibrated asset's design;
     use its weights and β directly. Cosine seeds only c1. Project other
     shapes onto the FAST-DRAG form. Reject an empty or nonfinite start and
     g_max values that overdrive either line in arb playback.
     """
-    first, second = drive.qubit1, drive.qubit2
+    first, second = gate.pulse_qubit1, gate.pulse_qubit2
     start = _starting_envelope(first.waveform, board, first.ch)
     second_on_first_grid = (
         start
@@ -273,7 +273,7 @@ def prepare_start(
     )
     if not _same_start(start, second_on_first_grid):
         raise ValueError(
-            "drive.qubit1.waveform and drive.qubit2.waveform must have the same CZ shape and duration"
+            "gate.pulse_qubit1.waveform and gate.pulse_qubit2.waveform must have the same CZ shape and duration"
         )
     ch = first.ch
     first_cycles = _compiled_cycles(first, board)
@@ -307,7 +307,7 @@ def prepare_start(
     coefficients /= anchor
     original = _native_style(start.style)
     arb_gains = []
-    for name, pulse in (("qubit1", first), ("qubit2", second)):
+    for name, pulse in (("pulse_qubit1", first), ("pulse_qubit2", second)):
         gain = (
             float(pulse.gain)
             * p0
@@ -317,7 +317,7 @@ def prepare_start(
         max_raw_gain = abs(gain) * g_max
         if max_raw_gain > 1.0:
             raise ValueError(
-                f"g_max with drive.{name}.gain produces |raw gain|={max_raw_gain} > 1 for arb"
+                f"g_max with gate.{name}.gain produces |raw gain|={max_raw_gain} > 1 for arb"
             )
         arb_gains.append(gain)
     return StartShape(
