@@ -277,6 +277,67 @@ def test_main_lists_related_documents_and_hits_for_a_diff(
     assert "hit: docs/guide.md:1: small (given): The `Plan` is small." in lines
 
 
+@pytest.mark.parametrize("base_ref", ["fork-point", "review-base"])
+def test_main_lists_candidate_changes_and_reads_before_text_at_the_fork(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], base_ref: str
+) -> None:
+    for folder in ("committed", "draft", "untracked", "upstream"):
+        (tmp_path / folder).mkdir()
+        (tmp_path / folder / "README.md").write_text("Notes.\n", encoding="utf-8")
+    plan = tmp_path / "committed/plan.py"
+    draft = tmp_path / "draft/work.py"
+    shared = tmp_path / "upstream/shared.py"
+    plan.write_text("class Plan:\n    size = 1\n", encoding="utf-8")
+    draft.write_text("SIZE = 1\n", encoding="utf-8")
+    shared.write_text("UPSTREAM = 1\n", encoding="utf-8")
+    (tmp_path / "guide.md").write_text(
+        "See `Plan`, `UPSTREAM`, and `upstream/new.py`.\n", encoding="utf-8"
+    )
+    _commit_base(tmp_path)
+    _git(tmp_path, "tag", "fork-point")
+    _git(tmp_path, "branch", "candidate")
+    _git(tmp_path, "switch", "-c", "review-base")
+    plan.write_text("class Plan:\n    size = 2\n", encoding="utf-8")
+    shared.write_text("UPSTREAM = 2\n", encoding="utf-8")
+    (tmp_path / "upstream/new.py").write_text("NEW = 1\n", encoding="utf-8")
+    _git(tmp_path, "add", "-A")
+    _git(tmp_path, "commit", "-qm", "Advance review base")
+    _git(tmp_path, "switch", "candidate")
+    plan.write_text("class Plan:\n    size = 2\n", encoding="utf-8")
+    _git(tmp_path, "commit", "-qam", "Update plan")
+    draft.write_text("SIZE = 2\n", encoding="utf-8")
+    (tmp_path / "untracked/new.py").write_text("NEW = 2\n", encoding="utf-8")
+
+    assert main([base_ref, "--root", str(tmp_path)]) == 0
+
+    lines = capsys.readouterr().out.splitlines()
+    assert {line for line in lines if line.startswith("related:")} == {
+        "related: committed/README.md  (README chain of committed/plan.py)",
+        "related: draft/README.md  (README chain of draft/work.py)",
+        "related: untracked/README.md  (README chain of untracked/new.py)",
+    }
+    assert [line for line in lines if line.startswith("hit:")] == [
+        "hit: guide.md:1: Plan (changed name): See `Plan`, `UPSTREAM`, and `upstream/new.py`."
+    ]
+
+
+def test_main_rejects_a_base_without_a_common_ancestor(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "guide.md").write_text("Notes.\n", encoding="utf-8")
+    _commit_base(tmp_path)
+    _git(tmp_path, "branch", "candidate")
+    _git(tmp_path, "switch", "--orphan", "unrelated")
+    _git(tmp_path, "commit", "--allow-empty", "-qm", "Other root")
+    _git(tmp_path, "switch", "candidate")
+
+    with pytest.raises(SystemExit) as error:
+        main(["unrelated", "--root", str(tmp_path)])
+
+    assert error.value.code == 2
+    assert "unrelated has no common ancestor with HEAD" in capsys.readouterr().err
+
+
 def test_main_keeps_binary_changed_paths_in_the_readme_chain(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

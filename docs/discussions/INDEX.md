@@ -247,6 +247,7 @@
 
 ## 測試與驗證
 
+- 2026-12-06 [品質工具的 base 以 merge-base 判定](2026-12-06-gate-base-merge-base.md)：比較基準。明填的 base 解析成與 HEAD 的 merge-base，移動中的 base 分支不再把新改動算給候選；派工時手算的改動清單也用同一個 base。
 - 2026-12-05 [實驗定義的快照比較](2026-12-05-entry-snapshot.md)：驗收方式。改 Form、adapter 或預設值時比較 base 與 candidate 的 entry 快照，不寫 pytest 預期值、不存標準答案；共用 fixture 補合成 JPA 讓 JPA 入口開表。
 - 2026-12-03 [pytest 中的 Matplotlib callback 例外](2026-12-03-pytest-matplotlib-callbacks.md)：測試例外政策。新 registry 省略處理器時重拋原例外，明定處理器、Qt 捕獲與產品行為不變。
 - 2026-11-27 [測試進程的 QApplication 所有權與 Qt 進程守衛](2026-11-27-qt-app-owner.md)：測試護欄。pytest-qt 按需提供進程共用的 app，守衛在破壞 app 生命週期或 wrapper 失效機制的測試 teardown 回報違規。

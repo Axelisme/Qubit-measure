@@ -282,7 +282,9 @@ def main(argv: list[str] | None = None) -> int:
 
     None reads sys.argv. Without --base, print counts and return 0, regardless
     of findings; --with-pyright includes a full-tree type pass. With --base,
-    rewrite touched Python files unless --no-fix, then run the remaining gates.
+    compare with the ref's merge-base with HEAD so later work on a moving base
+    branch is not counted. Rewrite touched Python files unless --no-fix, then
+    run the remaining gates.
     Report diagnostics from a successful registry key path check as warnings.
     Return 0 if all steps pass (including warnings), 1 for a failed step, or 2
     if the base cannot be resolved. argparse handles help and invalid CLI
@@ -296,7 +298,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--base",
         default=None,
-        help="commit to judge against; omit to report the tree's absolute counts",
+        help=(
+            "compare with this ref's merge-base with HEAD, not a moving branch's tip; "
+            "omit to report the tree's absolute counts"
+        ),
     )
     parser.add_argument(
         "--no-fix",

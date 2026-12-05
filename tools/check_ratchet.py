@@ -1,5 +1,8 @@
 """Report violation-count increases between a candidate and its base.
 
+An explicit base ref is resolved to its merge-base with HEAD, so newer work
+on a moving base branch is not counted as a candidate change.
+
 Ruff, Pyright, Radon and the file-size check report pre-existing violations. This
 compares counts per (file, rule) on both trees and reports FAIL when a count
 rises. File size contributes one violation per file over 1000 lines, not its
@@ -81,10 +84,13 @@ def _git(root: Path, *args: str) -> str:
 
 
 def resolve_base(root: Path, base: str | None) -> str:
-    """Return the commit the candidate is judged against."""
-    if base is not None:
-        return _git(root, "rev-parse", base).strip()
-    return _git(root, "merge-base", "HEAD", _DEFAULT_BASE_BRANCH).strip()
+    """Return HEAD's merge-base with the ref, ignoring later work on that ref."""
+    if base is None:
+        return _git(root, "merge-base", "HEAD", _DEFAULT_BASE_BRANCH).strip()
+    try:
+        return _support.merge_base(root, base)
+    except _support.MergeBaseError as error:
+        raise RatchetError(str(error)) from error
 
 
 def changed_paths(root: Path, base: str) -> frozenset[str]:
@@ -571,8 +577,9 @@ def run(
 ) -> dict[str, Any]:
     """Compare the candidate Git worktree at root against a base revision.
 
-    base is a Git ref, or None to use HEAD's merge-base with main. detectors is
-    an ordered iterable of names: capabilities, suppressions, ruff, pyright,
+    The baseline is HEAD's merge-base with the Git ref, or with main if base
+    is None. Later work on a moving base branch does not affect the comparison.
+    detectors is an ordered iterable of names: capabilities, suppressions, ruff, pyright,
     file-size, radon, path-correspondence or test-structure. full_pyright requires
     pyright among them and compares its configured whole tree instead of only
     changed Python files under the checked roots.
@@ -679,8 +686,9 @@ def run(
 def main(argv: list[str] | None = None) -> int:
     """Compare this checkout with --base and print a JSON regression receipt.
 
-    None reads sys.argv. The default base is merge-base HEAD main. --detector
-    restricts checks and is repeatable; --full-pyright includes unchanged callers.
+    None reads sys.argv. Compare with HEAD's merge-base with the given ref (or
+    main by default), so a moving base branch does not add unrelated changes.
+    --detector restricts checks and is repeatable; --full-pyright includes unchanged callers.
     Return 0 without increases, 1 with increases, or 2 if comparison fails.
     argparse handles help and invalid CLI syntax with SystemExit.
     """
@@ -688,7 +696,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--base",
         default=None,
-        help=f"commit to judge against (default: merge-base with {_DEFAULT_BASE_BRANCH})",
+        help=(
+            "compare with this ref's merge-base with HEAD, not a moving branch's tip "
+            f"(default ref: {_DEFAULT_BASE_BRANCH})"
+        ),
     )
     parser.add_argument(
         "--detector",
