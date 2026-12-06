@@ -22,8 +22,10 @@ from zcu_tools.analysis.readout_chain_correlation import (
 )
 from zcu_tools.analysis.readout_chain_fit import ReadoutChainSweep
 from zcu_tools.analysis.readout_chain_model import (
+    ReadoutChainParams,
     expected_n90,
     f_mode_share,
+    relaxed_start_correlation,
     wait_mode_amplitudes,
 )
 from zcu_tools.analysis.readout_chain_stats import n90_sums
@@ -293,7 +295,10 @@ class ReadoutChainT1Exp(Experiment[ReadoutChainT1Result, ReadoutChainT1Cfg]):
         """Fit the acquired N90 sweep and show correlation and model on one IQ axis.
 
         Only completed cycles count. Pass None for options; the saved cfg is
-        not needed. The error bars are sampling errors under the fitted model.
+        not needed. The plot converts each measured correlation to a wait
+        that starts from a relaxed qubit, so the model curve is two pure
+        exponentials; without a g/e decay it shows the measured r(τ). The
+        error bars are sampling errors under the fitted model.
         If their covariance calculation fails numerically, show the measured
         points without bars and still return the fit. Raise AnalysisFailed if
         there are fewer than two measured waits or no usable two-state fit.
@@ -328,52 +333,79 @@ class ReadoutChainT1Exp(Experiment[ReadoutChainT1Result, ReadoutChainT1Cfg]):
             # The same covariance failure can leave a usable A without fit errors.
             sem = None
         dense = np.linspace(waits.min(), waits.max(), 241)
-        model_means = expected_n90(dense, fit.parameters)
         # On the measured axis, mean N90 is equivalent to a sum over one cycle.
-        model = readout_chain_correlation(
-            model_means, np.ones(dense.size, dtype=np.int64), axis=measured.axis
-        )
+        model_at_waits = readout_chain_correlation(
+            expected_n90(waits, fit.parameters),
+            np.ones(waits.size, dtype=np.int64),
+            axis=measured.axis,
+        ).values
+        rates = fit.parameters.wait_rates
+        if rates.ge + rates.eg > 0.0:
+            # Each wait starts from the state the previous reads left, so r(τ)
+            # is not two exponentials. Rescale each point to a relaxed start,
+            # the reference that also splits T1 from T1b.
+            to_relaxed = (
+                relaxed_start_correlation(waits, fit.parameters, measured.axis)
+                / model_at_waits
+            )
+            curve = relaxed_start_correlation(dense, fit.parameters, measured.axis)
+            ylabel = "Read-pair correlation from a relaxed start"
+        else:
+            # Without a g/e decay there is no thermal state to start from.
+            to_relaxed = np.ones(waits.size)
+            curve = readout_chain_correlation(
+                expected_n90(dense, fit.parameters),
+                np.ones(dense.size, dtype=np.int64),
+                axis=measured.axis,
+            ).values
+            ylabel = "Read-pair correlation r(τ)"
+        values = measured.values[acquired] * to_relaxed
 
         fig, ax = plots.subplots(num="fit", figsize=(12, 9))
         ax.set_title("Readout-chain T1 · Analyze", pad=28)
-        ax.set(xlabel="Wait τ (µs)", ylabel="Read-pair correlation r(τ)")
+        ax.set(xlabel="Wait τ (µs)", ylabel=ylabel)
         if sem is None:
-            ax.plot(waits, measured.values[acquired], "o", color="C0", label="Measured")
+            ax.plot(waits, values, "o", color="C0", label="Measured")
         else:
             viewer = live_errorbar(ax, connect=False, capsize=3, label="Measured")
-            viewer.set(waits, measured.values[acquired], sem)
-        ax.plot(
-            dense,
-            model.values,
-            "-",
-            color="C1",
-            label="N90 model fit",
-        )
-        shown = _shown_t1b(summary)
-        if shown is not None and summary.t1_us is not None:
-            # As in an ordinary two-exponential T1, dash the longer decay alone;
-            # the curve settles onto it once the shorter decay has died out.
-            amplitudes = wait_mode_amplitudes(fit.parameters, measured.axis)
-            t1_amplitude, t1b_amplitude = (
-                (amplitudes.f, amplitudes.ge)
-                if summary.t1_is_f_decay
-                else (amplitudes.ge, amplitudes.f)
-            )
-            if summary.t1_us >= shown[0]:
-                name, time, amplitude = "T1", summary.t1_us, t1_amplitude
-            else:
-                name, time, amplitude = "T1b", shown[0], t1b_amplitude
-            ax.plot(
-                dense,
-                amplitude * np.exp(-dense / time),
-                "--",
-                color="C1",
-                label=f"{name} decay alone",
-            )
+            viewer.set(waits, values, sem * np.abs(to_relaxed))
+        ax.plot(dense, curve, "-", color="C1", label="N90 model fit")
+        _plot_longer_decay(ax, dense, fit.parameters, measured.axis, summary)
         ax.legend(loc="lower left", bbox_to_anchor=(0, 1), ncols=2, borderaxespad=0)
         _annotate_fit(ax, summary)
         fig.show()
         return summary
+
+
+def _plot_longer_decay(
+    ax: Axes,
+    dense: NDArray[np.float64],
+    parameters: ReadoutChainParams,
+    axis: NDArray[np.float64],
+    summary: ReadoutChainT1Analysis,
+) -> None:
+    """Dash the longer of T1 and T1b alone, when the result box shows T1b."""
+    shown = _shown_t1b(summary)
+    if shown is None or summary.t1_us is None:
+        return
+    # As in an ordinary two-exponential T1, dash the longer decay alone.
+    amplitudes = wait_mode_amplitudes(parameters, axis)
+    t1_amplitude, t1b_amplitude = (
+        (amplitudes.f, amplitudes.ge)
+        if summary.t1_is_f_decay
+        else (amplitudes.ge, amplitudes.f)
+    )
+    if summary.t1_us >= shown[0]:
+        name, time, amplitude = "T1", summary.t1_us, t1_amplitude
+    else:
+        name, time, amplitude = "T1b", shown[0], t1b_amplitude
+    ax.plot(
+        dense,
+        amplitude * np.exp(-dense / time),
+        "--",
+        color="C1",
+        label=f"{name} decay alone",
+    )
 
 
 def _analysis_summary(fit: ColdReadoutChainFit) -> ReadoutChainT1Analysis:

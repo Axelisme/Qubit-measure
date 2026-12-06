@@ -18,6 +18,7 @@ from ._readout_chain_parameters import (
     validate_parameters,
     validate_waits,
     wait_generator,
+    wait_transfers,
 )
 
 
@@ -100,33 +101,87 @@ def f_mode_share(parameters: ReadoutChainParams) -> FModeShare | None:
 
 @dataclass(frozen=True)
 class WaitModeAmplitudes:
-    """Long-wait amplitudes of the read-pair correlation r(τ) on one IQ axis.
+    """Amplitudes of the relaxed-start read-pair correlation on one IQ axis.
 
-    For waits long against the faster decay, r(τ) approaches
-    ge·exp(-(Γ_ge + Γ_eg)τ) + f·exp(-(Γ_fg + Γ_fe)τ). Both are unitless
-    and may be negative.
+    relaxed_start_correlation equals ge·exp(-(Γ_ge + Γ_eg)τ) +
+    f·exp(-(Γ_fg + Γ_fe)τ). The model r(τ) of expected_n90 approaches the
+    same sum once the wait is long enough for the qubit to relax between
+    pairs of reads. Both are unitless and may be negative.
     """
 
     ge: float
     f: float
 
 
+def relaxed_start_correlation(
+    waits_us: NDArray[np.float64],
+    parameters: ReadoutChainParams,
+    axis: NDArray[np.float64],
+) -> NDArray[np.float64]:
+    """Return the model read-pair correlation for waits from a relaxed start.
+
+    Each wait starts from a thermal g/e qubit read twice, the long-wait
+    reference of f_mode_share, instead of the state the previous reads left
+    as in expected_n90. The result is the across-wait covariance on the unit
+    IQ direction axis (I, Q), divided by the mean variance of a pair's first
+    and second reads from a thermal qubit, with shape (waits,). It equals
+    ge·exp(-(Γ_ge + Γ_eg)τ) + f·exp(-(Γ_fg + Γ_fe)τ) with the amplitudes of
+    wait_mode_amplitudes; the f term is absent when the reads never reach f.
+    Pass finite, nonnegative waits in μs. Raise ValueError for invalid
+    inputs or when Γ_ge + Γ_eg is zero, which leaves no thermal state.
+    """
+    validate_waits(waits_us)
+    start = _relaxed_start(parameters, axis)
+    transfers = wait_transfers(waits_us, parameter_vector(parameters)).real
+    return start.centered @ transfers @ start.read_mean / start.variance
+
+
 def wait_mode_amplitudes(
     parameters: ReadoutChainParams, axis: NDArray[np.float64]
 ) -> WaitModeAmplitudes:
-    """Return the IQ-axis amplitudes of the g/e and f wait decays.
+    """Return the IQ-axis amplitudes of relaxed_start_correlation by wait mode.
 
-    Use the same long-wait limit as f_mode_share: a thermal qubit read twice
-    before the wait, and a thermal qubit at the first read after it. Pass a
-    unit IQ direction (I, Q), as used for r(τ). Raise ValueError for invalid
-    parameters or when the decays are not separable: either decay rate is
-    zero or the two are equal.
+    Pass a unit IQ direction (I, Q), as used for r(τ). Raise ValueError for
+    invalid parameters or when the decays are not separable: either decay
+    rate is zero or the two are equal.
     """
-    vector = parameter_vector(parameters)
-    validate_parameters(vector)
     rates = parameters.wait_rates
     if not _separable(rates):
         raise ValueError("The g/e and f wait decays are not separable.")
+    start = _relaxed_start(parameters, axis)
+    f_projector = np.outer(np.array([0.0, 0.0, 1.0]), _f_left_vector(rates))
+    ge_projector = np.eye(3) - np.outer(np.ones(3), start.thermal) - f_projector
+    return WaitModeAmplitudes(
+        ge=float(start.centered @ ge_projector @ start.read_mean / start.variance),
+        f=float(start.centered @ f_projector @ start.read_mean / start.variance),
+    )
+
+
+@dataclass(frozen=True)
+class _RelaxedStart:
+    """Projected read moments for a wait that starts from a relaxed qubit.
+
+    thermal is the g/e/f thermal row. centered is the second read's mean IQ
+    jointly with the state it leaves for the wait, minus its product with
+    that state's distribution. read_mean is the mean projected IQ of one read
+    from each state. variance is the mean variance of a pair's first and
+    second reads.
+    """
+
+    thermal: NDArray[np.float64]
+    centered: NDArray[np.float64]
+    read_mean: NDArray[np.float64]
+    variance: float
+
+
+def _relaxed_start(
+    parameters: ReadoutChainParams, axis: NDArray[np.float64]
+) -> _RelaxedStart:
+    vector = parameter_vector(parameters)
+    validate_parameters(vector)
+    rates = parameters.wait_rates
+    if rates.ge + rates.eg == 0.0:
+        raise ValueError("A relaxed start needs a nonzero g/e wait rate.")
     moments = emission_moments(vector[:20], 2)
     read = moments[0]
     # Projected first and second IQ moments, indexed as in emission_moments.
@@ -139,23 +194,20 @@ def wait_mode_amplitudes(
     thermal = np.array([rates.eg, rates.ge, 0.0]) / (rates.ge + rates.eg)
     second_start = thermal @ read
     before = second_start @ read
-    # The second read's IQ jointly with the state it leaves for the wait.
     leaving = second_start @ first
-    centered = leaving - before * leaving.sum()
     read_mean = first.sum(axis=1)
     read_square = second.sum(axis=1)
-    # r(τ) divides by the mean variance of a pair's first and second reads.
     variance = 0.5 * (
         thermal @ read_square
         - (thermal @ read_mean) ** 2
         + second_start @ read_square
         - (second_start @ read_mean) ** 2
     )
-    f_projector = np.outer(np.array([0.0, 0.0, 1.0]), _f_left_vector(rates))
-    ge_projector = np.eye(3) - np.outer(np.ones(3), thermal) - f_projector
-    return WaitModeAmplitudes(
-        ge=float(centered @ ge_projector @ read_mean / variance),
-        f=float(centered @ f_projector @ read_mean / variance),
+    return _RelaxedStart(
+        thermal=thermal,
+        centered=leaving - before * leaving.sum(),
+        read_mean=read_mean,
+        variance=float(variance),
     )
 
 

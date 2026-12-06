@@ -11,6 +11,7 @@ from zcu_tools.analysis.readout_chain_model import (
     WaitRates,
     expected_n90,
     f_mode_share,
+    relaxed_start_correlation,
     t1_from_wait_rates,
     wait_mode_amplitudes,
 )
@@ -185,3 +186,38 @@ def test_mode_amplitudes_need_two_separable_decays() -> None:
 
     with pytest.raises(ValueError, match="separable"):
         wait_mode_amplitudes(parameters, np.array([1.0, 0.0]))
+
+
+@pytest.mark.parametrize("axis", [(1.0, 0.0), (0.6, 0.8)])
+def test_relaxed_start_correlation_is_two_pure_exponentials(
+    axis: tuple[float, float],
+) -> None:
+    parameters = _connected_readout(0.05)
+    rates = parameters.wait_rates
+    waits = np.linspace(0.0, 45.0, 13)
+    direction = np.array(axis)
+
+    amplitudes = wait_mode_amplitudes(parameters, direction)
+    correlation = relaxed_start_correlation(waits, parameters, direction)
+
+    np.testing.assert_allclose(
+        correlation,
+        amplitudes.ge * np.exp(-(rates.ge + rates.eg) * waits)
+        + amplitudes.f * np.exp(-(rates.fg + rates.fe) * waits),
+        rtol=1e-12,
+        atol=1e-14,
+    )
+
+
+def test_relaxed_start_correlation_without_f_is_one_exponential() -> None:
+    parameters = replace(
+        _connected_readout(0.0),
+        after_readout=(0.005, 0.0, 0.02, 0.0, 0.0, 0.0),
+        wait_rates=WaitRates(ge=0.004, eg=0.03, fg=0.0, fe=0.0),
+    )
+    waits = np.linspace(0.0, 45.0, 7)
+
+    correlation = relaxed_start_correlation(waits, parameters, np.array([1.0, 0.0]))
+
+    scaled = correlation * np.exp(0.034 * waits)
+    np.testing.assert_allclose(scaled, scaled[0], rtol=1e-12)
