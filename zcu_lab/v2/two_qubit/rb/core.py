@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Annotated, ClassVar, TypeAlias
+from typing import ClassVar
 
 import numpy as np
 from matplotlib.axes import Axes
 from matplotlib.ticker import MaxNLocator
 from numpy.typing import NDArray
-from pydantic import Field
 from qick import QickConfig
 from zcu_tools.analysis.failure import AnalysisFailed
 from zcu_tools.analysis.fitting import (
@@ -35,9 +34,7 @@ from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
     Classify,
-    MuxHeraldResetCfg,
     Reset,
-    ResetCfg,
     TimelineBuilder,
     TimelineProgramV2,
     shot_sums,
@@ -52,6 +49,8 @@ from zcu_lab.v2.support.paired_rb_scheduling import (
     emit_depth_sweep,
 )
 from zcu_lab.v2.support.paired_rb_sequence import RBArm, make_rb_arms
+
+from .._readout import MuxResetCfg
 
 
 @dataclass(frozen=True)
@@ -84,12 +83,7 @@ class RBAnalysis:
     reason: str | None
 
 
-_RBResetCfg: TypeAlias = Annotated[
-    ResetCfg | MuxHeraldResetCfg, Field(discriminator="type")
-]
-
-
-class RBCfg(RBInputs[_RBResetCfg]):
+class RBCfg(RBInputs[MuxResetCfg]):
     """Optional reset → paired random Clifford + own recovery → terminal read.
 
     Use None for no reset, an ordinary reset to prepare every shot, or
