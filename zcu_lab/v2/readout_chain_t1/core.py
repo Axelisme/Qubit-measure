@@ -515,16 +515,14 @@ def _annotate_fit(ax: Axes, summary: ReadoutChainT1Analysis) -> None:
         f"Status: {summary.status_text}",
         f"J/dof = {summary.residual_j / summary.dof:.4g}",
     ]
-    # Anchor below the axis label so the box cannot cover the data.
-    ax.annotate(
+    # The values go in a corner of the axes; a decaying correlation leaves
+    # the upper right empty.
+    ax.text(
+        0.98,
+        0.97,
         "\n".join(lines),
-        xy=(0.5, 0),
-        xycoords=ax.xaxis.label,
-        xytext=(0, -10),
-        textcoords="offset points",
-        annotation_clip=False,
-        ha="center",
-        ma="left",
+        transform=ax.transAxes,
+        ha="right",
         va="top",
         fontsize=10,
         bbox={"boxstyle": "round", "facecolor": "white", "edgecolor": "0.6"},
