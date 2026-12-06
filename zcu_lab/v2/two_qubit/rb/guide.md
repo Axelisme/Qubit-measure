@@ -4,11 +4,11 @@
 
 ## Before run
 
-- Check the [position and tone bindings](../guide.md#綁定位置與讀出-tones). Use Rabi-calibrated **Qubit1 Xπ/2**, **Qubit2 Xπ/2**, **Qubit1 Xπ** and **Qubit2 Xπ** from the qubit slots and **Gate** from `$coupler.module.cz`. Each X pulse uses its qubit's CZ generator. Keep the calibrated shared carrier, envelope time and start, the signed gains and the relative phase.
+- Check the [position and tone bindings](../guide.md#bind-qubit-positions-and-readout-tones). Use Rabi-calibrated **Qubit1 Xπ/2**, **Qubit2 Xπ/2**, **Qubit1 Xπ** and **Qubit2 Xπ** from the qubit slots and **Gate** from `$coupler.module.cz`. Each X pulse uses its qubit's CZ generator. Keep the calibrated shared carrier, envelope time and start, the signed gains and the relative phase.
 - The form checks the gate's ordered component names against the two bound qubits. Either missing correction makes the form Invalid. Use [Local Z](../local_z/guide.md) to fit and write back both corrections. Use full **Mux readout** with both tones' calibrated GE circles and GE Post radii; repeat GE and GE Post when changing readout.
 - **Random Clifford depths** excludes recovery. Use depth 0 as a baseline and sample across the decay; the initial 0, 1, 2, 3 is not a promise of coverage. **Sequence seeds** sorts and deduplicates IDs, as does the depth list. Add independent seeds to sample more sequences; adding Reps or Rounds only reduces counting noise. Check **Relax delay** against qubit relaxation and ringdown.
-- Blank **Reset** leaves the initial ensemble. Use ordinary reset or [mux herald](../guide.md#herald-reset-與獨立-heralded-入口) with the same full **Mux readout**. This entry then counts terminal outcomes only for passed shots; [heralded RB](../../heralded/rb/guide.md) keeps all herald outcomes.
-- Recipes `two_qubit_rb` and `heralded_rb`: omission of `depths`, `seeds`, `reps` or `rounds` keeps the form value. Null is passed to the form, not replaced by the initial value. If required blanks remain after overrides, `check_ready` fails before Run. See [shared recipe inputs](../../../recipes/two-qubit-guide.md#共用輸入) for bindings, tab reuse and overrides.
+- Blank **Reset** leaves the initial ensemble. Use ordinary reset or [mux herald](../guide.md#herald-reset-and-dedicated-heralded-entries) with the same full **Mux readout**. This entry then counts terminal outcomes only for passed shots; [heralded RB](../../heralded/rb/guide.md) keeps all herald outcomes.
+- Recipes `two_qubit_rb` and `heralded_rb`: omission of `depths`, `seeds`, `reps` or `rounds` keeps the form value. Null is passed to the form, not replaced by the initial value. If required blanks remain after overrides, `check_ready` fails before Run. See [shared recipe inputs](../../../recipes/two-qubit-guide.md#shared-inputs) for bindings, tab reuse and overrides.
 
 ## Sequences and cost
 
@@ -27,4 +27,4 @@ The fit caption reports two CZ fidelity estimates, `F_CZ = 1 − CZ error`. **Fr
 
 If the first nonzero depth misses the early decay, add shallower depths or check depth 0/1 and the pulse/readout setup. If a resolved 1/e depth of 20 Cliffords lacks tail coverage, extend toward 60 and compare the uncertainty. A broad CI with small shot SEM calls for more independent seeds. The ratio does not specify which CZ knob to change. There is no writeback.
 
-See the [legacy load note](../guide.md#opendefaults-與人工-apply) and [`zcu_lab/v2/operator-workflow.md`](../../operator-workflow.md).
+See the [legacy load note](../guide.md#open-defaults-and-manual-apply) and [`zcu_lab/v2/operator-workflow.md`](../../operator-workflow.md).

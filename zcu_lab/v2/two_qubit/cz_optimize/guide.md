@@ -6,7 +6,7 @@
 
 ## Run 前
 
-1. 核對[位置與完整 mux](../guide.md#綁定位置與讀出-tones)，為兩個位置選已校準的 Xπ/2、Xπ 和 circle classifier。各 X pulse 與同位置 CZ pulse 要用同一 generator。若用 mux herald，核對[讀出與保留條件](../guide.md#herald-reset-與獨立-heralded-入口)。
+1. 核對[位置與完整 mux](../guide.md#bind-qubit-positions-and-readout-tones)，為兩個位置選已校準的 Xπ/2、Xπ 和 circle classifier。各 X pulse 與同位置 CZ pulse 要用同一 generator。若用 mux herald，核對[讀出與保留條件](../guide.md#herald-reset-and-dedicated-heralded-entries)。
 2. **Gate** 引用 `$coupler.module.cz`。缺 slot 或任一 local Z correction 為 null 時，表單顯示 Invalid。要暫換起點，先對 Gate 按 **Convert to inline**。兩線需用相同形狀和時長的 `cosine`、`gauss`、`drag`、`const`、`arb` 或 `flat_top`。Run 比較兩線在各自 generator 上的編譯總長，包含編譯器加在末尾的零振幅段。兩線的帶號 gain 和 phase 可以不同。
 3. **Interleaved Clifford depth** 選在已量的 IRB 衰減中段。**Clifford sequence seeds** 填 3–5 個不同整數。**Optimizer random seed** 控制候選，不改 Clifford 序列。
 4. **Avoid frequencies (MHz)** 可填絕對實驗室頻率，例如量到但不想驅動的躍遷。留空時頻譜不畫頻帶。這個欄位不加入最優化目標。
