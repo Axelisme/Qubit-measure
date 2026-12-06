@@ -3,10 +3,9 @@
 # Readout power tuning
 
 This experiment sweeps the readout gain and picks the gain at which the
-first two reads of a block agree best. Frequency and length stay fixed. The score
-counts per read, so a longer readout gets no penalty for its time.
+first two reads of a block agree best. Frequency and length stay fixed.
 
-## Sequence
+## Sequence and key settings
 
 One block plays the X pulse, then five reads. The X pulse mixes the g and e
 populations across blocks, so the score does not follow the qubit's thermal
@@ -17,8 +16,6 @@ The next block starts when the fifth read's post-delay ends.
 Set the readout module's **Post-delay** long enough for residual photons to
 decay. The score assumes that photons left by one read do not correlate the
 next read. The experiment adds no extra wait for photon decay.
-
-## Settings
 
 - **Gain.** Start and Stop are in DAC full-scale units, above 0 and at most
   1.0. With a positive current gain, the defaults are 0.5 and 1.41 times that
@@ -38,7 +35,9 @@ Tune one axis at a time and keep the other two fixed. You choose the order of
 gain, length and frequency, and whether to repeat a sweep after another axis
 changes.
 
-## Read the plots
+## Read the figures
+
+The score counts per read, so a longer readout gets no penalty for its time.
 
 The upper panel shows r², the squared correlation between the first two reads
 of a block after both IQ values are projected onto one axis. All five reads
@@ -63,7 +62,7 @@ tie goes to the earlier cell. The smoothing only chooses the cell, and the
 plot keeps the measured r². A red dashed line marks the pick. Its legend gives
 the gain and that cell's measured r².
 
-## Use the pick
+## Next step
 
 Look at the peak and its neighbors before accepting. If the pick sits at an
 endpoint, widen the range and sweep again. If the points look flat, repeat the

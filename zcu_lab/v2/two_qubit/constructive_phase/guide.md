@@ -2,11 +2,13 @@
 
 **Readers:** operator, agent. Find the relative phase that maximizes the return oscillation rate for a fixed two-line drive pair.
 
-## Sequence
+The return is a classified proxy, not a gate fidelity or direct leakage population.
 
-Each shot runs **optional Reset → Xπ on both qubits → simultaneous two-line drive → double Xπ contrast → terminal mux readout**. Scan Qubit2 phase relative to Qubit1 and the common envelope duration. The return is a classified proxy, not a gate fidelity or direct leakage population.
+## Sequence and key settings
 
-## Prepare the form
+Each shot runs **optional Reset → Xπ on both qubits → simultaneous two-line drive → double Xπ contrast → terminal mux readout**. Scan Qubit2 phase relative to Qubit1 and the common envelope duration.
+
+### Prepare the form
 
 - Check [bindings and tone order](../guide.md#bind-qubit-positions-and-readout-tones), calibrated **Qubit1 Xπ**, **Qubit2 Xπ**, and full **Mux readout** with matching GE circles and GE Post radii.
 - **Gate** reads `$coupler.module.cz` and checks that it names the bound qubits in Qubit1/Qubit2 order. Choose **Convert to inline** on Gate to edit its pulses for one run. If the slot is missing, fill both cosine pulses' RF frequency, signed gain, Nyquist zone and envelope length. The template takes each generator from its qubit wiring. Use independent generators with matching frequency, length and pre-delay. The sequence waits for both post-delays. Choose the carrier from conditional spectroscopy and keep each signed gain fixed.
@@ -20,9 +22,11 @@ Each shot runs **optional Reset → Xπ on both qubits → simultaneous two-line
 - **Duration slices** compare measured return and cosine fits. Each trace needs data with retained shots at all durations. Measured probabilities here and in the terminal trace use ±1 shot SEM (sample SD of the class indicator / √N retained shots), not fit SE or round variation. Maps have no cell bars.
 - **Duration-fit rates**: a rate below 1/duration span is marked unresolved and excluded from the interference fit. Fit SE bars on selected rates are in MHz; a missing fit is not rate zero. **Rate² versus relative phase** uses the propagated bars `2 × rate × rate SE` in MHz² for display, not for weighting.
 
-## Review and apply phase proposals
+### Fit the relative phase
 
 The fit `rate² = A + B cosφ + C sinφ` gives the maximum-rate phase `atan2(C,B)`. It needs more than three identifiable phase slices with full-rank coverage and finite uncertainty; zero modulation also blocks a proposal. R² measures explained rate² variation, normalized RMS divides the residual RMS by the measured rate² span, and relative parameter SE divides SE by fitted magnitude. These do not set an extra cutoff.
+
+## Next step
 
 Writeback proposes the Run's gate at `$coupler.gates.cz` and a second row setting `$coupler.module.cz` to that key. The only changed field is `pulse_qubit2.phase`, set to the Run's Qubit1 phase plus the fitted relative phase. Both pulses are saved inline, preserving other Run fields, including any Inline edits and the two local Z corrections. Use the accepted phase with [Chevron](../chevron/guide.md) to choose the frequency and duration window.
 

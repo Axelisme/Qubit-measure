@@ -1,27 +1,29 @@
 # Local Z
 
-**讀者：** operator、agent。量兩顆 qubit 每次 CZ 的 local phase，取得反號 correction pair。
+**Readers:** operator, agent. Measure each qubit's local phase per CZ and obtain the pair of opposite-sign corrections.
 
-同一 Run 分別用兩顆作 target。每發做 **可選 Reset → target Xπ/2 → n 次雙線 CZ → X 或 Y projection → mux 終端讀出**；另一顆不打準備脈衝。X、Y 使用獨立 shots，投影相位相對準備為 0° 和 90°。
+The same Run uses each qubit in turn as the target.
 
-## Run 前
+## Sequence and key settings
 
-- 核對 [位置與完整 mux 次序](../guide.md#bind-qubit-positions-and-readout-tones)、校準的 Xπ/2 與目標 tones 的 GE circles、GE Post 半徑。選定 CZ amplitude、frequency 後再量 local Z。**Gate** 取自 `$coupler.module.cz`。表單開啟時核對 gate 內的兩個元件名與位置綁定。兩路 CZ 用不同 generator，共用載波、包絡長度與 pre-delay。各 Xπ/2 用對應的 CZ generator。Gate 內的 correction 可留空，此實驗不套用它。
-- **CZ gates per shot** 填至少三個連續遞增非負整數，預設 [0,1,2,3,4]；n=0 不發射 CZ，用作基線。預期相鄰相位增量須小於 180°，每 gate 加上整圈無法辨識。
-- **Reset** 留空不發射。若選 mux herald，見[讀出與等待](../guide.md#herald-reset-and-dedicated-heralded-entries)；只用通過篩選的終端 shots。
-- Recipe `two_qubit_local_z`：省略 `gate_count`、`reps`、`rounds` 保留表單值，明填 null 交給表單。若 overrides 後仍缺必填值，在 Run 前的 `check_ready` 失敗。[共用輸入](../../../recipes/two-qubit-guide.md#shared-inputs)另說明綁定、tab 重用和 overrides。
+Each shot runs **optional Reset → target Xπ/2 → n two-line CZs → X or Y projection → terminal mux readout**. The other qubit gets no preparation pulse. X and Y use independent shots, with projection phases of 0° and 90° relative to preparation.
 
-## 怎麼讀圖
+- Check [positions and full mux order](../guide.md#bind-qubit-positions-and-readout-tones), calibrated Xπ/2 pulses, and the target tones' GE circles and GE Post radii. Choose CZ amplitude and frequency before measuring local Z. **Gate** comes from `$coupler.module.cz`. When the form opens, check the two component names in the gate against the bound positions. The two CZ pulses use different generators and share a carrier, envelope length and pre-delay. Each Xπ/2 uses the corresponding CZ generator. The gate's corrections may be blank. This experiment does not apply them.
+- Set **CZ gates per shot** to at least three consecutive increasing nonnegative integers, by default [0,1,2,3,4]. At n=0, no CZ plays, providing the baseline. Keep the expected phase step between adjacent counts below 180°. An extra full turn per gate cannot be identified.
+- Leave **Reset** blank to omit it. For mux herald, see [readout and wait](../guide.md#herald-reset-and-dedicated-heralded-entries). Only terminal shots that pass the filter are used.
+- Recipe `two_qubit_local_z`: omitting `gate_count`, `reps` or `rounds` keeps the form value. Explicit null passes through to the form. If required values remain blank after overrides, `check_ready` fails before Run. See [shared inputs](../../../recipes/two-qubit-guide.md#shared-inputs) for bindings, tab reuse and overrides.
 
-- **Local Z · Bloch rotation and phase per CZ**：左格用帶 n 標籤的向量顯示兩顆 target 的旋轉。虛線是單位圓，箭頭端點是實測 X/Y，沒有把向量拉到圓周上。右格把兩顆的 `atan2(σ_Y, σ_X)` 沿 n 展開並疊上計數加權直線。圖例列出斜率（每次 CZ 的相位）、斜率標準誤（SE）與反號的 correction。缺點、半圈歧義或無正值 phase variance 時不給該 target 的 correction。
-- **Local Z · Accumulated phase（Live）**：兩個投影都有保留 shots 且 contrast 非零才顯示該點。不跨缺點或半圈歧義連線，也不做擬合。
-- **Local Z · X/Y contrast（Live）**：顯示兩顆 qubit 的 X/Y 向量長度，隨 `n` 更新。Live 和 Diagnostics 的 contrast 棒都是 ±1 shot SEM。將獨立 X/Y 投影平均的抽樣誤差沿向量方向傳遞；長度恰為零時取兩個投影中較大的 SEM。任一投影少於兩發保留 shots 或缺變異數時，能算出的長度仍畫點，不畫棒。棒不含 classifier 或擬合參數的誤差。
-- **Local Z · Diagnostics**：上排按 target 顯示 X/Y 的 `σ = (N_e − N_g) / N_total`，other 記零並留在分母。下排比較兩顆向量的長度（contrast）和有號殘差（實測相位減擬合相位）。用殘差對 n 檢查線性模型是否有系統偏差。R² 是直線解釋的相位變異比例，Normalized RMS 是殘差 RMS 除以實測相位範圍。摘要的 relative SE 是參數 SE／參數絕對值。Contrast 微弱時，先對照 X/Y 棒再解讀相位。
+## Read the figures
 
-X/Y 棒是保留 shots 的樣本標準差除以 √N。相位棒把 X/Y 多項計數變異經 `atan2` 傳遞，只反映本次 shot 抽樣誤差，不含分類器校正誤差、輪間散布或斜率 SE。任一投影僅保留一發時，仍顯示可算的相位點，但不畫棒。GUI 有 Run／Load capture 時可在 Analyze 圖例列出元件名，位置仍是 Qubit1、Qubit2。
+- **Local Z · Bloch rotation and phase per CZ** shows both targets' rotation as vectors labeled by n in the left panel. The dashed line is the unit circle. The arrow tips are measured X/Y, not normalized to the circle. The right panel unwraps each target's `atan2(σ_Y, σ_X)` along n and overlays a count-weighted line. The legend lists the slope in phase per CZ, the slope standard error (SE) and the opposite-sign correction. Missing points, half-turn ambiguity or the absence of positive phase variance prevents a correction for that target.
+- **Local Z · Accumulated phase (Live)** shows a point only if both projections have retained shots and the contrast is nonzero. It does not connect across missing points or half-turn ambiguities, and does not fit.
+- **Local Z · X/Y contrast (Live)** shows the X/Y vector length for each qubit as n changes. Contrast bars in Live and Diagnostics show ±1 shot SEM. They propagate sampling uncertainty in the independent X/Y projection means along the vector direction. At exactly zero length, the bar uses the larger projection SEM. If either projection has fewer than two retained shots or lacks a variance, the plot still shows any calculable length without a bar. The bars do not include classifier or fit-parameter uncertainty.
+- **Local Z · Diagnostics** shows X/Y `σ = (N_e − N_g) / N_total` by target in the top row. Other counts as zero in the numerator and stays in the denominator. The bottom row compares the two vector lengths (contrast) and signed residuals (measured phase minus fitted phase). Check residuals against n for systematic departures from the linear model. R² is the fraction of phase variation the line explains. Normalized RMS is the residual RMS divided by the measured phase span. Relative SE in the summary is parameter SE divided by the absolute parameter value. When contrast is weak, check the X/Y bars before interpreting the phase.
 
-## Preview 與 Apply
+X/Y bars are the retained-shot sample SD divided by √N. Phase bars propagate multinomial X/Y count variance through `atan2`. They reflect shot sampling error only, not classifier calibration uncertainty, round-to-round spread or slope SE. If either projection has only one retained shot, the plot keeps any calculable phase point but omits its bar. With a Run or Load capture, the Analyze legend can list component names. Their positions remain Qubit1 and Qubit2.
 
-`correction = −slope`（度，不再 wrap）。只有兩分量都有效時才提案寫回。第一行把本次 Run 播放的完整 gate 寫到 `$coupler.gates.cz`，只用擬合值替換兩個 correction，兩支 pulse 以 inline 保存。第二行讓 `$coupler.module.cz` 指向這個 gate。一起 Apply 兩行，後續 RB 便會從這個 slot 讀取更新後的 correction。修改 CZ gain、frequency、duration、waveform、relative phase 或 DC 工作點後重測。熱 ensemble 的 slope 不是純態 phase 或 fidelity。
+## Next step
 
-分析用來源 cfg；舊檔見[家族載入說明](../guide.md#open-defaults-and-manual-apply)。共用操作見 [`zcu_lab/v2/operator-workflow.md`](../../operator-workflow.md)。
+`correction = −slope` in degrees, with no further wrapping. Writeback only proposes a change if both components are valid. The first row writes the complete gate played in that Run to `$coupler.gates.cz`. It replaces only the two corrections with the fitted values and saves both pulses inline. The second row points `$coupler.module.cz` to that gate. Apply both rows together so later RB uses the updated corrections from the slot. Remeasure after changing CZ gain, frequency, duration, waveform, relative phase or the DC operating point. A slope from a thermal ensemble is not a pure-state phase or fidelity.
+
+Analysis uses the source cfg. For older files, see the [family load note](../guide.md#open-defaults-and-manual-apply). For common GUI actions, see [`zcu_lab/v2/operator-workflow.md`](../../operator-workflow.md).

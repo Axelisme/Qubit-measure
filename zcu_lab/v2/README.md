@@ -95,7 +95,7 @@ Single-shot T1 的 Gain 和 RF 各自選 Analyze 座標並組圖，共用布居�
 
 新 Gain Run 在取數前拒絕負的 Start 或 Stop。例如 0.25 降到 0 合法，0.25 降到 −0.125 則整次不取數。檢查留在 Run，不改表單的四種掃描輸入，也不妨礙舊 signed gain cfg 還原和讀出校正。依 [ADR-0073 的掃描端點規則](../../docs/adr/0073-measure-form-derivation.md#表單只做現成機制做得到的簡單檢查)，不新增端點型別或表單投影。
 
-2026-12-02，使用者：「根據實驗設計指南，在gui中應該拆成兩個實驗adapter，各自分析」。「那就限制這個實驗的gain必須大於等於0」，並對在按 Run 後、取數前檢查答「可以」。比較過的選項見[座標切分討論](../../docs/discussions/2026-12-02-singleshot-t1-sweep-analysis-coordinates.md)，操作見 [Gain guide](singleshot/t1_tone_sweep/guide.gain.md#how-to-read-the-results) 和 [RF guide](singleshot/t1_tone_sweep/guide.freq.md#how-to-read-the-results)。
+2026-12-02，使用者：「根據實驗設計指南，在gui中應該拆成兩個實驗adapter，各自分析」。「那就限制這個實驗的gain必須大於等於0」，並對在按 Run 後、取數前檢查答「可以」。比較過的選項見[座標切分討論](../../docs/discussions/2026-12-02-singleshot-t1-sweep-analysis-coordinates.md)，操作見 [Gain guide](singleshot/t1_tone_sweep/guide.gain.md#read-the-figures) 和 [RF guide](singleshot/t1_tone_sweep/guide.freq.md#read-the-figures)。
 
 同目錄的獨立實驗各有量測入口。TwoTone T1 的 [core.py](twotone/time_domain/t1/core.py)
 只放基本 T1，[t1_with_tone.py](twotone/time_domain/t1/t1_with_tone.py) 與
@@ -201,7 +201,7 @@ Tone label 是可重複的顯示文字，不是 component 名稱，也不改變�
 `mux/onetone` adapter 從 group 的 resonators 產生 readout tones。
 有 readout slot 時以副本保留 scalar 初值，再套用 ringup timing。
 缺 slot 時使用 blank mux 範本，gen_ch 取 `$mux.wiring.gen_ch`，第 i 個 tone 的 ro_ch 取 `$mux.wiring.ro_ch[i]`，gain 填 0.1。
-ADC window 固定填入 1.0 µs，mixer 取 group 的 `mixer_freq`。初值來源及缺值處理見 [mux onetone guide](mux/onetone/guide.md#無-readout-slot-的候選來源)。
+ADC window 固定填入 1.0 µs，mixer 取 group 的 `mixer_freq`。初值來源及缺值處理見 [mux onetone guide](mux/onetone/guide.md#readout-defaults-without-a-slot)。
 `participants` 是非空、唯一的原始整數 index list，按輸入順序量測。Open／Defaults 將 alias `$participants` 的名稱依 `$mux.resonators` 位置轉成 indices；缺列、未綁或空清單預設全部。之後改 aliases 不更新現有輸入，需按 Defaults 或重新開啟 tab。
 Lab 將 subset 交 program，不改完整 cfg。
 RunRecord 與 native cfg restore 保留完整 readout、labels 及 selection，不以目前表單補歷史資料。
@@ -291,8 +291,8 @@ Helper 用取得的資料擬合並評估品質，再在 `curve_times` 上計算�
 Mux GE Live（`measurement_i`）以藍／紅區分 probe off／on 取數列，不讀 Analyze 的 **Initial State**。
 Analyze Fit（`fit_i`）用 [`ge_signals_by_state`](support/singleshot/util.py) 依 **Initial State** 將同一批 IQ 排成 g／e 準備（藍／紅），圖例標出各準備對應的 probe row。
 `diagnostic_i` 也用準備色。Post（`post_i`）沿用所選來源的 Primary 準備映射，分格畫出 g／e 準備的 IQ；各格的顏色表示 g／e／Other 分類結果。
-讀圖見 [Mux GE guide](mux/singleshot_ge/guide.md#read-the-plots-and-use-the-result) 與
-[單 qubit GE guide](singleshot/ge/guide.md#how-to-read-the-results)，IQ 密度的取色規則見 [figure-style R4](figure-style.md#r4尺度跟著資料走)。
+讀圖見 [Mux GE guide](mux/singleshot_ge/guide.md#read-the-figures) 與
+[單 qubit GE guide](singleshot/ge/guide.md#read-the-figures)，IQ 密度的取色規則見 [figure-style R4](figure-style.md#r4尺度跟著資料走)。
 
 單 qubit 與 mux GE 的 Live 更新先複製 IQ，
 再經公開的 `@plots.on_plot_thread` 在 host owner 繪圖。Worker 不持有 active artists，

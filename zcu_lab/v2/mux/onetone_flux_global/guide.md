@@ -4,23 +4,27 @@
 
 Track the resonator frequency against DC bias via the mean IQ response. Half- and integer-flux positions on that track give half a flux period in device units.
 
-**Sequence:** write the shared DC source → wait **Settle time** (s) → at each shared RF offset, common reset → mux readout. Run leaves the devices at their last written settings.
+## Sequence and key settings
 
-## Key settings
+**Sequence:** write the shared DC source → wait **Settle time** (s) → at each shared RF offset, common reset → mux readout. Run leaves the devices at their last written settings.
 
 Bind `mux` to a `group/mux` with matching qubits and resonators in readout order. **Tones** chooses what to edit, not what to measure. **Participants** selects original zero-based positions in acquisition order; `[2,0]` means Q3 then Q1.
 
 **Flux source** starts at the group's connected DC source. **DC bias** is one sweep for all participants. Its initial bounds are the union of the initial group's half-to-integer intervals, each expanded 10% at each end. The intervals use each qubit's flux offset and periods with the other sources held at their captured values; missing other device values count as zero. Missing a needed offset or swept period leaves the bounds blank. Changing Participants does not recompute them.
 
-Choose **Flux unit** to match the connected device; the experiment does not convert values, change mode or enable output. Before Run confirm wiring, output state and safe bounds. **Frequency offset** is a shared MHz range added to each tone's base RF. Confirm the full **Readout**, including ADC identities and base RFs for inactive tones. Readout starts with the [mux onetone timing](../onetone/guide.md#無-readout-slot-的候選來源) candidates; verify mixer, gain, pulse and integration window before Run.
+Choose **Flux unit** to match the connected device; the experiment does not convert values, change mode or enable output. Before Run confirm wiring, output state and safe bounds. **Frequency offset** is a shared MHz range added to each tone's base RF. Confirm the full **Readout**, including ADC identities and base RFs for inactive tones. Readout starts with the [mux onetone timing](../onetone/guide.md#readout-defaults-without-a-slot) candidates; verify mixer, gain, pulse and integration window before Run.
 
 In `mux_onetone_flux_global`, omitted Form inputs keep their values. Null `participants`, `flux_unit`, `flux_n`, `flux`, `df` or `n` clears the setting or bounds; the pre-Run readiness check rejects missing required values unless later overrides fill them. For the analysis line seeds, see the [mux flux recipe inputs](../../../recipes/mux-guide.md#mux-flux-maps).
 
-## Read the plots and use the result
+## Read the figures
 
 Live shows DC bias versus readout RF (MHz), colored by mean IQ magnitude, with the latest and previous complete spectra for comparison. There are no per-point shot SEM bars. An interrupted bias point has no complete spectrum; **Stop** stops the whole scan and leaves earlier complete bias points. Picking needs at least five complete bias points and two distinct frequencies.
 
-In Analysis choose **Tone** by its original index (initially the first acquired one). The picker shows GHz and starts in magnitude mode. Move the half- and integer-flux lines onto supported landmarks; **Done** produces a result and **Cancel** does not. If the feature or its landmarks are not resolved in the bias window, extend or redo the scan instead of writing back.
+In Analysis choose **Tone** by its original index (initially the first acquired one). The picker shows GHz and starts in magnitude mode. Move the half- and integer-flux lines onto supported landmarks; **Done** produces a result and **Cancel** does not.
+
+## Next step
+
+If the feature or its landmarks are not resolved in the bias window, extend or redo the scan instead of writing back.
 
 Writeback proposes that qubit's `flux.period.<scanned device>`, `flux.offset` and a record of the picked positions. Period magnitude is `2 × |half − integer|` and preserves the existing sign (positive if unset). Offset is `0.5 − half / swept period − Σ(other device value / other device period)`, using other values captured at Run start; absent device values count as zero. Review and repeat for each acquired tone.
 

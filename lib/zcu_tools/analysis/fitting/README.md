@@ -22,7 +22,7 @@ and a selected group's fitted offset on an integer or dense count grid, without
 wrapping the result. The guide's [single-point wrapped phase](../../../../zcu_lab/v2/two_qubit/conditional_phase/guide.md#read-phase-and-quadratures)
 is an angle in `[-180, 180)`, not a per-gate change. The experiment, not the
 fitter, uses the slopes for
-[π crossing selection](../../../../zcu_lab/v2/two_qubit/conditional_phase/guide.md#select-a-frequency-and-apply).
+[π crossing selection](../../../../zcu_lab/v2/two_qubit/conditional_phase/guide.md#select-a-frequency).
 
 `phase_modulation.fit_phase_modulation(phases, squared_rates)` fits
 `A + B cos(phase) + C sin(phase)`. `PhaseModulationFit` owns the coefficients,

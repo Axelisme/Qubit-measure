@@ -67,12 +67,12 @@ The report uses the fields from the [first complete return fit](../v2/two_qubit/
 If the fit cannot report a return, `scale` is null and `reason` explains why. The report keeps any finite fit diagnostics that are still available.
 
 If the fit finds a return, Primary proposes a full gate at `$coupler.gates.cz`, replacing only the two pulses' signed gains. A second row points `$coupler.module.cz` to it. Select both rows to let downstream experiments use the updated gate.
-Check the [proposal destinations and apply rules](../v2/two_qubit/cz_amplitude/guide.md#preview-and-selected-apply) before answering.
+Check the [proposal destinations and apply rules](../v2/two_qubit/cz_amplitude/guide.md#next-step) before answering.
 
 ## two_qubit_local_z
 
 `two_qubit_local_z` runs `two_qubit/local_z` once. Use `target` to bind `qubit1`, `qubit2`, `coupler`, and `mux` for this Open/Reset.
-Before measuring, follow the [adapter preparation instructions](../v2/two_qubit/local_z/guide.md#run-前) to check both qubits' Xπ/2 pulses and the gate referenced by `$coupler.module.cz`.
+Before measuring, follow the [adapter preparation instructions](../v2/two_qubit/local_z/guide.md#sequence-and-key-settings) to check both qubits' Xπ/2 pulses and the gate referenced by `$coupler.module.cz`.
 `gate_count` sets **CZ gates per shot (count)** in the form. Enter at least three consecutive nonnegative integers, such as `[0, 1, 2, 3, 4]`. Omit it to keep the Reset value. An explicit null passes through to the form for validation.
 `reps` and `rounds` set **Reps (count)** and **Rounds (count)**, respectively.
 
@@ -80,7 +80,7 @@ The report's `qubit1` and `qubit2` each have `intercept_deg`, `slope_deg`, `corr
 `slope_deg` and its 1σ uncertainty `slope_error_deg` are both per CZ gate. `correction_deg` is the negative slope without rewrapping.
 The top-level `fit_quality` is null. If the fit for either role is unavailable, its `reason` explains why and the recipe still reports the other role's result.
 
-The recipe prompts for writeback only if both fits produce a correction. The first row updates `$coupler.gates.cz`, keeping the component names and both pulses from the same Run and replacing only `correction_qubit1_deg` and `correction_qubit2_deg`. The second row points `$coupler.module.cz` to that gate. Select both rows together. See [how to read the fit](../v2/two_qubit/local_z/guide.md#怎麼讀圖) and [what the proposal contains](../v2/two_qubit/local_z/guide.md#preview-與-apply).
+The recipe prompts for writeback only if both fits produce a correction. The first row updates `$coupler.gates.cz`, keeping the component names and both pulses from the same Run and replacing only `correction_qubit1_deg` and `correction_qubit2_deg`. The second row points `$coupler.module.cz` to that gate. Select both rows together. See [how to read the fit](../v2/two_qubit/local_z/guide.md#read-the-figures) and [what the proposal contains](../v2/two_qubit/local_z/guide.md#next-step).
 
 ## two_qubit_constructive_phase
 
@@ -93,7 +93,7 @@ Omitting fields keeps the Reset values. Reset does not prefill either axis's end
 `relative_phase_deg` reports the relative phase at the maximum fitted rate. If the fit cannot identify a phase, this field is null and `reason` explains why.
 The top-level `fit_quality` passes through diagnostics for the interference fit to the squared rates. It does not report fit quality for individual pulse-length curves.
 
-If the fit identifies a phase, Primary proposes a full gate at `$coupler.gates.cz`, replacing only `pulse_qubit2.phase`. The new phase is the source Qubit1 phase plus the fitted relative phase. A second row points `$coupler.module.cz` to it. Select both rows together. See the [proposal destinations and apply rules](../v2/two_qubit/constructive_phase/guide.md#review-and-apply-phase-proposals).
+If the fit identifies a phase, Primary proposes a full gate at `$coupler.gates.cz`, replacing only `pulse_qubit2.phase`. The new phase is the source Qubit1 phase plus the fitted relative phase. A second row points `$coupler.module.cz` to it. Select both rows together. See the [proposal destinations and apply rules](../v2/two_qubit/constructive_phase/guide.md#next-step).
 
 ## two_qubit_conditional_phase
 
@@ -120,15 +120,15 @@ Omitting named fields keeps the Reset values. Reset does not prefill the frequen
 
 `frequency_mhz` is the unique π crossing in the sweep range. If there is no unique crossing, `frequency_mhz` is null, `frequency_reason` passes through the reason from analysis, and the recipe does not prompt for writeback.
 `fit_quality` is null.
-If there is a crossing, Primary proposes a full gate at `$coupler.gates.cz`, replacing only the frequencies of the two pulses with the fitted common carrier. A second row points `$coupler.module.cz` to it. [Check and select both rows together](../v2/two_qubit/conditional_phase/guide.md#select-a-frequency-and-apply).
+If there is a crossing, Primary proposes a full gate at `$coupler.gates.cz`, replacing only the frequencies of the two pulses with the fitted common carrier. A second row points `$coupler.module.cz` to it. [Check and select both rows together](../v2/two_qubit/conditional_phase/guide.md#next-step).
 
 ## heralded_conditional_phase
 
 `heralded_conditional_phase` runs `heralded/conditional_phase` once.
-Use the same input fields. The gate count spacing must meet the [heralded adapter's input requirements](../v2/heralded/conditional_phase/guide.md#inputs-and-sequence), for example `[1, 2, 3]`.
+Use the same input fields. The gate count spacing must meet the [heralded adapter's input requirements](../v2/heralded/conditional_phase/guide.md#sequence-and-key-settings), for example `[1, 2, 3]`.
 Each shot uses mux herald before the phase sequence. Both conditional phase adapters accept only ordinary reset in `reset`, not the mux-herald reset override above.
 
-`frequency_mhz` comes from the [π crossing of the slope jointly fitted to all four categories](../v2/heralded/conditional_phase/guide.md#read-the-joint-conditional-phase), not from the gg-only crossing.
+`frequency_mhz` comes from the [π crossing of the slope jointly fitted to all four categories](../v2/heralded/conditional_phase/guide.md#read-the-figures), not from the gg-only crossing.
 If there is no unique crossing, the recipe likewise returns null and `frequency_reason` without prompting for writeback.
 If there is a crossing, the proposals are again the gate with the updated common carrier and the slot pointing to that gate. Select both rows together.
 
@@ -173,7 +173,7 @@ These overrides do not change the library.
 
 `gate_error` reports the CZ error estimate from **Analyze**. `error_ci_low` and `error_ci_high` are the lower and upper bounds of the 95% seed CI, respectively. These values, `p_reference`, `p_interleaved`, and `reference_epc` are all unitless ratios.
 `n_paired_seeds` counts paired seeds and `bootstrap_successes` counts valid bootstrap fits. Both are counts. `warning` describes model limitations.
-Use the [adapter's result interpretation](../v2/two_qubit/rb/guide.md#interpreting-the-result) to check the error and both arms' decays.
+Use the [adapter's result interpretation](../v2/two_qubit/rb/guide.md#read-the-figures) to check the error and both arms' decays.
 The two arms' diagnostics are in `reference_fit_quality` and `interleaved_fit_quality`. The base `fit_quality` is null.
 If there is no estimate, the estimate fields are null and `reason` explains why. If analysis raises an error, the recipe reports failure and the original error.
 The recipe saves after a completed Run even if analysis fails. It does not prompt for writeback.
@@ -185,7 +185,7 @@ Each shot includes [herald readout](../v2/heralded/rb/guide.md#shot-sequence).
 `reset` only accepts ordinary reset. Do not select `reset/mux_herald`.
 Use the same [RB inputs](#two_qubit_rb). For long sequences, you can also use the [const waveform overrides](#use-const-waveforms-for-long-sequences) above.
 
-The estimate fields and failure reasons are the same as for RB, but the decay comes from a [joint fit of gg, ge, eg, and ee](../v2/heralded/rb/guide.md#joint-decay-and-uncertainty).
+The estimate fields and failure reasons are the same as for RB, but the decay comes from a [joint fit of gg, ge, eg, and ee](../v2/heralded/rb/guide.md#read-the-figures).
 `n_paired_seeds` counts the union of valid seeds across the four groups. **Analyze** shows diagnostics for all four groups. The recipe report lists only gg and ee.
 The four diagnostic fields, in order, are `gg_reference_fit_quality`, `gg_interleaved_fit_quality`, `ee_reference_fit_quality`, and `ee_interleaved_fit_quality`.
 The base `fit_quality` is null. The recipe saves after a completed Run even if analysis fails. It does not prompt for writeback.
