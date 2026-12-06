@@ -121,7 +121,7 @@ status: accepted
 
 Lab 回傳給 measure GUI 的 analysis 摘要最多隨掃描點數 O(log N)。數值 helper 可回完整結果，core 用它畫圖。摘要型別由數值 helper 的 owner 定義，GUI 不另定型別、不重算或重跑 fitter。
 
-**例子。** Mux onetone core 只收每 tone 的 edelay 種子，回傳擬合與單 tone outcomes；adapter 選手動值、capture prior 或全域搜尋，記錄來源、解析 route prior 並決定 writeback。Mux flux 各 leaf 自己建 program 並跑 flux 迴圈，共用工具只算數值、設定 flux 和組 Result。Mux T1／T2echo 回傳本次模型擬合，比較替代壽命模型與疊圖由 `zcu_lab/workflows/common` 擁有。Local flux reset 用 lab 的範本組裝 `reset/pulse`，由 [gain](../../zcu_lab/v2/twotone/reset/flux/gain/guide.md) 和 [length](../../zcu_lab/v2/twotone/reset/flux/length/guide.md) 校準，重用 reset check，不新增框架 reset 型別或專用 check。
+**例子。** Mux onetone core 只收每 tone 的 edelay 種子，回傳擬合與單 tone outcomes；adapter 選手動值、capture prior 或全域搜尋，記錄來源、解析 route prior 並決定 writeback。Mux flux 各 leaf 自己建 program 並跑 flux 迴圈，共用工具只算數值、設定 flux 和組 Result。Mux T1／T2echo 回傳本次模型擬合，比較替代壽命模型與疊圖由 `zcu_lab/workflows/common` 擁有。Local flux reset 用 lab 的範本組裝 `reset/pulse`，由 [gain](../../zcu_lab/v2/twotone/reset/flux/gain/guide.md) 和 [length](../../zcu_lab/v2/twotone/reset/flux/length/guide.md) 校準，重用 reset check，不新增框架 reset 型別或專用 check。讀出鏈統計量的定義放 `zcu_tools.analysis`，目前是 `readout_chain_stats` 的 N90；`readout_chain_t1` 只累加與存檔，MIST 要用同類統計量時用同一個定義，不另建一套。
 
 **邊界。** 不呼叫其他實驗的 `run` 或 `analyze`，也不組假 source 或用旗標隱藏各 leaf 的取數。含 `core.py` 的實驗目錄不 import 其他實驗或其他家族的家族層模組；自己家族的 helper、`support` 及家族 `__init__.py` 匯出子實驗不受此限。Cfg、validator、分析選項、結果與摘要、本地小訊號轉換、GUI 選項及 review 文字留在使用它們的實驗或數值 owner；實驗只宣告用到的欄位，放在使用它的檔案。Cfg 不繼承其他實驗，原 validator 除另有裁決須保留。
 
@@ -135,6 +135,7 @@ GUI 為 writeback 檢查有限值或整理摘要不算分析。發布前 `summar
 - 2026-12-06，使用者：「画图的 helper 呢，请不要包装那些简单操作，比如说怎么坐标轴啊，或者是什么画线啊，那种东西用原生 Matplotlib 的写法。」「我说的是 Helper 是指说那种非常非常一致且。常见的复杂画图逻辑，简单的就直接 inline 就好了。」
 - 2026-11-02，使用者：「為什麼會把很大的數據用json.dumps？這不合理」，裁定「summarize_analysis可以檢查結果的大小，太大就報錯。summarize請不要放隨著掃描參數成O(N)以上的結果。最多O(logN)」，對 64 元素與修改 core 答「64可以，CPMG選a，core」。同日對獨立取數答「a，我想討論的是initial_values與Form.default_input的定位問題」。
 - 2026-11-12，使用者對各實驗獨立分工答「確認」，說「實驗間重複算是偶然耦合而不是實際耦合。」2026-11-12，對數值與繪圖分離及公開 renderer 例外裁定「接受」。2026-11-12，對 GE confusion 的 owner 與介面答「可以」。
+- 2026-12-03，讀出鏈重做提案把 90 統計量的定義放在 MIST 也能使用的共用位置，使用者對整份提案答「D2，不用兼容，完全沒用過」。被否決的選項是 T1 與 MIST 各用一套定義：模擬比較中 T1 只再好 2–8%、溫度 3–12%，卻要維護兩套定義（研究工作檔未入庫）。
 - 原裁決未附入庫討論；見 Git `2df4196e2`、`3a75e54ca`、`e94d0f30f`、`df5d654dd` 與 `a95315c32`。
 
 ### Two-tone 廣掃的選峰與窗口

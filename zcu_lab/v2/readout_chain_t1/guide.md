@@ -50,7 +50,7 @@ ratio as the dots. They treat the fitted model and the IQ axis as fixed. If
 that covariance cannot be computed, Analyze keeps the fit and draws the dots
 without bars.
 
-The box under the plot lists the results and `J/dof`. `J` is the weighted
+The box in the upper-right corner of the plot lists the results and `J/dof`. `J` is the weighted
 residual over all 90 statistics, and `J/dof` near 1 means the model matches
 the data within noise. When `J` exceeds `dof + 3√(2·dof)`, the status adds a
 residual warning, and the result may be a wrong solution.
@@ -97,6 +97,8 @@ are in [`zcu_lab/v2/operator-workflow.md`](../operator-workflow.md).
 
 - The fit was checked on sweeps from 0 to 1.5 times the true T1. A misjudged
   span and real hardware are untested.
+- The model assumes that the wait never excites f from g or e. This holds
+  while the f population stays below about 3 × 10⁻⁴.
 - The method needs thermal g and e populations that are not strongly
   imbalanced. Lower qubit frequencies and higher temperatures help. On a very
   cold qubit the thermal rates approach zero, the fit sits at the edge where

@@ -9,7 +9,8 @@ counts per read, so a longer readout gets no penalty for its time.
 ## Sequence
 
 One block plays the X pulse, then five reads. The X pulse mixes the g and e
-populations across blocks, so it does not need to be an exact π pulse. Each
+populations across blocks, so the score does not follow the qubit's thermal
+population. The pulse does not need to be an exact π pulse. Each
 read uses the readout module's trigger timing and ends with its post-delay.
 The next block starts when the fifth read's post-delay ends.
 
