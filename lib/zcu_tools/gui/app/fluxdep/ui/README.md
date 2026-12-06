@@ -1,7 +1,5 @@
 # Fluxdep UI
 
-**Last updated:** 2026-11-20
-
 **讀者：** framework-dev、agent。查找 fluxdep 的 Qt 呈現 owner，以及 widget 與分析命令的接縫。
 
 ## 視窗與分析頁

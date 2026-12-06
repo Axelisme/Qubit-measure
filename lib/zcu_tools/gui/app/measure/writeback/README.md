@@ -1,7 +1,5 @@
 # `gui.app.measure.writeback`
 
-**Last updated:** 2026-12-05，module metadata 編輯與 CZ gate 寫回
-
 **讀者：** framework-dev。寫回提案、review widget 與逐項 Apply 契約。
 
 本模組擁有 parameter、module、record 與 arb 資產的 proposal、draft、service、control 與 Qt review widget。

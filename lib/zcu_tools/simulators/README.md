@@ -1,7 +1,5 @@
 # Physical simulator models
 
-**Last updated:** 2026-12-04, standalone environments and startup source logging
-
 **Readers:** framework-dev, lab-author, agent. Build and own offline environments. Locate model configuration and numerics.
 
 [ADR-0072](../../../docs/adr/0072-module-boundaries.md) defines model placement and framework dependencies.

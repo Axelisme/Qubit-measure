@@ -2,8 +2,6 @@
 
 **讀者：** lab-author。查閱 one-tone 表單的 readout timing 初值與 `freq` 的 Python 分析入口。
 
-**Last updated:** 2026-12-04，`freq` 的 Python 分析選項
-
 `freq`、`power_dep`、`flux_dep`、`range_find` 的 `make_form` 共用
 [`_form_shared.py`](_form_shared.py) 的 `initial_readout_timing`。
 `freq` 與 `range_find` 另共用 `initial_spectrum_tree`，集中 readout、linear sweep 與平均次數的初值。

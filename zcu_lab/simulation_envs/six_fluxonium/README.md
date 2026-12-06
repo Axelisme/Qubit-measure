@@ -2,8 +2,6 @@
 
 **Readers:** operator, lab-author, agent. Start six independent fluxonium models and prepare mux measurements without hardware.
 
-**Last updated:** 2026-11-16，GUI simulation workers
-
 For existing entries, move resonator and mux-group `ext.time_of_fly` to top-level `time_of_fly`. The loader does not migrate it.
 
 This environment has six uncoupled fluxonium qubits, seven DC current sources

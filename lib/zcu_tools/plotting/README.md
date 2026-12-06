@@ -1,7 +1,5 @@
 # `zcu_tools.plotting` — 圖管理與 owner 更新
 
-**Last updated:** 2026-11-23
-
 **讀者：** framework-dev。具名原生圖、owner 更新與診斷圖的分工。
 
 `figures.FigureCollection` 擁有具名原生 Figure。同名同物件登記等冪，名稱衝突、

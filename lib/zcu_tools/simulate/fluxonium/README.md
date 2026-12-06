@@ -1,7 +1,5 @@
 # `simulate/fluxonium` 模塊重點文檔
 
-**Last updated:** 2026-11-17，joint resonator adapter
-
 **讀者：** framework-dev、agent。Fluxonium 能譜、色散與 predictor 的數值工具。
 
 基於 [scqubits](https://scqubits.readthedocs.io) 的 Fluxonium 量子比特數值模擬工具集,提供能譜、色散位移、矩陣元、相干時間與實驗參數預測等計算。

@@ -1,7 +1,5 @@
 # `zcu_tools.resources` experiment work resources
 
-**Last updated:** 2026-12-05，DocumentStore strict refresh 與讀取快取
-
 **讀者：** framework-dev。實驗資源的 scope、讀寫與持久化 owner 導覽。
 
 `resources/` 組織實驗工作資源的命名、讀寫與交換。`document_names.py` 集中 entry 與 point 共用的 parameters／library／aliases 檔名。`document_filename_upgrade.py` 透過原 parameter CLI 的 `--scope filenames` 提供不改 bytes 的明確離線改名；需要內容升級時先改名，再跑 components，見[升級指南](../../../docs/parameter-upgrades.md#先改檔名再升級內容)。資料檔格式與讀寫由 [datafile](../datafile/README.md) 擁有。

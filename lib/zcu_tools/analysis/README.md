@@ -1,7 +1,5 @@
 # `zcu_tools.analysis` 模塊重點文檔
 
-**Last updated:** 2026-12-06，讀出鏈模型的 f 前提與 CPU 期限理由
-
 **讀者：** framework-dev。分析核心、純數值工具與前端 adapter 的分工速查。
 
 `zcu_tools.analysis` 放置不依賴 notebook widget 或 Qt widget 的分析核心。各 notebook

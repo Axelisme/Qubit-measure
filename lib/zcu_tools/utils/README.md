@@ -1,7 +1,5 @@
 # zcu_tools.utils
 
-**Last updated:** 2026-11-27
-
 **讀者：** framework-dev。共用 helper、cache 與原子檔案替換機制。
 
 `utils` 放可被 experiment / GUI 共用、且不反向依賴上層 domain 的 helper。

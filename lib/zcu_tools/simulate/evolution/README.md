@@ -1,7 +1,5 @@
 # Segment evolution
 
-**Last updated:** 2026-11-24, same-carrier folding and single-tone gate admission
-
 **讀者：** framework-dev、agent。Segment evolution 的公開輸入、路由與數值邊界。
 
 `simulate.evolution` evolves numeric models to readout start. Callers use the

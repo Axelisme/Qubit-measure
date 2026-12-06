@@ -1,7 +1,5 @@
 # `gui.app.measure.remote`
 
-**Last updated:** 2026-12-05，持久檔案編輯、範本 render 與 Slot 錯誤
-
 **讀者：** framework-dev。量測 GUI 的 RPC 方法、控制權與來源投影契約。
 
 This package is the GUI-process side of measure-gui remote control. It exposes a

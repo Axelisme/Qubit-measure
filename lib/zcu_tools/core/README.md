@@ -1,7 +1,5 @@
 # zcu_tools.core — shared stateless contracts
 
-**Last updated:** 2026-12-03，移除舊讀出鏈
-
 **讀者：** framework-dev。跨模組共用的無狀態資料與格式契約。
 
 `core` 提供 resources 與 program 共用的無狀態契約。Repo 內只依賴 utils，不持有 GUI、資源 scope 或硬體。

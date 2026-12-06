@@ -1,7 +1,5 @@
 # gui/widgets/form — Form draft view
 
-**Last updated:** 2026-12-03，表單錯誤與拒絕提示
-
 **讀者：** framework-dev。Form 草稿的 Qt 呈現、輸入與錯誤處理契約。
 
 `FormEditor` 借用 caller-owned `FormState` 與 host 捕捉的 `FormEnv`。Editor 讀取 `state.describe(path, env)` 與完整 `preview`，由 Core 解析 annotation、union 與選項匹配。Core 擁有 choices、active option、固定欄位與 lone ordinary wrapper 攤平規則。攤平只改版面，controls 的完整 path 仍含 wrapper。

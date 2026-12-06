@@ -1,7 +1,5 @@
 # `zcu_tools.program` — QICK integration
 
-**Last updated:** 2026-12-06，從 YAML 載入板子 profile；移除舊讀出鏈
-
 **讀者：** framework-dev。QICK 整合、程式建構與 acquisition 依賴速查。
 
 這份筆記整理 `lib/zcu_tools/program` 對 QICK 的實際依賴，目的是讓後續開發能快速定位「應該看哪個 QICK 類別/方法」，而不用每次從頭追。

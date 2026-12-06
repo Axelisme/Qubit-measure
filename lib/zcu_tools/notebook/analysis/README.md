@@ -1,7 +1,5 @@
 # Notebook analysis
 
-**Last updated:** 2026-10-28
-
 **讀者：** lab-author、framework-dev。查找 Notebook 分析入口，區分互動工作流程與共用計算的 owner。
 
 ## 分析入口

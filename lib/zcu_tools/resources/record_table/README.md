@@ -1,7 +1,5 @@
 # `zcu_tools.resources.record_table` — component records
 
-**Last updated:** 2026-11-17，global 參數文件名稱
-
 **讀者：** framework-dev。JSONL 樣本歷史、CSV 匯出與 v2 座標協定。
 
 ## 條目樣本（`jsonl.py`）

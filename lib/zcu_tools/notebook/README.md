@@ -1,7 +1,5 @@
 # `zcu_tools.notebook`
 
-**Last updated:** 2026-11-16，global／point run 保存與寫回
-
 **讀者：** lab-author。Notebook 實驗入口、互動分析與支援模組導覽。
 
 `zcu_tools.notebook` 提供 Notebook 逐步探索時使用的互動入口、顯示與 widgets，也保留工作流程專用的分析支援。Notebook 工作流程可組合計算與人工確認，不等於 GUI 的量測 session 或狀態管理。實際操作與結果解讀見 [Notebook 內容入口](../../../notebook_md/README.md)；這裡說明支援程式的位置。

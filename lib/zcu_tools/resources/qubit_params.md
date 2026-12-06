@@ -1,7 +1,5 @@
 # `qubit_params` 參考
 
-**Last updated:** 2026-10-27
-
 **讀者：** framework-dev。QubitParams 的 typed section、讀取與原子寫回契約。
 
 本檔是 [`qubit_params.py`](qubit_params.py) 的 owner 參考。家族導覽見 [resources README](README.md)。

@@ -1,7 +1,5 @@
 # Fluxdep MCP control
 
-**Last updated:** 2026-11-20
-
 **讀者：** agent。Fluxdep MCP 的控制流程、工具與診斷契約。
 
 Fluxdep MCP composes native GUI RPCs into handwritten agent decision tools over

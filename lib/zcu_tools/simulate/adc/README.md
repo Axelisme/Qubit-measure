@@ -1,7 +1,5 @@
 # ADC probability and readout contracts
 
-**Last updated:** 2026-11-24, shared cavity product integrals and flat jump baselines
-
 **讀者：** framework-dev、agent。ADC 機率、讀出訊號與 interval moment 契約。
 
 [ADR-0071](../../../../docs/adr/0071-coherence-units.md) defines frequency and decay-rate units.

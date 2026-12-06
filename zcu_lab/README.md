@@ -1,7 +1,5 @@
 # zcu_lab
 
-**Last updated:** 2026-12-05，CZ gate 範本
-
 **讀者：** lab-author、agent。查找實驗室定義的套件邊界、註冊入口與操作文件。
 
 `zcu_lab` 只放實驗定義、實驗室宣告與各 workflow 自己的小工具。`zcu_tools` 提供實驗與前端框架，不反向 import 這個套件。GUI 組合根在 `apps/`，`scripts/app/` 只委派它們；agent MCP 組合根在 `mcp_servers/`。三個 GUI 與 measure MCP 取得同一種 lab 描述後注入框架；兩個 analysis MCP 只傳入 GUI module 名稱。

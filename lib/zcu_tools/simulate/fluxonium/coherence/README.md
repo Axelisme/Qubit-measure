@@ -1,7 +1,5 @@
 # Fluxonium coherence
 
-**Last updated:** 2026-10-28，pair/manifold 共用 energy-basis sweep
-
 **讀者：** framework-dev、agent。查閱 pair lifetime、manifold modes 與 Purcell 的計算邊界。
 
 ## Pair 與 manifold

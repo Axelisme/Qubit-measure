@@ -4,8 +4,6 @@ status: accepted
 
 # 0076 — Device 活動快照與 run 後讀回
 
-**Last updated:** 2026-10-19，未連線 device 改名與 FakeDevice address 身分
-
 關聯 [[0062]] 的 acquisition capture、[[0067]] 的 Session／State 分工，以及 [[0066]] 的 operation 生命週期。保存權威見 [[0063]]，分層見 [[0072]]。
 
 ## 問題與決策

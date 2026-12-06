@@ -1,7 +1,5 @@
 # SQUID transmon simulation
 
-**Last updated:** 2026-11-14
-
 **讀者：** framework-dev。SQUID transmon predictor 的輸入、查詢與失敗契約。
 
 [ADR-0071](../../../../docs/adr/0071-coherence-units.md) defines energy/h and frequency units.

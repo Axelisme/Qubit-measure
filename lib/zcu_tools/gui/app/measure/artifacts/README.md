@@ -1,7 +1,5 @@
 # Measure artifacts
 
-**Last updated:** 2026-11-01
-
 **讀者：** framework-dev、agent。查找量測輸出預覽、保存與狀態投影的 owner。
 
 `SaveService.plan_layout(tab, record, saved_at)` 為預覽與 Save 計畫同一組輸出位置。

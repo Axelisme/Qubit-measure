@@ -2,8 +2,6 @@
 
 **讀者：** operator、agent。在本機 LabData 與雲端間複製、鏡像或雙向同步資料。
 
-**Last updated:** 2026-12-01
-
 ## 沿用或修改已儲存的根
 
 每次同步不需要重跑 `setup`。用 `sync_data.py status` 查看已保存的兩端根與 prefix。

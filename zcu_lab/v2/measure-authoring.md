@@ -2,8 +2,6 @@
 
 **讀者：** lab-author、framework-dev、agent。撰寫 Measure adapter、Form、recipe、operator guide 與校準 writeback。
 
-**Last updated:** 2026-12-04，recipe 保存收尾
-
 使用者入口見 [tutorial](../tutorial/README.md)。
 
 ## 目錄
@@ -492,7 +490,7 @@ Adapter guide 是 prose，不是 machine contract。內容放在實驗同目錄�
 
 家族 guide、recipe guide 和 field guide 不套用這個骨架。其他 H2 可以放在三者之間或之後，H3 自由安排。
 
-使用者 2026-12-06 裁定：每份 adapter guide 依序有 `Sequence and key settings`、`Read the figures`、`Next step` 三個 H2，其餘章節自由。原始討論未入庫。
+使用者 2026-12-06 裁定。原始討論未入庫。
 
 內容依 [Gd1–Gd3](figure-style.md#operator-guide) 的六項、保留條件與必留項撰寫。表單只有初值而沒有等價來源說明時，只為操作員必須自行設定的關鍵參數補最短的來源公式。
 通用 GUI 操作連到 [操作員共用流程](operator-workflow.md)。Recipe 留空語意與確切失敗階段若已由已發布的 `Field.description` 或 schema 完整說明，guide 不重述；兩者不等價時保留必要說明。

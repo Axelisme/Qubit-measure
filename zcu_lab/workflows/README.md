@@ -2,8 +2,6 @@
 
 **讀者：** lab-author。查找各量測 workflow 的科學流程、表單與註冊入口。
 
-**Last updated:** 2026-12-03，逐輪趨勢圖畫法
-
 - `coherence_fluxdep/`：逐個 flux 點校準，可選擇保存 singleshot GE 原始資料，再量測 T1、Ramsey 與 Hahn echo。
 - `mist_fluxdep/`：逐個 flux 點校準並掃描 MIST disturbance gain。
 - `overnight/`：在固定 flux 下按固定間隔量測 T1 與 Hahn echo，Echo 等待時間取本輪接受的 T1。

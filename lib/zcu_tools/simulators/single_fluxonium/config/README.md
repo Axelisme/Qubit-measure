@@ -1,7 +1,5 @@
 # Single-fluxonium YAML values
 
-**Last updated:** 2026-11-22, isotropic receiver noise
-
 **讀者：** framework-dev。查閱 single-fluxonium YAML 的載入入口、欄位單位與驗證規則。
 
 `numerics.debug_capture` is optional and defaults to false. True records one

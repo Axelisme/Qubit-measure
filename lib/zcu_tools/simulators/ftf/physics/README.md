@@ -1,7 +1,5 @@
 # Fixed-coordinate FTF numerics
 
-**Last updated:** 2026-11-23, readout and evolution model boundaries
-
 **讀者：** framework-dev、agent。固定座標 FTF 數值模型、路由與快取契約。
 
 [ADR-0071](../../../../../docs/adr/0071-coherence-units.md) defines frequency, time and loss units.

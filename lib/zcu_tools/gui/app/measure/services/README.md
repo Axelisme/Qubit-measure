@@ -1,7 +1,5 @@
 # Measure services
 
-**Last updated:** 2026-12-06，Run pane 的歷史來源
-
 **讀者：** framework-dev、agent。查找 Measure application 操作的 owner，以及 service 與 session、UI、remote 的接縫。
 
 ## 操作 owners

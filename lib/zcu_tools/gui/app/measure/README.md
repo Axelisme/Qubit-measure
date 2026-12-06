@@ -1,7 +1,5 @@
 # `zcu_tools.gui.app.measure`
 
-**Last updated:** 2026-12-06，實驗 tab 的資料來源提示
-
 **讀者：** framework-dev。量測 GUI 的組裝、分頁、tab admission 與 Run／Load／Save 分工。
 
 `gui.app.measure` 是 measure-gui 的 app framework。它負責 tab lifecycle、cfg

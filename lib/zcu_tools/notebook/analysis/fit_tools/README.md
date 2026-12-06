@@ -1,7 +1,5 @@
 # `fit_tools` 模塊重點文檔
 
-**Last updated:** 2026-10-27
-
 **讀者：** lab-author。T1／T2 共用的座標校正、樣本合併與 residual 工具。
 
 `fit_tools` 放跨 T1/T2 分析都會用到的純計算工具。T1/T2 物理機制模型由各自的 `t1_curve` / `t2_curve` 模塊擁有。

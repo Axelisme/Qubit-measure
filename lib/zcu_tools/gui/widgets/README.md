@@ -1,7 +1,5 @@
 # Shared GUI widgets
 
-**Last updated:** 2026-12-05, module metadata block
-
 **讀者：** framework-dev。跨 app 共用的 Qt 呈現元件與宿主邊界。
 
 `gui.widgets` owns app-independent Qt presentation helpers. Hosts keep domain

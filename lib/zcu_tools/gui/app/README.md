@@ -1,7 +1,5 @@
 # GUI applications
 
-**Last updated:** 2026-10-28
-
 **讀者：** framework-dev、agent。查找各 GUI app 的 owner，以及 app 與共用 session 的接縫。
 
 ## App owners

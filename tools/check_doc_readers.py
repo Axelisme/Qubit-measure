@@ -1,4 +1,4 @@
-"""Check tracked Markdown reader declarations and module README dates."""
+"""Check tracked Markdown reader declarations."""
 
 from __future__ import annotations
 
@@ -9,14 +9,11 @@ import subprocess
 import sys
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import Final
 
 _ALLOWED_READERS: Final = frozenset(
     {"operator", "lab-author", "framework-dev", "agent"}
-)
-_LAST_UPDATED: Final = re.compile(
-    r"^\*\*Last updated:\*\* \d{4}-\d{2}-\d{2}\b", re.MULTILINE
 )
 _DECLARATION: Final = re.compile(
     r"^\*\*(?:讀者：|Readers:)\*\*[ \t]*(.*)", re.MULTILINE
@@ -38,8 +35,7 @@ def check_sources(sources: Mapping[str, str]) -> tuple[Violation, ...]:
     docs/discussions/INDEX.md. After optional --- YAML front matter, check the
     first eight body lines for a Chinese or English declaration. Reader names
     must be operator, lab-author, framework-dev or agent, separated by commas or
-    Chinese enumeration commas, before the first period. Module READMEs under
-    lib/ or tests/ also need **Last updated:** YYYY-MM-DD somewhere in the body.
+    Chinese enumeration commas, before the first period.
 
     Return path-sorted violations without reading files or changing the mapping.
     Raise ValueError if opening YAML front matter has no closing --- line.
@@ -56,15 +52,6 @@ def check_sources(sources: Mapping[str, str]) -> tuple[Violation, ...]:
         lines = source.splitlines()
         if lines and lines[0] == "---":
             lines = lines[lines.index("---", 1) + 1 :]
-        document = PurePosixPath(path)
-        if (
-            document.parts[0] in {"lib", "tests"}
-            and document.name == "README.md"
-            and _LAST_UPDATED.search("\n".join(lines)) is None
-        ):
-            found.append(
-                Violation(path, "missing or malformed **Last updated:** YYYY-MM-DD")
-            )
         header = "\n".join(lines[:8])
         declaration = _DECLARATION.search(header)
         if declaration is None:

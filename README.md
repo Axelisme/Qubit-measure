@@ -4,8 +4,6 @@
 
 ZCU-Tools 是 ZCU216/QICK 的量子量測工具集。工作站執行量測 GUI、Notebook、分析與模擬；ZCU 板端提供 QICK Pyro server。連接硬體前，先確認板端環境與資產版本。
 
-**Last updated:** 2026-11-27
-
 ## 執行環境
 
 - 工作站預設 Python 3.13，供 GUI、量測 runtime 與 MCP 使用；`design` / `quantum-metal` / Ansys stack 使用 Python 3.12。
