@@ -100,8 +100,9 @@ rates and coherence groups. Levels are integer F1/C/F2 offsets from the round's
 absolute DC flux, with 1e-3 Phi0 spacing. `model_source` wraps this builder in
 evolution's thread-safe cache with DC Gibbs density and an exact `flux_expansion`.
 Both bath representations use the same grouping. The `JointModel` constructor
-accepts `k` (linewidth multiplier) and `minimum_rate_per_ns` (per-source line
-threshold for grouping only). Both parameters enter the evolution model identity.
+accepts `k` (linewidth multiplier, default `49.59`) and `minimum_rate_per_ns`
+(per-source line threshold for grouping only, default `0`). Both parameters
+enter the evolution model identity.
 ADC still receives the total directional rates. A segment Stark shift retains
 the original groups without rechecking the shifted transition frequencies.
 Idle `t4` applies the group's coherence transfer. Other secular families still

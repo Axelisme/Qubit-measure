@@ -1220,8 +1220,8 @@ The old gzip files are not reachable from the landed history. The migration did 
 Without `--scene-cache`, [`scene_cache_directory`](family_pareto_storage.py)
 resolves `.agent_state/benchmark/family_pareto/scenes/v1-physical-v3`
 relative to the parent of Git's common directory. An absolute override selects
-that path unchanged. The v2 readers reject v1 payloads; the producer leaves any
-matching v1 file in place.
+that path unchanged. The v3 reader rejects older payloads. The producer leaves
+older cache roots in place.
 
 Run model construction only with approved compute and the current runner/lock
 policy. This command rebuilds and checks the pinned inventory, outside measurement
@@ -1232,12 +1232,12 @@ uv run --directory "$PWD" --no-sync -- python -m tools.family_pareto_scenarios \
   --index-dir tools/data/family_pareto --scene-cache /absolute/scenes/v1-physical-v3
 ```
 
-Use a new directory for v2 and omit `--update-index` during migration. Use
-`--scenario NAME` to rebuild only one indexed row. A pin mismatch stops the
-producer; do not move old v1 gzip files or change pins to make the check pass.
-Leave the old directory and existing reference files in place. References for
-unchanged no-jump inputs retain their keys. Reference solving needs its own
-compute approval.
+Use a new directory for v3. For unchanged scenes, omit `--update-index` so a pin
+mismatch stops the producer. Use `--scenario NAME` to rebuild only one indexed
+row. Do not move old gzip files or change unaffected pins to make the check pass.
+Leave existing reference files in place. Identical numerical inputs retain their
+reference keys. A changed bath needs a new reference from a solver that supports
+its coherence groups. Reference solving needs its own compute approval.
 
 `main(argv, *, inputs=...)` retains explicit producer declarations. Its default
 inventory includes the [DOP853 profile catalogue](#dedicated-dop853-segments).

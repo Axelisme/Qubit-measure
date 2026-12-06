@@ -987,6 +987,9 @@ tone with carrier magnitude at or above 30 MHz. `shaped` has one sampled tone. `
 has two tones with a sampled envelope, or at least three tones.
 A family in a domain is a candidate, not a promise of selection. Cost ordering,
 input preconditions and numerical guards still apply with `families=`.
+Of the secular families, only `t4` currently applies coherence transfer.
+The other families retain their element-wise approximation when a model carries
+coherence groups. Grouping does not change the domains in this table.
 
 For shaped rows with `period_table` as the first allowed fallback and an exact
 table key shared across timelines, dispatch resolves the `shaped_sambe` guard

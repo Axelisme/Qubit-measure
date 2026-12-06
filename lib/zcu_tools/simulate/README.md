@@ -299,9 +299,13 @@ and parent virtual readout transitions. `spectra` owns scalar and array loss
 spectra in angular rad/ns at a temperature in K. [`baths.grouped_rates`](baths.py)
 uses those spectra and the complex matrix elements of each noise source. It
 groups matching near-frequency transitions within one source and one direction,
-using the total linewidth at each transition. It returns the common jumps,
-total and residual directional rates, and the number of rejected nonmatching
-candidates. FTF uses the same result for secular evolution and full collapse
+using the smaller total linewidth of each pair. The default multiplier is
+`k = 49.59` and the minimum participating direction rate is zero. The multiplier
+is the first hundredth for which the two-qubit thermal-flip calibration keeps
+the full-scale complex Ramsey difference across the grouping boundary below 2%.
+It is not an error bound for arbitrary multilevel models. The function returns
+the common jumps, total and residual directional rates, and the number of
+rejected nonmatching candidates. FTF uses the same result for secular evolution and full collapse
 operators. ADC still receives the total directional rates. Fluxonium coherence
 combines both directions for equilibrium T1. Default Q models and caller-supplied Q,
 impedance and admittance options retain their existing definitions;
