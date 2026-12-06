@@ -523,6 +523,7 @@ def _annotate_fit(ax: Axes, summary: ReadoutChainT1Analysis) -> None:
         "\n".join(lines),
         transform=ax.transAxes,
         ha="right",
+        ma="left",
         va="top",
         fontsize=10,
         bbox={"boxstyle": "round", "facecolor": "white", "edgecolor": "0.6"},
