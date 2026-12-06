@@ -5,13 +5,15 @@ import ast
 import json
 import subprocess
 import sys
-from collections.abc import Iterable, Iterator, Mapping, Set
+from collections.abc import Callable, Iterable, Iterator, Mapping, Set
 from dataclasses import asdict, dataclass
 from importlib import import_module
 from pathlib import Path, PurePosixPath
 from types import ModuleType
 
 from markdown_it import MarkdownIt
+
+type ImportResolver = Callable[[str, str | None], None]
 
 _EXCLUDED = (
     "docs/adr/",
@@ -63,14 +65,18 @@ def _resolve_import(module_name: str, member: str | None) -> None:
         names = getattr(module, "__all__", ()) if member == "*" else (member,)
         for name in names:
             getattr(module, name)
-    except Exception as error:
-        # Module initializers can raise more than ImportError. Keep checking
-        # other examples and include the original exception in the diagnostic.
+    except (Exception, SystemExit) as error:
+        # Report initializer failures, including an attempted process exit.
+        # Leave KeyboardInterrupt to the caller.
         raise ImportError(f"{label}: {type(error).__name__}: {error}") from error
 
 
 def _check_block(
-    source: str, path: str, fence_line: int, repo_packages: Set[str]
+    source: str,
+    path: str,
+    fence_line: int,
+    repo_packages: Set[str],
+    resolve_import: ImportResolver,
 ) -> Iterator[Violation]:
     try:
         tree = ast.parse(source)
@@ -81,23 +87,29 @@ def _check_block(
         return
     for line, module_name, member in _local_imports(tree, repo_packages):
         try:
-            _resolve_import(module_name, member)
+            resolve_import(module_name, member)
         except ImportError as error:
             yield Violation(path, fence_line + line, str(error))
 
 
 def check_sources(
-    sources: Mapping[str, str], repo_packages: Set[str]
+    sources: Mapping[str, str],
+    repo_packages: Set[str],
+    *,
+    resolve_import: ImportResolver,
 ) -> tuple[Violation, ...]:
-    """Check Markdown text mapped by repo-relative POSIX path.
+    """Check Markdown text mapped by repo-relative POSIX path in sources.
 
     Parse fences labeled exactly `python`; skip notebook sources and frozen
-    documentation. Resolve absolute imports whose top-level name is in
-    repo_packages using the current Python import environment. Modules must
-    be safe to import: their initializers run, but example statements do not.
+    documentation. For each absolute import whose top-level module is in
+    repo_packages, call resolve_import(module_name, member). Pass None as
+    the member for `import module` and the imported name (including `*`)
+    for `from module import name`. The resolver returns None on success or
+    raises ImportError with a diagnostic on failure. Other errors propagate.
+    This function imports no modules from examples and runs no example code.
 
     Return violations ordered by document path and source line. A syntax
-    error or an import failure in one block does not stop other checks.
+    error or an ImportError in one block does not stop other checks.
     """
     parser = MarkdownIt("commonmark")
     found: list[Violation] = []
@@ -110,7 +122,9 @@ def check_sources(
             if token.map is None:
                 raise ValueError("Markdown fence has no source location")
             found.extend(
-                _check_block(token.content, path, token.map[0] + 1, repo_packages)
+                _check_block(
+                    token.content, path, token.map[0] + 1, repo_packages, resolve_import
+                )
             )
     return tuple(sorted(found, key=lambda item: (item.path, item.line)))
 
@@ -159,7 +173,7 @@ def main(argv: list[str] | None = None) -> int:
     previous_path = sys.path[:]
     sys.path[:0] = [str(root), str(root / "lib")]
     try:
-        found = check_sources(sources, repo_packages)
+        found = check_sources(sources, repo_packages, resolve_import=_resolve_import)
     finally:
         sys.path[:] = previous_path
 

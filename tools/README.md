@@ -1392,10 +1392,11 @@ uv run --directory <worktree> --no-sync -- python tools/doc_relations.py --check
 `doc_relations.py --check` 檢查所有 tracked Markdown：相對連結必須指到 tracked 檔案或含有 tracked 檔案的目錄，
 不得用 `.py#L<n>` 釘行號；`ADR-NNNN` 必須對應 `docs/adr/` 或 `docs/adr/retired/` 下的檔案。
 指向 Markdown 的行內連結若帶有錨點，目標文件必須定義該錨點。同頁連結也要檢查。
-標題產生 GitHub 式錨點：保留連結顯示文字，去掉反引號、強調標記和 HTML tag，轉成小寫。
+標題產生 GitHub 式錨點：保留連結的顯示文字和 code span 的字面內容，略過 code span 外的強調標記和 HTML tag，再轉成小寫。
 保留字母、數字、組合記號、空白、`-`、`_`，並將每個空白換成 `-`。重名依序加 `-1`、`-2`，跳過已用的錨點。
 `<a id="…">` 或 `<a name="…">` 也能明確定義錨點。檢查前會解碼百分比編碼的 fragment。
 討論快照與退休 ADR 只檢查帶錨點的 Markdown 連結，不檢查其餘相對連結與 ADR 引用。
+Code span 內的連結與 `<a>` 不算連結或明確錨點。
 連結和錨點檢查略過 fenced code block，包括 fence 行本身。Fence 由行首最多三個空白後、
 至少三個連續 backtick 或 tilde 開啟；backtick fence 的附加文字不能含 backtick。
 結束行使用同一種字元，長度至少等於開啟行，後面只能有空白。未結束的 block 延續到該文件結尾。
@@ -1416,9 +1417,12 @@ uv run --directory <worktree> --no-sync -- python tools/check_doc_examples.py
 無法獨立解析的節錄、偽碼或引用讀者自行建立的模組，改標為 `python fragment`。
 如果內容不是 Python，就用對應的語言標記，例如 `asm`。
 
-工具解析每個範例，並解析絕對 import 指向的 repo 模組和匯入名稱。
-Repo 的頂層模組名從 checkout 根目錄及 `lib/` 下的 tracked Python 路徑取得。
-工具不執行範例，但會載入匯入的模組。模組載入時不得操作硬體或啟動背景工作。
+`check_sources(sources, repo_packages, resolve_import=...)` 接受 repo 相對路徑到 Markdown 文字的 mapping 和 repo 頂層模組名集合。
+它解析範例，並把指向 repo 的絕對 import 交給解析器。解析器接收模組名與匯入名稱；沒有匯入名稱時傳 `None`。
+解析成功回 `None`，失敗時拋出附診斷的 `ImportError`。`check_sources` 回傳依路徑和行號排序的違規，不載入模組或執行範例。
+
+`main(argv)` 從 checkout 根目錄及 `lib/` 下的 tracked Python 路徑取得頂層模組名，並傳入實際載入模組的解析器。
+模組載入時不得操作硬體或啟動背景工作。載入時拋出的 `SystemExit` 會列為違規，檢查繼續。
 `--root <repo>` 可指定 checkout，預設使用工具所在的 checkout。執行環境須有目標 checkout 的依賴。
 
 stdout 的 JSON 包含 `status`、`violation_count` 與 `violations`。stderr 逐筆列出 `<path>:<line>: <reason>`。

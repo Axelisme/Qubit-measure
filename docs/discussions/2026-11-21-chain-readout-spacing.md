@@ -49,7 +49,7 @@ R1 fixture 的 `post_delay` 是 0 µs。新間隔下，前一個 ADC window 最�
 
 - [FTF fixture](../../tools/data/experiment_wall_time/) 的 `ftf-demo/initial`，別名指向 R1 的 pulse module。2 µs 是該 point 的 MG12 mux module 設定，不是 R1 原值。
 - [ADR-0083](../adr/0083-program-macros-and-timelines.md) 的 readout tail 與 ADC overlap 規則。
-- [實驗離線環境契約](../../lib/zcu_tools/simulators/README.md#shared-readout-planning) 記錄 FTF 使用的 block 檢查。
+- experiment README 的〈Explicit simulation environments〉（basis commit 當時的段落）記錄 FTF 當時使用的 block 檢查。見[現行 simulators README](../../lib/zcu_tools/simulators/README.md)。
 
 ## 後記（2026-11-21）
 

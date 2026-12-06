@@ -24,4 +24,4 @@ Each target has one figure. The top row uses spectator g for local Z calibration
 
 ## Next step
 
-The top-row correction is the opposite of the main slope, in degrees, with no further wrapping. Use it to evaluate the logical-frame correction at the same CZ operating point. Do not substitute the bottom row's conditional phase. This entry does not write back. Remeasure after changing the CZ pulses or operating point. For common GUI actions, see the [operator workflow](../../operator-workflow.md).
+The top-row correction is the opposite of the main slope, in degrees, with no further wrapping. Use it to evaluate the logical-frame correction at the same CZ operating point. Do not substitute the bottom row's conditional phase. This entry does not write back. Remeasure after changing the CZ pulses or operating point. See [`zcu_lab/v2/operator-workflow.md`](../../operator-workflow.md) for the shared GUI steps.

@@ -59,6 +59,7 @@ def test_main_rejects_a_failed_mcp_budget_check(
             stdout = "{}"
         return subprocess.CompletedProcess(command, 0, stdout, "")
 
+    # main cannot accept a synthetic budget checker result through its public interface.
     monkeypatch.setattr(subprocess, "run", external_tool)
 
     assert gate.main(["--base", "abcdef1234", "--no-fix"]) == gate_exit
@@ -86,6 +87,7 @@ def test_main_status_reports_mcp_budget_overages_without_a_base(
             )
         return subprocess.CompletedProcess(command, 0, "[]", "")
 
+    # Status mode has no public way to supply a synthetic budget measurement.
     monkeypatch.setattr(subprocess, "run", external_tool)
 
     assert gate.main([]) == 0
@@ -236,6 +238,7 @@ def test_status_runs_a_shared_command_once_and_reads_each_count(
 
     # status has no check-list injection; substitute its external-command plan.
     monkeypatch.setattr(gate, "STATUS_CHECKS", checks)
+    # status does not expose subprocess calls needed to count invocations.
     monkeypatch.setattr(subprocess, "run", external_tool)
 
     assert gate.status(tmp_path, with_pyright=False) == {
@@ -269,6 +272,7 @@ def test_main_rejects_a_failed_document_check(
             return subprocess.CompletedProcess(command, 0, "abcdef1234\n", "")
         return subprocess.CompletedProcess(command, 0, "", "")
 
+    # main has no public way to supply a failing document check and its diagnostic.
     monkeypatch.setattr(subprocess, "run", external_tool)
 
     assert gate.main(_COMPARE) == 1
@@ -352,6 +356,7 @@ class _StubRatchet:
 def _run_gate_with_ratchet_outcome(
     monkeypatch: pytest.MonkeyPatch, ratchet: gate.Outcome
 ) -> tuple[int, list[str]]:
+    # main does not accept a synthetic ratchet base or changed-file list.
     monkeypatch.setattr(_support, "load_tool", lambda _name: _StubRatchet)
 
     def fake_run_step(step: gate.Step, _root: Path) -> gate.Outcome:
@@ -359,6 +364,7 @@ def _run_gate_with_ratchet_outcome(
             return ratchet
         return gate.Outcome(step.name, step.command, 0, "", "")
 
+    # main has no public input for a failed ratchet receipt.
     monkeypatch.setattr(gate, "run_step", fake_run_step)
     lines: list[str] = []
     monkeypatch.setattr(
@@ -433,6 +439,7 @@ def test_measure_reports_external_receipts(
 ) -> None:
     check = gate.Check("probe", ("external-check",), count_key)
     receipt = subprocess.CompletedProcess(check.command, returncode, stdout, "")
+    # measure does not accept a completed process with a synthetic receipt.
     monkeypatch.setattr(gate.subprocess, "run", Mock(return_value=receipt))
 
     assert gate.measure(check, tmp_path) == expected

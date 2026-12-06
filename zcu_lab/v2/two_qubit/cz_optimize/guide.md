@@ -50,4 +50,4 @@ If evaluation 0 wins, the two proposed rows retain the original gate settings fr
 
 Validate with [ordinary paired RB / IRB](../rb/guide.md). Check the new gate's pulses and corrections and confirm that the slot points to it. Use seeds that were not in the search and compare gate error and CI. The highest P(g,g) during the search is not evidence of improvement.
 
-For common GUI actions, see the [operator workflow](../../operator-workflow.md).
+See [`zcu_lab/v2/operator-workflow.md`](../../operator-workflow.md) for the shared GUI steps.
