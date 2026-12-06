@@ -24,7 +24,7 @@ Let `T` be the shared total compiled duration. I is the weighted sum of the firs
 | Minimum field multiplier g, Maximum field multiplier g, Initial gain spread | `g` is the field multiplier shared by both lines. The range must include 1, and the spread is in ln g. Run converts each line's raw gain once at the start, using the original envelope peak for FAST-DRAG and cosine and the projected envelope peak for other waveforms. After that, it only multiplies by `g`. If the maximum raw gain on either line lies outside ±1, Run reports an error before acquisition. |
 | Initial local Z spread | The two virtual Z angles applied after each CZ, in deg. |
 
-For a nonzero candidate, divide I and Q by the complex envelope peak to preserve their ratio. An all-zero candidate gets a zero score without acquisition and cannot win. If the starting I envelope is all zero, Run reports an error before acquisition. Candidate duration stays fixed at the starting total duration. Each candidate uses one complete in-memory arb envelope with a zero tail padded to a multiple of 16 samples. Memory usage is about the total sample count. If that exceeds capacity, QICK reports an error on upload.
+For a nonzero candidate, divide I and Q by the complex envelope peak to preserve their ratio. An all-zero candidate gets a zero score without acquisition and cannot win. If the starting I envelope is all zero, Run reports an error before acquisition. Candidate duration stays fixed at the starting total duration. Each candidate uses one complete arb envelope with a zero tail padded to a multiple of 16 samples.
 
 The total number of evaluations is `1 + Optimizer generations × Candidates per generation`. Each measured candidate uses the same number of seeds and the same Reps. For each seed, the denominator is the retained shots, including other. If a seed has no retained shots, Run identifies that seed. On Stop, the result keeps the shots already retained for an unfinished candidate but does not calculate its objective value.
 
@@ -36,17 +36,17 @@ The total number of evaluations is `1 + Optimizer generations × Candidates per 
 
 ## Save and load
 
-**Save All** uses Native tag `two_qubit/cz_optimize/fourier-v2` to save classified counts, the starting envelope, the complex peak and named parameters. It saves all three I weights, `i_coeff_1` through `i_coeff_3`, so the figure can be redrawn without knowing which was fixed. β is in seconds and angles are in rad. The starting duration is in the `duration` field of `/docs/run_values`, also in seconds. Labber exports only the named parameters and peaks.
+**Save All** uses Native tag `two_qubit/cz_optimize/fourier-v2` to save classified counts, the starting envelope, the complex peak and named parameters. Labber exports only the named parameters and peaks.
 
 **Load** rejects old node-based results and reports that it needs `fourier-v2`. Open old files with the version that wrote them. Load also rejects new files that lack the starting duration. If only cfg cannot be restored, the figures remain available, but the spectrum has no bands for the frequencies to avoid and there is no writeback.
 
-When the starting pulse references an `arb` asset, the Native file also saves the asset path and SHA-256. This includes asset ramps for `flat_top`. If an asset is missing or has changed, the Analyze summary gives the path and reason. Analyze uses the saved duration and samples instead of reconstructing the starting point from the current asset.
+If a waveform asset used by the starting pulse is missing or has changed, the Analyze summary gives the path and reason. Analyze uses the starting point saved during Run, not the current asset.
 
 ## Next step
 
 If a CMA candidate wins, the proposal contains one shared arb asset and two calibration rows. One writes the complete gate to `$coupler.gates.cz`, and the other points `$coupler.module.cz` to it. Both inline pulses reference the new asset. The gain conversion uses the best `g` and the outputs of the old and new envelopes. The gate also updates both local Z corrections. The carrier, phase and delays come from that Run, not the current form or Library.
 
-If evaluation 0 wins, the two proposed rows retain the original gate settings from that Run and add no asset. If an asset the original gate references is missing or has changed, the Analyze summary gives the path and reason and does not propose writing back the original. The proposal is preselected only if the best score exceeds evaluation 0. Review and apply the dependent items together, then check the receipt.
+If evaluation 0 wins, the two proposed rows retain the original gate settings from that Run and add no asset. If an asset the original gate references is missing or has changed, the Analyze summary gives the path and reason and does not propose writing back the original. Review and apply the dependent items together, then check the receipt.
 
 Validate with [ordinary paired RB / IRB](../rb/guide.md). Check the new gate's pulses and corrections and confirm that the slot points to it. Use seeds that were not in the search and compare gate error and CI. The highest P(g,g) during the search is not evidence of improvement.
 
