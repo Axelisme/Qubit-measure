@@ -1,6 +1,6 @@
 # `zcu_tools.analysis` 模塊重點文檔
 
-**Last updated:** 2026-12-06，T1 相關圖投影
+**Last updated:** 2026-12-06，讀出鏈相關與抽樣誤差
 
 **讀者：** framework-dev。分析核心、純數值工具與前端 adapter 的分工速查。
 
@@ -117,7 +117,7 @@ centers／radius／confusion matrix 有限時才提出校準。
 數值計算沿用 IQ 的原單位，不做正規化。
 [`readout_chain_correlation`](readout_chain_correlation.py) 從累計 N90 與 cycle 數重建跨等待的 IQ 共變異。
 它用各等待點的 cycle 數加權合併已量測點的同段雙發共變異，取主軸。再以各點的投影單發變異將跨等待共變異轉為無因次相關，不做擬合。
-傳入固定 `axis` 可在同一 IQ 軸上投影模型 N90。`readout_chain_correlation_sem` 將模型的長程 N90 共變異除以 cycle 數，再用 delta method 求固定軸上相關的標準誤。
+傳入固定 `axis` 可在同一 IQ 軸上投影模型 N90。N90 總和與 cycle 數可直接求相關，不能在沒有模型時估計相關的抽樣誤差。`readout_chain_correlation_sem` 將擬合模型的長程 N90 共變異除以 cycle 數，再用 delta method 求固定軸上相關的標準誤。
 
 依 ADR-0072，[模型](readout_chain_model.py)用穩態讀出鏈計算各等待點的 N90 期望值。
 等待只允許 g/e 互轉和 f 向外衰減。T1 取 g/e 本徵模態，不取 f 尾巴或振幅最大的衰減。
@@ -130,7 +130,7 @@ centers／radius／confusion matrix 有限時才提出校準。
 
 ## 五發讀出調參
 
-[`readout_tuning`](readout_tuning.py) 從五發一塊的 IQ 累加 56 個數，跨塊與跨輪可直接相加。
+[`readout_tuning`](readout_tuning.py) 從五發一塊的 IQ 累加 56 個數，跨塊與跨輪可直接相加。這些總和只到二階矩，不足以估計分數的抽樣誤差。
 `score_readout_tuning` 從單輪或多輪的總和估計相鄰讀出相關平方 r²、每發保持率 λ 和單發可靠度 R。
 `analyze_readout_tuning` 沿掃描軸平滑 log r² 並選點。無效格的 r² 為 0，不參與平滑或選點。
 選點與平滑曲線供 caller 顯示，不由分析模組寫回設定。

@@ -21,10 +21,9 @@ Tuning assumes they do not correlate consecutive reads.
 See the shared [round count](../readout_tune_power/guide.md#choose-the-sweep-order-and-round-count),
 [plot and pick rules](../readout_tune_power/guide.md#read-the-plots-and-review-the-pick),
 and [research limits](../readout_tune_power/guide.md#research-results-and-limits).
-Run shows measured points with error bars. Analyze and Load show the points
-without bars and mark the picked frequency in MHz with a red dashed line. Its
-legend shows the frequency and that cell's measured r². Both stages leave failed
-cells blank in both panels.
+Run, Analyze, and Load show measured points without error bars. Analyze and
+Load add a red dashed line at the picked frequency in MHz. Its
+legend shows the frequency and that cell's measured r². Both panels leave failed cells blank.
 
 The writeback candidate uses this Run's readout module with the picked
 frequency and the gain and length held fixed during the sweep. The

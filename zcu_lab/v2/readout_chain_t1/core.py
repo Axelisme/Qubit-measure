@@ -23,7 +23,6 @@ from zcu_tools.analysis.readout_chain_correlation import (
 from zcu_tools.analysis.readout_chain_fit import ReadoutChainSweep
 from zcu_tools.analysis.readout_chain_model import expected_n90
 from zcu_tools.analysis.readout_chain_stats import n90_sums
-from zcu_tools.analysis.round_uncertainty import round_sem
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.experiment import (
     Experiment,
@@ -45,9 +44,8 @@ from zcu_lab.v2.support import live_errorbar
 
 _SEGMENTS = 8
 _N90 = 90
-# Each buffer row contains N90, cycle count, then the sum, sum of squares, and
-# count of finite round correlations. The last three columns are live only.
-_ACQUISITION_COLUMNS = _N90 + 4
+# Each buffer row contains N90 sums followed by the cycle count.
+_ACQUISITION_COLUMNS = _N90 + 1
 
 
 class ReadoutChainT1Cfg(ConfigBase):
@@ -215,9 +213,9 @@ class ReadoutChainT1Exp(Experiment[ReadoutChainT1Result, ReadoutChainT1Cfg]):
         """Sweep the wait in a cycle of eight read pairs, without driving the qubit.
 
         Use context for acquisition and plot projected IQ correlation across
-        each wait. Accumulate sums and counts over completed rounds only. The
-        plot uses round-to-round scatter for the error bars. Timing, acquisition
-        and invalid sweep errors propagate; cancellation keeps completed rounds.
+        each wait without error bars. Accumulate sums and counts over completed
+        rounds only. Timing, acquisition and invalid sweep errors propagate;
+        cancellation keeps completed rounds.
         """
         delays = sweep2array(cfg.delay, "time", {"soccfg": context.soccfg})
         builder = TimelineBuilder(
@@ -237,16 +235,16 @@ class ReadoutChainT1Exp(Experiment[ReadoutChainT1Result, ReadoutChainT1Cfg]):
         fig, ax = context.plots.subplots(num="measurement")
         ax.set_title("Readout-chain T1", pad=28)
         ax.set(xlabel="Wait τ (µs)", ylabel="Read-pair correlation r(τ)")
-        viewer = live_errorbar(ax, connect=False, capsize=3, label="Measured")
+        (measured,) = ax.plot([], [], "o", color="C0", label="Measured")
         ax.legend(loc="lower left", bbox_to_anchor=(0, 1), borderaxespad=0)
 
         @context.plots.on_plot_thread
         def update(data: NDArray[np.float64]) -> tuple[Artist, ...]:
             correlation = readout_chain_correlation(data[:, :_N90], _cycle_counts(data))
-            totals, squares, counts = data[:, _N90 + 1 :].T
-            return viewer.set(
-                delays, correlation.values, round_sem(totals, squares, counts)
-            )
+            measured.set_data(delays, correlation.values)
+            ax.relim()
+            ax.autoscale_view()
+            return (measured,)
 
         fig.show()
 
@@ -256,13 +254,8 @@ class ReadoutChainT1Exp(Experiment[ReadoutChainT1Result, ReadoutChainT1Cfg]):
             reads = shots[cfg.readout.ro_ch]
             points, cycles = reads.shape[:2]
             sums = n90_sums(reads.reshape(points, cycles, _SEGMENTS, 2, 2))
-            counts = np.full(points, cycles, dtype=np.int64)
-            correlation = readout_chain_correlation(sums, counts).values
-            finite = np.isfinite(correlation)
-            values = np.where(finite, correlation, 0.0)
-            return np.column_stack((sums, counts, values, values**2, finite)).astype(
-                np.float64, copy=False
-            )
+            counts = np.full(points, cycles, dtype=np.float64)
+            return np.column_stack((sums, counts))
 
         buffer = SignalBuffer(
             (len(delays), _ACQUISITION_COLUMNS), dtype=np.float64, on_update=update

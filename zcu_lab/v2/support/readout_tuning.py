@@ -8,15 +8,11 @@ from numpy.typing import NDArray
 from zcu_tools.analysis.readout_tuning import (
     ReadoutTuningAnalysis,
     readout_tuning_sums,
-    score_readout_tuning,
 )
-from zcu_tools.analysis.round_uncertainty import round_sem
 from zcu_tools.program.shot_processing import AdditiveShotReducer, ShotIQ
 from zcu_tools.program.v2 import PulseReadout
 
 SUM_COUNT = 56
-# After the pooled IQ sums: three round scores, their squares, and a valid count.
-TUNING_BUFFER_COLUMNS = SUM_COUNT + 7
 
 
 @dataclass(frozen=True)
@@ -56,7 +52,7 @@ def resized_pulse_length(readout: PulseReadout.Cfg, window: float) -> float:
 
 
 def tuning_reducer(adc: int) -> AdditiveShotReducer:
-    """Pool the 56 IQ sums and seven live-only round accumulators on ADC adc.
+    """Pool the 56 IQ sums from completed blocks on ADC adc.
 
     Each round must contain all five reads per block with no masked shots.
     A missing ADC or masked shots raises rather than silently reducing the data.
@@ -65,15 +61,9 @@ def tuning_reducer(adc: int) -> AdditiveShotReducer:
     def round_sums(shots: ShotIQ, mask: NDArray[np.bool_]) -> NDArray[np.float64]:
         if not mask.all():
             raise ValueError("Readout tuning requires unmasked five-read blocks")
-        sums = readout_tuning_sums(shots[adc])
-        scores = score_readout_tuning(sums)
-        quantities = np.column_stack((scores.r2, scores.lambda_, scores.reliability))
-        values = np.where(scores.valid[:, None], quantities, 0.0)
-        return np.column_stack(
-            (sums, values, values**2, scores.valid.astype(np.float64))
-        )
+        return readout_tuning_sums(shots[adc])
 
-    return AdditiveShotReducer(round_sums, (TUNING_BUFFER_COLUMNS,))
+    return AdditiveShotReducer(round_sums, (SUM_COUNT,))
 
 
 def tuning_pick(
@@ -101,13 +91,3 @@ def tuning_pick(
     if index is None:
         return TuningPick(None, None, selection)
     return TuningPick(float(values[index]), float(analysis.scores.r2[index]), selection)
-
-
-def tuning_round_sem(data: NDArray[np.float64]) -> NDArray[np.float64]:
-    """Read the live-only columns of tuning_reducer output and return per-cell SEM.
-
-    Columns of the result are r², λ, and R. A cell with fewer than two valid
-    rounds (including an unmeasured cell) has NaN errors.
-    """
-    totals, squares = np.split(data[:, SUM_COUNT:-1], 2, axis=1)
-    return round_sem(totals, squares, data[:, -1:])

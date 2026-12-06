@@ -40,7 +40,7 @@ class ReadoutChainT1Inputs(RecipeInputs):
     )
     rounds: int | None | Keep = Field(
         KEEP,
-        description="Set Rounds (count), the number of software acquisition rounds. Null is invalid.",
+        description="Set Rounds (count), the number of acquisitions to pool at each wait. Null is invalid.",
     )
 
 

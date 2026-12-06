@@ -27,10 +27,9 @@ consecutive reads.
 See the shared [round count](../readout_tune_power/guide.md#choose-the-sweep-order-and-round-count),
 [plot and pick rules](../readout_tune_power/guide.md#read-the-plots-and-review-the-pick),
 and [research limits](../readout_tune_power/guide.md#research-results-and-limits).
-Run shows measured points with error bars. Analyze and Load show the points
-without bars and mark the picked window in µs with a red dashed line. Its
-legend shows the window and that cell's measured r². Both stages leave failed
-cells blank in both panels.
+Run, Analyze, and Load show measured points without error bars. Analyze and
+Load add a red dashed line at the picked window in µs. Its
+legend shows the window and that cell's measured r². Both panels leave failed cells blank.
 
 The writeback candidate uses the readout module from this Run, with the
 picked window and a pulse length that keeps the Run module's
