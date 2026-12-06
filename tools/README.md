@@ -1391,7 +1391,7 @@ uv run --directory <worktree> --no-sync -- python tools/doc_relations.py --check
 標題產生 GitHub 式錨點：保留連結的顯示文字和 code span 的字面內容，略過 code span 外的強調標記和 HTML tag，再轉成小寫。
 保留字母、數字、組合記號、空白、`-`、`_`，並將每個空白換成 `-`。重名依序加 `-1`、`-2`，跳過已用的錨點。
 `<a id="…">` 或 `<a name="…">` 也能明確定義錨點。檢查前會解碼百分比編碼的 fragment。
-討論快照與退休 ADR 只檢查帶錨點的 Markdown 連結，不檢查其餘相對連結與 ADR 引用。
+討論快照與退休 ADR 適用相同的連結檢查，但不檢查其中的 `ADR-NNNN` 引用。
 Code span 內的連結與 `<a>` 不算連結或明確錨點。
 連結和錨點檢查略過 fenced code block，包括 fence 行本身。Fence 由行首最多三個空白後、
 至少三個連續 backtick 或 tilde 開啟；backtick fence 的附加文字不能含 backtick。
