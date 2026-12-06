@@ -94,8 +94,9 @@ Schema 查詢、JSON 重建與分析點擊不重跑生成函式。使用者編�
 要核對已發布的 Primary 結果使用哪些 options，見 [Completion and provenance](../../lib/zcu_tools/gui/app/measure/remote/README.md#completion-and-provenance) 的
 `result_params`、`source_operation_id` 與帶 `operation_id` 的 `tab.get_analyze_result`。
 Primary 發布時呼叫 `summary_lines(source)`。回傳有序的純文字 tuple；缺少來源值就省略該行。
-GUI Analysis 與 MCP 從 [AnalysisPresentation](../../lib/zcu_tools/gui/app/measure/remote/README.md#analysis-presentation)
-顯示這些行，Save 不將它們放入原生分析 JSON。採集設定的範圍見[呈現指南](figure-style.md#r10圖放理論重點採集設定放摘要)。
+GUI Analysis 依原順序顯示 adapter 摘要行。MCP 透過 RPC 的
+[AnalysisPresentation](../../lib/zcu_tools/gui/app/measure/remote/README.md#analysis-presentation)
+回傳同一份摘要行與來源 Run ID。Save 不將摘要行放入原生分析 JSON。採集設定的範圍見[呈現指南](figure-style.md#r10圖放理論重點採集設定放摘要)。
 Save／MCP 將 native 分析結果交給單一 `summarize_analysis`，不再呼叫實驗 serializer，也不要求結果 base。
 結果根須為 dataclass、pydantic model 或字串 key 的 Mapping，summary 固定為 strict JSON object。
 Converter 依原生欄位名轉換，非有限數值轉為 null。Live RPC 的 `invalid` 回報對應路徑，

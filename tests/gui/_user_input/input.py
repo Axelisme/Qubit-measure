@@ -2,7 +2,6 @@
 
 from PyQt6.QtCore import QEvent, QPoint, QPointF, Qt
 from PyQt6.QtGui import QCursor, QKeyEvent, QMouseEvent
-from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import (
     QApplication,
     QComboBox,
@@ -12,7 +11,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from .selection import can_interact, unique
+from .selection import TabTarget, can_interact, unique
 
 
 def key_click(
@@ -68,12 +67,32 @@ def mouse_click(
         )
 
 
+def click_tab(target: TabTarget) -> None:
+    """Click a resolved tab and deliver Qt updates; unavailable tabs are no-ops."""
+    bar, index = target.bar, target.index
+    if can_interact(bar) and bar.isTabEnabled(index) and bar.isTabVisible(index):
+        mouse_click(bar, bar.tabRect(index).center())
+    QApplication.processEvents()
+
+
 def mouse_hover(widget: QWidget, at: QPoint) -> None:
     """Move the pointer to a visible widget point and let Qt schedule hover."""
-    if QCursor.pos() == widget.mapToGlobal(at):
-        # Qt ignores a move to the cursor's current position.
-        QTest.mouseMove(widget, at + QPoint(1, 0))
-    QTest.mouseMove(widget, at)
+    # An offscreen file chooser can close without restoring window activation.
+    # Qt only delivers its tooltip wake-up to the active window.
+    if QApplication.activeWindow() is None:
+        window = widget.window()
+        if window is None:
+            raise RuntimeError("Hover target has no window to activate")
+        window.activateWindow()
+        QApplication.processEvents()
+
+    # Move the platform cursor, so Qt delivers mouse/enter events and owns
+    # tooltip timing. Sending only a local move leaves its pointer elsewhere.
+    target = widget.mapToGlobal(at)
+    if QCursor.pos() == target:
+        QCursor.setPos(target + QPoint(1, 0))
+        QApplication.processEvents()
+    QCursor.setPos(target)
 
 
 def mouse_drag(widget: QWidget, start: QPoint, end: QPoint) -> None:

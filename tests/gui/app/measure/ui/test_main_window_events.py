@@ -616,7 +616,9 @@ def test_main_window_run_marker_tracks_state_and_clears(
         assert driver.tabs("● A").captions == ("● A", "B")
         assert tab_bar.tabTextColor(0).name() == "#286ac7"
         # A terminal Run can publish data before the running marker clears.
-        assert driver.tab_tooltip("● A").splitlines() == [
+        assert driver.hover_tab(
+            "● A", evidence=tmp_path / "run-marker-active-tooltip.png"
+        ).splitlines() == [
             "A — Run in progress",
             "Source: This Run",
         ]
@@ -626,7 +628,9 @@ def test_main_window_run_marker_tracks_state_and_clears(
         window.refresh_run_lock(None)
         qapp.processEvents()
         assert driver.tabs("A").captions == ("A", "B")
-        assert driver.tab_tooltip("A").splitlines() == ["A", "Source: This Run"]
+        assert driver.hover_tab(
+            "A", evidence=tmp_path / "run-marker-cleared-tooltip.png"
+        ).splitlines() == ["A", "Source: This Run"]
         driver.screenshot(tmp_path / "run-marker-cleared.png")
     finally:
         window.remove_tab_widget("tab-a")

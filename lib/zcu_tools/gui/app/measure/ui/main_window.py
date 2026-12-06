@@ -16,7 +16,7 @@ from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any, Literal
 
 from qtpy.QtCore import QCoreApplication, QEvent, QSize, Qt, QTimer
-from qtpy.QtGui import QCloseEvent, QResizeEvent
+from qtpy.QtGui import QCloseEvent, QCursor, QResizeEvent
 from qtpy.QtWidgets import (
     QApplication,
     QDialog,
@@ -27,6 +27,7 @@ from qtpy.QtWidgets import (
     QStackedWidget,
     QStatusBar,
     QTabWidget,
+    QToolTip,
     QVBoxLayout,
     QWidget,
 )
@@ -557,12 +558,27 @@ class MainWindow(QMainWindow):
 
         tab_bar = self._tabs.tabBar()
         assert tab_bar is not None
-        label, color, tooltip = tab_header_presentation(
-            self._tabs.tabText(index), active=active, run=run
+        header = tab_header_presentation(
+            self._tabs.tabText(index), active=active, run=run, tab_identity=id(tab_w)
         )
-        self._tabs.setTabText(index, label)
-        tab_bar.setTabTextColor(index, color)
-        tab_bar.setTabToolTip(index, tooltip)
+        self._tabs.setTabText(index, header.caption)
+        tab_bar.setTabTextColor(index, header.color)
+        previous = tab_bar.tabToolTip(index)
+        if previous == header.tooltip:
+            return
+        tab_bar.setTabToolTip(index, header.tooltip)
+
+        if QToolTip.isVisible() and QToolTip.text() == previous:
+            position = QCursor.pos()
+            if (
+                QApplication.widgetAt(position) is tab_bar
+                and tab_bar.tabAt(tab_bar.mapFromGlobal(position)) == index
+            ):
+                QToolTip.showText(
+                    position, header.tooltip, tab_bar, tab_bar.tabRect(index)
+                )
+            else:
+                QToolTip.hideText()
 
     def refresh_run_lock(self, running_tab_id: str | None) -> None:
         logger.debug("refresh_run_lock: running_tab_id=%r", running_tab_id)

@@ -17,6 +17,7 @@ from PyQt6.QtWidgets import (
     QStatusBar,
     QStyle,
     QStyleOptionComboBox,
+    QTabBar,
     QTextEdit,
     QToolTip,
     QTreeWidget,
@@ -31,15 +32,18 @@ from .._observations import (
     PlotLabelBoundsObservation,
     PlotObservation,
     StatusObservation,
+    TabObservation,
     TreeRowObservation,
     VisibleObservation,
     WidgetObservation,
 )
+from .._qt_waits import qt_until
 from . import collections
 from .selection import (
     LiveWidgetSnapshot,
     display_text,
     on_screen,
+    tab_captions,
     unique,
 )
 
@@ -386,8 +390,33 @@ def plot_label_bounds(window: QWidget) -> tuple[PlotLabelBoundsObservation, ...]
     return tuple(observed)
 
 
+def tabs(bar: QTabBar) -> TabObservation:
+    """Read the visible bar's selected caption and all captions in tab order."""
+    return TabObservation(bar.tabText(bar.currentIndex()), tab_captions(bar))
+
+
+def await_tooltip(expected: str, *, target: str, evidence: Path | None) -> str:
+    """After a hover, await the popup with expected Qt text and read its rendering.
+
+    expected distinguishes this popup from a still-visible previous one. The
+    return value and optional PNG come only from the visible popup. target names
+    the control in the owner-loop watchdog failure if no matching popup appears.
+    """
+    qt_until(
+        lambda: QToolTip.isVisible() and QToolTip.text() == expected,
+        label=f"tooltip after hovering {target!r}",
+    )
+    shown = visible_tooltip(evidence=evidence)
+    assert shown is not None
+    return shown
+
+
 def visible_tooltip(*, evidence: Path | None = None) -> str | None:
-    """Read the currently shown Qt tooltip; do not trigger or dismiss it."""
+    """Read only the visible Qt tooltip as rendered plain text, or None.
+
+    Write an optional PNG of that popup without pumping further input or timers.
+    Raise OSError if Qt cannot save it.
+    """
     if not QToolTip.isVisible():
         return None
     if evidence is not None:
@@ -400,7 +429,9 @@ def visible_tooltip(*, evidence: Path | None = None) -> str | None:
             ],
             [],
         )
-        screenshot(popup, evidence)
+        evidence.parent.mkdir(parents=True, exist_ok=True)
+        if not popup.grab().save(str(evidence), "PNG"):
+            raise OSError(f"Could not save tooltip screenshot: {evidence}")
     # Use Qt's rich-text rendering rules on the actual popup's content.
     reader = QTextEdit()
     reader.setText(QToolTip.text())

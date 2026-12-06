@@ -1,11 +1,14 @@
 """Analyze publishes the same operator summary in the window and MCP."""
 
 import re
+from collections.abc import Generator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from pathlib import Path
 from threading import Event
 
 import pytest
+from pydantic import JsonValue
 from qtpy.QtCore import Qt
 from qtpy.QtWidgets import QApplication
 from zcu_tools.datafile import load, save
@@ -119,24 +122,43 @@ def _load_in_window(
 
 
 @pytest.mark.parametrize(
-    "readable_selection", [True, False], ids=["recorded", "unreadable"]
+    ("snapshot_override", "selection_lines"),
+    [
+        pytest.param(None, ("Entry: original", "Point: p"), id="recorded"),
+        pytest.param({"point": 19}, (), id="unreadable"),
+        pytest.param(
+            {"entry_name": "original", "point": "p"},
+            ("Entry: original", "Point: p"),
+            id="missing-roles",
+        ),
+        pytest.param(
+            {"entry_name": "original", "point": 19, "roles": []},
+            ("Entry: original",),
+            id="unreadable-point",
+        ),
+        pytest.param(
+            {"entry_name": 19, "point": "p", "roles": []},
+            ("Point: p",),
+            id="unreadable-entry",
+        ),
+    ],
 )
 def test_load_tooltip_identifies_the_file_before_analysis(
     live_ui: tuple[NativeSaveSession, Controller, MainWindow, str],
     tmp_path: Path,
     qapp: QApplication,
-    readable_selection: bool,
+    snapshot_override: JsonValue,
+    selection_lines: tuple[str, ...],
 ) -> None:
     session, ctrl, window, _tab_id = live_ui
     source_path = _save_source(
         tmp_path / "scan  A &amp; 'run'.h5", SavingCfg(), session.metadata
     )
-    if not readable_selection:
+    if snapshot_override is not None:
         container = load(source_path)
-        # This unused section must not prevent Load or hide an independent Run ID.
-        container.docs["metadata"]["snapshot"] = {"point": 19}
-        source_path = tmp_path / "unreadable-snapshot.h5"
-        save(source_path, container)
+        # This unused section must not prevent Load or hide recorded fields.
+        container.docs["metadata"]["snapshot"] = snapshot_override
+        save(source_path, container, replace=True)
     ctrl.entry_control.new_entry(EntryRequest("current"))
     ctrl.entry_control.new_point(PointCreateRequest("now", "", CommandOrigin("gui")))
     window.show()
@@ -152,18 +174,20 @@ def test_load_tooltip_identifies_the_file_before_analysis(
     ).splitlines() == [
         "saving",
         f"Source: Loaded file — {source_path.name}",
-        *(["Entry: original", "Point: p"] if readable_selection else []),
+        *selection_lines,
         "Run ID: 20261008T000000Z-a1b2c3",
     ]
 
 
+@pytest.mark.parametrize("start_by_rpc", [False, True], ids=["gui", "rpc"])
 def test_run_tooltip_clears_the_loaded_source_then_identifies_the_acquisition(
     live_ui: tuple[NativeSaveSession, Controller, MainWindow, str],
     finish_run: Event,
     tmp_path: Path,
     qapp: QApplication,
+    start_by_rpc: bool,
 ) -> None:
-    session, ctrl, window, _tab_id = live_ui
+    session, ctrl, window, tab_id = live_ui
     source_path = _save_source(tmp_path / "source.h5", SavingCfg(), session.metadata)
     soccfg = load_soccfg()
     ctrl.session_services.soc_connection.install_soc(soccfg, soccfg)
@@ -174,29 +198,52 @@ def test_run_tooltip_clears_the_loaded_source_then_identifies_the_acquisition(
     qapp.processEvents()
     ui = ComponentDriver(window)
     _load_in_window(ui, qapp, source_path, evidence=tmp_path / "01-file-picker.png")
-    assert session.metadata.run_id in ui.tab_tooltip("saving")
-    ui.tab_tooltip("saving", evidence=tmp_path / "02-previous-source-tooltip.png")
+    assert session.metadata.run_id in ui.hover_tab(
+        "saving", evidence=tmp_path / "02-previous-source-tooltip.png"
+    )
     ui.select_tab("Run")
     ui.click("Refresh")
     ui.screenshot(tmp_path / "02-run-ready.png")
 
     try:
-        ui.click("Run")
-        qt_until(lambda: ui.observe("Stop").enabled, label="synthetic Run active")
-        assert ui.tab_tooltip("● saving") == "saving — Run in progress"
+        if start_by_rpc:
+            with _connected_rpc(ctrl) as (worker, rpc):
+                previous = ui.hover_tab(
+                    "saving", evidence=tmp_path / "02-before-rpc-run-tooltip.png"
+                )
+                assert session.metadata.run_id in previous
+                started = worker.submit(
+                    _rpc_result, rpc, "tab.run_start", {"tab_id": tab_id}
+                )
+                qt_until(started.done, label="RPC Run accepted")
+                assert started.result()["operation_id"]
+                assert ui.visible_tooltip(
+                    evidence=tmp_path / "03-after-rpc-run-tooltip.png"
+                ) in (None, "saving — Run in progress")
+                ui.screenshot(tmp_path / "03-rpc-run-cleared-source.png")
+                released = worker.submit(rpc.call, "control.release", {})
+                qt_until(released.done)
+                assert released.result()["ok"]
+        else:
+            ui.click("Run")
+        qt_until(lambda: ui.observe("Stop").visible, label="synthetic Run active")
+        assert (
+            ui.hover_tab("● saving", evidence=tmp_path / "03-run-active-tooltip.png")
+            == "saving — Run in progress"
+        )
         ui.screenshot(tmp_path / "03-run-active.png")
-        ui.tab_tooltip("● saving", evidence=tmp_path / "03-run-active-tooltip.png")
     finally:
         finish_run.set()
 
     ui.select_tab("Analysis")
     qt_until(lambda: ui.observe("Analyze").enabled, label="Run result committed")
-    tooltip = ui.tab_tooltip("saving").splitlines()
+    tooltip = ui.hover_tab(
+        "saving", evidence=tmp_path / "04-run-committed-tooltip.png"
+    ).splitlines()
     assert tooltip[:-1] == ["saving", "Source: This Run", "Entry: original", "Point: p"]
     assert re.fullmatch(r"Run ID: [0-9]{8}T[0-9]{6}Z-[a-z0-9]{6}", tooltip[-1])
     assert session.metadata.run_id not in tooltip[-1]
     ui.screenshot(tmp_path / "04-run-committed.png")
-    ui.tab_tooltip("saving", evidence=tmp_path / "04-run-committed-tooltip.png")
 
 
 def _rpc_result(
@@ -207,6 +254,19 @@ def _rpc_result(
     return reply["result"]
 
 
+@contextmanager
+def _connected_rpc(ctrl: Controller) -> Generator[tuple[ThreadPoolExecutor, FormRpc]]:
+    remote = RemoteControlAdapter(ctrl, ControlOptions(port=0), QtOwnerScheduler())
+    with ThreadPoolExecutor() as worker:
+        connected = worker.submit(FormRpc, remote)
+        qt_until(connected.done)
+        rpc = connected.result()
+        try:
+            yield worker, rpc
+        finally:
+            remote.on_client_close(rpc.link, on_owner_thread=True)
+
+
 def _check_mcp_summary(
     ctrl: Controller,
     tab_id: str,
@@ -214,14 +274,10 @@ def _check_mcp_summary(
     tmp_path: Path,
     run_id: str,
     quiet_path: Path,
+    original_path: Path,
 ) -> None:
     """Compare GUI and MCP summaries, then release control for the next UI step."""
-    remote = RemoteControlAdapter(ctrl, ControlOptions(port=0), QtOwnerScheduler())
-    with ThreadPoolExecutor() as worker:
-        connected = worker.submit(FormRpc, remote)
-        qt_until(connected.done)
-        rpc = connected.result()
-
+    with _connected_rpc(ctrl) as (worker, rpc):
         client = make_client(
             tmp_path, lambda method, params: _rpc_result(rpc, method, params)
         )
@@ -245,6 +301,10 @@ def _check_mcp_summary(
                 == presentation["summary_lines"]
             )
 
+            previous = ui.hover_tab(
+                "saving", evidence=tmp_path / "03-before-mcp-load-tooltip.png"
+            )
+            assert run_id in previous
             loaded = worker.submit(
                 _rpc_result,
                 rpc,
@@ -254,15 +314,20 @@ def _check_mcp_summary(
             qt_until(loaded.done)
             assert loaded.result()["data_path"] == str(quiet_path)
             assert not ui.observe(object_name=summary).visible
-            assert ui.tab_tooltip("saving").splitlines() == [
+            assert (
+                ui.visible_tooltip(evidence=tmp_path / "04-after-mcp-load-tooltip.png")
+                != previous
+            )
+            ui.screenshot(tmp_path / "04-mcp-source-replaced.png")
+            assert ui.hover_tab(
+                "saving", evidence=tmp_path / "04-mcp-source-tooltip.png"
+            ).splitlines() == [
                 "saving",
                 "Source: Loaded file — summary-free.h5",
                 "Entry: original",
                 "Point: Global",
                 f"Run ID: {_WORKFLOW_RUN_ID}",
             ]
-            ui.screenshot(tmp_path / "04-mcp-source-replaced.png")
-            ui.tab_tooltip("saving", evidence=tmp_path / "04-mcp-source-tooltip.png")
             analyzed = worker.submit(client.call, "tab_analyze", {"tab": tab_id})
             qt_until(analyzed.done)
             quiet = analyzed.result().data
@@ -272,12 +337,30 @@ def _check_mcp_summary(
             assert "summary_lines" not in quiet_presentation
             ui.screenshot(tmp_path / "05-mcp-summary-free.png")
             assert not ui.observe(object_name=summary).visible
+
+            assert (
+                ui.hover("▾", evidence=tmp_path / "05-all-tabs-tooltip.png")
+                == "All tabs"
+            )
+            restored = worker.submit(
+                _rpc_result,
+                rpc,
+                "tab.load_data",
+                {"tab_id": tab_id, "data_path": str(original_path)},
+            )
+            qt_until(restored.done)
+            assert restored.result()["data_path"] == str(original_path)
+            assert (
+                ui.visible_tooltip(
+                    evidence=tmp_path / "05-all-tabs-tooltip-after-mcp-load.png"
+                )
+                == "All tabs"
+            )
             released = worker.submit(rpc.call, "control.release", {})
             qt_until(released.done)
             assert released.result()["ok"]
         finally:
             client.context.session.close()
-            remote.on_client_close(rpc.link, on_owner_thread=True)
 
 
 def test_analysis_keeps_mcp_summary_lines_when_source_is_in_the_tooltip(
@@ -318,15 +401,17 @@ def test_analysis_keeps_mcp_summary_lines_when_source_is_in_the_tooltip(
         label="local analysis summary visible",
     )
     ui.screenshot(tmp_path / "02-local-analysis.png")
-    assert session.metadata.run_id in ui.tab_tooltip("saving")
-    _check_mcp_summary(ctrl, tab_id, ui, tmp_path, session.metadata.run_id, quiet_path)
+    _check_mcp_summary(
+        ctrl, tab_id, ui, tmp_path, session.metadata.run_id, quiet_path, source_path
+    )
 
     _load_in_window(ui, qapp, no_id_path, evidence=tmp_path / "06-file-picker.png")
     ui.select_tab("Analysis")
-    assert ui.tab_tooltip("saving").splitlines() == [
+    assert ui.hover_tab(
+        "saving", evidence=tmp_path / "06-without-history-tooltip.png"
+    ).splitlines() == [
         "saving",
         "Source: Loaded file — without-history.h5",
     ]
     assert not ui.observe(object_name=summary).visible
     ui.screenshot(tmp_path / "06-without-history.png")
-    ui.tab_tooltip("saving", evidence=tmp_path / "06-without-history-tooltip.png")
