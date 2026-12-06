@@ -1,6 +1,6 @@
 # Measure Qt views
 
-**Last updated:** 2026-12-04，具名視窗
+**Last updated:** 2026-12-06，實驗 tab 的資料來源提示
 
 **讀者：** framework-dev。量測 Qt views、對話框與呈現生命週期。
 
@@ -71,10 +71,9 @@ cleanup together. Data activation refreshes previews before switching pages,
 then reflows the visible gallery. The tab's overridable public figure reader
 remains the preview source; each failed pane read leaves only that preview empty.
 Figure/container methods on the tab delegate to this owner. Results and Save
-policy stay with their existing owners. When Primary has a result, the left
-Analysis panel shows the adapter name and the published Run ID if available.
-It clears that source label when the result is cleared. The label is separate
-from the adapter summary lines shared with MCP.
+policy stay with their existing owners. The Analysis panel shows the adapter
+summary lines shared with MCP. Replacing the source clears the previous summary.
+The existing notice for a missing analysis source remains separate.
 
 Run, Analysis, Post-Analysis and Workflow share a two-column tiled layout with
 up to four figures per page. Larger sets show Previous page and Next page controls
@@ -240,6 +239,16 @@ a failed retry leaves the notice and shows the current preparation error.
 `ArtifactSaveCenter` shows each output on two lines: the filename, status and
 actions above, and the secondary-colour path below. Failure messages appear
 below the path and use the shared `gui.widgets.error_colour` rule.
+
+## Experiment tab tooltip
+
+Hover over the top-level experiment tab to see the current Run or the loaded
+filename. When the source records them, the tooltip shows the original Entry,
+Point and full Run ID. It does not use the live Entry or Point. It shows Global
+only for a recorded global selection. The source changes when Run or Load
+publishes new data and disappears when that data is cleared. The tab label
+and `Run in progress` hint still reflect Run activity. No Analyze is needed.
+See [ADR-0069〈呈現規範〉](../../../../../../docs/adr/0069-experiment-core-and-frontends.md#呈現規範).
 
 ## FAST-DRAG designer
 

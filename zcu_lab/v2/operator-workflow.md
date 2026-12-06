@@ -15,6 +15,8 @@
 
 先照實驗的 **Guide** 完成必要校準並檢查欄位，再按 **Run**。要擬合或檢查結果時，在有提供的 **Analysis** 頁按 **Analyze**。若實驗另有 **Post-Analysis**，先完成 Analyze，再依實驗 guide 決定是否按 **Run Post-Analysis**。
 
+把滑鼠移到頂層實驗 tab，可查看目前資料是本次 Run 或由哪個檔案載入。有紀錄時，提示也列出原始 Entry／Point 和完整 Run ID。這些資訊不隨目前 Entry 或 Point 切換，不用先做 Analyze。
+
 ## 審查與採用校準
 
 分析有提出校準候選時，在該頁的 **Writeback preview** 對照結果圖、目前值、提案值和目的地。候選用該次 Run 或載入結果的來源解析；實際寫入的是按下按鈕時作用中的 entry 或 point。切換目的地後，重新核對預覽。

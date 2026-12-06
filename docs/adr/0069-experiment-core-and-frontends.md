@@ -173,7 +173,9 @@ GUI application 持有結果與具名圖集合，保存不反向依賴 Qt widget
 
 圖只放物理量、模型、擬合結果與判讀所需的事實。結果旁列出 core 或分析已回傳的品質值，繪圖端不重算。圖可以標擬合失敗或標準誤無法估計，不標指標是否通過門檻。寫回預選與否及理由由 adapter 在 Writeback review note 提供，留給操作員決定。Guide 解釋品質指標的意義，不列這些指標的選取或寫回預選門檻。
 
-Run 身分放在可見的 Analyze 摘要，不印在圖上。採集摘要只列該次 cfg 的 Reps×Rounds 與實驗已回傳的實際施加值。GUI 與 MCP 的 [`AnalysisPresentation`](../../lib/zcu_tools/gui/app/measure/remote/README.md#analysis-presentation) 顯示 adapter 提供的同一份摘要行，不各自組裝。Run 頁的按鈕名為 `Defaults`，表單的物理欄位仍用 `Reset`。
+Measure 頂層實驗 tab 的 tooltip 顯示已提交的 Run 或載入檔名、可讀的原始 Entry／Point，以及有紀錄的完整 Run ID。不必先 Analyze。載入舊檔不借用目前 Entry／Point；缺歷史快照就省略選擇，只有已知為全域時才顯示 Global。Run 活動提示照常顯示。來源尚未提交時，不預報 Run ID。
+
+Analyze 面板保留實驗摘要、結果與警示，不另放框架來源標籤。採集摘要只列該次 cfg 的 Reps×Rounds 與實驗已回傳的實際施加值。GUI 與 MCP 顯示 adapter 提供的同一份摘要行。[MCP 的 `AnalysisPresentation`](../../lib/zcu_tools/gui/app/measure/remote/README.md#analysis-presentation) 仍獨立回傳來源 Run ID。Run 頁的按鈕名為 `Defaults`，表單的物理欄位仍用 `Reset`。
 
 Designer 的實作選擇：摘要行不經 [[0062]]〈一個 run 的 operation〉的 workflow operation wire。圖的標題與圖例由各實驗 core 編寫，不建立共用 formatter。
 
@@ -183,12 +185,13 @@ Designer 的實作選擇：摘要行不經 [[0062]]〈一個 run 的 operation�
 
 Run 與 Analyze 的一維連續掃描，沒有擬合曲線時連接量測點，有擬合曲線時只留量測點及可用的誤差棒。類別軸不連線。顯示用時間寫 `µs`，gain、amplitude 與倍率寫 `a.u.`，機率寫出機率名稱，計數寫 `count`。存檔單位照[保存、發現與範圍](#保存發現與範圍)，不受顯示詞彙影響。
 
-**例子。** T2 Ramsey 的 Analyze 圖按規範畫量測點、密網格 fit 與「T2* = 值 ± 誤差 µs」。採集摘要只列該次 cfg 的 Reps×Rounds 與實驗回傳的實際 detune。Rabi 的 shot SEM 表達各點平均值的預期誤差。讀出校正 T1 的 `P(e) = −0.004 ± 0.006` 保留負值與跨過 0 的棒。T2 Echo 若有已回傳的 R²，圖列該數值，候選未預選的理由留在 Writeback。Two-tone spectrum 有 shot SEM 時也畫誤差棒，沒有擬合曲線時連接量測點。
+**例子。** T2 Ramsey 的 Analyze 圖按規範畫量測點、密網格 fit 與「T2* = 值 ± 誤差 µs」。採集摘要只列該次 cfg 的 Reps×Rounds 與實驗回傳的實際 detune。從另一個工作點載入這筆 Ramsey 結果時，tab tooltip 顯示檔名與原始工作點。Rabi 的 shot SEM 表達各點平均值的預期誤差。讀出校正 T1 的 `P(e) = −0.004 ± 0.006` 保留負值與跨過 0 的棒。T2 Echo 若有已回傳的 R²，圖列該數值，候選未預選的理由留在 Writeback。Two-tone spectrum 有 shot SEM 時也畫誤差棒，沒有擬合曲線時連接量測點。
 
-**邊界。** 採集摘要不列完成輪數、是否提前停或 shot 數，不擴充 `RunMetadata`，也不改 [[0062]] 的 Schedule facts 規則。各實驗決定是否保存實際施加值。重開檔案缺某個值就不顯示，不能用現行表單補值。Shot SEM 估計器歸 `zcu_tools.analysis`；fit 參數誤差與 RB 的跨 seed 標準差留在原 owner。IQ 散點與二維圖不畫逐點誤差棒，二維校正不變。Score 不當作逐發平均來套 shot SEM。只存平均的實驗在家族修正時加二階 moment，不移除舊欄位；舊檔仍可 Load。缺必要統計量就不畫棒，guide 說明缺哪一項；反演點有限但標準誤不可得時，只省略該棒。呈現修正不為補反演棒改取數或存檔。使用者未覆核的 designer 代裁項目包括指南的其餘 fit 品質細則、一般 population 軸、分支標籤，以及其餘表單、guide 與 recipe 文字細則。Ding 博論只作版式與標註參考，不把相近的圖視為同一實驗。
+**邊界。** Tooltip 讀 Run pane 的來源資料，不改 Load 的驗證、Save 或寫回的來源判定。採集摘要不列完成輪數、是否提前停或 shot 數，不擴充 `RunMetadata`，也不改 [[0062]] 的 Schedule facts 規則。各實驗決定是否保存實際施加值。重開檔案缺某個值就不顯示，不能用現行表單補值。Shot SEM 估計器歸 `zcu_tools.analysis`；fit 參數誤差與 RB 的跨 seed 標準差留在原 owner。IQ 散點與二維圖不畫逐點誤差棒，二維校正不變。Score 不當作逐發平均來套 shot SEM。只存平均的實驗在家族修正時加二階 moment，不移除舊欄位；舊檔仍可 Load。缺必要統計量就不畫棒，guide 說明缺哪一項；反演點有限但標準誤不可得時，只省略該棒。呈現修正不為補反演棒改取數或存檔。使用者未覆核的 designer 代裁項目包括指南的其餘 fit 品質細則、一般 population 軸、分支標籤，以及其餘表單、guide 與 recipe 文字細則。Ding 博論只作版式與標註參考，不把相近的圖視為同一實驗。
 
 **依據。** 見[呈現規範討論](../discussions/2026-11-22-presentation-rules.md)與[摘要及誤差棒的責任分工](../discussions/2026-11-22-shared-presentation-facts.md)。原始問答未入庫。
 
+- 2026-12-06，使用者：「我自己的想法是，讓這些資訊，比如RunID顯示在這個tab的tooltip中，而不是analysis面板裡，內容可以討論一下要顯示什麼」，並對顯示原始 Entry／Point 回覆「同意」。見[實驗 tab 的資料來源提示](../discussions/2026-12-06-measure-tab-source-tooltip.md)。
 - 2026-11-20，使用者：「實驗不是能用就行，至少要一個對實作無知的使用者角度，從cfg與guide以及liveplot與分析圖，搭配物理專業名詞就能完整理解這個實驗，包含gui/recipe。」使用者以「1A 2A，統一度量衡 3採用」採用單位方案 A 和整份 R0–R9 清單，並說「gain的單位名應該寫a.u.而不是冗長的dimensionless」。
 - 2026-11-22，使用者：「1我以為圖的名字已經足夠定位」。重整選項後回答：「1可以，圖應該放純理論實作者關注的重點，而不是實驗作者關注的資訊。2我有考慮給部分實驗的點加上errorbar，通常是比如rabi/t1之類的一維數據，對數據值的大小比較敏感的。spectrum之類的或是二維圖就不用」。
 - 2026-11-22，使用者：「關於實驗liveplot與分析圖，我認為可以參考ding博倫的格式，這才是人看的圖。」

@@ -98,6 +98,20 @@ class RunSnapshot:
         )
 
 
+@dataclass(frozen=True, slots=True)
+class RecordedRunSelection:
+    """Displayable selection from historical metadata, not a full RunSnapshot.
+
+    entry_name is the recorded Entry name, or None if absent or unreadable.
+    point_name is the recorded Point name, or None if Global or unreadable.
+    point_is_global is true only for a recorded Global selection.
+    """
+
+    entry_name: str | None
+    point_name: str | None
+    point_is_global: bool
+
+
 @dataclass(frozen=True, kw_only=True)
 class SoftwareProvenance:
     """Historical software/host facts, with None for unavailable evidence.
@@ -232,7 +246,8 @@ class RunMetadataContent:
     Construction copies it without validating unused fields. Properties enforce
     RunMetadata's field rules and raise MetadataFieldError with the field name,
     /docs/metadata/<field> location and original cause on failure. snapshot
-    and provenance request complete typed sections; parameter_snapshot retains
+    and provenance request complete typed sections. recorded_selection reads
+    only displayable selection fields, independently of roles. parameter_snapshot retains
     resource-owned opaque contents. Missing optional fields use schema defaults.
     project() explicitly validates the complete document for Save or whole reads.
     No live values, identity or empty environment substitute malformed evidence.
@@ -290,6 +305,27 @@ class RunMetadataContent:
     def snapshot(self) -> RunSnapshot:
         """Complete historical entry/point/roles projection, not a live binding."""
         return self._field("snapshot", TypeAdapter(RunSnapshot))
+
+    @property
+    def recorded_selection(self) -> RecordedRunSelection | None:
+        """Read independently usable Entry and Point without validating roles.
+
+        Return None if no snapshot mapping is recorded. In a recorded snapshot,
+        omitted or null point means Global as in RunSnapshot. A non-string,
+        non-null point is unreadable, not Global. Do not infer an Entry from a
+        historical UUID or from current context. This is a display projection;
+        use snapshot for full validation.
+        """
+        snapshot = self._document.get("snapshot")
+        if not isinstance(snapshot, Mapping):
+            return None
+        entry: object = snapshot.get("entry_name")
+        point: object = snapshot.get("point")
+        return RecordedRunSelection(
+            entry_name=entry if isinstance(entry, str) else None,
+            point_name=point if isinstance(point, str) else None,
+            point_is_global=point is None,
+        )
 
     @property
     def provenance(self) -> SoftwareProvenance:

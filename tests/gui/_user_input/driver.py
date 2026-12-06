@@ -24,7 +24,6 @@ from PyQt6.QtWidgets import (
     QSplitter,
     QStyle,
     QStyleOptionButton,
-    QTabBar,
     QTableView,
     QTableWidget,
     QTreeWidget,
@@ -46,7 +45,7 @@ from .._observations import (
     VisibleObservation,
     WidgetObservation,
 )
-from . import collections, input, menus, observing
+from . import collections, input, menus, observing, selection
 from .input import key_click, mouse_click, mouse_double_click, type_text
 from .selection import (
     LiveWidgetSnapshot,
@@ -872,32 +871,50 @@ class ComponentDriver:
             key_click(popup, Qt.Key.Key_Return)
         QApplication.processEvents()
 
-    def _tab_bar(self, caption: str) -> QTabBar:
-        snapshot = LiveWidgetSnapshot()
-        bars = [
-            bar
-            for bar in snapshot.descendants(self._window, QTabBar)
-            if snapshot.on_screen(bar) and caption in self._tab_captions(bar)
-        ]
-        return unique(caption, bars, [repr(self._tab_captions(bar)) for bar in bars])
-
-    @staticmethod
-    def _tab_captions(bar: QTabBar) -> tuple[str, ...]:
-        return tuple(bar.tabText(index) for index in range(bar.count()))
-
     def select_tab(self, caption: str) -> None:
         """Click a uniquely named tab on a visible tab bar; ambiguity fails fast."""
-        bar = self._tab_bar(caption)
-        indices = [i for i in range(bar.count()) if bar.tabText(i) == caption]
-        index = unique(caption, indices, [str(i) for i in indices])
-        if can_interact(bar) and bar.isTabEnabled(index) and bar.isTabVisible(index):
-            mouse_click(bar, bar.tabRect(index).center())
-        QApplication.processEvents()
+        input.click_tab(selection.tab_target(self._window, caption))
 
     def tabs(self, caption: str) -> TabObservation:
         """Read the visible tab bar containing caption, without returning Qt objects."""
-        bar = self._tab_bar(caption)
-        return TabObservation(bar.tabText(bar.currentIndex()), self._tab_captions(bar))
+        return observing.tabs(selection.tab_bar(self._window, caption))
+
+    def hover_tab(self, caption: str, *, evidence: Path | None = None) -> str:
+        """Hover a unique visible tab or raise LookupError if unavailable.
+
+        Return the displayed text; optionally save the popup to evidence.
+        """
+        target = selection.tab_target(self._window, caption)
+        point = selection.tab_hover_point(target)
+        return self._hover_tooltip(
+            target.bar, point, target.bar.tabToolTip(target.index), caption, evidence
+        )
+
+    def hover(self, caption: str, *, evidence: Path | None = None) -> str:
+        """Hover the center of a unique control by caption; raise if unavailable.
+
+        Return the displayed tooltip text; optionally save the popup to evidence.
+        """
+        widget = self._find(caption, None)
+        point = selection.widget_hover_point(widget)
+        return self._hover_tooltip(widget, point, widget.toolTip(), caption, evidence)
+
+    @staticmethod
+    def _hover_tooltip(
+        widget: QWidget,
+        point: QPoint,
+        expected: str,
+        target: str,
+        evidence: Path | None,
+    ) -> str:
+        if not expected:
+            raise LookupError(f"{target!r} has no tooltip")
+        input.mouse_hover(widget, point)
+        return observing.await_tooltip(expected, target=target, evidence=evidence)
+
+    def visible_tooltip(self, *, evidence: Path | None = None) -> str | None:
+        """Observe the currently displayed Qt tooltip without moving the pointer."""
+        return observing.visible_tooltip(evidence=evidence)
 
     def status(self) -> StatusObservation:
         """Read the one visible status bar's message or selectable direct labels."""
