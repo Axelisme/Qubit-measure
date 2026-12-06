@@ -40,7 +40,18 @@ def _analyze(
 def _writeback(
     req: WritebackRequest[_Run, ReadoutTuneFreqAnalysis],
 ) -> list[WritebackItem]:
-    return tuning_scalar_writeback(req.ctx, "freq", req.analyze_result.freq)
+    snapshot = req.run_result.cfg
+    freq = req.analyze_result.freq
+    if snapshot is None or freq is None:
+        return []
+    return tuning_scalar_writeback(
+        req.ctx,
+        snapshot.readout,
+        gain=snapshot.readout_gain,
+        freq=freq,
+        window=snapshot.readout_length,
+        description="Readout frequency selected by smoothed repeatability",
+    )
 
 
 DEFINITION = Adapter(

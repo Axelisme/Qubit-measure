@@ -25,15 +25,14 @@ consecutive reads.
 See the shared [round count](../readout_tune_power/guide.md#choose-the-sweep-order-and-round-count),
 [plot and pick rules](../readout_tune_power/guide.md#read-the-plots-and-review-the-pick),
 and [research limits](../readout_tune_power/guide.md#research-results-and-limits).
-On the length plot, the red dashed line and its legend entry mark the picked
-window in µs.
+The length plot shows measured points. The red dashed line and its legend
+entry mark the picked window in µs and that cell's measured r². Both major
+and minor ticks on the log axis use decimal labels.
 
-Review the writeback candidate before accepting it. The candidate starts from
-the point's own readout module as captured at Run time, even if you selected a
-different module for the sweep. It changes only the integration window and
-pulse length. It keeps that module's original pulse-minus-window margin and
-all its other settings. If the module references a library waveform, the
-candidate puts an adjusted copy inline and leaves the library waveform
-unchanged. If the point's readout uses an asset-backed arbitrary waveform,
-the experiment proposes no length candidate. A sweep with a resizable module
-can still run and complete analysis.
+The writeback candidate uses the readout module from this Run, with the
+picked window and a pulse length that keeps the Run module's
+pulse-minus-window margin. It keeps the gain and frequency held fixed during
+the sweep. The destination is the module referenced by the point's readout
+slot when the Run started. If the slot is missing or does not reference a
+pulse readout, there is no candidate. Review and confirm the candidate to
+write it.

@@ -1,13 +1,15 @@
 """Build tuning proposals against the point's captured pulse-readout slot."""
 
-from typing import Literal
-
 from zcu_tools.cfg_model import PulseReadoutSpec
-from zcu_tools.gui.app.measure.adapter import ModuleWriteback, SessionEnv, WritebackItem
+from zcu_tools.gui.app.measure.adapter import SessionEnv, WritebackItem
+from zcu_tools.program.v2.modules import PulseReadoutCfg
+
+from zcu_lab.v2.support.measure.writeback_helpers import module_writeback
+from zcu_lab.v2.support.readout_tuning import resized_pulse_length
 
 
-def tuning_readout_target(ctx: SessionEnv) -> tuple[str, PulseReadoutSpec] | None:
-    """Resolve the captured readout slot to its concrete key and pulse spec.
+def tuning_readout_target(ctx: SessionEnv) -> str | None:
+    """Return the captured point's concrete pulse-readout library key.
 
     Return None for no capture, missing slot, or non-pulse readout. Resolution
     errors propagate. This does not read the live point or apply changes.
@@ -20,25 +22,38 @@ def tuning_readout_target(ctx: SessionEnv) -> tuple[str, PulseReadoutSpec] | Non
     readout = parameters.library.module_spec(target)
     if not isinstance(readout, PulseReadoutSpec):
         return None
-    return target, readout
+    return target
 
 
 def tuning_scalar_writeback(
-    ctx: SessionEnv, field: Literal["gain", "freq"], value: float | None
+    ctx: SessionEnv,
+    readout: PulseReadoutCfg,
+    *,
+    gain: float,
+    freq: float,
+    window: float,
+    description: str,
 ) -> list[WritebackItem]:
-    """Propose just the selected gain (a.u.) or frequency (MHz) without applying it.
+    """Propose the gain or frequency sweep's selected cell without applying it.
 
-    Use the captured pulse readout spec so referenced waveforms stay referenced.
-    No selected value, missing capture or missing pulse readout yields no item.
+    Use the Run's readout module with the cell's gain (a.u.), frequency (MHz),
+    and fixed window (µs). If the window changed, resize the pulse as in the
+    Run, retaining its pulse-minus-window margin. The capture only supplies
+    the target key; without a captured pulse-readout target, return no item.
+    Invalid module conversion or unsupported resizing raises.
     """
-    if value is None or (source := tuning_readout_target(ctx)) is None:
+    target = tuning_readout_target(ctx)
+    if target is None:
         return []
-    target, readout = source
-    label = "gain" if field == "gain" else "frequency"
+    if window != float(readout.ro_length):
+        pulse_length = resized_pulse_length(readout, window)
+        readout = readout.model_copy(deep=True)
+        readout.set_param("length", pulse_length)
     return [
-        ModuleWriteback(
-            target_name=target,
-            description=f"Readout {label} selected by smoothed repeatability",
-            proposal=readout.model_copy(update={field: value}),
+        module_writeback(
+            readout,
+            target=target,
+            description=description,
+            field_updates=(("gain", gain), ("freq", freq), ("ro_length", window)),
         )
     ]

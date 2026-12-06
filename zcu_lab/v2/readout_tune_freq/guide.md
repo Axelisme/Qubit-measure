@@ -20,7 +20,11 @@ Tuning assumes they do not correlate consecutive reads.
 See the shared [round count](../readout_tune_power/guide.md#choose-the-sweep-order-and-round-count),
 [plot and pick rules](../readout_tune_power/guide.md#read-the-plots-and-review-the-pick),
 and [research limits](../readout_tune_power/guide.md#research-results-and-limits).
-On the frequency plot, the red dashed line and its legend entry mark the
-picked frequency in MHz.
-Review the candidate before accepting it. Writeback changes only the
-frequency of the point's readout module and only after confirmation.
+The frequency plot shows measured points. The red dashed line and its legend
+entry mark the picked frequency in MHz and that cell's measured r².
+
+The writeback candidate uses this Run's readout module with the picked
+frequency and the gain and length held fixed during the sweep. The
+destination is the module referenced by the point's readout slot when the
+Run started. If the slot is missing or does not reference a pulse readout,
+there is no candidate. Review and confirm the candidate to write it.

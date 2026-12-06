@@ -2,7 +2,7 @@
 
 **讀者：** lab-author。查閱多個量測 adapter 共用的表單初值、分析載體與 writeback 工具。
 
-**Last updated:** 2026-11-22，Run 頁 Defaults 與 mux 初值
+**Last updated:** 2026-12-06，讀出調參寫回
 
 這個公開支援 package 擁有至少兩個 measure experiment adapters 共用的 implementation
 mechanics：analysis carriers、writeback helpers 與跨實驗的 context utilities。
@@ -207,6 +207,8 @@ Picker done 保留原始 tone／Q 身分並產生該 Q 的 writeback proposal，
 package facade 只 re-export concrete adapters 實際共用的 authoring vocabulary。單一 adapter 的
 range recipe 與 writeback policy 不經 facade 轉送。共用 readout writeback helper 依 caller 傳入的
 target、description、field updates 與 role 建立 proposal，保留既有 DPM 校準政策。
+讀出調參以 Run 的讀出模組和選中格的三軸設定建立候選。
+Run capture 只用於解析 `$resonator.module.readout` 的目標 key。槽位缺失或目標不是 pulse readout 時不提候選。
 
 Reset Form 從 Open／Defaults 的固定 capture 讀 qubit ext 初值。Expr 與 Range 的求值及驗證由 Form owner 處理。
 SingleToneFreq、DualTonePower 與 BathPhase 各自擁有 finisher。它們直接 materialize 該 Run

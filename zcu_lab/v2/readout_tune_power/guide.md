@@ -45,11 +45,13 @@ read and measures QND behavior. R is the fraction of single-read variance due
 to the qubit state and measures single-read reliability (SNR). The adjacent
 correlation is r = λ·R.
 
-The orange curve shows the score used to pick a cell. The experiment smooths
-log r² with five weights, [1, 4, 6, 4, 1]/16, reflects at the sweep ends, and
-renormalizes the weights over valid neighbors. The red dashed line marks the
-cell with the highest smoothed score. Ties go to the first cell in scan order.
-A measured cell with r² = 0 appears at zero and cannot win.
+The plot shows measured points without connecting lines. The experiment smooths
+log r² only to select a cell. It uses five weights, [1, 4, 6, 4, 1]/16, reflects
+at the sweep ends, and renormalizes the weights over valid neighbors. The red
+dashed line marks the cell with the highest smoothed score. Its legend shows
+the picked gain and that cell's measured r². Ties go to the first cell in scan
+order. A measured cell with r² = 0 appears at zero and cannot win. The log
+axis labels use decimals for both major and minor ticks.
 
 During Run, each bar is the standard deviation of the valid round estimates
 divided by the square root of the number of valid rounds. Fewer than two valid
@@ -59,9 +61,12 @@ recompute the points and the pick from those sums without drawing error bars.
 
 Inspect the peak and neighboring cells before accepting a proposal. If the
 pick sits at an endpoint, review the sweep range before writing back. If the
-curve is flat, repeat the sweep before relying on the pick. Writeback changes
-only the gain in the point's readout module. Review the candidate and confirm
-it to write the setting. See the [common operator workflow](../operator-workflow.md)
+points are flat, repeat the sweep before relying on the pick. The candidate
+uses this Run's readout module with the picked gain and the frequency and
+length held fixed during the sweep. The destination is the module referenced
+by the point's readout slot when the Run started. If the slot is missing or
+does not reference a pulse readout, there is no candidate. Review and confirm
+the candidate to write it. See the [common operator workflow](../operator-workflow.md)
 for Run, Analyze, Save and writeback steps.
 
 ## Research results and limits

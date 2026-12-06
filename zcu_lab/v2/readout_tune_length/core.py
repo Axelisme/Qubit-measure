@@ -260,7 +260,12 @@ def _draw_length(
     for ax in (top, bottom):
         ax.clear()
     bottom.set_xscale("log")
-    bottom.xaxis.set_minor_formatter(ScalarFormatter())
+    major = ScalarFormatter(useOffset=False)
+    major.set_scientific(False)
+    bottom.xaxis.set_major_formatter(major)
+    minor = ScalarFormatter(useOffset=False)
+    minor.set_scientific(False)
+    bottom.xaxis.set_minor_formatter(minor)
     for ax in (top, bottom):
         ax.grid(visible=True, which="both", alpha=0.2)
 
@@ -274,66 +279,45 @@ def _draw_length(
 
     analysis = analyze_readout_tuning(sums)
     scores = analysis.scores
-    smoothed = np.exp(np.where(scores.valid, analysis.smoothed_log_r2, np.nan))
-    top.plot(lengths, smoothed, color="C1", label="Smoothed (used for the pick)")
     if (pick := analysis.selected_index) is not None:
         label = f"Pick: length {lengths[pick]:.5g} µs, r² {scores.r2[pick]:.4g}"
         if sem is not None and np.isfinite(sem[pick, 0]):
             label += f" ± {sem[pick, 0]:.3g}"
         top.axvline(lengths[pick], color="C3", linestyle="--", label=label)
     measured_r2 = np.where(sums[:, 0] > 0, scores.r2, np.nan)
-    if sem is None:
-        top.plot(lengths, measured_r2, "o", color="C0", markersize=4, label="Measured")
-        bottom.plot(
-            lengths,
-            scores.lambda_,
-            "s",
-            color="C2",
-            markersize=4,
-            label="State kept between reads, λ (QND)",
-        )
-        bottom.plot(
-            lengths,
-            scores.reliability,
-            "^",
-            color="C4",
-            markersize=4,
-            label="Single-read reliability, R (SNR)",
-        )
-    else:
-        top.errorbar(
-            lengths,
-            measured_r2,
-            yerr=sem[:, 0],
-            fmt="o",
-            linestyle="none",
-            color="C0",
-            capsize=3,
-            markersize=4,
-            label="Measured",
-        )
-        bottom.errorbar(
-            lengths,
-            scores.lambda_,
-            yerr=sem[:, 1],
-            fmt="s",
-            linestyle="none",
-            color="C2",
-            capsize=3,
-            markersize=4,
-            label="State kept between reads, λ (QND)",
-        )
-        bottom.errorbar(
-            lengths,
-            scores.reliability,
-            yerr=sem[:, 2],
-            fmt="^",
-            linestyle="none",
-            color="C4",
-            capsize=3,
-            markersize=4,
-            label="Single-read reliability, R (SNR)",
-        )
+    top.errorbar(
+        lengths,
+        measured_r2,
+        yerr=None if sem is None else sem[:, 0],
+        fmt="o",
+        linestyle="none",
+        color="C0",
+        capsize=3,
+        markersize=4,
+        label="Measured",
+    )
+    bottom.errorbar(
+        lengths,
+        scores.lambda_,
+        yerr=None if sem is None else sem[:, 1],
+        fmt="s",
+        linestyle="none",
+        color="C2",
+        capsize=3,
+        markersize=4,
+        label="State kept between reads, λ (QND)",
+    )
+    bottom.errorbar(
+        lengths,
+        scores.reliability,
+        yerr=None if sem is None else sem[:, 2],
+        fmt="^",
+        linestyle="none",
+        color="C4",
+        capsize=3,
+        markersize=4,
+        label="Single-read reliability, R (SNR)",
+    )
     low, high = bottom.get_ylim()
     bottom.set_ylim(min(0.0, low), max(1.0, high))
     top.legend(loc="best")

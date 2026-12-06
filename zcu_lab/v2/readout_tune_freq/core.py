@@ -253,66 +253,45 @@ def _draw_freq(
 
     analysis = analyze_readout_tuning(sums)
     scores = analysis.scores
-    smoothed = np.exp(np.where(scores.valid, analysis.smoothed_log_r2, np.nan))
-    top.plot(freqs, smoothed, color="C1", label="Smoothed (used for the pick)")
     if (pick := analysis.selected_index) is not None:
         label = f"Pick: frequency {freqs[pick]:.9g} MHz, r² {scores.r2[pick]:.4g}"
         if sem is not None and np.isfinite(sem[pick, 0]):
             label += f" ± {sem[pick, 0]:.3g}"
         top.axvline(freqs[pick], color="C3", linestyle="--", label=label)
     measured_r2 = np.where(sums[:, 0] > 0, scores.r2, np.nan)
-    if sem is None:
-        top.plot(freqs, measured_r2, "o", color="C0", markersize=4, label="Measured")
-        bottom.plot(
-            freqs,
-            scores.lambda_,
-            "s",
-            color="C2",
-            markersize=4,
-            label="State kept between reads, λ (QND)",
-        )
-        bottom.plot(
-            freqs,
-            scores.reliability,
-            "^",
-            color="C4",
-            markersize=4,
-            label="Single-read reliability, R (SNR)",
-        )
-    else:
-        top.errorbar(
-            freqs,
-            measured_r2,
-            yerr=sem[:, 0],
-            fmt="o",
-            linestyle="none",
-            color="C0",
-            capsize=3,
-            markersize=4,
-            label="Measured",
-        )
-        bottom.errorbar(
-            freqs,
-            scores.lambda_,
-            yerr=sem[:, 1],
-            fmt="s",
-            linestyle="none",
-            color="C2",
-            capsize=3,
-            markersize=4,
-            label="State kept between reads, λ (QND)",
-        )
-        bottom.errorbar(
-            freqs,
-            scores.reliability,
-            yerr=sem[:, 2],
-            fmt="^",
-            linestyle="none",
-            color="C4",
-            capsize=3,
-            markersize=4,
-            label="Single-read reliability, R (SNR)",
-        )
+    top.errorbar(
+        freqs,
+        measured_r2,
+        yerr=None if sem is None else sem[:, 0],
+        fmt="o",
+        linestyle="none",
+        color="C0",
+        capsize=3,
+        markersize=4,
+        label="Measured",
+    )
+    bottom.errorbar(
+        freqs,
+        scores.lambda_,
+        yerr=None if sem is None else sem[:, 1],
+        fmt="s",
+        linestyle="none",
+        color="C2",
+        capsize=3,
+        markersize=4,
+        label="State kept between reads, λ (QND)",
+    )
+    bottom.errorbar(
+        freqs,
+        scores.reliability,
+        yerr=None if sem is None else sem[:, 2],
+        fmt="^",
+        linestyle="none",
+        color="C4",
+        capsize=3,
+        markersize=4,
+        label="Single-read reliability, R (SNR)",
+    )
     low, high = bottom.get_ylim()
     bottom.set_ylim(min(0.0, low), max(1.0, high))
     top.legend(loc="best")
