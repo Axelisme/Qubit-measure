@@ -1,4 +1,4 @@
-"""Qt-free presentation shared by the Analyze pane and remote replies."""
+"""Project remote Analyze presentation from the same read model as Qt."""
 
 from __future__ import annotations
 

@@ -3,12 +3,13 @@ from __future__ import annotations
 import logging
 import uuid
 from collections.abc import Callable, Mapping
+from contextlib import suppress
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 from zcu_tools.cfg_model import ConfigBase
-from zcu_tools.experiment.metadata import RunMetadataContent
+from zcu_tools.experiment.metadata import MetadataFieldError, RunMetadataContent
 from zcu_tools.gui.app.measure.adapter.analyze_params import describe_analyze_params
 from zcu_tools.gui.app.measure.state import Session, TabInteractionState
 from zcu_tools.gui.app.measure.writeback import WritebackItem
@@ -122,6 +123,12 @@ class TabService:
         analysis_items = _items_for_pane(tab.analysis)
         post_items = _items_for_pane(tab.post_analysis)
         metadata = {} if tab.run.result is None else tab.run.result.metadata
+        content = RunMetadataContent(metadata)
+        source_snapshot = None
+        if "snapshot" in metadata:
+            # Tooltip selection is optional; it does not gate Load or Analyze.
+            with suppress(MetadataFieldError):
+                source_snapshot = content.snapshot
         return TabSnapshot(
             adapter_name=tab.adapter_name,
             cfg_input={}
@@ -137,11 +144,8 @@ class TabService:
                 analysis_source_issue=tab.run.analysis_source_issue,
                 source_operation_id=tab.run.source_operation_id,
                 run_id=tab.run.confirmed_run_id,
-                acquisition_run_id=(
-                    RunMetadataContent(metadata).run_id
-                    if "run_id" in metadata
-                    else None
-                ),
+                acquisition_run_id=content.run_id if "run_id" in metadata else None,
+                source_snapshot=source_snapshot,
             ),
             analysis=AnalysisPaneSnapshot(
                 params=tab.analysis.params,

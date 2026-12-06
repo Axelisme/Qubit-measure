@@ -899,6 +899,17 @@ class ComponentDriver:
         bar = self._tab_bar(caption)
         return TabObservation(bar.tabText(bar.currentIndex()), self._tab_captions(bar))
 
+    def tab_tooltip(self, caption: str, *, evidence: Path | None = None) -> str:
+        """Read one visible tab's tooltip as text; missing/ambiguous tabs raise.
+
+        When evidence is given, send Qt's tooltip event to the tab and save the
+        actual popup as a PNG. A missing popup raises LookupError.
+        """
+        bar = self._tab_bar(caption)
+        indices = [i for i in range(bar.count()) if bar.tabText(i) == caption]
+        index = unique(caption, indices, [str(i) for i in indices])
+        return observing.tab_tooltip(bar, index, evidence=evidence)
+
     def status(self) -> StatusObservation:
         """Read the one visible status bar's message or selectable direct labels."""
 

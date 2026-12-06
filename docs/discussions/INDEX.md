@@ -182,6 +182,7 @@
 
 ## Measure UI
 
+- 2026-12-06 [實驗 tab 的資料來源提示](2026-12-06-measure-tab-source-tooltip.md)：呈現位置。頂層實驗 tab tooltip 顯示 Run／載入來源、可用的原始 Entry／Point 與完整 Run ID；Analyze 留實驗摘要。
 - 2026-12-03 [Workflow 趨勢圖用點與誤差棒](2026-12-03-workflow-trend-errorbars.md)：圖形呈現。逐輪估計值畫點加誤差棒，設定值畫空心點，都不連線。
 - 2026-12-02 [Single-shot T1 的 gain 與 RF 分別決定分析座標](2026-12-02-singleshot-t1-sweep-analysis-coordinates.md)：分析座標。只有 gain 能用 AC-Stark 係數換算光子數，RF 在 GUI 和 Notebook 都使用原始 MHz。
 - 2026-12-01 [實驗圖標題只寫實驗名稱](2026-12-01-experiment-figure-titles.md)：圖形呈現。標題可補重要分析結果或區分圖的用途，不重複軸上的量與單位。

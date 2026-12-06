@@ -4,8 +4,8 @@ from pathlib import Path
 
 import numpy as np
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
-from PyQt6.QtCore import QPoint, Qt
-from PyQt6.QtGui import QColor, QImage
+from PyQt6.QtCore import QEvent, QPoint, Qt
+from PyQt6.QtGui import QColor, QHelpEvent, QImage
 from PyQt6.QtWidgets import (
     QAbstractButton,
     QApplication,
@@ -17,6 +17,9 @@ from PyQt6.QtWidgets import (
     QStatusBar,
     QStyle,
     QStyleOptionComboBox,
+    QTabBar,
+    QTextEdit,
+    QToolTip,
     QTreeWidget,
     QWidget,
 )
@@ -382,6 +385,41 @@ def plot_label_bounds(window: QWidget) -> tuple[PlotLabelBoundsObservation, ...]
                     )
                 )
     return tuple(observed)
+
+
+def tab_tooltip(bar: QTabBar, index: int, *, evidence: Path | None) -> str:
+    """Read the visible tab's displayed text, optionally capturing its actual popup."""
+    point = bar.tabRect(index).center()
+    if (
+        not bar.isTabVisible(index)
+        or not bar.visibleRegion().contains(point)
+        or bar.tabAt(point) != index
+    ):
+        raise LookupError(f"Tab {bar.tabText(index)!r} is not visible")
+    tooltip = bar.tabToolTip(index)
+    if evidence is not None:
+        QApplication.sendEvent(
+            bar, QHelpEvent(QEvent.Type.ToolTip, point, bar.mapToGlobal(point))
+        )
+        try:
+            if not QToolTip.isVisible() or QToolTip.text() != tooltip:
+                raise LookupError("Qt did not show this tab's tooltip")
+            popup = unique(
+                "tab tooltip popup",
+                [
+                    w
+                    for w in QApplication.topLevelWidgets()
+                    if w.windowType() == Qt.WindowType.ToolTip and w.isVisible()
+                ],
+                [],
+            )
+            screenshot(popup, evidence)
+        finally:
+            QToolTip.hideText()
+    # Like tooltips, setText auto-detects rich text and leaves plain text alone.
+    reader = QTextEdit()
+    reader.setText(tooltip)
+    return reader.toPlainText()
 
 
 def screenshot(window: QWidget, path: Path) -> Path:

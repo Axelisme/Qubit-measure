@@ -1,6 +1,6 @@
 # `zcu_tools.gui.app.measure`
 
-**Last updated:** 2026-12-05，持久 Library 範本查詢與 render
+**Last updated:** 2026-12-06，實驗 tab 的資料來源提示
 
 **讀者：** framework-dev。量測 GUI 的組裝、分頁、tab admission 與 Run／Load／Save 分工。
 
@@ -46,10 +46,11 @@ a separate task.
 
 Both primary declarations accept `summary_lines(source) -> tuple[str, ...]`.
 Use the retained RunRecord to write ordered operator text. Return `()` if no
-lines apply. GUI and MCP display the same lines. The GUI shows the completed
-result's adapter name and any recorded Run ID separately. Neither source label
-nor adapter lines belong in the native analysis summary, which keeps estimates
-and recipe fields.
+lines apply. GUI and MCP display the same lines. The top-level experiment tab
+[tooltip](ui/README.md#experiment-tab-tooltip) shows the current Run/Load source
+before Analyze. MCP keeps the source Run ID in `presentation.run_id`. The source
+label and adapter lines are not part of the native analysis summary, which keeps
+estimates and recipe fields.
 
 The private primary-stage base hides only Interactive's state type S.
 Interactive passes its typed plugin to the host's generic SessionFactory, then
