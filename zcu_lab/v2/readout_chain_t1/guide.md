@@ -34,13 +34,19 @@ During Run the dots have no error bars. The saved sums give `r(τ)`, but its
 sampling error needs the fitted model.
 
 Analyze, also after Load, fits all 90 statistics at once, not only the plotted
-dots. The orange line is that fit projected onto the same IQ axis. Compare it
-with the dots to check that the fit follows the measured decay. When the fit
-includes f, the line holds two decays: the g/e decay and the decay of the f
-population that the reads create. Their weights drift slowly with τ, because
-every wait point runs its own steady chain of reads. The error bars
-come from the fitted model's moment covariance and the saved cycle counts, by
-the delta method. They treat the fitted model and the IQ axis as fixed. If
+dots. `r(τ)` itself is not two exponentials when the reads change the qubit
+state, because each wait starts from the state that the previous reads left,
+and those reads followed a wait of the same τ. Analyze therefore redraws the
+plot from a relaxed start: a thermal qubit read twice, then the wait. Each dot
+is the measured `r(τ)` times the fitted model's ratio of the relaxed-start
+correlation to its own `r(τ)` at that wait. The orange line is the
+relaxed-start model, which is the sum of two pure exponentials: the g/e decay
+and the f decay. A two-state result has the g/e decay only. Compare the line
+with the dots to check that the fit follows the measured decay. A fit without
+a g/e decay has no thermal state to start from, so its plot keeps `r(τ)` and
+the model `r(τ)`. The error bars come from the fitted model's moment
+covariance and the saved cycle counts, by the delta method, scaled by the same
+ratio as the dots. They treat the fitted model and the IQ axis as fixed. If
 that covariance cannot be computed, Analyze keeps the fit and draws the dots
 without bars.
 
