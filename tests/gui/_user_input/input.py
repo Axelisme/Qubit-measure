@@ -1,7 +1,8 @@
 """Deliver real Qt events and visible combo/splitter gestures."""
 
 from PyQt6.QtCore import QEvent, QPoint, QPointF, Qt
-from PyQt6.QtGui import QKeyEvent, QMouseEvent
+from PyQt6.QtGui import QCursor, QKeyEvent, QMouseEvent
+from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import (
     QApplication,
     QComboBox,
@@ -65,6 +66,14 @@ def mouse_click(
                 kind, local, screen, button, buttons, Qt.KeyboardModifier.NoModifier
             ),
         )
+
+
+def mouse_hover(widget: QWidget, at: QPoint) -> None:
+    """Move the pointer to a visible widget point and let Qt schedule hover."""
+    if QCursor.pos() == widget.mapToGlobal(at):
+        # Qt ignores a move to the cursor's current position.
+        QTest.mouseMove(widget, at + QPoint(1, 0))
+    QTest.mouseMove(widget, at)
 
 
 def mouse_drag(widget: QWidget, start: QPoint, end: QPoint) -> None:

@@ -128,7 +128,9 @@ def test_load_tooltip_identifies_the_file_before_analysis(
     readable_selection: bool,
 ) -> None:
     session, ctrl, window, _tab_id = live_ui
-    source_path = _save_source(tmp_path / "source.h5", SavingCfg(), session.metadata)
+    source_path = _save_source(
+        tmp_path / "scan  A &amp; 'run'.h5", SavingCfg(), session.metadata
+    )
     if not readable_selection:
         container = load(source_path)
         # This unused section must not prevent Load or hide an independent Run ID.
@@ -143,15 +145,16 @@ def test_load_tooltip_identifies_the_file_before_analysis(
     assert ui.observe(object_name="current_entry").text == "current"
     assert ui.observe(object_name="current_point").text == "now"
     _load_in_window(ui, qapp, source_path, evidence=tmp_path / "01-file-picker.png")
-    assert ui.tab_tooltip("saving").splitlines() == [
+    ui.select_tab("Analysis")
+    ui.screenshot(tmp_path / "02-loaded-before-analysis.png")
+    assert ui.hover_tab(
+        "saving", evidence=tmp_path / "02-loaded-tooltip.png"
+    ).splitlines() == [
         "saving",
         f"Source: Loaded file — {source_path.name}",
         *(["Entry: original", "Point: p"] if readable_selection else []),
         "Run ID: 20261008T000000Z-a1b2c3",
     ]
-    ui.select_tab("Analysis")
-    ui.screenshot(tmp_path / "02-loaded-before-analysis.png")
-    ui.tab_tooltip("saving", evidence=tmp_path / "02-loaded-tooltip.png")
 
 
 def test_run_tooltip_clears_the_loaded_source_then_identifies_the_acquisition(

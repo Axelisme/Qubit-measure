@@ -27,10 +27,12 @@ from PyQt6.QtWidgets import (
     QTabBar,
     QTableView,
     QTableWidget,
+    QToolTip,
     QTreeWidget,
     QWidget,
 )
 
+from .._qt_waits import qt_until
 from .._observations import (
     DialogObservation,
     LegendObservation,
@@ -885,11 +887,14 @@ class ComponentDriver:
     def _tab_captions(bar: QTabBar) -> tuple[str, ...]:
         return tuple(bar.tabText(index) for index in range(bar.count()))
 
-    def select_tab(self, caption: str) -> None:
-        """Click a uniquely named tab on a visible tab bar; ambiguity fails fast."""
+    def _tab(self, caption: str) -> tuple[QTabBar, int]:
         bar = self._tab_bar(caption)
         indices = [i for i in range(bar.count()) if bar.tabText(i) == caption]
-        index = unique(caption, indices, [str(i) for i in indices])
+        return bar, unique(caption, indices, [str(i) for i in indices])
+
+    def select_tab(self, caption: str) -> None:
+        """Click a uniquely named tab on a visible tab bar; ambiguity fails fast."""
+        bar, index = self._tab(caption)
         if can_interact(bar) and bar.isTabEnabled(index) and bar.isTabVisible(index):
             mouse_click(bar, bar.tabRect(index).center())
         QApplication.processEvents()
@@ -899,16 +904,32 @@ class ComponentDriver:
         bar = self._tab_bar(caption)
         return TabObservation(bar.tabText(bar.currentIndex()), self._tab_captions(bar))
 
-    def tab_tooltip(self, caption: str, *, evidence: Path | None = None) -> str:
-        """Read one visible tab's tooltip as text; missing/ambiguous tabs raise.
+    def hover_tab(self, caption: str, *, evidence: Path | None = None) -> str:
+        """Hover a unique visible tab and read the resulting tooltip's displayed text."""
+        bar, index = self._tab(caption)
+        point = bar.tabRect(index).center()
+        if (
+            not can_interact(bar)
+            or not bar.isTabVisible(index)
+            or not bar.visibleRegion().contains(point)
+            or bar.tabAt(point) != index
+        ):
+            raise LookupError(f"Tab {caption!r} is not visible for hover")
+        expected = bar.tabToolTip(index)
+        if not expected:
+            raise LookupError(f"Tab {caption!r} has no tooltip")
+        input.mouse_hover(bar, point)
+        qt_until(
+            lambda: QToolTip.isVisible() and QToolTip.text() == expected,
+            label=f"tooltip after hovering {caption!r}",
+        )
+        shown = self.visible_tooltip(evidence=evidence)
+        assert shown is not None
+        return shown
 
-        When evidence is given, send Qt's tooltip event to the tab and save the
-        actual popup as a PNG. A missing popup raises LookupError.
-        """
-        bar = self._tab_bar(caption)
-        indices = [i for i in range(bar.count()) if bar.tabText(i) == caption]
-        index = unique(caption, indices, [str(i) for i in indices])
-        return observing.tab_tooltip(bar, index, evidence=evidence)
+    def visible_tooltip(self, *, evidence: Path | None = None) -> str | None:
+        """Observe the currently displayed Qt tooltip without moving the pointer."""
+        return observing.visible_tooltip(evidence=evidence)
 
     def status(self) -> StatusObservation:
         """Read the one visible status bar's message or selectable direct labels."""
