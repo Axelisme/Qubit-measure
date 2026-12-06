@@ -6,7 +6,7 @@
 
 ## 設定表單
 
-- 核對 [qubit 位置與 mux tone 次序](../../two_qubit/guide.md#綁定位置與讀出-tones)，不需綁 coupler。**Ramsey target** 選做 Ramsey 的 qubit。兩顆的 Xπ 與 Xπ/2 引用各自 slot；同一顆用同一 drive channel，兩顆分用不同 channel。
+- 核對 [qubit 位置與 mux tone 次序](../../two_qubit/guide.md#bind-qubit-positions-and-readout-tones)，不需綁 coupler。**Ramsey target** 選做 Ramsey 的 qubit。兩顆的 Xπ 與 Xπ/2 引用各自 slot；同一顆用同一 drive channel，兩顆分用不同 channel。
 - **Mux readout** 的兩個位置都需要 GE Post 的 circles 與半徑。Herald 與終端共用這份設定。用 `post_delay` 留出 herald 後的等待。**Reset** 留白時不發 reset，但仍做 herald。
 - **Programmed Ramsey detuning** 要填非零值，絕對值大於預估 |ζ| 加 target 頻率誤差。第二個 π/2 的相位加上 `360° × detuning (MHz) × actual delay (µs)`，不改 RF。**Ramsey free-evolution delay** 從 0–10 µs、101 點起填，至少要六個不同且等距的實際延遲。最快條紋每週期留至少十點。
 - **Coupler DC source** 留白時不動 DC。若掃 bias，將 **Coupler DC bias sweep** 用 **DC source unit** 所選的單位填寫。Run 結束或 Stop 不復原偏壓，也不補償其他 loop。

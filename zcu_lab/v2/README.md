@@ -42,7 +42,7 @@ Open／Defaults 使用 point aliases `qubit1`、`qubit2` 和 `mux`。表單要�
 | Paired RB／IRB | [`two_qubit/rb`](two_qubit/rb/guide.md) |
 | CZ optimize | [`two_qubit/cz_optimize`](two_qubit/cz_optimize/guide.md) |
 
-一般入口保存兩個位置的 9 格終端聯合計數。除了 `conditional_phase`，表內入口可用 `reset/mux_herald` 在序列前篩選 shot，仍只保存這 9 格終端計數。採樣與保存量見 [Two-qubit guide](two_qubit/guide.md#採樣數與成本)。
+一般入口保存兩個位置的 9 格終端聯合計數。除了 `conditional_phase`，表內入口可用 `reset/mux_herald` 在序列前篩選 shot，仍只保存這 9 格終端計數。採樣與保存量見 [Two-qubit guide](two_qubit/guide.md#shot-counts-and-cost)。
 
 ### 何時保留獨立 heralded 入口
 
@@ -56,7 +56,7 @@ Open／Defaults 使用 point aliases `qubit1`、`qubit2` 和 `mux`。表單要�
 | --- | --- | --- | --- |
 | Point alias | `qubit1`、`qubit2`、`mux`、`coupler` | 操作員在 Inspect 綁定並保存到 point 的 `aliases.yaml`。[FTF kickstart](../kickstart/FTF/startup.py) 和 [FTF simulation startup](../simulation_envs/FTF/startup.py) 首次建立 point 時，各從自己的範本填入。 | [`captured_qubits`](support/measure/paired_qubits.py) 在 Open／Defaults 讀固定 capture。只有需要 coupler 的表單才要求該綁定。 |
 | CZ gate module slot | `$coupler.module.cz` | CZ 校準提案將 slot 指向 `$coupler.gates.cz`。一起 Apply gate 與 slot。 | 普通及 heralded 的 CZ 表單在 Open／Defaults 讀固定 capture。共用的 [gate 初值 helper](support/measure/cz_gate.py) 核對 gate 內的元件名與位置綁定。 |
-| CZ gate library key | `$coupler.gates.cz` | [CZ amplitude](two_qubit/cz_amplitude/guide.md)、[conditional phase](two_qubit/conditional_phase/guide.md)、[constructive phase](two_qubit/constructive_phase/guide.md)、[Local Z](two_qubit/local_z/guide.md) 與 [CZ optimize](two_qubit/cz_optimize/guide.md) 從來源 Run 提案寫回完整 gate，只改各自校準的欄位。 | Gate 保存固定順序的兩個元件名、兩支 inline pulse 及兩個 correction。RB 與 CZ optimize 要求兩個 correction 都有值。保存與重測見 [Two-qubit guide](two_qubit/guide.md#coupler-保存與-local-z-重測)。 |
+| CZ gate library key | `$coupler.gates.cz` | [CZ amplitude](two_qubit/cz_amplitude/guide.md)、[conditional phase](two_qubit/conditional_phase/guide.md)、[constructive phase](two_qubit/constructive_phase/guide.md)、[Local Z](two_qubit/local_z/guide.md) 與 [CZ optimize](two_qubit/cz_optimize/guide.md) 從來源 Run 提案寫回完整 gate，只改各自校準的欄位。 | Gate 保存固定順序的兩個元件名、兩支 inline pulse 及兩個 correction。RB 與 CZ optimize 要求兩個 correction 都有值。保存與重測見 [Two-qubit guide](two_qubit/guide.md#save-the-coupler-gate-and-remeasure-local-z)。 |
 | Native HDF5 變數名 | `sums`；CZ optimize 另存具名參數（`i_coeff_1`、`i_coeff_2`、`i_coeff_3`、`beta`（秒）、`gain_scale`、`local_z_qubit1` 和 `local_z_qubit2`（rad））、`peak` 和起點顯示資料（如 `start_iq`、`start_style`） | 各 core 的 `AXES_SPEC` 宣告 `VariableSpec.variable`，例如 [joint readout](two_qubit/joint_readout/core.py) 與 [CZ optimize](two_qubit/cz_optimize/core.py)；[`save_run`](../../lib/zcu_tools/experiment/native_persistence.py) 寫入 `/vars`。 | Native Load 的 [`restore_run`](../../lib/zcu_tools/experiment/native_persistence.py) 按同一宣告讀取，再交給實驗的 `result_builder`。 |
 | CZ optimize 結果版本 | `two_qubit/cz_optimize/fourier-v2`、`heralded/cz_optimize/fourier-v2` | 各自的 `AXES_SPEC.tag` 標記 Fourier 結果格式。Registry key 不變。 | Load 遇到舊節點格式的 tag 會拒讀並指出需要 `fourier-v2`。 |
 | CZ 起點時長 | `/docs/run_values` 的 `duration`（秒） | CZ optimize 的 [普通](two_qubit/cz_optimize/_result.py)與 [heralded](heralded/cz_optimize/_result.py) Result spec 均宣告必填 `RunValueSpec`。 | Native Load 還原 `start_duration_s`；缺欄或缺文件時拒讀。 |
@@ -201,7 +201,7 @@ Tone label 是可重複的顯示文字，不是 component 名稱，也不改變�
 `mux/onetone` adapter 從 group 的 resonators 產生 readout tones。
 有 readout slot 時以副本保留 scalar 初值，再套用 ringup timing。
 缺 slot 時使用 blank mux 範本，gen_ch 取 `$mux.wiring.gen_ch`，第 i 個 tone 的 ro_ch 取 `$mux.wiring.ro_ch[i]`，gain 填 0.1。
-ADC window 固定填入 1.0 µs，mixer 取 group 的 `mixer_freq`。初值來源及缺值處理見 [mux onetone guide](mux/onetone/guide.md#無-readout-slot-的候選來源)。
+ADC window 固定填入 1.0 µs，mixer 取 group 的 `mixer_freq`。初值來源及缺值處理見 [mux onetone guide](mux/onetone/guide.md#readout-defaults-without-a-slot)。
 `participants` 是非空、唯一的原始整數 index list，按輸入順序量測。Open／Defaults 將 alias `$participants` 的名稱依 `$mux.resonators` 位置轉成 indices；缺列、未綁或空清單預設全部。之後改 aliases 不更新現有輸入，需按 Defaults 或重新開啟 tab。
 Lab 將 subset 交 program，不改完整 cfg。
 RunRecord 與 native cfg restore 保留完整 readout、labels 及 selection，不以目前表單補歷史資料。
@@ -217,7 +217,7 @@ MuxGroup 可不填 qubits 做 resonator bring-up，readout 各欄位仍可編輯
 `support.measure.mux_bindings.validate_mux_bindings(ctx.parameters)`，以固定 capture
 檢查 component 存在、kind 及逐項 qubit.resonator 對應，無效就拒絕來源。
 其他 mux Forms 共用此入口，呼叫例見 [Measure support](support/measure/README.md#mux-綁定驗證)。
-Two-qubit Forms 用 [`captured_qubits`](support/measure/paired_qubits.py) 要求完整的有序 mux 綁定，從 `$mux.qubits` 找出兩個位置並核對已綁 readout 的類別與 tone 數。這不限制 qubit 的物理子種類或 coupler 的種類。正常 lowering 後，`TwoQubitForm.to_cfg` 用同次 capture 核對實際 ref／inline readout 的完整 tone 數。Refresh 保留草稿，以新 capture 重建 Form 和 hidden indices。操作員仍須核對 tone 順序，見 [Two-qubit guide](two_qubit/guide.md#綁定位置與讀出-tones)。
+Two-qubit Forms 用 [`captured_qubits`](support/measure/paired_qubits.py) 要求完整的有序 mux 綁定，從 `$mux.qubits` 找出兩個位置並核對已綁 readout 的類別與 tone 數。這不限制 qubit 的物理子種類或 coupler 的種類。正常 lowering 後，`TwoQubitForm.to_cfg` 用同次 capture 核對實際 ref／inline readout 的完整 tone 數。Refresh 保留草稿，以新 capture 重建 Form 和 hidden indices。操作員仍須核對 tone 順序，見 [Two-qubit guide](two_qubit/guide.md#bind-qubit-positions-and-readout-tones)。
 Module 可整組引用或 inline 編輯，tones 使用 picker 逐項編輯。
 七個 mux qubit Forms 有 readout slot 時引用 library，完整 tones 與 scalar 設定取自該模組。
 缺 slot 時從 blank mux 範本加 group tones，填入 resonator 校準頻率與名稱 label。
@@ -291,7 +291,7 @@ Helper 用取得的資料擬合並評估品質，再在 `curve_times` 上計算�
 Mux GE Live（`measurement_i`）以藍／紅區分 probe off／on 取數列，不讀 Analyze 的 **Initial State**。
 Analyze Fit（`fit_i`）用 [`ge_signals_by_state`](support/singleshot/util.py) 依 **Initial State** 將同一批 IQ 排成 g／e 準備（藍／紅），圖例標出各準備對應的 probe row。
 `diagnostic_i` 也用準備色。Post（`post_i`）沿用所選來源的 Primary 準備映射，分格畫出 g／e 準備的 IQ；各格的顏色表示 g／e／Other 分類結果。
-讀圖見 [Mux GE guide](mux/singleshot_ge/guide.md#read-the-plots-and-use-the-result) 與
+讀圖見 [Mux GE guide](mux/singleshot_ge/guide.md#read-the-figures) 與
 [單 qubit GE guide](singleshot/ge/guide.md#read-the-figures)，IQ 密度的取色規則見 [figure-style R4](figure-style.md#r4尺度跟著資料走)。
 
 單 qubit 與 mux GE 的 Live 更新先複製 IQ，

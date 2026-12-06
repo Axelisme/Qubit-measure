@@ -43,4 +43,4 @@ basis:
 
 ## 依據
 
-原始調查未入庫。它對照了 `cfg.roles` 的分類、寫回與顯示消費位置，以及已有的 [lab 元件與 Notebook 角色](../../zcu_lab/components/README.md)。實作後的操作入口見 [two-qubit guide](../../zcu_lab/v2/two_qubit/guide.md#綁定位置與讀出-tones)。
+原始調查未入庫。它對照了 `cfg.roles` 的分類、寫回與顯示消費位置，以及已有的 [lab 元件與 Notebook 角色](../../zcu_lab/components/README.md)。實作後的操作入口見 [two-qubit guide](../../zcu_lab/v2/two_qubit/guide.md#bind-qubit-positions-and-readout-tones)。

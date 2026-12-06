@@ -10,7 +10,7 @@ Optional **Reset** and preparation → length-swept **Rabi Pulse** → calibrate
 
 See [`zcu_lab/v2/operator-workflow.md`](../../../operator-workflow.md) for the shared GUI steps.
 
-## Read the plots
+## Read the figures
 
 Both plots show projected mean IQ (a.u.), not population, versus pulse length (µs). One bar is one shot SEM: retained-shot sample SD on the plotted axis divided by √(retained shot count). It is not shot spread, round-to-round scatter or fit error. Bars do not weight the fit; mean-only files load and fit without bars.
 

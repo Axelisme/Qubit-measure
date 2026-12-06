@@ -32,4 +32,4 @@ The **Conditional return** caption compares two CZ fidelity estimates, `F_CZ = 1
 
 **Herald outcome fractions** shows nine probabilities and shot SEM against depth for each arm. Each panel fixes Qubit1 and uses series for Qubit2. Every probability divides by all herald shots at that arm/depth. Check which groups have few shots and whether Other dominates. A low fraction gives fewer shots for that group; it does not measure state purity. Check GE calibration before spending more shots on a low-contrast group.
 
-See the [legacy load note](../../two_qubit/guide.md#opendefaults-與人工-apply) and [`zcu_lab/v2/operator-workflow.md`](../../operator-workflow.md).
+See the [legacy load note](../../two_qubit/guide.md#open-defaults-and-manual-apply) and [`zcu_lab/v2/operator-workflow.md`](../../operator-workflow.md).

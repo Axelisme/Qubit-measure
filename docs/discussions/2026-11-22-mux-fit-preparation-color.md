@@ -40,4 +40,4 @@ Designer 代裁（2026-11-21 授權），待使用者追認。Mux Analyze Fit �
 
 ## 依據
 
-原始調查、挑戰與裁決未入庫。基準 commit 的 [mux GE core](../../zcu_lab/v2/mux/singleshot_ge/core.py) 可查 Fit 與 Diagnostic 的輸入順序。操作見 [mux GE guide](../../zcu_lab/v2/mux/singleshot_ge/guide.md#read-the-plots-and-use-the-result)，顏色和圖磚規則見[圖形呈現指南](../../zcu_lab/v2/figure-style.md)。
+原始調查、挑戰與裁決未入庫。基準 commit 的 [mux GE core](../../zcu_lab/v2/mux/singleshot_ge/core.py) 可查 Fit 與 Diagnostic 的輸入順序。操作見 [mux GE guide](../../zcu_lab/v2/mux/singleshot_ge/guide.md#read-the-figures)，顏色和圖磚規則見[圖形呈現指南](../../zcu_lab/v2/figure-style.md)。

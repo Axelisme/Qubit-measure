@@ -4,7 +4,7 @@
 
 ## Set up the scan
 
-Open `heralded/cz_amplitude` from the Heralded family. Bind `qubit1`, `qubit2`, `mux` and `coupler` before opening the tab or using Defaults. Qubit1 and Qubit2 use their positions in the full mux group's ordered qubit list, not ADC numbers. Use calibrated Xπ pulses with the same pre-delay and a full mux readout with both qubits' GE Post circle classifiers. The readout and its wait apply to both reads. See [position bindings and mux tone order](../../two_qubit/guide.md#綁定位置與讀出-tones).
+Open `heralded/cz_amplitude` from the Heralded family. Bind `qubit1`, `qubit2`, `mux` and `coupler` before opening the tab or using Defaults. Qubit1 and Qubit2 use their positions in the full mux group's ordered qubit list, not ADC numbers. Use calibrated Xπ pulses with the same pre-delay and a full mux readout with both qubits' GE Post circle classifiers. The readout and its wait apply to both reads. See [position bindings and mux tone order](../../two_qubit/guide.md#bind-qubit-positions-and-readout-tones).
 
 **Gate** reads `$coupler.module.cz` and checks that it names the bound qubits in Qubit1/Qubit2 order. Choose **Convert to inline** on Gate to try pulse edits for one run. If the slot is missing, fill both cosine pulses' frequency, signed gain, Nyquist zone and envelope length. The template takes each generator from its qubit wiring. The pulses must share frequency, envelope length and pre-delay, and use independent generators. Each synchronized pair waits for the later end, including any post-delay. The multiplier scales both signed gains and keeps their relative phase fixed. Enter a range starting at 0 and reaching beyond the first positive return. Use enough points to resolve the oscillation.
 

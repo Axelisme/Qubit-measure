@@ -1,17 +1,21 @@
-**讀者：** operator、agent。比較有無 π preparation 的兩條 resonator 頻譜，量 dispersive shift。
+**Readers:** operator, agent. Compare resonator spectra with and without π preparation to measure the dispersive shift.
 
-## 量測與設定
+## Sequence and key settings
 
-每個 shot 執行選用的 **Reset** → 略過或施加 **Qubit π preparation pulse** → 掃頻讀出。Ground／excited 是 preparation 標籤，不代表純態。先校準 resonator 頻率與線寬、qubit 頻率與 x180。確認 aliases、readout generator／ADC 和 qubit drive 接線；量測時固定 flux。
+For each shot: optional **Reset** → skip or apply **Qubit π preparation pulse** → read out at the swept frequency. Ground and excited are preparation labels, not pure states. Calibrate the resonator frequency and linewidth, qubit frequency and x180 first. Check the aliases and the wiring for the readout generator, ADC and qubit drive. Keep flux fixed during the measurement.
 
-- **Readout RF frequency** 以 `$resonator.freq` 為中心，全寬 `3 × $resonator.kappa`；需涵蓋兩個共振及兩側背景。
-- **Relax delay** 初值為 `5 × qubit.t1`（未存 T₁ 時 150 µs）。若缺必要校準與時序，補齊後再 Run。
-- 背景明顯傾斜時再開啟 **Fit background amplitude slope**。兩條頻譜共用 electrical delay。
+- **Readout RF frequency** is centered at `$resonator.freq` with a full width of `3 × $resonator.kappa`. Cover both resonances and the background on both sides.
+- **Relax delay** starts at `5 × qubit.t1` (150 µs if there is no stored T₁). Supply any missing calibration or timing before Run.
+- Enable **Fit background amplitude slope** if the background is visibly sloped. Both spectra share the same electrical delay.
 
-共用操作見 [`zcu_lab/v2/operator-workflow.md`](../../operator-workflow.md)。
+See [`zcu_lab/v2/operator-workflow.md`](../../operator-workflow.md) for the shared GUI steps.
 
-## 讀圖與下一步
+## Read the figures
 
-Run 與第一張 Analyze 圖的橫軸是 readout RF 頻率（MHz），縱軸是平均 complex IQ 的模長（a.u.），不是布居。藍色不打 π，紅色打 π；Run 用折線連接測點。Analyze 不連接測點，另以實線顯示兩條模型，並標出共振。只存平均 IQ，沒有逐點 shot SEM；模型不提供參數誤差或選取門檻。
+Run and the first Analyze plot show readout RF frequency (MHz) on x and the magnitude of mean complex IQ (a.u.), not population, on y. Blue is without π and red is with π. Run connects measured points. Analyze leaves the measured points unconnected, draws both models as solid lines and marks the resonances. The saved data contain only mean IQ, so there is no pointwise shot SEM. The model provides no parameter errors or selection thresholds.
 
-第二張 Analyze 圖以扣除背景且正規化的 I 和 Q 比對量測點與模型圓。若有連續點偏離圓，檢查 π pulse 與背景模型；若共振撞邊，擴大掃描。χ/2π = 兩個共振頻率的絕對差 ÷ 2，例如相差 1.50 MHz 即 0.75 MHz；κ/2π = 兩條 FWHM 的平均。確認 preparation 品質後再使用這些結果。Analyze 不寫回。
+The second Analyze plot compares measured points with model circles using background-subtracted, normalized I and Q. χ/2π is half the absolute difference between the two resonance frequencies. For example, a difference of 1.50 MHz gives 0.75 MHz. κ/2π is the mean of the two FWHMs.
+
+## Next step
+
+If consecutive points stray from the circle, check the π pulse and the background model. Widen the scan if a resonance reaches the edge. Verify preparation quality before using the results. Analyze does not write back.
