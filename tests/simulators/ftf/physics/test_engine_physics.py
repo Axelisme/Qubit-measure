@@ -98,11 +98,15 @@ def batch(
 
 
 def evolve(
-    source: ModelSource, timeline: TimelineBatch, *, path: str | None = None
+    source: ModelSource,
+    timeline: TimelineBatch,
+    *,
+    path: str | None = None,
+    budget: float = 1e-3,
 ) -> Matrix:
     engine = Engine(1)
     try:
-        result = engine.evolve(source, (timeline,), cancel=Event())
+        result = engine.evolve(source, (timeline,), budget=budget, cancel=Event())
         if path is not None:
             assert result.paths.segments_by_kernel.get(path, 0) > 0
         return result.densities[0]
@@ -193,7 +197,8 @@ def test_static_engine_preserves_full_dynamic_baths_at_constant_flux() -> None:
     continuous = FluxWaveform(
         np.array([0, 2]), np.array([0.0, 2.0]), np.tile(joint.dc_flux, (2, 1))
     )
-    actual = evolve(source, batch(2.0))
+    # The default budget can omit transfer terms; use a budget below the 1e-10 oracle tolerance.
+    actual = evolve(source, batch(2.0), budget=1e-11)
     expected = strict_reference(source, batch(2.0, waveform=continuous))
     np.testing.assert_allclose(actual, expected, atol=1e-10, rtol=0)
     # Verify that the full-bath oracle is observably different from unitary H0.
