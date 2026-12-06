@@ -1,10 +1,13 @@
 """Public software-only acquisition evidence contracts."""
 
 import hashlib
+import os
 import subprocess
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta, timezone
 from importlib.metadata import PackageNotFoundError
 from pathlib import Path
+from typing import Any
 from unittest.mock import Mock
 from uuid import UUID
 
@@ -96,44 +99,116 @@ def test_non_git_install_captures_versions_without_starting_git(
     git.assert_not_called()
 
 
-@pytest.mark.parametrize("marker_kind", ["directory", "file"])
-@pytest.mark.parametrize("status,dirty", [("", False), (" M source.py\n", True)])
+@pytest.fixture(params=["directory", "file"])
+def git_checkout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+) -> tuple[Path, str]:
+    """Let Git resolve commit and status from its actual process location."""
+    # Do not inherit repository routing, hooks, or user/system configuration.
+    for name in os.environ.copy():
+        if name.startswith("GIT_"):
+            monkeypatch.delenv(name)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
+    monkeypatch.setenv("GIT_CONFIG_SYSTEM", str(tmp_path / "system.gitconfig"))
+    monkeypatch.setenv("GIT_ATTR_NOSYSTEM", "1")
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
+    monkeypatch.setenv("GIT_OPTIONAL_LOCKS", "1")
+
+    checkout = tmp_path / "checkout"
+    checkout.mkdir()
+
+    def setup_git(*args: str) -> str:
+        return subprocess.run(
+            ["git", *args],
+            cwd=checkout,
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=10,
+        ).stdout.strip()
+
+    separate_dir = (
+        ["--separate-git-dir", str(tmp_path / "git-dir")]
+        if request.param == "file"
+        else []
+    )
+    setup_git("init", "-q", "--template=", *separate_dir)
+    (checkout / "VERSION").write_text("original\n", encoding="utf-8")
+    setup_git("add", "VERSION")
+    setup_git(
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=test@example.com",
+        "commit",
+        "-qm",
+        "Initial commit",
+    )
+    commit = setup_git("rev-parse", "--verify", "HEAD")
+
+    caller = tmp_path / "caller"
+    caller.mkdir()
+    monkeypatch.chdir(caller)
+    return checkout, commit
+
+
+def _checkout_snapshot(root: Path) -> dict[Path, tuple[int, bytes | None]]:
+    return {
+        path.relative_to(root): (
+            path.stat().st_mtime_ns,
+            path.read_bytes() if path.is_file() else None,
+        )
+        for path in root.rglob("*")
+    }
+
+
+@pytest.mark.requires_subprocess
+@pytest.mark.parametrize("dirty", [False, True], ids=["clean", "dirty"])
 def test_capture_reads_checkout_identity_and_dirty_state(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    marker_kind: str,
-    status: str,
+    git_checkout: tuple[Path, str],
     dirty: bool,
 ) -> None:
-    if marker_kind == "directory":
-        (tmp_path / ".git").mkdir()
-    else:
-        (tmp_path / ".git").write_text("gitdir: elsewhere", encoding="utf-8")
-    source = tmp_path / "lib" / "experiment"
+    checkout, commit = git_checkout
+    source = checkout / "lib" / "experiment"
     source.mkdir(parents=True)
-    commit = "1" * 40
-    git = Mock(
-        side_effect=[
-            subprocess.CompletedProcess(["git"], 0, stdout=commit + "\n"),
-            subprocess.CompletedProcess(["git"], 0, stdout=status),
-        ]
-    )
-    monkeypatch.setattr(acquisition.subprocess, "run", git)
+    if dirty:
+        # A change outside source still makes the enclosing checkout dirty.
+        (checkout / "VERSION").write_text("changed outside source\n", encoding="utf-8")
+    # Include the separate Git directory when the marker is a file.
+    before = _checkout_snapshot(tmp_path)
+
+    run = subprocess.run
+
+    def observe_git(
+        args: Sequence[str], **kwargs: Any
+    ) -> subprocess.CompletedProcess[str]:
+        assert kwargs.get("timeout") == 10, "Git queries must time out after 10 seconds"
+        env = kwargs.get("env")
+        if env is None:
+            env = os.environ
+        optional_locks = env.get("GIT_OPTIONAL_LOCKS", "1").lower()
+        assert "--no-optional-locks" in args or optional_locks in {
+            "0",
+            "false",
+            "no",
+            "off",
+            "",
+        }, "Git queries must disable optional index locks"
+        return run(args, **kwargs)
+
+    # The public result cannot show the Git process's timeout or lock policy.
+    git = Mock(side_effect=observe_git)
+    monkeypatch.setattr(subprocess, "run", git)
 
     evidence = capture_software_provenance(source_directory=source)
 
     assert evidence.git_commit == commit
     assert evidence.git_dirty is dirty
-    # These are read-only external commands, never a test-side subprocess.
-    assert [call.args[0][-2:] for call in git.call_args_list] == [
-        ["rev-parse", "HEAD"],
-        ["status", "--porcelain"],
-    ]
-    assert all(
-        call.args[0][:4] == ["git", "--no-optional-locks", "-C", str(tmp_path)]
-        for call in git.call_args_list
-    )
-    assert all(call.kwargs["check"] for call in git.call_args_list)
+    assert _checkout_snapshot(tmp_path) == before
+    git.assert_called()
 
 
 def test_missing_optional_qick_is_absence_not_missing_required_versions(
@@ -200,7 +275,12 @@ def test_host_capture_failures_propagate(
 
 @pytest.mark.parametrize(
     "failure",
-    [FileNotFoundError("Git unavailable"), subprocess.CalledProcessError(128, ["git"])],
+    [
+        FileNotFoundError("Git unavailable"),
+        subprocess.CalledProcessError(128, ["git"]),
+        subprocess.TimeoutExpired(["git"], 10),
+    ],
+    ids=["missing-git", "nonzero-exit", "timeout"],
 )
 def test_git_capture_failures_propagate(
     tmp_path: Path,
