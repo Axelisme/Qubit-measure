@@ -50,8 +50,7 @@ log r² only to select a cell. It uses five weights, [1, 4, 6, 4, 1]/16, reflect
 at the sweep ends, and renormalizes the weights over valid neighbors. The red
 dashed line marks the cell with the highest smoothed score. Its legend shows
 the picked gain and that cell's measured r². Ties go to the first cell in scan
-order. A measured cell with r² = 0 appears at zero and cannot win. The log
-axis labels use decimals for both major and minor ticks.
+order. A measured cell with r² = 0 appears at zero and cannot win.
 
 During Run, each bar is the standard deviation of the valid round estimates
 divided by the square root of the number of valid rounds. Fewer than two valid

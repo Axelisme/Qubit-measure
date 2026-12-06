@@ -6,7 +6,6 @@ from typing import Annotated, ClassVar
 import numpy as np
 from matplotlib.artist import Artist
 from matplotlib.axes import Axes
-from matplotlib.ticker import ScalarFormatter
 from numpy.typing import NDArray
 from pydantic import Field
 from zcu_tools.analysis.readout_tuning import (
@@ -260,12 +259,6 @@ def _draw_power(
     for ax in (top, bottom):
         ax.clear()
     bottom.set_xscale("log")
-    major = ScalarFormatter(useOffset=False)
-    major.set_scientific(False)
-    bottom.xaxis.set_major_formatter(major)
-    minor = ScalarFormatter(useOffset=False)
-    minor.set_scientific(False)
-    bottom.xaxis.set_minor_formatter(minor)
     for ax in (top, bottom):
         ax.grid(visible=True, which="both", alpha=0.2)
 

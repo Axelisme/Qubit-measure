@@ -26,8 +26,7 @@ See the shared [round count](../readout_tune_power/guide.md#choose-the-sweep-ord
 [plot and pick rules](../readout_tune_power/guide.md#read-the-plots-and-review-the-pick),
 and [research limits](../readout_tune_power/guide.md#research-results-and-limits).
 The length plot shows measured points. The red dashed line and its legend
-entry mark the picked window in µs and that cell's measured r². Both major
-and minor ticks on the log axis use decimal labels.
+entry mark the picked window in µs and that cell's measured r².
 
 The writeback candidate uses the readout module from this Run, with the
 picked window and a pulse length that keeps the Run module's
