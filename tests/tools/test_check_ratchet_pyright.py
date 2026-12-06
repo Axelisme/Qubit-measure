@@ -71,7 +71,10 @@ class PyrightCommands:
                 stdout.write(buffer.getvalue())
         elif command[0] == "git" and "--git-common-dir" in command:
             output = str(self.common) + "\n"
-        elif command[:2] == ("git", "rev-parse"):
+        elif command[:2] == ("git", "rev-parse") or command in (
+            ("git", "merge-base", "--", "HEAD", "HEAD"),
+            ("git", "merge-base", "--", "HEAD", "same-commit-alias"),
+        ):
             output = self.base + "\n"
         elif command[:3] == ("git", "diff", "--name-only"):
             output = self.changed
