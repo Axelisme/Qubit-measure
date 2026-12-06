@@ -235,13 +235,10 @@ class ReadoutChainT1Exp(Experiment[ReadoutChainT1Result, ReadoutChainT1Cfg]):
         program = builder.build()
 
         fig, ax = context.plots.subplots(num="measurement")
-        ax.set(
-            title="Readout-chain T1",
-            xlabel="Wait τ (µs)",
-            ylabel="Correlation of the reads around the wait, r(τ)",
-        )
+        ax.set_title("Readout-chain T1", pad=28)
+        ax.set(xlabel="Wait τ (µs)", ylabel="Read-pair correlation r(τ)")
         viewer = live_errorbar(ax, connect=False, capsize=3, label="Measured")
-        ax.legend()
+        ax.legend(loc="lower left", bbox_to_anchor=(0, 1), borderaxespad=0)
 
         @context.plots.on_plot_thread
         def update(data: NDArray[np.float64]) -> tuple[Artist, ...]:
@@ -332,11 +329,8 @@ class ReadoutChainT1Exp(Experiment[ReadoutChainT1Result, ReadoutChainT1Cfg]):
         )
 
         fig, ax = plots.subplots(num="fit", figsize=(12, 9))
-        ax.set(
-            title="Readout-chain T1 · Analyze",
-            xlabel="Wait τ (µs)",
-            ylabel="Correlation of the reads around the wait, r(τ)",
-        )
+        ax.set_title("Readout-chain T1 · Analyze", pad=28)
+        ax.set(xlabel="Wait τ (µs)", ylabel="Read-pair correlation r(τ)")
         if sem is None:
             ax.plot(waits, measured.values[acquired], "o", color="C0", label="Measured")
         else:
@@ -347,9 +341,9 @@ class ReadoutChainT1Exp(Experiment[ReadoutChainT1Result, ReadoutChainT1Cfg]):
             model.values,
             "-",
             color="C1",
-            label="Model from joint fit of 90 statistics",
+            label="N90 model fit",
         )
-        ax.legend(loc="upper right")
+        ax.legend(loc="lower left", bbox_to_anchor=(0, 1), ncols=2, borderaxespad=0)
         _annotate_fit(ax, summary)
         fig.show()
         return summary
@@ -418,20 +412,22 @@ def _annotate_fit(ax: Axes, summary: ReadoutChainT1Analysis) -> None:
             "Down rate Γ↓", summary.gamma_down, summary.gamma_down_err, "1/µs"
         ),
         f"Status: {summary.status_text}",
-        f"Residual J = {summary.residual_j:.4g} (dof {summary.dof}, line {summary.residual_line:.4g})",
-        f"Fit time = {summary.elapsed_s:.3g} s",
+        f"J/dof = {summary.residual_j / summary.dof:.4g}",
     ]
     if summary.f_parameters is not None:
         lines.extend(_f_lines(summary.f_parameters))
-    # Reserve room in the lower corner without imposing a fixed correlation range.
-    low, high = ax.get_ylim()
-    ax.set_ylim(bottom=low - 0.04 * len(lines) * (high - low))
-    ax.text(
-        0.02,
-        0.03,
+    # Anchor below the axis label so the box cannot cover the data.
+    ax.annotate(
         "\n".join(lines),
-        transform=ax.transAxes,
-        va="bottom",
+        xy=(0.5, 0),
+        xycoords=ax.xaxis.label,
+        xytext=(0, -10),
+        textcoords="offset points",
+        annotation_clip=False,
+        ha="center",
+        ma="left",
+        va="top",
+        fontsize=10,
         bbox={"boxstyle": "round", "facecolor": "white", "edgecolor": "0.6"},
     )
 

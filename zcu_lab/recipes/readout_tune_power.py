@@ -32,15 +32,15 @@ class ReadoutTunePowerInputs(RecipeInputs):
     )
     gain_start: float | None | Keep = Field(
         KEEP,
-        description="Set Gain start (a.u.), the first positive gain in the log sweep (at most 1.0). Null is invalid.",
+        description="Set Gain › Start (a.u.), the first positive gain in the log sweep (at most 1.0). Null is invalid.",
     )
     gain_stop: float | None | Keep = Field(
         KEEP,
-        description="Set Gain stop (a.u.), the last positive gain in the log sweep (at most 1.0). Null is invalid.",
+        description="Set Gain › Stop (a.u.), the last positive gain in the log sweep (at most 1.0). Null is invalid.",
     )
     points: int | None | Keep = Field(
         KEEP,
-        description="Set Gain points, the number of sweep cells (at least 31). Null is invalid.",
+        description="Set Gain › Expts (count), the number of sweep cells (at least 31). Null is invalid.",
     )
     readout_freq_mhz: float | None | Keep = Field(
         KEEP,
@@ -78,7 +78,8 @@ async def readout_tune_power(
     """Play X then five reads per block and pick by smoothed r².
 
     Omitted optional fields retain Form values; explicit null passes to the
-    field owner. Points sets the sweep count. Overrides run last and invalid
+    field owner. The sweep uses logarithmically spaced cells; points sets the
+    sweep's Expts (count). Overrides run last and invalid
     Form values stop acquisition. Propose only the selected gain for the point's readout module.
     Apply confirmed items only. Save after Run even if analysis is cancelled.
     """
@@ -87,9 +88,9 @@ async def readout_tune_power(
     )
     tab.select("qub_pulse", inputs.x_ref)
     tab.select("readout", inputs.readout_ref)
-    tab.set("gain_start", inputs.gain_start)
-    tab.set("gain_stop", inputs.gain_stop)
-    tab.set("gain_expts", inputs.points)
+    tab.set("gain.start", inputs.gain_start)
+    tab.set("gain.stop", inputs.gain_stop)
+    tab.set("gain.n", inputs.points)
     tab.set("readout_freq", inputs.readout_freq_mhz)
     tab.set("readout_length", inputs.readout_length_us)
     tab.set("reps", inputs.reps)

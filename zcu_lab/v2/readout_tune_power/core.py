@@ -6,8 +6,9 @@ from typing import Annotated, ClassVar
 import numpy as np
 from matplotlib.artist import Artist
 from matplotlib.axes import Axes
+from matplotlib.ticker import LogLocator
 from numpy.typing import NDArray
-from pydantic import Field
+from pydantic import Field, field_validator
 from zcu_tools.analysis.readout_tuning import (
     ReadoutTuningAnalysis,
     analyze_readout_tuning,
@@ -19,7 +20,7 @@ from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
 from zcu_tools.plotting.plots import Plots
-from zcu_tools.program.v2 import Pulse, PulseReadout, TimelineBuilder
+from zcu_tools.program.v2 import Pulse, PulseReadout, SweepCfg, TimelineBuilder
 
 from zcu_lab.v2.support.readout_tuning import (
     SUM_COUNT,
@@ -72,32 +73,13 @@ class ReadoutTunePowerCfg(ConfigBase):
             description="Supply the readout timing, waveform, and original gain.",
         ),
     ]
-    gain_start: Annotated[
-        float,
-        Field(gt=0, le=1),
+    gain: Annotated[
+        SweepCfg,
         FieldMeta(
-            label="Gain start",
+            label="Gain",
             unit="a.u.",
             decimals=5,
-            description="First gain of the logarithmic sweep.",
-        ),
-    ]
-    gain_stop: Annotated[
-        float,
-        Field(gt=0, le=1),
-        FieldMeta(
-            label="Gain stop",
-            unit="a.u.",
-            decimals=5,
-            description="Last gain of the logarithmic sweep.",
-        ),
-    ]
-    gain_expts: Annotated[
-        int,
-        Field(ge=31),
-        FieldMeta(
-            label="Gain points",
-            description="Number of logarithmically spaced gain cells.",
+            description="Set both endpoints in (0, 1] and at least 31 logarithmically spaced points.",
         ),
     ]
     readout_length: Annotated[
@@ -131,6 +113,15 @@ class ReadoutTunePowerCfg(ConfigBase):
         FieldMeta(label="Rounds", description="Number of full gain sweeps."),
     ]
 
+    @field_validator("gain")
+    @classmethod
+    def _validate_gain_sweep(cls, sweep: SweepCfg) -> SweepCfg:
+        if not (0 < sweep.start <= 1 and 0 < sweep.stop <= 1):
+            raise ValueError("Gain sweep endpoints must be in (0, 1].")
+        if sweep.expts < 31:
+            raise ValueError("Readout tuning requires at least 31 gain points.")
+        return sweep
+
 
 class ReadoutTunePowerExp(Experiment[ReadoutTunePowerResult, ReadoutTunePowerCfg]):
     """Measure repeated-read IQ sums as a function of single-tone readout gain."""
@@ -162,7 +153,7 @@ class ReadoutTunePowerExp(Experiment[ReadoutTunePowerResult, ReadoutTunePowerCfg
         Compile and acquisition errors propagate; cancellation keeps completed sums.
         """
         # 1. Compile the logarithmic sweep with the configured readout window.
-        requested = np.geomspace(cfg.gain_start, cfg.gain_stop, cfg.gain_expts)
+        requested = np.geomspace(cfg.gain.start, cfg.gain.stop, cfg.gain.expts)
         builder = TimelineBuilder(
             context.soccfg, reps=cfg.reps, relax_delay=0.0, reps_innermost=True
         )
@@ -259,25 +250,26 @@ def _draw_power(
     for ax in (top, bottom):
         ax.clear()
     bottom.set_xscale("log")
+    bottom.xaxis.set_minor_locator(LogLocator(subs=(2, 5)))
+    bottom.xaxis.set_major_formatter("{x:g}")
+    bottom.xaxis.set_minor_formatter("{x:g}")
     for ax in (top, bottom):
         ax.grid(visible=True, which="both", alpha=0.2)
 
     stage = "Analyze" if sem is None else "Live"
-    top.set(
-        title=f"Readout tuning · Power sweep · {stage}",
-        ylabel="Repeatability of consecutive reads, r²",
-    )
+    top.set_title(f"Readout tuning · Power sweep · {stage}", pad=28)
+    top.set_ylabel("Consecutive-read r²")
     top.tick_params(labelbottom=False)
-    bottom.set(xlabel="Readout gain (a.u.)", ylabel="λ or R (r = λ·R)")
+    bottom.set(xlabel="Readout gain (a.u.)", ylabel="λ or R")
 
     analysis = analyze_readout_tuning(sums)
     scores = analysis.scores
-    if (pick := analysis.selected_index) is not None:
+    if sem is None and (pick := analysis.selected_index) is not None:
         label = f"Pick: gain {gains[pick]:.5g} a.u., r² {scores.r2[pick]:.4g}"
-        if sem is not None and np.isfinite(sem[pick, 0]):
-            label += f" ± {sem[pick, 0]:.3g}"
         top.axvline(gains[pick], color="C3", linestyle="--", label=label)
-    measured_r2 = np.where(sums[:, 0] > 0, scores.r2, np.nan)
+    measured_r2 = np.where(scores.valid, scores.r2, np.nan)
+    if sem is not None:
+        sem = np.where(scores.valid[:, None], sem, np.nan)
     top.errorbar(
         gains,
         measured_r2,
@@ -298,7 +290,7 @@ def _draw_power(
         color="C2",
         capsize=3,
         markersize=4,
-        label="State kept between reads, λ (QND)",
+        label="λ (QND)",
     )
     bottom.errorbar(
         gains,
@@ -309,10 +301,10 @@ def _draw_power(
         color="C4",
         capsize=3,
         markersize=4,
-        label="Single-read reliability, R (SNR)",
+        label="R (SNR)",
     )
     low, high = bottom.get_ylim()
     bottom.set_ylim(min(0.0, low), max(1.0, high))
-    top.legend(loc="best")
-    bottom.legend(loc="best")
+    top.legend(loc="lower left", bbox_to_anchor=(0, 1), ncols=2, borderaxespad=0)
+    bottom.legend(loc="lower left", bbox_to_anchor=(0, 1), ncols=2, borderaxespad=0)
     return analysis

@@ -16,7 +16,7 @@ The blue dots show the correlation `r(τ)` between the second read before a wait
 
 During Run, the error bars are the standard deviation across rounds divided by the square root of the number of rounds. One round cannot give a round-to-round error bar. Analyze, including after Load, uses the fitted model's long-run moment covariance and the cycle counts to propagate sampling error to `r(τ)` with the delta method. These bars treat the fitted model and the IQ axis as fixed; the saved moments cannot recover round-to-round scatter. If the fitted covariance cannot be computed, Analyze keeps the fit and shows the measured points without bars.
 
-The orange line projects the model onto the same IQ axis as the blue dots. Analyze fits all 90 statistics jointly; it does not fit only the plotted points. Compare the line with the points to check that the fit describes the measured decay. The weighted residual `J` measures disagreement across all 90 statistics. Compare it with the displayed warning line, `dof + 3√(2·dof)`. A result above that line may be a wrong solution.
+The orange line projects the model onto the same IQ axis as the blue dots. Analyze fits all 90 statistics jointly; it does not fit only the plotted points. Compare the line with the points to check that the fit describes the measured decay. The box below the plot shows `J/dof`, the weighted residual per degree of freedom across all 90 statistics. The status flags a residual warning if `J` exceeds `dof + 3√(2·dof)`. A result above that line may be a wrong solution.
 
 ## Use the result
 

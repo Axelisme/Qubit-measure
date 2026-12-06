@@ -16,11 +16,13 @@ Set the module's **Post-delay** long enough for residual photons to decay to a
 negligible level. Tuning assumes no photon-induced correlation between reads.
 The experiment does not add a separate wait for photon decay.
 
-Set **Gain start** and **Gain stop** in DAC full-scale units. With a positive
-current gain, the defaults are 0.5 and 1.41 times that gain, about ¼ to 2 times
-the power. The default stop is capped at 1.0. The form rejects gains above
-1.0. The sweep uses 31 log-spaced points by default and accepts no fewer than
-31. Set the fixed **Readout frequency** and **Readout length**, or keep the
+In **Gain**, enter **Start** and **Stop** in DAC full-scale units and
+**Expts** for the point count. Both endpoints must be positive and at most
+1.0. With a positive current gain, the defaults are 0.5 and 1.41 times that
+gain, about ¼ to 2 times the power. The default stop is capped at 1.0.
+The sweep uses 31 points by default and accepts no fewer than 31. It spaces
+the points logarithmically between the endpoints before hardware quantization.
+Set the fixed **Readout frequency** and **Readout length**, or keep the
 initial values from the current point. The length sets the ADC window and
 changes the pulse duration by the same amount, preserving the module's
 margin, trigger offset and post-delay.
@@ -45,18 +47,20 @@ read and measures QND behavior. R is the fraction of single-read variance due
 to the qubit state and measures single-read reliability (SNR). The adjacent
 correlation is r = λ·R.
 
-The plot shows measured points without connecting lines. The experiment smooths
-log r² only to select a cell. It uses five weights, [1, 4, 6, 4, 1]/16, reflects
-at the sweep ends, and renormalizes the weights over valid neighbors. The red
-dashed line marks the cell with the highest smoothed score. Its legend shows
-the picked gain and that cell's measured r². Ties go to the first cell in scan
-order. A measured cell with r² = 0 appears at zero and cannot win.
+Both panels show unconnected measured points. A cell scored as r² = 0
+does not appear in either panel and cannot be selected.
 
 During Run, each bar is the standard deviation of the valid round estimates
 divided by the square root of the number of valid rounds. Fewer than two valid
-rounds leaves the point without a bar. The saved measurement data contains
-only the 56 pooled sums per cell, not the round estimates. Analyze and reload
-recompute the points and the pick from those sums without drawing error bars.
+rounds leaves the point without a bar. Run does not mark a pick.
+
+The saved measurement data contains only the 56 pooled sums per cell, not
+the round estimates. Analyze and Load recompute the points and the pick from
+those sums without drawing error bars. The red dashed line marks the picked
+cell. Its legend shows the picked gain and that cell's measured r². Analysis
+smooths log r² with five weights, [1, 4, 6, 4, 1]/16, reflects at the sweep ends,
+and renormalizes the weights over valid neighbors. Only selection uses the
+smoothed scores. Ties go to the first cell in scan order.
 
 Inspect the peak and neighboring cells before accepting a proposal. If the
 pick sits at an endpoint, review the sweep range before writing back. If the

@@ -32,15 +32,15 @@ class ReadoutTuneLengthInputs(RecipeInputs):
     )
     length_start_us: float | None | Keep = Field(
         KEEP,
-        description="Set Length start (µs), the first ADC window in the log sweep. Null is invalid.",
+        description="Set Length › Start (µs), the first ADC window in the log sweep. Null is invalid.",
     )
     length_stop_us: float | None | Keep = Field(
         KEEP,
-        description="Set Length stop (µs), the last ADC window in the log sweep. Null is invalid.",
+        description="Set Length › Stop (µs), the last ADC window in the log sweep. Null is invalid.",
     )
     points: int | None | Keep = Field(
         KEEP,
-        description="Set Length points, the number of sweep cells (at least 31). Null is invalid.",
+        description="Set Length › Expts (count), the number of sweep cells (at least 31). Null is invalid.",
     )
     readout_gain: float | None | Keep = Field(
         KEEP,
@@ -78,7 +78,8 @@ async def readout_tune_length(
     """Play X then five reads per block and pick by smoothed r².
 
     Omitted optional fields retain Form values; explicit null passes to the
-    field owner. Points sets the sweep count. Overrides run last and invalid
+    field owner. The sweep uses logarithmically spaced cells; points sets the
+    sweep's Expts (count). Overrides run last and invalid
     Form values stop acquisition. Propose only the window and pulse lengths
     for the point's readout captured at Run time, keeping that module's margin.
     Leave any shared waveform unchanged. An asset-backed arbitrary waveform
@@ -92,9 +93,9 @@ async def readout_tune_length(
     )
     tab.select("qub_pulse", inputs.x_ref)
     tab.select("readout", inputs.readout_ref)
-    tab.set("length_start", inputs.length_start_us)
-    tab.set("length_stop", inputs.length_stop_us)
-    tab.set("length_expts", inputs.points)
+    tab.set("length.start", inputs.length_start_us)
+    tab.set("length.stop", inputs.length_stop_us)
+    tab.set("length.n", inputs.points)
     tab.set("readout_gain", inputs.readout_gain)
     tab.set("readout_freq", inputs.readout_freq_mhz)
     tab.set("reps", inputs.reps)

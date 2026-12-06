@@ -244,21 +244,19 @@ def _draw_freq(
         ax.grid(visible=True, which="both", alpha=0.2)
 
     stage = "Analyze" if sem is None else "Live"
-    top.set(
-        title=f"Readout tuning · Frequency sweep · {stage}",
-        ylabel="Repeatability of consecutive reads, r²",
-    )
+    top.set_title(f"Readout tuning · Frequency sweep · {stage}", pad=28)
+    top.set_ylabel("Consecutive-read r²")
     top.tick_params(labelbottom=False)
-    bottom.set(xlabel="Readout frequency (MHz)", ylabel="λ or R (r = λ·R)")
+    bottom.set(xlabel="Readout frequency (MHz)", ylabel="λ or R")
 
     analysis = analyze_readout_tuning(sums)
     scores = analysis.scores
-    if (pick := analysis.selected_index) is not None:
+    if sem is None and (pick := analysis.selected_index) is not None:
         label = f"Pick: frequency {freqs[pick]:.9g} MHz, r² {scores.r2[pick]:.4g}"
-        if sem is not None and np.isfinite(sem[pick, 0]):
-            label += f" ± {sem[pick, 0]:.3g}"
         top.axvline(freqs[pick], color="C3", linestyle="--", label=label)
-    measured_r2 = np.where(sums[:, 0] > 0, scores.r2, np.nan)
+    measured_r2 = np.where(scores.valid, scores.r2, np.nan)
+    if sem is not None:
+        sem = np.where(scores.valid[:, None], sem, np.nan)
     top.errorbar(
         freqs,
         measured_r2,
@@ -279,7 +277,7 @@ def _draw_freq(
         color="C2",
         capsize=3,
         markersize=4,
-        label="State kept between reads, λ (QND)",
+        label="λ (QND)",
     )
     bottom.errorbar(
         freqs,
@@ -290,10 +288,10 @@ def _draw_freq(
         color="C4",
         capsize=3,
         markersize=4,
-        label="Single-read reliability, R (SNR)",
+        label="R (SNR)",
     )
     low, high = bottom.get_ylim()
     bottom.set_ylim(min(0.0, low), max(1.0, high))
-    top.legend(loc="best")
-    bottom.legend(loc="best")
+    top.legend(loc="lower left", bbox_to_anchor=(0, 1), ncols=2, borderaxespad=0)
+    bottom.legend(loc="lower left", bbox_to_anchor=(0, 1), ncols=2, borderaxespad=0)
     return analysis

@@ -6,8 +6,9 @@ from typing import Annotated, ClassVar
 import numpy as np
 from matplotlib.artist import Artist
 from matplotlib.axes import Axes
+from matplotlib.ticker import LogLocator
 from numpy.typing import NDArray
-from pydantic import Field
+from pydantic import Field, field_validator
 from zcu_tools.analysis.readout_tuning import (
     ReadoutTuningAnalysis,
     analyze_readout_tuning,
@@ -19,7 +20,7 @@ from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
 from zcu_tools.plotting.plots import Plots
-from zcu_tools.program.v2 import Pulse, PulseReadout, TimelineBuilder
+from zcu_tools.program.v2 import Pulse, PulseReadout, SweepCfg, TimelineBuilder
 from zcu_tools.program.v2.modules.waveform import DragWaveformCfg, GaussWaveformCfg
 
 from zcu_lab.v2.support.readout_tuning import (
@@ -76,29 +77,15 @@ class ReadoutTuneLengthCfg(ConfigBase):
         PulseReadout.Cfg,
         FieldMeta(label="Readout module", description=_LENGTH_DESCRIPTION),
     ]
-    length_start: Annotated[
-        float,
-        Field(gt=0, allow_inf_nan=False),
+    length: Annotated[
+        SweepCfg,
         FieldMeta(
-            label="Length start",
+            label="Length",
             unit="µs",
-            description=f"First length of the logarithmic sweep. {_LENGTH_DESCRIPTION}",
-        ),
-    ]
-    length_stop: Annotated[
-        float,
-        Field(gt=0, allow_inf_nan=False),
-        FieldMeta(
-            label="Length stop",
-            unit="µs",
-            description=f"Last length of the logarithmic sweep. {_LENGTH_DESCRIPTION}",
-        ),
-    ]
-    length_expts: Annotated[
-        int,
-        Field(ge=31),
-        FieldMeta(
-            label="Length points", description="Number of logarithmic length cells."
+            description=(
+                "Set positive endpoints and at least 31 logarithmically spaced points. "
+                f"{_LENGTH_DESCRIPTION}"
+            ),
         ),
     ]
     readout_gain: Annotated[
@@ -134,6 +121,15 @@ class ReadoutTuneLengthCfg(ConfigBase):
         FieldMeta(label="Rounds", description="Number of rounds at each length."),
     ]
 
+    @field_validator("length")
+    @classmethod
+    def _validate_length_sweep(cls, sweep: SweepCfg) -> SweepCfg:
+        if sweep.start <= 0 or sweep.stop <= 0:
+            raise ValueError("Length sweep endpoints must be positive.")
+        if sweep.expts < 31:
+            raise ValueError("Readout tuning requires at least 31 length points.")
+        return sweep
+
 
 class ReadoutTuneLengthExp(Experiment[ReadoutTuneLengthResult, ReadoutTuneLengthCfg]):
     """Measure five-read repeatability while resizing generator and ADC together."""
@@ -166,7 +162,7 @@ class ReadoutTuneLengthExp(Experiment[ReadoutTuneLengthResult, ReadoutTuneLength
         including an attempt to resize an asset-backed waveform, propagate.
         Cancellation retains completed sums and leaves unmeasured rows NaN.
         """
-        lengths = np.geomspace(cfg.length_start, cfg.length_stop, cfg.length_expts)
+        lengths = np.geomspace(cfg.length.start, cfg.length.stop, cfg.length.expts)
         fig, _ = context.plots.subplots(
             2, 1, num="measurement", sharex=True, figsize=(12, 9)
         )
@@ -259,25 +255,26 @@ def _draw_length(
     for ax in (top, bottom):
         ax.clear()
     bottom.set_xscale("log")
+    bottom.xaxis.set_minor_locator(LogLocator(subs=(2, 5)))
+    bottom.xaxis.set_major_formatter("{x:g}")
+    bottom.xaxis.set_minor_formatter("{x:g}")
     for ax in (top, bottom):
         ax.grid(visible=True, which="both", alpha=0.2)
 
     stage = "Analyze" if sem is None else "Live"
-    top.set(
-        title=f"Readout tuning · Length sweep · {stage}",
-        ylabel="Repeatability of consecutive reads, r²",
-    )
+    top.set_title(f"Readout tuning · Length sweep · {stage}", pad=28)
+    top.set_ylabel("Consecutive-read r²")
     top.tick_params(labelbottom=False)
-    bottom.set(xlabel="Readout length (µs)", ylabel="λ or R (r = λ·R)")
+    bottom.set(xlabel="Readout length (µs)", ylabel="λ or R")
 
     analysis = analyze_readout_tuning(sums)
     scores = analysis.scores
-    if (pick := analysis.selected_index) is not None:
+    if sem is None and (pick := analysis.selected_index) is not None:
         label = f"Pick: length {lengths[pick]:.5g} µs, r² {scores.r2[pick]:.4g}"
-        if sem is not None and np.isfinite(sem[pick, 0]):
-            label += f" ± {sem[pick, 0]:.3g}"
         top.axvline(lengths[pick], color="C3", linestyle="--", label=label)
-    measured_r2 = np.where(sums[:, 0] > 0, scores.r2, np.nan)
+    measured_r2 = np.where(scores.valid, scores.r2, np.nan)
+    if sem is not None:
+        sem = np.where(scores.valid[:, None], sem, np.nan)
     top.errorbar(
         lengths,
         measured_r2,
@@ -298,7 +295,7 @@ def _draw_length(
         color="C2",
         capsize=3,
         markersize=4,
-        label="State kept between reads, λ (QND)",
+        label="λ (QND)",
     )
     bottom.errorbar(
         lengths,
@@ -309,10 +306,10 @@ def _draw_length(
         color="C4",
         capsize=3,
         markersize=4,
-        label="Single-read reliability, R (SNR)",
+        label="R (SNR)",
     )
     low, high = bottom.get_ylim()
     bottom.set_ylim(min(0.0, low), max(1.0, high))
-    top.legend(loc="best")
-    bottom.legend(loc="best")
+    top.legend(loc="lower left", bbox_to_anchor=(0, 1), ncols=2, borderaxespad=0)
+    bottom.legend(loc="lower left", bbox_to_anchor=(0, 1), ncols=2, borderaxespad=0)
     return analysis
