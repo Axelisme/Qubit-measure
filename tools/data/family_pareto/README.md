@@ -13,7 +13,12 @@ Physical version 由 Evolution codec 擁有。Index 與目錄內的檔案佈局�
 新根不讀或清除舊快取。取得授權後，按 producer 指令重建並核對現有 pins，不複製舊 gzip。
 檔名含 name、physical hash 前 16 碼及 metadata hash 前 16 碼。Task 清理不得刪除此共用快取。
 首次從既有兩份 gzip 遷移 19 筆，逐筆核三個 hash、point order 與 reference key 不變，沒有跑 builders 或 solver。
-落地的歷史不含兩個舊 gzip。冷快取完整重建尚未驗證，需另取運算授權。
+落地的歷史不含兩個舊 gzip。
+Physical v3 驗收用 producer 各重建並讀回前後兩側的 64 筆場景。
+17 筆 FTF 場景的浴物理改變，更新其 pin；18 筆重建符合原 pin。
+另有 29 筆 v2 基準已無法重建到原 pin，v3 候選與 v2 基準的三個 hash 全同。
+這 29 筆保留原 pin，在缺少符合原 pin 的 payload 時仍會 cache miss。
+不拿重建出但不符合原 pin 的檔案餵給量測工具。
 公開 `family_pareto.select_inputs(index, scenario, *, scene_cache=...)` 集中來源與 report 身份。
 未指定 index 或 scenario 時，先讀這兩份清單，只選 `select_inputs` 旁宣告的 49 個 Pareto 名稱。
 缺少任何預設名稱就失敗，不讀其他列的 payload 或 reference。
