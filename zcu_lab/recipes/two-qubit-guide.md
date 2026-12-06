@@ -67,12 +67,12 @@ Recipe 提交選定項目的 ID 和覆寫，並查寫回收據。`writeback_appl
 無法給出回返時，`scale` 為 null，`reason` 說明原因；若仍有有限的擬合診斷，報告會保留。
 
 有回返時，Primary 提出完整的 `$coupler.gates.cz`，只替換兩支 pulse 的 signed gain。第二行將 `$coupler.module.cz` 指向它。要讓下游實驗使用更新後的 gate，請一併選取兩行。
-檢查 [候選目的地與 Apply 規則](../v2/two_qubit/cz_amplitude/guide.md#preview-and-selected-apply) 再回答。
+檢查 [候選目的地與 Apply 規則](../v2/two_qubit/cz_amplitude/guide.md#next-step) 再回答。
 
 ## two_qubit_local_z
 
 `two_qubit_local_z` 執行一次 `two_qubit/local_z`。`target` 用 `qubit1`、`qubit2`、`coupler`、`mux` 綁定本次 Open／Reset。
-量測前依 [adapter 的準備說明](../v2/two_qubit/local_z/guide.md#run-前) 檢查兩顆 qubit 的 Xπ/2 脈衝與 `$coupler.module.cz` 指向的 gate。
+量測前依 [adapter 的準備說明](../v2/two_qubit/local_z/guide.md#sequence-and-key-settings) 檢查兩顆 qubit 的 Xπ/2 脈衝與 `$coupler.module.cz` 指向的 gate。
 `gate_count` 對應 Form 的 CZ gates per shot (count)，填連續的非負整數，至少三個，例如 `[0, 1, 2, 3, 4]`。省略就保留 Reset 值；填 null 將 null 交給 Form 驗證。
 `reps` 和 `rounds` 分別設定 Reps (count) 和 Rounds (count)。
 
@@ -80,7 +80,7 @@ Recipe 提交選定項目的 ID 和覆寫，並查寫回收據。`writeback_appl
 `slope_deg` 和它的 1σ 不確定度 `slope_error_deg` 都按每個 CZ gate 計。`correction_deg` 是不重新 wrap 的負斜率。
 頂層 `fit_quality` 為 null。任一角色擬合不可用時，該角色的 `reason` 說明原因，另一角色的結果仍會回報。
 
-兩條擬合都給出 correction 才詢問寫回。第一行更新 `$coupler.gates.cz`，保留同次 Run 的元件名與兩支 pulse，只替換 `correction_qubit1_deg` 和 `correction_qubit2_deg`。第二行把 `$coupler.module.cz` 指向該 gate。一起選取兩行。參見 [擬合解讀](../v2/two_qubit/local_z/guide.md#怎麼讀圖) 和 [候選內容](../v2/two_qubit/local_z/guide.md#preview-與-apply)。
+兩條擬合都給出 correction 才詢問寫回。第一行更新 `$coupler.gates.cz`，保留同次 Run 的元件名與兩支 pulse，只替換 `correction_qubit1_deg` 和 `correction_qubit2_deg`。第二行把 `$coupler.module.cz` 指向該 gate。一起選取兩行。參見 [擬合解讀](../v2/two_qubit/local_z/guide.md#read-the-figures) 和 [候選內容](../v2/two_qubit/local_z/guide.md#next-step)。
 
 ## two_qubit_constructive_phase
 
@@ -93,7 +93,7 @@ Recipe 提交選定項目的 ID 和覆寫，並查寫回收據。`writeback_appl
 報告的 `relative_phase_deg` 是最大擬合速率對應的相對相位。找不到相位時，此欄為 null，`reason` 說明原因。
 頂層 `fit_quality` 轉交速率平方的干涉擬合診斷，不回報個別脈衝長度曲線的擬合品質。
 
-相位可辨識時，Primary 提出完整的 `$coupler.gates.cz`，只替換 `pulse_qubit2.phase`。新 phase 是來源 Qubit1 phase 加上擬合的相對相位。第二行將 `$coupler.module.cz` 指向它。請一併選取兩行。參見 [候選目的地與 Apply 規則](../v2/two_qubit/constructive_phase/guide.md#review-and-apply-phase-proposals)。
+相位可辨識時，Primary 提出完整的 `$coupler.gates.cz`，只替換 `pulse_qubit2.phase`。新 phase 是來源 Qubit1 phase 加上擬合的相對相位。第二行將 `$coupler.module.cz` 指向它。請一併選取兩行。參見 [候選目的地與 Apply 規則](../v2/two_qubit/constructive_phase/guide.md#next-step)。
 
 ## two_qubit_conditional_phase
 
@@ -120,15 +120,15 @@ Recipe 的 `target` 物件仍用來綁定 aliases。
 
 `frequency_mhz` 是掃描範圍內唯一的 π 交點。沒有唯一交點時，`frequency_mhz` 為 null，`frequency_reason` 轉交分析的原因，不詢問寫回。
 `fit_quality` 為 null。
-有交點時，Primary 提出完整的 `$coupler.gates.cz`，只把兩支 pulse 的頻率換成擬合的共同載波。第二行將 `$coupler.module.cz` 指向它。請[核對並一併選取兩行](../v2/two_qubit/conditional_phase/guide.md#select-a-frequency-and-apply)。
+有交點時，Primary 提出完整的 `$coupler.gates.cz`，只把兩支 pulse 的頻率換成擬合的共同載波。第二行將 `$coupler.module.cz` 指向它。請[核對並一併選取兩行](../v2/two_qubit/conditional_phase/guide.md#next-step)。
 
 ## heralded_conditional_phase
 
 `heralded_conditional_phase` 執行一次 `heralded/conditional_phase`。
-使用同一組輸入欄位。Gate count 的間距須符合 [heralded adapter 的輸入條件](../v2/heralded/conditional_phase/guide.md#inputs-and-sequence)，例如 `[1, 2, 3]`。
+使用同一組輸入欄位。Gate count 的間距須符合 [heralded adapter 的輸入條件](../v2/heralded/conditional_phase/guide.md#sequence-and-key-settings)，例如 `[1, 2, 3]`。
 每發都在相位序列前做 mux herald。兩個 conditional phase adapter 的 `reset` 只接受一般 reset，不能套用上文的 mux-herald reset override。
 
-`frequency_mhz` 來自 [四類共同擬合斜率的 π 交點](../v2/heralded/conditional_phase/guide.md#read-the-joint-conditional-phase)，不以只有 gg 的交點替代。
+`frequency_mhz` 來自 [四類共同擬合斜率的 π 交點](../v2/heralded/conditional_phase/guide.md#read-the-figures)，不以只有 gg 的交點替代。
 沒有唯一交點時同樣回 null 與 `frequency_reason`，不詢問寫回。
 有交點時，候選同樣是更新共同載波的 gate 與指向它的 slot。請一併選取兩行。
 
@@ -173,7 +173,7 @@ Form 從 `$coupler.module.cz` 取得 gate，按 `qubit1`、`qubit2` 的順序核
 
 報告的 `gate_error` 是 Analyze 的 CZ error estimate，`error_ci_low` 後接 `error_ci_high` 是 95% seed CI 的上下界。這些值與 `p_reference`、`p_interleaved`、`reference_epc` 都是無單位比值。
 `n_paired_seeds` 與 `bootstrap_successes` 分別是配對 seed 數和有效 bootstrap fit 數，單位為 count。`warning` 交代模型限制。
-用 [adapter 的報告判讀](../v2/two_qubit/rb/guide.md#interpreting-the-result) 檢查誤差和兩臂的衰減。
+用 [adapter 的報告判讀](../v2/two_qubit/rb/guide.md#read-the-figures) 檢查誤差和兩臂的衰減。
 兩臂診斷各在 `reference_fit_quality` 和 `interleaved_fit_quality`。基底 `fit_quality` 為 null。
 沒有估計時，估計欄位為 null，`reason` 說明原因。分析拋錯時，執行回失敗與原錯誤。
 完成 Run 後即使分析失敗也保存。不詢問寫回。
@@ -185,7 +185,7 @@ Form 從 `$coupler.module.cz` 取得 gate，按 `qubit1`、`qubit2` 的順序核
 `reset` 只接受一般 reset，不選 `reset/mux_herald`。
 沿用 [RB 的輸入](#two_qubit_rb)。長序列也可用上面的 [const 波形覆寫](#長序列改用-const-波形)。
 
-估計欄位和失敗原因與 RB 相同，但衰減來自 [gg／ge／eg／ee 聯合擬合](../v2/heralded/rb/guide.md#joint-decay-and-uncertainty)。
+估計欄位和失敗原因與 RB 相同，但衰減來自 [gg／ge／eg／ee 聯合擬合](../v2/heralded/rb/guide.md#read-the-figures)。
 `n_paired_seeds` 計算四組有效 seed 的聯集。Analyze 顯示四組診斷；recipe report 只列 gg 和 ee。
 四欄診斷依序是 `gg_reference_fit_quality`、`gg_interleaved_fit_quality`、`ee_reference_fit_quality`、`ee_interleaved_fit_quality`。
 基底 `fit_quality` 為 null。完成 Run 後即使分析失敗也保存。不詢問寫回。

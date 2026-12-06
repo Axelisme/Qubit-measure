@@ -2,11 +2,13 @@
 
 **Readers:** operator, agent. Use the joint-return chevron to choose CZ frequency and duration windows.
 
-## Sequence and calibration
+The observable is terminal P(g,g) after double Xπ. It includes thermal population, preparation and readout effects; a valley alone does not identify leakage or set a gate.
 
-Each shot runs **optional Reset → Xπ on both qubits → simultaneous two-line drive → double Xπ contrast → terminal mux readout**. The observable is terminal P(g,g) after double Xπ. It includes thermal population, preparation and readout effects; a valley alone does not identify leakage or set a gate.
+## Sequence and key settings
 
-## Prepare the form
+Each shot runs **optional Reset → Xπ on both qubits → simultaneous two-line drive → double Xπ contrast → terminal mux readout**.
+
+### Prepare the form
 
 - Use calibrated **Qubit1 Xπ**, **Qubit2 Xπ** and full **Mux readout** with GE circles and GE Post radii on the two positions. Check the [bindings and tone order](../guide.md#綁定位置與讀出-tones).
 - **Gate** references `$coupler.module.cz`. If the slot is missing, enter both pulses' signed gains, envelope lengths and NQZ values in the inline cosine template. The template takes channels from the qubits' wiring. Use equal envelope lengths and pre-delays; the sequence waits for both post-delays. The sweep supplies the shared carrier and replaces both envelope lengths. It keeps the signed gains and relative phase fixed. Use [constructive phase](../constructive_phase/guide.md) to choose that phase.

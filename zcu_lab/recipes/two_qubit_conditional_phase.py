@@ -76,7 +76,7 @@ async def two_qubit_conditional_phase(
 ) -> ConditionalPhaseReport:
     """Scan CZ frequency for the Ramsey role and review a unique π crossing.
 
-    See [Select a frequency and apply](../v2/two_qubit/conditional_phase/guide.md#select-a-frequency-and-apply).
+    See [Apply the selected frequency](../v2/two_qubit/conditional_phase/guide.md#next-step).
     Set ramsey_role (Form target), positive gate_count values, frequency_range
     in MHz and frequency_points (frequency.n → Expts). Omission keeps the Reset
     value. Null frequency_range clears both endpoints; other nulls go to the Form.

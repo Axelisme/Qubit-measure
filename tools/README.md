@@ -211,7 +211,7 @@ Fresh FTF point 的 `qubit.kappa` 是模型線寬，單位是 MHz。用 Q1 的 �
 
 查掃頻窗的校準來源、可編輯的表單初值與案例覆寫的分工，見[作者指南〈校準初值政策〉](../zcu_lab/v2/measure-authoring.md#校準初值政策)。
 
-工具的 `ftf-demo/initial` 將 `$coupler.module.cz` 綁到 `$coupler.gates.cz`。Gate 內有 Q1／Q2、兩支 inline pulse 和兩個僅供路徑計時的 correction。校準順序見 [Joint readout 到 local Z 的校準路線](../zcu_lab/v2/two_qubit/guide.md#joint-readout-到-local-z-的校準路線)。Local Z 的擬合不會直接改 library，參見 [Preview 與 Apply](../zcu_lab/v2/two_qubit/local_z/guide.md#preview-與-apply)。
+工具的 `ftf-demo/initial` 將 `$coupler.module.cz` 綁到 `$coupler.gates.cz`。Gate 內有 Q1／Q2、兩支 inline pulse 和兩個僅供路徑計時的 correction。校準順序見 [Joint readout 到 local Z 的校準路線](../zcu_lab/v2/two_qubit/guide.md#joint-readout-到-local-z-的校準路線)。Local Z 的擬合不會直接改 library，參見 [Preview 與 Apply](../zcu_lab/v2/two_qubit/local_z/guide.md#next-step)。
 
 查序列內的脈衝磁通線設定，見 [FTF `flux_lines` 欄位與限制](../zcu_lab/simulation_envs/FTF/field-guide.md#flux-lines序列內磁通校準與濾波)。查 point 裡的 DC 磁通校準，見 [ADR-0082〈Component 保存 offset 與 signed periods〉](../docs/adr/0082-component-flux-frame.md#component-保存-offset-與-signed-periods)。
 
