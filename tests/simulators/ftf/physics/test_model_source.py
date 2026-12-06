@@ -36,6 +36,7 @@ def test_secular_evolution_matches_full_collapse_operators(joint, resonators):
     model = ftf.secular_model(
         joint, level, (DriveSource("mw", x, y),), resonators=resonators
     )
+    assert model.coherence_groups, "the displaced level must exercise common jumps"
     v = model.eigenvectors
     flux = joint.dc_flux + 1e-3 * np.array(level)
     np.testing.assert_allclose(
@@ -73,6 +74,17 @@ def test_secular_evolution_matches_full_collapse_operators(joint, resonators):
             (outgoing[:, None] + outgoing[None, :]) / 2 + model.dephasing_per_ns
         ) * r
         result += np.diag(rates @ np.diag(r))
+        # The diagonal rate matrix already includes each grouped line's power.
+        # Only the cross terms are absent from the independent-line generator.
+        for group in model.coherence_groups:
+            for target, source, amplitude in group:
+                for other_target, other_source, other_amplitude in group:
+                    if target != other_target:
+                        result[target, other_target] += (
+                            amplitude
+                            * other_amplitude.conjugate()
+                            * r[source, other_source]
+                        )
         return result
 
     units = np.eye(m * m).reshape(m * m, m, m).astype(complex)
