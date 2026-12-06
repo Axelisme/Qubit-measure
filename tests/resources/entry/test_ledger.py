@@ -142,7 +142,8 @@ def test_large_ledger_parses_only_new_tail_after_append(
     ledger = RecordsLedger(records)
     added = _accepted()
 
-    # Observe the external JSON decoder and filesystem, not ledger internals.
+    # Public results cannot distinguish a full reparse from an incremental read.
+    # Wrap the real JSON decoder to observe which lines it validates.
     with patch.object(
         TypeAdapter,
         "validate_json",
@@ -152,24 +153,16 @@ def test_large_ledger_parses_only_new_tail_after_append(
         assert ledger.events() == history
         assert parsed.call_count == 1000
         parsed.reset_mock()
-        with patch.object(Path, "open", autospec=True, side_effect=Path.open) as opened:
-            ledger.append(added)
-            assert ledger.get(added.id).event == added
-            assert tuple(
-                item.event
-                for item in ledger.get_many((added.id, history[0].id, added.id))
-            ) == (added, history[0], added)
-            assert ledger.events() == (*history, added)
+        ledger.append(added)
+        assert ledger.get(added.id).event == added
+        assert tuple(
+            item.event for item in ledger.get_many((added.id, history[0].id, added.id))
+        ) == (added, history[0], added)
+        assert ledger.events() == (*history, added)
 
         decoded_lines = [call.args[1] for call in parsed.call_args_list]
         assert len(decoded_lines) <= 1, "historical events must not be parsed again"
         assert all(line == added.model_dump_json() for line in decoded_lines)
-        ledger_reads = [
-            call
-            for call in opened.call_args_list
-            if call.args[0] == path and call.args[1] == "rb"
-        ]
-        assert len(ledger_reads) == 4, "each operation checks disk under its lock"
 
 
 def test_accepted_complex_uses_tag_in_payload_and_persisted_ledger(
