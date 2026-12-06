@@ -1,14 +1,12 @@
-**Readers:** operator, agent. Calibrate readout from two IQ clouds acquired with the π probe off and on.
+**Readers:** operator, agent. Run GE readout calibration and review the classifier.
 
 # Single-shot GE readout calibration
 
-## What is measured
+Calibrate readout from two IQ clouds acquired with the π probe off and on.
+
+## Sequence and key settings
 
 Each shot runs **Reset** (optional) → **Init Pulse** (optional) → **Probe Pulse** (off or on) → **Readout** → **Relax delay**. Run takes **Shots** readouts per branch, in one round per branch.
-
-Primary rotates the IQ plane and fits the projected histograms to estimate the g/e centers, common width and preparation mixtures. The rotation angle and threshold define the projected boundary. Fidelity is the equal-weight assignment score for the two *prepared labels* at that boundary, not pure-state readout fidelity. Probe off/on can each contain a mixture, and a threshold can exploit differences within a single cluster.
-
-## Key settings
 
 - Before Run, verify **Probe Pulse** is a calibrated g↔e π pulse and **Readout** has calibrated settings and timing. Bind the intended readout module. If starting from the fresh readout template, trigger timing starts at the stored resonator flight time + 0.015 µs; verify the actual ADC window. Resolve required fields marked Invalid.
 - **Shots** samples each cloud. Increase it if the fitted histogram is poorly sampled. **Relax delay** starts at 5 × stored ordinary T1 (150 µs if T1 is absent); invalid T1 leaves it blank. Reset does not shorten this wait automatically.
@@ -19,7 +17,9 @@ Primary rotates the IQ plane and fits the projected histograms to estimate the g
 - In the `singleshot_ge` recipe, `target` selects the qubit for the GE tab (for example, `Q1`). Set `reuse_tab_id` to reuse an idle matching GE tab. The recipe runs the tab's **Reset** to refresh its Form capture before setting experiment inputs. This tab Reset is not the optional shot Reset, which `use_reset` controls.
 - In `singleshot_ge`, omitted experiment inputs keep the form or Primary settings; `use_reset: null` and `init_pulse_ref: null` disable those modules. Null `readout_ref` or `pi_ref` fails at required-module selection. Null `shots` clears the shot count; if no override fills it, the readiness check returns `needs_parameters` before Run. Null `initial_state`, `backend`, `logscale` or `align_t1` fails at Primary option validation, after Run; null `length_ratio` requests estimation. The recipe saves the completed Run even if analysis fails.
 
-## How to read the results
+## Read the figures
+
+Primary rotates the IQ plane and fits the projected histograms to estimate the g/e centers, common width and preparation mixtures. The rotation angle and threshold define the projected boundary. Fidelity is the equal-weight assignment score for the two *prepared labels* at that boundary, not pure-state readout fidelity. Probe off/on can each contain a mixture, and a threshold can exploit differences within a single cluster.
 
 - **Live** labels probe off in blue and probe on in red. **Analyze Fit** maps the same I/Q shots (a.u.) to g preparation in blue and e preparation in red using **Initial State**. Each IQ bin mixes blue and red using the sixth powers of the two shot fractions, normalized to sum to one. A 60:40 split gives about 92:8 in color; equal counts give purple. Opacity rises with the log of the total shot count, and empty bins are transparent. These are shot distributions, not means with shot SEM bars.
 - **Diagnostic** shows raw, equal-scale I/Q (a.u.) at top left. The dark blue × marks the fitted g center and the dark red × marks the fitted e center. The three histograms share `Projected I (a.u.)` and `Fraction per bin`. Each preparation is normalized separately. The projection is `I cos(theta) - Q sin(theta)`, with `theta` in radians. The vertical dashed line marks the assignment threshold, in the same units as projected I and the common Gaussian width.

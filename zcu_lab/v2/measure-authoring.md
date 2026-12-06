@@ -134,7 +134,7 @@ SweepCfg 的座標與 step 繼承 unit，點數不繼承掃描量的物理單位
 既有 cfg key 不因顯示文字改名，例如 `delays`、`delay` 與 `length` 都可顯示 Delay。
 共用但物理量不同的 range 必須說明單位由哪張實驗決定。
 Form 的 flux 掃描輸入使用 `flux_unit` 指定的裝置輸入單位，不用它推定 Result 或保存軸的單位。
-例如 [JPA bias survey](jpa/flux_onetone/guide.md#read-the-map-and-cuts) 的圖上 bias 軸與保存的 `fluxes` 軸都使用裝置原生 a.u.，不隨 Form 的 A／V／native 選項改標籤或換算。
+例如 [JPA bias survey](jpa/flux_onetone/guide.md#read-the-figures) 的圖上 bias 軸與保存的 `fluxes` 軸都使用裝置原生 a.u.，不隨 Form 的 A／V／native 選項改標籤或換算。
 Mux 的 n 是全部 tone 共用點數，不接受每個 tone 各自指定點數。
 清單各位置共用元素模型宣告的 `FieldMeta`；起始樹可按位置提供不同初值。兩者的分工見 [Native model lists](../../lib/zcu_tools/gui/form_adapter/README.md#native-model-lists)。
 
@@ -658,8 +658,8 @@ T1 with tone 的掃描終點依序使用歷史 t1_with_tone、普通 T1、30 µs
 Reps、rounds、shots、點數與其他特殊時序不因等待政策改動。
 
 固定 tone T1 的[寫回](singleshot/t1_tone/guide.md#next-step)提供 `ext.t1_with_tone`。
-三個表單用這個值作為 Stop 初值來源：[固定 tone 的 Probe exposure time Stop](singleshot/t1_tone/guide.md#key-settings)，
-以及[增益掃描的 Probe length Stop](singleshot/t1_tone_sweep/guide.gain.md#key-settings)與[頻率掃描的 Probe length Stop](singleshot/t1_tone_sweep/guide.freq.md#key-settings)。
+三個表單用這個值作為 Stop 初值來源：[固定 tone 的 Probe exposure time Stop](singleshot/t1_tone/guide.md#sequence-and-key-settings)，
+以及[增益掃描的 Probe length Stop](singleshot/t1_tone_sweep/guide.gain.md#sequence-and-key-settings)與[頻率掃描的 Probe length Stop](singleshot/t1_tone_sweep/guide.freq.md#sequence-and-key-settings)。
 在程式中搜尋 `ext.t1_with_tone` 找寫回與來源選擇，搜尋 `with_tone=True` 找表單呼叫點。
 
 ### Probe 與 Rabi

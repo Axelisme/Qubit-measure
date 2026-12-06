@@ -95,7 +95,7 @@ Single-shot T1 的 Gain 和 RF 各自選 Analyze 座標並組圖，共用布居�
 
 新 Gain Run 在取數前拒絕負的 Start 或 Stop。例如 0.25 降到 0 合法，0.25 降到 −0.125 則整次不取數。檢查留在 Run，不改表單的四種掃描輸入，也不妨礙舊 signed gain cfg 還原和讀出校正。依 [ADR-0073 的掃描端點規則](../../docs/adr/0073-measure-form-derivation.md#表單只做現成機制做得到的簡單檢查)，不新增端點型別或表單投影。
 
-2026-12-02，使用者：「根據實驗設計指南，在gui中應該拆成兩個實驗adapter，各自分析」。「那就限制這個實驗的gain必須大於等於0」，並對在按 Run 後、取數前檢查答「可以」。比較過的選項見[座標切分討論](../../docs/discussions/2026-12-02-singleshot-t1-sweep-analysis-coordinates.md)，操作見 [Gain guide](singleshot/t1_tone_sweep/guide.gain.md#how-to-read-the-results) 和 [RF guide](singleshot/t1_tone_sweep/guide.freq.md#how-to-read-the-results)。
+2026-12-02，使用者：「根據實驗設計指南，在gui中應該拆成兩個實驗adapter，各自分析」。「那就限制這個實驗的gain必須大於等於0」，並對在按 Run 後、取數前檢查答「可以」。比較過的選項見[座標切分討論](../../docs/discussions/2026-12-02-singleshot-t1-sweep-analysis-coordinates.md)，操作見 [Gain guide](singleshot/t1_tone_sweep/guide.gain.md#read-the-figures) 和 [RF guide](singleshot/t1_tone_sweep/guide.freq.md#read-the-figures)。
 
 同目錄的獨立實驗各有量測入口。TwoTone T1 的 [core.py](twotone/time_domain/t1/core.py)
 只放基本 T1，[t1_with_tone.py](twotone/time_domain/t1/t1_with_tone.py) 與
@@ -292,7 +292,7 @@ Mux GE Live（`measurement_i`）以藍／紅區分 probe off／on 取數列，�
 Analyze Fit（`fit_i`）用 [`ge_signals_by_state`](support/singleshot/util.py) 依 **Initial State** 將同一批 IQ 排成 g／e 準備（藍／紅），圖例標出各準備對應的 probe row。
 `diagnostic_i` 也用準備色。Post（`post_i`）沿用所選來源的 Primary 準備映射，分格畫出 g／e 準備的 IQ；各格的顏色表示 g／e／Other 分類結果。
 讀圖見 [Mux GE guide](mux/singleshot_ge/guide.md#read-the-plots-and-use-the-result) 與
-[單 qubit GE guide](singleshot/ge/guide.md#how-to-read-the-results)，IQ 密度的取色規則見 [figure-style R4](figure-style.md#r4尺度跟著資料走)。
+[單 qubit GE guide](singleshot/ge/guide.md#read-the-figures)，IQ 密度的取色規則見 [figure-style R4](figure-style.md#r4尺度跟著資料走)。
 
 單 qubit 與 mux GE 的 Live 更新先複製 IQ，
 再經公開的 `@plots.on_plot_thread` 在 host owner 繪圖。Worker 不持有 active artists，
