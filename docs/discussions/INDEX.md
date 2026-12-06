@@ -30,6 +30,7 @@
 
 ## 模擬量測環境
 
+- 2026-12-06 [Secular 浴保留旁觀 qubit 的相干轉移](2026-12-06-secular-coherence-transfer.md)：物理模型。第一批只遷無驅動的 `t4`，記錄 k 校準、FTF 衰減與速度代價。
 - 2026-12-04 [原生 QICK 使用同一條模擬路徑](2026-12-04-native-qick-simulation-boundary.md)：模組邊界。環境工廠與 mixin 接入模擬；編譯資料流共用，Run 不辨認模擬來源。
 
 - 2026-11-24 [ADC raw 停線只放行一次 flat 跳轉試驗](2026-11-24-adc-raw-flat-jump-exception.md)：停線例外。只試跳轉所用的兩態基線，通過兩場配對後保留；其餘 raw 與統計量停線不變（designer 代裁，待使用者覆核）。
