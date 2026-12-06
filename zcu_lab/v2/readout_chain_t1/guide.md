@@ -57,7 +57,8 @@ f-state IQ and transition parameters. The statuses "f not significant" and
 carry a residual warning.
 
 The experiment does not report temperature. For positive rates with Γ↓ > Γ↑,
-take the measured g to e transition frequency `f_ge` in Hz and compute
+take the g to e transition frequency `f_ge` in Hz from a separate
+measurement and compute
 `T = h f_ge / [k_B ln(Γ↓ / Γ↑)]` in kelvin. A zero fitted up rate gives no
 temperature.
 

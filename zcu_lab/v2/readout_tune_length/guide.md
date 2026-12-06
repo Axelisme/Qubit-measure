@@ -2,14 +2,15 @@
 
 # Readout length tuning
 
-This experiment sweeps the length of the whole readout and picks the length
-at which two consecutive reads agree best. Gain and frequency stay fixed.
+This experiment sweeps the length of the whole readout and picks the length at which
+the first two reads of a block agree best. Gain and frequency stay fixed.
 
 ## Sequence
 
-One block plays the X pulse, then five reads back to back, all with the same
-length. The X pulse does not need to be an exact π pulse. The next block
-starts right after the fifth read. Set the readout module's post-delay long
+One block plays the X pulse, then five reads, all with the same
+length. Each read ends with the readout module's post-delay, and the
+next block starts when the fifth read's post-delay ends. The X pulse does not
+need to be an exact π pulse. Set the readout module's post-delay long
 enough for residual photons to decay, because the score assumes that photons
 left by one read do not correlate the next read.
 
@@ -38,8 +39,11 @@ whether to repeat a sweep after another axis changes.
 ## Read the plots
 
 The upper panel shows r², the squared correlation between the first two reads
-of a block after both IQ values are projected onto one axis. The lower panel
-splits the correlation as r = λ·R. λ, labeled QND, is the fraction of the
+of a block after both IQ values are projected onto one axis. All five reads
+feed the estimate. The experiment fits the projected covariance of all ten
+read pairs to C·λ^(k−1), where k is how many reads apart the two reads are.
+Then r = C/V, where V is the mean single-read variance on the same axis. The
+lower panel splits the correlation as r = λ·R. λ, labeled QND, is the fraction of the
 state difference that survives one read. R, labeled SNR, is the fraction of
 single-read variance that comes from the qubit state. A long window usually
 raises R and lowers λ, so r² peaks in between.

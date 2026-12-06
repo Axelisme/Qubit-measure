@@ -2,16 +2,16 @@
 
 # Readout power tuning
 
-This experiment sweeps the readout gain and picks the gain at which two
-consecutive reads agree best. Frequency and length stay fixed. The score
+This experiment sweeps the readout gain and picks the gain at which the
+first two reads of a block agree best. Frequency and length stay fixed. The score
 counts per read, so a longer readout gets no penalty for its time.
 
 ## Sequence
 
-One block plays the X pulse, then five reads back to back. The X pulse mixes
-the g and e populations across blocks, so it does not need to be an exact π
-pulse. Each read uses the readout module's trigger timing and post-delay. The
-next block starts right after the fifth read.
+One block plays the X pulse, then five reads. The X pulse mixes the g and e
+populations across blocks, so it does not need to be an exact π pulse. Each
+read uses the readout module's trigger timing and ends with its post-delay.
+The next block starts when the fifth read's post-delay ends.
 
 Set the readout module's **Post-delay** long enough for residual photons to
 decay. The score assumes that photons left by one read do not correlate the
@@ -40,8 +40,11 @@ changes.
 ## Read the plots
 
 The upper panel shows r², the squared correlation between the first two reads
-of a block after both IQ values are projected onto one axis. The lower panel
-splits the correlation as r = λ·R. λ, labeled QND, is the fraction of the
+of a block after both IQ values are projected onto one axis. All five reads
+feed the estimate. The experiment fits the projected covariance of all ten
+read pairs to C·λ^(k−1), where k is how many reads apart the two reads are.
+Then r = C/V, where V is the mean single-read variance on the same axis. The
+lower panel splits the correlation as r = λ·R. λ, labeled QND, is the fraction of the
 state difference that survives one read. R, labeled SNR, is the fraction of
 single-read variance that comes from the qubit state.
 
