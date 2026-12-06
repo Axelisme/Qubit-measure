@@ -479,3 +479,4 @@ Reference 回報 error per Clifford=(1-p_reference)/2；有 interleaved arm 時�
 9. 基底只宣告 run／analyze 簽名，保存與讀取用上述函式。GUI tag、restore、保存 hooks 預設沿用同 spec，見 [GUI contracts](gui-contracts.md#共用-lifecycle-hooks)。
 10. Run／analyze 接本次 context／Plots，host／program loops 與取數取消責任符合 [Timeline 與 Schedule](#timeline-program-與-schedule-取數)。
 11. 實驗定義改動依 [離線驗收](../README.md#實驗定義的離線驗收) 做 probe，測試邊界依 [程式碼品質](../../docs/code-quality.md#測試驗證可觀察契約) 與 [tests 驗收](../../tests/README.md#實驗定義)。
+12. 新增實驗時，交付前用[離線 FTF 環境](../simulation_envs/FTF/README.md#建立-entry-與啟動)啟動 GUI，為每個新實驗開好 tab，跑一次 Run 與 Analyze，讓提出需求的人在 GUI 看過表單、量測中的圖與分析圖，才交付。
