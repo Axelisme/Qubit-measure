@@ -39,6 +39,7 @@
 | `check_experiment_imports.py` | `lint-imports`，不經 Python 前綴 | 由 lint-imports 回報 0 通過、1 失敗 | import contracts |
 | `check_doc_readers.py` | `tools/check_doc_readers.py [--root <repo>]` | 0 宣告完整、1 有缺口 | 否 |
 | `doc_relations.py` | `tools/doc_relations.py <base>` 或 `tools/doc_relations.py --check` | diff 0 成功、2 base 錯誤；check 0 連結存在、1 有違規 | 否 |
+| `check_doc_examples.py` | `tools/check_doc_examples.py [--root <repo>]` | 0 無違規、1 有違規 | 現況、比較 |
 | `check_pytest_collection.py` | `tools/check_pytest_collection.py` | 0 四組一致、1 收集失敗或不一致 | 否，另跑 |
 | `quality_report.py` | `tools/quality_report.py snapshot` 或 `tools/quality_report.py compare <before> <after>` | 0 報表完成、2 無法產生或比較 | 否 |
 | `entry_snapshot.py` | `tools/entry_snapshot.py capture --output DIR [--select NAME ...]` 或 `tools/entry_snapshot.py compare BEFORE AFTER`，見 [Entry 快照](#entry-快照) | capture：0 每個所選 adapter 都有記錄，1 工具或環境錯誤，2 用法錯誤；compare：0 表單相同，1 有差異，2 用法、讀取或格式錯誤 | 否，手動比較表單 |
@@ -1399,6 +1400,25 @@ uv run --directory <worktree> --no-sync -- python tools/doc_relations.py --check
 `--root <repo>` 指定另一個 checkout。`related_documents`、`search_terms`、`find_hits` 與 `check_references`
 接受路徑到文字的 mapping，不讀檔；合成來源測試位於 `tests/tools/test_doc_relations.py`。
 
+## Markdown Python examples
+
+```bash
+uv run --directory <worktree> --no-sync -- python tools/check_doc_examples.py
+```
+
+工具檢查 tracked Markdown 中標為 `python` 的 fenced code block。
+它略過 `docs/adr/`、`docs/discussions/`、`docs/simulator-attempts/` 的凍結文件和 `notebook_md/` 下的 notebook 來源。
+無法獨立解析的節錄、偽碼或引用讀者自行建立的模組，改標為 `python fragment`。
+如果內容不是 Python，就用對應的語言標記，例如 `asm`。
+
+工具解析每個範例，並解析絕對 import 指向的 repo 模組和匯入名稱。
+Repo 的頂層模組名從 checkout 根目錄及 `lib/` 下的 tracked Python 路徑取得。
+工具不執行範例，但會載入匯入的模組。模組載入時不得操作硬體或啟動背景工作。
+`--root <repo>` 可指定 checkout，預設使用工具所在的 checkout。執行環境須有目標 checkout 的依賴。
+
+stdout 的 JSON 包含 `status`、`violation_count` 與 `violations`。stderr 逐筆列出 `<path>:<line>: <reason>`。
+無違規回傳 0，有違規回傳 1。Git、解碼或讀檔失敗仍會拋出錯誤。
+
 ## Routing telemetry analysis
 
 `uv run --directory <worktree> --no-sync -- python tools/analyze_routing_telemetry.py .sim_telemetry/`
@@ -1510,7 +1530,8 @@ uv run --directory <worktree> --no-sync -- python tools/gate.py --base <lane 起
 ```
 
 `gate.py` 是日常入口。它依序執行：受影響檔案的 ruff import 排序與 formatter、
-`lint-imports`、lab script await guardrail、measure MCP 文字預算、[registry key 路徑檢查](#registry-key-paths)，然後 ratchet。
+`lint-imports`、lab script await guardrail、measure MCP 文字預算、[registry key 路徑檢查](#registry-key-paths)、
+[Markdown Python 範例檢查](#markdown-python-examples)，然後 ratchet。
 部分檢查會掃描全樹或啟動子程序，耗時不只由改動檔案數決定。Pyright 現況檢查另以 `--with-pyright` 啟用，不保證固定秒數。
 
 省略 `--base` 時回報現況，列出全樹的絕對數字，不給候選判定。`registry key paths` 列取 JSON 收據的診斷筆數；若未收到收據，顯示 `unreadable`。
