@@ -1,7 +1,5 @@
 # Dispersive read-only remote
 
-**Last updated:** 2026-10-23
-
 **讀者：** framework-dev、agent。Entry 分析的 RPC/MCP 查詢與版本契約。
 
 `method_specs.py` 是 Qt-free wire 宣告。MCP 從該表產生查詢 tools，

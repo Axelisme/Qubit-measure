@@ -1,7 +1,5 @@
 # White-noise environment
 
-**Last updated:** 2026-12-04
-
 **Readers:** lab-author, framework-dev. Build an explicit Gaussian-noise environment without physical models or hardware.
 
 `profile.yaml` supplies two ordinary generators and one ADC. Load it with

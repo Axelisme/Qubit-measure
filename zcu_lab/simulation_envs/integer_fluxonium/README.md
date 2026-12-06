@@ -2,8 +2,6 @@
 
 **Readers:** operator, lab-author, agent. Start the offline zero-flux environment and measure transition frequencies before preparing higher states.
 
-**Last updated:** 2026-11-16, GUI simulation workers
-
 This environment uses the Mencia 2024 Device D circuit inputs
 EJ/EC/EL = 6.78/1.47/0.22 GHz, zero flux and a 20 mK qubit bath.
 They are synthetic inputs, not laboratory calibration.

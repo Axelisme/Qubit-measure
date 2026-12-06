@@ -1,7 +1,5 @@
 # `zcu_tools.analysis.fluxdep` 模塊重點文檔
 
-**Last updated:** 2026-12-06，離線頻譜升級入口
-
 **讀者：** framework-dev。通量頻譜選點、校準與資料庫搜尋的共用契約。
 
 本模塊提供 Flux-Dependence Analysis 的 notebook-neutral 數值規則。它承接 notebook

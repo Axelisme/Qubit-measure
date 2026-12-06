@@ -1,7 +1,5 @@
 # waveform_format — samples and NPZ codec
 
-**Last updated:** 2026-11-20
-
 **讀者：** framework-dev。波形 samples、NPZ codec 與格式錯誤契約。
 
 [ADR-0072](../../../../docs/adr/0072-module-boundaries.md) 規定 core 的無狀態 codec 邊界。

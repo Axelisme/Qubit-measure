@@ -1,7 +1,5 @@
 # zcu_tools.analysis.fitting
 
-**Last updated:** 2026-12-06，Two poles 取樣 aliases 與直達路徑判定；移除舊讀出鏈
-
 **讀者：** lab-author。擬合模型、數值輸入、結果與失敗契約速查。
 
 `singleshot_rabi` 提供 raw-IQ sweep 的 pooled PCA、joint population fitting 與 circle-classification calibration。`fit_rabi_joint` 接收純數值，回傳完整 `RabiJointFitResult`，包含 physical parameters、population arrays 與 optimizer diagnostics。Cfg 讀取與繪圖由實驗 caller 負責。Pulse length 與 gain 使用相同 coordinate 契約，gain caller 明確關閉 decay。

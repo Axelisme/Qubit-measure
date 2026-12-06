@@ -1,7 +1,5 @@
 # Single-fluxonium acquisition
 
-**Last updated:** 2026-12-04, environment cleanup
-
 **Readers:** framework-dev, lab-author, agent. Compose complete fluxonium timelines with one physical readout cavity.
 
 `single_fluxonium(path_or_settings, *, soccfg, workers=1, clock=None, truth_log=None, history=None, families=None)` returns the normal

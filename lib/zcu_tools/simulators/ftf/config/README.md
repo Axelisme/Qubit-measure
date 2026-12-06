@@ -2,8 +2,6 @@
 
 **讀者：** framework-dev。FTF YAML schema、單位與欄位診斷契約。
 
-**Last updated:** 2026-12-04, board loading and cleanup
-
 `numerics.debug_capture` is optional and defaults to false. True records one
 acquire's Engine inputs and routes using the
 [shared capture policy](../../README.md#debug-capture).

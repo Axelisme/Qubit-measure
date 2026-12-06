@@ -1,7 +1,5 @@
 # program/v2/modules — semantic program modules
 
-**Last updated:** 2026-12-05，CZ gate emission
-
 **讀者：** lab-author、framework-dev、agent。語意 program modules 的宣告、發射與 owner 邊界速查。
 
 High-level cheat-sheet for `program/v2/modules/`. Read before touching this

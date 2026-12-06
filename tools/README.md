@@ -1,7 +1,5 @@
 # tools/
 
-**Last updated:** 2026-12-05（Entry 快照）
-
 **讀者：** framework-dev。查閱 repo 開發工具的 CLI、輸出與比較機制。
 
 `tools/` 放 repo 內部開發工具：品質檢查、重運算執行器與模擬器量測工具。review 品質判準由 [程式碼品質](../docs/code-quality.md) 定義，環境與驗證流程依 [AGENTS.md](../AGENTS.md)。`scripts/` 放使用者自己執行的板端 server、GUI 啟動與資料工具。[`mcp_servers/`](../mcp_servers/README.md) 放 agent 的 MCP 組合根。
@@ -1354,8 +1352,6 @@ uv run --directory <worktree> --no-sync -- python tools/check_doc_readers.py
 它依 [讀者宣告規範](../docs/documentation.md#讀者宣告)，略過 YAML front matter 後檢查前 8 行。
 這是固定行數窗口，不解析 Markdown 段落。
 ADR 與討論快照豁免，但 `docs/adr/README.md` 與 `docs/discussions/INDEX.md` 仍受檢查。
-`lib/` 與 `tests/` 下的 `README.md` 另檢查 `**Last updated:** YYYY-MM-DD`。
-日期只檢查格式，不判定日期新舊。
 
 stdout 的 JSON 包含 `status`、`violation_count` 與 `violations`，每筆違規有 `path` 與 `reason`。
 stderr 同時列出路徑與原因。無違規回傳 0，有違規回傳 1；Git 或檔案讀取失敗會拋出錯誤。

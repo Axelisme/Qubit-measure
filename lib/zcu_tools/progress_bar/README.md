@@ -1,7 +1,5 @@
 # progress_bar 模組重點筆記
 
-**Last updated:** 2026-10-25
-
 **讀者：** framework-dev。Progress bar 的 factory、更新與關閉契約。
 
 `progress_bar` 提供量測程式使用的最小 progress-bar seam。一般程式只 import

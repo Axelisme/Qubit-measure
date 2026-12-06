@@ -1,7 +1,5 @@
 # gui/form_adapter — 從輸入型別生成 Form
 
-**Last updated:** 2026-12-05，module metadata 與 CZ inline pulse 表單
-
 **讀者：** framework-dev。Adapter 輸入型別與持久 Spec 的表單推導與轉換契約。
 
 本 package 是 GUI 的 Qt-free 前端框架。它把輸入型別與作者寫的起始樹翻譯成 `gui.form` 的 `FormModel`，再把表單結果轉回驗證過的輸入物件。它供 measure、workflows、library 與 writeback 的表單定義共用。Measure 的註冊、protocol 與分頁 Form resource 使用 `Form`，workflows 的手寫 plan 表單使用 `ModuleInputField`。

@@ -1,7 +1,5 @@
 # `zcu_tools.gui.app.fluxdep` flux-dependence analysis GUI
 
-**Last updated:** 2026-12-06，離線頻譜升級入口
-
 **讀者：** framework-dev。通量頻譜分析 GUI 的狀態、互動與搜尋分工。
 
 MCP 組合根位於 `mcp_servers/fluxdep.py`，stdio 實作位於 `zcu_tools.mcp.fluxdep.server`；本 package 只包含 GUI app、

@@ -1,7 +1,5 @@
 # `waveform_assets` 參考
 
-**Last updated:** 2026-12-02，Arb 波形檔案匯入的重名保護
-
 **讀者：** framework-dev。Arb 波形資產的格式、方法與 recipe 約束。
 
 本檔是 [`waveform_assets.py`](waveform_assets.py) 的 owner 參考，記錄 `ArbWaveformDatabase` 的檔案格式、方法與約束。家族導覽見 [resources README](README.md)。

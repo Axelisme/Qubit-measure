@@ -1,7 +1,5 @@
 # GUI plotting
 
-**Last updated:** 2026-11-23
-
 **讀者：** framework-dev。Matplotlib／Qt 圖形呈現、更新與釋放契約。
 
 此目錄提供 explicit Matplotlib／Qt 接入。各 app 決定 figure 的接受與保存政策。

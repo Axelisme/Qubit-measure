@@ -1,7 +1,5 @@
 # `zcu_tools.experiment` — 實驗層
 
-**Last updated:** 2026-12-04，離線 probe 的 SoC 與裝置借用、實驗 cfg 與首發等待
-
 **讀者：** framework-dev。實驗介面、Run 資料、持久化映射與裝置操作邊界。
 
 `experiment/` 定義實驗介面、Result 與保存資料之間的映射，以及實驗 cfg 的支援機制。這個位置不表示其現有程式碼均與 QICK 無關。`cfg_assembler.py` 提供 Run mapping 的共用值型別，`utils/sweep.py` 使用 `program.v2` 的 `SweepCfg`。程式指令的建構與 acquire 由 [program/v2](../program/v2/README.md) 及 [experiment/v2/runtime](v2/runtime/README.md) 接合。

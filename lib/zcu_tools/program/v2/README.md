@@ -1,7 +1,5 @@
 # program/v2
 
-**Last updated:** 2026-12-06，原生 QICK 模擬取數；移除舊讀出鏈
-
 **讀者：** lab-author、framework-dev、agent。查找 V2 program 公開 API、型別契約與編譯規則的 owner。
 
 ## 原生寫法與具名 timeline

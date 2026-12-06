@@ -1,7 +1,5 @@
 # IR architecture guide
 
-**Last updated:** 2026-11-20，作者跳轉標記
-
 **讀者：** framework-dev。QICK ASM V2 的 IR 分層、分析與 lowering 契約。
 
 本模塊負責把 QICK ASM V2 程式表示成可分析、可優化、可再降階回 assembler 輸入的 IR。

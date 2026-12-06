@@ -1,7 +1,5 @@
 # Dispersive-shift analysis GUI
 
-**Last updated:** 2026-11-17，global aliases 觀察
-
 **讀者：** framework-dev、operator。開啟 entry、選 predictor 與匯出色散擬合的流程及 owner。
 
 ## Entry and predictor

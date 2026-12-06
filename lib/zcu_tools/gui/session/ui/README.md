@@ -1,7 +1,5 @@
 # Shared session UI
 
-**Last updated:** 2026-12-04，Arb 預覽重畫與關閉
-
 **讀者：** framework-dev、agent。查找共用 dialog 的 owner，以及 UI 命令交給 session 的接縫。
 
 ## Dialog owners

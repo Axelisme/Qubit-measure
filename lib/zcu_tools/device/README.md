@@ -1,7 +1,5 @@
 # Device Note for `zcu_tools/device`
 
-**Last updated:** 2026-11-23，FakeDevice 的 address 身分
-
 **讀者：** framework-dev。儀器 driver、DeviceManager、並發與安全限制速查。
 
 這份筆記整理 `lib/zcu_tools/device` 的設計：以 VISA（pyvisa）為底層，抽出 `BaseDevice` + `BaseDeviceInfo` 的通用契約，再由 `DeviceManager` 管理 caller 明確建立的 registry。內建裝置包含 `YOKOGS200`（電流/電壓源）、`RohdeSchwarzSGS100A`（微波訊號源）與 `FakeDevice`（mock 測試）。

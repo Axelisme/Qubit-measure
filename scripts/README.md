@@ -1,7 +1,5 @@
 # Scripts
 
-**Last updated:** 2026-12-01
-
 **讀者：** operator。工作站 GUI、板端 server 與資料工具的啟動方式。
 
 這裡只放使用者自己執行的入口。三個 GUI 的 Python 腳本只呼叫 [apps/ 組合根](../apps/README.md) 的 `main(argv)`。Agent MCP 組合根在 [mcp_servers/](../mcp_servers/README.md)，repo 品質檢查在 [tools/](../tools/README.md)。

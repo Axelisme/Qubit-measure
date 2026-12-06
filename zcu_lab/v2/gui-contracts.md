@@ -1,7 +1,5 @@
 # Measure GUI contracts
 
-**Last updated:** 2026-11-22
-
 **讀者：** lab-author、framework-dev、agent。查閱 concrete adapter 的來源、分析、writeback 與 capability 契約。
 
 使用者入口見 [tutorial](../tutorial/README.md)。
