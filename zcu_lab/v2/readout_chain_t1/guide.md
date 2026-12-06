@@ -34,10 +34,19 @@ During Run the dots have no error bars. The saved sums give `r(τ)`, but its
 sampling error needs the fitted model.
 
 Analyze, also after Load, fits all 90 statistics at once, not only the plotted
-dots. The orange line is that fit projected onto the same IQ axis. Compare it
-with the dots to check that the fit follows the measured decay. The error bars
-come from the fitted model's moment covariance and the saved cycle counts, by
-the delta method. They treat the fitted model and the IQ axis as fixed. If
+dots. `r(τ)` itself is not two exponentials when the reads change the qubit
+state, because each wait starts from the state that the previous reads left,
+and those reads followed a wait of the same τ. Analyze therefore redraws the
+plot from a relaxed start: a thermal qubit read twice, then the wait. Each dot
+is the measured `r(τ)` times the fitted model's ratio of the relaxed-start
+correlation to its own `r(τ)` at that wait. The orange line is the
+relaxed-start model, which is the sum of two pure exponentials: the g/e decay
+and the f decay. A two-state result has the g/e decay only. Compare the line
+with the dots to check that the fit follows the measured decay. A fit without
+a g/e decay has no thermal state to start from, so its plot keeps `r(τ)` and
+the model `r(τ)`. The error bars come from the fitted model's moment
+covariance and the saved cycle counts, by the delta method, scaled by the same
+ratio as the dots. They treat the fitted model and the IQ axis as fixed. If
 that covariance cannot be computed, Analyze keeps the fit and draws the dots
 without bars.
 
@@ -48,11 +57,26 @@ residual warning, and the result may be a wrong solution.
 
 ## Use the result
 
-T1 is the g/e relaxation time, not an f-state lifetime. Analyze lists T1, the
-thermal e population and both thermal transition rates with standard errors.
-When the up rate fits to zero, the population shows a one-sided 95% upper
-limit if one can be estimated. A completed three-state fit also reports the
-f-state IQ and transition parameters. The statuses "f not significant" and
+Analyze lists T1, the thermal e population and both thermal transition rates
+with standard errors. When the up rate fits to zero, the population shows a
+one-sided 95% upper limit if one can be estimated. The thermal e population
+and both rates always describe g and e.
+
+A completed three-state fit has two wait decays: the g/e relaxation
+1/(Γ↑ + Γ↓) and the f decay 1/(Γ_fg + Γ_fe). Analyze splits the population
+correlation between them. That correlation is the excess chance that the
+qubit is in the same state after a wait as before it, counted for a thermal
+qubit read twice. The decay with the larger share is T1 and the other is T1b.
+T1 is the g/e relaxation time unless the reads leave so much population in f
+that the f decay carries the larger share. Then the box writes `T1 (f decay)`
+without a standard error, and the `$qubit.t1` candidate says that it is the f
+decay time. The box shows T1b next to T1 when T1b carries at least 5% of the
+correlation, and the plot adds a dashed line for the longer of the two
+decays. Below 5% the box shows T1 only. The plot can still show a fast early
+drop, because an f center far from g and e in IQ magnifies a small f
+population. The f IQ center and the readout
+transition parameters stay in the analysis result and the MCP reply. The
+statuses "f not significant" and
 "Three-state fit incomplete" report the two-state result. Either can still
 carry a residual warning.
 

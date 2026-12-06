@@ -59,8 +59,13 @@ def _writeback(
         if upper95 is None
         else "Thermal e population (fraction; one-sided 95% upper limit)"
     )
+    t1_label = (
+        "T1: f decay time, the larger population-correlation decay (µs)"
+        if result.t1_is_f_decay
+        else "T1 relaxation time (µs)"
+    )
     estimates = (
-        ("$qubit.t1", "T1 relaxation time (µs)", result.t1_us, result.t1_err_us),
+        ("$qubit.t1", t1_label, result.t1_us, result.t1_err_us),
         (
             "$qubit.ext.thermal_e_population",
             population_label,
