@@ -6,10 +6,10 @@
 
 ## Run 前
 
-- 核對 [位置與完整 mux 次序](../guide.md#綁定位置與讀出-tones)、校準的 Xπ/2 與目標 tones 的 GE circles、GE Post 半徑。選定 CZ amplitude、frequency 後再量 local Z。**Gate** 取自 `$coupler.module.cz`。表單開啟時核對 gate 內的兩個元件名與位置綁定。兩路 CZ 用不同 generator，共用載波、包絡長度與 pre-delay。各 Xπ/2 用對應的 CZ generator。Gate 內的 correction 可留空，此實驗不套用它。
+- 核對 [位置與完整 mux 次序](../guide.md#bind-qubit-positions-and-readout-tones)、校準的 Xπ/2 與目標 tones 的 GE circles、GE Post 半徑。選定 CZ amplitude、frequency 後再量 local Z。**Gate** 取自 `$coupler.module.cz`。表單開啟時核對 gate 內的兩個元件名與位置綁定。兩路 CZ 用不同 generator，共用載波、包絡長度與 pre-delay。各 Xπ/2 用對應的 CZ generator。Gate 內的 correction 可留空，此實驗不套用它。
 - **CZ gates per shot** 填至少三個連續遞增非負整數，預設 [0,1,2,3,4]；n=0 不發射 CZ，用作基線。預期相鄰相位增量須小於 180°，每 gate 加上整圈無法辨識。
-- **Reset** 留空不發射。若選 mux herald，見[讀出與等待](../guide.md#herald-reset-與獨立-heralded-入口)；只用通過篩選的終端 shots。
-- Recipe `two_qubit_local_z`：省略 `gate_count`、`reps`、`rounds` 保留表單值，明填 null 交給表單。若 overrides 後仍缺必填值，在 Run 前的 `check_ready` 失敗。[共用輸入](../../../recipes/two-qubit-guide.md#共用輸入)另說明綁定、tab 重用和 overrides。
+- **Reset** 留空不發射。若選 mux herald，見[讀出與等待](../guide.md#herald-reset-and-dedicated-heralded-entries)；只用通過篩選的終端 shots。
+- Recipe `two_qubit_local_z`：省略 `gate_count`、`reps`、`rounds` 保留表單值，明填 null 交給表單。若 overrides 後仍缺必填值，在 Run 前的 `check_ready` 失敗。[共用輸入](../../../recipes/two-qubit-guide.md#shared-inputs)另說明綁定、tab 重用和 overrides。
 
 ## 怎麼讀圖
 
@@ -24,4 +24,4 @@ X/Y 棒是保留 shots 的樣本標準差除以 √N。相位棒把 X/Y 多項�
 
 `correction = −slope`（度，不再 wrap）。只有兩分量都有效時才提案寫回。第一行把本次 Run 播放的完整 gate 寫到 `$coupler.gates.cz`，只用擬合值替換兩個 correction，兩支 pulse 以 inline 保存。第二行讓 `$coupler.module.cz` 指向這個 gate。一起 Apply 兩行，後續 RB 便會從這個 slot 讀取更新後的 correction。修改 CZ gain、frequency、duration、waveform、relative phase 或 DC 工作點後重測。熱 ensemble 的 slope 不是純態 phase 或 fidelity。
 
-分析用來源 cfg；舊檔見[家族載入說明](../guide.md#opendefaults-與人工-apply)。共用操作見 [`zcu_lab/v2/operator-workflow.md`](../../operator-workflow.md)。
+分析用來源 cfg；舊檔見[家族載入說明](../guide.md#open-defaults-and-manual-apply)。共用操作見 [`zcu_lab/v2/operator-workflow.md`](../../operator-workflow.md)。

@@ -1,19 +1,23 @@
-**讀者：** operator、agent。用 Ramsey 條紋的 FFT 比較不同 resonator tone gain 下的 qubit 頻移。
+**Readers:** operator, agent. Use the FFT of the Ramsey fringes to compare qubit frequency shifts at different resonator tone gains.
 
-## 序列與設定
+## Sequence and key settings
 
-先校準 qubit 頻率、π/2 pulse 與 readout。一次量測為 Reset（選用）→ 同時開始固定長度的 **Stark resonator tone** 和 Ramsey 分支（settling delay → π/2 → 自由演化 → π/2）→ 等兩路結束後讀出。確認兩路時序，讓 Stark tone 覆蓋所需的 Ramsey 區段。
+Calibrate the qubit frequency, π/2 pulse and readout first. Optional **Reset** → start the fixed-length **Stark resonator tone** and the Ramsey branch together (settling delay → π/2 → free evolution → π/2) → read out after both branches end. Check the timing so the Stark tone covers the intended part of the Ramsey sequence.
 
-- **Stark tone gain** 在 gain² 上等距取點，再量化。延長 **Free evolution time** 的掃描跨度可分辨較小頻差；要分辨 Δf MHz，至少取約 1/Δf µs。最快條紋若為 f MHz，步距至少要小於 1/(2f) µs 以避免 alias，判讀條紋宜每週期取 10 點以上。
-- **Phase-ramp detune** 只加在第二個 π/2 脈衝，相位增量為 `360° × detune (MHz) × delay (µs)`。
-- **FFT reference frequency** 預設用該次 Run 的 ramp detune，沒有來源時為 0 MHz；修改只影響 Analyze。顯示範圍為 reference ±5 MHz；**Stark gain cutoff** 排除大於等於設定的 gain。
+- **Stark tone gain** is sampled uniformly in gain² and then quantized. A wider **Free evolution time** scan resolves smaller frequency differences. To resolve Δf MHz, use a span of at least about 1/Δf µs. If the fastest fringe is f MHz, use a step smaller than 1/(2f) µs to avoid aliasing. Aim for at least 10 points per cycle to read the fringes.
+- **Phase-ramp detune** applies only to the second π/2 pulse. The phase increment is `360° × detune (MHz) × delay (µs)`.
+- **FFT reference frequency** defaults to the ramp detune from the Run, or 0 MHz if there is no source value. Changing it affects only Analyze. The display spans the reference ±5 MHz. **Stark gain cutoff** excludes gains at or above the setting.
 
-共用操作見 [`zcu_lab/v2/operator-workflow.md`](../../operator-workflow.md)。
+See [`zcu_lab/v2/operator-workflow.md`](../../operator-workflow.md) for the shared GUI steps.
 
-## 讀圖與下一步
+## Read the figures
 
-Run 左圖用 gain 與兩個 π/2 間的自由演化時間作軸，色階為主方向的 IQ 投影（a.u.），不是布居。右圖比較最近兩個 gain 的條紋；空白區尚未取數。
+The left Run plot uses gain and free evolution time between the two π/2 pulses as its axes. Color is the principal-axis IQ projection (a.u.), not population. The right plot compares fringes at the two most recent gains. Blank areas lack data.
 
-Analyze 上圖沿用時間對比圖，下圖以 gain² 對相對 reference 的頻率偏移（MHz）。FFT 模長以各 gain 的最大值正規化，不宜跨 gain 比較強度。二維圖不畫逐點 shot SEM。
+The top Analyze plot keeps the time-domain contrast map. The bottom plot shows gain² versus frequency offset (MHz) from the reference. Each gain's FFT magnitude is normalized by its own maximum, so do not compare intensity across gains. The 2D plots have no pointwise shot SEM.
 
-以低 gain 為對照，追蹤同一條 ridge。實際峰頻 = reference + 偏移；例如 1 MHz + 0.7 MHz = 1.7 MHz，零偏移不代表無 Stark shift。峰撞 ±5 MHz 邊界時移動 reference 再分析。此入口不擬合 T₂ 或 Stark coefficient，也不寫回。
+Use low gain as a reference and track the same ridge. Actual peak frequency = reference + offset. For example, 1 MHz + 0.7 MHz = 1.7 MHz. Zero offset does not mean zero Stark shift.
+
+## Next step
+
+If the peak reaches a ±5 MHz edge, shift the reference and analyze again. This experiment does not fit T₂ or a Stark coefficient and does not write back.

@@ -6,7 +6,7 @@
 
 ## 設定
 
-1. 核對[位置與完整 mux](../../two_qubit/guide.md#綁定位置與讀出-tones)。兩個位置都要有 GE Post 的 circle classifier 與 radius。選已校準的 Xπ/2、Xπ，各 X pulse 與同位置的 CZ pulse 用同一 generator。
+1. 核對[位置與完整 mux](../../two_qubit/guide.md#bind-qubit-positions-and-readout-tones)。兩個位置都要有 GE Post 的 circle classifier 與 radius。選已校準的 Xπ/2、Xπ，各 X pulse 與同位置的 CZ pulse 用同一 generator。
 2. **Gate** 引用 `$coupler.module.cz`，缺 slot 或任一 local Z correction 為 null 時，表單顯示 Invalid。要暫改起點，先對 Gate 按 **Convert to inline**。兩線的波形形狀和編譯時長須相同。評估 0 播原 gate 並套用其 local Z。若用 FAST-DRAG 資產，在 **FAST-DRAG start weights** 填原始三個 I 權重與 β（ns）。CMA 直接用這些值起步。用 cosine 時留空，起點只用第一個 I 諧波。候選使用等長 arb，搜尋兩個 **I harmonic ratios**、FAST-DRAG β、共同物理 gain 和兩個 local Z。各 spread 欄位與其他起點的處理方式見[普通 CZ optimize](../../two_qubit/cz_optimize/guide.md#run-前)。
 3. **Interleaved Clifford depth** 選在已知 IRB 衰減的中段。填 3–5 個不同的 **Clifford sequence seeds**。每次評估都用這些 seed 身分和相同序列。**Optimizer random seed** 只控制候選。**Avoid frequencies (MHz)** 只在頻譜標位置，不影響分數。
 

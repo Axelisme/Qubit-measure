@@ -10,7 +10,7 @@ Optional **Reset** → skip or apply **Qubit π preparation pulse** → start bo
 
 See [`zcu_lab/v2/operator-workflow.md`](../../operator-workflow.md) for the shared GUI steps.
 
-## Read the maps and shared fit
+## Read the figures
 
 Run shows qubit RF versus resonator RF for each preparation. Color is projected mean IQ scaled within each resonator-frequency slice to 0–1 a.u., not population. Equal colors across slices do not imply equal IQ. Blank cells lack data. These maps do not show pointwise shot SEM.
 
