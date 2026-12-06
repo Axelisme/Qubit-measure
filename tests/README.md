@@ -122,6 +122,7 @@ Agent 在 review-done 前須跑完情境並親自看過每步截圖，留下精�
 先對腳本跑 Pyright 與 Ruff，兩者通過後才執行。
 命令與腳本片段見 [zcu_lab 驗收說明](../zcu_lab/README.md#實驗定義的離線驗收)，
 API 契約見 [experiment probe](../lib/zcu_tools/experiment/README.md#offline-experiment-probe)。
+新增實驗另依[新實驗檢查清單](../zcu_lab/v2/experiment-authoring.md#寫新-experiment-時的檢查清單)開 GUI 給提出需求的人看過，才交付。
 
 改動也觸及 Form、adapter 或預設值時，另依 [Entry 快照用法](../tools/README.md#entry-快照)在
 base 跑 `capture --output "$scratch/before"`，在 candidate 跑 `capture --output "$scratch/after"`，

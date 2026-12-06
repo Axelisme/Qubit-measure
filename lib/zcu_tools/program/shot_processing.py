@@ -132,16 +132,3 @@ class AdditiveShotReducer:
     def output(self, state: NDArray[np.float64]) -> NDArray[np.float64]:
         """Return the accumulated sums."""
         return state
-
-
-def zero_rejected_iq(
-    values: NDArray[np.float64], mask: NDArray[np.bool_]
-) -> NDArray[np.float64]:
-    """Zero the IQ of rejected whole shots, without mutating the input.
-
-    Used by sums whose features other than the count vanish at zero IQ.
-    Keep the original layout when all shots are kept.
-    """
-    if mask.all():
-        return values
-    return np.where(mask[..., None, None], values, 0.0)

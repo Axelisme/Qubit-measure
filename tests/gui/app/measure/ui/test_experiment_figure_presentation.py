@@ -25,6 +25,7 @@ from zcu_tools.gui.app.measure.adapter import (
 from zcu_tools.gui.app.measure.registry import Registry
 from zcu_tools.gui.app.measure.ui.exp_tab_widget import ExpTabWidget
 from zcu_tools.gui.app.measure.ui.interactive_frontend import InteractiveFrontend
+from zcu_tools.gui.plotting.figure_export import render_figure_png
 from zcu_tools.gui.session.context_types import (
     CommandOrigin,
     EntryRequest,
@@ -98,11 +99,13 @@ def PresentationAdapter_run(
     cfg: SavingCfg, *, context: RunContext
 ) -> RunRecord[SavingCfg, SavingResult]:
     record = AnalysisSavingAdapter.run(cfg, context=context)
-    figure, axes = context.plots.subplots(num="signal", layout="constrained")
+    figure, axes = context.plots.subplots(num="signal", layout="tight")
     figure.set_facecolor("#edf6ff")
     axes.set_facecolor("#faf5df")
     axes.plot([0, 1, 2], [0, 1, 0], label="Signal")
-    axes.set_xlabel("Time")
+    axes.set_title("Synthetic signal")
+    axes.set_xlabel("Time (μs)")
+    axes.set_ylabel("Amplitude (a.u.)")
     axes.legend()
     figure.show()
     return record
@@ -134,26 +137,40 @@ def PresentationAdapter_post_analyze(
     return PostSummary()
 
 
-PresentationAdapter = Adapter(
-    spec=AnalysisSavingAdapter.spec,
-    make_form=AnalysisSavingAdapter.make_form,
-    run=PresentationAdapter_run,
-    guide=None,
-    analysis=Analysis(
-        fn=PresentationAdapter_analyze,
-        options=lambda source, env: PaneParams(),
-        writeback=AnalysisSavingAdapter.get_writeback_items,
-    ),
-    post_analysis=PostAnalysis(
-        fn=PresentationAdapter_post_analyze, options=None, writeback=None
-    ),
-)
+@pytest.fixture
+def presentation_run_figures() -> list[Figure]:
+    """Retain the synthetic Run's native figure for the export stimulus only."""
+    return []
 
 
 @pytest.fixture
-def presentation_window(qapp, tmp_path: Path) -> Iterator[QWidget]:
+def presentation_window(
+    qapp, tmp_path: Path, presentation_run_figures: list[Figure]
+) -> Iterator[QWidget]:
+    def run(
+        cfg: SavingCfg, *, context: RunContext
+    ) -> RunRecord[SavingCfg, SavingResult]:
+        record = PresentationAdapter_run(cfg, context=context)
+        presentation_run_figures.append(context.plots["signal"])
+        return record
+
+    adapter = Adapter(
+        spec=AnalysisSavingAdapter.spec,
+        make_form=AnalysisSavingAdapter.make_form,
+        run=run,
+        guide=None,
+        analysis=Analysis(
+            fn=PresentationAdapter_analyze,
+            options=lambda source, env: PaneParams(),
+            writeback=AnalysisSavingAdapter.get_writeback_items,
+        ),
+        post_analysis=PostAnalysis(
+            fn=PresentationAdapter_post_analyze, options=None, writeback=None
+        ),
+    )
+
     registry = Registry()
-    registry.register("presentation", PresentationAdapter)
+    registry.register("presentation", adapter)
     with launched_measure_app(qapp, tmp_path, registry=registry) as app:
         # Public fixture bootstrap only; the scenario below uses visible controls.
         app.controller.entry_control.new_entry(EntryRequest("presentation"))
@@ -269,6 +286,56 @@ def test_run_keeps_the_same_complete_figure_in_three_tile_shapes(
             original_axes = relative_axes
         assert relative_axes == pytest.approx(original_axes, abs=0.005)
         assert flow.legends().texts == ("Signal",)
+
+
+def test_run_figure_label_stays_inside_after_export_and_data_preview(
+    presentation_window: QWidget,
+    presentation_run_figures: list[Figure],
+    tmp_path: Path,
+) -> None:
+    flow = ComponentDriver(presentation_window)
+    shots = tmp_path / "export-layout"
+    flow.click("Close")
+    flow.click("Run")
+    qt_until(
+        lambda: (
+            flow.legends().texts == ("Signal",)
+            and any(w.text == "Run" and w.enabled for w in flow.visible().widgets)
+        ),
+        label="synthetic Run settled with its figure",
+    )
+    flow.screenshot(shots / "01-run-before-export.png")
+    _assert_visible_run_label_fits(flow)
+
+    # This direct export stands in for the MCP figure request.
+    (figure,) = presentation_run_figures
+    render_figure_png(figure)
+    flow.screenshot(shots / "02-run-after-small-export.png")
+    _assert_visible_run_label_fits(flow)
+    flow.select_tab("Data")
+    flow.screenshot(shots / "03-data-preview.png")
+    flow.click(object_name="dataFigureView/run/signal")
+    flow.screenshot(shots / "04-data-reading.png")
+    flow.select_tab("Run")
+    flow.screenshot(shots / "05-run-after-data.png")
+    assert flow.observe(object_name="figures.tile.run.0").visible
+    _assert_visible_run_label_fits(flow)
+
+
+def _assert_visible_run_label_fits(flow: ComponentDriver) -> None:
+    (axis,) = flow.plots().axes
+    assert (axis.xlabel, axis.ylabel, axis.visible_curves) == (
+        "Time (μs)",
+        "Amplitude (a.u.)",
+        1,
+    )
+    (bounds,) = flow.plot_label_bounds()
+    assert (
+        bounds.canvas_left
+        <= bounds.ylabel_left
+        < bounds.ylabel_right
+        <= bounds.canvas_right
+    )
 
 
 @pytest.mark.parametrize("pane", ["Run", "Analysis", "Data"])
