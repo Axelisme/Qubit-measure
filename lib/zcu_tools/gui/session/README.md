@@ -1,7 +1,5 @@
 # gui/session/ — 量測 session core
 
-**Last updated:** 2026-12-05，module metadata 編輯
-
 **讀者：** framework-dev。Session 層的資源綁定、operation 與共用對話框分工。
 
 `value_lookup.name_from_type()`是`int`/`float`/`str`/`bool` scalar type name的公開唯一owner；

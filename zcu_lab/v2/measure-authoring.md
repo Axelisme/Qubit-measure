@@ -2,8 +2,6 @@
 
 **讀者：** lab-author、framework-dev、agent。撰寫 Measure adapter、Form、recipe、operator guide 與校準 writeback。
 
-**Last updated:** 2026-12-04，recipe 保存收尾
-
 使用者入口見 [tutorial](../tutorial/README.md)。
 
 ## 目錄

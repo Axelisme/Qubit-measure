@@ -2,8 +2,6 @@
 
 **讀者：** operator、agent。使用離線 CLI 將一個舊 qubit 的 result／Database 遷移到新 entry，核對報告並處理重跑。
 
-**Last updated:** 2026-10-27，component flux batch 轉換接線
-
 本指南處理 `result/<chip>/<qubit>/` 與 `Database/<chip>/<qubit>/`。工具轉換支援的格式，將未支援的檔案與未知欄位原樣保留。報告以 `preserved` 表示原樣保全，以 pending 定位缺少必要轉換證據的支援項目。非法輸入與安全衝突會使操作失敗。
 
 先依 [資料狀態對照表](../migrations/README.md) 選入口。Native 舊 component 不再走本工具，使用 [flux v1→v2→v3 升級](flux-migration.md)。Record 的舊值歸屬使用同一長期 CLI 的 [record 範圍](record-device-upgrades.md)。

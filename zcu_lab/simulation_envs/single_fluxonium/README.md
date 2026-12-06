@@ -2,8 +2,6 @@
 
 **Readers:** operator, lab-author. Start an offline single-fluxonium environment and supply a one-point twotone input.
 
-**Last updated:** 2026-11-16, GUI simulation workers
-
 This environment has one fluxonium, one DC source, one microwave line,
 one fast-flux line and one readout cavity. It has no coupler, second qubit or mux.
 The startup loads `../profiles/qick_216_v2.yaml` with `program.load_soccfg`

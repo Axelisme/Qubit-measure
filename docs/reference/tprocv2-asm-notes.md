@@ -2,8 +2,6 @@
 
 **讀者：** framework-dev、agent。查閱 QICK tProc v2 指令、暫存器與編譯時的硬體限制。
 
-**Last updated:** 2026-10-21
-
 > 來源：`qick/tprocv2_assembler.py` + `qick/asm_v2.py`
 > tProc v2 指令寬度為 72 bits，每條指令佔一個 program memory word（WAIT 例外，展開為 2 words）。
 

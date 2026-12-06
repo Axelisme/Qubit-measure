@@ -4,8 +4,6 @@ status: accepted
 
 # 0062 — 實驗執行與 workflow 編排
 
-**Last updated:** 2026-11-02，workflow 自有取數與 run_core 轉接
-
 關聯 [[0066]]，operation 與取消。保存權威見 [[0063]]，表單與 cfg 的使用邊界見 [[0065]]。
 
 ## 問題與決策

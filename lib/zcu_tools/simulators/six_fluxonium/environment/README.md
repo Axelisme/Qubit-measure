@@ -1,7 +1,5 @@
 # Six independent fluxonium cavities
 
-**Last updated:** 2026-12-04, environment cleanup
-
 **Readers:** framework-dev, lab-author, agent. Build and acquire six independent cavities through the normal simulation SoC.
 
 [ADR-0072](../../../../../docs/adr/0072-module-boundaries.md#真實-acquire-與模擬邊界) keeps

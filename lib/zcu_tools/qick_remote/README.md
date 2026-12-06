@@ -1,7 +1,5 @@
 # QICK remote connection
 
-**Last updated:** 2026-10-25，GUI 釋放自己建立的連線
-
 **讀者：** framework-dev。QICK Pyro client、板端 server 與連線分工。
 
 `zcu_tools.qick_remote` supplies the Pyro connection to a QICK SoC. Workstation callers use `make_soc_proxy` to connect and `release_soc_proxy` to close that proxy's socket; the GUI connection service owns the connection lifecycle, reports failures, and releases the boards it connected when they are replaced or uninstalled, so GUI shutdown closes the board connection with a log line instead of leaving it to interpreter teardown. This is separate from GUI remote-control transport and MCP.

@@ -1,7 +1,5 @@
 # Simulation environments
 
-**Last updated:** 2026-12-04，板子載入、環境清理與模擬來源交接
-
 **讀者：** lab-author、agent。查找 GUI／Notebook 模擬環境、參數與 compile profile 的入口。
 
 物理模型環境包括 [FTF](FTF/README.md)、

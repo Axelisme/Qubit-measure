@@ -1,7 +1,5 @@
 # `zcu_tools.gui.app.fluxdep.remote` — Fluxdep driving adapter
 
-**Last updated:** 2026-11-20
-
 **讀者：** framework-dev。Fluxdep RPC 的控制權、方法宣告與結果投影契約。
 
 The adapter exposes the same Controller commands as Qt. Shared remote owns

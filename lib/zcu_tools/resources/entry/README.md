@@ -1,7 +1,5 @@
 # `zcu_tools.resources.entry` result entry composition
 
-**Last updated:** 2026-12-06，參數容器的開檔檢查
-
 **讀者：** framework-dev。Result entry、point、ledger 與輸出位置契約。
 
 `ResultEntry` 只以 `result/<name>/` 構成條目。Caller 明確傳入 Result root 與 Database 輸出 root，Database 不參與條目的存在判定。條目名稱與 point label 是安全的單一路徑段，不代表物理量。同一 Result root 下以資料夾名稱判斷 entry 歸屬。Entry 不使用 UUID。舊 global／point 的 entry_id 不參與讀取或歸屬判斷，UTC 建立時間仍在使用時驗證。

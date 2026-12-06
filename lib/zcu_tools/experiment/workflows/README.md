@@ -1,7 +1,5 @@
 # `experiment.workflows` 具名 async workflow
 
-**Last updated:** 2026-11-01（operation 能力與 run_core）
-
 **讀者：** framework-dev、lab-author。查閱 workflow 宣告、Scope、控制、operation 事實與 record 保存。
 
 此 package 擁有 workflow 宣告、控制與 framework JSON。Lab 擁有量測順序、分析、檔名與 record 欄位。

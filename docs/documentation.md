@@ -26,14 +26,14 @@ operator 與 agent 讀的 guide 用英文，包括 adapter guide、家族 guide�
 
 套用例：
 - `zcu_lab/v2/mux/twotone_spectrum/guide.md` 第一行：`**Readers:** operator, agent. How to run the mux qubit frequency sweep from the GUI or MCP and read its results.`
-- module README：`**讀者：** framework-dev。session 層的 owner、接縫與重要決策速查。`（放在 `**Last updated:**` 行之後）
+- module README：`**讀者：** framework-dev。session 層的 owner、接縫與重要決策速查。`
 - `zcu_lab/tutorial/01-components.md`：`**讀者：** lab-author。三步新增自己的 component。`
 
 `tools/check_doc_readers.py` 判定：非 ADR、非討論的 markdown 第一段含 `**讀者：**` 或 `**Readers:**` 且讀者詞在四個之內。
 
 ## Module README
 
-Module `README.md` 專指 `lib/` 與 `tests/` 子目錄中的高層 cheat-sheet。只在取得新的高層知識時更新；發現 note 過時則告知使用者並更新。內容限於高層概念、架構與重要決策，實作細節留在程式碼或其他文件。使用現在式，並刷新 `**Last updated:** YYYY-MM-DD`；日期可附主題或 Phase，不寫 commit hash。
+Module `README.md` 專指 `lib/` 與 `tests/` 子目錄中的高層 cheat-sheet。只在取得新的高層知識時更新；發現 note 過時則告知使用者並更新。內容限於高層概念、架構與重要決策，實作細節留在程式碼或其他文件。使用現在式。
 
 ## 文件之間的關聯
 

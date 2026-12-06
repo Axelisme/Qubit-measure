@@ -2,8 +2,6 @@
 
 **Readers:** operator, lab-author, agent. Interpret the synthetic basis and readout checks without treating model inputs as measured calibration.
 
-**Last updated:** 2026-11-12, historical envelope-scale annotations
-
 ## Envelope amplitude revision
 
 The STIRAP and Raman measurements below used the former simulator envelope

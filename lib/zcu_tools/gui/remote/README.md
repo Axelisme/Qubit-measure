@@ -1,7 +1,5 @@
 # `zcu_tools.gui.remote` — shared remote adapter
 
-**Last updated:** 2026-11-19
-
 **讀者：** framework-dev。共用 NDJSON RPC 傳輸、排程與連線契約。
 
 This package owns NDJSON framing, typed envelopes, authentication, socket queues,

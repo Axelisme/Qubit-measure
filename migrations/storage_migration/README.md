@@ -1,7 +1,5 @@
 # `migrations.storage_migration` 離線遷移
 
-**Last updated:** 2026-11-17，global 名稱與持久格式 token
-
 **讀者：** framework-dev、agent。維護離線遷移的來源 mapping、owner 接縫與可續跑 publication。
 
 本 package 組合 legacy result／Database 與新參數條目。正常 runtime loader 不使用它。公開入口是 `migrate_storage` 與 `load_run_evidence`，型別從 package root 匯入。同來源、同宣告可直接重跑，不需 `--resume`。中斷補缺，完成後重驗全部目的；相同者 skipped，不同者 typed differences，CLI exit 2。診斷不修改受檢檔、manifest 或原報告。來源缺席時以已驗 backup／manifest 取證；相同 baseline 放回的來源保留，不再清理第二次。舊 manifest 缺文件 baseline 時不認領目前目的，報「缺比較依據」，需人工比對或在新備份上重新遷移。

@@ -6,8 +6,6 @@ related: [0063, 0072]
 
 # 0080 — datafile：通用容器格式與獨立介面
 
-**Last updated:** 2026-11-18
-
 ## 脈絡
 
 `datafile` 原本同時擁有通用的變數／軸模型與一整組實驗語義：native `data.h5` 2.1 的根屬性是 run_id、experiment tag、時間與 completion，`/context` 放 entry、point、roles，`/device` 放 device snapshot，`/provenance` 放軟體版本；`RunMetadata`、`RunSnapshot`、`SoftwareProvenance` 都定義在 datafile 內。分析結果則走另一個獨立的 JSON 檔（`zcu.analysis-result` 1.0），因為 `data.h5` 的槽位是為量測 run 設計的，cfg 對分析結果沒有意義。另有 `fluxdep_database.py` 這種實驗專用 reader 放在 datafile。

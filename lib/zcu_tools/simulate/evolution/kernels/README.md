@@ -1,7 +1,5 @@
 # Evolution kernels
 
-**Last updated:** 2026-11-23，CPU DOP853 與 DP5(4) 的適用條件
-
 **讀者：** framework-dev、agent。查找演化算法的數值 owner，以及 kernel 與 dispatch、scheduler 的接縫。
 
 ## 算法 owner

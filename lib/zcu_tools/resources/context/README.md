@@ -1,7 +1,5 @@
 # `zcu_tools.resources.context` global and point module libraries
 
-**Last updated:** 2026-12-05，Library 2.1、inline CZ pulse 與 module metadata
-
 **讀者：** framework-dev。Global 與 point module library 的讀取、編輯與來源契約。
 
 本 package 擁有 global 與 point 各自獨立的 `ModuleLibrary`。條目與參數由 [entry owner](../entry/README.md) 管理；GUI 的切換與命令由 ContextService 編排。Library 使用 typed 文件，呼叫 `refresh()` 明確同步磁碟內容。

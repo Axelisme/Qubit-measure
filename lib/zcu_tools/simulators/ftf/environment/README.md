@@ -1,7 +1,5 @@
 # FTF environment composition
 
-**Last updated:** 2026-12-04, environment cleanup
-
 **讀者：** framework-dev、agent。FTF 環境的組裝接縫、數值接線與 acquisition 契約。
 
 `ftf(configuration, *, soccfg, acquisition=None, workers=1, warmup=False, time_scale=None, history=None, families=None)`

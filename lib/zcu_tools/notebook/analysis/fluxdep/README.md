@@ -1,7 +1,5 @@
 # fluxdep 模塊重點文檔
 
-**Last updated:** 2026-10-27
-
 **讀者：** lab-author。通量頻譜的擬合、資料處理與互動標註工具。
 
 `FreqFluxDependVisualizer.plot_sample_points(..., device_name=...)` 接受 record JSONL reader 的 DataFrame，先投影指定裝置的 `devices` 設定，再以 `freq_mhz` 換算 GHz，再由共用 resolver 解析 flux。它不讀檔，也不對舊量測欄位名加 alias。

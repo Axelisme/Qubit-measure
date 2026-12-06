@@ -1,7 +1,5 @@
 # Six-fluxonium material
 
-**Last updated:** 2026-11-17
-
 **Readers:** framework-dev, lab-author, agent. Load six circuit materials with local currents and one shared coil.
 
 `numerics.debug_capture` is optional and defaults to false. True records one

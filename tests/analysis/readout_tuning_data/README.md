@@ -2,8 +2,6 @@
 
 # Readout tuning sweep data
 
-**Last updated:** 2026-12-06
-
 [`t26_scene_000.npz`](t26_scene_000.npz) retains one sweep per axis
 from scene 000 of the formal `t26-interior-v1` simulation in the
 `readout-chain-research-20261203` map. Each array `<axis>_sums` has shape

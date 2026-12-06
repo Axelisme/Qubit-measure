@@ -1,7 +1,5 @@
 # Numeric simulation tools
 
-**Last updated:** 2026-11-24, simulator speed ranking
-
 **讀者：** framework-dev、agent。查閱數值模擬的責任邊界、快取契約與實測效能。
 
 `evolution` and `adc` are independent numeric tools. Neither imports QICK,

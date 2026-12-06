@@ -1,7 +1,5 @@
 # Measure Qt views
 
-**Last updated:** 2026-12-06，實驗 tab 的資料來源提示
-
 **讀者：** framework-dev。量測 Qt views、對話框與呈現生命週期。
 
 Programmatic close uses the same drain, persistence and remote teardown as local

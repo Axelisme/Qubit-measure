@@ -1,7 +1,5 @@
 # Design analysis
 
-**Last updated:** 2026-10-27
-
 **讀者：** lab-author。模型參數搜尋、設計候選與實測樣本比較工具。
 
 `add_real_sample(..., samples=entry.records(component), device_name=...)` 要求 caller 明示 `JsonlRecordTable`，也接受 caller 自行綁定的表。`result_dir` 只提供 `params.json`，不推論樣本路徑或元件。函式使用該表的 `read()`，從 `devices` 投影指定裝置後依 resolved flux 選 row，再取 `t1_us` 繪製實測值。JSONL reader 每個 run_id 只回傳最後一行，缺少 flux 的 row 需要呼叫端提供同單位的 `analysis.flux.FluxFrame` fallback，且必須恰有一台儀器。HFSS sweep 仍讀 CSV。
