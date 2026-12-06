@@ -131,7 +131,9 @@ def test_check_references_reports_missing_targets_line_anchors_and_records() -> 
             "Governed by ADR-0078 and ADR-0999.\n"
             "[directory](engine/) [section](engine/README.md#notes) "
             "[mail](mailto:reader@example.org)\n"
+            "# Notes\n"
         ),
+        "lib/pkg/engine/README.md": "# Notes\n",
         "docs/discussions/2026-01-01-engine.md": "[stale](../gone.md)\n",
         "docs/adr/retired/0011-old.md": "[stale](../gone.md) ADR-0999\n",
     }
@@ -154,6 +156,87 @@ def test_check_references_reports_missing_targets_line_anchors_and_records() -> 
             "link pins a line number: engine/kernels/t6.py#L12",
         ),
         Violation("lib/pkg/README.md", 3, "record does not exist: ADR-0999"),
+    )
+
+
+def test_check_references_checks_markdown_fragments_in_prose_and_snapshots() -> None:
+    documents = {
+        "docs/discussions/review.md": (
+            "[valid](../guide.md#usage) [removed](../guide.md#old-usage)\n"
+            "[web](https://example.org/guide.md#old-usage)\n"
+        ),
+        "docs/guide.md": (
+            "# Usage\n"
+            "~~~markdown\n"
+            "# Example\n"
+            "[ignored](#removed)\n"
+            "~~~\n"
+            "[valid](#usage) [missing](#example) [data](data.csv#example)\n"
+        ),
+    }
+
+    assert check_references(documents, frozenset({*documents, "docs/data.csv"})) == (
+        Violation(
+            "docs/discussions/review.md",
+            1,
+            "link anchor does not exist: ../guide.md#old-usage",
+        ),
+        Violation("docs/guide.md", 6, "link anchor does not exist: #example"),
+    )
+
+
+def test_check_references_uses_rendered_heading_text_for_the_slug() -> None:
+    documents = {
+        "docs/guide.md": (
+            "## **Run** _µs_ [with](https://example.org) `step_A` "
+            "<span>Ω</span> — 快速 E\u0301! ##\n"
+            "[valid](#run-%C2%B5s-with-step_a-%CF%89--%E5%BF%AB%E9%80%9F-e%CC%81)\n"
+            "[invalid](#run-_µs_-with-step_a-ω--快速-e\u0301)\n"
+        ),
+    }
+
+    assert check_references(documents, frozenset(documents)) == (
+        Violation(
+            "docs/guide.md",
+            3,
+            "link anchor does not exist: #run-_µs_-with-step_a-ω--快速-e\u0301",
+        ),
+    )
+
+
+def test_check_references_assigns_distinct_anchors_to_repeated_headings() -> None:
+    documents = {
+        "guide.md": (
+            "# Quick start\n"
+            "## Quick start-1\n"
+            "### Quick start\n"
+            "### Quick start\n"
+            "[first](#quick-start) [second](#quick-start-1) "
+            "[third](#quick-start-2) [fourth](#quick-start-3) [missing](#quick-start-4)\n"
+        ),
+    }
+
+    assert check_references(documents, frozenset(documents)) == (
+        Violation("guide.md", 5, "link anchor does not exist: #quick-start-4"),
+    )
+
+
+def test_check_references_accepts_explicit_anchor_ids_and_names() -> None:
+    documents = {
+        "guide.md": (
+            "<a class='section' id=\"Stable-ID\"></a>\n"
+            "<a name='named-section'></a>\n"
+            "<span id='not-an-anchor'></span>\n"
+            "```html\n<a id='only-an-example'></a>\n```\n"
+            "[id](#Stable-ID) [name](#named-section) [wrong case](#stable-id)\n"
+            "[span](#not-an-anchor) [example](#only-an-example)\n"
+        ),
+    }
+
+    assert check_references(documents, frozenset(documents)) == (
+        Violation("guide.md", 7, "link anchor does not exist: #stable-id"),
+        Violation("guide.md", 8, "link anchor does not exist: #not-an-anchor"),
+        Violation("guide.md", 8, "link anchor does not exist: #only-an-example"),
     )
 
 

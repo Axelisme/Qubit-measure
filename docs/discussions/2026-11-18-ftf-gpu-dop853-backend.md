@@ -96,6 +96,6 @@ GPU 與 CPU 的 density 不逐位相同。版本檢查若不看執行裝置，GP
 
 ## 依據
 
-設計比較使用了工作負載盤點、外部套件調查、精度矩陣與多輪 GPU 原型。落地數字來自上述 integration 的審查、獨占 G3 重跑與 GUI 背景預編譯量測。原始工作檔未入庫。現行契約可查 [evolution GPU backend](../../lib/zcu_tools/simulate/evolution/README.md#gpu-backend)、[FTF startup preparation](../../lib/zcu_tools/simulators/ftf/environment/README.md#startup-preparation)和 [FTF private replay](../../lib/zcu_tools/simulators/ftf/environment/README.md#private-replay)。
+設計比較使用了工作負載盤點、外部套件調查、精度矩陣與多輪 GPU 原型。落地數字來自上述 integration 的審查、獨占 G3 重跑與 GUI 背景預編譯量測。原始工作檔未入庫。現行契約可查 [evolution GPU backend](../../lib/zcu_tools/simulate/evolution/README.md#gpu-backend)、[FTF startup preparation](../../lib/zcu_tools/simulators/ftf/environment/README.md#startup-preparation)和 [FTF environment README](../../lib/zcu_tools/simulators/ftf/environment/README.md)（basis commit 的〈Private replay〉）。
 
 G3 不計冷編譯。獨立冷 build 測試只量 `pyopencl.Program.build`，不含裝置偵測與自檢。前次 production 的 d=32 在空 simulator cache、停用 driver cache 時為 0.258 s。重跑時，保留 driver cache 為 0.284 s，停用時為 0.360 s。保留的那次沒有確認命中。全冷的研究原型量到約 2.3 s，和 production 不是同一支程式，不能當成同一組冷熱對照。

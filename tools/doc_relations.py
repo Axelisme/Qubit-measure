@@ -7,10 +7,14 @@ import ast
 import posixpath
 import re
 import subprocess
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
+from html import unescape
+from html.parser import HTMLParser
 from pathlib import Path, PurePosixPath
 from typing import Final
+from unicodedata import category
+from urllib.parse import unquote
 
 import _support
 
@@ -18,6 +22,10 @@ _RECORD: Final = re.compile(r"ADR-(\d{4})|adr/(?:retired/)?(\d{4})-")
 _RECORD_PATH: Final = re.compile(r"^docs/adr/(?:retired/)?(\d{4})-[^/]+\.md$")
 _LINK: Final = re.compile(r"\]\(([^)\s]+)\)")
 _FENCE: Final = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
+_HEADING: Final = re.compile(r"^ {0,3}#{1,6}[ \t]+(.+)$")
+_HEADING_LINK: Final = re.compile(r"\[([^\[\]]*)\]\([^)]*\)")
+_HTML_TAG: Final = re.compile(r"</?[a-zA-Z][^>]*>")
+_UNDERSCORE_EMPHASIS: Final = re.compile(r"(?<!\w)(_{1,3})(?=\S)(.+?)(?<=\S)\1(?!\w)")
 _LINE_ANCHOR: Final = re.compile(r"\.py#L\d+")
 _DEFAULT_MAX_HITS: Final = 40
 # A record cited by more documents than this governs the whole repository; its citers are
@@ -226,9 +234,8 @@ def find_hits(terms: Sequence[Term], documents: Mapping[str, str]) -> tuple[Hit,
     return tuple(hits)
 
 
-def _unfenced_links(text: str) -> dict[int, list[str]]:
-    """Extract link targets outside fenced code, keyed by original line number."""
-    links: dict[int, list[str]] = {}
+def _unfenced_lines(text: str) -> Iterator[tuple[int, str]]:
+    """Yield lines outside fenced code with their original line numbers."""
     fence = ""
     for number, line in enumerate(text.splitlines(), 1):
         marker = _FENCE.match(line)
@@ -239,54 +246,119 @@ def _unfenced_links(text: str) -> dict[int, list[str]]:
         if marker and (marker[1].startswith("~") or "`" not in marker[2]):
             fence = marker[1]
             continue
-        links[number] = _LINK.findall(line)
-    return links
+        yield number, line
+
+
+def _heading_slug(heading: str) -> str:
+    """Build a GitHub-style slug from the visible text of an ATX heading."""
+    text = re.sub(r"[ \t]+#+[ \t]*$", "", heading).strip()
+    text = _HEADING_LINK.sub(r"\1", text)
+    text = _HTML_TAG.sub("", text)
+    text = _UNDERSCORE_EMPHASIS.sub(r"\2", text)
+    text = unescape(text.replace("`", "").replace("*", ""))
+    return "".join(
+        "-" if char.isspace() else char
+        for char in text.lower()
+        if char in "-_" or char.isspace() or category(char)[0] in "LNM"
+    )
+
+
+class _ExplicitAnchors(HTMLParser):
+    """Collect id and name values on HTML anchor elements."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.names: set[str] = set()
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag == "a":
+            self.names.update(
+                value for key, value in attrs if key in {"id", "name"} and value
+            )
+
+
+def _anchors(text: str) -> set[str]:
+    """Collect explicit and heading anchors outside fenced code."""
+    explicit = _ExplicitAnchors()
+    anchors: set[str] = set()
+    suffixes: dict[str, int] = {}
+    for _, line in _unfenced_lines(text):
+        explicit.feed(line + "\n")
+        heading = _HEADING.match(line)
+        if not heading:
+            continue
+        base = slug = _heading_slug(heading[1])
+        suffix = suffixes.get(base, 0)
+        while slug in anchors:
+            suffix += 1
+            slug = f"{base}-{suffix}"
+        anchors.add(slug)
+        suffixes[base] = suffix
+    explicit.close()
+    return anchors | explicit.names
+
+
+def _link_problem(
+    path: str, target: str, targets: frozenset[str], anchors: Mapping[str, set[str]]
+) -> str | None:
+    """Return the reason a local link is invalid, or None if valid or out of scope."""
+    if "://" in target or target.startswith("mailto:"):
+        return None
+    file, _, fragment = target.partition("#")
+    resolved = (
+        posixpath.normpath(posixpath.join(posixpath.dirname(path), file))
+        if file
+        else path
+    )
+    check_anchor = bool(fragment) and resolved.endswith(".md")
+    snapshot = _is_snapshot(path)
+    if snapshot and not check_anchor:
+        return None
+    if _LINE_ANCHOR.search(target):
+        return f"link pins a line number: {target}"
+    if resolved not in targets:
+        return f"link target is not tracked: {target}"
+    if check_anchor and unquote(fragment) not in anchors.get(resolved, ()):
+        return f"link anchor does not exist: {target}"
+    return None
 
 
 def check_references(
     documents: Mapping[str, str], tracked: frozenset[str]
 ) -> tuple[Violation, ...]:
-    """Check relative links and ADR citations in live documents.
+    """Check relative links and ADR citations in tracked Markdown.
 
-    documents maps repo-relative POSIX paths to Markdown text; tracked holds
-    every tracked repo-relative POSIX path. A relative link must resolve to a
-    tracked file or to a directory containing one, and must not pin a line
-    with a .py#L<n> anchor. Links in fenced code blocks, with a URL scheme or
-    with in-page anchors are skipped. Every ADR-NNNN, including in fenced code,
-    must match a tracked docs/adr/NNNN-*.md, retired
-    or not. Discussion snapshots and retired ADRs are skipped. Violations are
-    ordered by path, line and position in the line.
+    documents maps tracked repo-relative POSIX Markdown paths to text; tracked
+    holds every tracked repo-relative POSIX path. A relative link must resolve
+    to a tracked file or a directory containing one, and must not pin a line
+    with a .py#L<n> anchor. Nonempty fragments of Markdown links, including
+    same-page links, must resolve to anchors. External links and links in fenced
+    code are skipped. Every ADR-NNNN, including in fenced code, must match a
+    tracked docs/adr/NNNN-*.md, retired or not. In discussion snapshots and
+    retired ADRs only Markdown links with fragments are checked. Violations
+    are ordered by path, then line.
     """
     numbers = {match[1] for match in map(_RECORD_PATH.match, tracked) if match}
-    directories = {
+    targets = tracked | {
         str(parent) for path in tracked for parent in PurePosixPath(path).parents
     }
+    anchors = {path: _anchors(text) for path, text in documents.items()}
     found: list[Violation] = []
     for path, text in sorted(documents.items()):
-        if _is_snapshot(path):
-            continue
-        links = _unfenced_links(text)
+        links = {number: _LINK.findall(line) for number, line in _unfenced_lines(text)}
         for number, line in enumerate(text.splitlines(), 1):
             for target in links.get(number, ()):
-                if "://" in target or target.startswith(("#", "mailto:")):
-                    continue
-                if _LINE_ANCHOR.search(target):
-                    found.append(
-                        Violation(path, number, f"link pins a line number: {target}")
-                    )
-                    continue
-                resolved = posixpath.normpath(
-                    posixpath.join(posixpath.dirname(path), target.split("#", 1)[0])
-                )
-                if resolved not in tracked and resolved not in directories:
-                    found.append(
-                        Violation(path, number, f"link target is not tracked: {target}")
-                    )
-            for record in re.findall(r"ADR-(\d{4})", line):
-                if record not in numbers:
-                    found.append(
-                        Violation(path, number, f"record does not exist: ADR-{record}")
-                    )
+                reason = _link_problem(path, target, targets, anchors)
+                if reason is not None:
+                    found.append(Violation(path, number, reason))
+            if not _is_snapshot(path):
+                for record in re.findall(r"ADR-(\d{4})", line):
+                    if record not in numbers:
+                        found.append(
+                            Violation(
+                                path, number, f"record does not exist: ADR-{record}"
+                            )
+                        )
     return tuple(found)
 
 

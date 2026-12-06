@@ -216,6 +216,38 @@ def test_status_runs_a_shared_command_once_and_reads_each_count(
     assert calls == [command]
 
 
+@pytest.mark.parametrize(
+    ("checker", "name", "diagnostic"),
+    [
+        ("check_doc_readers.py", "doc readers", "guide.md: missing reader declaration"),
+        ("doc_relations.py", "markdown links", "guide.md:8: broken anchor"),
+    ],
+)
+def test_main_rejects_a_failed_document_check(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    checker: str,
+    name: str,
+    diagnostic: str,
+) -> None:
+    def external_tool(
+        command: tuple[str, ...], **_kwargs: object
+    ) -> subprocess.CompletedProcess[str]:
+        invokes_checker = any(Path(part).name == checker for part in command)
+        if invokes_checker and (checker != "doc_relations.py" or "--check" in command):
+            return subprocess.CompletedProcess(command, 1, diagnostic, "")
+        if command[:2] == ("git", "rev-parse"):
+            return subprocess.CompletedProcess(command, 0, "abcdef1234\n", "")
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    monkeypatch.setattr(subprocess, "run", external_tool)
+
+    assert gate.main(_COMPARE) == 1
+    output = capsys.readouterr().out
+    assert f"FAIL {name}" in output
+    assert diagnostic in output
+
+
 def test_formatting_runs_before_anything_measures_the_code() -> None:
     """Measuring first would report a state the formatter is about to replace."""
     names = [step.name for step in gate.steps("abc", ("lib/a.py",), fix=True)]
@@ -227,6 +259,8 @@ def test_formatting_runs_before_anything_measures_the_code() -> None:
         "script awaits",
         "mcp text budget",
         "registry key paths",
+        "doc readers",
+        "markdown links",
         "ratchet",
     ]
 
@@ -240,6 +274,8 @@ def test_the_ratchet_runs_even_when_no_python_file_changed() -> None:
         "script awaits",
         "mcp text budget",
         "registry key paths",
+        "doc readers",
+        "markdown links",
         "ratchet",
     ]
 

@@ -37,8 +37,8 @@
 | `check_mcp_text_budget.py` | `tools/check_mcp_text_budget.py [--timeout <seconds>]` | 0 預算內、1 超額、2 收集失敗 | 現況、比較 |
 | `check_registry_key_paths.py` | `tools/check_registry_key_paths.py` | 0 登錄成功（可有警告）；載入或登錄失敗時非零 | 現況計數、比較提示 |
 | `check_experiment_imports.py` | `lint-imports`，不經 Python 前綴 | 由 lint-imports 回報 0 通過、1 失敗 | import contracts |
-| `check_doc_readers.py` | `tools/check_doc_readers.py [--root <repo>]` | 0 宣告完整、1 有缺口 | 否 |
-| `doc_relations.py` | `tools/doc_relations.py <base>` 或 `tools/doc_relations.py --check` | diff 0 成功、2 base 錯誤；check 0 連結存在、1 有違規 | 否 |
+| `check_doc_readers.py` | `tools/check_doc_readers.py [--root <repo>]` | 0 無違規、1 有違規 | 是 |
+| `doc_relations.py` | `tools/doc_relations.py <base>` 或 `tools/doc_relations.py --check` | diff 0 成功、2 base 錯誤；check 0 無違規、1 有違規 | 僅 `--check` |
 | `check_pytest_collection.py` | `tools/check_pytest_collection.py` | 0 四組一致、1 收集失敗或不一致 | 否，另跑 |
 | `quality_report.py` | `tools/quality_report.py snapshot` 或 `tools/quality_report.py compare <before> <after>` | 0 報表完成、2 無法產生或比較 | 否 |
 | `entry_snapshot.py` | `tools/entry_snapshot.py capture --output DIR [--select NAME ...]` 或 `tools/entry_snapshot.py compare BEFORE AFTER`，見 [Entry 快照](#entry-快照) | capture：0 每個所選 adapter 都有記錄，1 工具或環境錯誤，2 用法錯誤；compare：0 表單相同，1 有差異，2 用法、讀取或格式錯誤 | 否，手動比較表單 |
@@ -1390,7 +1390,12 @@ uv run --directory <worktree> --no-sync -- python tools/doc_relations.py --check
 
 `doc_relations.py --check` 檢查所有 tracked Markdown：相對連結必須指到 tracked 檔案或含有 tracked 檔案的目錄，
 不得用 `.py#L<n>` 釘行號；`ADR-NNNN` 必須對應 `docs/adr/` 或 `docs/adr/retired/` 下的檔案。
-連結檢查略過 fenced code block 的示例，包括 fence 行本身。Fence 由行首最多三個空白後、
+指向 Markdown 的行內連結若帶有錨點，目標文件必須定義該錨點。同頁連結也要檢查。
+標題產生 GitHub 式錨點：保留連結顯示文字，去掉反引號、強調標記和 HTML tag，轉成小寫。
+保留字母、數字、組合記號、空白、`-`、`_`，並將每個空白換成 `-`。重名依序加 `-1`、`-2`，跳過已用的錨點。
+`<a id="…">` 或 `<a name="…">` 也能明確定義錨點。檢查前會解碼百分比編碼的 fragment。
+討論快照與退休 ADR 只檢查帶錨點的 Markdown 連結，不檢查其餘相對連結與 ADR 引用。
+連結和錨點檢查略過 fenced code block，包括 fence 行本身。Fence 由行首最多三個空白後、
 至少三個連續 backtick 或 tilde 開啟；backtick fence 的附加文字不能含 backtick。
 結束行使用同一種字元，長度至少等於開啟行，後面只能有空白。未結束的 block 延續到該文件結尾。
 正文連結仍依原文件行號回報，`ADR-NNNN` 在 fenced code 內也照常檢查。
@@ -1510,10 +1515,11 @@ uv run --directory <worktree> --no-sync -- python tools/gate.py --base <lane 起
 ```
 
 `gate.py` 是日常入口。它依序執行：受影響檔案的 ruff import 排序與 formatter、
-`lint-imports`、lab script await guardrail、measure MCP 文字預算、[registry key 路徑檢查](#registry-key-paths)，然後 ratchet。
+`lint-imports`、lab script await guardrail、measure MCP 文字預算、[registry key 路徑檢查](#registry-key-paths)、文檔檢查，然後 ratchet。
+文檔檢查執行[讀者宣告檢查](#markdown-reader-declarations)與 [Markdown 連結和引用檢查](#document-relations)。任一項有違規，gate 回傳非零。
 部分檢查會掃描全樹或啟動子程序，耗時不只由改動檔案數決定。Pyright 現況檢查另以 `--with-pyright` 啟用，不保證固定秒數。
 
-省略 `--base` 時回報現況，列出全樹的絕對數字，不給候選判定。`registry key paths` 列取 JSON 收據的診斷筆數；若未收到收據，顯示 `unreadable`。
+省略 `--base` 時回報現況，不給候選判定。`registry key paths` 和 `doc readers` 列取 JSON 收據的違規筆數；若未收到收據，顯示 `unreadable`。`markdown links` 依檢查的 exit code 顯示 `green` 或 `RED`。
 `docstring` 列執行 `ruff check --isolated --select D100,D101,D102,D103 --output-format json tools`，只報告缺少 docstring 的命中數，不影響 exit code，也不加入比較模式的硬性步驟：
 
 ```bash
