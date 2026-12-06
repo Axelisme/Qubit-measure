@@ -93,9 +93,7 @@ def f_mode_share(parameters: ReadoutChainParams) -> FModeShare | None:
     # f feeds g and e; its right eigenvector is f alone, since the wait never
     # excites f.
     generator = wait_generator(vector[20:])
-    feed = np.linalg.solve(
-        generator[:2, :2].T + f_decay * np.eye(2), -generator[2, :2]
-    )
+    feed = np.linalg.solve(generator[:2, :2].T + f_decay * np.eye(2), -generator[2, :2])
     f_amplitude = float(np.append(feed, 1.0) @ covariance[:, 2])
     # Σ₀ sums to zero along each row, so the stationary mode drops out and
     # the trace is shared by the two decaying modes only.
