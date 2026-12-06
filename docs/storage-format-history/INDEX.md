@@ -8,6 +8,8 @@
 
 | 日期 | Commit | 變更 | 資料中的識別 | 舊資料處理 |
 | --- | --- | --- | --- | --- |
+| 2026-12-06 | `efdab84db`、`87148466f` | [五發讀出調參的 56 個總和](2026-12-06-readout-chain-t1-and-tuning.md#讀出調參) | Tag `readout_tune_power`、`readout_tune_length`、`readout_tune_freq`；`cfg_schema_version: 3.0`；變數 `sums` | 新格式，沒有舊檔要遷移；與已退役的 `twotone/ro_optimize/chain_*`、`rpi_*` 是不同實驗 |
+| 2026-12-05 | `4c9717dbf`（`2a5fc8d0c`） | [T1 讀出鏈的 N90 總和](2026-12-06-readout-chain-t1-and-tuning.md#t1-讀出鏈) | Tag `readout_chain_t1`；`cfg_schema_version: 3.0`；grouped 變數 `n90_sums`、`cycle_counts` | 新格式，沒有舊檔要遷移；與已退役的 `chain/t1` 是不同實驗 |
 | 2026-12-05 | `6fcb945d5`（`1bbebfb61`、`966791bc4`） | [Module 描述移入 metadata](module-descriptions.md) | Library 條目的 `metadata: {desc: …}`；舊條目的頂層 `desc`；`format_version` 不變（2.0 或 2.1） | 舊條目的頂層 `desc` 列為 invalid entry，用離線工具預覽及轉換；舊 Run 照常 Load，不改檔，`cfg_schema_version` 不升 |
 | 2026-12-05 | `4d8607bda`（`b3c8c8b92`） | [Module library 2.1：`gates` 分區與 `gate/cz`](2026-12-05-cz-gate-module.md#module-library-21) | `format: zcu.module-library`、`format_version: '2.1'`；元件下的 `gates`、`type: gate/cz` | 2.0 照常讀取，第一次實際 edit 寫成 2.1；clone 保留來源 bytes；子 pulse 寫成 key 的 gate 列為 invalid entry |
 | 2026-12-05 | `b9476b3f8`、`c3c08d6a3`、`0dcaadd44`（`7521adbc8`） | [CZ 改由 `$coupler.module.cz` 選用](2026-12-05-cz-gate-module.md#point-上的-cz-位置) | 新 `$coupler.module.cz`；舊 `$coupler.module.cz_qubit1`／`cz_qubit2`（更早 `cz_f1`／`cz_f2`）、`$coupler.ext.cz_phase` | Runtime 不讀舊位置、不改檔，依 two-qubit 指南手動重綁 |
