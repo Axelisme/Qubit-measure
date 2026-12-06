@@ -38,7 +38,7 @@ Designer 裁定兩個 GE Post 各用一張原始 IQ 圖。每格按 g／e 準備
 
 ## 依據
 
-2026-11-22 的裁定與原始討論未入庫。操作者的讀圖入口為[單 tone GE guide](../../zcu_lab/v2/singleshot/ge/guide.md#how-to-read-the-results)與 [mux GE guide](../../zcu_lab/v2/mux/singleshot_ge/guide.md#read-the-plots-and-use-the-result)。舊圖與分類計算見上述基準 commit 的兩個 GE core 與 [singleshot 數值工具](../../lib/zcu_tools/analysis/singleshot.py)。
+2026-11-22 的裁定與原始討論未入庫。操作者的讀圖入口為[單 tone GE guide](../../zcu_lab/v2/singleshot/ge/guide.md#how-to-read-the-results)與 [mux GE guide](../../zcu_lab/v2/mux/singleshot_ge/guide.md#read-the-figures)。舊圖與分類計算見上述基準 commit 的兩個 GE core 與 [singleshot 數值工具](../../lib/zcu_tools/analysis/singleshot.py)。
 
 ## 後記（2026-11-23）
 

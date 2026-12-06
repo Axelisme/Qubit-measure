@@ -492,7 +492,7 @@ requires a fringe fit, finite source carrier, finite actual detune and finite
 fitted fringe rate. Its value is source carrier + actual detune - fitted fringe
 rate. Unavailable actual detune omits that correction but can leave a usable T2*
 result. Check the phase-wrap convention in the
-[Ramsey guide](../v2/mux/t2ramsey/guide.md#measurement-and-analysis) before
+[Ramsey guide](../v2/mux/t2ramsey/guide.md#next-step) before
 accepting a correction. Follow the [review procedure](#save-review-and-apply).
 
 ## mux_t2echo
@@ -539,9 +539,8 @@ replacement; Primary after Post removes radius and matrix. Both proposals
 replace the readout module's `metadata.fidelity` list. The fitted width `ge_s`
 stays in the analysis result. This is not a four-state joint assignment
 calibration.
-Review the available diagnostics before each [Apply](#save-review-and-apply).
-[The GE guide](../v2/mux/singleshot_ge/guide.md#read-the-plots-and-use-the-result)
-explains the diagnostics and how writeback orders the fidelity list.
+Before each [Apply](#save-review-and-apply), review the [GE diagnostics](../v2/mux/singleshot_ge/guide.md#read-the-figures)
+and check [how writeback orders the fidelity list](../v2/mux/singleshot_ge/guide.md#next-step).
 
 ## Save, review and Apply
 
