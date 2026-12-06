@@ -34,7 +34,7 @@ basis:
 - A：改用純量 PSD。I/Q 方差固定相同，沒有可重新開啟的相關係數。
 - B：把非對角值改成 0，但保留 2×2 矩陣。樣板可得到相同的等向雜訊，schema 仍接受各向異性和 I/Q 相關。
 
-GE 的單一 σ 及 [chain 的等向假設](../../zcu_lab/v2/chain/amp_rabi/guide.md)是既有分析前提。本次遵循這項前提，不改分析端。
+GE 的單一 σ 及 chain 的等向假設（`zcu_lab/v2/chain/amp_rabi/guide.md`，basis commit 當時的檔案，現已刪除）是既有分析前提。本次遵循這項前提，不改分析端。
 
 ## 被否決的選項與理由
 

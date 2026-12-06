@@ -124,7 +124,9 @@ ADR 與 README 的每個決策條目依序寫五段：
 - 快照必須 self-contained：只連結 tracked 檔案或外部公開來源，不引用 `.agent_state/` 或其他 gitignored、本機路徑。當時依據未入庫的工作檔時，把結論與必要事實寫進正文，並註明原始工作檔未入庫。
 - Frontmatter 記 `date`、`status`（`active`／`superseded`）、`superseded_by`、`related`，以及 `basis`：當時依據的本 repo commit 與外部來源版本。
 - 寫完後不改寫成現在式。發現錯誤時在文末加「後記」；被新討論或 ADR 取代時改 `status` 並填 `superseded_by`。移除本機路徑、補成 self-contained 不算改寫。
-- 修正快照的連結目標也不算改寫。只改連結與必要的段落標示，保留原文的結論與裁決。
+- 修正快照的連結目標也不算改寫。這條規則也適用退休 ADR。只改連結與必要的標示，保留原文的結論與裁決。
   - 內容仍在現行文件中時，改連到新位置的錨點。例如，「使用者決策的引用」搬家後，改連到[本頁的對應段落](#使用者決策的引用)。
   - 內容已不在現行文件中時，移除 `#錨點`，保留檔案連結。把段落名稱寫成純文字，註明是 basis commit 當時的段落。例如，僅連到檔案，在連結旁寫「〈舊設定〉（basis commit 當時的段落）」。
+  - 目標檔案已刪除且沒有後繼檔案時，移除連結，保留連結文字。在旁邊用行內程式碼寫出 basis commit 當時的 repo 路徑，並註明「basis commit 當時的檔案，現已刪除」。例如，實驗行為見 chain_length guide（`zcu_lab/v2/twotone/ro_optimize/chain_length/guide.md`，basis commit 當時的檔案，現已刪除）。
   - 使用者 2026-12-06 裁定。原始討論未入庫。
+    使用者 2026-12-07 裁定。原始討論未入庫。

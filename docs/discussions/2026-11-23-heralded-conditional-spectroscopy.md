@@ -12,7 +12,7 @@ basis: 8cd18afcda65bba24a81f0b7e6c03b8e7f56e613
 
 ## 結論
 
-新增獨立的 [heralded conditional spectroscopy](../../zcu_lab/v2/two_qubit/conditional_spectroscopy/guide_heralded.md)。先做四種名目 I／Xπ 準備，再用 mux herald 分類。按實測 gg、ge、eg、ee 畫終端 P(e)，不聯合擬合。一般入口的行為與存檔格式不變。
+新增獨立的 [heralded conditional spectroscopy](../../zcu_lab/v2/heralded/conditional_spectroscopy/guide.md)。先做四種名目 I／Xπ 準備，再用 mux herald 分類。按實測 gg、ge、eg、ee 畫終端 P(e)，不聯合擬合。一般入口的行為與存檔格式不變。
 
 ## 問題
 
