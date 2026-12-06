@@ -64,22 +64,22 @@ Q2 熱翻轉時，浴若無法分辨 Q1 在 g 或 e，翻轉應把相干從一�
 | 比較，[測]，每次 evolve | 前側 | 新側 | 新／前 |
 | --- | ---: | ---: | ---: |
 | 初測 wall-clock | 4.792 ms | 10.609 ms | 2.214× |
+| 初測 preparation CPU | 0.294677 ms | 5.725204 ms | 19.429× |
+| 初測 apply CPU | 0.022363 ms | 0.074550 ms | 3.334× |
 | 複測 wall-clock | 4.797 ms | 10.525 ms | 2.194× |
-| 複測 preparation CPU | 0.290 ms | 5.750 ms | 19.812× |
-| 複測 apply CPU | 0.0222 ms | 0.0735 ms | 3.313× |
+| 複測 preparation CPU | 0.290254 ms | 5.750375 ms | 19.812× |
+| 複測 apply CPU | 0.022190 ms | 0.073522 ms | 3.313× |
 
-複測仍超過 +10%。差異主要出現在 preparation。不能用這段時間推估完整實驗的速度。端到端另以 [實驗 wall-time 工具](../../tools/README.md#實驗-run-牆鐘)跑同一份 102 列清單、同 VM 前後交錯。當時首列 `chain/amp_rabi` 的單 Run wall-clock [測] 為 489.868 s／530.487 s（1.083×，`5d54864c8` → `49a5666bd`）。完整表尚未出齊，不據此判定端到端通過。
+複測仍超過 +10%。不能用這段時間推估完整實驗的速度。端到端另以 [實驗 wall-time 工具](../../tools/README.md#實驗-run-牆鐘)跑同一份 102 列清單、同 VM 前後交錯。當時首列 `chain/amp_rabi` 的單 Run wall-clock [測] 為 489.868 s／530.487 s（1.083×，`5d54864c8` → `49a5666bd`）。完整表尚未出齊，不據此判定端到端通過。
 
 ## 凍結場景與留下的問題
 
 Physical v3 保存非空的有序共同浴躍遷線，v3 reader 不讀舊容器。未變的數值輸入保留物理 pin 與參考解 key。FTF 分組參數也進入 model identity，數值物理變動時，不沿用修正前的參考解。重建採用[凍結場景 producer](../../tools/README.md#freeze-numeric-scenes)，原始分析及遠端工作檔未入庫。
 
-正式共用快取重建與 grouped FTF 獨立參考還在量測，並非這篇快照已驗收的成果。
-
-ADR-0078 的共同浴規則另待核准。這個快照不承諾其他 family 已支援群組，也不改寫門檻。
-
-## 後記：v3 場景重建
-
 用 `5d54864c8` 與 `944a67ce2` 在同一 Colab VM，各以單 native thread 和 `OPENBLAS_CORETYPE=Haswell` 重建並讀回 64 筆。17 筆 FTF 場景的物理與 oracle hash 改變，換成新 pin。另有 18 筆符合原 pin，共發布 35 筆 v3 場景。
 
 另外 29 筆非 FTF 場景的三個 hash 在前後兩側一樣，卻和原 pin 不符。這是基準已存在的冷快取缺口。保留原 pin，也不把不相符的重建檔發布到共用快取。
+
+用 `944a67ce2` 的凍結 `multitone_gate_gaussian_n1` 在 Colab 求獨立交互作用繪景參考解。這個場景有 32 態、595 個共同跳躍群，量一個 100 ns 的完整 Gaussian gate 點。兩組容差 `rtol/atol = 2e−10/2e−12` 與 `2e−12/2e−14` 得到的完整 density 逐元素最大絕對差是 `1.66767e−10` [測]，低於 `2e−6` 的收斂門檻。同一解已按新場景的 reference key `91a04bbd8879baad07ff157b89b488aebfc8120b1d5edb0728452db9a1fb334c` 寫入共用快取。這是單一場景的 oracle 收斂檢查，不是其他 secular kernel 的正確性結果。
+
+ADR-0078 的共同浴規則另待核准。這個快照不承諾其他 family 已支援群組，也不改寫門檻。
