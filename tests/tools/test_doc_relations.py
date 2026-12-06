@@ -204,6 +204,22 @@ def test_check_references_uses_rendered_heading_text_for_the_slug() -> None:
     )
 
 
+def test_check_references_keeps_literal_code_in_heading_slugs() -> None:
+    documents = {
+        "guide.md": (
+            "## _Use_ **[`__init_subclass__`](api.py)** with ``<a> `X` _Y_``\n"
+            "[valid](#use-__init_subclass__-with-a-x-_y_)\n"
+            "[stripped](#use-init_subclass-with--x-y)\n"
+        ),
+    }
+
+    assert check_references(documents, frozenset({*documents, "api.py"})) == (
+        Violation(
+            "guide.md", 3, "link anchor does not exist: #use-init_subclass-with--x-y"
+        ),
+    )
+
+
 def test_check_references_assigns_distinct_anchors_to_repeated_headings() -> None:
     documents = {
         "guide.md": (
@@ -237,6 +253,29 @@ def test_check_references_accepts_explicit_anchor_ids_and_names() -> None:
         Violation("guide.md", 7, "link anchor does not exist: #stable-id"),
         Violation("guide.md", 8, "link anchor does not exist: #not-an-anchor"),
         Violation("guide.md", 8, "link anchor does not exist: #only-an-example"),
+    )
+
+
+def test_check_references_ignores_links_and_explicit_anchors_in_code_spans() -> None:
+    documents = {
+        "guide.md": (
+            "Example: `[sample](missing.md)` and ``<a id='example-id'></a>``.\n"
+            "Another example: ``<a name='example-name'></a>\n"
+            "[sample](also-missing.md) with a literal `backtick` inside``.\n"
+            "[`live`](#real) [`broken`](missing-live.md)\n"
+            "<a id='real'></a>\n"
+            "[id](#example-id) [name](#example-name)\n"
+            "An unmatched `` opener leaves [this](unmatched.md) as a link.\n"
+            "\n"
+            "This `` pair does not cross a paragraph boundary.\n"
+        ),
+    }
+
+    assert check_references(documents, frozenset(documents)) == (
+        Violation("guide.md", 4, "link target is not tracked: missing-live.md"),
+        Violation("guide.md", 6, "link anchor does not exist: #example-id"),
+        Violation("guide.md", 6, "link anchor does not exist: #example-name"),
+        Violation("guide.md", 7, "link target is not tracked: unmatched.md"),
     )
 
 

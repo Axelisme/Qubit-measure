@@ -38,4 +38,4 @@ If a CMA candidate wins, the proposal contains one shared arb asset and two cali
 
 Run both arms of [heralded RB](../rb/guide.md) at multiple depths with seeds that were not in the search. Check the decay shared by all four classes, the CZ gate error and its confidence interval. The highest search score is not independent evidence of improvement.
 
-For common GUI actions, see the [operator workflow](../../operator-workflow.md).
+See [`zcu_lab/v2/operator-workflow.md`](../../operator-workflow.md) for the shared GUI steps.

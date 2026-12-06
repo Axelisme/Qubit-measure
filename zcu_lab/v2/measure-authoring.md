@@ -483,7 +483,8 @@ Dotted 的 device value／period NaN cell 視為缺席，inf／bool 仍拒絕。
 ## Operator guide 格式
 
 Adapter guide 是 prose，不是 machine contract。內容放在實驗同目錄的 UTF-8 Markdown 檔。
-依[文件語言](../../docs/documentation.md#文件語言)用英文撰寫。每份以 `Guide(markdown=...)` 宣告的 adapter guide 都先在開頭段落寫量測目的，再依序放這三個 H2：
+依[文件語言](../../docs/documentation.md#文件語言)用英文撰寫。每份以 `Guide(markdown=...)` 宣告的 adapter guide 都先在開頭段落寫量測目的。[讀者宣告](../../docs/documentation.md#讀者宣告)的用途句可以兼作這段量測目的。
+接著依序放這三個 H2：
 
 1. `## Sequence and key settings`
 2. `## Read the figures`
@@ -491,7 +492,7 @@ Adapter guide 是 prose，不是 machine contract。內容放在實驗同目錄�
 
 家族 guide、recipe guide 和 field guide 不套用這個骨架。其他 H2 可以放在三者之間或之後，H3 自由安排。
 
-使用者 2026-12-06 裁定：每份 adapter guide 依序有 `Sequence and key settings`、`Read the figures`、`Next step` 三個 H2，其餘章節自由。
+使用者 2026-12-06 裁定：每份 adapter guide 依序有 `Sequence and key settings`、`Read the figures`、`Next step` 三個 H2，其餘章節自由。原始討論未入庫。
 
 內容依 [Gd1–Gd3](figure-style.md#operator-guide) 的六項、保留條件與必留項撰寫。表單只有初值而沒有等價來源說明時，只為操作員必須自行設定的關鍵參數補最短的來源公式。
 通用 GUI 操作連到 [操作員共用流程](operator-workflow.md)。Recipe 留空語意與確切失敗階段若已由已發布的 `Field.description` 或 schema 完整說明，guide 不重述；兩者不等價時保留必要說明。

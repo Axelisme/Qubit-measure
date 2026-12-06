@@ -30,4 +30,4 @@ The cross marks the lowest measured target return. The duration plots show the t
 
 ## Next step
 
-Use the target valley and duration traces to choose a frequency and length window for a follow-up CZ measurement. This experiment does not write back. See the [common operator workflow](../../operator-workflow.md) for saving and loading runs.
+Use the target valley and duration traces to choose a frequency and length window for a follow-up CZ measurement. This experiment does not write back. See [`zcu_lab/v2/operator-workflow.md`](../../operator-workflow.md) for saving and loading runs.

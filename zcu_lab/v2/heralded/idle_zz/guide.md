@@ -27,4 +27,4 @@ Measured points show bars for shot SEM. The ± next to a frequency is the fit SE
 
 Remeasure low-|ζ| points first when their uncertainties allow you to distinguish them. This estimate does not imply equal preparation contamination across the herald classes and does not write back settings.
 
-For common GUI actions, see the [operator workflow](../../operator-workflow.md).
+See [`zcu_lab/v2/operator-workflow.md`](../../operator-workflow.md) for the shared GUI steps.

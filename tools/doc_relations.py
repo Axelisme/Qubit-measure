@@ -9,7 +9,6 @@ import re
 import subprocess
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
-from html import unescape
 from html.parser import HTMLParser
 from pathlib import Path, PurePosixPath
 from typing import Final
@@ -17,15 +16,17 @@ from unicodedata import category
 from urllib.parse import unquote
 
 import _support
+from markdown_it import MarkdownIt
+from markdown_it.token import Token
 
 _RECORD: Final = re.compile(r"ADR-(\d{4})|adr/(?:retired/)?(\d{4})-")
 _RECORD_PATH: Final = re.compile(r"^docs/adr/(?:retired/)?(\d{4})-[^/]+\.md$")
 _LINK: Final = re.compile(r"\]\(([^)\s]+)\)")
 _FENCE: Final = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
+# Match an escape, a pair of equal backtick runs, or an unmatched run.
+_CODE_SPAN: Final = re.compile(r"\\[\\`]|(`+)(?!`).+?(?<!`)\1(?!`)|`+", re.DOTALL)
 _HEADING: Final = re.compile(r"^ {0,3}#{1,6}[ \t]+(.+)$")
-_HEADING_LINK: Final = re.compile(r"\[([^\[\]]*)\]\([^)]*\)")
-_HTML_TAG: Final = re.compile(r"</?[a-zA-Z][^>]*>")
-_UNDERSCORE_EMPHASIS: Final = re.compile(r"(?<!\w)(_{1,3})(?=\S)(.+?)(?<=\S)\1(?!\w)")
+_HEADING_MARKDOWN: Final = MarkdownIt("commonmark")
 _LINE_ANCHOR: Final = re.compile(r"\.py#L\d+")
 _DEFAULT_MAX_HITS: Final = 40
 # A record cited by more documents than this governs the whole repository; its citers are
@@ -249,13 +250,47 @@ def _unfenced_lines(text: str) -> Iterator[tuple[int, str]]:
         yield number, line
 
 
+def _mask_code_spans(text: str) -> str:
+    def mask(match: re.Match[str]) -> str:
+        if match[1] is None:
+            return match[0]
+        return re.sub(r"[^\n]", " ", match[0])
+
+    return _CODE_SPAN.sub(mask, text)
+
+
+def _reference_lines(text: str) -> Iterator[tuple[int, str]]:
+    """Yield unfenced lines with code spans masked, preserving line numbers."""
+    start = 0
+    prose: list[str] = []
+    for number, line in _unfenced_lines(text):
+        standalone = not line.strip() or _HEADING.match(line) is not None
+        if prose and (standalone or number != start + len(prose)):
+            yield from enumerate(_mask_code_spans("\n".join(prose)).split("\n"), start)
+            prose.clear()
+        if standalone:
+            yield number, _mask_code_spans(line)
+        else:
+            if not prose:
+                start = number
+            prose.append(line)
+    if prose:
+        yield from enumerate(_mask_code_spans("\n".join(prose)).split("\n"), start)
+
+
+def _visible_text(tokens: Sequence[Token]) -> Iterator[str]:
+    for token in tokens:
+        if token.type in {"text", "code_inline"}:
+            yield token.content
+        elif token.type == "image":
+            yield from _visible_text(token.children or ())
+
+
 def _heading_slug(heading: str) -> str:
     """Build a GitHub-style slug from the visible text of an ATX heading."""
-    text = re.sub(r"[ \t]+#+[ \t]*$", "", heading).strip()
-    text = _HEADING_LINK.sub(r"\1", text)
-    text = _HTML_TAG.sub("", text)
-    text = _UNDERSCORE_EMPHASIS.sub(r"\2", text)
-    text = unescape(text.replace("`", "").replace("*", ""))
+    source = re.sub(r"[ \t]+#+[ \t]*$", "", heading).strip()
+    [inline] = _HEADING_MARKDOWN.parseInline(source)
+    text = "".join(_visible_text(inline.children or ()))
     return "".join(
         "-" if char.isspace() else char
         for char in text.lower()
@@ -282,8 +317,9 @@ def _anchors(text: str) -> set[str]:
     explicit = _ExplicitAnchors()
     anchors: set[str] = set()
     suffixes: dict[str, int] = {}
-    for _, line in _unfenced_lines(text):
+    for _, line in _reference_lines(text):
         explicit.feed(line + "\n")
+    for _, line in _unfenced_lines(text):
         heading = _HEADING.match(line)
         if not heading:
             continue
@@ -332,8 +368,9 @@ def check_references(
     holds every tracked repo-relative POSIX path. A relative link must resolve
     to a tracked file or a directory containing one, and must not pin a line
     with a .py#L<n> anchor. Nonempty fragments of Markdown links, including
-    same-page links, must resolve to anchors. External links and links in fenced
-    code are skipped. Every ADR-NNNN, including in fenced code, must match a
+    same-page links, must resolve to anchors. External links are skipped. Code
+    spans and fenced code do not contain links or explicit anchors. Every
+    ADR-NNNN, including in fenced code, must match a
     tracked docs/adr/NNNN-*.md, retired or not. In discussion snapshots and
     retired ADRs only Markdown links with fragments are checked. Violations
     are ordered by path, then line.
@@ -345,7 +382,7 @@ def check_references(
     anchors = {path: _anchors(text) for path, text in documents.items()}
     found: list[Violation] = []
     for path, text in sorted(documents.items()):
-        links = {number: _LINK.findall(line) for number, line in _unfenced_lines(text)}
+        links = {number: _LINK.findall(line) for number, line in _reference_lines(text)}
         for number, line in enumerate(text.splitlines(), 1):
             for target in links.get(number, ()):
                 reason = _link_problem(path, target, targets, anchors)

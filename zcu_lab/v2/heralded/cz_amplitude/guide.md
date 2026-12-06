@@ -32,4 +32,4 @@ Use the fitted gg first return to choose the common gain multiplier before measu
 
 Save retains the four nominal preparations, gain scale and both measured classes as joint counts, not raw IQ. Load restores the typed scan and counts so Analyze can repeat the same calculation. The nominal preparation totals let you check the attempted allocation separately from the measured herald populations.
 
-For common GUI actions, see the [operator workflow](../../operator-workflow.md).
+See [`zcu_lab/v2/operator-workflow.md`](../../operator-workflow.md) for the shared GUI steps.
