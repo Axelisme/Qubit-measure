@@ -60,7 +60,6 @@ _REGISTRY_KEY_PATHS: Final = Check(
     "violation_count",
 )
 
-
 _DOCUMENT_CHECKS: Final = (
     Check(
         "doc readers",
@@ -70,6 +69,11 @@ _DOCUMENT_CHECKS: Final = (
     Check(
         "markdown links",
         (sys.executable, str(_TOOLS_DIR / "doc_relations.py"), "--check"),
+    ),
+    Check(
+        "doc examples",
+        (sys.executable, str(_TOOLS_DIR / "check_doc_examples.py")),
+        "violation_count",
     ),
 )
 

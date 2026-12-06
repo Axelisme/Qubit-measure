@@ -184,6 +184,35 @@ def test_main_reports_registry_key_paths_without_hiding_gate_failures(
         assert "not a verdict" in output
 
 
+@pytest.mark.parametrize(("argv", "expected"), [([], 0), (_COMPARE, 1)])
+def test_main_reports_example_violations_and_rejects_them_in_compare_mode(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    argv: list[str],
+    expected: int,
+) -> None:
+    def external_tool(
+        command: tuple[str, ...], **_kwargs: object
+    ) -> subprocess.CompletedProcess[str]:
+        if any(Path(part).name == "check_doc_examples.py" for part in command):
+            return subprocess.CompletedProcess(
+                command, 1, '{"violation_count": 1}', "docs/guide.md:2: Python syntax"
+            )
+        stdout = ""
+        if command[:2] == ("git", "rev-parse"):
+            stdout = "abcdef1234\n"
+        elif command[0] != "git":
+            stdout = "{}"
+        return subprocess.CompletedProcess(command, 0, stdout, "")
+
+    # main does not inject subprocess results; substitute only the external boundary.
+    monkeypatch.setattr(subprocess, "run", external_tool)
+
+    assert gate.main(argv) == expected
+    rows = [" ".join(row.split()) for row in capsys.readouterr().out.splitlines()]
+    assert ("FAIL doc examples" if argv else "doc examples 1") in rows
+
+
 def test_status_runs_a_shared_command_once_and_reads_each_count(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -261,6 +290,7 @@ def test_formatting_runs_before_anything_measures_the_code() -> None:
         "registry key paths",
         "doc readers",
         "markdown links",
+        "doc examples",
         "ratchet",
     ]
 
@@ -276,6 +306,7 @@ def test_the_ratchet_runs_even_when_no_python_file_changed() -> None:
         "registry key paths",
         "doc readers",
         "markdown links",
+        "doc examples",
         "ratchet",
     ]
 

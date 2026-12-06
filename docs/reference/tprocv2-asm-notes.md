@@ -465,7 +465,7 @@ LOOP:
 
 Python 框架（`open_loop` / `close_loop`）就是這樣展開的，`CloseLoop` 展開結果：
 
-```python
+```asm
 TEST   reg - #(n-1)         # 設定 flag
 JUMP   label -if(NZ) -wr(reg op) -op(reg + #1)  # 跳回並遞增
 ```
