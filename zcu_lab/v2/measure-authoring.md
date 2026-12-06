@@ -483,7 +483,15 @@ Dotted 的 device value／period NaN cell 視為缺席，inf／bool 仍拒絕。
 ## Operator guide 格式
 
 Adapter guide 是 prose，不是 machine contract。內容放在實驗同目錄的 UTF-8 Markdown 檔。
-Markdown 章節可自由安排。內容依 [Gd1–Gd3](figure-style.md#operator-guide) 的六項、保留條件與必留項撰寫。表單只有初值而沒有等價來源說明時，只為操作員必須自行設定的關鍵參數補最短的來源公式。
+依[文件語言](../../docs/documentation.md#文件語言)用英文撰寫。每份以 `Guide(markdown=...)` 宣告的 adapter guide 都先在開頭段落寫量測目的，再依序放這三個 H2：
+
+1. `## Sequence and key settings`
+2. `## Read the figures`
+3. `## Next step`
+
+家族 guide、recipe guide 和 field guide 不套用這個骨架。其他 H2 可以放在三者之間或之後，H3 自由安排。2026-12-06，使用者選擇固定這三個 H2：「b1」。
+
+內容依 [Gd1–Gd3](figure-style.md#operator-guide) 的六項、保留條件與必留項撰寫。表單只有初值而沒有等價來源說明時，只為操作員必須自行設定的關鍵參數補最短的來源公式。
 通用 GUI 操作連到 [操作員共用流程](operator-workflow.md)。Recipe 留空語意與確切失敗階段若已由已發布的 `Field.description` 或 schema 完整說明，guide 不重述；兩者不等價時保留必要說明。
 
 撰寫 inline pulse 的時序說明時，從 [Program modules 的原生寫法](../../lib/zcu_tools/program/v2/modules/README.md#原生寫法) 查播放結尾，再到 [`Pulse`](../../lib/zcu_tools/program/v2/modules/pulse.py) 查 `pre_delay` 與 `post_delay`。要區分 Readout 的播放結尾與 ADC window，查 [Readout configuration](../../lib/zcu_tools/program/v2/modules/README.md#readout-configuration) 的 `PulseReadout` 段，搜尋 `pre_delay`、`post_delay` 與 `trig_offset`。

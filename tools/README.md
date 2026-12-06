@@ -1351,7 +1351,7 @@ uv run --directory <worktree> --no-sync -- python tools/check_doc_readers.py
 ```
 
 `check_doc_readers.py` 以 `git ls-files` 選取 tracked `*.md`，不檢查 untracked 文件。
-它依 [讀者宣告規範](../CLAUDE.md#讀者宣告)，略過 YAML front matter 後檢查前 8 行。
+它依 [讀者宣告規範](../docs/documentation.md#讀者宣告)，略過 YAML front matter 後檢查前 8 行。
 這是固定行數窗口，不解析 Markdown 段落。
 ADR 與討論快照豁免，但 `docs/adr/README.md` 與 `docs/discussions/INDEX.md` 仍受檢查。
 `lib/` 與 `tests/` 下的 `README.md` 另檢查 `**Last updated:** YYYY-MM-DD`。
