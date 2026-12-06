@@ -39,4 +39,4 @@ CZ amplitude 的舊 guide 明寫 Open 會給可編輯的 inline pulse。Construc
 
 2026-11-23，使用者說：「CZ drive 必須複製，因為表單要把 freq 蓋成隱藏的 0，再由 Run 掃頻這是沒什麼意義的流程，因為不管頻率填什麼都會被覆寫，這是在這個實驗語義下非常合理的行為，類似的問題都要修正。」並要求「連無理由的複製一起查」。2026-11-24 對兩個校準入口答：「form-ref-not-copy 票 02選全部ref」。
 
-沿用 [ADR-0073](../adr/0073-measure-form-derivation.md#form-的形狀與初值) 的作者宣告與固定 capture。以前用副本加隱藏初值，現在保留 ref，inline 選項仍隱藏會被覆寫的欄位。掃頻／固定頻率的不同驗證由 two-qubit drive cfg（`zcu_lab/v2/two_qubit/_drive.py`，basis commit 當時的檔案，現已刪除） 持有。原始討論未入庫。
+沿用 [ADR-0073](../adr/0073-measure-form-derivation.md#form-的形狀與初值) 的作者宣告與固定 capture。以前用副本加隱藏初值，現在保留 ref，inline 選項仍隱藏會被覆寫的欄位。掃頻／固定頻率的不同驗證由 two-qubit drive cfg（`zcu_lab/v2/two_qubit/_drive.py`，basis commit 當時的檔案，現已刪除）持有。原始討論未入庫。

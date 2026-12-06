@@ -29,7 +29,7 @@ basis:
 
 改存較長的時間可延長掃描，但不一定有可見的慢尾。調查時的單輪離線 Analyze 用 21 個 0–100 µs 的 delay、每個 delay 和準備 1,000 個合成 counts，得到 11.16261 和 23.16890 µs。當時的 HEAD 是 `c15a15706`，執行 tree 是 `b15f6735`。用該例推算，五倍初值會從 55.81 µs 變成 115.84 µs；不是 Run 結果。在較短的 Stop，慢模包絡還剩起始振幅約 9%。這不表示總布居還差 9%，因為該次 probe 沒有量慢模的絕對振幅。若慢模在所看的曲線上很弱，直接改用較長時間會多掃一段，也會讓同一 key 的新舊值出自不同規則。
 
-若要用振幅選主模，先指定準備態和可觀察量。例如可比較有無 π pulse 的 `P(e)` 差值，但在這個差值上振幅較大的模不一定決定曲線尾端。[ADR-0071](../adr/0071-coherence-units.md#pair-lifetime-與-manifold-model-t1) 的 notebook manifold 使用 Gibbs 布居交換 g/e 的準備和 `1−p₀(t)`；`chain/t1`（`zcu_lab/v2/chain/t1/guide.md`，basis commit 當時的檔案，現已刪除） 用 K-cycle 資料、detailed balance 模型和熱布居加權的 population-change amplitude。兩個先例都先定義要看的量，沒有提供本實驗可直接沿用的振幅判準。
+若要用振幅選主模，先指定準備態和可觀察量。例如可比較有無 π pulse 的 `P(e)` 差值，但在這個差值上振幅較大的模不一定決定曲線尾端。[ADR-0071](../adr/0071-coherence-units.md#pair-lifetime-與-manifold-model-t1) 的 notebook manifold 使用 Gibbs 布居交換 g/e 的準備和 `1−p₀(t)`；`chain/t1`（`zcu_lab/v2/chain/t1/guide.md`，basis commit 當時的檔案，現已刪除）用 K-cycle 資料、detailed balance 模型和熱布居加權的 population-change amplitude。兩個先例都先定義要看的量，沒有提供本實驗可直接沿用的振幅判準。
 
 另報 g/e pair equilibration time `1/(ge + eg)` 有明確定義，但排除了經 Other 的路徑。例如 g↔e 雙向率各 0.05 µs⁻¹、g/e→Other 各 0.01 µs⁻¹、Other→g/e 各 0.03 µs⁻¹，pair time 是 10 µs，三類模型的兩個衰減時間約為 9.09、14.29 µs。這是手算例。Tone 條件下的 pair 值也不能當成無 tone 時的 qubit T₁。
 
