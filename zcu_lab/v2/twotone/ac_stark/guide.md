@@ -1,19 +1,23 @@
-**讀者：** operator、agent。量測 resonator tone 造成的 qubit 頻移，估計 tone gain 與平均光子數的關係。
+**Readers:** operator, agent. Measure the qubit frequency shift caused by a resonator tone and estimate how the mean photon number depends on tone gain.
 
-## 量測與設定
+## Sequence and key settings
 
-選用的 Reset → 同時開始 **Stark resonator tone** 與 **Qubit spectroscopy probe** → probe 結束後讀出，不等 Stark tone。先校準 readout 與 qubit 頻譜。核對兩個 aliases 與脈衝時序，讓 probe 取到 Stark tone 下的頻率，而不是光子散去後的頻率。
+Optional **Reset** → start **Stark resonator tone** and **Qubit spectroscopy probe** together → read out after the probe ends, without waiting for the Stark tone to end. Calibrate readout and the qubit spectrum first. Check both aliases and the pulse timing so the probe measures the frequency under the Stark tone, before the photons decay.
 
-- **Probe RF frequency** 以 `$qubit.freq` 為中心，半寬 `1.5 × $qubit.kappa`。缺校準時手動填入端點。預期頻移較大時移動或擴大掃描範圍。
-- **Stark tone gain** 在 gain² 上等距取點，再量化；不要把相鄰 gain 差當成常數。
-- **Polynomial degree** 取 1 或 2，對 gain² 擬合。**Gain cutoff (a.u.)** 留空使用全部 gain；有填時排除大於等於 cutoff 的資料。Analyze 需要該次 Run／Load 來源中的 `$qubit.ext.chi` 與 `$resonator.kappa`（MHz），缺任一值會失敗。
+- **Probe RF frequency** is centered at `$qubit.freq` with a half-width of `1.5 × $qubit.kappa`. Enter the endpoints manually if calibration is absent. Shift or widen the scan for larger expected shifts.
+- **Stark tone gain** is sampled uniformly in gain² and then quantized. Do not treat the spacing between adjacent gain values as constant.
+- **Polynomial degree** takes 1 or 2 for the fit against gain². Leave **Gain cutoff (a.u.)** blank to use all gains. If set, it excludes gains at or above the cutoff. Analyze needs `$qubit.ext.chi` and `$resonator.kappa` (MHz) from the current Run or Load source and fails if either is missing.
 
-共用操作見 [`zcu_lab/v2/operator-workflow.md`](../../operator-workflow.md)。
+See [`zcu_lab/v2/operator-workflow.md`](../../operator-workflow.md) for the shared GUI steps.
 
-## 讀圖與下一步
+## Read the figures
 
-Run 熱圖顯示 Stark gain 對 probe RF 頻率，切線比較最近兩個 gain 的頻譜。平均 IQ 投影至主要變化方向後，每列各自縮至 0–1；色階不是布居或光子概率。空白表示尚未取數。二維定位圖不畫逐點 shot SEM。
+The Run heatmap shows Stark gain versus probe RF frequency. The line traces compare the spectra at the two most recent gains. After projecting mean IQ along its principal direction of variation, Run scales each row separately to 0–1. The color scale does not represent population or photon probability. Blank cells lack data. The 2D map has no pointwise shot SEM.
 
-Analyze 疊加每列頻譜中心與 gain² 擬合曲線。**Centers used** 比較納入數與 cutoff 後總列數，不是擬合優度。中心追蹤略過不完整列，並排除與前一個接受中心相差超過 RF 掃描全寬 10% 的列。中心若換線或撞邊，降低最高 gain 或移動／加寬 RF 窗口再量。
+Analyze overlays the center of each spectrum and the fit in gain². **Centers used** compares the number of accepted centers with the total number of rows after cutoff. It is not a measure of fit quality. Tracking skips incomplete rows and rejects a row if its center differs from the previous accepted center by more than 10% of the full RF scan width.
 
-`ac_coeff` 是每單位 gain² 的平均光子數，例如 1000 a.u.⁻² × (0.03 a.u.)² = 0.9。只有擬合跟隨同一條 ridge 才採用寫回；它更新 `$qubit.ext.ac_stark_coeff`。
+`ac_coeff` is the mean photon number per unit gain². For example, 1000 a.u.⁻² × (0.03 a.u.)² = 0.9.
+
+## Next step
+
+If the tracked center jumps to another ridge or reaches the edge, lower the maximum gain or shift or widen the RF window and repeat. Apply writeback only if the fit follows the same ridge. It updates `$qubit.ext.ac_stark_coeff`.

@@ -11,7 +11,7 @@ For each seed and depth: optional **Reset** → random Cliffords → inverse of 
 
 See [`zcu_lab/v2/operator-workflow.md`](../../operator-workflow.md) for the shared GUI steps.
 
-## Read the results
+## Read the figures
 
 Live shows mean projected IQ (a.u.) per depth for each arm. Stop keeps completed rounds; empty cells stay blank. Run uses finite seeds per depth and arm; Analyze needs at least two seeds finite at every depth in all arms. Each bar is one sample SD across contributing seeds in the same projection, not shot SEM, fit error or round spread. There is no bar with fewer than two seeds. Increasing spread alone does not identify coherent error.
 
