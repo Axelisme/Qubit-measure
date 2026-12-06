@@ -11,7 +11,7 @@ Optional **Reset** → π/2 → half delay → refocusing π → half delay → 
 
 See [`zcu_lab/v2/operator-workflow.md`](../../../operator-workflow.md) for the shared GUI steps.
 
-## Read the plots
+## Read the figures
 
 Check Live for a visible decay or fringe as the shots per point accumulate. The horizontal axis is total echo delay (µs). The vertical axis, **IQ projection (a.u.)**, shows the signed projection of mean IQ, not a state population.
 
