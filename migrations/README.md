@@ -10,6 +10,7 @@
 | Native 舊文件檔名 | 原長期 CLI 的 [`--scope filenames`](../docs/parameter-upgrades.md#先改檔名再升級內容)，先改名再跑 components | 備份後只改名，bytes 不變，新舊並存拒絕 |
 | Native 舊 component YAML 或未標版文件 | 長期 [`upgrade_parameters.py`](../docs/flux-migration.md)，預設 dry-run | 完整分類後 v1→v2→v3，不補 records；先在副本核對 |
 | Library 2.0／2.1 module 的頂層 `desc` | [`migrate_module_desc`](#module-描述--metadata) | 逐檔預覽。套用時先備份原檔，再搬到 `metadata.desc`。已有該 key 的條目不改。 |
+| 舊 Fluxdep spectrum collection HDF5 | [`python -m migrations.upgrade_spectrums`](../docs/storage-format-history/fluxdep-spectrums-v2.md#明確升級) | 預設只預覽；`--apply` 備份原檔，再替換成已驗證的 v2 |
 | 舊樣本 CSV | [`sample_csv`](#sample-csv--jsonl) | JSONL 樣本歷史，保留來源 CSV |
 | Container 3.x 舊 Zigzag gain | [Zigzag gain 另存指南](zigzag-gain.md) | 現行 Load 可讀的 Native 結果；原始 cfg 保留但不能重跑 |
 | Record 舊 `dev_value/dev_unit` | 同一長期 CLI 的 [`--scope records --device-name`](../docs/record-device-upgrades.md) | Operator 宣告的 `devices.<name>` 值，不合成 frame/component |

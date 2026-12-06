@@ -37,8 +37,8 @@ Reader 只接受 v2。舊檔會報錯並列出升級命令。
 在 checkout 中先預覽，再套用。
 
 ```bash
-uv run --directory . --no-sync -- python scripts/upgrade_spectrums.py /path/spectrums.hdf5
-uv run --directory . --no-sync -- python scripts/upgrade_spectrums.py /path/spectrums.hdf5 --apply --backup-root /archive
+uv run --directory . --no-sync -- python -m migrations.upgrade_spectrums /path/spectrums.hdf5
+uv run --directory . --no-sync -- python -m migrations.upgrade_spectrums /path/spectrums.hdf5 --apply --backup-root /archive
 ```
 
 CLI 逐位置列出變更。預設不寫檔。

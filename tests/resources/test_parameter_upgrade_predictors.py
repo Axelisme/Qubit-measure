@@ -5,10 +5,12 @@ from pathlib import Path
 
 import pytest
 from zcu_tools.resources.parameter_schema import ParameterSchemaPolicy
-from zcu_tools.resources.parameter_upgrade import ParameterUpgradeDocument, UpgradePlan
+from zcu_tools.resources.parameter_upgrade import (
+    ParameterUpgradeDocument,
+    UpgradePlan,
+    main,
+)
 from zcu_tools.resources.predictor_file import load_predictor_file
-
-from scripts.upgrade_parameters import main
 
 
 @pytest.fixture

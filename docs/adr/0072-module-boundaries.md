@@ -169,7 +169,9 @@ GUI 為 writeback 檢查有限值或整理摘要不算分析。發布前 `summar
 
 **例子。** `scripts/sync_data.py` 是獨立使用者入口，只把 checkout 交給 `utils.data_sync`。Rclone 傳輸不解讀量測資料格式或實驗容器，依[模組定位](#模組定位)由 lib 實作。C21 禁止 lib 反向依賴 scripts。
 
-**邊界。** `zcu_tools` 不 import `zcu_lab`；框架也不 import `simulators`，由 `framework-no-simulators` 檢查。`tools/` 對 lab 也只直接 import assembly，固定 Pareto 場景不 import lab。`migrations/` 可直接 import 舊資料所屬的實驗與元件。Tests 不依賴 `zcu_lab`、`scripts`、實驗流程或預設值；`tests/scripts/` 既有的 `main` import 是債務。框架測試用最小合成 workflow／adapter，框架 UI 用 ComponentDriver。Review 檢查 import，必要時 grep，不暫移 lab 跑 pytest、不加 `ZCU_LAB` 環境變數或 import hook。
+Fluxdep spectrum collection 的 v1→v2 轉換是一次性離線遷移。操作員明確執行 `python -m migrations.upgrade_spectrums`。轉換和入口都在 `migrations/`，`scripts/` 不保留舊入口的 shim。Runtime reader 只讀目前版本（v2），不 import 遷移模組。
+
+**邊界。** `zcu_tools` 不 import `zcu_lab`；框架也不 import `simulators`，由 `framework-no-simulators` 檢查。`tools/` 對 lab 也只直接 import assembly，固定 Pareto 場景不 import lab。`migrations/` 可直接 import 舊資料所屬的實驗與元件。Tests 不依賴 `zcu_lab`、`scripts`、實驗流程或預設值。框架測試用最小合成 workflow／adapter，框架 UI 用 ComponentDriver。Review 檢查 import，必要時 grep，不暫移 lab 跑 pytest、不加 `ZCU_LAB` 環境變數或 import hook。
 
 Lab 定義改動（含畫面）以 `experiment.probe` 分別驗 `run_stage`、`save_stage`、`analysis_stage`，各回具名結果。Run 和 analysis 回 PNG bytes，不寫磁碟、不串 e2e；save 寫 native `data.h5` 並 restore。三階段無 CLI。Agent 用 `synthesize` 與回傳 ArrayLike 的模型合成輸入，或用 `sample_iq_shots` 合成 raw IQ。Agent 看圖並記下判讀。Probe 與結果留 task scratch，不入庫為 durable 測試。API 與完成條件見 [offline experiment probe](../../lib/zcu_tools/experiment/README.md#offline-experiment-probe)及[測試文件](../../tests/README.md#ui-驗證)。
 
@@ -177,6 +179,7 @@ Lab 定義改動（含畫面）以 `experiment.probe` 分別驗 `run_stage`、`s
 - 2026-10-12，使用者：「我給你一個判斷方法，如果我刪除zcu_lab測試會報錯，那測試就是寫錯了。」2026-10-16，改定查核方式：「算了，我認為不用真的測試ZCU_LAB移開後會不會出現錯誤。這中東西直接看有沒有import就好，偷偷做的在review也會被抓到，感覺是浪費時間測試」。Tests 不依賴 lab 的原則不變。原裁決未附入庫討論，見 Git `f63e7b3b4`、`1db0dd51f`。
 - 2026-10-19，使用者：「不要把依賴放在scripts, 後者的每個檔案都該被理解為獨立腳本入口，需要用到的內容可以放lib裡」。原裁決未附入庫討論，見 Git `87b098d34`。2026-10-25，兩組合根的分層與注入裁決答「乙」，見 [[0068]]。
 - 2026-10-30，使用者：「關於測試實驗定義的方式，用ui跑e2e有點太重量級了，我認為可以修改規則，透過建立context的方式測試run與analysis」，選「B」，即改驗收規則並提供共用 probe，各實驗只需提供實驗與 cfg。Durable lab 測試不在裁決範圍。2026-11-01，使用者：「run跟analysis本來就該分開測試，不要有e2e的測試」，stage-tests 見 Git `2f5e933c3`。原裁決未附入庫討論；[probe snapshots 討論](../discussions/2026-11-16-probe-snapshots.md)記錄了後續工具使用的邊界。
+- 2026-12-06，使用者同意把 Fluxdep spectrum 的轉換與入口一起移入 `migrations/`：「那就移過去囉」。原始討論未入庫，見 [Fluxdep spectrum 升級歸屬討論快照](../discussions/2026-12-06-fluxdep-spectrum-upgrade-owner.md)。
 
 ### 使用者空間的依賴原則
 
