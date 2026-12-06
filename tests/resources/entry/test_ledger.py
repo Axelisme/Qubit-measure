@@ -139,8 +139,11 @@ def test_large_ledger_parses_only_new_tail_after_append(
     path.write_text(
         "".join(event.model_dump_json() + "\n" for event in history), encoding="utf-8"
     )
-    ledger = RecordsLedger(records)
+    writer = RecordsLedger(records)
+    reader = RecordsLedger(records)
     added = _accepted()
+    # Warm the writer separately so its append does not parse all of history again.
+    writer.contents()
 
     # Public results cannot distinguish a full reparse from an incremental read.
     # Wrap the real JSON decoder to observe which lines it validates.
@@ -150,19 +153,20 @@ def test_large_ledger_parses_only_new_tail_after_append(
         autospec=True,
         side_effect=TypeAdapter.validate_json,
     ) as parsed:
-        assert ledger.events() == history
+        assert reader.events() == history
         assert parsed.call_count == 1000
         parsed.reset_mock()
-        ledger.append(added)
-        assert ledger.get(added.id).event == added
+        writer.append(added)
         assert tuple(
-            item.event for item in ledger.get_many((added.id, history[0].id, added.id))
+            item.event for item in reader.get_many((added.id, history[0].id, added.id))
         ) == (added, history[0], added)
-        assert ledger.events() == (*history, added)
+        assert reader.events() == (*history, added)
 
         decoded_lines = [call.args[1] for call in parsed.call_args_list]
         assert len(decoded_lines) <= 1, "historical events must not be parsed again"
         assert all(line == added.model_dump_json() for line in decoded_lines)
+
+    assert writer.get(added.id).event == added
 
 
 def test_accepted_complex_uses_tag_in_payload_and_persisted_ledger(
@@ -530,6 +534,22 @@ def test_lock_timeout_keeps_native_type_and_diagnostic_notes(
     assert str(records / "ledger.jsonl") in notes
     assert "0.0" in notes
     assert ledger.events() == ()
+
+
+def test_get_many_times_out_while_ledger_lock_is_held(
+    entry_records: tuple[ResultEntry, Path],
+) -> None:
+    entry, records = entry_records
+    event = _accepted()
+    entry.ledger.append(event)
+    reader = RecordsLedger(records, lock_timeout=0.0)
+    lock_path = lock_path_for(reader.source_path)
+
+    with FileLock(str(lock_path)), pytest.raises(Timeout):
+        reader.get_many((event.id,))
+
+    (found,) = reader.get_many((event.id,))
+    assert found.event == event
 
 
 @pytest.mark.parametrize("timeout", [-1.0, float("nan"), float("inf")])

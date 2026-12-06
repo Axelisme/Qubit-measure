@@ -99,11 +99,22 @@ def test_non_git_install_captures_versions_without_starting_git(
     git.assert_not_called()
 
 
+def _run_checkout_git(checkout: Path, *args: str) -> str:
+    return subprocess.run(
+        ["git", *args],
+        cwd=checkout,
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=10,
+    ).stdout.strip()
+
+
 @pytest.fixture(params=["directory", "file"])
 def git_checkout(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
 ) -> tuple[Path, str]:
-    """Let Git resolve commit and status from its actual process location."""
+    """Create an isolated Git checkout and move the caller cwd outside it."""
     # Do not inherit repository routing, hooks, or user/system configuration.
     for name in os.environ.copy():
         if name.startswith("GIT_"):
@@ -118,25 +129,16 @@ def git_checkout(
     checkout = tmp_path / "checkout"
     checkout.mkdir()
 
-    def setup_git(*args: str) -> str:
-        return subprocess.run(
-            ["git", *args],
-            cwd=checkout,
-            check=True,
-            capture_output=True,
-            text=True,
-            timeout=10,
-        ).stdout.strip()
-
     separate_dir = (
         ["--separate-git-dir", str(tmp_path / "git-dir")]
         if request.param == "file"
         else []
     )
-    setup_git("init", "-q", "--template=", *separate_dir)
+    _run_checkout_git(checkout, "init", "-q", "--template=", *separate_dir)
     (checkout / "VERSION").write_text("original\n", encoding="utf-8")
-    setup_git("add", "VERSION")
-    setup_git(
+    _run_checkout_git(checkout, "add", "VERSION")
+    _run_checkout_git(
+        checkout,
         "-c",
         "user.name=Test",
         "-c",
@@ -145,7 +147,7 @@ def git_checkout(
         "-qm",
         "Initial commit",
     )
-    commit = setup_git("rev-parse", "--verify", "HEAD")
+    commit = _run_checkout_git(checkout, "rev-parse", "--verify", "HEAD")
 
     caller = tmp_path / "caller"
     caller.mkdir()
@@ -273,14 +275,35 @@ def test_host_capture_failures_propagate(
         capture_software_provenance(source_directory=tmp_path)
 
 
+@pytest.mark.requires_subprocess
+def test_capture_propagates_git_failure_when_head_is_unborn(
+    git_checkout: tuple[Path, str],
+) -> None:
+    checkout, _commit = git_checkout
+    _run_checkout_git(checkout, "update-ref", "-d", "HEAD")
+
+    with pytest.raises(subprocess.CalledProcessError) as caught:
+        capture_software_provenance(source_directory=checkout)
+    assert caught.value.returncode != 0
+
+
+@pytest.mark.requires_subprocess
+def test_capture_propagates_git_failure_when_index_is_corrupt(
+    git_checkout: tuple[Path, str],
+) -> None:
+    checkout, _commit = git_checkout
+    index = checkout / _run_checkout_git(checkout, "rev-parse", "--git-path", "index")
+    index.write_bytes(b"invalid Git index\n")
+
+    with pytest.raises(subprocess.CalledProcessError) as caught:
+        capture_software_provenance(source_directory=checkout)
+    assert caught.value.returncode != 0
+
+
 @pytest.mark.parametrize(
     "failure",
-    [
-        FileNotFoundError("Git unavailable"),
-        subprocess.CalledProcessError(128, ["git"]),
-        subprocess.TimeoutExpired(["git"], 10),
-    ],
-    ids=["missing-git", "nonzero-exit", "timeout"],
+    [FileNotFoundError("Git unavailable"), subprocess.TimeoutExpired(["git"], 10)],
+    ids=["missing-git", "timeout"],
 )
 def test_git_capture_failures_propagate(
     tmp_path: Path,

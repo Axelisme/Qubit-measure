@@ -175,6 +175,9 @@ def test_waveform_to_wav_kwargs_and_create_methods(mock_prog) -> None:
     assert len(declarations) == len(expected_declarations)
     for declaration, expected in zip(declarations, expected_declarations, strict=True):
         assert expected.items() <= declaration.items()
+        if expected["op"] == "add_DRAG":
+            # QICK add_DRAG uses zero detuning when det is omitted.
+            assert declaration.get("det", 0) == 0
 
 
 def test_arb_waveform_make_iqdata_and_create(tmp_path: Path):
