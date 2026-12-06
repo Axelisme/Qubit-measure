@@ -1,0 +1,93 @@
+"""Shared acquisition sums and summaries for the readout tuning axes."""
+
+from dataclasses import dataclass
+from typing import Literal, NamedTuple
+
+import numpy as np
+from numpy.typing import NDArray
+from zcu_tools.analysis.readout_tuning import (
+    ReadoutTuningAnalysis,
+    readout_tuning_sums,
+)
+from zcu_tools.program.shot_processing import AdditiveShotReducer, ShotIQ
+from zcu_tools.program.v2 import PulseReadout
+
+SUM_COUNT = 56
+
+
+@dataclass(frozen=True)
+class TuningSelection:
+    """Describe a tuning sweep without returning the per-cell curve.
+
+    index is the zero-based cell in scan order, or None if no cell is usable.
+    valid_cells counts scores eligible for selection; total_cells counts
+    all grid cells, including unmeasured cells.
+    position is first, last, or interior in scan order, or None without a pick.
+    """
+
+    index: int | None
+    valid_cells: int
+    total_cells: int
+    position: Literal["first", "last", "interior"] | None
+
+
+class TuningPick(NamedTuple):
+    """Return the selected value, unsmoothed r², and sweep coverage.
+
+    value uses the displayed axis unit. value and r2 are None without a pick.
+    """
+
+    value: float | None
+    r2: float | None
+    selection: TuningSelection
+
+
+def resized_pulse_length(readout: PulseReadout.Cfg, window: float) -> float:
+    """Return the pulse length in µs for window, keeping the cfg's length margin.
+
+    The caller supplies the new ADC window in µs. Cfg timing must be scalar;
+    float conversion or an unavailable asset duration raises.
+    """
+    return float(readout.waveform.length) + (window - float(readout.ro_length))
+
+
+def tuning_reducer(adc: int) -> AdditiveShotReducer:
+    """Pool the 56 IQ sums from completed blocks on ADC adc.
+
+    Each round must contain all five reads per block with no masked shots.
+    A missing ADC or masked shots raises rather than silently reducing the data.
+    """
+
+    def round_sums(shots: ShotIQ, mask: NDArray[np.bool_]) -> NDArray[np.float64]:
+        if not mask.all():
+            raise ValueError("Readout tuning requires unmasked five-read blocks")
+        return readout_tuning_sums(shots[adc])
+
+    return AdditiveShotReducer(round_sums, (SUM_COUNT,))
+
+
+def tuning_pick(
+    analysis: ReadoutTuningAnalysis, values: NDArray[np.float64]
+) -> TuningPick:
+    """Summarize a scored sweep without retaining curves.
+
+    Pass one coordinate per cell in analysis, in the displayed axis unit.
+    If no cell was selected, the picked value and score are both None.
+    """
+    index = analysis.selected_index
+    position: Literal["first", "last", "interior"] | None = None
+    if index == 0:
+        position = "first"
+    elif index == len(values) - 1:
+        position = "last"
+    elif index is not None:
+        position = "interior"
+    selection = TuningSelection(
+        index=index,
+        valid_cells=int(np.count_nonzero(analysis.scores.valid)),
+        total_cells=len(values),
+        position=position,
+    )
+    if index is None:
+        return TuningPick(None, None, selection)
+    return TuningPick(float(values[index]), float(analysis.scores.r2[index]), selection)

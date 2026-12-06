@@ -1,6 +1,6 @@
 # `zcu_tools.program` — QICK integration
 
-**Last updated:** 2026-12-04，從 YAML 載入板子 profile
+**Last updated:** 2026-12-06，從 YAML 載入板子 profile；移除舊讀出鏈
 
 **讀者：** framework-dev。QICK 整合、程式建構與 acquisition 依賴速查。
 
@@ -215,37 +215,6 @@ raise ValueError. Zero counts stay zero, and unmeasured NaN counts stay NaN.
 Both give NaN means without divide warnings.
 `v2.split_cubic_sums(sums)` requires a ten-component IQ axis and returns the
 counts and uncentered per-shot moment arrays used by SNR analysis.
-
-`v2.chain_sweep_sums(prog, read)` selects a tagged or untagged `PulseReadout`
-inside one fixed body `repeat` of at least 16 reads. The selected ADC must
-have no other triggers. The reducer sums moments from kept dwells across
-rounds. Feature definitions, array layout and validation are in the
-[`chain_sweep_sums` docstring](v2/chain_sweep.py).
-
-`v2.thermal_chain_sums(prog, read)` selects exactly 16 consecutive reads of
-one PulseReadout, unrolled or in one fixed Repeat. Its 108 columns
-contain shot count and 107 sums: all 16 I/Q read means, R1 self moments,
-all 15 adjacent pairs and the three early long-lag pairs (R1,R3..R5).
-Each pair retains all four cross components. The reducer sums kept reps across
-completed rounds without averaging or applying analysis weights. The caller owns thermal
-relaxation and the absence of drives or extra waits within the shot. The three
-thermal-chain ro_optimize experiments set K through relax_delay and retain every
-adjacent pair for offline scoring; the reducer does not choose the best setting.
-
-`v2.chain_cycle_sums(prog, read)` selects one `PulseReadout` owner whose 16 reads
-per shot form one thermalised `(D R R)^8` cycle per rep, either unrolled or as two
-reads in a fixed Repeat of eight. The selected ADC must have no other triggers.
-The reducer maps each kept cycle to 65 numbers and accumulates their per-point
-augmented sums across rounds. Slot layout and validation are in
-the [`chain_cycle_sums` docstring](v2/chain_cycle.py).
-
-`v2.rpi_sums(prog, read)` 將每個 rep 當作一個獨立 Rπ cycle，
-只加總保留的 cycle，回傳 35 欄摘要。Lag 1..15 只在 cycle 內配對，
-統計量跨 reps 與 rounds 累加。多 setting 必須使用 `reps_innermost=True`。
-Caller 排程 Rπ、設定 `relax_delay=0` 並校準 π。Rep 之間的斷流不影響 lag，
-reducer 無法偵測 cycle 內未出現在輸入的物理斷流。
-固定 H=1 的 metadata 由總 reads／segment 次數恢復單段長度，不能合併不同長度。
-欄位與建構限制見 [`rpi_sums` docstring](v2/rpi.py)。
 
 Build first, then resolve labels and call
 `sched.run_acquire_summed(program, soc, reducer=..., rounds=...,

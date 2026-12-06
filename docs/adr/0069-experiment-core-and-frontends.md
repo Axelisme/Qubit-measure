@@ -313,7 +313,7 @@ Notebook save 吸收 unique path 的便利層並回傳實際 path，再呼叫 ex
 
 **規則。** Lab 實驗 cfg 不宣告 `initial_delay`，Form 與其他呼叫端不代傳。首發等待不從 `relax_delay` 或其他 cfg 欄位推導。省略 `initial_delay` 時，builder 使用 1.0 µs；實驗確定不需要首發等待時，在取數程式內明填 `initial_delay=0.0`。
 
-**例子。** K-cycle 讀出鏈的 `relax_delay` 仍是每個 cycle 後的熱化等待。第一個 cycle 前等 1.0 µs，不隨 K 改變。這些 core 只解除時序連動，沒有移除持久欄位，所以不升 cfg 版本。
+**例子。** [Readout-chain T1](../../zcu_lab/v2/readout_chain_t1/core.py) 不傳 `initial_delay`，所以第一發前等 1.0 µs。各段的掃描等待由 timeline 自己發射，不改首發等待。
 
 **邊界。** Program／QICK 保留底層參數；外部儀器的 settle 與序列內的等待不受這條規則影響。實際移除持久欄位的入口各升一次 cfg major，包含繼承該欄位的入口。相容結果的舊檔依[上方版本規則](#cfg-欄位改名與-schema-版本)讀取，不丟掉舊 key 後重驗。
 

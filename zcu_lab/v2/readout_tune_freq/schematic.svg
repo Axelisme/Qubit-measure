@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540" viewBox="0 0 960 540">
+  <title>Readout frequency tuning</title>
+  <desc>Play X, then read five times; sweep the readout frequency of all five reads.</desc>
+  <rect width="960" height="540" fill="#ffffff"/>
+  <g font-family="DejaVu Sans, sans-serif" fill="#172033">
+    <text x="48" y="66" font-size="44" font-weight="700">Readout frequency tuning</text>
+    <text x="48" y="224" font-size="28">Qubit drive</text>
+    <text x="48" y="358" font-size="28">Readout</text>
+    <path d="M236 216H901M236 350H901" fill="none" stroke="#8a98ac" stroke-width="3"/>
+    <text x="316" y="163" font-size="28" text-anchor="middle">X pulse</text>
+    <rect x="256" y="184" width="120" height="64" rx="8" fill="#1e40af"/>
+    <text x="316" y="229" font-size="36" font-weight="700" text-anchor="middle" fill="#ffffff">X</text>
+    <rect x="386" y="318" width="93" height="64" rx="8" fill="#115e59"/>
+    <text x="432.5" y="361" font-size="32" font-weight="700" text-anchor="middle" fill="#ffffff">IQ</text>
+    <rect x="489" y="318" width="93" height="64" rx="8" fill="#115e59"/>
+    <text x="535.5" y="361" font-size="32" font-weight="700" text-anchor="middle" fill="#ffffff">IQ</text>
+    <rect x="592" y="318" width="93" height="64" rx="8" fill="#115e59"/>
+    <text x="638.5" y="361" font-size="32" font-weight="700" text-anchor="middle" fill="#ffffff">IQ</text>
+    <rect x="695" y="318" width="93" height="64" rx="8" fill="#115e59"/>
+    <text x="741.5" y="361" font-size="32" font-weight="700" text-anchor="middle" fill="#ffffff">IQ</text>
+    <rect x="798" y="318" width="93" height="64" rx="8" fill="#115e59"/>
+    <text x="844.5" y="361" font-size="32" font-weight="700" text-anchor="middle" fill="#ffffff">IQ</text>
+    <path d="M386 398v23m0-6h505m0-17v23" fill="none" stroke="#9a3412" stroke-width="3"/>
+    <text x="638" y="452" font-size="28" text-anchor="middle" fill="#7c2d12">Sweep: Frequency (same for all five reads)</text>
+    <path d="M236 490H901m-14-8 14 8-14 8" fill="none" stroke="#58677e" stroke-width="2.5"/>
+    <text x="902" y="525" text-anchor="end" font-size="24" fill="#45546a">Time</text>
+  </g>
+</svg>

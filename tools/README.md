@@ -194,7 +194,7 @@ Compare 無差異時回傳 0，有差異時回傳 1，用法、讀取或格式�
 
 ## 實驗 Run 牆鐘
 
-[`case-inputs.json`](data/experiment_wall_time/case-inputs.json) 決定全表。首版 62 列包含先前手選的 52 個工作量（選集 commit `4a2dea87690bfcb2764886b2e5feb0b2113510c9`），另有 10 個快磁通或共用 coil 的派送驗收場景。速度普查再補入 40 個場景，並縮減既有部分場景的工作量。每個場景填唯一 `scene_id`、精確 adapter key、速度 `metric`，以及有界 Form 覆寫的 path 和值。同一 adapter 可對應不同場景。Lab 新增 adapter 不會自動增加列。
+[`case-inputs.json`](data/experiment_wall_time/case-inputs.json) 決定全表，目前有 90 個場景。首版 62 列包含先前手選的 52 個工作量（選集 commit `4a2dea87690bfcb2764886b2e5feb0b2113510c9`），另有 10 個快磁通或共用 coil 的派送驗收場景。速度普查再補入 40 個場景，並縮減既有部分場景的工作量。每個場景填唯一 `scene_id`、精確 adapter key、速度 `metric`，以及有界 Form 覆寫的 path 和值。同一 adapter 可對應不同場景。Lab 新增 adapter 不會自動增加列。
 
 入庫審閱時，維護者核對場景與覆寫的 `basis` 理由及 `unpinned.form`／`point` 的來源說明。CLI 不檢查這些註記的有無或內容。查核原則見[程式碼品質〈依判定用途決定查核與記錄〉](../docs/code-quality.md#依判定用途決定查核與記錄)。`ftf_exclusion` 會影響派送。對仍有註冊 adapter 的場景填非空理由時，工具不開表也不派送 Run。報表以該理由將該列標為 `not_runnable`。回查 manifest 解析與派送分支時，搜尋 `read_manifest` 與 `_run_batch`。
 

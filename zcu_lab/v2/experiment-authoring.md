@@ -143,10 +143,7 @@ Run 時才定出的固定值，例如實際 detune 或起點時長，用 [`run_v
 
 Native HDF5 的變數名（`VariableSpec.variable` 或 `AxesSpec.data_variable`）與存檔軸的 `label` 都是結果格式的一部分，不是圖上的標籤。Cfg 改名與舊檔相容性見 [ADR-0069〈Cfg 欄位改名與 schema 版本〉](../../docs/adr/0069-experiment-core-and-frontends.md#cfg-欄位改名與-schema-版本)。現行例子見 [Two-qubit 持久名稱](README.md#two-qubit-持久名稱)。
 
-各 K-cycle core 宣告 sweep 軸，用 [chain/\_cycle.py](chain/_cycle.py) 的 `cycle_sums_variables` 與 `restore_cycle_sums` 保存與還原 `CycleSums.axis`。
-[round_zcu.py](../../lib/zcu_tools/experiment/v2/utils/round_zcu.py) 的 `sweep2array` 展開量化座標。軸量化或存檔成功，不保證 first-read 的 `fit_rabi` 或 `fit_decay_fringe` 能取得 FFT 初猜。
-對 joint 擬合而言，first-read 估計只提供起點；無估計時由 caller 用保存軸另取起點。
-能否畫出 live 方向的投影，見 [analysis〈Readout chain K-cycle〉](../../lib/zcu_tools/analysis/README.md#readout-chain-k-cycle) 的 `cycle_residual_projection`。這個投影不是 joint 估計的前提。
+[round_zcu.py](../../lib/zcu_tools/experiment/v2/utils/round_zcu.py) 的 `sweep2array` 展開量化座標。
 
 ### 分析選項自行驗證，fit 結果用屬性讀取
 
@@ -482,3 +479,4 @@ Reference 回報 error per Clifford=(1-p_reference)/2；有 interleaved arm 時�
 9. 基底只宣告 run／analyze 簽名，保存與讀取用上述函式。GUI tag、restore、保存 hooks 預設沿用同 spec，見 [GUI contracts](gui-contracts.md#共用-lifecycle-hooks)。
 10. Run／analyze 接本次 context／Plots，host／program loops 與取數取消責任符合 [Timeline 與 Schedule](#timeline-program-與-schedule-取數)。
 11. 實驗定義改動依 [離線驗收](../README.md#實驗定義的離線驗收) 做 probe，測試邊界依 [程式碼品質](../../docs/code-quality.md#測試驗證可觀察契約) 與 [tests 驗收](../../tests/README.md#實驗定義)。
+12. 新增實驗時，交付前用[離線 FTF 環境](../simulation_envs/FTF/README.md#建立-entry-與啟動)啟動 GUI，為每個新實驗開好 tab，跑一次 Run 與 Analyze，讓提出需求的人在 GUI 看過表單、量測中的圖與分析圖，才交付。

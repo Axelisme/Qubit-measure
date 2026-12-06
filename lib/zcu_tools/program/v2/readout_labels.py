@@ -1,11 +1,10 @@
-"""Shared label ownership and reducer count contracts for compiled readouts."""
+"""Shared label ownership for compiled readouts."""
 
 from collections.abc import Sequence
 
 from .macro.readout import ReadoutEmission
 from .modules.readout import MuxReadout, PulseReadout
 from .readout_observation import ReadoutObservation
-from .timeline import TimelineProgramV2
 
 
 def emission_label(emission: ReadoutEmission) -> str:
@@ -44,16 +43,3 @@ def resolve_readout_label(
             f"available labels: {list(owners)}"
         )
     return next(iter(matches.values()))
-
-
-def validate_declared_reads(prog: TimelineProgramV2, ch: int, expected: int) -> None:
-    """Require the reducer's expected logical reads on ADC ch of compiled prog.
-
-    Exclude reads consumed by shot mask sources. Raise ValueError with the
-    expected and actual logical counts if they differ, without changing prog.
-    """
-    actual = prog.logical_read_count(ch, prog.ro_chs[ch]["trigs"])
-    if actual != expected:
-        raise ValueError(
-            f"ADC {ch}: expected {expected} reads per shot; actual {actual}"
-        )

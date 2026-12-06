@@ -95,7 +95,7 @@ Open／Reset 呼叫 `make_form(ctx)`，依固定來源建立 fresh input。Run �
 Form lowering 將表單結果轉成 adapter 的具名輸入，失敗時回報欄位或模型錯誤。
 Qt 呈現框架的 [Tab admission 決定](../../lib/zcu_tools/gui/app/measure/README.md#tab-admission)，另處理編輯器中尚未提交的解析錯誤。
 
-組合根以 `Registry(templates=TEMPLATES)` 注入預設持久範本，Library 新建選單也讀這份 catalog。chain_length 與 rpi_length 的 Form factory 由 `register_all` 綁定 `registry.templates`，讓長度差初值與 Form 展開使用同一份範本。
+組合根以 `Registry(templates=TEMPLATES)` 注入預設持久範本，Library 新建選單與 Form 範本展開都讀 `registry.templates`。
 範本儲存 Spec defaults 與 seeds，不維護另一份角色 shape／blank／ref 表。
 Library、writeback 與 Inspect 也使用 gui.form／FormEditor，透過 gui.form_adapter
 投影持久 Spec。Adapter 的 ModuleWriteback 直接提供 ModuleSpec proposal，不組編輯樹。
@@ -417,7 +417,7 @@ Live 投影與 Analyze 擬合都用狀態改變機率，只有 Analyze 提出 `$
 
 ## Record policy
 
-T1、T2Echo、T2Ramsey、TwoTone frequency 與對應的四個 mux adapter 共用下列記錄格式。
+T1、[Readout-chain T1](readout_chain_t1/guide.md)、T2Echo、T2Ramsey、TwoTone frequency 與對應的四個 mux adapter 共用下列記錄格式。
 每筆 `record` 包含：
 
 - `devices` 是 Run 開始前的完整 `RunMetadataContent(record.metadata).device_snapshot` 深拷貝，必須為 dict。

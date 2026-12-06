@@ -2,7 +2,7 @@
 
 **讀者：** lab-author。查閱多個量測 adapter 共用的表單初值、分析載體與 writeback 工具。
 
-**Last updated:** 2026-11-22，Run 頁 Defaults 與 mux 初值
+**Last updated:** 2026-12-06，讀出調參寫回
 
 這個公開支援 package 擁有至少兩個 measure experiment adapters 共用的 implementation
 mechanics：analysis carriers、writeback helpers 與跨實驗的 context utilities。
@@ -62,7 +62,7 @@ helper 留在群組內 `_shared.py`。
 
 表單形狀與初值由各實驗的 `form.py` 定義，共用生成器位於 `zcu_tools.gui.form_adapter`。
 組合根將預設的 `zcu_lab.templates.TEMPLATES` 注入 Registry，Library 新建選單與 Form 展開都讀 `registry.templates`。
-`register_all` 將這份 catalog 綁給 chain_length 與 rpi_length 的 factory。框架仍呼叫 `make_form(ctx)`。
+框架呼叫 `make_form(ctx)` 建立表單。
 
 `record_frame.captured_qubit_flux` 從固定 Run／Start parameter capture 複製具名 qubit 的 flux 區塊。
 GUI record writers 與 workflow Plan 接線共用這個查詢。缺 capture 或非 qubit 會報錯，不以未校準形狀代替。尚未校準的 qubit 回傳 `{offset: null, period: {}}`。
@@ -80,11 +80,6 @@ Group model 仍擁有長度與重複 qubit 的結構規則。
 `ctx_helpers.source(ctx, path, template)` 依固定 capture 的 `ctx.has(path)` 回傳 ref-only `Slot(path)` 或原樣的 Template。
 Template 持有自己的 set 與 seed metadata。
 路徑語法與來源故障由 `ctx.has` 傳出，family 不相容由 Form 報錯。
-
-`readout_initial_values.pulse_readout_length_margin(ctx, readout, templates=...)` 從選定的 readout 取 `waveform.length − ro_length`，單位為 µs。
-Slot 讀固定 capture。Template 從傳入的 catalog 讀取初值，優先使用 `Template.set` 的覆寫，不另讀預設 catalog。未知的範本 ID 報錯。任一長度無法解析時，必填欄位留空。
-Form 在覆寫模組內的掃描欄位前取得差值及診斷 metadata，不寫回模組。
-只有實際填入的固定範本差值標為 uncalibrated；捕捉的差值與空白欄位不標記校準狀態。
 
 `rabi_initial_values.len_rabi_length_stop` 只推導四個 Length Rabi Forms 的掃描上限。
 無 capture、缺失或 null x180、arb waveform 時上限為 1 µs。
@@ -212,6 +207,8 @@ Picker done 保留原始 tone／Q 身分並產生該 Q 的 writeback proposal，
 package facade 只 re-export concrete adapters 實際共用的 authoring vocabulary。單一 adapter 的
 range recipe 與 writeback policy 不經 facade 轉送。共用 readout writeback helper 依 caller 傳入的
 target、description、field updates 與 role 建立 proposal，保留既有 DPM 校準政策。
+讀出調參以 Run 的讀出模組和選中格的三軸設定建立候選。
+Run capture 只用於解析 `$resonator.module.readout` 的目標 key。槽位缺失或目標不是 pulse readout 時不提候選。
 
 Reset Form 從 Open／Defaults 的固定 capture 讀 qubit ext 初值。Expr 與 Range 的求值及驗證由 Form owner 處理。
 SingleToneFreq、DualTonePower 與 BathPhase 各自擁有 finisher。它們直接 materialize 該 Run

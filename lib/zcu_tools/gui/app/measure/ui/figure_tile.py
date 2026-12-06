@@ -1,5 +1,7 @@
 """Canonical Measure figure rendering and viewport fitting (ADR-0069)."""
 
+from copy import copy
+
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
 from qtpy.QtCore import QRectF, QSizeF, Qt
@@ -103,7 +105,8 @@ class FigureTileCanvas(FigureCanvasQTAgg):
         self.update()
 
     def print_figure(self, *args, **kwargs) -> None:
-        """Export at Matplotlib's requested geometry without moving on-screen axes."""
+        """Export at Matplotlib's requested geometry and restore the pane layout even on failure."""
+        subplots = copy(self.figure.subplotpars)
         positions = [
             (
                 axes,
@@ -116,8 +119,16 @@ class FigureTileCanvas(FigureCanvasQTAgg):
         try:
             super().print_figure(*args, **kwargs)
         finally:
-            # savefig lays out the same Figure at its output size. Input can
-            # arrive before Qt paints again, so keep the prior layout in place.
+            # Tight layout reads GridSpec positions from subplotpars on the next
+            # draw. Restore those margins to match the on-screen axes positions.
+            self.figure.subplotpars.update(
+                left=subplots.left,
+                right=subplots.right,
+                bottom=subplots.bottom,
+                top=subplots.top,
+                wspace=subplots.wspace,
+                hspace=subplots.hspace,
+            )
             for axes, original, active, in_layout in positions:
                 axes.set_position(original, which="original")
                 axes.set_position(active, which="active")
