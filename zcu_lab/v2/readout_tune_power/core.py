@@ -24,12 +24,10 @@ from zcu_tools.program.v2 import Pulse, PulseReadout, SweepCfg, TimelineBuilder
 
 from zcu_lab.v2.support.readout_tuning import (
     SUM_COUNT,
-    TUNING_BUFFER_COLUMNS,
     TuningSelection,
     resized_pulse_length,
     tuning_pick,
     tuning_reducer,
-    tuning_round_sem,
 )
 
 
@@ -149,7 +147,7 @@ class ReadoutTunePowerExp(Experiment[ReadoutTunePowerResult, ReadoutTunePowerCfg
         """Play X, then five reads with the module's timing and no block recovery wait.
 
         Sweep the configured gains and hold frequency and ADC length fixed. Pool
-        completed rounds only and use round variation for the live errors.
+        completed rounds only and plot the pooled scores as points.
         Compile and acquisition errors propagate; cancellation keeps completed sums.
         """
         # 1. Compile the logarithmic sweep with the configured readout window.
@@ -185,7 +183,7 @@ class ReadoutTunePowerExp(Experiment[ReadoutTunePowerResult, ReadoutTunePowerCfg
             dtype=np.float64,
         )
 
-        # 3. Accumulate pooled IQ sums and round errors; only the sums leave Run.
+        # 3. Pool the completed blocks and plot their scores.
         fig, _ = context.plots.subplots(
             2, 1, num="measurement", sharex=True, figsize=(12, 9)
         )
@@ -193,17 +191,11 @@ class ReadoutTunePowerExp(Experiment[ReadoutTunePowerResult, ReadoutTunePowerCfg
 
         @context.plots.on_plot_thread
         def update(data: NDArray[np.float64]) -> tuple[Artist, ...]:
-            _draw_power(
-                top,
-                bottom,
-                gains,
-                data[:, :SUM_COUNT],
-                sem=tuning_round_sem(data),
-            )
+            _draw_power(top, bottom, gains, data, live=True)
             return (fig,)
 
         buffer = SignalBuffer(
-            (len(gains), TUNING_BUFFER_COLUMNS), dtype=np.float64, on_update=update
+            (len(gains), SUM_COUNT), dtype=np.float64, on_update=update
         )
         update(buffer.array)
         fig.show()
@@ -214,7 +206,7 @@ class ReadoutTunePowerExp(Experiment[ReadoutTunePowerResult, ReadoutTunePowerCfg
                 rounds=cfg.rounds,
                 reducer=tuning_reducer(cfg.readout.ro_ch),
             )
-        return ReadoutTunePowerResult(gains, buffer.array[:, :SUM_COUNT].copy())
+        return ReadoutTunePowerResult(gains, buffer.array.copy())
 
     def analyze(
         self,
@@ -231,7 +223,7 @@ class ReadoutTunePowerExp(Experiment[ReadoutTunePowerResult, ReadoutTunePowerCfg
         result = source.result
         fig, _ = plots.subplots(2, 1, num="fit", sharex=True, figsize=(12, 9))
         top, bottom = fig.axes
-        analysis = _draw_power(top, bottom, result.gains, result.sums)
+        analysis = _draw_power(top, bottom, result.gains, result.sums, live=False)
         fig.show()
         pick = tuning_pick(analysis, result.gains)
         return ReadoutTunePowerAnalysis(pick.value, pick.r2, pick.selection)
@@ -243,8 +235,9 @@ def _draw_power(
     gains: NDArray[np.float64],
     sums: NDArray[np.float64],
     *,
-    sem: NDArray[np.float64] | None = None,
+    live: bool,
 ) -> ReadoutTuningAnalysis:
+    """Draw the pooled scores, marking the selected cell only after Run."""
     # Clear both shared axes before setting the scale and redrawing this round.
     bottom.set_xscale("linear")
     for ax in (top, bottom):
@@ -256,7 +249,7 @@ def _draw_power(
     for ax in (top, bottom):
         ax.grid(visible=True, which="both", alpha=0.2)
 
-    stage = "Analyze" if sem is None else "Live"
+    stage = "Live" if live else "Analyze"
     top.set_title(f"Readout tuning · Power sweep · {stage}", pad=28)
     top.set_ylabel("Consecutive-read r²")
     top.tick_params(labelbottom=False)
@@ -264,44 +257,14 @@ def _draw_power(
 
     analysis = analyze_readout_tuning(sums)
     scores = analysis.scores
-    if sem is None and (pick := analysis.selected_index) is not None:
+    if not live and (pick := analysis.selected_index) is not None:
         label = f"Pick: gain {gains[pick]:.5g} a.u., r² {scores.r2[pick]:.4g}"
         top.axvline(gains[pick], color="C3", linestyle="--", label=label)
     measured_r2 = np.where(scores.valid, scores.r2, np.nan)
-    if sem is not None:
-        sem = np.where(scores.valid[:, None], sem, np.nan)
-    top.errorbar(
-        gains,
-        measured_r2,
-        yerr=None if sem is None else sem[:, 0],
-        fmt="o",
-        linestyle="none",
-        color="C0",
-        capsize=3,
-        markersize=4,
-        label="Measured",
-    )
-    bottom.errorbar(
-        gains,
-        scores.lambda_,
-        yerr=None if sem is None else sem[:, 1],
-        fmt="s",
-        linestyle="none",
-        color="C2",
-        capsize=3,
-        markersize=4,
-        label="λ (QND)",
-    )
-    bottom.errorbar(
-        gains,
-        scores.reliability,
-        yerr=None if sem is None else sem[:, 2],
-        fmt="^",
-        linestyle="none",
-        color="C4",
-        capsize=3,
-        markersize=4,
-        label="R (SNR)",
+    top.plot(gains, measured_r2, "o", color="C0", markersize=4, label="Measured")
+    bottom.plot(gains, scores.lambda_, "s", color="C2", markersize=4, label="λ (QND)")
+    bottom.plot(
+        gains, scores.reliability, "^", color="C4", markersize=4, label="R (SNR)"
     )
     low, high = bottom.get_ylim()
     bottom.set_ylim(min(0.0, low), max(1.0, high))

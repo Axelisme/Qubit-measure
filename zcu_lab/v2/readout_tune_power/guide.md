@@ -50,17 +50,17 @@ correlation is r = λ·R.
 Both panels show unconnected measured points. A cell scored as r² = 0
 does not appear in either panel and cannot be selected.
 
-During Run, each bar is the standard deviation of the valid round estimates
-divided by the square root of the number of valid rounds. Fewer than two valid
-rounds leaves the point without a bar. Run does not mark a pick.
+Rounds repeats acquisition and pools the same 56 IQ sums per cell that Run
+saves. These sums contain only first and second moments, which do not
+determine sampling errors for r², λ, or R. Run, Analyze, and Load show the
+points without error bars.
 
-The saved measurement data contains only the 56 pooled sums per cell, not
-the round estimates. Analyze and Load recompute the points and the pick from
-those sums without drawing error bars. The red dashed line marks the picked
-cell. Its legend shows the picked gain and that cell's measured r². Analysis
-smooths log r² with five weights, [1, 4, 6, 4, 1]/16, reflects at the sweep ends,
-and renormalizes the weights over valid neighbors. Only selection uses the
-smoothed scores. Ties go to the first cell in scan order.
+Run does not mark a pick. Analyze and Load recompute the points and the pick
+from the saved sums. The red dashed line marks the picked cell. Its legend
+shows the picked gain and that cell's measured r². Analysis smooths log r² with
+five weights, [1, 4, 6, 4, 1]/16, reflects at the sweep ends, and renormalizes
+the weights over valid neighbors. Only selection uses the smoothed scores.
+Ties go to the first cell in scan order.
 
 Inspect the peak and neighboring cells before accepting a proposal. If the
 pick sits at an endpoint, review the sweep range before writing back. If the

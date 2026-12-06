@@ -25,12 +25,10 @@ from zcu_tools.program.v2.modules.waveform import DragWaveformCfg, GaussWaveform
 
 from zcu_lab.v2.support.readout_tuning import (
     SUM_COUNT,
-    TUNING_BUFFER_COLUMNS,
     TuningSelection,
     resized_pulse_length,
     tuning_pick,
     tuning_reducer,
-    tuning_round_sem,
 )
 
 _LENGTH_DESCRIPTION = (
@@ -170,17 +168,11 @@ class ReadoutTuneLengthExp(Experiment[ReadoutTuneLengthResult, ReadoutTuneLength
 
         @context.plots.on_plot_thread
         def update(data: NDArray[np.float64]) -> tuple[Artist, ...]:
-            _draw_length(
-                top,
-                bottom,
-                lengths,
-                data[:, :SUM_COUNT],
-                sem=tuning_round_sem(data),
-            )
+            _draw_length(top, bottom, lengths, data, live=True)
             return (fig,)
 
         buffer = SignalBuffer(
-            (len(lengths), TUNING_BUFFER_COLUMNS), dtype=np.float64, on_update=update
+            (len(lengths), SUM_COUNT), dtype=np.float64, on_update=update
         )
         update(buffer.array)
         fig.show()
@@ -200,7 +192,7 @@ class ReadoutTuneLengthExp(Experiment[ReadoutTuneLengthResult, ReadoutTuneLength
                 step.run_acquire_summed(
                     builder.build(), context.soc, rounds=cfg.rounds, reducer=reducer
                 )
-        return ReadoutTuneLengthResult(lengths, buffer.array[:, :SUM_COUNT].copy())
+        return ReadoutTuneLengthResult(lengths, buffer.array.copy())
 
     def analyze(
         self,
@@ -217,7 +209,7 @@ class ReadoutTuneLengthExp(Experiment[ReadoutTuneLengthResult, ReadoutTuneLength
         result = source.result
         fig, _ = plots.subplots(2, 1, num="fit", sharex=True, figsize=(12, 9))
         top, bottom = fig.axes
-        analysis = _draw_length(top, bottom, result.lengths, result.sums)
+        analysis = _draw_length(top, bottom, result.lengths, result.sums, live=False)
         fig.show()
         pick = tuning_pick(analysis, result.lengths)
         return ReadoutTuneLengthAnalysis(pick.value, pick.r2, pick.selection)
@@ -248,8 +240,9 @@ def _draw_length(
     lengths: NDArray[np.float64],
     sums: NDArray[np.float64],
     *,
-    sem: NDArray[np.float64] | None = None,
+    live: bool,
 ) -> ReadoutTuningAnalysis:
+    """Draw the pooled scores, marking the selected cell only after Run."""
     # Clear both shared axes before setting the scale and redrawing this round.
     bottom.set_xscale("linear")
     for ax in (top, bottom):
@@ -261,7 +254,7 @@ def _draw_length(
     for ax in (top, bottom):
         ax.grid(visible=True, which="both", alpha=0.2)
 
-    stage = "Analyze" if sem is None else "Live"
+    stage = "Live" if live else "Analyze"
     top.set_title(f"Readout tuning · Length sweep · {stage}", pad=28)
     top.set_ylabel("Consecutive-read r²")
     top.tick_params(labelbottom=False)
@@ -269,44 +262,14 @@ def _draw_length(
 
     analysis = analyze_readout_tuning(sums)
     scores = analysis.scores
-    if sem is None and (pick := analysis.selected_index) is not None:
+    if not live and (pick := analysis.selected_index) is not None:
         label = f"Pick: length {lengths[pick]:.5g} µs, r² {scores.r2[pick]:.4g}"
         top.axvline(lengths[pick], color="C3", linestyle="--", label=label)
     measured_r2 = np.where(scores.valid, scores.r2, np.nan)
-    if sem is not None:
-        sem = np.where(scores.valid[:, None], sem, np.nan)
-    top.errorbar(
-        lengths,
-        measured_r2,
-        yerr=None if sem is None else sem[:, 0],
-        fmt="o",
-        linestyle="none",
-        color="C0",
-        capsize=3,
-        markersize=4,
-        label="Measured",
-    )
-    bottom.errorbar(
-        lengths,
-        scores.lambda_,
-        yerr=None if sem is None else sem[:, 1],
-        fmt="s",
-        linestyle="none",
-        color="C2",
-        capsize=3,
-        markersize=4,
-        label="λ (QND)",
-    )
-    bottom.errorbar(
-        lengths,
-        scores.reliability,
-        yerr=None if sem is None else sem[:, 2],
-        fmt="^",
-        linestyle="none",
-        color="C4",
-        capsize=3,
-        markersize=4,
-        label="R (SNR)",
+    top.plot(lengths, measured_r2, "o", color="C0", markersize=4, label="Measured")
+    bottom.plot(lengths, scores.lambda_, "s", color="C2", markersize=4, label="λ (QND)")
+    bottom.plot(
+        lengths, scores.reliability, "^", color="C4", markersize=4, label="R (SNR)"
     )
     low, high = bottom.get_ylim()
     bottom.set_ylim(min(0.0, low), max(1.0, high))

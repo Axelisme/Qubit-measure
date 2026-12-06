@@ -6,7 +6,7 @@ Estimate the g/e relaxation time and thermal transition rates from how readout I
 
 ## Set the wait sweep
 
-Each cycle repeats `wait τ → read → read` eight times. It uses the same readout settings for all 16 reads and adds no extra wait between cycles. Reps counts cycles per wait in each round. Rounds repeats the acquisition in software. The run saves 90 IQ moment sums and a cycle count per wait, not individual IQ shots.
+Each cycle repeats `wait τ → read → read` eight times. It uses the same readout settings for all 16 reads and adds no extra wait between cycles. Reps counts cycles per wait in each round. Rounds repeats acquisition in software and pools the data. The run saves 90 IQ moment sums and a cycle count per wait, not individual IQ shots.
 
 Start at 0 and set Stop to about **1.5 times the expected T1**, with at least **31 points** (Expts). If the span is too short to show decay, repeat with a longer span before relying on the fit.
 
@@ -14,7 +14,9 @@ Start at 0 and set Stop to about **1.5 times the expected T1**, with at least **
 
 The blue dots show the correlation `r(τ)` between the second read before a wait and the first read after it. The experiment pools the same-pair IQ covariances across all measured waits, weighted by completed cycles. It projects the measured points and the fitted model onto the strongest direction of that pooled covariance. It divides the across-wait covariance on that axis by the projected single-read variance. This is a correlation, not an excited-state population.
 
-During Run, the error bars are the standard deviation across rounds divided by the square root of the number of rounds. One round cannot give a round-to-round error bar. Analyze, including after Load, uses the fitted model's long-run moment covariance and the cycle counts to propagate sampling error to `r(τ)` with the delta method. These bars treat the fitted model and the IQ axis as fixed; the saved moments cannot recover round-to-round scatter. If the fitted covariance cannot be computed, Analyze keeps the fit and shows the measured points without bars.
+During Run, the plot shows only the measured points. The pooled N90 sums and cycle counts give `r(τ)` but need a model to estimate its sampling error.
+
+Analyze, including after Load, uses the fitted model's long-run moment covariance and the saved cycle counts to estimate the sampling error of `r(τ)` by the delta method. The bars treat the fitted model and the IQ axis as fixed. If Analyze cannot compute the covariance, it keeps the fit and shows the points without bars.
 
 The orange line projects the model onto the same IQ axis as the blue dots. Analyze fits all 90 statistics jointly; it does not fit only the plotted points. Compare the line with the points to check that the fit describes the measured decay. The box below the plot shows `J/dof`, the weighted residual per degree of freedom across all 90 statistics. The status flags a residual warning if `J` exceeds `dof + 3√(2·dof)`. A result above that line may be a wrong solution.
 

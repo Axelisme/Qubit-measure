@@ -54,7 +54,7 @@ class ReadoutTuneFreqInputs(RecipeInputs):
     )
     rounds: int | None | Keep = Field(
         KEEP,
-        description="Set Rounds, the number of acquisition rounds per cell. Null is invalid.",
+        description="Set Rounds, the number of acquisitions to pool at each cell. Null is invalid.",
     )
 
 
