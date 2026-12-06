@@ -39,4 +39,4 @@ basis:
 
 ## 依據
 
-原始調查與離線 probe 未入庫。調查分別查 [有序 owner](../../zcu_lab/v2/support/measure/README.md#mux-綁定驗證) 和 [家族 Form](../../zcu_lab/v2/two_qubit/_measure.py)。後續以真 joint_readout 的 Form／Resource 查核兩 tone 範本、有明示來源的三成員合成變體及 ref／inline 的拒絕與恢復。未開 GUI、啟動實驗或讀取硬體。
+原始調查與離線 probe 未入庫。調查分別查 [有序 owner](../../zcu_lab/v2/support/measure/README.md#mux-綁定驗證) 和 [家族 Form](../../zcu_lab/v2/support/measure/paired_qubits.py)。後續以真 joint_readout 的 Form／Resource 查核兩 tone 範本、有明示來源的三成員合成變體及 ref／inline 的拒絕與恢復。未開 GUI、啟動實驗或讀取硬體。

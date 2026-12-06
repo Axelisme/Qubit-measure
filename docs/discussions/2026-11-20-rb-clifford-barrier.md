@@ -64,8 +64,8 @@ Interleaved 組的 pulse 時間不變，reference 組變長。以 seed 2 為例�
 
 ## 依據
 
-- 排程：[scheduling.py](../../zcu_lab/v2/two_qubit/rb/scheduling.py)。Clifford 分塊：[sequence.py](../../zcu_lab/v2/two_qubit/rb/sequence.py) 的 `RBSequence.body_blocks` 與 `clifford_blocks`；攤平的 `body`、`gates`、隨機抽樣與分解結果不變。
-- 操作說明與新舊資料的比較限制：[普通 guide](../../zcu_lab/v2/two_qubit/rb/guide.md)、[heralded guide](../../zcu_lab/v2/two_qubit/rb/guide_heralded.md)。
+- 排程：[scheduling.py](../../zcu_lab/v2/support/paired_rb_scheduling.py)。Clifford 分塊：[sequence.py](../../zcu_lab/v2/support/paired_rb_sequence.py) 的 `RBSequence.body_blocks` 與 `clifford_blocks`（皆為 `05cfbb255` 當時的名稱，現已不存在）；攤平的 `body`、`gates`、隨機抽樣與分解結果不變。
+- 操作說明與新舊資料的比較限制：[普通 guide](../../zcu_lab/v2/two_qubit/rb/guide.md)、[heralded guide](../../zcu_lab/v2/heralded/rb/guide.md)。
 - 驗收（工作檔未入庫，結論如下）：
   - 從編譯結果檢查：改動前，reference 組有 3 個案例在 Clifford 邊界重疊，例如下一塊在 tick 60840 開始，上一塊到 tick 64100 才結束。改動後沒有重疊。
   - Interleaved 組每個 pulse 的時間與讀出 trigger 的 tick，改動前後都相同。

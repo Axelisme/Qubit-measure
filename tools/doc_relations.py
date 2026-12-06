@@ -347,9 +347,6 @@ def _link_problem(
         else path
     )
     check_anchor = bool(fragment) and resolved.endswith(".md")
-    snapshot = _is_snapshot(path)
-    if snapshot and not check_anchor:
-        return None
     if _LINE_ANCHOR.search(target):
         return f"link pins a line number: {target}"
     if resolved not in targets:
@@ -367,13 +364,13 @@ def check_references(
     documents maps tracked repo-relative POSIX Markdown paths to text; tracked
     holds every tracked repo-relative POSIX path. A relative link must resolve
     to a tracked file or a directory containing one, and must not pin a line
-    with a .py#L<n> anchor. Nonempty fragments of Markdown links, including
-    same-page links, must resolve to anchors. External links are skipped. Code
-    spans and fenced code do not contain links or explicit anchors. Every
-    ADR-NNNN, including in fenced code, must match a
-    tracked docs/adr/NNNN-*.md, retired or not. In discussion snapshots and
-    retired ADRs only Markdown links with fragments are checked. Violations
-    are ordered by path, then line.
+    with a .py#L<n> anchor. Nonempty fragments of links to Markdown,
+    including same-page links, must resolve to anchors. External links are
+    skipped. Code spans and fenced code do not contain links or explicit
+    anchors. Every ADR-NNNN, including in fenced code, must match a tracked
+    docs/adr/NNNN-*.md, retired or not. Discussion snapshots and retired ADRs
+    follow the same link rules, but their ADR-NNNN citations are not checked.
+    Violations are ordered by path, then line.
     """
     numbers = {match[1] for match in map(_RECORD_PATH.match, tracked) if match}
     targets = tracked | {

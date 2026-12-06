@@ -23,7 +23,7 @@ basis:
 
 使用者在2026-11-15選擇讓普通RB與heralded RB的reference、interleaved兩組都改成並行單qubit排程。每個qubit保持自己的gate順序，在CZ處共同同步。兩個core在同一個RB實驗資料夾共用這份排程，不跨實驗import。
 
-這是既有[具名timeline契約](../adr/0083-program-macros-and-timelines.md)在實驗端的應用，不改framework介面。操作機制、日期與新舊資料比較限制由[普通guide](../../zcu_lab/v2/two_qubit/rb/guide.md)及[heralded guide](../../zcu_lab/v2/two_qubit/rb/guide_heralded.md)擁有。
+這是既有[具名timeline契約](../adr/0083-program-macros-and-timelines.md)在實驗端的應用，不改framework介面。操作機制、日期與新舊資料比較限制由[普通guide](../../zcu_lab/v2/two_qubit/rb/guide.md)及[heralded guide](../../zcu_lab/v2/heralded/rb/guide.md)擁有。
 
 ## 問題
 
@@ -62,7 +62,7 @@ Simultaneous single-qubit RB與單qubit heralding是否另開，留待使用者�
 
 ## 依據
 
-- [原序列產生與recovery](../../zcu_lab/v2/two_qubit/rb/sequence.py)不變；播放排程由同資料夾的[scheduling.py](../../zcu_lab/v2/two_qubit/rb/scheduling.py)擁有。
+- [原序列產生與recovery](../../zcu_lab/v2/support/paired_rb_sequence.py)不變；播放排程由同資料夾的[scheduling.py](../../zcu_lab/v2/support/paired_rb_scheduling.py)擁有。
 - [Magesan et al., Efficient Measurement of Quantum Gate Error by Interleaved Randomized Benchmarking](https://doi.org/10.1103/PhysRevLett.109.080505)，2012。
 - [Gambetta et al., Characterization of Addressability by Simultaneous Randomized Benchmarking](https://doi.org/10.1103/PhysRevLett.109.240504)，2012。
 

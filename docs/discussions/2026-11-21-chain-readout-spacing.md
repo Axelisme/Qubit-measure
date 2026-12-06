@@ -20,7 +20,7 @@ basis:
 
 表單開啟與 Reset 時擷取 resonator 的飛行時間，在唯讀必填欄位顯示。Refresh 保留這個初值。缺值或無效時，操作者先修正校準再 Reset。新增必要欄位使實驗的 cfg 從 4.0 升到 5.0。舊結果的 moments 仍能載入分析，舊 cfg 不還原。
 
-九個 chain 實驗在前一個讀出 pulse 結束並等完腔衰減時間後，就能開始下一個步驟，不另等 ADC 關窗。原有的驅動、前置等待與 shot 邊界不變。編譯器仍檢查同一 ADC 的 trigger 不重疊。時序 owner 見 [ADR-0083](../adr/0083-program-macros-and-timelines.md)，實驗行為見 [chain_length guide](../../zcu_lab/v2/twotone/ro_optimize/chain_length/guide.md)。
+九個 chain 實驗在前一個讀出 pulse 結束並等完腔衰減時間後，就能開始下一個步驟，不另等 ADC 關窗。原有的驅動、前置等待與 shot 邊界不變。編譯器仍檢查同一 ADC 的 trigger 不重疊。時序 owner 見 [ADR-0083](../adr/0083-program-macros-and-timelines.md)，實驗行為見 chain_length guide（`zcu_lab/v2/twotone/ro_optimize/chain_length/guide.md`，basis commit 當時的檔案，現已刪除）。
 
 ## 問題
 

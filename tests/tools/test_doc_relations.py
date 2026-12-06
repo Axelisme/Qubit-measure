@@ -134,19 +134,22 @@ def test_check_references_reports_missing_targets_line_anchors_and_records() -> 
             "# Notes\n"
         ),
         "lib/pkg/engine/README.md": "# Notes\n",
-        "docs/discussions/2026-01-01-engine.md": "[stale](../gone.md)\n",
+        "docs/discussions/2026-01-01-engine.md": "[stale](../gone.md) ADR-0999\n",
         "docs/adr/retired/0011-old.md": "[stale](../gone.md) ADR-0999\n",
     }
     tracked = frozenset(
-        {
-            "lib/pkg/README.md",
-            "lib/pkg/engine/README.md",
-            "lib/pkg/engine/kernels/t6.py",
-            "docs/adr/0078-engine-boundary.md",
-        }
+        {*documents, "lib/pkg/engine/kernels/t6.py", "docs/adr/0078-engine-boundary.md"}
     )
 
     assert check_references(documents, tracked) == (
+        Violation(
+            "docs/adr/retired/0011-old.md", 1, "link target is not tracked: ../gone.md"
+        ),
+        Violation(
+            "docs/discussions/2026-01-01-engine.md",
+            1,
+            "link target is not tracked: ../gone.md",
+        ),
         Violation(
             "lib/pkg/README.md", 1, "link target is not tracked: engine/missing.md"
         ),
@@ -156,6 +159,17 @@ def test_check_references_reports_missing_targets_line_anchors_and_records() -> 
             "link pins a line number: engine/kernels/t6.py#L12",
         ),
         Violation("lib/pkg/README.md", 3, "record does not exist: ADR-0999"),
+    )
+
+
+def test_check_references_reports_line_pins_in_snapshots() -> None:
+    snapshot = "docs/discussions/2026-01-01-engine.md"
+    documents = {
+        snapshot: "[pinned](../../tools/engine.py#L12) [file](../../tools/engine.py)\n",
+    }
+
+    assert check_references(documents, frozenset({snapshot, "tools/engine.py"})) == (
+        Violation(snapshot, 1, "link pins a line number: ../../tools/engine.py#L12"),
     )
 
 

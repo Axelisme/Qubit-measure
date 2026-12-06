@@ -28,11 +28,11 @@ An all-zero envelope is not measured. CMA receives a loss of 1. This is not a me
 
 ## Save and load
 
-**Save All** uses Native tag `heralded/cz_optimize/fourier-v2`. For each measured seed, it saves 81 joint herald × terminal count bins. Each classification axis is ordered g, e, Other. Unmeasured bins store NaN. Native files also save seed identities, the three I weights, β (seconds), the shared gain, both local Z angles, peaks and starting-point display data. Labber exports only named parameters and peaks. **Load** rejects old node-based files and reports that it needs `fourier-v2`. Open old files with the version that wrote them. The new version uses the saved counts to recompute scores and identify missing classes. It does not guess why Run stopped from NaN. If only cfg cannot be restored, Analyze still works but cannot propose writeback.
+**Save All** uses Native tag `heralded/cz_optimize/fourier-v2`. Labber exports only named parameters and peaks. **Load** rejects old node-based files and reports that it needs `fourier-v2`. Open old files with the version that wrote them. After loading, Analyze recomputes scores from the saved counts and identifies missing classes. It does not infer why Run stopped from missing values. If only cfg cannot be restored, Analyze still works but cannot propose writeback.
 
 ## Next step
 
-A proposal requires a valid evaluation 0 and at least one scored candidate with a nonzero envelope. A candidate completed before a missing-class stop can still win even if its generation was not passed back to CMA. Only a best score strictly higher than evaluation 0 preselects the proposal. Without improvement, the proposal retains the original gate and slot without preselecting them or adding an arb asset. If an asset referenced by those original settings is missing or its SHA-256 has changed, there is no proposal to write back the original.
+A proposal requires a valid evaluation 0 and at least one scored candidate with a nonzero envelope. A candidate completed before a missing-class stop can still win even if its generation was not passed back to CMA. If evaluation 0 wins, the proposal retains the original gate and slot without adding an arb asset. If an asset referenced by those original settings is missing or its SHA-256 has changed, there is no proposal to write back the original.
 
 If a CMA candidate wins, the proposal contains one shared arb asset and two calibration rows. One writes the complete gate to `$coupler.gates.cz`, and the other points `$coupler.module.cz` to it. Both inline pulses reference the new asset, and the gate stores the new gains and both local Z corrections. The remaining fields come from that Run's gate. Review and Apply the dependent items together.
 

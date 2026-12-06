@@ -36,4 +36,4 @@ basis:
 
 ## 依據
 
-[操作指南](../../zcu_lab/v2/two_qubit/cz_optimize/guide.md) 和[候選樣本定義](../../zcu_lab/v2/two_qubit/cz_optimize/_shape.py) 給出播放與寫回的現行契約。[Program 的 pulse 輸出尺度](../../lib/zcu_tools/program/v2/README.md#pulse-表示的輸出尺度) 定義表示轉換的增益。原始比較與裁決工作檔未入庫，本文保留取捨與所採用的條件。
+[操作指南](../../zcu_lab/v2/two_qubit/cz_optimize/guide.md) 和[候選樣本定義](../../zcu_lab/v2/support/cz_optimize_waveform.py) 給出播放與寫回的現行契約。[Program 的 pulse 輸出尺度](../../lib/zcu_tools/program/v2/README.md#pulse-表示的輸出尺度) 定義表示轉換的增益。原始比較與裁決工作檔未入庫，本文保留取捨與所採用的條件。
