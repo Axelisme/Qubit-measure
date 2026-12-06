@@ -3,7 +3,7 @@ date: 2026-11-23
 status: active
 superseded_by: null
 related:
-  - "CLAUDE.md#使用者決策的引用"
+  - "docs/documentation.md#使用者決策的引用"
   - docs/adr/README.md
   - docs/discussions/2026-11-23-heralded-conditional-spectroscopy.md
 basis:
@@ -22,7 +22,7 @@ basis:
 - 決定子系統內所有部件共同遵守的架構。
 - 難以反悔，或需要留下否決其他方案的理由。
 
-其餘只有擁有者自己用、可在一個 task 內反悔的取捨，寫進擁有它的 README。個別元件的閾值與校準常數寫在模組 README 或程式旁。團隊用 Python PEP 作類比：內部的重大架構改變也值得記錄，小改進不必。規則寫在 [CLAUDE.md〈使用者決策的引用〉](../../CLAUDE.md#使用者決策的引用)，[ADR 索引](../adr/README.md)保留摘要和例子。
+其餘只有擁有者自己用、可在一個 task 內反悔的取捨，寫進擁有它的 README。個別元件的閾值與校準常數寫在模組 README 或程式旁。團隊用 Python PEP 作類比：內部的重大架構改變也值得記錄，小改進不必。規則寫在[文件規範〈使用者決策的引用〉](../documentation.md#使用者決策的引用)，[ADR 索引](../adr/README.md)保留摘要和例子。
 
 ## 問題
 
