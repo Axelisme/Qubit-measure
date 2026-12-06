@@ -24,8 +24,17 @@ be calibrated. Set the readout module's post-delay long enough for residual
 photons to decay to a negligible level. Tuning assumes they do not correlate
 consecutive reads.
 
+The upper panel shows r², the squared correlation of the first two reads in
+each block after both IQ values are projected onto the same axis. The lower
+panel shows λ, the fraction of the state difference kept per read (QND), and
+R, the fraction of single-read variance due to the qubit state (SNR); the
+adjacent-read correlation is r = λ·R. The experiment smooths log r² over five
+neighboring cells only to pick a cell, and picks the cell with the highest
+smoothed score. A failed cell cannot win. Inspect the peak and its neighbors
+before accepting the pick; if it sits at an endpoint, widen the range first.
+
 See the shared [round count](../readout_tune_power/guide.md#choose-the-sweep-order-and-round-count),
-[plot and pick rules](../readout_tune_power/guide.md#read-the-plots-and-review-the-pick),
+[smoothing and pick details](../readout_tune_power/guide.md#read-the-plots-and-review-the-pick),
 and [research limits](../readout_tune_power/guide.md#research-results-and-limits).
 Run, Analyze, and Load show measured points without error bars. Analyze and
 Load add a red dashed line at the picked window in µs. Its

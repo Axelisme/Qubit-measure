@@ -21,7 +21,7 @@
     <rect x="798" y="318" width="93" height="64" rx="8" fill="#115e59"/>
     <text x="844.5" y="361" font-size="32" font-weight="700" text-anchor="middle" fill="#ffffff">IQ</text>
     <path d="M386 398v23m0-6h505m0-17v23" fill="none" stroke="#9a3412" stroke-width="3"/>
-    <text x="638" y="452" font-size="30" text-anchor="middle" fill="#7c2d12">Sweep: Length (all five reads)</text>
+    <text x="638" y="452" font-size="28" text-anchor="middle" fill="#7c2d12">Sweep: Length (same for all five reads)</text>
     <path d="M236 490H901m-14-8 14 8-14 8" fill="none" stroke="#58677e" stroke-width="2.5"/>
     <text x="902" y="525" text-anchor="end" font-size="24" fill="#45546a">Time</text>
   </g>
