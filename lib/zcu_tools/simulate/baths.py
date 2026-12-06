@@ -25,7 +25,9 @@ from .spectra import (
 RealArray = NDArray[np.float64]
 ComplexArray = NDArray[np.complex128]
 H_OVER_K = h * 1e9 / k
-DEFAULT_GROUPING_K = 1.0  # Provisional linewidth multiplier pending calibration.
+# First 0.01-grid multiplier with <2% full-scale complex Ramsey difference
+# at the grouping boundary in the two-qubit thermal-flip calibration.
+DEFAULT_GROUPING_K = 49.59
 
 type CoherenceLine = tuple[int, int, complex]
 """One (target, source, amplitude) line in the energy basis; amplitude in ns^-1/2."""
