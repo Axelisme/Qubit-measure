@@ -1,25 +1,27 @@
 # Heralded Local Z
 
-**讀者：** operator、agent。量兩顆 qubit 每次 CZ 的 local phase。主估計固定 spectator 為 g，另報 spectator 為 e 時每次 CZ 的相位差。
+**Readers:** operator, agent. Measure each qubit's local phase per CZ.
 
-每發依序做可選 Reset、mux herald、target Xπ/2、n 次雙線 CZ、X 或 Y 投影、mux 終端讀出。Spectator 不打準備脈衝。X 和 Y 使用不同 shots，投影相位相對準備各為 0° 和 90°。Herald 不篩選 shots，也不控制脈衝。每個讀出各有 Qubit1/Qubit2 的 g、e、Other，共保存 81 格計數。
+The main estimate fixes the spectator at g. The analysis also reports the phase difference per CZ with the spectator at e.
 
-## Run 前
+## Sequence and key settings
 
-- 綁定 `$qubit1`、`$qubit2`、`$mux` 和 `$coupler`。讀出 tone 位置跟隨 `$mux.qubits`，不是 ADC 編號。兩顆的 tones 都要有已校準的 GE circles 和 GE Post 半徑。
-- 核對兩顆的 Xπ/2 以及來自 `$coupler.module.cz` 的 **Gate**。表單開啟時核對 gate 內的兩個元件名與位置綁定。各 Xπ/2 和對應 CZ pulse 用同一 generator。先固定 CZ 振幅、頻率和相對相位，再量 local Z。Gate 內的 correction 可留空，此實驗不套用它。
-- **CZ gates per shot** 填至少三個連續遞增非負整數。預設為 0 到 4；n=0 不發 CZ，可用作基線。
-- **Reset** 留空時仍做 herald。要在 herald 前重置時選 pulse reset，不用篩選 shots 的 herald reset。Mux readout 的 post-delay 也用在 herald 後。
+Each shot runs **optional Reset → mux herald → target Xπ/2 → n two-line CZs → X or Y projection → terminal mux readout**. The spectator gets no preparation pulse. X and Y use separate shots, with projection phases of 0° and 90° relative to preparation. Herald neither filters shots nor controls the pulses. Each readout classifies Qubit1 and Qubit2 as g, e or Other. The run saves all 81 joint count bins.
 
-## 怎麼讀圖
+- Bind `$qubit1`, `$qubit2`, `$mux` and `$coupler`. Readout tone positions follow `$mux.qubits`, not ADC numbers. Both qubits' tones need calibrated GE circles and GE Post radii.
+- Check both Xπ/2 pulses and the **Gate** from `$coupler.module.cz`. When the form opens, check the two component names in the gate against the bound positions. Each Xπ/2 and its corresponding CZ pulse use the same generator. Set CZ amplitude, frequency and relative phase before measuring local Z. The gate's corrections may be blank. This experiment does not apply them.
+- Set **CZ gates per shot** to at least three consecutive increasing nonnegative integers. The default runs from 0 to 4. At n=0, no CZ plays, providing a baseline.
+- Leaving **Reset** blank still runs herald. To reset before herald, choose a pulse reset, not a herald reset that filters shots. The Mux readout post-delay also applies after herald.
 
-每顆 target 一張圖。上排是 spectator g，供 local Z 校準。下排是 spectator e，只作對照。左欄畫 X，右欄畫 Y。Herald 標籤依 Qubit1、Qubit2 排列。
+## Read the figures
 
-- Qubit1 上排用 gg、eg，下排用 ge、ee。Qubit2 上排用 gg、ge，下排用 eg、ee。Target 起始為 e 的組把 X、Y 都反號。每組有自己的 contrast 和相位偏移，同一排的兩組共用斜率。
-- 點是對齊後的 `(N_e − N_g) / N_total`，不是純態 Bloch 向量。終端 Other 在分母、對分子貢獻零。Herald Other 留在存檔，不進任何擬合。
-- 棒是該組每點的 shot SEM，即樣本標準差除以保留 shot 數的平方根。少於兩發時不畫棒。有資料的點照留。斜率旁的 ± 是擬合標準誤，不是 shot SEM。Reduced χ² 用計數變異衡量曲線與資料的差距，不是接受門檻。
-- 少一個必要組或該組無法辨識斜率時，該排只畫已取得的點，標出失敗原因。主估計不改用 gg-only。兩排都有斜率才報 e 減 g，單位為度/CZ，結果折回 [−180°, 180°)。
+Each target has one figure. The top row uses spectator g for local Z calibration. The bottom row uses spectator e for comparison only. The left column shows X and the right column shows Y. Herald labels are in Qubit1, Qubit2 order.
 
-## 下一步
+- For Qubit1, the top row uses gg and eg, and the bottom row uses ge and ee. For Qubit2, the top row uses gg and ge, and the bottom row uses eg and ee. Negate both X and Y for the group whose target starts in e. Each group has its own contrast and phase offset. The two groups in a row share a slope.
+- Points show aligned `(N_e − N_g) / N_total`, not a pure-state Bloch vector. Terminal Other stays in the denominator and contributes zero to the numerator. Herald Other stays in the file and does not enter any fit.
+- The bars are shot SEM for each point in the group, the sample SD divided by the square root of the retained shot count. With fewer than two shots, the figure keeps the point if it has data but omits the bar. The ± next to the slope is the fit SE, not shot SEM. Reduced χ² uses count variance to measure the difference between the curve and the data. It is not an acceptance threshold.
+- If a required group is missing or cannot support a slope, that row plots only the measured points and gives the reason. The main estimate does not fall back to gg-only. The analysis reports e minus g only if both rows have slopes. It gives degrees per CZ and wraps the result to [−180°, 180°).
 
-上排的 correction 等於主斜率反號，單位為度，不再 wrap。用它評估相同 CZ 工作點的 logical frame 修正，不用下排的條件相位代替。此入口不寫回。改動 CZ 脈衝或工作點後重測。一般操作見 [operator workflow](../../operator-workflow.md)。
+## Next step
+
+The top-row correction is the opposite of the main slope, in degrees, with no further wrapping. Use it to evaluate the logical-frame correction at the same CZ operating point. Do not substitute the bottom row's conditional phase. This entry does not write back. Remeasure after changing the CZ pulses or operating point. See [`zcu_lab/v2/operator-workflow.md`](../../operator-workflow.md) for the shared GUI steps.

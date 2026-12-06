@@ -1,19 +1,21 @@
 # Single-shot T1 under a probe tone: gain sweep
 
-**Readers:** operator, agent. Map driven transition rates versus probe gain, using both initial preparations.
+**Readers:** operator, agent. Read the transition-rate maps from the tone gain sweep.
 
-## What is measured
+Map driven transition rates versus probe gain, using both initial preparations.
 
-For each gain and exposure time: optional **Reset** → no pulse for g preparation or **Pi Pulse** for e → **Probe Pulse** for the swept length → **Readout**. The joint fit evolves g/e/Other populations and yields transition rates in µs⁻¹. In the rate panels, Γ₀₁ and Γ₁₀ are g→e and e→g; Γ₀L and Γ₁L are rates into the Other class, not rates into a resolved energy level.
+## Sequence and key settings
 
-## Key settings
+For each gain and exposure time: optional **Reset** → no pulse for g preparation or **Pi Pulse** for e → **Probe Pulse** for the swept length → **Readout**.
 
 - Before Run, use Pulse **Readout** (not Mux) with a circle classifier and a positive radius under **Advanced**. If the radius is missing, obtain it from [GE Post-Analysis](../ge/guide.md#next-step) and apply it before Run. Linear cannot report Other. Calibrate the π pulse before comparing preparations.
 - **Gain** starts at 0–1. Both ends must be nonnegative; zero and descending sweeps are allowed. Run rejects a negative endpoint before collecting any data, even if the form accepted the edit. Confirm the fixed **Probe Pulse** RF frequency. Keep the outer grid coarse enough to repeat a full exposure sweep at each point.
 - Set a finite, strictly positive **Probe length** Start. Stop starts at 5 × the stored tone T1, falling back to ordinary T1 and then 30 µs as the time scale. An invalid stored value leaves the required Stop blank. **Relax delay** is separate: it starts at 5 × ordinary T1 (150 µs if absent; blank if invalid) and is not shortened automatically by reset.
 - **Sampling** `linear` (default) spaces the exposures evenly; `decay` concentrates points early without changing the window or point count.
 
-## How to read the results
+## Read the figures
+
+The joint fit evolves g/e/Other populations and yields transition rates in µs⁻¹. In the rate panels, Γ₀₁ and Γ₁₀ are g→e and e→g; Γ₀L and Γ₁L are rates into the Other class, not rates into a resolved energy level.
 
 Run shows six population maps (preparation by column, final class by row) versus probe gain and duration. The bottom two panels connect the measured fractions versus probe duration at the current gain, one per preparation.
 

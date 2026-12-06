@@ -5,7 +5,7 @@
 This experiment sweeps the readout frequency and picks the frequency at which
 the first two reads of a block agree best. Gain and length stay fixed.
 
-## Sequence
+## Sequence and key settings
 
 One block plays the X pulse, then five reads, all at the same
 frequency. Each read ends with the readout module's post-delay, and the
@@ -13,8 +13,6 @@ next block starts when the fifth read's post-delay ends. The X pulse does not
 need to be an exact π pulse. Set the readout module's post-delay long
 enough for residual photons to decay, because the score assumes that photons
 left by one read do not correlate the next read.
-
-## Settings
 
 - **Frequency.** Start and Stop are in MHz and have no default. Cover both
   sides of the expected peak. The points are evenly spaced before hardware
@@ -31,7 +29,7 @@ left by one read do not correlate the next read.
 Tune one axis at a time and keep the other two fixed. You choose the order and
 whether to repeat this sweep after gain or length changes.
 
-## Read the plots
+## Read the figures
 
 The upper panel shows r², the squared correlation between the first two reads
 of a block after both IQ values are projected onto one axis. All five reads
@@ -52,7 +50,7 @@ cells and pick the highest smoothed cell. The smoothing only chooses the cell,
 and the plot keeps the measured r². A red dashed line marks the picked
 frequency in MHz. Its legend gives the frequency and that cell's measured r².
 
-## Use the pick
+## Next step
 
 Look at the peak and its neighbors before accepting. If the pick sits at an
 endpoint, widen the range and sweep again.

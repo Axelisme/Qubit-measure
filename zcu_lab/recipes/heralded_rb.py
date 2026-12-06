@@ -37,7 +37,7 @@ async def heralded_rb(
 ) -> RBHeraldedReport:
     """Fit four herald classes jointly and report the gg and ee diagnostics.
 
-    See [Joint decay and uncertainty](../v2/heralded/rb/guide.md#joint-decay-and-uncertainty).
+    See [Read the figures](../v2/heralded/rb/guide.md#read-the-figures).
     Set depths (random Cliffords) and seeds (paired sequence identities).
     Omission keeps the Reset value; explicit null goes to the Form.
     Every shot includes a herald read. Optional reset overrides accept ordinary

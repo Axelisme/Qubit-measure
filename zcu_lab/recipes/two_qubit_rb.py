@@ -29,7 +29,7 @@ class RBReport(RBEstimateReport):
 async def two_qubit_rb(session: RecipeSession, inputs: RBRecipeInputs) -> RBReport:
     """Fit the two paired RB arms and report their CZ error estimate.
 
-    See [Interpreting the result](../v2/two_qubit/rb/guide.md#interpreting-the-result).
+    See [Read the figures](../v2/two_qubit/rb/guide.md#read-the-figures).
     Set depths (random Cliffords) and seeds (paired sequence identities).
     Omission keeps the Reset value; explicit null goes to the Form.
     Use overrides for pulse, readout and optional reset edits.

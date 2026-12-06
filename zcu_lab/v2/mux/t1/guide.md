@@ -4,9 +4,9 @@
 
 Measure mean IQ after a calibrated π pulse and variable wait. T1 is the exponential energy-relaxation time; a second fitted time is a model component, not evidence by itself of another state.
 
-**Sequence:** common reset → simultaneous π pulses → common delay beginning after the longest pulse branch → mux readout.
+## Sequence and key settings
 
-## Key settings
+**Sequence:** common reset → simultaneous π pulses → common delay beginning after the longest pulse branch → mux readout.
 
 Bind the `mux` alias to a `group/mux` with matching qubits and resonators in readout order. Check the full **Readout** module, including frequencies and ADCs for inactive tones. If there is no readout slot, the inline starting values use group wiring and resonator calibrations; verify gain and timing before Run.
 
@@ -18,10 +18,12 @@ Choose **Delay** in µs to resolve the initial change and reach a baseline. The 
 
 In `mux_t1`, omitted inputs retain settings. Null `participants` leaves a missing selection at the pre-Run readiness check unless an override fills it. Null `dual_exp` or `skip` is rejected by Analyze, after acquisition. See the [mux recipe inputs](../../../recipes/mux-guide.md#mux_t1).
 
-## Read the plots and use the result
+## Read the figures
 
 Live `measurement_i` and Analyze `fit_i` use the original tone index `i`, not the participant-list row. Live updates the measured trace after each completed round. Analyze adds the exponential and marks T1 if inside the scan. Compare the contrast, tail and baseline. Both plots label the signed projection of mean IQ **IQ projection (a.u.)**. It is not excited-state probability. They use the principal axis, or I if fewer than two finite points are available. Analyze counts points after the requested skip.
 
 Bars in Live and Analyze are shot SEM: the projected shot sample standard deviation divided by √(shot count). They describe uncertainty of the point mean, not fit error, shot spread or round-to-round spread. Mean-only files still fit without bars, and fewer than two shots give no bar. R² measures explained variation, normalized residual RMS measures mismatch relative to signal range, and the reported ± is fit uncertainty.
+
+## Next step
 
 Writeback proposes the qubit's `t1` with its fitted error and a T1 sample at the captured bias. Use a supported T1 estimate to choose recovery and timing for later runs. For shared controls see [zcu_lab/v2/operator-workflow.md](../../operator-workflow.md).

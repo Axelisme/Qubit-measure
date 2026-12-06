@@ -1,9 +1,9 @@
 """Run the fast quality gates in one command.
 
 With --base, run formatting on touched files, import contracts, script awaits,
-MCP text budgets, registry key paths and the ratchet. Some checks scan the whole
-repository or launch subprocesses, so runtime is not proportional only to the
-changed file count.
+MCP text budgets, registry key paths, document checks and the ratchet. Some
+checks scan the whole repository or launch subprocesses, so runtime is not
+proportional only to the changed file count.
 
 Collection and behavioral tests stay separate: this command does not establish
 that tests collect consistently or that the changed behavior passes. Runtime
@@ -60,6 +60,23 @@ _REGISTRY_KEY_PATHS: Final = Check(
     "violation_count",
 )
 
+_DOCUMENT_CHECKS: Final = (
+    Check(
+        "doc readers",
+        (sys.executable, str(_TOOLS_DIR / "check_doc_readers.py")),
+        "violation_count",
+    ),
+    Check(
+        "markdown links",
+        (sys.executable, str(_TOOLS_DIR / "doc_relations.py"), "--check"),
+    ),
+    Check(
+        "doc examples",
+        (sys.executable, str(_TOOLS_DIR / "check_doc_examples.py")),
+        "violation_count",
+    ),
+)
+
 
 # Measured over the whole tree, not against a base. Pyright is opt-in because
 # it adds a full-tree type-checking pass.
@@ -76,6 +93,7 @@ STATUS_CHECKS: Final = (
         "overage_count",
     ),
     _REGISTRY_KEY_PATHS,
+    *_DOCUMENT_CHECKS,
     Check("ruff", ("ruff", "check", "--output-format", "json", "."), "__len__"),
     Check(
         "docstring",
@@ -194,6 +212,7 @@ def steps(base: str, files: tuple[str, ...], *, fix: bool) -> tuple[Step, ...]:
         )
     )
     found.append(Step(_REGISTRY_KEY_PATHS.name, _REGISTRY_KEY_PATHS.command))
+    found.extend(Step(check.name, check.command) for check in _DOCUMENT_CHECKS)
     found.append(
         Step(
             "ratchet",

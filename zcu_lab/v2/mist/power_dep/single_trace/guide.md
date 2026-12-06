@@ -2,11 +2,15 @@
 
 # MIST probe-gain trace
 
-Use this scan to locate changes in readout response as you increase the resonator drive. Each shot applies `optional reset → optional qubit preparation → resonator probe → IQ readout → relaxation wait`. The probe carrier and duration stay fixed while its gain changes.
+Use this scan to locate changes in readout response as you increase the resonator drive.
 
 For general operation, see [`zcu_lab/v2/operator-workflow.md`](../../../operator-workflow.md).
 
-## Set up the pulses
+## Sequence and key settings
+
+Each shot applies `optional reset → optional qubit preparation → resonator probe → IQ readout → relaxation wait`. The probe carrier and duration stay fixed while its gain changes.
+
+### Set up the pulses
 
 Bind the qubit and resonator. **Reset** and **Preparation pulse** start from the bound reset and x180 slots. Missing slots leave those steps off. Select the calibrated pulses for the state you want to prepare.
 
@@ -16,7 +20,7 @@ For each pulse, **Pre-delay** runs from that segment's start to RF playback. **W
 
 Only the probe gain is swept. **Readout › Gain** stays fixed. Use one readout ADC with one integration per shot and no shot mask. The terminal **Classifier**, including its centers, radius and confusion matrix, does not contribute to the mean IQ or set the Ground IQ reference.
 
-## Set the gain window
+### Set the gain window
 
 In **Probe gain sweep**, the visible child fields show how the sweep is set. **Start** and **Stop** mean Range, while **Center** and **Span** specify the midpoint and signed full width. **Expts** is the point count, while **Step** is a signed gain increment. There is no mode dropdown on the sweep row. If a Form printout leaves the parent value blank, read the active child fields instead of using the printed Choices as menu items.
 
@@ -26,7 +30,9 @@ With **Start**, **Stop** and **Expts** active, the sweep includes both endpoints
 
 Set **Reps** for shots per gain point in each full sweep and **Rounds** for repeated sweeps averaged in IQ. **Relaxation wait** starts at 5 × captured T1 or 150 µs if T1 is missing. An invalid T1 leaves the wait blank. Set a wait long enough to limit carryover between shots.
 
-## Read the trace
+The `mist_power_trace` recipe starts from a fresh Form even when reusing a tab. Omit `probe_ref` or `readout_ref` to keep its pulse source. The Form rejects an explicit `null` for either input when selecting the pulse source, before applying `overrides` and before Run. Edit **Probe gain sweep** through `overrides`. Omitting an Analyze input keeps its setting, while `null` applies the corresponding blank behavior under **Read the figures**. Invalid complex text fails in Analyze after Run; the recipe still attempts Save.
+
+## Read the figures
 
 Each point shows `|mean IQ at this gain − reference IQ|` in a.u. Subtract the complex reference before taking the magnitude. This counts displacement in any IQ direction, but it is not a state population and cannot identify a leakage level. Lines connect the measured points; the Analyze figure named `fit` does not contain a model fit.
 
@@ -46,8 +52,6 @@ Analyze controls use the source Run without taking new data:
 
 Native Save retains the IQ moments, so reanalyzing the loaded data with the same options reproduces the bars. Previously saved figures stay as they were. Labber export still contains only the mean IQ trace.
 
-## Use the response
+## Next step
 
 If only isolated points move, repeat the same window with more shots and check for readout drift. When a change repeats across neighboring gains, narrow the next sweep around those gains. For example, 21 points from 0.12 to 0.14 a.u. give a nominal 0.001 a.u. step. If the change is at an edge, extend that edge within the calibrated range. Use [`singleshot/mist/power`](../../../singleshot/mist/power/guide.md) to check whether populations change there. This scan proposes no writeback.
-
-The `mist_power_trace` recipe starts from a fresh Form even when reusing a tab. Omit `probe_ref` or `readout_ref` to keep its pulse source. The Form rejects an explicit `null` for either input when selecting the pulse source, before applying `overrides` and before Run. Edit **Probe gain sweep** through `overrides`. Omitting an Analyze input keeps its setting, while `null` applies the corresponding blank behavior above. Invalid complex text fails in Analyze after Run; the recipe still attempts Save.

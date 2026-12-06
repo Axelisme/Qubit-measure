@@ -34,5 +34,5 @@ One pole 和 Two poles 都用表單值作 seed。留空或清空都走上限 100
 
 ## 依據
 
-[One-tone 說明](../../zcu_lab/v2/onetone/freq/guide.md#read-the-plots) 記錄欄位用途。
+[One-tone 說明](../../zcu_lab/v2/onetone/freq/guide.md#electrical-delay-seed) 記錄欄位用途。
 [GUI lifecycle](../../zcu_lab/v2/gui-contracts.md#共用-lifecycle-hooks) 在 Run／Load 後建立 options，再把編輯後的值交給 Analyze。

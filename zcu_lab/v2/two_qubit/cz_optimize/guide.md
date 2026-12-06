@@ -1,49 +1,53 @@
-**讀者：** operator、agent。從已校準的雙線 CZ 出發優化脈衝，再用獨立 seeds 驗收。
+# CZ optimization
 
-# CZ 優化
+**Readers:** operator, agent. Optimize the pulses from a calibrated two-line CZ, then validate the result with independent seeds.
 
-每發先執行可選的 Reset，每個隨機 Clifford 後播放一個 CZ，最後執行 recovery 和終端 mux 讀出。所有評估使用同一組 seeds。分數是各 seed 的終端 P(g,g) 等權平均，不是閘保真度。
+The score is terminal P(g,g) averaged equally across seeds. It is not gate fidelity.
 
-## Run 前
+## Sequence and key settings
 
-1. 核對[位置與完整 mux](../guide.md#綁定位置與讀出-tones)，為兩個位置選已校準的 Xπ/2、Xπ 和 circle classifier。各 X pulse 與同位置 CZ pulse 要用同一 generator。若用 mux herald，核對[讀出與保留條件](../guide.md#herald-reset-與獨立-heralded-入口)。
-2. **Gate** 引用 `$coupler.module.cz`。缺 slot 或任一 local Z correction 為 null 時，表單顯示 Invalid。要暫換起點，先對 Gate 按 **Convert to inline**。兩線需用相同形狀和時長的 `cosine`、`gauss`、`drag`、`const`、`arb` 或 `flat_top`。Run 比較兩線在各自 generator 上的編譯總長，包含編譯器加在末尾的零振幅段。兩線的帶號 gain 和 phase 可以不同。
-3. **Interleaved Clifford depth** 選在已量的 IRB 衰減中段。**Clifford sequence seeds** 填 3–5 個不同整數。**Optimizer random seed** 控制候選，不改 Clifford 序列。
-4. **Avoid frequencies (MHz)** 可填絕對實驗室頻率，例如量到但不想驅動的躍遷。留空時頻譜不畫頻帶。這個欄位不加入最優化目標。
+Each shot runs optional Reset, plays a CZ after every random Clifford, then runs recovery and terminal mux readout. All evaluations use the same seeds.
 
-評估 0 直接播放原 pulse 並套用原 local Z。原 `arb` 不對稱時也照原樣播放。若原 pulse 是 FAST-DRAG 資產，在 **FAST-DRAG start weights** 填入生成該資產的 `c1`、`c2`、`c3` 及有號 β（ns）。CMA 直接用這四個值建立起點，不從資產樣本擬合。留空時，`cosine` 起點只用 `c1`，β 為零；其他波形先把 I 投影到三個諧波，再選使 Q 殘差最小的 β。
+1. Check [positions and full mux order](../guide.md#bind-qubit-positions-and-readout-tones). For both positions, choose calibrated Xπ/2, Xπ and circle classifiers. Each X pulse must use the same generator as the CZ pulse at its position. For mux herald, check [readout and retention conditions](../guide.md#herald-reset-and-dedicated-heralded-entries).
+2. **Gate** references `$coupler.module.cz`. The form shows Invalid if the slot is missing or either local Z correction is null. To temporarily change the starting point, choose **Convert to inline** on Gate. Both lines must use the same shape and duration, with shape `cosine`, `gauss`, `drag`, `const`, `arb` or `flat_top`. Run compares the total compiled durations on the two generators, including any zero-amplitude tail added by the compiler. The signed gains and phases may differ.
+3. Set **Interleaved Clifford depth** near the middle of the measured IRB decay. Enter 3–5 distinct integers in **Clifford sequence seeds**. **Optimizer random seed** controls the candidates, not the Clifford sequences.
+4. In **Avoid frequencies (MHz)**, enter absolute laboratory frequencies, such as measured transitions to avoid driving. If blank, the spectrum shows no frequency bands. The field does not enter the optimization objective.
 
-設 `T` 為兩線共用的編譯總長。I 是前三個 `1 − cos(2πnt/T)` 項的加權和，Q 為 `(β/2π)·dI/dt`。兩端 I 的值與斜率為零，Q 的值為零，Q 的斜率不受限。CMA 固定起點絕對值最大的 I 權重及其符號，只搜尋另外兩個權重相對於它的比例。這樣不重複搜尋整體振幅。每次 Run 合計兩個比例、β、場倍率 `g` 和兩個 local Z，共六個搜尋座標。
+Evaluation 0 plays the original pulses with their original local Z corrections. An asymmetric starting `arb` plays unchanged. If the original pulse is a FAST-DRAG asset, enter its generating `c1`, `c2`, `c3` and signed β (ns) in **FAST-DRAG start weights**. CMA starts directly from those four values without fitting the asset samples. If the field is blank, a `cosine` starts with only `c1` and β equal to zero. For other waveforms, CMA first projects I onto the three harmonics, then chooses β to minimize the Q residual.
 
-| 欄位 | 控制的物理量 |
+Let `T` be the shared total compiled duration. I is the weighted sum of the first three `1 − cos(2πnt/T)` terms, and Q is `(β/2π)·dI/dt`. At both ends, I and its slope are zero. Q is zero but its slope is unconstrained. CMA holds the largest-magnitude starting I weight and its sign fixed, then searches the other two weights as ratios to it. This avoids searching overall amplitude twice. Each Run searches six coordinates: the two ratios, β, the field multiplier `g` and two local Z angles.
+
+| Field | Physical quantity |
 | --- | --- |
-| Initial I harmonic ratio spread | 兩個自由 I 權重相對於固定權重絕對值的初始標準差。 |
-| Initial FAST-DRAG β spread | β 的初始標準差，單位 ns，預設 10 ns。β 可正可負。 |
-| Minimum / Maximum field multiplier g；Initial gain spread | `g` 是兩線共用場倍率。範圍須包含 1，spread 用 ln g。兩線的 raw gain 在起點換算一次。FAST-DRAG 和 cosine 用原包絡峰，其他波形用投影包絡峰；之後只乘 `g`。任一線的最大 raw gain 超出 ±1 時，Run 在取數前報錯。 |
-| Initial local Z spread | 每個 CZ 後套用的兩個 virtual Z 角，單位 deg。 |
+| Initial I harmonic ratio spread | Initial standard deviation of the two free I weights relative to the magnitude of the fixed weight. |
+| Initial FAST-DRAG β spread | Initial standard deviation of β in ns, default 10 ns. β can be positive or negative. |
+| Minimum field multiplier g, Maximum field multiplier g, Initial gain spread | `g` is the field multiplier shared by both lines. The range must include 1, and the spread is in ln g. Run converts each line's raw gain once at the start, using the original envelope peak for FAST-DRAG and cosine and the projected envelope peak for other waveforms. After that, it only multiplies by `g`. If the maximum raw gain on either line lies outside ±1, Run reports an error before acquisition. |
+| Initial local Z spread | The two virtual Z angles applied after each CZ, in deg. |
 
-非零候選的 I、Q 共同除以複數包絡峰，保持兩者比例。全零候選記零分，不取數，也不參與勝選。初始 I 包絡全零時，Run 在取數前報錯。候選時長固定在起點總長。每個候選都用單一完整的記憶體 arb 包絡，尾端補零到 16 samples 的倍數。記憶體用量約等於整段樣本數。若超過容量，QICK 在上傳時報錯。
+For a nonzero candidate, divide I and Q by the complex envelope peak to preserve their ratio. An all-zero candidate gets a zero score without acquisition and cannot win. If the starting I envelope is all zero, Run reports an error before acquisition. Candidate duration stays fixed at the starting total duration. Each candidate uses one complete in-memory arb envelope with a zero tail padded to a multiple of 16 samples. Memory usage is about the total sample count. If that exceeds capacity, QICK reports an error on upload.
 
-總評估數為 `1 + Optimizer generations × Candidates per generation`。每個實測候選以相同的 seed 數與 Reps 取數。每個 seed 以保留 shots 為分母，包含 other。某個 seed 沒有保留 shots 時，Run 報出該 seed。Stop 時，未完成候選已保留的 shots 仍存入結果，但不算該候選的目標值。
+The total number of evaluations is `1 + Optimizer generations × Candidates per generation`. Each measured candidate uses the same number of seeds and the same Reps. For each seed, the denominator is the retained shots, including other. If a seed has no retained shots, Run identifies that seed. On Stop, the result keeps the shots already retained for an unfinished candidate but does not calculate its objective value.
 
-## 比較圖與重載
+## Read the figures
 
-- **Fit** 標出最高的完整實測評估。右欄顯示該次評估的 P(g,g)、retained-shot SEM 與具名物理參數。圖上的誤差棒是同一種 SEM，不是 seeds 間散布。評估 0 勝出時，參數列的是 CMA 初始均值，不是原 pulse 的設定。
-- **Envelopes** 疊畫評估 0 的顯示包絡、CMA 初始均值和最佳 CMA 候選。時間用 µs，幅度用 Qubit1 的 DDS gain 等效尺度，包含原 `flat_top` ramp 與平台的相對幅度。
-- **Spectrum** 用複數 I/Q 比較評估 0 和最佳評估。0 MHz 是 CZ 載波，各曲線以自己的載波分量為 0 dB。避免頻率換算成相對載波偏移後以 ±0.5 MHz 帶標出。
+- **Fit** marks the highest-scoring complete measured evaluation. The right column shows its P(g,g), retained-shot SEM and named physical parameters. The error bars show the same SEM, not spread across seeds. If evaluation 0 wins, the parameters are the CMA initial mean, not the original pulse settings.
+- **Envelopes** overlays the displayed envelope for evaluation 0, the CMA initial mean and the best CMA candidate. Time is in µs. Amplitude uses the Qubit1 DDS gain-equivalent scale, including the relative amplitudes of the original `flat_top` ramp and plateau.
+- **Spectrum** uses complex I/Q to compare evaluation 0 with the best evaluation. The CZ carrier is at 0 MHz. Each trace uses its own carrier component as 0 dB. The figure converts the frequencies to avoid to offsets from the carrier and marks ±0.5 MHz bands around them.
 
-**Save All** 用 Native tag `two_qubit/cz_optimize/fourier-v2` 保存分類計數、起點包絡、複數峰及具名參數。三個 I 權重 `i_coeff_1` 至 `i_coeff_3` 都保存，重畫不需要知道哪一項固定。β 用秒、角度用 rad。起點時長在 `/docs/run_values` 的 `duration` 欄，單位也是秒。Labber 只匯出具名參數和峰值。
+## Save and load
 
-**Load** 不讀舊節點版結果，會指出需要 `fourier-v2`。舊檔請用原寫檔版本開啟。新版檔案缺少起點時長時也會拒讀。若只有 cfg 無法還原，仍可看圖，但沒有避免頻率帶，也不能寫回。
+**Save All** uses Native tag `two_qubit/cz_optimize/fourier-v2` to save classified counts, the starting envelope, the complex peak and named parameters. It saves all three I weights, `i_coeff_1` through `i_coeff_3`, so the figure can be redrawn without knowing which was fixed. β is in seconds and angles are in rad. The starting duration is in the `duration` field of `/docs/run_values`, also in seconds. Labber exports only the named parameters and peaks.
 
-起點引用 `arb` 資產時，Native 檔也保存資產路徑和 SHA-256，包括 `flat_top` 的資產 ramp。若資產缺檔或內容已變更，Analyze 摘要會指出路徑和原因。分析用已保存的時長和樣本，不用目前資產重建起點。
+**Load** rejects old node-based results and reports that it needs `fourier-v2`. Open old files with the version that wrote them. Load also rejects new files that lack the starting duration. If only cfg cannot be restored, the figures remain available, but the spectrum has no bands for the frequencies to avoid and there is no writeback.
 
-## 審閱寫回並驗收
+When the starting pulse references an `arb` asset, the Native file also saves the asset path and SHA-256. This includes asset ramps for `flat_top`. If an asset is missing or has changed, the Analyze summary gives the path and reason. Analyze uses the saved duration and samples instead of reconstructing the starting point from the current asset.
 
-CMA 候選勝出時，提案包含一筆兩線共用的 arb 資產與兩行校準：整個 gate 寫到 `$coupler.gates.cz`，`$coupler.module.cz` 指向它。Gate 內兩支 inline pulse 共用新資產，gain 按最佳 `g` 和新舊包絡的輸出換算，兩個 local Z correction 也隨 gate 更新。載波、phase 和延遲取自該次 Run，不從目前表單或 Library 重讀。
+## Next step
 
-評估 0 勝出時不新增資產，兩行提案保留該次 Run 的原 gate 設定。若原 gate 引用的資產缺檔或內容已變更，Analyze 摘要指出路徑和原因，不提案原樣寫回。只有最佳分數高於評估 0 才預選提案。審閱後一起套用相依項目，再核對收據。
+If a CMA candidate wins, the proposal contains one shared arb asset and two calibration rows. One writes the complete gate to `$coupler.gates.cz`, and the other points `$coupler.module.cz` to it. Both inline pulses reference the new asset. The gain conversion uses the best `g` and the outputs of the old and new envelopes. The gate also updates both local Z corrections. The carrier, phase and delays come from that Run, not the current form or Library.
 
-用[普通 paired RB／IRB](../rb/guide.md)驗收。核對新 gate 的 pulse 和 correction，確認 slot 指向它。換一組未參與搜尋的 seeds，再比較 gate error 與 CI。不要用搜尋期間最高的 P(g,g) 當作改善證據。
+If evaluation 0 wins, the two proposed rows retain the original gate settings from that Run and add no asset. If an asset the original gate references is missing or has changed, the Analyze summary gives the path and reason and does not propose writing back the original. The proposal is preselected only if the best score exceeds evaluation 0. Review and apply the dependent items together, then check the receipt.
 
-共用操作見[量測流程](../../operator-workflow.md)。
+Validate with [ordinary paired RB / IRB](../rb/guide.md). Check the new gate's pulses and corrections and confirm that the slot points to it. Use seeds that were not in the search and compare gate error and CI. The highest P(g,g) during the search is not evidence of improvement.
+
+See [`zcu_lab/v2/operator-workflow.md`](../../operator-workflow.md) for the shared GUI steps.

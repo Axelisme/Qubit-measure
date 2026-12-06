@@ -4,7 +4,7 @@
 
 ## 選擇入口
 
-只需篩選初態時，在支援的普通入口選 `reset/herald` 或 `reset/mux_herald`。Pulse herald 用 `keep` 指定一個態。Mux herald 用 `keep` 指定一組 tone 條件，全部符合才保留該 shot。兩者都只留符合條件的一類，捨棄其他 shots，不保存 herald 分類。Mux 的 `keep` 鍵是完整 readout 的 tone 位置，不是 ADC 編號。設定範例見 [Two-qubit 操作指南](../two_qubit/guide.md#herald-reset-與獨立-heralded-入口)。
+只需篩選初態時，在支援的普通入口選 `reset/herald` 或 `reset/mux_herald`。Pulse herald 用 `keep` 指定一個態。Mux herald 用 `keep` 指定一組 tone 條件，全部符合才保留該 shot。兩者都只留符合條件的一類，捨棄其他 shots，不保存 herald 分類。Mux 的 `keep` 鍵是完整 readout 的 tone 位置，不是 ADC 編號。設定範例見 [Two-qubit 操作指南](../two_qubit/guide.md#herald-reset-and-dedicated-heralded-entries)。
 
 分析需要一類以上時，在 New Tab 選 **heralded**。這個選單和 **two_qubit** 並列。八個入口各自取得可見的 mux herald 與終端讀出，不再用 herald reset 篩選。Herald 與終端各有 Qubit1、Qubit2 的 g、e、Other，Native 保存每個已量座標的 81 格聯合計數，不保存逐 shot IQ。Herald Other 留在資料，不進主估計。各入口的 guide 解釋終端 Other、完成點與缺類如何影響分母和分析。
 

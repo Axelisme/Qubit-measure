@@ -1,10 +1,12 @@
-**Readers:** operator, agent. Measure the resonator center and full linewidth (FWHM) from a narrow one-tone sweep of complex IQ.
+**Readers:** operator, agent. Run the one-tone spectrum and review the resonance fit.
 
 # One-tone resonator spectrum
 
-Each shot plays one readout pulse → demodulates at that same swept RF → integrates over the ADC window. Each round covers the full RF grid. There is no qubit drive or state classification. Analyze fits both quadratures: the center locates the resonance, and FWHM gives its frequency width.
+Measure the resonator center and full linewidth (FWHM) from a narrow one-tone sweep of complex IQ.
 
-## Set up the sweep
+## Sequence and key settings
+
+Each shot plays one readout pulse → demodulates at that same swept RF → integrates over the ADC window. Each round covers the full RF grid. There is no qubit drive or state classification.
 
 - Bind `resonator` and measure flight time with [lookback](../../lookback/guide.md). If the center is unknown, start with [range find](../range_find/guide.md). Check **Gen ch**, **RO ch**, **NQZ** (output Nyquist zone), and **Mixer freq** (blank for a route without a mixer) against that wiring. **Gain** is DAC full-scale fraction, not power. Leave **Classifier** at None.
 - **Readout › Phase** rotates the transmitted carrier in degrees; it is not the Homophasal circle phase. **Pre-delay** moves the transmitted pulse but not **Trig offset**. Move the trigger by the same amount if the ADC window should stay at the same place on the pulse.
@@ -15,17 +17,22 @@ Each shot plays one readout pulse → demodulates at that same swept RF → inte
 
 For tab setup, refreshing sources, applying and saving, see [`zcu_lab/v2/operator-workflow.md`](../../operator-workflow.md).
 
-## Read the plots
+### Electrical delay seed
+
+**Electrical delay seed** (µs) applies to both fit modes. When Run or Load prepares Analyze, the field shows a saved delay only if both generator and ADC match the sweep in its captured parameter source. Otherwise the field starts blank. Keep or edit the seed to guide the fit without fixing the delay. Clear it for automatic search with a 100 µs cap. Analyze does not restore a cleared seed. Zero and negative seeds are valid. ADC flight time is not this calibration. The default hanger fit can select a different branch if the seed conflicts with the measured IQ.
+
+## Read the figures
+
+Analyze fits both quadratures: the center locates the resonance, and FWHM gives its frequency width.
 
 - **Run** plots `|mean(I + iQ)|` (a.u.) versus acquired absolute RF (MHz), with no shot SEM. Widen the scan if either flank is clipped. Increase averaging when noise hides the feature.
 - In **Analyze**, leave **Fit mode** at **One pole** for the single-resonance result below. Choose **Two poles** to fit a mixture to the same sweep without running again.
 - **One pole** shows three panels in one `fit` figure. All three omit the first and last measured sweep points, which are not fitted. The phase and magnitude model curves use a denser frequency grid. In the upper left, check whether normalized IQ follows the fitted circle after removing electrical delay and the fitted background. In the upper right, compare corrected phase (rad) with the ideal phase fit versus RF frequency (MHz). Systematic departures in either panel can reveal a mismatch even when magnitude agrees.
 - The bottom panel compares raw IQ magnitude (a.u.) with the total fit versus RF frequency (MHz). The dashed black line marks the fitted center, which need not coincide with the notch minimum. The legend gives center and FWHM in MHz, without fit standard errors. The panel also lists the loaded quality factor; for a hanger, it adds the coupling and internal quality factors. If the fitted parameters do not imply a positive internal quality factor, the panel labels it “not physical”. Choose **Resonance model** `hm` for a hanger notch, `t` for a transmission peak or `auto` to choose from magnitude.
 - The bottom panel draws the background envelope and lists its slope when **Fit amplitude background slope** is enabled. It lists the quadratic coefficient when **Fit phase background curvature** is enabled. Drop a term if the scan cannot distinguish it from the resonance.
-- **Electrical delay seed** (µs) applies to both fit modes. When Run or Load prepares Analyze, the field shows a saved delay only if both generator and ADC match the sweep in its captured parameter source. Otherwise the field starts blank. Keep or edit the seed to guide the fit without fixing the delay. Clear it for automatic search with a 100 µs cap. Analyze does not restore a cleared seed. Zero and negative seeds are valid. ADC flight time is not this calibration. The default hanger fit can select a different branch if the seed conflicts with the measured IQ.
 - The **Analyze figure** title and **Analyze summary** report the same fit-quality metrics. R² compares with the mean predictor (1 exact, 0 as good as the mean, negative worse). Normalized residual RMS divides RMS mismatch by the observed range. Both use the interior I and Q, not the magnitude alone. The title shows “unavailable” when a metric cannot be computed. Reps × Rounds are configured, not completed shots.
 
-## Fit a two-pole mixture
+### Fit a two-pole mixture
 
 Set **Resonance model** to `hm` for Hanger, `t` for Transmission, or `auto` to choose the response from the fitted window's magnitude. `auto` does not change **Fit mode**. The amplitude-slope and phase-curvature switches and electrical-delay seed apply to this fit too.
 
@@ -33,11 +40,15 @@ The figure and summary name the response used. All three panels compare the meas
 
 When the scan resolves both poles, the summary lists the centers from low to high frequency, their effective weights, and the **Common FWHM**. Blue marks the lower frequency and red the higher frequency, not qubit states. In corrected IQ, the dashed gray circle is a geometric reference at full weight, not another sweep. The blue and red circles scale that geometry by the corresponding fitted weights. The colored dots on the black curve mark the total fit at the two centers. In the phase and magnitude panels, the dashed colored curves show each pole at 100% weight using the same fit parameters. The vertical lines mark the centers, which need not coincide with magnitude minima or maxima.
 
-When the scan is unresolved, the panels show the data and the total fit without individual pole results. **FWHM fit estimate** comes from the total fit and is not a verified linewidth. A failed total fit reports an error instead. Two poles proposes no writeback, even when it resolves both poles.
+When the scan is unresolved, the panels show the data and the total fit without individual pole results. **FWHM fit estimate** comes from the total fit and is not a verified linewidth. A failed total fit reports an error instead.
 
 The centers, weights and widths are point estimates. The displayed digits do not indicate measurement precision. This scan stores mean IQ without per-point shot covariance, and the fit does not estimate parameter standard errors. The figure therefore has no error bars or fit confidence intervals. Check all three panels for systematic departures from the fit. See the [fitter contract](../../../../lib/zcu_tools/analysis/fitting/README.md#two-pole-iq-fitting) for what the data must support before the analysis reports individual poles.
 
-## Use the One pole fit
+## Next step
+
+Two poles proposes no writeback, even when it resolves both poles.
+
+### Use the One pole fit
 
 For a refined scan use `center_fit ± 1.5·FWHM_fit` with several samples per linewidth. The center correction is `center_fit − center_previous`. Confirm state separation separately; a resonance fit does not measure it.
 

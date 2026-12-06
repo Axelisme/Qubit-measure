@@ -4,9 +4,9 @@
 
 Sweep the qubit drives and detect spectral features in mean readout IQ. The fit estimates transition center and FWHM in MHz. It does not by itself identify the transition.
 
-**Sequence:** common reset → simultaneous drives at one frequency per tone → fixed-frequency mux readout after the longest drive.
+## Sequence and key settings
 
-## Key settings
+**Sequence:** common reset → simultaneous drives at one frequency per tone → fixed-frequency mux readout after the longest drive.
 
 Bind the `mux` alias to a `group/mux` with matching qubits and resonators in readout order. Check the full **Readout** module, including frequencies and ADCs for inactive tones. If there is no readout slot, the inline starting values use group wiring and resonator calibrations; verify gain and timing before Run.
 
@@ -16,8 +16,10 @@ Set each **Tones → Frequency → Start / Stop** around the expected transition
 
 In `mux_twotone_spectrum`, omitted inputs retain settings. Null `participants`, `sweeps` (clears all bounds) or `n` leaves missing required values at the pre-Run readiness check unless an override fills them. Null `model_type` is rejected by Analyze, after acquisition. See the [mux recipe inputs](../../../recipes/mux-guide.md#mux_twotone_spectrum).
 
-## Read the plots and use the result
+## Read the figures
 
 Live `measurement_i` and Analyze `fit_i` use the original tone index `i`, not the participant-list row. Live shows background-subtracted mean IQ magnitude against drive RF. Lorentzian Analyze uses the same magnitude. Sinc Analyze uses a signed principal-axis projection of background-subtracted IQ to retain its sidelobes. Its y-axis reads **Background-subtracted IQ projection (a.u.)**. With only one finite point, it uses I; subtracting that point as the background leaves zero contrast. Check that the center marks a resolved feature and that the linewidth is larger than the spacing and inside the span. There is no pointwise shot SEM. R² measures explained variation, normalized residual RMS measures mismatch relative to signal range, and the reported ± is fit uncertainty.
+
+## Next step
 
 Writeback proposes qubit `freq`, `kappa` and a frequency sample at the captured bias. Confirm the feature belongs to the intended transition before using the new center for Rabi. For shared controls see [zcu_lab/v2/operator-workflow.md](../../operator-workflow.md).

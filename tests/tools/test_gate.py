@@ -59,6 +59,7 @@ def test_main_rejects_a_failed_mcp_budget_check(
             stdout = "{}"
         return subprocess.CompletedProcess(command, 0, stdout, "")
 
+    # main cannot accept a synthetic budget checker result through its public interface.
     monkeypatch.setattr(subprocess, "run", external_tool)
 
     assert gate.main(["--base", "abcdef1234", "--no-fix"]) == gate_exit
@@ -86,6 +87,7 @@ def test_main_status_reports_mcp_budget_overages_without_a_base(
             )
         return subprocess.CompletedProcess(command, 0, "[]", "")
 
+    # Status mode has no public way to supply a synthetic budget measurement.
     monkeypatch.setattr(subprocess, "run", external_tool)
 
     assert gate.main([]) == 0
@@ -184,6 +186,35 @@ def test_main_reports_registry_key_paths_without_hiding_gate_failures(
         assert "not a verdict" in output
 
 
+@pytest.mark.parametrize(("argv", "expected"), [([], 0), (_COMPARE, 1)])
+def test_main_reports_example_violations_and_rejects_them_in_compare_mode(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    argv: list[str],
+    expected: int,
+) -> None:
+    def external_tool(
+        command: tuple[str, ...], **_kwargs: object
+    ) -> subprocess.CompletedProcess[str]:
+        if any(Path(part).name == "check_doc_examples.py" for part in command):
+            return subprocess.CompletedProcess(
+                command, 1, '{"violation_count": 1}', "docs/guide.md:2: Python syntax"
+            )
+        stdout = ""
+        if command[:2] == ("git", "rev-parse"):
+            stdout = "abcdef1234\n"
+        elif command[0] != "git":
+            stdout = "{}"
+        return subprocess.CompletedProcess(command, 0, stdout, "")
+
+    # main does not inject subprocess results; substitute only the external boundary.
+    monkeypatch.setattr(subprocess, "run", external_tool)
+
+    assert gate.main(argv) == expected
+    rows = [" ".join(row.split()) for row in capsys.readouterr().out.splitlines()]
+    assert ("FAIL doc examples" if argv else "doc examples 1") in rows
+
+
 def test_status_runs_a_shared_command_once_and_reads_each_count(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -207,6 +238,7 @@ def test_status_runs_a_shared_command_once_and_reads_each_count(
 
     # status has no check-list injection; substitute its external-command plan.
     monkeypatch.setattr(gate, "STATUS_CHECKS", checks)
+    # status does not expose subprocess calls needed to count invocations.
     monkeypatch.setattr(subprocess, "run", external_tool)
 
     assert gate.status(tmp_path, with_pyright=False) == {
@@ -214,6 +246,39 @@ def test_status_runs_a_shared_command_once_and_reads_each_count(
         "suppressions": "7",
     }
     assert calls == [command]
+
+
+@pytest.mark.parametrize(
+    ("checker", "name", "diagnostic"),
+    [
+        ("check_doc_readers.py", "doc readers", "guide.md: missing reader declaration"),
+        ("doc_relations.py", "markdown links", "guide.md:8: broken anchor"),
+    ],
+)
+def test_main_rejects_a_failed_document_check(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    checker: str,
+    name: str,
+    diagnostic: str,
+) -> None:
+    def external_tool(
+        command: tuple[str, ...], **_kwargs: object
+    ) -> subprocess.CompletedProcess[str]:
+        invokes_checker = any(Path(part).name == checker for part in command)
+        if invokes_checker and (checker != "doc_relations.py" or "--check" in command):
+            return subprocess.CompletedProcess(command, 1, diagnostic, "")
+        if command[:2] == ("git", "rev-parse"):
+            return subprocess.CompletedProcess(command, 0, "abcdef1234\n", "")
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    # main has no public way to supply a failing document check and its diagnostic.
+    monkeypatch.setattr(subprocess, "run", external_tool)
+
+    assert gate.main(_COMPARE) == 1
+    output = capsys.readouterr().out
+    assert f"FAIL {name}" in output
+    assert diagnostic in output
 
 
 def test_formatting_runs_before_anything_measures_the_code() -> None:
@@ -227,6 +292,9 @@ def test_formatting_runs_before_anything_measures_the_code() -> None:
         "script awaits",
         "mcp text budget",
         "registry key paths",
+        "doc readers",
+        "markdown links",
+        "doc examples",
         "ratchet",
     ]
 
@@ -240,6 +308,9 @@ def test_the_ratchet_runs_even_when_no_python_file_changed() -> None:
         "script awaits",
         "mcp text budget",
         "registry key paths",
+        "doc readers",
+        "markdown links",
+        "doc examples",
         "ratchet",
     ]
 
@@ -285,6 +356,7 @@ class _StubRatchet:
 def _run_gate_with_ratchet_outcome(
     monkeypatch: pytest.MonkeyPatch, ratchet: gate.Outcome
 ) -> tuple[int, list[str]]:
+    # main does not accept a synthetic ratchet base or changed-file list.
     monkeypatch.setattr(_support, "load_tool", lambda _name: _StubRatchet)
 
     def fake_run_step(step: gate.Step, _root: Path) -> gate.Outcome:
@@ -292,6 +364,7 @@ def _run_gate_with_ratchet_outcome(
             return ratchet
         return gate.Outcome(step.name, step.command, 0, "", "")
 
+    # main has no public input for a failed ratchet receipt.
     monkeypatch.setattr(gate, "run_step", fake_run_step)
     lines: list[str] = []
     monkeypatch.setattr(
@@ -366,6 +439,7 @@ def test_measure_reports_external_receipts(
 ) -> None:
     check = gate.Check("probe", ("external-check",), count_key)
     receipt = subprocess.CompletedProcess(check.command, returncode, stdout, "")
+    # measure does not accept a completed process with a synthetic receipt.
     monkeypatch.setattr(gate.subprocess, "run", Mock(return_value=receipt))
 
     assert gate.measure(check, tmp_path) == expected

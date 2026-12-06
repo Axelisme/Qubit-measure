@@ -1,10 +1,12 @@
-**Readers:** operator, agent. Track a resonator notch versus DC bias to locate fluxonium half- and integer-flux symmetry points.
+**Readers:** operator, agent. Run the one-tone flux sweep and review the symmetry points.
 
 # One-tone flux dependence
 
-Set DC bias → sweep absolute readout RF → at each frequency play one readout pulse and integrate its demodulated IQ. Average the shots at each frequency before moving to the next bias.
+Track a resonator notch versus DC bias to locate fluxonium half- and integer-flux symmetry points.
 
-## Set the sweep
+## Sequence and key settings
+
+Set DC bias → sweep absolute readout RF → at each frequency play one readout pulse and integrate its demodulated IQ. Average the shots at each frequency before moving to the next bias.
 
 - Bind qubit and resonator. Use [lookback](../../lookback/guide.md) for flight time and [one-tone spectroscopy](../freq/guide.md) for a low-gain center and linewidth. Check the Readout channels and ADC window. **Trig offset** starts at flight time + `5/(2π·κ)` µs for κ in MHz, or flight time alone without κ. Pulse length covers trigger plus **RO length** (template length minus 0.03 µs), and is at least the template length. Without flight time, trigger and pulse length are required blanks.
 - **Post-delay** lets the cavity empty. Start at `5/(2π·κ)` µs; to calibrate this wait, compare herald → nominal Xπ with a longer wait.
@@ -13,7 +15,7 @@ Set DC bias → sweep absolute readout RF → at each frequency play one readout
 
 For tab setup, refreshing sources, applying and saving, see [`zcu_lab/v2/operator-workflow.md`](../../operator-workflow.md).
 
-## Read the map and pick symmetry points
+## Read the figures
 
 Live shows `|mean(I + iQ)|` (a.u.) versus bias and absolute RF (MHz), with a cut at the latest bias. Blank columns are unmeasured, not zero. Neither panel shows population or shot SEM.
 
@@ -21,7 +23,7 @@ In the picker, track the notch. Drag the red line to half flux and blue to integ
 
 **Done** plots the accepted lines. **Bias period** is twice their separation in source units, not a fitted parameter with a standard error. If a pick falls at the scan edge, extend the bias range. If the notch is clipped, extend the RF window before picking. Without restorable cfg the final plot uses device units and omits Reps × Rounds.
 
-## Use the calibration
+## Next step
 
 With a compatible capture and Run device snapshot, writeback offers the swept device's signed period, qubit offset, and a raw calibration record. The period keeps its old sign, initially positive. Offset is preselected and uses `0.5 − half_fit/period_s − Σ V_o/period_o`, where the sum uses only other calibrated devices at Run start. Missing values count as zero. The preview lists their contributions; review period and offset separately.
 

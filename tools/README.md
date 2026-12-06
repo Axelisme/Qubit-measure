@@ -37,8 +37,9 @@
 | `check_mcp_text_budget.py` | `tools/check_mcp_text_budget.py [--timeout <seconds>]` | 0 預算內、1 超額、2 收集失敗 | 現況、比較 |
 | `check_registry_key_paths.py` | `tools/check_registry_key_paths.py` | 0 登錄成功（可有警告）；載入或登錄失敗時非零 | 現況計數、比較提示 |
 | `check_experiment_imports.py` | `lint-imports`，不經 Python 前綴 | 由 lint-imports 回報 0 通過、1 失敗 | import contracts |
-| `check_doc_readers.py` | `tools/check_doc_readers.py [--root <repo>]` | 0 宣告完整、1 有缺口 | 否 |
-| `doc_relations.py` | `tools/doc_relations.py <base>` 或 `tools/doc_relations.py --check` | diff 0 成功、2 base 錯誤；check 0 連結存在、1 有違規 | 否 |
+| `check_doc_readers.py` | `tools/check_doc_readers.py [--root <repo>]` | 0 無違規、1 有違規 | 現況、比較 |
+| `doc_relations.py` | `tools/doc_relations.py <base>` 或 `tools/doc_relations.py --check` | diff 0 成功、2 base 錯誤；check 0 無違規、1 有違規 | `--check`：現況、比較 |
+| `check_doc_examples.py` | `tools/check_doc_examples.py [--root <repo>]` | 0 無違規、1 有違規 | 現況、比較 |
 | `check_pytest_collection.py` | `tools/check_pytest_collection.py` | 0 四組一致、1 收集失敗或不一致 | 否，另跑 |
 | `quality_report.py` | `tools/quality_report.py snapshot` 或 `tools/quality_report.py compare <before> <after>` | 0 報表完成、2 無法產生或比較 | 否 |
 | `entry_snapshot.py` | `tools/entry_snapshot.py capture --output DIR [--select NAME ...]` 或 `tools/entry_snapshot.py compare BEFORE AFTER`，見 [Entry 快照](#entry-快照) | capture：0 每個所選 adapter 都有記錄，1 工具或環境錯誤，2 用法錯誤；compare：0 表單相同，1 有差異，2 用法、讀取或格式錯誤 | 否，手動比較表單 |
@@ -210,7 +211,7 @@ Fresh FTF point 的 `qubit.kappa` 是模型線寬，單位是 MHz。用 Q1 的 �
 
 查掃頻窗的校準來源、可編輯的表單初值與案例覆寫的分工，見[作者指南〈校準初值政策〉](../zcu_lab/v2/measure-authoring.md#校準初值政策)。
 
-工具的 `ftf-demo/initial` 將 `$coupler.module.cz` 綁到 `$coupler.gates.cz`。Gate 內有 Q1／Q2、兩支 inline pulse 和兩個僅供路徑計時的 correction。校準順序見 [Joint readout 到 local Z 的校準路線](../zcu_lab/v2/two_qubit/guide.md#joint-readout-到-local-z-的校準路線)。Local Z 的擬合不會直接改 library，參見 [Preview 與 Apply](../zcu_lab/v2/two_qubit/local_z/guide.md#preview-與-apply)。
+工具的 `ftf-demo/initial` 將 `$coupler.module.cz` 綁到 `$coupler.gates.cz`。Gate 內有 Q1／Q2、兩支 inline pulse 和兩個僅供路徑計時的 correction。校準順序見 [Joint readout 到 local Z 的校準路線](../zcu_lab/v2/two_qubit/guide.md#calibration-sequence-from-joint-readout-to-local-z)。Local Z 的擬合不會直接改 library，參見 [Preview 與 Apply](../zcu_lab/v2/two_qubit/local_z/guide.md#next-step)。
 
 查序列內的脈衝磁通線設定，見 [FTF `flux_lines` 欄位與限制](../zcu_lab/simulation_envs/FTF/field-guide.md#flux-lines序列內磁通校準與濾波)。查 point 裡的 DC 磁通校準，見 [ADR-0082〈Component 保存 offset 與 signed periods〉](../docs/adr/0082-component-flux-frame.md#component-保存-offset-與-signed-periods)。
 
@@ -1350,7 +1351,7 @@ uv run --directory <worktree> --no-sync -- python tools/check_doc_readers.py
 ```
 
 `check_doc_readers.py` 以 `git ls-files` 選取 tracked `*.md`，不檢查 untracked 文件。
-它依 [讀者宣告規範](../CLAUDE.md#讀者宣告)，略過 YAML front matter 後檢查前 8 行。
+它依 [讀者宣告規範](../docs/documentation.md#讀者宣告)，略過 YAML front matter 後檢查前 8 行。
 這是固定行數窗口，不解析 Markdown 段落。
 ADR 與討論快照豁免，但 `docs/adr/README.md` 與 `docs/discussions/INDEX.md` 仍受檢查。
 `lib/` 與 `tests/` 下的 `README.md` 另檢查 `**Last updated:** YYYY-MM-DD`。
@@ -1390,7 +1391,13 @@ uv run --directory <worktree> --no-sync -- python tools/doc_relations.py --check
 
 `doc_relations.py --check` 檢查所有 tracked Markdown：相對連結必須指到 tracked 檔案或含有 tracked 檔案的目錄，
 不得用 `.py#L<n>` 釘行號；`ADR-NNNN` 必須對應 `docs/adr/` 或 `docs/adr/retired/` 下的檔案。
-連結檢查略過 fenced code block 的示例，包括 fence 行本身。Fence 由行首最多三個空白後、
+指向 Markdown 的行內連結若帶有錨點，目標文件必須定義該錨點。同頁連結也要檢查。
+標題產生 GitHub 式錨點：保留連結的顯示文字和 code span 的字面內容，略過 code span 外的強調標記和 HTML tag，再轉成小寫。
+保留字母、數字、組合記號、空白、`-`、`_`，並將每個空白換成 `-`。重名依序加 `-1`、`-2`，跳過已用的錨點。
+`<a id="…">` 或 `<a name="…">` 也能明確定義錨點。檢查前會解碼百分比編碼的 fragment。
+討論快照與退休 ADR 只檢查帶錨點的 Markdown 連結，不檢查其餘相對連結與 ADR 引用。
+Code span 內的連結與 `<a>` 不算連結或明確錨點。
+連結和錨點檢查略過 fenced code block，包括 fence 行本身。Fence 由行首最多三個空白後、
 至少三個連續 backtick 或 tilde 開啟；backtick fence 的附加文字不能含 backtick。
 結束行使用同一種字元，長度至少等於開啟行，後面只能有空白。未結束的 block 延續到該文件結尾。
 正文連結仍依原文件行號回報，`ADR-NNNN` 在 fenced code 內也照常檢查。
@@ -1398,6 +1405,28 @@ uv run --directory <worktree> --no-sync -- python tools/doc_relations.py --check
 
 `--root <repo>` 指定另一個 checkout。`related_documents`、`search_terms`、`find_hits` 與 `check_references`
 接受路徑到文字的 mapping，不讀檔；合成來源測試位於 `tests/tools/test_doc_relations.py`。
+
+## Markdown Python examples
+
+```bash
+uv run --directory <worktree> --no-sync -- python tools/check_doc_examples.py
+```
+
+工具檢查 tracked Markdown 中標為 `python` 的 fenced code block。
+它略過 `docs/adr/`、`docs/discussions/`、`docs/simulator-attempts/` 的凍結文件和 `notebook_md/` 下的 notebook 來源。
+無法獨立解析的節錄、偽碼或引用讀者自行建立的模組，改標為 `python fragment`。
+如果內容不是 Python，就用對應的語言標記，例如 `asm`。
+
+`check_sources(sources, repo_packages, resolve_import=...)` 接受 repo 相對路徑到 Markdown 文字的 mapping 和 repo 頂層模組名集合。
+它解析範例，並把指向 repo 的絕對 import 交給解析器。解析器接收模組名與匯入名稱；沒有匯入名稱時傳 `None`。
+解析成功回 `None`，失敗時拋出附診斷的 `ImportError`。`check_sources` 回傳依路徑和行號排序的違規，不載入模組或執行範例。
+
+`main(argv)` 從 checkout 根目錄及 `lib/` 下的 tracked Python 路徑取得頂層模組名，並傳入實際載入模組的解析器。
+模組載入時不得操作硬體或啟動背景工作。載入時拋出的 `SystemExit` 會列為違規，檢查繼續。
+`--root <repo>` 可指定 checkout，預設使用工具所在的 checkout。執行環境須有目標 checkout 的依賴。
+
+stdout 的 JSON 包含 `status`、`violation_count` 與 `violations`。stderr 逐筆列出 `<path>:<line>: <reason>`。
+無違規回傳 0，有違規回傳 1。Git、解碼或讀檔失敗仍會拋出錯誤。
 
 ## Routing telemetry analysis
 
@@ -1510,10 +1539,11 @@ uv run --directory <worktree> --no-sync -- python tools/gate.py --base <lane 起
 ```
 
 `gate.py` 是日常入口。它依序執行：受影響檔案的 ruff import 排序與 formatter、
-`lint-imports`、lab script await guardrail、measure MCP 文字預算、[registry key 路徑檢查](#registry-key-paths)，然後 ratchet。
+`lint-imports`、lab script await guardrail、measure MCP 文字預算、[registry key 路徑檢查](#registry-key-paths)、文檔檢查，然後 ratchet。
+文檔檢查執行[讀者宣告檢查](#markdown-reader-declarations)、[Markdown 連結和引用檢查](#document-relations)與 [Markdown Python 範例檢查](#markdown-python-examples)。任一項有違規，gate 回傳非零。
 部分檢查會掃描全樹或啟動子程序，耗時不只由改動檔案數決定。Pyright 現況檢查另以 `--with-pyright` 啟用，不保證固定秒數。
 
-省略 `--base` 時回報現況，列出全樹的絕對數字，不給候選判定。`registry key paths` 列取 JSON 收據的診斷筆數；若未收到收據，顯示 `unreadable`。
+省略 `--base` 時回報現況，不給候選判定。`registry key paths` 和 `doc readers` 列取 JSON 收據的違規筆數；若未收到收據，顯示 `unreadable`。`markdown links` 依檢查的 exit code 顯示 `green` 或 `RED`。
 `docstring` 列執行 `ruff check --isolated --select D100,D101,D102,D103 --output-format json tools`，只報告缺少 docstring 的命中數，不影響 exit code，也不加入比較模式的硬性步驟：
 
 ```bash

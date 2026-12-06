@@ -16,7 +16,7 @@ Start Pump and Stokes with the swept **Stokes lead** → wait for the later puls
 
 See [`zcu_lab/v2/operator-workflow.md`](../../../operator-workflow.md) for the shared GUI steps.
 
-## Read the plots
+## Read the figures
 
 Live shows measured g/e/f fractions versus requested Stokes lead in µs; unfinished points stay blank. Analyze skips unfinished or empty points and rejects a scan with no completed points. It requires valid saved cfg and rejects a wrong classifier type. With a usable saved matrix, it plots measured and corrected fractions in separate panels. Corrected values can lie outside [0, 1].
 

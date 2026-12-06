@@ -1,24 +1,30 @@
-**讀者：** operator、agent。用兩個 spectator Ramsey 分支估計 idle ZZ 的頻差。
+# Conditional Ramsey and idle ZZ
 
-# Conditional Ramsey 與 idle ZZ
+**Readers:** operator, agent. Estimate the idle ZZ frequency shift from two spectator Ramsey branches.
 
-每發做 **可選 Reset → spectator I 或 Xπ → target π/2 → 自由演化 → target π/2 相位投影 → mux 終端讀出**。未 reset 時，spectator 是兩個熱 ensemble 上的名目分支，不是純 g／e 態。
+Without reset, the nominal I and Xπ branches describe thermal ensembles, not pure spectator g and e states.
 
-## 設定表單
+## Sequence and key settings
 
-- 核對 [qubit 位置與 mux tone 次序](../guide.md#綁定位置與讀出-tones)；不需綁 coupler。**Ramsey target** 初選 Qubit1。兩顆的 Xπ 與 Xπ/2 引用各自的 `x180`、`x90` slot，缺 slot 留空。同一顆的脈衝須在同一 drive channel、兩顆分用不同 channel。用校準脈衝與完整 **Mux readout**，兩個位置須有同讀出設定下的 GE circles 與 GE Post 半徑。
-- **Programmed Ramsey detuning** 留白待填。第二個 π/2 的相位是第一個的相位加 `360° × detuning (MHz) × actual delay (µs)`，不改 RF。取絕對值大於近期 Ramsey 頻率誤差與預估 |ζ| 之和的非零 detuning，確保兩分支同頻率符號側。
-- **Ramsey free-evolution delay** 從 0–10 µs、101 點起填，需至少六個不同且等距的實際延遲。最快 fringe 每週期至少 10 點（2 MHz 時步距不超過 0.05 µs）；若要看衰減，窗口取約 3×T2*。太短只看到部分振盪或衰減，fit 得外推；太疏會把快速條紋看成低頻。
-- **Coupler DC source** 留空不動 DC；若掃 bias，用 **DC source unit** 選 A、V 或 native，並以同單位填 **Coupler DC bias sweep**。不補償其他 loop，結束或 Stop 不復原偏壓。**Reset** 留空不發射；若選 mux herald，核對[讀出與等待](../guide.md#herald-reset-與獨立-heralded-入口)。
+Each shot runs **optional Reset → spectator I or Xπ → target π/2 → free evolution → target π/2 phase projection → terminal mux readout**.
 
-## 讀 Run 與 Analyze 圖
+- Check [qubit positions and mux tone order](../guide.md#bind-qubit-positions-and-readout-tones). No coupler binding is required. **Ramsey target** starts at Qubit1. Each qubit's Xπ and Xπ/2 reference its own `x180` and `x90` slots and stay blank if the slots are missing. A qubit's pulses share a drive channel, and the two qubits use different channels. Use calibrated pulses and the full **Mux readout** with GE circles and GE Post radii for both positions under the same readout settings.
+- **Programmed Ramsey detuning** starts blank. The second π/2 phase is the first phase plus `360° × detuning (MHz) × actual delay (µs)`. The RF is unchanged. Choose a nonzero detuning whose magnitude exceeds the sum of the recent Ramsey frequency error and the expected |ζ| so both branches have the same frequency sign.
+- Start **Ramsey free-evolution delay** at 0–10 µs with 101 points. Use at least six distinct, evenly spaced actual delays. Sample the fastest fringe at least 10 times per period. At 2 MHz the step must be no more than 0.05 µs. To see the decay, cover about 3×T2*. A short window captures only part of the oscillation or decay and forces the fit to extrapolate. Sparse sampling can make fast fringes look slow.
+- Leave **Coupler DC source** blank to leave DC unchanged. For a bias sweep, select A, V or native in **DC source unit** and fill **Coupler DC bias sweep** in that unit. The scan does not compensate other loops or restore the bias on completion or Stop. Leave **Reset** blank to omit it. For mux herald, check [readout and wait](../guide.md#herald-reset-and-dedicated-heralded-entries).
 
-- **Ramsey contrast**：各 bias 比較 spectator I／Xπ 兩色的 `(N_e−N_g)/N_total` 對實際延遲。Other 單發記 0 並留在分母。棒是保留 shots 的樣本標準差除以 √N，少於兩發不畫；不是 fit 誤差或輪間散布。無保留 shots 時不畫點；零對比時畫在 0。
-- **Analyze** 疊兩條衰減餘弦，任一分支缺必要延遲或無保留 shots 不給頻率。頻率旁的 ± 是 fit SE；R² 是解釋的起伏比例，normalized RMS 是殘差 RMS／實測峰谷差，相對頻率誤差是頻率 SE／|f|。不以這些量設自動門檻。
-- 多 bias 的 **Conditional fringe shift** 連接各 bias 獨立估出的 ζ。缺值斷線。棒為兩分支頻率 SE 平方和開根，不是 shot SEM。
+## Read the figures
 
-## 決定是否採用頻差
+- **Ramsey contrast** compares the two spectator I and Xπ series of `(N_e−N_g)/N_total` against actual delay at each bias. Other counts as zero in the numerator and stays in the denominator. Bars are the retained-shot sample SD divided by √N, not fit uncertainty or round-to-round spread. Fewer than two shots gives no bar. No retained shots gives no point. A measured zero contrast appears at zero.
+- **Analyze** overlays two decaying cosines. A branch missing a required delay or retained shots has no frequency estimate. The ± next to a frequency is the fit SE. R² is the fraction of variation explained. Normalized RMS is the residual RMS divided by the measured peak-to-peak span. Relative frequency error is frequency SE divided by |f|. None is an automatic threshold.
+- For multiple bias points, **Conditional fringe shift** connects ζ estimates fitted independently at each bias. Missing values break the line. The bar is the square root of the sum of squared frequency SEs from the two branches, not shot SEM.
 
-兩分支同側時，`f = sign(detuning) × |f|`，`ζ = f(Xπ) − f(I)`，共同人工相位斜率相消。若 |f| 到 0 或 2|detuning| 的距離 ≤ `max(1/實際時間跨度, 頻率 SE)`，Analyze 不報 signed f 或 ζ。先依圖上原因補窗口、保留取樣密度，或在同側前提不明時重校 target RF／調 detuning。熱混合可能讓單頻模型失配；這是名目分支頻差，不等於純 Hamiltonian ζ。掃 bias 時複測低 |ζ| 且誤差可辨的候選；沒有 writeback。
+### Assign the frequency sign
 
-舊檔見[家族載入說明](../guide.md#opendefaults-與人工-apply)。共用操作見 [`zcu_lab/v2/operator-workflow.md`](../../operator-workflow.md)。
+When the two branches have the same frequency sign, `f = sign(detuning) × |f|` and `ζ = f(Xπ) − f(I)`. The added phase ramp cancels. If the distance from |f| to either 0 or 2|detuning| is ≤ `max(1 / actual time span, frequency SE)`, Analyze reports neither signed f for that branch nor ζ. Thermal mixing can make a single-frequency model a poor fit. This is a frequency difference between nominal branches, not the pure Hamiltonian ζ.
+
+## Next step
+
+Use the reason shown in the figure to extend the window without reducing sampling density. If the shared frequency sign is in doubt, recalibrate the target RF or adjust the detuning. After a bias sweep, remeasure low-|ζ| candidates whose uncertainties allow you to distinguish them. There is no writeback.
+
+For older files, see the [family load note](../guide.md#open-defaults-and-manual-apply). For common GUI actions, see [`zcu_lab/v2/operator-workflow.md`](../../operator-workflow.md).

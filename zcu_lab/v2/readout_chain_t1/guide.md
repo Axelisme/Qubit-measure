@@ -4,10 +4,12 @@
 
 This experiment estimates the g/e relaxation time T1 and the thermal
 transition rates from how the correlation between readouts decays over a
-wait. It needs one single-tone readout. It needs no π pulse, no qubit
-frequency and no IQ classifier.
+wait.
 
-## Sequence
+## Sequence and key settings
+
+It needs one single-tone readout. It needs no π pulse, no qubit
+frequency and no IQ classifier.
 
 One cycle repeats `wait τ → read → read` eight times. All 16 reads use the
 same readout settings, and the next cycle starts right after the last read.
@@ -15,13 +17,11 @@ Each wait point gets Reps cycles per round. Each round repeats the acquisition
 and adds into the same sums. Run saves 90 IQ moment sums and a cycle count per
 wait, not single shots.
 
-## Settings
-
 Start the wait at 0 and set Stop to about 1.5 times the expected T1. Use at
 least 31 points. If the plot shows little decay, extend the range and run
 again before trusting the fit.
 
-## Read the plot
+## Read the figures
 
 Each blue dot is `r(τ)`, the correlation between the second read before a
 wait and the first read after it. The experiment pools the same-pair IQ
@@ -55,8 +55,6 @@ residual over all 90 statistics, and `J/dof` near 1 means the model matches
 the data within noise. When `J` exceeds `dof + 3√(2·dof)`, the status adds a
 residual warning, and the result may be a wrong solution.
 
-## Use the result
-
 Analyze lists T1, the thermal e population and both thermal transition rates
 with standard errors. When the up rate fits to zero, the population shows a
 one-sided 95% upper limit if one can be estimated. The thermal e population
@@ -79,6 +77,8 @@ transition parameters stay in the analysis result and the MCP reply. The
 statuses "f not significant" and
 "Three-state fit incomplete" report the two-state result. Either can still
 carry a residual warning.
+
+## Next step
 
 The experiment does not report temperature. For positive rates with Γ↓ > Γ↑,
 take the g to e transition frequency `f_ge` in Hz from a separate
