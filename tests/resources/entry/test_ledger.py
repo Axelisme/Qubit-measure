@@ -160,13 +160,12 @@ def test_large_ledger_parses_only_new_tail_after_append(
         assert tuple(
             item.event for item in reader.get_many((added.id, history[0].id, added.id))
         ) == (added, history[0], added)
+        assert reader.get(added.id).event == added
         assert reader.events() == (*history, added)
 
         decoded_lines = [call.args[1] for call in parsed.call_args_list]
         assert len(decoded_lines) <= 1, "historical events must not be parsed again"
         assert all(line == added.model_dump_json() for line in decoded_lines)
-
-    assert writer.get(added.id).event == added
 
 
 def test_accepted_complex_uses_tag_in_payload_and_persisted_ledger(
