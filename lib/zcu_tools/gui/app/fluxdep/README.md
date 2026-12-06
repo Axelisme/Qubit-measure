@@ -1,6 +1,6 @@
 # `zcu_tools.gui.app.fluxdep` flux-dependence analysis GUI
 
-**Last updated:** 2026-11-23，MCP 等待與流程依賴
+**Last updated:** 2026-12-06，離線頻譜升級入口
 
 **讀者：** framework-dev。通量頻譜分析 GUI 的狀態、互動與搜尋分工。
 
@@ -139,7 +139,7 @@ Provider 錯誤指名 component 與 kind，dialog 顯示錯誤，service 也記�
 
 Processed collection 只讀寫 spectrums v2。每張譜保存 offset、signed period、儀器身分與選填 snapshot。
 Reload 從 offset/period 算回 half/integer 線，不再加入 snapshot 的儀器貢獻。
-舊 collection 須先用 `scripts/upgrade_spectrums.py` 升級。
+舊 collection 須先用 `python -m migrations.upgrade_spectrums` [離線升級](../../../../../docs/storage-format-history/fluxdep-spectrums-v2.md#明確升級)。
 
 ### State 邊界（main-thread 不變式）
 

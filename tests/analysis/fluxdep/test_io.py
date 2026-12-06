@@ -94,7 +94,7 @@ def test_non_overwriting_dump_rejects_unsupported_header_without_changes(
             handle.attrs.update(format=format_name, version=version)
         handle.create_group("legacy")
     original = path.read_bytes()
-    with pytest.raises(ValueError, match="scripts/upgrade_spectrums.py"):
+    with pytest.raises(ValueError, match=r"python -m migrations\.upgrade_spectrums"):
         dump_spectrums(str(path), {}, mode=mode)
     assert path.read_bytes() == original
     dump_spectrums(str(path), {}, mode="w")
@@ -137,7 +137,7 @@ def test_unsupported_collection_requires_explicit_upgrade(tmp_path, version):
         if version is not None:
             handle.attrs.update(format="zcu.fluxdep-spectrums", version=version)
     original = path.read_bytes()
-    with pytest.raises(ValueError, match="scripts/upgrade_spectrums.py"):
+    with pytest.raises(ValueError, match=r"python -m migrations\.upgrade_spectrums"):
         load_spectrums(str(path))
     assert path.read_bytes() == original
 

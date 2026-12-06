@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 from zcu_tools.analysis.fluxdep.io import load_spectrums
 
-from scripts.upgrade_spectrums import main
+from migrations.upgrade_spectrums import main
 
 
 @pytest.fixture
