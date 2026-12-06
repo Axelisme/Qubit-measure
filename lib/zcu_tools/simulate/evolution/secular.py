@@ -7,7 +7,7 @@ from hashlib import sha256
 from math import isclose, isfinite
 from struct import pack
 from threading import Lock
-from typing import ClassVar, Literal
+from typing import TYPE_CHECKING, ClassVar, Literal
 
 import numpy as np
 from numpy.typing import NDArray
@@ -16,6 +16,9 @@ from ..baths import CoherenceGroup as CoherenceGroup
 from ..baths import CoherenceLine as CoherenceLine
 from ._validation import density, hermitian, integers, owned, ragged, shape
 from .routing_history import RoutingHistory
+
+if TYPE_CHECKING:
+    from .kernels._secular import SecularBathMap
 
 FluxLevel = tuple[int, ...]
 """One integer per loop: flux = round DC + level * 1e-3 Phi0.
@@ -478,6 +481,7 @@ class ModelSource:
         self._owns_history = history is None
         self._expansion = expansion
         self._models: dict[FluxLevel, SecularModel] = {}
+        self._secular_baths: dict[FluxLevel, SecularBathMap] = {}
         self._shift_models: dict[ModelIdentity, SecularModel] = {}
         self._shifts: dict[bytes, SegmentShift] = {}
         self._lock = Lock()
@@ -508,9 +512,27 @@ class ModelSource:
         not recursively call this same source while holding its build lock.
         """
         with self._lock:
-            if level not in self._models:
-                self._models[level] = self._build(level)
-            return self._models[level]
+            return self._model_locked(level)
+
+    def _model_locked(self, level: FluxLevel) -> SecularModel:
+        if level not in self._models:
+            self._models[level] = self._build(level)
+        return self._models[level]
+
+    def secular_bath(
+        self, level: FluxLevel, build: Callable[[SecularModel], "SecularBathMap"]
+    ) -> "SecularBathMap":
+        """Return the kernel owner's immutable bath data for a physical level.
+
+        Use the same bath builder on all calls. It receives the unshifted model
+        and runs at most once successfully per level until close(). Access and
+        construction serialize; the builder must not call back into this source.
+        Builder errors propagate unchanged and the failed bath is not cached.
+        """
+        with self._lock:
+            if level not in self._secular_baths:
+                self._secular_baths[level] = build(self._model_locked(level))
+            return self._secular_baths[level]
 
     def register_shift(self, shift: SegmentShift) -> bytes:
         """Register a correction and return its span-independent content bytes.
@@ -580,7 +602,7 @@ class ModelSource:
             return self._shift_models[identity]
 
     def close(self) -> None:
-        """Release model caches and owned history; reusable after closing.
+        """Release model and bath caches and owned history; reusable after closing.
 
         A borrowed history is unchanged. An owned history is cleared and its
         old preparations become ineligible for reuse until evolved again.
@@ -590,6 +612,7 @@ class ModelSource:
         """
         with self._lock:
             self._models.clear()
+            self._secular_baths.clear()
             self._shift_models.clear()
             self._shifts.clear()
             if self._owns_history:

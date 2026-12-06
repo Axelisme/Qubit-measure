@@ -5,13 +5,12 @@ model's energy basis. Callers supply time steps, Hamiltonian phases and frames.
 """
 
 from dataclasses import dataclass
-from functools import cached_property
 
 import numpy as np
 from numba import njit
 from numpy.typing import NDArray
 from scipy.linalg import expm
-from scipy.sparse import block_diag, csr_matrix
+from scipy.sparse import csr_matrix
 from scipy.sparse.csgraph import connected_components
 
 from ...baths import population_generator
@@ -37,37 +36,45 @@ def coherence_decay(model: SecularModel) -> NDArray[np.float64]:
     return relaxation_decay(model.rates_per_ns) + model.dephasing_per_ns
 
 
+# (B,W) positions in the coupled vector and (B,W,W) square matrices.
+_BlockBatch = tuple[NDArray[np.int64], NDArray[np.complex128]]
+
+
+@dataclass(frozen=True)
+class _TransferLayout:
+    """Shared pair indices, column norms and same-size generator batches."""
+
+    rows: NDArray[np.int64]
+    cols: NDArray[np.int64]
+    outgoing: NDArray[np.float64]
+    batches: tuple[_BlockBatch, ...]
+
+
 @dataclass(frozen=True)
 class CoupledCoherences:
     """Map of the coupled entries of a density, independent of other entries.
 
     rows and cols select the coupled entries in the (M,M) density.
-    mapping is their exact complex CSR map. Independent factors apply decay
-    and phase without transfer. error_weights bound the omitted contribution
-    per unit input magnitude, up to the scalar allowance scale.
+    batches hold the exact dense maps for independent blocks, grouped by order.
+    Independent factors apply decay and phase without transfer. error_weights
+    bound the omitted contribution per unit input magnitude, up to the scalar
+    allowance scale.
     """
 
     rows: NDArray[np.int64]
     cols: NDArray[np.int64]
-    mapping: csr_matrix
+    batches: tuple[_BlockBatch, ...]
     independent: NDArray[np.complex128]
     error_weights: NDArray[np.float64]
     allowance_scale: float
 
     @property
     def nbytes(self) -> int:
-        """Return the byte size of the stored indices and sparse map."""
-        mapping = self.mapping
-        arrays = (
-            self.rows,
-            self.cols,
-            self.independent,
-            self.error_weights,
-            mapping.data,
-            mapping.indices,
-            mapping.indptr,
+        """Return the byte size of stored indices, factors and block maps."""
+        arrays = (self.rows, self.cols, self.independent, self.error_weights)
+        return sum(values.nbytes for values in arrays) + sum(
+            positions.nbytes + matrices.nbytes for positions, matrices in self.batches
         )
-        return sum(values.nbytes for values in arrays)
 
     def apply(self, rho: NDArray[np.complex128], budget: float) -> None:
         """Advance coupled entries in a writable density at the per-segment budget."""
@@ -76,7 +83,9 @@ class CoupledCoherences:
         if self.error_weights @ np.abs(initial) <= self.allowance_scale * budget:
             rho[rows, cols] = self.independent * initial
         else:
-            rho[rows, cols] = self.mapping @ initial
+            for positions, matrices in self.batches:
+                evolved = matrices @ initial[positions, None]
+                rho[rows[positions], cols[positions]] = evolved[..., 0]
 
 
 @dataclass(frozen=True)
@@ -86,82 +95,59 @@ class SecularBathMap:
     Unlike the element-wise SecularBath WorkPlan fact in _workload_facts, this
     owner retains common-bath transfer and builds coupled propagation maps.
 
-    population_generator is Q on the M populations, in ns^-1.
-    coherence_decay is the (M,M) element-wise decay in ns^-1; ignore its diagonal.
-    coherence_transfer is a complex CSR matrix in ns^-1, or None if zero.
-    Its rows are the targets and columns the sources of transfer in a C-order
-    flattened (M,M) density. It has no entries touching the populations.
+    population_generator is read-only Q on the M populations, in ns^-1.
+    coherence_decay is the read-only (M,M) unshifted decay in ns^-1; ignore its
+    diagonal. The common-bath transfer graph and block layout do not depend
+    on a segment's shift or duration.
     """
 
     population_generator: NDArray[np.float64]
     coherence_decay: NDArray[np.float64]
-    coherence_transfer: csr_matrix | None
-
-    @cached_property
-    def _transfer_blocks(
-        self,
-    ) -> tuple[tuple[NDArray[np.int64], NDArray[np.complex128]], ...]:
-        transfer = self.coherence_transfer
-        if transfer is None:
-            return ()
-        targets, sources = transfer.nonzero()
-        active = np.union1d(targets, sources).astype(np.int64, copy=False)
-        local = transfer[active, :][:, active]
-        count, labels = connected_components(local.astype(bool), directed=False)
-        blocks = []
-        for block in range(count):
-            members = np.flatnonzero(labels == block)
-            blocks.append((active[members], local[members, :][:, members].toarray()))
-        return tuple(blocks)
+    _transfer_layout: _TransferLayout | None
 
     def coherence_step(
-        self, duration_ns: float, phase_rate_rad_per_ns: NDArray[np.float64]
+        self,
+        duration_ns: float,
+        phase_rate_rad_per_ns: NDArray[np.float64],
+        decay_per_ns: NDArray[np.float64],
     ) -> tuple[NDArray[np.complex128], CoupledCoherences | None]:
         """Exponentiate decay, transfer and a constant diagonal Hamiltonian together.
 
         Supply duration in ns and each pair's signed angular phase rate (M,M)
-        in rad/ns (e.g. -2π(E_i-E_j)). Return pairwise factors (M,M) that
-        equal one on coupled entries, and the optional read-only map for
-        exactly those entries. The optional map checks the live input against
-        its budget before applying transfer. Handle populations separately.
+        in rad/ns (e.g. -2π(E_i-E_j)), and its decay (M,M) in ns^-1 including
+        any segment shift. Return pairwise factors (M,M) that equal one on
+        coupled entries, and the optional read-only map for exactly those
+        entries. The optional map checks the live input against its budget
+        before applying transfer. Handle populations separately.
         """
-        diagonal = 1j * phase_rate_rad_per_ns - self.coherence_decay
+        diagonal = 1j * phase_rate_rad_per_ns - decay_per_ns
         factors = np.exp(duration_ns * diagonal)
-        if not self._transfer_blocks:
+        layout = self._transfer_layout
+        if layout is None:
             return factors, None
-        maps, indices, outgoing = [], [], []
-        for members, transfer in self._transfer_blocks:
-            generator = np.diag(diagonal.flat[members]) + transfer
-            maps.append(expm(duration_ns * generator))
-            indices.append(members)
-            outgoing.append(np.abs(transfer).sum(axis=0))
-        coupled = np.concatenate(indices)
-        rows, cols = np.divmod(coupled, len(diagonal))
+        rows, cols = layout.rows, layout.cols
+        values = diagonal[rows, cols]
         independent = factors[rows, cols]
         factors[rows, cols] = 1
-        transfer_out = np.concatenate(outgoing)
+        batches = []
+        for positions, transfer in layout.batches:
+            generator = transfer.copy()
+            axis = np.arange(positions.shape[1])
+            generator[:, axis, axis] += values[positions]
+            matrices = expm(duration_ns * generator)
+            matrices.setflags(write=False)
+            batches.append((positions, matrices))
+        transfer_out = layout.outgoing
         # Duhamel: weighted input 1-norm times duration bounds the omitted
         # transfer. Include any positive 1-norm growth rate in the full block
         # (e.g. from rounding), using exp(-growth*t) on the allowance side.
-        growth = max(
-            0.0, float(np.max(transfer_out - self.coherence_decay[rows, cols]))
-        )
+        growth = max(0.0, float(np.max(transfer_out - decay_per_ns[rows, cols])))
         allowance = _TRANSFER_BUDGET_FRACTION * np.exp(-duration_ns * growth)
         weights = duration_ns * transfer_out
-        mapping = csr_matrix(block_diag(maps))
-        arrays = (
-            rows,
-            cols,
-            independent,
-            weights,
-            mapping.data,
-            mapping.indices,
-            mapping.indptr,
-        )
-        for values in arrays:
-            values.setflags(write=False)
+        independent.setflags(write=False)
+        weights.setflags(write=False)
         return factors, CoupledCoherences(
-            rows, cols, mapping, independent, weights, float(allowance)
+            rows, cols, tuple(batches), independent, weights, float(allowance)
         )
 
 
@@ -172,11 +158,46 @@ def secular_bath_map(model: SecularModel) -> SecularBathMap:
     a_i conj(a_j) coefficient sends ρ[s_i,s_j] to ρ[t_i,t_j]. Rates already
     account for the matched-line terms, so Q and decay do not subtract them.
     """
-    return SecularBathMap(
-        population_generator(model.rates_per_ns),
-        coherence_decay(model),
-        _coherence_transfer(model),
-    )
+    population, decay = secular_operators(model)
+    population.setflags(write=False)
+    decay.setflags(write=False)
+    transfer = _coherence_transfer(model)
+    layout = None if transfer is None else _transfer_layout(transfer, len(decay))
+    return SecularBathMap(population, decay, layout)
+
+
+def _transfer_layout(transfer: csr_matrix, size: int) -> _TransferLayout:
+    targets, sources = transfer.nonzero()
+    active = np.union1d(targets, sources).astype(np.int64, copy=False)
+    local = transfer[active, :][:, active]
+    count, labels = connected_components(local.astype(bool), directed=False)
+    grouped: dict[int, list[_BlockBatch]] = {}
+    indices, outgoing = [], []
+    offset = 0
+    for block in range(count):
+        members = np.flatnonzero(labels == block)
+        matrix = local[members, :][:, members].toarray()
+        width = len(members)
+        positions = np.arange(offset, offset + width, dtype=np.int64)
+        grouped.setdefault(width, []).append((positions, matrix))
+        indices.append(active[members])
+        outgoing.append(np.abs(matrix).sum(axis=0))
+        offset += width
+
+    batches = []
+    for blocks in grouped.values():
+        positions, matrices = zip(*blocks, strict=True)
+        positions = np.stack(positions)
+        matrices = np.stack(matrices)
+        positions.setflags(write=False)
+        matrices.setflags(write=False)
+        batches.append((positions, matrices))
+    # Retain component order for the omission bound's weighted dot product.
+    rows, cols = np.divmod(np.concatenate(indices), size)
+    transfer_out = np.concatenate(outgoing)
+    for values in (rows, cols, transfer_out):
+        values.setflags(write=False)
+    return _TransferLayout(rows, cols, transfer_out, tuple(batches))
 
 
 def _coherence_transfer(model: SecularModel) -> csr_matrix | None:

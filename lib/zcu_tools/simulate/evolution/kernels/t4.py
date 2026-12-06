@@ -9,7 +9,12 @@ from scipy.linalg import expm
 
 from ..kernel import ApplyContext, KernelContext, Prepared, SegmentTable
 from ..secular import FluxLevel
-from ._secular import CoupledCoherences, SecularBathMap, secular_bath_map
+from ._secular import (
+    CoupledCoherences,
+    SecularBathMap,
+    coherence_decay,
+    secular_bath_map,
+)
 
 
 @dataclass(frozen=True)
@@ -102,20 +107,24 @@ class T4:
         source, budget = context.source, context.budget
         del table, rows, budget
         baths: dict[
-            tuple[FluxLevel, bytes], tuple[SecularBathMap, NDArray[np.float64]]
+            tuple[FluxLevel, bytes],
+            tuple[SecularBathMap, NDArray[np.float64], NDArray[np.float64]],
         ] = {}
         populations, coherences, coupled = [], [], []
         for key in keys:
-            model_key = (tuple(int(v) for v in key["level"]), bytes(key["shift"]))
-            if model_key not in baths:
-                model = source.shifted_model(*model_key)
+            level = tuple(int(v) for v in key["level"])
+            shift = bytes(key["shift"])
+            if (level, shift) not in baths:
+                model = source.shifted_model(level, shift)
                 energy = model.energies_ghz
                 phase_rate = -2 * np.pi * (energy[:, None] - energy[None, :])
-                baths[model_key] = secular_bath_map(model), phase_rate
-            bath, phase_rate = baths[model_key]
+                bath = source.secular_bath(level, secular_bath_map)
+                decay = coherence_decay(model) if shift else bath.coherence_decay
+                baths[level, shift] = bath, phase_rate, decay
+            bath, phase_rate, decay = baths[level, shift]
             duration = float(key["duration"])
             populations.append(expm(duration * bath.population_generator))
-            factors, blocks = bath.coherence_step(duration, phase_rate)
+            factors, blocks = bath.coherence_step(duration, phase_rate, decay)
             coherences.append(factors)
             coupled.append(blocks)
         population = np.asarray(populations, dtype=np.float64)

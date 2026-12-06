@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import weakref
 from collections.abc import Callable, MutableMapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
@@ -254,6 +255,35 @@ def test_model_source_caches_each_level_across_threads() -> None:
         evolution.ModelSource(source.initial_density, build, expansion).flux_expansion()
         is expansion
     )
+
+
+def test_model_source_releases_shared_secular_bath_on_close() -> None:
+    from zcu_tools.simulate.evolution.kernels._secular import (
+        SecularBathMap,
+        secular_bath_map,
+    )
+
+    source = evolution.ModelSource(
+        np.eye(3, dtype=np.complex128) / 3,
+        lambda level: replace(synthetic_model(), level=level),
+    )
+    rendezvous = Barrier(2)
+
+    def prepare(_: int) -> SecularBathMap:
+        rendezvous.wait(timeout=10)
+        return source.secular_bath((0,), secular_bath_map)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first, second = pool.map(prepare, range(2))
+    assert source.secular_bath((1,), secular_bath_map) is not first
+    assert first is second, "preparations for the same physical level share one bath"
+    bath = weakref.ref(first)
+    del first, second
+    assert bath() is not None, "the source retains the bath between preparations"
+    source.close()
+    assert bath() is None, "a closed source no longer retains the bath"
+    rebuilt = source.secular_bath((0,), secular_bath_map)
+    assert source.secular_bath((0,), secular_bath_map) is rebuilt
 
 
 def test_model_source_propagates_builder_errors_without_caching_failure() -> None:
