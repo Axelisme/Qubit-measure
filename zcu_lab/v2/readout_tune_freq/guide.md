@@ -1,41 +1,63 @@
-**Readers:** operator, agent. Set up a readout frequency sweep and review its writeback.
+**Readers:** operator, agent. Sweep the readout frequency, read the repeatability score and review the proposed frequency.
 
 # Readout frequency tuning
 
-In **Frequency**, enter **Start** and **Stop** in MHz and set **Expts** to the
-point count, at least 31. Neither endpoint has a default. Set a range that
-covers both sides of the expected frequency peak. The sweep spaces the
-frequencies linearly before hardware quantization and moves the generator
-and ADC frequency together.
-Set the fixed **Readout gain** and **Readout length**, or keep the initial
-values from the current point. Length sets the ADC window and changes the
-pulse duration by the same amount, preserving the source module's margin,
-trigger offset and post-delay. Choose when to sweep frequency relative to
-gain and length, and whether to repeat it after changing either one.
+This experiment sweeps the readout frequency and picks the frequency at which
+two consecutive reads agree best. Gain and length stay fixed.
 
-Each block plays X followed by five consecutive reads, without an extra
-recovery wait. The X pulse need not be calibrated. Set the readout module's
-post-delay long enough for residual photons to decay to a negligible level.
-Tuning assumes they do not correlate consecutive reads.
+## Sequence
 
-The upper panel shows r², the squared correlation of the first two reads in
-each block after both IQ values are projected onto the same axis. The lower
-panel shows λ, the fraction of the state difference kept per read (QND), and
-R, the fraction of single-read variance due to the qubit state (SNR); the
-adjacent-read correlation is r = λ·R. The experiment smooths log r² over five
-neighboring cells only to pick a cell, and picks the cell with the highest
-smoothed score. A failed cell cannot win. Inspect the peak and its neighbors
-before accepting the pick; if it sits at an endpoint, widen the range first.
+One block plays the X pulse, then five reads back to back, all at the same
+frequency. The X pulse does not need to be an exact π pulse. The next block
+starts right after the fifth read. Set the readout module's post-delay long
+enough for residual photons to decay, because the score assumes that photons
+left by one read do not correlate the next read.
 
-See the shared [round count](../readout_tune_power/guide.md#choose-the-sweep-order-and-round-count),
-[smoothing and pick details](../readout_tune_power/guide.md#read-the-plots-and-review-the-pick),
-and [research limits](../readout_tune_power/guide.md#research-results-and-limits).
-Run, Analyze, and Load show measured points without error bars. Analyze and
-Load add a red dashed line at the picked frequency in MHz. Its
-legend shows the frequency and that cell's measured r². Both panels leave failed cells blank.
+## Settings
 
-The writeback candidate uses this Run's readout module with the picked
-frequency and the gain and length held fixed during the sweep. The
-destination is the module referenced by the point's readout slot when the
-Run started. If the slot is missing or does not reference a pulse readout,
-there is no candidate. Review and confirm the candidate to write it.
+- **Frequency.** Start and Stop are in MHz and have no default. Cover both
+  sides of the expected peak. The points are evenly spaced before hardware
+  quantization. The generator and the ADC move to each frequency together.
+- **Expts.** The default is 31 points and the form rejects fewer.
+- **Readout gain and Readout length.** Both stay fixed and start from the
+  current point. The length sets the ADC window and moves the pulse end by the
+  same amount. The module's pulse-minus-window margin, trigger offset and
+  post-delay stay the same.
+- **Reps and Rounds.** Every cell gets Reps × Rounds blocks, 30,000 by
+  default. Each round repeats the sweep and adds into the same sums. Fewer
+  rounds give a noisier score and can move the pick.
+
+Tune one axis at a time and keep the other two fixed. You choose the order and
+whether to repeat this sweep after gain or length changes.
+
+## Read the plots
+
+The upper panel shows r², the squared correlation between the first two reads
+of a block after both IQ values are projected onto one axis. The lower panel
+splits the correlation as r = λ·R. λ, labeled QND, is the fraction of the
+state difference that survives one read. R, labeled SNR, is the fraction of
+single-read variance that comes from the qubit state.
+
+The points are not connected. A cell whose score fails stays blank in both
+panels and is never picked. Far from the resonator the reads carry little
+qubit signal, so more cells fail there. The plots have no error bars, because
+the 56 sums saved per cell hold first and second moments only.
+
+Run shows the data only. Analyze and Load smooth log r² over five neighboring
+cells and pick the highest smoothed cell. The smoothing only chooses the cell,
+and the plot keeps the measured r². A red dashed line marks the picked
+frequency in MHz. Its legend gives the frequency and that cell's measured r².
+
+## Use the pick
+
+Look at the peak and its neighbors before accepting. If the pick sits at an
+endpoint, widen the range and sweep again.
+
+The writeback candidate is this Run's readout module with the picked frequency
+and the gain and length used in the sweep. It goes to the module that the
+point's readout slot named when the Run started. If that slot is missing or
+names something other than a pulse readout, there is no candidate. Nothing is
+written until you review and confirm the candidate.
+
+The smoothing weights, the simulation results and the known limits are in
+[`zcu_lab/v2/readout_tune_power/guide.md`](../readout_tune_power/guide.md).

@@ -1,37 +1,86 @@
-**Readers:** operator, agent. Set the wait sweep and interpret relaxation and thermal transition measurements from the readout chain.
+**Readers:** operator, agent. Set the wait sweep and read T1 and the thermal transition rates from the readout chain.
 
 # Readout-chain T1
 
-Estimate the g/e relaxation time and thermal transition rates from how readout IQ correlations decay across a wait. The experiment needs one single-tone Readout. It does not need a π pulse, a qubit frequency, or an IQ classifier.
+This experiment estimates the g/e relaxation time T1 and the thermal
+transition rates from how the correlation between readouts decays over a
+wait. It needs one single-tone readout. It needs no π pulse, no qubit
+frequency and no IQ classifier.
 
-## Set the wait sweep
+## Sequence
 
-Each cycle repeats `wait τ → read → read` eight times. It uses the same readout settings for all 16 reads and adds no extra wait between cycles. Reps counts cycles per wait in each round. Rounds repeats acquisition in software and pools the data. The run saves 90 IQ moment sums and a cycle count per wait, not individual IQ shots.
+One cycle repeats `wait τ → read → read` eight times. All 16 reads use the
+same readout settings, and the next cycle starts right after the last read.
+Each wait point gets Reps cycles per round. Each round repeats the acquisition
+and adds into the same sums. Run saves 90 IQ moment sums and a cycle count per
+wait, not single shots.
 
-Start at 0 and set Stop to about **1.5 times the expected T1**, with at least **31 points** (Expts). If the span is too short to show decay, repeat with a longer span before relying on the fit.
+## Settings
+
+Start the wait at 0 and set Stop to about 1.5 times the expected T1. Use at
+least 31 points. If the plot shows little decay, extend the range and run
+again before trusting the fit.
 
 ## Read the plot
 
-The blue dots show the correlation `r(τ)` between the second read before a wait and the first read after it. The experiment pools the same-pair IQ covariances across all measured waits, weighted by completed cycles. It projects the measured points and the fitted model onto the strongest direction of that pooled covariance. It divides the across-wait covariance on that axis by the projected single-read variance. This is a correlation, not an excited-state population.
+Each blue dot is `r(τ)`, the correlation between the second read before a
+wait and the first read after it. The experiment pools the same-pair IQ
+covariances over all waits, weighted by completed cycles, and projects every
+point onto the strongest direction of that pooled covariance. It divides the
+across-wait covariance on that axis by the projected single-read variance.
+`r(τ)` is a correlation, not an excited-state population.
 
-During Run, the plot shows only the measured points. The pooled N90 sums and cycle counts give `r(τ)` but need a model to estimate its sampling error.
+During Run the dots have no error bars. The saved sums give `r(τ)`, but its
+sampling error needs the fitted model.
 
-Analyze, including after Load, uses the fitted model's long-run moment covariance and the saved cycle counts to estimate the sampling error of `r(τ)` by the delta method. The bars treat the fitted model and the IQ axis as fixed. If Analyze cannot compute the covariance, it keeps the fit and shows the points without bars.
+Analyze, also after Load, fits all 90 statistics at once, not only the plotted
+dots. The orange line is that fit projected onto the same IQ axis. Compare it
+with the dots to check that the fit follows the measured decay. The error bars
+come from the fitted model's moment covariance and the saved cycle counts, by
+the delta method. They treat the fitted model and the IQ axis as fixed. If
+that covariance cannot be computed, Analyze keeps the fit and draws the dots
+without bars.
 
-The orange line projects the model onto the same IQ axis as the blue dots. Analyze fits all 90 statistics jointly; it does not fit only the plotted points. Compare the line with the points to check that the fit describes the measured decay. The box below the plot shows `J/dof`, the weighted residual per degree of freedom across all 90 statistics. The status flags a residual warning if `J` exceeds `dof + 3√(2·dof)`. A result above that line may be a wrong solution.
+The box under the plot lists the results and `J/dof`. `J` is the weighted
+residual over all 90 statistics, and `J/dof` near 1 means the model matches
+the data within noise. When `J` exceeds `dof + 3√(2·dof)`, the status adds a
+residual warning, and the result may be a wrong solution.
 
 ## Use the result
 
-T1 is the g/e relaxation time, not an f-state lifetime. Analyze lists T1, thermal e population, and both thermal transition rates with standard errors. At zero up rate it shows a one-sided 95% upper limit on thermal e population if estimable, not a symmetric error. A completed three-state fit also reports the f-state IQ and transition parameters. “f not significant” and “Three-state fit incomplete” report the two-state result. Either can still carry a residual warning.
+T1 is the g/e relaxation time, not an f-state lifetime. Analyze lists T1, the
+thermal e population and both thermal transition rates with standard errors.
+When the up rate fits to zero, the population shows a one-sided 95% upper
+limit if one can be estimated. A completed three-state fit also reports the
+f-state IQ and transition parameters. The statuses "f not significant" and
+"Three-state fit incomplete" report the two-state result. Either can still
+carry a residual warning.
 
-The experiment does not report temperature. For positive rates with Γ↓ > Γ↑, use the measured g–e frequency `f_ge` in Hz and compute `T = h f_ge / [k_B ln(Γ↓ / Γ↑)]` in kelvin. Do not substitute a zero fitted up rate into this formula.
+The experiment does not report temperature. For positive rates with Γ↓ > Γ↑,
+take the measured g to e transition frequency `f_ge` in Hz and compute
+`T = h f_ge / [k_B ln(Γ↓ / Γ↑)]` in kelvin. A zero fitted up rate gives no
+temperature.
 
-Review candidates before applying them. The candidates are `$qubit.t1` in µs, `$qubit.ext.thermal_e_population` as a fraction (or the indicated upper limit), and `$qubit.ext.gamma_up` and `$qubit.ext.gamma_down` in 1/µs. A captured bias also gives a T1 sample record. The `readout_chain_t1` MCP recipe runs the same experiment and returns the same estimates and status flags. For shared GUI steps, see [`zcu_lab/v2/operator-workflow.md`](../operator-workflow.md).
+Review the candidates before applying them. They are `$qubit.t1` in µs,
+`$qubit.ext.thermal_e_population` as a fraction or the shown upper limit, and
+`$qubit.ext.gamma_up` and `$qubit.ext.gamma_down` in 1/µs. A captured bias also
+gives a T1 sample record. The `readout_chain_t1` MCP recipe runs the same
+experiment and returns the same estimates and statuses. The shared GUI steps
+are in [`zcu_lab/v2/operator-workflow.md`](../operator-workflow.md).
 
 ## Known limits
 
-- The fit was evaluated with sweeps spanning 0 to 1.5 times the true T1. Performance for a misestimated span and on real hardware has not been verified.
-- Use this method when the thermal g/e populations are not strongly imbalanced. Lower qubit frequencies and higher temperatures favor this condition. When the qubit is very cold, the thermal transition rates approach zero and the fit sits near the boundary where the states no longer exchange population. Numerical noise can then flip the fitted result. The method does not handle this regime, so do not rely on the fit there.
-- Low thermal population gives a large error when few thermal jumps occur. If the model predicts fewer than about 20 up-jumps in 50 s, expect that the fit may report only an upper limit.
-- Two fits can both hit zero up rate without a residual warning. The two-state solution can depend on its starting point. A three-state fit can assign the wrong state labels; the residual warning caught the observed cases but does not certify a fit below the line.
+- The fit was checked on sweeps from 0 to 1.5 times the true T1. A misjudged
+  span and real hardware are untested.
+- The method needs thermal g and e populations that are not strongly
+  imbalanced. Lower qubit frequencies and higher temperatures help. On a very
+  cold qubit the thermal rates approach zero, the fit sits at the edge where
+  the states stop exchanging population, and numerical noise can flip the
+  result. Treat fits in that regime as unreliable.
+- Few thermal jumps give a large error. If the model predicts fewer than about
+  20 up-jumps in 50 s, expect only an upper limit.
+- Two fits can both reach a zero up rate without a residual warning, and the
+  two-state result can depend on its starting point. A three-state fit can
+  swap state labels. The residual warning caught the observed cases, but a fit
+  below the warning line is not proven correct.
 - Some fits take longer than 5 s on one CPU core.

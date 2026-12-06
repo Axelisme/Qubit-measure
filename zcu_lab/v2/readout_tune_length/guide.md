@@ -1,49 +1,69 @@
-**Readers:** operator, agent. Set up a readout length sweep and review its writeback.
+**Readers:** operator, agent. Sweep the readout length, read the repeatability score and review the proposed window.
 
 # Readout length tuning
 
-Length means the whole readout. In **Length**, enter positive **Start** and
-**Stop** values in µs for the ADC integration window. Set **Expts** to the
-point count. The pulse changes by the same amount,
-keeping the source module's pulse-minus-window margin. Trigger offset and
-post-delay stay fixed. Gauss and DRAG keep the same sigma. You cannot sweep
-the length of an asset-backed arbitrary waveform.
+This experiment sweeps the length of the whole readout and picks the length
+at which two consecutive reads agree best. Gain and frequency stay fixed.
 
-The sweep places points at equal ratios between the endpoints. By default,
-the range starts at one quarter and ends at four times the current window,
-with 31 points. Use at least 31 points. Set the fixed **Readout gain** and
-**Readout frequency**, or keep their initial values from the current point.
-Choose the order of this sweep and the other two; the experiment does not
-change the fixed settings.
+## Sequence
 
-Length uses a software sweep because resizing the read changes the timing of
-the whole block. Run builds one program per cell and collects its rounds
-before moving to the next length. Each block plays X followed by five
-consecutive reads, without an extra recovery wait. The X pulse need not
-be calibrated. Set the readout module's post-delay long enough for residual
-photons to decay to a negligible level. Tuning assumes they do not correlate
-consecutive reads.
+One block plays the X pulse, then five reads back to back, all with the same
+length. The X pulse does not need to be an exact π pulse. The next block
+starts right after the fifth read. Set the readout module's post-delay long
+enough for residual photons to decay, because the score assumes that photons
+left by one read do not correlate the next read.
 
-The upper panel shows r², the squared correlation of the first two reads in
-each block after both IQ values are projected onto the same axis. The lower
-panel shows λ, the fraction of the state difference kept per read (QND), and
-R, the fraction of single-read variance due to the qubit state (SNR); the
-adjacent-read correlation is r = λ·R. The experiment smooths log r² over five
-neighboring cells only to pick a cell, and picks the cell with the highest
-smoothed score. A failed cell cannot win. Inspect the peak and its neighbors
-before accepting the pick; if it sits at an endpoint, widen the range first.
+A new length changes the timing of the whole block. Run therefore builds one
+program per cell and finishes all rounds of one length before the next.
 
-See the shared [round count](../readout_tune_power/guide.md#choose-the-sweep-order-and-round-count),
-[smoothing and pick details](../readout_tune_power/guide.md#read-the-plots-and-review-the-pick),
-and [research limits](../readout_tune_power/guide.md#research-results-and-limits).
-Run, Analyze, and Load show measured points without error bars. Analyze and
-Load add a red dashed line at the picked window in µs. Its
-legend shows the window and that cell's measured r². Both panels leave failed cells blank.
+## Settings
 
-The writeback candidate uses the readout module from this Run, with the
-picked window and a pulse length that keeps the Run module's
-pulse-minus-window margin. It keeps the gain and frequency held fixed during
-the sweep. The destination is the module referenced by the point's readout
-slot when the Run started. If the slot is missing or does not reference a
-pulse readout, there is no candidate. Review and confirm the candidate to
-write it.
+- **Length.** Start and Stop are positive values in µs for the ADC
+  integration window. The pulse grows or shrinks by the same amount, so the
+  module's pulse-minus-window margin stays fixed. Trigger offset and
+  post-delay stay fixed, and Gauss and DRAG pulses keep their sigma. A readout
+  with an asset-backed arbitrary waveform cannot be swept.
+- **Expts.** The default is 31 points and the form rejects fewer. The points
+  sit at equal ratios between Start and Stop. The default range runs from ¼ to
+  4 times the current window.
+- **Readout gain and Readout frequency.** Both stay fixed and start from the
+  current point.
+- **Reps and Rounds.** Every cell gets Reps × Rounds blocks, 30,000 by
+  default. Each round repeats the cell and adds into the same sums. Fewer
+  rounds give a noisier score and can move the pick.
+
+Tune one axis at a time and keep the other two fixed. You choose the order and
+whether to repeat a sweep after another axis changes.
+
+## Read the plots
+
+The upper panel shows r², the squared correlation between the first two reads
+of a block after both IQ values are projected onto one axis. The lower panel
+splits the correlation as r = λ·R. λ, labeled QND, is the fraction of the
+state difference that survives one read. R, labeled SNR, is the fraction of
+single-read variance that comes from the qubit state. A long window usually
+raises R and lowers λ, so r² peaks in between.
+
+The points are not connected. A cell whose score fails stays blank in both
+panels and is never picked. The plots have no error bars, because the 56 sums
+saved per cell hold first and second moments only.
+
+Run shows the data only. Analyze and Load smooth log r² over five neighboring
+cells and pick the highest smoothed cell. The smoothing only chooses the cell,
+and the plot keeps the measured r². A red dashed line marks the picked window
+in µs. Its legend gives the window and that cell's measured r².
+
+## Use the pick
+
+Look at the peak and its neighbors before accepting. If the pick sits at an
+endpoint, widen the range and sweep again.
+
+The writeback candidate is this Run's readout module with the picked window
+and a pulse length that keeps the module's pulse-minus-window margin. Gain and
+frequency keep the values used in the sweep. The candidate goes to the module
+that the point's readout slot named when the Run started. If that slot is
+missing or names something other than a pulse readout, there is no candidate.
+Nothing is written until you review and confirm the candidate.
+
+The smoothing weights, the simulation results and the known limits are in
+[`zcu_lab/v2/readout_tune_power/guide.md`](../readout_tune_power/guide.md).
