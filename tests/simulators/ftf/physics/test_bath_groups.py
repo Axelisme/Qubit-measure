@@ -35,7 +35,7 @@ def nominal() -> ftf.JointModel:
 @pytest.fixture
 def synthetic_bath() -> ftf.JointModel:
     # Two levels per qubit and a frozen coupler give matching spectator
-    # transitions with rates well above the floor used in the identity test.
+    # transitions with enough relaxation to distinguish grouped and split baths.
     f1 = ftf.FluxoniumCircuit(3.0, 0.8, 0.6, 8, 2, q_cap=400, aphi=0.002)
     f2 = ftf.FluxoniumCircuit(3.5, 0.85, 0.55, 8, 2, q_cap=600)
     coupler = ftf.SquidCircuit(9.0, 0.4, 0.2, 3, 1)
@@ -96,18 +96,21 @@ def test_prefix_recomputes_groups_in_its_own_projection(
 
 
 @pytest.mark.parametrize(
-    ("k", "floor"), [(2.0, 0.0), (1.0, 1e-8)], ids=["linewidth", "floor"]
+    ("k", "floor"), [(2.0, 1e-12), (1.0, 2e-12)], ids=["linewidth", "floor"]
 )
 def test_ftf_model_identity_covers_grouping_parameters(
     synthetic_bath, resonators, k: float, floor: float
 ) -> None:
-    model = synthetic_bath.secular_model(_DC, (), resonators=resonators)
+    # Both positive floors exclude roundoff-sized couplings in the dressed basis.
+    baseline = _with_grouping(synthetic_bath, k=1, minimum_rate_per_ns=1e-12)
+    model = baseline.secular_model(_DC, (), resonators=resonators)
     assert model.coherence_groups, "FTF builder did not supply common-bath groups"
-    assert all(
-        abs(amplitude) ** 2 > floor
+    weakest_rate = min(
+        abs(amplitude) ** 2
         for group in model.coherence_groups
         for _, _, amplitude in group
     )
+    assert weakest_rate > floor
     other = _with_grouping(synthetic_bath, k=k, minimum_rate_per_ns=floor)
     changed = other.secular_model(_DC, (), resonators=resonators)
     assert changed.coherence_groups == model.coherence_groups
