@@ -29,7 +29,6 @@ from zcu_lab.v2.support.readout_tuning import (
     TuningSelection,
     resized_pulse_length,
     tuning_pick,
-    tuning_points,
     tuning_reducer,
     tuning_round_sem,
 )
@@ -65,7 +64,6 @@ class ReadoutTuneLengthAnalysis:
 class ReadoutTuneLengthCfg(ConfigBase):
     """Readout timing, positive log-spaced windows and fixed gain and frequency.
 
-    readout also records the original window for the reference marker.
     Reps counts five-read blocks per cell per round; rounds counts rounds per cell.
     """
 
@@ -170,7 +168,6 @@ class ReadoutTuneLengthExp(Experiment[ReadoutTuneLengthResult, ReadoutTuneLength
         Cancellation retains completed sums and leaves unmeasured rows NaN.
         """
         lengths = np.geomspace(cfg.length_start, cfg.length_stop, cfg.length_expts)
-        current = float(cfg.readout.ro_length)
         fig, _ = context.plots.subplots(
             2, 1, num="measurement", sharex=True, figsize=(12, 9)
         )
@@ -183,7 +180,6 @@ class ReadoutTuneLengthExp(Experiment[ReadoutTuneLengthResult, ReadoutTuneLength
                 bottom,
                 lengths,
                 data[:, :SUM_COUNT],
-                current,
                 sem=tuning_round_sem(data),
             )
             return (fig,)
@@ -220,16 +216,15 @@ class ReadoutTuneLengthExp(Experiment[ReadoutTuneLengthResult, ReadoutTuneLength
     ) -> ReadoutTuneLengthAnalysis:
         """Recompute the length choice and plot the pooled sums without bars.
 
-        Pass None for options. Without a saved cfg, omit the original length marker.
+        Pass None for options. The saved Run cfg is not needed.
         """
         del options
-        current = None if source.cfg is None else float(source.cfg.readout.ro_length)
         result = source.result
         fig, _ = plots.subplots(2, 1, num="fit", sharex=True, figsize=(12, 9))
         top, bottom = fig.axes
-        analysis = _draw_length(top, bottom, result.lengths, result.sums, current)
+        analysis = _draw_length(top, bottom, result.lengths, result.sums)
         fig.show()
-        pick = tuning_pick(analysis, result.lengths, current)
+        pick = tuning_pick(analysis, result.lengths)
         return ReadoutTuneLengthAnalysis(pick.value, pick.r2, pick.selection)
 
 
@@ -257,7 +252,6 @@ def _draw_length(
     bottom: Axes,
     lengths: NDArray[np.float64],
     sums: NDArray[np.float64],
-    current: float | None,
     *,
     sem: NDArray[np.float64] | None = None,
 ) -> ReadoutTuningAnalysis:
@@ -269,8 +263,6 @@ def _draw_length(
     bottom.xaxis.set_minor_formatter(ScalarFormatter())
     for ax in (top, bottom):
         ax.grid(visible=True, which="both", alpha=0.2)
-        if current is not None and current > 0:
-            ax.axvline(current, color="0.55", linestyle=":", label="Current length")
 
     stage = "Analyze" if sem is None else "Live"
     top.set(
@@ -282,9 +274,6 @@ def _draw_length(
 
     analysis = analyze_readout_tuning(sums)
     scores = analysis.scores
-    r2_err, retention_err, reliability_err = (
-        (None, None, None) if sem is None else sem.T
-    )
     smoothed = np.exp(np.where(scores.valid, analysis.smoothed_log_r2, np.nan))
     top.plot(lengths, smoothed, color="C1", label="Smoothed (used for the pick)")
     if (pick := analysis.selected_index) is not None:
@@ -292,20 +281,59 @@ def _draw_length(
         if sem is not None and np.isfinite(sem[pick, 0]):
             label += f" ± {sem[pick, 0]:.3g}"
         top.axvline(lengths[pick], color="C3", linestyle="--", label=label)
-    tuning_points(
-        top,
-        lengths,
-        np.where(sums[:, 0] > 0, scores.r2, np.nan),
-        r2_err,
-        marker="o",
-        color="C0",
-    ).set_label("Measured")
-    tuning_points(
-        bottom, lengths, scores.lambda_, retention_err, marker="s", color="C2"
-    ).set_label("State kept between reads, λ (QND)")
-    tuning_points(
-        bottom, lengths, scores.reliability, reliability_err, marker="^", color="C4"
-    ).set_label("Single-read reliability, R (SNR)")
+    measured_r2 = np.where(sums[:, 0] > 0, scores.r2, np.nan)
+    if sem is None:
+        top.plot(lengths, measured_r2, "o", color="C0", markersize=4, label="Measured")
+        bottom.plot(
+            lengths,
+            scores.lambda_,
+            "s",
+            color="C2",
+            markersize=4,
+            label="State kept between reads, λ (QND)",
+        )
+        bottom.plot(
+            lengths,
+            scores.reliability,
+            "^",
+            color="C4",
+            markersize=4,
+            label="Single-read reliability, R (SNR)",
+        )
+    else:
+        top.errorbar(
+            lengths,
+            measured_r2,
+            yerr=sem[:, 0],
+            fmt="o",
+            linestyle="none",
+            color="C0",
+            capsize=3,
+            markersize=4,
+            label="Measured",
+        )
+        bottom.errorbar(
+            lengths,
+            scores.lambda_,
+            yerr=sem[:, 1],
+            fmt="s",
+            linestyle="none",
+            color="C2",
+            capsize=3,
+            markersize=4,
+            label="State kept between reads, λ (QND)",
+        )
+        bottom.errorbar(
+            lengths,
+            scores.reliability,
+            yerr=sem[:, 2],
+            fmt="^",
+            linestyle="none",
+            color="C4",
+            capsize=3,
+            markersize=4,
+            label="Single-read reliability, R (SNR)",
+        )
     low, high = bottom.get_ylim()
     bottom.set_ylim(min(0.0, low), max(1.0, high))
     top.legend(loc="best")

@@ -6,7 +6,6 @@ import numpy as np
 from numpy.typing import NDArray
 
 from ._readout_chain_iq import (
-    across_wait_projection,
     pair_iq_moments,
     projected_moment_gradients,
 )
@@ -46,9 +45,9 @@ def readout_chain_correlation(
 
     sums has shape (points, 90), and cycle_counts is a (points,) integer
     array of completed cycle counts. A zero count marks an unmeasured point.
-    If axis is omitted, choose the IQ direction from the strongest within-pair
-    covariance axis at the last measured delay. Pass a fixed unit IQ direction
-    (I, Q) to compare another trace on the same axis. Return the axis,
+    If axis is omitted, use the principal axis of the within-pair covariances
+    pooled over measured waits, weighting each by its cycle count. Pass a fixed
+    unit IQ direction (I, Q) to compare another trace on the same axis. Return the axis,
     across-wait covariance, and dimensionless correlation; a point with no
     variance distinguishable from floating-point roundoff has no ratio.
     Malformed shapes, invalid axes, negative counts, or nonfinite measured
@@ -69,20 +68,21 @@ def readout_chain_correlation(
         return ReadoutChainCorrelation(
             np.full(2, np.nan) if axis is None else axis, covariance, values
         )
-    means = sums[measured] / cycle_counts[measured, None]
+    counts = cycle_counts[measured]
+    means = sums[measured] / counts[:, None]
     if not np.isfinite(means).all():
         raise ValueError("Measured N90 sums must be finite")
 
     moments = pair_iq_moments(means)
     if axis is None:
-        axis, cov_along_axis = across_wait_projection(moments)
-    else:
-        cov_along_axis = axis @ moments.across @ axis
+        pooled = np.average(moments.within, axis=0, weights=counts)
+        axis = np.linalg.eigh(pooled).eigenvectors[:, -1]
+    cov_along_axis = axis @ moments.across @ axis
     var_along_axis = axis @ moments.variance @ axis
     # Centering subtracts moments at the scale of raw IQ power. Do not turn
     # cancellation roundoff into a finite ratio for a constant IQ trace.
     raw_power = np.trace(moments.raw_variance, axis1=-2, axis2=-1)
-    roundoff = np.finfo(np.float64).eps * (cycle_counts[measured] + 32.0)
+    roundoff = np.finfo(np.float64).eps * (counts + 32.0)
     covariance[measured] = cov_along_axis
     values[measured] = np.divide(
         cov_along_axis,

@@ -5,28 +5,25 @@ from zcu_tools.analysis.readout_chain_model import ReadoutChainParams, WaitRates
 from zcu_tools.analysis.readout_chain_stats import n90_sums
 
 
-def test_projects_across_wait_on_the_final_points_readout_axis() -> None:
-    tracks = np.array(
-        [
-            [[2, 0], [2, 0], [-2, 0], [-2, 0], [2, 0], [2, 0], [-2, 0], [-2, 0]],
-            [[3, 4], [-3, -4], [3, 4], [-3, -4], [3, 4], [-3, -4], [3, 4], [-3, -4]],
-        ],
-        dtype=np.float64,
-    )
-    # Cyclic shifts give every segment the same marginal at each wait.
-    cycles = np.stack([np.roll(tracks, shift, axis=1) for shift in range(8)], axis=1)
-    iq = cycles[..., None, :] + np.array([[1, -2], [2, 3]])
-    expected_axis = np.array([0.6, 0.8])
-    projected = iq @ expected_axis
-    centered = projected - projected.mean(axis=(1, 2), keepdims=True)
-    covariance = (centered[:, :, :-1, 1] * centered[:, :, 1:, 0]).mean(axis=(1, 2))
-    variance = np.square(centered).mean(axis=(1, 2, 3))
+def test_projects_across_wait_on_the_cycle_weighted_readout_axis() -> None:
+    first = np.array([[2, 0], [-2, 0]] * 4, dtype=np.float64)
+    last = np.array([[1, 3], [-1, 3], [1, -3], [-1, -3]] * 2, dtype=np.float64)
+    first_cycles = np.stack([np.roll(first, shift, axis=0) for shift in range(8)])
+    last_cycles = np.stack([np.roll(last, shift, axis=0) for shift in range(8)])
 
-    result = readout_chain_correlation(n90_sums(iq), np.array([8, 8], dtype=np.int64))
+    # Each same-pair read is identical. Per-wait covariance diagonals are
+    # (4, 0) and (1, 9), even with different wait means. The last wait
+    # alone or equal weighting would select Q; weighting 24:8 gives
+    # (3.25, 2.25) and selects I, which flips sign across every wait.
+    first_iq = np.repeat(np.tile(first_cycles, (3, 1, 1))[:, :, None, :], 2, axis=2)
+    last_iq = np.repeat(last_cycles[:, :, None, :], 2, axis=2) + [5.0, 60.0]
+    sums = np.stack((n90_sums(first_iq), n90_sums(last_iq), np.full(90, np.nan)))
 
-    np.testing.assert_allclose(np.abs(result.axis @ expected_axis), 1.0)
-    np.testing.assert_allclose(result.covariance, covariance, atol=1e-13)
-    np.testing.assert_allclose(result.values, covariance / variance, atol=1e-13)
+    result = readout_chain_correlation(sums, np.array([24, 8, 0], dtype=np.int64))
+
+    np.testing.assert_allclose(np.abs(result.axis), [1.0, 0.0])
+    np.testing.assert_allclose(result.covariance, [-4.0, -1.0, np.nan])
+    np.testing.assert_allclose(result.values, [-1.0, -1.0, np.nan])
 
 
 def test_fixed_axis_projects_on_a_different_direction_than_the_model_axis() -> None:

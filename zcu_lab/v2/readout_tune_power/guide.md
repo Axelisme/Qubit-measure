@@ -49,8 +49,7 @@ The orange curve shows the score used to pick a cell. The experiment smooths
 log r² with five weights, [1, 4, 6, 4, 1]/16, reflects at the sweep ends, and
 renormalizes the weights over valid neighbors. The red dashed line marks the
 cell with the highest smoothed score. Ties go to the first cell in scan order.
-A measured cell with r² = 0 appears at zero and cannot win. The gray dotted
-line marks the Run's reference setting.
+A measured cell with r² = 0 appears at zero and cannot win.
 
 During Run, each bar is the standard deviation of the valid round estimates
 divided by the square root of the number of valid rounds. Fewer than two valid

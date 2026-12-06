@@ -211,7 +211,7 @@ Two-qubit 的位置綁定、舊 point 重綁、herald reset、寫回與 RB 波�
 每個調參 recipe 只掃一軸。`points` 設該軸點數。`reps × rounds` 設每格的塊數，省略保留表單值。
 開跑前按 guide 設定 readout 的 post-delay，讓殘光衰減到可忽略。
 回報的 `analysis` 包含選中的 `gain`、`length` 或 `freq`，以及該格未平滑的 `r2`。
-`analysis.selection` 回報零起算的 `index`、Run 的讀出參考值 `current`、`valid_cells`、`total_cells`，
+`analysis.selection` 回報零起算的 `index`、`valid_cells`、`total_cells`，
 和選點位置 `position`（`first`、`last` 或 `interior`）。沒有有效格時選點值、`r2`、`index` 和 `position` 都是 null，不詢問寫回。
 
 要檢查各格 r²，用 `rpc_call` 呼叫 `tab.get_figure`，傳本次 Run 的 `tab_id` 與 `subtab_id="analysis"`。

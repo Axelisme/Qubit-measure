@@ -25,7 +25,8 @@ consecutive reads.
 See the shared [round count](../readout_tune_power/guide.md#choose-the-sweep-order-and-round-count),
 [plot and pick rules](../readout_tune_power/guide.md#read-the-plots-and-review-the-pick),
 and [research limits](../readout_tune_power/guide.md#research-results-and-limits).
-On the length plot, read the horizontal axis and the picked value in µs.
+On the length plot, the red dashed line and its legend entry mark the picked
+window in µs.
 
 Review the writeback candidate before accepting it. The candidate starts from
 the point's own readout module as captured at Run time, even if you selected a

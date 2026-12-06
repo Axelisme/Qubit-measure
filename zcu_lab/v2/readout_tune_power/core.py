@@ -28,7 +28,6 @@ from zcu_lab.v2.support.readout_tuning import (
     TuningSelection,
     resized_pulse_length,
     tuning_pick,
-    tuning_points,
     tuning_reducer,
     tuning_round_sem,
 )
@@ -58,7 +57,6 @@ class ReadoutTunePowerAnalysis:
 class ReadoutTunePowerCfg(ConfigBase):
     """Modules, positive log-spaced gain endpoints, and fixed readout settings.
 
-    The readout module also records the original gain for the reference marker.
     Reps counts blocks per cell in each round; rounds counts full sweeps.
     """
 
@@ -198,7 +196,6 @@ class ReadoutTunePowerExp(Experiment[ReadoutTunePowerResult, ReadoutTunePowerCfg
         )
 
         # 3. Accumulate pooled IQ sums and round errors; only the sums leave Run.
-        current = float(cfg.readout.gain)
         fig, _ = context.plots.subplots(
             2, 1, num="measurement", sharex=True, figsize=(12, 9)
         )
@@ -211,7 +208,6 @@ class ReadoutTunePowerExp(Experiment[ReadoutTunePowerResult, ReadoutTunePowerCfg
                 bottom,
                 gains,
                 data[:, :SUM_COUNT],
-                current,
                 sem=tuning_round_sem(data),
             )
             return (fig,)
@@ -239,17 +235,15 @@ class ReadoutTunePowerExp(Experiment[ReadoutTunePowerResult, ReadoutTunePowerCfg
     ) -> ReadoutTunePowerAnalysis:
         """Recompute the gain choice from the pooled sums and draw points without bars.
 
-        Pass None for options. The gray marker uses the recorded readout gain;
-        without a saved cfg, or for a nonpositive gain, omit the marker.
+        Pass None for options. The saved Run cfg is not needed.
         """
         del options
-        current = None if source.cfg is None else float(source.cfg.readout.gain)
         result = source.result
         fig, _ = plots.subplots(2, 1, num="fit", sharex=True, figsize=(12, 9))
         top, bottom = fig.axes
-        analysis = _draw_power(top, bottom, result.gains, result.sums, current)
+        analysis = _draw_power(top, bottom, result.gains, result.sums)
         fig.show()
-        pick = tuning_pick(analysis, result.gains, current)
+        pick = tuning_pick(analysis, result.gains)
         return ReadoutTunePowerAnalysis(pick.value, pick.r2, pick.selection)
 
 
@@ -258,7 +252,6 @@ def _draw_power(
     bottom: Axes,
     gains: NDArray[np.float64],
     sums: NDArray[np.float64],
-    current: float | None,
     *,
     sem: NDArray[np.float64] | None = None,
 ) -> ReadoutTuningAnalysis:
@@ -270,8 +263,6 @@ def _draw_power(
     bottom.xaxis.set_minor_formatter(ScalarFormatter())
     for ax in (top, bottom):
         ax.grid(visible=True, which="both", alpha=0.2)
-        if current is not None and current > 0:
-            ax.axvline(current, color="0.55", linestyle=":", label="Current gain")
 
     stage = "Analyze" if sem is None else "Live"
     top.set(
@@ -283,9 +274,6 @@ def _draw_power(
 
     analysis = analyze_readout_tuning(sums)
     scores = analysis.scores
-    r2_err, retention_err, reliability_err = (
-        (None, None, None) if sem is None else sem.T
-    )
     smoothed = np.exp(np.where(scores.valid, analysis.smoothed_log_r2, np.nan))
     top.plot(gains, smoothed, color="C1", label="Smoothed (used for the pick)")
     if (pick := analysis.selected_index) is not None:
@@ -293,20 +281,59 @@ def _draw_power(
         if sem is not None and np.isfinite(sem[pick, 0]):
             label += f" ± {sem[pick, 0]:.3g}"
         top.axvline(gains[pick], color="C3", linestyle="--", label=label)
-    tuning_points(
-        top,
-        gains,
-        np.where(sums[:, 0] > 0, scores.r2, np.nan),
-        r2_err,
-        marker="o",
-        color="C0",
-    ).set_label("Measured")
-    tuning_points(
-        bottom, gains, scores.lambda_, retention_err, marker="s", color="C2"
-    ).set_label("State kept between reads, λ (QND)")
-    tuning_points(
-        bottom, gains, scores.reliability, reliability_err, marker="^", color="C4"
-    ).set_label("Single-read reliability, R (SNR)")
+    measured_r2 = np.where(sums[:, 0] > 0, scores.r2, np.nan)
+    if sem is None:
+        top.plot(gains, measured_r2, "o", color="C0", markersize=4, label="Measured")
+        bottom.plot(
+            gains,
+            scores.lambda_,
+            "s",
+            color="C2",
+            markersize=4,
+            label="State kept between reads, λ (QND)",
+        )
+        bottom.plot(
+            gains,
+            scores.reliability,
+            "^",
+            color="C4",
+            markersize=4,
+            label="Single-read reliability, R (SNR)",
+        )
+    else:
+        top.errorbar(
+            gains,
+            measured_r2,
+            yerr=sem[:, 0],
+            fmt="o",
+            linestyle="none",
+            color="C0",
+            capsize=3,
+            markersize=4,
+            label="Measured",
+        )
+        bottom.errorbar(
+            gains,
+            scores.lambda_,
+            yerr=sem[:, 1],
+            fmt="s",
+            linestyle="none",
+            color="C2",
+            capsize=3,
+            markersize=4,
+            label="State kept between reads, λ (QND)",
+        )
+        bottom.errorbar(
+            gains,
+            scores.reliability,
+            yerr=sem[:, 2],
+            fmt="^",
+            linestyle="none",
+            color="C4",
+            capsize=3,
+            markersize=4,
+            label="Single-read reliability, R (SNR)",
+        )
     low, high = bottom.get_ylim()
     bottom.set_ylim(min(0.0, low), max(1.0, high))
     top.legend(loc="best")

@@ -235,7 +235,11 @@ class ReadoutChainT1Exp(Experiment[ReadoutChainT1Result, ReadoutChainT1Cfg]):
         program = builder.build()
 
         fig, ax = context.plots.subplots(num="measurement")
-        _label_correlation_axes(ax, title="Readout-chain T1")
+        ax.set(
+            title="Readout-chain T1",
+            xlabel="Wait τ (µs)",
+            ylabel="Correlation of the reads around the wait, r(τ)",
+        )
         viewer = live_errorbar(ax, connect=False, capsize=3, label="Measured")
         ax.legend()
 
@@ -328,7 +332,11 @@ class ReadoutChainT1Exp(Experiment[ReadoutChainT1Result, ReadoutChainT1Cfg]):
         )
 
         fig, ax = plots.subplots(num="fit", figsize=(12, 9))
-        _label_correlation_axes(ax, title="Readout-chain T1 · Analyze")
+        ax.set(
+            title="Readout-chain T1 · Analyze",
+            xlabel="Wait τ (µs)",
+            ylabel="Correlation of the reads around the wait, r(τ)",
+        )
         if sem is None:
             ax.plot(waits, measured.values[acquired], "o", color="C0", label="Measured")
         else:
@@ -345,14 +353,6 @@ class ReadoutChainT1Exp(Experiment[ReadoutChainT1Result, ReadoutChainT1Cfg]):
         _annotate_fit(ax, summary)
         fig.show()
         return summary
-
-
-def _label_correlation_axes(ax: Axes, *, title: str) -> None:
-    ax.set(
-        title=title,
-        xlabel="Wait τ (µs)",
-        ylabel="Correlation of the reads around the wait, r(τ)",
-    )
 
 
 def _analysis_summary(fit: ColdReadoutChainFit) -> ReadoutChainT1Analysis:

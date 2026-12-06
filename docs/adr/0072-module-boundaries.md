@@ -125,13 +125,14 @@ Lab 回傳給 measure GUI 的 analysis 摘要最多隨掃描點數 O(log N)。�
 
 **邊界。** 不呼叫其他實驗的 `run` 或 `analyze`，也不組假 source 或用旗標隱藏各 leaf 的取數。含 `core.py` 的實驗目錄不 import 其他實驗或其他家族的家族層模組；自己家族的 helper、`support` 及家族 `__init__.py` 匯出子實驗不受此限。Cfg、validator、分析選項、結果與摘要、本地小訊號轉換、GUI 選項及 review 文字留在使用它們的實驗或數值 owner；實驗只宣告用到的欄位，放在使用它的檔案。Cfg 不繼承其他實驗，原 validator 除另有裁決須保留。
 
-共用資料分析進 `zcu_tools.analysis`；認得 lab 型別的放家族私有模組或跨家族的 `zcu_lab/v2/support`，單一家族的序列產生與查表留家族層。Helper 換 owner 不留 re-export。Lab／support 不替多個實驗建分析圖；`onetone/freq`、`mux/onetone` 用 `support.resonator.fit_resonance` 的數值結果，在各自 Figure 決定何時畫、是否用 lib 模型的公開 renderer，不複製 renderer 或呼叫私有方法。Mux GE 各自逐 tone 用 `analysis.singleshot` 的 GE confusion 工具並畫圖。分類、population correction 與 confusion 數值同屬該 owner，只收明填選項；各 lab 實驗從自己的分析結果組 `GECalibration`，不傳 lab cfg；預設、存檔、GUI 文字及圖也留在實驗。介面見 [analysis README](../../lib/zcu_tools/analysis/README.md#子模組)與 docstring。
+共用資料分析進 `zcu_tools.analysis`；認得 lab 型別的放家族私有模組或跨家族的 `zcu_lab/v2/support`，單一家族的序列產生與查表留家族層。Helper 換 owner 不留 re-export。設定座標軸、標題與標籤，或畫線、點和誤差條時，在各實驗直接呼叫 Matplotlib。只在畫法一致、常見且複雜時共用繪圖 helper。Lab／support 不替多個實驗建分析圖；`onetone/freq`、`mux/onetone` 用 `support.resonator.fit_resonance` 的數值結果，在各自 Figure 決定何時畫、是否用 lib 模型的公開 renderer，不複製 renderer 或呼叫私有方法。Mux GE 各自逐 tone 用 `analysis.singleshot` 的 GE confusion 工具並畫圖。分類、population correction 與 confusion 數值同屬該 owner，只收明填選項；各 lab 實驗從自己的分析結果組 `GECalibration`，不傳 lab cfg；預設、存檔、GUI 文字及圖也留在實驗。介面見 [analysis README](../../lib/zcu_tools/analysis/README.md#子模組)與 docstring。
 
 GUI 為 writeback 檢查有限值或整理摘要不算分析。發布前 `summarize_analysis` 拒絕任一攤平後超過 64 元素的 ndarray、list 或 tuple，raise `ValueError`，不截斷。小於 64 的 O(N) 資料仍不是摘要。隨掃描點數或 shot 數成長的陣列只在 `analyze` 內畫圖，不回傳。`RabiJointFitSummary`、`Centroid3Summary` 是小摘要。C8、C9、C15、C16 保護依賴方向，計算與接線的分工用直接審閱，不新增靜態內容測試。
 
 **依據。**
 - 2026-10-24，使用者：「怎麼會有分析寫在gui ,這是違規吧」「分析修正可以做」。
 - 2026-10-30，對 T1／T2echo workflow 比較答「18A」；對 edelay 指出「這不對勁，聽起來像是adapter的邏輯漏進core」，答「A」。對共用分析圖說「不能獨立重複分析嗎？可以共用分析工具，但畫圖就有點超過了，不利於客製化」。對 flux reset 答「1A 2同意 3感覺復用reset/check就好？倒是reset/可以加一個flux_reset，4同意」，並對 lab 組裝與校準答「確認」。
+- 2026-12-06，使用者：「画图的 helper 呢，请不要包装那些简单操作，比如说怎么坐标轴啊，或者是什么画线啊，那种东西用原生 Matplotlib 的写法。」「我说的是 Helper 是指说那种非常非常一致且。常见的复杂画图逻辑，简单的就直接 inline 就好了。」
 - 2026-11-02，使用者：「為什麼會把很大的數據用json.dumps？這不合理」，裁定「summarize_analysis可以檢查結果的大小，太大就報錯。summarize請不要放隨著掃描參數成O(N)以上的結果。最多O(logN)」，對 64 元素與修改 core 答「64可以，CPMG選a，core」。同日對獨立取數答「a，我想討論的是initial_values與Form.default_input的定位問題」。
 - 2026-11-12，使用者對各實驗獨立分工答「確認」，說「實驗間重複算是偶然耦合而不是實際耦合。」2026-11-12，對數值與繪圖分離及公開 renderer 例外裁定「接受」。2026-11-12，對 GE confusion 的 owner 與介面答「可以」。
 - 原裁決未附入庫討論；見 Git `2df4196e2`、`3a75e54ca`、`e94d0f30f`、`df5d654dd` 與 `a95315c32`。

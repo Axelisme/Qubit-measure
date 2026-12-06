@@ -1,12 +1,9 @@
-"""Shared acquisition sums, plot points and summaries for the readout tuning axes."""
+"""Shared acquisition sums and summaries for the readout tuning axes."""
 
 from dataclasses import dataclass
 from typing import Literal, NamedTuple
 
 import numpy as np
-from matplotlib.axes import Axes
-from matplotlib.container import ErrorbarContainer
-from matplotlib.lines import Line2D
 from numpy.typing import NDArray
 from zcu_tools.analysis.readout_tuning import (
     ReadoutTuningAnalysis,
@@ -27,14 +24,12 @@ class TuningSelection:
     """Describe a tuning sweep without returning the per-cell curve.
 
     index is the zero-based cell in scan order, or None if no cell is usable.
-    current is the Run's reference readout setting in the axis unit, or None
-    if no configuration is available. valid_cells counts scores eligible for
-    selection; total_cells counts all grid cells, including unmeasured cells.
+    valid_cells counts scores eligible for selection; total_cells counts
+    all grid cells, including unmeasured cells.
     position is first, last, or interior in scan order, or None without a pick.
     """
 
     index: int | None
-    current: float | None
     valid_cells: int
     total_cells: int
     position: Literal["first", "last", "interior"] | None
@@ -82,13 +77,12 @@ def tuning_reducer(adc: int) -> AdditiveShotReducer:
 
 
 def tuning_pick(
-    analysis: ReadoutTuningAnalysis, values: NDArray[np.float64], current: float | None
+    analysis: ReadoutTuningAnalysis, values: NDArray[np.float64]
 ) -> TuningPick:
-    """Summarize a scored sweep and its reference value without retaining curves.
+    """Summarize a scored sweep without retaining curves.
 
-    Pass one coordinate per cell in analysis, in the same unit as current.
-    A missing reference is None. If no cell was selected, the picked value
-    and score are both None.
+    Pass one coordinate per cell in analysis, in the displayed axis unit.
+    If no cell was selected, the picked value and score are both None.
     """
     index = analysis.selected_index
     position: Literal["first", "last", "interior"] | None = None
@@ -100,7 +94,6 @@ def tuning_pick(
         position = "interior"
     selection = TuningSelection(
         index=index,
-        current=current,
         valid_cells=int(np.count_nonzero(analysis.scores.valid)),
         total_cells=len(values),
         position=position,
@@ -118,33 +111,3 @@ def tuning_round_sem(data: NDArray[np.float64]) -> NDArray[np.float64]:
     """
     totals, squares = np.split(data[:, SUM_COUNT:-1], 2, axis=1)
     return round_sem(totals, squares, data[:, -1:])
-
-
-def tuning_points(
-    ax: Axes,
-    coordinates: NDArray[np.float64],
-    values: NDArray[np.float64],
-    error: NDArray[np.float64] | None,
-    *,
-    marker: str,
-    color: str,
-) -> Line2D | ErrorbarContainer:
-    """Add unconnected points to the supplied axes and return their legend handle.
-
-    Pass matching one-dimensional coordinates and values, and matching
-    nonnegative symmetric errors or None. NaN errors leave only the points.
-    Use Matplotlib marker and color names. Invalid shapes or a negative error
-    raise ValueError. The caller owns axis formatting, labels and presentation.
-    """
-    if error is None:
-        return ax.plot(coordinates, values, marker, color=color, markersize=4)[0]
-    return ax.errorbar(
-        coordinates,
-        values,
-        yerr=error,
-        fmt=marker,
-        linestyle="none",
-        color=color,
-        capsize=3,
-        markersize=4,
-    )

@@ -12,7 +12,7 @@ Start at 0 and set Stop to about **1.5 times the expected T1**, with at least **
 
 ## Read the plot
 
-The blue dots show the correlation `r(τ)` between the second read before a wait and the first read after it. The experiment projects IQ onto the strongest same-pair covariance direction at the last measured wait. It divides the across-wait covariance on that axis by the projected single-read variance. This is a correlation, not an excited-state population.
+The blue dots show the correlation `r(τ)` between the second read before a wait and the first read after it. The experiment pools the same-pair IQ covariances across all measured waits, weighted by completed cycles. It projects the measured points and the fitted model onto the strongest direction of that pooled covariance. It divides the across-wait covariance on that axis by the projected single-read variance. This is a correlation, not an excited-state population.
 
 During Run, the error bars are the standard deviation across rounds divided by the square root of the number of rounds. One round cannot give a round-to-round error bar. Analyze, including after Load, uses the fitted model's long-run moment covariance and the cycle counts to propagate sampling error to `r(τ)` with the delta method. These bars treat the fitted model and the IQ axis as fixed; the saved moments cannot recover round-to-round scatter. If the fitted covariance cannot be computed, Analyze keeps the fit and shows the measured points without bars.
 
