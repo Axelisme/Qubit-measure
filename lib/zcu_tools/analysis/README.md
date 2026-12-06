@@ -1,6 +1,6 @@
 # `zcu_tools.analysis` 模塊重點文檔
 
-**Last updated:** 2026-12-06，讀出鏈相關與抽樣誤差
+**Last updated:** 2026-12-06，讀出鏈 f 模態布居份量
 
 **讀者：** framework-dev。分析核心、純數值工具與前端 adapter 的分工速查。
 
@@ -121,6 +121,7 @@ centers／radius／confusion matrix 有限時才提出校準。
 
 依 ADR-0072，[模型](readout_chain_model.py)用穩態讀出鏈計算各等待點的 N90 期望值。
 等待只允許 g/e 互轉和 f 向外衰減。T1 取 g/e 本徵模態，不取 f 尾巴或振幅最大的衰減。
+`f_mode_share` 在布居空間把等待前後同態的相關分給 g/e 與 f 兩個等待模態，等待起點取熱平衡 qubit 讀一對之後的布居，與 IQ 位置無關。
 [擬合](readout_chain_fit.py)接受 N90 平均、cycle 數、等待時間、起點及界限。每次呼叫只跑一組固定權重的 LM。
 權重包含跨 cycle 相關；Fisher 標準誤由呼叫端在選出解後另外計算。冷起點與候選選擇不在這個求解器內。
 [`fit_readout_chain_cold`](readout_chain_cold.py) 只用等待掃描的 N90 平均、cycle 數和等待時間，

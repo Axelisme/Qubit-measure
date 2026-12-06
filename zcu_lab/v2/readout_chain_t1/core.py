@@ -21,7 +21,7 @@ from zcu_tools.analysis.readout_chain_correlation import (
     readout_chain_correlation_sem,
 )
 from zcu_tools.analysis.readout_chain_fit import ReadoutChainSweep
-from zcu_tools.analysis.readout_chain_model import expected_n90
+from zcu_tools.analysis.readout_chain_model import expected_n90, f_mode_share
 from zcu_tools.analysis.readout_chain_stats import n90_sums
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.experiment import (
@@ -140,6 +140,12 @@ class ReadoutChainT1Analysis(BaseModel):
     )
     f_parameters: ReadoutChainFParameters | None = Field(
         description="Parameters involving f in a completed three-state fit; null for either two-state result."
+    )
+    f_decay_time_us: float | None = Field(
+        description="f wait-mode decay time 1/(Γ_fg + Γ_fe) in µs, shown as T1b; null for either two-state result or when the f and g/e decays cannot be separated."
+    )
+    f_population_share: float | None = Field(
+        description="Fraction 0–1 of the same-state population correlation, after a thermal qubit is read twice, carried by the f wait mode; null when f_decay_time_us is null."
     )
     elapsed_s: float = Field(
         description="Fit wall time in seconds, excluding plot projection."
@@ -344,6 +350,7 @@ class ReadoutChainT1Exp(Experiment[ReadoutChainT1Result, ReadoutChainT1Cfg]):
 
 def _analysis_summary(fit: ColdReadoutChainFit) -> ReadoutChainT1Analysis:
     estimates, errors = fit.estimates, fit.standard_errors
+    f_share = None if fit.f_parameters is None else f_mode_share(fit.parameters)
     return ReadoutChainT1Analysis(
         t1_us=_finite_or_none(estimates.t1_us),
         t1_err_us=_finite_or_none(errors.t1_us),
@@ -364,6 +371,8 @@ def _analysis_summary(fit: ColdReadoutChainFit) -> ReadoutChainT1Analysis:
         residual_line=fit.residual_line,
         residual_warning=fit.residual_warning,
         f_parameters=fit.f_parameters,
+        f_decay_time_us=None if f_share is None else f_share.f_decay_time_us,
+        f_population_share=None if f_share is None else f_share.share,
         elapsed_s=fit.elapsed_s,
     )
 
@@ -396,9 +405,22 @@ def _population_line(summary: ReadoutChainT1Analysis) -> str:
     )
 
 
+# Below this share of the population correlation the f decay reads as part of
+# one exponential, so only T1 is shown (operator choice, 2026-12-06).
+_T1B_MIN_SHARE = 0.15
+
+
+def _t1_line(summary: ReadoutChainT1Analysis) -> str:
+    line = _estimate_line("T1", summary.t1_us, summary.t1_err_us, "µs")
+    share, t1b = summary.f_population_share, summary.f_decay_time_us
+    if share is None or t1b is None or share < _T1B_MIN_SHARE:
+        return line
+    return f"{line}, T1b = {t1b:.3g} µs (f decay, {100 * share:.0f}% of population correlation)"
+
+
 def _annotate_fit(ax: Axes, summary: ReadoutChainT1Analysis) -> None:
     lines = [
-        _estimate_line("T1", summary.t1_us, summary.t1_err_us, "µs"),
+        _t1_line(summary),
         _population_line(summary),
         _estimate_line("Up rate Γ↑", summary.gamma_up, summary.gamma_up_err, "1/µs"),
         _estimate_line(
@@ -407,8 +429,6 @@ def _annotate_fit(ax: Axes, summary: ReadoutChainT1Analysis) -> None:
         f"Status: {summary.status_text}",
         f"J/dof = {summary.residual_j / summary.dof:.4g}",
     ]
-    if summary.f_parameters is not None:
-        lines.extend(_f_lines(summary.f_parameters))
     # Anchor below the axis label so the box cannot cover the data.
     ax.annotate(
         "\n".join(lines),
@@ -423,19 +443,6 @@ def _annotate_fit(ax: Axes, summary: ReadoutChainT1Analysis) -> None:
         fontsize=10,
         bbox={"boxstyle": "round", "facecolor": "white", "edgecolor": "0.6"},
     )
-
-
-def _f_lines(f: ReadoutChainFParameters) -> list[str]:
-    def numbers(values: tuple[float, ...]) -> str:
-        return ", ".join(f"{value:.3g}" for value in values)
-
-    return [
-        f"f center (I, Q) = ({numbers(f.iq)}), width = {f.sigma:.3g} (recorded IQ)",
-        "Readout transitions in order g→f, e→f, f→g, f→e:",
-        f"  Rate × duration = ({numbers(f.during_readout)})",
-        f"  Post-readout probability = ({numbers(f.after_readout)})",
-        f"f→g, f→e wait decay rates = ({numbers(f.wait_decay_rates)}) 1/µs",
-    ]
 
 
 def _cycle_counts(data: NDArray[np.float64]) -> NDArray[np.int64]:

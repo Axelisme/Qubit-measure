@@ -35,7 +35,10 @@ sampling error needs the fitted model.
 
 Analyze, also after Load, fits all 90 statistics at once, not only the plotted
 dots. The orange line is that fit projected onto the same IQ axis. Compare it
-with the dots to check that the fit follows the measured decay. The error bars
+with the dots to check that the fit follows the measured decay. When the fit
+includes f, the line holds two decays: the g/e decay and the decay of the f
+population that the reads create. Their weights drift slowly with τ, because
+every wait point runs its own steady chain of reads. The error bars
 come from the fitted model's moment covariance and the saved cycle counts, by
 the delta method. They treat the fitted model and the IQ axis as fixed. If
 that covariance cannot be computed, Analyze keeps the fit and draws the dots
@@ -51,8 +54,16 @@ residual warning, and the result may be a wrong solution.
 T1 is the g/e relaxation time, not an f-state lifetime. Analyze lists T1, the
 thermal e population and both thermal transition rates with standard errors.
 When the up rate fits to zero, the population shows a one-sided 95% upper
-limit if one can be estimated. A completed three-state fit also reports the
-f-state IQ and transition parameters. The statuses "f not significant" and
+limit if one can be estimated. A completed three-state fit also gives T1b, the
+f decay time 1/(Γ_fg + Γ_fe). The box shows T1b next to T1 when the f decay
+carries at least 15% of the population correlation. That correlation is the
+excess chance that the qubit is in the same state after a wait as before it,
+counted for a thermal qubit read twice. Below 15% the f decay moves little
+population, and the box shows T1 only. The plot can still show a fast early
+drop, because an f center far from g and e in IQ magnifies a small f
+population. The f IQ center and the readout
+transition parameters stay in the analysis result and the MCP reply. The
+statuses "f not significant" and
 "Three-state fit incomplete" report the two-state result. Either can still
 carry a residual warning.
 
