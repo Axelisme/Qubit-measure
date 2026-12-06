@@ -332,6 +332,44 @@ class _ShiftedSecularModel(SecularModel):
 
     _requires_ascending_energies = False
 
+    @classmethod
+    def from_shift(
+        cls, model: SecularModel, shift: SegmentShift, content: bytes
+    ) -> "_ShiftedSecularModel":
+        """Validate the corrected arrays and share the physical model's other data."""
+        size = len(model.energies_ghz)
+        shape(shift.energy_shift_ghz, (size,), "energy shift")
+        shape(shift.dephasing_per_ns, (size, size), "shift dephasing")
+        energies = owned(
+            model.energies_ghz + shift.energy_shift_ghz, np.float64, "energies"
+        )
+        gamma = owned(
+            model.dephasing_per_ns + shift.dephasing_per_ns, np.float64, "dephasing"
+        )
+        if np.any(gamma < 0) or np.any(np.diag(gamma) != 0):
+            raise ValueError("dephasing must be nonnegative with zero diagonal")
+        if not np.allclose(gamma, gamma.T, rtol=0, atol=1e-10):
+            raise ValueError("dephasing must be symmetric")
+
+        # Only the two arrays above changed. The normal dataclass initializer
+        # would copy and validate the other, already immutable fields again.
+        shifted = object.__new__(cls)
+        for name in (
+            "level",
+            "eigenvectors",
+            "drives",
+            "rates_per_ns",
+            "collapse_operators",
+            "coherence_groups",
+        ):
+            object.__setattr__(shifted, name, getattr(model, name))
+        object.__setattr__(
+            shifted, "identity", model.identity + ":shift:" + content.decode()
+        )
+        object.__setattr__(shifted, "energies_ghz", energies)
+        object.__setattr__(shifted, "dephasing_per_ns", gamma)
+        return shifted
+
 
 @dataclass(frozen=True)
 class FluxSchedule:
@@ -567,10 +605,11 @@ class ModelSource:
 
         Adds the registered GHz energies and ns^-1 coherence-pair dephasing to
         model(level) and includes content in the returned model's identity.
-        Physical level, eigenvectors, drive quadratures, transition rates,
-        collapse operators and initial_density stay unchanged. The builder's
-        coherence groups are retained without rechecking the shifted Bohr
-        frequencies. No state reordering or basis rotation occurs.
+        The returned model shares the physical model's immutable eigenvectors,
+        drives, transition rates, collapse operators and coherence groups.
+        Its physical level and the source's initial_density stay unchanged.
+        The shifted Bohr frequencies do not trigger regrouping. No state
+        reordering or basis rotation occurs.
         Successful shifted models are cached per (level, content), with
         serialized cache access. close() clears this cache and registrations.
 
@@ -586,18 +625,8 @@ class ModelSource:
         identity = ModelIdentity(level, content)
         with self._lock:
             if identity not in self._shift_models:
-                shift = self._shifts[content]
-                shape(shift.energy_shift_ghz, model.energies_ghz.shape, "energy shift")
-                self._shift_models[identity] = _ShiftedSecularModel(
-                    level=model.level,
-                    identity=model.identity + ":shift:" + content.decode(),
-                    energies_ghz=model.energies_ghz + shift.energy_shift_ghz,
-                    eigenvectors=model.eigenvectors,
-                    drives=model.drives,
-                    rates_per_ns=model.rates_per_ns,
-                    dephasing_per_ns=model.dephasing_per_ns + shift.dephasing_per_ns,
-                    collapse_operators=model.collapse_operators,
-                    coherence_groups=model.coherence_groups,
+                self._shift_models[identity] = _ShiftedSecularModel.from_shift(
+                    model, self._shifts[content], content
                 )
             return self._shift_models[identity]
 
