@@ -83,21 +83,94 @@ def f_mode_share(parameters: ReadoutChainParams) -> FModeShare | None:
     vector = parameter_vector(parameters)
     validate_parameters(vector)
     rates = parameters.wait_rates
-    ge_decay, f_decay = rates.ge + rates.eg, rates.fg + rates.fe
-    if ge_decay == 0.0 or f_decay == 0.0 or ge_decay == f_decay:
+    if not _separable(rates):
         return None
     read = emission_moments(vector[:20], 0)[0]
-    start = np.array([rates.eg, rates.ge, 0.0]) / ge_decay @ read @ read
+    thermal = np.array([rates.eg, rates.ge, 0.0]) / (rates.ge + rates.eg)
+    start = thermal @ read @ read
     covariance = np.diag(start) - np.outer(start, start)
-    # The left f eigenvector (x, y, 1) of the row generator says how decaying
-    # f feeds g and e; its right eigenvector is f alone, since the wait never
-    # excites f.
-    generator = wait_generator(vector[20:])
-    feed = np.linalg.solve(generator[:2, :2].T + f_decay * np.eye(2), -generator[2, :2])
-    f_amplitude = float(np.append(feed, 1.0) @ covariance[:, 2])
+    f_amplitude = float(_f_left_vector(rates) @ covariance[:, 2])
     # Σ₀ sums to zero along each row, so the stationary mode drops out and
     # the trace is shared by the two decaying modes only.
     ge_amplitude = float(np.trace(covariance)) - f_amplitude
     total = abs(ge_amplitude) + abs(f_amplitude)
     share = abs(f_amplitude) / total if total > 0.0 else 0.0
-    return FModeShare(f_decay_time_us=1.0 / f_decay, share=share)
+    return FModeShare(f_decay_time_us=1.0 / (rates.fg + rates.fe), share=share)
+
+
+@dataclass(frozen=True)
+class WaitModeAmplitudes:
+    """Long-wait amplitudes of the read-pair correlation r(τ) on one IQ axis.
+
+    For waits long against the faster decay, r(τ) approaches
+    ge·exp(-(Γ_ge + Γ_eg)τ) + f·exp(-(Γ_fg + Γ_fe)τ). Both are unitless
+    and may be negative.
+    """
+
+    ge: float
+    f: float
+
+
+def wait_mode_amplitudes(
+    parameters: ReadoutChainParams, axis: NDArray[np.float64]
+) -> WaitModeAmplitudes:
+    """Return the IQ-axis amplitudes of the g/e and f wait decays.
+
+    Use the same long-wait limit as f_mode_share: a thermal qubit read twice
+    before the wait, and a thermal qubit at the first read after it. Pass a
+    unit IQ direction (I, Q), as used for r(τ). Raise ValueError for invalid
+    parameters or when the decays are not separable: either decay rate is
+    zero or the two are equal.
+    """
+    vector = parameter_vector(parameters)
+    validate_parameters(vector)
+    rates = parameters.wait_rates
+    if not _separable(rates):
+        raise ValueError("The g/e and f wait decays are not separable.")
+    moments = emission_moments(vector[:20], 2)
+    read = moments[0]
+    # Projected first and second IQ moments, indexed as in emission_moments.
+    first = axis[0] * moments[1] + axis[1] * moments[2]
+    second = (
+        axis[0] ** 2 * moments[3]
+        + 2 * axis[0] * axis[1] * moments[4]
+        + axis[1] ** 2 * moments[5]
+    )
+    thermal = np.array([rates.eg, rates.ge, 0.0]) / (rates.ge + rates.eg)
+    second_start = thermal @ read
+    before = second_start @ read
+    # The second read's IQ jointly with the state it leaves for the wait.
+    leaving = second_start @ first
+    centered = leaving - before * leaving.sum()
+    read_mean = first.sum(axis=1)
+    read_square = second.sum(axis=1)
+    # r(τ) divides by the mean variance of a pair's first and second reads.
+    variance = 0.5 * (
+        thermal @ read_square
+        - (thermal @ read_mean) ** 2
+        + second_start @ read_square
+        - (second_start @ read_mean) ** 2
+    )
+    f_projector = np.outer(np.array([0.0, 0.0, 1.0]), _f_left_vector(rates))
+    ge_projector = np.eye(3) - np.outer(np.ones(3), thermal) - f_projector
+    return WaitModeAmplitudes(
+        ge=float(centered @ ge_projector @ read_mean / variance),
+        f=float(centered @ f_projector @ read_mean / variance),
+    )
+
+
+def _separable(rates: WaitRates) -> bool:
+    ge_decay, f_decay = rates.ge + rates.eg, rates.fg + rates.fe
+    return ge_decay != 0.0 and f_decay != 0.0 and ge_decay != f_decay
+
+
+def _f_left_vector(rates: WaitRates) -> NDArray[np.float64]:
+    """Return (x, y, 1), the left f eigenvector of the row wait generator.
+
+    It says how decaying f feeds g and e. The right f eigenvector is f
+    alone, since the wait never excites f.
+    """
+    generator = wait_generator(np.array([rates.ge, rates.eg, rates.fg, rates.fe]))
+    f_decay = rates.fg + rates.fe
+    feed = np.linalg.solve(generator[:2, :2].T + f_decay * np.eye(2), -generator[2, :2])
+    return np.append(feed, 1.0)

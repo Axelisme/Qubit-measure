@@ -21,7 +21,11 @@ from zcu_tools.analysis.readout_chain_correlation import (
     readout_chain_correlation_sem,
 )
 from zcu_tools.analysis.readout_chain_fit import ReadoutChainSweep
-from zcu_tools.analysis.readout_chain_model import expected_n90, f_mode_share
+from zcu_tools.analysis.readout_chain_model import (
+    expected_n90,
+    f_mode_share,
+    wait_mode_amplitudes,
+)
 from zcu_tools.analysis.readout_chain_stats import n90_sums
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.experiment import (
@@ -103,10 +107,13 @@ class ReadoutChainT1Analysis(BaseModel):
     """Scalar Primary results in µs, 1/µs and population fractions, never temperature."""
 
     t1_us: float | None = Field(
-        description="g/e relaxation time in µs; null if not estimable."
+        description="Decay time in µs of the wait mode with the larger share of the population correlation: the g/e relaxation time 1/(Γ↑ + Γ↓), or the f decay time 1/(Γ_fg + Γ_fe) when t1_is_f_decay; null if not estimable."
     )
     t1_err_us: float | None = Field(
-        description="T1 standard error in µs; null if not estimable."
+        description="T1 standard error in µs; null when t1_is_f_decay or not estimable."
+    )
+    t1_is_f_decay: bool = Field(
+        description="True when the f wait mode carries the larger share of the population correlation, so t1_us is the f decay time and t1b_us the g/e relaxation time."
     )
     thermal_e_population: float | None = Field(
         description="Thermal e fraction (unitless); null at zero up rate or if not estimable."
@@ -141,11 +148,11 @@ class ReadoutChainT1Analysis(BaseModel):
     f_parameters: ReadoutChainFParameters | None = Field(
         description="Parameters involving f in a completed three-state fit; null for either two-state result."
     )
-    f_decay_time_us: float | None = Field(
-        description="f wait-mode decay time 1/(Γ_fg + Γ_fe) in µs, shown as T1b; null for either two-state result or when the f and g/e decays cannot be separated."
+    t1b_us: float | None = Field(
+        description="Decay time in µs of the other wait mode, the one with the smaller share; null for either two-state result or when the f and g/e decays cannot be separated."
     )
-    f_population_share: float | None = Field(
-        description="Fraction 0–1 of the same-state population correlation, after a thermal qubit is read twice, carried by the f wait mode; null when f_decay_time_us is null."
+    t1b_share: float | None = Field(
+        description="Fraction 0–0.5 of the same-state population correlation, after a thermal qubit is read twice, carried by the T1b mode; null when t1b_us is null."
     )
     elapsed_s: float = Field(
         description="Fit wall time in seconds, excluding plot projection."
@@ -342,6 +349,27 @@ class ReadoutChainT1Exp(Experiment[ReadoutChainT1Result, ReadoutChainT1Cfg]):
             color="C1",
             label="N90 model fit",
         )
+        shown = _shown_t1b(summary)
+        if shown is not None and summary.t1_us is not None:
+            # As in an ordinary two-exponential T1, dash the longer decay alone;
+            # the curve settles onto it once the shorter decay has died out.
+            amplitudes = wait_mode_amplitudes(fit.parameters, measured.axis)
+            t1_amplitude, t1b_amplitude = (
+                (amplitudes.f, amplitudes.ge)
+                if summary.t1_is_f_decay
+                else (amplitudes.ge, amplitudes.f)
+            )
+            if summary.t1_us >= shown[0]:
+                name, time, amplitude = "T1", summary.t1_us, t1_amplitude
+            else:
+                name, time, amplitude = "T1b", shown[0], t1b_amplitude
+            ax.plot(
+                dense,
+                amplitude * np.exp(-dense / time),
+                "--",
+                color="C1",
+                label=f"{name} decay alone",
+            )
         ax.legend(loc="lower left", bbox_to_anchor=(0, 1), ncols=2, borderaxespad=0)
         _annotate_fit(ax, summary)
         fig.show()
@@ -350,10 +378,25 @@ class ReadoutChainT1Exp(Experiment[ReadoutChainT1Result, ReadoutChainT1Cfg]):
 
 def _analysis_summary(fit: ColdReadoutChainFit) -> ReadoutChainT1Analysis:
     estimates, errors = fit.estimates, fit.standard_errors
-    f_share = None if fit.f_parameters is None else f_mode_share(fit.parameters)
+    ge_time = _finite_or_none(estimates.t1_us)
+    t1_us, t1_err_us, t1_is_f_decay = ge_time, _finite_or_none(errors.t1_us), False
+    t1b_us = t1b_share = None
+    shares = None if fit.f_parameters is None else f_mode_share(fit.parameters)
+    if shares is not None:
+        f_time, f_share = shares.f_decay_time_us, shares.share
+        # Name the decays by population amplitude; at a tie the longer one is T1.
+        t1_is_f_decay = f_share > 0.5 or (
+            f_share == 0.5 and ge_time is not None and f_time > ge_time
+        )
+        if t1_is_f_decay:
+            # The fit reports Fisher errors for g/e quantities only.
+            t1_us, t1_err_us, t1b_us, t1b_share = f_time, None, ge_time, 1.0 - f_share
+        else:
+            t1b_us, t1b_share = f_time, f_share
     return ReadoutChainT1Analysis(
-        t1_us=_finite_or_none(estimates.t1_us),
-        t1_err_us=_finite_or_none(errors.t1_us),
+        t1_us=t1_us,
+        t1_err_us=t1_err_us,
+        t1_is_f_decay=t1_is_f_decay,
         thermal_e_population=(
             None
             if estimates.up_rate == 0
@@ -371,8 +414,8 @@ def _analysis_summary(fit: ColdReadoutChainFit) -> ReadoutChainT1Analysis:
         residual_line=fit.residual_line,
         residual_warning=fit.residual_warning,
         f_parameters=fit.f_parameters,
-        f_decay_time_us=None if f_share is None else f_share.f_decay_time_us,
-        f_population_share=None if f_share is None else f_share.share,
+        t1b_us=t1b_us,
+        t1b_share=t1b_share,
         elapsed_s=fit.elapsed_s,
     )
 
@@ -405,17 +448,28 @@ def _population_line(summary: ReadoutChainT1Analysis) -> str:
     )
 
 
-# Below this share of the population correlation the f decay reads as part of
-# one exponential, so only T1 is shown (operator choice, 2026-12-06).
-_T1B_MIN_SHARE = 0.15
+# Below this share of the population correlation the T1b decay reads as part
+# of one exponential, so only T1 is shown (operator choice, 2026-12-06).
+_T1B_MIN_SHARE = 0.05
+
+
+def _shown_t1b(summary: ReadoutChainT1Analysis) -> tuple[float, float] | None:
+    """Return (T1b in µs, T1b share 0–0.5) when the analysis reads as two decays."""
+    share, t1b = summary.t1b_share, summary.t1b_us
+    if share is None or t1b is None or share < _T1B_MIN_SHARE:
+        return None
+    return t1b, share
 
 
 def _t1_line(summary: ReadoutChainT1Analysis) -> str:
-    line = _estimate_line("T1", summary.t1_us, summary.t1_err_us, "µs")
-    share, t1b = summary.f_population_share, summary.f_decay_time_us
-    if share is None or t1b is None or share < _T1B_MIN_SHARE:
+    label = "T1 (f decay)" if summary.t1_is_f_decay else "T1"
+    line = _estimate_line(label, summary.t1_us, summary.t1_err_us, "µs")
+    shown = _shown_t1b(summary)
+    if shown is None:
         return line
-    return f"{line}, T1b = {t1b:.3g} µs (f decay, {100 * share:.0f}% of population correlation)"
+    t1b, share = shown
+    mode = "g/e" if summary.t1_is_f_decay else "f"
+    return f"{line}, T1b = {t1b:.3g} µs ({mode} decay, {100 * share:.0f}% of population correlation)"
 
 
 def _annotate_fit(ax: Axes, summary: ReadoutChainT1Analysis) -> None:

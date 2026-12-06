@@ -120,8 +120,8 @@ centers／radius／confusion matrix 有限時才提出校準。
 傳入固定 `axis` 可在同一 IQ 軸上投影模型 N90。N90 總和與 cycle 數可直接求相關，不能在沒有模型時估計相關的抽樣誤差。`readout_chain_correlation_sem` 將擬合模型的長程 N90 共變異除以 cycle 數，再用 delta method 求固定軸上相關的標準誤。
 
 依 ADR-0072，[模型](readout_chain_model.py)用穩態讀出鏈計算各等待點的 N90 期望值。
-等待只允許 g/e 互轉和 f 向外衰減。T1 取 g/e 本徵模態，不取 f 尾巴或振幅最大的衰減。
-`f_mode_share` 在布居空間把等待前後同態的相關分給 g/e 與 f 兩個等待模態，等待起點取熱平衡 qubit 讀一對之後的布居，與 IQ 位置無關。
+等待只允許 g/e 互轉和 f 向外衰減。擬合回報的 T1 是 g/e 本徵模態的時間，不取 f 尾巴或振幅最大的衰減；實驗層再依振幅命名 T1／T1b。
+`f_mode_share` 在布居空間把等待前後同態的相關分給 g/e 與 f 兩個等待模態，等待起點取熱平衡 qubit 讀一對之後的布居，與 IQ 位置無關。`wait_mode_amplitudes` 用同一個起點，給出兩個模態在 IQ 軸 r(τ) 上的長等待振幅。
 [擬合](readout_chain_fit.py)接受 N90 平均、cycle 數、等待時間、起點及界限。每次呼叫只跑一組固定權重的 LM。
 權重包含跨 cycle 相關；Fisher 標準誤由呼叫端在選出解後另外計算。冷起點與候選選擇不在這個求解器內。
 [`fit_readout_chain_cold`](readout_chain_cold.py) 只用等待掃描的 N90 平均、cycle 數和等待時間，

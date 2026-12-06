@@ -51,15 +51,22 @@ residual warning, and the result may be a wrong solution.
 
 ## Use the result
 
-T1 is the g/e relaxation time, not an f-state lifetime. Analyze lists T1, the
-thermal e population and both thermal transition rates with standard errors.
-When the up rate fits to zero, the population shows a one-sided 95% upper
-limit if one can be estimated. A completed three-state fit also gives T1b, the
-f decay time 1/(Γ_fg + Γ_fe). The box shows T1b next to T1 when the f decay
-carries at least 15% of the population correlation. That correlation is the
-excess chance that the qubit is in the same state after a wait as before it,
-counted for a thermal qubit read twice. Below 15% the f decay moves little
-population, and the box shows T1 only. The plot can still show a fast early
+Analyze lists T1, the thermal e population and both thermal transition rates
+with standard errors. When the up rate fits to zero, the population shows a
+one-sided 95% upper limit if one can be estimated. The thermal e population
+and both rates always describe g and e.
+
+A completed three-state fit has two wait decays: the g/e relaxation
+1/(Γ↑ + Γ↓) and the f decay 1/(Γ_fg + Γ_fe). Analyze splits the population
+correlation between them. That correlation is the excess chance that the
+qubit is in the same state after a wait as before it, counted for a thermal
+qubit read twice. The decay with the larger share is T1 and the other is T1b.
+T1 is the g/e relaxation time unless the reads leave so much population in f
+that the f decay carries the larger share. Then the box writes `T1 (f decay)`
+without a standard error, and the `$qubit.t1` candidate says that it is the f
+decay time. The box shows T1b next to T1 when T1b carries at least 5% of the
+correlation, and the plot adds a dashed line for the longer of the two
+decays. Below 5% the box shows T1 only. The plot can still show a fast early
 drop, because an f center far from g and e in IQ magnifies a small f
 population. The f IQ center and the readout
 transition parameters stay in the analysis result and the MCP reply. The
