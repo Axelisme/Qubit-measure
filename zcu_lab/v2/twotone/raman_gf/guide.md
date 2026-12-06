@@ -11,7 +11,7 @@ One **Raman drive** pulse → calibrated **Readout** → **Relax delay**. There 
 
 See [`zcu_lab/v2/operator-workflow.md`](../../operator-workflow.md) for the shared GUI steps.
 
-## Read the plots
+## Read the figures
 
 Run shows measured g/e/f label fractions against actual detuning (MHz) or gain (a.u.), or three maps when both vary. Stop keeps completed rows; unfinished rows stay blank.
 
