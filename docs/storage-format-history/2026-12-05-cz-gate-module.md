@@ -25,7 +25,7 @@
 - `$coupler.module.cz_qubit1`、`$coupler.module.cz_qubit2` 兩個 slot，更早的名稱是 `cz_f1`、`cz_f2`。
 - `$coupler.ext.cz_phase`，含更早的 `correction_f1_deg`／`correction_f2_deg`。
 
-沒有自動遷移，runtime 也不改檔。舊 point 依 [two-qubit 指南〈重綁舊 point〉](../../zcu_lab/v2/two_qubit/guide.md#重綁舊-point) 手動重綁。各入口在下表的 commit 停止讀舊位置；`7521adbc8` 移除剩餘的舊型別，並把 repo 自帶範本與 fixture 改成 gate。
+沒有自動遷移，runtime 也不改檔。舊 point 依 [two-qubit 指南〈重綁舊 point〉](../../zcu_lab/v2/two_qubit/guide.md#rebind-an-old-point) 手動重綁。各入口在下表的 commit 停止讀舊位置；`7521adbc8` 移除剩餘的舊型別，並把 repo 自帶範本與 fixture 改成 gate。
 
 ## 實驗 cfg schema major
 

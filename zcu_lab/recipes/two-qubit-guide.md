@@ -1,55 +1,55 @@
 # Two-qubit recipes
 
-**讀者：** operator、agent。設定 two-qubit recipe 的位置、掃描、herald reset 與校準寫回。
+**Readers:** operator, agent. Set up positions, sweeps, herald reset, and calibration writeback for two-qubit recipes.
 
-## 共用輸入
+## Shared inputs
 
-| 欄位 | 要填的值 | 省略時 |
+| Field | Value | If omitted |
 | --- | --- | --- |
-| `target` | `{qubit1, qubit2, coupler, mux}`。前兩項填不同的元件名，`coupler` 填保存這一對 CZ 校準的元件名，`mux` 填包含兩顆 qubit 的 mux group 名稱。 | 沿用目前 point 的 aliases。個別欄位省略或填 null 也沿用相應 alias。 |
-| `reuse_tab_id` | 同 adapter 的閒置 tab ID。重用時先 Reset，不保留上次編輯。 | 開新 tab 並 Reset。 |
-| `overrides` | 有順序的操作列表。每項填邏輯 `path` 陣列和一個 `value`、`select` 或 `command`。 | 不做額外編輯。不接受 null。 |
-| `reps`、`rounds` | 直接設定 Form 的 Reps 和 Rounds。 | 保留 Reset 值。 |
+| `target` | `{qubit1, qubit2, coupler, mux}`. Enter distinct component names for the first two fields. For `coupler`, enter the component name that holds this pair's CZ calibration. For `mux`, enter the group name that contains both qubits. | Use the current point's aliases. Omitting a field or setting it to null also uses the corresponding alias. |
+| `reuse_tab_id` | An idle tab ID for the same adapter. The recipe resets the tab before reusing it and does not keep previous edits. | Open a new tab and Reset. |
+| `overrides` | An ordered list of operations. Each takes a logical `path` array and one of `value`, `select`, or `command`. | Make no extra edits. Null is not accepted. |
+| `reps`, `rounds` | Set **Reps** and **Rounds** directly in the form. | Keep the Reset values. |
 
-`target` 只改這次 Open／Reset 的 capture，不改 point aliases。Recipe 不交換兩個位置，也不從 qubit 猜 mux group。
-表單不限制 qubit 的物理子種類或 coupler 的種類，仍要求 `group/mux` 並驗證[有序的 qubit／resonator 綁定](../v2/two_qubit/guide.md#綁定位置與讀出-tones)。兩個元件須不同且都在 `$mux.qubits` 中。已綁定和提交時的 readout 都須有完整 group 的 tone 數；操作員仍須核對 tone 順序。
-本頁的 recipes 都需要 `$coupler`。實驗入口 `joint_readout`、`idle_zz` 與[兩個 conditional spectroscopy 入口](../v2/README.md#two-qubit-實驗清單)不需要。
-使用舊 point 時，依[重綁步驟](../v2/two_qubit/guide.md#重綁舊-point)核對 aliases，把舊 CZ 校準合成一個 gate，並重綁 `$coupler.module.cz`，再開新 tab 或在 Run 頁按 Defaults。Notebook 內建的 `qubit1`、`qubit2` 與 GUI aliases 分開，不會自動互綁。
+`target` changes only the capture for this Open/Reset, not the point aliases. The recipe does not swap the positions or infer the mux group from the qubits.
+The form does not restrict the physical subtype of the qubits or the coupler type. It still requires `group/mux` and checks the [ordered qubit and resonator bindings](../v2/two_qubit/guide.md#bind-qubit-positions-and-readout-tones). The two components must be distinct and both must appear in `$mux.qubits`. Both the bound readout and the submitted readout must have the full group's tone count. The operator still needs to check the tone order.
+All recipes on this page require `$coupler`. The `joint_readout` and `idle_zz` experiment entries and the [two conditional spectroscopy entries](../v2/README.md#two-qubit-實驗清單) do not.
+If you are using an old point, follow the [rebinding steps](../v2/two_qubit/guide.md#rebind-an-old-point) to check aliases, combine the old CZ calibration into one gate, and rebind `$coupler.module.cz`. Then open a new tab or click **Defaults** on the **Run** page. The notebook's built-in `qubit1` and `qubit2` are separate from GUI aliases. Neither binds the other automatically.
 
-Reset 後先套具名欄位，再依序套用 `overrides`。要在本次 Run 試調 CZ，先對 `["gate"]` 下 `command: to_inline`，再覆寫子欄位，例如 `["gate", "pulse_qubit1", "gain"]`。兩支 pulse 都是 gate 內的 inline pulse，不必分別轉換。
-欄位仍有錯誤時，`check_ready` 回報要修正的路徑，recipe 不啟動 Run。
+After Reset, the recipe applies the named fields first, then applies `overrides` in order. To try a CZ adjustment for this Run, issue `command: to_inline` at `["gate"]` before overriding child fields such as `["gate", "pulse_qubit1", "gain"]`. Both pulses are inline inside the gate. You do not need to convert them separately.
+If the form still has errors, `check_ready` reports the paths to fix and the recipe does not start the Run.
 
-## 選用 mux herald
+## Optional mux herald
 
-若 adapter 的 Reset 支援 `reset/mux_herald`，先在 library 準備該類型的模組。
-Herald 與終端讀取用同一份完整 mux readout。模組的 `keep` 使用原始 tone 位置，不是 ADC 編號。
-例如兩顆 qubit 位於第 0、1 個 tone 時，`keep: {'0': g, '1': g}` 只保留兩者都分類為 g 的 shot。
+If the adapter's Reset supports `reset/mux_herald`, prepare a module of that type in the library first.
+Herald and terminal readout use the same full mux readout. The module's `keep` uses the original tone positions, not ADC numbers.
+For example, if the two qubits are at tone positions 0 and 1, `keep: {'0': g, '1': g}` keeps only shots where both were classified as g.
 
-假設已存成 `CouplerA.reset.cz_herald`，用下列 override 選取實際 library key：
+If you saved the module as `CouplerA.reset.cz_herald`, use this override to select the actual library key:
 
 ```json
 {"overrides": [{"path": ["reset"], "select": "CouplerA.reset.cz_herald"}]}
 ```
 
-`select: null` 清空可設為 null 的 Reset。選取 herald reset 不會切換 adapter。
+`select: null` clears a Reset that allows null. Selecting herald reset does not change the adapter.
 
-## 回答寫回問題
+## Answer the writeback prompt
 
-Run 後執行 Primary Analysis。若分析有寫回候選，recipe 停在問答處，列出本次候選的值和目的地。
-檢查圖與候選後，用 `answer_and_wait` 回覆該問題的 `request_id`。接受時填 `accepted: true`，在 `selections` 列出要採用的 ID 和可選的覆寫。
-略過時填 `accepted: false` 和空 `selections`。只有存在候選時才詢問。
+The recipe runs Primary Analysis after the Run. If analysis proposes writeback, the recipe stops at a prompt that lists the proposed values and destinations.
+Check the plots and proposals, then reply with `answer_and_wait` using the prompt's `request_id`. To accept, set `accepted: true` and list the IDs you want to apply and any optional overrides in `selections`.
+To skip, set `accepted: false` and leave `selections` empty. The recipe prompts only when proposals exist.
 
-Recipe 提交選定項目的 ID 和覆寫，並查寫回收據。`writeback_applied` 只在收據確認有成功項目時為 true。
-完成 Run 後即使沒有擬合結果、略過寫回或寫回失敗，仍嘗試保存原始資料與已完成的產物。
-用回覆的 `runs` 檢查各次 Save 的輸出與狀態。
+The recipe submits the selected IDs and overrides and checks the writeback receipt. `writeback_applied` is true only if the receipt confirms at least one successful item.
+After a completed Run, the recipe still tries to save raw data and completed outputs if there is no fit, or if writeback was skipped or failed.
+Use `runs` in the reply to check each Save's output and status.
 
 ## two_qubit_cz_amplitude
 
-`two_qubit_cz_amplitude` 執行一次 `two_qubit/cz_amplitude`。
-量測前依 [adapter 的準備說明](../v2/two_qubit/cz_amplitude/guide.md#preparation-and-inputs) 確認 Xπ 脈衝、兩路 CZ 脈衝與 mux readout。
-`scale_range: [start, stop]` 對應 Form 的 Common CZ gain multiplier → Start、Stop（a.u.）。`scale_points` 寫入該掃描的 Expts；`reps`、`rounds` 分別對應 Reps、Rounds。
-要估計第一個正回返，從 0 掃到涵蓋至少一個完整週期。
-省略掃描欄位保留 Reset 值；Reset 沒有預填端點，需用具名欄位或 overrides 提供。
+`two_qubit_cz_amplitude` runs `two_qubit/cz_amplitude` once.
+Before measuring, follow the [adapter preparation instructions](../v2/two_qubit/cz_amplitude/guide.md#preparation-and-inputs) to check the Xπ pulses, both CZ pulses, and mux readout.
+`scale_range: [start, stop]` sets **Start** and **Stop** (a.u.) for **Common CZ gain multiplier** in the form. `scale_points` sets **Expts** for that sweep. `reps` and `rounds` set **Reps** and **Rounds**, respectively.
+To estimate the first positive return, start the sweep at 0 and cover at least one full period.
+Omitting sweep fields keeps the Reset values. Reset does not prefill the endpoints, so supply them through the named fields or overrides.
 
 ```json
 {
@@ -61,50 +61,50 @@ Recipe 提交選定項目的 ID 和覆寫，並查寫回收據。`writeback_appl
 }
 ```
 
-報告沿用 [第一個完整回返擬合](../v2/two_qubit/cz_amplitude/guide.md#fit-the-first-complete-return) 的欄位。
-`scale` 是量測範圍內的第一個回返，`period` 是擬合週期，`error` 是週期的 1σ 不確定度。
-`offset` 和 `contrast` 描述回返機率曲線，`fit_quality` 直接轉交擬合診斷。
-無法給出回返時，`scale` 為 null，`reason` 說明原因；若仍有有限的擬合診斷，報告會保留。
+The report uses the fields from the [first complete return fit](../v2/two_qubit/cz_amplitude/guide.md#fit-the-first-complete-return).
+`scale` is the first return within the measured range. `period` is the fitted period, and `error` is its 1σ uncertainty.
+`offset` and `contrast` describe the return probability curve. `fit_quality` passes through the fit diagnostics.
+If the fit cannot report a return, `scale` is null and `reason` explains why. The report keeps any finite fit diagnostics that are still available.
 
-有回返時，Primary 提出完整的 `$coupler.gates.cz`，只替換兩支 pulse 的 signed gain。第二行將 `$coupler.module.cz` 指向它。要讓下游實驗使用更新後的 gate，請一併選取兩行。
-檢查 [候選目的地與 Apply 規則](../v2/two_qubit/cz_amplitude/guide.md#next-step) 再回答。
+If the fit finds a return, Primary proposes a full gate at `$coupler.gates.cz`, replacing only the two pulses' signed gains. A second row points `$coupler.module.cz` to it. Select both rows to let downstream experiments use the updated gate.
+Check the [proposal destinations and apply rules](../v2/two_qubit/cz_amplitude/guide.md#next-step) before answering.
 
 ## two_qubit_local_z
 
-`two_qubit_local_z` 執行一次 `two_qubit/local_z`。`target` 用 `qubit1`、`qubit2`、`coupler`、`mux` 綁定本次 Open／Reset。
-量測前依 [adapter 的準備說明](../v2/two_qubit/local_z/guide.md#sequence-and-key-settings) 檢查兩顆 qubit 的 Xπ/2 脈衝與 `$coupler.module.cz` 指向的 gate。
-`gate_count` 對應 Form 的 CZ gates per shot (count)，填連續的非負整數，至少三個，例如 `[0, 1, 2, 3, 4]`。省略就保留 Reset 值；填 null 將 null 交給 Form 驗證。
-`reps` 和 `rounds` 分別設定 Reps (count) 和 Rounds (count)。
+`two_qubit_local_z` runs `two_qubit/local_z` once. Use `target` to bind `qubit1`, `qubit2`, `coupler`, and `mux` for this Open/Reset.
+Before measuring, follow the [adapter preparation instructions](../v2/two_qubit/local_z/guide.md#sequence-and-key-settings) to check both qubits' Xπ/2 pulses and the gate referenced by `$coupler.module.cz`.
+`gate_count` sets **CZ gates per shot (count)** in the form. Enter at least three consecutive nonnegative integers, such as `[0, 1, 2, 3, 4]`. Omit it to keep the Reset value. An explicit null passes through to the form for validation.
+`reps` and `rounds` set **Reps (count)** and **Rounds (count)**, respectively.
 
-報告的 `qubit1` 和 `qubit2` 各有 `intercept_deg`、`slope_deg`、`correction_deg`、`slope_error_deg`、`reason` 和 `fit_quality`。
-`slope_deg` 和它的 1σ 不確定度 `slope_error_deg` 都按每個 CZ gate 計。`correction_deg` 是不重新 wrap 的負斜率。
-頂層 `fit_quality` 為 null。任一角色擬合不可用時，該角色的 `reason` 說明原因，另一角色的結果仍會回報。
+The report's `qubit1` and `qubit2` each have `intercept_deg`, `slope_deg`, `correction_deg`, `slope_error_deg`, `reason`, and `fit_quality`.
+`slope_deg` and its 1σ uncertainty `slope_error_deg` are both per CZ gate. `correction_deg` is the negative slope without rewrapping.
+The top-level `fit_quality` is null. If the fit for either role is unavailable, its `reason` explains why and the recipe still reports the other role's result.
 
-兩條擬合都給出 correction 才詢問寫回。第一行更新 `$coupler.gates.cz`，保留同次 Run 的元件名與兩支 pulse，只替換 `correction_qubit1_deg` 和 `correction_qubit2_deg`。第二行把 `$coupler.module.cz` 指向該 gate。一起選取兩行。參見 [擬合解讀](../v2/two_qubit/local_z/guide.md#read-the-figures) 和 [候選內容](../v2/two_qubit/local_z/guide.md#next-step)。
+The recipe prompts for writeback only if both fits produce a correction. The first row updates `$coupler.gates.cz`, keeping the component names and both pulses from the same Run and replacing only `correction_qubit1_deg` and `correction_qubit2_deg`. The second row points `$coupler.module.cz` to that gate. Select both rows together. See [how to read the fit](../v2/two_qubit/local_z/guide.md#read-the-figures) and [what the proposal contains](../v2/two_qubit/local_z/guide.md#next-step).
 
 ## two_qubit_constructive_phase
 
-`two_qubit_constructive_phase` 執行一次 `two_qubit/constructive_phase`。
-依 [adapter 的準備說明](../v2/two_qubit/constructive_phase/guide.md#prepare-the-form) 確認兩路脈衝的共同頻率與掃描範圍。
-`relative_phase_range: [start, stop]` 設定 Qubit2 relative to Qubit1 drive phase 的 Start 和 Stop (deg)。`duration_range: [start, stop]` 設定 Common waveform envelope duration 的 Start 和 Stop (µs)，兩端都必須大於零。
-`relative_phase_points` 和 `duration_points` 分別設定兩軸的 Expts (count)。`reps` 和 `rounds` 分別設定 Reps (count) 和 Rounds (count)。
-省略保留 Reset 值；Reset 未預填兩軸端點，須用具名欄位或 overrides 提供。
+`two_qubit_constructive_phase` runs `two_qubit/constructive_phase` once.
+Follow the [adapter preparation instructions](../v2/two_qubit/constructive_phase/guide.md#prepare-the-form) to check the two pulses' shared frequency and sweep ranges.
+`relative_phase_range: [start, stop]` sets **Start** and **Stop** (deg) for **Qubit2 relative to Qubit1 drive phase**. `duration_range: [start, stop]` sets **Start** and **Stop** (µs) for **Common waveform envelope duration**. Both duration endpoints must be greater than zero.
+`relative_phase_points` and `duration_points` set **Expts (count)** on their respective axes. `reps` and `rounds` set **Reps (count)** and **Rounds (count)**, respectively.
+Omitting fields keeps the Reset values. Reset does not prefill either axis's endpoints, so supply them through the named fields or overrides.
 
-報告的 `relative_phase_deg` 是最大擬合速率對應的相對相位。找不到相位時，此欄為 null，`reason` 說明原因。
-頂層 `fit_quality` 轉交速率平方的干涉擬合診斷，不回報個別脈衝長度曲線的擬合品質。
+`relative_phase_deg` reports the relative phase at the maximum fitted rate. If the fit cannot identify a phase, this field is null and `reason` explains why.
+The top-level `fit_quality` passes through diagnostics for the interference fit to the squared rates. It does not report fit quality for individual pulse-length curves.
 
-相位可辨識時，Primary 提出完整的 `$coupler.gates.cz`，只替換 `pulse_qubit2.phase`。新 phase 是來源 Qubit1 phase 加上擬合的相對相位。第二行將 `$coupler.module.cz` 指向它。請一併選取兩行。參見 [候選目的地與 Apply 規則](../v2/two_qubit/constructive_phase/guide.md#next-step)。
+If the fit identifies a phase, Primary proposes a full gate at `$coupler.gates.cz`, replacing only `pulse_qubit2.phase`. The new phase is the source Qubit1 phase plus the fitted relative phase. A second row points `$coupler.module.cz` to it. Select both rows together. See the [proposal destinations and apply rules](../v2/two_qubit/constructive_phase/guide.md#next-step).
 
 ## two_qubit_conditional_phase
 
-`two_qubit_conditional_phase` 執行一次 `two_qubit/conditional_phase`。
-先依 [adapter 的準備說明](../v2/two_qubit/conditional_phase/guide.md#prepare-the-inputs) 確認兩顆 qubit 的脈衝與 mux 分類器。
-`ramsey_role` 填 `"qubit1"` 或 `"qubit2"`，寫入 Form 的 Ramsey target，另一顆是 spectator。
-Recipe 的 `target` 物件仍用來綁定 aliases。
-`gate_count` 對應 Form 的 CZ gates per shot (count)，填至少兩個不重複的正整數，差值的 gcd 必須為 1。
-`frequency_range: [start, stop]` 設定 Common CZ drive frequency 的 Start 和 Stop (MHz)，由低到高。`frequency_points` 設定該掃描的 Expts (count)。
-`reps` 和 `rounds` 分別設定 Reps (count) 和 Rounds (count)。
-省略具名欄位會保留 Reset 值。Reset 沒有預填頻率端點，需用具名欄位或 overrides 提供。
+`two_qubit_conditional_phase` runs `two_qubit/conditional_phase` once.
+First follow the [adapter preparation instructions](../v2/two_qubit/conditional_phase/guide.md#prepare-the-inputs) to check both qubits' pulses and the mux classifiers.
+Set `ramsey_role` to `"qubit1"` or `"qubit2"` to select the form's **Ramsey target**. The other qubit is the spectator.
+The recipe's `target` object still binds aliases.
+`gate_count` sets **CZ gates per shot (count)** in the form. Enter at least two distinct positive integers. The greatest common divisor of the differences must be 1.
+`frequency_range: [start, stop]` sets **Start** and **Stop** (MHz) for **Common CZ drive frequency**, from low to high. `frequency_points` sets **Expts (count)** for that sweep.
+`reps` and `rounds` set **Reps (count)** and **Rounds (count)**, respectively.
+Omitting named fields keeps the Reset values. Reset does not prefill the frequency endpoints, so supply them through the named fields or overrides.
 
 ```json
 {
@@ -118,42 +118,42 @@ Recipe 的 `target` 物件仍用來綁定 aliases。
 }
 ```
 
-`frequency_mhz` 是掃描範圍內唯一的 π 交點。沒有唯一交點時，`frequency_mhz` 為 null，`frequency_reason` 轉交分析的原因，不詢問寫回。
-`fit_quality` 為 null。
-有交點時，Primary 提出完整的 `$coupler.gates.cz`，只把兩支 pulse 的頻率換成擬合的共同載波。第二行將 `$coupler.module.cz` 指向它。請[核對並一併選取兩行](../v2/two_qubit/conditional_phase/guide.md#next-step)。
+`frequency_mhz` is the unique π crossing in the sweep range. If there is no unique crossing, `frequency_mhz` is null, `frequency_reason` passes through the reason from analysis, and the recipe does not prompt for writeback.
+`fit_quality` is null.
+If there is a crossing, Primary proposes a full gate at `$coupler.gates.cz`, replacing only the frequencies of the two pulses with the fitted common carrier. A second row points `$coupler.module.cz` to it. [Check and select both rows together](../v2/two_qubit/conditional_phase/guide.md#next-step).
 
 ## heralded_conditional_phase
 
-`heralded_conditional_phase` 執行一次 `heralded/conditional_phase`。
-使用同一組輸入欄位。Gate count 的間距須符合 [heralded adapter 的輸入條件](../v2/heralded/conditional_phase/guide.md#sequence-and-key-settings)，例如 `[1, 2, 3]`。
-每發都在相位序列前做 mux herald。兩個 conditional phase adapter 的 `reset` 只接受一般 reset，不能套用上文的 mux-herald reset override。
+`heralded_conditional_phase` runs `heralded/conditional_phase` once.
+Use the same input fields. The gate count spacing must meet the [heralded adapter's input requirements](../v2/heralded/conditional_phase/guide.md#sequence-and-key-settings), for example `[1, 2, 3]`.
+Each shot uses mux herald before the phase sequence. Both conditional phase adapters accept only ordinary reset in `reset`, not the mux-herald reset override above.
 
-`frequency_mhz` 來自 [四類共同擬合斜率的 π 交點](../v2/heralded/conditional_phase/guide.md#read-the-figures)，不以只有 gg 的交點替代。
-沒有唯一交點時同樣回 null 與 `frequency_reason`，不詢問寫回。
-有交點時，候選同樣是更新共同載波的 gate 與指向它的 slot。請一併選取兩行。
+`frequency_mhz` comes from the [π crossing of the slope jointly fitted to all four categories](../v2/heralded/conditional_phase/guide.md#read-the-figures), not from the gg-only crossing.
+If there is no unique crossing, the recipe likewise returns null and `frequency_reason` without prompting for writeback.
+If there is a crossing, the proposals are again the gate with the updated common carrier and the slot pointing to that gate. Select both rows together.
 
 ## two_qubit_rb
 
-`two_qubit_rb` 執行一次 `two_qubit/rb`，量測 reference 與 CZ-interleaved 兩臂。
-按 [adapter 的準備說明](../v2/two_qubit/rb/guide.md#before-run) 校準脈衝、mux readout 和 local Z。
-`target` 用 `qubit1`、`qubit2`、`coupler`、`mux` 綁定本次 Open／Reset。
-Form 從 `$coupler.module.cz` 取得 gate，按 `qubit1`、`qubit2` 的順序核對元件名。任一 correction 缺值時不能 Run。
+`two_qubit_rb` runs `two_qubit/rb` once, measuring the reference and CZ-interleaved arms.
+Follow the [adapter preparation instructions](../v2/two_qubit/rb/guide.md#before-run) to calibrate pulses, mux readout, and local Z.
+Use `target` to bind `qubit1`, `qubit2`, `coupler`, and `mux` for this Open/Reset.
+The form reads the gate from `$coupler.module.cz` and checks component names in `qubit1`, `qubit2` order. If either correction is missing, the experiment cannot Run.
 
-`depths` 設定 Random Clifford depths (count)，不含 recovery。
-`seeds` 設定 Sequence seeds，兩臂共用 0 到 2147483647 的序列 ID。
-`reps` 設定 Reps (count)，即每個 depth 每輪的 shots；`rounds` 設定 Rounds (count)，即每個 seed 和 arm 的採集輪數。
-`reuse_tab_id` 指定要重用的 tab。`overrides` 在具名欄位設定後套用額外表單操作。
-省略這四個量測輸入會保留表單值。明填 null 由 Form 驗證，不會改用預設。
-兩份清單由 Form 去重並排序。範例：
+`depths` sets **Random Clifford depths (count)**, excluding recovery.
+`seeds` sets **Sequence seeds**. The two arms share sequence IDs in the range 0 to 2147483647.
+`reps` sets **Reps (count)**, the shots per round at each depth. `rounds` sets **Rounds (count)**, the acquisition rounds per seed and arm.
+`reuse_tab_id` specifies the tab to reuse. `overrides` applies extra form operations after the named fields.
+Omitting any of the four measurement inputs keeps the form value. An explicit null goes to the form for validation and does not use the default.
+The form removes duplicates and sorts both lists. Example:
 
 ```json
 {"depths": [0, 2, 4, 8, 12, 16, 24, 32, 48], "seeds": [101, 102, 103, 104]}
 ```
 
-### 長序列改用 const 波形
+### Use const waveforms for long sequences
 
-若長序列用光 waveform buffer，可在 `overrides` 把波形換成不佔 buffer 的 const。
-先對整個 gate 執行 **Convert to inline**，再為兩支 pulse 選 `Inline: const` 波形並設長度。以下在 tab 內換掉兩路 CZ 波形：
+If long sequences exhaust the waveform buffer, use `overrides` to switch to const waveforms, which do not use the buffer.
+First use **Convert to inline** on the whole gate. Then select the **Inline: const** waveform for both pulses and set their lengths. This example replaces both CZ waveforms in the tab:
 
 ```json
 {
@@ -167,25 +167,25 @@ Form 從 `$coupler.module.cz` 取得 gate，按 `qubit1`、`qubit2` 的順序核
 }
 ```
 
-`length` 的單位是 µs。兩路 CZ 必須同長；換波形後，請用重校的 gain 和 local-Z 修正。
-如需更換 X90 或 X180 波形，同樣對 `x90_qubit1`、`x90_qubit2`、`x180_qubit1` 或 `x180_qubit2` 的 pulse 路徑和其 `.waveform` 操作。
-這些覆寫不改 library。
+`length` is in µs. Both CZ pulses must have the same length. After changing the waveform, use recalibrated gains and local-Z corrections.
+To replace an X90 or X180 waveform, make the same edits at the `x90_qubit1`, `x90_qubit2`, `x180_qubit1`, or `x180_qubit2` pulse path and its `.waveform`.
+These overrides do not change the library.
 
-報告的 `gate_error` 是 Analyze 的 CZ error estimate，`error_ci_low` 後接 `error_ci_high` 是 95% seed CI 的上下界。這些值與 `p_reference`、`p_interleaved`、`reference_epc` 都是無單位比值。
-`n_paired_seeds` 與 `bootstrap_successes` 分別是配對 seed 數和有效 bootstrap fit 數，單位為 count。`warning` 交代模型限制。
-用 [adapter 的報告判讀](../v2/two_qubit/rb/guide.md#read-the-figures) 檢查誤差和兩臂的衰減。
-兩臂診斷各在 `reference_fit_quality` 和 `interleaved_fit_quality`。基底 `fit_quality` 為 null。
-沒有估計時，估計欄位為 null，`reason` 說明原因。分析拋錯時，執行回失敗與原錯誤。
-完成 Run 後即使分析失敗也保存。不詢問寫回。
+`gate_error` reports the CZ error estimate from **Analyze**. `error_ci_low` and `error_ci_high` are the lower and upper bounds of the 95% seed CI, respectively. These values, `p_reference`, `p_interleaved`, and `reference_epc` are all unitless ratios.
+`n_paired_seeds` counts paired seeds and `bootstrap_successes` counts valid bootstrap fits. Both are counts. `warning` describes model limitations.
+Use the [adapter's result interpretation](../v2/two_qubit/rb/guide.md#read-the-figures) to check the error and both arms' decays.
+The two arms' diagnostics are in `reference_fit_quality` and `interleaved_fit_quality`. The base `fit_quality` is null.
+If there is no estimate, the estimate fields are null and `reason` explains why. If analysis raises an error, the recipe reports failure and the original error.
+The recipe saves after a completed Run even if analysis fails. It does not prompt for writeback.
 
 ## heralded_rb
 
-`heralded_rb` 執行一次 `heralded/rb`。
-每個 shot 自帶 [herald readout](../v2/heralded/rb/guide.md#shot-sequence)。
-`reset` 只接受一般 reset，不選 `reset/mux_herald`。
-沿用 [RB 的輸入](#two_qubit_rb)。長序列也可用上面的 [const 波形覆寫](#長序列改用-const-波形)。
+`heralded_rb` runs `heralded/rb` once.
+Each shot includes [herald readout](../v2/heralded/rb/guide.md#shot-sequence).
+`reset` only accepts ordinary reset. Do not select `reset/mux_herald`.
+Use the same [RB inputs](#two_qubit_rb). For long sequences, you can also use the [const waveform overrides](#use-const-waveforms-for-long-sequences) above.
 
-估計欄位和失敗原因與 RB 相同，但衰減來自 [gg／ge／eg／ee 聯合擬合](../v2/heralded/rb/guide.md#read-the-figures)。
-`n_paired_seeds` 計算四組有效 seed 的聯集。Analyze 顯示四組診斷；recipe report 只列 gg 和 ee。
-四欄診斷依序是 `gg_reference_fit_quality`、`gg_interleaved_fit_quality`、`ee_reference_fit_quality`、`ee_interleaved_fit_quality`。
-基底 `fit_quality` 為 null。完成 Run 後即使分析失敗也保存。不詢問寫回。
+The estimate fields and failure reasons are the same as for RB, but the decay comes from a [joint fit of gg, ge, eg, and ee](../v2/heralded/rb/guide.md#read-the-figures).
+`n_paired_seeds` counts the union of valid seeds across the four groups. **Analyze** shows diagnostics for all four groups. The recipe report lists only gg and ee.
+The four diagnostic fields, in order, are `gg_reference_fit_quality`, `gg_interleaved_fit_quality`, `ee_reference_fit_quality`, and `ee_interleaved_fit_quality`.
+The base `fit_quality` is null. The recipe saves after a completed Run even if analysis fails. It does not prompt for writeback.

@@ -14,7 +14,7 @@ basis:
 
 ## 結論
 
-使用者選定在 library 加 `gates` 分區。`gate/cz` 把兩個有序元件名、兩支 inline pulse 和兩個 local Z correction 存成一筆，由 coupler 的 `module.cz` 選用。寫回以本次 Run 的 gate 為準，只改該實驗校準的欄位。`CZGate` 對齊播放兩支 pulse；序列讀 correction 並自行推進 frame。分組與 slot 規則記在 [ADR-0072](../adr/0072-module-boundaries.md#library-分組與-module-slot)，既有 point 按[操作指南](../../zcu_lab/v2/two_qubit/guide.md#重綁舊-point)手動重綁。
+使用者選定在 library 加 `gates` 分區。`gate/cz` 把兩個有序元件名、兩支 inline pulse 和兩個 local Z correction 存成一筆，由 coupler 的 `module.cz` 選用。寫回以本次 Run 的 gate 為準，只改該實驗校準的欄位。`CZGate` 對齊播放兩支 pulse；序列讀 correction 並自行推進 frame。分組與 slot 規則記在 [ADR-0072](../adr/0072-module-boundaries.md#library-分組與-module-slot)，既有 point 按[操作指南](../../zcu_lab/v2/two_qubit/guide.md#rebind-an-old-point)手動重綁。
 
 ## 問題
 

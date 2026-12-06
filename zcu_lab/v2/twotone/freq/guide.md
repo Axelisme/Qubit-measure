@@ -10,7 +10,7 @@ Optional **Reset** → optional **Init Pulse** → frequency-swept **Probe Pulse
 
 See [`zcu_lab/v2/operator-workflow.md`](../../operator-workflow.md) for the shared GUI steps.
 
-## Read the spectrum
+## Read the figures
 
 Run connects measured points of the mean IQ magnitude after subtracting the median complex IQ (a.u.), versus probe RF frequency (MHz). A peak indicates a change in readout response, not population. The spectrum saves mean IQ only, so there are no pointwise shot SEM bars. The center and FWHM uncertainties are fit errors in MHz. Candidate SNR measures height above the median in noise units, not fit quality.
 

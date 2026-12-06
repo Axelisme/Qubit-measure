@@ -8,7 +8,7 @@ The measured herald class selects the analysis branch. It does not change any pu
 
 Each shot applies optional reset, one nominal I/Xπ preparation, mux herald, simultaneous two-line drive, simultaneous double Xπ contrast, and terminal mux readout. The four nominal preparations get equal attempts, not equal retained counts.
 
-Select `heralded/chevron`. Bind Qubit1, Qubit2, mux and coupler as described in the [two-qubit setup](../../two_qubit/guide.md#綁定位置與讀出-tones).
+Select `heralded/chevron`. Bind Qubit1, Qubit2, mux and coupler as described in the [two-qubit setup](../../two_qubit/guide.md#bind-qubit-positions-and-readout-tones).
 
 - Choose calibrated Qubit1 and Qubit2 Xπ pulses and a full mux readout with GE Post circles and radii on both tones. Set the same pre-delay (µs) on both Xπ pulses so they start together in preparation and terminal contrast. Both reads use the same mux module. Check that its `post_delay` leaves enough time after herald before the drive, including the ADC integration window. The ADC window does not extend the programmed wait.
 - Leave **Reset** blank or select an ordinary reset. This experiment acquires its own herald read and does not accept a herald reset mask.

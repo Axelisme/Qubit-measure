@@ -40,4 +40,4 @@ The **Conditional return** caption compares two CZ fidelity estimates, `F_CZ = 1
 
 If the decay is unresolved, adjust depths as in ordinary RB. Preserve a signed negative estimate as a diagnostic. There is no writeback.
 
-See the [legacy load note](../../two_qubit/guide.md#opendefaults-與人工-apply) and [`zcu_lab/v2/operator-workflow.md`](../../operator-workflow.md).
+See the [legacy load note](../../two_qubit/guide.md#open-defaults-and-manual-apply) and [`zcu_lab/v2/operator-workflow.md`](../../operator-workflow.md).

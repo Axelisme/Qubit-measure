@@ -1,10 +1,12 @@
-**Readers:** operator, agent. Track the resonator's drive-dependent frequency shift versus readout gain.
+**Readers:** operator, agent. Run the one-tone power sweep and compare spectra across gains.
 
 # One-tone power dependence
 
-At each gain, sweep absolute readout RF. Each shot plays a readout pulse and integrates the demodulated IQ over the ADC window. Average IQ at each frequency before moving to the next gain. A notch or peak moving toward the bare resonator indicates a change in dispersive response.
+Track the resonator's drive-dependent frequency shift versus readout gain.
 
-## Set the sweep
+## Sequence and key settings
+
+At each gain, sweep absolute readout RF. Each shot plays a readout pulse and integrates the demodulated IQ over the ADC window. Average IQ at each frequency before moving to the next gain.
 
 - Bind the resonator. Use [lookback](../../lookback/guide.md) for flight time and [one-tone spectroscopy](../freq/guide.md) for low-gain center and linewidth. Verify Readout wiring and timing. The sweeps supply RF and gain instead of the module. **Trig offset** starts at flight time + `5/(2π·κ)` µs for κ in MHz, or flight time alone without κ. Pulse length covers trigger plus **RO length** (template length minus 0.03 µs), and is at least the template length. Without flight time, enter the required trigger and pulse length.
 - **Post-delay** lets the cavity empty. Start at `5/(2π·κ)` µs; to calibrate this wait, compare herald → nominal Xπ with a longer wait.
@@ -13,13 +15,19 @@ At each gain, sweep absolute readout RF. Each shot plays a readout pulse and int
 
 For tab setup, refreshing sources and saving, see [`zcu_lab/v2/operator-workflow.md`](../../operator-workflow.md).
 
-## Read the map and refine the bracket
+## Read the figures
+
+A notch or peak moving toward the bare resonator indicates a change in dispersive response.
 
 The upper map normalizes `|mean(I + iQ)|` separately at each gain: subtract the frequency median and divide by the frequency standard deviation. Compare feature positions, not raw amplitudes between columns. Blank cells are unmeasured. The lower panel shows up to ten cuts on that scale: latest plottable gain in blue, earlier gains in faint red. With early stopping active, Live shows the latest cut's SNR. Neither panel has pointwise shot SEM or gives state populations.
 
+Analyze redraws the selected Run or Load without live SNR and fits each gain spectrum in complex IQ. The side panels show fitted center (f₀) and linewidth (FWHM) versus gain so you can compare shift and broadening. The per-gain spectra show measured magnitude, the fitted magnitude curve, and the fitted values. Normalized residual RMS divides the RMS error across the real and imaginary IQ samples by their combined observed range. A fit failure leaves the measured data in the map but omits that gain from the fit plots and logs a warning. Missing saved cfg does not block Analyze; it removes the configured Reps × Rounds line.
+
+## Next step
+
 Refine a shift between the last gain on the low-drive branch and the first gain on the shifted branch. For low-power readout, choose a candidate below that bracket and measure its absolute center and g/e separation separately.
 
-Analyze redraws the selected Run or Load without live SNR and fits each gain spectrum in complex IQ. The side panels show fitted center (f₀) and linewidth (FWHM) versus gain so you can compare shift and broadening. The per-gain spectra show measured magnitude, the fitted magnitude curve, and the fitted values. Normalized residual RMS divides the RMS error across the real and imaginary IQ samples by their combined observed range. A fit failure leaves the measured data in the map but omits that gain from the fit plots and logs a warning. The fits are display only: Analyze does not select a gain or write back. Missing saved cfg does not block Analyze; it removes the configured Reps × Rounds line.
+The fits are display only: Analyze does not select a gain or write back.
 
 ## Recipe inputs
 

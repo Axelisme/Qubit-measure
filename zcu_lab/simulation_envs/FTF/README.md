@@ -45,7 +45,7 @@ Windows 也可將相同的參數傳給 [`run_measure_gui.bat`](../../../scripts/
 
 `--project-root` 須指向既存的絕對目錄。省略時使用 repo root。
 Script 在該專案建立 `ftf-demo`。它從 [entry-template.yaml](entry-template.yaml) 加入元件，並從 [entry-library.yaml](entry-library.yaml) 安裝脈衝、讀出模組和 CZ gate 到 entry 根目錄的 library。接著建立並選取 `initial`，從 global 繼承元件與模組，並初始化 point aliases。
-MG12 依序綁定 Q1／R1 與 Q2／R2。`coupler.module.cz` 選用 `coupler.gates.cz`，兩個 local Z correction 留 null。要繼續使用舊 point，按 [Two-qubit guide](../../v2/two_qubit/guide.md#重綁舊-point) 手動重綁 CZ gate。
+MG12 依序綁定 Q1／R1 與 Q2／R2。`coupler.module.cz` 選用 `coupler.gates.cz`，兩個 local Z correction 留 null。要繼續使用舊 point，按 [Two-qubit guide](../../v2/two_qubit/guide.md#rebind-an-old-point) 手動重綁 CZ gate。
 `ftf-demo` 已存在時，script 不套用 template，
 直接開啟該 entry 並選取 `initial`，保留之前的修改；`initial` 不存在就報錯。
 `result/` 與 `Database/` 只剩其中一個 `ftf-demo` 時是不完整的 entry，script 報錯並指出缺哪一邊，

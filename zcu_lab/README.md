@@ -52,7 +52,7 @@ Templates 發布後不修改其內容；frozen dataclass 不會遞迴凍結範�
 Measure behavior 先註冊 components，再以 `lab.templates` 建 Registry，呼叫 `lab.register_experiments(registry)` 填入 adapters。
 [路徑提示工具](../tools/README.md#registry-key-paths) 在同一個註冊呼叫傳入 `record_source`。每次 `Registry.register` 成功後，Lab 把該 key 與直接宣告 Adapter 或 factory 的模組物件交給 callback。來源不存進 Registry，也不從 Run 推定。新增登錄列見 [Measure adapter authoring](v2/measure-authoring.md#目錄佈局)。
 [Two-qubit 實驗清單](v2/README.md#two-qubit-實驗清單)和 [heralded 家族](v2/heralded/README.md) 對應 New Tab 的兩個並列選單。各入口有自己的 registry key 與 guide；開啟舊 Native 檔時，依家族 README 的 tag 對照選新入口。
-[definitions.py](definitions.py) 註冊 AC Stark spectroscopy 的 `twotone/ac_stark` 與 Ramsey 的 `twotone/ac_stark_ramsey`。Ramsey 操作見 [AC Stark Ramsey guide](v2/twotone/ac_stark_ramsey/guide.md#序列與設定)。
+[definitions.py](definitions.py) 註冊 AC Stark spectroscopy 的 `twotone/ac_stark` 與 Ramsey 的 `twotone/ac_stark_ramsey`。Ramsey 操作見 [AC Stark Ramsey guide](v2/twotone/ac_stark_ramsey/guide.md#sequence-and-key-settings)。
 Library 新建直接讀 `registry.templates`。
 Reload 重建 adapter catalog，保留既有範本與元件註冊，不重新 bootstrap components。
 Import 不執行註冊，重複 bootstrap 按接收 registry 的規則報錯。

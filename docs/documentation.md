@@ -8,7 +8,7 @@
 
 ## 文件語言
 
-Adapter guide、recipe guide 與它們共用的 operator 流程用英文。其他文件用中文。程式碼與識別名保留英文。
+operator 與 agent 讀的 guide 用英文，包括 adapter guide、家族 guide、recipe guide、設計指南與它們共用的 operator 流程。其他文件用中文。程式碼與識別名保留英文。
 
 例如，[操作員共用流程](../zcu_lab/v2/operator-workflow.md)用英文，[實驗撰寫教學](../zcu_lab/tutorial/README.md)用中文。
 

@@ -24,7 +24,7 @@ basis:
 
 2026-11-21，designer 依使用者授權代裁：herald 後沿用 readout 的 `post_delay`，讓腔在第一個 drive 前放空。Herald 與 terminal 讀出共用這個值。不增欄位、不改 cfg 或 schema，也不放寬兩次讀出設定必須相同的限制。此代裁尚待使用者覆核。
 
-[Two-qubit 共用指南](../../zcu_lab/v2/two_qubit/guide.md#herald-reset-與獨立-heralded-入口)、[heralded RB](../../zcu_lab/v2/two_qubit/rb/guide_heralded.md)、[heralded conditional phase](../../zcu_lab/v2/two_qubit/conditional_phase/guide_heralded.md)和 [mux onetone](../../zcu_lab/v2/mux/onetone/guide.md)各自說明何時要設等待、太短時會看到什麼，以及怎麼驗證。操作者從線寬估場衰減時間 `1 / (π · FWHM)`，先取數倍，再用 `two_qubit/joint_readout` 比較 herald 後名目 Xπ 在所選等待與更長等待下的 terminal e 比例。
+[Two-qubit 共用指南](../../zcu_lab/v2/two_qubit/guide.md#herald-reset-and-dedicated-heralded-entries)、[heralded RB](../../zcu_lab/v2/two_qubit/rb/guide_heralded.md)、[heralded conditional phase](../../zcu_lab/v2/two_qubit/conditional_phase/guide_heralded.md)和 [mux onetone](../../zcu_lab/v2/mux/onetone/guide.md)各自說明何時要設等待、太短時會看到什麼，以及怎麼驗證。操作者從線寬估場衰減時間 `1 / (π · FWHM)`，先取數倍，再用 `two_qubit/joint_readout` 比較 herald 後名目 Xπ 在所選等待與更長等待下的 terminal e 比例。
 
 ## 問題
 

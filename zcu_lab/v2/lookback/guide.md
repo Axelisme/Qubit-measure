@@ -2,18 +2,20 @@
 
 # Lookback
 
+Lookback measures the time-resolved, demodulated ADC waveform.
+
+## Sequence and key settings
+
+Each shot plays one readout pulse while capturing the full ADC window, then waits before repeating. There is no qubit drive, reset, or classification. Reps is fixed at 1; each averaging round contributes one full ADC trace.
+
 For opening, refreshing, applying and saving, see [`zcu_lab/v2/operator-workflow.md`](../operator-workflow.md).
-
-Lookback measures the time-resolved, demodulated ADC waveform. Each shot plays one readout pulse while capturing the full ADC window, then waits before repeating. There is no qubit drive, reset, or classification. Reps is fixed at 1; each averaging round contributes one full ADC trace.
-
-## Place the capture window
 
 - Bind the qubit and verify its resonator and generator/ADC wiring. Check Readout frequency and gain before Run, especially the uncalibrated Inline gain of 1.0. Inline starts at resonator frequency plus linewidth, or plus 1 MHz if the linewidth is missing.
 - **Trig offset** starts at stored flight time − 0.100 µs, or 0 µs when unknown. An invalid stored time leaves it blank. Open the ADC early enough to see a quiet baseline and extend **RO length** through the falling edge.
 - Keep Readout **Pre-delay** at zero when calibrating flight time. Time is measured from the block start, so a programmed Pre-delay shifts the observed edge.
 - Increase **Averaging rounds** if noise obscures the edge. If repeat traces carry field from the previous pulse, increase the inter-shot wait. When setting Readout `post_delay` for cavity ring-down, start at `5/(2π·κ)` µs for linewidth κ in MHz and compare the trace with a longer wait.
 
-## Read the plots
+## Read the figures
 
 - **Run magnitude** is `|mean IQ|` in a.u. versus time from the readout block start. The first sample is at Trig offset.
 - **Analyze magnitude** overlays that trace and the magnitude after Gaussian smoothing of I and Q. The dotted threshold is the chosen fraction of the filtered peak. The arrival diamond marks the last sample strictly below threshold before the peak. If none exists, it marks **Window start fallback**, not a measured arrival.
@@ -21,7 +23,7 @@ Lookback measures the time-resolved, demodulated ADC waveform. Each shot plays o
 
 Adjust **Arrival threshold / peak** above the pre-pulse noise. Raising it moves a clean rising-edge estimate later. Increase **Gaussian smoothing width** only as needed: smoothing can broaden the edge and shift the estimate. Turning off **Show arrival markers** hides the marks without changing the estimate or writeback. There is no fitted model, fit error, or shot SEM.
 
-## Use the arrival
+## Next step
 
 Adopt **Estimated readout arrival** only with a clear baseline and edge on an unclipped trace. Writeback proposes the flight time for the source resonator, not a readout module edit. The ordinary readout template then uses `trigger offset = flight time + 0.015 µs` and `RO length = pulse length − 0.030 µs`.
 

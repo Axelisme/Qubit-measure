@@ -1,10 +1,8 @@
-**Readers:** operator, agent. Map a qubit transition versus DC bias and decide whether the map supports flux calibration.
+**Readers:** operator, agent. Map a qubit transition versus DC bias and decide whether the map supports flux calibration. A transition changes the mean resonator IQ; the resulting ridge is spectral contrast, not excited-state population.
 
-## What the scan measures
+## Sequence and key settings
 
-At each DC bias, Run steps the qubit probe RF frequency. One shot uses optional **Reset** → probe → resonator readout → **Relax delay**. A transition changes the mean resonator IQ; the resulting ridge is spectral contrast, not excited-state population.
-
-## Key settings
+At each DC bias, Run steps the qubit probe RF frequency. One shot uses optional **Reset** → probe → resonator readout → **Relax delay**.
 
 - Bind the qubit to its resonator and use calibrated readout. Match **Flux Device** and **Flux unit** to the connected DC source; no unit conversion occurs. **DC bias** starts at the predicted half- and integer-flux positions plus 10% padding at each end, using the prior calibration and other bias values captured with the form. Fill blank endpoints if no prior calibration is available.
 - **Probe RF frequency** endpoints start blank. Fill them in MHz around the expected line. Set **Probe Pulse › Gain** low enough to resolve nearby transitions without excessive broadening.

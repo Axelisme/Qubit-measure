@@ -1,18 +1,20 @@
 # MIST gain–frequency map
 
-**Readers:** operator, agent. Find regions where single-shot populations change with the MIST tone's gain and RF frequency.
+**Readers:** operator, agent. Read the population maps from a two-axis MIST sweep.
 
-## What is measured
+Find regions where single-shot populations change with the MIST tone's gain and RF frequency.
 
-Optional **Reset** → optional **Initial preparation pulse** → **MIST tone** at the selected gain and frequency → **Readout**. Other includes shots outside both decision circles or tied; it does not identify a leaked level.
+## Sequence and key settings
 
-## Key settings
+Optional **Reset** → optional **Initial preparation pulse** → **MIST tone** at the selected gain and frequency → **Readout**.
 
 - Before Run, use Pulse **Readout** (not Mux) with a circle and positive radius under **Advanced**. A linear classifier cannot report Other; obtain a missing radius from [GE Post-Analysis](../../ge/guide.md).
 - **MIST drive RF frequency** starts at resonator frequency ± 1.5 × stored resonator linewidth. **MIST drive gain** starts at 0–1. Cover the line and the expected onset without sacrificing resolution along either axis.
 - **Relax delay** starts at 5 × ordinary T1 (150 µs if absent; blank if invalid). Adding reset does not shorten it automatically.
 
-## How to read the results
+## Read the figures
+
+Other includes shots outside both decision circles or tied; it does not identify a leaked level.
 
 Compare g/e/Other at the same gain and RF frequency by reading each panel’s colorbar. Each scale spans its own panel’s values. Gray cells have no data. Live shows classified fractions. Analyze corrects them only with the confusion matrix saved with this result. Without a usable matrix, the maps show classified fractions. A singular matrix or a nonfinite solve at a valid point logs one warning. An elevated Other region is a loss-of-classification signal, not a level assignment. The maps carry no per-point shot SEM bars.
 

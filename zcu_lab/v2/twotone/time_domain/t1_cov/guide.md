@@ -8,9 +8,11 @@ Optional **Reset** → first readout → calibrated **Pi Pulse** → swept **Rel
 
 Choose a delay window in µs that resolves the decay; decay sampling concentrates points at early times and rejects a grid with coincident applied delays. For Analyze, set **Number of states** to 2 or 3. Three states need noncollinear IQ centers. Both reads must share centers and approximately isotropic noise of similar width. Weak states or transitions during integration can bias calibration. **Skip leading points** omits early fit points; **Dual exponential** adds a second decay term.
 
+For `t1_cov`, null disables **Reset**. Null **Readout** or **Pi Pulse** fails during selection, before overrides. Null sweep Stop/Expts, Reps or Rounds leaves a blank; required blanks left after overrides fail readiness before Run. Null **Dual exponential** or **Skip leading points** fails at Analyze. Set **Number of states** on the tab; the recipe does not override it.
+
 See [`zcu_lab/v2/operator-workflow.md`](../../../operator-workflow.md) for the shared GUI steps.
 
-## Read the plots
+## Read the figures
 
 The live plot says **Calibrating** until the two-state calibration succeeds; a failed update keeps the previous plot and acquisition continues. Analyze recalibrates on all measured points. The plotted quantity is `C = 1 − tr(J)`, where J is the joint state probability inferred from paired IQ moments. C is not a classified shot count or gate fidelity. Finite-sample C can lie outside [0, 1]; check IQ separation and the shared-center assumption instead of clipping it. The plot has no pointwise bars. The saved paired IQ moments do not give the sampling covariance of the paired-read products used to infer C, even if the shared calibration is held fixed.
 
@@ -19,5 +21,3 @@ Analyze overlays the decay and reports T₁ and its fit standard error, not poin
 ## Next step
 
 Writeback proposes `$qubit.t1`. Check that the fit covers the decay and that its uncertainty supports the lifetime. Load accepts native paired-readout records, not older experiment tags.
-
-For `t1_cov`, null disables **Reset**. Null **Readout** or **Pi Pulse** fails during selection, before overrides. Null sweep Stop/Expts, Reps or Rounds leaves a blank; required blanks left after overrides fail readiness before Run. Null **Dual exponential** or **Skip leading points** fails at Analyze. Set **Number of states** on the tab; the recipe does not override it.

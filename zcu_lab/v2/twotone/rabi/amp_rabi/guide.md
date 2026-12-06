@@ -10,7 +10,7 @@ Optional **Reset** → optional **Init Pulse** → gain-swept **Rabi Pulse** →
 
 See [`zcu_lab/v2/operator-workflow.md`](../../../operator-workflow.md) for the shared GUI steps.
 
-## Read the plots
+## Read the figures
 
 Both plots show mean IQ projected along the trace's principal direction (a.u.; I if undefined), not population, versus gain. One bar is one shot SEM: retained-shot sample SD along that axis divided by √(retained shot count). It is not shot spread, round-to-round scatter or fit error, and does not weight the fit. Mean-only files still load and fit without bars.
 

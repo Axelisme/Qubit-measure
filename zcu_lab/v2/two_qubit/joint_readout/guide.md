@@ -10,10 +10,10 @@ Each shot runs **optional Reset → I or Xπ on each qubit → terminal mux read
 
 ### Set up the form
 
-- Bind distinct `qubit1` and `qubit2` and their `mux`; no coupler is needed. Check [tone order](../guide.md#綁定位置與讀出-tones). Plots put Qubit1 first regardless of ADC or tone order.
+- Bind distinct `qubit1` and `qubit2` and their `mux`; no coupler is needed. Check [tone order](../guide.md#bind-qubit-positions-and-readout-tones). Plots put Qubit1 first regardless of ADC or tone order.
 - **Qubit1 Xπ** and **Qubit2 Xπ** reference the respective `x180` slots, or start blank if the slot is missing. Use the Rabi-calibrated pulse on each qubit's own generator. To edit the pulse for this run, choose **Convert to inline**; edits do not change the library. A named pulse in the menu is not necessarily calibrated for that qubit.
 - When filling an Inline pulse, keep its calibrated **Gen ch**, **NQZ**, RF **Frequency**, signed **Gain**, **Phase** and **Waveform → Length** together. **Pre-delay** and **Post-delay** are outside the envelope. **Mixer freq** can stay blank for an unmixed drive.
-- Use the complete **Mux readout** from its slot (or fill the blank template). Match the readout frequency, gain and integration window used for the two tones' GE circles and GE Post radii. Blank **Reset** means no reset. For mux herald, use the [same readout and keep keys](../guide.md#herald-reset-與獨立-heralded-入口).
+- Use the complete **Mux readout** from its slot (or fill the blank template). Match the readout frequency, gain and integration window used for the two tones' GE circles and GE Post radii. Blank **Reset** means no reset. For mux herald, use the [same readout and keep keys](../guide.md#herald-reset-and-dedicated-heralded-entries).
 - Set **Relaxation wait** from qubit relaxation and cavity-emptying measurements, not from the 1 µs form initial. **Reps × Rounds** gives attempted shots per preparation; multiply by four for the run.
 
 ## Read the figures
@@ -28,4 +28,4 @@ Every retained shot counts once. The nearer circle center wins only if it is str
 
 Compare matching and mismatched outcomes within each row, and compare the e,e row with the single-flip rows. For one qubit's marginal, sum all columns with that qubit in the selected terminal class. If counting uncertainty dominates, collecting four times as many shots at fixed fractions and retention halves nonzero shot SEM. Large well-resolved mismatches call for checking GE separation and Other, then comparing herald or rechecking Xπ, not more shots alone. Do not invert this matrix or infer gate fidelity. There is no fit or writeback.
 
-For legacy files see the [family load note](../guide.md#opendefaults-與人工-apply). For common GUI actions, see [`zcu_lab/v2/operator-workflow.md`](../../operator-workflow.md).
+For legacy files see the [family load note](../guide.md#open-defaults-and-manual-apply). For common GUI actions, see [`zcu_lab/v2/operator-workflow.md`](../../operator-workflow.md).

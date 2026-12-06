@@ -5,7 +5,7 @@
 This experiment sweeps the length of the whole readout and picks the length at which
 the first two reads of a block agree best. Gain and frequency stay fixed.
 
-## Sequence
+## Sequence and key settings
 
 One block plays the X pulse, then five reads, all with the same
 length. Each read ends with the readout module's post-delay, and the
@@ -16,8 +16,6 @@ left by one read do not correlate the next read.
 
 A new length changes the timing of the whole block. Run therefore builds one
 program per cell and finishes all rounds of one length before the next.
-
-## Settings
 
 - **Length.** Start and Stop are positive values in µs for the ADC
   integration window. The pulse grows or shrinks by the same amount, so the
@@ -36,7 +34,7 @@ program per cell and finishes all rounds of one length before the next.
 Tune one axis at a time and keep the other two fixed. You choose the order and
 whether to repeat a sweep after another axis changes.
 
-## Read the plots
+## Read the figures
 
 The upper panel shows r², the squared correlation between the first two reads
 of a block after both IQ values are projected onto one axis. All five reads
@@ -57,7 +55,7 @@ cells and pick the highest smoothed cell. The smoothing only chooses the cell,
 and the plot keeps the measured r². A red dashed line marks the picked window
 in µs. Its legend gives the window and that cell's measured r².
 
-## Use the pick
+## Next step
 
 Look at the peak and its neighbors before accepting. If the pick sits at an
 endpoint, widen the range and sweep again.

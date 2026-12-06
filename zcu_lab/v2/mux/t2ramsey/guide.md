@@ -4,9 +4,9 @@
 
 Measure free-evolution coherence from mean IQ as the time between π/2 pulses changes. The decay envelope gives T2*; the fitted fringe rate includes the applied phase ramp and the drive-to-transition mismatch.
 
-**Sequence:** common reset → simultaneous π/2 pulses → common delay → simultaneous phase-ramped π/2 pulses → mux readout. The delay starts after the longest first branch; shorter branches can accrue an extra fixed wait and phase.
+## Sequence and key settings
 
-## Key settings
+**Sequence:** common reset → simultaneous π/2 pulses → common delay → simultaneous phase-ramped π/2 pulses → mux readout. The delay starts after the longest first branch; shorter branches can accrue an extra fixed wait and phase.
 
 Bind the `mux` alias to a `group/mux` with matching qubits and resonators in readout order. Check the full **Readout** module, including frequencies and ADCs for inactive tones. If there is no readout slot, the inline starting values use group wiring and resonator calibrations; verify gain and timing before Run.
 
@@ -18,7 +18,7 @@ Choose each tone's calibrated **π/2 pulse** and set **Applied phase-ramp detune
 
 In `mux_t2ramsey`, omission retains settings. Null `participants` leaves a missing selection at the pre-Run readiness check unless an override fills it. Null `fit_fringe` or `fit_phase` is rejected by Analyze, after acquisition. See the [mux recipe inputs](../../../recipes/mux-guide.md#mux_t2ramsey).
 
-## Measurement and analysis
+## Read the figures
 
 Live `measurement_i` uses the original tone index `i`, not the participant-list row. Live and Analyze plot **IQ projection (a.u.)** versus requested free-evolution delay. This is the signed projection of mean IQ onto its principal axis, not a population. With fewer than two finite points, both plots use the I axis.
 

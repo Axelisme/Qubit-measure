@@ -8,10 +8,10 @@ The same Run uses each qubit in turn as the target.
 
 Each shot runs **optional Reset → target Xπ/2 → n two-line CZs → X or Y projection → terminal mux readout**. The other qubit gets no preparation pulse. X and Y use independent shots, with projection phases of 0° and 90° relative to preparation.
 
-- Check [positions and full mux order](../guide.md#綁定位置與讀出-tones), calibrated Xπ/2 pulses, and the target tones' GE circles and GE Post radii. Choose CZ amplitude and frequency before measuring local Z. **Gate** comes from `$coupler.module.cz`. When the form opens, check the two component names in the gate against the bound positions. The two CZ pulses use different generators and share a carrier, envelope length and pre-delay. Each Xπ/2 uses the corresponding CZ generator. The gate's corrections may be blank. This experiment does not apply them.
+- Check [positions and full mux order](../guide.md#bind-qubit-positions-and-readout-tones), calibrated Xπ/2 pulses, and the target tones' GE circles and GE Post radii. Choose CZ amplitude and frequency before measuring local Z. **Gate** comes from `$coupler.module.cz`. When the form opens, check the two component names in the gate against the bound positions. The two CZ pulses use different generators and share a carrier, envelope length and pre-delay. Each Xπ/2 uses the corresponding CZ generator. The gate's corrections may be blank. This experiment does not apply them.
 - Set **CZ gates per shot** to at least three consecutive increasing nonnegative integers, by default [0,1,2,3,4]. At n=0, no CZ plays, providing the baseline. Keep the expected phase step between adjacent counts below 180°. An extra full turn per gate cannot be identified.
-- Leave **Reset** blank to omit it. For mux herald, see [readout and wait](../guide.md#herald-reset-與獨立-heralded-入口). Only terminal shots that pass the filter are used.
-- Recipe `two_qubit_local_z`: omitting `gate_count`, `reps` or `rounds` keeps the form value. Explicit null passes through to the form. If required values remain blank after overrides, `check_ready` fails before Run. See [shared inputs](../../../recipes/two-qubit-guide.md#共用輸入) for bindings, tab reuse and overrides.
+- Leave **Reset** blank to omit it. For mux herald, see [readout and wait](../guide.md#herald-reset-and-dedicated-heralded-entries). Only terminal shots that pass the filter are used.
+- Recipe `two_qubit_local_z`: omitting `gate_count`, `reps` or `rounds` keeps the form value. Explicit null passes through to the form. If required values remain blank after overrides, `check_ready` fails before Run. See [shared inputs](../../../recipes/two-qubit-guide.md#shared-inputs) for bindings, tab reuse and overrides.
 
 ## Read the figures
 
@@ -26,4 +26,4 @@ X/Y bars are the retained-shot sample SD divided by √N. Phase bars propagate m
 
 `correction = −slope` in degrees, with no further wrapping. Writeback only proposes a change if both components are valid. The first row writes the complete gate played in that Run to `$coupler.gates.cz`. It replaces only the two corrections with the fitted values and saves both pulses inline. The second row points `$coupler.module.cz` to that gate. Apply both rows together so later RB uses the updated corrections from the slot. Remeasure after changing CZ gain, frequency, duration, waveform, relative phase or the DC operating point. A slope from a thermal ensemble is not a pure-state phase or fidelity.
 
-Analysis uses the source cfg. For older files, see the [family load note](../guide.md#opendefaults-與人工-apply). For common GUI actions, see [`zcu_lab/v2/operator-workflow.md`](../../operator-workflow.md).
+Analysis uses the source cfg. For older files, see the [family load note](../guide.md#open-defaults-and-manual-apply). For common GUI actions, see [`zcu_lab/v2/operator-workflow.md`](../../operator-workflow.md).
