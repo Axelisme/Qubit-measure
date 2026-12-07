@@ -16,13 +16,19 @@ status: accepted
 
 **例子。** 要查一列選到哪個 family，用 `Engine.inspect_dispatch`，不直接呼叫 dispatcher。查詢與 evolve 共用分類、guard 和完整 inventory 的計價，不演化呼叫端的 density。已決定的路由與相同初始 history 下的 evolve 一致。`scheduling_cost` 是交錯排程用的相對工作量，不是秒數或候選排序用的冷攤提估價。逐列回報、未決原因及查詢的快取行為見 [Dispatch inspection](../../lib/zcu_tools/simulate/evolution/README.md#dispatch-inspection)。例如呼叫端可把固定 Hamiltonian 下的腔衰減組成一個矩陣交給 `ModelSource`，由引擎保留該矩陣各分量間的相干轉移。
 
-**邊界。** Kernel、dispatch、scheduler 與 cache 都是內部實作。查詢不寫 routing history 或登記重用事實，也不改變下一次 evolve 的路由或 density。Guard preparation 在查詢返回時釋放，source 仍可填入模型快取與 shift registration。量測層可借出 `RoutingHistory`，也可指定整次 acquire 的候選白名單；逐段仍由 dispatch 選路及驗證。這兩個控制不進物理 YAML、`AcquireRequest`、實驗 cfg 或 program binding。沒有逐段 family 對照、callback、偏好順序或公開 kernel registry。固定單一候選可以略過成本捷徑。白名單或 pin 都不能略過前置條件或 guard；`multitone_gate` 的建構後例外見[效率和驗證規則](#先求效率正確性事後補)。借用、清除及無可用候選時的錯誤契約見 [Accuracy, failures and lifecycle](../../lib/zcu_tools/simulate/evolution/README.md#accuracy-failures-and-lifecycle)。完整 collapse operators 只由固定 Hamiltonian 的 CPU `dop853` 求解。其他 family 和 backend 不接受帶完整 jump 的列，現有 guards 不放寬；不帶 jump 的路徑行為不變。FTF、Fock 排列及模型組成留在呼叫端，不為完整 jump 增設第二套 model-source API。
+**邊界。** 這是演化層目前的公開介面，遷移前適用。 Kernel、dispatch、scheduler 與 cache 都是內部實作。查詢不寫 routing history 或登記重用事實，也不改變下一次 evolve 的路由或 density。Guard preparation 在查詢返回時釋放，source 仍可填入模型快取與 shift registration。量測層可借出 `RoutingHistory`，也可指定整次 acquire 的候選白名單；逐段仍由 dispatch 選路及驗證。這兩個控制不進物理 YAML、`AcquireRequest`、實驗 cfg 或 program binding。沒有逐段 family 對照、callback、偏好順序或公開 kernel registry。固定單一候選可以略過成本捷徑。白名單或 pin 都不能略過前置條件或 guard；`multitone_gate` 的建構後例外見[效率和驗證規則](#先求效率正確性事後補)。借用、清除及無可用候選時的錯誤契約見 [Accuracy, failures and lifecycle](../../lib/zcu_tools/simulate/evolution/README.md#accuracy-failures-and-lifecycle)。完整 collapse operators 只由固定 Hamiltonian 的 CPU `dop853` 求解。其他 family 和 backend 不接受帶完整 jump 的列，現有 guards 不放寬；不帶 jump 的路徑行為不變。FTF、Fock 排列及模型組成留在呼叫端，不為完整 jump 增設第二套 model-source API。
+
+選路搬出 Engine、逐段指定與略過 guard 已裁定、尚未實作。見[演化工具的公開邊界](draft/evolution-routing-and-bath.md#演化工具的公開邊界)。
+
+**否決的選項。**
+- 為完整 jump 新增第二套 model source：要另定播放、shift、準備與選路契約。
+- 用方向率代替完整 jump：無法保留同一矩陣各分量間的相干轉移。
 
 **依據。**
-- 2026-10-18，使用者定案：「Q1A，是的，演化引擎黑盒子就是指simulate.evolution。」原裁決未附入庫討論，見 Git `ee1eeaa8d`。
-- 2026-11-12，使用者對具名歷史與整次 acquire 的 family 白名單答「可以」。原裁決未附入庫討論，見 Git `a95315c32`。
-- 2026-11-16，使用者核可公開 dispatch 查詢的實作計畫：「1核可」。Floquet guard 保留一週期 propagator 計算，使用者答「B」。對「查詢不改 routing history」與「欄位只回報既有排程工作量」答「追認」。原裁決未附入庫討論，核可與追認分別見 Git `2c59fcdec`、`0a81af3c7`。測試與量測的背景見[模擬器測試與量測的分層](../discussions/2026-11-15-simulator-test-measurement-layering.md)。
-- 2026-11-22，designer 在使用者「我要离开一段时间，你继续代采」授權下代裁完整 jump 的公開數值契約。使用者覆核答「其他两个是接受。」見[完整 collapse operators 的取捨](../discussions/2026-11-23-evolution-full-collapse-operators.md)。
+- 使用者 2026-10-18 裁定（Git `ee1eeaa8d`）。原始討論未入庫。
+- 使用者 2026-11-12 裁定（Git `a95315c32`）。原始討論未入庫。
+- 使用者 2026-11-16 裁定（Git `2c59fcdec`、`0a81af3c7`）。原始討論未入庫；背景見[模擬器測試與量測的分層](../discussions/2026-11-15-simulator-test-measurement-layering.md)。
+- 使用者 2026-11-22 裁定。見[完整 collapse operators 的取捨](../discussions/2026-11-23-evolution-full-collapse-operators.md)。
 
 ### `Engine` 的 GPU backend
 
@@ -123,13 +129,18 @@ status: accepted
 
 ### Family 去留：合格只比耗時
 
-**規則。** 每點跑完整條 pulse sequence 後，最終 density 對獨立參考解的最大絕對差在該比較的預算內即合格。新取捨依[實驗精度規則](#歷史控制與精度驗收)，已採用 `2e-3` 的比較照原預算判讀。合格的 family 視為一樣準，只比耗時。另一個合格 family 快超過 10% 才算支配。
+**規則。** 每點跑完整條 pulse sequence 後，最終 density 對獨立參考解的最大絕對差在該比較的預算內即合格。新取捨依[實驗精度規則](#歷史控制與精度驗收)，已採用 `2e-3` 的比較照原預算判讀。合格的 family 視為一樣準，只比耗時。另一個合格 family 快超過 10% 才算支配。Family 遷移或擴充前先量；被支配就不遷。刪除前把數據交給使用者。
 
-**例子。** 2026-11-13 討論的 Gaussian gate 序列 S 表中，`shaped_sambe` 的誤差是 `1.45e-4`、耗時 0.27 秒；`period_table` 是 `2.96e-5`、9.0 秒；`gate_cache` 是 `1.10e-5`、54 秒。三者都合格，`shaped_sambe` 支配準一個數量級但更慢的兩個。這組範例不替代後續量表的實測。
+**例子。** 遷移 `gate_cache` 前先重測 S-long 和 A。若 `shaped_sambe` 或 `period_table` 仍合格並快超過 10%，先把數據交給使用者決定是否刪除。條件不成立就保留並遷移。
 
-**邊界。** 獨占一個適用域的 family，或該域最後一道候選，不參加比較。單 kernel 的誤差與逐段 `budget` 都不是合格證據。要刪掉被支配的 family，先量到支配者在同型態長序列上仍在該比較的預算內，gate 數須遠多於 24，再請使用者看數據決定。量表機制見 [Engine family Pareto table](../../tools/README.md#engine-family-pareto-table)。
+**邊界。** 這是長期的演化 family 去留規則。獨占一個適用域的 family 或該域最後一道候選不參加比較。單 kernel 的誤差與逐段 `budget` 都不是合格證據。要刪除被支配的 family，先量到支配者在同型態長序列上仍合格，gate 數須遠多於 24。沒有量表結論的 family 等輪到遷移再量。量表機制見 [Engine family Pareto table](../../tools/README.md#engine-family-pareto-table)。
 
-**依據。** 2026-11-13，使用者：「我通常是要求在给定最终精度容许范围内尽可能加速，所以通常这种精度差距极小的，我会优先选速度。」並澄清：「你要注意哦，这个精度是最终精度，也就是整个 post sequence 模拟最后的精度，而不是单个 kernel 的精度哦。」對整理後的規則答「確認」。見 [family 支配定義的討論](../discussions/2026-11-13-family-dominance-within-tolerance.md)。
+**否決的選項。**
+- 合格後仍把更小的誤差視為優勢：會為容許範圍內的差距保留較慢的 family。
+- 照遷已被支配的 family：無法換到適用域或速度，卻仍須付遷移成本。
+- 沿用舊數據直接刪除：guard 已改，舊量表不代表現行比較。
+
+**依據。** 使用者 2026-11-13 裁定。見 [family 支配定義的討論](../discussions/2026-11-13-family-dominance-within-tolerance.md)。使用者 2026-12-06 裁定。原始討論未入庫。
 
 <a id="先保證正確再優化瓶頸"></a>
 
@@ -160,13 +171,17 @@ status: accepted
 
 ### 固定預算，找適合的場景
 
-**規則。** 按使用者宣告的預算評估算法。既有 `2e-3` 預算保留；新的實驗時間與精度取捨見[精度規則](#歷史控制與精度驗收)。在預算不變的前提下，找出划算的控制形狀、掃描點數、時長和初態。不適用的場景由 guard 或選路退回。
+**規則。** 按環境設定的預算評估算法，不因算法改預算。預算不變時，找出划算的控制形狀、掃描點數、時長和初態。不適用的場景由 guard 或選路退回。既有 `2e-3` 比較保留原預算；新取捨見[精度規則](#歷史控制與精度驗收)。
 
-**例子。** 截到能量最低 24 態時，單 tone FTF 掃描誤差 ≤ `1e-3`、每點約快 2 倍。兩 qubit 同時打 X90 的 depth 500 序列分給每個 gate 的額度很小，截斷不划算；不為此放寬 RB 的預算。
+**例子。** FTF 的長 RB 序列依 gate 數使用 max(`2e-3`, `3.9e-6` × gate 數) 的預算，同一場景的候選共用。最低 24 能階截斷在單 tone FTF 的三種 5 點掃描每點誤差不超過 `1e-3`，成本約為 32 態的一半（`c04fb3823`，固定 DC 的 F1 charge tone，掃 gain、時長與載波，各點演化對照）。雙 qubit X90 的 depth 500 序列不適合這樣截斷，不為此再放寬預算。
 
-**邊界。** 使用者可以按場景另訂需求，不為讓某個算法過關而放寬預算。以 FTF RB 長序列為例，使用者接受按 gate 數放寬到 max(`2e-3`, `3.9e-6` × gate 數)。例子中的 depth 500 序列有 2,581 個 gate，預算約 `1e-2`。
+**邊界。** 這是模擬算法評估的長期規則。環境程式或啟動設定提供預算，不由上層宣告。以量測時的環境預設對比收緊數值控制的參考解，可判的 14 個小量中最大偏差是 1.61%（`83b5f404`，integer 校準後 RB 每 Clifford 誤差；其他判定列使用 `83b5f404` 或 `3b51c35`，依各環境預設）。FTF 的 RB 每 Clifford 誤差缺參考解，reset 未能判定。這些結果不要求逐 gate 分配精度，也未裁定未來怎麼分。
 
-**依據。** 2026-11-18，使用者：「我認為不同場景的預算分配確實不同，但模擬算法的衡量不應該改變預算，而是固定預算並找適合的場景」，並說：「還有對於depth 500這種超長序列，我能接受更多的誤差。」對 FTF RB 長序列的預算答「A」。見 [FTF 模擬的子空間約化](../discussions/2026-11-18-ftf-subspace-reduction.md)。
+**否決的選項。**
+- 為讓算法通過而修改預算：候選失去共同的比較基準。
+- 由上層指定預算：模擬器的精度不另開實驗層參數入口。
+
+**依據。** 使用者 2026-11-18 裁定。見 [FTF 模擬的子空間約化](../discussions/2026-11-18-ftf-subspace-reduction.md)。使用者 2026-12-03 裁定。原始討論未入庫。
 
 ### 跨平台，不綁作業系統
 
@@ -214,15 +229,22 @@ status: accepted
 
 **例子。** FTF 規劃 ADC window 時，若整個 template 沒有 readout pulse，event 只有 receiver offset 與雜訊，不報「沒有 generator 候選」。ADC window 與 block 的配對在裝置時間進行；同一 ADC、同一 owner 的 window 可在同一事件中觀測聯集 pulse 留下的場。細節見[FTF 讀出配對](#ftf-讀出窗依裝置時間配對)及 [FTF readout and sampling](../../lib/zcu_tools/simulators/ftf/environment/README.md#readout-and-sampling)。
 
-**邊界。** 型別、範圍、維度等契約外輸入仍在進入點 fast fail。模擬器缺少決定結果所需資訊的合法程式，在編譯時精確拒絕。例如 window 起點生效的 ADC 頻率字沒有具名來源時，模擬器不知道它代表哪個 DDS image，訊息請作者改用具名 ADC config。FTF 的讀出成員與 owner 依[裝置時間配對規則](#ftf-讀出窗依裝置時間配對)。無法表示的事件配置在規劃時拒絕，不回傳缺訊號的 I/Q。算法數值近似仍受[精度 guard](#先求效率正確性事後補)約束。
+**邊界。** 這是模擬器對合法實驗參數的長期規則。 型別、範圍、維度等契約外輸入仍在進入點 fast fail。模擬器缺少決定結果所需資訊的合法程式，在編譯時精確拒絕。例如 window 起點生效的 ADC 頻率字沒有具名來源時，模擬器不知道它代表哪個 DDS image，訊息請作者改用具名 ADC config。FTF 的讀出成員與 owner 依[裝置時間配對規則](#ftf-讀出窗依裝置時間配對)。無法表示的事件配置在規劃時拒絕，不回傳缺訊號的 I/Q。算法數值近似仍受[精度 guard](#先求效率正確性事後補)約束。
 
 FTF cavity drive 使相鄰態能量反轉時，原色散模型仍能算，不重排狀態。警告指出受影響範圍與 gain 共同縮放上限；超限結果不在色散模型有效範圍內。計數方式與上限假設見 [FTF cavity drives](../../lib/zcu_tools/simulators/ftf/environment/README.md#cavity-drives)。
 
+把前置條件、guard 判定與數值失敗分開處理已裁定；guard 不代為拒絕與新的診斷尚未實作。見[遷移後的 guard 契約](draft/evolution-routing-and-bath.md#前置條件guard-與數值失敗)。
+
+**否決的選項。**
+- 遇到仍可計算的 cavity Stark 反轉就報錯：會擋下合法參數。
+- 保留無具名來源的 raw ADC 字同餘機制：table sweep 保有具名來源，不需要這條路。
+- 略過配不到的在途 pulse 而回傳 IQ：會靜默漏掉該 pulse 的訊號。
+
 **依據。**
-- 2026-11-15，使用者覆核 sideband reset 的殘餘光子檢查：「4我覺得有需要嗎？實驗參數設置不當就會發生的問題為什麼模擬器要擋？」對照算並警告答「A」。原始討論未入庫。
-- 2026-11-19，使用者同意 cavity Stark 反轉照算並警告，答「1cA」。2026-11-20，designer 依授權代裁共同縮放上限的表示，使用者未覆核。見 [FTF cavity Stark 反轉：從報錯改成警告](../discussions/2026-11-20-ftf-stark-inversion-warning.md)。
-- 2026-11-21，使用者定下「只拒絕實機也會拒絕的程式」這條規則，原話是「模擬器要給出合法的預期結果，只要合法，不因為不合理就抱錯」。FTF 的 receiver-only event、相干相加與在途漏配拒絕是 designer 代裁，使用者未覆核。見 [FTF 合法讀出時序](../discussions/2026-11-21-ftf-legal-readout-timing.md)。同日稍後，使用者在「保留 raw 字的 DDS 同餘機制」與「raw 字編譯時拒絕」之間改選後者，答「S」；先前選保留的理由（「那我选，K 吧，……解读弱智的问题。」）經 onetone homophasal 回歸測試證實不成立，table sweep 保留具名來源。見 [raw ADC 頻率字改成編譯時拒絕](../discussions/2026-11-21-raw-adc-word-reject.md)。
-- 51 點、21 能階的合法輸入不受 projection 記憶體預算阻擋。案例與驗收見 [Projective read 的輸出改成 Markov chain](../discussions/2026-11-17-projection-markov-chain-readout.md)。
+- 使用者 2026-11-15 裁定。原始討論未入庫。
+- 使用者 2026-11-19 裁定。見 [FTF cavity Stark 反轉：從報錯改成警告](../discussions/2026-11-20-ftf-stark-inversion-warning.md)。共同縮放上限由 designer 代裁，使用者未覆核。
+- 使用者 2026-11-21 裁定。見 [FTF 合法讀出時序](../discussions/2026-11-21-ftf-legal-readout-timing.md)及 [raw ADC 頻率字改成編譯時拒絕](../discussions/2026-11-21-raw-adc-word-reject.md)。Receiver-only event、相干相加及在途漏配拒絕由 designer 代裁，使用者未覆核。
+- 原合法投影輸入與記憶體案例見 [Projective read 的輸出改成 Markov chain](../discussions/2026-11-17-projection-markov-chain-readout.md)。
 
 ### FTF 讀出窗依裝置時間配對
 
@@ -240,13 +262,18 @@ FTF cavity drive 使相鄰態能量反轉時，原色散模型仍能算，不重
 
 ### 模擬器不從程式內容推斷實驗類型或硬體架構
 
-**規則。** 選路、精度與維度不依「程式內容被辨認成哪種實驗或架構」切換。使用者宣告精度，沒宣告就用預設 budget。
+**規則。** 選路、精度與維度不依實驗名稱、脈衝名稱或推測的實驗類型切換。Engine 不辨認硬體架構。環境程式或啟動設定提供精度，上層實驗 cfg、GUI 和 MCP 沒有精度入口。
 
-**例子。** 有 flux 脈衝的程式照用預設 budget；CZ 也可能從 charge line 打。
+**例子。** CZ 也能從 charge line 打。不能用程式有無 flux 脈衝決定 CZ 的精度。
 
-**邊界。** 使用者宣告的精度和直接量到的數值可以改變選路。動態維度的 pilot 與 `drop(k)`、sampled `multitone_rwa` 抽查及各 family guard 都可以靠直接比對計算結果或讀數值指標來決定選路或維度，不看實驗名稱、脈衝種類或架構。
+**邊界。** 這是各物理模擬環境的長期規則。動態維度的 pilot、`drop(k)`、sampled `multitone_rwa` 抽查及各 family guard 可以按直接比對的計算結果或數值指標選路或定維度。環境依接線與 pulse 物理量接手段落已裁定、尚未實作，見[遷移後的選路分工](draft/evolution-routing-and-bath.md#環境掌握語意routing-helper-提供預設選路)。
 
-**依據。** 2026-11-18，使用者：「这不合理，CZ gate 可能也是从 charge line 打，而且模拟器理应不知道现在的架构是 FTF 还是只有单个 F 还是什么的。」見 [FTF 動態維度](../discussions/2026-11-18-ftf-dynamic-dimension.md)。
+**否決的選項。**
+- 從脈衝或程式外觀辨認實驗，再切換精度：同一種實驗可以用不同接線和波形做。
+- 由上層給模擬器專用的精度入口：實驗必須能用同一契約呼叫實機或模擬器。
+- 禁止環境用接線知識：環境會失去相對於中性選路的物理資訊。
+
+**依據。** 使用者 2026-11-18 裁定。見 [FTF 動態維度](../discussions/2026-11-18-ftf-dynamic-dimension.md)。使用者 2026-12-03 裁定。原始討論未入庫。
 
 ### FTF Stop 用合作式檢查點，設計上 5 秒內
 
@@ -306,23 +333,33 @@ FTF cavity drive 使相鄰態能量反轉時，原色散模型仍能算，不重
 
 **例子。** Dispatch 合併各 family 的唯讀 `RowPlan`。Scheduler 不解讀數值內容，原樣交給 apply。Apply 用已完成的 admission 與 frame／chain 決策，不針對當次子集重新分類。型別與傳遞方式見 [Row plans and the kernel seam](../../lib/zcu_tools/simulate/evolution/README.md#row-plans-and-the-kernel-seam)。
 
-**邊界。** Plan 只活在一次 evolve，不留在 kernel state。排程接縫不作對外擴充框架。`PathDiagnostics` 按 family 計數，builder 與 frame variant 留在內部。不為隔離分類需要的資料而新增 Protocol、registry 或通用 declaration；改一個算法時可能也要改 dispatch。
+**邊界。** 這是演化層目前的內部分工，遷移前適用。 Plan 只活在一次 evolve，不留在 kernel state。排程接縫不作對外擴充框架。`PathDiagnostics` 按 family 計數，builder 與 frame variant 留在內部。不為隔離分類需要的資料而新增 Protocol、registry 或通用 declaration；改一個算法時可能也要改 dispatch。
 
-**依據。** 2026-10-18，使用者：「Q2只要是有助於分類的資訊，planner都可以知道。」現行 dispatch 沿用這條裁決。原裁決未附入庫討論，見 Git `ee1eeaa8d`。[Planner evidence 與固定成本討論](../discussions/2026-10-18-planner-evidence-and-overhead.md)是研究紀錄，不是現行 API 契約。
+環境接手物理語意、共用 helper 提供預設選路已裁定、尚未實作。見[遷移後的選路分工](draft/evolution-routing-and-bath.md#環境掌握語意routing-helper-提供預設選路)。
+
+**否決的選項。**
+- 只用宣告介面供選路：會漏掉數值中間結果，選路只好重算。
+
+**依據。** 使用者 2026-10-18 裁定（Git `ee1eeaa8d`）。原始討論未入庫。[Planner evidence 與固定成本討論](../discussions/2026-10-18-planner-evidence-and-overhead.md)是研究紀錄，不是現行 API 契約。
 
 ### 算法內聚，共用數值有單一 owner
 
 **規則。** 算法的數值實作留在自己的模組與專用 helpers。多個算法共用的數值由單一模組擁有，kernel 不借用另一個 kernel class 的方法。Rates→Q／decay、period playback 與 fractional tail 的 owner 見 [Algorithm ownership and reuse](../../lib/zcu_tools/simulate/evolution/README.md#algorithm-ownership-and-reuse)。
 
-**例子。** ADC 擁有 flat 腔場 span 的精確結果 memo，負責 lossless key、有界容量與回傳陣列 ownership。同一次求解產出二階矩與各 state 的端點場，兩種產品共用容量與壽命；無法證明等價時分開求解、不收錄。FTF 的 projective 與非 projective 兩種 span composition 都經 `CavityAverageCache.span` 取得兩種產品。每次 composition 建立一個 owner，兩種 composition 用同一個 512 MiB 容量，供該次 composition 的各點與續演化節點串行共用；ADC 全庫預設仍是 64 MiB。正常返回或拋出 exception 時都清理。`CavityDrive` 只轉交 owner，不組 ADC key。FTF 為每個節點選態、建 shift。改用 chain 之前，`chain_length` 2.2 µs 的 projective 前綴有 29,921 次 span，其中 19,346 次命中別的 history 已解過的 key。這是舊路診斷，不是現行命中數。詳細 key、容量依據與清理見 [ADC README](../../lib/zcu_tools/simulate/adc/README.md) 與 [FTF cavity drives](../../lib/zcu_tools/simulators/ftf/environment/README.md#cavity-drives)。
+**例子。** ADC 擁有 flat 腔場 span 的精確結果 memo，負責 lossless key、有界容量與回傳陣列 ownership。同一次求解產出二階矩與各 state 的端點場，兩種產品共用容量與壽命；無法證明等價時分開求解、不收錄。FTF 的 projective 與非 projective 兩種 span composition 都經 `CavityAverageCache.span` 取得兩種產品。每次 composition 建立一個 owner，兩種 composition 用同一個 512 MiB 容量，供該次 composition 的各點與續演化節點串行共用；ADC 全庫預設仍是 64 MiB。正常返回或拋出 exception 時都清理。`CavityDrive` 只轉交 owner，不組 ADC key。FTF 為每個節點選態、建 shift。舊路的跨 history 重複診斷見[腔場重用討論](../discussions/2026-11-21-projective-span-reuse.md#問題)，不是現行命中數。詳細 key、容量依據與清理見 [ADC README](../../lib/zcu_tools/simulate/adc/README.md) 與 [FTF cavity drives](../../lib/zcu_tools/simulators/ftf/environment/README.md#cavity-drives)。
 
-**邊界。** Memo 不留在 Engine、global 或長駐 source。FTF 逐節點建 Stark／dephasing shift。同一節點的演化可把場傳給下一個 span；遇到 projective read 時，下一個節點從真空開始。非 projective composition 不受這項重設影響。Shaped/callable 輸入與主分支選擇不進 memo。跨 package 的依賴維持 [[0072]] 與 C8、C9、C12，不新增依賴方向或放寬 `ignore_imports`。這些 contract 不檢查內部子模組的匯入路徑；package root 的公開入口由介面與 caller review 維持。
+**邊界。** 單一 owner 是演化及 ADC 共用數值的長期規則。 Memo 不留在 Engine、global 或長駐 source。FTF 逐節點建 Stark／dephasing shift。同一節點的演化可把場傳給下一個 span；遇到 projective read 時，下一個節點從真空開始。非 projective composition 不受這項重設影響。Shaped/callable 輸入與主分支選擇不進 memo。跨 package 的依賴維持 [[0072]] 與 C8、C9、C12，不新增依賴方向或放寬 `ignore_imports`。這些 contract 不檢查內部子模組的匯入路徑；package root 的公開入口由介面與 caller review 維持。
+
+所有 family 與 guard 只經共用 owner 讀取耗散已裁定、尚未完成。見[共用 bath owner](draft/evolution-routing-and-bath.md#共用-bath-owner)。
+
+**否決的選項。**
+- Projective 只快取二階矩、各列重算端點場：相同 key 的端點場是重複求解。
+- 只替 projective 提高容量：兩條相同的 ADC 路徑會各維護一套容量。
 
 **依據。**
-- 2026-10-18，使用者：「之後我的規劃是讓你先整理目前模擬引擎，使其對外是黑盒子，對內是實質偶合，決策分類有全部算法的知識，算法部分內聚，以不影響優化與可讀性為主要指標，移除已經沒用的邏輯，將研究成果以及嘗試紀錄到repo文檔中供以後參考。然後就可以開始planner的重構，使各優化算法的實作張力能以自然的表達」。原裁決未附入庫討論，見 Git `ee1eeaa8d`。
-- 2026-10-21，使用者對二階矩 memo 的方案答「前兩個採用建議」。原裁決未附入庫討論，見 Git `ffe98f8f7`；[MIST 腔場重用的先例整理](../discussions/2026-11-21-mist-cavity-reuse.md#先例與立場)列出這項裁決的適用範圍。
-- 2026-11-21，designer 依使用者授權「我授权你的范围除了 push 还有真实硬体之外都可以做」代裁端點場擴充。使用者 2026-11-21 追認：「其余的第二批追认。」正常參數重測為 281.5 s 與 163.3 s；兩次 commit 不同，不能把差值全歸因於快取。二階矩單獨重用的上限及比較見 [MIST 腔場重用](../discussions/2026-11-21-mist-cavity-reuse.md)。
-- 2026-11-21，使用者對模擬器下一批加速的選項答「6A」，選 projective 腔場的 span 重用。對本節原邊界句「projective 只重用既有的 flat 二階矩，不收各 state 端點場」答「2S，我對於模擬器沒那麼多限制，好維護與模擬效率是唯二考量，其他都只是建議」，改為 projective 與非 projective 走同一條 ADC span 合併解。512 MiB 的選法（再加倍多出的命中少於跨 history 重複機會的 10%，且 process peak RSS 增量不超過 512 MiB）與兩種 composition 共用一個容量，是 designer 代裁，使用者未覆核。見 [Projective 腔場改走 ADC flat span 合併解](../discussions/2026-11-21-projective-span-reuse.md)。
+- 使用者 2026-10-18 裁定（Git `ee1eeaa8d`）。原始討論未入庫。
+- 使用者 2026-10-21 裁定（Git `ffe98f8f7`）。原始討論未入庫；適用範圍見 [MIST 腔場重用的先例整理](../discussions/2026-11-21-mist-cavity-reuse.md#先例與立場)。
+- 使用者 2026-11-21 裁定。見 [MIST 腔場重用](../discussions/2026-11-21-mist-cavity-reuse.md)及 [Projective 腔場改走 ADC flat span 合併解](../discussions/2026-11-21-projective-span-reuse.md)。容量選法與兩種 composition 共用同一容量由 designer 代裁，使用者未覆核。
 
 ### t6 只保留 direct
 

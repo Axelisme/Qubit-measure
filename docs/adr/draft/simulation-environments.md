@@ -10,15 +10,7 @@ status: draft
 
 ## 目的
 
-讓使用者經既有 GUI／MCP 量測、Run、分析與保存流程，練習 FTF 的工作點搜尋、conditional phase 與 leakage 校準。FTF 是 fluxonium–transmon–fluxonium，transmon 是 coupler。第一版不以精確預測真實晶片 gate fidelity 為目標。
-
-2026-10-13，使用者指定優先順序：「提醒你，我們要討論的是在既有計算能力與物理計算模型與實作複雜度中，儘可能納入各種現實會有的現象。FTF會著重在two qubit gate與coupler上，單qubit的可以模擬的比較粗糙」。因此先保留 gate／coupler 的主要物理與可量測 I/Q，再權衡計算與實作成本，不以完整 Ramsey／echo 包絡或所有微觀 bath 為前提。
-
-2026-10-14，使用者提出 white_noise、single_fluxonium、single_SQUID_transmon、FTF 的預計 preset 清單。對名稱確認及是否四個都在第一版交付，回答：「1是 2先FTF，架構設計保留擴充」。2026-10-15，使用者調整範圍：「也加入white_noise，請繼續」。因此第一版交付 FTF 與 white_noise，single_fluxonium、single_SQUID_transmon 仍是後續方向，不納入本版驗收。White_noise 不含量子演化，仍使用共同環境與 acquisition 契約；雜訊分布與幅度定義見下節。
-
-擴充沿用共同 `SimulationEnvironment` bundle、request 與 signal 契約，替換模型與組裝接線。Program frontend／adapter 與 GUI 不寫死 FTF 的元件數、讀出配置或 YAML 欄位。FTF 自己擁有其模型限制；不為後續 preset 預建空 class、registry、plugin discovery 或通用 DSL。
-
-完整 acquire 平均 1 秒／sweep point 是效能目標，不是已驗證保證。首用成本計入模型初始化、控制解析、prepare、演化、讀出、抽樣與 packing，warm 成本另列。Reps／rounds 不作分母。不能引用舊 M=8、toy gate 或 frozen-state readout 的速度宣稱達標。
+現行用途、支援範圍與機制准入以 [ADR-0086〈用途與影響關〉](../0086-simulator-charter.md#用途與影響關)為準。第一版 FTF 校準練習與 preset 範圍見[早期討論快照](../../discussions/2026-10-13-simulation-environment-ftf-preset.md)。
 
 ## 決策
 

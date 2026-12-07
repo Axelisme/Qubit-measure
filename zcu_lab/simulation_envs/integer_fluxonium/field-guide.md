@@ -454,8 +454,10 @@ Those runs selected single_tone_rwa and t4, not DOP853.
 The zero difference shows tolerance insensitivity for those routes only.
 It does not bound RWA error or establish full-drive integration convergence.
 
-Only terminal cavity readout is supported. An earlier readout-generator pulse
-fails rather than modeling cavity memory, Stark shifts or backaction.
+The single-fluxonium backend supports terminal readout and triggered
+mid-sequence projective readout. An untriggered cavity drive raises an error;
+the backend does not model cavity memory, Stark shifts or backaction for that
+drive.
 The characterization did not scan resonator photon cutoff, nonlinear response,
 MIST, flux away from zero, fast flux, long sequences, receiver background or
 other circuit parameters. Cavity thermal occupation zero does not mean the

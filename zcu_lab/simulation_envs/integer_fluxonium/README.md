@@ -5,8 +5,10 @@
 This environment uses the Mencia 2024 Device D circuit inputs
 EJ/EC/EL = 6.78/1.47/0.22 GHz, zero flux and a 20 mK qubit bath.
 They are synthetic inputs, not laboratory calibration.
-The model has one fluxonium, two charge-drive lines and one terminal cavity
-readout. It has no fast-flux route, coupler, mux or real hardware connection.
+The model has one fluxonium, two charge-drive lines and one cavity readout line.
+The single-fluxonium backend supports terminal readout and triggered mid-sequence
+projective readout. It rejects untriggered cavity drives. The model has no
+fast-flux route, coupler, mux or real hardware connection.
 
 The startup loads `../profiles/qick_216_v2.yaml` with `program.load_soccfg`
 and passes it as required `soccfg=`. The caller-owned shared YAML defines the
