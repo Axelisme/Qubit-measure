@@ -196,6 +196,33 @@ For integrated acquisition, the engine checks Stop at cooperative evolution
 checkpoints and the binding checks it during pacing. Acquisition discards the
 interrupted round and retains completed rounds. ADC sampling remains synchronous.
 
+### Readout photon limit
+
+At the current DC point, the model supplies the retained energies `E_k` and
+the dimensionless charge matrix `n_jk`. For each level `k`, the dispersive
+limit is `n_max,k = c × n_crit,k`, where
+`n_crit,k = min_(j≠k,±) (E_j − E_k ± f_r)² / (4 |g n_jk|²)`.
+The minimum uses the bare cavity frequency `f_r`, the full-charge coupling
+`g`, and both rotating and counter-rotating terms. Zero couplings do not set
+a limit. All frequencies in this formula use GHz. Single and integer fluxonium
+share this calculation but have separate model-calibrated `c` values. There
+is no YAML field for `c`. See the [mechanism catalog](../../README.md#mechanism-catalog).
+
+For each readout block and level with at least 1% population at the start,
+the warning compares the steady-state estimate
+`n_bar,k = (κ_ext/2) |A|² / ((κ/2)² + (2π(f_d − f_r,k))²)`
+with `n_max,k`. Here `A` is the calibrated, compiled incident amplitude,
+`f_d` is the drive, `f_r,k` is the dressed cavity frequency, and
+`κ = κ_ext + κ_int` in ns⁻¹. Shaped readout uses its peak supported
+amplitude. The diagnostic compares tones separately. It does not re-solve
+the field or change the returned IQ.
+
+One `UserWarning` per cavity at acquire end lists all levels with
+`n_bar,k > n_max,k` at an eligible point. For each level it reports the
+largest population, `n_bar,k` and `n_max,k` at the worst ratio, the limiting
+neighbour, and the gain scale `sqrt(n_max,k/n_bar,k)`. Levels below 1% at
+the over-limit point do not trigger a warning.
+
 ## Coherence drift and simulated time
 
 `zcu_tools.simulate.drift.LogOU` owns the numeric log-OU transition and accepts

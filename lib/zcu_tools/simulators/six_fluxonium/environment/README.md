@@ -144,6 +144,21 @@ Q1's seed selects the environment root stream. The largest per-qubit
 and every point's timeline plus relaxation. All six default to 1.0 (physical
 time); all must be zero to disable waiting. Stop interrupts pacing at 10 ms checkpoints.
 
+### Readout photon limit
+
+Each routed cavity uses the same
+[critical and steady-state photon formulas](../../single_fluxonium/environment/README.md#readout-photon-limit)
+as single fluxonium. Its limit is `n_max,k = c × n_crit,k` at its own DC
+point. Six uses one model-calibrated `c` for Q1 through Q6. No YAML option
+changes it. A mux acquire compares each cavity's incident tones and dressed
+frequencies against its own limit. It does not add photon counts from different
+cavities or count a cavity again for another ADC.
+
+At acquire end, each cavity with `n_bar,k > n_max,k` for a level with at
+least 1% population at the readout start emits one `UserWarning`. It names
+the cavity (Q1–Q6) and lists all levels that exceeded the limit across the
+acquire, with their limiting neighbours and gain scales.
+
 ## Independent coherence drift
 
 Each `qubits.Q1..Q6.drift` section accepts the single-fluxonium log-OU settings.
