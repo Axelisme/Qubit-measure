@@ -988,8 +988,9 @@ has two tones with a sampled envelope, or at least three tones.
 A family in a domain is a candidate, not a promise of selection. Cost ordering,
 input preconditions and numerical guards still apply with `families=`.
 Of the secular families, only `t4` currently applies coherence transfer.
-The other families retain their element-wise approximation when a model carries
-coherence groups. Grouping does not change the domains in this table.
+The independent reference solver also applies transfer. The other secular
+families retain their element-wise approximation when a model carries coherence
+groups. Grouping does not change the domains in this table.
 
 For shaped rows with `period_table` as the first allowed fallback and an exact
 table key shared across timelines, dispatch resolves the `shaped_sambe` guard
@@ -1058,7 +1059,7 @@ and the original route.
 
 | Family and use | Dispatch domain | Approximation and numerical admission | Pinned accuracy cases | Full density ≤ 2e-3 |
 | --- | --- | --- | --- | --- |
-| [`t4`](kernels/t4.py), static idle evolution | `idle` | Exact population semigroup. Reuses the physical bath layout across shifts and preparations, and batches equal-size coherence blocks for propagation with transfer, decay and H0 phases together. If the live input bounds the omitted transfer to 1% of the segment budget, applies only decay and phase. Uncoupled entries always use scalar factors. Guard requires zero tones. | [`idle_coherence`](../../../../tests/simulate/evolution/contract/accuracy_cases.py), [spectator Ramsey and echo](../../../../tests/simulate/evolution/test_coherent_bath.py) | PASS |
+| [`t4`](kernels/t4.py), static idle evolution | `idle` | Exact population semigroup. Reuses the physical bath layout across shifts and preparations, and uses batched Padé exponentials for equal-size coherence blocks with transfer, decay and H0 phases together. If the live input bounds the omitted transfer to 1% of the segment budget, applies only decay and phase. Uncoupled entries always use scalar factors. Guard requires zero tones. | [`idle_coherence`](../../../../tests/simulate/evolution/contract/accuracy_cases.py), [spectator Ramsey and echo](../../../../tests/simulate/evolution/test_coherent_bath.py) | PASS |
 | [`adiabatic_map`](kernels/adiabatic_map.py), undriven flux transport | `adiabatic` | Preserve ordered populations, integrate dynamical/gauge phases and decay coherences. Requires waveform samples. Quadrature doubles from 4 to 4096 nodes per knot interval until phase-factor change ≤ B/10; overlap < 0.25 forces refinement. This does not check nonadiabatic transitions, degeneracy or crossings. | [`adiabatic_ramp`](../../../../tests/simulate/evolution/contract/accuracy_cases.py) | PASS |
 | <a id="flux-dop853"></a>[`flux_dop853`](kernels/flux_dop853.py), driven continuous flux | `flux` | Integrate full H(flux(t)) with a fixed quantized secular bath per row, stopping at active flux/envelope knots. Requires tones and waveform samples. Local rtol = min(1e-4, 0.03B), atol = min(1e-6, 0.0003B), from the [shared solver](kernels/_dop853.py). | [`continuous_flux`](../../../../tests/simulate/evolution/contract/accuracy_cases.py) | PASS |
 | [`slow_envelope`](kernels/slow_envelope.py), low-carrier constant drive | `slow`, carrier magnitude strictly below 30 MHz | Nonzero carriers use midpoint-held full Hamiltonians with Strang bath half-steps, default 20 holds per period. Dissipative DC uses the exact constant Lindblad channel without splitting, storing O(M⁴) complex values for M levels. Bath-free DC uses one unitary. Dispatch and kernel guard share the strict absolute-carrier < 30 MHz comparison; exactly ±30 MHz belongs to plateau. No budget adaptation; historical population calibration is separate from this density measurement. | [`low_carrier`, `dephasing_pump`, `raman_decay`, `raman_weak_legs`](../../../../tests/simulate/evolution/contract/accuracy_cases.py); [boundary contract](../../../../tests/simulate/evolution/contract/test_routing_boundaries.py) | PASS |

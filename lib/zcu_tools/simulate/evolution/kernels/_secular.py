@@ -157,6 +157,8 @@ def _block_exponentials(blocks: NDArray[np.complex128]) -> NDArray[np.complex128
     Factor out exp(trace(A)/width) before scaling so a shared phase does not
     drive extra squarings. Evaluate the [13/13] Padé approximant with a 1-norm
     bound of 4.25 (Al-Mohy and Higham, SIAM J. Matrix Anal. Appl. 31, 2009).
+    This avoids cancellation in SciPy's triangular expm path when diagonal
+    entries are nearly degenerate.
     Restore the mean decay at the scaled step to avoid overflow in squaring
     a centered block with very unequal losses. Restore the common phase last
     to avoid squaring its phase error. The loop is over squaring depths, not
