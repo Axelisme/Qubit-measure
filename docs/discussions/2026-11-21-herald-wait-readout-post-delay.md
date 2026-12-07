@@ -24,7 +24,7 @@ basis:
 
 2026-11-21，designer 依使用者授權代裁：herald 後沿用 readout 的 `post_delay`，讓腔在第一個 drive 前放空。Herald 與 terminal 讀出共用這個值。不增欄位、不改 cfg 或 schema，也不放寬兩次讀出設定必須相同的限制。此代裁尚待使用者覆核。
 
-[Two-qubit 共用指南](../../zcu_lab/v2/two_qubit/guide.md#herald-reset-與獨立-heralded-入口)、[heralded RB](../../zcu_lab/v2/two_qubit/rb/guide_heralded.md)、[heralded conditional phase](../../zcu_lab/v2/two_qubit/conditional_phase/guide_heralded.md)和 [mux onetone](../../zcu_lab/v2/mux/onetone/guide.md)各自說明何時要設等待、太短時會看到什麼，以及怎麼驗證。操作者從線寬估場衰減時間 `1 / (π · FWHM)`，先取數倍，再用 `two_qubit/joint_readout` 比較 herald 後名目 Xπ 在所選等待與更長等待下的 terminal e 比例。
+[Two-qubit 共用指南](../../zcu_lab/v2/two_qubit/guide.md#herald-reset-and-dedicated-heralded-entries)、[heralded RB](../../zcu_lab/v2/heralded/rb/guide.md)、[heralded conditional phase](../../zcu_lab/v2/heralded/conditional_phase/guide.md)和 [mux onetone](../../zcu_lab/v2/mux/onetone/guide.md)各自說明何時要設等待、太短時會看到什麼，以及怎麼驗證。操作者從線寬估場衰減時間 `1 / (π · FWHM)`，先取數倍，再用 `two_qubit/joint_readout` 比較 herald 後名目 Xπ 在所選等待與更長等待下的 terminal e 比例。
 
 ## 問題
 
@@ -64,7 +64,7 @@ D 與 G 都能和 N 並用，沒有納入本次。D 可參考 onetone 從線寬�
 ## 先例與立場
 
 - **遵循 ADR-0074。** 2026-11-19，使用者在討論 [herald reset](2026-11-20-herald-reset-shot-masks.md) 時問：「關於reset/herald，post_delay不是已經在readout裡就有了嗎？」Herald 沒有自己的 `post_delay`，兩次讀出使用相同設定。腔放空時間取決於讀出條件，例如線寬與功率，不是 herald 專屬的設定。
-- **遵循讀出鏈。** [Chain power guide](../../zcu_lab/v2/twotone/ro_optimize/chain_power/guide.md) 已用 readout 的 `post_delay` 當相鄰讀出之間的光子衰減間隔。
+- **遵循讀出鏈。** Chain power guide（`zcu_lab/v2/twotone/ro_optimize/chain_power/guide.md`，basis commit 當時的檔案，現已刪除）已用 readout 的 `post_delay` 當相鄰讀出之間的光子衰減間隔。
 - **區別實驗用的等待。** [Readout power guide](../../zcu_lab/v2/twotone/ro_optimize/power/guide.md) 的 `wait` 是第一個 readout 到中間 π pulse 的實驗變數。操作者可比較不同 `wait` 下的結果；這不需要另給 herald 一個欄位。
 - **沿用驗證思路。** [2026-10-30 的討論](2026-10-30-readout-optimization-metrics.md)提出延長等待，直到 π pulse 的失準比例 f(τ) 不再下降。本次 guide 採用比較長短等待的做法，沒有新增 mux 版的 f(τ) 校準實驗。
 - **預設值只是起點。** 2026-11-20，使用者說：「2基本上是A，但預設值可能沒設計好，所以實際上應該是看測量者的需求。」不符需求的初值另當表單問題處理。同日的 T2 guide 裁定也要求說明掃描需要多少點和範圍、為何需要，以及不足時圖上怎麼看。這次也把需求、原因與症狀寫給操作者，不把初值當校準結果。

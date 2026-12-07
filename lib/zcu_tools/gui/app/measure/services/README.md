@@ -1,7 +1,5 @@
 # Measure services
 
-**Last updated:** 2026-12-02，Results Browser 資料根
-
 **讀者：** framework-dev、agent。查找 Measure application 操作的 owner，以及 service 與 session、UI、remote 的接縫。
 
 ## 操作 owners
@@ -53,6 +51,7 @@ Save 仍完整驗證 metadata，report 發布實際輸出與逐項失敗。
 State 保存已提交的 tab 與 pane 狀態，只被動交換已備妥的 pane 與 artifacts，回傳退役資源。
 State 不規劃 artifacts、不遞增提交版本，也不清理退役資源。
 `ports.py` 定義 service 合作時使用的 snapshots 與窄介面，數值分析仍由 adapter 背後的實驗核心負責。
+`TabService.get_snapshot` 投影 Run pane 的載入路徑、採集 Run ID 與歷史 Entry／Point，供[實驗 tab tooltip](../ui/README.md#experiment-tab-tooltip)使用。它從已提交的 Run／Load 記錄讀取，不取目前 session 的選擇或 Save receipt。歷史選擇欄位缺失或不可讀時只略過該段；不增加 Load 的拒絕條件。
 
 ## 共用資源與相鄰 owners
 

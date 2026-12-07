@@ -1,7 +1,5 @@
 # zcu_tools.analysis.fitting
 
-**Last updated:** 2026-12-04，Two poles 取樣 aliases 與直達路徑判定
-
 **讀者：** lab-author。擬合模型、數值輸入、結果與失敗契約速查。
 
 `singleshot_rabi` 提供 raw-IQ sweep 的 pooled PCA、joint population fitting 與 circle-classification calibration。`fit_rabi_joint` 接收純數值，回傳完整 `RabiJointFitResult`，包含 physical parameters、population arrays 與 optimizer diagnostics。Cfg 讀取與繪圖由實驗 caller 負責。Pulse length 與 gain 使用相同 coordinate 契約，gain caller 明確關閉 decay。
@@ -22,7 +20,7 @@ and a selected group's fitted offset on an integer or dense count grid, without
 wrapping the result. The guide's [single-point wrapped phase](../../../../zcu_lab/v2/two_qubit/conditional_phase/guide.md#read-phase-and-quadratures)
 is an angle in `[-180, 180)`, not a per-gate change. The experiment, not the
 fitter, uses the slopes for
-[π crossing selection](../../../../zcu_lab/v2/two_qubit/conditional_phase/guide.md#select-a-frequency-and-apply).
+[π crossing selection](../../../../zcu_lab/v2/two_qubit/conditional_phase/guide.md#select-a-frequency).
 
 `phase_modulation.fit_phase_modulation(phases, squared_rates)` fits
 `A + B cos(phase) + C sin(phase)`. `PhaseModulationFit` owns the coefficients,
@@ -132,7 +130,7 @@ Prominence 須同時超過相對 ptp 門檻與 `min_snr * σ`。
 局部 Lorentzian 的 baseline 允許低於窗口最小值，避免有限窗口的峰尾使線寬偏小。
 局部 sinc 從偵測到的主峰寬度初始化，避免以裁切後的 span 初始化到錯誤窄峰。
 無附近候選的 `AnalysisFailed` 列出候選數及門檻，不改擬合遠處的峰。
-只有 `twotone/freq` 選用此策略。`twotone/chain` 保留預設的最近候選與中點窗口。
+`twotone/freq` 選用此局部策略。呼叫端不選用時，預設用最近候選與中點窗口。
 Notebook fluxdep 的同名 `fit_spectrum` 是另一個數值入口，不受影響。
 實驗各自宣告表單選項、轉換成數值 options，並在自己的 analyze 畫圖。
 選項與圖形政策的責任依 [ADR-0072](../../../../docs/adr/0072-module-boundaries.md#two-tone-廣掃的選峰與窗口)。

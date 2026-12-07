@@ -2,8 +2,6 @@
 
 **讀者：** lab-author、agent。查找實驗的檔案分工、作者契約與各家族入口。
 
-**Last updated:** 2026-12-05，CZ gate 保存與重綁
-
 先從 [tutorial](../tutorial/README.md) 新增實驗，再按下列入口查契約與操作。
 實驗定義改動的驗收方式與命令範例見 [離線驗收](../README.md#實驗定義的離線驗收)。
 
@@ -13,8 +11,9 @@
 - 設計 liveplot 與 Analyze 圖、檢查操作員能否判讀：讀 [實驗呈現指南](figure-style.md)。圖顯示後的 artist 更新與 refresh 契約見 [plotting〈原生 matplotlib 更新〉](../../lib/zcu_tools/plotting/README.md#原生-matplotlib-更新)。
 - [Two-qubit bring-up 與 CZ 校準](two_qubit/guide.md) 說明 Qubit1、Qubit2 的單 qubit 校準、位置綁定、舊 point 重綁與資料保存。FTF 控制鏈可執行仍不代表物理校準或 fidelity 已驗收。
 - [Heralded 實驗家族](heralded/README.md) 列出八個保留多類 herald 計數的入口。用各入口的 guide 判讀主估計和診斷。
-- [K-cycle 讀出鏈 amp Rabi](chain/amp_rabi/guide.md)、[len Rabi](chain/len_rabi/guide.md)、[T1](chain/t1/guide.md)、[T2 Ramsey](chain/t2ramsey/guide.md) 與 [T2 echo](chain/t2echo/guide.md) 說明兩條 live 曲線、聯合擬合與 joint residual 的判讀方式。每個 rep 是一個 cycle，先做八組（D、讀、讀），再等 K。第一個 cycle 前固定等 1.0 µs，不受 K 影響。數值契約見 [analysis〈Readout chain K-cycle〉](../../lib/zcu_tools/analysis/README.md#readout-chain-k-cycle)。
 - [`twotone/time_domain/t1_cov`](twotone/time_domain/t1_cov/guide.md) 用兩次單 tone 讀出的二階矩自校準，擬合狀態改變機率以估計 T1。可選脈衝 reset，不需 classifier。
+- [`readout_chain_t1`](readout_chain_t1/guide.md) 從重複的等待與雙發讀出估計 T1、熱布居與躍遷率，不需要 qubit 脈衝或頻率。量測中只畫相關點；分析後由擬合模型與存檔 cycle 數估計點的誤差。
+- [`readout_tune_power`](readout_tune_power/guide.md)、[`readout_tune_length`](readout_tune_length/guide.md)、[`readout_tune_freq`](readout_tune_freq/guide.md) 分別掃讀出 gain、長度和頻率。三者各用一個掃描欄設定端點及點數，再用連續讀出的重複性選點。量測中只畫有效點，分析或讀檔後加上選點線。兩個階段都不畫誤差棒。寫回候選取自本次 Run 的讀出設定，目標是 Run 時 point 讀出槽位指向的 pulse readout 模組。
 - [Experiment authoring](experiment-authoring.md) 說明核心 records 與資料形狀，新實驗從[寫法慣例](experiment-authoring.md#寫法慣例)選 cfg、分析與圖 API 的寫法。
 - [Measure authoring](measure-authoring.md) 說明 cfg defaults、operator guides、writeback 與 reload。
 - [GUI contracts](gui-contracts.md) 說明 concrete adapter hooks 與 capability。
@@ -41,7 +40,7 @@ Open／Defaults 使用 point aliases `qubit1`、`qubit2` 和 `mux`。表單要�
 | Paired RB／IRB | [`two_qubit/rb`](two_qubit/rb/guide.md) |
 | CZ optimize | [`two_qubit/cz_optimize`](two_qubit/cz_optimize/guide.md) |
 
-一般入口保存兩個位置的 9 格終端聯合計數。除了 `conditional_phase`，表內入口可用 `reset/mux_herald` 在序列前篩選 shot，仍只保存這 9 格終端計數。採樣與保存量見 [Two-qubit guide](two_qubit/guide.md#採樣數與成本)。
+一般入口保存兩個位置的 9 格終端聯合計數。除了 `conditional_phase`，表內入口可用 `reset/mux_herald` 在序列前篩選 shot，仍只保存這 9 格終端計數。採樣與保存量見 [Two-qubit guide](two_qubit/guide.md#shot-counts-and-cost)。
 
 ### 何時保留獨立 heralded 入口
 
@@ -55,7 +54,7 @@ Open／Defaults 使用 point aliases `qubit1`、`qubit2` 和 `mux`。表單要�
 | --- | --- | --- | --- |
 | Point alias | `qubit1`、`qubit2`、`mux`、`coupler` | 操作員在 Inspect 綁定並保存到 point 的 `aliases.yaml`。[FTF kickstart](../kickstart/FTF/startup.py) 和 [FTF simulation startup](../simulation_envs/FTF/startup.py) 首次建立 point 時，各從自己的範本填入。 | [`captured_qubits`](support/measure/paired_qubits.py) 在 Open／Defaults 讀固定 capture。只有需要 coupler 的表單才要求該綁定。 |
 | CZ gate module slot | `$coupler.module.cz` | CZ 校準提案將 slot 指向 `$coupler.gates.cz`。一起 Apply gate 與 slot。 | 普通及 heralded 的 CZ 表單在 Open／Defaults 讀固定 capture。共用的 [gate 初值 helper](support/measure/cz_gate.py) 核對 gate 內的元件名與位置綁定。 |
-| CZ gate library key | `$coupler.gates.cz` | [CZ amplitude](two_qubit/cz_amplitude/guide.md)、[conditional phase](two_qubit/conditional_phase/guide.md)、[constructive phase](two_qubit/constructive_phase/guide.md)、[Local Z](two_qubit/local_z/guide.md) 與 [CZ optimize](two_qubit/cz_optimize/guide.md) 從來源 Run 提案寫回完整 gate，只改各自校準的欄位。 | Gate 保存固定順序的兩個元件名、兩支 inline pulse 及兩個 correction。RB 與 CZ optimize 要求兩個 correction 都有值。保存與重測見 [Two-qubit guide](two_qubit/guide.md#coupler-保存與-local-z-重測)。 |
+| CZ gate library key | `$coupler.gates.cz` | [CZ amplitude](two_qubit/cz_amplitude/guide.md)、[conditional phase](two_qubit/conditional_phase/guide.md)、[constructive phase](two_qubit/constructive_phase/guide.md)、[Local Z](two_qubit/local_z/guide.md) 與 [CZ optimize](two_qubit/cz_optimize/guide.md) 從來源 Run 提案寫回完整 gate，只改各自校準的欄位。 | Gate 保存固定順序的兩個元件名、兩支 inline pulse 及兩個 correction。RB 與 CZ optimize 要求兩個 correction 都有值。保存與重測見 [Two-qubit guide](two_qubit/guide.md#save-the-coupler-gate-and-remeasure-local-z)。 |
 | Native HDF5 變數名 | `sums`；CZ optimize 另存具名參數（`i_coeff_1`、`i_coeff_2`、`i_coeff_3`、`beta`（秒）、`gain_scale`、`local_z_qubit1` 和 `local_z_qubit2`（rad））、`peak` 和起點顯示資料（如 `start_iq`、`start_style`） | 各 core 的 `AXES_SPEC` 宣告 `VariableSpec.variable`，例如 [joint readout](two_qubit/joint_readout/core.py) 與 [CZ optimize](two_qubit/cz_optimize/core.py)；[`save_run`](../../lib/zcu_tools/experiment/native_persistence.py) 寫入 `/vars`。 | Native Load 的 [`restore_run`](../../lib/zcu_tools/experiment/native_persistence.py) 按同一宣告讀取，再交給實驗的 `result_builder`。 |
 | CZ optimize 結果版本 | `two_qubit/cz_optimize/fourier-v2`、`heralded/cz_optimize/fourier-v2` | 各自的 `AXES_SPEC.tag` 標記 Fourier 結果格式。Registry key 不變。 | Load 遇到舊節點格式的 tag 會拒讀並指出需要 `fourier-v2`。 |
 | CZ 起點時長 | `/docs/run_values` 的 `duration`（秒） | CZ optimize 的 [普通](two_qubit/cz_optimize/_result.py)與 [heralded](heralded/cz_optimize/_result.py) Result spec 均宣告必填 `RunValueSpec`。 | Native Load 還原 `start_duration_s`；缺欄或缺文件時拒讀。 |
@@ -68,7 +67,7 @@ Open／Defaults 使用 point aliases `qubit1`、`qubit2` 和 `mux`。表單要�
 `gui.py` 以具名參數宣告可選的 measure-gui Adapter 值，接上 Form、run、guide 與 Analysis／Interactive／PostAnalysis。
 Core 擁有 run 與 analyze 的計算，GUI 只接線、解析來源與決定 writeback。
 `twotone/freq` 的分析只提供 Model type、Expected center、Min SNR，並選用局部選峰策略。
-`twotone/chain` 保留預設策略。兩者的選峰與擬合窗口見 [fitting〈Peak candidates〉](../../lib/zcu_tools/analysis/fitting/README.md#peak-candidates)，責任分工見 [ADR-0072](../../docs/adr/0072-module-boundaries.md#two-tone-廣掃的選峰與窗口)。
+選峰與擬合窗口見 [fitting〈Peak candidates〉](../../lib/zcu_tools/analysis/fitting/README.md#peak-candidates)，責任分工見 [ADR-0072](../../docs/adr/0072-module-boundaries.md#two-tone-廣掃的選峰與窗口)。
 Mux/onetone core 也擁有逐 tone 數值 outcomes 與擬合失敗隔離。
 GUI 只接線、解析固定 capture 的 route prior／resonator 來源與提出 writeback。
 Leaf 的 `__init__.py` 只提供 core exports，不載入 GUI。
@@ -94,7 +93,7 @@ Single-shot T1 的 Gain 和 RF 各自選 Analyze 座標並組圖，共用布居�
 
 新 Gain Run 在取數前拒絕負的 Start 或 Stop。例如 0.25 降到 0 合法，0.25 降到 −0.125 則整次不取數。檢查留在 Run，不改表單的四種掃描輸入，也不妨礙舊 signed gain cfg 還原和讀出校正。依 [ADR-0073 的掃描端點規則](../../docs/adr/0073-measure-form-derivation.md#表單只做現成機制做得到的簡單檢查)，不新增端點型別或表單投影。
 
-2026-12-02，使用者：「根據實驗設計指南，在gui中應該拆成兩個實驗adapter，各自分析」。「那就限制這個實驗的gain必須大於等於0」，並對在按 Run 後、取數前檢查答「可以」。比較過的選項見[座標切分討論](../../docs/discussions/2026-12-02-singleshot-t1-sweep-analysis-coordinates.md)，操作見 [Gain guide](singleshot/t1_tone_sweep/guide.gain.md#how-to-read-the-results) 和 [RF guide](singleshot/t1_tone_sweep/guide.freq.md#how-to-read-the-results)。
+2026-12-02，使用者：「根據實驗設計指南，在gui中應該拆成兩個實驗adapter，各自分析」。「那就限制這個實驗的gain必須大於等於0」，並對在按 Run 後、取數前檢查答「可以」。比較過的選項見[座標切分討論](../../docs/discussions/2026-12-02-singleshot-t1-sweep-analysis-coordinates.md)，操作見 [Gain guide](singleshot/t1_tone_sweep/guide.gain.md#read-the-figures) 和 [RF guide](singleshot/t1_tone_sweep/guide.freq.md#read-the-figures)。
 
 同目錄的獨立實驗各有量測入口。TwoTone T1 的 [core.py](twotone/time_domain/t1/core.py)
 只放基本 T1，[t1_with_tone.py](twotone/time_domain/t1/t1_with_tone.py) 與
@@ -117,20 +116,6 @@ AC Stark／CKP 的連續共振中心擷取在 [support/resonance.py](support/res
 各實驗保留自己的序列和圖。[paired_counts.py](support/paired_counts.py) 檢查分類校準並換算計數，不讀 alias 或元件。
 Two-qubit 與 heralded RB 共用 [paired RB analysis](support/paired_rb_analysis.py) 的 `RBOptions` 與 `RBEstimate`。Notebook 從該模組 import 這兩個型別。
 Conditional phase 的斜率單位與週期代表值見 [fitting〈Phase regressions〉](../../lib/zcu_tools/analysis/fitting/README.md#phase-regressions)。`two_qubit` 與 `heralded` 不互相 import；共用的 Lab 支援與擬合 owner 見 [Heralded 家族的共用規則](heralded/README.md#共用規則在哪裡)。
-Readout-chain 的 chain_power／chain_freq／chain_length 各自在 `run()` 寫出掃描與 16-read shot，
-並在自己的 core 建立及更新 live／metric 三 panel，數值分數交給 `zcu_tools.analysis.readout_chain`。
-[\_chain_common.py](twotone/ro_optimize/_chain_common.py) 只保留保存映射、完成點篩選與最佳 setting 摘要型別。
-[chain_length](twotone/ro_optimize/chain_length/guide.md) 與 [rpi_length](twotone/ro_optimize/rpi_length/guide.md) 在每個 ADC window 加上同一個可編輯的 `length_margin` 設定 pulse 長度。初值取擷取模組的 pulse 長度減 ADC window，沒有模組才用該 Registry 的 readout 範本。
-Rπ 的 rpi_power／rpi_freq／rpi_length 各自在 `run()` 寫出掃描與 R→π 鏈，並保留自己的 cfg、Result 與分析摘要型別。
-三者各自在 core 畫 score 與診斷圖；[\_rpi_common.py](twotone/ro_optimize/_rpi_common.py) 只保留共用的 `rpi_sums` 解碼、選點與格式化。
-
-K-cycle 讀出鏈實驗各自在 `run()` 寫出 (D(x), 讀, 讀) × 8 的 `builder.repeat("cycle", BLOCKS_PER_CYCLE)` 迴圈；
-各 chain core 將 first-read 估計交給 joint fitter。第一讀無估計時改用保存軸給候選值，first-read 圖保留實測點，first-read 估計欄位回傳 null。
-Amp Rabi 與 len Rabi 依全 65 個特徵比較候選週期再選起點，不只依第一讀。各 core 都用完整 sums 聯合擬合一次。
-`fit_cycle` 的 joint 估計、`J/df` 與 `cycle_residual_projection` 的畫圖契約見 [analysis〈Readout chain K-cycle〉](../../lib/zcu_tools/analysis/README.md#readout-chain-k-cycle)。
-可沿 live 方向投影時，Analyze 畫出實測點、聯合模型曲線與有正負號的逐點殘差。圖與摘要都呈現 `J`、`df`、`J/df`、χ² 期望帶的數值端點與白化殘差的 `|r| > 3` 比例。逐點序列只用於畫圖，這些數值不作為接受或拒絕擬合的門檻。
-五個 core 各自在 `run()` 建立及更新 all-number 與 first-read 的 live 曲線。
-[chain/\_cycle.py](chain/_cycle.py) 保留共用的 CycleSums 存檔變數與第一讀 IQ 投影。[`chain/_joint.py`](chain/_joint.py) 提供 joint residual 的欄位與圖元，各實驗決定圖面配置。模型留在 `zcu_tools.analysis.readout_chain.curve_models`。
 
 `v2` 延續 program/v2 的版本脈絡，不表示 GUI framework 的第二版。通用 runtime、量化與 SNR 工具留在 `zcu_tools.experiment.v2`。Core 不依賴 GUI，import-linter C15 檢查 core 到 GUI framework 的直接與間接依賴。
 
@@ -214,7 +199,7 @@ Tone label 是可重複的顯示文字，不是 component 名稱，也不改變�
 `mux/onetone` adapter 從 group 的 resonators 產生 readout tones。
 有 readout slot 時以副本保留 scalar 初值，再套用 ringup timing。
 缺 slot 時使用 blank mux 範本，gen_ch 取 `$mux.wiring.gen_ch`，第 i 個 tone 的 ro_ch 取 `$mux.wiring.ro_ch[i]`，gain 填 0.1。
-ADC window 固定填入 1.0 µs，mixer 取 group 的 `mixer_freq`。初值來源及缺值處理見 [mux onetone guide](mux/onetone/guide.md#無-readout-slot-的候選來源)。
+ADC window 固定填入 1.0 µs，mixer 取 group 的 `mixer_freq`。初值來源及缺值處理見 [mux onetone guide](mux/onetone/guide.md#readout-defaults-without-a-slot)。
 `participants` 是非空、唯一的原始整數 index list，按輸入順序量測。Open／Defaults 將 alias `$participants` 的名稱依 `$mux.resonators` 位置轉成 indices；缺列、未綁或空清單預設全部。之後改 aliases 不更新現有輸入，需按 Defaults 或重新開啟 tab。
 Lab 將 subset 交 program，不改完整 cfg。
 RunRecord 與 native cfg restore 保留完整 readout、labels 及 selection，不以目前表單補歷史資料。
@@ -230,7 +215,7 @@ MuxGroup 可不填 qubits 做 resonator bring-up，readout 各欄位仍可編輯
 `support.measure.mux_bindings.validate_mux_bindings(ctx.parameters)`，以固定 capture
 檢查 component 存在、kind 及逐項 qubit.resonator 對應，無效就拒絕來源。
 其他 mux Forms 共用此入口，呼叫例見 [Measure support](support/measure/README.md#mux-綁定驗證)。
-Two-qubit Forms 用 [`captured_qubits`](support/measure/paired_qubits.py) 要求完整的有序 mux 綁定，從 `$mux.qubits` 找出兩個位置並核對已綁 readout 的類別與 tone 數。這不限制 qubit 的物理子種類或 coupler 的種類。正常 lowering 後，`TwoQubitForm.to_cfg` 用同次 capture 核對實際 ref／inline readout 的完整 tone 數。Refresh 保留草稿，以新 capture 重建 Form 和 hidden indices。操作員仍須核對 tone 順序，見 [Two-qubit guide](two_qubit/guide.md#綁定位置與讀出-tones)。
+Two-qubit Forms 用 [`captured_qubits`](support/measure/paired_qubits.py) 要求完整的有序 mux 綁定，從 `$mux.qubits` 找出兩個位置並核對已綁 readout 的類別與 tone 數。這不限制 qubit 的物理子種類或 coupler 的種類。正常 lowering 後，`TwoQubitForm.to_cfg` 用同次 capture 核對實際 ref／inline readout 的完整 tone 數。Refresh 保留草稿，以新 capture 重建 Form 和 hidden indices。操作員仍須核對 tone 順序，見 [Two-qubit guide](two_qubit/guide.md#bind-qubit-positions-and-readout-tones)。
 Module 可整組引用或 inline 編輯，tones 使用 picker 逐項編輯。
 七個 mux qubit Forms 有 readout slot 時引用 library，完整 tones 與 scalar 設定取自該模組。
 缺 slot 時從 blank mux 範本加 group tones，填入 resonator 校準頻率與名稱 label。
@@ -304,8 +289,8 @@ Helper 用取得的資料擬合並評估品質，再在 `curve_times` 上計算�
 Mux GE Live（`measurement_i`）以藍／紅區分 probe off／on 取數列，不讀 Analyze 的 **Initial State**。
 Analyze Fit（`fit_i`）用 [`ge_signals_by_state`](support/singleshot/util.py) 依 **Initial State** 將同一批 IQ 排成 g／e 準備（藍／紅），圖例標出各準備對應的 probe row。
 `diagnostic_i` 也用準備色。Post（`post_i`）沿用所選來源的 Primary 準備映射，分格畫出 g／e 準備的 IQ；各格的顏色表示 g／e／Other 分類結果。
-讀圖見 [Mux GE guide](mux/singleshot_ge/guide.md#read-the-plots-and-use-the-result) 與
-[單 qubit GE guide](singleshot/ge/guide.md#how-to-read-the-results)，IQ 密度的取色規則見 [figure-style R4](figure-style.md#r4尺度跟著資料走)。
+讀圖見 [Mux GE guide](mux/singleshot_ge/guide.md#read-the-figures) 與
+[單 qubit GE guide](singleshot/ge/guide.md#read-the-figures)，IQ 密度的取色規則見 [figure-style R4](figure-style.md#r4尺度跟著資料走)。
 
 單 qubit 與 mux GE 的 Live 更新先複製 IQ，
 再經公開的 `@plots.on_plot_thread` 在 host owner 繪圖。Worker 不持有 active artists，
@@ -405,8 +390,8 @@ zcu_lab/
 
 `support/resonator.py` 集中單 tone 與 mux 的模型 fitting 及 route prior 解析，不 import GUI。各實驗自己持有 Figure 並選擇 renderer，各 caller 保留分析選擇、失敗隔離與 writeback 政策。Core 不經 `support/measure/` 取得這些 mechanics。
 
-組合根以 `Registry(templates=TEMPLATES)` 注入預設持久範本。Library 新建與表單範本展開都讀 `registry.templates`。`definitions.register_all` 明列 measure adapters，並把收到的範本綁給 chain_length 與 rpi_length 的 Form factory。Import 不註冊或操作硬體。
+組合根以 `Registry(templates=TEMPLATES)` 注入預設持久範本。Library 新建與表單範本展開都讀 `registry.templates`。`definitions.register_all` 明列並註冊 measure adapters。Import 不註冊或操作硬體。
 
-Reload 重建 leaf、adapter catalog 與 core-typed Notebook helper，保留 measure／singleshot shared support、workflow support、templates 與框架 identity。兩個 Form factory 使用該次註冊收到的 Registry 範本。修改固定依賴需要重啟。
+Reload 重建 leaf、adapter catalog 與 core-typed Notebook helper，保留 measure／singleshot shared support、workflow support、templates 與框架 identity。修改固定依賴需要重啟。
 
 框架 owner 用測試自己定義的最小合成 workflow／adapter 驗證公開接縫，不 import `zcu_lab`。本套件的實驗定義不寫個別測試，也不以 lab registry 選取測試材料。刪掉 `zcu_lab/` 後整套 pytest 仍須通過，包含 slow。Core-only caller 明確 import `core`；GUI callers 明確選擇其附件。

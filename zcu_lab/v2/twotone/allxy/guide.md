@@ -1,12 +1,12 @@
 **Readers:** operator, agent. Use AllXY to distinguish drive amplitude and detuning errors by how they distort the expected readout staircase.
 
-## Sequence and setup
+## Sequence and key settings
 
 Optional **Reset** → one of 21 ordered pairs of I, X90, Y90, X180 and Y180 → **Readout**. Y uses the corresponding X pulse with a 90° phase advance. Calibrate frequency, X90 and X180, and readout first. Verify the pulse modules before Run. **Relax delay** starts at `5 × qubit.t1` (150 µs when T₁ is absent). Each point uses a single gate pair, so average enough **Reps** and **Rounds** to resolve the three levels.
 
 See [`zcu_lab/v2/operator-workflow.md`](../../operator-workflow.md) for the shared GUI steps.
 
-## Read the plots
+## Read the figures
 
 Run and Analyze show projected mean IQ (a.u.) by ordered gate pair, not population. The pairs are categories, so the measured points are not joined. A calibrated sequence gives a staircase for ground, equator and excited states. One error bar is one shot SEM on the plotted IQ axis: retained-shot sample SD divided by √(retained shots). It is not shot spread, round-to-round scatter or fit uncertainty. Mean-only files plot without bars.
 

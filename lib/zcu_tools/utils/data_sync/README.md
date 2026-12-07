@@ -1,7 +1,5 @@
 # Data sync
 
-**Last updated:** 2026-12-01
-
 **讀者：** framework-dev、agent。查閱傳輸 CLI、rclone 與 checkout 設定的責任分工。
 
 `scripts/sync_data.py` 把 checkout 交給 `cli.main(argv, checkout=...)`。套件不從安裝位置或 cwd 推導 checkout，也不匯入 scripts。傳輸不解讀資料格式，依 [ADR-0072](../../../../docs/adr/0072-module-boundaries.md#分層) 留在 `utils`。指令與初次操作見[資料同步指南](../../../../docs/data-sync.md)。

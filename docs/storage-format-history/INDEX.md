@@ -8,10 +8,13 @@
 
 | 日期 | Commit | 變更 | 資料中的識別 | 舊資料處理 |
 | --- | --- | --- | --- | --- |
+| 2026-12-06 | `efdab84db`、`87148466f` | [五發讀出調參的 56 個總和](2026-12-06-readout-chain-t1-and-tuning.md#讀出調參) | Tag `readout_tune_power`、`readout_tune_length`、`readout_tune_freq`；`cfg_schema_version: 3.0`；變數 `sums` | 新格式，沒有舊檔要遷移；與已退役的 `twotone/ro_optimize/chain_*`、`rpi_*` 是不同實驗 |
+| 2026-12-05 | `4c9717dbf`（`2a5fc8d0c`） | [T1 讀出鏈的 N90 總和](2026-12-06-readout-chain-t1-and-tuning.md#t1-讀出鏈) | Tag `readout_chain_t1`；`cfg_schema_version: 3.0`；grouped 變數 `n90_sums`、`cycle_counts` | 新格式，沒有舊檔要遷移；與已退役的 `chain/t1` 是不同實驗 |
 | 2026-12-05 | `6fcb945d5`（`1bbebfb61`、`966791bc4`） | [Module 描述移入 metadata](module-descriptions.md) | Library 條目的 `metadata: {desc: …}`；舊條目的頂層 `desc`；`format_version` 不變（2.0 或 2.1） | 舊條目的頂層 `desc` 列為 invalid entry，用離線工具預覽及轉換；舊 Run 照常 Load，不改檔，`cfg_schema_version` 不升 |
 | 2026-12-05 | `4d8607bda`（`b3c8c8b92`） | [Module library 2.1：`gates` 分區與 `gate/cz`](2026-12-05-cz-gate-module.md#module-library-21) | `format: zcu.module-library`、`format_version: '2.1'`；元件下的 `gates`、`type: gate/cz` | 2.0 照常讀取，第一次實際 edit 寫成 2.1；clone 保留來源 bytes；子 pulse 寫成 key 的 gate 列為 invalid entry |
 | 2026-12-05 | `b9476b3f8`、`c3c08d6a3`、`0dcaadd44`（`7521adbc8`） | [CZ 改由 `$coupler.module.cz` 選用](2026-12-05-cz-gate-module.md#point-上的-cz-位置) | 新 `$coupler.module.cz`；舊 `$coupler.module.cz_qubit1`／`cz_qubit2`（更早 `cz_f1`／`cz_f2`）、`$coupler.ext.cz_phase` | Runtime 不讀舊位置、不改檔，依 two-qubit 指南手動重綁 |
 | 2026-12-05 | `b9476b3f8`、`c3c08d6a3`、`0dcaadd44` | [15 個 two_qubit／heralded 實驗的 cfg `drive` 併為 `gate`](2026-12-05-cz-gate-module.md#實驗-cfg-schema-major) | `cfg_schema_version`，例如 `two_qubit/rb` 8.0 → 9.0；完整清單見條目 | 舊結果照常 Load 資料與 metadata，不還原 cfg |
+| 2026-12-03 | `9df52f164` | [舊讀出鏈實驗退役](2026-12-03-readout-chain-removal.md) | 例如 `chain/t1`、`twotone/chain`、`twotone/ro_optimize/chain_freq`、`twotone/ro_optimize/rpi_freq`；完整 tag 見條目 | 現行 GUI 不載入或重新分析；不改原檔。需要時從刪除前的 `f38c8a925` 離線讀取 |
 | 2026-12-02 | `6a38c016c` | [Arb formula recipe 渲染密度](arb-formula-render-density.md) | NPZ `recipe_json` 的 `render_samples_per_us` | 舊 recipe 照常讀取，不補欄位；舊版 recipe reader 拒讀帶新欄位的資產 |
 | 2026-12-02 | `f10efea4f` | [FAST-DRAG 設計檔 v1](fast-drag-design-v1.md) | JSON `format: zcu.fast_drag_design`、`version: 1` | 新格式，沒有舊檔要遷移；未知版本拒讀 |
 | 2026-11-01 | `91232f13a` | [Readout power QND](2026-11-01-readout-power-qnd.md) | Tag `twotone/ro_optimize/power_qnd`；舊 tag `twotone/ge/ro_optimize/gain` | 新 tag 與 grouped paired-IQ sums 取代 SNR-only power；舊 tag 明確拒讀，無法由 SNR 重建 QND moments |
@@ -25,7 +28,7 @@
 | 2026-10-27 | `2254bf410`（`107678a15`） | [Component flux v1→v2，歷史](component-flux.md) | YAML `schema_version: 2`、`flux.<device>.{half, integer, period}`、`flux_source` | 保留 main v2 參考點語義，由現行升級鏈轉為 v3 |
 | 2026-10-27 | `17d87057c`（`450ffa07f`） | [Record flux frame](flux-frame.md) | JSONL `flux_frame: {offset, period: {<device>: …}}`；CSV `flux_frame.offset`、`flux_frame.period.<device>` | 舊 records 不重寫；作者確認校準後明確轉換分析副本或提供 fallback |
 | 2026-10-27 | `beb5d0182`（`04f43c72e`） | [Predictor v2](predictor-v2.md) | JSON `format: zcu.predictor`、`version: 2`，能量與 `flux: {offset, period, unit}` 分開 | Entry upgrade 預覽／備份替換；runtime 拒讀 v1 |
-| 2026-10-27 | `12ee05f5f`（`a49e684b0`） | [Fluxdep spectrums v2](fluxdep-spectrums-v2.md) | HDF5 根 attrs `format=zcu.fluxdep-spectrums`、`version=2`；舊檔沒有這兩個 attr | `scripts/upgrade_spectrums.py` 預設預覽，`--apply` 先備份再換算 |
+| 2026-10-27 | `12ee05f5f`（`a49e684b0`） | [Fluxdep spectrums v2](fluxdep-spectrums-v2.md) | HDF5 根 attrs `format=zcu.fluxdep-spectrums`、`version=2`；舊檔沒有這兩個 attr | `python -m migrations.upgrade_spectrums` 預設預覽，`--apply` 先備份再換算 |
 | 2026-10-27 | `bbdc3897f` | [Record component 信封](record-component.md) | JSONL 列含 `component` | 舊列照常讀取，不補寫 |
 | 2026-10-27 | `9fb9f2bfb`（`1e756a1ed`） | [Labber 目標身分與 caller 命名](2026-10-27-labber-identity.md) | Labber comment JSON 的 `snapshot: {point, roles}` | Labber 與 native 路徑改用 caller 的 save_stem；既有檔案不改名 |
 | 2026-10-27 | `d2cef6a3f` | [移除 acquisition facts](2026-10-26-remove-acquisition-facts.md) | `docs/metadata`、journal `operation`、`record.json` 的 `operations[i]` 不再有 `acquisitions`；`summary.json` 不再有 `early_stops`、`acquire_retries` | 舊 acquisitions key 只讀取忽略；條目檔名的 2026-10-26 是裁決日 |

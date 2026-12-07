@@ -21,6 +21,7 @@ from pydantic import JsonValue
 from zcu_tools.gui.form import FormPath
 
 if TYPE_CHECKING:
+    from zcu_tools.experiment.metadata import RecordedRunSelection
     from zcu_tools.gui.app.measure.adapter import AdapterCapabilities
     from zcu_tools.gui.app.measure.artifacts import ArtifactSectionSnapshot
     from zcu_tools.gui.app.measure.state import (
@@ -42,7 +43,9 @@ class RunPaneSnapshot:
     Run's request facts, not result availability; None after Load. run_id is None until at least one persistent output succeeds;
     it survives failed resaves, but does not survive Run replacement.
     acquisition_run_id is the fixed Run/Load metadata identity before any Save;
-    None means no native acquisition metadata, not unsaved data.
+    None means no recorded acquisition identity, not unsaved data.
+    source_selection is the independently readable historical Entry/Point for
+    this Run/Load, or None if there is no snapshot mapping. It is not the live binding.
     stop_requested is True when the frontend sent an accepted Stop or selector
     cancel during this Run. It does not describe completeness or success, and
     does not include core-owned stops. Replacement resets it to False.
@@ -56,6 +59,7 @@ class RunPaneSnapshot:
     stop_requested: bool = False
     # Fixed Load source diagnostic, or None for a readable source/non-Load.
     analysis_source_issue: str | None = None
+    source_selection: RecordedRunSelection | None = None
 
 
 @dataclass(frozen=True, slots=True)

@@ -1,7 +1,5 @@
 # Scripts
 
-**Last updated:** 2026-12-01
-
 **讀者：** operator。工作站 GUI、板端 server 與資料工具的啟動方式。
 
 這裡只放使用者自己執行的入口。三個 GUI 的 Python 腳本只呼叫 [apps/ 組合根](../apps/README.md) 的 `main(argv)`。Agent MCP 組合根在 [mcp_servers/](../mcp_servers/README.md)，repo 品質檢查在 [tools/](../tools/README.md)。
@@ -48,7 +46,7 @@ Entry 已存在時直接重開並選 `initial`，不覆寫。它使用一個 wor
 
 升級工具的備份放在資料專案旁的 `<專案根>-backup/`，不寫進資料項目。來源最近的 `result`／`Database` 決定專案根；`--backup-root` 可覆寫，standalone 來源必須指定它。四類工具共用的鏡像與安全拒絕規則見 [備份位置](../docs/parameter-upgrades.md#備份位置)。
 
-- `upgrade_spectrums.py`：逐檔升級 processed spectrum HDF5 為 v2。預設列出 offset／period／device／unit 的變更，不寫檔；`--apply` 先備份原 bytes 再替換。見 [格式歷程](../docs/storage-format-history/fluxdep-spectrums-v2.md)。
+舊 Fluxdep spectrum collection 的[離線升級](../docs/storage-format-history/fluxdep-spectrums-v2.md#明確升級)改用 `python -m migrations.upgrade_spectrums`。
 
 - `upgrade_parameters.py`：長期 component YAML、entry predictor JSON 與 record JSONL 升級入口。Entry 目錄會一併預覽／升級 `predictors/*.json` 的 v1→v2，規則與還原見 [Predictor v2](../docs/storage-format-history/predictor-v2.md)。預設 component 範圍逐欄位 dry-run；`--scope records --device-name <name>` 由 operator 宣告舊值的 device 歸屬，逐列報四類形狀。兩者皆由 `--apply` 先備份原 bytes 再替換，不依賴 migrations。Component 版本、未標版分類的限制與還原見 [參數文件升級](../docs/parameter-upgrades.md)；record 保留範圍、flat-frame fallback 與改名改接線見 [Record device 升級](../docs/record-device-upgrades.md)。
 

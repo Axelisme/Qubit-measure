@@ -2,8 +2,6 @@
 
 **讀者：** lab-author。查閱 one-tone 表單的 readout timing 初值與 `freq` 的 Python 分析入口。
 
-**Last updated:** 2026-12-04，`freq` 的 Python 分析選項
-
 `freq`、`power_dep`、`flux_dep`、`range_find` 的 `make_form` 共用
 [`_form_shared.py`](_form_shared.py) 的 `initial_readout_timing`。
 `freq` 與 `range_find` 另共用 `initial_spectrum_tree`，集中 readout、linear sweep 與平均次數的初值。
@@ -74,7 +72,7 @@ Two poles 分析同一條 IQ，不改 Run 或 cfg，也不產生寫回提案。
 [`mux/onetone`](../mux/onetone/form.py) 與 local／global flux 掃描使用 `mux_readout_initial` 的 ringup 初值政策。
 有 captured readout Slot 時，副本保留來源的 mixer 與 `ro_length`，從原 `trig_offset` 和 `post_delay` 推導等待。
 缺 slot 時，mixer 取 group 的 `mixer_freq`，ADC window 固定填入未校準的 1.0 µs，不依賴飛行時間或線寬。
-Trigger、pulse 長度和 `post_delay` 使用各自的校準來源；公式與缺值規則見 [mux onetone guide](../mux/onetone/guide.md#無-readout-slot-的候選來源)。
+Trigger、pulse 長度和 `post_delay` 使用各自的校準來源；公式與缺值規則見 [mux onetone guide](../mux/onetone/guide.md#readout-defaults-without-a-slot)。
 
 Tone 槽位沿 group 順序產生。Timing 在 Open／Reset 後保持可編輯，cfg 輸出保留操作員的編輯。
 候選未經裝置確認，Run 前須核對 mixer、接線、功率與 timing。

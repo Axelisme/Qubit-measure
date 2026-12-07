@@ -2,8 +2,6 @@
 
 **讀者：** lab-author。維護 workflow 表單、cfg 轉換與宿主註冊接線。
 
-**Last updated:** 2026-10-22，async scripts 與 live tunables
-
 這個 package 擁有具體 workflow 的表單、to_cfg 與校準 module 轉換，不實作通用 editor、Window 或 Engine。
 Native science 不依賴 GUI。宿主、泛型 attachment、表單草稿、presentation、RPC 與 MCP 組裝由 lib 擁有，見 [measure host README](../../lib/zcu_tools/gui/app/measure/README.md#workflow-hosting)。
 

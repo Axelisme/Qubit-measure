@@ -2,16 +2,18 @@
 
 **Readers:** operator, agent. Use the joint-return chevron to choose CZ frequency and duration windows.
 
-## Sequence and calibration
+The observable is terminal P(g,g) after double Xπ. It includes thermal population, preparation and readout effects; a valley alone does not identify leakage or set a gate.
 
-Each shot runs **optional Reset → Xπ on both qubits → simultaneous two-line drive → double Xπ contrast → terminal mux readout**. The observable is terminal P(g,g) after double Xπ. It includes thermal population, preparation and readout effects; a valley alone does not identify leakage or set a gate.
+## Sequence and key settings
 
-## Prepare the form
+Each shot runs **optional Reset → Xπ on both qubits → simultaneous two-line drive → double Xπ contrast → terminal mux readout**.
 
-- Use calibrated **Qubit1 Xπ**, **Qubit2 Xπ** and full **Mux readout** with GE circles and GE Post radii on the two positions. Check the [bindings and tone order](../guide.md#綁定位置與讀出-tones).
+### Prepare the form
+
+- Use calibrated **Qubit1 Xπ**, **Qubit2 Xπ** and full **Mux readout** with GE circles and GE Post radii on the two positions. Check the [bindings and tone order](../guide.md#bind-qubit-positions-and-readout-tones).
 - **Gate** references `$coupler.module.cz`. If the slot is missing, enter both pulses' signed gains, envelope lengths and NQZ values in the inline cosine template. The template takes channels from the qubits' wiring. Use equal envelope lengths and pre-delays; the sequence waits for both post-delays. The sweep supplies the shared carrier and replaces both envelope lengths. It keeps the signed gains and relative phase fixed. Use [constructive phase](../constructive_phase/guide.md) to choose that phase.
 - Center **Common CZ drive frequency** (MHz) on a measured spectroscopy feature. **Common waveform envelope duration** (µs) is the full envelope, not the plateau; use strictly positive endpoints and spacing < `1/(2 × fastest expected rate)`. Span at least one expected oscillation to distinguish it from a slope. The scan changes both frequencies and durations together, not phase or gain.
-- Blank **Reset** omits reset; for mux herald, use the [same readout and keep keys](../guide.md#herald-reset-與獨立-heralded-入口). Check Reps × Rounds against the retained counts before using partial data.
+- Blank **Reset** omits reset; for mux herald, use the [same readout and keep keys](../guide.md#herald-reset-and-dedicated-heralded-entries). Check Reps × Rounds against the retained counts before using partial data.
 
 ## Read the figures
 
@@ -23,4 +25,4 @@ Each shot runs **optional Reset → Xπ on both qubits → simultaneous two-line
 
 Use a resolved return valley and neighboring traces to choose the test carrier and envelope window for [CZ amplitude](../cz_amplitude/guide.md), then measure conditional phase. Chevron does not write back. After changing waveform or bias, recheck the gate and local Z.
 
-For older files see the [family load note](../guide.md#opendefaults-與人工-apply). For common GUI actions, see [`zcu_lab/v2/operator-workflow.md`](../../operator-workflow.md).
+For older files see the [family load note](../guide.md#open-defaults-and-manual-apply). For common GUI actions, see [`zcu_lab/v2/operator-workflow.md`](../../operator-workflow.md).

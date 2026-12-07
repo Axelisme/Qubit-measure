@@ -1,18 +1,20 @@
 # Qutrit reference populations
 
-**Readers:** operator, agent. Acquire three labeled IQ clouds to calibrate a g/e/f classifier and estimate populations in preparation-label coordinates.
+**Readers:** operator, agent. Run the qutrit population measurement and review the classifier.
 
-## What is measured
+Acquire three labeled IQ clouds to calibrate a g/e/f classifier and estimate populations in preparation-label coordinates.
 
-In each sequence, prepare g (no pulse), e (**g↔e π pulse**), or f (**Pi 03** → **Pi 32**), then **Readout** → **Relax delay**. There is no extra reset pulse. The three preparations are references, not guaranteed pure levels.
+## Sequence and key settings
 
-## Key settings
+In each sequence, prepare g (no pulse), e (**g↔e π pulse**), or f (**Pi 03** → **Pi 32**), then **Readout** → **Relax delay**. There is no extra reset pulse.
 
 - Locate 0–1 and 0–3 with ground-state spectroscopy and calibrate the π pulses with Rabi. Prepare 3 with **Pi 03**, then locate 3–2 and calibrate **Pi 32** with [prepared-state amplitude Rabi](../../twotone/rabi/amp_rabi/guide.md#prepared-state-amplitude-rabi). For **Pi 32**, choose the configured charge-drive line, not a fast-flux line. Enter each calibrated RF frequency, gain, duration and generator. Missing transition settings leave required fields Invalid.
 - Use a calibrated single-ADC **Readout**. For writeback, save these readout settings as a library module and bind its key before Run. Select it without changing non-classifier settings. For the integer-fluxonium simulation example, see [FTF reference settings](../../../simulation_envs/FTF/README.md#整數-fluxonium-的三態參考驗收).
 - Set **Relax delay** to return to the ground preparation between shots. Use at least six **Shots per preparation**; Analysis requires all three complete IQ rows. It trains on the first half of each row and evaluates on the rest, including the extra shot when the total is odd.
 
-## How to read the results
+## Read the figures
+
+The three preparations are references, not guaranteed pure levels.
 
 Live shows the three preparation IQ clouds. Analyze overlays the training centroids on the acquired clouds; the evaluation matrices use only held-out shots. Assignment uses the nearest centroid with no rejection region (exact ties choose g, then e, then f). The color maps and scatters have no shot SEM bars.
 

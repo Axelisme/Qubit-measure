@@ -5,6 +5,8 @@ from unittest.mock import MagicMock
 import numpy as np
 import pytest
 from pydantic import BaseModel, ValidationError
+from qick import QickConfig
+from qick.asm_v2 import QickProgramV2
 from zcu_tools.cfg_model import ArbWaveformCfg as CoreArbWaveformCfg
 from zcu_tools.cfg_model import CfgValidationContext
 from zcu_tools.cfg_model import FlatTopWaveformCfg as CoreFlatTopWaveformCfg
@@ -123,9 +125,7 @@ def test_waveform_build_dispatch_drag_arb_and_flat_top(tmp_path: Path):
     assert isinstance(flat_top.raise_waveform, GaussWaveform)
 
 
-def test_waveform_to_wav_kwargs_and_create_methods():
-    prog = MagicMock()
-
+def test_waveform_to_wav_kwargs_and_create_methods(mock_prog) -> None:
     cosine = CosineWaveformCfg(length=1.0).build("cos")
     gauss = GaussWaveformCfg(length=1.2, sigma=0.3).build("gau")
     drag = DragWaveformCfg(length=1.5, sigma=0.4, delta=0.2, alpha=0.1).build("drg")
@@ -136,22 +136,48 @@ def test_waveform_to_wav_kwargs_and_create_methods():
     assert gauss.to_wav_kwargs() == {"style": "arb", "envelope": "gau"}
     assert drag.to_wav_kwargs() == {"style": "arb", "envelope": "drg"}
 
-    cosine.create(prog, 1, phrase="kept")
-    gauss.create(prog, 2, marker="g")
-    drag.create(prog, 3, marker="d")
-    const.create(prog, 4)
+    cosine.create(mock_prog, 1, even_length=True)
+    gauss.create(mock_prog, 2, even_length=True)
+    drag.create(mock_prog, 3, even_length=True)
+    const.create(mock_prog, 4)
 
-    prog.add_cosine.assert_called_once_with(1, "cos", length=1.0, phrase="kept")
-    prog.add_gauss.assert_called_once_with(2, "gau", sigma=0.3, length=1.2, marker="g")
-    prog.add_DRAG.assert_called_once_with(
-        3,
-        "drg",
-        sigma=0.4,
-        length=1.5,
-        delta=0.2,
-        alpha=0.1,
-        marker="d",
+    declarations = sorted(
+        (event.kwargs for event in mock_prog.events_of("asm")),
+        key=lambda event: event["ch"],
     )
+    expected_declarations = [
+        {
+            "op": "add_cosine",
+            "ch": 1,
+            "name": "cos",
+            "length": 1.0,
+            "even_length": True,
+        },
+        {
+            "op": "add_gauss",
+            "ch": 2,
+            "name": "gau",
+            "length": 1.2,
+            "sigma": 0.3,
+            "even_length": True,
+        },
+        {
+            "op": "add_DRAG",
+            "ch": 3,
+            "name": "drg",
+            "length": 1.5,
+            "sigma": 0.4,
+            "delta": 0.2,
+            "alpha": 0.1,
+            "even_length": True,
+        },
+    ]
+    assert len(declarations) == len(expected_declarations)
+    for declaration, expected in zip(declarations, expected_declarations, strict=True):
+        assert expected.items() <= declaration.items()
+        if expected["op"] == "add_DRAG":
+            # QICK add_DRAG uses zero detuning when det is omitted.
+            assert declaration.get("det", 0) == 0
 
 
 def test_arb_waveform_make_iqdata_and_create(tmp_path: Path):
@@ -207,22 +233,31 @@ def test_arb_waveform_make_iqdata_handles_missing_q_channel(tmp_path: Path):
     assert qdata is None
 
 
-def test_arb_waveform_make_iqdata_uses_full_data_duration(tmp_path: Path):
-    class FakeSoccfg(dict[str, object]):
-        def get_maxv(self, ch):
-            return 1.0
-
-    prog = MagicMock()
-    prog.soccfg = FakeSoccfg({"gens": [{"samps_per_clk": 1}]})
-    prog.us2cycles.side_effect = lambda *, gen_ch, us: 2 if us == 2.0 else 99
-
-    waveform = ArbWaveformCfg(data="long_data", path=_asset(tmp_path)).build("arb")
+def test_arb_waveform_make_iqdata_uses_full_data_duration(
+    tmp_path: Path, mock_soccfg: QickConfig
+) -> None:
+    prog = QickProgramV2(mock_soccfg)
+    samples_per_clock = mock_soccfg["gens"][0]["samps_per_clk"]
+    maxv = mock_soccfg.get_maxv(0)
+    duration = mock_soccfg.cycles2us(4, gen_ch=0)
+    path = tmp_path / "long_data.npz"
+    np.savez(
+        path,
+        time=[0, duration / 2, duration],
+        idata=[0.0, 0.75, 0.25],
+        qdata=[0.0, -0.5, 0.25],
+    )
+    waveform = ArbWaveformCfg(data="long_data", path=str(path)).build("arb")
 
     idata, qdata = waveform.make_iqdata(0, prog)
 
-    assert qdata is None
-    assert np.allclose(idata, np.array([0.0, 1.0]))
-    prog.us2cycles.assert_called_once_with(gen_ch=0, us=2.0)
+    assert qdata is not None
+    assert idata.shape == qdata.shape == (4 * samples_per_clock,)
+    # The clock boundaries sample both sides of the reference midpoint.
+    np.testing.assert_allclose(idata[::samples_per_clock] / maxv, [0, 0.375, 0.75, 0.5])
+    np.testing.assert_allclose(
+        qdata[::samples_per_clock] / maxv, [0, -0.25, -0.5, -0.125]
+    )
 
 
 def test_arb_path_controls_length_samples_and_flat_top_with_another_repository(

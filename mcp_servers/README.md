@@ -2,8 +2,6 @@
 
 **讀者：** framework-dev、agent。啟動並維護注入實驗室定義與 GUI module 的 MCP 組合根。
 
-**Last updated:** 2026-10-28
-
 這裡放 agent 使用的 repo 組合根，使用工作站 Python 3.13 GUI/MCP profile。
 `measure.py` 呼叫唯一的 `zcu_lab.assembly.lab_definitions()`，將 frozen lab 描述與 `gui_module="apps.measure"` 交給
 `zcu_tools.mcp.measure.server.main(lab, *, gui_module)`。

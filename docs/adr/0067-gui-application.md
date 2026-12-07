@@ -4,8 +4,6 @@ status: accepted
 
 # 0067 — GUI 應用核心與前端邊界
 
-**Last updated:** 2026-11-30，GUI 顯示的檔案由宣告指名、Guide 示意圖；2026-11-17，文件組由 session 持有、Entry 視窗命名；2026-10-29，workflow 嵌入 measure 與 headless owner；獨立 SoC dialog 與窄 control ports；predictor 與 experiment figure area 的控件 owner；腳本 session 所有權、動態資源與儀器 adapter 邊界
-
 ## 問題與決策
 
 **規則。** Qt GUI 與 remote 都是 application 的 driving adapters。兩者讀 owner 公開的狀態或投影，寫入時呼叫 owning command，不各自保存可提交的業務狀態。Measure 的 experiment 與 workflow 共用 session。

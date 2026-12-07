@@ -1,7 +1,5 @@
 # Six-fluxonium settings guide
 
-**Last updated:** 2026-11-02，shared v2 board wiring
-
 **Readers:** operator, lab-author, framework-dev, agent. Read physical units, per-qubit parameters and approximation limits before changing this environment.
 
 ## Files and components

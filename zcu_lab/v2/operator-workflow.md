@@ -1,28 +1,30 @@
-**讀者：** operator、agent。用 measure-gui 開啟實驗、更新表單來源、採用校準結果並保存資料。
+**Readers:** operator, agent. Open experiments in Measure GUI, update form sources, apply calibrations, and save data.
 
-# Measure GUI 共用操作流程
+# Measure GUI operator workflow
 
-## 開啟實驗並設定表單
+## Open an experiment and set up the form
 
-從工具列的 **Entry…** 開啟實驗所在的 entry。要量某個 point 時，從同一視窗選該 point，再按 **Switch to selected**。未切到 point 時使用 entry 的 Global。
+Click **Entry…** on the toolbar to open the entry that contains the experiment. To measure a point, select it in the same window and click **Switch to selected**. If you do not switch to a point, the GUI uses the entry's Global.
 
-從 **New Tab** 選擇實驗。開 tab 時會讀取當下的參數、aliases、可選模組與裝置資訊，並填入表單初值。
+Select the experiment from **New Tab**. When the tab opens, it reads the current parameters, aliases, available modules, and device information and uses them to fill in the initial form values.
 
-切換 point、改來源或寫回校準後，已開的表單不會自動更新。在 **Run** 頁選擇：
+Switching points, changing sources, or writing back calibrations does not refresh an open form. On the **Run** page, choose:
 
-- **Defaults**：重新讀取目前來源並重算初值。確認後會丟棄表單編輯。要使用剛校準的值作為新初值時選這個。
-- **Refresh**：重新讀取來源、更新可選項並重驗表單，保留已填值、選項與 expression 原文。Expression 會用新來源求值，已經填入的直接數值不會重算。
+- **Defaults** reads the current sources again and recomputes the initial values. Confirming discards your form edits. Use this to make the newly calibrated values the defaults.
+- **Refresh** reads the sources again, updates the available options, and revalidates the form. It keeps entered values, selections, and expressions as written. It evaluates expressions using the new sources but does not recalculate numbers you entered directly.
 
-先照實驗的 **Guide** 完成必要校準並檢查欄位，再按 **Run**。要擬合或檢查結果時，在有提供的 **Analysis** 頁按 **Analyze**。若實驗另有 **Post-Analysis**，先完成 Analyze，再依實驗 guide 決定是否按 **Run Post-Analysis**。
+Follow the experiment's **Guide** to complete the required calibrations and check the fields before clicking **Run**. To fit or inspect results, click **Analyze** on the **Analysis** page if available. If the experiment also has **Post-Analysis**, finish **Analyze** first. Then follow the experiment guide to decide whether to click **Run Post-Analysis**.
 
-## 審查與採用校準
+Hover over the top-level experiment tab to see whether the data came from the current Run or was loaded from a file, and from which file. When recorded, the tooltip also shows the original Entry and Point and the full Run ID. This information does not change when you switch entries or points. You do not need to click **Analyze** first.
 
-分析有提出校準候選時，在該頁的 **Writeback preview** 對照結果圖、目前值、提案值和目的地。候選用該次 Run 或載入結果的來源解析；實際寫入的是按下按鈕時作用中的 entry 或 point。切換目的地後，重新核對預覽。
+## Review and apply calibrations
 
-取消不採用的勾選，再按 **Apply Selected**。沒有按 Apply 就不會採用提案；預先勾選也不代表結果適合你的用途。核對哪些列已寫入；若報錯，先查看錯誤及已寫入的列，再決定怎麼處理。要讓既有表單用剛採用的校準重算初值，回 **Run** 頁按 **Defaults**。
+If analysis proposes calibrations, check the plots, current values, proposed values, and destinations in that page's **Writeback preview**. The preview resolves proposals using the source of the Run or loaded result. The write goes to the entry or point active when you click the button. Check the preview again after switching destinations.
 
-## 保存結果
+Deselect any proposals you do not want and click **Apply Selected**. Proposals are not applied until you click the button. A preselected proposal is not necessarily suitable for your use. Check which rows were written. If a write fails, check the error and which rows were written before deciding what to do. To recalculate the defaults of an open form using the calibrations you just applied, return to **Run** and click **Defaults**.
 
-在 **Data** 頁確認要保存的 Run、分析成果和預覽路徑。按該項的 **Save**，或用 **Save All** 保存所有可保存的成果。保存後核對各項狀態及實際路徑；若有失敗，查看該項錯誤。只有看到 **Saved** 才算該項已保存。
+## Save results
 
-**Apply Selected** 寫入選定的校準提案，不存 Run 或分析成果。**Save** 保存資料與成果，不採用校準提案。
+On the **Data** page, check the Run, analysis outputs, and preview paths. Click **Save** for an item, or **Save All** to save all items that can be saved. Check each item's status and actual path afterward. If a save fails, check that item's error. An item is saved only when its status shows **Saved**.
+
+**Apply Selected** writes the selected calibration proposals. It does not save Runs or analysis outputs. **Save** saves the data and outputs. It does not apply calibration proposals.

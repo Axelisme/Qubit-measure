@@ -1,26 +1,27 @@
-**讀者：** operator、agent。以 flux pulse 前後各時間點的 qubit 共振頻率，辨識快磁通暫態。
+**Readers:** operator, agent. Set up and interpret transient spectroscopy.
 
 # Fast-flux transient spectroscopy
 
-每發 shot 先做選用的 Reset，再同時開始 Flux pulse、等待 → 掃頻 qubit probe，以及 Readout t。等最晚分支完成才讀出；Readout t 只設定最短等待。
+Characterize the fast-flux transient by measuring the qubit resonance frequency at times before, during and after a flux pulse.
 
-## 設定掃描
+## Sequence and key settings
 
-- 先完成 readout 與 qubit spectroscopy 校準。核對 qubit、resonator、探測功率與接線。Flux pulse 通道初值取自 `$qubit.wiring.lo_flux_ch`；缺值會留 Invalid。選已確認的通道與 gain，並以 pre-delay、包絡長度設定 flux 的前後緣。
-- **Length** 是 probe 前的等待時間（µs）。掃描涵蓋脈衝前基線、脈衝及尾端；probe 太長會平均邊緣附近的響應。
-- **Frequency** 是絕對 MHz，初始為 qubit 頻率 ± 1.5 倍 qubit 線寬。若缺校準值請手填；讓整條暫態共振都落在頻窗內。確認 Readout 的積分時序與每發後的 Relax delay。
+Each shot starts with optional **Reset**. Then three branches start together: **Flux pulse**; a wait followed by the frequency-swept qubit probe; and **Readout t**. Readout starts after the last branch finishes. **Readout t** only sets the minimum wait.
 
-開啟表單、更新來源與保存見 [`zcu_lab/v2/operator-workflow.md`](../../../operator-workflow.md)。
+- Calibrate readout and qubit spectroscopy first. Check the qubit, resonator, probe power and wiring. The **Flux pulse** channel starts from `$qubit.wiring.lo_flux_ch`; if that value is missing, the field remains Invalid. Use a verified channel and gain. Use pre-delay and waveform length to set the leading and trailing edges.
+- **Length** is the wait before the probe, in µs. Cover the pre-pulse baseline, the pulse and the tail. A long probe averages the response near an edge.
+- **Frequency** is in absolute MHz and starts at the qubit frequency ± 1.5 times the qubit linewidth. Enter the bounds manually if calibration is missing. Keep the resonance inside the frequency window throughout the transient. Check **Readout** integration timing and **Relax delay** after each shot.
 
-## 讀圖與下一步
+For opening the form, refreshing sources and saving, see [`zcu_lab/v2/operator-workflow.md`](../../../operator-workflow.md).
 
-Live 以時間與頻率顯示平均 IQ 投影的熱圖，不是布居，也沒有逐點 shot SEM。Analyze 的橫軸是 probe 中心（Length + 半個 probe 長度）。黑點是每列 Lorentzian 擬合的中心頻率；灰帶是以程式指定的 flux 邊緣為中心、各一個 probe 長度的時間窗。
+## Read the figures
 
-綠色 **Ideal** 矩形以程式指定的邊緣和資料估得的準位作比較，不是量到的理想波形。
-只有 1–9 個時間點成功擬合時，Analyze 保留熱圖、黑點和灰帶，不畫 **Ideal**，並在圖上標出成功點數。
-至少要有 10 個成功點才會估參考基線；這不代表掃描一定涵蓋脈衝前後的穩定區間。
+Live shows a time–frequency heatmap of projected mean IQ, not population. It has no per-point shot SEM. The Analyze time axis shows the probe center, **Length** plus half the probe duration. The black dots are the center frequencies of the Lorentzian fits for each row. Each gray band is one probe duration wide and centered on a programmed flux edge.
 
-Analyze 跳過含 NaN 的列。沒有可擬合的列，或任何一列擬合報錯時，這次 Analyze 不出新圖；已採資料與 Live 圖仍可檢查。
-沒有本次 Run／Load 的來源 cfg 時無法分析 pulse 時序。
+The green **Ideal** rectangle uses the programmed edges and levels estimated from the data. It is a reference, not a measured ideal waveform. If only 1–9 time points fit successfully, Analyze keeps the heatmap, black dots and gray bands, omits **Ideal**, and marks the number of successful fits. It takes at least 10 successful points to estimate the reference baseline. That count does not guarantee the scan covers stable regions before and after the pulse.
 
-先檢查共振是否被頻窗截斷，以及是否需要更短的 probe 或更長的時間窗。這個分析不估補償濾波器，也不寫回校準。
+Analyze skips rows containing NaN. If no row is fit-ready, or if any fit raises an error, Analyze produces no new figure. You can still inspect the acquired data and the Live plot. Analyze cannot recover pulse timing without the source cfg from this Run or Load.
+
+## Next step
+
+Check whether the frequency window clips the resonance and whether you need a shorter probe or longer time window. This analysis does not estimate a compensation filter or write back calibration.

@@ -17,8 +17,8 @@ basis:
 
 使用者選擇工具只做「存＋比」。同一支 probe script 在兩個 worktree 各用自己的 interpreter
 執行一次，再比較兩份 snapshot。工具的使用與 exit code 由 [tools README](../../tools/README.md#probe-snapshots)
-擁有。環境清理 helper 由 [experiment README](../../lib/zcu_tools/experiment/README.md#explicit-simulation-environments)
-擁有。
+擁有。環境清理 helper 當時記在 experiment README 的〈Explicit simulation environments〉
+（basis commit 當時的段落）。見[現行 simulators README](../../lib/zcu_tools/simulators/README.md)。
 
 ## 問題
 

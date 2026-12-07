@@ -1,7 +1,5 @@
 # `zcu_tools.resources.entry` result entry composition
 
-**Last updated:** 2026-12-03，寫回 payload 預檢
-
 **讀者：** framework-dev。Result entry、point、ledger 與輸出位置契約。
 
 `ResultEntry` 只以 `result/<name>/` 構成條目。Caller 明確傳入 Result root 與 Database 輸出 root，Database 不參與條目的存在判定。條目名稱與 point label 是安全的單一路徑段，不代表物理量。同一 Result root 下以資料夾名稱判斷 entry 歸屬。Entry 不使用 UUID。舊 global／point 的 entry_id 不參與讀取或歸屬判斷，UTC 建立時間仍在使用時驗證。
@@ -102,7 +100,7 @@ ParameterView 與 EditView 共用的 FieldView 將 `{"__complex__": [re, im]}` �
 
 ResultEntry 管理的 store 在 use、refresh 與 edit 時也檢查遮蔽，失敗不發布快照、值或 metadata。直接建構 ParameterView 時，constructor 檢查初次綁定的快照。Caller 自建 store 時，後續 refresh／mutation 的檢查由 caller 的 store validate callback 負責。沒有 callback 的 store 可能發布遮蔽名稱，該元件無法以 view 屬性存取，需用 snapshot 與 document_value 讀取。
 
-Global 與 point 文件使用 `format: zcu.parameter-container`、`format_version: '2.0'`，值在 components，`metadata` 是 dotted path 到 opaque YAML mapping 的旁表，與 [獨立參數](../README.md#獨立參數) 共用 header、metadata 讀寫與 value staging。舊 major 或含 `provenance` 旁表的文件在 open／parameters 直接拒絕，錯誤含路徑、讀到版本與期望版本；不轉換、不雙讀。
+Global 與 point 文件使用 `format: zcu.parameter-container`、`format_version: '2.0'`，值在 components，`metadata` 是 dotted path 到 opaque YAML mapping 的旁表。Header、metadata 讀寫與 value staging 見[共用機制](../README.md#point-欄位視圖)。`ResultEntry.open()` 讀 global 文件、`entry.parameters(point)` 讀 point 文件時，都會拒絕舊 major 或含 `provenance` 旁表的文件，錯誤含路徑、讀到版本與期望版本；不轉換、不雙讀。
 
 值與 metadata 在同一文件、同一交易提交。普通賦值、draft set、加入元件與子 view 寫入都保留既有 metadata，不產生來源、時間或 clone 標記。`edit().set_meta(path, mapping)` 整份替換該 path 的 metadata，`{}` 清空；不查值、不 deep merge、不解釋 stderr、source 或 comment 等 key。`meta` 回隔離 mapping，缺項回 None。Metadata 的領域意義與更新政策由 caller 擁有，Entry 不查 ledger。
 

@@ -89,7 +89,7 @@ Record 用可變的 Pydantic model。未取得的欄位預設為 `None`，不能
 from typing import Literal
 from pydantic import BaseModel
 from zcu_tools.experiment.run_core import run_core
-from zcu_lab.v2.twotone.time_domain.t1 import T1Exp
+from zcu_lab.v2.twotone.time_domain.t1.core import T1Exp
 from zcu_lab.workflows.common.saving import save_native
 
 

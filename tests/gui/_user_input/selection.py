@@ -1,7 +1,9 @@
 """Shared caption, uniqueness and Qt availability rules for component input."""
 
+from dataclasses import dataclass
+
 from PyQt6 import sip
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import QPoint, Qt
 from PyQt6.QtWidgets import (
     QAbstractButton,
     QApplication,
@@ -11,6 +13,7 @@ from PyQt6.QtWidgets import (
     QLineEdit,
     QPlainTextEdit,
     QStatusBar,
+    QTabBar,
     QTextEdit,
     QWidget,
 )
@@ -117,6 +120,70 @@ def on_screen(widget: QWidget) -> bool:
         and widget.isVisible()
         and not widget.visibleRegion().isEmpty()
     )
+
+
+def tab_captions(bar: QTabBar) -> tuple[str, ...]:
+    """Return the bar's captions in Qt index order, including repeats."""
+    return tuple(bar.tabText(index) for index in range(bar.count()))
+
+
+def tab_bar(window: QWidget, caption: str) -> QTabBar:
+    """Resolve the sole on-screen bar containing caption or raise LookupError."""
+    snapshot = LiveWidgetSnapshot()
+    bars = [
+        bar
+        for bar in snapshot.descendants(window, QTabBar)
+        if snapshot.on_screen(bar) and caption in tab_captions(bar)
+    ]
+    return unique(caption, bars, [repr(tab_captions(bar)) for bar in bars])
+
+
+@dataclass(frozen=True, slots=True)
+class TabTarget:
+    """A uniquely matched tab: bar is its on-screen owner and index its Qt index."""
+
+    bar: QTabBar
+    index: int
+
+
+def tab_target(window: QWidget, caption: str) -> TabTarget:
+    """Resolve one caption in one on-screen bar; missing or repeated captions raise."""
+    bar = tab_bar(window, caption)
+    indices = [i for i, text in enumerate(tab_captions(bar)) if text == caption]
+    return TabTarget(bar, unique(caption, indices, [str(i) for i in indices]))
+
+
+def widget_hover_point(widget: QWidget) -> QPoint:
+    """Return the visible center, or raise LookupError if the widget is unusable."""
+    if can_interact(widget):
+        point = widget.rect().center()
+        if widget.visibleRegion().contains(point):
+            return point
+    raise LookupError("Control has no visible center for hover")
+
+
+def tab_hover_point(target: TabTarget) -> QPoint:
+    """Return an exposed bar-local hit point; unavailable targets raise LookupError."""
+    bar, index = target.bar, target.index
+    if can_interact(bar) and bar.isTabVisible(index):
+        rect = bar.tabRect(index)
+        center = rect.center()
+        visible = bar.visibleRegion()
+        # A native close/scroll button can cover the center of a short tab.
+        for point in (
+            center,
+            QPoint((rect.left() + center.x()) // 2, center.y()),
+            QPoint((rect.right() + center.x()) // 2, center.y()),
+            QPoint(center.x(), (rect.top() + center.y()) // 2),
+            QPoint(center.x(), (rect.bottom() + center.y()) // 2),
+        ):
+            if (
+                visible.contains(point)
+                and bar.tabAt(point) == index
+                and bar.childAt(point) is None
+            ):
+                return point
+    raise LookupError(f"Tab at index {index} has no exposed point for hover")
 
 
 def can_interact(widget: QWidget) -> bool:

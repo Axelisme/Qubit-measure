@@ -51,4 +51,4 @@ Designer 代裁只斷相關線段：相鄰有效代表值相差至少 180°，�
 
 ## 依據
 
-原始問答與離線 probe 圖未入庫。本篇保留裁決、比較理由和代表例。操作者可從 [Conditional Phase](../../zcu_lab/v2/two_qubit/conditional_phase/guide.md)、[Heralded Conditional Phase](../../zcu_lab/v2/two_qubit/conditional_phase/guide_heralded.md)和 [Local Z](../../zcu_lab/v2/two_qubit/local_z/guide.md)的 guide 找到斷線的判讀方式。
+原始問答與離線 probe 圖未入庫。本篇保留裁決、比較理由和代表例。操作者可從 [Conditional Phase](../../zcu_lab/v2/two_qubit/conditional_phase/guide.md)、[Heralded Conditional Phase](../../zcu_lab/v2/heralded/conditional_phase/guide.md)和 [Local Z](../../zcu_lab/v2/two_qubit/local_z/guide.md)的 guide 找到斷線的判讀方式。

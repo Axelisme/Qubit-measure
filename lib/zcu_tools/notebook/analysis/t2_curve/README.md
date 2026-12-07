@@ -1,7 +1,5 @@
 # `t2_curve` 模塊重點文檔
 
-**Last updated:** 2026-10-27
-
 **讀者：** lab-author。Echo T2 資料準備、rate model 與分析呈現契約。
 
 Load stage 讀 `samples.csv` 的 `t1_us`、`t2e_us`，並接收作者提供的 `fluxs` 陣列。每個 flux 按 CSV 列順序對應一筆量測。CSV 不必有 `flux`，即使有也不使用；缺頻率、誤差與 Ramsey lifetime 時補 NaN。未用欄位與 metadata 不影響分析。

@@ -1,7 +1,5 @@
 # `tests/` — test suite
 
-**Last updated:** 2026-12-05，實驗表單的 Entry 快照；共同浴的獨立參考解
-
 **讀者：** framework-dev、agent。查閱測試的 owner、fixture、執行方式與搬遷驗收契約。
 
 本頁說明 `tests/` 的案例歸屬、fixture 與搬遷方法。測試範圍和斷言的品質判準見 [程式碼品質](../docs/code-quality.md)，環境和驗證流程見 [AGENTS.md](../AGENTS.md)。後半保留 GUI／硬體測試的局部注意事項；不要把歷史案例當成新測試的範本。
@@ -122,6 +120,7 @@ Agent 在 review-done 前須跑完情境並親自看過每步截圖，留下精�
 先對腳本跑 Pyright 與 Ruff，兩者通過後才執行。
 命令與腳本片段見 [zcu_lab 驗收說明](../zcu_lab/README.md#實驗定義的離線驗收)，
 API 契約見 [experiment probe](../lib/zcu_tools/experiment/README.md#offline-experiment-probe)。
+新增實驗另依[新實驗檢查清單](../zcu_lab/v2/experiment-authoring.md#寫新-experiment-時的檢查清單)開 GUI 給提出需求的人看過，才交付。
 
 改動也觸及 Form、adapter 或預設值時，另依 [Entry 快照用法](../tools/README.md#entry-快照)在
 base 跑 `capture --output "$scratch/before"`，在 candidate 跑 `capture --output "$scratch/after"`，

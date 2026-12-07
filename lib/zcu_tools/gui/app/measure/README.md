@@ -1,7 +1,5 @@
 # `zcu_tools.gui.app.measure`
 
-**Last updated:** 2026-12-05，持久 Library 範本查詢與 render
-
 **讀者：** framework-dev。量測 GUI 的組裝、分頁、tab admission 與 Run／Load／Save 分工。
 
 `gui.app.measure` 是 measure-gui 的 app framework。它負責 tab lifecycle、cfg
@@ -46,10 +44,11 @@ a separate task.
 
 Both primary declarations accept `summary_lines(source) -> tuple[str, ...]`.
 Use the retained RunRecord to write ordered operator text. Return `()` if no
-lines apply. GUI and MCP display the same lines. The GUI shows the completed
-result's adapter name and any recorded Run ID separately. Neither source label
-nor adapter lines belong in the native analysis summary, which keeps estimates
-and recipe fields.
+lines apply. GUI and MCP display the same lines. The top-level experiment tab
+[tooltip](ui/README.md#experiment-tab-tooltip) shows the current Run/Load source
+before Analyze. MCP keeps the source Run ID in `presentation.run_id`. The source
+label and adapter lines are not part of the native analysis summary, which keeps
+estimates and recipe fields.
 
 The private primary-stage base hides only Interactive's state type S.
 Interactive passes its typed plugin to the host's generic SessionFactory, then
@@ -119,8 +118,9 @@ resonator 名單與三個找谷門檻；框架只接收分析結果、Figure 和
   各 operation 決定終局與觸發清理的時機。Run 與 Load 不依賴 WritebackService 來清理 draft。
   Run metadata 的 `completion` 為 `stopped`，只表示前端在 core 返回前發出 Stop 或接受 scope cancel 請求。
   這個欄位不說明結果是否完整，也不記錄 [runtime 的 `stop_condition`](../../../experiment/v2/runtime/README.md#stop-與-retry) 是否命中。
-  Primary Analyze 提交時從來源 RunRecord 擷取 adapter 摘要行。GUI Analysis 與 MCP 共用
-  [AnalysisPresentation](remote/README.md#analysis-presentation)。這些行依 [R10](../../../../../zcu_lab/v2/figure-style.md#r10圖放理論重點採集設定放摘要) 呈現，不寫入原生分析結果或 [workflow operation wire](remote/README.md#workflow-operation-facts)。
+  Primary Analyze 提交時從來源 RunRecord 擷取 adapter 摘要行。GUI Analysis 直接顯示這些行，MCP 透過 RPC 的
+  [AnalysisPresentation](remote/README.md#analysis-presentation) 回傳同一份摘要行與來源 Run ID。
+  摘要行依 [R10](../../../../../zcu_lab/v2/figure-style.md#r10圖放理論重點採集設定放摘要) 呈現，不寫入原生分析結果或 [workflow operation wire](remote/README.md#workflow-operation-facts)。
   Analyze 回傳並完成發布準備才提交；拋錯就 failed 並顯示原始訊息，不辨識例外型別。
   Service 透過 ports 與其他 services 合作；package `__init__` 只做 lazy public re-export。
   結果瀏覽器與 RPC 共用 `services.results_index.scan_results(project_root)`。瀏覽器透過 `Controller.watch_results_index` 訂閱 app 擁有的背景索引，按 entry 收到已交付成果的唯讀快照。RPC 透過 `Controller.query_results` 每次做完整新掃描，不取瀏覽器快照。

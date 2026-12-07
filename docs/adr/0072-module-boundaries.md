@@ -121,28 +121,30 @@ status: accepted
 
 Lab 回傳給 measure GUI 的 analysis 摘要最多隨掃描點數 O(log N)。數值 helper 可回完整結果，core 用它畫圖。摘要型別由數值 helper 的 owner 定義，GUI 不另定型別、不重算或重跑 fitter。
 
-**例子。** Mux onetone core 只收每 tone 的 edelay 種子，回傳擬合與單 tone outcomes；adapter 選手動值、capture prior 或全域搜尋，記錄來源、解析 route prior 並決定 writeback。Mux flux 各 leaf 自己建 program 並跑 flux 迴圈，共用工具只算數值、設定 flux 和組 Result。Mux T1／T2echo 回傳本次模型擬合，比較替代壽命模型與疊圖由 `zcu_lab/workflows/common` 擁有。Local flux reset 用 lab 的範本組裝 `reset/pulse`，由 [gain](../../zcu_lab/v2/twotone/reset/flux/gain/guide.md) 和 [length](../../zcu_lab/v2/twotone/reset/flux/length/guide.md) 校準，重用 reset check，不新增框架 reset 型別或專用 check。
+**例子。** Mux onetone core 只收每 tone 的 edelay 種子，回傳擬合與單 tone outcomes；adapter 選手動值、capture prior 或全域搜尋，記錄來源、解析 route prior 並決定 writeback。Mux flux 各 leaf 自己建 program 並跑 flux 迴圈，共用工具只算數值、設定 flux 和組 Result。Mux T1／T2echo 回傳本次模型擬合，比較替代壽命模型與疊圖由 `zcu_lab/workflows/common` 擁有。Local flux reset 用 lab 的範本組裝 `reset/pulse`，由 [gain](../../zcu_lab/v2/twotone/reset/flux/gain/guide.md) 和 [length](../../zcu_lab/v2/twotone/reset/flux/length/guide.md) 校準，重用 reset check，不新增框架 reset 型別或專用 check。讀出鏈統計量的定義放 `zcu_tools.analysis`，目前是 `readout_chain_stats` 的 N90；`readout_chain_t1` 只累加與存檔，MIST 要用同類統計量時用同一個定義，不另建一套。
 
 **邊界。** 不呼叫其他實驗的 `run` 或 `analyze`，也不組假 source 或用旗標隱藏各 leaf 的取數。含 `core.py` 的實驗目錄不 import 其他實驗或其他家族的家族層模組；自己家族的 helper、`support` 及家族 `__init__.py` 匯出子實驗不受此限。Cfg、validator、分析選項、結果與摘要、本地小訊號轉換、GUI 選項及 review 文字留在使用它們的實驗或數值 owner；實驗只宣告用到的欄位，放在使用它的檔案。Cfg 不繼承其他實驗，原 validator 除另有裁決須保留。
 
-共用資料分析進 `zcu_tools.analysis`；認得 lab 型別的放家族私有模組或跨家族的 `zcu_lab/v2/support`，單一家族的序列產生與查表留家族層。Helper 換 owner 不留 re-export。Lab／support 不替多個實驗建分析圖；`onetone/freq`、`mux/onetone` 用 `support.resonator.fit_resonance` 的數值結果，在各自 Figure 決定何時畫、是否用 lib 模型的公開 renderer，不複製 renderer 或呼叫私有方法。Mux GE 各自逐 tone 用 `analysis.singleshot` 的 GE confusion 工具並畫圖。分類、population correction 與 confusion 數值同屬該 owner，只收明填選項；各 lab 實驗從自己的分析結果組 `GECalibration`，不傳 lab cfg；預設、存檔、GUI 文字及圖也留在實驗。介面見 [analysis README](../../lib/zcu_tools/analysis/README.md#子模組)與 docstring。
+共用資料分析進 `zcu_tools.analysis`；認得 lab 型別的放家族私有模組或跨家族的 `zcu_lab/v2/support`，單一家族的序列產生與查表留家族層。Helper 換 owner 不留 re-export。設定座標軸、標題與標籤，或畫線、點和誤差條時，在各實驗直接呼叫 Matplotlib。只在畫法一致、常見且複雜時共用繪圖 helper。Lab／support 不替多個實驗建分析圖；`onetone/freq`、`mux/onetone` 用 `support.resonator.fit_resonance` 的數值結果，在各自 Figure 決定何時畫、是否用 lib 模型的公開 renderer，不複製 renderer 或呼叫私有方法。Mux GE 各自逐 tone 用 `analysis.singleshot` 的 GE confusion 工具並畫圖。分類、population correction 與 confusion 數值同屬該 owner，只收明填選項；各 lab 實驗從自己的分析結果組 `GECalibration`，不傳 lab cfg；預設、存檔、GUI 文字及圖也留在實驗。介面見 [analysis README](../../lib/zcu_tools/analysis/README.md#子模組)與 docstring。
 
 GUI 為 writeback 檢查有限值或整理摘要不算分析。發布前 `summarize_analysis` 拒絕任一攤平後超過 64 元素的 ndarray、list 或 tuple，raise `ValueError`，不截斷。小於 64 的 O(N) 資料仍不是摘要。隨掃描點數或 shot 數成長的陣列只在 `analyze` 內畫圖，不回傳。`RabiJointFitSummary`、`Centroid3Summary` 是小摘要。C8、C9、C15、C16 保護依賴方向，計算與接線的分工用直接審閱，不新增靜態內容測試。
 
 **依據。**
 - 2026-10-24，使用者：「怎麼會有分析寫在gui ,這是違規吧」「分析修正可以做」。
 - 2026-10-30，對 T1／T2echo workflow 比較答「18A」；對 edelay 指出「這不對勁，聽起來像是adapter的邏輯漏進core」，答「A」。對共用分析圖說「不能獨立重複分析嗎？可以共用分析工具，但畫圖就有點超過了，不利於客製化」。對 flux reset 答「1A 2同意 3感覺復用reset/check就好？倒是reset/可以加一個flux_reset，4同意」，並對 lab 組裝與校準答「確認」。
+- 2026-12-06，使用者：「画图的 helper 呢，请不要包装那些简单操作，比如说怎么坐标轴啊，或者是什么画线啊，那种东西用原生 Matplotlib 的写法。」「我说的是 Helper 是指说那种非常非常一致且。常见的复杂画图逻辑，简单的就直接 inline 就好了。」
 - 2026-11-02，使用者：「為什麼會把很大的數據用json.dumps？這不合理」，裁定「summarize_analysis可以檢查結果的大小，太大就報錯。summarize請不要放隨著掃描參數成O(N)以上的結果。最多O(logN)」，對 64 元素與修改 core 答「64可以，CPMG選a，core」。同日對獨立取數答「a，我想討論的是initial_values與Form.default_input的定位問題」。
 - 2026-11-12，使用者對各實驗獨立分工答「確認」，說「實驗間重複算是偶然耦合而不是實際耦合。」2026-11-12，對數值與繪圖分離及公開 renderer 例外裁定「接受」。2026-11-12，對 GE confusion 的 owner 與介面答「可以」。
+- 2026-12-03，讀出鏈重做提案把 90 統計量的定義放在 MIST 也能使用的共用位置，使用者對整份提案答「D2，不用兼容，完全沒用過」。被否決的選項是 T1 與 MIST 各用一套定義：模擬比較中 T1 只再好 2–8%、溫度 3–12%，卻要維護兩套定義（研究工作檔未入庫）。
 - 原裁決未附入庫討論；見 Git `2df4196e2`、`3a75e54ca`、`e94d0f30f`、`df5d654dd` 與 `a95315c32`。
 
 ### Two-tone 廣掃的選峰與窗口
 
 **規則。** `twotone/freq` 暴露 Model type、Expected center 和 Min SNR。`analysis.fitting.spectrum.fit_spectrum` 以明填 `local_peak=True` 負責數值選峰與窗口。Lab 留下選項、IQ 投影與圖上的實際窗口標示，數值工具不讀 lab options。
 
-**例子。** 同一廣掃有強 transition 與一個高度不到它 0.2 的弱 transition 時，可用 Expected center 選附近最高的局部極大值，而不因全譜 range 比例拒絕。中心空白時選最顯著峰。Min SNR 仍可拒絕弱峰；失敗回報候選數與門檻，不改擬合遠處強峰。預設 SNR 5 見 frequency guide 的[序列與設定](../../zcu_lab/v2/twotone/freq/guide.md#sequence-and-key-settings)；左右各六個半高寬、中點裁切但至少取最近六點的契約見[頻譜判讀](../../zcu_lab/v2/twotone/freq/guide.md#read-the-spectrum)。
+**例子。** 同一廣掃有強 transition 與一個高度不到它 0.2 的弱 transition 時，可用 Expected center 選附近最高的局部極大值，而不因全譜 range 比例拒絕。中心空白時選最顯著峰。Min SNR 仍可拒絕弱峰；失敗回報候選數與門檻，不改擬合遠處強峰。預設 SNR 5 見 frequency guide 的[序列與設定](../../zcu_lab/v2/twotone/freq/guide.md#sequence-and-key-settings)；左右各六個半高寬、中點裁切但至少取最近六點的契約見[頻譜判讀](../../zcu_lab/v2/twotone/freq/guide.md#read-the-figures)。
 
-**邊界。** 只改 `twotone/freq`。`SpectrumFitOptions` 保留欄位，`twotone/chain` 仍用最近候選與中點窗口；Notebook fluxdep 與 workflow calibration 不改。其他 caller 自行明選門檻或窗口，不繼承 freq 的 GUI 選項。C8、C9、C15、C16 下仍是 lab → analysis。
+**邊界。** 此 GUI 策略只適用於 `twotone/freq`。Notebook fluxdep 與 workflow calibration 不受影響。其他 caller 自行選擇門檻或窗口，不繼承 `twotone/freq` 的 GUI 選項。C8、C9、C15、C16 下仍是 lab → analysis。
 
 **依據。** 2026-11-16，使用者：「你twotone/freq的算法不好，對於廣掃，多transition peaks是很常見的，gui控制應該只需要model type/expected center兩個就好。」並補充「取6個半高寬。其他門檻，如果預設可能會導致找不到峰，那要考慮曝露。」對保留 Min SNR、移除相對 prominence、其餘兩門檻固定為零答「A」。依使用者要求未另建討論快照，見 Git `e827dbecc`。2026-11-18，使用者過目說「我大概看了一遍，基本上是没问题」，但說明這類規則「并不算是裁决，而算是建议」。此實作是 agent 的選擇，只作參考先例，見 Git `1f4b16aa0`。
 
@@ -168,7 +170,9 @@ GUI 為 writeback 檢查有限值或整理摘要不算分析。發布前 `summar
 
 **例子。** `scripts/sync_data.py` 是獨立使用者入口，只把 checkout 交給 `utils.data_sync`。Rclone 傳輸不解讀量測資料格式或實驗容器，依[模組定位](#模組定位)由 lib 實作。C21 禁止 lib 反向依賴 scripts。
 
-**邊界。** `zcu_tools` 不 import `zcu_lab`；框架也不 import `simulators`，由 `framework-no-simulators` 檢查。`tools/` 對 lab 也只直接 import assembly，固定 Pareto 場景不 import lab。`migrations/` 可直接 import 舊資料所屬的實驗與元件。Tests 不依賴 `zcu_lab`、`scripts`、實驗流程或預設值；`tests/scripts/` 既有的 `main` import 是債務。框架測試用最小合成 workflow／adapter，框架 UI 用 ComponentDriver。Review 檢查 import，必要時 grep，不暫移 lab 跑 pytest、不加 `ZCU_LAB` 環境變數或 import hook。
+Fluxdep spectrum collection 的 v1→v2 轉換是一次性離線遷移。操作員明確執行 `python -m migrations.upgrade_spectrums`。轉換和入口都在 `migrations/`，`scripts/` 不保留舊入口的 shim。Runtime reader 只讀目前版本（v2），不 import 遷移模組。
+
+**邊界。** `zcu_tools` 不 import `zcu_lab`；框架也不 import `simulators`，由 `framework-no-simulators` 檢查。`tools/` 對 lab 也只直接 import assembly，固定 Pareto 場景不 import lab。`migrations/` 可直接 import 舊資料所屬的實驗與元件。Tests 不依賴 `zcu_lab`、`scripts`、實驗流程或預設值。框架測試用最小合成 workflow／adapter，框架 UI 用 ComponentDriver。Review 檢查 import，必要時 grep，不暫移 lab 跑 pytest、不加 `ZCU_LAB` 環境變數或 import hook。
 
 Lab 定義改動（含畫面）以 `experiment.probe` 分別驗 `run_stage`、`save_stage`、`analysis_stage`，各回具名結果。Run 和 analysis 回 PNG bytes，不寫磁碟、不串 e2e；save 寫 native `data.h5` 並 restore。三階段無 CLI。Agent 用 `synthesize` 與回傳 ArrayLike 的模型合成輸入，或用 `sample_iq_shots` 合成 raw IQ。Agent 看圖並記下判讀。Probe 與結果留 task scratch，不入庫為 durable 測試。API 與完成條件見 [offline experiment probe](../../lib/zcu_tools/experiment/README.md#offline-experiment-probe)及[測試文件](../../tests/README.md#ui-驗證)。
 
@@ -176,6 +180,7 @@ Lab 定義改動（含畫面）以 `experiment.probe` 分別驗 `run_stage`、`s
 - 2026-10-12，使用者：「我給你一個判斷方法，如果我刪除zcu_lab測試會報錯，那測試就是寫錯了。」2026-10-16，改定查核方式：「算了，我認為不用真的測試ZCU_LAB移開後會不會出現錯誤。這中東西直接看有沒有import就好，偷偷做的在review也會被抓到，感覺是浪費時間測試」。Tests 不依賴 lab 的原則不變。原裁決未附入庫討論，見 Git `f63e7b3b4`、`1db0dd51f`。
 - 2026-10-19，使用者：「不要把依賴放在scripts, 後者的每個檔案都該被理解為獨立腳本入口，需要用到的內容可以放lib裡」。原裁決未附入庫討論，見 Git `87b098d34`。2026-10-25，兩組合根的分層與注入裁決答「乙」，見 [[0068]]。
 - 2026-10-30，使用者：「關於測試實驗定義的方式，用ui跑e2e有點太重量級了，我認為可以修改規則，透過建立context的方式測試run與analysis」，選「B」，即改驗收規則並提供共用 probe，各實驗只需提供實驗與 cfg。Durable lab 測試不在裁決範圍。2026-11-01，使用者：「run跟analysis本來就該分開測試，不要有e2e的測試」，stage-tests 見 Git `2f5e933c3`。原裁決未附入庫討論；[probe snapshots 討論](../discussions/2026-11-16-probe-snapshots.md)記錄了後續工具使用的邊界。
+- 2026-12-06，使用者同意把 Fluxdep spectrum 的轉換與入口一起移入 `migrations/`：「那就移過去囉」。原始討論未入庫，見 [Fluxdep spectrum 升級歸屬討論快照](../discussions/2026-12-06-fluxdep-spectrum-upgrade-owner.md)。
 
 ### 使用者空間的依賴原則
 

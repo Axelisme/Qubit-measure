@@ -1,7 +1,5 @@
 # zcu_tools.datafile
 
-**Last updated:** 2026-12-02，Container 變數選讀
-
 **讀者：** framework-dev。讀寫通用 HDF5 容器，或獨立轉出 Labber。
 
 ## Container

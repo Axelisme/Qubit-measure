@@ -1,56 +1,56 @@
-# Two-qubit bring-up 與 CZ 校準操作指南
+# Two-qubit bring-up and CZ calibration guide
 
-**讀者：** operator、agent。準備兩個 qubit 位置並依序校準 microwave-activated CZ。
+**Readers:** operator, agent. Set up two qubit positions and calibrate a microwave-activated CZ in order.
 
-兩條 qubit charge line 同頻、相鎖地驅動 CZ；coupler 只設 DC bias。把第一回返、conditional π phase、local Z 和 paired IRB 分開驗收。任何一項都有自己的可觀察量；高回返不能代替相位或 gate error。
+Two qubit charge lines drive the CZ at the same frequency with locked phase. The coupler sets only the DC bias. Check the first return, conditional π phase, local Z, and paired IRB separately. Each has its own observable. A high return cannot substitute for a phase or gate error measurement.
 
-## 綁定位置與讀出 tones
+## Bind qubit positions and readout tones
 
-在同一個工作點校準兩顆 qubit。切換單 qubit 表單時，將 `qubit`、`resonator` 綁到當次的元件：先做 [Lookback](../lookback/guide.md)、[resonator 頻譜](../onetone/freq/guide.md)與必要的 [DC map](../onetone/flux_dep/guide.md)，再校準 [qubit frequency](../twotone/freq/guide.md)、[Xπ 與 Xπ/2](../twotone/rabi/amp_rabi/guide.md)及弛豫等待。改用雙 qubit 同時工作點後，重新確認兩顆的頻率、脈衝與讀出。scalar 頻率、library pulse 和 module slot 是獨立設定，核對實際脈衝來源。
+Calibrate both qubits at the same operating point. For each single-qubit form, bind `qubit` and `resonator` to the components you are measuring. Start with [Lookback](../lookback/guide.md), the [resonator spectrum](../onetone/freq/guide.md), and any required [DC map](../onetone/flux_dep/guide.md). Then calibrate [qubit frequency](../twotone/freq/guide.md), [Xπ and Xπ/2](../twotone/rabi/amp_rabi/guide.md), and the relaxation wait. After switching to the operating point for both qubits at once, recheck both frequencies, pulses, and readouts. Scalar frequencies, library pulses, and module slots are independent settings. Check the actual pulse source.
 
-- `qubit1` 和 `qubit2` 是位置，須綁不同元件。兩者須出現在同一 `mux` 的有序 qubit 清單；相同位置的 resonator 和 readout tone 須屬於同一 qubit。若 qubit 列表是 Qubit2、Qubit1，兩位置的 tone index 就是 1、0。表單核對完整 tone 數，不會從 ADC 編號或頻率猜順序。Notebook 用同名位置，但不讀取 GUI aliases。
-- **Mux readout** 引用 `$mux.module.readout`，缺 slot 時補全空白表單。保留完整 mux（包括其他 tones）。兩個位置都要有相同讀出設定下的 [mux GE 與 GE Post](../mux/singleshot_ge/guide.md) 圓形分類器及半徑；缺失或使用 linear classifier 會擋住 Run。更改讀出頻率、gain 或積分窗後重校。兩條 tone 必須來自同一 shot；不以各自的平均 IQ 代替聯合計數。
-- 除 joint readout、idle ZZ 及兩個 conditional spectroscopy 入口外，其餘入口須綁 `coupler`，作為 CZ gate 的來源或寫回目標。核對兩線各自的 generator 與 bias 設定，而不只核對表單是否有效。
+- `qubit1` and `qubit2` are positions and must bind to different components. Both must appear in the ordered qubit list of the same `mux`. The resonator and readout tone at each position must belong to the same qubit. If the qubit list is Qubit2, Qubit1, the tone indices for the two positions are 1, 0. The form checks the full tone count and does not infer the order from ADC numbers or frequencies. The notebook uses the same position names but does not read GUI aliases.
+- **Mux readout** references `$mux.module.readout`. If the slot is missing, fill in the blank form. Keep the full mux, including the other tones. Both positions need circle classifiers and radii from [mux GE and GE Post](../mux/singleshot_ge/guide.md) under the same readout settings. Missing classifiers or radii, or a linear classifier, block **Run**. Recalibrate after changing the readout frequency, gain, or integration window. Both tones must come from the same shot. Do not substitute separate averaged IQ values for joint counts.
+- All entries except joint readout, idle ZZ, and the two conditional spectroscopy entries require a `coupler` binding as the CZ gate source or writeback destination. Check each line's generator and bias settings, even if the form is valid.
 
-### 重綁舊 point
+### Rebind an old point
 
-沒有自動遷移。備份舊 point 的 aliases、parameters 和 library，再在原 point 做以下修改。下列 `coupler` 是例示的元件名，請代入 `$coupler` 實際綁定的元件。
+There is no automatic migration. Back up the old point's aliases, parameters, and library, then make these changes in that point. The component name `coupler` below is an example. Substitute the component actually bound to `$coupler`.
 
-1. 核對 `qubit1` 和 `qubit2` 綁的是原來的第一、第二顆 qubit。若仍用 `f1`／`f2` aliases，改名為 `qubit1`／`qubit2`，不交換元件。
-2. 在 Library 的 `gates` 分區建立 `coupler.gates.cz`，類型選 `gate/cz`。在 `qubit1`、`qubit2` 填第一、第二顆 qubit 的**實際元件名**。查舊 `$coupler.module.cz_qubit1`、`$coupler.module.cz_qubit2` 指向的 pulse，將完整內容分別複製到 `pulse_qubit1`、`pulse_qubit2`。更早的 slot 名是 `cz_f1`、`cz_f2`。子 pulse 必須 inline，不填 pulse key。波形仍可引用原 waveform key 或 arb 資產。核對兩線頻率、包絡長度和 pre-delay 相同。
-3. 若有 `$coupler.ext.cz_phase`，先核對其中的元件名與同一順序的 alias 相符，再把角度原值搬到 `correction_qubit1_deg`、`correction_qubit2_deg`。舊 `correction_f1_deg`／`correction_f2_deg` 也依原順序搬。不交換角度或 pulse 來規避檢查。沒有已校準角度時留 null，不填 0。
-4. 將 `$coupler.module.cz` 設為新 gate 的 library key，例如 `coupler.gates.cz`。移除兩個舊 slot 及舊相位記錄，確認沒有其他引用後移除舊 CZ pulse keys。
-5. 重讀更新後的 point，再開新 tab 或在 Run 頁按 Defaults。核對 **Gate** 引用了新 key、元件名與 pulse 順序相符。任一 correction 留 null 時，先用 Local Z 校準，再跑 Paired RB 或 CZ optimize。
+1. Check that `qubit1` and `qubit2` are bound to the original first and second qubits. If you still use the `f1` and `f2` aliases, rename them to `qubit1` and `qubit2` without swapping components.
+2. In the Library's `gates` section, create `coupler.gates.cz` and select type `gate/cz`. In `qubit1` and `qubit2`, enter the **actual component names** of the first and second qubits. Find the pulses referenced by the old `$coupler.module.cz_qubit1` and `$coupler.module.cz_qubit2` slots. Copy their full contents into `pulse_qubit1` and `pulse_qubit2`, respectively. The earlier slot names were `cz_f1` and `cz_f2`. The child pulses must be inline, not pulse keys. Their waveforms can still reference the original waveform key or arb asset. Check that both lines have the same frequency, envelope length, and pre-delay.
+3. If you have `$coupler.ext.cz_phase`, check that its component names match the aliases in the same order. Copy the angles unchanged to `correction_qubit1_deg` and `correction_qubit2_deg`. Copy the old `correction_f1_deg` and `correction_f2_deg` in their original order as well. Do not swap angles or pulses to bypass validation. If no calibrated angle is available, leave it null, not 0.
+4. Set `$coupler.module.cz` to the new gate's library key, for example `coupler.gates.cz`. Remove the two old slots and the old phase record. Check for other references before removing the old CZ pulse keys.
+5. Reload the updated point, then open a new tab or click **Defaults** on the **Run** page. Check that **Gate** references the new key and that the component names match the pulse order. If either correction is null, calibrate with Local Z before running Paired RB or CZ optimize.
 
-## Herald reset 與獨立 heralded 入口
+## Herald reset and dedicated heralded entries
 
-一般入口的 **Reset** 留空則無 reset。在支援 mux herald 的入口，選 `reset/mux_herald` 並用與終端相同的完整讀出；`keep` 的鍵是完整 tone 的零起算位置（不是 ADC），例如所選位置為 0、1 才填 `{'0': g, '1': g}`。一般入口只計通過篩選的終端分布。選 gg 時，**Pass fraction** 是通過的 shots 佔已取 shots 的比例，不是純度。
+Leave **Reset** blank for no reset in a standard entry. In entries that support mux herald, select `reset/mux_herald` and use the same full readout as for terminal readout. The `keep` keys are zero-based positions in the full set of tones, not ADC numbers. For example, use `{'0': g, '1': g}` only if the selected positions are 0 and 1. Standard entries count terminal outcomes only for shots that pass the filter. If you select gg, **Pass fraction** is the fraction of acquired shots that pass, not the purity.
 
-要保留多個實測 herald 類別時，改在 New Tab 選並列的 [heralded 家族](../heralded/README.md)。八個入口各自做 herald 與終端讀出，不再加一層 herald reset。各入口的 guide 說明如何用保留的類別。
+To keep multiple measured herald categories, select the separate [heralded family](../heralded/README.md) in **New Tab**. Each of its eight entries performs herald and terminal readout, so do not add another herald reset. Each entry's guide explains how to use the categories it keeps.
 
-從 `post_delay = 5/(2π·κ)` µs 開始。κ 是 [mux Onetone](../mux/onetone/guide.md) 量得的 linewidth（FWHM，MHz），共用等待取讀出中最小的 κ。等待從讀出波形結尾起算，不等 ADC 積分窗；herald 與終端共用此值。先用 [Joint readout](joint_readout/guide.md) 選 gg herald，對每顆取「該顆名目 Xπ、另一顆 I」的列，加總該顆終端為 e 的機率。只延長等待再比較。若較長等待仍提高 e 比例，先調等待再做 heralded 掃描；比例不是 gate fidelity。
+Start with `post_delay = 5/(2π·κ)` µs. Use the linewidth κ that [mux Onetone](../mux/onetone/guide.md) measures, expressed as FWHM in MHz. For the shared wait, use the smallest κ among the readout tones. The wait starts at the end of the readout waveform without waiting for the ADC integration window. Herald and terminal readout use the same wait. First select gg herald in [Joint readout](joint_readout/guide.md). For each qubit, use the row where that qubit has a nominal Xπ and the other has I. Sum the probabilities of terminal e for that qubit. Change only the wait, making it longer, and compare. If the longer wait still increases the e fraction, adjust the wait before running a heralded sweep. This fraction is not gate fidelity.
 
-## 採樣數與成本
+## Shot counts and cost
 
-每座標、每分支的嘗試 shots 為 **Reps × Rounds**；總數再乘掃描點、準備／投影分支及適用的 seed、arm 數。Mux tones 不是獨立 shots。可選 herald 多一次讀出與等待；不能據此推論牆鐘時間加倍。分析用保留 shots；確認完成輪數，不能把圖上的點數當成所有 rounds 均完成。
+The attempted shots per coordinate per branch are **Reps × Rounds**. For the total, multiply by the number of sweep points, preparation and projection branches, and seeds and arms where applicable. Mux tones are not independent shots. Optional heralding adds a readout and a wait. That does not imply twice the wall-clock time. Analysis uses the retained shots. Check the number of completed rounds. The number of points in the plot does not tell you whether all rounds completed.
 
-## Joint readout 到 local Z 的校準路線
+## Calibration sequence from joint readout to local Z
 
-| 順序 | 用結果做什麼 |
+| Order | What to do with the result |
 | --- | --- |
-| [Joint readout](joint_readout/guide.md) → [Idle ZZ](idle_zz/guide.md) | 先檢查四個名目準備的聯合計數，再比較 spectator I／Xπ 的 Ramsey 頻差。 |
-| [Conditional spectroscopy](conditional_spectroscopy/guide.md) 或 [heralded 入口](../heralded/conditional_spectroscopy/guide.md) → [Constructive phase](constructive_phase/guide.md) → [Chevron](chevron/guide.md) | 先按名目準備或實測 herald 找候選 RF，再定兩條線的相對相位，最後用回返谷選頻率與時長窗口。 |
-| [CZ amplitude](cz_amplitude/guide.md) ↔ [Conditional phase](conditional_phase/guide.md) | 固定波形、時長與帶號 gain 比例，先量完整第一回返，再找唯一 π 交點。建議人工交替三輪；輪數不代替結果判準。 |
-| [Local Z](local_z/guide.md) → [Paired RB／IRB](rb/guide.md) | 分別測兩顆的每 gate phase，以其負值修正邏輯 frame，再用同 seed 成對序列比較衰減。 |
+| [Joint readout](joint_readout/guide.md) → [Idle ZZ](idle_zz/guide.md) | Check the joint counts for the four nominal preparations, then compare the Ramsey frequency difference between spectator I and Xπ. |
+| [Conditional spectroscopy](conditional_spectroscopy/guide.md) or the [heralded entry](../heralded/conditional_spectroscopy/guide.md) → [Constructive phase](constructive_phase/guide.md) → [Chevron](chevron/guide.md) | Find candidate RF frequencies using nominal preparation or measured herald outcomes. Set the relative phase of the two lines, then use the return valleys to choose a frequency and duration window. |
+| [CZ amplitude](cz_amplitude/guide.md) ↔ [Conditional phase](conditional_phase/guide.md) | Hold the waveform, duration, and signed gain ratio fixed. Measure the complete first return, then find the unique π crossing. Three rounds of manual alternation are recommended. The number of rounds is not an acceptance criterion. |
+| [Local Z](local_z/guide.md) → [Paired RB/IRB](rb/guide.md) | Measure each qubit's phase per gate and correct the logical frame by its negative. Compare the decays using paired sequences with the same seeds. |
 
-### Coupler 保存與 local Z 重測
+### Save the coupler gate and remeasure local Z
 
-Coupler 用 `$coupler.module.cz` 選一個 library gate。Gate 保存兩個有序元件名、兩支 inline pulse 和兩個 local Z correction。要在表單試調 pulse，先對 **Gate** 按 **Convert to inline**；這不改 library。
+The coupler selects a library gate through `$coupler.module.cz`. The gate stores two ordered component names, two inline pulses, and two local Z corrections. To try a pulse adjustment in the form, click **Convert to inline** for **Gate** first. This does not change the library.
 
-校準的寫回提案包含兩行：將本次 Run 的完整 gate 存到 `$coupler.gates.cz`，並讓 `$coupler.module.cz` 指向它。核對並一起 Apply 兩行，讓下游實驗讀到更新後的 gate。改 pulse 的提案保留原 correction，供下次校正參考，不代表原值仍有效。改 amplitude、frequency、duration、waveform、relative phase、bias 或交換位置後，重測 local Z。Local Z 的提案只替換本次 Run gate 的兩個 correction。
+Calibration writeback proposes two rows. One saves the full gate from this Run to `$coupler.gates.cz`, and the other points `$coupler.module.cz` to it. Check and apply both rows together so downstream experiments read the updated gate. Proposals that change the pulses keep the old corrections for reference during the next calibration. They do not establish that the old values are still valid. Remeasure local Z after changing amplitude, frequency, duration, waveform, relative phase, or bias, or after swapping positions. A Local Z proposal replaces only the two corrections in the gate from this Run.
 
-## Open、Defaults 與人工 Apply
+## Open, Defaults, and manual Apply
 
-共用操作見 [`zcu_lab/v2/operator-workflow.md`](../operator-workflow.md)。Analyze 用來源 Run／Load 的 cfg 與計數，不用目前表單替代；沒有來源 capture 不能寫回。Load 不改現有表單。
+For common GUI actions, see [`zcu_lab/v2/operator-workflow.md`](../operator-workflow.md). **Analyze** uses the cfg and counts from the source Run or loaded result, not the current form. Writeback requires a source capture. **Load** does not change the current form.
 
-用新入口 Load 搬移前的 Native 檔，入口見 [registry key 與 Native tag 對照](../heralded/README.md#開新-tab-與載入搬移前的結果)。Tag、軸名及 layout 相容時，不必轉檔。若 cfg major 不合，Load 仍保留結果和 metadata，但不還原 cfg。需要原 cfg 的分析請用能讀該 cfg 的舊版。結果格式不相容的檔案，例如早期 IQ 格式或 RB 的 round 軸，請保留原檔並用寫檔時的版本開啟。原生結果保存計數，不保存逐 shot IQ，見 [Two-qubit 實驗清單](../README.md#two-qubit-實驗清單)。
+Use **Load** in the new entry to open Native files saved before the move. Find the entry in the [registry key and Native tag mapping](../heralded/README.md#開新-tab-與載入搬移前的結果). If the tag, axis names, and layout are compatible, no conversion is needed. If the cfg major version does not match, **Load** still keeps the result and metadata but does not restore the cfg. If analysis needs the original cfg, use an older version that can read it. Keep the original files for incompatible result formats, such as early IQ formats or the RB round axis, and open them in the version that wrote them. Native results save counts, not per-shot IQ. See the [two-qubit experiment list](../README.md#two-qubit-實驗清單).

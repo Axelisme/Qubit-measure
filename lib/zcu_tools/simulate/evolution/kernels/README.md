@@ -1,7 +1,5 @@
 # Evolution kernels
 
-**Last updated:** 2026-12-06，Secular 相干轉移
-
 **讀者：** framework-dev、agent。查找演化算法的數值 owner，以及 kernel 與 dispatch、scheduler 的接縫。
 
 ## 算法 owner

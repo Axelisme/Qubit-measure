@@ -20,7 +20,7 @@ basis:
 
 表單開啟與 Reset 時擷取 resonator 的飛行時間，在唯讀必填欄位顯示。Refresh 保留這個初值。缺值或無效時，操作者先修正校準再 Reset。新增必要欄位使實驗的 cfg 從 4.0 升到 5.0。舊結果的 moments 仍能載入分析，舊 cfg 不還原。
 
-九個 chain 實驗在前一個讀出 pulse 結束並等完腔衰減時間後，就能開始下一個步驟，不另等 ADC 關窗。原有的驅動、前置等待與 shot 邊界不變。編譯器仍檢查同一 ADC 的 trigger 不重疊。時序 owner 見 [ADR-0083](../adr/0083-program-macros-and-timelines.md)，實驗行為見 [chain_length guide](../../zcu_lab/v2/twotone/ro_optimize/chain_length/guide.md)。
+九個 chain 實驗在前一個讀出 pulse 結束並等完腔衰減時間後，就能開始下一個步驟，不另等 ADC 關窗。原有的驅動、前置等待與 shot 邊界不變。編譯器仍檢查同一 ADC 的 trigger 不重疊。時序 owner 見 [ADR-0083](../adr/0083-program-macros-and-timelines.md)，實驗行為見 chain_length guide（`zcu_lab/v2/twotone/ro_optimize/chain_length/guide.md`，basis commit 當時的檔案，現已刪除）。
 
 ## 問題
 
@@ -49,7 +49,7 @@ R1 fixture 的 `post_delay` 是 0 µs。新間隔下，前一個 ADC window 最�
 
 - [FTF fixture](../../tools/data/experiment_wall_time/) 的 `ftf-demo/initial`，別名指向 R1 的 pulse module。2 µs 是該 point 的 MG12 mux module 設定，不是 R1 原值。
 - [ADR-0083](../adr/0083-program-macros-and-timelines.md) 的 readout tail 與 ADC overlap 規則。
-- [實驗離線環境契約](../../lib/zcu_tools/experiment/README.md#explicit-simulation-environments) 記錄 FTF 使用的 block 檢查。
+- experiment README 的〈Explicit simulation environments〉（basis commit 當時的段落）記錄 FTF 當時使用的 block 檢查。見[現行 simulators README](../../lib/zcu_tools/simulators/README.md)。
 
 ## 後記（2026-11-21）
 

@@ -1,7 +1,5 @@
 # `zcu_tools.experiment.v2.runtime` — experiment runtime
 
-**Last updated:** 2026-12-01，取數預設重試一次
-
 **讀者：** framework-dev。Schedule、buffer、program acquire、停止與重試契約。
 
 `runtime/` 提供 experiment/v2 的 Python-like acquisition runtime。一般實驗用

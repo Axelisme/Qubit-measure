@@ -1,7 +1,5 @@
 # `zcu_tools.gui` — GUI framework cheat-sheet
 
-**Last updated:** 2026-12-05，snapshot 路徑與遠端參數宣告
-
 **讀者：** framework-dev。共用 GUI 層、app 邊界與生命週期速查。
 
 High-level map of the shared GUI layer. App-specific detail lives in each app's

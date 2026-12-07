@@ -1,7 +1,5 @@
 # gui/form — Qt-free Pydantic input editing
 
-**Last updated:** 2026-11-02
-
 **讀者：** framework-dev。前端中立的 Form 輸入、查詢、驗證與草稿契約。
 
 `FormState.describe(path, env)` 從 model 宣告與目前 input 回傳 `FormDescription`。Root path 是 `()`，其他位置用 model-field tuple。`target` 是指定欄位的 metadata，root 則為 None；`children` 只列下一層 metadata。每個 child 保留完整 path；descendants 在展開該層時查詢。選中選項只有一個非 nullable、沒有 options 的普通 model wrapper 時，children 攤平一層，但 wrapper 的完整 path 仍可查詢。

@@ -131,20 +131,25 @@ def test_check_references_reports_missing_targets_line_anchors_and_records() -> 
             "Governed by ADR-0078 and ADR-0999.\n"
             "[directory](engine/) [section](engine/README.md#notes) "
             "[mail](mailto:reader@example.org)\n"
+            "# Notes\n"
         ),
-        "docs/discussions/2026-01-01-engine.md": "[stale](../gone.md)\n",
+        "lib/pkg/engine/README.md": "# Notes\n",
+        "docs/discussions/2026-01-01-engine.md": "[stale](../gone.md) ADR-0999\n",
         "docs/adr/retired/0011-old.md": "[stale](../gone.md) ADR-0999\n",
     }
     tracked = frozenset(
-        {
-            "lib/pkg/README.md",
-            "lib/pkg/engine/README.md",
-            "lib/pkg/engine/kernels/t6.py",
-            "docs/adr/0078-engine-boundary.md",
-        }
+        {*documents, "lib/pkg/engine/kernels/t6.py", "docs/adr/0078-engine-boundary.md"}
     )
 
     assert check_references(documents, tracked) == (
+        Violation(
+            "docs/adr/retired/0011-old.md", 1, "link target is not tracked: ../gone.md"
+        ),
+        Violation(
+            "docs/discussions/2026-01-01-engine.md",
+            1,
+            "link target is not tracked: ../gone.md",
+        ),
         Violation(
             "lib/pkg/README.md", 1, "link target is not tracked: engine/missing.md"
         ),
@@ -154,6 +159,137 @@ def test_check_references_reports_missing_targets_line_anchors_and_records() -> 
             "link pins a line number: engine/kernels/t6.py#L12",
         ),
         Violation("lib/pkg/README.md", 3, "record does not exist: ADR-0999"),
+    )
+
+
+def test_check_references_reports_line_pins_in_snapshots() -> None:
+    snapshot = "docs/discussions/2026-01-01-engine.md"
+    documents = {
+        snapshot: "[pinned](../../tools/engine.py#L12) [file](../../tools/engine.py)\n",
+    }
+
+    assert check_references(documents, frozenset({snapshot, "tools/engine.py"})) == (
+        Violation(snapshot, 1, "link pins a line number: ../../tools/engine.py#L12"),
+    )
+
+
+def test_check_references_checks_markdown_fragments_in_prose_and_snapshots() -> None:
+    documents = {
+        "docs/discussions/review.md": (
+            "[valid](../guide.md#usage) [removed](../guide.md#old-usage)\n"
+            "[web](https://example.org/guide.md#old-usage)\n"
+        ),
+        "docs/guide.md": (
+            "# Usage\n"
+            "~~~markdown\n"
+            "# Example\n"
+            "[ignored](#removed)\n"
+            "~~~\n"
+            "[valid](#usage) [missing](#example) [data](data.csv#example)\n"
+        ),
+    }
+
+    assert check_references(documents, frozenset({*documents, "docs/data.csv"})) == (
+        Violation(
+            "docs/discussions/review.md",
+            1,
+            "link anchor does not exist: ../guide.md#old-usage",
+        ),
+        Violation("docs/guide.md", 6, "link anchor does not exist: #example"),
+    )
+
+
+def test_check_references_uses_rendered_heading_text_for_the_slug() -> None:
+    documents = {
+        "docs/guide.md": (
+            "## **Run** _µs_ [with](https://example.org) `step_A` "
+            "<span>Ω</span> — 快速 E\u0301! ##\n"
+            "[valid](#run-%C2%B5s-with-step_a-%CF%89--%E5%BF%AB%E9%80%9F-e%CC%81)\n"
+            "[invalid](#run-_µs_-with-step_a-ω--快速-e\u0301)\n"
+        ),
+    }
+
+    assert check_references(documents, frozenset(documents)) == (
+        Violation(
+            "docs/guide.md",
+            3,
+            "link anchor does not exist: #run-_µs_-with-step_a-ω--快速-e\u0301",
+        ),
+    )
+
+
+def test_check_references_keeps_literal_code_in_heading_slugs() -> None:
+    documents = {
+        "guide.md": (
+            "## _Use_ **[`__init_subclass__`](api.py)** with ``<a> `X` _Y_``\n"
+            "[valid](#use-__init_subclass__-with-a-x-_y_)\n"
+            "[stripped](#use-init_subclass-with--x-y)\n"
+        ),
+    }
+
+    assert check_references(documents, frozenset({*documents, "api.py"})) == (
+        Violation(
+            "guide.md", 3, "link anchor does not exist: #use-init_subclass-with--x-y"
+        ),
+    )
+
+
+def test_check_references_assigns_distinct_anchors_to_repeated_headings() -> None:
+    documents = {
+        "guide.md": (
+            "# Quick start\n"
+            "## Quick start-1\n"
+            "### Quick start\n"
+            "### Quick start\n"
+            "[first](#quick-start) [second](#quick-start-1) "
+            "[third](#quick-start-2) [fourth](#quick-start-3) [missing](#quick-start-4)\n"
+        ),
+    }
+
+    assert check_references(documents, frozenset(documents)) == (
+        Violation("guide.md", 5, "link anchor does not exist: #quick-start-4"),
+    )
+
+
+def test_check_references_accepts_explicit_anchor_ids_and_names() -> None:
+    documents = {
+        "guide.md": (
+            "<a class='section' id=\"Stable-ID\"></a>\n"
+            "<a name='named-section'></a>\n"
+            "<span id='not-an-anchor'></span>\n"
+            "```html\n<a id='only-an-example'></a>\n```\n"
+            "[id](#Stable-ID) [name](#named-section) [wrong case](#stable-id)\n"
+            "[span](#not-an-anchor) [example](#only-an-example)\n"
+        ),
+    }
+
+    assert check_references(documents, frozenset(documents)) == (
+        Violation("guide.md", 7, "link anchor does not exist: #stable-id"),
+        Violation("guide.md", 8, "link anchor does not exist: #not-an-anchor"),
+        Violation("guide.md", 8, "link anchor does not exist: #only-an-example"),
+    )
+
+
+def test_check_references_ignores_links_and_explicit_anchors_in_code_spans() -> None:
+    documents = {
+        "guide.md": (
+            "Example: `[sample](missing.md)` and ``<a id='example-id'></a>``.\n"
+            "Another example: ``<a name='example-name'></a>\n"
+            "[sample](also-missing.md) with a literal `backtick` inside``.\n"
+            "[`live`](#real) [`broken`](missing-live.md)\n"
+            "<a id='real'></a>\n"
+            "[id](#example-id) [name](#example-name)\n"
+            "An unmatched `` opener leaves [this](unmatched.md) as a link.\n"
+            "\n"
+            "This `` pair does not cross a paragraph boundary.\n"
+        ),
+    }
+
+    assert check_references(documents, frozenset(documents)) == (
+        Violation("guide.md", 4, "link target is not tracked: missing-live.md"),
+        Violation("guide.md", 6, "link anchor does not exist: #example-id"),
+        Violation("guide.md", 6, "link anchor does not exist: #example-name"),
+        Violation("guide.md", 7, "link target is not tracked: unmatched.md"),
     )
 
 

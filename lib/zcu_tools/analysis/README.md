@@ -1,7 +1,5 @@
 # `zcu_tools.analysis` 模塊重點文檔
 
-**Last updated:** 2026-12-02，FAST-DRAG β 草稿決策
-
 **讀者：** framework-dev。分析核心、純數值工具與前端 adapter 的分工速查。
 
 `zcu_tools.analysis` 放置不依賴 notebook widget 或 Qt widget 的分析核心。各 notebook
@@ -109,86 +107,32 @@ Optimizer 不收斂時不以 initial guess 當校準。實驗 caller 只有在 b
 centers／radius／confusion matrix 有限時才提出校準。
 實驗的 acquisition、圖形與 writeback 仍由各 leaf 擁有，不由數值分析決定。
 
-## Readout chain 掃頻與 cycle
+## N90 讀出鏈統計
 
-`readout_chain` 從保存的逐點 dwell count、11 個 feature sums 與 pooled product sum
-計算離背景的 sigma 曲線、5% family 門檻及複數 IQ mean。它只保留 running sums，
-不需要單發資料，也不依賴 program。輸入、輸出與失敗條件見
-[`SweepSums` 與 `sweep_curve` 的 docstring](readout_chain/sweep.py)。
+[`readout_chain_stats`](readout_chain_stats.py) 提供 T1 讀出鏈和 MIST 共用的 N90 多項式定義。
+`n90_sums(iq)` 將每個 cycle 的 8 段雙發 IQ 累加成 90 個總和，保留前置批次軸。
+呼叫端沿 round 加總這些向量，另從每輪 IQ 形狀累計 cycle 數，不需保留單發資料。
+數值計算沿用 IQ 的原單位，不做正規化。
+[`readout_chain_correlation`](readout_chain_correlation.py) 從累計 N90 與 cycle 數重建跨等待的 IQ 共變異。
+它用各等待點的 cycle 數加權合併已量測點的同段雙發共變異，取主軸。再以各點的投影單發變異將跨等待共變異轉為無因次相關，不做擬合。
+傳入固定 `axis` 可在同一 IQ 軸上投影模型 N90。N90 總和與 cycle 數可直接求相關，不能在沒有模型時估計相關的抽樣誤差。`readout_chain_correlation_sem` 將擬合模型的長程 N90 共變異除以 cycle 數，再用 delta method 求固定軸上相關的標準誤。
 
-## Readout chain 讀出調參
+依 ADR-0072，[模型](readout_chain_model.py)用穩態讀出鏈計算各等待點的 N90 期望值。
+等待只允許 g/e 互轉和 f 向外衰減：模型假設 f 不被熱激發（Γ_gf = Γ_ef = 0），前提是 f 布居低於約 3 × 10⁻⁴。擬合回報的 T1 是 g/e 本徵模態的時間，不取 f 尾巴或振幅最大的衰減；實驗層再依振幅命名 T1／T1b。
+`f_mode_share` 在布居空間把等待前後同態的相關分給 g/e 與 f 兩個等待模態，等待起點取熱平衡 qubit 讀一對之後的布居，與 IQ 位置無關。`relaxed_start_correlation` 用同一個起點算 IQ 軸上的讀對相關，結果恰為兩條純指數相加；`wait_mode_amplitudes` 給出這兩條指數的振幅。量測的 r(τ) 不是雙指數，因為每次等待的起點是前一對讀出留下的態。
+[擬合](readout_chain_fit.py)接受 N90 平均、cycle 數、等待時間、起點及界限。每次呼叫只跑一組固定權重的 LM。
+權重包含跨 cycle 相關；Fisher 標準誤由呼叫端在選出解後另外計算。冷起點與候選選擇不在這個求解器內。
+[`fit_readout_chain_cold`](readout_chain_cold.py) 只用等待掃描的 N90 平均、cycle 數和等待時間，
+建立起點與界限，再從兩態與三態結果選解。輸出 T1、熱 e 布居、上躍率、下躍率與 Fisher 標準誤。
+上躍率為零時，熱 e 改報單側 95% 上限，不輸出對稱標準誤。殘差警示獨立於擬合狀態。
+60 秒期限只計擬合執行緒的 CPU 時間，同一份資料的結果因此不隨機器負載改變。期限用盡或數值運算失敗時，回傳最近的可用兩態解，狀態為「三態沒跑完」。尚無可用兩態解時回傳 `None`。若來不及算出標準誤，回傳 `NaN`，不報單側上限。
 
-`ThermalChainSums.from_processor(axis, sums)` 保存每點 16-read shot count 與
-`THERMAL_MOMENT_COUNT`（107）個 sums。每個 shot 先回到熱平衡，再無 drive 連讀 16 次。
-Saved sums 保留全部 16 個 means、R1 self moments、15 個相鄰對與三個早期長 lag pairs。
-`thermal_chain_score(sums)` 逐 read 中心化後，以固定權重 (r−8)/20 加總相鄰 covariance 矩陣，
-再取最大特徵值並除以 R1 variance 得到 M。固定 IQ offset 不改結果。
-M 是鏈內相關增量的診斷，純二態再布居也可能提高它，不代表可辨識的 leakage probability。
-Score 為 ρ² G (|ρ|/(|ρ|+max(M,0)))²，ρ=0 時為零。G 是受限二態模型的 15-lag information proxy，
-用固定 24-point quadrature 計算，不做 fit，不把熱重置序列等同於 driven chain。
-`ThermalChainScore.settings` 依 acquisition order 保留每點 `SettingScore`。
-Ranking 包含所有點，只按 score 降序，同分保留 acquisition order，不使用誤差或第二門檻。
-`score_error` 與 `qnd_error` 是模型條件式近似尺度，不是一般 one-sigma 保證。
-Score scale 固定 M 與主軸，只傳播 ρ、QND，忽略共享 covariance 與選最大值造成的 selection effect。
-G 的解析斜率在裁切後的 η、s 求值，clip Jacobian 當作 1，chain term 使用裁切後 s/η。
-ρ² 與 M 懲罰照原始 ρ 求導。這在裁切點及外側不是實際輸出對原估計值的真實導數。
-欄位、公式與 ValueError 條件見 [thermal.py](readout_chain/thermal.py)。
+## 五發讀出調參
 
-Live 與 analysis 的三個 panel 顯示 score、QND、M 與 |ρ|。只按 score 最大選點，紅線標記最佳 setting。
-QND 軸固定 0..1，保存與回報不裁切。Score 軸只按 score 值縮放，不被誤差棒撐大。
-K 後熱布居與 readout-driven steady state 不等同。稀少遠端第三態、相關雜訊或非等向雜訊可能誤導 score；
-第三態與 g/e 的 IQ 重疊可能隱藏 leakage。實機 K R^16 尚未驗證這個效用。
-
-## Readout chain K-cycle
-
-Lab 的 [K-cycle 套件邊界](../../../zcu_lab/v2/README.md#套件邊界) 說明五個 chain core 的分工。
-以 [Amp Rabi 的 `ChainAmpRabiExp.analyze`](../../../zcu_lab/v2/chain/amp_rabi/core.py) 為例，core 從 first-read 估計或保存軸取得一個候選頻率，再呼叫 `fit_cycle`。
-First-read 用到的 `fit_rabi`、`fit_decay_fringe` 等工具及其初猜失敗契約見 [fitting〈fitting helpers〉](fitting/README.md#fitting-helpers)。
-
-`CycleSums` 保存 K-cycle 讀出鏈逐點的 cycle count、65 個 feature sums 與跨點加總的
-product sum。`cycle_curves` 從這份 record 算出 live plot 的全 feature 曲線與第一讀曲線。
-`CycleModel` 持有作者的三態曲線、解析導數、參數名與 bounds。Rabi、T2 echo 與
-T2 Ramsey 使用這個模型。`t1_model()` 回傳 `RateModel`，以 `D₀ exp(Gx)` 表示
-自由 stochastic 初始 drive 與 detailed-balance relaxation。`fit_cycle` 以模型共變異數加權的 GMM 聯合擬合 65 個特徵，只跑主擬合，不跑巢狀診斷擬合。
-Amp Rabi 和 len Rabi 先在實測座標上逐頻比較固定相位的 cosine。它將 caller 的 init 納入比較，
-用 pooled within-point 共變異數可辨識的方向衡量 65 個特徵的解釋力，再選一個 joint 起點。
-該共變異數不供 GMM 加權。T1、T2 及自訂曲線仍從 caller 的 init 開始。
-它回傳參數、Wald 誤差與共用 nuisances，並用最後一階段的白化殘差 `r` 計算 `J`、
-`df`、`J/df`、期望帶 `1 ± 2√(2/df)` 和 `|r| > 3` 的比例。Analyze 照實顯示數值，
-不據此拒絕擬合或標示模型合不合格。五族目前不提議寫回；日後若新增寫回，
-以這些殘差診斷決定是否預選或推薦，不改變 Analyze 的結果。
-T1 的 init 是 `{"t1": textbook_time}`；`CycleFit.relaxation` 保存兩個 eigen time，
-並以 thermal 加權的 L1 population 變化振幅較大者作為 T1。
-
-`cycle_residual_projection` 將實測與 joint model 預測投影到 live 全 feature 的同一方向。
-投影用實測的 pooled 共變異數和 median，與 `J` 使用的模型共變異數不同。可指定密集
-座標來畫模型曲線，不需重跑擬合。若保存矩只支援降秩而無法沿 live 方向投影，
-函式拋出 `CycleProjectionUnavailable`；呼叫者仍可使用已完成的 joint fit。
-無效輸入與 model callback 錯誤不是投影缺席。投影陣列只供畫圖，不放進分析摘要。
-欄位與失敗條件見 [cycle.py](readout_chain/cycle.py)、[model.py](readout_chain/model.py)、
-[fit.py](readout_chain/fit.py) 與 [curve_models.py](readout_chain/curve_models.py)。
-
-## Stationary Rπ 讀出調參
-
-`readout_chain.RPiSums.from_processor(record)` 解碼單一 setting 的 35 欄 float64
-可加摘要。固定 H=1，由 read count／segment count 恢復單段長度；只合併相同長度
-的 completed rounds。入口驗證 counts 與 moments，回傳獨立陣列，不讀 program 或檔案。
-
-`readout_chain.RPiSums` 保存單一 setting 的 18 個 moment sums、實際 read/pair counts
-及 segment 長度和次數。三種 sweep 使用相同摘要，不沿用無 π 的熱態格式。
-`rpi_analysis(sums)` 以 completed segments 合併後的 sums/counts，用固定 lag 1..15
-計算 q、Q_eff、交替振幅及每個 quadrature 的 σ²。Caller 在呼叫前合併 rounds，
-不平均 round estimates。型別與函式的 docstring 定義欄位順序、shape、單位及失敗語義。
-
-`RPiAnalysis` 同時回報 T、V₀、r₀ 與 gate 狀態。白噪聲 V₀ 包含非零 IQ mean、
-有限 segment 端點及不等 pair counts，μ 和 r₀ 使用同點 plug-in 值。
-Gate 使用 `T−3.719√V₀ > 0.0224r₀`，只代表名目白噪聲下可觀察的最小交替效應。
-它不證明 qubit 身分、不排除 leakage，也不保證相關電子學雜訊下的誤判率。
-
-有效點提供交替對比分數 `score=(T−3.719√V₀)/r₀`，供 caller 在有效點中取最大值。
-無效點保留原因和可計算的診斷，`score=None`，不提供 fallback 排名。
-分數不使用估出的 Q_eff 或無限相關尾。它是啟發式效用，高 SNR 時可能偏好比資訊
-最佳點更強的讀出。Q_eff 包含 π 誤差，σ² 不是標準誤，慢模式扣除不是一般 leakage 校正。
+[`readout_tuning`](readout_tuning.py) 從五發一塊的 IQ 累加 56 個數，跨塊與跨輪可直接相加。這些總和只到二階矩，不足以估計分數的抽樣誤差。
+`score_readout_tuning` 從單輪或多輪的總和估計相鄰讀出相關平方 r²、每發保持率 λ 和單發可靠度 R。
+`analyze_readout_tuning` 沿掃描軸平滑 log r² 並選點。無效格的 r² 為 0，不參與平滑或選點。
+選點與平滑曲線供 caller 顯示，不由分析模組寫回設定。
 
 ## Readout QND 指標
 

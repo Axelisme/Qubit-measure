@@ -153,6 +153,22 @@ def test_historical_snapshot_uses_only_recorded_names(legacy: JsonValue) -> None
     assert adapter.dump_python(restored, mode="json") == document
 
 
+@pytest.mark.parametrize("point_fields", [{}, {"point": None}], ids=["omitted", "null"])
+def test_recorded_global_selection_does_not_validate_unreadable_roles(
+    point_fields: JsonObject,
+) -> None:
+    content = metadata_owner.RunMetadataContent(
+        {"snapshot": {"entry_id": "retired", "roles": "malformed", **point_fields}}
+    )
+    assert content.recorded_selection == metadata_owner.RecordedRunSelection(
+        entry_name=None, point_name=None, point_is_global=True
+    )
+    with pytest.raises(
+        metadata_owner.MetadataFieldError, match="/docs/metadata/snapshot"
+    ):
+        _ = content.snapshot
+
+
 def test_readonly_snapshot_roles_serialize_without_warnings() -> None:
     snapshot = experiment.RunSnapshot(
         entry_name="entry",

@@ -52,5 +52,5 @@ FTF 單列各試一次。Chain length 在 180 秒、Rπ length 在 360 秒逾時
 ## 依據
 
 - [範本與常數](../../zcu_lab/templates.py)、[Mux 表單種子](../../zcu_lab/v2/support/measure/mux_forms.py)及 [Lab adapter 組裝](../../zcu_lab/definitions.py)。
-- [Chain length guide](../../zcu_lab/v2/twotone/ro_optimize/chain_length/guide.md)、[Rπ length guide](../../zcu_lab/v2/twotone/ro_optimize/rpi_length/guide.md)及 [Mux onetone guide](../../zcu_lab/v2/mux/onetone/guide.md)。
+- Chain length guide（`zcu_lab/v2/twotone/ro_optimize/chain_length/guide.md`，basis commit 當時的檔案，現已刪除）、Rπ length guide（`zcu_lab/v2/twotone/ro_optimize/rpi_length/guide.md`，basis commit 當時的檔案，現已刪除）及 [Mux onetone guide](../../zcu_lab/v2/mux/onetone/guide.md)。
 - [FTF fixture 與牆鐘工具](../../tools/data/experiment_wall_time/)。原始問答與單列診斷收據未入庫；裁決、數字和限制記在正文。

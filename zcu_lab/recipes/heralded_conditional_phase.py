@@ -19,7 +19,7 @@ async def heralded_conditional_phase(
 ) -> ConditionalPhaseReport:
     """Scan CZ frequency with a mux herald and use the four-class joint crossing.
 
-    See [Read the joint conditional phase](../v2/heralded/conditional_phase/guide.md#read-the-joint-conditional-phase).
+    See [Read the figures](../v2/heralded/conditional_phase/guide.md#read-the-figures).
     Set ramsey_role (Form target), positive gate_count values, frequency_range
     in MHz and frequency_points (frequency.n → Expts). Omission keeps the Reset
     value. Null frequency_range clears both endpoints; other nulls go to the Form.

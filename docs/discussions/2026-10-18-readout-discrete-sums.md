@@ -19,7 +19,7 @@ flat integrated readout 只需要 ADC samples 的離散和。研究因此改為�
 
 這不是連續時間積分，也不改 evolution populations。遇到 shaped pulses、nonuniform grids、trace requests 或不良 eigensystems，保留原 field route。正式採用時 readout backend 從 v5 升為 v6，不留舊 replay 相容層。
 
-本文保存 main `f152eff67` 以前的推導與量測。[ADC README](../../lib/zcu_tools/simulate/adc/README.md)與 [FTF README](../../lib/zcu_tools/experiment/ftf/README.md)擁有契約。
+本文保存 main `f152eff67` 以前的推導與量測。[ADC README](../../lib/zcu_tools/simulate/adc/README.md)與 [FTF README](../../lib/zcu_tools/simulators/ftf/environment/README.md)擁有契約。
 
 ## 問題
 

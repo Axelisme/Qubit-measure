@@ -37,5 +37,5 @@ Rπ length 原本在每個 ADC window 加 0.11 µs，和讀出模組原先的長
 
 ## 依據
 
-- [Rπ length guide](../../zcu_lab/v2/twotone/ro_optimize/rpi_length/guide.md) 記錄了表單、序列與保存契約。
+- Rπ length guide（`zcu_lab/v2/twotone/ro_optimize/rpi_length/guide.md`，basis commit 當時的檔案，現已刪除）記錄了表單、序列與保存契約。
 - 使用者指示兩個 ADC window 掃描採同一長度差政策。原始任務工作檔未入庫。

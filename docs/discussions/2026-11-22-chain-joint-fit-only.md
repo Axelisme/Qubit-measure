@@ -3,7 +3,7 @@ date: 2026-11-22
 status: active
 superseded_by: null
 related:
-  - ../../lib/zcu_tools/analysis/README.md#readout-chain-k-cycle
+  - ../../lib/zcu_tools/analysis/README.md
   - ../../zcu_lab/v2/README.md#reading-routes
   - 2026-11-22-data-point-lines.md
   - 2026-11-22-fastflux-distortion-fit-failure.md
@@ -53,6 +53,6 @@ A、B 都保留了使用者認為不必要的巢狀擬合。第一讀也不改�
 
 ## 依據
 
-當時以舊版分析與保存的 amp Rabi 掃描比較三案；原調查工作檔、數據與比較輸出未入庫。固定審查候選又用合成資料分別辨識了「joint 成功卻畫不出投影」和「合法短 Ramsey 被第一讀 FFT 擋住」兩條路徑。實作契約見 [K-cycle 數值模組](../../lib/zcu_tools/analysis/README.md#readout-chain-k-cycle) 與[五族 operator guide 入口](../../zcu_lab/v2/README.md#reading-routes)。
+當時以舊版分析與保存的 amp Rabi 掃描比較三案；原調查工作檔、數據與比較輸出未入庫。固定審查候選又用合成資料分別辨識了「joint 成功卻畫不出投影」和「合法短 Ramsey 被第一讀 FFT 擋住」兩條路徑。實作契約見 [analysis README](../../lib/zcu_tools/analysis/README.md)（basis commit 的〈Readout chain K-cycle〉） 與[五族 operator guide 入口](../../zcu_lab/v2/README.md#reading-routes)。
 
 沿用 [GE 寫回保護](2026-11-22-ge-gate-split-from-diagnostic.md) 將數值結果和寫回預選分開的做法。區別 [fast-flux 擬合失敗](2026-11-22-fastflux-distortion-fit-failure.md)：它缺必要的主要 row fit，chain 這兩個分支只缺輔助資訊。第一讀連點和 shot SEM 遵循[量測點呈現規則](2026-11-22-data-point-lines.md)。

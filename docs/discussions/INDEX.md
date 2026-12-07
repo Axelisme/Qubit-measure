@@ -2,7 +2,7 @@
 
 **讀者：** framework-dev、agent。透過本索引與各篇討論快照查找設計討論、選項與裁決脈絡。
 
-討論紀錄是當時的快照，不擁有決策。撰寫規則見 [CLAUDE.md](../../CLAUDE.md) 的「討論紀錄」。
+撰寫門檻與格式見[文件規範〈討論紀錄〉](../documentation.md#討論紀錄)。
 
 ## Agent 介面
 
@@ -183,6 +183,7 @@
 
 ## Measure UI
 
+- 2026-12-06 [實驗 tab 的資料來源提示](2026-12-06-measure-tab-source-tooltip.md)：呈現位置。頂層實驗 tab tooltip 顯示 Run／載入來源、可用的原始 Entry／Point 與完整 Run ID；Analyze 留實驗摘要。
 - 2026-12-03 [Workflow 趨勢圖用點與誤差棒](2026-12-03-workflow-trend-errorbars.md)：圖形呈現。逐輪估計值畫點加誤差棒，設定值畫空心點，都不連線。
 - 2026-12-02 [Single-shot T1 的 gain 與 RF 分別決定分析座標](2026-12-02-singleshot-t1-sweep-analysis-coordinates.md)：分析座標。只有 gain 能用 AC-Stark 係數換算光子數，RF 在 GUI 和 Notebook 都使用原始 MHz。
 - 2026-12-01 [實驗圖標題只寫實驗名稱](2026-12-01-experiment-figure-titles.md)：圖形呈現。標題可補重要分析結果或區分圖的用途，不重複軸上的量與單位。
@@ -237,6 +238,7 @@
 
 ## 模組邊界
 
+- 2026-12-06 [舊 Fluxdep 頻譜升級移到 migrations](2026-12-06-fluxdep-spectrum-upgrade-owner.md)：職責歸屬。舊集合由離線工具轉換，測試呼叫同一入口；runtime 仍只接受 v2，舊腳本不留轉接。
 - 2026-11-15 [模擬器封閉成子模塊](2026-11-15-simulator-closed-submodule.md)：依賴邊界。`simulate` 不 import `zcu_tools` 其他 package，邊界型別歸它，裝置模型由使用方經介面聲明，決策見 [ADR-0072](../adr/0072-module-boundaries.md#模擬器是封閉的子模塊模型由使用方聲明)。
 - 2026-11-17 [封閉 simulate 的搬遷順序](2026-11-17-simulate-closure-expand-order.md)：搬遷順序。被 contract 擋住的暫時轉出改放在允許的方向（新位置轉出舊定義），分批改 importer，最後一票才搬定義，main 不出現 re-export。
 - 2026-11-14 [Lab 依賴只經 assembly 入口](2026-11-14-lab-dependency-boundary.md)：依賴邊界。組合根與開發工具只直接 import assembly，migrations 保留格式遷移所需的直接依賴，決策見 [ADR-0072](../adr/0072-module-boundaries.md)。
@@ -298,6 +300,7 @@
 - 2026-12-04 [One-tone 用同一條 IQ 檢查兩個 pole](2026-12-04-onetone-two-pole-analysis.md)：分析選項。保留 One pole 預設；Two poles 只發布資料支持的結果，拆分與未拆分都不提出寫回。
 - 2026-12-04 [在 Analyze 表單預填電延遲](2026-12-04-onetone-delay-seed.md)：分析選項。用 Run／Load 的固定來源預填，清空即自動搜尋，不在擬合時補值。
 - 2026-12-04 [One-tone 頻譜擁有自己的分析選項](2026-12-04-onetone-freq-analysis-options.md)：刪除或收窄。Python 入口只收實驗的選項，共用的 One pole 擬合不變。
+- 2026-12-03 [刪除舊讀出鏈原型](2026-12-03-remove-old-readout-chain.md)：刪除或收窄。移除循環式讀出鏈、two-tone 讀出鏈掃頻及兩種讀出調參，不保留舊存檔相容層。
 - 2026-12-02 [FAST-DRAG 公式資產怎麼選渲染密度](2026-12-02-fast-drag-formula-render-density.md)：資料格式。用逐筆渲染密度保存可編輯的 FAST-DRAG 公式，不改其他波形的播放。
 - 2026-12-02 [FAST-DRAG 起始波形怎麼設計與保存](2026-12-02-fast-drag-designer.md)：波形設計。獨立設計器聯合搜尋 I 權重與 β，保護列出的一光子窗，並用 raw arb 保存待校準的波形。
 - 2026-11-30 [預設 hanger 的複數投影擬合](2026-11-30-onetone-hanger-projection.md)：數值選路。只替換 `onetone/freq` 的預設 hanger 擬合，將共振可用性與 delay 寫回分開。

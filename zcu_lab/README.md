@@ -1,7 +1,5 @@
 # zcu_lab
 
-**Last updated:** 2026-12-05，CZ gate 範本
-
 **讀者：** lab-author、agent。查找實驗室定義的套件邊界、註冊入口與操作文件。
 
 `zcu_lab` 只放實驗定義、實驗室宣告與各 workflow 自己的小工具。`zcu_tools` 提供實驗與前端框架，不反向 import 這個套件。GUI 組合根在 `apps/`，`scripts/app/` 只委派它們；agent MCP 組合根在 `mcp_servers/`。三個 GUI 與 measure MCP 取得同一種 lab 描述後注入框架；兩個 analysis MCP 只傳入 GUI module 名稱。
@@ -52,9 +50,9 @@ Templates 發布後不修改其內容；frozen dataclass 不會遞迴凍結範�
 Measure behavior 先註冊 components，再以 `lab.templates` 建 Registry，呼叫 `lab.register_experiments(registry)` 填入 adapters。
 [路徑提示工具](../tools/README.md#registry-key-paths) 在同一個註冊呼叫傳入 `record_source`。每次 `Registry.register` 成功後，Lab 把該 key 與直接宣告 Adapter 或 factory 的模組物件交給 callback。來源不存進 Registry，也不從 Run 推定。新增登錄列見 [Measure adapter authoring](v2/measure-authoring.md#目錄佈局)。
 [Two-qubit 實驗清單](v2/README.md#two-qubit-實驗清單)和 [heralded 家族](v2/heralded/README.md) 對應 New Tab 的兩個並列選單。各入口有自己的 registry key 與 guide；開啟舊 Native 檔時，依家族 README 的 tag 對照選新入口。
-[definitions.py](definitions.py) 註冊 AC Stark spectroscopy 的 `twotone/ac_stark` 與 Ramsey 的 `twotone/ac_stark_ramsey`。Ramsey 操作見 [AC Stark Ramsey guide](v2/twotone/ac_stark_ramsey/guide.md#序列與設定)。
-Library 新建直接讀 `registry.templates`。`definitions.register_all` 綁同一份 catalog 給 chain_length 與 rpi_length，供兩張表在沒有擷取模組時取得長度差。
-Reload 保留既有範本與元件註冊，不重新 bootstrap components。兩張表的 factory 重新綁到該次註冊收到的 Registry 範本。
+[definitions.py](definitions.py) 註冊 AC Stark spectroscopy 的 `twotone/ac_stark` 與 Ramsey 的 `twotone/ac_stark_ramsey`。Ramsey 操作見 [AC Stark Ramsey guide](v2/twotone/ac_stark_ramsey/guide.md#sequence-and-key-settings)。
+Library 新建直接讀 `registry.templates`。
+Reload 重建 adapter catalog，保留既有範本與元件註冊，不重新 bootstrap components。
 Import 不執行註冊，重複 bootstrap 按接收 registry 的規則報錯。
 
 `components/` 擁有具體元件 model、wiring、module 槽與內建角色。`base.py` 放共用欄位與基礎元件；`qubit.py` 放共用 qubit 欄位與 wiring。Fluxonium、transmon、resonator、JPA 與 mux 各有獨立子模組。`__init__.py` 提供公開匯出與明確註冊入口。Model 自行宣告 ext 與 extra 策略，普通字串引用在 resolve 時解析。GUI behavior 與 measure MCP server 消費 lab 的 registrar，明確 bootstrap；兩個 analysis MCP 不註冊 components。Notebook caller 可呼叫 `components.register_all(component_registry)`。框架只提供容器、kind 查表、角色解析與來源記錄。

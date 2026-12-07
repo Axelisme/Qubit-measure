@@ -1,24 +1,30 @@
-**讀者：** operator、agent。用 herald 分組的 Ramsey 條紋估計 idle ZZ 頻差。
+# Heralded conditional Ramsey and idle ZZ
 
-# Heralded conditional Ramsey 與 idle ZZ
+**Readers:** operator, agent. Estimate the idle ZZ frequency shift from Ramsey fringes grouped by herald class.
 
-每發做 **可選 Reset → mux herald → spectator I 或 Xπ → target π/2 → 自由演化 → target π/2 相位投影 → mux 終端讀出**。Herald 在 spectator 脈衝之前分類。Native 存檔保留 herald 與終端的所有聯合計數，不在取數時做 herald 篩選。
+The main estimate compares the signed fringe frequencies for actual spectator g and e.
 
-## 設定表單
+## Sequence and key settings
 
-- 核對 [qubit 位置與 mux tone 次序](../../two_qubit/guide.md#綁定位置與讀出-tones)，不需綁 coupler。**Ramsey target** 選做 Ramsey 的 qubit。兩顆的 Xπ 與 Xπ/2 引用各自 slot；同一顆用同一 drive channel，兩顆分用不同 channel。
-- **Mux readout** 的兩個位置都需要 GE Post 的 circles 與半徑。Herald 與終端共用這份設定。用 `post_delay` 留出 herald 後的等待。**Reset** 留白時不發 reset，但仍做 herald。
-- **Programmed Ramsey detuning** 要填非零值，絕對值大於預估 |ζ| 加 target 頻率誤差。第二個 π/2 的相位加上 `360° × detuning (MHz) × actual delay (µs)`，不改 RF。**Ramsey free-evolution delay** 從 0–10 µs、101 點起填，至少要六個不同且等距的實際延遲。最快條紋每週期留至少十點。
-- **Coupler DC source** 留白時不動 DC。若掃 bias，將 **Coupler DC bias sweep** 用 **DC source unit** 所選的單位填寫。Run 結束或 Stop 不復原偏壓，也不補償其他 loop。
+Each shot runs **optional Reset → mux herald → spectator I or Xπ → target π/2 → free evolution → target π/2 phase projection → terminal mux readout**. Herald classifies before the spectator pulse. Native files retain all joint herald and terminal counts. Acquisition does not filter by herald.
 
-## 判讀頻差
+- Check [qubit positions and mux tone order](../../two_qubit/guide.md#bind-qubit-positions-and-readout-tones). No coupler binding is required. Choose the Ramsey qubit in **Ramsey target**. Each qubit's Xπ and Xπ/2 reference its own slots. Pulses on the same qubit share one drive channel, and the two qubits use different channels.
+- Both **Mux readout** positions need GE Post circles and radii. Herald and terminal reads share these settings. Use `post_delay` to leave time after herald. Leaving **Reset** blank skips reset but not herald.
+- Fill **Programmed Ramsey detuning** with a nonzero value whose magnitude exceeds the expected |ζ| plus the target frequency error. The second π/2 phase adds `360° × detuning (MHz) × actual delay (µs)` without changing RF. Start **Ramsey free-evolution delay** at 0–10 µs with 101 points. Use at least six distinct, evenly spaced actual delays and at least ten points per period of the fastest fringe.
+- Leave **Coupler DC source** blank to leave DC unchanged. For a bias sweep, fill **Coupler DC bias sweep** in the units selected in **DC source unit**. The scan does not restore the bias on completion or Stop or compensate other loops.
 
-按 **Analyze**。主圖把每個 bias 的實際 spectator g／e 分在兩欄。每欄用 gg 和 target herald e、spectator herald g 的一類擬合。後者在 Qubit1 target 是 eg，在 Qubit2 target 是 ge。先反轉該類的 target 對比。兩條共用頻率，分別擬合振幅、偏移、相位和衰減時間。
+## Read the figures
 
-獨立診斷圖顯示 gg-only，以及 spectator herald e 的兩類。後兩類的實際 g 對應 Xπ，實際 e 對應 I。這三種擬合都不進主估計。Herald Other 留在資料，不進擬合。終端 Other 在對比分子計零，仍留在分母。未量測點與該類零發點都不畫成零。
+Select **Analyze**. At each bias, the main figure separates actual spectator g and e into two columns. Each column fits gg and the group with target herald e and spectator herald g. The second group is eg for Qubit1 target and ge for Qubit2 target. Reverse the target contrast for that group first. The two curves share a frequency and have separate fitted amplitudes, offsets, phases and decay times.
 
-ζ 是實際 spectator e 的有號頻率減去 g 的有號頻率。兩個頻率都需符合 [Idle ZZ 的同側條件](../../two_qubit/idle_zz/guide.md#決定是否採用頻差)。若頻率距離 0 或兩倍 detuning 絕對值不超過 `max(1 / 延遲窗長, 頻率 SE)`，該支不定符號。缺必要分類、缺延遲或頻率不能定符號時，保留可得的點與診斷，不用 gg-only 補 ζ。只缺診斷類不會擋住主估計。
+Separate diagnostics show gg-only and the two groups with spectator herald e. In those two groups, nominal Xπ maps to actual g and nominal I to actual e. None of these three fits enters the main estimate. Herald Other stays in the data but does not enter the fits. Terminal Other contributes zero to the contrast numerator and stays in the denominator. Missing measurements and points with zero shots in a class are not plotted at zero.
 
-量測點的誤差棒是逐發抽樣的 shot SEM。頻率的 ± 是 fit SE，ζ 的 SE 由兩支頻率 SE 平方和開根。用圖上的 R² 和正規化殘差 RMS 檢查各條曲線是否貼近量測點，這兩項不作為擬合門檻。掃多個 bias 時，摘要只列可估點數和掃描點數。各點的 ζ 與 fit SE 在 `zeta` 圖，條紋與無法估計的原因在各點的主圖和診斷圖。優先複測 |ζ| 低且誤差可辨的點。這個估計不代表各 herald 類的製備污染相同，也不寫回設定。
+ζ is the signed frequency for actual spectator e minus that for g. Both frequencies must satisfy the [Idle ZZ same-sign conditions](../../two_qubit/idle_zz/guide.md#assign-the-frequency-sign). If the magnitude of a frequency is within `max(1 / delay span, frequency SE)` of 0 or twice the absolute detuning, that branch has no assigned sign. If a required class or delay is missing or a frequency sign is indeterminate, the available points and diagnostics remain. The gg-only fit does not replace ζ. A missing diagnostic group alone does not block the main estimate.
 
-共用操作見 [量測流程](../../operator-workflow.md)。
+On the main and diagnostic figures, error bars on the measured fringe points show the shot standard error of the mean (SEM) of the target qubit contrast `(Ne − Ng) / N`. The SEM comes from that herald group's shot counts at the point. Terminal Other counts in `N`. Fewer than two shots give no bar. The bar reflects only sampling uncertainty from those shots, not fit uncertainty or spread across rounds. The ± next to a frequency is the fitted frequency's standard error (SE) from the parameter covariance. The ζ SE is the square root of the sum of the two squared frequency SEs. For each trace, R² compares the fit with predicting the mean: `1 − Σ(y − y_fit)² / Σ(y − ȳ)²`. Here `y` is the measured contrast at the fitted points, `y_fit` is the fit at those points, and `ȳ` is the mean of `y`. A value of 1 means an exact fit, 0 means no better than the mean, and a negative value means worse. Normalized residual RMS, labeled `residual RMS/span`, divides the root mean square of the residuals by the observed range `max(y) − min(y)` of the fitted points. Neither is a fit threshold. For multiple bias points, the summary lists only the number of estimable points and the total number scanned. The `zeta` figure shows ζ at each point, with error bars that show the ζ SE. The main and diagnostic figures at each point show the fringes and why an estimate may be missing.
+
+## Next step
+
+Remeasure low-|ζ| points first when their uncertainties allow you to distinguish them. This estimate does not imply equal preparation contamination across the herald classes and does not write back settings.
+
+See [`zcu_lab/v2/operator-workflow.md`](../../operator-workflow.md) for the shared GUI steps.

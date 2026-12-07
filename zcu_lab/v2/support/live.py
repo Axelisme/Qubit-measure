@@ -27,14 +27,26 @@ def live_line(axes: Axes, *, num_lines: int = 1) -> AttachedLine:
     return AttachedLine(axes, num_lines=num_lines)
 
 
-def live_errorbar(axes: Axes, *, num_lines: int = 1) -> AttachedErrorbar:
-    """Attach num_lines lines with vertical error bars to axes.
+def live_errorbar(
+    axes: Axes,
+    *,
+    num_lines: int = 1,
+    connect: bool = True,
+    capsize: float = 0.0,
+    label: str | None = None,
+) -> AttachedErrorbar:
+    """Attach num_lines series with vertical error bars to axes.
 
-    num_lines must be positive. AttachedErrorbar.set(xs, signals, yerr)
-    updates the points and symmetric error lengths and returns changed artists.
-    NaN errors omit the bar, not the point. No refresh or dispatch is performed.
+    num_lines must be positive. The default connects dots; connect=False uses
+    circles without a line. Positive capsize sets cap size in points; zero
+    or negative omits caps. Label names each series; None leaves it unnamed.
+    Call axes.legend() separately to show the legend. AttachedErrorbar.set
+    updates point, bar and cap artists in place and returns them. NaN errors
+    omit the bar and caps, not the point. No refresh or dispatch is performed.
     """
-    return AttachedErrorbar(axes, num_lines=num_lines)
+    return AttachedErrorbar(
+        axes, num_lines=num_lines, connect=connect, capsize=capsize, label=label
+    )
 
 
 def live_scatter(axes: Axes) -> AttachedScatter:

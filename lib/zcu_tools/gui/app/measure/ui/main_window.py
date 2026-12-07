@@ -16,7 +16,7 @@ from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any, Literal
 
 from qtpy.QtCore import QCoreApplication, QEvent, QSize, Qt, QTimer
-from qtpy.QtGui import QCloseEvent, QResizeEvent
+from qtpy.QtGui import QCloseEvent, QCursor, QResizeEvent
 from qtpy.QtWidgets import (
     QApplication,
     QDialog,
@@ -27,6 +27,7 @@ from qtpy.QtWidgets import (
     QStackedWidget,
     QStatusBar,
     QTabWidget,
+    QToolTip,
     QVBoxLayout,
     QWidget,
 )
@@ -59,7 +60,7 @@ from zcu_tools.resources.entry import RoleResolutionError
 from .diagnostic_notice import DiagnosticNotice
 from .exp_tab_widget import ExpTabWidget, TabActions
 from .main_dialog_registry import MainDialogRegistry
-from .main_window_activity import activity_marker_presentation
+from .main_window_activity import tab_header_presentation
 from .main_window_events import MainWindowEventCoordinator
 from .main_window_tab_list import configure_tab_bar
 from .main_window_toolbar import MainWindowToolbar
@@ -76,7 +77,7 @@ if TYPE_CHECKING:
     from zcu_tools.cfg_model import TemplateDef
     from zcu_tools.gui.app.measure.controller import Controller, ViewSnapshot
     from zcu_tools.gui.app.measure.remote import RemoteControlAdapter
-    from zcu_tools.gui.app.measure.services import TabSnapshot
+    from zcu_tools.gui.app.measure.services import RunPaneSnapshot, TabSnapshot
     from zcu_tools.gui.app.measure.writeback import WritebackPane
     from zcu_tools.plotting.figures import FigureCollection
 
@@ -408,8 +409,10 @@ class MainWindow(QMainWindow):
         # A tab can be added while another tab is running. Project the current
         # State-owned running identity immediately instead of waiting for a new
         # lifecycle event.
-        self._set_tab_activity_marker(
-            tab_id, active=self._ctrl.tab_control.get_running_tab_id() == tab_id
+        self._render_tab_header(
+            tab_w,
+            active=self._ctrl.tab_control.get_running_tab_id() == tab_id,
+            run=snapshot.run,
         )
 
     def remove_tab_widget(self, tab_id: str) -> None:
@@ -545,28 +548,37 @@ class MainWindow(QMainWindow):
         if tab_w is not None:
             tab_w.clear_run_preview()
 
-    def _set_tab_activity_marker(self, tab_id: str, *, active: bool) -> None:
-        """Project Run activity on one top-level tab without storing busy state."""
-        tab_w = self._tab_widgets.get(tab_id)
-        if not isinstance(tab_w, QWidget):
-            return
+    def _render_tab_header(
+        self, tab_w: ExpTabWidget, *, active: bool, run: RunPaneSnapshot | None
+    ) -> None:
+        """Project both Run activity and source through one tooltip writer."""
         index = self._tabs.indexOf(tab_w)
         if index < 0:
             return
 
         tab_bar = self._tabs.tabBar()
         assert tab_bar is not None
-        label, color, tooltip = activity_marker_presentation(
-            self._tabs.tabText(index), active=active
+        header = tab_header_presentation(
+            self._tabs.tabText(index), active=active, run=run, tab_identity=id(tab_w)
         )
-        self._tabs.setTabText(index, label)
-        tab_bar.setTabTextColor(index, color)
-        tab_bar.setTabToolTip(index, tooltip)
+        self._tabs.setTabText(index, header.caption)
+        tab_bar.setTabTextColor(index, header.color)
+        previous = tab_bar.tabToolTip(index)
+        if previous == header.tooltip:
+            return
+        tab_bar.setTabToolTip(index, header.tooltip)
 
-    def _refresh_tab_activity_markers(self, running_tab_id: str | None) -> None:
-        """Derive every tab marker from the current State running identity."""
-        for tab_id in self._tab_widgets:
-            self._set_tab_activity_marker(tab_id, active=tab_id == running_tab_id)
+        if QToolTip.isVisible() and QToolTip.text() == previous:
+            position = QCursor.pos()
+            if (
+                QApplication.widgetAt(position) is tab_bar
+                and tab_bar.tabAt(tab_bar.mapFromGlobal(position)) == index
+            ):
+                QToolTip.showText(
+                    position, header.tooltip, tab_bar, tab_bar.tabRect(index)
+                )
+            else:
+                QToolTip.hideText()
 
     def refresh_run_lock(self, running_tab_id: str | None) -> None:
         logger.debug("refresh_run_lock: running_tab_id=%r", running_tab_id)
@@ -574,13 +586,14 @@ class MainWindow(QMainWindow):
         self._dialog_registry.set_running(
             running=running_tab_id is not None or workflow_busy
         )
-        self._refresh_tab_activity_markers(running_tab_id)
         self._toolbar.set_new_tab_enabled(enabled=True)
         for tab_id, tab_w in self._tab_widgets.items():
             if self._ctrl.tab_control.has_tab(tab_id):
-                tab_w.update_interaction_state(
-                    self._ctrl.tab_control.get_tab_snapshot(tab_id)
+                snapshot = self._ctrl.tab_control.get_tab_snapshot(tab_id)
+                self._render_tab_header(
+                    tab_w, active=tab_id == running_tab_id, run=snapshot.run
                 )
+                tab_w.update_interaction_state(snapshot)
         # Progress no longer cleared here — ProgressService.discard_operation on
         # the run's terminal path drops the container and notifies the tab's
         # listener, which re-renders to empty.
@@ -591,9 +604,12 @@ class MainWindow(QMainWindow):
         tab_w = self._tab_widgets.get(tab_id)
         if tab_w is None or not self._ctrl.tab_control.has_tab(tab_id):
             return
-        tab_w.update_interaction_state(
-            snapshot or self._ctrl.tab_control.get_tab_snapshot(tab_id)
+        current = snapshot or self._ctrl.tab_control.get_tab_snapshot(tab_id)
+        assert current.interaction is not None
+        self._render_tab_header(
+            tab_w, active=current.interaction.is_running, run=current.run
         )
+        tab_w.update_interaction_state(current)
 
     def refresh_context_panel(self) -> None:
         """Project current entry and point without submitting source commands.

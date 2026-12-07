@@ -2,8 +2,6 @@
 
 **讀者：** lab-author、framework-dev、agent。撰寫 Measure adapter、Form、recipe、operator guide 與校準 writeback。
 
-**Last updated:** 2026-12-04，recipe 保存收尾
-
 使用者入口見 [tutorial](../tutorial/README.md)。
 
 ## 目錄
@@ -95,7 +93,7 @@ Open／Reset 呼叫 `make_form(ctx)`，依固定來源建立 fresh input。Run �
 Form lowering 將表單結果轉成 adapter 的具名輸入，失敗時回報欄位或模型錯誤。
 Qt 呈現框架的 [Tab admission 決定](../../lib/zcu_tools/gui/app/measure/README.md#tab-admission)，另處理編輯器中尚未提交的解析錯誤。
 
-組合根以 `Registry(templates=TEMPLATES)` 注入預設持久範本，Library 新建選單也讀這份 catalog。chain_length 與 rpi_length 的 Form factory 由 `register_all` 綁定 `registry.templates`，讓長度差初值與 Form 展開使用同一份範本。
+組合根以 `Registry(templates=TEMPLATES)` 注入預設持久範本，Library 新建選單與 Form 範本展開都讀 `registry.templates`。
 範本儲存 Spec defaults 與 seeds，不維護另一份角色 shape／blank／ref 表。
 Library、writeback 與 Inspect 也使用 gui.form／FormEditor，透過 gui.form_adapter
 投影持久 Spec。Adapter 的 ModuleWriteback 直接提供 ModuleSpec proposal，不組編輯樹。
@@ -134,7 +132,7 @@ SweepCfg 的座標與 step 繼承 unit，點數不繼承掃描量的物理單位
 既有 cfg key 不因顯示文字改名，例如 `delays`、`delay` 與 `length` 都可顯示 Delay。
 共用但物理量不同的 range 必須說明單位由哪張實驗決定。
 Form 的 flux 掃描輸入使用 `flux_unit` 指定的裝置輸入單位，不用它推定 Result 或保存軸的單位。
-例如 [JPA bias survey](jpa/flux_onetone/guide.md#read-the-map-and-cuts) 的圖上 bias 軸與保存的 `fluxes` 軸都使用裝置原生 a.u.，不隨 Form 的 A／V／native 選項改標籤或換算。
+例如 [JPA bias survey](jpa/flux_onetone/guide.md#read-the-figures) 的圖上 bias 軸與保存的 `fluxes` 軸都使用裝置原生 a.u.，不隨 Form 的 A／V／native 選項改標籤或換算。
 Mux 的 n 是全部 tone 共用點數，不接受每個 tone 各自指定點數。
 清單各位置共用元素模型宣告的 `FieldMeta`；起始樹可按位置提供不同初值。兩者的分工見 [Native model lists](../../lib/zcu_tools/gui/form_adapter/README.md#native-model-lists)。
 
@@ -417,7 +415,7 @@ Live 投影與 Analyze 擬合都用狀態改變機率，只有 Analyze 提出 `$
 
 ## Record policy
 
-T1、T2Echo、T2Ramsey、TwoTone frequency 與對應的四個 mux adapter 共用下列記錄格式。
+T1、[Readout-chain T1](readout_chain_t1/guide.md)、T2Echo、T2Ramsey、TwoTone frequency 與對應的四個 mux adapter 共用下列記錄格式。
 每筆 `record` 包含：
 
 - `devices` 是 Run 開始前的完整 `RunMetadataContent(record.metadata).device_snapshot` 深拷貝，必須為 dict。
@@ -483,7 +481,18 @@ Dotted 的 device value／period NaN cell 視為缺席，inf／bool 仍拒絕。
 ## Operator guide 格式
 
 Adapter guide 是 prose，不是 machine contract。內容放在實驗同目錄的 UTF-8 Markdown 檔。
-Markdown 章節可自由安排。內容依 [Gd1–Gd3](figure-style.md#operator-guide) 的六項、保留條件與必留項撰寫。表單只有初值而沒有等價來源說明時，只為操作員必須自行設定的關鍵參數補最短的來源公式。
+依[文件語言](../../docs/documentation.md#文件語言)用英文撰寫。每份以 `Guide(markdown=...)` 宣告的 adapter guide 都先在開頭段落寫量測目的。[讀者宣告](../../docs/documentation.md#讀者宣告)的用途句可以兼作這段量測目的。
+接著依序放這三個 H2：
+
+1. `## Sequence and key settings`
+2. `## Read the figures`
+3. `## Next step`
+
+家族 guide、recipe guide 和 field guide 不套用這個骨架。其他 H2 可以放在三者之間或之後，H3 自由安排。
+
+使用者 2026-12-06 裁定。原始討論未入庫。
+
+內容依 [Gd1–Gd3](figure-style.md#operator-guide) 的六項、保留條件與必留項撰寫。表單只有初值而沒有等價來源說明時，只為操作員必須自行設定的關鍵參數補最短的來源公式。
 通用 GUI 操作連到 [操作員共用流程](operator-workflow.md)。Recipe 留空語意與確切失敗階段若已由已發布的 `Field.description` 或 schema 完整說明，guide 不重述；兩者不等價時保留必要說明。
 
 撰寫 inline pulse 的時序說明時，從 [Program modules 的原生寫法](../../lib/zcu_tools/program/v2/modules/README.md#原生寫法) 查播放結尾，再到 [`Pulse`](../../lib/zcu_tools/program/v2/modules/pulse.py) 查 `pre_delay` 與 `post_delay`。要區分 Readout 的播放結尾與 ADC window，查 [Readout configuration](../../lib/zcu_tools/program/v2/modules/README.md#readout-configuration) 的 `PulseReadout` 段，搜尋 `pre_delay`、`post_delay` 與 `trig_offset`。
@@ -643,15 +652,15 @@ Alias 未綁、namespace／path 錯誤與來源讀取故障保留 owner 錯誤�
 | Twotone freq、power_dep、flux_dep，共 3 個頻譜 adapter | 維持 1 µs |
 | Lookback、Onetone freq／power_dep／flux_dep、Mux Onetone、JPA flux_onetone／check，共 7 個 | 維持各自原值 |
 
-普通 T1 的掃描終點為上述時間尺度的五倍，缺 T1 時為 150 µs。[Fast-flux T1](fastflux/t1/guide.md#set-up-the-scan) 的磁通脈衝時長 Stop 只從有效的校準 T1 推算，缺值時留給操作者填寫，不取 shot 間等待的初值。
+普通 T1 的掃描終點為上述時間尺度的五倍，缺 T1 時為 150 µs。[Fast-flux T1](fastflux/t1/guide.md#sequence-and-key-settings) 的磁通脈衝時長 Stop 只從有效的校準 T1 推算，缺值時留給操作者填寫，不取 shot 間等待的初值。
 T1 with tone 的掃描終點依序使用歷史 t1_with_tone、普通 T1、30 µs，再乘五。
 只有缺值才下探下一來源；tone T1 無效時留空，不跳過它。
 自然等待仍用普通 T1，不用 tone T1。這些初值不保證熱平衡或指定保真度。
 Reps、rounds、shots、點數與其他特殊時序不因等待政策改動。
 
 固定 tone T1 的[寫回](singleshot/t1_tone/guide.md#next-step)提供 `ext.t1_with_tone`。
-三個表單用這個值作為 Stop 初值來源：[固定 tone 的 Probe exposure time Stop](singleshot/t1_tone/guide.md#key-settings)，
-以及[增益掃描的 Probe length Stop](singleshot/t1_tone_sweep/guide.gain.md#key-settings)與[頻率掃描的 Probe length Stop](singleshot/t1_tone_sweep/guide.freq.md#key-settings)。
+三個表單用這個值作為 Stop 初值來源：[固定 tone 的 Probe exposure time Stop](singleshot/t1_tone/guide.md#sequence-and-key-settings)，
+以及[增益掃描的 Probe length Stop](singleshot/t1_tone_sweep/guide.gain.md#sequence-and-key-settings)與[頻率掃描的 Probe length Stop](singleshot/t1_tone_sweep/guide.freq.md#sequence-and-key-settings)。
 在程式中搜尋 `ext.t1_with_tone` 找寫回與來源選擇，搜尋 `with_tone=True` 找表單呼叫點。
 
 ### Probe 與 Rabi

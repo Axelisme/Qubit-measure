@@ -1,7 +1,5 @@
 # Analysis entry selection
 
-**Last updated:** 2026-11-17，global aliases 觀察
-
 **讀者：** framework-dev、agent。兩個分析 GUI 共用的 entry/component 選擇與 native 光譜載入接口。
 
 `entry.AnalysisEntry.open(project_root, entry)` 只開 entry 並列合法 components，不解析 alias。

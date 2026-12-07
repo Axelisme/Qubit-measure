@@ -4,8 +4,6 @@ status: accepted
 
 # 0063 — Persistence：保存權威與資料契約
 
-**Last updated:** 2026-11-17，global／point 共用一套參數型別與單檔開檔入口
-
 ## 脈絡
 
 App memento、Experiment Data File、workflow run artifact、`params.json`、RecordTable 和 waveform asset 都會落盤，但保存目的不同。以檔案格式統一它們，會讓通用讀寫層決定量測語意、完成條件或使用者路徑政策。本決策依保存目的分配權威，不建立統一的 persistence service。格式、欄位和各類資料的操作細節由各 owner 維護。

@@ -1,7 +1,5 @@
 # program/v2
 
-**Last updated:** 2026-12-04，原生 QICK 模擬取數
-
 **讀者：** lab-author、framework-dev、agent。查找 V2 program 公開 API、型別契約與編譯規則的 owner。
 
 ## 原生寫法與具名 timeline
@@ -170,21 +168,8 @@ Label、讀取索引與讀取數以移除遮罩來源消耗的讀取後的資料
 `IQ(read, offset_corrected=True)` 在加總前對單 ADC、單次積分讀取扣除 QICK IQ offset；其餘 IQ 軸仍使用未扣 offset 的正規化 IQ。
 Static PFB 在 reducer 處理該輪時讀當次 acquisition 的 ADC 設定；缺設定拋 `RuntimeError`。
 校正零點與 opt-in 邊界見 [ADR-0074](../../../../docs/adr/0074-flat-readout-module.md#選用校正後的-iq-矩)，使用限制見 [summed acquisition](../README.md#summed-acquisition)。
-`chain_sweep_sums(prog, read)` 處理單一 fixed Repeat 內的 PulseReadout，回傳每點 12 × 12 augmented sums。
-`thermal_chain_sums(prog, read)` 處理同一 PulseReadout 的 16 次連讀，可展開或放在單一 fixed Repeat。
-每點回傳 108 欄：shot count 與 107 個 sums，跨保留的 reps 與已完成的 rounds 只加總。
-Sums 保留 R1..R16 的 I/Q means、R1 self moments、全部 15 個相鄰對與 (R1,R3)、(R1,R4)、(R1,R5)。
-每對保留 II′、IQ′、QI′、QQ′ 四個 components，reducer 不套分析權重。
-Caller 安排熱平衡等待與沒有 drive 的連讀；reducer 檢查 owner、read 數與同 ADC 沒有其他 triggers，不檢查 drive 或 timing 內容。
-`chain_cycle_sums(prog, read)` 處理每 rep 16 次 PulseReadout 的 cycle，回傳每點 66 × 66 augmented sums；D 排列由 caller 保證。
-`rpi_sums(prog, read)` 選一個 fixed Repeat（至少 16 reads）內的 PulseReadout，
-每個 rep 是獨立 cycle，lag 1..15 只在 cycle 內配對。
-多 setting 時必須將 reps 放在最內層。統計量跨 reps 與 rounds 累加，
-35 欄輸出保留完成的 cycle 數與 sums/counts，固定 H=1 的單段長度由總 reads／cycle 數恢復。
-Caller 負責 Rπ 排程與無 relax 等待。Rep 之間的斷流不影響 lag，
-reducer 不檢查 π 校準，也無法偵測 cycle 內未觀察到的物理斷流。
 
-這些 reducer 在編譯後解析 label；pulse 與 mux readout owners 一起判定唯一性。
+`shot_sums` 與 `mux_iq_sums` 在編譯後解析 label；pulse 與 mux readout owners 一起判定唯一性。
 Read-count 限制、外積總和與取消契約見 [summed acquisition](../README.md#summed-acquisition)。
 `shot_sums` 等 reducer 回傳的 sums 與 moments 是分析輸入，不是誤差估計。
 框架不提供通用的 uncertainty estimator；各分析 consumer 依模型選擇估計方法，見[分析子模組](../../analysis/README.md#子模組)。

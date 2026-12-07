@@ -81,7 +81,7 @@
 
 - 壞例：只畫 fit，或用同一組 marker 畫模型與資料。
 - 好例：Ding 圖 5-13(b)（頁 157）可直接對照 RB 的量測點與模型線。本地作圖時，分列各組的量測與模型 legend，並用至少 200 點算模型線，讓模型網格不受量測點疏密限制。
-- 頻譜要先選峰再畫 fit 時，用 [fitting 的 Peak candidates](../../lib/zcu_tools/analysis/fitting/README.md#peak-candidates) 對照 `twotone/freq` 的局部策略與 `twotone/chain` 的預設策略。
+- 頻譜要先選峰再畫 fit 時，用 [fitting 的 Peak candidates](../../lib/zcu_tools/analysis/fitting/README.md#peak-candidates) 對照 `twotone/freq` 使用的局部選峰與擬合窗口。
 - 時域 fit 的具名欄位見 [fitting 的 Named fitting results](../../lib/zcu_tools/analysis/fitting/README.md#named-fitting-results)。
   [單 qubit Ramsey](twotone/time_domain/t2ramsey/core.py) 的 `fit_decay_fringe` 用量測點擬合，再用 `decaycos(fit_delays, *fit.params)` 在密網格上計算同次擬合的曲線，不重跑 fit。
 
@@ -173,12 +173,12 @@ GUI 依 adapter 的 [capability](gui-contracts.md#capability-宣告與實作) �
 
 ### R10：圖放理論重點，採集設定放摘要
 
-圖上放物理量、模型、擬合結果與判讀所需的標註。不要把 run 身分或採集設定印在圖上。存檔路徑已有實驗名與 run id。除了定位 run 的實驗名與 run id，GUI 與 MCP 的可見 Analyze 摘要只由 adapter 補上該次 cfg 的 Reps×Rounds，以及實驗已回傳的實際施加值，例如 detune。不列完成輪數、是否提前停或 shot 數。
+圖上放物理量、模型、擬合結果與判讀所需的標註。不要把 Run 身分或採集設定印在圖上。把滑鼠移到頂層實驗 tab，可查看本次 Run 或載入的檔名，以及檔案或 Run 記錄中可用的原始 Entry／Point 與完整 Run ID。不用先 Analyze。GUI 與 MCP 的 Analyze 摘要採用 adapter 提供的該次 cfg 的 Reps×Rounds，以及實驗已回傳的實際施加值，例如 detune。不列完成輪數、是否提前停或 shot 數。
 
 Run 身分與採集摘要是呈現資料，不寫進原生結果的 JSON `summary`，也不擴充 `RunMetadata`。各實驗依需要決定是否在 Result 保存實際施加值。MCP 的 Analyze 回覆沿用 [RPC handler 提供的 `presentation`](../../lib/zcu_tools/gui/app/measure/remote/handlers/analysis.py)，獨立傳遞來源 run id。GUI 與 MCP 共用的摘要讀取契約見 [Analysis presentation](../../lib/zcu_tools/gui/app/measure/remote/README.md#analysis-presentation)。原生結果欄位的命名見 [S2](#s2report-的數值沿用-analyze-摘要名稱)。
 
 - 壞例：Ramsey 圖標題塞了 run id 和初始設定，摘要卻只重複表單初值，沒寫實驗回傳的實際 detune。
-- 好例（本地改寫示例）：圖上只保留判讀條紋和 T2* 需要的量與標註。同次 Analyze 摘要在實驗名與 run id 旁列「Reps×Rounds 1000×10；實際 detune 0.400 MHz」。Ding 圖 5-9(e)（頁 152）的相位圖集中在判讀所需的 180° 參考線與候選頻率。
+- 好例（本地改寫示例）：圖上只保留判讀條紋和 T2* 需要的量與標註。同次 Analyze 摘要列「Reps×Rounds 1000×10；實際 detune 0.400 MHz」。要確認這是哪次 Run，就看實驗 tab 的 tooltip。Ding 圖 5-9(e)（頁 152）的相位圖集中在判讀所需的 180° 參考線與候選頻率。
 
 ### R11：一維資料的逐點誤差棒
 
@@ -262,14 +262,14 @@ Run 身分與採集摘要是呈現資料，不寫進原生結果的 JSON `summar
 
 ### Gd1：guide 內容檢查表
 
-寫給懂物理但沒看過實作的操作員。Guide 只寫下列六項，章節可合併，不必為不適用的項目留空段：
+寫給懂物理但沒看過實作的操作員，語言依[文件語言](../../docs/documentation.md#文件語言)。依 [Operator guide 格式](measure-authoring.md#operator-guide-格式) 安排開頭段落與三個 H2。Guide 只寫下列六項，不為不適用的內容留空小節：
 
-1. **量什麼。** 一至兩句說明量測目的與主要 observable。
-2. **序列。** 用文字示意一個週期的脈衝序列與讀出，可另附示意圖；宣告方式見 [Operator guide 格式](measure-authoring.md#operator-guide-格式)。
-3. **物理意義。** 說明擬合參數代表什麼，以及結果能辨識什麼。
-4. **關鍵參數。** 只說操作員必須自行決定的欄位怎麼設、為什麼。實驗專屬的必要校準、前置條件和 Run 前檢查留在 guide。
-5. **怎麼讀圖。** 說明每張圖支援的判斷與誤差棒的意義，見 [R1](#r1一張圖支援一個判斷) 與 [Gd3](#gd3解釋誤差棒與-fit-品質)。
-6. **下一步。** 說明結果怎麼用。有 writeback 時用一句說明它改哪個值；要依結果修正設定時寫出修正式與適用條件。
+1. **量什麼。** 在開頭段落用一至兩句說明量測目的與主要 observable。
+2. **序列。** 在 `Sequence and key settings` 用文字示意一個週期的脈衝序列與讀出，可另附示意圖。
+3. **關鍵參數。** 在 `Sequence and key settings` 說明操作員必須自行決定的欄位怎麼設、為什麼。實驗專屬的必要校準、前置條件和 Run 前檢查也放在這裡。
+4. **物理意義。** 在 `Read the figures` 說明擬合參數代表什麼，以及結果能辨識什麼。
+5. **怎麼讀圖。** 在 `Read the figures` 說明每張圖支援的判斷與誤差棒的意義，見 [R1](#r1一張圖支援一個判斷) 與 [Gd3](#gd3解釋誤差棒與-fit-品質)。
+6. **下一步。** 在 `Next step` 說明結果怎麼用。有 writeback 時用一句說明它改哪個值；要依結果修正設定時寫出修正式與適用條件。
 
 約 40 行是篇幅目標，不設硬性檢查。不要為了縮短而刪去必留項或讓 [R0 讀者包](#組讀者包) 缺少必要資訊。特例只有在操作員需要它來設定關鍵參數或判讀結果時才留，放入對應的項目。
 

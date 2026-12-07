@@ -4,9 +4,9 @@
 
 Measure free-evolution coherence from mean IQ as the time between π/2 pulses changes. The decay envelope gives T2*; the fitted fringe rate includes the applied phase ramp and the drive-to-transition mismatch.
 
-**Sequence:** common reset → simultaneous π/2 pulses → common delay → simultaneous phase-ramped π/2 pulses → mux readout. The delay starts after the longest first branch; shorter branches can accrue an extra fixed wait and phase.
+## Sequence and key settings
 
-## Key settings
+**Sequence:** common reset → simultaneous π/2 pulses → common delay → simultaneous phase-ramped π/2 pulses → mux readout. The delay starts after the longest first branch; shorter branches can accrue an extra fixed wait and phase.
 
 Bind the `mux` alias to a `group/mux` with matching qubits and resonators in readout order. Check the full **Readout** module, including frequencies and ADCs for inactive tones. If there is no readout slot, the inline starting values use group wiring and resonator calibrations; verify gain and timing before Run.
 
@@ -18,7 +18,7 @@ Choose each tone's calibrated **π/2 pulse** and set **Applied phase-ramp detune
 
 In `mux_t2ramsey`, omission retains settings. Null `participants` leaves a missing selection at the pre-Run readiness check unless an override fills it. Null `fit_fringe` or `fit_phase` is rejected by Analyze, after acquisition. See the [mux recipe inputs](../../../recipes/mux-guide.md#mux_t2ramsey).
 
-## Measurement and analysis
+## Read the figures
 
 Live `measurement_i` uses the original tone index `i`, not the participant-list row. Live and Analyze plot **IQ projection (a.u.)** versus requested free-evolution delay. This is the signed projection of mean IQ onto its principal axis, not a population. With fewer than two finite points, both plots use the I axis.
 
@@ -34,4 +34,4 @@ The ± on T2* and fringe rate is the fitted parameter's standard error. R² meas
 
 Writeback proposes `t2r`, a T2R sample at captured bias, and, with valid source and fringe inputs, a frequency correction. Read the Writeback review note for why a candidate was or was not preselected. Inspect the trace and fit before applying a proposal.
 
-Match the experiment and Run ID in the Analyze summary. The summary lists **Applied detune** when the Run measured the quantized ramp. It lists **π/2 pulse source frequency** and Reps×Rounds only from that Run's available configuration. Older Native files without saved Run values omit the applied detune. Loading never uses the current Form values. With a valid fringe fit and verified sign and phase wrap, use `new frequency = π/2 pulse source frequency + Applied detune − Fitted fringe rate` (MHz). If the fringe runs 0.002 MHz faster than the applied ramp, lower the source frequency by 0.002 MHz. An unsigned fringe alone cannot verify the sign: add a known positive increment to the ramp in a second Run and check that the resolved fringe rate increases by the same increment. If the sign is ambiguous or the actual ramp is unavailable, do not apply a frequency correction. Recalibrate pulses after changing the frequency; Apply does not change existing pulse modules. For shared controls see [zcu_lab/v2/operator-workflow.md](../../operator-workflow.md).
+Check the source Run ID in the experiment tab tooltip. The Analyze summary lists **Applied detune** when the Run measured the quantized ramp. It lists **π/2 pulse source frequency** and Reps×Rounds only from that Run's available configuration. Older Native files without saved Run values omit the applied detune. Loading never uses the current Form values. With a valid fringe fit and verified sign and phase wrap, use `new frequency = π/2 pulse source frequency + Applied detune − Fitted fringe rate` (MHz). If the fringe runs 0.002 MHz faster than the applied ramp, lower the source frequency by 0.002 MHz. An unsigned fringe alone cannot verify the sign: add a known positive increment to the ramp in a second Run and check that the resolved fringe rate increases by the same increment. If the sign is ambiguous or the actual ramp is unavailable, do not apply a frequency correction. Recalibrate pulses after changing the frequency; Apply does not change existing pulse modules. For shared controls see [zcu_lab/v2/operator-workflow.md](../../operator-workflow.md).

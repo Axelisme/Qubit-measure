@@ -1,7 +1,5 @@
 # cfg_model — 共享配置核心
 
-**Last updated:** 2026-12-05，module metadata 與 inline CZ pulse
-
 **讀者：** framework-dev。配置模型、持久 Spec 與 materialization 邊界速查。
 
 `cfg_model` 提供純資料配置模型與具名依賴契約，執行與 I/O 由 consumer 負責。
