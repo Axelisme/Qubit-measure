@@ -1,8 +1,4 @@
-"""Public routing policies for segment evolution.
-
-Remove the constructor conflict case when Engine stops accepting families.
-Keep the unknown per-call family and policy-sensitive reuse cases.
-"""
+"""Public routing policies for segment evolution."""
 
 from contextlib import closing
 
@@ -14,22 +10,13 @@ from .evolution._engine import batch, source
 
 
 @pytest.mark.parametrize("operation", [routing.evolve, routing.inspect_dispatch])
-@pytest.mark.parametrize(
-    ("engine_families", "families", "message"),
-    [
-        (None, ("not_a_family",), "unknown.*not_a_family"),
-        (("t4",), ("dop853",), "families.*conflict"),
-    ],
-)
-def test_invalid_allowlist_rejected_before_empty_acquire(
-    operation, engine_families, families, message
-):
+def test_invalid_allowlist_rejected_before_empty_acquire(operation):
     src = source()
     with (
-        closing(Engine(1, families=engine_families, backend="cpu")) as engine,
-        pytest.raises(ValueError, match=message),
+        closing(Engine(1, backend="cpu")) as engine,
+        pytest.raises(ValueError, match="unknown.*not_a_family"),
     ):
-        operation(engine, src, (), families=families)
+        operation(engine, src, (), families=("not_a_family",))
 
 
 def test_resolve_families_snapshots_allowlist_and_rejects_unknown_names():

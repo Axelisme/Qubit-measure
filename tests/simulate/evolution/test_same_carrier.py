@@ -15,7 +15,6 @@ from zcu_tools.simulate.evolution import (
     EnvelopeSpec,
     ModelSource,
     NoValidKernel,
-    RoutingHistory,
     SecularDrive,
     SecularModel,
     canonical_json,
@@ -25,6 +24,7 @@ from zcu_tools.simulate.evolution import (
 from zcu_tools.simulate.evolution.kernel import GuardResult, KernelContext, SegmentTable
 from zcu_tools.simulate.evolution.kernels.floquet import FloquetKernel
 from zcu_tools.simulate.evolution.kernels.multitone_rwa import MultitoneRWAKernel
+from zcu_tools.simulate.routing import RoutingHistory
 
 from ._engine import RecordingKernel, batch, run, source, track
 from .contract.floquet_cases import floquet_case

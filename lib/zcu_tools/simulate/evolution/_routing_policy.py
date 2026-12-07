@@ -17,15 +17,10 @@ class RoutingPolicy:
     families: frozenset[str] | None
 
     @classmethod
-    def resolve(
-        cls, families: Collection[str] | None, *, legacy: frozenset[str] | None = None
-    ) -> RoutingPolicy:
+    def resolve(cls, families: Collection[str] | None) -> RoutingPolicy:
         if families is None:
-            return cls(legacy)
+            return cls(None)
         requested = frozenset(families)
         if unknown := requested - _FAMILIES:
             raise ValueError(f"unknown kernel families: {sorted(unknown)}")
-        # Reject ambiguous policy only while the Engine constructor also accepts families.
-        if legacy is not None and requested != legacy:
-            raise ValueError("families conflict with the Engine constructor allowlist")
         return cls(requested)

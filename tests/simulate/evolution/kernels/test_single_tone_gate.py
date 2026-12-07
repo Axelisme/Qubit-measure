@@ -15,7 +15,6 @@ from zcu_tools.simulate.evolution import (
     FluxSchedule,
     FluxWaveform,
     ModelSource,
-    RoutingHistory,
     SecularDrive,
     SecularModel,
     SegmentShift,
@@ -30,6 +29,7 @@ from zcu_tools.simulate.evolution.kernel import (
 from zcu_tools.simulate.evolution.kernels import REGISTRY
 from zcu_tools.simulate.evolution.kernels._rwa_gate import GatePrepared
 from zcu_tools.simulate.evolution.workplan import WorkPlan
+from zcu_tools.simulate.routing import RoutingHistory
 
 from tests.simulate.evolution.contract.kernel_suite import KernelCase, reference
 

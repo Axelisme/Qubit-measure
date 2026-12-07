@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import warnings
 from collections import Counter
-from collections.abc import Collection, Generator, Mapping, Sequence
+from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
@@ -13,11 +13,7 @@ from threading import Lock
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Literal
 
-from zcu_tools.simulate.boundary import CancellationQuery
-
 if TYPE_CHECKING:
-    from ._capture import CaptureBuffer
-    from ._probe_memo import SampledRWAProbeMemo
     from ._routing_reuse import RoutingReuse
     from .kernel import Kernel
     from .kernels._dop853_opencl import OpenCLBackend
@@ -26,13 +22,11 @@ import numpy as np
 from numpy.typing import NDArray
 
 from ._envelope import sample_values
-from ._inspection import DispatchInspection
 from ._timeline_selection import select_points
 from ._validation import density, integers, owned, shape
 from .secular import (
     FluxSchedule,
     FluxWaveform,
-    ModelSource,
     SegmentShift,
     StarkOrderInversion,
 )
@@ -587,23 +581,10 @@ class Engine:
     routing_cache_bytes: nonnegative integer byte cap for immutable routing
         facts, including metadata. Defaults to 4 MiB; zero disables retention.
         This is not a process RAM cap. Numerical preparations live only for
-        one evolve; caller-owned complete preparations may use reuse().
+        one evolve; callers can validate exact results with `routing.reuse`.
     kernels: optional stateless internal Kernel collection replacing the
         production registry. Names must be unique. Missing required names and
         terminal guard rejections raise instead of silently rerouting.
-    families: optional collection of production family names allowed throughout
-        this acquire, including shared prefixes and deferred workers. None keeps
-        default routing; an empty collection allows no nonempty domain. Names
-        are copied at construction and unknown names raise ValueError. Dispatch
-        tries only allowed candidates, including more expensive alternatives;
-        family input preconditions still apply. Numerical guards, budgets and
-        inventory counts remain unchanged. A domain
-        with no admitted candidate raises RuntimeError naming the domain, caller
-        points and segments. No fallback is added outside that domain.
-        Valid names: t4, adiabatic_map, flux_dop853, slow_envelope, dyson,
-        single_tone_rwa, floquet_period, t6, single_tone_gate, shaped_sambe,
-        gate_cache, period_table, common_frame, multitone_gate, multitone_rwa,
-        floquet, dop853. kernels remains an internal collaborator seam.
     backend: "cpu" always uses CPU and never loads OpenCL. "auto" (default)
         checks OpenCL lazily at the first eligible DOP853 endpoint and uses
         it only when its batch price beats CPU. A failed device check leaves
@@ -627,11 +608,9 @@ class Engine:
         prepare chunks per worker. Scheduling does not change numerical admission.
 
     The zero-level model identity names the whole source, including absolute DC
-    flux. Every used model's explicit collapse operators also enter by content. Calls sharing a source serialize,
-    including across Engines. Caller-owned preparations must invalidate on any
-    input, source, budget or Engine change before asking reuse() to reprice
-    retained routing facts. No density, propagator, ADC or noisy output is kept
-    by Engine across evolves.
+    flux. Every used model's explicit collapse operators also enter by content.
+    Callers serialize operations sharing a source, including across Engines.
+    Engine retains no density, propagator, ADC or noisy output across evolves.
     close is idempotent and waits for active work. Empty work, a single timeline
     and workers=1 run inline. Other calls own a joblib threading pool only during
     evolve. Native BLAS uses one thread throughout evolve, coordinated across
@@ -643,13 +622,11 @@ class Engine:
         workers: int,
         *,
         kernels: Sequence[Kernel] | None = None,
-        families: Collection[str] | None = None,
         chunks_per_worker: int | None = None,
         routing_cache_bytes: int = 4 * 1024**2,
         backend: Literal["auto", "cpu", "opencl"] = "auto",
     ) -> None:
-        """Create an Engine under the execution and family contract above."""
-        from ._routing_policy import RoutingPolicy
+        """Create an Engine under the execution contract above."""
         from ._routing_reuse import RoutingReuse
         from .kernels import REGISTRY
         from .kernels._dop853_opencl import OpenCLBackend
@@ -658,7 +635,6 @@ class Engine:
             raise ValueError(f"unknown evolution backend: {backend!r}")
         if workers < 1 or (chunks_per_worker is not None and chunks_per_worker < 1):
             raise ValueError("workers/chunks must be positive")
-        self._families = RoutingPolicy.resolve(families).families
         collection = REGISTRY if kernels is None else kernels
         self._kernels = {kernel.name: kernel for kernel in collection}
         if len(self._kernels) != len(collection):
@@ -697,34 +673,6 @@ class Engine:
             backend = self._opencl
             return "cpu" if backend is None else backend.detect_execution_device()
 
-    def reuse(
-        self,
-        source: ModelSource,
-        key: bytes,
-        *,
-        cancel: CancellationQuery | None = None,
-        budget: float = 1e-3,
-    ) -> bool:
-        """Validate a caller's exact-content result against current source usage.
-
-        key is the same caller-owned content digest passed as reuse_key to the
-        successful evolve that produced the result. The caller must invalidate
-        its result on any content, source, budget or Engine change. True records
-        this acquire's complete inventory and permits reuse with no numerical
-        work. False records nothing: evolve the full acquire instead. Eviction,
-        a different source, disabled residency and a changed route return False.
-        Clearing source.history also returns False for old preparations until
-        evolve registers new facts, even if the selected route stays the same.
-        Calls sharing a source must serialize the check and subsequent evolve.
-        Optional cancel raises Cancelled when set; None has no cancellation
-        token. A closed engine raises RuntimeError.
-        """
-        from ..routing import reuse
-
-        return reuse(
-            self, source, key, families=self._families, budget=budget, cancel=cancel
-        )
-
     @contextmanager
     def defer_stark_order_warnings(self) -> Generator[None]:
         """Leave Stark-order reporting to a caller composing several evolves.
@@ -738,51 +686,6 @@ class Engine:
             yield
         finally:
             self._defer_stark_order.reset(token)
-
-    def evolve(  # noqa: PLR0913  # tolerated: capture is an independent per-call recording option; bundling it into an options type would hide it
-        self,
-        source: ModelSource,
-        batches: Sequence[TimelineBatch],
-        *,
-        budget: float = 1e-3,
-        cancel: CancellationQuery | None = None,
-        telemetry: bool = False,
-        reuse_key: bytes | None = None,
-        capture: CaptureBuffer | None = None,
-        probe_memo: SampledRWAProbeMemo | None = None,
-    ) -> EvolutionResult:
-        """Compatibility entry point; see `simulate.routing.evolve`."""
-        from ..routing import evolve
-
-        return evolve(
-            self,
-            source,
-            batches,
-            budget=budget,
-            cancel=cancel,
-            telemetry=telemetry,
-            reuse_key=reuse_key,
-            capture=capture,
-            probe_memo=probe_memo,
-        )
-
-    def inspect_dispatch(
-        self,
-        source: ModelSource,
-        batches: Sequence[TimelineBatch],
-        *,
-        budget: float = 1e-3,
-        cancel: CancellationQuery | None = None,
-    ) -> DispatchInspection:
-        """Compatibility entry point; see `simulate.routing.inspect_dispatch`."""
-        from ..routing import inspect_dispatch
-
-        return inspect_dispatch(self, source, batches, budget=budget, cancel=cancel)
-
-    @property
-    def legacy_families(self) -> frozenset[str] | None:
-        """Return the temporary constructor allowlist for internal routing."""
-        return self._families
 
     @contextmanager
     def execution_session(self) -> Generator[_ExecutionSession]:

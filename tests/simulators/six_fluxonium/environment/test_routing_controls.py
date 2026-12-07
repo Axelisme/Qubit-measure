@@ -8,7 +8,7 @@ from zcu_tools.cfg_model import MuxReadoutTone
 from zcu_tools.program.v2 import TimelineBuilder
 from zcu_tools.program.v2.modules.readout import MuxReadoutCfg
 from zcu_tools.simulate.boundary import RoundRequest
-from zcu_tools.simulate.evolution import RoutingHistory
+from zcu_tools.simulate.routing import RoutingHistory
 from zcu_tools.simulators.six_fluxonium.config import parse_six_fluxonium
 from zcu_tools.simulators.six_fluxonium.environment import runtime
 from zcu_tools.simulators.six_fluxonium.environment.routing import route_request

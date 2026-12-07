@@ -39,11 +39,11 @@ from zcu_tools.simulate.evolution import (
     FluxTerm,
     ModelSource,
     NumericModel,
-    RoutingHistory,
     SecularDrive,
     SecularModel,
     quantize_ns,
 )
+from zcu_tools.simulate.routing import RoutingHistory
 from zcu_tools.simulators.ftf.physics.flux import DELTA
 from zcu_tools.simulators.ftf.physics.local import (
     Matrix,

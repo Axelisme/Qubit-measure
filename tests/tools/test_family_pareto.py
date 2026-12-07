@@ -17,9 +17,9 @@ from zcu_tools.simulate.evolution import (
     NoValidKernel,
     PathDiagnostics,
     ReferenceResult,
-    RoutingHistory,
     write_reference,
 )
+from zcu_tools.simulate.routing import RoutingHistory
 
 from tests.tools.family_pareto_support import (
     engine_reference,

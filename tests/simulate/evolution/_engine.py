@@ -14,7 +14,6 @@ from zcu_tools.simulate.evolution import (
     EnvelopeSpec,
     FluxSchedule,
     ModelSource,
-    RoutingHistory,
     TimelineBatch,
 )
 from zcu_tools.simulate.evolution._dispatch import populate_work_plan
@@ -26,6 +25,7 @@ from zcu_tools.simulate.evolution.kernel import (
     SegmentTable,
 )
 from zcu_tools.simulate.evolution.workplan import WorkPlan
+from zcu_tools.simulate.routing import RoutingHistory
 
 from .contract.kernel_suite import synthetic_model
 

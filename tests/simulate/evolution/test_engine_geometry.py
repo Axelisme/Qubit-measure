@@ -14,9 +14,9 @@ from zcu_tools.simulate.evolution import (
     EnvelopeSpec,
     FluxSchedule,
     ModelSource,
-    RoutingHistory,
     SecularModel,
 )
+from zcu_tools.simulate.routing import RoutingHistory
 
 from ._engine import RecordingKernel, batch, run, source, track
 from .contract.kernel_suite import synthetic_model
@@ -199,8 +199,8 @@ def test_waveform_time_and_complex_samples_remain_distinct_in_one_acquire():
     )
 
 
-@pytest.mark.parametrize("entry", ["evolve", "inspect_dispatch"])
-def test_stop_during_geometry_skips_later_batches(entry):
+@pytest.mark.parametrize("operation", [routing.evolve, routing.inspect_dispatch])
+def test_stop_during_geometry_skips_later_batches(operation):
     cancel = Event()
     model = synthetic_model()
     recorded: list[dict[bytes, int]] = []
@@ -237,7 +237,7 @@ def test_stop_during_geometry_skips_later_batches(entry):
         closing(Engine(1, backend="cpu")) as engine,
         pytest.raises(Cancelled),
     ):
-        getattr(engine, entry)(src, (driven, later), cancel=cancel)
+        operation(engine, src, (driven, later), cancel=cancel)
 
     assert not recorded
 

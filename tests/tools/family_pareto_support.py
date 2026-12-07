@@ -7,11 +7,11 @@ from zcu_tools.simulate import routing
 from zcu_tools.simulate.evolution import (
     Engine,
     ReferenceResult,
-    RoutingHistory,
     write_frozen_index,
     write_reference,
     write_scene_record,
 )
+from zcu_tools.simulate.routing import RoutingHistory
 
 from tests.simulate.evolution.contract.accuracy_cases import accuracy_case, history_case
 from tools.family_pareto_inputs import Input, Scene, freeze_records

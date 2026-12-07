@@ -8,9 +8,10 @@ from threading import Barrier, Event, Lock
 import numpy as np
 import pytest
 from zcu_tools.simulate import routing
-from zcu_tools.simulate.evolution import Cancelled, Engine, EnvelopeSpec, RoutingHistory
+from zcu_tools.simulate.evolution import Cancelled, Engine, EnvelopeSpec
 from zcu_tools.simulate.evolution.kernel import KernelContext
 from zcu_tools.simulate.evolution.workplan import WorkPlan
+from zcu_tools.simulate.routing import RoutingHistory
 
 from ._engine import RecordingKernel, batch, source, track
 

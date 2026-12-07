@@ -94,9 +94,8 @@ def evolve(
     source: this round's model cache and initial DC density. batches: all
     template batches for the acquire. families: hard allowlist of production
     family names for this call, including prefixes and deferred rows. None
-    uses the Engine's temporary constructor allowlist, or allows all families.
-    An empty collection permits no nonempty domain. Unknown names or a list
-    conflicting with the Engine's constructor list raise ValueError at entry.
+    allows all families. An empty collection permits no nonempty domain.
+    Unknown names raise ValueError at entry.
     reuse_key: optional bytes digest of
     every input used by a caller-retained result, including any downstream
     inputs not present in batches. None skips registration for reuse(). A
@@ -143,7 +142,7 @@ def evolve(
     """
     if unexpected := options.keys() - _EvolveOptions.__annotations__.keys():
         raise TypeError(f"unknown evolve keyword arguments: {sorted(unexpected)}")
-    policy = RoutingPolicy.resolve(families, legacy=engine.legacy_families)
+    policy = RoutingPolicy.resolve(families)
     cancel = _cancel_query(options.get("cancel"))
     capture = options.get("capture")
     recording_scope = (
@@ -275,7 +274,7 @@ def inspect_dispatch(
     in Engine caches. Subsequent evolve routing and densities are unchanged.
     Source model caches and shift registrations may be populated.
     """
-    policy = RoutingPolicy.resolve(families, legacy=engine.legacy_families)
+    policy = RoutingPolicy.resolve(families)
     cancel = _cancel_query(cancel)
     with engine.execution_session() as execution, native_limit.acquire():
         _check_ready(budget, cancel)
@@ -330,11 +329,10 @@ def reuse(
     eviction, disabled residency or changed route returns False. Inspection
     does not register facts. Serialize checks and evolves sharing a source.
 
-    Unknown families or a conflict with the Engine constructor allowlist raise
-    ValueError, a closed Engine raises RuntimeError, and a set cancel query
-    raises Cancelled. None for cancel disables cancellation.
+    Unknown families raise ValueError, a closed Engine raises RuntimeError,
+    and a set cancel query raises Cancelled. None for cancel disables cancellation.
     """
-    policy = RoutingPolicy.resolve(families, legacy=engine.legacy_families)
+    policy = RoutingPolicy.resolve(families)
     with engine.execution_session() as execution:
         if cancel is not None and cancel.is_set():
             raise Cancelled()

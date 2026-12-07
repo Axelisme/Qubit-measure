@@ -17,7 +17,6 @@ from zcu_tools.simulate.evolution import (
     EnvelopeSpec,
     ModelSource,
     NoValidKernel,
-    RoutingHistory,
     RWAGuardMetric,
     TimelineBatch,
     common_frame_diagnostic,
@@ -27,6 +26,7 @@ from zcu_tools.simulate.evolution import (
     segment_spans,
     write_reference,
 )
+from zcu_tools.simulate.routing import RoutingHistory
 
 from .accuracy import AccuracyMeasurement, measurement_property, require_families
 from .accuracy_cases import (

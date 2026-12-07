@@ -28,22 +28,28 @@ boundary and the decision to keep algorithm knowledge in dispatch.
 
 ## Public entry points
 
-Importing this package initializes the shared simulator Numba cache policy
-before creating dispatchers. ADC and evolution share one successful bootstrap
-per process. Basic `simulate.value2flux` and `simulate.flux2value` imports do not
-initialize it. See the [cache contract](../README.md#numba-machine-code-cache)
-for source/version isolation, fail-fast storage and process-global effects.
+從 `zcu_tools.simulate.evolution` 匯入 `Engine`、模型與 timeline 型別。
+`Engine(workers, *, chunks_per_worker=None, routing_cache_bytes=4*1024**2, backend="auto")`
+提供執行資源並保留不含數值產物的選路資訊。呼叫端用完後呼叫 `engine.close()`。
 
-Use `routing.evolve(engine, source, batches, families=...)` for evolution.
-The optional `families` list is a hard allowlist for the whole call, including
-shared prefixes and worker-local selection. Omit it to keep the default
-selection. An empty list allows no family. An unknown name raises before
-planning. During migration, the `Engine` constructor still accepts the same
-allowlist. If both entries get a list, their sets of names must agree.
-A builder can call `routing.resolve_families(families)` before creating an
-Engine to validate the names and keep an immutable copy.
+從 `zcu_tools.simulate` 匯入 `routing`，用下列入口選路：
 
-The exports in [__init__.py](__init__.py) fall into these groups:
+| 入口 | 用途 |
+| --- | --- |
+| `routing.evolve(engine, source, batches, families=..., budget=1e-3)` | 接收本次 acquire 的 `ModelSource` 和全部 `TimelineBatch`，回傳讀出起點的 density 與診斷。 |
+| `routing.inspect_dispatch(engine, source, batches, families=..., budget=1e-3)` | 查詢候選與已決定的路由，不演化呼叫端的 density，也不記錄使用量。 |
+| `routing.reuse(engine, source, key, families=..., budget=1e-3)` | 用原本 evolve 的內容鍵、白名單與預算檢查能否重用呼叫端保留的結果。回傳 `False` 時重新演化。 |
+| `routing.resolve_families(families)` | 在建立環境時驗證白名單並取得不可變的副本，不必建立 `Engine`。 |
+| `routing.RoutingHistory()` | 建立可借給 `ModelSource` 的選路歷史，供呼叫端跨 acquire 保留使用量。 |
+
+`families` 只限制該次呼叫，包含共享前綴與 worker 內的選路。
+省略或傳 `None` 不限制候選。空集合不允許任何 family，未知名稱會在規劃前引發 `ValueError`。
+
+第一次匯入 evolution 時，會在建立 dispatcher 前初始化共用的 Numba 快取設定。
+ADC 與 evolution 共用同一份設定。單獨匯入 `simulate.value2flux` 或 `simulate.flux2value` 不會初始化。
+版本隔離與儲存失敗的行為見[快取契約](../README.md#numba-machine-code-cache)。
+
+[套件根目錄的匯出](__init__.py)依用途分類如下：
 
 | Purpose | Exports |
 | --- | --- |
@@ -66,15 +72,9 @@ The exports in [__init__.py](__init__.py) fall into these groups:
 | Frozen numeric inputs | `FROZEN_PHYSICAL_VERSION`, `FrozenInput`, `FrozenRecord`, `physical_input`, `canonical_json`, `digest`, `read_physical_input`, `read_frozen_input`, `write_frozen_input`, `read_frozen_manifest`, `write_frozen_manifest` |
 | Solver-free reference storage | `SolverTolerances`, `ReferenceResult`, `reference_key`, `load_reference`, `write_reference` |
 
-`Engine(workers, *, chunks_per_worker=None, routing_cache_bytes=4*1024**2,
-backend="auto")` supplies execution resources and holds immutable routing facts.
-Numerical payloads live only within one evolve.
-`routing.evolve(engine, source, batches, budget=1e-3, cancel=event)` consumes a
-`ModelSource` and all `TimelineBatch` inputs for one acquire. `NumericModel` is a
-separate fixed-coordinate record, not an Engine input. Constructor and field
-contracts live with their types in [engine.py](engine.py), [secular.py](secular.py),
-[inspection records](_inspection.py), [controls.py](controls.py), [model.py](model.py)
-and [state.py](state.py).
+`NumericModel` 是固定座標的資料紀錄，不是 `routing.evolve` 的輸入。
+建構參數與欄位定義見 [engine.py](engine.py)、[secular.py](secular.py)、
+[查詢結果](_inspection.py)、[controls.py](controls.py)、[model.py](model.py) 與 [state.py](state.py)。
 
 Units are ns, GHz and rad. A [`DriveTrack`](engine.py) carries a signed numeric
 carrier in `frequency_ghz`, including zero. This field does not record emitted
@@ -408,8 +408,7 @@ See [ADR-0078](../../../../docs/adr/0078-evolution-module-boundary.md).
 `routing.inspect_dispatch(engine, source, batches, families=..., budget=...)`
 returns a `DispatchInspection` without evolving the user's timelines. It uses
 the same allowlist, candidate ordering, guards and complete-inventory pricing
-as `routing.evolve`. `Engine.inspect_dispatch` forwards to the same classifier
-during migration.
+as `routing.evolve`.
 Guards can evolve their own probes: Floquet computes a one-period propagator,
 and a sampled multitone RWA group that wins pricing compares fixed probe
 endpoints. When OpenCL availability could change a sampled group's selection,

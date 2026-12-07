@@ -24,7 +24,6 @@ from zcu_tools.simulate.evolution import (
     ModelSource,
     NoValidKernel,
     PathDiagnostics,
-    RoutingHistory,
     SampledRWAProbeMemo,
     StarkOrderInversion,
     TimelineBatch,
@@ -33,6 +32,7 @@ from zcu_tools.simulate.evolution import (
     read_frozen_manifest,
     read_physical_input,
 )
+from zcu_tools.simulate.routing import RoutingHistory
 from zcu_tools.simulators.ftf.environment import FTFSource, plan_template
 from zcu_tools.simulators.ftf.environment.cavity import ProjectiveCapture
 from zcu_tools.simulators.ftf.environment.numeric import resonators

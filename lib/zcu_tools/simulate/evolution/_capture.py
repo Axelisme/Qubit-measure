@@ -148,7 +148,7 @@ def read_capture_metadata(record: FrozenRecord) -> CaptureMetadata:
 
 
 class CaptureBuffer:
-    """Accumulate optional Engine.evolve recordings in memory, without I/O.
+    """Accumulate optional routing.evolve recordings in memory, without I/O.
 
     Construct without arguments and pass as capture=. Read records after evolve
     returns or raises. Each call appends one FrozenRecord per batch, including
@@ -197,7 +197,7 @@ class CaptureBuffer:
         only batches already appended; those remain incomplete. Scope and
         freezing exceptions propagate unchanged with all observed events retained.
 
-        Other callers should pass this buffer to Engine.evolve, rather than
+        Other callers should pass this buffer to routing.evolve, rather than
         enter recording themselves. Python permits direct entry: it only freezes
         inputs, adds no route events, and still marks complete=True on normal exit.
         """
