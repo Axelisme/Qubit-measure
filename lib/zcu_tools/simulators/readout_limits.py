@@ -24,5 +24,37 @@ def critical_photon_numbers(
     bare_frequency_ghz: float,
     charge_coupling_ghz: float,
 ) -> CriticalPhotonNumbers:
-    """Compute the minimum rotating or counter-rotating limit of each level."""
-    raise NotImplementedError("critical photon numbers are not calculated")
+    """Compute the rotating and counter-rotating limits in the supplied basis.
+
+    energies_ghz is a nonempty state vector and charge_matrix[j, k] is the
+    dimensionless full-charge matrix element from k to j. The bare cavity
+    frequency and full-charge coupling are in GHz. Remove diagonal and exactly
+    zero couplings. An exactly resonant coupled transition gives zero. Ties go
+    to the lowest target index. No convergence past the supplied states is
+    implied; the producer owns basis convergence. Invalid shapes, frequency
+    below zero, or nonfinite inputs raise ValueError.
+    """
+    states = len(energies_ghz) if energies_ghz.ndim == 1 else 0
+    if (
+        states == 0
+        or charge_matrix.shape != (states, states)
+        or not np.isfinite(energies_ghz).all()
+        or not np.isfinite(charge_matrix).all()
+        or not np.isfinite([bare_frequency_ghz, charge_coupling_ghz]).all()
+        or bare_frequency_ghz < 0
+    ):
+        raise ValueError("critical photon limits require finite GHz and aligned states")
+    transitions = energies_ghz[:, None] - energies_ghz[None, :]
+    # min(|f_jk - f_r|, |f_jk + f_r|) for a nonnegative bare frequency.
+    detuning = np.abs(np.abs(transitions) - bare_frequency_ghz)
+    coupling = np.abs(charge_matrix) * abs(charge_coupling_ghz)
+    np.fill_diagonal(coupling, 0)
+    ratios = np.full(coupling.shape, np.inf)
+    np.divide(detuning, 2 * coupling, out=ratios, where=coupling != 0)
+    neighbors = np.argmin(ratios, axis=0).astype(np.int64)
+    minima = ratios[neighbors, np.arange(states)]
+    photons = minima**2
+    neighbors[~np.any(coupling != 0, axis=0)] = -1
+    photons.setflags(write=False)
+    neighbors.setflags(write=False)
+    return CriticalPhotonNumbers(photons, neighbors)
