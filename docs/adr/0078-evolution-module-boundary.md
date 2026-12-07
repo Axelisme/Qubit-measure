@@ -346,20 +346,26 @@ FTF cavity drive 使相鄰態能量反轉時，原色散模型仍能算，不重
 
 **規則。** 算法的數值實作留在自己的模組與專用 helpers。多個算法共用的數值由單一模組擁有，kernel 不借用另一個 kernel class 的方法。Rates→Q／decay、period playback 與 fractional tail 的 owner 見 [Algorithm ownership and reuse](../../lib/zcu_tools/simulate/evolution/README.md#algorithm-ownership-and-reuse)。
 
+FTF 模型建構提供逐方向總率與同浴近頻躍遷群組。`t4` 從演化層的 `SecularBathMap` 取得布居生成器、逐元素衰減與相干轉移區塊，將區塊內的轉移、衰減和 Hamiltonian 相位一併演化。共同浴不改布居率。獨立參考解從同一份數值模型重建共同跳躍，不借用 `t4` 或其浴映射。
+
 **例子。** ADC 擁有 flat 腔場 span 的精確結果 memo，負責 lossless key、有界容量與回傳陣列 ownership。同一次求解產出二階矩與各 state 的端點場，兩種產品共用容量與壽命；無法證明等價時分開求解、不收錄。FTF 的 projective 與非 projective 兩種 span composition 都經 `CavityAverageCache.span` 取得兩種產品。每次 composition 建立一個 owner，兩種 composition 用同一個 512 MiB 容量，供該次 composition 的各點與續演化節點串行共用；ADC 全庫預設仍是 64 MiB。正常返回或拋出 exception 時都清理。`CavityDrive` 只轉交 owner，不組 ADC key。FTF 為每個節點選態、建 shift。舊路的跨 history 重複診斷見[腔場重用討論](../discussions/2026-11-21-projective-span-reuse.md#問題)，不是現行命中數。詳細 key、容量依據與清理見 [ADC README](../../lib/zcu_tools/simulate/adc/README.md) 與 [FTF cavity drives](../../lib/zcu_tools/simulators/ftf/environment/README.md#cavity-drives)。
 
-**邊界。** 單一 owner 是演化及 ADC 共用數值的長期規則。 Memo 不留在 Engine、global 或長駐 source。FTF 逐節點建 Stark／dephasing shift。同一節點的演化可把場傳給下一個 span；遇到 projective read 時，下一個節點從真空開始。非 projective composition 不受這項重設影響。Shaped/callable 輸入與主分支選擇不進 memo。跨 package 的依賴維持 [[0072]] 與 C8、C9、C12，不新增依賴方向或放寬 `ignore_imports`。這些 contract 不檢查內部子模組的匯入路徑；package root 的公開入口由介面與 caller review 維持。
+FTF 的無驅動等待中，若浴無法分辨 Q1 在 g 或 e，`t4` 會把 Q2 熱翻轉前的 Q1 相干轉移到翻轉後的條件區。ADC 仍使用總率，不取相干轉移。
 
-所有 family 與 guard 只經共用 owner 讀取耗散已裁定、尚未完成。見[共用 bath owner](draft/evolution-routing-and-bath.md#共用-bath-owner)。
+**邊界。** 單一 owner 是演化及 ADC 共用數值的長期規則。ADC memo 不留在 Engine、global 或長駐 source。FTF 逐節點建 Stark／dephasing shift。同一節點的演化可把場傳給下一個 span；遇到 projective read 時，下一個節點從真空開始。非 projective composition 不受這項重設影響。Shaped/callable 輸入與主分支選擇不進 memo。跨 package 的依賴維持 [[0072]] 與 C8、C9、C12，不新增依賴方向或放寬 `ignore_imports`。這些 contract 不檢查內部子模組的匯入路徑；package root 的公開入口由介面與 caller review 維持。
+
+共同浴首批限固定 flux、無驅動等待的 `t4` 與獨立參考解，不改選路。`t4` 可在輸入態的轉移誤差上界足夠小時只算逐元素衰減與相位，判準見 [Kernel summary](../../lib/zcu_tools/simulate/evolution/README.md#kernel-summary)。其他 secular family 仍採逐元素近似。各 family 與 guard 共用耗散 owner 等後續工作見[共用 bath owner](draft/evolution-routing-and-bath.md#共用-bath-owner)。
 
 **否決的選項。**
 - Projective 只快取二階矩、各列重算端點場：相同 key 的端點場是重複求解。
 - 只替 projective 提高容量：兩條相同的 ADC 路徑會各維護一套容量。
+- 同浴近頻線仍逐對分跳：保留布居率，卻丟掉可轉移的相干。
 
 **依據。**
 - 使用者 2026-10-18 裁定（Git `ee1eeaa8d`）。原始討論未入庫。
 - 使用者 2026-10-21 裁定（Git `ffe98f8f7`）。原始討論未入庫；適用範圍見 [MIST 腔場重用的先例整理](../discussions/2026-11-21-mist-cavity-reuse.md#先例與立場)。
 - 使用者 2026-11-21 裁定。見 [MIST 腔場重用](../discussions/2026-11-21-mist-cavity-reuse.md)及 [Projective 腔場改走 ADC flat span 合併解](../discussions/2026-11-21-projective-span-reuse.md)。容量選法與兩種 composition 共用同一容量由 designer 代裁，使用者未覆核。
+- 使用者 2026-11-30、2026-12-06 裁定。見[共同浴、同波形比較與分批遷移](../discussions/2026-12-06-secular-coherence-transfer.md)。
 
 ### t6 只保留 direct
 

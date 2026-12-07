@@ -10,7 +10,7 @@ status: accepted
 
 **規則。** 模擬器是方法驗證台。針對每個物理環境、支援格與機制，在物理參數相同的條件下估算拿掉機制對目標物理量的影響。相對偏差超過 10% 就通過影響關。相位改用絕對偏差，門檻是每閘 2.5°，不隨序列長度改變。
 
-**例子。** 拿掉 secular 相干轉移後，FTF Q1 的 Markov Ramsey T₂ 從 106.79 µs 變成 76.10 µs，偏 28.7%，通過影響關（`e13f88081`，FTF 預設 YAML 名義點，包含所有同頻躍遷對的參考解，單點）。後續的環境搬移、CZ 庫和啟動變更不改這次估算的無驅動等待輸入與方程。
+**例子。** 在 FTF Device A v2 名義點的 24 態模型，拿掉 secular 相干轉移後，Q1 Ramsey 振幅第一次降至 1/e 的時間由 170.38 µs 變成 97.01 µs，偏 43.1%，通過影響關。這是只量無驅動等待的確定性比較，不計製備與讀出。見[分跳 `5d54864c8` 與共同浴 `d3bee67ae` 的重量](../discussions/2026-12-06-secular-coherence-transfer.md#24-態重量)。
 
 **邊界。** 這是物理模擬環境的長期准入規則，不是執行期選路規則。比較前讓兩邊各自校準控制參數；消得掉的固定偏移不算模型誤差。目標量由支援格指定，直接從模型算，不經 GUI 表單或實驗分析程式。
 
@@ -75,16 +75,16 @@ status: accepted
 
 **規則。** 最終所有 family 只經共用 bath owner 取得耗散。加入同形狀的機制時，Engine 側改共用 owner，環境側改數值模型建構。Secular owner 表示布居互轉率與同頻相干轉移；逐元素衰減是特例。
 
-**例子。** 首批把 secular 相干轉移接入 `t4` 與參考解，其餘 family 依去留結果分批遷移。
+**例子。** FTF 的 `t4` 與獨立參考解已支援 secular 相干轉移。見 [ADR-0078〈算法內聚，共用數值有單一 owner〉](0078-evolution-module-boundary.md#算法內聚共用數值有單一-owner)。
 
-**邊界。** 這是演化層的長期架構目標，尚未完成；遷移見[共用 bath owner](draft/evolution-routing-and-bath.md#共用-bath-owner)。未遷的 family 對相干轉移標不建模。非 Markov 機制與非 secular 的完整 `L` 不屬這項保證。
+**邊界。** 各 family 共用 bath owner 仍是演化層的長期架構目標。其他 secular family 仍用逐元素近似，不建模相干轉移；留用者依[遷移契約](draft/evolution-routing-and-bath.md#共用-bath-owner)分批接入。非 Markov 機制與非 secular 的完整 `L` 不屬這項保證。
 
 **否決的選項。**
 - 一次遷完：會先改到可能刪除的 family。
 - 不保證共用 owner、只靠刪 family 降成本：保留下來的 family 仍需各自接新機制。
 - 把 bath 一律拆成獨立半步：現有精確 generator 本來就含耗散，強拆會引入分裂誤差。
 
-**依據。** 使用者 2026-12-06 裁定。原始討論未入庫。
+**依據。** 使用者 2026-11-30、2026-12-06 裁定。見[共同浴與分批遷移討論](../discussions/2026-12-06-secular-coherence-transfer.md)。
 
 ## 變更流程與先例
 
