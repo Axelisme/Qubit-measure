@@ -13,10 +13,15 @@ from .._engine import batch
 
 
 def _dense_idle_reference(
-    model: evolution.SecularModel, duration: float, initial: NDArray[np.complex128]
+    model: evolution.SecularModel,
+    duration: float,
+    initial: NDArray[np.complex128],
+    *,
+    sectors: tuple[NDArray[np.int64], ...] = (),
 ) -> NDArray[np.complex128]:
-    # Form the full density-space generator from Lindblad jumps. A nontriangular
-    # full generator avoids the small triangular-block divided difference in t4.
+    # Form the density-space generator from Lindblad jumps. Unless the fixture
+    # gives invariant sectors, exponentiate the full generator, which is not
+    # triangular in the near-degenerate case.
     energies = model.energies_ghz
     phase = -2j * np.pi * (energies[:, None] - energies[None, :])
     generator = np.diag((phase - model.dephasing_per_ns).ravel())
@@ -39,7 +44,13 @@ def _dense_idle_reference(
             np.kron(damping, identity) + np.kron(identity, damping.T)
         )
     states = initial.reshape(len(initial), -1)
-    return (states @ expm(duration * generator).T).reshape(initial.shape)
+    if not sectors:
+        return (states @ expm(duration * generator).T).reshape(initial.shape)
+    result = np.zeros_like(states)
+    for sector in sectors:
+        restricted = generator[np.ix_(sector, sector)]
+        result[:, sector] = states[:, sector] @ expm(duration * restricted).T
+    return result.reshape(initial.shape)
 
 
 def _coherent_inputs(size: int, pairs: list[tuple[int, int]]) -> NDArray[np.complex128]:
@@ -100,7 +111,16 @@ def test_t4_evolves_independent_common_bath_blocks(reverse_transfer: bool) -> No
         closing(evolution.Engine(1, families=("t4",), backend="cpu")) as engine,
     ):
         actual = engine.evolve(source, (timeline,), budget=1e-10).densities
-    expected = _dense_idle_reference(model, duration, initial)
+    # These inputs populate only the diagonal and the indicated coherence
+    # pairs and their conjugates. The jumps never connect different quartets.
+    # Exclude unoccupied sectors so their fast phases do not condition expm.
+    rows, cols = np.asarray(pairs).T
+    sectors = (
+        13 * np.arange(12),
+        *((12 * rows + cols).reshape(-1, 2)),
+        *((12 * cols + rows).reshape(-1, 2)),
+    )
+    expected = _dense_idle_reference(model, duration, initial, sectors=sectors)
     np.testing.assert_allclose(actual, expected, rtol=0, atol=1e-12)
 
 
