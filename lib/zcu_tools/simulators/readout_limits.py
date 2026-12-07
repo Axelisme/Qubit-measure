@@ -67,5 +67,35 @@ def steady_state_photons(
     kappa_external_per_ns: float | NDArray[np.float64],
     kappa_internal_per_ns: float | NDArray[np.float64],
 ) -> NDArray[np.float64]:
-    """Estimate photons from a continuous tone incident on an isolated cavity."""
-    raise NotImplementedError("steady-state photons are not calculated")
+    """Return the broadcast steady-state photons from one continuous tone.
+
+    Drive and dressed frequencies are in GHz. Incident amplitude is the signed
+    complex field in sqrt(photons/ns). The linewidths are photon decay rates in
+    1/ns. An uncoupled external port gives zero, even for a lossless cavity.
+    Arrays follow NumPy broadcasting (e.g. drives[:, None] and dressed[None, :]).
+    Negative linewidths, nonfinite inputs or incompatible shapes raise ValueError.
+    No shared-line interference, finite pulse response or evolution is modeled.
+    """
+    external = np.asarray(kappa_external_per_ns)
+    internal = np.asarray(kappa_internal_per_ns)
+    if (
+        np.any(external < 0)
+        or np.any(internal < 0)
+        or not all(
+            np.isfinite(values).all()
+            for values in (
+                drive_frequency_ghz,
+                dressed_frequency_ghz,
+                incident_amplitude,
+                external,
+                internal,
+            )
+        )
+    ):
+        raise ValueError("photon estimates require finite inputs and nonnegative rates")
+    detuning = 2 * np.pi * (np.asarray(drive_frequency_ghz) - dressed_frequency_ghz)
+    numerator = (external / 2) * np.abs(incident_amplitude) ** 2
+    denominator = ((external + internal) / 2) ** 2 + detuning**2
+    photons = np.zeros(np.broadcast_shapes(numerator.shape, denominator.shape))
+    np.divide(numerator, denominator, out=photons, where=external > 0)
+    return photons
