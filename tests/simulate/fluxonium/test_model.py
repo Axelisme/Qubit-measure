@@ -223,7 +223,7 @@ def test_lc_capacitive_rates_have_si_lifetime_and_thermal_detailed_balance():
 
 
 @pytest.mark.parametrize("temperature", [0.0, 0.04])
-def test_purcell_preserves_existing_equilibrium_t1_and_only_couples_01(temperature):
+def test_purcell_preserves_existing_equilibrium_t1_and_couples_higher_levels(temperature):
     assert hasattr(fluxonium, "SingleFluxoniumModel"), "single circuit model is missing"
     model = fluxonium.SingleFluxoniumModel(
         (4.0, 1.0, 1.0), 0.5, cutoff=30, retained_levels=3, temperature_k=temperature
@@ -242,18 +242,21 @@ def test_purcell_preserves_existing_equilibrium_t1_and_only_couples_01(temperatu
     down, up = secular.rates_per_ns[0, 1], secular.rates_per_ns[1, 0]
     assert down > 0
     assert down + up == pytest.approx(1 / t1, rel=1e-10)
-    ratio = (
-        0
+    assert secular.rates_per_ns[1, 2] > 0
+    low, high = np.triu_indices(3, k=1)
+    gaps = secular.energies_ghz[high] - secular.energies_ghz[low]
+    boltzmann = (
+        np.zeros_like(gaps)
         if temperature == 0
-        else np.exp(
-            -0.04799243073366221
-            * (secular.energies_ghz[1] - secular.energies_ghz[0])
-            / temperature
-        )
+        else np.exp(-0.04799243073366221 * gaps / temperature)
     )
-    assert up / down == pytest.approx(ratio, abs=1e-12)
-    assert_allclose(secular.rates_per_ns[2], 0)
-    assert_allclose(secular.rates_per_ns[:, 2], 0)
+    assert_allclose(
+        secular.rates_per_ns[high, low],
+        secular.rates_per_ns[low, high] * boltzmann,
+        rtol=1e-10,
+        atol=0,
+    )
+    assert_allclose(np.diag(secular.rates_per_ns), 0, atol=0)
 
 
 def test_readout_pulls_match_independent_dressed_spectrum_and_flux_dephasing():

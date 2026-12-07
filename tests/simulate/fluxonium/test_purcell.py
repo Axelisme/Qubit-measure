@@ -5,7 +5,48 @@ import pytest
 import scipy.constants as sc
 import zcu_tools.simulate.fluxonium as fluxonium
 import zcu_tools.simulate.fluxonium.coherence as coherence
+from zcu_tools.simulate.fluxonium.coherence import purcell as purcell_module
 from zcu_tools.simulate.fluxonium.coherence.purcell import purcell
+
+
+@pytest.mark.parametrize("temperature", [0.0, 0.04])
+def test_dressed_purcell_rates_use_bath_direction_and_source_photon_weights(
+    temperature: float,
+) -> None:
+    energies = np.array([[0.0, 5.0], [1.0, 6.0], [3.0, 8.0]])
+    lowering = np.zeros((6, 6), dtype=complex)
+    lowering[0, 2] = 0.4j  # |1,0> to |0,0>, a 1 GHz drop.
+    lowering[4, 3] = 0.2  # |1,1> to |2,0>, a 3 GHz drop.
+    lowering[5, 0] = 10j  # An a matrix element with the wrong energy sign.
+    kappa = 0.012
+
+    rates = purcell_module.dressed_purcell_rates(
+        energies, lowering, frequency_ghz=5.0, kappa_per_ns=kappa,
+        temperature_k=temperature,
+    )
+    doubled = purcell_module.dressed_purcell_rates(
+        energies, lowering, frequency_ghz=5.0, kappa_per_ns=2 * kappa,
+        temperature_k=temperature,
+    )
+
+    if temperature:
+        beta = sc.h * 1e9 / (sc.k * temperature)
+        p0 = 1 - np.exp(-5 * beta)
+        p1 = p0 * np.exp(-5 * beta)
+        bose1, bose3 = 1 / np.expm1(beta), 1 / np.expm1(3 * beta)
+    else:
+        p0, p1 = 1.0, 0.0
+        bose1 = bose3 = 0.0
+
+    expected = kappa * np.array(
+        [
+            [0.0, p0 * 0.16 * (bose1 + 1), 0.0],
+            [p0 * 0.16 * bose1, 0.0, p0 * 0.04 * bose3],
+            [0.0, p1 * 0.04 * (bose3 + 1), 0.0],
+        ]
+    )
+    np.testing.assert_allclose(rates, expected, rtol=1e-12, atol=0.0)
+    np.testing.assert_allclose(doubled, 2 * expected, rtol=1e-12, atol=0.0)
 
 
 def test_purcell_export_uses_correct_spelling() -> None:
