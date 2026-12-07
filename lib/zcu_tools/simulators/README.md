@@ -177,8 +177,9 @@ and [support grid](../../../docs/adr/0086-simulator-charter.md#支援格與模�
 
 **Rule.** Retain existing mechanisms. The readout continuation adds residual
 cavity field only. Try a Purcell-based approximation for MIST first. Admit it
-only if the full Run, including table calculation, slows by at most 10%;
-otherwise look for speedups before asking for a ruling.
+only if the full Run, including table calculation, slows by less than 2x;
+at 2x or more, look for speedups before asking for a ruling. Report the
+estimated absolute full-Run time before and after.
 
 **Example.** The second read can receive the field left by the first read.
 ADC jumps during the first read do not update the later density evolution.
