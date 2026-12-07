@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
@@ -13,8 +13,7 @@ from numpy.typing import NDArray
 
 from zcu_tools.simulate.boundary import CancellationQuery, Cancelled
 
-from ._capture import CaptureRun
-from ._dispatch import Dispatch, Selection, classify, prepare
+from ._dispatch import Dispatch, prepare
 from ._dispatch import diagnostics as dispatch_diagnostics
 from ._dop853_dispatch import opencl_preferred
 from ._gain_plan import admit_shared_builds
@@ -164,11 +163,11 @@ class Schedule:
         dispatch: Dispatch,
         context: KernelContext,
         cancel: CancellationQuery,
+        select_deferred: Callable[[NDArray[np.int64]], Dispatch],
         initial_density: NDArray[np.complex128] | None = None,
-        capture: CaptureRun | None = None,
     ):
         self.geometry, self.dispatch, self.cancel = geometry, dispatch, cancel
-        self.capture = capture
+        self.select_deferred = select_deferred
         self.context = context
         self.source, self.budget = context.source, context.budget
         self.table = geometry.table
@@ -557,31 +556,10 @@ class Schedule:
             },
         )
 
-    def resolve_deferred(
-        self, rows: NDArray[np.int64]
-    ) -> tuple[list[_Binding], Dispatch]:
-        """Guard/fall back once inside a timeline and reuse accepted guard data.
-
-        rows belong to this worker's single timeline. Classification receives
-        model/table inputs and the acquire-wide cost plan, never worker density.
-        Returned bindings own the tables only until this timeline finishes.
-        """
-        dispatch = classify(
-            self.geometry,
-            self.kernels,
-            self.context,
-            selection=Selection(
-                rows,
-                self.dispatch.shaped,
-                self.dispatch.rejected,
-                self.dispatch.two_tone_first,
-                self.dispatch.names,
-                self.dispatch.plans,
-            ),
-            trace=None
-            if self.capture is None
-            else self.capture.round(self.geometry, worker=True),
-        )
+    def _prepare_deferred(
+        self, rows: NDArray[np.int64], dispatch: Dispatch
+    ) -> list[_Binding]:
+        """Bind the worker's selected rows for the rest of its timeline."""
         bindings: list[_Binding] = []
         for entry in _deduplicate(self.table, dispatch, self.kernels, self.context):
             for preparation in dispatch.preparations.get(entry.kernel.name, ()):
@@ -604,7 +582,7 @@ class Schedule:
         # after the pool joins. Entries and bindings never read this array.
         self.dispatch.names[rows] = dispatch.names[rows]
         self.dispatch.costs[rows] = dispatch.costs[rows]
-        return bindings, dispatch
+        return bindings
 
     def chunk(
         self,
@@ -646,11 +624,12 @@ class Schedule:
             return _ChunkProgress.collect(
                 self.chunk(part, entries, shared) for part in work
             )
-        local_bindings, local_dispatch = (
-            self.resolve_deferred(np.flatnonzero(deferred))
-            if np.any(deferred)
-            else ([], self.dispatch)
-        )
+        local_dispatch = self.dispatch
+        local_bindings: list[_Binding] = []
+        if np.any(deferred):
+            deferred_rows = np.flatnonzero(deferred)
+            local_dispatch = self.select_deferred(deferred_rows)
+            local_bindings = self._prepare_deferred(deferred_rows, local_dispatch)
         # A local guard can change the frame of an already accepted neighbor.
         # Borrow its payload but use this worker's complete timeline decisions.
         shared = [

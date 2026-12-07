@@ -2,8 +2,9 @@
 
 **讀者：** framework-dev、agent。Segment evolution 的公開輸入、路由與數值邊界。
 
-`simulate.evolution` evolves numeric models to readout start. Callers use the
-package root; dispatch, kernels, scheduling and caching are internal.
+`simulate.evolution` provides numeric models, timeline inputs and the execution
+engine. `simulate.routing` selects work to evolve those timelines to readout
+start. Kernel classes, scheduling and caches remain internal.
 [ADR-0078](../../../../docs/adr/0078-evolution-module-boundary.md) records this
 boundary and the decision to keep algorithm knowledge in dispatch.
 
@@ -32,6 +33,13 @@ before creating dispatchers. ADC and evolution share one successful bootstrap
 per process. Basic `simulate.value2flux` and `simulate.flux2value` imports do not
 initialize it. See the [cache contract](../README.md#numba-machine-code-cache)
 for source/version isolation, fail-fast storage and process-global effects.
+
+Use `routing.evolve(engine, source, batches, families=...)` for evolution.
+The optional `families` list is a hard allowlist for the whole call, including
+shared prefixes and worker-local selection. Omit it to keep the default
+selection. An empty list allows no family. An unknown name raises before
+planning. During migration, the `Engine` constructor still accepts the same
+allowlist. If both entries get a list, their sets of names must agree.
 
 The exports in [__init__.py](__init__.py) fall into these groups:
 
@@ -156,7 +164,7 @@ point IDs. `merge_path_diagnostics(parts)` unions these memberships, sums work
 and CPU, and takes the maximum trace error. Reuse diagnostics participate as
 returned. These diagnostics remain author-only, separate from acquisition data.
 
-`Engine.evolve` returns `EvolutionResult` densities at readout start in the DC
+`routing.evolve` returns `EvolutionResult` densities at readout start in the DC
 energy eigenbasis. Every returned density can serve as a continuation input.
 The environment explicitly converts them to populations, then calls ADC's
 normalization and sampling tools. Evolution neither imports ADC nor produces
@@ -394,9 +402,11 @@ See [ADR-0078](../../../../docs/adr/0078-evolution-module-boundary.md).
 
 ## Dispatch inspection
 
-`Engine.inspect_dispatch(source, batches, *, budget=1e-3, cancel=None)` returns a
-`DispatchInspection` without evolving the user's timelines. It uses evolve's
-classifier, candidate ordering, guards and complete-inventory pricing.
+`routing.inspect_dispatch(engine, source, batches, families=..., budget=...)`
+returns a `DispatchInspection` without evolving the user's timelines. It uses
+the same allowlist, candidate ordering, guards and complete-inventory pricing
+as `routing.evolve`. `Engine.inspect_dispatch` forwards to the same classifier
+during migration.
 Guards can evolve their own probes: Floquet computes a one-period propagator,
 and a sampled multitone RWA group that wins pricing compares fixed probe
 endpoints. When OpenCL availability could change a sampled group's selection,
@@ -1391,13 +1401,13 @@ densities in place and returns a row-aligned boolean exceedance mask.
 
 ## WorkPlan and cache ownership
 
-Engine owns one [WorkPlan](workplan.py) per call.
+Routing owns one [WorkPlan](workplan.py) per call.
 [Dispatch](_dispatch.py) populates it from the complete evolve table before
 workers start. Evolve records history usage; inspection projects usage with the
 same inventory and cost formulas. Prefix representatives, caller classification
 and timeline workers share the plan through `KernelContext` and `ApplyContext`.
-Engine closes the plan on success, cancellation or failure, even if population
-stops before workers start. It drains any workers before closing the plan.
+Routing drains any workers before closing the plan on success, cancellation
+or failure. It closes the plan even if population stops before workers start.
 The single `complete_table` field supplies full immutable geometry to common-frame,
 multitone dispatch and Floquet frame construction. Closing drops it along with
 the evolve-local facts.
@@ -1507,9 +1517,11 @@ Input-bound payloads, densities and dissipative preparations never cross evolves
 through Engine storage.
 
 Callers retaining complete exact-content preparations pass
-`reuse_key=content_digest` to `evolve`, then call
-`Engine.reuse(source, content_digest, cancel=event)` before reuse.
-The caller invalidates on input, source, Engine or budget changes.
+`reuse_key=content_digest` to `routing.evolve`, then call
+`routing.reuse(engine, source, content_digest, families=..., cancel=event)`.
+Pass the same budget and family allowlist as the original evolve. The allowlist
+is compared separately from the physical digest; a different set of names
+returns False. The caller invalidates on input, source, Engine or budget changes.
 Evolution retains immutable inventory and usage-independent pricing facts.
 It reprices current source usage without constructing geometry or a WorkPlan.
 Unchanged relevant key totals reuse the policy answer. Changed totals reselect
@@ -1669,7 +1681,8 @@ different physics do not share amortization.
 To retain routing history across model sources or clear it between acquires:
 
 ```python
-from zcu_tools.simulate.evolution import ModelSource, RoutingHistory
+from zcu_tools.simulate.evolution import ModelSource
+from zcu_tools.simulate.routing import RoutingHistory
 
 history = RoutingHistory()
 source = ModelSource(initial_density, build_model, history=history)

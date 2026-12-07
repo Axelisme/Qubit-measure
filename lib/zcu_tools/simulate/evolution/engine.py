@@ -2,33 +2,33 @@
 
 from __future__ import annotations
 
-import time
 import warnings
 from collections import Counter
 from collections.abc import Collection, Generator, Mapping, Sequence
-from contextlib import closing, contextmanager, nullcontext
+from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from hashlib import sha256
-from threading import Event, Lock
+from threading import Lock
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Literal
 
-from zcu_tools.simulate.boundary import CancellationQuery, Cancelled
+from zcu_tools.simulate.boundary import CancellationQuery
 
 if TYPE_CHECKING:
     from ._capture import CaptureBuffer
     from ._probe_memo import SampledRWAProbeMemo
+    from ._routing_reuse import RoutingReuse
     from .kernel import Kernel
+    from .kernels._dop853_opencl import OpenCLBackend
 
 import numpy as np
 from numpy.typing import NDArray
 
 from ._envelope import sample_values
-from ._inspection import DispatchCandidate, DispatchInspection
-from ._parallel import execution_pool, native_limit
+from ._inspection import DispatchInspection
 from ._timeline_selection import select_points
-from ._validation import density, integers, owned, project_readout_densities, shape
+from ._validation import density, integers, owned, shape
 from .secular import (
     FluxSchedule,
     FluxWaveform,
@@ -40,7 +40,6 @@ from .telemetry import (
     FamilyRouting,
     merge_family,
     reused_routing,
-    warn_stark_order,
 )
 
 # Numerical algorithm revision used by capture, reporting, and simulator caches.
@@ -569,6 +568,18 @@ class EvolutionResult:
         object.__setattr__(self, "densities", densities)
 
 
+@dataclass(frozen=True)
+class _ExecutionSession:
+    """Resources routing may borrow while execution holds the Engine lock."""
+
+    kernels: Mapping[str, Kernel]
+    routing_reuse: RoutingReuse
+    opencl: OpenCLBackend | None
+    chunks: int
+    inventory_chunks: bool
+    defer_stark_order: bool
+
+
 class Engine:
     """Segment engine with inline or threaded execution.
 
@@ -638,6 +649,7 @@ class Engine:
         backend: Literal["auto", "cpu", "opencl"] = "auto",
     ) -> None:
         """Create an Engine under the execution and family contract above."""
+        from ._routing_policy import RoutingPolicy
         from ._routing_reuse import RoutingReuse
         from .kernels import REGISTRY
         from .kernels._dop853_opencl import OpenCLBackend
@@ -646,11 +658,7 @@ class Engine:
             raise ValueError(f"unknown evolution backend: {backend!r}")
         if workers < 1 or (chunks_per_worker is not None and chunks_per_worker < 1):
             raise ValueError("workers/chunks must be positive")
-        self._families = None if families is None else frozenset(families)
-        if self._families is not None:
-            unknown = self._families - {kernel.name for kernel in REGISTRY}
-            if unknown:
-                raise ValueError(f"unknown kernel families: {sorted(unknown)}")
+        self._families = RoutingPolicy.resolve(families).families
         collection = REGISTRY if kernels is None else kernels
         self._kernels = {kernel.name: kernel for kernel in collection}
         if len(self._kernels) != len(collection):
@@ -711,12 +719,11 @@ class Engine:
         Optional cancel raises Cancelled when set; None has no cancellation
         token. A closed engine raises RuntimeError.
         """
-        with self._lock:
-            if self._closed:
-                raise RuntimeError("engine is closed")
-            if cancel is not None and cancel.is_set():
-                raise Cancelled()
-            return self._routing_reuse.reuse(key, source, budget)
+        from ..routing import reuse
+
+        return reuse(
+            self, source, key, families=self._families, budget=budget, cancel=cancel
+        )
 
     @contextmanager
     def defer_stark_order_warnings(self) -> Generator[None]:
@@ -744,154 +751,20 @@ class Engine:
         capture: CaptureBuffer | None = None,
         probe_memo: SampledRWAProbeMemo | None = None,
     ) -> EvolutionResult:
-        """Evolve all batches to readout, forwarding per-segment budget to kernels.
+        """Compatibility entry point; see `simulate.routing.evolve`."""
+        from ..routing import evolve
 
-        source: this round's model cache and initial DC density. batches: all
-        template batches for the acquire. reuse_key: optional bytes digest of
-        every input used by a caller-retained result, including any downstream
-        inputs not present in batches. None skips registration for reuse(). A
-        successful nonempty evolve registers inventory/pricing facts under this
-        key, scoped to this Engine, source instance and budget. The caller must
-        invalidate its retained result on any content, source, budget or Engine
-        change; evolve does not verify the caller's digest. Registration does not
-        change the numerical solve or its result. Facts use a separate LRU capped
-        at routing_cache_bytes (default 4 MiB). Empty work, disabled routing
-        residency or oversized facts may leave no entry. A later reuse()
-        returns False after eviction or a route change; the caller must then
-        evolve the full acquire again.
-        budget: finite positive absolute population and low-four error allowance;
-        otherwise raises ValueError. It also bounds the maximum absolute entry
-        change when repairing a readout density. A closed engine raises RuntimeError.
-        cancel: read-only is_set query, or None to disable. Raises Cancelled
-        without partial results when set at a check, including between batches
-        and after geometry before building the WorkPlan or recording routing usage.
-        capture: caller-owned CaptureBuffer, or None. Records frozen batch inputs,
-        actual routes and sampled RWA spot decisions/errors, not probe states.
-        Success marks records complete; exceptions leave them incomplete. Concurrent
-        use raises ValueError at entry. No file I/O; OpenCL builds may use the user cache.
-        probe_memo: optional caller-owned SampledRWAProbeMemo for exact sampled
-        multitone guard comparisons only. Lend it within one FTF preparation
-        and close it after the calls drain. Hits still route, record and evolve
-        the supplied timelines. None uses only evolve-local guard facts.
-        telemetry enables per-family calling-thread CPU and routing accounting
-        without I/O; False avoids CPU clock reads and returns empty routing.
-        Model ValueErrors propagate; a kernel numerical failure raises
-        RuntimeError naming the point and segment. Results do not depend on chunking or
-        worker width except for floating-point rounding. Classification may
-        borrow this call's worker pool for eight or more shared prepare keys.
-        Local guards run in timeline workers and hand their tables to apply.
-        Guard decisions remain independent of worker width and execution order.
-        A shifted segment with reversed adjacent energies keeps its input state
-        order. Inversions remain in paths.stark_order_inversions and produce a
-        UserWarning per affected pair on success unless the caller defers reporting.
-        Post-apply accuracy exceedances stay in paths.exceeded_by_kernel and
-        produce exactly one RuntimeWarning per call, without retry. Readout
-        densities must meet the same invariants as continuation inputs. The
-        engine projects invalid outputs after basis conversion, or raises
-        RuntimeError naming the point if the repair fails or exceeds budget.
-        """
-        from ._capture import CaptureRun
-        from ._dispatch import classify, populate_work_plan
-        from ._dop853_dispatch import with_opencl
-        from ._input_key import input_key
-        from ._planning import plan
-        from ._prefix import PrefixResolver
-        from ._schedule import Schedule
-        from .kernel import KernelContext
-        from .workplan import WorkPlan
-
-        cancel = Event() if cancel is None else cancel
-        recording_scope = (
-            nullcontext()
-            if capture is None
-            else capture.recording(source, batches, budget, self._families)
+        return evolve(
+            self,
+            source,
+            batches,
+            budget=budget,
+            cancel=cancel,
+            telemetry=telemetry,
+            reuse_key=reuse_key,
+            capture=capture,
+            probe_memo=probe_memo,
         )
-        with recording_scope as captured, self._lock, native_limit.acquire():
-            self._check_evolve_ready(budget, cancel)
-            if not batches or not any(len(batch.points) for batch in batches):
-                size = source.initial_density.shape[0]
-                return EvolutionResult(
-                    np.empty(0, dtype=np.int64),
-                    np.empty((0, size, size), dtype=np.complex128),
-                    PathDiagnostics(),
-                )
-            frontend_started = time.thread_time() if telemetry else 0.0
-            geometry, planned = plan(source, batches, cancel=cancel)
-            if cancel.is_set():
-                raise Cancelled()
-            content_key = input_key(source, batches, budget, geometry.table)
-            inversions = geometry.stark_order_inversions
-            capture_run = (
-                None if captured is None else CaptureRun(geometry, batches, captured)
-            )
-            workers = (
-                self._workers
-                if len(geometry.points) > 1 and len(geometry.table.timeline)
-                else 1
-            )
-            # Drain workers before releasing evolve-local ownership.
-            with closing(
-                WorkPlan(complete_table=geometry.table, content_key=content_key)
-            ) as work_plan:
-                work_plan.routing.enabled = telemetry
-                populate_work_plan(
-                    geometry.table, planned, work_plan, budget, cancel=cancel
-                )
-                frontend_cpu_s = (
-                    time.thread_time() - frontend_started if telemetry else 0.0
-                )
-                context = KernelContext(
-                    planned,
-                    budget,
-                    work_plan,
-                    self._families,
-                    workers=workers,
-                    capture=capture_run,
-                    probe_memo=probe_memo,
-                )
-                reuse_snapshot = self._routing_reuse.snapshot(
-                    reuse_key, geometry.table, context, source
-                )
-                kernels = self._kernels
-                context = with_opencl(context, self._opencl)
-                with execution_pool(workers) as pool:
-                    geometry = PrefixResolver(
-                        geometry, kernels, context, cancel, capture=capture_run
-                    ).resolve(pool, self._chunks)
-                    dispatch = classify(
-                        geometry,
-                        kernels,
-                        context,
-                        pool=pool,
-                        trace=None
-                        if capture_run is None
-                        else capture_run.round(geometry),
-                    )
-                    schedule = Schedule(
-                        geometry, dispatch, context, cancel, capture=capture_run
-                    )
-                    output, paths = schedule.run(
-                        kernels,
-                        pool,
-                        self._chunks,
-                        workers=workers,
-                        inventory_chunks=self._inventory_chunks,
-                    )
-            project_readout_densities(output, geometry.points, budget)
-            if telemetry or inversions:
-                paths = replace(
-                    paths,
-                    frontend_cpu_s=frontend_cpu_s,
-                    stark_order_inversions=inversions,
-                )
-            result = EvolutionResult(geometry.points, output, paths)
-            if cancel.is_set():
-                raise Cancelled()
-            paths.warn_exceeded(stacklevel=3)
-            if inversions and not self._defer_stark_order.get():
-                warn_stark_order(inversions)
-            self._routing_reuse.add(reuse_key, reuse_snapshot)
-            return result
 
     def inspect_dispatch(
         self,
@@ -901,87 +774,34 @@ class Engine:
         budget: float = 1e-3,
         cancel: CancellationQuery | None = None,
     ) -> DispatchInspection:
-        """Inspect the shared classifier without evolving the user's timeline.
+        """Compatibility entry point; see `simulate.routing.inspect_dispatch`."""
+        from ..routing import inspect_dispatch
 
-        source, batches and budget have the same meaning as evolve. Rows use
-        batch/point/split-segment coordinates documented by RowKey. Only selected
-        rows have a final family. Some timeline-local guards run before
-        scheduling for shared preparation. Other rows remain deferred if a
-        timeline worker must finish routing. Inspection starts no workers.
-        Rows requiring a driven prefix density report needs_prefix_input
-        instead of computing the prefix. Guards may evolve their own probes:
-        Floquet integrates its one-period propagator and sampled multitone RWA
-        compares fixed probe endpoints. If OpenCL availability could change
-        sampled RWA pricing, inspection uses DOP853's lazy device check,
-        including its self-test and machine-level detection/program caches.
-        It does not compile a workload point variant. CPU-only engines do not
-        check a device. Numerical preparation and model errors propagate as
-        in evolve. A closed Engine or invalid budget raises before planning;
-        cancellation raises Cancelled without a result.
-        Callers serialize operations sharing a source/history, as for evolve.
-        Does not modify routing history: usage, content membership and
-        generation stay unchanged. Pricing projects the totals that evolve
-        would record from the same starting history. Does not register or
-        change routing-reuse facts. Guard preparations expire on return, not retained
-        in Engine caches. Subsequent evolve routing and densities are unchanged.
-        Source model caches and shift registrations may be populated.
+        return inspect_dispatch(self, source, batches, budget=budget, cancel=cancel)
+
+    @property
+    def legacy_families(self) -> frozenset[str] | None:
+        """Return the temporary constructor allowlist for internal routing."""
+        return self._families
+
+    @contextmanager
+    def execution_session(self) -> Generator[_ExecutionSession]:
+        """Internal routing seam: borrow this open Engine's execution resources.
+
+        The caller must drain workers before leaving the scope. A closed Engine
+        raises RuntimeError. The lock also serializes close and device detection.
         """
-        from ._dispatch import classify, populate_work_plan
-        from ._dop853_dispatch import with_opencl
-        from ._input_key import input_key
-        from ._inspection import report
-        from ._planning import plan
-        from .kernel import KernelContext
-        from .workplan import WorkPlan
-
-        cancel = Event() if cancel is None else cancel
-        with self._lock, native_limit.acquire():
-            self._check_evolve_ready(budget, cancel)
-            if not batches or not any(len(batch.points) for batch in batches):
-                return DispatchInspection(())
-            geometry, planned = plan(source, batches, cancel=cancel)
-            if cancel.is_set():
-                raise Cancelled()
-            trace: dict[int, dict[str, DispatchCandidate]] = {}
-            with closing(
-                WorkPlan(
-                    complete_table=geometry.table,
-                    content_key=input_key(source, batches, budget, geometry.table),
-                    history_mode="project",
-                )
-            ) as work_plan:
-                populate_work_plan(
-                    geometry.table, planned, work_plan, budget, cancel=cancel
-                )
-                # ADR-0078: expose observations, not a second dispatch entry point.
-                workers = (
-                    self._workers
-                    if len(geometry.points) > 1 and len(geometry.table.timeline)
-                    else 1
-                )
-                context = with_opencl(
-                    KernelContext(
-                        planned, budget, work_plan, self._families, workers=workers
-                    ),
-                    self._opencl,
-                )
-                dispatch = classify(geometry, self._kernels, context, trace=trace)
-                if cancel.is_set():
-                    raise Cancelled()
-                return report(geometry, batches, dispatch, trace)
-
-    def _check_evolve_ready(self, budget: float, cancel: CancellationQuery) -> None:
-        """Check evolve preconditions without side effects under caller-held resources.
-
-        The caller holds the engine lock and native limit; this acquires neither.
-        Raise for a closed engine, invalid budget, then cancellation, in that order.
-        """
-        if self._closed:
-            raise RuntimeError("engine is closed")
-        if not np.isfinite(budget) or budget <= 0:
-            raise ValueError("budget must be finite and positive")
-        if cancel.is_set():
-            raise Cancelled()
+        with self._lock:
+            if self._closed:
+                raise RuntimeError("engine is closed")
+            yield _ExecutionSession(
+                self._kernels,
+                self._routing_reuse,
+                self._opencl,
+                self._chunks,
+                self._inventory_chunks,
+                self._defer_stark_order.get(),
+            )
 
     def close(self) -> None:
         """Wait for work, release OpenCL and routing facts, and reject later calls.

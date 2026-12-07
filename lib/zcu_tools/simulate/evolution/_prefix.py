@@ -8,6 +8,7 @@ import numpy as np
 from zcu_tools.simulate.boundary import CancellationQuery, Cancelled
 
 from ._capture import CaptureRun
+from ._deferred_dispatch import deferred_selector
 from ._dispatch import classify
 from ._parallel import Executor
 from ._planning import Geometry
@@ -243,8 +244,8 @@ class PrefixResolver:
                 dispatch,
                 prefix_context,
                 cancel,
+                deferred_selector(prefix, kernels, prefix_context, dispatch, capture),
                 initial,
-                capture=capture,
             )
             output, diagnostics = schedule.run(kernels, pool, chunks)
             inputs[group] = owned(output[0], np.complex128, "prefix density")

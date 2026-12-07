@@ -146,13 +146,13 @@ Full complex collapse operators are a separate addition for fixed-flux CPU
 `dop853`. `ModelSource` provides these models at quantized flux levels. Energies
 use H/h in GHz, time is ns and phase is radians.
 
-`Engine.evolve` takes a `ModelSource` with the initial DC density and a sequence
-of `TimelineBatch` records. It returns densities at readout start in the DC
-energy basis, not an internal-step trajectory. FTF uses the segment engine's fast algorithms by
-default. The engine segments controls, selects kernels and shares deterministic
-preparations across points and acquires. It never carries quantum states into a
-new shot. Numeric tolerances do not certify basis convergence or the physical
-validity of a model.
+`routing.evolve(engine, source, batches)` takes a `ModelSource` with the initial
+DC density and a sequence of `TimelineBatch` records. It returns densities at
+readout start in the DC energy basis, not an internal-step trajectory.
+`zcu_tools.simulate.routing` selects kernels and resolves shared prefix inputs.
+The engine prepares and executes the selected work. It never carries quantum
+states into a new shot. Numeric tolerances do not certify basis convergence or
+the physical validity of a model.
 Single constant-tone plateaus below 30 MHz offer `slow_envelope` and `dop853`.
 Dissipative DC compares the channel's M⁶ construction cost, amortized over exact
 prepare-key uses in the acquire, with direct integration. Nonzero
