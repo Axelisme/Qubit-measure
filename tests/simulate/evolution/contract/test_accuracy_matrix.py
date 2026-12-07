@@ -277,6 +277,9 @@ def test_cpu_dp54_density(name: str, request: pytest.FixtureRequest) -> None:
         pytest.param("cpu_dp54_two_tone_960", 1e-3, True, id="synthetic-two-tone-960"),
         pytest.param("cpu_dp54_duration_edge", 1e-3, True, id="duration_edge"),
         pytest.param("sampled_gaussian_9", 0.999e-3, False, id="tight-budget"),
+        pytest.param(
+            "sampled_grouped_bath", 0.999e-3, False, id="grouped-tight-budget"
+        ),
     ],
 )
 def test_opencl_dop853_density(
@@ -318,8 +321,17 @@ def test_opencl_dop853_density(
             )
         )
     )
-    assert error <= 2e-3
-    assert density_error(densities, cpu.densities) < 1e-3
+    cpu_error = density_error(densities, cpu.densities)
+    request.node.user_properties.extend(
+        [
+            ("cpu_parity_error", cpu_error),
+            ("execution_device", result.paths.execution_device),
+        ]
+    )
+    assert error <= 2e-3 and cpu_error < 1e-3, (
+        f"{name}/{method}: GPU–oracle density error {error:.9g}; "
+        f"GPU–CPU density error {cpu_error:.9g}"
+    )
 
 
 def test_multitone_gate_mixed_phase_keys_density(
