@@ -59,6 +59,24 @@ def _with_grouping(
     )
 
 
+@pytest.mark.parametrize("field", ["k", "minimum_rate_per_ns"])
+@pytest.mark.parametrize("invalid", [-1.0, float("inf"), float("nan")])
+def test_joint_constructor_rejects_invalid_grouping_scales(
+    field: str, invalid: float
+) -> None:
+    fluxonium = ftf.FluxoniumCircuit(3.0, 0.8, 0.6, 8, 2)
+    coupler = ftf.SquidCircuit(9.0, 0.4, 0.2, 3, 1)
+    parameters = ftf.JointParameters(fluxonium, coupler, fluxonium, 0, 0, 0, 4)
+
+    with pytest.raises(ValueError, match="grouping.*finite and nonnegative"):
+        ftf.JointModel(
+            parameters,
+            np.array([0.34, 0.21, 0.43]),
+            temperature_k=0.06,
+            **{field: invalid},
+        )
+
+
 def test_nominal_ftf_builds_groups_without_changing_adc_rates(
     nominal, resonators
 ) -> None:
