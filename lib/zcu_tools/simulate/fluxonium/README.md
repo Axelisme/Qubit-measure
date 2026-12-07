@@ -28,9 +28,11 @@
 
 `FluxoniumNoise` 以常數 Q、quasiparticle fraction 與 echo flux noise 描述獨立 loss。
 Directional rates 重用既有 coherence helper 的 `total=False`，不把 equilibrium T1 當成
-單向 jump。`DispersiveResonator` 的 linewidth 是 photon decay rate ns⁻¹；模型為既有
-Purcell helper 轉成 κ/(2π) GHz。Purcell 只作用於 0↔1，以 detailed balance 分配既有
-雙向總率，不新增高能階 loss。殘餘熱光子的 pure dephasing 使用既有 dephasing 工具。
+單向 jump。`DispersiveResonator` 的線寬是 photon decay rate κ，單位 ns⁻¹。
+Purcell 為每對保留能階計算雙向率。0↔1 保留舊截斷與雙向總率。其他躍遷用當下的
+保留能階與腔 Fock 態做 dressed 計算。模型保留每對總率，依 qubit 能隙與溫度分配
+升能及降能率，以維持 Gibbs 細緻平衡。腔 Fock 態只用來算率，不進演化 Hamiltonian。
+殘餘熱光子的 pure dephasing 使用既有 dephasing 工具。
 `readout_frequencies_ghz` 回傳 DC 狀態順序的絕對 dressed 腔頻，不負責 ADC 校正。
 Model 保留各 flux 的本徵系統與 resonator 的 dressed 腔頻，公開方法仍回傳獨立陣列。
 這些資料不含損耗。每次建立 `model_source` 都綁定本次 noise，重新建立 directional rates
@@ -48,10 +50,10 @@ noise=...)` 使用公開 `simulate.resonator_mode.build_resonator_mode`。
 不唯一或 overlap ≤0.5 的標籤、無效輸入會 raise `ValueError`。
 
 Joint 路徑保留 `FluxoniumNoise` 的 capacitive、inductive 與 quasiparticle T1，
-但不另加 qubit-only 路徑的 equilibrium Purcell 0↔1 或殘餘熱光子 dephasing。
+但不另加 qubit-only 路徑的 Purcell 率或殘餘熱光子 dephasing。
 它忽略 `resonator.thermal_occupation`，pure dephasing 為零，`noise.aphi` 不進此模型。
 這避免把 explicit resonator 的損耗算兩次；不表示支援熱光子。
-原有 `secular_model`／`model_source` 的半古典 cavity 行為不變。
+`secular_model`／`model_source` 仍使用半古典 cavity 讀出。
 N=4 的 joint 能量差 `E(q,1)-E(q,0)` 與同 cutoff 的
 `readout_frequencies_ghz` 使用同一 Hamiltonian。
 轉接與 loss 投影屬數值模擬組合，遵循 ADR-0072；evolution 只接收公開模型紀錄，
@@ -100,7 +102,8 @@ N=4 的 joint 能量差 `E(q,1)-E(q,0)` 與同 cutoff 的
 - `calculate_manifold_t1_vs_flux_fast` 以所有 retained 能階的 directional rates 求 population-decay modes。初態是 Gibbs 布居交換 0、1，observable 為 `1-p0`。每個 flux 回傳按 signed amplitude 降序的 `list[Mode(t1_ns, amplitude)]`，排除平衡模後歸一，不合併模，也不選主次模。溫度與五種 channel options 沿用 pair fast path，純 dephasing 不進 rate matrix。完整契約見 [coherence](coherence/README.md)。
 - Loss spectra 由 `simulate.spectra` 提供，與 joint directional baths 共用。Pair lifetime 合併兩方向，manifold 則保留每個方向建立 population generator；兩者都不把 equilibrium rate 當單向 jump。預設 Q 與 scalar／array、callable options 不變。
 - 絕對單位由 SI LC energy lifetime 與 raw scqubits regressions 驗證，fast／slow 相等不是唯一 oracle。半通量附近 matrix element 可能因 parity 消失，應比較接近零的 rate，不能只比較巨大 T1 的相對差。
-- `calculate_purcell_t1_vs_flux(..., progress=True)` 分別對 qubit e→g 與 g→e rates 做 resonator thermal average，回傳 equilibrium `T1=1/(Γeg+Γge)`，單位 ns。只納入 0↔1，不包含高能態 leakage，也不代表來源論文的完整 loss 模型。
+- `calculate_purcell_t1_vs_flux(..., progress=True)` 是 0↔1 的 pair lifetime：對 e→g 與 g→e 分別做腔熱平均，再回傳 `T1=1/(Γeg+Γge)`，單位 ns。不含經高能態的 leakage。
+  - `coherence.purcell.dressed_purcell_rates` 接收同一套 `(qubit, photon)` 標籤的 dressed energies 與腔降算符，回傳 `R[target,source]`，單位 ns⁻¹。這裡的 `kappa_per_ns` 是 decay rate κ，與下述 pair helper 的輸入單位不同。
   - 底層 module-public `purcell` 仍回傳指定 initial→final groups 的 directional escape lifetime。高階 sweep 重用同一本徵分解求兩個方向，再合併 rates。
   - `kappa` 是 linewidth κ/(2π)，單位 GHz；rate 使用 `2π kappa`，單位 ns⁻¹。
   - 熱人口使用 `hν/(k_B T)`。依 dressed-state energy difference 篩選 bath 方向，這與 qubit e→g／g→e 方向不同。能量上升取 a† 的矩陣元平方並乘 n_B，下降取 a 的矩陣元平方並乘 n_B+1；零溫仍保有允許通道的 spontaneous decay。
