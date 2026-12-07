@@ -272,7 +272,7 @@ Lindblad solver 比對完整 density。960-knot 案例在測試內建構 24 能�
 每種包絡跑 1 次或 7 次，重複時涵蓋固定與獨立變化的雙相位，完整 density 對獨立參考解。
 `test_multitone_gate_mixed_phase_keys_density` 在同次 evolve 驗不同波形的 key，包含 constant+sampled pair。
 這些小模型案例不代表長序列已通過精度或速度驗收。
-Active family 的 guard 拒絕輸入會讓 density 測試失敗，不會產生誤差觀察值。
+精度矩陣只量通過 guard 的路徑。即使 `routing.evolve` 能完成精度拒收的段，該結果不產生矩陣的誤差觀察值。
 各案例包含完整 complex coherence、relaxation 與 dephasing。模型尺寸依案例族區分：
 
 - 兩能階：`low_carrier`、`linear_shaped`、`linear_plateau`、`nearby_carriers`、`adiabatic_ramp` 與 `history_gate`。

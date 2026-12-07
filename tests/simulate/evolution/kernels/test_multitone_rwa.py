@@ -764,13 +764,13 @@ def test_retained_only_phase_does_not_reject_long_rows():
 
 
 def test_constant_resonant_pair_rejects_accumulated_error() -> None:
-    """Pinned constant A16 must decline secular accumulation from ground."""
+    """Checked constant A16 admission refuses secular accumulation from ground."""
     source, batch = accumulated_pair_case()
     with (
         closing(source),
         closing(Engine(1)) as engine,
         pytest.raises(NoValidKernel),
     ):
-        routing.evolve(
+        routing.inspect_dispatch(
             engine, source, (batch,), budget=1e-3, families=("multitone_rwa",)
         )

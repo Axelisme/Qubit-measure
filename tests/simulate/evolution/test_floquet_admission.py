@@ -46,7 +46,7 @@ def test_floquet_admission_and_density(index: int, name: str) -> None:
             assert admitted.paths.segments_by_kernel == {
                 "floquet": len(case.batch.points)
             }
-        else:
+        elif name == "invalid-frame":
             with pytest.raises(NoValidKernel) as failure:
                 segment_routing.evolve(
                     pinned, case.source, (case.batch,), families=("floquet",)
@@ -55,6 +55,17 @@ def test_floquet_admission_and_density(index: int, name: str) -> None:
             assert failure.value.points == tuple(refusal["points"])
             assert failure.value.segments == tuple(refusal["segments"])
             assert failure.value.attempted == tuple(refusal["attempted"])
+        else:
+            with pytest.warns(RuntimeWarning, match="guard.*floquet"):
+                playable = segment_routing.evolve(
+                    pinned, case.source, (case.batch,), families=("floquet",)
+                )
+            assert playable.paths.guard_failed_by_family == {
+                "floquet": len(expected["refusal"]["points"])
+            }
+            assert playable.paths.segments_by_kernel == {
+                "floquet": len(case.batch.points)
+            }
         with closing(Engine(1)) as engine:
             result = segment_routing.evolve(
                 engine,

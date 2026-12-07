@@ -395,13 +395,20 @@ class PathDiagnostics:
     stark_order_inversions: tuple[StarkOrderInversion, ...] = ()
     """Adjacent state inversions from applied shifts, even with telemetry off."""
 
+    guard_failed_by_family: Mapping[str, int] = field(default_factory=dict)
+    """Family -> completed logical segments whose accuracy check failed."""
+
+    guard_unchecked_by_family: Mapping[str, int] = field(default_factory=dict)
+    """Family -> completed logical segments explicitly requested without a guard."""
+
     def for_reuse(self, *, telemetry: bool) -> PathDiagnostics:
         """Preserve routes but report no kernel calls for an exact-result hit.
 
         Enabled reports count each logical segment as a cache hit, with zero
         CPU, rejections and estimated work. Physical duration is preserved even
         through a telemetry-disabled report. Any recorded detection failure is
-        preserved. Disabled reports have no routing.
+        preserved. Disabled reports have no routing. Guard execution counts
+        are empty because a reuse hit checks and executes no new segments.
         """
         routing = (
             reused_routing(
@@ -410,7 +417,13 @@ class PathDiagnostics:
             if telemetry
             else {}
         )
-        return replace(self, frontend_cpu_s=0.0, routing=routing)
+        return replace(
+            self,
+            frontend_cpu_s=0.0,
+            routing=routing,
+            guard_failed_by_family={},
+            guard_unchecked_by_family={},
+        )
 
     def _freeze_logical_durations(self) -> None:
         """Own the immutable duration map and enforce its segment-count alignment."""
@@ -464,11 +477,17 @@ class PathDiagnostics:
             ("segments_by_kernel", self.segments_by_kernel),
             ("points_by_class", self.points_by_class),
             ("exceeded_by_kernel", self.exceeded_by_kernel),
+            ("guard_failed_by_family", self.guard_failed_by_family),
+            ("guard_unchecked_by_family", self.guard_unchecked_by_family),
         ):
             if any(not key or value < 0 for key, value in counts.items()):
                 raise ValueError("diagnostics require names and nonnegative counts")
             copied = dict(counts)
-            if name == "exceeded_by_kernel":
+            if name in (
+                "exceeded_by_kernel",
+                "guard_failed_by_family",
+                "guard_unchecked_by_family",
+            ):
                 copied = {key: value for key, value in copied.items() if value > 0}
             object.__setattr__(self, name, MappingProxyType(copied))
 
@@ -478,8 +497,8 @@ def merge_path_diagnostics(parts: Sequence[PathDiagnostics]) -> PathDiagnostics:
 
     parts is a sequence of validated PathDiagnostics. Per-class point_members
     are unioned and sorted; points_by_class is the resulting distinct count.
-    segments_by_kernel, duration_ns_by_kernel, exceeded_by_kernel and
-    frontend_cpu_s are summed.
+    segments_by_kernel, duration_ns_by_kernel, exceeded_by_kernel, both
+    guard execution counts and frontend_cpu_s are summed.
     max_trace_error is the maximum, or zero for empty parts. Routing sums each
     family's row counts, CPU times, hits, rejections, costs, builds,
     admission rows and endpoints by tableau and OpenCL. Stark-order observations
@@ -497,12 +516,16 @@ def merge_path_diagnostics(parts: Sequence[PathDiagnostics]) -> PathDiagnostics:
     segments: Counter[str] = Counter()
     durations: Counter[str] = Counter()
     exceeded: Counter[str] = Counter()
+    guard_failed: Counter[str] = Counter()
+    guard_unchecked: Counter[str] = Counter()
     members: dict[str, set[int]] = {}
     routing: dict[str, list[FamilyRouting]] = {}
     for part in parts:
         segments.update(part.segments_by_kernel)
         durations.update(part.duration_ns_by_kernel)
         exceeded.update(part.exceeded_by_kernel)
+        guard_failed.update(part.guard_failed_by_family)
+        guard_unchecked.update(part.guard_unchecked_by_family)
         for name, indices in part.point_members.items():
             members.setdefault(name, set()).update(indices)
         for name, report in part.routing.items():
@@ -520,6 +543,8 @@ def merge_path_diagnostics(parts: Sequence[PathDiagnostics]) -> PathDiagnostics:
             entry for part in parts for entry in part.stark_order_inversions
         ),
         execution_device=next(iter(devices), "cpu"),
+        guard_failed_by_family=guard_failed,
+        guard_unchecked_by_family=guard_unchecked,
     )
 
 

@@ -330,13 +330,9 @@ class ShapedSambeKernel:
         rows: NDArray[np.int64],
         context: KernelContext,
     ) -> NDArray[np.bool_]:
-        """Check density-free bandwidth, motion and split bounds before building."""
+        """Check calibrated bandwidth and envelope motion on buildable rows."""
         source = context.source
         subdivisions = ramp_subdivisions(table, rows, source, context.work_plan)
-        bounded = subdivisions <= 32
-        # Strong, unresolved ramps need no keys or remaining eligibility work.
-        if not np.any(bounded):
-            return bounded
         strength, _ = drive_bounds(table, rows, source, context.work_plan)
         keys = self.prepare_keys(table, rows, context)
         frequency = np.abs(keys["frequency"])
@@ -347,13 +343,26 @@ class ShapedSambeKernel:
             slopes[envelope]
             <= 2 * np.maximum(peaks[envelope], 1e-30) * frequency * subdivisions
         )
-        return (
-            (frequency >= 0.03)
-            & (keys["bound"] > 0)
-            & resolved
-            & (keys["bound"] * strength <= 0.5 * frequency * subdivisions)
-            & bounded
-        )
+        return resolved & (keys["bound"] * strength <= 0.5 * frequency * subdivisions)
+
+    @staticmethod
+    def _preconditions(
+        table: SegmentTable, rows: NDArray[np.int64], context: KernelContext
+    ) -> NDArray[np.bool_]:
+        executable = (table.tones[rows] == 1) & ~table.constant_envelopes(rows)
+        selected = rows[executable]
+        if len(selected):
+            frequency = np.abs(table.tone_frequency_ghz[selected, 0])
+            peaks = envelope_bounds(table, context.work_plan).peaks
+            gain = np.abs(table.tone_amplitude[selected, 0])
+            bound = gain * peaks[table.tone_envelope[selected, 0]]
+            subdivisions = ramp_subdivisions(
+                table, selected, context.source, context.work_plan
+            )
+            executable[executable] = (
+                (frequency >= 0.03) & (bound > 0) & (subdivisions <= 32)
+            )
+        return executable
 
     def guard(
         self,
@@ -463,9 +472,12 @@ class ShapedSambeKernel:
         rows: NDArray[np.int64],
         context: KernelContext,
     ) -> GuardResult:
-        """Build eligible keys once, hand accepted model-only periods to Engine."""
+        """Build model-only periods and assess only requested row accuracy."""
         budget = context.budget
-        accepted = self._eligible(table, rows, context)
+        executable = self._preconditions(table, rows, context)
+        accepted = executable.copy()
+        if context.check_guard and np.any(executable):
+            accepted[executable] = self._eligible(table, rows[executable], context)
         selected = rows[accepted]
         preparations = []
         if len(selected):
@@ -477,10 +489,15 @@ class ShapedSambeKernel:
             prepared, errors = self._build(
                 keys, table, selected[representatives], context
             )
-            passed = errors[inverse] <= budget / 2
-            accepted[np.flatnonzero(accepted)] = passed
+            if context.check_guard:
+                accepted[accepted] = errors[inverse] <= budget / 2
             preparations.append(GuardPreparation(keys, prepared))
-        return GuardResult(accepted, tuple(preparations))
+        return GuardResult(
+            accepted,
+            tuple(preparations),
+            accuracy_failed=executable & ~accepted if context.check_guard else None,
+            precondition="requires one sampled tone, |carrier| >= 0.03 GHz, nonzero envelope bound and at most 32 subdivisions",
+        )
 
     def prepare(
         self,

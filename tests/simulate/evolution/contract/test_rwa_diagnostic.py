@@ -94,7 +94,7 @@ def test_multitone_diagnostic_matches_admission(
         else:
             assert secular.value > secular.threshold
             with pytest.raises(evolution.NoValidKernel):
-                routing.evolve(
+                routing.inspect_dispatch(
                     engine, source, (batch,), budget=budget, families=("multitone_rwa",)
                 )
 
@@ -396,7 +396,7 @@ def test_multitone_early_rejection_preserves_uncomputed(
         ):
             assert isinstance(metric, evolution.RWAUncomputed)
         with pytest.raises(evolution.NoValidKernel):
-            routing.evolve(
+            routing.inspect_dispatch(
                 engine, source, (batch,), budget=budget, families=("multitone_rwa",)
             )
 
@@ -562,7 +562,7 @@ def test_common_frame_numeric_rejection_keeps_computed_metrics(reason: str) -> N
         closing(evolution.Engine(1)) as engine,
         pytest.raises(evolution.NoValidKernel),
     ):
-        routing.evolve(
+        routing.inspect_dispatch(
             engine,
             source,
             (common_frame_batch((0.6, 0.63), gains, 8.0, (envelope, envelope)),),
@@ -656,7 +656,9 @@ def test_kappa2_edge_diagnostic_matches_pinned_routing(
             assert dict(result.paths.segments_by_kernel) == {"single_tone_rwa": 1}
         else:
             with pytest.raises(evolution.NoValidKernel, match="domain plateau"):
-                routing.evolve(engine, source, (batch,), families=("single_tone_rwa",))
+                routing.inspect_dispatch(
+                    engine, source, (batch,), families=("single_tone_rwa",)
+                )
 
 
 @pytest.mark.sim
@@ -712,7 +714,7 @@ def test_phase_edge_diagnostic_matches_routing(
                 assert dict(result.paths.segments_by_kernel) == {"single_tone_rwa": 2}
             else:
                 with pytest.raises(RuntimeError, match="domain plateau"):
-                    routing.evolve(
+                    routing.inspect_dispatch(
                         pinned, source, (batch,), families=("single_tone_rwa", "t4")
                     )
 
@@ -761,7 +763,9 @@ def test_common_frame_rejects_close_six_level_carriers() -> None:
         closing(evolution.Engine(1)) as engine,
         pytest.raises(evolution.NoValidKernel),
     ):
-        routing.evolve(engine, case.source, (case.batch,), families=("common_frame",))
+        routing.inspect_dispatch(
+            engine, case.source, (case.batch,), families=("common_frame",)
+        )
     pump, probe = case.batch.tracks
     diagnostic = evolution.common_frame_diagnostic(
         model,
@@ -812,6 +816,6 @@ def test_multitone_restored_dimension_hides_stale_metrics() -> None:
         ):
             assert isinstance(metric, evolution.RWAUncomputed)
         with pytest.raises(evolution.NoValidKernel):
-            routing.evolve(
+            routing.inspect_dispatch(
                 engine, source, (batch,), budget=budget, families=("multitone_rwa",)
             )

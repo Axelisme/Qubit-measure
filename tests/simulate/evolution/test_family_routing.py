@@ -131,9 +131,6 @@ def test_guard_refusal_exposes_read_only_segment_context():
     assert error.points == (7, 42)
     assert error.segments == (0, 1)
     assert error.attempted == ("dyson",)
-    assert str(error) == (
-        "no valid kernel for segment 0; domain plateau: points [7, 42], segments [0, 1]"
-    )
     for field in ("domain", "points", "segments", "attempted"):
         with pytest.raises(AttributeError):
             setattr(error, field, None)
@@ -175,12 +172,6 @@ def test_cost_skipped_allowed_family_is_listed_after_precondition_refusal():
     with pytest.raises(NoValidKernel, match="domain two") as caught:
         run(Engine(1), source(), (timeline,), families=("common_frame",))
     assert caught.value.attempted == ("common_frame",)
-
-
-def test_pinned_family_rejected_by_numerical_guard_does_not_reroute():
-    timeline = replace(batch(1), tracks=(track(1, EnvelopeSpec("constant")),))
-    with pytest.raises(RuntimeError, match=r"domain plateau.*points.*0.*segments.*0"):
-        run(Engine(1), source(), (timeline,), families=("dyson",))
 
 
 @pytest.mark.parametrize("prefix", [False, True])

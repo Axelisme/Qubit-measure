@@ -14,7 +14,7 @@ status: accepted
 
 **規則。** 外部用 `simulate.routing` 選路與演化，用 `simulate.evolution` 的 package root 建立執行資源與使用資料型別。呼叫端提供 numeric model source、timeline、初態與誤差預算。引擎回傳 readout 起點的量子態與 family 診斷。Environment 明示組合 population 轉換與 ADC，讀出樣本的加總歸 `simulate.adc`。`ModelSource` 可提供完整的 collapse operators。`Engine` 在求解座標以 `D[L]ρ = LρL† − {L†L,ρ}/2` 計算每個 jump，不把同一個矩陣拆成獨立方向率。
 
-**例子。** 要查一列選到哪個 family，用 `routing.inspect_dispatch`，不直接呼叫 dispatcher。查詢與 evolve 共用分類、guard 和完整 inventory 的計價，不演化呼叫端的 density。已決定的路由與相同初始 history 下的 evolve 一致。`scheduling_cost` 是交錯排程用的相對工作量，不是秒數或候選排序用的冷攤提估價。逐列回報、未決原因及查詢的快取行為見 [Dispatch inspection](../../lib/zcu_tools/simulate/evolution/README.md#dispatch-inspection)。例如呼叫端可把固定 Hamiltonian 下的腔衰減組成一個矩陣交給 `ModelSource`，由引擎保留該矩陣各分量間的相干轉移。
+**例子。** 要查一列選到哪個 family，用 `routing.inspect_dispatch`，不直接呼叫 dispatcher。查詢與 evolve 共用分類、guard 和完整 inventory 的計價，不演化呼叫端的 density。通過檢查且已選定的路由與相同初始 history 下的 evolve 一致。查詢不選精度未過的候選。`scheduling_cost` 是交錯排程用的相對工作量，不是秒數或候選排序用的冷攤提估價。逐列回報、未決原因及查詢的快取行為見 [Dispatch inspection](../../lib/zcu_tools/simulate/evolution/README.md#dispatch-inspection)。例如呼叫端可把固定 Hamiltonian 下的腔衰減組成一個矩陣交給 `ModelSource`，由引擎保留該矩陣各分量間的相干轉移。
 
 **邊界。** Kernel、dispatcher、scheduler 與 cache 都是內部實作。查詢不寫 routing history 或登記重用事實，也不改變下一次 evolve 的路由或 density。Guard preparation 在查詢返回時釋放，source 仍可填入模型快取與 shift registration。量測層可借出 `simulate.routing.RoutingHistory`，也可在呼叫 routing 時指定整次 acquire 的候選白名單；逐段仍由 dispatch 選路及驗證。這兩個控制不進物理 YAML、`AcquireRequest`、實驗 cfg 或 program binding。沒有逐段 family 對照、callback、偏好順序或公開 kernel registry。固定單一候選可以略過成本捷徑。白名單或 pin 都不能略過前置條件或 guard；`multitone_gate` 的建構後例外見[效率和驗證規則](#先求效率正確性事後補)。借用、清除及無可用候選時的錯誤契約見 [Accuracy, failures and lifecycle](../../lib/zcu_tools/simulate/evolution/README.md#accuracy-failures-and-lifecycle)。完整 collapse operators 只由固定 Hamiltonian 的 CPU `dop853` 求解。其他 family 和 backend 不接受帶完整 jump 的列，現有 guards 不放寬；不帶 jump 的路徑行為不變。FTF、Fock 排列及模型組成留在呼叫端，不為完整 jump 增設第二套 model-source API。
 
@@ -233,7 +233,7 @@ status: accepted
 
 FTF cavity drive 使相鄰態能量反轉時，原色散模型仍能算，不重排狀態。警告指出受影響範圍與 gain 共同縮放上限；超限結果不在色散模型有效範圍內。計數方式與上限假設見 [FTF cavity drives](../../lib/zcu_tools/simulators/ftf/environment/README.md#cavity-drives)。
 
-把前置條件、guard 判定與數值失敗分開處理已裁定；guard 不代為拒絕與新的診斷尚未實作。見[遷移後的 guard 契約](draft/evolution-routing-and-bath.md#前置條件guard-與數值失敗)。
+演化把前置條件、精度 guard 與數值失敗分開。能執行但精度不過時，先嘗試其餘允許的候選；沒有通過者才採用最早實際試過且能執行的候選，成功後按 family 警告。逐段略過精度仍驗前置與建播放產物。數值失敗原樣回報，不改路。`gate_cache` 保留原本 checked 拒絕。執行診斷見 [Evolution README](../../lib/zcu_tools/simulate/evolution/README.md#public-entry-points)。
 
 **否決的選項。**
 - 遇到仍可計算的 cavity Stark 反轉就報錯：會擋下合法參數。

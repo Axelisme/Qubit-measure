@@ -366,7 +366,8 @@ def _route_original(
         attempted = router.candidate_order(
             (), ("common_frame", "multitone_rwa", "multitone_gate")
         )
-        router.reject("multiple", pending, attempted)
+        router.finish_candidates("multiple", pending, attempted)
+        return
     router.accept("multiple", pending, direct)
     gate = router.kernels.get("multitone_gate")
     if gate is not None and router.context.families is not None:
@@ -471,7 +472,7 @@ def route_sampled(
     common_kernel = router.kernels.get("common_frame")
     if common_kernel is not None:
         rejected = shared_rows[np.isin(shared_rows + offset, refused_common)]
-        router.record_rejection(common_kernel, rejected)
+        router.offer_priced_common_rejection(common_kernel, rejected)
     diverted = _attempt_gate_groups(
         router, competition, list(offers.values()), shared_rows, rwa, gate
     )

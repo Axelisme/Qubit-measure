@@ -155,6 +155,23 @@ def _bind(
     )
 
 
+def _guard_bindings(entry: _Entries, dispatch: Dispatch) -> list[_Binding]:
+    """Bind each selected key once, even across checked and unchecked offers."""
+    keys = tuple(key.tobytes() for key in entry.keys)
+    remaining = set(keys)
+    bindings = []
+    for preparation in dispatch.preparations.get(entry.kernel.name, ()):
+        payload = _Payload(
+            preparation.prepared, tuple(key.tobytes() for key in preparation.keys)
+        )
+        if remaining.isdisjoint(payload.keys):
+            continue
+        eligible = np.array([key in remaining for key in keys], dtype=bool)
+        bindings.append(_bind(entry, payload, eligible[entry.inverse], dispatch))
+        remaining.difference_update(payload.keys)
+    return bindings
+
+
 class Schedule:
     """One acquire's grouped prepare stage and independent timeline chunks."""
 
@@ -188,20 +205,10 @@ class Schedule:
         jobs: list[tuple[_Entries, NDArray[np.int64]]] = []
         for entry in entries:
             remaining = {key.tobytes() for key in entry.keys[entry.shared]}
-            for preparation in self.dispatch.preparations.get(entry.kernel.name, ()):
-                payload = _Payload(
-                    preparation.prepared,
-                    tuple(key.tobytes() for key in preparation.keys),
-                )
-                bindings.append(
-                    _bind(
-                        entry,
-                        payload,
-                        np.ones(len(entry.rows), dtype=bool),
-                        self.dispatch,
-                    )
-                )
-                remaining.difference_update(payload.keys)
+            guarded = _guard_bindings(entry, self.dispatch)
+            bindings.extend(guarded)
+            for binding in guarded:
+                remaining.difference_update(binding.payload.keys)
             missing = np.array(
                 [i for i, key in enumerate(entry.keys) if key.tobytes() in remaining],
                 dtype=np.int64,
@@ -512,6 +519,16 @@ class Schedule:
         paths = dispatch_diagnostics(self.table, self.dispatch.names)
         segments = Counter(paths.segments_by_kernel)
         durations = Counter(paths.duration_ns_by_kernel)
+        guard_failed: Counter[str] = Counter()
+        guard_unchecked: Counter[str] = Counter()
+        if self.dispatch.guard_failed is not None:
+            guard_failed.update(
+                self.dispatch.names[self.dispatch.guard_failed].tolist()
+            )
+        if self.dispatch.guard_unchecked is not None:
+            guard_unchecked.update(
+                self.dispatch.names[self.dispatch.guard_unchecked].tolist()
+            )
         points = {
             name: set(self.table.timeline[self.dispatch.names == name].tolist())
             for name in paths.points_by_class
@@ -528,6 +545,8 @@ class Schedule:
                 segments.update(prefix.segments_by_kernel)
                 durations.update(prefix.duration_ns_by_kernel)
                 exceeded.update(prefix.exceeded_by_kernel)
+                guard_failed.update(prefix.guard_failed_by_family)
+                guard_unchecked.update(prefix.guard_unchecked_by_family)
                 for name in prefix.points_by_class:
                     points.setdefault(name, set()).add(point)
         routing = self.context.work_plan.routing.snapshot(segments, durations)
@@ -551,6 +570,8 @@ class Schedule:
             routing=routing,
             duration_ns_by_kernel=durations,
             execution_device=self.execution_device,
+            guard_failed_by_family=guard_failed,
+            guard_unchecked_by_family=guard_unchecked,
             point_members={
                 name: tuple(sorted(int(self.geometry.points[i]) for i in timelines))
                 for name, timelines in points.items()
@@ -563,17 +584,9 @@ class Schedule:
         """Bind the worker's selected rows for the rest of its timeline."""
         bindings: list[_Binding] = []
         for entry in _deduplicate(self.table, dispatch, self.kernels, self.context):
-            for preparation in dispatch.preparations.get(entry.kernel.name, ()):
-                payload = _Payload(
-                    preparation.prepared,
-                    tuple(key.tobytes() for key in preparation.keys),
-                )
-                bindings.append(
-                    _bind(
-                        entry, payload, np.ones(len(entry.rows), dtype=bool), dispatch
-                    )
-                )
-            covered = {int(row) for binding in bindings for row in binding.rows}
+            guarded = _guard_bindings(entry, dispatch)
+            bindings.extend(guarded)
+            covered = {int(row) for binding in guarded for row in binding.rows}
             missing = np.array([int(row) not in covered for row in entry.rows])
             unique = np.unique(entry.inverse[missing])
             if len(unique):
@@ -583,6 +596,13 @@ class Schedule:
         # after the pool joins. Entries and bindings never read this array.
         self.dispatch.names[rows] = dispatch.names[rows]
         self.dispatch.costs[rows] = dispatch.costs[rows]
+        if self.dispatch.guard_failed is not None and dispatch.guard_failed is not None:
+            self.dispatch.guard_failed[rows] = dispatch.guard_failed[rows]
+        if (
+            self.dispatch.guard_unchecked is not None
+            and dispatch.guard_unchecked is not None
+        ):
+            self.dispatch.guard_unchecked[rows] = dispatch.guard_unchecked[rows]
         return bindings
 
     def chunk(

@@ -1,0 +1,116 @@
+"""Guard outcomes and shared preparation work for one dispatch scope."""
+
+from dataclasses import dataclass
+
+import numpy as np
+from numpy.typing import NDArray
+
+from ._carrier_plan import ramp_families_for_rows
+from ._prepare_keys import KeyGroups
+from .kernel import GuardPreparation, GuardResult, Kernel, KernelContext, SegmentTable
+from .kernels.common_frame_kernel import CommonFrameKernel
+
+
+@dataclass(frozen=True)
+class Guarded:
+    rows: NDArray[np.int64]
+    result: GuardResult
+    preparations: tuple[GuardPreparation, ...]
+
+    @property
+    def accepted(self) -> NDArray[np.int64]:
+        return self.rows[self.result.accepted]
+
+    @property
+    def rejected(self) -> NDArray[np.int64]:
+        return self.rows[~self.result.accepted]
+
+
+def guard_key(
+    kernel: Kernel,
+    table: SegmentTable,
+    context: KernelContext,
+    rows: NDArray[np.int64],
+    handoff: GuardPreparation | None = None,
+) -> Guarded:
+    """Return the evaluated rows and products for accepted or executable work.
+
+    A common-frame handoff can cover new row admissions without another build.
+    """
+    routing = context.work_plan.routing
+    with routing.measure(kernel.name, "prepare"):
+        if handoff is None:
+            result = kernel.guard_prepared(table, rows, context)
+        elif isinstance(kernel, CommonFrameKernel):
+            result = kernel.admit_prepared(handoff.prepared, table, rows, context)
+        else:
+            raise TypeError("only common frame accepts a coefficient handoff")
+    if result is None:
+        raise RuntimeError(
+            f"kernel {kernel.name} declares guard_builds without a handoff"
+        )
+    if routing.enabled and handoff is None:
+        routing.prepared_keys(
+            kernel.name, sum(len(p.keys) for p in result.preparations)
+        )
+    preparations = result.preparations
+    if (
+        handoff is not None
+        and len(preparations) == 1
+        and preparations[0].prepared is handoff.prepared
+    ):
+        preparations = (handoff,)
+    return Guarded(rows, result, preparations)
+
+
+def eager_sambe_keys(
+    groups: KeyGroups,
+    table: SegmentTable,
+    context: KernelContext,
+    seeded: NDArray[np.bool_],
+) -> NDArray[np.bool_]:
+    """Expand eager local keys to their timeline-local spectral groups."""
+    eager = seeded & ~groups.shared
+    if not np.any(eager):
+        return eager
+
+    # The original worker call shared spectral work across duration keys. Do
+    # not leave some of the same timeline's spectral group in that worker.
+    timelines = table.timeline[groups.representative]
+    local = np.flatnonzero(~groups.shared & np.isin(timelines, timelines[eager]))
+    families = ramp_families_for_rows(table, groups.representative[local], context)
+    # Use the identity of the immutable WorkPlan records, not their row lists.
+    buckets = [
+        (timeline, id(family))
+        for timeline, family in zip(timelines[local], families, strict=True)
+    ]
+    advanced = {
+        bucket
+        for bucket, selected in zip(buckets, eager[local], strict=True)
+        if selected
+    }
+    eager[local] = [bucket in advanced for bucket in buckets]
+    return eager
+
+
+def unshared_driven_input(table: SegmentTable) -> NDArray[np.bool_]:
+    """Mark rows after a drive without a shared prefix input certificate.
+
+    Rows are timeline-major and chronological. A preceding drive in another
+    timeline does not change the source input. Certificates retain Dyson's
+    shared input contraction; no-drive histories retain its cheap source path.
+    """
+    index = np.arange(len(table.timeline))
+    first = np.searchsorted(table.timeline, table.timeline, side="left")
+    last_drive = np.maximum.accumulate(np.where(table.tones > 0, index, -1))
+    previous_drive = np.r_[-1, last_drive[:-1]]
+    shared = (
+        np.fromiter(
+            (group is not None for group in table.prefix_group),
+            dtype=bool,
+            count=len(index),
+        )
+        if table.prefix_group is not None
+        else np.zeros(len(index), dtype=bool)
+    )
+    return (previous_drive >= first) & ~shared

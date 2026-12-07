@@ -50,7 +50,9 @@ boundary and the decision to keep algorithm knowledge in dispatch.
 指令超出白名單、列或 family 不存在、或指定 `gate_cache` 時引發 `ValueError`。共享前綴只在前綴各列的指令相同時共用。
 
 `Use(family, check_guard=False)` 只要求略過精度檢查，前置條件與播放準備照做。
-目前只有沒有可分離精度檢查的 family 完整支援這個選項，其他 family 仍跑既有的 guard。
+每次成功演化，`guard_failed_by_family` 按 family 記錄精度檢查未過但仍完成的段，並發一則警告列出各 family 與段數。
+`guard_unchecked_by_family` 只記明示略過且已完成的段，不警告。沒有精度檢查的 family 也會記下略過指令，不代表省了任何測試。
+兩者按邏輯段計數，不依 telemetry 開關。共用前綴按使用它的各條 timeline 計數。重用結果不重計或重播 guard 警告。
 
 第一次匯入 evolution 時，會在建立 dispatcher 前初始化共用的 Numba 快取設定。
 ADC 與 evolution 共用同一份設定。單獨匯入 `simulate.value2flux` 或 `simulate.flux2value` 不會初始化。
@@ -425,8 +427,9 @@ existing result, including the check made by a forced OpenCL engine. The check
 can run a device self-test and write machine-level OpenCL detection and program
 caches. Inspection does not compile a workload point variant. CPU-only engines
 do not check a device.
-Source, batch, budget, cancellation and failure
-contracts match `evolve`; an exhausted candidate round raises `NoValidKernel`.
+Source, batch, budget and cancellation contracts match `evolve`. Inspection
+remains a checked query: an exhausted round raises `NoValidKernel` rather than
+selecting an executable accuracy refusal.
 
 `rows` follows input batch order, point order, then split-span order.
 Each row's `RowKey(batch_index, point_id, segment_index)` contains the zero-based
@@ -559,7 +562,7 @@ product and calls the same row-local admission used by the guard once.
 The query does not evolve a density, change inputs or routing history, retain
 preparations, or compute extra indicators. These calibrated proxies do not
 certify full-density accuracy. The coherent limit is 0.0018; the bath limit
-remains 0.01. A rejected pinned row raises `NoValidKernel`. Default dispatch
+remains 0.01. A pinned row with a valid SW denominator can still execute after an accuracy refusal. Default dispatch
 compares the remaining admissible families by price.
 
 For matrix coverage of shifted spans, see [Reference solver limits](#reference-solver-limits).
@@ -879,12 +882,12 @@ and frozen capture input do not change.
 [Dispatch](_dispatch.py) selects candidates from flux motion, effective tone
 count, envelope shape, known inputs and acquire-wide prepare-key reuse, not
 experiment names. Numerical guards decide validity separately from cost.
-A rejected guard leaves the row for the next candidate.
-Floquet admission is per row. With the default family set, a refused row
-continues to another candidate while admitted rows keep their Floquet plans.
-A fixed `families` set can remove that fallback. If any row then has no admitted
-candidate, the whole evolve call raises `NoValidKernel` without partial results.
-This does not move Floquet ahead of `multitone_rwa` in the candidate order.
+A rejected check leaves the row for the next candidate. If none passes,
+evolution uses the first actually offered family that could represent the row
+and failed only its accuracy check. It does not compare costs across rounds or
+try excluded families. A valid Floquet frame uses periodic k=0 playback when
+checked admission fails or the caller skips it. `gate_cache` retains its checked
+refusal and cannot be selected with `Use`.
 
 For plateau rows, default dispatch tries `single_tone_rwa` before
 `floquet_period` without comparing their costs. On the L and I workloads,
@@ -901,17 +904,17 @@ domain. Empty work still returns an empty result.
 Dispatch keeps its cost ordering among allowed candidates. If cost shortcuts
 skip an expensive allowed candidate, dispatch tries it before rejecting the
 domain. Dispatch excludes rows that violate a family input precondition, such
-as common-frame carriers with an absolute mean below 1e-10 GHz. The kernel
-owner defines each precondition once. Legal preparation failures still propagate;
+as common-frame carriers with an absolute mean below 1e-10 GHz. Kernel owners define the input preconditions. Numerical preparation failures propagate;
 dispatch does not catch them to retry another family.
 The allowlist filters candidates after folding. For example, two lines folded
 into one shaped tone can offer `single_tone_gate`; a two-tone family alone
 cannot route that row. The allowlist never changes numerical guards, budget or
 complete-acquire inventory counts. A rejected pinned family cannot select an
 excluded family.
-If no allowed candidate passes, `NoValidKernel` names the domain, caller point
-IDs and affected segment rows. Its `attempted` tuple lists the allowed candidates
-in the final dispatch round's offer order, including cost-skipped families.
+If no allowed candidate can execute the row, `NoValidKernel` names the
+precondition, domain, caller point IDs and affected segment rows. Its
+`attempted` tuple lists the final round's candidates, including any cost-skipped
+families. That list is not the first-offer order used for accuracy fallback.
 An empty tuple means none of the allowed families is a candidate for those rows.
 The allowlist does not add fallback routes to other domains. `kernels=` remains
 an internal numerical-collaborator seam.
@@ -1165,8 +1168,8 @@ The public query reports `1.475998524e-4` cycles, one part per million inside
 the `1.476e-4` limit. Pinned `multitone_rwa` accepts it. The maximum complete
 complex-density error is `1.014148242e-3`, against independent full-Hamiltonian
 Lindblad references that agree within `4.751899e-11`. The fixed outside duration
-`184.5*1.01` ns reports `1.49076e-4` cycles and is rejected by both query and
-pinned Engine. The carrier guard edge uses a separate constant-pair case.
+`184.5*1.01` ns reports `1.49076e-4` cycles and fails both the diagnostic metric
+and `routing.inspect_dispatch`. The carrier guard edge uses a separate constant-pair case.
 
 The [ground-state A16 tracer](../../../../tests/simulate/evolution/contract/multitone_cases.py)
 builds a fixed 1600 ns constant pair through public physical/model interfaces.
@@ -1389,11 +1392,13 @@ may read the source initial density or a certified prefix input, but it does not
 evolve them or inspect worker states. A measured guard can evolve its own
 fixed probes. Complete-group decisions are shared through the WorkPlan.
 `guard_builds` identifies table-building guards;
-`guard_prepared` hands accepted model-only products to apply without rebuilding.
+`guard_prepared` supplies model-only products and optional row plans for
+accepted rows and executable accuracy refusals. Only the selected work reaches apply.
 When `guard_builds` is true, the hook must return `GuardResult`, even for empty
 or rejected rows. Returning `None` raises rather than retrying `guard`.
-When false, classification calls `guard` directly. Multitone dispatch owns the
-per-key gate price comparison; prefix and worker calls borrow the complete-acquire
+When false, classification calls `assess_guard` when the family provides it,
+or `guard` directly. Multitone dispatch owns the per-key gate price comparison.
+Prefix and worker calls borrow the complete-acquire
 inventory, never subset counts, routing history or resident warmth.
 The `multitone_gate` guard checks structural eligibility. The scheduler calls
 prepare after selection. Prefixes and workers share the immutable product for
@@ -1521,8 +1526,9 @@ one-timeline lifetime. Shared preparations and `multitone_gate` key products
 live until the evolve ends.
 
 Single-use ordinary keys prepare at their apply wave.
-Accepted guard products go directly to apply, even when only a subset of rows
-accepts. Fully rejected guard products have no apply consumers and are released.
+Selected guard products go directly to apply, including an accuracy refusal
+selected after all offered candidates finish. Unselected products expire at
+the end of the routing scope unless a deferred worker still needs them.
 Floquet's compact frame fact remains available to later classifications until
 WorkPlan closes; no frame or refusal list survives the evolve.
 Input-bound payloads, densities and dissipative preparations never cross evolves
@@ -1637,9 +1643,9 @@ readout densities before projection, or zero for empty work. The diagnostic
 itself never rejects output or applies ADC's tolerance.
 
 Invalid inputs fail at construction or entry. Missing required registry entries
-raise with segment and family context. An exhausted candidate round raises
-`NoValidKernel`, a `RuntimeError` subclass with the unchanged `no valid kernel`
-message. Import it from `zcu_tools.simulate.evolution`. Its read-only `domain`,
+raise with segment and family context. When no offered family can run an
+input, `NoValidKernel` reports the unmet precondition. `gate_cache` is the
+exception: it still reports a checked guard refusal. This is a `RuntimeError` subclass. Import it from `zcu_tools.simulate.evolution`. Its read-only `domain`,
 `points` and `segments` fields match the message; point IDs and segment rows are
 tuples. `attempted` is the tuple of family names offered by that final round,
 none of which accepted those rows. With `families=`, it includes all allowed
@@ -1647,9 +1653,9 @@ candidates, including families tried earlier or skipped for cost. The order is
 the final round's offer order, not necessarily first-attempt order. With
 `families=None`, it excludes families tried or skipped by earlier cost shortcuts.
 
-A listed family was rejected by a numerical guard or an input precondition,
-possibly through a retained guard rejection. Under an allowlist, an unlisted
-family is not a candidate for those rows. The exception describes only the first
+`inspect_dispatch` remains a checked query and can also report that no
+candidate passed admission. Under an allowlist, an unlisted family is not a
+candidate for those rows. The exception describes only the first
 failing row group; later groups in the acquire have not been checked.
 Preparation and apply failures propagate; they do not restart candidate
 selection. Cancellation raises `Cancelled` without partial results. The

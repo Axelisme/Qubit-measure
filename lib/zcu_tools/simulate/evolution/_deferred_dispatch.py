@@ -37,6 +37,8 @@ def deferred_selector(
                 dispatch.two_tone_first,
                 dispatch.names,
                 dispatch.plans,
+                dispatch.fallbacks,
+                dispatch.preconditions,
             ),
             trace=None if capture is None else capture.round(geometry, worker=True),
         )

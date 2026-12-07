@@ -61,6 +61,6 @@ def test_real_constant_sweep_rejects_strong_drive() -> None:
             closing(Engine(1)) as engine,
             pytest.raises(NoValidKernel, match="domain plateau"),
         ):
-            routing.evolve(
+            routing.inspect_dispatch(
                 engine, source, (case.batch,), families=("single_tone_rwa", "t4")
             )

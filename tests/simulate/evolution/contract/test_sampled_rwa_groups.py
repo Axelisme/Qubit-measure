@@ -1,5 +1,6 @@
 """Engine contracts for the lifetime, identity, and probes of sampled RWA groups."""
 
+import warnings
 from contextlib import closing
 from dataclasses import replace
 
@@ -78,19 +79,39 @@ def test_sampled_multitone_rejection_does_not_cross_phase_groups() -> None:
             segment_routing.inspect_dispatch(
                 engine, case.source, (batch,), families=("multitone_rwa",)
             )
-        with pytest.raises(NoValidKernel) as evolved:
-            segment_routing.evolve(
+        with pytest.warns(RuntimeWarning, match="guard.*multitone_rwa: 2"):
+            evolved = segment_routing.evolve(
                 engine,
                 case.source,
                 (batch,),
                 capture=capture,
+                telemetry=True,
                 families=("multitone_rwa",),
             )
-    for result in (queried, evolved):
-        assert result.value.attempted == ("multitone_rwa",)
-        assert result.value.points == (0, 1)
+        with warnings.catch_warnings(record=True) as observed:
+            warnings.simplefilter("always")
+            unchecked = segment_routing.evolve(
+                engine,
+                case.source,
+                (batch,),
+                telemetry=True,
+                routes={
+                    segment_routing.RowKey(0, point, 0): segment_routing.Use(
+                        "multitone_rwa", check_guard=False
+                    )
+                    for point in range(3)
+                },
+            )
+    assert not observed
+    assert queried.value.attempted == ("multitone_rwa",)
+    assert queried.value.points == (0, 1)
+    assert evolved.paths.guard_failed_by_family == {"multitone_rwa": 2}
+    assert unchecked.paths.guard_unchecked_by_family == {"multitone_rwa": 3}
+    assert evolved.paths.routing["multitone_rwa"].admission_rows == 2
+    assert unchecked.paths.routing["multitone_rwa"].admission_rows == 0
+    np.testing.assert_array_equal(unchecked.densities, evolved.densities)
     metadata = read_capture_metadata(capture.records[0])
-    assert not metadata["complete"]
+    assert metadata["complete"]
     failed, passed = metadata["sampled_rwa_admissions"]
     assert failed["decision"] == "rejected"
     assert [row["point"] for row in failed["rows"]] == [0, 1]

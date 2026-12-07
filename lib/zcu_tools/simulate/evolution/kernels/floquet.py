@@ -172,8 +172,8 @@ class FloquetAdmission:
 class FloquetPlan:
     """Immutable global-row admission map from one guard call.
 
-    admissions contains accepted rows only, with their modal/periodic choice
-    or retained-sideband plan. It belongs to the same table/source/budget and
+    admissions contains executable rows. Accuracy-refused and unchecked rows
+    carry a periodic k=0 equation; accepted rows keep their original plan. It belongs to the same table/source/budget and
     expires with this evolve; it is independent of density and frame LRU keys.
     """
 
@@ -291,7 +291,7 @@ def _frame_samples(model: SecularModel, row: tuple[int, float, float], count: in
     return energies, rotations[:-1], residual, overlap
 
 
-def _fourier_averages(samples: NDArray[np.complex128]):
+def _fourier_averages(samples: NDArray[np.complex128], *, check_guard: bool):
     """Return all harmonics and the even-sample zero mode.
 
     The array is overwritten by its transform; callers must not reuse samples.
@@ -299,7 +299,7 @@ def _fourier_averages(samples: NDArray[np.complex128]):
     count = len(samples)
     # The coarse zero mode is the mean of every other sample, so it needs no
     # transform. Compute it before the in-place full transform.
-    coarse_zero = samples[::2].sum(axis=0) / (count // 2)
+    coarse_zero = samples[::2].sum(axis=0) / (count // 2) if check_guard else None
     fourier = np.asarray(
         fft(samples, axis=0, overwrite_x=True, workers=1), dtype=np.complex128
     )
@@ -312,8 +312,10 @@ def _averages(
     rotations: NDArray[np.complex128],
     stark_port: int,
     ports: _FramePorts,
+    *,
+    check_guard: bool,
 ):
-    """Return harmonics and the zero-mode convergence bound for each probe port."""
+    """Return harmonics and, when requested, each probe's zero-mode convergence bound."""
     count, size, _ = rotations.shape
     loss = model.rates_per_ns.sum(axis=0)
     gamma = coherence_decay(model)
@@ -350,10 +352,12 @@ def _averages(
             xs[index, port] = adjoint @ matrix @ rotation
         for port, matrix in active_y:
             ys[index, port] = adjoint @ matrix @ rotation
-    bath, coarse_bath = _fourier_averages(baths)
+    bath, coarse_bath = _fourier_averages(baths, check_guard=check_guard)
     del baths
-    x, coarse_x = _fourier_averages(xs)
-    y, coarse_y = _fourier_averages(ys)
+    x, coarse_x = _fourier_averages(xs, check_guard=check_guard)
+    y, coarse_y = _fourier_averages(ys, check_guard=check_guard)
+    if coarse_bath is None or coarse_x is None or coarse_y is None:
+        return bath, x, y, np.empty(0)
     errors = np.maximum(
         np.max(abs(x[0] - coarse_x), axis=(1, 2)),
         np.max(abs(y[0] - coarse_y), axis=(1, 2)),
@@ -379,12 +383,12 @@ def _sampling_extent(model: SecularModel, port: int, amplitude: float) -> np.flo
 
 def _build(
     model: SecularModel,
-    port: int,
-    frequency: float,
-    amplitude: float,
+    tone: tuple[int, float, float],
     parameters: NDArray[np.float64],
+    checked: NDArray[np.bool_],
     budget: float,
 ) -> _Entry | None:
+    port, frequency, amplitude = tone
     if frequency <= 0:
         raise ValueError("Floquet Stark frequency must be positive")
     count = int(phase_sample_count(_sampling_extent(model, port, amplitude), frequency))
@@ -404,7 +408,10 @@ def _build(
     if port >= physical_count:
         virtual.add(port)
     ports = _FramePorts(physical_count, tuple(sorted(virtual)))
-    bath, x, y, convergence = _averages(model, rotations, port, ports)
+    check_guard = bool(np.any(checked))
+    bath, x, y, convergence = _averages(
+        model, rotations, port, ports, check_guard=check_guard
+    )
     l0 = _comm(np.diag(energies).astype(complex)) + bath[0]
     decomposition = eig(l0)
     lam = np.asarray(decomposition[0], dtype=np.complex128)
@@ -419,24 +426,28 @@ def _build(
             for xx, yy in zip(x[0], y[0], strict=True)
         ]
     )
-    omitted = np.array(
-        [_fourier_norm(x[:, p]) + _fourier_norm(y[:, p]) for p in range(x.shape[1])]
-    )
-    strengths = np.array(
-        [
-            min(
-                np.linalg.norm(xx, 2) + np.linalg.norm(yy, 2),
-                np.linalg.norm((xx - 1j * yy) / 2, 2)
-                + np.linalg.norm((xx + 1j * yy) / 2, 2),
-            )
-            for xx, yy in zip(x[0], y[0], strict=True)
-        ],
-        dtype=np.float64,
-    )
     coefficients = np.fft.fft(rotations, axis=0) / count
     harmonic = np.asarray(np.fft.fftfreq(count) * count, dtype=np.float64)
-    edge = np.abs(harmonic) >= count / 4
-    frame_error = float(4 * sum(np.linalg.norm(c, 2) for c in coefficients[edge]))
+    omitted, strengths = np.empty(0), np.empty(0)
+    bath_omitted = frame_error = np.inf
+    if check_guard:
+        omitted = np.array(
+            [_fourier_norm(x[:, p]) + _fourier_norm(y[:, p]) for p in range(x.shape[1])]
+        )
+        strengths = np.array(
+            [
+                min(
+                    np.linalg.norm(xx, 2) + np.linalg.norm(yy, 2),
+                    np.linalg.norm((xx - 1j * yy) / 2, 2)
+                    + np.linalg.norm((xx + 1j * yy) / 2, 2),
+                )
+                for xx, yy in zip(x[0], y[0], strict=True)
+            ],
+            dtype=np.float64,
+        )
+        edge = np.abs(harmonic) >= count / 4
+        frame_error = float(4 * sum(np.linalg.norm(c, 2) for c in coefficients[edge]))
+        bath_omitted = _bath_fourier_norm(bath)
     # Full harmonics are construction scratch, never resident or evolve facts.
     # Keep owned zero modes so returning the entry releases the large arrays.
     bath_zero, x_zero, y_zero = bath[0].copy(), x[0].copy(), y[0].copy()
@@ -468,7 +479,7 @@ def _build(
         y_zero,
         omitted,
         strengths,
-        _bath_fourier_norm(bath),
+        bath_omitted,
         convergence,
         frame_error,
         lam,
@@ -477,8 +488,10 @@ def _build(
         couplings,
         True,
     )
-    _, eligible = _admission(entry, ports.remap(parameters), budget)
-    if eligible.any():
+    if (
+        check_guard
+        and _admission(entry, ports.remap(parameters[checked]), budget)[1].any()
+    ):
         # Use the original samples, without the former FFT/ifft roundtrip and
         # second full bath transform. Only compact candidates survive the build.
         entry = replace(
@@ -693,9 +706,11 @@ class FloquetKernel:
         preparations: list[GuardPreparation] = []
         admissions: dict[int, FloquetAdmission] = {}
         accepted = np.zeros(len(rows), dtype=bool)
+        executable = np.zeros(len(rows), dtype=bool)
+        reason = "requires two constant tones, a positive Stark carrier, a frame within sampling limits and a valid modal basis"
         positions = _candidate_positions(table, rows)
         if not len(positions):
-            return GuardResult(accepted)
+            return GuardResult(accepted, precondition=reason)
         selected = rows[positions]
         keys, representatives, inverse = np.unique(
             self.prepare_keys(table, selected, context),
@@ -722,6 +737,16 @@ class FloquetKernel:
             entry = prepared.entries[0]
             if entry is None:
                 continue
+            executable[positions[members]] = True
+            if not context.check_guard:
+                preparations.append(
+                    GuardPreparation(keys[key_index : key_index + 1], prepared)
+                )
+                admissions.update(
+                    (int(row), FloquetAdmission("periodic"))
+                    for row in selected[members]
+                )
+                continue
             active_parameters = entry.ports.remap(params[members])
             _, eligible = _admission(entry, active_parameters, budget)
             if eligible.any():
@@ -745,7 +770,17 @@ class FloquetKernel:
             )
             accepted[positions[members]] = passed
             admissions.update(plans)
-        return GuardResult(accepted, tuple(preparations), FloquetPlan(admissions))
+            admissions.update(
+                (int(row), FloquetAdmission("periodic"))
+                for row in selected[members[~passed]]
+            )
+        return GuardResult(
+            accepted if context.check_guard else executable,
+            tuple(preparations),
+            FloquetPlan(admissions),
+            accuracy_failed=executable & ~accepted if context.check_guard else None,
+            precondition=reason,
+        )
 
     def prepare_keys(
         self, table: SegmentTable, rows: NDArray[np.int64], context: KernelContext
@@ -826,15 +861,22 @@ class FloquetKernel:
         candidates = np.arange(len(table.timeline), dtype=np.int64)
         candidates = candidates[_candidate_positions(table, candidates)]
         candidate_keys = self.prepare_keys(table, candidates, context)
-        parameters = _parameters(table, candidates[candidate_keys == key])
+        matching = candidates[candidate_keys == key]
+        parameters = _parameters(table, matching)
+        checked = np.fromiter(
+            (int(row) not in context.work_plan.unchecked_rows for row in matching),
+            dtype=bool,
+            count=len(matching),
+        )
+        if not context.check_guard and context.work_plan.complete_table is None:
+            checked[:] = False
         try:
             context.work_plan.routing.built(self.name, 1)
             entry = _build(
                 model,
-                int(key["port"]),
-                float(key["frequency"]),
-                float(key["gain"]),
+                (int(key["port"]), float(key["frequency"]), float(key["gain"])),
                 parameters,
+                checked,
                 context.budget,
             )
         except np.linalg.LinAlgError as error:

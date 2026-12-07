@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+import warnings
 from collections.abc import Collection, Mapping, Sequence
 from contextlib import closing, nullcontext
 from dataclasses import replace
@@ -112,7 +113,11 @@ def evolve(
     routes: sparse per-segment instructions keyed by RowKey within these batches.
     None or an empty mapping keeps default selection for every segment. Unknown
     rows, unsupported families or instructions outside the allowlist raise
-    ValueError before preparing work.
+    ValueError before preparing work. Unchecked routes still validate inputs
+    and build playback data. An exhausted row executes the earliest offered
+    family that only failed accuracy, or raises NoValidKernel if none can run.
+    A successful evolve warns once for all checked accuracy failures. The
+    guard counts cover logical segments even when telemetry is disabled.
     reuse_key: optional bytes digest of
     every input used by a caller-retained result, including any downstream
     inputs not present in batches. None skips registration for reuse(). A
@@ -195,7 +200,13 @@ def evolve(
         reuse_key = options.get("reuse_key")
         # Drain workers before releasing evolve-local ownership.
         with closing(
-            WorkPlan(complete_table=geometry.table, content_key=content_key)
+            WorkPlan(
+                complete_table=geometry.table,
+                content_key=content_key,
+                unchecked_rows=frozenset(
+                    row for row, use in geometry.routes.items() if not use.check_guard
+                ),
+            )
         ) as work_plan:
             work_plan.routing.enabled = telemetry
             populate_work_plan(
@@ -251,11 +262,24 @@ def evolve(
         result = EvolutionResult(geometry.points, output, paths)
         if cancel.is_set():
             raise Cancelled()
+        _warn_guard_failures(paths.guard_failed_by_family)
         paths.warn_exceeded(stacklevel=3)
         if inversions and not execution.defer_stark_order:
             warn_stark_order(inversions)
         execution.routing_reuse.add(reuse_key, reuse_snapshot)
         return result
+
+
+def _warn_guard_failures(counts: Mapping[str, int]) -> None:
+    if counts:
+        details = ", ".join(
+            f"{name}: {count}" for name, count in sorted(counts.items())
+        )
+        warnings.warn(
+            f"accuracy guard failed; using executable approximation ({details})",
+            RuntimeWarning,
+            stacklevel=3,
+        )
 
 
 def inspect_dispatch(

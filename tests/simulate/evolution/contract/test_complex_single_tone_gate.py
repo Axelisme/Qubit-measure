@@ -30,7 +30,7 @@ def test_rough_complex_envelope_is_rejected(samples: list[complex]) -> None:
         closing(Engine(1, backend="cpu")) as gate,
         pytest.raises(NoValidKernel) as failure,
     ):
-        routing.evolve(
+        routing.inspect_dispatch(
             gate, source, (batch,), budget=2e-3, families=("single_tone_gate",)
         )
     assert failure.value.attempted == ("single_tone_gate",)

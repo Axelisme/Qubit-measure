@@ -2,7 +2,7 @@
 
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from itertools import chain
 
 import numpy as np
@@ -12,9 +12,27 @@ from numpy.typing import NDArray
 from zcu_tools.simulate.boundary import CancellationQuery, Cancelled
 
 from ._capture import CaptureRound
-from ._carrier_plan import populate_carrier_plan, ramp_families_for_rows
+from ._carrier_plan import populate_carrier_plan
 from ._common_frame_dispatch import preferred as common_frame_preferred
-from ._dispatch_plan import Dispatch, Selection, ShapedPlan, diagnostics
+from ._dispatch_guard import (
+    Guarded as _Guarded,
+)
+from ._dispatch_guard import (
+    eager_sambe_keys as _eager_sambe_keys,
+)
+from ._dispatch_guard import (
+    guard_key as _guard_key,
+)
+from ._dispatch_guard import (
+    unshared_driven_input as _unshared_driven_input,
+)
+from ._dispatch_plan import (
+    AccuracyFallback,
+    Dispatch,
+    Selection,
+    ShapedPlan,
+    diagnostics,
+)
 from ._dop853_dispatch import direct_plans, opencl_rows
 from ._gain_plan import plan_gain_groups
 from ._inspection import DispatchCandidate, GuardDecision, needs_prefix_input
@@ -26,7 +44,7 @@ from ._multitone_dispatch import (
 )
 from ._parallel import Executor
 from ._planning import Geometry
-from ._prepare_keys import KeyGroups, group_keys
+from ._prepare_keys import group_keys
 from ._routing_policy import Use
 from ._shaped_dispatch import (
     populate_single_gate_plan,
@@ -38,7 +56,9 @@ from ._slow_dispatch import direct_preferred as slow_direct_preferred
 from ._two_tone_dispatch import first_candidate
 from .exceptions import NoValidKernel
 from .kernel import (
+    AssessedGuard,
     GuardPreparation,
+    GuardResult,
     Kernel,
     KernelContext,
     Prepared,
@@ -153,105 +173,6 @@ def prepare(
         return kernel.prepare(keys, table, rows, context)
 
 
-@dataclass(frozen=True)
-class _Guarded:
-    rows: NDArray[np.int64]
-    rejected: NDArray[np.int64]
-    preparations: tuple[GuardPreparation, ...]
-    plan: RowPlan | None = None
-
-
-def _guard_key(
-    kernel: Kernel,
-    table: SegmentTable,
-    context: KernelContext,
-    rows: NDArray[np.int64],
-    handoff: GuardPreparation | None = None,
-) -> _Guarded:
-    """Keep guard products only when this call has accepted consumers.
-
-    A common-frame handoff can cover new row admissions without another build.
-    """
-    routing = context.work_plan.routing
-    with routing.measure(kernel.name, "prepare"):
-        if handoff is None:
-            result = kernel.guard_prepared(table, rows, context)
-        elif isinstance(kernel, CommonFrameKernel):
-            result = kernel.admit_prepared(handoff.prepared, table, rows, context)
-        else:
-            raise TypeError("only common frame accepts a coefficient handoff")
-    if result is None:
-        raise RuntimeError(
-            f"kernel {kernel.name} declares guard_builds without a handoff"
-        )
-    if routing.enabled and handoff is None:
-        routing.prepared_keys(
-            kernel.name, sum(len(p.keys) for p in result.preparations)
-        )
-    accepted = result.accepted
-    selected = rows[accepted]
-    preparations = (handoff,) if handoff is not None else result.preparations
-    return _Guarded(
-        selected,
-        rows[~accepted],
-        preparations if len(selected) else (),
-        result.plan,
-    )
-
-
-def _eager_sambe_keys(
-    groups: KeyGroups,
-    table: SegmentTable,
-    context: KernelContext,
-    seeded: NDArray[np.bool_],
-) -> NDArray[np.bool_]:
-    """Expand eager local keys to their timeline-local spectral groups."""
-    eager = seeded & ~groups.shared
-    if not np.any(eager):
-        return eager
-
-    # The original worker call shared spectral work across duration keys. Do
-    # not leave some of the same timeline's spectral group in that worker.
-    timelines = table.timeline[groups.representative]
-    local = np.flatnonzero(~groups.shared & np.isin(timelines, timelines[eager]))
-    families = ramp_families_for_rows(table, groups.representative[local], context)
-    # Use the identity of the immutable WorkPlan records, not their row lists.
-    buckets = [
-        (timeline, id(family))
-        for timeline, family in zip(timelines[local], families, strict=True)
-    ]
-    advanced = {
-        bucket
-        for bucket, selected in zip(buckets, eager[local], strict=True)
-        if selected
-    }
-    eager[local] = [bucket in advanced for bucket in buckets]
-    return eager
-
-
-def _unshared_driven_input(table: SegmentTable) -> NDArray[np.bool_]:
-    """Mark rows after a drive without a shared prefix input certificate.
-
-    Rows are timeline-major and chronological. A preceding drive in another
-    timeline does not change the source input. Certificates retain Dyson's
-    shared input contraction; no-drive histories retain its cheap source path.
-    """
-    index = np.arange(len(table.timeline))
-    first = np.searchsorted(table.timeline, table.timeline, side="left")
-    last_drive = np.maximum.accumulate(np.where(table.tones > 0, index, -1))
-    previous_drive = np.r_[-1, last_drive[:-1]]
-    shared = (
-        np.fromiter(
-            (group is not None for group in table.prefix_group),
-            dtype=bool,
-            count=len(index),
-        )
-        if table.prefix_group is not None
-        else np.zeros(len(index), dtype=bool)
-    )
-    return (previous_drive >= first) & ~shared
-
-
 class Classifier:
     """Resolve one dispatch scope while borrowing complete-acquire routing facts."""
 
@@ -299,9 +220,14 @@ class Classifier:
         # enter Dispatch unless a later guard selects a consumer.
         self.common_handoffs: dict[bytes, GuardPreparation] = {}
         self.common_prices: dict[int, bool] = {}
+        self.common_quotes: dict[int, tuple[_Guarded, int]] = {}
         self.rejected: dict[str, NDArray[np.bool_]] = {}
         self.guard_plans: dict[str, list[RowPlan]] = {}
         self.plans: dict[str, RowPlan] = {}
+        self.fallbacks: dict[int, AccuracyFallback] = {}
+        self.preconditions: dict[int, dict[str, str]] = {}
+        self.guard_failed = np.zeros(len(self.names), dtype=bool)
+        self.guard_unchecked = np.zeros(len(self.names), dtype=bool)
 
     def scheduling_cost(
         self, kernel: Kernel, rows: NDArray[np.int64]
@@ -404,7 +330,19 @@ class Classifier:
         eligible = rows
         if kernel.name == "common_frame":
             # Its existing dispatch domain is two tones, even when cost is bypassed.
-            eligible = eligible[self.table.tones[eligible] == 2]
+            compatible = self.table.tones[eligible] == 2
+            if self.table.flux_waveform is not None:
+                available = self.table.flux_waveform_available
+                compatible &= (
+                    False
+                    if available is None
+                    else ~available[self.table.timeline[eligible]]
+                )
+            for row in eligible[~compatible]:
+                self.preconditions.setdefault(int(row), {})[kernel.name] = (
+                    "requires two tones at fixed flux without a supplied waveform"
+                )
+            eligible = eligible[compatible]
             invalid_carrier = np.array(
                 [
                     zero_mean_carrier(self.table.tone_frequency_ghz[row, :2])
@@ -412,6 +350,10 @@ class Classifier:
                 ],
                 dtype=bool,
             )
+            for row in eligible[invalid_carrier]:
+                self.preconditions.setdefault(int(row), {})[kernel.name] = (
+                    "requires a nonzero mean carrier"
+                )
             eligible = eligible[~invalid_carrier]
         if self.context.families is not None:
             rejected = self.rejected.get(kernel.name)
@@ -438,8 +380,12 @@ class Classifier:
         if kernel.guard_builds:
             return self.guard_keys(kernel, rows, eager_sambe_rows, context)
         with context.work_plan.routing.measure(kernel.name, "prepare"):
-            accepted = kernel.guard(self.table, rows, context)
-        return (_Guarded(rows[accepted], rows[~accepted], ()),)
+            result = (
+                kernel.assess_guard(self.table, rows, context)
+                if isinstance(kernel, AssessedGuard)
+                else GuardResult(kernel.guard(self.table, rows, context))
+            )
+        return (_Guarded(rows, result, ()),)
 
     def try_kernel(
         self,
@@ -458,26 +404,83 @@ class Classifier:
         ):
             if result is None:
                 raise RuntimeError("guard job returned no decision")
-            self.names[result.rows] = kernel.name
+            accepted = result.accepted
+            self.names[accepted] = kernel.name
+            self.guard_unchecked[accepted] = not check_guard
             if eager_guard_rows is not None:
-                self.deferred[result.rows] = False
+                self.deferred[accepted] = False
                 worker_fallback = result.rejected[self.deferred[result.rejected]]
                 if len(worker_fallback):
                     self.costs[worker_fallback] = self.scheduling_cost(
                         kernel, worker_fallback
                     )
-            self.observe(kernel, result.rows, "accepted")
+            self.observe(kernel, accepted, "accepted")
             self.record_rejection(kernel, result.rejected)
-            if result.plan is not None:
-                self.guard_plans.setdefault(kernel.name, []).append(result.plan)
-            if result.preparations:
-                adopted = self.preparations.setdefault(kernel.name, {})
+            self.record_outcome(kernel.name, result)
+            if len(accepted):
+                self.adopt(
+                    AccuracyFallback(
+                        kernel.name, result.preparations, result.result.plan
+                    )
+                )
+            if isinstance(kernel, CommonFrameKernel):
                 for handoff in result.preparations:
-                    # Reused coefficients share one handoff and one schedule binding.
-                    adopted[id(handoff)] = handoff
-                    if isinstance(kernel, CommonFrameKernel):
-                        self.common_handoffs[handoff.keys[0].tobytes()] = handoff
+                    self.common_handoffs[handoff.keys[0].tobytes()] = handoff
         return rows[(self.names[rows] == "") & ~self.deferred[rows]]
+
+    def record_outcome(self, family: str, outcome: _Guarded) -> None:
+        for position in np.flatnonzero(~outcome.result.accepted):
+            self.record_refusal(
+                family, int(outcome.rows[position]), outcome, int(position)
+            )
+
+    def record_refusal(
+        self, family: str, row: int, outcome: _Guarded, position: int
+    ) -> None:
+        result = outcome.result
+        if result.accuracy_failed is not None and result.accuracy_failed[position]:
+            self.fallbacks.setdefault(
+                row, AccuracyFallback(family, outcome.preparations, result.plan)
+            )
+        else:
+            reason = (
+                result.precondition
+                if family != "gate_cache"
+                else "gate_cache checked guard refused the segment"
+            )
+            self.preconditions.setdefault(row, {}).setdefault(family, reason)
+
+    def adopt(self, work: AccuracyFallback) -> None:
+        if work.plan is not None:
+            plans = self.guard_plans.setdefault(work.family, [])
+            if not any(plan is work.plan for plan in plans):
+                plans.append(work.plan)
+        if work.preparations:
+            adopted = self.preparations.setdefault(work.family, {})
+            for handoff in work.preparations:
+                adopted[id(handoff)] = handoff
+
+    def finish_candidates(
+        self, domain: str, rows: NDArray[np.int64], attempted: tuple[str, ...]
+    ) -> None:
+        """Use the first real accuracy refusal only after the final offer."""
+        unavailable = []
+        for row in rows:
+            fallback = (
+                self.selection.fallbacks.get(int(row))
+                if self.selection is not None
+                else None
+            )
+            if fallback is None:
+                fallback = self.fallbacks.get(int(row))
+            if fallback is None or self.trace is not None:
+                unavailable.append(row)
+                continue
+            self.names[row] = fallback.family
+            self.guard_failed[row] = True
+            self.adopt(fallback)
+        if unavailable:
+            self.reject(domain, np.asarray(unavailable, dtype=np.int64), attempted)
 
     def record_rejection(self, kernel: Kernel, rows: NDArray[np.int64]) -> None:
         """Publish actual, in-scope guard refusals to telemetry and inspection."""
@@ -529,23 +532,40 @@ class Classifier:
                         self.observe(kernel, stopped, "untested_after_short_circuit")
             if not len(rows):
                 return
-        self.reject(domain, rows, candidates)
+        self.finish_candidates(domain, rows, candidates)
 
     def reject(
         self, domain: str, rows: NDArray[np.int64], attempted: tuple[str, ...]
     ) -> None:
         """Raise the domain and point failure for nonempty exhausted rows."""
+        first = int(rows[0])
+        reasons = (
+            dict(self.selection.preconditions.get(first, {}))
+            if self.selection is not None
+            else {}
+        )
+        reasons.update(self.preconditions.get(first, {}))
         reason = {
-            "full_loss": "; collapse operators require CPU dop853",
-            "full_loss_flux": "; collapse operators require fixed flux and no supplied flux waveform",
-            "explicit": f"; requested family {attempted[0]!r} did not admit the segment"
-            if attempted
-            else "",
-        }.get(domain, "")
+            "full_loss": "collapse operators require CPU dop853",
+            "full_loss_flux": "collapse operators require fixed flux and no supplied flux waveform",
+        }.get(domain)
+        if reason is None:
+            if self.trace is not None and first in self.fallbacks:
+                reason = "no family passed checked admission"
+            elif reasons:
+                reason = "; ".join(
+                    f"{family}: {detail}" for family, detail in reasons.items()
+                )
+            elif attempted:
+                reason = (
+                    f"input is outside the supported domain of {', '.join(attempted)}"
+                )
+            else:
+                reason = "no permitted family supports this input domain"
         points = np.unique(self.geometry.points[self.table.timeline[rows]]).tolist()
         raise NoValidKernel(
             f"no valid kernel for segment {rows[0]}; domain {domain}: "
-            f"points {points}, segments {rows.tolist()}{reason}",
+            f"points {points}, segments {rows.tolist()}; {reason}",
             domain=domain,
             points=tuple(points),
             segments=tuple(int(row) for row in rows),
@@ -624,7 +644,7 @@ class Classifier:
             kernel = require(self.kernels, use.family, self.table, rows)
             remaining = self.try_kernel(kernel, rows, check_guard=use.check_guard)
             if len(remaining):
-                self.reject("explicit", remaining, (use.family,))
+                self.finish_candidates("explicit", remaining, (use.family,))
 
     def explicit_candidates(
         self, family: str, rows: NDArray[np.int64]
@@ -636,8 +656,10 @@ class Classifier:
         if family in ("adiabatic_map", "flux_dop853"):
             return rows
         rows = rows[~self.geometry.flux_drive[rows]]
-        if family in ("period_table", "shaped_sambe"):
-            return rows[self.table.tones[rows] == 1]
+        if family == "shaped_sambe":
+            return rows[
+                (self.table.tones[rows] == 1) & ~self.table.constant_envelopes(rows)
+            ]
         if family == "floquet":
             return rows[self.domains["two"][rows]]
         return rows
@@ -719,8 +741,8 @@ class Classifier:
                 rwa if isinstance(rwa, MultitoneRWAKernel) else None,
             )
             offered = candidates[preferred]
-            # Sampled pricing may already have refused these exact rows. No
-            # handoff survives an all-refused key; do not rebuild it here.
+            # Sampled pricing may already have refused these exact rows.
+            # Only an actual offer can turn its decision into a fallback.
             offset = self.context.complete_row_offset
             refused = np.fromiter(
                 (
@@ -730,9 +752,20 @@ class Classifier:
                 dtype=bool,
                 count=len(offered),
             )
-            self.record_rejection(kernel, offered[refused])
+            self.offer_priced_common_rejection(kernel, offered[refused])
             self.try_kernel(kernel, offered[~refused])
         return rows[(self.names[rows] == "") & ~self.deferred[rows]]
+
+    def offer_priced_common_rejection(
+        self, kernel: Kernel, rows: NDArray[np.int64]
+    ) -> None:
+        """Activate earlier pricing decisions only for contenders actually offered."""
+        self.record_rejection(kernel, rows)
+        for row in rows:
+            outcome, position = self.common_quotes[
+                int(row) + self.context.complete_row_offset
+            ]
+            self.record_refusal(kernel.name, int(row), outcome, position)
 
     def try_multitone_gate(
         self, rows: NDArray[np.int64], diverted: Counter[bytes] | None = None
@@ -768,7 +801,11 @@ class Classifier:
         """Resolve not-yet-priced complete rows and retain each adopted key's handoff."""
         if not isinstance(kernel, CommonFrameKernel):
             with self.context.work_plan.routing.measure(kernel.name, "prepare"):
-                return kernel.guard(table, rows, self.context)
+                result = GuardResult(kernel.guard(table, rows, self.context))
+            outcome = _Guarded(rows, result, ())
+            for position in np.flatnonzero(~result.accepted):
+                self.common_quotes[int(rows[position])] = (outcome, int(position))
+            return result.accepted
         accepted = np.zeros(len(rows), dtype=bool)
         groups = group_keys(kernel, table, rows, self.context)
         for index, selected in groups.selections():
@@ -776,7 +813,9 @@ class Classifier:
             result = _guard_key(
                 kernel, table, self.context, selected, self.common_handoffs.get(key)
             )
-            accepted[np.searchsorted(rows, result.rows)] = True
+            accepted[np.searchsorted(rows, result.accepted)] = True
+            for position in np.flatnonzero(~result.result.accepted):
+                self.common_quotes[int(result.rows[position])] = (result, int(position))
             if result.preparations:
                 (self.common_handoffs[key],) = result.preparations
         return accepted
@@ -907,6 +946,18 @@ class Classifier:
             self.plans,
             chain,
             opencl_rows=gpu,
+            fallbacks={
+                int(row): self.fallbacks[int(row)]
+                for row in np.flatnonzero(self.deferred)
+                if int(row) in self.fallbacks
+            },
+            preconditions={
+                int(row): self.preconditions[int(row)]
+                for row in np.flatnonzero(self.deferred)
+                if int(row) in self.preconditions
+            },
+            guard_failed=self.guard_failed,
+            guard_unchecked=self.guard_unchecked,
         )
 
 

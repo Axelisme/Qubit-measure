@@ -768,9 +768,11 @@ faster dominator must also qualify on the same type of long sequence, with far
 more than 24 gates. Neither these results nor long-sequence qualification
 authorize deletion without user approval.
 
-Only `NoValidKernel` from the first timed evolve becomes `unavailable`.
-The matrix preserves its complete message and leaves error/timing absent.
-The JSON `refusal` records the first failing group's domain, caller points,
+The first timed evolve can report `NoValidKernel` or complete with accuracy
+refusals in `PathDiagnostics.guard_failed_by_family`. Neither enters the
+checked comparison set. The matrix preserves the precondition message or
+family counts and leaves error and timing absent. The JSON `refusal` for a
+`NoValidKernel` records the first failing group's domain, caller points,
 segment rows and final-round `attempted` families. For each whitelisted family,
 `family_reasons` is `guard_or_precondition` if it appears in `attempted`, or
 `not_candidate` if it does not. This includes named companions. The Markdown
@@ -1179,9 +1181,9 @@ union fixed. That extra group has no expected-route declaration or route check;
 this applies to every scenario, including O2. It stays outside dominance.
 Differences over 2x are findings, not routing changes.
 
-A refusal with an attempted companion but no attempted target is
-`companion_blocked`, with no `unavailable` value for the target.
-The original message and first failing group's `attempted` facts remain intact.
+A refusal attributed to a companion but not to the target is `companion_blocked`,
+with no `unavailable` value for the target. For `NoValidKernel`, the original
+message and first failing group's `attempted` facts remain intact.
 This does not classify later groups or claim that the target's guard refused.
 If a whole class of targets cannot produce a table because of the same blocked
 companion, stop and request a companion decision. Do not substitute a fallback.

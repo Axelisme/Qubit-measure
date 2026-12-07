@@ -199,7 +199,7 @@ def test_single_gate_diagonal_density(
         closing(Engine(1, backend="cpu")) as default,
     ):
         with pytest.raises(NoValidKernel) as refusal:
-            segment_routing.evolve(
+            segment_routing.inspect_dispatch(
                 gate, case.source, (case.batch,), budget=budget, families=(family,)
             )
         assert refusal.value.attempted == (family,)
@@ -471,7 +471,7 @@ def test_constant_multitone_guard_edge_density(request: pytest.FixtureRequest) -
                 closing(Engine(1)) as engine,
                 pytest.raises(NoValidKernel),
             ):
-                segment_routing.evolve(
+                segment_routing.inspect_dispatch(
                     engine,
                     outside_source,
                     (outside_batch,),

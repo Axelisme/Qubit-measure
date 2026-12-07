@@ -18,7 +18,7 @@ class Use:
     family: a production family name other than gate_cache.
     check_guard: True runs the accuracy guard; False requests skipping only
     that check. Preconditions and required playback products still apply.
-    Families with a separable accuracy guard currently still run that guard.
+    Accuracy refusals can still execute this family when its prerequisites hold.
     """
 
     family: str

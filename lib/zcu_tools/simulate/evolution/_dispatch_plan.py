@@ -24,6 +24,15 @@ class ShapedPlan:
 
 
 @dataclass(frozen=True)
+class AccuracyFallback:
+    """First offered executable family that did not pass a row's accuracy check."""
+
+    family: str
+    preparations: tuple[GuardPreparation, ...]
+    plan: RowPlan | None
+
+
+@dataclass(frozen=True)
 class Selection:
     """Resolve deferred global rows inside their single timeline worker.
 
@@ -32,7 +41,8 @@ class Selection:
     two_tone_first: global-row cheaper family names, or None without two tones.
     names: caller-accepted family context for timeline-local frame planning.
     plans: caller-accepted decisions to retain in the timeline-local plan.
-    A selection disables further deferral and retains accepted guard products.
+    fallbacks and preconditions retain the caller's earlier offers for these rows.
+    A selection disables further deferral and retains selected guard products.
     """
 
     rows: NDArray[np.int64]
@@ -41,6 +51,8 @@ class Selection:
     two_tone_first: NDArray[np.str_] | None = None
     names: NDArray[np.str_] | None = None
     plans: Mapping[str, RowPlan] = field(default_factory=dict)
+    fallbacks: Mapping[int, AccuracyFallback] = field(default_factory=dict)
+    preconditions: Mapping[int, Mapping[str, str]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -59,7 +71,7 @@ class Dispatch:
     names: family per global row; empty deferred slices are filled by their worker.
     diagnostics: counts for decisions resolved so far, refreshed after workers join.
     costs: nonnegative scheduling estimates, including provisional deferred costs.
-    preparations: accepted caller guard products, grouped by family.
+    preparations: selected caller guard products, grouped by family.
     deferred: worker-owned row mask, or None when no rows need worker classification.
     shaped: fixed acquire-wide cost plan, or None when no shaped work exists.
     rejected: caller guard decisions to skip in worker-local fallback chains.
@@ -71,6 +83,9 @@ class Dispatch:
         replaces provisional decisions locally after its deferred guards finish.
     opencl_rows: read-only global-row mask offering ready DOP853 endpoints to
         OpenCL, or None when no such routes are offered.
+    fallbacks and preconditions: earlier caller offers for deferred rows only.
+    guard_failed and guard_unchecked: execution flags by global row. Workers
+        update only their own row slices, just as for names and costs.
     """
 
     names: NDArray[np.str_]
@@ -88,6 +103,10 @@ class Dispatch:
         default_factory=lambda: np.empty(0, dtype=np.int64)
     )
     opencl_rows: NDArray[np.bool_] | None = None
+    fallbacks: Mapping[int, AccuracyFallback] = field(default_factory=dict)
+    preconditions: Mapping[int, Mapping[str, str]] = field(default_factory=dict)
+    guard_failed: NDArray[np.bool_] | None = None
+    guard_unchecked: NDArray[np.bool_] | None = None
 
 
 def diagnostics(table: SegmentTable, names: NDArray[np.str_]) -> PathDiagnostics:
