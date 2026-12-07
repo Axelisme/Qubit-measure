@@ -144,7 +144,7 @@ ADR 宣告 package 之間的依賴方向時，同時在 `.importlinter` 建立�
 
 - [0086 — 模擬器章程](0086-simulator-charter.md)：方法驗證、支援格、機制影響與成本門檻、共用耗散目標與變更流程。
 
-改模擬器時的流程與自查見 [模擬器維護規則](../../lib/zcu_tools/simulate/maintenance.md)。
+改模擬器時的步驟見 [模擬器維護流程](../../lib/zcu_tools/simulate/maintenance.md)。
 
 局部分析／預測契約見 [fluxdep](../../lib/zcu_tools/analysis/fluxdep/README.md)、[fitting](../../lib/zcu_tools/analysis/fitting/README.md) 與 [prediction](../../lib/zcu_tools/simulate/fluxonium/README.md)；waveform 資產契約見 [repository 參考](../../lib/zcu_tools/resources/waveform_assets.md)。
 

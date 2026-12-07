@@ -191,7 +191,7 @@ CPU lane 明確加 `not requires_opencl`，例如 `-m "sim and not requires_open
 
 ### Evolution 精度矩陣
 
-新增 family 或改 guard 時要補哪些案例，見 [模擬器維護規則](../lib/zcu_tools/simulate/maintenance.md#3-精度驗收)。
+新增 family 或改 guard 時，同一個 diff 補兩類案例：該 family 的代表輸入；有數值 guard 的 family 另加一個剛好在 guard 邊緣內側的案例。整體步驟見 [模擬器維護流程](../lib/zcu_tools/simulate/maintenance.md)。
 
 凍結數值的讀寫與 reference cache miss 契約由 `tests/simulate/evolution/test_frozen.py` 和
 `test_reference_cache.py` 在公開 `simulate.evolution` 接縫驗證。
