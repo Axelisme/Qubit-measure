@@ -314,7 +314,9 @@ class JointModel:
             self._eigensystems[key] = energies, vectors
         return self._eigensystems[key]
 
-    def _bath_sources(self, flux: RealArray, vectors: Matrix) -> tuple[BathSource, ...]:
+    def _bath_sources(
+        self, flux: RealArray, vectors: Matrix, *, warning_context: str = ""
+    ) -> tuple[BathSource, ...]:
         sources: list[BathSource] = []
         adjoint = vectors.conj().T
         for i, local in enumerate(self._locals):
@@ -340,7 +342,9 @@ class JointModel:
                 )
             for op, channel in channels:
                 joint = adjoint @ self._project(self._lift(op, i)) @ vectors
-                sources.append(BathSource(joint, channel))
+                sources.append(
+                    BathSource(joint, channel, warning_context=warning_context)
+                )
         return tuple(sources)
 
     def _bath_rates(
@@ -377,9 +381,14 @@ class JointModel:
         key = (bath_key, resonators)
         if key not in self._grouped_baths:
             gamma = self._pure_dephasing(flux, vectors, resonators)
+            flux_label = ", ".join(f"{value:.12g}" for value in flux)
             bath = grouped_rates(
                 energies,
-                self._bath_sources(flux, vectors),
+                self._bath_sources(
+                    flux,
+                    vectors,
+                    warning_context=f"flux (F1, C, F2)=({flux_label}) Phi0",
+                ),
                 gamma,
                 temperature_k=self.temperature_k,
                 k=self._grouping_k,

@@ -132,10 +132,13 @@ class BathSource:
         on any transition. Separate sources must be supplied separately even
         if their operators or channels are identical.
     channel: loss spectrum with units matching the physical operator.
+    warning_context: optional caller label for rejected near-frequency candidates.
+        It does not affect grouping or rates.
     """
 
     matrix_elements: ComplexArray
     channel: LossChannel
+    warning_context: str = ""
 
 
 @dataclass(frozen=True, eq=False)
@@ -313,15 +316,15 @@ def _source_groups(
     omega: RealArray,
     bandwidth: RealArray,
     floor: float,
-) -> tuple[list[CoherenceGroup], int]:
+) -> tuple[list[CoherenceGroup], list[list[tuple[int, int]]]]:
     groups: list[CoherenceGroup] = []
-    rejected = 0
+    rejected: list[list[tuple[int, int]]] = []
     for edges in _frequency_candidates(rates, omega, bandwidth, floor):
         if len(edges) < 2:
             continue
         targets, sources = zip(*edges, strict=True)
         if len(set(targets)) != len(edges) or len(set(sources)) != len(edges):
-            rejected += 1
+            rejected.append(edges)
             continue
         lines: list[CoherenceLine] = []
         for target, source in edges:
@@ -370,7 +373,8 @@ def grouped_rates(
     joins the first candidate whose every line differs by strictly less than k
     times the smaller linewidth. k and the floor must be finite and nonnegative;
     k=0 disables grouping. A multi-line candidate with a shared source or target
-    is counted, warned (RuntimeWarning), and left entirely in the residual.
+    is counted and left entirely in the residual. The RuntimeWarning lists the
+    rejected candidates' energy-level transitions and any source warning contexts.
     Invalid inputs and active exact degeneracies raise ValueError.
     """
     validate_grouping_scales(k, minimum_rate_per_ns)
@@ -403,12 +407,20 @@ def grouped_rates(
     groups: list[CoherenceGroup] = []
     residual = np.zeros_like(total)
     rejected = 0
+    rejected_details = []
     for item, rates in zip(sources, rates_by_source, strict=True):
         formed, conflicts = _source_groups(
             item.matrix_elements, rates, omega, bandwidth, minimum_rate_per_ns
         )
         groups.extend(formed)
-        rejected += conflicts
+        if conflicts:
+            rejected += len(conflicts)
+            transitions = "; ".join(
+                ", ".join(f"{source} -> {target}" for target, source in edges)
+                for edges in conflicts
+            )
+            label = f"{item.warning_context}: " if item.warning_context else ""
+            rejected_details.append(f"{label}[{transitions}]")
         # Residuals are summed by source to avoid subtractive roundoff.
         for group in formed:
             for target, source, _ in group:
@@ -417,8 +429,9 @@ def grouped_rates(
 
     if rejected:
         warnings.warn(
-            f"{rejected} near-frequency bath candidate(s) with a shared source or target "
-            "left as independent jumps",
+            f"{rejected} near-frequency bath candidate(s) with a shared "
+            "source or target left as independent jumps; "
+            f"energy-level transitions (source -> target): {'; '.join(rejected_details)}",
             RuntimeWarning,
             stacklevel=2,
         )

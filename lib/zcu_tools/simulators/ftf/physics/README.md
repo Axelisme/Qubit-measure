@@ -72,8 +72,10 @@ flux source or passive tail. Neither record performs evolution.
 pure dephasing. For relaxation, [`baths.grouped_rates`](../../../simulate/README.md#ftf-circuits-and-noise)
 returns matching, same-source near-frequency groups. Each group becomes one
 jump in fixed coordinates; each nonzero residual directional rate becomes one
-rank-one jump. Candidates with a repeated source or target remain independent,
-emit a warning, and contribute to `JointModel.bath_diagnostics(...).rejected_groups`.
+rank-one jump. Candidates with a repeated source or target remain independent.
+The warning names the absolute F1/C/F2 flux in Phi0 and each rejected candidate's
+energy-level transitions. `JointModel.bath_diagnostics(...).rejected_groups`
+reports the candidate count.
 Slopes/pulls use rad/us in the pure-rate
 formulas, then rates convert to 1/ns. No second T1/2 is added. Flux
 absolute-distance and photon Lorentzian Gram kernels define diagonal
