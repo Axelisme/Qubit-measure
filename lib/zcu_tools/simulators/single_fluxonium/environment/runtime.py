@@ -85,7 +85,9 @@ from zcu_tools.simulators.single_fluxonium.environment.readout import (
 from zcu_tools.simulators.single_fluxonium.environment.template import (
     SingleFluxoniumPlan,
     plan_template,
+    template_batch_digest,
     template_digest,
+    validate_readout_layout,
 )
 from zcu_tools.simulators.telemetry import RoutingTelemetry, sum_stage_seconds
 
@@ -152,16 +154,6 @@ def _build_facts(
     except Exception:
         source.close()
         raise
-
-
-def _validate_readout_layout(plans: tuple[SingleFluxoniumPlan, ...]) -> None:
-    expected = tuple(len(event.grids[0]) for event in plans[0].read_events)
-    for index, plan in enumerate(plans[1:], start=1):
-        layout = tuple(len(event.grids[0]) for event in plan.read_events)
-        if layout != expected:
-            raise ValueError(
-                f"template {index} readout layout {layout} differs from template 0 layout {expected}"
-            )
 
 
 @dataclass(frozen=True)
@@ -575,7 +567,7 @@ class SingleFluxoniumSource:
                 for template in request.templates
             )
             try:
-                _validate_readout_layout(plans)
+                validate_readout_layout(plans)
             except ValueError as error:
                 raise ValueError(f"ADC {receiver.ro_ch}: {error}") from error
             if any(any(plan.cavity_drives) for plan in plans):
@@ -607,7 +599,11 @@ class SingleFluxoniumSource:
         facts: SingleFluxoniumFacts,
         validated: SingleFluxoniumPreflight,
         readout: ProjectionChain | ProjectionReadout,
+        *,
+        reused: bool = False,
     ) -> None:
+        if reused and self._photon_prepared:
+            return
         limits = photon_limits(
             self._readout_limit, self.effective_settings, facts.model, facts.readout
         )
@@ -688,7 +684,7 @@ class SingleFluxoniumSource:
             raise ValueError("preflight settings changed before preparation")
         try:
             facts = self.model_facts(snapshot)
-            digest = sha256(
+            key = template_batch_digest(
                 repr(
                     (
                         self._facts_key,
@@ -701,11 +697,9 @@ class SingleFluxoniumSource:
                         request.readouts,
                         validated.receivers,
                     )
-                ).encode()
+                ).encode(),
+                request.templates,
             )
-            for template in request.templates:
-                digest.update(template_digest(template))
-            key = digest.digest()
             if (
                 self._prepared is not None
                 and self._prepared.key == key
@@ -716,10 +710,9 @@ class SingleFluxoniumSource:
             ):
                 self._prepared.paths.warn_exceeded()
                 self.paths.append(self._prepared.paths.for_reuse(telemetry=True))
-                if not self._photon_prepared:
-                    self._observe_photon_limits(
-                        facts, validated, self._prepared.raw.readout
-                    )
+                self._observe_photon_limits(
+                    facts, validated, self._prepared.raw.readout, reused=True
+                )
                 return self._prepared
             self._discard_preparation()
             plans = validated.plans[0]

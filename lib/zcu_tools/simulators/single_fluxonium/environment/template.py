@@ -70,6 +70,17 @@ class SingleFluxoniumPlan:
     """Per-point physical terminal pulses, independent of receiver observations."""
 
 
+def validate_readout_layout(plans: tuple[SingleFluxoniumPlan, ...]) -> None:
+    """Raise ValueError when a template disagrees with the first event/grid layout."""
+    expected = tuple(len(event.grids[0]) for event in plans[0].read_events)
+    for index, plan in enumerate(plans[1:], start=1):
+        layout = tuple(len(event.grids[0]) for event in plan.read_events)
+        if layout != expected:
+            raise ValueError(
+                f"template {index} readout layout {layout} differs from template 0 layout {expected}"
+            )
+
+
 def template_digest(template: TimelineTemplate) -> bytes:
     """Hash borrowed control/readout content in one compiled, unchanged template."""
     digest = sha256(b"single-fluxonium-template-v1")
@@ -104,6 +115,16 @@ def template_digest(template: TimelineTemplate) -> bytes:
         ):
             digest.update(repr((array.dtype.str, array.shape)).encode())
             digest.update(array.tobytes())
+    return digest.digest()
+
+
+def template_batch_digest(
+    prefix: bytes, templates: tuple[TimelineTemplate, ...]
+) -> bytes:
+    """Hash caller-owned request metadata and complete template digests in order."""
+    digest = sha256(prefix)
+    for template in templates:
+        digest.update(template_digest(template))
     return digest.digest()
 
 
