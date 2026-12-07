@@ -4,12 +4,14 @@ Small retained spaces isolate composition. Production-sized cost is measured by
 an author probe, not by weakening the environment defaults in these tests.
 """
 
+import warnings
 from dataclasses import replace
 
 import numpy as np
 import pytest
+from zcu_tools.program.v2 import TimelineBuilder
 from zcu_tools.program.v2.modules.pulse import PulseCfg
-from zcu_tools.program.v2.modules.readout import PulseReadoutCfg
+from zcu_tools.program.v2.modules.readout import PulseReadout, PulseReadoutCfg
 from zcu_tools.program.v2.modules.waveform import ConstWaveformCfg
 from zcu_tools.program.v2.simulation import IntegratedRound
 from zcu_tools.simulate.boundary import (
@@ -22,6 +24,7 @@ from zcu_tools.simulate.boundary import (
 )
 from zcu_tools.simulate.evolution import EvolutionResult, PathDiagnostics
 from zcu_tools.simulators.single_fluxonium.config import parse_single_fluxonium
+from zcu_tools.simulators.single_fluxonium.environment import readout as readout_owner
 from zcu_tools.simulators.single_fluxonium.environment.runtime import (
     SingleFluxoniumRuntimeOptions,
     SingleFluxoniumSource,
@@ -366,6 +369,72 @@ def test_program_acquire_raw_decimated_and_live_round_refresh():
         )
     finally:
         close_environment(env)
+
+
+@pytest.mark.parametrize(
+    "coupling_ghz, gain, expected",
+    [(0.03, 0.1, True), (0.0, 0.1, False), (0.03, 0.0, False)],
+)
+def test_compiled_acquire_bundles_occupied_level_limits(
+    coupling_ghz, gain, expected, monkeypatch
+):
+    # The production calibration is an environment constant, not a YAML option.
+    monkeypatch.setattr(
+        readout_owner, "SINGLE_READOUT_LIMIT_FRACTION", 1e-6, raising=False
+    )
+    config = physical_settings()
+    config.readout.resonator.charge_coefficient_ghz = coupling_ghz
+    probabilities = np.array([[0.5, 0.5, 0, 0], [0.3, 0.7, 0, 0]])
+    engine = EngineDouble(
+        result=EvolutionResult(
+            np.array([0, 1], dtype=np.int64),
+            np.array([np.diag(row) for row in probabilities], dtype=np.complex128),
+            PathDiagnostics(),
+        )
+    )
+    env = single_fluxonium(
+        config, soccfg=profile_soccfg("single_fluxonium"), engine=engine
+    )
+    try:
+        builder = TimelineBuilder(env.soccfg, reps=8)
+        g = builder.add_table_sweep("gain", [gain, gain / 2])
+        readout = PulseReadoutCfg(
+            gen_ch=0,
+            ro_ch=0,
+            nqz=1,
+            freq=7000,
+            gain=gain,
+            waveform=ConstWaveformCfg(length=0.024),
+            ro_length=0.016,
+        )
+        builder.emit(PulseReadout("ro", readout, gain=g))
+        builder.delay_by_timeline()
+        program = builder.build()
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            average = program.acquire(env.soc, progress=False, rounds=2)
+        assert average is not None
+    finally:
+        close_environment(env)
+    limits = [
+        str(item.message)
+        for item in caught
+        if item.category is UserWarning and "n_max=" in str(item.message)
+    ]
+    assert len(limits) == int(expected)
+    if expected:
+        message = limits[0]
+        assert "single_fluxonium R1" in message
+        assert "level 0" in message and "level 1" in message
+        assert "level 2" not in message and "level 3" not in message
+        for field in (
+            "max population=50%",
+            "max population=70%",
+            "n_bar=",
+            "nearest level=",
+            "gain scale<=",
+        ):
+            assert field in message
 
 
 def test_changed_settings_refresh_snapshot_identity_and_physical_facts():
