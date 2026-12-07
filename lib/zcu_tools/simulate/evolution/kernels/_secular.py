@@ -300,6 +300,50 @@ def secular_operators(
     return population_generator(model.rates_per_ns), coherence_decay(model)
 
 
+@dataclass(frozen=True)
+class SecularBathODE:
+    """Energy-basis derivative terms, excluding Hamiltonian and explicit jumps.
+
+    population_generator is Q on the M populations in ns^-1. coherence_decay
+    is the (M,M) decay in ns^-1; its diagonal equals -diag(Q) for packing.
+    The aligned transfer arrays give target and source row-major density indices
+    and the complex coefficient in ns^-1 for each cross term. All three are
+    empty if there is no common-bath transfer or it was omitted.
+    """
+
+    population_generator: NDArray[np.float64]
+    coherence_decay: NDArray[np.float64]
+    transfer_target: NDArray[np.int64]
+    transfer_source: NDArray[np.int64]
+    transfer_coefficient: NDArray[np.complex128]
+
+
+def secular_bath_ode(model: SecularModel, *, include_transfer: bool) -> SecularBathODE:
+    """Build Q, decay and sparse common-bath terms for a validated model.
+
+    Supply the model at the desired level and shift. Families using the
+    element-wise approximation request no transfer. Return newly owned arrays.
+    """
+    population, decay = secular_operators(model)
+    transfer = _coherence_transfer(model) if include_transfer else None
+    if transfer is None:
+        return SecularBathODE(
+            population,
+            decay,
+            np.empty(0, dtype=np.int64),
+            np.empty(0, dtype=np.int64),
+            np.empty(0, dtype=np.complex128),
+        )
+    terms = transfer.tocoo(copy=False)
+    return SecularBathODE(
+        population,
+        decay,
+        np.asarray(terms.row, dtype=np.int64),
+        np.asarray(terms.col, dtype=np.int64),
+        np.asarray(terms.data, dtype=np.complex128),
+    )
+
+
 def secular_half_step(
     model: SecularModel, half_ns: float
 ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:

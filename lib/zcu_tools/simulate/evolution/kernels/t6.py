@@ -82,7 +82,9 @@ class T6Kernel:
             raise ValueError("t6: keys and representative rows must align")
         if not self.guard(table, rows, context).all():
             raise ValueError("t6: prepare requires one constant tone")
-        return dop853.prepare_models([table.model(source, row) for row in rows])
+        return dop853.prepare_models(
+            [table.model(source, row) for row in rows], include_transfer=True
+        )
 
     def guard_prepared(
         self,

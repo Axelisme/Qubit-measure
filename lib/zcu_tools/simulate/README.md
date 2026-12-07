@@ -139,8 +139,8 @@ policy changes.
 Import records and functions from `zcu_tools.simulate.evolution`.
 `SecularModel` supplies energy-basis Hamiltonians, drive quadratures, directional
 rates and pure dephasing. Matching lines in an optional common-bath group
-transfer coherence without changing the population generator. Idle `t4`
-applies the transfer; other kernel families still ignore groups. See the
+transfer coherence without changing the population generator. Idle `t4`,
+CPU `dop853` and `t6` apply the transfer. See the
 [evolution model contract](evolution/README.md#public-entry-points).
 Full complex collapse operators are a separate addition for fixed-flux CPU
 `dop853`. `ModelSource` provides these models at quantized flux levels. Energies

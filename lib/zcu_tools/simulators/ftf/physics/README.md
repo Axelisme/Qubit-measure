@@ -105,8 +105,8 @@ accepts `k` (linewidth multiplier, default `49.59`) and `minimum_rate_per_ns`
 enter the evolution model identity.
 ADC still receives the total directional rates. A segment Stark shift retains
 the original groups without rechecking the shifted transition frequencies.
-Idle `t4` applies the group's coherence transfer. Other secular families still
-use only the directional and pure rates.
+Idle `t4`, CPU `dop853` and `t6` apply the common-bath coherence transfer.
+Unmigrated secular families still use only the directional and pure rates.
 
 `FluxTrack` carries one source slot across all template points in ns/GHz/rad.
 `schedule` filters source signals before loop mixing, then quantizes each DAC
