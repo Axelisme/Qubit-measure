@@ -5,12 +5,13 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
-from zcu_tools.simulate.adc import ReadoutPulse
+from zcu_tools.simulate.adc import ProjectionChain, ProjectionReadout, ReadoutPulse
 from zcu_tools.simulators.readout_limits import (
     CriticalPhotonNumbers,
     ReadoutPhotonLimits,
     ReadoutPhotonWarnings,
     critical_photon_numbers,
+    readout_start_populations,
     steady_state_photons,
 )
 
@@ -42,6 +43,21 @@ def test_steady_state_photons_use_dressed_detuning_and_the_external_port():
     np.testing.assert_allclose(result, [2.0, 1.0])
     no_coupling = steady_state_photons(7.0, 20.0, 7.0, 0.0, 0.0)
     np.testing.assert_array_equal(no_coupling, 0.0)
+
+
+@pytest.mark.parametrize("conditional", [False, True])
+def test_start_populations_are_chronological_marginals_in_point_order(conditional):
+    initial = np.array([[[1.0, 0.0], [0.25, 0.75]]])
+    transition = np.array([[[[0.8, 0.2], [0.1, 0.9]], [[0.1, 0.9], [0.6, 0.4]]]])
+    if conditional:
+        readout = ProjectionReadout(
+            initial, (np.broadcast_to(np.eye(2), transition.shape), transition)
+        )
+    else:
+        readout = ProjectionChain(initial, (transition,))
+    first, second = readout_start_populations(readout)
+    np.testing.assert_allclose(first, [[1, 0], [0.25, 0.75]])
+    np.testing.assert_allclose(second, [[0.8, 0.2], [0.475, 0.525]])
 
 
 def test_warnings_correlate_population_and_power_at_each_start_then_bundle_levels():

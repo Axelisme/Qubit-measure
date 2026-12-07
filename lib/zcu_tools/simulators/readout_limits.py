@@ -1,13 +1,19 @@
 """Dispersive readout limits shared by the runtime adapters and calibration toy."""
 
 import warnings
+from collections.abc import Iterator
 from dataclasses import dataclass
 from math import sqrt
 
 import numpy as np
 from numpy.typing import NDArray
 
-from zcu_tools.simulate.adc import PiecewiseLinearEnvelope, ReadoutPulse
+from zcu_tools.simulate.adc import (
+    PiecewiseLinearEnvelope,
+    ProjectionChain,
+    ProjectionReadout,
+    ReadoutPulse,
+)
 
 
 @dataclass(frozen=True)
@@ -124,6 +130,13 @@ class ReadoutPhotonLimits:
     dressed_frequencies_ghz: NDArray[np.float64]
     kappa_external_per_ns: float
     kappa_internal_per_ns: float
+
+
+def readout_start_populations(
+    readout: ProjectionChain | ProjectionReadout,
+) -> Iterator[NDArray[np.float64]]:
+    """Yield one (points, states) array for each chronological readout start."""
+    raise NotImplementedError("readout start populations are not available")
 
 
 def _peak_amplitude(pulse: ReadoutPulse) -> float:
