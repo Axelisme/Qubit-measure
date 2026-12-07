@@ -23,6 +23,7 @@ from zcu_tools.simulate.boundary import (
     TimelineTemplate,
 )
 from zcu_tools.simulate.evolution import EvolutionResult, PathDiagnostics
+from zcu_tools.simulators.environment import SimulationEnvironment
 from zcu_tools.simulators.single_fluxonium.config import parse_single_fluxonium
 from zcu_tools.simulators.single_fluxonium.environment import readout as readout_owner
 from zcu_tools.simulators.single_fluxonium.environment.runtime import (
@@ -371,9 +372,54 @@ def test_program_acquire_raw_decimated_and_live_round_refresh():
         close_environment(env)
 
 
+def _photon_limit_config(*, coupling_ghz: float, linewidth_mhz: float = 1):
+    settings = physical_settings().model_dump(mode="json")
+    settings["readout"]["resonator"].update(
+        charge_coefficient_ghz=coupling_ghz, kappa_external_mhz=linewidth_mhz
+    )
+    return parse_single_fluxonium(settings)
+
+
+def _photon_limit_engine(probabilities):
+    return EngineDouble(
+        result=EvolutionResult(
+            np.arange(len(probabilities), dtype=np.int64),
+            np.array([np.diag(row) for row in probabilities], dtype=np.complex128),
+            PathDiagnostics(),
+        )
+    )
+
+
+def _acquire_photon_limit_messages(
+    env: SimulationEnvironment, *, freq_mhz: float, gain: float
+) -> list[str]:
+    builder = TimelineBuilder(env.soccfg, reps=8)
+    sweep = builder.add_table_sweep("gain", [gain, gain / 2])
+    readout = PulseReadoutCfg(
+        gen_ch=0,
+        ro_ch=0,
+        nqz=1,
+        freq=freq_mhz,
+        gain=gain,
+        waveform=ConstWaveformCfg(length=0.024),
+        ro_length=0.016,
+    )
+    builder.emit(PulseReadout("ro", readout, gain=sweep))
+    builder.delay_by_timeline()
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        average = builder.build().acquire(env.soc, progress=False, rounds=2)
+    assert average is not None
+    return [
+        str(item.message)
+        for item in caught
+        if item.category is UserWarning and "n_max=" in str(item.message)
+    ]
+
+
 @pytest.mark.parametrize(
     "coupling_ghz, gain, expected",
-    [(0.03, 0.1, True), (0.0, 0.1, False), (0.03, 0.0, False)],
+    [(0.03, 0.1, True), (1e-6, 0.1, False), (0.03, 0.0, False)],
 )
 def test_compiled_acquire_bundles_occupied_level_limits(
     coupling_ghz, gain, expected, monkeypatch
@@ -382,45 +428,15 @@ def test_compiled_acquire_bundles_occupied_level_limits(
     monkeypatch.setattr(
         readout_owner, "SINGLE_READOUT_LIMIT_FRACTION", 1e-6, raising=False
     )
-    config = physical_settings()
-    config.readout.resonator.charge_coefficient_ghz = coupling_ghz
-    probabilities = np.array([[0.5, 0.5, 0, 0], [0.3, 0.7, 0, 0]])
-    engine = EngineDouble(
-        result=EvolutionResult(
-            np.array([0, 1], dtype=np.int64),
-            np.array([np.diag(row) for row in probabilities], dtype=np.complex128),
-            PathDiagnostics(),
-        )
-    )
+    config = _photon_limit_config(coupling_ghz=coupling_ghz)
+    engine = _photon_limit_engine([[0.5, 0.5, 0, 0], [0.3, 0.7, 0, 0]])
     env = single_fluxonium(
         config, soccfg=profile_soccfg("single_fluxonium"), engine=engine
     )
     try:
-        builder = TimelineBuilder(env.soccfg, reps=8)
-        g = builder.add_table_sweep("gain", [gain, gain / 2])
-        readout = PulseReadoutCfg(
-            gen_ch=0,
-            ro_ch=0,
-            nqz=1,
-            freq=7000,
-            gain=gain,
-            waveform=ConstWaveformCfg(length=0.024),
-            ro_length=0.016,
-        )
-        builder.emit(PulseReadout("ro", readout, gain=g))
-        builder.delay_by_timeline()
-        program = builder.build()
-        with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter("always")
-            average = program.acquire(env.soc, progress=False, rounds=2)
-        assert average is not None
+        limits = _acquire_photon_limit_messages(env, freq_mhz=7000, gain=gain)
     finally:
         close_environment(env)
-    limits = [
-        str(item.message)
-        for item in caught
-        if item.category is UserWarning and "n_max=" in str(item.message)
-    ]
     assert len(limits) == int(expected)
     if expected:
         message = limits[0]
@@ -435,6 +451,38 @@ def test_compiled_acquire_bundles_occupied_level_limits(
             "gain scale<=",
         ):
             assert field in message
+
+
+@pytest.mark.parametrize("excited_population", [0.009, 0.01])
+def test_only_an_occupied_over_limit_level_warns(excited_population, monkeypatch):
+    # A narrow readout tone at level 1's dressed line leaves level 0 in range.
+    # Inject c at its production owner; neither the pulse nor YAML can set it.
+    monkeypatch.setattr(
+        readout_owner, "SINGLE_READOUT_LIMIT_FRACTION", 1.0, raising=False
+    )
+    config = _photon_limit_config(coupling_ghz=0.03, linewidth_mhz=0.0001)
+    engine = _photon_limit_engine(
+        [[1 - excited_population, excited_population, 0, 0]] * 2
+    )
+    env = single_fluxonium(
+        config, soccfg=profile_soccfg("single_fluxonium"), engine=engine
+    )
+    source = SingleFluxoniumSource(config, env.devices)
+    try:
+        facts = source.model_facts(source.snapshot())
+        frequency_mhz = float(facts.readout.frequencies_ghz[1, 0] * 1000)
+        limits = _acquire_photon_limit_messages(env, freq_mhz=frequency_mhz, gain=0.1)
+    finally:
+        try:
+            source.close()
+        finally:
+            close_environment(env)
+    if excited_population < 0.01:
+        assert not limits
+    else:
+        assert len(limits) == 1
+        assert "level 1 (max population=1%" in limits[0]
+        assert "level 0 (" not in limits[0]
 
 
 def test_changed_settings_refresh_snapshot_identity_and_physical_facts():
