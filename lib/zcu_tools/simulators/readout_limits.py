@@ -58,3 +58,14 @@ def critical_photon_numbers(
     photons.setflags(write=False)
     neighbors.setflags(write=False)
     return CriticalPhotonNumbers(photons, neighbors)
+
+
+def steady_state_photons(
+    drive_frequency_ghz: float | NDArray[np.float64],
+    incident_amplitude: complex | NDArray[np.float64] | NDArray[np.complex128],
+    dressed_frequency_ghz: float | NDArray[np.float64],
+    kappa_external_per_ns: float | NDArray[np.float64],
+    kappa_internal_per_ns: float | NDArray[np.float64],
+) -> NDArray[np.float64]:
+    """Estimate photons from a continuous tone incident on an isolated cavity."""
+    raise NotImplementedError("steady-state photons are not calculated")
