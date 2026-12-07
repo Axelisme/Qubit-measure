@@ -581,7 +581,8 @@ back to DC. It does not rethermalize them to the DC Gibbs state.
 In the no-microwave sequence here, population relaxation occurs during a truly
 constant park span routed to `t4`, not during the continuous `adiabatic_map`
 ramps. In a two-state model, that constant hold approaches park equilibrium with
-`T1 = 1 / (rates[0,1] + rates[1,0])`, where `rates = joint.rates(park_flux)`.
+`T1 = 1 / (rates[0,1] + rates[1,0])`. Read `rates_per_ns` from the secular
+model at the park level to include both intrinsic and Purcell rates.
 A larger park gap alone does not guarantee a shorter T1. Check the rates too.
 A filtered waveform routed entirely through `adiabatic_map` is not a T1 reset.
 A filter tail that has not formed a constant plateau does not guarantee reset.

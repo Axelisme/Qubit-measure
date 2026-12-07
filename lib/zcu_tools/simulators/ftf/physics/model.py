@@ -19,6 +19,7 @@ from zcu_tools.simulate.baths import (
     GroupedRates,
     InductiveLoss,
     LossChannel,
+    PurcellLoss,
     QuasiparticleLoss,
     directional_rates,
     gibbs_weights,
@@ -347,6 +348,36 @@ class JointModel:
                 )
         return tuple(sources)
 
+    def _resonator_charge(self, resonator: Resonator) -> Matrix:
+        return sum(
+            (
+                g * n
+                for g, n in zip(
+                    resonator.charge_coefficients_ghz, self._charges, strict=True
+                )
+            ),
+            np.zeros_like(self._charges[0]),
+        )
+
+    def _purcell_sources(
+        self,
+        vectors: Matrix,
+        resonators: tuple[Resonator, Resonator],
+        warning_context: str,
+    ) -> tuple[BathSource, ...]:
+        adjoint = vectors.conj().T
+        return tuple(
+            BathSource(
+                adjoint @ self._project(self._resonator_charge(r)) @ vectors,
+                PurcellLoss(
+                    r.frequency_ghz, r.kappa_external_per_ns + r.kappa_internal_per_ns
+                ),
+                warning_context=f"{warning_context}, R{i} Purcell",
+            )
+            for i, r in enumerate(resonators, start=1)
+            if any(r.charge_coefficients_ghz)
+        )
+
     def _bath_rates(
         self, flux: RealArray, energies: RealArray, vectors: Matrix
     ) -> RealArray:
@@ -382,20 +413,17 @@ class JointModel:
         if key not in self._grouped_baths:
             gamma = self._pure_dephasing(flux, vectors, resonators)
             flux_label = ", ".join(f"{value:.12g}" for value in flux)
+            context = f"flux (F1, C, F2)=({flux_label}) Phi0"
+            sources = self._bath_sources(flux, vectors, warning_context=context)
             bath = grouped_rates(
                 energies,
-                self._bath_sources(
-                    flux,
-                    vectors,
-                    warning_context=f"flux (F1, C, F2)=({flux_label}) Phi0",
-                ),
+                sources + self._purcell_sources(vectors, resonators, context),
                 gamma,
                 temperature_k=self.temperature_k,
                 k=self._grouping_k,
                 minimum_rate_per_ns=self._minimum_rate_per_ns,
             )
             gamma.setflags(write=False)
-            self._remember_rates(bath_key, bath.total_rates_per_ns)
             if len(self._grouped_baths) == _MEMO_CAPACITY:
                 self._grouped_baths.pop(next(iter(self._grouped_baths)))
             self._grouped_baths[key] = bath, gamma
@@ -418,9 +446,10 @@ class JointModel:
         return channels
 
     def rates(self, flux: RealArray) -> RealArray:
-        """Return read-only directional rates [target,source] in 1/ns in H(flux) order.
+        """Return read-only intrinsic rates [target,source] in 1/ns in H(flux) order.
 
         Up to eight exact flux/eigensystem inputs reuse rates within this joint.
+        Use secular_model for the total rates including resonator-induced decay.
 
         Bath eigensystem includes g12 but no microwave. Uses instantaneous dressed
         matrix elements for every retained multilevel transition; exact active
@@ -466,15 +495,7 @@ class JointModel:
         gap = energy[:, None] - parent_energy[None, :]
         results = []
         for r in resonators:
-            op = sum(
-                (
-                    g * n
-                    for g, n in zip(
-                        r.charge_coefficients_ghz, self._charges, strict=True
-                    )
-                ),
-                np.zeros_like(self._charges[0]),
-            )
+            op = self._resonator_charge(r)
             strength = np.abs(embedded.conj().T @ op @ parent_v) ** 2
             denominator = gap**2 - r.frequency_ghz**2
             if np.any((denominator == 0) & (strength != 0)):
@@ -493,9 +514,10 @@ class JointModel:
     ) -> tuple[Matrix, ...]:
         """Return instantaneous dressed relaxation + CP pure dephasing in fixed M.
 
-        flux: finite reduced (3,); resonators supplies residual photon pulls/nth.
-        Relaxation uses shared common-bath jumps and residual directional
-        jumps. Slopes use rad/us and rates convert to 1/ns. No added T1/2.
+        flux: finite reduced (3,); resonators supplies independent Purcell baths
+        and residual-photon dephasing. Relaxation uses common-bath jumps and
+        residual directional jumps. Slopes use rad/us and rates convert to 1/ns.
+        No added T1/2.
         Operators are in ns^-1/2. Invalid flux or grouped bath data raise ValueError.
         """
         flux = self._flux(flux)
@@ -516,7 +538,7 @@ class JointModel:
         flux: finite (F1,C,F2) reduced flux in Phi/Phi0, constant throughout the
         requested evolution (caller must not use this for pulses/passive tails).
         sources: fixed-basis numeric quadratures in GHz per complex amplitude.
-        resonators: two numeric readout modes supplying residual photon baths.
+        resonators: two readout modes supplying Purcell and residual photon baths.
         Includes full couplings, directional relaxation and effective Markov
         dephasing at this flux, without event metadata. Initial Gibbs state
         remains separately explicit. Invalid shapes,
@@ -524,7 +546,7 @@ class JointModel:
         No physical applicability or basis convergence certification is performed.
         """
         return NumericModel(
-            f"ftf-joint-v1:{self._grouping_identity()}",
+            f"ftf-joint-v2:{self._grouping_identity()}",
             self.basis,
             self.hamiltonian(flux),
             sources,
@@ -649,8 +671,8 @@ class JointModel:
         """Build one F1/C/F2 lattice model at self.dc_flux + 1e-3 * level.
 
         level has three integers. sources supplies microwave quadratures in joint's
-        fixed DC coordinates; resonators supplies the residual-photon baths. Returns
-        energies, quadratures, total directional rates, pure rates and common-bath
+        fixed DC coordinates; resonators supplies Purcell and residual-photon baths.
+        Returns energies, quadratures, total directional rates, pure rates and common-bath
         groups in the instantaneous energy basis, with eigenvectors mapping back to
         fixed coordinates. Active exact bath
         degeneracy raises ValueError naming the level and secular requirement. Other
@@ -746,7 +768,7 @@ def _identity(
     sources: tuple[DriveSource, ...],
     resonators: tuple[Resonator, Resonator],
 ) -> str:
-    digest = sha256(b"ftf-secular-v1")
+    digest = sha256(b"ftf-secular-v2")
     digest.update(
         repr((joint.parameters, joint.temperature_k, level, resonators)).encode()
     )
@@ -848,8 +870,8 @@ def readout_model(
 ) -> ReadoutModel:
     """Return ADC's model at DC, ignoring flux tails and readout-overlapping controls.
 
-    Frequencies and directional rates use DC energy-state order, including every
-    retained state. Resonator linewidths are in 1/ns. Reference frequency is zero
+    Frequencies and total directional rates (including Purcell) use DC energy-state
+    order, including every retained state. Linewidths are in 1/ns. Reference frequency is zero
     GHz and Receiver uses its neutral defaults; composition may replace these
     calibration fields. Invalid bath/parent response data propagate unchanged.
     """
@@ -860,5 +882,5 @@ def readout_model(
         0.0,
         np.array([r.kappa_internal_per_ns for r in resonators]),
         np.array([r.kappa_external_per_ns for r in resonators]),
-        joint.rates(joint.dc_flux),
+        joint.secular_model((0, 0, 0), (), resonators=resonators).rates_per_ns,
     )

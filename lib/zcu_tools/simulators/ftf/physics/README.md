@@ -53,7 +53,7 @@ spectra, but that agreement alone is not a nonadiabatic dynamics guarantee.
 
 `initial_state` returns the coupled DC Gibbs density for the common temperature.
 At T=0 exactly degenerate ground states get a uniform mixture. `rates` uses joint
-gaps and bath matrix elements for every retained directional transition. Cap Q,
+gaps and intrinsic bath matrix elements for every retained directional transition. Cap Q,
 fluxonium ind Q and quasiparticle channels are independent. Optional SQUID
 charge/flux line losses require explicit impedance/mutual data. No fluxonium
 inductive/qp formula is applied to the SQUID. Active exactly degenerate secular
@@ -81,9 +81,13 @@ formulas, then rates convert to 1/ns. No second T1/2 is added. Flux
 absolute-distance and photon Lorentzian Gram kernels define diagonal
 Lindblad operators. This models an exponential echo characteristic rate, not
 complete 1/f noise or Floquet baths.
-Resonator thermal occupation enters residual photon dephasing. `_bath_rates`
-uses circuit loss channels and adds no resonator-induced Purcell transition
-rates. `fixed_numeric_model` stores the collapse operators alongside static H
+Resonator residual occupation enters photon dephasing. Each readout mode also
+supplies a separate Purcell bath. The weak-coupling rate uses the mode's total
+linewidth, detuning, the F1/C/F2 charge coupling between retained joint states,
+and the Bose factor at the joint transition frequency and common temperature.
+The baths do not share coherence groups or include readout-line cross-damping.
+No cavity Fock states enter model construction or evolution.
+`fixed_numeric_model` stores the collapse operators alongside static H
 in a `NumericModel`. That record is not an Engine input. `model_source` wraps
 the `SecularModel` builder in a `ModelSource` for Engine. See the
 [Evolution model contracts](../../../simulate/evolution/README.md#public-entry-points).
@@ -189,7 +193,8 @@ for the DC model shared with terminal readout.
 `readout_model(joint, resonators)` supplies ADC's [ReadoutModel](../../../simulate/adc/README.md#readout-model)
 at DC, with a zero reference frequency and neutral receiver for composition to
 calibrate. Frequencies and rates use retained DC energy-state order. The rates
-are directional, indexed `[target, source]`, in 1/ns. ADC uses them for jumps
+include the same Purcell rates as the secular model. They are directional,
+indexed `[target, source]`, in 1/ns. ADC uses them for jumps
 within a readout event, not for transitions between projections. Passing them
 to ADC does not add a quantum bath to Evolution.
 
