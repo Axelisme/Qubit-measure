@@ -1,11 +1,13 @@
 """Dispersive readout limits shared by the runtime adapters and calibration toy."""
 
+import warnings
 from dataclasses import dataclass
+from math import sqrt
 
 import numpy as np
 from numpy.typing import NDArray
 
-from zcu_tools.simulate.adc import ReadoutPulse
+from zcu_tools.simulate.adc import PiecewiseLinearEnvelope, ReadoutPulse
 
 
 @dataclass(frozen=True)
@@ -124,8 +126,67 @@ class ReadoutPhotonLimits:
     kappa_internal_per_ns: float
 
 
+def _peak_amplitude(pulse: ReadoutPulse) -> float:
+    envelope = pulse.envelope
+    if envelope is None:
+        return abs(pulse.amplitude)
+    if not isinstance(envelope, PiecewiseLinearEnvelope):
+        raise TypeError("readout limit requires a flat or piecewise-linear envelope")
+    duration = pulse.end_ns - pulse.start_ns
+    stop = np.searchsorted(envelope.knots_ns, duration)
+    # |envelope| is convex on each linear segment, so only endpoints matter.
+    peak = max(float(np.max(np.abs(envelope.values[:stop]))), abs(envelope(duration)))
+    return abs(pulse.amplitude) * peak
+
+
+def _content_photons(
+    limits: ReadoutPhotonLimits, pulses: tuple[tuple[ReadoutPulse, ...], ...]
+) -> NDArray[np.float64] | None:
+    rows, frequencies, amplitudes = [], [], []
+    for row, tones in enumerate(pulses):
+        for tone in tones:
+            if tone.start_ns < tone.end_ns:
+                rows.append(row)
+                frequencies.append(tone.frequency_ghz)
+                amplitudes.append(_peak_amplitude(tone))
+    if not rows:
+        return None
+    photons = steady_state_photons(
+        np.array(frequencies)[:, None],
+        np.array(amplitudes)[:, None],
+        limits.dressed_frequencies_ghz,
+        limits.kappa_external_per_ns,
+        limits.kappa_internal_per_ns,
+    )
+    by_content = np.zeros((len(pulses), len(limits.state_labels)))
+    # This diagnostic applies the isolated single-tone estimate, not a field solve.
+    np.maximum.at(by_content, rows, photons)
+    return by_content
+
+
+@dataclass(frozen=True)
+class _ExceededLimit:
+    photons: float
+    limit: float
+    neighbor: str
+    gain_scale: float
+
+
 class ReadoutPhotonWarnings:
-    """Collect per-cavity dispersive limits for one acquire, without emitting early."""
+    """Collect per-cavity dispersive limits for one serialized acquire.
+
+    Call observe as needed, then warn to emit once per exceeding cavity and
+    clear all observations. reset discards observations without emission.
+    """
+
+    def __init__(self) -> None:
+        self._populations: dict[str, dict[str, float]] = {}
+        self._exceeded: dict[str, dict[str, _ExceededLimit]] = {}
+
+    def reset(self) -> None:
+        """Discard all observed populations and limits without emitting."""
+        self._populations = {}
+        self._exceeded = {}
 
     def observe(
         self,
@@ -134,8 +195,73 @@ class ReadoutPhotonWarnings:
         inverse: NDArray[np.int64],
         populations: NDArray[np.float64],
     ) -> None:
-        """Observe actual pulses at one readout block start and its populations."""
-        raise NotImplementedError("readout photon observations are not collected")
+        """Accumulate one block's conditional photons and readout-start populations.
+
+        pulses contains the physical tones starting at this block, grouped into
+        distinct contents. They use calibrated ADC ReadoutPulse units, with flat
+        or PiecewiseLinearEnvelope envelopes. Receiver carry-in is not a new
+        readout start. inverse maps a point to its pulse content. populations is
+        (points, states), aligned with inverse and limits.state_labels. Limits
+        may change across observations of the same cavity/label. Keep the peak
+        supported envelope per tone and use the strongest steady-state estimate,
+        without adding tones or cavities. Only points with >=1% population and
+        strictly above the limit qualify. Invalid shapes or c raise ValueError;
+        envelope callbacks not produced by the planner raise TypeError.
+        """
+        states = len(limits.state_labels)
+        if (
+            inverse.ndim != 1
+            or populations.shape != (len(inverse), states)
+            or limits.dressed_frequencies_ghz.shape != (states,)
+            or limits.critical.photons.shape != (states,)
+            or limits.critical.neighbors.shape != (states,)
+            or not np.isfinite(limits.fraction)
+            or limits.fraction <= 0
+        ):
+            raise ValueError(
+                "readout limits require aligned points, states and positive c"
+            )
+        if not len(inverse):
+            return
+        if np.any(inverse < 0) or np.any(inverse >= len(pulses)):
+            raise ValueError("readout content index is out of range")
+        by_content = _content_photons(limits, pulses)
+        if by_content is None:
+            return
+        occupied = populations >= 0.01
+        peak_population = np.max(populations, axis=0)
+        eligible_photons = np.max(np.where(occupied, by_content[inverse], 0), axis=0)
+        maximum = limits.fraction * limits.critical.photons
+        maxima = self._populations.setdefault(limits.cavity_name, {})
+        for state in np.flatnonzero(peak_population >= 0.01):
+            label = limits.state_labels[state]
+            maxima[label] = max(maxima.get(label, 0.0), float(peak_population[state]))
+        for state in np.flatnonzero(eligible_photons > maximum):
+            label = limits.state_labels[state]
+            gain_scale = sqrt(maximum[state] / eligible_photons[state])
+            cavity = self._exceeded.setdefault(limits.cavity_name, {})
+            previous = cavity.get(label)
+            if previous is None or gain_scale < previous.gain_scale:
+                cavity[label] = _ExceededLimit(
+                    float(eligible_photons[state]),
+                    float(maximum[state]),
+                    limits.state_labels[limits.critical.neighbors[state]],
+                    gain_scale,
+                )
 
     def warn(self) -> None:
         """Emit a UserWarning for each cavity with an exceeded limit and reset."""
+        exceeded, populations = self._exceeded, self._populations
+        self.reset()
+        for name, levels in exceeded.items():
+            details = "; ".join(
+                f"level {label} (max population={100 * populations[name][label]:.4g}%, "
+                f"n_bar={item.photons:.4g}, n_max={item.limit:.4g}, "
+                f"nearest level={item.neighbor}, gain scale<={item.gain_scale:.4g})"
+                for label, item in levels.items()
+            )
+            warnings.warn(
+                f"{name}: readout photons exceed the dispersive model limit: {details}.",
+                UserWarning,
+                stacklevel=2,
+            )
