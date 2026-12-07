@@ -5,6 +5,7 @@ from threading import Event
 
 import numpy as np
 import pytest
+from zcu_tools.simulate import routing
 from zcu_tools.simulate.evolution import (
     DriveTrack,
     Engine,
@@ -137,7 +138,7 @@ def evolve(src, timeline, *, reference=False):
         )
     engine = Engine(1)
     try:
-        return engine.evolve(src, (timeline,), budget=1e-6, cancel=Event())
+        return routing.evolve(engine, src, (timeline,), budget=1e-6, cancel=Event())
     finally:
         engine.close()
 

@@ -43,7 +43,7 @@ class AcquireTelemetry(TypedDict):
     rounds: number of captured attempts, including failed attempts.
     wall_s: admitted acquire wall seconds including pacing, excluding writer I/O.
     compile_wall_s: compilation wall seconds, through failure if it raises.
-    evolve_wall_s: sum of Engine.evolve wall seconds, including failed calls.
+    evolve_wall_s: sum of routing.evolve wall seconds, including failed calls.
     readout_wall_s: summed ADC/readout wall seconds, including failed calls.
     materialize_wall_s: summed raw-shot materialization wall seconds during the
     acquire, including failed calls; excludes subsequent shot processing.

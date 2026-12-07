@@ -40,6 +40,8 @@ shared prefixes and worker-local selection. Omit it to keep the default
 selection. An empty list allows no family. An unknown name raises before
 planning. During migration, the `Engine` constructor still accepts the same
 allowlist. If both entries get a list, their sets of names must agree.
+A builder can call `routing.resolve_families(families)` before creating an
+Engine to validate the names and keep an immutable copy.
 
 Use `routes={RowKey(0, 17, 2): Use("dop853")}` to select a family for one
 segment. Import `RowKey` and `Use` from `zcu_tools.simulate.routing`. The key
@@ -61,7 +63,7 @@ The exports in [__init__.py](__init__.py) fall into these groups:
 | Execution and results | `Engine`, `EvolutionResult`, `PathDiagnostics`, `FamilyRouting`, `StarkOrderInversion`, `Cancelled`, `SEGMENT_NUMERIC_VERSION` |
 | Execution capture | `CaptureBuffer`, `CaptureMetadata`, `CaptureRoute`, `CaptureCandidate`, `CapturePrefixRun`, `CapturePosition`, `CaptureAdopter`, `CaptureSampledAdmission`, `CaptureSampledSpot`, `CaptureRowKey` |
 | Dispatch inspection | `DispatchInspection`, `DispatchRow`, `DispatchCandidate`, `RowKey` |
-| Engine model source and routing history | `ModelSource`, `SecularModel`, `SecularDrive`, `CoherenceGroup`, `CoherenceLine`, `RoutingHistory` |
+| Model source | `ModelSource`, `SecularModel`, `SecularDrive`, `CoherenceGroup`, `CoherenceLine` |
 | Sampled guard reuse within one preparation | `SampledRWAProbeMemo` |
 | Flux description | `FluxExpansion`, `FluxTerm`, `FluxLevel`, `FluxSchedule`, `FluxWaveform` |
 | Batched timelines | `TimelineBatch`, `DriveTrack`, `EnvelopeSpec`, `SegmentShift`, `segment_spans` |
@@ -77,9 +79,10 @@ The exports in [__init__.py](__init__.py) fall into these groups:
 | Frozen numeric inputs | `FROZEN_PHYSICAL_VERSION`, `FrozenInput`, `FrozenRecord`, `physical_input`, `canonical_json`, `digest`, `read_physical_input`, `read_frozen_input`, `write_frozen_input`, `read_frozen_manifest`, `write_frozen_manifest` |
 | Solver-free reference storage | `SolverTolerances`, `ReferenceResult`, `reference_key`, `load_reference`, `write_reference` |
 
-`Engine(workers, *, families=None, kernels=None, chunks_per_worker=None,
-routing_cache_bytes=4*1024**2, backend="auto")` owns immutable routing facts.
-Numerical payloads live only within one evolve. `evolve(source, batches, *, budget=1e-3, cancel=event)` consumes a
+`Engine(workers, *, chunks_per_worker=None, routing_cache_bytes=4*1024**2,
+backend="auto")` supplies execution resources and holds immutable routing facts.
+Numerical payloads live only within one evolve.
+`routing.evolve(engine, source, batches, budget=1e-3, cancel=event)` consumes a
 `ModelSource` and all `TimelineBatch` inputs for one acquire. `NumericModel` is a
 separate fixed-coordinate record, not an Engine input. Constructor and field
 contracts live with their types in [engine.py](engine.py), [secular.py](secular.py),
@@ -154,7 +157,7 @@ the original model source, initial state and reuse semantics remain unchanged.
 
 A shift may reverse the order of two adjacent physical state energies. Evolution
 keeps their original indices and uses the corrected energies. A standalone
-`Engine.evolve` issues one `UserWarning` per reversed pair, with the first point
+`routing.evolve` issues one `UserWarning` per reversed pair, with the first point
 and segment, counts, and the tightest upper limit on the lower-minus-upper
 Stark shift difference in GHz. Equal energies do not warn. Callers that compose
 several evolves can use `Engine.defer_stark_order_warnings()` and report the
@@ -518,7 +521,7 @@ The [family query](kernels/multitone_rwa.py) and kernel guard project the same
 recomputing it. Each independent query closes its temporary plan before return;
 it does not evolve density, select a family, mutate history or cache facts across
 calls. This query covers constant pairs only, not sampled controls or moving
-flux. To inspect sampled admission, use `Engine.inspect_dispatch`. The
+flux. To inspect sampled admission, use `routing.inspect_dispatch`. The
 constant-pair query does not change dispatch prices.
 
 ### Common-frame guard diagnostics
@@ -576,7 +579,7 @@ not reevaluate the guard.
 ## Engine capture
 
 `CaptureBuffer()` is a caller-owned in-memory recording. Pass it to
-`Engine.evolve(..., capture=buffer)` and read `buffer.records` after return or
+`routing.evolve(engine, source, batches, capture=buffer)` and read `buffer.records` after return or
 failure. The default `capture=None` does not freeze inputs or collect routes.
 Capture buffering does not write files. After all evolves return or raise, call
 `write_capture(buffer)` to publish the accumulated records. Explicit-path
@@ -799,7 +802,7 @@ Full-map accuracy and wall measurements are separate validation work.
 
 ## Routing telemetry
 
-`Engine.evolve(..., telemetry=True)` adds immutable `FamilyRouting` values to
+`routing.evolve(engine, source, batches, telemetry=True)` adds immutable `FamilyRouting` values to
 `result.paths.routing`. The default is False, with no thread CPU clock reads and
 an empty mapping. Telemetry does not write files. OpenCL device detection and
 program builds can access the simulator user cache. `paths.frontend_cpu_s` separately
@@ -894,10 +897,11 @@ For plateau rows, default dispatch tries `single_tone_rwa` before
 `floquet_period` without comparing their costs. On the L and I workloads,
 kick-enabled `single_tone_rwa` is more than 10% slower than `floquet_period`.
 
-`Engine(..., families=("t4", "dop853"))` restricts every segment in the acquire,
+`routing.evolve(engine, source, batches, families=("t4", "dop853"))`
+restricts every segment in the acquire,
 including shared prefixes and deferred timeline workers, to those families.
 Pass a collection of family names, not a per-segment mapping or preference list.
-The constructor copies the names and raises `ValueError` for unknown names.
+Routing copies the names and raises `ValueError` for unknown names.
 `None` preserves default routing. An empty collection rejects any nonempty
 domain. Empty work still returns an empty result.
 
@@ -1553,7 +1557,7 @@ sources. Oversized facts compute without evicting existing entries.
 active payloads, ADC preparation and Numba's compilation cache are separate.
 The byte cap is not a process RAM limit.
 
-FTF can lend `SampledRWAProbeMemo` to `Engine.evolve(probe_memo=...)` for
+FTF can lend `SampledRWAProbeMemo` to `routing.evolve(..., probe_memo=...)` for
 one [complete preparation](../../simulators/ftf/environment/README.md#preparation-reuse).
 The bounded memo retains only per-probe differences and decisions for exact
 sampled multitone RWA inputs. A folded port that gets a different number in a
@@ -1714,12 +1718,13 @@ remain reusable after close.
 
 `history.clear()` discards all usage and content membership. The next evolve
 selects from empty history. It also invalidates every pre-clear preparation:
-`Engine.reuse` returns False until a new evolve registers current-generation
+`routing.reuse` returns False until a new evolve registers current-generation
 facts, even if the route would stay the same. Repeated reuse checks cannot
 revive an old preparation. Clearing history does not clear model caches, alter
 initial density, reset sampling RNG or reset a simulation clock. It owns none
-of those states. Callers with history-sensitive preparations use `Engine.reuse`
-or `Engine.evolve` to resolve the current route.
+of those states. Callers with history-sensitive preparations use `routing.reuse`
+or `routing.evolve` to resolve the current route. Pass the same allowlist to
+reuse that was used to produce the retained result.
 
 `SEGMENT_NUMERIC_VERSION` is `segment-engine-v16`. Engine captures and paired
 benchmark reports record the numeric version. Evolution does not persist

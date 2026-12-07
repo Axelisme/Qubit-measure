@@ -7,6 +7,7 @@ from threading import Barrier, Event, Lock
 
 import numpy as np
 import pytest
+from zcu_tools.simulate import routing
 from zcu_tools.simulate.evolution import Cancelled, Engine, EnvelopeSpec, RoutingHistory
 from zcu_tools.simulate.evolution.kernel import KernelContext
 from zcu_tools.simulate.evolution.workplan import WorkPlan
@@ -79,7 +80,7 @@ class ContextKernel(RecordingKernel):
 def test_workers_share_one_immutable_fact_and_evolve_does_not_retain_it():
     kernel = ContextKernel(parallel=True)
     with closing(Engine(2, kernels=(kernel,), chunks_per_worker=1)) as engine:
-        result = engine.evolve(source(), (batch(2),), cancel=kernel.event)
+        result = routing.evolve(engine, source(), (batch(2),), cancel=kernel.event)
     assert result.paths.segments_by_kernel == {"t4": 2}
     assert kernel.builds == 1
     assert kernel.values[0] is kernel.values[1]
@@ -97,12 +98,12 @@ def test_evolve_releases_open_resources_on_every_exit(outcome):
     with closing(Engine(1, kernels=(kernel,))) as engine:
         if outcome == "failure":
             with pytest.raises(RuntimeError, match="numerical failure"):
-                engine.evolve(source(), (batch(1),), cancel=kernel.event)
+                routing.evolve(engine, source(), (batch(1),), cancel=kernel.event)
         elif outcome == "cancel":
             with pytest.raises(Cancelled):
-                engine.evolve(source(), (batch(1),), cancel=kernel.event)
+                routing.evolve(engine, source(), (batch(1),), cancel=kernel.event)
         else:
-            engine.evolve(source(), (batch(1),), cancel=kernel.event)
+            routing.evolve(engine, source(), (batch(1),), cancel=kernel.event)
     assert kernel.handles[0].released
     with pytest.raises(RuntimeError, match="released"):
         kernel.handles[0].get(lambda: Bounds(np.zeros(1)))
@@ -142,7 +143,7 @@ def test_stop_during_work_plan_releases_geometry_without_counting_gate_usage(
         closing(Engine(1, backend="cpu")) as engine,
         pytest.raises(Cancelled),
     ):
-        engine.evolve(dc, (timeline,), cancel=stop)
+        routing.evolve(engine, dc, (timeline,), cancel=stop)
 
     assert not recorded
     assert len(plans) == 1
@@ -164,7 +165,7 @@ def test_sealed_resource_releases_after_last_actual_handoff():
 
     kernel = SealingKernel()
     with closing(Engine(1, kernels=(kernel,))) as engine:
-        engine.evolve(source(), (batch(1),), cancel=kernel.event)
+        routing.evolve(engine, source(), (batch(1),), cancel=kernel.event)
 
 
 def test_guard_build_handoff_reaches_apply():
@@ -185,7 +186,7 @@ def test_guard_build_handoff_reaches_apply():
 
     kernel = Builder()
     with closing(Engine(1, kernels=(kernel,))) as engine:
-        result = engine.evolve(source(), (batch(1),), cancel=kernel.event)
+        result = routing.evolve(engine, source(), (batch(1),), cancel=kernel.event)
     assert result.paths.segments_by_kernel == {"t4": 1}
     assert kernel.preparations == 1
 

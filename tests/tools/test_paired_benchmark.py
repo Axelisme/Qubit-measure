@@ -456,20 +456,15 @@ def test_process_bridge_inherits_group_and_lock_and_reaps_failed_children(
     tmp_path, monkeypatch, exit_code
 ):
     script = tmp_path / "synthetic_child.py"
-    ready = _ready().model_dump_json()
-    observation = paired.Observation(
-        points=[0],
-        density_real=[[[1]]],
-        density_imag=[[[0]]],
-        reference_error=0,
-        reference_key="key",
-        convergence_error=0,
-        routing={},
-        aggregate=None,
+    # Use the pre-migration child protocol rather than serializing the current
+    # Observation model; the parent must still accept replies from that checkout.
+    ready = _ready(protocol_version=2).model_dump_json()
+    sample = (
+        '{"wall_seconds":0,"process_seconds":0,"observation":'
+        '{"points":[0],"density_real":[[[1]]],"density_imag":[[[0]]],'
+        '"reference_error":0,"reference_key":"key","convergence_error":0,'
+        '"routing":{},"aggregate":null}}'
     )
-    sample = Sample(
-        wall_seconds=0, process_seconds=0, observation=observation
-    ).model_dump_json()
     script.write_text(
         "import json, os, sys\n"
         f"ready = json.loads({ready!r})\n"
@@ -506,7 +501,12 @@ def test_process_bridge_inherits_group_and_lock_and_reaps_failed_children(
                     assert child.ready.provenance["group"] == str(os.getpgrp())
                     assert child.ready.provenance["inherited_fd"] == "yes"
                     assert child.ready.provenance["cache_parent"] == str(cache)
+                    paired.validate_ready(
+                        _ready(protocol_version=paired.PROTOCOL_VERSION), child.ready
+                    )
                     child.reset()
-                    assert child.sample(paired.SampleRequest(False)).wall_seconds == 0
+                    result = child.sample(paired.SampleRequest(False))
+                    assert result.wall_seconds == 0
+                    assert result.observation.density_real == [[[1]]]
         finally:
             os.set_inheritable(lock.fileno(), False)

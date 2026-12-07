@@ -53,9 +53,10 @@ def work_clock(monkeypatch):
     # Evolution uses prescribed densities, not a solver.
     monkeypatch.setattr(time, "monotonic", lambda: clock.now)
 
-    def observe(method, stage, seconds):
+    def observe(method, stage, seconds, *, label=None):
+        name = method.__name__ if label is None else label
+
         def run(*args, **kwargs):
-            name = method.__name__
             clock.calls[name] = clock.calls.get(name, 0) + 1
             try:
                 result = method(*args, **kwargs)
@@ -69,7 +70,9 @@ def work_clock(monkeypatch):
         return run
 
     monkeypatch.setattr(
-        TelemetryEngine, "evolve", observe(TelemetryEngine.evolve, "evolve", 2.0)
+        TelemetryEngine,
+        "route",
+        observe(TelemetryEngine.route, "evolve", 2.0, label="evolve"),
     )
     monkeypatch.setattr(
         CavityDrive, "advance", observe(CavityDrive.advance, "readout", 3.0)

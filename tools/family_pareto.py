@@ -1,4 +1,4 @@
-"""Measure Engine.evolve families, not program.acquire latency."""
+"""Measure routing.evolve families, not program.acquire latency."""
 
 from __future__ import annotations
 
@@ -21,6 +21,7 @@ from uuid import uuid4
 
 import numpy as np
 from numpy.typing import NDArray
+from zcu_tools.simulate import routing
 from zcu_tools.simulate.evolution import (
     Engine,
     EvolutionResult,
@@ -187,7 +188,7 @@ def select_inputs(
 class EngineSession:
     """Adapter borrowed from the caller's context-managed fresh Engine session.
 
-    evolve calls public Engine.evolve and returns its result; it must not perform
+    evolve calls routing.evolve and returns its result; it must not perform
     setup/cleanup. clear_history clears that source's routing history, untimed.
     The owning context manager releases the source and Engine on exit.
     """
@@ -330,16 +331,22 @@ def whitelist_session(
     *,
     on_sample: Callable[[str, Sample | None], None] | None = None,
 ) -> Generator[EngineSession]:
-    """Own a fresh source/history and Engine with exactly the supplied whitelist.
+    """Own a fresh source/history and evolve with exactly the supplied whitelist.
 
     None retains default routing. Unknown families and all numeric, evolve or
     cleanup failures propagate. Setup and cleanup remain outside timing.
     """
+    allowed = routing.resolve_families(families)
     case = item.build()
-    with closing(case.source), closing(Engine(1, families=families)) as engine:
+    with closing(case.source), closing(Engine(1)) as engine:
         yield EngineSession(
-            lambda: engine.evolve(
-                case.source, (case.batch,), budget=1e-3, telemetry=True
+            lambda: routing.evolve(
+                engine,
+                case.source,
+                (case.batch,),
+                families=allowed,
+                budget=1e-3,
+                telemetry=True,
             ),
             case.source.history.clear,
             on_sample,
@@ -796,23 +803,14 @@ def _write_scenario_summary(
 def main(argv: list[str] | None = None) -> int:
     """Check all references or measure prepared inputs; failures return nonzero.
 
-    select_inputs owns frozen source selection and storage-independent record
-    identity. --scenario requires exactly one matching record before construction;
-    unknown names list legal names and ambiguous names list source files.
-    --index selects one tracked-format index, otherwise both defaults are read.
-    --scene-cache overrides the shared numeric cache with an absolute path.
-
-    --check-references loads the complete selection cache-only, writes each
-    name/key/convergence error/load time to --output and returns without policies
-    or Engine timing. Measurement uses the same preflight and requires --summary.
-    Any misses fail the batch before any timing. --reference-cache selects the
-    existing directory; this consumer never solves or writes references.
-    --families selects pinned families plus default and its fixed observed group.
-    --summary-output and --compare-summary retain single-scenario publication
-    and comparison; comparison failures do not block current summary writes.
-    --exclusive is annotation only. Journals preserve completed samples on later
-    failure. Preparation or measurement errors return 1 and preserve existing
-    complete reports; write failures may leave partial destination files.
+    Select frozen inputs with select_inputs. Check all references from the cache
+    before timing; a miss fails the batch without solving or writing references.
+    --check-references writes reference evidence instead of timing. Measurement
+    requires --summary and measures the requested families, default, and its
+    fixed observed group. --exclusive is annotation only.
+    Comparison failures do not block current summary writes. Preparation or
+    measurement failures preserve prior complete reports and journaled samples.
+    Write failures may leave partial destination files.
     """
     args = _parse_command(argv)
     progress = None
@@ -928,9 +926,9 @@ def main(argv: list[str] | None = None) -> int:
                 )
             },
             "measurement": {
-                "entry": "Engine.evolve",
+                "entry": "routing.evolve",
                 "telemetry": True,
-                "dominance_cpu_source": "process_time around complete Engine.evolve",
+                "dominance_cpu_source": "process_time around complete routing.evolve",
                 "family_cpu_source": "FamilyRouting prepare_cpu_s/apply_cpu_s, calling-thread CPU",
                 "budget": 1e-3,
                 "workers": 1,

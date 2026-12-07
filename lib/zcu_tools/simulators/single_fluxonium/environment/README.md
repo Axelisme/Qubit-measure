@@ -16,7 +16,7 @@ The caller owns resources after return. After acquisition drains, call
 GUI startup registers the backend cleanup through its normal on-close hook.
 Transferring a driver to the GUI transfers only that driver's cleanup responsibility.
 
-Pass `history=RoutingHistory()` from `zcu_tools.simulate.evolution` to borrow
+Pass `history=RoutingHistory()` from `zcu_tools.simulate.routing` to borrow
 one routing history across acquires and rebuilt model sources. Backend close
 leaves that history intact. Call `history.clear()` only after acquires drain;
 the next acquire solves again without resetting sampling streams, simulated time
@@ -85,7 +85,7 @@ caches include the clock.
 Shared
 `simulators.readout_plan.drive_track` preserves signed gains, complex envelopes
 and the common carrier origin. Each template remains one `TimelineBatch`.
-`Engine.evolve` owns segmentation, kernel selection and propagation.
+`routing.evolve` segments and selects work; `Engine` executes it.
 
 With a configured flux line but no active point on any fast-flux track, the
 planner keeps flux at the live DC value and skips flux-history sampling.
@@ -117,7 +117,7 @@ when flux has not returned to DC.
 DC energy basis. It returns a `ProjectionChain` with first-event populations
 and one source-to-target transition table per later read, including terminal.
 It does not enumerate outcome histories. Each span evolves required source
-states through `Engine.evolve`. ADC CTMC jumps during a read affect its IQ only,
+states through `routing.evolve`. ADC CTMC jumps during a read affect its IQ only,
 not later density evolution. This approximation does not group states by IQ
 distinguishability and does not add MIST or active reset. Within one preparation,
 templates must have equal projective counts and per-event grid counts.

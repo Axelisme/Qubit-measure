@@ -68,7 +68,8 @@ def test_source_passes_projective_spans_and_honors_engine_reuse_answer():
             config,
             env.devices,
             soccfg=env.soccfg,
-            engine=EngineDouble(workers=1, families={"t4"}),
+            engine=EngineDouble(workers=1),
+            families={"t4"},
             history=history,
         )
         try:

@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 from numpy.typing import NDArray
 from scipy.integrate import solve_ivp
+from zcu_tools.simulate import routing
 from zcu_tools.simulate.evolution import (
     DriveTrack,
     Engine,
@@ -63,7 +64,7 @@ def circular_pulse(
 def evolve(source: ModelSource, batch: TimelineBatch) -> NDArray[np.complex128]:
     engine = Engine(1)
     try:
-        return engine.evolve(source, (batch,), cancel=Event()).densities
+        return routing.evolve(engine, source, (batch,), cancel=Event()).densities
     finally:
         engine.close()
 

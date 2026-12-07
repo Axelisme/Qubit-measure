@@ -6,6 +6,7 @@ from threading import Event
 
 import numpy as np
 import pytest
+from zcu_tools.simulate import routing
 from zcu_tools.simulate.evolution import (
     CaptureBuffer,
     Engine,
@@ -22,26 +23,36 @@ from ._common_frame import batch, model_source
 from ._engine import RecordingKernel
 
 
-def run(engine, source, timeline):
-    return engine.evolve(
-        source, (timeline,), cancel=Event(), budget=0.01, telemetry=True
+def run(engine, source, timeline, *, families=None):
+    return routing.evolve(
+        engine,
+        source,
+        (timeline,),
+        families=families,
+        cancel=Event(),
+        budget=0.01,
+        telemetry=True,
     )
 
 
 def fallback(source, timeline, *, budget=0.01):
-    with closing(
-        Engine(1, families=("multitone_rwa", "multitone_gate", "floquet", "dop853"))
-    ) as engine:
-        return engine.evolve(
-            source, (timeline,), cancel=Event(), budget=budget, telemetry=True
+    with closing(Engine(1)) as engine:
+        return routing.evolve(
+            engine,
+            source,
+            (timeline,),
+            cancel=Event(),
+            budget=budget,
+            telemetry=True,
+            families=("multitone_rwa", "multitone_gate", "floquet", "dop853"),
         )
 
 
 def test_widely_spaced_carriers_are_pinnable_but_default_skips_unprofitable_work():
     with closing(model_source()) as source:
         timeline = batch([16], gain=0.03, frequency=0.39)
-        with closing(Engine(1, families=("common_frame",))) as engine:
-            pinned = run(engine, source, timeline)
+        with closing(Engine(1)) as engine:
+            pinned = run(engine, source, timeline, families=("common_frame",))
         assert pinned.paths.segments_by_kernel == {"common_frame": 1}
         assert pinned.paths.routing["common_frame"].rejected_rows == 0
 
@@ -90,9 +101,11 @@ def test_sampled_price_hands_the_adopted_common_frame_to_apply(split_phase):
     families = ("multitone_rwa", "common_frame", "dop853")
     with (
         closing(model_source()) as source,
-        closing(Engine(1, backend="cpu", families=families)) as engine,
+        closing(Engine(1, backend="cpu")) as engine,
     ):
-        result = engine.evolve(source, (timeline,), telemetry=True)
+        result = routing.evolve(
+            engine, source, (timeline,), telemetry=True, families=families
+        )
     assert result.paths.segments_by_kernel == {"common_frame": 4}
     assert result.paths.routing["common_frame"].prepare_builds == 1
     assert result.paths.routing["common_frame"].admission_rows == 4
@@ -145,8 +158,8 @@ def test_constant_block_rwa_avoids_unprofitable_unique_common_builds(far, sample
         ),
     )
     with closing(Engine(1)) as engine:
-        result = engine.evolve(
-            source, (timeline,), cancel=Event(), budget=1e-3, telemetry=True
+        result = routing.evolve(
+            engine, source, (timeline,), cancel=Event(), budget=1e-3, telemetry=True
         )
     if not sampled:
         assert result.paths.segments_by_kernel == {"multitone_rwa": 4}
@@ -210,9 +223,9 @@ def test_shared_sampled_prefix_does_not_borrow_another_points_constant_route():
     capture = CaptureBuffer()
     with (
         closing(model_source()) as source,
-        closing(Engine(1, backend="cpu", families=families)) as engine,
+        closing(Engine(1, backend="cpu")) as engine,
     ):
-        engine.evolve(source, (timeline,), capture=capture)
+        routing.evolve(engine, source, (timeline,), capture=capture, families=families)
     metadata = read_capture_metadata(capture.records[0])
     (prefix,) = metadata["prefix_runs"]
     assert {row["point"] for row in prefix["adopters"]} == {1, 2}

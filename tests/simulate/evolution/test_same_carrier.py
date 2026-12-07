@@ -7,6 +7,7 @@ from dataclasses import replace
 import numpy as np
 import pytest
 from numpy.typing import NDArray
+from zcu_tools.simulate import routing
 from zcu_tools.simulate.evolution import (
     CaptureBuffer,
     DriveTrack,
@@ -74,7 +75,7 @@ def test_equal_support_at_one_carrier_admits_a_single_tone_family():
     timeline = replace(batch(1), tracks=(pulse, other))
 
     result = run(
-        Engine(1, families=("slow_envelope",)), _source(*_drives()), (timeline,)
+        Engine(1), _source(*_drives()), (timeline,), families=("slow_envelope",)
     )
 
     assert result.paths.segments_by_kernel == {"slow_envelope": 1}
@@ -94,9 +95,10 @@ def test_complex_scaled_samples_on_the_same_clock_admit_a_shaped_family():
 
     # Test the route without requiring this arbitrary model to pass a gate guard.
     result = run(
-        Engine(1, kernels=(RecordingKernel("gate_cache"),), families=("gate_cache",)),
+        Engine(1, kernels=(RecordingKernel("gate_cache"),)),
         _source(*_drives()),
         (timeline,),
+        families=("gate_cache",),
     )
 
     assert result.paths.segments_by_kernel == {"gate_cache": 1}
@@ -135,10 +137,14 @@ def test_fold_matches_unfolded_dop853_with_signed_gain_and_phase(level: int):
 
     with (
         closing(_source(*_drives())) as src,
-        closing(Engine(1, backend="cpu", families=("t4", "dop853"))) as engine,
+        closing(Engine(1, backend="cpu")) as engine,
     ):
-        actual = engine.evolve(src, (folded,), budget=1e-10)
-        expected = engine.evolve(src, (unfurled,), budget=1e-10)
+        actual = routing.evolve(
+            engine, src, (folded,), budget=1e-10, families=("t4", "dop853")
+        )
+        expected = routing.evolve(
+            engine, src, (unfurled,), budget=1e-10, families=("t4", "dop853")
+        )
 
     np.testing.assert_allclose(actual.densities, expected.densities, rtol=0, atol=5e-10)
 
@@ -160,10 +166,12 @@ def test_incompatible_lines_stay_in_the_existing_multitone_route(mismatch: str):
     kernels = (RecordingKernel("gate_cache"), RecordingKernel("dop853"))
     # The multitone row must skip the single-tone offer and still accept direct.
     with (
-        closing(Engine(1, kernels=kernels, families=("gate_cache",))) as engine,
+        closing(Engine(1, kernels=kernels)) as engine,
         pytest.raises(NoValidKernel, match="domain multiple"),
     ):
-        engine.evolve(_source(*_drives()), (timeline,))
+        routing.evolve(
+            engine, _source(*_drives()), (timeline,), families=("gate_cache",)
+        )
     result = run(Engine(1, kernels=kernels), _source(*_drives()), (timeline,))
     assert result.paths.segments_by_kernel == {"dop853": 1}
 
@@ -199,10 +207,10 @@ def test_unrelated_fold_does_not_change_two_tone_floquet_frame():
             )
         ) as engine,
     ):
-        standalone = engine.evolve(case.source, (case.batch,))
+        standalone = routing.evolve(engine, case.source, (case.batch,))
         standalone_sizes = tuple(floquet.sizes)
         floquet.sizes.clear()
-        combined = engine.evolve(case.source, (case.batch, folded))
+        combined = routing.evolve(engine, case.source, (case.batch, folded))
     assert standalone.paths.segments_by_kernel == {"floquet": 1}
     assert combined.paths.segments_by_kernel == {"floquet": 1, "slow_envelope": 1}
     np.testing.assert_array_equal(combined.densities[0], standalone.densities[0])
@@ -245,8 +253,8 @@ def test_floquet_uses_its_folded_port_after_an_unrelated_virtual_port(
             )
         ) as engine,
     ):
-        expected = engine.evolve(src, (standalone,))
-        actual = engine.evolve(src, (unrelated, folded))
+        expected = routing.evolve(engine, src, (standalone,))
+        actual = routing.evolve(engine, src, (unrelated, folded))
     assert expected.paths.segments_by_kernel == {"floquet": 1}
     assert actual.paths.segments_by_kernel == {"floquet": 1, "slow_envelope": 1}
     np.testing.assert_allclose(
@@ -311,23 +319,23 @@ def test_expanded_pair_history_follows_fold_recipe_not_encounter_order() -> None
             )
         ) as engine,
     ):
-        cold = engine.evolve(src, (first,), reuse_key=b"cold")
+        cold = routing.evolve(engine, src, (first,), reuse_key=b"cold")
         assert cold.paths.segments_by_kernel == {"dop853": 1}
-        assert engine.reuse(src, b"cold")
+        assert routing.reuse(engine, src, b"cold")
         assert list(history.usage.values()) == [1]
         (first_key,) = history.usage
 
-        warming = engine.evolve(src, (other, first))
+        warming = routing.evolve(engine, src, (other, first))
         assert first_key in history.usage, "the warm recipe lost its history key"
         (other_key,) = history.usage.keys() - {first_key}
         assert history.usage == {first_key: 2, other_key: 1}
         assert warming.paths.segments_by_kernel == {"dop853": 1, "multitone_rwa": 1}
-        assert not engine.reuse(src, b"cold")
+        assert not routing.reuse(engine, src, b"cold")
 
-        warm = engine.evolve(src, (first, other))
+        warm = routing.evolve(engine, src, (first, other))
         assert history.usage == {first_key: 3, other_key: 2}
         assert warm.paths.segments_by_kernel == {"multitone_rwa": 2}
-        repeated = engine.evolve(src, (first, other))
+        repeated = routing.evolve(engine, src, (first, other))
         assert history.usage == {first_key: 3, other_key: 2}
         assert repeated.paths.segments_by_kernel == warm.paths.segments_by_kernel
 
@@ -357,10 +365,17 @@ def test_channel_sets_keep_distinct_preparations_across_batches(channel_sets):
     drives, batches = channel_sets
     with (
         closing(_source(*drives)) as src,
-        closing(Engine(1, backend="cpu", families=("slow_envelope",))) as engine,
+        closing(Engine(1, backend="cpu")) as engine,
     ):
-        result = engine.evolve(src, batches, telemetry=True, reuse_key=b"test")
-        assert engine.reuse(src, b"test")
+        result = routing.evolve(
+            engine,
+            src,
+            batches,
+            telemetry=True,
+            reuse_key=b"test",
+            families=("slow_envelope",),
+        )
+        assert routing.reuse(engine, src, b"test", families=("slow_envelope",))
 
     assert result.paths.routing["slow_envelope"].prepare_key_builds == 2
     np.testing.assert_array_equal(result.densities[:2], result.densities[2:])
@@ -392,10 +407,14 @@ def test_model_only_prepare_shares_dop853_without_aliasing_fold_recipes(channel_
     )
     with (
         closing(_source(*drives)) as src,
-        closing(Engine(1, backend="cpu", families=("dop853",))) as engine,
+        closing(Engine(1, backend="cpu")) as engine,
     ):
-        actual = engine.evolve(src, folded, budget=1e-10, telemetry=True)
-        expected = engine.evolve(src, unfurled, budget=1e-10)
+        actual = routing.evolve(
+            engine, src, folded, budget=1e-10, telemetry=True, families=("dop853",)
+        )
+        expected = routing.evolve(
+            engine, src, unfurled, budget=1e-10, families=("dop853",)
+        )
 
     assert actual.paths.routing["dop853"].prepare_key_builds == 1
     np.testing.assert_allclose(actual.densities, expected.densities, rtol=0, atol=5e-10)
@@ -412,9 +431,11 @@ def test_prefix_reuses_only_the_same_channels_and_capture_keeps_physics(channel_
     capture = CaptureBuffer()
     with (
         closing(_source(*drives)) as src,
-        closing(Engine(1, backend="cpu", families=("slow_envelope",))) as engine,
+        closing(Engine(1, backend="cpu")) as engine,
     ):
-        result = engine.evolve(src, timelines, capture=capture)
+        result = routing.evolve(
+            engine, src, timelines, capture=capture, families=("slow_envelope",)
+        )
         physical = tuple(
             canonical_json(physical_input(src, item)) for item in timelines
         )

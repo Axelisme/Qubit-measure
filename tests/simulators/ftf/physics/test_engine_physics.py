@@ -5,6 +5,7 @@ from threading import Event
 
 import numpy as np
 from numpy.typing import NDArray
+from zcu_tools.simulate import routing
 from zcu_tools.simulate.evolution import (
     DriveSource,
     DriveTrack,
@@ -106,7 +107,9 @@ def evolve(
 ) -> Matrix:
     engine = Engine(1)
     try:
-        result = engine.evolve(source, (timeline,), budget=budget, cancel=Event())
+        result = routing.evolve(
+            engine, source, (timeline,), budget=budget, cancel=Event()
+        )
         if path is not None:
             assert result.paths.segments_by_kernel.get(path, 0) > 0
         return result.densities[0]

@@ -7,7 +7,7 @@ from threading import Event
 import numpy as np
 import pytest
 from scipy.linalg import expm
-from zcu_tools.simulate import evolution
+from zcu_tools.simulate import evolution, routing
 
 from ._engine import batch, track
 
@@ -58,7 +58,7 @@ def test_single_segment_constant_photons_matches_two_level_stark_solution():
     source = evolution.ModelSource(initial, lambda level: replace(model, level=level))
     timeline = replace(batch(1, duration=8), segment_shifts=((shift,),))
     with closing(evolution.Engine(1)) as engine:
-        result = engine.evolve(source, (timeline,), cancel=Event())
+        result = routing.evolve(engine, source, (timeline,), cancel=Event())
     expected = 0.5 * np.exp((2j * np.pi * 0.151 - 0.003) * 8)
     np.testing.assert_allclose(result.densities[0, 0, 1], expected, atol=1e-12)
     np.testing.assert_allclose(np.diag(result.densities[0]), [0.5, 0.5], atol=1e-12)
@@ -100,7 +100,9 @@ def test_driven_shift_identities_do_not_alias_models_preparations_or_results():
                     ),
                 ),
             )
-            result = engine.evolve(source, (shifted,), cancel=Event(), budget=1e-9)
+            result = routing.evolve(
+                engine, source, (shifted,), cancel=Event(), budget=1e-9
+            )
             unitary = expm(-2j * np.pi * 8 * (np.diag([0, 0.08 + detuning]) + operator))
             np.testing.assert_allclose(
                 result.densities[0], unitary @ initial @ unitary.conj().T, atol=1e-8
@@ -130,13 +132,23 @@ def test_shifts_follow_exact_query_spans_with_zero_gaps_and_repeat_density():
     shifted = replace(timeline, segment_shifts=shifts)
     assert query(shifted) == query(timeline)
     with closing(evolution.Engine(1)) as engine:
-        first = engine.evolve(
-            source, (shifted,), cancel=Event(), reuse_key=b"shifted", telemetry=True
+        first = routing.evolve(
+            engine,
+            source,
+            (shifted,),
+            cancel=Event(),
+            reuse_key=b"shifted",
+            telemetry=True,
         )
-        again = engine.evolve(
-            source, (shifted,), cancel=Event(), reuse_key=b"shifted", telemetry=True
+        again = routing.evolve(
+            engine,
+            source,
+            (shifted,),
+            cancel=Event(),
+            reuse_key=b"shifted",
+            telemetry=True,
         )
-        assert engine.reuse(source, b"shifted")
+        assert routing.reuse(engine, source, b"shifted")
     np.testing.assert_allclose(
         first.densities[:, 0, 1],
         0.5 * np.exp(2j * np.pi * np.array([1.28, 1.32])),
@@ -171,7 +183,7 @@ def test_shifted_energy_ordering_reports_context_without_reordering(
         segment_shifts=((shift,),),
     )
     with closing(evolution.Engine(1)) as engine:
-        result = engine.evolve(src, (timeline,), cancel=Event())
+        result = routing.evolve(engine, src, (timeline,), cancel=Event())
     if excited_shift < -0.1:
         message = str(recwarn.pop(UserWarning).message)
         assert "point 17 segment [2, 6] ns" in message

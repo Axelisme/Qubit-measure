@@ -18,10 +18,12 @@ def test_capture_freezes_all_batches_and_appends_per_evolve():
     first = replace(batch(2, duration=3.0), points=np.array([9, 4]))
     empty = batch(0, duration=2.0)
     with closing(source()) as src, closing(evolution.Engine(1)) as engine:
-        plain = engine.evolve(src, (first, empty), capture=None)
-        result = engine.evolve(src, (first, empty), capture=capture, budget=2e-3)
+        plain = routing.evolve(engine, src, (first, empty), capture=None)
+        result = routing.evolve(
+            engine, src, (first, empty), capture=capture, budget=2e-3
+        )
         snapshot = capture.records
-        engine.evolve(src, (empty,), capture=capture)
+        routing.evolve(engine, src, (empty,), capture=capture)
     np.testing.assert_array_equal(result.densities, plain.densities)
     assert len(snapshot) == 2
     assert len(capture.records) == 3
@@ -68,7 +70,9 @@ def test_capture_records_actual_guards_and_short_circuited_candidates():
     )
     timeline = replace(batch(2), points=np.array([9, 4]), tracks=(pulse,))
     with closing(source()) as src, closing(evolution.Engine(2)) as engine:
-        result = engine.evolve(src, (timeline,), capture=capture, telemetry=True)
+        result = routing.evolve(
+            engine, src, (timeline,), capture=capture, telemetry=True
+        )
     metadata = capture.records[0].metadata
     assert isinstance(metadata, dict)
     routes = metadata["routes"]
@@ -179,11 +183,16 @@ def test_capture_records_prefix_representative_and_cross_batch_adopters():
     second = replace(first, points=np.array([4]))
     with (
         closing(source()) as src,
-        closing(
-            evolution.Engine(2, families=("t4", "dyson", "floquet_period", "t6"))
-        ) as engine,
+        closing(evolution.Engine(2)) as engine,
     ):
-        result = engine.evolve(src, (first, second), capture=capture, telemetry=True)
+        result = routing.evolve(
+            engine,
+            src,
+            (first, second),
+            capture=capture,
+            telemetry=True,
+            families=("t4", "dyson", "floquet_period", "t6"),
+        )
     representative, adopter = (record.metadata for record in capture.records)
     assert isinstance(representative, dict) and isinstance(adopter, dict)
     assert representative["prefix_runs"] == [
@@ -219,10 +228,12 @@ def test_capture_keeps_guard_rejections_after_numerical_failure():
     )
     with (
         closing(source()) as src,
-        closing(evolution.Engine(1, families=("multitone_rwa",))) as engine,
+        closing(evolution.Engine(1)) as engine,
         pytest.raises(evolution.NoValidKernel),
     ):
-        engine.evolve(src, (timeline,), capture=capture)
+        routing.evolve(
+            engine, src, (timeline,), capture=capture, families=("multitone_rwa",)
+        )
     metadata = capture.records[0].metadata
     assert isinstance(metadata, dict)
     assert metadata["complete"] is False
@@ -253,14 +264,14 @@ def test_capture_keeps_partial_freeze_and_propagates_original_error():
         closing(evolution.Engine(1)) as engine,
     ):
         with pytest.raises(ValueError, match="synthetic missing level") as raised:
-            engine.evolve(src, (first, second), capture=capture)
+            routing.evolve(engine, src, (first, second), capture=capture)
         assert raised.value is error
         assert len(capture.records) == 1
         metadata = capture.records[0].metadata
         assert isinstance(metadata, dict)
         assert metadata["complete"] is False
         assert metadata["routes"] == []
-        engine.evolve(src, (first,), capture=capture)
+        routing.evolve(engine, src, (first,), capture=capture)
     last = capture.records[-1].metadata
     assert isinstance(last, dict)
     assert last["complete"] is True
@@ -275,7 +286,9 @@ def test_capture_retains_frozen_batches_on_cancellation():
         closing(evolution.Engine(1)) as engine,
         pytest.raises(evolution.Cancelled),
     ):
-        engine.evolve(src, (batch(1), batch(0)), capture=capture, cancel=cancel)
+        routing.evolve(
+            engine, src, (batch(1), batch(0)), capture=capture, cancel=cancel
+        )
     assert len(capture.records) == 2
     for record in capture.records:
         metadata = record.metadata
@@ -301,15 +314,15 @@ def test_capture_rejects_concurrent_entry_before_waiting_for_engine():
         closing(evolution.Engine(1)) as engine,
         ThreadPoolExecutor(max_workers=1) as pool,
     ):
-        first = pool.submit(engine.evolve, src, (batch(1),), capture=capture)
+        first = pool.submit(routing.evolve, engine, src, (batch(1),), capture=capture)
         try:
             assert entered.wait(10)
             with pytest.raises(ValueError, match="capture buffer"):
-                engine.evolve(src, (batch(1),), capture=capture)
+                routing.evolve(engine, src, (batch(1),), capture=capture)
         finally:
             release.set()
         first.result(timeout=10)
-        engine.evolve(src, (batch(1),), capture=capture)
+        routing.evolve(engine, src, (batch(1),), capture=capture)
     assert len(capture.records) == 2
     assert all(
         isinstance(record.metadata, dict) and record.metadata["complete"]
@@ -326,10 +339,10 @@ def test_capture_reconstructs_segment_corrections_with_existing_codec():
         batch(1), segment_boundaries=((1.5,),), segment_shifts=((shift,),)
     )
     with closing(source()) as src, closing(evolution.Engine(1)) as engine:
-        original = engine.evolve(src, (timeline,), capture=capture)
+        original = routing.evolve(engine, src, (timeline,), capture=capture)
         frozen = evolution.read_physical_input(capture.records[0].physical)
         with closing(frozen.source):
-            replayed = engine.evolve(frozen.source, (frozen.batch,))
+            replayed = routing.evolve(engine, frozen.source, (frozen.batch,))
     np.testing.assert_array_equal(original.densities, replayed.densities)
 
 
@@ -358,7 +371,7 @@ def test_capture_does_not_add_guard_or_cost_work():
             closing(source()) as src,
             closing(evolution.Engine(1, kernels=(kernel,))) as engine,
         ):
-            engine.evolve(src, (batch(2),), capture=capture)
+            routing.evolve(engine, src, (batch(2),), capture=capture)
         counts.append((kernel.guards, kernel.costs))
     assert counts[0] == counts[1]
     assert counts[0][0] > 0 and counts[0][1] > 0

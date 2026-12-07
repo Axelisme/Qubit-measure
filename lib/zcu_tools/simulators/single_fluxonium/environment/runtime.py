@@ -23,6 +23,7 @@ from zcu_tools.program.v2.simulation import (
     SimulationTiming,
 )
 from zcu_tools.resources.simulation_schema import Receiver
+from zcu_tools.simulate import routing
 from zcu_tools.simulate.adc import (
     ChannelReadout,
     PreparedRawShots,
@@ -48,7 +49,6 @@ from zcu_tools.simulate.evolution import (
     Engine,
     ModelSource,
     PathDiagnostics,
-    RoutingHistory,
     batch_populations,
 )
 from zcu_tools.simulate.fluxonium import (
@@ -119,7 +119,7 @@ def _build_structure(
 def _build_facts(
     settings: SingleFluxoniumSettings,
     model: SingleFluxoniumModel,
-    history: RoutingHistory | None,
+    history: routing.RoutingHistory | None,
 ) -> SingleFluxoniumFacts:
     qubit = settings.chip.qubit
     charge = model.charge_operator()
@@ -219,6 +219,8 @@ class SingleFluxoniumRuntimeOptions:
 
     engine: fresh exclusive Engine transferred to the source, closed by close().
         None creates an Engine with 4 MiB routing-facts residency.
+    families: allowlist for evolution and reuse. None permits all families;
+        unknown names raise when the source is constructed.
     history: borrowed routing history for every rebuilt ModelSource. None lets
         each ModelSource own its history. Clearing it invalidates preparation reuse.
     clock: shared environment SimulationClock; source never closes/resets it.
@@ -231,7 +233,8 @@ class SingleFluxoniumRuntimeOptions:
     engine: Engine | None = None
     clock: SimulationClock | None = None
     truth_log: Path | None = None
-    history: RoutingHistory | None = None
+    history: routing.RoutingHistory | None = None
+    families: Collection[str] | None = None
 
 
 class SingleFluxoniumSource:
@@ -254,14 +257,8 @@ class SingleFluxoniumSource:
     do not. No noisy result or sampling identity enters retained preparations.
     readout_kind selects one pulse or coherent mux tones per block on the same
     physical cavity. It does not add receivers, coupling or hardware routes.
-    runtime selects execution resources through SingleFluxoniumRuntimeOptions;
-    None uses that record's defaults.
-    An injected engine transfers exclusive ownership to this source; shared
-    clocks remain environment-owned. Its cache caps do not bound process RSS.
-    runtime.clock optionally supplies the environment's shared SimulationClock;
-    None creates a standalone clock. runtime.truth_log selects a private JSONL
-    file; None uses a fresh session directory. Only enabled drift writes truth.
-    The caller owns devices, including after source close.
+    runtime uses SingleFluxoniumRuntimeOptions; None uses its defaults.
+    Cache caps do not bound process RSS.
     paths holds this acquire's Engine diagnostics, including completed spans
     before failure and zero-CPU reports for reused preparations. evolve_wall_s
     sums Engine calls; readout_wall_s sums ADC preparation and round sampling.
@@ -310,6 +307,7 @@ class SingleFluxoniumSource:
         self._drift: CoherenceDrift | None = None
         self._effective_settings = settings
         self._pending_acquire = False
+        self._families = routing.resolve_families(runtime.families)
         self.engine = Engine(workers=1) if runtime.engine is None else runtime.engine
         self._history = runtime.history
         self._prepared: SingleFluxoniumPreparation | None = None
@@ -673,7 +671,7 @@ class SingleFluxoniumSource:
         key a single resident. All templates must share their logical event/grid
         layout; conflicts raise ValueError naming templates before evolution.
         Triggered nonterminal blocks project into DC rank-1 outcomes and continue
-        through Engine.evolve. Untriggered cavity drives raise ValueError.
+        through routing.evolve. Untriggered cavity drives raise ValueError.
         At each point, source states below numerics.projection_prune_floor use
         identity transition rows. Preparation retains the Markov chain and
         author-only projection_diagnostics; no history enumeration is needed.
@@ -710,7 +708,13 @@ class SingleFluxoniumSource:
                 self._prepared is not None
                 and self._prepared.key == key
                 and all(
-                    self.engine.reuse(facts.source, span_key, cancel=cancel)
+                    routing.reuse(
+                        self.engine,
+                        facts.source,
+                        span_key,
+                        families=self._families,
+                        cancel=cancel,
+                    )
                     for span_key in self._prepared.reuse_keys
                 )
             ):
@@ -733,7 +737,9 @@ class SingleFluxoniumSource:
                     capture=self.capture,
                 )
                 try:
-                    projected = runner.prepare(plans, request.point_dims, key)
+                    projected = runner.prepare(
+                        plans, request.point_dims, key, families=self._families
+                    )
                 finally:
                     self.evolve_wall_s = sum_stage_seconds(
                         (self.evolve_wall_s, runner.evolve_wall_s)
@@ -750,9 +756,11 @@ class SingleFluxoniumSource:
             else:
                 started = monotonic()
                 try:
-                    evolved = self.engine.evolve(
+                    evolved = routing.evolve(
+                        self.engine,
                         facts.source,
                         tuple(plan.batch for plan in plans),
+                        families=self._families,
                         cancel=cancel,
                         reuse_key=key,
                         telemetry=True,
@@ -863,7 +871,7 @@ def single_fluxonium(  # noqa: PLR0913  # tolerated: independent optional inputs
     workers: int = 1,
     clock: SimulationClock | None = None,
     truth_log: Path | None = None,
-    history: RoutingHistory | None = None,
+    history: routing.RoutingHistory | None = None,
     families: Collection[str] | None = None,
 ) -> SimulationEnvironment:
     """Assemble one DC driver and a bound mock SoC, without acquiring or warmup.
@@ -903,6 +911,7 @@ def single_fluxonium(  # noqa: PLR0913  # tolerated: independent optional inputs
         if isinstance(configuration, SingleFluxoniumSettings)
         else load_single_fluxonium(configuration)
     )
+    families = routing.resolve_families(families)
     devices = DeviceManager()
     source: SingleFluxoniumSource | None = None
     try:
@@ -924,7 +933,8 @@ def single_fluxonium(  # noqa: PLR0913  # tolerated: independent optional inputs
             settings,
             devices,
             runtime=SingleFluxoniumRuntimeOptions(
-                engine=Engine(workers=workers, families=families),
+                engine=Engine(workers=workers),
+                families=families,
                 history=history,
                 clock=sim_clock,
                 truth_log=truth_log,
