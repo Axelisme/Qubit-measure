@@ -175,6 +175,26 @@ def _run(data, chain_rows, states, controls):
     run_chain(_rhs, _lab_context, data, chain_rows, states, controls)
 
 
+@njit(nogil=True, cache=True, inline="always")
+def _add_interaction_transfer(derivative, state, phases, models, model):
+    size = len(phases)
+    for term in range(
+        models.transfer_offsets[model], models.transfer_offsets[model + 1]
+    ):
+        target, source = models.transfer_target[term], models.transfer_source[term]
+        ti, tj = divmod(target, size)
+        si, sj = divmod(source, size)
+        # Rotate the receiving pair and undo the rotation of the donating pair.
+        receiving = phases[ti] * phases[tj].conjugate()
+        donating = phases[si] * phases[sj].conjugate()
+        derivative[target] += (
+            models.transfer_coefficient[term]
+            * receiving
+            * donating.conjugate()
+            * state[source]
+        )
+
+
 @njit(nogil=True, cache=True)
 def _interaction_rhs(time, state, context):
     drive, h, phases, product, derivative = context
@@ -225,21 +245,7 @@ def _interaction_rhs(time, state, context):
         rotation = phases[:, None] * phases.conj()[None, :]
         derivative += rotation * _full_dissipator(rotation.conj() * rho, models, model)
     flat = derivative.ravel()
-    for term in range(
-        models.transfer_offsets[model], models.transfer_offsets[model + 1]
-    ):
-        target, source = models.transfer_target[term], models.transfer_source[term]
-        ti, tj = divmod(target, size)
-        si, sj = divmod(source, size)
-        # Rotate the receiving pair and undo the rotation of the donating pair.
-        receiving = phases[ti] * phases[tj].conjugate()
-        donating = phases[si] * phases[sj].conjugate()
-        flat[target] += (
-            models.transfer_coefficient[term]
-            * receiving
-            * donating.conjugate()
-            * state[source]
-        )
+    _add_interaction_transfer(flat, state, phases, models, model)
     return flat
 
 
