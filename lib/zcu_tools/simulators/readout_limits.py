@@ -135,8 +135,25 @@ class ReadoutPhotonLimits:
 def readout_start_populations(
     readout: ProjectionChain | ProjectionReadout,
 ) -> Iterator[NDArray[np.float64]]:
-    """Yield one (points, states) array for each chronological readout start."""
-    raise NotImplementedError("readout start populations are not available")
+    """Yield C-order (points, states) marginals at chronological readout starts.
+
+    Use the projection-chain transitions or outcome weights, not ADC jumps or
+    measured shot counts. The arrays may share storage with readout; callers
+    must treat them as read-only. No sampling, copies of the chain, or evolution.
+    """
+    if isinstance(readout, ProjectionChain):
+        states = readout.initial.shape[-1]
+        population = readout.initial.reshape((-1, states))
+        yield population
+        for transition in readout.transitions:
+            population = np.einsum(
+                "ps,pst->pt", population, transition.reshape((-1, states, states))
+            )
+            yield population
+    else:
+        for conditional in readout.populations:
+            population = np.einsum("...o,...os->...s", readout.weights, conditional)
+            yield population.reshape((-1, population.shape[-1]))
 
 
 def _peak_amplitude(pulse: ReadoutPulse) -> float:
