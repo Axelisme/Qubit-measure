@@ -47,8 +47,7 @@ status: accepted
 
 **依據。**
 - 使用者 2026-11-16 裁定。見[凍結輸入討論](../discussions/2026-11-16-frozen-simulator-inputs.md)與[共用清單與 Pareto 選集討論](../discussions/2026-11-17-pareto-selection-and-scene-append.md)。
-- 使用者 2026-11-22 裁定。見 [physical v2 的取捨](../discussions/2026-11-23-frozen-physical-v2.md)。
-- 使用者 2026-12-02 裁定。見[共同浴相干轉移](../discussions/2026-12-06-secular-coherence-transfer.md)。
+- 使用者 2026-12-02 裁定。見[共同浴相干轉移](../discussions/2026-12-06-secular-coherence-transfer.md)與[隔離 physical v2 的先例](../discussions/2026-11-23-frozen-physical-v2.md)。
 
 ### 模擬器的測試與量測分層，不做 e2e
 
