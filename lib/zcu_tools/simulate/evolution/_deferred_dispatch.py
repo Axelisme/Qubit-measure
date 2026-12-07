@@ -6,7 +6,8 @@ import numpy as np
 from numpy.typing import NDArray
 
 from ._capture import CaptureRun
-from ._dispatch import Dispatch, Selection, classify
+from ._dispatch import classify
+from ._dispatch_plan import Dispatch, Selection
 from ._planning import Geometry
 from .kernel import Kernel, KernelContext
 

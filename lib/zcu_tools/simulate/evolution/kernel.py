@@ -328,6 +328,8 @@ class KernelContext:
     rows by addition. It is zero for complete geometry and standalone work.
     capture optionally records debug observations in complete-table coordinates.
     probe_memo borrows exact sampled guard certificates for one FTF preparation.
+    check_guard carries the accuracy-check instruction for the current guard
+    group; False does not waive structural checks or playback preparation.
     """
 
     source: ModelSource
@@ -341,6 +343,7 @@ class KernelContext:
     capture: CaptureRun | None = None
     prefix_opencl: PrefixOpenCLQuote | None = None
     probe_memo: SampledRWAProbeMemo | None = None
+    check_guard: bool = True
 
     def __post_init__(self) -> None:
         if not np.isfinite(self.budget) or self.budget <= 0:

@@ -210,7 +210,7 @@ def test_gate_key_repays_one_build_across_phase_groups_prefixes_and_workers() ->
             capture=capture,
             families=(*_CPU_FAMILIES, "t6"),
         )
-    assert {row.family for row in query.rows if row.key.segment == 0} == {
+    assert {row.family for row in query.rows if row.key.segment_index == 0} == {
         "multitone_gate"
     }
     assert result.paths.segments_by_kernel["multitone_gate"] == 81

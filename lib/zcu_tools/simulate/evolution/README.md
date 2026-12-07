@@ -36,14 +36,21 @@ boundary and the decision to keep algorithm knowledge in dispatch.
 
 | 入口 | 用途 |
 | --- | --- |
-| `routing.evolve(engine, source, batches, families=..., budget=1e-3)` | 接收本次 acquire 的 `ModelSource` 和全部 `TimelineBatch`，回傳讀出起點的 density 與診斷。 |
+| `routing.evolve(engine, source, batches, families=..., routes=..., budget=1e-3)` | 接收本次 acquire 的 `ModelSource` 和全部 `TimelineBatch`，回傳讀出起點的 density 與診斷。 |
 | `routing.inspect_dispatch(engine, source, batches, families=..., budget=1e-3)` | 查詢候選與已決定的路由，不演化呼叫端的 density，也不記錄使用量。 |
-| `routing.reuse(engine, source, key, families=..., budget=1e-3)` | 用原本 evolve 的內容鍵、白名單與預算檢查能否重用呼叫端保留的結果。回傳 `False` 時重新演化。 |
+| `routing.reuse(engine, source, key, families=..., routes=..., budget=1e-3)` | 用原本 evolve 的內容鍵、白名單、逐段指令與預算檢查能否重用呼叫端保留的結果。回傳 `False` 時重新演化。 |
 | `routing.resolve_families(families)` | 在建立環境時驗證白名單並取得不可變的副本，不必建立 `Engine`。 |
 | `routing.RoutingHistory()` | 建立可借給 `ModelSource` 的選路歷史，供呼叫端跨 acquire 保留使用量。 |
 
 `families` 只限制該次呼叫，包含共享前綴與 worker 內的選路。
 省略或傳 `None` 不限制候選。空集合不允許任何 family，未知名稱會在規劃前引發 `ValueError`。
+
+`routes={RowKey(0, 17, 2): Use("dop853")}` 指定單一段用哪個 family；`RowKey`、`Use` 從 `zcu_tools.simulate.routing` 匯入。
+鍵指向傳給 evolve 的最終批次，不是裁切或投影前的原始 acquisition。沒列出的段照預設選路。
+指令超出白名單、列或 family 不存在、或指定 `gate_cache` 時引發 `ValueError`。共享前綴只在前綴各列的指令相同時共用。
+
+`Use(family, check_guard=False)` 只要求略過精度檢查，前置條件與播放準備照做。
+目前只有沒有可分離精度檢查的 family 完整支援這個選項，其他 family 仍跑既有的 guard。
 
 第一次匯入 evolution 時，會在建立 dispatcher 前初始化共用的 Numba 快取設定。
 ADC 與 evolution 共用同一份設定。單獨匯入 `simulate.value2flux` 或 `simulate.flux2value` 不會初始化。
@@ -408,7 +415,8 @@ See [ADR-0078](../../../../docs/adr/0078-evolution-module-boundary.md).
 `routing.inspect_dispatch(engine, source, batches, families=..., budget=...)`
 returns a `DispatchInspection` without evolving the user's timelines. It uses
 the same allowlist, candidate ordering, guards and complete-inventory pricing
-as `routing.evolve`.
+as `routing.evolve` without `routes`. Inspection does not accept per-segment
+instructions.
 Guards can evolve their own probes: Floquet computes a one-period propagator,
 and a sampled multitone RWA group that wins pricing compares fixed probe
 endpoints. When OpenCL availability could change a sampled group's selection,
@@ -421,8 +429,9 @@ Source, batch, budget, cancellation and failure
 contracts match `evolve`; an exhausted candidate round raises `NoValidKernel`.
 
 `rows` follows input batch order, point order, then split-span order.
-Each row's `RowKey` contains the zero-based batch index, caller point ID and
-zero-based chronological segment index. Segment indices include drive, flux,
+Each row's `RowKey(batch_index, point_id, segment_index)` contains the zero-based
+batch index (including empty batches), caller point ID and zero-based
+chronological segment index. Segment indices include drive, flux,
 plateau and explicit boundary splits. Continuations number only retained spans
 at or after `start_ns`. Each row also reports absolute `start_ns` and `duration_ns`.
 
@@ -1521,9 +1530,10 @@ through Engine storage.
 
 Callers retaining complete exact-content preparations pass
 `reuse_key=content_digest` to `routing.evolve`, then call
-`routing.reuse(engine, source, content_digest, families=..., cancel=event)`.
-Pass the same budget and family allowlist as the original evolve. The allowlist
-is compared separately from the physical digest; a different set of names
+`routing.reuse(engine, source, content_digest, families=..., routes=..., cancel=event)`.
+Pass the same budget, effective family allowlist and per-segment instructions
+as the original evolve. Routing policy is compared by value, separately from
+the physical digest. A different key, family or `check_guard` instruction
 returns False. The caller invalidates on input, source, Engine or budget changes.
 Evolution retains immutable inventory and usage-independent pricing facts.
 It reprices current source usage without constructing geometry or a WorkPlan.

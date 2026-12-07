@@ -313,9 +313,9 @@ class CaptureRun:
                 key = self.keys[row]
                 spots.append(
                     {
-                        "batch": key.batch,
-                        "point": key.point,
-                        "segment": key.segment,
+                        "batch": key.batch_index,
+                        "point": key.point_id,
+                        "segment": key.segment_index,
                         "max_density_error": None
                         if errors is None
                         else float(errors[index]),
@@ -327,33 +327,37 @@ class CaptureRun:
             else:
                 admission: CaptureSampledAdmission = {
                     "rows": [
-                        {"batch": key.batch, "point": key.point, "segment": key.segment}
+                        {
+                            "batch": key.batch_index,
+                            "point": key.point_id,
+                            "segment": key.segment_index,
+                        }
                         for key in (self.keys[row] for row in group.rows)
                     ],
                     "decision": decision,
                     "spots": spots,
                 }
                 self._sampled[first] = admission
-                self.metadata[self.keys[first].batch]["sampled_rwa_admissions"].append(
-                    admission
-                )
+                self.metadata[self.keys[first].batch_index][
+                    "sampled_rwa_admissions"
+                ].append(admission)
 
     def prefix(
         self, geometry: Geometry, first: int, row: int, group: int
     ) -> CaptureRun:
         key = self.keys[row]
-        runs = self.metadata[key.batch]["prefix_runs"]
+        runs = self.metadata[key.batch_index]["prefix_runs"]
         prefix = copy(self)
         prefix.keys = self.keys[first:row]
         prefix.prefix_run = len(runs)
         runs.append(
             {
-                "representative": {"point": key.point, "segment": key.segment},
+                "representative": {"point": key.point_id, "segment": key.segment_index},
                 "adopters": [
                     {
-                        "batch": adopter.batch,
-                        "point": adopter.point,
-                        "segment": adopter.segment,
+                        "batch": adopter.batch_index,
+                        "point": adopter.point_id,
+                        "segment": adopter.segment_index,
                     }
                     for adopter, candidate in zip(
                         self.keys, geometry.table.prefix_group or (), strict=True
@@ -389,10 +393,10 @@ class CaptureRound:
     def finish(self, names: NDArray[np.str_]) -> None:
         for row, candidates in self.candidates.items():
             key = self.run.keys[row]
-            self.run.metadata[key.batch]["routes"].append(
+            self.run.metadata[key.batch_index]["routes"].append(
                 {
-                    "point": key.point,
-                    "segment": key.segment,
+                    "point": key.point_id,
+                    "segment": key.segment_index,
                     "start_ns": float(self.table.start_ns[row]),
                     "duration_ns": float(self.table.duration_ns[row]),
                     "round": "worker" if self.worker else "caller",

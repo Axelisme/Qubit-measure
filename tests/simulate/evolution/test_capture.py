@@ -94,7 +94,8 @@ def test_capture_records_actual_guards_and_short_circuited_candidates():
         assert result.paths.routing["dyson"].rows == len(routes)
 
 
-def test_capture_keeps_caller_deferral_and_worker_decision_in_input_order():
+@pytest.mark.parametrize("explicit", [False, True], ids=["allowlist", "segment-routes"])
+def test_capture_keeps_caller_deferral_and_worker_decision_in_input_order(explicit):
     capture = evolution.CaptureBuffer()
     model = synthetic_model()
     model = replace(
@@ -124,19 +125,29 @@ def test_capture_keeps_caller_deferral_and_worker_decision_in_input_order():
     with closing(
         evolution.ModelSource(np.eye(3, dtype=np.complex128) / 3, lambda level: model)
     ) as src:
+        families = None if explicit else ("floquet",)
+        routes = (
+            {
+                routing.RowKey(0, 9, 0): routing.Use("floquet"),
+                routing.RowKey(0, 4, 0): routing.Use("floquet", check_guard=False),
+            }
+            if explicit
+            else None
+        )
         for workers in (1, 2):
-            with closing(evolution.Engine(workers)) as engine:
+            with closing(evolution.Engine(workers, backend="cpu")) as engine:
                 result = routing.evolve(
                     engine,
                     src,
                     (timeline,),
+                    families=families,
+                    routes=routes,
                     capture=capture,
                     telemetry=True,
-                    families=("floquet",),
                 )
             metadata = capture.records[-1].metadata
             assert isinstance(metadata, dict)
-            assert metadata["families"] == ["floquet"]
+            assert metadata["families"] == (None if explicit else ["floquet"])
             assert [
                 (e["round"], e["point"], e["family"]) for e in metadata["routes"]
             ] == [

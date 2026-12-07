@@ -23,7 +23,13 @@ def test_query_matches_evolve_and_maps_split_rows_to_batches_and_points():
         query = routing.inspect_dispatch(engine, src, (first, second))
         result = routing.evolve(engine, src, (first, second), telemetry=True)
     assert [
-        (row.key.batch, row.key.point, row.key.segment, row.start_ns, row.duration_ns)
+        (
+            row.key.batch_index,
+            row.key.point_id,
+            row.key.segment_index,
+            row.start_ns,
+            row.duration_ns,
+        )
         for row in query.rows
     ] == [
         (0, 9, 0, 0.0, 1.0),

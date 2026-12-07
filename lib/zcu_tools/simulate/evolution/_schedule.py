@@ -13,8 +13,9 @@ from numpy.typing import NDArray
 
 from zcu_tools.simulate.boundary import CancellationQuery, Cancelled
 
-from ._dispatch import Dispatch, prepare
-from ._dispatch import diagnostics as dispatch_diagnostics
+from ._dispatch import prepare
+from ._dispatch_plan import Dispatch
+from ._dispatch_plan import diagnostics as dispatch_diagnostics
 from ._dop853_dispatch import opencl_preferred
 from ._gain_plan import admit_shared_builds
 from ._parallel import Executor
