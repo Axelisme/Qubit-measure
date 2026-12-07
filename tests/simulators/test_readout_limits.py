@@ -1,7 +1,15 @@
 """Worked examples of the readout limits with synthetic model inputs only."""
 
+import warnings
+from dataclasses import replace
+
 import numpy as np
+import pytest
+from zcu_tools.simulate.adc import ReadoutPulse
 from zcu_tools.simulators.readout_limits import (
+    CriticalPhotonNumbers,
+    ReadoutPhotonLimits,
+    ReadoutPhotonWarnings,
     critical_photon_numbers,
     steady_state_photons,
 )
@@ -34,3 +42,53 @@ def test_steady_state_photons_use_dressed_detuning_and_the_external_port():
     np.testing.assert_allclose(result, [2.0, 1.0])
     no_coupling = steady_state_photons(7.0, 20.0, 7.0, 0.0, 0.0)
     np.testing.assert_array_equal(no_coupling, 0.0)
+
+
+def test_warnings_correlate_population_and_power_at_each_start_then_bundle_levels():
+    limits = ReadoutPhotonLimits(
+        "Q3",
+        ("a", "b", "c"),
+        CriticalPhotonNumbers(
+            np.array([4.0, 2.0, 2.0]), np.array([1, 0, 0], dtype=np.int64)
+        ),
+        1.0,
+        np.full(3, 7.0),
+        2.0,
+        0.0,
+    )
+    pulses = tuple((ReadoutPulse(0, 1, amp, 7),) for amp in (2, 3, 1))
+    indices = np.array([0, 0, 1, 2], dtype=np.int64)
+    populations = np.array(
+        [
+            [0.989, 0.010, 0.001],
+            [0.994, 0.005, 0.001],
+            [0.900, 0.095, 0.005],
+            [0.100, 0.400, 0.500],
+        ]
+    )
+    pending = ReadoutPhotonWarnings()
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        pending.observe(limits, pulses, indices, populations)
+        pending.observe(
+            replace(limits, cavity_name="Q4", fraction=5), pulses, indices, populations
+        )
+        # Exactly n_max for a, n_bar > n_max for b at exactly 1%, and only
+        # <1% population in c wherever it is over-limit. Observations are silent.
+        pending.observe(
+            replace(limits, cavity_name="Q5"), pulses, indices[:1], populations[:1]
+        )
+        assert not caught
+        pending.warn()
+        pending.warn()
+    assert len(caught) == 2
+    assert all(item.category is UserWarning for item in caught)
+    q3, q5 = (str(item.message) for item in caught)
+    assert q3.startswith("Q3:") and q5.startswith("Q5:")
+    assert "level a (max population=99.4%, n_bar=9, n_max=4, nearest level=b" in q3
+    assert "level b (max population=40%, n_bar=9, n_max=2, nearest level=a" in q3
+    gain_scales = [float(text.split(")")[0]) for text in q3.split("gain scale<=")[1:]]
+    assert gain_scales == pytest.approx([2 / 3, np.sqrt(2) / 3], rel=1e-3)
+    assert "level c" not in q3
+    assert "level b (max population=1%, n_bar=4, n_max=2" in q5
+    assert "level a (" not in q5 and "level c" not in q5

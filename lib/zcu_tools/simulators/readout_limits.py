@@ -5,6 +5,8 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.typing import NDArray
 
+from zcu_tools.simulate.adc import ReadoutPulse
+
 
 @dataclass(frozen=True)
 class CriticalPhotonNumbers:
@@ -99,3 +101,41 @@ def steady_state_photons(
     photons = np.zeros(np.broadcast_shapes(numerator.shape, denominator.shape))
     np.divide(numerator, denominator, out=photons, where=external > 0)
     return photons
+
+
+@dataclass(frozen=True)
+class ReadoutPhotonLimits:
+    """One named cavity's state-aligned limits and steady-state inputs.
+
+    cavity_name: environment's name for this physical cavity.
+    state_labels: state labels in critical/dressed/population order.
+    critical: dimensionless n_crit and limiting neighbor in the retained basis.
+    fraction: finite positive environment-calibrated c, not an acquire setting.
+    dressed_frequencies_ghz: state vector of absolute dressed cavity frequencies.
+    kappa_external_per_ns and kappa_internal_per_ns: photon decay rates in 1/ns.
+    """
+
+    cavity_name: str
+    state_labels: tuple[str, ...]
+    critical: CriticalPhotonNumbers
+    fraction: float
+    dressed_frequencies_ghz: NDArray[np.float64]
+    kappa_external_per_ns: float
+    kappa_internal_per_ns: float
+
+
+class ReadoutPhotonWarnings:
+    """Collect per-cavity dispersive limits for one acquire, without emitting early."""
+
+    def observe(
+        self,
+        limits: ReadoutPhotonLimits,
+        pulses: tuple[tuple[ReadoutPulse, ...], ...],
+        inverse: NDArray[np.int64],
+        populations: NDArray[np.float64],
+    ) -> None:
+        """Observe actual pulses at one readout block start and its populations."""
+        raise NotImplementedError("readout photon observations are not collected")
+
+    def warn(self) -> None:
+        """Emit a UserWarning for each cavity with an exceeded limit and reset."""
