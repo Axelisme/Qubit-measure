@@ -98,7 +98,7 @@ A failed bootstrap propagates its error and is retried on the next tool import.
 Without `NUMBA_CACHE_DIR`, it uses `<user-cache-root>/numba/<digest>/`.
 The simulator resolves this root with `_numba_cache.user_cache_root()` without
 importing `utils.cache`. The debug capture writer uses the same resolver for
-`simulator-debug/v2`; see [capture persistence](evolution/README.md#capture-persistence).
+`simulator-debug/v3`; see [capture persistence](evolution/README.md#capture-persistence).
 `ZCU_TOOLS_CACHE_DIR` must be a non-empty absolute path; invalid values raise
 `ValueError`. Without this override, the root is
 `platformdirs.user_cache_dir("zcu_tools", "zcu_tools")`. If platform lookup fails,
@@ -138,9 +138,13 @@ policy changes.
 
 Import records and functions from `zcu_tools.simulate.evolution`.
 `SecularModel` supplies energy-basis Hamiltonians, drive quadratures, directional
-rates and pure dephasing. It can also supply full complex collapse operators
-for fixed-flux CPU `dop853`. `ModelSource` provides these models at quantized flux
-levels. Energies use H/h in GHz, time is ns and phase is radians.
+rates and pure dephasing. Matching lines in an optional common-bath group
+transfer coherence without changing the population generator. Idle `t4`
+applies the transfer; other kernel families still ignore groups. See the
+[evolution model contract](evolution/README.md#public-entry-points).
+Full complex collapse operators are a separate addition for fixed-flux CPU
+`dop853`. `ModelSource` provides these models at quantized flux levels. Energies
+use H/h in GHz, time is ns and phase is radians.
 
 `Engine.evolve` takes a `ModelSource` with the initial DC density and a sequence
 of `TimelineBatch` records. It returns densities at readout start in the DC
@@ -289,9 +293,19 @@ write an offline U-table library or persistent density records. The optional
 
 [`ftf`](../simulators/ftf/physics/README.md) builds the fixed-coordinate F1-SQUID-F2 joint model with
 full charge couplings, native-before-projection n², directional multilevel baths
-and parent virtual readout transitions. `spectra` owns shared scalar/array loss spectra in angular GHz/ns/K;
-`baths` uses them for joint directional rates, while fluxonium coherence combines
-both directions for equilibrium T1. Default Q models and caller-supplied Q,
+and parent virtual readout transitions. `spectra` owns scalar and array loss
+spectra in angular rad/ns at a temperature in K. [`baths.grouped_rates`](baths.py)
+uses those spectra and the complex matrix elements of each noise source. It
+groups matching near-frequency transitions within one source and one direction,
+using the smaller total linewidth of each pair. The default multiplier is
+`k = 49.59` and the minimum participating direction rate is zero. The multiplier
+is the first hundredth for which the two-qubit thermal-flip calibration keeps
+the full-scale complex Ramsey difference across the grouping boundary below 2%.
+It is not an error bound for arbitrary multilevel models. The function returns
+the common jumps, total and residual directional rates, and the number of
+rejected nonmatching candidates. FTF uses the same result for secular evolution and full collapse
+operators. ADC still receives the total directional rates. Fluxonium coherence
+combines both directions for equilibrium T1. Default Q models and caller-supplied Q,
 impedance and admittance options retain their existing definitions;
 `dephasing` owns both the shared Notebook pure-rate formulas and CP multilevel
 Markov dephasing. These tools do not read YAML, drivers or program Modules.

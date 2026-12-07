@@ -335,8 +335,9 @@ The coverage manifest in `warmup.py` covers shaped carrier families (>9 carriers
 shaped direct integration, covariant single-tone (including restored-mask
 coefficients) and simultaneous gate playback,
 Dyson gain batches, constant-tone block RWA, sampled and dual-constant multitone
-RWA, dense Floquet periods, t4, ADC integrated/decimated/mux responses and compact
-statistics validation for writable and readonly borrowed arrays.
+RWA, dense Floquet periods, idle `t4` with a populated coherence transfer block,
+ADC integrated/decimated/mux responses and compact statistics validation for
+writable and readonly borrowed arrays.
 Multitone inputs exercise immutable model data and owned mutable Fourier/mask
 working arrays, so admission coverage follows array signatures as well as routes.
 It does not promise every possible signature or kernel. New routes require

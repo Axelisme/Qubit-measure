@@ -116,7 +116,11 @@ def packed_model(model: SecularModel, work_plan: WorkPlan) -> Models:
 
 @dataclass(frozen=True)
 class SecularBath:
-    """Full population generator and pairwise coherence decay, both in /ns."""
+    """WorkPlan fact holding the population generator and pair decay in /ns.
+
+    This element-wise fact omits cross terms; SecularBathMap in _secular owns
+    the common-bath transfer generator and propagation.
+    """
 
     population: NDArray[np.float64]
     decay: NDArray[np.float64]

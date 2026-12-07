@@ -18,6 +18,7 @@ from numpy.typing import NDArray
 
 from .engine import DriveTrack, EnvelopeSpec, TimelineBatch
 from .secular import (
+    CoherenceGroup,
     FluxExpansion,
     FluxLevel,
     FluxSchedule,
@@ -27,9 +28,10 @@ from .secular import (
     SecularDrive,
     SecularModel,
     SegmentShift,
+    validate_coherence_groups,
 )
 
-FROZEN_PHYSICAL_VERSION = 2
+FROZEN_PHYSICAL_VERSION = 3
 """Physical decoding contract shared by manifests and standalone inputs.
 
 Bump when fields, units, dtypes, defaults or Engine-input reconstruction change.
@@ -121,8 +123,9 @@ def physical_input(
     models = []
     for level in levels:
         model = asdict(source.model(level))
-        if not model["collapse_operators"]:
-            model.pop("collapse_operators")
+        for optional_bath_field in ("collapse_operators", "coherence_groups"):
+            if not model[optional_bath_field]:
+                model.pop(optional_bath_field)
         if not include_identity:
             model.pop("identity")
         models.append(model)
@@ -173,6 +176,36 @@ def _collapse_operators(model: dict[str, Any]) -> tuple[NDArray[np.complex128], 
     return tuple(jumps)
 
 
+def _frozen_coherence_line(line: object) -> object:
+    if not isinstance(line, (tuple, list)) or len(line) != 3:
+        return line
+    target, source, amplitude = line
+    if isinstance(amplitude, dict):
+        amplitude = _complex_object(amplitude)
+    return target, source, amplitude
+
+
+def _frozen_coherence_groups(model: dict[str, Any]) -> tuple[CoherenceGroup, ...]:
+    if "coherence_groups" not in model:
+        return ()
+    field = model["coherence_groups"]
+    if not isinstance(field, (tuple, list)) or not field:
+        raise ValueError("coherence_groups must be omitted or a nonempty list")
+    groups = tuple(
+        tuple(_frozen_coherence_line(line) for line in group)
+        if isinstance(group, (tuple, list))
+        else group
+        for group in field
+    )
+    rates = np.asarray(model["rates_per_ns"], dtype=np.float64)
+    size = len(model["energies_ghz"])
+    if rates.shape != (size, size) or not np.isfinite(rates).all():
+        raise ValueError(
+            "coherence_groups require a finite square directional rate matrix"
+        )
+    return validate_coherence_groups(groups, rates)
+
+
 def _frozen_model_rows(value: dict[str, object]) -> dict[FluxLevel, dict[str, Any]]:
     models = value["models"]
     if not isinstance(models, (list, tuple)):
@@ -191,6 +224,7 @@ def _frozen_model_rows(value: dict[str, object]) -> dict[FluxLevel, dict[str, An
 def _validate_frozen_models(value: dict[str, object]) -> None:
     for model in _frozen_model_rows(value).values():
         _collapse_operators(model)
+        _frozen_coherence_groups(model)
 
 
 def _track(value: dict[str, Any]) -> DriveTrack:
@@ -276,6 +310,7 @@ def _model(value: dict[str, Any]) -> SecularModel:
         np.asarray(value["rates_per_ns"]),
         np.asarray(value["dephasing_per_ns"]),
         collapse_operators=_collapse_operators(value),
+        coherence_groups=_frozen_coherence_groups(value),
     )
 
 
@@ -283,7 +318,7 @@ def read_physical_input(value: dict[str, object]) -> FrozenInput:
     """Reconstruct a physical_input snapshot, including JSON-decoded snapshots.
 
     Numeric record constructors reject invalid shape, ordering and physics.
-    Duplicate flux levels or invalid collapse operators raise ValueError.
+    Duplicate flux levels, invalid jumps or invalid coherence groups raise ValueError.
     Missing fields raise KeyError; malformed JSON values raise TypeError or
     ValueError. Identity-free snapshots cannot reconstruct a source. No model
     is built outside the finite supplied mapping and no solver is invoked.
@@ -337,9 +372,10 @@ def write_frozen_manifest(
     """Write records with FROZEN_PHYSICAL_VERSION inside canonical stdlib gzip.
 
     Calculate both physical hashes. Reject duplicate/non-string names, duplicate
-    flux levels or invalid collapse operators. A model without explicit jumps
-    omits collapse_operators. A model with jumps supplies a nonempty ordered list
-    of finite numeric matrices matching its dimension.
+    flux levels, invalid explicit jumps or invalid coherence groups. Omit
+    collapse_operators and coherence_groups when absent. Otherwise supply a
+    nonempty ordered list of finite jump matrices or of coherence groups in
+    the SecularModel layout, respectively.
     Preserve opaque record and optional JSON-encodable manifest metadata. gzip
     has mtime=0 and no filename, so identical inputs produce identical bytes
     regardless of path. Create parents and replace the destination. Serialization
@@ -374,11 +410,11 @@ def read_frozen_manifest(path: Path) -> tuple[FrozenRecord, ...]:
 
     Check FROZEN_PHYSICAL_VERSION, unique names and both physical hashes before
     returning numeric records. Top-level manifest metadata is not returned.
-    Bad versions or hashes, duplicate names or flux levels, and invalid collapse
-    operators raise ValueError. The collapse_operators field follows the same
-    rules as in write_frozen_manifest. Missing fields, invalid JSON/gzip and I/O
-    errors propagate. Reconstruct a
-    caller-owned source separately with read_physical_input(record.physical).
+    Bad versions or hashes, duplicate names or flux levels, invalid explicit
+    jumps or invalid coherence groups raise ValueError. Optional bath fields
+    follow the same rules as in write_frozen_manifest. Missing fields, invalid
+    JSON/gzip and I/O errors propagate. Reconstruct a caller-owned source
+    separately with read_physical_input(record.physical).
     """
     payload = json.loads(gzip.decompress(path.read_bytes()))
     if payload["version"] != FROZEN_PHYSICAL_VERSION:

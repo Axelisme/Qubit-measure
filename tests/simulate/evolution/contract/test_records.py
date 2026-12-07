@@ -94,6 +94,49 @@ def test_model_rejects_invalid_secular_data(fault: str) -> None:
         construct()
 
 
+def test_model_records_matching_coherence_groups() -> None:
+    model = synthetic_model(4)
+    assert hasattr(model, "coherence_groups"), "missing secular coherence groups"
+    groups = (((0, 1, 0.1j), (1, 2, -0.05 + 0j)),)
+    assert replace(model, coherence_groups=groups).coherence_groups == groups
+
+
+@pytest.mark.parametrize(
+    ("groups", "violation"),
+    [
+        (None, r"coherence_groups.*tuple"),
+        (((),), r"group 0.*at least two"),
+        ((((0, 1), (1, 2, 0.05)),), r"group 0 line 0.*target, source, amplitude"),
+        ((((0, 1.0, 0.1), (1, 2, 0.05)),), r"group 0 line 0.*indices"),
+        ((((0, 4, 0.1), (1, 2, 0.05)),), r"group 0 line 0.*indices"),
+        ((((0, 0, 0.1), (1, 2, 0.05)),), r"group 0 line 0.*off-diagonal"),
+        ((((0, 1, np.inf * 1j), (1, 2, 0.05)),), r"group 0 line 0.*finite"),
+        ((((0, 1, 0.1), (2, 1, 0.05)),), r"group 0 line 1.*source"),
+        ((((0, 1, 0.1), (0, 2, 0.05)),), r"group 0 line 1.*target"),
+        ((((0, 1, 0.13j), (1, 2, 0.05)),), r"group 0 line 0.*total rate"),
+        (
+            (((0, 1, 0.1), (1, 2, 0.05)), ((0, 1, 0.1), (1, 2, 0.05))),
+            r"group 1 line 0.*total rate",
+        ),
+    ],
+)
+def test_model_rejects_invalid_coherence_group_lines(
+    groups: object, violation: str
+) -> None:
+    fields = {"coherence_groups": groups}
+    with pytest.raises(ValueError, match=violation):
+        replace(synthetic_model(4), **fields)
+
+
+def test_model_content_identity_distinguishes_coherence_group_line_phase() -> None:
+    model = synthetic_model(4)
+    first_line = (0, 1, 0.1 + 0j)
+    first = replace(model, coherence_groups=((first_line, (1, 2, 0.05 + 0j)),))
+    shifted_phase = replace(model, coherence_groups=((first_line, (1, 2, 0.05j)),))
+    assert first.identity == shifted_phase.identity == model.identity
+    assert first.content_identity != shifted_phase.content_identity
+
+
 def test_flux_records_validate_ragged_layout_and_hamiltonian() -> None:
     schedule = evolution.FluxSchedule(
         np.array([0, 2, 3]), np.array([0.0, 2.0, 0.0]), np.array([[0], [1], [0]])
@@ -180,6 +223,69 @@ def test_timeline_shapes_and_envelope_content_identity() -> None:
     )
     with pytest.raises(ValueError, match="shape"):
         replace(result, densities=np.zeros((1, 3, 3), complex))
+
+
+def test_shifted_model_reuses_physical_data_and_preserves_corrected_values() -> None:
+    physical = replace(
+        synthetic_model(4),
+        collapse_operators=(np.eye(4, dtype=np.complex128),),
+        coherence_groups=(((0, 1, 0.1j), (1, 2, -0.05 + 0j)),),
+    )
+    source = evolution.ModelSource(
+        np.eye(4, dtype=np.complex128) / 4, lambda _: physical
+    )
+    gamma = np.full((4, 4), 0.125)
+    np.fill_diagonal(gamma, 0)
+    shift = evolution.SegmentShift(0, 1, np.full(4, 0.25), gamma)
+    content = source.register_shift(shift)
+    corrected = source.shifted_model(physical.level, content)
+    expected = replace(
+        physical,
+        identity=physical.identity + ":shift:" + content.decode(),
+        energies_ghz=physical.energies_ghz + shift.energy_shift_ghz,
+        dephasing_per_ns=physical.dephasing_per_ns + shift.dephasing_per_ns,
+    )
+
+    assert corrected.level == expected.level
+    assert corrected.content_identity == expected.content_identity
+    assert corrected.energies_ghz.tobytes() == expected.energies_ghz.tobytes()
+    assert corrected.dephasing_per_ns.tobytes() == expected.dephasing_per_ns.tobytes()
+    assert not corrected.energies_ghz.flags.writeable
+    assert not corrected.dephasing_per_ns.flags.writeable
+    assert corrected.drives is physical.drives
+    assert corrected.eigenvectors is physical.eigenvectors
+    assert corrected.rates_per_ns is physical.rates_per_ns
+    assert corrected.collapse_operators is physical.collapse_operators
+    assert corrected.coherence_groups is physical.coherence_groups
+
+
+@pytest.mark.parametrize(
+    "fault", ["shape", "energy overflow", "dephasing overflow", "asymmetry"]
+)
+def test_shifted_model_rejects_corrections_incompatible_with_the_physical_model(
+    fault: str,
+) -> None:
+    size = 2 if fault == "shape" else 3
+    energy = np.zeros(size)
+    gamma = np.zeros((size, size))
+    model = synthetic_model()
+    match = "shape"
+    if fault == "energy overflow":
+        energy[-1] = np.finfo(float).max
+        model = replace(model, energies_ghz=energy)
+        match = "energies.*finite"
+    elif fault == "dephasing overflow":
+        gamma[0, 1] = gamma[1, 0] = np.finfo(float).max
+        model = replace(model, dephasing_per_ns=gamma)
+        match = "dephasing.*finite"
+    elif fault == "asymmetry":
+        gamma[0, 1] = 7e-11
+        model = replace(model, dephasing_per_ns=gamma)
+        match = "dephasing.*symmetric"
+    source = evolution.ModelSource(np.eye(3, dtype=np.complex128) / 3, lambda _: model)
+    content = source.register_shift(evolution.SegmentShift(0, 1, energy, gamma))
+    with np.errstate(over="ignore"), pytest.raises(ValueError, match=match):
+        source.shifted_model(model.level, content)
 
 
 def test_model_source_caches_each_level_across_threads() -> None:

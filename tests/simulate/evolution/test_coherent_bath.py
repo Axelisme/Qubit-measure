@@ -1,0 +1,259 @@
+"""Common-bath evolution with a flipping spectator, through the Engine seam.
+
+Remove the driven DOP853 migration pin when DOP853 starts applying groups.
+"""
+
+from contextlib import closing
+from dataclasses import replace
+
+import numpy as np
+import pytest
+from numpy.typing import NDArray
+from zcu_tools.simulate import baths, evolution
+
+from ._engine import batch, track
+
+_QUBIT_GHZ = 0.08
+_QUBIT_RELAXATION = 0.04  # ns^-1
+_QUBIT_DEPHASING = 0.015  # ns^-1
+_QUBIT_GAMMA2 = _QUBIT_RELAXATION / 2 + _QUBIT_DEPHASING
+
+
+def _model(detuning: float, up: float, down: float) -> evolution.SecularModel:
+    # Basis: |gg>, |ge>, |eg>, |ee>. Only |ee> carries the ZZ shift.
+    rates = np.zeros((4, 4))
+    rates[1, 0] = rates[3, 2] = up
+    rates[0, 1] = rates[2, 3] = down
+    rates[0, 2] = rates[1, 3] = _QUBIT_RELAXATION
+    qubit = np.array([0, 0, 1, 1])
+    dephasing = _QUBIT_DEPHASING * (qubit[:, None] != qubit[None, :])
+    return evolution.SecularModel(
+        (0,),
+        "ramsey-spectator",
+        np.array([0, 0.03, _QUBIT_GHZ, _QUBIT_GHZ + 0.03 + detuning / (2 * np.pi)]),
+        np.eye(4, dtype=complex),
+        (),
+        rates,
+        dephasing,
+        coherence_groups=(
+            ((1, 0, complex(np.sqrt(up))), (3, 2, complex(np.sqrt(up)))),
+            ((0, 1, complex(np.sqrt(down))), (2, 3, complex(np.sqrt(down)))),
+        ),
+    )
+
+
+def _initial(spectator_excited: float) -> NDArray[np.complex128]:
+    return np.asarray(
+        np.kron(
+            np.full((2, 2), 0.5), np.diag([1 - spectator_excited, spectator_excited])
+        ),
+        dtype=np.complex128,
+    )
+
+
+def _xy(densities: NDArray[np.complex128]) -> NDArray[np.complex128]:
+    return 2 * (densities[:, 2, 0] + densities[:, 3, 1])
+
+
+def _telegraph_rates(
+    detuning: float, up: float, down: float
+) -> tuple[complex, complex]:
+    # The poles solve λ² + (up + down + iδ)λ + iδ*up = 0 after removing
+    # the observed qubit's own relaxation, pure dephasing and carrier.
+    trace = -(up + down + 1j * detuning)
+    root = np.sqrt(trace**2 - 4j * detuning * up)
+    return (trace + root) / 2, (trace - root) / 2
+
+
+@pytest.mark.parametrize(
+    ("detuning", "thermal"),
+    [(0.0, True), (0.13, True), (600.0, False)],
+    ids=["unresolved", "intermediate", "resolved"],
+)
+def test_ramsey_xy_and_population_follow_spectator_telegraph_model(
+    detuning: float, thermal: bool
+) -> None:
+    up, down = 0.06, 0.10
+    excited = up / (up + down) if thermal else 0.0
+    model, initial = _model(detuning, up, down), _initial(excited)
+    times = np.array([0.4, 2.5, 8.0, 19.0, 31.0, 46.0])
+    timeline = replace(batch(len(times)), end_ns=times)
+    split_model = replace(model, coherence_groups=())
+    with (
+        closing(evolution.ModelSource(initial, lambda level: model)) as source,
+        closing(evolution.ModelSource(initial, lambda level: split_model)) as split,
+        closing(evolution.Engine(1, families=("t4",))) as engine,
+        closing(evolution.Engine(1, backend="cpu")) as default_engine,
+    ):
+        assert default_engine.inspect_dispatch(
+            source, (timeline,)
+        ) == default_engine.inspect_dispatch(split, (timeline,))
+        result = engine.evolve(source, (timeline,))
+        independent = engine.evolve(split, (timeline,)).densities
+    assert result.paths.segments_by_kernel == {"t4": len(times)}
+    np.testing.assert_allclose(
+        result.densities.diagonal(axis1=1, axis2=2),
+        independent.diagonal(axis1=1, axis2=2),
+        rtol=0,
+        atol=1e-13,
+    )
+
+    xy = _xy(result.densities) * np.exp(2j * np.pi * _QUBIT_GHZ * times)
+    intrinsic = np.exp(-_QUBIT_GAMMA2 * times)
+    slow, fast = _telegraph_rates(detuning, up, down)
+    # C(0)=1, C'(0)=-iδ*p_e fix the two mode weights independently of the engine.
+    weight = (-1j * detuning * excited - fast) / (slow - fast)
+    expected = intrinsic * (
+        weight * np.exp(slow * times) + (1 - weight) * np.exp(fast * times)
+    )
+    np.testing.assert_allclose(xy, expected, rtol=0, atol=1e-10)
+    if detuning == 0:
+        np.testing.assert_allclose(xy, intrinsic, rtol=0, atol=1e-12)
+    elif thermal:
+        # The late points constrain the slow decay in addition to the phase.
+        slope = np.log(abs(xy[-1] / xy[-2])) / (times[-1] - times[-2])
+        assert slope == pytest.approx(slow.real - _QUBIT_GAMMA2, abs=0.002)
+    else:
+        resolvable = _xy(independent) * np.exp(2j * np.pi * _QUBIT_GHZ * times)
+        np.testing.assert_allclose(xy, resolvable, rtol=0, atol=2e-4)
+
+
+@pytest.mark.parametrize("coherence", [0.0, 1e-7], ids=["diagonal", "weak"])
+def test_idle_omits_negligible_transfer_without_changing_populations(
+    coherence: float,
+) -> None:
+    duration = 3.0
+    model = _model(0.0, 0.06, 0.10)
+    initial = np.diag([0.5, 0.0, 0.5, 0.0]).astype(complex)
+    initial[2, 0] = initial[0, 2] = coherence
+    timeline = batch(1, duration=duration)
+    with (
+        closing(evolution.ModelSource(initial, lambda level: model)) as source,
+        closing(evolution.Engine(1, families=("t4",))) as engine,
+    ):
+        loose = engine.evolve(source, (timeline,)).densities
+        tight = engine.evolve(source, (timeline,), budget=1e-10).densities
+    np.testing.assert_allclose(
+        loose.diagonal(axis1=1, axis2=2),
+        tight.diagonal(axis1=1, axis2=2),
+        rtol=0,
+        atol=1e-14,
+    )
+    # There is no initial coherence in the excited spectator sector.
+    assert loose[0, 3, 1] == pytest.approx(0j, abs=1e-14)
+    rate = 0.06 + 0.10
+    expected = (
+        coherence
+        * (0.06 / rate)
+        * -np.expm1(-rate * duration)
+        * np.exp((-_QUBIT_GAMMA2 - 2j * np.pi * _QUBIT_GHZ) * duration)
+    )
+    assert tight[0, 3, 1] == pytest.approx(expected, abs=1e-14)
+
+
+def test_grouped_evolution_is_covariant_under_eigenvector_phases() -> None:
+    energies = np.array([0.0, 0.03, 0.08, 0.1101])
+    operator = np.zeros((4, 4), dtype=complex)
+    operator[0, 1], operator[2, 3] = 1, 0.6 + 0.8j
+    operator += operator.conj().T
+    channel = baths.CapacitiveLoss(0.8, 1000)
+    phase = np.diag(np.exp(1j * np.array([0.2, -1.1, 0.7, 0.5])))
+    initial = _initial(0)
+    timeline = batch(1, duration=2.3)
+
+    def evolve(op: NDArray[np.complex128], rho: NDArray[np.complex128]):
+        gamma = np.zeros_like(op.real)
+        bath = baths.grouped_rates(
+            energies,
+            (baths.BathSource(op, channel),),
+            gamma,
+            temperature_k=0.08,
+            k=1,
+        )
+        assert bath.groups
+        model = evolution.SecularModel(
+            (0,),
+            "grouped-gauge",
+            energies,
+            np.eye(4, dtype=complex),
+            (),
+            bath.total_rates_per_ns,
+            gamma,
+            coherence_groups=bath.groups,
+        )
+        with (
+            closing(evolution.ModelSource(rho, lambda _: model)) as source,
+            closing(evolution.Engine(1, families=("t4",), backend="cpu")) as engine,
+        ):
+            return engine.evolve(source, (timeline,), budget=1e-9).densities[0]
+
+    density = evolve(operator, initial)
+    # The excited spectator sector had no coherence before the grouped jump.
+    assert abs(density[3, 1]) > 0.01
+    phased = evolve(phase.conj().T @ operator @ phase, phase.conj().T @ initial @ phase)
+    np.testing.assert_allclose(
+        phased, phase.conj().T @ density @ phase, rtol=0, atol=1e-12
+    )
+
+
+def test_unmigrated_dop853_ignores_groups_during_a_drive() -> None:
+    drive = np.asarray(
+        np.kron(np.array([[0, 0.01], [0.01, 0]]), np.eye(2)), dtype=np.complex128
+    )
+    model = replace(
+        _model(0.0, 0.06, 0.10),
+        drives=(evolution.SecularDrive("drive", drive, np.zeros_like(drive)),),
+    )
+    ungrouped = replace(model, coherence_groups=())
+    initial = _initial(0.0)
+    duration = 3.0
+    envelope = evolution.EnvelopeSpec(
+        "sampled", np.array([1.0, 0.5]), np.array([0.0, duration])
+    )
+    pulse = track(1, envelope, duration=duration)
+    timeline = replace(batch(1, duration=duration), tracks=(pulse,))
+    with (
+        closing(evolution.ModelSource(initial, lambda level: model)) as grouped,
+        closing(evolution.ModelSource(initial, lambda level: ungrouped)) as split,
+        closing(evolution.Engine(1, families=("dop853",), backend="cpu")) as engine,
+    ):
+        result = engine.evolve(grouped, (timeline,))
+        independent = engine.evolve(split, (timeline,)).densities
+    assert result.paths.segments_by_kernel == {"dop853": 1}
+    np.testing.assert_allclose(result.densities, independent, rtol=0, atol=1e-13)
+
+
+def test_echo_continuation_refocuses_stark_detuning_but_not_spectator_switches() -> (
+    None
+):
+    rate, detuning, half = 0.10, 0.14, 11.0
+    model = _model(0.0, rate, rate)
+    starks = np.array([0.0, 0.0, 0.0, detuning / (2 * np.pi)])
+    first = evolution.SegmentShift(0.0, half, starks, np.zeros((4, 4)))
+    second = replace(first, start_ns=half, end_ns=2 * half)
+    prefix = replace(batch(1, duration=half), segment_shifts=((first,),))
+    flip = np.eye(4, dtype=complex)[[2, 3, 0, 1]]
+    with (
+        closing(evolution.ModelSource(_initial(0.5), lambda level: model)) as source,
+        closing(evolution.Engine(1, families=("t4",))) as engine,
+    ):
+        before_flip = engine.evolve(source, (prefix,)).densities
+        suffix = replace(
+            prefix,
+            end_ns=np.array([2 * half]),
+            start_ns=np.array([half]),
+            segment_shifts=((first, second),),
+            segment_boundaries=((half,),),
+            initial_densities=flip @ before_flip @ flip.conj().T,
+        )
+        result = engine.evolve(source, (suffix,))
+    assert result.paths.segments_by_kernel == {"t4": 1}
+    # For symmetric switching, the echo is the squared norm of the first
+    # half's response; the π pulse conjugates the conditional coherences.
+    delta = detuning / 2
+    kappa = np.sqrt(rate**2 - delta**2)
+    s = np.sinh(kappa * half) / kappa
+    expected = np.exp(-2 * (rate + _QUBIT_GAMMA2) * half) * (
+        (np.cosh(kappa * half) + rate * s) ** 2 + (delta * s) ** 2
+    )
+    assert _xy(result.densities)[0] == pytest.approx(expected, abs=1e-12)

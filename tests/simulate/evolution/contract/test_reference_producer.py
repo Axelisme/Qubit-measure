@@ -122,6 +122,50 @@ def test_secular_producer_does_not_publish_full_loss_miss(
     assert not cache.exists()
 
 
+def test_grouped_cache_miss_rejects_an_unverified_solver_but_hit_does_not_solve(
+    tmp_path: Path,
+) -> None:
+    case = accuracy_case("idle_coherence")
+    with closing(case.source):
+        model = replace(
+            case.source.model((0,)),
+            coherence_groups=(((0, 1, 0.1 + 0j), (1, 2, 0.05j)),),
+        )
+        initial = case.source.initial_density
+    with closing(ModelSource(initial, lambda level: model)) as source:
+        record = FrozenRecord("shared-bath", physical_input(source, case.batch))
+
+    cache, scenes, index = (
+        tmp_path / "references",
+        tmp_path / "scenes",
+        tmp_path / "index.json",
+    )
+    write_frozen_index(index, (write_scene_record(scenes, record),))
+    calls: list[bool] = []
+
+    def unsupported(source: ModelSource, batch: TimelineBatch) -> ReferenceResult:
+        calls.append(True)
+        return ReferenceResult(np.repeat(initial[None], len(batch.points), axis=0), 0.0)
+
+    with pytest.raises(
+        ValueError, match="shared-bath.*does not support coherence groups"
+    ):
+        producer.prepare_references(
+            index, cache, scene_cache=scenes, solver=unsupported
+        )
+    assert calls == []
+    assert not cache.exists()
+
+    keys = producer.prepare_references(
+        index, cache, scene_cache=scenes, solver=interaction_reference
+    )
+    assert keys == producer.prepare_references(
+        index, cache, scene_cache=scenes, solver=unsupported
+    )
+    assert list(keys) == ["shared-bath"]
+    assert calls == []
+
+
 @pytest.mark.parametrize("duplicate", [False, True])
 def test_scenario_rejects_zero_or_multiple_index_matches_before_payloads_and_solver(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, duplicate: bool

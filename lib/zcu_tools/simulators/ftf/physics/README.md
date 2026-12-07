@@ -17,8 +17,9 @@ cross-joint cache. Neither memo changes the numerical operation order.
 Native n² is formed before local and joint projection; squared truncated n is
 not a substitute. An acquire can derive an energy prefix from the upper joint
 without diagonalizing the product Hamiltonian again. The prefix preserves the
-upper DC eigenvector phases and uses the upper DC secular blocks. At non-DC
-flux, the secular model diagonalizes within the smaller fixed coordinates.
+upper DC eigenvector phases and projects its drives and initial Gibbs state.
+It rebuilds the bath, including the linewidths used for grouping, with only the
+retained states. At non-DC flux, it diagonalizes in the smaller fixed coordinates.
 
 `charge_operator(subsystem)` returns full dimensionless n in the retained basis.
 `flux_operator(subsystem)` returns the analytic derivative of this model's H/h
@@ -68,9 +69,14 @@ constant reduced flux, without event metadata. It is not valid for a driven
 flux source or passive tail. Neither record performs evolution.
 
 `collapse_operators` combines multilevel relaxation with CP flux/residual-photon
-pure dephasing. For relaxation, [`baths.py::jump_operators`](../../../simulate/baths.py)
-maps each nonzero directional rate `[target, source]` to a rank-one jump in the
-joint model's fixed coordinates. Slopes/pulls use rad/us in the pure-rate
+pure dephasing. For relaxation, [`baths.grouped_rates`](../../../simulate/README.md#ftf-circuits-and-noise)
+returns matching, same-source near-frequency groups. Each group becomes one
+jump in fixed coordinates; each nonzero residual directional rate becomes one
+rank-one jump. Candidates with a repeated source or target remain independent.
+The warning names the absolute F1/C/F2 flux in Phi0 and each rejected candidate's
+energy-level transitions. `JointModel.bath_diagnostics(...).rejected_groups`
+reports the candidate count.
+Slopes/pulls use rad/us in the pure-rate
 formulas, then rates convert to 1/ns. No second T1/2 is added. Flux
 absolute-distance and photon Lorentzian Gram kernels define diagonal
 Lindblad operators. This models an exponential echo characteristic rate, not
@@ -89,13 +95,18 @@ states outside that local parent remain truncated by user choice. No zero-pull
 sink or runtime dispersive/convergence policy is inserted.
 
 `secular_model(joint, level, sources, resonators=...)` supplies instantaneous
-energy-basis energies, microwave quadratures, directional rates and pure rates.
-Levels are integer F1/C/F2 offsets from the round's absolute DC flux, with
-1e-3 Phi0 spacing. `model_source` wraps this builder in evolution's thread-safe
-cache with DC Gibbs density and an exact `flux_expansion`. Model identities
-include absolute DC, level, circuits, temperature, resonators and drive operators,
-so retained source models and routing facts cannot alias different DC points.
-The collapse-operator and secular representations share the pure-rate calculation.
+energy-basis energies, microwave quadratures, pure rates, total directional
+rates and coherence groups. Levels are integer F1/C/F2 offsets from the round's
+absolute DC flux, with 1e-3 Phi0 spacing. `model_source` wraps this builder in
+evolution's thread-safe cache with DC Gibbs density and an exact `flux_expansion`.
+Both bath representations use the same grouping. The `JointModel` constructor
+accepts `k` (linewidth multiplier, default `49.59`) and `minimum_rate_per_ns`
+(per-source line threshold for grouping only, default `0`). Both parameters
+enter the evolution model identity.
+ADC still receives the total directional rates. A segment Stark shift retains
+the original groups without rechecking the shifted transition frequencies.
+Idle `t4` applies the group's coherence transfer. Other secular families still
+use only the directional and pure rates.
 
 `FluxTrack` carries one source slot across all template points in ns/GHz/rad.
 `schedule` filters source signals before loop mixing, then quantizes each DAC

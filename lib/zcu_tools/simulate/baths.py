@@ -3,9 +3,11 @@
 Rates are indexed [target, source]. Operators are full physical operators in the
 joint energy basis, not normalized 01 matrix elements. Exact degenerate active
 transitions are rejected: this secular model does not select a preferred vector
-inside a degenerate subspace. No near-degeneracy applicability threshold is used.
+inside a degenerate subspace. Optional grouping retains coherence transfer between
+near-frequency transitions of the same source.
 """
 
+import warnings
 from dataclasses import dataclass
 
 import numpy as np
@@ -23,6 +25,15 @@ from .spectra import (
 RealArray = NDArray[np.float64]
 ComplexArray = NDArray[np.complex128]
 H_OVER_K = h * 1e9 / k
+# First 0.01-grid multiplier with <2% full-scale complex Ramsey difference
+# at the grouping boundary in the two-qubit thermal-flip calibration.
+DEFAULT_GROUPING_K = 49.59
+
+type CoherenceLine = tuple[int, int, complex]
+"""One (target, source, amplitude) line in the energy basis; amplitude in ns^-1/2."""
+
+type CoherenceGroup = tuple[CoherenceLine, ...]
+"""Lines in one common-bath jump, with unique sources and unique targets."""
 
 
 def _positive(*values: float) -> None:
@@ -111,6 +122,62 @@ class FluxLineLoss:
 LossChannel = (
     CapacitiveLoss | InductiveLoss | QuasiparticleLoss | ChargeImpedance | FluxLineLoss
 )
+
+
+@dataclass(frozen=True, eq=False)
+class BathSource:
+    """One independent noise source in the energy basis.
+
+    matrix_elements: finite Hermitian (N,N) physical operator, not normalized
+        on any transition. Separate sources must be supplied separately even
+        if their operators or channels are identical.
+    channel: loss spectrum with units matching the physical operator.
+    warning_context: optional caller label for rejected near-frequency candidates.
+        It does not affect grouping or rates.
+    """
+
+    matrix_elements: ComplexArray
+    channel: LossChannel
+    warning_context: str = ""
+
+
+@dataclass(frozen=True, eq=False)
+class GroupedRates:
+    """One representation of matching common-bath jumps and remaining losses.
+
+    groups: one common-bath jump per group, with energy-basis lines in ns^-1/2.
+    total_rates_per_ns: read-only (N,N) directional rates [target, source],
+        including group contributions; use with groups for secular evolution.
+    residual_rates_per_ns: read-only rates in the same order and units, without
+        group contributions; use with group jump matrices for full Lindblad evolution.
+    rejected_groups: number of otherwise near-frequency candidates with a repeated
+        source or target. Those rates remain independent in the residual.
+    """
+
+    groups: tuple[CoherenceGroup, ...]
+    total_rates_per_ns: RealArray
+    residual_rates_per_ns: RealArray
+    rejected_groups: int
+
+    def collapse_operators(
+        self, eigenvectors: ComplexArray
+    ) -> tuple[ComplexArray, ...]:
+        """Return relaxation jumps in the fixed coordinates of energy columns.
+
+        eigenvectors is a unitary (N,N) matrix as in jump_operators; invalid
+        shape or unitary checks raise ValueError. Returns one jump per group
+        plus the rank-one jumps for residual rates, all in ns^-1/2.
+        """
+        independent = jump_operators(self.residual_rates_per_ns, eigenvectors)
+        collective = []
+        adjoint = eigenvectors.conj().T
+        n = len(eigenvectors)
+        for group in self.groups:
+            jump = np.zeros((n, n), dtype=complex)
+            for target, source, amplitude in group:
+                jump[target, source] = amplitude
+            collective.append(eigenvectors @ jump @ adjoint)
+        return (*collective, *independent)
 
 
 def gibbs_weights(energies_ghz: RealArray, *, temperature_k: float) -> RealArray:
@@ -204,6 +271,173 @@ def directional_rates(
     if not np.isfinite(rates).all() or np.any(rates < 0):
         raise ValueError("bath produced invalid directional rates")
     return rates
+
+
+@dataclass
+class _FrequencyCandidate:
+    first_omega: float
+    span: float
+    edges: list[tuple[int, int]]
+
+
+def _frequency_candidates(
+    rates: RealArray, omega: RealArray, bandwidth: RealArray, floor: float
+) -> list[list[tuple[int, int]]]:
+    candidates: list[list[tuple[int, int]]] = []
+    eligible = (rates > 0) & (rates >= floor)
+    for direction in (np.triu(eligible, k=1), np.tril(eligible, k=-1)):
+        targets, sources = np.nonzero(direction)
+        active: list[_FrequencyCandidate] = []
+        for index in np.argsort(omega[targets, sources], kind="stable"):
+            edge = (int(targets[index]), int(sources[index]))
+            frequency = float(omega[edge])
+            width = float(bandwidth[edge])
+            active = [
+                group for group in active if frequency - group.first_omega < group.span
+            ]
+            for group in active:
+                # The first line maximizes the incoming line's distance.
+                # span encodes each previous line's bandwidth from that origin.
+                distance = frequency - group.first_omega
+                if distance < width:
+                    group.edges.append(edge)
+                    group.span = min(group.span, distance + width)
+                    break
+            else:
+                edges = [edge]
+                active.append(_FrequencyCandidate(frequency, width, edges))
+                candidates.append(edges)
+    return candidates
+
+
+def _source_groups(
+    op: ComplexArray,
+    rates: RealArray,
+    omega: RealArray,
+    bandwidth: RealArray,
+    floor: float,
+) -> tuple[list[CoherenceGroup], list[list[tuple[int, int]]]]:
+    groups: list[CoherenceGroup] = []
+    rejected: list[list[tuple[int, int]]] = []
+    for edges in _frequency_candidates(rates, omega, bandwidth, floor):
+        if len(edges) < 2:
+            continue
+        targets, sources = zip(*edges, strict=True)
+        if len(set(targets)) != len(edges) or len(set(sources)) != len(edges):
+            rejected.append(edges)
+            continue
+        lines: list[CoherenceLine] = []
+        for target, source in edges:
+            # directional_rates uses this same Hermitian entry for both directions.
+            element = complex(op[min(target, source), max(target, source)])
+            phase = element / abs(element)
+            if target > source:
+                phase = phase.conjugate()
+            lines.append(
+                (target, source, float(np.sqrt(rates[target, source])) * phase)
+            )
+        groups.append(tuple(lines))
+    return groups, rejected
+
+
+def validate_grouping_scales(k: float, minimum_rate_per_ns: float) -> None:
+    """Reject a nonfinite or negative linewidth multiplier or rate floor (1/ns)."""
+    if (
+        not np.isfinite([k, minimum_rate_per_ns]).all()
+        or min(k, minimum_rate_per_ns) < 0
+    ):
+        raise ValueError(
+            "bath grouping k and minimum rate must be finite and nonnegative"
+        )
+
+
+def grouped_rates(
+    energies_ghz: RealArray,
+    sources: tuple[BathSource, ...],
+    dephasing_per_ns: RealArray,
+    *,
+    temperature_k: float,
+    k: float = DEFAULT_GROUPING_K,
+    minimum_rate_per_ns: float = 0.0,
+) -> GroupedRates:
+    """Partition an energy-basis bath into matching jumps and residual rates.
+
+    Energies are ordered (N,) in GHz. Each source has a Hermitian (N,N) operator
+    and loss channel as in directional_rates. Supply a common nonnegative
+    temperature in K and a symmetric (N,N) pure-rate matrix in 1/ns with zero
+    diagonal. The linewidth of a transition is half the sum of the total
+    outgoing rates at its endpoints plus its pure dephasing rate.
+
+    Within one source and Bohr-frequency direction, process lines by ascending
+    signed angular frequency. A positive source rate at least minimum_rate_per_ns
+    joins the first candidate whose every line differs by strictly less than k
+    times the smaller linewidth. k and the floor must be finite and nonnegative;
+    k=0 disables grouping. A multi-line candidate with a shared source or target
+    is counted and left entirely in the residual. The RuntimeWarning lists the
+    rejected candidates' energy-level transitions and any source warning contexts.
+    Invalid inputs and active exact degeneracies raise ValueError.
+    """
+    validate_grouping_scales(k, minimum_rate_per_ns)
+    gibbs_weights(energies_ghz, temperature_k=temperature_k)
+    n = len(energies_ghz)
+    gamma = np.asarray(dephasing_per_ns, dtype=np.float64)
+    if (
+        gamma.shape != (n, n)
+        or not np.isfinite(gamma).all()
+        or np.any(gamma < 0)
+        or np.any(np.diag(gamma) != 0)
+        or not np.allclose(gamma, gamma.T, rtol=0, atol=1e-10)
+    ):
+        raise ValueError(
+            "pure bath rates must be nonnegative symmetric (N,N) with zero diagonal"
+        )
+    rates_by_source = [
+        directional_rates(
+            energies_ghz,
+            item.matrix_elements,
+            item.channel,
+            temperature_k=temperature_k,
+        )
+        for item in sources
+    ]
+    total = sum(rates_by_source, np.zeros_like(gamma))
+    outgoing = total.sum(axis=0)
+    bandwidth = k * ((outgoing[:, None] + outgoing[None, :]) / 2 + gamma)
+    omega = 2 * np.pi * (energies_ghz[None, :] - energies_ghz[:, None])
+    groups: list[CoherenceGroup] = []
+    residual = np.zeros_like(total)
+    rejected = 0
+    rejected_details = []
+    for item, rates in zip(sources, rates_by_source, strict=True):
+        formed, conflicts = _source_groups(
+            item.matrix_elements, rates, omega, bandwidth, minimum_rate_per_ns
+        )
+        groups.extend(formed)
+        if conflicts:
+            rejected += len(conflicts)
+            transitions = "; ".join(
+                ", ".join(f"{source} -> {target}" for target, source in edges)
+                for edges in conflicts
+            )
+            label = f"{item.warning_context}: " if item.warning_context else ""
+            rejected_details.append(f"{label}[{transitions}]")
+        # Residuals are summed by source to avoid subtractive roundoff.
+        for group in formed:
+            for target, source, _ in group:
+                rates[target, source] = 0
+        residual += rates
+
+    if rejected:
+        warnings.warn(
+            f"{rejected} near-frequency bath candidate(s) with a shared "
+            "source or target left as independent jumps; "
+            f"energy-level transitions (source -> target): {'; '.join(rejected_details)}",
+            RuntimeWarning,
+            stacklevel=2,
+        )
+    total.setflags(write=False)
+    residual.setflags(write=False)
+    return GroupedRates(tuple(groups), total, residual, rejected)
 
 
 def population_generator(rates: RealArray) -> RealArray:

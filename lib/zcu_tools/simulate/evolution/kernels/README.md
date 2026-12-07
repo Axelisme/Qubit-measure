@@ -7,8 +7,13 @@
 本目錄實作各 family 的 preparation、guard certificate 與 density propagation。
 每個算法將數值實作與專用 helpers 留在自己的模組。
 多個算法需要同一運算時，共用其數值 owner，不呼叫另一個 kernel class 的方法。
-例如 `simulate/baths.py` 擁有 rates 到 population generator 的換算，
-`_secular.py` 擁有 coherence decay 與三種 gate 共用的耗散半步映射，`evolution/state.py` 擁有 density 基底轉換。
+`simulate/baths.py` 將方向率換成 population generator。
+`_secular.py` 的 `SecularBathMap` 組合該 generator、逐元素相干衰減與共同浴的稀疏相干轉移。
+浴映射以 `ModelSource` 與物理 flux level 為鍵，重用群組矩陣與相連區塊。`ModelSource.close()` 釋放快取。
+`t4` 提供時長、H0 相位速率與含 shift 的衰減。Owner 用整疊 Padé 計算等尺寸相干區塊的矩陣指數，避免 SciPy `expm` 的三角路徑在對角近簡併時相消。
+套用時若輸入相干所能造成的轉移小於逐段預算的 1%，owner 只套衰減與相位。
+`_workload_facts.py` 的 `SecularBath` 只記錄 population generator 與逐元素相干衰減。
+只有 `t4` 與獨立參考解計入群組的相干轉移。其餘 secular family 仍用逐元素衰減近似。`evolution/state.py` 擁有 density 基底轉換。
 `slow_envelope` 的耗散 DC channel 重用 `_dyson_model.py` 的 row-major generator
 與 commutator，不改 secular bath 定義。非零載波仍使用 midpoint-held Strang steps。
 `_flux_expansion.py` 擁有連續 flux 的插值與 Hamiltonian 累加。
