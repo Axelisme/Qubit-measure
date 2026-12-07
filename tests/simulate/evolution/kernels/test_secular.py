@@ -1,40 +1,63 @@
-"""Check the prepared coherence map against independent dense exponentials."""
+"""Check idle common-bath evolution against a dense Lindblad reference."""
+
+from contextlib import closing
+from dataclasses import replace
 
 import numpy as np
 import pytest
+from numpy.typing import NDArray
 from scipy.linalg import expm
-from zcu_tools.simulate.evolution import SecularModel
-from zcu_tools.simulate.evolution.kernels._secular import (
-    CoupledCoherences,
-    secular_bath_map,
-)
+from zcu_tools.simulate import evolution
+
+from .._engine import batch
 
 
-def _map_by_density_entry(coupling: CoupledCoherences):
-    entries = [
-        (int(row), int(col))
-        for row, col in zip(coupling.rows, coupling.cols, strict=True)
-    ]
-    prepared = {}
-    for positions, matrices in coupling.batches:
-        for indices, matrix in zip(positions, matrices, strict=True):
-            for row, i in enumerate(indices):
-                for col, j in enumerate(indices):
-                    prepared[entries[i], entries[j]] = matrix[row, col]
-    return prepared
+def _dense_idle_reference(
+    model: evolution.SecularModel, duration: float, initial: NDArray[np.complex128]
+) -> NDArray[np.complex128]:
+    # Form the full density-space generator from Lindblad jumps. A nontriangular
+    # full generator avoids the small triangular-block divided difference in t4.
+    energies = model.energies_ghz
+    phase = -2j * np.pi * (energies[:, None] - energies[None, :])
+    generator = np.diag((phase - model.dephasing_per_ns).ravel())
+    residual = model.rates_per_ns.copy()
+    jumps = []
+    for group in model.coherence_groups:
+        jump = np.zeros(model.rates_per_ns.shape, dtype=complex)
+        for target, source, amplitude in group:
+            jump[target, source] = amplitude
+            residual[target, source] -= abs(amplitude) ** 2
+        jumps.append(jump)
+    for target, source in zip(*np.nonzero(residual > 0), strict=True):
+        jump = np.zeros(model.rates_per_ns.shape, dtype=complex)
+        jump[target, source] = np.sqrt(residual[target, source])
+        jumps.append(jump)
+    identity = np.eye(len(energies))
+    for jump in jumps:
+        damping = jump.conj().T @ jump
+        generator += np.kron(jump, jump.conj()) - 0.5 * (
+            np.kron(damping, identity) + np.kron(identity, damping.T)
+        )
+    states = initial.reshape(len(initial), -1)
+    return (states @ expm(duration * generator).T).reshape(initial.shape)
+
+
+def _coherent_inputs(size: int, pairs: list[tuple[int, int]]) -> NDArray[np.complex128]:
+    states = np.zeros((len(pairs), size), dtype=complex)
+    for state, (first, second) in zip(states, pairs, strict=True):
+        state[first], state[second] = 1 / np.sqrt(2), 1j / np.sqrt(2)
+    return states[:, :, None] * states[:, None, :].conj()
 
 
 @pytest.mark.sim
 @pytest.mark.parametrize("reverse_transfer", [False, True], ids=["triangle", "cycle"])
-def test_coherence_step_exponentiates_different_blocks_in_one_batch(
-    reverse_transfer: bool,
-) -> None:
+def test_t4_evolves_independent_common_bath_blocks(reverse_transfer: bool) -> None:
     duration = 2000.0
     rates = np.zeros((12, 12))
-    decay = np.zeros_like(rates)
-    phase = np.zeros_like(rates)
+    energies = np.arange(12, dtype=float)
+    pure = np.zeros(12)
     groups = []
-    expected = {}
+    pairs = []
     cases = [
         (0, (0.5, 0.5 + 1e-13), (0.25, 0.25)),
         (4, (12_000.0, 11_920.0), (0.25, 0.25)),
@@ -42,68 +65,62 @@ def test_coherence_step_exponentiates_different_blocks_in_one_batch(
     ]
     for start, phases, decays in cases:
         s0, s1, t0, t1 = range(start, start + 4)
-        source, target = (s0, s1), (t0, t1)
         a, b = 0.004 + 0.003j, 0.006 - 0.002j
         groups.append(((t0, s0, a), (t1, s1, b)))
         rates[t0, s0], rates[t1, s1] = abs(a) ** 2, abs(b) ** 2
         if reverse_transfer:
             groups.append(((s0, t0, b), (s1, t1, a)))
             rates[s0, t0], rates[s1, t1] = abs(b) ** 2, abs(a) ** 2
-        for pair, angle, loss in zip((source, target), phases, decays, strict=True):
-            phase[pair], phase[pair[::-1]] = angle / duration, -angle / duration
-            decay[pair] = decay[pair[::-1]] = loss / duration
-        generator = np.array(
-            [
-                [
-                    1j * phase[source] - decay[source],
-                    b * a.conjugate() if reverse_transfer else 0,
-                ],
-                [a * b.conjugate(), 1j * phase[target] - decay[target]],
-            ]
-        )
-        mapping = expm(duration * generator)
-        for row, to_entry in enumerate((source, target)):
-            for col, from_entry in enumerate((source, target)):
-                coefficient = mapping[row, col]
-                expected[to_entry, from_entry] = coefficient
-                expected[to_entry[::-1], from_entry[::-1]] = coefficient.conjugate()
-
-    model = SecularModel(
+        for (i, j), angle, loss in zip(
+            ((s0, s1), (t0, t1)), phases, decays, strict=True
+        ):
+            pairs.append((i, j))
+            energies[j] = energies[i] + angle / (2 * np.pi * duration)
+            pure[i] = 2 * loss / duration - rates[:, i].sum() - rates[:, j].sum()
+    dephasing = (pure[:, None] + pure[None, :]) / 2
+    np.fill_diagonal(dephasing, 0)
+    model = evolution.SecularModel(
         (0,),
-        "prepared coherence blocks",
-        np.arange(12, dtype=float),
-        np.eye(12, dtype=np.complex128),
+        "independent coherence blocks",
+        energies,
+        np.eye(12, dtype=complex),
         (),
         rates,
-        np.zeros_like(rates),
+        dephasing,
         coherence_groups=tuple(groups),
     )
-    _, coupling = secular_bath_map(model).coherence_step(duration, phase, decay)
-    assert coupling is not None
-    prepared = _map_by_density_entry(coupling)
-    assert prepared.keys() == expected.keys()
-    differences = np.array(
-        [prepared[key] - reference for key, reference in expected.items()]
+    initial = _coherent_inputs(12, pairs)
+    timeline = replace(
+        batch(len(initial), duration=duration),
+        start_ns=np.zeros(len(initial)),
+        initial_densities=initial,
     )
-    assert np.max(np.abs(differences)) <= 1e-12
+    with (
+        closing(evolution.ModelSource(initial[0], lambda _: model)) as source,
+        closing(evolution.Engine(1, families=("t4",), backend="cpu")) as engine,
+    ):
+        actual = engine.evolve(source, (timeline,), budget=1e-10).densities
+    expected = _dense_idle_reference(model, duration, initial)
+    np.testing.assert_allclose(actual, expected, rtol=0, atol=1e-12)
 
 
 @pytest.mark.sim
-def test_three_coherence_chain_with_nearly_equal_diagonal() -> None:
-    # The last two diagonal entries of the time-scaled block differ by one
-    # complex128 ulp. SciPy 1.17.1 loses digits in the triangular divided
-    # difference (exp(d2) - exp(d1)) / (d2 - d1) after squaring.
+def test_t4_resolves_nearly_equal_diagonals_without_reusing_another_levels_bath() -> (
+    None
+):
+    # At level zero the last two time-scaled block diagonals differ by one
+    # complex128 ulp. A triangular divided difference loses digits there.
     indices = np.arange(6)
     energies = np.array([0.0, 0.13, 0.24, 0.35, 0.48, 0.59]) - np.linspace(0, 0.033, 6)
     gamma = (indices[:, None] - indices[None, :]) ** 2 * 0.001
     rates = np.full((6, 6), 0.018)
     rates[indices, indices] = 0
     rates[1, 0] = 0.035
-    model = SecularModel(
+    model = evolution.SecularModel(
         (0,),
         "near-degenerate coherence chain",
         energies,
-        np.eye(6, dtype=np.complex128),
+        np.eye(6, dtype=complex),
         (),
         rates,
         gamma + gamma * 0.8,
@@ -112,29 +129,28 @@ def test_three_coherence_chain_with_nearly_equal_diagonal() -> None:
             ((2, 1, 0.08 - 0.08j), (5, 4, 0.10 + 0.08j)),
         ),
     )
-    bath = secular_bath_map(model)
-    phase = -2 * np.pi * (energies[:, None] - energies[None, :])
-    _, coupling = bath.coherence_step(6.2, phase, bath.coherence_decay)
-    assert coupling is not None
-    prepared = _map_by_density_entry(coupling)
-    entries = [(0, 3), (1, 4), (2, 5)]
-    actual = np.array([[prepared[row, col] for col in entries] for row in entries])
-    # 80-digit mpmath.expm of the lower bidiagonal generator, rounded to
-    # complex128. The first subdiagonal is also checked by the two-mode
-    # divided difference evaluated continuously at equal diagonals.
-    expected = np.array(
-        [
-            [0.46960996448170134 + 0.14363153547835925j, 0, 0],
-            [
-                0.03065679191969264 + 0.023761557769704678j,
-                0.4950221392729478 + 0.15140392099223904j,
-                0,
-            ],
-            [
-                0.0012234253287450355 - 0.001261646336361831j,
-                0.018427961687774705 - 0.04269364969804579j,
-                0.4950221392729481 + 0.15140392099223815j,
-            ],
-        ]
+    split = replace(
+        model, level=(1,), identity="independent jumps", coherence_groups=()
+    )
+    initial = _coherent_inputs(6, [(0, 3), (1, 4), (2, 5), (0, 3)])
+    duration = 6.2
+    idle = batch(len(initial), duration=duration)
+    timeline = replace(
+        idle,
+        flux=replace(idle.flux, level=np.array([[0], [0], [0], [1]])),
+        start_ns=np.zeros(len(initial)),
+        initial_densities=initial,
+    )
+    models = {model.level: model, split.level: split}
+    with (
+        closing(evolution.ModelSource(initial[0], models.__getitem__)) as source,
+        closing(evolution.Engine(1, families=("t4",), backend="cpu")) as engine,
+    ):
+        actual = engine.evolve(source, (timeline,), budget=1e-10).densities
+    expected = np.concatenate(
+        (
+            _dense_idle_reference(model, duration, initial[:3]),
+            _dense_idle_reference(split, duration, initial[3:]),
+        )
     )
     np.testing.assert_allclose(actual, expected, rtol=0, atol=1e-12)

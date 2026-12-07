@@ -12,8 +12,8 @@ from ..secular import FluxLevel
 from ._secular import (
     CoupledCoherences,
     SecularBathMap,
+    cached_secular_bath,
     coherence_decay,
-    secular_bath_map,
 )
 
 
@@ -118,7 +118,7 @@ class T4:
                 model = source.shifted_model(level, shift)
                 energy = model.energies_ghz
                 phase_rate = -2 * np.pi * (energy[:, None] - energy[None, :])
-                bath = source.secular_bath(level, secular_bath_map)
+                bath = cached_secular_bath(source, level)
                 decay = coherence_decay(model) if shift else bath.coherence_decay
                 baths[level, shift] = bath, phase_rate, decay
             bath, phase_rate, decay = baths[level, shift]

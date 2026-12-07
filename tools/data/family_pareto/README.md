@@ -14,7 +14,7 @@ Physical version 由 Evolution codec 擁有。Index 與目錄內的檔案佈局�
 檔名含 name、physical hash 前 16 碼及 metadata hash 前 16 碼。Task 清理不得刪除此共用快取。
 首次從既有兩份 gzip 遷移 19 筆，逐筆核三個 hash、point order 與 reference key 不變，沒有跑 builders 或 solver。
 落地的歷史不含兩個舊 gzip。
-Physical v3 驗收用 producer 各重建並讀回前後兩側的 64 筆場景。
+Physical v3 驗收在同一台 Colab VM，以單 native thread 和 `OPENBLAS_CORETYPE=Haswell`，用 producer 在基準 `5d54864c8` 與候選 `944a67ce2` 各重建並讀回 64 筆場景。
 17 筆 FTF 場景的浴物理改變，更新其 pin；18 筆重建符合原 pin。
 另有 29 筆 v2 基準已無法重建到原 pin，v3 候選與 v2 基準的三個 hash 全同。
 這 29 筆保留原 pin，在缺少符合原 pin 的 payload 時仍會 cache miss。

@@ -637,8 +637,10 @@ the current physical version.
 The writer and Numba use the same resolver. Set `ZCU_TOOLS_CACHE_DIR` before
 use to select another non-empty absolute cache root. Without an override,
 platformdirs selects the root, with the system temporary directory as fallback.
-The writer leaves old files untouched. To inspect a v1 capture, run the v1
-checkout's inspector and pass the path to that capture.
+The writer leaves old files untouched. To inspect a v1 or v2 capture, run the
+matching checkout's inspector and pass the path to that capture. See the
+[physical v3 storage history](../../../../docs/storage-format-history/2026-12-03-simulator-debug-physical-v3.md)
+for a v2 checkout and format identifiers.
 
 The writer serializes into a same-directory temporary file and publishes it
 with `os.replace`. It attempts to remove temporary files on failure.

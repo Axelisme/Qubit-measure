@@ -1,5 +1,6 @@
 """FTF common baths through the public builder and Engine interfaces."""
 
+import re
 from contextlib import closing
 from dataclasses import replace
 
@@ -133,6 +134,24 @@ def test_ftf_model_identity_covers_grouping_parameters(
     changed = other.secular_model(_DC, (), resonators=resonators)
     assert changed.coherence_groups == model.coherence_groups
     assert changed.identity != model.identity
+
+
+def test_rejected_group_warning_identifies_ftf_flux_and_lines(
+    nominal, resonators
+) -> None:
+    # The wide window puts multiple decays into one candidate at this off-DC point.
+    joint = _with_grouping(nominal, k=1e8).energy_prefix(4)
+    with pytest.warns(
+        RuntimeWarning, match="near-frequency.*shared source or target"
+    ) as caught:
+        joint.secular_model((10, -2, 3), (), resonators=resonators)
+
+    warning = next(
+        str(item.message) for item in caught if "near-frequency" in str(item.message)
+    )
+    assert re.search(r"\(0\.51,\s*0\.656,\s*0\.503\)\s*Phi0", warning), warning
+    lines = set(re.findall(r"(\d+)\s*->\s*(\d+)", warning))
+    assert {("1", "0"), ("2", "0")} <= lines, warning
 
 
 def test_shifted_model_keeps_the_builders_groups(nominal, resonators) -> None:

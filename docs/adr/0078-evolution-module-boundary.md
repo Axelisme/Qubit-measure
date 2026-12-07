@@ -42,9 +42,13 @@ status: accepted
 
 **邊界。** 讀回的是有限的數值模型，不是 Python builder、裝置佈局、routing history 或私有 preparation。容器不解讀 caller metadata，也沒有 solver 欄位。Producer 不 import tools，不從 metadata 或場景名稱猜 solver，失敗不換 solver。Physical 解碼契約變更由 producer 遷移；成對工具核對 physical、scene cache 兩個格式版本與完整 record 身份，不把算法數值版次當作相容性門檻。搬移 owner 不改既有 reference key。v3 reader 拒絕較舊的容器；新預設根不覆寫舊場景或 capture。遇到含完整跳躍矩陣或共同浴群組的 cache miss，不支援對應物理的 solver 必須拒絕，producer 不得發布結果。正式 full-L 參考只由獨立、已驗證相同物理與完整 density 收斂的 solver 產生。
 
+**否決的選項。**
+- 留在 v2 並把群組寫成可省略欄位：v2 reader 會靜默丟掉群組，重播時遺失相干轉移。
+
 **依據。**
-- 2026-11-16，使用者以「1核可」核可分層實作計畫。格式與缺資料時的驗證方式見[凍結輸入討論](../discussions/2026-11-16-frozen-simulator-inputs.md)，單列準備見[共用清單與 Pareto 選集討論](../discussions/2026-11-17-pareto-selection-and-scene-append.md)。
-- 2026-11-22，designer 在代裁授權下選擇隔離 v2 容器並保留無 jump 的身份。使用者覆核答「其他两个是接受。」見 [physical v2 的取捨](../discussions/2026-11-23-frozen-physical-v2.md)。
+- 使用者 2026-11-16 裁定。見[凍結輸入討論](../discussions/2026-11-16-frozen-simulator-inputs.md)與[共用清單與 Pareto 選集討論](../discussions/2026-11-17-pareto-selection-and-scene-append.md)。
+- 使用者 2026-11-22 裁定。見 [physical v2 的取捨](../discussions/2026-11-23-frozen-physical-v2.md)。
+- 使用者 2026-12-02 裁定。見[共同浴相干轉移](../discussions/2026-12-06-secular-coherence-transfer.md)。
 
 ### 模擬器的測試與量測分層，不做 e2e
 

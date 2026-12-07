@@ -337,6 +337,17 @@ def _source_groups(
     return groups, rejected
 
 
+def validate_grouping_scales(k: float, minimum_rate_per_ns: float) -> None:
+    """Reject a nonfinite or negative linewidth multiplier or rate floor (1/ns)."""
+    if (
+        not np.isfinite([k, minimum_rate_per_ns]).all()
+        or min(k, minimum_rate_per_ns) < 0
+    ):
+        raise ValueError(
+            "bath grouping k and minimum rate must be finite and nonnegative"
+        )
+
+
 def grouped_rates(
     energies_ghz: RealArray,
     sources: tuple[BathSource, ...],
@@ -362,13 +373,7 @@ def grouped_rates(
     is counted, warned (RuntimeWarning), and left entirely in the residual.
     Invalid inputs and active exact degeneracies raise ValueError.
     """
-    if (
-        not np.isfinite([k, minimum_rate_per_ns]).all()
-        or min(k, minimum_rate_per_ns) < 0
-    ):
-        raise ValueError(
-            "bath grouping k and minimum rate must be finite and nonnegative"
-        )
+    validate_grouping_scales(k, minimum_rate_per_ns)
     gibbs_weights(energies_ghz, temperature_k=temperature_k)
     n = len(energies_ghz)
     gamma = np.asarray(dephasing_per_ns, dtype=np.float64)

@@ -23,6 +23,7 @@ from zcu_tools.simulate.baths import (
     directional_rates,
     gibbs_weights,
     grouped_rates,
+    validate_grouping_scales,
 )
 from zcu_tools.simulate.dephasing import (
     dephasing_operators,
@@ -58,6 +59,11 @@ from zcu_tools.simulators.ftf.physics.parameters import (
 
 RealArray = NDArray[np.float64]
 type _BathKey = tuple[bytes, bytes, bytes]
+
+
+def _bath_key(flux: RealArray, energies: RealArray, vectors: Matrix) -> _BathKey:
+    return flux.tobytes(), energies.tobytes(), vectors.tobytes()
+
 
 # Bound exact-input eigensystem and bath memo residency per joint model.
 _MEMO_CAPACITY = 8
@@ -110,8 +116,8 @@ class JointModel:
     k is the nonnegative linewidth multiplier (0 disables grouping).
     minimum_rate_per_ns is the nonnegative per-source directional rate floor
     for group eligibility; rates below it still count toward relaxation.
-    Both must be finite; invalid grouping scales raise ValueError when the
-    grouped bath is requested. Circuit parameters, temperature and fixed-DC
+    Both must be finite; invalid grouping scales raise ValueError before
+    constructing the basis. Circuit parameters, temperature and fixed-DC
     projection must remain unchanged for this model's lifetime. Memoized bath
     arrays are read-only.
     """
@@ -130,6 +136,7 @@ class JointModel:
         self.temperature_k = temperature_k
         self._grouping_k = float(k)
         self._minimum_rate_per_ns = float(minimum_rate_per_ns)
+        validate_grouping_scales(self._grouping_k, self._minimum_rate_per_ns)
         gibbs_weights(np.zeros(1), temperature_k=temperature_k)
         parts = (parameters.f1, parameters.coupler, parameters.f2)
         local = tuple(
@@ -339,7 +346,7 @@ class JointModel:
     def _bath_rates(
         self, flux: RealArray, energies: RealArray, vectors: Matrix
     ) -> RealArray:
-        key = (flux.tobytes(), energies.tobytes(), vectors.tobytes())
+        key = _bath_key(flux, energies, vectors)
         if key not in self._rates:
             rates = np.zeros((len(energies), len(energies)))
             for source in self._bath_sources(flux, vectors):
@@ -366,7 +373,7 @@ class JointModel:
         vectors: Matrix,
         resonators: tuple[Resonator, Resonator],
     ) -> tuple[GroupedRates, RealArray]:
-        bath_key = (flux.tobytes(), energies.tobytes(), vectors.tobytes())
+        bath_key = _bath_key(flux, energies, vectors)
         key = (bath_key, resonators)
         if key not in self._grouped_baths:
             gamma = self._pure_dephasing(flux, vectors, resonators)

@@ -5,6 +5,8 @@ model's energy basis. Callers supply time steps, Hamiltonian phases and frames.
 """
 
 from dataclasses import dataclass
+from threading import Lock
+from weakref import WeakKeyDictionary
 
 import numpy as np
 from numba import njit
@@ -14,7 +16,7 @@ from scipy.sparse import csr_matrix
 from scipy.sparse.csgraph import connected_components
 
 from ...baths import population_generator
-from ..secular import SecularModel
+from ..secular import FluxLevel, ModelSource, SecularModel
 
 # ADR-0078: keep 100 default-budget idle spans within half the 2e-3
 # density guard even if their omission bounds add without cancellation.
@@ -201,7 +203,30 @@ def _block_exponentials(blocks: NDArray[np.complex128]) -> NDArray[np.complex128
     return result * np.exp(1j * shift.imag[:, None, None])
 
 
-def secular_bath_map(model: SecularModel) -> SecularBathMap:
+# Baths outlive one preparation but never retain their source.
+_BATH_LOCK = Lock()
+_SOURCE_BATHS: WeakKeyDictionary[ModelSource, dict[FluxLevel, SecularBathMap]] = (
+    WeakKeyDictionary()
+)
+
+
+def cached_secular_bath(source: ModelSource, level: FluxLevel) -> SecularBathMap:
+    """Share the immutable bath for the source's physical, unshifted level."""
+    model = source.model(level)
+    with _BATH_LOCK:
+        baths = _SOURCE_BATHS.setdefault(source, {})
+        if level not in baths:
+            baths[level] = _secular_bath_map(model)
+        return baths[level]
+
+
+def release_source_baths(source: ModelSource) -> None:
+    """Discard all bath products for a drained or closed source."""
+    with _BATH_LOCK:
+        _SOURCE_BATHS.pop(source, None)
+
+
+def _secular_bath_map(model: SecularModel) -> SecularBathMap:
     """Build Q, element-wise decay and the sparse transfer generator for model.
 
     Each group contributes its distinct ordered line pairs once. The pair's

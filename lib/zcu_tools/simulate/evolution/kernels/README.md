@@ -9,7 +9,7 @@
 多個算法需要同一運算時，共用其數值 owner，不呼叫另一個 kernel class 的方法。
 `simulate/baths.py` 將方向率換成 population generator。
 `_secular.py` 的 `SecularBathMap` 組合該 generator、逐元素相干衰減與共同浴的稀疏相干轉移。
-`ModelSource` 為每個物理 flux level 保留群組矩陣與相連區塊，`close()` 釋放快取。
+浴映射以 `ModelSource` 與物理 flux level 為鍵，重用群組矩陣與相連區塊。`ModelSource.close()` 釋放快取。
 `t4` 提供時長、H0 相位速率與含 shift 的衰減。Owner 用整疊 Padé 計算等尺寸相干區塊的矩陣指數，避免 SciPy `expm` 的三角路徑在對角近簡併時相消。
 套用時若輸入相干所能造成的轉移小於逐段預算的 1%，owner 只套衰減與相位。
 `_workload_facts.py` 的 `SecularBath` 只記錄 population generator 與逐元素相干衰減。

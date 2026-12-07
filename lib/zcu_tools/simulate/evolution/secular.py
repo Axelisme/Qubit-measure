@@ -7,7 +7,7 @@ from hashlib import sha256
 from math import isclose, isfinite
 from struct import pack
 from threading import Lock
-from typing import TYPE_CHECKING, ClassVar, Literal
+from typing import ClassVar, Literal
 
 import numpy as np
 from numpy.typing import NDArray
@@ -17,15 +17,19 @@ from ..baths import CoherenceLine as CoherenceLine
 from ._validation import density, hermitian, integers, owned, ragged, shape
 from .routing_history import RoutingHistory
 
-if TYPE_CHECKING:
-    from .kernels._secular import SecularBathMap
-
 FluxLevel = tuple[int, ...]
 """One integer per loop: flux = round DC + level * 1e-3 Phi0.
 
 The all-zero tuple denotes the DC model. Tuple order is supplied by the model
 builder (F1, C, F2 for FTF).
 """
+
+
+def _validate_dephasing(gamma: NDArray[np.float64], name: str) -> None:
+    if np.any(gamma < 0) or np.any(np.diag(gamma) != 0):
+        raise ValueError(f"{name} must be nonnegative with zero diagonal")
+    if not np.allclose(gamma, gamma.T, rtol=0, atol=1e-10):
+        raise ValueError(f"{name} must be symmetric")
 
 
 @dataclass(frozen=True, eq=False)
@@ -63,10 +67,7 @@ class SegmentShift:
             raise ValueError("energy shift must have shape (states,)")
         gamma = owned(self.dephasing_per_ns, np.float64, "shift dephasing")
         shape(gamma, (len(energy), len(energy)), "shift dephasing")
-        if np.any(gamma < 0) or np.any(np.diag(gamma) != 0):
-            raise ValueError("shift dephasing must be nonnegative with zero diagonal")
-        if not np.allclose(gamma, gamma.T, rtol=0, atol=1e-10):
-            raise ValueError("shift dephasing must be symmetric")
+        _validate_dephasing(gamma, "shift dephasing")
         object.__setattr__(self, "energy_shift_ghz", energy)
         object.__setattr__(self, "dephasing_per_ns", gamma)
 
@@ -276,12 +277,11 @@ class SecularModel:
             shape(drive.in_phase_ghz, (size, size), "drive")
         rates = owned(self.rates_per_ns, np.float64, "rates")
         gamma = owned(self.dephasing_per_ns, np.float64, "dephasing")
-        for name, matrix in (("rates", rates), ("dephasing", gamma)):
-            shape(matrix, (size, size), name)
-            if np.any(matrix < 0) or np.any(np.diag(matrix) != 0):
-                raise ValueError(f"{name} must be nonnegative with zero diagonal")
-        if not np.allclose(gamma, gamma.T, rtol=0, atol=1e-10):
-            raise ValueError("dephasing must be symmetric")
+        shape(rates, (size, size), "rates")
+        if np.any(rates < 0) or np.any(np.diag(rates) != 0):
+            raise ValueError("rates must be nonnegative with zero diagonal")
+        shape(gamma, (size, size), "dephasing")
+        _validate_dephasing(gamma, "dephasing")
         collapse = tuple(
             owned(matrix, np.complex128, "collapse operator")
             for matrix in self.collapse_operators
@@ -346,10 +346,7 @@ class _ShiftedSecularModel(SecularModel):
         gamma = owned(
             model.dephasing_per_ns + shift.dephasing_per_ns, np.float64, "dephasing"
         )
-        if np.any(gamma < 0) or np.any(np.diag(gamma) != 0):
-            raise ValueError("dephasing must be nonnegative with zero diagonal")
-        if not np.allclose(gamma, gamma.T, rtol=0, atol=1e-10):
-            raise ValueError("dephasing must be symmetric")
+        _validate_dephasing(gamma, "dephasing")
 
         # Only the two arrays above changed. The normal dataclass initializer
         # would copy and validate the other, already immutable fields again.
@@ -519,7 +516,6 @@ class ModelSource:
         self._owns_history = history is None
         self._expansion = expansion
         self._models: dict[FluxLevel, SecularModel] = {}
-        self._secular_baths: dict[FluxLevel, SecularBathMap] = {}
         self._shift_models: dict[ModelIdentity, SecularModel] = {}
         self._shifts: dict[bytes, SegmentShift] = {}
         self._lock = Lock()
@@ -556,21 +552,6 @@ class ModelSource:
         if level not in self._models:
             self._models[level] = self._build(level)
         return self._models[level]
-
-    def secular_bath(
-        self, level: FluxLevel, build: Callable[[SecularModel], "SecularBathMap"]
-    ) -> "SecularBathMap":
-        """Return the kernel owner's immutable bath data for a physical level.
-
-        Use the same bath builder on all calls. It receives the unshifted model
-        and runs at most once successfully per level until close(). Access and
-        construction serialize; the builder must not call back into this source.
-        Builder errors propagate unchanged and the failed bath is not cached.
-        """
-        with self._lock:
-            if level not in self._secular_baths:
-                self._secular_baths[level] = build(self._model_locked(level))
-            return self._secular_baths[level]
 
     def register_shift(self, shift: SegmentShift) -> bytes:
         """Register a correction and return its span-independent content bytes.
@@ -639,9 +620,12 @@ class ModelSource:
         sharing this source drains. Repeated close leaves caches and owned
         history empty.
         """
+        # Kernels import the model records from this module.
+        from .kernels._secular import release_source_baths
+
         with self._lock:
             self._models.clear()
-            self._secular_baths.clear()
+            release_source_baths(self)
             self._shift_models.clear()
             self._shifts.clear()
             if self._owns_history:
