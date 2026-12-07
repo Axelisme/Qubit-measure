@@ -41,6 +41,19 @@ selection. An empty list allows no family. An unknown name raises before
 planning. During migration, the `Engine` constructor still accepts the same
 allowlist. If both entries get a list, their sets of names must agree.
 
+Use `routes={RowKey(0, 17, 2): Use("dop853")}` to select a family for one
+segment. Import `RowKey` and `Use` from `zcu_tools.simulate.routing`. The key
+refers to the final batches passed to evolve, not to the original acquisition
+before clipping or projection. Unlisted segments use default selection.
+A route outside the allowlist, an unknown row or family, or a `gate_cache`
+route raises `ValueError`. Shared prefixes can be reused only when the
+instructions for the prefix rows match.
+
+`Use(family, check_guard=False)` requests skipping the accuracy check, not
+preconditions or playback preparation. Only families without a separable
+accuracy check currently honor this option fully; other families still run
+their existing guards.
+
 The exports in [__init__.py](__init__.py) fall into these groups:
 
 | Purpose | Exports |
@@ -405,8 +418,9 @@ See [ADR-0078](../../../../docs/adr/0078-evolution-module-boundary.md).
 `routing.inspect_dispatch(engine, source, batches, families=..., budget=...)`
 returns a `DispatchInspection` without evolving the user's timelines. It uses
 the same allowlist, candidate ordering, guards and complete-inventory pricing
-as `routing.evolve`. `Engine.inspect_dispatch` forwards to the same classifier
-during migration.
+as `routing.evolve` without `routes`. Inspection does not accept per-segment
+instructions. `Engine.inspect_dispatch` forwards to the same classifier during
+migration.
 Guards can evolve their own probes: Floquet computes a one-period propagator,
 and a sampled multitone RWA group that wins pricing compares fixed probe
 endpoints. When OpenCL availability could change a sampled group's selection,
@@ -419,8 +433,9 @@ Source, batch, budget, cancellation and failure
 contracts match `evolve`; an exhausted candidate round raises `NoValidKernel`.
 
 `rows` follows input batch order, point order, then split-span order.
-Each row's `RowKey` contains the zero-based batch index, caller point ID and
-zero-based chronological segment index. Segment indices include drive, flux,
+Each row's `RowKey(batch_index, point_id, segment_index)` contains the zero-based
+batch index (including empty batches), caller point ID and zero-based
+chronological segment index. Segment indices include drive, flux,
 plateau and explicit boundary splits. Continuations number only retained spans
 at or after `start_ns`. Each row also reports absolute `start_ns` and `duration_ns`.
 
@@ -1518,9 +1533,10 @@ through Engine storage.
 
 Callers retaining complete exact-content preparations pass
 `reuse_key=content_digest` to `routing.evolve`, then call
-`routing.reuse(engine, source, content_digest, families=..., cancel=event)`.
-Pass the same budget and family allowlist as the original evolve. The allowlist
-is compared separately from the physical digest; a different set of names
+`routing.reuse(engine, source, content_digest, families=..., routes=..., cancel=event)`.
+Pass the same budget, effective family allowlist and per-segment instructions
+as the original evolve. Routing policy is compared by value, separately from
+the physical digest. A different key, family or `check_guard` instruction
 returns False. The caller invalidates on input, source, Engine or budget changes.
 Evolution retains immutable inventory and usage-independent pricing facts.
 It reprices current source usage without constructing geometry or a WorkPlan.

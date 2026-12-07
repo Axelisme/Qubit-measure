@@ -12,17 +12,20 @@ from ._deferred_dispatch import deferred_selector
 from ._dispatch import classify
 from ._parallel import Executor
 from ._planning import Geometry
+from ._routing_policy import Use
 from ._schedule import Schedule
 from ._validation import owned
 from .kernel import Kernel, KernelContext, PrefixOpenCLQuote, SegmentTable
 from .secular import FluxWaveform
 
 
-def certify(table: SegmentTable) -> SegmentTable:
+def certify(table: SegmentTable, routes: Mapping[int, Use]) -> SegmentTable:
     """Group repeated nonempty prefixes of single constant-tone candidates.
 
     Compare every active tone's physical envelope identity, not its table index.
     Keep the first waveform sample at/after the probe for interpolation closure.
+    Prefix rows must also have matching instructions, including the guard flag.
+    The upcoming probe row does not belong to the history being shared.
     Source and initial density are common to this whole plan, never persisted.
     """
     groups: list[int | None] = [None] * len(table.timeline)
@@ -69,7 +72,7 @@ def certify(table: SegmentTable) -> SegmentTable:
                 for i in table.tone_envelope[row, :count]
             )
         signatures.append(b"".join((*key, table.folded_channel_key(row))))
-    matches: dict[tuple[bytes, ...], list[int]] = {}
+    matches: dict[tuple[tuple[bytes, ...], tuple[tuple[int, Use], ...]], list[int]] = {}
     starts = np.searchsorted(table.timeline, table.timeline[candidates], side="left")
     for row, first in zip(candidates, starts, strict=True):
         key = (*signatures[first:row], table.level[row].tobytes(), table.shift(row))
@@ -82,7 +85,12 @@ def certify(table: SegmentTable) -> SegmentTable:
             )
             b = min(b, a + endpoint + 1)
             key += (waveform.time_ns[a:b].tobytes(), waveform.flux[a:b].tobytes())
-        matches.setdefault(key, []).append(int(row))
+        instructions = (
+            tuple((i - first, routes[i]) for i in range(first, row) if i in routes)
+            if routes
+            else ()
+        )
+        matches.setdefault((key, instructions), []).append(int(row))
     for rows in matches.values():
         if len(rows) < 2:
             continue
@@ -147,6 +155,11 @@ def _representative(geometry: Geometry, first: int, stop: int) -> Geometry:
         geometry.flux_drive[first:stop],
         geometry.reject_jump_flux[first:stop],
         geometry.prefix_paths,
+        routes={
+            row - first: use
+            for row, use in geometry.routes.items()
+            if first <= row < stop
+        },
     )
 
 

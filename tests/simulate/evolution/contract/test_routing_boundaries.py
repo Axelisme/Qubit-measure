@@ -890,7 +890,7 @@ def test_profitable_gate_reuse_pays_only_its_own_build() -> None:
         query = engine.inspect_dispatch(case.source, (case.batch, rare))
     assert result.paths.segments_by_kernel == {"multitone_gate": count, "dop853": 1}
     assert result.paths.routing["multitone_gate"].prepare_key_builds == 1
-    rare_rows = [row for row in query.rows if row.key.batch == 1]
+    rare_rows = [row for row in query.rows if row.key.batch_index == 1]
     assert len(rare_rows) == 1
     assert rare_rows[0].family == "dop853"
     assert {c.family: c.guard for c in rare_rows[0].candidates} == {

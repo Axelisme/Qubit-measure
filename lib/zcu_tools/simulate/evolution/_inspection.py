@@ -10,7 +10,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 if TYPE_CHECKING:
-    from ._dispatch import Dispatch
+    from ._dispatch_plan import Dispatch
     from ._planning import Geometry
     from .engine import TimelineBatch
     from .kernel import SegmentTable
@@ -25,16 +25,16 @@ type GuardDecision = Literal[
 class RowKey:
     """Identify one final split segment in the caller's input.
 
-    batch: zero-based index in the batches sequence, including empty batches.
-    point: caller's TimelineBatch.points value, not its array position.
-    segment: zero-based chronological split-span index within that point.
+    batch_index: zero-based index in the batches sequence, including empty batches.
+    point_id: caller's TimelineBatch.points value, not its array position.
+    segment_index: zero-based chronological split-span index within that point.
         Splits include flux, drive/plateau and explicit segment boundaries.
         Continuations number only the retained spans at/after start_ns.
     """
 
-    batch: int
-    point: int
-    segment: int
+    batch_index: int
+    point_id: int
+    segment_index: int
 
 
 @dataclass(frozen=True)

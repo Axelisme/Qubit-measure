@@ -1,7 +1,7 @@
 """Vectorized event geometry for one acquire, without point-wise Python loops."""
 
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Collection, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 from numba import njit
@@ -17,6 +17,8 @@ from ._carrier_fold import (
     fold_row,
     repeated_carrier_rows,
 )
+from ._inspection import RowKey
+from ._routing_policy import Use
 from .engine import DriveTrack, EnvelopeSpec, PathDiagnostics, TimelineBatch
 from .kernel import SegmentTable
 from .secular import FluxWaveform, ModelSource, StarkOrderInversion
@@ -35,6 +37,7 @@ class Geometry:
     initial_densities optionally supplies point-aligned DC input matrices; None
     uses the common source input and enables shared-prefix/input preparation.
     stark_order_inversions records shifted segments outside dispersive validity.
+    routes is sparse and indexed by row within this geometry's table.
     plan(source, batches) constructs geometry without evolving a density.
     """
 
@@ -45,6 +48,7 @@ class Geometry:
     prefix_paths: Mapping[int, PathDiagnostics] = field(default_factory=dict)
     initial_densities: NDArray[np.complex128] | None = None
     stark_order_inversions: tuple[StarkOrderInversion, ...] = ()
+    routes: Mapping[int, Use] = field(default_factory=dict)
 
     @property
     def resume_rows(self) -> NDArray[np.int64]:
@@ -366,6 +370,40 @@ def batch_boundaries(batch: TimelineBatch, plateau_cache: _PlateauCache):
     return _boundaries(batch, tracks)
 
 
+def _retained_boundaries(batch: TimelineBatch, plateau_cache: _PlateauCache):
+    events, end, flux_point = batch_boundaries(batch, plateau_cache)
+    if batch.start_ns is not None:
+        selected = events["time"] >= batch.start_ns[events["timeline"]]
+        events, end = events[selected], end[selected]
+    return events, end, flux_point
+
+
+def validate_route_rows(
+    batches: Sequence[TimelineBatch], keys: Collection[RowKey]
+) -> None:
+    """Reject unknown final rows before model building or capture starts."""
+    counts: dict[int, dict[int, int]] = {}
+    plateau_cache: _PlateauCache = {}
+    for key in keys:
+        index = key.batch_index
+        if not 0 <= index < len(batches):
+            raise ValueError(f"no segment matches {key}")
+        if index not in counts:
+            batch = batches[index]
+            events, _, _ = _retained_boundaries(batch, plateau_cache)
+            counts[index] = dict(
+                zip(
+                    batch.points.tolist(),
+                    np.bincount(
+                        events["timeline"], minlength=len(batch.points)
+                    ).tolist(),
+                    strict=True,
+                )
+            )
+        if not 0 <= key.segment_index < counts[index].get(key.point_id, 0):
+            raise ValueError(f"no segment matches {key}")
+
+
 def _batch_geometry(
     batch: TimelineBatch,
     source: ModelSource,
@@ -373,10 +411,7 @@ def _batch_geometry(
     drives: FoldedDrives,
 ) -> Geometry:
     tracks = tuple(_track_geometry(track, plateau_cache) for track in batch.tracks)
-    events, end, flux_point = batch_boundaries(batch, plateau_cache)
-    if batch.start_ns is not None:
-        selected = events["time"] >= batch.start_ns[events["timeline"]]
-        events, end = events[selected], end[selected]
+    events, end, flux_point = _retained_boundaries(batch, plateau_cache)
     point, start = events["timeline"], events["time"]
     duration = end - start
     flux_events = _events(flux_point, batch.flux.start_ns)
@@ -470,9 +505,13 @@ def _shift_contents(batch, point, start, levels, source):
 
 
 def plan(
-    source: ModelSource, batches: Sequence[TimelineBatch], *, cancel: CancellationQuery
+    source: ModelSource,
+    batches: Sequence[TimelineBatch],
+    *,
+    cancel: CancellationQuery,
+    routes: Collection[tuple[RowKey, Use]] = (),
 ) -> tuple[Geometry, ModelSource]:
-    """Return global geometry and its numerical source; check cancellation between batches."""
+    """Build global geometry, binding validated routes; check cancellation between batches."""
     plateau_cache: _PlateauCache = {}
     drives = FoldedDrives(source)
     geometries = []
@@ -480,7 +519,23 @@ def plan(
         geometries.append(_batch_geometry(batch, source, plateau_cache, drives))
         if cancel.is_set():
             raise Cancelled()
-    return _merge_geometries(source, batches, geometries), drives.source(batches)
+    geometry = _merge_geometries(source, batches, geometries)
+    if routes:
+        timeline_for = {
+            point: index for index, point in enumerate(geometry.points.tolist())
+        }
+        bound = {
+            int(np.searchsorted(geometry.table.timeline, timeline_for[key.point_id]))
+            + key.segment_index: use
+            for key, use in routes
+        }
+        geometry = replace(geometry, routes=bound)
+    # Prefix certificates and input bindings require a shared source density.
+    if geometry.initial_densities is None:
+        from ._prefix import certify
+
+        geometry = replace(geometry, table=certify(geometry.table, geometry.routes))
+    return geometry, drives.source(batches)
 
 
 def _merge_geometries(
@@ -565,19 +620,12 @@ def _merge_geometries(
             else None
         ),
     )
-    from ._prefix import certify
-
-    initial = _initial_densities(source, batches)
-    # Prefix certificates and input bindings assume a shared source density.
-    # Continuations retain model-only preparations, not that input shortcut.
-    if initial is None:
-        combined = certify(combined)
     return Geometry(
         combined,
         points,
         np.concatenate([g.flux_drive for g in geometries]),
         np.concatenate([g.reject_jump_flux for g in geometries]),
-        initial_densities=initial,
+        initial_densities=_initial_densities(source, batches),
         stark_order_inversions=tuple(inversions),
     )
 

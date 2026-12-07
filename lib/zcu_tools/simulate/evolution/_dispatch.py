@@ -1,8 +1,8 @@
 """Cross-family order and costs; kernels own numerical guards and family-local reuse."""
 
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, replace
 from itertools import chain
 
 import numpy as np
@@ -14,6 +14,7 @@ from zcu_tools.simulate.boundary import CancellationQuery, Cancelled
 from ._capture import CaptureRound
 from ._carrier_plan import populate_carrier_plan, ramp_families_for_rows
 from ._common_frame_dispatch import preferred as common_frame_preferred
+from ._dispatch_plan import Dispatch, Selection, ShapedPlan, diagnostics
 from ._dop853_dispatch import direct_plans, opencl_rows
 from ._gain_plan import plan_gain_groups
 from ._inspection import DispatchCandidate, GuardDecision, needs_prefix_input
@@ -26,6 +27,7 @@ from ._multitone_dispatch import (
 from ._parallel import Executor
 from ._planning import Geometry
 from ._prepare_keys import KeyGroups, group_keys
+from ._routing_policy import Use
 from ._shaped_dispatch import (
     populate_single_gate_plan,
     preference,
@@ -34,7 +36,6 @@ from ._shaped_dispatch import (
 from ._shared_multitone_dispatch import route_sampled, split_gate_outsiders
 from ._slow_dispatch import direct_preferred as slow_direct_preferred
 from ._two_tone_dispatch import first_candidate
-from .engine import PathDiagnostics
 from .exceptions import NoValidKernel
 from .kernel import (
     GuardPreparation,
@@ -107,111 +108,6 @@ def _domains(geometry: Geometry) -> dict[str, NDArray[np.bool_]]:
         "two": ordinary & (table.tones == 2) & constant,
         "multiple": ordinary & (((table.tones == 2) & ~constant) | (table.tones >= 3)),
     }
-
-
-@dataclass(frozen=True)
-class ShapedPlan:
-    """Acquire-wide shaped costs, fixed before any numerical guard.
-
-    rows: all ordinary shaped global rows, in ascending order.
-    order: (len(rows), 3) cheapest-first gate_cache/period_table/dop853 names.
-    Workers borrow these arrays and never recalculate reuse from their subset.
-    """
-
-    rows: NDArray[np.int64]
-    order: NDArray[np.str_]
-
-
-@dataclass(frozen=True)
-class Selection:
-    """Resolve deferred global rows inside their single timeline worker.
-
-    rows: global rows owned by this worker's timeline.
-    shaped: acquire-wide cost plan, or None if no selected row is shaped.
-    two_tone_first: global-row cheaper family names, or None without two tones.
-    names: caller-accepted family context for timeline-local frame planning.
-    plans: caller-accepted decisions to retain in the timeline-local plan.
-    A selection disables further deferral and retains accepted guard products.
-    """
-
-    rows: NDArray[np.int64]
-    shaped: ShapedPlan | None
-    rejected: Mapping[str, NDArray[np.bool_]]
-    two_tone_first: NDArray[np.str_] | None = None
-    names: NDArray[np.str_] | None = None
-    plans: Mapping[str, RowPlan] = field(default_factory=dict)
-
-
-@dataclass(frozen=True)
-class Dispatch:
-    """Call-local interval execution plan, consumed by Schedule.
-
-    Within the classified scope, every pending interval is covered exactly once:
-    all Geometry.pending rows for an acquire, or Selection.rows for one worker.
-    Each has a nonempty family in names, or a True deferred bit with the contingent
-    Selection(rows, shaped, rejected) resolved by its timeline worker. Already
-    adopted prefix intervals are excluded. Schedule owns ordering and coverage;
-    callers must not reclassify accepted rows or reconstruct guard products.
-    This plan belongs to the same geometry, registry, source and budget for one
-    evolve, not to shadow assignment or portable replay.
-
-    names: family per global row; empty deferred slices are filled by their worker.
-    diagnostics: counts for decisions resolved so far, refreshed after workers join.
-    costs: nonnegative scheduling estimates, including provisional deferred costs.
-    preparations: accepted caller guard products, grouped by family.
-    deferred: worker-owned row mask, or None when no rows need worker classification.
-    shaped: fixed acquire-wide cost plan, or None when no shaped work exists.
-    rejected: caller guard decisions to skip in worker-local fallback chains.
-    two_tone_first: global-row cheaper family names fixed before either guard;
-        None when no constant two-tone candidates exist.
-    plans: immutable family-owned global-row decisions passed unchanged to apply;
-        plans live only for this evolve.
-    chain: global-row chain IDs; -1 for independent rows. A timeline worker
-        replaces provisional decisions locally after its deferred guards finish.
-    opencl_rows: read-only global-row mask offering ready DOP853 endpoints to
-        OpenCL, or None when no such routes are offered.
-    """
-
-    names: NDArray[np.str_]
-    diagnostics: PathDiagnostics
-    costs: NDArray[np.float64]
-    preparations: Mapping[str, tuple[GuardPreparation, ...]] = field(
-        default_factory=dict
-    )
-    deferred: NDArray[np.bool_] | None = None
-    shaped: ShapedPlan | None = None
-    rejected: Mapping[str, NDArray[np.bool_]] = field(default_factory=dict)
-    two_tone_first: NDArray[np.str_] | None = None
-    plans: Mapping[str, RowPlan] = field(default_factory=dict)
-    chain: NDArray[np.int64] = field(
-        default_factory=lambda: np.empty(0, dtype=np.int64)
-    )
-    opencl_rows: NDArray[np.bool_] | None = None
-
-
-def diagnostics(table: SegmentTable, names: NDArray[np.str_]) -> PathDiagnostics:
-    """Count resolved global rows and distinct timeline/family pairs.
-
-    Empty names denote deferred rows and are omitted until workers resolve them.
-    This function does not run guards or alter names.
-    """
-    rows = np.flatnonzero(names != "")
-    unique, counts = np.unique(names[rows], return_counts=True)
-    pairs = np.empty(len(rows), dtype=[("name", "U16"), ("timeline", "i8")])
-    pairs["name"], pairs["timeline"] = names[rows], table.timeline[rows]
-    point_names, point_counts = np.unique(np.unique(pairs)["name"], return_counts=True)
-    return PathDiagnostics(
-        dict(zip(unique.tolist(), counts.tolist(), strict=True)),
-        dict(zip(point_names.tolist(), point_counts.tolist(), strict=True)),
-        duration_ns_by_kernel={
-            str(name): float(np.sum(table.duration_ns[names == name]))
-            for name in unique
-        },
-        point_members={
-            str(name): tuple(np.unique(table.timeline[names == name]).tolist())
-            for name in point_names
-        },
-    )
 
 
 def require(
@@ -442,13 +338,14 @@ class Classifier:
         kernel: Kernel,
         rows: NDArray[np.int64],
         eager_guard_rows: NDArray[np.int64] | None,
+        context: KernelContext,
     ) -> Iterable[_Guarded | None]:
         """Guard shared keys and preserve batching for any advanced local Sambe keys."""
         if self.selection is not None and not isinstance(kernel, CommonFrameKernel):
             # This worker owns one timeline. A single batch lets the kernel
             # reuse call-local work across distinct prepare keys, then drop it.
-            return (_guard_key(kernel, self.table, self.context, rows),)
-        groups = group_keys(kernel, self.table, rows, self.context)
+            return (_guard_key(kernel, self.table, context, rows),)
+        groups = group_keys(kernel, self.table, rows, context)
         # A common refusal must reach the caller's complete legacy key groups.
         # Deferring a unique common key can otherwise split one shared Floquet
         # (or RWA) build into one build per timeline after the refusal.
@@ -462,7 +359,7 @@ class Classifier:
         if eager_guard_rows is not None and len(eager_guard_rows):
             seeded = np.zeros(len(groups.keys), dtype=bool)
             seeded[groups.inverse[np.isin(rows, eager_guard_rows)]] = True
-            eager = _eager_sambe_keys(groups, self.table, self.context, seeded)
+            eager = _eager_sambe_keys(groups, self.table, context, seeded)
             eager_rows = eager[groups.inverse]
             resolved |= eager_rows
             # Rows advanced only for Sambe reuse keep worker fallback if refused.
@@ -486,9 +383,9 @@ class Classifier:
         def guard(selected: NDArray[np.int64]) -> _Guarded:
             handoff = None
             if self.common_handoffs and isinstance(kernel, CommonFrameKernel):
-                key = kernel.prepare_keys(self.table, selected[:1], self.context)[0]
+                key = kernel.prepare_keys(self.table, selected[:1], context)[0]
                 handoff = self.common_handoffs.get(key.tobytes())
-            return _guard_key(kernel, self.table, self.context, selected, handoff)
+            return _guard_key(kernel, self.table, context, selected, handoff)
 
         if (
             self.pool is not None
@@ -531,12 +428,17 @@ class Classifier:
         kernel: Kernel,
         rows: NDArray[np.int64],
         eager_sambe_rows: NDArray[np.int64] | None,
+        *,
+        check_guard: bool,
     ) -> Iterable[_Guarded | None]:
-        """Evaluate non-build guards and eager group decisions in this scope."""
+        """Evaluate a group with its explicit accuracy-check policy."""
+        context = (
+            self.context if check_guard else replace(self.context, check_guard=False)
+        )
         if kernel.guard_builds:
-            return self.guard_keys(kernel, rows, eager_sambe_rows)
-        with self.context.work_plan.routing.measure(kernel.name, "prepare"):
-            accepted = kernel.guard(self.table, rows, self.context)
+            return self.guard_keys(kernel, rows, eager_sambe_rows, context)
+        with context.work_plan.routing.measure(kernel.name, "prepare"):
+            accepted = kernel.guard(self.table, rows, context)
         return (_Guarded(rows[accepted], rows[~accepted], ()),)
 
     def try_kernel(
@@ -545,12 +447,15 @@ class Classifier:
         rows: NDArray[np.int64],
         *,
         eager_guard_rows: NDArray[np.int64] | None = None,
+        check_guard: bool = True,
     ) -> NDArray[np.int64]:
         """Guard rows once; advance Sambe groups needed for shared fallbacks."""
         eligible = self.eligible_rows(kernel, rows)
         if not len(eligible):
             return rows
-        for result in self.guard_outcomes(kernel, eligible, eager_guard_rows):
+        for result in self.guard_outcomes(
+            kernel, eligible, eager_guard_rows, check_guard=check_guard
+        ):
             if result is None:
                 raise RuntimeError("guard job returned no decision")
             self.names[result.rows] = kernel.name
@@ -633,6 +538,9 @@ class Classifier:
         reason = {
             "full_loss": "; collapse operators require CPU dop853",
             "full_loss_flux": "; collapse operators require fixed flux and no supplied flux waveform",
+            "explicit": f"; requested family {attempted[0]!r} did not admit the segment"
+            if attempted
+            else "",
         }.get(domain, "")
         points = np.unique(self.geometry.points[self.table.timeline[rows]]).tolist()
         raise NoValidKernel(
@@ -701,7 +609,41 @@ class Classifier:
         groups = group_keys(period, self.table, candidates, self.context)
         return candidates[groups.shared[groups.inverse]]
 
+    def classify_routes(self) -> None:
+        """Route pins without allowing a refusal to fall back to the default order."""
+        groups: dict[Use, list[int]] = defaultdict(list)
+        for row, use in sorted(self.geometry.routes.items()):
+            if self.scope[row]:
+                groups[use].append(row)
+                self.scope[row] = False
+        for use, members in groups.items():
+            rows = np.asarray(members, dtype=np.int64)
+            eligible = self.explicit_candidates(use.family, rows)
+            if len(eligible) != len(rows):
+                self.reject("explicit", rows[~np.isin(rows, eligible)], (use.family,))
+            kernel = require(self.kernels, use.family, self.table, rows)
+            remaining = self.try_kernel(kernel, rows, check_guard=use.check_guard)
+            if len(remaining):
+                self.reject("explicit", remaining, (use.family,))
+
+    def explicit_candidates(
+        self, family: str, rows: NDArray[np.int64]
+    ) -> NDArray[np.int64]:
+        """Keep shared dispatch preconditions and the shape assumed by key builders."""
+        rows = rows[~self.geometry.reject_jump_flux[rows]]
+        if family != "dop853":
+            rows = rows[~self.table.has_collapse_operators[rows]]
+        if family in ("adiabatic_map", "flux_dop853"):
+            return rows
+        rows = rows[~self.geometry.flux_drive[rows]]
+        if family in ("period_table", "shaped_sambe"):
+            return rows[self.table.tones[rows] == 1]
+        if family == "floquet":
+            return rows[self.domains["two"][rows]]
+        return rows
+
     def classify(self) -> Dispatch:
+        self.classify_routes()
         rows = np.flatnonzero(self.scope)
         with_jumps = rows[self.table.has_collapse_operators[rows]]
         self.accept("full_loss_flux", rows[self.geometry.reject_jump_flux[rows]], ())
@@ -737,6 +679,7 @@ class Classifier:
         if isinstance(rwa, MultitoneRWAKernel) and (np.any(sampled) or len(late)):
             diverted = route_sampled(self, multiple[sampled], late, rwa)
             self.classify_multiple(late, diverted)
+        self.retain_floquet_plan()
         return self._result()
 
     def classify_slow(self, rows: NDArray[np.int64]) -> None:
@@ -893,7 +836,6 @@ class Classifier:
             (*prefix, "floquet", "dop853"),
             cost_skipped=("common_frame",),
         )
-        self.retain_floquet_plan()
 
     def retain_floquet_plan(self) -> None:
         """Keep caller-accepted admissions alongside this timeline's guard results."""

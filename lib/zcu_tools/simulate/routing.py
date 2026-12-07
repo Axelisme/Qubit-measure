@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import time
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from contextlib import closing, nullcontext
 from dataclasses import replace
 from threading import Event
@@ -20,6 +20,7 @@ from .evolution import (
     EvolutionResult,
     ModelSource,
     PathDiagnostics,
+    RowKey,
     SampledRWAProbeMemo,
     TimelineBatch,
 )
@@ -30,9 +31,9 @@ from .evolution._dop853_dispatch import with_opencl
 from .evolution._input_key import input_key
 from .evolution._inspection import report
 from .evolution._parallel import execution_pool, native_limit
-from .evolution._planning import Geometry, plan
+from .evolution._planning import Geometry, plan, validate_route_rows
 from .evolution._prefix import PrefixResolver
-from .evolution._routing_policy import RoutingPolicy
+from .evolution._routing_policy import RoutingPolicy, Use
 from .evolution._schedule import Schedule
 from .evolution._validation import project_readout_densities
 from .evolution.kernel import KernelContext
@@ -40,10 +41,14 @@ from .evolution.routing_history import RoutingHistory
 from .evolution.telemetry import warn_stark_order
 from .evolution.workplan import WorkPlan
 
-__all__ = ["RoutingHistory", "evolve", "inspect_dispatch", "reuse"]
+__all__ = ["RoutingHistory", "RowKey", "Use", "evolve", "inspect_dispatch", "reuse"]
 
 
-class _EvolveOptions(TypedDict, total=False):
+class _RouteOptions(TypedDict, total=False):
+    routes: Mapping[RowKey, Use] | None
+
+
+class _EvolveOptions(_RouteOptions, total=False):
     cancel: CancellationQuery | None
     reuse_key: bytes | None
     capture: CaptureBuffer | None
@@ -88,6 +93,10 @@ def evolve(
     uses the Engine's temporary constructor allowlist, or allows all families.
     An empty collection permits no nonempty domain. Unknown names or a list
     conflicting with the Engine's constructor list raise ValueError at entry.
+    routes: sparse per-segment instructions keyed by RowKey within these batches.
+    None or an empty mapping keeps default selection for every segment. Unknown
+    rows, unsupported families or instructions outside the allowlist raise
+    ValueError before preparing work.
     reuse_key: optional bytes digest of
     every input used by a caller-retained result, including any downstream
     inputs not present in batches. None skips registration for reuse(). A
@@ -134,7 +143,11 @@ def evolve(
     """
     if unexpected := options.keys() - _EvolveOptions.__annotations__.keys():
         raise TypeError(f"unknown evolve keyword arguments: {sorted(unexpected)}")
-    policy = RoutingPolicy.resolve(families, legacy=engine.legacy_families)
+    policy = RoutingPolicy.resolve(
+        families, legacy=engine.legacy_families, routes=options.get("routes")
+    )
+    if policy.routes:
+        validate_route_rows(batches, tuple(key for key, _ in policy.routes))
     cancel = _cancel_query(options.get("cancel"))
     capture = options.get("capture")
     recording_scope = (
@@ -156,7 +169,7 @@ def evolve(
                 PathDiagnostics(),
             )
         frontend_started = time.thread_time() if telemetry else 0.0
-        geometry, planned = plan(source, batches, cancel=cancel)
+        geometry, planned = plan(source, batches, cancel=cancel, routes=policy.routes)
         if cancel.is_set():
             raise Cancelled()
         content_key = input_key(source, batches, budget, geometry.table)
@@ -310,22 +323,28 @@ def reuse(
     families: Collection[str] | None = None,
     budget: float = 1e-3,
     cancel: CancellationQuery | None = None,
+    **options: Unpack[_RouteOptions],
 ) -> bool:
     """Reprice routing before reusing a caller-owned exact-content result.
 
     Use the same engine, source, key (the original evolve's reuse_key), budget
-    and effective families as the call that produced the result. The caller
-    must invalidate on any physical input change. True records the acquire's
-    inventory without numerical work. False records nothing: evolve again.
-    A different source, budget or normalized allowlist, cleared history,
-    eviction, disabled residency or changed route returns False. Inspection
+    and effective families as the call that produced the result. Supply the same
+    routes mapping by value, including each Use.check_guard; None and an empty
+    mapping are equivalent. The caller must invalidate on any physical input
+    change. True records the acquire's inventory without numerical work. False
+    records nothing: evolve again. A different source, budget or policy,
+    cleared history, eviction, disabled residency or changed route returns False. Inspection
     does not register facts. Serialize checks and evolves sharing a source.
 
     Unknown families or a conflict with the Engine constructor allowlist raise
     ValueError, a closed Engine raises RuntimeError, and a set cancel query
     raises Cancelled. None for cancel disables cancellation.
     """
-    policy = RoutingPolicy.resolve(families, legacy=engine.legacy_families)
+    if unexpected := options.keys() - _RouteOptions.__annotations__.keys():
+        raise TypeError(f"unknown reuse keyword arguments: {sorted(unexpected)}")
+    policy = RoutingPolicy.resolve(
+        families, legacy=engine.legacy_families, routes=options.get("routes")
+    )
     with engine.execution_session() as execution:
         if cancel is not None and cancel.is_set():
             raise Cancelled()
