@@ -121,13 +121,15 @@ def test_acquire_passes_family_policy_and_propagates_engine_failure(six_engines)
     try:
         error = RuntimeError("numeric backend rejected fixture")
         for engine in six_engines:
-            assert engine.requested_families == families
             engine.error = error
         with pytest.raises(
             RuntimeError, match="numeric backend rejected fixture"
         ) as caught:
             read_program(env).acquire(env.soc, progress=False)
         assert caught.value is error
+        assert [
+            engine.requested_families for engine in six_engines if engine.calls
+        ] == [families]
     finally:
         try:
             env.close()

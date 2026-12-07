@@ -4,6 +4,7 @@ from contextlib import closing
 from dataclasses import replace
 
 import numpy as np
+from zcu_tools.simulate import routing
 from zcu_tools.simulate.evolution import (
     Engine,
     EnvelopeSpec,
@@ -25,12 +26,14 @@ def test_t6_density_is_independent_of_workers_order_and_history() -> None:
     expected = converged_reference(source, batch).density
     tolerance = 1e-3
     for workers in (1, 2):
-        with closing(Engine(workers, families=("t6",))) as engine:
+        with closing(Engine(workers)) as engine:
             source.history.clear()
             for clear in (False, False, True):
                 if clear:
                     source.history.clear()
-                result = engine.evolve(source, (batch,), telemetry=True)
+                result = routing.evolve(
+                    engine, source, (batch,), telemetry=True, families=("t6",)
+                )
                 assert result.paths.segments_by_kernel == {"t6": count}
                 assert result.paths.routing["t6"].rows == count
                 np.testing.assert_allclose(
@@ -41,7 +44,7 @@ def test_t6_density_is_independent_of_workers_order_and_history() -> None:
                 points=batch.points[::-1],
                 tracks=(replace(tone, phase_rad=tone.phase_rad[::-1]),),
             )
-            result = engine.evolve(source, (reversed_batch,))
+            result = routing.evolve(engine, source, (reversed_batch,), families=("t6",))
             np.testing.assert_allclose(
                 result.densities, expected[::-1], rtol=0, atol=tolerance
             )
@@ -58,15 +61,19 @@ def test_t6_direct_continuation_preserves_carrier_origin() -> None:
         segment_boundaries=((1.25,),) * 3,
     )
     expected = converged_reference(source, batch).density
-    with closing(Engine(1, families=("t6",))) as engine:
-        prefix = engine.evolve(source, (replace(batch, end_ns=np.full(3, 1.25)),))
-        continued = engine.evolve(
+    with closing(Engine(1)) as engine:
+        prefix = routing.evolve(
+            engine, source, (replace(batch, end_ns=np.full(3, 1.25)),), families=("t6",)
+        )
+        continued = routing.evolve(
+            engine,
             source,
             (
                 replace(
                     batch, start_ns=np.full(3, 1.25), initial_densities=prefix.densities
                 ),
             ),
+            families=("t6",),
         )
     np.testing.assert_allclose(continued.densities, expected, rtol=0, atol=1e-3)
 
@@ -91,8 +98,8 @@ def test_translated_start_and_phase_preserve_direct_density() -> None:
             ),
         ),
     )
-    with closing(Engine(1, families=("t6",))) as engine:
-        result = engine.evolve(source, (translated,))
+    with closing(Engine(1)) as engine:
+        result = routing.evolve(engine, source, (translated,), families=("t6",))
     np.testing.assert_allclose(result.densities, expected, rtol=0, atol=1e-3)
 
 
@@ -119,6 +126,6 @@ def test_t6_direct_uses_shifted_energies_and_bath() -> None:
     shifted: TimelineBatch = replace(
         batch, segment_shifts=((SegmentShift(0, 2, delta, decay),),) * 3
     )
-    with closing(Engine(2, families=("t6",))) as engine:
-        result = engine.evolve(source, (shifted,))
+    with closing(Engine(2)) as engine:
+        result = routing.evolve(engine, source, (shifted,), families=("t6",))
     np.testing.assert_allclose(result.densities, expected, rtol=0, atol=1e-3)

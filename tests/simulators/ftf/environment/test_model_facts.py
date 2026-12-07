@@ -1,7 +1,7 @@
 """Physical model reuse at the acquire/engine and numeric-builder boundaries."""
 
 import weakref
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import replace
 from typing import override
 
@@ -11,7 +11,6 @@ from zcu_tools.device import DeviceManager
 from zcu_tools.simulate.boundary import CancellationQuery
 from zcu_tools.simulate.evolution import (
     CaptureBuffer,
-    Engine,
     EvolutionResult,
     ModelSource,
     SampledRWAProbeMemo,
@@ -22,6 +21,7 @@ from zcu_tools.simulators.ftf.environment import template as template_module
 from zcu_tools.simulators.ftf.physics import JointModel
 
 from tests.program._profiles import profile_soccfg
+from tests.simulators._engine import RoutingEngine
 from tests.simulators.ftf.environment._templates import (
     expect_statistics,
     request,
@@ -33,7 +33,7 @@ from tests.simulators.ftf.environment._templates import (
 pytestmark = pytest.mark.sim
 
 
-class ObservedEngine(Engine):
+class ObservedEngine(RoutingEngine):
     """Delegate real evolution without keeping the physical model alive."""
 
     def __init__(self):
@@ -41,11 +41,12 @@ class ObservedEngine(Engine):
         self.sources: list[weakref.ReferenceType[ModelSource]] = []
 
     @override
-    def evolve(
+    def route(
         self,
         source: ModelSource,
         batches: Sequence[TimelineBatch],
         *,
+        families: Collection[str] | None = None,
         budget: float = 1e-3,
         cancel: CancellationQuery | None = None,
         telemetry: bool = False,
@@ -54,9 +55,10 @@ class ObservedEngine(Engine):
         probe_memo: SampledRWAProbeMemo | None = None,
     ) -> EvolutionResult:
         self.sources.append(weakref.ref(source))
-        return super().evolve(
+        return super().route(
             source,
             batches,
+            families=families,
             budget=budget,
             cancel=cancel,
             telemetry=telemetry,

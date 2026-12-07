@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 from numpy.typing import NDArray
 from scipy.integrate import solve_ivp
+from zcu_tools.simulate import routing
 from zcu_tools.simulate.boundary import Cancelled
 from zcu_tools.simulate.evolution import (
     Engine,
@@ -59,7 +60,7 @@ def test_one_photon_half_life_preserves_reduced_qubit_coherence() -> None:
         ) as source,
         closing(Engine(1, backend="cpu")) as engine,
     ):
-        result = engine.evolve(source, (batch(1, duration=np.log(2) / kappa),))
+        result = routing.evolve(engine, source, (batch(1, duration=np.log(2) / kappa),))
 
     rho = result.densities[0]
     np.testing.assert_allclose(np.trace(rho[2:, 2:]), 0.5, atol=2e-6, rtol=0)
@@ -103,9 +104,9 @@ def test_full_loss_refuses_flux_controls_even_without_drive(
         ) as source,
         closing(Engine(1, backend="cpu")) as engine,
     ):
-        for run in (engine.inspect_dispatch, engine.evolve):
+        for run in (routing.inspect_dispatch, routing.evolve):
             with pytest.raises(NoValidKernel, match="collapse operators.*fixed flux"):
-                run(source, (timeline,))
+                run(engine, source, (timeline,))
 
 
 @pytest.mark.parametrize("split", [False, True], ids=["independent", "touching-spans"])
@@ -186,9 +187,11 @@ def test_phase_sensitive_jumps_agree_with_independent_lab_density(split: bool) -
                 ),
             )
         ) as source,
-        closing(Engine(1, families=("dop853",), backend="cpu")) as engine,
+        closing(Engine(1, backend="cpu")) as engine,
     ):
-        result = engine.evolve(source, (timeline,), budget=1e-8)
+        result = routing.evolve(
+            engine, source, (timeline,), budget=1e-8, families=("dop853",)
+        )
     np.testing.assert_allclose(
         in_lab(result.densities[0]), reference.y[:, -1].reshape(3, 3), rtol=0, atol=2e-7
     )
@@ -202,21 +205,21 @@ def test_full_loss_falls_back_to_cpu_direct_and_honors_allowlist() -> None:
         ) as source,
         closing(_two_level_source()) as control,
         closing(Engine(1)) as short_list,
-        closing(Engine(1, families=("t4",), backend="cpu")) as excluded,
+        closing(Engine(1, backend="cpu")) as excluded,
     ):
-        (row,) = short_list.inspect_dispatch(source, (timeline,)).rows
+        (row,) = routing.inspect_dispatch(short_list, source, (timeline,)).rows
         assert row.family == "dop853"
-        actual = short_list.evolve(source, (timeline,))
+        actual = routing.evolve(short_list, source, (timeline,))
         assert actual.paths.execution_device == "cpu"
         assert actual.paths.segments_by_kernel == {"dop853": 1}
-        baseline = short_list.evolve(control, (timeline,))
+        baseline = routing.evolve(short_list, control, (timeline,))
         assert baseline.paths.segments_by_kernel == {"t4": 1}
         np.testing.assert_array_equal(baseline.densities[0], control.initial_density)
-        for run in (excluded.inspect_dispatch, excluded.evolve):
+        for run in (routing.inspect_dispatch, routing.evolve):
             with pytest.raises(
                 NoValidKernel, match="collapse operators require CPU dop853"
             ) as error:
-                run(source, (timeline,))
+                run(excluded, source, (timeline,), families=("t4",))
             assert error.value.attempted == ()
 
 
@@ -264,12 +267,14 @@ def test_cancelled_full_loss_does_not_register_reuse() -> None:
             closing(Engine(1, backend="cpu")) as engine,
         ):
             with pytest.raises(Cancelled):
-                engine.evolve(source, (timeline,), cancel=stop, reuse_key=b"cancelled")
-            assert not engine.reuse(source, b"cancelled")
+                routing.evolve(
+                    engine, source, (timeline,), cancel=stop, reuse_key=b"cancelled"
+                )
+            assert not routing.reuse(engine, source, b"cancelled")
             stop.clear()
-            assert engine.evolve(source, (timeline,)).paths.segments_by_kernel == {
-                "dop853": 1
-            }
+            assert routing.evolve(
+                engine, source, (timeline,)
+            ).paths.segments_by_kernel == {"dop853": 1}
 
 
 def test_frozen_full_loss_evolves_identically_and_distinguishes_keys(
@@ -294,10 +299,10 @@ def test_frozen_full_loss_evolves_identically_and_distinguishes_keys(
             assert restored_model.identity == original_model.identity
             assert restored_model.content_identity == original_model.content_identity
             digest = reference_key(source, timeline).encode()
-            actual = engine.evolve(source, (timeline,), reuse_key=digest)
-            assert engine.reuse(source, digest)
-            assert not engine.reuse(changed, digest)
+            actual = routing.evolve(engine, source, (timeline,), reuse_key=digest)
+            assert routing.reuse(engine, source, digest)
+            assert not routing.reuse(engine, changed, digest)
             assert reference_key(changed, timeline) != digest.decode()
             assert reference_key(replay.source, replay.batch) == digest.decode()
-            rebuilt = engine.evolve(replay.source, (replay.batch,))
+            rebuilt = routing.evolve(engine, replay.source, (replay.batch,))
             np.testing.assert_array_equal(rebuilt.densities, actual.densities)

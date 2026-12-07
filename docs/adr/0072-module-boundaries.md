@@ -207,7 +207,7 @@ Lab 定義改動（含畫面）以 `experiment.probe` 分別驗 `run_stage`、`s
 
 `tools.family_pareto_results` 擁有結果型別、誤差、資格與 dominance；runner、report 和 summary 共用，report 不 import 執行入口。`tools.simulator_measurement` 管理 prepared session 的 mode transition、暖機、history 及 wall／process clock，`tools.paired_benchmark` 才擁有跨 worktree 的 controller、child、ABBA 統計與 telemetry 校準。
 
-**例子。** `family_pareto.select_inputs` 交出工具 `Input` 與原 `FrozenRecord`，metadata hash 用公開 `digest`；預設從共用清單只選已宣告的 Pareto 名稱，讀 payload 前先查重與必需名稱。單列 profile 可顯式選取，但不當 family 去留證據。`family_pareto.measure_family` 提供獨立 reference，將 observations 轉回原量表 schema；計時只包一次 `Engine.evolve`。來源、具名單選、批次 preflight、明確新增列與 exact name set 的契約見 [Freeze numeric scenes](../../tools/README.md#freeze-numeric-scenes) 和[共用清單與 Pareto 選集](../discussions/2026-11-17-pareto-selection-and-scene-append.md)。
+**例子。** `family_pareto.select_inputs` 交出工具 `Input` 與原 `FrozenRecord`，metadata hash 用公開 `digest`；預設從共用清單只選已宣告的 Pareto 名稱，讀 payload 前先查重與必需名稱。單列 profile 可顯式選取，但不當 family 去留證據。`family_pareto.measure_family` 提供獨立 reference，將 observations 轉回原量表 schema；計時只包一次 `routing.evolve`。來源、具名單選、批次 preflight、明確新增列與 exact name set 的契約見 [Freeze numeric scenes](../../tools/README.md#freeze-numeric-scenes) 和[共用清單與 Pareto 選集](../discussions/2026-11-17-pareto-selection-and-scene-append.md)。
 
 **邊界。** 計時 owner 只接準備好的 session callbacks，不 import 場景 producer、solver 或 tests。建構、history reset、暖機、誤差與 telemetry 整理在 timer 外。Sample 建構拒絕負值、NaN 與 infinity；秒數為零原樣記，不補 epsilon 或重取，process CPU 不必小於 wall。
 

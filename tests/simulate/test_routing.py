@@ -32,6 +32,18 @@ def test_invalid_allowlist_rejected_before_empty_acquire(
         operation(engine, src, (), families=families)
 
 
+def test_resolve_families_snapshots_allowlist_and_rejects_unknown_names():
+    requested = ["t4", "t4"]
+    resolved = routing.resolve_families(requested)
+    requested.append("dop853")
+
+    assert resolved == frozenset({"t4"})
+    assert routing.resolve_families(None) is None
+    assert routing.resolve_families([]) == frozenset()
+    with pytest.raises(ValueError, match="unknown.*not_a_family"):
+        routing.resolve_families(["not_a_family"])
+
+
 def test_reuse_requires_the_registered_allowlist():
     src, timeline = source(), batch(1)
     key = b"same physical input"

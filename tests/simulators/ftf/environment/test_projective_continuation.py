@@ -3,7 +3,7 @@
 import gzip
 import json
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from contextlib import closing
 from dataclasses import replace
 from threading import Event
@@ -14,7 +14,7 @@ import pytest
 from numpy.typing import NDArray
 from zcu_tools.device import DeviceManager
 from zcu_tools.program.v2.simulation import AcquireOutcome, IntegratedRound
-from zcu_tools.simulate import adc
+from zcu_tools.simulate import adc, routing
 from zcu_tools.simulate.boundary import CancellationQuery, PulseEnvelope, RoundRequest
 from zcu_tools.simulate.evolution import (
     Cancelled,
@@ -64,11 +64,12 @@ class HistoryEngine(EngineDouble):
         self.probe_memos: list[SampledRWAProbeMemo | None] = []
 
     @override
-    def evolve(
+    def route(
         self,
         source: ModelSource,
         batches: Sequence[TimelineBatch],
         *,
+        families: Collection[str] | None = None,
         budget: float = 1e-3,
         cancel: CancellationQuery | None = None,
         telemetry: bool = False,
@@ -76,9 +77,10 @@ class HistoryEngine(EngineDouble):
         capture: CaptureBuffer | None = None,
         probe_memo: SampledRWAProbeMemo | None = None,
     ) -> EvolutionResult:
-        result = super().evolve(
+        result = super().route(
             source,
             batches,
+            families=families,
             budget=budget,
             cancel=cancel,
             telemetry=telemetry,
@@ -126,11 +128,12 @@ class HistoryEngine(EngineDouble):
         )
 
     @override
-    def reuse(
+    def route_reuse(
         self,
         source: ModelSource,
         key: bytes,
         *,
+        families: Collection[str] | None = None,
         cancel: CancellationQuery | None = None,
         budget: float = 1e-3,
     ) -> bool:
@@ -555,11 +558,12 @@ class CaptureFailureEngine(EngineDouble):
     fail = False
 
     @override
-    def evolve(
+    def route(
         self,
         source: ModelSource,
         batches: Sequence[TimelineBatch],
         *,
+        families: Collection[str] | None = None,
         budget: float = 1e-3,
         cancel: CancellationQuery | None = None,
         telemetry: bool = False,
@@ -584,9 +588,10 @@ class CaptureFailureEngine(EngineDouble):
                         segments=(0,),
                         attempted=("dop853",),
                     )
-        return super().evolve(
+        return super().route(
             source,
             batches,
+            families=families,
             budget=budget,
             cancel=cancel,
             telemetry=telemetry,
@@ -636,7 +641,7 @@ def test_capture_provenance_cannot_override_span_metadata(captured_projective_so
             "span_ns": (),
         },
     ):
-        engine.evolve(model, batches, capture=buffer)
+        routing.evolve(engine, model, batches, capture=buffer)
 
     capture_id = read_capture_metadata(buffer.records[0])["capture_id"]
     assert capture.spans[capture_id] == {

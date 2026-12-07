@@ -75,7 +75,7 @@ the public experiment `run` and program acquire with production pacing and one
 native thread. Those historical measurement scripts are not part of the
 repository; the revisions and workloads above record those comparisons.
 
-Simulator benchmarks run at the `Engine.evolve` boundary, not through program
+Simulator benchmarks run at the `routing.evolve` boundary, not through program
 acquire. Kernel measurements use one segment with a fixed `families=` selection.
 Sequence measurements use multi-segment `TimelineBatch` inputs to measure total
 evolution time, excluding program compilation and ADC sampling. The

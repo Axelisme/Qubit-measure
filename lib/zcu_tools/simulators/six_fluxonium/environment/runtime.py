@@ -23,6 +23,7 @@ from zcu_tools.program.v2.simulation import (
     SimulationSoc,
     SimulationTiming,
 )
+from zcu_tools.simulate import routing
 from zcu_tools.simulate.adc import (
     round_statistics,
     sample_traces,
@@ -38,7 +39,6 @@ from zcu_tools.simulate.boundary import (
 from zcu_tools.simulate.evolution import (
     CaptureBuffer,
     Engine,
-    RoutingHistory,
     write_capture,
 )
 from zcu_tools.simulators.environment import SimulationEnvironment
@@ -144,7 +144,7 @@ class SixFluxoniumSource:
     new standalone requests. Truth I/O failures propagate. The caller retains
     device and injected clock ownership.
     history is borrowed by all six sources; None gives each ModelSource its own.
-    families restricts every source's Engine, including projection continuations;
+    families restricts every source's evolution, including projection continuations;
     unknown names raise on construction, unavailable domains raise on acquire.
     workers selects each source Engine's parallel width across timelines (default 1).
     Values below 1 raise ValueError. Sources are still prepared serially.
@@ -167,9 +167,10 @@ class SixFluxoniumSource:
         workers: int = 1,
         clock: SimulationClock | None = None,
         truth_log: Path | None = None,
-        history: RoutingHistory | None = None,
+        history: routing.RoutingHistory | None = None,
         families: Collection[str] | None = None,
     ) -> None:
+        families = routing.resolve_families(families)
         self.settings = settings
         policy = settings.numerics.telemetry
         self.telemetry = (
@@ -224,8 +225,8 @@ class SixFluxoniumSource:
                     engine=Engine(
                         workers=workers,
                         routing_cache_bytes=settings.numerics.routing_cache_bytes // 6,
-                        families=families,
                     ),
+                    families=families,
                     clock=self._clock,
                     history=history,
                 ),
@@ -560,7 +561,7 @@ def six_fluxonium(  # noqa: PLR0913  # tolerated: independent optional controls 
     workers: int = 1,
     clock: SimulationClock | None = None,
     truth_log: Path | None = None,
-    history: RoutingHistory | None = None,
+    history: routing.RoutingHistory | None = None,
     families: Collection[str] | None = None,
 ) -> SimulationEnvironment:
     """Build seven DC FakeDevices, six independent models and a bound SoC.

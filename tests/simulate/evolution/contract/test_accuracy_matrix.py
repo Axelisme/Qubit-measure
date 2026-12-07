@@ -10,6 +10,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from zcu_tools.simulate import routing as segment_routing
 from zcu_tools.simulate.evolution import (
     CaptureBuffer,
     Engine,
@@ -159,8 +160,10 @@ def test_pinned_family_density(
         "single_gate_diagonal_inside_real",
     )
     budget = 2e-3 if name in COMPLEX_SINGLE_GATE_CASES and not diagonal_edge else 1e-3
-    with closing(Engine(1, families=families, backend="cpu")) as engine:
-        result = engine.evolve(case.source, (case.batch,), budget=budget)
+    with closing(Engine(1, backend="cpu")) as engine:
+        result = segment_routing.evolve(
+            engine, case.source, (case.batch,), budget=budget, families=families
+        )
     require_families(result.paths, families)
     if case.idle_family is not None:
         actual = {
@@ -192,13 +195,17 @@ def test_single_gate_diagonal_density(
     case = single_gate_diagonal_case(inside=False, complex_envelope=complex_envelope)
     with (
         closing(case.source),
-        closing(Engine(1, families=(family,), backend="cpu")) as gate,
+        closing(Engine(1, backend="cpu")) as gate,
         closing(Engine(1, backend="cpu")) as default,
     ):
         with pytest.raises(NoValidKernel) as refusal:
-            gate.evolve(case.source, (case.batch,), budget=budget)
+            segment_routing.evolve(
+                gate, case.source, (case.batch,), budget=budget, families=(family,)
+            )
         assert refusal.value.attempted == (family,)
-        actual = default.evolve(case.source, (case.batch,), budget=budget)
+        actual = segment_routing.evolve(
+            default, case.source, (case.batch,), budget=budget
+        )
         reference = matrix_reference(case)
     (fallback,) = actual.paths.segments_by_kernel
     assert fallback != family
@@ -229,8 +236,10 @@ def test_multitone_gate_dual_phase_density(
         shape, repeats, varying_phases=varying_phases, gain=gain
     )
     reference = matrix_reference(case)
-    with closing(Engine(1, families=("multitone_gate",))) as engine:
-        result = engine.evolve(case.source, (case.batch,))
+    with closing(Engine(1)) as engine:
+        result = segment_routing.evolve(
+            engine, case.source, (case.batch,), families=("multitone_gate",)
+        )
     require_families(result.paths, ("multitone_gate",))
     error = density_error(result.densities, reference.density)
     request.node.user_properties.append(
@@ -249,9 +258,11 @@ def test_cpu_dp54_density(name: str, request: pytest.FixtureRequest) -> None:
     families = (case.idle_family, *case.families) if case.idle_family else case.families
     with (
         closing(case.source),
-        closing(Engine(1, backend="cpu", families=families)) as engine,
+        closing(Engine(1, backend="cpu")) as engine,
     ):
-        result = engine.evolve(case.source, (case.batch,), telemetry=True)
+        result = segment_routing.evolve(
+            engine, case.source, (case.batch,), telemetry=True, families=families
+        )
         require_families(result.paths, families)
         report = result.paths.routing["dop853"]
         assert report.dp54_rows == len(case.batch.points)
@@ -288,11 +299,14 @@ def test_opencl_dop853_density(
     case = cpu_dp54_case(name) if name in CPU_DP54_CASES else accuracy_case(name)
     families = (case.idle_family, *case.families) if case.idle_family else case.families
     with closing(case.source):
-        with closing(
-            Engine(1, backend="opencl", families=families, chunks_per_worker=1)
-        ) as engine:
-            result = engine.evolve(
-                case.source, (case.batch,), budget=budget, telemetry=True
+        with closing(Engine(1, backend="opencl", chunks_per_worker=1)) as engine:
+            result = segment_routing.evolve(
+                engine,
+                case.source,
+                (case.batch,),
+                budget=budget,
+                telemetry=True,
+                families=families,
             )
         require_families(result.paths, families)
         report = result.paths.routing["dop853"]
@@ -307,8 +321,10 @@ def test_opencl_dop853_density(
             case.source, case.batch, max_step_ns=case.interaction_max_step_ns
         )
         assert reference.convergence_error <= 2e-6
-        with closing(Engine(1, backend="cpu", families=families)) as engine:
-            cpu = engine.evolve(case.source, (case.batch,), budget=budget)
+        with closing(Engine(1, backend="cpu")) as engine:
+            cpu = segment_routing.evolve(
+                engine, case.source, (case.batch,), budget=budget, families=families
+            )
     error = density_error(densities, reference.density)
     method = "dp54" if dp54 else "dop853"
     request.node.user_properties.append(
@@ -335,8 +351,14 @@ def test_multitone_gate_mixed_phase_keys_density(
         replace(case.batch, points=np.array([point]))
         for point, case in enumerate(cases)
     )
-    with closing(Engine(1, families=("multitone_gate",))) as engine:
-        result = engine.evolve(cases[0].source, batches, telemetry=True)
+    with closing(Engine(1)) as engine:
+        result = segment_routing.evolve(
+            engine,
+            cases[0].source,
+            batches,
+            telemetry=True,
+            families=("multitone_gate",),
+        )
     require_families(result.paths, ("multitone_gate",))
     assert result.paths.routing["multitone_gate"].prepare_key_builds == len(batches)
     for point, case in enumerate(cases):
@@ -372,8 +394,10 @@ def test_guard_edge_density(
             ("common_frame_coherent", str(coherent.value))
         )
     reference = matrix_reference(case)
-    with closing(Engine(1, families=(family,))) as engine:
-        result = engine.evolve(case.source, (case.batch,))
+    with closing(Engine(1)) as engine:
+        result = segment_routing.evolve(
+            engine, case.source, (case.batch,), families=(family,)
+        )
     require_families(result.paths, (family,))
     error = density_error(result.densities, reference.density)
     request.node.user_properties.append(
@@ -444,12 +468,24 @@ def test_constant_multitone_guard_edge_density(request: pytest.FixtureRequest) -
                     )
                 )
             with (
-                closing(Engine(1, families=("multitone_rwa",))) as engine,
+                closing(Engine(1)) as engine,
                 pytest.raises(NoValidKernel),
             ):
-                engine.evolve(outside_source, (outside_batch,), budget=budget)
-            with closing(Engine(1, families=("multitone_rwa",))) as engine:
-                result = engine.evolve(inside_source, (inside_batch,), budget=budget)
+                segment_routing.evolve(
+                    engine,
+                    outside_source,
+                    (outside_batch,),
+                    budget=budget,
+                    families=("multitone_rwa",),
+                )
+            with closing(Engine(1)) as engine:
+                result = segment_routing.evolve(
+                    engine,
+                    inside_source,
+                    (inside_batch,),
+                    budget=budget,
+                    families=("multitone_rwa",),
+                )
             require_families(result.paths, ("multitone_rwa",))
             # Query and pinned routing must pass before paying for four independent
             # integrations: two points at each of the two reference tolerances.
@@ -492,9 +528,16 @@ def test_sampled_multitone_spot_edge_density(request: pytest.FixtureRequest) -> 
     capture = CaptureBuffer()
     with (
         closing(case.source),
-        closing(Engine(1, families=("multitone_rwa",), backend="cpu")) as engine,
+        closing(Engine(1, backend="cpu")) as engine,
     ):
-        result = engine.evolve(case.source, (batch,), budget=budget, capture=capture)
+        result = segment_routing.evolve(
+            engine,
+            case.source,
+            (batch,),
+            budget=budget,
+            capture=capture,
+            families=("multitone_rwa",),
+        )
         require_families(result.paths, ("multitone_rwa",))
         (admission,) = read_capture_metadata(capture.records[0])[
             "sampled_rwa_admissions"
@@ -531,7 +574,7 @@ def test_default_empty_and_warm_history_density(
     case = accuracy_case(name)
     with closing(Engine(1, backend="cpu")) as engine:
         for state in ("empty", "warm"):
-            result = engine.evolve(case.source, (case.batch,))
+            result = segment_routing.evolve(engine, case.source, (case.batch,))
             assert result.paths.segments_by_kernel
             reference = matrix_reference(case)
             error = density_error(result.densities, reference.density)
@@ -585,11 +628,17 @@ def test_sampled_multitone_rejects_each_failed_group(
         replace(batch, points=batch.points + index * stride) for index in range(copies)
     )
     expected_rows = copies * sum(len(spans) for spans in segment_spans(batch))
-    with closing(
-        Engine(1, families=("multitone_rwa", "dop853"), backend="cpu")
-    ) as engine:
-        inspection = engine.inspect_dispatch(case.source, batches)
-        result = engine.evolve(case.source, batches, telemetry=True)
+    with closing(Engine(1, backend="cpu")) as engine:
+        inspection = segment_routing.inspect_dispatch(
+            engine, case.source, batches, families=("multitone_rwa", "dop853")
+        )
+        result = segment_routing.evolve(
+            engine,
+            case.source,
+            batches,
+            telemetry=True,
+            families=("multitone_rwa", "dop853"),
+        )
     assert len(inspection.rows) == expected_rows
     for row in inspection.rows:
         assert row.family == "dop853"
@@ -621,8 +670,10 @@ def test_multisegment_final_density(
     batch = case.batch
     assert all(len(spans) >= 4 for spans in segment_spans(batch))
     reference = matrix_reference(case)
-    with closing(Engine(1, families=("t4", "t6"))) as engine:
-        result = engine.evolve(case.source, (batch,))
+    with closing(Engine(1)) as engine:
+        result = segment_routing.evolve(
+            engine, case.source, (batch,), families=("t4", "t6")
+        )
     require_families(result.paths, ("t4", "t6"))
     error = density_error(result.densities, reference.density)
     for family in result.paths.segments_by_kernel:
@@ -645,9 +696,9 @@ def test_history_changes_route_with_both_densities_validated(
     inventory = history_case(8, history)
     with closing(Engine(1)) as engine:
         results = [
-            engine.evolve(small.source, (small.batch,)),
-            engine.evolve(inventory.source, (inventory.batch,)),
-            engine.evolve(small.source, (small.batch,)),
+            segment_routing.evolve(engine, small.source, (small.batch,)),
+            segment_routing.evolve(engine, inventory.source, (inventory.batch,)),
+            segment_routing.evolve(engine, small.source, (small.batch,)),
         ]
     require_families(results[0].paths, ("shaped_sambe",))
     require_families(results[2].paths, ("single_tone_gate",))

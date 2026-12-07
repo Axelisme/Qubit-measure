@@ -7,6 +7,7 @@ from threading import Event
 import numpy as np
 import pytest
 from scipy.linalg import expm
+from zcu_tools.simulate import routing
 from zcu_tools.simulate.evolution import (
     DriveTrack,
     Engine,
@@ -79,10 +80,12 @@ def test_constant_pair_endpoint_density():
     source, batch = endpoint_pair()
     with (
         closing(source),
-        closing(Engine(1, families=("multitone_rwa", "t4"))) as engine,
+        closing(Engine(1)) as engine,
     ):
         expected = interaction_reference(source, batch)
-        actual = engine.evolve(source, (batch,), cancel=Event())
+        actual = routing.evolve(
+            engine, source, (batch,), cancel=Event(), families=("multitone_rwa", "t4")
+        )
     assert actual.paths.segments_by_kernel == {"multitone_rwa": 1, "t4": 2}
     error = float(np.max(np.abs(actual.densities - expected.density)))
     assert error <= 2e-3, f"endpoint full-density error {error:.9g} > 2e-3"
@@ -95,13 +98,19 @@ def test_constant_pair_row_splitting_keeps_endpoint_density():
     errors = []
     with (
         closing(source),
-        closing(Engine(1, families=("multitone_rwa", "t4"))) as engine,
+        closing(Engine(1)) as engine,
     ):
         expected = interaction_reference(source, batch)
         for count in (1, 2, 4, 8):
             boundaries = tuple(np.linspace(start, start + duration, count + 1)[1:-1])
             split = replace(batch, segment_boundaries=(boundaries,))
-            actual = engine.evolve(source, (split,), cancel=Event())
+            actual = routing.evolve(
+                engine,
+                source,
+                (split,),
+                cancel=Event(),
+                families=("multitone_rwa", "t4"),
+            )
             assert actual.paths.segments_by_kernel == {"multitone_rwa": count, "t4": 2}
             error = float(np.max(np.abs(actual.densities - expected.density)))
             assert error <= 2e-3, f"{count} rows: full-density error {error:.9g}"
@@ -190,7 +199,7 @@ def test_disconnected_drive_blocks_keep_full_bath_and_coherences(duration, coher
         ) as source,
         closing(Engine(1)) as engine,
     ):
-        result = engine.evolve(source, (batch,), cancel=Event())
+        result = routing.evolve(engine, source, (batch,), cancel=Event())
     assert result.paths.segments_by_kernel == {"multitone_rwa": 1}
     np.testing.assert_allclose(result.densities[0], expected, atol=1e-9, rtol=0)
 
@@ -395,10 +404,12 @@ def test_same_port_constant_pair_retains_original_two_tone_routing(port):
         ),
     )
     families = ("t4", "common_frame", "multitone_gate", "floquet", "dop853")
-    with closing(Engine(1, families=families)) as engine:
-        original = engine.evolve(source, (batch,), cancel=Event())
     with closing(Engine(1)) as engine:
-        result = engine.evolve(source, (batch,), cancel=Event())
+        original = routing.evolve(
+            engine, source, (batch,), cancel=Event(), families=families
+        )
+    with closing(Engine(1)) as engine:
+        result = routing.evolve(engine, source, (batch,), cancel=Event())
     assert set(original.paths.segments_by_kernel) & {"floquet", "dop853"}
     assert result.paths.segments_by_kernel == original.paths.segments_by_kernel
     np.testing.assert_array_equal(result.densities, original.densities)
@@ -410,10 +421,12 @@ def test_sampled_multitone_rejects_outside_the_two_carrier_domain(
 ) -> None:
     batch = timeline(tones, second_frequency=frequency)
     with (
-        closing(Engine(1, families=("t4", "multitone_rwa"))) as engine,
+        closing(Engine(1)) as engine,
         pytest.raises(NoValidKernel) as rejected,
     ):
-        engine.evolve(model_source(), (batch,))
+        routing.evolve(
+            engine, model_source(), (batch,), families=("t4", "multitone_rwa")
+        )
     assert rejected.value.domain == "multiple"
     assert rejected.value.points == (0,)
 
@@ -444,8 +457,8 @@ def test_close_carriers_keep_joint_interference_and_coherent_density(
     )
     source = model_source()
     with closing(Engine(1)) as engine:
-        actual = engine.evolve(source, (batch,), cancel=Event())
-        expected = engine.evolve(source, (batch,), budget=1e-7, cancel=Event())
+        actual = routing.evolve(engine, source, (batch,), cancel=Event())
+        expected = routing.evolve(engine, source, (batch,), budget=1e-7, cancel=Event())
     # Equal signed carriers with the same constant shape and support fold.
     assert actual.paths.segments_by_kernel == {"t4": 1, driven_kernel: 1}
     # RWA is approximate: use the existing constant-pair density tolerance,
@@ -457,11 +470,13 @@ def test_close_carriers_keep_joint_interference_and_coherent_density(
 def test_constant_pair_uses_joint_rwa_and_preserves_coherent_joint_input():
     source, batch = constant_pair()
     with closing(Engine(1)) as engine:
-        result = engine.evolve(source, (batch,), cancel=Event())
+        result = routing.evolve(engine, source, (batch,), cancel=Event())
     assert result.paths.segments_by_kernel == {"multitone_rwa": 1}
     # A tight-budget Engine must retain full-drive dynamics as the reference.
     with closing(Engine(1)) as engine:
-        reference_result = engine.evolve(source, (batch,), budget=1e-7, cancel=Event())
+        reference_result = routing.evolve(
+            engine, source, (batch,), budget=1e-7, cancel=Event()
+        )
     np.testing.assert_allclose(
         result.densities, reference_result.densities, atol=0.01, rtol=0
     )
@@ -475,14 +490,14 @@ def test_constant_combination_resonance_restores_contributing_edges(offsets):
     # The effective channel is unsafe to omit, but its four-state retained
     # graph fits. Restoring its paths must keep the full-drive joint dynamics.
     with closing(Engine(1)) as engine:
-        admitted = engine.evolve(source, (safe,), cancel=Event())
-        rejected = engine.evolve(source, (risky,), cancel=Event())
+        admitted = routing.evolve(engine, source, (safe,), cancel=Event())
+        rejected = routing.evolve(engine, source, (risky,), cancel=Event())
     assert (admitted.paths.segments_by_kernel, rejected.paths.segments_by_kernel) == (
         {"multitone_rwa": 1},
         {"multitone_rwa": 1},
     )
     with closing(Engine(1)) as engine:
-        expected = engine.evolve(source, (risky,), budget=1e-7, cancel=Event())
+        expected = routing.evolve(engine, source, (risky,), budget=1e-7, cancel=Event())
     np.testing.assert_allclose(
         rejected.densities, expected.densities, atol=0.01, rtol=0
     )
@@ -728,13 +743,15 @@ def test_retained_only_phase_does_not_reject_long_rows():
         for phase in (0.05, 0.07, 1.0):
             source, batch = phase_proxy_pair(phase, domain=domain)
             with closing(Engine(1)) as engine:
-                result = engine.evolve(source, (batch,), cancel=Event())
+                result = routing.evolve(engine, source, (batch,), cancel=Event())
             routes[domain, phase] = "multitone_rwa" in result.paths.segments_by_kernel
             if domain == "same_port":
                 # Rejected rows retain the original two-tone routing and density.
                 families = ("t4", "common_frame", "multitone_gate", "floquet", "dop853")
-                with closing(Engine(1, families=families)) as engine:
-                    original = engine.evolve(source, (batch,), cancel=Event())
+                with closing(Engine(1)) as engine:
+                    original = routing.evolve(
+                        engine, source, (batch,), cancel=Event(), families=families
+                    )
                 assert (
                     result.paths.segments_by_kernel == original.paths.segments_by_kernel
                 )
@@ -751,7 +768,9 @@ def test_constant_resonant_pair_rejects_accumulated_error() -> None:
     source, batch = accumulated_pair_case()
     with (
         closing(source),
-        closing(Engine(1, families=("multitone_rwa",))) as engine,
+        closing(Engine(1)) as engine,
         pytest.raises(NoValidKernel),
     ):
-        engine.evolve(source, (batch,), budget=1e-3)
+        routing.evolve(
+            engine, source, (batch,), budget=1e-3, families=("multitone_rwa",)
+        )

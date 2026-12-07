@@ -33,7 +33,7 @@ The host calls `env.close()` after acquisitions finish, then closes its devices 
 Backend close leaves all seven DC drivers untouched. Delivered raw sources retain their
 noiseless ADC inputs after later acquisitions and backend close.
 
-Pass `history=RoutingHistory()` from `zcu_tools.simulate.evolution` to lend one
+Pass `history=RoutingHistory()` from `zcu_tools.simulate.routing` to lend one
 history to all six model sources, including rebuilt sources. Closing the backend
 does not clear borrowed history. With `history=None`, each source owns a separate
 history. After acquires drain, `history.clear()` forces fresh solves without

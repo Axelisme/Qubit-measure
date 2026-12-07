@@ -327,13 +327,13 @@ uv run --directory "$PWD" --no-sync -- python tools/run_heavy.py \
 
 若要重跑已判定的失敗列，用 `--select` 指定該 scene ID，另開新的 `--output`，不要帶入包含該列的 `--resume-from`。若已換 commit，使用新 commit 開新批次，不留用舊列。
 
-工具不掃描 guide、不比精度，也不執行 kernel 比較。固定 optimizer benchmark 使用獨立的數值場景和 `Engine.evolve`；這張表仍派送現行完整 Run。變更場景或 fixture（包括 projection floor）會改變工作量，不能把時間差全歸因於 simulator。見 [ADR-0078](../docs/adr/0078-evolution-module-boundary.md#模擬器的測試與量測分層不做-e2e)。
+工具不掃描 guide、不比精度，也不執行 kernel 比較。固定 optimizer benchmark 使用獨立的數值場景和 `routing.evolve`；這張表仍派送現行完整 Run。變更場景或 fixture（包括 projection floor）會改變工作量，不能把時間差全歸因於 simulator。見 [ADR-0078](../docs/adr/0078-evolution-module-boundary.md#模擬器的測試與量測分層不做-e2e)。
 
 ## Simulator benchmark
 
 模擬器量測按層分開，不再提供 program → acquire 的端到端 benchmark。
-Kernel 量測在 `Engine.evolve` 上用 `families=` 固定候選，輸入只有一段。
-整體耗時改用多段 `TimelineBatch` 在 `Engine.evolve` 的序列層量測，不經 program compilation 或 ADC sampling。
+Kernel 量測在 `routing.evolve` 上用 `families=` 固定候選，輸入只有一段。
+整體耗時改用多段 `TimelineBatch` 在 `routing.evolve` 的序列層量測，不經 program compilation 或 ADC sampling。
 現有的 family 誤差與耗時量表見下節。
 
 改模擬器時量測與驗收的步驟見 [模擬器維護流程](../lib/zcu_tools/simulate/maintenance.md)。
@@ -343,7 +343,7 @@ Kernel 量測在 `Engine.evolve` 上用 `families=` 固定候選，輸入只有�
 `tools.simulator_measurement` owns the session modes and wall/process clocks.
 Callers provide a context factory yielding a prepared `Session(invoke, inspect,
 clear_history, on_sample=None)`. `invoke(telemetry)` performs one
-`Engine.evolve`. `inspect(result, telemetry)` returns caller-defined diagnostics.
+`routing.evolve`. `inspect(result, telemetry)` returns caller-defined diagnostics.
 The context releases its Engine and source on normal exit and on failure.
 The owner does not select scenes, load references or construct models.
 
@@ -388,7 +388,8 @@ Use two worktrees to compare revisions, or the same worktree to compare Engine
 backends. Both sides must contain committed copies of the common measurement tools and
 codecs. Each side needs its own bootstrapped uv environment. The tool does not
 copy uncommitted scripts into older commits or synchronize dependencies.
-Use a common committed tool baseline for both versions being compared.
+Each child calls its own checkout's evolution API. Old and new checkouts can
+pair when the protocol, input formats and record identities match.
 `run` is the only comparison entry point. `child` is its internal JSON service.
 There is no acquire adapter or program-to-acquire timing path.
 
@@ -434,7 +435,7 @@ covers index JSON and the cache-directory revision. `SEGMENT_NUMERIC_VERSION`
 is provenance only, so numerical optimizations can change it. Every fresh
 child must match that side's first handshake before its first sample.
 
-`--families NAME ...` fixes the Engine candidate whitelist exactly as supplied.
+`--families NAME ...` fixes the routing allowlist exactly as supplied.
 Omitting it keeps default routing. The tool does not infer a different physical
 workload or append companions. `--budget` defaults to 1e-3 and `--workers` to 1.
 `--baseline-backend` and `--candidate-backend` each accept `auto` (default),
@@ -462,7 +463,7 @@ Modes describe process state as well as session history:
   on failure. It never deletes an existing user cache.
 
 All modes delegate session transitions and wall/process clocks to
-`simulator_measurement`. Only one `Engine.evolve` is timed per sample.
+`simulator_measurement`. Only one `routing.evolve` is timed per sample.
 Process startup, imports, source/Engine construction, reference I/O, warmup,
 history reset, density errors and telemetry conversion stay outside the timers.
 Disk-cache priming and owner warmups are separate operations. For an OpenCL
@@ -470,7 +471,7 @@ comparison that excludes cold builds, use a warm mode. Measure cold builds
 separately with fresh OpenCL build and detection caches. Record whether the
 OpenCL driver had its own persistent cache enabled. `cold` refers only to
 Numba and does not reset OpenCL caches.
-The timed call includes Engine dispatch, scheduling and worker management;
+The timed call includes dispatch, scheduling and worker management;
 it is not bare-kernel timing.
 
 Each cross-side block completes A1, B1, B2, A2. A is baseline and B is candidate.
@@ -514,7 +515,7 @@ breakdown of a telemetry-disabled timing sample.
 ## Engine family Pareto table
 
 `family_pareto.py` compares every family on the same complete physical inputs.
-It times **Engine.evolve**, not `program.acquire`. The program-to-acquire
+It times **routing.evolve**, not `program.acquire`. The program-to-acquire
 benchmark is retired; sequence-level measurements exclude compilation and ADC sampling.
 
 The producer declares fixed carrier, gain, length, idle and gate-sequence scans,
@@ -804,12 +805,15 @@ native cutoff raise `ValueError`; no prebuilt matrix is sliced.
 
 ```python
 from contextlib import closing
+from zcu_tools.simulate import routing
 from zcu_tools.simulate.evolution import Engine
 from tools.dop853_segment import Dop853Coordinates, dop853_segment_input
 
 item = dop853_segment_input(Dop853Coordinates(envelope="sampled", repeats=2))
-with closing((case := item.build()).source), closing(Engine(workers=1, families=("dop853",))) as engine:
-    result = engine.evolve(case.source, (case.batch,), telemetry=True)
+with closing((case := item.build()).source), closing(Engine(workers=1)) as engine:
+    result = routing.evolve(
+        engine, case.source, (case.batch,), families=("dop853",), telemetry=True
+    )
 ```
 
 Run numerical measurements through `run_heavy.py` under the applicable compute
@@ -880,7 +884,7 @@ case.batch)`; misses raise instead of solving. Worker count does not enter the k
 N and points do.
 Same-dimension reference agreement does not establish retained-level convergence.
 
-Measure wall/process only around `Engine.evolve`, keeping construction,
+Measure wall/process only around `routing.evolve`, keeping construction,
 reference loading and density comparison outside. These are whole-Engine times,
 not bare kernel costs. Report public `prepare_cpu_s`, `apply_cpu_s`, `rows` and
 `cache_hits` separately. `apply_cpu_s / rows` is a logical-row amortization,
@@ -1168,7 +1172,7 @@ CPU. All reported prepare+apply CPU remains in each share's denominator.
 Default and fixed-group reports retain group-member attribution.
 They are not whole-process CPU, may exclude routing/geometry
 overhead, and need not add up to the process CPU timer.
-Pareto dominance continues to use whole-`Engine.evolve` wall and process CPU
+Pareto dominance continues to use whole-`routing.evolve` wall and process CPU
 separately. A target plus named companions is one timed group, never isolated
 target performance. Default routing is also compared with its observed family
 union fixed. That extra group has no expected-route declaration or route check;

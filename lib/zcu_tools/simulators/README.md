@@ -242,7 +242,7 @@ boundary. `AcquireTelemetry` supplies the fields through `capture_file`.
 | `rounds` | Captured attempts, including failed attempts. |
 | `wall_s` | Admitted acquire wall seconds, including pacing and excluding telemetry I/O. |
 | `compile_wall_s` | Compilation wall seconds from the binding's frozen `AcquireOutcome`. |
-| `evolve_wall_s` | Sum of every `Engine.evolve` call's wall seconds across rounds and continuations. |
+| `evolve_wall_s` | Sum of every `routing.evolve` call's wall seconds across rounds and continuations. |
 | `readout_wall_s` | Sum of ADC/readout wall seconds, including preparation and integrated or decimated sampling. |
 | `materialize_wall_s` | Wall seconds spent generating and detaching raw shots within the acquire, from `AcquireOutcome`. |
 | `complete` | `true` when the acquire body and cleanup returned normally, including a partial Stop result. `false` when an exception escaped. |

@@ -1,7 +1,7 @@
 """FTF acquire chooses a dimension from a complete pilot density before ADC."""
 
 import json
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import replace
 from pathlib import Path
 from typing import Literal, override
@@ -59,11 +59,12 @@ class PilotEngine(EngineDouble):
         self.round_models: list[tuple[SecularModel, NDArray[np.complex128]]] = []
 
     @override
-    def evolve(
+    def route(
         self,
         source: ModelSource,
         batches: Sequence[TimelineBatch],
         *,
+        families: Collection[str] | None = None,
         budget: float = 1e-3,
         cancel: CancellationQuery | None = None,
         telemetry: bool = False,

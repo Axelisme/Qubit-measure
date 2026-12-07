@@ -40,7 +40,16 @@ from .evolution.routing_history import RoutingHistory
 from .evolution.telemetry import warn_stark_order
 from .evolution.workplan import WorkPlan
 
-__all__ = ["RoutingHistory", "evolve", "inspect_dispatch", "reuse"]
+__all__ = ["RoutingHistory", "evolve", "inspect_dispatch", "resolve_families", "reuse"]
+
+
+def resolve_families(families: Collection[str] | None) -> frozenset[str] | None:
+    """Validate and return an immutable copy of the requested family allowlist.
+
+    None means unrestricted. An empty collection permits no families.
+    Raise ValueError for unknown family names. No Engine is needed.
+    """
+    return RoutingPolicy.resolve(families).families
 
 
 class _EvolveOptions(TypedDict, total=False):

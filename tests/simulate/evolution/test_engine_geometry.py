@@ -7,6 +7,7 @@ from threading import Event
 
 import numpy as np
 import pytest
+from zcu_tools.simulate import routing
 from zcu_tools.simulate.evolution import (
     Cancelled,
     Engine,
@@ -250,7 +251,7 @@ def test_active_unknown_port_raises_value_error():
         closing(Engine(1, kernels=(RecordingKernel("t6"),))) as engine,
         pytest.raises(ValueError, match="absent"),
     ):
-        engine.evolve(source(), (timeline,), cancel=Event())
+        routing.evolve(engine, source(), (timeline,), cancel=Event())
 
 
 def test_flux_basis_changes_and_readout_truncation():

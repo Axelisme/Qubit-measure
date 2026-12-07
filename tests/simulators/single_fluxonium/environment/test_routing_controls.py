@@ -74,7 +74,7 @@ def test_source_passes_projective_spans_and_honors_engine_reuse_answer():
             config,
             env.devices,
             runtime=runtime.SingleFluxoniumRuntimeOptions(
-                engine=EngineDouble(workers=1, families={"t4"}), history=history
+                engine=EngineDouble(workers=1), families={"t4"}, history=history
             ),
         )
         try:
