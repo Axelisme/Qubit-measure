@@ -57,6 +57,7 @@ from zcu_tools.simulate.fluxonium import (
 )
 from zcu_tools.simulators.capture import AcquireCaptureSettings
 from zcu_tools.simulators.environment import SimulationEnvironment
+from zcu_tools.simulators.readout_limits import ReadoutPhotonWarnings
 from zcu_tools.simulators.single_fluxonium.config import (
     load_single_fluxonium,
     parse_single_fluxonium,
@@ -72,13 +73,19 @@ from zcu_tools.simulators.single_fluxonium.environment.projection import (
     ProjectionRunner,
 )
 from zcu_tools.simulators.single_fluxonium.environment.readout import (
+    ReadoutLimitPolicy,
+    ReadoutPreset,
     dispersive_resonator,
+    observe_photon_limits,
+    photon_limits,
     prepare_readout,
+    readout_limit_policy,
     readout_model,
 )
 from zcu_tools.simulators.single_fluxonium.environment.template import (
     SingleFluxoniumPlan,
     plan_template,
+    template_digest,
 )
 from zcu_tools.simulators.telemetry import RoutingTelemetry, sum_stage_seconds
 
@@ -157,42 +164,6 @@ def _validate_readout_layout(plans: tuple[SingleFluxoniumPlan, ...]) -> None:
             )
 
 
-def _template_digest(template: TimelineTemplate) -> bytes:
-    digest = sha256(b"single-fluxonium-template-v1")
-    for array in (template.points, template.duration_ticks):
-        digest.update(repr((array.dtype.str, array.shape)).encode())
-        digest.update(array.tobytes())
-    for event in template.events:
-        digest.update(repr((event.gen_ch, event.phase_reference_ticks)).encode())
-        for array in (
-            event.start_ticks,
-            event.duration_ticks,
-            event.frequency_mhz,
-            event.phase_deg,
-            event.gain,
-            event.envelope_index,
-            event.active,
-        ):
-            digest.update(repr((array.dtype.str, array.shape)).encode())
-            digest.update(array.tobytes())
-        # PulseEnvelope uses immutable tuples; repr retains every complex value
-        # and local sample coordinate, unlike numpy's abbreviated array repr.
-        digest.update(repr(event.envelopes).encode())
-    for window in template.readouts:
-        digest.update(
-            repr((window.channel, window.samples, window.sample_period_ticks)).encode()
-        )
-        for array in (
-            window.trigger_ticks,
-            window.frequency_mhz,
-            window.phase_deg,
-            window.generator_channels,
-        ):
-            digest.update(repr((array.dtype.str, array.shape)).encode())
-            digest.update(array.tobytes())
-    return digest.digest()
-
-
 @dataclass(frozen=True)
 class SingleFluxoniumPreflight:
     """Validated observation set for one source, with no evolution or ADC solve.
@@ -226,12 +197,14 @@ class SingleFluxoniumRuntimeOptions:
     truth_log: private JSONL file path, or None for a fresh session directory
         under ~/.local/state/zcu-tools/simulation/single-fluxonium. Only enabled
         drift writes files. The source opens/closes each append; I/O errors propagate.
+    readout_limit: assembly-owned cavity warning policy; None selects standalone R1.
     """
 
     engine: Engine | None = None
     clock: SimulationClock | None = None
     truth_log: Path | None = None
     history: RoutingHistory | None = None
+    readout_limit: ReadoutLimitPolicy | None = None
 
 
 class SingleFluxoniumSource:
@@ -305,6 +278,11 @@ class SingleFluxoniumSource:
         self._capture_settings: AcquireCaptureSettings | None = None
         self.devices = devices
         runtime = SingleFluxoniumRuntimeOptions() if runtime is None else runtime
+        self._readout_limit = runtime.readout_limit or readout_limit_policy(
+            "single_fluxonium"
+        )
+        self._photon_warnings = ReadoutPhotonWarnings()
+        self._photon_prepared = False
         self._clock = SimulationClock() if runtime.clock is None else runtime.clock
         self._truth_log = runtime.truth_log
         self._drift: CoherenceDrift | None = None
@@ -365,6 +343,8 @@ class SingleFluxoniumSource:
                 )
             self._effective_settings = self._drift.sample(self._clock.now())
         self.paths.clear()
+        self._photon_warnings.reset()
+        self._photon_prepared = False
         self.evolve_wall_s = self.readout_wall_s = None
         self.capture = CaptureBuffer() if self.settings.numerics.debug_capture else None
         self._capture_settings = (
@@ -416,6 +396,11 @@ class SingleFluxoniumSource:
                 },
                 paths=self.paths,
             )
+        self.warn_photon_limits()
+
+    def warn_photon_limits(self) -> None:
+        """Emit and retire this cavity's aggregated warning at acquire end."""
+        self._photon_warnings.warn()
 
     def snapshot(self) -> EnvironmentSnapshot:
         """Capture the bound driver's current value, not startup initial, in A/V.
@@ -512,7 +497,7 @@ class SingleFluxoniumSource:
         generation = self._generation_key(snapshot)
         if self._facts_key is not None and self._facts_key != generation:
             self._clear()
-        key = (*generation, time_base, _template_digest(template))
+        key = (*generation, time_base, template_digest(template))
         if self._plan is None or self._plan_key != key:
             self._plan = None
             self._plan_key = None
@@ -617,6 +602,21 @@ class SingleFluxoniumSource:
         """
         return self.prepare_readouts(self.preflight(request, snapshot), cancel=cancel)
 
+    def _observe_photon_limits(
+        self,
+        facts: SingleFluxoniumFacts,
+        validated: SingleFluxoniumPreflight,
+        readout: ProjectionChain | ProjectionReadout,
+    ) -> None:
+        limits = photon_limits(
+            self._readout_limit, self.effective_settings, facts.model, facts.readout
+        )
+        if limits is not None:
+            observe_photon_limits(
+                self._photon_warnings, limits, validated.plans[0], readout
+            )
+        self._photon_prepared = True
+
     def _prepare_adc(
         self,
         readout: ProjectionReadout | ProjectionChain,
@@ -704,7 +704,7 @@ class SingleFluxoniumSource:
                 ).encode()
             )
             for template in request.templates:
-                digest.update(_template_digest(template))
+                digest.update(template_digest(template))
             key = digest.digest()
             if (
                 self._prepared is not None
@@ -716,6 +716,10 @@ class SingleFluxoniumSource:
             ):
                 self._prepared.paths.warn_exceeded()
                 self.paths.append(self._prepared.paths.for_reuse(telemetry=True))
+                if not self._photon_prepared:
+                    self._observe_photon_limits(
+                        facts, validated, self._prepared.raw.readout
+                    )
                 return self._prepared
             self._discard_preparation()
             plans = validated.plans[0]
@@ -776,6 +780,7 @@ class SingleFluxoniumSource:
                 )
             probabilities.setflags(write=False)
             channels, raw = self._prepare_adc(readout, facts, validated)
+            self._observe_photon_limits(facts, validated, readout)
             self._prepared = SingleFluxoniumPreparation(
                 key, probabilities, channels, raw, paths, reuse_keys, diagnostics
             )
@@ -865,6 +870,7 @@ def single_fluxonium(  # noqa: PLR0913  # tolerated: independent optional inputs
     truth_log: Path | None = None,
     history: RoutingHistory | None = None,
     families: Collection[str] | None = None,
+    readout_preset: ReadoutPreset = "single_fluxonium",
 ) -> SimulationEnvironment:
     """Assemble one DC driver and a bound mock SoC, without acquiring or warmup.
 
@@ -879,6 +885,7 @@ def single_fluxonium(  # noqa: PLR0913  # tolerated: independent optional inputs
     for transport admission. The planner still requires readout-generator ADC
     windows; transport routes do not enable microwave/fast-flux readout physics.
     The backend evolves complete timelines and uses one physical ADC cavity.
+    readout_preset selects the model identity and R1 limit at assembly.
     workers selects the Engine's parallel width across timelines (default 1).
     Values below 1 raise ValueError; construction starts no worker pool.
     clock optionally injects a shared monotonic physical clock, otherwise a new
@@ -920,6 +927,7 @@ def single_fluxonium(  # noqa: PLR0913  # tolerated: independent optional inputs
             progress=False,
         )
         sim_clock = SimulationClock() if clock is None else clock
+        readout_limit = readout_limit_policy(readout_preset)
         source = SingleFluxoniumSource(
             settings,
             devices,
@@ -928,6 +936,7 @@ def single_fluxonium(  # noqa: PLR0913  # tolerated: independent optional inputs
                 history=history,
                 clock=sim_clock,
                 truth_log=truth_log,
+                readout_limit=readout_limit,
             ),
         )
         gens = (
@@ -937,7 +946,9 @@ def single_fluxonium(  # noqa: PLR0913  # tolerated: independent optional inputs
         )
         adc = settings.readout.adc.ro_ch
         finish_diagnostics = (
-            source.telemetry is not None or settings.numerics.debug_capture
+            source.telemetry is not None
+            or settings.numerics.debug_capture
+            or readout_limit.fraction is not None
         )
 
         def on_end(outcome: AcquireOutcome) -> None:
