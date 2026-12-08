@@ -50,11 +50,12 @@ def test_reported_photons_match_fields_at_next_read_start(cavities, shaped):
             ),
         )
     mux = adc.ReadoutPulse(pulse.start_ns, 23, 0.4j, 6.017, -0.2)
-    first = replace(first, pulses=(pulse, mux))
+    earlier = replace(pulse, start_ns=0, end_ns=3, envelope=lambda _: 1 + 0j)
+    first = replace(first, pulses=(pulse, mux, earlier))
     batch = replace(batch, events=((first, second),))
     end = pulse.end_ns
     start = second.pulses[0].start_ns
-    terminal = adc.cavity_fields(batch.model, first.pulses, np.array([end]))[0]
+    terminal = adc.cavity_fields(batch.model, (pulse, mux), np.array([end]))[0]
     photons = []
     for state, initial in enumerate(terminal):
         field = adc.cavity_fields(
@@ -121,6 +122,9 @@ def test_callback_terminal_fields_are_not_assessed_and_warn_once_per_batch():
         return 1 - 0.02j * time_ns
 
     opaque = replace(first, pulses=(replace(first.pulses[0], envelope=envelope),))
+    opaque_second = replace(
+        second, pulses=(replace(second.pulses[0], envelope=envelope),)
+    )
     next_pair = tuple(
         replace(p, start_ns=p.start_ns + 65, end_ns=p.end_ns + 65)
         for p in second.pulses
@@ -132,7 +136,7 @@ def test_callback_terminal_fields_are_not_assessed_and_warn_once_per_batch():
     )
     batch = replace(
         batch,
-        events=((opaque, second, last), (opaque, second, last)),
+        events=((opaque, opaque_second, last), (opaque, opaque_second, last)),
         content_index=np.array([0, 1], dtype=np.int64),
     )
     with pytest.warns(

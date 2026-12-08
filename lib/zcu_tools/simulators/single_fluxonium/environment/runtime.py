@@ -58,7 +58,7 @@ from zcu_tools.simulate.fluxonium import (
 )
 from zcu_tools.simulators.capture import AcquireCaptureSettings
 from zcu_tools.simulators.environment import SimulationEnvironment
-from zcu_tools.simulators.readout_plan import warn_acquire_residual_photons
+from zcu_tools.simulators.readout_diagnostics import warn_acquire_residual_photons
 from zcu_tools.simulators.single_fluxonium.config import (
     load_single_fluxonium,
     parse_single_fluxonium,
@@ -81,6 +81,7 @@ from zcu_tools.simulators.single_fluxonium.environment.readout import (
 from zcu_tools.simulators.single_fluxonium.environment.template import (
     SingleFluxoniumPlan,
     plan_template,
+    template_digest,
 )
 from zcu_tools.simulators.telemetry import RoutingTelemetry, sum_stage_seconds
 
@@ -157,42 +158,6 @@ def _validate_readout_layout(plans: tuple[SingleFluxoniumPlan, ...]) -> None:
             raise ValueError(
                 f"template {index} readout layout {layout} differs from template 0 layout {expected}"
             )
-
-
-def _template_digest(template: TimelineTemplate) -> bytes:
-    digest = sha256(b"single-fluxonium-template-v1")
-    for array in (template.points, template.duration_ticks):
-        digest.update(repr((array.dtype.str, array.shape)).encode())
-        digest.update(array.tobytes())
-    for event in template.events:
-        digest.update(repr((event.gen_ch, event.phase_reference_ticks)).encode())
-        for array in (
-            event.start_ticks,
-            event.duration_ticks,
-            event.frequency_mhz,
-            event.phase_deg,
-            event.gain,
-            event.envelope_index,
-            event.active,
-        ):
-            digest.update(repr((array.dtype.str, array.shape)).encode())
-            digest.update(array.tobytes())
-        # PulseEnvelope uses immutable tuples; repr retains every complex value
-        # and local sample coordinate, unlike numpy's abbreviated array repr.
-        digest.update(repr(event.envelopes).encode())
-    for window in template.readouts:
-        digest.update(
-            repr((window.channel, window.samples, window.sample_period_ticks)).encode()
-        )
-        for array in (
-            window.trigger_ticks,
-            window.frequency_mhz,
-            window.phase_deg,
-            window.generator_channels,
-        ):
-            digest.update(repr((array.dtype.str, array.shape)).encode())
-            digest.update(array.tobytes())
-    return digest.digest()
 
 
 @dataclass(frozen=True)
@@ -512,7 +477,7 @@ class SingleFluxoniumSource:
         generation = self._generation_key(snapshot)
         if self._facts_key is not None and self._facts_key != generation:
             self._clear()
-        key = (*generation, time_base, _template_digest(template))
+        key = (*generation, time_base, template_digest(template))
         if self._plan is None or self._plan_key != key:
             self._plan = None
             self._plan_key = None
@@ -682,7 +647,7 @@ class SingleFluxoniumSource:
             ).encode()
         )
         for template in request.templates:
-            digest.update(_template_digest(template))
+            digest.update(template_digest(template))
         if points is not None:
             digest.update(points.tobytes())
         return digest.digest()

@@ -99,7 +99,7 @@ from zcu_tools.simulators.ftf.environment.template import (
     FTFTemplatePlan,
     plan_template,
 )
-from zcu_tools.simulators.readout_plan import warn_acquire_residual_photons
+from zcu_tools.simulators.readout_diagnostics import warn_acquire_residual_photons
 from zcu_tools.simulators.telemetry import RoutingTelemetry
 from zcu_tools.simulators.warmup import EnvironmentWarmup
 
