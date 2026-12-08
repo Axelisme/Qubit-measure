@@ -43,7 +43,7 @@ class SegmentShift:
     dephasing_per_ns: nonnegative symmetric float64 (M,M), zero diagonal,
         additive coherence-pair decay in ns^-1, without another 2*pi.
     Arrays own immutable copies. No basis rotation or state reordering occurs.
-    Engine.evolve reports inversions of adjacent state energies without changing
+    routing.evolve reports inversions of adjacent state energies without changing
     state order. For cavity-drive Stark shifts an inversion marks results outside
     the dispersive model's validity. Equal adjacent energies do not invert.
     Shape must match the source model there. Invalid inputs raise
@@ -522,7 +522,7 @@ class ModelSource:
 
     @property
     def history(self) -> RoutingHistory:
-        """Return the routing owner used by dispatch and Engine.reuse.
+        """Return the routing owner used by dispatch and routing.reuse.
 
         The reference cannot be replaced. A supplied history is borrowed;
         otherwise close() clears the source-owned history. This query cannot fail.

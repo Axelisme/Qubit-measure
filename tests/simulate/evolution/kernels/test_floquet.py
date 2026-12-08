@@ -4,6 +4,7 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
+from zcu_tools.simulate import routing
 from zcu_tools.simulate.evolution import EnvelopeSpec, ModelSource, kernel
 from zcu_tools.simulate.evolution.kernel import ApplyContext, KernelContext
 from zcu_tools.simulate.evolution.workplan import WorkPlan
@@ -115,11 +116,11 @@ def test_engine_reuses_guard_preparations_once_per_key(
     counted = CountingFloquet()
     rejected_direct = RecordingKernel("dop853", accepts=False)
     with closing(Engine(1, kernels=(counted, rejected_direct))) as engine:
-        actual = engine.evolve(case.source, (batch,), cancel=Event())
+        actual = routing.evolve(engine, case.source, (batch,), cancel=Event())
         assert actual.paths.segments_by_kernel == {"floquet": count}
         assert len(counted.prepared_keys) == len(set(counted.prepared_keys)) == 1
         # Evolve-local handoff must not leave hidden state on the kernel.
-        engine.evolve(case.source, (batch,), cancel=Event())
+        routing.evolve(engine, case.source, (batch,), cancel=Event())
         assert len(counted.prepared_keys) == 2
     rows = np.array([0], dtype=np.int64)
     prepared = case.kernel.prepare(

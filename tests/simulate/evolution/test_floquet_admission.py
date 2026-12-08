@@ -6,6 +6,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from zcu_tools.simulate import routing as segment_routing
 from zcu_tools.simulate.evolution import Engine, NoValidKernel
 
 from .contract.floquet_cases import floquet_case, prefix_deferred_case
@@ -37,21 +38,42 @@ _CONVERGED_REFERENCE_CASES = {
 def test_floquet_admission_and_density(index: int, name: str) -> None:
     expected = _EXPECTED_ROWS[index]
     case = floquet_case(name)
-    with closing(case.source), closing(Engine(1, families=("floquet",))) as pinned:
+    with closing(case.source), closing(Engine(1)) as pinned:
         if expected["accepted"]:
-            admitted = pinned.evolve(case.source, (case.batch,))
+            admitted = segment_routing.evolve(
+                pinned, case.source, (case.batch,), families=("floquet",)
+            )
             assert admitted.paths.segments_by_kernel == {
                 "floquet": len(case.batch.points)
             }
-        else:
+        elif name == "invalid-frame":
             with pytest.raises(NoValidKernel) as failure:
-                pinned.evolve(case.source, (case.batch,))
+                segment_routing.evolve(
+                    pinned, case.source, (case.batch,), families=("floquet",)
+                )
             refusal = expected["refusal"]
             assert failure.value.points == tuple(refusal["points"])
             assert failure.value.segments == tuple(refusal["segments"])
             assert failure.value.attempted == tuple(refusal["attempted"])
-        with closing(Engine(1, families=("floquet", "dop853"))) as engine:
-            result = engine.evolve(case.source, (case.batch,), telemetry=True)
+        else:
+            with pytest.warns(RuntimeWarning, match="guard.*floquet"):
+                playable = segment_routing.evolve(
+                    pinned, case.source, (case.batch,), families=("floquet",)
+                )
+            assert playable.paths.guard_failed_by_family == {
+                "floquet": len(expected["refusal"]["points"])
+            }
+            assert playable.paths.segments_by_kernel == {
+                "floquet": len(case.batch.points)
+            }
+        with closing(Engine(1)) as engine:
+            result = segment_routing.evolve(
+                engine,
+                case.source,
+                (case.batch,),
+                telemetry=True,
+                families=("floquet", "dop853"),
+            )
         assert result.paths.segments_by_kernel == expected["families"]
         routing = result.paths.routing.get("floquet")
         assert (0 if routing is None else routing.rejected_rows) == expected[
@@ -75,10 +97,22 @@ def test_prefix_and_deferred_rows_share_frames_within_each_evolve(
     case = prefix_deferred_case(name)
     with (
         closing(case.source),
-        closing(Engine(workers, families=("floquet", "t6", "dop853"))) as engine,
+        closing(Engine(workers)) as engine,
     ):
-        first = engine.evolve(case.source, (case.batch,), telemetry=True)
-        second = engine.evolve(case.source, (case.batch,), telemetry=True)
+        first = segment_routing.evolve(
+            engine,
+            case.source,
+            (case.batch,),
+            telemetry=True,
+            families=("floquet", "t6", "dop853"),
+        )
+        second = segment_routing.evolve(
+            engine,
+            case.source,
+            (case.batch,),
+            telemetry=True,
+            families=("floquet", "t6", "dop853"),
+        )
     for result in (first, second):
         assert result.paths.routing["floquet"].prepare_builds == 2
         if name == "sideband":
@@ -95,9 +129,15 @@ def test_refused_prefix_frame_keeps_deferred_sideband_candidates() -> None:
     case = prefix_deferred_case("sideband", prefix_duration_ns=16000.0)
     with (
         closing(case.source),
-        closing(Engine(1, families=("floquet", "t6", "dop853"))) as engine,
+        closing(Engine(1)) as engine,
     ):
-        result = engine.evolve(case.source, (case.batch,), telemetry=True)
+        result = segment_routing.evolve(
+            engine,
+            case.source,
+            (case.batch,),
+            telemetry=True,
+            families=("floquet", "t6", "dop853"),
+        )
     assert result.paths.routing["floquet"].prepare_builds == 2
     assert result.paths.routing["floquet"].rejected_rows == 1
     assert result.paths.segments_by_kernel["floquet"] == 2

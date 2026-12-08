@@ -4,7 +4,7 @@ Environment composition is tested at ProjectionRunner.prepare (ADR-0078).
 No numeric propagator or production history/ADC helper supplies the oracle.
 """
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from contextlib import closing
 from dataclasses import replace
 from itertools import product
@@ -54,11 +54,12 @@ class AnswerEngine(EngineDouble):
         self.transitions = transitions
 
     @override
-    def evolve(
+    def route(
         self,
         source: ModelSource,
         batches: Sequence[TimelineBatch],
         *,
+        families: Collection[str] | None = None,
         budget: float = 1e-3,
         cancel: CancellationQuery | None = None,
         telemetry: bool = False,
@@ -87,9 +88,10 @@ class AnswerEngine(EngineDouble):
         self.result = EvolutionResult(
             batch.points[::-1], densities[::-1], PathDiagnostics()
         )
-        return super().evolve(
+        return super().route(
             source,
             batches,
+            families=families,
             budget=budget,
             cancel=cancel,
             telemetry=telemetry,

@@ -2,10 +2,12 @@
 
 
 class NoValidKernel(RuntimeError):
-    """No candidate accepted the first failing segment group.
+    """No candidate can execute the first failing segment group.
 
-    message is the legacy ``no valid kernel`` diagnostic. The read-only fields
-    describe that group; later groups in the same acquire have not been checked.
+    The message describes the unmet precondition, or a checked gate_cache
+    refusal. A read-only inspection can also fail checked admission without
+    executing an accuracy fallback. The read-only fields describe the first
+    failing group; later groups in the same acquire have not been checked.
 
     domain: structural row domain, such as ``idle``, ``plateau`` or ``shaped``,
         matching the diagnostic message.
@@ -20,10 +22,8 @@ class NoValidKernel(RuntimeError):
         ``families=None``, only the final round's candidates are listed; families
         tried or skipped by earlier cost shortcuts are not included.
 
-    A listed family failed a numerical guard or an input precondition, possibly
-    via a retained guard rejection. Under an allowlist, an unlisted family is
-    not a candidate for these rows. Preparation and apply failures propagate
-    instead.
+    Under an allowlist, an unlisted family is not a candidate for these rows.
+    Preparation and apply failures propagate instead.
     """
 
     def __init__(

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
@@ -13,9 +13,9 @@ from numpy.typing import NDArray
 
 from zcu_tools.simulate.boundary import CancellationQuery, Cancelled
 
-from ._capture import CaptureRun
-from ._dispatch import Dispatch, Selection, classify, prepare
-from ._dispatch import diagnostics as dispatch_diagnostics
+from ._dispatch import prepare
+from ._dispatch_plan import Dispatch
+from ._dispatch_plan import diagnostics as dispatch_diagnostics
 from ._dop853_dispatch import opencl_preferred
 from ._gain_plan import admit_shared_builds
 from ._parallel import Executor
@@ -155,6 +155,23 @@ def _bind(
     )
 
 
+def _guard_bindings(entry: _Entries, dispatch: Dispatch) -> list[_Binding]:
+    """Bind each selected key once, even across checked and unchecked offers."""
+    keys = tuple(key.tobytes() for key in entry.keys)
+    remaining = set(keys)
+    bindings = []
+    for preparation in dispatch.preparations.get(entry.kernel.name, ()):
+        payload = _Payload(
+            preparation.prepared, tuple(key.tobytes() for key in preparation.keys)
+        )
+        if remaining.isdisjoint(payload.keys):
+            continue
+        eligible = np.array([key in remaining for key in keys], dtype=bool)
+        bindings.append(_bind(entry, payload, eligible[entry.inverse], dispatch))
+        remaining.difference_update(payload.keys)
+    return bindings
+
+
 class Schedule:
     """One acquire's grouped prepare stage and independent timeline chunks."""
 
@@ -164,11 +181,11 @@ class Schedule:
         dispatch: Dispatch,
         context: KernelContext,
         cancel: CancellationQuery,
+        select_deferred: Callable[[NDArray[np.int64]], Dispatch],
         initial_density: NDArray[np.complex128] | None = None,
-        capture: CaptureRun | None = None,
     ):
         self.geometry, self.dispatch, self.cancel = geometry, dispatch, cancel
-        self.capture = capture
+        self.select_deferred = select_deferred
         self.context = context
         self.source, self.budget = context.source, context.budget
         self.table = geometry.table
@@ -188,20 +205,10 @@ class Schedule:
         jobs: list[tuple[_Entries, NDArray[np.int64]]] = []
         for entry in entries:
             remaining = {key.tobytes() for key in entry.keys[entry.shared]}
-            for preparation in self.dispatch.preparations.get(entry.kernel.name, ()):
-                payload = _Payload(
-                    preparation.prepared,
-                    tuple(key.tobytes() for key in preparation.keys),
-                )
-                bindings.append(
-                    _bind(
-                        entry,
-                        payload,
-                        np.ones(len(entry.rows), dtype=bool),
-                        self.dispatch,
-                    )
-                )
-                remaining.difference_update(payload.keys)
+            guarded = _guard_bindings(entry, self.dispatch)
+            bindings.extend(guarded)
+            for binding in guarded:
+                remaining.difference_update(binding.payload.keys)
             missing = np.array(
                 [i for i, key in enumerate(entry.keys) if key.tobytes() in remaining],
                 dtype=np.int64,
@@ -512,6 +519,16 @@ class Schedule:
         paths = dispatch_diagnostics(self.table, self.dispatch.names)
         segments = Counter(paths.segments_by_kernel)
         durations = Counter(paths.duration_ns_by_kernel)
+        guard_failed: Counter[str] = Counter()
+        guard_unchecked: Counter[str] = Counter()
+        if self.dispatch.guard_failed is not None:
+            guard_failed.update(
+                self.dispatch.names[self.dispatch.guard_failed].tolist()
+            )
+        if self.dispatch.guard_unchecked is not None:
+            guard_unchecked.update(
+                self.dispatch.names[self.dispatch.guard_unchecked].tolist()
+            )
         points = {
             name: set(self.table.timeline[self.dispatch.names == name].tolist())
             for name in paths.points_by_class
@@ -528,6 +545,8 @@ class Schedule:
                 segments.update(prefix.segments_by_kernel)
                 durations.update(prefix.duration_ns_by_kernel)
                 exceeded.update(prefix.exceeded_by_kernel)
+                guard_failed.update(prefix.guard_failed_by_family)
+                guard_unchecked.update(prefix.guard_unchecked_by_family)
                 for name in prefix.points_by_class:
                     points.setdefault(name, set()).add(point)
         routing = self.context.work_plan.routing.snapshot(segments, durations)
@@ -551,50 +570,23 @@ class Schedule:
             routing=routing,
             duration_ns_by_kernel=durations,
             execution_device=self.execution_device,
+            guard_failed_by_family=guard_failed,
+            guard_unchecked_by_family=guard_unchecked,
             point_members={
                 name: tuple(sorted(int(self.geometry.points[i]) for i in timelines))
                 for name, timelines in points.items()
             },
         )
 
-    def resolve_deferred(
-        self, rows: NDArray[np.int64]
-    ) -> tuple[list[_Binding], Dispatch]:
-        """Guard/fall back once inside a timeline and reuse accepted guard data.
-
-        rows belong to this worker's single timeline. Classification receives
-        model/table inputs and the acquire-wide cost plan, never worker density.
-        Returned bindings own the tables only until this timeline finishes.
-        """
-        dispatch = classify(
-            self.geometry,
-            self.kernels,
-            self.context,
-            selection=Selection(
-                rows,
-                self.dispatch.shaped,
-                self.dispatch.rejected,
-                self.dispatch.two_tone_first,
-                self.dispatch.names,
-                self.dispatch.plans,
-            ),
-            trace=None
-            if self.capture is None
-            else self.capture.round(self.geometry, worker=True),
-        )
+    def _prepare_deferred(
+        self, rows: NDArray[np.int64], dispatch: Dispatch
+    ) -> list[_Binding]:
+        """Bind the worker's selected rows for the rest of its timeline."""
         bindings: list[_Binding] = []
         for entry in _deduplicate(self.table, dispatch, self.kernels, self.context):
-            for preparation in dispatch.preparations.get(entry.kernel.name, ()):
-                payload = _Payload(
-                    preparation.prepared,
-                    tuple(key.tobytes() for key in preparation.keys),
-                )
-                bindings.append(
-                    _bind(
-                        entry, payload, np.ones(len(entry.rows), dtype=bool), dispatch
-                    )
-                )
-            covered = {int(row) for binding in bindings for row in binding.rows}
+            guarded = _guard_bindings(entry, dispatch)
+            bindings.extend(guarded)
+            covered = {int(row) for binding in guarded for row in binding.rows}
             missing = np.array([int(row) not in covered for row in entry.rows])
             unique = np.unique(entry.inverse[missing])
             if len(unique):
@@ -604,7 +596,14 @@ class Schedule:
         # after the pool joins. Entries and bindings never read this array.
         self.dispatch.names[rows] = dispatch.names[rows]
         self.dispatch.costs[rows] = dispatch.costs[rows]
-        return bindings, dispatch
+        if self.dispatch.guard_failed is not None and dispatch.guard_failed is not None:
+            self.dispatch.guard_failed[rows] = dispatch.guard_failed[rows]
+        if (
+            self.dispatch.guard_unchecked is not None
+            and dispatch.guard_unchecked is not None
+        ):
+            self.dispatch.guard_unchecked[rows] = dispatch.guard_unchecked[rows]
+        return bindings
 
     def chunk(
         self,
@@ -646,11 +645,12 @@ class Schedule:
             return _ChunkProgress.collect(
                 self.chunk(part, entries, shared) for part in work
             )
-        local_bindings, local_dispatch = (
-            self.resolve_deferred(np.flatnonzero(deferred))
-            if np.any(deferred)
-            else ([], self.dispatch)
-        )
+        local_dispatch = self.dispatch
+        local_bindings: list[_Binding] = []
+        if np.any(deferred):
+            deferred_rows = np.flatnonzero(deferred)
+            local_dispatch = self.select_deferred(deferred_rows)
+            local_bindings = self._prepare_deferred(deferred_rows, local_dispatch)
         # A local guard can change the frame of an already accepted neighbor.
         # Borrow its payload but use this worker's complete timeline decisions.
         shared = [

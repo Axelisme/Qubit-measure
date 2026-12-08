@@ -146,15 +146,7 @@ def _isolated_evolve(
         slow_envelope_segments_per_period=source.slow_envelope_segments_per_period,
     )
     with options.evolving():
-        return engine.evolve(
-            isolated,
-            (batch,),
-            budget=EVOLUTION_BUDGET,
-            cancel=options.cancel,
-            telemetry=options.telemetry,
-            capture=options.capture,
-            probe_memo=options.probe_memo,
-        )
+        return options.evolve_span(engine, isolated, (batch,))
 
 
 def _candidate(density: NDArray[np.complex128]) -> tuple[int, float]:
@@ -267,16 +259,7 @@ def evolve_terminal(
         batches = _without_reference(batches, int(reference.points[0]))
         key = sha256(b"ftf-terminal-split\0" + key).digest()
     with options.evolving():
-        result = engine.evolve(
-            source,
-            batches,
-            budget=EVOLUTION_BUDGET,
-            cancel=options.cancel,
-            telemetry=options.telemetry,
-            capture=options.capture,
-            probe_memo=options.probe_memo,
-            reuse_key=key,
-        )
+        result = options.evolve_span(engine, source, batches, reuse_key=key)
     result = embed_upper(result, upper)
     if reference is not None:
         result = EvolutionResult(

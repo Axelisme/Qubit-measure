@@ -265,14 +265,14 @@ Lindblad solver 比對完整 density。960-knot 案例在測試內建構 24 能�
 案例數計算 case/family 觀察值，不是 point 或 segment 數。
 同一輸入的 pinned、空歷史與暖歷史分別計數。
 
-矩陣用 `Engine(1, families=(family,)).evolve(...)` 固定可用 family，
+矩陣用 `routing.evolve(engine, source, batches, families=(family,))` 固定可用 family，
 再從 `paths.segments_by_kernel` 確認實際路徑。
 17 個 family 都有 pinned density 案例，預期 family 沒有執行任何 segment 時獨立失敗。
 `multitone_gate` 的 `test_multitone_gate_dual_phase_density` 驗 Gaussian、sampled、flat-top 與 DRAG。
 每種包絡跑 1 次或 7 次，重複時涵蓋固定與獨立變化的雙相位，完整 density 對獨立參考解。
 `test_multitone_gate_mixed_phase_keys_density` 在同次 evolve 驗不同波形的 key，包含 constant+sampled pair。
 這些小模型案例不代表長序列已通過精度或速度驗收。
-Active family 的 guard 拒絕輸入會讓 density 測試失敗，不會產生誤差觀察值。
+精度矩陣只量通過 guard 的路徑。即使 `routing.evolve` 能完成精度拒收的段，該結果不產生矩陣的誤差觀察值。
 各案例包含完整 complex coherence、relaxation 與 dephasing。模型尺寸依案例族區分：
 
 - 兩能階：`low_carrier`、`linear_shaped`、`linear_plateau`、`nearby_carriers`、`adiabatic_ramp` 與 `history_gate`。
@@ -332,7 +332,8 @@ Lab-frame 參考解在這類輸入上一點 600 秒算不完。
 它只接受整個 shot 單一 schedule level 的 timeline。
 帶 continuous flux waveform 或一個 shot 多個 level 的輸入會 raise。
 兩個參考解在 DC 固定的精度案例上由 pytest 互相比對，差值不超過 `2e-6`。
-OpenCL 與 CPU DP5(4) 案例用這個參考解。
+OpenCL 與 CPU DP5(4) 案例用這個參考解。裝置選路、CPU fallback 和 OpenCL
+資源釋放見 [`test_opencl_routing_boundaries.py`](simulate/evolution/contract/test_opencl_routing_boundaries.py)。
 `dephasing_pump`、`raman_decay`、`raman_weak_legs` 也使用它。
 這三個零載波 constant drive 案例在 pinned
 `slow_envelope` 與預設空／暖歷史下，都驗證完整 density ≤2e-3。

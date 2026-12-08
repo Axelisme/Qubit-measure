@@ -5,6 +5,7 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
+from zcu_tools.simulate import routing
 from zcu_tools.simulate.evolution import Engine, EnvelopeSpec, ModelSource
 from zcu_tools.simulate.evolution.kernel import (
     ApplyContext,
@@ -82,7 +83,7 @@ def test_populations_match_dense_ode(frequency: float) -> None:
     )
     timeline = replace(batch(1, duration=50.0), tracks=(pulse,))
     # Measure this channel's accuracy, independent of default DC pricing.
-    result = run(Engine(1, families=("slow_envelope",)), case.source, (timeline,))
+    result = run(Engine(1), case.source, (timeline,), families=("slow_envelope",))
     assert result.paths.segments_by_kernel == {"slow_envelope": 1}
     np.testing.assert_allclose(
         result.densities[0].diagonal().real, expected.diagonal().real, atol=1e-3, rtol=0
@@ -101,7 +102,7 @@ def test_shared_dissipative_dc_uses_direct_integration() -> None:
         closing(coherent_source(synthetic_model(32))) as src,
         closing(Engine(1)) as engine,
     ):
-        result = engine.inspect_dispatch(src, (sweep,))
+        result = routing.inspect_dispatch(engine, src, (sweep,))
     assert {row.family for row in result.rows} == {"dop853"}
 
 

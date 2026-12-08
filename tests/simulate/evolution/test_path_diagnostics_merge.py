@@ -7,7 +7,7 @@ from threading import Event
 
 import numpy as np
 import pytest
-from zcu_tools.simulate import evolution
+from zcu_tools.simulate import evolution, routing
 
 from ._engine import batch, source
 
@@ -22,8 +22,8 @@ def test_engine_diagnostic_members_are_caller_ids_and_reuse_merges_directly():
     with closing(evolution.Engine(1)) as engine:
         src = source()
         timeline = replace(batch(2), points=np.array([17, 4]))
-        first = engine.evolve(src, (timeline,), cancel=Event(), telemetry=True)
-        again = engine.evolve(src, (timeline,), cancel=Event(), telemetry=True)
+        first = routing.evolve(engine, src, (timeline,), cancel=Event(), telemetry=True)
+        again = routing.evolve(engine, src, (timeline,), cancel=Event(), telemetry=True)
     assert hasattr(first.paths, "point_members"), (
         "counts alone cannot union span participation"
     )

@@ -6,6 +6,7 @@ from threading import Event
 
 import numpy as np
 import pytest
+from zcu_tools.simulate import routing
 from zcu_tools.simulate.evolution import (
     DriveTrack,
     Engine,
@@ -106,7 +107,7 @@ def evolve(src, b):
             ),
         )
     ) as engine:
-        return engine.evolve(src, (b,), cancel=Event())
+        return routing.evolve(engine, src, (b,), cancel=Event())
 
 
 def test_flux_tail_identity_ignores_future_samples_but_keeps_prefix_boundary():
@@ -203,8 +204,8 @@ def test_distinct_repeated_tails_use_their_own_actual_input_with_pruning_budget(
     with closing(
         Engine(1, kernels=(T4(), DysonKernel(), FloquetPeriodKernel(), Fallback()))
     ) as engine:
-        engine.evolve(src, (b,), cancel=Event())
-        changed = engine.evolve(other, (b,), cancel=Event())
+        routing.evolve(engine, src, (b,), cancel=Event())
+        changed = routing.evolve(engine, other, (b,), cancel=Event())
     other_initial = evolve(other, prefix).densities
     other_expected, _ = ordinary_probe(other, b, other_initial)
     np.testing.assert_allclose(changed.densities, other_expected, rtol=0, atol=1e-3 / 8)

@@ -91,6 +91,14 @@ def test_writer_serializes_common_spans_completion_and_namespaced_extras(
                 )
             },
             duration_ns_by_kernel={"common_frame": 80},
+            guard_failed_by_family={"common_frame": 1},
+            guard_unchecked_by_family={"common_frame": 1},
+        ),
+        PathDiagnostics(
+            {"common_frame": 2, "t4": 1},
+            duration_ns_by_kernel={"common_frame": 80, "t4": 40},
+            guard_failed_by_family={"common_frame": 2},
+            guard_unchecked_by_family={"t4": 1},
         ),
     )
     writer.write(summary, paths=paths)
@@ -102,6 +110,8 @@ def test_writer_serializes_common_spans_completion_and_namespaced_extras(
     ]
     assert len(records) == 1
     record = records[0]
+    assert record["guard_failed_by_family"] == {"common_frame": 3}
+    assert record["guard_unchecked_by_family"] == {"common_frame": 1, "t4": 1}
     assert set(record) == {
         "acquire_id",
         "points",
@@ -120,6 +130,8 @@ def test_writer_serializes_common_spans_completion_and_namespaced_extras(
         "frontend_cpu_s",
         "estimated_cost_unit",
         "families",
+        "guard_failed_by_family",
+        "guard_unchecked_by_family",
     }
     assert {
         key: record[key]

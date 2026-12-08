@@ -5,6 +5,7 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
+from zcu_tools.simulate import routing
 from zcu_tools.simulate.evolution import Engine, EnvelopeSpec
 
 from ._engine import RecordingKernel, batch, run, source, track
@@ -39,9 +40,9 @@ def test_single_use_dissipative_dc_avoids_dense_channel_build() -> None:
     pulse = drive_track(single, EnvelopeSpec("constant"), frequency=0.0, gain=0.02)
     single = replace(single, tracks=(pulse,))
     with closing(coherent_source(model)) as src, closing(Engine(1)) as engine:
-        query = engine.inspect_dispatch(src, (single,))
+        query = routing.inspect_dispatch(engine, src, (single,))
         assert [row.family for row in query.rows] == ["dop853"]
-        result = engine.evolve(src, (single,), telemetry=True)
+        result = routing.evolve(engine, src, (single,), telemetry=True)
     assert result.paths.segments_by_kernel == {"dop853": 1}
 
 
@@ -64,16 +65,16 @@ def test_dc_channel_build_is_amortized_only_over_this_acquires_exact_keys() -> N
         ),
     )
     with closing(coherent_source(model)) as src, closing(Engine(1)) as engine:
-        shared_query = engine.inspect_dispatch(src, (repeated,))
+        shared_query = routing.inspect_dispatch(engine, src, (repeated,))
         assert {row.family for row in shared_query.rows} == {"slow_envelope"}
-        distinct_query = engine.inspect_dispatch(src, (distinct,))
+        distinct_query = routing.inspect_dispatch(engine, src, (distinct,))
         assert {row.family for row in distinct_query.rows} == {"dop853"}
-        shared_result = engine.evolve(src, (repeated,), telemetry=True)
+        shared_result = routing.evolve(engine, src, (repeated,), telemetry=True)
         assert shared_result.paths.segments_by_kernel == {"slow_envelope": 400}
         # Even a previous large inventory cannot subsidize the next channel build.
-        later_query = engine.inspect_dispatch(src, (single,))
+        later_query = routing.inspect_dispatch(engine, src, (single,))
         assert [row.family for row in later_query.rows] == ["dop853"]
-        later_result = engine.evolve(src, (single,), telemetry=True)
+        later_result = routing.evolve(engine, src, (single,), telemetry=True)
         assert later_result.paths.segments_by_kernel == {"dop853": 1}
     np.testing.assert_allclose(
         shared_result.densities,

@@ -6,6 +6,7 @@ from typing import Protocol, runtime_checkable
 
 import numpy as np
 from numpy.typing import NDArray
+from zcu_tools.simulate import routing
 from zcu_tools.simulate.evolution import Engine, EnvelopeSpec, FluxSchedule
 from zcu_tools.simulate.evolution.kernel import ApplyContext
 from zcu_tools.simulate.evolution.kernels.dop853 import DOP853Kernel
@@ -79,7 +80,7 @@ def test_mixed_frames_follow_timeline_not_workers_or_chunks():
         engine = Engine(workers, kernels=(direct, T4()), chunks_per_worker=chunks)
         try:
             outputs.append(
-                engine.evolve(source(), (timeline,), cancel=Event()).densities
+                routing.evolve(engine, source(), (timeline,), cancel=Event()).densities
             )
         finally:
             engine.close()

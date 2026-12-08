@@ -9,10 +9,11 @@ from numba import njit
 from numpy.typing import NDArray
 
 from .._envelope import sample_value
-from ..kernel import ApplyContext, KernelContext, Prepared, SegmentTable
+from ..kernel import ApplyContext, GuardResult, KernelContext, Prepared, SegmentTable
 from ..workplan import FactKey
 from ._dop853 import Tolerances, integrate, tolerances
 from ._multitone_gate_phase import FULL_DRIVE_GATE_POLICY
+from ._rwa_domain import single_gate_row_supported
 from ._rwa_fourier import RWACoefficients, interaction_hamiltonian
 from ._rwa_graph import RWA_GRAPH_POLICY, PhaseGraph, phase_graph, pruning_admitted
 from ._rwa_numeric import (
@@ -632,6 +633,25 @@ class CovariantGateKernel:
         """Return numerical admissions without reading density or cache warmth."""
         return _admitted(table, rows, context, single_tone=self.single_tone)
 
+    def assess_guard(
+        self, table: SegmentTable, rows: NDArray[np.int64], context: KernelContext
+    ) -> GuardResult:
+        reason = "requires one sampled tone with |carrier| >= 0.05 GHz at fixed flux"
+        accepted = (
+            self.guard(table, rows, context)
+            if context.check_guard
+            else np.zeros(len(rows), dtype=bool)
+        )
+        executable = accepted.copy()
+        executable[~accepted] = [
+            single_gate_row_supported(table, int(row)) for row in rows[~accepted]
+        ]
+        if not context.check_guard:
+            return GuardResult(executable, precondition=reason)
+        return GuardResult(
+            accepted, accuracy_failed=executable & ~accepted, precondition=reason
+        )
+
     def prepare_keys(
         self, table: SegmentTable, rows: NDArray[np.int64], context: KernelContext
     ) -> NDArray[np.void]:
@@ -667,12 +687,11 @@ class CovariantGateKernel:
         context: KernelContext,
     ) -> Prepared:
         """Build n U and half-step D per representative; failures propagate."""
-        if (
-            len(keys) != len(rows)
-            or not _admitted(table, rows, context, single_tone=self.single_tone).all()
+        if len(keys) != len(rows) or not all(
+            single_gate_row_supported(table, int(row)) for row in rows
         ):
             raise ValueError(
-                "joint gate preparation requires admitted key-aligned rows"
+                "single-tone gate preparation requires executable key-aligned rows"
             )
         segments = np.array(
             [gate_segments(table, int(row), context) for row in rows], dtype=np.int64

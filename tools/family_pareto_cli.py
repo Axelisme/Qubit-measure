@@ -1,0 +1,70 @@
+"""Command options and run provenance for the family Pareto tool."""
+
+import argparse
+import subprocess
+from pathlib import Path
+
+from tools.family_pareto_storage import local_data_directory
+
+
+def tested_state() -> dict[str, str | bool]:
+    """Read Git HEAD/tree/dirty facts through the external Git process boundary."""
+
+    def git(*args: str) -> str:
+        return subprocess.check_output(["git", *args], text=True).strip()
+
+    return {
+        "head": git("rev-parse", "HEAD"),
+        "tree": git("rev-parse", "HEAD^{tree}"),
+        "dirty": bool(git("status", "--porcelain")),
+        "cwd": str(Path.cwd()),
+    }
+
+
+def scenario_paths(args: argparse.Namespace, run_id: str) -> None:
+    """Fill default paths for an explicitly selected scenario."""
+    if args.scenario is None:
+        return
+    if args.reference_cache is None:
+        args.reference_cache = local_data_directory() / "references"
+    if args.output is None or (
+        not args.check_references
+        and (args.summary is None or args.partial_output is None)
+    ):
+        directory = local_data_directory() / args.scenario / run_id
+        directory.mkdir(parents=True)
+        args.output = args.output or directory / "matrix.json"
+        args.summary = args.summary or directory / "report.md"
+        args.partial_output = args.partial_output or directory / "journal.jsonl"
+    args.summary_output = args.summary_output or args.output.with_name("summary.json")
+    args.compare_summary = args.compare_summary or (
+        Path(__file__).parent
+        / "data"
+        / "family_pareto"
+        / "summaries"
+        / f"{args.scenario}.json"
+    )
+
+
+def parse_command(argv: list[str] | None) -> argparse.Namespace:
+    """Parse arguments without loading scenes or creating output paths."""
+    parser = argparse.ArgumentParser(
+        description="Measure routing.evolve families, not program.acquire latency."
+    )
+    parser.add_argument("--scenario")
+    parser.add_argument(
+        "--exclusive",
+        action="store_true",
+        help="annotation only; does not acquire a lock",
+    )
+    parser.add_argument("--reference-cache", type=Path)
+    parser.add_argument("--check-references", action="store_true")
+    parser.add_argument("--index", type=Path)
+    parser.add_argument("--scene-cache", type=Path)
+    parser.add_argument("--output", type=Path)
+    parser.add_argument("--summary", type=Path)
+    parser.add_argument("--summary-output", type=Path)
+    parser.add_argument("--compare-summary", type=Path)
+    parser.add_argument("--partial-output", type=Path)
+    parser.add_argument("--families", metavar="NAME[,NAME...]")
+    return parser.parse_args(argv)

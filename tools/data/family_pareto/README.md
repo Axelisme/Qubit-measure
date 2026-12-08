@@ -26,7 +26,7 @@ Physical v3 驗收在同一台 Colab VM，以單 native thread 和 `OPENBLAS_COR
 Profile 列不作 family 去留證據。`--scene-cache DIR` 接受絕對快取路徑。
 跨兩份清單重名一律失敗，未選 scenario 也相同。缺檔列名稱、hash 與 producer 指令，不補建。
 接縫只讀已凍結數值，不重建裝置、前端或使用者設定。
-量測只在 `Engine.evolve` 上進行。
+量測只在 `routing.evolve` 上進行。
 
 固定 Pareto 場景控制由 `tools/family_pareto_scenarios.py`、`family_pareto_kernel_scenes.py`、`family_pareto_multitone_scenes.py`、`family_pareto_gate_scenes.py` 與固定 settings 持有。
 Gate producer 直接組成 FTF 數值序列，不經 program 編譯。

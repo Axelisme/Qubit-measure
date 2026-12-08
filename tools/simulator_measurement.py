@@ -35,7 +35,7 @@ class Sample[O](BaseModel):
 class Session[T, O]:
     """Prepared callbacks borrowed from a caller-owned context.
 
-    invoke(telemetry) performs exactly one Engine.evolve, without setup/cleanup.
+    invoke(telemetry) performs exactly one routing.evolve, without setup/cleanup.
     inspect(result, telemetry) computes untimed diagnostics with the same flag.
     clear_history invalidates routing history without resetting RNG or models.
     Callback failures propagate. The enclosing context must release resources
