@@ -10,8 +10,6 @@ from numpy.testing import assert_allclose
 from zcu_tools.simulate import adc
 from zcu_tools.simulate.boundary import SamplingIdentity
 
-_ROUTE_NAMES = ["conditional", "deferred raw", "decimated"]
-
 
 def _batch(cavities: int, gap_ns: float) -> adc.ReadoutBatch:
     model = adc.ReadoutModel(
@@ -39,17 +37,34 @@ def _batch(cavities: int, gap_ns: float) -> adc.ReadoutBatch:
     return adc.ReadoutBatch(model, (events,), np.array([0], dtype=np.int64))
 
 
-def _prepare(batch: adc.ReadoutBatch, route: str):
-    identity = SamplingIdentity(11, ())
-    if route == "conditional":
-        return adc.ADC(batch.model).responses(batch)
+def _chain(batch: adc.ReadoutBatch) -> adc.ProjectionChain:
     points = len(batch.content_index)
     initial = np.tile([1.0, 0.0], (points, 1))
     transition = np.tile(np.eye(2), (points, 1, 1))
-    chain = adc.ProjectionChain(initial, (transition,) * (len(batch.events[0]) - 1))
-    if route == "deferred raw":
-        return adc.PreparedRawShots(chain, {0: batch}, reps=1).bind(identity)
-    return adc.sample_traces(chain, {0: batch}, reps=1, identity=identity)
+    return adc.ProjectionChain(initial, (transition,) * (len(batch.events[0]) - 1))
+
+
+def _conditional(batch: adc.ReadoutBatch):
+    return adc.ADC(batch.model).responses(batch)
+
+
+def _deferred_raw(batch: adc.ReadoutBatch):
+    return adc.PreparedRawShots(_chain(batch), {0: batch}, reps=1).bind(
+        SamplingIdentity(11, ())
+    )
+
+
+def _decimated(batch: adc.ReadoutBatch):
+    return adc.sample_traces(
+        _chain(batch), {0: batch}, reps=1, identity=SamplingIdentity(11, ())
+    )
+
+
+_ROUTES = [
+    pytest.param(_conditional, id="conditional"),
+    pytest.param(_deferred_raw, id="deferred raw"),
+    pytest.param(_decimated, id="decimated"),
+]
 
 
 @pytest.mark.parametrize("cavities", [1, 2])
@@ -83,31 +98,56 @@ def test_reported_photons_match_fields_at_next_read_start(cavities, shaped):
         photons.append(np.sum(np.abs(field) ** 2))
 
     with pytest.warns(UserWarning, match=r"Residual photons.*point 0.*event 0") as seen:
-        _prepare(batch, "conditional")
+        _conditional(batch)
     reported = re.search(r"\(max ([\d.eE+-]+)", str(seen[0].message))
     assert reported is not None
     assert_allclose(float(reported[1]), max(photons), rtol=1e-9, atol=0)
 
 
-@pytest.mark.parametrize("route", _ROUTE_NAMES)
-@pytest.mark.parametrize("short", [True, False], ids=["short gap", "long gap"])
-def test_residual_photon_warning_names_points_and_unmodeled_effects(route, short):
-    batch = _batch(2, gap_ns=7 if short else 4_000)
-    batch = replace(batch, content_index=np.array([0, 0], dtype=np.int64))
+@pytest.mark.parametrize("run", _ROUTES)
+def test_residual_photon_warning_names_only_short_gap_points(run):
+    batch = _batch(2, gap_ns=7)
+    long = _batch(2, gap_ns=4_000)
+    batch = replace(
+        batch, events=batch.events + long.events, content_index=np.array([1, 0, 1, 0])
+    )
     with catch_warnings(record=True) as seen:
         simplefilter("always")
-        _prepare(batch, route)
-    residual = [str(w.message) for w in seen if "Residual photons" in str(w.message)]
-    if short:
-        (message,) = residual
-        assert re.search(r"point 0.*point 1.*event 0.*max", message)
-        assert re.search(r"field.*IQ.*qubit.*not modeled", message)
+        run(batch)
+    (message,) = [str(w.message) for w in seen if "Residual photons" in str(w.message)]
+    assert re.findall(r"\bpoint (\d+)\b", message) == ["1", "3"]
+    assert re.search(r"event 0.*max.*field.*IQ.*qubit.*not modeled", message)
+
+
+@pytest.mark.parametrize("run", _ROUTES)
+@pytest.mark.parametrize("layout", ["no grids", "window union"])
+@pytest.mark.parametrize("callback", [False, True], ids=["flat", "callback"])
+def test_residual_warning_uses_owner_pulses_without_requiring_a_grid(
+    run, layout, callback
+):
+    batch = _batch(2, gap_ns=7)
+    first, second = batch.events[0]
+    if callback:
+        first = replace(
+            first, pulses=(replace(first.pulses[0], envelope=lambda t: 1 - 0.02j * t),)
+        )
+    if layout == "no grids":
+        second = replace(second, grids=())
     else:
-        assert not residual
+        second = replace(second, pulses=second.pulses + first.pulses)
+    batch = replace(batch, events=((first, second),))
+    expected = (
+        r"Residual field.*not assessed.*callback"
+        if callback
+        else r"Residual photons.*point 0.*event 0"
+    )
+    with pytest.warns(UserWarning, match=expected) as seen:
+        run(batch)
+    assert len(seen) == 1
 
 
-@pytest.mark.parametrize("route", _ROUTE_NAMES)
-def test_callback_terminal_fields_are_not_assessed_and_warn_once_per_batch(route):
+@pytest.mark.parametrize("run", _ROUTES)
+def test_callback_terminal_fields_are_not_assessed_and_warn_once_per_batch(run):
     batch = _batch(2, gap_ns=7)
     first, second = batch.events[0]
     calls = []
@@ -134,7 +174,7 @@ def test_callback_terminal_fields_are_not_assessed_and_warn_once_per_batch(route
     with pytest.warns(
         UserWarning, match=r"Residual field.*not assessed.*callback"
     ) as seen:
-        result = _prepare(batch, route)
+        result = run(batch)
     assert sum("callback" in str(w.message) for w in seen) == 1
     if isinstance(result, adc.ADCRawShots):
         assert not calls, "the diagnostic must not evaluate the callback"
@@ -145,11 +185,11 @@ def test_callback_terminal_fields_are_not_assessed_and_warn_once_per_batch(route
         assert not later
 
 
-@pytest.mark.parametrize("route", _ROUTE_NAMES)
+@pytest.mark.parametrize("run", _ROUTES)
 @pytest.mark.parametrize(
     "single", [False, True], ids=["last callback", "single callback"]
 )
-def test_callback_without_a_later_read_does_not_warn(route, single):
+def test_callback_without_a_later_read_does_not_warn(run, single):
     batch = _batch(1, gap_ns=4_000)
     first, last = batch.events[0]
     callback = replace(last.pulses[0], envelope=lambda t: 1 - 0.02j * t)
@@ -157,5 +197,5 @@ def test_callback_without_a_later_read_does_not_warn(route, single):
     batch = replace(batch, events=((last,) if single else (first, last),))
     with catch_warnings(record=True) as seen:
         simplefilter("always")
-        _prepare(batch, route)
+        run(batch)
     assert not any("Residual" in str(w.message) for w in seen)

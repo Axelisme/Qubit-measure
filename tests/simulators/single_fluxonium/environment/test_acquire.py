@@ -4,7 +4,9 @@ Small retained spaces isolate composition. Production-sized cost is measured by
 an author probe, not by weakening the environment defaults in these tests.
 """
 
+import re
 from dataclasses import replace
+from warnings import catch_warnings, simplefilter
 
 import numpy as np
 import pytest
@@ -146,6 +148,65 @@ def test_representative_single_points_deliver_given_populations_to_adc(experimen
             env.close()
         finally:
             env.devices.close_all_devices()
+
+
+@pytest.mark.parametrize("mode", ["integrated", "decimated"])
+def test_residual_warning_names_acquire_point_once_across_templates(mode):
+    config = physical_settings()
+    env = single_fluxonium(config, soccfg=profile_soccfg("single_fluxonium"))
+    source = SingleFluxoniumSource(
+        config,
+        env.devices,
+        runtime=SingleFluxoniumRuntimeOptions(engine=EngineDouble()),
+    )
+    try:
+        request = request_for(source, mode=mode, reps=1)
+        (base,) = request.templates
+        (pulse,) = base.events
+        (window,) = base.readouts
+        herald = replace(pulse, start_ticks=tick_array([0.0, 0.0]), gain=np.ones(2))
+        templates = []
+        for points, starts in (([1, 3], [4.024, 0.031]), ([0, 2], [4.024, 4.024])):
+            starts = np.array(starts)
+            template = replace(
+                base,
+                points=np.array(points, dtype=np.int64),
+                events=(herald, replace(pulse, start_ticks=tick_array(starts))),
+                readouts=(
+                    replace(
+                        window,
+                        trigger_ticks=tick_array(
+                            np.column_stack((np.full(2, 0.002), starts + 0.002))
+                        ),
+                        frequency_mhz=np.tile(window.frequency_mhz, (1, 2)),
+                        phase_deg=np.zeros((2, 2)),
+                        generator_channels=np.zeros((2, 2), dtype=np.int64),
+                    ),
+                ),
+                duration_ticks=tick_array(starts + 0.024),
+            )
+            templates.append(template)
+        request = replace(
+            request,
+            loop_dims=(1, 4),
+            point_dims=(4,),
+            templates=tuple(templates),
+            readouts=(
+                replace(request.readouts[0], trigger_ticks=tick_tuple((0.002, 4.026))),
+            ),
+        )
+        with catch_warnings(record=True) as seen:
+            simplefilter("always")
+            source.execute(RoundRequest(request, source.snapshot(), 0))
+        residual = [
+            str(w.message) for w in seen if "Residual photons" in str(w.message)
+        ]
+        assert len(residual) == 1, residual
+        assert re.findall(r"\bpoint (\d+)\b", residual[0]) == ["3"]
+        assert "after event 0" in residual[0]
+    finally:
+        source.close()
+        close_environment(env)
 
 
 def test_onetone_mean_matches_causal_scalar_cavity_solution():
