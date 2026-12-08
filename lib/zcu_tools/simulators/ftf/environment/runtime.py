@@ -98,7 +98,7 @@ from zcu_tools.simulators.ftf.environment.template import (
     FTFTemplatePlan,
     plan_template,
 )
-from zcu_tools.simulators.readout_plan import assemble_readout_batch
+from zcu_tools.simulators.readout_batches import assemble_readout_batch
 from zcu_tools.simulators.telemetry import RoutingTelemetry
 from zcu_tools.simulators.warmup import EnvironmentWarmup
 
