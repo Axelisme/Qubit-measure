@@ -8,6 +8,9 @@ from numpy.testing import assert_array_equal
 from zcu_tools.simulate import adc
 from zcu_tools.simulate.boundary import SamplingIdentity
 
+# At this model's 0.1/ns amplitude-decay rate, exp(-800) underflows to zero.
+_CLEAR_FIELD_GAP_NS = 8_000.0
+
 
 def projection_inputs(*, gap_ns: float = 40.0):
     assert hasattr(adc, "ProjectionReadout"), (
@@ -55,7 +58,7 @@ def subset_inputs():
 @pytest.mark.parametrize("jumps", [False, True])
 def test_chain_shots_follow_projection_states_and_share_event_paths(mode, jumps):
     # Isolate state/path sampling by clearing the field before the next event.
-    model, events, _, _ = projection_inputs(gap_ns=4_000)
+    model, events, _, _ = projection_inputs(gap_ns=_CLEAR_FIELD_GAP_NS)
     if jumps:
         model = replace(model, rates_per_ns=np.array([[0.0, 0.03], [0.02, 0.0]]))
     # Two grids and two ADCs must see one common physical path per event.
@@ -284,7 +287,7 @@ def test_projection_owns_inputs_and_preserves_tolerated_probability_residuals():
 
 
 def test_decimated_events_keep_projection_outcomes_correlated():
-    model, events, batch, projection = projection_inputs(gap_ns=4_000)
+    model, events, batch, projection = projection_inputs(gap_ns=_CLEAR_FIELD_GAP_NS)
     actual = (
         adc.sample_traces(
             projection, {3: batch}, reps=64, identity=SamplingIdentity(17, (0, 0, 1))
