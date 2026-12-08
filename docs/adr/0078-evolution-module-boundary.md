@@ -431,7 +431,7 @@ FTF 的無驅動等待中，若浴無法分辨 Q1 在 g 或 e，`t4` 會把 Q2 �
 
 **例子。** 某點某層的來源態機率低於 floor，就在該點使用 identity 轉移列，即留在原態。不丟質量，不重新正規化，也不看其他點的機率。Floor 為零只移除這項近似。若兩次讀出間態必翻轉，compact 仍只給兩次各自的 g/e 計數；raw／trace 則保留每發的 g→e 或 e→g。見 [ADC README](../../lib/zcu_tools/simulate/adc/README.md) 與 [FTF environment README](../../lib/zcu_tools/simulators/ftf/environment/README.md#projective-migration-evidence)。
 
-**邊界。** 在同一模型且不套 floor 近似時，沿轉移表和枚舉完整路徑再抽樣給出同一物理路徑分佈。這不承諾同 seed 逐發相同，也不把改了腔場、floor 或數值選路的跨版本結果視為已驗相等。Compact bins 不與 raw shots 配對，分類仍讀逐發 IQ。FTF 的跨版本分類與 Program 歸約前 compact 統計尚未驗證。Chain 用量隨點數線性成長，raw 另隨 reps 成長。無 projective read 的路徑及既有 outcome-mixture 入口不變。把殘場加進 IQ 會讓 integrated 統計依前後態組合分類。FTF 的 24 態案例因此增加到 576 類，完整 Run 即使優化後仍慢 4.6%，所以只警告。
+**邊界。** 在同一模型且不套 floor 近似時，沿轉移表和枚舉完整路徑再抽樣給出同一物理路徑分佈。這不承諾同 seed 逐發相同，也不把改了腔場、floor 或數值選路的跨版本結果視為已驗相等。Compact bins 不與 raw shots 配對，分類仍讀逐發 IQ。FTF 的跨版本分類與 Program 歸約前 compact 統計尚未驗證。Chain 用量隨點數線性成長，raw 另隨 reps 成長。無 projective read 的路徑及既有 outcome-mixture 入口不變。把殘場加進 IQ 會讓 integrated 統計依前後態組合分類。FTF 的 24 態案例因此增加到 576 類。FTF `readout_chain_t1` manifest 列（31 個等待點、1,000 reps、6 rounds）在同一台 Colab VM 交錯各跑四筆，優化版 `fbcee9978` 的完整 Run 中位數是基線 `258670daa` 的 1.053×，落在該 VM 的同版波動內。優化版的 readout 每輪都較慢，四筆中位數多 1.479 s。殘場進 IQ 不是主要需求，轉移類別也壓縮讀出加速空間，因此只警告。見[殘場實測](../simulator-attempts/2026-12-09-readout-residual-field-carry.md#實測)。
 
 **依據。**
 - 2026-11-16，使用者要求「模擬器不該有 OOM」，並授權「OOM你就改designer決定」。2026-11-17，使用者以「兩筆追認」覆核 single／six 的 Markov chain、逐點 floor、同 seed 的抽樣差異、人工 bins 與不設 projection 記憶體預算。見 [Projective read 的輸出改成 Markov chain](../discussions/2026-11-17-projection-markov-chain-readout.md)。

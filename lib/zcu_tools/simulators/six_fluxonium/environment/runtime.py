@@ -448,7 +448,9 @@ class SixFluxoniumSource:
         for group, preflight in zip(groups, validated, strict=True):
             source = self.sources[group.cavity]
             source.settings = preflight.settings
-            prepared = source.prepare_readouts(preflight, cancel=round_request.cancel)
+            prepared = source.prepare_readouts(
+                preflight, cancel=round_request.cancel, points=group.points
+            )
             readout, channels, raw = (
                 prepared.raw.readout,
                 prepared.channels,

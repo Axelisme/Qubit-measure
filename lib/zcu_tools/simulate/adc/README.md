@@ -216,24 +216,31 @@ trigger emission order, even when it differs between points.
 
 ### Residual field between reads
 
-Every read starts from vacuum. Within one point, ADC checks adjacent driven
-events whose pulses do not overlap. For each fixed-state branch, it computes
-the previous event's terminal field and lets it decay freely until the next
-event's first pulse. This includes shared-line coupling when there are two
-cavities. The estimate does not accumulate fields from older events.
+Every read starts from vacuum. `warn_residual_photons(batch, points=None)`
+checks consecutive physical reads at each point. It considers the positive-duration
+owner tones, which share the start of the first positive-duration pulse in
+each event. Earlier pulses included by ADC windows do not count toward that
+estimate. An event with owner tones counts even when it has no grids; a
+receiver-only event does not count. When the owner pulses do not overlap, ADC
+computes the previous read's terminal field for each fixed-state branch and
+lets it decay freely until the next owner starts. This includes shared-line
+coupling and does not accumulate fields from older reads.
 
-If any branch has at least 0.01 total residual cavity photons, ADC emits a
-`UserWarning` with the zero-based points, previous event and maximum photon
-count. The threshold corresponds to about 0.01 rad of residual Stark phase
-when χ ≈ κ/2. The residual field and its effects on IQ and qubit evolution are
-not modeled, even below the threshold.
+If any branch has at least 0.01 total residual cavity photons at the next read
+start, the function emits a `UserWarning` naming the points, previous event and
+maximum photon count. Pass one acquire point number per batch row via `points`
+when those numbers differ from the zero-based batch rows. The threshold
+corresponds to about 0.01 rad of Stark phase when χ ≈ κ/2. Residual fields never
+affect simulated IQ or qubit evolution.
 
-Flat and `PiecewiseLinearEnvelope` pulses have analytic terminal fields. If an
-earlier event uses an arbitrary envelope callback, ADC cannot estimate that
-boundary and issues one callback warning per batch. A callback only in the last
-event or in a single-event batch needs no terminal-field estimate. Warnings are
-catchable during `ADC.responses`, `PreparedRawShots` construction or
-`sample_traces` without materializing deferred raw.
+Flat and `PiecewiseLinearEnvelope` pulses have analytic terminal fields. If a
+boundary needs the terminal field of an arbitrary callback pulse, the function
+issues one unassessed-field warning per batch without evaluating the callback.
+A callback in the last physical read does not need an estimate. The simulator
+environments call this diagnostic once per preparation on the physical readout
+line, using acquire point numbers before returning results or a deferred raw
+source. It does not materialize raw shots. `ADC.responses`, `PreparedRawShots`
+and `sample_traces` do not run the diagnostic.
 
 `ConditionalReadout` computes state-conditioned responses once
 per distinct content. Integrated flat (`envelope=None`), common-start mux

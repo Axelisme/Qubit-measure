@@ -458,8 +458,9 @@ It does not bound RWA error or establish full-drive integration convergence.
 The single-fluxonium backend supports terminal readout and triggered
 mid-sequence projective readout. An untriggered cavity drive raises an error;
 the backend does not model its Stark shifts or backaction. Each read starts from
-vacuum. The simulator warns when it estimates at least 0.01 residual photons
-at the next read start; it does not model their effects on IQ or qubit evolution.
+vacuum. If the [ADC warns about residual photons](../../../lib/zcu_tools/simulate/adc/README.md#residual-field-between-reads), increase
+`post_delay` to let the field decay. Residual fields do not affect simulated IQ
+or qubit evolution.
 The characterization did not scan resonator photon cutoff, nonlinear response,
 MIST, flux away from zero, fast flux, long sequences, receiver background or
 other circuit parameters. Cavity thermal occupation zero does not mean the

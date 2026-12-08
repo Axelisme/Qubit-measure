@@ -308,8 +308,8 @@ Resonator 的頻率、full-charge coupling 與 linewidth 決定物理響應。AD
 
 FTF 在 terminal readout 使用該 DC 工作點的模型與 energy-basis populations。Terminal 起點是每個 point 的 readout generator 上最晚 active block 的起點，首個 ADC trigger 不得早於它。Pulse 模式每個 point 必須恰好有一個 active terminal readout pulse。Mux 模式允許 1 至 8 個共用 terminal 起點的 tone，每個 tone 有自己的 ADC。各 ADC 可有自己的 trigger windows，同一 shot index 的全部 ADC 共用一次 joint-state 抽樣，receiver noise 各自獨立。所有 tone 都進入同一條 line，每個 ADC 解調總場，不把 tone 固定對應到 r1 或 r2。
 
-每次讀出都從真空起算。同一點的下一讀若估計仍有至少 0.01 個殘留光子，模擬器會警告。
-殘場不計入 IQ 或 qubit 演化。
+每次讀出都從真空起算，殘場不計入 IQ 或 qubit 演化。
+若看到 [ADC 殘場警告](../../../lib/zcu_tools/simulate/adc/README.md#residual-field-between-reads)，延長 `post_delay` 讓腔場衰減。
 
 ### Cavity
 

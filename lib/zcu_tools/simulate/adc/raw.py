@@ -12,7 +12,6 @@ from zcu_tools.simulate.boundary import CancellationQuery, Cancelled, SamplingId
 from zcu_tools.simulate.rounding import shot_layout
 
 from ._path_sampling import EventPlanMemo, physical_shots
-from ._residual import warn_residual_photons
 from .projection import ProjectionChain, ProjectionReadout
 from .readout_batch import ReadoutBatch
 
@@ -49,8 +48,8 @@ class PreparedRawShots:
     rtol/atol: positive finite tolerances for noiseless arbitrary-envelope
         baseline solves; no shot LUT or jump-time interpolation is used.
 
-    Each event starts in vacuum. Preparation warns about significant or
-    unassessed residual fields without evaluating raw responses or drawing shots.
+    Each event starts in vacuum. Preparation evaluates no raw responses, draws
+    no shots, and does not diagnose residual fields between events.
     The preparation stores no plans, identity, counts, shot paths, noisy IQ or RNG.
     bind returns a per-round source without plan reuse. Materialize alone draws
     shots. Each source keeps its preparation alive independently of cache eviction or
@@ -115,8 +114,6 @@ class PreparedRawShots:
         object.__setattr__(self, "reps", reps)
         object.__setattr__(self, "rtol", rtol)
         object.__setattr__(self, "atol", atol)
-        for _, batch in self.batches:
-            warn_residual_photons(batch)
 
     def bind(self, identity: SamplingIdentity) -> "ADCRawShots":
         """Return a deferred source using this validated local PCG64 identity.

@@ -9,7 +9,6 @@ from scipy.integrate import solve_ivp
 
 from ..baths import population_generator
 from ._constant import ConstantLine
-from ._residual import warn_residual_photons
 from ._time import adc_to_device_time_ns
 from .model import ReadoutModel, RealArray, readonly_array, readout_model_key
 from .readout_batch import ConditionalSums, ReadoutBatch, ReadoutEvent
@@ -96,9 +95,9 @@ class ConditionalReadout:
         (contents, reads, states, samples, 2) only if batch.include_traces;
         otherwise traces is None. Events with no grids emit no read column;
         event_indices retains each observed read's original logical event index.
-        Each event starts in vacuum. This call warns when the preceding event
-        leaves residual photons above the diagnostic threshold or its terminal
-        field cannot be estimated. No initial-state or noise draw occurs.
+        Each event starts in vacuum. This call does not diagnose residual
+        fields between events; use warn_residual_photons at preparation.
+        No initial-state or noise draw occurs.
         Inputs are not mutated; populations are never clipped or normalized.
         Raise ValueError for incompatible grids/sample counts or invalid
         callbacks; RuntimeError for solver failure or invalid final populations.
@@ -107,7 +106,6 @@ class ConditionalReadout:
         response continues to use DOP853.
         """
         _sample_counts(batch)
-        warn_residual_photons(batch)
         responses = tuple(
             self._event_responses(
                 ReadoutBatch(

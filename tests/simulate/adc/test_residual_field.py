@@ -8,7 +8,6 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose
 from zcu_tools.simulate import adc
-from zcu_tools.simulate.boundary import SamplingIdentity
 
 
 def _batch(cavities: int, gap_ns: float) -> adc.ReadoutBatch:
@@ -37,36 +36,6 @@ def _batch(cavities: int, gap_ns: float) -> adc.ReadoutBatch:
     return adc.ReadoutBatch(model, (events,), np.array([0], dtype=np.int64))
 
 
-def _chain(batch: adc.ReadoutBatch) -> adc.ProjectionChain:
-    points = len(batch.content_index)
-    initial = np.tile([1.0, 0.0], (points, 1))
-    transition = np.tile(np.eye(2), (points, 1, 1))
-    return adc.ProjectionChain(initial, (transition,) * (len(batch.events[0]) - 1))
-
-
-def _conditional(batch: adc.ReadoutBatch):
-    return adc.ADC(batch.model).responses(batch)
-
-
-def _deferred_raw(batch: adc.ReadoutBatch):
-    return adc.PreparedRawShots(_chain(batch), {0: batch}, reps=1).bind(
-        SamplingIdentity(11, ())
-    )
-
-
-def _decimated(batch: adc.ReadoutBatch):
-    return adc.sample_traces(
-        _chain(batch), {0: batch}, reps=1, identity=SamplingIdentity(11, ())
-    )
-
-
-_ROUTES = [
-    pytest.param(_conditional, id="conditional"),
-    pytest.param(_deferred_raw, id="deferred raw"),
-    pytest.param(_decimated, id="decimated"),
-]
-
-
 @pytest.mark.parametrize("cavities", [1, 2])
 @pytest.mark.parametrize("shaped", [False, True])
 def test_reported_photons_match_fields_at_next_read_start(cavities, shaped):
@@ -80,7 +49,7 @@ def test_reported_photons_match_fields_at_next_read_start(cavities, shaped):
                 np.array([0.0, 6.0, 21.0]), np.array([0.3, 1.0j, 0.6 - 0.2j])
             ),
         )
-    mux = adc.ReadoutPulse(7, 23, 0.4j, 6.017, -0.2)
+    mux = adc.ReadoutPulse(pulse.start_ns, 23, 0.4j, 6.017, -0.2)
     first = replace(first, pulses=(pulse, mux))
     batch = replace(batch, events=((first, second),))
     end = pulse.end_ns
@@ -98,14 +67,13 @@ def test_reported_photons_match_fields_at_next_read_start(cavities, shaped):
         photons.append(np.sum(np.abs(field) ** 2))
 
     with pytest.warns(UserWarning, match=r"Residual photons.*point 0.*event 0") as seen:
-        _conditional(batch)
+        adc.warn_residual_photons(batch)
     reported = re.search(r"\(max ([\d.eE+-]+)", str(seen[0].message))
     assert reported is not None
     assert_allclose(float(reported[1]), max(photons), rtol=1e-9, atol=0)
 
 
-@pytest.mark.parametrize("run", _ROUTES)
-def test_residual_photon_warning_names_only_short_gap_points(run):
+def test_residual_photon_warning_names_only_short_gap_points():
     batch = _batch(2, gap_ns=7)
     long = _batch(2, gap_ns=4_000)
     batch = replace(
@@ -113,18 +81,15 @@ def test_residual_photon_warning_names_only_short_gap_points(run):
     )
     with catch_warnings(record=True) as seen:
         simplefilter("always")
-        run(batch)
+        adc.warn_residual_photons(batch, points=np.array([2, 5, 8, 11]))
     (message,) = [str(w.message) for w in seen if "Residual photons" in str(w.message)]
-    assert re.findall(r"\bpoint (\d+)\b", message) == ["1", "3"]
+    assert re.findall(r"\bpoint (\d+)\b", message) == ["5", "11"]
     assert re.search(r"event 0.*max.*field.*IQ.*qubit.*not modeled", message)
 
 
-@pytest.mark.parametrize("run", _ROUTES)
 @pytest.mark.parametrize("layout", ["no grids", "window union"])
 @pytest.mark.parametrize("callback", [False, True], ids=["flat", "callback"])
-def test_residual_warning_uses_owner_pulses_without_requiring_a_grid(
-    run, layout, callback
-):
+def test_residual_warning_uses_owner_pulses_without_requiring_a_grid(layout, callback):
     batch = _batch(2, gap_ns=7)
     first, second = batch.events[0]
     if callback:
@@ -142,12 +107,11 @@ def test_residual_warning_uses_owner_pulses_without_requiring_a_grid(
         else r"Residual photons.*point 0.*event 0"
     )
     with pytest.warns(UserWarning, match=expected) as seen:
-        run(batch)
+        adc.warn_residual_photons(batch)
     assert len(seen) == 1
 
 
-@pytest.mark.parametrize("run", _ROUTES)
-def test_callback_terminal_fields_are_not_assessed_and_warn_once_per_batch(run):
+def test_callback_terminal_fields_are_not_assessed_and_warn_once_per_batch():
     batch = _batch(2, gap_ns=7)
     first, second = batch.events[0]
     calls = []
@@ -174,22 +138,15 @@ def test_callback_terminal_fields_are_not_assessed_and_warn_once_per_batch(run):
     with pytest.warns(
         UserWarning, match=r"Residual field.*not assessed.*callback"
     ) as seen:
-        result = run(batch)
-    assert sum("callback" in str(w.message) for w in seen) == 1
-    if isinstance(result, adc.ADCRawShots):
-        assert not calls, "the diagnostic must not evaluate the callback"
-        with catch_warnings(record=True) as later:
-            simplefilter("always")
-            result.materialize(1, 0)
-        assert calls, "raw materialization computes the callback's response"
-        assert not later
+        adc.warn_residual_photons(batch)
+    assert len(seen) == 1
+    assert not calls
 
 
-@pytest.mark.parametrize("run", _ROUTES)
 @pytest.mark.parametrize(
     "single", [False, True], ids=["last callback", "single callback"]
 )
-def test_callback_without_a_later_read_does_not_warn(run, single):
+def test_callback_without_a_later_read_does_not_warn(single):
     batch = _batch(1, gap_ns=4_000)
     first, last = batch.events[0]
     callback = replace(last.pulses[0], envelope=lambda t: 1 - 0.02j * t)
@@ -197,5 +154,15 @@ def test_callback_without_a_later_read_does_not_warn(run, single):
     batch = replace(batch, events=((last,) if single else (first, last),))
     with catch_warnings(record=True) as seen:
         simplefilter("always")
-        run(batch)
-    assert not any("Residual" in str(w.message) for w in seen)
+        adc.warn_residual_photons(batch)
+    assert not seen
+
+
+def test_receiver_only_event_is_not_a_later_physical_read():
+    batch = _batch(1, gap_ns=7)
+    first, second = batch.events[0]
+    batch = replace(batch, events=((first, replace(second, pulses=())),))
+    with catch_warnings(record=True) as seen:
+        simplefilter("always")
+        adc.warn_residual_photons(batch)
+    assert not seen

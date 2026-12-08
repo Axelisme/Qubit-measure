@@ -2,20 +2,18 @@
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING
 from warnings import warn
 
 import numpy as np
 from numpy.typing import NDArray
 from scipy.linalg import expm
 
+from ._constant import ConstantLine
 from ._trajectories import ComplexArray, line_parameters
+from .cavity import fixed_state_line, free_field_propagators
 from .model import ReadoutModel, RealArray
+from .readout_batch import ReadoutBatch, ReadoutEvent
 from .request import PiecewiseLinearEnvelope, ReadoutPulse
-
-if TYPE_CHECKING:
-    from .readout_batch import ReadoutBatch, ReadoutEvent
-
 
 _WARNING_ORIGIN = (str(Path(__file__).parent),)
 _PHOTON_WARNING_THRESHOLD = 0.01
@@ -28,19 +26,23 @@ class _Boundary:
     next_start_ns: float
 
 
-def _boundary(previous: "ReadoutEvent", following: "ReadoutEvent") -> _Boundary | None:
-    if not following.grids:
-        return None
-    pulses = tuple(p for p in previous.pulses if p.end_ns > p.start_ns)
-    next_starts = [p.start_ns for p in following.pulses if p.end_ns > p.start_ns]
-    if not pulses or not next_starts:
-        return None
-    end_ns = max(p.end_ns for p in pulses)
-    next_start_ns = min(next_starts)
-    # Successive windows can reuse a pulse. Then there is no free-decay interval.
+def _owner_pulses(event: ReadoutEvent) -> tuple[ReadoutPulse, ...]:
+    """Keep positive-duration tones sharing the first driven pulse's start."""
+    pulses = tuple(p for p in event.pulses if p.end_ns > p.start_ns)
+    if not pulses:
+        return ()
+    start = pulses[0].start_ns
+    return tuple(p for p in pulses if p.start_ns == start)
+
+
+def _boundary(
+    previous: tuple[ReadoutPulse, ...], following: tuple[ReadoutPulse, ...]
+) -> _Boundary | None:
+    end_ns = max(p.end_ns for p in previous)
+    next_start_ns = following[0].start_ns
     if next_start_ns < end_ns:
         return None
-    return _Boundary(pulses, end_ns, next_start_ns)
+    return _Boundary(previous, end_ns, next_start_ns)
 
 
 class _FixedLine:
@@ -49,6 +51,7 @@ class _FixedLine:
     def __init__(self, model: ReadoutModel) -> None:
         self._reference = model.reference_frequency_ghz
         self._a, self._v = line_parameters(model)
+        self._flat_line: ConstantLine | None = None
         self._endpoints: dict[tuple[object, ...], ComplexArray] = {}
         self._free_steps: dict[float, ComplexArray] = {}
 
@@ -66,9 +69,7 @@ class _FixedLine:
 
     def _free_step(self, elapsed: float) -> ComplexArray:
         if elapsed not in self._free_steps:
-            generator = -self._a * elapsed
-            step = np.exp(generator) if self._a.shape[-1] == 1 else expm(generator)
-            self._free_steps[elapsed] = np.asarray(step, dtype=np.complex128)
+            self._free_steps[elapsed] = free_field_propagators(self._a, elapsed)
         return self._free_steps[elapsed]
 
     def _at_end(self, pulse: ReadoutPulse, end_ns: float) -> ComplexArray | None:
@@ -80,13 +81,22 @@ class _FixedLine:
         key = (duration, omega, None if envelope is None else envelope.content_key)
         if key not in self._endpoints:
             self._endpoints[key] = self._carrier_field(duration, omega, envelope)
-        amplitude = pulse.amplitude * np.exp(1j * (pulse.phase_rad - omega * duration))
+        amplitude = pulse.amplitude * np.exp(1j * pulse.phase_rad)
         step = self._free_step(end_ns - pulse.end_ns)
         return amplitude * (step @ self._endpoints[key][..., None])[..., 0]
 
     def _carrier_field(
         self, duration: float, omega: float, envelope: PiecewiseLinearEnvelope | None
     ) -> ComplexArray:
+        if envelope is None:
+            if self._flat_line is None:
+                self._flat_line = fixed_state_line(self._a, self._v)
+            return self._flat_line.coherent_step(
+                np.zeros(self._a.shape[:2], dtype=np.complex128),
+                np.array([1.0 + 0.0j]),
+                np.array([omega]),
+                duration,
+            )
         # In the carrier frame, the drive is affine on each envelope segment.
         # Augment alpha by (envelope, slope) for a singular-safe exponential.
         states, cavities, _ = self._a.shape
@@ -94,23 +104,50 @@ class _FixedLine:
         generator[:, :cavities, :cavities] = -self._a + 1j * omega * np.eye(cavities)
         generator[:, :cavities, cavities] = self._v
         generator[:, cavities, cavities + 1] = 1
-        times = (
-            [0.0, duration]
-            if envelope is None
-            else [*envelope.knots_ns[envelope.knots_ns < duration], duration]
-        )
+        times = [*envelope.knots_ns[envelope.knots_ns < duration], duration]
         state = np.zeros((states, cavities + 2, 1), dtype=np.complex128)
         for start, end in zip(times[:-1], times[1:], strict=True):
             dt = float(end - start)
-            left = 1 if envelope is None else envelope(float(start))
-            right = 1 if envelope is None else envelope(float(end))
+            left = envelope(float(start))
+            right = envelope(float(end))
             state[:, cavities:, 0] = (left, (right - left) / dt)
             state = expm(generator * dt) @ state
-        return state[:, :cavities, 0]
+        return state[:, :cavities, 0] * np.exp(-1j * omega * duration)
 
 
-def warn_residual_photons(batch: "ReadoutBatch") -> None:
-    """Check adjacent observed reads without using shot paths or solving ADC traces."""
+def warn_residual_photons(
+    batch: ReadoutBatch, *, points: NDArray[np.int64] | None = None
+) -> None:
+    """Warn about unmodeled cavity memory between consecutive physical reads.
+
+    batch supplies ordered event contents, the shared line model and the
+    point-to-content mapping. Each read's owner tones are positive-duration
+    pulses sharing the first positive-duration pulse's start in the event's
+    pulse tuple. Pulses from earlier windows do not drive the estimate.
+    An event with owner tones counts even if its grids are empty. Events
+    without positive-duration pulses do not count. Overlapping owner supports
+    do not have a free-decay interval and are not assessed.
+
+    points optionally maps batch rows to unique nonnegative int64 acquire point
+    numbers, one per row. None uses zero-based batch row numbers. An invalid
+    mapping raises ValueError. Each source event warns once if the maximum
+    across fixed-state branches is at least 0.01 residual photons at the next
+    read start, naming the affected points and the maximum. An arbitrary
+    callback on an assessed boundary makes the estimate unavailable and emits
+    one separate warning per batch. No callback is invoked, ADC traces solved,
+    raw shots materialized, or residual field added to IQ or qubit evolution.
+    """
+    if points is not None:
+        points = np.asarray(points)
+        if (
+            points.dtype != np.int64
+            or points.shape != batch.content_index.shape
+            or np.any(points < 0)
+            or np.unique(points).size != points.size
+        ):
+            raise ValueError(
+                "points must be unique nonnegative int64 acquire indices, one per batch row"
+            )
     boundaries_per_content = len(batch.events[0]) - 1
     if boundaries_per_content == 0 or not batch.content_index.size:
         return
@@ -118,9 +155,13 @@ def warn_residual_photons(batch: "ReadoutBatch") -> None:
     photons = np.zeros((len(batch.events), boundaries_per_content))
     unassessed = False
     for content in np.unique(batch.content_index):
-        events = batch.events[content]
-        for event, (previous, following) in enumerate(
-            zip(events[:-1], events[1:], strict=True)
+        reads = [
+            (event, pulses)
+            for event, read in enumerate(batch.events[content])
+            if (pulses := _owner_pulses(read))
+        ]
+        for (event, previous), (_, following) in zip(
+            reads[:-1], reads[1:], strict=True
         ):
             if (boundary := _boundary(previous, following)) is None:
                 continue
@@ -137,19 +178,24 @@ def warn_residual_photons(batch: "ReadoutBatch") -> None:
             stacklevel=2,
             skip_file_prefixes=_WARNING_ORIGIN,
         )
-    _warn_photon_counts(photons, batch.content_index)
+    _warn_photon_counts(photons, batch.content_index, points)
 
 
-def _warn_photon_counts(photons: RealArray, content_index: NDArray[np.int64]) -> None:
+def _warn_photon_counts(
+    photons: RealArray,
+    content_index: NDArray[np.int64],
+    points: NDArray[np.int64] | None,
+) -> None:
     """Report affected points per source event, without one warning per point."""
     for event, values in enumerate(photons.T):
         maximum = values.max()
         if maximum < _PHOTON_WARNING_THRESHOLD:
             continue
-        points = np.flatnonzero(values[content_index] >= _PHOTON_WARNING_THRESHOLD)
-        examples = ", ".join(f"point {p}" for p in points[:8])
-        if len(points) > 8:
-            examples += f" and {len(points) - 8} more points"
+        rows = np.flatnonzero(values[content_index] >= _PHOTON_WARNING_THRESHOLD)
+        affected = rows if points is None else points[rows]
+        examples = ", ".join(f"point {p}" for p in affected[:8])
+        if len(affected) > 8:
+            examples += f" and {len(affected) - 8} more points"
         warn(
             f"Residual photons at {examples} after event {event} "
             f"(max {maximum:.12g} at the next read start); "

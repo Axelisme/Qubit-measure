@@ -918,9 +918,9 @@ Reduced workloads do not establish complete-Run speed or latency.
 - **Vacuum at event start.** ADC readout propagates the event's member pulses
   from vacuum. It does not inherit residual field from earlier events. The
   cavity field carried between evolution spans does not initialize ADC readout.
-  ADC warns when the next read starts with at least 0.01 estimated residual
-  photons. Neither the residual field nor its effects on IQ and qubit evolution
-  are modeled. See [residual field between reads](../../../simulate/adc/README.md#residual-field-between-reads).
+  Preparation calls the [ADC residual-field diagnostic](../../../simulate/adc/README.md#residual-field-between-reads)
+  once with acquire point numbers and the physical owner tones before PFB
+  selection. Residual fields do not affect simulated IQ or qubit evolution.
 - **One state per event before ADC jumps.** FTF initializes the whole window
   with the owner block's state, even for samples emitted before that block's
   projection. The projection still occurs at the pulse start. ADC can model

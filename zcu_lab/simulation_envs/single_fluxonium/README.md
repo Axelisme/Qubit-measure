@@ -116,9 +116,9 @@ replace a separate GUI/MCP acceptance run.
 A nonterminal readout block with an ADC trigger causes one projective read at
 its pulse start. The terminal readout block still ends evolution. An earlier
 readout pulse without an ADC trigger raises ValueError before evolution.
-Each read starts from vacuum. The simulator warns when it estimates at least
-0.01 residual photons at the next read start. It does not model their effects on
-IQ or qubit evolution. Increase `post_delay` to let the field decay.
+Each read starts from vacuum. Residual fields do not affect simulated IQ or
+qubit evolution. If the [ADC warns about residual photons](../../../lib/zcu_tools/simulate/adc/README.md#residual-field-between-reads), increase
+`post_delay` to let the field decay.
 Each projective read splits the state into DC energy-basis outcomes. ADC CTMC
 jumps during that read change its IQ only, not later evolution. See
 [Complete timelines](../../../lib/zcu_tools/simulators/single_fluxonium/environment/README.md#complete-timelines)

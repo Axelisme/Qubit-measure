@@ -65,6 +65,10 @@ class SingleFluxoniumPlan:
     """Ordered projective blocks and terminal, including unobserved grids."""
     projective_reads: tuple[tuple[ProjectiveRead, ...], ...]
     """Per-point DC rank-1 projection times and associated physical blocks."""
+    terminal_pulses: tuple[tuple[ReadoutPulse, ...], ...]
+    """Final read owner tones per batch point, from ReadoutPartition.terminal_pulses.
+    These pulses are independent of the receiver's grids, in pulse-local phase at zero GHz.
+    """
 
 
 def _controls(track: DriveTrack, point: int) -> ControlPulse:
@@ -297,4 +301,5 @@ def plan_template(
         partition.cavity_drives,
         read_events,
         partition.projective_reads,
+        partition.terminal_pulses,
     )

@@ -181,6 +181,9 @@ class FTFTemplatePlan:
         Starts are projection times in ns; pulses use zero-GHz pulse-local phases
         and triggers retain channel-local indices. These starts are batch segment
         boundaries. Runtime owns projection and continuation; planning does neither.
+    terminal_pulses: the final read's physical owner tones per batch point, from
+        ReadoutPartition.terminal_pulses. Phases are pulse-local at zero GHz.
+        These tones do not depend on any receiver's window or PFB selection.
     These inputs are author diagnostics, not public measurement metadata.
     """
 
@@ -189,6 +192,7 @@ class FTFTemplatePlan:
     readouts: tuple[FTFReadoutPlan, ...]
     cavity_drives: tuple[tuple[ReadoutPulse, ...], ...]
     projective_reads: tuple[tuple[ProjectiveRead, ...], ...]
+    terminal_pulses: tuple[tuple[ReadoutPulse, ...], ...]
 
 
 @dataclass(frozen=True)
@@ -604,4 +608,5 @@ def plan_template(  # noqa: PLR0913  # tolerated: seven independent inputs with 
         tuple(readouts),
         cavity_drives,
         partition.projective_reads,
+        partition.terminal_pulses,
     )

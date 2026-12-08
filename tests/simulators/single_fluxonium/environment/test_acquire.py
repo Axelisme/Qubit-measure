@@ -20,6 +20,7 @@ from zcu_tools.simulate.boundary import (
     ReadoutSlot,
     ReadoutWindow,
     RoundRequest,
+    RoundSignals,
     TimelineTemplate,
 )
 from zcu_tools.simulate.evolution import EvolutionResult, PathDiagnostics
@@ -150,8 +151,27 @@ def test_representative_single_points_deliver_given_populations_to_adc(experimen
             env.devices.close_all_devices()
 
 
-@pytest.mark.parametrize("mode", ["integrated", "decimated"])
-def test_residual_warning_names_acquire_point_once_across_templates(mode):
+def _use_integrated(result: IntegratedRound | RoundSignals) -> None:
+    expect_integrated(result)
+
+
+def _use_deferred_raw(result: IntegratedRound | RoundSignals) -> None:
+    expect_integrated(result).raw.materialize(1, 0)
+
+
+def _use_decimated(result: IntegratedRound | RoundSignals) -> None:
+    assert isinstance(result, RoundSignals)
+
+
+@pytest.mark.parametrize(
+    ("mode", "consume"),
+    [
+        pytest.param("integrated", _use_integrated, id="integrated"),
+        pytest.param("integrated", _use_deferred_raw, id="deferred-raw"),
+        pytest.param("decimated", _use_decimated, id="decimated"),
+    ],
+)
+def test_residual_warning_names_acquire_point_once_across_templates(mode, consume):
     config = physical_settings()
     env = single_fluxonium(config, soccfg=profile_soccfg("single_fluxonium"))
     source = SingleFluxoniumSource(
@@ -197,10 +217,14 @@ def test_residual_warning_names_acquire_point_once_across_templates(mode):
         )
         with catch_warnings(record=True) as seen:
             simplefilter("always")
-            source.execute(RoundRequest(request, source.snapshot(), 0))
-        residual = [
-            str(w.message) for w in seen if "Residual photons" in str(w.message)
-        ]
+            result = source.execute(RoundRequest(request, source.snapshot(), 0))
+            residual = [
+                str(w.message) for w in seen if "Residual photons" in str(w.message)
+            ]
+            consume(result)
+            assert [
+                str(w.message) for w in seen if "Residual photons" in str(w.message)
+            ] == residual
         assert len(residual) == 1, residual
         assert re.findall(r"\bpoint (\d+)\b", residual[0]) == ["3"]
         assert "after event 0" in residual[0]

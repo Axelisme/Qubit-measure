@@ -90,9 +90,9 @@ A nonterminal readout block with an ADC trigger projects the state at the start
 of the readout pulse. Repeated triggers on that block share one projection.
 An earlier pulse on the readout generator without an ADC trigger is a cavity
 drive. The environment raises `ValueError` before evolution rather than modeling
-its Stark shifts or backaction. Each read starts from vacuum. The simulator
-warns when it estimates at least 0.01 residual photons at the next read start;
-it does not model their effects on IQ or qubit evolution. See the
+its Stark shifts or backaction. Each read starts from vacuum. If the
+[ADC warns about residual photons](../../../lib/zcu_tools/simulate/adc/README.md#residual-field-between-reads), increase
+`post_delay` to let the field decay. See the
 [timeline contract](../../../lib/zcu_tools/simulators/single_fluxonium/environment/README.md#complete-timelines).
 
 Solver tolerances control numerical integration, not basis convergence.
