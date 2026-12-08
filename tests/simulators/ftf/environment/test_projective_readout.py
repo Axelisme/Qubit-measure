@@ -444,10 +444,10 @@ def test_compact_bins_partition_reps_and_weight_each_reads_own_flip_marginal(
         )
         result = source.open_acquire(acquire).sample_round(snapshot(), 0)
         statistics = expect_statistics(result)
-        # Two two-state events use at most 1 + (2 - 1) * 2 ordered bins,
-        # not four (herald state, terminal state) joint categories.
+        # ADC includes the incoming two-by-two transition histogram for carry,
+        # even when its IQ contribution is too small to change assignment.
         assert statistics.state_counts.shape[0] == 2
-        assert statistics.state_counts.shape[1] <= 3
+        assert statistics.state_counts.shape[1] <= 1 + (2 - 1) + (2**2 - 1)
         np.testing.assert_array_equal(
             statistics.state_counts.sum(axis=-1), acquire.reps
         )

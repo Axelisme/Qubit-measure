@@ -155,7 +155,10 @@ def test_zero_floor_continues_zero_probability_states_and_reuses_preparation(
     if not isinstance(result, IntegratedRound):
         raise AssertionError("integrated acquisition must retain joint counts")
     assert result.statistics.state_counts.sum() == 1
-    assert result.statistics.state_counts.shape[-1] <= 1 + (projections + 1)
+    # One two-state marginal and one two-by-two transition histogram per carry.
+    assert result.statistics.state_counts.shape[-1] <= 1 + (2 - 1) + projections * (
+        2**2 - 1
+    )
     assert source.prepare(original.acquire, snapshot) is prepared
 
 

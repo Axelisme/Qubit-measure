@@ -290,21 +290,28 @@ def test_point_local_batches_continue_nodes_and_keep_seeded_draws(
         np.array([[0.375, 0.625], initial]),
         (np.stack((terminal_ground, 1 - terminal_ground), axis=-1),),
     )
+    # ADC plan rows follow template order, while sampling follows caller ID.
+    batches = {
+        item.channel: replace(item.batch, content_index=item.batch.content_index[::-1])
+        for item in plan.readouts
+    }
     stats = adc.round_statistics(
         expected,
-        (),
+        tuple(
+            adc.ChannelReadout(
+                channel,
+                adc.ConditionalReadout(batch.model).responses(batch),
+                batch.content_index,
+                batch.model.receiver,
+            )
+            for channel, batch in batches.items()
+        ),
         reps=acquire.reps,
         seed=acquire.root_seed,
         acquire_sequence=acquire.sequence,
         round_index=0,
     )
     np.testing.assert_array_equal(result.statistics.state_counts, stats.state_counts)
-    batches = {item.channel: item.batch for item in plan.readouts}
-    # ADC plan rows follow template order, while sampling follows caller ID.
-    batches = {
-        ch: replace(batch, content_index=batch.content_index[::-1])
-        for ch, batch in batches.items()
-    }
     expected_raw = adc.PreparedRawShots(expected, batches, reps=acquire.reps).bind(
         stats.raw_identity
     )
