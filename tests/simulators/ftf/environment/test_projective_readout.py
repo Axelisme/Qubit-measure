@@ -460,6 +460,61 @@ def test_compact_bins_partition_reps_and_weight_each_reads_own_flip_marginal(
         source.close()
 
 
+def test_compact_and_raw_means_agree_with_carry_across_interleaved_templates(
+    flipping_readout,
+):
+    base, readout, numeric = flipping_readout
+    assert readout.mux is not None
+    readout = replace(
+        readout,
+        mux=replace(
+            readout.mux,
+            receivers=tuple(
+                replace(receiver, gain=1e8) for receiver in readout.mux.receivers
+            ),
+        ),
+    )
+    both, terminal = base.readouts
+    reversed_reads = replace(
+        both,
+        trigger_ticks=both.trigger_ticks[:, ::-1],
+        frequency_mhz=both.frequency_mhz[:, ::-1],
+        phase_deg=both.phase_deg[:, ::-1],
+    )
+    first = replace(base, points=np.array([1, 3]))
+    second = replace(
+        base,
+        points=np.array([0, 2]),
+        events=tuple(replace(event, gain=event.gain * 0.5) for event in base.events),
+        readouts=(reversed_reads, terminal),
+    )
+    acquire = replace(
+        request(templates=(first, second)),
+        point_dims=(4,),
+        loop_dims=(4096, 4),
+        reps=4096,
+    )
+    with closing(
+        FTFSource(
+            numeric,
+            DeviceManager(),
+            soccfg=profile_soccfg("ftf"),
+            readout=readout,
+            engine=FlipAtSecondRead(),
+        )
+    ) as source:
+        result = source.open_acquire(acquire).sample_round(snapshot(), 0)
+        if not isinstance(result, IntegratedRound):
+            raise AssertionError("integrated FTF round must return IntegratedRound")
+        raw = result.raw.materialize(acquire.reps, acquire.avg_level)
+    for channel in result.statistics.channels:
+        shots = raw[channel.channel].astype(np.float64)
+        # The independent compact and raw draws each contribute sampling error.
+        tolerance = 8 * (shots.std(axis=0) + 1) / np.sqrt(acquire.reps)
+        error = np.abs(channel.sums / acquire.reps - shots.mean(axis=0))
+        assert np.all(error < tolerance), (channel.channel, error, tolerance)
+
+
 @pytest.mark.parametrize("mode", ["integrated", "decimated"])
 def test_flipping_chain_preserves_raw_and_trace_pairs_with_terminal_only_adc(
     flipping_readout,
