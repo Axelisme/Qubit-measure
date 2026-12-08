@@ -161,7 +161,7 @@ ADR 宣告 package 之間的依賴方向時，同時在 `.importlinter` 建立�
 - [模擬器獨立成 package](draft/simulator-standalone-package.md)：使用者預計把模擬器拆成 `zcu_tools` 依賴的獨立 package；目前只做到封閉子模塊，拆分未排。
 
 - [模擬環境、FTF preset 與參數檔](draft/simulation-environments.md)：模擬環境與 FTF preset 的草稿及歷史驗證範圍，compiler owner 見 [[0083]]。
-- [演化選路與共用耗散的遷移契約](draft/evolution-routing-and-bath.md)：環境接手選路、公開工具、guard 診斷及共用 bath owner。現行契約見 [[0078]]。
+- [共用耗散的遷移契約](draft/evolution-routing-and-bath.md)：尚未完成的共用 bath owner。現行選路與 guard 契約見 [[0078]]。
 - [GUI 事件收合](draft/remote-event-coalescing.md)：GUI 訂閱端依 payload type 與 tab 的 per-tick 收合尚未落實；cfg 表單 snapshot 收合已實作。
 - [Operation 關閉與 disconnect](draft/operation-lifecycle-boundaries.md)：shutdown 期限、無 handle 背景工作與 GUI device/factory owner 的未落實目標。
 - [Timeline 控制結構的完備性](draft/control-flow-completeness.md)：迴圈的 continue／break 只留設計、不實作。Branch 是否改寫成跳轉未定。已實作的跳轉規則見 [[0083]]。

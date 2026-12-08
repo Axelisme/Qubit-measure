@@ -22,10 +22,13 @@ caller-controlled routing history across acquires and model rebuilds. The source
 borrows it and does not clear it on close. After acquires drain, `history.clear()`
 forces the next acquire to solve again without resetting sampling streams,
 simulated time or model caches. `families={"t4", "dop853"}` restricts every
-span, including projective continuations. Unknown names raise at construction;
-an unavailable domain raises at acquire without bypassing guards or falling
-back outside the whitelist. Omitting both keywords preserves default routing
-and source-owned history. These controls are not physical YAML or program cfg.
+span, including projective continuations. FTF passes this allowlist to
+`routing.evolve` and `routing.reuse`, not to `Engine`. Unknown names raise at
+construction. Routing never falls back outside the allowlist. If no allowed
+candidate can run, acquire raises; a checked but executable accuracy refusal
+can still run with a warning. Omitting both keywords keeps default routing and
+source-owned history. The FTF factory does not expose per-segment instructions;
+these controls do not belong in physical YAML or program cfg.
 
 ## Contents
 
@@ -295,9 +298,9 @@ Callers select startup work with `ftf(..., warmup=...)`:
 - `True` prepares common CPU paths, then the OpenCL DOP853 program for the model's
   `retained_levels`. It skips the GPU item if pyopencl is absent or `families`
   excludes `dop853`. If detection finds no usable GPU, the item completes
-  without a solve. Otherwise the disposable Engine runs a synthetic solve.
-  Its automatic routing selects CPU for unsupported dimensions. If the solve
-  uses OpenCL, preparation leaves the program in the disk cache.
+  without a solve. Otherwise `routing.evolve` runs a synthetic solve using a
+  disposable Engine. Routing selects CPU for unsupported dimensions. If the
+  solve uses OpenCL, preparation leaves the program in the disk cache.
 - An explicit `EnvironmentWarmup` runs only the caller's items.
 
 GUI and Notebook policy belongs to
@@ -706,10 +709,10 @@ and matches returned densities by row ID, independent of Engine row order.
 
 `FTFNumericUse.projective_spans` lists each solved span's event and row-to-state
 mapping, Engine path class membership, and Stark inversions. Aggregate path
-classes and Stark warnings refer to the original point. If Engine rejects rows
-with `NoValidKernel`, FTF reports the original point, absolute span, source
-event, and rejected states, with the Engine exception as its cause. Other
-Engine exceptions retain their type and get a note with the batch context.
+classes and Stark warnings refer to the original point. If `routing.evolve`
+raises `NoValidKernel`, FTF reports the original point, absolute span, source
+event, and rejected states, with the routing exception as its cause. Other
+evolution exceptions retain their type and get a note with the batch context.
 See [ADR-0078](../../../../../docs/adr/0078-evolution-module-boundary.md#黑盒邊界是-simulateevolution)
 and [Debug capture](#debug-capture).
 

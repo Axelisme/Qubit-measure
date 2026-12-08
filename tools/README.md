@@ -771,15 +771,18 @@ faster dominator must also qualify on the same type of long sequence, with far
 more than 24 gates. Neither these results nor long-sequence qualification
 authorize deletion without user approval.
 
-The first timed evolve can report `NoValidKernel` or complete with accuracy
-refusals in `PathDiagnostics.guard_failed_by_family`. Neither enters the
-checked comparison set. The matrix preserves the precondition message or
-family counts and leaves error and timing absent. The JSON `refusal` for a
-`NoValidKernel` records the first failing group's domain, caller points,
-segment rows and final-round `attempted` families. For each whitelisted family,
-`family_reasons` is `guard_or_precondition` if it appears in `attempted`, or
-`not_candidate` if it does not. This includes named companions. The Markdown
-cell shows the same classification. No later segment group is classified.
+The first timed `routing.evolve` can raise `NoValidKernel` if no allowed
+candidate can run, including the `gate_cache` checked-refusal exception.
+An executable accuracy refusal can instead complete with counts in
+`PathDiagnostics.guard_failed_by_family`. A refusal in the target or in a
+named companion excludes the row from the checked comparison set. The matrix
+keeps the message or family counts and omits error and time. For
+`NoValidKernel`, JSON `refusal` records the first failing group's domain,
+caller points, segment rows and final-round `attempted` families.
+`family_reasons` labels a whitelisted family `guard_or_precondition` when it
+appears in `attempted` and `not_candidate` otherwise. This label reports
+membership, not a separate guard outcome for that family. The Markdown cell
+shows the same labels. No later segment group is classified.
 Candidate offer order is not necessarily first-attempt order. Unrestricted
 default routing preserves the group facts without per-family classification.
 A timed result within `1e-9` of its initial density at any point stops the

@@ -39,10 +39,13 @@ does not clear borrowed history. With `history=None`, each source owns a separat
 history. After acquires drain, `history.clear()` forces fresh solves without
 resetting sampling streams, simulated time or model caches.
 `families={"t4", "dop853"}` restricts every cavity's evolution spans, including
-projective continuations. Unknown names raise at construction; an unavailable
-domain raises at acquire without bypassing guards or falling back outside the
-whitelist. Omitting both keywords preserves default routing. Neither control
-belongs in physical YAML or program cfg.
+projective continuations. Each single-cavity source passes the allowlist to
+`routing.evolve` and `routing.reuse`. Unknown names raise at construction.
+Routing never falls back outside the allowlist. If no allowed candidate can
+run, acquire raises; a checked but executable accuracy refusal can still run
+with a warning. Omitting both keywords keeps default routing. The factory does
+not expose per-segment instructions. Neither control belongs in physical YAML
+or program cfg.
 
 `workers` selects each cavity Engine's parallel width across timelines and
 keeps the direct-call default of 1. Values below 1 raise `ValueError` through

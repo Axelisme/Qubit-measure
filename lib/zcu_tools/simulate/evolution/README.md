@@ -30,14 +30,14 @@ boundary and the decision to keep algorithm knowledge in dispatch.
 
 從 `zcu_tools.simulate.evolution` 匯入 `Engine`、模型與 timeline 型別。
 `Engine(workers, *, chunks_per_worker=None, routing_cache_bytes=4*1024**2, backend="auto")`
-提供執行資源並保留不含數值產物的選路資訊。呼叫端用完後呼叫 `engine.close()`。
+提供執行資源，並替 `routing.reuse` 保留不含數值產物的選路事實。`Engine` 不選 family。呼叫端用完後呼叫 `engine.close()`。
 
 從 `zcu_tools.simulate` 匯入 `routing`，用下列入口選路：
 
 | 入口 | 用途 |
 | --- | --- |
 | `routing.evolve(engine, source, batches, families=..., routes=..., budget=1e-3)` | 接收本次 acquire 的 `ModelSource` 和全部 `TimelineBatch`，回傳讀出起點的 density 與診斷。 |
-| `routing.inspect_dispatch(engine, source, batches, families=..., budget=1e-3)` | 查詢候選與已決定的路由，不演化呼叫端的 density，也不記錄使用量。 |
+| `routing.inspect_dispatch(engine, source, batches, families=..., budget=1e-3)` | 查詢通過檢查的路由與候選，不演化呼叫端的 density，也不記錄使用量。不接受 `routes`。 |
 | `routing.reuse(engine, source, key, families=..., routes=..., budget=1e-3)` | 用原本 evolve 的內容鍵、白名單、逐段指令與預算檢查能否重用呼叫端保留的結果。回傳 `False` 時重新演化。 |
 | `routing.resolve_families(families)` | 在建立環境時驗證白名單並取得不可變的副本，不必建立 `Engine`。 |
 | `routing.RoutingHistory()` | 建立可借給 `ModelSource` 的選路歷史，供呼叫端跨 acquire 保留使用量。 |
@@ -917,8 +917,10 @@ into one shaped tone can offer `single_tone_gate`; a two-tone family alone
 cannot route that row. The allowlist never changes numerical guards, budget or
 complete-acquire inventory counts. A rejected pinned family cannot select an
 excluded family.
-If no allowed candidate can execute the row, `NoValidKernel` names the
-precondition, domain, caller point IDs and affected segment rows. Its
+When checked candidates are exhausted, `routing.evolve` uses the earliest
+actually offered accuracy-rejected candidate that can execute. If none can
+run, `NoValidKernel` names the unmet precondition, domain, caller point IDs
+and affected segment rows. `gate_cache` retains its checked refusal. Its
 `attempted` tuple lists the final round's candidates, including any cost-skipped
 families. That list is not the first-offer order used for accuracy fallback.
 An empty tuple means none of the allowed families is a candidate for those rows.
@@ -1181,9 +1183,9 @@ The [ground-state A16 tracer](../../../../tests/simulate/evolution/contract/mult
 builds a fixed 1600 ns constant pair through public physical/model interfaces.
 Before the secular guard, endpoint-kicked playback admitted this input with
 complete density error `7.352059944e-3`; its two reference tolerances agreed
-within `3.335506316e-10`. The permanent [rejection test](../../../../tests/simulate/evolution/kernels/test_multitone_rwa.py)
-checks public `NoValidKernel`, without solving a reference or loading saved
-matrices. These inputs do not establish a new real-workload timing or price.
+within `3.335506316e-10`. The [checked admission test](../../../../tests/simulate/evolution/kernels/test_multitone_rwa.py)
+checks that `routing.inspect_dispatch` raises `NoValidKernel`, without solving
+a reference or loading saved matrices. These inputs do not establish a new real-workload timing or price.
 
 Constant-pair cold prices include an endpoint-prepare reserve and restored-edge
 bandwidth work. The three restored-zero C2b controls retain the small-graph
@@ -1659,8 +1661,8 @@ candidates, including families tried earlier or skipped for cost. The order is
 the final round's offer order, not necessarily first-attempt order. With
 `families=None`, it excludes families tried or skipped by earlier cost shortcuts.
 
-`inspect_dispatch` remains a checked query and can also report that no
-candidate passed admission. Under an allowlist, an unlisted family is not a
+`routing.inspect_dispatch` remains a checked query. It can also raise
+`NoValidKernel` when no candidate passes admission. Under an allowlist, an unlisted family is not a
 candidate for those rows. The exception describes only the first
 failing row group; later groups in the acquire have not been checked.
 Preparation and apply failures propagate; they do not restart candidate
