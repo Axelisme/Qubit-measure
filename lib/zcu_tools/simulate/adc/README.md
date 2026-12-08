@@ -213,6 +213,38 @@ event to select conditional means in output-column order. Raw and decimated
 sampling reorder after the shared paths and receiver noise.
 This preserves chronological physics while restoring the original channel-local
 trigger emission order, even when it differs between points.
+
+### Residual field between reads
+
+Within one point, adjacent driven events in a `ReadoutBatch` use the same
+cavities. When the previous event's last pulse ends at or before the next
+event's first pulse, ADC takes the previous event's vacuum-start, fixed-state
+terminal field. It decays freely at that state's cavity frequencies until the
+next event starts. Then it decays at the next event's fixed-state frequencies
+and adds to that event's vacuum-start output, including shared-line coupling
+between two cavities. The approximation does not carry older events recursively
+or model readout jumps or qubit transitions in the gap in this residual term.
+Lookback and receiver-only windows keep their existing semantics. ADC does not
+replay earlier incident pulses, add receiver offset again, or change same-event
+pulse union and ringdown.
+
+Raw and decimated outputs select the residual by each shot's adjacent projection
+states. `ADC.responses` retains the pair-conditioned sums separately from its
+vacuum-start `sums` and `traces`. Pass the returned `ConditionalSums` to
+`ChannelReadout` to use those sums in integrated sampling.
+
+ADC does not model the residual photons' effect on the qubit. If any fixed-state
+branch has at least 0.01 total cavity photons at the next read start, it emits a
+`UserWarning` beginning with `Residual photons`. The warning reports zero-based
+points and the previous event. ADC still carries fields below this threshold.
+If a later read needs a terminal field from an arbitrary envelope callback,
+ADC disables cross-event carry for the whole batch and emits one `UserWarning`
+beginning with `Residual field disabled`. A callback only in the last event or
+in a single-event batch does not trigger this fallback. Flat and
+`PiecewiseLinearEnvelope` pulses use analytic terminal fields. Warnings are
+catchable during `ADC.responses`, `PreparedRawShots` construction or
+`sample_traces`, without materializing deferred raw.
+
 `ConditionalReadout` computes state-conditioned responses once
 per distinct content. Integrated flat (`envelope=None`), common-start mux
 contents sum each carrier's linear response through the same line. Different
@@ -335,7 +367,9 @@ Integrated chain sampling draws first-event occupancy with a multinomial.
 For each next event and source state it draws multinomial destination flows,
 then sums the incoming flows to obtain that event's histogram. No shot array
 or outcome history is constructed. `cumulative_count_bins(histograms)` encodes
-these histograms on sorted cumulative-count boundaries. It returns
+these histograms on sorted cumulative-count boundaries. For events with
+residual carry, use the incoming transition counts instead of the marginal
+occupancies for that event. It returns
 `HistogramBins.counts` and a tuple of per-histogram category `indices`.
 All histograms use the same point shape and total per point. Each total must
 be in `[0, 2**63-1]`, inclusive; larger totals raise `ValueError` before boundary
@@ -348,8 +382,8 @@ event contributes to the bins even if no ADC emits a terminal column. The same
 encoder can combine independent cavity histograms with different category counts.
 
 For FTF projective reads, the bins are the shared `state_counts`, partitioning
-reps at each point. They encode each event's marginal histogram, not a joint
-distribution over herald history and terminal state. Each read's
+reps at each point. They encode each event's occupancy or incoming transition
+histogram, not a joint distribution over herald history and terminal state. Each read's
 `conditional_sums` holds its noiseless per-shot mean for each bin. Summing
 `state_counts * conditional_sums` over bins gives the noiseless total for
 each I/Q component. The common flow draw preserves the correlations between
@@ -375,7 +409,8 @@ logical event. Within an event all carriers, ADCs and grids
 share the path. Different events draw independent paths after selecting one
 outcome shared by the whole shot, or following the chain's projection states.
 Each receiver adds
-independent noise. Zero jumps use direct vacuum sums. Jumped shots use compiled exact homogeneous propagation and discrete
+independent noise. Zero jumps use direct vacuum sums plus cross-event carry.
+Jumped shots use compiled exact homogeneous propagation and discrete
 sample sums. Uniform samples use binary geometric sums; irregular samples keep
 their original coordinates. When a jump wave saves enough work to pay for setup,
 ADC sums cavity memory using a difference of per-state projected propagator prefixes
@@ -433,14 +468,16 @@ the full CTMC path, including times not observed by any window. Delay, mismatch 
 remain per receiver/grid; noise is independent per ADC/read/sample/shot. There
 is no integrated rounding term. Invalid probabilities, states, rates, layouts,
 counts or tolerances raise `ValueError`; baseline/field failures raise
-`RuntimeError`. There is no conditional-only trace sampler or fallback.
+`RuntimeError`. ADC never substitutes conditional traces for sampled paths.
 
 `PreparedStatistics(readout, channels, reps=...)` validates and owns immutable
 integrated sampling inputs. For `ProjectionReadout` it draws counts on the C-order flattened
 `(outcome, terminal state)` axis with probabilities `weights[k] * final[k, s]`.
 Earlier-event conditional sums average that event's populations for each outcome,
-then repeat across terminal states. Terminal-event conditional sums depend on
-the terminal state and repeat across outcomes. Every ADC/read uses the same
+then repeat across terminal states. Terminal-event vacuum sums depend on
+the terminal state and repeat across outcomes. Residual sums average over the
+previous state given the outcome. Earlier events also average over the current
+state given that outcome. Every ADC/read uses the same
 joint counts over `(outcome, terminal state)`. Preparation expands conditional
 means and factors each ADC's noise covariance once.
 `draw(seed=..., acquire_sequence=..., round_index=...)`

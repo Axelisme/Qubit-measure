@@ -11,7 +11,8 @@ from numpy.typing import NDArray
 from zcu_tools.simulate.boundary import CancellationQuery, Cancelled, SamplingIdentity
 from zcu_tools.simulate.rounding import shot_layout
 
-from ._path_sampling import EventPlanMemo, physical_shots
+from ._path_sampling import EventPlanMemo, ResidualBatches, physical_shots
+from ._residual import prepare_residual_fields
 from .projection import ProjectionChain, ProjectionReadout
 from .readout_batch import ReadoutBatch
 
@@ -48,8 +49,9 @@ class PreparedRawShots:
     rtol/atol: positive finite tolerances for noiseless arbitrary-envelope
         baseline solves; no shot LUT or jump-time interpolation is used.
 
-    The preparation stores no plans, identity, counts, shot paths, noisy IQ or RNG.
-    bind returns a per-round source without plan reuse. Materialize alone draws
+    The preparation checks residual-field warnings and owns analytic incoming
+    fields, but stores no observation plans, identity, counts, shot paths,
+    noisy IQ or RNG. bind returns a per-round source without plan reuse. Materialize alone draws
     shots. Each source keeps its preparation alive independently of cache eviction or
     next round. Invalid shapes, states, channel indices, reps or tolerances raise
     ValueError. Numeric/solver failures propagate at materialization time.
@@ -60,6 +62,8 @@ class PreparedRawShots:
     reps: int
     rtol: float
     atol: float
+    # ADC-internal inputs; no constructor parameter or consumer-facing contract.
+    residual_fields: ResidualBatches = field(init=False, repr=False, compare=False)
 
     def __init__(
         self,
@@ -112,6 +116,14 @@ class PreparedRawShots:
         object.__setattr__(self, "reps", reps)
         object.__setattr__(self, "rtol", rtol)
         object.__setattr__(self, "atol", atol)
+        object.__setattr__(
+            self,
+            "residual_fields",
+            {
+                channel: prepare_residual_fields(batch)
+                for channel, batch in batches.items()
+            },
+        )
 
     def bind(self, identity: SamplingIdentity) -> "ADCRawShots":
         """Return a deferred source using this validated local PCG64 identity.
@@ -121,6 +133,11 @@ class PreparedRawShots:
         used, and direct-mean/count streams are never consumed or adjusted.
         """
         return ADCRawShots(self, identity)
+
+
+def sample_prepared_traces(prepared: PreparedRawShots, rng: np.random.Generator):
+    """Draw physical traces with the same prepared carry as deferred raw."""
+    return physical_shots(prepared, rng, prepared.residual_fields, traces=True)
 
 
 # ADR-0078: ADC owns batch identity and plan reuse; the acquire session owns retirement.
@@ -231,7 +248,9 @@ class ADCRawShots:
                 np.random.SeedSequence((self.identity.seed, *self.identity.stream))
             )
         )
-        shots = physical_shots(prepared, rng, cancel=cancel, memo=self._memo)
+        shots = physical_shots(
+            prepared, rng, prepared.residual_fields, cancel=cancel, memo=self._memo
+        )
         result = {
             channel: shot_layout(values, point_dims, reps, avg_level)
             for channel, values in shots.items()

@@ -9,9 +9,15 @@ from scipy.integrate import solve_ivp
 
 from ..baths import population_generator
 from ._constant import ConstantLine
+from ._residual import prepare_residual_fields
 from ._time import adc_to_device_time_ns
 from .model import ReadoutModel, RealArray, readonly_array, readout_model_key
-from .readout_batch import ConditionalSums, ReadoutBatch, ReadoutEvent
+from .readout_batch import (
+    ConditionalSums,
+    ReadoutBatch,
+    ReadoutEvent,
+    conditional_with_carry,
+)
 from .request import (
     ConditionalResponse,
     PiecewiseLinearEnvelope,
@@ -95,7 +101,9 @@ class ConditionalReadout:
         (contents, reads, states, samples, 2) only if batch.include_traces;
         otherwise traces is None. Events with no grids emit no read column;
         event_indices retains each observed read's original logical event index.
-        No initial-state or noise draw occurs.
+        No initial-state or noise draw occurs. Sums and traces describe each
+        event from vacuum; the result also retains pair-conditioned residual
+        sums for integrated statistics. Any carry warnings are raised here.
         Inputs are not mutated; populations are never clipped or normalized.
         Raise ValueError for incompatible grids/sample counts or invalid
         callbacks; RuntimeError for solver failure or invalid final populations.
@@ -104,6 +112,7 @@ class ConditionalReadout:
         response continues to use DOP853.
         """
         _sample_counts(batch)
+        residual = prepare_residual_fields(batch)
         responses = tuple(
             self._event_responses(
                 ReadoutBatch(
@@ -126,7 +135,7 @@ class ConditionalReadout:
                 ],
                 axis=1,
             )
-        return ConditionalSums(
+        return conditional_with_carry(
             np.concatenate([response.sums for response in responses], axis=1),
             np.concatenate([response.sample_counts for response in responses]),
             traces,
@@ -136,6 +145,7 @@ class ConditionalReadout:
                 for _ in event.grids
             ),
             batch.output_order,
+            residual_sums=None if residual is None else residual.sums(batch),
         )
 
     def _event_responses(self, batch: ReadoutBatch) -> ConditionalSums:
