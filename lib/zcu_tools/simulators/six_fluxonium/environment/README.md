@@ -129,6 +129,10 @@ losing their logical event identity. ADCs observing the same event share its
 CTMC path. Independent cavities keep separate histories and sampling streams.
 Projection uses rank-1 DC energy states, not groups inferred from IQ separation.
 ADC jumps during herald affect IQ but do not feed back into later evolution.
+The ADC includes the [residual field](../../../simulate/adc/README.md#residual-field-between-reads)
+from each cavity's previous read in its next IQ result. It neither carries
+fields between cavities nor includes their effects on qubit evolution. It warns
+when a read starts with at least 0.01 residual photons.
 This does not add MIST or data-dependent feedback for active reset. The shared
 [readout planner](../../README.md#shared-readout-planning)
 pairs each ADC window with block intervals using that receiver's calibrated

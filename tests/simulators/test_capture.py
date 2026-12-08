@@ -361,7 +361,14 @@ def test_failed_evolve_is_recorded_and_publication_failure_is_null(
         pytest.warns(RuntimeWarning, match="capture could not be written") as seen,
     ):
         assert capture_program(name, env).acquire(env.soc, progress=False) is not None
-    assert len(seen) == 1
+    assert (
+        sum(
+            item.category is RuntimeWarning
+            and "capture could not be written" in str(item.message)
+            for item in seen
+        )
+        == 1
+    )
     assert telemetry_records(tmp_path)[-1]["capture_file"] is None
 
 

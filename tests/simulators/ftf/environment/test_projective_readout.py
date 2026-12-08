@@ -100,6 +100,9 @@ def test_request_rejects_equal_total_reads_with_different_template_event_layout(
 @pytest.mark.parametrize("mode", ["raw", "integrated", "decimated"])
 def test_trigger_emission_columns_survive_event_grouping_with_partial_adc(mode):
     base, config = herald_template()
+    # Use identical incident herald fields for both ADCs. ADC 1 retains every
+    # tone in an unobserved event, whereas ADC 4 selects its PFB channel.
+    base = replace(base, events=(base.events[0], *base.events[2:]))
     both, partial = base.readouts
     # Point zero emits terminal before herald; point one stays chronological.
     order = np.array([[1, 0], [0, 1]])
@@ -255,7 +258,7 @@ def thermal_mux_settings():
     )
 
 
-def herald_program(env, *, reads=2, reps=256):
+def herald_program(env, *, reads=2, reps=256, spacing_us=0.020):
     mux = MuxReadoutCfg(
         gen_ch=1,
         nqz=1,
@@ -270,7 +273,7 @@ def herald_program(env, *, reads=2, reps=256):
     builder = TimelineBuilder(env.soccfg, reps=reps)
     with builder.repeat("reads", reads):
         builder.emit(mux.build("joint"))
-        builder.timeline_inc(0.020)
+        builder.timeline_inc(spacing_us)
     builder.delay_by_timeline()
     return builder.build()
 
@@ -286,7 +289,9 @@ def test_mux_herald_postselection_retains_joint_ground_and_reports_nodes(
         time_scale=0,
     )
     try:
-        prog = herald_program(env)
+        # This tests ground-state heralding, not the response to residual fields.
+        # The short mux pulses barely separate the vacuum-start state centres.
+        prog = herald_program(env, spacing_us=12.020)
         if mode == "integrated":
             prog.acquire(env.soc, progress=False)
         else:
@@ -330,6 +335,10 @@ def test_mux_herald_postselection_retains_joint_ground_and_reports_nodes(
 class FlipAtSecondRead(EngineDouble):
     """Flip populations in the span ending at the fixture's second read."""
 
+    def __init__(self, extra_gap_us: float = 0.0) -> None:
+        super().__init__()
+        self.second_read_ns = np.array([8.0, 10.0]) + 1000 * extra_gap_us
+
     @override
     def route(
         self,
@@ -356,7 +365,9 @@ class FlipAtSecondRead(EngineDouble):
             probe_memo=probe_memo,
         )
         ends = np.concatenate([batch.end_ns for batch in batches])
-        flip = np.isin(ends, [8.0, 10.0])
+        flip = np.any(
+            np.isclose(ends[:, None], self.second_read_ns, atol=1e-8, rtol=0), axis=1
+        )
         densities = result.densities.copy()
         densities[flip] = densities[flip, ::-1, ::-1]
         return replace(result, densities=densities)
@@ -383,16 +394,41 @@ def flipping_readout():
     return base, readout, numeric.model_copy(update={"chip": chip})
 
 
+_CLEARING_GAP_US = 12.0
+
+
+def separated_reads(base: TimelineTemplate) -> TimelineTemplate:
+    """Keep IQ assignment independent of carry in the projection-only tests."""
+    gap = ticks(_CLEARING_GAP_US)
+    both, terminal = base.readouts
+    return replace(
+        base,
+        events=(
+            *base.events[:2],
+            *(
+                replace(event, start_ticks=event.start_ticks + gap)
+                for event in base.events[2:]
+            ),
+        ),
+        readouts=(
+            replace(both, trigger_ticks=both.trigger_ticks + np.array([0, gap])),
+            replace(terminal, trigger_ticks=terminal.trigger_ticks + gap),
+        ),
+        duration_ticks=base.duration_ticks + gap,
+    )
+
+
 def test_compact_bins_partition_reps_and_weight_each_reads_own_flip_marginal(
     flipping_readout,
 ):
     base, readout, numeric = flipping_readout
+    base = separated_reads(base)
     source = FTFSource(
         numeric,
         DeviceManager(),
         soccfg=profile_soccfg("ftf"),
         readout=readout,
-        engine=FlipAtSecondRead(),
+        engine=FlipAtSecondRead(extra_gap_us=_CLEARING_GAP_US),
     )
     acquire = replace(request(templates=(base,)), reps=20000)
     try:
@@ -521,6 +557,7 @@ def test_flipping_chain_preserves_raw_and_trace_pairs_with_terminal_only_adc(
     mode,
 ):
     base, readout, numeric = flipping_readout
+    base = separated_reads(base)
     assert readout.mux is not None
     readout = replace(
         readout,
@@ -536,7 +573,7 @@ def test_flipping_chain_preserves_raw_and_trace_pairs_with_terminal_only_adc(
         DeviceManager(),
         soccfg=profile_soccfg("ftf"),
         readout=readout,
-        engine=FlipAtSecondRead(),
+        engine=FlipAtSecondRead(extra_gap_us=_CLEARING_GAP_US),
     )
     acquire = replace(request(mode, templates=(base,)), reps=64)
     try:

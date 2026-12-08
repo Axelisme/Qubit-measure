@@ -90,7 +90,9 @@ A nonterminal readout block with an ADC trigger projects the state at the start
 of the readout pulse. Repeated triggers on that block share one projection.
 An earlier pulse on the readout generator without an ADC trigger is a cavity
 drive. The environment raises `ValueError` before evolution rather than modeling
-its Stark shifts, cavity memory or backaction. See the
+its Stark shifts or backaction. Between triggered reads, the ADC adds the
+preceding read's residual field to the current IQ without changing qubit
+evolution. See the
 [timeline contract](../../../lib/zcu_tools/simulators/single_fluxonium/environment/README.md#complete-timelines).
 
 Solver tolerances control numerical integration, not basis convergence.

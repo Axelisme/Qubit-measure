@@ -223,7 +223,9 @@ or nonzero span alone is not a calibration result.
 Both the pulse and mux routes support mid-sequence projective readout. Each
 mid-sequence readout block requires a matching ADC trigger. The request still
 requires a terminal readout tone. The environment rejects untriggered cavity
-drives before evolution. Check the remaining constraints in the
+drives before evolution. The previous read's cavity field contributes to the
+next read's IQ in that cavity, not to qubit evolution. The simulator warns when
+a read starts with at least 0.01 residual photons. Check the remaining constraints in the
 [environment's routing and acquisition contract](../../../lib/zcu_tools/simulators/six_fluxonium/environment/README.md#routing-and-acquisition).
 The six cavities do not form a joint radiatively coupled readout model. This
 environment cannot validate coupled-qubit gates or shared-line collective

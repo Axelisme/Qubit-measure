@@ -457,8 +457,9 @@ It does not bound RWA error or establish full-drive integration convergence.
 
 The single-fluxonium backend supports terminal readout and triggered
 mid-sequence projective readout. An untriggered cavity drive raises an error;
-the backend does not model cavity memory, Stark shifts or backaction for that
-drive.
+the backend does not model its Stark shifts or backaction. Between triggered
+reads, ADC adds the preceding read's residual field to the next IQ, not to the
+qubit evolution.
 The characterization did not scan resonator photon cutoff, nonlinear response,
 MIST, flux away from zero, fast flux, long sequences, receiver background or
 other circuit parameters. Cavity thermal occupation zero does not mean the

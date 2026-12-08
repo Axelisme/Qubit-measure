@@ -62,7 +62,7 @@ def projection_environment() -> Generator[
             env.devices.close_all_devices()
 
 
-def repeated_read_program(env, reads=2, reps=4096):
+def repeated_read_program(env, reads=2, reps=4096, *, wait_us=0.024):
     readout = PulseReadoutCfg(
         gen_ch=0,
         ro_ch=0,
@@ -76,7 +76,7 @@ def repeated_read_program(env, reads=2, reps=4096):
     modules = [
         module
         for index in range(reads)
-        for module in (readout.build(f"ro{index}"), SoftDelay(f"wait{index}", 0.024))
+        for module in (readout.build(f"ro{index}"), SoftDelay(f"wait{index}", wait_us))
     ]
     return compile_modules(
         env.soccfg,
@@ -418,7 +418,8 @@ def test_program_herald_terminal_preserves_given_conditional_populations(
     projection_environment: tuple[SimulationEnvironment, SingleFluxoniumSource],
 ):
     env, source = projection_environment
-    program = repeated_read_program(env)
+    # This test labels projections using the vacuum-start IQ centres.
+    program = repeated_read_program(env, wait_us=3.2)
     program.acquire(env.soc, progress=False)
     request = env.soc.binding.rounds[0]
     prepared = source.prepare(request.acquire, source.snapshot())
