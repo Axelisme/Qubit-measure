@@ -422,7 +422,8 @@ this plateau acceptance scope.
 These values were measured on the pre-switch board, with v6 logical fabric
 384 MHz and 43008 ticks/us. They have not been re-recorded on v2.
 
-The same 12 compiled Raman controls were evolved through public Engine.evolve.
+The oracle used the public evolution entry point at the time for all 12
+compiled Raman controls. The current entry point is `simulate.routing.evolve`.
 Driven segments selected full-drive non-RWA dop853; idle segments used t4.
 The shaped_sambe candidate was rejected for the nine driven points.
 This is not acceptance of an approximate driven solver.

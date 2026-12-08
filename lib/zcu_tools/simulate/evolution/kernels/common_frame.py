@@ -5,7 +5,7 @@ are immutable model-only data. Admission is row-local and must be repeated for
 current gains, envelopes and duration, even when coefficients are reused.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from hashlib import sha256
 from itertools import combinations_with_replacement
 
@@ -360,7 +360,11 @@ def common_frame_strengths(
 
 
 def build_common_frame(
-    model: SecularModel, ports: tuple[int, ...], frequencies_ghz: NDArray[np.float64]
+    model: SecularModel,
+    ports: tuple[int, ...],
+    frequencies_ghz: NDArray[np.float64],
+    *,
+    check_guard: bool = True,
 ) -> CommonFrame:
     """Build a reusable one/two-tone model-only common-frame product.
 
@@ -372,7 +376,8 @@ def build_common_frame(
     restores the omitted fast channels to first order.
 
     Active SW2 channels set the CF4 step ceiling without a cost cutoff.
-    Denominator failure skips remainder construction. Equal signed monomials
+    A denominator failure or check_guard=False skips remainder construction.
+    Equal signed monomials
     share packed absolute remainder matrices, instead of dense q**4 tensors.
     Arrays are read-only; independent calls and worker threads share no state.
     """
@@ -395,7 +400,6 @@ def build_common_frame(
             for p in ports
         ]
     )
-    labels = np.rint(energies / float(frequencies.mean()))
     channels = coefficients(energies, full, frequencies)
     active_channels = np.any(np.abs(channels.operators) > 1e-16, axis=(1, 2))
     slow_frequency = float(
@@ -406,21 +410,6 @@ def build_common_frame(
     degrees = np.empty(0, dtype=np.int64)
     remainder = np.empty((0, len(energies), len(energies)))
     slow_norms, fast_norms = np.empty(0), np.empty(0)
-    if channels.denominator_min > 1e-10:
-        monomials, degrees, groups, powers = _monomial_inventory(2 * len(ports))
-        remainder = remainder_channels(channels, labels, groups, powers)
-        count = 2 * len(ports)
-        slow_norms = np.array(
-            [np.linalg.norm(channels.operators[a], 2) for a in range(count)],
-            dtype=np.float64,
-        )
-        fast_norms = np.array(
-            [
-                np.linalg.norm(channels.signed[a] - channels.operators[a], 2)
-                for a in range(count)
-            ],
-            dtype=np.float64,
-        )
     arrays: list[np.ndarray] = [
         frequencies,
         remainder,
@@ -432,7 +421,7 @@ def build_common_frame(
     arrays.extend(value for value in channels if isinstance(value, np.ndarray))
     for array in arrays:
         array.setflags(write=False)
-    return CommonFrame(
+    frame = CommonFrame(
         model,
         ports,
         frequencies,
@@ -443,6 +432,38 @@ def build_common_frame(
         degrees,
         slow_norms,
         fast_norms,
+    )
+    return with_guard_indicators(frame) if check_guard else frame
+
+
+def with_guard_indicators(frame: CommonFrame) -> CommonFrame:
+    """Add accuracy-only coefficients without rebuilding playback arrays."""
+    channels = frame.channels
+    if channels.denominator_min <= 1e-10 or len(frame.slow_norms):
+        return frame
+    count = 2 * len(frame.ports)
+    energies = frame.model.energies_ghz - frame.model.energies_ghz[0]
+    labels = np.rint(energies / float(frame.frequencies_ghz.mean()))
+    monomials, degrees, groups, powers = _monomial_inventory(count)
+    remainder = remainder_channels(channels, labels, groups, powers)
+    slow_norms = np.array(
+        [np.linalg.norm(channels.operators[a], 2) for a in range(count)]
+    )
+    fast_norms = np.array(
+        [
+            np.linalg.norm(channels.signed[a] - channels.operators[a], 2)
+            for a in range(count)
+        ]
+    )
+    for array in (monomials, degrees, remainder, slow_norms, fast_norms):
+        array.setflags(write=False)
+    return replace(
+        frame,
+        remainder=remainder,
+        monomials=monomials,
+        degrees=degrees,
+        slow_norms=slow_norms,
+        fast_norms=fast_norms,
     )
 
 
@@ -473,32 +494,43 @@ def _row_envelopes(frame: CommonFrame, table: SegmentTable, row: int):
     width = max(1, int(counts.max()))
     times = np.zeros((count, width))
     values = np.ones((count, width), dtype=np.complex128)
-    peaks, slopes = np.ones(count), np.zeros(count)
     for a, envelope in enumerate(envelopes):
         if counts[a]:
             times[a, : counts[a]] = envelope.sample_ns
             values[a, : counts[a]] = envelope.samples
-            peaks[a] = np.max(np.abs(envelope.samples))
-            if counts[a] > 1:
-                slopes[a] = np.max(
-                    np.abs(np.diff(envelope.samples)) / np.diff(envelope.sample_ns)
-                )
-    gains = table.tone_amplitude[row, :count]
-    args = (
-        gains,
+    return (
+        table.tone_amplitude[row, :count],
         table.tone_theta_rad[row, :count],
         table.tone_envelope_offset_ns[row, :count],
         times,
         values,
         counts,
     )
-    return args, np.abs(gains) * peaks, np.abs(gains) * slopes
+
+
+def _row_bounds(frame: CommonFrame, table: SegmentTable, row: int):
+    count = len(frame.ports)
+    peaks, slopes = np.ones(count), np.zeros(count)
+    for a, index in enumerate(table.tone_envelope[row, :count]):
+        envelope = table.envelopes[index]
+        if len(envelope.samples):
+            peaks[a] = np.max(np.abs(envelope.samples))
+        if len(envelope.samples) > 1:
+            slopes[a] = np.max(
+                np.abs(np.diff(envelope.samples)) / np.diff(envelope.sample_ns)
+            )
+    gains = np.abs(table.tone_amplitude[row, :count])
+    return gains * peaks, gains * slopes
+
+
+def _steps(frame: CommonFrame, duration: float) -> int:
+    return max(1, int(np.ceil(duration / frame.step_ns)))
 
 
 def _admission(
     frame: CommonFrame, duration: float, peaks, slopes
 ) -> CommonFrameAdmission:
-    steps = max(1, int(np.ceil(duration / frame.step_ns)))
+    steps = _steps(frame, duration)
     channels = frame.channels
     if channels.denominator_min <= 1e-10:
         return CommonFrameAdmission(False, "denominator", frame.step_ns, steps)
@@ -590,8 +622,10 @@ def admit_common_frame(
     certificates; see CommonFrameAdmission for their limitations.
     """
     _validate_row(frame, table, row)
-    _, peaks, slopes = _row_envelopes(frame, table, row)
-    return _admission(frame, float(table.duration_ns[row]), peaks, slopes)
+    peaks, slopes = _row_bounds(frame, table, row)
+    return _admission(
+        with_guard_indicators(frame), float(table.duration_ns[row]), peaks, slopes
+    )
 
 
 def advance_common_frame(
@@ -619,12 +653,10 @@ def advance_common_frame(
         raise ValueError(
             "common-frame state must be a finite complex128 model-sized matrix"
         )
-    _, peaks, slopes = _row_envelopes(frame, table, row)
-    duration = float(table.duration_ns[row])
-    admission = _admission(frame, duration, peaks, slopes)
+    admission = admit_common_frame(frame, table, row)
     if not admission.accepted:
         raise ValueError(f"common-frame row rejected: {admission.reason}")
-    return advance_admitted_common_frame(frame, table, row, state, admission)
+    return advance_common_frame_row(frame, table, row, state)
 
 
 def _propagate_row(frame, args, control, rho):
@@ -671,24 +703,17 @@ def _propagate_row(frame, args, control, rho):
     return rho
 
 
-def advance_admitted_common_frame(
+def advance_common_frame_row(
     frame: CommonFrame,
     table: SegmentTable,
     row: int,
     state: NDArray[np.complex128],
-    admission: CommonFrameAdmission,
 ) -> NDArray[np.complex128]:
-    """Apply a dispatch admission for this exact immutable table row and frame.
-
-    The caller must supply the admission previously computed for these unchanged
-    inputs. This entry avoids reevaluating indicators during production apply.
-    Standalone callers should use advance_common_frame, which validates inputs
-    and computes admission itself. A rejected admission raises ValueError.
-    """
+    """Play SW2/CF4 for a matching fixed-flux row without accuracy indicators."""
     channels = frame.channels
-    if not admission.accepted:
-        raise ValueError(f"common-frame row rejected: {admission.reason}")
-    args, _, _ = _row_envelopes(frame, table, row)
+    if channels.denominator_min <= 1e-10:
+        raise ValueError("common-frame row has a singular SW denominator")
+    args = _row_envelopes(frame, table, row)
     duration = float(table.duration_ns[row])
 
     def dress(time: float):
@@ -710,7 +735,7 @@ def advance_admitted_common_frame(
     result = _propagate_row(
         frame,
         args,
-        (duration, admission.steps),
+        (duration, _steps(frame, duration)),
         start @ state @ start.conj().T,
     )
     result = end.conj().T @ result @ end

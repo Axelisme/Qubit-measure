@@ -8,8 +8,8 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from zcu_tools.simulate import routing
 from zcu_tools.simulate.evolution import (
-    Engine,
     EvolutionResult,
     PathDiagnostics,
     ReferenceResult,
@@ -82,9 +82,9 @@ def test_partial_run_retains_samples_and_leaves_old_complete_outputs_untouched(
     write_test_index(inputs, manifest)
     cache = tmp_path / "cache"
     write_test_cache(inputs, cache)
-    # main no longer exposes builder injection. Delegate real Engine calls and
-    # fail only after earlier samples have reached the public progress journal.
-    monkeypatch.setattr(Engine, "evolve", fail_later(Engine.evolve))
+    # main does not expose solver injection. Delegate routing calls and fail
+    # only after earlier samples have reached the public progress journal.
+    monkeypatch.setattr(routing, "evolve", fail_later(routing.evolve))
     output.write_text("previous complete output")
     summary.write_text("previous complete summary")
     assert (

@@ -16,6 +16,9 @@ from zcu_tools.simulate.evolution import (
 @pytest.fixture
 def metadata() -> CaptureMetadata:
     return {
+        "capture_metadata_version": "routing-guards-v1",
+        "guard_failed_by_family": {"dyson": 1},
+        "guard_unchecked_by_family": {},
         "capture_id": "evolve-a",
         "batch_index": 0,
         "batch_count": 2,
@@ -64,6 +67,8 @@ def test_reader_rejects_non_mapping_metadata(value: object) -> None:
 @pytest.mark.parametrize(
     ("path", "value"),
     [
+        (("capture_metadata_version",), "unknown-version"),
+        (("guard_failed_by_family", "dyson"), "1"),
         (("complete",), 1),
         (("families",), "direct"),
         (("budget",), "0.1"),
@@ -95,7 +100,10 @@ def test_reader_rejects_wrong_types_literals_and_extra_keys_at_their_field_path(
     assert error.value.errors()[0]["loc"] == tuple(path)
 
 
-@pytest.mark.parametrize("path", [("complete",), ("routes", 0, "family")])
+@pytest.mark.parametrize(
+    "path",
+    [("complete",), ("routes", 0, "family"), ("guard_unchecked_by_family",)],
+)
 def test_reader_rejects_missing_required_keys(
     metadata: CaptureMetadata,
     path: Sequence[str | int],

@@ -1,4 +1,4 @@
-"""Finite guard-error curves at Engine.evolve, not a new accuracy exception.
+"""Finite guard-error curves at routing.evolve, not a new accuracy exception.
 
 Gain curves retain the coarse grid and adjacent local 2e-3 brackets. The gate
 curve keeps the same [.8,1,.8] normalized envelope for both baths and every V
@@ -12,6 +12,7 @@ from contextlib import closing
 from dataclasses import replace
 
 import pytest
+from zcu_tools.simulate import routing
 from zcu_tools.simulate.evolution import Engine
 
 from .accuracy import AccuracyMeasurement, measurement_property, require_families
@@ -48,9 +49,11 @@ def check_sweep_density(
 ) -> None:
     """Compare all complex entries; setup/path/oracle failures remain failures."""
     family = case.families[0]
-    with closing(case.source), closing(Engine(1, families=(family,))) as engine:
+    with closing(case.source), closing(Engine(1)) as engine:
         reference = reference_for(case)
-        result = engine.evolve(case.source, (case.batch,), budget=1e-3)
+        result = routing.evolve(
+            engine, case.source, (case.batch,), budget=1e-3, families=(family,)
+        )
     require_families(result.paths, (family,))
     assert dict(result.paths.segments_by_kernel) == {family: len(case.batch.points)}
     error = density_error(result.densities, reference.density)

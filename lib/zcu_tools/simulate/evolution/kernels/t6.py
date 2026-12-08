@@ -4,7 +4,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from .._t6_dispatch import prepare_keys
-from ..kernel import ApplyContext, KernelContext, Prepared, SegmentTable
+from ..kernel import ApplyContext, GuardResult, KernelContext, Prepared, SegmentTable
 from . import dop853
 from ._workload_facts import packed_segments
 
@@ -44,6 +44,14 @@ class T6Kernel:
             active = np.flatnonzero(accepted)
             accepted[active] &= constant[table.tone_envelope[rows[active], 0]]
         return accepted
+
+    def assess_guard(
+        self, table: SegmentTable, rows: NDArray[np.int64], context: KernelContext
+    ) -> GuardResult:
+        return GuardResult(
+            self.guard(table, rows, context),
+            precondition="requires one constant tone at fixed flux",
+        )
 
     def prepare_keys(
         self, table: SegmentTable, rows: NDArray[np.int64], context: KernelContext

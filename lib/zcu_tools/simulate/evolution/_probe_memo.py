@@ -21,7 +21,7 @@ class ProbeCertificate:
 class SampledRWAProbeMemo:
     """Borrowed storage for up to 4096 exact sampled guard certificates.
 
-    Create one per FTF preparation, lend it to its sequential Engine.evolve
+    Create one per FTF preparation, lend it to its sequential routing.evolve
     calls, and close it after they drain, including on cancel or failure
     (ADR-0078). The memo starts empty, evicts least recently used certificates,
     and retains no model, prepared payload, density or production result.

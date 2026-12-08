@@ -29,6 +29,7 @@ from zcu_tools.program.v2.simulation import (
     SimulationSoc,
     SimulationTiming,
 )
+from zcu_tools.simulate import routing
 from zcu_tools.simulate.adc import (
     ChannelReadout,
     ConditionalReadout,
@@ -59,7 +60,6 @@ from zcu_tools.simulate.evolution import (
     EvolutionResult,
     ModelSource,
     PathDiagnostics,
-    RoutingHistory,
     SampledRWAProbeMemo,
     batch_populations,
 )
@@ -290,7 +290,7 @@ class FTFAcquire:
     source-owned preparations and selected-dimension records can survive. Using
     an invalidated session raises RuntimeError. Calls are synchronous and
     must be serialized by the caller (the binding provides acquire admission).
-    evolve_wall_s sums Engine.evolve wall seconds across this session's rounds.
+    evolve_wall_s sums routing.evolve wall seconds across this session's rounds.
     readout_wall_s sums cavity propagation, ADC preparation and round sampling.
     Each total is None until its first timed call.
     Both include elapsed work in failed calls and stay zero with telemetry off.
@@ -538,7 +538,13 @@ class FTFAcquire:
                 )
                 # Reprice the original solve shape before reusing its populations.
                 if all(
-                    owner.engine.reuse(model, reuse_key, budget=EVOLUTION_BUDGET)
+                    routing.reuse(
+                        owner.engine,
+                        model,
+                        reuse_key,
+                        families=owner.families,
+                        budget=EVOLUTION_BUDGET,
+                    )
                     for reuse_key in previous.reuse_keys
                 ):
                     self._remember_dimension(key, dimension)
@@ -547,6 +553,7 @@ class FTFAcquire:
             options = CavityEvolutionOptions(
                 key,
                 owner.telemetry is not None,
+                families=owner.families,
                 cancel=cancel,
                 capture=owner.capture,
                 evolving=self._evolving,
@@ -799,6 +806,8 @@ class FTFSource:
     the private JSONL path; None uses ~/.local/state/zcu-tools/simulation/ftf/
     <session>/truth.jsonl. Enabled drift writes one row per loop per begin and log
     I/O errors propagate. Disabled drift creates no file or drift RNG streams.
+    families is the allowlist for all evolution and reuse calls; None allows
+    all families. Unknown names raise at construction.
     history is borrowed by every rebuilt ModelSource; None creates owned
     histories. Clearing it invalidates complete-preparation reuse, not sampling.
     Calls are synchronous, serialized by SimulationBinding, not thread-safe.
@@ -811,10 +820,11 @@ class FTFSource:
         *,
         soccfg: QickConfig,
         engine: Engine | None = None,
+        families: Collection[str] | None = None,
         acquisition: FTFAcquisitionOptions | None = None,
         readout: FTFReadoutConfig | None = None,
         telemetry: RoutingTelemetry | None = None,
-        history: RoutingHistory | None = None,
+        history: routing.RoutingHistory | None = None,
     ) -> None:
         options = FTFAcquisitionOptions() if acquisition is None else acquisition
         self.readout = readout_configuration(settings) if readout is None else readout
@@ -830,6 +840,7 @@ class FTFSource:
         self._pending_acquire = False
         self.telemetry = telemetry
         self._history = history
+        self._families = routing.resolve_families(families)
         self.engine = Engine(1) if engine is None else engine
         self.evaluations: tuple[FTFNumericUse, ...] = ()
         self._session: FTFAcquire | None = None
@@ -842,6 +853,11 @@ class FTFSource:
         self._capture_settings: AcquireCaptureSettings | None = None
         self._projective_capture: ProjectiveCapture | None = None
         self._closed = False
+
+    @property
+    def families(self) -> frozenset[str] | None:
+        """Return the fixed allowlist shared by evolution and preparation reuse."""
+        return self._families
 
     @property
     def effective_settings(self) -> FTFSettings:
@@ -1150,7 +1166,7 @@ def ftf(  # noqa: PLR0913  # tolerated: independent optional inputs have distinc
     workers: int = 1,
     warmup: bool | EnvironmentWarmup = False,
     time_scale: float | None = None,
-    history: RoutingHistory | None = None,
+    history: routing.RoutingHistory | None = None,
     families: Collection[str] | None = None,
 ) -> SimulationEnvironment:
     """Build an FTF environment from physical settings and a caller-owned board.
@@ -1211,6 +1227,7 @@ def ftf(  # noqa: PLR0913  # tolerated: independent optional inputs have distinc
         if isinstance(configuration, FTFSettings)
         else load_ftf(configuration)
     )
+    families = routing.resolve_families(families)
     devices = DeviceManager()
     try:
         for name, source in settings.dc_bias.sources.items():
@@ -1233,7 +1250,8 @@ def ftf(  # noqa: PLR0913  # tolerated: independent optional inputs have distinc
             settings,
             devices,
             soccfg=soccfg,
-            engine=Engine(workers, families=families),
+            engine=Engine(workers),
+            families=families,
             history=history,
             acquisition=replace(options, clock=sim_clock),
             telemetry=telemetry,

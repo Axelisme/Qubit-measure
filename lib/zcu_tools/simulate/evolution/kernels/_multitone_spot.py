@@ -26,6 +26,8 @@ def sampled_candidates(table: SegmentTable, context: KernelContext) -> tuple[int
     def build() -> tuple[int, ...]:
         pairs = np.flatnonzero((table.tones == 2) & ~table.has_collapse_operators)
         rows = pairs[~table.constant_envelopes(pairs)]
+        if context.work_plan.unchecked_rows:
+            rows = rows[~np.isin(rows, tuple(context.work_plan.unchecked_rows))]
         return tuple(
             int(row) for row in rows[admit_multitone_rows(table, rows, context)]
         )

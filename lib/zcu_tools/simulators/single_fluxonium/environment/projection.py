@@ -1,5 +1,6 @@
 """DC rank-1 projection chains with one continuation solve per source state."""
 
+from collections.abc import Collection
 from dataclasses import dataclass, replace
 from hashlib import sha256
 from math import prod
@@ -8,6 +9,7 @@ from time import monotonic
 import numpy as np
 from numpy.typing import NDArray
 
+from zcu_tools.simulate import routing
 from zcu_tools.simulate.adc import ProjectionChain, normalize_populations
 from zcu_tools.simulate.boundary import CancellationQuery
 from zcu_tools.simulate.evolution import (
@@ -34,7 +36,7 @@ class ProjectionDiagnostics:
     uncontinued_probability: per-point source marginal mass on the complement
         of that mask at each transition. Its row sum bounds path total variation.
     Both rows have reads-1 entries, excluding prefix and anything after terminal.
-    evolution_calls: actual Engine.evolve calls, including prefixes. Adoption
+    evolution_calls: actual routing.evolve calls, including prefixes. Adoption
         counts cannot determine calls: a solved row may be unused at some points.
     """
 
@@ -51,7 +53,7 @@ class ProjectionEvolution:
     readout: first-event probabilities and subsequent [source,target] rows.
     paths: merged engine diagnostics from all prefixes and continuations.
     reuse_keys: exact span digests, including initial densities and time bounds;
-        validate every key with Engine.reuse before reusing this preparation.
+        validate every key with routing.reuse and the same allowlist before reuse.
     diagnostics: per-point transition approximation and actual work counts.
     """
 
@@ -100,6 +102,7 @@ class ProjectionRunner:
         event: int,
         densities: NDArray[np.complex128] | None,
         key: bytes,
+        families: Collection[str] | None,
     ) -> NDArray[np.complex128]:
         end = plan.read_events[event].end_ns
         start = None if densities is None else plan.read_events[event - 1].end_ns
@@ -123,9 +126,11 @@ class ProjectionRunner:
         reuse_key = digest.digest()
         started = monotonic()
         try:
-            result = self.engine.evolve(
+            result = routing.evolve(
+                self.engine,
                 self.source,
                 (batch,),
+                families=families,
                 cancel=self.cancel,
                 reuse_key=reuse_key,
                 telemetry=True,
@@ -147,11 +152,14 @@ class ProjectionRunner:
         plans: tuple[SingleFluxoniumPlan, ...],
         point_dims: tuple[int, ...],
         key: bytes,
+        *,
+        families: Collection[str] | None = None,
     ) -> ProjectionEvolution:
         """Evolve plans into one immutable chain in C-order point_dims layout.
 
         Plans cover every request point once and share a chronological event
-        count. key hashes all caller inputs. Prefix evolution gives the first
+        count. key hashes all caller inputs. families limits every span to the
+        same allowlist; None allows all families. Prefix evolution gives the first
         event's populations. Subsequent transitions evolve each required rank-1
         source state once per plan, for all its points. Adoption is point-local:
         rows below floor remain identity even if solved for another point.
@@ -166,7 +174,9 @@ class ProjectionRunner:
         uncontinued: list[tuple[float, ...]] = [()] * size
         for plan in plans:
             points = plan.batch.points
-            initial[points] = self._populations(self._advance(plan, 0, None, key))
+            initial[points] = self._populations(
+                self._advance(plan, 0, None, key, families)
+            )
             marginal = initial[points]
             counts = np.empty((len(points), events - 1), dtype=np.int64)
             losses = np.empty((len(points), events - 1))
@@ -177,15 +187,14 @@ class ProjectionRunner:
                 rows = np.broadcast_to(
                     np.eye(states), (len(points), states, states)
                 ).copy()
-                # Each new span still goes through Engine.evolve's routing
-                # policy; complete reuse validates every span key (ADR-0078).
+                # Every span uses the same allowlist as the complete reuse check.
                 for state in np.flatnonzero(np.any(adopted, axis=0)):
                     projected = np.zeros(
                         (len(points), states, states), dtype=np.complex128
                     )
                     projected[:, state, state] = 1
                     solved = self._populations(
-                        self._advance(plan, event, projected, key)
+                        self._advance(plan, event, projected, key, families)
                     )
                     rows[adopted[:, state], state] = solved[adopted[:, state]]
                 transition[points] = rows

@@ -19,6 +19,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from zcu_tools.program.v2.simulation.signals import StatisticsCopier
+from zcu_tools.simulate import routing
 from zcu_tools.simulate.adc import (
     ConditionalReadout,
     PiecewiseLinearEnvelope,
@@ -141,15 +142,17 @@ def _prepare_opencl(dimension: int) -> None:
 
 
 def _warm_opencl(dimension: int) -> None:
-    with closing(Engine(1, families=("dop853",))) as engine:
+    with closing(Engine(1)) as engine:
         if engine.detect_execution_device() == "cpu":
             # The live Engine will report why detection failed on eligible work.
             return
         with closing(_opencl_source(dimension)) as source:
-            result = engine.evolve(source, (_opencl_batch(),), telemetry=True)
-        routing = result.paths.routing["dop853"]
-        if routing.opencl_detection_error is not None:
-            raise RuntimeError(routing.opencl_detection_error)
+            result = routing.evolve(
+                engine, source, (_opencl_batch(),), families=("dop853",), telemetry=True
+            )
+        report = result.paths.routing["dop853"]
+        if report.opencl_detection_error is not None:
+            raise RuntimeError(report.opencl_detection_error)
         # No OpenCL rows without an error means auto did not admit this workload.
 
 
@@ -387,7 +390,7 @@ def _multitone(name: str) -> None:
 def _evolve(source: ModelSource, batch: TimelineBatch, *, budget: float = 1e-3) -> None:
     engine = Engine(1, backend="cpu")
     try:
-        engine.evolve(source, (batch,), budget=budget, cancel=Event())
+        routing.evolve(engine, source, (batch,), budget=budget, cancel=Event())
     finally:
         engine.close()
 
@@ -423,7 +426,8 @@ def _floquet_probe_windows() -> None:
                 frequency_ghz=np.full(65, 0.13),
                 amplitude=np.full(65, 0.2),
             )
-            engine.evolve(
+            routing.evolve(
+                engine,
                 source,
                 (
                     replace(
@@ -533,7 +537,8 @@ def _joint_gate() -> None:
     )
     engine = Engine(1, backend="cpu")
     try:
-        engine.evolve(
+        routing.evolve(
+            engine,
             _source(),
             (replace(batch, tracks=(*batch.tracks, companion)),),
             cancel=Event(),

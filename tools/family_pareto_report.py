@@ -184,7 +184,7 @@ def render_summary(
         ),
         f"Measured pinned families: {', '.join(families)}. Default routing and its fixed observed family group remain separate policies.",
         "",
-        "Timers cover Engine.evolve only, not program.acquire. Normal modes have five samples. A first evolve >60 wall seconds keeps n=1, skips clear-history with n=0, then retains history in the same session for n=1. No separate probe or warmup runs for slow families.",
+        "Timers cover routing.evolve only, not program.acquire. Normal modes have five samples. A first evolve >60 wall seconds keeps n=1, skips clear-history with n=0, then retains history in the same session for n=1. No separate probe or warmup runs for slow families.",
         "Errors compare complete complex density to the two-tolerance converged full-Lindblad oracle.",
         "Pinned target and named companions form one timed group. Group wall/process CPU is not isolated target cost. All timing samples enable routing telemetry; family prepare/apply thread CPU is diagnostic only.",
         "Logical segment counts and cumulative ns are not per-span observation. Equal-length spans cannot be distinguished by cumulative duration.",
