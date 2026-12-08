@@ -394,6 +394,26 @@ def test_terminal_only_raw_statistics_and_traces_match_unprojected_inputs(
     np.testing.assert_array_equal(actual[2], expected[2])
 
 
+def test_compact_and_raw_mean_agree_for_consecutive_reads(
+    projection_environment: tuple[SimulationEnvironment, SingleFluxoniumSource],
+):
+    env, source = projection_environment
+    program = repeated_read_program(env)
+    program.acquire(env.soc, progress=False)
+    request = env.soc.binding.rounds[0]
+    result = source.execute(request)
+    if not isinstance(result, IntegratedRound):
+        raise AssertionError("integrated acquisition must retain raw shots")
+    channel = result.statistics.channels[0]
+    reps = request.acquire.reps
+    shots = result.raw.materialize(reps, request.acquire.avg_level)[channel.channel]
+    samples = shots.reshape(reps, 2, 2).astype(np.float64)
+    # Compact and raw sample separately, so compare within joint sampling error.
+    tolerance = 8 * (samples.std(axis=0) + 1) / np.sqrt(reps)
+    error = np.abs(channel.sums / reps - samples.mean(axis=0))
+    assert np.all(error < tolerance), (error, tolerance)
+
+
 def test_program_herald_terminal_preserves_given_conditional_populations(
     projection_environment: tuple[SimulationEnvironment, SingleFluxoniumSource],
 ):
