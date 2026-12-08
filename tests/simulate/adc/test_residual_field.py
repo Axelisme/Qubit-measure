@@ -1,6 +1,7 @@
 """Successive read events retain the previous state's coherent cavity field."""
 
 from dataclasses import replace
+from warnings import catch_warnings, simplefilter
 
 import numpy as np
 import pytest
@@ -9,6 +10,9 @@ from zcu_tools.simulate import adc
 from zcu_tools.simulate.boundary import SamplingIdentity
 
 pytestmark = pytest.mark.sim
+
+_CALLBACK_WARNING = r"Residual field disabled.*callback"
+_ROUTE_NAMES = ["conditional", "deferred raw", "decimated"]
 
 
 def _batch(cavities: int, gap_ns: float) -> adc.ReadoutBatch:
@@ -149,3 +153,115 @@ def test_raw_and_integrated_second_read_match_transition_weighted_iq(readout_kin
     assert_allclose(integrated, mean, atol=tolerance, rtol=0)
     assert_allclose(raw, mean, atol=tolerance, rtol=0)
     assert_allclose(raw, integrated, atol=np.sqrt(2) * tolerance, rtol=0)
+
+
+def _ground(batch: adc.ReadoutBatch) -> adc.ProjectionChain:
+    points = len(batch.content_index)
+    initial = np.tile([1.0, 0.0], (points, 1))
+    identity = np.tile(np.eye(2), (points, 1, 1))
+    return adc.ProjectionChain(initial, (identity,) * (len(batch.events[0]) - 1))
+
+
+@pytest.mark.parametrize("route", _ROUTE_NAMES)
+@pytest.mark.parametrize("short", [True, False], ids=["short gap", "long gap"])
+def test_residual_photon_warning_names_point_and_previous_event(route, short):
+    batch = _batch(2, gap_ns=7 if short else 4_000)
+    batch = replace(batch, content_index=np.array([0, 0], dtype=np.int64))
+    with catch_warnings(record=True) as seen:
+        simplefilter("always")
+        _prepare(batch, route)
+    residual = [str(w.message) for w in seen if "Residual photons" in str(w.message)]
+    if short:
+        assert any(
+            "point 0" in message and "event 0" in message for message in residual
+        )
+        assert any(
+            "point 1" in message and "event 0" in message for message in residual
+        )
+        assert all(
+            "qubit" in message and "not modeled" in message for message in residual
+        )
+    else:
+        assert not residual
+
+
+def _prepare(batch: adc.ReadoutBatch, route: str):
+    identity = SamplingIdentity(11, ())
+    if route == "conditional":
+        return adc.ADC(batch.model).responses(replace(batch, include_traces=True))
+    if route == "deferred raw":
+        return adc.PreparedRawShots(_ground(batch), {0: batch}, reps=1).bind(identity)
+    return adc.sample_traces(_ground(batch), {0: batch}, reps=1, identity=identity)
+
+
+@pytest.mark.parametrize("route", _ROUTE_NAMES)
+def test_callback_terminal_field_disables_carry_for_the_whole_batch(route):
+    batch = _batch(2, gap_ns=7)
+    first, second = batch.events[0]
+    base = first.pulses[0]
+    calls = []
+
+    def envelope(time_ns: float) -> complex:
+        calls.append(time_ns)
+        return 1 - 0.02j * time_ns
+
+    # An additional carrier and samples after both pulse ends exercise the same
+    # event's pulse union and tail. Only one content needs a callback endpoint.
+    mux = replace(base, end_ns=23, frequency_ghz=6.017, amplitude=0.4j)
+    first = replace(
+        first,
+        pulses=(base, mux),
+        grids=(adc.SampleGrid(np.array([8.0, 27.0, 33.0]), 6.03),),
+    )
+    opaque = replace(first, pulses=(replace(base, envelope=envelope), mux))
+    empty = adc.ReadoutEvent((), (adc.SampleGrid(np.array([70.0, 71.0, 72.0]), 6.03),))
+    batch = replace(
+        batch,
+        events=((first, second, empty), (opaque, second, empty)),
+        content_index=np.array([0, 1], dtype=np.int64),
+    )
+    with pytest.warns(UserWarning, match=_CALLBACK_WARNING) as seen:
+        result = _prepare(batch, route)
+    assert len(seen) == 1
+    if isinstance(result, adc.ADCRawShots):
+        assert not calls, "the diagnostic must not evaluate the callback"
+
+    with catch_warnings(record=True) as later:
+        simplefilter("always")
+        if isinstance(result, adc.ADCRawShots):
+            actual = result.materialize(1, 0)[0][0]
+        elif isinstance(result, adc.ConditionalSums):
+            assert result.traces is not None
+            actual = result.traces[:, :, 0]
+        else:
+            actual = result.channels[0].iq
+    assert not later
+
+    observer = adc.ADC(batch.model)
+    vacuum = np.array(
+        [
+            [
+                observer.response(event.pulses, event.grids[0]).traces[0]
+                for event in events
+            ]
+            for events in batch.events
+        ]
+    )
+    expected = np.rint(vacuum.sum(axis=-2)) if route == "deferred raw" else vacuum
+    assert_allclose(actual, expected, atol=1e-8, rtol=1e-9)
+
+
+@pytest.mark.parametrize("route", _ROUTE_NAMES)
+@pytest.mark.parametrize(
+    "single", [False, True], ids=["last callback", "single callback"]
+)
+def test_callback_without_a_later_read_does_not_warn(route, single):
+    batch = _batch(1, gap_ns=7)
+    first, last = batch.events[0]
+    callback = replace(last.pulses[0], envelope=lambda t: 1 - 0.02j * t)
+    last = replace(last, pulses=(callback,))
+    batch = replace(batch, events=((last,) if single else (first, last),))
+    with catch_warnings(record=True) as seen:
+        simplefilter("always")
+        _prepare(batch, route)
+    assert not any("callback" in str(w.message) for w in seen)
