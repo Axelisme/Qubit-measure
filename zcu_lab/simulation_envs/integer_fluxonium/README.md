@@ -7,9 +7,9 @@ EJ/EC/EL = 6.78/1.47/0.22 GHz, zero flux and a 20 mK qubit bath.
 They are synthetic inputs, not laboratory calibration.
 The model has one fluxonium, two charge-drive lines and one cavity readout line.
 The single-fluxonium backend supports terminal readout and triggered mid-sequence
-projective readout. At one point, the field from the preceding read contributes
-to the next read's IQ. The simulator warns when a read starts with at least 0.01
-residual photons; it does not include their effect on the qubit. It rejects
+projective readout. Every read starts from vacuum. The simulator warns when it
+estimates at least 0.01 residual photons at the next read start. It does not
+model their effects on IQ or qubit evolution. It rejects
 untriggered cavity drives. The model has no
 fast-flux route, coupler, mux or real hardware connection.
 

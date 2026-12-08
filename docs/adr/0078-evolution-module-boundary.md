@@ -294,16 +294,13 @@ FTF cavity drive 使相鄰態能量反轉時，原色散模型仍能算，不重
 
 **例子。** 若同一 owner 的前窗與 blocks 62、63 相交，後窗只與 block 63 相交，兩窗仍各自保留交集與輸出 column；同一 ADC／owner event 以 blocks 62、63 的 pulses 建立一段場歷史，因此 block 62 的場可以延續到後窗。這不是跨 ADC 共用 pulse list。各 ADC 仍按自己的 receiver delay、grids 與 pulse union 讀出。
 
-**邊界。** Projective collapse 仍在 readout pulse 的裝置時間起點，不隨 ADC delay 移動。跨投影 window 整窗使用最後相交 block 的 owner state。ADC 對同點相鄰、驅動不重疊的讀出 event 加上解析殘留場：前一事件取固定態終場，再按該態腔頻自由衰減到後一事件起點。殘光子對 qubit 的作用不建模，達門檻只警告。需要任意 callback 的終場時，整批改從真空起算並警告一次。近似與門檻見 [ADC 殘留場](../../lib/zcu_tools/simulate/adc/README.md#residual-field-between-reads)。整窗早於第一個 block 的 ADC window 仍保留 receiver-only grid，只輸出 receiver offset 與 noise，不新增 projection；planner 把 grid 放到該 ADC 沒有 field grids 的既有 event，以維持跨點布局。若現有 event topology 無法表示該 grid，planner 精確指出 ADC、trigger 與原因後 fast fail。FTF 目前沒有 active reset；若新增依賴讀出結果的即時回饋，必須重新評估去程與回程延遲對 qubit 的影響。
-
-**否決的選項。** 所有讀出都從真空起算會漏掉短間隔的殘留場；把殘光子作用帶入 qubit 演化需要不同的演化模型。
+**邊界。** Projective collapse 仍在 readout pulse 的裝置時間起點，不隨 ADC delay 移動。跨投影 window 整窗使用最後相交 block 的 owner state，這是事件層近似。FTF 每個 ADC event 從真空起算，不帶入前一事件的殘場。ADC 估算上一讀終場在下一讀起點剩下的光子；至少 0.01 個就警告，殘場不進 IQ 或 qubit 演化。兩項近似及量得的 I/Q 比較見 [FTF 已知近似](../../lib/zcu_tools/simulators/ftf/environment/README.md#known-approximations)。整窗早於第一個 block 的 ADC window 保留 receiver-only grid，只輸出 receiver offset 與 noise，不新增 projection；planner 把 grid 放到該 ADC 沒有 field grids 的既有 event，以維持跨點布局。若現有 event topology 無法表示該 grid，planner 精確指出 ADC、trigger 與原因後 fast fail。FTF 目前沒有 active reset；若新增依賴讀出結果的即時回饋，必須重新評估去程與回程延遲對 qubit 的影響。
 
 **依據。**
 - 2026-11-21，使用者授權 designer 處理細節，條件是計算正確、機制統一、好維護、知道近似且不造成 bug。原話：「读书时间，这种东西，你只要能确保计算是正确的，然后机制是统一的，好维护，你知道存在这个东西，而且不会造成什么 bug 之类的就好了。那具体上做细节，我没什么意见。」
 - 2026-11-21，使用者選擇 window 跨投影時沿用單一 owner state，並確認投影時刻不移動：「R5 的话，这个算是模拟的一种误差。老实说，我不确定这是不是可以低成本解决的问题。比如说，可能只记录剩余光指数之类的，我不是很确定有没有好解法。 然后跨2个投影点的话，我觉得 A 就好了。没错，投影时刻只影响 ADC。 Qubit 不影响，这个是合理的，因为就算去程到 Qubit 有 delay， 那对于非 active reset 的操作来说是没有差的。我目前也没有设计 active reset。」
 - 同 ADC／owner window 的 event pulse union 是 designer 依上述授權補定，**代裁，使用者未覆核（Review: pending）**。依據與選項比較見[同 owner 的讀出窗共用脈衝歷史](../discussions/2026-11-21-shared-owner-readout-membership.md)。
 - 整體裝置時間模型、單一 owner 近似與 R5 延後見 [FTF 讀出窗依裝置時間配對](../discussions/2026-11-21-ftf-readout-device-time-pairing.md)。ADC 獨立 timeline 的既有邊界見 [ADR-0083](0083-program-macros-and-timelines.md)。
-- 使用者 2026-12-08 裁定。原始討論未入庫。
 
 ### 模擬器不從程式內容推斷實驗類型或硬體架構
 
@@ -430,18 +427,15 @@ FTF 的無驅動等待中，若浴無法分辨 Q1 在 g 或 e，`t4` 會把 Q2 �
 
 ### Projective read 的 Markov chain 表示
 
-**規則。** Single、six 和 FTF 在 triggered nonterminal read 的起點作 DC 能量基底的 rank-1 投影。FTF 把投影後續演化的入射腔場設為真空，同點同層只為來源機率達 floor 的 DC 能階各求一次轉移，不列舉 outcome history。這三種環境把第一次讀出的 populations 與後續各事件的轉移表交給 ADC 的 `ProjectionChain`。ADC 的 raw／trace 沿同一發的 chain 抽樣，按前後兩次讀出的狀態加殘留場。Compact integrated 用逐態 flow counts 算出各事件的 occupancy；有殘留項的事件改用相鄰態 `(s_k, s_{k+1})` 的轉移計數。ADC 以累積邊界將這些直方圖編成共用 category 軸，不列舉整發的狀態歷史。各讀出的 noiseless total 由該事件的 counts 乘條件均值後加總。
+**規則。** Single、six 和 FTF 在 triggered nonterminal read 的起點作 DC 能量基底的 rank-1 投影。FTF 把投影後續演化的入射腔場設為真空，同點同層只為來源機率達 floor 的 DC 能階各求一次轉移，不列舉 outcome history。這三種環境把第一次讀出的 populations 與後續各事件的轉移表交給 ADC 的 `ProjectionChain`。ADC 的 raw／trace 沿同一發的 chain 抽樣，保留 herald 與 terminal 的配對。Compact integrated 用逐態 flow counts 算出各事件的 occupancy，再以累積邊界編成共用 category 軸。Bins 給各事件的邊際計數，不是物理狀態的跨事件 joint。各讀出的 noiseless total 由該事件的 counts 乘條件均值後加總。每一讀從真空起算。[殘留光子警告](../../lib/zcu_tools/simulate/adc/README.md#residual-field-between-reads)不改 IQ 或統計。
 
-**例子。** 某點某層的來源態機率低於 floor，就在該點使用 identity 轉移列，即留在原態。不丟質量，不重新正規化，也不看其他點的機率。Floor 為零只移除這項近似。若兩次讀出間態必翻轉且有殘留項，第二讀的 compact bins 保留 g→e 與 e→g 的轉移計數；raw／trace 保留每發的配對。見 [ADC README](../../lib/zcu_tools/simulate/adc/README.md) 與 [FTF environment README](../../lib/zcu_tools/simulators/ftf/environment/README.md#projective-migration-evidence)。
+**例子。** 某點某層的來源態機率低於 floor，就在該點使用 identity 轉移列，即留在原態。不丟質量，不重新正規化，也不看其他點的機率。Floor 為零只移除這項近似。若兩次讀出間態必翻轉，compact 仍只給兩次各自的 g/e 計數；raw／trace 則保留每發的 g→e 或 e→g。見 [ADC README](../../lib/zcu_tools/simulate/adc/README.md) 與 [FTF environment README](../../lib/zcu_tools/simulators/ftf/environment/README.md#projective-migration-evidence)。
 
-**邊界。** 在同一模型且不套 floor 近似時，沿轉移表和枚舉完整路徑再抽樣給出同一物理路徑分佈。這不承諾同 seed 逐發相同，也不把改了腔場、floor 或數值選路的跨版本結果視為已驗相等。Compact bins 不與 raw shots 配對，分類仍讀逐發 IQ。FTF 的跨版本分類與 Program 歸約前 compact 統計尚未驗證。Chain 用量隨點數線性成長，raw 另隨 reps 成長。無 projective read 的路徑及既有 outcome-mixture 入口不變。
-
-**否決的選項。** 只用各事件的 occupancy 無法區分殘留場不同但後態相同的轉移。
+**邊界。** 在同一模型且不套 floor 近似時，沿轉移表和枚舉完整路徑再抽樣給出同一物理路徑分佈。這不承諾同 seed 逐發相同，也不把改了腔場、floor 或數值選路的跨版本結果視為已驗相等。Compact bins 不與 raw shots 配對，分類仍讀逐發 IQ。FTF 的跨版本分類與 Program 歸約前 compact 統計尚未驗證。Chain 用量隨點數線性成長，raw 另隨 reps 成長。無 projective read 的路徑及既有 outcome-mixture 入口不變。把殘場加進 IQ 會讓 integrated 統計依前後態組合分類。FTF 的 24 態案例因此增加到 576 類，完整 Run 即使優化後仍慢 4.6%，所以只警告。
 
 **依據。**
 - 2026-11-16，使用者要求「模擬器不該有 OOM」，並授權「OOM你就改designer決定」。2026-11-17，使用者以「兩筆追認」覆核 single／six 的 Markov chain、逐點 floor、同 seed 的抽樣差異、人工 bins 與不設 projection 記憶體預算。見 [Projective read 的輸出改成 Markov chain](../discussions/2026-11-17-projection-markov-chain-readout.md)。
-- 使用者 2026-11-21 裁定。見 [FTF projective 的 Markov 表示](../discussions/2026-11-22-ftf-projective-markov.md)。
-- 使用者 2026-12-08 裁定。原始討論未入庫。
+- 2026-11-21，使用者：「我自己估计的事情是，由于每一次中间的演化，也就是两次 real 间的演化都长得一样，那其实只要算一次演化的转移矩阵，就可以完成模拟了。」「既然腔場礙事，那就每次開始都丟棄腔場如何？」對丟場並改用 chain 答「採用建議」，取代 FTF 須保留 history 的舊邊界。FTF 的 compact marginal 契約是 designer 代裁，使用者未覆核。見 [FTF projective 的 Markov 表示](../discussions/2026-11-22-ftf-projective-markov.md)。
 
 ### Integrated raw 由環境生成，介面由 program 擁有
 

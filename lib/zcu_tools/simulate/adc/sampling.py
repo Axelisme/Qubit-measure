@@ -8,8 +8,9 @@ from zcu_tools.simulate.boundary import ChannelSignals, RoundSignals, SamplingId
 
 from ._integrated_paths import IntegratedPaths
 from ._jump_paths import JumpPaths
+from ._path_sampling import physical_shots
 from .projection import ProjectionChain, ProjectionReadout
-from .raw import PreparedRawShots, sample_prepared_traces
+from .raw import PreparedRawShots
 from .readout_batch import ReadoutBatch
 from .request import (
     ADCSamples,
@@ -141,9 +142,10 @@ def sample_traces(
     CTMC endpoint. Each event draws its own CTMC path,
     shared across its carriers, ADCs and windows from the earliest pulse to the
     latest sample, including gaps and ringdown. Receivers add independent per-sample noise and offset
-    once after coherent superposition. Cross-event carry uses the adjacent
-    projection states and emits its diagnostics before returning. There is no
-    rounding or normalization. Calls reproduce within the same numeric/RNG version without retaining
+    once after coherent superposition. There is no rounding or normalization.
+    Each event starts in vacuum. This call warns about significant or unassessed
+    residual fields between events without adding them to the traces.
+    Calls reproduce within the same numeric/RNG version without retaining
     paths/noisy results, mutating inputs or touching global RNG.
 
     Invalid shapes, rates, populations, sample counts, reps, identity or solver
@@ -154,7 +156,7 @@ def sample_traces(
     rng = np.random.Generator(
         np.random.PCG64(np.random.SeedSequence((identity.seed, *identity.stream)))
     )
-    values = sample_prepared_traces(prepared, rng)
+    values = physical_shots(prepared, rng, traces=True)
     return RoundSignals(
         tuple(
             ChannelSignals(channel, iq.reshape((-1, *iq.shape[2:])))

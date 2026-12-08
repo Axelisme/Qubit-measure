@@ -110,9 +110,7 @@ def projection_environment() -> Generator[
             env.devices.close_all_devices()
 
 
-def repeated_mux_program(
-    env: SimulationEnvironment, *, reads=2, reps=4096, spacing_us=0.096
-):
+def repeated_mux_program(env: SimulationEnvironment, *, reads=2, reps=4096):
     readout = MuxReadoutCfg(
         gen_ch=0,
         nqz=1,
@@ -128,7 +126,7 @@ def repeated_mux_program(
     builder = TimelineBuilder(env.soccfg, reps=reps, initial_delay=0, relax_delay=0)
     with builder.repeat("reads", reads):
         builder.emit(module)
-        builder.timeline_inc(spacing_us)
+        builder.timeline_inc(0.096)
     builder.delay_by_timeline()
     return builder.build()
 
@@ -137,8 +135,7 @@ def test_two_cavity_heralds_keep_conditional_and_independent_shot_histories(
     projection_environment,
 ):
     env, source = projection_environment
-    # Vacuum centres identify the state only after the first read's field decays.
-    program = repeated_mux_program(env, spacing_us=3.2)
+    program = repeated_mux_program(env)
     program.acquire(env.soc, progress=False)
     request = env.soc.binding.rounds[0].acquire
     result = source.execute(RoundRequest(request, source.snapshot(), 0))

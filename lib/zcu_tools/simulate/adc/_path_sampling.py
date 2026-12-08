@@ -4,7 +4,7 @@ from collections.abc import Iterator
 from itertools import groupby
 from math import prod
 from threading import Lock
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING
 
 import numpy as np
 from numpy.typing import NDArray
@@ -19,18 +19,11 @@ from .model import RealArray
 from .projection import ProjectionChain, ProjectionReadout
 
 if TYPE_CHECKING:
-    from ._residual import ResidualFields
     from .raw import PreparedRawShots
     from .readout_batch import ReadoutBatch
 
 
-class _ObservedEvent(NamedTuple):
-    paths: IntegratedPaths
-    residual: RealArray | None
-
-
-type _EventPlans = dict[tuple[int, int], _ObservedEvent]
-type ResidualBatches = dict[int, ResidualFields | None]
+type _EventPlans = dict[tuple[int, int], IntegratedPaths]
 
 
 class EventPlanMemo:
@@ -46,13 +39,11 @@ class EventPlanMemo:
             self._events = None
             self._chain_cdfs = None
 
-    def plans(
-        self, prepared: "PreparedRawShots", event_index: int, residuals: ResidualBatches
-    ) -> _EventPlans:
+    def plans(self, prepared: "PreparedRawShots", event_index: int) -> _EventPlans:
         with self._lock:
             if self._events is not None and event_index in self._events:
                 return self._events[event_index]
-        plans = _build_event_plans(prepared, event_index, residuals, traces=False)
+        plans = _build_event_plans(prepared, event_index)
         with self._lock:
             # A late solve uses its own result without refilling a retired memo.
             if self._events is not None:
@@ -73,7 +64,6 @@ class EventPlanMemo:
 def physical_shots(
     prepared: "PreparedRawShots",
     rng: np.random.Generator,
-    residuals: ResidualBatches,
     *,
     traces: bool = False,
     cancel: CancellationQuery | None = None,
@@ -114,14 +104,13 @@ def physical_shots(
     ]
     ordered = sorted(range(len(keys)), key=keys.__getitem__)
     offsets = dict.fromkeys((channel for channel, _ in batches), 0)
-    previous_states = None
     for event_index, states in enumerate(_event_states(readout, reps, rng, memo=memo)):
         if cancel is not None and cancel.is_set():
             raise Cancelled()
         plans = (
-            _build_event_plans(prepared, event_index, residuals, traces=traces)
+            _build_event_plans(prepared, event_index)
             if memo is None
-            else memo.plans(prepared, event_index, residuals)
+            else memo.plans(prepared, event_index)
         )
         for key, group in groupby(ordered, key=keys.__getitem__):
             points = np.array(list(group), dtype=np.int64)
@@ -134,7 +123,7 @@ def physical_shots(
                 # Receiver-only windows still bound the shared physical event.
                 # Retuning one ADC must not shorten paths or shift receiver-noise draws.
                 end = max(
-                    max(observer.paths.end for _, observer in observers),
+                    max(observer.end for _, observer in observers),
                     max(
                         adc_to_device_time_ns(
                             float(grid.times_ns[-1]),
@@ -144,18 +133,15 @@ def physical_shots(
                         for grid in batch.events[content][event_index].grids
                     ),
                 )
-                current = states[points].ravel()
                 paths = JumpPaths(
-                    current,
-                    min(observer.paths.start for _, observer in observers),
+                    states[points].ravel(),
+                    min(observer.start for _, observer in observers),
                     end,
                     batches[0][1].model.rates_per_ns,
                     rng,
                 )
                 for channel, observer in observers:
-                    values = _observed_values(
-                        observer, paths, previous_states, current, points, traces=traces
-                    )
+                    values = np.stack(observer.evaluate(paths, traces=traces), axis=1)
                     offset = offsets[channel]
                     output[channel][points, :, offset : offset + values.shape[1]] = (
                         values.reshape((len(points), reps, *values.shape[1:]))
@@ -164,7 +150,6 @@ def physical_shots(
                 raise Cancelled()
         for channel, batch in batches:
             offsets[channel] += len(batch.events[0][event_index].grids)
-        previous_states = states
     _add_receiver_noise(prepared, output, rng, traces=traces)
     for channel, batch in batches:
         order = batch.column_order[batch.content_index][:, None, :]
@@ -176,46 +161,16 @@ def physical_shots(
     return output
 
 
-def _observed_values(
-    observer: _ObservedEvent,
-    paths: JumpPaths,
-    previous_states: NDArray[np.int64] | None,
-    current: NDArray[np.int64],
-    points: NDArray[np.int64],
-    *,
-    traces: bool,
-) -> RealArray:
-    values = np.stack(observer.paths.evaluate(paths, traces=traces), axis=1)
-    if observer.residual is not None and previous_states is not None:
-        values += observer.residual[previous_states[points].ravel(), current]
-    return values
-
-
-def _build_event_plans(
-    prepared: "PreparedRawShots",
-    event_index: int,
-    residuals: ResidualBatches,
-    *,
-    traces: bool,
-) -> _EventPlans:
+def _build_event_plans(prepared: "PreparedRawShots", event_index: int) -> _EventPlans:
     """Prepare noiseless observers for one logical event, keyed by ADC and content."""
-    result = {}
-    for channel, batch in prepared.batches:
-        carry = residuals[channel]
-        for content, events in enumerate(batch.events):
-            event = events[event_index]
-            if not event.grids or not event.pulses:
-                continue
-            observer = IntegratedPaths(
-                batch.model, event.pulses, event.grids, prepared.rtol, prepared.atol
-            )
-            residual = (
-                None
-                if carry is None
-                else carry.values(content, event_index, event.grids, traces=traces)
-            )
-            result[channel, content] = _ObservedEvent(observer, residual)
-    return result
+    return {
+        (channel, content): IntegratedPaths(
+            batch.model, event.pulses, event.grids, prepared.rtol, prepared.atol
+        )
+        for channel, batch in prepared.batches
+        for content, events in enumerate(batch.events)
+        if (event := events[event_index]).grids and event.pulses
+    }
 
 
 def _chain_event_states(

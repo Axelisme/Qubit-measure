@@ -33,6 +33,7 @@ from zcu_tools.simulate import routing
 from zcu_tools.simulate.adc import (
     ChannelReadout,
     ConditionalReadout,
+    ConditionalSums,
     PopulationValidationError,
     PreparedRawShots,
     PreparedStatistics,
@@ -98,7 +99,6 @@ from zcu_tools.simulators.ftf.environment.template import (
     FTFTemplatePlan,
     plan_template,
 )
-from zcu_tools.simulators.readout_batches import assemble_readout_batch
 from zcu_tools.simulators.telemetry import RoutingTelemetry
 from zcu_tools.simulators.warmup import EnvironmentWarmup
 
@@ -235,26 +235,45 @@ def _prepare_channels(
     channels = []
     raw_batches = {}
     for channel_index, first in enumerate(plans[0].readouts):
-        batch = assemble_readout_batch(
-            tuple(
-                (plan.batch.points, plan.readouts[channel_index].batch)
-                for plan in plans
-            ),
-            prod(acquire.point_dims),
-            include_traces=acquire.mode == "decimated",
+        conditionals = []
+        traces = []
+        raw_events = []
+        output_orders = []
+        content_index = np.empty(prod(acquire.point_dims), dtype=np.int64)
+        offset = 0
+        for plan in plans:
+            readout = plan.readouts[channel_index].batch
+            conditional = ConditionalReadout(
+                readout.model,
+                rtol=settings.numerics.solver.rtol,
+                atol=settings.numerics.solver.atol,
+            ).responses(replace(readout, include_traces=acquire.mode == "decimated"))
+            conditionals.append(conditional)
+            raw_events.extend(readout.events)
+            output_orders.append(readout.column_order)
+            if conditional.traces is not None:
+                traces.append(conditional.traces)
+            content_index[plan.batch.points] = offset + readout.content_index
+            offset += len(conditional.sums)
+        conditional = ConditionalSums(
+            np.concatenate([item.sums for item in conditionals]),
+            conditionals[0].sample_counts,
+            np.concatenate(traces) if traces else None,
+            conditionals[0].event_indices,
+            np.concatenate(output_orders),
         )
-        conditional = ConditionalReadout(
-            batch.model,
-            rtol=settings.numerics.solver.rtol,
-            atol=settings.numerics.solver.atol,
-        ).responses(batch)
-        raw_batches[first.channel] = batch
+        raw_batches[first.channel] = ReadoutBatch(
+            first.batch.model,
+            tuple(raw_events),
+            content_index,
+            output_order=conditional.output_order,
+        )
         channels.append(
             ChannelReadout(
                 first.channel,
                 conditional,
-                batch.content_index.reshape(acquire.point_dims),
-                batch.model.receiver,
+                content_index.reshape(acquire.point_dims),
+                first.batch.model.receiver,
             )
         )
     return tuple(channels), raw_batches

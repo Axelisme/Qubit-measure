@@ -332,10 +332,10 @@ trigger and terminal tone requirements, see the
 [environment's routing and acquisition contract](../../../lib/zcu_tools/simulators/six_fluxonium/environment/README.md#routing-and-acquisition).
 Readout uses DC energy levels and dressed cavity shifts. After each projection,
 the qubit evolves from the projected DC state without cavity-field carryover
-or readout-induced Stark shifts. The next read's ADC IQ includes the decayed
-field of the previous read in that cavity. The simulator warns when a read starts
-with at least 0.01 residual photons. Neither this field nor ADC jumps feed back
-into qubit evolution.
+or readout-induced Stark shifts. Each read starts from vacuum. The simulator
+warns when it estimates at least 0.01 residual photons at the next read start on
+that cavity. It does not model their effects on IQ or qubit evolution. ADC jumps
+do not feed back into qubit evolution.
 Weak dispersive coupling and Markov baths remain assumptions.
 
 Basis truncation and solver tolerances have different roles. A tighter solver

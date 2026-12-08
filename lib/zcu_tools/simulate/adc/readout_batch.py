@@ -6,7 +6,7 @@ direct-mean sampling adds initial-state mixture, receiver noise and rounding
 variance. Physical shot sampling lives in sampling and raw.
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 import numpy as np
 from numpy.typing import NDArray
@@ -76,8 +76,6 @@ class ReadoutBatch:
     events: nonempty tuple of contents, each a nonempty ordered event tuple.
         Contents have identical event counts and grid counts per event. Grids
         within one event share a CTMC across ADCs; different events do not.
-        Nonoverlapping adjacent events with pulses share an approximate residual
-        field. See the ADC README for the approximation and fallback.
         Events may have zero grids, but each ADC content must observe at least
         one grid across its events. Responses concatenate only observed grids
         in event order, without re-numbering their logical event indices.
@@ -143,9 +141,7 @@ class ConditionalSums:
     sums: owned/read-only finite float64 (contents, reads, states, 2), with
         positive content/read/state counts and final axis [I,Q]. Values are
         unnormalized discrete sample sums after gain, phase and offset, with
-        no sample-period factor or receiver noise. The state-only arrays are
-        vacuum-start means; ADC.responses also retains pair-conditioned carry
-        separately for integrated statistics.
+        no sample-period factor or receiver noise.
     sample_counts: owned/read-only positive int64 (reads,) sample counts, shared
         by every content. Counts may differ between reads in this record;
         round_statistics requires equal counts per channel
@@ -232,34 +228,6 @@ class ConditionalSums:
 
 
 @dataclass(frozen=True)
-class _ConditionalWithCarry(ConditionalSums):
-    residual_sums: RealArray = field(kw_only=True, repr=False, compare=False)
-
-    def __post_init__(self) -> None:
-        super().__post_init__()
-        object.__setattr__(
-            self, "residual_sums", readonly_array(self.residual_sums, "residual sums")
-        )
-
-
-def conditional_with_carry(
-    sums: RealArray,
-    counts: NDArray[np.int64],
-    traces: RealArray | None,
-    events: tuple[int, ...],
-    output_order: NDArray[np.int64] | None,
-    *,
-    residual_sums: RealArray | None,
-) -> ConditionalSums:
-    """Build ADC's result without changing the public ConditionalSums constructor."""
-    if residual_sums is None:
-        return ConditionalSums(sums, counts, traces, events, output_order)
-    return _ConditionalWithCarry(
-        sums, counts, traces, events, output_order, residual_sums=residual_sums
-    )
-
-
-@dataclass(frozen=True)
 class ChannelReadout:
     """Conditional inputs of one ADC for a joint round draw.
 
@@ -317,16 +285,15 @@ def round_statistics(
     For ProjectionReadout, counts[p] is Multinomial(reps, weights[k] * terminal_populations[k,s]),
     with (k,s) flattened in C order and shared across ADCs/reads. Earlier reads'
     conditional means average their event populations for k, repeated across s;
-    terminal reads depend on s. Residuals average incoming pairs conditional on
-    the outcome and, for the terminal read, its state. Each ADC/read sum is counts
+    terminal reads depend on s, repeated across k. Each ADC/read sum is counts
     @ those conditional means plus independent Gaussian
     noise with covariance reps * (sample_count * receiver.noise_covariance
     + I/12). The I/12 term models nearest-even int64 rounding of individual shots.
     ProjectionChain instead draws initial occupancy and each source state's
     multinomial transition flows. Cumulative boundaries encode event histograms
-    with one category per state, or per incoming state pair for events with
-    residuals. Each read selects its event's conditional mean and applies its
-    content's column_order. Categories need not be shot paths.
+    on at most 1+events*(states-1) categories, keeping duplicate zero bins.
+    Each read selects its event's state-conditioned mean on those categories,
+    then applies its content's column_order. Categories need not be shot paths.
     Returned conditional_sums have shape (*point_dims, reads, categories, 2);
     shot_covariance excludes rounding. raw_identity uses the same seed with
     stream (acquire_sequence, round_index, 1), isolating deferred raw draws.
@@ -348,7 +315,6 @@ class _StatisticsChannel:
     covariance: RealArray
     noise_root: RealArray
     events: NDArray[np.int64]
-    residual: RealArray | None
 
 
 @dataclass(frozen=True, init=False)
@@ -371,7 +337,6 @@ class PreparedStatistics:
     reps: int
     _channels: tuple[_StatisticsChannel, ...]
     _chain: ProjectionChain | None
-    _pair_events: frozenset[int]
 
     def __init__(
         self,
@@ -385,18 +350,39 @@ class PreparedStatistics:
             self, "populations", readonly_array(probabilities, "populations")
         )
         object.__setattr__(self, "reps", reps)
-        chain = readout if isinstance(readout, ProjectionChain) else None
-        object.__setattr__(self, "_chain", chain)
         object.__setattr__(
-            self,
-            "_pair_events",
-            _pair_events(channels) if chain is not None else frozenset(),
+            self, "_chain", readout if isinstance(readout, ProjectionChain) else None
         )
-        object.__setattr__(
-            self,
-            "_channels",
-            tuple(_prepare_channel(readout, ch, reps) for ch in channels),
-        )
+        prepared = []
+        for channel in channels:
+            order = channel.conditional.column_order[channel.content_index]
+            events = np.asarray(channel.conditional.event_indices, dtype=np.int64)[
+                order
+            ]
+            conditional = (
+                np.take_along_axis(
+                    channel.conditional.sums[channel.content_index],
+                    order[..., :, None, None],
+                    axis=-3,
+                )
+                if isinstance(readout, ProjectionChain)
+                else _joint_conditional(readout, channel)
+            )
+            covariance = (
+                int(channel.conditional.sample_counts[0])
+                * channel.receiver.noise_covariance
+            )
+            root = noise_root(reps * (covariance + np.eye(2) / 12))
+            prepared.append(
+                _StatisticsChannel(
+                    channel.channel,
+                    readonly_array(conditional, "conditional means"),
+                    readonly_array(covariance, "shot covariance"),
+                    readonly_array(root, "noise root"),
+                    events,
+                )
+            )
+        object.__setattr__(self, "_channels", tuple(prepared))
 
     def draw(
         self, *, seed: int, acquire_sequence: int, round_index: int
@@ -411,7 +397,7 @@ class PreparedStatistics:
             np.random.PCG64(np.random.SeedSequence((identity.seed, *identity.stream)))
         )
         bins = (
-            chain_counts(self._chain, self.reps, rng, self._pair_events)
+            chain_counts(self._chain, self.reps, rng)
             if self._chain is not None
             else None
         )
@@ -423,9 +409,7 @@ class PreparedStatistics:
         output = []
         for channel in self._channels:
             conditional = (
-                chain_conditional(
-                    channel.conditional, channel.events, bins, channel.residual
-                )
+                chain_conditional(channel.conditional, channel.events, bins)
                 if bins is not None
                 else channel.conditional
             )
@@ -446,85 +430,24 @@ class PreparedStatistics:
         )
 
 
-def _pair_events(channels: tuple[ChannelReadout, ...]) -> frozenset[int]:
-    """Any ADC with carry needs the shared transition counts at that event."""
-    events = set()
-    for channel in channels:
-        record = channel.conditional
-        if isinstance(record, _ConditionalWithCarry):
-            used = np.any(record.residual_sums, axis=(0, 2, 3, 4))
-            events.update(
-                event
-                for event, active in zip(record.event_indices, used, strict=True)
-                if active
-            )
-    return frozenset(events)
-
-
-def _prepare_channel(
-    readout: ProjectionChain | ProjectionReadout, channel: ChannelReadout, reps: int
-) -> _StatisticsChannel:
-    record = channel.conditional
-    content = channel.content_index
-    order = record.column_order[content]
-    events = np.asarray(record.event_indices, dtype=np.int64)[order]
-    residual = None
-    if isinstance(readout, ProjectionChain):
-        conditional = np.take_along_axis(
-            record.sums[content], order[..., :, None, None], axis=-3
-        )
-        if isinstance(record, _ConditionalWithCarry):
-            reordered = np.take_along_axis(
-                record.residual_sums[content], order[..., :, None, None, None], axis=-4
-            )
-            residual = readonly_array(reordered, "pair-conditioned carry")
-    else:
-        conditional = _joint_conditional(readout, channel)
-    covariance = int(record.sample_counts[0]) * channel.receiver.noise_covariance
-    root = noise_root(reps * (covariance + np.eye(2) / 12))
-    return _StatisticsChannel(
-        channel.channel,
-        readonly_array(conditional, "conditional means"),
-        readonly_array(covariance, "shot covariance"),
-        readonly_array(root, "noise root"),
-        events,
-        residual,
-    )
-
-
 def _joint_conditional(
     readout: ProjectionReadout, channel: ChannelReadout
 ) -> RealArray:
     """Expand each read onto the (outcome, final state) count axis."""
-    record = channel.conditional
-    values = record.sums[channel.content_index]
-    residual = (
-        record.residual_sums if isinstance(record, _ConditionalWithCarry) else None
-    )
+    values = channel.conditional.sums[channel.content_index]
     outcomes, states = readout.populations[-1].shape[-2:]
     reads = []
-    for index, event in enumerate(record.event_indices):
+    for index, event in enumerate(channel.conditional.event_indices):
         conditional = values[..., index, :, :]
-        carry = None
-        if residual is not None and event:
-            # Outcome mixtures draw each event's state independently given the outcome.
-            carry = np.einsum(
-                "...kp,...psi->...ksi",
-                readout.populations[event - 1],
-                residual[channel.content_index, index],
-            )
         if event == len(readout.populations) - 1:
             expanded = np.broadcast_to(
                 conditional[..., None, :, :],
                 (*conditional.shape[:-2], outcomes, states, 2),
             )
-            if carry is not None:
-                expanded = expanded + carry
         else:
-            populations = readout.populations[event]
-            means = np.einsum("...ks,...si->...ki", populations, conditional)
-            if carry is not None:
-                means += np.einsum("...ks,...ksi->...ki", populations, carry)
+            means = np.einsum(
+                "...ks,...si->...ki", readout.populations[event], conditional
+            )
             expanded = np.broadcast_to(
                 means[..., :, None, :], (*means.shape[:-2], outcomes, states, 2)
             )

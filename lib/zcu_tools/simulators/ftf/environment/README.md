@@ -639,9 +639,9 @@ At each projective start, FTF checks for a reusable transition row for each
 selected DC energy state. On a miss, FTF evolves the state's rank-1 density
 from vacuum with the projective cavity pulse. FTF uses the normalized diagonal
 at the next event start as that state's transition row. The state axis uses retained
-physical energy levels, not IQ classification groups. The ADC includes an
-analytic cavity tail in the next read's IQ. Neither that tail nor ADC CTMC
-jumps feed back into the quantum transition rows. The model excludes active reset and
+physical energy levels, not IQ classification groups. ADC starts each readout
+event from vacuum too. Its herald CTMC jumps affect that event's IQ and do not
+feed back into the quantum transition rows. The model excludes active reset and
 measurement-induced state transitions.
 
 `N_occ` refers to the number of occupied DC energy levels at a point and event.
@@ -861,12 +861,11 @@ Integrated acquisition returns `IntegratedRound` with compact
 `RoundStatistics` and a separate ADC-owned `RawShots` source.
 For FTF projective reads, ADC draws one set of transition flows per point.
 The `state_counts` partition that point's reps over shared cumulative-count
-bins that encode each logical event's state histogram, or its incoming
-transition histogram when that event observes carry. These bins do not encode
-the joint distribution over the full herald history and terminal state.
+bins that encode each logical event's marginal histogram. These bins do not
+encode the joint distribution over herald history and terminal state.
 
 For each ADC read, `conditional_sums` gives the noiseless per-shot I/Q mean of
-that read's event state (and the preceding state when carry is present) in each bin. Multiply each bin's mean by its
+that read's event state in each bin. Multiply each bin's mean by its
 `state_counts` and sum over bins to get that read's noiseless total, before
 receiver noise and rounding variance. The shared flow draw preserves
 correlations between these totals due to event occupancies. The bins do not
@@ -916,12 +915,12 @@ Reduced workloads do not establish complete-Run speed or latency.
 
 ### Known approximations
 
-- **Residual field affects IQ only.** ADC adds the preceding event's fixed-state
-  tail to the new event's vacuum-start response. It does not initialize from the
-  cavity field of the evolution spans. Projection evolution still starts from
-  vacuum and omits the residual photons' effect on the qubit. ADC warns when the
-  next read starts with at least 0.01 residual photons. See
-  [residual field between reads](../../../simulate/adc/README.md#residual-field-between-reads).
+- **Vacuum at event start.** ADC readout propagates the event's member pulses
+  from vacuum. It does not inherit residual field from earlier events. The
+  cavity field carried between evolution spans does not initialize ADC readout.
+  ADC warns when the next read starts with at least 0.01 estimated residual
+  photons. Neither the residual field nor its effects on IQ and qubit evolution
+  are modeled. See [residual field between reads](../../../simulate/adc/README.md#residual-field-between-reads).
 - **One state per event before ADC jumps.** FTF initializes the whole window
   with the owner block's state, even for samples emitted before that block's
   projection. The projection still occurs at the pulse start. ADC can model
@@ -952,10 +951,10 @@ owner g and e in the reference while fixing the predecessor. Noise is the
 receiver-only RMS of the integrated I/Q vector, `sqrt(2 × N × PSD / dt_ns)`,
 for `N` independent samples. It excludes state mixture, jumps and rounding.
 
-The historical `chain/t1` comparison (R5) changed only the field at the start of
-the second event. The then-current code started that event from vacuum. The
-reference carried in the first read's complex field after free decay over 1.91 ns
-or 725.03 ns. The current ADC includes this contribution. Each 0.99 µs nominal window has 304 samples. Neither window crosses
+The `chain/t1` comparison (R5) changes only the field at the start of the
+second event. The approximation starts that event from vacuum. The reference
+carries in the first read's complex field after free decay over 1.91 ns or
+725.03 ns. Each 0.99 µs nominal window has 304 samples. Neither window crosses
 a projection.
 
 The `rpi_length` comparison (G3) changes the state at the projection in the

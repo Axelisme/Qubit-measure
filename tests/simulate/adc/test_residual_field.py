@@ -118,7 +118,8 @@ def test_callback_terminal_fields_are_not_assessed_and_warn_once_per_batch(route
 
     opaque = replace(first, pulses=(replace(first.pulses[0], envelope=envelope),))
     next_pair = tuple(
-        replace(p, start_ns=p.start_ns + 65, end_ns=p.end_ns + 65) for p in second.pulses
+        replace(p, start_ns=p.start_ns + 65, end_ns=p.end_ns + 65)
+        for p in second.pulses
     )
     last = replace(
         second,
@@ -130,7 +131,9 @@ def test_callback_terminal_fields_are_not_assessed_and_warn_once_per_batch(route
         events=((opaque, second, last), (opaque, second, last)),
         content_index=np.array([0, 1], dtype=np.int64),
     )
-    with pytest.warns(UserWarning, match=r"Residual field.*not assessed.*callback") as seen:
+    with pytest.warns(
+        UserWarning, match=r"Residual field.*not assessed.*callback"
+    ) as seen:
         result = _prepare(batch, route)
     assert sum("callback" in str(w.message) for w in seen) == 1
     if isinstance(result, adc.ADCRawShots):

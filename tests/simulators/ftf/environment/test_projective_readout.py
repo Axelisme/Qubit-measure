@@ -100,9 +100,6 @@ def test_request_rejects_equal_total_reads_with_different_template_event_layout(
 @pytest.mark.parametrize("mode", ["raw", "integrated", "decimated"])
 def test_trigger_emission_columns_survive_event_grouping_with_partial_adc(mode):
     base, config = herald_template()
-    # Use identical incident herald fields for both ADCs. ADC 1 retains every
-    # tone in an unobserved event, whereas ADC 4 selects its PFB channel.
-    base = replace(base, events=(base.events[0], *base.events[2:]))
     both, partial = base.readouts
     # Point zero emits terminal before herald; point one stays chronological.
     order = np.array([[1, 0], [0, 1]])
@@ -258,7 +255,7 @@ def thermal_mux_settings():
     )
 
 
-def herald_program(env, *, reads=2, reps=256, spacing_us=0.020):
+def herald_program(env, *, reads=2, reps=256):
     mux = MuxReadoutCfg(
         gen_ch=1,
         nqz=1,
@@ -273,7 +270,7 @@ def herald_program(env, *, reads=2, reps=256, spacing_us=0.020):
     builder = TimelineBuilder(env.soccfg, reps=reps)
     with builder.repeat("reads", reads):
         builder.emit(mux.build("joint"))
-        builder.timeline_inc(spacing_us)
+        builder.timeline_inc(0.020)
     builder.delay_by_timeline()
     return builder.build()
 
@@ -289,9 +286,7 @@ def test_mux_herald_postselection_retains_joint_ground_and_reports_nodes(
         time_scale=0,
     )
     try:
-        # This tests ground-state heralding, not the response to residual fields.
-        # The short mux pulses barely separate the vacuum-start state centres.
-        prog = herald_program(env, spacing_us=12.020)
+        prog = herald_program(env)
         if mode == "integrated":
             prog.acquire(env.soc, progress=False)
         else:
@@ -335,10 +330,6 @@ def test_mux_herald_postselection_retains_joint_ground_and_reports_nodes(
 class FlipAtSecondRead(EngineDouble):
     """Flip populations in the span ending at the fixture's second read."""
 
-    def __init__(self, extra_gap_us: float = 0.0) -> None:
-        super().__init__()
-        self.second_read_ns = np.array([8.0, 10.0]) + 1000 * extra_gap_us
-
     @override
     def route(
         self,
@@ -365,9 +356,7 @@ class FlipAtSecondRead(EngineDouble):
             probe_memo=probe_memo,
         )
         ends = np.concatenate([batch.end_ns for batch in batches])
-        flip = np.any(
-            np.isclose(ends[:, None], self.second_read_ns, atol=1e-8, rtol=0), axis=1
-        )
+        flip = np.isin(ends, [8.0, 10.0])
         densities = result.densities.copy()
         densities[flip] = densities[flip, ::-1, ::-1]
         return replace(result, densities=densities)
@@ -394,41 +383,16 @@ def flipping_readout():
     return base, readout, numeric.model_copy(update={"chip": chip})
 
 
-_CLEARING_GAP_US = 12.0
-
-
-def separated_reads(base: TimelineTemplate) -> TimelineTemplate:
-    """Keep IQ assignment independent of carry in the projection-only tests."""
-    gap = ticks(_CLEARING_GAP_US)
-    both, terminal = base.readouts
-    return replace(
-        base,
-        events=(
-            *base.events[:2],
-            *(
-                replace(event, start_ticks=event.start_ticks + gap)
-                for event in base.events[2:]
-            ),
-        ),
-        readouts=(
-            replace(both, trigger_ticks=both.trigger_ticks + np.array([0, gap])),
-            replace(terminal, trigger_ticks=terminal.trigger_ticks + gap),
-        ),
-        duration_ticks=base.duration_ticks + gap,
-    )
-
-
 def test_compact_bins_partition_reps_and_weight_each_reads_own_flip_marginal(
     flipping_readout,
 ):
     base, readout, numeric = flipping_readout
-    base = separated_reads(base)
     source = FTFSource(
         numeric,
         DeviceManager(),
         soccfg=profile_soccfg("ftf"),
         readout=readout,
-        engine=FlipAtSecondRead(extra_gap_us=_CLEARING_GAP_US),
+        engine=FlipAtSecondRead(),
     )
     acquire = replace(request(templates=(base,)), reps=20000)
     try:
@@ -444,10 +408,10 @@ def test_compact_bins_partition_reps_and_weight_each_reads_own_flip_marginal(
         )
         result = source.open_acquire(acquire).sample_round(snapshot(), 0)
         statistics = expect_statistics(result)
-        # ADC includes the incoming two-by-two transition histogram for carry,
-        # even when its IQ contribution is too small to change assignment.
+        # Two two-state events use at most 1 + (2 - 1) * 2 ordered bins,
+        # not four (herald state, terminal state) joint categories.
         assert statistics.state_counts.shape[0] == 2
-        assert statistics.state_counts.shape[1] <= 1 + (2 - 1) + (2**2 - 1)
+        assert statistics.state_counts.shape[1] <= 3
         np.testing.assert_array_equal(
             statistics.state_counts.sum(axis=-1), acquire.reps
         )
@@ -496,69 +460,12 @@ def test_compact_bins_partition_reps_and_weight_each_reads_own_flip_marginal(
         source.close()
 
 
-def test_compact_and_raw_means_agree_with_carry_across_interleaved_templates(
-    flipping_readout,
-):
-    base, readout, numeric = flipping_readout
-    assert readout.mux is not None
-    readout = replace(
-        readout,
-        mux=replace(
-            readout.mux,
-            receivers=tuple(
-                replace(receiver, gain=1e8) for receiver in readout.mux.receivers
-            ),
-        ),
-    )
-    both, terminal = base.readouts
-    reversed_reads = replace(
-        both,
-        trigger_ticks=both.trigger_ticks[:, ::-1],
-        frequency_mhz=both.frequency_mhz[:, ::-1],
-        phase_deg=both.phase_deg[:, ::-1],
-    )
-    first = replace(base, points=np.array([1, 3]))
-    second = replace(
-        base,
-        points=np.array([0, 2]),
-        events=tuple(replace(event, gain=event.gain * 0.5) for event in base.events),
-        readouts=(reversed_reads, terminal),
-    )
-    acquire = replace(
-        request(templates=(first, second)),
-        point_dims=(4,),
-        loop_dims=(4096, 4),
-        reps=4096,
-    )
-    with closing(
-        FTFSource(
-            numeric,
-            DeviceManager(),
-            soccfg=profile_soccfg("ftf"),
-            readout=readout,
-            engine=FlipAtSecondRead(),
-        )
-    ) as source:
-        result = source.open_acquire(acquire).sample_round(snapshot(), 0)
-        if not isinstance(result, IntegratedRound):
-            raise AssertionError("integrated FTF round must return IntegratedRound")
-        raw = result.raw.materialize(acquire.reps, acquire.avg_level)
-    for channel in result.statistics.channels:
-        shots = raw[channel.channel].astype(np.float64)
-        # Raw rounds each shot (up to half an ADC count); compact adds zero-mean
-        # rounding noise. Both independent draws also contribute sampling error.
-        tolerance = 0.5 + 8 * (shots.std(axis=0) + 1) / np.sqrt(acquire.reps)
-        error = np.abs(channel.sums / acquire.reps - shots.mean(axis=0))
-        assert np.all(error < tolerance), (channel.channel, error, tolerance)
-
-
 @pytest.mark.parametrize("mode", ["integrated", "decimated"])
 def test_flipping_chain_preserves_raw_and_trace_pairs_with_terminal_only_adc(
     flipping_readout,
     mode,
 ):
     base, readout, numeric = flipping_readout
-    base = separated_reads(base)
     assert readout.mux is not None
     readout = replace(
         readout,
@@ -574,7 +481,7 @@ def test_flipping_chain_preserves_raw_and_trace_pairs_with_terminal_only_adc(
         DeviceManager(),
         soccfg=profile_soccfg("ftf"),
         readout=readout,
-        engine=FlipAtSecondRead(extra_gap_us=_CLEARING_GAP_US),
+        engine=FlipAtSecondRead(),
     )
     acquire = replace(request(mode, templates=(base,)), reps=64)
     try:

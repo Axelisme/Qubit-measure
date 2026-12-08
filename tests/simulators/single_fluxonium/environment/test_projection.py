@@ -62,7 +62,7 @@ def projection_environment() -> Generator[
             env.devices.close_all_devices()
 
 
-def repeated_read_program(env, reads=2, reps=4096, *, wait_us=0.024):
+def repeated_read_program(env, reads=2, reps=4096):
     readout = PulseReadoutCfg(
         gen_ch=0,
         ro_ch=0,
@@ -76,7 +76,7 @@ def repeated_read_program(env, reads=2, reps=4096, *, wait_us=0.024):
     modules = [
         module
         for index in range(reads)
-        for module in (readout.build(f"ro{index}"), SoftDelay(f"wait{index}", wait_us))
+        for module in (readout.build(f"ro{index}"), SoftDelay(f"wait{index}", 0.024))
     ]
     return compile_modules(
         env.soccfg,
@@ -155,10 +155,7 @@ def test_zero_floor_continues_zero_probability_states_and_reuses_preparation(
     if not isinstance(result, IntegratedRound):
         raise AssertionError("integrated acquisition must retain joint counts")
     assert result.statistics.state_counts.sum() == 1
-    # One two-state marginal and one two-by-two transition histogram per carry.
-    assert result.statistics.state_counts.shape[-1] <= 1 + (2 - 1) + projections * (
-        2**2 - 1
-    )
+    assert result.statistics.state_counts.shape[-1] <= 1 + (projections + 1)
     assert source.prepare(original.acquire, snapshot) is prepared
 
 
@@ -397,32 +394,11 @@ def test_terminal_only_raw_statistics_and_traces_match_unprojected_inputs(
     np.testing.assert_array_equal(actual[2], expected[2])
 
 
-def test_compact_and_raw_mean_agree_for_consecutive_reads(
-    projection_environment: tuple[SimulationEnvironment, SingleFluxoniumSource],
-):
-    env, source = projection_environment
-    program = repeated_read_program(env)
-    program.acquire(env.soc, progress=False)
-    request = env.soc.binding.rounds[0]
-    result = source.execute(request)
-    if not isinstance(result, IntegratedRound):
-        raise AssertionError("integrated acquisition must retain raw shots")
-    channel = result.statistics.channels[0]
-    reps = request.acquire.reps
-    shots = result.raw.materialize(reps, request.acquire.avg_level)[channel.channel]
-    samples = shots.reshape(reps, 2, 2).astype(np.float64)
-    # Allow half an ADC count for raw rounding plus independent sampling error.
-    tolerance = 0.5 + 8 * (samples.std(axis=0) + 1) / np.sqrt(reps)
-    error = np.abs(channel.sums / reps - samples.mean(axis=0))
-    assert np.all(error < tolerance), (error, tolerance)
-
-
 def test_program_herald_terminal_preserves_given_conditional_populations(
     projection_environment: tuple[SimulationEnvironment, SingleFluxoniumSource],
 ):
     env, source = projection_environment
-    # This test labels projections using the vacuum-start IQ centres.
-    program = repeated_read_program(env, wait_us=3.2)
+    program = repeated_read_program(env)
     program.acquire(env.soc, progress=False)
     request = env.soc.binding.rounds[0]
     prepared = source.prepare(request.acquire, source.snapshot())

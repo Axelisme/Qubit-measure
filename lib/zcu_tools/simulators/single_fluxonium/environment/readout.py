@@ -12,6 +12,7 @@ from zcu_tools.simulate.adc import (
     BackgroundRoughness,
     ChannelReadout,
     ConditionalReadout,
+    ConditionalSums,
     ReadoutBatch,
     ReadoutModel,
     Receiver,
@@ -19,7 +20,6 @@ from zcu_tools.simulate.adc import (
 from zcu_tools.simulate.boundary import AcquireRequest
 from zcu_tools.simulate.evolution import ModelSource
 from zcu_tools.simulate.fluxonium import DispersiveResonator, SingleFluxoniumModel
-from zcu_tools.simulators.readout_batches import assemble_readout_batch
 from zcu_tools.simulators.readout_plan import map_readout_events
 from zcu_tools.simulators.single_fluxonium.config import SingleFluxoniumSettings
 from zcu_tools.simulators.single_fluxonium.environment.template import (
@@ -157,21 +157,34 @@ def prepare_readout(
         physical.reference_frequency_ghz,
     )
     model = replace(physical, receiver=receiver, reference_frequency_ghz=reference)
-    batch = assemble_readout_batch(
-        tuple(
-            (plan.batch.points, _event_batch(plan, model, reference)) for plan in plans
-        ),
-        prod(request.point_dims),
-    )
-    conditional = ConditionalReadout(
+    solver = ConditionalReadout(
         model,
         rtol=settings.numerics.solver.rtol,
         atol=settings.numerics.solver.atol,
-    ).responses(batch)
-    channel = ChannelReadout(
-        adc.ro_ch,
-        conditional,
-        batch.content_index.reshape(request.point_dims),
-        receiver,
     )
-    return channel, batch
+    events, conditionals, output_orders = [], [], []
+    content_index = np.empty(prod(request.point_dims), dtype=np.int64)
+    for plan in plans:
+        batch = _event_batch(plan, model, reference)
+        conditional = solver.responses(batch)
+        content_index[plan.batch.points] = len(events) + batch.content_index
+        events.extend(batch.events)
+        output_orders.append(batch.column_order)
+        conditionals.append(conditional)
+    conditional = ConditionalSums(
+        np.concatenate([value.sums for value in conditionals]),
+        conditionals[0].sample_counts,
+        event_indices=conditionals[0].event_indices,
+        output_order=np.concatenate(output_orders),
+    )
+    return (
+        ChannelReadout(
+            adc.ro_ch, conditional, content_index.reshape(request.point_dims), receiver
+        ),
+        ReadoutBatch(
+            model,
+            tuple(events),
+            content_index,
+            output_order=conditional.output_order,
+        ),
+    )
