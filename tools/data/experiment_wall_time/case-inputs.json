@@ -290,6 +290,33 @@
       ]
     },
     {
+      "scene_id": "readout_chain_t1",
+      "adapter": "readout_chain_t1",
+      "metric": {"kind": "scan", "axes": [{"field": "delays"}]},
+      "basis": "Time the full Run for eight read pairs per cycle with the guide's 31 wait points and the live Form's default reps and rounds.",
+      "overrides": [
+        {
+          "path": ["readout"],
+          "value": {
+            "kind": "inline",
+            "module": {
+              "type": "readout/pulse",
+              "waveform": {"kind": "inline", "module": {"style": "const", "length": 2.100801351175282}},
+              "gen_ch": 0,
+              "freq": 7189.980642392195,
+              "gain": 0.15,
+              "nqz": 2,
+              "ro_ch": 0,
+              "ro_length": 0.99,
+              "trig_offset": 1.110801351175282,
+              "post_delay": 1.45
+            }
+          },
+          "basis": "Copy the fixture R1 pulse settings inline to allow approximately ten cavity lifetimes between the FTF read pulses without changing the library used by other scenes. This Run does not use a classifier."
+        }
+      ]
+    },
+    {
       "scene_id": "singleshot/ac_stark",
       "adapter": "singleshot/ac_stark",
       "metric": {"kind": "scan", "axes": [{"field": "gains"}, {"field": "freqs"}]},
