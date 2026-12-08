@@ -545,8 +545,9 @@ def test_compact_and_raw_means_agree_with_carry_across_interleaved_templates(
         raw = result.raw.materialize(acquire.reps, acquire.avg_level)
     for channel in result.statistics.channels:
         shots = raw[channel.channel].astype(np.float64)
-        # The independent compact and raw draws each contribute sampling error.
-        tolerance = 8 * (shots.std(axis=0) + 1) / np.sqrt(acquire.reps)
+        # Raw rounds each shot (up to half an ADC count); compact adds zero-mean
+        # rounding noise. Both independent draws also contribute sampling error.
+        tolerance = 0.5 + 8 * (shots.std(axis=0) + 1) / np.sqrt(acquire.reps)
         error = np.abs(channel.sums / acquire.reps - shots.mean(axis=0))
         assert np.all(error < tolerance), (channel.channel, error, tolerance)
 

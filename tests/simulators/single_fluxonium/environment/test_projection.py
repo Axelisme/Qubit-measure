@@ -408,8 +408,8 @@ def test_compact_and_raw_mean_agree_for_consecutive_reads(
     reps = request.acquire.reps
     shots = result.raw.materialize(reps, request.acquire.avg_level)[channel.channel]
     samples = shots.reshape(reps, 2, 2).astype(np.float64)
-    # Compact and raw sample separately, so compare within joint sampling error.
-    tolerance = 8 * (samples.std(axis=0) + 1) / np.sqrt(reps)
+    # Allow half an ADC count for raw rounding plus independent sampling error.
+    tolerance = 0.5 + 8 * (samples.std(axis=0) + 1) / np.sqrt(reps)
     error = np.abs(channel.sums / reps - samples.mean(axis=0))
     assert np.all(error < tolerance), (error, tolerance)
 
