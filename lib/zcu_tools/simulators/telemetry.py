@@ -81,6 +81,10 @@ class RoutingRecord(AcquireTelemetry):
     optional OpenCL detection error. estimated_cpu_s is None when any
     contributing estimate is unavailable. Engine tableau diagnostics are not
     persisted.
+    guard_failed_by_family and guard_unchecked_by_family count completed logical
+    segments that ran despite failing the accuracy guard or explicitly skipped
+    it, respectively, summed over the acquire's available path reports.
+    An empty mapping means no such segments in those reports.
     Unentered stages are None for complete=False and 0.0 for complete=True
     (the stage was not needed). Measured times, including 0.0, are unchanged.
     Other caller-supplied fields retain their AcquireTelemetry meanings.
@@ -92,6 +96,8 @@ class RoutingRecord(AcquireTelemetry):
     frontend_cpu_s: float
     estimated_cost_unit: str
     families: dict[str, dict[str, int | float | str | None]]
+    guard_failed_by_family: dict[str, int]
+    guard_unchecked_by_family: dict[str, int]
 
 
 class MaterializeRecord(TypedDict):
@@ -113,12 +119,7 @@ class MaterializeRecord(TypedDict):
     dirty: bool | None
 
 
-def _families(
-    paths: Sequence[PathDiagnostics],
-) -> dict[str, dict[str, int | float | str | None]]:
-    # Keep configuration imports independent of the numerical runtime.
-    from zcu_tools.simulate.evolution import merge_path_diagnostics
-
+def _families(paths: PathDiagnostics) -> dict[str, dict[str, int | float | str | None]]:
     # Declare the JSONL fields here so new Engine diagnostics do not expand the schema.
     return {
         name: {
@@ -136,7 +137,7 @@ def _families(
             "opencl_detection_error": report.opencl_detection_error,
             "actual_cpu_s": report.actual_cpu_s,
         }
-        for name, report in merge_path_diagnostics(paths).routing.items()
+        for name, report in paths.routing.items()
     }
 
 
@@ -202,9 +203,13 @@ class RoutingTelemetry:
         Templates carry no experiment/program identifier, so none is synthesized.
         Filesystem/serialization failures follow this class's warning-only policy.
         """
+        # Keep configuration imports independent of the numerical runtime.
+        from zcu_tools.simulate.evolution import merge_path_diagnostics
+
         now = datetime.now(timezone.utc)
         complete = summary["complete"]
         with self._writing():
+            merged = merge_path_diagnostics(paths)
             record: RoutingRecord = {
                 "timestamp": now.isoformat(),
                 "commit": self._commit,
@@ -213,9 +218,11 @@ class RoutingTelemetry:
                 "points": summary["points"],
                 "rounds": summary["rounds"],
                 "wall_s": summary["wall_s"],
-                "frontend_cpu_s": sum(p.frontend_cpu_s for p in paths),
+                "frontend_cpu_s": merged.frontend_cpu_s,
                 "estimated_cost_unit": "relative scheduling units",
-                "families": _families(paths),
+                "families": _families(merged),
+                "guard_failed_by_family": dict(merged.guard_failed_by_family),
+                "guard_unchecked_by_family": dict(merged.guard_unchecked_by_family),
                 "compile_wall_s": _stage_seconds(
                     summary["compile_wall_s"], complete=complete
                 ),

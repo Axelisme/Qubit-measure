@@ -25,7 +25,7 @@ from .evolution import (
     SampledRWAProbeMemo,
     TimelineBatch,
 )
-from .evolution._capture import CaptureRun
+from .evolution._capture import CaptureRun, record_guard_counts
 from .evolution._deferred_dispatch import deferred_selector
 from .evolution._dispatch import classify, populate_work_plan
 from .evolution._dop853_dispatch import with_opencl
@@ -182,10 +182,12 @@ def evolve(
         _check_ready(budget, cancel)
         if not batches or not any(len(batch.points) for batch in batches):
             size = source.initial_density.shape[0]
+            paths = PathDiagnostics()
+            record_guard_counts(captured, paths)
             return EvolutionResult(
                 np.empty(0, dtype=np.int64),
                 np.empty((0, size, size), dtype=np.complex128),
-                PathDiagnostics(),
+                paths,
             )
         frontend_started = time.thread_time() if telemetry else 0.0
         geometry, planned = plan(source, batches, cancel=cancel, routes=policy.routes)
@@ -267,6 +269,7 @@ def evolve(
         if inversions and not execution.defer_stark_order:
             warn_stark_order(inversions)
         execution.routing_reuse.add(reuse_key, reuse_snapshot)
+        record_guard_counts(captured, paths)
         return result
 
 

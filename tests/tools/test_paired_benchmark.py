@@ -1,5 +1,6 @@
 """Public paired timing contracts, using synthetic samples without evolution."""
 
+import json
 import os
 import sys
 from contextlib import ExitStack, closing, contextmanager
@@ -350,7 +351,15 @@ def test_prepared_child_requires_reference_before_evolve_and_inspects_complete_d
                 else {}
             )
             return EvolutionResult(
-                case.batch.points, density, PathDiagnostics(routing=routing)
+                case.batch.points,
+                density,
+                PathDiagnostics(
+                    {"common_frame": 1, "t4": 1},
+                    duration_ns_by_kernel={"common_frame": 10, "t4": 10},
+                    routing=routing,
+                    guard_failed_by_family={"common_frame": 1},
+                    guard_unchecked_by_family={"t4": 1},
+                ),
             )
 
         with (
@@ -362,8 +371,18 @@ def test_prepared_child_requires_reference_before_evolve_and_inspects_complete_d
         write_reference(
             references, scene.source, scene.batch, ReferenceResult(reference, 0.0)
         )
+    output = StringIO()
+    commands = StringIO(
+        ('{"telemetry":true}\n' if backend == "auto" else '{"telemetry":false}\n')
+        + '{"action":"close","telemetry":false}\n'
+    )
     with paired.prepared_child(config, invoke=invoke) as (ready, runner):
-        sample = runner.sample(telemetry=backend == "auto")
+        paired.serve_child(ready, runner, commands, output)
+    _, reply = output.getvalue().splitlines()
+    wire = json.loads(reply)["observation"]
+    assert wire["guard_failed_by_family"] == {"common_frame": 1}
+    assert wire["guard_unchecked_by_family"] == {"t4": 1}
+    sample = Sample[paired.Observation].model_validate_json(reply)
     selected = family_pareto.select_inputs(index, "scene", scene_cache=cache)
     assert ready.records == [selected[0].identity]
     assert backends == [backend]
@@ -508,5 +527,7 @@ def test_process_bridge_inherits_group_and_lock_and_reaps_failed_children(
                     result = child.sample(paired.SampleRequest(False))
                     assert result.wall_seconds == 0
                     assert result.observation.density_real == [[[1]]]
+                    assert result.observation.guard_failed_by_family is None
+                    assert result.observation.guard_unchecked_by_family is None
         finally:
             os.set_inheritable(lock.fileno(), False)

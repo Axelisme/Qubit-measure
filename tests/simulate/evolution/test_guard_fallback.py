@@ -6,7 +6,7 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
-from zcu_tools.simulate import routing
+from zcu_tools.simulate import evolution, routing
 from zcu_tools.simulate.evolution import Engine, EnvelopeSpec, NoValidKernel
 from zcu_tools.simulate.routing import RowKey, Use
 
@@ -57,6 +57,34 @@ def test_pinned_dyson_accuracy_refusal_completes_and_warns_once(telemetry):
     assert unchecked.paths.guard_failed_by_family == {}
     assert unchecked.paths.guard_unchecked_by_family == {"dyson": 1}
     np.testing.assert_array_equal(unchecked.densities, checked.densities)
+
+
+def test_published_capture_keeps_evolve_guard_counts_without_telemetry(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setenv("ZCU_TOOLS_CACHE_DIR", str(tmp_path))
+    capture = evolution.CaptureBuffer()
+    first = plateau()
+    second = replace(first, points=np.array([1]))
+    routes = {
+        RowKey(0, 0, 0): Use("dyson"),
+        RowKey(1, 1, 0): Use("dyson", check_guard=False),
+    }
+    with (
+        closing(source()) as model,
+        closing(Engine(1, backend="cpu")) as engine,
+        pytest.warns(RuntimeWarning, match=r"guard.*dyson: 1"),
+    ):
+        routing.evolve(engine, model, (first, second), routes=routes, capture=capture)
+    path = evolution.write_capture(capture)
+    assert path is not None
+    records = evolution.read_frozen_manifest(path)
+    assert len(records) == 2
+    for record in records:
+        metadata = evolution.read_capture_metadata(record)
+        assert metadata["guard_failed_by_family"] == {"dyson": 1}
+        assert metadata["guard_unchecked_by_family"] == {"dyson": 1}
+        assert metadata["capture_metadata_version"] == "routing-guards-v1"
 
 
 def single_tone_case(family):

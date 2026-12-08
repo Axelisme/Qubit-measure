@@ -6,7 +6,7 @@ from collections.abc import Collection, Generator, Sequence
 from contextlib import contextmanager
 from copy import copy
 from threading import Lock
-from typing import TYPE_CHECKING, Literal, TypedDict
+from typing import TYPE_CHECKING, Final, Literal, TypedDict
 from uuid import uuid4
 
 import numpy as np
@@ -18,7 +18,7 @@ from ._inspection import GuardDecision, RowKey
 if TYPE_CHECKING:
     from ._planning import Geometry
     from .kernels._multitone_spot import SampledGroup
-from .engine import SEGMENT_NUMERIC_VERSION, TimelineBatch
+from .engine import SEGMENT_NUMERIC_VERSION, PathDiagnostics, TimelineBatch
 from .frozen import FROZEN_PHYSICAL_VERSION, FrozenRecord, physical_input
 from .secular import ModelSource
 
@@ -102,8 +102,8 @@ class CaptureSampledAdmission(TypedDict):
     spots: list[CaptureSampledSpot]
 
 
-class CaptureMetadata(TypedDict):
-    """JSON metadata shared by capture producers and readers.
+class _CaptureMetadataFields(TypedDict):
+    """Metadata shared between the unversioned and versioned layouts.
 
     capture_id identifies one evolve, not the buffer. batch_index/count include
     empty batches. budget and sorted families (None means unrestricted) are the
@@ -129,22 +129,64 @@ class CaptureMetadata(TypedDict):
     sampled_rwa_admissions: list[CaptureSampledAdmission]
 
 
+CAPTURE_METADATA_VERSION: Final = "routing-guards-v1"
+
+
+class CaptureMetadata(_CaptureMetadataFields):
+    """Validated capture metadata with a version and evolve-wide guard counts.
+
+    capture_metadata_version is None only when reading unversioned metadata.
+    guard_failed_by_family counts completed logical segments that ran despite
+    failing the accuracy guard. guard_unchecked_by_family counts completed
+    logical segments that explicitly skipped the check. Both repeat the same
+    evolve-wide counts in every batch; do not sum across one capture_id.
+    An empty mapping is known zero; None is unknown (e.g. old or incomplete
+    captures).
+    """
+
+    capture_metadata_version: Literal["routing-guards-v1"] | None
+    guard_failed_by_family: dict[str, int] | None
+    guard_unchecked_by_family: dict[str, int] | None
+
+
 _CAPTURE_METADATA_ADAPTER = TypeAdapter(CaptureMetadata)
+_LEGACY_METADATA_ADAPTER = TypeAdapter(_CaptureMetadataFields)
 
 
 def read_capture_metadata(record: FrozenRecord) -> CaptureMetadata:
-    """Validate record.metadata and return the shared capture metadata mapping.
+    """Validate and normalize metadata from a FrozenRecord without modifying it.
 
-    Pass a FrozenRecord, normally from read_frozen_manifest. Non-dict metadata,
-    missing required keys, wrong types or Literal values at any depth, and extra
-    keys at any depth raise the original pydantic.ValidationError with field
-    paths. No defaults, coercion or compatibility are supplied. Only JSON shape
-    is checked, not cross-field relationships, solver conditions or guard
-    numerics. Does not reconstruct a model or modify the record.
+    Accept unversioned metadata (version and both guard counts become None)
+    or routing-guards-v1 metadata. Non-dict metadata, missing required fields,
+    unknown versions, wrong types and extra keys raise pydantic.ValidationError
+    with field paths. Check JSON shape only, not solver or guard numerics.
     """
-    return _CAPTURE_METADATA_ADAPTER.validate_python(
-        record.metadata, strict=True, extra="forbid"
-    )
+    payload = record.metadata
+    if (
+        isinstance(payload, dict)
+        and payload.get("capture_metadata_version") is not None
+    ):
+        return _CAPTURE_METADATA_ADAPTER.validate_python(
+            payload, strict=True, extra="forbid"
+        )
+    return {
+        **_LEGACY_METADATA_ADAPTER.validate_python(
+            payload, strict=True, extra="forbid"
+        ),
+        "capture_metadata_version": None,
+        "guard_failed_by_family": None,
+        "guard_unchecked_by_family": None,
+    }
+
+
+def record_guard_counts(
+    items: Sequence[CaptureMetadata] | None, paths: PathDiagnostics
+) -> None:
+    """Copy diagnostics from one completed evolve into its batch records."""
+    if items is not None:
+        for item in items:
+            item["guard_failed_by_family"] = dict(paths.guard_failed_by_family)
+            item["guard_unchecked_by_family"] = dict(paths.guard_unchecked_by_family)
 
 
 class CaptureBuffer:
@@ -209,6 +251,9 @@ class CaptureBuffer:
             for index, batch in enumerate(batches):
                 physical = physical_input(source, batch)
                 item: CaptureMetadata = {
+                    "capture_metadata_version": CAPTURE_METADATA_VERSION,
+                    "guard_failed_by_family": None,
+                    "guard_unchecked_by_family": None,
                     "capture_id": capture_id,
                     "batch_index": index,
                     "batch_count": len(batches),
@@ -234,6 +279,9 @@ class CaptureBuffer:
         finally:
             try:
                 for item in metadata:
+                    if not item["complete"]:
+                        item["guard_failed_by_family"] = None
+                        item["guard_unchecked_by_family"] = None
                     order = {
                         int(point): index
                         for index, point in enumerate(

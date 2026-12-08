@@ -18,7 +18,7 @@ from statistics import median
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 from typing import TYPE_CHECKING, Literal, Self, TextIO
 
-from pydantic import BaseModel, Field, TypeAdapter
+from pydantic import BaseModel, Field, StrictInt, TypeAdapter
 
 from tools.simulator_measurement import Sample, SampleRunner, Session
 
@@ -175,7 +175,10 @@ class Observation(BaseModel):
     cached density. reference_key/convergence_error identify the cache evidence.
     routing contains original public FamilyRouting fields. aggregate, when
     present, sums prepare_cpu_s/apply_cpu_s/rows/cache_hits over those reports;
-    CPU is calling-thread CPU, not wall/process. None means unavailable, not zero.
+    CPU is calling-thread CPU, not wall/process. guard_failed_by_family and
+    guard_unchecked_by_family count completed logical segments that failed the
+    accuracy guard or explicitly skipped it, even with telemetry off. None
+    means unavailable (e.g. old child replies); an empty mapping is known zero.
     """
 
     points: list[int]
@@ -186,6 +189,8 @@ class Observation(BaseModel):
     convergence_error: float
     routing: dict[str, dict[str, int | float | str | None]]
     aggregate: dict[str, int | float] | None
+    guard_failed_by_family: dict[str, StrictInt] | None = None
+    guard_unchecked_by_family: dict[str, StrictInt] | None = None
 
 
 def _observe(result: EvolutionResult, reference: PreparedReference) -> Observation:
@@ -209,6 +214,8 @@ def _observe(result: EvolutionResult, reference: PreparedReference) -> Observati
         convergence_error=reference.reference.convergence_error,
         routing={name: asdict(report) for name, report in routing.items()},
         aggregate=aggregate,
+        guard_failed_by_family=dict(result.paths.guard_failed_by_family),
+        guard_unchecked_by_family=dict(result.paths.guard_unchecked_by_family),
     )
 
 

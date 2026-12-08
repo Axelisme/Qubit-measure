@@ -17,6 +17,9 @@ from tools import inspect_simulator_capture as inspector
 @pytest.fixture
 def metadata() -> CaptureMetadata:
     return {
+        "capture_metadata_version": "routing-guards-v1",
+        "guard_failed_by_family": None,
+        "guard_unchecked_by_family": None,
         "capture_id": "evolve-a",
         "batch_index": 0,
         "batch_count": 1,
@@ -165,12 +168,61 @@ def test_report_preserves_rounds_candidates_and_only_marks_unresolved_rows_pendi
         0,
         False,
     )
+    assert batch["capture_metadata_version"] == "routing-guards-v1"
+    assert batch["guard_failed_by_family"] is None
+    assert batch["guard_unchecked_by_family"] is None
     assert batch["routes"] == metadata["routes"]
     assert batch["pending"] == [{"point": 8, "segment": 3, "prefix_run": None}]
     assert batch["pending_status"]
     assert batch["reason"] and batch["error"]
     assert "timing" not in report
     assert capture.read_bytes() == before
+
+
+def test_versioned_capture_reports_guard_counts_without_telemetry(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], metadata: CaptureMetadata
+) -> None:
+    capture = tmp_path / "capture-versioned.json.gz"
+    write_capture(
+        capture,
+        {
+            **metadata,
+            "complete": True,
+            "guard_failed_by_family": {"dyson": 1},
+            "guard_unchecked_by_family": {},
+        },
+    )
+
+    assert inspector.main([str(capture), "--telemetry-directory", str(tmp_path)]) == 0
+    report = json.loads(capsys.readouterr().out)["captures"][0]
+    batch = report["batches"][0]
+    assert batch["guard_failed_by_family"] == {"dyson": 1}
+    assert batch["guard_unchecked_by_family"] == {}
+    assert "timing" not in report
+
+
+def test_legacy_capture_keeps_guard_counts_unknown(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], metadata: CaptureMetadata
+) -> None:
+    capture = tmp_path / "capture-legacy.json.gz"
+    legacy = {
+        key: value
+        for key, value in metadata.items()
+        if key
+        not in {
+            "capture_metadata_version",
+            "guard_failed_by_family",
+            "guard_unchecked_by_family",
+        }
+    }
+    write_frozen_manifest(capture, [FrozenRecord("legacy", {"models": []}, legacy)])
+
+    assert inspector.main([str(capture), "--telemetry-directory", str(tmp_path)]) == 0
+    batch = json.loads(capsys.readouterr().out)["captures"][0]["batches"][0]
+    assert batch["capture_metadata_version"] is None
+    assert batch["guard_failed_by_family"] is None
+    assert batch["guard_unchecked_by_family"] is None
+    assert batch["routes"] == metadata["routes"]
 
 
 def test_all_rejected_caller_is_not_pending_and_keeps_recorded_failure(

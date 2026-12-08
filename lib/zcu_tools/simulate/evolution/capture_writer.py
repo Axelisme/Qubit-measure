@@ -7,18 +7,23 @@ from pathlib import Path
 from uuid import uuid4
 
 from .._numba_cache import user_cache_root
-from ._capture import CaptureBuffer
+from ._capture import CAPTURE_METADATA_VERSION, CaptureBuffer
 from .frozen import FROZEN_PHYSICAL_VERSION, write_frozen_manifest
 
 
 def capture_directory() -> Path:
-    """Return the absolute cache directory for the current physical version.
+    """Return the absolute cache directory for the current capture format.
 
-    Resolve the same cache root as Numba, then append simulator-debug/v<VERSION>.
-    No directory is created. Invalid ZCU_TOOLS_CACHE_DIR (empty or relative)
-    raises ValueError; see user_cache_root for platform fallback behavior.
+    Resolve the same cache root as Numba, then append simulator-debug,
+    the physical version, and the capture metadata version. No directory is
+    created. Invalid ZCU_TOOLS_CACHE_DIR (empty or relative) raises ValueError.
     """
-    return user_cache_root() / "simulator-debug" / f"v{FROZEN_PHYSICAL_VERSION}"
+    return (
+        user_cache_root()
+        / "simulator-debug"
+        / f"v{FROZEN_PHYSICAL_VERSION}"
+        / CAPTURE_METADATA_VERSION
+    )
 
 
 def write_capture(

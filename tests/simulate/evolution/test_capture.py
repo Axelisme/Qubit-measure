@@ -291,9 +291,10 @@ def test_capture_retains_frozen_batches_on_cancellation():
         )
     assert len(capture.records) == 2
     for record in capture.records:
-        metadata = record.metadata
-        assert isinstance(metadata, dict)
+        metadata = evolution.read_capture_metadata(record)
         assert metadata["complete"] is False
+        assert metadata["guard_failed_by_family"] is None
+        assert metadata["guard_unchecked_by_family"] is None
 
 
 def test_capture_rejects_concurrent_entry_before_waiting_for_engine():

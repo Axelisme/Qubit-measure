@@ -13,8 +13,10 @@ from typing import Annotated, Literal
 from pydantic import (
     BaseModel,
     Discriminator,
+    Field,
     StrictBool,
     StrictFloat,
+    StrictInt,
     StrictStr,
     Tag,
     TypeAdapter,
@@ -47,9 +49,16 @@ class AcquireInput(BaseModel):
     acquire never reached. Numeric zero remains measured. Non-null complete
     must be a JSON boolean; non-null wall fields must be JSON numbers, not bools
     or numeric strings. Wrong types invalidate the entire row.
+    guard_failed_by_family and guard_unchecked_by_family map families to
+    completed logical segments that ran despite failing the accuracy guard
+    or explicitly skipped it, respectively. Missing or null means unknown.
     """
 
     families: dict[str, FamilyInput]
+    guard_failed_by_family: dict[str, Annotated[StrictInt, Field(ge=0)]] | None = None
+    guard_unchecked_by_family: dict[str, Annotated[StrictInt, Field(ge=0)]] | None = (
+        None
+    )
     acquire_id: StrictStr | None = None
     materialize_wall_s: StrictFloat | None = None
     complete: StrictBool | None = None
@@ -135,6 +144,23 @@ class AcquireWallTotals:
 
 
 @dataclass
+class _GuardTotals:
+    included: int = 0
+    excluded: int = 0
+    counts: dict[str, int] | None = None
+
+    def add(self, counts: dict[str, int] | None) -> None:
+        if counts is None:
+            self.excluded += 1
+            return
+        self.included += 1
+        if self.counts is None:
+            self.counts = {}
+        for name, count in counts.items():
+            self.counts[name] = self.counts.get(name, 0) + count
+
+
+@dataclass
 class FamilySummary:
     """Summed work, plus calibration against relative costs and CPU estimates."""
 
@@ -191,7 +217,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     Non-null complete must be a JSON boolean; non-null wall fields must be JSON
     numbers (not booleans or strings). Wrong types skip the entire record.
     Only acquire summaries contribute counters; deferred raw events are skipped
-    without warnings. Multiple inputs merge into one
+    without warnings. Each guard summary reports included rows, excluded rows
+    (missing or null), and counts by family summed over included rows. Counts
+    are null if none were included; an empty mapping means known zero.
+    Multiple inputs merge into one
     report without inferring simulator identity. No files are modified.
     Returns zero after a readable run. argparse handles invalid CLI arguments.
     """
@@ -208,6 +237,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         files.update(path.glob("routing-*.jsonl") if path.is_dir() else (path,))
     families: dict[str, FamilySummary] = {}
     wall_by_complete: dict[str, AcquireWallTotals] = {}
+    guard_failed = _GuardTotals()
+    guard_unchecked = _GuardTotals()
     records = skipped = 0
     for path in sorted(files):
         with path.open(encoding="utf-8") as stream:
@@ -232,6 +263,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                     else "raised"
                 )
                 wall_by_complete.setdefault(group, AcquireWallTotals()).add(record)
+                guard_failed.add(record.guard_failed_by_family)
+                guard_unchecked.add(record.guard_unchecked_by_family)
                 for name, family in record.families.items():
                     families.setdefault(name, FamilySummary()).add(family)
     total_rows = sum(f.rows for f in families.values())
@@ -244,6 +277,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 "skipped": skipped,
                 "estimated_cost_unit": "relative scheduling units",
                 "families": {name: asdict(f) for name, f in sorted(families.items())},
+                "guard_failed_by_family": asdict(guard_failed),
+                "guard_unchecked_by_family": asdict(guard_unchecked),
                 "wall_by_complete": {
                     name: asdict(summary)
                     for name, summary in sorted(wall_by_complete.items())
