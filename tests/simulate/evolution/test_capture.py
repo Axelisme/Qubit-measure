@@ -160,9 +160,17 @@ def test_capture_keeps_caller_deferral_and_worker_decision_in_input_order(explic
                 [{"family": "floquet", "guard": "deferred"}],
                 [{"family": "floquet", "guard": "deferred"}],
                 [{"family": "floquet", "guard": "accepted"}],
-                [{"family": "floquet", "guard": "accepted"}],
+                [
+                    {
+                        "family": "floquet",
+                        "guard": "unchecked" if explicit else "accepted",
+                    }
+                ],
             ]
             assert result.paths.routing["floquet"].rows == 2
+            assert result.paths.guard_unchecked_by_family == (
+                {"floquet": 1} if explicit else {}
+            )
     first, second = (record.metadata for record in capture.records)
     assert isinstance(first, dict) and isinstance(second, dict)
     assert first["routes"] == second["routes"]

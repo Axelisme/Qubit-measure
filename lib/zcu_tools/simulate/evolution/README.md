@@ -620,9 +620,11 @@ that failed to freeze has no record.
 Each `CaptureRoute` describes one actual classification round. It has caller
 `point` and split `segment`, absolute `start_ns`, `duration_ns`, `round` as caller
 or worker, `prefix_run` as an index or null, the selected `family` or null, and
-ordered `{family, guard}` candidates. Guards use the same four decisions as
-inspection, including `untested_after_short_circuit`. Caller deferral and worker
-resolution remain separate events. Capture does not rerun guards, call inspection
+ordered `{family, guard}` candidates. In addition to the inspection decisions,
+capture records `unchecked` when an explicit route skips the accuracy check.
+This is not a pass. The kernel still checks preconditions and builds the
+products needed for execution. Caller deferral and worker resolution remain
+separate events. Capture does not rerun guards, call inspection
 or add `Kernel.cost` calls. Route events contain neither costs nor guard certificates.
 
 Each `CapturePrefixRun` names the representative group row after a shared prefix
@@ -827,6 +829,9 @@ Merge adds key builds, and result reuse reports zero.
 These key counts are available in the Engine report; acquire JSONL keeps its
 [explicit field set](../../simulators/README.md#acquire-telemetry).
 Telemetry does not change guards, routes, densities or cancellation.
+`guard_unchecked_by_family` counts completed logical segments whose explicit
+routes skipped the accuracy check. Acquire JSONL uses this count rather than
+storing per-route guard decisions. These segments are not accuracy passes.
 
 `PathDiagnostics.duration_ns_by_kernel` always reports logical physical ns per
 family, even with telemetry off, without CPU clocks. Its immutable mapping

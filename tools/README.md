@@ -1452,6 +1452,8 @@ families or backend versions.
 and `excluded` acquire rows and sum `counts` by family over included rows.
 Missing or null values exclude a row from that total. If no row is included,
 `counts` is null, not an empty mapping. Deferred raw rows contribute no counts.
+Unchecked counts are separate from passed checks. Acquire JSONL does not
+include per-route guard decisions.
 
 `wall_by_complete` groups `complete=true` as `normal_return`, `false` as `raised`,
 and missing or null as `unknown`. Normal return includes a partial Stop result;
@@ -1510,8 +1512,9 @@ Each batch retains its capture ID, zero-based batch index, complete flag and
 actual routes. The guard counts apply to the whole evolve and repeat across
 its batches. An unversioned capture reports null for both counts, not zero.
 The inspector reads these fields without telemetry. Caller and worker rounds
-stay separate. Candidates retain their
-recorded order and guard decisions, including `untested_after_short_circuit`.
+stay separate. Candidates retain their recorded order and guard decisions.
+`unchecked` means the explicit route skipped its accuracy check, not that the
+check passed.
 A caller row remains pending, reported as `停在deferred`, only when its candidates
 include a recorded `deferred` decision and no worker result resolves it. All-rejected
 caller rows retain their candidates and null family without being marked pending.

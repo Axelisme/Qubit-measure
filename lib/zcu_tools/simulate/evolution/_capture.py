@@ -24,7 +24,10 @@ from .secular import ModelSource
 
 
 class CaptureCandidate(TypedDict):
-    """Offered family and its last guard decision within this classification round."""
+    """Offered family and its last guard decision within this classification round.
+
+    unchecked records an explicit skip of the accuracy check, not a pass.
+    """
 
     family: str
     guard: GuardDecision

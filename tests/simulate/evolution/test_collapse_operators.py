@@ -83,6 +83,22 @@ def _two_level_source(*jumps: NDArray[np.complex128]) -> ModelSource:
     )
 
 
+def test_t4_pin_reports_collapse_operators_at_fixed_flux():
+    with (
+        closing(
+            _two_level_source(np.array([[0, 0.2], [0, 0]], dtype=complex))
+        ) as source,
+        closing(Engine(1, backend="cpu")) as engine,
+        pytest.raises(NoValidKernel, match="t4:.*collapse operators.*dop853"),
+    ):
+        routing.evolve(
+            engine,
+            source,
+            (batch(1),),
+            routes={routing.RowKey(0, 0, 0): routing.Use("t4")},
+        )
+
+
 @pytest.mark.parametrize("static_waveform", [False, True])
 def test_full_loss_refuses_flux_controls_even_without_drive(
     static_waveform: bool,
@@ -107,6 +123,17 @@ def test_full_loss_refuses_flux_controls_even_without_drive(
         for run in (routing.inspect_dispatch, routing.evolve):
             with pytest.raises(NoValidKernel, match="collapse operators.*fixed flux"):
                 run(engine, source, (timeline,))
+        with pytest.raises(
+            NoValidKernel, match="dop853:.*collapse operators.*fixed flux"
+        ):
+            routing.evolve(
+                engine,
+                source,
+                (timeline,),
+                routes={
+                    routing.RowKey(0, 0, 0): routing.Use("dop853", check_guard=False)
+                },
+            )
 
 
 @pytest.mark.parametrize("split", [False, True], ids=["independent", "touching-spans"])

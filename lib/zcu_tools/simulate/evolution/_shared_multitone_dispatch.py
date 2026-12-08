@@ -448,6 +448,12 @@ def route_sampled(
     }
     active_keys = {keys[row] for group in relevant.values() for row in group.rows}
     inventory = gate_candidates(table, np.arange(len(table.timeline)))
+    if context.work_plan.unchecked_rows:
+        # Sampled groups already omit these pins. Do not reintroduce them
+        # through the same-key gate inventory and quote their accuracy.
+        inventory = inventory[
+            ~np.isin(inventory, tuple(context.work_plan.unchecked_rows))
+        ]
     selected = inventory[
         np.array([keys[row] in active_keys for row in inventory], dtype=bool)
     ]

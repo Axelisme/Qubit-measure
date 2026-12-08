@@ -6,9 +6,55 @@ import numpy as np
 from numpy.typing import NDArray
 
 from ._carrier_plan import ramp_families_for_rows
+from ._planning import Geometry
 from ._prepare_keys import KeyGroups
 from .kernel import GuardPreparation, GuardResult, Kernel, KernelContext, SegmentTable
 from .kernels.common_frame_kernel import CommonFrameKernel
+
+FULL_LOSS_PRECONDITIONS = {
+    "full_loss": "collapse operators require CPU dop853",
+    "full_loss_flux": "collapse operators require fixed flux and no supplied flux waveform",
+}
+
+
+def explicit_preconditions(
+    geometry: Geometry,
+    family: str,
+    rows: NDArray[np.int64],
+    two_tone: NDArray[np.bool_],
+) -> dict[int, str]:
+    """Find pinned rows rejected before key construction and their first reason.
+
+    rows indexes geometry.table. two_tone is the complete geometry's fixed-flux
+    constant-pair domain. Other structural checks stay with the chosen kernel.
+    """
+    table = geometry.table
+    failures = [
+        (
+            geometry.reject_jump_flux[rows],
+            FULL_LOSS_PRECONDITIONS["full_loss_flux"],
+        )
+    ]
+    if family != "dop853":
+        failures.append(
+            (table.has_collapse_operators[rows], FULL_LOSS_PRECONDITIONS["full_loss"])
+        )
+    if family not in ("adiabatic_map", "flux_dop853"):
+        failures.append((geometry.flux_drive[rows], "cannot represent a flux drive"))
+    if family == "shaped_sambe":
+        failures.append(
+            (
+                (table.tones[rows] != 1) | table.constant_envelopes(rows),
+                "requires one shaped tone",
+            )
+        )
+    if family == "floquet":
+        failures.append((~two_tone[rows], "requires two constant tones"))
+    reasons = {}
+    for failed, reason in failures:
+        for row in rows[failed]:
+            reasons.setdefault(int(row), reason)
+    return reasons
 
 
 @dataclass(frozen=True)

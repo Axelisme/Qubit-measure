@@ -14,6 +14,9 @@ from zcu_tools.simulate.evolution import (
     SecularModel,
     read_capture_metadata,
 )
+from zcu_tools.simulate.evolution.kernels.common_frame_kernel import CommonFrameKernel
+from zcu_tools.simulate.evolution.kernels.multitone_gate import MultitoneGateKernel
+from zcu_tools.simulate.evolution.kernels.multitone_rwa import MultitoneRWAKernel
 
 from .accuracy_cases import AccuracyCase, coherent_source, drive_track, timeline
 
@@ -132,6 +135,43 @@ def test_gate_build_failure_aborts_evolve_without_affecting_inspection(
         ) as raised:
             routing.evolve(engine, case.source, (case.batch,), families=_CPU_FAMILIES)
     assert raised.value is failure
+
+
+def test_sampled_competition_does_not_check_an_unchecked_pin_with_the_same_gate_key():
+    checked_timelines = set[int]()
+
+    class RecordingCommonFrame(CommonFrameKernel):
+        def admit_prepared(self, prepared, table, rows, context):
+            if context.check_guard:
+                checked_timelines.update(table.timeline[rows].tolist())
+            return super().admit_prepared(prepared, table, rows, context)
+
+    case = _resonant_pair(2)
+    pin = routing.RowKey(0, int(case.batch.points[1]), 0)
+    with (
+        closing(case.source),
+        closing(
+            Engine(
+                1,
+                backend="cpu",
+                kernels=(
+                    RecordingCommonFrame(),
+                    MultitoneGateKernel(),
+                    MultitoneRWAKernel(),
+                ),
+            )
+        ) as engine,
+    ):
+        result = routing.evolve(
+            engine,
+            case.source,
+            (case.batch,),
+            families=("common_frame", "multitone_gate", "multitone_rwa"),
+            routes={pin: routing.Use("multitone_rwa", check_guard=False)},
+        )
+
+    assert result.paths.guard_unchecked_by_family == {"multitone_rwa": 1}
+    assert checked_timelines == {0}
 
 
 def test_inspection_reports_price_skipped_gate_only_with_allowlist() -> None:

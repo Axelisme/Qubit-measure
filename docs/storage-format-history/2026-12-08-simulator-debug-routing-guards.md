@@ -11,6 +11,8 @@
 兩個欄位直接取自同一次 evolve 的 `PathDiagnostics`，telemetry 關閉也會記錄。
 同一 `capture_id` 的每筆 batch 重複記錄整次 evolve 的計數，不要跨 batch 加總。
 `{}` 表示已知沒有這類段。`null` 表示未知，例如 evolve 未正常完成。
+新版的 `routes[].candidates[].guard` 以 `unchecked` 記錄明示略過精度檢查，不記成 `accepted`。
+逐列選路只存於 capture；routing telemetry 以 `guard_unchecked_by_family` 分開計數。
 
 新檔預設寫在快取根的 `simulator-debug/v3/routing-guards-v1`。
 把舊 physical v3 的檔案或目錄傳入

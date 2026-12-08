@@ -14,6 +14,7 @@ from zcu_tools.simulate.boundary import CancellationQuery, Cancelled
 from ._capture import CaptureRound
 from ._carrier_plan import populate_carrier_plan
 from ._common_frame_dispatch import preferred as common_frame_preferred
+from ._dispatch_guard import FULL_LOSS_PRECONDITIONS, explicit_preconditions
 from ._dispatch_guard import (
     Guarded as _Guarded,
 )
@@ -414,15 +415,11 @@ class Classifier:
                     self.costs[worker_fallback] = self.scheduling_cost(
                         kernel, worker_fallback
                     )
-            self.observe(kernel, accepted, "accepted")
+            self.observe(kernel, accepted, "accepted" if check_guard else "unchecked")
             self.record_rejection(kernel, result.rejected)
             self.record_outcome(kernel.name, result)
             if len(accepted):
-                self.adopt(
-                    AccuracyFallback(
-                        kernel.name, result.preparations, result.result.plan
-                    )
-                )
+                self.adopt(kernel.name, result.preparations, result.result.plan)
             if isinstance(kernel, CommonFrameKernel):
                 for handoff in result.preparations:
                     self.common_handoffs[handoff.keys[0].tobytes()] = handoff
@@ -450,14 +447,20 @@ class Classifier:
             )
             self.preconditions.setdefault(row, {}).setdefault(family, reason)
 
-    def adopt(self, work: AccuracyFallback) -> None:
-        if work.plan is not None:
-            plans = self.guard_plans.setdefault(work.family, [])
-            if not any(plan is work.plan for plan in plans):
-                plans.append(work.plan)
-        if work.preparations:
-            adopted = self.preparations.setdefault(work.family, {})
-            for handoff in work.preparations:
+    def adopt(
+        self,
+        family: str,
+        preparations: tuple[GuardPreparation, ...],
+        plan: RowPlan | None,
+    ) -> None:
+        """Keep guard products required to execute a selected family."""
+        if plan is not None:
+            plans = self.guard_plans.setdefault(family, [])
+            if not any(existing is plan for existing in plans):
+                plans.append(plan)
+        if preparations:
+            adopted = self.preparations.setdefault(family, {})
+            for handoff in preparations:
                 adopted[id(handoff)] = handoff
 
     def finish_candidates(
@@ -478,7 +481,7 @@ class Classifier:
                 continue
             self.names[row] = fallback.family
             self.guard_failed[row] = True
-            self.adopt(fallback)
+            self.adopt(fallback.family, fallback.preparations, fallback.plan)
         if unavailable:
             self.reject(domain, np.asarray(unavailable, dtype=np.int64), attempted)
 
@@ -545,10 +548,7 @@ class Classifier:
             else {}
         )
         reasons.update(self.preconditions.get(first, {}))
-        reason = {
-            "full_loss": "collapse operators require CPU dop853",
-            "full_loss_flux": "collapse operators require fixed flux and no supplied flux waveform",
-        }.get(domain)
+        reason = FULL_LOSS_PRECONDITIONS.get(domain)
         if reason is None:
             if self.trace is not None and first in self.fallbacks:
                 reason = "no family passed checked admission"
@@ -638,31 +638,21 @@ class Classifier:
                 self.scope[row] = False
         for use, members in groups.items():
             rows = np.asarray(members, dtype=np.int64)
-            eligible = self.explicit_candidates(use.family, rows)
-            if len(eligible) != len(rows):
-                self.reject("explicit", rows[~np.isin(rows, eligible)], (use.family,))
+            refusals = explicit_preconditions(
+                self.geometry, use.family, rows, self.domains["two"]
+            )
+            if refusals:
+                for row, reason in refusals.items():
+                    self.preconditions.setdefault(row, {})[use.family] = reason
+                self.reject(
+                    "explicit",
+                    np.asarray(sorted(refusals), dtype=np.int64),
+                    (use.family,),
+                )
             kernel = require(self.kernels, use.family, self.table, rows)
             remaining = self.try_kernel(kernel, rows, check_guard=use.check_guard)
             if len(remaining):
                 self.finish_candidates("explicit", remaining, (use.family,))
-
-    def explicit_candidates(
-        self, family: str, rows: NDArray[np.int64]
-    ) -> NDArray[np.int64]:
-        """Keep shared dispatch preconditions and the shape assumed by key builders."""
-        rows = rows[~self.geometry.reject_jump_flux[rows]]
-        if family != "dop853":
-            rows = rows[~self.table.has_collapse_operators[rows]]
-        if family in ("adiabatic_map", "flux_dop853"):
-            return rows
-        rows = rows[~self.geometry.flux_drive[rows]]
-        if family == "shaped_sambe":
-            return rows[
-                (self.table.tones[rows] == 1) & ~self.table.constant_envelopes(rows)
-            ]
-        if family == "floquet":
-            return rows[self.domains["two"][rows]]
-        return rows
 
     def classify(self) -> Dispatch:
         self.classify_routes()

@@ -17,7 +17,7 @@ if TYPE_CHECKING:
 
 
 type GuardDecision = Literal[
-    "accepted", "rejected", "deferred", "untested_after_short_circuit"
+    "accepted", "rejected", "deferred", "untested_after_short_circuit", "unchecked"
 ]
 
 
@@ -45,6 +45,7 @@ class DispatchCandidate:
     guard: accepted/rejected for an evaluated guard (structural or numerical),
         deferred when a local prepare key must wait for its worker, or
         untested_after_short_circuit when an earlier candidate stopped the round.
+        unchecked is capture-only; inspect_dispatch does not accept routes.
     scheduling_cost: nonnegative relative row work for chunk interleaving,
         from Kernel.cost. Evaluated and deferred candidates include this value;
         short-circuited candidates have None. It is not seconds or a guard

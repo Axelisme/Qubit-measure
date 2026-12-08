@@ -50,7 +50,7 @@ def metadata() -> CaptureMetadata:
                 "family": "direct",
                 "candidates": [
                     {"family": "floquet", "guard": "rejected"},
-                    {"family": "direct", "guard": "accepted"},
+                    {"family": "direct", "guard": "unchecked"},
                     {"family": "rwa", "guard": "untested_after_short_circuit"},
                 ],
             },

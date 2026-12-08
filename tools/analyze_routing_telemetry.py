@@ -51,7 +51,8 @@ class AcquireInput(BaseModel):
     or numeric strings. Wrong types invalidate the entire row.
     guard_failed_by_family and guard_unchecked_by_family map families to
     completed logical segments that ran despite failing the accuracy guard
-    or explicitly skipped it, respectively. Missing or null means unknown.
+    or explicitly skipped it, respectively. Unchecked is not a pass. The JSONL
+    has counts, not per-route guard decisions. Missing or null means unknown.
     """
 
     families: dict[str, FamilyInput]

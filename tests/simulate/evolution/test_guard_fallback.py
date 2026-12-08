@@ -7,7 +7,12 @@ from dataclasses import replace
 import numpy as np
 import pytest
 from zcu_tools.simulate import evolution, routing
-from zcu_tools.simulate.evolution import Engine, EnvelopeSpec, NoValidKernel
+from zcu_tools.simulate.evolution import (
+    Engine,
+    EnvelopeSpec,
+    FluxWaveform,
+    NoValidKernel,
+)
 from zcu_tools.simulate.routing import RowKey, Use
 
 from . import _common_frame
@@ -80,8 +85,13 @@ def test_published_capture_keeps_evolve_guard_counts_without_telemetry(
     assert path is not None
     records = evolution.read_frozen_manifest(path)
     assert len(records) == 2
-    for record in records:
+    for record, decision in zip(records, ("rejected", "unchecked"), strict=True):
         metadata = evolution.read_capture_metadata(record)
+        assert [
+            candidate
+            for route in metadata["routes"]
+            for candidate in route["candidates"]
+        ] == [{"family": "dyson", "guard": decision}]
         assert metadata["guard_failed_by_family"] == {"dyson": 1}
         assert metadata["guard_unchecked_by_family"] == {"dyson": 1}
         assert metadata["capture_metadata_version"] == "routing-guards-v1"
@@ -333,6 +343,24 @@ def test_numerical_failure_propagates_without_trying_another_family(stage):
         routing.evolve(engine, source(), (plateau(),), families=("dyson", "t6"))
     assert reported.value is failure or reported.value.__cause__ is failure
     assert later.calls == []
+
+
+def test_t4_pin_reports_flux_drive_as_the_precondition_failure():
+    waveform = FluxWaveform(
+        np.array([0, 2]), np.array([0.0, 3.0]), np.array([[0.0], [0.1]])
+    )
+    timeline = replace(batch(1), flux_waveform=waveform)
+    with (
+        closing(source()) as model,
+        closing(Engine(1, backend="cpu")) as engine,
+        pytest.raises(NoValidKernel, match="t4:.*flux drive"),
+    ):
+        routing.evolve(
+            engine,
+            model,
+            (timeline,),
+            routes={RowKey(0, 0, 0): Use("t4", check_guard=False)},
+        )
 
 
 def test_multitone_rwa_rejects_constant_same_port_even_when_unchecked():
