@@ -254,6 +254,8 @@ boundary. `AcquireTelemetry` supplies the fields through `capture_file`.
 | `frontend_cpu_s` | Geometry and work-plan calling-thread CPU seconds. |
 | `estimated_cost_unit` | `relative scheduling units`, the label for family scheduling costs. |
 | `families` | Engine family names mapped to merged routing counters, CPU seconds and optional OpenCL detection error. |
+| `guard_failed_by_family` | Completed logical segments that ran despite failing the accuracy guard, summed by family over available evolve reports. |
+| `guard_unchecked_by_family` | Completed logical segments that explicitly skipped the accuracy guard, summed by family over available evolve reports. |
 
 `wall_s` is always numeric. The four stage durations include elapsed time through
 an exception and retain measured zeros. For stages never entered, pass `None` in
@@ -277,6 +279,8 @@ cannot change the original row or completion status. A failed getter or an
 access to cached shots appends nothing. The same retention budget
 applies to both record kinds; the matching acquire row can be absent if pruned.
 Older acquire rows may have neither `acquire_id` nor `materialize_wall_s`.
+A missing guard count is unknown. An empty count mapping is known zero in
+the available evolve reports, even if the acquire failed later.
 
 Use extras keys such as `ftf.projection_continued_states`; the prefix names the simulator's
 extension, not a row identity. Required extras keys are indexed directly by their
@@ -333,17 +337,19 @@ A compile failure publishes a manifest with no Engine inputs. Readiness or on_be
 does not call on_end and leaves no capture. A later acquire failure does not
 change the complete flag of an earlier successful evolve.
 
-Recording works with `numerics.telemetry.enabled: false` and writes no JSONL row
-in that mode. Otherwise the row's `capture_file` contains the successful
+Recording works with `numerics.telemetry.enabled: false`. The capture still
+contains both evolve guard counts, but no JSONL row is written.
+Otherwise the row's `capture_file` contains the successful
 manifest basename. Off and failed publication both produce null. Older rows
 without the key have no associated capture; the routing analyzer does not use it.
 The binding has already measured `wall_s` before either writer runs.
 
 Use `zcu_tools.simulate.evolution.capture_directory()` to locate files.
-It returns `<user-cache-root>/simulator-debug/v3`, shared across worktrees and
-tasks using the same physical codec. `ZCU_TOOLS_CACHE_DIR` overrides the shared root with a non-empty absolute
-path. The [capture writer](../simulate/evolution/README.md#capture-persistence)
-defines atomic publication, codec failures and retention.
+It returns `<user-cache-root>/simulator-debug/v3/routing-guards-v1`, shared across
+worktrees using the same physical and metadata formats. `ZCU_TOOLS_CACHE_DIR`
+overrides the root with a non-empty absolute path. The
+[capture writer](../simulate/evolution/README.md#capture-persistence) defines
+atomic publication, codec failures and retention.
 
 Open the gzip JSON manifest. Its `inputs` list holds frozen Engine inputs,
 actual families and candidate decisions. The [capture inspector](../../../tools/README.md#simulator-capture-inspection)

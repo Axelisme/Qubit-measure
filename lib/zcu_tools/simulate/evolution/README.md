@@ -597,9 +597,10 @@ Read a saved capture with `records = read_frozen_manifest(path)`, then call
 `read_capture_metadata(record)` for each record. The latter returns
 `CaptureMetadata`. Non-dict metadata, missing fields, wrong types or Literal
 values, and extra fields at any depth raise the original
-`pydantic.ValidationError` with field paths. It neither supplies defaults nor
-checks cross-field relationships, solver conditions or guard numerics. The
-frozen codec still treats metadata as opaque and does not construct models.
+`pydantic.ValidationError` with field paths. Unversioned metadata reads with
+`null` for the version and both guard counts. The reader checks JSON shape, not
+cross-field relationships, solver conditions or guard numerics. The frozen
+codec still treats metadata as opaque and does not construct models.
 The [capture inspector](../../../../tools/README.md#simulator-capture-inspection)
 reports these observations and joins same-acquire telemetry without solving.
 
@@ -608,9 +609,13 @@ zero-based `batch_index`, `batch_count`, `budget`, sorted `families` or null,
 the frozen DC model's `source_identity`, `segment_numeric_version` as a string,
 `frozen_physical_version` as an integer, `complete`, `routes`, `prefix_runs` and
 `sampled_rwa_admissions`.
-Normal return marks all records for that call complete. Freezing, numerical and
-cancellation errors propagate unchanged. Already frozen batches retain
-`complete=false` and observed events; a batch that failed to freeze has no record.
+New records carry `capture_metadata_version: "routing-guards-v1"`.
+On normal return, each batch gets the evolve's `guard_failed_by_family` and
+`guard_unchecked_by_family`, even with telemetry off. Count each `capture_id`
+once, not once per batch. An empty mapping is known zero.
+Freezing, numerical and cancellation errors propagate unchanged. Already frozen
+batches retain `complete=false`, observed events and null guard counts. A batch
+that failed to freeze has no record.
 
 Each `CaptureRoute` describes one actual classification round. It has caller
 `point` and split `segment`, absolute `start_ns`, `duration_ns`, `round` as caller
@@ -657,14 +662,15 @@ manifest. `read_frozen_manifest` returns only the Engine records and requires
 the current physical version.
 
 `capture_directory() -> Path` returns the absolute
-`<user-cache-root>/simulator-debug/v3` directory without creating it.
+`<user-cache-root>/simulator-debug/v3/routing-guards-v1` directory without creating it.
 The writer and Numba use the same resolver. Set `ZCU_TOOLS_CACHE_DIR` before
 use to select another non-empty absolute cache root. Without an override,
 platformdirs selects the root, with the system temporary directory as fallback.
-The writer leaves old files untouched. To inspect a v1 or v2 capture, run the
-matching checkout's inspector and pass the path to that capture. See the
-[physical v3 storage history](../../../../docs/storage-format-history/2026-12-03-simulator-debug-physical-v3.md)
-for a v2 checkout and format identifiers.
+The writer leaves old files untouched. Pass an old physical v3 file or directory
+explicitly to the current inspector. For physical v1 or v2, use the matching
+checkout's inspector. See the
+[guard counts storage history](../../../../docs/storage-format-history/2026-12-08-simulator-debug-routing-guards.md)
+for format identifiers.
 
 The writer serializes into a same-directory temporary file and publishes it
 with `os.replace`. It attempts to remove temporary files on failure.

@@ -499,7 +499,10 @@ and the caller's exclusive declaration. Every observation includes ordered
 points, the complete complex density, same-coordinate oracle error, reference
 key and convergence error. `density_errors` compares complete cross-side
 matrices per block, never only populations or a truncated block. A same-dimension
-oracle does not establish truncation convergence.
+oracle does not establish truncation convergence. The child reports
+`guard_failed_by_family` and `guard_unchecked_by_family` even with telemetry
+off. The parent represents missing fields from older children as `null`.
+An empty mapping means known zero.
 
 Available family routing reports retain aggregate `prepare_cpu_s`,
 `apply_cpu_s`, logical `rows` and `cache_hits`. The CPU fields measure the
@@ -1442,6 +1445,11 @@ Files and directories can be mixed; nothing is rewritten. All inputs merge into
 one report. The analyzer never infers simulator identity from paths, filenames,
 families or backend versions.
 
+`guard_failed_by_family` and `guard_unchecked_by_family` each report `included`
+and `excluded` acquire rows and sum `counts` by family over included rows.
+Missing or null values exclude a row from that total. If no row is included,
+`counts` is null, not an empty mapping. Deferred raw rows contribute no counts.
+
 `wall_by_complete` groups `complete=true` as `normal_return`, `false` as `raised`,
 and missing or null as `unknown`. Normal return includes a partial Stop result;
 it does not mean every requested round ran. Only observed groups appear.
@@ -1487,15 +1495,19 @@ The inspector prints JSON from recorded manifests and telemetry JSONL. It does
 not construct models, run evolution, inspect dispatch or evaluate guards.
 Omitting `path` scans the directory returned by
 [`simulate.evolution.capture_directory()`](../lib/zcu_tools/simulate/evolution/README.md#capture-persistence).
-To inspect a v1 capture, run this tool from a v1 checkout and pass the old file
-and its telemetry directory. A directory
+Pass an older physical v3 capture explicitly to read it with this tool.
+For physical v1 or v2, use the matching checkout's inspector.
+A directory
 selects only its immediate `capture-*.json.gz` files, sorted by filename. An
 explicit file selects that file alone. The default telemetry directory is
 `.sim_telemetry` under the tool's own worktree root, regardless of the caller's
 working directory. No path or family implies a simulator identity.
 
 Each batch retains its capture ID, zero-based batch index, complete flag and
-actual routes. Caller and worker rounds stay separate. Candidates retain their
+actual routes. The guard counts apply to the whole evolve and repeat across
+its batches. An unversioned capture reports null for both counts, not zero.
+The inspector reads these fields without telemetry. Caller and worker rounds
+stay separate. Candidates retain their
 recorded order and guard decisions, including `untested_after_short_circuit`.
 A caller row remains pending, reported as `停在deferred`, only when its candidates
 include a recorded `deferred` decision and no worker result resolves it. All-rejected

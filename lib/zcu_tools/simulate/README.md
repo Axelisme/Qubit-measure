@@ -97,8 +97,8 @@ successful import, so multiple tools share one namespace without nesting it.
 A failed bootstrap propagates its error and is retried on the next tool import.
 Without `NUMBA_CACHE_DIR`, it uses `<user-cache-root>/numba/<digest>/`.
 The simulator resolves this root with `_numba_cache.user_cache_root()` without
-importing `utils.cache`. The debug capture writer uses the same resolver for
-`simulator-debug/v3`; see [capture persistence](evolution/README.md#capture-persistence).
+importing `utils.cache`. The [capture writer](evolution/README.md#capture-persistence)
+uses the same resolver.
 `ZCU_TOOLS_CACHE_DIR` must be a non-empty absolute path; invalid values raise
 `ValueError`. Without this override, the root is
 `platformdirs.user_cache_dir("zcu_tools", "zcu_tools")`. If platform lookup fails,
