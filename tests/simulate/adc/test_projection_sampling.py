@@ -9,7 +9,7 @@ from zcu_tools.simulate import adc
 from zcu_tools.simulate.boundary import SamplingIdentity
 
 
-def projection_inputs():
+def projection_inputs(*, gap_ns: float = 40.0):
     assert hasattr(adc, "ProjectionReadout"), (
         "ADC must accept projection weights and event-specific initial populations"
     )
@@ -32,7 +32,7 @@ def projection_inputs():
             (adc.ReadoutPulse(start, start + 60, 1.0, 6.0),),
             (adc.SampleGrid(start + np.array([10.0, 20, 30, 40]), 6.0),),
         )
-        for start in (0.0, 100.0)
+        for start in (0.0, 60.0 + gap_ns)
     )
     batch = adc.ReadoutBatch(model, (events,), np.array([0], dtype=np.int64))
     projection = adc.ProjectionReadout(
@@ -54,7 +54,8 @@ def subset_inputs():
 @pytest.mark.parametrize("mode", ["raw", "traces"])
 @pytest.mark.parametrize("jumps", [False, True])
 def test_chain_shots_follow_projection_states_and_share_event_paths(mode, jumps):
-    model, events, _, _ = projection_inputs()
+    # Isolate state/path sampling by clearing the field before the next event.
+    model, events, _, _ = projection_inputs(gap_ns=4_000)
     if jumps:
         model = replace(model, rates_per_ns=np.array([[0.0, 0.03], [0.02, 0.0]]))
     # Two grids and two ADCs must see one common physical path per event.
@@ -283,7 +284,7 @@ def test_projection_owns_inputs_and_preserves_tolerated_probability_residuals():
 
 
 def test_decimated_events_keep_projection_outcomes_correlated():
-    model, events, batch, projection = projection_inputs()
+    model, events, batch, projection = projection_inputs(gap_ns=4_000)
     actual = (
         adc.sample_traces(
             projection, {3: batch}, reps=64, identity=SamplingIdentity(17, (0, 0, 1))

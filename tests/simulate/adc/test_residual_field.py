@@ -72,7 +72,10 @@ def _second_with_initial_field(
     )
     carry = np.conj(-(fields - vacuum) @ scattering * oscillator)
     carry *= model.receiver.gain * np.exp(1j * model.receiver.phase_rad)
-    baseline = adc.ADC(model).response(second.pulses, grid).traces[following]
+    # Use a tighter independent vacuum reference so solver error does not
+    # dominate a small component of the total IQ.
+    baseline = adc.ADC(model, rtol=1e-13, atol=1e-15).response(second.pulses, grid)
+    baseline = baseline.traces[following]
     return baseline + np.column_stack((carry.real, carry.imag))
 
 
