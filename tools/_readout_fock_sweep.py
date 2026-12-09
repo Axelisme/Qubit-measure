@@ -22,6 +22,7 @@ from tools.readout_fock_limits import (
     Deviation,
     Response,
     compare_cutoffs,
+    compare_unfailed,
     find_crossing,
     response_deviation,
 )
@@ -172,6 +173,7 @@ def _compare_scans(
     smaller: _Scan,
     larger: _Scan,
     branches: tuple[BranchScale, ...],
+    cap_photons: float,
     ratio_cap: float,
 ) -> CutoffComparison:
     if (
@@ -181,22 +183,11 @@ def _compare_scans(
     ):
         return compare_cutoffs(smaller.crossing, larger.crossing, branches)
 
-    # For censored results the cap itself cannot move. Check the change of
-    # the entire normalized error curve against its larger-solver peak.
-    def errors(scan: _Scan) -> np.ndarray:
-        return np.array(
-            [
-                [d.pull, d.reference_pull or 0.0, d.pair_difference or 0.0]
-                for d in (point.deviation for point in scan.samples)
-            ]
-        )
-
-    larger_errors = errors(larger)
-    peak = float(np.abs(larger_errors).max())
-    delta = float(np.abs(larger_errors - errors(smaller)).max())
-    change = delta / peak if peak > 0 else (None if delta > 0 else 0.0)
-    return CutoffComparison(
-        ratio_cap, change, change is not None and change < 0.05, lower_bound=True
+    return compare_unfailed(
+        [p.deviation for p in smaller.samples],
+        [p.deviation for p in larger.samples],
+        cap_photons=cap_photons,
+        ratio_cap=ratio_cap,
     )
 
 
@@ -286,7 +277,8 @@ def sweep_cavity(
     and 2*cutoff on one logarithmic photon grid. In single-occupied mode the
     pull is the only observable; otherwise each level has a reference branch.
     When windowed, also compare the base and doubled window at fixed cutoff.
-    Censored comparisons require both scans to reach the cap with converged pulls.
+    Censored comparisons require both scans to reach the exact cap unfailed
+    and the larger scan's peak error plus the maximum curve shift to be <0.05 κ.
     A start_photons value requires a windowed single-occupied scan of one level
     and must be positive and below that level's cap. Alternatively, start_ratio
     starts each cell of a windowed scan at that ratio, strictly below ratio_cap.
@@ -376,11 +368,14 @@ def sweep_cavity(
         base, *wider, larger = scans[level]
         branches = branch_scales[level]
         scales = tuple(branches.values())
+        cap = photon_grids[level].cap
         window_comparison = (
-            _compare_scans(base, wider[0], scales, grid.ratio_cap) if wider else None
+            _compare_scans(base, wider[0], scales, cap, grid.ratio_cap)
+            if wider
+            else None
         )
         comparison = _compare_scans(
-            wider[0] if wider else base, larger, scales, grid.ratio_cap
+            wider[0] if wider else base, larger, scales, cap, grid.ratio_cap
         )
         cells.append(
             asdict(

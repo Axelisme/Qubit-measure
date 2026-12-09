@@ -65,16 +65,22 @@ def pair_with_fixed_pulls(monkeypatch):
         lambda *_: SimpleNamespace(numeric=lambda: case),
     )
 
-    def fixed_pull_ladders(
-        _energies, _coupling, _bare, cutoff, *, photon_span, **_options
-    ):
-        first, last = photon_span or (0, cutoff)
-        energies = (case.dispersive_ghz[:, None] + 0.00001) * np.arange(first, last)
-        return FockLadders(
-            energies, np.ones_like(energies), np.ones((3, last - first - 1))
-        )
+    def set_pulls(errors_by_window):
+        def fixed_pull_ladders(
+            _energies, _coupling, _bare, cutoff, *, photon_span, window_photons
+        ):
+            first, last = photon_span or (0, cutoff)
+            errors = np.array(errors_by_window.get(window_photons, [0.005] * 3))
+            frequencies = case.dispersive_ghz + errors * 0.002
+            energies = frequencies[:, None] * np.arange(first, last)
+            return FockLadders(
+                energies, np.ones_like(energies), np.ones((3, last - first - 1))
+            )
 
-    monkeypatch.setattr(_readout_fock_sweep, "dressed_ladders", fixed_pull_ladders)
+        monkeypatch.setattr(_readout_fock_sweep, "dressed_ladders", fixed_pull_ladders)
+
+    set_pulls({})
+    return set_pulls
 
 
 def test_pair_cap_limits_each_level_by_its_own_critical_number(
@@ -91,6 +97,28 @@ def test_pair_cap_limits_each_level_by_its_own_critical_number(
     assert cell["comparison"]["converged"]
     assert cell["comparison"]["lower_bound"]
     assert cell["comparison"]["ratio"] == pytest.approx(0.5)
+
+
+@pytest.mark.parametrize(
+    ("small_error", "large_error", "accepted"),
+    [(-0.0097, 0.0100, True), (0.02, 0.04, False)],
+    ids=["leaves-headroom", "uses-up-headroom"],
+)
+def test_unfailed_window_doubling_needs_headroom_in_linewidths(
+    pair_with_fixed_pulls, tmp_path, small_error, large_error, accepted
+):
+    pair_with_fixed_pulls({16: [small_error, 0, 0], 32: [large_error, 0, 0]})
+
+    result = sweep_cavity(
+        tmp_path, "six", "Q1", levels=(0,), grid=SweepGrid(100, 36, 16, 0.5)
+    )
+    (cell,) = json.loads(json.dumps(result))["cells"]
+
+    assert all(s["reached_cap"] and s["crossing"] is None for s in cell["scans"])
+    assert cell["comparison"]["converged"]
+    assert cell["window_comparison"]["converged"] is accepted
+    assert cell["window_comparison"]["lower_bound"]
+    assert cell["window_comparison"]["ratio"] == 0.5
 
 
 def test_censored_sweep_samples_the_exact_cap_above_a_log_grid_point(

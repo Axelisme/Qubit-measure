@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from math import copysign, isfinite
 from pathlib import Path
 
+_MAX_ERROR_OVER_KAPPA = 0.05
+
 
 @dataclass(frozen=True)
 class Response:
@@ -66,12 +68,18 @@ class BranchScale:
 
 @dataclass(frozen=True)
 class CutoffComparison:
-    """The doubled-cutoff ratio, fractional change and usability as a limit."""
+    """Convergence evidence for a crossing or an unfailed scan.
+
+    Crossings report fractional_change. Unfailed scans report the larger
+    configuration's peak error and the maximum curve shift, both in linewidths.
+    """
 
     ratio: float | None
     fractional_change: float | None
     converged: bool
     lower_bound: bool = False
+    peak_error_over_kappa: float | None = None
+    max_shift_over_kappa: float | None = None
 
 
 @dataclass(frozen=True)
@@ -155,6 +163,47 @@ def compare_cutoffs(
     return CutoffComparison(ratio, change, change < 0.05)
 
 
+def compare_unfailed(
+    smaller: list[Deviation],
+    larger: list[Deviation],
+    *,
+    cap_photons: float,
+    ratio_cap: float,
+) -> CutoffComparison:
+    """Certify a lower bound on a shared, exact-cap grid of pull errors.
+
+    Leave enough headroom to absorb another shift as large as the measured
+    shift without exceeding the failure threshold.
+    """
+    if (
+        not smaller
+        or not larger
+        or smaller[-1].photons != cap_photons
+        or larger[-1].photons != cap_photons
+        or [p.photons for p in smaller] != [p.photons for p in larger]
+    ):
+        return CutoffComparison(None, None, False)
+
+    def errors(points: list[Deviation]) -> list[float]:
+        return [
+            error
+            for p in points
+            for error in (p.pull, p.reference_pull or 0.0, p.pair_difference or 0.0)
+        ]
+
+    before, after = errors(smaller), errors(larger)
+    peak = max(map(abs, after))
+    shift = max(abs(a - b) for a, b in zip(after, before, strict=True))
+    return CutoffComparison(
+        ratio_cap,
+        None,
+        peak + shift < _MAX_ERROR_OVER_KAPPA,
+        lower_bound=True,
+        peak_error_over_kappa=peak,
+        max_shift_over_kappa=shift,
+    )
+
+
 def find_crossing(points: list[Deviation]) -> Crossing | None:
     """Locate the first |pull error|/κ > 0.05 on an increasing photon grid.
 
@@ -162,7 +211,7 @@ def find_crossing(points: list[Deviation]) -> Crossing | None:
     sample. If the first point fails, return its photon number as an upper
     bound, not an extrapolation.
     """
-    threshold = 0.05
+    threshold = _MAX_ERROR_OVER_KAPPA
     previous = None
     for point in points:
         hits: list[Crossing] = []
