@@ -50,7 +50,7 @@
 | `experiment_wall_time.py` | `-m tools.experiment_wall_time`，參數見[實驗 Run 牆鐘](#實驗-run-牆鐘) | 0 所選列均有結果；3 已出報表但仍有未完列；1 工具或環境錯誤；2 用法錯誤 | 否，只記耗時 |
 | `readout_fock_limits.py` | `-m tools.readout_fock_limits <simulation_envs> <environment> <cavity> --cutoff N [--window-photons W] [--ratio-cap 1] [--levels 0 1 2] [--single-occupied] [--start-photons n]` | 比較各能階自身拉移與配對拉移差的誤差；超過腔 linewidth 的 5% 即失準。JSON 記 crossing 或下界、cutoff 倍增與選用的窗寬倍增；結束碼 0 不代表收斂。單佔據只比較該能階自身拉移 | 否，僅在 Colab 跑校準 |
 
-以 `assess_ratios` 評估每顆讀出腔的格，不混用不同腔的比值。c 取該腔內最小的收斂 crossing 比值。若同一顆腔的格比值或下界超過最小 crossing 比值的 2 倍，就停止並保留各格數據，不報該腔的 c。
+每格取組內各能階自己的 n̄ / n_crit 的最大值，失準點和掃描上限都用這個比值。以 `assess_ratios` 評估每顆讀出腔的格，不混用不同腔的比值。c 取該腔內最小的收斂 crossing 比值。若同一顆腔的格比值或下界超過最小 crossing 比值的 2 倍，就停止並保留各格數據，不報該腔的 c。
 
 `--start-photons` 只用於一個有光子窗的單佔據能階。它把起點加入採樣網格，並保留全域 cutoff 的相同窗和重疊區，只求 Poisson 加權所需的光子範圍。JSON 的收斂檢查只涵蓋該段，前段須有獨立證據。
 

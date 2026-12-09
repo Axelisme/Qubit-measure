@@ -126,9 +126,10 @@ def compare_cutoffs(
 ) -> CutoffComparison:
     """Compare two independently bracketed crossings at N and 2N.
 
-    At the larger cutoff's crossing, take the largest branch occupation
-    divided by the smallest critical number in the group. The photon scales
-    are fixed across the two cutoffs, so they cancel in the convergence check.
+    At the larger cutoff's crossing, take the largest occupation-to-critical
+    ratio using each branch's own critical number. The photon scales and
+    critical numbers are fixed across cutoffs, so they cancel in the
+    convergence check.
     A missing or left-censored crossing cannot certify a usable limit.
     """
     if (
@@ -141,8 +142,9 @@ def compare_cutoffs(
         )
     ):
         return CutoffComparison(None, None, False)
-    max_photons = larger.photons * max(branch.photon_scale for branch in branches)
-    ratio = max_photons / min(branch.critical_photons for branch in branches)
+    ratio = larger.photons * max(
+        branch.photon_scale / branch.critical_photons for branch in branches
+    )
     if (
         smaller is None
         or smaller.bracket_low_photons is None
@@ -216,7 +218,7 @@ def main(argv: list[str] | None = None) -> int:
         "--window-photons", type=int, help="base photon window; also double its width"
     )
     parser.add_argument(
-        "--ratio-cap", type=float, default=1.0, help="maximum group nbar/min(n_crit)"
+        "--ratio-cap", type=float, default=1.0, help="maximum per-level nbar/n_crit"
     )
     parser.add_argument(
         "--start-photons",

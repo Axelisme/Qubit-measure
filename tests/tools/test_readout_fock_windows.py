@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 
 from tools import _readout_fock_sweep
-from tools._readout_fock_branch import dressed_ladders
+from tools._readout_fock_branch import FockLadders, dressed_ladders
 from tools._readout_fock_inputs import Cavity, NumericCase
 from tools._readout_fock_sweep import SweepGrid, sweep_cavity
 
@@ -44,6 +44,41 @@ def test_partial_photon_span_matches_whole_windowed_ladder():
     np.testing.assert_allclose(segment.energies_ghz, whole.energies_ghz[:, 9:21])
     np.testing.assert_allclose(segment.overlap, whole.overlap[:, 9:21])
     np.testing.assert_allclose(segment.transitions, whole.transitions[:, 9:21])
+
+
+def test_pair_cap_limits_each_level_by_its_own_critical_number(monkeypatch, tmp_path):
+    # The resonance sets nbar_1 = 0.2 * nbar_0.
+    # The 0/1 and 1/2 couplings give n_crit,0=100 and n_crit,1=25.
+    case = NumericCase(
+        Cavity(1.0, 1.0, 2 * np.pi * 0.002, 0.0),
+        np.array([0.0, 2.0, 4.0]),
+        np.array([[0, 1, 0], [1, 0, 2], [0, 2, 0]], dtype=complex),
+        0.05,
+        3,
+        np.array([1.0, 1.002, 1.0]),
+    )
+    monkeypatch.setattr(
+        _readout_fock_sweep,
+        "load_case",
+        lambda *_: SimpleNamespace(numeric=lambda: case),
+    )
+
+    def fixed_pull_ladders(_energies, _coupling, _bare, cutoff, **_options):
+        energies = (case.dispersive_ghz[:, None] + 0.00001) * np.arange(cutoff)
+        return FockLadders(energies, np.ones_like(energies), np.ones((3, cutoff - 1)))
+
+    monkeypatch.setattr(_readout_fock_sweep, "dressed_ladders", fixed_pull_ladders)
+    result = sweep_cavity(
+        tmp_path, "six", "Q1", levels=(0,), grid=SweepGrid(100, 36, ratio_cap=0.5)
+    )
+    (cell,) = json.loads(json.dumps(result))["cells"]
+
+    # At nbar_0=50 the occupations are 50/100 and 10/25, not 50/25.
+    endpoint = cell["scans"][-1]["samples"][-1]["deviation"]["photons"]
+    assert endpoint == pytest.approx(50)
+    assert cell["comparison"]["converged"]
+    assert cell["comparison"]["lower_bound"]
+    assert cell["comparison"]["ratio"] == pytest.approx(0.5)
 
 
 def test_single_occupied_segment_uses_absolute_photons_and_includes_both_ends(

@@ -99,7 +99,9 @@ def _scan(
     linear = (case.dispersive_ghz[measured] - cavity.bare_ghz).tolist()
     dispersive = Response(*linear)
     critical = min(branch.critical_photons for branch in branches.values())
-    cap = grid.ratio_cap * critical / float(scales.max())
+    cap = grid.ratio_cap * min(
+        branch.critical_photons / branch.photon_scale for branch in branches.values()
+    )
 
     # Append the exact cap instead of overshooting it by a log-grid step.
     density = grid.points_per_decade

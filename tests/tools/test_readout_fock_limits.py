@@ -91,15 +91,15 @@ def test_cutoff_change_of_exactly_five_percent_does_not_converge():
     assert not compare_cutoffs(smaller, larger, (BranchScale(450.0),)).converged
 
 
-def test_group_ratio_uses_largest_occupation_and_smallest_critical_number():
-    # The level defining the largest occupation is not the one defining the limit.
-    branches = (BranchScale(20.0, 2.0), BranchScale(10.0))
+def test_group_ratio_compares_each_occupation_to_its_own_critical_number():
+    # At the crossing, one branch has 6/30 photons and the other has 3/10.
+    branches = (BranchScale(30.0, 2.0), BranchScale(10.0))
     crossing = Crossing(3.0, "reference_pull", bracket_low_photons=2.0)
 
     result = compare_cutoffs(crossing, crossing, branches)
 
     assert result.converged
-    assert result.ratio == pytest.approx(0.6)
+    assert result.ratio == pytest.approx(0.3)
 
 
 def test_cavity_ratio_uses_minimum_only_if_complete_and_consistent():
