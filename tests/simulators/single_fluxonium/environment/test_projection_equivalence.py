@@ -179,7 +179,9 @@ def projection_inputs(levels: int, points: int, events: int = 3):
             tuple(read.end_ns[p] for read in reads) for p in range(points)
         ),
     )
-    plan = SingleFluxoniumPlan(batch, reads[-1], ((),) * points, reads, ((),) * points)
+    plan = SingleFluxoniumPlan(
+        batch, reads[-1], ((),) * points, reads, ((),) * points, ((),) * points
+    )
     return source, basis, plan
 
 

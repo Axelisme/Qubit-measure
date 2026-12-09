@@ -157,6 +157,9 @@ F1／F2 可選 `q_cap`、`xqp`、`aphi`；coupler 只有 `q_cap`、`aphi`，`q_i
 
 ## 演化與除錯
 
+每次讀出都從真空起算。模擬器用 [ADC 殘場警告](../../../lib/zcu_tools/simulate/adc/README.md#residual-field-between-reads) 提醒下一讀可能受殘場影響。
+殘場不計入 IQ 或 qubit 演化。若看到警告，延長 `post_delay` 讓腔場衰減。
+
 `retained_levels` 是耦合系統的維度上限。FTF 在符合條件的 acquire 用一條 pilot timeline 決定演化維度，讀出仍使用上限基底。
 少於 8 條 timeline、上限不超過 12 態、需要 projective herald 或含早期 cavity drive 時，整次 acquire 直接用上限。
 見 [pilot 規則](../../../lib/zcu_tools/simulators/ftf/environment/README.md#dimension-selection)與 [acquire 摘要欄位](../../../lib/zcu_tools/simulators/ftf/environment/README.md#routing-telemetry)。

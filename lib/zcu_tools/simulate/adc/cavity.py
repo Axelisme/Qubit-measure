@@ -610,8 +610,21 @@ def _memory_fields(
             dtype=np.complex128,
         )
     a, _ = line_parameters(model)
-    propagators = expm(-(times - origin)[:, None, None, None] * a[None])
+    propagators = free_field_propagators(a, times - origin)
     return np.einsum("tsru,u->tsr", propagators, initial)
+
+
+def free_field_propagators(
+    a: NDArray[np.complex128], elapsed: RealArray | float
+) -> NDArray[np.complex128]:
+    """Return fixed-state free propagators for scalar or vector elapsed ns."""
+    generator = -np.asarray(elapsed)[..., None, None, None] * a
+    return np.asarray(expm(generator), dtype=np.complex128)
+
+
+def fixed_state_line(a: NDArray[np.complex128], v: RealArray) -> ConstantLine:
+    """Build the analytic constant-carrier workspace without state transitions."""
+    return ConstantLine(np.zeros((len(a), len(a))), a, v, v.astype(np.complex128))
 
 
 def _boundaries(
@@ -656,7 +669,7 @@ def _flat_fields(
     )
     a, v = line_parameters(near)
     n = len(model.state_labels)
-    line = ConstantLine(np.zeros((n, n)), a, v, v.astype(np.complex128))
+    line = fixed_state_line(a, v)
     boundaries = np.unique(
         np.concatenate((_boundaries(pulses, origin, float(times[-1])), times))
     )
@@ -702,7 +715,7 @@ def _flat_integral(
 ) -> _FlatSpan:
     n = len(model.state_labels)
     a, v = line_parameters(model)
-    line = ConstantLine(np.zeros((n, n)), a, v, v.astype(np.complex128))
+    line = fixed_state_line(a, v)
     boundaries = _boundaries(pulses, origin, end)
     boundaries = np.unique(np.append(boundaries, start))
     fields = np.tile(initial, (n, 1))

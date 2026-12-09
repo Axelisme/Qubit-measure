@@ -294,7 +294,7 @@ FTF cavity drive 使相鄰態能量反轉時，原色散模型仍能算，不重
 
 **例子。** 若同一 owner 的前窗與 blocks 62、63 相交，後窗只與 block 63 相交，兩窗仍各自保留交集與輸出 column；同一 ADC／owner event 以 blocks 62、63 的 pulses 建立一段場歷史，因此 block 62 的場可以延續到後窗。這不是跨 ADC 共用 pulse list。各 ADC 仍按自己的 receiver delay、grids 與 pulse union 讀出。
 
-**邊界。** Projective collapse 仍在 readout pulse 的裝置時間起點，不隨 ADC delay 移動。跨投影 window 整窗使用最後相交 block 的 owner state，這是事件層近似；FTF 每個 ADC event 仍從 vacuum 起始，不帶入前一事件的殘場。兩項近似及量得的 I/Q 比較見 [FTF 已知近似](../../lib/zcu_tools/simulators/ftf/environment/README.md#known-approximations)。整窗早於第一個 block 的 ADC window 保留 receiver-only grid，只輸出 receiver offset 與 noise，不新增 projection；planner 把 grid 放到該 ADC 沒有 field grids 的既有 event，以維持跨點布局。若現有 event topology 無法表示該 grid，planner 精確指出 ADC、trigger 與原因後 fast fail。FTF 目前沒有 active reset；若新增依賴讀出結果的即時回饋，必須重新評估去程與回程延遲對 qubit 的影響。
+**邊界。** Projective collapse 仍在 readout pulse 的裝置時間起點，不隨 ADC delay 移動。跨投影 window 整窗使用最後相交 block 的 owner state，這是事件層近似。FTF 每個 ADC event 從真空起算，不帶入前一事件的殘場。ADC 估算上一讀終場在下一讀起點剩下的光子；至少 0.01 個就警告，殘場不進 IQ 或 qubit 演化。兩項近似及量得的 I/Q 比較見 [FTF 已知近似](../../lib/zcu_tools/simulators/ftf/environment/README.md#known-approximations)。整窗早於第一個 block 的 ADC window 保留 receiver-only grid，只輸出 receiver offset 與 noise，不新增 projection；planner 把 grid 放到該 ADC 沒有 field grids 的既有 event，以維持跨點布局。若現有 event topology 無法表示該 grid，planner 精確指出 ADC、trigger 與原因後 fast fail。FTF 目前沒有 active reset；若新增依賴讀出結果的即時回饋，必須重新評估去程與回程延遲對 qubit 的影響。
 
 **依據。**
 - 2026-11-21，使用者授權 designer 處理細節，條件是計算正確、機制統一、好維護、知道近似且不造成 bug。原話：「读书时间，这种东西，你只要能确保计算是正确的，然后机制是统一的，好维护，你知道存在这个东西，而且不会造成什么 bug 之类的就好了。那具体上做细节，我没什么意见。」
@@ -427,11 +427,11 @@ FTF 的無驅動等待中，若浴無法分辨 Q1 在 g 或 e，`t4` 會把 Q2 �
 
 ### Projective read 的 Markov chain 表示
 
-**規則。** Single、six 和 FTF 在 triggered nonterminal read 的起點作 DC 能量基底的 rank-1 投影。FTF 把投影後續演化的入射腔場設為真空，同點同層只為來源機率達 floor 的 DC 能階各求一次轉移，不列舉 outcome history。這三種環境把第一次讀出的 populations 與後續各事件的轉移表交給 ADC 的 `ProjectionChain`。ADC 的 raw／trace 沿同一發的 chain 抽樣，保留 herald 與 terminal 的配對。Compact integrated 用逐態 flow counts 算出各事件的 occupancy，再以累積邊界編成共用 category 軸。Bins 給各事件的邊際計數，不是物理狀態的跨事件 joint。各讀出的 noiseless total 由該事件的 counts 乘條件均值後加總。
+**規則。** Single、six 和 FTF 在 triggered nonterminal read 的起點作 DC 能量基底的 rank-1 投影。FTF 把投影後續演化的入射腔場設為真空，同點同層只為來源機率達 floor 的 DC 能階各求一次轉移，不列舉 outcome history。這三種環境把第一次讀出的 populations 與後續各事件的轉移表交給 ADC 的 `ProjectionChain`。ADC 的 raw／trace 沿同一發的 chain 抽樣，保留 herald 與 terminal 的配對。Compact integrated 用逐態 flow counts 算出各事件的 occupancy，再以累積邊界編成共用 category 軸。Bins 給各事件的邊際計數，不是物理狀態的跨事件 joint。各讀出的 noiseless total 由該事件的 counts 乘條件均值後加總。每一讀從真空起算。[殘留光子警告](../../lib/zcu_tools/simulate/adc/README.md#residual-field-between-reads)不改 IQ 或統計。
 
 **例子。** 某點某層的來源態機率低於 floor，就在該點使用 identity 轉移列，即留在原態。不丟質量，不重新正規化，也不看其他點的機率。Floor 為零只移除這項近似。若兩次讀出間態必翻轉，compact 仍只給兩次各自的 g/e 計數；raw／trace 則保留每發的 g→e 或 e→g。見 [ADC README](../../lib/zcu_tools/simulate/adc/README.md) 與 [FTF environment README](../../lib/zcu_tools/simulators/ftf/environment/README.md#projective-migration-evidence)。
 
-**邊界。** 在同一模型且不套 floor 近似時，沿轉移表和枚舉完整路徑再抽樣給出同一物理路徑分佈。這不承諾同 seed 逐發相同，也不把改了腔場、floor 或數值選路的跨版本結果視為已驗相等。Compact bins 不與 raw shots 配對，分類仍讀逐發 IQ。FTF 的跨版本分類與 Program 歸約前 compact 統計尚未驗證。Chain 用量隨點數線性成長，raw 另隨 reps 成長。無 projective read 的路徑及既有 outcome-mixture 入口不變。
+**邊界。** 在同一模型且不套 floor 近似時，沿轉移表和枚舉完整路徑再抽樣給出同一物理路徑分佈。這不承諾同 seed 逐發相同，也不把改了腔場、floor 或數值選路的跨版本結果視為已驗相等。Compact bins 不與 raw shots 配對，分類仍讀逐發 IQ。FTF 的跨版本分類與 Program 歸約前 compact 統計尚未驗證。Chain 用量隨點數線性成長，raw 另隨 reps 成長。無 projective read 的路徑及既有 outcome-mixture 入口不變。把殘場加進 IQ 會讓 integrated 統計依前後態組合分類。FTF 的 24 態案例因此增加到 576 類。FTF `readout_chain_t1` manifest 列（31 個等待點、1,000 reps、6 rounds）在同一台 Colab VM 交錯各跑四筆，優化版 `fbcee9978` 的完整 Run 中位數是基線 `258670daa` 的 1.053×，落在該 VM 的同版波動內。優化版的 readout 每輪都較慢，四筆中位數多 1.479 s。殘場進 IQ 不是主要需求，轉移類別也壓縮讀出加速空間，因此只警告。見[殘場實測](../simulator-attempts/2026-12-09-readout-residual-field-carry.md#實測)。
 
 **依據。**
 - 2026-11-16，使用者要求「模擬器不該有 OOM」，並授權「OOM你就改designer決定」。2026-11-17，使用者以「兩筆追認」覆核 single／six 的 Markov chain、逐點 floor、同 seed 的抽樣差異、人工 bins 與不設 projection 記憶體預算。見 [Projective read 的輸出改成 Markov chain](../discussions/2026-11-17-projection-markov-chain-readout.md)。

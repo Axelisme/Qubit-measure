@@ -10,6 +10,7 @@ from time import monotonic
 from typing import Literal
 
 import numpy as np
+from numpy.typing import NDArray
 from qick import QickConfig
 
 from zcu_tools.device import DeviceManager, FakeDevice, FakeDeviceInfo
@@ -57,6 +58,7 @@ from zcu_tools.simulate.fluxonium import (
 )
 from zcu_tools.simulators.capture import AcquireCaptureSettings
 from zcu_tools.simulators.environment import SimulationEnvironment
+from zcu_tools.simulators.readout_diagnostics import warn_acquire_residual_photons
 from zcu_tools.simulators.single_fluxonium.config import (
     load_single_fluxonium,
     parse_single_fluxonium,
@@ -79,6 +81,7 @@ from zcu_tools.simulators.single_fluxonium.environment.readout import (
 from zcu_tools.simulators.single_fluxonium.environment.template import (
     SingleFluxoniumPlan,
     plan_template,
+    template_digest,
 )
 from zcu_tools.simulators.telemetry import RoutingTelemetry, sum_stage_seconds
 
@@ -155,42 +158,6 @@ def _validate_readout_layout(plans: tuple[SingleFluxoniumPlan, ...]) -> None:
             raise ValueError(
                 f"template {index} readout layout {layout} differs from template 0 layout {expected}"
             )
-
-
-def _template_digest(template: TimelineTemplate) -> bytes:
-    digest = sha256(b"single-fluxonium-template-v1")
-    for array in (template.points, template.duration_ticks):
-        digest.update(repr((array.dtype.str, array.shape)).encode())
-        digest.update(array.tobytes())
-    for event in template.events:
-        digest.update(repr((event.gen_ch, event.phase_reference_ticks)).encode())
-        for array in (
-            event.start_ticks,
-            event.duration_ticks,
-            event.frequency_mhz,
-            event.phase_deg,
-            event.gain,
-            event.envelope_index,
-            event.active,
-        ):
-            digest.update(repr((array.dtype.str, array.shape)).encode())
-            digest.update(array.tobytes())
-        # PulseEnvelope uses immutable tuples; repr retains every complex value
-        # and local sample coordinate, unlike numpy's abbreviated array repr.
-        digest.update(repr(event.envelopes).encode())
-    for window in template.readouts:
-        digest.update(
-            repr((window.channel, window.samples, window.sample_period_ticks)).encode()
-        )
-        for array in (
-            window.trigger_ticks,
-            window.frequency_mhz,
-            window.phase_deg,
-            window.generator_channels,
-        ):
-            digest.update(repr((array.dtype.str, array.shape)).encode())
-            digest.update(array.tobytes())
-    return digest.digest()
 
 
 @dataclass(frozen=True)
@@ -510,7 +477,7 @@ class SingleFluxoniumSource:
         generation = self._generation_key(snapshot)
         if self._facts_key is not None and self._facts_key != generation:
             self._clear()
-        key = (*generation, time_base, _template_digest(template))
+        key = (*generation, time_base, template_digest(template))
         if self._plan is None or self._plan_key != key:
             self._plan = None
             self._plan_key = None
@@ -620,6 +587,7 @@ class SingleFluxoniumSource:
         readout: ProjectionReadout | ProjectionChain,
         facts: SingleFluxoniumFacts,
         validated: SingleFluxoniumPreflight,
+        points: NDArray[np.int64] | None,
     ) -> tuple[tuple[ChannelReadout, ...], PreparedRawShots]:
         request = validated.request
         started = monotonic()
@@ -647,15 +615,49 @@ class SingleFluxoniumSource:
                 rtol=self.settings.numerics.solver.rtol,
                 atol=self.settings.numerics.solver.atol,
             )
+            warn_acquire_residual_photons(
+                raw.batches[0][1],
+                (
+                    (plan.batch.points, plan.projective_reads, plan.terminal_pulses)
+                    for plan in validated.plans[0]
+                ),
+                points=points,
+            )
             return tuple(channels), raw
         finally:
             self.readout_wall_s = (self.readout_wall_s or 0.0) + (monotonic() - started)
+
+    def _preparation_key(
+        self, validated: SingleFluxoniumPreflight, points: NDArray[np.int64] | None
+    ) -> bytes:
+        request = validated.request
+        digest = sha256(
+            repr(
+                (
+                    self._facts_key,
+                    request.time_base,
+                    request.point_dims,
+                    request.loop_dims,
+                    request.avg_level,
+                    request.mode,
+                    request.reps,
+                    request.readouts,
+                    validated.receivers,
+                )
+            ).encode()
+        )
+        for template in request.templates:
+            digest.update(template_digest(template))
+        if points is not None:
+            digest.update(points.tobytes())
+        return digest.digest()
 
     def prepare_readouts(
         self,
         validated: SingleFluxoniumPreflight,
         *,
         cancel: CancellationQuery | None = None,
+        points: NDArray[np.int64] | None = None,
     ) -> SingleFluxoniumPreparation:
         """Prepare all validated ADCs with one common projection chain.
 
@@ -679,31 +681,22 @@ class SingleFluxoniumSource:
         ADC normalization is the sole probability repair. Errors clear partial
         preparations; they propagate without a result.
         cancel is checked between evolution chunks; None disables cancellation.
+        points maps each request row to its experimental (acquire) point number.
+        It must be int64 with one entry per request point, or ValueError is raised.
+        None uses the request's own point indices. A new preparation diagnoses
+        residual fields once for the physical line; a cache hit does not rewarn.
         """
         self._require_open()
         request, snapshot = validated.request, validated.snapshot
+        if points is not None and (
+            points.dtype != np.int64 or points.shape != (prod(request.point_dims),)
+        ):
+            raise ValueError("points must provide one int64 index per request point")
         if validated.settings != self.settings:
             raise ValueError("preflight settings changed before preparation")
         try:
             facts = self.model_facts(snapshot)
-            digest = sha256(
-                repr(
-                    (
-                        self._facts_key,
-                        request.time_base,
-                        request.point_dims,
-                        request.loop_dims,
-                        request.avg_level,
-                        request.mode,
-                        request.reps,
-                        request.readouts,
-                        validated.receivers,
-                    )
-                ).encode()
-            )
-            for template in request.templates:
-                digest.update(_template_digest(template))
-            key = digest.digest()
+            key = self._preparation_key(validated, points)
             if (
                 self._prepared is not None
                 and self._prepared.key == key
@@ -783,7 +776,7 @@ class SingleFluxoniumSource:
                     evolved.paths,
                 )
             probabilities.setflags(write=False)
-            channels, raw = self._prepare_adc(readout, facts, validated)
+            channels, raw = self._prepare_adc(readout, facts, validated, points)
             self._prepared = SingleFluxoniumPreparation(
                 key, probabilities, channels, raw, paths, reuse_keys, diagnostics
             )

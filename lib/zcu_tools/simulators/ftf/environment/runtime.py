@@ -99,6 +99,7 @@ from zcu_tools.simulators.ftf.environment.template import (
     FTFTemplatePlan,
     plan_template,
 )
+from zcu_tools.simulators.readout_diagnostics import warn_acquire_residual_photons
 from zcu_tools.simulators.telemetry import RoutingTelemetry
 from zcu_tools.simulators.warmup import EnvironmentWarmup
 
@@ -276,6 +277,13 @@ def _prepare_channels(
                 first.batch.model.receiver,
             )
         )
+    warn_acquire_residual_photons(
+        raw_batches[plans[0].readouts[0].channel],
+        (
+            (plan.batch.points, plan.projective_reads, plan.terminal_pulses)
+            for plan in plans
+        ),
+    )
     return tuple(channels), raw_batches
 
 

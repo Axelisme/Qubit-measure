@@ -190,7 +190,12 @@ asking for `channel` when several receivers exist raises `ValueError`.
 No terminal marginal can replace `raw.readout` when sampling projection histories.
 
 Integrated rounds use ADC `round_statistics` and `PreparedRawShots`.
-Decimated rounds use ADC `sample_traces`. No environment-owned random sampler,
+Decimated rounds use ADC `sample_traces`. All three paths start each read from
+vacuum. New preparations run the
+[ADC residual-field diagnostic](../../../simulate/adc/README.md#residual-field-between-reads)
+once on the physical line. It reports request point numbers unless the caller
+supplies an acquire point map. Residual fields do not affect simulated IQ or
+qubit evolution. No environment-owned random sampler,
 synthetic second cavity or alternate IQ generator exists. QICK owns averaging
 and round hooks. The binding paces each round to
 `time_scale * reps * sum(point timeline duration + relax_delay)`.

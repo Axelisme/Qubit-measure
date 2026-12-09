@@ -125,7 +125,12 @@ ADC, templates and layouts. Different sources may have different topologies.
 
 Each cavity prepares one complete projection history through single's public
 `prepare_readouts`. An ADC may omit herald or terminal observations without
-losing their logical event identity. ADCs observing the same event share its
+losing their logical event identity. ADC starts every read from vacuum.
+The [ADC residual-field diagnostic](../../../simulate/adc/README.md#residual-field-between-reads)
+runs once per cavity preparation and reports original acquire point numbers,
+not cavity group row numbers. Residual fields do not affect simulated IQ or
+qubit evolution.
+ADCs observing the same event share its
 CTMC path. Independent cavities keep separate histories and sampling streams.
 Projection uses rank-1 DC energy states, not groups inferred from IQ separation.
 ADC jumps during herald affect IQ but do not feed back into later evolution.

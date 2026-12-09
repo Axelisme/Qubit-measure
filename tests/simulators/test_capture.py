@@ -4,6 +4,7 @@ import gzip
 import json
 from contextlib import contextmanager
 from importlib import import_module
+from warnings import catch_warnings, simplefilter
 
 import pytest
 from zcu_tools.cfg_model import MuxReadoutTone
@@ -356,12 +357,21 @@ def test_failed_evolve_is_recorded_and_publication_failure_is_null(
     path.unlink()
     path.parent.rmdir()
     path.parent.write_text("blocked publication")
-    with (
-        build() as (env, _engines),
-        pytest.warns(RuntimeWarning, match="capture could not be written") as seen,
-    ):
+    with build() as (env, _engines), catch_warnings(record=True) as seen:
+        simplefilter("always")
         assert capture_program(name, env).acquire(env.soc, progress=False) is not None
-    assert len(seen) == 1
+    (publication_warning,) = [
+        item
+        for item in seen
+        if not (
+            item.category is UserWarning
+            and str(item.message).startswith(
+                ("Residual photons at ", "Residual field not assessed ")
+            )
+        )
+    ]
+    assert publication_warning.category is RuntimeWarning
+    assert "capture could not be written" in str(publication_warning.message)
     assert telemetry_records(tmp_path)[-1]["capture_file"] is None
 
 
