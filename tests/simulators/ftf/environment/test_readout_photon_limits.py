@@ -106,8 +106,8 @@ class _EarlyPopulationEngine(EngineDouble):
         super().__init__()
         self.population = population
 
-    def evolve(self, source, batches, **kwargs):
-        result = super().evolve(source, batches, **kwargs)
+    def route(self, source, batches, **kwargs):
+        result = super().route(source, batches, **kwargs)
         excited = self.population * (np.concatenate([b.end_ns for b in batches]) == 4)
         density = np.zeros_like(result.densities)
         density[:, 0, 0] = 1 - excited
