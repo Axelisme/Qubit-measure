@@ -505,7 +505,7 @@ def _acquire_photon_limit_messages(
     "coupling_ghz, gain, expected",
     [(0.03, 0.1, True), (1e-6, 0.1, False), (0.03, 0.0, False)],
 )
-def test_compiled_acquire_bundles_occupied_level_limits(
+def test_compiled_acquire_warns_once_for_the_cavity_limit(
     coupling_ghz, gain, expected, monkeypatch
 ):
     # The production calibration is an environment constant, not a YAML option.
@@ -525,15 +525,8 @@ def test_compiled_acquire_bundles_occupied_level_limits(
     if expected:
         message = limits[0]
         assert "single_fluxonium R1" in message
-        assert "level 0" in message and "level 1" in message
-        assert "level 2" not in message and "level 3" not in message
-        for field in (
-            "max population=50%",
-            "max population=70%",
-            "n_bar=",
-            "nearest level=",
-            "gain scale<=",
-        ):
+        assert "occupied levels 0 (50%), 1 (70%);" in message
+        for field in ("n_bar=", "set by level ", "(nearest level ", "gain scale<="):
             assert field in message
 
 
@@ -567,8 +560,45 @@ def test_only_an_occupied_over_limit_level_warns(excited_population, monkeypatch
         assert not limits
     else:
         assert len(limits) == 1
-        assert "level 1 (max population=1.1%" in limits[0]
-        assert "level 0 (" not in limits[0]
+        assert "(level 1) > n_max=" in limits[0]
+        assert "occupied levels 0 (98.9%), 1 (1.1%);" in limits[0]
+
+
+def test_acquire_uses_fragile_occupied_level_to_limit_another_levels_photons(
+    monkeypatch,
+):
+    monkeypatch.setattr(
+        readout_owner, "SINGLE_READOUT_LIMIT_FRACTION", 1.0, raising=False
+    )
+    config = _photon_limit_config(coupling_ghz=0.03, linewidth_mhz=0.0001)
+
+    def acquire(ground_population: float) -> list[str]:
+        engine = _photon_limit_engine(
+            [[ground_population, 1 - ground_population, 0, 0]] * 2
+        )
+        env = single_fluxonium(
+            config, soccfg=profile_soccfg("single_fluxonium"), engine=engine
+        )
+        source = SingleFluxoniumSource(config, env.devices)
+        try:
+            facts = source.model_facts(source.snapshot())
+            frequency_mhz = float(facts.readout.frequencies_ghz[1, 0] * 1000)
+            return _acquire_photon_limit_messages(
+                env, freq_mhz=frequency_mhz, gain=0.0035
+            )
+        finally:
+            try:
+                source.close()
+            finally:
+                close_environment(env)
+
+    # Level 1 is resonant and stays below its own limit. The detuned ground
+    # level admits fewer photons and lowers the limit once it is occupied.
+    assert acquire(0.0) == []
+    limits = acquire(0.011)
+    assert len(limits) == 1
+    assert "(level 1) > n_max=" in limits[0]
+    assert "set by level 0 (nearest level " in limits[0]
 
 
 def test_changed_settings_refresh_snapshot_identity_and_physical_facts():
