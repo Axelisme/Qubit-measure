@@ -102,7 +102,7 @@ def test_group_ratio_uses_largest_occupation_and_smallest_critical_number():
     assert result.ratio == pytest.approx(0.6)
 
 
-def test_environment_ratio_uses_minimum_only_if_complete_and_consistent():
+def test_cavity_ratio_uses_minimum_only_if_complete_and_consistent():
     low = CutoffComparison(0.1, 0.0, True)
     boundary = CutoffComparison(0.2, 0.0, True)
     high = CutoffComparison(0.201, 0.0, True)

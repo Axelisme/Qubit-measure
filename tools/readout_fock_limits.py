@@ -76,11 +76,13 @@ class CutoffComparison:
 
 @dataclass(frozen=True)
 class RatioAssessment:
-    """Whether the measured ratios admit one environment-wide coefficient.
+    """Whether the measured ratios admit one coefficient for a readout cavity.
 
-    coefficient is set only for a complete, converged, consistent environment.
-    spread is largest divided by smallest observed converged ratio, if available.
-    stop is true when a tested subset already disproves the 2× consistency rule.
+    coefficient is the smallest crossing ratio when all required cells converge
+    and their results support that minimum within the 2× rule; otherwise None.
+    spread is the largest converged ratio or lower bound divided by the smallest
+    converged crossing ratio, or None if there is no converged crossing.
+    stop is true when the observed ratios already exceed the 2× spread.
     """
 
     coefficient: float | None
@@ -89,11 +91,12 @@ class RatioAssessment:
 
 
 def assess_ratios(rows: list[CutoffComparison], expected_rows: int) -> RatioAssessment:
-    """Assess all or an early subset of an environment's calibration cells.
+    """Assess all or an early subset of one readout cavity's calibration cells.
 
-    expected_rows counts distinct cavity and level-group comparisons, including
-    single-occupied cells. The caller supplies at most one result per cell.
-    Unconverged ratios cannot admit or disprove a coefficient.
+    Supply rows for only one cavity, with at most one result per cell.
+    expected_rows counts that cavity's distinct level-group comparisons,
+    including any required single-occupied cell. Unconverged ratios cannot
+    admit or disprove a coefficient.
     """
     if expected_rows <= 0 or len(rows) > expected_rows:
         raise ValueError("expected_rows must cover all supplied rows")
