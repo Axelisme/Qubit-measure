@@ -537,9 +537,11 @@ def test_compiled_acquire_bundles_occupied_level_limits(
             assert field in message
 
 
-@pytest.mark.parametrize("excited_population", [0.009, 0.01])
+@pytest.mark.parametrize("excited_population", [0.009, 0.011])
 def test_only_an_occupied_over_limit_level_warns(excited_population, monkeypatch):
     # A narrow readout tone at level 1's dressed line leaves level 0 in range.
+    # Use both sides of 1% here: converting densities to populations can round
+    # the boundary down. The diagnostic seam tests an exact 1% population.
     # Inject c at its production owner; neither the pulse nor YAML can set it.
     monkeypatch.setattr(
         readout_owner, "SINGLE_READOUT_LIMIT_FRACTION", 1.0, raising=False
@@ -565,7 +567,7 @@ def test_only_an_occupied_over_limit_level_warns(excited_population, monkeypatch
         assert not limits
     else:
         assert len(limits) == 1
-        assert "level 1 (max population=1%" in limits[0]
+        assert "level 1 (max population=1.1%" in limits[0]
         assert "level 0 (" not in limits[0]
 
 
