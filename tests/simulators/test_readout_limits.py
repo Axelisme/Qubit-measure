@@ -123,8 +123,8 @@ def test_warnings_report_the_worst_point_and_peak_occupancy_once_per_cavity():
         pending.observe(
             replace(limits, cavity_name="Q4", fraction=5), pulses, indices, populations
         )
-        # Exactly n_max for a, n_bar > n_max for b at exactly 1%, and only
-        # <1% population in c wherever it is over-limit. Observations are silent.
+        # At exactly 1% occupancy, b sets the cavity limit. The photon peak
+        # ties between a and b. Observations are silent until warn().
         pending.observe(
             replace(limits, cavity_name="Q5"), pulses, indices[:1], populations[:1]
         )

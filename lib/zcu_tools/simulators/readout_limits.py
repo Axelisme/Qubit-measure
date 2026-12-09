@@ -196,7 +196,9 @@ def _content_photons(
 
 @dataclass(frozen=True)
 class _ExceededLimit:
+    photon_level: str
     photons: float
+    limit_level: str
     limit: float
     neighbor: str
     gain_scale: float
@@ -211,9 +213,7 @@ class ReadoutPhotonWarnings:
     """
 
     _populations: dict[str, dict[str, float]] = field(default_factory=dict, init=False)
-    _exceeded: dict[str, dict[str, _ExceededLimit]] = field(
-        default_factory=dict, init=False
-    )
+    _exceeded: dict[str, _ExceededLimit] = field(default_factory=dict, init=False)
 
     def reset(self) -> None:
         """Discard all observed populations and limits without emitting."""
@@ -236,9 +236,11 @@ class ReadoutPhotonWarnings:
         (points, states), aligned with inverse and limits.state_labels. Limits
         may change across observations of the same cavity/label. Keep the peak
         supported envelope per tone and use the strongest steady-state estimate,
-        without adding tones or cavities. Only points with >=1% population and
-        strictly above the limit qualify. Invalid shapes or c raise ValueError;
-        envelope callbacks not produced by the planner raise TypeError.
+        without adding tones or cavities. At each point, use only levels with
+        at least 1% population. The largest photon estimate must strictly exceed
+        c times the smallest critical photon number among those levels. Invalid
+        shapes or c raise ValueError; envelope callbacks not produced by the
+        planner raise TypeError.
         """
         states = len(limits.state_labels)
         if (
@@ -262,24 +264,42 @@ class ReadoutPhotonWarnings:
             return
         occupied = populations >= 0.01
         peak_population = np.max(populations, axis=0)
-        eligible_photons = np.max(np.where(occupied, by_content[inverse], 0), axis=0)
-        maximum = limits.fraction * limits.critical.photons
         maxima = self._populations.setdefault(limits.cavity_name, {})
         for state in np.flatnonzero(peak_population >= 0.01):
             label = limits.state_labels[state]
             maxima[label] = max(maxima.get(label, 0.0), float(peak_population[state]))
-        for state in np.flatnonzero(eligible_photons > maximum):
-            label = limits.state_labels[state]
-            gain_scale = sqrt(maximum[state] / eligible_photons[state])
-            cavity = self._exceeded.setdefault(limits.cavity_name, {})
-            previous = cavity.get(label)
-            if previous is None or gain_scale < previous.gain_scale:
-                cavity[label] = _ExceededLimit(
-                    float(eligible_photons[state]),
-                    float(maximum[state]),
-                    limits.state_labels[limits.critical.neighbors[state]],
-                    gain_scale,
-                )
+
+        peak_photons = np.max(
+            np.where(occupied, by_content[inverse], 0.0), axis=1, initial=0.0
+        )
+        cavity_limits = limits.fraction * np.min(
+            np.where(occupied, limits.critical.photons, np.inf), axis=1, initial=np.inf
+        )
+        exceeded = np.flatnonzero(peak_photons > cavity_limits)
+        if not exceeded.size:
+            return
+        ratios = cavity_limits[exceeded] / peak_photons[exceeded]
+        worst = np.argmin(ratios)
+        point = exceeded[worst]
+        levels = np.flatnonzero(occupied[point])
+        photon_level = levels[np.argmax(by_content[inverse[point], levels])]
+        limit_level = levels[np.argmin(limits.critical.photons[levels])]
+        self._retain(
+            limits.cavity_name,
+            _ExceededLimit(
+                limits.state_labels[photon_level],
+                float(peak_photons[point]),
+                limits.state_labels[limit_level],
+                float(cavity_limits[point]),
+                limits.state_labels[limits.critical.neighbors[limit_level]],
+                sqrt(ratios[worst]),
+            ),
+        )
+
+    def _retain(self, name: str, item: _ExceededLimit) -> None:
+        previous = self._exceeded.get(name)
+        if previous is None or item.gain_scale < previous.gain_scale:
+            self._exceeded[name] = item
 
     def merge(self, other: "ReadoutPhotonWarnings") -> None:
         """Combine a preparation's bounded observations without consuming them."""
@@ -287,26 +307,24 @@ class ReadoutPhotonWarnings:
             maxima = self._populations.setdefault(name, {})
             for label, peak in levels.items():
                 maxima[label] = max(maxima.get(label, 0.0), peak)
-        for name, levels in other._exceeded.items():
-            cavity = self._exceeded.setdefault(name, {})
-            for label, limit in levels.items():
-                previous = cavity.get(label)
-                if previous is None or limit.gain_scale < previous.gain_scale:
-                    cavity[label] = limit
+        for name, item in other._exceeded.items():
+            self._retain(name, item)
 
     def warn(self) -> None:
         """Emit a UserWarning for each cavity with an exceeded limit and reset."""
         exceeded, populations = self._exceeded, self._populations
         self.reset()
-        for name, levels in exceeded.items():
-            details = "; ".join(
-                f"level {label} (max population={100 * populations[name][label]:.4g}%, "
-                f"n_bar={item.photons:.4g}, n_max={item.limit:.4g}, "
-                f"nearest level={item.neighbor}, gain scale<={item.gain_scale:.4g})"
-                for label, item in levels.items()
+        for name, item in exceeded.items():
+            occupied = ", ".join(
+                f"{label} ({100 * peak:.4g}%)"
+                for label, peak in populations[name].items()
             )
             warnings.warn(
-                f"{name}: readout photons exceed the dispersive model limit: {details}.",
+                f"{name}: readout photons exceed the dispersive model limit: "
+                f"n_bar={item.photons:.4g} (level {item.photon_level}) > "
+                f"n_max={item.limit:.4g} set by level {item.limit_level} "
+                f"(nearest level {item.neighbor}); occupied levels {occupied}; "
+                f"gain scale<={item.gain_scale:.4g}.",
                 UserWarning,
                 stacklevel=2,
             )

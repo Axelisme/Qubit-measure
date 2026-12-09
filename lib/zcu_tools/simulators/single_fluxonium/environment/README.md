@@ -227,8 +227,8 @@ compares tones separately. It does not re-solve the field or change the
 returned IQ.
 
 If any point has `n_peak > n_max`, acquire end emits one `UserWarning`
-per exceeding cavity. The warning reports the worst exceedance, measured
-by the smallest gain scale `sqrt(n_max/n_peak)`. It names the level with
+per exceeding cavity. The warning reports `n_peak` and `n_max` at the point
+that needs the smallest gain scale `sqrt(n_max/n_peak)`. It names the level with
 the most photons and the two levels of the transition that sets the limit.
 It lists the peak population of each level that reached 1% at a readout
 start during the acquire.

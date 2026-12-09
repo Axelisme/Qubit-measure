@@ -164,10 +164,11 @@ through Q6. No YAML option changes it. A mux acquire does not add photon
 counts from different cavities or count a cavity again for another ADC.
 
 At acquire end, each cavity with `n_peak > n_max` at any point emits one
-`UserWarning`. It names the cavity (Q1–Q6) and reports the worst exceedance,
-the level with the most photons, the two levels of the transition that
-sets the limit, the peak populations of occupied levels, and the
-gain scale `sqrt(n_max/n_peak)`.
+`UserWarning`. It names the cavity (Q1–Q6) and reports `n_peak` and `n_max`
+at the point that needs the smallest gain scale `sqrt(n_max/n_peak)`. It
+names the level with the most photons and the two levels of the transition
+that sets the limit. It lists the peak population of each level that reached
+1% at a readout start during the acquire.
 
 ## Independent coherence drift
 

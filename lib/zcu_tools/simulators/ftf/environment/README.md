@@ -1027,7 +1027,9 @@ drives. At each pulse start, let `S` be the joint levels with at least 1%
 population. For each cavity, the limit is `n_max = c × min_{k∈S} n_crit,k`,
 compared with `n_peak = max_{k∈S} n_bar,k`. Receiver-only events do not count.
 If any point has `n_peak > n_max`, acquire completion emits one `UserWarning`
-for that cavity. It reports the worst exceedance, the level with the most
-photons, the two levels of the transition that sets the limit, the
-peak populations of occupied levels, and the gain scale `sqrt(n_max/n_peak)`.
+for that cavity. It reports `n_peak` and `n_max` at the point that needs the
+smallest gain scale `sqrt(n_max/n_peak)`. It names the level with the most
+photons and the two levels of the transition that sets the limit. It lists
+the peak population of each level that reached 1% at a readout start during
+the acquire.
 The Stark energy-order warning remains independent.
