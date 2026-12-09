@@ -12,6 +12,7 @@ from tools import _readout_fock_sweep
 from tools._readout_fock_branch import FockLadders, dressed_ladders
 from tools._readout_fock_inputs import Cavity, NumericCase
 from tools._readout_fock_sweep import SweepGrid, sweep_cavity
+from tools.readout_fock_limits import main
 
 
 def test_windowed_ladders_keep_absolute_photon_labels_and_matrix_elements():
@@ -46,7 +47,8 @@ def test_partial_photon_span_matches_whole_windowed_ladder():
     np.testing.assert_allclose(segment.transitions, whole.transitions[:, 9:21])
 
 
-def test_pair_cap_limits_each_level_by_its_own_critical_number(monkeypatch, tmp_path):
+@pytest.fixture
+def pair_with_fixed_pulls(monkeypatch):
     # The resonance sets nbar_1 = 0.2 * nbar_0.
     # The 0/1 and 1/2 couplings give n_crit,0=100 and n_crit,1=25.
     case = NumericCase(
@@ -63,11 +65,21 @@ def test_pair_cap_limits_each_level_by_its_own_critical_number(monkeypatch, tmp_
         lambda *_: SimpleNamespace(numeric=lambda: case),
     )
 
-    def fixed_pull_ladders(_energies, _coupling, _bare, cutoff, **_options):
-        energies = (case.dispersive_ghz[:, None] + 0.00001) * np.arange(cutoff)
-        return FockLadders(energies, np.ones_like(energies), np.ones((3, cutoff - 1)))
+    def fixed_pull_ladders(
+        _energies, _coupling, _bare, cutoff, *, photon_span, **_options
+    ):
+        first, last = photon_span or (0, cutoff)
+        energies = (case.dispersive_ghz[:, None] + 0.00001) * np.arange(first, last)
+        return FockLadders(
+            energies, np.ones_like(energies), np.ones((3, last - first - 1))
+        )
 
     monkeypatch.setattr(_readout_fock_sweep, "dressed_ladders", fixed_pull_ladders)
+
+
+def test_pair_cap_limits_each_level_by_its_own_critical_number(
+    pair_with_fixed_pulls, tmp_path
+):
     result = sweep_cavity(
         tmp_path, "six", "Q1", levels=(0,), grid=SweepGrid(100, 36, ratio_cap=0.5)
     )
@@ -79,6 +91,40 @@ def test_pair_cap_limits_each_level_by_its_own_critical_number(monkeypatch, tmp_
     assert cell["comparison"]["converged"]
     assert cell["comparison"]["lower_bound"]
     assert cell["comparison"]["ratio"] == pytest.approx(0.5)
+
+
+def test_pair_segment_resumes_each_cell_at_the_same_ratio(
+    pair_with_fixed_pulls, tmp_path, capsys
+):
+    exit_code = main(
+        [
+            str(tmp_path),
+            "six",
+            "Q1",
+            "--levels",
+            "0",
+            "1",
+            "--cutoff",
+            "100",
+            "--window-photons",
+            "16",
+            "--start-ratio",
+            "0.25",
+            "--ratio-cap",
+            "0.5",
+        ]
+    )
+    assert exit_code == 0
+    cells = json.loads(capsys.readouterr().out)["cells"]
+    endpoints = {}
+    for cell in cells:
+        points = cell["scans"][-1]["samples"]
+        endpoints[cell["level"]] = tuple(
+            p["deviation"]["photons"] for p in (points[0], points[-1])
+        )
+        assert cell["comparison"]["converged"]
+    assert endpoints[0] == pytest.approx((25, 50))
+    assert endpoints[1] == pytest.approx((5, 10))
 
 
 def test_single_occupied_segment_uses_absolute_photons_and_includes_both_ends(

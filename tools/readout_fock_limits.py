@@ -220,10 +220,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--ratio-cap", type=float, default=1.0, help="maximum per-level nbar/n_crit"
     )
-    parser.add_argument(
+    start = parser.add_mutually_exclusive_group()
+    start.add_argument(
         "--start-photons",
         type=float,
         help="lower nbar of one windowed single-occupied segment",
+    )
+    start.add_argument(
+        "--start-ratio",
+        type=float,
+        help="lower per-level ratio for each cell of a windowed segment",
     )
     args = parser.parse_args(argv)
 
@@ -240,6 +246,7 @@ def main(argv: list[str] | None = None) -> int:
             args.window_photons,
             args.ratio_cap,
             args.start_photons,
+            args.start_ratio,
         ),
         single_occupied=args.single_occupied,
     )

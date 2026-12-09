@@ -31,8 +31,9 @@ from tools.readout_fock_limits import (
 class SweepGrid:
     """Base solver sizes and the common logarithmic scan grid.
 
-    start_photons optionally resumes a single-occupied windowed scan at this
-    exact photon occupation. ratio_cap remains the exact upper endpoint.
+    start_photons optionally resumes one single-occupied windowed scan at this
+    exact photon occupation. start_ratio resumes each cell at the same ratio.
+    ratio_cap remains the exact upper endpoint.
     """
 
     cutoff: int
@@ -40,6 +41,14 @@ class SweepGrid:
     window_photons: int | None = None
     ratio_cap: float = 1.0
     start_photons: float | None = None
+    start_ratio: float | None = None
+
+
+@dataclass(frozen=True)
+class _PhotonGrid:
+    density: int
+    lower: float | None
+    cap: float
 
 
 @dataclass(frozen=True)
@@ -85,7 +94,7 @@ def _scan(
     ladders: FockLadders,
     branches: dict[int, BranchScale],
     unit_photons: float,
-    grid: SweepGrid,
+    grid: _PhotonGrid,
     dressing: _Dressing,
 ) -> _Scan:
     start = perf_counter()
@@ -99,13 +108,10 @@ def _scan(
     linear = (case.dispersive_ghz[measured] - cavity.bare_ghz).tolist()
     dispersive = Response(*linear)
     critical = min(branch.critical_photons for branch in branches.values())
-    cap = grid.ratio_cap * min(
-        branch.critical_photons / branch.photon_scale for branch in branches.values()
-    )
+    lower, cap = grid.lower, grid.cap
 
     # Append the exact cap instead of overshooting it by a log-grid step.
-    density = grid.points_per_decade
-    lower = grid.start_photons
+    density = grid.density
     if lower is None:
         first = floor(log10(min(1e-3, cap, critical * 1e-5)) * density)
         occupations = []
@@ -199,14 +205,69 @@ def _poisson_span(
 ) -> tuple[int, int] | None:
     if lower is None:
         return None
-    if lower >= upper:
-        raise ValueError("start photons must be below the scan cap")
     # Restrict only the returned columns. The eigensolver still uses the
     # global cutoff and the same aligned windows and halos.
     return (
         int(poisson_distribution.ppf(1e-13, lower)),
         min(cutoff, int(poisson_distribution.isf(1e-13, upper)) + 2),
     )
+
+
+def _validate_grid(
+    grid: SweepGrid, levels: tuple[int, ...], *, single_occupied: bool
+) -> None:
+    if grid.cutoff < 4 or grid.points_per_decade < 1:
+        raise ValueError("need cutoff >= 4 and a positive sampling density")
+    if not isfinite(grid.ratio_cap) or grid.ratio_cap <= 0:
+        raise ValueError("need a positive finite ratio cap")
+    lower = grid.start_photons
+    if lower is not None and (
+        not isfinite(lower)
+        or lower <= 0
+        or not single_occupied
+        or len(levels) != 1
+        or grid.window_photons is None
+    ):
+        raise ValueError(
+            "a positive start requires a windowed single-occupied scan of one level"
+        )
+    start_ratio = grid.start_ratio
+    if start_ratio is not None and (
+        not isfinite(start_ratio)
+        or not 0 < start_ratio < grid.ratio_cap
+        or grid.window_photons is None
+        or lower is not None
+    ):
+        raise ValueError("start ratio requires windowing and 0 < start ratio < cap")
+
+
+def _photon_grids(
+    grid: SweepGrid, branch_scales: dict[int, dict[int, BranchScale]]
+) -> tuple[dict[int, _PhotonGrid], tuple[float | None, float]]:
+    grids = {}
+    lower_means = []
+    upper_means = []
+    for level, branches in branch_scales.items():
+        axis_photons = min(
+            branch.critical_photons / branch.photon_scale
+            for branch in branches.values()
+        )
+        lower = (
+            grid.start_ratio * axis_photons
+            if grid.start_ratio is not None
+            else grid.start_photons
+        )
+        cap = grid.ratio_cap * axis_photons
+        grids[level] = _PhotonGrid(grid.points_per_decade, lower, cap)
+        if lower is None:
+            continue
+        if lower >= cap:
+            raise ValueError("start photons must be below the scan cap")
+        for branch in branches.values():
+            lower_means.append(lower * branch.photon_scale)
+            upper_means.append(cap * branch.photon_scale)
+    # The shared ladder slice must cover the Poisson means of all branches.
+    return grids, (min(lower_means, default=None), max(upper_means, default=0.0))
 
 
 def sweep_cavity(
@@ -227,27 +288,14 @@ def sweep_cavity(
     When windowed, also compare the base and doubled window at fixed cutoff.
     Censored comparisons require both scans to reach the cap with converged pulls.
     A start_photons value requires a windowed single-occupied scan of one level
-    and must be positive and below that level's cap. Such a scan checks only the
-    selected segment, not the earlier samples. Nonpositive or unbounded critical
-    limits raise ValueError.
+    and must be positive and below that level's cap. Alternatively, start_ratio
+    starts each cell of a windowed scan at that ratio, strictly below ratio_cap.
+    Resumed scans check only the selected segment, not the earlier samples.
+    Nonpositive or unbounded critical limits raise ValueError.
     """
     if not levels or len(set(levels)) != len(levels) or not set(levels) <= {0, 1, 2}:
         raise ValueError("select one or more distinct levels from 0, 1, 2")
-    if grid.cutoff < 4 or grid.points_per_decade < 1:
-        raise ValueError("need cutoff >= 4 and a positive sampling density")
-    if not isfinite(grid.ratio_cap) or grid.ratio_cap <= 0:
-        raise ValueError("need a positive finite ratio cap")
-    lower = grid.start_photons
-    if lower is not None and (
-        not isfinite(lower)
-        or lower <= 0
-        or not single_occupied
-        or len(levels) != 1
-        or grid.window_photons is None
-    ):
-        raise ValueError(
-            "a positive start requires a windowed single-occupied scan of one level"
-        )
+    _validate_grid(grid, levels, single_occupied=single_occupied)
     started = perf_counter()
     case = load_case(root, environment, cavity_name).numeric()
     retained = case.retained
@@ -298,9 +346,9 @@ def sweep_cavity(
     configurations = [(grid.cutoff, base_width), (2 * grid.cutoff, wide)]
     if base_width is not None:
         configurations.insert(1, (grid.cutoff, wide))
-    upper = grid.ratio_cap * float(critical.photons[levels[0]])
+    photon_grids, (lower_mean, upper_mean) = _photon_grids(grid, branch_scales)
     for photon_cutoff, width in configurations:
-        span = _poisson_span(lower, upper, photon_cutoff)
+        span = _poisson_span(lower_mean, upper_mean, photon_cutoff)
         dressing = _Dressing(photon_cutoff, width, span)
         dressing_started = perf_counter()
         ladders = dressed_ladders(
@@ -319,7 +367,7 @@ def sweep_cavity(
                     ladders,
                     branch_scales[level],
                     float(unit_photons[level]),
-                    grid,
+                    photon_grids[level],
                     dressing,
                 )
             )
@@ -357,6 +405,7 @@ def sweep_cavity(
         "points_per_decade": grid.points_per_decade,
         "ratio_cap": grid.ratio_cap,
         "start_photons": grid.start_photons,
+        "start_ratio": grid.start_ratio,
         "input_seconds": input_seconds,
         "dressing_seconds": dressing_seconds,
         "total_seconds": perf_counter() - started,
