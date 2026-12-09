@@ -31,7 +31,6 @@ from zcu_tools.simulate.adc import (
     ProjectionChain,
     ProjectionReadout,
     ReadoutModel,
-    normalize_populations,
 )
 from zcu_tools.simulate.boundary import (
     AcquireRequest,
@@ -50,7 +49,6 @@ from zcu_tools.simulate.evolution import (
     Engine,
     ModelSource,
     PathDiagnostics,
-    batch_populations,
 )
 from zcu_tools.simulate.fluxonium import (
     FluxoniumNoise,
@@ -58,7 +56,6 @@ from zcu_tools.simulate.fluxonium import (
 )
 from zcu_tools.simulators.capture import AcquireCaptureSettings
 from zcu_tools.simulators.environment import SimulationEnvironment
-from zcu_tools.simulators.readout_diagnostics import warn_acquire_residual_photons
 from zcu_tools.simulators.readout_limits import ReadoutPhotonWarnings
 from zcu_tools.simulators.single_fluxonium.config import (
     load_single_fluxonium,
@@ -80,9 +77,10 @@ from zcu_tools.simulators.single_fluxonium.environment.readout import (
     dispersive_resonator,
     observe_photon_limits,
     photon_limits,
-    prepare_readout,
+    prepare_receivers,
     readout_limit_policy,
     readout_model,
+    terminal_populations,
 )
 from zcu_tools.simulators.single_fluxonium.environment.template import (
     SingleFluxoniumPlan,
@@ -620,41 +618,16 @@ class SingleFluxoniumSource:
         validated: SingleFluxoniumPreflight,
         points: NDArray[np.int64] | None,
     ) -> tuple[tuple[ChannelReadout, ...], PreparedRawShots]:
-        request = validated.request
         started = monotonic()
         try:
-            channels, batches = [], {}
-            for receiver, receiver_plans in zip(
-                validated.receivers, validated.plans, strict=True
-            ):
-                settings = self.settings.model_copy(
-                    update={
-                        "readout": self.settings.readout.model_copy(
-                            update={"adc": receiver}
-                        )
-                    }
-                )
-                channel, batch = prepare_readout(
-                    settings, facts.readout, receiver_plans, request
-                )
-                channels.append(channel)
-                batches[channel.channel] = batch
-            raw = PreparedRawShots(
+            return prepare_receivers(
+                self.settings,
+                facts.readout,
+                tuple(zip(validated.receivers, validated.plans, strict=True)),
+                validated.request,
                 readout,
-                batches,
-                reps=request.reps,
-                rtol=self.settings.numerics.solver.rtol,
-                atol=self.settings.numerics.solver.atol,
-            )
-            warn_acquire_residual_photons(
-                raw.batches[0][1],
-                (
-                    (plan.batch.points, plan.projective_reads, plan.terminal_pulses)
-                    for plan in validated.plans[0]
-                ),
                 points=points,
             )
-            return tuple(channels), raw
         finally:
             self.readout_wall_s = (self.readout_wall_s or 0.0) + (monotonic() - started)
 
@@ -693,8 +666,6 @@ class SingleFluxoniumSource:
         All receivers share physical paths, but retain their own calibration and
         emitted read columns. Different ADC noise remains independent.
         Changed settings raise ValueError. No receiver is synthesized.
-
-        Prepare noiseless ADC inputs; used by the serialized acquire session.
 
         Requires an admitted request (see open_acquire) and matching DC snapshot.
         Complete template bytes, layout, settings, snapshot and numeric versions
@@ -795,13 +766,7 @@ class SingleFluxoniumSource:
                         monotonic() - started
                     )
                 self.paths.append(evolved.paths)
-                probabilities = np.empty((prod(request.point_dims), len(basis.labels)))
-                probabilities[evolved.points] = normalize_populations(
-                    batch_populations(evolved.densities, basis, basis)
-                )
-                probabilities = probabilities.reshape(
-                    (*request.point_dims, len(basis.labels))
-                )
+                probabilities = terminal_populations(evolved, basis, request.point_dims)
                 readout, paths = (
                     ProjectionReadout.unprojected(probabilities),
                     evolved.paths,

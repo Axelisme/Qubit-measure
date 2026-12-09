@@ -5,7 +5,9 @@ from math import prod
 from typing import Literal
 
 import numpy as np
+from numpy.typing import NDArray
 
+from zcu_tools.resources.simulation_schema import Receiver as ReceiverSettings
 from zcu_tools.simulate.adc import (
     BackgroundBandEdge,
     BackgroundBandEdges,
@@ -14,15 +16,23 @@ from zcu_tools.simulate.adc import (
     ChannelReadout,
     ConditionalReadout,
     ConditionalSums,
+    PreparedRawShots,
     ProjectionChain,
     ProjectionReadout,
     ReadoutBatch,
     ReadoutModel,
     Receiver,
+    normalize_populations,
 )
 from zcu_tools.simulate.boundary import AcquireRequest
-from zcu_tools.simulate.evolution import ModelSource
+from zcu_tools.simulate.evolution import (
+    Basis,
+    EvolutionResult,
+    ModelSource,
+    batch_populations,
+)
 from zcu_tools.simulate.fluxonium import DispersiveResonator, SingleFluxoniumModel
+from zcu_tools.simulators.readout_diagnostics import warn_acquire_residual_photons
 from zcu_tools.simulators.readout_limits import (
     ReadoutPhotonLimits,
     ReadoutPhotonWarnings,
@@ -123,6 +133,18 @@ def observe_photon_limits(
             warnings.observe(limits, pulses, inverse, populations[plan.batch.points])
 
 
+def terminal_populations(
+    evolved: EvolutionResult, basis: Basis, point_dims: tuple[int, ...]
+) -> NDArray[np.float64]:
+    """Read DC populations from terminal densities in request point order."""
+    levels = len(basis.labels)
+    probabilities = np.empty((prod(point_dims), levels))
+    probabilities[evolved.points] = normalize_populations(
+        batch_populations(evolved.densities, basis, basis)
+    )
+    return probabilities.reshape((*point_dims, levels))
+
+
 def dispersive_resonator(settings: SingleFluxoniumSettings) -> DispersiveResonator:
     """Convert validated cavity settings for Purcell loss and dressed readout.
 
@@ -168,6 +190,42 @@ def readout_model(
         secular.rates_per_ns,
         mismatch_phase_rad=np.array([resonator.mismatch_phase_rad]),
     )
+
+
+def prepare_receivers(
+    settings: SingleFluxoniumSettings,
+    physical: ReadoutModel,
+    observations: tuple[tuple[ReceiverSettings, tuple[SingleFluxoniumPlan, ...]], ...],
+    request: AcquireRequest,
+    readout: ProjectionReadout | ProjectionChain,
+    *,
+    points: NDArray[np.int64] | None,
+) -> tuple[tuple[ChannelReadout, ...], PreparedRawShots]:
+    """Prepare the validated receiver set and diagnose residual photons once."""
+    channels, batches = [], {}
+    for receiver, plans in observations:
+        receiver_settings = settings.model_copy(
+            update={"readout": settings.readout.model_copy(update={"adc": receiver})}
+        )
+        channel, batch = prepare_readout(receiver_settings, physical, plans, request)
+        channels.append(channel)
+        batches[channel.channel] = batch
+    raw = PreparedRawShots(
+        readout,
+        batches,
+        reps=request.reps,
+        rtol=settings.numerics.solver.rtol,
+        atol=settings.numerics.solver.atol,
+    )
+    warn_acquire_residual_photons(
+        raw.batches[0][1],
+        (
+            (plan.batch.points, plan.projective_reads, plan.terminal_pulses)
+            for plan in observations[0][1]
+        ),
+        points=points,
+    )
+    return tuple(channels), raw
 
 
 def _event_batch(
