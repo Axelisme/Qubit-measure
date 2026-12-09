@@ -2,7 +2,7 @@
 
 import warnings
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from math import sqrt
 
 import numpy as np
@@ -202,6 +202,7 @@ class _ExceededLimit:
     gain_scale: float
 
 
+@dataclass(eq=False)
 class ReadoutPhotonWarnings:
     """Collect per-cavity dispersive limits for one serialized acquire.
 
@@ -209,9 +210,10 @@ class ReadoutPhotonWarnings:
     clear all observations. reset discards observations without emission.
     """
 
-    def __init__(self) -> None:
-        self._populations: dict[str, dict[str, float]] = {}
-        self._exceeded: dict[str, dict[str, _ExceededLimit]] = {}
+    _populations: dict[str, dict[str, float]] = field(default_factory=dict, init=False)
+    _exceeded: dict[str, dict[str, _ExceededLimit]] = field(
+        default_factory=dict, init=False
+    )
 
     def reset(self) -> None:
         """Discard all observed populations and limits without emitting."""
@@ -278,6 +280,19 @@ class ReadoutPhotonWarnings:
                     limits.state_labels[limits.critical.neighbors[state]],
                     gain_scale,
                 )
+
+    def merge(self, other: "ReadoutPhotonWarnings") -> None:
+        """Combine a preparation's bounded observations without consuming them."""
+        for name, levels in other._populations.items():
+            maxima = self._populations.setdefault(name, {})
+            for label, peak in levels.items():
+                maxima[label] = max(maxima.get(label, 0.0), peak)
+        for name, levels in other._exceeded.items():
+            cavity = self._exceeded.setdefault(name, {})
+            for label, limit in levels.items():
+                previous = cavity.get(label)
+                if previous is None or limit.gain_scale < previous.gain_scale:
+                    cavity[label] = limit
 
     def warn(self) -> None:
         """Emit a UserWarning for each cavity with an exceeded limit and reset."""
