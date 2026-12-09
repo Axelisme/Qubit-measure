@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Protocol, SupportsIndex
+from typing import TYPE_CHECKING, Protocol, SupportsIndex, runtime_checkable
 
 import numpy as np
 from numpy.typing import NDArray
@@ -328,6 +328,8 @@ class KernelContext:
     rows by addition. It is zero for complete geometry and standalone work.
     capture optionally records debug observations in complete-table coordinates.
     probe_memo borrows exact sampled guard certificates for one FTF preparation.
+    check_guard carries the accuracy-check instruction for the current guard
+    group; False does not waive structural checks or playback preparation.
     """
 
     source: ModelSource
@@ -341,6 +343,7 @@ class KernelContext:
     capture: CaptureRun | None = None
     prefix_opencl: PrefixOpenCLQuote | None = None
     probe_memo: SampledRWAProbeMemo | None = None
+    check_guard: bool = True
 
     def __post_init__(self) -> None:
         if not np.isfinite(self.budget) or self.budget <= 0:
@@ -382,8 +385,8 @@ class GuardPreparation:
 
     keys: read-only unique fixed-width prepare keys, in the payload's entry order.
     prepared: opaque read-only payload equivalent to prepare(keys, ...), with
-        no density access. Keys may include rejected rows. Only accepted rows
-        receive apply bindings; fully rejected domains are released.
+        no density access. Keys may include rejected rows. Only rows selected
+        for execution receive apply bindings.
         No kernel may retain this record in its own state.
     Owns a read-only key copy; a non-vector/non-void key array raises ValueError.
     """
@@ -405,10 +408,15 @@ class GuardResult:
 
     accepted: read-only bool (len(rows),) mask identical to guard for the same arguments.
     preparations: disjoint key batches constructed with that call's source and
-        budget. Empty means no handoff. Only accepted consumers retain products.
+        budget. Empty means no handoff. Accepted and accuracy-refused rows may
+        retain products until selection finishes.
         The accepted mask is local to this evolve.
-    plan: optional kernel-defined per-row numerical decisions for this call's
-        accepted rows. Dispatch merges them into the family plan for apply.
+    plan: optional kernel-defined per-row decisions for executable rows.
+        Dispatch merges the selected decisions into the family plan for apply.
+    accuracy_failed: optional aligned mask of rejected rows with a valid
+        playback representation, including any required plan or preparation.
+        These rows remain rejected for checked admission and its diagnostics.
+    precondition: failure explanation for rows not executable by this family.
         They live only within this evolve.
     Owns a read-only mask copy; a non-vector/non-bool mask raises ValueError.
     """
@@ -416,6 +424,8 @@ class GuardResult:
     accepted: NDArray[np.bool_]
     preparations: tuple[GuardPreparation, ...] = ()
     plan: RowPlan | None = None
+    accuracy_failed: NDArray[np.bool_] | None = None
+    precondition: str = "family input requirements are not satisfied"
 
     def __post_init__(self) -> None:
         if self.accepted.ndim != 1 or self.accepted.dtype != np.bool_:
@@ -423,6 +433,30 @@ class GuardResult:
         object.__setattr__(
             self, "accepted", owned(self.accepted, np.bool_, "guard acceptance")
         )
+        failed = self.accuracy_failed
+        if failed is not None:
+            if (
+                failed.shape != self.accepted.shape
+                or failed.dtype != np.bool_
+                or np.any(failed & self.accepted)
+            ):
+                raise ValueError(
+                    "accuracy failures must be a disjoint aligned bool mask"
+                )
+            object.__setattr__(
+                self, "accuracy_failed", owned(failed, np.bool_, "accuracy failures")
+            )
+
+
+@runtime_checkable
+class AssessedGuard(Protocol):
+    """A guard that reports preconditions and accuracy without building payloads."""
+
+    def assess_guard(
+        self, table: SegmentTable, rows: NDArray[np.int64], context: KernelContext
+    ) -> GuardResult:
+        """Check preconditions and, only if requested, assess playback accuracy."""
+        ...
 
 
 class Kernel(Protocol):
@@ -483,7 +517,7 @@ class Kernel(Protocol):
         empty/reversed subsets. Only known inputs may be read; no density is
         evolved or mutated. Returned preparations remain model-only.
 
-        The engine reuses returned preparations only for accepted rows with
+        The scheduler reuses returned preparations only for selected rows with
         the same kernel, prepare key, source and budget in this evolve. They
         reach A-stage before input binding and are also reused for singleton
         rows. All references expire with this evolve. No kernel state
@@ -500,7 +534,7 @@ class Kernel(Protocol):
         context shares immutable workload facts with guard and preparation.
         Keys include the model identity and exclude apply-only parameters;
         the exact algorithm determines which parameters belong in each half.
-        Only guard-accepted rows reach prepare and apply.
+        Only executable rows selected for playback reach prepare and apply.
         """
         ...
 

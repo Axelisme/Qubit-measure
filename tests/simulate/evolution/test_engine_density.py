@@ -6,6 +6,7 @@ from threading import Event
 
 import numpy as np
 import pytest
+from zcu_tools.simulate import routing
 from zcu_tools.simulate.evolution import Engine, EnvelopeSpec, ModelSource
 
 from ._engine import RecordingKernel, batch, source, track
@@ -33,10 +34,10 @@ def test_evolve_checks_readout_density_correction_against_budget(budget: float) 
             with pytest.raises(
                 RuntimeError, match=r"point 17.*density.*exceeds budget"
             ):
-                engine.evolve(src, (timeline,), budget=budget)
+                routing.evolve(engine, src, (timeline,), budget=budget)
             return
 
-        result = engine.evolve(src, (timeline,), budget=budget)
+        result = routing.evolve(engine, src, (timeline,), budget=budget)
 
     # Building a continuation runs the unchanged density input validator.
     replace(timeline, start_ns=timeline.end_ns, initial_densities=result.densities)
@@ -124,7 +125,7 @@ def test_weak_constant_drive_preserves_full_density_with_degenerate_modes(
     outputs = []
     for workers in (1, 2):
         with closing(Engine(workers)) as engine:
-            actual = engine.evolve(src, (b,), budget=1e-9, cancel=Event())
+            actual = routing.evolve(engine, src, (b,), budget=1e-9, cancel=Event())
         assert actual.paths.segments_by_kernel == {"dyson": 3, "t4": 1}
         assert actual.paths.exceeded_by_kernel == {}
         np.testing.assert_allclose(actual.densities, expected, rtol=0, atol=1e-9)

@@ -5,6 +5,7 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
+from zcu_tools.simulate import routing as segment_routing
 from zcu_tools.simulate.evolution import Engine, merge_path_diagnostics
 
 from .accuracy_cases import accuracy_case
@@ -38,9 +39,14 @@ def test_cpu_dop853_selects_tableau_by_row_duration_and_budget(
             for track in case.batch.tracks
         ),
     )
-    with closing(Engine(1, backend="cpu", families=case.families)) as engine:
-        paths = engine.evolve(
-            case.source, (batch,), budget=budget, telemetry=True
+    with closing(Engine(1, backend="cpu")) as engine:
+        paths = segment_routing.evolve(
+            engine,
+            case.source,
+            (batch,),
+            budget=budget,
+            telemetry=True,
+            families=case.families,
         ).paths
 
     assert paths.segments_by_kernel == {"dop853": len(batch.points)}
@@ -58,11 +64,22 @@ def test_dispatch_prices_the_short_cpu_tableau_below_dop853() -> None:
     case = accuracy_case("sampled_gaussian_9")
     with (
         closing(case.source),
-        closing(Engine(1, backend="cpu", families=case.families)) as engine,
+        closing(Engine(1, backend="cpu")) as engine,
     ):
-        tight = engine.inspect_dispatch(case.source, (case.batch,), budget=0.999e-3)
-        loose = engine.inspect_dispatch(case.source, (case.batch,), budget=1e-3)
-        result = engine.evolve(case.source, (case.batch,), budget=1e-3, telemetry=True)
+        tight = segment_routing.inspect_dispatch(
+            engine, case.source, (case.batch,), budget=0.999e-3, families=case.families
+        )
+        loose = segment_routing.inspect_dispatch(
+            engine, case.source, (case.batch,), budget=1e-3, families=case.families
+        )
+        result = segment_routing.evolve(
+            engine,
+            case.source,
+            (case.batch,),
+            budget=1e-3,
+            telemetry=True,
+            families=case.families,
+        )
 
     costs = []
     for inspection in (tight, loose):

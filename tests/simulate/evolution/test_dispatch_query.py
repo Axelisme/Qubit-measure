@@ -5,6 +5,7 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
+from zcu_tools.simulate import routing
 from zcu_tools.simulate.evolution import Engine, EnvelopeSpec, ModelSource
 
 from ._engine import batch, source, track
@@ -19,10 +20,16 @@ def test_query_matches_evolve_and_maps_split_rows_to_batches_and_points():
     )
     second = replace(batch(1, duration=2.0), points=np.array([17]))
     with closing(source()) as src, closing(Engine(1)) as engine:
-        query = engine.inspect_dispatch(src, (first, second))
-        result = engine.evolve(src, (first, second), telemetry=True)
+        query = routing.inspect_dispatch(engine, src, (first, second))
+        result = routing.evolve(engine, src, (first, second), telemetry=True)
     assert [
-        (row.key.batch, row.key.point, row.key.segment, row.start_ns, row.duration_ns)
+        (
+            row.key.batch_index,
+            row.key.point_id,
+            row.key.segment_index,
+            row.start_ns,
+            row.duration_ns,
+        )
         for row in query.rows
     ] == [
         (0, 9, 0, 0.0, 1.0),
@@ -54,11 +61,11 @@ def test_later_short_circuit_keeps_an_earlier_guard_rejection():
     )
     with (
         closing(source()) as src,
-        closing(
-            Engine(1, families=("multitone_rwa", "dop853"), backend="cpu")
-        ) as engine,
+        closing(Engine(1, backend="cpu")) as engine,
     ):
-        query = engine.inspect_dispatch(src, (timeline,))
+        query = routing.inspect_dispatch(
+            engine, src, (timeline,), families=("multitone_rwa", "dop853")
+        )
     assert len(query.rows) == count
     for row in query.rows:
         assert row.family == "dop853"
@@ -97,11 +104,15 @@ def test_floquet_query_runs_shared_guard_but_defers_local_frame(count):
         closing(
             ModelSource(np.eye(3, dtype=np.complex128) / 3, lambda level: model)
         ) as src,
-        closing(Engine(1, families=("floquet",))) as engine,
+        closing(Engine(1)) as engine,
     ):
-        query = engine.inspect_dispatch(src, (timeline,))
+        query = routing.inspect_dispatch(
+            engine, src, (timeline,), families=("floquet",)
+        )
         if count == 2:
-            evolved = engine.evolve(src, (timeline,), telemetry=True)
+            evolved = routing.evolve(
+                engine, src, (timeline,), telemetry=True, families=("floquet",)
+            )
             assert evolved.paths.segments_by_kernel == {"floquet": count}
     assert len(query.rows) == count
     for row in query.rows:
@@ -120,7 +131,7 @@ def test_query_marks_candidates_after_an_accepted_guard_as_untested():
     pulse = replace(track(2, EnvelopeSpec("constant")), amplitude=np.full(2, 1e-6))
     timeline = replace(batch(2), tracks=(pulse,))
     with closing(source()) as src, closing(Engine(1)) as engine:
-        query = engine.inspect_dispatch(src, (timeline,))
+        query = routing.inspect_dispatch(engine, src, (timeline,))
     for row in query.rows:
         assert row.family == "dyson"
         assert row.candidates[0].guard == "accepted"

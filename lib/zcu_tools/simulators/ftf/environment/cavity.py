@@ -1,6 +1,6 @@
 """Sequential FTF density and dominant-branch cavity memory composition."""
 
-from collections.abc import Callable, Generator, Mapping
+from collections.abc import Callable, Collection, Generator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass, field, replace
 from hashlib import sha256
@@ -8,6 +8,7 @@ from hashlib import sha256
 import numpy as np
 from numpy.typing import NDArray
 
+from zcu_tools.simulate import routing
 from zcu_tools.simulate.adc import (
     CavityAverageCache,
     ProjectionChain,
@@ -23,6 +24,7 @@ from zcu_tools.simulate.evolution import (
     EvolutionResult,
     FluxSchedule,
     FluxWaveform,
+    ModelSource,
     NoValidKernel,
     PathDiagnostics,
     SampledRWAProbeMemo,
@@ -57,7 +59,7 @@ class ProjectiveCapture:
         span: tuple[float, float],
         provenance: dict[str, object],
     ) -> Generator[None]:
-        """Associate one Engine.evolve's recording with its FTF origin.
+        """Associate one routing.evolve's recording with its FTF origin.
 
         round_index is the zero-based software round. point is the original
         flattened C-order acquisition index. span gives the absolute start and
@@ -94,16 +96,18 @@ class CavityEvolutionOptions:
 
     key: Complete caller preparation digest, including downstream ADC inputs.
     telemetry: Whether evolution collects per-family CPU and routing reports.
+    families: Allowlist applied to every evolution span. None allows all families.
     cancel: Read-only query checked before each projective node advances and
         at Engine checkpoints, or None to disable Stop. Cancellation raises
         Cancelled and returns no partial composition.
-    evolving: Scope around each Engine.evolve, including failed calls.
+    evolving: Scope around each routing.evolve, including failed calls.
     reading: Scope around cavity field propagation and population readout.
         Both scopes default to no observation and must not suppress errors.
     """
 
     key: bytes
     telemetry: bool
+    families: Collection[str] | None = None
     capture: CaptureBuffer | None = None
     """Acquire-owned buffer forwarded to every evolve, or None to disable recording."""
     cancel: CancellationQuery | None = None
@@ -113,6 +117,32 @@ class CavityEvolutionOptions:
     projective_capture: ProjectiveCapture | None = None
     probe_memo: SampledRWAProbeMemo | None = None
     """Preparation-owned sampled guard memo, or None to use only evolve-local facts."""
+
+    def evolve_span(
+        self,
+        engine: Engine,
+        source: ModelSource,
+        batches: Sequence[TimelineBatch],
+        *,
+        reuse_key: bytes | None = None,
+    ) -> EvolutionResult:
+        """Evolve one span with this preparation's shared policy and controls.
+
+        reuse_key registers routing facts for a retained result; None skips it.
+        The caller owns timing and capture provenance around the call.
+        """
+        return routing.evolve(
+            engine,
+            source,
+            batches,
+            families=self.families,
+            budget=EVOLUTION_BUDGET,
+            cancel=self.cancel,
+            telemetry=self.telemetry,
+            capture=self.capture,
+            probe_memo=self.probe_memo,
+            reuse_key=reuse_key,
+        )
 
 
 @dataclass
@@ -399,15 +429,8 @@ def _evolve_outcomes(
         )
         with recording, options.evolving(), engine.defer_stark_order_warnings():
             try:
-                result = engine.evolve(
-                    facts.source,
-                    batches,
-                    budget=EVOLUTION_BUDGET,
-                    cancel=options.cancel,
-                    telemetry=options.telemetry,
-                    capture=options.capture,
-                    probe_memo=options.probe_memo,
-                    reuse_key=key,
+                result = options.evolve_span(
+                    engine, facts.source, batches, reuse_key=key
                 )
             except Cancelled:
                 raise
@@ -676,15 +699,8 @@ class _ChainSolves:
         location = f"FTF projective point {point} span [{start:g}, {end:g}] ns event {layer.event}"
         with recording, options.evolving(), engine.defer_stark_order_warnings():
             try:
-                result = engine.evolve(
-                    self.facts.source,
-                    batches,
-                    budget=EVOLUTION_BUDGET,
-                    cancel=options.cancel,
-                    telemetry=options.telemetry,
-                    capture=options.capture,
-                    probe_memo=options.probe_memo,
-                    reuse_key=key,
+                result = options.evolve_span(
+                    engine, self.facts.source, batches, reuse_key=key
                 )
             except Cancelled:
                 raise
@@ -882,7 +898,8 @@ def evolve_plans(
     With no cavity drives, retains the original single evolve call without
     continuation inputs. Undriven templates in mixed acquires also evolve once.
     Returns the final point-aligned EvolutionResult with merged author diagnostics
-    and every span reuse digest. Call Engine.reuse for all digests before reusing
+    and every span reuse digest. Call routing.reuse with the same allowlist
+    for all digests before reusing
     a retained result. Density validation and propagation failures pass through
     unchanged; no normalization, clipping or solver correction is performed.
     No engine model source, drive phase, envelope origin or flux is rebuilt.
@@ -894,14 +911,10 @@ def evolve_plans(
     """
     if not any(any(plan.cavity_drives) for plan in plans):
         with options.evolving():
-            return engine.evolve(
+            return options.evolve_span(
+                engine,
                 facts.source,
                 tuple(plan.batch for plan in plans),
-                budget=EVOLUTION_BUDGET,
-                cancel=options.cancel,
-                telemetry=options.telemetry,
-                capture=options.capture,
-                probe_memo=options.probe_memo,
                 reuse_key=options.key,
             ), (options.key,)
     # ADR-0078: this composition alone owns the ADC memo's lifetime.
@@ -945,15 +958,8 @@ def _evolve_cavities(
     if plain:
         plain_key = sha256(b"ftf-no-cavity\0" + options.key).digest()
         with options.evolving():
-            result = engine.evolve(
-                facts.source,
-                plain,
-                budget=EVOLUTION_BUDGET,
-                cancel=options.cancel,
-                telemetry=options.telemetry,
-                capture=options.capture,
-                probe_memo=options.probe_memo,
-                reuse_key=plain_key,
+            result = options.evolve_span(
+                engine, facts.source, plain, reuse_key=plain_key
             )
         paths.append(result.paths)
         reuse_keys.append(plain_key)
@@ -968,15 +974,8 @@ def _evolve_cavities(
             batches = tuple(timeline.advance(step) for timeline in timelines)
         reuse_key = _span_key(options.key, step, batches)
         with options.evolving(), engine.defer_stark_order_warnings():
-            result = engine.evolve(
-                facts.source,
-                batches,
-                budget=EVOLUTION_BUDGET,
-                cancel=options.cancel,
-                telemetry=options.telemetry,
-                capture=options.capture,
-                probe_memo=options.probe_memo,
-                reuse_key=reuse_key,
+            result = options.evolve_span(
+                engine, facts.source, batches, reuse_key=reuse_key
             )
         paths.append(result.paths)
         reuse_keys.append(reuse_key)

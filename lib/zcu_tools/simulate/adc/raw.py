@@ -48,6 +48,8 @@ class PreparedRawShots:
     rtol/atol: positive finite tolerances for noiseless arbitrary-envelope
         baseline solves; no shot LUT or jump-time interpolation is used.
 
+    Each event starts in vacuum. Preparation evaluates no raw responses, draws
+    no shots, and does not diagnose residual fields between events.
     The preparation stores no plans, identity, counts, shot paths, noisy IQ or RNG.
     bind returns a per-round source without plan reuse. Materialize alone draws
     shots. Each source keeps its preparation alive independently of cache eviction or

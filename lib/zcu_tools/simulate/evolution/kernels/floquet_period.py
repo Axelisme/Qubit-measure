@@ -9,7 +9,7 @@ from numba import njit
 from numpy.typing import NDArray
 from scipy.linalg import expm
 
-from ..kernel import ApplyContext, KernelContext, Prepared, SegmentTable
+from ..kernel import ApplyContext, GuardResult, KernelContext, Prepared, SegmentTable
 from ..secular import SecularModel
 from ..workplan import ResourceHandle, WorkPlan
 from . import _period_sambe
@@ -806,17 +806,33 @@ class FloquetPeriodKernel:
         context: KernelContext,
     ) -> NDArray[np.bool_]:
         """Return row-local constant-tone, carrier and splitting-estimate validity."""
-        source, budget = context.source, context.budget
-        _check_budget(budget)
-        accepted = np.zeros(len(rows), dtype=np.bool_)
-        for index, row in enumerate(rows):
-            if table.tones[row] != 1:
-                continue
-            envelope = table.envelopes[int(table.tone_envelope[row, 0])]
+        return self.assess_guard(table, rows, context).accepted
+
+    @staticmethod
+    def _preconditions(
+        table: SegmentTable, rows: NDArray[np.int64]
+    ) -> NDArray[np.bool_]:
+        executable = table.tones[rows] == 1
+        selected = rows[executable]
+        if len(selected):
+            executable[executable] = table.constant_envelopes(selected) & (
+                np.abs(table.tone_frequency_ghz[selected, 0]) >= MIN_FREQUENCY_GHZ
+            )
+        return executable
+
+    def assess_guard(
+        self, table: SegmentTable, rows: NDArray[np.int64], context: KernelContext
+    ) -> GuardResult:
+        _check_budget(context.budget)
+        executable = self._preconditions(table, rows)
+        reason = "requires one constant tone with |carrier| >= 0.03 GHz at fixed flux"
+        if not context.check_guard:
+            return GuardResult(executable, precondition=reason)
+        accepted = executable.copy()
+        for index in np.flatnonzero(executable):
+            row = rows[index]
             frequency = float(table.tone_frequency_ghz[row, 0])
-            if envelope.kind != "constant" or abs(frequency) < MIN_FREQUENCY_GHZ:
-                continue
-            model = table.model(source, row)
+            model = table.model(context.source, row)
             estimate = table.duration_ns[row] * split_rate(
                 model,
                 int(table.tone_port[row, 0]),
@@ -825,7 +841,9 @@ class FloquetPeriodKernel:
                 context.work_plan,
             )
             accepted[index] = estimate <= _MAX_SPLIT_ESTIMATE * _MAX_SUBDIVISIONS**2
-        return accepted
+        return GuardResult(
+            accepted, accuracy_failed=executable & ~accepted, precondition=reason
+        )
 
     def prepare_keys(
         self, table: SegmentTable, rows: NDArray[np.int64], context: KernelContext
@@ -865,8 +883,8 @@ class FloquetPeriodKernel:
     ) -> Prepared:
         """Build immutable periods with dispatch-selected builders/work ceilings.
 
-        keys and rows are aligned representatives that must pass the scalar
-        guard. Contexts carrying planner records reuse fixed gain dependencies;
+        Keys and rows are aligned representatives that must satisfy the carrier
+        and envelope requirements. Contexts carrying planner records reuse fixed gain dependencies;
         standalone WorkPlans use independent builders without gain sharing.
         """
         source, budget = context.source, context.budget
@@ -875,8 +893,10 @@ class FloquetPeriodKernel:
             keys, self.prepare_keys(table, rows, context)
         ):
             raise ValueError("Floquet period representatives must match keys")
-        if not self.guard(table, rows, context).all():
-            raise ValueError("Floquet period representatives must pass guard")
+        if not self._preconditions(table, rows).all():
+            raise ValueError(
+                "Floquet period representatives require a supported constant tone"
+            )
         entries = []
         for key in keys:
             model = source.shifted_model(

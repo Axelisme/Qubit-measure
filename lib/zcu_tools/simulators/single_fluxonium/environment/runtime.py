@@ -10,6 +10,7 @@ from time import monotonic
 from typing import Literal
 
 import numpy as np
+from numpy.typing import NDArray
 from qick import QickConfig
 
 from zcu_tools.device import DeviceManager, FakeDevice, FakeDeviceInfo
@@ -23,6 +24,7 @@ from zcu_tools.program.v2.simulation import (
     SimulationTiming,
 )
 from zcu_tools.resources.simulation_schema import Receiver
+from zcu_tools.simulate import routing
 from zcu_tools.simulate.adc import (
     ChannelReadout,
     PreparedRawShots,
@@ -48,7 +50,6 @@ from zcu_tools.simulate.evolution import (
     Engine,
     ModelSource,
     PathDiagnostics,
-    RoutingHistory,
     batch_populations,
 )
 from zcu_tools.simulate.fluxonium import (
@@ -57,6 +58,7 @@ from zcu_tools.simulate.fluxonium import (
 )
 from zcu_tools.simulators.capture import AcquireCaptureSettings
 from zcu_tools.simulators.environment import SimulationEnvironment
+from zcu_tools.simulators.readout_diagnostics import warn_acquire_residual_photons
 from zcu_tools.simulators.readout_limits import ReadoutPhotonWarnings
 from zcu_tools.simulators.single_fluxonium.config import (
     load_single_fluxonium,
@@ -128,7 +130,7 @@ def _build_structure(
 def _build_facts(
     settings: SingleFluxoniumSettings,
     model: SingleFluxoniumModel,
-    history: RoutingHistory | None,
+    history: routing.RoutingHistory | None,
 ) -> SingleFluxoniumFacts:
     qubit = settings.chip.qubit
     charge = model.charge_operator()
@@ -182,6 +184,8 @@ class SingleFluxoniumRuntimeOptions:
 
     engine: fresh exclusive Engine transferred to the source, closed by close().
         None creates an Engine with 4 MiB routing-facts residency.
+    families: allowlist for evolution and reuse. None permits all families;
+        unknown names raise when the source is constructed.
     history: borrowed routing history for every rebuilt ModelSource. None lets
         each ModelSource own its history. Clearing it invalidates preparation reuse.
     clock: shared environment SimulationClock; source never closes/resets it.
@@ -195,7 +199,8 @@ class SingleFluxoniumRuntimeOptions:
     engine: Engine | None = None
     clock: SimulationClock | None = None
     truth_log: Path | None = None
-    history: RoutingHistory | None = None
+    history: routing.RoutingHistory | None = None
+    families: Collection[str] | None = None
     readout_limit: ReadoutLimitPolicy | None = None
 
 
@@ -219,14 +224,8 @@ class SingleFluxoniumSource:
     do not. No noisy result or sampling identity enters retained preparations.
     readout_kind selects one pulse or coherent mux tones per block on the same
     physical cavity. It does not add receivers, coupling or hardware routes.
-    runtime selects execution resources through SingleFluxoniumRuntimeOptions;
-    None uses that record's defaults.
-    An injected engine transfers exclusive ownership to this source; shared
-    clocks remain environment-owned. Its cache caps do not bound process RSS.
-    runtime.clock optionally supplies the environment's shared SimulationClock;
-    None creates a standalone clock. runtime.truth_log selects a private JSONL
-    file; None uses a fresh session directory. Only enabled drift writes truth.
-    The caller owns devices, including after source close.
+    runtime uses SingleFluxoniumRuntimeOptions; None uses its defaults.
+    Cache caps do not bound process RSS.
     paths holds this acquire's Engine diagnostics, including completed spans
     before failure and zero-CPU reports for reused preparations. evolve_wall_s
     sums Engine calls; readout_wall_s sums ADC preparation and round sampling.
@@ -280,6 +279,7 @@ class SingleFluxoniumSource:
         self._drift: CoherenceDrift | None = None
         self._effective_settings = settings
         self._pending_acquire = False
+        self._families = routing.resolve_families(runtime.families)
         self.engine = Engine(workers=1) if runtime.engine is None else runtime.engine
         self._history = runtime.history
         self._prepared: SingleFluxoniumPreparation | None = None
@@ -618,6 +618,7 @@ class SingleFluxoniumSource:
         readout: ProjectionReadout | ProjectionChain,
         facts: SingleFluxoniumFacts,
         validated: SingleFluxoniumPreflight,
+        points: NDArray[np.int64] | None,
     ) -> tuple[tuple[ChannelReadout, ...], PreparedRawShots]:
         request = validated.request
         started = monotonic()
@@ -645,15 +646,46 @@ class SingleFluxoniumSource:
                 rtol=self.settings.numerics.solver.rtol,
                 atol=self.settings.numerics.solver.atol,
             )
+            warn_acquire_residual_photons(
+                raw.batches[0][1],
+                (
+                    (plan.batch.points, plan.projective_reads, plan.terminal_pulses)
+                    for plan in validated.plans[0]
+                ),
+                points=points,
+            )
             return tuple(channels), raw
         finally:
             self.readout_wall_s = (self.readout_wall_s or 0.0) + (monotonic() - started)
+
+    def _preparation_key(
+        self, validated: SingleFluxoniumPreflight, points: NDArray[np.int64] | None
+    ) -> bytes:
+        request = validated.request
+        return template_batch_digest(
+            repr(
+                (
+                    self._facts_key,
+                    request.time_base,
+                    request.point_dims,
+                    request.loop_dims,
+                    request.avg_level,
+                    request.mode,
+                    request.reps,
+                    request.readouts,
+                    validated.receivers,
+                )
+            ).encode(),
+            request.templates,
+            suffix=b"" if points is None else points.tobytes(),
+        )
 
     def prepare_readouts(
         self,
         validated: SingleFluxoniumPreflight,
         *,
         cancel: CancellationQuery | None = None,
+        points: NDArray[np.int64] | None = None,
     ) -> SingleFluxoniumPreparation:
         """Prepare all validated ADCs with one common projection chain.
 
@@ -669,7 +701,7 @@ class SingleFluxoniumSource:
         key a single resident. All templates must share their logical event/grid
         layout; conflicts raise ValueError naming templates before evolution.
         Triggered nonterminal blocks project into DC rank-1 outcomes and continue
-        through Engine.evolve. Untriggered cavity drives raise ValueError.
+        through routing.evolve. Untriggered cavity drives raise ValueError.
         At each point, source states below numerics.projection_prune_floor use
         identity transition rows. Preparation retains the Markov chain and
         author-only projection_diagnostics; no history enumeration is needed.
@@ -677,34 +709,33 @@ class SingleFluxoniumSource:
         ADC normalization is the sole probability repair. Errors clear partial
         preparations; they propagate without a result.
         cancel is checked between evolution chunks; None disables cancellation.
+        points maps each request row to its experimental (acquire) point number.
+        It must be int64 with one entry per request point, or ValueError is raised.
+        None uses the request's own point indices. A new preparation diagnoses
+        residual fields once for the physical line; a cache hit does not rewarn.
         """
         self._require_open()
         request, snapshot = validated.request, validated.snapshot
+        if points is not None and (
+            points.dtype != np.int64 or points.shape != (prod(request.point_dims),)
+        ):
+            raise ValueError("points must provide one int64 index per request point")
         if validated.settings != self.settings:
             raise ValueError("preflight settings changed before preparation")
         try:
             facts = self.model_facts(snapshot)
-            key = template_batch_digest(
-                repr(
-                    (
-                        self._facts_key,
-                        request.time_base,
-                        request.point_dims,
-                        request.loop_dims,
-                        request.avg_level,
-                        request.mode,
-                        request.reps,
-                        request.readouts,
-                        validated.receivers,
-                    )
-                ).encode(),
-                request.templates,
-            )
+            key = self._preparation_key(validated, points)
             if (
                 self._prepared is not None
                 and self._prepared.key == key
                 and all(
-                    self.engine.reuse(facts.source, span_key, cancel=cancel)
+                    routing.reuse(
+                        self.engine,
+                        facts.source,
+                        span_key,
+                        families=self._families,
+                        cancel=cancel,
+                    )
                     for span_key in self._prepared.reuse_keys
                 )
             ):
@@ -730,7 +761,9 @@ class SingleFluxoniumSource:
                     capture=self.capture,
                 )
                 try:
-                    projected = runner.prepare(plans, request.point_dims, key)
+                    projected = runner.prepare(
+                        plans, request.point_dims, key, families=self._families
+                    )
                 finally:
                     self.evolve_wall_s = sum_stage_seconds(
                         (self.evolve_wall_s, runner.evolve_wall_s)
@@ -747,9 +780,11 @@ class SingleFluxoniumSource:
             else:
                 started = monotonic()
                 try:
-                    evolved = self.engine.evolve(
+                    evolved = routing.evolve(
+                        self.engine,
                         facts.source,
                         tuple(plan.batch for plan in plans),
+                        families=self._families,
                         cancel=cancel,
                         reuse_key=key,
                         telemetry=True,
@@ -772,7 +807,7 @@ class SingleFluxoniumSource:
                     evolved.paths,
                 )
             probabilities.setflags(write=False)
-            channels, raw = self._prepare_adc(readout, facts, validated)
+            channels, raw = self._prepare_adc(readout, facts, validated, points)
             self._observe_photon_limits(facts, validated, readout)
             self._prepared = SingleFluxoniumPreparation(
                 key, probabilities, channels, raw, paths, reuse_keys, diagnostics
@@ -861,7 +896,7 @@ def single_fluxonium(  # noqa: PLR0913  # tolerated: independent optional inputs
     workers: int = 1,
     clock: SimulationClock | None = None,
     truth_log: Path | None = None,
-    history: RoutingHistory | None = None,
+    history: routing.RoutingHistory | None = None,
     families: Collection[str] | None = None,
     readout_preset: ReadoutPreset = "single_fluxonium",
 ) -> SimulationEnvironment:
@@ -903,6 +938,7 @@ def single_fluxonium(  # noqa: PLR0913  # tolerated: independent optional inputs
         if isinstance(configuration, SingleFluxoniumSettings)
         else load_single_fluxonium(configuration)
     )
+    families = routing.resolve_families(families)
     devices = DeviceManager()
     source: SingleFluxoniumSource | None = None
     try:
@@ -925,7 +961,8 @@ def single_fluxonium(  # noqa: PLR0913  # tolerated: independent optional inputs
             settings,
             devices,
             runtime=SingleFluxoniumRuntimeOptions(
-                engine=Engine(workers=workers, families=families),
+                engine=Engine(workers=workers),
+                families=families,
                 history=history,
                 clock=sim_clock,
                 truth_log=truth_log,

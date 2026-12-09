@@ -33,16 +33,19 @@ The host calls `env.close()` after acquisitions finish, then closes its devices 
 Backend close leaves all seven DC drivers untouched. Delivered raw sources retain their
 noiseless ADC inputs after later acquisitions and backend close.
 
-Pass `history=RoutingHistory()` from `zcu_tools.simulate.evolution` to lend one
+Pass `history=RoutingHistory()` from `zcu_tools.simulate.routing` to lend one
 history to all six model sources, including rebuilt sources. Closing the backend
 does not clear borrowed history. With `history=None`, each source owns a separate
 history. After acquires drain, `history.clear()` forces fresh solves without
 resetting sampling streams, simulated time or model caches.
 `families={"t4", "dop853"}` restricts every cavity's evolution spans, including
-projective continuations. Unknown names raise at construction; an unavailable
-domain raises at acquire without bypassing guards or falling back outside the
-whitelist. Omitting both keywords preserves default routing. Neither control
-belongs in physical YAML or program cfg.
+projective continuations. Each single-cavity source passes the allowlist to
+`routing.evolve` and `routing.reuse`. Unknown names raise at construction.
+Routing never falls back outside the allowlist. If no allowed candidate can
+run, acquire raises; a checked but executable accuracy refusal can still run
+with a warning. Omitting both keywords keeps default routing. The factory does
+not expose per-segment instructions. Neither control belongs in physical YAML
+or program cfg.
 
 `workers` selects each cavity Engine's parallel width across timelines and
 keeps the direct-call default of 1. Values below 1 raise `ValueError` through
@@ -122,7 +125,12 @@ ADC, templates and layouts. Different sources may have different topologies.
 
 Each cavity prepares one complete projection history through single's public
 `prepare_readouts`. An ADC may omit herald or terminal observations without
-losing their logical event identity. ADCs observing the same event share its
+losing their logical event identity. ADC starts every read from vacuum.
+The [ADC residual-field diagnostic](../../../simulate/adc/README.md#residual-field-between-reads)
+runs once per cavity preparation and reports original acquire point numbers,
+not cavity group row numbers. Residual fields do not affect simulated IQ or
+qubit evolution.
+ADCs observing the same event share its
 CTMC path. Independent cavities keep separate histories and sampling streams.
 Projection uses rank-1 DC energy states, not groups inferred from IQ separation.
 ADC jumps during herald affect IQ but do not feed back into later evolution.

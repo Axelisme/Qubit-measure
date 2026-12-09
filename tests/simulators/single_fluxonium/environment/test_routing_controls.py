@@ -1,19 +1,28 @@
 """Source routing diagnostics and builder-visible acquisition controls."""
 
+from contextlib import ExitStack, closing
+from dataclasses import replace
+
 import numpy as np
 import pytest
 from zcu_tools.program.v2.modules.delay import SoftDelay
 from zcu_tools.program.v2.modules.pulse import PulseCfg
 from zcu_tools.program.v2.modules.readout import PulseReadoutCfg
 from zcu_tools.program.v2.modules.waveform import ConstWaveformCfg
-from zcu_tools.simulate.evolution import RoutingHistory
+from zcu_tools.simulate import routing
+from zcu_tools.simulate.evolution import (
+    CaptureBuffer,
+    Engine,
+    read_capture_metadata,
+)
+from zcu_tools.simulate.routing import RoutingHistory
 from zcu_tools.simulators.single_fluxonium.config import parse_single_fluxonium
 from zcu_tools.simulators.single_fluxonium.environment import runtime
 
 from tests.program._profiles import profile_soccfg
 from tests.program._timeline import compile_modules
 from tests.simulators._engine import EngineDouble, controlled_engine
-from tests.simulators._sources import single_environment
+from tests.simulators._sources import own_environment, single_environment
 from tests.simulators.single_fluxonium.environment._inputs import settings
 
 pytestmark = pytest.mark.sim
@@ -74,7 +83,7 @@ def test_source_passes_projective_spans_and_honors_engine_reuse_answer():
             config,
             env.devices,
             runtime=runtime.SingleFluxoniumRuntimeOptions(
-                engine=EngineDouble(workers=1, families={"t4"}), history=history
+                engine=EngineDouble(workers=1), families={"t4"}, history=history
             ),
         )
         try:
@@ -103,6 +112,57 @@ def test_source_passes_projective_spans_and_honors_engine_reuse_answer():
             env.close()
         finally:
             env.devices.close_all_devices()
+
+
+def test_segment_route_targets_first_retained_single_continuation_span():
+    config = routing_settings()
+    with ExitStack() as stack:
+        env = own_environment(
+            stack, single_environment(config, soccfg=profile_soccfg("single_fluxonium"))
+        )
+        recorder = EngineDouble()
+        source = stack.enter_context(
+            closing(
+                runtime.SingleFluxoniumSource(
+                    config,
+                    env.devices,
+                    runtime=runtime.SingleFluxoniumRuntimeOptions(engine=recorder),
+                )
+            )
+        )
+        read_program(env).acquire(env.soc, progress=False)
+        request = env.soc.binding.rounds[0].acquire
+        (template,) = request.templates
+        request = replace(
+            request,
+            point_dims=(2,),
+            point_names=("sweep",),
+            loop_dims=(1, 2),
+            templates=(replace(template, points=np.array([1])), template),
+        )
+        source.prepare(request, source.snapshot())
+        model, batches = next(
+            (model, batches)
+            for model, batches in recorder.calls
+            if batches[0].points.tolist() == [1]
+            and batches[0].start_ns is not None
+            and batches[0].start_ns[0] > 0
+        )
+        engine = stack.enter_context(closing(Engine(1, backend="cpu")))
+        capture = CaptureBuffer()
+        routing.evolve(
+            engine,
+            model,
+            batches,
+            routes={routing.RowKey(0, 1, 0): routing.Use("dop853", check_guard=False)},
+            capture=capture,
+        )
+    (actual,) = read_capture_metadata(capture.records[0])["routes"]
+    herald, terminal = (
+        request.time_base.ns(event.start_ticks[0]) for event in template.events
+    )
+    assert (actual["point"], actual["segment"], actual["start_ns"]) == (1, 0, herald)
+    assert (actual["family"], actual["duration_ns"]) == ("dop853", terminal - herald)
 
 
 def test_builder_close_preserves_borrowed_history():

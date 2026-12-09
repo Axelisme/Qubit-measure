@@ -67,7 +67,9 @@ class SingleFluxoniumPlan:
     projective_reads: tuple[tuple[ProjectiveRead, ...], ...]
     """Per-point DC rank-1 projection times and associated physical blocks."""
     terminal_pulses: tuple[tuple[ReadoutPulse, ...], ...]
-    """Per-point physical terminal pulses, independent of receiver observations."""
+    """Final read owner tones per batch point, from ReadoutPartition.terminal_pulses.
+    These pulses are independent of the receiver's grids, in pulse-local phase at zero GHz.
+    """
 
 
 def validate_readout_layout(plans: tuple[SingleFluxoniumPlan, ...]) -> None:
@@ -82,7 +84,7 @@ def validate_readout_layout(plans: tuple[SingleFluxoniumPlan, ...]) -> None:
 
 
 def template_digest(template: TimelineTemplate) -> bytes:
-    """Hash borrowed control/readout content in one compiled, unchanged template."""
+    """Hash all template controls and grids for exact plan and preparation reuse."""
     digest = sha256(b"single-fluxonium-template-v1")
     for array in (template.points, template.duration_ticks):
         digest.update(repr((array.dtype.str, array.shape)).encode())
@@ -119,12 +121,13 @@ def template_digest(template: TimelineTemplate) -> bytes:
 
 
 def template_batch_digest(
-    prefix: bytes, templates: tuple[TimelineTemplate, ...]
+    prefix: bytes, templates: tuple[TimelineTemplate, ...], *, suffix: bytes = b""
 ) -> bytes:
-    """Hash caller-owned request metadata and complete template digests in order."""
+    """Hash the ordered template digests with caller-owned bytes before and after."""
     digest = sha256(prefix)
     for template in templates:
         digest.update(template_digest(template))
+    digest.update(suffix)
     return digest.digest()
 
 

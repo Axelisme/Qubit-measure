@@ -5,14 +5,17 @@ from threading import Event
 
 import numpy as np
 import pytest
+from zcu_tools.simulate import routing
 from zcu_tools.simulate.evolution import Engine
 
 from .._common_frame import batch, model_source, strict_lab
 
 
 def evolve(source, timeline, *, families: tuple[str, ...] | None = None):
-    with closing(Engine(1, families=families)) as engine:
-        return engine.evolve(source, (timeline,), cancel=Event(), budget=0.01)
+    with closing(Engine(1)) as engine:
+        return routing.evolve(
+            engine, source, (timeline,), cancel=Event(), budget=0.01, families=families
+        )
 
 
 @pytest.mark.parametrize(
@@ -95,8 +98,13 @@ def test_over_budget_and_expensive_rows_use_existing_fallback(gain, frequency):
     timeline = batch([16], gain=gain, frequency=frequency)
     result = evolve(source, timeline)
     assert result.paths.segments_by_kernel.get("common_frame", 0) == 0
-    with closing(
-        Engine(1, families=("multitone_rwa", "multitone_gate", "floquet", "dop853"))
-    ) as engine:
-        original = engine.evolve(source, (timeline,), cancel=Event(), budget=0.01)
+    with closing(Engine(1)) as engine:
+        original = routing.evolve(
+            engine,
+            source,
+            (timeline,),
+            cancel=Event(),
+            budget=0.01,
+            families=("multitone_rwa", "multitone_gate", "floquet", "dop853"),
+        )
     np.testing.assert_array_equal(result.densities, original.densities)

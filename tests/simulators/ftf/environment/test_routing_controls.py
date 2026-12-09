@@ -7,7 +7,7 @@ from zcu_tools.program.v2.modules.delay import SoftDelay
 from zcu_tools.program.v2.modules.readout import PulseReadoutCfg
 from zcu_tools.program.v2.modules.waveform import ConstWaveformCfg
 from zcu_tools.simulate.boundary import RoundRequest
-from zcu_tools.simulate.evolution import RoutingHistory
+from zcu_tools.simulate.routing import RoutingHistory
 from zcu_tools.simulators.ftf.environment import runtime
 
 from tests.program._profiles import profile_soccfg
@@ -68,7 +68,8 @@ def test_source_passes_projective_spans_and_honors_engine_reuse_answer():
             config,
             env.devices,
             soccfg=env.soccfg,
-            engine=EngineDouble(workers=1, families={"t4"}),
+            engine=EngineDouble(workers=1),
+            families={"t4"},
             history=history,
         )
         try:

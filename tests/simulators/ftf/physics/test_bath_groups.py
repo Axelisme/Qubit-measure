@@ -6,7 +6,7 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
-from zcu_tools.simulate import evolution
+from zcu_tools.simulate import evolution, routing
 from zcu_tools.simulators.ftf import physics as ftf
 from zcu_tools.simulators.ftf.physics.model import prefix_model_source
 
@@ -203,11 +203,15 @@ def test_ftf_full_and_secular_baths_evolve_the_same_density(
         closing(evolution.ModelSource(initial, lambda _: model)) as grouped,
         closing(evolution.ModelSource(initial, lambda _: split)) as independent,
         closing(evolution.ModelSource(initial, lambda _: full)) as complete,
-        closing(evolution.Engine(1, families=("t4",), backend="cpu")) as t4,
+        closing(evolution.Engine(1, backend="cpu")) as t4,
         closing(evolution.Engine(1, backend="cpu")) as engine,
     ):
-        secular = t4.evolve(grouped, (timeline,), budget=1e-9).densities
-        ungrouped = t4.evolve(independent, (timeline,), budget=1e-9).densities
-        explicit = engine.evolve(complete, (timeline,), budget=1e-9).densities
+        secular = routing.evolve(
+            t4, grouped, (timeline,), budget=1e-9, families=("t4",)
+        ).densities
+        ungrouped = routing.evolve(
+            t4, independent, (timeline,), budget=1e-9, families=("t4",)
+        ).densities
+        explicit = routing.evolve(engine, complete, (timeline,), budget=1e-9).densities
     assert np.max(np.abs(secular - ungrouped)) > 1e-3
     np.testing.assert_allclose(secular, explicit, rtol=0, atol=2e-7)

@@ -16,7 +16,6 @@ from zcu_tools.simulate.evolution import (
     FluxLevel,
     FluxTerm,
     ModelSource,
-    RoutingHistory,
     SecularDrive,
     SecularModel,
 )
@@ -25,6 +24,7 @@ from zcu_tools.simulate.resonator_mode import (
     ResonatorModeResult,
     build_resonator_mode,
 )
+from zcu_tools.simulate.routing import RoutingHistory
 
 from .coherence.purcell import calculate_purcell_t1_vs_flux
 from .coherence.rates import FluxoniumNoise, calculate_directional_loss_rates

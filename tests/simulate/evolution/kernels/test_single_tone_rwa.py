@@ -8,6 +8,7 @@ from threading import Event
 
 import numpy as np
 import pytest
+from zcu_tools.simulate import routing
 from zcu_tools.simulate.evolution import (
     DriveTrack,
     Engine,
@@ -209,8 +210,8 @@ def test_off_window_tone_preserves_full_density_at_readout():
     src = source_for([0.0, 0.71], [[0.002, 0.006], [0.006, -0.002]])
     batch = batch_for(table_for(0.6, 1.0, 24.0, 0.73))
     strict = converged_reference(src, batch)
-    with closing(Engine(1, families=("single_tone_rwa",))) as engine:
-        result = engine.evolve(src, (batch,))
+    with closing(Engine(1)) as engine:
+        result = routing.evolve(engine, src, (batch,), families=("single_tone_rwa",))
     assert result.paths.segments_by_kernel == {"single_tone_rwa": 1}
     error = density_error(result.densities, strict.density)
     assert error <= 2e-3, f"off-window full density error {error:.9g} > 2e-3"
@@ -219,7 +220,7 @@ def test_off_window_tone_preserves_full_density_at_readout():
 def test_constant_resonant_probe_uses_block_family():
     src = source_for([0.0, 0.3, 0.91], [[0, 0.01, 0], [0.01, 0, 0.002], [0, 0.002, 0]])
     with closing(Engine(1)) as engine:
-        result = engine.evolve(src, (batch_for(table_for()),), cancel=Event())
+        result = routing.evolve(engine, src, (batch_for(table_for()),), cancel=Event())
     assert result.paths.segments_by_kernel == {"single_tone_rwa": 1}
     # The independent oracle only needs full lab DOP853 evolution, not JIT
     # compilation of Floquet/Magnus or a second production integrator. Its
@@ -250,8 +251,8 @@ def test_complex_coherences_across_components_match_full_hamiltonian(
     src = ModelSource(np.outer(vector, vector.conj()), src.model)
     batch = batch_for(table_for(frequency=frequency, duration=duration, theta=-0.83))
     strict = converged_reference(src, batch)
-    with closing(Engine(1, families=("single_tone_rwa",))) as engine:
-        result = engine.evolve(src, (batch,))
+    with closing(Engine(1)) as engine:
+        result = routing.evolve(engine, src, (batch,), families=("single_tone_rwa",))
     if duration == 0:
         # Engine does not schedule an empty span; it returns the initial density.
         assert not result.paths.segments_by_kernel
@@ -277,10 +278,16 @@ def test_omitted_resonances_decline_and_retain_original_route(kind):
     assert kernel.guard(
         table, np.array([0]), KernelContext(src, 0.001, WorkPlan())
     ).tolist() == [False]
-    with closing(Engine(1, families=("dyson", "floquet_period", "t6"))) as engine:
-        expected = engine.evolve(src, (batch_for(table),), cancel=Event())
     with closing(Engine(1)) as engine:
-        result = engine.evolve(src, (batch_for(table),), cancel=Event())
+        expected = routing.evolve(
+            engine,
+            src,
+            (batch_for(table),),
+            cancel=Event(),
+            families=("dyson", "floquet_period", "t6"),
+        )
+    with closing(Engine(1)) as engine:
+        result = routing.evolve(engine, src, (batch_for(table),), cancel=Event())
     assert result.paths.segments_by_kernel == expected.paths.segments_by_kernel
     np.testing.assert_array_equal(result.densities, expected.densities)
 
@@ -294,10 +301,12 @@ def test_unomittable_single_photon_is_retained_beyond_initial_window(detuning):
         table, np.array([0]), KernelContext(src, 0.001, WorkPlan())
     ).tolist() == [True]
     with closing(Engine(1)) as engine:
-        result = engine.evolve(src, (batch_for(table),), cancel=Event())
+        result = routing.evolve(engine, src, (batch_for(table),), cancel=Event())
     assert result.paths.segments_by_kernel == {"single_tone_rwa": 1}
     with closing(Engine(1)) as engine:
-        reference = engine.evolve(src, (batch_for(table),), budget=1e-7, cancel=Event())
+        reference = routing.evolve(
+            engine, src, (batch_for(table),), budget=1e-7, cancel=Event()
+        )
     np.testing.assert_allclose(
         result.densities, reference.densities, atol=0.002, rtol=0
     )
@@ -311,10 +320,12 @@ def test_unomittable_two_photon_path_restores_its_first_order_edges():
         table, np.array([0]), KernelContext(src, 0.001, WorkPlan())
     ).tolist() == [True]
     with closing(Engine(1)) as engine:
-        result = engine.evolve(src, (batch_for(table),), cancel=Event())
+        result = routing.evolve(engine, src, (batch_for(table),), cancel=Event())
     assert result.paths.segments_by_kernel == {"single_tone_rwa": 1}
     with closing(Engine(1)) as engine:
-        reference = engine.evolve(src, (batch_for(table),), budget=1e-7, cancel=Event())
+        reference = routing.evolve(
+            engine, src, (batch_for(table),), budget=1e-7, cancel=Event()
+        )
     np.testing.assert_allclose(
         result.densities, reference.densities, atol=0.002, rtol=0
     )
@@ -380,9 +391,15 @@ def test_restored_graph_over_block_limit_keeps_original_route():
     assert kernel.guard(
         table, np.array([0]), KernelContext(src, 0.001, WorkPlan())
     ).tolist() == [False]
-    with closing(Engine(1, families=("dyson", "floquet_period", "t6"))) as engine:
-        expected = engine.evolve(src, (batch_for(table),), cancel=Event())
     with closing(Engine(1)) as engine:
-        result = engine.evolve(src, (batch_for(table),), cancel=Event())
+        expected = routing.evolve(
+            engine,
+            src,
+            (batch_for(table),),
+            cancel=Event(),
+            families=("dyson", "floquet_period", "t6"),
+        )
+    with closing(Engine(1)) as engine:
+        result = routing.evolve(engine, src, (batch_for(table),), cancel=Event())
     assert result.paths.segments_by_kernel == expected.paths.segments_by_kernel
     np.testing.assert_array_equal(result.densities, expected.densities)

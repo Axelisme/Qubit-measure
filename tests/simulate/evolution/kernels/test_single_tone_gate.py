@@ -7,6 +7,7 @@ from threading import Event
 import numpy as np
 import pytest
 import scipy.integrate
+from zcu_tools.simulate import routing
 from zcu_tools.simulate.evolution import (
     DriveTrack,
     Engine,
@@ -14,7 +15,6 @@ from zcu_tools.simulate.evolution import (
     FluxSchedule,
     FluxWaveform,
     ModelSource,
-    RoutingHistory,
     SecularDrive,
     SecularModel,
     SegmentShift,
@@ -29,6 +29,7 @@ from zcu_tools.simulate.evolution.kernel import (
 from zcu_tools.simulate.evolution.kernels import REGISTRY
 from zcu_tools.simulate.evolution.kernels._rwa_gate import GatePrepared
 from zcu_tools.simulate.evolution.workplan import WorkPlan
+from zcu_tools.simulate.routing import RoutingHistory
 
 from tests.simulate.evolution.contract.kernel_suite import KernelCase, reference
 
@@ -94,13 +95,17 @@ def test_inventory_amortizes_once_but_small_inventory_stays_sambe_even_when_warm
 
     monkeypatch.setattr(scipy.integrate, "solve_ivp", observed)
     with closing(Engine(1)) as engine:
-        cold_small = engine.evolve(source(), (batch(2),), cancel=Event())
+        cold_small = routing.evolve(engine, source(), (batch(2),), cancel=Event())
         assert cold_small.paths.segments_by_kernel.get("shaped_sambe") == 2
         for phase in (0.0, 0.713):
-            result = engine.evolve(source(), (batch(1024, phase),), cancel=Event())
+            result = routing.evolve(
+                engine, source(), (batch(1024, phase),), cancel=Event()
+            )
             assert result.paths.segments_by_kernel.get("single_tone_gate") == 1024
         assert len(calls) == 0, "single-tone cold builds stay in compiled integration"
-        warm_small = engine.evolve(source(), (batch(2, 0.713),), cancel=Event())
+        warm_small = routing.evolve(
+            engine, source(), (batch(2, 0.713),), cancel=Event()
+        )
         assert (
             warm_small.paths.segments_by_kernel == cold_small.paths.segments_by_kernel
         )
@@ -110,10 +115,10 @@ def test_source_history_amortizes_later_small_acquire_and_invalidates_old_memo()
     src = source()
     with closing(Engine(1)) as engine:
         small = batch(2)
-        cold = engine.evolve(src, (small,), cancel=Event())
+        cold = routing.evolve(engine, src, (small,), cancel=Event())
         assert cold.paths.segments_by_kernel.get("shaped_sambe") == 2
-        engine.evolve(src, (batch(160),), cancel=Event())
-        later = engine.evolve(src, (small,), cancel=Event())
+        routing.evolve(engine, src, (batch(160),), cancel=Event())
+        later = routing.evolve(engine, src, (small,), cancel=Event())
         assert later.paths.segments_by_kernel.get("single_tone_gate") == 2
 
 
@@ -126,10 +131,14 @@ def test_dispatch_query_preserves_later_small_acquire_route_and_density():
         closing(source()) as small_reference,
         closing(Engine(1)) as engine,
     ):
-        query = engine.inspect_dispatch(inspected, (large,))
-        evolved_large = engine.evolve(large_reference, (large,), telemetry=True)
-        evolved_small = engine.evolve(small_reference, (small,), telemetry=True)
-        after_query = engine.evolve(inspected, (small,), telemetry=True)
+        query = routing.inspect_dispatch(engine, inspected, (large,))
+        evolved_large = routing.evolve(
+            engine, large_reference, (large,), telemetry=True
+        )
+        evolved_small = routing.evolve(
+            engine, small_reference, (small,), telemetry=True
+        )
+        after_query = routing.evolve(engine, inspected, (small,), telemetry=True)
 
     assert sum(row.family == "single_tone_gate" for row in query.rows) == 160
     for family, count in evolved_large.paths.segments_by_kernel.items():
@@ -147,11 +156,11 @@ def test_borrowed_history_survives_source_close_and_amortizes_later_acquire():
     history = RoutingHistory()
     first = source(history)
     with closing(Engine(1)) as engine:
-        cold = engine.evolve(first, (batch(2),))
+        cold = routing.evolve(engine, first, (batch(2),))
         assert cold.paths.segments_by_kernel.get("shaped_sambe") == 2
-        engine.evolve(first, (batch(160),))
+        routing.evolve(engine, first, (batch(160),))
         first.close()
-        later = engine.evolve(source(history), (batch(2),))
+        later = routing.evolve(engine, source(history), (batch(2),))
         assert later.paths.segments_by_kernel.get("single_tone_gate") == 2
 
 
@@ -163,13 +172,13 @@ def test_clear_invalidates_retained_preparation_until_evolved_again(driven):
     if not driven:
         small = replace(small, tracks=())
     with closing(Engine(1)) as engine:
-        before = engine.evolve(src, (small,), reuse_key=b"small")
-        assert engine.reuse(src, b"small")
+        before = routing.evolve(engine, src, (small,), reuse_key=b"small")
+        assert routing.reuse(engine, src, b"small")
         history.clear()
-        assert not engine.reuse(src, b"small")
-        assert not engine.reuse(src, b"small")
-        after = engine.evolve(src, (small,), reuse_key=b"small")
-        assert engine.reuse(src, b"small")
+        assert not routing.reuse(engine, src, b"small")
+        assert not routing.reuse(engine, src, b"small")
+        after = routing.evolve(engine, src, (small,), reuse_key=b"small")
+        assert routing.reuse(engine, src, b"small")
         assert after.paths.segments_by_kernel == before.paths.segments_by_kernel
         np.testing.assert_array_equal(after.densities, before.densities)
 
@@ -183,13 +192,13 @@ def test_owned_source_close_invalidates_retained_preparation_until_evolved_again
     if not driven:
         small = replace(small, tracks=())
     with closing(Engine(1)) as engine:
-        before = engine.evolve(src, (small,), reuse_key=b"small")
-        assert engine.reuse(src, b"small")
+        before = routing.evolve(engine, src, (small,), reuse_key=b"small")
+        assert routing.reuse(engine, src, b"small")
         src.close()
-        assert not engine.reuse(src, b"small")
-        assert not engine.reuse(src, b"small")
-        after = engine.evolve(src, (small,), reuse_key=b"small")
-        assert engine.reuse(src, b"small")
+        assert not routing.reuse(engine, src, b"small")
+        assert not routing.reuse(engine, src, b"small")
+        after = routing.evolve(engine, src, (small,), reuse_key=b"small")
+        assert routing.reuse(engine, src, b"small")
         assert after.paths.segments_by_kernel == before.paths.segments_by_kernel
         np.testing.assert_array_equal(after.densities, before.densities)
 
@@ -199,21 +208,21 @@ def test_clear_restores_cold_route_without_changing_density_or_model_cache():
     src = source(history)
     small = batch(2)
     with closing(Engine(1)) as engine:
-        cold = engine.evolve(src, (small,))
+        cold = routing.evolve(engine, src, (small,))
         model = src.model((0,))
         initial = src.initial_density.copy()
-        engine.evolve(src, (batch(160),))
-        warm = engine.evolve(src, (small,), reuse_key=b"small")
+        routing.evolve(engine, src, (batch(160),))
+        warm = routing.evolve(engine, src, (small,), reuse_key=b"small")
         assert warm.paths.segments_by_kernel.get("single_tone_gate") == 2
         history.clear()
         history.clear()
-        assert not engine.reuse(src, b"small")
-        reset = engine.evolve(src, (small,), reuse_key=b"small")
+        assert not routing.reuse(engine, src, b"small")
+        reset = routing.evolve(engine, src, (small,), reuse_key=b"small")
         assert reset.paths.segments_by_kernel.get("shaped_sambe") == 2
         np.testing.assert_array_equal(reset.densities, cold.densities)
         np.testing.assert_array_equal(src.initial_density, initial)
         assert src.model((0,)) is model
-        assert engine.reuse(src, b"small")
+        assert routing.reuse(engine, src, b"small")
 
 
 @pytest.mark.parametrize("routing_cache_bytes", [0, 4 * 1024**2])
@@ -226,10 +235,10 @@ def test_identical_content_does_not_amortize_gate_even_after_source_replacement(
     with closing(Engine(1, routing_cache_bytes=routing_cache_bytes)) as engine:
         # If duplicate contents counted again, 80 repeats would pay for a gate.
         for _ in range(80):
-            result = engine.evolve(src, (small,))
+            result = routing.evolve(engine, src, (small,))
             assert result.paths.segments_by_kernel.get("shaped_sambe") == 2
         src.close()
-        later = engine.evolve(source(history), (small,))
+        later = routing.evolve(engine, source(history), (small,))
         assert later.paths.segments_by_kernel.get("shaped_sambe") == 2
 
 
@@ -247,13 +256,13 @@ def test_shared_history_keeps_different_physics_independent():
         history=history,
     )
     with closing(Engine(1)) as engine:
-        engine.evolve(src, (batch(160),))
-        warm = engine.evolve(src, (batch(2),))
+        routing.evolve(engine, src, (batch(160),))
+        warm = routing.evolve(engine, src, (batch(2),))
         assert warm.paths.segments_by_kernel.get("single_tone_gate") == 2
-        independent = engine.evolve(other, (batch(2),))
+        independent = routing.evolve(engine, other, (batch(2),))
         assert independent.paths.segments_by_kernel.get("shaped_sambe") == 2
-        engine.evolve(other, (batch(160),))
-        later = engine.evolve(other, (batch(2),))
+        routing.evolve(engine, other, (batch(160),))
+        later = routing.evolve(engine, other, (batch(2),))
         assert later.paths.segments_by_kernel.get("single_tone_gate") == 2
 
 
@@ -274,17 +283,17 @@ def test_shifted_content_has_independent_amortization_and_stable_reuse():
         )
 
     with closing(Engine(1)) as engine:
-        engine.evolve(src, (batch(160),))
-        warm = engine.evolve(src, (batch(2),))
+        routing.evolve(engine, src, (batch(160),))
+        warm = routing.evolve(engine, src, (batch(2),))
         assert warm.paths.segments_by_kernel.get("single_tone_gate") == 2
-        cold_shifted = engine.evolve(src, (shifted(2),), reuse_key=b"shifted")
+        cold_shifted = routing.evolve(engine, src, (shifted(2),), reuse_key=b"shifted")
         assert cold_shifted.paths.segments_by_kernel.get("shaped_sambe") == 2
-        assert engine.reuse(src, b"shifted")
-        engine.evolve(src, (shifted(160),))
-        assert not engine.reuse(src, b"shifted")
-        later = engine.evolve(src, (shifted(2),), reuse_key=b"shifted")
+        assert routing.reuse(engine, src, b"shifted")
+        routing.evolve(engine, src, (shifted(160),))
+        assert not routing.reuse(engine, src, b"shifted")
+        later = routing.evolve(engine, src, (shifted(2),), reuse_key=b"shifted")
         assert later.paths.segments_by_kernel.get("single_tone_gate") == 2
-        assert engine.reuse(src, b"shifted")
+        assert routing.reuse(engine, src, b"shifted")
         np.testing.assert_allclose(later.densities, cold_shifted.densities, atol=2e-3)
 
 
@@ -296,14 +305,14 @@ def test_source_acquire_order_has_same_routes_with_and_without_cache_retention()
         with closing(Engine(1)) as persistent:
             for count, phase in ((160, 0.0), (2, 0.713), (2, 0.0)):
                 if retain:
-                    result = persistent.evolve(
-                        src, (batch(count, phase),), cancel=Event()
+                    result = routing.evolve(
+                        persistent, src, (batch(count, phase),), cancel=Event()
                     )
                 else:
                     # Replacing the Engine releases both caches, not source history.
                     with closing(Engine(1)) as empty:
-                        result = empty.evolve(
-                            src, (batch(count, phase),), cancel=Event()
+                        result = routing.evolve(
+                            empty, src, (batch(count, phase),), cancel=Event()
                         )
                 run.append(result.paths.segments_by_kernel)
                 assert result.paths.segments_by_kernel.get("single_tone_gate") == count
@@ -314,20 +323,22 @@ def test_source_acquire_order_has_same_routes_with_and_without_cache_retention()
 def test_source_close_discards_usage_even_if_engine_preparations_survive():
     src = source()
     with closing(Engine(1)) as engine:
-        engine.evolve(src, (batch(160),), cancel=Event())
-        warm = engine.evolve(src, (batch(2),), cancel=Event())
+        routing.evolve(engine, src, (batch(160),), cancel=Event())
+        warm = routing.evolve(engine, src, (batch(2),), cancel=Event())
         assert warm.paths.segments_by_kernel.get("single_tone_gate") == 2
         src.close()
-        reset = engine.evolve(src, (batch(2),), cancel=Event())
+        reset = routing.evolve(engine, src, (batch(2),), cancel=Event())
         assert reset.paths.segments_by_kernel.get("shaped_sambe") == 2
 
 
 def test_compiled_cold_cost_admits_reference_inventory_but_not_small_inventory():
     with closing(Engine(1)) as engine:
         for phase in (0.0, 0.713):
-            reference = engine.evolve(source(), (batch(160, phase),), cancel=Event())
+            reference = routing.evolve(
+                engine, source(), (batch(160, phase),), cancel=Event()
+            )
             assert reference.paths.segments_by_kernel.get("single_tone_gate") == 160
-            small = engine.evolve(source(), (batch(2, phase),), cancel=Event())
+            small = routing.evolve(engine, source(), (batch(2, phase),), cancel=Event())
             assert small.paths.segments_by_kernel.get("shaped_sambe") == 2
 
 
@@ -675,11 +686,11 @@ def test_mixed_inventory_does_not_charge_rejected_gate_builds_to_usable_keys():
     gains[-1] = 40.0  # Same carrier/shape domain, but outside numerical RWA admission.
     mixed = replace(original, tracks=(replace(track, amplitude=gains),))
     with closing(Engine(1)) as engine:
-        result = engine.evolve(source(), (mixed,), cancel=Event())
+        result = routing.evolve(engine, source(), (mixed,), cancel=Event())
         assert result.paths.segments_by_kernel.get("single_tone_gate") == 160
         assert sum(result.paths.segments_by_kernel.values()) == 321
         # Complete-inventory cold costs still reject genuinely unamortized runs.
-        small = engine.evolve(source(), (batch(2),), cancel=Event())
+        small = routing.evolve(engine, source(), (batch(2),), cancel=Event())
         assert small.paths.segments_by_kernel.get("shaped_sambe") == 2
 
 
@@ -711,9 +722,9 @@ def test_engine_covariant_density_is_bitwise_stable_under_point_permutation(work
         end_ns=original.end_ns[order],
     )
     with closing(Engine(1, chunks_per_worker=1)) as reference:
-        expected = reference.evolve(source(), (original,), cancel=Event())
+        expected = routing.evolve(reference, source(), (original,), cancel=Event())
     with closing(Engine(workers, chunks_per_worker=7)) as engine:
-        actual = engine.evolve(source(), (permuted,), cancel=Event())
+        actual = routing.evolve(engine, source(), (permuted,), cancel=Event())
     assert actual.paths.segments_by_kernel == expected.paths.segments_by_kernel
     assert actual.paths.segments_by_kernel["single_tone_gate"] == 1024
     np.testing.assert_array_equal(
