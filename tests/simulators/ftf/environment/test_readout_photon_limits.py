@@ -119,8 +119,8 @@ class _EarlyPopulationEngine(EngineDouble):
     ("population", "gain", "coupled", "exceeds"),
     [
         # This tone exceeds the excited-state limit but not the ground-state limit.
-        (0.01, 5e-5, True, True),
-        (0.009, 5e-5, True, False),
+        (0.01, 6.7e-5, True, True),
+        (0.009, 6.7e-5, True, False),
         (0.01, 1e-12, True, False),
         (0.01, 2e-4, False, False),
     ],
@@ -153,4 +153,5 @@ def test_early_cavity_drive_uses_population_at_its_start(
     assert len(messages) == int(exceeds)
     if exceeds:
         assert "R1" in messages[0]
+        assert "level joint-1 (" in messages[0]
         assert "n_max" in messages[0]
