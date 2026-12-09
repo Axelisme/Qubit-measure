@@ -218,6 +218,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--ratio-cap", type=float, default=1.0, help="maximum group nbar/min(n_crit)"
     )
+    parser.add_argument(
+        "--start-photons",
+        type=float,
+        help="lower nbar of one windowed single-occupied segment",
+    )
     args = parser.parse_args(argv)
 
     from tools._readout_fock_sweep import SweepGrid, sweep_cavity
@@ -228,7 +233,11 @@ def main(argv: list[str] | None = None) -> int:
         args.cavity,
         levels=tuple(args.levels),
         grid=SweepGrid(
-            args.cutoff, args.points_per_decade, args.window_photons, args.ratio_cap
+            args.cutoff,
+            args.points_per_decade,
+            args.window_photons,
+            args.ratio_cap,
+            args.start_photons,
         ),
         single_occupied=args.single_occupied,
     )

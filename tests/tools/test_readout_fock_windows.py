@@ -1,12 +1,17 @@
 """Analytic ladder checks with synthetic inputs, not circuit defaults."""
 
+import json
 from inspect import signature
 from math import sqrt
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
+from tools import _readout_fock_sweep
 from tools._readout_fock_branch import dressed_ladders
+from tools._readout_fock_inputs import Cavity, NumericCase
+from tools._readout_fock_sweep import SweepGrid, sweep_cavity
 
 
 def test_windowed_ladders_keep_absolute_photon_labels_and_matrix_elements():
@@ -39,3 +44,44 @@ def test_partial_photon_span_matches_whole_windowed_ladder():
     np.testing.assert_allclose(segment.energies_ghz, whole.energies_ghz[:, 9:21])
     np.testing.assert_allclose(segment.overlap, whole.overlap[:, 9:21])
     np.testing.assert_allclose(segment.transitions, whole.transitions[:, 9:21])
+
+
+def test_single_occupied_segment_uses_absolute_photons_and_includes_both_ends(
+    monkeypatch, tmp_path
+):
+    # E1−E0=2.3 GHz, f_r=1 GHz, and g01=0.02 GHz give n_crit,0=1056.25.
+    case = NumericCase(
+        Cavity(1.0, 1.0, 2 * np.pi, 0.0),
+        np.array([0.0, 2.3, 4.7, 8.1]),
+        np.array(
+            [[0, 1, 0, 0], [1, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]], dtype=complex
+        ),
+        0.02,
+        3,
+        np.array([1.0, 1.0, 1.0]),
+    )
+    monkeypatch.setattr(
+        _readout_fock_sweep,
+        "load_case",
+        lambda *_: SimpleNamespace(numeric=lambda: case),
+    )
+    exact_cap = 316.875
+
+    def curve(grid):
+        result = sweep_cavity(
+            tmp_path, "six", "Q1", levels=(0,), grid=grid, single_occupied=True
+        )
+        return json.loads(json.dumps(result))["cells"][0]["scans"][-1]["samples"]
+
+    whole = curve(SweepGrid(448, 36, 16, 0.30))
+    part = curve(SweepGrid(448, 36, 16, 0.30, start_photons=280.0))
+
+    assert part[0]["deviation"]["photons"] == 280.0
+    assert part[-1]["deviation"]["photons"] == pytest.approx(exact_cap)
+    expected = {
+        row["deviation"]["photons"]: row["fock"]["pull_ghz"]
+        for row in whole
+        if row["deviation"]["photons"] > 280
+    }
+    actual = {row["deviation"]["photons"]: row["fock"]["pull_ghz"] for row in part[1:]}
+    assert actual == pytest.approx(expected, abs=1e-10)
