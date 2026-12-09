@@ -48,7 +48,7 @@
 | `family_pareto.py` | `-m tools.family_pareto --scenario <name>` | 0 完成，輸入或量測失敗時非零 | 否 |
 | `paired_benchmark.py` | `-m tools.paired_benchmark run --baseline A --candidate B --scenario NAME --reference-cache DIR --blocks K --exclusive --output FILE` | 0 完成；1 輸入、cache 或 child 失敗；2 用法錯誤 | 否，需外層 exclusive runner |
 | `experiment_wall_time.py` | `-m tools.experiment_wall_time`，參數見[實驗 Run 牆鐘](#實驗-run-牆鐘) | 0 所選列均有結果；3 已出報表但仍有未完列；1 工具或環境錯誤；2 用法錯誤 | 否，只記耗時 |
-| `readout_fock_limits.py` | `-m tools.readout_fock_limits <simulation_envs> <environment> <cavity> --cutoff N [--levels 0 1 2] [--single-occupied]` | 0 輸出兩個 cutoff 的原始掃描 JSON，不代表收斂；`--single-occupied` 只比較各指定能階自身的拉移 | 否，僅在 Colab 跑校準 |
+| `readout_fock_limits.py` | `-m tools.readout_fock_limits <simulation_envs> <environment> <cavity> --cutoff N [--window-photons W] [--ratio-cap 1] [--levels 0 1 2] [--single-occupied]` | 比較各能階自身拉移與配對拉移差的誤差；超過腔 linewidth 的 5% 即失準。JSON 記 crossing 或下界、cutoff 倍增與選用的窗寬倍增；結束碼 0 不代表收斂。單佔據只比較該能階自身拉移 | 否，僅在 Colab 跑校準 |
 
 Usage 錯誤由 argparse 以 2 結束；未轉譯的 Git、讀檔或其他執行錯誤仍會傳出例外，不能當作檢查通過。
 模擬器量測與重計算的授權、排隊和收據要求見後續各節。表中的命令不提供執行授權。

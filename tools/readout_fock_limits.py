@@ -9,43 +9,41 @@ from pathlib import Path
 
 @dataclass(frozen=True)
 class Response:
-    """One branch's cavity pull in GHz and optional pairwise IQ separation."""
+    """Cavity pulls in GHz for the scanned level and optional reference level."""
 
     pull_ghz: float
-    iq: float | None = None
+    reference_pull_ghz: float | None = None
 
 
 @dataclass(frozen=True)
 class Deviation:
-    """One positive photon number and signed fractional Fock changes."""
+    """One scan-axis photon number and signed pull errors divided by linewidth."""
 
     photons: float
     pull: float
-    dephasing: float | None = None
-    iq: float | None = None
+    reference_pull: float | None = None
+    pair_difference: float | None = None
 
 
 def response_deviation(
-    photons: float, fock: Response, dispersive: Response
+    photons: float, fock: Response, dispersive: Response, *, linewidth_ghz: float
 ) -> Deviation:
-    """Compare models at equal incident drive; reject undefined relative changes.
+    """Compare pulls at equal incident drive with κ/(2π) in GHz.
 
-    photons is the positive dispersive occupation of the reported branch.
-    With no IQ separation in either model, compare only the occupied branch's
-    pull. For a pair, both models use the same damping, so the dephasing proxy
-    ratio is the square of the IQ ratio. A zero dispersive denominator raises.
+    photons is the dispersive occupation of the scanned level. For a pair,
+    also compare the reference pull and the difference between the two pulls.
     """
-    if dispersive.pull_ghz == 0:
-        raise ValueError("relative deviation requires nonzero dispersive pull")
-    pull = fock.pull_ghz / dispersive.pull_ghz - 1
-    if fock.iq is None and dispersive.iq is None:
+    if not isfinite(linewidth_ghz) or linewidth_ghz <= 0:
+        raise ValueError("pull error requires positive finite cavity linewidth")
+    pull = (fock.pull_ghz - dispersive.pull_ghz) / linewidth_ghz
+    if fock.reference_pull_ghz is None and dispersive.reference_pull_ghz is None:
         return Deviation(photons, pull)
-    if fock.iq is None or dispersive.iq is None or dispersive.iq == 0:
-        raise ValueError(
-            "paired deviation requires two IQ values and nonzero dispersive IQ"
-        )
-    iq_ratio = fock.iq / dispersive.iq
-    return Deviation(photons, pull, iq_ratio**2 - 1, iq_ratio - 1)
+    if fock.reference_pull_ghz is None or dispersive.reference_pull_ghz is None:
+        raise ValueError("both models must supply the reference pull")
+    reference = (
+        fock.reference_pull_ghz - dispersive.reference_pull_ghz
+    ) / linewidth_ghz
+    return Deviation(photons, pull, reference, pull - reference)
 
 
 @dataclass(frozen=True)
@@ -55,6 +53,7 @@ class Crossing:
     photons: float
     metric: str
     bracket_low_photons: float | None = None
+    sampled_abs_error: float | None = None
 
 
 @dataclass(frozen=True)
@@ -72,6 +71,7 @@ class CutoffComparison:
     ratio: float | None
     fractional_change: float | None
     converged: bool
+    lower_bound: bool = False
 
 
 @dataclass(frozen=True)
@@ -97,13 +97,22 @@ def assess_ratios(rows: list[CutoffComparison], expected_rows: int) -> RatioAsse
     """
     if expected_rows <= 0 or len(rows) > expected_rows:
         raise ValueError("expected_rows must cover all supplied rows")
-    ratios = [row.ratio for row in rows if row.converged and row.ratio is not None]
-    if not ratios:
+    measured = [row.ratio for row in rows if row.converged and row.ratio is not None]
+    crossings = [
+        row.ratio
+        for row in rows
+        if row.converged and not row.lower_bound and row.ratio is not None
+    ]
+    if not crossings:
         return RatioAssessment(None, None, False)
-    minimum = min(ratios)
-    spread = max(ratios) / minimum
+    minimum = min(crossings)
+    spread = max(measured) / minimum
     stop = spread > 2
-    coefficient = minimum if not stop and len(ratios) == expected_rows else None
+    coefficient = (
+        minimum
+        if not stop and len(measured) == expected_rows and min(measured) >= minimum
+        else None
+    )
     return RatioAssessment(coefficient, spread, stop)
 
 
@@ -142,19 +151,19 @@ def compare_cutoffs(
 
 
 def find_crossing(points: list[Deviation]) -> Crossing | None:
-    """Estimate the first absolute 10% deviation on an increasing photon grid.
+    """Locate the first |pull error|/κ > 0.05 on an increasing photon grid.
 
-    Interpolate between sampled points. If the first point already fails,
-    return its photon number as the upper bound, not an extrapolation.
-    Return None when no reported observable reaches the threshold.
+    Interpolate the crossing; keep the absolute error at the first failing
+    sample. If the first point fails, return its photon number as an upper
+    bound, not an extrapolation.
     """
-    threshold = 0.10
+    threshold = 0.05
     previous = None
     for point in points:
         hits: list[Crossing] = []
-        for metric in ("pull", "dephasing", "iq"):
+        for metric in ("pull", "reference_pull", "pair_difference"):
             after = getattr(point, metric)
-            if after is None or abs(after) < threshold:
+            if after is None or abs(after) <= threshold:
                 continue
             photons = point.photons
             bracket = None
@@ -166,7 +175,7 @@ def find_crossing(points: list[Deviation]) -> Crossing | None:
                 fraction = (threshold_on_side - before) / (after - before)
                 bracket = previous.photons
                 photons = bracket + fraction * (photons - bracket)
-            hits.append(Crossing(photons, metric, bracket))
+            hits.append(Crossing(photons, metric, bracket, abs(after)))
         if hits:
             return min(hits, key=lambda hit: hit.photons)
         previous = point
@@ -200,6 +209,12 @@ def main(argv: list[str] | None = None) -> int:
         help="compare each selected level's own pull without a reference level",
     )
     parser.add_argument("--points-per-decade", type=int, default=36)
+    parser.add_argument(
+        "--window-photons", type=int, help="base photon window; also double its width"
+    )
+    parser.add_argument(
+        "--ratio-cap", type=float, default=1.0, help="maximum group nbar/min(n_crit)"
+    )
     args = parser.parse_args(argv)
 
     from tools._readout_fock_sweep import SweepGrid, sweep_cavity
@@ -209,7 +224,9 @@ def main(argv: list[str] | None = None) -> int:
         args.environment,
         args.cavity,
         levels=tuple(args.levels),
-        grid=SweepGrid(args.cutoff, args.points_per_decade),
+        grid=SweepGrid(
+            args.cutoff, args.points_per_decade, args.window_photons, args.ratio_cap
+        ),
         single_occupied=args.single_occupied,
     )
     print(json.dumps(payload, indent=2, allow_nan=False))
