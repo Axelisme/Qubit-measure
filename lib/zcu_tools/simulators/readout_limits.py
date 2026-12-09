@@ -196,9 +196,8 @@ def _content_photons(
 
 @dataclass(frozen=True)
 class _ExceededLimit:
-    photon_level: str
+    level: str
     photons: float
-    limit_level: str
     limit: float
     neighbor: str
     gain_scale: float
@@ -236,11 +235,12 @@ class ReadoutPhotonWarnings:
         (points, states), aligned with inverse and limits.state_labels. Limits
         may change across observations of the same cavity/label. Keep the peak
         supported envelope per tone and use the strongest steady-state estimate,
-        without adding tones or cavities. At each point, use only levels with
-        at least 1% population. The largest photon estimate must strictly exceed
-        c times the smallest critical photon number among those levels. Invalid
-        shapes or c raise ValueError; envelope callbacks not produced by the
-        planner raise TypeError.
+        without adding tones or cavities. At each point, only levels with at
+        least 1% population count. Each level exceeds its limit only when its
+        own estimate is greater than c times its own critical photon number.
+        Keep the largest photon-to-limit ratio per cavity. Invalid shapes or c
+        raise ValueError; envelope callbacks not produced by the planner raise
+        TypeError.
         """
         states = len(limits.state_labels)
         if (
@@ -269,30 +269,24 @@ class ReadoutPhotonWarnings:
             label = limits.state_labels[state]
             maxima[label] = max(maxima.get(label, 0.0), float(peak_population[state]))
 
-        peak_photons = np.max(
-            np.where(occupied, by_content[inverse], 0.0), axis=1, initial=0.0
-        )
-        cavity_limits = limits.fraction * np.min(
-            np.where(occupied, limits.critical.photons, np.inf), axis=1, initial=np.inf
-        )
-        exceeded = np.flatnonzero(peak_photons > cavity_limits)
-        if not exceeded.size:
+        photons = by_content[inverse]
+        level_limits = limits.fraction * limits.critical.photons
+        points, levels = np.nonzero(occupied & (photons > level_limits))
+        if not points.size:
             return
-        ratios = cavity_limits[exceeded] / peak_photons[exceeded]
-        worst = np.argmin(ratios)
-        point = exceeded[worst]
-        levels = np.flatnonzero(occupied[point])
-        photon_level = levels[np.argmax(by_content[inverse[point], levels])]
-        limit_level = levels[np.argmin(limits.critical.photons[levels])]
+        # Exceeding photon counts are positive, even for a zero critical limit.
+        # Minimize the reciprocal to rank those zero limits without dividing by zero.
+        limit_to_photons = level_limits[levels] / photons[points, levels]
+        worst = np.argmin(limit_to_photons)
+        point, level = points[worst], levels[worst]
         self._retain(
             limits.cavity_name,
             _ExceededLimit(
-                limits.state_labels[photon_level],
-                float(peak_photons[point]),
-                limits.state_labels[limit_level],
-                float(cavity_limits[point]),
-                limits.state_labels[limits.critical.neighbors[limit_level]],
-                sqrt(ratios[worst]),
+                limits.state_labels[level],
+                float(photons[point, level]),
+                float(level_limits[level]),
+                limits.state_labels[limits.critical.neighbors[level]],
+                sqrt(limit_to_photons[worst]),
             ),
         )
 
@@ -321,8 +315,8 @@ class ReadoutPhotonWarnings:
             )
             warnings.warn(
                 f"{name}: readout photons exceed the dispersive model limit: "
-                f"n_bar={item.photons:.4g} (level {item.photon_level}) > "
-                f"n_max={item.limit:.4g} set by level {item.limit_level} "
+                f"n_bar={item.photons:.4g} (level {item.level}) > "
+                f"n_max={item.limit:.4g} set by level {item.level} "
                 f"(nearest level {item.neighbor}); occupied levels {occupied}; "
                 f"gain scale<={item.gain_scale:.4g}.",
                 UserWarning,

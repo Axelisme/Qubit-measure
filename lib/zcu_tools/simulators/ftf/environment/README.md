@@ -1021,15 +1021,16 @@ gain and envelope. Both cavities see the physical tones on the shared line,
 regardless of ADC channel selection. The estimate does not add tones or
 cavities and does not model pulse transients or inherited fields.
 
-Once a Fock calibration supplies `c` (the diagnostic is disabled while
-`c` is unset), FTF checks terminal reads, heralds and untriggered cavity
-drives. At each pulse start, let `S` be the joint levels with at least 1%
-population. For each cavity, the limit is `n_max = c × min_{k∈S} n_crit,k`,
-compared with `n_peak = max_{k∈S} n_bar,k`. Receiver-only events do not count.
-If any point has `n_peak > n_max`, acquire completion emits one `UserWarning`
-for that cavity. It reports `n_peak` and `n_max` at the point that needs the
-smallest gain scale `sqrt(n_max/n_peak)`. It names the level with the most
-photons and the two levels of the transition that sets the limit. It lists
-the peak population of each level that reached 1% at a readout start during
-the acquire.
-The Stark energy-order warning remains independent.
+Once a Fock calibration supplies the cavity's coefficient `c`, FTF checks
+terminal reads, heralds and untriggered cavity drives. At each pulse start,
+check only joint levels with at least 1% population. For each such level
+`k`, compare `n_bar,k` with its own limit `n_max,k = c × n_crit,k`.
+Receiver-only events do not count.
+
+If any checked level has `n_bar,k > n_max,k`, acquire end emits one
+`UserWarning` per exceeding cavity. It names the cavity (R1 or R2) and the
+joint level with the largest `n_bar,k / n_max,k` across the acquire. It
+reports that level's photon count, limit, strictest neighboring level and
+gain scale `sqrt(n_max,k / n_bar,k)`. It also lists the peak population of
+each joint level that reached 1% at a readout start. The Stark energy-order
+warning remains independent.

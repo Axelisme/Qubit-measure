@@ -216,9 +216,9 @@ share this calculation but have separate model-calibrated `c` values. The
 integer startup passes `readout_preset="integer_fluxonium"` to select its R1
 warning name and calibration. There is no YAML field for `c`. See the [mechanism catalog](../../README.md#mechanism-catalog).
 
-At each readout start, let `S` be the levels with at least 1% population.
-The cavity limit is `n_max = c × min_{k∈S} n_crit,k`. The diagnostic compares
-it with `n_peak = max_{k∈S} n_bar,k`, where
+At each readout start, check only levels with at least 1% population.
+Each such level `k` has its own limit `n_max,k = c × n_crit,k`. Compare
+it with that level's steady-state photon count
 `n_bar,k = (κ_ext/2) |A|² / ((κ/2)² + (2π(f_d − f_r,k))²)`.
 Here `A` is the calibrated, compiled incident amplitude, `f_d` is the
 drive, `f_r,k` is the dressed cavity frequency, and `κ = κ_ext + κ_int`
@@ -226,12 +226,12 @@ in ns⁻¹. Shaped readout uses its peak supported amplitude. The diagnostic
 compares tones separately. It does not re-solve the field or change the
 returned IQ.
 
-If any point has `n_peak > n_max`, acquire end emits one `UserWarning`
-per exceeding cavity. The warning reports `n_peak` and `n_max` at the point
-that needs the smallest gain scale `sqrt(n_max/n_peak)`. It names the level with
-the most photons and the two levels of the transition that sets the limit.
-It lists the peak population of each level that reached 1% at a readout
-start during the acquire.
+If any checked level has `n_bar,k > n_max,k`, acquire end emits one
+`UserWarning` per exceeding cavity. It names the cavity and the level with
+the largest `n_bar,k / n_max,k` across the acquire. It reports that level's
+photon count, limit, strictest neighboring level and gain scale
+`sqrt(n_max,k / n_bar,k)`. It also lists the peak population of each level
+that reached 1% at a readout start.
 
 ## Coherence drift and simulated time
 

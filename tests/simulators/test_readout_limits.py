@@ -60,38 +60,41 @@ def test_start_populations_are_chronological_marginals_in_point_order(conditiona
     np.testing.assert_allclose(second, [[0.8, 0.2], [0.475, 0.525]])
 
 
-def test_most_fragile_occupied_level_sets_the_cavity_limit():
-    # |A|=1.5 on resonance gives 2.25 photons in level a, but only 0.225
-    # in level b (3 rad/ns detuned). Their limits are 4 and 1 photons.
+@pytest.mark.parametrize(
+    ("amplitude", "exceeds"),
+    [(1.25, False), (1.5, True)],
+    ids=["both-within-own-limit", "fragile-level-exceeds"],
+)
+def test_each_occupied_level_uses_its_own_limit(amplitude, exceeds, recwarn):
+    # The limits for a and b are 4 and 1. Level b's detuning halves its photons.
+    # At |A|=1.25 both are in range, but a has more than 1 photon. At |A|=1.5,
+    # a has 2.25 photons and stays in range; only b exceeds its limit, at 1.125.
     limits = ReadoutPhotonLimits(
         "R1",
         ("a", "b", "c"),
         CriticalPhotonNumbers(np.array([8.0, 2.0, 0.02]), np.array([1, 2, 1])),
         0.5,
-        np.array([7.0, 7.0 + 3 / (2 * np.pi), 7.0]),
+        np.array([7.0, 7.0 + 1 / (2 * np.pi), 7.0]),
         2.0,
         0.0,
     )
-    pulses = ((ReadoutPulse(0, 1, 1.5, 7),), (ReadoutPulse(0, 1, 0.5, 7),))
-    mostly_a = [0.991, 0, 0.009]
-    with_fragile_b = [0.981, 0.01, 0.009]
+    pulses = ((ReadoutPulse(0, 1, amplitude, 7),),)
+    index = np.array([0])
     pending = ReadoutPhotonWarnings()
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always", UserWarning)
-        pending.observe(
-            limits, pulses, np.array([0, 1]), np.array([mostly_a, with_fragile_b])
-        )
-        pending.warn()
-        assert not caught, "do not apply the faint point's limit to the strong point"
-        pending.observe(limits, pulses, np.array([0]), np.array([with_fragile_b]))
-        pending.warn()
+    pending.observe(limits, pulses, index, np.array([[0.991, 0, 0.009]]))
+    pending.warn()
+    assert not recwarn
 
-    assert len(caught) == 1
-    assert str(caught[0].message) == (
-        "R1: readout photons exceed the dispersive model limit: "
-        "n_bar=2.25 (level a) > n_max=1 set by level b (nearest level c); "
-        "occupied levels a (98.1%), b (1%); gain scale<=0.6667."
-    )
+    pending.observe(limits, pulses, index, np.array([[0.981, 0.01, 0.009]]))
+    pending.warn()
+    assert len(recwarn) == int(exceeds)
+    if exceeds:
+        message = str(recwarn[0].message)
+        assert message.startswith("R1:")
+        assert "n_bar=1.125 (level b) > n_max=1 set by level b" in message
+        assert "(nearest level c); occupied levels a (98.1%), b (1%);" in message
+        gain_scale = float(message.split("gain scale<=")[1].removesuffix("."))
+        assert gain_scale == pytest.approx(0.9428, rel=1e-3)
 
 
 def test_warnings_report_the_worst_point_and_peak_occupancy_once_per_cavity():
@@ -123,8 +126,8 @@ def test_warnings_report_the_worst_point_and_peak_occupancy_once_per_cavity():
         pending.observe(
             replace(limits, cavity_name="Q4", fraction=5), pulses, indices, populations
         )
-        # At exactly 1% occupancy, b sets the cavity limit. The photon peak
-        # ties between a and b. Observations are silent until warn().
+        # At exactly 1% occupancy, b counts. Both levels see 4 photons, but
+        # only b exceeds its limit. Observations are silent until warn().
         pending.observe(
             replace(limits, cavity_name="Q5"), pulses, indices[:1], populations[:1]
         )
@@ -135,9 +138,9 @@ def test_warnings_report_the_worst_point_and_peak_occupancy_once_per_cavity():
     assert all(item.category is UserWarning for item in caught)
     q3, q5 = (str(item.message) for item in caught)
     assert q3.startswith("Q3:") and q5.startswith("Q5:")
-    assert "n_bar=9 (level a) > n_max=2 set by level b (nearest level a)" in q3
+    assert "n_bar=9 (level b) > n_max=2 set by level b (nearest level a)" in q3
     assert "occupied levels a (99.4%), b (40%), c (50%)" in q3
     gain_scale = float(q3.split("gain scale<=")[1].removesuffix("."))
     assert gain_scale == pytest.approx(np.sqrt(2) / 3, rel=1e-3)
-    assert "n_bar=4 (level a) > n_max=2 set by level b (nearest level a)" in q5
+    assert "n_bar=4 (level b) > n_max=2 set by level b (nearest level a)" in q5
     assert "occupied levels a (98.9%), b (1%);" in q5

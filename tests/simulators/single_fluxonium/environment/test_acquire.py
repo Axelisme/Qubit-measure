@@ -530,9 +530,13 @@ def test_compiled_acquire_warns_once_for_the_cavity_limit(
             assert field in message
 
 
-@pytest.mark.parametrize("excited_population", [0.009, 0.011])
-def test_only_an_occupied_over_limit_level_warns(excited_population, monkeypatch):
-    # A narrow readout tone at level 1's dressed line leaves level 0 in range.
+@pytest.mark.parametrize("driven_level", [0, 1])
+@pytest.mark.parametrize("driven_population", [0.009, 0.011])
+def test_only_an_occupied_over_limit_level_warns(
+    driven_level, driven_population, monkeypatch
+):
+    # The narrow tone exceeds the driven level's limit and leaves the other
+    # level in range. Level 0 has the lower limit in this configuration.
     # Use both sides of 1% here: converting densities to populations can round
     # the boundary down. The diagnostic seam tests an exact 1% population.
     # Inject c at its production owner; neither the pulse nor YAML can set it.
@@ -540,33 +544,33 @@ def test_only_an_occupied_over_limit_level_warns(excited_population, monkeypatch
         readout_owner, "SINGLE_READOUT_LIMIT_FRACTION", 1.0, raising=False
     )
     config = _photon_limit_config(coupling_ghz=0.03, linewidth_mhz=0.0001)
-    engine = _photon_limit_engine(
-        [[1 - excited_population, excited_population, 0, 0]] * 2
-    )
+    populations = [0.0, 0.0, 0.0, 0.0]
+    populations[driven_level] = driven_population
+    populations[1 - driven_level] = 1 - driven_population
+    engine = _photon_limit_engine([populations] * 2)
     env = single_fluxonium(
         config, soccfg=profile_soccfg("single_fluxonium"), engine=engine
     )
     source = SingleFluxoniumSource(config, env.devices)
     try:
         facts = source.model_facts(source.snapshot())
-        frequency_mhz = float(facts.readout.frequencies_ghz[1, 0] * 1000)
+        frequency_mhz = float(facts.readout.frequencies_ghz[driven_level, 0] * 1000)
         limits = _acquire_photon_limit_messages(env, freq_mhz=frequency_mhz, gain=0.1)
     finally:
         try:
             source.close()
         finally:
             close_environment(env)
-    if excited_population < 0.01:
+    if driven_population < 0.01:
         assert not limits
     else:
         assert len(limits) == 1
-        assert "(level 1) > n_max=" in limits[0]
-        assert "occupied levels 0 (98.9%), 1 (1.1%);" in limits[0]
+        assert f"(level {driven_level}) > n_max=" in limits[0]
+        assert f"{driven_level} (1.1%)" in limits[0]
+        assert f"{1 - driven_level} (98.9%)" in limits[0]
 
 
-def test_acquire_uses_fragile_occupied_level_to_limit_another_levels_photons(
-    monkeypatch,
-):
+def test_acquire_does_not_mix_photons_and_limits_from_different_levels(monkeypatch):
     monkeypatch.setattr(
         readout_owner, "SINGLE_READOUT_LIMIT_FRACTION", 1.0, raising=False
     )
@@ -592,13 +596,10 @@ def test_acquire_uses_fragile_occupied_level_to_limit_another_levels_photons(
             finally:
                 close_environment(env)
 
-    # Level 1 is resonant and stays below its own limit. The detuned ground
-    # level admits fewer photons and lowers the limit once it is occupied.
+    # Level 1 is resonant. Its photons exceed level 0's limit, but both
+    # levels stay below their own limits, even with level 0 occupied.
     assert acquire(0.0) == []
-    limits = acquire(0.011)
-    assert len(limits) == 1
-    assert "(level 1) > n_max=" in limits[0]
-    assert "set by level 0 (nearest level " in limits[0]
+    assert acquire(0.011) == []
 
 
 def test_changed_settings_refresh_snapshot_identity_and_physical_facts():
