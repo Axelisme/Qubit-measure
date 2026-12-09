@@ -1,5 +1,6 @@
 import pytest
 
+from tools import readout_fock_limits
 from tools.readout_fock_limits import (
     Crossing,
     CutoffComparison,
@@ -8,6 +9,18 @@ from tools.readout_fock_limits import (
     compare_cutoffs,
     find_crossing,
 )
+
+
+def test_response_deviation_keeps_signed_pull_and_distinguishes_iq_from_dephasing():
+    fock = readout_fock_limits.Response(pull_ghz=-0.12, iq=0.9)
+    dispersive = readout_fock_limits.Response(pull_ghz=-0.10, iq=1.0)
+
+    point = readout_fock_limits.response_deviation(4.0, fock, dispersive)
+
+    assert point.photons == 4.0
+    assert point.pull == pytest.approx(0.20)
+    assert point.iq == pytest.approx(-0.10)
+    assert point.dephasing == pytest.approx(-0.19)
 
 
 def test_first_crossing_interpolates_each_metric_before_choosing_winner():
@@ -43,6 +56,13 @@ def test_cutoff_comparison_requires_a_bracket_and_five_percent_agreement():
     assert accepted.converged
     assert not shifted.converged
     assert not left_censored.converged
+
+
+def test_cutoff_change_of_exactly_five_percent_does_not_converge():
+    smaller = Crossing(95.0, "iq", bracket_low_photons=94.0)
+    larger = Crossing(100.0, "iq", bracket_low_photons=99.0)
+
+    assert not compare_cutoffs(smaller, larger, 450.0).converged
 
 
 def test_environment_ratio_uses_minimum_only_if_complete_and_consistent():

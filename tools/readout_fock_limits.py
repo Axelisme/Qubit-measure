@@ -1,7 +1,18 @@
 """Calibrate dispersive readout limits against conditional Fock branches."""
 
+import argparse
+import json
 from dataclasses import dataclass
 from math import copysign, isfinite
+from pathlib import Path
+
+
+@dataclass(frozen=True)
+class Response:
+    """One branch's cavity pull in GHz and pairwise IQ separation in sqrt photons."""
+
+    pull_ghz: float
+    iq: float
 
 
 @dataclass(frozen=True)
@@ -12,6 +23,23 @@ class Deviation:
     pull: float
     dephasing: float
     iq: float
+
+
+def response_deviation(
+    photons: float, fock: Response, dispersive: Response
+) -> Deviation:
+    """Compare models at equal incident drive; reject undefined relative changes.
+
+    photons is the positive dispersive occupation of the reported branch.
+    Both models use the same damping, so the dephasing proxy ratio is the
+    square of the IQ separation ratio. A zero dispersive denominator raises.
+    """
+    if dispersive.pull_ghz == 0 or dispersive.iq == 0:
+        raise ValueError("relative deviation requires nonzero dispersive pull and IQ")
+    iq_ratio = fock.iq / dispersive.iq
+    return Deviation(
+        photons, fock.pull_ghz / dispersive.pull_ghz - 1, iq_ratio**2 - 1, iq_ratio - 1
+    )
 
 
 @dataclass(frozen=True)
@@ -86,7 +114,7 @@ def compare_cutoffs(
     ):
         return CutoffComparison(ratio, None, False)
     change = abs(smaller.photons - larger.photons) / larger.photons
-    return CutoffComparison(ratio, change, change <= 0.05)
+    return CutoffComparison(ratio, change, change < 0.05)
 
 
 def find_crossing(points: list[Deviation]) -> Crossing | None:
@@ -121,3 +149,45 @@ def find_crossing(points: list[Deviation]) -> Crossing | None:
             return min(hits, key=lambda hit: hit.photons)
         previous = point
     return None
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Print one cavity's raw paired-cutoff calibration as JSON; run on Colab."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "root",
+        type=Path,
+        help="directory containing the default simulation environments",
+    )
+    parser.add_argument("environment", choices=("ftf", "single", "integer", "six"))
+    parser.add_argument(
+        "cavity", help="R1/R2 for FTF, R1 for single/integer, Q1..Q6 for six"
+    )
+    parser.add_argument(
+        "--levels", type=int, choices=(0, 1, 2), nargs="+", default=[0, 1, 2]
+    )
+    parser.add_argument(
+        "--cutoff",
+        type=int,
+        required=True,
+        help="smaller photon cutoff; also run twice this size",
+    )
+    parser.add_argument("--points-per-decade", type=int, default=36)
+    args = parser.parse_args(argv)
+
+    from tools._readout_fock_sweep import sweep_cavity
+
+    payload = sweep_cavity(
+        args.root,
+        args.environment,
+        args.cavity,
+        levels=tuple(args.levels),
+        cutoff=args.cutoff,
+        points_per_decade=args.points_per_decade,
+    )
+    print(json.dumps(payload, indent=2, allow_nan=False))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
