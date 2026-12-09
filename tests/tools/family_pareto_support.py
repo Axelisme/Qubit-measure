@@ -3,14 +3,15 @@
 from contextlib import closing
 from pathlib import Path
 
+from zcu_tools.simulate import routing
 from zcu_tools.simulate.evolution import (
     Engine,
     ReferenceResult,
-    RoutingHistory,
     write_frozen_index,
     write_reference,
     write_scene_record,
 )
+from zcu_tools.simulate.routing import RoutingHistory
 
 from tests.simulate.evolution.contract.accuracy_cases import accuracy_case, history_case
 from tools.family_pareto_inputs import Input, Scene, freeze_records
@@ -29,9 +30,12 @@ def engine_reference(scene: Scene) -> ReferenceResult:
     The zero convergence_error is a test-data sentinel, not solver evidence.
     The caller owns scene.source; this function closes its own Engine.
     """
-    with closing(Engine(1, families=("t4", "t6", "dop853"))) as engine:
+    with closing(Engine(1)) as engine:
         return ReferenceResult(
-            engine.evolve(scene.source, [scene.batch]).densities, 0.0
+            routing.evolve(
+                engine, scene.source, [scene.batch], families=("t4", "t6", "dop853")
+            ).densities,
+            0.0,
         )
 
 

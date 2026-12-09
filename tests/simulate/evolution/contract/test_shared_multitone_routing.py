@@ -5,6 +5,7 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
+from zcu_tools.simulate import routing
 from zcu_tools.simulate.evolution import (
     CaptureBuffer,
     Engine,
@@ -13,6 +14,9 @@ from zcu_tools.simulate.evolution import (
     SecularModel,
     read_capture_metadata,
 )
+from zcu_tools.simulate.evolution.kernels.common_frame_kernel import CommonFrameKernel
+from zcu_tools.simulate.evolution.kernels.multitone_gate import MultitoneGateKernel
+from zcu_tools.simulate.evolution.kernels.multitone_rwa import MultitoneRWAKernel
 
 from .accuracy_cases import AccuracyCase, coherent_source, drive_track, timeline
 
@@ -71,9 +75,11 @@ def _families(
 ) -> list[str | None]:
     with (
         closing(case.source),
-        closing(Engine(1, backend="cpu", families=families)) as engine,
+        closing(Engine(1, backend="cpu")) as engine,
     ):
-        query = engine.inspect_dispatch(case.source, (case.batch,))
+        query = routing.inspect_dispatch(
+            engine, case.source, (case.batch,), families=families
+        )
     return [row.family for row in query.rows]
 
 
@@ -85,10 +91,14 @@ def test_price_winning_gate_is_used_even_for_a_dissipative_key() -> None:
     case = _resonant_pair(160, bath=0.05)
     with (
         closing(case.source),
-        closing(Engine(1, backend="cpu", families=_CPU_FAMILIES)) as engine,
+        closing(Engine(1, backend="cpu")) as engine,
     ):
-        result = engine.evolve(case.source, (case.batch,), telemetry=True)
-        query = engine.inspect_dispatch(case.source, (case.batch,))
+        result = routing.evolve(
+            engine, case.source, (case.batch,), telemetry=True, families=_CPU_FAMILIES
+        )
+        query = routing.inspect_dispatch(
+            engine, case.source, (case.batch,), families=_CPU_FAMILIES
+        )
 
     assert result.paths.segments_by_kernel == {"multitone_gate": 160}
     assert result.paths.routing["multitone_gate"].prepare_key_builds == 1
@@ -114,15 +124,54 @@ def test_gate_build_failure_aborts_evolve_without_affecting_inspection(
     case = _resonant_pair(160)
     with (
         closing(case.source),
-        closing(Engine(1, backend="cpu", families=_CPU_FAMILIES)) as engine,
+        closing(Engine(1, backend="cpu")) as engine,
     ):
-        query = engine.inspect_dispatch(case.source, (case.batch,))
+        query = routing.inspect_dispatch(
+            engine, case.source, (case.batch,), families=_CPU_FAMILIES
+        )
         assert {row.family for row in query.rows} == {"multitone_gate"}
         with pytest.raises(
             RuntimeError, match="synthetic gate endpoint failure"
         ) as raised:
-            engine.evolve(case.source, (case.batch,))
+            routing.evolve(engine, case.source, (case.batch,), families=_CPU_FAMILIES)
     assert raised.value is failure
+
+
+def test_sampled_competition_does_not_check_an_unchecked_pin_with_the_same_gate_key():
+    checked_timelines = set[int]()
+
+    class RecordingCommonFrame(CommonFrameKernel):
+        def admit_prepared(self, prepared, table, rows, context):
+            if context.check_guard:
+                checked_timelines.update(table.timeline[rows].tolist())
+            return super().admit_prepared(prepared, table, rows, context)
+
+    case = _resonant_pair(2)
+    pin = routing.RowKey(0, int(case.batch.points[1]), 0)
+    with (
+        closing(case.source),
+        closing(
+            Engine(
+                1,
+                backend="cpu",
+                kernels=(
+                    RecordingCommonFrame(),
+                    MultitoneGateKernel(),
+                    MultitoneRWAKernel(),
+                ),
+            )
+        ) as engine,
+    ):
+        result = routing.evolve(
+            engine,
+            case.source,
+            (case.batch,),
+            families=("common_frame", "multitone_gate", "multitone_rwa"),
+            routes={pin: routing.Use("multitone_rwa", check_guard=False)},
+        )
+
+    assert result.paths.guard_unchecked_by_family == {"multitone_rwa": 1}
+    assert checked_timelines == {0}
 
 
 def test_inspection_reports_price_skipped_gate_only_with_allowlist() -> None:
@@ -130,10 +179,12 @@ def test_inspection_reports_price_skipped_gate_only_with_allowlist() -> None:
     with (
         closing(case.source),
         closing(Engine(1, backend="cpu")) as default,
-        closing(Engine(1, backend="cpu", families=_CPU_FAMILIES)) as allowed,
+        closing(Engine(1, backend="cpu")) as allowed,
     ):
-        (normal,) = default.inspect_dispatch(case.source, (case.batch,)).rows
-        (restricted,) = allowed.inspect_dispatch(case.source, (case.batch,)).rows
+        (normal,) = routing.inspect_dispatch(default, case.source, (case.batch,)).rows
+        (restricted,) = routing.inspect_dispatch(
+            allowed, case.source, (case.batch,), families=_CPU_FAMILIES
+        ).rows
 
     assert normal.family == restricted.family == "dop853"
     assert "multitone_gate" not in {candidate.family for candidate in normal.candidates}
@@ -186,11 +237,20 @@ def test_gate_key_repays_one_build_across_phase_groups_prefixes_and_workers() ->
     capture = CaptureBuffer()
     with (
         closing(case.source),
-        closing(Engine(2, backend="cpu", families=(*_CPU_FAMILIES, "t6"))) as engine,
+        closing(Engine(2, backend="cpu")) as engine,
     ):
-        query = engine.inspect_dispatch(case.source, batches)
-        result = engine.evolve(case.source, batches, telemetry=True, capture=capture)
-    assert {row.family for row in query.rows if row.key.segment == 0} == {
+        query = routing.inspect_dispatch(
+            engine, case.source, batches, families=(*_CPU_FAMILIES, "t6")
+        )
+        result = routing.evolve(
+            engine,
+            case.source,
+            batches,
+            telemetry=True,
+            capture=capture,
+            families=(*_CPU_FAMILIES, "t6"),
+        )
+    assert {row.family for row in query.rows if row.key.segment_index == 0} == {
         "multitone_gate"
     }
     assert result.paths.segments_by_kernel["multitone_gate"] == 81
@@ -206,10 +266,14 @@ def test_gate_rechecks_use_count_after_the_larger_phase_group_selects_rwa() -> N
     case = _phase_groups(_resonant_pair(80, dense=True), split=79)
     with (
         closing(case.source),
-        closing(Engine(1, backend="cpu", families=_CPU_FAMILIES)) as engine,
+        closing(Engine(1, backend="cpu")) as engine,
     ):
-        query = engine.inspect_dispatch(case.source, (case.batch,))
-        result = engine.evolve(case.source, (case.batch,), telemetry=True)
+        query = routing.inspect_dispatch(
+            engine, case.source, (case.batch,), families=_CPU_FAMILIES
+        )
+        result = routing.evolve(
+            engine, case.source, (case.batch,), telemetry=True, families=_CPU_FAMILIES
+        )
     assert [row.family for row in query.rows] == ["multitone_rwa"] * 79 + ["dop853"]
     assert result.paths.segments_by_kernel == {"multitone_rwa": 79, "dop853": 1}
     gate = result.paths.routing.get("multitone_gate")
@@ -229,8 +293,10 @@ def test_two_price_winning_keys_in_one_amplitude_group_each_build_once() -> None
     batch = replace(case.batch, tracks=tracks)
     with (
         closing(case.source),
-        closing(Engine(1, backend="cpu", families=_CPU_FAMILIES)) as engine,
+        closing(Engine(1, backend="cpu")) as engine,
     ):
-        result = engine.evolve(case.source, (batch,), telemetry=True)
+        result = routing.evolve(
+            engine, case.source, (batch,), telemetry=True, families=_CPU_FAMILIES
+        )
     assert result.paths.segments_by_kernel == {"multitone_gate": 2 * count}
     assert result.paths.routing["multitone_gate"].prepare_key_builds == 2

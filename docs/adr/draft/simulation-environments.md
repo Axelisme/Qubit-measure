@@ -281,7 +281,7 @@ Photon dephasing 使用 joint-state resonator pull 的完整差、total linewidt
 
 ### 分段引擎與 debug capture
 
-FTF acquire 使用 `simulate.evolution.Engine` 的分段算法。FTF 環境換算模板單位、取得 DC 模型，再把 timelines 交給引擎。引擎切段、分類、去重並建立本次演化的 preparation，再以 joblib threading chunks 演化至 readout 起點。引擎在呼叫間保留 routing facts，`FTFSource` 則可保留完整的讀出 preparation 與所選維度。兩者的記憶體預算與失效條件見 [FTF preparation reuse](../../../lib/zcu_tools/simulators/ftf/environment/README.md#preparation-reuse)。
+FTF 環境換算模板單位、取得 DC 模型，再把 timelines 交給 `simulate.routing.evolve`。Routing 負責切段與分類，合併可共享的前綴，安排建立數值 preparation，並將狀態演化至 readout 起點。`simulate.evolution.Engine` 提供執行資源與跨呼叫的選路資料儲存空間。`FTFSource` 仍負責準備讀出，可保留完整的讀出 preparation 與所選維度。兩者的記憶體預算與失效條件見 [FTF preparation reuse](../../../lib/zcu_tools/simulators/ftf/environment/README.md#preparation-reuse)。
 
 離線 Intel OpenCL 建表、U-table library、archive/reuse/validation 發布流程與 persistent exact density records 已移除。FTF 不需要數值資料庫路徑，也沒有 `build_database.py`。選裝 `gpu` extra 可讓合格的 `dop853` rows 在 OpenCL GPU 上執行，見 [GPU backend](../../../lib/zcu_tools/simulate/evolution/README.md#gpu-backend)。這套執行 backend 不做離線建表。引擎內部的週期表與 gate prepare 只在記憶體中重用，不是磁碟建庫機制。Routing-facts 預算不包含模型、solver、ADC、回傳 density 或仍被工作持有的資料，不是 process RAM 上限。
 

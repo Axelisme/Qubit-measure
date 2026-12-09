@@ -116,7 +116,9 @@ replace a separate GUI/MCP acceptance run.
 A nonterminal readout block with an ADC trigger causes one projective read at
 its pulse start. The terminal readout block still ends evolution. An earlier
 readout pulse without an ADC trigger raises ValueError before evolution.
-The environment does not model its Stark shift, cavity memory or backaction.
+Each read starts from vacuum. Residual fields do not affect simulated IQ or
+qubit evolution. If the [ADC warns about residual photons](../../../lib/zcu_tools/simulate/adc/README.md#residual-field-between-reads), increase
+`post_delay` to let the field decay.
 Each projective read splits the state into DC energy-basis outcomes. ADC CTMC
 jumps during that read change its IQ only, not later evolution. See
 [Complete timelines](../../../lib/zcu_tools/simulators/single_fluxonium/environment/README.md#complete-timelines)
@@ -126,8 +128,9 @@ basis, bath and line assumptions.
 ## Debug capture
 
 Set `numerics.debug_capture: true` and acquire again to investigate a simulation.
-Open the new acquire's `capture-*.json.gz` under the `simulator-debug/v3` cache for
-Engine inputs, actual routing and per-round DC values. Use the round's
+Use [`capture_directory()`](../../../lib/zcu_tools/simulate/evolution/README.md#capture-persistence)
+to find the new acquire's `capture-*.json.gz`. It records Engine inputs, actual
+routing and per-round DC values. Use the round's
 `model_identity` to look up its effective settings in `metadata.effective_settings`.
 If telemetry is enabled, match the manifest basename to `capture_file` in
 `routing-*.jsonl` for acquire timings and family totals.

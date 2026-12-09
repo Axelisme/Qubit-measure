@@ -193,7 +193,7 @@ Compare 無差異時回傳 0，有差異時回傳 1，用法、讀取或格式�
 
 ## 實驗 Run 牆鐘
 
-[`case-inputs.json`](data/experiment_wall_time/case-inputs.json) 決定全表，目前有 90 個場景。首版 62 列包含先前手選的 52 個工作量（選集 commit `4a2dea87690bfcb2764886b2e5feb0b2113510c9`），另有 10 個快磁通或共用 coil 的派送驗收場景。速度普查再補入 40 個場景，並縮減既有部分場景的工作量。每個場景填唯一 `scene_id`、精確 adapter key、速度 `metric`，以及有界 Form 覆寫的 path 和值。同一 adapter 可對應不同場景。Lab 新增 adapter 不會自動增加列。
+[`case-inputs.json`](data/experiment_wall_time/case-inputs.json) 決定全表。首版 62 列包含先前手選的 52 個工作量（選集 commit `4a2dea87690bfcb2764886b2e5feb0b2113510c9`），另有 10 個快磁通或共用 coil 的派送驗收場景。速度普查再補入 40 個場景，並縮減既有部分場景的工作量。每個場景填唯一 `scene_id`、精確 adapter key、速度 `metric`，以及有界 Form 覆寫的 path 和值。同一 adapter 可對應不同場景。Lab 新增 adapter 不會自動增加列。
 
 入庫審閱時，維護者核對場景與覆寫的 `basis` 理由及 `unpinned.form`／`point` 的來源說明。CLI 不檢查這些註記的有無或內容。查核原則見[程式碼品質〈依判定用途決定查核與記錄〉](../docs/code-quality.md#依判定用途決定查核與記錄)。`ftf_exclusion` 會影響派送。對仍有註冊 adapter 的場景填非空理由時，工具不開表也不派送 Run。報表以該理由將該列標為 `not_runnable`。回查 manifest 解析與派送分支時，搜尋 `read_manifest` 與 `_run_batch`。
 
@@ -327,23 +327,23 @@ uv run --directory "$PWD" --no-sync -- python tools/run_heavy.py \
 
 若要重跑已判定的失敗列，用 `--select` 指定該 scene ID，另開新的 `--output`，不要帶入包含該列的 `--resume-from`。若已換 commit，使用新 commit 開新批次，不留用舊列。
 
-工具不掃描 guide、不比精度，也不執行 kernel 比較。固定 optimizer benchmark 使用獨立的數值場景和 `Engine.evolve`；這張表仍派送現行完整 Run。變更場景或 fixture（包括 projection floor）會改變工作量，不能把時間差全歸因於 simulator。見 [ADR-0078](../docs/adr/0078-evolution-module-boundary.md#模擬器的測試與量測分層不做-e2e)。
+工具不掃描 guide、不比精度，也不執行 kernel 比較。固定 optimizer benchmark 使用獨立的數值場景和 `routing.evolve`；這張表仍派送現行完整 Run。變更場景或 fixture（包括 projection floor）會改變工作量，不能把時間差全歸因於 simulator。見 [ADR-0078](../docs/adr/0078-evolution-module-boundary.md#模擬器的測試與量測分層不做-e2e)。
 
 ## Simulator benchmark
 
 模擬器量測按層分開，不再提供 program → acquire 的端到端 benchmark。
-Kernel 量測在 `Engine.evolve` 上用 `families=` 固定候選，輸入只有一段。
-整體耗時改用多段 `TimelineBatch` 在 `Engine.evolve` 的序列層量測，不經 program compilation 或 ADC sampling。
+Kernel 量測在 `routing.evolve` 上用 `families=` 固定候選，輸入只有一段。
+整體耗時改用多段 `TimelineBatch` 在 `routing.evolve` 的序列層量測，不經 program compilation 或 ADC sampling。
 現有的 family 誤差與耗時量表見下節。
 
-量測場景的選法、速度驗收的順序與 10% 回報規則見 [模擬器維護規則](../lib/zcu_tools/simulate/maintenance.md#4-量測)。
+改模擬器時量測與驗收的步驟見 [模擬器維護流程](../lib/zcu_tools/simulate/maintenance.md)。
 
 ## Shared simulator measurement
 
 `tools.simulator_measurement` owns the session modes and wall/process clocks.
 Callers provide a context factory yielding a prepared `Session(invoke, inspect,
 clear_history, on_sample=None)`. `invoke(telemetry)` performs one
-`Engine.evolve`. `inspect(result, telemetry)` returns caller-defined diagnostics.
+`routing.evolve`. `inspect(result, telemetry)` returns caller-defined diagnostics.
 The context releases its Engine and source on normal exit and on failure.
 The owner does not select scenes, load references or construct models.
 
@@ -388,7 +388,8 @@ Use two worktrees to compare revisions, or the same worktree to compare Engine
 backends. Both sides must contain committed copies of the common measurement tools and
 codecs. Each side needs its own bootstrapped uv environment. The tool does not
 copy uncommitted scripts into older commits or synchronize dependencies.
-Use a common committed tool baseline for both versions being compared.
+Each child calls its own checkout's evolution API. Old and new checkouts can
+pair when the protocol, input formats and record identities match.
 `run` is the only comparison entry point. `child` is its internal JSON service.
 There is no acquire adapter or program-to-acquire timing path.
 
@@ -434,7 +435,7 @@ covers index JSON and the cache-directory revision. `SEGMENT_NUMERIC_VERSION`
 is provenance only, so numerical optimizations can change it. Every fresh
 child must match that side's first handshake before its first sample.
 
-`--families NAME ...` fixes the Engine candidate whitelist exactly as supplied.
+`--families NAME ...` fixes the routing allowlist exactly as supplied.
 Omitting it keeps default routing. The tool does not infer a different physical
 workload or append companions. `--budget` defaults to 1e-3 and `--workers` to 1.
 `--baseline-backend` and `--candidate-backend` each accept `auto` (default),
@@ -462,7 +463,7 @@ Modes describe process state as well as session history:
   on failure. It never deletes an existing user cache.
 
 All modes delegate session transitions and wall/process clocks to
-`simulator_measurement`. Only one `Engine.evolve` is timed per sample.
+`simulator_measurement`. Only one `routing.evolve` is timed per sample.
 Process startup, imports, source/Engine construction, reference I/O, warmup,
 history reset, density errors and telemetry conversion stay outside the timers.
 Disk-cache priming and owner warmups are separate operations. For an OpenCL
@@ -470,7 +471,7 @@ comparison that excludes cold builds, use a warm mode. Measure cold builds
 separately with fresh OpenCL build and detection caches. Record whether the
 OpenCL driver had its own persistent cache enabled. `cold` refers only to
 Numba and does not reset OpenCL caches.
-The timed call includes Engine dispatch, scheduling and worker management;
+The timed call includes dispatch, scheduling and worker management;
 it is not bare-kernel timing.
 
 Each cross-side block completes A1, B1, B2, A2. A is baseline and B is candidate.
@@ -498,7 +499,10 @@ and the caller's exclusive declaration. Every observation includes ordered
 points, the complete complex density, same-coordinate oracle error, reference
 key and convergence error. `density_errors` compares complete cross-side
 matrices per block, never only populations or a truncated block. A same-dimension
-oracle does not establish truncation convergence.
+oracle does not establish truncation convergence. The child reports
+`guard_failed_by_family` and `guard_unchecked_by_family` even with telemetry
+off. The parent represents missing fields from older children as `null`.
+An empty mapping means known zero.
 
 Available family routing reports retain aggregate `prepare_cpu_s`,
 `apply_cpu_s`, logical `rows` and `cache_hits`. The CPU fields measure the
@@ -514,7 +518,7 @@ breakdown of a telemetry-disabled timing sample.
 ## Engine family Pareto table
 
 `family_pareto.py` compares every family on the same complete physical inputs.
-It times **Engine.evolve**, not `program.acquire`. The program-to-acquire
+It times **routing.evolve**, not `program.acquire`. The program-to-acquire
 benchmark is retired; sequence-level measurements exclude compilation and ADC sampling.
 
 The producer declares fixed carrier, gain, length, idle and gate-sequence scans,
@@ -767,13 +771,18 @@ faster dominator must also qualify on the same type of long sequence, with far
 more than 24 gates. Neither these results nor long-sequence qualification
 authorize deletion without user approval.
 
-Only `NoValidKernel` from the first timed evolve becomes `unavailable`.
-The matrix preserves its complete message and leaves error/timing absent.
-The JSON `refusal` records the first failing group's domain, caller points,
-segment rows and final-round `attempted` families. For each whitelisted family,
-`family_reasons` is `guard_or_precondition` if it appears in `attempted`, or
-`not_candidate` if it does not. This includes named companions. The Markdown
-cell shows the same classification. No later segment group is classified.
+The first timed `routing.evolve` can raise `NoValidKernel` if no allowed
+candidate can run, including the `gate_cache` checked-refusal exception.
+An executable accuracy refusal can instead complete with counts in
+`PathDiagnostics.guard_failed_by_family`. A refusal in the target or in a
+named companion excludes the row from the checked comparison set. The matrix
+keeps the message or family counts and omits error and time. For
+`NoValidKernel`, JSON `refusal` records the first failing group's domain,
+caller points, segment rows and final-round `attempted` families.
+`family_reasons` labels a whitelisted family `guard_or_precondition` when it
+appears in `attempted` and `not_candidate` otherwise. This label reports
+membership, not a separate guard outcome for that family. The Markdown cell
+shows the same labels. No later segment group is classified.
 Candidate offer order is not necessarily first-attempt order. Unrestricted
 default routing preserves the group facts without per-family classification.
 A timed result within `1e-9` of its initial density at any point stops the
@@ -804,12 +813,15 @@ native cutoff raise `ValueError`; no prebuilt matrix is sliced.
 
 ```python
 from contextlib import closing
+from zcu_tools.simulate import routing
 from zcu_tools.simulate.evolution import Engine
 from tools.dop853_segment import Dop853Coordinates, dop853_segment_input
 
 item = dop853_segment_input(Dop853Coordinates(envelope="sampled", repeats=2))
-with closing((case := item.build()).source), closing(Engine(workers=1, families=("dop853",))) as engine:
-    result = engine.evolve(case.source, (case.batch,), telemetry=True)
+with closing((case := item.build()).source), closing(Engine(workers=1)) as engine:
+    result = routing.evolve(
+        engine, case.source, (case.batch,), families=("dop853",), telemetry=True
+    )
 ```
 
 Run numerical measurements through `run_heavy.py` under the applicable compute
@@ -880,7 +892,7 @@ case.batch)`; misses raise instead of solving. Worker count does not enter the k
 N and points do.
 Same-dimension reference agreement does not establish retained-level convergence.
 
-Measure wall/process only around `Engine.evolve`, keeping construction,
+Measure wall/process only around `routing.evolve`, keeping construction,
 reference loading and density comparison outside. These are whole-Engine times,
 not bare kernel costs. Report public `prepare_cpu_s`, `apply_cpu_s`, `rows` and
 `cache_hits` separately. `apply_cpu_s / rows` is a logical-row amortization,
@@ -1168,16 +1180,16 @@ CPU. All reported prepare+apply CPU remains in each share's denominator.
 Default and fixed-group reports retain group-member attribution.
 They are not whole-process CPU, may exclude routing/geometry
 overhead, and need not add up to the process CPU timer.
-Pareto dominance continues to use whole-`Engine.evolve` wall and process CPU
+Pareto dominance continues to use whole-`routing.evolve` wall and process CPU
 separately. A target plus named companions is one timed group, never isolated
 target performance. Default routing is also compared with its observed family
 union fixed. That extra group has no expected-route declaration or route check;
 this applies to every scenario, including O2. It stays outside dominance.
 Differences over 2x are findings, not routing changes.
 
-A refusal with an attempted companion but no attempted target is
-`companion_blocked`, with no `unavailable` value for the target.
-The original message and first failing group's `attempted` facts remain intact.
+A refusal attributed to a companion but not to the target is `companion_blocked`,
+with no `unavailable` value for the target. For `NoValidKernel`, the original
+message and first failing group's `attempted` facts remain intact.
 This does not classify later groups or claim that the target's guard refused.
 If a whole class of targets cannot produce a table because of the same blocked
 companion, stop and request a companion decision. Do not substitute a fallback.
@@ -1436,6 +1448,13 @@ Files and directories can be mixed; nothing is rewritten. All inputs merge into
 one report. The analyzer never infers simulator identity from paths, filenames,
 families or backend versions.
 
+`guard_failed_by_family` and `guard_unchecked_by_family` each report `included`
+and `excluded` acquire rows and sum `counts` by family over included rows.
+Missing or null values exclude a row from that total. If no row is included,
+`counts` is null, not an empty mapping. Deferred raw rows contribute no counts.
+Unchecked counts are separate from passed checks. Acquire JSONL does not
+include per-route guard decisions.
+
 `wall_by_complete` groups `complete=true` as `normal_return`, `false` as `raised`,
 and missing or null as `unknown`. Normal return includes a partial Stop result;
 it does not mean every requested round ran. Only observed groups appear.
@@ -1481,16 +1500,21 @@ The inspector prints JSON from recorded manifests and telemetry JSONL. It does
 not construct models, run evolution, inspect dispatch or evaluate guards.
 Omitting `path` scans the directory returned by
 [`simulate.evolution.capture_directory()`](../lib/zcu_tools/simulate/evolution/README.md#capture-persistence).
-To inspect a v1 capture, run this tool from a v1 checkout and pass the old file
-and its telemetry directory. A directory
+Pass an older physical v3 capture explicitly to read it with this tool.
+For physical v1 or v2, use the matching checkout's inspector.
+A directory
 selects only its immediate `capture-*.json.gz` files, sorted by filename. An
 explicit file selects that file alone. The default telemetry directory is
 `.sim_telemetry` under the tool's own worktree root, regardless of the caller's
 working directory. No path or family implies a simulator identity.
 
 Each batch retains its capture ID, zero-based batch index, complete flag and
-actual routes. Caller and worker rounds stay separate. Candidates retain their
-recorded order and guard decisions, including `untested_after_short_circuit`.
+actual routes. The guard counts apply to the whole evolve and repeat across
+its batches. An unversioned capture reports null for both counts, not zero.
+The inspector reads these fields without telemetry. Caller and worker rounds
+stay separate. Candidates retain their recorded order and guard decisions.
+`unchecked` means the explicit route skipped its accuracy check, not that the
+check passed.
 A caller row remains pending, reported as `停在deferred`, only when its candidates
 include a recorded `deferred` decision and no worker result resolves it. All-rejected
 caller rows retain their candidates and null family without being marked pending.

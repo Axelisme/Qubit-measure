@@ -5,6 +5,7 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
+from zcu_tools.simulate import routing
 from zcu_tools.simulate.evolution import EnvelopeSpec, ModelSource
 from zcu_tools.simulate.evolution.kernel import (
     ApplyContext,
@@ -215,12 +216,18 @@ def test_engine_carrier_results_are_stable_across_warm_cache_and_worker_width(
     changed = replace(timeline, tracks=(changed_pulse,))
     # Isolate floquet_period continuation from the constant single-tone RWA route.
     families = ("dyson", "floquet_period", "t6")
-    with closing(Engine(workers, families=families)) as engine:
-        first = engine.evolve(source, (timeline,), cancel=Event())
+    with closing(Engine(workers)) as engine:
+        first = routing.evolve(
+            engine, source, (timeline,), cancel=Event(), families=families
+        )
         # Changed phase misses exact-result memo but hits identical period keys.
-        warm = engine.evolve(source, (changed,), cancel=Event())
-    with closing(Engine(1, families=families)) as engine:
-        cold = engine.evolve(source, (changed,), cancel=Event())
+        warm = routing.evolve(
+            engine, source, (changed,), cancel=Event(), families=families
+        )
+    with closing(Engine(1)) as engine:
+        cold = routing.evolve(
+            engine, source, (changed,), cancel=Event(), families=families
+        )
     assert first.paths.segments_by_kernel == {"floquet_period": count}
     assert warm.paths.segments_by_kernel == cold.paths.segments_by_kernel
     np.testing.assert_array_equal(warm.densities, cold.densities)

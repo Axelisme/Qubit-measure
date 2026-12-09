@@ -12,6 +12,7 @@ from ..workplan import FactKey, WorkPlan
 from . import _rwa_fourier
 from ._dop853 import tolerances
 from ._dop853_data import pack_models
+from ._rwa_domain import constant_row_supported
 from ._workload_facts import envelope_bounds, fixed_flux, packed_model, quadrature_norms
 
 _REVISION = "joint-rwa-v3"
@@ -446,12 +447,7 @@ def constant_retentions(
     def build() -> ConstantRetentions:
         results: list[RWARetention | None] = []
         for row in range(len(table.timeline)):
-            if (
-                table.tones[row] != 1
-                or table.envelopes[table.tone_envelope[row, 0]].kind != "constant"
-                or abs(table.tone_frequency_ghz[row, 0]) < _rwa_fourier.EDGE_GHZ
-                or not fixed_flux(table, row)
-            ):
+            if not constant_row_supported(table, row):
                 results.append(None)
                 continue
             model = table.model(context.source, row)

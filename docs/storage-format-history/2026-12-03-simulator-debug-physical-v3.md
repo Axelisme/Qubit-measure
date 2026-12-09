@@ -4,7 +4,8 @@
 
 從 `d2f225499` 起，`capture-*.json.gz` 的頂層 `"version":3` 取代 `"version":2`。
 解壓可看到 `inputs`。該欄內的模型列只在有共同浴群組時寫 `coherence_groups`，保存各群組的有序躍遷線。
-現行 writer 預設寫入 `simulator-debug/v3`，不覆寫 `simulator-debug/v2` 的檔案。
+這次變更把 writer 的預設目錄移到 `simulator-debug/v3`，不覆寫 `simulator-debug/v2` 的檔案。
+現行路徑見 [guard 計數存檔格式](2026-12-08-simulator-debug-routing-guards.md)。
 Capture 不會自動清除，可跨任務保留。
 
 現行 reader 遇到 v2 manifest 會報 `unsupported frozen manifest version`。

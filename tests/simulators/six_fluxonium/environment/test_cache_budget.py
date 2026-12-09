@@ -6,6 +6,7 @@ from threading import Event
 
 import pytest
 from zcu_tools.device import DeviceManager
+from zcu_tools.simulate import routing
 from zcu_tools.simulate.evolution import Engine, ModelSource
 from zcu_tools.simulators.six_fluxonium.config import parse_six_fluxonium
 from zcu_tools.simulators.six_fluxonium.environment.runtime import SixFluxoniumSource
@@ -39,9 +40,11 @@ def test_routing_budget_is_divided_and_never_authorizes_another_source(total, re
     with backend(routing_cache_bytes=total) as owner:
         for single in owner.sources:
             src = source()
-            single.engine.evolve(src, (batch(1),), cancel=Event(), reuse_key=key)
-            assert single.engine.reuse(src, key) is retained
-            assert single.engine.reuse(source(), key) is False
+            routing.evolve(
+                single.engine, src, (batch(1),), cancel=Event(), reuse_key=key
+            )
+            assert routing.reuse(single.engine, src, key) is retained
+            assert routing.reuse(single.engine, source(), key) is False
 
 
 def test_independent_sources_and_model_keys_keep_distinct_physics_after_warmup():
@@ -63,7 +66,7 @@ def test_independent_sources_and_model_keys_keep_distinct_physics_after_warmup()
             sources.append(src)
             reference = Engine(1)
             try:
-                result = reference.evolve(src, (batch(1),), cancel=Event())
+                result = routing.evolve(reference, src, (batch(1),), cancel=Event())
                 expected.append(result.densities.tobytes())
             finally:
                 reference.close()
@@ -73,10 +76,10 @@ def test_independent_sources_and_model_keys_keep_distinct_physics_after_warmup()
                 owner.sources, sources, expected, strict=True
             ):
                 # All engines see identical row keys, but circuit identities differ.
-                actual = single.engine.evolve(src, (batch(1),), cancel=Event())
+                actual = routing.evolve(single.engine, src, (batch(1),), cancel=Event())
                 assert actual.densities.tobytes() == truth
         # A different source must use its own circuit's rates.
-        actual = owner.sources[0].engine.evolve(
-            sources[-1], (batch(1),), cancel=Event()
+        actual = routing.evolve(
+            owner.sources[0].engine, sources[-1], (batch(1),), cancel=Event()
         )
         assert actual.densities.tobytes() == expected[-1]

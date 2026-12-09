@@ -6,6 +6,7 @@ from threading import Event
 
 import numpy as np
 import pytest
+from zcu_tools.simulate import routing
 from zcu_tools.simulate.evolution import (
     Engine,
     EnvelopeSpec,
@@ -127,7 +128,7 @@ def test_multitone_missing_terminal_keeps_required_family_error(optional):
             match=r"segment 0 \(timeline 0, start 0.0 ns\) requires kernel dop853",
         ),
     ):
-        engine.evolve(source(), (multitone_batch(False),), cancel=Event())
+        routing.evolve(engine, source(), (multitone_batch(False),), cancel=Event())
 
 
 class PlannedFloquet(RecordingKernel):
@@ -223,7 +224,7 @@ def test_dimension_calibrated_two_tone_cost(levels, duration, expected):
         ) as src,
         closing(Engine(1, kernels=kernels)) as engine,
     ):
-        result = engine.evolve(src, (two_tone_batch(duration, 0.02, 0),))
+        result = routing.evolve(engine, src, (two_tone_batch(duration, 0.02, 0),))
     assert result.paths.segments_by_kernel == {expected: 1}
     assert attempts == [(expected, float(duration))]
     np.testing.assert_array_equal(result.densities[0], src.initial_density)
@@ -267,13 +268,13 @@ def test_floquet_row_refusal_falls_back_only_to_allowed_families(
         closing(
             ModelSource(np.eye(16, dtype=np.complex128) / 16, lambda level: model)
         ) as src,
-        closing(Engine(1, kernels=kernels, families=families)) as engine,
+        closing(Engine(1, kernels=kernels)) as engine,
     ):
         if families is not None:
             with pytest.raises(NoValidKernel, match=r"domain two.*points.*1.*segments"):
-                engine.evolve(src, timelines)
+                routing.evolve(engine, src, timelines, families=families)
         else:
-            result = engine.evolve(src, timelines)
+            result = routing.evolve(engine, src, timelines, families=families)
             assert result.paths.segments_by_kernel == {"floquet": 1, "dop853": 1}
             np.testing.assert_array_equal(result.densities[0], src.initial_density)
             np.testing.assert_array_equal(result.densities[1], src.initial_density)

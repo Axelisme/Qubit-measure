@@ -8,6 +8,7 @@ from threading import Event
 
 import numpy as np
 import pytest
+from zcu_tools.simulate import routing
 from zcu_tools.simulate.evolution import (
     Engine,
     EnvelopeSpec,
@@ -25,7 +26,9 @@ def test_engine_logical_durations_survive_reuse_and_merge(telemetry: bool):
         closing(source()) as src,
         closing(Engine(1, kernels=[RecordingKernel("t4")])) as engine,
     ):
-        result = engine.evolve(src, (timelines,), cancel=Event(), telemetry=telemetry)
+        result = routing.evolve(
+            engine, src, (timelines,), cancel=Event(), telemetry=telemetry
+        )
     assert hasattr(result.paths, "duration_ns_by_kernel"), (
         "Engine must report logical physical duration without CPU telemetry"
     )
@@ -67,7 +70,9 @@ def test_family_report_counts_rejections_and_selected_work():
     with_engine = Engine(1, kernels=kernels)
     try:
         try:
-            cold = with_engine.evolve(src, (timelines,), cancel=Event(), telemetry=True)
+            cold = routing.evolve(
+                with_engine, src, (timelines,), cancel=Event(), telemetry=True
+            )
         except TypeError as error:
             raise AssertionError(
                 "evolve must support opt-in routing telemetry"
@@ -101,7 +106,9 @@ def test_opt_out_avoids_thread_clock_and_keeps_routes_and_density_bitwise(
     disabled = Engine(1, kernels=[RecordingKernel("t4")])
     try:
         try:
-            observed = enabled.evolve(src, (timelines,), cancel=Event(), telemetry=True)
+            observed = routing.evolve(
+                enabled, src, (timelines,), cancel=Event(), telemetry=True
+            )
         except TypeError as error:
             raise AssertionError(
                 "evolve must support opt-in routing telemetry"
@@ -113,7 +120,9 @@ def test_opt_out_avoids_thread_clock_and_keeps_routes_and_density_bitwise(
             )
 
         monkeypatch.setattr(time, "thread_time", forbidden_clock)
-        plain = disabled.evolve(src, (timelines,), cancel=Event(), telemetry=False)
+        plain = routing.evolve(
+            disabled, src, (timelines,), cancel=Event(), telemetry=False
+        )
         assert plain.paths.routing == {}
         assert (
             plain.paths.duration_ns_by_kernel

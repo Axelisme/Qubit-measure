@@ -16,6 +16,7 @@ from ._multitone_dispatch import (
     populate_multitone_inventory,
     populate_multitone_plan,
 )
+from ._routing_policy import RoutingPolicy
 from ._shaped_dispatch import (
     GateFamilyCost,
     populate_single_gate_plan,
@@ -30,6 +31,7 @@ class RoutingSnapshot:
     source: ReferenceType[ModelSource]
     generation: int
     budget: float
+    policy: RoutingPolicy
     content: bytes
     inventory: tuple[tuple[bytes, int], ...]
     priced_usage: tuple[tuple[bytes, int], ...]
@@ -40,7 +42,11 @@ class RoutingSnapshot:
 
     @classmethod
     def build(
-        cls, table: SegmentTable, context: KernelContext, caller_source: ModelSource
+        cls,
+        table: SegmentTable,
+        context: KernelContext,
+        caller_source: ModelSource,
+        policy: RoutingPolicy,
     ) -> "RoutingSnapshot":
         source, plan, budget = context.source, context.work_plan, context.budget
         inventory, single = single_gate_costs(table, source, plan, budget)
@@ -57,6 +63,7 @@ class RoutingSnapshot:
             ref(caller_source),
             source.history.generation,
             budget,
+            policy,
             plan.content_key,
             tuple(counts.items()),
             tuple(
@@ -70,9 +77,10 @@ class RoutingSnapshot:
             direct,
         )
 
-    def reuse(self, source: ModelSource, budget: float) -> bool:
+    def reuse(self, source: ModelSource, budget: float, policy: RoutingPolicy) -> bool:
         if (
-            self.source() is not source
+            self.policy != policy
+            or self.source() is not source
             or budget != self.budget
             or source.history.generation != self.generation
         ):
@@ -114,11 +122,12 @@ class RoutingReuse:
         table: SegmentTable,
         context: KernelContext,
         caller_source: ModelSource,
+        policy: RoutingPolicy,
     ) -> RoutingSnapshot | None:
         if key is None or not self.limit:
             return None
         # The numerical source can be a temporary view; reuse is caller-owned.
-        return RoutingSnapshot.build(table, context, caller_source)
+        return RoutingSnapshot.build(table, context, caller_source, policy)
 
     def add(self, key: bytes | None, snapshot: RoutingSnapshot | None) -> None:
         if key is None or snapshot is None:
@@ -135,12 +144,14 @@ class RoutingReuse:
         self.entries[key] = snapshot, size
         self.resident_bytes += size
 
-    def reuse(self, key: bytes, source: ModelSource, budget: float) -> bool:
+    def reuse(
+        self, key: bytes, source: ModelSource, budget: float, policy: RoutingPolicy
+    ) -> bool:
         entry = self.entries.get(key)
         if entry is None:
             return False
         self.entries.move_to_end(key)
-        return entry[0].reuse(source, budget)
+        return entry[0].reuse(source, budget, policy)
 
     def clear(self) -> None:
         self.entries.clear()

@@ -1,6 +1,6 @@
 """Exact projective cell reuse at the FTF acquisition and Engine seams."""
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from contextlib import closing
 from dataclasses import replace
 from typing import override
@@ -159,11 +159,12 @@ class FlipProjectors(EngineDouble):
     """Prescribe a state flip after every cell, leaving the prefix alone."""
 
     @override
-    def evolve(
+    def route(
         self,
         source: ModelSource,
         batches: Sequence[TimelineBatch],
         *,
+        families: Collection[str] | None = None,
         budget: float = 1e-3,
         cancel: CancellationQuery | None = None,
         telemetry: bool = False,
@@ -171,9 +172,10 @@ class FlipProjectors(EngineDouble):
         capture: CaptureBuffer | None = None,
         probe_memo: SampledRWAProbeMemo | None = None,
     ) -> EvolutionResult:
-        result = super().evolve(
+        result = super().route(
             source,
             batches,
+            families=families,
             budget=budget,
             cancel=cancel,
             telemetry=telemetry,

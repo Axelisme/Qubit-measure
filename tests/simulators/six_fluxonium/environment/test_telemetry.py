@@ -48,7 +48,9 @@ def work_clock(monkeypatch):
     for name in ("round_statistics", "sample_traces"):
         monkeypatch.setattr(runtime, name, clock.observe(getattr(runtime, name), 5.0))
     monkeypatch.setattr(
-        TelemetryEngine, "evolve", clock.observe(TelemetryEngine.evolve, 2.0)
+        TelemetryEngine,
+        "route",
+        clock.observe(TelemetryEngine.route, 2.0, label="evolve"),
     )
 
     # Six's builder/source has no public Engine injection. Replace only this
@@ -165,7 +167,7 @@ def test_six_sources_write_one_acquire_record(
         work_clock.fail, work_clock.fail_on = "evolve", 4
     # The explicit fixture diagnostics expose lost/duplicated source reports.
     with patch.object(
-        TelemetryEngine, "evolve", autospec=True, side_effect=TelemetryEngine.evolve
+        TelemetryEngine, "route", autospec=True, side_effect=TelemetryEngine.route
     ) as evolve:
         if failed:
             with pytest.raises(RuntimeError, match="synthetic numeric failure"):

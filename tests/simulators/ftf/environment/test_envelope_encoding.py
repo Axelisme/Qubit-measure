@@ -1,7 +1,7 @@
 """Exact preparation streams with source-scoped immutable envelope reuse."""
 
 from collections import OrderedDict
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass, fields, replace
 from sys import getsizeof
 from typing import override
@@ -11,7 +11,6 @@ from zcu_tools.device import DeviceManager
 from zcu_tools.simulate.boundary import CancellationQuery, PulseEnvelope, RoundRequest
 from zcu_tools.simulate.evolution import (
     CaptureBuffer,
-    Engine,
     EvolutionResult,
     ModelSource,
     SampledRWAProbeMemo,
@@ -24,6 +23,7 @@ from zcu_tools.simulators.ftf.environment.preparation import (
 )
 
 from tests.program._profiles import profile_soccfg
+from tests.simulators._engine import RoutingEngine
 from tests.simulators.ftf.environment._templates import (
     expect_statistics,
     request,
@@ -148,7 +148,7 @@ def test_encoder_accounting_respects_capacity_disable_and_clear(kind):
     assert encoder.builds == builds + 4
 
 
-class RecordingEngine(Engine):
+class RecordingEngine(RoutingEngine):
     """Observe actual density outputs at the injected evolution boundary."""
 
     def __init__(self):
@@ -156,11 +156,12 @@ class RecordingEngine(Engine):
         self.density_bytes = b""
 
     @override
-    def evolve(
+    def route(
         self,
         source: ModelSource,
         batches: Sequence[TimelineBatch],
         *,
+        families: Collection[str] | None = None,
         budget: float = 1e-3,
         cancel: CancellationQuery | None = None,
         telemetry: bool = False,
@@ -168,9 +169,10 @@ class RecordingEngine(Engine):
         capture: CaptureBuffer | None = None,
         probe_memo: SampledRWAProbeMemo | None = None,
     ) -> EvolutionResult:
-        result = super().evolve(
+        result = super().route(
             source,
             batches,
+            families=families,
             budget=budget,
             cancel=cancel,
             telemetry=telemetry,

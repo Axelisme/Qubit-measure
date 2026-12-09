@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 from numpy.typing import NDArray
 from scipy.integrate import solve_ivp
+from zcu_tools.simulate import routing
 from zcu_tools.simulate.evolution import (
     DriveTrack,
     Engine,
@@ -117,7 +118,7 @@ def test_two_tone_wait_preserves_strict_frequency_at_short_and_long_times(
         ) as engine,
     ):
         # Omit optional approximations, not the direct solver's numerical guard.
-        result = engine.evolve(source, (batch,), budget=1e-3, cancel=Event())
+        result = routing.evolve(engine, source, (batch,), budget=1e-3, cancel=Event())
     assert result.paths.segments_by_kernel == {"dop853": 4 if chained else 2}
     reference = strict_coherences(times)
     # A vanished fringe has no frequency; angle(0) must not count as agreement.
