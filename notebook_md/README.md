@@ -4,7 +4,7 @@
 
 `notebook_md/` 收錄 Jupytext Markdown 格式的 Notebook。Notebook 記錄輸入、探索步驟與結果解讀；支援程式的 README 說明可呼叫的介面和限制。
 
-- [FTF 雙路 mux readout 練習](demo/ftf.md) 使用原生 QICK 宣告 gen7 的兩個 tone，並從 readout 2、3 取得兩路 IQ。[標準答案](demo/answer/ftf.md) 可直接離線執行，不需 GUI 或硬體。
+- [FTF 雙路 mux readout 練習](demo/ftf.md) 使用原生 QICK 播放兩個 tone，畫出 Readout 2、3 的 single-shot I/Q 散點圖。[標準答案](demo/answer/ftf.md) 可直接執行。見[開啟步驟](#開啟-ftf-notebook)。
 - [`single_qubit.md`](single_qubit.md) 已改為 FTF 公開 acquisition 範例，示範共用 GUI／Notebook environment、gen2 charge drive、R1 readout、decimated acquisition 與 round 間 A 單位 DC bias 修改。它不連硬體，不依賴尚未交付的單顆 preset。範例直接呼叫公開 `zcu_tools.simulators.ftf.environment.ftf(...)`，並明示 [`zcu_lab/simulation_envs/FTF/`](../zcu_lab/simulation_envs/FTF/README.md) 的工作副本 YAML 路徑。GUI 使用該目錄的 `startup.py`。
 - [`analysis/mist/branch.md`](analysis/mist/branch.md) 示範從既有 entry 與 typed fits 讀取一個 point，計算與匯出 branch populations。它不產生 acquisition 或接受校正值。
 - [`analysis/fast_drag_design.md`](analysis/fast_drag_design.md) 從避開頻率設計 FAST-DRAG 波形，畫出與 GUI 共用的三張圖，註冊公式資產並存讀設計檔。
@@ -19,4 +19,25 @@ Point 的 flux_value、flux_half 與 flux_period 必須使用相同的顯式 flu
 
 重複或實驗專用的 `test.md`、`develope.md` 與 `analysis/mist/branch_floquet.md` 已退休。前者的環境與實驗接線由 single_qubit 範例取代；後兩者的模擬探索不再提供逐 cell 範例，branch 範例只保留一條離線分析路徑。計算能力仍由原有 simulate、analysis 與使用者實驗套件提供。
 
-Markdown 與 ipynb 的生成來源不由本入口決定，同步與覆寫風險見 [scripts/README.md](../scripts/README.md#資料作業)。
+Markdown 與 ipynb 的同步與覆寫風險見 [scripts/README.md](../scripts/README.md#資料作業)。
+
+## 開啟 FTF Notebook
+
+在 repo 根目錄開終端機。若 `.venv` 還沒有 `client` 依賴，先安裝：
+
+```bash
+uv sync --directory "$PWD" --locked --no-dev --extra client
+```
+
+依要開啟的版本選一條命令。兩條命令都不會覆寫舊的 `ftf.ipynb`。
+
+```bash
+# 練習
+uv run --directory "$PWD" --no-sync -- jupytext --to ipynb --output notebook_md/demo/ftf-exercise.ipynb notebook_md/demo/ftf.md
+# 答案
+uv run --directory "$PWD" --no-sync -- jupytext --to ipynb --output notebook_md/demo/answer/ftf-answer.ipynb notebook_md/demo/answer/ftf.md
+```
+
+在 Notebook 編輯器開啟生成的 `.ipynb`，選 repo 的 `.venv` Python kernel。讓 kernel 的工作目錄留在 repo 內，例如 repo 根目錄或 Notebook 所在的目錄。練習版先填兩個 TODO；答案版可直接按 **Run All**。
+
+依賴裝好後可離線執行，不需要 GUI、Qt 或實體儀器。
