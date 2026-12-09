@@ -16,15 +16,18 @@ The caller owns resources after return. After acquisition drains, call
 GUI startup registers the backend cleanup through its normal on-close hook.
 Transferring a driver to the GUI transfers only that driver's cleanup responsibility.
 
-Pass `history=RoutingHistory()` from `zcu_tools.simulate.evolution` to borrow
+Pass `history=RoutingHistory()` from `zcu_tools.simulate.routing` to borrow
 one routing history across acquires and rebuilt model sources. Backend close
 leaves that history intact. Call `history.clear()` only after acquires drain;
 the next acquire solves again without resetting sampling streams, simulated time
 or model caches. `families={"t4", "dop853"}` limits every evolution span,
-including projective continuations. Unknown names raise at construction; an
-unavailable domain raises at acquire without bypassing guards or falling back
-outside the whitelist. Omitting both keywords preserves default routing and
-source-owned history. Neither control belongs in physical YAML or program cfg.
+including projective continuations. The source passes this allowlist to
+`routing.evolve` and `routing.reuse`. Unknown names raise at construction.
+Routing never falls back outside the allowlist. If no allowed candidate can
+run, acquire raises; a checked but executable accuracy refusal can still run
+with a warning. Omitting both keywords keeps default routing and source-owned
+history. The factory does not expose per-segment instructions. Neither control
+belongs in physical YAML or program cfg.
 
 `workers` selects the Engine's parallel width across timelines and defaults to 1.
 Values below 1 raise `ValueError` through Engine. Construction starts no worker
@@ -55,7 +58,7 @@ captures, retention and the cache directory.
 `numerics.telemetry.enabled` defaults to true. The environment writes one
 bounded `routing-*.jsonl` row after each admitted acquire. Set `directory` to
 choose the output directory; null selects project-root `.sim_telemetry`.
-Direct evolution and every projective continuation enable Engine telemetry.
+Direct evolution and every projective continuation call `routing.evolve` with telemetry enabled.
 The row contains compile, evolution, ADC/readout and in-acquire raw materialization
 time, including elapsed time through failures. See the shared contract below
 for unentered stages. Successful materialization from a later raw getter appends a
@@ -85,7 +88,7 @@ caches include the clock.
 Shared
 `simulators.readout_plan.drive_track` preserves signed gains, complex envelopes
 and the common carrier origin. Each template remains one `TimelineBatch`.
-`Engine.evolve` owns segmentation, kernel selection and propagation.
+`routing.evolve` segments and selects work; `Engine` executes it.
 
 With a configured flux line but no active point on any fast-flux track, the
 planner keeps flux at the live DC value and skips flux-history sampling.
@@ -117,7 +120,7 @@ when flux has not returned to DC.
 DC energy basis. It returns a `ProjectionChain` with first-event populations
 and one source-to-target transition table per later read, including terminal.
 It does not enumerate outcome histories. Each span evolves required source
-states through `Engine.evolve`. ADC CTMC jumps during a read affect its IQ only,
+states through `routing.evolve`. ADC CTMC jumps during a read affect its IQ only,
 not later density evolution. This approximation does not group states by IQ
 distinguishability and does not add MIST or active reset. Within one preparation,
 templates must have equal projective counts and per-event grid counts.
@@ -140,8 +143,8 @@ counts adopted solver rows, even when the solver returns identity.
 `evolution_calls` counts actual calls including prefixes. Adopted row counts
 cannot determine calls, because a row solved for another point may remain unused
 at this point. Span reuse digests include continuation densities and absolute
-time bounds. Every span must pass Engine routing validation before preparation
-reuse, following ADR-0078. Six-fluxonium uses this runner for each cavity.
+time bounds. `routing.reuse` must validate every span before the source reuses
+its preparation, following ADR-0078. Six-fluxonium uses this runner for each cavity.
 
 Without projective reads the source keeps its terminal-only evolution and ADC
 sampling path, including RNG consumption.
@@ -187,7 +190,12 @@ asking for `channel` when several receivers exist raises `ValueError`.
 No terminal marginal can replace `raw.readout` when sampling projection histories.
 
 Integrated rounds use ADC `round_statistics` and `PreparedRawShots`.
-Decimated rounds use ADC `sample_traces`. No environment-owned random sampler,
+Decimated rounds use ADC `sample_traces`. All three paths start each read from
+vacuum. New preparations run the
+[ADC residual-field diagnostic](../../../simulate/adc/README.md#residual-field-between-reads)
+once on the physical line. It reports request point numbers unless the caller
+supplies an acquire point map. Residual fields do not affect simulated IQ or
+qubit evolution. No environment-owned random sampler,
 synthetic second cavity or alternate IQ generator exists. QICK owns averaging
 and round hooks. The binding paces each round to
 `time_scale * reps * sum(point timeline duration + relax_delay)`.
@@ -283,7 +291,7 @@ settings changes discard structure too. No dissipative propagator or density
 survives a loss change through this reuse. See [ADR-0078](../../../../../docs/adr/0078-evolution-module-boundary.md).
 Keys include settings, the full snapshot, backend/numeric versions, layout,
 all borrowed control/readout arrays and every waveform sample/time. Buffers are
-reread on each lookup. Evolution validates reuse against its own routing policy.
+reread on each lookup. `routing.reuse` checks the same allowlist used to evolve the spans.
 Noise, counts, round identities and measured IQ are never cached.
 Projection continuation densities exist only while preparing the spans of one
 timeline. No later shot, round or acquisition starts from a previous outcome's

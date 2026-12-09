@@ -154,7 +154,12 @@ do not observe. No ADC must observe terminal, but each must observe some event.
 Environment runtimes apply rank-1 DC energy projections at the start of each
 triggered nonterminal readout block. FTF resets the cavity field to vacuum at
 each projection and continues each DC state whose probability meets the floor
-once per point and layer. ADC samples one chain per shot for raw
+once per point and layer. In all environments, ADC starts each read from vacuum
+and does not carry residual field. At preparation, environments call the
+[ADC residual-field diagnostic](../simulate/adc/README.md#residual-field-between-reads)
+once per physical line with acquire point numbers. It uses the owner's pulses,
+even for reads omitted by the ADC, and does not depend on the output mode.
+ADC samples one chain per shot for raw
 and trace, keeping herald and terminal reads paired. Compact integrated bins
 encode per-event state counts, not a physical joint across events. Program uses
 single-shot IQ for masks, classification and reducers when those require shots.
@@ -175,14 +180,16 @@ marks work that has not landed. The values apply to the stated frozen inputs,
 not to lab hardware or other working points. See [ADR-0086's mechanism labels](../../../docs/adr/0086-simulator-charter.md#機制標籤)
 and [support grid](../../../docs/adr/0086-simulator-charter.md#支援格與模擬器邊界).
 
-**Rule.** Retain existing mechanisms. The readout continuation adds residual
-cavity field only. Try a Purcell-based approximation for MIST first. Admit it
+**Rule.** Retain existing mechanisms. Each read starts from vacuum. ADC estimates
+the residual cavity field only to warn about short gaps. Try a Purcell-based
+approximation for MIST first. Admit it
 only if the full Run, including table calculation, slows by less than 2x;
 at 2x or more, look for speedups before asking for a ruling. Report the
 estimated absolute full-Run time before and after.
 
-**Example.** The second read can receive the field left by the first read.
-ADC jumps during the first read do not update the later density evolution.
+**Example.** If the first read leaves at least 0.01 estimated photons at the
+start of the second read, ADC warns. Neither that field nor ADC jumps from the
+first read change the model for the second read.
 
 **Scope.** These scope decisions apply to FTF, single fluxonium, six fluxonium
 and integer fluxonium until new evidence reopens a decision. Integer uses the
@@ -190,23 +197,33 @@ single-fluxonium backend. Do not add mechanisms that need unavailable external
 inputs to decide their impact.
 
 **Rejected options.**
-- Carry the ADC jump history forward as well as the field: the jump effect did
-  not pass the impact gate in the tested cases.
+- Carry the residual field into the next read's IQ: integrated statistics
+  require transition categories for successive read states. For the FTF
+  `readout_chain_t1` manifest row (31 delays, 1,000 reps, 6 rounds), the full-Run
+  median of four interleaved Runs at `fbcee9978` was 1.053× the median of four
+  baseline Runs at `258670daa`. That falls within the same Colab VM's observed
+  same-version variation (max/min up to 1.263×). In those four pairs, readout
+  was always slower (+0.53 to +2.36 s); its medians differed by about 1.5 s.
+  We retained only the warning: modeling the residual field in IQ was not a
+  primary requirement, and state-pair categories leave less room for
+  readout-chain speedups.
+- Carry ADC jump history into later qubit evolution: the jump effect did not
+  pass the impact gate in the tested cases.
 - Drop MIST before trying a cheaper model: try the Purcell proxy and measure
   the full cost before ruling it out.
 - Add an explicit cavity Fock dimension: the cost estimate does not fit
   sweep experiments.
 
-**Basis.** User rulings on 2026-12-05, 2026-12-06 and 2026-12-07. The original
-discussions are not in Git.
+**Basis.** User rulings on 2026-12-05, 2026-12-06, 2026-12-07 and 2026-12-08.
+The original discussions are not in Git.
 
 | Label | Mechanism and environments | Impact | Cost | Limits and status | Inputs or owner |
 | --- | --- | --- | --- | --- | --- |
 | Supported (existing) | Markov bath, dephasing, numerical drift, source-line response, rank-1 DC projection and ADC CTMC in FTF, single and six; integer shares single | No additional estimate. | No incremental timing. | Herald ADC CTMC jumps affect IQ only. White noise does not model pulse response. | [Numerics](../simulate/README.md), [FTF](ftf/environment/README.md), [single](single_fluxonium/environment/README.md), [six](six_fluxonium/environment/README.md), [integer](../../../zcu_lab/simulation_envs/integer_fluxonium/README.md) |
-| Supported | Secular coherence transfer in FTF | In the historical four-default-model estimate at `e13f88081`, removing transfer changes the pair-complete Ramsey T₂ by 28.74% for FTF Q1 and 29.77% for Q2, and by less than 10⁻⁵% in single, six and integer. | Implementation A/B, `5d54864c8` → `d3bee67ae`: fixed `t4` takes about 1.10× for the same 100 µs undriven segment with a 24-state model, timing only `Engine.evolve`. No 2× regression was observed in the 84 paired rows. The reduced-size screen peaked at 1.172× and five full-size retests peaked at 1.243×. The 84-row full-size total is estimated at 8.252 → 8.321 h using seven measured rows and extrapolating 77. The 18 unpaired rows are excluded. | `t4` applies transfer in static undriven waits. The independent reference solver also models it. Other secular families still use element-wise decay. | [ADR-0078](../../../docs/adr/0078-evolution-module-boundary.md#算法內聚共用數值有單一-owner), [measurement scope and results](../../../docs/discussions/2026-12-06-secular-coherence-transfer.md#後記2026-12-07-重量與速度驗收) |
+| Supported | Secular coherence transfer in FTF | In the historical four-default-model estimate at `e13f88081`, removing transfer changes the pair-complete Ramsey T₂ by 28.74% for FTF Q1 and 29.77% for Q2, and by less than 10⁻⁵% in single, six and integer. | Implementation A/B, `5d54864c8` → `d3bee67ae`: fixed `t4` takes about 1.10× for the same 100 µs undriven segment with a 24-state model, timing only the evolution call. No 2× regression was observed in the 84 paired rows. The reduced-size screen peaked at 1.172× and five full-size retests peaked at 1.243×. The 84-row full-size total is estimated at 8.252 → 8.321 h using seven measured rows and extrapolating 77. The 18 unpaired rows are excluded. | `t4` applies transfer in static undriven waits. The independent reference solver also models it. Other secular families still use element-wise decay. | [ADR-0078](../../../docs/adr/0078-evolution-module-boundary.md#算法內聚共用數值有單一-owner), [measurement scope and results](../../../docs/discussions/2026-12-06-secular-coherence-transfer.md#後記2026-12-07-重量與速度驗收) |
 | Supported | Purcell loss: add to FTF and extend to more transitions in single, six and integer | At `3b51c35` on the four default models, the Purcell contribution to the 0→3 linewidth relative to intrinsic is +12.48% for FTF F2, +21.83% for six Q6 and +1046.7% for integer. | At `83b5f404`, median with/without wall-time ratios over three paired Runs per environment were 0.99988 for FTF, 0.99552 for six and 1.00758 for integer. Each Run used 201 points over 30 MHz with 1000 reps and 10 rounds. This A/B perturbs model rates and excludes model construction. Remeasure the cost on the current Run fixture. | Pending. FTF still treats the two resonator damping channels as independent; shared-line cross-damping is not included. Higher transitions need a wider model input. | [Defaults](../../../zcu_lab/simulation_envs/README.md) |
 | Supported (conditional) | MIST in all four environments | On the FTF F2 `chain_power` guide point at `3b51c35` (7.079687937 GHz, 2100.801 ns, n̄=447.75), the finite-pulse transition probability is 59.04%. | The FTF Form fixture at `e13f88081` used 31 gain points and 2000 reps. The sampling-only proxy adds 0.551% at 10 rounds and 0.888% at 20 rounds. An affine fit projects 2.115% at 320 rounds; this is not a full-size measurement. A semiclassical Floquet calculation takes 14–29 s per environment for a 610-point table at `3b51c35`, separate from sampling. The three non-FTF estimates use the FTF denominator. | Pending. Include table calculation in the full Run before deciding admission. Report the estimated absolute full-Run times before and after adding MIST. If it slows the Run to 2× or more, look for speedups before asking for a ruling; prefer Not modeled for single, six and integer. The old `chain_power` fixture has been removed; its timing does not apply to a current Run. | [FTF default](../../../zcu_lab/simulation_envs/FTF/default.yaml), [timing tool](../../../tools/experiment_wall_time.py), [FTF environment](ftf/environment/README.md) |
-| Supported | Residual cavity field into the next read in FTF, single and six; integer shares single | For FTF (`55fd73d2`) and the other environments (`de076f5488`), the toy uses n̄=1, a 1030 ns drive, a 1000 ns ADC window starting 15 ns after drive onset, g/e separation 1 √photon, receiver σ=0.2 √photon and gap 5/κ. The second-read assignment change is −10.08% for FTF (paired CI [−10.55%, −9.60%]), −10.62% to −10.81% for single, −10.7% to −11.4% for six in g, and about −0.5% for integer. In that order, κ/2π is 1.1, 1.1, 1.1 and 15 MHz. | ChainT1 workload: 101 delays, 100 reps and 100 rounds. At `de076f5488` FTF's three microbenchmark repeats time 15,150,000 field updates across 1,010,000 sequences. Median 0.01513 s/run (0.014866–0.015932 s) gives a +0.00133% upper bound against a 1200 s full-Run lower bound. At `886635ef` single and six time 1,010,000 shot cycles. Single's 1.1223 s median over a 914.779 s three-Run baseline gives +0.12268%; six Q1's 1.181 s median with a 1200 s full-Run timeout gives a conservative +0.100905% bound. These are proxies, not implementation A/Bs. Integer did not pass impact; no cost estimate is used. | Pending. FTF currently resets the field to vacuum at projection. Integer supports triggered mid-sequence projective reads, but rejects untriggered cavity drives. | [FTF](ftf/environment/README.md), [single](single_fluxonium/environment/README.md), [six](six_fluxonium/environment/README.md), [integer](../../../zcu_lab/simulation_envs/integer_fluxonium/README.md) |
+| Not modeled (warning only) | Residual cavity field between reads in FTF, single and six; integer shares single | In a toy with n̄=1 and gap 5/κ, at `55fd73d2` for FTF and `de076f5488` for the other environments, adding the residual field lowered second-read assignment by about 10% in FTF, single and six and by about 0.5% in integer. The toy used a 1030 ns drive, a 1000 ns ADC window starting 15 ns after drive onset, g/e separation 1 √photon and receiver σ=0.2 √photon. It does not bound the error for other pulses or working points. | The withdrawn IQ implementation needed 24² transition categories in FTF. For the FTF `readout_chain_t1` manifest row (31 delays, 1000 reps and 6 rounds), one unoptimized Run at `8f0bba50f` took 1.475× the median of three preceding vacuum baseline Runs at `258670daa`. The optimized version `fbcee9978` and warning-only version `b5b953bf6` took 1.053× and 0.992× the same baseline commit, respectively, in a later interleaved comparison of four Runs per version using medians. Each batch used one Colab VM, one worker and cold caches. The largest same-version max/min in the interleaved batch was 1.263×. Compared with `258670daa`, readout at `fbcee9978` was slower in each of those four rounds and its median was 1.479 s higher. | The [ADC warning](../simulate/adc/README.md#residual-field-between-reads) fires when the estimated field from the preceding read leaves at least 0.01 photons at the next read start. Each read still starts from vacuum. The warning does not model effects on IQ or qubit evolution. We withdrew the IQ implementation because residual-field modeling was not a primary requirement and state-pair categories leave less room for readout-chain speedups. | [Residual-field attempt and timings](../../../docs/simulator-attempts/2026-12-09-readout-residual-field-carry.md#實測). |
 | Not modeled | Readout jump continuation | The mid-sequence read toy leaves the unconditional transition marginal unchanged. At `e13f88081`, in a 1 µs window with σ=0, the exact maximum conditional flip differences for single, six and integer are 0.250%, 1.271% and 0.577%. FTF's absolute 95% CI bound from 1 million Monte Carlo samples is 5.98%. | No full-Run timing; the impact did not pass 10%. | This proxy omits receiver noise and does not establish real IQ correlations. Actual mid-sequence read statistics still need read windows, timings and IQ inputs. | [Defaults](../../../zcu_lab/simulation_envs/README.md), [shared readout planning](#shared-readout-planning) |
 | Not modeled | Static TLS, quantified for FTF | At `3b51c35`, 100,000 prior draws per default FTF qubit give relative T1 changes with medians 15.62% and 16.24%, and 5th–95th percentile ranges 1.71%–72.16% and 1.75%–72.81% for F1 and F2. | At `3b51c35`, two clean paired T1 Run ratios are 0.962 and 0.971 for 101 points over 0–150 µs, 1000 reps, 10 rounds and seed 123. The proxy adds a fixed rate but no TLS list parsing or time state. Environment assembly changed; remeasure before using the cost for a current Run. | A roughly 16% increase in bath loss has the same T1 effect at one point, so this is parameter error. No flux-dependent T1 dips. Non-exponential T1 and upward rates are unestimated. The other environments lack device TLS inputs. | [FTF default](../../../zcu_lab/simulation_envs/FTF/default.yaml), [FTF physics](ftf/physics/README.md), [TLS prior](https://arxiv.org/abs/2503.16381) |
 | Dropped | Explicit cavity Fock states | At `ba4ee60` for six Q1 (guide mux gain 0.1/tone, 2 µs, n̄=263.066), cutoffs of 512 and 792 give the same Poisson-weighted pull of +0.076361 MHz, a −130.321% change relative to the −0.251845 MHz vacuum pull. Q2–Q6 are unestimated for this observable. | At `43b169f`, a six 100,000-shot baseline has median 12.174 s. Computing one shared response per qubit and branch adds a median 167.127 s. The cost ratio is 14.729× (13.961–20.090, three pairs); this is not a production A/B. The delay and environment interfaces changed; remeasure for performance acceptance. | Pending: set the dispersive photon-number limit from the Fock toy, then warn above it. Try a semiclassical approximation separately. The six high-photon result does not generalize to other environments. | [Six field guide](../../../zcu_lab/simulation_envs/six_fluxonium/field-guide.md), [single environment](single_fluxonium/environment/README.md) |
@@ -242,7 +259,7 @@ boundary. `AcquireTelemetry` supplies the fields through `capture_file`.
 | `rounds` | Captured attempts, including failed attempts. |
 | `wall_s` | Admitted acquire wall seconds, including pacing and excluding telemetry I/O. |
 | `compile_wall_s` | Compilation wall seconds from the binding's frozen `AcquireOutcome`. |
-| `evolve_wall_s` | Sum of every `Engine.evolve` call's wall seconds across rounds and continuations. |
+| `evolve_wall_s` | Sum of every `routing.evolve` call's wall seconds across rounds and continuations. |
 | `readout_wall_s` | Sum of ADC/readout wall seconds, including preparation and integrated or decimated sampling. |
 | `materialize_wall_s` | Wall seconds spent generating and detaching raw shots within the acquire, from `AcquireOutcome`. |
 | `complete` | `true` when the acquire body and cleanup returned normally, including a partial Stop result. `false` when an exception escaped. |
@@ -254,6 +271,8 @@ boundary. `AcquireTelemetry` supplies the fields through `capture_file`.
 | `frontend_cpu_s` | Geometry and work-plan calling-thread CPU seconds. |
 | `estimated_cost_unit` | `relative scheduling units`, the label for family scheduling costs. |
 | `families` | Engine family names mapped to merged routing counters, CPU seconds and optional OpenCL detection error. |
+| `guard_failed_by_family` | Completed logical segments that ran despite failing the accuracy guard, summed by family over available evolve reports. |
+| `guard_unchecked_by_family` | Completed logical segments that explicitly skipped the accuracy guard, summed by family over available evolve reports. |
 
 `wall_s` is always numeric. The four stage durations include elapsed time through
 an exception and retain measured zeros. For stages never entered, pass `None` in
@@ -277,6 +296,8 @@ cannot change the original row or completion status. A failed getter or an
 access to cached shots appends nothing. The same retention budget
 applies to both record kinds; the matching acquire row can be absent if pruned.
 Older acquire rows may have neither `acquire_id` nor `materialize_wall_s`.
+A missing guard count is unknown. An empty count mapping is known zero in
+the available evolve reports, even if the acquire failed later.
 
 Use extras keys such as `ftf.projection_continued_states`; the prefix names the simulator's
 extension, not a row identity. Required extras keys are indexed directly by their
@@ -333,17 +354,19 @@ A compile failure publishes a manifest with no Engine inputs. Readiness or on_be
 does not call on_end and leaves no capture. A later acquire failure does not
 change the complete flag of an earlier successful evolve.
 
-Recording works with `numerics.telemetry.enabled: false` and writes no JSONL row
-in that mode. Otherwise the row's `capture_file` contains the successful
+Recording works with `numerics.telemetry.enabled: false`. The capture still
+contains both evolve guard counts, but no JSONL row is written.
+Otherwise the row's `capture_file` contains the successful
 manifest basename. Off and failed publication both produce null. Older rows
 without the key have no associated capture; the routing analyzer does not use it.
 The binding has already measured `wall_s` before either writer runs.
 
 Use `zcu_tools.simulate.evolution.capture_directory()` to locate files.
-It returns `<user-cache-root>/simulator-debug/v3`, shared across worktrees and
-tasks using the same physical codec. `ZCU_TOOLS_CACHE_DIR` overrides the shared root with a non-empty absolute
-path. The [capture writer](../simulate/evolution/README.md#capture-persistence)
-defines atomic publication, codec failures and retention.
+It returns `<user-cache-root>/simulator-debug/v3/routing-guards-v1`, shared across
+worktrees using the same physical and metadata formats. `ZCU_TOOLS_CACHE_DIR`
+overrides the root with a non-empty absolute path. The
+[capture writer](../simulate/evolution/README.md#capture-persistence) defines
+atomic publication, codec failures and retention.
 
 Open the gzip JSON manifest. Its `inputs` list holds frozen Engine inputs,
 actual families and candidate decisions. The [capture inspector](../../../tools/README.md#simulator-capture-inspection)

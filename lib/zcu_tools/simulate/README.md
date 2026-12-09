@@ -7,7 +7,7 @@ DeviceManager, resources, GUI, YAML or an environment. The existing fluxonium
 prediction tools remain separate. ADR-0072 defines the package dependency rules.
 
 Before adding or changing a kernel, a guard, a price or a measurement scene, or
-optimizing speed, follow the [simulator maintenance rules](maintenance.md).
+optimizing speed, follow the [simulator maintenance process](maintenance.md).
 The [speed ranking](../../../docs/simulator-attempts/speed-ranking.md) lists measured
 experiment bottlenecks and links to optimization attempts.
 
@@ -75,7 +75,7 @@ the public experiment `run` and program acquire with production pacing and one
 native thread. Those historical measurement scripts are not part of the
 repository; the revisions and workloads above record those comparisons.
 
-Simulator benchmarks run at the `Engine.evolve` boundary, not through program
+Simulator benchmarks run at the `routing.evolve` boundary, not through program
 acquire. Kernel measurements use one segment with a fixed `families=` selection.
 Sequence measurements use multi-segment `TimelineBatch` inputs to measure total
 evolution time, excluding program compilation and ADC sampling. The
@@ -97,8 +97,8 @@ successful import, so multiple tools share one namespace without nesting it.
 A failed bootstrap propagates its error and is retried on the next tool import.
 Without `NUMBA_CACHE_DIR`, it uses `<user-cache-root>/numba/<digest>/`.
 The simulator resolves this root with `_numba_cache.user_cache_root()` without
-importing `utils.cache`. The debug capture writer uses the same resolver for
-`simulator-debug/v3`; see [capture persistence](evolution/README.md#capture-persistence).
+importing `utils.cache`. The [capture writer](evolution/README.md#capture-persistence)
+uses the same resolver.
 `ZCU_TOOLS_CACHE_DIR` must be a non-empty absolute path; invalid values raise
 `ValueError`. Without this override, the root is
 `platformdirs.user_cache_dir("zcu_tools", "zcu_tools")`. If platform lookup fails,
@@ -146,13 +146,13 @@ Full complex collapse operators are a separate addition for fixed-flux CPU
 `dop853`. `ModelSource` provides these models at quantized flux levels. Energies
 use H/h in GHz, time is ns and phase is radians.
 
-`Engine.evolve` takes a `ModelSource` with the initial DC density and a sequence
-of `TimelineBatch` records. It returns densities at readout start in the DC
-energy basis, not an internal-step trajectory. FTF uses the segment engine's fast algorithms by
-default. The engine segments controls, selects kernels and shares deterministic
-preparations across points and acquires. It never carries quantum states into a
-new shot. Numeric tolerances do not certify basis convergence or the physical
-validity of a model.
+`routing.evolve(engine, source, batches)` takes a `ModelSource` with the initial
+DC density and a sequence of `TimelineBatch` records. It returns densities at
+readout start in the DC energy basis, not an internal-step trajectory.
+`zcu_tools.simulate.routing` selects kernels and resolves shared prefix inputs.
+The engine prepares and executes the selected work. It never carries quantum
+states into a new shot. Numeric tolerances do not certify basis convergence or
+the physical validity of a model.
 Single constant-tone plateaus below 30 MHz offer `slow_envelope` and `dop853`.
 Dissipative DC compares the channel's M⁶ construction cost, amortized over exact
 prepare-key uses in the acquire, with direct integration. Nonzero

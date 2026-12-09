@@ -5,6 +5,7 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
+from zcu_tools.simulate import routing
 from zcu_tools.simulate.evolution import Engine, EnvelopeSpec, NoValidKernel
 
 from .accuracy_cases import coherent_source, drive_track, linear_drive_model, timeline
@@ -26,8 +27,10 @@ def test_rough_complex_envelope_is_rejected(samples: list[complex]) -> None:
     batch = replace(batch, tracks=(drive_track(batch, envelope, frequency=0.6),))
     with (
         closing(coherent_source(linear_drive_model())) as source,
-        closing(Engine(1, families=("single_tone_gate",), backend="cpu")) as gate,
+        closing(Engine(1, backend="cpu")) as gate,
         pytest.raises(NoValidKernel) as failure,
     ):
-        gate.evolve(source, (batch,), budget=2e-3)
+        routing.inspect_dispatch(
+            gate, source, (batch,), budget=2e-3, families=("single_tone_gate",)
+        )
     assert failure.value.attempted == ("single_tone_gate",)

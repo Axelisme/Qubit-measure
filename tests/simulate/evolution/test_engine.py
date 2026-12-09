@@ -9,6 +9,7 @@ from threading import Event, get_ident
 import numpy as np
 import pytest
 from numpy.typing import NDArray
+from zcu_tools.simulate import routing
 from zcu_tools.simulate.evolution import (
     Cancelled,
     Engine,
@@ -110,9 +111,10 @@ def test_sideband_selective_constant_tone_uses_periodic_propagation(
         phase_rad=np.array([0.37]),
     )
     result = run(
-        Engine(1, families=families),
+        Engine(1),
         src,
         (replace(batch(1, duration=30.0), tracks=(pulse,)),),
+        families=families,
     )
     assert result.paths.segments_by_kernel == {expected: 1}
     assert result.paths.exceeded_by_kernel == {}
@@ -148,7 +150,7 @@ def test_missing_kernel_names_segment_and_flux_overlap():
     engine = Engine(1, kernels=())
     try:
         with pytest.raises(RuntimeError, match=r"(?s)(segment.*dyson|dyson.*segment)"):
-            engine.evolve(source(), (b,), cancel=Event())
+            routing.evolve(engine, source(), (b,), cancel=Event())
         b = replace(
             b,
             flux=FluxSchedule(
@@ -158,7 +160,7 @@ def test_missing_kernel_names_segment_and_flux_overlap():
         with pytest.raises(
             RuntimeError, match=r"(?s)(segment.*flux_dop853|flux_dop853.*segment)"
         ):
-            engine.evolve(source(), (b,), cancel=Event())
+            routing.evolve(engine, source(), (b,), cancel=Event())
     finally:
         engine.close()
 
@@ -354,7 +356,7 @@ def test_cancel_between_chunks_and_nonfinite_failure():
     engine = Engine(1, kernels=(k,), chunks_per_worker=4)
     try:
         with pytest.raises(Cancelled):
-            engine.evolve(source(), (batch(),), cancel=cancel)
+            routing.evolve(engine, source(), (batch(),), cancel=cancel)
         assert len(k.calls) == 1
     finally:
         engine.close()
@@ -369,7 +371,7 @@ def test_cancel_between_chunks_and_nonfinite_failure():
     engine = Engine(1, kernels=(Broken("t4"),))
     try:
         with pytest.raises(RuntimeError, match=r"(?s)(point.*segment|segment.*point)"):
-            engine.evolve(source(), (batch(),), cancel=Event())
+            routing.evolve(engine, source(), (batch(),), cancel=Event())
     finally:
         engine.close()
 
@@ -474,7 +476,7 @@ def test_exceeded_counts_warn_once_per_evolve_and_keep_results(chunks: int) -> N
     try:
         for _ in range(2):
             with pytest.warns(RuntimeWarning) as caught:
-                result = engine.evolve(src, (b,), cancel=Event())
+                result = routing.evolve(engine, src, (b,), cancel=Event())
             assert len(caught) == 1
             message = str(caught[0].message)
             assert "6 segments" in message
@@ -489,7 +491,7 @@ def test_exceeded_counts_warn_once_per_evolve_and_keep_results(chunks: int) -> N
             kernel.report = False
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
-            result = engine.evolve(src, (b,), cancel=Event())
+            result = routing.evolve(engine, src, (b,), cancel=Event())
         assert not caught
         assert result.paths.exceeded_by_kernel == {}
     finally:
@@ -562,7 +564,7 @@ def test_input_bound_payload_grouping_fallback_and_evolve_lifetime(decline):
     from zcu_tools.simulate.evolution.kernels.t4 import T4
 
     with closing(Engine(2, kernels=(k, T4()), chunks_per_worker=3)) as engine:
-        first = engine.evolve(src, (b,), cancel=Event())
+        first = routing.evolve(engine, src, (b,), cancel=Event())
         assert len(k.groups) == 1, (
             "A-stage must bind all same-key source-input rows once"
         )
@@ -575,7 +577,7 @@ def test_input_bound_payload_grouping_fallback_and_evolve_lifetime(decline):
         assert all(ref() is None for ref in k.bound_refs), (
             "bound payload must be released when evolve returns"
         )
-        second = engine.evolve(other, (b,), cancel=Event())
+        second = routing.evolve(engine, other, (b,), cancel=Event())
         assert len(k.groups) == 2
         assert all(ref() is None for ref in k.bound_refs)
         assert set(k.bound_rows) == (set() if decline else set(range(6)))
@@ -608,7 +610,7 @@ def test_guard_handoff_only_binds_repeated_keys():
     b = replace(batch(3), tracks=(drive,), end_ns=durations)
     src = source()
     with closing(Engine(1, kernels=(k,))) as engine:
-        result = engine.evolve(src, (b,), cancel=Event())
+        result = routing.evolve(engine, src, (b,), cancel=Event())
     assert len(k.groups) == 1, "guard-built singletons must bypass bind_input"
     np.testing.assert_array_equal(k.groups[0][1], [1.0, 1.0])
     assert k.bound_rows == [0, 1]
@@ -645,8 +647,8 @@ def test_shared_dyson_is_bitwise_chunk_independent_and_source_local():
         with closing(
             Engine(workers, kernels=(DysonKernel(), T4()), chunks_per_worker=chunks)
         ) as engine:
-            result = engine.evolve(src, (b,), cancel=Event())
-            changed = engine.evolve(other, (b,), cancel=Event())
+            result = routing.evolve(engine, src, (b,), cancel=Event())
+            changed = routing.evolve(engine, other, (b,), cancel=Event())
         assert result.paths.segments_by_kernel["dyson"] == n
         outputs.append((result.densities, changed.densities))
     for original, changed in outputs[1:]:
@@ -729,7 +731,7 @@ def test_empty_evolve_preserves_preflight_error_order(
         if closed:
             engine.close()
         with pytest.raises(error, match=message):
-            engine.evolve(source(), (), budget=budget, cancel=cancel)
+            routing.evolve(engine, source(), (), budget=budget, cancel=cancel)
 
 
 def test_unknown_input_probe_uses_dyson_without_binding_and_matches_dop853():

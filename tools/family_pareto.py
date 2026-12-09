@@ -1,4 +1,4 @@
-"""Measure Engine.evolve families, not program.acquire latency."""
+"""Measure routing.evolve families, not program.acquire latency."""
 
 from __future__ import annotations
 
@@ -6,9 +6,8 @@ import argparse
 import logging
 import os
 import platform
-import subprocess
 import sys
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Mapping
 from contextlib import AbstractContextManager, closing, contextmanager
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timezone
@@ -21,6 +20,7 @@ from uuid import uuid4
 
 import numpy as np
 from numpy.typing import NDArray
+from zcu_tools.simulate import routing
 from zcu_tools.simulate.evolution import (
     Engine,
     EvolutionResult,
@@ -31,6 +31,8 @@ from zcu_tools.simulate.evolution import (
     read_scene_records,
 )
 
+from tools.family_pareto_cli import parse_command, scenario_paths
+from tools.family_pareto_cli import tested_state as tested_state
 from tools.family_pareto_inputs import (
     MULTITONE_PRICE_SCENES,
     Input,
@@ -58,7 +60,6 @@ from tools.family_pareto_results import (
 from tools.family_pareto_results import mode_error as _mode_error
 from tools.family_pareto_storage import (
     indexed_scenes,
-    local_data_directory,
     missing_scene_command,
     scene_cache_directory,
     scene_index_paths,
@@ -187,7 +188,7 @@ def select_inputs(
 class EngineSession:
     """Adapter borrowed from the caller's context-managed fresh Engine session.
 
-    evolve calls public Engine.evolve and returns its result; it must not perform
+    evolve calls routing.evolve and returns its result; it must not perform
     setup/cleanup. clear_history clears that source's routing history, untimed.
     The owning context manager releases the source and Engine on exit.
     """
@@ -330,16 +331,22 @@ def whitelist_session(
     *,
     on_sample: Callable[[str, Sample | None], None] | None = None,
 ) -> Generator[EngineSession]:
-    """Own a fresh source/history and Engine with exactly the supplied whitelist.
+    """Own a fresh source/history and evolve with exactly the supplied whitelist.
 
     None retains default routing. Unknown families and all numeric, evolve or
     cleanup failures propagate. Setup and cleanup remain outside timing.
     """
+    allowed = routing.resolve_families(families)
     case = item.build()
-    with closing(case.source), closing(Engine(1, families=families)) as engine:
+    with closing(case.source), closing(Engine(1)) as engine:
         yield EngineSession(
-            lambda: engine.evolve(
-                case.source, (case.batch,), budget=1e-3, telemetry=True
+            lambda: routing.evolve(
+                engine,
+                case.source,
+                (case.batch,),
+                families=allowed,
+                budget=1e-3,
+                telemetry=True,
             ),
             case.source.history.clear,
             on_sample,
@@ -355,6 +362,17 @@ class _InitialRefusal(Exception):
         self.refusal = refusal
 
 
+class _InitialAccuracyRefusal(Exception):
+    """A completed first evolve outside the checked Pareto admission set."""
+
+    def __init__(self, failures: Mapping[str, int]) -> None:
+        details = ", ".join(
+            f"{name}: {count}" for name, count in sorted(failures.items())
+        )
+        super().__init__(f"accuracy guard failed ({details})")
+        self.families = frozenset(failures)
+
+
 def _availability_opener(opener: SessionOpener) -> SessionOpener:
     first = True
 
@@ -366,11 +384,19 @@ def _availability_opener(opener: SessionOpener) -> SessionOpener:
                 nonlocal first
                 initial, first = first, False
                 try:
-                    return session.evolve()
+                    result = session.evolve()
                 except NoValidKernel as error:
                     if initial:
                         raise _InitialRefusal(error) from error
                     raise
+                if result.paths.guard_failed_by_family:
+                    failure = _InitialAccuracyRefusal(
+                        result.paths.guard_failed_by_family
+                    )
+                    if initial:
+                        raise failure
+                    raise RuntimeError(str(failure))
+                return result
 
             yield replace(session, evolve=evolve)
 
@@ -412,10 +438,11 @@ def measure_policy(
 ) -> FamilyResult:
     """Measure a target plus named companions, or unrestricted default routing.
 
-    The first timed evolve tests availability. Only its NoValidKernel becomes
-    unavailable, or companion_blocked when attempted contains a companion but
-    not the target. Both preserve first-group facts and whitelist classification.
-    Neither infers later groups. All other evolve/setup/cleanup failures stop.
+    The first timed evolve tests checked availability. A NoValidKernel preserves
+    its first-group facts. A completed evolve with accuracy refusals records the
+    failing family counts, without including the unadmitted solve in timings or
+    comparisons. A companion-only refusal is companion_blocked; a target or
+    default refusal is unavailable. All later evolve/setup/cleanup failures stop.
     Wall/process CPU describe this entire group, not isolated target speed.
     Oracle errors are measured across all retained samples. With a session's
     initial_density, RuntimeError rejects any point staying within 1e-9 of that
@@ -435,6 +462,22 @@ def measure_policy(
     try:
         modes = measure_family(
             checked_session, reference, wall_clock=wall_clock, cpu_clock=cpu_clock
+        )
+    except _InitialAccuracyRefusal as error:
+        companion_blocked = (
+            family != "default"
+            and family not in error.families
+            and bool(error.families.intersection(item.companions_for(family)))
+        )
+        return FamilyResult(
+            family,
+            None,
+            None if companion_blocked else str(error),
+            [],
+            companion_blocked=str(error) if companion_blocked else None,
+            expected_route=expected,
+            attribution=attribution,
+            whitelist=whitelist,
         )
     except _InitialRefusal as error:
         refused = error.refusal
@@ -604,7 +647,8 @@ def run_table(
     before any policy or Engine starts. Missing names and simulator cache keys
     are reported together. Equal physics shares one reference object, excluding
     only model identity. No solver runs and no cache entries are written.
-    All failures except an initial NoValidKernel stop the whole table.
+    An initial precondition or accuracy refusal makes that policy unavailable;
+    all other failures stop the whole table.
     Real default paths are also timed with their observed family union pinned,
     separately from dominance. progress receives untimed policy/sample events,
     including explicit skipped modes, before later failures can discard them.
@@ -689,20 +733,6 @@ def run_table(
     return rows
 
 
-def tested_state() -> dict[str, str | bool]:
-    """Read Git HEAD/tree/dirty facts through the external Git process boundary."""
-
-    def git(*args: str) -> str:
-        return subprocess.check_output(["git", *args], text=True).strip()
-
-    return {
-        "head": git("rev-parse", "HEAD"),
-        "tree": git("rev-parse", "HEAD^{tree}"),
-        "dirty": bool(git("status", "--porcelain")),
-        "cwd": str(Path.cwd()),
-    }
-
-
 def _selected_families(
     names: str | None, *, checking_references: bool
 ) -> tuple[str, ...]:
@@ -717,51 +747,6 @@ def _selected_families(
             f"Unknown families: {unknown}. Legal names: {', '.join(ALL_FAMILIES)}"
         )
     return families
-
-
-def _scenario_paths(args: argparse.Namespace, run_id: str) -> None:
-    if args.scenario is None:
-        return
-    if args.reference_cache is None:
-        args.reference_cache = local_data_directory() / "references"
-    if args.output is None or (
-        not args.check_references
-        and (args.summary is None or args.partial_output is None)
-    ):
-        directory = local_data_directory() / args.scenario / run_id
-        directory.mkdir(parents=True)
-        args.output = args.output or directory / "matrix.json"
-        args.summary = args.summary or directory / "report.md"
-        args.partial_output = args.partial_output or directory / "journal.jsonl"
-    args.summary_output = args.summary_output or args.output.with_name("summary.json")
-    args.compare_summary = args.compare_summary or (
-        Path(__file__).parent
-        / "data"
-        / "family_pareto"
-        / "summaries"
-        / f"{args.scenario}.json"
-    )
-
-
-def _parse_command(argv: list[str] | None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--scenario")
-    parser.add_argument(
-        "--exclusive",
-        action="store_true",
-        help="annotation only; does not acquire a lock",
-    )
-    parser.add_argument("--reference-cache", type=Path)
-    parser.add_argument("--check-references", action="store_true")
-    parser.add_argument("--index", type=Path)
-    parser.add_argument("--scene-cache", type=Path)
-    parser.add_argument("--output", type=Path)
-    parser.add_argument("--summary", type=Path)
-    parser.add_argument("--summary-output", type=Path)
-    parser.add_argument("--compare-summary", type=Path)
-    parser.add_argument("--partial-output", type=Path)
-    parser.add_argument("--families", metavar="NAME[,NAME...]")
-    return parser.parse_args(argv)
 
 
 def _write_scenario_summary(
@@ -796,25 +781,16 @@ def _write_scenario_summary(
 def main(argv: list[str] | None = None) -> int:
     """Check all references or measure prepared inputs; failures return nonzero.
 
-    select_inputs owns frozen source selection and storage-independent record
-    identity. --scenario requires exactly one matching record before construction;
-    unknown names list legal names and ambiguous names list source files.
-    --index selects one tracked-format index, otherwise both defaults are read.
-    --scene-cache overrides the shared numeric cache with an absolute path.
-
-    --check-references loads the complete selection cache-only, writes each
-    name/key/convergence error/load time to --output and returns without policies
-    or Engine timing. Measurement uses the same preflight and requires --summary.
-    Any misses fail the batch before any timing. --reference-cache selects the
-    existing directory; this consumer never solves or writes references.
-    --families selects pinned families plus default and its fixed observed group.
-    --summary-output and --compare-summary retain single-scenario publication
-    and comparison; comparison failures do not block current summary writes.
-    --exclusive is annotation only. Journals preserve completed samples on later
-    failure. Preparation or measurement errors return 1 and preserve existing
-    complete reports; write failures may leave partial destination files.
+    Select frozen inputs with select_inputs. Check all references from the cache
+    before timing; a miss fails the batch without solving or writing references.
+    --check-references writes reference evidence instead of timing. Measurement
+    requires --summary and measures the requested families, default, and its
+    fixed observed group. --exclusive is annotation only.
+    Comparison failures do not block current summary writes. Preparation or
+    measurement failures preserve prior complete reports and journaled samples.
+    Write failures may leave partial destination files.
     """
-    args = _parse_command(argv)
+    args = parse_command(argv)
     progress = None
     try:
         families = _selected_families(
@@ -836,7 +812,7 @@ def main(argv: list[str] | None = None) -> int:
         # Keep the summary field name, but hash record identities, not file paths.
         identity_sha256 = digest(identities)
         run_id = uuid4().hex
-        _scenario_paths(args, run_id)
+        scenario_paths(args, run_id)
         if args.output is None or (not args.check_references and args.summary is None):
             raise ValueError(
                 "requires --output and --summary (except reference checking)"
@@ -928,9 +904,9 @@ def main(argv: list[str] | None = None) -> int:
                 )
             },
             "measurement": {
-                "entry": "Engine.evolve",
+                "entry": "routing.evolve",
                 "telemetry": True,
-                "dominance_cpu_source": "process_time around complete Engine.evolve",
+                "dominance_cpu_source": "process_time around complete routing.evolve",
                 "family_cpu_source": "FamilyRouting prepare_cpu_s/apply_cpu_s, calling-thread CPU",
                 "budget": 1e-3,
                 "workers": 1,

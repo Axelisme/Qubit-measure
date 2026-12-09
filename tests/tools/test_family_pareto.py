@@ -17,9 +17,9 @@ from zcu_tools.simulate.evolution import (
     NoValidKernel,
     PathDiagnostics,
     ReferenceResult,
-    RoutingHistory,
     write_reference,
 )
+from zcu_tools.simulate.routing import RoutingHistory
 
 from tests.tools.family_pareto_support import (
     engine_reference,
@@ -505,10 +505,10 @@ def test_real_engine_pins_path_and_reports_domain_refusal_without_zero_values() 
     assert accepted.error is not None and accepted.error < 2e-3
     assert all(s.paths == {"t4": 2} for mode in accepted.modes for s in mode.samples)
     refused = measure_policy(item, "dop853", reference)
-    assert (
-        refused.unavailable
-        == "no valid kernel for segment 0; domain idle: points [0, 1], segments [0, 1]"
-    )
+    assert refused.unavailable
+    assert refused.refusal is not None
+    assert refused.refusal.domain == "idle"
+    assert refused.refusal.points == (0, 1)
     assert refused.error is None
     assert refused.modes == []
 
@@ -1036,6 +1036,41 @@ def test_policy_attributes_companion_refusal_without_declaring_target_unavailabl
     assert result.error is None and result.modes == []
     assert result.refusal is not None
     assert result.refusal.attempted == ("t4",)
+
+
+@pytest.mark.parametrize("failed", ["single_tone_rwa", "t4"])
+def test_policy_does_not_qualify_executed_guard_refusals(failed: str) -> None:
+    density = np.eye(2, dtype=np.complex128)[None] / 2
+    counts = {"single_tone_rwa": 1, "t4": 1}
+    item = companion_input()
+
+    @contextmanager
+    def session(item: Input, family: str) -> Generator[EngineSession]:
+        result = EvolutionResult(
+            np.array([0]),
+            density,
+            PathDiagnostics(
+                segments_by_kernel=counts,
+                duration_ns_by_kernel={"single_tone_rwa": 10.0, "t4": 2.0},
+                routing={
+                    "single_tone_rwa": FamilyRouting(rows=1, duration_ns=10.0),
+                    "t4": FamilyRouting(rows=1, duration_ns=2.0),
+                },
+                guard_failed_by_family={failed: 1},
+            ),
+        )
+        yield EngineSession(lambda: result, lambda: None)
+
+    result = measure_policy(
+        item, "single_tone_rwa", ReferenceResult(density, 0), opener=session
+    )
+    assert result.error is None and result.modes == []
+    if failed == "t4":
+        assert result.unavailable is None
+        assert result.companion_blocked and "t4: 1" in result.companion_blocked
+    else:
+        assert result.companion_blocked is None
+        assert result.unavailable and "single_tone_rwa: 1" in result.unavailable
 
 
 def test_policy_does_not_allow_an_unpinned_fallback_to_masquerade_as_success() -> None:

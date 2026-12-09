@@ -196,6 +196,8 @@ def populate_multitone_inventory(
         # Sampled guard work is lazy: never integrate probes to price constants
         # or to build caller-owned routing reuse facts.
         candidates = pairs[table.constant_envelopes(pairs)]
+        if plan.unchecked_rows:
+            candidates = candidates[~np.isin(candidates, tuple(plan.unchecked_rows))]
         admitted = candidates[kernel.guard(table, candidates, context)]
         expanded, cheap = [], []
         for row in admitted:

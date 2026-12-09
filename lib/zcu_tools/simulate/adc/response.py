@@ -95,6 +95,8 @@ class ConditionalReadout:
         (contents, reads, states, samples, 2) only if batch.include_traces;
         otherwise traces is None. Events with no grids emit no read column;
         event_indices retains each observed read's original logical event index.
+        Each event starts in vacuum. This call does not diagnose residual
+        fields between events; use warn_residual_photons at preparation.
         No initial-state or noise draw occurs.
         Inputs are not mutated; populations are never clipped or normalized.
         Raise ValueError for incompatible grids/sample counts or invalid

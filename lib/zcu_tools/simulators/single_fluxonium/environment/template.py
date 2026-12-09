@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from hashlib import sha256
 from typing import Literal
 
 import numpy as np
@@ -65,6 +66,47 @@ class SingleFluxoniumPlan:
     """Ordered projective blocks and terminal, including unobserved grids."""
     projective_reads: tuple[tuple[ProjectiveRead, ...], ...]
     """Per-point DC rank-1 projection times and associated physical blocks."""
+    terminal_pulses: tuple[tuple[ReadoutPulse, ...], ...]
+    """Final read owner tones per batch point, from ReadoutPartition.terminal_pulses.
+    These pulses are independent of the receiver's grids, in pulse-local phase at zero GHz.
+    """
+
+
+def template_digest(template: TimelineTemplate) -> bytes:
+    """Hash all template controls and grids for exact plan and preparation reuse."""
+    digest = sha256(b"single-fluxonium-template-v1")
+    for array in (template.points, template.duration_ticks):
+        digest.update(repr((array.dtype.str, array.shape)).encode())
+        digest.update(array.tobytes())
+    for event in template.events:
+        digest.update(repr((event.gen_ch, event.phase_reference_ticks)).encode())
+        for array in (
+            event.start_ticks,
+            event.duration_ticks,
+            event.frequency_mhz,
+            event.phase_deg,
+            event.gain,
+            event.envelope_index,
+            event.active,
+        ):
+            digest.update(repr((array.dtype.str, array.shape)).encode())
+            digest.update(array.tobytes())
+        # PulseEnvelope uses immutable tuples; repr retains every complex value
+        # and local sample coordinate, unlike numpy's abbreviated array repr.
+        digest.update(repr(event.envelopes).encode())
+    for window in template.readouts:
+        digest.update(
+            repr((window.channel, window.samples, window.sample_period_ticks)).encode()
+        )
+        for array in (
+            window.trigger_ticks,
+            window.frequency_mhz,
+            window.phase_deg,
+            window.generator_channels,
+        ):
+            digest.update(repr((array.dtype.str, array.shape)).encode())
+            digest.update(array.tobytes())
+    return digest.digest()
 
 
 def _controls(track: DriveTrack, point: int) -> ControlPulse:
@@ -297,4 +339,5 @@ def plan_template(
         partition.cavity_drives,
         read_events,
         partition.projective_reads,
+        partition.terminal_pulses,
     )

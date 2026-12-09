@@ -121,7 +121,7 @@ def dop853_segment_input(coordinates: Dop853Coordinates) -> Input:
     in ns, levels, knots, repeats and points. Integer durations omit the decimal
     part; fractional durations replace the decimal point with "p".
     Every Input.build() returns a fresh owned source, which callers must close.
-    Pin Engine(workers=N, families=("dop853",)); guards remain enabled. Same-dimension
+    Pass families=("dop853",) to routing.evolve; guards remain enabled. Same-dimension
     reference agreement does not establish retained-level convergence.
     """
     settings = parse_single_fluxonium(

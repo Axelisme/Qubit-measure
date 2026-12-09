@@ -143,6 +143,8 @@ def sample_traces(
     shared across its carriers, ADCs and windows from the earliest pulse to the
     latest sample, including gaps and ringdown. Receivers add independent per-sample noise and offset
     once after coherent superposition. There is no rounding or normalization.
+    Each event starts in vacuum. This call does not diagnose residual fields
+    between events or add them to the traces.
     Calls reproduce within the same numeric/RNG version without retaining
     paths/noisy results, mutating inputs or touching global RNG.
 

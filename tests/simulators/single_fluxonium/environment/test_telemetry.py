@@ -54,7 +54,9 @@ def work_clock(monkeypatch):
             acquisition, name, clock.observe(getattr(acquisition, name), 5.0)
         )
     monkeypatch.setattr(
-        TelemetryEngine, "evolve", clock.observe(TelemetryEngine.evolve, 2.0)
+        TelemetryEngine,
+        "route",
+        clock.observe(TelemetryEngine.route, 2.0, label="evolve"),
     )
     # The environment builder has no Engine injection; Source's public injection
     # is below this program/acquire seam. Replace only its constructor collaborator.
@@ -150,7 +152,7 @@ def test_acquire_writes_one_layered_record(
         env.soccfg, modules=modules, reps=2, initial_delay=0, relax_delay=0
     )
     with patch.object(
-        TelemetryEngine, "evolve", autospec=True, side_effect=TelemetryEngine.evolve
+        TelemetryEngine, "route", autospec=True, side_effect=TelemetryEngine.route
     ) as evolve:
         acquire = program.acquire_decimated if mode == "decimated" else program.acquire
         assert acquire(env.soc, progress=False) is not None

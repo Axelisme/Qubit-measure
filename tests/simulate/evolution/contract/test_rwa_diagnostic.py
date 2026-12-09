@@ -8,7 +8,7 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
-from zcu_tools.simulate import evolution
+from zcu_tools.simulate import evolution, routing
 
 from .accuracy_cases import coherent_source, drive_track, linear_drive_model, timeline
 from .common_frame_cases import close_carrier_case
@@ -34,7 +34,7 @@ def test_multitone_diagnostic_matches_admission(
     source, batch = build_case()
     with (
         closing(source),
-        closing(evolution.Engine(1, families=("multitone_rwa",))) as engine,
+        closing(evolution.Engine(1)) as engine,
     ):
         pump, probe = batch.tracks
         level = tuple(int(value) for value in batch.flux.level[0])
@@ -82,12 +82,21 @@ def test_multitone_diagnostic_matches_admission(
             assert phase.value == 0.0
             assert dimension.value == 4
             assert secular.value == 0.0
-            result = engine.evolve(source, (batch,), budget=budget, telemetry=True)
+            result = routing.evolve(
+                engine,
+                source,
+                (batch,),
+                budget=budget,
+                telemetry=True,
+                families=("multitone_rwa",),
+            )
             assert result.paths.segments_by_kernel == {"multitone_rwa": 1}
         else:
             assert secular.value > secular.threshold
             with pytest.raises(evolution.NoValidKernel):
-                engine.evolve(source, (batch,), budget=budget)
+                routing.inspect_dispatch(
+                    engine, source, (batch,), budget=budget, families=("multitone_rwa",)
+                )
 
 
 @pytest.mark.sim
@@ -95,7 +104,7 @@ def test_multitone_same_port_is_rejected_query() -> None:
     source, batch = short_pair_case()
     with (
         closing(source),
-        closing(evolution.Engine(1, families=("multitone_rwa",))) as engine,
+        closing(evolution.Engine(1)) as engine,
     ):
         batch = replace(
             batch, tracks=tuple(replace(track, port="a") for track in batch.tracks)
@@ -113,7 +122,9 @@ def test_multitone_same_port_is_rejected_query() -> None:
         )
         assert diagnostic.accepted is False
         with pytest.raises(evolution.NoValidKernel):
-            engine.evolve(source, (batch,), budget=budget)
+            routing.evolve(
+                engine, source, (batch,), budget=budget, families=("multitone_rwa",)
+            )
 
 
 @pytest.mark.sim
@@ -346,7 +357,7 @@ def test_multitone_early_rejection_preserves_uncomputed(
     source, batch = short_pair_case()
     with (
         closing(source),
-        closing(evolution.Engine(1, families=("multitone_rwa",))) as engine,
+        closing(evolution.Engine(1)) as engine,
     ):
         pump, probe = batch.tracks
         batch = replace(
@@ -385,7 +396,9 @@ def test_multitone_early_rejection_preserves_uncomputed(
         ):
             assert isinstance(metric, evolution.RWAUncomputed)
         with pytest.raises(evolution.NoValidKernel):
-            engine.evolve(source, (batch,), budget=budget)
+            routing.inspect_dispatch(
+                engine, source, (batch,), budget=budget, families=("multitone_rwa",)
+            )
 
 
 @pytest.mark.sim
@@ -406,9 +419,11 @@ def test_common_frame_diagnostic_matches_accepted_row() -> None:
     assert 0 < expect_metric(diagnostic.bath).value < 1e-3
     with (
         closing(coherent_source(model)) as source,
-        closing(evolution.Engine(1, families=("common_frame",))) as engine,
+        closing(evolution.Engine(1)) as engine,
     ):
-        result = engine.evolve(source, (batch,), telemetry=True)
+        result = routing.evolve(
+            engine, source, (batch,), telemetry=True, families=("common_frame",)
+        )
         assert result.paths.segments_by_kernel == {"common_frame": 1}
         assert result.paths.routing["common_frame"].admission_rows == 1
         assert result.paths.routing["common_frame"].rejected_rows == 0
@@ -460,12 +475,14 @@ def test_common_frame_six_level_close_carriers_match_guard(spacing: float) -> No
     assert diagnostic.derivative == 0
     with (
         closing(coherent_source(model)) as source,
-        closing(evolution.Engine(1, families=("common_frame",))) as engine,
+        closing(evolution.Engine(1)) as engine,
     ):
-        result = engine.evolve(
+        result = routing.evolve(
+            engine,
             source,
             (common_frame_batch(frequencies, (0.05, 0.005), 24.0),),
             telemetry=True,
+            families=("common_frame",),
         )
         assert result.paths.segments_by_kernel == {"common_frame": 1}
         assert result.paths.routing["common_frame"].rejected_rows == 0
@@ -499,10 +516,15 @@ def test_common_frame_early_rejection_leaves_indicators_uncomputed(
         assert diagnostic.denominator_min_ghz == pytest.approx(0.0)
     with (
         closing(coherent_source(model)) as source,
-        closing(evolution.Engine(1, families=("common_frame",))) as engine,
+        closing(evolution.Engine(1)) as engine,
         pytest.raises(evolution.NoValidKernel),
     ):
-        engine.evolve(source, (common_frame_batch(frequencies, (0.08, 0.08), 8.0),))
+        routing.evolve(
+            engine,
+            source,
+            (common_frame_batch(frequencies, (0.08, 0.08), 8.0),),
+            families=("common_frame",),
+        )
 
 
 @pytest.mark.sim
@@ -537,11 +559,14 @@ def test_common_frame_numeric_rejection_keeps_computed_metrics(reason: str) -> N
     assert (diagnostic.derivative > 0) is (reason == "derivative")
     with (
         closing(coherent_source(model)) as source,
-        closing(evolution.Engine(1, families=("common_frame",))) as engine,
+        closing(evolution.Engine(1)) as engine,
         pytest.raises(evolution.NoValidKernel),
     ):
-        engine.evolve(
-            source, (common_frame_batch((0.6, 0.63), gains, 8.0, (envelope, envelope)),)
+        routing.inspect_dispatch(
+            engine,
+            source,
+            (common_frame_batch((0.6, 0.63), gains, 8.0, (envelope, envelope)),),
+            families=("common_frame",),
         )
 
 
@@ -622,14 +647,18 @@ def test_kappa2_edge_diagnostic_matches_pinned_routing(
     assert expect_metric(diagnostic.phase_rad).value == pytest.approx(0.0)
     with (
         closing(coherent_source(model)) as source,
-        closing(evolution.Engine(1, families=("single_tone_rwa",))) as engine,
+        closing(evolution.Engine(1)) as engine,
     ):
         if accepted:
-            result = engine.evolve(source, (batch,))
+            result = routing.evolve(
+                engine, source, (batch,), families=("single_tone_rwa",)
+            )
             assert dict(result.paths.segments_by_kernel) == {"single_tone_rwa": 1}
         else:
             with pytest.raises(evolution.NoValidKernel, match="domain plateau"):
-                engine.evolve(source, (batch,))
+                routing.inspect_dispatch(
+                    engine, source, (batch,), families=("single_tone_rwa",)
+                )
 
 
 @pytest.mark.sim
@@ -672,18 +701,22 @@ def test_phase_edge_diagnostic_matches_routing(
         closing(coherent_source(linear_drive_model())) as source,
         closing(evolution.Engine(1)) as engine,
     ):
-        result = engine.evolve(source, (batch,))
+        result = routing.evolve(engine, source, (batch,))
         assert dict(result.paths.segments_by_kernel) == {
             "single_tone_rwa" if accepted else "floquet_period": 2
         }
         # Reading diagnostics cannot alter the source's later pinned admission.
-        with closing(evolution.Engine(1, families=("single_tone_rwa", "t4"))) as pinned:
+        with closing(evolution.Engine(1)) as pinned:
             if accepted:
-                result = pinned.evolve(source, (batch,))
+                result = routing.evolve(
+                    pinned, source, (batch,), families=("single_tone_rwa", "t4")
+                )
                 assert dict(result.paths.segments_by_kernel) == {"single_tone_rwa": 2}
             else:
                 with pytest.raises(RuntimeError, match="domain plateau"):
-                    pinned.evolve(source, (batch,))
+                    routing.inspect_dispatch(
+                        pinned, source, (batch,), families=("single_tone_rwa", "t4")
+                    )
 
 
 @pytest.mark.sim
@@ -715,10 +748,10 @@ def test_low_carrier_reports_rejection_without_later_metrics(frequency: float) -
     )
     with (
         closing(coherent_source(model)) as source,
-        closing(evolution.Engine(1, families=("single_tone_rwa", "t4"))) as engine,
+        closing(evolution.Engine(1)) as engine,
         pytest.raises(RuntimeError, match="domain (slow|plateau)"),
     ):
-        engine.evolve(source, (batch,))
+        routing.evolve(engine, source, (batch,), families=("single_tone_rwa", "t4"))
 
 
 @pytest.mark.sim
@@ -727,10 +760,12 @@ def test_common_frame_rejects_close_six_level_carriers() -> None:
     model = case.source.model((0,))
     with (
         closing(case.source),
-        closing(evolution.Engine(1, families=("common_frame",))) as engine,
+        closing(evolution.Engine(1)) as engine,
         pytest.raises(evolution.NoValidKernel),
     ):
-        engine.evolve(case.source, (case.batch,))
+        routing.inspect_dispatch(
+            engine, case.source, (case.batch,), families=("common_frame",)
+        )
     pump, probe = case.batch.tracks
     diagnostic = evolution.common_frame_diagnostic(
         model,
@@ -750,7 +785,7 @@ def test_multitone_restored_dimension_hides_stale_metrics() -> None:
     source, batch = restored_dimension_case()
     with (
         closing(source),
-        closing(evolution.Engine(1, families=("multitone_rwa",))) as engine,
+        closing(evolution.Engine(1)) as engine,
     ):
         pump, probe = batch.tracks
         level = tuple(int(value) for value in batch.flux.level[0])
@@ -781,4 +816,6 @@ def test_multitone_restored_dimension_hides_stale_metrics() -> None:
         ):
             assert isinstance(metric, evolution.RWAUncomputed)
         with pytest.raises(evolution.NoValidKernel):
-            engine.evolve(source, (batch,), budget=budget)
+            routing.inspect_dispatch(
+                engine, source, (batch,), budget=budget, families=("multitone_rwa",)
+            )

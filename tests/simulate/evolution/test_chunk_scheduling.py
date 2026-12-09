@@ -6,6 +6,7 @@ from threading import Event
 
 import numpy as np
 import pytest
+from zcu_tools.simulate import routing
 from zcu_tools.simulate.evolution import (
     Engine,
     EnvelopeSpec,
@@ -80,8 +81,11 @@ def evolve_train(
     else:
         engine = Engine(workers, kernels=(idle, driven), chunks_per_worker=chunks)
     with closing(engine):
-        result = engine.evolve(
-            source(), (gate_train(n, gates, simultaneous=simultaneous),), cancel=Event()
+        result = routing.evolve(
+            engine,
+            source(),
+            (gate_train(n, gates, simultaneous=simultaneous),),
+            cancel=Event(),
         )
     return result, len(idle.calls) + len(driven.calls)
 
@@ -127,8 +131,8 @@ def test_integrator_heavy_inventory_keeps_existing_chunk_strategy():
         else:
             engine = Engine(1, kernels=(idle, driven), chunks_per_worker=chunks)
         with closing(engine):
-            result = engine.evolve(
-                source(), (gate_train(21, simultaneous=True),), cancel=Event()
+            result = routing.evolve(
+                engine, source(), (gate_train(21, simultaneous=True),), cancel=Event()
             )
         assert result.paths.segments_by_kernel["multitone_rwa"] == 21 * 40
         observations.append(
@@ -186,7 +190,7 @@ def test_long_shaped_timelines_preserve_independent_phases_and_densities():
     with closing(ModelSource(initial[0], lambda _: model)) as src:
         for workers, chunks in ((1, 6), (1, None), (2, None)):
             with closing(Engine(workers, chunks_per_worker=chunks)) as engine:
-                results.append(engine.evolve(src, (timeline,), cancel=Event()))
+                results.append(routing.evolve(engine, src, (timeline,), cancel=Event()))
     expected = results[0]
     assert expected.paths.segments_by_kernel == {
         "t4": count * (pulses + 1),

@@ -1,5 +1,6 @@
 """Source routing diagnostics, six-history ownership and builder controls."""
 
+from contextlib import ExitStack, closing
 from dataclasses import replace
 
 import numpy as np
@@ -7,14 +8,21 @@ import pytest
 from zcu_tools.cfg_model import MuxReadoutTone
 from zcu_tools.program.v2 import TimelineBuilder
 from zcu_tools.program.v2.modules.readout import MuxReadoutCfg
+from zcu_tools.simulate import routing
 from zcu_tools.simulate.boundary import RoundRequest
-from zcu_tools.simulate.evolution import RoutingHistory
+from zcu_tools.simulate.evolution import (
+    CaptureBuffer,
+    Engine,
+    read_capture_metadata,
+)
+from zcu_tools.simulate.routing import RoutingHistory
 from zcu_tools.simulators.six_fluxonium.config import parse_six_fluxonium
 from zcu_tools.simulators.six_fluxonium.environment import runtime
 from zcu_tools.simulators.six_fluxonium.environment.routing import route_request
 
 from tests.program._profiles import profile_soccfg
 from tests.simulators._engine import controlled_engine
+from tests.simulators._sources import own_environment
 from tests.simulators._sources import six_engines as six_engines
 from tests.simulators.six_fluxonium.config._data import six_document
 
@@ -102,6 +110,66 @@ def test_source_passes_cavity_spans_and_honors_engine_reuse_answer():
             env.devices.close_all_devices()
 
 
+def test_segment_route_uses_six_child_compact_point_id():
+    config = routing_settings()
+    with ExitStack() as stack:
+        env = own_environment(
+            stack, runtime.six_fluxonium(config, soccfg=profile_soccfg("six_fluxonium"))
+        )
+        source = stack.enter_context(
+            closing(runtime.SixFluxoniumSource(config, env.devices))
+        )
+        read_program(env).acquire(env.soc, progress=False)
+        request = env.soc.binding.rounds[0].acquire
+        (template,) = request.templates
+        other = replace(
+            template,
+            points=np.array([1]),
+            events=tuple(
+                replace(e, frequency_mhz=e.frequency_mhz + 250) for e in template.events
+            ),
+            readouts=tuple(
+                replace(w, frequency_mhz=w.frequency_mhz + 250)
+                for w in template.readouts
+            ),
+        )
+        request = replace(
+            request,
+            point_dims=(2,),
+            point_names=("sweep",),
+            loop_dims=(1, 2),
+            templates=(other, template),
+        )
+        source.execute(RoundRequest(request, source.snapshot(), 0))
+        group = next(
+            group
+            for group in route_request(config, request)
+            if group.points.tolist() == [1]
+        )
+        model, batches = controlled_engine(source.sources[group.cavity].engine).calls[
+            -1
+        ]
+        engine = stack.enter_context(closing(Engine(1, backend="cpu")))
+        capture = CaptureBuffer()
+        routing.evolve(
+            engine,
+            model,
+            batches,
+            routes={routing.RowKey(0, 0, 0): routing.Use("dop853")},
+            capture=capture,
+        )
+        with pytest.raises(ValueError, match="no segment"):
+            routing.evolve(
+                engine,
+                model,
+                batches,
+                routes={routing.RowKey(0, 1, 0): routing.Use("dop853")},
+            )
+
+    (row,) = read_capture_metadata(capture.records[0])["routes"]
+    assert (row["point"], row["segment"], row["family"]) == (0, 0, "dop853")
+
+
 def test_builder_rejects_unknown_family_before_acquire():
     with pytest.raises(ValueError, match="unknown kernel families"):
         runtime.six_fluxonium(
@@ -121,13 +189,15 @@ def test_acquire_passes_family_policy_and_propagates_engine_failure(six_engines)
     try:
         error = RuntimeError("numeric backend rejected fixture")
         for engine in six_engines:
-            assert engine.requested_families == families
             engine.error = error
         with pytest.raises(
             RuntimeError, match="numeric backend rejected fixture"
         ) as caught:
             read_program(env).acquire(env.soc, progress=False)
         assert caught.value is error
+        assert [
+            engine.requested_families for engine in six_engines if engine.calls
+        ] == [families]
     finally:
         try:
             env.close()
