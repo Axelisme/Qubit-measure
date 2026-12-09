@@ -4,6 +4,7 @@
 
 `notebook_md/` 收錄 Jupytext Markdown 格式的 Notebook。Notebook 記錄輸入、探索步驟與結果解讀；支援程式的 README 說明可呼叫的介面和限制。
 
+- [FTF 雙路 mux readout 練習](demo/ftf.md) 使用原生 QICK 宣告 gen7 的兩個 tone，並從 readout 2、3 取得兩路 IQ。[標準答案](demo/answer/ftf.md) 可直接離線執行，不需 GUI 或硬體。
 - [`single_qubit.md`](single_qubit.md) 已改為 FTF 公開 acquisition 範例，示範共用 GUI／Notebook environment、gen2 charge drive、R1 readout、decimated acquisition 與 round 間 A 單位 DC bias 修改。它不連硬體，不依賴尚未交付的單顆 preset。範例直接呼叫公開 `zcu_tools.simulators.ftf.environment.ftf(...)`，並明示 [`zcu_lab/simulation_envs/FTF/`](../zcu_lab/simulation_envs/FTF/README.md) 的工作副本 YAML 路徑。GUI 使用該目錄的 `startup.py`。
 - [`analysis/mist/branch.md`](analysis/mist/branch.md) 示範從既有 entry 與 typed fits 讀取一個 point，計算與匯出 branch populations。它不產生 acquisition 或接受校正值。
 - [`analysis/fast_drag_design.md`](analysis/fast_drag_design.md) 從避開頻率設計 FAST-DRAG 波形，畫出與 GUI 共用的三張圖，註冊公式資產並存讀設計檔。
