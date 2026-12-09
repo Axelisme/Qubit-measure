@@ -1,0 +1,110 @@
+"""Worked examples of the readout limits with synthetic model inputs only."""
+
+import warnings
+from dataclasses import replace
+
+import numpy as np
+import pytest
+from zcu_tools.simulate.adc import ProjectionChain, ProjectionReadout, ReadoutPulse
+from zcu_tools.simulators.readout_limits import (
+    CriticalPhotonNumbers,
+    ReadoutPhotonLimits,
+    ReadoutPhotonWarnings,
+    critical_photon_numbers,
+    readout_start_populations,
+    steady_state_photons,
+)
+
+
+def test_critical_photons_use_both_signs_and_skip_uncoupled_levels():
+    # A 3 GHz link at 2 GHz has a nearest sideband 1 GHz away and
+    # 0.5 GHz effective coupling. The 2 GHz link is exactly resonant.
+    result = critical_photon_numbers(
+        np.array([0.0, 3.0, 5.0, 8.0]),
+        np.array(
+            [
+                [9, -0.5j, 0, 0],
+                [0.5j, 9, -0.1j, 0],
+                [0, 0.1j, 9, 0],
+                [0, 0, 0, 9],
+            ]
+        ),
+        2.0,
+        1.0,
+    )
+    np.testing.assert_array_equal(result.photons, [1.0, 0.0, 0.0, np.inf])
+    np.testing.assert_array_equal(result.neighbors, [1, 2, 1, -1])
+
+
+def test_steady_state_photons_use_dressed_detuning_and_the_external_port():
+    # κ=2/ns, κ_ext=1/ns, |A|=2 sqrt(photons/ns). An angular
+    # detuning of 1 rad/ns doubles the resonant denominator.
+    result = steady_state_photons(0.0, -2j, np.array([0.0, 1 / (2 * np.pi)]), 1.0, 1.0)
+    np.testing.assert_allclose(result, [2.0, 1.0])
+    no_coupling = steady_state_photons(7.0, 20.0, 7.0, 0.0, 0.0)
+    np.testing.assert_array_equal(no_coupling, 0.0)
+
+
+@pytest.mark.parametrize("conditional", [False, True])
+def test_start_populations_are_chronological_marginals_in_point_order(conditional):
+    initial = np.array([[[1.0, 0.0], [0.25, 0.75]]])
+    transition = np.array([[[[0.8, 0.2], [0.1, 0.9]], [[0.1, 0.9], [0.6, 0.4]]]])
+    if conditional:
+        readout = ProjectionReadout(
+            initial, (np.broadcast_to(np.eye(2), transition.shape), transition)
+        )
+    else:
+        readout = ProjectionChain(initial, (transition,))
+    first, second = readout_start_populations(readout)
+    np.testing.assert_allclose(first, [[1, 0], [0.25, 0.75]])
+    np.testing.assert_allclose(second, [[0.8, 0.2], [0.475, 0.525]])
+
+
+def test_warnings_correlate_population_and_power_at_each_start_then_bundle_levels():
+    limits = ReadoutPhotonLimits(
+        "Q3",
+        ("a", "b", "c"),
+        CriticalPhotonNumbers(
+            np.array([4.0, 2.0, 2.0]), np.array([1, 0, 0], dtype=np.int64)
+        ),
+        1.0,
+        np.full(3, 7.0),
+        2.0,
+        0.0,
+    )
+    pulses = tuple((ReadoutPulse(0, 1, amp, 7),) for amp in (2, 3, 1))
+    indices = np.array([0, 0, 1, 2], dtype=np.int64)
+    populations = np.array(
+        [
+            [0.989, 0.010, 0.001],
+            [0.994, 0.005, 0.001],
+            [0.900, 0.095, 0.005],
+            [0.100, 0.400, 0.500],
+        ]
+    )
+    pending = ReadoutPhotonWarnings()
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        pending.observe(limits, pulses, indices, populations)
+        pending.observe(
+            replace(limits, cavity_name="Q4", fraction=5), pulses, indices, populations
+        )
+        # Exactly n_max for a, n_bar > n_max for b at exactly 1%, and only
+        # <1% population in c wherever it is over-limit. Observations are silent.
+        pending.observe(
+            replace(limits, cavity_name="Q5"), pulses, indices[:1], populations[:1]
+        )
+        assert not caught
+        pending.warn()
+        pending.warn()
+    assert len(caught) == 2
+    assert all(item.category is UserWarning for item in caught)
+    q3, q5 = (str(item.message) for item in caught)
+    assert q3.startswith("Q3:") and q5.startswith("Q5:")
+    assert "level a (max population=99.4%, n_bar=9, n_max=4, nearest level=b" in q3
+    assert "level b (max population=40%, n_bar=9, n_max=2, nearest level=a" in q3
+    gain_scales = [float(text.split(")")[0]) for text in q3.split("gain scale<=")[1:]]
+    assert gain_scales == pytest.approx([2 / 3, np.sqrt(2) / 3], rel=1e-3)
+    assert "level c" not in q3
+    assert "level b (max population=1%, n_bar=4, n_max=2" in q5
+    assert "level a (" not in q5 and "level c" not in q5

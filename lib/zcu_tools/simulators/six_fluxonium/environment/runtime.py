@@ -53,6 +53,7 @@ from zcu_tools.simulators.single_fluxonium.environment import (
     SingleFluxoniumSource,
 )
 from zcu_tools.simulators.single_fluxonium.environment.drift import CoherenceDrift
+from zcu_tools.simulators.single_fluxonium.environment.readout import ReadoutLimitPolicy
 from zcu_tools.simulators.six_fluxonium.config import (
     SixFluxoniumSettings,
     load_six_fluxonium,
@@ -69,6 +70,9 @@ from zcu_tools.simulators.six_fluxonium.environment.routing import (
     route_request,
 )
 from zcu_tools.simulators.telemetry import RoutingTelemetry, sum_stage_seconds
+
+# The environment's Fock calibration supplies one common fraction for Q1–Q6.
+SIX_READOUT_LIMIT_FRACTION: float | None = None
 
 
 def _reduced_flux(
@@ -229,6 +233,9 @@ class SixFluxoniumSource:
                     families=families,
                     clock=self._clock,
                     history=history,
+                    readout_limit=ReadoutLimitPolicy(
+                        f"Q{index + 1}", SIX_READOUT_LIMIT_FRACTION
+                    ),
                 ),
             )
             for index, qubit in enumerate(settings.qubits.ordered())
@@ -329,6 +336,8 @@ class SixFluxoniumSource:
                 },
                 paths=[path for source in self.sources for path in source.paths],
             )
+        for source in self.sources:
+            source.warn_photon_limits()
 
     def snapshot(self) -> EnvironmentSnapshot:
         """Capture seven live A values with full settings identity, without reset.
@@ -644,7 +653,11 @@ def six_fluxonium(  # noqa: PLR0913  # tolerated: independent optional controls 
             callbacks=SimulationCallbacks(
                 on_begin=lambda: source.begin_acquire(seed=binding.root_seed),
                 on_end=source.finish_acquire
-                if source.telemetry is not None or settings.numerics.debug_capture
+                if (
+                    source.telemetry is not None
+                    or settings.numerics.debug_capture
+                    or SIX_READOUT_LIMIT_FRACTION is not None
+                )
                 else None,
                 on_materialize=source.telemetry.write_materialize
                 if source.telemetry is not None
