@@ -15,8 +15,9 @@ class FockLadders:
     """Three dressed ladders ordered by bare parent energy and photon number.
 
     energies_ghz is H/h in GHz and overlap is the bare product-state
-    probability, both of shape (3, photon_cutoff). transitions has shape
-    (3, photon_cutoff - 1) and gives |<k,n|a|k,n+1>| in the dressed basis.
+    probability, both of shape (3, number of returned photon states). transitions gives
+    |<k,n|a|k,n+1>| for each returned n that is below the global cutoff minus
+    one, including the outgoing transition at the end of a partial span.
     """
 
     energies_ghz: NDArray[np.float64]
@@ -31,6 +32,7 @@ def dressed_ladders(
     photon_cutoff: int,
     *,
     window_photons: int | None = None,
+    photon_span: tuple[int, int] | None = None,
 ) -> FockLadders:
     """Label three ladders by maximum total overlap with bare product states.
 
@@ -40,16 +42,29 @@ def dressed_ladders(
     mixing, overlap quantifies ambiguity rather than guaranteeing a good label.
     With window_photons, solve in overlapping windows of at most that many
     photon states; labels are distinct within each window. Check approximation
-    error against the dense solver or by widening windows.
+    error against the dense solver or by widening windows. An optional
+    photon_span is a nonempty half-open range within the global cutoff. It
+    returns only those columns while keeping the same windows and boundaries
+    as a whole-ladder solve. Dense solves do not accept a partial span.
     """
     if len(energies_ghz) < 3 or photon_cutoff < 2:
         raise ValueError("Fock ladders need three parent levels and two photon states")
     if window_photons is not None:
         if window_photons < 4:
             raise ValueError("a photon window needs at least four states")
+        first, last = photon_span if photon_span is not None else (0, photon_cutoff)
+        if not 0 <= first < last <= photon_cutoff:
+            raise ValueError("photon span must be nonempty and within the cutoff")
         return _windowed_ladders(
-            energies_ghz, coupling_ghz, bare_ghz, photon_cutoff, window_photons
+            energies_ghz,
+            coupling_ghz,
+            bare_ghz,
+            photon_cutoff,
+            window_photons,
+            (first, last),
         )
+    if photon_span is not None:
+        raise ValueError("a photon span requires a windowed solve")
     photons = np.arange(photon_cutoff)
     weights = np.sqrt(photons[1:])
     position = np.diag(weights, 1) + np.diag(weights, -1)
@@ -83,10 +98,13 @@ def _windowed_ladders(
     bare: float,
     cutoff: int,
     width: int,
+    span: tuple[int, int],
 ) -> FockLadders:
-    dressed = np.empty((3, cutoff))
+    first, last = span
+    dressed = np.empty((3, last - first))
     overlap = np.empty_like(dressed)
-    transitions = np.empty((3, cutoff - 1))
+    transition_end = min(last, cutoff - 1)
+    transitions = np.empty((3, transition_end - first))
     halo = width // 4
     stride = width - 2 * halo
     parent = len(energies)
@@ -95,7 +113,7 @@ def _windowed_ladders(
     # the diagonal. LAPACK stores H[i,j] at band[i-j,j] for i >= j.
     band_rows = parent + coupling_rows - coupling_cols
     row_norm = float(np.linalg.norm(coupling[:, :3], axis=0).max())
-    for start in range(0, cutoff, stride):
+    for start in range(first // stride * stride, last, stride):
         stop = min(start + stride, cutoff)
         lo, hi = max(0, start - halo), min(cutoff, stop + halo)
         photons = np.arange(lo, hi)
@@ -129,13 +147,15 @@ def _windowed_ladders(
             raise ValueError(
                 "photon window has too few eigenstates for the bare labels"
             )
-        core = stop - start
-        dressed[:, start:stop] = (values[assigned_cols] + start * bare).reshape(
+        keep_start, keep_stop = max(start, first), min(stop, last)
+        source = slice(keep_start - start, keep_stop - start)
+        target = slice(keep_start - first, keep_stop - first)
+        dressed[:, target] = (values[assigned_cols] + start * bare).reshape(rows.shape)[
+            :, source
+        ]
+        overlap[:, target] = probabilities[assigned_rows, assigned_cols].reshape(
             rows.shape
-        )[:, :core]
-        overlap[:, start:stop] = probabilities[assigned_rows, assigned_cols].reshape(
-            rows.shape
-        )[:, :core]
+        )[:, source]
         labeled = vectors[:, assigned_cols].T.reshape(*rows.shape, len(photons), parent)
         amplitudes = np.einsum(
             "knpq,knpq,p->kn",
@@ -144,7 +164,10 @@ def _windowed_ladders(
             weights,
             optimize=True,
         )
-        transitions[:, start : min(stop, cutoff - 1)] = np.abs(amplitudes)
+        keep_transition_stop = min(keep_stop, transition_end)
+        transitions[:, keep_start - first : keep_transition_stop - first] = np.abs(
+            amplitudes[:, keep_start - start : keep_transition_stop - start]
+        )
     return FockLadders(dressed, overlap, transitions)
 
 

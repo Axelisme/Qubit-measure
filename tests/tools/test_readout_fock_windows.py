@@ -25,3 +25,17 @@ def test_windowed_ladders_keep_absolute_photon_labels_and_matrix_elements():
     )
     assert ladders.transitions[1, 17:19] == pytest.approx([sqrt(18), sqrt(19)])
     assert 0.97 < ladders.overlap[1, 17] < 0.99
+
+
+def test_partial_photon_span_matches_whole_windowed_ladder():
+    energies = np.array([0.0, 2.3, 4.7, 8.1])
+    coupling = np.diag(np.array([0, 0.025, 0, 0], dtype=np.complex128))
+    whole = dressed_ladders(energies, coupling, 1.0, 32, window_photons=12)
+
+    segment = dressed_ladders(
+        energies, coupling, 1.0, 32, window_photons=12, photon_span=(9, 21)
+    )
+
+    np.testing.assert_allclose(segment.energies_ghz, whole.energies_ghz[:, 9:21])
+    np.testing.assert_allclose(segment.overlap, whole.overlap[:, 9:21])
+    np.testing.assert_allclose(segment.transitions, whole.transitions[:, 9:21])
