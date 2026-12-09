@@ -118,8 +118,9 @@ class _EarlyPopulationEngine(EngineDouble):
 @pytest.mark.parametrize(
     ("population", "gain", "coupled", "exceeds"),
     [
-        (0.01, 2e-4, True, True),
-        (0.009, 2e-4, True, False),
+        # This tone exceeds the excited-state limit but not the ground-state limit.
+        (0.01, 5e-5, True, True),
+        (0.009, 5e-5, True, False),
         (0.01, 1e-12, True, False),
         (0.01, 2e-4, False, False),
     ],
