@@ -2,7 +2,7 @@
 
 **Readers:** framework-dev, lab-author, agent. Compose complete fluxonium timelines with one physical readout cavity.
 
-`single_fluxonium(path_or_settings, *, soccfg, workers=1, clock=None, truth_log=None, history=None, families=None)` returns the normal
+`single_fluxonium(path_or_settings, *, soccfg, workers=1, clock=None, truth_log=None, history=None, families=None, readout_preset="single_fluxonium")` returns the normal
 `SimulationEnvironment`. It creates one fixed-unit DC FakeDevice, a mock SoC,
 one route per named microwave line, an optional fast-flux route and one readout generator/ADC route.
 All generators bind to that ADC for transport admission. Only the configured
@@ -213,8 +213,9 @@ limit is `n_max,k = c × n_crit,k`, where
 The minimum uses the bare cavity frequency `f_r`, the full-charge coupling
 `g`, and both rotating and counter-rotating terms. Zero couplings do not set
 a limit. All frequencies in this formula use GHz. Single and integer fluxonium
-share this calculation but have separate model-calibrated `c` values. There
-is no YAML field for `c`. See the [mechanism catalog](../../README.md#mechanism-catalog).
+share this calculation but have separate model-calibrated `c` values. The
+integer startup passes `readout_preset="integer_fluxonium"` to select its R1
+warning name and calibration. There is no YAML field for `c`. See the [mechanism catalog](../../README.md#mechanism-catalog).
 
 For each readout block and level with at least 1% population at the start,
 the warning compares the steady-state estimate

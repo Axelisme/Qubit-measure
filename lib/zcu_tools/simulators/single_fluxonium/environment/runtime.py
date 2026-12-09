@@ -878,7 +878,7 @@ def single_fluxonium(  # noqa: PLR0913  # tolerated: independent optional inputs
     for transport admission. The planner still requires readout-generator ADC
     windows; transport routes do not enable microwave/fast-flux readout physics.
     The backend evolves complete timelines and uses one physical ADC cavity.
-    readout_preset selects the model identity and R1 limit at assembly.
+    readout_preset selects the R1 warning name and calibration at assembly.
     workers selects the Engine's parallel width across timelines (default 1).
     Values below 1 raise ValueError; construction starts no worker pool.
     clock optionally injects a shared monotonic physical clock, otherwise a new
