@@ -1,10 +1,13 @@
 """Single-cavity physical model and ADC preparation; sampling stays with ADC."""
 
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from math import prod
+from typing import Literal
 
 import numpy as np
+from numpy.typing import NDArray
 
+from zcu_tools.resources.simulation_schema import Receiver as ReceiverSettings
 from zcu_tools.simulate.adc import (
     BackgroundBandEdge,
     BackgroundBandEdges,
@@ -13,18 +16,133 @@ from zcu_tools.simulate.adc import (
     ChannelReadout,
     ConditionalReadout,
     ConditionalSums,
+    PreparedRawShots,
+    ProjectionChain,
+    ProjectionReadout,
     ReadoutBatch,
     ReadoutModel,
     Receiver,
+    normalize_populations,
 )
 from zcu_tools.simulate.boundary import AcquireRequest
-from zcu_tools.simulate.evolution import ModelSource
+from zcu_tools.simulate.evolution import (
+    Basis,
+    EvolutionResult,
+    ModelSource,
+    batch_populations,
+)
 from zcu_tools.simulate.fluxonium import DispersiveResonator, SingleFluxoniumModel
+from zcu_tools.simulators.readout_diagnostics import warn_acquire_residual_photons
+from zcu_tools.simulators.readout_limits import (
+    ReadoutPhotonLimits,
+    ReadoutPhotonWarnings,
+    critical_photon_numbers,
+    readout_start_populations,
+)
 from zcu_tools.simulators.readout_plan import map_readout_events
 from zcu_tools.simulators.single_fluxonium.config import SingleFluxoniumSettings
 from zcu_tools.simulators.single_fluxonium.environment.template import (
     SingleFluxoniumPlan,
 )
+
+# Each fraction is supplied by its environment's Fock calibration.
+SINGLE_READOUT_LIMIT_FRACTION: float | None = None
+INTEGER_READOUT_LIMIT_FRACTION: float | None = None
+
+type ReadoutPreset = Literal["single_fluxonium", "integer_fluxonium"]
+
+
+@dataclass(frozen=True)
+class ReadoutLimitPolicy:
+    """Physical cavity name and calibration fixed at environment assembly.
+
+    cavity_name identifies the physical cavity independently of generator/ADC
+    routing. fraction is the environment's calibrated c, or None if not verified.
+    """
+
+    cavity_name: str
+    fraction: float | None
+
+
+def readout_limit_policy(preset: ReadoutPreset) -> ReadoutLimitPolicy:
+    """Return the standalone R1 policy or raise ValueError for an unknown preset."""
+    if preset not in ("single_fluxonium", "integer_fluxonium"):
+        raise ValueError(f"unknown readout preset: {preset}")
+    fraction = (
+        SINGLE_READOUT_LIMIT_FRACTION
+        if preset == "single_fluxonium"
+        else INTEGER_READOUT_LIMIT_FRACTION
+    )
+    return ReadoutLimitPolicy(f"{preset} R1", fraction)
+
+
+def photon_limits(
+    policy: ReadoutLimitPolicy,
+    settings: SingleFluxoniumSettings,
+    model: SingleFluxoniumModel,
+    physical: ReadoutModel,
+) -> ReadoutPhotonLimits | None:
+    """Build state-aligned limits for current DC facts, or None without c.
+
+    Take the bare resonator and full-charge coupling from settings, and the
+    dressed frequencies and linewidths from the same point's ADC model.
+    No additional circuit or field calculation is run.
+    """
+    if policy.fraction is None:
+        return None
+    resonator = settings.readout.resonator
+    return ReadoutPhotonLimits(
+        policy.cavity_name,
+        physical.state_labels,
+        critical_photon_numbers(
+            model.energies_ghz,
+            model.charge_operator(),
+            resonator.frequency_ghz,
+            resonator.charge_coefficient_ghz,
+        ),
+        policy.fraction,
+        physical.frequencies_ghz[:, 0],
+        float(physical.kappa_external_per_ns[0]),
+        float(physical.kappa_internal_per_ns[0]),
+    )
+
+
+def observe_photon_limits(
+    warnings: ReadoutPhotonWarnings,
+    limits: ReadoutPhotonLimits,
+    plans: tuple[SingleFluxoniumPlan, ...],
+    readout: ProjectionChain | ProjectionReadout,
+) -> None:
+    """Observe each physical block once, regardless of ADC windows or carry-in.
+
+    Plans describe the same points and logical events as readout, in template
+    order. Use the existing deduplicated terminal contents on the simple path.
+    When ADC layouts can differ from physical starts, use the physical pulses.
+    """
+    for event, populations in enumerate(readout_start_populations(readout)):
+        for plan in plans:
+            if len(plan.read_events) == 1 and all(plan.readout.pulses):
+                pulses, inverse = plan.readout.pulses, plan.readout.inverse
+            else:
+                pulses = (
+                    plan.terminal_pulses
+                    if event == len(plan.read_events) - 1
+                    else tuple(reads[event].pulses for reads in plan.projective_reads)
+                )
+                inverse = np.arange(len(pulses), dtype=np.int64)
+            warnings.observe(limits, pulses, inverse, populations[plan.batch.points])
+
+
+def terminal_populations(
+    evolved: EvolutionResult, basis: Basis, point_dims: tuple[int, ...]
+) -> NDArray[np.float64]:
+    """Read DC populations from terminal densities in request point order."""
+    levels = len(basis.labels)
+    probabilities = np.empty((prod(point_dims), levels))
+    probabilities[evolved.points] = normalize_populations(
+        batch_populations(evolved.densities, basis, basis)
+    )
+    return probabilities.reshape((*point_dims, levels))
 
 
 def dispersive_resonator(settings: SingleFluxoniumSettings) -> DispersiveResonator:
@@ -72,6 +190,42 @@ def readout_model(
         secular.rates_per_ns,
         mismatch_phase_rad=np.array([resonator.mismatch_phase_rad]),
     )
+
+
+def prepare_receivers(
+    settings: SingleFluxoniumSettings,
+    physical: ReadoutModel,
+    observations: tuple[tuple[ReceiverSettings, tuple[SingleFluxoniumPlan, ...]], ...],
+    request: AcquireRequest,
+    readout: ProjectionReadout | ProjectionChain,
+    *,
+    points: NDArray[np.int64] | None,
+) -> tuple[tuple[ChannelReadout, ...], PreparedRawShots]:
+    """Prepare the validated receiver set and diagnose residual photons once."""
+    channels, batches = [], {}
+    for receiver, plans in observations:
+        receiver_settings = settings.model_copy(
+            update={"readout": settings.readout.model_copy(update={"adc": receiver})}
+        )
+        channel, batch = prepare_readout(receiver_settings, physical, plans, request)
+        channels.append(channel)
+        batches[channel.channel] = batch
+    raw = PreparedRawShots(
+        readout,
+        batches,
+        reps=request.reps,
+        rtol=settings.numerics.solver.rtol,
+        atol=settings.numerics.solver.atol,
+    )
+    warn_acquire_residual_photons(
+        raw.batches[0][1],
+        (
+            (plan.batch.points, plan.projective_reads, plan.terminal_pulses)
+            for plan in observations[0][1]
+        ),
+        points=points,
+    )
+    return tuple(channels), raw
 
 
 def _event_batch(

@@ -1,5 +1,6 @@
 """Six independent physical cavities through the normal compiled acquire seam."""
 
+import warnings
 from contextlib import contextmanager
 
 import numpy as np
@@ -16,7 +17,7 @@ from zcu_tools.program.v2.modules.waveform import ConstWaveformCfg
 from zcu_tools.program.v2.simulation import IntegratedRound, SimulationBinding
 from zcu_tools.simulate.boundary import RoundRequest
 from zcu_tools.simulators.six_fluxonium.config import parse_six_fluxonium
-from zcu_tools.simulators.six_fluxonium.environment import six_fluxonium
+from zcu_tools.simulators.six_fluxonium.environment import runtime, six_fluxonium
 from zcu_tools.simulators.six_fluxonium.environment.routing import route_request
 
 from tests.program._profiles import load_mux_soccfg, profile_soccfg
@@ -159,6 +160,26 @@ def test_six_tones_follow_frequency_not_adc_or_declaration_order_and_keep_raw():
         raise AssertionError("completed acquire must retain materialized shots")
     for value, expected in zip(retained, raw, strict=True):
         np.testing.assert_array_equal(value, expected)
+
+
+def test_mux_acquire_warns_only_for_the_over_limit_cavity(monkeypatch):
+    # The production calibration is an environment constant, not a YAML option.
+    monkeypatch.setattr(runtime, "SIX_READOUT_LIMIT_FRACTION", 1e-6, raising=False)
+    document = six_document()
+    document["qubits"]["Q3"]["readout"]["resonator"]["charge_coefficient_ghz"] = 0.03
+    with environment(document) as env:
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            result = mux_program(env).acquire(env.soc, progress=False, rounds=2)
+        assert result is not None and len(result) == 6
+    limits = [
+        str(item.message)
+        for item in caught
+        if item.category is UserWarning and "n_max=" in str(item.message)
+    ]
+    assert len(limits) == 1
+    assert "Q3" in limits[0] and "level 0" in limits[0]
+    assert not any(f"Q{index}" in limits[0] for index in (1, 2, 4, 5, 6))
 
 
 def test_single_pulse_sweep_visits_all_six_cavities_per_point():
