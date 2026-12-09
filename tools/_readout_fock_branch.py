@@ -4,6 +4,7 @@ from dataclasses import dataclass
 
 import numpy as np
 from numpy.typing import NDArray
+from scipy.linalg import eig_banded
 from scipy.optimize import linear_sum_assignment
 from scipy.sparse import diags, eye, kron
 from scipy.sparse.linalg import spsolve
@@ -28,6 +29,8 @@ def dressed_ladders(
     coupling_ghz: NDArray[np.complex128],
     bare_ghz: float,
     photon_cutoff: int,
+    *,
+    window_photons: int | None = None,
 ) -> FockLadders:
     """Label three ladders by maximum total overlap with bare product states.
 
@@ -35,9 +38,18 @@ def dressed_ladders(
     coupling (including the GHz scale), a bare cavity frequency in GHz, and a
     cutoff of at least two. Each label takes a distinct eigenstate. At strong
     mixing, overlap quantifies ambiguity rather than guaranteeing a good label.
+    With window_photons, solve in overlapping windows of at most that many
+    photon states; labels are distinct within each window. Check approximation
+    error against the dense solver or by widening windows.
     """
     if len(energies_ghz) < 3 or photon_cutoff < 2:
         raise ValueError("Fock ladders need three parent levels and two photon states")
+    if window_photons is not None:
+        if window_photons < 4:
+            raise ValueError("a photon window needs at least four states")
+        return _windowed_ladders(
+            energies_ghz, coupling_ghz, bare_ghz, photon_cutoff, window_photons
+        )
     photons = np.arange(photon_cutoff)
     weights = np.sqrt(photons[1:])
     position = np.diag(weights, 1) + np.diag(weights, -1)
@@ -63,6 +75,77 @@ def dressed_ladders(
         overlap=probabilities[bare_index, dressed_index].reshape(3, photon_cutoff),
         transitions=np.abs(transitions),
     )
+
+
+def _windowed_ladders(
+    energies: NDArray[np.float64],
+    coupling: NDArray[np.complex128],
+    bare: float,
+    cutoff: int,
+    width: int,
+) -> FockLadders:
+    dressed = np.empty((3, cutoff))
+    overlap = np.empty_like(dressed)
+    transitions = np.empty((3, cutoff - 1))
+    halo = width // 4
+    stride = width - 2 * halo
+    parent = len(energies)
+    coupling_rows, coupling_cols = np.indices(coupling.shape)
+    # In photon-major order, the full parent coupling lies one block below
+    # the diagonal. LAPACK stores H[i,j] at band[i-j,j] for i >= j.
+    band_rows = parent + coupling_rows - coupling_cols
+    row_norm = float(np.linalg.norm(coupling[:, :3], axis=0).max())
+    for start in range(0, cutoff, stride):
+        stop = min(start + stride, cutoff)
+        lo, hi = max(0, start - halo), min(cutoff, stop + halo)
+        photons = np.arange(lo, hi)
+        weights = np.sqrt(photons[1:])
+        band = np.zeros((2 * parent, len(photons) * parent), dtype=np.complex128)
+        band[0] = ((photons - start)[:, None] * bare + energies).ravel()
+        columns = np.arange(len(photons) - 1)[:, None, None] * parent + coupling_cols
+        band[band_rows, columns] = weights[:, None, None] * coupling
+
+        # Keep the outgoing transition in the same eigensystem as its source.
+        labels = np.arange(start, min(stop + 1, cutoff))
+        rows = (labels - lo) * parent + np.arange(3)[:, None]
+        # Four bare energy standard deviations of padding bound the bare-state
+        # probability outside the search interval by 1/16 (spectral Chebyshev).
+        padding = bare + 4 * row_norm * np.sqrt(2 * labels[-1] + 1)
+        values, vectors = eig_banded(
+            band,
+            lower=True,
+            select="v",
+            select_range=(
+                energies[0] - padding,
+                energies[2] + (labels[-1] - start) * bare + padding,
+            ),
+            overwrite_a_band=True,
+        )
+        probabilities = np.abs(vectors[rows.ravel()]) ** 2
+        assigned_rows, assigned_cols = linear_sum_assignment(
+            probabilities, maximize=True
+        )
+        if len(assigned_rows) != rows.size:
+            raise ValueError(
+                "photon window has too few eigenstates for the bare labels"
+            )
+        core = stop - start
+        dressed[:, start:stop] = (values[assigned_cols] + start * bare).reshape(
+            rows.shape
+        )[:, :core]
+        overlap[:, start:stop] = probabilities[assigned_rows, assigned_cols].reshape(
+            rows.shape
+        )[:, :core]
+        labeled = vectors[:, assigned_cols].T.reshape(*rows.shape, len(photons), parent)
+        amplitudes = np.einsum(
+            "knpq,knpq,p->kn",
+            labeled[:, :-1, :-1].conj(),
+            labeled[:, 1:, 1:],
+            weights,
+            optimize=True,
+        )
+        transitions[:, start : min(stop, cutoff - 1)] = np.abs(amplitudes)
+    return FockLadders(dressed, overlap, transitions)
 
 
 def stationary_pointer(
