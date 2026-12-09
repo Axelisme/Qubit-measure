@@ -1005,3 +1005,28 @@ multilevel relaxation. Direct-mean variance includes initial-state mixture,
 receiver noise and the integrated rounding term.
 Physical raw and traces additionally resolve continuous jump times and cavity
 memory. They need only agree with direct means in expectation, not realization.
+
+For each cavity R1 or R2 and retained DC level `k`, the critical photon
+number is `n_crit,k = min over j≠k, ± of (E_j - E_k ± f_r)² / (4 |G_jk|²)`.
+Here `f_r` is the bare cavity frequency and `G_jk` is the matrix element of
+the signed sum of the F1, coupler and F2 charge operators, weighted by that
+cavity's charge coefficients in GHz. Both rotating and counter-rotating
+terms count. Transitions with zero coupling do not set a limit.
+
+For each isolated tone at frequency `f_d`, the conditional steady-state
+estimate is `n_bar,k = (κ_ext/2) |A|² / ((κ/2)² + (2π (f_d - f_r,k))²)`.
+Here `κ = κ_ext + κ_int` is in 1/ns, `f_r,k` is the dressed cavity frequency
+in GHz, and `A` is the calibrated peak incident amplitude, including the
+gain and envelope. Both cavities see the physical tones on the shared line,
+regardless of ADC channel selection. The estimate does not add tones or
+cavities and does not model pulse transients or inherited fields.
+
+Once a Fock calibration supplies `c` (the diagnostic is disabled while
+`c` is unset), FTF checks terminal reads, heralds and untriggered cavity
+drives. A level qualifies only if its population is at least 1% at the pulse
+start and `n_bar,k > c × n_crit,k` at that point. Receiver-only events do not
+count. At acquire completion, FTF emits one `UserWarning` per exceeding
+cavity across all points and rounds. It lists the qualifying levels, peak
+populations, photon estimates and limits, limiting neighbors, and the gain
+scale needed to return within the limit. The Stark energy-order warning
+remains independent.
