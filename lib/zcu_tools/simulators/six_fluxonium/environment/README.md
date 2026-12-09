@@ -156,16 +156,18 @@ time); all must be zero to disable waiting. Stop interrupts pacing at 10 ms chec
 
 Each routed cavity uses the same
 [critical and steady-state photon formulas](../../single_fluxonium/environment/README.md#readout-photon-limit)
-as single fluxonium. Its limit is `n_max,k = c × n_crit,k` at its own DC
-point. Six uses one model-calibrated `c` for Q1 through Q6. No YAML option
-changes it. A mux acquire compares each cavity's incident tones and dressed
-frequencies against its own limit. It does not add photon counts from different
-cavities or count a cavity again for another ADC.
+as single fluxonium, evaluated at its own DC point. At each readout start,
+let `S` be that cavity's levels with at least 1% population. The cavity
+limit is `n_max = c × min_{k∈S} n_crit,k`, compared with
+`n_peak = max_{k∈S} n_bar,k`. Six uses one model-calibrated `c` for Q1
+through Q6. No YAML option changes it. A mux acquire does not add photon
+counts from different cavities or count a cavity again for another ADC.
 
-At acquire end, each cavity with `n_bar,k > n_max,k` for a level with at
-least 1% population at the readout start emits one `UserWarning`. It names
-the cavity (Q1–Q6) and lists all levels that exceeded the limit across the
-acquire, with their limiting neighbours and gain scales.
+At acquire end, each cavity with `n_peak > n_max` at any point emits one
+`UserWarning`. It names the cavity (Q1–Q6) and reports the worst exceedance,
+the level with the most photons, the two levels of the transition that
+sets the limit, the peak populations of occupied levels, and the
+gain scale `sqrt(n_max/n_peak)`.
 
 ## Independent coherence drift
 
