@@ -119,11 +119,11 @@ def _scan(
         first = ceil(log10(lower) * density)
         occupations = [lower]
     last = ceil(log10(cap) * density)
-    occupations.extend(
-        min(cap, 10.0 ** (index / density))
-        for index in range(first, last + 1)
-        if lower is None or 10.0 ** (index / density) > lower
-    )
+    for index in range(first, last + 1):
+        photons = 10.0 ** (index / density)
+        if photons < cap and (lower is None or photons > lower):
+            occupations.append(photons)
+    occupations.append(cap)
     samples: list[_Point] = []
     crossing = None
     reached_cap = False

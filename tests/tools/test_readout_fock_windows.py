@@ -93,6 +93,28 @@ def test_pair_cap_limits_each_level_by_its_own_critical_number(
     assert cell["comparison"]["ratio"] == pytest.approx(0.5)
 
 
+def test_censored_sweep_samples_the_exact_cap_above_a_log_grid_point(
+    pair_with_fixed_pulls, tmp_path
+):
+    # The axis n_crit is 100 (to floating-point precision). This cap sits
+    # just above the 10-photon log-grid point, even though log10 rounds to 1.
+    exact_cap = 10.000000000000002
+    result = sweep_cavity(
+        tmp_path,
+        "six",
+        "Q1",
+        levels=(0,),
+        grid=SweepGrid(100, 36, ratio_cap=0.10000000000000002),
+    )
+    (cell,) = json.loads(json.dumps(result))["cells"]
+
+    for scan in cell["scans"]:
+        assert scan["samples"][-1]["deviation"]["photons"] == exact_cap
+        assert scan["reached_cap"]
+    assert cell["comparison"]["converged"]
+    assert cell["comparison"]["lower_bound"]
+
+
 def test_pair_segment_resumes_each_cell_at_the_same_ratio(
     pair_with_fixed_pulls, tmp_path, capsys
 ):
