@@ -34,7 +34,6 @@ from tests.core._simulation import TIME_BASE, tick_array, tick_tuple
 from tests.program._profiles import profile_soccfg
 from tests.program._timeline import compile_modules
 from tests.simulators._engine import EngineDouble, controlled_engine
-from tests.simulators._sources import close_environment
 from tests.simulators._sources import single_environment as single_fluxonium
 from tests.simulators.single_fluxonium.environment._inputs import settings, slot
 
@@ -145,10 +144,7 @@ def test_representative_single_points_deliver_given_populations_to_adc(experimen
         assert result.statistics.raw_identity.stream == (0, 0, 1)
     finally:
         source.close()
-        try:
-            env.close()
-        finally:
-            env.devices.close_all_devices()
+        env.close()
 
 
 def _use_integrated(result: IntegratedRound | RoundSignals) -> None:
@@ -230,7 +226,7 @@ def test_residual_warning_names_acquire_point_once_across_templates(mode, consum
         assert "after event 0" in residual[0]
     finally:
         source.close()
-        close_environment(env)
+        env.close()
 
 
 def test_onetone_mean_matches_causal_scalar_cavity_solution():
@@ -269,7 +265,7 @@ def test_onetone_mean_matches_causal_scalar_cavity_solution():
         )
     finally:
         source.close()
-        close_environment(env)
+        env.close()
 
 
 def test_delivered_raw_keeps_its_round_after_source_closes():
@@ -292,7 +288,7 @@ def test_delivered_raw_keeps_its_round_after_source_closes():
         )
     finally:
         source.close()
-        close_environment(env)
+        env.close()
     for ch, raw in result.raw.materialize(request.reps, request.avg_level).items():
         np.testing.assert_array_equal(raw, expected[ch])
 
@@ -358,10 +354,7 @@ def test_preflight_routes_overlapping_events_to_their_own_named_source():
         np.testing.assert_allclose(tracks[1].amplitude, [-0.35, -0.35])
     finally:
         source.close()
-        try:
-            env.close()
-        finally:
-            env.devices.close_all_devices()
+        env.close()
 
 
 @pytest.mark.parametrize("channel", [3, 6])
@@ -385,10 +378,7 @@ def test_preflight_rejects_unknown_generator_with_event_path(channel):
             source.preflight(request, source.snapshot())
     finally:
         source.close()
-        try:
-            env.close()
-        finally:
-            env.devices.close_all_devices()
+        env.close()
 
 
 def test_program_acquire_raw_decimated_and_live_round_refresh():
@@ -450,7 +440,7 @@ def test_program_acquire_raw_decimated_and_live_round_refresh():
             rtol=0,
         )
     finally:
-        close_environment(env)
+        env.close()
 
 
 def test_changed_settings_refresh_snapshot_identity_and_physical_facts():
@@ -481,7 +471,7 @@ def test_changed_settings_refresh_snapshot_identity_and_physical_facts():
         result = expect_integrated(source.execute(RoundRequest(request, after, 0)))
     finally:
         source.close()
-        close_environment(env)
+        env.close()
     assert result.statistics.channels[0].sums.shape == (2, 1, 2)
 
 
@@ -530,10 +520,7 @@ def test_dc_only_single_source_acquires_without_a_fast_flux_route():
         assert average is not None and np.linalg.norm(average[0]) > 1
         assert program.get_raw() is not None
     finally:
-        try:
-            env.close()
-        finally:
-            env.devices.close_all_devices()
+        env.close()
 
 
 def test_source_rejects_nonterminal_cavity_pulses_before_evolution():
@@ -552,7 +539,7 @@ def test_source_rejects_nonterminal_cavity_pulses_before_evolution():
             source.execute(RoundRequest(request, source.snapshot(), 0))
     finally:
         source.close()
-        close_environment(env)
+        env.close()
 
 
 def test_preflight_uses_calibrated_delay_to_pair_a_trigger_after_terminal_start():
@@ -609,10 +596,7 @@ def test_preflight_uses_calibrated_delay_to_pair_a_trigger_after_terminal_start(
         assert terminal.read_indices == ((1,), (1,))
     finally:
         source.close()
-        try:
-            env.close()
-        finally:
-            env.devices.close_all_devices()
+        env.close()
 
 
 def test_source_rejects_invalidated_session_and_refreshes_mutated_controls():
@@ -656,4 +640,4 @@ def test_source_rejects_invalidated_session_and_refreshes_mutated_controls():
             source.execute(RoundRequest(request, env.soc.binding.capture_snapshot(), 0))
     finally:
         source.close()
-        close_environment(env)
+        env.close()

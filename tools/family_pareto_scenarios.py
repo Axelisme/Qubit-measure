@@ -558,7 +558,6 @@ def simultaneous_drive_input() -> Input:
     env = ftf(settings, soccfg=board)
     families = ("common_frame", "multitone_gate", "multitone_rwa", "floquet", "dop853")
     with ExitStack() as stack:
-        stack.callback(env.devices.close_all_devices)
         stack.callback(env.close)
         owner = stack.enter_context(
             closing(FTFSource(settings, env.devices, soccfg=board))

@@ -77,13 +77,20 @@ status: accepted
 
 ### 獨立模擬的組裝與清理
 
-**規則。** `zcu-tools` 是安裝單位。呼叫方有兩個接入點：組裝端用模型的具名工廠取得 SoC、`soccfg` 與裝置，Program 作者透過 `SimulationAcquireMixin` 接入取數。板子 YAML 用 `load_soccfg(path)` 載入，已解析的板子設定用 `build_soccfg(mapping)`；這兩個函式不選模型、不連硬體。呼叫者讓取數結束後主動呼叫 `env.close()` 收尾後端。裝置由接收方清理，不屬於 `env.close()`。
+**規則。** `zcu-tools` 是安裝單位。呼叫方有兩個接入點：組裝端用模型的具名工廠取得 SoC、`soccfg` 與裝置，Program 作者透過 `SimulationAcquireMixin` 接入取數。板子 YAML 用 `load_soccfg(path)` 載入，已解析的板子設定用 `build_soccfg(mapping)`；這兩個函式不選模型、不連硬體。環境建好後不需要關閉。後端只持有程序內的記憶體與 OpenCL handle；沒有物件再引用環境、其 `soc` 或 binding 後，由 Python 的循環 GC 回收，程序結束時也會回收。`env.close()` 可選，呼叫時一次關閉全部：等 warmup 結束、釋放後端，再關閉 `devices` 內所有 driver；後端釋放失敗也照樣關閉裝置。只關裝置時用 `env.devices.close_all_devices()`。GUI startup 以 `release=env.close` 把 SoC 交給 GUI，登記 driver 後從 `env.devices` 移出，不登記 `on_close`；GUI 卸載 SoC 時呼叫 `env.close()`，見 [ADR-0064〈啟動腳本交付的資源歸 GUI〉](0064-process-startup.md#啟動腳本交付的資源歸-gui)。只有程序外看得到的資源（真實儀器 session、子程序、shared memory、開啟的檔案）需要顯式關閉：真實 driver 由接收方關閉；後端若持有這類資源，由持有它的物件自行登記 finalizer，不掛在環境上。
 
-**例子。** 同一 Notebook 環境可跨 cells 反覆取數，最後手動關閉環境並透過交付的 DeviceManager 關閉裝置。組裝端成功把裝置交給 GUI 後，改由 GUI 清理該批裝置；未交付的仍由組裝端清理。
+**例子。** 同一 Notebook 環境可跨 cells 反覆取數，用完不必關閉。要在同一 kernel 重建大模型時，可先呼叫 `env.close()`，一次釋放舊引擎並關閉舊裝置。GUI 關閉時先卸載 SoC，由 `env.close()` 釋放引擎，再關閉已登記的 driver。
 
-**邊界。** 不需要 Experiment、RunContext、GUI、另裝模擬套件或模型 registry。環境不追蹤裝置交接。`env.close()` 不取消進行中的取數；無後端資源可用空實作。單次 acquire 結束不自動關閉環境。既有框架與模擬套件的 import 邊界不變。
+**邊界。** 範圍是 `simulators` 的所有環境與 `zcu_lab` 的模擬 startup，長期規則。不需要 Experiment、RunContext、GUI、另裝模擬套件或模型 registry。環境不追蹤裝置交接。`env.close()` 不取消進行中的取數；無後端資源可用空實作。單次 acquire 結束不自動關閉環境。釋放時機取決於循環 GC，需要確定時機時呼叫 `env.close()`。既有框架與模擬套件的 import 邊界不變。
 
-**依據。** 2026-12-04，使用者：「我可以要求安裝zcu-tools，但模擬功能應該要能單獨使用。」「你建議的兩個接觸點我同意。」「是可以，雖然我傾向手動管理close，因為可能在jupyter notebook中跨cell使用env」。見[原生 QICK 模擬邊界的討論](../discussions/2026-12-04-native-qick-simulation-boundary.md)。
+**否決的選項。**
+
+- 在 `SimulationEnvironment` 掛 `weakref.finalize` 或 `__del__`：環境只是 bundle，資源掛在 `soc` → binding → 後端。呼叫者保留 `env.soc` 而丟掉 `env` 時，finalizer 會關掉仍在使用的後端，且會在觸發 GC 的執行緒上等待 warmup 與 Engine lock。
+- 由 startup 腳本同時持有 SoC 與 driver、GUI 只借用：與 GUI 擁有 driver disconnect／reconnect 的設計衝突，見 ADR-0076。
+- `close()` 只釋放後端、裝置另關，或把它改名為 `release_backend()`：環境一次建立，就該一次關閉，只關一半不自然。
+- `with env` 或 `try`/`finally` 包住使用範圍：使用者認為寫法不自然，且 Notebook 跨 cells 使用時無法包住。
+
+**依據。** 2026-12-04，使用者：「我可以要求安裝zcu-tools，但模擬功能應該要能單獨使用。」「你建議的兩個接觸點我同意。」「是可以，雖然我傾向手動管理close，因為可能在jupyter notebook中跨cell使用env」。見[原生 QICK 模擬邊界的討論](../discussions/2026-12-04-native-qick-simulation-boundary.md)。使用者 2026-12-10 裁定改為不需關閉，理由是 SoC 與 driver 應歸同一層管：「从架构角度来看，应该两个要归同一个物件来管，或者是说同一个负责的层来管。」同日裁定 `close()` 一次關閉全部：「模拟环境应该是生成就是一口气生成全部，然后关闭就是一口气关闭全部」「单纯的 close 应该是全关的」。同日依 ADR-0064 的所有權規則，GUI startup 改以 release 把 SoC 交給 GUI。原始討論未入庫。當時的實測（`9ae012aa5`，實驗室 FTF 設定，單次取數）：丟掉所有引用並 `gc.collect()` 後，`soc`、binding、後端與 Engine 全部回收；強制 OpenCL 後不呼叫 close 直接結束程序，exit 0、stderr 無輸出。回歸測試：不關閉也回收見 `tests/simulators/*/environment/test_routing_controls.py`，`close()` 一次全關見 `tests/simulators/test_environment.py`。
 
 ### Mux PFB channel 查詢與 carrier selection 的 owner
 

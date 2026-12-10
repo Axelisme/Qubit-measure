@@ -344,32 +344,26 @@ from noise_environment import build_environment
 
 
 env = build_environment()
-try:
-    readout = PulseReadoutCfg(
-        gen_ch=0, ro_ch=0, nqz=1, freq=100.0, gain=0.1,
-        waveform=ConstWaveformCfg(length=0.1), ro_length=0.1,
-    )
-    builder = TimelineBuilder(env.soccfg, reps=4)
-    builder.emit(readout.build("readout"))
-    prog = builder.build()
-    averaged = prog.acquire(env.soc, rounds=2, progress=False)
-    raw = prog.get_raw()
-finally:
-    try:
-        env.close()
-    finally:
-        env.devices.close_all_devices()
+readout = PulseReadoutCfg(
+    gen_ch=0, ro_ch=0, nqz=1, freq=100.0, gain=0.1,
+    waveform=ConstWaveformCfg(length=0.1), ro_length=0.1,
+)
+builder = TimelineBuilder(env.soccfg, reps=4)
+builder.emit(readout.build("readout"))
+prog = builder.build()
+averaged = prog.acquire(env.soc, rounds=2, progress=False)
+raw = prog.get_raw()
 ```
 
 `SimulationEnvironment` returns `soc`, matching `soccfg`, `devices` and a public
-`description`. The builder owns cleanup before successful return. The caller
-owns cleanup after return. Let all acquisitions finish before calling `env.close()`.
-Close the device manager separately, even if backend cleanup fails.
+`description`. The builder owns cleanup before successful return. After return,
+the environment needs no cleanup: garbage collection or process exit releases it
+once nothing references it. `env.close()` optionally closes everything earlier: the backend, then the drivers.
 See [environment ownership](../../../simulators/README.md#environment-ownership).
-GUI registration transfers each accepted driver's
-lifetime to DeviceService; rejected candidates remain caller-owned. The caller
-retains ownership of the board and other environment resources. Register their
-cleanup with the startup script's on-close hook when needed. After callbacks and
+GUI startup hands the board to the GUI with `ctx.soc.install(..., release=env.close)`
+and transfers each accepted driver's lifetime to DeviceService; rejected candidates
+stay in the environment and close with it. See
+[ADR-0064](../../../../../docs/adr/0064-process-startup.md#啟動腳本交付的資源歸-gui). After callbacks and
 operation drain, the GUI tries every registered driver once. Failed closes stay
 registered with an error; they do not prevent GUI exit or trigger automatic retry.
 

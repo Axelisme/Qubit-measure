@@ -20,6 +20,5 @@ env = white_noise(soccfg, std_adc=1.0, seed=27, routes="all")
 reproduces a call sequence; `None` chooses a random root once. `routes="all"`
 connects every generator to every ADC. Supply a tuple of `(generator, ADC)` pairs
 to model only explicit connections instead. No pulse response is modeled.
-After acquisition has finished, call `env.close()`. It has no backend resources
-to release. Call `env.devices.close_all_devices()` separately. The board profile
+The environment needs no cleanup; it has no backend resources. The board profile
 sets compile capabilities; loading it does not connect to hardware.

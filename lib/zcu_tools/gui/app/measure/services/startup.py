@@ -52,7 +52,7 @@ class StartupService:
     StartupChangedPayload facts. state owns the live startup-activity projection
     read by tab controls; it is never persisted. All public methods run on the constructing
     owner thread. Only script execution runs off-owner. The service never owns
-    session data, disk cache formats, devices or caller-owned board resources.
+    session data, disk cache formats, devices or boards.
     """
 
     def __init__(

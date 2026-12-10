@@ -9,17 +9,37 @@ from zcu_tools.simulators.environment import load_environment, white_noise
 from tests.program._profiles import load_soccfg
 
 
-def test_close_without_backend_leaves_device_cleanup_to_recipient():
-    env = white_noise(load_soccfg(), std_adc=0, seed=7, routes="all")
-    driver = FakeDevice()
-    env.devices.register_device("memory", driver)
-    try:
+def test_close_releases_backend_and_closes_every_device():
+    released: list[str] = []
+    env = replace(
+        white_noise(load_soccfg(), std_adc=0, seed=7, routes="all"),
+        _release_backend=lambda: released.append("backend"),
+    )
+    env.devices.register_device("memory", FakeDevice())
+
+    env.close()
+
+    assert released == ["backend"]
+    assert env.devices.get_all_devices() == {}
+
+
+def test_close_still_closes_devices_when_backend_release_fails():
+    error = RuntimeError("backend release failed")
+
+    def fail() -> None:
+        raise error
+
+    env = replace(
+        white_noise(load_soccfg(), std_adc=0, seed=7, routes="all"),
+        _release_backend=fail,
+    )
+    env.devices.register_device("memory", FakeDevice())
+
+    with pytest.raises(RuntimeError) as caught:
         env.close()
-        assert env.devices.get_all_devices() == {"memory": driver}
-        driver.set_value(0.2)
-        assert driver.get_value() == 0.2
-    finally:
-        env.devices.close_all_devices()
+
+    assert caught.value is error
+    assert env.devices.get_all_devices() == {}
 
 
 def test_environment_builder_can_resolve_its_own_postponed_annotations(tmp_path):
