@@ -114,7 +114,7 @@ reps = 16_384
 
 每個相位各建一個 Program，取一輪 16,384 個 shots。只改選定 readout 的解調相位，另一路固定為 0°，發射相位不變。
 
-`get_raw()` 按宣告順序回傳兩路的積分和，只保留選定的那一路。即使編譯或取數失敗，`finally` 仍會關閉模擬引擎與 FakeDevice。
+`get_raw()` 按宣告順序回傳兩路的積分和，只保留選定的那一路。即使編譯或取數失敗，`finally` 仍會呼叫 `env.close()`，釋放模擬引擎並關閉所有 FakeDevice。
 
 ```python
 readout_index = cfg["ro_chs"].index(readout_ch)
@@ -129,10 +129,7 @@ try:
         program.acquire(env.soc, rounds=1, progress=False)
         raw_by_phase[phase] = program.get_raw()[readout_index]
 finally:
-    try:
-        env.close()
-    finally:
-        env.devices.close_all_devices()
+    env.close()
 ```
 
 ## 5. 畫 I/Q 散點與中心
