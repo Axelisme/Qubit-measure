@@ -503,7 +503,7 @@ def test_acquire_with_two_retained_levels(preset):
     try:
         assert _acquire_photon_limit_messages(env, freq_mhz=7000, gain=0.0) == []
     finally:
-        close_environment(env)
+        env.close()
 
 
 @pytest.mark.parametrize("preset", ["single_fluxonium", "integer_fluxonium"])
@@ -532,7 +532,7 @@ def test_compiled_acquire_warns_once_for_the_cavity_limit(
     try:
         limits = _acquire_photon_limit_messages(env, freq_mhz=7000, gain=gain)
     finally:
-        close_environment(env)
+        env.close()
     assert len(limits) == int(expected)
     if expected:
         message = limits[0]
@@ -570,7 +570,7 @@ def test_only_an_occupied_over_limit_level_warns(
         try:
             source.close()
         finally:
-            close_environment(env)
+            env.close()
     if driven_population < 0.01:
         assert not limits
     else:
@@ -602,7 +602,7 @@ def test_acquire_does_not_mix_photons_and_limits_from_different_levels(monkeypat
             try:
                 source.close()
             finally:
-                close_environment(env)
+                env.close()
 
     # Level 1 is resonant. Its photons exceed level 0's limit, but both
     # levels stay below their own limits, even with level 0 occupied.
