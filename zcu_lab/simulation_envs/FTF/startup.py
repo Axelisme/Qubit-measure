@@ -63,8 +63,9 @@ def startup(ctx: StartupContext) -> None:
     Reserve one host CPU, with at least one simulation worker. Prepare common
     CPU paths and the OpenCL program in the background so the first acquisition
     need not compile them after startup work finishes. This script never acquires
-    or controls hardware. Successfully registered drivers become GUI-owned.
-    The close callback drains preparation and closes only untransferred drivers.
+    or controls hardware. The installed SoC and each registered driver become
+    GUI-owned (ADR-0064). Registered drivers leave the environment; the GUI
+    releases the backend through environment.close when it uninstalls the SoC.
     """
     settings_path = Path(__file__).with_name("ftf.yaml").resolve()
     settings = load_ftf(settings_path)
@@ -103,32 +104,12 @@ def startup(ctx: StartupContext) -> None:
         warmup=True,
         soccfg=soccfg,
     )
-    transferred: set[str] = set()
-
-    def close_environment() -> None:
-        errors: list[Exception] = []
-        try:
-            environment.close()
-        except Exception as error:
-            logging.exception("FTF backend cleanup failed")
-            errors.append(error)
-        finally:
-            try:
-                # Only the GUI closes transferred drivers. Rejected drivers remain
-                # script-owned.
-                for name in transferred:
-                    environment.devices.drop_device(name)
-                environment.devices.close_all_devices()
-            except Exception as error:
-                logging.exception("FTF device cleanup failed")
-                errors.append(error)
-        if errors:
-            raise ExceptionGroup("FTF resource cleanup failed", errors)
-
-    ctx.on_close(close_environment)
+    _seed_predictors(ctx, settings, template, environment.devices)
     install_simulation_soc(
         ctx.calls.call,
-        lambda: ctx.soc.install(environment.soc, environment.soccfg),
+        lambda: ctx.soc.install(
+            environment.soc, environment.soccfg, release=environment.close
+        ),
         logger=logging.getLogger("zcu_lab.simulation_envs"),
         source="ftf",
         model_yaml=settings_path,
@@ -136,9 +117,9 @@ def startup(ctx: StartupContext) -> None:
     )
     for name, driver in environment.devices.get_all_devices().items():
         ctx.devices.register(name, driver)
-        transferred.add(name)
+        # The GUI owns this driver now; the environment keeps only what it owns.
+        environment.devices.drop_device(name)
 
-    _seed_predictors(ctx, settings, template, environment.devices)
     if not settings.design:
         ctx.summary("FTF ready; design 未提供，未建立 predictor")
 

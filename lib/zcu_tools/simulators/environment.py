@@ -27,10 +27,10 @@ from .warmup import EnvironmentWarmup, WarmupStatus
 
 @dataclass(frozen=True)
 class SimulationEnvironment:
-    """Fully bound resources; successful builder return transfers cleanup to host.
+    """Fully bound resources, reclaimed once no caller references them (ADR-0072).
 
-    devices is the sole manager of its drivers. GUI injects this exact instance;
-    Notebook owners close it themselves. description is public, not model truth.
+    devices is the sole manager of its drivers. GUI injects this exact instance.
+    description is public, not model truth.
     Builder failures must close their resources before raising; host installation
     failures close these devices, preserving both startup and cleanup exceptions.
     warmup optionally exposes process-shared numeric preparation; None disables
@@ -40,9 +40,13 @@ class SimulationEnvironment:
     identities live only in FakeDevice's process-wide class container; this
     environment retains only address metadata, not a second instance registry.
     soc is the bound offline SoC, and soccfg is its matching board configuration.
-    The optional _release_backend callback frees backend resources, not drivers.
-    Hosts call close() after all acquisitions have finished and must still perform
-    separate device cleanup, including when backend cleanup fails.
+    The backend holds only process-local memory and OpenCL handles. When nothing
+    references this environment, its soc or binding, Python's cyclic garbage
+    collection reclaims the backend; process exit also does. close() is optional
+    and closes everything at once. The optional _release_backend callback frees
+    backend resources, not drivers.
+    A backend that acquires resources visible outside the process registers its
+    own finalizer instead of relying on close().
     """
 
     soc: SimulationSoc
@@ -82,16 +86,25 @@ class SimulationEnvironment:
         return None if self.warmup is None else self.warmup.wait_ready(timeout)
 
     def close(self) -> None:
-        """Wait for preparation and release backend resources, if present.
+        """Close everything now: release the backend, then close every driver.
 
-        Call after acquisition has finished. This does not cancel acquisition or
-        close devices; the device recipient cleans them up separately. Do not
-        start another acquisition on this environment after close. Backend
-        cleanup errors propagate to the caller.
+        Optional: without it, garbage collection or process exit reclaims the
+        environment. Use it to free memory and OpenCL handles at a chosen point,
+        for example before rebuilding a large model in the same process. It waits
+        for startup preparation and does not cancel acquisition. Call it only
+        after acquisition has finished; the environment accepts no acquisition
+        afterwards. Drivers in devices are closed even if backend release fails.
+        A device close failure propagates as DeviceManager.close_all_devices
+        reports it, with any backend error as its __context__; otherwise a
+        backend error propagates. GUI startup passes this as the SoC release
+        after moving GUI-registered drivers out of devices (ADR-0064).
         """
-        self.wait_ready()
-        if self._release_backend is not None:
-            self._release_backend()
+        try:
+            self.wait_ready()
+            if self._release_backend is not None:
+                self._release_backend()
+        finally:
+            self.devices.close_all_devices()
 
     def __post_init__(self) -> None:
         if self.soc.get_cfg() != self.soccfg.get_cfg():

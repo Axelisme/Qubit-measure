@@ -332,7 +332,7 @@ CfgEnv 與 RunContext 分工不同。前者可跨次組裝重用；後者只有�
 
 模擬 builder 回傳具名 `SimulationEnvironment`，包含已綁定 soc、匹配 soccfg、同一 DeviceManager 與公開描述。一般可信 Python loader 仍支援零參數 `build_environment()`。FTF startup 與 Notebook 用 `from zcu_tools.simulators.ftf.environment import ftf` 匯入公開 builder，再直接呼叫 `ftf(..., soccfg=soccfg)`。設定載入與呼叫範例見[模擬器 README〈Physical simulator models〉](../../lib/zcu_tools/simulators/README.md#physical-simulator-models)。
 
-GUI 不載入 environment，由選定的 startup 腳本經一般 facets 安裝 SoC 並逐一 register drivers。一般 soc_changed 不建立 device，不保留動態切換入口。成功回傳後由 caller 安排清理；只有 register 成功的 driver 才交給 GUI 關閉，失敗與未交付資源由腳本清理。資源交接與 `on_close` 時序見 [[0064]]。部分清理失敗保留資源與原錯誤，不假裝 ready。
+GUI 不載入 environment，由選定的 startup 腳本經一般 facets 安裝 SoC 並逐一 register drivers。一般 soc_changed 不建立 device，不保留動態切換入口。安裝的 SoC 與 register 成功的 driver 歸 GUI，見 [ADR-0064〈啟動腳本交付的資源歸 GUI〉](0064-process-startup.md#啟動腳本交付的資源歸-gui)；模擬環境的清理見 [ADR-0072〈獨立模擬的組裝與清理〉](0072-module-boundaries.md#獨立模擬的組裝與清理)。`on_close` 時序見 [[0064]]。部分清理失敗保留資源與原錯誤，不假裝 ready。
 
 FTF Notebook 範例在組裝時明確傳 `warmup=True`，worker 數保留兩顆 host CPUs，至少使用一個。FTF GUI startup 明確傳共用策略選出的 CPU 數減一個 worker，至少一個，並傳 `warmup=True`。Factory 不等 CPU 數值準備與 GPU 預編譯就返回，兩者在背景執行。`zcu_tools.simulators.ftf.environment.warmup` 擁有代表性數值工作與 process-wide single-flight；`SimulationEnvironment` 暴露進度、future 與 ready 等待。直接呼叫 `ftf()` 預設 `workers=1, warmup=False`。背景工作不接觸正式 devices、RNG stream 或 resident Engine。Program binding 只知道通用 ready callback。Acquire 在 admission 後、消耗 sequence 前等準備完成。失敗由 environment 回報並退回 on-demand 編譯。外部計時 owner 先等 ready 再開始計時；GUI 狀態顯示由前端接線，不由數值層更新。依賴沿用 C8、C9、C10、C12，沒有新增反向依賴。
 

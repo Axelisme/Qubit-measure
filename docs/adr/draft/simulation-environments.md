@@ -30,7 +30,7 @@ YAML 不是通用 environment DSL。Launcher／runtime 不辨識 FTF 欄位，�
 
 2026-10-14，使用者比較傳入 controller 與回傳環境兩種方案，裁決：「考慮到要與gui解耦，我選第二種方案。」Builder 不接收 GUI controller，回傳具名結構中的已組裝 Python 物件。一般 `load_environment` API 保留可信 Python 檔的零參數 `build_environment()` 契約。FTF startup 與 Notebook 則直接呼叫公開 `zcu_tools.simulators.ftf.environment.ftf(...)`，不再另設 `environment.py` 薄包裝。GUI 不解析 FTF 參數或依描述重建 backend。
 
-`SimulationEnvironment` 包含已綁定的 soc、匹配的 soccfg、已註冊具名裝置的 devices: DeviceManager，以及不含模型真值的公開 description。Builder 成功回傳後，caller 負責安排清理。Notebook 直接使用並清理 manager；GUI 腳本則經公開 facets 安裝 SoC 並逐一 register 已建 drivers，不把 environment manager 注入 session。GUI 只接管成功 register 的 driver，SoC 仍由 caller 擁有，不假設通用 close 方法。
+`SimulationEnvironment` 包含已綁定的 soc、匹配的 soccfg、已註冊具名裝置的 devices: DeviceManager，以及不含模型真值的公開 description。Builder 成功回傳後，環境不需要清理，見 [ADR-0072〈獨立模擬的組裝與清理〉](../0072-module-boundaries.md#獨立模擬的組裝與清理)。Notebook 直接使用；GUI 腳本則經公開 facets 安裝 SoC 並逐一 register 已建 drivers，不把 environment manager 注入 session。GUI 擁有安裝的 SoC 與成功 register 的 driver，見 [ADR-0064〈啟動腳本交付的資源歸 GUI〉](../0064-process-startup.md#啟動腳本交付的資源歸-gui)。
 
 FTF 範例先讀相鄰 `entry-template.yaml`，建立新 entry 與 global components。接著建立第一個 `initial` point，以 `ctx.context.apply_alias_rows` 初始化該 point 的 aliases。最後組裝環境、install SoC、register devices，GUI 即可從 New Tab 開實驗。它不依賴 `create_entry` CLI。建 entry／component 與 alias Apply 都走既有資源 owner，不由腳本自行寫 entry 檔案。
 
@@ -40,7 +40,7 @@ FTF、single_fluxonium 與 six_fluxonium 的 startup 都讀同目錄、不納入
 
 使用者與 agent 調整模擬設定都修改 YAML 工作副本，不以程式覆寫參數取代操作。例如關閉 six_fluxonium 的 pacing，就把六顆 qubit 的 `numerics.time_scale` 設為 0，不為 `six_fluxonium()` 新增覆寫參數。FTF 既有的 `time_scale` 覆寫只供測試使用。2026-10-26，使用者裁決：「我觉得你就直接改 YAML 档就好了，这个 YAML 档就是让人调的。而且为什么是直接读 default？ 我以为应该是读类似 ftf.yaml 这样子的东西。我不知道为什么 ftf 会有一个控制参数来复写，我是不希望啊，我知道了啦，这个是拿来测试用的，如果测试需要的话那就算了，但你自己使用的话应该是用用户的角度，也就是修改 YAML 档才对。」
 
-Builder 回傳前失敗，由 builder 清理已建立資源。回傳成功後，腳本在第一個可能失敗的交付前登記 on_close，並只在 register 成功後記錄交給 GUI 的名稱。模擬資料來源繼續透過 environment manager 借用 drivers。Close callback 先從該 manager drop 已交付名稱而不 close，再關未交付 drivers，之後 GUI 才關自己接管的 drivers，避免雙關。未捕捉的腳本失敗保留已完成工作與 cleanup 登記，不回退正常模式或白雜訊。部分 close 失敗保留診斷，不宣稱清理成功，也不自動 retry。
+Builder 回傳前失敗，由 builder 清理已建立資源。回傳成功後，腳本以 `release=environment.close` 安裝 SoC，register 每個 driver 後從 environment manager 移出，不登記 on_close。模擬資料來源在建構時取得自己的 driver 引用，移出不影響取數。GUI 關閉時先卸載 SoC 並呼叫 release，再關閉自己接管的 drivers。未捕捉的腳本失敗保留已完成工作，不回退正常模式或白雜訊。2026-12-10 使用者裁定移除原本的 on_close 清理序列。
 
 正常關閉遵守既有 operation／Run gate，先 drain 再反序執行 callbacks，最後關閉 GUI 管理的 drivers。Device 的同名 live 不被替換，記得但未連線列只由腳本明確 remember，不由 framework persistence 回填。這不新增通用交易框架。
 

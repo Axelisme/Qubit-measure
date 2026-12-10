@@ -222,10 +222,10 @@ including [Predictor](ui/README.md). Local restores editing subject to each
 dialog's Run and validation gates.
 
 `Controller.session_services.soc_connection.install_soc` / `uninstall_soc` publish
-a caller-built board on the owner thread. `register_device` adopts a built driver through DeviceService.
+a caller-built board on the owner thread and take ownership of it, with an optional release. `register_device` adopts a built driver through DeviceService.
 `close()` only drains work, leaving resources available for caller callbacks.
 `finish_close()` drains, runs startup callbacks in reverse order, then calls
-`close_hardware()` to close registered drivers and unpublish the board.
+`close_hardware()` to unpublish the board, running its release, and then close registered drivers.
 MainWindow close, programmatic shutdown and the runtime fallback use this same
 ordering. Drain timeout preserves resources and raises for retry. Callback and
 driver failures are logged without skipping the remaining cleanup. Boards remain

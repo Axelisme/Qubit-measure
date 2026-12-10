@@ -146,10 +146,10 @@ Save outputs under `Database/` are independent; preserve or archive them before
 reusing the demo name. Missing files, invalid settings and incomplete entries raise errors.
 The script does not fall back to another environment.
 
-The GUI closes each successfully registered driver after acquisition drains.
-The script closes the backend, releases borrowed driver references and closes
-any drivers that failed to transfer. Backend cleanup failure does not skip
-device cleanup. Simultaneous cleanup failures retain both diagnostics.
+The script hands the SoC to the GUI with `release=environment.close` and moves
+each registered driver out of the environment; it registers no `on_close`. At
+shutdown the GUI uninstalls the SoC, which releases the backend, then closes
+the registered drivers.
 
 ## Migrate existing working copies and entries
 

@@ -44,10 +44,7 @@ def environment(document=None, *, soccfg=None):
     try:
         yield env
     finally:
-        try:
-            env.close()
-        finally:
-            env.devices.close_all_devices()
+        env.close()
 
 
 def mux_program(

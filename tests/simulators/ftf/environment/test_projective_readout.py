@@ -35,7 +35,7 @@ from zcu_tools.simulators.ftf.environment import FTFSource, plan_template
 from tests.core._simulation import TIME_BASE, tick_array, ticks
 from tests.program._profiles import profile_soccfg
 from tests.simulators._engine import EngineDouble, RoutingEngine
-from tests.simulators._sources import close_environment, ftf_environment
+from tests.simulators._sources import ftf_environment
 from tests.simulators.ftf.environment._templates import (
     expect_statistics,
     herald_template,
@@ -324,7 +324,7 @@ def test_mux_herald_postselection_retains_joint_ground_and_reports_nodes(
         assert record["extras"]["ftf.projection_continued_states"] == [[4]]
         assert record["extras"]["ftf.projection_identity_weight"] == [[0.0]]
     finally:
-        close_environment(env)
+        env.close()
 
 
 class FlipAtSecondRead(EngineDouble):

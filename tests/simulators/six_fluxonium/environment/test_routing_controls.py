@@ -1,5 +1,6 @@
 """Source routing diagnostics, six-history ownership and builder controls."""
 
+import gc
 from contextlib import ExitStack, closing
 from dataclasses import replace
 
@@ -22,7 +23,7 @@ from zcu_tools.simulators.six_fluxonium.environment.routing import route_request
 
 from tests.program._profiles import profile_soccfg
 from tests.simulators._engine import controlled_engine
-from tests.simulators._sources import own_environment
+from tests.simulators._sources import own_environment, record_engines
 from tests.simulators._sources import six_engines as six_engines
 from tests.simulators.six_fluxonium.config._data import six_document
 
@@ -104,10 +105,7 @@ def test_source_passes_cavity_spans_and_honors_engine_reuse_answer():
         finally:
             source.close()
     finally:
-        try:
-            env.close()
-        finally:
-            env.devices.close_all_devices()
+        env.close()
 
 
 def test_segment_route_uses_six_child_compact_point_id():
@@ -199,10 +197,7 @@ def test_acquire_passes_family_policy_and_propagates_engine_failure(six_engines)
             engine.requested_families for engine in six_engines if engine.calls
         ] == [families]
     finally:
-        try:
-            env.close()
-        finally:
-            env.devices.close_all_devices()
+        env.close()
 
 
 @pytest.mark.parametrize("borrowed", [False, True])
@@ -232,10 +227,7 @@ def test_source_keeps_six_owned_histories_or_borrows_one_without_clearing_on_clo
         finally:
             source.close()
     finally:
-        try:
-            env.close()
-        finally:
-            env.devices.close_all_devices()
+        env.close()
 
 
 def test_builder_close_preserves_borrowed_history():
@@ -249,10 +241,7 @@ def test_builder_close_preserves_borrowed_history():
         read_program(env).acquire(env.soc, progress=False)
         generation = history.generation
     finally:
-        try:
-            env.close()
-        finally:
-            env.devices.close_all_devices()
+        env.close()
     assert history.generation == generation
 
 
@@ -297,7 +286,18 @@ def test_history_clear_preserves_complete_same_seed_cavity_iq_sequence(mode):
                 np.testing.assert_array_equal(actual_iq, expected_iq)
     finally:
         for env in (cleared, retained):
-            try:
-                env.close()
-            finally:
-                env.devices.close_all_devices()
+            env.close()
+
+
+def test_unreferenced_environment_releases_its_engines_without_close(monkeypatch):
+    engines = record_engines(monkeypatch, runtime)
+    env = runtime.six_fluxonium(
+        routing_settings(), soccfg=profile_soccfg("six_fluxonium")
+    )
+    read_program(env).acquire(env.soc, progress=False)
+
+    del env
+    gc.collect()
+
+    assert engines
+    assert all(engine() is None for engine in engines)

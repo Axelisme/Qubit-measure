@@ -53,9 +53,25 @@ Entry 與每個 point 各自保存 alias。開 entry 載入 global 的 `aliases.
 
 使用者於 2026-10-20 說明：「框架提供restore session的功能太強勢了，等於是哪些要存哪些不要的認知，與我目前精簡框架與解偶的方向不合」。對 alias 裁定：「A，那腳本就不回復alias了」。同日明定：「那--clean的行為應該就是連預設腳本都不執行」「clean與script都給就抱錯」。
 
-腳本用 `ctx.on_close(fn)` 登記無參數收尾。正常關窗與 MCP `app.shutdown` 都先停止 admission、取消及 drain 工作，再在 owner thread 反序執行 callbacks 一次，最後關閉 GUI 管理的 drivers 並卸載 SoC。Drain 逾時不消耗 callbacks、不提前關硬體，可重試關閉。單一 callback 失敗記 log 並繼續後續清理。Callback 可使用同步 facets，不可等候 owner delivery 或提交新背景工作。強制 kill 不保證執行。
+腳本用 `ctx.on_close(fn)` 登記無參數收尾。正常關窗與 MCP `app.shutdown` 都先停止 admission、取消及 drain 工作，再在 owner thread 反序執行 callbacks 一次，最後卸載 SoC 並執行其 release，再關閉 GUI 管理的 drivers。Drain 逾時不消耗 callbacks、不提前關硬體，可重試關閉。單一 callback 失敗記 log 並繼續後續清理。Callback 可使用同步 facets，不可等候 owner delivery 或提交新背景工作。強制 kill 不保證執行。
 
-Caller 安裝的 SoC 由 caller 擁有，不假設通用 close 方法。GUI 連線服務經 `make_soc_proxy` 自己建立的板子連線由它釋放：被替換或 uninstall 時呼叫 `release_soc_proxy`，前後各記一行 log，失敗記 log 後繼續。使用者於 2026-10-25 問「為什麼是先關log記錄再確定連線結束啊？我以為通常是反過來」，看過提議後裁定：「那你直接做吧，我赶时间，你可以直接坐在 main 上面。」Device 只有成功 register 後才移轉 GUI close 責任，拒絕的 driver 仍由 caller 清理。逐台 close 與 adapter 邊界見 [[0067]]，operation drain 見 [[0066]]，檔案保存權威見 [[0063]]。預設腳本的逐項失敗呈現與一般未捕捉 startup 錯誤不同，EventOrigin 責任界線見 [[0068]]。
+SoC 與 driver 的所有權見[〈啟動腳本交付的資源歸 GUI〉](#啟動腳本交付的資源歸-gui)。GUI 連線服務經 `make_soc_proxy` 自己建立的板子，以 `release_soc_proxy` 作為 release，前後各記一行 log，失敗記 log 後繼續。使用者於 2026-10-25 問「為什麼是先關log記錄再確定連線結束啊？我以為通常是反過來」，看過提議後裁定：「那你直接做吧，我赶时间，你可以直接坐在 main 上面。」Device 只有成功 register 後才移轉 GUI close 責任，拒絕的 driver 仍由 caller 處置。逐台 close 與 adapter 邊界見 [[0067]]，operation drain 見 [[0066]]，檔案保存權威見 [[0063]]。預設腳本的逐項失敗呈現與一般未捕捉 startup 錯誤不同，EventOrigin 責任界線見 [[0068]]。
+
+### 啟動腳本交付的資源歸 GUI
+
+**規則。** Startup 腳本在 `startup(ctx)` 返回時結束，GUI 活得比它久，所以腳本交給 GUI 使用的資源一律歸 GUI。腳本返回前，自己建立的每個資源要嘛交給 GUI，要嘛自己處置。`ctx.devices.register` 成功即把 driver 交給 GUI。`ctx.soc.install(soc, soccfg, release=...)` 即把 SoC 交給 GUI；`release` 是可選的無參數 callable，GUI 在替換或卸載該 SoC 後於 owner thread 呼叫一次，沒有可釋放的東西就不給。GUI 自己連上的板子以 `release_soc_proxy` 作為 release。Release 失敗記 log，不阻斷替換或關閉。關閉時先卸載 SoC，再關 driver，因為板子可能讀取 driver，例如模擬後端。`ctx.on_close` 只做腳本自己的收尾，例如保存自己的檔案，不負責 GUI 持有的資源。
+
+**例子。** 模擬 startup 以 `ctx.soc.install(environment.soc, environment.soccfg, release=environment.close)` 交出 SoC，register 每個 driver 後從 `environment.devices` 移出，不登記 `on_close`。GUI 關閉時先卸載 SoC，`environment.close` 釋放後端並關閉環境裡剩下的 driver，接著 GUI 關閉自己接管的 driver。預設腳本以 `ctx.soc.connect` 連板，GUI 自己釋放連線；它的 `on_close` 只保存 `measure-session.json`。
+
+**邊界。** 適用全部 startup 腳本，包括預設腳本、kickstart 與模擬環境，長期規則。不要求 SoC 提供通用 close 方法。腳本不使用的資源不受此規則約束；Notebook 沒有 host，模擬環境的清理見 [[0072]]〈獨立模擬的組裝與清理〉。
+
+**否決的選項。**
+
+- 設備交給 GUI、SoC 留給腳本：SoC 與 device 行為不一致，且腳本返回後只能靠 `on_close` closure 讓 GUI 代為清理。
+- GUI 對 SoC 與 device 都只借用：每次 Disconnect／Reconnect 都要先判斷能否關閉，與 [[0076]] 的 driver 生命週期衝突。
+- 保留 caller 擁有 SoC、以 `on_close` 收尾：等於第二支關閉腳本，GUI 持有一段不知道在關什麼的清理碼。
+
+**依據。** 使用者 2026-12-10 裁定，要求 SoC 與 device 行為一致，範圍是全部 startup 腳本。理由原話：「Start up 脚本，顾名思义就是启动时刻跑的脚本嘛。那它结束的生命周期就是脚本结束，GUI 启动会比它还要生命周期更久。那也就是说，理论上 GUI 要负责持有所有权」。原始討論未入庫。關閉時先卸載 SoC 再關 driver：designer 代裁，使用者未覆核。
 
 ## 邊界與核實
 
