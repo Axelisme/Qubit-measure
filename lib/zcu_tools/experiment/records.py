@@ -2,7 +2,7 @@
 
 from copy import deepcopy
 from dataclasses import dataclass, field
-from typing import Generic, TypeVar
+from typing import Any, Generic, TypeVar
 
 from zcu_tools.cfg_model import ConfigBase
 from zcu_tools.datafile import JsonObject
@@ -51,3 +51,19 @@ class AnalysisRecord(Generic[CfgT, ResultT, OptionsT, AnalysisT]):
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "options", deepcopy(self.options))
+
+
+@dataclass(frozen=True)
+class PostAnalysisRecord(AnalysisRecord[CfgT, ResultT, OptionsT, AnalysisT]):
+    """Keep a post result and the primary record adopted for that calculation.
+
+    ``primary`` holds the caller's exact primary record, including its options
+    and figures. ``source`` is the same run as ``primary.source``.
+    """
+
+    primary: AnalysisRecord[CfgT, ResultT, Any, Any]
+    source: RunRecord[CfgT, ResultT] = field(init=False)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "source", self.primary.source)
+        super().__post_init__()

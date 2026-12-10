@@ -464,6 +464,35 @@ def _apply(document: Mapping[str, object], path: FieldPath, value: object) -> No
         parent[path[-1]] = value
 
 
+@dataclass
+class _InstalledDocument[T: BaseModel]:
+    document: dict[str, object]
+    normalized: YamlMap | None
+    snapshot: T | None
+    revision: str | None
+
+
+@dataclass(frozen=True)
+class StagedDocument[T: BaseModel]:
+    """Change the isolated working-unit value, then pass this draft to its store's save()."""
+
+    value: T
+    _owner: DocumentStore[T]
+    _normalized: YamlMap
+    _base: T
+    _revision: str | None
+
+    def baseline(self, owner: DocumentStore[T]) -> tuple[YamlMap, T, str | None]:
+        """Copy normalized values, model and revision (None if missing). Wrong owner raises ValueError."""
+        if self._owner is not owner:
+            raise ValueError("Draft belongs to a different document store")
+        return (
+            deepcopy(self._normalized),
+            self._base.model_copy(deep=True),
+            self._revision,
+        )
+
+
 class DocumentStore[T: BaseModel]:
     """An independent typed snapshot and optimistic transactions for one YAML file.
 
@@ -556,13 +585,11 @@ class DocumentStore[T: BaseModel]:
         self._deferred_until_unlock: list[DocumentChange] = []
         self._validated_key: tuple[int, bytes] | None = None
         self._validated_read: tuple[dict[str, object], YamlMap, T] | None = None
-        self._document: dict[str, object]
-        self._snapshot: T | None = None
         if self._read_validate is None:
-            self._document, _, self._snapshot, self._revision = self._read()
+            self._installed = _InstalledDocument(*self._read())
         else:
-            content, self._revision = self._read_content()
-            self._document = dict(content)
+            content, revision = self._read_content()
+            self._installed = _InstalledDocument[T](dict(content), None, None, revision)
 
     @property
     def source_path(self) -> Path:
@@ -572,13 +599,47 @@ class DocumentStore[T: BaseModel]:
     @property
     def document_revision(self) -> DocumentRevision:
         """Return the installed raw-byte version; failed edits/refreshes retain it."""
-        return DocumentRevision(self.source_path, self._revision)
+        return DocumentRevision(self.source_path, self._installed.revision)
+
+    def _installed_model(self, installed: _InstalledDocument[T]) -> tuple[YamlMap, T]:
+        normalized, snapshot = installed.normalized, installed.snapshot
+        if normalized is None or snapshot is None:
+            normalized, snapshot = self._model_snapshot(installed.document)
+            installed.normalized, installed.snapshot = normalized, snapshot
+        return normalized, snapshot
 
     def snapshot(self) -> T:
         """Return a deep independent copy in working units, without I/O or notice."""
-        if self._snapshot is None:
-            _, self._snapshot = self._model_snapshot(self._document)
-        return self._snapshot.model_copy(deep=True)
+        _, snapshot = self._installed_model(self._installed)
+        return snapshot.model_copy(deep=True)
+
+    def stage(self) -> StagedDocument[T]:
+        """Create an independent draft from the installed snapshot without I/O.
+
+        The draft keeps the installed values as its conflict baseline. Lazy
+        documents are validated as in snapshot(). No lock spans the draft.
+        """
+        if self._editing:
+            raise RuntimeError(f"{self._path}: nested edits are not allowed")
+        installed = self._installed
+        normalized, base = self._installed_model(installed)
+        return StagedDocument(
+            base.model_copy(deep=True), self, normalized, base, installed.revision
+        )
+
+    def save(self, staged: StagedDocument[T]) -> None:
+        """Commit a draft from this store using the same validation and merge as edit().
+
+        A draft from a different store raises ValueError. Saving inside edit()
+        raises RuntimeError. Validation, conflicts and I/O failures leave the
+        installed snapshot and draft intact. Observers see the committed values.
+        """
+        if self._editing:
+            raise RuntimeError(f"{self._path}: nested edits are not allowed")
+        base_normalized, base, base_revision = staged.baseline(self)
+        paths = self._publish_edit(base_normalized, base, staged.value, base_revision)
+        if paths:
+            self._dispatch_change(DocumentChange(self._path, paths, "commit"))
 
     def content(self) -> YamlMap:
         """Copy installed working-unit content without I/O.
@@ -588,7 +649,9 @@ class DocumentStore[T: BaseModel]:
         defaults and normalization. Edits still validate the complete model T.
         """
         if self._read_validate is not None:
-            return TypeAdapter(YamlMap).validate_python(self._document, strict=True)
+            return TypeAdapter(YamlMap).validate_python(
+                self._installed.document, strict=True
+            )
         return TypeAdapter(YamlMap).validate_python(
             self.snapshot().model_dump(mode="python", serialize_as_any=True)
         )
@@ -630,21 +693,24 @@ class DocumentStore[T: BaseModel]:
         self._editing = True
         try:
             with self.locked():
-                self._check_absent_revision(self._revision)
+                self._check_absent_revision(self._installed.revision)
                 _, base_normalized, base, base_revision = self._read()
             draft = base.model_copy(deep=True)
             yield draft
-            with self.locked():
-                document, snapshot, paths, revision = self._commit(
-                    base_normalized, base, draft, base_revision
-                )
-                self._snapshot = snapshot
-                self._document = document
-                self._revision = revision
+            paths = self._publish_edit(base_normalized, base, draft, base_revision)
         finally:
             self._editing = False
         if paths:
             self._dispatch_change(DocumentChange(self._path, paths, "commit"))
+
+    def _publish_edit(
+        self, base_normalized: YamlMap, base: T, draft: T, base_revision: str | None
+    ) -> tuple[FieldPath, ...]:
+        # ADR-0081: publish the committed values and revision as one installed state.
+        with self.locked():
+            installed, paths = self._commit(base_normalized, base, draft, base_revision)
+            self._installed = installed
+        return paths
 
     def _check_absent_revision(
         self, revision: str | None, *, proposed: YamlValue = None
@@ -668,7 +734,7 @@ class DocumentStore[T: BaseModel]:
 
     def _commit(
         self, base_normalized: YamlMap, base: T, draft: T, base_revision: str | None
-    ) -> tuple[dict[str, object], T, tuple[FieldPath, ...], str | None]:
+    ) -> tuple[_InstalledDocument[T], tuple[FieldPath, ...]]:
         """Merge canonical-path edits, validate, then patch raw nodes atomically."""
         base_values = _projection(base)
         draft_values = _draft_projection(base, draft)
@@ -679,7 +745,7 @@ class DocumentStore[T: BaseModel]:
         self._check_absent_revision(base_revision, proposed=draft_values)
         document, normalized, snapshot, revision = self._read()
         if not patches:
-            return document, snapshot, (), revision
+            return _InstalledDocument(document, normalized, snapshot, revision), ()
         self._merge_patches(
             normalized, base_normalized, base_values, draft_values, patches
         )
@@ -693,10 +759,10 @@ class DocumentStore[T: BaseModel]:
         content = self._replace_document(document)
         self._cache_read(content, (document, final_normalized, snapshot))
         return (
-            document,
-            snapshot,
+            _InstalledDocument(
+                document, final_normalized, snapshot, sha256(content).hexdigest()
+            ),
             tuple(path for path, _ in patches),
-            sha256(content).hexdigest(),
         )
 
     def _replace_document(self, document: dict[str, object]) -> bytes:
@@ -860,15 +926,16 @@ class DocumentStore[T: BaseModel]:
         """
         with self.locked():
             snapshot: T | None = None
+            normalized: YamlMap | None = None
             if self._read_validate is not None and not strict:
                 content, revision = self._read_content()
                 document: dict[str, object] = dict(content)
             else:
-                document, _, snapshot, revision = self._read(strict=strict)
-            paths = tuple(_changed_paths(self._document, document))
-            self._snapshot = snapshot
-            self._document = document
-            self._revision = revision
+                document, normalized, snapshot, revision = self._read(strict=strict)
+            paths = tuple(_changed_paths(self._installed.document, document))
+            self._installed = _InstalledDocument(
+                document, normalized, snapshot, revision
+            )
         if paths:
             self._dispatch_change(DocumentChange(self._path, paths, "refresh"))
         return bool(paths)

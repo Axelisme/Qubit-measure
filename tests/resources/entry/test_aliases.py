@@ -1,8 +1,10 @@
 """Global and point authored aliases through public entry and codec seams."""
 
+import json
 from pathlib import Path
 
 import pytest
+from zcu_tools.resources.document_store import ConflictError
 from zcu_tools.resources.entry import ParameterView, ResultEntry, document_revision
 from zcu_tools.resources.entry.aliases import (
     EntryAliases,
@@ -16,11 +18,50 @@ def authored() -> EntryAliases:
     return EntryAliases(aliases={"spare": "", "drive": "Q1", "sense": "$drive.sense"})
 
 
+def test_invalid_alias_assignment_leaves_no_pending_change(entry: ResultEntry) -> None:
+    aliases = entry.aliases()
+    invalid = json.loads("[7]")
+
+    with pytest.raises(ValueError, match="readout"):
+        aliases["readout"] = invalid
+
+    with aliases.edit() as draft:
+        draft["readout"] = "R1"
+    assert aliases["readout"] == "R1"
+
+
+def test_explicit_alias_replacement_checks_the_observed_revision(
+    entry: ResultEntry,
+) -> None:
+    stale = entry.documents().aliases
+    entry.aliases().save(EntryAliases(aliases={"drive": "Q1"}))
+
+    with pytest.raises(ConflictError, match="aliases.yaml"):
+        stale.save(EntryAliases(aliases={"drive": "Q2"}))
+    assert entry.aliases()["drive"] == "Q1"
+
+
+def test_alias_reads_detach_lists_in_a_with_edit(entry: ResultEntry) -> None:
+    aliases = entry.documents().aliases
+    aliases["qubits"] = ["Q1"]
+    aliases.save()
+
+    with aliases.edit() as draft:
+        qubits = draft["qubits"]
+        assert isinstance(qubits, list)
+        qubits.append("Q2")
+    assert aliases["qubits"] == ["Q1"]
+
+    with aliases.edit() as draft:
+        draft["qubits"] = qubits
+    assert aliases["qubits"] == ["Q1", "Q2"]
+
+
 def test_missing_global_aliases_are_empty_until_first_explicit_save(
     entry: ResultEntry, authored: EntryAliases
 ) -> None:
     source = entry.result_path / "aliases.yaml"
-    assert entry.aliases().read().require_valid() == EntryAliases(aliases={})
+    assert entry.aliases().table == EntryAliases(aliases={})
     handle = entry.aliases()
     aliases = handle.read().require_valid()
     revision = document_revision(handle)
@@ -49,6 +90,102 @@ def test_missing_point_aliases_do_not_fall_back_to_global(
     assert entry.aliases().read().require_valid() == authored
 
 
+def test_direct_alias_edits_only_publish_on_save(
+    entry: ResultEntry, authored: EntryAliases
+) -> None:
+    entry.new_point("one")
+    handle = entry.aliases("one")
+    handle.save(authored)
+
+    handle["drive"] = "Q2"
+    handle["mux"] = ["Q2", "Q1"]
+    del handle["spare"]
+
+    assert dict(handle) == {
+        "drive": "Q2",
+        "sense": "$drive.sense",
+        "mux": ["Q2", "Q1"],
+    }
+    assert handle.table == entry.aliases("one").table == authored
+    handle.save()
+    assert list(entry.aliases("one").items()) == list(handle.items())
+
+
+def test_alias_edit_commits_on_normal_exit_and_aborts_on_error(
+    entry: ResultEntry,
+) -> None:
+    handle = entry.aliases()
+
+    def abort_edit() -> None:
+        with handle.edit() as aliases:
+            aliases["drive"] = "Q1"
+            raise ValueError("abort")
+
+    with pytest.raises(ValueError, match="abort"):
+        abort_edit()
+    assert not (entry.result_path / "aliases.yaml").exists()
+
+    with handle.edit() as aliases:
+        aliases["drive"] = "Q2"
+        aliases["sense"] = "$drive.sense"
+        assert not (entry.result_path / "aliases.yaml").exists()
+
+    assert (
+        list(handle.items())
+        == list(entry.aliases().items())
+        == [
+            ("drive", "Q2"),
+            ("sense", "$drive.sense"),
+        ]
+    )
+
+
+def test_staged_alias_save_preserves_another_writers_change(
+    entry: ResultEntry, authored: EntryAliases
+) -> None:
+    handle = entry.aliases()
+    handle.save(authored)
+    handle["drive"] = "Q2"
+
+    with pytest.raises(RuntimeError, match="unsaved"), handle.edit():
+        pass
+    entry.aliases().save(EntryAliases(aliases={"drive": "Q3"}))
+    with pytest.raises(ConflictError, match="aliases.yaml"):
+        handle.save()
+
+    assert handle["drive"] == "Q2"
+    assert handle.table == authored
+    assert entry.aliases()["drive"] == "Q3"
+
+
+def test_empty_alias_edit_adopts_the_latest_table(entry: ResultEntry) -> None:
+    handle = entry.aliases()
+    newer = EntryAliases(aliases={"drive": "Q3"})
+    with handle.edit() as aliases:
+        assert aliases == {}
+        entry.aliases().save(newer)
+
+    assert handle.table == newer
+
+
+def test_alias_edit_conflict_preserves_committed_observation(
+    entry: ResultEntry, authored: EntryAliases
+) -> None:
+    handle = entry.aliases()
+    handle.save(authored)
+    newer = EntryAliases(aliases={"drive": "Q3"})
+
+    def conflicting_edit() -> None:
+        with handle.edit() as aliases:
+            aliases["drive"] = "Q2"
+            entry.aliases().save(newer)
+
+    with pytest.raises(ConflictError, match="aliases.yaml"):
+        conflicting_edit()
+    assert handle.table == authored
+    assert entry.aliases().table == newer
+
+
 def test_alias_round_trip_keeps_global_and_points_independent(
     entry: ResultEntry, entry_roots: tuple[Path, Path], authored: EntryAliases
 ) -> None:
@@ -57,7 +194,7 @@ def test_alias_round_trip_keeps_global_and_points_independent(
     entry.aliases().save(authored)
     point_table = EntryAliases(aliases={"drive": "Q2", "spare": ""})
     entry.aliases(point="one").save(point_table)
-    loaded = entry.aliases(point="one").read().require_valid()
+    loaded = entry.aliases(point="one").table
     assert list(loaded.aliases.items()) == [("drive", "Q2"), ("spare", "")]
     loaded.aliases["drive"] = "not persisted"
     results, database = entry_roots
@@ -156,7 +293,7 @@ def test_point_aliases_reject_invalid_documents_without_global_fallback(
         encoding="utf-8",
     )
     with pytest.raises(ValueError, match="aliases"):
-        entry.aliases(point="one").read().require_valid()
+        _ = entry.aliases(point="one").table
     assert entry.aliases().read().require_valid() == authored
 
 

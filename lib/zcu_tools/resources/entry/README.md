@@ -20,19 +20,23 @@ Runtime 不讀舊名。需要內容升級時先改名，再跑 components，見[
 
 `predictors_path` 是 Result 條目下 `predictors/` 的唯讀路徑。讀取 property 不建立目錄，也不列檔或驗證內容。`resources.predictor_file` 擁有其中 predictor JSON 的格式與讀寫。
 
+## Notebook 文件組
+
+用 `entry.documents(point=label)` 取得同一範圍的 `parameters`、`library` 與 `aliases`。省略 `point` 取得 global 三份文件。直接賦值或刪除後，同一 handle 讀得到暫存內容。呼叫該份文件的 `save()` 才提交。用 `with document.edit()` 修改時，區塊正常結束才提交一次。已有手動修改時，先提交再開啟 `edit()`。各檔案獨立驗證與提交。三份文件的量測快照取已提交內容，實驗存檔的呼叫見 [Notebook Save](../../notebook/README.md#共用實驗入口)。
+
 ## Global 與 point alias 表
 
 Global 的 alias 存在 `<entry>/aliases.yaml`。每個 point 的 alias 存在 `<entry>/points/<label>/aliases.yaml`，與 `parameters.yaml`、`library.yaml` 並列。各表獨立，既有 point 缺檔時使用空表。
 
-`entry.aliases(point=None)` 回傳綁單一檔案的 `AliasFile`。None 選 global，安全的單一路徑段 label 選該 point。Opener 只讀自己的檔一次，不要求 parameters 或 library 存在。缺檔得到空表與 revision=None，不建檔。`read()` 回傳持有的 `AliasReadResult`，表的 dict 與 list 都是深拷貝。`document_revision(handle)` 讀取同一份觀察的 revision，兩者都不做 I/O。
+`entry.aliases(point=None)` 回傳綁單一檔案的 `AliasFile`。None 選 global，安全的單一路徑段 label 選該 point。Opener 只讀自己的檔一次，不要求 parameters 或 library 存在。缺檔得到空表與 revision=None，不建檔。用 `entry.aliases(point=label).table` 取得表的副本，檔案格式錯誤在取表時拋出。需要同次檔案的 revision 與錯誤時，呼叫 `read()` 取得 `AliasReadResult`。`document_revision(handle)` 也能取得同一份 revision。這三種讀法都取 handle 目前已安裝的觀察。成功保存或 refresh 會更新觀察。
 
 `aliases.yaml` 使用 `format: zcu.aliases`，寫固定 `format_version: "1.0"`，讀接受 major 1 的 forward minor。`AliasValue = str | list[str]` 表達單一名稱、`$` link 或有序名稱／link 清單。Mapping 保留空字串、空清單、原始 `$` link 與元素順序。清單以 YAML list 保存，不編碼成字串。格式、結構與非字串元素錯誤延後存入觀察的 error，其他 I/O 錯誤直接拋出，不退回 preset。Resources 只保存與驗證資料表示，Session 的 AliasTable 擁有語法、backward-link 與使用時解析。Run snapshot、storage 與 acquired payload 也保留有序名稱清單；普通元件路徑解析只接受單一名稱，拒絕清單。Alias 工作焦點與 parameters 元件事實分開，見 ADR-0063。儲存先寫 sibling temporary，再原子 replace；失敗保舊檔並清 temporary。不提供跨檔交易、multiwriter merge 或掉電恢復。
 
-`AliasReadResult.require_valid()` 在有延後格式錯誤時拋出原錯，否則回表。一次性讀取者先呼叫它再用表。無效 bytes 仍有 SHA-256，不代表有效空表。Session 可先安裝參數與 library，實際 alias consumer 才報該錯。
+`AliasReadResult.require_valid()` 在有延後格式錯誤時拋出原錯，否則回表。無效 bytes 仍有 SHA-256，不代表有效空表。Session 可先安裝參數與 library，實際 alias consumer 才報該錯。
 
 `AliasFile.refresh(*, strict=False)` 重讀自己的檔。寬鬆模式安裝包含格式錯誤的新觀察；strict 遇格式錯誤拋出並保留原觀察。其他 I/O 錯誤一律保留原觀察。回傳值比較有序表與格式有效性，兩次無效則比較 bytes hash。只改註解、排版或可接受 minor 版號，以及缺檔與有效空表互換，回 False，但仍更新 revision。Session 語法由 caller 驗證，需額外准入時用 opener 開候選，不對已安裝 handle refresh。
 
-`AliasFile.save(aliases)` 無樂觀鎖，不先讀舊檔，可覆寫壞檔。成功後保存輸入的深拷貝與 writer revision，不事後 refresh。失敗保留檔案與觀察。Point save 仍要求 parameters.yaml 存在，但不解析它；global save 沒有這個檢查。
+透過 `entry.aliases()` 開啟的 handle 可用 `save(aliases)` 直接替換整表，包括壞檔。`entry.documents().aliases` 的整表替換會先核對已觀察到的 revision。直接編輯與 `edit()` 的提交也檢查 revision。成功後保留輸入的深拷貝與 writer revision。Point 的 alias 存檔要求 `parameters.yaml` 存在。
 
 `new_point(mode="inherit")` 從 global 複製已有的 alias 檔。`mode="clone"` 只複製來源 point 的 alias 檔，適用同 entry label、跨 entry 路徑與 ParameterView。來源缺檔就保持缺檔，clone 不讀目的 global 的 alias。`mode="empty"` 不建立 aliases。之後改 global、來源或目的表都不影響其他表。
 
@@ -223,7 +227,7 @@ Inspect 保存所選 Destination。選 point 時改 global 表只更新 global c
 兩層檔案同步見 [ADR-0081](../../../../docs/adr/0081-point-data-disk-sync.md)。
 公開 `read_context` 不要求 GUI consumer roles 或 kind 檢查。Tab 在 Open／Refresh／Reset
 捕捉作用中文件組與 alias 表，Run 使用固定 capture。GUI 不自動初始化 point alias，
-也不使用 Notebook 的 focus／via 推論。Notebook 不讀 aliases.yaml，MCP temporary overrides 不寫它。
+也不使用 Notebook 的 focus／via 推論。Notebook 在[文件組](#notebook-文件組)讀寫原始 alias 表。`ParameterView.resolve()` 使用 caller 宣告的角色，不循 aliases.yaml 解析。MCP temporary overrides 不寫該檔。
 
 `ParameterView.resolve` 使用 bound global 或 point 的快照。Sequence 取 role registry 的 RoleSpec，Mapping 可覆寫 kind pattern 與 via。未傳角色表時使用 caller 設定的有序 shorthand，沒有設定就報錯。
 

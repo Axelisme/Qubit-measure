@@ -1,11 +1,15 @@
 """Strict authored alias data and entry-owned YAML persistence."""
 
+from collections.abc import Callable, Generator, Iterator, MutableMapping
+from contextlib import contextmanager
+from copy import deepcopy
 from dataclasses import dataclass
 from hashlib import sha256
 from io import StringIO
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
+from filelock import FileLock
 from pydantic import BaseModel, ConfigDict, TypeAdapter
 from ruamel.yaml import YAML
 from ruamel.yaml.error import YAMLError
@@ -13,7 +17,8 @@ from ruamel.yaml.error import YAMLError
 from zcu_tools.format_version import FormatVersion, YamlMap, validate_header
 from zcu_tools.utils import atomic_replace
 
-from ..document_store import DocumentRevision
+from ..document_store import ConflictError, DocumentRevision
+from ..file_lock import lock_path_for
 
 type AliasValue = str | list[str]
 """An authored or resolved scalar name or ordered name list; empty means unbound."""
@@ -56,22 +61,88 @@ class AliasReadResult:
         return self.aliases
 
 
-class AliasFile:
-    """A cached observation of one global or point aliases.yaml.
+class _AliasRows(MutableMapping[str, AliasValue]):
+    """Share validated, isolated row access between a file and its edit block."""
+
+    def __init__(
+        self,
+        read: Callable[[], dict[str, AliasValue]],
+        write: Callable[[], dict[str, AliasValue]],
+    ) -> None:
+        self._read_rows = read
+        self._write_rows = write
+
+    def __getitem__(self, key: str) -> AliasValue:
+        """Read a detached authored row, raising KeyError for a missing name."""
+        return deepcopy(self._read_rows()[key])
+
+    def __setitem__(self, key: str, value: AliasValue) -> None:
+        """Validate and stage the authored row without writing the file."""
+        validated = EntryAliases.model_validate({"aliases": {key: value}})
+        self._write_rows()[key] = validated.aliases[key]
+
+    def __delitem__(self, key: str) -> None:
+        """Stage removal of an existing row; a missing name raises KeyError."""
+        if key not in self._read_rows():
+            raise KeyError(key)
+        del self._write_rows()[key]
+
+    def __iter__(self) -> Iterator[str]:
+        """Iterate authored names in the current mapping order."""
+        return iter(self._read_rows())
+
+    def __len__(self) -> int:
+        """Return the number of currently authored rows."""
+        return len(self._read_rows())
+
+
+class AliasFile(_AliasRows):
+    """An authored alias mapping bound to one global or point aliases.yaml.
 
     Construction reads only source, once. Missing files give an empty table and
     revision None; format errors are deferred in read().error. Other I/O errors
-    raise. This handle validates file format, not session alias syntax. Callers
-    with extra admission rules must open a new candidate rather than refresh an
-    installed handle. required_parameters gates point saves only.
+    raise. Mapping writes stage changes on this handle until save(). Mapping
+    reads use the staged values and copy any lists; assign a revised list to
+    change its items. table and read() describe only the committed observation.
+    This handle validates file format; session alias syntax belongs to callers.
     """
 
     def __init__(
-        self, source: Path, *, required_parameters: Path | None = None
+        self,
+        source: Path,
+        *,
+        required_parameters: Path | None = None,
+        check_replacement_revision: bool = False,
     ) -> None:
+        """Bind source and optional parameter file required by writes.
+
+        check_replacement_revision also applies the installed revision check to
+        save(table). Manual edits and edit() always check their revision.
+        """
         self._source = source
         self._required_parameters = required_parameters
+        self._check_replacement_revision = check_replacement_revision
         self._observation = read_entry_aliases(source)
+        self._draft: dict[str, AliasValue] | None = None
+        self._editing = False
+        super().__init__(self._values, self._manual_edit)
+
+    def _values(self) -> dict[str, AliasValue]:
+        if self._draft is not None:
+            return self._draft
+        return self._observation.require_valid().aliases
+
+    def _manual_edit(self) -> dict[str, AliasValue]:
+        if self._editing:
+            raise RuntimeError("Use the alias mapping yielded by edit()")
+        if self._draft is None:
+            self._draft = self.table.aliases
+        return self._draft
+
+    @property
+    def table(self) -> EntryAliases:
+        """Copy the held authored table or raise its format error, without I/O."""
+        return self._observation.require_valid().model_copy(deep=True)
 
     def read(self) -> AliasReadResult:
         """Return an isolated copy of the held observation, without I/O."""
@@ -80,23 +151,92 @@ class AliasFile:
             observed.aliases.model_copy(deep=True), observed.revision, observed.error
         )
 
-    def save(self, aliases: EntryAliases) -> DocumentRevision:
-        """Atomically replace this file, without optimistic locking or rereads.
+    def save(self, aliases: EntryAliases | None = None) -> DocumentRevision:
+        """Validate and atomically save the staged table, retaining its order.
 
-        aliases contains authored ordered scalar/list bindings; session syntax
-        belongs to the caller. Point handles require parameters.yaml to exist,
-        without parsing it. Success caches an isolated input copy and the exact
-        writer revision. Validation/I/O failure retains memory and the old file.
-        No other document is read or changed.
+        Without aliases, unchanged values are a no-op and changed values require
+        the observed file revision to match. Conflict, validation and I/O errors
+        keep the manual draft. An explicit aliases argument replaces the complete
+        table, including a known invalid file. For handles opened with a
+        replacement revision check, it must match the observed revision.
+        Explicit replacement cannot be combined with a manual draft. All writes
+        require the bound point's parameter file to exist. Use the block's
+        yielded mapping when edit() is active; calling save() there raises.
         """
+        if self._editing:
+            raise RuntimeError("edit() commits the yielded alias mapping on exit")
+        if aliases is not None:
+            if self._draft is not None:
+                raise RuntimeError("Save the unsaved alias changes before replacement")
+            expected = (
+                self._observation.revision if self._check_replacement_revision else None
+            )
+            return self._commit(aliases, expected=expected)
+        observed = self._observation
+        if self._draft is None:
+            return observed.revision
+        revision = self._commit_edit(observed, self._draft)
+        self._draft = None
+        return revision
+
+    @contextmanager
+    def edit(self) -> Generator[MutableMapping[str, AliasValue]]:
+        """Yield freshly read rows and commit them on successful block exit.
+
+        Body, validation and I/O errors preserve the committed observation.
+        Changed rows require the same file revision at commit; an empty edit
+        adopts the latest valid observation. Nested blocks or unsaved manual
+        changes raise RuntimeError on entry.
+        List values are detached, as in direct reads. Assign the revised list
+        to change its items.
+        """
+        if self._editing:
+            raise RuntimeError("Nested alias edits are not allowed")
+        if self._draft is not None:
+            raise RuntimeError("Save the unsaved alias changes before edit()")
+        observed = read_entry_aliases(self._source)
+        draft = observed.require_valid().model_copy(deep=True).aliases
+        self._editing = True
+        try:
+            yield _AliasRows(lambda: draft, lambda: draft)
+            self._commit_edit(observed, draft)
+        finally:
+            self._editing = False
+
+    def _commit_edit(
+        self, observed: AliasReadResult, draft: dict[str, AliasValue]
+    ) -> DocumentRevision:
+        if list(draft.items()) == list(observed.require_valid().aliases.items()):
+            latest = read_entry_aliases(self._source)
+            latest.require_valid()
+            self._observation = latest
+            return latest.revision
+        return self._commit(EntryAliases(aliases=draft), expected=observed.revision)
+
+    def _commit(
+        self, aliases: EntryAliases, *, expected: DocumentRevision | None
+    ) -> DocumentRevision:
         if (
             self._required_parameters is not None
             and not self._required_parameters.is_file()
         ):
             raise FileNotFoundError(self._required_parameters)
         copied = aliases.model_copy(deep=True)
-        revision = save_entry_aliases(self._source, copied)
-        self._observation = AliasReadResult(copied, revision)
+        with FileLock(str(lock_path_for(self._source)), timeout=10.0):
+            if expected is not None:
+                current = read_entry_aliases(self._source).revision
+                if current != expected:
+                    raise ConflictError(
+                        expected.path,
+                        (),
+                        expected.revision,
+                        current.revision,
+                        proposed=TypeAdapter(YamlMap).validate_python(
+                            copied.model_dump()
+                        ),
+                    )
+            revision = save_entry_aliases(self._source, copied)
+            self._observation = AliasReadResult(copied, revision)
         return revision
 
     def refresh(self, *, strict: bool = False) -> bool:
@@ -108,7 +248,10 @@ class AliasFile:
         False but update revision. Two invalid observations compare byte hashes.
         Session syntax validation is not performed; use a fresh candidate for
         extra admission rules rather than refreshing an installed handle.
+        A manual or active block edit must finish before refresh.
         """
+        if self._draft is not None or self._editing:
+            raise RuntimeError("Finish the alias edit before refresh()")
         candidate = read_entry_aliases(self._source)
         if strict and candidate.error is not None:
             raise candidate.error

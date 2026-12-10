@@ -31,7 +31,7 @@ Point 清單只投影 description，availability 另判參數文件可讀且能�
 
 ### 所有寫入 write-through
 
-任何 writer（Inspect 對話框、writeback、MCP、recipe、啟動腳本）都經 owner：驗證 → 寫暫存檔並 rename → 算 hash → 安裝記憶體 → 發布事件。安裝成功即落盤，不存在「記憶體比磁碟新」的狀態。`resources` 既有的單檔原子替換是唯一寫檔路徑。
+任何 writer（Inspect 對話框、writeback、MCP、recipe、啟動腳本）都經 owner：驗證 → 寫暫存檔並 rename → 算 hash → 安裝記憶體 → 發布事件。安裝成功即落盤，已安裝的快取只反映提交結果。`resources` 既有的單檔原子替換是唯一寫檔路徑。Notebook 文件組的直接賦值暫存在該 handle，`save()` 才提交。用 `with document.edit()` 時，區塊正常結束才提交。衝突或失敗保留已提交的內容。量測存檔只取已提交的快照。使用者 2026-12-11 裁定；原始討論未入庫。
 
 ### 外部改檔由 watcher 重載
 

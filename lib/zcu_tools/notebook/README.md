@@ -32,20 +32,34 @@ Core 正常回傳就發布 RunRecord。StopSignal 只表達停止請求，不攜
 
 `load(Path(...))` 透過 `load_run_with_metadata(path, spec=core.AXES_SPEC)` 讀取與 GUI 相同的 `data.h5`，回傳 `RunRecord`。Single 與 grouped 資料共用 restore；歷史 cfg 不相容時保留有效資料、回傳 cfg=None 並發出 `CfgUnavailableWarning`。成功載入會清除目前分析與 acquisition evidence，失敗保留舊成果。只有 Labber 的舊資料必須先用既有 `migrations/` 工具離線轉成 native，不提供執行期 fallback。本機單檔 `save` 仍是明示的 Labber 匯出，不與 `load` 構成格式對稱。
 
-`save_run(ctx, source=record, ...)` 是綁定 ParameterView 的 run 保存入口，與本機單檔 `save` 分開。Source 必須是此 adapter 最近成功 run 返回的同一 record。入口以 `capture_storage(ctx, roles)` 從綁定的 global／point view 捕捉 cached context 與 storage capability，量測身分、時間與 provenance 沿 adapter 的 acquisition evidence。可選的 RoleView 必須來自同一份參數來源與兩個 roots，省略代表沒有角色對應。入口保存正規 `data.h5`、Labber 衍生輸出、具名 PNG／副本及窗格 JSON。`SavedRun.save()` 明確重存同一 run，固定輸出覆寫，Labber 每次取新檔；後續 adapter 操作不使此 handle 失效。
+`entry.documents(point=label)` 開啟指定 point 下的 parameters、library 和 aliases。省略 `point` 開啟 global 文件。直接賦值更新手上的文件內容，呼叫各文件的 `save()` 才寫檔。用 `with document.edit() as draft` 批次編輯時，區塊正常結束才提交該份文件。
+
+```python
+point = entry.documents(point=point_label)
+point.parameters.Q1.t1 = t1_us
+point.parameters.save()
+
+with point.library.edit() as library:
+    library.modules["R1.readout.readout_rf"] = readout_spec
+
+point.aliases["readout"] = "R1"
+point.aliases.save()
+```
+
+`save_run(point, source=record, ...)` 用這組文件選定保存與接受的目的地。Source 必須是此 adapter 最近成功 Run 返回的同一 record。Native snapshot 捕捉目的地已提交的 parameters、library Specs 與原始 aliases，保留 `$alias.field` 連結與清單順序。缺 alias 檔視為空表。Alias 格式錯誤在建立輸出或追加 ledger 前拋出。量測身分、時間、儀器快照與 provenance 沿用 Run 的 acquisition evidence。入口保存 `data.h5`、Labber 衍生輸出、具名 PNG／副本及窗格 JSON。`SavedRun.save()` 重用首次 Save 捕捉的環境，固定輸出覆寫，Labber 每次取新檔。
 
 Run 命名沿 core.AXES_SPEC 的 `save_stem(SaveContext) -> str`。Caller 可在自己的 spec 指定 callback，框架不補任何名稱。
-Context 包含 tag、run_id、point、roles、cfg values 與帶 timezone 的 saved_at。預設 stem 為 dotted tag、hyphen-joined roles 與完整 run_id，例如 `twotone.time_domain.t1_Q1-R1_20261027T120000Z-a1b2c3`。
+Context 包含 tag、run_id、point、cfg values 與帶 timezone 的 saved_at。Notebook 留空解析後的 roles，預設 stem 為 dotted tag 與完整 run_id，例如 `twotone.time_domain.t1_20261027T120000Z-a1b2c3`。
 Global view 的 snapshot.point 為 None，圖副本寫 entry 層 `figures/`。Point view 的圖副本寫 `points/<point>/figures/`。保存契約見 ADR-0063。
 Native 寫 `runs/<stem>/data.h5`，Labber 寫日期樹內的 `<stem>.hdf5`。只有 Labber 碰撞才加 numeric suffix；native 同名仍覆寫。
 每次保存都呼叫 callback，自訂名若依保存時間改變，也會改變 native 目的地。Labber comment 同時保存歷史 snapshot.point 與 snapshot.roles。
 
 `SavedRun.report` 與 `paths` 只表示最新一次保存結果。輸出或編碼失敗時，`PartialSaveError` 保留同一 SavedRun 及 report，caller 修正內容後可明確再存。Ledger 失敗直接傳播，不轉成 PartialSaveError，也不自動 retry。Figures／analysis 為 None 時保留上一組，空 mapping／tuple 清除該組。Run 身分、量測時間與 captured context 不因重存改變。
 
-`SavedRun.accept(parameter=..., module=..., waveform=..., records=...)` 透過 `BoundDocumentWritebackTarget(view, storage)` 寫回保存時綁定的文件。Global view 寫 entry 層 `parameters.yaml` 與 `library.yaml`，不改既有 point。Point view 只寫該 point 的文件。Target 建構時拒絕不同 source、entry 或 Result／Database root 的 storage。Parameter 接受普通點分路徑的工作單位 JSON／complex 值，可用 `(value, metadata)` 以 mapping 整份替換該路徑的 opaque metadata，例如 `{"stderr": 0.8}`。只給 value 時保留既有 metadata；舊 `(value, float)` 形狀報錯。Module 與 waveform 接受 library key 到具名持久 Spec 的 mapping，不接受 raw dict。各類至少一個非空。Records 是具體元件名到 JSON 欄位 dict 的 mapping。流程補上 run_id、point、at、accepted source 與 component。Component 取自 records mapping 中該筆資料綁定的具體元件名，不由 Notebook 推測或計算。Caller 提供的 dev 或其他儀器欄位原樣保留，缺 dev 也成功，資料一致性由 caller 保證。Notebook 不捕捉 alias，也不從 live device、cfg 或 snapshot 推論樣本值。Parameter／library 的 role 首段沿保存時固定的映射展開，records 不解析角色。Accepted 事件保留 run_id 與寫入值供稽核。Module 與 waveform 只保存 Spec，不保存 leaf 來源。
+`SavedRun.accept(parameter=..., module=..., waveform=..., records=...)` 透過 `BoundDocumentWritebackTarget` 將結果寫回保存時綁定的 parameters 和 library。 傳入 `source=fit.source` 可先核對校準結果和保存 handle 是否屬於同一次 Run，來源不符在寫入前拋出。若要寫回的文件正在編輯，先完成該編輯才可接受校準。Global view 寫 entry 層 `parameters.yaml` 與 `library.yaml`，不改既有 point。Point view 只寫該 point 的文件。Target 建構時拒絕不同 source、entry 或 Result／Database root 的 storage。Parameter 接受具體點分路徑（如 `Q1.t1`）的工作單位 JSON／complex 值，可用 `(value, metadata)` 以 mapping 整份替換該路徑的 opaque metadata，例如 `{"stderr": 0.8}`。只給 value 時保留既有 metadata；舊 `(value, float)` 形狀報錯。Module 與 waveform 接受具體 library key 到具名持久 Spec 的 mapping，不接受 raw dict。各類至少一個非空。Records 是具體元件名到 JSON 欄位 dict 的 mapping。流程補上 run_id、point、at、accepted source 與 component。Component 取自 records mapping 中該筆資料綁定的具體元件名，不由 Notebook 推測或計算。Caller 提供的 dev 或其他儀器欄位原樣保留，缺 dev 也成功，資料一致性由 caller 保證。Accepted 事件保留 run_id 與寫入值供稽核。Module 與 waveform 只保存 Spec，不保存 leaf 來源。
 
 Record 的校準欄位由 caller 在量測前捕捉。接受時明傳當時的副本，不重新讀目前 point。
-以下例子的 `parameters` 是作者建立本次 cfg 時使用的固定 DocumentSetCapture，`point` 是保存目的地。
+以下例子的 `parameters` 是作者建立本次 cfg 時使用的固定 DocumentSetCapture，`point` 來自 `entry.documents(point=point_label)`。
 `qubit` 使用具體元件名，不傳角色名稱。
 
 ```python
@@ -78,11 +92,9 @@ if acquisition.device_snapshot is not None:
 作者有自己的 flux 定義時，直接傳入自己捕捉的 JSON 欄位。Mux 逐 participant 捕捉各自 qubit 的 frame。
 `SavedRun.accept` 不從 live point、alias、cfg 或 devices 推測校準。
 
-流程先追加一筆 typed accepted 事件，再依目的地文件分組提交。Parameter 為綁定參數文件一組，module 與 waveform 共用 library 一組，records 逐筆提交。提交順序為 parameters、library、records，組內保留各 mapping 的迭代順序。Parameters 與 library 各使用一次 edit，任一項無效整組不寫，並停止後組。`WritebackApplyError` 保留 accepted `event_id`、已成功組的項目數 `applied`、逐項實際值的 `result.committed` 與原始 `__cause__`。已成功組及事件保留，不提供跨文件回復、retry 或恢復流程。單項 parameter／library setter 仍可獨立使用，accept 的整組提交不逐項呼叫它們。Ledger append 失敗在寫入值之前，錯誤原樣傳播。成功回傳 event ID。後續 adapter run 或保存其他 point 不改這個 handle 的 point、roles 與 run_id。GUI 使用同一 executor，proposal 與 applied 狀態仍由 GUI 管理。
+流程先追加一筆 typed accepted 事件，再依目的地文件分組提交。Parameter 為綁定參數文件一組，module 與 waveform 共用 library 一組，records 逐筆提交。提交順序為 parameters、library、records，組內保留各 mapping 的迭代順序。Parameters 與 library 各使用一次 edit，任一項無效整組不寫，並停止後組。`WritebackApplyError` 保留 accepted `event_id`、已成功組的項目數 `applied`、逐項實際值的 `result.committed` 與原始 `__cause__`。已成功組及事件保留，不提供跨文件回復、retry 或恢復流程。單項 parameter／library setter 仍可獨立使用，accept 的整組提交不逐項呼叫它們。Ledger append 失敗在寫入值之前，錯誤原樣傳播。成功回傳 event ID。後續 adapter run 或保存其他 point 時，這個 handle 仍綁定原來的 point 與 run_id。GUI 使用同一 executor，proposal 與 applied 狀態仍由 GUI 管理。
 
-Caller 明確提供 Notebook 自己的 bindings，RoleView 保留顯式 kind／via 契約。
-GUI 的 `aliases.yaml` 與 Measure alias preset 由 GUI 使用。
-GUI／MCP 的 temporary aliases 或 target 不改這個保存 handle。
+Notebook caller 可用 `ParameterView.resolve(...)` 依實驗需求選元件來組 cfg。Save 只讀目的地所存的原始 alias 表。GUI／MCP 的暫時 alias 或 target 屬於各自的操作環境。
 
 ## 圖的預設外觀
 
@@ -102,7 +114,7 @@ GUI／MCP 的 temporary aliases 或 target 不改這個保存 handle。
 - [mist](analysis/mist/tool.py)：提供能量摺疊、不連續處理與碰撞遮罩的計算工具。
 - [circuit_design](circuit_design/README.md)：提供 Qiskit Metal 電路幾何元件；相關 Notebook 展示電路建構及設計檔輸出。
 一般 T1 使用 `nb_adapter(T1Exp())` 與核心的 typed config／options，不另提供扁平參數 wrapper。T1Result 只有資料；RunRecord 是保存與分析的 explicit 來源。Canonical load 可保留 cfg=None 的有效資料，T1 可離線分析，預設 saver 則拒絕缺 cfg 的來源。
-- GE 的 run／FIT／save／load 使用 `nb_adapter(GE_Exp())` 與核心 typed cfg／options。Caller-owned `GEPostAnalyzer` 是獨立 post 工具，明確接收 `GEPrimaryRecord` 與 post options。Primary 是共用 AnalysisRecord；post record 從 primary 取得同一來源，保留其 calibration、options 與純圖。工具不讀 Adapter 的 current run／FIT，不重新 fitting。成功收尾後才發布 post record 與 presentation handle；失敗保留舊成果，舊原生圖仍可保存。
+- GE 的 Run、FIT、Post、Save 與 Load 使用 `nb_adapter(GE_Exp())`。`exp.post_analyze(primary, options)` 明確接收 `exp.analyze(...)` 回傳的 primary record 與 `GE_Exp.PostOptions(...)`。Post record 保留這份 primary、同一個 Run、實際 options 與具名圖。Post 成功才更新 `exp.post_analysis` 與 `exp.post_analysis_presentation`。成功 Run、Load 或主要擬合會清除目前 Post 引用。呼叫端已持有的圖仍可保存。核心如未實作 Post，呼叫會拋出 `NotImplementedError`。
 - Caller-owned `flux_dep.FluxDepAnalyzer.start(source, inputs, options)` 明確接收 opaque RunRecord 與獨立 FluxPickInputs，不從具體實驗結果抽取 spectra。Done 保存捕捉的 source、實際終態 FluxPickState、數值與純具名 `pick` Figure。工具另持有 Plots presentation handle。Cancel 或失敗保留舊成果；Adapter 的 run／load 不清除此工具的分析。Notebook 拖曳預覽與 measure click-follow frontend 各自保留 gesture／lifecycle。
 - [`utils.py`](utils.py)：提供圖檔保存與設備資訊等 Notebook 輔助函式。Sweep 建構使用 `experiment.utils.make_sweep`，與核心實驗共用框架入口。`dump_device_info` 與 `reconnect_devices` 接收 caller 的 DeviceManager，不查全域 registry。
 - [`plotting.py`](plotting.py)：`NotebookPlotHost` 實作共用 `PlotHost`，直接以 ipympl widget 呈現原生 Figure，不登記 pyplot manager。Import 模組與建構 host 不載入 ipympl。第一次呈現才載入，ipympl 會把 pyplot backend 切為 widget，框架不還原。既有 pyplot figure 保留編號與物件，未選 backend 也能直接呈現。普通圖與 liveplot 的呈現時機由 `Plots` 控制，host 不偵測 browser 是否可用，不降級 widget 錯誤。每次 refresh 都送完整 frame：cell 執行中前端要求底圖的訊息要等 cell 結束才處理，只送差異像素會疊在空白畫布上，格線與 tick 留下殘影。
@@ -121,7 +133,7 @@ Notebook 在建立 RunContext 後、core.run 前，對全部已連線 device 各
 
 `acquisition_for(source)` 只接受此 NotebookExperiment 最近成功 run 的同一 RunRecord，回傳隔離的 run identity、UTC 開始／結束時間、complete／stopped 與 software provenance。Run 在 core acquire 前捕捉 software evidence，core 正常回傳後結束計時，不包含 plots.finish、analyze 或 save。Presentation 成功後才成組發布 record 與 evidence。Analyze 與所有失敗保留 evidence，下一次成功 run 取代它，成功 load 清除它。Loaded、手組、另一 adapter 或過期 record 不能取得此 acquisition evidence。Completion 依 adapter 本次是否送過停止請求記為 stopped 或 complete，不讀 core 或子 scope 的完成事實。子 scope 取消不會自動將 Notebook record 標為 stopped。
 
-NotebookExperiment 隔離 caller cfg／options 與核心工作輸入，不深拷貝大型 Result 或 Figure。Record-owned cfg／options 可被使用者刻意修改，不承諾完整不可變歷史。成功分析才成組提交 record 與 presentation handle。Run 的發布只看 core 正常回傳或拋錯，不判斷資料完整度，也不讀作者工具的 outcome。逃出 core 的 KeyboardInterrupt 也原樣傳播，不發布當次 record。SIGINT handler、首次中斷的停止請求與逾時契約見[共用實驗入口](#共用實驗入口)。Run／load 成功清目前分析引用，失敗保留前次成功組；分析舊 source 不替換 last_run。Notebook 的 run、同步分析與 GE post 共用失敗呈現的收尾，保留 producer 與 cleanup 錯誤，只釋放本次呈現，不關閉使用者持有的舊圖。Record 的 figures 只有具名 Mapping 與原生 Matplotlib 操作；presentation handle 另持有 Plots.release 責任。
+NotebookExperiment 隔離 caller cfg／options 與核心工作輸入，不深拷貝大型 Result 或 Figure。Record-owned cfg／options 可由使用者修改。原生 `save_run` 保存 adapter 在 Run 前保留的 cfg，沿用該 cfg 產生檔名。成功分析才成組提交 record 與 presentation handle。Run 的發布只看 core 正常回傳或拋錯，不判斷資料完整度，也不讀作者工具的 outcome。逃出 core 的 KeyboardInterrupt 也原樣傳播，不發布當次 record。SIGINT handler、首次中斷的停止請求與逾時契約見[共用實驗入口](#共用實驗入口)。Run／load 成功清目前分析引用，失敗保留前次成功組；分析舊 source 不替換 last_run。Notebook 的 run、同步分析與 GE post 共用失敗呈現的收尾，保留 producer 與 cleanup 錯誤，只釋放本次呈現，不關閉使用者持有的舊圖。Record 的 figures 只有具名 Mapping 與原生 Matplotlib 操作；presentation handle 另持有 Plots.release 責任。
 
 明確 Notebook host 同步執行 caller 的操作，caller 負責順序。Host 在發布前完成
 widget 初始化，普通更新與最後刷新都同步繪製，不等待 cell 結束才處理前端請求。
