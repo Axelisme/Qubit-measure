@@ -1,11 +1,12 @@
 """Source-owned noiseless preparations, fresh per-acquire streams and bounded reuse."""
 
-from contextlib import ExitStack
+from contextlib import ExitStack, closing
 from dataclasses import replace
 
 import pytest
 from zcu_tools.device import DeviceManager
 from zcu_tools.program.v2.simulation import IntegratedRound
+from zcu_tools.simulate import routing
 from zcu_tools.simulate.boundary import RoundRequest
 from zcu_tools.simulators.ftf.environment import FTFSource
 from zcu_tools.simulators.ftf.environment import template as template_module
@@ -286,6 +287,67 @@ def test_repeated_content_keeps_routes_stable_with_or_without_preparation_cache(
             assert source.evaluations[0].paths == first_paths
     finally:
         source.close()
+
+
+@pytest.mark.parametrize("mixed", [False, True], ids=["flat", "mixed"])
+def test_changed_segment_policy_refreshes_retained_ftf_preparation(mixed, monkeypatch):
+    import numpy as np
+
+    acquire = request()
+    point = 0
+    if mixed:
+        base = template()
+        earlier = replace(
+            base.events[-1],
+            start_ticks=tick_array(np.zeros(2)),
+            duration_ticks=tick_array(np.full(2, 0.002)),
+            envelopes=(None,),
+        )
+        point = 2
+        acquire = replace(
+            request(
+                templates=(
+                    replace(base, events=(earlier, *base.events)),
+                    replace(base, points=base.points + point),
+                )
+            ),
+            point_dims=(4,),
+            loop_dims=(3, 4),
+        )
+
+    evolve, reuse = routing.evolve, routing.reuse
+    policy = {routing.RowKey(0, point, 0): routing.Use("t4")}
+    pinned_keys = set[bytes]()
+    evolved_families = []
+
+    def evolve_with_routes(engine, model, batches, **kwargs):
+        if point not in batches[0].points or batches[0].start_ns is not None:
+            return evolve(engine, model, batches, **kwargs)
+        result = evolve(engine, model, batches, **kwargs, routes=policy)
+        pinned_keys.add(kwargs["reuse_key"])
+        evolved_families.append(result.paths.segments_by_kernel)
+        return result
+
+    def reuse_with_routes(engine, model, key, **kwargs):
+        routes = policy if key in pinned_keys else None
+        return reuse(engine, model, key, **kwargs, routes=routes)
+
+    # FTF has no route override in its acquire API. Supply caller policy at
+    # the public routing handoff and keep real evolution and reuse decisions.
+    monkeypatch.setattr(routing, "evolve", evolve_with_routes)
+    monkeypatch.setattr(routing, "reuse", reuse_with_routes)
+    with closing(
+        FTFSource(settings(), DeviceManager(), soccfg=profile_soccfg("ftf"))
+    ) as source:
+        draw(source, acquire)
+        draw(source, replace(acquire, sequence=8))
+        (original,) = evolved_families
+        policy = {routing.RowKey(0, point, 0): routing.Use("dop853", check_guard=False)}
+        draw(source, replace(acquire, sequence=9))
+        draw(source, replace(acquire, sequence=10))
+        _, refreshed = evolved_families
+        assert refreshed.get("dop853", 0) == original.get("dop853", 0) + 1
+        assert source.evaluations[0].paths.segments_by_kernel.get("dop853", 0) >= 1
 
 
 def test_equal_content_acquires_skip_adc_preparation_and_keep_streams_exact():

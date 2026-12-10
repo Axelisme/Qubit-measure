@@ -422,7 +422,8 @@ this plateau acceptance scope.
 These values were measured on the pre-switch board, with v6 logical fabric
 384 MHz and 43008 ticks/us. They have not been re-recorded on v2.
 
-The same 12 compiled Raman controls were evolved through public Engine.evolve.
+The oracle used the public evolution entry point at the time for all 12
+compiled Raman controls. The current entry point is `simulate.routing.evolve`.
 Driven segments selected full-drive non-RWA dop853; idle segments used t4.
 The shaped_sambe candidate was rejected for the nine driven points.
 This is not acceptance of an approximate driven solver.
@@ -456,8 +457,10 @@ It does not bound RWA error or establish full-drive integration convergence.
 
 The single-fluxonium backend supports terminal readout and triggered
 mid-sequence projective readout. An untriggered cavity drive raises an error;
-the backend does not model cavity memory, Stark shifts or backaction for that
-drive.
+the backend does not model its Stark shifts or backaction. Each read starts from
+vacuum. If the [ADC warns about residual photons](../../../lib/zcu_tools/simulate/adc/README.md#residual-field-between-reads), increase
+`post_delay` to let the field decay. Residual fields do not affect simulated IQ
+or qubit evolution.
 The characterization did not scan resonator photon cutoff, nonlinear response,
 MIST, flux away from zero, fast flux, long sequences, receiver background or
 other circuit parameters. Cavity thermal occupation zero does not mean the

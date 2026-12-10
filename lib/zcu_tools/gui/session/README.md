@@ -142,10 +142,10 @@ session/
 
 共用 Entry、SoC、Inspect、Devices 與 ARB 對話框由宿主呼叫 `set_read_only` 決定是否可編輯。Entry 唯讀時保留 point 選取、description、paths、查詢刷新與 Close，停用 entry／point 提交。SoC 唯讀時停用 IP、Port 與 Connect，保留 soccfg 瀏覽與 Close。宿主持有唯讀狀態，連線完成與事件刷新後仍維持鎖定。ARB 唯讀時停用編輯與 Save，保留鎖前草稿；asset 選取、Refresh、預覽與 Close 照常可用。解鎖後 Save 仍受驗證結果限制。Inspect 唯讀時「Arb Waveforms…」入口仍可按，ARB 依宿主規則以唯讀開啟。
 
-`SoCConnectionService.install_soc(soc, soccfg)` 可在 owner thread 替換 board/config，
+`SoCConnectionService.install_soc(soc, soccfg, release=None)` 可在 owner thread 替換 board/config，
 `uninstall_soc()` 發布空 pair。兩者走 SOC_CONNECT gate，Run 或 connect 中拒絕。
 Session 記錄一般 SoC 安裝、替換與卸載，並發布當前 pair，不查板子來源。
-由 caller 安裝的板子仍由 caller 清理。Service 自建連線在被替換或卸載後釋放。
+已發布的板子都歸 service：被替換或卸載後執行該板子的 release 一次。自建連線用 `release_soc_proxy`，`install_soc(..., release=...)` 安裝的板子用呼叫端給的 release，沒給就不執行。Release 失敗記 log，不阻斷替換。
 
 `DeviceService.register_device(name, driver)` 接受已建好的 BaseDevice，先讀 info，
 成功後才接管並發布 cache。Live 同名拒絕，idle MEMORY_ONLY 可替換並保留 remember。
@@ -156,7 +156,7 @@ Live rows 優先於同名 remembered rows，其他 remembered rows 不自動連�
 Host 在工作 drain 及 caller callbacks 完成後呼叫 `close_all_devices()`。Measure 透過 `finish_close()` 共用此順序，script callbacks 在 owner thread 反序執行一次，單一失敗記 log 後繼續。Drain 逾時不先消耗 callbacks 或關閉硬體。
 每台 driver 各嘗試一次，成功轉 MEMORY_ONLY，失敗保留 CONNECTED 與 error，最後
 拋彙整 ExceptionGroup。Measure 的 `Controller.close()` 收尾背景工作，不關閉硬體。
-`close_hardware()` 才逐台關閉並卸載 SoC。後者記錄關閉錯誤而不阻擋 GUI 結束，重呼不自動重試。
+`close_hardware()` 才先卸載 SoC 並執行其 release，再逐台關閉 driver。後者記錄關閉錯誤而不阻擋 GUI 結束，重呼不自動重試。
 使用者不能手動新增 FakeDevice。Add Device 類型選單只列硬體 driver，
 已登記 FakeDevice 仍使用專屬 panel。Adapter 的 `user_connectable=False` 只禁止
 手動 Add Device。可信 caller 透過 `register_device()`、`publish_initial_devices()` 或

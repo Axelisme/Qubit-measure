@@ -70,7 +70,7 @@ soccfg = load_soccfg(board_yaml)
 env = ftf(settings.with_telemetry(enabled=False), soccfg=soccfg)
 ```
 
-取數完成後呼叫 `env.close()`，另用 `finally` 關閉 `env.devices`。相同 acquisition 情境沿用這份 `soccfg`，不從模型接線重建板子。
+環境不需要關閉，不再引用後由 GC 回收，見[環境所有權](../../README.md#environment-ownership)。相同 acquisition 情境沿用這份 `soccfg`，不從模型接線重建板子。
 
 `numerics.telemetry.enabled` 省略為 `true`，記錄每次 acquire 的路由彙總。`numerics.telemetry.directory` 省略或 `null` 時，由環境選擇 project root 下的 `.sim_telemetry/`。明確相對路徑在環境建立時解析。公開方法 `settings.with_telemetry(enabled=False)` 回傳關閉記錄的設定副本，供 `ftf(settings.with_telemetry(enabled=False), soccfg=soccfg)` 使用。`directory=Path(...)` 可指定另一個目錄，省略則保留原設定。在擷取啟動時傳入 `commit` 與 `dirty` 可將版本與工作樹狀態寫到每列；省略則寫 `null`。此方法只建立記憶體中的設定副本，原設定保持不變。欄位、50 MiB 輪替與 warning 語意見 [FTF runtime](../environment/README.md#routing-telemetry)。
 

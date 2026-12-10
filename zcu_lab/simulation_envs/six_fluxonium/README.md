@@ -146,10 +146,10 @@ Save outputs under `Database/` are independent; preserve or archive them before
 reusing the demo name. Missing files, invalid settings and incomplete entries raise errors.
 The script does not fall back to another environment.
 
-The GUI closes each successfully registered driver after acquisition drains.
-The script closes the backend, releases borrowed driver references and closes
-any drivers that failed to transfer. Backend cleanup failure does not skip
-device cleanup. Simultaneous cleanup failures retain both diagnostics.
+The script hands the SoC to the GUI with `release=environment.close` and moves
+each registered driver out of the environment; it registers no `on_close`. At
+shutdown the GUI uninstalls the SoC, which releases the backend, then closes
+the registered drivers.
 
 ## Migrate existing working copies and entries
 
@@ -211,6 +211,18 @@ the ADC window starts at 1.0 us and pulse length at trigger plus that window.
 Missing group TOF or any kappa leaves trigger and pulse length required and blank.
 Other mux forms still need pulse length and ADC window. Review all six tones
 and timing before Run. A readout slot keeps its mixer and existing timing rules.
+
+This environment has no library default for readout. The Colab offscreen GUI
+example ran at `8a4e14b4a` with `python measure.py six_fluxonium <output>`.
+It ran `mux/onetone` for one point, 100 reps and one round with `default.yaml`.
+The mixer was 7250 MHz, the offset was zero, and the tones were 7000–7500 MHz
+in 100 MHz steps at gain 0.1 per tone. The ADC window was 1 µs after a trigger
+offset of 0.4 µs plus five lifetimes of the narrowest cavity. The
+[dispersive photon-limit warning](../../../lib/zcu_tools/simulators/README.md#dispersive-readout-photon-limit)
+identified level 0 of Q3 (157 photons, limit 40.9) and Q6 (133 photons, limit
+26.9). No other cavity warned. At the same frequencies and settings,
+set the corresponding gains to 0.051 and 0.0449 or lower, respectively.
+
 A qubit experiment also needs valid inputs for every tone, including tones
 excluded from Participants. Inspect form diagnostics before Run.
 
@@ -223,7 +235,10 @@ or nonzero span alone is not a calibration result.
 Both the pulse and mux routes support mid-sequence projective readout. Each
 mid-sequence readout block requires a matching ADC trigger. The request still
 requires a terminal readout tone. The environment rejects untriggered cavity
-drives before evolution. Check the remaining constraints in the
+drives before evolution. Each read starts from vacuum. If the
+[ADC warns about residual photons](../../../lib/zcu_tools/simulate/adc/README.md#residual-field-between-reads), increase
+`post_delay` to let the field decay. Residual fields do not affect simulated IQ
+or qubit evolution. Check the remaining constraints in the
 [environment's routing and acquisition contract](../../../lib/zcu_tools/simulators/six_fluxonium/environment/README.md#routing-and-acquisition).
 The six cavities do not form a joint radiatively coupled readout model. This
 environment cannot validate coupled-qubit gates or shared-line collective

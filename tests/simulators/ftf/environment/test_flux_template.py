@@ -10,6 +10,7 @@ import pytest
 from zcu_tools.program.v2.modules.pulse import PulseCfg
 from zcu_tools.program.v2.modules.readout import PulseReadoutCfg
 from zcu_tools.program.v2.modules.waveform import ConstWaveformCfg
+from zcu_tools.simulate import routing
 from zcu_tools.simulate.boundary import EventSlot, PulseEnvelope, TimelineTemplate
 from zcu_tools.simulate.evolution import Engine, segment_spans
 from zcu_tools.simulators.ftf.config import FTFSettings, parse_ftf
@@ -171,7 +172,7 @@ def test_flux_pulse_envelope_selects_existing_engine_family(
         assert plan.batch.segment_boundaries == ((2.0, 4.0, 6.0), (2.0, 4.0, 6.0))
     engine = Engine(1)
     try:
-        result = engine.evolve(plan.source, (plan.batch,))
+        result = routing.evolve(engine, plan.source, (plan.batch,))
     finally:
         engine.close()
     assert result.paths.segments_by_kernel[family] > 0
@@ -212,10 +213,7 @@ def test_public_environment_admits_bound_flux_generator_through_acquire() -> Non
         assert np.isfinite(acquired[0]).all()
         assert env.soc.binding.rounds
     finally:
-        try:
-            env.close()
-        finally:
-            env.devices.close_all_devices()
+        env.close()
 
 
 def test_cavity_boundaries_merge_with_delayed_flux_events() -> None:

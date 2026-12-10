@@ -3,7 +3,7 @@
 import gzip
 import json
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from contextlib import closing
 from dataclasses import replace
 from threading import Event
@@ -14,7 +14,7 @@ import pytest
 from numpy.typing import NDArray
 from zcu_tools.device import DeviceManager
 from zcu_tools.program.v2.simulation import AcquireOutcome, IntegratedRound
-from zcu_tools.simulate import adc
+from zcu_tools.simulate import adc, routing
 from zcu_tools.simulate.boundary import CancellationQuery, PulseEnvelope, RoundRequest
 from zcu_tools.simulate.evolution import (
     Cancelled,
@@ -24,7 +24,6 @@ from zcu_tools.simulate.evolution import (
     ModelSource,
     NoValidKernel,
     PathDiagnostics,
-    RoutingHistory,
     SampledRWAProbeMemo,
     StarkOrderInversion,
     TimelineBatch,
@@ -33,6 +32,7 @@ from zcu_tools.simulate.evolution import (
     read_frozen_manifest,
     read_physical_input,
 )
+from zcu_tools.simulate.routing import RoutingHistory
 from zcu_tools.simulators.ftf.environment import FTFSource, plan_template
 from zcu_tools.simulators.ftf.environment.cavity import ProjectiveCapture
 from zcu_tools.simulators.ftf.environment.numeric import resonators
@@ -64,11 +64,12 @@ class HistoryEngine(EngineDouble):
         self.probe_memos: list[SampledRWAProbeMemo | None] = []
 
     @override
-    def evolve(
+    def route(
         self,
         source: ModelSource,
         batches: Sequence[TimelineBatch],
         *,
+        families: Collection[str] | None = None,
         budget: float = 1e-3,
         cancel: CancellationQuery | None = None,
         telemetry: bool = False,
@@ -76,9 +77,10 @@ class HistoryEngine(EngineDouble):
         capture: CaptureBuffer | None = None,
         probe_memo: SampledRWAProbeMemo | None = None,
     ) -> EvolutionResult:
-        result = super().evolve(
+        result = super().route(
             source,
             batches,
+            families=families,
             budget=budget,
             cancel=cancel,
             telemetry=telemetry,
@@ -126,11 +128,12 @@ class HistoryEngine(EngineDouble):
         )
 
     @override
-    def reuse(
+    def route_reuse(
         self,
         source: ModelSource,
         key: bytes,
         *,
+        families: Collection[str] | None = None,
         cancel: CancellationQuery | None = None,
         budget: float = 1e-3,
     ) -> bool:
@@ -337,6 +340,51 @@ def test_point_local_batches_continue_nodes_and_keep_seeded_draws(
     # Each herald begins with two distinct density rows and the same vacuum
     # field. Only the cavity solve is shared; the rows and their weights are not.
     assert {(0, 2), (2, 4)} <= exact_cavity_span_hits
+
+
+def test_segment_route_uses_terminal_cut_and_projective_node_id(projective_source):
+    source, recorder, acquire = projective_source
+    source.open_acquire(acquire).sample_round(snapshot(), 0)
+    model, batches = next(
+        (model, batches)
+        for model, batches in recorder.calls
+        if batches[0].end_ns[0] == 10.0
+    )
+    span = next(
+        span
+        for span in source.evaluations[0].projective_spans
+        if span.span_ns == (6, 10)
+    )
+    node = next(point for point, state in span.nodes if state == 1)
+    batch_index = next(
+        index for index, batch in enumerate(batches) if node in batch.points
+    )
+    capture = CaptureBuffer()
+    key = routing.RowKey(batch_index, node, 0)
+    with closing(Engine(1, backend="cpu")) as engine:
+        routing.evolve(
+            engine, model, batches, routes={key: routing.Use("dop853")}, capture=capture
+        )
+        # Parent point IDs are not keys for a continuation of one projected node.
+        with pytest.raises(ValueError, match="no segment"):
+            routing.evolve(
+                engine,
+                model,
+                batches,
+                routes={
+                    routing.RowKey(batch_index, span.point, 0): routing.Use("dop853")
+                },
+            )
+
+    record = read_capture_metadata(capture.records[batch_index])
+    (target,) = [
+        row for row in record["routes"] if row["point"] == node and row["segment"] == 0
+    ]
+    assert (target["family"], target["start_ns"], target["duration_ns"]) == (
+        "dop853",
+        6.0,
+        4.0,
+    )
 
 
 def test_floor_uses_each_points_own_marginal_for_the_same_source_state(projective_case):
@@ -555,11 +603,12 @@ class CaptureFailureEngine(EngineDouble):
     fail = False
 
     @override
-    def evolve(
+    def route(
         self,
         source: ModelSource,
         batches: Sequence[TimelineBatch],
         *,
+        families: Collection[str] | None = None,
         budget: float = 1e-3,
         cancel: CancellationQuery | None = None,
         telemetry: bool = False,
@@ -584,9 +633,10 @@ class CaptureFailureEngine(EngineDouble):
                         segments=(0,),
                         attempted=("dop853",),
                     )
-        return super().evolve(
+        return super().route(
             source,
             batches,
+            families=families,
             budget=budget,
             cancel=cancel,
             telemetry=telemetry,
@@ -636,7 +686,7 @@ def test_capture_provenance_cannot_override_span_metadata(captured_projective_so
             "span_ns": (),
         },
     ):
-        engine.evolve(model, batches, capture=buffer)
+        routing.evolve(engine, model, batches, capture=buffer)
 
     capture_id = read_capture_metadata(buffer.records[0])["capture_id"]
     assert capture.spans[capture_id] == {

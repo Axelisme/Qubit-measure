@@ -7,7 +7,7 @@ from numpy.typing import NDArray
 from scipy.linalg import expm
 
 from ...baths import population_generator
-from ..kernel import ApplyContext, KernelContext, Prepared, SegmentTable
+from ..kernel import ApplyContext, GuardResult, KernelContext, Prepared, SegmentTable
 from ._dyson_model import commutator, generator
 from ._secular import coherence_decay
 
@@ -96,6 +96,14 @@ class SlowEnvelopeKernel:
             (table.tones[rows] == 1)
             & table.constant_envelopes(rows)
             & low_carrier(table.tone_frequency_ghz[rows, 0])
+        )
+
+    def assess_guard(
+        self, table: SegmentTable, rows: NDArray[np.int64], context: KernelContext
+    ) -> GuardResult:
+        return GuardResult(
+            self.guard(table, rows, context),
+            precondition="requires one constant tone with |carrier| < 0.03 GHz at fixed flux",
         )
 
     def prepare_keys(

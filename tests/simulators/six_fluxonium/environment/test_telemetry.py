@@ -19,6 +19,7 @@ from zcu_tools.program.v2.simulation import AcquireOutcome
 from zcu_tools.simulators.environment import SimulationEnvironment
 from zcu_tools.simulators.single_fluxonium.environment import (
     projection,
+    readout,
 )
 from zcu_tools.simulators.single_fluxonium.environment import (
     runtime as single_runtime,
@@ -41,14 +42,16 @@ def work_clock(monkeypatch):
     for module in (runtime, single_runtime, projection):
         monkeypatch.setattr(module, "monotonic", lambda: clock.now)
     monkeypatch.setattr(
-        single_runtime,
+        readout,
         "prepare_readout",
-        clock.observe(single_runtime.prepare_readout, 3.0),
+        clock.observe(readout.prepare_readout, 3.0),
     )
     for name in ("round_statistics", "sample_traces"):
         monkeypatch.setattr(runtime, name, clock.observe(getattr(runtime, name), 5.0))
     monkeypatch.setattr(
-        TelemetryEngine, "evolve", clock.observe(TelemetryEngine.evolve, 2.0)
+        TelemetryEngine,
+        "route",
+        clock.observe(TelemetryEngine.route, 2.0, label="evolve"),
     )
 
     # Six's builder/source has no public Engine injection. Replace only this
@@ -82,10 +85,7 @@ def telemetry_environment(
     try:
         yield env
     finally:
-        try:
-            env.close()
-        finally:
-            env.devices.close_all_devices()
+        env.close()
 
 
 @pytest.mark.parametrize("complete", [False, True])
@@ -165,7 +165,7 @@ def test_six_sources_write_one_acquire_record(
         work_clock.fail, work_clock.fail_on = "evolve", 4
     # The explicit fixture diagnostics expose lost/duplicated source reports.
     with patch.object(
-        TelemetryEngine, "evolve", autospec=True, side_effect=TelemetryEngine.evolve
+        TelemetryEngine, "route", autospec=True, side_effect=TelemetryEngine.route
     ) as evolve:
         if failed:
             with pytest.raises(RuntimeError, match="synthetic numeric failure"):

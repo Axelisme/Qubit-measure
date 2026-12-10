@@ -7,6 +7,7 @@ nonadiabatic accuracy for a physical device. No production behavior is added.
 import numpy as np
 import pytest
 from numpy.typing import NDArray
+from zcu_tools.simulate import routing
 from zcu_tools.simulate.baths import H_OVER_K
 from zcu_tools.simulate.boundary import (
     PointTimeline,
@@ -123,7 +124,7 @@ def evolve_reset(
     )
     engine = Engine(1)
     try:
-        return engine.evolve(plan.source, (plan.batch,)).densities[0]
+        return routing.evolve(engine, plan.source, (plan.batch,)).densities[0]
     finally:
         engine.close()
 
@@ -185,7 +186,7 @@ def test_delayed_cosine_reset_retains_constant_park_relaxation(delay_ns: float) 
     assert waveform.time_ns[-1] < plan.batch.end_ns[0]
     engine = Engine(1)
     try:
-        result = engine.evolve(plan.source, (plan.batch,))
+        result = routing.evolve(engine, plan.source, (plan.batch,))
     finally:
         engine.close()
     # A long constant park thermalizes even when its ramp ends between samples.

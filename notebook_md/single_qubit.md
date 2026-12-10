@@ -98,17 +98,10 @@ last_round_raw = program.get_raw()
 decimated_iq = program.acquire_decimated(env.soc, rounds=2, progress=False)
 ```
 
-Use I/Q and ordinary analysis to find working points. GUI/MCP status does not identify a simulated SoC, and new runs do not store a simulation ID. To check which YAML files supplied the current simulation, match the [startup session log](../docs/adr/0067-gui-application.md#soc-連線與模擬來源) to the current GUI process and its latest SoC installation. The log records setup sources, not populations, state labels or calibrated working points. Environment authors may separately call `simulators.ftf.environment.plan_template`, `Engine.evolve` and `populations` to inspect numeric states, outside the operator calibration path.
+Use I/Q and ordinary analysis to find working points. GUI/MCP status does not identify a simulated SoC, and new runs do not store a simulation ID. To check which YAML files supplied the current simulation, match the [startup session log](../docs/adr/0067-gui-application.md#soc-連線與模擬來源) to the current GUI process and its latest SoC installation. The log records setup sources, not populations, state labels or calibrated working points. Environment authors may separately call `simulators.ftf.environment.plan_template`, `simulate.routing.evolve` and `populations` to inspect numeric states, outside the operator calibration path.
 
 The YAML example supplies native/local/global dimensions and solver tolerances explicitly. Check larger fixed parent spaces, thermal-state coverage and segment refinement for your sample. This model uses weak dispersive readout, Markov/secular baths and exponential echo-characteristic dephasing. It does not guarantee arbitrary truncations or reproduce a full 1/f Ramsey/echo envelope.
 
-## Close the environment
+## Environment lifetime
 
-Reuse `env` in later cells until you are done acquiring. Run this final cell after all acquisitions finish. `env.close()` waits for remaining startup preparation and releases the Engine. The Notebook owns the device manager, so close it separately even if backend cleanup fails. In GUI startup, the GUI closes the drivers it accepted.
-
-```python
-try:
-    env.close()
-finally:
-    env.devices.close_all_devices()
-```
+Reuse `env` in later cells. It needs no cleanup: once nothing references it, Python's garbage collection or kernel shutdown releases the Engine, and the simulated devices need no close. To release everything earlier, for example before rebuilding a large model in the same kernel, call `env.close()` after all acquisitions finish. It releases the Engine and closes the simulated devices at once.

@@ -16,7 +16,6 @@ from zcu_tools.simulate.evolution import (
     FluxLevel,
     FluxTerm,
     ModelSource,
-    RoutingHistory,
     SecularDrive,
     SecularModel,
 )
@@ -25,6 +24,7 @@ from zcu_tools.simulate.resonator_mode import (
     ResonatorModeResult,
     build_resonator_mode,
 )
+from zcu_tools.simulate.routing import RoutingHistory
 
 from .coherence.purcell import calculate_purcell_t1_vs_flux
 from .coherence.rates import FluxoniumNoise, calculate_directional_loss_rates
@@ -105,7 +105,7 @@ class SingleFluxoniumModel:
         )
         native = calculate_oscillator_operators(params, cutoff=cutoff)
         self._eigensystems: dict[float, tuple[RealArray, ComplexArray]] = {}
-        self._readout_frequencies: dict[DispersiveResonator, RealArray] = {}
+        self._readout_frequencies: dict[tuple[DispersiveResonator, int], RealArray] = {}
         self.params, self.dc_flux = params, dc_flux
         self.cutoff, self.retained_levels = cutoff, retained_levels
         self.temperature_k = temperature_k
@@ -182,17 +182,23 @@ class SingleFluxoniumModel:
         """
         return self._expansion
 
-    def readout_frequencies_ghz(self, resonator: DispersiveResonator) -> RealArray:
-        """Return absolute resonator frequencies (M,) GHz in DC energy-state order.
+    def readout_frequencies_ghz(
+        self, resonator: DispersiveResonator, *, levels: int | None = None
+    ) -> RealArray:
+        """Return owned absolute cavity frequencies in GHz, in DC energy order.
 
-        resonator defines the bare frequency and full-charge coupling. Reuses
-        the existing dressed-spectrum helper with caller cutoff, all native
-        qubit levels and four resonator photon levels. Dressed label collisions
-        raise DressedLabelingError; diagonalization failures propagate. Returns
-        owned data, without populating ADC or modifying any model coordinates.
+        resonator supplies the bare frequency and full-charge coupling. Label
+        the first levels states (retained_levels by default); the dressing
+        always includes the whole native basis. A count outside [1, cutoff]
+        raises ValueError. Dressed label collisions raise DressedLabelingError;
+        diagonalization failures propagate. No ADC calibration is performed.
         """
-        if resonator in self._readout_frequencies:
-            return self._readout_frequencies[resonator].copy()
+        count = self.retained_levels if levels is None else levels
+        if type(count) is not int or not 1 <= count <= self.cutoff:
+            raise ValueError("readout levels must be an integer in [1, cutoff]")
+        key = (resonator, count)
+        if key in self._readout_frequencies:
+            return self._readout_frequencies[key].copy()
         values = calculate_dispersive_vs_flux_fast(
             self.params,
             np.array([self.dc_flux]),
@@ -201,10 +207,10 @@ class SingleFluxoniumModel:
             res_dim=4,
             qub_dim=self.cutoff,
             qub_cutoff=self.cutoff,
-            return_dim=self.retained_levels,
+            return_dim=count,
         )
         frequencies = np.array([value[0] for value in values])
-        self._readout_frequencies[resonator] = frequencies
+        self._readout_frequencies[key] = frequencies
         return frequencies.copy()
 
     def joint_resonator_model(

@@ -86,7 +86,6 @@ def single_model_input(
     board = build_soccfg(BOARD_PROFILE)
     env = single_fluxonium(settings, soccfg=board)
     with ExitStack() as stack:
-        stack.callback(env.devices.close_all_devices)
         stack.callback(env.close)
         owner = stack.enter_context(
             closing(SingleFluxoniumSource(settings, env.devices))
@@ -261,7 +260,6 @@ def integer_fluxonium_input(
     board = build_soccfg(BOARD_PROFILE)
     env = single_fluxonium(settings, soccfg=board)
     with ExitStack() as stack:
-        stack.callback(env.devices.close_all_devices)
         stack.callback(env.close)
         owner = stack.enter_context(
             closing(SingleFluxoniumSource(settings, env.devices))

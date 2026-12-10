@@ -110,9 +110,10 @@ class StartupSelection:
 class StartupSoc:
     """Board installation facet; calls marshals to owner and service owns publication.
 
-    The script keeps ownership of external board resources, including cleanup.
-    No universal SoC close method is assumed. handles is the session's existing
-    thread-safe operation registry used only for worker connection waits.
+    Installing or connecting hands the board to the GUI, which outlives the
+    script (ADR-0064). No universal SoC close method is assumed; install takes an
+    optional release instead. handles is the session's existing thread-safe
+    operation registry used only for worker connection waits.
     """
 
     calls: OwnerCalls
@@ -133,8 +134,8 @@ class StartupSoc:
         Worker-only: owner calls raise RuntimeError before admission. Blocks
         this worker, not Qt, until terminal; no timeout/retry is added. Gate or
         submission errors propagate. Async failures raise RuntimeError with the
-        service diagnostic and preserve the previous pair. GUI owns publication,
-        not board cleanup; scripts must not assume a universal close contract.
+        service diagnostic and preserve the previous pair. The GUI owns the
+        connected board and releases it when it is replaced or uninstalled.
         """
         if self.calls.scheduler.is_owner_thread():
             raise RuntimeError("Blocking connect requires a script worker")
@@ -143,13 +144,22 @@ class StartupSoc:
         )
         _wait_for_connection(self.handles, token)
 
-    def install(self, soc: SocHandle, soccfg: SocCfgHandle) -> None:
-        """Publish caller-owned board/config through SOC_CONNECT gate.
+    def install(
+        self,
+        soc: SocHandle,
+        soccfg: SocCfgHandle,
+        *,
+        release: Callable[[], None] | None = None,
+    ) -> None:
+        """Hand a built board/config to the GUI through the SOC_CONNECT gate.
 
         Replace an idle installed pair; Run/connect conflicts propagate without
-        changing the current pair. Safe from script worker or owner callback.
+        changing the current pair, and the caller keeps the board. On success
+        the GUI owns the board and runs release once on the owner thread after
+        replacing or uninstalling it, including at shutdown. Pass None when the
+        board holds nothing to release. Safe from script worker or owner callback.
         """
-        self.calls.call(lambda: self.service.install_soc(soc, soccfg))
+        self.calls.call(lambda: self.service.install_soc(soc, soccfg, release=release))
 
 
 @dataclass(frozen=True)
@@ -353,8 +363,8 @@ class StartupTabs:
 class StartupContext:
     """Capabilities passed to trusted startup(ctx), without persistent session state.
 
-    soc installs caller-owned boards. devices transfers successfully registered
-    drivers to GUI ownership. setup creates or selects entry/point. context edits
+    soc and devices hand installed boards and successfully registered drivers
+    to GUI ownership (ADR-0064). setup creates or selects entry/point. context edits
     aliases/components.
     tabs creates tabs from ready sources and reads authored
     inputs. calls selects the session owner. register_close records callbacks in

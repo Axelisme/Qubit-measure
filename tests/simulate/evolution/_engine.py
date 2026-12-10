@@ -1,19 +1,19 @@
 """Synthetic engine batches and recording C5 collaborators shared by tests."""
 
-from collections.abc import Generator
+from collections.abc import Collection, Generator
 from contextlib import closing, contextmanager
 from dataclasses import dataclass, replace
 from threading import Event
 
 import numpy as np
 from numpy.typing import NDArray
+from zcu_tools.simulate import routing
 from zcu_tools.simulate.evolution import (
     DriveTrack,
     Engine,
     EnvelopeSpec,
     FluxSchedule,
     ModelSource,
-    RoutingHistory,
     TimelineBatch,
 )
 from zcu_tools.simulate.evolution._dispatch import populate_work_plan
@@ -25,6 +25,7 @@ from zcu_tools.simulate.evolution.kernel import (
     SegmentTable,
 )
 from zcu_tools.simulate.evolution.workplan import WorkPlan
+from zcu_tools.simulate.routing import RoutingHistory
 
 from .contract.kernel_suite import synthetic_model
 
@@ -142,8 +143,14 @@ class TimelineKernel(RecordingKernel):
         return (table.timeline[rows] // self.copies).copy().view("V8")
 
 
-def run(engine: Engine, src: ModelSource, batches: tuple[TimelineBatch, ...]):
+def run(
+    engine: Engine,
+    src: ModelSource,
+    batches: tuple[TimelineBatch, ...],
+    *,
+    families: Collection[str] | None = None,
+):
     try:
-        return engine.evolve(src, batches, cancel=Event())
+        return routing.evolve(engine, src, batches, families=families, cancel=Event())
     finally:
         engine.close()

@@ -12,13 +12,11 @@ status: accepted
 
 ### 黑盒邊界是 simulate.evolution
 
-**規則。** 外部只透過 `simulate.evolution` 的 package root 呼叫引擎及使用資料型別。呼叫端提供 numeric model source、timeline、初態與誤差預算。引擎回傳 readout 起點的量子態與 family 診斷。Environment 明示組合 population 轉換與 ADC，讀出樣本的加總歸 `simulate.adc`。`ModelSource` 可提供完整的 collapse operators。`Engine` 在求解座標以 `D[L]ρ = LρL† − {L†L,ρ}/2` 計算每個 jump，不把同一個矩陣拆成獨立方向率。
+**規則。** 外部用 `simulate.routing` 選路與演化，用 `simulate.evolution` 的 package root 建立執行資源與使用資料型別。呼叫端提供 numeric model source、timeline、初態與誤差預算。引擎回傳 readout 起點的量子態與 family 診斷。Environment 明示組合 population 轉換與 ADC，讀出樣本的加總歸 `simulate.adc`。`ModelSource` 可提供完整的 collapse operators。`Engine` 在求解座標以 `D[L]ρ = LρL† − {L†L,ρ}/2` 計算每個 jump，不把同一個矩陣拆成獨立方向率。
 
-**例子。** 要查一列選到哪個 family，用 `Engine.inspect_dispatch`，不直接呼叫 dispatcher。查詢與 evolve 共用分類、guard 和完整 inventory 的計價，不演化呼叫端的 density。已決定的路由與相同初始 history 下的 evolve 一致。`scheduling_cost` 是交錯排程用的相對工作量，不是秒數或候選排序用的冷攤提估價。逐列回報、未決原因及查詢的快取行為見 [Dispatch inspection](../../lib/zcu_tools/simulate/evolution/README.md#dispatch-inspection)。例如呼叫端可把固定 Hamiltonian 下的腔衰減組成一個矩陣交給 `ModelSource`，由引擎保留該矩陣各分量間的相干轉移。
+**例子。** 要查一列選到哪個 family，用 `routing.inspect_dispatch`，不直接呼叫 dispatcher。查詢與 evolve 共用分類、guard 和完整 inventory 的計價，不演化呼叫端的 density。通過檢查且已選定的路由與相同初始 history 下的 evolve 一致。查詢不選精度未過的候選。`scheduling_cost` 是交錯排程用的相對工作量，不是秒數或候選排序用的冷攤提估價。逐列回報、未決原因及查詢的快取行為見 [Dispatch inspection](../../lib/zcu_tools/simulate/evolution/README.md#dispatch-inspection)。例如呼叫端可把固定 Hamiltonian 下的腔衰減組成一個矩陣交給 `ModelSource`，由引擎保留該矩陣各分量間的相干轉移。
 
-**邊界。** 這是演化層目前的公開介面，遷移前適用。 Kernel、dispatch、scheduler 與 cache 都是內部實作。查詢不寫 routing history 或登記重用事實，也不改變下一次 evolve 的路由或 density。Guard preparation 在查詢返回時釋放，source 仍可填入模型快取與 shift registration。量測層可借出 `RoutingHistory`，也可指定整次 acquire 的候選白名單；逐段仍由 dispatch 選路及驗證。這兩個控制不進物理 YAML、`AcquireRequest`、實驗 cfg 或 program binding。沒有逐段 family 對照、callback、偏好順序或公開 kernel registry。固定單一候選可以略過成本捷徑。白名單或 pin 都不能略過前置條件或 guard；`multitone_gate` 的建構後例外見[效率和驗證規則](#先求效率正確性事後補)。借用、清除及無可用候選時的錯誤契約見 [Accuracy, failures and lifecycle](../../lib/zcu_tools/simulate/evolution/README.md#accuracy-failures-and-lifecycle)。完整 collapse operators 只由固定 Hamiltonian 的 CPU `dop853` 求解。其他 family 和 backend 不接受帶完整 jump 的列，現有 guards 不放寬；不帶 jump 的路徑行為不變。FTF、Fock 排列及模型組成留在呼叫端，不為完整 jump 增設第二套 model-source API。
-
-選路搬出 Engine、逐段指定與略過 guard 已裁定、尚未實作。見[演化工具的公開邊界](draft/evolution-routing-and-bath.md#演化工具的公開邊界)。
+**邊界。** Kernel、dispatcher、scheduler 與 cache 都是內部實作。查詢不寫 routing history 或登記重用事實，也不改變下一次 evolve 的路由或 density。Guard preparation 在查詢返回時釋放，source 仍可填入模型快取與 shift registration。呼叫端可借出 `simulate.routing.RoutingHistory`，在一次選路呼叫限制候選白名單，或指定個別段落的 family。這些政策不進物理 YAML、`AcquireRequest`、實驗 cfg 或 program binding。選路控制見[演化工具的公開邊界](#演化工具的公開邊界)。借用、清除及無可用候選時的錯誤契約見 [Accuracy, failures and lifecycle](../../lib/zcu_tools/simulate/evolution/README.md#accuracy-failures-and-lifecycle)。完整 collapse operators 只由固定 Hamiltonian 的 CPU `dop853` 求解。其他 family 和 backend 不接受帶完整 jump 的列，現有 guards 不放寬；不帶 jump 的路徑行為不變。FTF、Fock 排列及模型組成留在呼叫端，不為完整 jump 增設第二套 model-source API。
 
 **否決的選項。**
 - 為完整 jump 新增第二套 model source：要另定播放、shift、準備與選路契約。
@@ -30,9 +28,53 @@ status: accepted
 - 使用者 2026-11-16 裁定（Git `2c59fcdec`、`0a81af3c7`）。原始討論未入庫；背景見[模擬器測試與量測的分層](../discussions/2026-11-15-simulator-test-measurement-layering.md)。
 - 使用者 2026-11-22 裁定。見[完整 collapse operators 的取捨](../discussions/2026-11-23-evolution-full-collapse-operators.md)。
 
+### 演化工具的公開邊界
+
+**規則。** `simulate.evolution` 提供模型、timeline、執行資源與診斷型別。`Engine` 不選路，也不接受白名單。`simulate.routing` 提供預設選路、白名單、`RoutingHistory`、`inspect_dispatch` 與重用檢查。`routing.evolve` 接受稀疏的 `routes`，每個 `RowKey` 對應一個 `Use` 指令。未列出的段交給預設選路。
+
+**例子。** 傳 `routes={RowKey(0, 17, 2): Use("dop853")}`，指定第 0 批中 point ID 17 拆分後的第 2 段。座標依該次呼叫的批次，不依原始 acquisition。若同時傳入白名單，白名單必須包含 `dop853`。
+
+**邊界。** 這是演化與選路的長期公開契約。呼叫端管理 Engine、ModelSource、借用歷史與自留結果的壽命。`routing.reuse` 以同一 Engine、source、內容鍵、白名單、逐段指令與預算確認能否重用。Kernel class、registry 與建構產物不是公開介面，不提供 callback 或候選偏好順序。`inspect_dispatch` 不接受 `routes`。略過精度的限制見[前置條件、guard 與數值失敗](#前置條件guard-與數值失敗)。
+
+**否決的選項。**
+- 公開 kernel class 或讓環境改寫生成物：會把內部數值表示變成公開契約，改寫後也無法沿用原 guard 判定。
+- 只允許讀取診斷，不讓呼叫端掌握壽命：呼叫端無法管理跨 acquire 的歷史與完整結果。
+
+**依據。** 使用者 2026-12-03、2026-12-06 裁定。原始討論未入庫。
+
+### 環境掌握語意，routing helper 提供預設選路
+
+**規則。** 環境根據接線、控制波形與物理量組裝演化批次。需要接手特定段落時，環境在呼叫 `routing.evolve` 時提供逐段指令。其餘段落由 helper 按數值輸入選路。Helper 讀取各 family 的適用條件、價格與中間產品，kernel 擁有自己的數值 guard。Engine 與 helper 都不辨認裝置架構或實驗名稱。
+
+**例子。** FTF 將 projective read 前綴與後續 span 分成不同批次，並保留 row 到物理狀態的對照。FTF、single 與 six 目前不傳逐段演化指令，批次內的路徑仍由 helper 選擇。
+
+**邊界。** 這是環境與演化層的長期分工。接線與物理語意留在各環境。兩個環境都需要同一套判斷，且能只用中性物理量表達時，才移入 helper。數值分工見[內部允許實質耦合](#內部允許實質耦合dispatch-擁有決策知識)。
+
+**否決的選項。**
+- 讓 Engine 選路：執行資源不持有環境的接線或語意。
+- 讓每個環境重寫預設選路：共用的價格與數值判斷會重複。
+- 在 `simulators` 放共用 helper 或先做環境 hook：中性工具也需要選路，現有逐段入口不需要環境擴充框架。
+
+**依據。** 使用者 2026-11-30、2026-12-03 裁定。原始討論未入庫。
+
+### 前置條件、guard 與數值失敗
+
+**規則。** 無效輸入或指令在入口報錯。算法前置條件不符的候選不能執行。若沒有候選通過精度檢查，`routing.evolve` 採用最早實際試過且能執行的候選。成功回傳前，`guard_failed_by_family` 記下各 family 照跑的邏輯段數，並發一則警告列出 family 與段數。指定 `Use(family, check_guard=False)` 時，仍驗前置條件並建構播放產物，只以 `guard_unchecked_by_family` 記下已完成的段落，不發精度 guard 警告。建構或播放的數值失敗直接拋出，不換路。
+
+**例子。** 同一 π pulse 重複出現在 T1 掃描前綴時，呼叫端可以指定同一 family，並明示略過後續列的精度檢查。診斷將後續列計為未檢查，不能當成通過。共享前綴只在指令也一致時合併，計數仍按採用前綴的 timelines 累計。
+
+**邊界。** 這是演化工具的長期規則。逐段指定不接受 `gate_cache`；白名單仍能選用它，並保留既有的 checked 拒絕。沒有可執行候選時，`NoValidKernel` 說明第一組失敗的列。`inspect_dispatch` 是 checked 查詢，不採用精度拒後照跑的候選，也可能回報 `NoValidKernel`。略過 guard 不能放寬前置條件。結果重用不重新計數或重發 guard 警告。
+
+**否決的選項。**
+- 精度 guard 判不過就拒絕所有演化：沒有其他候選可用時，會捨棄仍可執行的段落。
+- 把明示略過算成通過或判不過：兩者都會錯報未做的檢查。
+- 建構或播放的數值失敗後自動換路：會掩蓋本次選路的實際失敗。
+
+**依據。** 使用者 2026-12-03 裁定。原始討論未入庫。
+
 ### `Engine` 的 GPU backend
 
-**規則。** `Engine` 選的是 `dop853` 的執行裝置，不新增 family，也不讓呼叫端逐段選算法。預設等到第一列符合條件才偵測裝置，按成本選 CPU 或 OpenCL。
+**規則。** `Engine` 的 backend 參數限制 `dop853` 能用的執行裝置，不新增 family。預設等到第一列符合條件才偵測裝置，按成本選 CPU 或 OpenCL。
 
 **例子。** 測試、配對量測或逐位比對要固定 CPU 時，明示 CPU backend。參數、安裝與啟用條件見 [GPU backend](../../lib/zcu_tools/simulate/evolution/README.md#gpu-backend)。
 
@@ -44,7 +86,7 @@ status: accepted
 
 **規則。** `simulate.evolution` 公開凍結數值的 codec、容器、identity 與 solver-free reference I/O。Tools 擁有場景與 metadata 的解讀，tests 擁有獨立 solver 與參考解 producer。凍結數值不入庫，codec 只接顯式路徑，不解析 Git 位置。存放、場景 producer 與跨 process 計時的分工見 [[0072]]。`FROZEN_PHYSICAL_VERSION=3`。Model row 只在非空時寫 `collapse_operators` 或 `coherence_groups`。前者依原順序保存完整跳躍矩陣，後者保存有序的共同浴躍遷線。矩陣元和線振幅皆以 `ns⁻½` 表示。顯式空集合不是缺欄位。沒有群組的模型升版後保留原 identity、pin 和 reference key。
 
-**例子。** 成對計時只讀已備妥的參考解。即使 cache miss 也不就地求解，由 tests 側 producer 按顯式的 manifest-to-solver 對應補出。只補一個場景時，producer 須先找到唯一同名列才讀 payload 或求解。沒有同名列就列出合法名稱；多筆同名則列出來源並報錯。容器欄位、hash 與 key、cache I/O 和單列選取的錯誤契約見 [Frozen numeric inputs and references](../../lib/zcu_tools/simulate/evolution/README.md#frozen-numeric-inputs-and-references)。例如重建不含群組的 v2 場景時，producer 在預設根 `scenes/v1-physical-v3` 寫入 v3 payload，沿用原 pin 和既有參考解。新 capture 寫到 `simulator-debug/v3`。
+**例子。** 成對計時只讀已備妥的參考解。即使 cache miss 也不就地求解，由 tests 側 producer 按顯式的 manifest-to-solver 對應補出。只補一個場景時，producer 須先找到唯一同名列才讀 payload 或求解。沒有同名列就列出合法名稱；多筆同名則列出來源並報錯。容器欄位、hash 與 key、cache I/O 和單列選取的錯誤契約見 [Frozen numeric inputs and references](../../lib/zcu_tools/simulate/evolution/README.md#frozen-numeric-inputs-and-references)。例如重建不含群組的 v2 場景時，producer 在預設根 `scenes/v1-physical-v3` 寫入 v3 payload，沿用原 pin 和既有參考解。新 capture 寫到 `simulator-debug/v3/routing-guards-v1`。
 
 **邊界。** 讀回的是有限的數值模型，不是 Python builder、裝置佈局、routing history 或私有 preparation。容器不解讀 caller metadata，也沒有 solver 欄位。Producer 不 import tools，不從 metadata 或場景名稱猜 solver，失敗不換 solver。Physical 解碼契約變更由 producer 遷移；成對工具核對 physical、scene cache 兩個格式版本與完整 record 身份，不把算法數值版次當作相容性門檻。搬移 owner 不改既有 reference key。v3 reader 拒絕較舊的容器；新預設根不覆寫舊場景或 capture。遇到含完整跳躍矩陣或共同浴群組的 cache miss，不支援對應物理的 solver 必須拒絕，producer 不得發布結果。正式 full-L 參考只由獨立、已驗證相同物理與完整 density 收斂的 solver 產生。
 
@@ -57,15 +99,15 @@ status: accepted
 
 ### 模擬器的測試與量測分層，不做 e2e
 
-**規則。** 模擬器測試與 kernel／family 比較只依賴模擬器，不把 program、編譯、演化和 I/Q 串成一項測試。Kernel／family 比較只計 `Engine.evolve` 的時間。各層各驗一件事：
+**規則。** 模擬器測試與 kernel／family 比較只依賴模擬器，不把 program、編譯、演化和 I/Q 串成一項測試。Kernel／family 比較只計 `routing.evolve` 的時間。各層各驗一件事：
 
-- Kernel：用 `Engine.evolve` 固定候選，以一段輸入對獨立參考解量誤差與耗時。
-- Dispatch：用 `Engine.inspect_dispatch` 查逐列 family、guard 與排程工作量，不演化呼叫端的 density。Guard 仍走 evolve 的路徑，包含自身需要的 ODE，故用小模型。
-- 序列：用手寫多段 `TimelineBatch` 在 `Engine.evolve` 量最終 density 誤差及總耗時。整體有沒有變慢、family 是否保留都在這層判斷。場景按 gate 種類與個數宣告，不逐實驗增加。
+- Kernel：用 `routing.evolve` 的 `families` 固定候選，以一段輸入對獨立參考解量誤差與耗時。
+- Dispatch：用 `routing.inspect_dispatch` 查逐列 family、guard 與排程工作量，不演化呼叫端的 density。Guard 仍走 evolve 的路徑，包含自身需要的 ODE，故用小模型。
+- 序列：用手寫多段 `TimelineBatch` 在 `routing.evolve` 量最終 density 誤差及總耗時。整體有沒有變慢、family 是否保留都在這層判斷。場景按 gate 種類與個數宣告，不逐實驗增加。
 - 前端：驗 program 編譯出的訊號，不演化。
 - Environment：給定 density，驗讀出。FTF 的測試用不演化的 Engine 替身驗交接。
 
-**例子。** 比較兩個 checkout 的序列總耗時時，成對計時直接呼叫 `Engine.evolve`，不經 acquire。精度案例與指標見[測試文件](../../tests/README.md#evolution-精度矩陣)。
+**例子。** 比較兩個 checkout 的序列總耗時時，成對計時直接呼叫 `routing.evolve`，不經 acquire。精度案例與指標見[測試文件](../../tests/README.md#evolution-精度矩陣)。
 
 **邊界。** 各層都重現不了使用者回報的錯時，可以跑一次 e2e 定位。腳本不入庫，不當驗收門檻。整實驗只允許 [`tools.experiment_wall_time`](../../tools/README.md#實驗-run-牆鐘) 入庫：它只量 [manifest](../../tools/data/experiment_wall_time/case-inputs.json) 中由維護者選入的場景，不以註冊清單決定列數。每個場景使用工具自持的 FTF 設定和乾淨 point，開現行 Form，套用場景覆寫，再跑完整 Run。它記錄 Run 牆鐘與分項，不當測試、gate 或精度證據。優化指標是模擬器核心耗時，即該 Run 各次 acquire 的編譯、演化、讀出與 raw materialize 四項之和。Controller、表單、Qt、繪圖、Analyze、Save 與 `ShotReducer` 等 host 處理不計入核心。Raw materialize 由呼叫它的模擬 binding 計時，寫進 [acquire telemetry](../../lib/zcu_tools/simulators/README.md#acquire-telemetry)，工具只彙總。不另建凍結的核心場景：改了實驗就重跑那一列；比較模擬器改動時，前後兩次在同一版實驗上跑。完整核心、下限與報表格式見[工具說明](../../tools/README.md#實驗-run-牆鐘)。速度判定依[模擬器速度目標](#模擬器速度目標)。工具在 `time_scale=0` 下只計送出 Run 到終態，不呼叫 Analyze 或 Save，也不做整庫 guide 盤點。速度判定只涵蓋已選場景；如果引用的 adapter 已不存在，該場景保留未量列。
 
@@ -161,7 +203,7 @@ status: accepted
 
 ### Evolution 輸出合法 density
 
-**規則。** `Engine.evolve` 在回傳點保證 readout density 符合 continuation 的 Hermitian、trace 與最小特徵值條件。不合法的輸出投影回合法 density，但最大元素絕對改動不得超過本次呼叫的 budget。
+**規則。** `routing.evolve` 在回傳點保證 readout density 符合 continuation 的 Hermitian、trace 與最小特徵值條件。不合法的輸出投影回合法 density，但最大元素絕對改動不得超過本次呼叫的 budget。
 
 **例子。** FTF heralded 的純態經 50 ns 高 gain 雙 tone 段走 CPU DP5(4)，最小特徵值為 −2.4e−6。這次輸出的誤差符合 `2e-3` 的參考解精度目標，卻過不了 continuation 的合法性檢查。投影後兩個重現案例都通過；修正約占 evolve 總耗時的 0.05%–0.09%。
 
@@ -233,7 +275,7 @@ status: accepted
 
 FTF cavity drive 使相鄰態能量反轉時，原色散模型仍能算，不重排狀態。警告指出受影響範圍與 gain 共同縮放上限；超限結果不在色散模型有效範圍內。計數方式與上限假設見 [FTF cavity drives](../../lib/zcu_tools/simulators/ftf/environment/README.md#cavity-drives)。
 
-把前置條件、guard 判定與數值失敗分開處理已裁定；guard 不代為拒絕與新的診斷尚未實作。見[遷移後的 guard 契約](draft/evolution-routing-and-bath.md#前置條件guard-與數值失敗)。
+演化不因精度本身拒絕仍可執行的輸入。適用條件與例外見[前置條件、guard 與數值失敗](#前置條件guard-與數值失敗)。
 
 **否決的選項。**
 - 遇到仍可計算的 cavity Stark 反轉就報錯：會擋下合法參數。
@@ -252,7 +294,7 @@ FTF cavity drive 使相鄰態能量反轉時，原色散模型仍能算，不重
 
 **例子。** 若同一 owner 的前窗與 blocks 62、63 相交，後窗只與 block 63 相交，兩窗仍各自保留交集與輸出 column；同一 ADC／owner event 以 blocks 62、63 的 pulses 建立一段場歷史，因此 block 62 的場可以延續到後窗。這不是跨 ADC 共用 pulse list。各 ADC 仍按自己的 receiver delay、grids 與 pulse union 讀出。
 
-**邊界。** Projective collapse 仍在 readout pulse 的裝置時間起點，不隨 ADC delay 移動。跨投影 window 整窗使用最後相交 block 的 owner state，這是事件層近似；FTF 每個 ADC event 仍從 vacuum 起始，不帶入前一事件的殘場。兩項近似及量得的 I/Q 比較見 [FTF 已知近似](../../lib/zcu_tools/simulators/ftf/environment/README.md#known-approximations)。整窗早於第一個 block 的 ADC window 保留 receiver-only grid，只輸出 receiver offset 與 noise，不新增 projection；planner 把 grid 放到該 ADC 沒有 field grids 的既有 event，以維持跨點布局。若現有 event topology 無法表示該 grid，planner 精確指出 ADC、trigger 與原因後 fast fail。FTF 目前沒有 active reset；若新增依賴讀出結果的即時回饋，必須重新評估去程與回程延遲對 qubit 的影響。
+**邊界。** Projective collapse 仍在 readout pulse 的裝置時間起點，不隨 ADC delay 移動。跨投影 window 整窗使用最後相交 block 的 owner state，這是事件層近似。FTF 每個 ADC event 從真空起算，不帶入前一事件的殘場。ADC 估算上一讀終場在下一讀起點剩下的光子；至少 0.01 個就警告，殘場不進 IQ 或 qubit 演化。兩項近似及量得的 I/Q 比較見 [FTF 已知近似](../../lib/zcu_tools/simulators/ftf/environment/README.md#known-approximations)。整窗早於第一個 block 的 ADC window 保留 receiver-only grid，只輸出 receiver offset 與 noise，不新增 projection；planner 把 grid 放到該 ADC 沒有 field grids 的既有 event，以維持跨點布局。若現有 event topology 無法表示該 grid，planner 精確指出 ADC、trigger 與原因後 fast fail。FTF 目前沒有 active reset；若新增依賴讀出結果的即時回饋，必須重新評估去程與回程延遲對 qubit 的影響。
 
 **依據。**
 - 2026-11-21，使用者授權 designer 處理細節，條件是計算正確、機制統一、好維護、知道近似且不造成 bug。原話：「读书时间，这种东西，你只要能确保计算是正确的，然后机制是统一的，好维护，你知道存在这个东西，而且不会造成什么 bug 之类的就好了。那具体上做细节，我没什么意见。」
@@ -266,7 +308,7 @@ FTF cavity drive 使相鄰態能量反轉時，原色散模型仍能算，不重
 
 **例子。** CZ 也能從 charge line 打。不能用程式有無 flux 脈衝決定 CZ 的精度。
 
-**邊界。** 這是各物理模擬環境的長期規則。動態維度的 pilot、`drop(k)`、sampled `multitone_rwa` 抽查及各 family guard 可以按直接比對的計算結果或數值指標選路或定維度。環境依接線與 pulse 物理量接手段落已裁定、尚未實作，見[遷移後的選路分工](draft/evolution-routing-and-bath.md#環境掌握語意routing-helper-提供預設選路)。
+**邊界。** 這是各物理模擬環境的長期規則。動態維度的 pilot、`drop(k)`、sampled `multitone_rwa` 抽查及各 family guard 可以按直接比對的計算結果或數值指標選路或定維度。環境可依接線與 pulse 的物理量接手段落，見[選路分工](#環境掌握語意routing-helper-提供預設選路)。
 
 **否決的選項。**
 - 從脈衝或程式外觀辨認實驗，再切換精度：同一種實驗可以用不同接線和波形做。
@@ -279,7 +321,7 @@ FTF cavity drive 使相鄰態能量反轉時，原色散模型仍能算，不重
 
 **規則。** FTF Stop 不設強制上限，也不設延遲 gate。放點依據是正常參數下，相鄰兩次取消檢查之間的區段在 5 秒內結束。FTF 在每層展開前及每個 projective node 推進前檢查取消。Engine 在每批 geometry 完成後、geometry 合併後、chunk 邊界，以及 WorkPlan population 的 gate inventory 完成後、single-gate pricing 或 usage recording 前檢查。Binding 在 pacing 等待中檢查。當輪需要 raw 時，ADC 在 raw 入口、每個 logical event、每個 point group 與交付前檢查；Binding 在 required-raw 工作完成後、clock credit 前再檢查一次，SoC 只在成功後發佈並前移 index。
 
-**例子。** 改為 chain 之前，`chain/amp_rabi` 的單點 caller 在第 8 次 `Engine.evolve` 的 6,614 個 geometry batches 中途送 Stop；第 3,307 批結束的檢查讀到旗標，沒有開始下一批。該次前綴的最長查詢間隔是 0.578580 秒。WorkPlan 的真實 caller 在 gate inventory 後讀到 Stop，最長前綴查詢間隔是 1.057840 秒；WorkPlan 關閉，沒有記錄該次的新 usage。必要 raw 的 Stop 測試在第一個 physical point group 結束時讀到取消，零輪沒有發布。這些都是局部診斷值，不是端到端延遲保證。實作接縫見 [Evolution README](../../lib/zcu_tools/simulate/evolution/README.md#workplan-and-cache-ownership)、[ADC README](../../lib/zcu_tools/simulate/adc/README.md) 與 [simulation README](../../lib/zcu_tools/program/v2/simulation/README.md)。
+**例子。** 改為 chain 之前，`chain/amp_rabi` 的單點 caller 在第 8 次演化呼叫的 6,614 個 geometry batches 中途送 Stop；第 3,307 批結束的檢查讀到旗標，沒有開始下一批。該次前綴的最長查詢間隔是 0.578580 秒。WorkPlan 的真實 caller 在 gate inventory 後讀到 Stop，最長前綴查詢間隔是 1.057840 秒；WorkPlan 關閉，沒有記錄該次的新 usage。必要 raw 的 Stop 測試在第一個 physical point group 結束時讀到取消，零輪沒有發布。這些都是局部診斷值，不是端到端延遲保證。實作接縫見 [Evolution README](../../lib/zcu_tools/simulate/evolution/README.md#workplan-and-cache-ownership)、[ADC README](../../lib/zcu_tools/simulate/adc/README.md) 與 [simulation README](../../lib/zcu_tools/program/v2/simulation/README.md)。
 
 **邊界。** 5 秒不是驗收門檻。改為 chain 之前的離線、非排他診斷未達整體設計目標；改用 chain 後未重測端到端延遲。量測收據未入庫，不把單點或前綴外推到完整工作量。
 
@@ -333,9 +375,7 @@ FTF cavity drive 使相鄰態能量反轉時，原色散模型仍能算，不重
 
 **例子。** Dispatch 合併各 family 的唯讀 `RowPlan`。Scheduler 不解讀數值內容，原樣交給 apply。Apply 用已完成的 admission 與 frame／chain 決策，不針對當次子集重新分類。型別與傳遞方式見 [Row plans and the kernel seam](../../lib/zcu_tools/simulate/evolution/README.md#row-plans-and-the-kernel-seam)。
 
-**邊界。** 這是演化層目前的內部分工，遷移前適用。 Plan 只活在一次 evolve，不留在 kernel state。排程接縫不作對外擴充框架。`PathDiagnostics` 按 family 計數，builder 與 frame variant 留在內部。不為隔離分類需要的資料而新增 Protocol、registry 或通用 declaration；改一個算法時可能也要改 dispatch。
-
-環境接手物理語意、共用 helper 提供預設選路已裁定、尚未實作。見[遷移後的選路分工](draft/evolution-routing-and-bath.md#環境掌握語意routing-helper-提供預設選路)。
+**邊界。** 這是 routing 與演化層長期的內部分工。Plan 只活在一次 evolve，不留在 kernel state。排程接縫不作對外擴充框架。`PathDiagnostics` 按 family 計數，builder 與 frame variant 留在內部。不為隔離分類需要的資料而新增 Protocol、registry 或通用 declaration；改一個算法時可能也要改 dispatch。
 
 **否決的選項。**
 - 只用宣告介面供選路：會漏掉數值中間結果，選路只好重算。
@@ -387,11 +427,11 @@ FTF 的無驅動等待中，若浴無法分辨 Q1 在 g 或 e，`t4` 會把 Q2 �
 
 ### Projective read 的 Markov chain 表示
 
-**規則。** Single、six 和 FTF 在 triggered nonterminal read 的起點作 DC 能量基底的 rank-1 投影。FTF 把投影後續演化的入射腔場設為真空，同點同層只為來源機率達 floor 的 DC 能階各求一次轉移，不列舉 outcome history。這三種環境把第一次讀出的 populations 與後續各事件的轉移表交給 ADC 的 `ProjectionChain`。ADC 的 raw／trace 沿同一發的 chain 抽樣，保留 herald 與 terminal 的配對。Compact integrated 用逐態 flow counts 算出各事件的 occupancy，再以累積邊界編成共用 category 軸。Bins 給各事件的邊際計數，不是物理狀態的跨事件 joint。各讀出的 noiseless total 由該事件的 counts 乘條件均值後加總。
+**規則。** Single、six 和 FTF 在 triggered nonterminal read 的起點作 DC 能量基底的 rank-1 投影。FTF 把投影後續演化的入射腔場設為真空，同點同層只為來源機率達 floor 的 DC 能階各求一次轉移，不列舉 outcome history。這三種環境把第一次讀出的 populations 與後續各事件的轉移表交給 ADC 的 `ProjectionChain`。ADC 的 raw／trace 沿同一發的 chain 抽樣，保留 herald 與 terminal 的配對。Compact integrated 用逐態 flow counts 算出各事件的 occupancy，再以累積邊界編成共用 category 軸。Bins 給各事件的邊際計數，不是物理狀態的跨事件 joint。各讀出的 noiseless total 由該事件的 counts 乘條件均值後加總。每一讀從真空起算。[殘留光子警告](../../lib/zcu_tools/simulate/adc/README.md#residual-field-between-reads)不改 IQ 或統計。
 
 **例子。** 某點某層的來源態機率低於 floor，就在該點使用 identity 轉移列，即留在原態。不丟質量，不重新正規化，也不看其他點的機率。Floor 為零只移除這項近似。若兩次讀出間態必翻轉，compact 仍只給兩次各自的 g/e 計數；raw／trace 則保留每發的 g→e 或 e→g。見 [ADC README](../../lib/zcu_tools/simulate/adc/README.md) 與 [FTF environment README](../../lib/zcu_tools/simulators/ftf/environment/README.md#projective-migration-evidence)。
 
-**邊界。** 在同一模型且不套 floor 近似時，沿轉移表和枚舉完整路徑再抽樣給出同一物理路徑分佈。這不承諾同 seed 逐發相同，也不把改了腔場、floor 或數值選路的跨版本結果視為已驗相等。Compact bins 不與 raw shots 配對，分類仍讀逐發 IQ。FTF 的跨版本分類與 Program 歸約前 compact 統計尚未驗證。Chain 用量隨點數線性成長，raw 另隨 reps 成長。無 projective read 的路徑及既有 outcome-mixture 入口不變。
+**邊界。** 在同一模型且不套 floor 近似時，沿轉移表和枚舉完整路徑再抽樣給出同一物理路徑分佈。這不承諾同 seed 逐發相同，也不把改了腔場、floor 或數值選路的跨版本結果視為已驗相等。Compact bins 不與 raw shots 配對，分類仍讀逐發 IQ。FTF 的跨版本分類與 Program 歸約前 compact 統計尚未驗證。Chain 用量隨點數線性成長，raw 另隨 reps 成長。無 projective read 的路徑及既有 outcome-mixture 入口不變。把殘場加進 IQ 會讓 integrated 統計依前後態組合分類。FTF 的 24 態案例因此增加到 576 類。FTF `readout_chain_t1` manifest 列（31 個等待點、1,000 reps、6 rounds）在同一台 Colab VM 交錯各跑四筆，優化版 `fbcee9978` 的完整 Run 中位數是基線 `258670daa` 的 1.053×，落在該 VM 的同版波動內。優化版的 readout 每輪都較慢，四筆中位數多 1.479 s。殘場進 IQ 不是主要需求，轉移類別也壓縮讀出加速空間，因此只警告。見[殘場實測](../simulator-attempts/2026-12-09-readout-residual-field-carry.md#實測)。
 
 **依據。**
 - 2026-11-16，使用者要求「模擬器不該有 OOM」，並授權「OOM你就改designer決定」。2026-11-17，使用者以「兩筆追認」覆核 single／six 的 Markov chain、逐點 floor、同 seed 的抽樣差異、人工 bins 與不設 projection 記憶體預算。見 [Projective read 的輸出改成 Markov chain](../discussions/2026-11-17-projection-markov-chain-readout.md)。
