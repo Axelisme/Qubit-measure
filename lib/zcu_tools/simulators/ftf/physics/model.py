@@ -39,11 +39,11 @@ from zcu_tools.simulate.evolution import (
     FluxTerm,
     ModelSource,
     NumericModel,
-    RoutingHistory,
     SecularDrive,
     SecularModel,
     quantize_ns,
 )
+from zcu_tools.simulate.routing import RoutingHistory
 from zcu_tools.simulators.ftf.physics.flux import DELTA
 from zcu_tools.simulators.ftf.physics.local import (
     Matrix,
@@ -257,6 +257,29 @@ class JointModel:
         if subsystem not in (0, 1, 2):
             raise ValueError("subsystem must be F1=0, C=1 or F2=2")
         return self._project(self._charges[subsystem])
+
+    def readout_couplings_ghz(
+        self, *coefficients: tuple[float, float, float]
+    ) -> tuple[Matrix, ...]:
+        """Return one signed coupling matrix in the retained DC basis per cavity.
+
+        Each argument supplies that cavity's full-charge coefficients in GHz,
+        in F1, C, F2 order. Sum the operators before taking any absolute values.
+        An argument with a missing, extra or nonfinite coefficient raises
+        ValueError. Returned GHz matrices are in argument order.
+        """
+        if any(len(row) != 3 or not np.isfinite(row).all() for row in coefficients):
+            raise ValueError(
+                "readout coupling requires three finite coefficients per cavity"
+            )
+        charges = tuple(self.charge_operator(i) for i in range(3))
+        return tuple(
+            sum(
+                (g * n for g, n in zip(row, charges, strict=True)),
+                np.zeros_like(charges[0]),
+            )
+            for row in coefficients
+        )
 
     def flux_operator(self, subsystem: int) -> Matrix:
         """Return d(H/h)/df at DC in retained coordinates, in GHz/Phi0.

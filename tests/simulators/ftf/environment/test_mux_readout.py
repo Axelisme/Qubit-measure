@@ -1,6 +1,6 @@
 """Author-configured mux planning and FTF joint shots, independent of YAML shape."""
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import replace
 from typing import override
 
@@ -18,7 +18,6 @@ from zcu_tools.simulate.adc import (
 from zcu_tools.simulate.boundary import CancellationQuery
 from zcu_tools.simulate.evolution import (
     CaptureBuffer,
-    Engine,
     EvolutionResult,
     ModelSource,
     PathDiagnostics,
@@ -29,6 +28,7 @@ from zcu_tools.simulators.ftf import environment as ftf_module
 
 from tests.core._simulation import TIME_BASE, ticks
 from tests.program._profiles import profile_soccfg
+from tests.simulators._engine import RoutingEngine
 from tests.simulators.ftf.environment._templates import (
     herald_template,
     request,
@@ -412,18 +412,19 @@ def test_open_acquire_rejects_both_readout_generators_across_the_whole_request(
         source.close()
 
 
-class MixedEngine(Engine):
+class MixedEngine(RoutingEngine):
     """Supply a nontrivial joint mixture without performing evolution."""
 
     def __init__(self):
         super().__init__(1)
 
     @override
-    def evolve(
+    def route(
         self,
         source: ModelSource,
         batches: Sequence[TimelineBatch],
         *,
+        families: Collection[str] | None = None,
         budget: float = 1e-3,
         cancel: CancellationQuery | None = None,
         telemetry: bool = False,

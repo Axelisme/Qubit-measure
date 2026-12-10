@@ -5,6 +5,7 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
+from zcu_tools.simulate import routing
 from zcu_tools.simulate.evolution import (
     CaptureBuffer,
     Engine,
@@ -136,11 +137,13 @@ def test_sampled_opencl_price_respects_adjacent_routes(
     families = ("single_tone_rwa", "multitone_rwa", "dop853")
     with (
         closing(case.source),
-        closing(Engine(1, backend="cpu", families=families)) as cpu,
-        closing(Engine(1, backend="auto", families=families)) as auto,
+        closing(Engine(1, backend="cpu")) as cpu,
+        closing(Engine(1, backend="auto")) as auto,
     ):
         for engine, family in ((cpu, "multitone_rwa"), (auto, expected)):
-            query = engine.inspect_dispatch(case.source, (batch,))
+            query = routing.inspect_dispatch(
+                engine, case.source, (batch,), families=families
+            )
             assert {row.family for row in query.rows[1 - sampled_segment :: 2]} == {
                 neighbor_family
             }
@@ -160,12 +163,15 @@ def test_sampled_price_queries_reuse_only_a_decisive_device_check(
     families = ("multitone_rwa", "common_frame", "dop853")
     with (
         closing(case.source),
-        closing(Engine(1, backend="cpu", families=families)) as cpu,
-        closing(Engine(1, backend="auto", families=families)) as auto,
+        closing(Engine(1, backend="cpu")) as cpu,
+        closing(Engine(1, backend="auto")) as auto,
         closing(Engine(1, backend="auto")) as default,
     ):
         assert {
-            row.family for row in cpu.inspect_dispatch(case.source, (batch,)).rows
+            row.family
+            for row in routing.inspect_dispatch(
+                cpu, case.source, (batch,), families=families
+            ).rows
         } == {"multitone_rwa"}
         # One consumer cannot repay even its CPU probe. A device cannot alter
         # the family, so the query does not check hardware for this smaller group.
@@ -183,17 +189,25 @@ def test_sampled_price_queries_reuse_only_a_decisive_device_check(
                 for t in batch.tracks
             ),
         )
-        assert auto.inspect_dispatch(case.source, (small,)).rows[0].family == "dop853"
         assert (
-            default.inspect_dispatch(case.source, (small,)).rows[0].family == "dop853"
+            routing.inspect_dispatch(auto, case.source, (small,), families=families)
+            .rows[0]
+            .family
+            == "dop853"
+        )
+        assert (
+            routing.inspect_dispatch(default, case.source, (small,)).rows[0].family
+            == "dop853"
         )
         assert not events
         expected = "dop853" if available else "multitone_rwa"
         for _ in range(2):
-            query = auto.inspect_dispatch(case.source, (batch,))
+            query = routing.inspect_dispatch(
+                auto, case.source, (batch,), families=families
+            )
             assert {row.family for row in query.rows} == {expected}
         assert events == (["check", "cached"] if available else ["check"])
-        result = auto.evolve(case.source, (batch,))
+        result = routing.evolve(auto, case.source, (batch,), families=families)
         assert result.paths.segments_by_kernel == {expected: count}
         assert events.count("check") == 1
 
@@ -208,8 +222,8 @@ def test_default_eligible_opencl_wave_keeps_the_original_gpu_competition(
         closing(Engine(1, backend="cpu")) as cpu,
         closing(Engine(1, backend="auto")) as auto,
     ):
-        cpu_query = cpu.inspect_dispatch(case.source, (case.batch,))
-        gpu_query = auto.inspect_dispatch(case.source, (case.batch,))
+        cpu_query = routing.inspect_dispatch(cpu, case.source, (case.batch,))
+        gpu_query = routing.inspect_dispatch(auto, case.source, (case.batch,))
     assert {row.family for row in cpu_query.rows} == {"multitone_gate"}
     assert {row.family for row in gpu_query.rows} == {"dop853"}
     assert events == ["check", "cached"]
@@ -237,8 +251,10 @@ def test_gate_offer_does_not_rebuild_a_refused_common_frame_on_gpu_route(
     legacy = ("multitone_rwa", "common_frame", "dop853")
     with closing(coherent_source(model)) as source:
         for families in (legacy, (*legacy, "multitone_gate")):
-            with closing(Engine(1, backend="auto", families=families)) as engine:
-                paths = engine.evolve(source, (batch,), telemetry=True).paths
+            with closing(Engine(1, backend="auto")) as engine:
+                paths = routing.evolve(
+                    engine, source, (batch,), telemetry=True, families=families
+                ).paths
             assert paths.routing["dop853"].opencl_rows == 24
             assert paths.routing["common_frame"].prepare_builds == 1
 
@@ -272,9 +288,9 @@ def test_gpu_consumers_do_not_repay_the_cpu_prefix_gate(
         closing(Engine(1, backend="cpu")) as cpu,
         closing(Engine(1, backend="auto")) as accelerated,
     ):
-        cpu_result = cpu.evolve(case.source, batches, telemetry=True)
-        auto_result = accelerated.evolve(
-            case.source, batches, telemetry=True, capture=capture
+        cpu_result = routing.evolve(cpu, case.source, batches, telemetry=True)
+        auto_result = routing.evolve(
+            accelerated, case.source, batches, telemetry=True, capture=capture
         )
 
     cpu_paths, auto_paths = cpu_result.paths, auto_result.paths

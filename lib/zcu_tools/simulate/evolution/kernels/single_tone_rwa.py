@@ -9,10 +9,11 @@ from numba import njit
 from numpy.typing import NDArray
 from scipy.linalg import expm
 
-from ..kernel import ApplyContext, KernelContext, Prepared, SegmentTable
+from ..kernel import ApplyContext, GuardResult, KernelContext, Prepared, SegmentTable
 from ..secular import SecularModel
 from ..workplan import WorkPlan
 from ._dop853 import tolerances
+from ._rwa_domain import constant_row_supported
 from ._rwa_fourier import (
     EDGE_GHZ,
     RWACoefficients,
@@ -503,6 +504,25 @@ class SingleToneRWAKernel:
                 context.work_plan,
             ).accepted
         return accepted
+
+    def assess_guard(
+        self, table: SegmentTable, rows: NDArray[np.int64], context: KernelContext
+    ) -> GuardResult:
+        reason = "requires one constant tone with |carrier| >= 0.05 GHz at fixed flux"
+        accepted = (
+            self.guard(table, rows, context)
+            if context.check_guard
+            else np.zeros(len(rows), dtype=bool)
+        )
+        executable = accepted.copy()
+        executable[~accepted] = [
+            constant_row_supported(table, int(row)) for row in rows[~accepted]
+        ]
+        if not context.check_guard:
+            return GuardResult(executable, precondition=reason)
+        return GuardResult(
+            accepted, accuracy_failed=executable & ~accepted, precondition=reason
+        )
 
     def prepare_keys(
         self, table: SegmentTable, rows: NDArray[np.int64], context: KernelContext

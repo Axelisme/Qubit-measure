@@ -141,7 +141,7 @@ soccfg = load_soccfg(board_yaml)
 env = ftf(configuration, soccfg=soccfg, time_scale=0)
 ```
 
-取數完成後呼叫 `env.close()` 釋放引擎，另用 `finally` 關閉自己持有的裝置。
+環境不需要關閉。不再引用後由 GC 或程序結束釋放引擎；要在同一程序重建大模型前提早釋放，可呼叫 `env.close()`，一次釋放引擎並關閉裝置。
 若要排除 startup preparation 的計時，先呼叫 `env.wait_ready()` 再啟動 timer。
 也可在工作副本設定 `numerics.time_scale: 0`。預設 `time_scale=None` 時 builder 使用 YAML 值。
 

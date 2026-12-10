@@ -115,7 +115,7 @@ ADR 宣告 package 之間的依賴方向時，同時在 `.importlinter` 建立�
 原則：演算法參數有更好的證據就換；模擬器參數只為測試目標調整，結果須標明假設，見[演算法參數看證據，模擬器參數看測試目標](draft/simulation-environments.md#演算法參數看證據模擬器參數看測試目標)。
 原則：模型設定只接受等向接收雜訊的單一 PSD，見[等向接收雜訊](draft/simulation-environments.md#等向接收雜訊)。
 原則：family 的完整序列最終精度合格就只比耗時，刪除前先補同型態長序列證據，見 [ADR-0078](0078-evolution-module-boundary.md#family-去留合格只比耗時)。
-原則：模擬器分層測試，不做 e2e 測試。只允許一支量手選場景的整實驗 Run 牆鐘工具，kernel／family 比較仍只量 `Engine.evolve`，見 [ADR-0078](0078-evolution-module-boundary.md#模擬器的測試與量測分層不做-e2e)。
+原則：模擬器分層測試，不做 e2e 測試。只允許一支量手選場景的整實驗 Run 牆鐘工具，kernel／family 比較仍只量 `routing.evolve`，見 [ADR-0078](0078-evolution-module-boundary.md#模擬器的測試與量測分層不做-e2e)。
 原則：掃描格點及有 acquire 的逐次評估，模擬核心耗時平均不超過 0.1 秒。無軸 shots 仍用整次 180 秒，外推另報，見 [ADR-0078〈模擬器速度目標〉](0078-evolution-module-boundary.md#模擬器速度目標)。
 原則：先守速度目標，誤差在 `1e-2` 內選快的；只為守時間才接受超過並記錄，達 `1e-1` 不採用，見 [ADR-0078〈歷史控制與精度驗收〉](0078-evolution-module-boundary.md#歷史控制與精度驗收)。
 原則：優化只量目標實驗前後，先做便宜的正確性對照，再補獨立參考；影響實機、存檔或使用者結果則先驗再落地，見 [ADR-0078](0078-evolution-module-boundary.md#先求效率正確性事後補)。
@@ -144,7 +144,7 @@ ADR 宣告 package 之間的依賴方向時，同時在 `.importlinter` 建立�
 
 - [0086 — 模擬器章程](0086-simulator-charter.md)：方法驗證、支援格、機制影響與成本門檻、共用耗散目標與變更流程。
 
-改模擬器時的流程與自查見 [模擬器維護規則](../../lib/zcu_tools/simulate/maintenance.md)。
+改模擬器時的步驟見 [模擬器維護流程](../../lib/zcu_tools/simulate/maintenance.md)。
 
 局部分析／預測契約見 [fluxdep](../../lib/zcu_tools/analysis/fluxdep/README.md)、[fitting](../../lib/zcu_tools/analysis/fitting/README.md) 與 [prediction](../../lib/zcu_tools/simulate/fluxonium/README.md)；waveform 資產契約見 [repository 參考](../../lib/zcu_tools/resources/waveform_assets.md)。
 
@@ -161,7 +161,7 @@ ADR 宣告 package 之間的依賴方向時，同時在 `.importlinter` 建立�
 - [模擬器獨立成 package](draft/simulator-standalone-package.md)：使用者預計把模擬器拆成 `zcu_tools` 依賴的獨立 package；目前只做到封閉子模塊，拆分未排。
 
 - [模擬環境、FTF preset 與參數檔](draft/simulation-environments.md)：模擬環境與 FTF preset 的草稿及歷史驗證範圍，compiler owner 見 [[0083]]。
-- [演化選路與共用耗散的遷移契約](draft/evolution-routing-and-bath.md)：環境接手選路、公開工具、guard 診斷及共用 bath owner。現行契約見 [[0078]]。
+- [共用耗散的遷移契約](draft/evolution-routing-and-bath.md)：尚未完成的共用 bath owner。現行選路與 guard 契約見 [[0078]]。
 - [GUI 事件收合](draft/remote-event-coalescing.md)：GUI 訂閱端依 payload type 與 tab 的 per-tick 收合尚未落實；cfg 表單 snapshot 收合已實作。
 - [Operation 關閉與 disconnect](draft/operation-lifecycle-boundaries.md)：shutdown 期限、無 handle 背景工作與 GUI device/factory owner 的未落實目標。
 - [Timeline 控制結構的完備性](draft/control-flow-completeness.md)：迴圈的 continue／break 只留設計、不實作。Branch 是否改寫成跳轉未定。已實作的跳轉規則見 [[0083]]。

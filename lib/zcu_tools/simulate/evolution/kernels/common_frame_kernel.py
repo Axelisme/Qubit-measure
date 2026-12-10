@@ -19,9 +19,10 @@ from .common_frame import (
     CommonFrame,
     CommonFrameAdmission,
     admit_common_frame,
-    advance_admitted_common_frame,
+    advance_common_frame_row,
     build_common_frame,
     coefficient_keys,
+    with_guard_indicators,
 )
 
 
@@ -93,6 +94,7 @@ class CommonFrameKernel:
                     model,
                     tuple(int(v) for v in table.tone_port[row, :count]),
                     table.tone_frequency_ghz[row, :count],
+                    check_guard=context.check_guard,
                 )
             )
         context.work_plan.routing.built(self.name, len(frames))
@@ -114,9 +116,17 @@ class CommonFrameKernel:
         indices = prepared_key_indices(prepared.keys, keys)
         if indices is None:
             return None
-        accepted = []
-        for row, key in zip(rows, keys, strict=True):
+        accepted = np.zeros(len(rows), dtype=bool)
+        executable = np.zeros(len(rows), dtype=bool)
+        if context.check_guard:
+            frames = tuple(with_guard_indicators(frame) for frame in prepared.frames)
+            if any(a is not b for a, b in zip(frames, prepared.frames, strict=True)):
+                prepared = CommonFramePrepared(prepared.keys, frames)
+        for index, (row, key) in enumerate(zip(rows, keys, strict=True)):
             frame = prepared.frames[indices[key.tobytes()]]
+            executable[index] = frame.channels.denominator_min > 1e-10
+            if not context.check_guard:
+                continue
 
             def build(row=int(row), frame=frame) -> CommonFrameAdmission:
                 context.work_plan.routing.admitted(self.name, 1)
@@ -125,9 +135,12 @@ class CommonFrameKernel:
             admission = context.work_plan.fact(
                 _admission_key(table, int(row), frame), build
             )
-            accepted.append(admission.accepted)
+            accepted[index] = admission.accepted
         return GuardResult(
-            np.array(accepted, dtype=bool), (GuardPreparation(prepared.keys, prepared),)
+            accepted if context.check_guard else executable,
+            (GuardPreparation(prepared.keys, prepared),),
+            accuracy_failed=executable & ~accepted if context.check_guard else None,
+            precondition="requires a nonzero SW denominator at fixed flux",
         )
 
     def guard_prepared(
@@ -174,19 +187,12 @@ class CommonFrameKernel:
         states: NDArray[np.complex128],
         context: ApplyContext,
     ) -> NDArray[np.bool_]:
-        """Consume the exact dispatch admission, never reassess or fall back."""
+        """Play the selected valid frame, without reassessing accuracy."""
         context.require_no_plan()
         if not isinstance(prepared, CommonFramePrepared):
             raise TypeError("common-frame requires its own preparation")
         for index, (row, key) in enumerate(zip(rows, key_index, strict=True)):
-
-            def missing() -> CommonFrameAdmission:
-                raise RuntimeError("common-frame apply requires dispatch admission")
-
-            admission = context.work_plan.fact(
-                _admission_key(table, int(row), prepared.frames[key]), missing
-            )
-            states[index] = advance_admitted_common_frame(
-                prepared.frames[key], table, int(row), states[index], admission
+            states[index] = advance_common_frame_row(
+                prepared.frames[key], table, int(row), states[index]
             )
         return np.zeros(len(rows), dtype=bool)

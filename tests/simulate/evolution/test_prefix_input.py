@@ -7,6 +7,7 @@ from threading import Event
 import numpy as np
 import pytest
 from scipy.integrate import solve_ivp
+from zcu_tools.simulate import routing
 from zcu_tools.simulate.evolution import (
     DriveTrack,
     Engine,
@@ -150,16 +151,22 @@ def test_plateau_routing_preserves_reusable_dyson_inputs(history):
     else:
         expected = {"floquet_period": 2, "dyson": 2, "t4": 2}
     # Isolate period/Dyson input reuse from the constant single-tone RWA route.
-    with closing(Engine(1, families=("t4", "dyson", "floquet_period", "t6"))) as solver:
-        result = solver.evolve(src, (b,), cancel=Event())
+    with closing(Engine(1)) as solver:
+        result = routing.evolve(
+            solver,
+            src,
+            (b,),
+            cancel=Event(),
+            families=("t4", "dyson", "floquet_period", "t6"),
+        )
     assert result.paths.segments_by_kernel == expected
 
 
 def test_dispatch_query_reports_uncomputed_driven_prefix_input():
     with closing(source()) as src, closing(Engine(1)) as solver:
-        query = solver.inspect_dispatch(src, (batch(),))
+        query = routing.inspect_dispatch(solver, src, (batch(),))
     dependent = [row for row in query.rows if row.start_ns == 3.0]
-    assert [row.key.point for row in dependent] == [0, 1]
+    assert [row.key.point_id for row in dependent] == [0, 1]
     assert all(row.status == "needs_prefix_input" for row in dependent)
     assert all(row.family is None and row.candidates == () for row in dependent)
 
@@ -173,14 +180,16 @@ def test_distinct_long_plateau_retains_dyson():
     b = replace(b, end_ns=np.full(2, 10004.0))
     b = replace(b, tracks=(pre, probe))
     with closing(Engine(1)) as solver:
-        result = solver.evolve(src, (b,), cancel=Event())
+        result = routing.evolve(solver, src, (b,), cancel=Event())
     assert result.paths.segments_by_kernel == {"floquet_period": 2, "dyson": 2, "t4": 2}
 
 
 def test_shared_prefix_duration_counts_every_adopting_timeline():
     src, timeline, kernel = source(), batch(), ObservedDyson()
     with closing(engine(kernel)) as solver:
-        result = solver.evolve(src, (timeline,), cancel=Event(), telemetry=True)
+        result = routing.evolve(
+            solver, src, (timeline,), cancel=Event(), telemetry=True
+        )
     assert hasattr(result.paths, "duration_ns_by_kernel"), (
         "shared-prefix diagnostics need logical duration"
     )
@@ -194,7 +203,7 @@ def test_shared_prefix_duration_counts_every_adopting_timeline():
 def test_shared_driven_input_matches_dop853_and_stays_evolve_local():
     src, b, kernel = source(), batch(), ObservedDyson()
     with closing(engine(kernel)) as solver:
-        result = solver.evolve(src, (b,), cancel=Event())
+        result = routing.evolve(solver, src, (b,), cancel=Event())
         shared = [rho for starts, rho in kernel.inputs if np.all(starts == 3.0)]
         assert len(shared) == 1
         assert abs(shared[0][0, 1]) > 0.1
@@ -206,7 +215,7 @@ def test_shared_driven_input_matches_dop853_and_stays_evolve_local():
         )
         kernel.inputs.clear()
         other = source(np.diag([0.0, 1.0]).astype(complex))
-        changed = solver.evolve(other, (b,), cancel=Event())
+        changed = routing.evolve(solver, other, (b,), cancel=Event())
         other_shared = [rho for starts, rho in kernel.inputs if np.all(starts == 3.0)]
         assert len(other_shared) == 1
         assert np.max(abs(other_shared[0] - shared[0])) > 0.1
@@ -233,7 +242,7 @@ def test_shared_driven_input_matches_dop853_and_stays_evolve_local():
 def test_any_changed_prefix_parameter_prevents_input_sharing(parameter):
     src, b, kernel = source(), batch(), ObservedDyson()
     with closing(engine(kernel)) as solver:
-        solver.evolve(src, (b,), cancel=Event())
+        routing.evolve(solver, src, (b,), cancel=Event())
         assert any(np.all(starts == 3.0) for starts, _ in kernel.inputs)
         kernel.inputs.clear()
         pre = b.tracks[0]
@@ -262,7 +271,7 @@ def test_any_changed_prefix_parameter_prevents_input_sharing(parameter):
             values[1] += 0.01
             pre = replace(pre, **{parameter: values})
         b = replace(b, tracks=(pre, b.tracks[1]))
-        solver.evolve(src, (b,), cancel=Event())
+        routing.evolve(solver, src, (b,), cancel=Event())
         assert not any(np.all(starts == 3.0) for starts, _ in kernel.inputs)
 
 
@@ -273,7 +282,7 @@ def test_driven_prefix_population_bound_uses_the_actual_coherent_input(gain, acc
         b, tracks=(b.tracks[0], replace(b.tracks[1], amplitude=np.full(2, gain)))
     )
     with closing(engine(kernel)) as solver:
-        result = solver.evolve(src, (b,), cancel=Event())
+        result = routing.evolve(solver, src, (b,), cancel=Event())
     assert (result.paths.segments_by_kernel.get("dyson", 0) == 2) == accepted
     assert any(np.all(starts == 3.0) for starts, _ in kernel.inputs) == accepted
 
@@ -321,7 +330,7 @@ def test_nested_shared_prefixes_use_their_own_known_input():
     with closing(
         Engine(1, kernels=tuple(replacements.get(k.name, k) for k in REGISTRY))
     ) as solver:
-        result = solver.evolve(src, (b,), cancel=Event())
+        result = routing.evolve(solver, src, (b,), cancel=Event())
     inputs = {float(start): rho for start, rho in applications}
     bound = {float(starts[0]): rho for starts, rho in kernel.inputs}
     for start in (3.0, 4.5):
@@ -364,6 +373,6 @@ def test_diagonal_source_shared_kernel_output_keeps_its_bitwise_baseline():
 
     b = replace(batch(), tracks=(track(0.0, 3.0, 0.4, 0.0005),), end_ns=np.full(2, 3.0))
     with closing(source()) as src, closing(engine(PinnedDyson())) as solver:
-        result = solver.evolve(src, (b,), cancel=Event())
+        result = routing.evolve(solver, src, (b,), cancel=Event())
     assert result.paths.segments_by_kernel == {"dyson": 2}
     replace(b, start_ns=b.end_ns, initial_densities=result.densities)

@@ -244,7 +244,8 @@ def single_gate_costs(
             for row in family.rows:
                 key = canonical[row]
                 inventory[key] = inventory.get(key, 0) + 1
-                group.setdefault((key, fixed_flux(table, row)), row)
+                if row not in plan.unchecked_rows:
+                    group.setdefault((key, fixed_flux(table, row)), row)
             scale = (len(source.model(family.level).energies_ghz) / 16) ** 3
             costs.append(
                 GateFamilyCost(

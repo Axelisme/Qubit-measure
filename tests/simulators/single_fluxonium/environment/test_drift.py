@@ -86,10 +86,7 @@ def environment(config, root: Path, clock: SimulationClock):
     try:
         yield env
     finally:
-        try:
-            env.close()
-        finally:
-            env.devices.close_all_devices()
+        env.close()
 
 
 @pytest.mark.sim

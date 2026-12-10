@@ -57,7 +57,8 @@ class ReadoutEvent:
 
     pulses: coherent incident pulses sharing one CTMC path. Empty means no
         physical field: observed grids emit receiver offset and noise only,
-        without CTMC or cavity propagation.
+        without CTMC or cavity propagation. For the residual-field diagnostic,
+        put positive-duration owner tones first, then any earlier window members.
     grids: ADC windows in channel-local trigger order, sharing that path.
         Empty means this ADC does not observe the event and emits no read column.
         Windows may include lookback, gaps and ringdown.

@@ -29,20 +29,23 @@ The outer `EnvironmentSnapshot` retains all seven raw currents and the full
 six-system settings identity. Bound drivers survive registry removal or rename;
 no acquisition restores startup currents.
 
-The host calls `env.close()` after acquisitions finish, then closes its devices separately.
-Backend close leaves all seven DC drivers untouched. Delivered raw sources retain their
+The environment needs no cleanup; see [environment ownership](../../README.md#environment-ownership).
+Optional `env.close()` after acquisitions finish releases the six backends and closes all seven DC drivers. Delivered raw sources retain their
 noiseless ADC inputs after later acquisitions and backend close.
 
-Pass `history=RoutingHistory()` from `zcu_tools.simulate.evolution` to lend one
+Pass `history=RoutingHistory()` from `zcu_tools.simulate.routing` to lend one
 history to all six model sources, including rebuilt sources. Closing the backend
 does not clear borrowed history. With `history=None`, each source owns a separate
 history. After acquires drain, `history.clear()` forces fresh solves without
 resetting sampling streams, simulated time or model caches.
 `families={"t4", "dop853"}` restricts every cavity's evolution spans, including
-projective continuations. Unknown names raise at construction; an unavailable
-domain raises at acquire without bypassing guards or falling back outside the
-whitelist. Omitting both keywords preserves default routing. Neither control
-belongs in physical YAML or program cfg.
+projective continuations. Each single-cavity source passes the allowlist to
+`routing.evolve` and `routing.reuse`. Unknown names raise at construction.
+Routing never falls back outside the allowlist. If no allowed candidate can
+run, acquire raises; a checked but executable accuracy refusal can still run
+with a warning. Omitting both keywords keeps default routing. The factory does
+not expose per-segment instructions. Neither control belongs in physical YAML
+or program cfg.
 
 `workers` selects each cavity Engine's parallel width across timelines and
 keeps the direct-call default of 1. Values below 1 raise `ValueError` through
@@ -122,7 +125,12 @@ ADC, templates and layouts. Different sources may have different topologies.
 
 Each cavity prepares one complete projection history through single's public
 `prepare_readouts`. An ADC may omit herald or terminal observations without
-losing their logical event identity. ADCs observing the same event share its
+losing their logical event identity. ADC starts every read from vacuum.
+The [ADC residual-field diagnostic](../../../simulate/adc/README.md#residual-field-between-reads)
+runs once per cavity preparation and reports original acquire point numbers,
+not cavity group row numbers. Residual fields do not affect simulated IQ or
+qubit evolution.
+ADCs observing the same event share its
 CTMC path. Independent cavities keep separate histories and sampling streams.
 Projection uses rank-1 DC energy states, not groups inferred from IQ separation.
 ADC jumps during herald affect IQ but do not feed back into later evolution.
@@ -143,6 +151,24 @@ Q1's seed selects the environment root stream. The largest per-qubit
 `numerics.time_scale` multiplies the round's physical duration, computed from reps
 and every point's timeline plus relaxation. All six default to 1.0 (physical
 time); all must be zero to disable waiting. Stop interrupts pacing at 10 ms checkpoints.
+
+### Readout photon limit
+
+Each routed cavity uses the same
+[critical and steady-state photon formulas](../../single_fluxonium/environment/README.md#readout-photon-limit)
+as single fluxonium, evaluated at its own DC point. At each readout start,
+check only levels with at least 1% population. For each such level `k`,
+compare `n_bar,k` with its own limit `n_max,k = c_k × n_crit,k`. Each cavity
+has its own per-level calibration `c_k`, not a YAML option. A level without a
+calibrated value uses `c_k = 1`. A mux acquire does not add photon counts from
+different cavities or count a cavity again for another ADC.
+
+If any checked level has `n_bar,k > n_max,k`, acquire end emits one
+`UserWarning` per exceeding cavity. It names the cavity (Q1–Q6) and the
+level with the largest `n_bar,k / n_max,k` across the acquire. It reports
+that level's photon count, limit, strictest neighboring level and gain scale
+`sqrt(n_max,k / n_bar,k)`. It also lists the peak population of each level
+that reached 1% at a readout start.
 
 ## Independent coherence drift
 

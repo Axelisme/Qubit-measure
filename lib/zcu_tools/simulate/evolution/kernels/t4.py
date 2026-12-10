@@ -7,7 +7,7 @@ from numba import njit
 from numpy.typing import NDArray
 from scipy.linalg import expm
 
-from ..kernel import ApplyContext, KernelContext, Prepared, SegmentTable
+from ..kernel import ApplyContext, GuardResult, KernelContext, Prepared, SegmentTable
 from ..secular import FluxLevel
 from ._secular import (
     CoupledCoherences,
@@ -72,6 +72,14 @@ class T4:
         source, budget = context.source, context.budget
         del source, budget
         return table.tones[rows] == 0
+
+    def assess_guard(
+        self, table: SegmentTable, rows: NDArray[np.int64], context: KernelContext
+    ) -> GuardResult:
+        return GuardResult(
+            self.guard(table, rows, context),
+            precondition="requires an idle segment at fixed flux",
+        )
 
     def prepare_keys(
         self, table: SegmentTable, rows: NDArray[np.int64], context: KernelContext

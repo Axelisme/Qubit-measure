@@ -30,7 +30,7 @@ YAML 不是通用 environment DSL。Launcher／runtime 不辨識 FTF 欄位，�
 
 2026-10-14，使用者比較傳入 controller 與回傳環境兩種方案，裁決：「考慮到要與gui解耦，我選第二種方案。」Builder 不接收 GUI controller，回傳具名結構中的已組裝 Python 物件。一般 `load_environment` API 保留可信 Python 檔的零參數 `build_environment()` 契約。FTF startup 與 Notebook 則直接呼叫公開 `zcu_tools.simulators.ftf.environment.ftf(...)`，不再另設 `environment.py` 薄包裝。GUI 不解析 FTF 參數或依描述重建 backend。
 
-`SimulationEnvironment` 包含已綁定的 soc、匹配的 soccfg、已註冊具名裝置的 devices: DeviceManager，以及不含模型真值的公開 description。Builder 成功回傳後，caller 負責安排清理。Notebook 直接使用並清理 manager；GUI 腳本則經公開 facets 安裝 SoC 並逐一 register 已建 drivers，不把 environment manager 注入 session。GUI 只接管成功 register 的 driver，SoC 仍由 caller 擁有，不假設通用 close 方法。
+`SimulationEnvironment` 包含已綁定的 soc、匹配的 soccfg、已註冊具名裝置的 devices: DeviceManager，以及不含模型真值的公開 description。Builder 成功回傳後，環境不需要清理，見 [ADR-0072〈獨立模擬的組裝與清理〉](../0072-module-boundaries.md#獨立模擬的組裝與清理)。Notebook 直接使用；GUI 腳本則經公開 facets 安裝 SoC 並逐一 register 已建 drivers，不把 environment manager 注入 session。GUI 擁有安裝的 SoC 與成功 register 的 driver，見 [ADR-0064〈啟動腳本交付的資源歸 GUI〉](../0064-process-startup.md#啟動腳本交付的資源歸-gui)。
 
 FTF 範例先讀相鄰 `entry-template.yaml`，建立新 entry 與 global components。接著建立第一個 `initial` point，以 `ctx.context.apply_alias_rows` 初始化該 point 的 aliases。最後組裝環境、install SoC、register devices，GUI 即可從 New Tab 開實驗。它不依賴 `create_entry` CLI。建 entry／component 與 alias Apply 都走既有資源 owner，不由腳本自行寫 entry 檔案。
 
@@ -40,7 +40,7 @@ FTF、single_fluxonium 與 six_fluxonium 的 startup 都讀同目錄、不納入
 
 使用者與 agent 調整模擬設定都修改 YAML 工作副本，不以程式覆寫參數取代操作。例如關閉 six_fluxonium 的 pacing，就把六顆 qubit 的 `numerics.time_scale` 設為 0，不為 `six_fluxonium()` 新增覆寫參數。FTF 既有的 `time_scale` 覆寫只供測試使用。2026-10-26，使用者裁決：「我觉得你就直接改 YAML 档就好了，这个 YAML 档就是让人调的。而且为什么是直接读 default？ 我以为应该是读类似 ftf.yaml 这样子的东西。我不知道为什么 ftf 会有一个控制参数来复写，我是不希望啊，我知道了啦，这个是拿来测试用的，如果测试需要的话那就算了，但你自己使用的话应该是用用户的角度，也就是修改 YAML 档才对。」
 
-Builder 回傳前失敗，由 builder 清理已建立資源。回傳成功後，腳本在第一個可能失敗的交付前登記 on_close，並只在 register 成功後記錄交給 GUI 的名稱。模擬資料來源繼續透過 environment manager 借用 drivers。Close callback 先從該 manager drop 已交付名稱而不 close，再關未交付 drivers，之後 GUI 才關自己接管的 drivers，避免雙關。未捕捉的腳本失敗保留已完成工作與 cleanup 登記，不回退正常模式或白雜訊。部分 close 失敗保留診斷，不宣稱清理成功，也不自動 retry。
+Builder 回傳前失敗，由 builder 清理已建立資源。回傳成功後，腳本以 `release=environment.close` 安裝 SoC，register 每個 driver 後從 environment manager 移出，不登記 on_close。模擬資料來源在建構時取得自己的 driver 引用，移出不影響取數。GUI 關閉時先卸載 SoC 並呼叫 release，再關閉自己接管的 drivers。未捕捉的腳本失敗保留已完成工作，不回退正常模式或白雜訊。2026-12-10 使用者裁定移除原本的 on_close 清理序列。
 
 正常關閉遵守既有 operation／Run gate，先 drain 再反序執行 callbacks，最後關閉 GUI 管理的 drivers。Device 的同名 live 不被替換，記得但未連線列只由腳本明確 remember，不由 framework persistence 回填。這不新增通用交易框架。
 
@@ -281,7 +281,7 @@ Photon dephasing 使用 joint-state resonator pull 的完整差、total linewidt
 
 ### 分段引擎與 debug capture
 
-FTF acquire 使用 `simulate.evolution.Engine` 的分段算法。FTF 環境換算模板單位、取得 DC 模型，再把 timelines 交給引擎。引擎切段、分類、去重並建立本次演化的 preparation，再以 joblib threading chunks 演化至 readout 起點。引擎在呼叫間保留 routing facts，`FTFSource` 則可保留完整的讀出 preparation 與所選維度。兩者的記憶體預算與失效條件見 [FTF preparation reuse](../../../lib/zcu_tools/simulators/ftf/environment/README.md#preparation-reuse)。
+FTF 環境換算模板單位、取得 DC 模型，再把 timelines 交給 `simulate.routing.evolve`。Routing 負責切段與分類，合併可共享的前綴，安排建立數值 preparation，並將狀態演化至 readout 起點。`simulate.evolution.Engine` 提供執行資源與跨呼叫的選路資料儲存空間。`FTFSource` 仍負責準備讀出，可保留完整的讀出 preparation 與所選維度。兩者的記憶體預算與失效條件見 [FTF preparation reuse](../../../lib/zcu_tools/simulators/ftf/environment/README.md#preparation-reuse)。
 
 離線 Intel OpenCL 建表、U-table library、archive/reuse/validation 發布流程與 persistent exact density records 已移除。FTF 不需要數值資料庫路徑，也沒有 `build_database.py`。選裝 `gpu` extra 可讓合格的 `dop853` rows 在 OpenCL GPU 上執行，見 [GPU backend](../../../lib/zcu_tools/simulate/evolution/README.md#gpu-backend)。這套執行 backend 不做離線建表。引擎內部的週期表與 gate prepare 只在記憶體中重用，不是磁碟建庫機制。Routing-facts 預算不包含模型、solver、ADC、回傳 density 或仍被工作持有的資料，不是 process RAM 上限。
 
@@ -341,7 +341,7 @@ R1、R2 共用 reciprocal、co-located two-port transmission line，包含 off-d
 
 Lookback／acquire_decimated 使用相同有限 pulse 與條件平均場，輸出時域 ADC 資料，不以 TLS／白雜訊替代，也不聲稱生成單 trace 的隨機衰減跳變。不同 acquire 使用各自抽樣流。
 
-不建立 mixing、n/ncrit、短窗、背景 photon occupation 的 runtime 適用域門檻、警告、拒絕或 quality policy。模型假設仍明示，不代表任意設定都準確。必要輸入合法性、未支援操作與真正 solver 失敗仍報錯，非有限或空資料不能冒充成功。
+讀出光子數依[機制目錄的 dispersive 適用上限](../../../lib/zcu_tools/simulators/README.md#dispersive-readout-photon-limit)發出超限警告，不拒絕 Run。此草案不為 mixing、短窗或背景 photon occupation 另設適用域門檻。模型假設不保證任意設定都準確。輸入不合法、操作未支援或 solver 失敗仍報錯，非有限或空資料不能冒充成功。
 
 同日，使用者要求：「我不希望改動太多gui內的邏輯，前者不要有太多模擬認知」。GUI 只提供一般資源操作與既有流程接線，不新增 T1／物理判斷、專用警告面板或 Run 狀態。一般錯誤沿通用契約傳遞，通用能力不足時回報缺口，不另建模擬機制。
 

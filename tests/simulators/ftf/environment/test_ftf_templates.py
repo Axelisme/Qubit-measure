@@ -1,6 +1,6 @@
 """Template-to-engine composition and per-acquire FTF round semantics."""
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import replace
 from threading import Event
 from typing import override
@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 from scipy.integrate import solve_ivp
 from zcu_tools.device import DeviceManager
+from zcu_tools.simulate import routing
 from zcu_tools.simulate.adc import ConditionalReadout
 from zcu_tools.simulate.boundary import (
     CancellationQuery,
@@ -32,6 +33,7 @@ from zcu_tools.simulators.ftf.environment import (
 
 from tests.core._simulation import TIME_BASE, tick_array, ticks
 from tests.program._profiles import profile_soccfg
+from tests.simulators._engine import RoutingEngine
 from tests.simulators.ftf.environment._templates import (
     expect_statistics,
     herald_template,
@@ -100,7 +102,7 @@ def test_template_engine_paths_match_strict_secular_reference(
     )
     engine = Engine(1)
     try:
-        actual = engine.evolve(plan.source, (plan.batch,), cancel=Event())
+        actual = routing.evolve(engine, plan.source, (plan.batch,), cancel=Event())
     finally:
         engine.close()
     assert actual.paths.segments_by_kernel[path] > 0
@@ -172,7 +174,9 @@ def test_readout_ignores_controls_after_start_and_rejects_multiple_terminal_puls
     ]
     engine = Engine(1)
     try:
-        results = [engine.evolve(p.source, (p.batch,), cancel=Event()) for p in plans]
+        results = [
+            routing.evolve(engine, p.source, (p.batch,), cancel=Event()) for p in plans
+        ]
     finally:
         engine.close()
     np.testing.assert_array_equal(results[0].densities, results[1].densities)
@@ -550,17 +554,18 @@ def test_cavity_drive_must_not_cross_terminal_start_but_may_end_there() -> None:
         )
 
 
-class CountingEngine(Engine):
+class CountingEngine(RoutingEngine):
     def __init__(self):
         super().__init__(1)
         self.calls = 0
 
     @override
-    def evolve(
+    def route(
         self,
         source: ModelSource,
         batches: Sequence[TimelineBatch],
         *,
+        families: Collection[str] | None = None,
         budget: float = 1e-3,
         cancel: CancellationQuery | None = None,
         telemetry: bool = False,
@@ -569,9 +574,10 @@ class CountingEngine(Engine):
         probe_memo: SampledRWAProbeMemo | None = None,
     ) -> EvolutionResult:
         self.calls += 1
-        return super().evolve(
+        return super().route(
             source,
             batches,
+            families=families,
             budget=budget,
             cancel=cancel,
             telemetry=telemetry,
@@ -608,7 +614,7 @@ def test_round_statistics_reuse_snapshot_and_engine_across_acquires() -> None:
         source.close()
 
 
-class ResidualEngine(Engine):
+class ResidualEngine(RoutingEngine):
     """Configured executor supplying controlled densities at the C3 boundary."""
 
     def __init__(self, populations):
@@ -616,11 +622,12 @@ class ResidualEngine(Engine):
         self.populations = populations
 
     @override
-    def evolve(
+    def route(
         self,
         source: ModelSource,
         batches: Sequence[TimelineBatch],
         *,
+        families: Collection[str] | None = None,
         budget: float = 1e-3,
         cancel: CancellationQuery | None = None,
         telemetry: bool = False,

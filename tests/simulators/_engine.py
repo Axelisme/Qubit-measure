@@ -6,6 +6,7 @@ from typing import override
 
 import numpy as np
 from numpy.typing import NDArray
+from zcu_tools.simulate import routing
 from zcu_tools.simulate.boundary import CancellationQuery
 from zcu_tools.simulate.evolution import (
     Cancelled,
@@ -26,14 +27,48 @@ def controlled_engine(engine: Engine) -> "EngineDouble":
     return engine
 
 
-class EngineDouble(Engine):
+_evolve = routing.evolve
+
+
+class RoutingEngine(Engine):
+    """Execution resources with an overridable routing call for environment tests."""
+
+    def route(
+        self,
+        source: ModelSource,
+        batches: Sequence[TimelineBatch],
+        *,
+        families: Collection[str] | None = None,
+        budget: float = 1e-3,
+        cancel: CancellationQuery | None = None,
+        telemetry: bool = False,
+        reuse_key: bytes | None = None,
+        capture: CaptureBuffer | None = None,
+        probe_memo: SampledRWAProbeMemo | None = None,
+    ) -> EvolutionResult:
+        """Delegate the intercepted call to the real routing function."""
+        return _evolve(
+            self,
+            source,
+            batches,
+            families=families,
+            budget=budget,
+            cancel=cancel,
+            telemetry=telemetry,
+            reuse_key=reuse_key,
+            capture=capture,
+            probe_memo=probe_memo,
+        )
+
+
+class EngineDouble(RoutingEngine):
     """Return supplied densities, or the input density unchanged, without solving.
 
     The unchanged-input fixture represents a prescribed identity result, not a
     numerical reference. Tests needing distinct point populations supply result.
     reuse_allowed is an explicit collaborator answer controlled by the test.
     error lets environment tests observe propagation of an Engine failure.
-    requested_families records the caller's constructor policy without routing it.
+    requested_families records the latest call's allowlist without routing it.
     """
 
     def __init__(
@@ -41,11 +76,10 @@ class EngineDouble(Engine):
         workers: int = 1,
         *,
         result: EvolutionResult | None = None,
-        families: Collection[str] | None = None,
         **kwargs,
     ) -> None:
-        super().__init__(workers, families=families, **kwargs)
-        self.requested_families = families
+        super().__init__(workers, **kwargs)
+        self.requested_families: Collection[str] | None = None
         self.result = result
         self.calls: list[tuple[ModelSource, tuple[TimelineBatch, ...]]] = []
         self.reuse_allowed = True
@@ -53,11 +87,12 @@ class EngineDouble(Engine):
         self.captures: list[CaptureBuffer | None] = []
 
     @override
-    def evolve(
+    def route(
         self,
         source: ModelSource,
         batches: Sequence[TimelineBatch],
         *,
+        families: Collection[str] | None = None,
         budget: float = 1e-3,
         cancel: CancellationQuery | None = None,
         telemetry: bool = False,
@@ -67,11 +102,12 @@ class EngineDouble(Engine):
     ) -> EvolutionResult:
         """Record the public handoff and deliver the fixture's Engine answer."""
         self.calls.append((source, tuple(batches)))
+        self.requested_families = families
         self.captures.append(capture)
         scope = (
             nullcontext()
             if capture is None
-            else capture.recording(source, batches, budget, self.requested_families)
+            else capture.recording(source, batches, budget, families)
         )
         with scope:
             if cancel is not None and cancel.is_set():
@@ -91,11 +127,12 @@ class EngineDouble(Engine):
             )
             return EvolutionResult(points, densities, PathDiagnostics())
 
-    def reuse(
+    def route_reuse(
         self,
         source: ModelSource,
         key: bytes,
         *,
+        families: Collection[str] | None = None,
         cancel: CancellationQuery | None = None,
         budget: float = 1e-3,
     ) -> bool:

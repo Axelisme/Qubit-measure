@@ -7,6 +7,7 @@ from typing import Literal
 import numpy as np
 import pytest
 import zcu_tools.simulate.evolution as evolution
+from zcu_tools.simulate import routing
 from zcu_tools.simulate.evolution.kernel import KernelContext, SegmentTable
 from zcu_tools.simulate.evolution.workplan import WorkPlan
 
@@ -289,7 +290,7 @@ def test_engine_flux_wiring_across_batches_and_no_drive_midpoint_budget():
     )
     engine = evolution.Engine(1)
     try:
-        result = engine.evolve(case.source, batches, cancel=Event())
+        result = routing.evolve(engine, case.source, batches, cancel=Event())
     finally:
         engine.close()
     assert result.paths.segments_by_kernel["t4"] > 1

@@ -4,6 +4,7 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
+from zcu_tools.simulate import routing
 from zcu_tools.simulate.evolution import (
     Engine,
     EnvelopeSpec,
@@ -23,9 +24,9 @@ def shaped_envelope(duration=3.0):
     return EnvelopeSpec("sampled", np.array([0.5, 1.0]), np.array([0.0, duration]))
 
 
-def test_unknown_family_fails_at_construction():
+def test_unknown_family_fails_before_execution():
     with pytest.raises(ValueError, match="unknown.*not_a_family"):
-        Engine(1, families=("not_a_family",))
+        routing.resolve_families(("not_a_family",))
 
 
 def test_allowlist_excludes_other_admitted_families():
@@ -42,7 +43,7 @@ def test_allowlist_excludes_other_admitted_families():
         )
     )
     result = run(
-        Engine(1, kernels=kernels, families=("dop853",)), source(), (timeline,)
+        Engine(1, kernels=kernels), source(), (timeline,), families=("dop853",)
     )
     assert result.paths.segments_by_kernel == {"dop853": 1}
 
@@ -60,9 +61,10 @@ def test_allowed_expensive_family_is_tried_without_its_competitors(family):
     )
     timeline = replace(batch(1), tracks=tracks)
     result = run(
-        Engine(1, kernels=(RecordingKernel(family),), families=(family,)),
+        Engine(1, kernels=(RecordingKernel(family),)),
         source(),
         (timeline,),
+        families=(family,),
     )
     assert result.paths.segments_by_kernel == {family: 1}
 
@@ -104,7 +106,7 @@ def test_empty_domain_reports_affected_points_and_segments(domain):
     with pytest.raises(
         RuntimeError, match=rf"domain {domain}.*points.*42.*segments.*0"
     ):
-        run(Engine(1, families=()), src, (timeline,))
+        run(Engine(1), src, (timeline,), families=())
 
 
 def test_guard_refusal_exposes_read_only_segment_context():
@@ -118,10 +120,10 @@ def test_guard_refusal_exposes_read_only_segment_context():
             Engine(
                 1,
                 kernels=(RecordingKernel("dyson", accepts=False),),
-                families=("t4", "dyson"),
             ),
             source(),
             (timeline,),
+            families=("t4", "dyson"),
         )
     error = caught.value
     assert isinstance(error, RuntimeError)
@@ -129,9 +131,6 @@ def test_guard_refusal_exposes_read_only_segment_context():
     assert error.points == (7, 42)
     assert error.segments == (0, 1)
     assert error.attempted == ("dyson",)
-    assert str(error) == (
-        "no valid kernel for segment 0; domain plateau: points [7, 42], segments [0, 1]"
-    )
     for field in ("domain", "points", "segments", "attempted"):
         with pytest.raises(AttributeError):
             setattr(error, field, None)
@@ -140,7 +139,7 @@ def test_guard_refusal_exposes_read_only_segment_context():
 def test_allowlist_without_domain_candidates_has_no_attempted_families():
     timeline = replace(batch(1), tracks=(track(1, EnvelopeSpec("constant")),))
     with pytest.raises(NoValidKernel, match="no valid kernel for segment") as caught:
-        run(Engine(1, families=("t4",)), source(), (timeline,))
+        run(Engine(1), source(), (timeline,), families=("t4",))
     assert caught.value.domain == "plateau"
     assert caught.value.points == (0,)
     assert caught.value.segments == (0,)
@@ -154,7 +153,7 @@ def test_default_refusal_lists_final_candidates_in_dispatch_order():
         for name in ("dyson", "single_tone_rwa", "floquet_period", "t6")
     )
     with pytest.raises(NoValidKernel, match="no valid kernel for segment") as caught:
-        run(Engine(1, kernels=kernels, families=None), source(), (timeline,))
+        run(Engine(1, kernels=kernels), source(), (timeline,))
     assert caught.value.domain == "plateau"
     assert caught.value.attempted == (
         "dyson",
@@ -171,14 +170,8 @@ def test_cost_skipped_allowed_family_is_listed_after_precondition_refusal():
         tracks=(pulse, replace(pulse, frequency_ghz=np.array([-0.1]))),
     )
     with pytest.raises(NoValidKernel, match="domain two") as caught:
-        run(Engine(1, families=("common_frame",)), source(), (timeline,))
+        run(Engine(1), source(), (timeline,), families=("common_frame",))
     assert caught.value.attempted == ("common_frame",)
-
-
-def test_pinned_family_rejected_by_numerical_guard_does_not_reroute():
-    timeline = replace(batch(1), tracks=(track(1, EnvelopeSpec("constant")),))
-    with pytest.raises(RuntimeError, match=r"domain plateau.*points.*0.*segments.*0"):
-        run(Engine(1, families=("dyson",)), source(), (timeline,))
 
 
 @pytest.mark.parametrize("prefix", [False, True])
@@ -204,16 +197,14 @@ def test_prefix_and_deferred_workers_keep_the_acquire_allowlist(prefix, accepts)
             ),
         )
     timeline = replace(batch(2), tracks=tracks)
-    engine = Engine(
-        2, kernels=(RecordingKernel("shaped_sambe"), period), families=("period_table",)
-    )
+    engine = Engine(2, kernels=(RecordingKernel("shaped_sambe"), period))
     if accepts:
-        result = run(engine, source(), (timeline,))
+        result = run(engine, source(), (timeline,), families=("period_table",))
         assert result.paths.segments_by_kernel == {"period_table": 4 if prefix else 2}
         assert result.paths.points_by_class == {"period_table": 2}
     else:
         with pytest.raises(RuntimeError, match=r"domain shaped.*points.*segments"):
-            run(engine, source(), (timeline,))
+            run(engine, source(), (timeline,), families=("period_table",))
 
 
 def test_allowlist_does_not_extend_common_frame_to_three_tones():
@@ -230,10 +221,10 @@ def test_allowlist_does_not_extend_common_frame_to_three_tones():
             Engine(
                 1,
                 kernels=(RecordingKernel("common_frame"),),
-                families=("common_frame",),
             ),
             source(),
             (timeline,),
+            families=("common_frame",),
         )
 
 
@@ -246,9 +237,9 @@ def test_common_frame_zero_mean_carriers_report_domain_and_points(offset):
         tracks=(pulse, replace(pulse, frequency_ghz=np.array([-0.1 + offset]))),
     )
     with pytest.raises(RuntimeError, match=r"domain two.*points.*42.*segments.*0"):
-        run(Engine(1, families=("common_frame",)), source(), (timeline,))
+        run(Engine(1), source(), (timeline,), families=("common_frame",))
     default = run(Engine(1), source(), (timeline,))
-    unrestricted = run(Engine(1, families=None), source(), (timeline,))
+    unrestricted = run(Engine(1), source(), (timeline,))
     assert "common_frame" not in default.paths.segments_by_kernel
     assert unrestricted.paths == default.paths
     np.testing.assert_array_equal(unrestricted.densities, default.densities)
@@ -262,6 +253,6 @@ def test_none_preserves_default_routing_and_density():
         ),
     )
     default = run(Engine(1), source(), (timeline,))
-    unrestricted = run(Engine(1, families=None), source(), (timeline,))
+    unrestricted = run(Engine(1), source(), (timeline,))
     assert unrestricted.paths == default.paths
     np.testing.assert_array_equal(unrestricted.densities, default.densities)

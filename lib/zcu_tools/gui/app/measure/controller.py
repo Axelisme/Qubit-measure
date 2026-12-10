@@ -856,33 +856,35 @@ class Controller:
         Owner-only. timeout_ms bounds the normal drain; TimeoutError propagates
         without callbacks or hardware cleanup, allowing a later retry. Each
         callback/driver failure is logged and isolated. Successful repeated calls
-        do not repeat callbacks or driver close attempts. A caller-installed SoC
-        remains caller-owned; a service-connected board is released.
+        do not repeat callbacks or driver close attempts. The published SoC's
+        release runs when it is unpublished.
         """
         self.close(timeout_ms)
         self._services.startup.close_callbacks()
         self.close_hardware()
 
     def close_hardware(self) -> None:
-        """Close managed drivers once, then unpublish the installed SoC.
+        """Unpublish the SoC, running its release, then close managed drivers once.
 
         Call on the Qt owner thread only after successful close() drain and any
-        caller on-close callbacks. Every driver gets one attempt; successful rows
-        become MEMORY_ONLY and failed rows stay CONNECTED with error. Aggregate
-        close errors are logged, not raised, so they cannot block GUI teardown.
-        Unpublishing releases a board the connection service itself connected;
-        a caller-installed SoC stays with its creator for external cleanup.
-        Repeated calls do not retry failed driver closes or emit duplicate facts.
+        caller on-close callbacks. The SoC goes first because a board may read
+        the drivers, for example a simulated backend (ADR-0064). A failed release
+        is logged by the connection service. Every driver gets one attempt;
+        successful rows become MEMORY_ONLY and failed rows stay CONNECTED with
+        error. Aggregate close errors are logged, not raised, so they cannot
+        block GUI teardown. Repeated calls do not retry failed driver closes or
+        emit duplicate facts.
         """
         if self._hardware_close_attempted:
             return
         self._hardware_close_attempted = True
         try:
-            self._dev_svc.close_all_devices()
-        except ExceptionGroup:
-            logger.exception("Failed to close GUI-managed devices")
-        finally:
             self._soc_svc.uninstall_soc()
+        finally:
+            try:
+                self._dev_svc.close_all_devices()
+            except ExceptionGroup:
+                logger.exception("Failed to close GUI-managed devices")
 
     def begin_shutdown(self, on_closed: Callable[[], None]) -> None:
         """Cancel every live operation, wait (with a timeout) for them to stop,

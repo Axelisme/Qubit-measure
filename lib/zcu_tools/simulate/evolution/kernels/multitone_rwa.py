@@ -12,7 +12,7 @@ from scipy.linalg import expm
 
 from .._envelope import sample_value
 from .._probe_memo import ProbeCertificate
-from ..kernel import ApplyContext, KernelContext, Prepared, SegmentTable
+from ..kernel import ApplyContext, GuardResult, KernelContext, Prepared, SegmentTable
 from ..secular import SecularModel
 from ..workplan import FactKey, WorkPlan
 from ._dop853 import Tolerances, integrate, tolerances
@@ -44,7 +44,7 @@ from ._rwa_numeric import (
     retained_mask,
     rwa_coefficients,
 )
-from ._workload_facts import TableIdentity, packed_segments
+from ._workload_facts import TableIdentity, fixed_flux, packed_segments
 from .dop853 import DOP853Plan, EndpointData, advance_endpoints
 
 
@@ -477,6 +477,39 @@ class MultitoneRWAKernel:
             passed[index] = self._spot_check(geometry, admission.groups[index], context)
         accepted[pending] = passed[needed]
         return accepted
+
+    def assess_guard(
+        self, table: SegmentTable, rows: NDArray[np.int64], context: KernelContext
+    ) -> GuardResult:
+        from ._rwa_fourier import EDGE_GHZ
+
+        reason = "requires two tones at fixed flux, |carriers| >= 0.05 GHz and distinct ports for constant tones"
+        accepted = (
+            self.guard(table, rows, context)
+            if context.check_guard
+            else np.zeros(len(rows), dtype=bool)
+        )
+        executable = accepted.copy()
+        pending = rows[(table.tones[rows] == 2) & ~accepted]
+        if len(pending):
+            constant = table.constant_envelopes(pending)
+            supported = (
+                (
+                    np.min(np.abs(table.tone_frequency_ghz[pending, :2]), axis=1)
+                    >= EDGE_GHZ
+                )
+                & (
+                    ~constant
+                    | (table.tone_port[pending, 0] != table.tone_port[pending, 1])
+                )
+                & np.array([fixed_flux(table, int(row)) for row in pending], dtype=bool)
+            )
+            executable |= np.isin(rows, pending[supported])
+        if not context.check_guard:
+            return GuardResult(executable, precondition=reason)
+        return GuardResult(
+            accepted, accuracy_failed=executable & ~accepted, precondition=reason
+        )
 
     def _spot_check(
         self, table: SegmentTable, group: SampledGroup, context: KernelContext

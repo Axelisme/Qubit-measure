@@ -366,7 +366,8 @@ def _route_original(
         attempted = router.candidate_order(
             (), ("common_frame", "multitone_rwa", "multitone_gate")
         )
-        router.reject("multiple", pending, attempted)
+        router.finish_candidates("multiple", pending, attempted)
+        return
     router.accept("multiple", pending, direct)
     gate = router.kernels.get("multitone_gate")
     if gate is not None and router.context.families is not None:
@@ -447,6 +448,12 @@ def route_sampled(
     }
     active_keys = {keys[row] for group in relevant.values() for row in group.rows}
     inventory = gate_candidates(table, np.arange(len(table.timeline)))
+    if context.work_plan.unchecked_rows:
+        # Sampled groups already omit these pins. Do not reintroduce them
+        # through the same-key gate inventory and quote their accuracy.
+        inventory = inventory[
+            ~np.isin(inventory, tuple(context.work_plan.unchecked_rows))
+        ]
     selected = inventory[
         np.array([keys[row] in active_keys for row in inventory], dtype=bool)
     ]
@@ -471,7 +478,7 @@ def route_sampled(
     common_kernel = router.kernels.get("common_frame")
     if common_kernel is not None:
         rejected = shared_rows[np.isin(shared_rows + offset, refused_common)]
-        router.record_rejection(common_kernel, rejected)
+        router.offer_priced_common_rejection(common_kernel, rejected)
     diverted = _attempt_gate_groups(
         router, competition, list(offers.values()), shared_rows, rwa, gate
     )

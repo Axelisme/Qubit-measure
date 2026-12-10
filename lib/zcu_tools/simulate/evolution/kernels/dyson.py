@@ -7,13 +7,14 @@ import numpy as np
 from numba import njit
 from numpy.typing import NDArray
 
-from ..kernel import ApplyContext, KernelContext, Prepared, SegmentTable
+from ..kernel import ApplyContext, GuardResult, KernelContext, Prepared, SegmentTable
 from ..secular import SecularModel
 from ._dyson_bound import accepts_population_bound
 from ._dyson_model import (
     commutator,
     constant_mask,
     drive_ratios,
+    free_populations,
     freeze,
     generator,
     model_groups,
@@ -741,20 +742,6 @@ def _advance(
     )
 
 
-def _free_populations(
-    entry: _Entry,
-    durations: NDArray[np.float64],
-    states: NDArray[np.complex128],
-) -> NDArray[np.complex128]:
-    """Propagate only the secular population block, without coherence modes."""
-    size = states.shape[-1]
-    populations = np.arange(size) * (size + 1)
-    block = np.ix_(populations, populations)
-    modes = np.diagonal(states, axis1=1, axis2=2) @ entry.inverse[block].T
-    free = np.exp(durations[:, None] * entry.values[populations]) * modes
-    return free @ entry.vectors[block].T
-
-
 class DysonKernel:
     """C5 weak one-tone constant kernel; engine owns known-state eligibility.
 
@@ -800,11 +787,20 @@ class DysonKernel:
         not rigorous multilevel error guarantees. Returns a row-aligned mask;
         invalid budgets raise ValueError.
         """
+        return self.assess_guard(table, rows, context).accepted
+
+    def assess_guard(
+        self, table: SegmentTable, rows: NDArray[np.int64], context: KernelContext
+    ) -> GuardResult:
         source, budget = context.source, context.budget
         if not np.isfinite(budget) or budget <= 0:
             raise ValueError("Dyson requires positive budget")
-        accepted = constant_mask(table, rows)
-        active = np.flatnonzero(accepted)
+        executable = constant_mask(table, rows)
+        reason = "requires one constant tone at fixed flux"
+        if not context.check_guard:
+            return GuardResult(executable, precondition=reason)
+        accepted = executable.copy()
+        active = np.flatnonzero(executable)
         for positions, model in model_groups(table, rows[active], source):
             original = active[positions]
             for port in np.unique(table.tone_port[rows[original], 0]):
@@ -824,7 +820,9 @@ class DysonKernel:
                     int(port),
                     budget,
                 )
-        return accepted
+        return GuardResult(
+            accepted, accuracy_failed=executable & ~accepted, precondition=reason
+        )
 
     def prepare_keys(
         self, table: SegmentTable, rows: NDArray[np.int64], context: KernelContext
@@ -967,8 +965,11 @@ class DysonKernel:
             positions = np.flatnonzero(key_index == key)
             for port in np.unique(table.tone_port[rows[positions], 0]):
                 selected = positions[table.tone_port[rows[positions], 0] == port]
-                free = _free_populations(
-                    prepared.entries[key],
+                entry = prepared.entries[key]
+                free = free_populations(
+                    entry.inverse,
+                    entry.values,
+                    entry.vectors,
                     table.duration_ns[rows[selected]],
                     states[selected],
                 )

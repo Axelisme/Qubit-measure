@@ -66,7 +66,10 @@ def reported_measurements(
 
 
 def require_families(paths: PathDiagnostics, expected: tuple[str, ...]) -> None:
-    """Raise AssertionError if any expected family executed no segment."""
+    """Require exercised families and checked admission before measuring accuracy."""
+    assert not paths.guard_failed_by_family, (
+        f"unadmitted routes: {paths.guard_failed_by_family}"
+    )
     missing = [name for name in expected if paths.segments_by_kernel.get(name, 0) == 0]
     assert not missing, (
         f"expected families not exercised: {missing}; got {dict(paths.segments_by_kernel)}"

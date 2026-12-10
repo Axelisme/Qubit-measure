@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 from numpy.typing import NDArray
 from scipy.linalg import expm
-from zcu_tools.simulate import evolution
+from zcu_tools.simulate import evolution, routing
 
 from .._engine import batch
 
@@ -108,9 +108,11 @@ def test_t4_evolves_independent_common_bath_blocks(reverse_transfer: bool) -> No
     )
     with (
         closing(evolution.ModelSource(initial[0], lambda _: model)) as source,
-        closing(evolution.Engine(1, families=("t4",), backend="cpu")) as engine,
+        closing(evolution.Engine(1, backend="cpu")) as engine,
     ):
-        actual = engine.evolve(source, (timeline,), budget=1e-10).densities
+        actual = routing.evolve(
+            engine, source, (timeline,), budget=1e-10, families=("t4",)
+        ).densities
     # These inputs populate only the diagonal and the indicated coherence
     # pairs and their conjugates. The jumps never connect different quartets.
     # Exclude unoccupied sectors so their fast phases do not condition expm.
@@ -164,9 +166,11 @@ def test_t4_resolves_nearly_equal_diagonals_without_reusing_another_levels_bath(
     models = {model.level: model, split.level: split}
     with (
         closing(evolution.ModelSource(initial[0], models.__getitem__)) as source,
-        closing(evolution.Engine(1, families=("t4",), backend="cpu")) as engine,
+        closing(evolution.Engine(1, backend="cpu")) as engine,
     ):
-        actual = engine.evolve(source, (timeline,), budget=1e-10).densities
+        actual = routing.evolve(
+            engine, source, (timeline,), budget=1e-10, families=("t4",)
+        ).densities
     expected = np.concatenate(
         (
             _dense_idle_reference(model, duration, initial[:3]),

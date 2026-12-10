@@ -8,6 +8,7 @@ from unittest.mock import patch
 import numpy as np
 import pytest
 from numpy.typing import NDArray
+from zcu_tools.simulate import routing
 from zcu_tools.simulate.evolution import (
     DriveTrack,
     Engine,
@@ -77,10 +78,12 @@ def test_shared_period_fallback_builds_one_table(
             ModelSource(np.diag([1.0, 0.0]).astype(complex), lambda _: model)
         ) as src,
         closing(Engine(workers, backend="cpu")) as engine,
-        closing(Engine(1, backend="cpu", families=("dop853",))) as direct,
+        closing(Engine(1, backend="cpu")) as direct,
     ):
-        result = engine.evolve(src, (batch,), telemetry=True)
-        expected = direct.evolve(src, (batch,), budget=1e-7)
+        result = routing.evolve(engine, src, (batch,), telemetry=True)
+        expected = routing.evolve(
+            direct, src, (batch,), budget=1e-7, families=("dop853",)
+        )
 
     sambe = result.paths.routing["shaped_sambe"]
     assert sambe.rejected_rows == 8
@@ -118,7 +121,7 @@ def test_eager_sambe_preserves_timeline_spectral_reuse(second_duration: float) -
             ModelSource(np.diag([1.0, 0.0]).astype(complex), lambda _: model)
         ) as src,
         closing(Engine(2, backend="cpu")) as engine,
-        closing(Engine(1, backend="cpu", families=("dop853",))) as direct,
+        closing(Engine(1, backend="cpu")) as direct,
     ):
         # Public telemetry counts duration keys, not the coefficient work they
         # can share. Observe the real builder without substituting its result.
@@ -126,8 +129,10 @@ def test_eager_sambe_preserves_timeline_spectral_reuse(second_duration: float) -
         with patch.object(
             shaped_sambe, builder, wraps=getattr(shaped_sambe, builder)
         ) as build:
-            result = engine.evolve(src, (batch,), telemetry=True)
-        expected = direct.evolve(src, (batch,), budget=1e-7)
+            result = routing.evolve(engine, src, (batch,), telemetry=True)
+        expected = routing.evolve(
+            direct, src, (batch,), budget=1e-7, families=("dop853",)
+        )
 
     assert result.paths.segments_by_kernel == {"shaped_sambe": 4}
     assert result.paths.routing["shaped_sambe"].prepare_key_builds == 4
@@ -181,15 +186,20 @@ def test_single_use_ramps_use_spectral_periods_and_match_direct_evolution(
         np.full(2, duration),
     )
     engine = Engine(1)
-    direct = Engine(1, families=("dop853",))
+    direct = Engine(1)
     try:
-        actual = engine.evolve(source, (batch,), cancel=Event())
+        actual = routing.evolve(engine, source, (batch,), cancel=Event())
         # A complex two-tone description exercises the ordinary direct branch
         # without patching the dispatcher or reaching into kernel internals.
         reference_track = replace(track, amplitude=track.amplitude / 2)
         reference_batch = replace(batch, tracks=(reference_track, reference_track))
-        expected = direct.evolve(
-            source, (reference_batch,), budget=1e-6, cancel=Event()
+        expected = routing.evolve(
+            direct,
+            source,
+            (reference_batch,),
+            budget=1e-6,
+            cancel=Event(),
+            families=("dop853",),
         )
     finally:
         engine.close()
@@ -249,14 +259,16 @@ def test_different_duration_ramps_match_independent_preparations(
 
     engine = Engine(1)
     try:
-        joint = engine.evolve(source, (batch(np.arange(2)),), cancel=Event())
+        joint = routing.evolve(engine, source, (batch(np.arange(2)),), cancel=Event())
     finally:
         engine.close()
     independent = []
     for point in range(2):
         engine = Engine(1)
         try:
-            result = engine.evolve(source, (batch(np.array([point])),), cancel=Event())
+            result = routing.evolve(
+                engine, source, (batch(np.array([point])),), cancel=Event()
+            )
         finally:
             engine.close()
         assert result.paths.segments_by_kernel == {"shaped_sambe": 1}
@@ -320,10 +332,12 @@ def test_smooth_complex_envelopes_use_sambe_and_match_dop(
         np.full(3, duration),
     )
     engine = Engine(1)
-    direct = Engine(1, families=("dop853",))
+    direct = Engine(1)
     try:
-        actual = engine.evolve(source, (batch,), cancel=Event())
-        expected = direct.evolve(source, (batch,), budget=1e-7, cancel=Event())
+        actual = routing.evolve(engine, source, (batch,), cancel=Event())
+        expected = routing.evolve(
+            direct, source, (batch,), budget=1e-7, cancel=Event(), families=("dop853",)
+        )
     finally:
         engine.close()
         direct.close()
@@ -370,10 +384,12 @@ def test_complex_fractional_tail_preserves_quadrature(frequency: float) -> None:
         np.full(1, duration),
     )
     engine = Engine(1)
-    direct = Engine(1, families=("dop853",))
+    direct = Engine(1)
     try:
-        actual = engine.evolve(source, (batch,), cancel=Event())
-        expected = direct.evolve(source, (batch,), budget=1e-7, cancel=Event())
+        actual = routing.evolve(engine, source, (batch,), cancel=Event())
+        expected = routing.evolve(
+            direct, source, (batch,), budget=1e-7, cancel=Event(), families=("dop853",)
+        )
     finally:
         engine.close()
         direct.close()

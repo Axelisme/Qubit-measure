@@ -29,7 +29,7 @@ from zcu_tools.simulators.ftf.physics.model import readout_model
 
 from tests.core._simulation import TIME_BASE, tick_array, ticks
 from tests.program._profiles import profile_soccfg
-from tests.simulators._engine import EngineDouble
+from tests.simulators._engine import EngineDouble, RoutingEngine
 from tests.simulators.ftf.environment._templates import (
     expect_statistics,
     herald_template,
@@ -42,7 +42,7 @@ from tests.simulators.ftf.environment._templates import (
 pytestmark = pytest.mark.sim
 
 
-class ObservingEngine(Engine):
+class ObservingEngine(RoutingEngine):
     """Delegate numerical evolution unchanged and observe its public boundary."""
 
     def __init__(self):
@@ -51,8 +51,8 @@ class ObservingEngine(Engine):
             tuple[ModelSource, tuple[TimelineBatch, ...], EvolutionResult]
         ] = []
 
-    def evolve(self, source, batches, **kwargs):
-        result = super().evolve(source, batches, **kwargs)
+    def route(self, source, batches, **kwargs):
+        result = super().route(source, batches, **kwargs)
         self.calls.append((source, tuple(batches), result))
         return result
 
@@ -228,6 +228,12 @@ def test_acquire_warns_once_for_reversed_stark_order_and_reports_gain_limit(recw
         envelopes=(None,),
     )
     warnings.simplefilter("always", UserWarning)
+    # The high-gain fixture can also exceed the independent photon limit.
+    warnings.filterwarnings(
+        "ignore",
+        message=".*: readout photons exceed the dispersive model limit:",
+        category=UserWarning,
+    )
 
     def acquire(scale: float) -> None:
         driven = replace(

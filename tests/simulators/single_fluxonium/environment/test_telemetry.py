@@ -27,6 +27,7 @@ from zcu_tools.simulators.single_fluxonium.environment import (
 )
 from zcu_tools.simulators.single_fluxonium.environment import (
     projection,
+    readout,
     runtime,
     single_fluxonium,
 )
@@ -47,14 +48,16 @@ def work_clock(monkeypatch):
     for module in (runtime, projection, acquisition):
         monkeypatch.setattr(module, "monotonic", lambda: clock.now)
     monkeypatch.setattr(
-        runtime, "prepare_readout", clock.observe(runtime.prepare_readout, 3.0)
+        readout, "prepare_readout", clock.observe(readout.prepare_readout, 3.0)
     )
     for name in ("round_statistics", "sample_traces"):
         monkeypatch.setattr(
             acquisition, name, clock.observe(getattr(acquisition, name), 5.0)
         )
     monkeypatch.setattr(
-        TelemetryEngine, "evolve", clock.observe(TelemetryEngine.evolve, 2.0)
+        TelemetryEngine,
+        "route",
+        clock.observe(TelemetryEngine.route, 2.0, label="evolve"),
     )
     # The environment builder has no Engine injection; Source's public injection
     # is below this program/acquire seam. Replace only its constructor collaborator.
@@ -84,10 +87,7 @@ def telemetry_environment(
     try:
         yield env
     finally:
-        try:
-            env.close()
-        finally:
-            env.devices.close_all_devices()
+        env.close()
 
 
 @pytest.mark.parametrize("complete", [False, True])
@@ -150,7 +150,7 @@ def test_acquire_writes_one_layered_record(
         env.soccfg, modules=modules, reps=2, initial_delay=0, relax_delay=0
     )
     with patch.object(
-        TelemetryEngine, "evolve", autospec=True, side_effect=TelemetryEngine.evolve
+        TelemetryEngine, "route", autospec=True, side_effect=TelemetryEngine.route
     ) as evolve:
         acquire = program.acquire_decimated if mode == "decimated" else program.acquire
         assert acquire(env.soc, progress=False) is not None

@@ -53,8 +53,8 @@ Key 是 `live-`／`analysis-` 加 URL-escaped 圖名與 `.png`。
 [`NonPresentingHost`](../plotting/README.md#操作與呈現) 不開視窗，但仍執行[原生 artist 更新](../plotting/README.md#原生-matplotlib-更新)。
 Caller 自行保存 bytes 並逐張看圖。建立 Plots 前套用[共用樣式](../plotting/README.md#預設外觀)，
 實驗的原生 Matplotlib 參數與 style context 可覆寫外觀。
-Caller 負責環境 backend 與 devices 的清理，階段不更改 seed 或接線。
-使用模擬環境時，等所有取數結束後呼叫 `env.close()`。另用 `finally` 關閉自己持有的裝置。
+階段不更改環境的 seed 或接線。
+模擬環境不需要關閉：不再引用後由 GC 回收，要提早釋放時呼叫 `env.close()`，一次釋放後端並關閉裝置。
 見[模擬環境的清理契約](../simulators/README.md#environment-ownership)。
 既有手寫關閉區塊可維持原樣，frozen `SimulationEnvironment` 不實作 `with env`。
 Snapshot 檔案與比較由 [`tools/probe_snapshot.py`](../../../tools/README.md#probe-snapshots) 擁有，
