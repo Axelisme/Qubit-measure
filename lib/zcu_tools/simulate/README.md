@@ -193,6 +193,9 @@ Drive operators act per real envelope unit; imaginary quadratures are zero.
 Also supply the resonator frequency in GHz, its energy-loss rate kappa in 1/ns,
 parent-eigenbasis directional qubit rates in 1/ns, and a `FluxLevel`.
 The photon cutoff defaults to N=3, with occupations 0 through N-1.
+`diagonalize_resonator` supplies the product-space eigenpairs and annihilation
+projection for both this builder and fluxonium's dressed Purcell calculation.
+It does not assign bare labels.
 
 `retained_labels` explicitly lists bare `(q, k)` pairs.
 Here q indexes the ascending parent eigenstates and k is photon occupation.

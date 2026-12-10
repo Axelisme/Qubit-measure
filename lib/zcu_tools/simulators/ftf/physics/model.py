@@ -66,6 +66,15 @@ def _bath_key(flux: RealArray, energies: RealArray, vectors: Matrix) -> _BathKey
     return flux.tobytes(), energies.tobytes(), vectors.tobytes()
 
 
+def _signed_charge_mix(
+    coefficients: tuple[float, float, float], charges: tuple[Matrix, ...]
+) -> Matrix:
+    return sum(
+        (g * n for g, n in zip(coefficients, charges, strict=True)),
+        np.zeros_like(charges[0]),
+    )
+
+
 # Bound exact-input eigensystem and bath memo residency per joint model.
 _MEMO_CAPACITY = 8
 # Round bath updates to the existing physical integration grid in ns.
@@ -282,11 +291,9 @@ class JointModel:
     ) -> Matrix:
         # The memo belongs to one DC projection, including its level count and phases.
         if coefficients not in self._readout_couplings:
+            # Purcell and the photon-limit check use the retained DC basis.
             charges = tuple(self.charge_operator(i) for i in range(3))
-            coupling = sum(
-                (g * n for g, n in zip(coefficients, charges, strict=True)),
-                np.zeros_like(charges[0]),
-            )
+            coupling = _signed_charge_mix(coefficients, charges)
             coupling.setflags(write=False)
             if len(self._readout_couplings) == _MEMO_CAPACITY:
                 self._readout_couplings.pop(next(iter(self._readout_couplings)))
@@ -383,15 +390,8 @@ class JointModel:
         return tuple(sources)
 
     def _resonator_charge(self, resonator: Resonator) -> Matrix:
-        return sum(
-            (
-                g * n
-                for g, n in zip(
-                    resonator.charge_coefficients_ghz, self._charges, strict=True
-                )
-            ),
-            np.zeros_like(self._charges[0]),
-        )
+        # Cavity pulls use the local product basis for virtual levels outside M.
+        return _signed_charge_mix(resonator.charge_coefficients_ghz, self._charges)
 
     def _purcell_sources(
         self,
@@ -414,20 +414,28 @@ class JointModel:
             if any(r.charge_coefficients_ghz)
         )
 
+    def _sum_directional_rates(
+        self, energies: RealArray, sources: tuple[BathSource, ...]
+    ) -> RealArray:
+        rates = np.zeros((len(energies), len(energies)))
+        for source in sources:
+            rates += directional_rates(
+                energies,
+                source.matrix_elements,
+                source.channel,
+                temperature_k=self.temperature_k,
+            )
+        rates.setflags(write=False)
+        return rates
+
     def _bath_rates(
         self, flux: RealArray, energies: RealArray, vectors: Matrix
     ) -> RealArray:
         key = _bath_key(flux, energies, vectors)
         if key not in self._rates:
-            rates = np.zeros((len(energies), len(energies)))
-            for source in self._bath_sources(flux, vectors):
-                rates += directional_rates(
-                    energies,
-                    source.matrix_elements,
-                    source.channel,
-                    temperature_k=self.temperature_k,
-                )
-            rates.setflags(write=False)
+            rates = self._sum_directional_rates(
+                energies, self._bath_sources(flux, vectors)
+            )
             self._remember_rates(key, rates)
         return self._rates[key]
 
@@ -494,6 +502,21 @@ class JointModel:
         flux = self._flux(flux)
         energies, vectors = self.eigensystem(flux)
         return self._bath_rates(flux, energies, vectors)
+
+    def readout_rates_per_ns(
+        self, resonators: tuple[Resonator, Resonator]
+    ) -> RealArray:
+        """Return read-only DC directional rates [target, source], including Purcell.
+
+        resonators supplies the two independent cavity baths. The output uses
+        retained DC energy order. No dephasing or common-bath groups are built.
+        Invalid bath data and active exact degeneracies propagate ValueError.
+        """
+        energy, vectors = self.eigensystem(self.dc_flux)
+        sources = self._bath_sources(self.dc_flux, vectors)
+        return self._sum_directional_rates(
+            energy, sources + self._purcell_sources(vectors, resonators, "DC readout")
+        )
 
     def bath_diagnostics(
         self, flux: RealArray, resonators: tuple[Resonator, Resonator]
@@ -907,9 +930,10 @@ def readout_model(
     """Return ADC's model at DC, ignoring flux tails and readout-overlapping controls.
 
     Frequencies and total directional rates (including Purcell) use DC energy-state
-    order, including every retained state. Linewidths are in 1/ns. Reference frequency is zero
-    GHz and Receiver uses its neutral defaults; composition may replace these
-    calibration fields. Invalid bath/parent response data propagate unchanged.
+    order, including every retained state. Linewidths are in 1/ns. Reference
+    frequency is zero GHz and Receiver uses its neutral defaults; composition may
+    replace these calibration fields. Invalid bath or parent response data,
+    including active exact bath degeneracies, propagate unchanged.
     """
     return ReadoutModel(
         _identity(joint, (0, 0, 0), (), resonators),
@@ -918,5 +942,5 @@ def readout_model(
         0.0,
         np.array([r.kappa_internal_per_ns for r in resonators]),
         np.array([r.kappa_external_per_ns for r in resonators]),
-        joint.secular_model((0, 0, 0), (), resonators=resonators).rates_per_ns,
+        joint.readout_rates_per_ns(resonators),
     )

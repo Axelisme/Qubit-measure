@@ -46,6 +46,7 @@ Slow coherence helper 提供 scqubits 的 scalar lifetime 與 directional rates�
 multilevel directional rates，供演化模型使用。
 `calculate_purcell_t1_vs_flux` 只回傳腔熱平均後的 0↔1 平衡 T1，即雙向率總和的倒數。
 `coherence.purcell.dressed_purcell_rates` 回傳所有保留能階的有向率矩陣。
+每個 `(qubit, photon)` 標籤都要有有限的 dressed energy，NaN 會拋出 `ValueError`。
 它以起始 Fock 態的熱布居加權，按 dressed 能隙方向選擇腔降算符或升算符。
 演化模型保留 0↔1 的原雙向總率，並加入其他保留躍遷的總率。
 模型再依 qubit 能隙與溫度分配每對總率，以維持 Gibbs 細緻平衡。

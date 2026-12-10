@@ -64,10 +64,15 @@ def purcell_spectrum(
     omega is a nonzero finite signed angular frequency in rad/ns (positive
     for decay); temperature_k is finite and nonnegative. frequency_ghz is the
     positive bare mode frequency; kappa_per_ns is the positive total photon
-    decay rate. Both mode parameters must be finite. Multiplying this spectrum
-    by the squared coupling matrix element in GHz gives a directional rate
-    in 1/ns. No cavity states or drive photons enter the spectrum.
+    decay rate in 1/ns. Nonfinite or nonpositive mode parameters raise
+    ValueError. Multiplying this spectrum by the squared coupling matrix
+    element in GHz gives a directional rate in 1/ns. No cavity states or drive
+    photons enter the spectrum.
     """
+    if not np.isfinite(frequency_ghz) or frequency_ghz <= 0:
+        raise ValueError("resonator frequency_ghz must be finite and positive")
+    if not np.isfinite(kappa_per_ns) or kappa_per_ns <= 0:
+        raise ValueError("resonator kappa_per_ns must be finite and positive")
     detuning = np.abs(omega) - 2 * np.pi * frequency_ghz
     response = kappa_per_ns * (2 * np.pi) ** 2 / (detuning**2 + (kappa_per_ns / 2) ** 2)
     return _result(response * _thermal(omega, temperature_k), omega)

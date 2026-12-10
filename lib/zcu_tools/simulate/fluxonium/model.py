@@ -24,6 +24,7 @@ from zcu_tools.simulate.resonator_mode import (
     ResonatorModeInput,
     ResonatorModeResult,
     build_resonator_mode,
+    diagonalize_resonator,
 )
 from zcu_tools.simulate.routing import RoutingHistory
 
@@ -78,23 +79,17 @@ def _dressed_cavity_rates(
     resonator: DispersiveResonator,
     temperature_k: float,
 ) -> RealArray:
-    photons = np.arange(_PURCELL_FOCK_STATES)
-    ladder = np.diag(np.sqrt(photons[1:]), k=1)
-    bare_energies = energy[:, None] + resonator.frequency_ghz * photons
-    hamiltonian = np.diag(bare_energies.ravel()) + np.kron(
-        resonator.g_ghz * charge, ladder + ladder.T
+    dressed = diagonalize_resonator(
+        np.diag(energy),
+        resonator.g_ghz * charge,
+        resonator.frequency_ghz,
+        _PURCELL_FOCK_STATES,
     )
-    dressed_energies, vectors = np.linalg.eigh(hamiltonian)
     # Assign each bare label a distinct dressed state by maximum total overlap.
-    _, columns = linear_sum_assignment(np.abs(vectors) ** 2, maximize=True)
-    labeled = vectors[:, columns]
-    lowering = np.asarray(
-        labeled.conj().T @ np.kron(np.eye(len(energy)), ladder) @ labeled,
-        dtype=np.complex128,
-    )
+    _, columns = linear_sum_assignment(np.abs(dressed.vectors) ** 2, maximize=True)
     return dressed_purcell_rates(
-        dressed_energies[columns].reshape(bare_energies.shape),
-        lowering,
+        dressed.energies_ghz[columns].reshape(len(energy), _PURCELL_FOCK_STATES),
+        dressed.project_lowering(columns),
         frequency_ghz=resonator.frequency_ghz,
         kappa_per_ns=resonator.kappa_per_ns,
         temperature_k=temperature_k,

@@ -194,9 +194,11 @@ for the DC model shared with terminal readout.
 
 `readout_model(joint, resonators)` supplies ADC's [ReadoutModel](../../../simulate/adc/README.md#readout-model)
 at DC, with a zero reference frequency and neutral receiver for composition to
-calibrate. Frequencies and rates use retained DC energy-state order. The rates
-include the same Purcell rates as the secular model. They are directional,
-indexed `[target, source]`, in 1/ns. ADC uses them for jumps
+calibrate. Frequencies and rates use retained DC energy-state order. Readout
+sums the same directional bath rates as the secular model, including Purcell,
+without building dephasing or grouping jumps. Active exact bath degeneracies
+raise the directional rate error unchanged. The rates are indexed
+`[target, source]`, in 1/ns. ADC uses them for jumps
 within a readout event, not for transitions between projections. Passing them
 to ADC does not add a quantum bath to Evolution.
 

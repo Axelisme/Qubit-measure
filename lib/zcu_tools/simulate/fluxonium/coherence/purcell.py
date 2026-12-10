@@ -73,28 +73,27 @@ def dressed_purcell_rates(
 ) -> NDArray[np.float64]:
     """Return thermal-averaged dressed escape rates [target, source] in 1/ns.
 
-    energies_ghz has shape (qubit levels, Fock states), starting at photon 0.
-    NaN marks an unassigned dressed label. lowering is the dressed annihilation
-    operator in the same qubit-major label order, with shape (M*N, M*N).
-    The positive bare resonator frequency is in GHz, kappa_per_ns is its
-    nonnegative decay rate (not linewidth in GHz), and temperature_k is
-    nonnegative K. Finite bath parameters, compatible nonempty shapes and
-    finite matrix elements are required; invalid inputs raise ValueError.
+    energies_ghz has nonempty shape (qubit levels, Fock states), starting at
+    photon 0. Every label must have a finite dressed energy. lowering is the
+    finite dressed annihilation operator in the same qubit-major label order,
+    with shape (M*N, M*N). The positive bare resonator frequency is in GHz,
+    kappa_per_ns is its nonnegative decay rate (not linewidth in GHz), and
+    temperature_k is nonnegative K. Invalid inputs, including nonfinite bath
+    parameters or NaN energies, raise ValueError.
 
     Sum over both photon labels with a thermal weight on the source photon
-    only. Missing labels, zero dressed gaps and same-qubit pairs contribute
-    no rate. Dressed-energy increases vanish at zero temperature.
+    only. Zero dressed gaps and same-qubit pairs contribute no rate.
+    Dressed-energy increases vanish at zero temperature.
     """
     if energies_ghz.ndim != 2 or not energies_ghz.size:
         raise ValueError("dressed energies must have nonempty shape (qubit, photon)")
+    if not np.isfinite(energies_ghz).all():
+        raise ValueError("all dressed energies must be finite")
     if (
         lowering.shape != (energies_ghz.size, energies_ghz.size)
         or not np.isfinite(lowering).all()
-        or np.isinf(energies_ghz).any()
     ):
-        raise ValueError(
-            "dressed energies and finite lowering matrix must share labels"
-        )
+        raise ValueError("finite lowering matrix must match the dressed energy labels")
     if (
         not np.isfinite([frequency_ghz, kappa_per_ns, temperature_k]).all()
         or frequency_ghz <= 0

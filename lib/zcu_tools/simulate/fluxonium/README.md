@@ -34,8 +34,10 @@ Purcell 為每對保留能階計算雙向率。0↔1 保留原本用 native cuto
 （光子數 0–5）做 dressed 計算。DC 時共用讀出光子數上限使用的能譜、電荷矩陣與腔參數。
 非 DC 時將同一個電荷矩陣旋轉到當下的本徵基底，不建新的 native 電荷矩陣。
 模型依 qubit 能隙與溫度分配每對總率，以維持 Gibbs 細緻平衡。腔 Fock 態不進演化 Hamiltonian。
-在 single、six 六顆及 integer 的預設 DC 點，加入第 7 個 Fock 態後，有向率的最大相對差為 0.131%。
-這個數字不保證其他磁通與耦合也收斂。
+Colab 使用 `27ba6e93a` 的 single、six Q1–Q6 與 integer 預設 YAML，各取一個預設 DC 點。
+比較 6 與 7 個 Fock 態的完整 Purcell 有向率矩陣，不排除極小非零率。
+最大相對差為 0.131%，出現在 six Q5。0↔1 保留原截斷，不隨這次比較改變。
+`5944106ba` 採用 6 個 Fock 態作為預設。此結果不保證其他磁通或耦合也收斂。原始量測紀錄未入庫。
 殘餘熱光子的 pure dephasing 使用既有 dephasing 工具。
 `readout_frequencies_ghz` 回傳 DC 狀態順序的絕對 dressed 腔頻，不負責 ADC 校正。
 Model 保留各 flux 的本徵系統與 resonator 的 dressed 腔頻，公開方法仍回傳獨立陣列。
@@ -107,7 +109,7 @@ N=4 的 joint 能量差 `E(q,1)-E(q,0)` 與同 cutoff 的
 - Loss spectra 由 `simulate.spectra` 提供，與 joint directional baths 共用。Pair lifetime 合併兩方向，manifold 則保留每個方向建立 population generator；兩者都不把 equilibrium rate 當單向 jump。預設 Q 與 scalar／array、callable options 不變。
 - 絕對單位由 SI LC energy lifetime 與 raw scqubits regressions 驗證，fast／slow 相等不是唯一 oracle。半通量附近 matrix element 可能因 parity 消失，應比較接近零的 rate，不能只比較巨大 T1 的相對差。
 - `calculate_purcell_t1_vs_flux(..., progress=True)` 是 0↔1 的 pair lifetime：對 e→g 與 g→e 分別做腔熱平均，再回傳 `T1=1/(Γeg+Γge)`，單位 ns。不含經高能態的 leakage。
-  - `coherence.purcell.dressed_purcell_rates` 接收同一套 `(qubit, photon)` 標籤的 dressed energies 與腔降算符，回傳 `R[target,source]`，單位 ns⁻¹。這裡的 `kappa_per_ns` 是 decay rate κ，與下述 pair helper 的輸入單位不同。
+  - `coherence.purcell.dressed_purcell_rates` 接收同一套 `(qubit, photon)` 標籤的 dressed energies 與腔降算符，回傳 `R[target,source]`，單位 ns⁻¹。所有標籤都要有有限的 dressed energy，NaN 會拋出 `ValueError`。這裡的 `kappa_per_ns` 是 decay rate κ，與下述 pair helper 的輸入單位不同。
   - 底層 module-public `purcell` 仍回傳指定 initial→final groups 的 directional escape lifetime。高階 sweep 重用同一本徵分解求兩個方向，再合併 rates。
   - `kappa` 是 linewidth κ/(2π)，單位 GHz；rate 使用 `2π kappa`，單位 ns⁻¹。
   - 熱人口使用 `hν/(k_B T)`。依 dressed-state energy difference 篩選 bath 方向，這與 qubit e→g／g→e 方向不同。能量上升取 a† 的矩陣元平方並乘 n_B，下降取 a 的矩陣元平方並乘 n_B+1；零溫仍保有允許通道的 spontaneous decay。

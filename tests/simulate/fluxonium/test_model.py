@@ -2,8 +2,8 @@
 
 import numpy as np
 import pytest
+import scipy.constants as sc
 from numpy.testing import assert_allclose
-from scipy.constants import h, k
 from zcu_tools.simulate import fluxonium
 from zcu_tools.simulate.evolution import DriveSource
 from zcu_tools.simulate.resonator_mode import ResonatorModeInput, build_resonator_mode
@@ -276,7 +276,7 @@ def test_purcell_preserves_01_and_matches_all_multilevel_rates(temperature):
         (4.0, 1.0, 1.0),
         progress=False,
     )[0]
-    beta = h * 1e9 / (k * temperature) if temperature else np.inf
+    beta = sc.h * 1e9 / (sc.k * temperature) if temperature else np.inf
     totals = _purcell_reference_totals(model, resonator, beta)
     totals[0, 1] = 1 / t1
     expected = np.zeros((3, 3))
