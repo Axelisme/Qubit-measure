@@ -1021,12 +1021,16 @@ gain and envelope. Both cavities see the physical tones on the shared line,
 regardless of ADC channel selection. The estimate does not add tones or
 cavities and does not model pulse transients or inherited fields.
 
-Once a Fock calibration supplies `c` (the diagnostic is disabled while
-`c` is unset), FTF checks terminal reads, heralds and untriggered cavity
-drives. A level qualifies only if its population is at least 1% at the pulse
-start and `n_bar,k > c × n_crit,k` at that point. Receiver-only events do not
-count. At acquire completion, FTF emits one `UserWarning` per exceeding
-cavity across all points and rounds. It lists the qualifying levels, peak
-populations, photon estimates and limits, limiting neighbors, and the gain
-scale needed to return within the limit. The Stark energy-order warning
-remains independent.
+Once a Fock calibration supplies the cavity's coefficient `c`, FTF checks
+terminal reads, heralds and untriggered cavity drives. At each pulse start,
+check only joint levels with at least 1% population. For each such level
+`k`, compare `n_bar,k` with its own limit `n_max,k = c × n_crit,k`.
+Receiver-only events do not count.
+
+If any checked level has `n_bar,k > n_max,k`, acquire end emits one
+`UserWarning` per exceeding cavity. It names the cavity (R1 or R2) and the
+joint level with the largest `n_bar,k / n_max,k` across the acquire. It
+reports that level's photon count, limit, strictest neighboring level and
+gain scale `sqrt(n_max,k / n_bar,k)`. It also lists the peak population of
+each joint level that reached 1% at a readout start. The Stark energy-order
+warning remains independent.

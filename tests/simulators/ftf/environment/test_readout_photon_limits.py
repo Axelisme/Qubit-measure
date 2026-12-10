@@ -153,5 +153,6 @@ def test_early_cavity_drive_uses_population_at_its_start(
     assert len(messages) == int(exceeds)
     if exceeds:
         assert "R1" in messages[0]
-        assert "level joint-1 (" in messages[0]
-        assert "n_max" in messages[0]
+        assert "(level joint-1) > n_max=" in messages[0]
+        assert "occupied levels joint-0 (" in messages[0]
+        assert ", joint-1 (1%);" in messages[0]
