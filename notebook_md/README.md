@@ -29,15 +29,17 @@ Markdown 與 ipynb 的同步與覆寫風險見 [scripts/README.md](../scripts/RE
 uv sync --directory "$PWD" --locked --no-dev --extra client
 ```
 
-依要開啟的版本選一條命令。練習與答案各自在原目錄另存為 `ftf-phase-sweep.ipynb`，不覆寫舊版的 `ftf.ipynb`、`ftf-exercise.ipynb` 或 `ftf-answer.ipynb`。
+依要開啟的版本選一條命令。練習與答案各自在原目錄另存為 `ftf-demo-flow.ipynb`，保留先前轉出的 Notebook，包括 `ftf-phase-sweep.ipynb`。
 
 ```bash
 # 練習
-uv run --directory "$PWD" --no-sync -- jupytext --to ipynb --output notebook_md/demo/ftf-phase-sweep.ipynb notebook_md/demo/ftf.md
+uv run --directory "$PWD" --no-sync -- jupytext --to ipynb --output notebook_md/demo/ftf-demo-flow.ipynb notebook_md/demo/ftf.md
 # 答案
-uv run --directory "$PWD" --no-sync -- jupytext --to ipynb --output notebook_md/demo/answer/ftf-phase-sweep.ipynb notebook_md/demo/answer/ftf.md
+uv run --directory "$PWD" --no-sync -- jupytext --to ipynb --output notebook_md/demo/answer/ftf-demo-flow.ipynb notebook_md/demo/answer/ftf.md
 ```
 
 在 Notebook 編輯器開啟生成的 `.ipynb`，選 repo 的 `.venv` Python kernel。讓 kernel 的工作目錄留在 repo 內，例如 repo 根目錄或 Notebook 所在的目錄。練習版先填兩個 TODO；答案版可直接按 **Run All**。
 
 依賴裝好後可離線執行，不需要 GUI、Qt 或實體儀器。
+
+五格的順序參考 [QICK tProc v2 教學的 mux readout 範例](https://github.com/openquantumhardware/qick/blob/b2abda7b8ad092aca0b9c0ba5f28f429be32efe8/docs/source/tutorials/07_Advanced_Generators_And_Readouts.ipynb)。
