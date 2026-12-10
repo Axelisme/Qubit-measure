@@ -143,7 +143,9 @@ def test_source_gibbs_cache_and_content_identity_include_absolute_dc(joint, reso
     assert source.model((1, 0, 0)).identity != model.identity
 
 
-def test_active_degenerate_bath_names_level_and_secular_requirement(joint, resonators):
+def test_active_degenerate_bath_reports_secular_level_and_original_readout_error(
+    joint, resonators
+):
     class DegenerateJoint(ftf.JointModel):
         def eigensystem(self, flux):
             energy, v = super().eigensystem(flux)
@@ -152,6 +154,10 @@ def test_active_degenerate_bath_names_level_and_secular_requirement(joint, reson
     degenerate = DegenerateJoint(joint.parameters, joint.dc_flux, temperature_k=0.06)
     with pytest.raises(ValueError, match=r"secular.*\(2, -1, 0\)"):
         ftf.secular_model(degenerate, (2, -1, 0), (), resonators=resonators)
+    with pytest.raises(
+        ValueError, match="active exactly degenerate secular transition"
+    ):
+        ftf.readout_model(degenerate, resonators)
 
 
 def test_readout_uses_dc_joint_state_order_and_baths(joint, resonators):
@@ -201,13 +207,13 @@ def test_readout_and_evolution_include_the_same_thermal_purcell_rate(
         / (kappa * (1 - boltzmann))
     )
     transition = ([target, source], [source, target])
-    intrinsic = joint.rates(dc)
+    intrinsic = joint.rates(dc).copy()
     expected = intrinsic[transition] + np.array([down, down * boltzmann])
     model = joint.secular_model((0, 0, 0), (), resonators=pair)
     adc = ftf.readout_model(joint, pair)
     np.testing.assert_allclose(model.rates_per_ns[transition], expected, rtol=1e-12)
     np.testing.assert_allclose(adc.rates_per_ns[transition], expected, rtol=1e-12)
-    assert joint.rates(dc) is intrinsic
+    np.testing.assert_array_equal(joint.rates(dc), intrinsic)
 
 
 @pytest.mark.parametrize("subsystem", [0, 1, 2])

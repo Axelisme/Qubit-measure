@@ -3,6 +3,7 @@
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose
+from scipy.constants import h, k
 from zcu_tools.simulate import fluxonium
 from zcu_tools.simulate.evolution import DriveSource
 from zcu_tools.simulate.resonator_mode import ResonatorModeInput, build_resonator_mode
@@ -222,18 +223,52 @@ def test_lc_capacitive_rates_have_si_lifetime_and_thermal_detailed_balance():
     )
 
 
+def _purcell_reference_totals(model, resonator, beta):
+    from qutip import Qobj, destroy, num, qeye, tensor
+
+    # Independent QuTiP product Hamiltonian in the three-level DC energy basis.
+    levels, photons = 3, 6
+    qubit = Qobj(np.diag(model.energies_ghz))
+    a = tensor(qeye(levels), destroy(photons))
+    hamiltonian = (
+        tensor(qubit, qeye(photons))
+        + resonator.frequency_ghz * tensor(qeye(levels), num(photons))
+        + resonator.g_ghz
+        * tensor(Qobj(model.charge_operator()), qeye(photons))
+        * (a + a.dag())
+    )
+    energy, states = hamiltonian.eigenstates()
+    overlaps = np.abs(np.column_stack([state.full().ravel() for state in states])) ** 2
+    labels = overlaps.argmax(axis=1)
+    assert np.all(overlaps[np.arange(len(labels)), labels] > 0.5)
+    photon_ratio = np.exp(-beta * resonator.frequency_ghz)
+
+    def escape(target, source):
+        rate = 0.0
+        for n in range(photons):
+            i = labels[source * photons + n]
+            for m in range(photons):
+                j = labels[target * photons + m]
+                gap = energy[i] - energy[j]
+                bose = 1 / np.expm1(beta * abs(gap))
+                amplitude = (a if gap > 0 else a.dag()).matrix_element(
+                    states[j], states[i]
+                )
+                rate += photon_ratio**n * (bose + (gap > 0)) * abs(amplitude) ** 2
+        return resonator.kappa_per_ns * (1 - photon_ratio) * rate
+
+    return {(low, 2): escape(low, 2) + escape(2, low) for low in range(2)}
+
+
 @pytest.mark.parametrize("temperature", [0.0, 0.04])
-def test_purcell_preserves_existing_equilibrium_t1_and_couples_higher_levels(
-    temperature,
-):
-    assert hasattr(fluxonium, "SingleFluxoniumModel"), "single circuit model is missing"
+def test_purcell_preserves_01_and_matches_all_multilevel_rates(temperature):
     model = fluxonium.SingleFluxoniumModel(
-        (4.0, 1.0, 1.0), 0.5, cutoff=30, retained_levels=3, temperature_k=temperature
+        (4.0, 1.0, 1.0), 0.4, cutoff=30, retained_levels=3, temperature_k=temperature
     )
     resonator = fluxonium.DispersiveResonator(6.0, 0.03, 0.006)
     secular = model.secular_model((0,), resonator=resonator)
     t1 = fluxonium.calculate_purcell_t1_vs_flux(
-        np.array([0.5]),
+        np.array([0.4]),
         6.0,
         0.006 / (2 * np.pi),
         0.03,
@@ -241,24 +276,16 @@ def test_purcell_preserves_existing_equilibrium_t1_and_couples_higher_levels(
         (4.0, 1.0, 1.0),
         progress=False,
     )[0]
-    down, up = secular.rates_per_ns[0, 1], secular.rates_per_ns[1, 0]
-    assert down > 0
-    assert down + up == pytest.approx(1 / t1, rel=1e-10)
-    assert secular.rates_per_ns[1, 2] > 0
-    low, high = np.triu_indices(3, k=1)
-    gaps = secular.energies_ghz[high] - secular.energies_ghz[low]
-    boltzmann = (
-        np.zeros_like(gaps)
-        if temperature == 0
-        else np.exp(-0.04799243073366221 * gaps / temperature)
-    )
-    assert_allclose(
-        secular.rates_per_ns[high, low],
-        secular.rates_per_ns[low, high] * boltzmann,
-        rtol=1e-10,
-        atol=0,
-    )
-    assert_allclose(np.diag(secular.rates_per_ns), 0, atol=0)
+    beta = h * 1e9 / (k * temperature) if temperature else np.inf
+    totals = _purcell_reference_totals(model, resonator, beta)
+    totals[0, 1] = 1 / t1
+    expected = np.zeros((3, 3))
+    for (low, high), total in totals.items():
+        assert total > 0
+        ratio = np.exp(-beta * (model.energies_ghz[high] - model.energies_ghz[low]))
+        expected[low, high] = total / (1 + ratio)
+        expected[high, low] = total * ratio / (1 + ratio)
+    assert_allclose(secular.rates_per_ns, expected, rtol=1e-10, atol=0)
 
 
 def test_readout_pulls_match_independent_dressed_spectrum_and_flux_dephasing():
