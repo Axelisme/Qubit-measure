@@ -1,4 +1,4 @@
-"""Calibrate dispersive readout limits against conditional Fock branches."""
+"""Calibrate dispersive readout limits against each level's own Fock ladder."""
 
 import argparse
 import json
@@ -10,60 +10,33 @@ _MAX_ERROR_OVER_KAPPA = 0.05
 
 
 @dataclass(frozen=True)
-class Response:
-    """Cavity pulls in GHz for the scanned level and optional reference level."""
-
-    pull_ghz: float
-    reference_pull_ghz: float | None = None
-
-
-@dataclass(frozen=True)
 class Deviation:
-    """One scan-axis photon number and signed pull errors divided by linewidth."""
+    """The level's mean photon number and signed pull error divided by linewidth."""
 
     photons: float
     pull: float
-    reference_pull: float | None = None
-    pair_difference: float | None = None
 
 
 def response_deviation(
-    photons: float, fock: Response, dispersive: Response, *, linewidth_ghz: float
+    photons: float,
+    fock_pull_ghz: float,
+    dispersive_pull_ghz: float,
+    *,
+    linewidth_ghz: float,
 ) -> Deviation:
-    """Compare pulls at equal incident drive with κ/(2π) in GHz.
-
-    photons is the dispersive occupation of the scanned level. For a pair,
-    also compare the reference pull and the difference between the two pulls.
-    """
+    """Compare one level's pulls in GHz using κ/(2π) in GHz."""
     if not isfinite(linewidth_ghz) or linewidth_ghz <= 0:
         raise ValueError("pull error requires positive finite cavity linewidth")
-    pull = (fock.pull_ghz - dispersive.pull_ghz) / linewidth_ghz
-    if fock.reference_pull_ghz is None and dispersive.reference_pull_ghz is None:
-        return Deviation(photons, pull)
-    if fock.reference_pull_ghz is None or dispersive.reference_pull_ghz is None:
-        raise ValueError("both models must supply the reference pull")
-    reference = (
-        fock.reference_pull_ghz - dispersive.reference_pull_ghz
-    ) / linewidth_ghz
-    return Deviation(photons, pull, reference, pull - reference)
+    return Deviation(photons, (fock_pull_ghz - dispersive_pull_ghz) / linewidth_ghz)
 
 
 @dataclass(frozen=True)
 class Crossing:
-    """The first estimated threshold photon number and the metric that crosses."""
+    """The estimated threshold and the sample that first exceeded it."""
 
     photons: float
-    metric: str
-    bracket_low_photons: float | None = None
-    sampled_abs_error: float | None = None
-
-
-@dataclass(frozen=True)
-class BranchScale:
-    """One occupied branch's critical photons and occupation relative to the scan axis."""
-
-    critical_photons: float
-    photon_scale: float = 1.0
+    bracket_low_photons: float | None
+    sampled_abs_error: float
 
 
 @dataclass(frozen=True)
@@ -82,77 +55,15 @@ class CutoffComparison:
     max_shift_over_kappa: float | None = None
 
 
-@dataclass(frozen=True)
-class RatioAssessment:
-    """Whether the measured ratios admit one coefficient for a readout cavity.
-
-    coefficient is the smallest crossing ratio when all required cells converge
-    and their results support that minimum within the 2× rule; otherwise None.
-    spread is the largest converged ratio or lower bound divided by the smallest
-    converged crossing ratio, or None if there is no converged crossing.
-    stop is true when the observed ratios already exceed the 2× spread.
-    """
-
-    coefficient: float | None
-    spread: float | None
-    stop: bool
-
-
-def assess_ratios(rows: list[CutoffComparison], expected_rows: int) -> RatioAssessment:
-    """Assess all or an early subset of one readout cavity's calibration cells.
-
-    Supply rows for only one cavity, with at most one result per cell.
-    expected_rows counts that cavity's distinct level-group comparisons,
-    including any required single-occupied cell. Unconverged ratios cannot
-    admit or disprove a coefficient.
-    """
-    if expected_rows <= 0 or len(rows) > expected_rows:
-        raise ValueError("expected_rows must cover all supplied rows")
-    measured = [row.ratio for row in rows if row.converged and row.ratio is not None]
-    crossings = [
-        row.ratio
-        for row in rows
-        if row.converged and not row.lower_bound and row.ratio is not None
-    ]
-    if not crossings:
-        return RatioAssessment(None, None, False)
-    minimum = min(crossings)
-    spread = max(measured) / minimum
-    stop = spread > 2
-    coefficient = (
-        minimum
-        if not stop and len(measured) == expected_rows and min(measured) >= minimum
-        else None
-    )
-    return RatioAssessment(coefficient, spread, stop)
-
-
 def compare_cutoffs(
     smaller: Crossing | None,
     larger: Crossing | None,
-    branches: tuple[BranchScale, ...],
+    critical_photons: float,
 ) -> CutoffComparison:
-    """Compare two independently bracketed crossings at N and 2N.
-
-    At the larger cutoff's crossing, take the largest occupation-to-critical
-    ratio using each branch's own critical number. The photon scales and
-    critical numbers are fixed across cutoffs, so they cancel in the
-    convergence check.
-    A missing or left-censored crossing cannot certify a usable limit.
-    """
-    if (
-        larger is None
-        or not branches
-        or any(
-            not isfinite(value) or value <= 0
-            for branch in branches
-            for value in (branch.critical_photons, branch.photon_scale)
-        )
-    ):
+    """Compare independently bracketed crossings of one level at N and 2N."""
+    if larger is None or not isfinite(critical_photons) or critical_photons <= 0:
         return CutoffComparison(None, None, False)
-    ratio = larger.photons * max(
-        branch.photon_scale / branch.critical_photons for branch in branches
-    )
+    ratio = larger.photons / critical_photons
     if (
         smaller is None
         or smaller.bracket_low_photons is None
@@ -181,19 +92,12 @@ def compare_unfailed(
         or smaller[-1].photons != cap_photons
         or larger[-1].photons != cap_photons
         or [p.photons for p in smaller] != [p.photons for p in larger]
+        or any(abs(p.pull) > _MAX_ERROR_OVER_KAPPA for p in smaller)
     ):
         return CutoffComparison(None, None, False)
 
-    def errors(points: list[Deviation]) -> list[float]:
-        return [
-            error
-            for p in points
-            for error in (p.pull, p.reference_pull or 0.0, p.pair_difference or 0.0)
-        ]
-
-    before, after = errors(smaller), errors(larger)
-    peak = max(map(abs, after))
-    shift = max(abs(a - b) for a, b in zip(after, before, strict=True))
+    peak = max(abs(p.pull) for p in larger)
+    shift = max(abs(a.pull - b.pull) for a, b in zip(larger, smaller, strict=True))
     return CutoffComparison(
         ratio_cap,
         None,
@@ -214,30 +118,23 @@ def find_crossing(points: list[Deviation]) -> Crossing | None:
     threshold = _MAX_ERROR_OVER_KAPPA
     previous = None
     for point in points:
-        hits: list[Crossing] = []
-        for metric in ("pull", "reference_pull", "pair_difference"):
-            after = getattr(point, metric)
-            if after is None or abs(after) <= threshold:
-                continue
+        if abs(point.pull) > threshold:
             photons = point.photons
             bracket = None
-            if (
-                previous is not None
-                and (before := getattr(previous, metric)) is not None
-            ):
-                threshold_on_side = copysign(threshold, after)
-                fraction = (threshold_on_side - before) / (after - before)
+            if previous is not None:
+                threshold_on_side = copysign(threshold, point.pull)
+                fraction = (threshold_on_side - previous.pull) / (
+                    point.pull - previous.pull
+                )
                 bracket = previous.photons
                 photons = bracket + fraction * (photons - bracket)
-            hits.append(Crossing(photons, metric, bracket, abs(after)))
-        if hits:
-            return min(hits, key=lambda hit: hit.photons)
+            return Crossing(photons, bracket, abs(point.pull))
         previous = point
     return None
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Print one cavity's raw doubled-cutoff calibration as JSON; run on Colab."""
+    """Print one cavity's per-level calibration evidence as JSON; run on Colab."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "root",
@@ -257,28 +154,26 @@ def main(argv: list[str] | None = None) -> int:
         required=True,
         help="smaller photon cutoff; also run twice this size",
     )
-    parser.add_argument(
-        "--single-occupied",
-        action="store_true",
-        help="compare each selected level's own pull without a reference level",
-    )
     parser.add_argument("--points-per-decade", type=int, default=36)
     parser.add_argument(
         "--window-photons", type=int, help="base photon window; also double its width"
     )
     parser.add_argument(
-        "--ratio-cap", type=float, default=1.0, help="maximum per-level nbar/n_crit"
+        "--ratio-cap",
+        type=float,
+        default=1.0,
+        help="maximum per-level nbar/n_crit (at most 1)",
     )
     start = parser.add_mutually_exclusive_group()
     start.add_argument(
         "--start-photons",
         type=float,
-        help="lower nbar of one windowed single-occupied segment",
+        help="lower nbar of a windowed segment for one selected level",
     )
     start.add_argument(
         "--start-ratio",
         type=float,
-        help="lower per-level ratio for each cell of a windowed segment",
+        help="lower nbar/n_crit for each level of a windowed segment",
     )
     args = parser.parse_args(argv)
 
@@ -297,7 +192,6 @@ def main(argv: list[str] | None = None) -> int:
             args.start_photons,
             args.start_ratio,
         ),
-        single_occupied=args.single_occupied,
     )
     print(json.dumps(payload, indent=2, allow_nan=False))
     return 0

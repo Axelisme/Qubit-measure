@@ -5,7 +5,6 @@ from pathlib import Path
 
 import numpy as np
 from numpy.typing import NDArray
-from zcu_tools.resources.yaml import load_yaml
 from zcu_tools.simulate.boundary import EnvironmentSnapshot
 from zcu_tools.simulate.fluxonium.dispersive import calculate_dispersive_vs_flux_fast
 from zcu_tools.simulate.fluxonium.model import SingleFluxoniumModel
@@ -36,12 +35,11 @@ ENVIRONMENTS = {
 class Cavity:
     """Calibration for one isolated cavity, independent of the ADC receiver.
 
-    bare_ghz and drive_ghz are cavity and nominal incident frequencies.
+    bare_ghz is the bare cavity frequency.
     external_per_ns and internal_per_ns are angular energy-decay rates.
     """
 
     bare_ghz: float
-    drive_ghz: float
     external_per_ns: float
     internal_per_ns: float
 
@@ -59,7 +57,7 @@ class NumericCase:
     coupling_ghz multiplies charge in the joint Fock Hamiltonian.
     retained is the runtime prefix size for the shared critical-photon formula.
     dispersive_ghz contains the runtime's first three conditional frequencies.
-    cavity describes the one resonator and fixed drive tone.
+    cavity describes the one resonator.
     """
 
     cavity: Cavity
@@ -72,13 +70,12 @@ class NumericCase:
 
 @dataclass(frozen=True)
 class SingleInput:
-    """Validated one-circuit blocks, initial reduced flux and drive tone in GHz."""
+    """Validated one-circuit blocks and initial reduced flux."""
 
     chip: Chip
     readout: Readout
     truncation: Truncation
     flux_phi0: float
-    drive_ghz: float
 
     def numeric(self) -> NumericCase:
         """Build the native Fock parent and runtime static response without evolution."""
@@ -94,7 +91,7 @@ class SingleInput:
         )
         external = float(2 * np.pi / 1000 * res.kappa_external_mhz)
         internal = float(2 * np.pi / 1000 * res.kappa_internal_mhz)
-        cavity = Cavity(res.frequency_ghz, self.drive_ghz, external, internal)
+        cavity = Cavity(res.frequency_ghz, external, internal)
         # Same static model as the runtime, with only the three reported states
         # labelled. Including high-energy labels is not needed for this comparison.
         static = calculate_dispersive_vs_flux_fast(
@@ -118,11 +115,10 @@ class SingleInput:
 
 @dataclass(frozen=True)
 class FTFInput:
-    """Validated FTF settings, zero-based cavity index and drive tone in GHz."""
+    """Validated FTF settings and zero-based cavity index."""
 
     settings: FTFSettings
     index: int
-    drive_ghz: float
 
     def numeric(self) -> NumericCase:
         """Build the retained DC FTF parent and runtime static response."""
@@ -151,7 +147,6 @@ class FTFInput:
         )
         cavity = Cavity(
             res.frequency_ghz,
-            self.drive_ghz,
             res.kappa_external_per_ns,
             res.kappa_internal_per_ns,
         )
@@ -167,37 +162,17 @@ class FTFInput:
         )
 
 
-def _drive_frequency(path: Path, name: str, *, pulse: bool = False) -> float:
-    node = load_yaml(path)
-    for key in (
-        "components",
-        name,
-        *(("readout", "readout_rf") if pulse else ()),
-        "freq",
-    ):
-        if not isinstance(node, dict):
-            raise ValueError(f"{path}: missing {name} default drive frequency")
-        node = node[key]
-    if not isinstance(node, (float, int)) or not 0 < node < float("inf"):
-        raise ValueError(f"{path}: {name} frequency must be finite positive MHz")
-    return node / 1000
-
-
 def load_case(root: Path, environment: str, cavity: str) -> SingleInput | FTFInput:
-    """Validate inputs under the supplied simulation_envs directory, without numerics.
+    """Validate default YAML without numerics for a selected readout cavity.
 
     Select ftf R1/R2, single R1, integer R1, or six Q1..Q6. Missing/invalid files
-    propagate; an unsupported case raises ValueError. FTF uses the single-tone
-    library module and other cases use the nominal resonator entry frequency.
+    propagate; an unsupported case raises ValueError.
     """
     if environment not in ENVIRONMENTS:
         raise ValueError(f"unknown environment: {environment}")
-    folder = root / ENVIRONMENTS[environment]
-    template = folder / "entry-template.yaml"
-    default = folder / "default.yaml"
+    default = root / ENVIRONMENTS[environment] / "default.yaml"
     if environment == "ftf" and cavity in ("R1", "R2"):
-        frequency = _drive_frequency(folder / "entry-library.yaml", cavity, pulse=True)
-        return FTFInput(load_ftf(default), int(cavity[1]) - 1, frequency)
+        return FTFInput(load_ftf(default), int(cavity[1]) - 1)
     if environment in ("single", "integer") and cavity == "R1":
         single = load_single_fluxonium(default)
         source = single.dc_bias.source
@@ -210,7 +185,6 @@ def load_case(root: Path, environment: str, cavity: str) -> SingleInput | FTFInp
             single.readout,
             single.numerics.truncation,
             flux,
-            _drive_frequency(template, cavity),
         )
     if environment == "six" and cavity in ("Q1", "Q2", "Q3", "Q4", "Q5", "Q6"):
         index = int(cavity[1])
@@ -225,6 +199,5 @@ def load_case(root: Path, environment: str, cavity: str) -> SingleInput | FTFInp
             qubit.readout,
             qubit.numerics.truncation,
             flux,
-            _drive_frequency(template, f"R{index}"),
         )
     raise ValueError(f"unknown cavity for {environment}: {cavity}")

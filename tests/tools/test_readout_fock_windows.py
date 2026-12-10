@@ -48,11 +48,10 @@ def test_partial_photon_span_matches_whole_windowed_ladder():
 
 
 @pytest.fixture
-def pair_with_fixed_pulls(monkeypatch):
-    # The resonance sets nbar_1 = 0.2 * nbar_0.
-    # The 0/1 and 1/2 couplings give n_crit,0=100 and n_crit,1=25.
+def levels_with_fixed_pulls(monkeypatch):
+    # The 0/1 and 1/2 couplings give n_crit = 100, 25, 25.
     case = NumericCase(
-        Cavity(1.0, 1.0, 2 * np.pi * 0.002, 0.0),
+        Cavity(1.0, 2 * np.pi * 0.002, 0.0),
         np.array([0.0, 2.0, 4.0]),
         np.array([[0, 1, 0], [1, 0, 2], [0, 2, 0]], dtype=complex),
         0.05,
@@ -83,20 +82,27 @@ def pair_with_fixed_pulls(monkeypatch):
     return set_pulls
 
 
-def test_pair_cap_limits_each_level_by_its_own_critical_number(
-    pair_with_fixed_pulls, tmp_path
+def test_cavity_calibrates_each_level_to_its_own_critical_number(
+    levels_with_fixed_pulls, tmp_path, capsys
 ):
-    result = sweep_cavity(
-        tmp_path, "six", "Q1", levels=(0,), grid=SweepGrid(100, 36, ratio_cap=0.5)
-    )
-    (cell,) = json.loads(json.dumps(result))["cells"]
+    levels_with_fixed_pulls({16: [0.06, 0.01, 0.02], 32: [0.06, 0.01, 0.02]})
 
-    # At nbar_0=50 the occupations are 50/100 and 10/25, not 50/25.
-    endpoint = cell["scans"][-1]["samples"][-1]["deviation"]["photons"]
-    assert endpoint == pytest.approx(50)
-    assert cell["comparison"]["converged"]
-    assert cell["comparison"]["lower_bound"]
-    assert cell["comparison"]["ratio"] == pytest.approx(0.5)
+    assert (
+        main([str(tmp_path), "six", "Q1", "--cutoff", "180", "--window-photons", "16"])
+        == 0
+    )
+    ground, first, second = json.loads(capsys.readouterr().out)["cells"]
+
+    assert ground["scans"][-1]["crossing"] is not None
+    assert not ground["scans"][-1]["reached_cap"]
+    for cell in (first, second):
+        for scan in cell["scans"]:
+            assert scan["samples"][-1]["deviation"]["photons"] == pytest.approx(25)
+            assert scan["crossing"] is None
+            assert scan["reached_cap"]
+        for check in (cell["comparison"], cell["window_comparison"]):
+            assert check["converged"]
+            assert check["ratio"] == 1.0
 
 
 @pytest.mark.parametrize(
@@ -105,9 +111,9 @@ def test_pair_cap_limits_each_level_by_its_own_critical_number(
     ids=["leaves-headroom", "uses-up-headroom"],
 )
 def test_unfailed_window_doubling_needs_headroom_in_linewidths(
-    pair_with_fixed_pulls, tmp_path, small_error, large_error, accepted
+    levels_with_fixed_pulls, tmp_path, small_error, large_error, accepted
 ):
-    pair_with_fixed_pulls({16: [small_error, 0, 0], 32: [large_error, 0, 0]})
+    levels_with_fixed_pulls({16: [small_error, 0, 0], 32: [large_error, 0, 0]})
 
     result = sweep_cavity(
         tmp_path, "six", "Q1", levels=(0,), grid=SweepGrid(100, 36, 16, 0.5)
@@ -122,9 +128,9 @@ def test_unfailed_window_doubling_needs_headroom_in_linewidths(
 
 
 def test_censored_sweep_samples_the_exact_cap_above_a_log_grid_point(
-    pair_with_fixed_pulls, tmp_path
+    levels_with_fixed_pulls, tmp_path
 ):
-    # The axis n_crit is 100 (to floating-point precision). This cap sits
+    # The level's n_crit is 100 (to floating-point precision). This cap sits
     # just above the 10-photon log-grid point, even though log10 rounds to 1.
     exact_cap = 10.000000000000002
     result = sweep_cavity(
@@ -143,8 +149,8 @@ def test_censored_sweep_samples_the_exact_cap_above_a_log_grid_point(
     assert cell["comparison"]["lower_bound"]
 
 
-def test_pair_segment_resumes_each_cell_at_the_same_ratio(
-    pair_with_fixed_pulls, tmp_path, capsys
+def test_windowed_segment_resumes_each_level_at_its_own_ratio(
+    levels_with_fixed_pulls, tmp_path, capsys
 ):
     exit_code = main(
         [
@@ -174,15 +180,15 @@ def test_pair_segment_resumes_each_cell_at_the_same_ratio(
         )
         assert cell["comparison"]["converged"]
     assert endpoints[0] == pytest.approx((25, 50))
-    assert endpoints[1] == pytest.approx((5, 10))
+    assert endpoints[1] == pytest.approx((6.25, 12.5))
 
 
-def test_single_occupied_segment_uses_absolute_photons_and_includes_both_ends(
+def test_single_level_segment_uses_absolute_photons_and_includes_both_ends(
     monkeypatch, tmp_path
 ):
     # E1−E0=2.3 GHz, f_r=1 GHz, and g01=0.02 GHz give n_crit,0=1056.25.
     case = NumericCase(
-        Cavity(1.0, 1.0, 2 * np.pi, 0.0),
+        Cavity(1.0, 2 * np.pi, 0.0),
         np.array([0.0, 2.3, 4.7, 8.1]),
         np.array(
             [[0, 1, 0, 0], [1, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]], dtype=complex
@@ -199,9 +205,7 @@ def test_single_occupied_segment_uses_absolute_photons_and_includes_both_ends(
     exact_cap = 316.875
 
     def curve(grid):
-        result = sweep_cavity(
-            tmp_path, "six", "Q1", levels=(0,), grid=grid, single_occupied=True
-        )
+        result = sweep_cavity(tmp_path, "six", "Q1", levels=(0,), grid=grid)
         return json.loads(json.dumps(result))["cells"][0]["scans"][-1]["samples"]
 
     whole = curve(SweepGrid(448, 36, 16, 0.30))
@@ -210,9 +214,9 @@ def test_single_occupied_segment_uses_absolute_photons_and_includes_both_ends(
     assert part[0]["deviation"]["photons"] == 280.0
     assert part[-1]["deviation"]["photons"] == pytest.approx(exact_cap)
     expected = {
-        row["deviation"]["photons"]: row["fock"]["pull_ghz"]
+        row["deviation"]["photons"]: row["fock_pull_ghz"]
         for row in whole
         if row["deviation"]["photons"] > 280
     }
-    actual = {row["deviation"]["photons"]: row["fock"]["pull_ghz"] for row in part[1:]}
+    actual = {row["deviation"]["photons"]: row["fock_pull_ghz"] for row in part[1:]}
     assert actual == pytest.approx(expected, abs=1e-10)
