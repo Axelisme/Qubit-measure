@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from math import copysign, isfinite
 from pathlib import Path
 
-_MAX_ERROR_OVER_KAPPA = 0.05
+MAX_ERROR_OVER_KAPPA = 0.05
 
 
 @dataclass(frozen=True)
@@ -92,7 +92,7 @@ def compare_unfailed(
         or smaller[-1].photons != cap_photons
         or larger[-1].photons != cap_photons
         or [p.photons for p in smaller] != [p.photons for p in larger]
-        or any(abs(p.pull) > _MAX_ERROR_OVER_KAPPA for p in smaller)
+        or any(abs(p.pull) > MAX_ERROR_OVER_KAPPA for p in smaller)
     ):
         return CutoffComparison(None, None, False)
 
@@ -101,7 +101,7 @@ def compare_unfailed(
     return CutoffComparison(
         ratio_cap,
         None,
-        peak + shift < _MAX_ERROR_OVER_KAPPA,
+        peak + shift < MAX_ERROR_OVER_KAPPA,
         lower_bound=True,
         peak_error_over_kappa=peak,
         max_shift_over_kappa=shift,
@@ -115,7 +115,7 @@ def find_crossing(points: list[Deviation]) -> Crossing | None:
     sample. If the first point fails, return its photon number as an upper
     bound, not an extrapolation.
     """
-    threshold = _MAX_ERROR_OVER_KAPPA
+    threshold = MAX_ERROR_OVER_KAPPA
     previous = None
     for point in points:
         if abs(point.pull) > threshold:
@@ -152,11 +152,17 @@ def main(argv: list[str] | None = None) -> int:
         "--cutoff",
         type=int,
         required=True,
-        help="smaller photon cutoff; also run twice this size",
+        help="global photon cutoff; dense scans also run at twice this size",
     )
     parser.add_argument("--points-per-decade", type=int, default=36)
     parser.add_argument(
         "--window-photons", type=int, help="base photon window; also double its width"
+    )
+    parser.add_argument(
+        "--window-sample-every",
+        type=int,
+        default=4,
+        help="wide-window occupation sampling stride; 1 checks every occupation",
     )
     parser.add_argument(
         "--ratio-cap",
@@ -168,12 +174,17 @@ def main(argv: list[str] | None = None) -> int:
     start.add_argument(
         "--start-photons",
         type=float,
-        help="lower nbar of a windowed segment for one selected level",
+        help="shared lower nbar of a windowed segment",
     )
     start.add_argument(
         "--start-ratio",
         type=float,
         help="lower nbar/n_crit for each level of a windowed segment",
+    )
+    parser.add_argument(
+        "--stop-photons",
+        type=float,
+        help="shared upper nbar of a windowed segment, limited by each level's cap",
     )
     args = parser.parse_args(argv)
 
@@ -191,6 +202,8 @@ def main(argv: list[str] | None = None) -> int:
             args.ratio_cap,
             args.start_photons,
             args.start_ratio,
+            args.stop_photons,
+            args.window_sample_every,
         ),
     )
     print(json.dumps(payload, indent=2, allow_nan=False))

@@ -1,17 +1,24 @@
 """Compare each level's own Fock pull with the static dispersive pull."""
 
+from bisect import bisect_left
 from dataclasses import asdict, dataclass
-from math import ceil, floor, isfinite, log10, tau
+from math import ceil, floor, isfinite, log10, sqrt, tau
 from pathlib import Path
 from time import perf_counter
 
 import numpy as np
+from numpy.typing import NDArray
 from scipy.special import gammainc, gammaincc, gammaln
 from scipy.stats import poisson as poisson_distribution
 from zcu_tools.simulators.readout_limits import critical_photon_numbers
 
 from tools._readout_fock_branch import FockLadders, dressed_ladders
 from tools._readout_fock_inputs import NumericCase, load_case
+from tools._readout_fock_sampling import (
+    WindowCache,
+    refine_occupations,
+    sample_occupations,
+)
 from tools.readout_fock_limits import (
     Crossing,
     CutoffComparison,
@@ -27,9 +34,10 @@ from tools.readout_fock_limits import (
 class SweepGrid:
     """Base solver sizes and the common logarithmic scan grid.
 
-    start_photons resumes one level's windowed scan at this exact mean photon
-    occupation. start_ratio resumes each level at the same nbar/n_crit. ratio_cap
-    sets the exact upper endpoint for each level.
+    start_photons resumes each level's windowed scan at the same mean photon
+    occupation. start_ratio resumes each level at the same nbar/n_crit. The
+    upper endpoint is each level's ratio_cap times n_crit, limited by an
+    optional common stop_photons.
     """
 
     cutoff: int
@@ -38,6 +46,8 @@ class SweepGrid:
     ratio_cap: float = 1.0
     start_photons: float | None = None
     start_ratio: float | None = None
+    stop_photons: float | None = None
+    window_sample_every: int = 4
 
 
 @dataclass(frozen=True)
@@ -45,6 +55,7 @@ class _PhotonGrid:
     density: int
     lower: float | None
     cap: float
+    ratio_cap: float
 
 
 @dataclass(frozen=True)
@@ -83,23 +94,8 @@ class _Cell:
     window_comparison: CutoffComparison | None
 
 
-def _scan(
-    case: NumericCase,
-    ladders: FockLadders,
-    level: int,
-    critical: float,
-    grid: _PhotonGrid,
-    dressing: _Dressing,
-) -> _Scan:
-    start = perf_counter()
-    cavity = case.cavity
-    first_photon, last_photon = dressing.span or (0, dressing.cutoff)
-    photon_numbers = np.arange(first_photon, last_photon - 1)
-    log_factorial = gammaln(photon_numbers + 1)
-    pull_by_photon = np.diff(ladders.energies_ghz[level]) - cavity.bare_ghz
-    dispersive = float(case.dispersive_ghz[level] - cavity.bare_ghz)
+def _occupations(grid: _PhotonGrid, critical: float) -> list[float]:
     lower, cap = grid.lower, grid.cap
-
     # Append the exact cap instead of overshooting it by a log-grid step.
     density = grid.density
     if lower is None:
@@ -114,24 +110,80 @@ def _scan(
         if photons < cap and (lower is None or photons > lower):
             occupations.append(photons)
     occupations.append(cap)
+    return occupations
+
+
+@dataclass(frozen=True)
+class _Pulls:
+    first: int
+    numbers: NDArray[np.int64]
+    log_factorial: NDArray[np.float64]
+    pulls_ghz: NDArray[np.float64]
+    overlap: NDArray[np.float64]
+    dispersive_ghz: float
+    linewidth_ghz: float
+
+    def __call__(self, photons: float) -> _Point | None:
+        tail = float(gammainc(self.first + len(self.numbers), photons))
+        if self.first:
+            tail += float(gammaincc(self.first, photons))
+        if tail > 1e-6:
+            return None
+        poisson = np.exp(-photons + self.numbers * np.log(photons) - self.log_factorial)
+        fock = float(np.dot(poisson, self.pulls_ghz) / poisson.sum())
+        deviation = response_deviation(
+            photons, fock, self.dispersive_ghz, linewidth_ghz=self.linewidth_ghz
+        )
+        mean_overlap = float(self.overlap[round(photons) - self.first])
+        return _Point(deviation, fock, self.dispersive_ghz, tail, mean_overlap)
+
+
+def _pulls(
+    case: NumericCase,
+    energies: NDArray[np.float64],
+    overlap: NDArray[np.float64],
+    level: int,
+    span: tuple[int, int],
+) -> _Pulls:
+    first, last = span
+    numbers = np.arange(first, last - 1)
+    return _Pulls(
+        first,
+        numbers,
+        gammaln(numbers + 1),
+        np.diff(energies) - case.cavity.bare_ghz,
+        overlap,
+        float(case.dispersive_ghz[level] - case.cavity.bare_ghz),
+        case.cavity.kappa_per_ns / tau,
+    )
+
+
+def _scan(
+    case: NumericCase,
+    ladders: FockLadders,
+    level: int,
+    critical: float,
+    grid: _PhotonGrid,
+    dressing: _Dressing,
+) -> _Scan:
+    start = perf_counter()
+    pulls = _pulls(
+        case,
+        ladders.energies_ghz[level],
+        ladders.overlap[level],
+        level,
+        dressing.span or (0, dressing.cutoff),
+    )
     samples: list[_Point] = []
     crossing = None
     reached_cap = False
-    for photons in occupations:
-        tail = float(gammainc(last_photon - 1, photons))
-        if first_photon:
-            tail += float(gammaincc(first_photon, photons))
-        if tail > 1e-6:
+    for photons in _occupations(grid, critical):
+        point = pulls(photons)
+        if point is None:
             break
-        poisson = np.exp(-photons + photon_numbers * np.log(photons) - log_factorial)
-        fock = float(np.dot(poisson, pull_by_photon) / poisson.sum())
-        deviation = response_deviation(
-            photons, fock, dispersive, linewidth_ghz=cavity.kappa_per_ns / tau
-        )
-        mean_overlap = float(ladders.overlap[level, round(photons) - first_photon])
-        samples.append(_Point(deviation, fock, dispersive, tail, mean_overlap))
+        samples.append(point)
         crossing = find_crossing([sample.deviation for sample in samples[-2:]])
-        reached_cap = photons == cap
+        reached_cap = photons == grid.cap
         if crossing is not None or reached_cap:
             break
     return _Scan(
@@ -158,40 +210,177 @@ def _compare_scans(
     ):
         return compare_cutoffs(smaller.crossing, larger.crossing, critical)
 
+    wider_occupations = {p.deviation.photons for p in larger.samples}
     return compare_unfailed(
-        [p.deviation for p in smaller.samples],
+        [
+            p.deviation
+            for p in smaller.samples
+            if p.deviation.photons in wider_occupations
+        ],
         [p.deviation for p in larger.samples],
         cap_photons=cap_photons,
         ratio_cap=ratio_cap,
     )
 
 
-def _poisson_span(
-    lower: float | None, upper: float, cutoff: int
-) -> tuple[int, int] | None:
-    if lower is None:
-        return None
+def _poisson_span(lower: float | None, upper: float) -> tuple[int, int]:
     # Restrict only the returned columns. The eigensolver still uses the
-    # global cutoff and the same aligned windows and halos.
+    # same aligned windows and halos.
     return (
-        int(poisson_distribution.ppf(1e-13, lower)),
-        min(cutoff, int(poisson_distribution.isf(1e-13, upper)) + 2),
+        0 if lower is None else int(poisson_distribution.ppf(1e-13, lower)),
+        int(poisson_distribution.isf(1e-13, upper)) + 2,
     )
 
 
-def _validate_grid(grid: SweepGrid, levels: tuple[int, ...]) -> None:
-    if grid.cutoff < 4 or grid.points_per_decade < 1:
-        raise ValueError("need cutoff >= 4 and a positive sampling density")
+def _crossing_occupations(
+    base: _Scan, grid: _PhotonGrid, critical: float
+) -> list[float]:
+    assert base.crossing is not None
+    occupations = _occupations(grid, critical)
+    failed = base.samples[-1].deviation.photons
+    # Allow the crossing to move to a later full-grid bracket; keep W32
+    # support at least three standard deviations past the failing occupation.
+    thru = max(1.05 * base.crossing.photons, failed + 3 * sqrt(failed))
+    return occupations[: bisect_left(occupations, thru) + 1]
+
+
+def _sample_wide(
+    case: NumericCase,
+    dressing: _Dressing,
+    base_scans: dict[int, _Scan],
+    photon_grids: dict[int, _PhotonGrid],
+    limits: dict[int, float],
+    every: int,
+) -> tuple[dict[int, _Scan], dict[str, int], float]:
+    assert dressing.span is not None and dressing.width is not None
+    cache = WindowCache(dressing.span, dressing.width)
+    base = {k: [p.deviation for p in scan.samples] for k, scan in base_scans.items()}
+    occupations = {
+        k: _crossing_occupations(scan, photon_grids[k], limits[k])
+        if scan.crossing
+        else [p.photons for p in base[k]]
+        for k, scan in base_scans.items()
+    }
+    picked = {
+        k: set(range(len(xs)))
+        if base_scans[k].crossing
+        else sample_occupations(base[k], cache.stride, every)
+        for k, xs in occupations.items()
+    }
+    plan = _WidePlan(base, occupations, picked)
+    return _measure_wide(case, dressing, cache, plan, photon_grids)
+
+
+@dataclass(frozen=True)
+class _WidePlan:
+    base: dict[int, list[Deviation]]
+    occupations: dict[int, list[float]]
+    picked: dict[int, set[int]]
+
+
+def _measure_wide(
+    case: NumericCase,
+    dressing: _Dressing,
+    cache: WindowCache,
+    plan: _WidePlan,
+    photon_grids: dict[int, _PhotonGrid],
+) -> tuple[dict[int, _Scan], dict[str, int], float]:
+    base, occupations, picked = plan.base, plan.occupations, plan.picked
+    results: dict[int, dict[int, _Point]] = {k: {} for k in picked}
+    seconds = {k: 0.0 for k in picked}
+    dressing_seconds = 0.0
+    while any(picked[k] - results[k].keys() for k in picked):
+        pending = {
+            k: {i: _poisson_span(xs[i], xs[i]) for i in picked[k] - results[k].keys()}
+            for k, xs in occupations.items()
+        }
+        started = perf_counter()
+        cache.populate(
+            (span for level in pending.values() for span in level.values()),
+            lambda span: dressed_ladders(
+                case.energies_ghz,
+                case.coupling_ghz * case.charge,
+                case.cavity.bare_ghz,
+                dressing.cutoff,
+                window_photons=dressing.width,
+                photon_span=span,
+            ),
+        )
+        dressing_seconds += perf_counter() - started
+        for k, indices in pending.items():
+            started = perf_counter()
+            for i, span in indices.items():
+                energies, overlap = cache.ladder(k, span)
+                sample = _pulls(case, energies, overlap, k, span)(occupations[k][i])
+                if sample is None:
+                    raise ValueError("sampled window does not cover its Poisson tail")
+                results[k][i] = sample
+            if len(picked[k]) < len(occupations[k]):
+                picked[k].update(
+                    refine_occupations(
+                        base[k],
+                        {i: p.deviation for i, p in results[k].items()},
+                        cache.stride,
+                    )
+                )
+            seconds[k] += perf_counter() - started
+    scans = {
+        k: _summarize_wide(samples, dressing, photon_grids[k].cap, seconds[k])
+        for k, samples in results.items()
+    }
+    return scans, cache.coverage(), dressing_seconds
+
+
+def _summarize_wide(
+    samples: dict[int, _Point],
+    dressing: _Dressing,
+    cap: float,
+    seconds: float,
+) -> _Scan:
+    kept = []
+    crossing = None
+    for i, point in sorted(samples.items()):
+        kept.append(point)
+        previous = [samples[i - 1].deviation] if i - 1 in samples else []
+        crossing = find_crossing([*previous, point.deviation])
+        if crossing is not None:
+            break
+    return _Scan(
+        dressing.cutoff,
+        dressing.width,
+        seconds,
+        kept,
+        crossing,
+        bool(kept and kept[-1].deviation.photons == cap),
+    )
+
+
+def _minimum_window_cutoff(last: int, width: int) -> int:
+    if width < 4:
+        raise ValueError("a photon window needs at least four states")
+    halo = width // 4
+    stride = width - 2 * halo
+    last_block_stop = ((last + stride - 1) // stride) * stride
+    # The bands extend to the end of the aligned stride even if only one
+    # label in that stride is requested. The outgoing label needs a state too.
+    return max(last + halo + 2, last_block_stop + halo)
+
+
+def _validate_grid(grid: SweepGrid) -> None:
+    if grid.cutoff < 4 or grid.points_per_decade < 1 or grid.window_sample_every < 1:
+        raise ValueError("need cutoff >= 4 and positive sampling densities")
     if not 0 < grid.ratio_cap <= 1:
         raise ValueError("need a ratio cap in (0, 1]")
     lower = grid.start_photons
     if lower is not None and (
-        not isfinite(lower)
-        or lower <= 0
-        or len(levels) != 1
-        or grid.window_photons is None
+        not isfinite(lower) or lower <= 0 or grid.window_photons is None
     ):
-        raise ValueError("a positive start requires a windowed scan of one level")
+        raise ValueError("a positive start requires a windowed scan")
+    stop = grid.stop_photons
+    if stop is not None and (
+        not isfinite(stop) or stop <= 0 or grid.window_photons is None
+    ):
+        raise ValueError("a positive absolute stop requires a windowed scan")
     start_ratio = grid.start_ratio
     if start_ratio is not None and (
         not isfinite(start_ratio)
@@ -210,10 +399,16 @@ def _photon_grids(grid: SweepGrid, limits: dict[int, float]) -> dict[int, _Photo
             if grid.start_ratio is not None
             else grid.start_photons
         )
-        cap = grid.ratio_cap * critical
+        ratio_cap = grid.ratio_cap
+        cap = ratio_cap * critical
+        if grid.stop_photons is not None and grid.stop_photons < cap:
+            cap = grid.stop_photons
+            ratio_cap = cap / critical
         if lower is not None and lower >= cap:
-            raise ValueError("start photons must be below the scan cap")
-        grids[level] = _PhotonGrid(grid.points_per_decade, lower, cap)
+            raise ValueError(
+                f"start photons must be below the scan cap for level {level}"
+            )
+        grids[level] = _PhotonGrid(grid.points_per_decade, lower, cap, ratio_cap)
     return grids
 
 
@@ -230,18 +425,20 @@ def sweep_cavity(
     root is simulation_envs; environment/cavity select its default YAML. levels
     are unique members of 0, 1, 2. Dress the cavity once per solver configuration.
     Each level's logarithmic grid ends at ratio_cap times its own n_crit, never
-    above n_crit. Compare cutoff and 2*cutoff, and when windowed, also compare the
-    base and doubled window at fixed cutoff. For an unfailed scan, convergence
+    above n_crit. Compare cutoff and 2*cutoff in dense mode. In windowed mode,
+    compare the base and doubled window; reject a cutoff that truncates either
+    window's halo. For an unfailed scan, convergence
     requires both scans to reach the exact cap and the larger scan's peak error
     plus the maximum curve shift to be <0.05 κ.
-    A positive start_photons resumes a windowed scan of one level below its cap.
-    Alternatively, start_ratio resumes each selected level at that ratio,
-    strictly below ratio_cap. These scans certify only the selected segment.
+    Absolute start and stop occupations define a shared windowed segment;
+    each selected level ends at its own cap if that comes first. Alternatively,
+    start_ratio resumes each selected level at that ratio, strictly below its
+    cap. These scans certify only the selected segment.
     Nonpositive or unbounded critical limits raise ValueError.
     """
     if not levels or len(set(levels)) != len(levels) or not set(levels) <= {0, 1, 2}:
         raise ValueError("select one or more distinct levels from 0, 1, 2")
-    _validate_grid(grid, levels)
+    _validate_grid(grid)
     started = perf_counter()
     case = load_case(root, environment, cavity_name).numeric()
     retained = case.retained
@@ -258,19 +455,30 @@ def sweep_cavity(
 
     scans: dict[int, list[_Scan]] = {level: [] for level in levels}
     dressing_seconds: dict[str, float] = {}
+    window_sampling = None
     base_width = grid.window_photons
     wide = None if base_width is None else 2 * base_width
-    configurations = [(grid.cutoff, base_width), (2 * grid.cutoff, wide)]
-    if base_width is not None:
-        configurations.insert(1, (grid.cutoff, wide))
     photon_grids = _photon_grids(grid, limits)
     # Share one ladder slice across all selected levels in this segment.
     lower_mean = min(
         (g.lower for g in photon_grids.values() if g.lower is not None), default=None
     )
     upper_mean = max(g.cap for g in photon_grids.values())
+    span = None
+    minimum_cutoff = None
+    if base_width is not None and wide is not None:
+        span = _poisson_span(lower_mean, upper_mean)
+        minimum_cutoff = max(
+            _minimum_window_cutoff(span[1], w) for w in (base_width, wide)
+        )
+        if grid.cutoff < minimum_cutoff:
+            raise ValueError(
+                f"cutoff must be at least {minimum_cutoff} to keep the window halos"
+            )
+        configurations = [(grid.cutoff, base_width)]
+    else:
+        configurations = [(grid.cutoff, None), (2 * grid.cutoff, None)]
     for photon_cutoff, width in configurations:
-        span = _poisson_span(lower_mean, upper_mean, photon_cutoff)
         dressing = _Dressing(photon_cutoff, width, span)
         dressing_started = perf_counter()
         ladders = dressed_ladders(
@@ -293,18 +501,32 @@ def sweep_cavity(
                     dressing,
                 )
             )
+    if wide is not None:
+        wide_scans, window_sampling, elapsed = _sample_wide(
+            case,
+            _Dressing(grid.cutoff, wide, span),
+            {k: s[0] for k, s in scans.items()},
+            photon_grids,
+            limits,
+            grid.window_sample_every,
+        )
+        dressing_seconds[f"{grid.cutoff}:{wide}"] = elapsed
+        for level in levels:
+            scans[level].append(wide_scans[level])
     cells = []
     for level in levels:
-        base, *wider, larger = scans[level]
-        limit, cap = limits[level], photon_grids[level].cap
-        window_comparison = (
-            _compare_scans(base, wider[0], limit, cap, grid.ratio_cap)
-            if wider
-            else None
-        )
-        comparison = _compare_scans(
-            wider[0] if wider else base, larger, limit, cap, grid.ratio_cap
-        )
+        base, larger = scans[level]
+        limit, pg = limits[level], photon_grids[level]
+        window_comparison = None
+        smaller_cutoff = base
+        if wide is not None:
+            window_comparison = _compare_scans(
+                base, larger, limit, pg.cap, pg.ratio_cap
+            )
+            # The guard checked all band edges, so 2N would solve the same
+            # eigenvalue problems as N and give the same trace.
+            smaller_cutoff = larger
+        comparison = _compare_scans(smaller_cutoff, larger, limit, pg.cap, pg.ratio_cap)
         cells.append(
             asdict(
                 _Cell(
@@ -328,8 +550,14 @@ def sweep_cavity(
         "ratio_cap": grid.ratio_cap,
         "start_photons": grid.start_photons,
         "start_ratio": grid.start_ratio,
+        "stop_photons": grid.stop_photons,
+        "window_sample_every": grid.window_sample_every if wide is not None else None,
+        "window_sampling": window_sampling,
         "input_seconds": input_seconds,
         "dressing_seconds": dressing_seconds,
+        "window_cutoff_check": {"photon_span": span, "minimum_cutoff": minimum_cutoff}
+        if span is not None
+        else None,
         "total_seconds": perf_counter() - started,
         "cells": cells,
     }

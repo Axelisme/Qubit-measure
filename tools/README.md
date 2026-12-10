@@ -48,13 +48,15 @@
 | `family_pareto.py` | `-m tools.family_pareto --scenario <name>` | 0 完成，輸入或量測失敗時非零 | 否 |
 | `paired_benchmark.py` | `-m tools.paired_benchmark run --baseline A --candidate B --scenario NAME --reference-cache DIR --blocks K --exclusive --output FILE` | 0 完成；1 輸入、cache 或 child 失敗；2 用法錯誤 | 否，需外層 exclusive runner |
 | `experiment_wall_time.py` | `-m tools.experiment_wall_time`，參數見[實驗 Run 牆鐘](#實驗-run-牆鐘) | 0 所選列均有結果；3 已出報表但仍有未完列；1 工具或環境錯誤；2 用法錯誤 | 否，只記耗時 |
-| `readout_fock_limits.py` | `-m tools.readout_fock_limits <simulation_envs> <environment> <cavity> --cutoff N [--window-photons W] [--ratio-cap 1] [--levels 0 1 2] [--start-photons n \| --start-ratio r]` | 逐能階掃 n̄ₖ，自身拉移誤差超過腔 linewidth 的 5% 即失準。JSON 記錄 crossing 或下界及倍增收斂證據。結束碼 0 不代表收斂 | 否，僅在 Colab 跑校準 |
+| `readout_fock_limits.py` | `-m tools.readout_fock_limits <simulation_envs> <environment> <cavity> --cutoff N [--window-photons W] [--window-sample-every 4] [--ratio-cap 1] [--levels 0 1 2] [--start-photons n \| --start-ratio r] [--stop-photons n]` | 逐能階掃 n̄ₖ，自身拉移誤差超過腔 linewidth 的 5% 即失準。JSON 記錄 crossing 或下界及收斂證據。結束碼 0 不代表收斂 | 否，僅在 Colab 跑校準 |
 
-每種 solver 配置對腔做一次 dressing，再讀出所選能階的 ladder。各能階用自己的 Poisson(n̄ₖ) 加權 Fock 拉移，與 dispersive 拉移比較。cₖ 是首次失準的 n̄ₖ / n_crit,k。預設掃到 n_crit,k，仍未失準則 cₖ = 1。
+同一腔的能階共用 dressing，各自用 Poisson(n̄ₖ) 加權 Fock 拉移，與 dispersive 拉移比較。cₖ 是首次失準的 n̄ₖ / n_crit,k。預設掃到 n_crit,k，仍未失準則 cₖ = 1。
 
-cutoff 加倍時，crossing 的相對變動須小於 5%。使用光子窗時，窗寬加倍也須通過同一檢查。若都未失準，兩配置須取到同一精確上限，且較大配置的峰值誤差加上兩條曲線的最大絕對差須小於 0.05 κ。
+Dense 掃描實跑 N 和 2N。光子窗掃描先檢查最末對齊窗的 halo 沒有被 cutoff 截斷；成立時，加倍 cutoff 不改變任何特徵值問題。光子窗掃描跑 W 和 2W。較寬的配置至少重算兩端及鄰點、基準峰值、crossing 夾界附近，並按 `--window-sample-every` 抽其他有樣本的 stride 區塊。每個抽中的 n̄ 都解足 Poisson 加權所需的光子範圍；若兩配置的差超過剩餘裕度的一半，加算鄰近點。設 `--window-sample-every 1` 可檢查每個掃描點。
 
-`--start-photons` 以指定 n̄ₖ 續掃單一能階。`--start-ratio` 以同一 n̄ₖ / n_crit,k 續掃所選能階。兩者都需要光子窗。工具保留全域 cutoff 的窗與重疊區，只求 Poisson 加權所需的光子範圍。收斂回報只涵蓋該段，前段須有獨立證據。
+Crossing 的相對變動須小於 5%。若都未失準，兩配置須取到同一精確上限，且較大配置的峰值誤差加共同取樣點的最大絕對差須小於 0.05 κ。JSON 的 `window_cutoff_check` 記錄截止下限，`window_sampling` 記錄已解和全段的寬窗區塊數。
+
+`--start-photons` 和 `--stop-photons` 設共同的絕對 n̄ 區段，各能階仍止於自己的上限。也可用 `--start-ratio` 以同一 n̄ₖ / n_crit,k 續掃所選能階。分段需要光子窗，收斂回報只涵蓋該段，前段須有獨立證據。
 
 Usage 錯誤由 argparse 以 2 結束；未轉譯的 Git、讀檔或其他執行錯誤仍會傳出例外，不能當作檢查通過。
 模擬器量測與重計算的授權、排隊和收據要求見後續各節。表中的命令不提供執行授權。

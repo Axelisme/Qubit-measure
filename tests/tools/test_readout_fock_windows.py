@@ -1,6 +1,7 @@
 """Analytic ladder checks with synthetic inputs, not circuit defaults."""
 
 import json
+from dataclasses import replace
 from inspect import signature
 from math import sqrt
 from types import SimpleNamespace
@@ -47,6 +48,22 @@ def test_partial_photon_span_matches_whole_windowed_ladder():
     np.testing.assert_allclose(segment.transitions, whole.transitions[:, 9:21])
 
 
+def test_interior_window_ladders_are_identical_after_cutoff_doubling():
+    energies = np.array([0.0, 2.3, 4.7, 8.1])
+    coupling = np.diag(np.array([0, 0.025, 0, 0], dtype=np.complex128))
+    span = (37, 67)
+    small = dressed_ladders(
+        energies, coupling, 1.0, 96, window_photons=32, photon_span=span
+    )
+    big = dressed_ladders(
+        energies, coupling, 1.0, 192, window_photons=32, photon_span=span
+    )
+
+    np.testing.assert_array_equal(small.energies_ghz, big.energies_ghz)
+    np.testing.assert_array_equal(small.overlap, big.overlap)
+    np.testing.assert_array_equal(small.transitions, big.transitions)
+
+
 @pytest.fixture
 def levels_with_fixed_pulls(monkeypatch):
     # The 0/1 and 1/2 couplings give n_crit = 100, 25, 25.
@@ -58,13 +75,15 @@ def levels_with_fixed_pulls(monkeypatch):
         3,
         np.array([1.0, 1.002, 1.0]),
     )
-    monkeypatch.setattr(
-        _readout_fock_sweep,
-        "load_case",
-        lambda *_: SimpleNamespace(numeric=lambda: case),
-    )
 
-    def set_pulls(errors_by_window):
+    def set_pulls(errors_by_window, *, critical_scale=1):
+        scaled = replace(case, coupling_ghz=case.coupling_ghz / sqrt(critical_scale))
+        monkeypatch.setattr(
+            _readout_fock_sweep,
+            "load_case",
+            lambda *_: SimpleNamespace(numeric=lambda: scaled),
+        )
+
         def fixed_pull_ladders(
             _energies, _coupling, _bare, cutoff, *, photon_span, window_photons
         ):
@@ -82,13 +101,37 @@ def levels_with_fixed_pulls(monkeypatch):
     return set_pulls
 
 
+def test_windowed_sweep_rejects_a_cutoff_clipping_widened_windows(
+    levels_with_fixed_pulls, tmp_path
+):
+    # For cap=50 the requested photon span ends at 112. The W32
+    # outgoing assignment still needs the upper halo through 120.
+    with pytest.raises(ValueError, match="cutoff.*window"):
+        sweep_cavity(
+            tmp_path, "six", "Q1", levels=(0,), grid=SweepGrid(119, 36, 16, 0.5)
+        )
+
+
+def test_windowed_scan_certifies_cutoff_without_solving_the_doubled_cutoff(
+    levels_with_fixed_pulls, tmp_path
+):
+    result = sweep_cavity(
+        tmp_path, "six", "Q1", levels=(0,), grid=SweepGrid(160, 36, 16, 0.5)
+    )
+    (cell,) = json.loads(json.dumps(result))["cells"]
+
+    assert [scan["cutoff"] for scan in cell["scans"]] == [160, 160]
+    assert cell["comparison"]["converged"]
+    assert cell["comparison"]["max_shift_over_kappa"] == 0
+
+
 def test_cavity_calibrates_each_level_to_its_own_critical_number(
     levels_with_fixed_pulls, tmp_path, capsys
 ):
     levels_with_fixed_pulls({16: [0.06, 0.01, 0.02], 32: [0.06, 0.01, 0.02]})
 
     assert (
-        main([str(tmp_path), "six", "Q1", "--cutoff", "180", "--window-photons", "16"])
+        main([str(tmp_path), "six", "Q1", "--cutoff", "208", "--window-photons", "16"])
         == 0
     )
     ground, first, second = json.loads(capsys.readouterr().out)["cells"]
@@ -116,7 +159,7 @@ def test_unfailed_window_doubling_needs_headroom_in_linewidths(
     levels_with_fixed_pulls({16: [small_error, 0, 0], 32: [large_error, 0, 0]})
 
     result = sweep_cavity(
-        tmp_path, "six", "Q1", levels=(0,), grid=SweepGrid(100, 36, 16, 0.5)
+        tmp_path, "six", "Q1", levels=(0,), grid=SweepGrid(128, 36, 16, 0.5)
     )
     (cell,) = json.loads(json.dumps(result))["cells"]
 
@@ -125,6 +168,33 @@ def test_unfailed_window_doubling_needs_headroom_in_linewidths(
     assert cell["window_comparison"]["converged"] is accepted
     assert cell["window_comparison"]["lower_bound"]
     assert cell["window_comparison"]["ratio"] == 0.5
+
+
+def test_widened_scan_can_sample_without_changing_the_pull_or_cap(
+    levels_with_fixed_pulls, tmp_path
+):
+    levels_with_fixed_pulls({16: [0.015, 0, 0], 32: [0.02, 0, 0]}, critical_scale=400)
+    result = sweep_cavity(
+        tmp_path,
+        "six",
+        "Q1",
+        levels=(0,),
+        grid=SweepGrid(43000, 36, 16, start_photons=10000),
+    )
+    payload = json.loads(json.dumps(result))
+    (cell,) = payload["cells"]
+    base, wide = cell["scans"]
+
+    assert len(wide["samples"]) < len(base["samples"])
+    assert wide["samples"][-1]["deviation"]["photons"] == pytest.approx(40000)
+    assert max(p["poisson_tail"] for p in wide["samples"]) <= 1e-6
+    assert cell["window_comparison"]["converged"]
+    assert cell["window_comparison"]["max_shift_over_kappa"] == pytest.approx(0.005)
+    assert cell["window_comparison"]["peak_error_over_kappa"] == pytest.approx(0.02)
+    assert (
+        payload["window_sampling"]["solved_blocks"]
+        < payload["window_sampling"]["full_blocks"]
+    )
 
 
 def test_censored_sweep_samples_the_exact_cap_above_a_log_grid_point(
@@ -161,7 +231,7 @@ def test_windowed_segment_resumes_each_level_at_its_own_ratio(
             "0",
             "1",
             "--cutoff",
-            "100",
+            "128",
             "--window-photons",
             "16",
             "--start-ratio",
@@ -181,6 +251,40 @@ def test_windowed_segment_resumes_each_level_at_its_own_ratio(
         assert cell["comparison"]["converged"]
     assert endpoints[0] == pytest.approx((25, 50))
     assert endpoints[1] == pytest.approx((6.25, 12.5))
+
+
+def test_shared_absolute_segment_trims_each_level_to_its_own_cap(
+    levels_with_fixed_pulls, tmp_path, capsys
+):
+    assert (
+        main(
+            [
+                str(tmp_path),
+                "six",
+                "Q1",
+                "--levels",
+                "0",
+                "1",
+                "--cutoff",
+                "128",
+                "--window-photons",
+                "16",
+                "--start-photons",
+                "20",
+                "--stop-photons",
+                "40",
+            ]
+        )
+        == 0
+    )
+    payload = json.loads(capsys.readouterr().out)
+
+    for cell, cap, ratio in zip(payload["cells"], (40, 25), (0.4, 1.0), strict=True):
+        for scan in cell["scans"]:
+            assert scan["samples"][0]["deviation"]["photons"] == 20
+            assert scan["samples"][-1]["deviation"]["photons"] == pytest.approx(cap)
+            assert scan["reached_cap"]
+        assert cell["window_comparison"]["ratio"] == pytest.approx(ratio)
 
 
 def test_single_level_segment_uses_absolute_photons_and_includes_both_ends(
@@ -208,8 +312,10 @@ def test_single_level_segment_uses_absolute_photons_and_includes_both_ends(
         result = sweep_cavity(tmp_path, "six", "Q1", levels=(0,), grid=grid)
         return json.loads(json.dumps(result))["cells"][0]["scans"][-1]["samples"]
 
-    whole = curve(SweepGrid(448, 36, 16, 0.30))
-    part = curve(SweepGrid(448, 36, 16, 0.30, start_photons=280.0))
+    whole = curve(SweepGrid(480, 36, 16, 0.30, window_sample_every=1))
+    part = curve(
+        SweepGrid(480, 36, 16, 0.30, start_photons=280.0, window_sample_every=1)
+    )
 
     assert part[0]["deviation"]["photons"] == 280.0
     assert part[-1]["deviation"]["photons"] == pytest.approx(exact_cap)
