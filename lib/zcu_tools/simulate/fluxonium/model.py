@@ -36,7 +36,8 @@ from .operators import calculate_eigensystem, calculate_oscillator_operators
 RealArray = NDArray[np.float64]
 ComplexArray = NDArray[np.complex128]
 _DISABLED_NOISE = FluxoniumNoise()
-_PURCELL_FOCK_STATES = 3
+# At the default DC points, adding a seventh Fock state changes each rate by <1%.
+_PURCELL_FOCK_STATES = 6
 
 
 @dataclass(frozen=True)
