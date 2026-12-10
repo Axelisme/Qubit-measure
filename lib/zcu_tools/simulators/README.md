@@ -258,8 +258,10 @@ coefficients. Use both signs and skip uncoupled transitions.
 
 The Fock toy compares each level's Poisson-weighted cavity pull, including
 the Stark shift, with that level's dispersive pull. At the first crossing
-of the error threshold `0.05 × (κ_ext + κ_int)`, take the mean photon number
-at that crossing divided by `n_crit,k` as `c_k`. The table uses validated
+of the error threshold, take the mean photon number at that crossing divided
+by `n_crit,k` as `c_k`. The toy compares pulls in GHz. Convert the total
+angular photon decay rate in ns⁻¹ to GHz as `(κ_ext + κ_int) / (2π)` before
+multiplying by `0.05`. The table uses validated
 crossings already found above 1000 photons. If the scan finds no crossing
 by `min(1000, n_crit,k)`, use `c_k = 1`. Where the scan reached 1000 but did
 not reach `n_crit,k`, this fallback does not validate the intervening range.
@@ -277,6 +279,54 @@ Levels `k ≥ 3` also use `c_k = 1`.
 | Six Q4 | 1, no crossing through 1000 photons | 1, no crossing through 1000 photons | 1, no crossing through 1000 photons |
 | Six Q5 | 0.785032180316, crossing | 0.438409710, crossing | 1, no crossing through `n_crit,2` |
 | Six Q6 | 0.269987245, crossing | 1, no crossing through 1000 photons | 1, no crossing through 1000 photons |
+
+<details>
+<summary>Calibration commits and commands</summary>
+
+All scans used the checkout's `zcu_lab/simulation_envs` default YAML. Each
+crossing is a linear interpolation within one level's first crossing bracket.
+The earlier paired sweeps saved individual pulls; those pulls were re-read
+offline and tested independently against the linewidth threshold.
+
+The historical Colab commands below used `python run.py` followed by the
+listed shard arguments. In the paired-scan jobs, the positional arguments are
+environment, cavity, cutoff and ratio cap. The base window was 16 photons
+unless explicitly overridden. The dense integer scan compared cutoffs 48 and 96.
+
+| Results used in the table | Frozen checkout | Paired-scan shard arguments |
+| --- | --- | --- |
+| FTF R1 levels 0 and 1 | `62ef77e9a` | `ftf R1 1920 1` |
+| FTF R2 levels 0 and 2 | `62ef77e9a` | `ftf R2 240 1` |
+| Single R1 and six Q1 level 0 | `c76f5ff2d` | `single R1 480 1`, `six Q1 480 1` |
+| Integer R1 level 0 | `c76f5ff2d` | `integer R1 48 1 --window 0` |
+| Six Q3 and Q6 level 0 | `c76f5ff2d` | `six Q3 272 1`, `six Q6 208 1` |
+| Single R1 and six Q1 level 1, initial span | `2b6e01aa0` | `16 4300 0.36 32 4300 0.36 32 8600 0.36` (window, cutoff and cap triples for the six Q1 level 1 job) |
+| Single R1 and six Q1 level 1, extensions | `0de933d05` | `six Q1 4300 0.35452365226841415 --levels 1 --single-occupied --start-photons <start>` for starts 3162.2776601683795, 3371.147677550962 and 3593.813663804626; then `six Q1 7296 <cap> --levels 1 --single-occupied --start-photons <start>` at cap/start pairs 0.43/3831.1868495572894, 0.52/4646.82774976706 and 0.61062377928216971/5619.419604369467 |
+| Six Q4, both spans | `0de933d05`, `095d5280d` | `six Q4 2768 0.45`, `six Q4 5856 0.725 --start-ratio 0.45` |
+| Six Q5 levels 1 and 2 | `095d5280d` | `six Q5 2032 1` |
+
+The per-level continuation jobs used commit `68d1cd127`. Each ran the equivalent
+of `python -m tools.readout_fock_limits zcu_lab/simulation_envs` with
+`--window-photons 16` and these additional arguments:
+
+| Results used in the table | Per-level arguments |
+| --- | --- |
+| FTF R1 level 2 | `ftf R1 --levels 2 --cutoff 3456 --start-photons 725` |
+| FTF R2 level 1 | `ftf R2 --levels 1 --cutoff 4000 --start-photons 29.99` |
+| Integer R1 levels 1 and 2 | `integer R1 --levels 1 2 --cutoff 256 --start-photons 0.93` |
+| Six Q5 level 0 | `six Q5 --levels 0 --cutoff 2272 --start-photons 893` |
+| Single R1 and six Q1 level 2 | `six Q1 --levels 2 --cutoff 1280 --start-photons 296 --stop-photons 1000` |
+| Six Q2 | `six Q2 --levels 0 1 2 --cutoff 1280 --start-photons 527 --stop-photons 1000` |
+| Six Q3 levels 1 and 2 | `six Q3 --levels 1 2 --cutoff 1280 --start-photons 59.8 --stop-photons 1000` |
+| Six Q6 levels 1 and 2 | `six Q6 --levels 1 2 --cutoff 1280 --start-photons 52.7 --stop-photons 1000` |
+
+The Q2 and Q6 level-2 checks also used `68d1cd127`. The Q2 overlap job ran
+`python run.py` with window 32 at 962.8251199838886 and 987.6083733279629
+photons, then window 64 at those means plus 938.0418666398144 and 1000.
+The Q6 overlap job ran `python run.py` with windows 32 and 64 at
+337.1147677550962 photons, then window 64 at 879.9225435691075 and 1000.
+
+</details>
 
 For each tone and cavity, use its compiled incident amplitude `A` and the
 dressed cavity frequency `f_r,k` to estimate

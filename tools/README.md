@@ -52,13 +52,15 @@
 
 同一腔的能階共用 dressing，各自用 Poisson(n̄ₖ) 加權 Fock 拉移，與 dispersive 拉移比較。cₖ 是首次失準的 n̄ₖ / n_crit,k。預設掃到 n_crit,k，仍未失準則 cₖ = 1。
 
+校準工具依 ADR-0072 的校準例外，經由呼叫者提供的 `simulation_envs` 路徑讀取各環境的 `default.yaml`，因為校準必須使用預設電路參數。
+
 Dense 掃描實跑 N 和 2N。光子窗掃描先檢查最末對齊窗的 halo 沒有被 cutoff 截斷；成立時，加倍 cutoff 不改變任何特徵值問題。光子窗掃描跑 W 和 2W。窄窗在原對數格之間加點，相鄰 n̄ 的間距最多為左端點 Poisson 標準差的一半。用這條窄窗曲線找首次 crossing 與峰值。JSON 每個能階的 `log_samples` 保留窄窗在原對數格上的資料，記到子格自己的首次失準樣本或上限。
 
 寬窗仍用原對數格選樣：重算兩端及鄰點、基準峰值、crossing 夾界附近，並按 `--window-sample-every` 抽其他有樣本的 stride 區塊。每個抽中的 n̄ 都解足 Poisson 加權所需的光子範圍；若兩配置的差超過剩餘裕度的一半，加算原對數格鄰近點。另算窄窗密格的 crossing 夾界。設 `--window-sample-every 1` 可檢查原對數格的每個掃描點。
 
 Crossing 的相對變動須小於 5%。若都未失準，兩配置須取到同一精確上限，且兩配置中較高的峰值誤差加共同取樣點的最大絕對差須小於 0.05 κ。JSON 的 `window_cutoff_check` 記錄截止下限，`window_sampling` 記錄已解和全段的寬窗區塊數。
 
-`--start-photons` 和 `--stop-photons` 設共同的絕對 n̄ 區段，各能階仍止於自己的上限。也可用 `--start-ratio` 以同一 n̄ₖ / n_crit,k 續掃所選能階。分段需要光子窗，收斂回報只涵蓋該段，前段須有獨立證據。
+`--start-photons` 和 `--stop-photons` 設共同的絕對 n̄ 區段，各能階仍止於自己的上限。也可用 `--start-ratio` 以同一 n̄ₖ / n_crit,k 續掃所選能階。分段需要光子窗，收斂回報只涵蓋該段，前段須有獨立證據。[機制目錄](../lib/zcu_tools/simulators/README.md#dispersive-readout-photon-limit)的 `c_k` 用 `--stop-photons 1000` 補掃光子窗，也保留較早已驗證的結果。工具預設仍掃至各能階的 `n_crit,k`。
 
 Usage 錯誤由 argparse 以 2 結束；未轉譯的 Git、讀檔或其他執行錯誤仍會傳出例外，不能當作檢查通過。
 模擬器量測與重計算的授權、排隊和收據要求見後續各節。表中的命令不提供執行授權。

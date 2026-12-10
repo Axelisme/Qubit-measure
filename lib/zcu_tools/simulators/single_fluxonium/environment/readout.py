@@ -223,9 +223,10 @@ def prepare_receivers(
     for residual warnings; None uses local indices unchanged.
 
     Return channels in observation order and shared raw-shot sampling inputs,
-    without sampling. An empty observation set is invalid. Errors from receiver,
-    ADC batch or projection construction propagate, including ValueError for
-    inconsistent sample rates, dimensions or point maps.
+    without sampling. Empty observations raise IndexError; a missing requested
+    ADC window raises StopIteration. Unequal sample rates, inconsistent batch
+    and projection dimensions, or invalid multi-event point maps raise
+    ValueError. Receiver and solver errors propagate.
     """
     channels, batches = [], {}
     for receiver, plans in observations:

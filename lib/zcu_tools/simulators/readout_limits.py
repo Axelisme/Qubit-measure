@@ -1,9 +1,9 @@
 """Dispersive readout limits shared by the runtime adapters and calibration toy."""
 
-import sys
 import warnings
 from collections.abc import Iterator
 from dataclasses import dataclass, field
+from inspect import currentframe
 from math import sqrt
 
 import numpy as np
@@ -332,7 +332,12 @@ class ReadoutPhotonWarnings:
         self.reset()
         if not exceeded:
             return
-        caller = sys._getframe(1)
+        frame = currentframe()
+        caller = None if frame is None else frame.f_back
+        del frame
+        filename = __file__ if caller is None else caller.f_code.co_filename
+        lineno = 1 if caller is None else caller.f_lineno
+        module = __name__ if caller is None else caller.f_globals["__name__"]
         for name, item in exceeded.items():
             occupied = ", ".join(
                 f"{label} ({100 * peak:.4g}%)"
@@ -346,7 +351,7 @@ class ReadoutPhotonWarnings:
                 f"(nearest level {item.neighbor}); occupied levels {occupied}; "
                 f"gain scale<={item.gain_scale:.4g}.",
                 UserWarning,
-                filename=caller.f_code.co_filename,
-                lineno=caller.f_lineno,
-                module=caller.f_globals["__name__"],
+                filename=filename,
+                lineno=lineno,
+                module=module,
             )
