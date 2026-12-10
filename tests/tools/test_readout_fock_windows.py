@@ -3,6 +3,7 @@
 import json
 from dataclasses import replace
 from inspect import signature
+from itertools import pairwise
 from math import sqrt
 from types import SimpleNamespace
 
@@ -76,7 +77,7 @@ def levels_with_fixed_pulls(monkeypatch):
         np.array([1.0, 1.002, 1.0]),
     )
 
-    def set_pulls(errors_by_window, *, critical_scale=1):
+    def set_pulls(errors_by_window, *, critical_scale=1, ground_pull_profile=None):
         scaled = replace(case, coupling_ghz=case.coupling_ghz / sqrt(critical_scale))
         monkeypatch.setattr(
             _readout_fock_sweep,
@@ -91,6 +92,10 @@ def levels_with_fixed_pulls(monkeypatch):
             errors = np.array(errors_by_window.get(window_photons, [0.005] * 3))
             frequencies = case.dispersive_ghz + errors * 0.002
             energies = frequencies[:, None] * np.arange(first, last)
+            if ground_pull_profile is not None:
+                energies[0, 1:] += 0.002 * np.cumsum(
+                    ground_pull_profile(np.arange(first, last - 1))
+                )
             return FockLadders(
                 energies, np.ones_like(energies), np.ones((3, last - first - 1))
             )
@@ -195,6 +200,85 @@ def test_widened_scan_can_sample_without_changing_the_pull_or_cap(
         payload["window_sampling"]["solved_blocks"]
         < payload["window_sampling"]["full_blocks"]
     )
+
+
+def test_narrow_window_resolves_poisson_scale_and_preserves_log_landmarks(
+    levels_with_fixed_pulls, tmp_path
+):
+    levels_with_fixed_pulls({}, critical_scale=20)
+    result = sweep_cavity(
+        tmp_path,
+        "six",
+        "Q1",
+        levels=(0,),
+        grid=SweepGrid(1400, 36, 16, start_photons=90, stop_photons=1010),
+    )
+    (cell,) = json.loads(json.dumps(result))["cells"]
+    base, wide = cell["scans"]
+    means = [p["deviation"]["photons"] for p in base["samples"]]
+
+    assert all(b - a <= sqrt(a) / 2 for a, b in pairwise(means))
+    log_means = [p["photons"] for p in cell["log_samples"]]
+    assert log_means == [90, *(10 ** (i / 36) for i in range(71, 109)), 1010]
+    assert set(log_means) <= set(means)
+    assert {p["deviation"]["photons"] for p in wide["samples"]} <= set(log_means)
+
+
+def test_widened_scan_checks_the_resolved_crossing_bracket(
+    levels_with_fixed_pulls, tmp_path
+):
+    # A linear photon-resolved pull has the same dependence on the Poisson mean.
+    levels_with_fixed_pulls(
+        {16: [0, 0, 0], 32: [0, 0, 0]},
+        critical_scale=10,
+        ground_pull_profile=lambda n: 0.05 + 0.0002 * (n - 510),
+    )
+    result = sweep_cavity(
+        tmp_path,
+        "six",
+        "Q1",
+        levels=(0,),
+        grid=SweepGrid(800, 36, 16, start_photons=480, stop_photons=540),
+    )
+    (cell,) = json.loads(json.dumps(result))["cells"]
+    base, wide = cell["scans"]
+    log_low = cell["log_samples"][-2]["photons"]
+    low = base["crossing"]["bracket_low_photons"]
+    high = base["samples"][-1]["deviation"]["photons"]
+
+    assert log_low < low < 510 < high < cell["log_samples"][-1]["photons"]
+    assert base["crossing"]["photons"] == pytest.approx(510)
+    assert wide["crossing"]["bracket_low_photons"] == low
+    assert wide["samples"][-1]["deviation"]["photons"] == high
+    assert cell["window_comparison"]["converged"]
+
+
+def test_unfailed_segment_counts_peaks_between_wide_samples(
+    levels_with_fixed_pulls, tmp_path
+):
+    # The Poisson mean of (n - 510)^2 - n is (nbar - 510)^2.
+    levels_with_fixed_pulls(
+        {16: [0, 0, 0], 32: [0, 0, 0]},
+        critical_scale=5.4,
+        ground_pull_profile=lambda n: 0.049 - 0.00004 * ((n - 510) ** 2 - n),
+    )
+    result = sweep_cavity(
+        tmp_path,
+        "six",
+        "Q1",
+        levels=(0,),
+        grid=SweepGrid(800, 36, 16, start_photons=480),
+    )
+    (cell,) = json.loads(json.dumps(result))["cells"]
+    base, wide = cell["scans"]
+    base_peak, wide_peak = (
+        max(abs(p["deviation"]["pull"]) for p in s["samples"]) for s in (base, wide)
+    )
+
+    assert wide_peak < 0.048 < base_peak < 0.05
+    assert cell["window_comparison"]["peak_error_over_kappa"] == base_peak
+    assert cell["window_comparison"]["converged"]
+    assert cell["window_comparison"]["ratio"] == 1
 
 
 def test_censored_sweep_samples_the_exact_cap_above_a_log_grid_point(

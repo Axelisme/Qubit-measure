@@ -43,8 +43,8 @@ class Crossing:
 class CutoffComparison:
     """Convergence evidence for a crossing or an unfailed scan.
 
-    Crossings report fractional_change. Unfailed scans report the larger
-    configuration's peak error and the maximum curve shift, both in linewidths.
+    Crossings report fractional_change. Unfailed scans report the peak used
+    for certification and the maximum curve shift, both in linewidths.
     """
 
     ratio: float | None
@@ -80,11 +80,14 @@ def compare_unfailed(
     *,
     cap_photons: float,
     ratio_cap: float,
+    peak_floor_over_kappa: float = 0.0,
 ) -> CutoffComparison:
     """Certify a lower bound on a shared, exact-cap grid of pull errors.
 
     Leave enough headroom to absorb another shift as large as the measured
-    shift without exceeding the failure threshold.
+    shift without exceeding the failure threshold. Take the larger curve's
+    peak or peak_floor_over_kappa, whichever is greater. The floor includes
+    any known peak between shared samples.
     """
     if (
         not smaller
@@ -96,7 +99,7 @@ def compare_unfailed(
     ):
         return CutoffComparison(None, None, False)
 
-    peak = max(abs(p.pull) for p in larger)
+    peak = max(peak_floor_over_kappa, max(abs(p.pull) for p in larger))
     shift = max(abs(a.pull - b.pull) for a, b in zip(larger, smaller, strict=True))
     return CutoffComparison(
         ratio_cap,
@@ -162,7 +165,7 @@ def main(argv: list[str] | None = None) -> int:
         "--window-sample-every",
         type=int,
         default=4,
-        help="wide-window occupation sampling stride; 1 checks every occupation",
+        help="wide-window block sampling stride; 1 checks every log-grid occupation",
     )
     parser.add_argument(
         "--ratio-cap",
