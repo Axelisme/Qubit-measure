@@ -19,6 +19,7 @@ from zcu_tools.program.v2.simulation import AcquireOutcome
 from zcu_tools.simulators.environment import SimulationEnvironment
 from zcu_tools.simulators.single_fluxonium.environment import (
     projection,
+    readout,
 )
 from zcu_tools.simulators.single_fluxonium.environment import (
     runtime as single_runtime,
@@ -41,9 +42,9 @@ def work_clock(monkeypatch):
     for module in (runtime, single_runtime, projection):
         monkeypatch.setattr(module, "monotonic", lambda: clock.now)
     monkeypatch.setattr(
-        single_runtime,
+        readout,
         "prepare_readout",
-        clock.observe(single_runtime.prepare_readout, 3.0),
+        clock.observe(readout.prepare_readout, 3.0),
     )
     for name in ("round_statistics", "sample_traces"):
         monkeypatch.setattr(runtime, name, clock.observe(getattr(runtime, name), 5.0))
