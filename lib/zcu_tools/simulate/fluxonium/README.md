@@ -29,9 +29,13 @@
 `FluxoniumNoise` 以常數 Q、quasiparticle fraction 與 echo flux noise 描述獨立 loss。
 Directional rates 重用既有 coherence helper 的 `total=False`，不把 equilibrium T1 當成
 單向 jump。`DispersiveResonator` 的線寬是 photon decay rate κ，單位 ns⁻¹。
-Purcell 為每對保留能階計算雙向率。0↔1 保留舊截斷與雙向總率。其他躍遷用當下的
-保留能階與腔 Fock 態做 dressed 計算。模型保留每對總率，依 qubit 能隙與溫度分配
-升能及降能率，以維持 Gibbs 細緻平衡。腔 Fock 態只用來算率，不進演化 Hamiltonian。
+Purcell 為每對保留能階計算雙向率。0↔1 保留原本用 native cutoff 40、
+10 個 qubit 態與 10 個 Fock 態算出的總率。其他躍遷用保留能階與 6 個 Fock 態
+（光子數 0–5）做 dressed 計算。DC 時共用讀出光子數上限使用的能譜、電荷矩陣與腔參數。
+非 DC 時將同一個電荷矩陣旋轉到當下的本徵基底，不建新的 native 電荷矩陣。
+模型依 qubit 能隙與溫度分配每對總率，以維持 Gibbs 細緻平衡。腔 Fock 態不進演化 Hamiltonian。
+在 single、six 六顆及 integer 的預設 DC 點，加入第 7 個 Fock 態後，有向率的最大相對差為 0.131%。
+這個數字不保證其他磁通與耦合也收斂。
 殘餘熱光子的 pure dephasing 使用既有 dephasing 工具。
 `readout_frequencies_ghz` 回傳 DC 狀態順序的絕對 dressed 腔頻，不負責 ADC 校正。
 Model 保留各 flux 的本徵系統與 resonator 的 dressed 腔頻，公開方法仍回傳獨立陣列。

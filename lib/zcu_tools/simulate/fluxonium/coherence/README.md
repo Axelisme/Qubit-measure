@@ -44,9 +44,10 @@ Eigenvalues 或振幅的虛部若超過其尺度的 1e-10，函式拋出 `ValueE
 Slow coherence helper 提供 scqubits 的 scalar lifetime 與 directional rates。
 `calculate_directional_loss_rates` 回傳 constant Q 與 quasiparticle losses 的
 multilevel directional rates，供演化模型使用。
-`calculate_purcell_t1_vs_flux` 回傳腔熱平均的 0↔1 lifetime。
-`coherence.purcell.dressed_purcell_rates` 回傳所有保留能階的有向率，
-按起始 Fock 態的熱布居加權，並依 dressed 能隙選擇腔降算符或升算符。
-演化模型將每對總率依 qubit 能隙分配為兩個方向以維持 Gibbs 細緻平衡。
+`calculate_purcell_t1_vs_flux` 只回傳腔熱平均後的 0↔1 平衡 T1，即雙向率總和的倒數。
+`coherence.purcell.dressed_purcell_rates` 回傳所有保留能階的有向率矩陣。
+它以起始 Fock 態的熱布居加權，按 dressed 能隙方向選擇腔降算符或升算符。
+演化模型保留 0↔1 的原雙向總率，並加入其他保留躍遷的總率。
+模型再依 qubit 能隙與溫度分配每對總率，以維持 Gibbs 細緻平衡。
 這些 Purcell 率不自動加入 manifold Q。T2 與 pointwise Q 的 caller 仍可使用 pair forward。
 單位與損耗參數的定義見 [ADR-0071](../../../../../docs/adr/0071-coherence-units.md)。
