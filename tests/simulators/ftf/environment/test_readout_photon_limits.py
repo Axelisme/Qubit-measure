@@ -79,6 +79,14 @@ def _state_one_tone(source, cavity):
     return np.full(2, 1000 * frequencies[1, 0 if cavity == "r1" else 1])
 
 
+def test_acquire_with_two_retained_levels():
+    base = template()
+    terminal = replace(base.events[0], gain=np.zeros(2))
+    with closing(_source(EngineDouble(), cavity="r1")) as source:
+        (messages,) = _acquire_warnings(source, replace(base, events=(terminal,)))
+    assert messages == ()
+
+
 @pytest.mark.parametrize("cavity", ["r1", "r2"])
 def test_terminal_readout_reports_each_cavity_once(cavity, monkeypatch):
     fractions = {

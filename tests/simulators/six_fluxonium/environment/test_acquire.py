@@ -186,6 +186,15 @@ def test_mux_acquire_warns_only_for_the_over_limit_cavity(monkeypatch):
     assert not any(f"Q{index}" in limits[0] for index in (1, 2, 4, 5, 6))
 
 
+def test_mux_acquire_with_two_retained_levels():
+    document = six_document()
+    for qubit in document["qubits"].values():
+        qubit["numerics"]["truncation"] = {"native_cutoff": 12, "levels": 2}
+    with environment(document) as env:
+        result = mux_program(env).acquire(env.soc, progress=False)
+    assert result is not None and len(result) == 6
+
+
 def test_single_pulse_sweep_visits_all_six_cavities_per_point():
     frequencies = np.array([f + offset for f in FREQUENCIES for offset in (-10, 0, 10)])
     with environment() as env:

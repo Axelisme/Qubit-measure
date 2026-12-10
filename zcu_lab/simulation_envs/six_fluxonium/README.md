@@ -211,6 +211,15 @@ the ADC window starts at 1.0 us and pulse length at trigger plus that window.
 Missing group TOF or any kappa leaves trigger and pulse length required and blank.
 Other mux forms still need pulse length and ADC window. Review all six tones
 and timing before Run. A readout slot keeps its mixer and existing timing rules.
+
+This environment has no library default for readout. In a one-point
+`mux/onetone` example using the six model cavity frequencies (7000–7500 MHz
+in 100 MHz steps) at gain 0.1 per tone, the
+[dispersive photon-limit warning](../../../lib/zcu_tools/simulators/README.md#dispersive-readout-photon-limit)
+identified level 0 of Q3 (157 photons, limit 40.9) and Q6 (133 photons, limit
+26.9). No other cavity warned. At the same frequencies and settings,
+set the corresponding gains to 0.051 and 0.0449 or lower, respectively.
+
 A qubit experiment also needs valid inputs for every tone, including tones
 excluded from Participants. Inspect form diagnostics before Run.
 

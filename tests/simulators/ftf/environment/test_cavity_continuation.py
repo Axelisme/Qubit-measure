@@ -228,6 +228,12 @@ def test_acquire_warns_once_for_reversed_stark_order_and_reports_gain_limit(recw
         envelopes=(None,),
     )
     warnings.simplefilter("always", UserWarning)
+    # The high-gain fixture can also exceed the independent photon limit.
+    warnings.filterwarnings(
+        "ignore",
+        message=".*: readout photons exceed the dispersive model limit:",
+        category=UserWarning,
+    )
 
     def acquire(scale: float) -> None:
         driven = replace(

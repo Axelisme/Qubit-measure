@@ -226,7 +226,7 @@ The original discussions are not in Git.
 | Not modeled (warning only) | Residual cavity field between reads in FTF, single and six; integer shares single | In a toy with n̄=1 and gap 5/κ, at `55fd73d2` for FTF and `de076f5488` for the other environments, adding the residual field lowered second-read assignment by about 10% in FTF, single and six and by about 0.5% in integer. The toy used a 1030 ns drive, a 1000 ns ADC window starting 15 ns after drive onset, g/e separation 1 √photon and receiver σ=0.2 √photon. It does not bound the error for other pulses or working points. | The withdrawn IQ implementation needed 24² transition categories in FTF. For the FTF `readout_chain_t1` manifest row (31 delays, 1000 reps and 6 rounds), one unoptimized Run at `8f0bba50f` took 1.475× the median of three preceding vacuum baseline Runs at `258670daa`. The optimized version `fbcee9978` and warning-only version `b5b953bf6` took 1.053× and 0.992× the same baseline commit, respectively, in a later interleaved comparison of four Runs per version using medians. Each batch used one Colab VM, one worker and cold caches. The largest same-version max/min in the interleaved batch was 1.263×. Compared with `258670daa`, readout at `fbcee9978` was slower in each of those four rounds and its median was 1.479 s higher. | The [ADC warning](../simulate/adc/README.md#residual-field-between-reads) fires when the estimated field from the preceding read leaves at least 0.01 photons at the next read start. Each read still starts from vacuum. The warning does not model effects on IQ or qubit evolution. We withdrew the IQ implementation because residual-field modeling was not a primary requirement and state-pair categories leave less room for readout-chain speedups. | [Residual-field attempt and timings](../../../docs/simulator-attempts/2026-12-09-readout-residual-field-carry.md#實測). |
 | Not modeled | Readout jump continuation | The mid-sequence read toy leaves the unconditional transition marginal unchanged. At `e13f88081`, in a 1 µs window with σ=0, the exact maximum conditional flip differences for single, six and integer are 0.250%, 1.271% and 0.577%. FTF's absolute 95% CI bound from 1 million Monte Carlo samples is 5.98%. | No full-Run timing; the impact did not pass 10%. | This proxy omits receiver noise and does not establish real IQ correlations. Actual mid-sequence read statistics still need read windows, timings and IQ inputs. | [Defaults](../../../zcu_lab/simulation_envs/README.md), [shared readout planning](#shared-readout-planning) |
 | Not modeled | Static TLS, quantified for FTF | At `3b51c35`, 100,000 prior draws per default FTF qubit give relative T1 changes with medians 15.62% and 16.24%, and 5th–95th percentile ranges 1.71%–72.16% and 1.75%–72.81% for F1 and F2. | At `3b51c35`, two clean paired T1 Run ratios are 0.962 and 0.971 for 101 points over 0–150 µs, 1000 reps, 10 rounds and seed 123. The proxy adds a fixed rate but no TLS list parsing or time state. Environment assembly changed; remeasure before using the cost for a current Run. | A roughly 16% increase in bath loss has the same T1 effect at one point, so this is parameter error. No flux-dependent T1 dips. Non-exponential T1 and upward rates are unestimated. The other environments lack device TLS inputs. | [FTF default](../../../zcu_lab/simulation_envs/FTF/default.yaml), [FTF physics](ftf/physics/README.md), [TLS prior](https://arxiv.org/abs/2503.16381) |
-| Dropped | Explicit cavity Fock states | At `ba4ee60` for six Q1 (guide mux gain 0.1/tone, 2 µs, n̄=263.066), cutoffs of 512 and 792 give the same Poisson-weighted pull of +0.076361 MHz, a −130.321% change relative to the −0.251845 MHz vacuum pull. Q2–Q6 are unestimated for this observable. | At `43b169f`, a six 100,000-shot baseline has median 12.174 s. Computing one shared response per qubit and branch adds a median 167.127 s. The cost ratio is 14.729× (13.961–20.090, three pairs); this is not a production A/B. The delay and environment interfaces changed; remeasure for performance acceptance. | Pending: set the dispersive photon-number limit from the Fock toy, then warn above it. Try a semiclassical approximation separately. The six high-photon result does not generalize to other environments. | [Six field guide](../../../zcu_lab/simulation_envs/six_fluxonium/field-guide.md), [single environment](single_fluxonium/environment/README.md) |
+| Dropped | Explicit cavity Fock states | The Fock toy measures when each level's cavity pull departs from its dispersive value by more than 5% of the cavity linewidth. | At `43b169f`, one shared Fock response per qubit and branch added a median 167.127 s to a six-fluxonium 100,000-shot baseline of 12.174 s. The median ratio was 14.729× (13.961–20.090, three pairs). This measured a historical prototype, not the warning or a production A/B. | Keep the dispersive model. At each readout start, compare the steady-state photon count of each level with at least 1% population against its own `c_k × n_crit,k`. Warn once per exceeding cavity at acquire end. See the [formula and per-cavity calibration](#dispersive-readout-photon-limit). | [Fock toy](../../../tools/README.md), [FTF readout](ftf/environment/README.md#physical-applicability) |
 | Not modeled (ideal); board response unsupported | DAC response in all four environments for the ideal case | At `83b5f404`, separately calibrated pulses in ideal vs. box-ZOH change transfer error by −6.8306% for single (32 ns), −2.5924% and −2.9432% for six Q1 and Q4 (50 ns), and +0.3596% for integer (100 ns). FTF's Q1 and Q2 library cosine pulses (480 and 400 ns) give conservative shape-proxy bounds of 0.02043% and 0.01635%, not gate evolution results. | The ideal results do not pass impact; no cost estimate. Do not estimate the board response without inputs. | High-power readout and mux statistics still lack inputs. Board response needs analog H(f), image rejection, cross-zone gain, compression/IMD and receiver response. Ideal ZOH is not board characterization. | [Defaults](../../../zcu_lab/simulation_envs/README.md) |
 | Dropped | Quasi-static 1/f and other low-frequency noise | Not estimated; the user excluded it from scope. | Not estimated. | Undriven phase evolution guarantees only Markov dephasing T₂. It does not guarantee differences between Ramsey, echo and CPMG, or a Gaussian Ramsey envelope. | [Numerics](../simulate/README.md) |
 | Not modeled | Other unlisted mechanisms and support cells | No common estimate. Mark Impact not estimated when inputs are missing. | Not estimated. | Name missing physical inputs rather than treating unknown effects as zero. | [Support grid](../../../docs/adr/0086-simulator-charter.md#支援格與模擬器邊界) |
@@ -240,6 +240,51 @@ The DAC bound uses the pulse shape at `83b5f404`, not the current library.
 For the other Run timings and proxies, changes to Form fixtures, environment
 and program assembly, and the wall-time tool mean they do not establish
 current Run costs.
+
+### Dispersive readout photon limit
+
+For each cavity and retained level `k`, use
+`n_crit,k = min_(j≠k, ±) (E_j − E_k ± f_r)² / (4 |G_jk|²)`.
+Here `E_j − E_k` is the transition frequency, `f_r` is the bare cavity
+frequency, and `G_jk` is the cavity coupling matrix element. For single,
+integer and each six-fluxonium cavity, `G_jk` is the full-charge coupling
+times the charge matrix element. For FTF it is the matrix element of the
+sum of the three charge operators weighted by that cavity's coupling
+coefficients. Use both signs and skip uncoupled transitions.
+
+The Fock toy compares each level's Poisson-weighted cavity pull, including
+the Stark shift, with that level's dispersive pull. At the first crossing
+of the error threshold `0.05 × (κ_ext + κ_int)`, take the mean photon number
+at that crossing divided by `n_crit,k` as `c_k`. The table uses validated
+crossings already found above 1000 photons. If the scan finds no crossing
+by `min(1000, n_crit,k)`, use `c_k = 1`. Where the scan reached 1000 but did
+not reach `n_crit,k`, this fallback does not validate the intervening range.
+Levels `k ≥ 3` also use `c_k = 1`.
+
+| Environment / cavity | `c_0` and source | `c_1` and source | `c_2` and source |
+| --- | --- | --- | --- |
+| FTF R1 | 0.858976495, crossing | 0.857894575, crossing | 0.495247353237, crossing |
+| FTF R2 | 0.207035649, crossing | 1, no crossing through `n_crit,1` | 0.207138274, crossing |
+| Single R1 | 0.655309549, crossing | 1, no crossing through 1000 photons | 1, no crossing through 1000 photons |
+| Integer R1 | 0.186280712, crossing | 0.946427932658, crossing | 0.271850156612, crossing |
+| Six Q1 | 0.655309549, crossing | 1, no crossing through 1000 photons | 1, no crossing through 1000 photons |
+| Six Q2 | 1, no crossing through 1000 photons | 1, no crossing through 1000 photons | 1, no crossing through 1000 photons |
+| Six Q3 | 0.276880901, crossing | 1, no crossing through 1000 photons | 1, no crossing through 1000 photons |
+| Six Q4 | 1, no crossing through 1000 photons | 1, no crossing through 1000 photons | 1, no crossing through 1000 photons |
+| Six Q5 | 0.785032180316, crossing | 0.438409710, crossing | 1, no crossing through `n_crit,2` |
+| Six Q6 | 0.269987245, crossing | 1, no crossing through 1000 photons | 1, no crossing through 1000 photons |
+
+For each tone and cavity, use its compiled incident amplitude `A` and the
+dressed cavity frequency `f_r,k` to estimate
+`n_bar,k = (κ_ext/2) |A|² / ((κ/2)² + (2π (f_d − f_r,k))²)`, where
+`κ = κ_ext + κ_int` and `f_d` is the tone frequency. Do not sum across
+cavities or tones. Check only levels with at least 1% population at the
+readout start. Warn if `n_bar,k > c_k × n_crit,k`; a level with `c_k = 1`
+warns only above `n_crit,k`. At acquire end, each exceeding cavity emits
+one `UserWarning` for the level with the largest ratio to its own limit.
+The message gives the level, photon estimate, limit, strictest neighboring
+level, peak populations and a gain multiplier of
+`sqrt(c_k × n_crit,k / n_bar,k)`. The warning does not change the IQ result.
 
 ## Acquire telemetry
 

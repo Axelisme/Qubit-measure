@@ -109,8 +109,12 @@ from zcu_tools.simulators.warmup import EnvironmentWarmup
 _MAX_DIMENSION_RECORDS = 256
 
 
-# Fock calibration by cavity (R1, R2) in joint-level order. None disables warnings.
-READOUT_LIMIT_FRACTIONS: dict[str, tuple[float, ...]] | None = None
+# Fock toy ratios at the first 0.05-linewidth pull error, in joint-level order.
+# R2 level 1 reached its critical photon number without crossing, so uses 1.
+READOUT_LIMIT_FRACTIONS: dict[str, tuple[float, ...]] | None = {
+    "R1": (0.858976495, 0.857894575, 0.495247353237),
+    "R2": (0.207035649, 1.0, 0.207138274),
+}
 
 
 @dataclass(frozen=True)
@@ -690,13 +694,16 @@ class FTFAcquire:
             for template in acquire.templates
         )
         _validate_event_layouts(plans)
-        fractions = READOUT_LIMIT_FRACTIONS
-        photon_monitor = (
-            None
-            if fractions is None
-            else FTFPhotonMonitor(facts, owner.effective_settings, fractions)
-        )
-        if photon_monitor is not None:
+        photon_monitor = None
+        if READOUT_LIMIT_FRACTIONS is not None:
+            levels = len(facts.readout.state_labels)
+            fractions = {
+                cavity: ratios[:levels]
+                for cavity, ratios in READOUT_LIMIT_FRACTIONS.items()
+            }
+            photon_monitor = FTFPhotonMonitor(
+                facts, owner.effective_settings, fractions
+            )
             options = replace(options, photon_monitor=photon_monitor)
         model, reference = self._round_model(plans, facts, options)
         evolved, reuse_keys, projection = self._evolve(

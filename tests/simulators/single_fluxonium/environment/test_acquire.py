@@ -502,6 +502,21 @@ def _acquire_photon_limit_messages(
 
 
 @pytest.mark.parametrize("preset", ["single_fluxonium", "integer_fluxonium"])
+def test_acquire_with_two_retained_levels(preset):
+    document = physical_settings().model_dump(mode="json")
+    document["numerics"]["truncation"]["levels"] = 2
+    env = single_fluxonium(
+        parse_single_fluxonium(document),
+        soccfg=profile_soccfg("single_fluxonium"),
+        readout_preset=preset,
+    )
+    try:
+        assert _acquire_photon_limit_messages(env, freq_mhz=7000, gain=0.0) == []
+    finally:
+        close_environment(env)
+
+
+@pytest.mark.parametrize("preset", ["single_fluxonium", "integer_fluxonium"])
 @pytest.mark.parametrize(
     "coupling_ghz, gain, expected",
     [(0.03, 0.1, True), (1e-6, 0.1, False), (0.03, 0.0, False)],

@@ -86,6 +86,11 @@ R1.module.readout. The generic readout Form template has its own duration and
 trigger margin; it does not load this environment's physical YAML.
 Cavity coupling 0.10 GHz is distinct from charge-drive calibration 1 GHz/gain.
 
+This is an example readout, not a library default. This environment seeds no
+readout library module. A one-point `onetone/freq` Run at these settings did
+not trigger the [dispersive photon-limit warning](../../../lib/zcu_tools/simulators/README.md#dispersive-readout-photon-limit)
+with the default physical settings.
+
 ## Transition spectroscopy
 
 1. Open `twotone/freq` from New Tab. Q1.freq is null, so Frequency Start/Stop

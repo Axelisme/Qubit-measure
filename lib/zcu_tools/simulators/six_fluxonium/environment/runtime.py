@@ -71,8 +71,17 @@ from zcu_tools.simulators.six_fluxonium.environment.routing import (
 )
 from zcu_tools.simulators.telemetry import RoutingTelemetry, sum_stage_seconds
 
-# Fock calibration by cavity (Q1–Q6) in level order. None disables warnings.
-SIX_READOUT_LIMIT_FRACTIONS: dict[str, tuple[float, ...]] | None = None
+# Fock toy ratios at the first 0.05-linewidth pull error, in level order.
+# Q5 level 2 reached its critical photon number without crossing. All other
+# entries of 1 stayed below the error threshold through 1000 photons.
+SIX_READOUT_LIMIT_FRACTIONS: dict[str, tuple[float, ...]] | None = {
+    "Q1": (0.655309549, 1.0, 1.0),
+    "Q2": (1.0, 1.0, 1.0),
+    "Q3": (0.276880901, 1.0, 1.0),
+    "Q4": (1.0, 1.0, 1.0),
+    "Q5": (0.785032180316, 0.438409710, 1.0),
+    "Q6": (0.269987245, 1.0, 1.0),
+}
 
 
 def _reduced_flux(

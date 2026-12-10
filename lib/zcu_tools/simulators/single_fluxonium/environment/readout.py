@@ -45,9 +45,15 @@ from zcu_tools.simulators.single_fluxonium.environment.template import (
     SingleFluxoniumPlan,
 )
 
-# Fock calibration in retained level order. None disables warnings for the preset.
-SINGLE_READOUT_LIMIT_FRACTIONS: tuple[float, ...] | None = None
-INTEGER_READOUT_LIMIT_FRACTIONS: tuple[float, ...] | None = None
+# Fock toy ratios at the first 0.05-linewidth pull error, in level order.
+# Single shares the six Q1 calibration. Its levels 1 and 2 stayed below
+# the error threshold through 1000 photons, so use 1.
+SINGLE_READOUT_LIMIT_FRACTIONS: tuple[float, ...] | None = (0.655309549, 1.0, 1.0)
+INTEGER_READOUT_LIMIT_FRACTIONS: tuple[float, ...] | None = (
+    0.186280712,
+    0.946427932658,
+    0.271850156612,
+)
 
 type ReadoutPreset = Literal["single_fluxonium", "integer_fluxonium"]
 
@@ -59,7 +65,7 @@ class ReadoutLimitPolicy:
     cavity_name identifies the physical cavity independently of generator/ADC
     routing. fractions contains finite calibrated c_k values in (0, 1] in
     retained state order from level 0, or None to disable the diagnostic.
-    A tuple cannot be longer than the retained basis. Unlisted levels use 1.
+    Only the prefix for the retained basis applies. Unlisted levels use 1.
     """
 
     cavity_name: str
@@ -92,8 +98,8 @@ def photon_limits(
     policy supplies the cavity name and fractions. settings supplies the bare
     resonator and full-charge coupling, model supplies energies and charges,
     and physical supplies the aligned dressed frequencies and linewidths for
-    the same DC point. Invalid fractions raise ValueError. No additional
-    circuit or field calculation is run.
+    the same DC point. Invalid retained fractions raise ValueError. No
+    additional circuit or field calculation is run.
     """
     if policy.fractions is None:
         return None
@@ -107,7 +113,7 @@ def photon_limits(
             resonator.frequency_ghz,
             resonator.charge_coefficient_ghz,
         ),
-        policy.fractions,
+        policy.fractions[: len(physical.state_labels)],
         physical.frequencies_ghz[:, 0],
         float(physical.kappa_external_per_ns[0]),
         float(physical.kappa_internal_per_ns[0]),
