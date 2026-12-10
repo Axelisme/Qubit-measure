@@ -16,6 +16,8 @@ from zcu_tools.program.v2.modules.readout import (
 from zcu_tools.program.v2.modules.waveform import ConstWaveformCfg
 from zcu_tools.program.v2.simulation import IntegratedRound, SimulationBinding
 from zcu_tools.simulate.boundary import RoundRequest
+from zcu_tools.simulate.evolution import EvolutionResult, PathDiagnostics
+from zcu_tools.simulate.fluxonium import DispersiveResonator, SingleFluxoniumModel
 from zcu_tools.simulators.six_fluxonium.config import parse_six_fluxonium
 from zcu_tools.simulators.six_fluxonium.environment import runtime, six_fluxonium
 from zcu_tools.simulators.six_fluxonium.environment.routing import route_request
@@ -181,6 +183,41 @@ def test_mux_acquire_warns_only_for_the_over_limit_cavity(monkeypatch):
     assert len(limits) == 1
     assert "Q3" in limits[0] and "level 0" in limits[0]
     assert not any(f"Q{index}" in limits[0] for index in (1, 2, 4, 5, 6))
+
+
+@pytest.mark.parametrize("population", [0.009, 0.011])
+def test_pulse_acquire_counts_only_occupied_over_limit_levels(population, six_engines):
+    document = six_document()
+    document["qubits"]["Q1"]["readout"]["resonator"].update(
+        charge_coefficient_ghz=0.03, kappa_external_mhz=0.0001
+    )
+    # The synthetic Q1 uses 0.25 local plus 0.15 coil flux. A narrow tone
+    # resonant with level 1 exceeds only that level's limit.
+    model = SingleFluxoniumModel(
+        (4.0, 1.0, 1.0), 0.4, cutoff=12, retained_levels=4, temperature_k=0.0
+    )
+    resonator = DispersiveResonator(6.8, 0.03, 2 * np.pi * 1e-7)
+    frequency = model.readout_frequencies_ghz(resonator)[1] * 1000
+    with environment(document) as env:
+        six_engines[0].result = EvolutionResult(
+            np.array([0]),
+            np.diag([1 - population, population, 0.0, 0.0])[None].astype(complex),
+            PathDiagnostics(),
+        )
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always", UserWarning)
+            assert (
+                pulse_program(env, [frequency]).acquire(env.soc, progress=False)
+                is not None
+            )
+    limits = [
+        str(item.message)
+        for item in caught
+        if item.category is UserWarning and "n_max=" in str(item.message)
+    ]
+    assert len(limits) == int(population >= 0.01)
+    if limits:
+        assert "Q1" in limits[0] and "level 1" in limits[0]
 
 
 def test_mux_acquire_with_two_retained_levels():

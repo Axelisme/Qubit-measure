@@ -1,7 +1,7 @@
 """Compare each level's own Fock pull with the static dispersive pull."""
 
 from bisect import bisect_left
-from dataclasses import asdict, dataclass, replace
+from dataclasses import dataclass, replace
 from itertools import pairwise
 from math import ceil, floor, isfinite, log10, sqrt, tau
 from pathlib import Path
@@ -13,10 +13,11 @@ from scipy.special import gammainc, gammaincc, gammaln
 from scipy.stats import poisson as poisson_distribution
 from zcu_tools.simulators.readout_limits import critical_photon_numbers
 
-from tools._readout_fock_branch import FockLadders, dressed_ladders
-from tools._readout_fock_inputs import NumericCase, load_case
+from tools._readout_fock_branch import FockLadders, dressed_ladders, window_stride
+from tools._readout_fock_inputs import Cavity, NumericCase, load_case
 from tools._readout_fock_sampling import (
     WindowCache,
+    WindowCoverage,
     refine_occupations,
     sample_occupations,
 )
@@ -95,6 +96,54 @@ class _Cell:
     log_samples: list[Deviation] | None
     comparison: CutoffComparison
     window_comparison: CutoffComparison | None
+
+
+@dataclass(frozen=True)
+class WindowCutoffCheck:
+    """Window support checked against the caller's global photon cutoff.
+
+    photon_span is the half-open range of photon labels needed for the sampled
+    means. minimum_cutoff is the smallest cutoff that keeps both window halos.
+    """
+
+    photon_span: tuple[int, int]
+    minimum_cutoff: int
+
+
+@dataclass(frozen=True)
+class CavitySweep:
+    """One cavity's calibration result, serialized as JSON by the CLI.
+
+    environment and cavity_name identify the selected case; cavity gives its
+    bare frequency and decay rates, dispersive_ghz the three dressed frequencies.
+    parent_levels and retained_levels give the Fock and runtime qubit basis sizes.
+    points_per_decade, ratio_cap and optional start/stop settings give the scan
+    grid; missing endpoints are None. window_sample_every, window_sampling and
+    window_cutoff_check describe the wide-window stride sampling and halo check,
+    or are None for dense scans. Times are wall seconds: input_seconds for the
+    circuit and limits, dressing_seconds by cutoff:width (None means dense),
+    and total_seconds for the whole sweep. cells holds scan and convergence
+    evidence for each requested level, in request order.
+    """
+
+    environment: str
+    cavity_name: str
+    cavity: Cavity
+    dispersive_ghz: list[float]
+    parent_levels: int
+    retained_levels: int
+    points_per_decade: int
+    ratio_cap: float
+    start_photons: float | None
+    start_ratio: float | None
+    stop_photons: float | None
+    window_sample_every: int | None
+    window_sampling: WindowCoverage | None
+    input_seconds: float
+    dressing_seconds: dict[str, float]
+    window_cutoff_check: WindowCutoffCheck | None
+    total_seconds: float
+    cells: list[_Cell]
 
 
 def _occupations(grid: _PhotonGrid) -> list[float]:
@@ -265,7 +314,7 @@ def _sample_wide(
     resolved_scans: dict[int, _Scan],
     photon_grids: dict[int, _PhotonGrid],
     every: int,
-) -> tuple[dict[int, _Scan], dict[str, int], float]:
+) -> tuple[dict[int, _Scan], WindowCoverage, float]:
     assert dressing.span is not None and dressing.width is not None
     cache = WindowCache(dressing.span, dressing.width)
     base = {k: [p.deviation for p in scan.samples] for k, scan in log_scans.items()}
@@ -411,13 +460,11 @@ def _summarize_wide(
 
 
 def _minimum_window_cutoff(last: int, width: int) -> int:
-    if width < 4:
-        raise ValueError("a photon window needs at least four states")
     halo = width // 4
-    stride = width - 2 * halo
+    stride = window_stride(width)
     last_block_stop = ((last + stride - 1) // stride) * stride
     # The bands extend to the end of the aligned stride even if only one
-    # label in that stride is requested. The outgoing label needs a state too.
+    # label in that stride is requested. Keep the boundary assignment label.
     return max(last + halo + 2, last_block_stop + halo)
 
 
@@ -518,7 +565,7 @@ def sweep_cavity(
     *,
     levels: tuple[int, ...],
     grid: SweepGrid,
-) -> dict[str, object]:
+) -> CavitySweep:
     """Return raw samples, timing, and convergence evidence per selected level.
 
     root is simulation_envs; environment/cavity select its default YAML. levels
@@ -567,7 +614,7 @@ def sweep_cavity(
     )
     upper_mean = max(g.cap for g in photon_grids.values())
     span = None
-    minimum_cutoff = None
+    cutoff_check = None
     if base_width is not None and wide is not None:
         span = _poisson_span(lower_mean, upper_mean)
         minimum_cutoff = max(
@@ -577,6 +624,7 @@ def sweep_cavity(
             raise ValueError(
                 f"cutoff must be at least {minimum_cutoff} to keep the window halos"
             )
+        cutoff_check = WindowCutoffCheck(span, minimum_cutoff)
         configurations = [(grid.cutoff, base_width)]
     else:
         configurations = [(grid.cutoff, None), (2 * grid.cutoff, None)]
@@ -613,36 +661,32 @@ def sweep_cavity(
         for level in levels:
             scans[level].append(wide_scans[level])
     cells = [
-        asdict(
-            _summarize_cell(
-                level,
-                photon_grids[level],
-                int(critical.neighbors[level]),
-                tuple(scans[level]),
-                log_scans.get(level),
-            )
+        _summarize_cell(
+            level,
+            photon_grids[level],
+            int(critical.neighbors[level]),
+            tuple(scans[level]),
+            log_scans.get(level),
         )
         for level in levels
     ]
-    return {
-        "environment": environment,
-        "cavity_name": cavity_name,
-        "cavity": asdict(case.cavity),
-        "dispersive_ghz": case.dispersive_ghz.tolist(),
-        "parent_levels": len(case.energies_ghz),
-        "retained_levels": retained,
-        "points_per_decade": grid.points_per_decade,
-        "ratio_cap": grid.ratio_cap,
-        "start_photons": grid.start_photons,
-        "start_ratio": grid.start_ratio,
-        "stop_photons": grid.stop_photons,
-        "window_sample_every": grid.window_sample_every if wide is not None else None,
-        "window_sampling": window_sampling,
-        "input_seconds": input_seconds,
-        "dressing_seconds": dressing_seconds,
-        "window_cutoff_check": {"photon_span": span, "minimum_cutoff": minimum_cutoff}
-        if span is not None
-        else None,
-        "total_seconds": perf_counter() - started,
-        "cells": cells,
-    }
+    return CavitySweep(
+        environment=environment,
+        cavity_name=cavity_name,
+        cavity=case.cavity,
+        dispersive_ghz=case.dispersive_ghz.tolist(),
+        parent_levels=len(case.energies_ghz),
+        retained_levels=retained,
+        points_per_decade=grid.points_per_decade,
+        ratio_cap=grid.ratio_cap,
+        start_photons=grid.start_photons,
+        start_ratio=grid.start_ratio,
+        stop_photons=grid.stop_photons,
+        window_sample_every=grid.window_sample_every if wide is not None else None,
+        window_sampling=window_sampling,
+        input_seconds=input_seconds,
+        dressing_seconds=dressing_seconds,
+        window_cutoff_check=cutoff_check,
+        total_seconds=perf_counter() - started,
+        cells=cells,
+    )

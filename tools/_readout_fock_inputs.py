@@ -6,8 +6,7 @@ from pathlib import Path
 import numpy as np
 from numpy.typing import NDArray
 from zcu_tools.simulate.boundary import EnvironmentSnapshot
-from zcu_tools.simulate.fluxonium.dispersive import calculate_dispersive_vs_flux_fast
-from zcu_tools.simulate.fluxonium.model import SingleFluxoniumModel
+from zcu_tools.simulate.fluxonium import DispersiveResonator, SingleFluxoniumModel
 from zcu_tools.simulators.ftf.config import FTFSettings, load_ftf
 from zcu_tools.simulators.ftf.environment.numeric import dc_flux as ftf_dc_flux
 from zcu_tools.simulators.ftf.environment.numeric import joint_parameters, resonators
@@ -22,6 +21,7 @@ from zcu_tools.simulators.single_fluxonium.environment.numeric import (
     dc_flux as single_dc_flux,
 )
 from zcu_tools.simulators.six_fluxonium.config import load_six_fluxonium
+from zcu_tools.simulators.six_fluxonium.environment.runtime import reduced_flux
 
 ENVIRONMENTS = {
     "ftf": "FTF",
@@ -92,16 +92,8 @@ class SingleInput:
         external = float(2 * np.pi / 1000 * res.kappa_external_mhz)
         internal = float(2 * np.pi / 1000 * res.kappa_internal_mhz)
         cavity = Cavity(res.frequency_ghz, external, internal)
-        # Same static model as the runtime, with only the three reported states
-        # labelled. Including high-energy labels is not needed for this comparison.
-        static = calculate_dispersive_vs_flux_fast(
-            model.params,
-            np.array([self.flux_phi0]),
-            cavity.bare_ghz,
-            res.charge_coefficient_ghz,
-            qub_dim=native,
-            qub_cutoff=native,
-            return_dim=3,
+        resonator = DispersiveResonator(
+            cavity.bare_ghz, res.charge_coefficient_ghz, cavity.kappa_per_ns
         )
         return NumericCase(
             cavity,
@@ -109,7 +101,7 @@ class SingleInput:
             model.charge_operator(),
             res.charge_coefficient_ghz,
             self.truncation.levels,
-            np.array([values[0] for values in static]),
+            model.readout_frequencies_ghz(resonator, levels=3),
         )
 
 
@@ -138,13 +130,7 @@ class FTFInput:
         energies, vectors = joint.eigensystem(flux)
         pair = resonators(settings)
         res = pair[self.index]
-        operator = sum(
-            (
-                coefficient * joint.charge_operator(i)
-                for i, coefficient in enumerate(res.charge_coefficients_ghz)
-            ),
-            np.zeros_like(vectors),
-        )
+        (operator,) = joint.readout_couplings_ghz(res.charge_coefficients_ghz)
         cavity = Cavity(
             res.frequency_ghz,
             res.kappa_external_per_ns,
@@ -191,9 +177,7 @@ def load_case(root: Path, environment: str, cavity: str) -> SingleInput | FTFInp
         six = load_six_fluxonium(default)
         qubit = six.qubits.ordered()[index - 1]
         bias = qubit.dc_bias
-        flux = (bias.source.initial - bias.offset) / bias.period + (
-            six.dc_source.initial - bias.coil_offset
-        ) / bias.coil_period
+        flux = reduced_flux(bias, six.dc_source.initial, bias.source.initial)
         return SingleInput(
             qubit.chip,
             qubit.readout,

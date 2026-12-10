@@ -1,13 +1,14 @@
 """Select occupations and cache the wide photon blocks needed for their pulls."""
 
 from collections.abc import Callable, Iterable
+from dataclasses import dataclass
 from itertools import groupby
 from math import sqrt
 
 import numpy as np
 from numpy.typing import NDArray
 
-from tools._readout_fock_branch import FockLadders
+from tools._readout_fock_branch import FockLadders, window_stride
 from tools.readout_fock_limits import MAX_ERROR_OVER_KAPPA, Deviation
 
 
@@ -55,12 +56,24 @@ def refine_occupations(
     return extra
 
 
+@dataclass(frozen=True)
+class WindowCoverage:
+    """Wide-window core block counts for the requested photon span.
+
+    solved_blocks counts blocks the scan actually dressed; full_blocks counts
+    all blocks that overlap the requested span.
+    """
+
+    solved_blocks: int
+    full_blocks: int
+
+
 class WindowCache:
     """Dress each requested stride block once, sharing it across all levels."""
 
     def __init__(self, span: tuple[int, int], width: int) -> None:
         first, last = span
-        self.stride = width - 2 * (width // 4)
+        self.stride = window_stride(width)
         self._span = span
         self._solved: set[int] = set()
         self._energies = np.empty((3, last - first))
@@ -106,8 +119,6 @@ class WindowCache:
         columns = self._slice(span)
         return self._energies[level, columns], self._overlap[level, columns]
 
-    def coverage(self) -> dict[str, int]:
-        return {
-            "solved_blocks": len(self._solved),
-            "full_blocks": len(self._blocks(self._span)),
-        }
+    def coverage(self) -> WindowCoverage:
+        """Return solved and available core block counts for the cache span."""
+        return WindowCoverage(len(self._solved), len(self._blocks(self._span)))

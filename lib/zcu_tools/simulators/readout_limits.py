@@ -1,5 +1,6 @@
 """Dispersive readout limits shared by the runtime adapters and calibration toy."""
 
+import sys
 import warnings
 from collections.abc import Iterator
 from dataclasses import dataclass, field
@@ -83,7 +84,8 @@ def steady_state_photons(
     complex field in sqrt(photons/ns). The linewidths are photon decay rates in
     1/ns. An uncoupled external port gives zero, even for a lossless cavity.
     Arrays follow NumPy broadcasting (e.g. drives[:, None] and dressed[None, :]).
-    Negative linewidths, nonfinite inputs or incompatible shapes raise ValueError.
+    Negative linewidths, nonfinite inputs or estimates, and incompatible
+    shapes raise ValueError.
     No shared-line interference, finite pulse response or evolution is modeled.
     """
     external = np.asarray(kappa_external_per_ns)
@@ -103,11 +105,15 @@ def steady_state_photons(
         )
     ):
         raise ValueError("photon estimates require finite inputs and nonnegative rates")
-    detuning = 2 * np.pi * (np.asarray(drive_frequency_ghz) - dressed_frequency_ghz)
-    numerator = (external / 2) * np.abs(incident_amplitude) ** 2
-    denominator = ((external + internal) / 2) ** 2 + detuning**2
-    photons = np.zeros(np.broadcast_shapes(numerator.shape, denominator.shape))
-    np.divide(numerator, denominator, out=photons, where=external > 0)
+    # Translate floating-point failures into a single invalid-estimate error.
+    with np.errstate(over="ignore", divide="ignore", invalid="ignore"):
+        detuning = 2 * np.pi * (np.asarray(drive_frequency_ghz) - dressed_frequency_ghz)
+        numerator = (external / 2) * np.abs(incident_amplitude) ** 2
+        denominator = ((external + internal) / 2) ** 2 + detuning**2
+        photons = np.zeros(np.broadcast_shapes(numerator.shape, denominator.shape))
+        np.divide(numerator, denominator, out=photons, where=external > 0)
+    if not np.isfinite(photons).all():
+        raise ValueError("steady-state photon estimates must be finite")
     return photons
 
 
@@ -251,9 +257,9 @@ class ReadoutPhotonWarnings:
         least 1% population count. Each level exceeds its limit only when its
         own estimate is greater than its calibrated fraction times its own
         critical photon number, with c = 1 for unlisted levels. Keep the largest
-        photon-to-limit ratio per cavity. Invalid shapes raise ValueError;
-        envelope callbacks not produced by the planner raise
-        TypeError.
+        photon-to-limit ratio per cavity. Invalid shapes or indices and
+        nonfinite populations or photon estimates raise ValueError. Envelope
+        callbacks not produced by the planner raise TypeError.
         """
         states = len(limits.state_labels)
         if (
@@ -264,6 +270,8 @@ class ReadoutPhotonWarnings:
             or limits.critical.neighbors.shape != (states,)
         ):
             raise ValueError("readout limits require aligned points and states")
+        if not np.isfinite(populations).all():
+            raise ValueError("readout-start populations must be finite")
         if not len(inverse):
             return
         if np.any(inverse < 0) or np.any(inverse >= len(pulses)):
@@ -315,20 +323,30 @@ class ReadoutPhotonWarnings:
             self._retain(name, item)
 
     def warn(self) -> None:
-        """Emit a UserWarning for each cavity with an exceeded limit and reset."""
+        """Emit one UserWarning per exceeding cavity this acquire and reset.
+
+        Warnings point to the caller. Identical acquires still warn under the
+        default filter; an explicit ignore or error filter still applies.
+        """
         exceeded, populations = self._exceeded, self._populations
         self.reset()
+        if not exceeded:
+            return
+        caller = sys._getframe(1)
         for name, item in exceeded.items():
             occupied = ", ".join(
                 f"{label} ({100 * peak:.4g}%)"
                 for label, peak in populations[name].items()
             )
-            warnings.warn(
+            # Omit the registry so the default filter cannot deduplicate acquires.
+            warnings.warn_explicit(
                 f"{name}: readout photons exceed the dispersive model limit: "
                 f"n_bar={item.photons:.4g} (level {item.level}) > "
-                f"n_max={item.limit:.4g} set by level {item.level} "
+                f"n_max={item.limit:.4g} "
                 f"(nearest level {item.neighbor}); occupied levels {occupied}; "
                 f"gain scale<={item.gain_scale:.4g}.",
                 UserWarning,
-                stacklevel=2,
+                filename=caller.f_code.co_filename,
+                lineno=caller.f_lineno,
+                module=caller.f_globals["__name__"],
             )

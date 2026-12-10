@@ -84,9 +84,13 @@ SIX_READOUT_LIMIT_FRACTIONS: dict[str, tuple[float, ...]] | None = {
 }
 
 
-def _reduced_flux(
-    bias: CircuitBias, coil_current: float, local_current: float
-) -> float:
+def reduced_flux(bias: CircuitBias, coil_current: float, local_current: float) -> float:
+    """Return absolute flux in Phi0 from one circuit's coil and local currents.
+
+    bias supplies the validated offsets and nonzero periods, in amperes.
+    Both currents are in amperes and must already be finite and within their
+    source limits; this conversion does not read devices or revalidate limits.
+    """
     return (coil_current - bias.coil_offset) / bias.coil_period + (
         local_current - bias.offset
     ) / bias.period
@@ -233,7 +237,7 @@ class SixFluxoniumSource:
                     index,
                     qubit.readout.adc.ro_ch,
                     settings.mux_gen_ch,
-                    _reduced_flux(
+                    reduced_flux(
                         qubit.dc_bias,
                         settings.dc_source.initial,
                         qubit.dc_bias.source.initial,
@@ -403,7 +407,7 @@ class SixFluxoniumSource:
     ) -> SingleFluxoniumPreflight:
         source = self.sources[group.cavity]
         bias = self.settings.qubits.ordered()[group.cavity].dc_bias
-        flux = _reduced_flux(
+        flux = reduced_flux(
             bias, currents[self.settings.dc_source.name], currents[bias.source.name]
         )
         settings = tuple(

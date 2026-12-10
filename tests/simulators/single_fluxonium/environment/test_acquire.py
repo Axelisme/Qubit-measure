@@ -538,28 +538,35 @@ def test_compiled_acquire_warns_once_for_the_cavity_limit(
         message = limits[0]
         assert f"{preset} R1" in message
         assert "occupied levels 0 (50%), 1 (70%);" in message
-        for field in ("n_bar=", "set by level ", "(nearest level ", "gain scale<="):
+        for field in ("n_bar=", "n_max=", "nearest level ", "gain scale<="):
             assert field in message
 
 
-@pytest.mark.parametrize("driven_level", [0, 1])
+@pytest.mark.parametrize(
+    ("preset", "driven_level"),
+    [("single_fluxonium", 0), ("single_fluxonium", 1), ("integer_fluxonium", 1)],
+)
 @pytest.mark.parametrize("driven_population", [0.009, 0.011])
 def test_only_an_occupied_over_limit_level_warns(
-    driven_level, driven_population, monkeypatch
+    preset, driven_level, driven_population, monkeypatch
 ):
     # The narrow tone exceeds the driven level's limit and leaves the other
     # level in range. Level 0 has the lower limit in this configuration.
     # Use both sides of 1% here: converting densities to populations can round
     # the boundary down. The diagnostic seam tests an exact 1% population.
-    # Inject c at its production owner; neither the pulse nor YAML can set it.
-    monkeypatch.setattr(readout_owner, "SINGLE_READOUT_LIMIT_FRACTIONS", (1.0, 1.0))
+    # Public circuit settings cannot set c; use synthetic fractions for the single case.
+    if preset == "single_fluxonium":
+        monkeypatch.setattr(readout_owner, "SINGLE_READOUT_LIMIT_FRACTIONS", (1.0, 1.0))
     config = _photon_limit_config(coupling_ghz=0.03, linewidth_mhz=0.0001)
     populations = [0.0, 0.0, 0.0, 0.0]
     populations[driven_level] = driven_population
     populations[1 - driven_level] = 1 - driven_population
     engine = _photon_limit_engine([populations] * 2)
     env = single_fluxonium(
-        config, soccfg=profile_soccfg("single_fluxonium"), engine=engine
+        config,
+        soccfg=profile_soccfg("single_fluxonium"),
+        engine=engine,
+        readout_preset=preset,
     )
     source = SingleFluxoniumSource(config, env.devices)
     try:
@@ -575,7 +582,8 @@ def test_only_an_occupied_over_limit_level_warns(
         assert not limits
     else:
         assert len(limits) == 1
-        assert f"(level {driven_level}) > n_max=" in limits[0]
+        assert f"{preset} R1" in limits[0]
+        assert f"level {driven_level}" in limits[0]
         assert f"{driven_level} (1.1%)" in limits[0]
         assert f"{1 - driven_level} (98.9%)" in limits[0]
 

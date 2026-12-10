@@ -91,10 +91,21 @@ def test_each_occupied_level_uses_its_own_limit(amplitude, exceeds, recwarn):
     if exceeds:
         message = str(recwarn[0].message)
         assert message.startswith("R1:")
-        assert "n_bar=1.125 (level b) > n_max=1 set by level b" in message
-        assert "(nearest level c); occupied levels a (98.1%), b (1%);" in message
-        gain_scale = float(message.split("gain scale<=")[1].removesuffix("."))
-        assert gain_scale == pytest.approx(0.9428, rel=1e-3)
+        _assert_diagnostic(message, "b", 1.125, 1, neighbor="c", gain_scale=0.9428)
+        assert "a (98.1%)" in message and "b (1%)" in message
+
+
+def _assert_diagnostic(
+    message, level, photons, limit, *, neighbor=None, gain_scale=None
+):
+    assert f"level {level}" in message
+    assert f"n_bar={photons:g}" in message
+    assert f"n_max={limit:g}" in message
+    if neighbor is not None:
+        assert f"nearest level {neighbor}" in message
+    if gain_scale is not None:
+        scale = float(message.split("gain scale<=")[1].removesuffix("."))
+        assert scale == pytest.approx(gain_scale, rel=1e-3)
 
 
 @pytest.fixture
@@ -108,6 +119,23 @@ def four_level_limits():
         kappa_external_per_ns=2.0,
         kappa_internal_per_ns=0.0,
     )
+
+
+@pytest.mark.parametrize("population", [np.nan, np.inf, -np.inf])
+def test_observe_rejects_nonfinite_populations(four_level_limits, population):
+    with pytest.raises(ValueError, match="finite.*populations|populations.*finite"):
+        ReadoutPhotonWarnings().observe(
+            four_level_limits,
+            ((ReadoutPulse(0, 1, 2, 7),),),
+            np.array([0]),
+            np.array([[1.0, 0.0, 0.0, population]]),
+        )
+
+
+def test_steady_state_photons_reject_nonfinite_estimates():
+    # A finite amplitude can still overflow the steady-state photon estimate.
+    with np.errstate(over="ignore"), pytest.raises(ValueError, match="finite"):
+        steady_state_photons(7.0, 1e200, 7.0, 2.0, 0.0)
 
 
 def test_an_occupied_level_uses_its_own_fraction(four_level_limits, recwarn):
@@ -133,7 +161,7 @@ def test_an_occupied_level_uses_its_own_fraction(four_level_limits, recwarn):
     )
     pending.warn()
     assert len(recwarn) == 1
-    assert "n_bar=4 (level 1) > n_max=2 set by level 1" in str(recwarn[0].message)
+    _assert_diagnostic(str(recwarn[0].message), "1", 4, 2)
 
 
 def test_level_without_a_fraction_warns_only_above_its_critical_photons(
@@ -152,7 +180,7 @@ def test_level_without_a_fraction_warns_only_above_its_critical_photons(
     pending.observe(limits, ((ReadoutPulse(0, 1, 2.5, 7),),), points, populations)
     pending.warn()
     assert len(recwarn) == 1
-    assert "n_bar=6.25 (level 3) > n_max=4 set by level 3" in str(recwarn[0].message)
+    _assert_diagnostic(str(recwarn[0].message), "3", 6.25, 4)
 
 
 @pytest.mark.parametrize(
@@ -163,6 +191,22 @@ def test_level_without_a_fraction_warns_only_above_its_critical_photons(
 def test_invalid_fractions_raise_value_error(four_level_limits, fractions):
     with pytest.raises(ValueError, match="readout fractions"):
         replace(four_level_limits, fractions=fractions)
+
+
+def test_identical_acquisitions_each_warn_under_the_default_filter(four_level_limits):
+    pending = ReadoutPhotonWarnings()
+    pulses = ((ReadoutPulse(0, 1, 3, 7),),)
+    points = np.array([0])
+    populations = np.array([[1.0, 0.0, 0.0, 0.0]])
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("default", UserWarning)
+        for _ in range(2):
+            pending.observe(four_level_limits, pulses, points, populations)
+            pending.warn()
+
+    assert [item.category for item in caught] == [UserWarning, UserWarning]
+    assert str(caught[0].message) == str(caught[1].message)
 
 
 def test_warnings_report_the_worst_point_and_peak_occupancy_once_per_cavity():
@@ -206,9 +250,7 @@ def test_warnings_report_the_worst_point_and_peak_occupancy_once_per_cavity():
     assert all(item.category is UserWarning for item in caught)
     q3, q5 = (str(item.message) for item in caught)
     assert q3.startswith("Q3:") and q5.startswith("Q5:")
-    assert "n_bar=9 (level b) > n_max=2 set by level b (nearest level a)" in q3
-    assert "occupied levels a (99.4%), b (40%), c (50%)" in q3
-    gain_scale = float(q3.split("gain scale<=")[1].removesuffix("."))
-    assert gain_scale == pytest.approx(np.sqrt(2) / 3, rel=1e-3)
-    assert "n_bar=4 (level b) > n_max=2 set by level b (nearest level a)" in q5
-    assert "occupied levels a (98.9%), b (1%);" in q5
+    _assert_diagnostic(q3, "b", 9, 2, neighbor="a", gain_scale=np.sqrt(2) / 3)
+    _assert_diagnostic(q5, "b", 4, 2, neighbor="a", gain_scale=np.sqrt(2) / 2)
+    assert all(peak in q3 for peak in ("a (99.4%)", "b (40%)", "c (50%)"))
+    assert "a (98.9%)" in q5 and "b (1%)" in q5 and "c (" not in q5

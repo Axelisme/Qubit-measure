@@ -1,8 +1,7 @@
 """Analytic ladder checks with synthetic inputs, not circuit defaults."""
 
 import json
-from dataclasses import replace
-from inspect import signature
+from dataclasses import asdict, replace
 from itertools import pairwise
 from math import sqrt
 from types import SimpleNamespace
@@ -17,21 +16,17 @@ from tools._readout_fock_sweep import SweepGrid, sweep_cavity
 from tools.readout_fock_limits import main
 
 
-def test_windowed_ladders_keep_absolute_photon_labels_and_matrix_elements():
+def test_windowed_ladders_keep_absolute_photon_labels():
     # A diagonal charge term displaces the oscillator. Away from the cutoff,
-    # E(n) = E_parent + n*f - g**2/f and |<n|a|n+1>| = sqrt(n+1).
+    # E(n) = E_parent + n*f - g**2/f.
     energies = np.array([0.0, 2.3, 4.7, 8.1])
     coupling = np.diag(np.array([0, 0.025, 0, 0], dtype=np.complex128))
 
-    assert "window_photons" in signature(dressed_ladders).parameters, (
-        "dressed ladders cannot yet use overlapping photon windows"
-    )
     ladders = dressed_ladders(energies, coupling, 1.0, 32, window_photons=12)
 
     assert ladders.energies_ghz[1, 17:19] == pytest.approx(
         [19.299375, 20.299375], abs=1e-8
     )
-    assert ladders.transitions[1, 17:19] == pytest.approx([sqrt(18), sqrt(19)])
     assert 0.97 < ladders.overlap[1, 17] < 0.99
 
 
@@ -46,7 +41,6 @@ def test_partial_photon_span_matches_whole_windowed_ladder():
 
     np.testing.assert_allclose(segment.energies_ghz, whole.energies_ghz[:, 9:21])
     np.testing.assert_allclose(segment.overlap, whole.overlap[:, 9:21])
-    np.testing.assert_allclose(segment.transitions, whole.transitions[:, 9:21])
 
 
 def test_interior_window_ladders_are_identical_after_cutoff_doubling():
@@ -62,7 +56,6 @@ def test_interior_window_ladders_are_identical_after_cutoff_doubling():
 
     np.testing.assert_array_equal(small.energies_ghz, big.energies_ghz)
     np.testing.assert_array_equal(small.overlap, big.overlap)
-    np.testing.assert_array_equal(small.transitions, big.transitions)
 
 
 @pytest.fixture
@@ -79,6 +72,7 @@ def levels_with_fixed_pulls(monkeypatch):
 
     def set_pulls(errors_by_window, *, critical_scale=1, ground_pull_profile=None):
         scaled = replace(case, coupling_ghz=case.coupling_ghz / sqrt(critical_scale))
+        # Circuit YAML cannot prescribe an independent synthetic spectrum and critical number.
         monkeypatch.setattr(
             _readout_fock_sweep,
             "load_case",
@@ -96,10 +90,9 @@ def levels_with_fixed_pulls(monkeypatch):
                 energies[0, 1:] += 0.002 * np.cumsum(
                     ground_pull_profile(np.arange(first, last - 1))
                 )
-            return FockLadders(
-                energies, np.ones_like(energies), np.ones((3, last - first - 1))
-            )
+            return FockLadders(energies, np.ones_like(energies))
 
+        # Only a synthetic ladder lets us vary window and photon errors independently.
         monkeypatch.setattr(_readout_fock_sweep, "dressed_ladders", fixed_pull_ladders)
 
     set_pulls({})
@@ -123,7 +116,7 @@ def test_windowed_scan_certifies_cutoff_without_solving_the_doubled_cutoff(
     result = sweep_cavity(
         tmp_path, "six", "Q1", levels=(0,), grid=SweepGrid(160, 36, 16, 0.5)
     )
-    (cell,) = json.loads(json.dumps(result))["cells"]
+    (cell,) = asdict(result)["cells"]
 
     assert [scan["cutoff"] for scan in cell["scans"]] == [160, 160]
     assert cell["comparison"]["converged"]
@@ -166,7 +159,7 @@ def test_unfailed_window_doubling_needs_headroom_in_linewidths(
     result = sweep_cavity(
         tmp_path, "six", "Q1", levels=(0,), grid=SweepGrid(128, 36, 16, 0.5)
     )
-    (cell,) = json.loads(json.dumps(result))["cells"]
+    (cell,) = asdict(result)["cells"]
 
     assert all(s["reached_cap"] and s["crossing"] is None for s in cell["scans"])
     assert cell["comparison"]["converged"]
@@ -186,7 +179,7 @@ def test_widened_scan_can_sample_without_changing_the_pull_or_cap(
         levels=(0,),
         grid=SweepGrid(43000, 36, 16, start_photons=10000),
     )
-    payload = json.loads(json.dumps(result))
+    payload = asdict(result)
     (cell,) = payload["cells"]
     base, wide = cell["scans"]
 
@@ -213,7 +206,7 @@ def test_narrow_window_resolves_poisson_scale_and_preserves_log_landmarks(
         levels=(0,),
         grid=SweepGrid(1400, 36, 16, start_photons=90, stop_photons=1010),
     )
-    (cell,) = json.loads(json.dumps(result))["cells"]
+    (cell,) = asdict(result)["cells"]
     base, wide = cell["scans"]
     means = [p["deviation"]["photons"] for p in base["samples"]]
 
@@ -240,7 +233,7 @@ def test_widened_scan_checks_the_resolved_crossing_bracket(
         levels=(0,),
         grid=SweepGrid(800, 36, 16, start_photons=480, stop_photons=540),
     )
-    (cell,) = json.loads(json.dumps(result))["cells"]
+    (cell,) = asdict(result)["cells"]
     base, wide = cell["scans"]
     log_low = cell["log_samples"][-2]["photons"]
     low = base["crossing"]["bracket_low_photons"]
@@ -269,7 +262,7 @@ def test_unfailed_segment_counts_peaks_between_wide_samples(
         levels=(0,),
         grid=SweepGrid(800, 36, 16, start_photons=480),
     )
-    (cell,) = json.loads(json.dumps(result))["cells"]
+    (cell,) = asdict(result)["cells"]
     base, wide = cell["scans"]
     base_peak, wide_peak = (
         max(abs(p["deviation"]["pull"]) for p in s["samples"]) for s in (base, wide)
@@ -294,7 +287,7 @@ def test_censored_sweep_samples_the_exact_cap_above_a_log_grid_point(
         levels=(0,),
         grid=SweepGrid(100, 36, ratio_cap=0.10000000000000002),
     )
-    (cell,) = json.loads(json.dumps(result))["cells"]
+    (cell,) = asdict(result)["cells"]
 
     for scan in cell["scans"]:
         assert scan["samples"][-1]["deviation"]["photons"] == exact_cap
@@ -385,6 +378,7 @@ def test_single_level_segment_uses_absolute_photons_and_includes_both_ends(
         3,
         np.array([1.0, 1.0, 1.0]),
     )
+    # Circuit YAML cannot set the exact analytic energy gaps and charge matrix.
     monkeypatch.setattr(
         _readout_fock_sweep,
         "load_case",
@@ -394,7 +388,7 @@ def test_single_level_segment_uses_absolute_photons_and_includes_both_ends(
 
     def curve(grid):
         result = sweep_cavity(tmp_path, "six", "Q1", levels=(0,), grid=grid)
-        return json.loads(json.dumps(result))["cells"][0]["scans"][-1]["samples"]
+        return asdict(result)["cells"][0]["scans"][-1]["samples"]
 
     whole = curve(SweepGrid(480, 36, 16, 0.30, window_sample_every=1))
     part = curve(

@@ -92,6 +92,7 @@ def test_terminal_readout_reports_each_cavity_once(cavity, monkeypatch):
     fractions = {
         name: (1.0, 1e-10) if name == cavity.upper() else () for name in ("R1", "R2")
     }
+    # Neither the public circuit settings nor the acquire lets us set calibration fractions.
     monkeypatch.setattr(runtime, "READOUT_LIMIT_FRACTIONS", fractions)
     state = np.array([[[0.0, 0.0], [0.0, 1.0]]] * 2, dtype=complex)
     engine = EngineDouble(
@@ -140,6 +141,7 @@ class _EarlyPopulationEngine(EngineDouble):
 def test_early_cavity_drive_uses_population_at_its_start(
     population, gain, coupled, exceeds, monkeypatch
 ):
+    # Public settings cannot isolate the population threshold from Fock calibration.
     monkeypatch.setattr(
         runtime, "READOUT_LIMIT_FRACTIONS", {"R1": (1e-10, 1e-10), "R2": ()}
     )
@@ -166,6 +168,7 @@ def test_early_cavity_drive_uses_population_at_its_start(
     assert len(messages) == int(exceeds)
     if exceeds:
         assert "R1" in messages[0]
-        assert "(level joint-1) > n_max=" in messages[0]
-        assert "occupied levels joint-0 (" in messages[0]
-        assert ", joint-1 (1%);" in messages[0]
+        assert "level joint-1" in messages[0]
+        assert "n_max=" in messages[0]
+        assert "joint-0 (" in messages[0]
+        assert "joint-1 (1%)" in messages[0]

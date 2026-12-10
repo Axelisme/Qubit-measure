@@ -35,22 +35,15 @@ class FTFPhotonMonitor:
             raise ValueError("FTF readout fractions require keys R1 and R2")
         physical = facts.readout
         pair = settings.readout.resonators
-        charges = tuple(facts.joint.charge_operator(i) for i in range(3))
+        resonators = (pair.r1, pair.r2)
+        couplings = facts.joint.readout_couplings_ghz(
+            *(r.charge_coefficients_ghz.as_tuple() for r in resonators)
+        )
         limits = []
-        for column, (name, resonator) in enumerate((("R1", pair.r1), ("R2", pair.r2))):
-            # Add signed couplings before taking magnitudes. The weighted charge
-            # matrix is in GHz, so use unit reference coupling in the helper.
-            coupling = sum(
-                (
-                    coefficient * charge
-                    for coefficient, charge in zip(
-                        resonator.charge_coefficients_ghz.as_tuple(),
-                        charges,
-                        strict=True,
-                    )
-                ),
-                np.zeros_like(charges[0]),
-            )
+        for column, (name, resonator, coupling) in enumerate(
+            zip(("R1", "R2"), resonators, couplings, strict=True)
+        ):
+            # The weighted charge is already in GHz, so use unit reference coupling.
             limits.append(
                 ReadoutPhotonLimits(
                     name,

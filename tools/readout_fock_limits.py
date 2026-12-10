@@ -2,7 +2,7 @@
 
 import argparse
 import json
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from math import copysign, isfinite
 from pathlib import Path
 
@@ -209,7 +209,7 @@ def main(argv: list[str] | None = None) -> int:
             args.window_sample_every,
         ),
     )
-    print(json.dumps(payload, indent=2, allow_nan=False))
+    print(json.dumps(asdict(payload), indent=2, allow_nan=False))
     return 0
 
 

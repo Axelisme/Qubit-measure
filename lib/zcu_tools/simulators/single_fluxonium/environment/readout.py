@@ -214,7 +214,19 @@ def prepare_receivers(
     *,
     points: NDArray[np.int64] | None,
 ) -> tuple[tuple[ChannelReadout, ...], PreparedRawShots]:
-    """Prepare the validated receiver set and diagnose residual photons once."""
+    """Prepare ADC inputs and diagnose residual photons for one acquire.
+
+    Each (receiver settings, plans) observation must describe the same request,
+    physical cavity and DC state order, with plans aligned to request templates.
+    readout gives the shared chronological projection distribution in request
+    point order. points maps these flattened local points to acquire-wide indices
+    for residual warnings; None uses local indices unchanged.
+
+    Return channels in observation order and shared raw-shot sampling inputs,
+    without sampling. An empty observation set is invalid. Errors from receiver,
+    ADC batch or projection construction propagate, including ValueError for
+    inconsistent sample rates, dimensions or point maps.
+    """
     channels, batches = [], {}
     for receiver, plans in observations:
         receiver_settings = settings.model_copy(
