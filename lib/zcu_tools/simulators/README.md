@@ -255,8 +255,8 @@ Both calculations use the same intrinsic loss; only one includes Purcell.
 - FTF F2 at `e357af4e6`: 24 retained joint levels at F1/C/F2 flux
   (0.499998008, 0.20047976, 0.49999864) Φ₀ and 50 mK. The 7.463529609 GHz
   transition uses joint states 0 and 12. The Purcell linewidth increment differs
-  by 0.470% from the offline check with four cavity Fock states per mode, solved
-  separately for each cavity.
+  by 0.470% from the offline joint product check with four Fock states in each
+  of the two cavities.
 - Six Q6 at `0499d6a14`: flux 0.5 Φ₀, 50 mK and a 7.279653849 GHz transition.
   The dressed model uses six cavity Fock states.
 - Integer at `5944106ba`: flux 0 Φ₀, 20 mK and a 7.241842341 GHz transition.
