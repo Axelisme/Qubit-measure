@@ -324,9 +324,10 @@ after successful GPU detection stops the GPU item. Both errors appear in the
 failed status. Acquire still uses on-demand compilation or CPU fallback when
 needed. An eligible acquire reports detection and build failures through routing
 diagnostics.
-The worker exits after completion. Call `env.close()` after acquisitions finish to
-wait for preparation and release the Engine. Call `env.devices.close_all_devices()`
-separately if you own the devices. Closing devices alone does not wait for preparation.
+The worker exits after completion. The environment needs no cleanup: garbage
+collection or process exit releases the Engine, and process exit waits for
+running preparation. Optional `env.close()` waits for preparation, releases
+the Engine and closes the source drivers at once. See [environment ownership](../../README.md#environment-ownership).
 
 Acquire automatically waits after binding admission and before consuming its RNG
 sequence or constructing its request. Call `env.wait_ready()` **before starting a

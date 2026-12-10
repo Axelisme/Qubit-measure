@@ -29,10 +29,9 @@ def startup(ctx: StartupContext) -> None:
     complete-timeline evolution and single-cavity acquisition on demand, with
     one fewer worker than host CPUs, at least one.
 
-    Successfully registered drivers become GUI-owned. The on-close callback
-    closes the backend after acquire drain, then drops borrowed driver references
-    before closing any untransferred devices. Backend failure does not skip device
-    cleanup; simultaneous cleanup failures are preserved in an ExceptionGroup.
+    The installed SoC and each registered driver become GUI-owned (ADR-0064).
+    Registered drivers leave the environment; the GUI releases the backend
+    through environment.close when it uninstalls the SoC.
     Partial entries and startup errors propagate; no fallback environment runs.
     """
     settings_path = Path(__file__).resolve().with_name("integer_fluxonium.yaml")
@@ -69,30 +68,11 @@ def startup(ctx: StartupContext) -> None:
         soccfg=soccfg,
         readout_preset="integer_fluxonium",
     )
-    transferred: set[str] = set()
-
-    def close_environment() -> None:
-        errors: list[Exception] = []
-        try:
-            environment.close()
-        except Exception as error:
-            logging.exception("Integer-fluxonium backend cleanup failed")
-            errors.append(error)
-        finally:
-            try:
-                for name in transferred:
-                    environment.devices.drop_device(name)
-                environment.devices.close_all_devices()
-            except Exception as error:
-                logging.exception("Integer-fluxonium device cleanup failed")
-                errors.append(error)
-        if errors:
-            raise ExceptionGroup("integer-fluxonium resource cleanup failed", errors)
-
-    ctx.on_close(close_environment)
     install_simulation_soc(
         ctx.calls.call,
-        lambda: ctx.soc.install(environment.soc, environment.soccfg),
+        lambda: ctx.soc.install(
+            environment.soc, environment.soccfg, release=environment.close
+        ),
         logger=logging.getLogger("zcu_lab.simulation_envs"),
         source="integer_fluxonium",
         model_yaml=settings_path,
@@ -100,7 +80,8 @@ def startup(ctx: StartupContext) -> None:
     )
     for name, driver in environment.devices.get_all_devices().items():
         ctx.devices.register(name, driver)
-        transferred.add(name)
+        # The GUI owns this driver now; the environment keeps only what it owns.
+        environment.devices.drop_device(name)
 
 
 def _seed_entry(ctx: StartupContext) -> None:

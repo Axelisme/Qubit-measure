@@ -331,6 +331,34 @@ def test_service_releases_only_the_boards_it_connected(monkeypatch, released_boa
     assert released_boards == [first, second]
 
 
+def test_installed_board_release_runs_once_after_the_board_is_unpublished():
+    state = _make_state()
+    svc, _background, _handles = _make_svc(state=state, bus=EventBus())
+    released: list[str] = []
+    svc.install_soc(MagicMock(), MagicMock(), release=lambda: released.append("first"))
+
+    svc.install_soc(MagicMock(), MagicMock(), release=lambda: released.append("second"))
+    assert released == ["first"]
+
+    svc.uninstall_soc()
+    svc.uninstall_soc()
+    assert released == ["first", "second"]
+
+
+def test_failed_installed_release_is_logged_and_uninstall_completes(caplog):
+    def fail() -> None:
+        raise RuntimeError("backend release failed")
+
+    state = _make_state()
+    svc, _background, _handles = _make_svc(state=state, bus=EventBus())
+    svc.install_soc(MagicMock(), MagicMock(), release=fail)
+
+    svc.uninstall_soc()
+
+    assert svc.has_soc() is False
+    assert "Releasing installed SoC failed" in caplog.text
+
+
 def test_simulation_startup_logs_paths_after_install(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:

@@ -86,10 +86,7 @@ def telemetry_environment(
     try:
         yield env
     finally:
-        try:
-            env.close()
-        finally:
-            env.devices.close_all_devices()
+        env.close()
 
 
 @pytest.mark.parametrize("complete", [False, True])

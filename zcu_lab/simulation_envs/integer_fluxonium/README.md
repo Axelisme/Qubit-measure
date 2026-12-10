@@ -55,9 +55,10 @@ same lifecycle as single-fluxonium. It performs no acquisition or numeric warmup
 The script selects `max(1, (os.cpu_count() or 1) - 1)` workers through the shared
 GUI startup policy. Eight CPUs select seven workers. Direct calls to the
 single-fluxonium factory keep `workers=1`.
-After operations drain, the close callback closes the backend and releases
-untransferred devices. Drivers accepted by the GUI belong to the GUI and close
-there. Backend cleanup failure does not skip device cleanup.
+The script hands the SoC to the GUI with `release=environment.close` and moves
+each registered driver out of the environment; it registers no `on_close`. At
+shutdown the GUI uninstalls the SoC, which releases the backend, then closes
+the registered drivers.
 
 Use a separate project root for this environment. Do not mix synthetic results
 with hardware results or reuse another environment's entry as calibration.

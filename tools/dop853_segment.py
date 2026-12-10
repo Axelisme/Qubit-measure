@@ -154,7 +154,6 @@ def dop853_segment_input(coordinates: Dop853Coordinates) -> Input:
     env = single_fluxonium(settings, soccfg=build_soccfg(BOARD_PROFILE))
     name = _segment_name(coordinates)
     with ExitStack() as stack:
-        stack.callback(env.devices.close_all_devices)
         stack.callback(env.close)
         owner = stack.enter_context(
             closing(SingleFluxoniumSource(settings, env.devices))

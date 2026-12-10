@@ -29,8 +29,8 @@ The outer `EnvironmentSnapshot` retains all seven raw currents and the full
 six-system settings identity. Bound drivers survive registry removal or rename;
 no acquisition restores startup currents.
 
-The host calls `env.close()` after acquisitions finish, then closes its devices separately.
-Backend close leaves all seven DC drivers untouched. Delivered raw sources retain their
+The environment needs no cleanup; see [environment ownership](../../README.md#environment-ownership).
+Optional `env.close()` after acquisitions finish releases the six backends and closes all seven DC drivers. Delivered raw sources retain their
 noiseless ADC inputs after later acquisitions and backend close.
 
 Pass `history=RoutingHistory()` from `zcu_tools.simulate.routing` to lend one

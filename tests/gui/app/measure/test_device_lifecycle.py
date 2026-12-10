@@ -68,6 +68,27 @@ def test_behavior_closes_runtime_registered_drivers_after_drain(assembled_app):
     assert driver.attempts == 1
 
 
+def test_close_hardware_releases_the_soc_before_closing_drivers(assembled_app):
+    _behavior, assembly = assembled_app
+    ctrl = controller_of(assembly.controller)
+    driver = ClosingDriver(fast_mode=True)
+    driver_attempts_at_release: list[int] = []
+    soccfg = load_soccfg()
+    ctrl.session_services.soc_connection.install_soc(
+        soccfg,
+        soccfg,
+        release=lambda: driver_attempts_at_release.append(driver.attempts),
+    )
+    ctrl.register_device("runtime", driver)
+
+    ctrl.close()
+    ctrl.close_hardware()
+
+    assert driver_attempts_at_release == [0]
+    assert driver.attempts == 1
+    assert not ctrl.has_soc()
+
+
 def test_close_hardware_isolates_driver_failure_and_still_uninstalls_soc(
     assembled_app, caplog
 ):
