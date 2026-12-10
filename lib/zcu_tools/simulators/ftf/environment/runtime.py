@@ -701,9 +701,7 @@ class FTFAcquire:
                 cavity: ratios[:levels]
                 for cavity, ratios in READOUT_LIMIT_FRACTIONS.items()
             }
-            photon_monitor = FTFPhotonMonitor(
-                facts, owner.effective_settings, fractions
-            )
+            photon_monitor = FTFPhotonMonitor(facts, fractions)
             options = replace(options, photon_monitor=photon_monitor)
         model, reference = self._round_model(plans, facts, options)
         evolved, reuse_keys, projection = self._evolve(

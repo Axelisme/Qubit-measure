@@ -52,6 +52,8 @@ def test_secular_evolution_matches_full_collapse_operators(joint, resonators):
         model.drives[0].quadrature_ghz, v.conj().T @ y @ v, atol=1e-12, rtol=0
     )
     m = len(model.energies_ghz)
+    assert m == joint.parameters.retained_levels
+    assert np.max(model.rates_per_ns - joint.rates(flux)) > 0
     rho = np.ones((m, m), dtype=complex) / m
     h = np.diag(model.energies_ghz) + 0.12 * model.drives[0].in_phase_ghz
     h += -0.08 * model.drives[0].quadrature_ghz
@@ -159,12 +161,53 @@ def test_readout_uses_dc_joint_state_order_and_baths(joint, resonators):
         joint.readout_frequencies_ghz(joint.dc_flux, resonators),
         atol=1e-12,
     )
-    np.testing.assert_allclose(
-        model.rates_per_ns, joint.rates(joint.dc_flux), atol=1e-15
-    )
+    secular = joint.secular_model((0, 0, 0), (), resonators=resonators)
+    np.testing.assert_allclose(model.rates_per_ns, secular.rates_per_ns, atol=1e-15)
     np.testing.assert_array_equal(model.kappa_external_per_ns, [0.002, 0.003])
     np.testing.assert_array_equal(model.kappa_internal_per_ns, [0.001, 0.001])
     assert model.state_labels == joint.basis.labels
+
+
+@pytest.mark.parametrize("temperature_k", [0.0, 0.06])
+def test_readout_and_evolution_include_the_same_thermal_purcell_rate(
+    joint: ftf.JointModel,
+    resonators: tuple[ftf.Resonator, ftf.Resonator],
+    temperature_k: float,
+) -> None:
+    joint = ftf.JointModel(joint.parameters, joint.dc_flux, temperature_k=temperature_k)
+    dc = joint.dc_flux
+    energy, vectors = joint.eigensystem(dc)
+    charge = vectors.conj().T @ joint.charge_operator(2) @ vectors
+    # Pick a multilevel decay out of the highest retained state.
+    source = len(energy) - 1
+    target = int(np.argmax(np.abs(charge[:source, source])))
+    gap = energy[source] - energy[target]
+    kappa = 0.04
+    coupling = 0.02
+    pair = (
+        ftf.Resonator(gap + kappa / (4 * np.pi), (0, 0, coupling), 0.03, 0.01, 0),
+        replace(resonators[1], charge_coefficients_ghz=(0, 0, 0)),
+    )
+    # At half a cavity linewidth of detuning, the Lorentzian is half its peak.
+    boltzmann = (
+        0.0
+        if temperature_k == 0
+        else np.exp(-0.04799243073366221 * gap / temperature_k)
+    )
+    down = (
+        8
+        * np.pi**2
+        * abs(coupling * charge[target, source]) ** 2
+        / (kappa * (1 - boltzmann))
+    )
+    transition = ([target, source], [source, target])
+    intrinsic = joint.rates(dc)
+    expected = intrinsic[transition] + np.array([down, down * boltzmann])
+    model = joint.secular_model((0, 0, 0), (), resonators=pair)
+    adc = ftf.readout_model(joint, pair)
+    np.testing.assert_allclose(model.rates_per_ns[transition], expected, rtol=1e-12)
+    np.testing.assert_allclose(adc.rates_per_ns[transition], expected, rtol=1e-12)
+    assert joint.rates(dc) is intrinsic
 
 
 @pytest.mark.parametrize("subsystem", [0, 1, 2])

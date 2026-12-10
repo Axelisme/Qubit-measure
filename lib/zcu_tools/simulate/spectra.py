@@ -1,6 +1,6 @@
 """Shared directional loss spectra in angular GHz, ns and kelvin.
 
-These spectra include the coupling prefactors for dimensionless noise operators.
+Each spectrum supplies the coupling prefactors for its stated operator units.
 Positive omega denotes downward energy transfer. Negative omega gives the upward
 rate by detailed balance; callers add both directions only for equilibrium T1.
 No matrix elements, eigenstate selection or channel admission is performed here.
@@ -51,6 +51,26 @@ def _scaled_bessel_weight(x: RealValue) -> NDArray[np.float64]:
     result[large] = np.sqrt(np.pi / 2) * (1 - inverse / 8 + 9 * inverse**2 / 128)
     result[~large] = np.sqrt(values[~large]) * kve(0, values[~large])
     return result
+
+
+def purcell_spectrum(
+    omega: RealValue,
+    temperature_k: float,
+    frequency_ghz: float,
+    kappa_per_ns: float,
+) -> RealValue:
+    """Return the weak-coupling resonator spectrum for a coupling matrix in GHz.
+
+    omega is a nonzero finite signed angular frequency in rad/ns (positive
+    for decay); temperature_k is finite and nonnegative. frequency_ghz is the
+    positive bare mode frequency; kappa_per_ns is the positive total photon
+    decay rate. Both mode parameters must be finite. Multiplying this spectrum
+    by the squared coupling matrix element in GHz gives a directional rate
+    in 1/ns. No cavity states or drive photons enter the spectrum.
+    """
+    detuning = np.abs(omega) - 2 * np.pi * frequency_ghz
+    response = kappa_per_ns * (2 * np.pi) ** 2 / (detuning**2 + (kappa_per_ns / 2) ** 2)
+    return _result(response * _thermal(omega, temperature_k), omega)
 
 
 def capacitive_spectrum(

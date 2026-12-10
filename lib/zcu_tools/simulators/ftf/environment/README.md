@@ -281,7 +281,9 @@ Dropping the environment also releases this in-memory state; no disk cache is in
 The source retains at most one snapshot's `FTFModelFacts` across acquires.
 The exact key includes full settings, the entire snapshot and backend/numeric
 revisions. Facts own the joint projection, Gibbs/source, DC eigen/bath memo and
-neutral readout model. All templates share these physical inputs.
+neutral readout model. All templates share these physical inputs. The photon
+limit and Purcell bath use the same numeric R1/R2 resonators and the joint's
+retained DC charge couplings.
 Evolved densities remain acquire/template data. Each preparation constructs
 `ConditionalReadout` for its current numeric model, receiver and tolerances.
 The complete preparation LRU retains conditional sums, not the ADC solver.
@@ -585,7 +587,8 @@ back to DC. It does not rethermalize them to the DC Gibbs state.
 In the no-microwave sequence here, population relaxation occurs during a truly
 constant park span routed to `t4`, not during the continuous `adiabatic_map`
 ramps. In a two-state model, that constant hold approaches park equilibrium with
-`T1 = 1 / (rates[0,1] + rates[1,0])`, where `rates = joint.rates(park_flux)`.
+`T1 = 1 / (rates[0,1] + rates[1,0])`. Read `rates_per_ns` from the secular
+model at the park level to include both intrinsic and Purcell rates.
 A larger park gap alone does not guarantee a shorter T1. Check the rates too.
 A filtered waveform routed entirely through `adiabatic_map` is not a T1 reset.
 A filter tail that has not formed a constant plateau does not guarantee reset.

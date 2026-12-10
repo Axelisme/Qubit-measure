@@ -1,6 +1,7 @@
 """FTF common baths through the public builder and Engine interfaces."""
 
 import re
+from collections import Counter
 from contextlib import closing
 from dataclasses import replace
 
@@ -48,6 +49,33 @@ def synthetic_bath() -> ftf.JointModel:
     )
 
 
+def test_purcell_groups_keep_both_resonators_and_intrinsic_bath_separate(
+    synthetic_bath: ftf.JointModel, resonators: tuple[ftf.Resonator, ftf.Resonator]
+) -> None:
+    # All three baths see the same F1 flips, conditioned on the F2 spectator.
+    # Opposite signs on the ports must not interfere across R1 and R2.
+    joint = _with_grouping(synthetic_bath, k=1, minimum_rate_per_ns=1e-12)
+    r1 = replace(resonators[0], charge_coefficients_ghz=(0.02, 0, 0))
+    r2 = replace(resonators[1], charge_coefficients_ghz=(-0.03, 0, 0))
+    off1 = replace(r1, charge_coefficients_ghz=(0, 0, 0))
+    off2 = replace(r2, charge_coefficients_ghz=(0, 0, 0))
+
+    def groups(first: ftf.Resonator, second: ftf.Resonator):
+        model = joint.secular_model(_DC, (), resonators=(first, second))
+        return Counter(
+            frozenset((target, source) for target, source, _ in group)
+            for group in model.coherence_groups
+        )
+
+    intrinsic = groups(off1, off2)
+    first_only = groups(r1, off2) - intrinsic
+    second_only = groups(off1, r2) - intrinsic
+    assert sum(first_only.values()) == sum(second_only.values()) == 2
+    assert first_only == second_only
+    assert first_only.keys() <= intrinsic.keys()
+    assert groups(r1, r2) == intrinsic + first_only + second_only
+
+
 def _with_grouping(
     joint: ftf.JointModel, *, k: float, minimum_rate_per_ns: float = 0.0
 ) -> ftf.JointModel:
@@ -78,12 +106,11 @@ def test_joint_constructor_rejects_invalid_grouping_scales(
         )
 
 
-def test_nominal_ftf_builds_groups_without_changing_adc_rates(
+def test_nominal_ftf_builds_groups_and_adc_uses_total_rates(
     nominal, resonators
 ) -> None:
     model = nominal.secular_model(_DC, (), resonators=resonators)
     assert model.coherence_groups, "FTF builder did not supply common-bath groups"
-    np.testing.assert_array_equal(model.rates_per_ns, nominal.rates(nominal.dc_flux))
     np.testing.assert_array_equal(
         ftf.readout_model(nominal, resonators).rates_per_ns, model.rates_per_ns
     )
