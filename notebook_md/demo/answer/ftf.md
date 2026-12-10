@@ -85,7 +85,7 @@ class DualMuxReadout(SimulationAcquireMixin, AveragerProgramV2):
 
 ## 3. 設定參數
 
-要改參數就在這格改。預設掃 Readout 2。要掃 Readout 3，把 `readout_ch` 改為 `3`，再從這格跑到畫圖。
+預設掃 Readout 2。把 `readout_ch` 改為 `3` 可切換到 Readout 3，也可調整 `reps` 改變每個相位的 shot 數。改完後從這格跑到畫圖。繪圖的顏色與中心連線依賴固定的 `phases` 順序：0°、90°、180°、270°、360°。
 
 gen7 把兩個 tone 送到 FTF 的同一條 readout 線。PFB readout 2、3 共用一個 ADC，分別解調 R1、R2 的頻帶。Tone 與解調頻率填絕對頻率，單位是 MHz，不扣 mixer 頻率。Gain 是正規化 DAC 振幅，相位用度，時間用 µs。
 
@@ -112,7 +112,7 @@ reps = 16_384
 
 ## 4. 掃相位取數
 
-每個相位各建一個 Program，取一輪 16,384 個 shots。只改選定 readout 的解調相位，另一路固定為 0°，發射相位不變。
+每個相位各建一個 Program，取一輪 `reps` 個 shots，預設為 16,384。只改選定 readout 的解調相位，另一路固定為 0°，發射相位不變。
 
 `get_raw()` 按宣告順序回傳兩路的積分和，只保留選定的那一路。即使編譯或取數失敗，`finally` 仍會呼叫 `env.close()`，釋放模擬引擎並關閉所有 FakeDevice。
 
@@ -134,14 +134,14 @@ finally:
 
 ## 5. 畫 I/Q 散點與中心
 
-每個相位的 raw I/Q 形狀是 `(16384, 1, 2)`，依序是 shot、觸發、I/Q。取 `[:, 0, :]` 選出每個 shot 唯一一次觸發的積分和，再除以積分窗的樣本數。圖上的 I/Q 是窗內平均值，單位為 ADC counts。
+每個相位的 raw I/Q 形狀是 `(reps, 1, 2)`，依序是 shot、觸發、I/Q。預設每個相位有 16,384 個 shots。取 `[:, 0, :]` 選出每個 shot 唯一一次觸發的積分和，再除以積分窗的樣本數。圖上的 I/Q 是窗內平均值，單位為 ADC counts。
 
 ```python
 n_samples = program.us2cycles(cfg["ro_length"], ro_ch=readout_ch)
 iq_by_phase = {phase: raw[:, 0, :] / n_samples for phase, raw in raw_by_phase.items()}
 centers = np.array([iq_by_phase[phase].mean(axis=0) for phase in phases])
 
-shown_shots = 256
+shown_shots = min(256, len(iq_by_phase[phases[0]]))
 colors = ("tab:blue", "tab:orange", "tab:green", "tab:red", "tab:purple")
 fig, (cloud_ax, center_ax) = plt.subplots(1, 2, figsize=(10, 4.8), layout="constrained")
 
@@ -177,6 +177,6 @@ fig.legend(*cloud_ax.get_legend_handles_labels(), loc="outside lower center", nc
 plt.show()
 ```
 
-左圖每個相位只畫前 256 個 shots。右圖用各相位的全部 shots 計算中心，再放大中心所在的區域。黑色十字是原點，兩圖都用等比例座標。
+左圖每個相位從第一個 shot 畫起，至多顯示 256 個 shots。右圖用各相位的全部 shots 計算中心，再放大中心所在的區域。黑色十字是原點，兩圖都用等比例座標。
 
 0°、90°、180°、270° 的中心連成近似正方形。正方形是中心的排列，不是點雲的外形。360° 和 0° 的解調相位相同，空心的 360° 標記應落在 0° 實心標記附近，兩次取數的雜訊仍可能不同。圖上沒有對 shot 做事後旋轉。這些點不作為實機或 g/e 態的校準值。
