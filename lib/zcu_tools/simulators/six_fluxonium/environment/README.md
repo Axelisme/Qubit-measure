@@ -158,10 +158,10 @@ Each routed cavity uses the same
 [critical and steady-state photon formulas](../../single_fluxonium/environment/README.md#readout-photon-limit)
 as single fluxonium, evaluated at its own DC point. At each readout start,
 check only levels with at least 1% population. For each such level `k`,
-compare `n_bar,k` with its own limit `n_max,k = c × n_crit,k`. The coefficient
-`c` is a calibration for the cavity, not a YAML option. A mux acquire does
-not add photon counts from different cavities or count a cavity again for
-another ADC.
+compare `n_bar,k` with its own limit `n_max,k = c_k × n_crit,k`. Each cavity
+has its own per-level calibration `c_k`, not a YAML option. A level without a
+calibrated value uses `c_k = 1`. A mux acquire does not add photon counts from
+different cavities or count a cavity again for another ADC.
 
 If any checked level has `n_bar,k > n_max,k`, acquire end emits one
 `UserWarning` per exceeding cavity. It names the cavity (Q1–Q6) and the

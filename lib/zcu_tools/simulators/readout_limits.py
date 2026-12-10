@@ -116,20 +116,32 @@ class ReadoutPhotonLimits:
     """One named cavity's state-aligned limits and steady-state inputs.
 
     cavity_name: environment's name for this physical cavity.
-    state_labels: state labels in critical/dressed/population order.
-    critical: dimensionless n_crit and limiting neighbor in the retained basis.
-    fraction: finite positive environment-calibrated c, not an acquire setting.
-    dressed_frequencies_ghz: state vector of absolute dressed cavity frequencies.
-    kappa_external_per_ns and kappa_internal_per_ns: photon decay rates in 1/ns.
+    state_labels: names of the retained states in critical/dressed/population order.
+    critical: one nonnegative n_crit (possibly infinite) and limiting neighbor
+    index (-1 if uncoupled) per retained state.
+    fractions: up to one finite environment-calibrated c_k in (0, 1] per retained
+    state, in state order starting at 0. Unlisted levels use c = 1, so an empty
+    tuple uses the critical numbers directly. Invalid fractions raise ValueError.
+    dressed_frequencies_ghz: one finite absolute dressed cavity frequency per state.
+    kappa_external_per_ns and kappa_internal_per_ns: finite nonnegative photon
+    decay rates in 1/ns.
     """
 
     cavity_name: str
     state_labels: tuple[str, ...]
     critical: CriticalPhotonNumbers
-    fraction: float
+    fractions: tuple[float, ...]
     dressed_frequencies_ghz: NDArray[np.float64]
     kappa_external_per_ns: float
     kappa_internal_per_ns: float
+
+    def __post_init__(self) -> None:
+        if len(self.fractions) > len(self.state_labels) or any(
+            not 0 < fraction <= 1 for fraction in self.fractions
+        ):
+            raise ValueError(
+                "readout fractions require at most one finite value in (0, 1] per state"
+            )
 
 
 def readout_start_populations(
@@ -237,9 +249,10 @@ class ReadoutPhotonWarnings:
         supported envelope per tone and use the strongest steady-state estimate,
         without adding tones or cavities. At each point, only levels with at
         least 1% population count. Each level exceeds its limit only when its
-        own estimate is greater than c times its own critical photon number.
-        Keep the largest photon-to-limit ratio per cavity. Invalid shapes or c
-        raise ValueError; envelope callbacks not produced by the planner raise
+        own estimate is greater than its calibrated fraction times its own
+        critical photon number, with c = 1 for unlisted levels. Keep the largest
+        photon-to-limit ratio per cavity. Invalid shapes raise ValueError;
+        envelope callbacks not produced by the planner raise
         TypeError.
         """
         states = len(limits.state_labels)
@@ -249,12 +262,8 @@ class ReadoutPhotonWarnings:
             or limits.dressed_frequencies_ghz.shape != (states,)
             or limits.critical.photons.shape != (states,)
             or limits.critical.neighbors.shape != (states,)
-            or not np.isfinite(limits.fraction)
-            or limits.fraction <= 0
         ):
-            raise ValueError(
-                "readout limits require aligned points, states and positive c"
-            )
+            raise ValueError("readout limits require aligned points and states")
         if not len(inverse):
             return
         if np.any(inverse < 0) or np.any(inverse >= len(pulses)):
@@ -270,7 +279,8 @@ class ReadoutPhotonWarnings:
             maxima[label] = max(maxima.get(label, 0.0), float(peak_population[state]))
 
         photons = by_content[inverse]
-        level_limits = limits.fraction * limits.critical.photons
+        level_limits = limits.critical.photons.copy()
+        level_limits[: len(limits.fractions)] *= limits.fractions
         points, levels = np.nonzero(occupied & (photons > level_limits))
         if not points.size:
             return

@@ -71,8 +71,8 @@ from zcu_tools.simulators.six_fluxonium.environment.routing import (
 )
 from zcu_tools.simulators.telemetry import RoutingTelemetry, sum_stage_seconds
 
-# The environment's Fock calibration supplies one common fraction for Q1–Q6.
-SIX_READOUT_LIMIT_FRACTION: float | None = None
+# Fock calibration by cavity (Q1–Q6) in level order. None disables warnings.
+SIX_READOUT_LIMIT_FRACTIONS: dict[str, tuple[float, ...]] | None = None
 
 
 def _reduced_flux(
@@ -174,6 +174,13 @@ class SixFluxoniumSource:
         history: routing.RoutingHistory | None = None,
         families: Collection[str] | None = None,
     ) -> None:
+        qubits = settings.qubits.ordered()
+        cavity_names = tuple(f"Q{index}" for index in range(1, len(qubits) + 1))
+        fractions = SIX_READOUT_LIMIT_FRACTIONS
+        if fractions is not None and fractions.keys() != set(cavity_names):
+            raise ValueError(
+                "six-fluxonium readout fractions require keys Q1 through Q6"
+            )
         families = routing.resolve_families(families)
         self.settings = settings
         policy = settings.numerics.telemetry
@@ -205,7 +212,7 @@ class SixFluxoniumSource:
         self._pending_acquire = False
         self._dc_sources = (
             settings.dc_source,
-            *(q.dc_bias.source for q in settings.qubits.ordered()),
+            *(qubit.dc_bias.source for qubit in qubits),
         )
         self._dc_devices = tuple(
             devices.get_all_devices().get(dc.name) for dc in self._dc_sources
@@ -234,11 +241,13 @@ class SixFluxoniumSource:
                     clock=self._clock,
                     history=history,
                     readout_limit=ReadoutLimitPolicy(
-                        f"Q{index + 1}", SIX_READOUT_LIMIT_FRACTION
+                        name, None if fractions is None else fractions[name]
                     ),
                 ),
             )
-            for index, qubit in enumerate(settings.qubits.ordered())
+            for index, (name, qubit) in enumerate(
+                zip(cavity_names, qubits, strict=True)
+            )
         )
         self.capture: CaptureBuffer | None = None
         self._closed = False
@@ -656,7 +665,7 @@ def six_fluxonium(  # noqa: PLR0913  # tolerated: independent optional controls 
                 if (
                     source.telemetry is not None
                     or settings.numerics.debug_capture
-                    or SIX_READOUT_LIMIT_FRACTION is not None
+                    or SIX_READOUT_LIMIT_FRACTIONS is not None
                 )
                 else None,
                 on_materialize=source.telemetry.write_materialize

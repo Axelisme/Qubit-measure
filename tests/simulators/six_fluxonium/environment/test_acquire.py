@@ -164,9 +164,13 @@ def test_six_tones_follow_frequency_not_adc_or_declaration_order_and_keep_raw():
 
 def test_mux_acquire_warns_only_for_the_over_limit_cavity(monkeypatch):
     # The production calibration is an environment constant, not a YAML option.
-    monkeypatch.setattr(runtime, "SIX_READOUT_LIMIT_FRACTION", 1e-6, raising=False)
+    fractions = {f"Q{index}": (1e-6,) if index == 3 else () for index in range(1, 7)}
+    monkeypatch.setattr(runtime, "SIX_READOUT_LIMIT_FRACTIONS", fractions)
     document = six_document()
-    document["qubits"]["Q3"]["readout"]["resonator"]["charge_coefficient_ghz"] = 0.03
+    for name in ("Q2", "Q3"):
+        document["qubits"][name]["readout"]["resonator"]["charge_coefficient_ghz"] = (
+            0.03
+        )
     with environment(document) as env:
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")

@@ -109,8 +109,8 @@ from zcu_tools.simulators.warmup import EnvironmentWarmup
 _MAX_DIMENSION_RECORDS = 256
 
 
-# Supplied by FTF's Fock calibration; None disables the diagnostic.
-READOUT_LIMIT_COEFFICIENT: float | None = None
+# Fock calibration by cavity (R1, R2) in joint-level order. None disables warnings.
+READOUT_LIMIT_FRACTIONS: dict[str, tuple[float, ...]] | None = None
 
 
 @dataclass(frozen=True)
@@ -690,11 +690,11 @@ class FTFAcquire:
             for template in acquire.templates
         )
         _validate_event_layouts(plans)
-        coefficient = READOUT_LIMIT_COEFFICIENT
+        fractions = READOUT_LIMIT_FRACTIONS
         photon_monitor = (
             None
-            if coefficient is None
-            else FTFPhotonMonitor(facts, owner.effective_settings, coefficient)
+            if fractions is None
+            else FTFPhotonMonitor(facts, owner.effective_settings, fractions)
         )
         if photon_monitor is not None:
             options = replace(options, photon_monitor=photon_monitor)

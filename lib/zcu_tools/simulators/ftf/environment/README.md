@@ -1021,11 +1021,12 @@ gain and envelope. Both cavities see the physical tones on the shared line,
 regardless of ADC channel selection. The estimate does not add tones or
 cavities and does not model pulse transients or inherited fields.
 
-Once a Fock calibration supplies the cavity's coefficient `c`, FTF checks
-terminal reads, heralds and untriggered cavity drives. At each pulse start,
-check only joint levels with at least 1% population. For each such level
-`k`, compare `n_bar,k` with its own limit `n_max,k = c × n_crit,k`.
-Receiver-only events do not count.
+Once a Fock calibration supplies per-level coefficients for R1 and R2, FTF
+checks terminal reads, heralds and untriggered cavity drives. At each pulse
+start, check only joint levels with at least 1% population. For each such
+level `k`, compare `n_bar,k` with its own limit `n_max,k = c_k × n_crit,k`.
+Each cavity uses its own `c_k` values. A level without a calibrated value uses
+`c_k = 1`. Receiver-only events do not count.
 
 If any checked level has `n_bar,k > n_max,k`, acquire end emits one
 `UserWarning` per exceeding cavity. It names the cavity (R1 or R2) and the

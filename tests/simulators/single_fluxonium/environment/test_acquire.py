@@ -501,21 +501,28 @@ def _acquire_photon_limit_messages(
     ]
 
 
+@pytest.mark.parametrize("preset", ["single_fluxonium", "integer_fluxonium"])
 @pytest.mark.parametrize(
     "coupling_ghz, gain, expected",
     [(0.03, 0.1, True), (1e-6, 0.1, False), (0.03, 0.0, False)],
 )
 def test_compiled_acquire_warns_once_for_the_cavity_limit(
-    coupling_ghz, gain, expected, monkeypatch
+    coupling_ghz, gain, expected, preset, monkeypatch
 ):
     # The production calibration is an environment constant, not a YAML option.
-    monkeypatch.setattr(
-        readout_owner, "SINGLE_READOUT_LIMIT_FRACTION", 1e-6, raising=False
+    constant = (
+        "SINGLE_READOUT_LIMIT_FRACTIONS"
+        if preset == "single_fluxonium"
+        else "INTEGER_READOUT_LIMIT_FRACTIONS"
     )
+    monkeypatch.setattr(readout_owner, constant, (1e-6, 1e-6))
     config = _photon_limit_config(coupling_ghz=coupling_ghz)
     engine = _photon_limit_engine([[0.5, 0.5, 0, 0], [0.3, 0.7, 0, 0]])
     env = single_fluxonium(
-        config, soccfg=profile_soccfg("single_fluxonium"), engine=engine
+        config,
+        soccfg=profile_soccfg("single_fluxonium"),
+        engine=engine,
+        readout_preset=preset,
     )
     try:
         limits = _acquire_photon_limit_messages(env, freq_mhz=7000, gain=gain)
@@ -524,7 +531,7 @@ def test_compiled_acquire_warns_once_for_the_cavity_limit(
     assert len(limits) == int(expected)
     if expected:
         message = limits[0]
-        assert "single_fluxonium R1" in message
+        assert f"{preset} R1" in message
         assert "occupied levels 0 (50%), 1 (70%);" in message
         for field in ("n_bar=", "set by level ", "(nearest level ", "gain scale<="):
             assert field in message
@@ -540,9 +547,7 @@ def test_only_an_occupied_over_limit_level_warns(
     # Use both sides of 1% here: converting densities to populations can round
     # the boundary down. The diagnostic seam tests an exact 1% population.
     # Inject c at its production owner; neither the pulse nor YAML can set it.
-    monkeypatch.setattr(
-        readout_owner, "SINGLE_READOUT_LIMIT_FRACTION", 1.0, raising=False
-    )
+    monkeypatch.setattr(readout_owner, "SINGLE_READOUT_LIMIT_FRACTIONS", (1.0, 1.0))
     config = _photon_limit_config(coupling_ghz=0.03, linewidth_mhz=0.0001)
     populations = [0.0, 0.0, 0.0, 0.0]
     populations[driven_level] = driven_population
@@ -571,9 +576,7 @@ def test_only_an_occupied_over_limit_level_warns(
 
 
 def test_acquire_does_not_mix_photons_and_limits_from_different_levels(monkeypatch):
-    monkeypatch.setattr(
-        readout_owner, "SINGLE_READOUT_LIMIT_FRACTION", 1.0, raising=False
-    )
+    monkeypatch.setattr(readout_owner, "SINGLE_READOUT_LIMIT_FRACTIONS", (1.0, 1.0))
     config = _photon_limit_config(coupling_ghz=0.03, linewidth_mhz=0.0001)
 
     def acquire(ground_population: float) -> list[str]:

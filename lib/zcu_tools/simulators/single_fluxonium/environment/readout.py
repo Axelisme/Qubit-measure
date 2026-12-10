@@ -45,9 +45,9 @@ from zcu_tools.simulators.single_fluxonium.environment.template import (
     SingleFluxoniumPlan,
 )
 
-# Each fraction is supplied by its environment's Fock calibration.
-SINGLE_READOUT_LIMIT_FRACTION: float | None = None
-INTEGER_READOUT_LIMIT_FRACTION: float | None = None
+# Fock calibration in retained level order. None disables warnings for the preset.
+SINGLE_READOUT_LIMIT_FRACTIONS: tuple[float, ...] | None = None
+INTEGER_READOUT_LIMIT_FRACTIONS: tuple[float, ...] | None = None
 
 type ReadoutPreset = Literal["single_fluxonium", "integer_fluxonium"]
 
@@ -57,23 +57,28 @@ class ReadoutLimitPolicy:
     """Physical cavity name and calibration fixed at environment assembly.
 
     cavity_name identifies the physical cavity independently of generator/ADC
-    routing. fraction is the environment's calibrated c, or None if not verified.
+    routing. fractions contains finite calibrated c_k values in (0, 1] in
+    retained state order from level 0, or None to disable the diagnostic.
+    A tuple cannot be longer than the retained basis. Unlisted levels use 1.
     """
 
     cavity_name: str
-    fraction: float | None
+    fractions: tuple[float, ...] | None
 
 
 def readout_limit_policy(preset: ReadoutPreset) -> ReadoutLimitPolicy:
-    """Return the standalone R1 policy or raise ValueError for an unknown preset."""
+    """Select the standalone R1 name and calibration for single or integer fluxonium.
+
+    preset is "single_fluxonium" or "integer_fluxonium". Other names raise ValueError.
+    """
     if preset not in ("single_fluxonium", "integer_fluxonium"):
         raise ValueError(f"unknown readout preset: {preset}")
-    fraction = (
-        SINGLE_READOUT_LIMIT_FRACTION
+    fractions = (
+        SINGLE_READOUT_LIMIT_FRACTIONS
         if preset == "single_fluxonium"
-        else INTEGER_READOUT_LIMIT_FRACTION
+        else INTEGER_READOUT_LIMIT_FRACTIONS
     )
-    return ReadoutLimitPolicy(f"{preset} R1", fraction)
+    return ReadoutLimitPolicy(f"{preset} R1", fractions)
 
 
 def photon_limits(
@@ -82,13 +87,15 @@ def photon_limits(
     model: SingleFluxoniumModel,
     physical: ReadoutModel,
 ) -> ReadoutPhotonLimits | None:
-    """Build state-aligned limits for current DC facts, or None without c.
+    """Build state-aligned limits for one DC point, or None if disabled.
 
-    Take the bare resonator and full-charge coupling from settings, and the
-    dressed frequencies and linewidths from the same point's ADC model.
-    No additional circuit or field calculation is run.
+    policy supplies the cavity name and fractions. settings supplies the bare
+    resonator and full-charge coupling, model supplies energies and charges,
+    and physical supplies the aligned dressed frequencies and linewidths for
+    the same DC point. Invalid fractions raise ValueError. No additional
+    circuit or field calculation is run.
     """
-    if policy.fraction is None:
+    if policy.fractions is None:
         return None
     resonator = settings.readout.resonator
     return ReadoutPhotonLimits(
@@ -100,7 +107,7 @@ def photon_limits(
             resonator.frequency_ghz,
             resonator.charge_coefficient_ghz,
         ),
-        policy.fraction,
+        policy.fractions,
         physical.frequencies_ghz[:, 0],
         float(physical.kappa_external_per_ns[0]),
         float(physical.kappa_internal_per_ns[0]),

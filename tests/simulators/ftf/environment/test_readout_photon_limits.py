@@ -81,7 +81,10 @@ def _state_one_tone(source, cavity):
 
 @pytest.mark.parametrize("cavity", ["r1", "r2"])
 def test_terminal_readout_reports_each_cavity_once(cavity, monkeypatch):
-    monkeypatch.setattr(runtime, "READOUT_LIMIT_COEFFICIENT", 1e-10, raising=False)
+    fractions = {
+        name: (1.0, 1e-10) if name == cavity.upper() else () for name in ("R1", "R2")
+    }
+    monkeypatch.setattr(runtime, "READOUT_LIMIT_FRACTIONS", fractions)
     state = np.array([[[0.0, 0.0], [0.0, 1.0]]] * 2, dtype=complex)
     engine = EngineDouble(
         result=EvolutionResult(np.arange(2), state, PathDiagnostics())
@@ -129,7 +132,9 @@ class _EarlyPopulationEngine(EngineDouble):
 def test_early_cavity_drive_uses_population_at_its_start(
     population, gain, coupled, exceeds, monkeypatch
 ):
-    monkeypatch.setattr(runtime, "READOUT_LIMIT_COEFFICIENT", 1e-10, raising=False)
+    monkeypatch.setattr(
+        runtime, "READOUT_LIMIT_FRACTIONS", {"R1": (1e-10, 1e-10), "R2": ()}
+    )
     with closing(
         _source(
             _EarlyPopulationEngine(population),

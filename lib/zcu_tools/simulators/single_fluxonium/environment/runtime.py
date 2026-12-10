@@ -943,7 +943,7 @@ def single_fluxonium(  # noqa: PLR0913  # tolerated: independent optional inputs
         finish_diagnostics = (
             source.telemetry is not None
             or settings.numerics.debug_capture
-            or readout_limit.fraction is not None
+            or readout_limit.fractions is not None
         )
 
         def on_end(outcome: AcquireOutcome) -> None:

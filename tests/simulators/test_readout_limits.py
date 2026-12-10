@@ -73,7 +73,7 @@ def test_each_occupied_level_uses_its_own_limit(amplitude, exceeds, recwarn):
         "R1",
         ("a", "b", "c"),
         CriticalPhotonNumbers(np.array([8.0, 2.0, 0.02]), np.array([1, 2, 1])),
-        0.5,
+        (0.5, 0.5, 0.5),
         np.array([7.0, 7.0 + 1 / (2 * np.pi), 7.0]),
         2.0,
         0.0,
@@ -97,6 +97,74 @@ def test_each_occupied_level_uses_its_own_limit(amplitude, exceeds, recwarn):
         assert gain_scale == pytest.approx(0.9428, rel=1e-3)
 
 
+@pytest.fixture
+def four_level_limits():
+    return ReadoutPhotonLimits(
+        "R1",
+        ("0", "1", "2", "3"),
+        CriticalPhotonNumbers(np.array([8.0, 8.0, 8.0, 4.0]), np.array([1, 0, 1, 2])),
+        (1.0, 1.0, 1.0, 1.0),
+        dressed_frequencies_ghz=np.full(4, 7.0),
+        kappa_external_per_ns=2.0,
+        kappa_internal_per_ns=0.0,
+    )
+
+
+def test_an_occupied_level_uses_its_own_fraction(four_level_limits, recwarn):
+    # One resonant tone gives 4 photons; only level 1 is occupied and its
+    # limit is 8 at c_1=1 or 2 at c_1=0.25.
+    assert four_level_limits.fractions == (1.0, 1.0, 1.0, 1.0)
+    pending = ReadoutPhotonWarnings()
+    pulses = ((ReadoutPulse(0, 1, 2, 7),),)
+    points = np.array([0])
+    populations = np.array([[0.0, 1.0, 0.0, 0.0]])
+    for fractions in (four_level_limits.fractions, (0.25, 1.0, 0.25, 1.0)):
+        pending.observe(
+            replace(four_level_limits, fractions=fractions), pulses, points, populations
+        )
+        pending.warn()
+        assert not recwarn
+
+    pending.observe(
+        replace(four_level_limits, fractions=(0.25, 0.25, 0.25, 1.0)),
+        pulses,
+        points,
+        populations,
+    )
+    pending.warn()
+    assert len(recwarn) == 1
+    assert "n_bar=4 (level 1) > n_max=2 set by level 1" in str(recwarn[0].message)
+
+
+def test_level_without_a_fraction_warns_only_above_its_critical_photons(
+    four_level_limits, recwarn
+):
+    # Level 3 has 1% population and a critical photon number of 4, so a
+    # resonant tone at amplitude 2 reaches its limit without exceeding it.
+    limits = replace(four_level_limits, fractions=(0.25,))
+    points = np.array([0])
+    populations = np.array([[0.0, 0.0, 0.99, 0.01]])
+    pending = ReadoutPhotonWarnings()
+    pending.observe(limits, ((ReadoutPulse(0, 1, 2, 7),),), points, populations)
+    pending.warn()
+    assert not recwarn
+
+    pending.observe(limits, ((ReadoutPulse(0, 1, 2.5, 7),),), points, populations)
+    pending.warn()
+    assert len(recwarn) == 1
+    assert "n_bar=6.25 (level 3) > n_max=4 set by level 3" in str(recwarn[0].message)
+
+
+@pytest.mark.parametrize(
+    "fractions",
+    [(0.0,), (-0.1,), (1.1,), (np.nan,), (np.inf,), (1.0,) * 5],
+    ids=["zero", "negative", "above-one", "nan", "infinite", "too-many"],
+)
+def test_invalid_fractions_raise_value_error(four_level_limits, fractions):
+    with pytest.raises(ValueError, match="readout fractions"):
+        replace(four_level_limits, fractions=fractions)
+
+
 def test_warnings_report_the_worst_point_and_peak_occupancy_once_per_cavity():
     limits = ReadoutPhotonLimits(
         "Q3",
@@ -104,7 +172,7 @@ def test_warnings_report_the_worst_point_and_peak_occupancy_once_per_cavity():
         CriticalPhotonNumbers(
             np.array([4.0, 2.0, 2.0]), np.array([1, 0, 0], dtype=np.int64)
         ),
-        1.0,
+        (1.0, 1.0, 1.0),
         np.full(3, 7.0),
         2.0,
         0.0,
@@ -124,7 +192,7 @@ def test_warnings_report_the_worst_point_and_peak_occupancy_once_per_cavity():
         warnings.simplefilter("always")
         pending.observe(limits, pulses, indices, populations)
         pending.observe(
-            replace(limits, cavity_name="Q4", fraction=5), pulses, indices, populations
+            replace(limits, cavity_name="Q4"), pulses, indices[-1:], populations[-1:]
         )
         # At exactly 1% occupancy, b counts. Both levels see 4 photons, but
         # only b exceeds its limit. Observations are silent until warn().

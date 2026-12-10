@@ -212,12 +212,13 @@ level `k` is `n_crit,k = min_(j≠k,±) (E_j − E_k ± f_r)² / (4 |g n_jk|²)`
 The minimum uses the bare cavity frequency `f_r`, the full-charge coupling
 `g`, and both rotating and counter-rotating terms. Zero couplings do not set
 a limit. All frequencies in this formula use GHz. Single and integer fluxonium
-share this calculation but have separate model-calibrated `c` values. The
-integer startup passes `readout_preset="integer_fluxonium"` to select its R1
-warning name and calibration. There is no YAML field for `c`. See the [mechanism catalog](../../README.md#mechanism-catalog).
+share this calculation but calibrate `c_k` separately for each level in each
+preset. A level without a calibrated value uses `c_k = 1`. The integer startup
+passes `readout_preset="integer_fluxonium"` to select its R1 warning name and
+calibration. There is no YAML field for `c_k`. See the [mechanism catalog](../../README.md#mechanism-catalog).
 
 At each readout start, check only levels with at least 1% population.
-Each such level `k` has its own limit `n_max,k = c × n_crit,k`. Compare
+Each such level `k` has its own limit `n_max,k = c_k × n_crit,k`. Compare
 it with that level's steady-state photon count
 `n_bar,k = (κ_ext/2) |A|² / ((κ/2)² + (2π(f_d − f_r,k))²)`.
 Here `A` is the calibrated, compiled incident amplitude, `f_d` is the
