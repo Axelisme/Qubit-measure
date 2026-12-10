@@ -21,11 +21,17 @@ def test_dressed_purcell_rates_use_bath_direction_and_source_photon_weights(
     kappa = 0.012
 
     rates = purcell_module.dressed_purcell_rates(
-        energies, lowering, frequency_ghz=5.0, kappa_per_ns=kappa,
+        energies,
+        lowering,
+        frequency_ghz=5.0,
+        kappa_per_ns=kappa,
         temperature_k=temperature,
     )
     doubled = purcell_module.dressed_purcell_rates(
-        energies, lowering, frequency_ghz=5.0, kappa_per_ns=2 * kappa,
+        energies,
+        lowering,
+        frequency_ghz=5.0,
+        kappa_per_ns=2 * kappa,
         temperature_k=temperature,
     )
 

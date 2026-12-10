@@ -51,13 +51,15 @@ def _frequency_selected_strengths(
     down_strength = np.abs(lowering) ** 2
     if np.isinf(beta_h):
         return np.where(down, down_strength, 0.0)
-    frequencies = np.where(gaps_ghz != 0, np.abs(gaps_ghz), np.inf)
+    up = gaps_ghz > 0
+    frequencies = np.where(up | down, np.abs(gaps_ghz), np.inf)
     exponent = beta_h * frequencies
     bose = np.exp(-exponent) / -np.expm1(-exponent)
     # ADR-0071: resolve the bath direction by dressed energy, not the qubit label.
     return np.where(
-        down, (bose + 1) * down_strength,
-        np.where(gaps_ghz > 0, bose * np.abs(raising) ** 2, 0.0),
+        down,
+        (bose + 1) * down_strength,
+        np.where(up, bose * np.abs(raising) ** 2, 0.0),
     )
 
 
@@ -90,19 +92,25 @@ def dressed_purcell_rates(
         or not np.isfinite(lowering).all()
         or np.isinf(energies_ghz).any()
     ):
-        raise ValueError("dressed energies and finite lowering matrix must share labels")
+        raise ValueError(
+            "dressed energies and finite lowering matrix must share labels"
+        )
     if (
         not np.isfinite([frequency_ghz, kappa_per_ns, temperature_k]).all()
         or frequency_ghz <= 0
         or min(kappa_per_ns, temperature_k) < 0
     ):
-        raise ValueError("invalid Purcell resonator frequency, decay rate or temperature")
+        raise ValueError(
+            "invalid Purcell resonator frequency, decay rate or temperature"
+        )
     levels, photons = energies_ghz.shape
     beta_h = H_OVER_K / temperature_k if temperature_k else np.inf
     weights = _resonator_weights(np.arange(photons), frequency_ghz, beta_h)
     flat_energies = energies_ghz.ravel()
     delta = flat_energies[:, None] - flat_energies[None, :]
-    strengths = _frequency_selected_strengths(delta, lowering, lowering.conj().T, beta_h)
+    strengths = _frequency_selected_strengths(
+        delta, lowering, lowering.conj().T, beta_h
+    )
     rates = kappa_per_ns * (
         strengths.reshape(levels, photons, levels, photons) * weights
     ).sum(axis=(1, 3))
@@ -153,68 +161,27 @@ def purcell(  # noqa: PLR0913
     beta_h = sc.h / (sc.k * Temp) * 1e9 if Temp != 0 else np.inf
     kappa_rate = 2 * np.pi * kappa
 
-    if Temp == 0:
-        P_res_ns = np.asarray(ns == 0, dtype=np.float64)
-    else:
-        resonator_exponent = beta_h * bare_rf
-        P_res_ns = -np.expm1(-resonator_exponent) * np.exp(-ns * resonator_exponent)
-
-    def n_th(frequency: NDArray[np.float64]) -> NDArray[np.float64]:
-        if Temp == 0:
-            return np.zeros_like(frequency)
-        # Equivalent to 1/expm1(x), without overflow for a cold bath.
-        exponent = beta_h * frequency
-        return np.exp(-exponent) / -np.expm1(-exponent)
-
-    E_1n0m = Egn[:, None] - Een[None, :]  # (final photons, initial photons)
-
-    # calculate the transition rate of 0-1 caused by up Purcell effect
-
-    up_mask = E_1n0m > 0
-    E_1n0m_up = E_1n0m.copy()
-    E_1n0m_up[~up_mask] = np.inf
-    n_ths = n_th(E_1n0m_up)  # (ns, ns)
-    # calculate <final, n'|a^dag|initial, n>
-    ad_op = identity_wrap(
-        resonator.creation_operator, resonator, [fluxonium, resonator], evecs=Vec_n
-    )
-    ad_1n0n = np.zeros((len(ns), len(ns)), dtype=complex)
-    for ng in ns:
-        for ne in ns:
-            final_state, initial_state = Vec_gn[ng], Vec_en[ne]
-            assert isinstance(final_state, Qobj)
-            assert isinstance(initial_state, Qobj)
-            ad_1n0n[ng, ne] = final_state.dag() @ ad_op @ initial_state
-
-    purcell_up = np.nansum(
-        P_res_ns[None, :] * kappa_rate * n_ths * np.abs(ad_1n0n) ** 2
-    )
-
-    # calculate the transition rate of 0-1 caused by down Purcell effect
-
-    down_mask = E_1n0m < 0
-    E_1n0n_down = -E_1n0m.copy()
-    E_1n0n_down[~down_mask] = np.inf
-    n_ths = n_th(E_1n0n_down)  # (ns, ns)
-    # calculate <final, n'|a|initial, n>
+    weights = _resonator_weights(ns, bare_rf, beta_h)
+    gaps = Egn[:, None] - Een[None, :]
     a_op = identity_wrap(
         resonator.annihilation_operator, resonator, [fluxonium, resonator], evecs=Vec_n
     )
-    a_1n0n = np.zeros((len(ns), len(ns)), dtype=complex)
+    ad_op = identity_wrap(
+        resonator.creation_operator, resonator, [fluxonium, resonator], evecs=Vec_n
+    )
+    lowering = np.zeros((len(ns), len(ns)), dtype=complex)
+    raising = np.zeros_like(lowering)
     for ng in ns:
         for ne in ns:
             final_state, initial_state = Vec_gn[ng], Vec_en[ne]
             assert isinstance(final_state, Qobj)
             assert isinstance(initial_state, Qobj)
-            a_1n0n[ng, ne] = final_state.dag() @ a_op @ initial_state
+            bra = final_state.dag()
+            lowering[ng, ne] = bra @ a_op @ initial_state
+            raising[ng, ne] = bra @ ad_op @ initial_state
 
-    # The spontaneous +1 belongs only to downward dressed-energy channels.
-    downward_population = np.where(down_mask, n_ths + 1, 0.0)
-    purcell_down = np.nansum(
-        P_res_ns[None, :] * kappa_rate * downward_population * np.abs(a_1n0n) ** 2
-    )
-
-    escape_rate = purcell_up + purcell_down
+    strengths = _frequency_selected_strengths(gaps, lowering, raising, beta_h)
+    escape_rate = np.nansum(kappa_rate * weights * strengths)
     return np.asarray(np.inf if escape_rate == 0 else 1 / escape_rate, dtype=np.float64)
 
 

@@ -6,6 +6,7 @@ from hashlib import sha256
 
 import numpy as np
 from numpy.typing import NDArray
+from scipy.optimize import linear_sum_assignment
 
 from zcu_tools.simulate.baths import H_OVER_K, gibbs_weights
 from zcu_tools.simulate.dephasing import flux_dephasing, photon_dephasing
@@ -26,7 +27,7 @@ from zcu_tools.simulate.resonator_mode import (
 )
 from zcu_tools.simulate.routing import RoutingHistory
 
-from .coherence.purcell import calculate_purcell_t1_vs_flux
+from .coherence.purcell import calculate_purcell_t1_vs_flux, dressed_purcell_rates
 from .coherence.rates import FluxoniumNoise, calculate_directional_loss_rates
 from .dispersive import calculate_dispersive_vs_flux_fast
 from .matrix_element import calculate_n_oper
@@ -35,6 +36,7 @@ from .operators import calculate_eigensystem, calculate_oscillator_operators
 RealArray = NDArray[np.float64]
 ComplexArray = NDArray[np.complex128]
 _DISABLED_NOISE = FluxoniumNoise()
+_PURCELL_FOCK_STATES = 3
 
 
 @dataclass(frozen=True)
@@ -67,6 +69,35 @@ class DispersiveResonator:
             not np.isfinite(self.thermal_occupation) or self.thermal_occupation < 0
         ):
             raise ValueError("thermal occupation must be nonnegative finite or None")
+
+
+def _dressed_cavity_rates(
+    energy: RealArray,
+    charge: ComplexArray,
+    resonator: DispersiveResonator,
+    temperature_k: float,
+) -> RealArray:
+    photons = np.arange(_PURCELL_FOCK_STATES)
+    ladder = np.diag(np.sqrt(photons[1:]), k=1)
+    bare_energies = energy[:, None] + resonator.frequency_ghz * photons
+    hamiltonian = np.diag(bare_energies.ravel()) + np.kron(
+        resonator.g_ghz * charge, ladder + ladder.T
+    )
+    dressed_energies, vectors = np.linalg.eigh(hamiltonian)
+    # Assign each bare label a distinct dressed state by maximum total overlap.
+    _, columns = linear_sum_assignment(np.abs(vectors) ** 2, maximize=True)
+    labeled = vectors[:, columns]
+    lowering = np.asarray(
+        labeled.conj().T @ np.kron(np.eye(len(energy)), ladder) @ labeled,
+        dtype=np.complex128,
+    )
+    return dressed_purcell_rates(
+        dressed_energies[columns].reshape(bare_energies.shape),
+        lowering,
+        frequency_ghz=resonator.frequency_ghz,
+        kappa_per_ns=resonator.kappa_per_ns,
+        temperature_k=temperature_k,
+    )
 
 
 class SingleFluxoniumModel:
@@ -292,23 +323,50 @@ class SingleFluxoniumModel:
             temperature_k=self.temperature_k,
         )
         if resonator is not None and resonator.g_ghz != 0:
-            lifetime = calculate_purcell_t1_vs_flux(
-                np.array([flux]),
-                resonator.frequency_ghz,
-                resonator.kappa_per_ns / (2 * np.pi),
-                resonator.g_ghz,
-                self.temperature_k,
-                self.params,
-                progress=False,
-            )[0]
-            ratio = (
-                0.0
-                if self.temperature_k == 0
-                else np.exp(-H_OVER_K * (energy[1] - energy[0]) / self.temperature_k)
+            rates += self._purcell_rates(flux, energy, vectors, resonator)
+        return rates
+
+    def _purcell_rates(
+        self,
+        flux: float,
+        energy: RealArray,
+        vectors: ComplexArray,
+        resonator: DispersiveResonator,
+    ) -> RealArray:
+        totals = np.zeros((len(energy), len(energy)))
+        if len(energy) > 2:
+            charge = self.charge_operator()
+            if flux == self.dc_flux:
+                bare_energies = self.energies_ghz
+            else:
+                bare_energies = energy
+                charge = vectors.conj().T @ charge @ vectors
+            dressed = _dressed_cavity_rates(
+                bare_energies, charge, resonator, self.temperature_k
             )
-            down = 1 / (lifetime * (1 + ratio))
-            rates[0, 1] += down
-            rates[1, 0] += down * ratio
+            totals = dressed + dressed.T
+        # Retain the original product cutoff and total rate for the 0↔1 pair.
+        lifetime = calculate_purcell_t1_vs_flux(
+            np.array([flux]),
+            resonator.frequency_ghz,
+            resonator.kappa_per_ns / (2 * np.pi),
+            resonator.g_ghz,
+            self.temperature_k,
+            self.params,
+            progress=False,
+        )[0]
+        totals[0, 1] = 1 / lifetime
+        low, high = np.triu_indices(len(energy), k=1)
+        ratios = (
+            np.zeros_like(low, dtype=np.float64)
+            if self.temperature_k == 0
+            else np.exp(-H_OVER_K * (energy[high] - energy[low]) / self.temperature_k)
+        )
+        # Preserve each pair's total while using the qubit Gibbs equilibrium.
+        down = totals[low, high] / (1 + ratios)
+        rates = np.zeros_like(totals)
+        rates[low, high] = down
+        rates[high, low] = down * ratios
         return rates
 
     def _dephasing(
@@ -374,9 +432,10 @@ class SingleFluxoniumModel:
         level contains exactly one integer. sources supplies named Hermitian
         drive quadratures (M,M), GHz per envelope unit, in fixed DC coordinates.
         noise supplies constant Q/qp losses and effective echo pure dephasing.
-        Optional resonator adds existing equilibrium 0↔1 Purcell T1, split by
-        detailed balance, and residual-photon pure dephasing; no high-level
-        Purcell channels are added. Rates are ns^-1, R[target,source], with
+        Optional resonator adds Purcell rates between all retained levels and
+        residual-photon pure dephasing. The 0↔1 pair keeps its original total
+        rate; all pairs split by qubit detailed balance. No photons enter the
+        returned Hamiltonian. Rates are ns^-1, R[target,source], with
         zero diagonal. Returned energies, drives and rates use this flux's own
         eigenbasis; vectors map it into fixed DC coordinates. Invalid level or
         drive dimensions raise ValueError; bath/dressed failures propagate.

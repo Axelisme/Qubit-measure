@@ -223,7 +223,9 @@ def test_lc_capacitive_rates_have_si_lifetime_and_thermal_detailed_balance():
 
 
 @pytest.mark.parametrize("temperature", [0.0, 0.04])
-def test_purcell_preserves_existing_equilibrium_t1_and_couples_higher_levels(temperature):
+def test_purcell_preserves_existing_equilibrium_t1_and_couples_higher_levels(
+    temperature,
+):
     assert hasattr(fluxonium, "SingleFluxoniumModel"), "single circuit model is missing"
     model = fluxonium.SingleFluxoniumModel(
         (4.0, 1.0, 1.0), 0.5, cutoff=30, retained_levels=3, temperature_k=temperature
