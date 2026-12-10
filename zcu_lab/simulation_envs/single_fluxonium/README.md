@@ -113,6 +113,11 @@ replace a separate GUI/MCP acceptance run.
 
 ## Readout limits
 
+This environment has no library default for readout. The one-point
+`twotone/freq` example above (7000 MHz, gain 0.1, a 1 µs pulse and a 1 µs ADC
+window) did not trigger the [dispersive photon-limit warning](../../../lib/zcu_tools/simulators/README.md#dispersive-readout-photon-limit)
+with the default physical settings.
+
 A nonterminal readout block with an ADC trigger causes one projective read at
 its pulse start. The terminal readout block still ends evolution. An earlier
 readout pulse without an ADC trigger raises ValueError before evolution.

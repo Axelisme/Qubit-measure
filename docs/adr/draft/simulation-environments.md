@@ -341,7 +341,7 @@ R1、R2 共用 reciprocal、co-located two-port transmission line，包含 off-d
 
 Lookback／acquire_decimated 使用相同有限 pulse 與條件平均場，輸出時域 ADC 資料，不以 TLS／白雜訊替代，也不聲稱生成單 trace 的隨機衰減跳變。不同 acquire 使用各自抽樣流。
 
-不建立 mixing、n/ncrit、短窗、背景 photon occupation 的 runtime 適用域門檻、警告、拒絕或 quality policy。模型假設仍明示，不代表任意設定都準確。必要輸入合法性、未支援操作與真正 solver 失敗仍報錯，非有限或空資料不能冒充成功。
+讀出光子數依[機制目錄的 dispersive 適用上限](../../../lib/zcu_tools/simulators/README.md#dispersive-readout-photon-limit)發出超限警告，不拒絕 Run。此草案不為 mixing、短窗或背景 photon occupation 另設適用域門檻。模型假設不保證任意設定都準確。輸入不合法、操作未支援或 solver 失敗仍報錯，非有限或空資料不能冒充成功。
 
 同日，使用者要求：「我不希望改動太多gui內的邏輯，前者不要有太多模擬認知」。GUI 只提供一般資源操作與既有流程接線，不新增 T1／物理判斷、專用警告面板或 Run 狀態。一般錯誤沿通用契約傳遞，通用能力不足時回報缺口，不另建模擬機制。
 

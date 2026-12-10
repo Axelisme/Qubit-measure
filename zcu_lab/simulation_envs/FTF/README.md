@@ -77,6 +77,8 @@ R1／R2 的 wiring 保留 pulse gen0／ADC0。MG12 的 mux wiring 填 `gen_ch: 7
 範本的 `MG12.module.readout` 指向共用 mux 模組。缺 readout slot 時，八張 mux 表單的 Open／Defaults 從已知的 group wiring 補通道，tone gain 補 0.1。文件允許 `wiring: {}`；`ro_ch` 未知時，各 tone ADC 留空必填，其餘缺失的必填輸入仍保持 Invalid。有 slot 時，一般 mux 表單保留 library 的 tones 與 ADC；Mux onetone 類的 ring-up 表單改從 MG12 取 tones 與 ADC。細節與核對步驟見[接線對照](field-guide.md#generatoradc-與-entry-接線對照)。
 初始 alias `qubit` 指向 Q1，`resonator` 讀取其 resonator。把 `qubit` 改為 Q2 後，`resonator` 跟著切換。重新 Open／Defaults 後，scalar flux 表單從 `$qubit.flux_dev` 取得 Q2 的 DC 裝置名稱，不需要 flux 裝置 alias。`qubit1`、`qubit2` 分別指向 Q1、Q2，`coupler` 是普通 alias，指向 qubit/transmon 元件，不是 Notebook role。
 
+在 `8a4e14b4a` 的 Colab offscreen GUI 各跑一點、100 reps、1 round。量測命令是 `python measure.py <case> <output>`，其中 `<case>` 分別為 `FTF-R1`、`FTF-R2` 和 `FTF-MG12`。用 `default.yaml` 和 [entry library](entry-library.yaml) 的讀出；單腔掃描固定在 library 的讀出頻率，MG12 的頻率偏移為零。單腔 R1、R2 的 gain 都是 0.15，MG12 的每音 gain 是 0.03。只有 R2 的單腔讀出觸發[光子數上限警告](../../../lib/zcu_tools/simulators/README.md#dispersive-readout-photon-limit)：`joint-0` 約 465 光子，上限 33.27。同頻率及電路設定下，可把 R2 的 gain 降到 0.040 以下。單腔 R1 和 MG12 未觸發此警告。
+
 ## 設計初猜與 predictor
 
 環境作者可在 `ftf.yaml` 的 `design:` 填寫獨立標稱值。這是設計圖的頻率初猜，不是

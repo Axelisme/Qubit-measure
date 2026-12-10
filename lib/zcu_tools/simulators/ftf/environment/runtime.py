@@ -84,6 +84,7 @@ from zcu_tools.simulators.ftf.environment.dimension import (
 )
 from zcu_tools.simulators.ftf.environment.drift import FTFCoherenceDrift
 from zcu_tools.simulators.ftf.environment.numeric import EVOLUTION_BUDGET
+from zcu_tools.simulators.ftf.environment.photon_limits import FTFPhotonMonitor
 from zcu_tools.simulators.ftf.environment.preparation import (
     EnvelopeEncoder,
     PreparationCache,
@@ -100,11 +101,20 @@ from zcu_tools.simulators.ftf.environment.template import (
     plan_template,
 )
 from zcu_tools.simulators.readout_diagnostics import warn_acquire_residual_photons
+from zcu_tools.simulators.readout_limits import ReadoutPhotonWarnings
 from zcu_tools.simulators.telemetry import RoutingTelemetry
 from zcu_tools.simulators.warmup import EnvironmentWarmup
 
 # Fixed-size digests and state counts outlive the larger byte-bounded preparations.
 _MAX_DIMENSION_RECORDS = 256
+
+
+# Fock toy ratios at the first 0.05-linewidth pull error, in joint-level order.
+# R2 level 1 reached its critical photon number without crossing, so uses 1.
+READOUT_LIMIT_FRACTIONS: dict[str, tuple[float, ...]] | None = {
+    "R1": (0.858976495, 0.857894575, 0.495247353237),
+    "R2": (0.207035649, 1.0, 0.207138274),
+}
 
 
 @dataclass(frozen=True)
@@ -145,6 +155,7 @@ class _Prepared:
     projective_spans: tuple[ProjectiveNodeSpan, ...]
     split_pilot: bool
     pilot_dimension: int | None
+    photon_warnings: ReadoutPhotonWarnings | None
 
 
 def _readout_distribution(
@@ -334,6 +345,7 @@ class FTFAcquire:
         self._stark_limits: dict[
             tuple[int, int], dict[tuple[int, float, float], float]
         ] = {}
+        self._photon_warnings = ReadoutPhotonWarnings()
         self.evolve_wall_s: float | None = None
         self.readout_wall_s: float | None = None
         self._dimension: DimensionSelection | None = None
@@ -390,6 +402,7 @@ class FTFAcquire:
         self._projective_capture = None
         self.routing.clear()
         self._stark_limits.clear()
+        self._photon_warnings.reset()
 
     def retire_raw_plans(self) -> None:
         """Retire the raw memo without changing preparation or diagnostics."""
@@ -426,6 +439,10 @@ class FTFAcquire:
                 UserWarning,
                 stacklevel=3,
             )
+
+    def warn_photon_limits(self) -> None:
+        """Report and clear the acquire's dispersive photon diagnostics."""
+        self._photon_warnings.warn()
 
     def sample_round(
         self,
@@ -468,6 +485,8 @@ class FTFAcquire:
                 raise
             self._prepared, self._snapshot = prepared, snapshot
             self._record_stark_order(prepared.paths)
+            if prepared.photon_warnings is not None:
+                self._photon_warnings.merge(prepared.photon_warnings)
         elif owner.telemetry is not None:
             self.routing.append(self._prepared.paths.for_reuse(telemetry=True))
         prepared = self._prepared
@@ -675,6 +694,17 @@ class FTFAcquire:
             for template in acquire.templates
         )
         _validate_event_layouts(plans)
+        photon_monitor = None
+        if READOUT_LIMIT_FRACTIONS is not None:
+            levels = len(facts.readout.state_labels)
+            fractions = {
+                cavity: ratios[:levels]
+                for cavity, ratios in READOUT_LIMIT_FRACTIONS.items()
+            }
+            photon_monitor = FTFPhotonMonitor(
+                facts, owner.effective_settings, fractions
+            )
+            options = replace(options, photon_monitor=photon_monitor)
         model, reference = self._round_model(plans, facts, options)
         evolved, reuse_keys, projection = self._evolve(
             plans, facts, options, model, reference
@@ -715,6 +745,8 @@ class FTFAcquire:
                     replace(report, rejected_rows=error.rejected_rows),
                 )
                 raise
+            if photon_monitor is not None:
+                photon_monitor.observe_readouts(plans, distribution)
             if previous is None:
                 channels, raw_batches = _prepare_channels(
                     plans, acquire, owner.settings
@@ -753,6 +785,7 @@ class FTFAcquire:
             report.projective_spans,
             reference is not None,
             len(model.initial_density) if self._pilot_facts is not None else None,
+            None if photon_monitor is None else photon_monitor.warnings,
         )
 
 
@@ -1028,7 +1061,7 @@ class FTFSource:
         )
 
     def finish_acquire(self, outcome: AcquireOutcome) -> None:
-        """Warn about Stark inversions and write a best-effort acquire summary.
+        """Warn about Stark inversions and photon limits, and write an acquire summary.
 
         outcome retains captured round inputs (including failed attempts), wall
         seconds including pacing, builder seconds and normal-return status.
@@ -1059,6 +1092,7 @@ class FTFSource:
             )
         if session is not None:
             session.warn_stark_order()
+            session.warn_photon_limits()
         if self.telemetry is None:
             return
         paths = () if session is None else session.routing

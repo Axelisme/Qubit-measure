@@ -28,7 +28,6 @@ from zcu_tools.simulate.evolution import (
     NoValidKernel,
     PathDiagnostics,
     SampledRWAProbeMemo,
-    SegmentShift,
     StarkOrderInversion,
     TimelineBatch,
     merge_path_diagnostics,
@@ -36,8 +35,15 @@ from zcu_tools.simulate.evolution import (
     segment_spans,
 )
 from zcu_tools.simulators.ftf.config import FTFSettings
+from zcu_tools.simulators.ftf.environment._cavity_timeline import (
+    CavityTimeline as _CavityTimeline,
+)
+from zcu_tools.simulators.ftf.environment._cavity_timeline import (
+    drive_onsets as _drive_onsets,
+)
 from zcu_tools.simulators.ftf.environment._cell_reuse import FlatCell, flat_cell_keys
 from zcu_tools.simulators.ftf.environment.numeric import EVOLUTION_BUDGET, resonators
+from zcu_tools.simulators.ftf.environment.photon_limits import FTFPhotonMonitor
 from zcu_tools.simulators.ftf.environment.template import FTFModelFacts, FTFTemplatePlan
 from zcu_tools.simulators.ftf.physics import CavityDrive
 
@@ -117,6 +123,8 @@ class CavityEvolutionOptions:
     projective_capture: ProjectiveCapture | None = None
     probe_memo: SampledRWAProbeMemo | None = None
     """Preparation-owned sampled guard memo, or None to use only evolve-local facts."""
+    photon_monitor: FTFPhotonMonitor | None = None
+    """Preparation-owned photon diagnostic, or None to skip early onset work."""
 
     def evolve_span(
         self,
@@ -142,59 +150,6 @@ class CavityEvolutionOptions:
             capture=self.capture,
             probe_memo=self.probe_memo,
             reuse_key=reuse_key,
-        )
-
-
-@dataclass
-class _CavityTimeline:
-    """One template's ragged span cursor, DC density and shared cavity memory."""
-
-    batch: TimelineBatch
-    spans: tuple[tuple[tuple[float, float], ...], ...]
-    cavities: tuple[CavityDrive, ...]
-    density: NDArray[np.complex128]
-    fields: NDArray[np.complex128]
-
-    def advance(
-        self, step: int, *, points: NDArray[np.int64] | None = None
-    ) -> TimelineBatch:
-        """Build this span's inputs and advance fields; points can label the solve."""
-        starts = self.batch.end_ns.copy()
-        ends = self.batch.end_ns.copy()
-        shifts = []
-        for point, (spans, cavity) in enumerate(
-            zip(self.spans, self.cavities, strict=True)
-        ):
-            if step >= len(spans):
-                shifts.append(())
-                continue
-            start, end = spans[step]
-            starts[point], ends[point] = start, end
-            populations = self.density[point].diagonal().real
-            average, self.fields[point] = cavity.advance(
-                start, end, populations, self.fields[point]
-            )
-            shifts.append(
-                (
-                    SegmentShift(
-                        start, end, average.stark_shift_ghz, average.dephasing_per_ns
-                    ),
-                )
-            )
-        boundaries = tuple(
-            tuple(t for t in times if t <= end)
-            for times, end in zip(
-                self.batch.segment_boundaries or ((),) * len(ends), ends, strict=True
-            )
-        )
-        return replace(
-            self.batch,
-            points=self.batch.points if points is None else points,
-            start_ns=starts,
-            end_ns=ends,
-            initial_densities=self.density,
-            segment_boundaries=boundaries,
-            segment_shifts=tuple(shifts),
         )
 
 
@@ -611,6 +566,24 @@ class _NodeLayer:
     event: int | None
     # Keyed by the Engine identity so returned row order is immaterial.
     nodes: Mapping[int, tuple[int | None, _CavityTimeline]]
+    marginal: NDArray[np.float64] | None = None
+
+    def onset_populations(self, *, cell_start: bool) -> NDArray[np.float64]:
+        if self.marginal is None:
+            ((_, prefix),) = self.nodes.values()
+            return prefix.density[0].diagonal().real
+        if cell_start:
+            return self.marginal
+        # Replace each continued origin's mass with its evolved distribution.
+        # The identity-floor mass stays in the origin states. A cached row
+        # cannot hide an interior onset: reuse is restricted to one-span cells.
+        populations = self.marginal.copy()
+        for state, node in self.nodes.values():
+            assert state is not None
+            weight = self.marginal[state]
+            populations[state] -= weight
+            populations += weight * node.density[0].diagonal().real
+        return populations
 
 
 @dataclass
@@ -637,12 +610,20 @@ class _ChainSolves:
         return row_id
 
     def advance(
-        self, layer: _NodeLayer, spans: tuple[tuple[float, float], ...], steps: range
+        self, layer: _NodeLayer, timeline: _CavityTimeline, steps: range
     ) -> None:
-        if not layer.nodes:
-            return  # All rows are identity; there is nothing to solve.
+        monitor = self.options.photon_monitor
+        onsets = timeline.onsets[0] if monitor is not None else {}
+        if not layer.nodes and not onsets:
+            return  # All rows are identity; there is nothing to solve or observe.
         for step in steps:
-            self._advance_span(layer, step, spans[step])
+            span = timeline.spans[0][step]
+            if monitor is not None and (pulses := onsets.get(span[0])):
+                monitor.observe_drive(
+                    pulses, layer.onset_populations(cell_start=step == steps.start)
+                )
+            if layer.nodes:
+                self._advance_span(layer, step, span)
 
     def continue_sources(
         self,
@@ -650,6 +631,7 @@ class _ChainSolves:
         event: int,
         steps: range,
         states: list[int],
+        marginal: NDArray[np.float64],
     ) -> dict[int, NDArray[np.complex128]]:
         """Solve the requested DC projectors from vacuum to the cell endpoint."""
         point = int(timeline.batch.points[0])
@@ -663,7 +645,7 @@ class _ChainSolves:
                     timeline, density=density, fields=np.zeros_like(timeline.fields)
                 ),
             )
-        self.advance(_NodeLayer(point, event, nodes), timeline.spans[0], steps)
+        self.advance(_NodeLayer(point, event, nodes, marginal), timeline, steps)
         return {state: node.density[0] for state, node in nodes.values()}
 
     def _advance_span(
@@ -757,7 +739,7 @@ def _project_chain_point(
     prefix_id = solves.row_id(point, None, None)
     solves.advance(
         _NodeLayer(point, None, {prefix_id: (None, timeline)}),
-        spans,
+        timeline,
         range(boundaries[0]),
     )
     with solves.options.reading():
@@ -782,7 +764,9 @@ def _project_chain_point(
         cached = {} if key is None else memo.pop(key, {})
         states = [int(state) for state in np.flatnonzero(adopted)]
         missing = [state for state in states if state not in cached]
-        outputs = solves.continue_sources(timeline, event, range(start, stop), missing)
+        outputs = solves.continue_sources(
+            timeline, event, range(start, stop), missing, marginal
+        )
         continued.append(len(missing))
         with solves.options.reading():
             transition = identities.copy()
@@ -845,6 +829,9 @@ def evolve_projection_chain(
                     (CavityDrive(facts.joint, pair, pulses, cache=cache),),
                     facts.source.initial_density[None].copy(),
                     np.zeros((1, 2), dtype=np.complex128),
+                    (_drive_onsets(plan.cavity_drives[point]),)
+                    if options.photon_monitor is not None
+                    else (),
                 )
                 rows.append(
                     _project_chain_point(
@@ -933,6 +920,9 @@ def evolve_plans(
                     facts.source.initial_density[None], len(plan.batch.points), axis=0
                 ),
                 np.zeros((len(plan.batch.points), 2), dtype=np.complex128),
+                tuple(_drive_onsets(pulses) for pulses in plan.cavity_drives)
+                if options.photon_monitor is not None
+                else (),
             )
             for plan in plans
             if any(plan.cavity_drives)
@@ -971,7 +961,10 @@ def _evolve_cavities(
     )
     for step in range(steps):
         with options.reading():
-            batches = tuple(timeline.advance(step) for timeline in timelines)
+            batches = tuple(
+                timeline.advance(step, photon_monitor=options.photon_monitor)
+                for timeline in timelines
+            )
         reuse_key = _span_key(options.key, step, batches)
         with options.evolving(), engine.defer_stark_order_warnings():
             result = options.evolve_span(

@@ -53,6 +53,7 @@ from zcu_tools.simulators.single_fluxonium.environment import (
     SingleFluxoniumSource,
 )
 from zcu_tools.simulators.single_fluxonium.environment.drift import CoherenceDrift
+from zcu_tools.simulators.single_fluxonium.environment.readout import ReadoutLimitPolicy
 from zcu_tools.simulators.six_fluxonium.config import (
     SixFluxoniumSettings,
     load_six_fluxonium,
@@ -70,10 +71,26 @@ from zcu_tools.simulators.six_fluxonium.environment.routing import (
 )
 from zcu_tools.simulators.telemetry import RoutingTelemetry, sum_stage_seconds
 
+# Fock toy ratios at the first 0.05-linewidth pull error, in level order.
+# Q5 level 2 reached its critical photon number without crossing. All other
+# entries of 1 stayed below the error threshold through 1000 photons.
+SIX_READOUT_LIMIT_FRACTIONS: dict[str, tuple[float, ...]] | None = {
+    "Q1": (0.655309549, 1.0, 1.0),
+    "Q2": (1.0, 1.0, 1.0),
+    "Q3": (0.276880901, 1.0, 1.0),
+    "Q4": (1.0, 1.0, 1.0),
+    "Q5": (0.785032180316, 0.438409710, 1.0),
+    "Q6": (0.269987245, 1.0, 1.0),
+}
 
-def _reduced_flux(
-    bias: CircuitBias, coil_current: float, local_current: float
-) -> float:
+
+def reduced_flux(bias: CircuitBias, coil_current: float, local_current: float) -> float:
+    """Return absolute flux in Phi0 from one circuit's coil and local currents.
+
+    bias supplies the validated offsets and nonzero periods, in amperes.
+    Both currents are in amperes and must already be finite and within their
+    source limits; this conversion does not read devices or revalidate limits.
+    """
     return (coil_current - bias.coil_offset) / bias.coil_period + (
         local_current - bias.offset
     ) / bias.period
@@ -170,6 +187,13 @@ class SixFluxoniumSource:
         history: routing.RoutingHistory | None = None,
         families: Collection[str] | None = None,
     ) -> None:
+        qubits = settings.qubits.ordered()
+        cavity_names = tuple(f"Q{index}" for index in range(1, len(qubits) + 1))
+        fractions = SIX_READOUT_LIMIT_FRACTIONS
+        if fractions is not None and fractions.keys() != set(cavity_names):
+            raise ValueError(
+                "six-fluxonium readout fractions require keys Q1 through Q6"
+            )
         families = routing.resolve_families(families)
         self.settings = settings
         policy = settings.numerics.telemetry
@@ -201,7 +225,7 @@ class SixFluxoniumSource:
         self._pending_acquire = False
         self._dc_sources = (
             settings.dc_source,
-            *(q.dc_bias.source for q in settings.qubits.ordered()),
+            *(qubit.dc_bias.source for qubit in qubits),
         )
         self._dc_devices = tuple(
             devices.get_all_devices().get(dc.name) for dc in self._dc_sources
@@ -213,7 +237,7 @@ class SixFluxoniumSource:
                     index,
                     qubit.readout.adc.ro_ch,
                     settings.mux_gen_ch,
-                    _reduced_flux(
+                    reduced_flux(
                         qubit.dc_bias,
                         settings.dc_source.initial,
                         qubit.dc_bias.source.initial,
@@ -229,9 +253,14 @@ class SixFluxoniumSource:
                     families=families,
                     clock=self._clock,
                     history=history,
+                    readout_limit=ReadoutLimitPolicy(
+                        name, None if fractions is None else fractions[name]
+                    ),
                 ),
             )
-            for index, qubit in enumerate(settings.qubits.ordered())
+            for index, (name, qubit) in enumerate(
+                zip(cavity_names, qubits, strict=True)
+            )
         )
         self.capture: CaptureBuffer | None = None
         self._closed = False
@@ -329,6 +358,8 @@ class SixFluxoniumSource:
                 },
                 paths=[path for source in self.sources for path in source.paths],
             )
+        for source in self.sources:
+            source.warn_photon_limits()
 
     def snapshot(self) -> EnvironmentSnapshot:
         """Capture seven live A values with full settings identity, without reset.
@@ -376,7 +407,7 @@ class SixFluxoniumSource:
     ) -> SingleFluxoniumPreflight:
         source = self.sources[group.cavity]
         bias = self.settings.qubits.ordered()[group.cavity].dc_bias
-        flux = _reduced_flux(
+        flux = reduced_flux(
             bias, currents[self.settings.dc_source.name], currents[bias.source.name]
         )
         settings = tuple(
@@ -644,7 +675,11 @@ def six_fluxonium(  # noqa: PLR0913  # tolerated: independent optional controls 
             callbacks=SimulationCallbacks(
                 on_begin=lambda: source.begin_acquire(seed=binding.root_seed),
                 on_end=source.finish_acquire
-                if source.telemetry is not None or settings.numerics.debug_capture
+                if (
+                    source.telemetry is not None
+                    or settings.numerics.debug_capture
+                    or SIX_READOUT_LIMIT_FRACTIONS is not None
+                )
                 else None,
                 on_materialize=source.telemetry.write_materialize
                 if source.telemetry is not None

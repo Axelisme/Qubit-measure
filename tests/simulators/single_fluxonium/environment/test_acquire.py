@@ -10,8 +10,9 @@ from warnings import catch_warnings, simplefilter
 
 import numpy as np
 import pytest
+from zcu_tools.program.v2 import TimelineBuilder
 from zcu_tools.program.v2.modules.pulse import PulseCfg
-from zcu_tools.program.v2.modules.readout import PulseReadoutCfg
+from zcu_tools.program.v2.modules.readout import PulseReadout, PulseReadoutCfg
 from zcu_tools.program.v2.modules.waveform import ConstWaveformCfg
 from zcu_tools.program.v2.simulation import IntegratedRound
 from zcu_tools.simulate.boundary import (
@@ -24,7 +25,9 @@ from zcu_tools.simulate.boundary import (
     TimelineTemplate,
 )
 from zcu_tools.simulate.evolution import EvolutionResult, PathDiagnostics
+from zcu_tools.simulators.environment import SimulationEnvironment
 from zcu_tools.simulators.single_fluxonium.config import parse_single_fluxonium
+from zcu_tools.simulators.single_fluxonium.environment import readout as readout_owner
 from zcu_tools.simulators.single_fluxonium.environment.runtime import (
     SingleFluxoniumRuntimeOptions,
     SingleFluxoniumSource,
@@ -441,6 +444,178 @@ def test_program_acquire_raw_decimated_and_live_round_refresh():
         )
     finally:
         env.close()
+
+
+def _photon_limit_config(*, coupling_ghz: float, linewidth_mhz: float = 1):
+    settings = physical_settings().model_dump(mode="json")
+    settings["readout"]["resonator"].update(
+        charge_coefficient_ghz=coupling_ghz, kappa_external_mhz=linewidth_mhz
+    )
+    return parse_single_fluxonium(settings)
+
+
+def _photon_limit_engine(probabilities):
+    return EngineDouble(
+        result=EvolutionResult(
+            np.arange(len(probabilities), dtype=np.int64),
+            np.array([np.diag(row) for row in probabilities], dtype=np.complex128),
+            PathDiagnostics(),
+        )
+    )
+
+
+def _acquire_photon_limit_messages(
+    env: SimulationEnvironment, *, freq_mhz: float, gain: float
+) -> list[str]:
+    builder = TimelineBuilder(env.soccfg, reps=8)
+    sweep = builder.add_table_sweep("gain", [gain, gain / 2])
+    readout = PulseReadoutCfg(
+        gen_ch=0,
+        ro_ch=0,
+        nqz=1,
+        freq=freq_mhz,
+        gain=gain,
+        waveform=ConstWaveformCfg(length=0.024),
+        ro_length=0.016,
+    )
+    builder.emit(PulseReadout("ro", readout, gain=sweep))
+    builder.delay_by_timeline()
+    with catch_warnings(record=True) as caught:
+        simplefilter("always")
+        average = builder.build().acquire(env.soc, progress=False, rounds=2)
+    assert average is not None
+    return [
+        str(item.message)
+        for item in caught
+        if item.category is UserWarning and "n_max=" in str(item.message)
+    ]
+
+
+@pytest.mark.parametrize("preset", ["single_fluxonium", "integer_fluxonium"])
+def test_acquire_with_two_retained_levels(preset):
+    document = physical_settings().model_dump(mode="json")
+    document["numerics"]["truncation"]["levels"] = 2
+    env = single_fluxonium(
+        parse_single_fluxonium(document),
+        soccfg=profile_soccfg("single_fluxonium"),
+        readout_preset=preset,
+    )
+    try:
+        assert _acquire_photon_limit_messages(env, freq_mhz=7000, gain=0.0) == []
+    finally:
+        env.close()
+
+
+@pytest.mark.parametrize("preset", ["single_fluxonium", "integer_fluxonium"])
+@pytest.mark.parametrize(
+    "coupling_ghz, gain, expected",
+    [(0.03, 0.1, True), (1e-6, 0.1, False), (0.03, 0.0, False)],
+)
+def test_compiled_acquire_warns_once_for_the_cavity_limit(
+    coupling_ghz, gain, expected, preset, monkeypatch
+):
+    # The production calibration is an environment constant, not a YAML option.
+    constant = (
+        "SINGLE_READOUT_LIMIT_FRACTIONS"
+        if preset == "single_fluxonium"
+        else "INTEGER_READOUT_LIMIT_FRACTIONS"
+    )
+    monkeypatch.setattr(readout_owner, constant, (1e-6, 1e-6))
+    config = _photon_limit_config(coupling_ghz=coupling_ghz)
+    engine = _photon_limit_engine([[0.5, 0.5, 0, 0], [0.3, 0.7, 0, 0]])
+    env = single_fluxonium(
+        config,
+        soccfg=profile_soccfg("single_fluxonium"),
+        engine=engine,
+        readout_preset=preset,
+    )
+    try:
+        limits = _acquire_photon_limit_messages(env, freq_mhz=7000, gain=gain)
+    finally:
+        env.close()
+    assert len(limits) == int(expected)
+    if expected:
+        message = limits[0]
+        assert f"{preset} R1" in message
+        assert "occupied levels 0 (50%), 1 (70%);" in message
+        for field in ("n_bar=", "n_max=", "nearest level ", "gain scale<="):
+            assert field in message
+
+
+@pytest.mark.parametrize(
+    ("preset", "driven_level"),
+    [("single_fluxonium", 0), ("single_fluxonium", 1), ("integer_fluxonium", 1)],
+)
+@pytest.mark.parametrize("driven_population", [0.009, 0.011])
+def test_only_an_occupied_over_limit_level_warns(
+    preset, driven_level, driven_population, monkeypatch
+):
+    # The narrow tone exceeds the driven level's limit and leaves the other
+    # level in range. Level 0 has the lower limit in this configuration.
+    # Use both sides of 1% here: converting densities to populations can round
+    # the boundary down. The diagnostic seam tests an exact 1% population.
+    # Public circuit settings cannot set c; use synthetic fractions for the single case.
+    if preset == "single_fluxonium":
+        monkeypatch.setattr(readout_owner, "SINGLE_READOUT_LIMIT_FRACTIONS", (1.0, 1.0))
+    config = _photon_limit_config(coupling_ghz=0.03, linewidth_mhz=0.0001)
+    populations = [0.0, 0.0, 0.0, 0.0]
+    populations[driven_level] = driven_population
+    populations[1 - driven_level] = 1 - driven_population
+    engine = _photon_limit_engine([populations] * 2)
+    env = single_fluxonium(
+        config,
+        soccfg=profile_soccfg("single_fluxonium"),
+        engine=engine,
+        readout_preset=preset,
+    )
+    source = SingleFluxoniumSource(config, env.devices)
+    try:
+        facts = source.model_facts(source.snapshot())
+        frequency_mhz = float(facts.readout.frequencies_ghz[driven_level, 0] * 1000)
+        limits = _acquire_photon_limit_messages(env, freq_mhz=frequency_mhz, gain=0.1)
+    finally:
+        try:
+            source.close()
+        finally:
+            env.close()
+    if driven_population < 0.01:
+        assert not limits
+    else:
+        assert len(limits) == 1
+        assert f"{preset} R1" in limits[0]
+        assert f"level {driven_level}" in limits[0]
+        assert f"{driven_level} (1.1%)" in limits[0]
+        assert f"{1 - driven_level} (98.9%)" in limits[0]
+
+
+def test_acquire_does_not_mix_photons_and_limits_from_different_levels(monkeypatch):
+    monkeypatch.setattr(readout_owner, "SINGLE_READOUT_LIMIT_FRACTIONS", (1.0, 1.0))
+    config = _photon_limit_config(coupling_ghz=0.03, linewidth_mhz=0.0001)
+
+    def acquire(ground_population: float) -> list[str]:
+        engine = _photon_limit_engine(
+            [[ground_population, 1 - ground_population, 0, 0]] * 2
+        )
+        env = single_fluxonium(
+            config, soccfg=profile_soccfg("single_fluxonium"), engine=engine
+        )
+        source = SingleFluxoniumSource(config, env.devices)
+        try:
+            facts = source.model_facts(source.snapshot())
+            frequency_mhz = float(facts.readout.frequencies_ghz[1, 0] * 1000)
+            return _acquire_photon_limit_messages(
+                env, freq_mhz=frequency_mhz, gain=0.0035
+            )
+        finally:
+            try:
+                source.close()
+            finally:
+                env.close()
+
+    # Level 1 is resonant. Its photons exceed level 0's limit, but both
+    # levels stay below their own limits, even with level 0 occupied.
+    assert acquire(0.0) == []
+    assert acquire(0.011) == []
 
 
 def test_changed_settings_refresh_snapshot_identity_and_physical_facts():

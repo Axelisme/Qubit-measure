@@ -2,7 +2,7 @@
 
 **Readers:** framework-dev, lab-author, agent. Compose complete fluxonium timelines with one physical readout cavity.
 
-`single_fluxonium(path_or_settings, *, soccfg, workers=1, clock=None, truth_log=None, history=None, families=None)` returns the normal
+`single_fluxonium(path_or_settings, *, soccfg, workers=1, clock=None, truth_log=None, history=None, families=None, readout_preset="single_fluxonium")` returns the normal
 `SimulationEnvironment`. It creates one fixed-unit DC FakeDevice, a mock SoC,
 one route per named microwave line, an optional fast-flux route and one readout generator/ADC route.
 All generators bind to that ADC for transport admission. Only the configured
@@ -202,6 +202,36 @@ and round hooks. The binding paces each round to
 For integrated acquisition, the engine checks Stop at cooperative evolution
 checkpoints and the binding checks it during pacing. Acquisition discards the
 interrupted round and retains completed rounds. ADC sampling remains synchronous.
+
+### Readout photon limit
+
+At the current DC point, the model supplies the retained energies `E_k` and
+the dimensionless charge matrix `n_jk`. The critical photon number for
+level `k` is `n_crit,k = min_(j≠k,±) (E_j − E_k ± f_r)² / (4 |g n_jk|²)`.
+The minimum uses the bare cavity frequency `f_r`, the full-charge coupling
+`g`, and both rotating and counter-rotating terms. Zero couplings do not set
+a limit. All frequencies in this formula use GHz. Single and integer fluxonium
+share this calculation but calibrate `c_k` separately for each level in each
+preset. A level without a calibrated value uses `c_k = 1`. The integer startup
+passes `readout_preset="integer_fluxonium"` to select its R1 warning name and
+calibration. There is no YAML field for `c_k`. See the [mechanism catalog](../../README.md#mechanism-catalog).
+
+At each readout start, check only levels with at least 1% population.
+Each such level `k` has its own limit `n_max,k = c_k × n_crit,k`. Compare
+it with that level's steady-state photon count
+`n_bar,k = (κ_ext/2) |A|² / ((κ/2)² + (2π(f_d − f_r,k))²)`.
+Here `A` is the calibrated, compiled incident amplitude, `f_d` is the
+drive, `f_r,k` is the dressed cavity frequency, and `κ = κ_ext + κ_int`
+in ns⁻¹. Shaped readout uses its peak supported amplitude. The diagnostic
+compares tones separately. It does not re-solve the field or change the
+returned IQ.
+
+If any checked level has `n_bar,k > n_max,k`, acquire end emits one
+`UserWarning` per exceeding cavity. It names the cavity and the level with
+the largest `n_bar,k / n_max,k` across the acquire. It reports that level's
+photon count, limit, strictest neighboring level and gain scale
+`sqrt(n_max,k / n_bar,k)`. It also lists the peak population of each level
+that reached 1% at a readout start.
 
 ## Coherence drift and simulated time
 

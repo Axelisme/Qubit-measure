@@ -63,7 +63,10 @@ def startup(ctx: StartupContext) -> None:
     profile_path = PROFILE_PATH.resolve()
     soccfg = load_soccfg(profile_path)
     environment = single_fluxonium(
-        settings_path, workers=simulation_workers(os.cpu_count()), soccfg=soccfg
+        settings_path,
+        workers=simulation_workers(os.cpu_count()),
+        soccfg=soccfg,
+        readout_preset="integer_fluxonium",
     )
     install_simulation_soc(
         ctx.calls.call,

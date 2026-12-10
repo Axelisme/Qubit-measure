@@ -31,7 +31,6 @@ from zcu_tools.simulate.adc import (
     ProjectionChain,
     ProjectionReadout,
     ReadoutModel,
-    normalize_populations,
 )
 from zcu_tools.simulate.boundary import (
     AcquireRequest,
@@ -50,7 +49,6 @@ from zcu_tools.simulate.evolution import (
     Engine,
     ModelSource,
     PathDiagnostics,
-    batch_populations,
 )
 from zcu_tools.simulate.fluxonium import (
     FluxoniumNoise,
@@ -58,7 +56,7 @@ from zcu_tools.simulate.fluxonium import (
 )
 from zcu_tools.simulators.capture import AcquireCaptureSettings
 from zcu_tools.simulators.environment import SimulationEnvironment
-from zcu_tools.simulators.readout_diagnostics import warn_acquire_residual_photons
+from zcu_tools.simulators.readout_limits import ReadoutPhotonWarnings
 from zcu_tools.simulators.single_fluxonium.config import (
     load_single_fluxonium,
     parse_single_fluxonium,
@@ -74,14 +72,22 @@ from zcu_tools.simulators.single_fluxonium.environment.projection import (
     ProjectionRunner,
 )
 from zcu_tools.simulators.single_fluxonium.environment.readout import (
+    ReadoutLimitPolicy,
+    ReadoutPreset,
     dispersive_resonator,
-    prepare_readout,
+    observe_photon_limits,
+    photon_limits,
+    prepare_receivers,
+    readout_limit_policy,
     readout_model,
+    terminal_populations,
 )
 from zcu_tools.simulators.single_fluxonium.environment.template import (
     SingleFluxoniumPlan,
     plan_template,
+    template_batch_digest,
     template_digest,
+    validate_readout_layout,
 )
 from zcu_tools.simulators.telemetry import RoutingTelemetry, sum_stage_seconds
 
@@ -150,16 +156,6 @@ def _build_facts(
         raise
 
 
-def _validate_readout_layout(plans: tuple[SingleFluxoniumPlan, ...]) -> None:
-    expected = tuple(len(event.grids[0]) for event in plans[0].read_events)
-    for index, plan in enumerate(plans[1:], start=1):
-        layout = tuple(len(event.grids[0]) for event in plan.read_events)
-        if layout != expected:
-            raise ValueError(
-                f"template {index} readout layout {layout} differs from template 0 layout {expected}"
-            )
-
-
 @dataclass(frozen=True)
 class SingleFluxoniumPreflight:
     """Validated observation set for one source, with no evolution or ADC solve.
@@ -195,6 +191,7 @@ class SingleFluxoniumRuntimeOptions:
     truth_log: private JSONL file path, or None for a fresh session directory
         under ~/.local/state/zcu-tools/simulation/single-fluxonium. Only enabled
         drift writes files. The source opens/closes each append; I/O errors propagate.
+    readout_limit: assembly-owned cavity warning policy; None selects standalone R1.
     """
 
     engine: Engine | None = None
@@ -202,6 +199,7 @@ class SingleFluxoniumRuntimeOptions:
     truth_log: Path | None = None
     history: routing.RoutingHistory | None = None
     families: Collection[str] | None = None
+    readout_limit: ReadoutLimitPolicy | None = None
 
 
 class SingleFluxoniumSource:
@@ -269,6 +267,11 @@ class SingleFluxoniumSource:
         self._capture_settings: AcquireCaptureSettings | None = None
         self.devices = devices
         runtime = SingleFluxoniumRuntimeOptions() if runtime is None else runtime
+        self._readout_limit = runtime.readout_limit or readout_limit_policy(
+            "single_fluxonium"
+        )
+        self._photon_warnings = ReadoutPhotonWarnings()
+        self._photon_prepared = False
         self._clock = SimulationClock() if runtime.clock is None else runtime.clock
         self._truth_log = runtime.truth_log
         self._drift: CoherenceDrift | None = None
@@ -330,6 +333,8 @@ class SingleFluxoniumSource:
                 )
             self._effective_settings = self._drift.sample(self._clock.now())
         self.paths.clear()
+        self._photon_warnings.reset()
+        self._photon_prepared = False
         self.evolve_wall_s = self.readout_wall_s = None
         self.capture = CaptureBuffer() if self.settings.numerics.debug_capture else None
         self._capture_settings = (
@@ -381,6 +386,11 @@ class SingleFluxoniumSource:
                 },
                 paths=self.paths,
             )
+        self.warn_photon_limits()
+
+    def warn_photon_limits(self) -> None:
+        """Emit and retire this cavity's aggregated warning at acquire end."""
+        self._photon_warnings.warn()
 
     def snapshot(self) -> EnvironmentSnapshot:
         """Capture the bound driver's current value, not startup initial, in A/V.
@@ -555,7 +565,7 @@ class SingleFluxoniumSource:
                 for template in request.templates
             )
             try:
-                _validate_readout_layout(plans)
+                validate_readout_layout(plans)
             except ValueError as error:
                 raise ValueError(f"ADC {receiver.ro_ch}: {error}") from error
             if any(any(plan.cavity_drives) for plan in plans):
@@ -582,6 +592,25 @@ class SingleFluxoniumSource:
         """
         return self.prepare_readouts(self.preflight(request, snapshot), cancel=cancel)
 
+    def _observe_photon_limits(
+        self,
+        facts: SingleFluxoniumFacts,
+        validated: SingleFluxoniumPreflight,
+        readout: ProjectionChain | ProjectionReadout,
+        *,
+        reused: bool = False,
+    ) -> None:
+        if reused and self._photon_prepared:
+            return
+        limits = photon_limits(
+            self._readout_limit, self.effective_settings, facts.model, facts.readout
+        )
+        if limits is not None:
+            observe_photon_limits(
+                self._photon_warnings, limits, validated.plans[0], readout
+            )
+        self._photon_prepared = True
+
     def _prepare_adc(
         self,
         readout: ProjectionReadout | ProjectionChain,
@@ -589,41 +618,16 @@ class SingleFluxoniumSource:
         validated: SingleFluxoniumPreflight,
         points: NDArray[np.int64] | None,
     ) -> tuple[tuple[ChannelReadout, ...], PreparedRawShots]:
-        request = validated.request
         started = monotonic()
         try:
-            channels, batches = [], {}
-            for receiver, receiver_plans in zip(
-                validated.receivers, validated.plans, strict=True
-            ):
-                settings = self.settings.model_copy(
-                    update={
-                        "readout": self.settings.readout.model_copy(
-                            update={"adc": receiver}
-                        )
-                    }
-                )
-                channel, batch = prepare_readout(
-                    settings, facts.readout, receiver_plans, request
-                )
-                channels.append(channel)
-                batches[channel.channel] = batch
-            raw = PreparedRawShots(
+            return prepare_receivers(
+                self.settings,
+                facts.readout,
+                tuple(zip(validated.receivers, validated.plans, strict=True)),
+                validated.request,
                 readout,
-                batches,
-                reps=request.reps,
-                rtol=self.settings.numerics.solver.rtol,
-                atol=self.settings.numerics.solver.atol,
-            )
-            warn_acquire_residual_photons(
-                raw.batches[0][1],
-                (
-                    (plan.batch.points, plan.projective_reads, plan.terminal_pulses)
-                    for plan in validated.plans[0]
-                ),
                 points=points,
             )
-            return tuple(channels), raw
         finally:
             self.readout_wall_s = (self.readout_wall_s or 0.0) + (monotonic() - started)
 
@@ -631,7 +635,7 @@ class SingleFluxoniumSource:
         self, validated: SingleFluxoniumPreflight, points: NDArray[np.int64] | None
     ) -> bytes:
         request = validated.request
-        digest = sha256(
+        return template_batch_digest(
             repr(
                 (
                     self._facts_key,
@@ -644,13 +648,10 @@ class SingleFluxoniumSource:
                     request.readouts,
                     validated.receivers,
                 )
-            ).encode()
+            ).encode(),
+            request.templates,
+            suffix=b"" if points is None else points.tobytes(),
         )
-        for template in request.templates:
-            digest.update(template_digest(template))
-        if points is not None:
-            digest.update(points.tobytes())
-        return digest.digest()
 
     def prepare_readouts(
         self,
@@ -665,8 +666,6 @@ class SingleFluxoniumSource:
         All receivers share physical paths, but retain their own calibration and
         emitted read columns. Different ADC noise remains independent.
         Changed settings raise ValueError. No receiver is synthesized.
-
-        Prepare noiseless ADC inputs; used by the serialized acquire session.
 
         Requires an admitted request (see open_acquire) and matching DC snapshot.
         Complete template bytes, layout, settings, snapshot and numeric versions
@@ -713,6 +712,9 @@ class SingleFluxoniumSource:
             ):
                 self._prepared.paths.warn_exceeded()
                 self.paths.append(self._prepared.paths.for_reuse(telemetry=True))
+                self._observe_photon_limits(
+                    facts, validated, self._prepared.raw.readout, reused=True
+                )
                 return self._prepared
             self._discard_preparation()
             plans = validated.plans[0]
@@ -764,19 +766,14 @@ class SingleFluxoniumSource:
                         monotonic() - started
                     )
                 self.paths.append(evolved.paths)
-                probabilities = np.empty((prod(request.point_dims), len(basis.labels)))
-                probabilities[evolved.points] = normalize_populations(
-                    batch_populations(evolved.densities, basis, basis)
-                )
-                probabilities = probabilities.reshape(
-                    (*request.point_dims, len(basis.labels))
-                )
+                probabilities = terminal_populations(evolved, basis, request.point_dims)
                 readout, paths = (
                     ProjectionReadout.unprojected(probabilities),
                     evolved.paths,
                 )
             probabilities.setflags(write=False)
             channels, raw = self._prepare_adc(readout, facts, validated, points)
+            self._observe_photon_limits(facts, validated, readout)
             self._prepared = SingleFluxoniumPreparation(
                 key, probabilities, channels, raw, paths, reuse_keys, diagnostics
             )
@@ -866,6 +863,7 @@ def single_fluxonium(  # noqa: PLR0913  # tolerated: independent optional inputs
     truth_log: Path | None = None,
     history: routing.RoutingHistory | None = None,
     families: Collection[str] | None = None,
+    readout_preset: ReadoutPreset = "single_fluxonium",
 ) -> SimulationEnvironment:
     """Assemble one DC driver and a bound mock SoC, without acquiring or warmup.
 
@@ -880,6 +878,7 @@ def single_fluxonium(  # noqa: PLR0913  # tolerated: independent optional inputs
     for transport admission. The planner still requires readout-generator ADC
     windows; transport routes do not enable microwave/fast-flux readout physics.
     The backend evolves complete timelines and uses one physical ADC cavity.
+    readout_preset selects the R1 warning name and calibration at assembly.
     workers selects the Engine's parallel width across timelines (default 1).
     Values below 1 raise ValueError; construction starts no worker pool.
     clock optionally injects a shared monotonic physical clock, otherwise a new
@@ -922,6 +921,7 @@ def single_fluxonium(  # noqa: PLR0913  # tolerated: independent optional inputs
             progress=False,
         )
         sim_clock = SimulationClock() if clock is None else clock
+        readout_limit = readout_limit_policy(readout_preset)
         source = SingleFluxoniumSource(
             settings,
             devices,
@@ -931,6 +931,7 @@ def single_fluxonium(  # noqa: PLR0913  # tolerated: independent optional inputs
                 history=history,
                 clock=sim_clock,
                 truth_log=truth_log,
+                readout_limit=readout_limit,
             ),
         )
         gens = (
@@ -940,7 +941,9 @@ def single_fluxonium(  # noqa: PLR0913  # tolerated: independent optional inputs
         )
         adc = settings.readout.adc.ro_ch
         finish_diagnostics = (
-            source.telemetry is not None or settings.numerics.debug_capture
+            source.telemetry is not None
+            or settings.numerics.debug_capture
+            or readout_limit.fractions is not None
         )
 
         def on_end(outcome: AcquireOutcome) -> None:

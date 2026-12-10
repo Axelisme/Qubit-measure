@@ -152,6 +152,24 @@ Q1's seed selects the environment root stream. The largest per-qubit
 and every point's timeline plus relaxation. All six default to 1.0 (physical
 time); all must be zero to disable waiting. Stop interrupts pacing at 10 ms checkpoints.
 
+### Readout photon limit
+
+Each routed cavity uses the same
+[critical and steady-state photon formulas](../../single_fluxonium/environment/README.md#readout-photon-limit)
+as single fluxonium, evaluated at its own DC point. At each readout start,
+check only levels with at least 1% population. For each such level `k`,
+compare `n_bar,k` with its own limit `n_max,k = c_k × n_crit,k`. Each cavity
+has its own per-level calibration `c_k`, not a YAML option. A level without a
+calibrated value uses `c_k = 1`. A mux acquire does not add photon counts from
+different cavities or count a cavity again for another ADC.
+
+If any checked level has `n_bar,k > n_max,k`, acquire end emits one
+`UserWarning` per exceeding cavity. It names the cavity (Q1–Q6) and the
+level with the largest `n_bar,k / n_max,k` across the acquire. It reports
+that level's photon count, limit, strictest neighboring level and gain scale
+`sqrt(n_max,k / n_bar,k)`. It also lists the peak population of each level
+that reached 1% at a readout start.
+
 ## Independent coherence drift
 
 Each `qubits.Q1..Q6.drift` section accepts the single-fluxonium log-OU settings.

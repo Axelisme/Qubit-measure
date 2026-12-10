@@ -1006,3 +1006,33 @@ multilevel relaxation. Direct-mean variance includes initial-state mixture,
 receiver noise and the integrated rounding term.
 Physical raw and traces additionally resolve continuous jump times and cavity
 memory. They need only agree with direct means in expectation, not realization.
+
+For each cavity R1 or R2 and retained DC level `k`, the critical photon
+number is `n_crit,k = min over j≠k, ± of (E_j - E_k ± f_r)² / (4 |G_jk|²)`.
+Here `f_r` is the bare cavity frequency and `G_jk` is the matrix element of
+the signed sum of the F1, coupler and F2 charge operators, weighted by that
+cavity's charge coefficients in GHz. Both rotating and counter-rotating
+terms count. Transitions with zero coupling do not set a limit.
+
+For each isolated tone at frequency `f_d`, the conditional steady-state
+estimate is `n_bar,k = (κ_ext/2) |A|² / ((κ/2)² + (2π (f_d - f_r,k))²)`.
+Here `κ = κ_ext + κ_int` is in 1/ns, `f_r,k` is the dressed cavity frequency
+in GHz, and `A` is the calibrated peak incident amplitude, including the
+gain and envelope. Both cavities see the physical tones on the shared line,
+regardless of ADC channel selection. The estimate does not add tones or
+cavities and does not model pulse transients or inherited fields.
+
+FTF checks terminal reads, heralds and untriggered cavity drives. At each
+pulse start, it checks only joint levels with at least 1% population. For
+each such level `k`, it compares `n_bar,k` with `n_max,k = c_k × n_crit,k`.
+The [mechanism catalog](../../README.md#dispersive-readout-photon-limit)
+lists each cavity's calibrated `c_k` values. A level without a calibrated
+value uses `c_k = 1`. Receiver-only events do not count.
+
+If any checked level has `n_bar,k > n_max,k`, acquire end emits one
+`UserWarning` per exceeding cavity. It names the cavity (R1 or R2) and the
+joint level with the largest `n_bar,k / n_max,k` across the acquire. It
+reports that level's photon count, limit, strictest neighboring level and
+gain scale `sqrt(n_max,k / n_bar,k)`. It also lists the peak population of
+each joint level that reached 1% at a readout start. The Stark energy-order
+warning remains independent.
