@@ -106,7 +106,8 @@ def diagonalize_resonator(
         + np.kron(coupling_ghz, annihilation + annihilation.T)
     )
     energies, vectors = np.linalg.eigh(hamiltonian)
-    return ResonatorEigensystem(energies, vectors, np.kron(qubit, annihilation))
+    lowering = np.asarray(np.kron(qubit, annihilation), dtype=np.float64)
+    return ResonatorEigensystem(energies, vectors, lowering)
 
 
 def _validate_operator(operator: NDArray[np.complex128], size: int, name: str) -> None:

@@ -238,10 +238,12 @@ def _purcell_reference_totals(model, resonator, beta):
         * (a + a.dag())
     )
     energy, states = hamiltonian.eigenstates()
-    overlaps = np.abs(np.column_stack([state.full().ravel() for state in states])) ** 2
+    vectors = np.stack([state.full().ravel() for state in states])
+    overlaps = np.abs(vectors.T) ** 2
     labels = overlaps.argmax(axis=1)
     assert np.all(overlaps[np.arange(len(labels)), labels] > 0.5)
     photon_ratio = np.exp(-beta * resonator.frequency_ghz)
+    lowering, raising = a.full(), a.dag().full()
 
     def escape(target, source):
         rate = 0.0
@@ -251,9 +253,8 @@ def _purcell_reference_totals(model, resonator, beta):
                 j = labels[target * photons + m]
                 gap = energy[i] - energy[j]
                 bose = 1 / np.expm1(beta * abs(gap))
-                amplitude = (a if gap > 0 else a.dag()).matrix_element(
-                    states[j], states[i]
-                )
+                operator = lowering if gap > 0 else raising
+                amplitude = np.vdot(vectors[j], operator @ vectors[i])
                 rate += photon_ratio**n * (bose + (gap > 0)) * abs(amplitude) ** 2
         return resonator.kappa_per_ns * (1 - photon_ratio) * rate
 
