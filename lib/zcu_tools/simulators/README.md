@@ -62,24 +62,28 @@ unknown types and addresses. The environment keeps address metadata, not a secon
 instance registry. Anonymous devices have no reconnect identity.
 
 Reuse the bundle for later acquisitions, including across Notebook cells.
-Acquisition does not close the backend. After all acquisitions finish, call
-`environment.close()` to wait for any startup preparation and release the backend.
-This does not cancel acquisition or close devices. Do not start another acquisition
-on the closed environment. Close is a no-op for white noise, which has no backend
-resources to release.
+Callers need no cleanup. The backend holds only process-local memory and OpenCL
+handles. Once nothing references the environment, its `soc` or binding, Python's
+cyclic garbage collection reclaims the backend. Process exit also reclaims it and
+waits for any running startup preparation. Simulated `FakeDevice.close()` is a
+no-op, so the device manager needs no cleanup either. A caller that registers a
+real driver in `devices` closes that driver itself.
 
-Standalone callers also close the device manager. In scripts, put the device
-cleanup in a `finally` block so it runs if the backend cleanup raises:
+`environment.close()` is optional and closes everything at once. It waits for
+startup preparation, releases the backend, then closes every driver in
+`devices`, even if backend release fails. Call it, for example, before
+rebuilding a large model in the same Notebook process. It does not cancel
+acquisition. Do not start another acquisition on the closed environment. To
+close only the drivers, call `environment.devices.close_all_devices()`.
 
-```python
-try:
-    environment.close()
-finally:
-    environment.devices.close_all_devices()
-```
-
-GUI startup closes the backend and any devices it did not transfer. The GUI closes
-devices it accepted. Builders remain responsible for cleanup before they return.
+GUI startup hands `soc` to the GUI with `release=environment.close` and moves
+each registered driver out of `devices`. The GUI owns both; at shutdown it
+uninstalls the SoC, which calls `close()`, then closes its drivers. See
+[ADR-0064](../../../docs/adr/0064-process-startup.md#啟動腳本交付的資源歸-gui).
+A backend that acquires resources visible outside the process, such as a child
+process, shared memory or an open file, registers its own finalizer at that
+owner instead of relying on `close()`. Builders remain responsible for cleanup
+before they return. See [ADR-0072](../../../docs/adr/0072-module-boundaries.md#獨立模擬的組裝與清理).
 
 `zcu_tools.simulators.environment.white_noise(soccfg, *, std_adc, seed, routes)`
 uses independent Gaussian I/Q samples with standard deviation `std_adc` in ADC units.

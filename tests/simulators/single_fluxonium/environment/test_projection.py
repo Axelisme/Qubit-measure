@@ -56,10 +56,7 @@ def projection_environment() -> Generator[
         yield env, source
     finally:
         source.close()
-        try:
-            env.close()
-        finally:
-            env.devices.close_all_devices()
+        env.close()
 
 
 def repeated_read_program(env, reads=2, reps=4096):

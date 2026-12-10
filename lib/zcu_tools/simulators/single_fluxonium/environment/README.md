@@ -11,10 +11,9 @@ warmup runs at construction. The caller builds required `soccfg` from its own
 board YAML with `program.load_soccfg`. Board channel counts and clocks are not
 inferred from model wiring or stored in the physical settings schema.
 
-The caller owns resources after return. After acquisition drains, call
-`environment.close()`, then clean up caller-owned devices.
-GUI startup registers the backend cleanup through its normal on-close hook.
-Transferring a driver to the GUI transfers only that driver's cleanup responsibility.
+The returned environment needs no cleanup. Garbage collection or process exit
+releases the backend once nothing references it. Optional `environment.close()`
+releases it and closes the DC driver at once after acquisition drains. See [environment ownership](../../README.md#environment-ownership).
 
 Pass `history=RoutingHistory()` from `zcu_tools.simulate.routing` to borrow
 one routing history across acquires and rebuilt model sources. Backend close

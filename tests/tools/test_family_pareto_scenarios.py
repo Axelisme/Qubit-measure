@@ -400,7 +400,6 @@ def bias045_model() -> Iterator[SecularModel]:
     )
     env = single_fluxonium(settings, soccfg=build_soccfg(BOARD_PROFILE))
     with ExitStack() as stack:
-        stack.callback(env.devices.close_all_devices)
         stack.callback(env.close)
         owner = stack.enter_context(
             closing(SingleFluxoniumSource(settings, env.devices))

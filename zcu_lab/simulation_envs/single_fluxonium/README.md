@@ -68,10 +68,10 @@ Existing entries keep their edited values and aliases.
 Missing files, invalid settings, invalid templates and partial entries raise
 instead of opening another environment. Read the startup error before retrying.
 
-The script registers backend cleanup after acquisition drains. GUI registration
-transfers each accepted driver to the GUI. Backend cleanup does not close those
-drivers. Untransferred drivers remain the script's responsibility. Cleanup still
-attempts devices after backend failure and preserves both failures.
+The script hands the SoC to the GUI with `release=environment.close` and moves
+each registered driver out of the environment; it registers no `on_close`. At
+shutdown the GUI uninstalls the SoC, which releases the backend, then closes
+the registered drivers.
 
 ## One-point twotone input
 
