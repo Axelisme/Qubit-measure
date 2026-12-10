@@ -85,8 +85,10 @@ Resonator residual occupation enters photon dephasing. Each readout mode also
 supplies a separate Purcell bath. The weak-coupling rate uses the mode's total
 linewidth, detuning, the F1/C/F2 charge coupling between retained joint states,
 and the Bose factor at the joint transition frequency and common temperature.
-The baths do not share coherence groups or include readout-line cross-damping.
-No cavity Fock states enter model construction or evolution.
+The photon limit and Purcell bath reuse the same retained DC coupling matrix per
+cavity. At other flux points the bath rotates that matrix to the instantaneous
+energy basis. The baths do not share coherence groups or include readout-line
+cross-damping. No cavity Fock states enter model construction or evolution.
 `fixed_numeric_model` stores the collapse operators alongside static H
 in a `NumericModel`. That record is not an Engine input. `model_source` wraps
 the `SecularModel` builder in a `ModelSource` for Engine. See the

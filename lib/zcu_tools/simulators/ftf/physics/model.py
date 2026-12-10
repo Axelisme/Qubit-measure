@@ -166,6 +166,7 @@ class JointModel:
         )
         # Each cache holds only a few exact points in this fixed projection.
         self._eigensystems: dict[bytes, tuple[RealArray, Matrix]] = {}
+        self._readout_couplings: dict[tuple[float, float, float], Matrix] = {}
         self._rates: dict[_BathKey, RealArray] = {}
         self._grouped_baths: dict[
             tuple[_BathKey, tuple[Resonator, Resonator]], tuple[GroupedRates, RealArray]
@@ -202,6 +203,7 @@ class JointModel:
         }
         result._rates = {}
         result._grouped_baths = {}
+        result._readout_couplings = {}
         return result
 
     def native_embedding(self) -> Matrix:
@@ -267,20 +269,29 @@ class JointModel:
         Each argument supplies that cavity's full-charge coefficients in GHz,
         in F1, C, F2 order. Sum the operators before taking any absolute values.
         An argument with a missing, extra or nonfinite coefficient raises
-        ValueError. Returned GHz matrices are in argument order.
+        ValueError. Returned GHz matrices are owned copies in argument order.
         """
         if any(len(row) != 3 or not np.isfinite(row).all() for row in coefficients):
             raise ValueError(
                 "readout coupling requires three finite coefficients per cavity"
             )
-        charges = tuple(self.charge_operator(i) for i in range(3))
-        return tuple(
-            sum(
-                (g * n for g, n in zip(row, charges, strict=True)),
+        return tuple(self._fixed_readout_coupling(row).copy() for row in coefficients)
+
+    def _fixed_readout_coupling(
+        self, coefficients: tuple[float, float, float]
+    ) -> Matrix:
+        # The memo belongs to one DC projection, including its level count and phases.
+        if coefficients not in self._readout_couplings:
+            charges = tuple(self.charge_operator(i) for i in range(3))
+            coupling = sum(
+                (g * n for g, n in zip(coefficients, charges, strict=True)),
                 np.zeros_like(charges[0]),
             )
-            for row in coefficients
-        )
+            coupling.setflags(write=False)
+            if len(self._readout_couplings) == _MEMO_CAPACITY:
+                self._readout_couplings.pop(next(iter(self._readout_couplings)))
+            self._readout_couplings[coefficients] = coupling
+        return self._readout_couplings[coefficients]
 
     def flux_operator(self, subsystem: int) -> Matrix:
         """Return d(H/h)/df at DC in retained coordinates, in GHz/Phi0.
@@ -391,7 +402,9 @@ class JointModel:
         adjoint = vectors.conj().T
         return tuple(
             BathSource(
-                adjoint @ self._project(self._resonator_charge(r)) @ vectors,
+                adjoint
+                @ self._fixed_readout_coupling(r.charge_coefficients_ghz)
+                @ vectors,
                 PurcellLoss(
                     r.frequency_ghz, r.kappa_external_per_ns + r.kappa_internal_per_ns
                 ),

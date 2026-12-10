@@ -41,6 +41,7 @@ from zcu_tools.simulators.ftf.environment.readout import (
 from zcu_tools.simulators.ftf.physics import (
     FluxTrack,
     JointModel,
+    Resonator,
     flux_waveform,
     model_source,
     plateau_boundaries,
@@ -104,6 +105,11 @@ class FTFModelFacts:
             history=history,
         )
         self.readout = readout_model(self.joint, resonator_pair)
+
+    @property
+    def resonators(self) -> tuple[Resonator, Resonator]:
+        """Return immutable numeric Resonator inputs in R1, R2 order from YAML settings."""
+        return self._resonators
 
     def evolution_source(self, dimension: int) -> ModelSource:
         """Return the stable routing source for the upper basis or its energy prefix.

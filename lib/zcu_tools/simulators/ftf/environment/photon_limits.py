@@ -4,7 +4,6 @@ import numpy as np
 from numpy.typing import NDArray
 
 from zcu_tools.simulate.adc import ProjectionChain, ProjectionReadout, ReadoutPulse
-from zcu_tools.simulators.ftf.config import FTFSettings
 from zcu_tools.simulators.ftf.environment.template import FTFModelFacts, FTFTemplatePlan
 from zcu_tools.simulators.readout_limits import (
     ReadoutPhotonLimits,
@@ -17,7 +16,7 @@ from zcu_tools.simulators.readout_limits import (
 class FTFPhotonMonitor:
     """Collect one preparation's physical R1 and R2 readout-onset observations.
 
-    Construct with facts and settings from the same fixed DC model. Supply
+    Construct with the physical facts of the fixed DC model. Supply
     fractions for exactly R1 and R2 in retained joint-level order, starting
     at level 0. Each tuple may be empty or shorter than the retained basis;
     unlisted levels use 1. Invalid keys or fractions outside finite (0, 1]
@@ -28,16 +27,14 @@ class FTFPhotonMonitor:
     def __init__(
         self,
         facts: FTFModelFacts,
-        settings: FTFSettings,
         fractions: dict[str, tuple[float, ...]],
     ) -> None:
         if fractions.keys() != {"R1", "R2"}:
             raise ValueError("FTF readout fractions require keys R1 and R2")
         physical = facts.readout
-        pair = settings.readout.resonators
-        resonators = (pair.r1, pair.r2)
+        resonators = facts.resonators
         couplings = facts.joint.readout_couplings_ghz(
-            *(r.charge_coefficients_ghz.as_tuple() for r in resonators)
+            *(r.charge_coefficients_ghz for r in resonators)
         )
         limits = []
         for column, (name, resonator, coupling) in enumerate(
