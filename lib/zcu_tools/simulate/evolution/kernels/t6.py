@@ -90,6 +90,7 @@ class T6Kernel:
             raise ValueError("t6: keys and representative rows must align")
         if not self.guard(table, rows, context).all():
             raise ValueError("t6: prepare requires one constant tone")
+        # ADR-0086: use the same bath terms as DOP853 for constant-tone evolution.
         return dop853.prepare_models(
             [table.model(source, row) for row in rows], include_transfer=True
         )

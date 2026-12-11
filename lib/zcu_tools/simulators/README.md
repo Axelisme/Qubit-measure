@@ -248,13 +248,17 @@ current Run costs.
 ### Driven coherence transfer measurements
 
 The 2026-12-11 comparison used `c9e5b6714` before and `c9979ee05` after,
-on one Colab High-RAM Xeon 2.20 GHz VM with eight vCPUs and one CPU solver
-worker. Two same-version runs preceded the separate before/after pair.
-A/A is the maximum divided by the minimum of the two repeats.
+on one Colab High-RAM Xeon 2.20 GHz VM. Both measurements used the CPU
+backend with eight vCPUs, one solver worker, and OpenCL disabled. Two
+same-version runs preceded the separate before/after pair. A/A is the maximum
+divided by the minimum of the two repeats.
 
 The [wall-time tool](../../../tools/experiment_wall_time.py) measures Controller
 Run dispatch to the successful terminal event, with cold caches and
-`time_scale=0`. The FTF inputs use the [manifest](../../../tools/data/experiment_wall_time/case-inputs.json);
+`time_scale=0`. Each row has one timed Run per phase (two same-version
+repeats, one before and one after). FTF sets the evolve budget to `1e-3`;
+the controls use the `routing.evolve` default, also `1e-3`.
+The FTF inputs use the [manifest](../../../tools/data/experiment_wall_time/case-inputs.json);
 `mux/len_rabi` overrides only `expts=11` and keeps its two tones, length
 endpoints, 1,000 reps and 10 rounds. The controls use their
 [default environment models](../../../zcu_lab/simulation_envs/README.md),
@@ -277,7 +281,10 @@ bath groups and an equal superposition of states 4 and 6. The sampled scene
 keeps both tones. The constant scene keeps Q2 at 221.719930 MHz and matches
 the sampled peak gain of 0.425156. The maximum absolute final density-element
 error uses the same stored independent Lindblad reference for each pair.
-The times are median wall seconds with warm caches and history cleared.
+The CPU evolve budget was `1e-3`. Each measured scene and path had five
+timed samples per phase in each mode: `first_evolve`, `warm_clear_history`,
+and `warm_retain_history`. The table reports median wall seconds for
+`warm_clear_history`.
 
 | Scene and path | Error before → after | Seconds before → after | After/before | A/A |
 | --- | ---: | ---: | ---: | ---: |

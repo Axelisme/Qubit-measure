@@ -62,6 +62,7 @@ class _Model(NamedTuple):
 def _pack_model(models: Models, key: int, ports: NDArray[np.int64]) -> _Model:
     if models.jump_offsets[key + 1] > models.jump_offsets[key]:
         raise ValueError("OpenCL DOP853 does not support explicit collapse operators")
+    # ADR-0078: pack the shared bath terms without rederiving them on device.
     # Group the owner's terms by receiving density entry so each lane can
     # gather contributions to the entries it already owns.
     terms = slice(models.transfer_offsets[key], models.transfer_offsets[key + 1])

@@ -324,6 +324,7 @@ def secular_bath_ode(model: SecularModel, *, include_transfer: bool) -> SecularB
     Supply the model at the desired level and shift. Families using the
     element-wise approximation request no transfer. Return newly owned arrays.
     """
+    # ADR-0078: assemble secular ODE terms here so kernels share the bath algebra.
     population, decay = secular_operators(model)
     transfer = _coherence_transfer(model) if include_transfer else None
     if transfer is None:
