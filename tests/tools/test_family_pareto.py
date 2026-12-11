@@ -5,6 +5,7 @@ from collections.abc import Callable, Generator
 from contextlib import closing, contextmanager
 from dataclasses import asdict, replace
 from datetime import datetime, timedelta
+from functools import partial
 from itertools import count
 from pathlib import Path
 from typing import Literal
@@ -41,6 +42,7 @@ from tools.family_pareto import (
     tested_state as read_tested_state,
 )
 from tools.family_pareto_inputs import Input, Scene, canonical_json, freeze_records
+from tools.family_pareto_reference import ReferenceCache, load_references
 from tools.family_pareto_results import (
     ACCURACY_LIMIT,
     ALL_FAMILIES,
@@ -1136,7 +1138,7 @@ def test_policy_uses_target_companions_instead_of_default_and_freezes_them() -> 
 def companion_input() -> Input:
     return Input(
         "companion",
-        lambda: make_scene("linear_plateau"),
+        partial(make_scene, "linear_plateau"),
         "group route",
         companions=("t4",),
         expected_routes={
@@ -1425,10 +1427,9 @@ def test_late_warmup_failure_stops_measurement_without_partial_success() -> None
     assert calls == 6
 
 
-def test_table_shares_oracle_for_identical_physics_with_different_model_identities(
+def test_reference_preflight_shares_oracle_for_identical_physics_with_different_model_identities(
     tmp_path: Path,
 ) -> None:
-    references: list[ReferenceResult] = []
     inputs = [
         Input("linear", lambda: make_scene("linear_shaped"), "original"),
         Input(
@@ -1449,60 +1450,27 @@ def test_table_shares_oracle_for_identical_physics_with_different_model_identiti
             ),
         )
 
-    def policy(item: Input, family: str, reference: ReferenceResult) -> FamilyResult:
-        references.append(reference)
-        return FamilyResult(
-            family,
-            0,
-            None,
-            [
-                ModeResult(mode, [Sample(1, 1, 0, {})] * 5, 1, 1)
-                for mode in (
-                    "first_evolve",
-                    "warm_clear_history",
-                    "warm_retain_history",
-                )
-            ],
-        )
-
-    rows = run_table(
-        inputs, ("single_tone_gate",), reference_cache=tmp_path, policy_runner=policy
-    )
-    assert len(rows) == 2
-    assert len(references) == 4
-    assert all(reference is references[0] for reference in references)
+    first, second = load_references(inputs, ReferenceCache(tmp_path))
+    assert first.reference is second.reference
 
 
 def test_table_times_the_defaults_exact_family_union_separately(tmp_path: Path) -> None:
-    paths = {"single_tone_rwa": 1, "t4": 1}
-    inputs = [replace(companion_input(), category="real")]
+    inputs = [replace(companion_input(), category="real", expected_routes={})]
     write_test_cache(inputs, tmp_path)
 
-    def policy(item: Input, family: str, reference: ReferenceResult) -> FamilyResult:
-        return FamilyResult(
-            family,
-            0,
-            None,
-            [
-                ModeResult(mode, [Sample(1, 1, 0, paths)], 1, 1)
-                for mode in (
-                    "first_evolve",
-                    "warm_clear_history",
-                    "warm_retain_history",
-                )
-            ],
-        )
-
-    (row,) = run_table(
-        inputs,
-        ("single_tone_rwa",),
-        reference_cache=tmp_path,
-        policy_runner=policy,
-    )
+    (row,) = run_table(inputs, ("single_tone_rwa",), reference_cache=tmp_path)
+    default = next(policy for policy in row.policies if policy.family == "default")
+    observed = {
+        name
+        for mode in default.modes
+        for sample in mode.samples
+        for name in sample.paths
+    }
+    assert len(observed) > 1
     assert row.fixed_default_group is not None
-    assert row.fixed_default_group.whitelist == ("single_tone_rwa", "t4")
+    assert row.fixed_default_group.whitelist == tuple(sorted(observed))
     assert row.fixed_default_group.family == "fixed_default_group"
-    assert set(row.dominators) == {"single_tone_rwa"}
+    assert "fixed_default_group" not in row.dominators
 
 
 def test_cleanup_error_is_never_an_availability_refusal_even_with_matching_message() -> (

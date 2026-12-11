@@ -2,6 +2,7 @@
 
 import argparse
 import subprocess
+from math import isfinite
 from pathlib import Path
 
 from tools.family_pareto_storage import local_data_directory
@@ -46,6 +47,16 @@ def scenario_paths(args: argparse.Namespace, run_id: str) -> None:
     )
 
 
+DEFAULT_EVOLVE_TIMEOUT = 300.0
+
+
+def _timeout_seconds(text: str) -> float:
+    seconds = float(text)
+    if not isfinite(seconds) or seconds <= 0:
+        raise argparse.ArgumentTypeError("expected finite positive seconds")
+    return seconds
+
+
 def parse_command(argv: list[str] | None) -> argparse.Namespace:
     """Parse arguments without loading scenes or creating output paths."""
     parser = argparse.ArgumentParser(
@@ -67,4 +78,11 @@ def parse_command(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--compare-summary", type=Path)
     parser.add_argument("--partial-output", type=Path)
     parser.add_argument("--families", metavar="NAME[,NAME...]")
+    parser.add_argument(
+        "--evolve-timeout",
+        type=_timeout_seconds,
+        default=DEFAULT_EVOLVE_TIMEOUT,
+        metavar="SECONDS",
+        help="wall-clock budget for each evolve, including warmups (default: %(default)g s)",
+    )
     return parser.parse_args(argv)

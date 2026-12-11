@@ -6,7 +6,7 @@ Public evolution/history contracts follow ADR-0072 and ADR-0078.
 """
 
 from collections.abc import Callable
-from contextlib import AbstractContextManager, ExitStack
+from contextlib import AbstractContextManager, ExitStack, nullcontext
 from dataclasses import dataclass
 from time import perf_counter, process_time
 from typing import Literal
@@ -54,6 +54,8 @@ class Session[T, O]:
     Mode names are first_evolve, warm_clear_history and warm_retain_history.
     measure_sample alone does not notify this callback. Observer errors propagate.
     """
+    watch_evolve: Callable[[], AbstractContextManager[None]] = nullcontext
+    """Optional scope around each invocation, including warmups, outside sample clocks."""
 
 
 def measure_sample[T, O](
@@ -73,9 +75,10 @@ def measure_sample[T, O](
     Operation/inspection failures propagate. The caller owns session cleanup.
     This function does not open, close, warm or clear a session.
     """
-    wall, process = wall_clock(), process_clock()
-    result = session.invoke(telemetry)
-    process_seconds, wall_seconds = process_clock() - process, wall_clock() - wall
+    with session.watch_evolve():
+        wall, process = wall_clock(), process_clock()
+        result = session.invoke(telemetry)
+        process_seconds, wall_seconds = process_clock() - process, wall_clock() - wall
     return Sample(
         wall_seconds=wall_seconds,
         process_seconds=process_seconds,
@@ -162,7 +165,8 @@ class SampleRunner[T, O]:
         if self._session is None:
             self._session = self._stack.enter_context(self._factory())
             for _ in range(self._warmups):
-                self._session.invoke(telemetry)
+                with self._session.watch_evolve():
+                    self._session.invoke(telemetry)
         if self._mode == "warm_clear_history" or empty_history:
             self._session.clear_history()
         return _observed_sample(

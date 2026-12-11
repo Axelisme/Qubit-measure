@@ -125,12 +125,26 @@ class Refusal:
     family_reasons: dict[str, Literal["not_candidate", "guard_or_precondition"]]
 
 
+@dataclass(frozen=True)
+class EvolveTimeout:
+    """One policy worker stopped for exceeding the per-evolve wall budget."""
+
+    seconds: float
+    """Wall-clock budget in seconds, not a measurement of elapsed time."""
+    evolve_number: int
+    """One-based evolve ordinal across this policy, including untimed warmups."""
+
+    def __str__(self) -> str:
+        return f"evolve {self.evolve_number} exceeded {self.seconds:g} s"
+
+
 FamilyStatus = Literal[
     "qualified",
     "over_limit",
     "guard_or_precondition",
     "not_candidate",
     "companion_blocked",
+    "timeout",
 ]
 ACCURACY_LIMIT = 2e-3
 DIRECTLY_RETAINED = frozenset(
@@ -147,7 +161,7 @@ class FamilyResult:
     overall accuracy reporting/PASS-FAIL, never an assumed exact-solver zero.
     unavailable is the refusal reason, with error=None and modes=[]; otherwise
     unavailable=None and modes contains each of the three history modes once,
-    in any order, unless companion_blocked describes a companion refusal.
+    in any order, unless companion_blocked or timeout describes an unmeasured policy.
     modes retain separate raw samples and wall/CPU medians.
     """
 
@@ -181,6 +195,9 @@ class FamilyResult:
     do not identify a first failing domain, point or segment.
     """
 
+    timeout: EvolveTimeout | None = None
+    """Budget overrun, or None. Overruns have no error, refusal, modes or samples."""
+
     @property
     def status(self) -> FamilyStatus:
         """Classify complete-sequence accuracy or public refusal facts.
@@ -191,6 +208,8 @@ class FamilyResult:
         ValueError or KeyError; no classification is inferred from the message.
         Default/fixed groups use attempted families rather than a target name.
         """
+        if self.timeout is not None:
+            return "timeout"
         if self.companion_blocked is not None:
             return "companion_blocked"
         if self.unavailable is not None:
@@ -242,6 +261,7 @@ def _available_modes(rows: list[FamilyResult]) -> dict[str, dict[str, ModeResult
         if (
             row.unavailable is not None
             or row.companion_blocked is not None
+            or row.timeout is not None
             or row.family in {"default", "fixed_default_group"}
         ):
             continue
