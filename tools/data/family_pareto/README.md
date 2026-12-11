@@ -4,31 +4,32 @@
 
 ## Owner 與用途
 
-Pareto 集合包含 1 個 synthetic 場景、15 個完整 real 場景、3 個單段 kernel 場景、14 個常數雙 tone 價格控制與 16 個 FTF gate 場景。
-`frozen-synthetic.index.json` 與 `frozen-real.index.json` 依 category 保存這些身份，也可容納其他已宣告的場景。
+`frozen-synthetic.index.json` 與 `frozen-real.index.json` 依 category 保存新庫及歷史列的身份。
 兩份 version 1 清單只存每筆 name、physical_sha256、oracle_sha256 與 metadata_sha256。
 Metadata hash 使用公開 `simulate.evolution.digest(record.metadata)`。
-數值不入庫。Physical v3 的每筆 gzip 放在 `<git common dir 上層>/.agent_state/benchmark/family_pareto/scenes/v1-physical-v3`。
-Physical version 由 Evolution codec 擁有。Index 與目錄內的檔案佈局仍為 scene cache v1。
-新根不讀或清除舊快取。取得授權後，按 producer 指令重建並核對現有 pins，不複製舊 gzip。
-檔名含 name、physical hash 前 16 碼及 metadata hash 前 16 碼。Task 清理不得刪除此共用快取。
-首次從既有兩份 gzip 遷移 19 筆，逐筆核三個 hash、point order 與 reference key 不變，沒有跑 builders 或 solver。
-落地的歷史不含兩個舊 gzip。
+Git 保存特徵場景的單筆 gzip，放在本目錄的 `scenes/v1-physical-v3/`。
+Physical version 由 Evolution codec 擁有。檔名含 name、physical hash 前 16 碼及 metadata hash 前 16 碼。
+歷史列的數值不遷移，仍位於 `<git common dir 上層>/.agent_state/benchmark/family_pareto/scenes/v1-physical-v3`。
+參考解 NPZ 留在同一共享 benchmark 根的 `references/`，不進 Git。Task 清理不得刪除這些共用快取。
+
+歷史集合有 1 個 synthetic、15 個完整 real、3 個單段 kernel、14 個常數雙 tone 價格控制與 16 個 FTF gate 場景。
 Physical v3 驗收在同一台 Colab VM，以單 native thread 和 `OPENBLAS_CORETYPE=Haswell`，用 producer 在基準 `5d54864c8` 與候選 `944a67ce2` 各重建並讀回 64 筆場景。
 17 筆 FTF 場景的浴物理改變，更新其 pin；18 筆重建符合原 pin。
 另有 29 筆 v2 基準已無法重建到原 pin，v3 候選與 v2 基準的三個 hash 全同。
 這 29 筆保留原 pin，在缺少符合原 pin 的 payload 時仍會 cache miss。
 不拿重建出但不符合原 pin 的檔案餵給量測工具。
 公開 `family_pareto.select_inputs(index, scenario, *, scene_cache=...)` 集中來源與 report 身份。
-未指定 index 或 scenario 時，先讀這兩份清單，只選 `select_inputs` 旁宣告的 49 個 Pareto 名稱。
+未指定 index 或 scenario 時，先讀這兩份清單，選 `select_inputs` 旁宣告的 Pareto 名稱；49 個舊名稱等完整新庫就緒後才切換。
 缺少任何預設名稱就失敗，不讀其他列的 payload 或 reference。
 `--index PATH` 不帶 scenario 時全選該份清單，`--scenario NAME` 可嚴格單選非 Pareto 列。
-Profile 列不作 family 去留證據。`--scene-cache DIR` 接受絕對快取路徑。
+未傳 `--scene-cache` 時只讀 checkout 內的數值目錄，不回退到歷史快取。要選未入庫的歷史列，明確傳 `--scene-cache DIR` 的絕對路徑。
+Profile 列不作 family 去留證據。
 跨兩份清單重名一律失敗，未選 scenario 也相同。缺檔列名稱、hash 與 producer 指令，不補建。
 接縫只讀已凍結數值，不重建裝置、前端或使用者設定。
 量測只在 `routing.evolve` 上進行。
 
-固定 Pareto 場景控制由 `tools/family_pareto_scenarios.py`、`family_pareto_kernel_scenes.py`、`family_pareto_multitone_scenes.py`、`family_pareto_gate_scenes.py` 與固定 settings 持有。
+`tools/family_pareto_feature_scenes.py` 用物理量宣告新場景，`--scenario NAME` 的名稱取自清單。
+歷史場景由 `family_pareto_scenarios.py`、`family_pareto_kernel_scenes.py`、`family_pareto_multitone_scenes.py`、`family_pareto_gate_scenes.py` 與固定 settings 持有。
 Gate producer 直接組成 FTF 數值序列，不經 program 編譯。
 `tools/dop853_segment.py` 持有 profile 座標與座標衍生名稱，透過 `profile_inputs()` 提供宣告。
 Producer 預設 inventory 包含這些 profile 宣告，但固定 Pareto 預設名稱集合不變。
@@ -37,7 +38,11 @@ Single/integer 編譯與數值 source 的生命週期由 `family_pareto_scene_bu
 重產用法見 [tools README](../../README.md#freeze-numeric-scenes)，模型建構與求解須分別取得計算成本授權。
 這份資料不包含參考解，不表示所有 reference cache 都已準備好。
 
-## 場景範圍
+## 特徵場景
+
+`feature_single_shaped_long`：21 能階、半磁通偏壓、含腔體 Purcell loss 的 single fluxonium。由 DC Gibbs 初態出發，在 5200 ns 內播放 52 個連續 Gaussian gate。每段 100 ns、σ20 ns，對 0→1 零失諧、co-rotating 耦合 2.5 MHz；相位以 shot t=0 為原點。沒有 idle、程式編譯或讀出。
+
+## 歷史場景
 
 - Synthetic：`idle_coherence`，3 能階、2 個點。其餘 accuracy、guard、history 與放大 workload 留在 tests 側，不當作工具場景。
 - 常數雙 tone 價格控制：`mtrwa_c2b_l16_128`、`mtrwa_c2b_l20_128`、`mtrwa_c2b_l16_512` 是 INTEGER_MODEL 的 leading energy-basis projection。Pump/Stokes 頻率為 E10+0.5/0.01 GHz，DAC 量化前 gain 為 0.02/1e-4。它們各有一個同起同止的支援區間，沒有 frontend gap 或 readout lead。
@@ -73,11 +78,12 @@ Codec 用 canonical JSON 和 stdlib gzip，mtime 固定為 0，不寫檔名。
 原有 real 場景的業務 `metadata` 欄位仍位於這個 opaque object 內，沒有展平或刪除。
 Tests 側 producer 只讀 record name 和 physical。呼叫端以 `--converged` 指定 synthetic index，以 `--interaction` 指定 real index，另傳顯式 `--scene-cache`。
 Prepare 重建並比對清單，hash 不符就停。只有明確 `--update-index` 會在所有選定建構成功後改所選列。
-已在 inventory 宣告、兩份清單皆無的新名稱，須以 `--update-index --scenario NEW` 建構並寫快取後，才加到該 category 清單尾端。
+已在 inventory 宣告、兩份清單皆無的新名稱，用 `--update-index --scenario NEW` 建構，寫入 payload 後才加到該 category 清單尾端。
+發布新庫時，將 producer 的 `--scene-cache` 明指本目錄內 `scenes/v1-physical-v3` 的絕對路徑；producer 無旗標仍寫本機快取。
 既有列更新保留其他列與順序。完整 prepare 仍嚴格核對名稱集合，不同步新增或刪列。
 Tests reference producer 的 `--scenario NAME` 在明確清單中要求恰好一列，選取後才讀 payload 與求解。
 刪列或換組須明確編輯 tracked builder 與清單，不從名稱缺失自動推導。
-冷快取重建尚未核對，不以首次 payload 遷移宣稱全部 builders 可逐位元重產。
+新庫以空目錄逐列重建並比對入庫 pin。歷史列未以此流程重驗，不宣稱可逐位元重產。
 它不讀 metadata、不靠名稱清單選 solver，也不在失敗後換 solver。
 參考解準備與 cache-only 讀取的分工見 [tests README](../../../tests/README.md#evolution-精度矩陣) 與 [ADR-0078](../../../docs/adr/0078-evolution-module-boundary.md)。
 

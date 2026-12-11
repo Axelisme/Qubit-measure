@@ -431,8 +431,8 @@ so a failed comparison does not overwrite an earlier report.
 
 `--index PATH` chooses one index for both sides. Without it, each side uses its
 tracked default indexes. `--scene-cache DIR` supplies an absolute numeric-cache
-override; otherwise the tools storage owner resolves the repository-shared
-cache. `select_inputs` supplies the original `SelectedInput` identity.
+override; otherwise each side reads the library in its own checkout.
+`select_inputs` supplies the original `SelectedInput` identity.
 Reference preflight uses the public solver-free codec. A miss fails before any
 Engine construction or evolve. This command never builds a scenario, solves a
 reference, fills a missing numeric cache or rewrites a reference key.
@@ -534,9 +534,11 @@ breakdown of a telemetry-disabled timing sample.
 It times **routing.evolve**, not `program.acquire`. The program-to-acquire
 benchmark is retired; sequence-level measurements exclude compilation and ADC sampling.
 
-The producer declares fixed carrier, gain, length, idle and gate-sequence scans,
-including Gaussian gates, biased inputs, overlapping tones and a joint FTF scene.
-The synthetic inventory contains the three-level `idle_coherence` scene.
+The feature library declares pulse couplings, detunings, envelopes, and timing
+on fixed models, without compiling a program. The indexed
+`feature_single_shaped_long` scene is one 52-gate Gaussian sequence on a
+21-level Purcell-on fluxonium, with no idle spans. The indexes also retain the
+historical compiled scans, direct numeric controls, and non-default profiles.
 Accuracy/guard grids and amplified test workloads stay in tests.
 
 `select_inputs(index=None, scenario=None, *, scene_cache=None)` is the single public source and
@@ -555,15 +557,21 @@ the default selection does not read their payloads or references.
 `--scenario NAME` selects exactly one row from the supplied index or both default
 indexes, including rows outside the Pareto set. Adding a Pareto scene requires
 both its index row and an explicit addition to the name set. Profile rows do
-not provide evidence for family retention or removal. See
-[Freeze numeric scenes](#freeze-numeric-scenes) for the shared scene root.
-`--scene-cache DIR` requires an absolute override. Tools resolve Git locations;
-simulate only receives explicit paths. No caller should infer scene identity
+not provide evidence for family retention or removal. Without `--scene-cache`,
+tools read the tracked numeric library. Select `--scenario feature_single_shaped_long`
+to read the new row. The 49-name selection still names the historical set; the
+switch waits until the new library is complete. For historical payloads not
+tracked in the checkout, pass `--scene-cache DIR` with the absolute path to the
+old shared cache. Missing old pins still fail. See
+[Freeze numeric scenes](#freeze-numeric-scenes) for both paths.
+Simulate only receives explicit paths. No caller should infer scene identity
 from an index location or file hash. Cross-index duplicate names always fail.
 Reference loading is cache-only for every selection.
 
 ### Recorded scenario summaries
 
+These summaries are historical evidence. The feature library does not reuse
+the compiled inputs or treat their measurements as a new baseline.
 The first thirteen scenarios originally ran at clean commit
 `3545520dd8d5e8784be642246605f263654ce72b`, tree
 `c9f484253fae2cc0db5a7d80dc1dd21bbe808d77`. Each table ran once with exclusive
@@ -913,8 +921,14 @@ not one apply call's cost. Missing diagnostics are errors, not zeros.
 
 ### Fixed scenarios, companions and reference cache
 
-`family_pareto_scenarios.py` owns curated core pulse sequences and the scene
-producer CLI. `family_pareto_scene_builders.py` owns shared single/integer model
+`family_pareto_scenarios.py` owns the scene producer CLI and historical scans.
+`family_pareto_features.py` converts physical pulses on a fixed `ModelSource`
+into a `TimelineBatch`. Each pulse names a port and an energy-state pair.
+It gives the co-rotating matrix-element magnitude in GHz at unit envelope,
+carrier detuning from that energy gap, absolute phase at shot t=0, ns support,
+and a pulse-local envelope. Overlapping pulses add; uncovered support is idle.
+`family_pareto_feature_scenes.py` declares the fixed Purcell-on single sequence.
+`family_pareto_scene_builders.py` owns historical single/integer model
 construction, public program compilation, source detachment and support-based
 route declarations. The compiled FTF scene retains its own joint-model composition.
 `family_pareto_gate_scenes.py` owns numeric FTF gate templates and contiguous
@@ -928,8 +942,10 @@ producer and storage owners.
 `family_pareto_storage.py` owns benchmark and scene-cache locations, plus
 cross-index selection policy. Its `local_data_directory()` queries Git from the
 process working directory and creates the shared benchmark directory. Git and
-filesystem errors propagate. `scene_cache_directory()` instead queries Git from
-the tool's worktree, accepts an absolute override, and creates no directory.
+filesystem errors propagate. `scene_cache_directory()` resolves the checkout
+library or an absolute override without querying Git. The producer's
+`shared_scene_cache_directory()` uses the common Git directory so an unqualified
+rebuild cannot write historical records into the tracked library.
 `family_pareto.py` imports the benchmark resolver directly from this owner.
 `single_model_input(name, emit, manifest, families)` in the builders module is
 the public single-model construction entry point.
@@ -1234,34 +1250,38 @@ Evolution owns the index and single-record gzip codec. See
 for the physical record version, scene-cache version and reference key.
 Every frozen scene needs a tracked builder in this producer. A scene built only by an untracked prototype cannot enter an index.
 
-Git contains only `frozen-synthetic.index.json` and `frozen-real.index.json`.
-Each ordered row pins `name`, `physical_sha256`, `oracle_sha256` and
-`metadata_sha256`. The last digest uses `simulate.evolution.digest(metadata)`.
-The 19 existing payloads were migrated without changing identities, point order
-or reference keys. Numeric gzip files are no longer tracked at the tip.
-The old gzip files are not reachable from the landed history. The migration did not validate a complete cold builder rebuild.
+Git tracks the library's numeric gzip files under
+`tools/data/family_pareto/scenes/v1-physical-v3`, next to
+`frozen-synthetic.index.json` and `frozen-real.index.json`. Each ordered index
+row pins `name`, `physical_sha256`, `oracle_sha256` and `metadata_sha256`.
+The last digest uses `simulate.evolution.digest(metadata)`. Historical rows stay
+indexed, but their payloads stay in the local cache. Reference NPZ files stay
+in the shared local `references/` directory, not in Git.
 
-Without `--scene-cache`, [`scene_cache_directory`](family_pareto_storage.py)
-resolves `.agent_state/benchmark/family_pareto/scenes/v1-physical-v3`
-relative to the parent of Git's common directory. An absolute override selects
-that path unchanged. The v3 reader rejects older payloads. The producer leaves
-older cache roots in place.
+Without `--scene-cache`, the consumer reads the tracked library. For an
+untracked historical row or a cold rebuild outside the checkout, pass an
+absolute `--scene-cache DIR`. The historical path is
+`.agent_state/benchmark/family_pareto/scenes/v1-physical-v3` relative to the
+parent of Git's common directory. It remains the producer's default output.
+The v3 reader rejects older payloads and no command clears older cache roots.
 
 Run model construction only with approved compute and the current runner/lock
-policy. This command rebuilds and checks the pinned inventory, outside measurement
-preflight:
+policy. To cold-check one library row, use a fresh absolute directory and leave
+out `--update-index` so a mismatch stops the producer:
 
 ```bash
 uv run --directory "$PWD" --no-sync -- python -m tools.family_pareto_scenarios \
-  --index-dir tools/data/family_pareto --scene-cache /absolute/scenes/v1-physical-v3
+  --scenario feature_single_shaped_long --scene-cache /absolute/empty-scene-cache
 ```
 
-Use a new directory for v3. For unchanged scenes, omit `--update-index` so a pin
-mismatch stops the producer. Use `--scenario NAME` to rebuild only one indexed
-row. Do not move old gzip files or change unaffected pins to make the check pass.
-Leave existing reference files in place. Identical numerical inputs retain their
-reference keys. A changed bath needs a new reference from a solver that supports
-its coherence groups. Reference solving needs its own compute approval.
+To publish a new library row, point `--scene-cache` explicitly at
+`$PWD/tools/data/family_pareto/scenes/v1-physical-v3` and use
+`--update-index --scenario NEW`. Stage the resulting gzip and index change.
+Do not move historical files or change unaffected pins. Use the same native
+thread settings and `OPENBLAS_CORETYPE` for publishing and cold rebuild; the
+single shaped row was pinned with one native thread and `Haswell`.
+Identical numeric inputs retain their reference keys. Changed physics needs a
+matching independent reference from a solver that supports its bath.
 
 `main(argv, *, inputs=...)` retains explicit producer declarations. Its default
 inventory includes the [DOP853 profile catalogue](#dedicated-dop853-segments).
@@ -1308,9 +1328,8 @@ They are separate from the complete F/L/I/N sequences, which retain 24 points
 and 21 levels each. See the [data README](data/family_pareto/README.md).
 `family_pareto_multitone_scenes.py` declares fourteen constant-pair price
 controls: three INTEGER_MODEL C2b projections, a nine-point fixed-M synthetic
-feature star and consecutive N=20/100 base supports. Their names join the
-Pareto default set. Each new row is appended with `--update-index --scenario`;
-only hashes enter Git. See the [data README](data/family_pareto/README.md) for
+feature star and consecutive N=20/100 base supports. They remain indexed as
+historical price controls. See the [data README](data/family_pareto/README.md) for
 coordinates and the distinction between repeated supports and exact-key reuse.
 
 The shared cache is not task scratch. Task cleanup must not delete it.
