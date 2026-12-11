@@ -1,11 +1,17 @@
 """Fixed-model scenes for the shared Pareto feature library."""
 
+from collections.abc import Callable
 from contextlib import ExitStack
-from dataclasses import asdict
+from dataclasses import asdict, dataclass, replace
 from math import pi, tau
 
 import numpy as np
-from zcu_tools.simulate.evolution import DriveSource, EnvelopeSpec
+from zcu_tools.simulate.evolution import (
+    DriveSource,
+    EnvelopeSpec,
+    ModelSource,
+    SecularModel,
+)
 from zcu_tools.simulate.fluxonium import (
     DispersiveResonator,
     FluxoniumNoise,
@@ -16,7 +22,14 @@ from tools.family_pareto_features import FeaturePulse, feature_batch
 from tools.family_pareto_inputs import Input, Scene
 
 SINGLE_SHAPED_LONG = "feature_single_shaped_long"
+SINGLE_PLATEAU_LONG = "feature_single_plateau_long"
+SINGLE_PLATEAU_BIASED = "feature_single_plateau_biased"
+SINGLE_SHAPED_PHASE_ORDER = "feature_single_shaped_phase_order"
+SINGLE_SLOW_CONSTANT = "feature_single_slow_constant"
+INTEGER_CONSTANT_PAIR = "feature_integer_constant_pair"
+INTEGER_SHAPED_OVERLAP = "feature_integer_shaped_overlap"
 
+_PLATEAU_FAMILIES = ("dyson", "single_tone_rwa", "floquet_period", "t6")
 _SHAPED_FAMILIES = (
     "single_tone_gate",
     "shaped_sambe",
@@ -24,6 +37,122 @@ _SHAPED_FAMILIES = (
     "period_table",
     "dop853",
 )
+
+
+@dataclass(frozen=True)
+class _FixedFluxonium:
+    params_ghz: tuple[float, float, float]
+    dc_flux_phi0: float
+    native_cutoff: int
+    retained_levels: int
+    temperature_k: float
+    noise: FluxoniumNoise
+    purcell_resonator: DispersiveResonator
+    charge_drive_ghz_per_gain: float
+
+    def source(self) -> ModelSource:
+        model = SingleFluxoniumModel(
+            self.params_ghz,
+            self.dc_flux_phi0,
+            cutoff=self.native_cutoff,
+            retained_levels=self.retained_levels,
+            temperature_k=self.temperature_k,
+        )
+        drive = DriveSource(
+            "charge", self.charge_drive_ghz_per_gain * model.charge_operator()
+        )
+        return model.model_source(
+            (drive,), noise=self.noise, resonator=self.purcell_resonator
+        )
+
+    def manifest(self) -> dict[str, object]:
+        return {**asdict(self), "initial_density": "DC Gibbs"}
+
+
+_SINGLE = _FixedFluxonium(
+    (4.0, 1.0, 1.0),
+    0.5,
+    40,
+    21,
+    0.05,
+    FluxoniumNoise(q_cap=1e6, q_ind=1e8, xqp=2e-7, aphi=2e-6),
+    DispersiveResonator(7.0, 0.03, tau * 1.1e-3, 0.0),
+    0.1,
+)
+_INTEGER = _FixedFluxonium(
+    (6.78, 1.47, 0.22),
+    0.0,
+    80,
+    20,
+    0.020,
+    FluxoniumNoise(q_cap=1e5),
+    DispersiveResonator(7.46, 0.10, tau * 0.015, 0.0),
+    1.0,
+)
+_CONSTANT = EnvelopeSpec("constant")
+_PHASE_ORDER = tuple(
+    phase * pi / 2
+    for phase in (
+        0,
+        2,
+        1,
+        1,
+        3,
+        2,
+        2,
+        1,
+        0,
+        3,
+        2,
+        0,
+        0,
+        1,
+        3,
+        0,
+        1,
+        2,
+        3,
+        3,
+        1,
+        2,
+        0,
+        3,
+        0,
+        1,
+        0,
+        3,
+        1,
+        3,
+        2,
+        2,
+        1,
+        3,
+        0,
+        2,
+        3,
+        1,
+        1,
+        0,
+        2,
+        3,
+        2,
+        0,
+        1,
+        0,
+        1,
+        1,
+        2,
+        0,
+        3,
+        2,
+    )
+)
+
+
+def _gaussian(duration_ns: float, sigma_ns: float, knots: int) -> EnvelopeSpec:
+    times = np.linspace(0.0, duration_ns, knots)
+    values = np.exp(-0.5 * ((times - duration_ns / 2) / sigma_ns) ** 2)
+    return EnvelopeSpec("sampled", values.astype(complex), times)
 
 
 def single_shaped_long_input() -> Input:
@@ -34,29 +163,13 @@ def single_shaped_long_input() -> Input:
     The shot has 52 contiguous Gaussian gates and a Gibbs initial density.
     Model and timeline validation errors propagate when build is called.
     """
-    params_ghz = (4.0, 1.0, 1.0)
-    dc_flux_phi0, temperature_k = 0.5, 0.05
-    cutoff, retained_levels = 40, 21
-    noise = FluxoniumNoise(q_cap=1e6, q_ind=1e8, xqp=2e-7, aphi=2e-6)
-    resonator = DispersiveResonator(7.0, 0.03, tau * 1.1e-3, 0.0)
-    drive_ghz_per_gain = 0.1
     gate_count, duration_ns, sigma_ns = 52, 100.0, 20.0
     coupling_ghz, detuning_ghz = 0.0025, 0.0
     phase_cycle = (0.0, pi / 2, pi, 3 * pi / 2)
     shot_ns = gate_count * duration_ns
 
     def build() -> Scene:
-        model = SingleFluxoniumModel(
-            params_ghz,
-            dc_flux_phi0,
-            cutoff=cutoff,
-            retained_levels=retained_levels,
-            temperature_k=temperature_k,
-        )
-        drive = DriveSource("charge", drive_ghz_per_gain * model.charge_operator())
-        times = np.linspace(0.0, duration_ns, 17)
-        values = np.exp(-0.5 * ((times - duration_ns / 2) / sigma_ns) ** 2)
-        envelope = EnvelopeSpec("sampled", values.astype(complex), times)
+        envelope = _gaussian(duration_ns, sigma_ns, 17)
         pulses = tuple(
             FeaturePulse(
                 "charge",
@@ -71,7 +184,7 @@ def single_shaped_long_input() -> Input:
             for index in range(gate_count)
         )
         with ExitStack() as stack:
-            source = model.model_source((drive,), noise=noise, resonator=resonator)
+            source = _SINGLE.source()
             stack.callback(source.close)
             batch = feature_batch(source, pulses, level=(0,), end_ns=shot_ns)
             stack.pop_all()
@@ -88,17 +201,7 @@ def single_shaped_long_input() -> Input:
         },
         manifest={
             "pulse_sequence": reason,
-            "model": {
-                "params_ghz": params_ghz,
-                "dc_flux_phi0": dc_flux_phi0,
-                "native_cutoff": cutoff,
-                "retained_levels": retained_levels,
-                "temperature_k": temperature_k,
-                "noise": asdict(noise),
-                "purcell_resonator": asdict(resonator),
-                "charge_drive_ghz_per_gain": drive_ghz_per_gain,
-                "initial_density": "DC Gibbs",
-            },
+            "model": _SINGLE.manifest(),
             "transition": (0, 1),
             "coupling_ghz": coupling_ghz,
             "detuning_ghz": detuning_ghz,
@@ -107,5 +210,243 @@ def single_shaped_long_input() -> Input:
             "idle_ns": 0.0,
             "envelope": {"shape": "Gaussian", "sigma_ns": sigma_ns, "knots": 17},
             "shot_origin_phase_cycle_rad": phase_cycle,
+        },
+    )
+
+
+def _direct_scene(
+    name: str,
+    reason: str,
+    model: _FixedFluxonium,
+    points: tuple[tuple[FeaturePulse, ...], ...]
+    | Callable[[SecularModel], tuple[tuple[FeaturePulse, ...], ...]],
+    end_ns: float,
+    routes: dict[str, dict[str, tuple[int, float]]],
+) -> Input:
+    def build() -> Scene:
+        with ExitStack() as stack:
+            source = model.source()
+            stack.callback(source.close)
+            first, *rest = points(source.model((0,))) if callable(points) else points
+            batch = feature_batch(
+                source, first, level=(0,), end_ns=end_ns, additional_points=tuple(rest)
+            )
+            stack.pop_all()
+        return Scene(name, source, batch, tuple(routes))
+
+    return Input(
+        name,
+        build,
+        reason,
+        category="real",
+        expected_routes=routes,
+        companions_by_target={
+            target: tuple(family for family in route if family != target)
+            for target, route in routes.items()
+            if len(route) > 1
+        },
+        manifest={
+            "pulse_sequence": reason,
+            "model": model.manifest(),
+            "shot_ns": end_ns,
+        },
+    )
+
+
+def single_plateau_long_input() -> Input:
+    """Declare 52 resonant constant gates with an interior idle on the single model.
+
+    Build returns a fresh caller-owned source. Model/timing errors propagate.
+    """
+    duration_ns, idle_ns = 20.0, 120.0
+    half = len(_PHASE_ORDER) // 2
+    pulses = tuple(
+        FeaturePulse(
+            "charge",
+            (0, 1),
+            0.0025,
+            0.0,
+            phase,
+            slot * duration_ns + (idle_ns if slot >= half else 0.0),
+            duration_ns,
+            _CONSTANT,
+        )
+        for slot, phase in enumerate(_PHASE_ORDER)
+    )
+    driven = (len(pulses), len(pulses) * duration_ns)
+    return _direct_scene(
+        SINGLE_PLATEAU_LONG,
+        "52 resonant plateaus in a fixed nonperiodic phase order with interior idle",
+        _SINGLE,
+        (pulses,),
+        driven[1] + idle_ns,
+        {family: {family: driven, "t4": (1, idle_ns)} for family in _PLATEAU_FAMILIES},
+    )
+
+
+def single_plateau_biased_input() -> Input:
+    """Declare a pair of X/Y plateaus at .45 flux, on both sides of resonance.
+
+    Build returns a fresh caller-owned source. Model/timing errors propagate.
+    """
+    duration_ns = 100.0
+    points = tuple(
+        (
+            FeaturePulse(
+                "charge", (0, 1), 0.0025, detuning, 0.0, 0.0, duration_ns, _CONSTANT
+            ),
+            FeaturePulse(
+                "charge",
+                (0, 1),
+                0.0025,
+                detuning,
+                pi / 2,
+                duration_ns,
+                duration_ns,
+                _CONSTANT,
+            ),
+        )
+        for detuning in (-0.1, 0.1)
+    )
+    return _direct_scene(
+        SINGLE_PLATEAU_BIASED,
+        "two plateaus at .45 flux with +/-100 MHz detuning on independent shots",
+        replace(_SINGLE, dc_flux_phi0=0.45),
+        points,
+        2 * duration_ns,
+        {family: {family: (4, 4 * duration_ns)} for family in _PLATEAU_FAMILIES},
+    )
+
+
+def single_shaped_phase_order_input() -> Input:
+    """Declare 44 nonperiodic Gaussian gates, with low and intermediate coupling.
+
+    Build returns a fresh caller-owned source. Model/timing errors propagate.
+    """
+    duration_ns = 100.0
+    phases = _PHASE_ORDER[:44]
+    envelope = _gaussian(duration_ns, 20.0, 17)
+    points = tuple(
+        tuple(
+            FeaturePulse(
+                "charge",
+                (0, 1),
+                coupling,
+                0.0,
+                phase,
+                slot * duration_ns,
+                duration_ns,
+                envelope,
+            )
+            for slot, phase in enumerate(phases)
+        )
+        for coupling in (0.0003, 0.0015)
+    )
+    end_ns = len(phases) * duration_ns
+    return _direct_scene(
+        SINGLE_SHAPED_PHASE_ORDER,
+        "44 nonperiodic Gaussian gates at 0.3 and 1.5 MHz to probe shaped guards",
+        _SINGLE,
+        points,
+        end_ns,
+        {
+            family: {family: (2 * len(phases), 2 * end_ns)}
+            for family in _SHAPED_FAMILIES
+        },
+    )
+
+
+def single_slow_constant_input() -> Input:
+    """Declare two single-model 15 MHz plateaus separated by an idle span.
+
+    Build returns a fresh caller-owned source. Model/timing errors propagate.
+    """
+    duration_ns, idle_ns, carrier_ghz = 100.0, 40.0, 0.015
+
+    def at_carrier(model: SecularModel) -> tuple[tuple[FeaturePulse, ...], ...]:
+        gap = float(model.energies_ghz[1] - model.energies_ghz[0])
+        return (
+            tuple(
+                FeaturePulse(
+                    "charge",
+                    (0, 1),
+                    0.0025,
+                    carrier_ghz - gap,
+                    phase,
+                    start,
+                    duration_ns,
+                    _CONSTANT,
+                )
+                for start, phase in ((0.0, 0.0), (duration_ns + idle_ns, pi / 2))
+            ),
+        )
+
+    return _direct_scene(
+        SINGLE_SLOW_CONSTANT,
+        "two 15 MHz constant pulses with 40 ns idle and a phase change",
+        _SINGLE,
+        at_carrier,
+        2 * duration_ns + idle_ns,
+        {
+            family: {family: (2, 2 * duration_ns), "t4": (1, idle_ns)}
+            for family in ("slow_envelope", "dop853")
+        },
+    )
+
+
+def integer_constant_pair_input() -> Input:
+    """Declare two aligned constant charge-tone pairs on the integer model.
+
+    Build returns a fresh caller-owned source. Model/timing errors propagate.
+    """
+    duration_ns = 128.0
+    pulses = tuple(
+        FeaturePulse(
+            "charge", (0, 1), coupling, detuning, phase, start, duration_ns, _CONSTANT
+        )
+        for start, phases in ((0.0, (0.0, 0.0)), (duration_ns, (pi / 2, pi)))
+        for (coupling, detuning), phase in zip(
+            ((0.0025, 0.0), (0.00025, 0.05)), phases, strict=True
+        )
+    )
+    return _direct_scene(
+        INTEGER_CONSTANT_PAIR,
+        "two consecutive 128 ns constant pairs, weak second tone 50 MHz above 0→1",
+        _INTEGER,
+        (pulses,),
+        2 * duration_ns,
+        {
+            family: {family: (2, 2 * duration_ns)}
+            for family in ("multitone_rwa", "common_frame", "floquet", "dop853")
+        },
+    )
+
+
+def integer_shaped_overlap_input() -> Input:
+    """Declare a Stokes-first pair of partially overlapping integer-model Gaussians.
+
+    Build returns a fresh caller-owned source. Model/timing errors propagate.
+    """
+    lead_ns, duration_ns = 150.0, 300.0
+    envelope = _gaussian(duration_ns, 50.0, 25)
+    pulses = (
+        FeaturePulse("charge", (2, 3), 0.003, 0.0, 0.0, 0.0, duration_ns, envelope),
+        FeaturePulse("charge", (0, 3), 0.003, 0.0, 0.0, lead_ns, duration_ns, envelope),
+    )
+    end_ns = lead_ns + duration_ns
+    return _direct_scene(
+        INTEGER_SHAPED_OVERLAP,
+        "300 ns resonant Gaussian charge tones with 150 ns overlap and two flanks",
+        _INTEGER,
+        (pulses,),
+        end_ns,
+        {
+            "period_table": {"period_table": (2, 2 * lead_ns), "dop853": (1, lead_ns)},
+            "shaped_sambe": {"shaped_sambe": (2, 2 * lead_ns), "dop853": (1, lead_ns)},
+            "multitone_gate": {
+                "multitone_gate": (1, lead_ns),
+                "dop853": (2, 2 * lead_ns),
+            },
+            "dop853": {"dop853": (3, end_ns)},
         },
     )

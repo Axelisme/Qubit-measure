@@ -1164,9 +1164,12 @@ Both independent timeline solvers,
 [lab-frame `reference_timeline`](../../../../tests/simulate/evolution/contract/reference.py)
 and [interaction-picture `interaction_density`](../../../../tests/simulate/evolution/contract/interaction_reference.py),
 use the secular bath's directional rates, pure dephasing and coherence groups.
-They subtract the grouped power from rank-one recycling rates and construct
-dense jump matrices directly from the grouped lines. The interaction-picture
-solver rotates those matrices along with the full Hamiltonian drive. On shared
+They subtract the grouped power from rank-one recycling rates. The lab-frame
+solver constructs dense jump matrices directly from the grouped lines. The
+interaction-picture solver rotates each grouped line by its transition phase
+and sums each group's recycling over its ordered line pairs. This equals the
+dense jump product without forming the matrices. It rotates the full
+Hamiltonian drive the same way. On shared
 inputs the two solvers integrate the same equation without a rotating-wave
 approximation. Both raise `ValueError` for explicit collapse
 operators in a selected bath. Neither accepts a full Lindblad superoperator.
