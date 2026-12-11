@@ -2,6 +2,7 @@
 
 import numpy as np
 import pytest
+import scipy.constants as sc
 from numpy.testing import assert_allclose
 from zcu_tools.simulate import fluxonium
 from zcu_tools.simulate.evolution import DriveSource
@@ -222,16 +223,53 @@ def test_lc_capacitive_rates_have_si_lifetime_and_thermal_detailed_balance():
     )
 
 
+def _purcell_reference_totals(model, resonator, beta):
+    from qutip import Qobj, destroy, num, qeye, tensor
+
+    # Independent QuTiP product Hamiltonian in the three-level DC energy basis.
+    levels, photons = 3, 6
+    qubit = Qobj(np.diag(model.energies_ghz))
+    a = tensor(qeye(levels), destroy(photons))
+    hamiltonian = (
+        tensor(qubit, qeye(photons))
+        + resonator.frequency_ghz * tensor(qeye(levels), num(photons))
+        + resonator.g_ghz
+        * tensor(Qobj(model.charge_operator()), qeye(photons))
+        * (a + a.dag())
+    )
+    energy, states = hamiltonian.eigenstates()
+    vectors = np.stack([state.full().ravel() for state in states])
+    overlaps = np.abs(vectors.T) ** 2
+    labels = overlaps.argmax(axis=1)
+    assert np.all(overlaps[np.arange(len(labels)), labels] > 0.5)
+    photon_ratio = np.exp(-beta * resonator.frequency_ghz)
+    lowering, raising = a.full(), a.dag().full()
+
+    def escape(target, source):
+        rate = 0.0
+        for n in range(photons):
+            i = labels[source * photons + n]
+            for m in range(photons):
+                j = labels[target * photons + m]
+                gap = energy[i] - energy[j]
+                bose = 1 / np.expm1(beta * abs(gap))
+                operator = lowering if gap > 0 else raising
+                amplitude = np.vdot(vectors[j], operator @ vectors[i])
+                rate += photon_ratio**n * (bose + (gap > 0)) * abs(amplitude) ** 2
+        return resonator.kappa_per_ns * (1 - photon_ratio) * rate
+
+    return {(low, 2): escape(low, 2) + escape(2, low) for low in range(2)}
+
+
 @pytest.mark.parametrize("temperature", [0.0, 0.04])
-def test_purcell_preserves_existing_equilibrium_t1_and_only_couples_01(temperature):
-    assert hasattr(fluxonium, "SingleFluxoniumModel"), "single circuit model is missing"
+def test_purcell_preserves_01_and_matches_all_multilevel_rates(temperature):
     model = fluxonium.SingleFluxoniumModel(
-        (4.0, 1.0, 1.0), 0.5, cutoff=30, retained_levels=3, temperature_k=temperature
+        (4.0, 1.0, 1.0), 0.4, cutoff=30, retained_levels=3, temperature_k=temperature
     )
     resonator = fluxonium.DispersiveResonator(6.0, 0.03, 0.006)
     secular = model.secular_model((0,), resonator=resonator)
     t1 = fluxonium.calculate_purcell_t1_vs_flux(
-        np.array([0.5]),
+        np.array([0.4]),
         6.0,
         0.006 / (2 * np.pi),
         0.03,
@@ -239,21 +277,16 @@ def test_purcell_preserves_existing_equilibrium_t1_and_only_couples_01(temperatu
         (4.0, 1.0, 1.0),
         progress=False,
     )[0]
-    down, up = secular.rates_per_ns[0, 1], secular.rates_per_ns[1, 0]
-    assert down > 0
-    assert down + up == pytest.approx(1 / t1, rel=1e-10)
-    ratio = (
-        0
-        if temperature == 0
-        else np.exp(
-            -0.04799243073366221
-            * (secular.energies_ghz[1] - secular.energies_ghz[0])
-            / temperature
-        )
-    )
-    assert up / down == pytest.approx(ratio, abs=1e-12)
-    assert_allclose(secular.rates_per_ns[2], 0)
-    assert_allclose(secular.rates_per_ns[:, 2], 0)
+    beta = sc.h * 1e9 / (sc.k * temperature) if temperature else np.inf
+    totals = _purcell_reference_totals(model, resonator, beta)
+    totals[0, 1] = 1 / t1
+    expected = np.zeros((3, 3))
+    for (low, high), total in totals.items():
+        assert total > 0
+        ratio = np.exp(-beta * (model.energies_ghz[high] - model.energies_ghz[low]))
+        expected[low, high] = total / (1 + ratio)
+        expected[high, low] = total * ratio / (1 + ratio)
+    assert_allclose(secular.rates_per_ns, expected, rtol=1e-10, atol=0)
 
 
 def test_readout_pulls_match_independent_dressed_spectrum_and_flux_dephasing():

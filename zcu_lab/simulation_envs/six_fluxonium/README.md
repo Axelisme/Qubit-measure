@@ -60,9 +60,10 @@ separate convergence checks. Carriers at or above 30 MHz keep the existing route
 ## Physical model and single-fluxonium consistency
 
 `SixFluxoniumSource` delegates each cavity to `SingleFluxoniumSource`.
-Both environments use `SingleFluxoniumModel`, including Purcell relaxation
-for 0↔1 with detailed balance, capacitive, inductive and quasiparticle loss,
-flux 1/f and photon dephasing, secular master-equation evolution and ADC readout.
+Both environments use `SingleFluxoniumModel`. It includes Purcell rates
+between retained levels with detailed balance, while preserving the previous
+0↔1 pair total. The model also supplies capacitive, inductive and quasiparticle
+loss, flux 1/f and photon dephasing, secular evolution, and ADC readout.
 Q1 has the same physical parameters as single_fluxonium. With matched settings,
 its downward Purcell rate at reduced flux 0.5 is the same in both environments.
 

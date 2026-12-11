@@ -79,7 +79,9 @@ explicitly supply one scattering phase, including a one-element zero array
 for no mismatch. Receiver I/Q remains two-dimensional.
 
 The model owner supplies energy levels, projected operators, secular losses,
-equilibrium 0↔1 Purcell rates and residual-photon dephasing.
+Purcell rates between retained levels, and residual-photon dephasing.
+The 0↔1 pair keeps its previous total Purcell rate. The cavity Fock basis is
+used only to compute the rates, not to evolve the state.
 The approximations assume weak dispersive coupling and Markov baths.
 Acquisition uses the ADC owner's one-cavity conditional response, integrated
 statistics, physical raw shots and decimated traces. The density at terminal
