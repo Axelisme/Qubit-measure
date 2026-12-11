@@ -2,7 +2,7 @@
 
 **讀者：** lab-author、agent。查找實驗室定義的套件邊界、註冊入口與操作文件。
 
-`zcu_lab` 只放實驗定義、實驗室宣告與各 workflow 自己的小工具。`zcu_tools` 提供實驗與前端框架，不反向 import 這個套件。GUI 組合根在 `apps/`，`scripts/app/` 只委派它們；agent MCP 組合根在 `mcp_servers/`。三個 GUI 與 measure MCP 取得同一種 lab 描述後注入框架；兩個 analysis MCP 只傳入 GUI module 名稱。
+`zcu_lab` 只放實驗定義、實驗室宣告與各 workflow 自己的小工具。`zcu_tools` 提供實驗與前端框架，不反向 import 這個套件。GUI 組合根在 `apps/`，`scripts/app/` 只委派它們；agent MCP 組合根在 `mcp_servers/`。三個 GUI 與 measure MCP 取得同一種 lab 描述後注入框架。
 
 使用者擴充入口見 [tutorial](tutorial/README.md)，程式碼規則與檢查方式見 [POLICY](POLICY.md)。
 
@@ -55,7 +55,7 @@ Library 新建直接讀 `registry.templates`。
 Reload 重建 adapter catalog，保留既有範本與元件註冊，不重新 bootstrap components。
 Import 不執行註冊，重複 bootstrap 按接收 registry 的規則報錯。
 
-`components/` 擁有具體元件 model、wiring、module 槽與內建角色。`base.py` 放共用欄位與基礎元件；`qubit.py` 放共用 qubit 欄位與 wiring。Fluxonium、transmon、resonator、JPA 與 mux 各有獨立子模組。`__init__.py` 提供公開匯出與明確註冊入口。Model 自行宣告 ext 與 extra 策略，普通字串引用在 resolve 時解析。GUI behavior 與 measure MCP server 消費 lab 的 registrar，明確 bootstrap；兩個 analysis MCP 不註冊 components。Notebook caller 可呼叫 `components.register_all(component_registry)`。框架只提供容器、kind 查表、角色解析與來源記錄。
+`components/` 擁有具體元件 model、wiring、module 槽與內建角色。`base.py` 放共用欄位與基礎元件；`qubit.py` 放共用 qubit 欄位與 wiring。Fluxonium、transmon、resonator、JPA 與 mux 各有獨立子模組。`__init__.py` 提供公開匯出與明確註冊入口。Model 自行宣告 ext 與 extra 策略，普通字串引用在 resolve 時解析。GUI behavior 與 measure MCP server 消費 lab 的 registrar，明確 bootstrap。Notebook caller 可呼叫 `components.register_all(component_registry)`。框架只提供容器、kind 查表、角色解析與來源記錄。
 
 `MuxGroupSchema` 以 `group/mux` 註冊於同一 ComponentRegistry。必填 resonators 保存 1 至 8 個有序名稱。選填 qubits 必須等長且不重複。`flux_dev` 保存 global coil 的 device 名稱。每顆 qubit 的 `flux: {offset, period: {<device>: ...}}` 保存零輸出時的 flux 與 local、coil 等儀器的 signed periods，group 不另存校準。Component YAML 使用 `schema_version: 3`；舊文件經[長期升級入口](../docs/parameter-upgrades.md)轉換，runtime 不自動升級。提供 qubits 時，mux 家族的 Form 在 Open／Reset 以固定 DocumentSetCapture 檢查兩邊 component 存在、kind 正確，並逐項要求 qubits[i].resonator 等於 resonators[i]。錯誤指名欄位、index 與實際值。Resonators 不去重；沒有 qubits 的 onetone 保留手填 readout 與缺來源的既有政策。
 

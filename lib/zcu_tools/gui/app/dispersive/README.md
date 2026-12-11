@@ -5,7 +5,7 @@
 ## Entry and predictor
 
 以 `python -m apps.dispersive --project-root <root> --entry <entry> --component <name>`
-啟動。省略 entry 時，在 GUI 的 Entry 對話框選擇。
+啟動本機分析 GUI，不開啟控制 socket。省略 entry 時，在 GUI 的 Entry 對話框選擇。
 省略 component 時，以 global 的 qubit alias 預選。Alias 缺失或錯誤時，使用者必須明示選擇。
 
 共用 [analysis_project](../analysis_project/README.md) 擁有 entry 開啟、component/kind
@@ -66,7 +66,7 @@ Artifact 與 global 是分開的寫入，沒有跨檔原子性或 rollback。
 
 ## Owners and background work
 
-app.py 組合 State、Controller、MainWindow 與 read-only remote adapter。
+`app.py` 組合 State、Controller 與 MainWindow。
 State 保存 pipeline 與 VersionTable。Controller 提供命令並發出 domain events。
 ProjectService 讀 predictor 與 seed，LoadService 載 one-tone，ExportService 保存結果。
 UI 的單一 PipelinePanelWidget 擁有 controls、Preprocess/Tune tabs 與 Matplotlib figures。
@@ -75,8 +75,3 @@ Preprocess、predict 與 auto tune 經 BackgroundRunner 在 worker 計算。
 Worker 只回傳資料。Owner-thread on_done 記錄 state 並畫圖。
 計算中停用 entry/predictor 選擇，避免在途結果跨 target。
 關閉視窗前以公開 quiesce_background_work 排空背景工作。
-
-## Remote RPC
-
-[remote README](remote/README.md) 記錄唯讀查詢契約。GUI 使用者負責 load、preprocess、tune、export。
-預設 port 為 8767。Dispersive 的 WIRE=7、GUI=9，與 measure 版本獨立。

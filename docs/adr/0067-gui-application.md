@@ -10,7 +10,7 @@ status: accepted
 
 **例子。** Measure 的 GUI 和 remote 透過 `Controller` 與窄 control ports 共用應用入口。畫面預覽、canvas、焦點與 renderer 由 Qt 前端持有。
 
-**邊界。** 共用 owner 不表示開放相同的 remote commands。Dispersive 的 remote 入口目前只讀；Fluxdep 與 Measure 的 remote 各自呼叫與 GUI 相同的 owning commands。本篇不規定各 app 的 run loop。傳輸、診斷投遞與 wire 契約見 [[0068]]。
+**邊界。** 只有 Measure 提供 remote，並呼叫與 GUI 相同的 owning commands。Fluxdep 與 Dispersive 只提供本機 GUI。本篇不規定各 app 的 run loop。傳輸、診斷投遞與 wire 契約見 [[0068]]。
 
 **依據。** 前端若各自管理業務狀態，相同操作就可能走不同的驗證與寫入路徑。共用入口與各前端分工見 [Measure owners](../../lib/zcu_tools/gui/app/measure/README.md#owners) 及下列各節。
 

@@ -1,7 +1,7 @@
-"""Shared transport layer for the GUI apps' remote control + MCP bridges.
+"""App-agnostic transport for GUI remote control and the MCP bridge.
 
-App-agnostic (no app import); all three apps (``measure`` / ``fluxdep`` /
-``dispersive``) build on these. This package is not eager —
+Measure uses this transport. This package does not import app modules or
+eagerly load its submodules —
 each module is imported on demand, so the import-clean primitives stay free of Qt
 even though the transport mechanisms pull it in. Two tiers:
 
@@ -16,10 +16,8 @@ even though the transport mechanisms pull it in. Two tiers:
   ``McpBridge`` + ``run_stdio_loop`` the standalone MCP servers run on now lives in
   ``zcu_tools.mcp.core.bridge`` (a consumer of the wire primitives above).
 
-Each app keeps its own domain: dispatch tables, method specs, the
-``RemoteControlAdapter`` router (its ``route`` seam + event serializers),
-domain commands and queries. Shared dispatch checks the application control
-identity before owner-thread writes. The launchable MCP server bridge (config
-and tool composition) lives under ``zcu_tools.mcp.<app>``; it does not keep a
+Measure owns its dispatch tables, method specs, router and domain commands.
+Shared dispatch checks the application control identity before owner-thread
+writes. The measure MCP server lives under ``zcu_tools.mcp.measure``; it does not keep a
 second copy of application state.
 """

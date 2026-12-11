@@ -3,13 +3,13 @@
 **讀者：** framework-dev。共用 NDJSON RPC 傳輸、排程與連線契約。
 
 This package owns NDJSON framing, typed envelopes, authentication, socket queues,
-owner-scheduler dispatch and diagnostic delivery. Apps supply methods
-and application authority; transport does not own experiment policy.
-`RemoteAppSpec` groups each app's handshake metadata, method registry and reply
-continuations. Socket options, owner scheduler and optional control
-authority remain separate constructor inputs.
+owner-scheduler dispatch and diagnostic delivery. Measure supplies methods and
+application authority; transport does not own experiment policy.
+`RemoteAppSpec` groups handshake metadata, the method registry and reply
+continuations. Socket options, the owner scheduler and a control identity are
+separate, required constructor inputs.
 
-Measure and Fluxdep inject the same `ControlIdentity` used by their Qt frontend.
+Measure injects the same `ControlIdentity` used by its Qt frontend.
 Business methods require holder by default; explicit readonly declarations allow
 observers. Control management and catalog remain callable with their own admission
 rules. Dispatch checks current holder on the owner loop before domain effects.
@@ -18,10 +18,9 @@ specified in [ADR-0070](../../../../docs/adr/0070-control-identity.md).
 
 Reads return current projections, not mutation baselines. MCP does not keep a
 second authority or version table. Authentication, exposure, domain validation,
-busy checks and source-bound operations remain independent. Readonly apps do not
-inject writable control authority.
+busy checks and source-bound operations remain independent.
 
-RPC remains the app's basic control interface. Measure MCP composes RPCs into
+RPC is measure's remote control interface. Measure MCP composes RPCs into
 tools without duplicating the app's state or validation. The Measure GUI owner
 supplies analysis figures to both the GUI and MCP.
 
@@ -69,7 +68,7 @@ startup. Shared remote does not load simulation environments or restore domain
 sessions. Script failures and script-origin device notification policy remain
 with the measure app, while operation facts and outcomes retain their origin.
 
-Session discovery stores one `<app>.json` per running GUI under
+Session discovery stores a `measure.json` entry for the running control socket under
 `utils.cache.user_cache_root()/sessions`. GUI writers and MCP readers must use
 the same user and cache-root environment on the same host. Set
 `ZCU_TOOLS_CACHE_DIR` to a non-empty absolute root path to isolate both discovery

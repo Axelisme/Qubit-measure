@@ -5,6 +5,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 
 import pytest
+from zcu_tools.gui.control_identity import ControlIdentity
 from zcu_tools.gui.event_bus import BaseEventBus
 from zcu_tools.gui.remote.control_service import RemoteAppSpec, RemoteControlServiceBase
 from zcu_tools.gui.remote.errors import ErrorCode, RemoteError
@@ -111,11 +112,13 @@ def test_dispatch_nullable_base_distinguishes_absence_null_and_wrong_type() -> N
                                 nullable=True,
                             ),
                         ),
+                        readonly=True,
                     )
                 },
             ),
         ),
         owner_scheduler=ImmediateOwnerScheduler(),
+        control_identity=ControlIdentity(),
     )
     link = ClientLink("nullable-test", token_required=False)
     service.on_client_open(link)

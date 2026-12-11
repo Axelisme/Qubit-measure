@@ -60,6 +60,30 @@ def test_runtime_initializes_style_before_app_builds_figures(qapp) -> None:
         assert plt.get_fignums() == managers
 
 
+def test_build_control_options_for_local_app() -> None:
+    spec = GuiRuntimeSpec("local-app", "local-app", default_control_port=None)
+
+    assert build_control_options(spec, GuiLaunchOptions(log_root=Path("."))) is None
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        GuiLaunchOptions(log_root=Path("."), control_port=0),
+        GuiLaunchOptions(log_root=Path("."), control_token="token"),
+        GuiLaunchOptions(log_root=Path("."), control_allow_external=True),
+    ],
+    ids=["port", "token", "external"],
+)
+def test_build_control_options_rejects_requests_for_local_app(
+    options: GuiLaunchOptions,
+) -> None:
+    spec = GuiRuntimeSpec("local-app", "local-app")
+
+    with pytest.raises(ValueError, match="local-app does not support remote control"):
+        build_control_options(spec, options)
+
+
 def test_build_control_options_disabled() -> None:
     spec = GuiRuntimeSpec(
         app_name="fluxdep",

@@ -1,8 +1,7 @@
 """Launcher for the dispersive-shift analysis GUI.
 
 Examples:
-    uv run python -m apps.dispersive                       # opens control socket on port 8767
-    uv run python -m apps.dispersive --no-control          # disable the remote-control socket
+    uv run python -m apps.dispersive
     uv run python -m apps.dispersive --project-root .. --entry demo --component Q1
 """
 
@@ -31,16 +30,7 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
         prog="run_dispersive_gui",
         description="Launch the fluxonium dispersive-shift fitting GUI",
     )
-    add_runtime_cli_options(
-        parser,
-        control_port_help=(
-            "Start the remote-control TCP server on this port. Omit to use the "
-            "agreed-upon port 8767 (auto-falls back to an ephemeral port if 8767 "
-            "is taken, advertised via session discovery); pass an explicit port to "
-            "pin it (fast-fails if taken). 0 = OS-assigned ephemeral port. "
-            "Use --no-control to disable the socket entirely."
-        ),
-    )
+    add_runtime_cli_options(parser)
     add_analysis_entry_cli_options(parser)
     return parser.parse_args(argv)
 

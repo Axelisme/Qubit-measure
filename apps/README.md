@@ -14,7 +14,8 @@ Fluxdep 與 dispersive 根將 CLI 以純轉換組成 `AnalysisSelection(project_
 各 analysis behavior 先註冊 lab components，再呼叫 `AnalysisTarget.open(selection)`。
 未指定 entry 時保持未開啟；只有 component 沒有 entry 時報錯，不使用 project callback 或舊 `project` keyword。
 資料根目錄可用 `--project-root` 改變，程式碼與 log 仍以 repo root 定位。
-Control port、log 路徑與 startup 選擇屬於本次程序，不放進 lab 描述。
+三個 app 都有 logging 選項。只有 measure 提供遠端控制與 startup 腳本選項。
+這些設定屬於本次程序，不放進 lab 描述。
 
 在 repo root 執行，下列指令的 `--help` 只解析 CLI，不啟動 GUI：
 
@@ -26,7 +27,7 @@ uv run --directory . --no-sync -- python -m apps.dispersive --help
 
 移除 `--help` 會開啟 GUI。先以 `uv sync --directory . --extra gui` 安裝工作站 profile。
 `scripts/app/run_*_gui.py` 只委派相應 `main(sys.argv[1:])`，Windows `.bat` 直接使用 module 指令。
-MCP 組合根在 [mcp_servers/](../mcp_servers/README.md)。Measure MCP 注入同一種 lab 描述與 GUI module 名稱；兩個 analysis MCP 只注入 module 名稱，由啟動的 GUI behavior 註冊 components。Bridge 不知道使用者腳本路徑。
+[Measure MCP 組合根](../mcp_servers/README.md)注入同一種 lab 描述與 GUI module 名稱。Bridge 不依賴使用者啟動腳本的路徑。
 Lab 欄位與各入口 Protocol 的 owner 見 [ADR-0072](../docs/adr/0072-module-boundaries.md#lab-定義與組合根)。
 Framework 與 lab 不反向 import `apps` 或 `mcp_servers`。依賴由 `.importlinter` 的 `composition-roots-above-framework-and-lab` 約束，見 [ADR-0068](../docs/adr/0068-remote-transport.md)。
 

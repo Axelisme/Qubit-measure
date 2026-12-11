@@ -16,7 +16,6 @@ Component 省略時，以 `entry.aliases().read().require_valid()` 取得 global
 AnalysisTarget 保留 absolute result_root、entry、component 與 ResultEntry resource。
 `predictor_path` 回傳選定 component 的 predictor JSON 路徑。
 分析透過 `entry.parameters()` 取得 global 參數，並使用 predictor/dispersive 路徑與 ledger，不呼叫 Database Save。
-`target_payload` 產生 entry/component/Result 路徑投影，未開 entry 時欄位為 null。
 `require_target` 在未開 entry 時以 no_entry 拒絕寫入。
 
 `entry_dialog.EntryDialog` 提供 Project root、Entry 與 Component 選單。

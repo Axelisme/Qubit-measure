@@ -32,7 +32,6 @@ from zcu_tools.gui.app.fluxdep.ui.interactive.selector import SelectorWidget
 from zcu_tools.gui.app.fluxdep.ui.main_window import MainWindow
 from zcu_tools.gui.event_bus import EventOrigin
 from zcu_tools.gui.expected_error import FailedPreconditionError
-from zcu_tools.gui.remote.rpc_endpoint import ClientLink
 from zcu_tools.gui.session.adapters.qt_progress_transport import QtProgressTransport
 from zcu_tools.gui.session.services.progress import ProgressService
 
@@ -45,7 +44,6 @@ from tests.gui.app.fluxdep._window import (
     choose_file,
     click_fit_stage,
     command,
-    current_page,
     filter_button,
     fit_panel,
     fit_stage_button,
@@ -57,11 +55,6 @@ from tests.gui.app.fluxdep._window import (
     show_page,
     spectra_list,
     stage_button,
-)
-from tests.gui.app.fluxdep.remote._route_harness import (
-    RouteHarness,
-    copy_sources,
-    remote_owner,
 )
 
 
@@ -235,27 +228,6 @@ def test_remote_viewer_show_display_is_disabled_but_toolbar_zooms_until_reclaim(
     assert toolbar.isEnabled()
 
 
-def test_remote_page_switch_keeps_agent_filter_session(window):
-    view, ctrl = window
-    with remote_owner(ctrl) as (route, link):
-        assert route.request(link, "selection.interactive.open")["ok"]
-        assert current_page(view) == "fit"
-        panel = fit_panel(view)
-        assert panel is not None and panel.current_tab == "filter"
-        assert panel.findChild(SelectorWidget) is not None
-        active = ctrl.interactive.inspect_selection()
-        assert active is not None
-        show_page(view, "spectra")
-        # Leaving Fit retires the Filter view (deferred Qt deletion) but not its input.
-        QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
-        assert panel.findChild(SelectorWidget) is None
-        assert ctrl.interactive.inspect_selection() == active
-        show_page(view, "fit")
-        assert panel.current_tab == "filter"
-        assert panel.findChild(SelectorWidget) is not None
-        assert ctrl.interactive.inspect_selection() == active
-
-
 @pytest.mark.parametrize("owner", ["load", "export", "result"])
 @pytest.mark.parametrize("cancel", [False, True])
 def test_local_chooser_preserves_path_and_cancel_contract(
@@ -295,31 +267,18 @@ def test_local_chooser_preserves_path_and_cancel_contract(
 
 
 @pytest.mark.parametrize("cancel", [False, True])
-def test_search_db_chooser_is_non_blocking_and_holds_local_while_open(
-    qapp, tmp_path, cross_controller, search_database_hdf5, cancel
-):
-    harness = copy_sources(RouteHarness.create(str(tmp_path)), cross_controller)
+def test_search_db_chooser_is_non_blocking(window, search_database_hdf5, cancel):
+    view, ctrl = window
     # A published Filter unlocks Search, whose form holds Browse….
-    harness.ctrl.set_selection(np.ones(4, dtype=np.bool_))
-    view = MainWindow(harness.ctrl)
-    view.show()
+    ctrl.set_selection(np.ones(4, dtype=np.bool_))
+    show_page(view, "fit")
+    panel = fit_panel(view)
+    assert panel is not None
+    panel.show_tab("search")
+    field = named(panel, QLineEdit, "fluxdep.fit.search_db")
+    before = field.text()
+    chooser = open_chooser(button(panel, "Browse…").click)
     try:
-        show_page(view, "fit")
-        panel = fit_panel(view)
-        assert panel is not None
-        panel.show_tab("search")
-        field = named(panel, QLineEdit, "fluxdep.fit.search_db")
-        before = field.text()
-        browse = button(panel, "Browse…")
-        chooser = open_chooser(browse.click)
-        # An open Local chooser refuses an agent's owner connection.
-        link = ClientLink("agent", token_required=False)
-        harness.service.on_client_open(link)
-        harness.links.append(link)
-        refused = harness.request(link, "control.connect", label="agent", mode="owner")
-        assert refused["ok"] is False
-        assert refused["error"].get("reason") == "local_busy"
-        assert harness.ctrl.control_identity.status().holder == "gui"
         if cancel:
             chooser.reject()
             assert field.text() == before
@@ -328,14 +287,9 @@ def test_search_db_chooser_is_non_blocking_and_holds_local_while_open(
             chooser.accept()
             assert field.text() == search_database_hdf5
         assert QApplication.activeModalWidget() is None
-        accepted = harness.request(link, "control.connect", label="agent", mode="owner")
-        assert accepted["ok"], accepted
     finally:
-        harness.ctrl.control_identity.reclaim_local()
-        view.close()
-        view.deleteLater()
-        qapp.processEvents()
-        harness.close()
+        if QApplication.activeModalWidget() is chooser:
+            chooser.reject()
 
 
 def _selector_count(panel) -> int:
