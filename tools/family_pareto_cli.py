@@ -1,30 +1,31 @@
-"""Command options and run provenance for the family Pareto tool."""
+"""Command options and scenario paths for the family Pareto tool."""
 
 import argparse
-import subprocess
 from pathlib import Path
 
+from tools.family_pareto_results import ALL_FAMILIES
 from tools.family_pareto_storage import local_data_directory
 
 
-def tested_state() -> dict[str, str | bool]:
-    """Read Git HEAD/tree/dirty facts through the external Git process boundary."""
+def parse_families(names: str | None, *, checking_references: bool) -> tuple[str, ...]:
+    """Validate the family selection for this CLI mode."""
+    if names is None:
+        return ALL_FAMILIES
+    if checking_references:
+        raise ValueError("--families cannot be combined with --check-references")
+    families = tuple(dict.fromkeys(names.split(",")))
+    unknown = [name for name in families if name not in ALL_FAMILIES]
+    if unknown:
+        raise ValueError(
+            f"Unknown families: {unknown}. Legal names: {', '.join(ALL_FAMILIES)}"
+        )
+    return families
 
-    def git(*args: str) -> str:
-        return subprocess.check_output(["git", *args], text=True).strip()
 
-    return {
-        "head": git("rev-parse", "HEAD"),
-        "tree": git("rev-parse", "HEAD^{tree}"),
-        "dirty": bool(git("status", "--porcelain")),
-        "cwd": str(Path.cwd()),
-    }
-
-
-def scenario_paths(args: argparse.Namespace, run_id: str) -> None:
-    """Fill default paths for an explicitly selected scenario."""
+def scenario_paths(args: argparse.Namespace, run_id: str) -> tuple[Path, Path] | None:
+    """Fill scenario defaults and return the summary output and comparison paths."""
     if args.scenario is None:
-        return
+        return None
     if args.reference_cache is None:
         args.reference_cache = local_data_directory() / "references"
     if args.output is None or (
@@ -36,14 +37,15 @@ def scenario_paths(args: argparse.Namespace, run_id: str) -> None:
         args.output = args.output or directory / "matrix.json"
         args.summary = args.summary or directory / "report.md"
         args.partial_output = args.partial_output or directory / "journal.jsonl"
-    args.summary_output = args.summary_output or args.output.with_name("summary.json")
-    args.compare_summary = args.compare_summary or (
+    summary_output: Path = args.summary_output or args.output.with_name("summary.json")
+    compare_summary: Path = args.compare_summary or (
         Path(__file__).parent
         / "data"
         / "family_pareto"
         / "summaries"
         / f"{args.scenario}.json"
     )
+    return summary_output, compare_summary
 
 
 def parse_command(argv: list[str] | None) -> argparse.Namespace:

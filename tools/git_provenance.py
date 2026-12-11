@@ -23,5 +23,30 @@ def read_snapshot_revision(checkout: Path) -> SnapshotRevision:
     return SnapshotRevision(commit=commit, dirty=dirty)
 
 
+@dataclass(frozen=True)
+class TestedState:
+    """HEAD, its tree, and porcelain status from the recorded Git directory."""
+
+    head: str
+    tree: str
+    dirty: bool
+    cwd: str
+
+
+def read_tested_state(checkout: Path) -> TestedState:
+    """Read measurement provenance from checkout, honoring normal Git status.
+
+    Git errors propagate. Unlike snapshot capture, untracked file reporting
+    follows the checkout's Git configuration.
+    """
+    checkout = checkout.resolve()
+    return TestedState(
+        head=_git(checkout, "rev-parse", "HEAD"),
+        tree=_git(checkout, "rev-parse", "HEAD^{tree}"),
+        dirty=bool(_git(checkout, "status", "--porcelain")),
+        cwd=str(checkout),
+    )
+
+
 def _git(checkout: Path, *args: str) -> str:
     return subprocess.check_output(["git", *args], cwd=checkout, text=True).strip()

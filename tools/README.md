@@ -637,6 +637,12 @@ Each entry records `name`, `physical_sha256`, `oracle_sha256`, `metadata_sha256`
 `key`, `convergence_error`, `wall_seconds` and `cpu_seconds`. Success returns 0 without measurement; a miss returns nonzero.
 The checker neither solves references nor fills the cache.
 
+Python callers can pass `prepare_pareto(argv)` to `run_pareto(request, tested_state=state)`.
+The CLI reads `read_tested_state(Path.cwd())` once after preparation. Reference checks
+and measurements record that state in their existing output formats. Outside a checkout,
+pass explicit cache and output paths instead of relying on the shared Git-based defaults.
+Prepare a fresh request for each attempt, and use a new journal path when specifying one.
+
 Reference production belongs to the tests-side entry point described under
 [Freeze numeric scenes](#freeze-numeric-scenes). Solver work needs separate
 cost approval. The consumer has no `--prepare-references`, `--freeze-inputs`,

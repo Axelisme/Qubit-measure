@@ -272,8 +272,9 @@ def prepared_child(
         Engine,
     )
 
-    from tools.family_pareto import select_inputs, tested_state
+    from tools.family_pareto import select_inputs
     from tools.family_pareto_reference import ReferenceCache, load_references
+    from tools.git_provenance import read_tested_state
 
     (selected,) = select_inputs(
         config.index, config.scenario, scene_cache=config.scene_cache
@@ -320,7 +321,7 @@ def prepared_child(
         records=[selected.identity],
         segment_numeric_version=SEGMENT_NUMERIC_VERSION,
         provenance={
-            **tested_state(),
+            **asdict(read_tested_state(Path.cwd())),
             "interpreter": sys.executable,
             "python": sys.version,
             "numba_cache_dir": os.environ.get("NUMBA_CACHE_DIR", ""),
