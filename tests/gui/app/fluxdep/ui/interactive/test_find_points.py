@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 from matplotlib.backend_bases import MouseButton, MouseEvent
 from qtpy.QtWidgets import QCheckBox, QComboBox, QLabel, QSlider
-from zcu_tools.analysis.fluxdep.stroke import BrushTool
+from zcu_tools.analysis.fluxdep.stroke import BrushPoint, BrushStroke, BrushTool
 from zcu_tools.analysis.fluxdep.twotone import (
     TwoTonePickView,
     analyze_twotone_pick,
@@ -92,7 +92,7 @@ def presented(
     qapp.processEvents()
 
 
-def test_command_controls_undo_and_tool_history_share_session(presented) -> None:
+def test_actions_controls_undo_and_tool_history_share_session(presented) -> None:
     widget, _queue, ctrl = presented
     context = ctrl.interactive.current_twotone_pick()
     assert context is not None
@@ -108,8 +108,8 @@ def test_command_controls_undo_and_tool_history_share_session(presented) -> None
     assert state.threshold == before.threshold
     assert state.width == before.width
     assert state.mode == before.mode
-    context.plugin.execute_command(
-        context.session, "set_tool", {"width": 0.03, "mode": "erase"}
+    context.plugin.set_tool.execute(
+        context.session, BrushTool(width=0.03, mode="erase")
     )
     assert slider(widget, "Brush width").value() == 30
     assert combo(widget, "Operation").currentText() == "Erase"
@@ -191,7 +191,7 @@ def mouse(widget: FindPointsWidget, name: str, x: float, y: float) -> MouseEvent
     )
 
 
-def test_drag_collects_preview_then_one_release_matches_vertices_command(
+def test_drag_collects_preview_then_one_release_matches_stroke_action(
     presented,
 ) -> None:
     widget, _queue, ctrl = presented
@@ -215,15 +215,11 @@ def test_drag_collects_preview_then_one_release_matches_vertices_command(
     assert observed == [True]
     peer = TwoTonePickPlugin(context.plugin.inputs)
     peer_session = peer.open(ManualOwnerScheduler())
-    peer.execute_command(
-        peer_session,
-        "stroke",
-        {
-            "vertices": [[event.xdata, event.ydata] for event in events],
-            "width": 0.03,
-            "mode": "erase",
-        },
-    )
+    vertices: list[BrushPoint] = []
+    for event in events:
+        assert event.xdata is not None and event.ydata is not None
+        vertices.append(BrushPoint(event.xdata, event.ydata))
+    peer.stroke.execute(peer_session, BrushStroke(tuple(vertices), 0.03, "erase"))
     np.testing.assert_array_equal(
         context.session.snapshot().mask, peer_session.snapshot().mask
     )
@@ -245,8 +241,8 @@ def test_outside_release_finishes_once_and_tool_is_captured_on_press(presented) 
     press_x = float(context.plugin.inputs.spectrum.dev_values[12])
     press = mouse(widget, "button_press_event", press_x, 4.8)
     widget.canvas.callbacks.process(press.name, press)
-    context.plugin.execute_command(
-        context.session, "set_tool", {"width": 0.004, "mode": "select"}
+    context.plugin.set_tool.execute(
+        context.session, BrushTool(width=0.004, mode="select")
     )
     release = MouseEvent(
         "button_release_event", widget.canvas, -10, -10, button=MouseButton.LEFT

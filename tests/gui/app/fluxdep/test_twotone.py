@@ -1,8 +1,8 @@
-"""TwoTone actions and command callers share atomic selection and history."""
+"""TwoTone actions commit selections and undo history through a Session."""
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from functools import partial
 
 import numpy as np
 import pytest
@@ -71,18 +71,16 @@ def assert_same_state(actual: TwoTonePickState, expected: TwoTonePickState) -> N
 
 
 @pytest.mark.parametrize("mode", ["select", "erase"])
-def test_command_and_typed_stroke_share_kernel_and_single_commit(
+def test_stroke_matches_kernel_and_commits_once(
     twotone_inputs: TwoToneInputs, mode: BrushMode
 ) -> None:
     plugin = TwoTonePickPlugin(twotone_inputs)
-    action_session = plugin.open(ManualOwnerScheduler())
-    command_session = plugin.open(ManualOwnerScheduler())
+    session = plugin.open(ManualOwnerScheduler())
     if mode == "erase":
-        plugin.perform_on_all.execute(action_session, None)
-        plugin.perform_on_all.execute(command_session, None)
+        plugin.perform_on_all.execute(session, None)
     vertices = (BrushPoint(-0.8, 4.6), BrushPoint(0.8, 5.0))
     payload = BrushStroke(vertices, 0.03, mode)
-    before = action_session.snapshot()
+    before = session.snapshot()
     expected_mask = before.mask.copy()
     spectrum = twotone_inputs.spectrum
     apply_mask_stroke(
@@ -94,29 +92,15 @@ def test_command_and_typed_stroke_share_kernel_and_single_commit(
         select=mode == "select",
     )
     observed: list[TwoTonePickState] = []
-    action_session.subscribe(lambda: observed.append(action_session.snapshot()))
-    plugin.stroke.execute(action_session, payload)
-    plugin.execute_command(
-        command_session,
-        "stroke",
-        {
-            "vertices": [[point.x, point.y] for point in vertices],
-            "width": 0.03,
-            "mode": mode,
-        },
-    )
+    session.subscribe(lambda: observed.append(session.snapshot()))
+    plugin.stroke.execute(session, payload)
     assert len(observed) == 1
-    assert_same_state(action_session.snapshot(), command_session.snapshot())
-    np.testing.assert_array_equal(action_session.snapshot().mask, expected_mask)
+    np.testing.assert_array_equal(session.snapshot().mask, expected_mask)
     assert expected_mask.any()
     assert not expected_mask.all()
-    result = analyze_twotone_pick(twotone_inputs, action_session.snapshot())
-    other = analyze_twotone_pick(twotone_inputs, command_session.snapshot())
-    np.testing.assert_array_equal(result.dev_values, other.dev_values)
-    np.testing.assert_array_equal(result.freqs, other.freqs)
-    assert_same_state(action_session.undo(), before)
+    assert_same_state(session.undo(), before)
     with pytest.raises(FailedPreconditionError):
-        action_session.undo()
+        session.undo()
 
 
 @pytest.mark.parametrize("tool_before_stroke", [False, True])
@@ -130,7 +114,7 @@ def test_tool_update_preserves_undo_snapshot(
     assert not session.can_undo()
     plugin.stroke.execute(session, BrushStroke((BrushPoint(0.0, 4.8),), 0.02, "erase"))
     if not tool_before_stroke:
-        plugin.execute_command(session, "set_tool", {"width": 0.05, "mode": "select"})
+        plugin.set_tool.execute(session, BrushTool(width=0.05, mode="select"))
     restored = session.undo()
     np.testing.assert_array_equal(restored.mask, seed.mask)
     assert restored.width == 0.004
@@ -145,7 +129,7 @@ def test_tools_without_history_and_pure_projection_never_create_history(
 ) -> None:
     plugin = TwoTonePickPlugin(twotone_inputs)
     session = plugin.open(ManualOwnerScheduler())
-    plugin.execute_command(session, "set_tool", {"width": 0.004})
+    plugin.set_tool.execute(session, BrushTool(width=0.004))
     before = session.snapshot()
     view = project_twotone_pick(twotone_inputs, before)
     assert not session.can_undo()
@@ -157,24 +141,24 @@ def test_tools_without_history_and_pure_projection_never_create_history(
 
 
 @pytest.mark.parametrize(
-    "command",
+    "settings",
     [
-        {"threshold": 2.0},
-        {"sigma": 2.0},
-        {"sigma": 0.0, "smooth_method": "wavelet"},
-        {"sigma": 0.001, "smooth_method": "gaussian"},
-        {"smooth_method": "gaussian"},
-        {"threshold": 1.5, "sigma": 0.5, "smooth_method": "gaussian"},
+        TwoToneSettings(threshold=2.0),
+        TwoToneSettings(sigma=2.0),
+        TwoToneSettings(sigma=0.0, smooth_method="wavelet"),
+        TwoToneSettings(sigma=0.001, smooth_method="gaussian"),
+        TwoToneSettings(smooth_method="gaussian"),
+        TwoToneSettings(threshold=1.5, sigma=0.5, smooth_method="gaussian"),
     ],
 )
 def test_detector_updates_use_existing_numerical_owner_and_undo(
-    twotone_inputs: TwoToneInputs, command: Mapping[str, object]
+    twotone_inputs: TwoToneInputs, settings: TwoToneSettings
 ) -> None:
     plugin = TwoTonePickPlugin(twotone_inputs)
     session = plugin.open(ManualOwnerScheduler())
     plugin.perform_on_all.execute(session, None)
     before = session.snapshot()
-    plugin.execute_command(session, "set_settings", command)
+    plugin.set_settings.execute(session, settings)
     state = session.snapshot()
     result = analyze_twotone_pick(twotone_inputs, state)
     spectrum = twotone_inputs.spectrum
@@ -208,69 +192,67 @@ def test_fill_clear_and_positional_changes_are_not_net_counts(
     assert view.result.dev_values.size == 0
     assert view.mask_removed == session.snapshot().mask.size
     assert view.removed_points.shape == (original.dev_values.size, 2)
-    plugin.execute_command(session, "set_tool", {"mode": "select"})
+    plugin.set_tool.execute(session, BrushTool(mode="select"))
     plugin.perform_on_all.execute(session, None)
     selected = project_twotone_pick(twotone_inputs, session.snapshot())
     assert selected.mask_added == session.snapshot().mask.size
     assert selected.added_points.shape == (original.dev_values.size, 2)
     np.testing.assert_array_equal(selected.result.dev_values, original.dev_values)
     np.testing.assert_array_equal(selected.result.freqs, original.freqs)
-    plugin.execute_command(session, "set_tool", {"mode": "erase"})
-    plugin.execute_command(session, "perform_on_all", {})
+    plugin.set_tool.execute(session, BrushTool(mode="erase"))
+    plugin.perform_on_all.execute(session, None)
     assert not session.snapshot().mask.any()
     session.undo()
     assert session.snapshot().mask.all()
 
 
 @pytest.mark.parametrize(
-    ("name", "params"),
+    "payload",
     [
-        ("set_settings", {}),
-        ("set_settings", {"threshold": None}),
-        ("set_settings", {"threshold": True}),
-        ("set_settings", {"threshold": 0}),
-        ("set_settings", {"threshold": 21}),
-        ("set_settings", {"threshold": float("nan")}),
-        ("set_settings", {"threshold": float("inf")}),
-        ("set_settings", {"threshold": 10**1000}),
-        ("set_settings", {"sigma": -1}),
-        ("set_settings", {"sigma": 6}),
-        ("set_settings", {"sigma": 0.0, "smooth_method": "gaussian"}),
-        ("set_settings", {"sigma": 1e-300, "smooth_method": "gaussian"}),
-        ("set_settings", {"smooth_method": "other"}),
-        ("set_settings", {"unknown": 1}),
-        ("set_tool", {}),
-        ("set_tool", {"width": -1}),
-        ("set_tool", {"width": 0.2}),
-        ("set_tool", {"width": True}),
-        ("set_tool", {"mode": "other"}),
-        ("stroke", {"vertices": [], "width": 0.03, "mode": "erase"}),
-        ("stroke", {"vertices": [[0.0, 4.8]], "width": 0.03}),
-        ("stroke", {"vertices": [[True, 4.8]], "width": 0.03, "mode": "erase"}),
-        ("stroke", {"vertices": [[0.0, float("inf")]], "width": 0.03, "mode": "erase"}),
-        (
-            "stroke",
-            {"vertices": [[-1.0, 4.8], [1.0, 4.8]], "width": 1e-9, "mode": "erase"},
+        pytest.param(TwoToneSettings(), id="empty-settings-update"),
+        pytest.param(TwoToneSettings(threshold=0.0), id="threshold-below-range"),
+        pytest.param(TwoToneSettings(threshold=21.0), id="threshold-above-range"),
+        pytest.param(TwoToneSettings(threshold=float("nan")), id="nan-threshold"),
+        pytest.param(TwoToneSettings(threshold=float("inf")), id="infinite-threshold"),
+        pytest.param(TwoToneSettings(sigma=-1.0), id="negative-sigma"),
+        pytest.param(TwoToneSettings(sigma=6.0), id="sigma-above-range"),
+        pytest.param(
+            TwoToneSettings(sigma=0.0, smooth_method="gaussian"),
+            id="gaussian-zero-sigma",
         ),
-        (
-            "stroke",
-            {"vertices": [[-1.0, 4.8], [1.0, 4.8]], "width": 0.0, "mode": "erase"},
+        pytest.param(
+            TwoToneSettings(sigma=1e-300, smooth_method="gaussian"),
+            id="gaussian-sigma-below-range",
         ),
-        ("clear", {"unknown": 1}),
-        ("perform_on_all", {"mode": "erase"}),
-        ("unknown", {}),
+        pytest.param(BrushTool(), id="empty-tool-update"),
+        pytest.param(BrushTool(width=-1.0), id="negative-width"),
+        pytest.param(BrushTool(width=0.2), id="width-above-range"),
+        pytest.param(
+            BrushStroke((BrushPoint(-1.0, 4.8), BrushPoint(1.0, 4.8)), 1e-9, "erase"),
+            id="stroke-exceeds-sample-budget",
+        ),
+        pytest.param(
+            BrushStroke((BrushPoint(-1.0, 4.8), BrushPoint(1.0, 4.8)), 0.0, "erase"),
+            id="moving-zero-width-stroke",
+        ),
     ],
 )
-def test_invalid_commands_preserve_full_state_and_history(
-    twotone_inputs: TwoToneInputs, name: str, params: Mapping[str, object]
+def test_invalid_actions_preserve_full_state_and_history(
+    twotone_inputs: TwoToneInputs, payload: TwoToneSettings | BrushTool | BrushStroke
 ) -> None:
     plugin = TwoTonePickPlugin(twotone_inputs)
     session = plugin.open(ManualOwnerScheduler())
     seed = session.snapshot()
     plugin.clear.execute(session, None)
     before = session.snapshot()
+    if isinstance(payload, TwoToneSettings):
+        apply_edit = partial(plugin.set_settings.execute, session, payload)
+    elif isinstance(payload, BrushTool):
+        apply_edit = partial(plugin.set_tool.execute, session, payload)
+    else:
+        apply_edit = partial(plugin.stroke.execute, session, payload)
     with pytest.raises(InvalidInputError) as error:
-        plugin.execute_command(session, name, params)
+        apply_edit()
     assert error.value.category is ExpectedErrorCategory.INVALID_INPUT
     assert_same_state(session.snapshot(), before)
     assert_same_state(session.undo(), seed)

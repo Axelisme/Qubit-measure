@@ -112,6 +112,7 @@ Processed checkpoint 的單儀器 offset 已含當時其他儀器的貢獻，與
   State 後 emit 對應事件。service 保持純（不碰 bus），Controller 是協調層。
   不持有 measure 的 run、硬體 device manager 或多 tab 生命週期。
 - [`interactive.py`](interactive.py)： Qt-free `FluxDepInteractiveOwner` 每張譜保存一份 live 定線／OneTone／TwoTone context 與 Undo，跨譜 Filter 全域一份。GUI controls 使用 `gui.interactive` 的 Actions／Session。
+  OneTone、TwoTone 與跨譜 Filter 的本機控制項直接呼叫型別化 Action，不宣告遠端命令。
   Active 只決定顯示。切換不退休草稿。
   Window close dispose 全部 contexts 並 quiesce runner；view detach 不終止 Session。
 - [`event_bus.py`](event_bus.py)： fluxdep 的 payload 型別，掛在共用 `BaseEventBus`

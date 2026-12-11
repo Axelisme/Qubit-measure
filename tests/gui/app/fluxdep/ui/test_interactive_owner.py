@@ -48,12 +48,10 @@ def test_local_reopens_completed_point_picker_and_gui_uses_same_session(
     stage_button(window, "sample").click()
     if spec_type == "OneTone":
         context = ctrl.interactive.begin_onetone_pick(name)
-        context.plugin.execute_command(
-            context.session, "set_threshold", {"threshold": 0.5}
-        )
+        context.plugin.set_threshold.execute(context.session, 0.5)
     else:
         context = ctrl.interactive.begin_twotone_pick(name)
-        context.plugin.execute_command(context.session, "clear", {})
+        context.plugin.clear.execute(context.session, None)
     widget = editor(window)
     if spec_type == "OneTone":
         assert isinstance(widget, OneToneWidget)
