@@ -434,14 +434,6 @@ class _BoundWaveformAssetInfo:
         """Read current asset duration in microseconds, propagating read errors."""
         return float(self.samples(data_key).time[-1])
 
-    def exists(self, data_key: str) -> bool:
-        """Check for a valid key's file without opening it; invalid keys are absent."""
-        try:
-            path = _asset_path(self.directory, data_key)
-        except ArbWaveformError:
-            return False
-        return path.exists()
-
     def path_for(self, data_key: str) -> Path:
         """Return the existing asset path in this binding's absolute directory.
 
