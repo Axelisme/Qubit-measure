@@ -6,6 +6,7 @@ from collections.abc import Callable, Generator
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from itertools import count
+from multiprocessing import active_children
 from pathlib import Path
 from threading import Event
 
@@ -64,10 +65,10 @@ def test_observer_keeps_first_slow_sample_when_the_next_evolve_fails() -> None:
 
 
 @dataclass
-class _InterruptThirdEvolve:
+class _InterruptEvolve:
     density: NDArray[np.complex128]
     parent_pid: int
-    block: bool
+    blocked_pid: Path | None
     calls: int = 0
 
     @contextmanager
@@ -76,11 +77,13 @@ class _InterruptThirdEvolve:
             if os.getpid() == self.parent_pid:
                 raise AssertionError("policy ran in the table process")
             self.calls += 1
-            if family == "t4" and self.calls == 3:
-                if self.block:
+            if family == "t4":
+                if self.blocked_pid is not None and self.calls == 6:
+                    self.blocked_pid.write_text(str(os.getpid()))
                     # No producer can signal this event; only killing the worker ends it.
                     Event().wait()
-                raise EOFError("Engine collaborator failed")
+                if self.blocked_pid is None and self.calls == 3:
+                    raise EOFError("Engine collaborator failed")
             paths = PathDiagnostics(
                 segments_by_kernel={family: 1}, duration_ns_by_kernel={family: 1.0}
             )
@@ -104,10 +107,11 @@ def test_table_keeps_progress_on_an_interrupted_evolve(
     cache = tmp_path / "cache"
     write_test_cache(inputs, cache)
     # The CLI has no session injection; delegate to the real runner with a
-    # session opener that interrupts one policy after two completed samples.
+    # session opener that blocks the first warmup or raises on the third sample.
     with closing((scene := inputs[0].build()).source):
         density = engine_reference(scene).density
-    opener = _InterruptThirdEvolve(density, os.getpid(), block)
+    blocked_pid = tmp_path / "blocked.pid"
+    opener = _InterruptEvolve(density, os.getpid(), blocked_pid if block else None)
 
     def measure(
         items: list[Input],
@@ -156,10 +160,9 @@ def test_table_keeps_progress_on_an_interrupted_evolve(
     events = [json.loads(line) for line in journal.read_text().splitlines()]
     assert events[0]["event"] == "run_start"
     assert events[0]["status"] == "partial"
-    assert (
-        sum(event["event"] == "sample" and event["family"] == "t4" for event in events)
-        == 2
-    )
+    assert sum(
+        event["event"] == "sample" and event["family"] == "t4" for event in events
+    ) == (5 if block else 2)
     if not block:
         assert output.read_text() == "previous complete output"
         assert summary.read_text() == "previous complete summary"
@@ -168,10 +171,13 @@ def test_table_keeps_progress_on_an_interrupted_evolve(
         assert events[-1]["error"] == "Engine collaborator failed"
         assert not any(event.get("family") == "dop853" for event in events)
         return
+    assert int(blocked_pid.read_text()) not in {
+        child.pid for child in active_children()
+    }
     (row,) = json.loads(output.read_text())["inputs"]
     timed_out, following, _default = row["policies"]
     assert timed_out["status"] == "timeout"
-    assert timed_out["timeout"] == {"seconds": 0.5, "evolve_number": 3}
+    assert timed_out["timeout"] == {"seconds": 0.5, "evolve_number": 6}
     assert timed_out["error"] is None and timed_out["modes"] == []
     assert timed_out["unavailable"] is None
     assert following["family"] == "dop853" and following["status"] == "qualified"

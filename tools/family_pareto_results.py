@@ -4,7 +4,7 @@ The measurement runner, saved report renderer and scenario summaries share
 these records. Comparison rules never construct a source or read a clock.
 """
 
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from typing import Literal
 
 import numpy as np
@@ -385,6 +385,22 @@ class InputResult:
             }
             for target, cells in self.dominators.items()
         }
+
+
+def policy_data(result: FamilyResult) -> dict[str, object]:
+    """Serialize a policy and its derived status for a matrix or journal."""
+    return {**asdict(result), "status": result.status}
+
+
+def row_data(row: InputResult) -> dict[str, object]:
+    """Serialize one row with explicit policy statuses and unmeasured values."""
+    return {
+        **asdict(row),
+        "policies": [policy_data(policy) for policy in row.policies],
+        "fixed_default_group": (
+            policy_data(row.fixed_default_group) if row.fixed_default_group else None
+        ),
+    }
 
 
 def timing_equivalents(rows: list[FamilyResult]) -> dict[str, dict[str, list[str]]]:

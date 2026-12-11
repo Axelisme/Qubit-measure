@@ -4,15 +4,12 @@ from __future__ import annotations
 
 import argparse
 import logging
-import os
-import platform
 import sys
 from collections.abc import Callable, Generator, Mapping
 from contextlib import AbstractContextManager, closing, contextmanager, nullcontext
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timezone
 from functools import partial
-from importlib.metadata import version
 from math import isclose, isfinite
 from pathlib import Path
 from statistics import median
@@ -34,6 +31,7 @@ from zcu_tools.simulate.evolution import (
 
 from tools.family_pareto_cli import (
     DEFAULT_EVOLVE_TIMEOUT,
+    execution_metadata,
     parse_command,
     scenario_paths,
 )
@@ -52,7 +50,6 @@ from tools.family_pareto_report import render_summary as render_summary
 from tools.family_pareto_results import (
     ACCURACY_LIMIT,
     ALL_FAMILIES,
-    DIRECTLY_RETAINED,
     EvolveTimeout,
     FamilyResult,
     InputResult,
@@ -61,6 +58,8 @@ from tools.family_pareto_results import (
     Sample,
     density_error,
     dominance,
+    policy_data,
+    row_data,
     timing_equivalents,
 )
 from tools.family_pareto_results import mode_error as _mode_error
@@ -646,20 +645,6 @@ def _measure_fixed_observed(
     )
 
 
-def _policy_data(result: FamilyResult) -> dict[str, object]:
-    return {**asdict(result), "status": result.status}
-
-
-def _row_data(row: InputResult) -> dict[str, object]:
-    return {
-        **asdict(row),
-        "policies": [_policy_data(policy) for policy in row.policies],
-        "fixed_default_group": (
-            _policy_data(row.fixed_default_group) if row.fixed_default_group else None
-        ),
-    }
-
-
 def _run_policy(
     item: Input,
     empty_result: FamilyResult,
@@ -680,7 +665,7 @@ def _run_policy(
         event="policy_result",
         input=item.name,
         family=family,
-        result=_policy_data(result),
+        result=policy_data(result),
     )
     return result
 
@@ -803,7 +788,7 @@ def run_table(
             progress,
             event="input_complete",
             input=item.name,
-            result=_row_data(rows[-1]),
+            result=row_data(rows[-1]),
         )
         print(
             f"{index + 1}/{len(inputs)} {item.name}: "
@@ -968,62 +953,10 @@ def main(argv: list[str] | None = None) -> int:
                 "tools.family_pareto",
                 *(sys.argv[1:] if argv is None else argv),
             ],
-            "libraries": {
-                "python": platform.python_version(),
-                **{
-                    name: version(name)
-                    for name in ("zcu-tools", "numpy", "scipy", "numba", "pydantic")
-                },
-            },
-            "native_thread_settings": {
-                name: os.environ.get(name)
-                for name in (
-                    "OMP_NUM_THREADS",
-                    "OPENBLAS_NUM_THREADS",
-                    "MKL_NUM_THREADS",
-                    "NUMBA_NUM_THREADS",
-                )
-            },
-            "measurement": {
-                "entry": "routing.evolve",
-                "evolve_timeout_seconds": args.evolve_timeout,
-                "telemetry": True,
-                "dominance_cpu_source": "process_time around complete routing.evolve",
-                "family_cpu_source": "FamilyRouting prepare_cpu_s/apply_cpu_s, calling-thread CPU",
-                "budget": 1e-3,
-                "workers": 1,
-                "maximum_samples_per_mode": 5,
-                "slow_first_evolve_wall_seconds": 60,
-                "slow_clear_history": "unmeasured; n=0; no median or dominance",
-                "slow_retain_history": "same session immediately after first evolve; n=1",
-                "reference_cache_only": True,
-                "reference_cache": str(args.reference_cache)
-                if args.reference_cache
-                else None,
-                "reference_total_wall_seconds": sum(
-                    row.oracle_wall_seconds for row in rows
-                ),
-                "reference_total_cpu_seconds": sum(
-                    row.oracle_cpu_seconds for row in rows
-                ),
-                "warmups_per_warm_mode": 2,
-                "oracle_coarse": [2e-10, 2e-12],
-                "oracle_fine": [2e-12, 2e-14],
-                "oracle_convergence_limit": 2e-6,
-                "accuracy_limit": ACCURACY_LIMIT,
-                "dominance": (
-                    "both policies' maximum complete-sequence final density errors "
-                    f"<= accuracy_limit ({ACCURACY_LIMIT:g}); qualified policies "
-                    "are equally accurate; neither policy is default/fixed or "
-                    f"directly retained ({', '.join(sorted(DIRECTLY_RETAINED))}); "
-                    "per shared measured mode and wall/CPU metric, "
-                    "competitor_time < .9 * target_time"
-                ),
-                "unavailable_exception": "NoValidKernel",
-            },
+            **execution_metadata(args.reference_cache, args.evolve_timeout, rows),
             "inputs": [
                 {
-                    **_row_data(row),
+                    **row_data(row),
                     "dominance_same_companions": row.dominance_same_companions,
                 }
                 for row in rows
