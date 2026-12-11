@@ -105,7 +105,9 @@ inline void step_origin(__local Scratch *work, __constant const double *energies
 }
 
 inline void derivative(__local Scratch *work, __global float2 *out,
-                       __constant const float2 *operators, __constant const float *bath) {
+                       __constant const float2 *operators, __constant const float *bath,
+                       __global const int *transfer_offsets, __global const int *transfer_sources,
+                       __global const float2 *transfer_coefficients) {
     int lane = get_local_id(0);
     for (int q = lane; q < Q; q += WG) {
         float2 h = (float2)(0);
@@ -131,6 +133,20 @@ inline void derivative(__local Scratch *work, __global float2 *out,
         if (i == j)
             for (int k = 0; k < D; ++k)
                 value += bath[i*D+k] * work->rho[k*D+k];
+        if (transfer_offsets[Q] != 0) {
+            int start = transfer_offsets[q], end = transfer_offsets[q+1];
+            if (start != end) {
+                // Rotate the receiving pair and undo the donor's rotation.
+                float2 receiving = mul(work->energy_phase[i], conj2(work->energy_phase[j]));
+                for (int term = start; term < end; ++term) {
+                    int source = transfer_sources[term];
+                    float2 inverse_donor = mul(conj2(work->energy_phase[source/D]),
+                                              work->energy_phase[source%D]);
+                    float2 weight = mul(mul(transfer_coefficients[term], receiving), inverse_donor);
+                    value += mul(weight, work->rho[source]);
+                }
+            }
+        }
         out[q] = value;
     }
     FENCE;
@@ -197,6 +213,8 @@ __kernel void advance(__global float2 *states, __global float2 *derivatives,
                       __global int4 *progress, __global double *elapsed,
                       __global float *steps, __constant const double *energies,
                       __constant const float2 *operators, __constant const float *bath,
+                      __global const int *transfer_offsets, __global const int *transfer_sources,
+                      __global const float2 *transfer_coefficients,
                       __global const double *knots, __global const float2 *samples,
                       __global const double4 *tones, __global const int *interval_counts,
                       int width, float rtol, float atol, int trial_limit,
@@ -243,7 +261,8 @@ __kernel void advance(__global float2 *states, __global float2 *derivatives,
             float offset = C[s] * h;
             float fraction = clamp((float)(clock / span) + offset / (float)span, 0.0f, 1.0f);
             stage(&work, env + 2*pos.x, energies, tone, offset, fraction);
-            derivative(&work, slopes + s*Q, operators, bath);
+            derivative(&work, slopes + s*Q, operators, bath,
+                       transfer_offsets, transfer_sources, transfer_coefficients);
         }
         float error = embedded_error(&work, state, slopes, h, (float2)(rtol, atol));
         if (lane == 0) {
