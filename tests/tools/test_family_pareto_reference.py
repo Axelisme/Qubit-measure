@@ -3,6 +3,7 @@
 from contextlib import closing
 from dataclasses import replace
 from pathlib import Path
+from typing import Never
 
 import numpy as np
 import pytest
@@ -48,7 +49,7 @@ def test_table_reports_all_misses_before_any_policy_or_engine(
         with closing(scene.source):
             missing_keys.append(reference_key(scene.source, scene.batch))
 
-    def open_policy(item: Input, family: str) -> None:
+    def open_policy(item: Input, family: str) -> Never:
         calls.append("policy")
         raise AssertionError("policy must not start before complete cache preflight")
 

@@ -80,7 +80,7 @@ class _InterruptThirdEvolve:
                 if self.block:
                     # No producer can signal this event; only killing the worker ends it.
                     Event().wait()
-                raise ValueError("Engine collaborator failed")
+                raise EOFError("Engine collaborator failed")
             paths = PathDiagnostics(
                 segments_by_kernel={family: 1}, duration_ns_by_kernel={family: 1.0}
             )
@@ -164,7 +164,7 @@ def test_table_keeps_progress_on_an_interrupted_evolve(
         assert output.read_text() == "previous complete output"
         assert summary.read_text() == "previous complete summary"
         assert events[-1]["event"] == "run_failed"
-        assert events[-1]["error_type"] == "ValueError"
+        assert events[-1]["error_type"] == "EOFError"
         assert events[-1]["error"] == "Engine collaborator failed"
         assert not any(event.get("family") == "dop853" for event in events)
         return

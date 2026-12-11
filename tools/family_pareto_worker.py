@@ -110,13 +110,16 @@ def _receive(
     channel: Connection,
     seconds: float,
     progress: Callable[[dict[str, object]], None] | None,
-) -> FamilyResult | EvolveTimeout:
+) -> FamilyResult | EvolveTimeout | _ChildFailure | None:
     deadline = None
     number = 0
     while True:
         if deadline is not None and not channel.poll(max(0, deadline - perf_counter())):
             return EvolveTimeout(seconds, number)
-        message = channel.recv()
+        try:
+            message = channel.recv()
+        except EOFError:
+            return None
         if isinstance(message, _EvolveBoundary):
             if message.started:
                 number += 1
@@ -126,9 +129,7 @@ def _receive(
                 if deadline is not None and message.timestamp > deadline:
                     return EvolveTimeout(seconds, number)
                 deadline = None
-        elif isinstance(message, _ChildFailure):
-            raise message.restore()
-        elif isinstance(message, FamilyResult):
+        elif isinstance(message, (FamilyResult, _ChildFailure)):
             return message
         elif progress is not None:
             progress(message)
@@ -151,19 +152,18 @@ def run_policy_worker(
     with receive, send:
         worker = ctx.Process(target=_work, args=(send, measure))
         worker.start()
-        send.close()
         try:
-            try:
-                outcome = _receive(receive, seconds, progress)
-            except EOFError as error:
-                worker.join()
+            send.close()
+            outcome = _receive(receive, seconds, progress)
+            if isinstance(outcome, EvolveTimeout):
+                return outcome
+            worker.join()
+            if isinstance(outcome, _ChildFailure):
+                raise outcome.restore()
+            if outcome is None or worker.exitcode != 0:
                 raise RuntimeError(
                     f"Policy worker exited without a result (exit {worker.exitcode})"
-                ) from error
-            if not isinstance(outcome, EvolveTimeout):
-                worker.join()
-                if worker.exitcode != 0:
-                    raise RuntimeError(f"Policy worker failed (exit {worker.exitcode})")
+                )
             return outcome
         finally:
             if worker.is_alive():
