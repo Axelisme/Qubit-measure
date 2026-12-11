@@ -433,9 +433,12 @@ so a failed comparison does not overwrite an earlier report.
 tracked default indexes. `--scene-cache DIR` supplies an absolute numeric-cache
 override; otherwise the tools storage owner resolves the repository-shared
 cache. `select_inputs` supplies the original `SelectedInput` identity.
-Reference preflight uses the public solver-free codec. A miss fails before any
-Engine construction or evolve. This command never builds a scenario, solves a
-reference, fills a missing numeric cache or rewrites a reference key.
+The child checks that the measurement tools and codecs are committed before
+`preflight_child` selects the record and reads its cached reference. A miss
+fails before Engine construction or evolve. Only after preflight succeeds does
+the CLI read Git provenance. `prepared_child` uses those facts and the loaded
+reference to prepare `Ready` and the runner without querying Git. The child
+never solves a reference, fills a missing numeric cache or rewrites a reference key.
 
 The handshake compares `PROTOCOL_VERSION`, `FROZEN_PHYSICAL_VERSION`,
 `SCENE_CACHE_VERSION` and the ordered per-record identity of name, physical hash,
@@ -445,8 +448,8 @@ The record identity includes the metadata hash because companions and companions
 The physical version covers decoding fields,
 units, dtypes, defaults and Engine-input reconstruction. The cache version
 covers index JSON and the cache-directory revision. `SEGMENT_NUMERIC_VERSION`
-is provenance only, so numerical optimizations can change it. Every fresh
-child must match that side's first handshake before its first sample.
+and the Git facts are provenance only. Every fresh child must match that
+side's first handshake before its first sample.
 
 `--families NAME ...` fixes the routing allowlist exactly as supplied.
 Omitting it keeps default routing. The tool does not infer a different physical
@@ -636,6 +639,12 @@ No already-cached input starts timing before that preflight succeeds.
 Each entry records `name`, `physical_sha256`, `oracle_sha256`, `metadata_sha256`,
 `key`, `convergence_error`, `wall_seconds` and `cpu_seconds`. Success returns 0 without measurement; a miss returns nonzero.
 The checker neither solves references nor fills the cache.
+
+Python callers can pass `prepare_pareto(argv)` to `run_pareto(request, tested_state=state)`.
+The CLI reads `read_tested_state(Path.cwd())` once after preparation. Reference checks
+and measurements record that state in their existing output formats. Outside a checkout,
+pass explicit cache and output paths instead of relying on the shared Git-based defaults.
+Prepare a fresh request for each attempt, and use a new journal path when specifying one.
 
 Reference production belongs to the tests-side entry point described under
 [Freeze numeric scenes](#freeze-numeric-scenes). Solver work needs separate

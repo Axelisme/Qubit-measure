@@ -20,11 +20,13 @@ from typing import TYPE_CHECKING, Literal, Self, TextIO
 
 from pydantic import BaseModel, Field, StrictInt, TypeAdapter
 
+from tools.git_provenance import TestedState, read_tested_state
 from tools.simulator_measurement import Sample, SampleRunner, Session
 
 if TYPE_CHECKING:
     from zcu_tools.simulate.evolution import Engine, EvolutionResult
 
+    from tools.family_pareto import SelectedInput
     from tools.family_pareto_inputs import Scene
     from tools.family_pareto_reference import PreparedReference
 
@@ -245,24 +247,58 @@ class SideConfig(BaseModel):
     budget: float = Field(default=1e-3, gt=0, allow_inf_nan=False)
 
 
+@dataclass(frozen=True)
+class ChildPreflight:
+    """Inputs that `preflight_child` resolved for a single child.
+
+    config supplies that child's workload and Engine settings. selected carries
+    the frozen input and handshake identity. reference contains the loaded
+    oracle and its cache key and convergence evidence.
+    """
+
+    config: SideConfig
+    selected: SelectedInput
+    reference: PreparedReference
+
+
+def preflight_child(config: SideConfig) -> ChildPreflight:
+    """Select one frozen record and load its cached reference before runner setup.
+
+    Selection errors, cache misses and codec failures propagate. This constructs
+    no Engine, solves nothing, and writes no cache. It does not read provenance;
+    without an explicit scene-cache override, selection still locates the shared
+    scene cache through the worktree.
+    """
+    from tools.family_pareto import select_inputs
+    from tools.family_pareto_reference import ReferenceCache, load_references
+
+    (selected,) = select_inputs(
+        config.index, config.scenario, scene_cache=config.scene_cache
+    )
+    (reference,) = load_references(
+        [selected.input], ReferenceCache(config.reference_cache)
+    )
+    return ChildPreflight(config, selected, reference)
+
+
 @contextmanager
 def prepared_child(
-    config: SideConfig,
+    child: ChildPreflight,
     *,
+    tested_state: TestedState,
     invoke: Callable[[Engine, Scene, SideConfig, SampleRequest], EvolutionResult]
     | None = None,
 ) -> Generator[tuple[Ready, SampleRunner[EvolutionResult, Observation]]]:
-    """Prepare one selected frozen record and cache-only reference, then own its runner.
+    """Build Ready from preflight and caller-supplied Git facts, then own the runner.
 
-    config supplies scene/cache coordinates and Engine settings. invoke defaults
-    to one routing.evolve; hosts may replace that external invocation callback,
-    receiving the borrowed Engine, fresh Scene, config and telemetry request.
-    Selection uses select_inputs; all reference loading ends before ready or
-    any Engine construction. Misses, invalid identities and codec errors fail
-    without solving or writing caches. The yielded runner uses only the shared
-    owner's modes/clocks. Its source/Engine close on success or failure.
-    cold maps to owner first; process/cache lifetime belongs to the controller.
-    Imports are lazy so the child can set its Numba parent before initialization.
+    Pass the result of preflight_child and a TestedState from the caller. The
+    runner does not reload the reference or query Git. invoke defaults to one
+    routing.evolve; a supplied invocation borrows the Engine, fresh Scene,
+    config and telemetry request.
+    The runner uses the shared owner's modes and clocks, and closes its source
+    and Engine on success or failure. cold maps to owner first; process and
+    disk cache lifetime belong to the controller. Simulation imports stay lazy
+    so the child can set its Numba parent before initialization.
     """
     from zcu_tools.simulate import routing
     from zcu_tools.simulate.evolution import (
@@ -272,15 +308,7 @@ def prepared_child(
         Engine,
     )
 
-    from tools.family_pareto import select_inputs, tested_state
-    from tools.family_pareto_reference import ReferenceCache, load_references
-
-    (selected,) = select_inputs(
-        config.index, config.scenario, scene_cache=config.scene_cache
-    )
-    (reference,) = load_references(
-        [selected.input], ReferenceCache(config.reference_cache)
-    )
+    config = child.config
 
     def evolve(
         engine: Engine, case: Scene, options: SideConfig, request: SampleRequest
@@ -299,7 +327,7 @@ def prepared_child(
     @contextmanager
     def factory() -> Generator[Session[EvolutionResult, Observation]]:
         routing.resolve_families(config.families)
-        case = selected.input.build()
+        case = child.selected.input.build()
         with (
             closing(case.source),
             closing(Engine(config.workers, backend=config.backend)) as engine,
@@ -308,7 +336,7 @@ def prepared_child(
                 lambda enabled: invocation(
                     engine, case, config, SampleRequest(enabled)
                 ),
-                lambda result, enabled: _observe(result, reference),
+                lambda result, enabled: _observe(result, child.reference),
                 case.source.history.clear,
             )
 
@@ -317,10 +345,10 @@ def prepared_child(
         protocol_version=PROTOCOL_VERSION,
         physical_version=FROZEN_PHYSICAL_VERSION,
         cache_version=SCENE_CACHE_VERSION,
-        records=[selected.identity],
+        records=[child.selected.identity],
         segment_numeric_version=SEGMENT_NUMERIC_VERSION,
         provenance={
-            **tested_state(),
+            **asdict(tested_state),
             "interpreter": sys.executable,
             "python": sys.version,
             "numba_cache_dir": os.environ.get("NUMBA_CACHE_DIR", ""),
@@ -826,7 +854,9 @@ def _committed_tools() -> None:
 def _child_main(config_json: str) -> int:
     config = SideConfig.model_validate_json(config_json)
     _committed_tools()
-    with prepared_child(config) as (ready, runner):
+    child = preflight_child(config)
+    tested_state = read_tested_state(Path.cwd())
+    with prepared_child(child, tested_state=tested_state) as (ready, runner):
         serve_child(ready, runner, sys.stdin, sys.stdout)
     return 0
 

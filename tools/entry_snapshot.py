@@ -7,11 +7,10 @@ import json
 import logging
 import math
 import re
-import subprocess
 import sys
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import ExitStack
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, Literal, Never
@@ -30,6 +29,7 @@ from tools._entry_fixture import (
     use_fixture_point,
 )
 from tools._experiment_wall_time_inputs import Sources
+from tools.git_provenance import SnapshotRevision, read_snapshot_revision
 
 if TYPE_CHECKING:
     from zcu_tools.core.complex_codec import ComplexTag
@@ -46,9 +46,25 @@ class _SelectionError(ValueError):
     pass
 
 
-def _select(names: list[str], selectors: list[str]) -> list[str]:
+@dataclass(frozen=True)
+class SnapshotSelection:
+    """Registry and its validated adapter keys in snapshot order."""
+
+    registry: Registry
+    keys: tuple[str, ...]
+
+
+def select_snapshot_adapters(
+    registry: Registry, selectors: Sequence[str]
+) -> SnapshotSelection:
+    """Select all for empty selectors, or resolve exact keys before family names.
+
+    Raise ValueError for unknown or repeated selectors. Overlapping matches
+    are captured once.
+    """
+    names = registry.list_names()
     if not selectors:
-        return sorted(names)
+        return SnapshotSelection(registry, tuple(sorted(names)))
     selected: set[str] = set()
     seen: set[str] = set()
     for selector in selectors:
@@ -63,11 +79,7 @@ def _select(names: list[str], selectors: list[str]) -> list[str]:
         if not matches:
             raise _SelectionError(f"unknown adapter key or family: {selector!r}")
         selected.update(matches)
-    return sorted(selected)
-
-
-def _git(*args: str) -> str:
-    return subprocess.check_output(["git", *args], cwd=_REPO_ROOT, text=True).strip()
+    return SnapshotSelection(registry, tuple(sorted(selected)))
 
 
 def _path_text(path: FormPath) -> str:
@@ -215,16 +227,19 @@ def _observe(ctrl: Controller, name: str) -> _Record:
         ctrl.tab_control.close_tab(tab)
 
 
-def _capture(
+def capture_snapshot(
     output: Path,
-    selectors: list[str],
-    registry_factory: Callable[[], Registry],
-    data_dir: Path,
+    selection: SnapshotSelection,
+    *,
+    revision: SnapshotRevision,
+    data_dir: Path = WALL_TIME_DATA_DIR,
 ) -> None:
-    registry = registry_factory()
-    selected = _select(registry.list_names(), selectors)
-    commit = _git("rev-parse", "HEAD")
-    dirty = bool(_git("status", "--porcelain", "--untracked-files=normal"))
+    """Capture selected Forms into a new output directory without consulting Git.
+
+    Use the supplied revision in summary.json, written after adapter records.
+    data_dir supplies the board, FTF settings and fixture point. Record adapter
+    errors individually; propagate fixture and output errors to the caller.
+    """
     output.mkdir(parents=True)
     sources = Sources(data_dir)
     fixture_point = read_fixture_point(sources)
@@ -234,17 +249,17 @@ def _capture(
     retained: list[ExitStack] = []
     with TemporaryDirectory(prefix="entry-snapshot-") as temp, ExitStack() as cleanup:
         ctrl = open_controller(
-            registry, sources, Path(temp) / "project", cleanup, retained
+            selection.registry, sources, Path(temp) / "project", cleanup, retained
         )
         use_fixture_point(ctrl, fixture_point.entry, fixture_point.point)
         adapters = {}
-        for index, name in enumerate(selected, start=1):
+        for index, name in enumerate(selection.keys, start=1):
             filename = f"{index:04d}.json"
             _write(output / filename, _observe(ctrl, name))
             adapters[name] = filename
     _write(
         output / "summary.json",
-        _Summary(commit=commit, dirty=dirty, adapters=adapters),
+        _Summary(commit=revision.commit, dirty=revision.dirty, adapters=adapters),
     )
 
 
@@ -531,7 +546,9 @@ def main(
             print(f"entry snapshot: {exc}", file=sys.stderr)
             return 2
     try:
-        _capture(args.output, args.select or [], registry_factory, data_dir)
+        selection = select_snapshot_adapters(registry_factory(), args.select or [])
+        revision = read_snapshot_revision(_REPO_ROOT)
+        capture_snapshot(args.output, selection, revision=revision, data_dir=data_dir)
     except _SelectionError as exc:
         print(f"entry snapshot: {exc}", file=sys.stderr)
         return 2

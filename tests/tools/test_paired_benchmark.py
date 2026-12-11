@@ -2,12 +2,14 @@
 
 import json
 import os
+import subprocess
 import sys
 from contextlib import ExitStack, closing, contextmanager
+from dataclasses import asdict
 from io import StringIO
 from pathlib import Path
+from shutil import rmtree
 
-import numpy as np
 import pytest
 from zcu_tools.simulate import evolution
 from zcu_tools.simulate.evolution import (
@@ -15,15 +17,17 @@ from zcu_tools.simulate.evolution import (
     FamilyRouting,
     FrozenRecord,
     PathDiagnostics,
-    ReferenceResult,
     physical_input,
     write_frozen_index,
-    write_reference,
     write_scene_record,
 )
 
-from tests.tools.family_pareto_support import make_scene
-from tools import family_pareto
+from tests.tools.family_pareto_support import (
+    make_scene,
+    static_density,
+    write_static_reference,
+)
+from tools import family_pareto, git_provenance
 from tools import paired_benchmark as paired
 from tools.simulator_measurement import Sample, SampleRunner, Session
 
@@ -140,13 +144,17 @@ def _ready(**overrides):
 @pytest.mark.parametrize(
     "field", ["protocol_version", "physical_version", "cache_version", "records"]
 )
-def test_handshake_rejects_each_contract_mismatch_but_not_numeric_revision(field):
+def test_handshake_rejects_contract_mismatches_but_not_provenance(field):
     expected = _ready()
     changed = [] if field == "records" else 2
     with pytest.raises(ValueError, match=field):
         paired.validate_ready(expected, _ready(**{field: changed}))
     paired.validate_ready(
-        expected, _ready(segment_numeric_version="optimized-numeric-b")
+        expected,
+        _ready(
+            segment_numeric_version="optimized-numeric-b",
+            provenance={"head": "candidate", "tree": "other", "dirty": True},
+        ),
     )
 
 
@@ -302,10 +310,41 @@ def test_comparison_calibrates_both_sides_then_runs_shared_mode_and_separate_dia
     assert resets == ["A", "A", "A", "B", "B", "B"]
 
 
+@pytest.fixture
+def indexed_config(tmp_path: Path) -> paired.SideConfig:
+    scene = make_scene("idle_coherence")
+    cache = tmp_path / "scenes"
+    index = tmp_path / "index.json"
+    with closing(scene.source):
+        record = FrozenRecord(
+            "scene",
+            physical_input(scene.source, scene.batch),
+            {"reason": "synthetic", "expected_families": ["t4"]},
+        )
+        write_frozen_index(index, (write_scene_record(cache, record),))
+    return paired.SideConfig(
+        worktree=tmp_path,
+        scenario="scene",
+        reference_cache=tmp_path / "references",
+        scene_cache=cache,
+        index=index,
+        mode="first",
+    )
+
+
+def _selected_input(config: paired.SideConfig) -> family_pareto.SelectedInput:
+    (selected,) = family_pareto.select_inputs(
+        config.index, config.scenario, scene_cache=config.scene_cache
+    )
+    return selected
+
+
 @pytest.mark.parametrize("backend", ["cpu", "auto"])
-def test_prepared_child_requires_reference_before_evolve_and_inspects_complete_density(
-    tmp_path, monkeypatch, backend
+def test_preflight_and_prepared_child_use_cached_reference_and_supplied_revision(
+    indexed_config, tmp_path, monkeypatch, backend
 ):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("PATH", str(tmp_path))
     engine_type = evolution.Engine
     backends = []
 
@@ -315,81 +354,68 @@ def test_prepared_child_requires_reference_before_evolve_and_inspects_complete_d
 
     # The configured backend is not observable from a synthetic evolve result.
     monkeypatch.setattr(evolution, "Engine", record_engine)
-    scene = make_scene("idle_coherence")
-    cache = tmp_path / "scenes"
-    index = tmp_path / "index.json"
-    references = tmp_path / "references"
-    with closing(scene.source):
-        record = FrozenRecord(
-            "scene",
-            physical_input(scene.source, scene.batch),
-            {"reason": "synthetic", "expected_families": ["t4"]},
-        )
-        write_frozen_index(index, (write_scene_record(cache, record),))
-        reference = np.repeat(
-            scene.source.initial_density[None, :, :], len(scene.batch.points), axis=0
-        )
-        config = paired.SideConfig(
-            worktree=tmp_path,
-            scenario="scene",
-            reference_cache=references,
-            scene_cache=cache,
-            index=index,
-            mode="first",
-            backend=backend,
-        )
-        calls = []
-        unavailable = "OpenCL requires a GPU supporting cl_khr_fp64"
+    config = indexed_config.model_copy(update={"backend": backend})
+    tested_state = git_provenance.TestedState(
+        head="fixture-head", tree="fixture-tree", dirty=True, cwd="/fixture/checkout"
+    )
+    calls = []
+    unavailable = "OpenCL requires a GPU supporting cl_khr_fp64"
 
-        def invoke(engine, case, options, request):
-            calls.append(request.telemetry)
-            density = reference.copy()
-            density[:, 0, 1] += 0.125j
-            routing = (
-                {"dop853": FamilyRouting(rows=2, opencl_detection_error=unavailable)}
-                if options.backend == "auto" and request.telemetry
-                else {}
-            )
-            return EvolutionResult(
-                case.batch.points,
-                density,
-                PathDiagnostics(
-                    {"common_frame": 1, "t4": 1},
-                    duration_ns_by_kernel={"common_frame": 10, "t4": 10},
-                    routing=routing,
-                    guard_failed_by_family={"common_frame": 1},
-                    guard_unchecked_by_family={"t4": 1},
-                ),
-            )
-
-        with (
-            ExitStack() as stack,
-            pytest.raises(FileNotFoundError, match="reference cache miss"),
-        ):
-            stack.enter_context(paired.prepared_child(config, invoke=invoke))
-        assert calls == []
-        write_reference(
-            references, scene.source, scene.batch, ReferenceResult(reference, 0.0)
+    def invoke(engine, case, options, request):
+        calls.append(request.telemetry)
+        density = static_density(case)
+        density[:, 0, 1] += 0.125j
+        routing = (
+            {"dop853": FamilyRouting(rows=2, opencl_detection_error=unavailable)}
+            if options.backend == "auto" and request.telemetry
+            else {}
         )
+        return EvolutionResult(
+            case.batch.points,
+            density,
+            PathDiagnostics(
+                {"common_frame": 1, "t4": 1},
+                duration_ns_by_kernel={"common_frame": 10, "t4": 10},
+                routing=routing,
+                guard_failed_by_family={"common_frame": 1},
+                guard_unchecked_by_family={"t4": 1},
+            ),
+        )
+
+    with pytest.raises(FileNotFoundError, match="reference cache miss"):
+        paired.preflight_child(config)
+    assert not config.reference_cache.exists()
+    selected = _selected_input(config)
+    key = write_static_reference(selected.input, config.reference_cache)
+    child = paired.preflight_child(config)
+    assert backends == []
+    rmtree(config.reference_cache)
+
     output = StringIO()
     commands = StringIO(
         ('{"telemetry":true}\n' if backend == "auto" else '{"telemetry":false}\n')
         + '{"action":"close","telemetry":false}\n'
     )
-    with paired.prepared_child(config, invoke=invoke) as (ready, runner):
+    with paired.prepared_child(child, tested_state=tested_state, invoke=invoke) as (
+        ready,
+        runner,
+    ):
         paired.serve_child(ready, runner, commands, output)
-    _, reply = output.getvalue().splitlines()
+    receipt, reply = output.getvalue().splitlines()
+    received = paired.Ready.model_validate_json(receipt)
+    assert received.records == [selected.identity]
+    assert {key: received.provenance[key] for key in asdict(tested_state)} == asdict(
+        tested_state
+    )
     wire = json.loads(reply)["observation"]
     assert wire["guard_failed_by_family"] == {"common_frame": 1}
     assert wire["guard_unchecked_by_family"] == {"t4": 1}
     sample = Sample[paired.Observation].model_validate_json(reply)
-    selected = family_pareto.select_inputs(index, "scene", scene_cache=cache)
-    assert ready.records == [selected[0].identity]
     assert backends == [backend]
     assert calls == [backend == "auto"]
     assert sample.observation.reference_error == 0.125
     assert sample.observation.points == [0, 1]
-    assert sample.observation.reference_key
+    assert sample.observation.reference_key == key
     assert sample.observation.convergence_error == 0.0
     if backend == "auto":
         assert (
@@ -398,6 +424,93 @@ def test_prepared_child_requires_reference_before_evolve_and_inspects_complete_d
         )
     else:
         assert sample.observation.aggregate is None
+
+
+def _git(checkout: Path, *args: str) -> str:
+    return subprocess.check_output(["git", *args], cwd=checkout, text=True).strip()
+
+
+@pytest.fixture
+def paired_checkout(snapshot_checkout: tuple[Path, str]) -> tuple[Path, str, str]:
+    checkout, _ = snapshot_checkout
+    tool = checkout / "tools/paired_benchmark.py"
+    tool.parent.mkdir()
+    tool.touch()
+    _git(checkout, "add", "tools")
+    _git(
+        checkout,
+        "-c",
+        "user.name=Paired Test",
+        "-c",
+        "user.email=test@example.invalid",
+        "commit",
+        "-qm",
+        "commit measurement tool",
+    )
+    head, tree = _git(checkout, "log", "-1", "--format=%H %T").split()
+    return checkout, head, tree
+
+
+def _child_args(config: paired.SideConfig) -> list[str]:
+    return ["child", "--config", config.model_dump_json()]
+
+
+@pytest.mark.requires_subprocess
+def test_child_checks_committed_tools_then_scene_then_reference_then_provenance(
+    paired_checkout: tuple[Path, str, str],
+    indexed_config: paired.SideConfig,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    checkout, _, _ = paired_checkout
+    monkeypatch.chdir(checkout)
+    config = indexed_config.model_copy(update={"worktree": checkout})
+    unknown = config.model_copy(update={"scenario": "unknown"})
+    # Invalid for `git status` but not for the committed-tools check.
+    _git(checkout, "config", "status.showUntrackedFiles", "invalid")
+
+    def expect_failure(options: paired.SideConfig, message: str) -> None:
+        assert paired.main(_child_args(options)) == 1
+        captured = capfd.readouterr()
+        assert captured.out == ""
+        assert message in captured.err
+
+    tool = checkout / "tools/paired_benchmark.py"
+    tool.write_text("modified\n", encoding="utf-8")
+    expect_failure(unknown, "measurement tools and codecs must be committed")
+
+    tool.write_text("", encoding="utf-8")
+    expect_failure(unknown, "Unknown scenario: unknown")
+    expect_failure(config, "reference cache miss")
+    write_static_reference(_selected_input(config).input, config.reference_cache)
+    expect_failure(config, "status.showuntrackedfiles")
+
+
+@pytest.mark.requires_subprocess
+def test_child_ready_reports_checkout_provenance_with_unrelated_changes(
+    paired_checkout: tuple[Path, str, str],
+    indexed_config: paired.SideConfig,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    checkout, head, tree = paired_checkout
+    (checkout / "tracked").write_text("unrelated modification\n", encoding="utf-8")
+    (checkout / "tools/untracked.py").touch()
+    config = indexed_config.model_copy(update={"worktree": checkout})
+    write_static_reference(_selected_input(config).input, config.reference_cache)
+    monkeypatch.chdir(checkout)
+    # Request no samples: this exercises the real CLI without running evolve.
+    monkeypatch.setattr(
+        sys, "stdin", StringIO('{"action":"close","telemetry":false}\n')
+    )
+
+    assert paired.main(_child_args(config)) == 0
+    captured = capfd.readouterr()
+    (receipt,) = captured.out.splitlines()
+    assert captured.err == ""
+    provenance = paired.Ready.model_validate_json(receipt).provenance
+    expected = {"head": head, "tree": tree, "dirty": True, "cwd": str(checkout)}
+    assert {key: provenance[key] for key in expected} == expected
 
 
 def test_main_writes_complete_report_and_preserves_previous_output_on_handshake_failure(
