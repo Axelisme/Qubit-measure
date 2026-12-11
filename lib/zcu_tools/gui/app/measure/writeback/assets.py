@@ -1,9 +1,6 @@
-"""Measure's preview and selected-Apply policy for arb asset proposals."""
+"""Lower and preview arb asset proposals."""
 
-from zcu_tools.cfg_model import ModuleSpec, module_arb_keys
-from zcu_tools.gui.expected_error import InvalidInputError
 from zcu_tools.gui.session.types import DocumentSetCapture
-from zcu_tools.resources.context.library import LibrarySnapshot
 from zcu_tools.resources.entry import writeback as concrete
 from zcu_tools.resources.waveform_assets import (
     ArbAssetUpdateStatus,
@@ -47,27 +44,3 @@ def preview_arb_asset(
             else None
         ),
     )
-
-
-def require_arb_references(
-    spec: ModuleSpec,
-    library: LibrarySnapshot,
-    selected_assets: set[str],
-    *,
-    session_id: str,
-    target: str,
-) -> None:
-    """Reject reachable arb keys missing from the active entry and selected batch.
-
-    Use the active library's typed child Specs and bound asset owner. Do not
-    read samples, check unrelated library references or write anything.
-    InvalidInputError names the proposal ID, target and missing key.
-    """
-    assets = library.validation_context().assets
-    for key in sorted(module_arb_keys(spec, library) - selected_assets):
-        if assets is not None and assets.exists(key):
-            continue
-        raise InvalidInputError(
-            f"Module proposal {session_id!r} ({target}) requires arb asset {key!r}; "
-            "publish it in the same draft or select an existing asset"
-        )

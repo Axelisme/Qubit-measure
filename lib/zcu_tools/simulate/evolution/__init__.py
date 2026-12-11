@@ -74,7 +74,6 @@ from .reference_cache import (
     reference_key,
     write_reference,
 )
-from .routing_history import RoutingHistory
 from .scene_cache import (
     SCENE_CACHE_VERSION,
     FrozenIndexEntry,

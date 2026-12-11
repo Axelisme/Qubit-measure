@@ -128,7 +128,7 @@ def dimension_bypass(
         readout = None
         terminal_tones = 1
 
-    # Distinct terminal starts identify the eight points at Engine.evolve.
+    # Distinct terminal starts identify the eight points at routing.evolve.
     # The 8/10 ns pair repeats every 4 ns, after all earlier pulse edges.
     staggered = tuple(
         _delay_terminal_readout(plan, index * ticks(0.004), terminal_tones)

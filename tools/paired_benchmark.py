@@ -18,7 +18,7 @@ from statistics import median
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 from typing import TYPE_CHECKING, Literal, Self, TextIO
 
-from pydantic import BaseModel, Field, TypeAdapter
+from pydantic import BaseModel, Field, StrictInt, TypeAdapter
 
 from tools.simulator_measurement import Sample, SampleRunner, Session
 
@@ -175,7 +175,10 @@ class Observation(BaseModel):
     cached density. reference_key/convergence_error identify the cache evidence.
     routing contains original public FamilyRouting fields. aggregate, when
     present, sums prepare_cpu_s/apply_cpu_s/rows/cache_hits over those reports;
-    CPU is calling-thread CPU, not wall/process. None means unavailable, not zero.
+    CPU is calling-thread CPU, not wall/process. guard_failed_by_family and
+    guard_unchecked_by_family count completed logical segments that failed the
+    accuracy guard or explicitly skipped it, even with telemetry off. None
+    means unavailable (e.g. old child replies); an empty mapping is known zero.
     """
 
     points: list[int]
@@ -186,6 +189,8 @@ class Observation(BaseModel):
     convergence_error: float
     routing: dict[str, dict[str, int | float | str | None]]
     aggregate: dict[str, int | float] | None
+    guard_failed_by_family: dict[str, StrictInt] | None = None
+    guard_unchecked_by_family: dict[str, StrictInt] | None = None
 
 
 def _observe(result: EvolutionResult, reference: PreparedReference) -> Observation:
@@ -209,6 +214,8 @@ def _observe(result: EvolutionResult, reference: PreparedReference) -> Observati
         convergence_error=reference.reference.convergence_error,
         routing={name: asdict(report) for name, report in routing.items()},
         aggregate=aggregate,
+        guard_failed_by_family=dict(result.paths.guard_failed_by_family),
+        guard_unchecked_by_family=dict(result.paths.guard_unchecked_by_family),
     )
 
 
@@ -220,7 +227,7 @@ class SideConfig(BaseModel):
     reference_cache is read-only and cache-only; scene_cache/index override the
     shared defaults, without affecting identity. mode chooses process lifetime;
     cold uses the owner's first mode with a fresh empty Numba parent per child.
-    workers fixes Engine width, families fixes its optional candidate whitelist,
+    workers fixes Engine width, families fixes the optional routing allowlist,
     backend selects auto, CPU-only or explicit OpenCL execution, and budget is
     the positive absolute evolve error allowance. No field grants
     CPU/exclusive admission, reference solving, scene creation or cache filling.
@@ -238,14 +245,6 @@ class SideConfig(BaseModel):
     budget: float = Field(default=1e-3, gt=0, allow_inf_nan=False)
 
 
-def _invoke_engine(
-    engine: Engine, case: Scene, config: SideConfig, request: SampleRequest
-) -> EvolutionResult:
-    return engine.evolve(
-        case.source, (case.batch,), budget=config.budget, telemetry=request.telemetry
-    )
-
-
 @contextmanager
 def prepared_child(
     config: SideConfig,
@@ -256,7 +255,7 @@ def prepared_child(
     """Prepare one selected frozen record and cache-only reference, then own its runner.
 
     config supplies scene/cache coordinates and Engine settings. invoke defaults
-    to one Engine.evolve; hosts may replace that external invocation callback,
+    to one routing.evolve; hosts may replace that external invocation callback,
     receiving the borrowed Engine, fresh Scene, config and telemetry request.
     Selection uses select_inputs; all reference loading ends before ready or
     any Engine construction. Misses, invalid identities and codec errors fail
@@ -265,6 +264,7 @@ def prepared_child(
     cold maps to owner first; process/cache lifetime belongs to the controller.
     Imports are lazy so the child can set its Numba parent before initialization.
     """
+    from zcu_tools.simulate import routing
     from zcu_tools.simulate.evolution import (
         FROZEN_PHYSICAL_VERSION,
         SCENE_CACHE_VERSION,
@@ -281,16 +281,28 @@ def prepared_child(
     (reference,) = load_references(
         [selected.input], ReferenceCache(config.reference_cache)
     )
-    invocation = _invoke_engine if invoke is None else invoke
+
+    def evolve(
+        engine: Engine, case: Scene, options: SideConfig, request: SampleRequest
+    ) -> EvolutionResult:
+        return routing.evolve(
+            engine,
+            case.source,
+            (case.batch,),
+            families=options.families,
+            budget=options.budget,
+            telemetry=request.telemetry,
+        )
+
+    invocation = evolve if invoke is None else invoke
 
     @contextmanager
     def factory() -> Generator[Session[EvolutionResult, Observation]]:
+        routing.resolve_families(config.families)
         case = selected.input.build()
         with (
             closing(case.source),
-            closing(
-                Engine(config.workers, families=config.families, backend=config.backend)
-            ) as engine,
+            closing(Engine(config.workers, backend=config.backend)) as engine,
         ):
             yield Session(
                 lambda enabled: invocation(

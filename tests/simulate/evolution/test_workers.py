@@ -1,4 +1,4 @@
-"""Process-wide BLAS lifetime and serial fast paths through Engine.evolve."""
+"""Process-wide BLAS lifetime and serial fast paths through routing.evolve."""
 
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event, current_thread
@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 from joblib.parallel import ThreadingBackend
 from threadpoolctl import threadpool_info, threadpool_limits
+from zcu_tools.simulate import routing
 from zcu_tools.simulate.evolution import Engine
 from zcu_tools.simulate.evolution.kernel import ApplyContext, KernelContext
 
@@ -56,7 +57,7 @@ def test_overlapping_evolves_hold_blas_one_until_last_exit(failure):
     def evolve(index):
         engine = Engine(1, kernels=(ObservedKernel(index),))
         try:
-            return engine.evolve(source(), (batch(1),), cancel=Event())
+            return routing.evolve(engine, source(), (batch(1),), cancel=Event())
         finally:
             engine.close()
 
@@ -117,7 +118,7 @@ def test_serial_fast_path_does_not_open_joblib_pool(case, monkeypatch):
     monkeypatch.setitem(joblib.parallel.BACKENDS, "threading", ObservedBackend)
     engine = Engine(2, kernels=(ObservedKernel("t4"),))
     try:
-        actual = engine.evolve(source(), batches, cancel=Event())
+        actual = routing.evolve(engine, source(), batches, cancel=Event())
     finally:
         engine.close()
     assert not configured, "no-work and single-timeline evolves must not open a pool"
@@ -129,7 +130,7 @@ def test_serial_fast_path_does_not_open_joblib_pool(case, monkeypatch):
     if case == "single-timeline":
         engine = Engine(2, kernels=(RecordingKernel("t4"),))
         try:
-            pooled = engine.evolve(source(), (batch(2),), cancel=Event())
+            pooled = routing.evolve(engine, source(), (batch(2),), cancel=Event())
         finally:
             engine.close()
         np.testing.assert_array_equal(actual.densities[0], pooled.densities[0])

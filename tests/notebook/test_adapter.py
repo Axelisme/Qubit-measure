@@ -111,6 +111,54 @@ def test_analysis_returns_explicit_source_and_isolates_working_options() -> None
     )
 
 
+def test_post_analyze_uses_the_supplied_primary_and_keeps_its_own_record() -> None:
+    class PostCore(_Core):
+        def post_analyze(
+            self,
+            source: RunRecord[_Cfg, float],
+            primary: float,
+            options: _Options,
+            *,
+            plots: Plots,
+        ) -> float:
+            weight = options.weights.pop()
+            if weight < 0:
+                raise ValueError("Post fit failed")
+            result = source.result + primary * weight
+            fig, ax = plots.subplots(num="post")
+            ax.plot([0], [result])
+            fig.show()
+            return result
+
+    experiment = NotebookAdapter(host=NonPresentingHost())(PostCore())
+    source = RunRecord(cfg=_Cfg(), result=3.0)
+    primary = experiment.analyze(_Options(weights=[2.0]), source=source)
+    other_source = RunRecord(cfg=_Cfg(), result=7.0)
+    current = experiment.analyze(_Options(weights=[1.0]), source=other_source)
+
+    post = experiment.post_analyze(primary, _Options(weights=[4.0]))
+
+    assert post.primary is primary
+    assert post.source is source
+    assert post.result == 27.0
+    assert post.options.weights == [4.0]
+    assert experiment.analysis is current
+    assert experiment.post_analysis is post
+    presentation = experiment.post_analysis_presentation
+    assert presentation is not None
+    with pytest.raises(ValueError, match="Post fit failed"):
+        experiment.post_analyze(current, _Options(weights=[-1.0]))
+    assert experiment.post_analysis is post
+    assert experiment.post_analysis_presentation is presentation
+
+    experiment.analyze(_Options(weights=[3.0]), source=other_source)
+    assert experiment.post_analysis is None
+    assert experiment.post_analysis_presentation is None
+    np.testing.assert_array_equal(
+        post.figures["post"].axes[0].lines[0].get_ydata(), [27.0]
+    )
+
+
 @validated_dataclass(frozen=True)
 class _BoundedOptions:
     scale: Annotated[float, Field(ge=0)] = 1.0

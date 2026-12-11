@@ -19,6 +19,7 @@ from .spectra import (
     charge_impedance_spectrum,
     flux_line_spectrum,
     inductive_spectrum,
+    purcell_spectrum,
     quasiparticle_spectrum,
 )
 
@@ -119,8 +120,29 @@ class FluxLineLoss:
             raise ValueError("mutual inductance must be finite")
 
 
+@dataclass(frozen=True)
+class PurcellLoss:
+    """Weak-coupling reservoir for one readout mode and a coupling operator in GHz.
+
+    frequency_ghz: positive bare resonator frequency in GHz.
+    kappa_per_ns: positive total photon decay rate in 1/ns.
+    Either scale being nonfinite or nonpositive raises ValueError.
+    """
+
+    frequency_ghz: float
+    kappa_per_ns: float
+
+    def __post_init__(self) -> None:
+        _positive(self.frequency_ghz, self.kappa_per_ns)
+
+
 LossChannel = (
-    CapacitiveLoss | InductiveLoss | QuasiparticleLoss | ChargeImpedance | FluxLineLoss
+    CapacitiveLoss
+    | InductiveLoss
+    | QuasiparticleLoss
+    | ChargeImpedance
+    | FluxLineLoss
+    | PurcellLoss
 )
 
 
@@ -128,8 +150,8 @@ LossChannel = (
 class BathSource:
     """One independent noise source in the energy basis.
 
-    matrix_elements: finite Hermitian (N,N) physical operator, not normalized
-        on any transition. Separate sources must be supplied separately even
+    matrix_elements: finite Hermitian (N,N) physical operator in the channel's
+        units, not normalized on any transition. Supply separate sources even
         if their operators or channels are identical.
     channel: loss spectrum with units matching the physical operator.
     warning_context: optional caller label for rejected near-frequency candidates.
@@ -220,6 +242,10 @@ def _down_spectrum(gap: float, temperature: float, channel: LossChannel) -> floa
     elif isinstance(channel, FluxLineLoss):
         spectrum = flux_line_spectrum(
             omega, temperature, channel.mutual_phi0_per_a, channel.resistance_ohm
+        )
+    elif isinstance(channel, PurcellLoss):
+        spectrum = purcell_spectrum(
+            omega, temperature, channel.frequency_ghz, channel.kappa_per_ns
         )
     else:
         spectrum = quasiparticle_spectrum(

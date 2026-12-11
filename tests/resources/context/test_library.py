@@ -427,6 +427,62 @@ def test_draft_snapshot_supplies_previous_writes_to_later_materialization(
     assert open_library(library_path).snapshot().value("Q1.pulses.pi.gain") == 0.25
 
 
+def test_manual_mappings_stay_local_until_save(library_path: Path) -> None:
+    write_document(library_path, document())
+    library = open_library(library_path)
+    original = library_path.read_bytes()
+    library.modules["Q1.pulses.pi"] = pulse(gain=0.5)
+    del library.modules["Q1.pulses.pi2"]
+    library.waveforms["Q1.waveforms.extra"] = ConstWaveformCfg(length=0.1)
+
+    assert library.modules["Q1.pulses.pi"] == pulse(gain=0.5)
+    assert list(library.modules) == ["Q1.pulses.pi"]
+    assert library_path.read_bytes() == original
+    assert library.snapshot().module_spec("Q1.pulses.pi") == pulse()
+    with pytest.raises(RuntimeError, match="save"), library.edit():
+        pass
+
+    library.save()
+    reopened = open_library(library_path)
+    assert dict(reopened.modules) == dict(library.modules)
+    assert reopened.waveforms["Q1.waveforms.extra"] == ConstWaveformCfg(length=0.1)
+
+
+def test_managed_mappings_publish_only_on_success(library_path: Path) -> None:
+    library = open_library(library_path)
+
+    def fail() -> None:
+        with library.edit() as draft:
+            draft.modules["Q1.pulses.pi"] = pulse()
+            raise ValueError("abort")
+
+    with pytest.raises(ValueError, match="abort"):
+        fail()
+    assert not library.modules
+
+    with library.edit() as draft:
+        draft.modules["Q1.pulses.pi"] = pulse()
+        assert draft.modules["Q1.pulses.pi"] == pulse()
+        assert not library.modules
+        with pytest.raises(RuntimeError, match="edit"):
+            library.modules["Q1.pulses.pi2"] = pulse()
+    assert open_library(library_path).modules["Q1.pulses.pi"] == pulse()
+
+
+def test_manual_save_keeps_pending_values_after_conflict(library_path: Path) -> None:
+    write_document(library_path, document())
+    library = open_library(library_path)
+    library.modules["Q1.pulses.pi"] = pulse(gain=0.5)
+    other = open_library(library_path)
+    with other.edit() as draft:
+        draft.modules["Q1.pulses.pi"] = pulse(gain=0.6)
+
+    with pytest.raises(ConflictError):
+        library.save()
+    assert library.modules["Q1.pulses.pi"] == pulse(gain=0.5)
+    assert open_library(library_path).modules["Q1.pulses.pi"] == pulse(gain=0.6)
+
+
 def test_body_failure_does_not_publish_or_write(library_path: Path) -> None:
     original = library_path.read_bytes()
     library = open_library(library_path)

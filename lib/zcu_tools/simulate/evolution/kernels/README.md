@@ -36,7 +36,7 @@ Phase graph 與 covariant gate builder 分別留在 `_rwa_graph.py` 與 `_rwa_ga
 同群的 model、列長、port、carrier、起始相位、取樣網格與切片偏移都相同。
 每個 tone 的 I/Q 包絡樣本只可差一個正振幅倍率。每群抽查各 tone 振幅最大的列，重複列只比一次。
 Guard 以固定 coherent 初態呼叫 `dop853.advance_endpoints` 的 DOP853 路徑，把完整 density 和 RWA 比對。
-各抽查列差值須 ≤ 0.1 × budget，否則只有該群退回其餘候選。
+各抽查列差值須 ≤ 0.1 × budget。未通過的群先試其餘候選；沒有候選通過時，依[精度拒絕規則](../README.md#accuracy-failures-and-lifecycle)決定是否照跑。
 這取代 2026-11-14 的 sampled RWA 過渡期拒收，不改 distinct-port constant pairs。
 頻掃、短脈衝與相位序列案例見 [kernel 表](../README.md#kernel-summary)。
 
@@ -60,15 +60,18 @@ Preparation 只打包 model operators；[`_t6_dispatch`](../_t6_dispatch.py) 保
 
 ## 內部接縫
 
-[dispatch](../_dispatch.py) 決定適用條件、成本、嘗試順序與 builder／frame。
-Kernel 回報 guard acceptance 與可交給 apply 的數值產品。
+`simulate.routing` 呼叫內部 [dispatch](../_dispatch.py)，由它決定適用條件、成本、嘗試順序與 builder／frame。Engine 提供執行資源，不選路。
+Kernel 分開回報前置不符、精度拒及通過，並為可執行列提供 apply 所需產物。
+略過精度仍保留數值建構所需的 cutoff、retention、分步、分母與 frame 檢查。
+`t4`、`t6`、`dop853`、`flux_dop853`、`adiabatic_map`、`slow_envelope` 與 `multitone_gate` 沒有可分離的精度 guard。
+`gate_cache` 保留原本的 checked 行為，不支援逐段指定或精度拒後照跑。
 Dispatch 合併 family 的唯讀 `RowPlan`，scheduler 在 `ApplyContext` 原樣傳遞它。
 Apply 使用已決定的 plan，不依這次收到的子集重新分類。
 
 [kernel.py](../kernel.py) 定義 `Kernel`、`Prepared`、`RowPlan` 與 `ApplyContext`。
 這些型別只供 evolution 內部合作。
-外部 caller 從 `simulate.evolution` package root 提供 model source、timeline、初態與預算，
-不直接挑選本目錄的算法。
+呼叫端從 `simulate.evolution` 取得 model source 與 timeline 型別，交給 `routing.evolve`。
+若要逐段指定，用公開的 family 名稱，不匯入 kernel class。
 
 Preparation 的持有與釋放由 evolve 的工作生命週期管理，不把 input-bound 產品留在長駐 kernel state。
 Plan、guard handoff 與資源限制見 [evolution README](../README.md#row-plans-and-the-kernel-seam)。

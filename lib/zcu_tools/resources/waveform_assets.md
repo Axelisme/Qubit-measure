@@ -89,7 +89,7 @@ GUI 與 notebook 共用 [`fast_drag_formula_recipe`](waveform_assets.py)，以�
 
 Data key 符合 `^[A-Za-z][A-Za-z0-9_]*$`，單一檔案為 `<data_key>.npz`。`validate_arb_data_key(key)` 只檢查語法，不合規時拋 `ArbWaveformError`。
 `core.waveform_format` 擁有 NPZ keys、arrays 與 JSON 語法驗證。Resources 管理實體 I/O 與 formula 語意，將格式錯誤轉成既有 ArbWaveformError，保留 reason、diagnostics 與 cause。Program/sim 只播放 samples，不重新驗 formula。
-`bound_info().path_for(key)` 回傳 capture-bound 絕對路徑，只驗 key 與檔存在。`bound_info().exists(key)` 不讀樣本，key 不合法或檔案不存在時回傳 False。操作其他 repository 或切換 session context 不改這個 capability。`duration`／`samples` 每次讀取原目錄的現在 bytes，不凍結 samples；刪檔後依既有 missing-key 契約失敗。Native arb 透過 from_core 取得必填 path，序列化 key/path，不保留 provider、不附帶 NPZ、不凍結 bytes。
+`bound_info().path_for(key)` 回傳 capture-bound 絕對路徑，只驗 key 與檔存在。操作其他 repository 或切換 session context 不改這個 capability。`duration`／`samples` 每次讀取原目錄的現在 bytes，不凍結 samples；刪檔後依既有 missing-key 契約失敗。Native arb 透過 from_core 取得必填 path，序列化 key/path，不保留 provider、不附帶 NPZ、不凍結 bytes。
 載入拒絕未知 key；`recipe_json` 解析失敗時回報格式錯誤。
 三條 playback array 同長且長度介於 2 與 `MAX_ARB_WAVEFORM_SAMPLES = 1_000_001`；
 匯入 raw `.npz` 的 time 軸可不等距，但必須從 0 開始並嚴格遞增。

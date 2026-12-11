@@ -297,6 +297,11 @@
 
 ## 量測策略
 
+- 2026-12-10 [Twotone 逐格偵測：方向加權的同調平均取代同向檢查](2026-12-10-twotone-direction-weighted-coherent-average.md)：訊號處理。σ = 2 平滑、前後分開的多長度窗格與和雜訊比的中心檢查取代同向檢查，方向確定的鄰格依 (E'/M)³ 加權以壓低強彎線的切線，放在哪一層未定。
+- 2026-12-10 [Twotone 候選點的 NFA：點這一層定案，鏈這一層停在原型](2026-12-10-twotone-candidate-nfa.md)：誤報控制。每個點以同尺寸白雜訊為 H0、用同一條式子記錄 NFA，第二個來源的門檻改用閉式上界；連鏈原型的上限 c 與 1/4 點斜率族必要，同向檢查是弱線靈敏度與亂連之間的取捨。
+- 2026-12-09 [Twotone 第二個來源：流程重排、預設值與在 S 上找點](2026-12-09-twotone-source2-pipeline.md)：偵測流程。帶通、白化扣 E、同調平均三段共用一份 z，第二個來源在 S 上逐 trace 找點、與第一個來源合併而不取代它；抑暈處理與 DP 用 S 當證據都否決。
+- 2026-12-08 [Twotone 第二個來源的同調平均頻譜：白化、限幅與格子同向](2026-12-08-twotone-coherent-average-spectrum.md)：訊號處理。平均前用各 trace 的 IQ 雜訊橢圓白化、每格限幅 2σ、格子須沿路徑方向延續才算數；後歸一、穩健統計量與比值變體都否決。
+- 2026-12-08 [Twotone flux 譜的線訊號保持複數，不投影到單一方向](2026-12-08-twotone-line-signal-complex.md)：訊號表示。同一條 trace 上的線在轉折點附近不同軸，單點投影沒有提高偵測率；沿路徑先相加複數再取模。
 - 2026-12-04 [One-tone 用同一條 IQ 檢查兩個 pole](2026-12-04-onetone-two-pole-analysis.md)：分析選項。保留 One pole 預設；Two poles 只發布資料支持的結果，拆分與未拆分都不提出寫回。
 - 2026-12-04 [在 Analyze 表單預填電延遲](2026-12-04-onetone-delay-seed.md)：分析選項。用 Run／Load 的固定來源預填，清空即自動搜尋，不在擬合時補值。
 - 2026-12-04 [One-tone 頻譜擁有自己的分析選項](2026-12-04-onetone-freq-analysis-options.md)：刪除或收窄。Python 入口只收實驗的選項，共用的 One pole 擬合不變。

@@ -62,24 +62,28 @@ unknown types and addresses. The environment keeps address metadata, not a secon
 instance registry. Anonymous devices have no reconnect identity.
 
 Reuse the bundle for later acquisitions, including across Notebook cells.
-Acquisition does not close the backend. After all acquisitions finish, call
-`environment.close()` to wait for any startup preparation and release the backend.
-This does not cancel acquisition or close devices. Do not start another acquisition
-on the closed environment. Close is a no-op for white noise, which has no backend
-resources to release.
+Callers need no cleanup. The backend holds only process-local memory and OpenCL
+handles. Once nothing references the environment, its `soc` or binding, Python's
+cyclic garbage collection reclaims the backend. Process exit also reclaims it and
+waits for any running startup preparation. Simulated `FakeDevice.close()` is a
+no-op, so the device manager needs no cleanup either. A caller that registers a
+real driver in `devices` closes that driver itself.
 
-Standalone callers also close the device manager. In scripts, put the device
-cleanup in a `finally` block so it runs if the backend cleanup raises:
+`environment.close()` is optional and closes everything at once. It waits for
+startup preparation, releases the backend, then closes every driver in
+`devices`, even if backend release fails. Call it, for example, before
+rebuilding a large model in the same Notebook process. It does not cancel
+acquisition. Do not start another acquisition on the closed environment. To
+close only the drivers, call `environment.devices.close_all_devices()`.
 
-```python
-try:
-    environment.close()
-finally:
-    environment.devices.close_all_devices()
-```
-
-GUI startup closes the backend and any devices it did not transfer. The GUI closes
-devices it accepted. Builders remain responsible for cleanup before they return.
+GUI startup hands `soc` to the GUI with `release=environment.close` and moves
+each registered driver out of `devices`. The GUI owns both; at shutdown it
+uninstalls the SoC, which calls `close()`, then closes its drivers. See
+[ADR-0064](../../../docs/adr/0064-process-startup.md#啟動腳本交付的資源歸-gui).
+A backend that acquires resources visible outside the process, such as a child
+process, shared memory or an open file, registers its own finalizer at that
+owner instead of relying on `close()`. Builders remain responsible for cleanup
+before they return. See [ADR-0072](../../../docs/adr/0072-module-boundaries.md#獨立模擬的組裝與清理).
 
 `zcu_tools.simulators.environment.white_noise(soccfg, *, std_adc, seed, routes)`
 uses independent Gaussian I/Q samples with standard deviation `std_adc` in ADC units.
@@ -154,7 +158,12 @@ do not observe. No ADC must observe terminal, but each must observe some event.
 Environment runtimes apply rank-1 DC energy projections at the start of each
 triggered nonterminal readout block. FTF resets the cavity field to vacuum at
 each projection and continues each DC state whose probability meets the floor
-once per point and layer. ADC samples one chain per shot for raw
+once per point and layer. In all environments, ADC starts each read from vacuum
+and does not carry residual field. At preparation, environments call the
+[ADC residual-field diagnostic](../simulate/adc/README.md#residual-field-between-reads)
+once per physical line with acquire point numbers. It uses the owner's pulses,
+even for reads omitted by the ADC, and does not depend on the output mode.
+ADC samples one chain per shot for raw
 and trace, keeping herald and terminal reads paired. Compact integrated bins
 encode per-event state counts, not a physical joint across events. Program uses
 single-shot IQ for masks, classification and reducers when those require shots.
@@ -175,14 +184,16 @@ marks work that has not landed. The values apply to the stated frozen inputs,
 not to lab hardware or other working points. See [ADR-0086's mechanism labels](../../../docs/adr/0086-simulator-charter.md#機制標籤)
 and [support grid](../../../docs/adr/0086-simulator-charter.md#支援格與模擬器邊界).
 
-**Rule.** Retain existing mechanisms. The readout continuation adds residual
-cavity field only. Try a Purcell-based approximation for MIST first. Admit it
+**Rule.** Retain existing mechanisms. Each read starts from vacuum. ADC estimates
+the residual cavity field only to warn about short gaps. Try a Purcell-based
+approximation for MIST first. Admit it
 only if the full Run, including table calculation, slows by less than 2x;
 at 2x or more, look for speedups before asking for a ruling. Report the
 estimated absolute full-Run time before and after.
 
-**Example.** The second read can receive the field left by the first read.
-ADC jumps during the first read do not update the later density evolution.
+**Example.** If the first read leaves at least 0.01 estimated photons at the
+start of the second read, ADC warns. Neither that field nor ADC jumps from the
+first read change the model for the second read.
 
 **Scope.** These scope decisions apply to FTF, single fluxonium, six fluxonium
 and integer fluxonium until new evidence reopens a decision. Integer uses the
@@ -190,26 +201,36 @@ single-fluxonium backend. Do not add mechanisms that need unavailable external
 inputs to decide their impact.
 
 **Rejected options.**
-- Carry the ADC jump history forward as well as the field: the jump effect did
-  not pass the impact gate in the tested cases.
+- Carry the residual field into the next read's IQ: integrated statistics
+  require transition categories for successive read states. For the FTF
+  `readout_chain_t1` manifest row (31 delays, 1,000 reps, 6 rounds), the full-Run
+  median of four interleaved Runs at `fbcee9978` was 1.053× the median of four
+  baseline Runs at `258670daa`. That falls within the same Colab VM's observed
+  same-version variation (max/min up to 1.263×). In those four pairs, readout
+  was always slower (+0.53 to +2.36 s); its medians differed by about 1.5 s.
+  We retained only the warning: modeling the residual field in IQ was not a
+  primary requirement, and state-pair categories leave less room for
+  readout-chain speedups.
+- Carry ADC jump history into later qubit evolution: the jump effect did not
+  pass the impact gate in the tested cases.
 - Drop MIST before trying a cheaper model: try the Purcell proxy and measure
   the full cost before ruling it out.
 - Add an explicit cavity Fock dimension: the cost estimate does not fit
   sweep experiments.
 
-**Basis.** User rulings on 2026-12-05, 2026-12-06 and 2026-12-07. The original
-discussions are not in Git.
+**Basis.** User rulings on 2026-12-05, 2026-12-06, 2026-12-07 and 2026-12-08.
+The original discussions are not in Git.
 
 | Label | Mechanism and environments | Impact | Cost | Limits and status | Inputs or owner |
 | --- | --- | --- | --- | --- | --- |
 | Supported (existing) | Markov bath, dephasing, numerical drift, source-line response, rank-1 DC projection and ADC CTMC in FTF, single and six; integer shares single | No additional estimate. | No incremental timing. | Herald ADC CTMC jumps affect IQ only. White noise does not model pulse response. | [Numerics](../simulate/README.md), [FTF](ftf/environment/README.md), [single](single_fluxonium/environment/README.md), [six](six_fluxonium/environment/README.md), [integer](../../../zcu_lab/simulation_envs/integer_fluxonium/README.md) |
-| Supported | Secular coherence transfer in FTF | In the historical four-default-model estimate at `e13f88081`, removing transfer changes the pair-complete Ramsey T₂ by 28.74% for FTF Q1 and 29.77% for Q2, and by less than 10⁻⁵% in single, six and integer. | Implementation A/B, `5d54864c8` → `d3bee67ae`: fixed `t4` takes about 1.10× for the same 100 µs undriven segment with a 24-state model, timing only `Engine.evolve`. No 2× regression was observed in the 84 paired rows. The reduced-size screen peaked at 1.172× and five full-size retests peaked at 1.243×. The 84-row full-size total is estimated at 8.252 → 8.321 h using seven measured rows and extrapolating 77. The 18 unpaired rows are excluded. | `t4` applies transfer in static waits. CPU `dop853` and `t6` apply transfer during drives. The independent reference solver also models it. Unmigrated paths still use element-wise decay. | [ADR-0078](../../../docs/adr/0078-evolution-module-boundary.md#算法內聚共用數值有單一-owner), [measurement scope and results](../../../docs/discussions/2026-12-06-secular-coherence-transfer.md#後記2026-12-07-重量與速度驗收) |
-| Supported | Purcell loss: add to FTF and extend to more transitions in single, six and integer | At `3b51c35` on the four default models, the Purcell contribution to the 0→3 linewidth relative to intrinsic is +12.48% for FTF F2, +21.83% for six Q6 and +1046.7% for integer. | At `83b5f404`, median with/without wall-time ratios over three paired Runs per environment were 0.99988 for FTF, 0.99552 for six and 1.00758 for integer. Each Run used 201 points over 30 MHz with 1000 reps and 10 rounds. This A/B perturbs model rates and excludes model construction. Remeasure the cost on the current Run fixture. | Pending. FTF still treats the two resonator damping channels as independent; shared-line cross-damping is not included. Higher transitions need a wider model input. | [Defaults](../../../zcu_lab/simulation_envs/README.md) |
+| Supported | Secular coherence transfer in FTF | In the historical four-default-model estimate at `e13f88081`, removing transfer changes the pair-complete Ramsey T₂ by 28.74% for FTF Q1 and 29.77% for Q2, and by less than 10⁻⁵% in single, six and integer. | Implementation A/B, `5d54864c8` → `d3bee67ae`: fixed `t4` takes about 1.10× for the same 100 µs undriven segment with a 24-state model, timing only the evolution call. No 2× regression was observed in the 84 paired rows. The reduced-size screen peaked at 1.172× and five full-size retests peaked at 1.243×. The 84-row full-size total is estimated at 8.252 → 8.321 h using seven measured rows and extrapolating 77. The 18 unpaired rows are excluded. | `t4` applies transfer in static undriven waits. CPU `dop853` and `t6` apply transfer during drives. The independent reference solver also models it. Unmigrated paths still use element-wise decay. | [ADR-0078](../../../docs/adr/0078-evolution-module-boundary.md#算法內聚共用數值有單一-owner), [measurement scope and results](../../../docs/discussions/2026-12-06-secular-coherence-transfer.md#後記2026-12-07-重量與速度驗收) |
+| Supported | Purcell loss on all retained transitions in FTF, single, six and integer | In [default-DC comparisons](#purcell-measurement-inputs), Purcell adds 12.54% to the intrinsic 0→3 linewidth for FTF F2 (`e357af4e6`), 21.83% for six Q6 (`0499d6a14`) and 1046.72% for integer (`5944106ba`). At `0499d6a14`, separately calibrated integer STIRAP gives final P₂ of 0.9384 without Purcell and 0.8416 with it, an 11.50% difference relative to the with-Purcell value. | In paired default 0→3 frequency sweeps with 31 points, 1000 reps and 10 rounds, mean full Run including model construction was 11.625→11.398 s for FTF (0.9805×), 13.381→13.333 s for single (0.9964×), 13.514→13.910 s for six (1.0293×) and 12.360→12.364 s for integer (1.0003×). Six's 2.93% increase is smaller than its 8.49% same-version repeat difference. | FTF treats two independent cavity baths at second order, which requires the coupling magnitude to be much smaller than the detuning. It omits shared-line cross-damping. Single, six and integer retain the legacy 0↔1 rates. For other transitions, they assign every bare label a distinct dressed state by maximum total overlap. Strongly mixed labels still get rates from their assigned states rather than being skipped. Dressed Fock cutoff convergence was checked only at default DC points. Neither method adds cavity Fock states to the evolution. | [Measurement inputs and scope](#purcell-measurement-inputs), [FTF physics](ftf/physics/README.md), [fluxonium model](../simulate/fluxonium/README.md). |
 | Supported (conditional) | MIST in all four environments | On the FTF F2 `chain_power` guide point at `3b51c35` (7.079687937 GHz, 2100.801 ns, n̄=447.75), the finite-pulse transition probability is 59.04%. | The FTF Form fixture at `e13f88081` used 31 gain points and 2000 reps. The sampling-only proxy adds 0.551% at 10 rounds and 0.888% at 20 rounds. An affine fit projects 2.115% at 320 rounds; this is not a full-size measurement. A semiclassical Floquet calculation takes 14–29 s per environment for a 610-point table at `3b51c35`, separate from sampling. The three non-FTF estimates use the FTF denominator. | Pending. Include table calculation in the full Run before deciding admission. Report the estimated absolute full-Run times before and after adding MIST. If it slows the Run to 2× or more, look for speedups before asking for a ruling; prefer Not modeled for single, six and integer. The old `chain_power` fixture has been removed; its timing does not apply to a current Run. | [FTF default](../../../zcu_lab/simulation_envs/FTF/default.yaml), [timing tool](../../../tools/experiment_wall_time.py), [FTF environment](ftf/environment/README.md) |
-| Supported | Residual cavity field into the next read in FTF, single and six; integer shares single | For FTF (`55fd73d2`) and the other environments (`de076f5488`), the toy uses n̄=1, a 1030 ns drive, a 1000 ns ADC window starting 15 ns after drive onset, g/e separation 1 √photon, receiver σ=0.2 √photon and gap 5/κ. The second-read assignment change is −10.08% for FTF (paired CI [−10.55%, −9.60%]), −10.62% to −10.81% for single, −10.7% to −11.4% for six in g, and about −0.5% for integer. In that order, κ/2π is 1.1, 1.1, 1.1 and 15 MHz. | ChainT1 workload: 101 delays, 100 reps and 100 rounds. At `de076f5488` FTF's three microbenchmark repeats time 15,150,000 field updates across 1,010,000 sequences. Median 0.01513 s/run (0.014866–0.015932 s) gives a +0.00133% upper bound against a 1200 s full-Run lower bound. At `886635ef` single and six time 1,010,000 shot cycles. Single's 1.1223 s median over a 914.779 s three-Run baseline gives +0.12268%; six Q1's 1.181 s median with a 1200 s full-Run timeout gives a conservative +0.100905% bound. These are proxies, not implementation A/Bs. Integer did not pass impact; no cost estimate is used. | Pending. FTF currently resets the field to vacuum at projection. Integer supports triggered mid-sequence projective reads, but rejects untriggered cavity drives. | [FTF](ftf/environment/README.md), [single](single_fluxonium/environment/README.md), [six](six_fluxonium/environment/README.md), [integer](../../../zcu_lab/simulation_envs/integer_fluxonium/README.md) |
+| Not modeled (warning only) | Residual cavity field between reads in FTF, single and six; integer shares single | In a toy with n̄=1 and gap 5/κ, at `55fd73d2` for FTF and `de076f5488` for the other environments, adding the residual field lowered second-read assignment by about 10% in FTF, single and six and by about 0.5% in integer. The toy used a 1030 ns drive, a 1000 ns ADC window starting 15 ns after drive onset, g/e separation 1 √photon and receiver σ=0.2 √photon. It does not bound the error for other pulses or working points. | The withdrawn IQ implementation needed 24² transition categories in FTF. For the FTF `readout_chain_t1` manifest row (31 delays, 1000 reps and 6 rounds), one unoptimized Run at `8f0bba50f` took 1.475× the median of three preceding vacuum baseline Runs at `258670daa`. The optimized version `fbcee9978` and warning-only version `b5b953bf6` took 1.053× and 0.992× the same baseline commit, respectively, in a later interleaved comparison of four Runs per version using medians. Each batch used one Colab VM, one worker and cold caches. The largest same-version max/min in the interleaved batch was 1.263×. Compared with `258670daa`, readout at `fbcee9978` was slower in each of those four rounds and its median was 1.479 s higher. | The [ADC warning](../simulate/adc/README.md#residual-field-between-reads) fires when the estimated field from the preceding read leaves at least 0.01 photons at the next read start. Each read still starts from vacuum. The warning does not model effects on IQ or qubit evolution. We withdrew the IQ implementation because residual-field modeling was not a primary requirement and state-pair categories leave less room for readout-chain speedups. | [Residual-field attempt and timings](../../../docs/simulator-attempts/2026-12-09-readout-residual-field-carry.md#實測). |
 | Not modeled | Readout jump continuation | The mid-sequence read toy leaves the unconditional transition marginal unchanged. At `e13f88081`, in a 1 µs window with σ=0, the exact maximum conditional flip differences for single, six and integer are 0.250%, 1.271% and 0.577%. FTF's absolute 95% CI bound from 1 million Monte Carlo samples is 5.98%. | No full-Run timing; the impact did not pass 10%. | This proxy omits receiver noise and does not establish real IQ correlations. Actual mid-sequence read statistics still need read windows, timings and IQ inputs. | [Defaults](../../../zcu_lab/simulation_envs/README.md), [shared readout planning](#shared-readout-planning) |
 | Not modeled | Static TLS, quantified for FTF | At `3b51c35`, 100,000 prior draws per default FTF qubit give relative T1 changes with medians 15.62% and 16.24%, and 5th–95th percentile ranges 1.71%–72.16% and 1.75%–72.81% for F1 and F2. | At `3b51c35`, two clean paired T1 Run ratios are 0.962 and 0.971 for 101 points over 0–150 µs, 1000 reps, 10 rounds and seed 123. The proxy adds a fixed rate but no TLS list parsing or time state. Environment assembly changed; remeasure before using the cost for a current Run. | A roughly 16% increase in bath loss has the same T1 effect at one point, so this is parameter error. No flux-dependent T1 dips. Non-exponential T1 and upward rates are unestimated. The other environments lack device TLS inputs. | [FTF default](../../../zcu_lab/simulation_envs/FTF/default.yaml), [FTF physics](ftf/physics/README.md), [TLS prior](https://arxiv.org/abs/2503.16381) |
-| Dropped | Explicit cavity Fock states | At `ba4ee60` for six Q1 (guide mux gain 0.1/tone, 2 µs, n̄=263.066), cutoffs of 512 and 792 give the same Poisson-weighted pull of +0.076361 MHz, a −130.321% change relative to the −0.251845 MHz vacuum pull. Q2–Q6 are unestimated for this observable. | At `43b169f`, a six 100,000-shot baseline has median 12.174 s. Computing one shared response per qubit and branch adds a median 167.127 s. The cost ratio is 14.729× (13.961–20.090, three pairs); this is not a production A/B. The delay and environment interfaces changed; remeasure for performance acceptance. | Pending: set the dispersive photon-number limit from the Fock toy, then warn above it. Try a semiclassical approximation separately. The six high-photon result does not generalize to other environments. | [Six field guide](../../../zcu_lab/simulation_envs/six_fluxonium/field-guide.md), [single environment](single_fluxonium/environment/README.md) |
+| Dropped | Explicit cavity Fock states | The Fock toy measures when each level's cavity pull departs from its dispersive value by more than 5% of the cavity linewidth. | At `43b169f`, one shared Fock response per qubit and branch added a median 167.127 s to a six-fluxonium 100,000-shot baseline of 12.174 s. The median ratio was 14.729× (13.961–20.090, three pairs). This measured a historical prototype, not the warning or a production A/B. | Keep the dispersive model. At each readout start, compare the steady-state photon count of each level with at least 1% population against its own `c_k × n_crit,k`. Warn once per exceeding cavity at acquire end. See the [formula and per-cavity calibration](#dispersive-readout-photon-limit). | [Fock toy](../../../tools/README.md), [FTF readout](ftf/environment/README.md#physical-applicability) |
 | Not modeled (ideal); board response unsupported | DAC response in all four environments for the ideal case | At `83b5f404`, separately calibrated pulses in ideal vs. box-ZOH change transfer error by −6.8306% for single (32 ns), −2.5924% and −2.9432% for six Q1 and Q4 (50 ns), and +0.3596% for integer (100 ns). FTF's Q1 and Q2 library cosine pulses (480 and 400 ns) give conservative shape-proxy bounds of 0.02043% and 0.01635%, not gate evolution results. | The ideal results do not pass impact; no cost estimate. Do not estimate the board response without inputs. | High-power readout and mux statistics still lack inputs. Board response needs analog H(f), image rejection, cross-zone gain, compression/IMD and receiver response. Ideal ZOH is not board characterization. | [Defaults](../../../zcu_lab/simulation_envs/README.md) |
 | Dropped | Quasi-static 1/f and other low-frequency noise | Not estimated; the user excluded it from scope. | Not estimated. | Undriven phase evolution guarantees only Markov dephasing T₂. It does not guarantee differences between Ramsey, echo and CPMG, or a Gaussian Ramsey envelope. | [Numerics](../simulate/README.md) |
 | Not modeled | Other unlisted mechanisms and support cells | No common estimate. Mark Impact not estimated when inputs are missing. | Not estimated. | Name missing physical inputs rather than treating unknown effects as zero. | [Support grid](../../../docs/adr/0086-simulator-charter.md#支援格與模擬器邊界) |
@@ -223,6 +244,135 @@ The DAC bound uses the pulse shape at `83b5f404`, not the current library.
 For the other Run timings and proxies, changes to Form fixtures, environment
 and program assembly, and the wall-time tool mean they do not establish
 current Run costs.
+
+### Purcell measurement inputs
+
+The [default YAML presets](../../../zcu_lab/simulation_envs/README.md) supply the
+circuit, loss and cavity inputs. At one DC point per model, the 0→3 linewidth is
+half the sum of rates out of both states plus the pair's pure dephasing rate.
+Both calculations use the same intrinsic loss; only one includes Purcell.
+
+- FTF F2 at `e357af4e6`: 24 retained joint levels at F1/C/F2 flux
+  (0.499998008, 0.20047976, 0.49999864) Φ₀ and 50 mK. The 7.463529609 GHz
+  transition uses joint states 0 and 12. The Purcell linewidth increment differs
+  by 0.470% from the offline joint product check with four Fock states in each
+  of the two cavities.
+- Six Q6 at `0499d6a14`: flux 0.5 Φ₀, 50 mK and a 7.279653849 GHz transition.
+  The dressed model uses six cavity Fock states.
+- Integer at `5944106ba`: flux 0 Φ₀, 20 mK and a 7.241842341 GHz transition.
+  The dressed model uses six cavity Fock states.
+
+The integer STIRAP calibration at `0499d6a14` uses the 20-level nominal circuit
+at flux 0 Φ₀ and 20 mK, initialized in |0⟩. Pump drives 0→3 at 7.241842341 GHz.
+Stokes drives 2→3 at 3.111307455 GHz and starts 300 ns before Pump. Each Gaussian
+has σ = 200 ns and a 1200 ns support, centered on the support. Both pulses use
+zero phase. Each grid measures P₂ at the end of the 1500 ns sequence.
+
+| Purcell | Pump gain grid | Stokes gain grid | Best Pump / Stokes gain | Final P₂ |
+| --- | --- | --- | --- | --- |
+| Off | 0.005 to 0.025, step 0.005 | 0.035 to 0.095, step 0.015; recentered to 0.005 to 0.065 after the first maximum hit the edge | 0.015 / 0.035 | 0.9384051 |
+| On, six Fock states | 0 to 0.020, step 0.005 | 0.020 to 0.040, step 0.005 | 0.010 / 0.025 | 0.8416002 |
+
+Full-Run timings compare `7f9091e72` with `0499d6a14` in A/B/B/A order for each
+environment, on the same logical CPU within each pair. Both Colab CPU High-RAM
+VMs used AMD EPYC 7B12 processors. Timing includes `FreqExp.run` and model
+construction. It excludes environment setup, Python imports and teardown.
+The original measurement records are not in Git.
+
+### Dispersive readout photon limit
+
+For each cavity and retained level `k`, use
+`n_crit,k = min_(j≠k, ±) (E_j − E_k ± f_r)² / (4 |G_jk|²)`.
+Here `E_j − E_k` is the transition frequency, `f_r` is the bare cavity
+frequency, and `G_jk` is the cavity coupling matrix element. For single,
+integer and each six-fluxonium cavity, `G_jk` is the full-charge coupling
+times the charge matrix element. For FTF it is the matrix element of the
+sum of the three charge operators weighted by that cavity's coupling
+coefficients. Use both signs and skip uncoupled transitions.
+
+The Fock toy compares each level's Poisson-weighted cavity pull, including
+the Stark shift, with that level's dispersive pull. At the first crossing
+of the error threshold, take the mean photon number at that crossing divided
+by `n_crit,k` as `c_k`. The toy compares pulls in GHz. Convert the total
+angular photon decay rate in ns⁻¹ to GHz as `(κ_ext + κ_int) / (2π)` before
+multiplying by `0.05`. The table uses validated
+crossings already found above 1000 photons. If the scan finds no crossing
+by `min(1000, n_crit,k)`, use `c_k = 1`. Where the scan reached 1000 but did
+not reach `n_crit,k`, this fallback does not validate the intervening range.
+Levels `k ≥ 3` also use `c_k = 1`.
+
+| Environment / cavity | `c_0` and source | `c_1` and source | `c_2` and source |
+| --- | --- | --- | --- |
+| FTF R1 | 0.858976495, crossing | 0.857894575, crossing | 0.495247353237, crossing |
+| FTF R2 | 0.207035649, crossing | 1, no crossing through `n_crit,1` | 0.207138274, crossing |
+| Single R1 | 0.655309549, crossing | 1, no crossing through 1000 photons | 1, no crossing through 1000 photons |
+| Integer R1 | 0.186280712, crossing | 0.946427932658, crossing | 0.271850156612, crossing |
+| Six Q1 | 0.655309549, crossing | 1, no crossing through 1000 photons | 1, no crossing through 1000 photons |
+| Six Q2 | 1, no crossing through 1000 photons | 1, no crossing through 1000 photons | 1, no crossing through 1000 photons |
+| Six Q3 | 0.276880901, crossing | 1, no crossing through 1000 photons | 1, no crossing through 1000 photons |
+| Six Q4 | 1, no crossing through 1000 photons | 1, no crossing through 1000 photons | 1, no crossing through 1000 photons |
+| Six Q5 | 0.785032180316, crossing | 0.438409710, crossing | 1, no crossing through `n_crit,2` |
+| Six Q6 | 0.269987245, crossing | 1, no crossing through 1000 photons | 1, no crossing through 1000 photons |
+
+<details>
+<summary>Calibration commits and commands</summary>
+
+All scans used the checkout's `zcu_lab/simulation_envs` default YAML. Each
+crossing is a linear interpolation within one level's first crossing bracket.
+The earlier paired sweeps saved individual pulls; those pulls were re-read
+offline and tested independently against the linewidth threshold.
+
+The historical Colab commands below used `python run.py` followed by the
+listed shard arguments. In the paired-scan jobs, the positional arguments are
+environment, cavity, cutoff and ratio cap. The base window was 16 photons
+unless explicitly overridden. The dense integer scan compared cutoffs 48 and 96.
+
+| Results used in the table | Frozen checkout | Paired-scan shard arguments |
+| --- | --- | --- |
+| FTF R1 levels 0 and 1 | `62ef77e9a` | `ftf R1 1920 1` |
+| FTF R2 levels 0 and 2 | `62ef77e9a` | `ftf R2 240 1` |
+| Single R1 and six Q1 level 0 | `c76f5ff2d` | `single R1 480 1`, `six Q1 480 1` |
+| Integer R1 level 0 | `c76f5ff2d` | `integer R1 48 1 --window 0` |
+| Six Q3 and Q6 level 0 | `c76f5ff2d` | `six Q3 272 1`, `six Q6 208 1` |
+| Single R1 and six Q1 level 1, initial span | `2b6e01aa0` | `16 4300 0.36 32 4300 0.36 32 8600 0.36` (window, cutoff and cap triples for the six Q1 level 1 job) |
+| Single R1 and six Q1 level 1, extensions | `0de933d05` | `six Q1 4300 0.35452365226841415 --levels 1 --single-occupied --start-photons <start>` for starts 3162.2776601683795, 3371.147677550962 and 3593.813663804626; then `six Q1 7296 <cap> --levels 1 --single-occupied --start-photons <start>` at cap/start pairs 0.43/3831.1868495572894, 0.52/4646.82774976706 and 0.61062377928216971/5619.419604369467 |
+| Six Q4, both spans | `0de933d05`, `095d5280d` | `six Q4 2768 0.45`, `six Q4 5856 0.725 --start-ratio 0.45` |
+| Six Q5 levels 1 and 2 | `095d5280d` | `six Q5 2032 1` |
+
+The per-level continuation jobs used commit `68d1cd127`. Each ran the equivalent
+of `python -m tools.readout_fock_limits zcu_lab/simulation_envs` with
+`--window-photons 16` and these additional arguments:
+
+| Results used in the table | Per-level arguments |
+| --- | --- |
+| FTF R1 level 2 | `ftf R1 --levels 2 --cutoff 3456 --start-photons 725` |
+| FTF R2 level 1 | `ftf R2 --levels 1 --cutoff 4000 --start-photons 29.99` |
+| Integer R1 levels 1 and 2 | `integer R1 --levels 1 2 --cutoff 256 --start-photons 0.93` |
+| Six Q5 level 0 | `six Q5 --levels 0 --cutoff 2272 --start-photons 893` |
+| Single R1 and six Q1 level 2 | `six Q1 --levels 2 --cutoff 1280 --start-photons 296 --stop-photons 1000` |
+| Six Q2 | `six Q2 --levels 0 1 2 --cutoff 1280 --start-photons 527 --stop-photons 1000` |
+| Six Q3 levels 1 and 2 | `six Q3 --levels 1 2 --cutoff 1280 --start-photons 59.8 --stop-photons 1000` |
+| Six Q6 levels 1 and 2 | `six Q6 --levels 1 2 --cutoff 1280 --start-photons 52.7 --stop-photons 1000` |
+
+The Q2 and Q6 level-2 checks also used `68d1cd127`. The Q2 overlap job ran
+`python run.py` with window 32 at 962.8251199838886 and 987.6083733279629
+photons, then window 64 at those means plus 938.0418666398144 and 1000.
+The Q6 overlap job ran `python run.py` with windows 32 and 64 at
+337.1147677550962 photons, then window 64 at 879.9225435691075 and 1000.
+
+</details>
+
+For each tone and cavity, use its compiled incident amplitude `A` and the
+dressed cavity frequency `f_r,k` to estimate
+`n_bar,k = (κ_ext/2) |A|² / ((κ/2)² + (2π (f_d − f_r,k))²)`, where
+`κ = κ_ext + κ_int` and `f_d` is the tone frequency. Do not sum across
+cavities or tones. Check only levels with at least 1% population at the
+readout start. Warn if `n_bar,k > c_k × n_crit,k`; a level with `c_k = 1`
+warns only above `n_crit,k`. At acquire end, each exceeding cavity emits
+one `UserWarning` for the level with the largest ratio to its own limit.
+The message gives the level, photon estimate, limit, strictest neighboring
+level, peak populations and a gain multiplier of
+`sqrt(c_k × n_crit,k / n_bar,k)`. The warning does not change the IQ result.
 
 ## Acquire telemetry
 
@@ -242,7 +392,7 @@ boundary. `AcquireTelemetry` supplies the fields through `capture_file`.
 | `rounds` | Captured attempts, including failed attempts. |
 | `wall_s` | Admitted acquire wall seconds, including pacing and excluding telemetry I/O. |
 | `compile_wall_s` | Compilation wall seconds from the binding's frozen `AcquireOutcome`. |
-| `evolve_wall_s` | Sum of every `Engine.evolve` call's wall seconds across rounds and continuations. |
+| `evolve_wall_s` | Sum of every `routing.evolve` call's wall seconds across rounds and continuations. |
 | `readout_wall_s` | Sum of ADC/readout wall seconds, including preparation and integrated or decimated sampling. |
 | `materialize_wall_s` | Wall seconds spent generating and detaching raw shots within the acquire, from `AcquireOutcome`. |
 | `complete` | `true` when the acquire body and cleanup returned normally, including a partial Stop result. `false` when an exception escaped. |
@@ -254,6 +404,8 @@ boundary. `AcquireTelemetry` supplies the fields through `capture_file`.
 | `frontend_cpu_s` | Geometry and work-plan calling-thread CPU seconds. |
 | `estimated_cost_unit` | `relative scheduling units`, the label for family scheduling costs. |
 | `families` | Engine family names mapped to merged routing counters, CPU seconds and optional OpenCL detection error. |
+| `guard_failed_by_family` | Completed logical segments that ran despite failing the accuracy guard, summed by family over available evolve reports. |
+| `guard_unchecked_by_family` | Completed logical segments that explicitly skipped the accuracy guard, summed by family over available evolve reports. |
 
 `wall_s` is always numeric. The four stage durations include elapsed time through
 an exception and retain measured zeros. For stages never entered, pass `None` in
@@ -277,6 +429,8 @@ cannot change the original row or completion status. A failed getter or an
 access to cached shots appends nothing. The same retention budget
 applies to both record kinds; the matching acquire row can be absent if pruned.
 Older acquire rows may have neither `acquire_id` nor `materialize_wall_s`.
+A missing guard count is unknown. An empty count mapping is known zero in
+the available evolve reports, even if the acquire failed later.
 
 Use extras keys such as `ftf.projection_continued_states`; the prefix names the simulator's
 extension, not a row identity. Required extras keys are indexed directly by their
@@ -333,17 +487,19 @@ A compile failure publishes a manifest with no Engine inputs. Readiness or on_be
 does not call on_end and leaves no capture. A later acquire failure does not
 change the complete flag of an earlier successful evolve.
 
-Recording works with `numerics.telemetry.enabled: false` and writes no JSONL row
-in that mode. Otherwise the row's `capture_file` contains the successful
+Recording works with `numerics.telemetry.enabled: false`. The capture still
+contains both evolve guard counts, but no JSONL row is written.
+Otherwise the row's `capture_file` contains the successful
 manifest basename. Off and failed publication both produce null. Older rows
 without the key have no associated capture; the routing analyzer does not use it.
 The binding has already measured `wall_s` before either writer runs.
 
 Use `zcu_tools.simulate.evolution.capture_directory()` to locate files.
-It returns `<user-cache-root>/simulator-debug/v3`, shared across worktrees and
-tasks using the same physical codec. `ZCU_TOOLS_CACHE_DIR` overrides the shared root with a non-empty absolute
-path. The [capture writer](../simulate/evolution/README.md#capture-persistence)
-defines atomic publication, codec failures and retention.
+It returns `<user-cache-root>/simulator-debug/v3/routing-guards-v1`, shared across
+worktrees using the same physical and metadata formats. `ZCU_TOOLS_CACHE_DIR`
+overrides the root with a non-empty absolute path. The
+[capture writer](../simulate/evolution/README.md#capture-persistence) defines
+atomic publication, codec failures and retention.
 
 Open the gzip JSON manifest. Its `inputs` list holds frozen Engine inputs,
 actual families and candidate decisions. The [capture inspector](../../../tools/README.md#simulator-capture-inspection)

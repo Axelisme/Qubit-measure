@@ -13,7 +13,6 @@ from zcu_tools.simulate.evolution import (
     FluxTerm,
     FluxWaveform,
     ModelSource,
-    RoutingHistory,
     SecularDrive,
     SecularModel,
     TimelineBatch,
@@ -24,6 +23,7 @@ from zcu_tools.simulate.fluxonium import (
     SingleFluxoniumModel,
     calculate_oscillator_operators,
 )
+from zcu_tools.simulate.routing import RoutingHistory
 
 from .synthetic_models import synthetic_model
 

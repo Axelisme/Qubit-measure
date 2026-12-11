@@ -40,7 +40,7 @@ Rename 不求值 child、不改其他引用，也不 cascade。Library 不產生
 
 Library readout 的可選 `classifier` 保存 circle、linear 或 centroid3 分類校準，mux 各 tone 獨立保存。Centroid3 的 g/e/f 中心與必填 training confusion 隨 snapshot 與重開保留，不另建校準儲存。複數中心沿用 `{__complex__: [re, im]}` tag。舊條目沒有 classifier 時讀為 None，讀取與無關編輯不補寫新 key。
 
-`ModuleLibrary.edit()` 沿用 DocumentStore 的單檔交易。Draft setter 嚴格驗證新值。
+`ModuleLibrary.edit()` 沿用 DocumentStore 的單檔交易。Draft setter 嚴格驗證新值。`modules` 和 `waveforms` 直接讀寫各自的具名 Spec，鍵採 `component.partition.name`。在 library handle 上修改時，由 `save()` 提交；在 `edit()` 給出的物件上修改時，由區塊提交。`snapshot()` 取已提交的內容。
 Body、schema、conflict 或 I/O 失敗不發布候選。Body 中的 snapshot 反映前項寫入。
 `snapshot()` 只複製記憶體，`refresh(*, strict=False)` 顯式重載並回傳內容是否改變，`subscribe()` 在 publication 後通知。
 未變的 bytes 沿用驗證快取，不另查外部依賴。Handle 不監看磁碟。

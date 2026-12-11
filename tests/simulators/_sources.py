@@ -1,9 +1,11 @@
 """Bind non-evolving Engines while keeping builder-owned environment lifetimes."""
 
+import weakref
 from contextlib import ExitStack, contextmanager
 from types import ModuleType
 
 import pytest
+from zcu_tools.simulate.evolution import Engine
 from zcu_tools.simulators.environment import SimulationEnvironment
 from zcu_tools.simulators.ftf.config import FTFSettings
 from zcu_tools.simulators.ftf.environment import runtime as ftf_runtime
@@ -31,21 +33,28 @@ def six_engines(monkeypatch: pytest.MonkeyPatch):
     return created
 
 
+def record_engines(
+    monkeypatch: pytest.MonkeyPatch, runtime: ModuleType
+) -> list[weakref.ReferenceType[Engine]]:
+    """Let runtime's builder create real Engines and keep only weak references."""
+    created: list[weakref.ReferenceType[Engine]] = []
+
+    def engine_factory(*args, **kwargs):
+        engine = Engine(*args, **kwargs)
+        created.append(weakref.ref(engine))
+        return engine
+
+    # Builders own their Engines and expose no injection point; only observe them.
+    monkeypatch.setattr(runtime, "Engine", engine_factory)
+    return created
+
+
 def own_environment(
     stack: ExitStack, env: SimulationEnvironment
 ) -> SimulationEnvironment:
-    """Register independent backend and device cleanups for an offline test."""
-    stack.callback(env.devices.close_all_devices)
+    """Close the environment, backend and drivers, when the stack exits."""
     stack.callback(env.close)
     return env
-
-
-def close_environment(env: SimulationEnvironment) -> None:
-    """Close the acquired backend before releasing its fixture drivers."""
-    try:
-        env.close()
-    finally:
-        env.devices.close_all_devices()
 
 
 @contextmanager

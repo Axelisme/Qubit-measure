@@ -205,11 +205,6 @@ def _direct_pulse_sources(
             return {}
 
 
-def direct_pulse_fields(kind: object) -> tuple[str, ...]:
-    """Return direct PulseSpec field names of a composite module kind, or no fields."""
-    return tuple(_direct_pulse_sources(kind))
-
-
 def _expand_module_children(
     data: dict[str, object],
     context: CfgValidationContext,

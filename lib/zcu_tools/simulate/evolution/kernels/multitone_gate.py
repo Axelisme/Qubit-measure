@@ -7,7 +7,7 @@ import numpy as np
 from numba import njit
 from numpy.typing import NDArray
 
-from ..kernel import ApplyContext, KernelContext, Prepared, SegmentTable
+from ..kernel import ApplyContext, GuardResult, KernelContext, Prepared, SegmentTable
 from ..workplan import FactKey
 from . import _multitone_gate_phase as phase
 from ._gate_endpoints import GATE_SUBSEGMENTS
@@ -103,6 +103,14 @@ class MultitoneGateKernel:
     ) -> None:
         """Structural eligibility does not require a prepared product."""
         del table, rows, context
+
+    def assess_guard(
+        self, table: SegmentTable, rows: NDArray[np.int64], context: KernelContext
+    ) -> GuardResult:
+        return GuardResult(
+            self.guard(table, rows, context),
+            precondition="requires two tones at fixed flux, at least one sampled envelope and positive duration",
+        )
 
     def prepare_keys(
         self, table: SegmentTable, rows: NDArray[np.int64], context: KernelContext

@@ -7,7 +7,7 @@ from threading import Event
 
 import numpy as np
 import pytest
-from zcu_tools.simulate import evolution
+from zcu_tools.simulate import evolution, routing
 
 from ._engine import batch, track
 
@@ -60,7 +60,7 @@ def test_continuation_matches_one_shot_without_replaying_phase_or_envelope(shape
     )
     spans = evolution.segment_spans(timeline)
     with closing(evolution.Engine(1)) as engine:
-        whole = engine.evolve(source, (timeline,), cancel=Event(), budget=1e-9)
+        whole = routing.evolve(engine, source, (timeline,), cancel=Event(), budget=1e-9)
         densities = np.tile(source.initial_density, (2, 1, 1))
         for step in range(max(map(len, spans))):
             selected = [point[min(step, len(point) - 1)] for point in spans]
@@ -85,7 +85,9 @@ def test_continuation_matches_one_shot_without_replaying_phase_or_envelope(shape
                 tuple(span for span in full if span[1] <= end) == actual
                 for full, end, actual in zip(spans, ends, prefix, strict=True)
             )
-            result = engine.evolve(source, (continued,), cancel=Event(), budget=1e-9)
+            result = routing.evolve(
+                engine, source, (continued,), cancel=Event(), budget=1e-9
+            )
             assert sum(result.paths.segments_by_kernel.values()) == sum(starts < ends)
             densities = result.densities
     np.testing.assert_allclose(densities, whole.densities, atol=1e-8)
@@ -114,11 +116,11 @@ def test_cpu_dp54_ramp_from_pure_state_returns_density_fit_for_continuation():
                 lambda level: replace(model, level=level),
             )
         ) as src,
-        closing(
-            evolution.Engine(1, backend="cpu", families=("t4", "dop853"))
-        ) as engine,
+        closing(evolution.Engine(1, backend="cpu")) as engine,
     ):
-        first = engine.evolve(src, (driven,), telemetry=True)
+        first = routing.evolve(
+            engine, src, (driven,), telemetry=True, families=("t4", "dop853")
+        )
         assert first.paths.routing["dop853"].dp54_rows == 1
 
         suffix = replace(
@@ -127,7 +129,7 @@ def test_cpu_dp54_ramp_from_pure_state_returns_density_fit_for_continuation():
             start_ns=np.array([50.0]),
             initial_densities=first.densities,
         )
-        result = engine.evolve(src, (suffix,))
+        result = routing.evolve(engine, src, (suffix,), families=("t4", "dop853"))
 
     # Five ns of free evolution at 0.1 GHz flips the coherence's sign.
     phase_flip = np.array([[1, -1], [-1, 1]])
@@ -145,8 +147,8 @@ def test_continuation_omission_is_equivalent_and_memo_isolates_start_and_density
     densities = np.tile(source.initial_density, (2, 1, 1))
     explicit = replace(timeline, start_ns=np.zeros(2), initial_densities=densities)
     with closing(evolution.Engine(1)) as engine:
-        omitted = engine.evolve(source, (timeline,), cancel=Event())
-        given = engine.evolve(source, (explicit,), cancel=Event())
+        omitted = routing.evolve(engine, source, (timeline,), cancel=Event())
+        given = routing.evolve(engine, source, (explicit,), cancel=Event())
         np.testing.assert_allclose(omitted.densities, given.densities, atol=1e-12)
         for starts, coherences in (
             ([4.0, 8.0], [0.5, 0.25j]),
@@ -157,7 +159,8 @@ def test_continuation_omission_is_equivalent_and_memo_isolates_start_and_density
             continued = replace(
                 timeline, start_ns=np.array(starts), initial_densities=initial
             )
-            result = engine.evolve(
+            result = routing.evolve(
+                engine,
                 source,
                 (continued,),
                 cancel=Event(),
@@ -170,8 +173,8 @@ def test_continuation_omission_is_equivalent_and_memo_isolates_start_and_density
                 * np.exp(2j * np.pi * 0.08 * (12 - np.array(starts))),
                 atol=1e-12,
             )
-            assert engine.reuse(source, b"memory")
-            again = engine.evolve(source, (continued,), cancel=Event())
+            assert routing.reuse(engine, source, b"memory")
+            again = routing.evolve(engine, source, (continued,), cancel=Event())
             np.testing.assert_array_equal(again.densities, result.densities)
 
 
@@ -227,6 +230,6 @@ def test_continuation_end_boundary_returns_unchanged_owned_density():
     assert continued.initial_densities is not None
     assert not continued.initial_densities.flags.writeable
     with closing(evolution.Engine(1)) as engine:
-        result = engine.evolve(_source(), (continued,), cancel=Event())
+        result = routing.evolve(engine, _source(), (continued,), cancel=Event())
     np.testing.assert_array_equal(result.densities, [[[0.7, 0.1j], [-0.1j, 0.3]]])
     assert not result.paths.segments_by_kernel

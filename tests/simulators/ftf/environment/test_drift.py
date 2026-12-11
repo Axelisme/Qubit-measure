@@ -305,7 +305,4 @@ def test_builder_admission_and_rounds_share_one_physical_clock(tmp_path: Path):
         assert rows[0]["q_cap"] != rows[3]["q_cap"]
         assert binding.rounds == ()
     finally:
-        try:
-            env.close()
-        finally:
-            env.devices.close_all_devices()
+        env.close()

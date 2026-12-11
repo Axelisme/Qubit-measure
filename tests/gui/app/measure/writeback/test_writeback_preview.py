@@ -6,12 +6,7 @@ from unittest.mock import MagicMock
 import numpy as np
 import pytest
 from pydantic import Field
-from zcu_tools.cfg_model import (
-    ArbWaveformCfg,
-    ConstWaveformCfg,
-    FlatTopWaveformSpec,
-    PulseSpec,
-)
+from zcu_tools.cfg_model import ConstWaveformCfg, PulseSpec
 from zcu_tools.core.waveform_format import WaveformSamples
 from zcu_tools.experiment import RunRecord
 from zcu_tools.gui.app.measure.adapter import WritebackRequest
@@ -34,11 +29,9 @@ from zcu_tools.resources.entry import ComponentSchema, ResultEntry, RoleSpec
 from zcu_tools.resources.waveform_assets import ArbWaveformDatabase, ArbWaveformError
 
 from tests.gui._context_reads import capture_focus
-from tests.gui.app.measure._record_support import require_target
 from tests.gui.app.measure._synthetic import (
     ARB_PROPOSAL_KEY,
     MODULE_PROPOSAL_TARGET,
-    MODULE_PROPOSAL_WAVEFORM,
     ArbProposalAdapter,
     SampleAnalysis,
     SampleCfg,
@@ -111,19 +104,6 @@ def test_module_form_accepts_arb_key_proposed_later_in_same_draft(make_arb_draft
     assert [item.session_id for item in draft.preview()] == ["ml-1", "arb-1"]
 
 
-def test_unchecked_arb_publish_blocks_dependent_module_before_acceptance(
-    session, make_arb_draft
-):
-    entry, control, _service = session
-    draft = make_arb_draft()
-    draft.edit("arb-1", selected=False)
-    with pytest.raises(InvalidInputError, match=r"ml-1.*Q1\.pulses\.tuned.*optimized"):
-        draft.apply()
-    assert entry.ledger.events() == ()
-    assert MODULE_PROPOSAL_TARGET not in capture_focus(control).library.module_keys()
-    assert not (entry.database_path / "arb_waveforms" / "optimized.npz").exists()
-
-
 def test_all_selected_arb_asset_commits_before_the_referencing_library_item(
     session, make_arb_draft
 ):
@@ -143,47 +123,6 @@ def test_all_selected_arb_asset_commits_before_the_referencing_library_item(
         MODULE_PROPOSAL_TARGET, kind="module"
     )
     assert saved["waveform"] == {"style": "arb", "data": ARB_PROPOSAL_KEY}
-
-
-def test_apply_checks_arb_reference_in_active_library_not_creation_capture(session):
-    entry, control, service = session
-    target = require_target(capture_focus(control))
-    control.set_waveform(target, MODULE_PROPOSAL_WAVEFORM, ConstWaveformCfg(length=0.1))
-    captured = capture_focus(control)
-    draft = service.create_draft(
-        [
-            ModuleWriteback(
-                MODULE_PROPOSAL_TARGET,
-                "pulse",
-                PulseSpec(
-                    ch=0,
-                    nqz=1,
-                    freq=5000.0,
-                    gain=0.2,
-                    waveform=MODULE_PROPOSAL_WAVEFORM,
-                ),
-            )
-        ],
-        parameters=captured,
-        experiment_name="synthetic/arb",
-    )
-    control.set_waveform(
-        target,
-        MODULE_PROPOSAL_WAVEFORM,
-        FlatTopWaveformSpec(length=1.0, raise_waveform=ArbWaveformCfg(data="missing")),
-    )
-    with pytest.raises(InvalidInputError, match=r"ml-1.*Q1\.pulses\.tuned.*missing"):
-        draft.apply()
-    assert entry.ledger.events() == ()
-    repository = ArbWaveformDatabase(entry.database_path / "arb_waveforms")
-    repository.save("missing", idata=[0.0, 0.4], time=[0.0, 0.25])
-    draft.apply()
-    assert (
-        capture_focus(control).library.entry_value(
-            MODULE_PROPOSAL_TARGET, kind="module"
-        )["waveform"]
-        == MODULE_PROPOSAL_WAVEFORM
-    )
 
 
 @pytest.mark.parametrize(

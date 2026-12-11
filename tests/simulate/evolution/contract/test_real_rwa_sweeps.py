@@ -7,6 +7,7 @@ The exploratory grid is deliberately not part of pytest.
 from contextlib import closing
 
 import pytest
+from zcu_tools.simulate import routing
 from zcu_tools.simulate.evolution import (
     Engine,
     NoValidKernel,
@@ -39,8 +40,10 @@ def test_real_constant_sweep_density(
         )
         assert diagnostic.accepted
         reference = interaction_reference(source, case.batch)
-        with closing(Engine(1, families=("single_tone_rwa", "t4"))) as engine:
-            result = engine.evolve(source, (case.batch,))
+        with closing(Engine(1)) as engine:
+            result = routing.evolve(
+                engine, source, (case.batch,), families=("single_tone_rwa", "t4")
+            )
         assert dict(result.paths.segments_by_kernel) == {"single_tone_rwa": 1}
         assert density_error(result.densities, reference.density) <= 2e-3
 
@@ -55,7 +58,9 @@ def test_real_constant_sweep_rejects_strong_drive() -> None:
         )
         assert not diagnostic.accepted
         with (
-            closing(Engine(1, families=("single_tone_rwa", "t4"))) as engine,
+            closing(Engine(1)) as engine,
             pytest.raises(NoValidKernel, match="domain plateau"),
         ):
-            engine.evolve(source, (case.batch,))
+            routing.inspect_dispatch(
+                engine, source, (case.batch,), families=("single_tone_rwa", "t4")
+            )

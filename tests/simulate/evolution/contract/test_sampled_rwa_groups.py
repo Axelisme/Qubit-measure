@@ -1,10 +1,12 @@
 """Engine contracts for the lifetime, identity, and probes of sampled RWA groups."""
 
+import warnings
 from contextlib import closing
 from dataclasses import replace
 
 import numpy as np
 import pytest
+from zcu_tools.simulate import routing as segment_routing
 from zcu_tools.simulate.evolution import (
     CaptureBuffer,
     Engine,
@@ -28,8 +30,10 @@ def test_sampled_multitone_reuses_one_spot_check_only_within_evolve() -> None:
             for track in case.batch.tracks
         ),
     )
-    with closing(Engine(1, backend="cpu", families=("multitone_rwa",))) as engine:
-        inspection = engine.inspect_dispatch(case.source, (batch,))
+    with closing(Engine(1, backend="cpu")) as engine:
+        inspection = segment_routing.inspect_dispatch(
+            engine, case.source, (batch,), families=("multitone_rwa",)
+        )
         assert len(inspection.rows) == 2
         for row in inspection.rows:
             assert row.family == "multitone_rwa"
@@ -38,7 +42,13 @@ def test_sampled_multitone_reuses_one_spot_check_only_within_evolve() -> None:
                 for candidate in row.candidates
             )
         for _ in range(2):
-            result = engine.evolve(case.source, (batch,), telemetry=True)
+            result = segment_routing.evolve(
+                engine,
+                case.source,
+                (batch,),
+                telemetry=True,
+                families=("multitone_rwa",),
+            )
             assert result.paths.segments_by_kernel == {"multitone_rwa": 2}
             assert result.paths.routing["multitone_rwa"].admission_rows == 1
 
@@ -63,17 +73,45 @@ def test_sampled_multitone_rejection_does_not_cross_phase_groups() -> None:
     capture = CaptureBuffer()
     with (
         closing(case.source),
-        closing(Engine(1, backend="cpu", families=("multitone_rwa",))) as engine,
+        closing(Engine(1, backend="cpu")) as engine,
     ):
         with pytest.raises(NoValidKernel) as queried:
-            engine.inspect_dispatch(case.source, (batch,))
-        with pytest.raises(NoValidKernel) as evolved:
-            engine.evolve(case.source, (batch,), capture=capture)
-    for result in (queried, evolved):
-        assert result.value.attempted == ("multitone_rwa",)
-        assert result.value.points == (0, 1)
+            segment_routing.inspect_dispatch(
+                engine, case.source, (batch,), families=("multitone_rwa",)
+            )
+        with pytest.warns(RuntimeWarning, match="guard.*multitone_rwa: 2"):
+            evolved = segment_routing.evolve(
+                engine,
+                case.source,
+                (batch,),
+                capture=capture,
+                telemetry=True,
+                families=("multitone_rwa",),
+            )
+        with warnings.catch_warnings(record=True) as observed:
+            warnings.simplefilter("always")
+            unchecked = segment_routing.evolve(
+                engine,
+                case.source,
+                (batch,),
+                telemetry=True,
+                routes={
+                    segment_routing.RowKey(0, point, 0): segment_routing.Use(
+                        "multitone_rwa", check_guard=False
+                    )
+                    for point in range(3)
+                },
+            )
+    assert not observed
+    assert queried.value.attempted == ("multitone_rwa",)
+    assert queried.value.points == (0, 1)
+    assert evolved.paths.guard_failed_by_family == {"multitone_rwa": 2}
+    assert unchecked.paths.guard_unchecked_by_family == {"multitone_rwa": 3}
+    assert evolved.paths.routing["multitone_rwa"].admission_rows == 2
+    assert unchecked.paths.routing["multitone_rwa"].admission_rows == 0
+    np.testing.assert_array_equal(unchecked.densities, evolved.densities)
     metadata = read_capture_metadata(capture.records[0])
-    assert not metadata["complete"]
+    assert metadata["complete"]
     failed, passed = metadata["sampled_rwa_admissions"]
     assert failed["decision"] == "rejected"
     assert [row["point"] for row in failed["rows"]] == [0, 1]
@@ -143,13 +181,25 @@ def test_sampled_multitone_memo_requires_exact_probe_inputs(change: str) -> None
             ModelSource(case.source.initial_density, lambda level: model)
         ) as source,
         closing(SampledRWAProbeMemo()) as memo,
-        closing(Engine(1, backend="cpu", families=("multitone_rwa",))) as engine,
+        closing(Engine(1, backend="cpu")) as engine,
     ):
-        initial = engine.evolve(
-            case.source, (batch,), telemetry=True, probe_memo=memo, capture=capture
+        initial = segment_routing.evolve(
+            engine,
+            case.source,
+            (batch,),
+            telemetry=True,
+            probe_memo=memo,
+            capture=capture,
+            families=("multitone_rwa",),
         )
-        result = engine.evolve(
-            source, (changed,), telemetry=True, probe_memo=memo, capture=capture
+        result = segment_routing.evolve(
+            engine,
+            source,
+            (changed,),
+            telemetry=True,
+            probe_memo=memo,
+            capture=capture,
+            families=("multitone_rwa",),
         )
     assert initial.paths.routing["multitone_rwa"].admission_rows == 1
     hit = change == "point"
@@ -184,11 +234,15 @@ def test_sampled_multitone_uses_its_own_group_in_shared_prefix() -> None:
     )
     with (
         closing(case.source),
-        closing(
-            Engine(1, backend="cpu", families=("t4", "t6", "multitone_rwa"))
-        ) as engine,
+        closing(Engine(1, backend="cpu")) as engine,
     ):
-        result = engine.evolve(case.source, (batch,), telemetry=True)
+        result = segment_routing.evolve(
+            engine,
+            case.source,
+            (batch,),
+            telemetry=True,
+            families=("t4", "t6", "multitone_rwa"),
+        )
     assert result.paths.segments_by_kernel["multitone_rwa"] == 2
     assert result.paths.routing["multitone_rwa"].admission_rows == 1
 
@@ -212,13 +266,27 @@ def test_sampled_multitone_probes_each_tones_amplitude_maximum() -> None:
     with (
         closing(case.source),
         closing(SampledRWAProbeMemo()) as memo,
-        closing(Engine(1, backend="cpu", families=("multitone_rwa",))) as engine,
+        closing(Engine(1, backend="cpu")) as engine,
     ):
-        result = engine.evolve(case.source, (batch,), telemetry=True, probe_memo=memo)
-        partial = engine.evolve(
-            case.source, (changed,), telemetry=True, probe_memo=memo
+        result = segment_routing.evolve(
+            engine,
+            case.source,
+            (batch,),
+            telemetry=True,
+            probe_memo=memo,
+            families=("multitone_rwa",),
         )
-        cold = engine.evolve(case.source, (changed,))
+        partial = segment_routing.evolve(
+            engine,
+            case.source,
+            (changed,),
+            telemetry=True,
+            probe_memo=memo,
+            families=("multitone_rwa",),
+        )
+        cold = segment_routing.evolve(
+            engine, case.source, (changed,), families=("multitone_rwa",)
+        )
     assert result.paths.segments_by_kernel == {"multitone_rwa": 3}
     assert result.paths.routing["multitone_rwa"].admission_rows == 2
     routing = partial.paths.routing["multitone_rwa"]
@@ -257,9 +325,11 @@ def test_sampled_multitone_requires_exact_proportional_envelopes(
     )
     with (
         closing(case.source),
-        closing(Engine(1, backend="cpu", families=("multitone_rwa",))) as engine,
+        closing(Engine(1, backend="cpu")) as engine,
     ):
-        result = engine.evolve(case.source, (batch,), telemetry=True)
+        result = segment_routing.evolve(
+            engine, case.source, (batch,), telemetry=True, families=("multitone_rwa",)
+        )
     assert result.paths.segments_by_kernel == {"multitone_rwa": 2}
     assert result.paths.routing["multitone_rwa"].admission_rows == (
         1 if variation == "scale" else 2
@@ -285,8 +355,10 @@ def test_sampled_multitone_does_not_group_different_pulse_slices() -> None:
     )
     with (
         closing(case.source),
-        closing(Engine(1, backend="cpu", families=("multitone_rwa",))) as engine,
+        closing(Engine(1, backend="cpu")) as engine,
     ):
-        result = engine.evolve(case.source, (batch,), telemetry=True)
+        result = segment_routing.evolve(
+            engine, case.source, (batch,), telemetry=True, families=("multitone_rwa",)
+        )
     assert result.paths.segments_by_kernel == {"multitone_rwa": 2}
     assert result.paths.routing["multitone_rwa"].admission_rows == 2

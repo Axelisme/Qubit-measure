@@ -3,7 +3,9 @@ from __future__ import annotations
 import dataclasses
 import logging
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 from typing import TYPE_CHECKING
 
 from zcu_tools.gui.session.events import ConnectionFinishedPayload, SocChangedPayload
@@ -56,12 +58,13 @@ class SoCConnectionError(RuntimeError):
 
 
 class SoCConnectionService:
-    """Owns SoC connect lifecycle, delegating async work to OperationRunner.
+    """Owns the published SoC and its connect lifecycle (ADR-0064).
 
     Async terminal outcomes are published as typed EventBus facts on the owner
-    thread. Remote connects run via the injected executor. A board this service
-    connected through make_soc_proxy is released when it is replaced or
-    uninstalled; boards installed by callers stay with their creators.
+    thread. Remote connects run via the injected executor. Every published board
+    belongs to this service: after a board is replaced or uninstalled, its
+    release runs once on the owner thread. Boards connected here release through
+    release_soc_proxy; installed boards release through the caller's callback.
     """
 
     def __init__(
@@ -76,6 +79,8 @@ class SoCConnectionService:
         # Connect has no cancellation point, so every spec uses cancel_hook=None.
         self._runner = runner
         self._connected_request: ConnectRequest | None = None
+        # Release for the published board; None means nothing to release.
+        self._release: Callable[[], None] | None = None
 
     # ------------------------------------------------------------------
     # Queries
@@ -87,28 +92,44 @@ class SoCConnectionService:
     def get_soccfg(self) -> SocCfgHandle | None:
         return self._state.session_env.soccfg
 
-    def install_soc(self, soc: SocHandle, soccfg: SocCfgHandle) -> None:
-        """Publish an already constructed board and its QICK configuration.
+    def install_soc(
+        self,
+        soc: SocHandle,
+        soccfg: SocCfgHandle,
+        *,
+        release: Callable[[], None] | None = None,
+    ) -> None:
+        """Publish a constructed board and its QICK configuration, taking ownership.
 
         Call on the session owner thread. Replace any installed pair, clear the
         remote endpoint, bump the SoC version and publish SOC_CHANGED. Reject
-        Run or connect conflicts through the SOC_CONNECT gate. The new board is
-        never closed by this service; its creator owns cleanup. An old board this
-        service connected is released after the new pair is published.
+        Run or connect conflicts through the SOC_CONNECT gate. release is a
+        zero-argument callable this service runs once on the owner thread after
+        the board is replaced or uninstalled; None means the board holds nothing
+        to release. A release failure is logged and does not stop replacement.
+        The previous board's release runs after the new pair is published.
         """
-        self._replace_soc(soc, soccfg)
+        self._replace_soc(
+            soc,
+            soccfg,
+            None if release is None else partial(_release_installed, release),
+        )
 
     def uninstall_soc(self) -> None:
         """Clear the board/configuration and endpoint on the session owner thread.
 
         Publish SOC_CHANGED with None handles and bump the SoC version, even
-        when already empty. Reject Run/connect conflicts. A removed board this
-        service connected is released after publication, with INFO log lines
-        before and after; a caller-installed board stays with its creator.
+        when already empty. Reject Run/connect conflicts. After publication the
+        removed board's release runs once, with INFO log lines before and after.
         """
-        self._replace_soc(None, None)
+        self._replace_soc(None, None, None)
 
-    def _replace_soc(self, soc: SocHandle | None, soccfg: SocCfgHandle | None) -> None:
+    def _replace_soc(
+        self,
+        soc: SocHandle | None,
+        soccfg: SocCfgHandle | None,
+        release: Callable[[], None] | None,
+    ) -> None:
         spec = OperationSpec(
             exclusion=ExclusionRequest(
                 kind=OperationKind.SOC_CONNECT,
@@ -120,7 +141,7 @@ class SoCConnectionService:
             cancel_hook=None,
         )
         with self._runner.inline(spec):
-            self._apply_connection(soc, soccfg, None)
+            self._apply_connection(soc, soccfg, None, release)
 
     def current_request(self) -> ConnectRemoteRequest | None:
         """Read the last successful remote endpoint on-owner, without network I/O.
@@ -193,7 +214,9 @@ class SoCConnectionService:
         with self._runner.inline(spec) as lease:
             try:
                 soc, soccfg = self._run_connect_work(req)
-                self._apply_connection(soc, soccfg, req)
+                self._apply_connection(
+                    soc, soccfg, req, partial(_release_connected, soc, req)
+                )
             except Exception as exc:
                 lease.settle(OperationOutcome.from_exception(exc))
                 raise
@@ -219,7 +242,9 @@ class SoCConnectionService:
             # calls version.bump("soc") — main-thread invariant preserved (§B.2).
             if bg.ok:
                 soc, soccfg = bg.result
-                self._apply_connection(soc, soccfg, req)
+                self._apply_connection(
+                    soc, soccfg, req, partial(_release_connected, soc, req)
+                )
                 settle(OperationOutcome("finished"))
                 self._bus.emit(ConnectionFinishedPayload(success=True))
             else:
@@ -251,12 +276,14 @@ class SoCConnectionService:
         soc: SocHandle | None,
         soccfg: SocCfgHandle | None,
         req: ConnectRequest | None,
+        release: Callable[[], None] | None,
     ) -> None:
         previous = self._state.session_env.soc
-        previous_request = self._connected_request
+        previous_release = self._release
         new_ctx = dataclasses.replace(self._state.session_env, soc=soc, soccfg=soccfg)
         self._state.set_context(new_ctx)
         self._connected_request = req
+        self._release = release
         # soc is its own resource (a run depends on it independently of context);
         # bump it here, on the main thread, where the soc is written. Deliberately
         # NOT bumping ``context``: set_context no longer does so, and a soc connect
@@ -271,12 +298,25 @@ class SoCConnectionService:
             logger.info("SoC replaced")
         self._bus.emit(SocChangedPayload(soc=soc, soccfg=soccfg))
         # Release after publication so no subscriber still holds the old board.
-        if (
-            previous_request is not None
-            and previous is not None
-            and previous is not soc
-        ):
-            _release_connected(previous, previous_request)
+        if previous_release is not None and previous is not soc:
+            previous_release()
+
+
+def _release_installed(release: Callable[[], None]) -> None:
+    """Run an installed board's caller release, logging start and duration.
+
+    A failed release is logged with its traceback and does not stop the
+    caller's replacement or GUI teardown; the board is already unpublished.
+    """
+    logger.info("Releasing installed SoC")
+    started = time.monotonic()
+    try:
+        release()
+    except Exception:
+        logger.exception("Releasing installed SoC failed")
+        return
+    elapsed_ms = (time.monotonic() - started) * 1000
+    logger.info("Released installed SoC in %.0f ms", elapsed_ms)
 
 
 def _release_connected(soc: SocHandle, req: ConnectRemoteRequest) -> None:

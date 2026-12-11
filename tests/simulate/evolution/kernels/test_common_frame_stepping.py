@@ -5,6 +5,7 @@ from dataclasses import replace
 from threading import Event
 
 import numpy as np
+from zcu_tools.simulate import routing
 from zcu_tools.simulate.evolution import (
     DriveTrack,
     Engine,
@@ -89,10 +90,15 @@ def test_long_resonant_drive_preserves_spectator_coherences():
         )
     )
     expected = states[:, :, None] * states[:, None, :].conj()
-    with closing(
-        Engine(1, families=("common_frame", "multitone_gate", "floquet", "dop853"))
-    ) as engine:
-        result = engine.evolve(source, (timeline,), cancel=Event(), budget=0.01)
+    with closing(Engine(1)) as engine:
+        result = routing.evolve(
+            engine,
+            source,
+            (timeline,),
+            cancel=Event(),
+            budget=0.01,
+            families=("common_frame", "multitone_gate", "floquet", "dop853"),
+        )
     assert result.paths.segments_by_kernel == {"common_frame": count}
     np.testing.assert_allclose(result.densities, expected, atol=1e-8, rtol=0)
     np.testing.assert_allclose(
@@ -159,10 +165,15 @@ def test_narrow_envelope_knots_preserve_resonant_pulse_area():
         ]
     )
     expected = np.outer(psi, psi.conj())
-    with closing(
-        Engine(1, families=("common_frame", "multitone_gate", "floquet", "dop853"))
-    ) as engine:
-        result = engine.evolve(source, (timeline,), cancel=Event(), budget=0.01)
+    with closing(Engine(1)) as engine:
+        result = routing.evolve(
+            engine,
+            source,
+            (timeline,),
+            cancel=Event(),
+            budget=0.01,
+            families=("common_frame", "multitone_gate", "floquet", "dop853"),
+        )
     assert result.paths.segments_by_kernel == {"common_frame": 4}
     np.testing.assert_allclose(
         result.densities, np.broadcast_to(expected, (4, 3, 3)), atol=1e-3, rtol=0

@@ -7,7 +7,7 @@ import numpy as np
 from numpy.typing import NDArray
 from scipy.special import roots_legendre
 
-from ..kernel import ApplyContext, KernelContext, Prepared, SegmentTable
+from ..kernel import ApplyContext, GuardResult, KernelContext, Prepared, SegmentTable
 from ..secular import FluxExpansion, ModelSource
 from ._flux_expansion import TERM_KINDS, PackedExpansion, flux_hamiltonian
 from ._secular import coherence_decay
@@ -188,6 +188,14 @@ class AdiabaticMapKernel:
         if table.flux_waveform_available is not None:
             available &= table.flux_waveform_available[table.timeline[rows]]
         return (table.tones[rows] == 0) & available
+
+    def assess_guard(
+        self, table: SegmentTable, rows: NDArray[np.int64], context: KernelContext
+    ) -> GuardResult:
+        return GuardResult(
+            self.guard(table, rows, context),
+            precondition="requires an idle segment with flux waveform samples",
+        )
 
     def prepare_keys(
         self, table: SegmentTable, rows: NDArray[np.int64], context: KernelContext

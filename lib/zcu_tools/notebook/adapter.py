@@ -5,7 +5,8 @@ from __future__ import annotations
 import _thread
 import signal
 import threading
-from collections.abc import Mapping
+from collections.abc import Generator, Mapping
+from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -30,13 +31,13 @@ from zcu_tools.experiment.axes_spec import AxesSpec, GroupedAxesSpec
 from zcu_tools.experiment.base import Experiment
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.native_persistence import load_run_with_metadata, save_labber
-from zcu_tools.experiment.records import AnalysisRecord, RunRecord
+from zcu_tools.experiment.records import AnalysisRecord, PostAnalysisRecord, RunRecord
 from zcu_tools.experiment.scope import Scope
 from zcu_tools.experiment.stop_signal import StopSignal
 from zcu_tools.notebook.plotting import NotebookPlotHost, finish_failed_plots
 from zcu_tools.notebook.saving import SavedRun
 from zcu_tools.plotting.plots import PlotHost, Plots
-from zcu_tools.resources.entry import ParameterView, RoleView
+from zcu_tools.resources.entry import DocumentSet
 
 CoreT = TypeVar("CoreT", bound=Experiment[Any, Any], covariant=True)
 CfgT = TypeVar("CfgT", bound=ConfigBase)
@@ -175,10 +176,13 @@ class NotebookExperiment(Generic[CoreT]):
         self._device_manager = device_manager
         self._host = NotebookPlotHost() if host is None else host
         self._last_run: RunRecord[Any, Any] | None = None
+        self._acquired_cfg: Any = None
         self._analysis: AnalysisRecord[Any, Any, Any, Any] | None = None
+        self._post_analysis: PostAnalysisRecord[Any, Any, Any, Any] | None = None
         self._acquisition_evidence: AcquisitionEvidence | None = None
         self.run_presentation: Plots | None = None
         self.analysis_presentation: Plots | None = None
+        self.post_analysis_presentation: Plots | None = None
 
     @property
     def last_run(
@@ -191,6 +195,17 @@ class NotebookExperiment(Generic[CoreT]):
         self: NotebookExperiment[Experiment[ResultT, CfgT]],
     ) -> AnalysisRecord[CfgT, ResultT, Any, Any] | None:
         return self._analysis
+
+    @property
+    def post_analysis(
+        self: NotebookExperiment[Experiment[ResultT, CfgT]],
+    ) -> PostAnalysisRecord[CfgT, ResultT, Any, Any] | None:
+        """Return the successful Post record since the last run, load or primary fit."""
+        return self._post_analysis
+
+    def _clear_post_analysis(self) -> None:
+        self._post_analysis = None
+        self.post_analysis_presentation = None
 
     def acquisition_for(
         self: NotebookExperiment[Experiment[ResultT, CfgT]],
@@ -277,10 +292,12 @@ class NotebookExperiment(Generic[CoreT]):
             finish_failed_plots(plots, error, operation="Run")
             raise
         self._last_run = record
+        self._acquired_cfg = retained_cfg
         self._acquisition_evidence = evidence
         self._analysis = None
         self.run_presentation = plots
         self.analysis_presentation = None
+        self._clear_post_analysis()
         return record
 
     def analyze(
@@ -294,8 +311,7 @@ class NotebookExperiment(Generic[CoreT]):
             raise ValueError("No run record to analyze")
         retained_options = deepcopy(options)
         working_source = RunRecord(cfg=selected.cfg, result=selected.result)
-        plots = Plots(self._host)
-        try:
+        with self._analysis_plots("Analysis") as plots:
             result = self._core.analyze(
                 working_source,
                 deepcopy(retained_options),
@@ -308,12 +324,49 @@ class NotebookExperiment(Generic[CoreT]):
                 result=result,
                 figures=figures,
             )
-        except BaseException as error:
-            finish_failed_plots(plots, error, operation="Analysis")
-            raise
         self._analysis = record
         self.analysis_presentation = plots
+        self._clear_post_analysis()
         return record
+
+    def post_analyze(
+        self: NotebookExperiment[Experiment[ResultT, CfgT]],
+        primary: AnalysisRecord[CfgT, ResultT, Any, Any],
+        options: OptionsT,
+    ) -> PostAnalysisRecord[CfgT, ResultT, OptionsT, Any]:
+        """Run the core's Post stage on the supplied primary record and options.
+
+        Use that record's run and fitted result, including for an older run or
+        offline analysis. Return the Post result and its named figures while
+        retaining the adopted primary. A successful Post publishes its own
+        presentation. Core and presentation failures preserve prior results.
+        Cores without Post support raise NotImplementedError.
+        """
+        retained_options = deepcopy(options)
+        source = primary.source
+        working_source = RunRecord(cfg=source.cfg, result=source.result)
+        with self._analysis_plots("Post analysis") as plots:
+            result = self._core.post_analyze(
+                working_source, primary.result, deepcopy(retained_options), plots=plots
+            )
+            record = PostAnalysisRecord(
+                primary=primary,
+                options=retained_options,
+                result=result,
+                figures=plots.finish(),
+            )
+        self._post_analysis = record
+        self.post_analysis_presentation = plots
+        return record
+
+    @contextmanager
+    def _analysis_plots(self, operation: str) -> Generator[Plots]:
+        plots = Plots(self._host)
+        try:
+            yield plots
+        except BaseException as error:
+            finish_failed_plots(plots, error, operation=operation)
+            raise
 
     def load(
         self: NotebookExperiment[Experiment[ResultT, CfgT]],
@@ -329,10 +382,12 @@ class NotebookExperiment(Generic[CoreT]):
         """
         record = load_run_with_metadata(source, spec=self._declared_spec())
         self._last_run = record
+        self._acquired_cfg = None
         self._acquisition_evidence = None
         self._analysis = None
         self.run_presentation = None
         self.analysis_presentation = None
+        self._clear_post_analysis()
         return record
 
     def _declared_spec(
@@ -345,39 +400,38 @@ class NotebookExperiment(Generic[CoreT]):
 
     def save_run(
         self: NotebookExperiment[Experiment[ResultT, CfgT]],
-        ctx: ParameterView,
+        point: DocumentSet,
         *,
         source: RunRecord[CfgT, ResultT],
-        roles: RoleView | None = None,
         figures: Mapping[str, Figure] | None = None,
         analysis: tuple[AnalysisDocument, ...] = (),
         comment: str = "",
     ) -> SavedRun[CfgT, ResultT]:
-        """Save this adapter's latest acquired record into a bound view's run.
+        """Save this adapter's latest acquired record into the chosen document scope.
 
-        ctx is a global or point view providing cached context and exact storage.
+        point is a global or work-point document set from ResultEntry.documents.
+        Its committed parameters, library Specs and authored aliases form the
+        native run snapshot. An invalid alias table raises before output or
+        ledger writes. Unsaved document edits stay out of the run snapshot.
         Global runs record point=None and copy figures into entry/figures.
         source must be the same object returned by the most recent successful run;
         loaded, stale, manual and other-adapter records fail before output I/O.
-        roles must be resolved from the same bound entry, point and storage
-        roots as ctx; another handle of that document is valid. None records no
-        roles. Wrong role origins raise ValueError before outputs or
-        acquired/saved events. Named figures create PNGs/copies, analysis supplies
+        Save uses the acquired cfg even if the caller has edited the public record.
+        Named figures create PNGs/copies, analysis supplies
         JSON-safe pane results, and comment remains raw user text. A returned SavedRun can
         explicitly rewrite the same run after later adapter operations.
         core.AXES_SPEC.save_stem receives captured SaveContext on each save.
-        Its result is used verbatim. The default joins dotted tag, roles and
-        the complete run_id.
+        Its result is used verbatim. The default joins dotted tag and run_id.
         Callback failures or invalid stems propagate; no prefix is appended.
         PartialSaveError retains that handle and latest output report; ledger
         errors propagate directly. Do not retry or guess a historical source.
         """
         saved = SavedRun(
-            ctx,
+            point,
             source=source,
+            cfg=self._acquired_cfg,
             spec=self._declared_spec(),
             acquisition=self.acquisition_for(source),
-            roles=roles,
         )
         saved.save(figures=figures, analysis=analysis, comment=comment)
         return saved

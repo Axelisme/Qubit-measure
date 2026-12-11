@@ -11,8 +11,8 @@ from zcu_tools.notebook import NotebookAdapter, SavedRun
 from zcu_tools.plotting.plots import NonPresentingHost
 from zcu_tools.resources.entry import (
     AcceptedPayload,
+    DocumentSet,
     JsonObject,
-    ParameterView,
     ResultEntry,
     document_value,
     snapshot,
@@ -31,12 +31,13 @@ def entry(tmp_path: Path) -> ResultEntry:
 
 
 @pytest.fixture
-def point(entry: ResultEntry) -> ParameterView:
-    return entry.new_point("sweet", description="original")
+def point(entry: ResultEntry) -> DocumentSet:
+    entry.new_point("sweet", description="original")
+    return entry.documents("sweet")
 
 
 @pytest.fixture
-def saved(point: ParameterView) -> SavedRun[SavingCfg, SavingResult]:
+def saved(point: DocumentSet) -> SavedRun[SavingCfg, SavingResult]:
     exp = NotebookAdapter(
         soc=object(),
         soccfg=object(),
@@ -56,7 +57,7 @@ def saved(point: ParameterView) -> SavedRun[SavingCfg, SavingResult]:
 )
 def test_accept_records_preserves_fields_and_shares_parameter_event(
     entry: ResultEntry,
-    point: ParameterView,
+    point: DocumentSet,
     saved: SavedRun[SavingCfg, SavingResult],
     fields: JsonObject,
 ) -> None:
@@ -84,15 +85,15 @@ def test_accept_records_preserves_fields_and_shares_parameter_event(
     }
     assert datetime.fromisoformat(row["at"]) == datetime.fromisoformat(event.at)
     assert datetime.fromisoformat(row["at"]).utcoffset() == timedelta(0)
-    point.refresh()
-    assert point.description == "accepted"
+    point.parameters.refresh()
+    assert point.parameters.description == "accepted"
 
 
 def test_accept_uses_caller_frame_captured_before_point_changes(
-    entry: ResultEntry, point: ParameterView
+    entry: ResultEntry, point: DocumentSet
 ) -> None:
     # Keep the caller-defined frame in opaque ext, without a lab schema.
-    with point.edit() as draft:
+    with point.parameters.edit() as draft:
         draft.set(
             "general.ext.calibration",
             {
@@ -101,7 +102,7 @@ def test_accept_uses_caller_frame_captured_before_point_changes(
             },
         )
     frame = TypeAdapter(JsonObject).validate_python(
-        snapshot(point).general.ext["calibration"]
+        snapshot(point.parameters).general.ext["calibration"]
     )
     exp = NotebookAdapter(
         soc=object(),
@@ -111,7 +112,7 @@ def test_accept_uses_caller_frame_captured_before_point_changes(
     )(SavingCore())
     source = exp.run(SavingCfg())
     saved = exp.save_run(point, source=source)
-    with point.edit() as draft:
+    with point.parameters.edit() as draft:
         draft.set("general.ext.calibration.local.integer", 99.0)
     saved.accept(records={"Q1": {"t1_us": 20.09, "flux_frame": frame}})
 
@@ -121,7 +122,10 @@ def test_accept_uses_caller_frame_captured_before_point_changes(
         "global": {"half": 3.0, "integer": 5.0, "period": 4.0},
     }
     assert (
-        document_value(snapshot(point), "general.ext.calibration.local.integer") == 99.0
+        document_value(
+            snapshot(point.parameters), "general.ext.calibration.local.integer"
+        )
+        == 99.0
     )
 
 
@@ -145,7 +149,7 @@ def test_reaccept_appends_history_and_reads_last_whole_row(
 
 
 def test_record_failure_keeps_prior_parameter_and_record_and_stops(
-    entry: ResultEntry, point: ParameterView, saved: SavedRun[SavingCfg, SavingResult]
+    entry: ResultEntry, point: DocumentSet, saved: SavedRun[SavingCfg, SavingResult]
 ) -> None:
     blocked = entry.result_path / "records" / "components" / "blocked.jsonl"
     blocked.mkdir(parents=True)
@@ -165,14 +169,14 @@ def test_record_failure_keeps_prior_parameter_and_record_and_stops(
     assert caught.value.event_id == event.id
     assert caught.value.applied == 2
     assert isinstance(caught.value.__cause__, DIRECTORY_OPEN_ERROR)
-    point.refresh()
-    assert point.description == "retained"
+    point.parameters.refresh()
+    assert point.parameters.description == "retained"
     assert entry.records("Q1").read().iloc[0]["source"] == event.id
     assert entry.records("Q2").read().empty
 
 
 def test_parameter_failure_does_not_reach_records(
-    entry: ResultEntry, point: ParameterView, saved: SavedRun[SavingCfg, SavingResult]
+    entry: ResultEntry, point: DocumentSet, saved: SavedRun[SavingCfg, SavingResult]
 ) -> None:
     before = len(entry.ledger.events())
     with pytest.raises(writeback.WritebackApplyError) as caught:
@@ -185,6 +189,6 @@ def test_parameter_failure_does_not_reach_records(
     assert caught.value.applied == 0
     assert isinstance(caught.value.__cause__, ValueError)
     assert "description" in str(caught.value.__cause__)
-    point.refresh()
-    assert point.description == "original"
+    point.parameters.refresh()
+    assert point.parameters.description == "original"
     assert entry.records("Q1").read().empty

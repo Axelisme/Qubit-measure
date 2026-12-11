@@ -412,9 +412,25 @@ def test_item_form_is_the_shared_draft_and_its_changes_mark_unapplied(session):
     assert form.state.input.data["gain"] == 0.6
 
 
+def test_apply_keeps_the_arb_key_loaded_in_the_module_proposal(session):
+    _entry, control, service = session
+    proposal = PulseSpec(
+        ch=0, nqz=1, freq=5000.0, gain=0.2, waveform=ArbWaveformCfg(data="opt_v3")
+    )
+    draft = service.create_draft(
+        [ModuleWriteback(PULSE, "pulse", proposal)],
+        parameters=capture_focus(control),
+        experiment_name="test/writeback",
+    )
+
+    assert draft.apply()["applied_ids"] == ["ml-1"]
+    saved = capture_focus(control).library.entry_value(PULSE, kind="module")
+    assert saved["waveform"] == {"style": "arb", "data": "opt_v3"}
+
+
 def test_arb_names_are_captured_when_the_draft_is_created(session):
     _entry, control, _service = session
-    names = ["first"]
+    names = ["first", "other"]
     service = WritebackService(control, arb_names=lambda: tuple(names))
     proposal = PulseSpec(
         ch=0, nqz=1, freq=5000.0, gain=0.2, waveform=ArbWaveformCfg(data="first")
@@ -424,9 +440,10 @@ def test_arb_names_are_captured_when_the_draft_is_created(session):
         parameters=capture_focus(control),
         experiment_name="test/writeback",
     )
-    names.clear()
+    names[:] = ["second"]
+    draft.edit("ml-1", edits={("waveform", "module", "data"): "other"})
     proposed = draft.preview_values()["ml-1"].proposed
-    assert isinstance(proposed, dict) and proposed["waveform"]["data"] == "first"
+    assert isinstance(proposed, dict) and proposed["waveform"]["data"] == "other"
     draft.edit("ml-1", edits={("waveform", "module", "data"): "second"})
     with pytest.raises(LibraryEntryInvalid) as error:
         draft.preview_values()

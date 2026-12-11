@@ -17,15 +17,18 @@ schema and validation belong to [FTF config](../config/README.md).
 
 See the [simulator optimization index](../../../../../docs/simulator-attempts/INDEX.md) for attempts and historical measurements.
 
-Pass `history=RoutingHistory()` from `zcu_tools.simulate.evolution` to retain
+Pass `history=RoutingHistory()` from `zcu_tools.simulate.routing` to retain
 caller-controlled routing history across acquires and model rebuilds. The source
 borrows it and does not clear it on close. After acquires drain, `history.clear()`
 forces the next acquire to solve again without resetting sampling streams,
 simulated time or model caches. `families={"t4", "dop853"}` restricts every
-span, including projective continuations. Unknown names raise at construction;
-an unavailable domain raises at acquire without bypassing guards or falling
-back outside the whitelist. Omitting both keywords preserves default routing
-and source-owned history. These controls are not physical YAML or program cfg.
+span, including projective continuations. FTF passes this allowlist to
+`routing.evolve` and `routing.reuse`, not to `Engine`. Unknown names raise at
+construction. Routing never falls back outside the allowlist. If no allowed
+candidate can run, acquire raises; a checked but executable accuracy refusal
+can still run with a warning. Omitting both keywords keeps default routing and
+source-owned history. The FTF factory does not expose per-segment instructions;
+these controls do not belong in physical YAML or program cfg.
 
 ## Contents
 
@@ -138,7 +141,7 @@ projects its builder-only `compile_wall_s`, in-acquire raw-shot
 `materialize_wall_s` and `complete`.
 `complete` means the acquire body and cleanup returned normally, including partial
 Stop results. An escaping error is false.
-`evolve_wall_s` sums each `Engine.evolve` call, including dimension pilots,
+`evolve_wall_s` sums each `routing.evolve` call, including dimension pilots,
 cavity-memory spans and projective node continuations across software rounds.
 `readout_wall_s` sums cavity field propagation, population conversion, conditional
 ADC preparation and integrated or decimated sampling. These scopes do not overlap
@@ -278,7 +281,9 @@ Dropping the environment also releases this in-memory state; no disk cache is in
 The source retains at most one snapshot's `FTFModelFacts` across acquires.
 The exact key includes full settings, the entire snapshot and backend/numeric
 revisions. Facts own the joint projection, Gibbs/source, DC eigen/bath memo and
-neutral readout model. All templates share these physical inputs.
+neutral readout model. All templates share these physical inputs. The photon
+limit and Purcell bath use the same numeric R1/R2 resonators and the joint's
+retained DC charge couplings.
 Evolved densities remain acquire/template data. Each preparation constructs
 `ConditionalReadout` for its current numeric model, receiver and tolerances.
 The complete preparation LRU retains conditional sums, not the ADC solver.
@@ -295,9 +300,9 @@ Callers select startup work with `ftf(..., warmup=...)`:
 - `True` prepares common CPU paths, then the OpenCL DOP853 program for the model's
   `retained_levels`. It skips the GPU item if pyopencl is absent or `families`
   excludes `dop853`. If detection finds no usable GPU, the item completes
-  without a solve. Otherwise the disposable Engine runs a synthetic solve.
-  Its automatic routing selects CPU for unsupported dimensions. If the solve
-  uses OpenCL, preparation leaves the program in the disk cache.
+  without a solve. Otherwise `routing.evolve` runs a synthetic solve using a
+  disposable Engine. Routing selects CPU for unsupported dimensions. If the
+  solve uses OpenCL, preparation leaves the program in the disk cache.
 - An explicit `EnvironmentWarmup` runs only the caller's items.
 
 GUI and Notebook policy belongs to
@@ -321,9 +326,10 @@ after successful GPU detection stops the GPU item. Both errors appear in the
 failed status. Acquire still uses on-demand compilation or CPU fallback when
 needed. An eligible acquire reports detection and build failures through routing
 diagnostics.
-The worker exits after completion. Call `env.close()` after acquisitions finish to
-wait for preparation and release the Engine. Call `env.devices.close_all_devices()`
-separately if you own the devices. Closing devices alone does not wait for preparation.
+The worker exits after completion. The environment needs no cleanup: garbage
+collection or process exit releases the Engine, and process exit waits for
+running preparation. Optional `env.close()` waits for preparation, releases
+the Engine and closes the source drivers at once. See [environment ownership](../../README.md#environment-ownership).
 
 Acquire automatically waits after binding admission and before consuming its RNG
 sequence or constructing its request. Call `env.wait_ready()` **before starting a
@@ -426,12 +432,12 @@ A later round at a changed snapshot keeps its session's N and can reuse that
 round's preparation locally. A new acquire at that snapshot runs its own pilot. These caches never retain request seeds,
 acquire sequences, noisy IQ or round results. Hits update
 numeric-use identity and repeat report-only accuracy warnings through evolution's
-`PathDiagnostics.warn_exceeded()`. Hits ask `Engine.reuse` to resolve the current
+`PathDiagnostics.warn_exceeded()`. Hits call `routing.reuse` with the same family allowlist to resolve the current
 selection from immutable inventory and pricing facts. FTF neither inspects
 cumulative source counters nor infers history sensitivity from count increments. An unchanged
 selection returns the saved preparation without template conversion, geometry,
 WorkPlan construction, numerical preparation, population conversion or cache put.
-A changed route or evicted routing facts calls `Engine.evolve` and refreshes
+A changed route or evicted routing facts calls `routing.evolve` and refreshes
 populations and paths while retaining ADC channels. A prior N still applies, so
 this refresh evolves the full batch without a pilot. The split and full shapes
 register separate routing facts against the stable model source for their N. Content keys exclude
@@ -581,7 +587,8 @@ back to DC. It does not rethermalize them to the DC Gibbs state.
 In the no-microwave sequence here, population relaxation occurs during a truly
 constant park span routed to `t4`, not during the continuous `adiabatic_map`
 ramps. In a two-state model, that constant hold approaches park equilibrium with
-`T1 = 1 / (rates[0,1] + rates[1,0])`, where `rates = joint.rates(park_flux)`.
+`T1 = 1 / (rates[0,1] + rates[1,0])`. Read `rates_per_ns` from the secular
+model at the park level to include both intrinsic and Purcell rates.
 A larger park gap alone does not guarantee a shorter T1. Check the rates too.
 A filtered waveform routed entirely through `adiabatic_map` is not a T1 reset.
 A filter tail that has not formed a constant plateau does not guarantee reset.
@@ -592,7 +599,7 @@ that still contains motion can remain `adiabatic_map` even if its quantized
 level is constant.
 
 `tests/simulators/ftf/environment/test_flux_reset.py` checks synthetic templates through
-`plan_template` and `Engine.evolve`, observing the density at terminal readout
+`plan_template` and `routing.evolve`, observing the density at terminal readout
 start. Long constant holds approach park Gibbs populations after adiabatic
 return. The constant-envelope control instead returns a basis-rotated park
 density through sudden steps. These checks verify the mapping semantics and
@@ -699,22 +706,22 @@ origin. Within a span, evolution uses the averages rather than instantaneous
 fields. Templates with neither cavity drives nor projective reads retain their
 original single-evolve path.
 
-FTF batches the nodes of one point and event layer in one `Engine.evolve`
+FTF batches the nodes of one point and event layer in one `routing.evolve`
 call per span. A node's Engine row ID identifies the original point, source
 event, and DC energy state. FTF checks for collisions within the preparation
 and matches returned densities by row ID, independent of Engine row order.
 
 `FTFNumericUse.projective_spans` lists each solved span's event and row-to-state
 mapping, Engine path class membership, and Stark inversions. Aggregate path
-classes and Stark warnings refer to the original point. If Engine rejects rows
-with `NoValidKernel`, FTF reports the original point, absolute span, source
-event, and rejected states, with the Engine exception as its cause. Other
-Engine exceptions retain their type and get a note with the batch context.
+classes and Stark warnings refer to the original point. If `routing.evolve`
+raises `NoValidKernel`, FTF reports the original point, absolute span, source
+event, and rejected states, with the routing exception as its cause. Other
+evolution exceptions retain their type and get a note with the batch context.
 See [ADR-0078](../../../../../docs/adr/0078-evolution-module-boundary.md#黑盒邊界是-simulateevolution)
 and [Debug capture](#debug-capture).
 
 Each cavity-driven preparation retains all span reuse keys. Cache hits check
-every key through `Engine.reuse`. Projective span keys include the node row
+every key through `routing.reuse` with the same allowlist. Projective span keys include the node row
 IDs, initial densities and span shifts. A failed or cancelled batch publishes
 no partial preparation.
 
@@ -915,6 +922,9 @@ Reduced workloads do not establish complete-Run speed or latency.
 - **Vacuum at event start.** ADC readout propagates the event's member pulses
   from vacuum. It does not inherit residual field from earlier events. The
   cavity field carried between evolution spans does not initialize ADC readout.
+  Preparation calls the [ADC residual-field diagnostic](../../../simulate/adc/README.md#residual-field-between-reads)
+  once with acquire point numbers and the physical owner tones before PFB
+  selection. Residual fields do not affect simulated IQ or qubit evolution.
 - **One state per event before ADC jumps.** FTF initializes the whole window
   with the owner block's state, even for samples emitted before that block's
   projection. The projection still occurs at the pulse start. ADC can model
@@ -999,3 +1009,33 @@ multilevel relaxation. Direct-mean variance includes initial-state mixture,
 receiver noise and the integrated rounding term.
 Physical raw and traces additionally resolve continuous jump times and cavity
 memory. They need only agree with direct means in expectation, not realization.
+
+For each cavity R1 or R2 and retained DC level `k`, the critical photon
+number is `n_crit,k = min over j≠k, ± of (E_j - E_k ± f_r)² / (4 |G_jk|²)`.
+Here `f_r` is the bare cavity frequency and `G_jk` is the matrix element of
+the signed sum of the F1, coupler and F2 charge operators, weighted by that
+cavity's charge coefficients in GHz. Both rotating and counter-rotating
+terms count. Transitions with zero coupling do not set a limit.
+
+For each isolated tone at frequency `f_d`, the conditional steady-state
+estimate is `n_bar,k = (κ_ext/2) |A|² / ((κ/2)² + (2π (f_d - f_r,k))²)`.
+Here `κ = κ_ext + κ_int` is in 1/ns, `f_r,k` is the dressed cavity frequency
+in GHz, and `A` is the calibrated peak incident amplitude, including the
+gain and envelope. Both cavities see the physical tones on the shared line,
+regardless of ADC channel selection. The estimate does not add tones or
+cavities and does not model pulse transients or inherited fields.
+
+FTF checks terminal reads, heralds and untriggered cavity drives. At each
+pulse start, it checks only joint levels with at least 1% population. For
+each such level `k`, it compares `n_bar,k` with `n_max,k = c_k × n_crit,k`.
+The [mechanism catalog](../../README.md#dispersive-readout-photon-limit)
+lists each cavity's calibrated `c_k` values. A level without a calibrated
+value uses `c_k = 1`. Receiver-only events do not count.
+
+If any checked level has `n_bar,k > n_max,k`, acquire end emits one
+`UserWarning` per exceeding cavity. It names the cavity (R1 or R2) and the
+joint level with the largest `n_bar,k / n_max,k` across the acquire. It
+reports that level's photon count, limit, strictest neighboring level and
+gain scale `sqrt(n_max,k / n_bar,k)`. It also lists the peak population of
+each joint level that reached 1% at a readout start. The Stark energy-order
+warning remains independent.

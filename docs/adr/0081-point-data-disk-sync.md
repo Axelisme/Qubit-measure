@@ -31,7 +31,22 @@ Point 清單只投影 description，availability 另判參數文件可讀且能�
 
 ### 所有寫入 write-through
 
-任何 writer（Inspect 對話框、writeback、MCP、recipe、啟動腳本）都經 owner：驗證 → 寫暫存檔並 rename → 算 hash → 安裝記憶體 → 發布事件。安裝成功即落盤，不存在「記憶體比磁碟新」的狀態。`resources` 既有的單檔原子替換是唯一寫檔路徑。
+任何 writer（Inspect 對話框、writeback、MCP、recipe、啟動腳本）都經 owner：驗證 → 寫暫存檔並 rename → 算 hash → 安裝記憶體 → 發布事件。安裝成功即落盤，已安裝的快取只反映提交結果。`resources` 既有的單檔原子替換是唯一寫檔路徑。
+
+### Notebook 文件的提交時機
+
+**規則。** Notebook 文件組的直接賦值暫存在該 handle，`save()` 才提交。用 `with document.edit()` 時，區塊正常結束才提交。衝突或失敗保留已提交的內容。量測存檔從指定文件組取已提交的快照。
+
+**例子。** `point.aliases["readout"] = "R2"` 完成後，Notebook 可繼續編輯同一份表，最後用 `point.aliases.save()` 一次寫回。呼叫端也可在 `with point.aliases.edit() as aliases` 區塊用相同的讀寫方式編輯。
+
+**邊界。** 這是 Notebook 的長期操作契約，涵蓋 global 或指定 point 的 parameters、library 與 aliases。每份文件獨立驗證、比對 revision 與提交。
+
+**否決的選項。**
+
+- 逐次賦值就寫檔會讓數次手動修改分次發布。
+- 要求先呼叫 `draft()` 會增加直接讀寫的步驟。
+
+**依據。** 使用者 2026-12-11 裁定，原始討論未入庫。
 
 ### 外部改檔由 watcher 重載
 

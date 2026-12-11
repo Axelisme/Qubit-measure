@@ -130,3 +130,19 @@ def freeze(array: NDArray[np.complex128]) -> NDArray[np.complex128]:
     result = np.ascontiguousarray(array)
     result.setflags(write=False)
     return result
+
+
+def free_populations(
+    inverse: NDArray[np.complex128],
+    values: NDArray[np.complex128],
+    vectors: NDArray[np.complex128],
+    durations: NDArray[np.float64],
+    states: NDArray[np.complex128],
+) -> NDArray[np.complex128]:
+    """Propagate only the secular population block, without coherence modes."""
+    size = states.shape[-1]
+    populations = np.arange(size) * (size + 1)
+    block = np.ix_(populations, populations)
+    modes = np.diagonal(states, axis1=1, axis2=2) @ inverse[block].T
+    free = np.exp(durations[:, None] * values[populations]) * modes
+    return free @ vectors[block].T

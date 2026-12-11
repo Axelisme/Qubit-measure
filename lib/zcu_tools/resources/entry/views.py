@@ -484,6 +484,7 @@ def add_component_to_draft(
     component = model.model_validate({"kind": kind, **fields})
     _retain_component_defaults(component)
     draft.components[name] = component
+    draft.model_fields_set.add("components")
 
 
 def document_meta(
@@ -662,6 +663,15 @@ class EditView:
     def __getattr__(self, name: str) -> ComponentView:
         if name not in self._draft.components:
             raise AttributeError(f"Unknown component {name!r}")
+        return self._component(name)
+
+    def __getitem__(self, name: str) -> ComponentView:
+        """Return a draft component by exact name. Unknown names raise KeyError."""
+        if name not in self._draft.components:
+            raise KeyError(name)
+        return self._component(name)
+
+    def _component(self, name: str) -> ComponentView:
         return ComponentView(
             lambda: self._draft.components[name],
             lambda field: self._edit_component(name, field),

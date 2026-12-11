@@ -23,6 +23,6 @@ Measure 的 `Controller.close` 已先 stop_accepting 再 quiesce，逾時 raise 
 
 核准目標：已註冊 driver 的 disconnect 由 registry owner 協調；建立 ResourceManager 的 owner 在其管理的 sessions 成功斷線後才關閉 factory。部分失敗保留資源和錯誤供明確處置，disconnect 不隱含硬體 output policy。
 
-現況證據：`device/manager.py` 的 manager close APIs 已提供 identity claim 和成功後 alias cleanup；`notebook_md/single_qubit.md` 先 `close_all_devices()` 再 `resource_manager.close()`。但 `gui/session/services/device.py::_disconnect()` 仍是 `get_device(name)`、直接 `device.close()`、`drop_device(name)`，不是 manager close；建構失敗路徑也直接清理未必已註冊的 device。該 service 的 driver factory 會新建 `pyvisa.ResourceManager()`，目前找不到對應由 GUI 關閉 factory 的保證。不可因此聲稱所有 GUI caller 都採用 registry-owned close，或把未註冊的失敗清理強迫走 manager。
+現況證據：`device/manager.py` 的 manager close APIs 已提供 identity claim 和成功後 alias cleanup。但 `gui/session/services/device.py::_disconnect()` 仍是 `get_device(name)`、直接 `device.close()`、`drop_device(name)`，不是 manager close；建構失敗路徑也直接清理未必已註冊的 device。該 service 的 driver factory 會新建 `pyvisa.ResourceManager()`，目前找不到對應由 GUI 關閉 factory 的保證。不可因此聲稱所有 GUI caller 都採用 registry-owned close，或把未註冊的失敗清理強迫走 manager。
 
 轉正條件：釐清 GUI 對已註冊 driver 和每個 ResourceManager 的具體 ownership；核實或實作 GUI disconnect 對 aliases、並發 close、部分失敗的契約，再將 factory teardown 接到成功 disconnect 之後。保留建構失敗時尚未註冊 session 的獨立 cleanup；不新增 RF off、歸零或自動 retry。

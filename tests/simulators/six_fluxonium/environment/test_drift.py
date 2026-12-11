@@ -44,10 +44,7 @@ def environment(configuration, *, clock=None, truth_log=None):
     try:
         yield env
     finally:
-        try:
-            env.close()
-        finally:
-            env.devices.close_all_devices()
+        env.close()
 
 
 def test_admission_writes_per_qubit_truth_with_one_session_and_time(

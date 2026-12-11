@@ -5,11 +5,16 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from zcu_tools.format_version import YamlMap, YamlValue
-from zcu_tools.resources.document_store import DocumentStore
+from zcu_tools.resources.document_store import DocumentStore, StagedDocument
 
 from . import _parameter_origin
 from .roles import RoleSpec, RoleView, resolve_names
-from .schema import ComponentSchema, ParameterDocument, ParameterGeneral
+from .schema import (
+    ComponentSchema,
+    ParameterContent,
+    ParameterDocument,
+    ParameterGeneral,
+)
 from .views import (
     ComponentView,
     EditView,
@@ -77,14 +82,14 @@ class ParameterView:
     def general(self) -> GeneralView:
         """Return cached general fields; tagged ext leaves read as native complex."""
         return GeneralView(
-            lambda: self._store.snapshot().general,
+            lambda: self._snapshot().general,
             self._edit_general,
-            content=lambda: cached_parameter_content(self),
+            content=self._content,
         )
 
     @contextmanager
     def _edit_general(self, _field: str) -> Generator[ParameterGeneral]:
-        with self._store.edit() as draft, stage_general(draft) as candidate:
+        with self._edit_document() as draft, stage_general(draft) as candidate:
             yield candidate
 
     @property
@@ -94,23 +99,36 @@ class ParameterView:
 
     @description.setter
     def description(self, value: str | None) -> None:
-        with self.edit() as draft:
-            draft.description = value
+        self.general.description = value
 
     def __getattr__(self, name: str) -> ComponentView:
-        if name not in cached_parameter_content(self).component_names():
+        if name not in self._content().component_names():
             raise AttributeError(f"Unknown component {name!r}")
+        return self._component(name)
+
+    def _component(self, name: str) -> ComponentView:
         return ComponentView(
-            lambda: self._store.snapshot().components[name],
+            lambda: self._snapshot().components[name],
             lambda field: self._edit_component(name, field),
             name,
-            content=lambda: cached_parameter_content(self),
+            content=self._content,
         )
+
+    def _snapshot(self) -> ParameterDocument:
+        return self._store.snapshot()
+
+    def _content(self) -> ParameterContent:
+        return cached_parameter_content(self)
+
+    @contextmanager
+    def _edit_document(self) -> Generator[ParameterDocument]:
+        with self._store.edit() as draft:
+            yield draft
 
     @contextmanager
     def _edit_component(self, name: str, _field: str) -> Generator[ComponentSchema]:
         with (
-            self._store.edit() as draft,
+            self._edit_document() as draft,
             stage_component(draft, name) as candidate,
         ):
             yield candidate
@@ -149,7 +167,7 @@ class ParameterView:
         values follow this bound document's working-unit snapshot and edits. Its
         constructor origin binds the returned roles to this global or point source.
         """
-        names = resolve_names(self._store.snapshot().components, roles, focus, explicit)
+        names = resolve_names(self._snapshot().components, roles, focus, explicit)
         return RoleView(
             names,
             self.__getattr__,
@@ -163,7 +181,7 @@ class ParameterView:
 
         No value lookup, key interpretation or I/O occurs; {} means cleared.
         """
-        return document_meta(cached_parameter_content(self), path)
+        return document_meta(self._content(), path)
 
     def refresh(self, *, strict: bool = False) -> bool:
         """Reload parameters.yaml and return whether document content changed.
@@ -187,7 +205,92 @@ class ParameterView:
         Original field validators and defaults run; references resolve only in
         this document, when resolve is called. Invalid names, schema values or
         duplicate components raise without publishing a value. No metadata is added.
-        Failure keeps the file and cached snapshot; success commits one edit.
+        Failure keeps the file and cached snapshot. ParameterView commits on
+        success. A Notebook ParameterFile stages the component until save().
         """
-        with self._store.edit() as draft:
+        with self._edit_document() as draft:
             add_component_to_draft(draft, name, kind, fields, self._source)
+
+
+class ParameterFile(ParameterView):
+    """Notebook parameter view with local assignments and an explicit save boundary.
+
+    Reads through the view see its pending changes. Resource snapshots use
+    the last committed document. Use file[name] for
+    component names that coincide with an editing method, such as "save".
+    edit() commits on normal exit and requires no pending manual edit.
+    """
+
+    def __init__(self, view: ParameterView) -> None:
+        """Bind to the same file, store and roots as the supplied resource view."""
+        origin = parameter_origin(view)
+        super().__init__(
+            view._store,
+            origin.source,
+            result_root=origin.result_root,
+            database_root=origin.database_root,
+        )
+        self._pending: StagedDocument[ParameterDocument] | None = None
+        self._pending_content: ParameterContent | None = None
+        self._editing = False
+
+    def __getitem__(self, name: str) -> ComponentView:
+        """Return a component by exact name. An unknown name raises KeyError."""
+        if name not in self._content().component_names():
+            raise KeyError(name)
+        return self._component(name)
+
+    def _snapshot(self) -> ParameterDocument:
+        if self._pending is not None:
+            return self._pending.value
+        return super()._snapshot()
+
+    def _content(self) -> ParameterContent:
+        if self._pending_content is not None:
+            return self._pending_content
+        return super()._content()
+
+    @contextmanager
+    def _edit_document(self) -> Generator[ParameterDocument]:
+        staged = self._pending if self._pending is not None else self._store.stage()
+        content = self._content()
+        yield staged.value
+        # ADR-0063: keep the default cache and preserve unset fields while staging.
+        self._pending_content = content.with_draft_values(
+            staged.value.model_dump(
+                mode="python", serialize_as_any=True, exclude_unset=True
+            )
+        )
+        self._pending = staged
+
+    def save(self) -> None:
+        """Commit pending assignments. A failed commit retains the manual draft."""
+        if self._editing:
+            raise RuntimeError("parameters.edit() commits on successful exit")
+        if self._pending is not None:
+            self._store.save(self._pending)
+            self._pending = None
+            self._pending_content = None
+
+    @property
+    def has_open_edit(self) -> bool:
+        """Return whether a manual draft or an edit() block is open."""
+        return self._pending is not None or self._editing
+
+    @contextmanager
+    def edit(self) -> Generator[EditView]:
+        """Commit on normal exit. Save pending manual assignments first."""
+        if self._pending is not None:
+            raise RuntimeError("Save pending parameter changes before opening edit()")
+        with super().edit() as draft:
+            self._editing = True
+            try:
+                yield draft
+            finally:
+                self._editing = False
+
+    def refresh(self, *, strict: bool = False) -> bool:
+        """Reload committed parameters once no staged or context edit is active."""
+        if self.has_open_edit:
+            raise RuntimeError("Finish the parameter edit before refresh()")
+        return super().refresh(strict=strict)

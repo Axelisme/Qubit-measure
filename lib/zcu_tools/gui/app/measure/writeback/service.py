@@ -21,7 +21,7 @@ from zcu_tools.resources.entry import writeback as concrete
 from zcu_tools.resources.entry.ledger_models import AcceptedWrite, JsonObject
 from zcu_tools.resources.waveform_assets import validate_arb_data_key
 
-from .assets import concrete_arb_asset, preview_arb_asset, require_arb_references
+from .assets import concrete_arb_asset, preview_arb_asset
 from .contracts import UNCHANGED, WritebackApplied, WritebackKind
 from .contracts import WritebackAcceptance as WritebackAcceptance
 from .contracts import WritebackEdit as WritebackEdit
@@ -317,14 +317,14 @@ class WritebackDraft:
         parameters = self.parameters
         return DocumentSetCapture.empty() if parameters is None else parameters
 
-    def _current_destination(self) -> tuple[DocumentSetRef, DocumentSetCapture]:
+    def _current_destination(self) -> DocumentSetRef:
         current = self._write.read_context(point=self._write.current_point_label())
         target = current.target
         if target is None:
             raise FailedPreconditionError(
                 "Open an entry first", reason_code="no_context"
             )
-        return target, current
+        return target
 
     def edit(
         self,
@@ -477,16 +477,11 @@ class WritebackDraft:
         return self._apply_draft(item_ids=item_ids, origin=origin, capture_values=True)
 
     def _prepare_writes(
-        self, entries: list[_DraftEntry], current: DocumentSetCapture | None
+        self, entries: list[_DraftEntry]
     ) -> tuple[tuple[concrete.WritebackItem, ...], dict[str, list[str]]]:
-        """Lower selected Forms and check destinations and arb references without writing."""
+        """Lower selected proposals and check destinations without writing."""
         parameters = self._require_parameters()
         written: dict[str, list[str]] = {key: [] for key in _DOCUMENT_WRITE_GROUPS}
-        selected_assets = {
-            entry.item.target_name
-            for entry in entries
-            if isinstance(entry.item, ArbAssetWriteback)
-        }
         destinations: set[str] = set()
         items: list[concrete.WritebackItem] = []
         for entry in entries:
@@ -517,16 +512,8 @@ class WritebackDraft:
                 written["parameter"].append(path)
             else:
                 path = destination_path(item, parameters)
-                spec = self._module_spec(entry)
-                if current is not None:
-                    require_arb_references(
-                        spec,
-                        current.library,
-                        selected_assets,
-                        session_id=item.session_id,
-                        target=path,
-                    )
-                items.append(concrete.ModuleWriteback(path, spec))
+                # ADR-0008: Persist arb references as strings; resolve them only at use.
+                items.append(concrete.ModuleWriteback(path, self._module_spec(entry)))
                 written["ml_modules"].append(path)
             if path in destinations:
                 raise InvalidInputError(f"duplicate writeback destination: {path!r}")
@@ -539,13 +526,13 @@ class WritebackDraft:
         """Check the selected final draft's values and paths without applying it.
 
         Report malformed proposals before a captured submission can write.
-        Apply resolves resource availability against the live destination.
+        Apply selects the live destination.
         """
         entries = self._selected_entries(item_ids)
         if not entries:
             return
         try:
-            items, _ = self._prepare_writes(entries, None)
+            items, _ = self._prepare_writes(entries)
             concrete.validate_writeback(
                 items,
                 evidence=concrete.WritebackEvidence(
@@ -567,8 +554,8 @@ class WritebackDraft:
             return WritebackDraftApplication(
                 (), {key: [] for key in _DOCUMENT_WRITE_GROUPS}
             )
-        target, current = self._current_destination()
-        items, written = self._prepare_writes(selected_entries, current)
+        target = self._current_destination()
+        items, written = self._prepare_writes(selected_entries)
         try:
             outcome = self._write.apply_writeback(
                 target,
@@ -641,7 +628,7 @@ class WritebackDraft:
         ids = tuple(change.session_id for change in changes)
         items = self.edit_items(changes)
         paths = [destination_path(item, parameters) for item in items]
-        target, _ = self._current_destination()
+        target = self._current_destination()
         current = self._write.read_target(target)
         before = [
             read_destination_value(self._write, self, item, current, path)
@@ -860,9 +847,9 @@ class WritebackService:
         """Write through write_port; read arb data options from arb_names.
 
         arb_names returns the arb waveform asset keys available to module
-        Forms. It is called once per draft that has a module item, when the
-        draft is created; every arb data field in that draft accepts only
-        those names for its lifetime.
+        Forms. It is called once when a draft with a module item is created.
+        Each module Form also keeps its proposal's loaded arb keys in its
+        choice snapshot.
         """
         self._write = write_port
         self._arb_names = arb_names

@@ -72,10 +72,7 @@ def raw_environment(request, monkeypatch):
         (source,) = sources
         yield env, source, builder.build()
     finally:
-        try:
-            env.close()
-        finally:
-            env.devices.close_all_devices()
+        env.close()
 
 
 class IncidentWork:

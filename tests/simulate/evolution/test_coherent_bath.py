@@ -6,7 +6,7 @@ from dataclasses import replace
 import numpy as np
 import pytest
 from numpy.typing import NDArray
-from zcu_tools.simulate import baths, evolution
+from zcu_tools.simulate import baths, evolution, routing
 
 from ._engine import batch, track
 from .contract.reference import converged_reference
@@ -80,14 +80,16 @@ def test_ramsey_xy_and_population_follow_spectator_telegraph_model(
     with (
         closing(evolution.ModelSource(initial, lambda level: model)) as source,
         closing(evolution.ModelSource(initial, lambda level: split_model)) as split,
-        closing(evolution.Engine(1, families=("t4",))) as engine,
+        closing(evolution.Engine(1)) as engine,
         closing(evolution.Engine(1, backend="cpu")) as default_engine,
     ):
-        assert default_engine.inspect_dispatch(
-            source, (timeline,)
-        ) == default_engine.inspect_dispatch(split, (timeline,))
-        result = engine.evolve(source, (timeline,))
-        independent = engine.evolve(split, (timeline,)).densities
+        assert routing.inspect_dispatch(
+            default_engine, source, (timeline,)
+        ) == routing.inspect_dispatch(default_engine, split, (timeline,))
+        result = routing.evolve(engine, source, (timeline,), families=("t4",))
+        independent = routing.evolve(
+            engine, split, (timeline,), families=("t4",)
+        ).densities
     assert result.paths.segments_by_kernel == {"t4": len(times)}
     np.testing.assert_allclose(
         result.densities.diagonal(axis1=1, axis2=2),
@@ -127,10 +129,12 @@ def test_idle_omits_negligible_transfer_without_changing_populations(
     timeline = batch(1, duration=duration)
     with (
         closing(evolution.ModelSource(initial, lambda level: model)) as source,
-        closing(evolution.Engine(1, families=("t4",))) as engine,
+        closing(evolution.Engine(1)) as engine,
     ):
-        loose = engine.evolve(source, (timeline,)).densities
-        tight = engine.evolve(source, (timeline,), budget=1e-10).densities
+        loose = routing.evolve(engine, source, (timeline,), families=("t4",)).densities
+        tight = routing.evolve(
+            engine, source, (timeline,), budget=1e-10, families=("t4",)
+        ).densities
     np.testing.assert_allclose(
         loose.diagonal(axis1=1, axis2=2),
         tight.diagonal(axis1=1, axis2=2),
@@ -181,9 +185,11 @@ def test_grouped_evolution_is_covariant_under_eigenvector_phases() -> None:
         )
         with (
             closing(evolution.ModelSource(rho, lambda _: model)) as source,
-            closing(evolution.Engine(1, families=("t4",), backend="cpu")) as engine,
+            closing(evolution.Engine(1, backend="cpu")) as engine,
         ):
-            return engine.evolve(source, (timeline,), budget=1e-9).densities[0]
+            return routing.evolve(
+                engine, source, (timeline,), budget=1e-9, families=("t4",)
+            ).densities[0]
 
     density = evolve(operator, initial)
     # The excited spectator sector had no coherence before the grouped jump.
@@ -221,9 +227,9 @@ def test_grouped_bath_transfers_coherence_during_a_drive(family: str) -> None:
     timeline = replace(batch(1, duration=duration), tracks=(pulse,))
     with (
         closing(evolution.ModelSource(_initial(0), lambda _: model)) as source,
-        closing(evolution.Engine(1, families=(family,), backend="cpu")) as engine,
+        closing(evolution.Engine(1, backend="cpu")) as engine,
     ):
-        result = engine.evolve(source, (timeline,))
+        result = routing.evolve(engine, source, (timeline,), families=(family,))
         reference = converged_reference(source, timeline)
     assert result.paths.segments_by_kernel == {family: 1}
     np.testing.assert_allclose(result.densities, reference.density, rtol=0, atol=1e-3)
@@ -241,9 +247,11 @@ def test_echo_continuation_refocuses_stark_detuning_but_not_spectator_switches()
     flip = np.eye(4, dtype=complex)[[2, 3, 0, 1]]
     with (
         closing(evolution.ModelSource(_initial(0.5), lambda level: model)) as source,
-        closing(evolution.Engine(1, families=("t4",))) as engine,
+        closing(evolution.Engine(1)) as engine,
     ):
-        before_flip = engine.evolve(source, (prefix,)).densities
+        before_flip = routing.evolve(
+            engine, source, (prefix,), families=("t4",)
+        ).densities
         suffix = replace(
             prefix,
             end_ns=np.array([2 * half]),
@@ -252,7 +260,7 @@ def test_echo_continuation_refocuses_stark_detuning_but_not_spectator_switches()
             segment_boundaries=((half,),),
             initial_densities=flip @ before_flip @ flip.conj().T,
         )
-        result = engine.evolve(source, (suffix,))
+        result = routing.evolve(engine, source, (suffix,), families=("t4",))
     assert result.paths.segments_by_kernel == {"t4": 1}
     # For symmetric switching, the echo is the squared norm of the first
     # half's response; the π pulse conjugates the conditional coherences.
