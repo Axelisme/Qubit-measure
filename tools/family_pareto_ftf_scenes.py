@@ -191,6 +191,7 @@ def b2_ftf_input(*, sampled: bool) -> Input:
     name = B2_FTF_SAMPLED if sampled else B2_FTF_CONSTANT
     families = ("dop853",) if sampled else ("t6",)
     waveform = "sampled pair" if sampled else "constant F2"
+    route_targets = (*families, "multitone_gate") if sampled else families
 
     def build() -> Scene:
         with ExitStack() as stack:
@@ -209,7 +210,9 @@ def b2_ftf_input(*, sampled: bool) -> Input:
         build,
         f"B2 common-bath coherence witness, {waveform} with per-cavity Purcell",
         category="real",
-        expected_routes={family: {family: (1, _B2_DURATION_NS)} for family in families},
+        expected_routes={
+            family: {family: (1, _B2_DURATION_NS)} for family in route_targets
+        },
         manifest={
             "dc_flux_phi0": _B2_FLUX_PHI0,
             "retained_levels": _B2_RETENTION,

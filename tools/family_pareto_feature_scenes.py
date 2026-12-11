@@ -441,7 +441,7 @@ def integer_shaped_overlap_input() -> Input:
         (pulses,),
         end_ns,
         {
-            "period_table": {"period_table": (2, 2 * lead_ns), "dop853": (1, lead_ns)},
+            "period_table": {"period_table": (1, lead_ns), "dop853": (2, 2 * lead_ns)},
             "shaped_sambe": {"shaped_sambe": (2, 2 * lead_ns), "dop853": (1, lead_ns)},
             "multitone_gate": {
                 "multitone_gate": (1, lead_ns),
