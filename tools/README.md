@@ -935,6 +935,9 @@ A scan supplies the full shot at each point, with the same number of pulse
 slots and the same port per slot. Points do not carry state to one another.
 `family_pareto_feature_scenes.py` declares the Purcell-on single and integer
 sequences and obtains their sources directly from `SingleFluxoniumModel`.
+`family_pareto_ftf_scenes.py` declares the Purcell-on mixed FTF sequence and both
+B2 common-bath witnesses on the fixed joint model. See the
+[data README](data/family_pareto/README.md#特徵場景) for their coordinates.
 `family_pareto_scene_builders.py` owns historical single/integer model
 construction, public program compilation, source detachment and support-based
 route declarations. The compiled FTF scene retains its own joint-model composition.
@@ -1287,7 +1290,7 @@ To publish a new library row, point `--scene-cache` explicitly at
 Do not move historical files or change unaffected pins. Publish the existing
 `idle_coherence` pin without `--update-index`. Use the same native thread
 settings and `OPENBLAS_CORETYPE` to publish and cold-rebuild the payload. The
-library's single and integer rows use one native thread and `Haswell`.
+library's single, integer and FTF rows use one native thread and `Haswell`.
 Identical numeric inputs retain their reference keys. Changed physics needs a
 matching independent reference from a solver that supports its bath.
 

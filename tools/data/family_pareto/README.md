@@ -28,13 +28,14 @@ Profile 列不作 family 去留證據。
 接縫只讀已凍結數值，不重建裝置、前端或使用者設定。
 量測只在 `routing.evolve` 上進行。
 
-`tools/family_pareto_feature_scenes.py` 用物理量宣告新場景，`--scenario NAME` 的名稱取自清單。
+`tools/family_pareto_feature_scenes.py` 與 `tools/family_pareto_ftf_scenes.py` 用物理量宣告特徵場景，`--scenario NAME` 的名稱取自清單。
 歷史場景由 `family_pareto_scenarios.py`、`family_pareto_kernel_scenes.py`、`family_pareto_multitone_scenes.py`、`family_pareto_gate_scenes.py` 與固定 settings 持有。
 Gate producer 直接組成 FTF 數值序列，不經 program 編譯。
 `tools/dop853_segment.py` 持有 profile 座標與座標衍生名稱，透過 `profile_inputs()` 提供宣告。
 Producer 預設 inventory 包含這些 profile 宣告，但固定 Pareto 預設名稱集合不變。
 宣告與單列路由不會填入 index 或共用 cache。取得計算授權後，須顯式執行 producer 準備。
-歷史 single/integer 的編譯與數值 source 由 `family_pareto_scene_builders.py` 管理。特徵列直接向 `SingleFluxoniumModel` 取數值 source，不經編譯。
+`family_pareto_scene_builders.py` 管理歷史 single/integer 的編譯與數值 source。
+Single／integer 特徵列直接使用 `SingleFluxoniumModel`，FTF 特徵列直接組合 `JointModel`、drive ports 與兩個腔體，不經編譯。
 重產用法見 [tools README](../../README.md#freeze-numeric-scenes)，模型建構與求解須分別取得計算成本授權。
 這份資料不包含參考解，不表示所有 reference cache 都已準備好。
 
@@ -53,6 +54,16 @@ Single 列使用含腔體 Purcell loss 的 40 native／21 retained fluxonium。I
 | `feature_single_slow_constant` | 0.5 Φ₀，兩段載波 15 MHz、各 100 ns 的恆幅 pulse，中間有 40 ns idle。 |
 | `feature_integer_constant_pair` | DC 0，兩組各 128 ns 的同起迄恆幅 pulse。兩音對 0→1 的耦合為 2.5 和 0.25 MHz，較弱的 tone 高於共振 50 MHz。 |
 | `feature_integer_shaped_overlap` | DC 0，兩段 300 ns Gaussian，σ50 ns。2→3 先於 0→3 播放 150 ns。兩音皆零失諧，耦合 3 MHz，共用 charge operator。 |
+
+FTF 列保留兩個腔體各自的 Purcell loss。載波相位以 shot t=0 為原點，沒有程式編譯或讀出。
+
+| 場景 | 完整序列 |
+| --- | --- |
+| `feature_ftf_mixed_shaped` | 固定 0.48／0.20／0.49 Φ₀，32 個 retained 態，從 DC Gibbs 初態出發。依序播放 100 ns 雙 tone Gaussian、100 ns F1 DRAG、100 ns F2 sampled pulse、200 ns 雙 charge-line CZ flat top。CZ 沿用既有包絡，並非校準 gate。 |
+| `b2-ftf-q2-constant` | 固定 0.499998008／0.20047976／0.49999864 Φ₀，24 態。從 DC 能態 4 與 6 的等幅疊加出發，播放 413.995726 ns F2 恆幅 tone，峰值耦合匹配原 sampled F2。 |
+| `b2-ftf-overlap-sampled` | 與恆幅列共用 bias、初態、浴與時長。F1 和 F2 同時播放，各保留原 [3,969 個包絡取樣點](b2-sampled-envelopes.csv.gz)。 |
+
+兩個 B2 列保留 4→1 與 6→3 同浴躍遷，覆蓋相干轉移。包絡與 tone 數同時改變，不作單因子對照。
 
 ## 歷史場景
 - 常數雙 tone 價格控制：`mtrwa_c2b_l16_128`、`mtrwa_c2b_l20_128`、`mtrwa_c2b_l16_512` 是 INTEGER_MODEL 的 leading energy-basis projection。Pump/Stokes 頻率為 E10+0.5/0.01 GHz，DAC 量化前 gain 為 0.02/1e-4。它們各有一個同起同止的支援區間，沒有 frontend gap 或 readout lead。
