@@ -312,15 +312,20 @@ If you plan to run [Save Sample](#save-sample), connect the flux source before a
 ```python
 from pyvisa import ResourceManager
 
+from zcu_tools.cfg_model.device_name import validate_device_name
 from zcu_tools.device.yoko import YOKOGS200
 
+flux_name = roles.qubit.flux_dev
+if not isinstance(flux_name, str):
+    raise ValueError("Set the qubit's flux_dev before connecting the flux source")
+validate_device_name(flux_name)
 if resource_manager is not None:
     raise RuntimeError("The VISA resource manager is already open")
 resource_manager = ResourceManager()
 flux_source = YOKOGS200(
     address="USB0::0x0B21::0x0039::91WB18859::INSTR", rm=resource_manager,
 )
-device_manager.register_device(roles.qubit.flux_dev, flux_source)
+device_manager.register_device(flux_name, flux_source)
 flux_source.get_info()
 ```
 
