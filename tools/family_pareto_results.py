@@ -173,18 +173,36 @@ class FamilyResult:
     Such a group has no samples/error and unavailable=None. It is not evidence
     that the target is unavailable or that its numerical guard refused.
     """
+    accuracy_guard_failures: dict[str, int] = field(default_factory=dict)
+    """Public per-family counts of guard-failed rows in a completed first evolve.
+
+    Nonempty for a rejected policy even if the executable approximation returned
+    a density. Unlike ``refusal``, these facts describe the complete evolve and
+    do not identify a first failing domain, point or segment.
+    """
 
     @property
     def status(self) -> FamilyStatus:
-        """Classify complete-sequence accuracy or the first public refusal.
+        """Classify complete-sequence accuracy or public refusal facts.
 
-        Companion refusal takes precedence. Missing error/refusal facts raise
+        Companion refusal takes precedence. Guard-failed rows from a completed
+        first evolve are distinct from structural first-group refusal facts.
+        Missing error/refusal facts raise
         ValueError or KeyError; no classification is inferred from the message.
         Default/fixed groups use attempted families rather than a target name.
         """
         if self.companion_blocked is not None:
             return "companion_blocked"
         if self.unavailable is not None:
+            if self.accuracy_guard_failures:
+                if self.family in self.accuracy_guard_failures or self.attribution in {
+                    "default",
+                    "fixed_family_group",
+                }:
+                    return "guard_or_precondition"
+                raise ValueError(
+                    f"{self.family}: accuracy refusal does not name target"
+                )
             if self.refusal is None:
                 raise ValueError(f"{self.family}: missing public refusal facts")
             if self.attribution in {"default", "fixed_family_group"}:

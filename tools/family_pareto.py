@@ -370,7 +370,7 @@ class _InitialAccuracyRefusal(Exception):
             f"{name}: {count}" for name, count in sorted(failures.items())
         )
         super().__init__(f"accuracy guard failed ({details})")
-        self.families = frozenset(failures)
+        self.failures = dict(failures)
 
 
 def _availability_opener(opener: SessionOpener) -> SessionOpener:
@@ -466,8 +466,8 @@ def measure_policy(
     except _InitialAccuracyRefusal as error:
         companion_blocked = (
             family != "default"
-            and family not in error.families
-            and bool(error.families.intersection(item.companions_for(family)))
+            and family not in error.failures
+            and any(name in error.failures for name in item.companions_for(family))
         )
         return FamilyResult(
             family,
@@ -478,6 +478,7 @@ def measure_policy(
             expected_route=expected,
             attribution=attribution,
             whitelist=whitelist,
+            accuracy_guard_failures=error.failures,
         )
     except _InitialRefusal as error:
         refused = error.refusal

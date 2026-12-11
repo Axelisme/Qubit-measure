@@ -1038,8 +1038,17 @@ def test_policy_attributes_companion_refusal_without_declaring_target_unavailabl
     assert result.refusal.attempted == ("t4",)
 
 
-@pytest.mark.parametrize("failed", ["single_tone_rwa", "t4"])
-def test_policy_does_not_qualify_executed_guard_refusals(failed: str) -> None:
+@pytest.mark.parametrize(
+    ("family", "failed", "status"),
+    [
+        ("single_tone_rwa", "single_tone_rwa", "guard_or_precondition"),
+        ("single_tone_rwa", "t4", "companion_blocked"),
+        ("default", "single_tone_rwa", "guard_or_precondition"),
+    ],
+)
+def test_policy_reports_executed_guard_refusals_with_no_timed_samples(
+    family: str, failed: str, status: str
+) -> None:
     density = np.eye(2, dtype=np.complex128)[None] / 2
     counts = {"single_tone_rwa": 1, "t4": 1}
     item = companion_input()
@@ -1061,9 +1070,14 @@ def test_policy_does_not_qualify_executed_guard_refusals(failed: str) -> None:
         )
         yield EngineSession(lambda: result, lambda: None)
 
-    result = measure_policy(
-        item, "single_tone_rwa", ReferenceResult(density, 0), opener=session
-    )
+    result = measure_policy(item, family, ReferenceResult(density, 0), opener=session)
+    row = InputResult(item.name, "physical", "oracle", 0, [result], {}, {})
+    families = () if family == "default" else (family,)
+
+    report = render_summary([row], families)
+
+    assert f"{status}: accuracy guard failed ({failed}: 1)" in report
+    assert result.accuracy_guard_failures == {failed: 1}
     assert result.error is None and result.modes == []
     if failed == "t4":
         assert result.unavailable is None

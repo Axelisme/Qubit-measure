@@ -679,8 +679,11 @@ start time and the exclusive annotation. Manifest/physical/oracle hashes and
 `FamilyResult.status` owns the five outcomes and the final-error limit. They are
 `qualified` for error ≤ 2e-3, `over_limit`, `guard_or_precondition`, `not_candidate`
 and `companion_blocked`. Companion refusal takes precedence over target refusal.
-Reports and summaries read this property. Missing public refusal facts fail instead
-of guessing a classification from text.
+Reports and summaries read this property. A structural refusal supplies the first
+failing group's facts. A completed first evolve that failed an accuracy guard
+supplies per-family counts of failed rows, not a first-group classification.
+It contributes no timing samples. Missing public facts still fail instead of
+inferring a classification from the diagnostic text.
 
 The command compares against the tracked scenario JSON if available.
 `--compare-summary <path>.json` selects another baseline. It reads the baseline

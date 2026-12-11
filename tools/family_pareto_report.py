@@ -120,11 +120,14 @@ def _policy_lines(row: InputResult) -> list[str]:
     lines: list[str] = []
     for policy in row.policies:
         if policy.error is None:
+            classification = (
+                f"; first-group classification: {policy.refusal.family_reasons}"
+                if policy.refusal is not None
+                else ""
+            )
             lines.append(
-                f"| {policy.family} | — | "
-                f"{policy.status}: "
-                f"{policy.companion_blocked or policy.unavailable}; "
-                f"first-group classification: {policy.refusal.family_reasons if policy.refusal else {}} | — | — | — | — | — | — |"
+                f"| {policy.family} | — | {policy.status}: "
+                f"{policy.companion_blocked or policy.unavailable}{classification} | — | — | — | — | — | — |"
             )
             continue
         for mode in policy.modes:
