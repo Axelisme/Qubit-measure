@@ -221,3 +221,11 @@ def b2_ftf_input(*, sampled: bool) -> Input:
             "phase_origin_ns": 0.0,
         },
     )
+
+
+# Map scenario names to declarations without constructing the joint model.
+FTF_FEATURE_BUILDERS = {
+    FTF_MIXED_SHAPED: ftf_mixed_shaped_input,
+    B2_FTF_CONSTANT: partial(b2_ftf_input, sampled=False),
+    B2_FTF_SAMPLED: partial(b2_ftf_input, sampled=True),
+}
