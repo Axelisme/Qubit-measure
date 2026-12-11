@@ -181,9 +181,8 @@ class ReadoutChainT1Exp(Experiment[ReadoutChainT1Result, ReadoutChainT1Cfg]):
             builder.delay(delay)
             for _ in range(2):
                 builder.emit(readout)
-                # Finish the generator timeline (including post-delay) and ADC window.
+                # Advance past the pulse and post-delay without waiting for the ADC.
                 builder.delay_by_timeline()
-                builder.delay_auto()
         program = builder.build()
 
         fig, ax = context.plots.subplots(num="measurement")

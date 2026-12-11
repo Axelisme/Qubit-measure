@@ -10,8 +10,9 @@ readouts persists over a wait. It needs one single-tone readout. It needs no
 ## Sequence and key settings
 
 One cycle repeats `wait τ → read → read` eight times. All 16 reads use the
-same readout settings, and the next cycle starts right after the last read. A
-wait and the read pair after it form one block. Each wait point runs Reps
+same readout settings. After each read the sequence waits only the readout's
+post_delay before the next read or wait, and the next cycle starts right after
+the last read. A wait and the read pair after it form one block. Each wait point runs Reps
 cycles back to back in each round. The points run in sweep order, and the
 qubit is not reset between them. Each round repeats the whole sweep and adds
 into the same sums.
