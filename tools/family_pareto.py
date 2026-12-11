@@ -147,7 +147,7 @@ def select_inputs(
     index selects all rows of one index; None reads both tracked indexes. With
     neither index nor scenario, require and select PARETO_DEFAULT_NAMES before
     reading payloads. Missing required names raise ValueError. scene_cache is an
-    absolute override of the repository-shared version-1 cache. All index names
+    absolute override of the versioned checkout scene library. All index names
     must be globally unique, even without a scenario. A scenario requires one
     match; unknown names list legal names and duplicates list source indexes.
     Only selected numeric files are read. Missing files list identity and the

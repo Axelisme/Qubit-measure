@@ -15,7 +15,32 @@ from zcu_tools.simulate.evolution import (
 )
 
 from tests.tools.family_pareto_support import make_scene
-from tools import family_pareto, family_pareto_inputs
+from tools import family_pareto, family_pareto_inputs, family_pareto_storage
+
+
+def test_select_inputs_reads_checkout_payload_without_scene_cache_override(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tools_dir = tmp_path / "tools"
+    library = tools_dir / "data/family_pareto"
+    source = make_scene("idle_coherence")
+    with closing(source.source):
+        record = FrozenRecord(
+            "checkout-only",
+            physical_input(source.source, source.batch),
+            {"reason": "checkout payload", "expected_families": ["t4"]},
+        )
+    entry = write_scene_record(library / "scenes/v1-physical-v3", record)
+    write_frozen_index(library / "frozen-synthetic.index.json", (entry,))
+    write_frozen_index(library / "frozen-real.index.json", ())
+    monkeypatch.setattr(
+        family_pareto_storage, "__file__", str(tools_dir / "family_pareto_storage.py")
+    )
+
+    (selected,) = family_pareto.select_inputs(scenario="checkout-only")
+
+    assert selected.input.reason == "checkout payload"
+    assert FrozenIndexEntry.from_record(selected.record) == entry
 
 
 @pytest.mark.parametrize("missing_default", [False, True])
