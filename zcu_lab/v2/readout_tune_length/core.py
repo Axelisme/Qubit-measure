@@ -269,6 +269,9 @@ def _draw_length(
     bottom.plot(
         lengths, scores.reliability, "^", color="C4", markersize=4, label="R (SNR)"
     )
+    # Keep a lone coordinate inside the shared log axes, even at a decade tick.
+    if lengths.size == 1 and lengths[0] > 0:
+        bottom.set_xlim(lengths[0] / 2, lengths[0] * 2)
     low, high = bottom.get_ylim()
     bottom.set_ylim(min(0.0, low), max(1.0, high))
     top.legend(loc="lower left", bbox_to_anchor=(0, 1), ncols=2, borderaxespad=0)
