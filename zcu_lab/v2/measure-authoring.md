@@ -562,6 +562,8 @@ Core 回傳分析品質，圖依 [R3b](figure-style.md#r3b結果旁寫-fit-品�
 
 兩個 service 都把 proposals 交給 `WritebackService.create_draft`。`analysis_stage` 只呼叫 core，不經 adapter，也不建立 draft。
 
+[Readout-chain T1](readout_chain_t1/guide.md) 的寫回候選是 `$qubit.t1`（µs）、`$qubit.ext.thermal_e_population` 與三態結果的 `$qubit.ext.thermal_f_population`（分數）。雙側 68% 區間用點估計，誤差填區間寬度的一半。只有上限時用上限，誤差留空；只有下限或未定出則不提出。熱布居的 e/f 標籤分不開時，候選照提，`note` 附警告。T1 樣本紀錄用點估計，即使參數候選用上限也是如此。
+
 已分類 counts 的 Analyze 只可使用該次保存的 confusion matrix。Saved-matrix reader 處理奇異矩陣；數值 solver 若發現有效點解成非有限值，整次回到分類比例。兩種情形各警告一次，不因只缺 shot SEM 取消校正。畫圖、摘要和寫回使用同一份分析資料，不各自重新判斷校正。Raman 與 STIRAP 的 Run 仍要求 centroid3，Analyze 只要完整 saved cfg 與合規 counts 即可在缺 classifier 時出圖；錯型仍拒絕。
 
 [Singleshot GE adapter](singleshot/ge/gui.py) 與 [mux GE adapter](mux/singleshot_ge/gui.py) 各以

@@ -6,14 +6,17 @@ from typing import Annotated, ClassVar
 import numpy as np
 from matplotlib.artist import Artist
 from numpy.typing import NDArray
-from pydantic import BaseModel, Field
-from zcu_tools.analysis.failure import AnalysisFailed
+from pydantic import Field
 from zcu_tools.analysis.readout_chain_stats import (
     READOUT_CHAIN_STATISTICS,
     ReadoutChainSums,
     readout_chain_round_sums,
 )
-from zcu_tools.analysis.readout_chain_t1 import readout_chain_correlation
+from zcu_tools.analysis.readout_chain_t1 import (
+    ReadoutChainT1Sweep,
+    fit_readout_chain_t1,
+    readout_chain_correlation,
+)
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.experiment import (
     Experiment,
@@ -30,6 +33,9 @@ from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.shot_processing import AdditiveShotReducer, ShotIQ
 from zcu_tools.program.v2 import PulseReadout, SweepCfg, TimelineBuilder
+
+from ._report import ReadoutChainT1Analysis as ReadoutChainT1Analysis
+from ._report import report_readout_chain_t1, result_box
 
 _SEGMENTS = 8
 # Each buffer row holds the sums followed by block and adjacent-pair counts.
@@ -86,10 +92,6 @@ class ReadoutChainT1Result:
     sums: NDArray[np.float64]
     block_counts: NDArray[np.int64]
     pair_counts: NDArray[np.int64]
-
-
-class ReadoutChainT1Analysis(BaseModel):
-    """Primary analysis result, not yet produced by the 49-statistic fit."""
 
 
 def _restore_result(data: GroupedLoadData[ReadoutChainT1Cfg]) -> ReadoutChainT1Result:
@@ -238,11 +240,61 @@ class ReadoutChainT1Exp(Experiment[ReadoutChainT1Result, ReadoutChainT1Cfg]):
         *,
         plots: Plots,
     ) -> ReadoutChainT1Analysis:
-        """Reject Analyze until the 49-statistic fit is connected."""
-        del source, options, plots
-        raise AnalysisFailed(
-            "Readout-chain T1: the 49-statistic fit is not wired up yet."
+        """Fit the saved sums and draw the fitted correlation and interval report.
+
+        Options must be None. No configuration or hardware is needed. Invalid
+        sweep data, fitting failures and non-finite report values propagate.
+        """
+        del options
+        data = source.result
+        sums = ReadoutChainSums(data.sums, data.block_counts, data.pair_counts)
+        fit = fit_readout_chain_t1(ReadoutChainT1Sweep(data.delays, sums))
+        report = report_readout_chain_t1(fit)
+        plot = fit.plot
+
+        fig, ax = plots.subplots(num="fit", figsize=(12, 9))
+        ax.set(
+            title="Readout-chain T1",
+            xlabel="Wait τ (µs)",
+            ylabel="Read-pair correlation r(τ)",
         )
+        if plot.errors is None:
+            ax.plot(plot.waits_us, plot.dots, "o", color="C0", label="Measured")
+        else:
+            ax.errorbar(
+                plot.waits_us,
+                plot.dots,
+                yerr=plot.errors,
+                fmt="o",
+                color="C0",
+                label="Measured",
+            )
+        ax.plot(plot.line_waits_us, plot.line, color="C1", label="Model fit")
+        if plot.single_decay is not None:
+            mode, curve = plot.single_decay
+            ax.plot(
+                plot.line_waits_us, curve, "--", color="C1", label=f"{mode} decay alone"
+            )
+        legend = ax.legend(loc="upper right")
+        # The legend's own bounding box anchors the note across fonts and DPI.
+        ax.annotate(
+            result_box(report),
+            xy=(1, 0),
+            xycoords=legend,
+            xytext=(-4, -8),
+            textcoords="offset points",
+            ha="right",
+            va="top",
+            multialignment="left",
+            fontsize=10,
+            bbox={
+                "boxstyle": "round,pad=0.4",
+                "facecolor": "white",
+                "edgecolor": "0.8",
+            },
+        )
+        fig.show()
+        return report
 
 
 def _unpack_sums(data: NDArray[np.float64]) -> ReadoutChainSums:

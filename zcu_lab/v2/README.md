@@ -12,7 +12,7 @@
 - [Two-qubit bring-up 與 CZ 校準](two_qubit/guide.md) 說明 Qubit1、Qubit2 的單 qubit 校準、位置綁定、舊 point 重綁與資料保存。FTF 控制鏈可執行仍不代表物理校準或 fidelity 已驗收。
 - [Heralded 實驗家族](heralded/README.md) 列出八個保留多類 herald 計數的入口。用各入口的 guide 判讀主估計和診斷。
 - [`twotone/time_domain/t1_cov`](twotone/time_domain/t1_cov/guide.md) 用兩次單 tone 讀出的二階矩自校準，擬合狀態改變機率以估計 T1。可選脈衝 reset，不需 classifier。
-- [`readout_chain_t1`](readout_chain_t1/guide.md) 重複等待與雙發讀出，不需要 qubit 脈衝或頻率。量測圖顯示等待前後讀對平均的相關，存檔保留 49 個總和與兩個計數。
+- [`readout_chain_t1`](readout_chain_t1/guide.md) 重複等待與雙發讀出，不需要 qubit 脈衝或頻率。量測圖顯示等待前後讀對平均的相關，存檔保留 49 個總和與兩個計數。Analyze 回報 T1 與熱布居的區間或單側界，並為可寫回的 T1、e 與 f 熱布居提出候選。
 - [`readout_tune_power`](readout_tune_power/guide.md)、[`readout_tune_length`](readout_tune_length/guide.md)、[`readout_tune_freq`](readout_tune_freq/guide.md) 分別掃讀出 gain、長度和頻率。三者各用一個掃描欄設定端點及點數，再用連續讀出的重複性選點。量測中只畫有效點，分析或讀檔後加上選點線。兩個階段都不畫誤差棒。寫回候選取自本次 Run 的讀出設定，目標是 Run 時 point 讀出槽位指向的 pulse readout 模組。
 - [Experiment authoring](experiment-authoring.md) 說明核心 records 與資料形狀，新實驗從[寫法慣例](experiment-authoring.md#寫法慣例)選 cfg、分析與圖 API 的寫法。
 - [Measure authoring](measure-authoring.md) 說明 cfg defaults、operator guides、writeback 與 reload。
