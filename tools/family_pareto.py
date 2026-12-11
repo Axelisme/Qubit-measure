@@ -4,15 +4,13 @@ from __future__ import annotations
 
 import argparse
 import logging
-import os
-import platform
 import sys
 from collections.abc import Callable, Generator, Mapping
-from contextlib import AbstractContextManager, closing, contextmanager
+from contextlib import AbstractContextManager, closing, contextmanager, nullcontext
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timezone
-from importlib.metadata import version
-from math import isclose
+from functools import partial
+from math import isclose, isfinite
 from pathlib import Path
 from statistics import median
 from time import perf_counter, process_time
@@ -31,7 +29,12 @@ from zcu_tools.simulate.evolution import (
     read_scene_records,
 )
 
-from tools.family_pareto_cli import parse_command, scenario_paths
+from tools.family_pareto_cli import (
+    DEFAULT_EVOLVE_TIMEOUT,
+    execution_metadata,
+    parse_command,
+    scenario_paths,
+)
 from tools.family_pareto_cli import tested_state as tested_state
 from tools.family_pareto_inputs import (
     Input,
@@ -46,7 +49,7 @@ from tools.family_pareto_report import render_summary as render_summary
 from tools.family_pareto_results import (
     ACCURACY_LIMIT,
     ALL_FAMILIES,
-    DIRECTLY_RETAINED,
+    EvolveTimeout,
     FamilyResult,
     InputResult,
     ModeResult,
@@ -54,6 +57,8 @@ from tools.family_pareto_results import (
     Sample,
     density_error,
     dominance,
+    policy_data,
+    row_data,
     timing_equivalents,
 )
 from tools.family_pareto_results import mode_error as _mode_error
@@ -63,6 +68,7 @@ from tools.family_pareto_storage import (
     scene_cache_directory,
     scene_index_paths,
 )
+from tools.family_pareto_worker import PolicyMonitor, run_policy_worker
 from tools.simulator_measurement import Sample as MeasurementSample
 from tools.simulator_measurement import Session, measure_modes
 
@@ -173,6 +179,8 @@ class EngineSession:
     """Optional untimed observer after each sample; None sample marks a skipped mode."""
     initial_density: NDArray[np.complex128] | None = None
     """DC initial density (M,M); None skips only the no-evolution check."""
+    watch_evolve: Callable[[], AbstractContextManager[None]] = nullcontext
+    """Scope around each evolve, including warmups, outside sample clocks."""
 
 
 SessionOpener = Callable[[], AbstractContextManager[EngineSession]]
@@ -260,6 +268,7 @@ def measure_family(
                 ),
                 session.clear_history,
                 observed,
+                session.watch_evolve,
             )
 
     measured_modes = measure_modes(
@@ -401,6 +410,26 @@ def _check_expected_route(
 PolicyOpener = Callable[[Input, str], AbstractContextManager[EngineSession]]
 
 
+def _empty_policy(item: Input, family: str) -> FamilyResult:
+    return FamilyResult(
+        family,
+        None,
+        None,
+        [],
+        expected_route=item.expected_routes.get(family, {})
+        if family != "default"
+        else {},
+        attribution=(
+            "default"
+            if family == "default"
+            else "target_and_companions"
+            if item.companions_for(family)
+            else "target"
+        ),
+        whitelist=_policy_whitelist(item, family),
+    )
+
+
 def measure_policy(
     item: Input,
     family: str,
@@ -423,15 +452,8 @@ def measure_policy(
     density when the reference moves beyond ACCURACY_LIMIT. Runtime errors
     retain their identity and gain a note naming the scenario and family.
     """
-    whitelist = _policy_whitelist(item, family)
-    expected = item.expected_routes.get(family, {}) if family != "default" else {}
-    attribution = (
-        "default"
-        if family == "default"
-        else "target_and_companions"
-        if item.companions_for(family)
-        else "target"
-    )
+    policy = _empty_policy(item, family)
+    whitelist, expected = policy.whitelist, policy.expected_route
     checked_session = _availability_opener(lambda: opener(item, family))
     try:
         modes = measure_family(
@@ -443,15 +465,10 @@ def measure_policy(
             and family not in error.failures
             and any(name in error.failures for name in item.companions_for(family))
         )
-        return FamilyResult(
-            family,
-            None,
-            None if companion_blocked else str(error),
-            [],
+        return replace(
+            policy,
+            unavailable=None if companion_blocked else str(error),
             companion_blocked=str(error) if companion_blocked else None,
-            expected_route=expected,
-            attribution=attribution,
-            whitelist=whitelist,
             accuracy_guard_failures=error.failures,
         )
     except _InitialRefusal as error:
@@ -461,15 +478,10 @@ def measure_policy(
             and family not in refused.attempted
             and any(name in refused.attempted for name in item.companions_for(family))
         )
-        return FamilyResult(
-            family,
-            None,
-            None if companion_blocked else str(refused),
-            [],
+        return replace(
+            policy,
+            unavailable=None if companion_blocked else str(refused),
             companion_blocked=str(refused) if companion_blocked else None,
-            expected_route=expected,
-            attribution=attribution,
-            whitelist=whitelist,
             refusal=Refusal(
                 refused.domain,
                 refused.points,
@@ -498,14 +510,10 @@ def measure_policy(
         for mode in modes:
             for sample in mode.samples:
                 _check_expected_route(sample, expected)
-    return FamilyResult(
-        family,
-        max(_mode_error(mode) for mode in modes if mode.samples),
-        None,
-        modes,
-        expected_route=expected,
-        attribution=attribution,
-        whitelist=whitelist,
+    return replace(
+        policy,
+        error=max(_mode_error(mode) for mode in modes if mode.samples),
+        modes=modes,
     )
 
 
@@ -515,6 +523,7 @@ def measure_fixed_group(
     reference: ReferenceResult,
     *,
     on_sample: Callable[[str, Sample | None], None] | None = None,
+    watch_evolve: Callable[[], AbstractContextManager[None]] = nullcontext,
 ) -> FamilyResult:
     """Time the default route's observed family union as one fixed whitelist.
 
@@ -523,12 +532,17 @@ def measure_fixed_group(
     among pinned-family dominance competitors. RuntimeError rejects a point
     staying within 1e-9 of its initial density while the reference moves beyond
     ACCURACY_LIMIT. Runtime errors gain scenario/fixed-group context; all
-    failures propagate.
+    failures propagate. on_sample observes retained samples or skipped modes;
+    watch_evolve scopes every evolve outside the sample clocks.
     """
+
+    @contextmanager
+    def open_fixed() -> Generator[EngineSession]:
+        with whitelist_session(item, families, on_sample=on_sample) as session:
+            yield replace(session, watch_evolve=watch_evolve)
+
     try:
-        modes = measure_family(
-            lambda: whitelist_session(item, families, on_sample=on_sample), reference
-        )
+        modes = measure_family(open_fixed, reference)
     except RuntimeError as error:
         error.add_note(f"scenario {item.name}, family fixed_default_group {families}")
         raise
@@ -575,20 +589,59 @@ def _measure_policy_observed(
     item: Input,
     family: str,
     reference: ReferenceResult,
-    runner: Callable[[Input, str, ReferenceResult], FamilyResult],
-    progress: Callable[[dict[str, object]], None] | None,
+    opener: PolicyOpener,
+    monitor: PolicyMonitor,
 ) -> FamilyResult:
-    if progress is None or runner is not measure_policy:
-        return runner(item, family, reference)
-
     @contextmanager
     def open_observed(item: Input, family: str) -> Generator[EngineSession]:
-        with engine_session(item, family) as session:
+        with opener(item, family) as session:
             yield replace(
-                session, on_sample=_sample_observer(progress, item.name, family)
+                session,
+                on_sample=_sample_observer(monitor.emit, item.name, family),
+                watch_evolve=monitor.watch_evolve,
             )
 
     return measure_policy(item, family, reference, opener=open_observed)
+
+
+def _measure_fixed_observed(
+    item: Input,
+    families: tuple[str, ...],
+    reference: ReferenceResult,
+    monitor: PolicyMonitor,
+) -> FamilyResult:
+    return measure_fixed_group(
+        item,
+        families,
+        reference,
+        on_sample=_sample_observer(monitor.emit, item.name, "fixed_default_group"),
+        watch_evolve=monitor.watch_evolve,
+    )
+
+
+def _run_policy(
+    item: Input,
+    empty_result: FamilyResult,
+    job: Callable[[PolicyMonitor], FamilyResult],
+    seconds: float,
+    progress: Callable[[dict[str, object]], None] | None,
+) -> FamilyResult:
+    family = empty_result.family
+    _emit(progress, event="policy_start", input=item.name, family=family)
+    outcome = run_policy_worker(job, seconds, progress)
+    result = (
+        replace(empty_result, timeout=outcome)
+        if isinstance(outcome, EvolveTimeout)
+        else outcome
+    )
+    _emit(
+        progress,
+        event="policy_result",
+        input=item.name,
+        family=family,
+        result=policy_data(result),
+    )
+    return result
 
 
 def _new_journal(
@@ -611,10 +664,9 @@ def run_table(
     families: tuple[str, ...] = ALL_FAMILIES,
     *,
     reference_cache: Path | ReferenceCache | None = None,
-    policy_runner: Callable[
-        [Input, str, ReferenceResult], FamilyResult
-    ] = measure_policy,
+    opener: PolicyOpener = engine_session,
     progress: Callable[[dict[str, object]], None] | None = None,
+    evolve_timeout: float = DEFAULT_EVOLVE_TIMEOUT,
 ) -> list[InputResult]:
     """Measure every family and default for each input, sharing identical oracles.
 
@@ -622,12 +674,17 @@ def run_table(
     before any policy or Engine starts. Missing names and simulator cache keys
     are reported together. Equal physics shares one reference object, excluding
     only model identity. No solver runs and no cache entries are written.
-    An initial precondition or accuracy refusal makes that policy unavailable;
-    all other failures stop the whole table.
+    Each policy runs in a fresh child. Each evolve, including warmups, has a
+    finite positive wall budget in seconds. An overrun discards that policy's
+    samples and records timeout; an initial refusal is still a refusal; other
+    failures stop the table. Input builders and the session opener must be
+    pickleable. The opener owns each pinned or default session in its child.
     Real default paths are also timed with their observed family union pinned,
     separately from dominance. progress receives untimed policy/sample events,
-    including explicit skipped modes, before later failures can discard them.
+    including explicit skipped modes, in the parent, even for a later failure.
     """
+    if not isfinite(evolve_timeout) or evolve_timeout <= 0:
+        raise ValueError("evolve_timeout must be finite positive seconds")
     cache = (
         reference_cache
         if isinstance(reference_cache, ReferenceCache)
@@ -647,20 +704,16 @@ def run_table(
             physical_sha256=oracle_key,
             convergence_error=reference.convergence_error,
         )
-        policies = []
-        for family in (*families, "default"):
-            _emit(progress, event="policy_start", input=item.name, family=family)
-            measured = _measure_policy_observed(
-                item, family, reference, policy_runner, progress
-            )
-            policies.append(measured)
-            _emit(
+        policies = [
+            _run_policy(
+                item,
+                _empty_policy(item, family),
+                partial(_measure_policy_observed, item, family, reference, opener),
+                evolve_timeout,
                 progress,
-                event="policy_result",
-                input=item.name,
-                family=family,
-                result=asdict(measured),
             )
+            for family in (*families, "default")
+        ]
         default = policies[-1]
         observed = tuple(
             sorted(
@@ -673,11 +726,19 @@ def run_table(
             )
         )
         fixed_group = (
-            measure_fixed_group(
+            _run_policy(
                 item,
-                observed,
-                reference,
-                on_sample=_sample_observer(progress, item.name, "fixed_default_group"),
+                FamilyResult(
+                    "fixed_default_group",
+                    None,
+                    None,
+                    [],
+                    whitelist=observed,
+                    attribution="fixed_family_group",
+                ),
+                partial(_measure_fixed_observed, item, observed, reference),
+                evolve_timeout,
+                progress,
             )
             if item.category == "real" and observed
             else None
@@ -698,7 +759,10 @@ def run_table(
             )
         )
         _emit(
-            progress, event="input_complete", input=item.name, result=asdict(rows[-1])
+            progress,
+            event="input_complete",
+            input=item.name,
+            result=row_data(rows[-1]),
         )
         print(
             f"{index + 1}/{len(inputs)} {item.name}: "
@@ -847,6 +911,7 @@ def main(argv: list[str] | None = None) -> int:
             families,
             reference_cache=ReferenceCache(args.reference_cache),
             progress=progress,
+            evolve_timeout=args.evolve_timeout,
         )
         result = {
             "schema_version": 1,
@@ -862,61 +927,10 @@ def main(argv: list[str] | None = None) -> int:
                 "tools.family_pareto",
                 *(sys.argv[1:] if argv is None else argv),
             ],
-            "libraries": {
-                "python": platform.python_version(),
-                **{
-                    name: version(name)
-                    for name in ("zcu-tools", "numpy", "scipy", "numba", "pydantic")
-                },
-            },
-            "native_thread_settings": {
-                name: os.environ.get(name)
-                for name in (
-                    "OMP_NUM_THREADS",
-                    "OPENBLAS_NUM_THREADS",
-                    "MKL_NUM_THREADS",
-                    "NUMBA_NUM_THREADS",
-                )
-            },
-            "measurement": {
-                "entry": "routing.evolve",
-                "telemetry": True,
-                "dominance_cpu_source": "process_time around complete routing.evolve",
-                "family_cpu_source": "FamilyRouting prepare_cpu_s/apply_cpu_s, calling-thread CPU",
-                "budget": 1e-3,
-                "workers": 1,
-                "maximum_samples_per_mode": 5,
-                "slow_first_evolve_wall_seconds": 60,
-                "slow_clear_history": "unmeasured; n=0; no median or dominance",
-                "slow_retain_history": "same session immediately after first evolve; n=1",
-                "reference_cache_only": True,
-                "reference_cache": str(args.reference_cache)
-                if args.reference_cache
-                else None,
-                "reference_total_wall_seconds": sum(
-                    row.oracle_wall_seconds for row in rows
-                ),
-                "reference_total_cpu_seconds": sum(
-                    row.oracle_cpu_seconds for row in rows
-                ),
-                "warmups_per_warm_mode": 2,
-                "oracle_coarse": [2e-10, 2e-12],
-                "oracle_fine": [2e-12, 2e-14],
-                "oracle_convergence_limit": 2e-6,
-                "accuracy_limit": ACCURACY_LIMIT,
-                "dominance": (
-                    "both policies' maximum complete-sequence final density errors "
-                    f"<= accuracy_limit ({ACCURACY_LIMIT:g}); qualified policies "
-                    "are equally accurate; neither policy is default/fixed or "
-                    f"directly retained ({', '.join(sorted(DIRECTLY_RETAINED))}); "
-                    "per shared measured mode and wall/CPU metric, "
-                    "competitor_time < .9 * target_time"
-                ),
-                "unavailable_exception": "NoValidKernel",
-            },
+            **execution_metadata(args.reference_cache, args.evolve_timeout, rows),
             "inputs": [
                 {
-                    **asdict(row),
+                    **row_data(row),
                     "dominance_same_companions": row.dominance_same_companions,
                 }
                 for row in rows

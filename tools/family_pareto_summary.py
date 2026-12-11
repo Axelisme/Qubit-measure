@@ -10,7 +10,12 @@ from pathlib import Path
 from pydantic import TypeAdapter
 
 from tools.family_pareto_inputs import canonical_json
-from tools.family_pareto_results import FamilyResult, FamilyStatus, InputResult
+from tools.family_pareto_results import (
+    EvolveTimeout,
+    FamilyResult,
+    FamilyStatus,
+    InputResult,
+)
 
 
 @dataclass(frozen=True)
@@ -49,7 +54,7 @@ class PolicySummary:
     """A pinned/default/fixed policy's outcome and timing ownership.
 
     status comes only from FamilyResult.status. error is whole-sequence maximum
-    density difference or None on refusal. modes maps history names to medians.
+    density difference, or None on refusal or timeout. modes maps history names to medians.
     whitelist=None means unrestricted routing. companions excludes the target
     only for target/target_and_companions attribution; group policies have no
     target companions. attribution names the measured cost's owner, not isolated
@@ -63,6 +68,8 @@ class PolicySummary:
     companions: tuple[str, ...]
     attribution: str
     refusal_reason: str | None
+    timeout: EvolveTimeout | None = None
+    """Budget and stopped evolve ordinal, or None if the policy did not time out."""
 
 
 @dataclass(frozen=True)
@@ -91,7 +98,11 @@ class ScenarioSummary:
 
 def _mode_summaries(policy: FamilyResult) -> dict[str, ModeSummary]:
     if not policy.modes:
-        reason = policy.companion_blocked or policy.unavailable
+        reason = (
+            str(policy.timeout)
+            if policy.timeout
+            else policy.companion_blocked or policy.unavailable
+        )
         return {
             name: ModeSummary(None, None, 0, reason)
             for name in ("first_evolve", "warm_clear_history", "warm_retain_history")
@@ -140,6 +151,7 @@ def build_summary(
                 else (),
                 policy.attribution,
                 policy.companion_blocked or policy.unavailable,
+                policy.timeout,
             )
             for policy in policies
         },
@@ -174,13 +186,13 @@ def render_summary(summary: ScenarioSummary) -> str:
         "",
         "Times describe this table only; differences between runs do not establish faster/slower families.",
         "",
-        "| Policy | Status | Final density error | Attribution | Whitelist | Companions | Refusal |",
+        "| Policy | Status | Final density error | Attribution | Whitelist | Companions | Refusal or timeout detail |",
         "| --- | --- | ---: | --- | --- | --- | --- |",
     ]
     for family, policy in summary.policies.items():
         lines.append(
             f"| {family} | {policy.status} | {policy.error} | {policy.attribution} | "
-            f"{policy.whitelist} | {policy.companions} | {policy.refusal_reason or '—'} |"
+            f"{policy.whitelist} | {policy.companions} | {policy.timeout or policy.refusal_reason or '—'} |"
         )
     lines += [
         "",

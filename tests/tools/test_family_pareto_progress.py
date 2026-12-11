@@ -1,14 +1,18 @@
 """Partial-run progress preserves completed samples without replacing reports."""
 
 import json
+import os
 from collections.abc import Callable, Generator
 from contextlib import closing, contextmanager
+from dataclasses import dataclass
 from itertools import count
+from multiprocessing import active_children
 from pathlib import Path
+from threading import Event
 
 import numpy as np
 import pytest
-from zcu_tools.simulate import routing
+from numpy.typing import NDArray
 from zcu_tools.simulate.evolution import (
     EvolutionResult,
     PathDiagnostics,
@@ -17,14 +21,16 @@ from zcu_tools.simulate.evolution import (
 )
 
 from tests.tools.family_pareto_support import (
+    engine_reference,
     make_scene,
     write_test_cache,
     write_test_index,
 )
 from tools import family_pareto
-from tools.family_pareto import EngineSession, main, measure_family
+from tools.family_pareto import EngineSession, main, measure_family, run_table
 from tools.family_pareto_inputs import Input
-from tools.family_pareto_results import Sample
+from tools.family_pareto_reference import ReferenceCache
+from tools.family_pareto_results import InputResult, Sample
 
 
 def test_observer_keeps_first_slow_sample_when_the_next_evolve_fails() -> None:
@@ -58,22 +64,40 @@ def test_observer_keeps_first_slow_sample_when_the_next_evolve_fails() -> None:
     assert observed[1][1] is None
 
 
-def test_partial_run_retains_samples_and_leaves_old_complete_outputs_untouched(
+@dataclass
+class _InterruptEvolve:
+    density: NDArray[np.complex128]
+    parent_pid: int
+    blocked_pid: Path | None
+    calls: int = 0
+
+    @contextmanager
+    def __call__(self, item: Input, family: str) -> Generator[EngineSession]:
+        def evolve() -> EvolutionResult:
+            if os.getpid() == self.parent_pid:
+                raise AssertionError("policy ran in the table process")
+            self.calls += 1
+            if family == "t4":
+                if self.blocked_pid is not None and self.calls == 6:
+                    self.blocked_pid.write_text(str(os.getpid()))
+                    # No producer can signal this event; only killing the worker ends it.
+                    Event().wait()
+                if self.blocked_pid is None and self.calls == 3:
+                    raise EOFError("Engine collaborator failed")
+            paths = PathDiagnostics(
+                segments_by_kernel={family: 1}, duration_ns_by_kernel={family: 1.0}
+            )
+            return EvolutionResult(np.arange(len(self.density)), self.density, paths)
+
+        yield EngineSession(evolve, lambda: None)
+
+
+@pytest.mark.parametrize("block", [True, False], ids=["timeout", "failure"])
+def test_table_keeps_progress_on_an_interrupted_evolve(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    block: bool,
 ) -> None:
-    calls = 0
-
-    def fail_later[**P, R](evolve: Callable[P, R]) -> Callable[P, R]:
-        def call(*args: P.args, **kwargs: P.kwargs) -> R:
-            nonlocal calls
-            calls += 1
-            if calls == 3:
-                raise RuntimeError("Engine collaborator failed")
-            return evolve(*args, **kwargs)
-
-        return call
-
     inputs = [Input("good", lambda: make_scene("idle_coherence"), "small collaborator")]
     manifest, output, summary, journal = (
         tmp_path / name
@@ -82,41 +106,90 @@ def test_partial_run_retains_samples_and_leaves_old_complete_outputs_untouched(
     write_test_index(inputs, manifest)
     cache = tmp_path / "cache"
     write_test_cache(inputs, cache)
-    # main does not expose solver injection. Delegate routing calls and fail
-    # only after earlier samples have reached the public progress journal.
-    monkeypatch.setattr(routing, "evolve", fail_later(routing.evolve))
+    # The CLI has no session injection; delegate to the real runner with a
+    # session opener that blocks the first warmup or raises on the third sample.
+    with closing((scene := inputs[0].build()).source):
+        density = engine_reference(scene).density
+    blocked_pid = tmp_path / "blocked.pid"
+    opener = _InterruptEvolve(density, os.getpid(), blocked_pid if block else None)
+
+    def measure(
+        items: list[Input],
+        families: tuple[str, ...],
+        *,
+        reference_cache: ReferenceCache,
+        progress: Callable[[dict[str, object]], None] | None,
+        evolve_timeout: float,
+    ) -> list[InputResult]:
+        assert evolve_timeout == 0.5
+        return run_table(
+            items,
+            families,
+            reference_cache=reference_cache,
+            progress=progress,
+            evolve_timeout=evolve_timeout,
+            opener=opener,
+        )
+
+    monkeypatch.setattr(family_pareto, "run_table", measure)
     output.write_text("previous complete output")
     summary.write_text("previous complete summary")
-    assert (
-        main(
-            [
-                "--index",
-                str(manifest),
-                "--scene-cache",
-                str(tmp_path / "scenes"),
-                "--reference-cache",
-                str(cache),
-                "--output",
-                str(output),
-                "--summary",
-                str(summary),
-                "--partial-output",
-                str(journal),
-            ],
-        )
-        == 1
-    )
-    assert output.read_text() == "previous complete output"
-    assert summary.read_text() == "previous complete summary"
+    assert main(
+        [
+            "--index",
+            str(manifest),
+            "--scenario",
+            "good",
+            "--families",
+            "t4,dop853",
+            "--evolve-timeout",
+            "0.5",
+            "--scene-cache",
+            str(tmp_path / "scenes"),
+            "--reference-cache",
+            str(cache),
+            "--output",
+            str(output),
+            "--summary",
+            str(summary),
+            "--partial-output",
+            str(journal),
+        ],
+    ) == (0 if block else 1)
     assert journal.exists(), "partial progress must survive a later input failure"
     events = [json.loads(line) for line in journal.read_text().splitlines()]
     assert events[0]["event"] == "run_start"
     assert events[0]["status"] == "partial"
+    assert sum(
+        event["event"] == "sample" and event["family"] == "t4" for event in events
+    ) == (5 if block else 2)
+    if not block:
+        assert output.read_text() == "previous complete output"
+        assert summary.read_text() == "previous complete summary"
+        assert events[-1]["event"] == "run_failed"
+        assert events[-1]["error_type"] == "EOFError"
+        assert events[-1]["error"] == "Engine collaborator failed"
+        assert not any(event.get("family") == "dop853" for event in events)
+        return
+    assert int(blocked_pid.read_text()) not in {
+        child.pid for child in active_children()
+    }
+    (row,) = json.loads(output.read_text())["inputs"]
+    timed_out, following, _default = row["policies"]
+    assert timed_out["status"] == "timeout"
+    assert timed_out["timeout"] == {"seconds": 0.5, "evolve_number": 6}
+    assert timed_out["error"] is None and timed_out["modes"] == []
+    assert timed_out["unavailable"] is None
+    assert following["family"] == "dop853" and following["status"] == "qualified"
     assert any(
-        event["event"] == "sample" and event["input"] == "good" for event in events
+        event["event"] == "policy_result" and event["result"] == timed_out
+        for event in events
     )
-    assert events[-1]["event"] == "run_failed"
-    assert events[-1]["error"] == "Engine collaborator failed"
+    assert events[-1]["event"] == "run_complete"
+    assert "timeout" in summary.read_text()
+    policy = json.loads((tmp_path / "summary.json").read_text())["policies"]["t4"]
+    assert policy["status"] == "timeout" and policy["timeout"] == timed_out["timeout"]
+    assert all(mode["sample_count"] == 0 for mode in policy["modes"].values())
 
 
 def test_cli_checks_references_without_policies_engine_or_a_summary(

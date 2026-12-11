@@ -5,6 +5,7 @@ from collections.abc import Callable, Generator
 from contextlib import closing, contextmanager
 from dataclasses import asdict, replace
 from datetime import datetime, timedelta
+from functools import partial
 from itertools import count
 from pathlib import Path
 from typing import Literal
@@ -41,6 +42,7 @@ from tools.family_pareto import (
     tested_state as read_tested_state,
 )
 from tools.family_pareto_inputs import Input, Scene, canonical_json, freeze_records
+from tools.family_pareto_reference import ReferenceCache, load_references
 from tools.family_pareto_results import (
     ACCURACY_LIMIT,
     ALL_FAMILIES,
@@ -796,16 +798,16 @@ def test_cli_selects_families_without_changing_inputs_or_default_group(
         "--summary",
         str(summary),
     ]
-    assert main(argv) == 0
-    full = json.loads(output.read_text())
+    assert main([*argv, "--families", "t4,t6,floquet_period"]) == 0
+    broader = json.loads(output.read_text())
     assert main([*argv, "--families", "t6,floquet_period"]) == 0
     partial = json.loads(output.read_text())
     assert partial["measured_families"] == ["t6", "floquet_period"]
-    assert partial["records"] == full["records"]
+    assert partial["records"] == broader["records"]
     assert manifest.read_bytes() == frozen
     row = partial["inputs"][0]
-    assert row["physical_sha256"] == full["inputs"][0]["physical_sha256"]
-    assert row["oracle_sha256"] == full["inputs"][0]["oracle_sha256"]
+    assert row["physical_sha256"] == broader["inputs"][0]["physical_sha256"]
+    assert row["oracle_sha256"] == broader["inputs"][0]["oracle_sha256"]
     assert [policy["family"] for policy in row["policies"]] == [
         "t6",
         "floquet_period",
@@ -814,7 +816,7 @@ def test_cli_selects_families_without_changing_inputs_or_default_group(
     assert row["fixed_default_group"]["family"] == "fixed_default_group"
     assert (
         row["fixed_default_group"]["whitelist"]
-        == full["inputs"][0]["fixed_default_group"]["whitelist"]
+        == broader["inputs"][0]["fixed_default_group"]["whitelist"]
     )
     assert set(row["dominators"]) == {"floquet_period"}
     for comparisons in (row["dominators"], row["timing_equivalents"]):
@@ -1136,7 +1138,7 @@ def test_policy_uses_target_companions_instead_of_default_and_freezes_them() -> 
 def companion_input() -> Input:
     return Input(
         "companion",
-        lambda: make_scene("linear_plateau"),
+        partial(make_scene, "linear_plateau"),
         "group route",
         companions=("t4",),
         expected_routes={
@@ -1425,10 +1427,9 @@ def test_late_warmup_failure_stops_measurement_without_partial_success() -> None
     assert calls == 6
 
 
-def test_table_shares_oracle_for_identical_physics_with_different_model_identities(
+def test_reference_preflight_shares_oracle_for_identical_physics_with_different_model_identities(
     tmp_path: Path,
 ) -> None:
-    references: list[ReferenceResult] = []
     inputs = [
         Input("linear", lambda: make_scene("linear_shaped"), "original"),
         Input(
@@ -1449,55 +1450,35 @@ def test_table_shares_oracle_for_identical_physics_with_different_model_identiti
             ),
         )
 
-    def policy(item: Input, family: str, reference: ReferenceResult) -> FamilyResult:
-        references.append(reference)
-        return FamilyResult(
-            family,
-            0,
-            None,
-            [
-                ModeResult(mode, [Sample(1, 1, 0, {})] * 5, 1, 1)
-                for mode in (
-                    "first_evolve",
-                    "warm_clear_history",
-                    "warm_retain_history",
-                )
-            ],
-        )
+    first, second = load_references(inputs, ReferenceCache(tmp_path))
+    assert first.reference is second.reference
 
-    rows = run_table(
-        inputs, ("single_tone_gate",), reference_cache=tmp_path, policy_runner=policy
+
+@contextmanager
+def _report_companion_union(
+    item: Input, family: str, *, reference: ReferenceResult
+) -> Generator[EngineSession]:
+    paths = PathDiagnostics(
+        segments_by_kernel={"single_tone_rwa": 1, "t4": 1},
+        duration_ns_by_kernel={"single_tone_rwa": 10.0, "t4": 2.0},
     )
-    assert len(rows) == 2
-    assert len(references) == 4
-    assert all(reference is references[0] for reference in references)
+    density = reference.density
+    yield EngineSession(
+        lambda: EvolutionResult(np.arange(len(density)), density, paths),
+        lambda: None,
+    )
 
 
 def test_table_times_the_defaults_exact_family_union_separately(tmp_path: Path) -> None:
-    paths = {"single_tone_rwa": 1, "t4": 1}
-    inputs = [replace(companion_input(), category="real")]
+    inputs = [replace(companion_input(), category="real", expected_routes={})]
     write_test_cache(inputs, tmp_path)
-
-    def policy(item: Input, family: str, reference: ReferenceResult) -> FamilyResult:
-        return FamilyResult(
-            family,
-            0,
-            None,
-            [
-                ModeResult(mode, [Sample(1, 1, 0, paths)], 1, 1)
-                for mode in (
-                    "first_evolve",
-                    "warm_clear_history",
-                    "warm_retain_history",
-                )
-            ],
-        )
+    (ready,) = load_references(inputs, ReferenceCache(tmp_path))
 
     (row,) = run_table(
         inputs,
         ("single_tone_rwa",),
         reference_cache=tmp_path,
-        policy_runner=policy,
+        opener=partial(_report_companion_union, reference=ready.reference),
     )
     assert row.fixed_default_group is not None
     assert row.fixed_default_group.whitelist == ("single_tone_rwa", "t4")

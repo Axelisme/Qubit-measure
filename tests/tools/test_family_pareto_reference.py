@@ -3,6 +3,7 @@
 from contextlib import closing
 from dataclasses import replace
 from pathlib import Path
+from typing import Never
 
 import numpy as np
 import pytest
@@ -13,7 +14,6 @@ from tools import family_pareto
 from tools.family_pareto import run_table
 from tools.family_pareto_inputs import Input, Scene
 from tools.family_pareto_reference import ReferenceCache
-from tools.family_pareto_results import FamilyResult
 
 
 def test_table_reports_all_misses_before_any_policy_or_engine(
@@ -49,9 +49,9 @@ def test_table_reports_all_misses_before_any_policy_or_engine(
         with closing(scene.source):
             missing_keys.append(reference_key(scene.source, scene.batch))
 
-    def policy(item: Input, family: str, reference: ReferenceResult) -> FamilyResult:
+    def open_policy(item: Input, family: str) -> Never:
         calls.append("policy")
-        return FamilyResult(family, None, "unused", [])
+        raise AssertionError("policy must not start before complete cache preflight")
 
     def engine(*args: object, **kwargs: object) -> None:
         calls.append("Engine")
@@ -64,7 +64,7 @@ def test_table_reports_all_misses_before_any_policy_or_engine(
             inputs,
             ("t4",),
             reference_cache=ReferenceCache(tmp_path),
-            policy_runner=policy,
+            opener=open_policy,
         )
     assert calls == []
     for item, key in zip(inputs[1:], missing_keys, strict=True):

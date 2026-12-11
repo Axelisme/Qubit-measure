@@ -532,7 +532,8 @@ breakdown of a telemetry-disabled timing sample.
 
 `family_pareto.py` compares every family on the same complete physical inputs.
 It times **routing.evolve**, not `program.acquire`. The program-to-acquire
-benchmark is retired; sequence-level measurements exclude compilation and ADC sampling.
+benchmark is retired; sequence-level measurements exclude program compilation
+and ADC sampling.
 
 The default set is the 11-row [physical workload library](data/family_pareto/README.md#場景範圍).
 It declares couplings, detunings, envelopes, and timing on fixed models without
@@ -678,16 +679,16 @@ merge of different runs. `--families` still produces a partial measurement.
 comparison. JSON is the numeric source. Each pinned policy, default policy and
 fixed observed family group retains its status, final density error, three history
 modes' wall/process CPU medians, sample counts and unmeasured reasons. Missing values
-remain `null`. Refused policies have zero samples in every mode and the refusal as
-the unmeasured reason. Whitelists, companions and attribution identify group cost;
-these are not isolated target timings. Provenance includes HEAD/tree/dirty, tool UTC
+remain `null`. Refused or timed-out policies have zero samples in every mode, with
+the refusal or timeout as the unmeasured reason. Whitelists, companions and
+attribution identify group cost, not isolated target timings. Provenance includes HEAD/tree/dirty, tool UTC
 start time and the exclusive annotation. Manifest/physical/oracle hashes and
 `measured_families` identify inputs and coverage. The summary stores no dominance.
 
-`FamilyResult.status` owns the five outcomes and the final-error limit. They are
-`qualified` for error ≤ 2e-3, `over_limit`, `guard_or_precondition`, `not_candidate`
-and `companion_blocked`. Companion refusal takes precedence over target refusal.
-Reports and summaries read this property. A structural refusal supplies the first
+`FamilyResult.status` owns the outcomes and the final-error limit. They are
+`qualified` for error ≤ 2e-3, `over_limit`, `guard_or_precondition`, `not_candidate`,
+`companion_blocked` and `timeout`. Companion refusal takes precedence over target
+refusal. Reports and summaries read this property. A structural refusal supplies the first
 failing group's facts. A completed first evolve that failed an accuracy guard
 supplies per-family counts of failed rows, not a first-group classification.
 It contributes no timing samples. Missing public facts still fail instead of
@@ -772,11 +773,25 @@ The modes are:
   retains history for five samples.
 
 Construction, cleanup, oracle solves, warmups, history clearing and result
-inspection are outside the wall and process-CPU timers. All samples run in one
-process with one Engine worker. Disk caches remain unchanged. The exclusive runner
-sets native thread counts to one and supplies the HEAD/tree/dirty receipt.
-The matrix also records those Git facts, libraries, exact argv, input hashes,
-all raw samples, per-sample paths, density errors and medians.
+inspection are outside the wall and process-CPU timers. Each pinned, default or
+fixed-group policy runs all its modes in one fresh child process with one Engine
+worker. The first evolve can load Numba code from disk or compile it; it cannot
+reuse in-memory compiled code from an earlier policy. Later evolves in the same
+policy can reuse that code even in `first_evolve`, which resets the history, not
+the process. The tool does not clear disk caches. The exclusive runner sets
+native thread counts to one and supplies the HEAD/tree/dirty receipt. The matrix
+also records libraries, exact argv, input hashes, raw samples, per-sample paths,
+density errors and medians.
+
+Each evolve has a wall-clock budget of 300 seconds, including untimed warmups.
+Use `--evolve-timeout SECONDS` to change it. The budget excludes child startup,
+session construction, history clearing, result inspection and cleanup. On an
+overrun, the parent kills and reaps the entire child, records `timeout`, and
+continues with the next policy. The matrix, scenario summary and journal record
+the budget and one-based evolve number, counting warmups. A timeout is neither
+a guard refusal nor an accuracy result and has no reported timing samples.
+Earlier sample events remain in the diagnostic journal but do not enter the
+policy result. Other unexpected failures still stop the table.
 
 The oracle is the independent full-Lindblad timeline solve at relative/absolute
 controls `2e-10/2e-12` and `2e-12/2e-14`. Its two density results must differ by at
@@ -791,7 +806,7 @@ are equally accurate. A competitor dominates only when its median time is
 `t4`, `adiabatic_map`, `flux_dop853` and `slow_envelope` have exclusive domains;
 `t6` and `dop853` are their domains' last candidates. These six families are
 directly retained and are neither dominators nor dominated targets. Refused,
-companion-blocked and over-limit policies provide no dominance evidence.
+companion-blocked, timed-out and over-limit policies provide no dominance evidence.
 Time-equivalent peers have neither direction faster by more than 10%, regardless
 of error. Wall/CPU and all three modes remain separate; there is no weighted score.
 Default routing is shown but never treated as a pinned-family competitor.

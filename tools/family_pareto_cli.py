@@ -1,9 +1,14 @@
 """Command options and run provenance for the family Pareto tool."""
 
 import argparse
+import os
+import platform
 import subprocess
+from importlib.metadata import version
+from math import isfinite
 from pathlib import Path
 
+from tools.family_pareto_results import ACCURACY_LIMIT, DIRECTLY_RETAINED, InputResult
 from tools.family_pareto_storage import local_data_directory
 
 
@@ -46,6 +51,16 @@ def scenario_paths(args: argparse.Namespace, run_id: str) -> None:
     )
 
 
+DEFAULT_EVOLVE_TIMEOUT = 300.0
+
+
+def _timeout_seconds(text: str) -> float:
+    seconds = float(text)
+    if not isfinite(seconds) or seconds <= 0:
+        raise argparse.ArgumentTypeError("expected finite positive seconds")
+    return seconds
+
+
 def parse_command(argv: list[str] | None) -> argparse.Namespace:
     """Parse arguments without loading scenes or creating output paths."""
     parser = argparse.ArgumentParser(
@@ -67,4 +82,73 @@ def parse_command(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--compare-summary", type=Path)
     parser.add_argument("--partial-output", type=Path)
     parser.add_argument("--families", metavar="NAME[,NAME...]")
+    parser.add_argument(
+        "--evolve-timeout",
+        type=_timeout_seconds,
+        default=DEFAULT_EVOLVE_TIMEOUT,
+        metavar="SECONDS",
+        help="wall-clock budget for each evolve, including warmups (default: %(default)g s)",
+    )
     return parser.parse_args(argv)
+
+
+def execution_metadata(
+    reference_cache: Path | None, evolve_timeout: float, rows: list[InputResult]
+) -> dict[str, object]:
+    """Return matrix provenance for the measured rows and CLI configuration.
+
+    reference_cache supplies the cache-only reference path, if configured.
+    evolve_timeout is the per-evolve wall budget in seconds. The caller owns
+    file writes. Missing installed distribution versions raise PackageNotFoundError.
+    """
+    return {
+        "libraries": {
+            "python": platform.python_version(),
+            **{
+                name: version(name)
+                for name in ("zcu-tools", "numpy", "scipy", "numba", "pydantic")
+            },
+        },
+        "native_thread_settings": {
+            name: os.environ.get(name)
+            for name in (
+                "OMP_NUM_THREADS",
+                "OPENBLAS_NUM_THREADS",
+                "MKL_NUM_THREADS",
+                "NUMBA_NUM_THREADS",
+            )
+        },
+        "measurement": {
+            "entry": "routing.evolve",
+            "evolve_timeout_seconds": evolve_timeout,
+            "telemetry": True,
+            "dominance_cpu_source": "process_time around complete routing.evolve",
+            "family_cpu_source": "FamilyRouting prepare_cpu_s/apply_cpu_s, calling-thread CPU",
+            "budget": 1e-3,
+            "workers": 1,
+            "maximum_samples_per_mode": 5,
+            "slow_first_evolve_wall_seconds": 60,
+            "slow_clear_history": "unmeasured; n=0; no median or dominance",
+            "slow_retain_history": "same session immediately after first evolve; n=1",
+            "reference_cache_only": True,
+            "reference_cache": str(reference_cache) if reference_cache else None,
+            "reference_total_wall_seconds": sum(
+                row.oracle_wall_seconds for row in rows
+            ),
+            "reference_total_cpu_seconds": sum(row.oracle_cpu_seconds for row in rows),
+            "warmups_per_warm_mode": 2,
+            "oracle_coarse": [2e-10, 2e-12],
+            "oracle_fine": [2e-12, 2e-14],
+            "oracle_convergence_limit": 2e-6,
+            "accuracy_limit": ACCURACY_LIMIT,
+            "dominance": (
+                "both policies' maximum complete-sequence final density errors "
+                f"<= accuracy_limit ({ACCURACY_LIMIT:g}); qualified policies "
+                "are equally accurate; neither policy is default/fixed or "
+                f"directly retained ({', '.join(sorted(DIRECTLY_RETAINED))}); "
+                "per shared measured mode and wall/CPU metric, "
+                "competitor_time < .9 * target_time"
+            ),
+            "unavailable_exception": "NoValidKernel",
+        },
+    }

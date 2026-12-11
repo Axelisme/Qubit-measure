@@ -37,6 +37,11 @@ def _render_fixed_group(row: InputResult) -> list[str]:
     fixed = row.fixed_default_group
     if fixed is None:
         return []
+    if fixed.timeout is not None:
+        return [
+            f"Fixed same family group {fixed.whitelist}: timeout: {fixed.timeout}.",
+            "",
+        ]
     default = next(policy for policy in row.policies if policy.family == "default")
     defaults = {mode.mode: mode for mode in default.modes}
     lines = [
@@ -127,7 +132,7 @@ def _policy_lines(row: InputResult) -> list[str]:
             )
             lines.append(
                 f"| {policy.family} | — | {policy.status}: "
-                f"{policy.companion_blocked or policy.unavailable}{classification} | — | — | — | — | — | — |"
+                f"{policy.timeout or policy.companion_blocked or policy.unavailable}{classification} | — | — | — | — | — | — |"
             )
             continue
         for mode in policy.modes:
@@ -226,7 +231,8 @@ def render_summary(
             "",
             f"Available on {len(available)} inputs; "
             f"companion-blocked on {sum(p.companion_blocked is not None for r in conclusion_rows for p in r.policies if p.family == family)}; "
-            f"unavailable on {sum(p.unavailable is not None for r in conclusion_rows for p in r.policies if p.family == family)}.",
+            f"unavailable on {sum(p.unavailable is not None for r in conclusion_rows for p in r.policies if p.family == family)}; "
+            f"timed out on {sum(p.timeout is not None for r in conclusion_rows for p in r.policies if p.family == family)}.",
         ]
         if family in DIRECTLY_RETAINED:
             lines.append(
@@ -258,6 +264,7 @@ def render_summary(
         "## Complete measured matrix",
         "",
         "Unavailable cells retain their exact refusal and first-group whitelist classification; they have no error or timing value. not_candidate means absent from the reported candidates; guard_or_precondition means offered but rejected. Later groups are not classified.",
+        "A timeout records the evolve ordinal (including warmups) and wall budget, with no accuracy or timing result for that policy.",
         "Only qualified non-retained pinned cells have dominance comparisons. Empty competitor lists on other rows do not establish non-dominance.",
         "Raw samples, per-sample paths and full inputs are in the sibling JSON.",
         "",
