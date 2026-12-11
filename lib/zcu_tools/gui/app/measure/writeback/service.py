@@ -512,6 +512,7 @@ class WritebackDraft:
                 written["parameter"].append(path)
             else:
                 path = destination_path(item, parameters)
+                # ADR-0008: Persist arb references as strings; resolve them only at use.
                 items.append(concrete.ModuleWriteback(path, self._module_spec(entry)))
                 written["ml_modules"].append(path)
             if path in destinations:
@@ -846,9 +847,9 @@ class WritebackService:
         """Write through write_port; read arb data options from arb_names.
 
         arb_names returns the arb waveform asset keys available to module
-        Forms. It is called once per draft that has a module item, when the
-        draft is created; every arb data field in that draft accepts only
-        those names for its lifetime.
+        Forms. It is called once when a draft with a module item is created.
+        Each module Form also keeps its proposal's loaded arb keys in its
+        choice snapshot.
         """
         self._write = write_port
         self._arb_names = arb_names

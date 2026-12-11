@@ -140,9 +140,10 @@ class LibraryEntryForm[S: ModuleSpec | WaveformSpec](ABC):
 
         An existing Spec must belong to this form's family. It is not modified,
         and child library keys stay keys. from_template supplies template input
-        instead when no Spec exists yet. Every arb waveform data field, at the
-        root or inline, accepts only the asset keys captured in arb_names.
-        An empty sequence accepts none.
+        instead when no Spec exists yet. Arb waveform data fields, at the root
+        or inline, share a fixed choice list: arb_names plus the string keys
+        already in the projected input's arb data fields. A new form takes a new
+        snapshot. Submission writes the chosen key without looking up the asset.
         """
         spec_type = spec.spec_type if isinstance(spec, _EntryTemplate) else type(spec)
         self._form = module_form(spec_type)
@@ -156,8 +157,9 @@ class LibraryEntryForm[S: ModuleSpec | WaveformSpec](ABC):
             self._template_definition = spec.catalog[spec.template.id]
         else:
             projected = self._form.input_from_spec(spec, self._env)
-        model = _with_arb_choices(projected.model, tuple(arb_names))
-        self._state: FormState[FormModel] = FormState(FormInput(model, projected.data))
+        data = projected.data
+        model = _with_arb_choices(projected.model, data, arb_names)
+        self._state: FormState[FormModel] = FormState(FormInput(model, data))
 
     @classmethod
     def from_template(
@@ -174,7 +176,8 @@ class LibraryEntryForm[S: ModuleSpec | WaveformSpec](ABC):
         template names a catalog definition matching spec_type. The public
         generator resolves Expr and Slot seeds against parameters. Its returned
         specialized input model owns the new state; no existing state is reset.
-        arb_names supplies the same captured choices as the Spec constructor.
+        arb_names supplies the captured keys to combine with the template input's
+        arb data keys, as in the Spec constructor.
         Only Template.bindings supplies placeholder replacements.
         Missing bindings raise ValueError.
         Bad templates raise the generator's errors; incomplete inputs remain
@@ -489,20 +492,27 @@ def _read_entry[T](read: Callable[[str], T], kind: LibraryKind, name: str) -> T:
 
 
 def _with_arb_choices(
-    model: type[FormModel], arb_names: tuple[str, ...]
+    model: type[FormModel],
+    data: dict[str, JsonValue],
+    arb_names: Sequence[str],
 ) -> type[FormModel]:
-    """Derive model with arb_names as the options of every arb data leaf.
-
-    Hosts supply options through choices(env); the generated model keeps its
-    own options for other paths.
-    """
+    """Snapshot the choices for arb data fields without changing other options."""
     paths = _arb_data_paths(model, ())
+    names = dict.fromkeys(arb_names)
+    # ADR-0008: Keep loaded references selectable even if they cannot resolve yet.
+    for path in paths:
+        value: JsonValue = data
+        for part in path:
+            value = value.get(part) if isinstance(value, dict) else None
+        if isinstance(value, str):
+            names[value] = None
+    arb_choices = dict.fromkeys(paths, tuple(names))
 
     def choices(
         cls: type[FormModel], env: FormEnv
     ) -> Mapping[FormPath, tuple[JsonValue, ...]]:
         del cls
-        return {**model.choices(env), **dict.fromkeys(paths, arb_names)}
+        return {**model.choices(env), **arb_choices}
 
     derived = new_class(
         f"{model.__name__}WithArbData",

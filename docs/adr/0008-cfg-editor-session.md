@@ -23,7 +23,7 @@ Form 的狀態可以 Invalid。Preview 只供呈現，不是 Apply 許可。Libr
 
 ## Writeback proposal 與提交
 
-Adapter 可提供 `ParameterWriteback`、`ModuleWriteback`、`RecordWriteback` 與 `ArbAssetWriteback`。`ModuleWriteback` 直接提供持久 `ModuleSpec`，不提供舊編輯樹或 editor identity。Child library key 保持 key。`ArbAssetWriteback` 帶資產 key 與樣本，不是 library waveform Spec 的提案。Draft 可改它的勾選狀態，不能改 key 或樣本。Module Form 的 arb 選項是建立 draft 時的資產 key，加上同份 draft 的資產提案 key，不論有沒有勾選。
+Adapter 可提供 `ParameterWriteback`、`ModuleWriteback`、`RecordWriteback` 與 `ArbAssetWriteback`。`ModuleWriteback` 直接提供持久 `ModuleSpec`，不提供舊編輯樹或 editor identity。Child library key 保持 key。`ArbAssetWriteback` 帶資產 key 與樣本，不是 library waveform Spec 的提案。Draft 可改它的勾選狀態，不能改 key 或樣本。Module Form 依[下方規則](#arb-引用只在解析波形時檢查)固定 arb data 候選，同份 draft 的資產提案不論有沒有勾選都提供候選 key。
 
 2026-11-19，使用者說：「然后发布 arbitrary 资产这是可以的，但是我其实觉得 recipe 内想要写档案也是没有问题的。」Writeback 可供 GUI 與 MCP 共用，recipe 寫檔只有 MCP 途徑。使用者比較兩案後，對維持 writeback 答：「可以」。比較與發布理由見 [討論紀錄](../discussions/2026-11-20-arb-asset-writeback.md)。
 
@@ -63,15 +63,15 @@ Preview 的 destination_context 與 receipt destination 只含 entry_name、poin
 
 **例子。** Module proposal 引用尚未發布的 `optimized` 時，Apply 仍寫入該 key。若之後解析波形時該資產仍不存在，讀取波形長度或樣本會報缺檔。
 
-**邊界。** 這是全 repo 的長期規則，適用於 arb 資產引用，不改變資產發布本身的 key 驗證、不覆寫規則、Module Form 選項或 Preview。
+**邊界。** 這是全 repo 的長期規則。Library 編輯器、Inspect 與 writeback 共用的表單在建立時固定 arb data 候選：
+當時的資產 key、同份 draft 的資產提案 key，以及載入的 Spec、提案或範本輸入已填在 arb data 欄位的 key。
+即使載入值是唯一候選，也可保留。只有重新產生表單才重讀候選。
+存檔或 Apply 只寫入選中的字串，不查資產。選單不接受自由輸入。
+資產發布本身的 key 驗證、不覆寫規則與 Preview 都不變。
 
 **否決的選項。** 在 Apply 前檢查資產是否已存在或隨同一份 draft 發布。寫入不應取決於波形能否解析。
 
 **依據。** 使用者 2026-12-11 裁定。原始討論未入庫。
-
-> 「关于任意波形，我的态度是写 library 或写 module 的时候，根本不检查对应的那个任意波形到底存不存在、合不合法，就不管，就写下去，把它当成字串写下去。然后读的时候也不检查到底存不存在，只有在要使用的时候，要解析它的波形的时候再检查，再做报错的处理就好了。」
->
-> 「那就拿掉这个检查，我选 A。」
 
 ### Parameter upsert
 
