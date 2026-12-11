@@ -142,6 +142,18 @@ def test_prepared_reference_check_records_supplied_state_without_measurement(
     write_test_index(inputs, manifest)
     journal.write_text("previous attempt")
     monkeypatch.setenv("GIT_DIR", str(tmp_path / "no-git"))
+    engine_constructions = 0
+
+    def observe_engine[**P, R](create: Callable[P, R]) -> Callable[P, R]:
+        def call(*args: P.args, **kwargs: P.kwargs) -> R:
+            nonlocal engine_constructions
+            engine_constructions += 1
+            return create(*args, **kwargs)
+
+        return call
+
+    # The report cannot reveal an unused Engine, and this seam does not inject one.
+    monkeypatch.setattr(family_pareto, "Engine", observe_engine(family_pareto.Engine))
     request = family_pareto.prepare_pareto(
         [
             "--index",
@@ -162,6 +174,7 @@ def test_prepared_reference_check_records_supplied_state_without_measurement(
     assert not output.exists()
     key = write_static_reference(inputs[0], cache)
     family_pareto.run_pareto(request, tested_state=PARETO_TESTED_STATE)
+    assert engine_constructions == 0, "reference checks must not construct an Engine"
     assert not report_path.exists()
     assert journal.read_text() == "previous attempt"
     report = json.loads(output.read_text())
@@ -250,6 +263,14 @@ def test_cli_validates_before_git_and_reads_git_before_checking_references(
     with_output = [*argv, "--output", str(output)]
     assert main(with_output) == 1
     assert "reference cache miss" in caplog.text
+    assert not output.exists()
+
+    previous = b'{"previous": "complete report"}\r\n'
+    output.write_bytes(previous)
+    caplog.clear()
+    assert main(with_output) == 1
+    assert "reference cache miss" in caplog.text
+    assert output.read_bytes() == previous
 
     subprocess.run(
         ["git", "symbolic-ref", "HEAD", "refs/heads/unborn"], cwd=checkout, check=True
@@ -263,7 +284,7 @@ def test_cli_validates_before_git_and_reads_git_before_checking_references(
     assert main(with_output) == 1
     assert "CalledProcessError" in caplog.text
     assert "reference cache miss" not in caplog.text
-    assert not output.exists()
+    assert output.read_bytes() == previous
     assert not cache.exists()
 
 

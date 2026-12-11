@@ -25,7 +25,6 @@ from zcu_tools.gui.form_adapter import Form, FormContext
 from zcu_tools.program.v2.modules import PulseCfg
 from zcu_tools.resources.entry import ResultEntry
 
-from tools import entry_snapshot
 from tools._entry_fixture import WALL_TIME_DATA_DIR
 from tools.entry_snapshot import capture_snapshot, main, select_snapshot_adapters
 from tools.git_provenance import SnapshotRevision
@@ -425,7 +424,7 @@ def test_cli_capture_git_failure_does_not_create_output(
 
 @pytest.mark.requires_subprocess
 @pytest.mark.usefixtures("qapp")
-def test_cli_capture_records_the_tool_checkouts_revision(
+def test_cli_capture_records_git_revision_without_overwriting_output(
     tmp_path: Path,
     snapshot_data: Path,
     snapshot_checkout: tuple[Path, str],
@@ -434,8 +433,9 @@ def test_cli_capture_records_the_tool_checkouts_revision(
     checkout, commit = snapshot_checkout
     (checkout / "untracked").touch()
     monkeypatch.chdir(tmp_path)
-    # The CLI has no checkout option; redirect its location to an independent repo.
-    monkeypatch.setattr(entry_snapshot, "_REPO_ROOT", checkout)
+    # Route Git to the fixture without changing the CLI's checkout selection.
+    monkeypatch.setenv("GIT_DIR", str(checkout / ".git"))
+    monkeypatch.setenv("GIT_WORK_TREE", str(checkout))
     output = tmp_path / "snapshot"
     argv = ["capture", "--output", str(output)]
 
@@ -444,15 +444,17 @@ def test_cli_capture_records_the_tool_checkouts_revision(
 
     assert main(argv, registry_factory=registry_factory, data_dir=snapshot_data) == 0
     summary_path = output / "summary.json"
-    written = summary_path.read_text(encoding="utf-8")
+    written = summary_path.read_bytes()
     summary = json.loads(written)
     assert summary["commit"] == commit
     assert summary["dirty"] is True
-    assert (output / summary["adapters"][_ADAPTER]).is_file()
+    adapter_path = output / summary["adapters"][_ADAPTER]
+    adapter_bytes = adapter_path.read_bytes()
 
     (checkout / "untracked").unlink()
     assert main(argv, registry_factory=registry_factory, data_dir=snapshot_data) == 1
-    assert summary_path.read_text(encoding="utf-8") == written
+    assert summary_path.read_bytes() == written
+    assert adapter_path.read_bytes() == adapter_bytes
 
 
 @pytest.mark.usefixtures("qapp")

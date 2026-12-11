@@ -1,20 +1,23 @@
 """Reference-check JSON serialization internal to family_pareto."""
 
+from dataclasses import asdict
+
 from tools.family_pareto_inputs import canonical_json
 from tools.family_pareto_reference import PreparedReference
+from tools.git_provenance import TestedState
 
 
 def render(
     prepared: list[PreparedReference],
     identities: tuple[dict[str, str], ...],
-    state: dict[str, str | bool],
+    state: TestedState,
 ) -> str:
     """Render the cache check after all selected references have loaded."""
     return (
         canonical_json(
             {
                 "records": identities,
-                "tested_state": state,
+                "tested_state": asdict(state),
                 "inputs": [
                     {
                         **identity,

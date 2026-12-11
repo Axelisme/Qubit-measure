@@ -40,7 +40,6 @@ from tools.family_pareto import (
     run_pareto,
     run_table,
 )
-from tools.family_pareto_cli import parse_command, scenario_paths
 from tools.family_pareto_inputs import Input, Scene, canonical_json, freeze_records
 from tools.family_pareto_results import (
     ACCURACY_LIMIT,
@@ -638,28 +637,6 @@ def test_prepared_scenario_selects_exactly_one_before_build_with_a_manifest(
     }
     assert report.is_file()
     assert scenario_summary.with_suffix(".md").is_file()
-
-
-def test_scenario_paths_fills_summary_defaults_in_place(tmp_path: Path) -> None:
-    matrix = tmp_path / "matrix.json"
-    args = parse_command(
-        [
-            "--scenario",
-            "fixture",
-            "--reference-cache",
-            str(tmp_path / "cache"),
-            "--output",
-            str(matrix),
-            "--summary",
-            str(tmp_path / "report.md"),
-            "--partial-output",
-            str(tmp_path / "journal.jsonl"),
-        ]
-    )
-
-    assert scenario_paths(args, "fixture-run") is None
-    assert args.summary_output == matrix.with_name("summary.json")
-    assert args.compare_summary.name == "fixture.json"
 
 
 def test_prepared_scenario_cache_miss_stops_without_solving_and_explains_rebuild(

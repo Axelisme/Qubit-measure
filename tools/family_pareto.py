@@ -751,7 +751,7 @@ def _selected_families(
 
 @dataclass(frozen=True)
 class PreparedPareto:
-    """One attempt's selected inputs, matching record identities and identity hash.
+    """One validated attempt, with selected inputs paired with records in order.
 
     families lists pinned families. reference_cache points to cached references.
     report is the Markdown path. report=None makes output reference-check JSON
@@ -761,9 +761,7 @@ class PreparedPareto:
     exclusive is an annotation. argv, started_at_utc and run_id identify the run.
     """
 
-    inputs: tuple[Input, ...]
-    identities: tuple[dict[str, str], ...]
-    identity_sha256: str
+    selected: tuple[SelectedInput, ...]
     families: tuple[str, ...]
     reference_cache: ReferenceCache
     output: Path
@@ -777,9 +775,13 @@ class PreparedPareto:
 
 
 def prepare_pareto(argv: list[str] | None = None) -> PreparedPareto:
-    """Select inputs and prepare paths without reading provenance or references.
+    """Prepare from CLI args without the program name; None uses sys.argv[1:].
 
-    Prepare again to rerun. An explicit journal path must be new.
+    argparse raises SystemExit for help or invalid syntax. Invalid options and
+    selections raise ValueError; scene loading and path setup errors propagate.
+    Defaults may query Git for caches and create scenario directories, but this
+    reads no provenance, checks no references and does not measure. Prepare
+    again to retry, with a new journal path if explicitly specified.
     """
     command = tuple(sys.argv[1:] if argv is None else argv)
     args = parse_command(list(command))
@@ -792,9 +794,6 @@ def prepare_pareto(argv: list[str] | None = None) -> PreparedPareto:
     ):
         raise ValueError("--summary-output and --compare-summary require --scenario")
     selected = select_inputs(args.index, args.scenario, scene_cache=args.scene_cache)
-    identities = tuple(entry.identity for entry in selected)
-    # Keep the summary field name, but hash record identities, not file paths.
-    identity_sha256 = digest(identities)
     run_id = uuid4().hex
     scenario_paths(args, run_id)
     if args.output is None or (not args.check_references and args.summary is None):
@@ -805,9 +804,7 @@ def prepare_pareto(argv: list[str] | None = None) -> PreparedPareto:
         else None
     )
     return PreparedPareto(
-        inputs=tuple(entry.input for entry in selected),
-        identities=identities,
-        identity_sha256=identity_sha256,
+        selected=selected,
         families=families,
         reference_cache=ReferenceCache(args.reference_cache),
         output=args.output,
@@ -838,7 +835,7 @@ def _write_scenario_summary(
     )
     summary = build_summary(
         rows[0],
-        manifest_sha256=request.identity_sha256,
+        manifest_sha256=digest(tuple(entry.identity for entry in request.selected)),
         measured_families=request.families,
         provenance=provenance,
     )
@@ -855,14 +852,16 @@ def run_pareto(request: PreparedPareto, *, tested_state: TestedState) -> None:
     failure event. Write errors may leave partial output files. Errors propagate
     to the caller.
     """
-    state = asdict(tested_state)
+    inputs = [entry.input for entry in request.selected]
+    identities = tuple(entry.identity for entry in request.selected)
     report = request.report
     if report is None:
-        prepared = load_references(list(request.inputs), request.reference_cache)
-        document = _reference_report.render(prepared, request.identities, state)
+        prepared = load_references(inputs, request.reference_cache)
+        document = _reference_report.render(prepared, identities, tested_state)
         request.output.write_text(document, encoding="utf-8")
         return
 
+    state = asdict(tested_state)
     progress = None
     if request.partial_output is not None:
         # This check has always followed the CLI's provenance read.
@@ -877,13 +876,13 @@ def run_pareto(request: PreparedPareto, *, tested_state: TestedState) -> None:
                 "event": "run_start",
                 "status": "partial",
                 "run_id": request.run_id,
-                "records": request.identities,
+                "records": identities,
                 "tested_state": state,
             },
         )
     try:
         rows = run_table(
-            list(request.inputs),
+            inputs,
             request.families,
             reference_cache=request.reference_cache,
             progress=progress,
@@ -894,7 +893,7 @@ def run_pareto(request: PreparedPareto, *, tested_state: TestedState) -> None:
             "exclusive": request.exclusive,
             "run_id": request.run_id,
             "measured_families": request.families,
-            "records": request.identities,
+            "records": identities,
             "tested_state": state,
             "argv": request.argv,
             "libraries": {
@@ -982,7 +981,11 @@ def run_pareto(request: PreparedPareto, *, tested_state: TestedState) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Run one attempt with real working-directory provenance; log failures."""
+    """Run with Git provenance from the caller's cwd; None uses sys.argv[1:].
+
+    Pass args without the program name. Return 0 on success; log and return 1
+    on failure. argparse raises SystemExit for help (0) or invalid syntax (2).
+    """
     try:
         request = prepare_pareto(argv)
         run_pareto(request, tested_state=read_tested_state(Path.cwd()))
