@@ -22,9 +22,9 @@ products of IQ values up to fourth order, within a read pair and between
 adjacent pairs. They need no calibrated IQ centers.
 
 The defaults are Reps 1000 and Rounds 10. Start the wait at 0 and set Stop to
-about 1.5 times the expected T1. The form needs at least 31 points. If the
-plot shows little decay, extend the range and run again before trusting the
-fit.
+about 1.5 times the expected T1. Analyze needs at least three positive, evenly
+spaced waits. If the plot shows little decay, extend the range and run again
+before trusting the fit.
 
 ## Read the figures
 

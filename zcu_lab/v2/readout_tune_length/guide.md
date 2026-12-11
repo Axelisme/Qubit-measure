@@ -22,7 +22,7 @@ program per cell and finishes all rounds of one length before the next.
   module's pulse-minus-window margin stays fixed. Trigger offset and
   post-delay stay fixed, and Gauss and DRAG pulses keep their sigma. A readout
   with an asset-backed arbitrary waveform cannot be swept.
-- **Expts.** The default is 31 points and the form rejects fewer. The points
+- **Expts.** The default is 31 points. The points
   sit at equal ratios between Start and Stop. The default range runs from ¼ to
   4 times the current window.
 - **Readout gain and Readout frequency.** Both stay fixed and start from the

@@ -40,7 +40,7 @@ class ReadoutTunePowerInputs(RecipeInputs):
     )
     points: int | None | Keep = Field(
         KEEP,
-        description="Set Gain › Expts (count), the number of sweep cells (at least 31). Null is invalid.",
+        description="Set Gain › Expts (count), the number of sweep cells. Null is invalid.",
     )
     readout_freq_mhz: float | None | Keep = Field(
         KEEP,

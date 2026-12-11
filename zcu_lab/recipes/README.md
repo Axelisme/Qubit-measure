@@ -206,7 +206,7 @@ Two-qubit 的位置綁定、舊 point 重綁、herald reset、寫回與 RB 波�
 
 ### 讀出調參
 
-每個調參 recipe 只掃一軸。`points` 設掃描欄的 Expts，至少 31。功率、長度的端點和點數可省略，保留表單值。`reps × rounds` 設每格的塊數，省略保留表單值。`rounds` 只重複取數並合併累加。
+每個調參 recipe 只掃一軸。`points` 設掃描欄的 Expts，預設 31 點。功率、長度的端點和點數可省略，保留表單值。`reps × rounds` 設每格的塊數，省略保留表單值。`rounds` 只重複取數並合併累加。
 開跑前按 guide 設定 readout 的 post-delay，讓殘光衰減到可忽略。
 回報的 `analysis` 包含選中的 `gain`、`length` 或 `freq`，以及該格未平滑的 `r2`。
 `analysis.selection` 回報零起算的 `index`、`valid_cells`、`total_cells`，

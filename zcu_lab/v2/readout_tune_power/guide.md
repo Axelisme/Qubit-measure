@@ -20,7 +20,7 @@ next read. The experiment adds no extra wait for photon decay.
 - **Gain.** Start and Stop are in DAC full-scale units, above 0 and at most
   1.0. With a positive current gain, the defaults are 0.5 and 1.41 times that
   gain, about ¼ to 2 times the power. The default Stop is capped at 1.0.
-- **Expts.** The default is 31 points and the form rejects fewer. The points
+- **Expts.** The default is 31 points. The points
   sit at equal ratios between Start and Stop before hardware quantization.
 - **Readout frequency and Readout length.** Both stay fixed and start from the
   current point. The length sets the ADC window and moves the pulse end by the

@@ -6,7 +6,7 @@ from typing import Annotated, ClassVar
 import numpy as np
 from matplotlib.artist import Artist
 from numpy.typing import NDArray
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field
 from zcu_tools.analysis.failure import AnalysisFailed
 from zcu_tools.analysis.readout_chain_stats import (
     READOUT_CHAIN_STATISTICS,
@@ -32,7 +32,6 @@ from zcu_tools.program.shot_processing import AdditiveShotReducer, ShotIQ
 from zcu_tools.program.v2 import PulseReadout, SweepCfg, TimelineBuilder
 
 _SEGMENTS = 8
-_MIN_WAIT_POINTS = 31
 # Each buffer row holds the sums followed by block and adjacent-pair counts.
 _ACQUISITION_COLUMNS = READOUT_CHAIN_STATISTICS + 2
 
@@ -41,19 +40,14 @@ class ReadoutChainT1Cfg(ConfigBase):
     """Single-tone readout, linear wait sweep in µs, and acquisition counts.
 
     readout configures all sixteen reads in a cycle. delay is the wait before
-    each pair and needs at least 31 points. reps counts cycles per point per
-    round; rounds counts repeated acquisitions. Both counts must be positive.
-    There is no inter-cycle wait.
+    each pair. reps counts cycles per point per round; rounds counts repeated
+    acquisitions. Both counts must be positive. There is no inter-cycle wait.
     """
 
     readout: Annotated[PulseReadout.Cfg, FieldMeta(label="Readout")]
     delay: Annotated[
         SweepCfg,
-        FieldMeta(
-            label="Wait before each read pair",
-            unit="µs",
-            description=f"Set a wait sweep with at least {_MIN_WAIT_POINTS} points.",
-        ),
+        FieldMeta(label="Wait before each read pair", unit="µs"),
     ]
     reps: Annotated[
         int,
@@ -76,15 +70,6 @@ class ReadoutChainT1Cfg(ConfigBase):
             description="Number of software acquisition rounds.",
         ),
     ] = 10
-
-    @field_validator("delay")
-    @classmethod
-    def _require_wait_points(cls, sweep: SweepCfg) -> SweepCfg:
-        if sweep.expts < _MIN_WAIT_POINTS:
-            raise ValueError(
-                f"Readout-chain T1 requires at least {_MIN_WAIT_POINTS} wait points."
-            )
-        return sweep
 
 
 @dataclass(frozen=True)

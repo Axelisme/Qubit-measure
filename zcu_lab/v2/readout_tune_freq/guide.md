@@ -17,7 +17,7 @@ left by one read do not correlate the next read.
 - **Frequency.** Start and Stop are in MHz and have no default. Cover both
   sides of the expected peak. The points are evenly spaced before hardware
   quantization. The generator and the ADC move to each frequency together.
-- **Expts.** The default is 31 points and the form rejects fewer.
+- **Expts.** The default is 31 points.
 - **Readout gain and Readout length.** Both stay fixed and start from the
   current point. The length sets the ADC window and moves the pulse end by the
   same amount. The module's pulse-minus-window margin, trigger offset and

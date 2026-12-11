@@ -32,7 +32,7 @@ class ReadoutChainT1Inputs(RecipeInputs):
     )
     points: int | None | Keep = Field(
         KEEP,
-        description="Set Wait before each read pair › Expts (count), endpoints included. Use ≥31; null is invalid.",
+        description="Set Wait before each read pair › Expts (count), endpoints included. Null is invalid.",
     )
     reps: int | None | Keep = Field(
         KEEP,

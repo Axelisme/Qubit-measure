@@ -77,7 +77,7 @@ class ReadoutTunePowerCfg(ConfigBase):
             label="Gain",
             unit="a.u.",
             decimals=5,
-            description="Set both endpoints in (0, 1] and at least 31 logarithmically spaced points.",
+            description="Set both endpoints in (0, 1] for the logarithmic sweep.",
         ),
     ]
     readout_length: Annotated[
@@ -116,8 +116,6 @@ class ReadoutTunePowerCfg(ConfigBase):
     def _validate_gain_sweep(cls, sweep: SweepCfg) -> SweepCfg:
         if not (0 < sweep.start <= 1 and 0 < sweep.stop <= 1):
             raise ValueError("Gain sweep endpoints must be in (0, 1].")
-        if sweep.expts < 31:
-            raise ValueError("Readout tuning requires at least 31 gain points.")
         return sweep
 
 

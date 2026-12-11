@@ -7,7 +7,7 @@ import numpy as np
 from matplotlib.artist import Artist
 from matplotlib.axes import Axes
 from numpy.typing import NDArray
-from pydantic import Field, field_validator
+from pydantic import Field
 from zcu_tools.analysis.readout_tuning import (
     ReadoutTuningAnalysis,
     analyze_readout_tuning,
@@ -76,7 +76,7 @@ class ReadoutTuneFreqCfg(ConfigBase):
             label="Frequency",
             unit="MHz",
             decimals=3,
-            description="Set the linear readout frequency sweep with at least 31 points.",
+            description="Set the linear readout frequency sweep.",
         ),
     ]
     readout_gain: Annotated[
@@ -111,13 +111,6 @@ class ReadoutTuneFreqCfg(ConfigBase):
         Field(gt=0),
         FieldMeta(label="Rounds", description="Number of full frequency sweeps."),
     ]
-
-    @field_validator("freq")
-    @classmethod
-    def _require_frequency_cells(cls, sweep: SweepCfg) -> SweepCfg:
-        if sweep.expts < 31:
-            raise ValueError("Readout tuning requires at least 31 frequency points.")
-        return sweep
 
 
 class ReadoutTuneFreqExp(Experiment[ReadoutTuneFreqResult, ReadoutTuneFreqCfg]):

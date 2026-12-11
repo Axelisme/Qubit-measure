@@ -81,7 +81,7 @@ class ReadoutTuneLengthCfg(ConfigBase):
             label="Length",
             unit="µs",
             description=(
-                "Set positive endpoints and at least 31 logarithmically spaced points. "
+                "Set positive endpoints for the logarithmic sweep. "
                 f"{_LENGTH_DESCRIPTION}"
             ),
         ),
@@ -124,8 +124,6 @@ class ReadoutTuneLengthCfg(ConfigBase):
     def _validate_length_sweep(cls, sweep: SweepCfg) -> SweepCfg:
         if sweep.start <= 0 or sweep.stop <= 0:
             raise ValueError("Length sweep endpoints must be positive.")
-        if sweep.expts < 31:
-            raise ValueError("Readout tuning requires at least 31 length points.")
         return sweep
 
 
