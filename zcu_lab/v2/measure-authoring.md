@@ -453,7 +453,7 @@ Notebook 的 Run 不把 acquisition metadata 寫入 `source.metadata`，該欄�
 快照存在時，以 `devices = deepcopy(dict(acquisition.device_snapshot))` 保留完整設定，
 再用 `frame = record_flux_frame(captured_flux, devices)` 核對同次值。
 `deepcopy` 從 `copy` 匯入。不得在接受時重讀目前 point、alias 或 live 裝置。
-以 `saved = exp.save_run(point, source=source)` 取得同次 Run 的保存 handle，
+用 `point = entry.documents(point=point_label)` 選保存點，再以 `saved = exp.save_run(point, source=source)` 取得同次 Run 的保存 handle，
 再經 `saved.accept(records={qubit: {"flux_frame": frame, "devices": devices, ...}})` 明傳。
 此處 `qubit` 是具體元件名。完整範例見 [Notebook 入口](../../lib/zcu_tools/notebook/README.md#共用實驗入口)。
 框架不認得 lab 的 qubit／flux 格式，也不自動從 point 補 frame。

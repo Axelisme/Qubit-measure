@@ -5,7 +5,8 @@
 `notebook_md/` 收錄 Jupytext Markdown 格式的 Notebook。Notebook 記錄輸入、探索步驟與結果解讀；支援程式的 README 說明可呼叫的介面和限制。
 
 - [FTF 雙路 mux readout 練習](demo/ftf.md) 使用原生 QICK 播放兩個 tone 並觸發兩路 readout。選一路掃五個接收解調相位，畫出 single-shot I/Q 與點雲中心。[標準答案](demo/answer/ftf.md) 可直接執行。見[開啟步驟](#開啟-ftf-notebook)。
-- [`single_qubit.md`](single_qubit.md) 已改為 FTF 公開 acquisition 範例，示範共用 GUI／Notebook environment、gen2 charge drive、R1 readout、decimated acquisition 與 round 間 A 單位 DC bias 修改。它不連硬體，不依賴尚未交付的單顆 preset。範例直接呼叫公開 `zcu_tools.simulators.ftf.environment.ftf(...)`，並明示 [`zcu_lab/simulation_envs/FTF/`](../zcu_lab/simulation_envs/FTF/README.md) 的工作副本 YAML 路徑。GUI 使用該目錄的 `startup.py`。
+- [單 qubit 量測工作腳本](single_qubit.md) 保留原始校準參數與實驗順序。從現行 entry 與 point 取得設定，執行 Lookback、頻率掃描、Rabi、T1/T2 或 GE 後可保存 native run 並接受校準結果。見[開啟步驟](#開啟單-qubit-工作-notebook)。
+- [FTF 單 qubit 示範](demo/single_qubit.md) 使用模擬環境示範 gen2 charge drive、R1 readout、decimated acquisition 與 round 之間以 A 為單位調整 DC bias。GUI 可由同一份 [FTF YAML](../zcu_lab/simulation_envs/FTF/README.md) 建立環境。
 - [`analysis/mist/branch.md`](analysis/mist/branch.md) 示範從既有 entry 與 typed fits 讀取一個 point，計算與匯出 branch populations。它不產生 acquisition 或接受校正值。
 - [`analysis/fast_drag_design.md`](analysis/fast_drag_design.md) 從避開頻率設計 FAST-DRAG 波形，畫出與 GUI 共用的三張圖，註冊公式資產並存讀設計檔。
 - [`analysis/dispersive.md`](analysis/dispersive.md) 分析 dispersive shift；[`analysis/effect_temp.md`](analysis/effect_temp.md) 計算有效溫度。
@@ -15,11 +16,24 @@
 
 需要 entry 的參數範例先在 kernel 顯式執行 `zcu_lab.components.register_all(component_registry)`，再開啟條目與 point。重跑 bootstrap 前重新啟動 kernel，重複註冊會報錯。Existing-data 範例要求已完成離線遷移，不讀舊的 `exps/` 或 `meta_info.json`。Result 與 Database roots 分別傳入，entry 名稱與 point label 都只能是一個路徑段。範例的 Q1、R1 是元件名稱，不是由 entry 名稱推導的身分。
 
-Point 的 flux_value、flux_half 與 flux_period 必須使用相同的顯式 flux_unit。容器不換算數值。新 run 的保存與接受契約見 [Notebook owner](../lib/zcu_tools/notebook/README.md)。
+Point 的 `flux.offset` 以 Φ0 為單位，`flux.period` 按裝置記錄每 Φ0 的原生單位。新 run 的保存與接受契約見 [Notebook owner](../lib/zcu_tools/notebook/README.md)。
 
-重複或實驗專用的 `test.md`、`develope.md` 與 `analysis/mist/branch_floquet.md` 已退休。前者的環境與實驗接線由 single_qubit 範例取代；後兩者的模擬探索不再提供逐 cell 範例，branch 範例只保留一條離線分析路徑。計算能力仍由原有 simulate、analysis 與使用者實驗套件提供。
+重複或實驗專用的 `test.md`、`develope.md` 與 `analysis/mist/branch_floquet.md` 已退休。`test.md` 的環境與實驗接線見 FTF 單 qubit 示範。Branch 的離線分析見 `analysis/mist/branch.md`。
 
 Markdown 與 ipynb 的同步與覆寫風險見 [scripts/README.md](../scripts/README.md#資料作業)。
+
+## 開啟單 qubit 工作 Notebook
+
+在 repo 根目錄以 Jupytext 產生工作副本。若 `notebook/single_qubit.ipynb` 已存在，可直接開啟或另選輸出檔名。
+
+```bash
+mkdir -p notebook
+output=notebook/single_qubit.ipynb
+test ! -e "$output" && \
+    uv run --directory "$PWD" --no-sync -- jupytext --to ipynb --output "$output" notebook_md/single_qubit.md
+```
+
+在 Notebook 選 repo 的 `.venv` Python kernel。先確認 entry、point、library key 和 SoC 位址，再逐格執行所需的量測和寫回。
 
 ## 開啟 FTF Notebook
 

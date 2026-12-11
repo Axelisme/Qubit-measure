@@ -31,6 +31,7 @@ from zcu_tools.resources.record_table import JsonlRecordTable
 from . import _parameter_origin
 from ._path_segments import validate_path_segment
 from .aliases import AliasFile
+from .documents import DocumentSet
 from .errors import DestinationExistsError, MissingPointError
 from .ledger import RecordsLedger
 from .ledger_models import (
@@ -39,7 +40,7 @@ from .ledger_models import (
     LedgerEvent,
     LedgerEventContent,
 )
-from .parameter_view import ParameterView
+from .parameter_view import ParameterFile, ParameterView
 from .registry import component_registry
 from .schema import (
     PARAMETER_FORMAT,
@@ -255,12 +256,35 @@ class ResultEntry:
         Neither parameters nor library is read. Point save requires its
         parameters.yaml to exist. Session syntax admission belongs to the caller.
         """
+        return self._open_aliases(point, check_replacement_revision=False)
+
+    def _open_aliases(
+        self, point: str | None, *, check_replacement_revision: bool
+    ) -> AliasFile:
         source = self._aliases_path(point)
         return AliasFile(
             source,
             required_parameters=source.with_name(PARAMETERS_FILENAME)
             if point is not None
             else None,
+            check_replacement_revision=check_replacement_revision,
+        )
+
+    def documents(
+        self, point: str | None = None, *, assets: WaveformAssetInfo | None = None
+    ) -> DocumentSet:
+        """Bind the Notebook document group for a safe point label or global (None).
+
+        Open the three files through their individual owners. A missing point
+        parameter document raises MissingPointError. Missing library and aliases
+        are empty until explicitly written. Alias format errors are raised on
+        access. assets supplies the optional library waveform capability.
+        Opening the group does not write files or select an active point.
+        """
+        return DocumentSet(
+            parameters=ParameterFile(self.parameters(point)),
+            library=self.library(point, assets=assets),
+            aliases=self._open_aliases(point, check_replacement_revision=True),
         )
 
     def _aliases_path(self, point: str | None) -> Path:
