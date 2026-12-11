@@ -1,6 +1,7 @@
 """Dyson truncation eligibility must respect the segment's density budget."""
 
 import numpy as np
+import pytest
 from zcu_tools.simulate.evolution import (
     EnvelopeSpec,
     ModelSource,
@@ -54,6 +55,50 @@ def test_resonant_third_order_coherence_error_exceeds_budget_and_is_rejected():
     kernel = DysonKernel()
     rows = np.array([0])
     assert not kernel.guard(table, rows, KernelContext(source, 0.001, WorkPlan()))[0]
+
+
+@pytest.mark.parametrize("check_guard", [True, False], ids=["checked", "unchecked"])
+def test_order_one_one_photon_drive_is_not_executable(check_guard: bool) -> None:
+    x = np.zeros((3, 3), complex)
+    x[0, 1] = x[1, 0] = 0.5
+    y = 1j * np.triu(x) - 1j * np.tril(x)
+    rates = np.zeros((3, 3))
+    rates[1, 2] = 1e-4
+    model = SecularModel(
+        (0,),
+        "resonant-pair-fed-by-decay",
+        np.array([0.0, 0.2, 0.5]),
+        np.eye(3, dtype=complex),
+        (SecularDrive("drive", x, y),),
+        rates,
+        np.zeros((3, 3)),
+    )
+    source = ModelSource(np.diag([0.0, 0.0, 1.0]).astype(complex), lambda _: model)
+    rows = np.arange(3)
+    zeros = np.zeros((3, 1), dtype=np.int64)
+    # On resonance a population fed early sees a rotation angle up to π at
+    # the largest gain. The second-order survival factor 1 - angle² can turn negative.
+    table = SegmentTable(
+        rows,
+        np.zeros(3),
+        np.full(3, 100.0),
+        zeros,
+        np.ones(3, dtype=np.int64),
+        zeros,
+        np.full((3, 1), 0.2),
+        np.array([[0.01], [0.0005], [1e-5]]),
+        np.zeros((3, 1)),
+        zeros,
+        np.zeros((3, 1)),
+        (EnvelopeSpec("constant"),),
+    )
+    result = DysonKernel().assess_guard(
+        table, rows, KernelContext(source, 1e-3, WorkPlan(), check_guard=check_guard)
+    )
+    assert result.accepted.tolist() == [False, not check_guard, True]
+    if check_guard:
+        assert result.accuracy_failed is not None
+        assert result.accuracy_failed.tolist() == [False, True, False]
 
 
 def test_detuned_third_order_error_rejects_ratio_above_budget_limit():
