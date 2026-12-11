@@ -3,29 +3,13 @@
 import argparse
 from pathlib import Path
 
-from tools.family_pareto_results import ALL_FAMILIES
 from tools.family_pareto_storage import local_data_directory
 
 
-def parse_families(names: str | None, *, checking_references: bool) -> tuple[str, ...]:
-    """Validate the family selection for this CLI mode."""
-    if names is None:
-        return ALL_FAMILIES
-    if checking_references:
-        raise ValueError("--families cannot be combined with --check-references")
-    families = tuple(dict.fromkeys(names.split(",")))
-    unknown = [name for name in families if name not in ALL_FAMILIES]
-    if unknown:
-        raise ValueError(
-            f"Unknown families: {unknown}. Legal names: {', '.join(ALL_FAMILIES)}"
-        )
-    return families
-
-
-def scenario_paths(args: argparse.Namespace, run_id: str) -> tuple[Path, Path] | None:
-    """Fill scenario defaults and return the summary output and comparison paths."""
+def scenario_paths(args: argparse.Namespace, run_id: str) -> None:
+    """Fill missing paths in args for an explicitly selected scenario."""
     if args.scenario is None:
-        return None
+        return
     if args.reference_cache is None:
         args.reference_cache = local_data_directory() / "references"
     if args.output is None or (
@@ -37,15 +21,14 @@ def scenario_paths(args: argparse.Namespace, run_id: str) -> tuple[Path, Path] |
         args.output = args.output or directory / "matrix.json"
         args.summary = args.summary or directory / "report.md"
         args.partial_output = args.partial_output or directory / "journal.jsonl"
-    summary_output: Path = args.summary_output or args.output.with_name("summary.json")
-    compare_summary: Path = args.compare_summary or (
+    args.summary_output = args.summary_output or args.output.with_name("summary.json")
+    args.compare_summary = args.compare_summary or (
         Path(__file__).parent
         / "data"
         / "family_pareto"
         / "summaries"
         / f"{args.scenario}.json"
     )
-    return summary_output, compare_summary
 
 
 def parse_command(argv: list[str] | None) -> argparse.Namespace:

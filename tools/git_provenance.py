@@ -25,7 +25,12 @@ def read_snapshot_revision(checkout: Path) -> SnapshotRevision:
 
 @dataclass(frozen=True)
 class TestedState:
-    """HEAD, its tree, and porcelain status from the recorded Git directory."""
+    """Git facts for one measurement attempt or reference check.
+
+    head is the HEAD commit hash; tree is that commit's tree hash.
+    dirty means normal porcelain status returned at least one entry.
+    cwd is the actual directory used to run Git, not necessarily the checkout root.
+    """
 
     head: str
     tree: str

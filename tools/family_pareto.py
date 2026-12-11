@@ -30,7 +30,8 @@ from zcu_tools.simulate.evolution import (
     read_scene_records,
 )
 
-from tools.family_pareto_cli import parse_command, parse_families, scenario_paths
+from tools import _family_pareto_reference_report as _reference_report
+from tools.family_pareto_cli import parse_command, scenario_paths
 from tools.family_pareto_inputs import (
     MULTITONE_PRICE_SCENES,
     Input,
@@ -732,9 +733,33 @@ def run_table(
     return rows
 
 
+def _selected_families(
+    names: str | None, *, checking_references: bool
+) -> tuple[str, ...]:
+    if names is None:
+        return ALL_FAMILIES
+    if checking_references:
+        raise ValueError("--families cannot be combined with --check-references")
+    families = tuple(dict.fromkeys(names.split(",")))
+    unknown = [name for name in families if name not in ALL_FAMILIES]
+    if unknown:
+        raise ValueError(
+            f"Unknown families: {unknown}. Legal names: {', '.join(ALL_FAMILIES)}"
+        )
+    return families
+
+
 @dataclass(frozen=True)
 class PreparedPareto:
-    """One prepared attempt, with selected inputs and resolved output options."""
+    """One attempt's selected inputs, matching record identities and identity hash.
+
+    families lists pinned families. reference_cache points to cached references.
+    report is the Markdown path. report=None makes output reference-check JSON
+    instead of matrix JSON. partial_output is the optional measurement journal.
+    scenario_summary holds (current summary JSON, comparison baseline JSON) for
+    a selected scenario, otherwise None. Checks skip both optional outputs.
+    exclusive is an annotation. argv, started_at_utc and run_id identify the run.
+    """
 
     inputs: tuple[Input, ...]
     identities: tuple[dict[str, str], ...]
@@ -754,12 +779,13 @@ class PreparedPareto:
 def prepare_pareto(argv: list[str] | None = None) -> PreparedPareto:
     """Select inputs and prepare paths without reading provenance or references.
 
-    A request is for one attempt. Prepare again to rerun, using a new journal
-    path if supplied explicitly.
+    Prepare again to rerun. An explicit journal path must be new.
     """
     command = tuple(sys.argv[1:] if argv is None else argv)
     args = parse_command(list(command))
-    families = parse_families(args.families, checking_references=args.check_references)
+    families = _selected_families(
+        args.families, checking_references=args.check_references
+    )
     started_at_utc = datetime.now(timezone.utc).isoformat()
     if args.scenario is None and (
         args.summary_output is not None or args.compare_summary is not None
@@ -770,9 +796,14 @@ def prepare_pareto(argv: list[str] | None = None) -> PreparedPareto:
     # Keep the summary field name, but hash record identities, not file paths.
     identity_sha256 = digest(identities)
     run_id = uuid4().hex
-    scenario_summary = scenario_paths(args, run_id)
+    scenario_paths(args, run_id)
     if args.output is None or (not args.check_references and args.summary is None):
         raise ValueError("requires --output and --summary (except reference checking)")
+    scenario_summary = (
+        (args.summary_output, args.compare_summary)
+        if args.summary_output is not None and args.compare_summary is not None
+        else None
+    )
     return PreparedPareto(
         inputs=tuple(entry.input for entry in selected),
         identities=identities,
@@ -816,40 +847,6 @@ def _write_scenario_summary(
     print(f"Scenario summary: {output}")
 
 
-def _write_reference_check(
-    request: PreparedPareto, state: dict[str, str | bool]
-) -> None:
-    prepared = load_references(list(request.inputs), request.reference_cache)
-    request.output.write_text(
-        canonical_json(
-            {
-                "records": request.identities,
-                "tested_state": state,
-                "inputs": [
-                    {
-                        **identity,
-                        "key": entry.key,
-                        "convergence_error": entry.reference.convergence_error,
-                        "wall_seconds": entry.wall_seconds,
-                        "cpu_seconds": entry.cpu_seconds,
-                    }
-                    for entry, identity in zip(
-                        prepared, request.identities, strict=True
-                    )
-                ],
-                "reference_total_wall_seconds": sum(
-                    entry.wall_seconds for entry in prepared
-                ),
-                "reference_total_cpu_seconds": sum(
-                    entry.cpu_seconds for entry in prepared
-                ),
-            }
-        )
-        + "\n",
-        encoding="utf-8",
-    )
-
-
 def run_pareto(request: PreparedPareto, *, tested_state: TestedState) -> None:
     """Check cached references or measure, recording the given state in outputs.
 
@@ -861,7 +858,9 @@ def run_pareto(request: PreparedPareto, *, tested_state: TestedState) -> None:
     state = asdict(tested_state)
     report = request.report
     if report is None:
-        _write_reference_check(request, state)
+        prepared = load_references(list(request.inputs), request.reference_cache)
+        document = _reference_report.render(prepared, request.identities, state)
+        request.output.write_text(document, encoding="utf-8")
         return
 
     progress = None

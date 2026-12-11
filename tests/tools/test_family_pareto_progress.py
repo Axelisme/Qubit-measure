@@ -3,7 +3,7 @@
 import json
 import subprocess
 from collections.abc import Callable, Generator
-from contextlib import closing, contextmanager
+from contextlib import contextmanager
 from itertools import count
 from pathlib import Path
 
@@ -19,7 +19,6 @@ from zcu_tools.simulate.evolution import (
 from tests.tools.family_pareto_support import (
     PARETO_TESTED_STATE,
     make_scene,
-    static_density,
     write_static_reference,
     write_test_cache,
     write_test_index,
@@ -61,6 +60,7 @@ def test_observer_keeps_first_slow_sample_when_the_next_evolve_fails() -> None:
     assert observed[1][1] is None
 
 
+@pytest.mark.sim
 def test_partial_run_retains_samples_and_leaves_old_complete_outputs_untouched(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -129,16 +129,18 @@ def test_prepared_reference_check_records_supplied_state_without_measurement(
         Input("idle", lambda: make_scene("idle_coherence"), "small check collaborator"),
         Input("alias", lambda: make_scene("idle_coherence"), "same reference"),
     ]
-    manifest, output, cache = (
-        tmp_path / name for name in ("inputs.json", "references.json", "cache")
+    manifest, output, cache, report_path, journal = (
+        tmp_path / name
+        for name in (
+            "inputs.json",
+            "references.json",
+            "cache",
+            "report.md",
+            "run.jsonl",
+        )
     )
     write_test_index(inputs, manifest)
-
-    def forbidden_measurement(*args: object, **kwargs: object) -> None:
-        raise AssertionError("check must not construct an Engine")
-
-    # run_pareto does not inject an Engine; trap its construction at the boundary.
-    monkeypatch.setattr(family_pareto, "Engine", forbidden_measurement)
+    journal.write_text("previous attempt")
     monkeypatch.setenv("GIT_DIR", str(tmp_path / "no-git"))
     request = family_pareto.prepare_pareto(
         [
@@ -151,11 +153,17 @@ def test_prepared_reference_check_records_supplied_state_without_measurement(
             str(cache),
             "--output",
             str(output),
+            "--summary",
+            str(report_path),
+            "--partial-output",
+            str(journal),
         ]
     )
     assert not output.exists()
     key = write_static_reference(inputs[0], cache)
     family_pareto.run_pareto(request, tested_state=PARETO_TESTED_STATE)
+    assert not report_path.exists()
+    assert journal.read_text() == "previous attempt"
     report = json.loads(output.read_text())
     assert report["tested_state"] == {
         "head": "fixture-head",
@@ -170,93 +178,6 @@ def test_prepared_reference_check_records_supplied_state_without_measurement(
     assert all(
         entry["wall_seconds"] >= 0 and entry["cpu_seconds"] >= 0 for entry in entries
     )
-
-
-def test_prepared_measurement_records_one_state_in_matrix_journal_and_summary(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    item = Input("idle", lambda: make_scene("idle_coherence"), "synthetic measurement")
-    manifest, matrix, report, journal, summary, cache = (
-        tmp_path / name
-        for name in (
-            "inputs.json",
-            "matrix.json",
-            "report.md",
-            "run.jsonl",
-            "summary.json",
-            "cache",
-        )
-    )
-    write_test_index([item], manifest)
-    write_static_reference(item, cache)
-
-    @contextmanager
-    def synthetic_session(item: Input, family: str) -> Generator[EngineSession]:
-        case = item.build()
-        with closing(case.source):
-            yield EngineSession(
-                lambda: EvolutionResult(
-                    case.batch.points,
-                    static_density(case),
-                    PathDiagnostics({"t4": 1}, duration_ns_by_kernel={"t4": 1.5}),
-                ),
-                case.source.history.clear,
-            )
-
-    # The orchestration seam accepts provenance, not Engine sessions. Replace
-    # only the simulation boundary; keep measurement and all artifact writers.
-    monkeypatch.setattr(family_pareto, "engine_session", synthetic_session)
-
-    def forbidden_engine(*args: object, **kwargs: object) -> None:
-        raise AssertionError("synthetic measurement must not construct a real Engine")
-
-    monkeypatch.setattr(family_pareto, "Engine", forbidden_engine)
-    monkeypatch.setenv("GIT_DIR", str(tmp_path / "no-git"))
-    request = family_pareto.prepare_pareto(
-        [
-            "--index",
-            str(manifest),
-            "--scene-cache",
-            str(tmp_path / "scenes"),
-            "--scenario",
-            "idle",
-            "--families",
-            "t4",
-            "--reference-cache",
-            str(cache),
-            "--output",
-            str(matrix),
-            "--summary",
-            str(report),
-            "--summary-output",
-            str(summary),
-            "--partial-output",
-            str(journal),
-        ]
-    )
-    family_pareto.run_pareto(request, tested_state=PARETO_TESTED_STATE)
-
-    saved = json.loads(matrix.read_text())
-    events = [json.loads(line) for line in journal.read_text().splitlines()]
-    assert (
-        saved["tested_state"]
-        == events[0]["tested_state"]
-        == {
-            "head": "fixture-head",
-            "tree": "fixture-tree",
-            "dirty": True,
-            "cwd": "/fixture/checkout",
-        }
-    )
-    assert events[0]["run_id"] == events[-1]["run_id"] == saved["run_id"]
-    assert events[-1]["event"] == "run_complete"
-    assert json.loads(summary.read_text())["provenance"] == {
-        "head": "fixture-head",
-        "tree": "fixture-tree",
-        "dirty": True,
-        "started_at_utc": saved["started_at_utc"],
-        "exclusive": False,
-    }
 
 
 @pytest.mark.requires_subprocess

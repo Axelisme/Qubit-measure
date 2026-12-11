@@ -40,6 +40,7 @@ from tools.family_pareto import (
     run_pareto,
     run_table,
 )
+from tools.family_pareto_cli import parse_command, scenario_paths
 from tools.family_pareto_inputs import Input, Scene, canonical_json, freeze_records
 from tools.family_pareto_results import (
     ACCURACY_LIMIT,
@@ -565,8 +566,9 @@ def test_prepared_measurement_preserves_output_on_manifest_failure(
     assert output.read_text() == complete
 
 
+@pytest.mark.sim
 def test_prepared_scenario_selects_exactly_one_before_build_with_a_manifest(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def must_not_build() -> Scene:
         raise AssertionError("unselected input was built")
@@ -581,6 +583,9 @@ def test_prepared_scenario_selects_exactly_one_before_build_with_a_manifest(
     write_test_index([inputs[1]], manifest)
     matrix = tmp_path / "matrix.json"
     report = tmp_path / "report.md"
+    journal = tmp_path / "journal.jsonl"
+    scenario_summary = matrix.with_name("summary.json")
+    monkeypatch.setenv("GIT_DIR", str(tmp_path / "no-git"))
     request = prepare_pareto(
         [
             "--scenario",
@@ -599,7 +604,7 @@ def test_prepared_scenario_selects_exactly_one_before_build_with_a_manifest(
             str(report),
             "--exclusive",
             "--partial-output",
-            str(tmp_path / "journal.jsonl"),
+            str(journal),
         ]
     )
     run_pareto(request, tested_state=PARETO_TESTED_STATE)
@@ -609,6 +614,52 @@ def test_prepared_scenario_selects_exactly_one_before_build_with_a_manifest(
     assert saved["exclusive"] is True
     assert datetime.fromisoformat(saved["started_at_utc"]).utcoffset() == timedelta(0)
     assert saved["inputs"][0]["policies"][0]["error"] < 2e-3
+
+    events = [json.loads(line) for line in journal.read_text().splitlines()]
+    assert events[0]["event"] == "run_start"
+    assert events[-1]["event"] == "run_complete"
+    assert events[0]["run_id"] == events[-1]["run_id"] == saved["run_id"]
+    assert (
+        saved["tested_state"]
+        == events[0]["tested_state"]
+        == {
+            "head": "fixture-head",
+            "tree": "fixture-tree",
+            "dirty": True,
+            "cwd": "/fixture/checkout",
+        }
+    )
+    assert json.loads(scenario_summary.read_text())["provenance"] == {
+        "head": "fixture-head",
+        "tree": "fixture-tree",
+        "dirty": True,
+        "started_at_utc": saved["started_at_utc"],
+        "exclusive": True,
+    }
+    assert report.is_file()
+    assert scenario_summary.with_suffix(".md").is_file()
+
+
+def test_scenario_paths_fills_summary_defaults_in_place(tmp_path: Path) -> None:
+    matrix = tmp_path / "matrix.json"
+    args = parse_command(
+        [
+            "--scenario",
+            "fixture",
+            "--reference-cache",
+            str(tmp_path / "cache"),
+            "--output",
+            str(matrix),
+            "--summary",
+            str(tmp_path / "report.md"),
+            "--partial-output",
+            str(tmp_path / "journal.jsonl"),
+        ]
+    )
+
+    assert scenario_paths(args, "fixture-run") is None
+    assert args.summary_output == matrix.with_name("summary.json")
+    assert args.compare_summary.name == "fixture.json"
 
 
 def test_prepared_scenario_cache_miss_stops_without_solving_and_explains_rebuild(
@@ -687,6 +738,7 @@ def test_cli_rejects_ambiguous_scenario_before_build_and_lists_sources(
     assert calls == []
 
 
+@pytest.mark.sim
 @pytest.mark.parametrize(
     "baseline_kind", ["fingerprint_mismatch", "malformed", "missing"]
 )
@@ -760,6 +812,7 @@ def test_summary_comparison_never_blocks_writing_current_measurement(
     ) in capsys.readouterr().out
 
 
+@pytest.mark.sim
 def test_prepared_measurement_selects_families_without_changing_inputs_or_default_group(
     tmp_path: Path,
 ) -> None:
