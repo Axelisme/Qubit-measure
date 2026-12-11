@@ -46,9 +46,9 @@ def readout_chain_correlation(
     mean_power = np.abs(mean) ** 2
     mean_square = mean * mean
     raw_power = (rows[:, 44] + 4 * rows[:, 20]) / (4 * blocks)
-    raw_square = (
-        _complex_sum(rows, 39) + _complex_sum(rows, 43) + 2 * within
-    ) / (4 * blocks)
+    raw_square = (_complex_sum(rows, 39) + _complex_sum(rows, 43) + 2 * within) / (
+        4 * blocks
+    )
     # The factor 1/2 in both projected moments cancels in the ratio.
     variance = (
         raw_power - mean_power + ((raw_square - mean_square) * twice_rotation).real

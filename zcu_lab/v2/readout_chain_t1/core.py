@@ -149,7 +149,11 @@ class ReadoutChainT1Exp(Experiment[ReadoutChainT1Result, ReadoutChainT1Cfg]):
                     variable="block_counts",
                     axes=(_DELAY_AXIS,),
                     z=VariableZSpec(
-                        "block_counts", label="Blocks", unit="count", dtype=np.int64, scale=1
+                        "block_counts",
+                        label="Blocks",
+                        unit="count",
+                        dtype=np.int64,
+                        scale=1,
                     ),
                 ),
                 VariableSpec(
