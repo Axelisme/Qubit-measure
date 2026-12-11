@@ -55,3 +55,5 @@ Analyze 提出 `ArbAssetWriteback`，不寫檔。使用者可在 GUI 或 MCP 接
 ## 後記
 
 2026-11-20，使用者覆核上文兩項代裁。agent 提議全部確認，使用者回覆「確認」。Apply 前檢查 arb key 能否解析，以及 `cz_opt_` 資產 key 加 12 碼雜湊，都維持原決定。
+
+2026-12-11，[ADR-0008〈Arb 引用只在解析波形時檢查〉](../adr/0008-cfg-editor-session.md#arb-引用只在解析波形時檢查)取代 Apply 前檢查 arb key 的決定。資產發布的決定仍有效。

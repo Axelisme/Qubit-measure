@@ -245,6 +245,36 @@ def test_arb_data_options_are_the_names_captured_at_open(
     assert isinstance(written, ArbWaveformCfg) and written.data == "second"
 
 
+def test_opened_module_saves_edited_gain_with_its_loaded_arb_key(
+    session: LibrarySession,
+) -> None:
+    capture = _seed(
+        session,
+        PulseSpec(
+            ch=0, nqz=1, freq=100.0, gain=0.2, waveform=ArbWaveformCfg(data="opt_v2")
+        ),
+    )
+    entry = open_library_entry(capture, "module", PULSE, arb_names=())
+    entry.state.write({("gain",): 0.6}, entry.env)
+    session.control.apply_library_change(entry.parameters, entry.put(PULSE))
+
+    saved = capture_focus(session.control).library.entry_value(PULSE, kind="module")
+    assert saved["gain"] == 0.6
+    assert saved["waveform"] == {"style": "arb", "data": "opt_v2"}
+
+
+def test_template_arb_data_choices_include_the_loaded_key_and_captured_names(
+    session: LibrarySession,
+) -> None:
+    capture = _seed(session)
+    catalog = {"arb": TemplateDef(ArbWaveformCfg, "Arb", {"data": "opt_v2"})}
+    entry = new_library_entry(capture, Template("arb"), catalog, arb_names=("first",))
+
+    data = entry.state.describe(("data",), entry.env).target
+    assert data is not None and data.choices == ("first", "opt_v2")
+    assert entry.spec().model_dump()["data"] == "opt_v2"
+
+
 def test_inline_arb_data_in_a_pulse_uses_the_captured_names(
     session: LibrarySession,
 ) -> None:
