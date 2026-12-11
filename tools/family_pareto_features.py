@@ -43,29 +43,60 @@ def feature_batch(
     *,
     level: FluxLevel,
     end_ns: float,
+    additional_points: tuple[tuple[FeaturePulse, ...], ...] = (),
 ) -> TimelineBatch:
-    """Build a one-point timeline with no program compiler or readout controls.
+    """Build a fixed-flux timeline without a program compiler or readout controls.
 
-    source supplies the model at the constant flux level and the shot's initial
-    DC-basis density. Each pulse is an independent support; simultaneous pulses
-    add and intervals with no active pulse are idle. end_ns is the evaluation
-    time and may include trailing idle. Empty pulses declare an idle shot.
-    Invalid timing, port, transition, carrier or zero matrix element raises
-    ValueError. The caller retains source ownership; no evolution runs.
+    source supplies the model at level and the DC-basis initial density. pulses
+    is the first shot; additional_points supplies further independent shots in
+    order, with the same number of pulse slots and port per slot. In each shot,
+    overlapping pulses add and intervals with no active pulse are idle. end_ns
+    is the common evaluation time and may include trailing idle. Empty pulse
+    tuples declare idle shots. Mismatched slots, invalid timing, port,
+    transition, carrier or zero matrix element raises ValueError. The caller
+    retains source ownership; no evolution runs.
     """
     if not isfinite(end_ns) or end_ns <= 0:
         raise ValueError("feature end_ns must be positive and finite")
     model = source.model(level)
-    tracks = tuple(_pulse_track(model, pulse, end_ns) for pulse in pulses)
+    points = (pulses, *additional_points)
+    tracks = tuple(
+        _pulse_track(model, slot, end_ns) for slot in zip(*points, strict=True)
+    )
+    count = len(points)
     return TimelineBatch(
-        np.array([0]),
+        np.arange(count),
         tracks,
-        FluxSchedule(np.array([0, 1]), np.array([0.0]), np.array([level])),
-        np.array([end_ns]),
+        FluxSchedule(np.arange(count + 1), np.zeros(count), np.array([level] * count)),
+        np.full(count, end_ns),
     )
 
 
-def _pulse_track(model: SecularModel, pulse: FeaturePulse, end_ns: float) -> DriveTrack:
+def _pulse_track(
+    model: SecularModel, pulses: tuple[FeaturePulse, ...], end_ns: float
+) -> DriveTrack:
+    port = pulses[0].port
+    if any(pulse.port != port for pulse in pulses):
+        raise ValueError("each feature pulse slot must use the same port across points")
+    carrier, amplitude = zip(
+        *(_drive_coordinates(model, pulse, end_ns) for pulse in pulses), strict=True
+    )
+    return DriveTrack(
+        port,
+        np.array([pulse.start_ns for pulse in pulses]),
+        np.array([pulse.duration_ns for pulse in pulses]),
+        np.array(carrier),
+        np.array([pulse.phase_rad for pulse in pulses]),
+        np.array(amplitude),
+        tuple(pulse.envelope for pulse in pulses),
+        np.arange(len(pulses)),
+        np.ones(len(pulses), dtype=bool),
+    )
+
+
+def _drive_coordinates(
+    model: SecularModel, pulse: FeaturePulse, end_ns: float
+) -> tuple[float, float]:
     if not (
         0 <= pulse.start_ns < end_ns
         and pulse.duration_ns > 0
@@ -97,14 +128,4 @@ def _pulse_track(model: SecularModel, pulse: FeaturePulse, end_ns: float) -> Dri
         raise ValueError(
             f"zero co-rotating matrix element: {pulse.port} {pulse.transition}"
         )
-    return DriveTrack(
-        pulse.port,
-        np.array([pulse.start_ns]),
-        np.array([pulse.duration_ns]),
-        np.array([carrier]),
-        np.array([pulse.phase_rad]),
-        np.array([pulse.coupling_ghz / element]),
-        (pulse.envelope,),
-        np.array([0]),
-        np.array([True]),
-    )
+    return carrier, pulse.coupling_ghz / element

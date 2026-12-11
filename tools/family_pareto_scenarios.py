@@ -26,8 +26,20 @@ from zcu_tools.simulators.ftf.environment import FTFSource, ftf, plan_template
 
 from tools.dop853_segment import profile_inputs
 from tools.family_pareto_feature_scenes import (
+    INTEGER_CONSTANT_PAIR,
+    INTEGER_SHAPED_OVERLAP,
+    SINGLE_PLATEAU_BIASED,
+    SINGLE_PLATEAU_LONG,
     SINGLE_SHAPED_LONG,
+    SINGLE_SHAPED_PHASE_ORDER,
+    SINGLE_SLOW_CONSTANT,
+    integer_constant_pair_input,
+    integer_shaped_overlap_input,
+    single_plateau_biased_input,
+    single_plateau_long_input,
     single_shaped_long_input,
+    single_shaped_phase_order_input,
+    single_slow_constant_input,
 )
 from tools.family_pareto_gate_scenes import GATE_SCENES, make_gate_inputs
 from tools.family_pareto_inputs import (
@@ -860,6 +872,12 @@ def make_real_inputs(scenario: str | None = None) -> list[Input]:
         return make_gate_inputs(scenario)
     builders = {
         SINGLE_SHAPED_LONG: single_shaped_long_input,
+        SINGLE_PLATEAU_LONG: single_plateau_long_input,
+        SINGLE_PLATEAU_BIASED: single_plateau_biased_input,
+        SINGLE_SHAPED_PHASE_ORDER: single_shaped_phase_order_input,
+        SINGLE_SLOW_CONSTANT: single_slow_constant_input,
+        INTEGER_CONSTANT_PAIR: integer_constant_pair_input,
+        INTEGER_SHAPED_OVERLAP: integer_shaped_overlap_input,
         "carrier_sweep": carrier_sweep_input,
         "gain_sweep": gain_sweep_input,
         "length_sweep": length_sweep_input,

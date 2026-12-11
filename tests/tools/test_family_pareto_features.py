@@ -54,3 +54,46 @@ def test_physical_pulses_set_matrix_element_detuning_phase_and_idle_support() ->
     assert second.envelopes[second.envelope_index[0]].identity == constant.identity
     np.testing.assert_array_equal(batch.flux.level, [[3]])
     assert tuple(segment_spans(batch)[0]) == ((0, 4), (4, 7), (7, 10), (10, 12))
+
+
+def test_scan_points_keep_complete_independent_pulse_coordinates() -> None:
+    model = SecularModel(
+        (0,),
+        "feature-scan-fixture",
+        np.array([0.0, 1.0]),
+        np.eye(2, dtype=complex),
+        (
+            SecularDrive(
+                "x",
+                np.array([[0, 2], [2, 0]], dtype=complex),
+                np.zeros((2, 2), complex),
+            ),
+        ),
+        np.zeros((2, 2)),
+        np.zeros((2, 2)),
+    )
+    plateau = EnvelopeSpec("constant")
+    shaped = EnvelopeSpec("sampled", np.array([0, 1], complex), np.array([0, 1]))
+    with closing(
+        ModelSource(np.diag(np.array([1.0, 0.0], complex)), lambda level: model)
+    ) as source:
+        batch = feature_batch(
+            source,
+            (FeaturePulse("x", (0, 1), 0.1, -0.2, 0.3, 0.0, 2.0, plateau),),
+            additional_points=(
+                (FeaturePulse("x", (0, 1), 0.2, 0.4, 0.7, 1.0, 3.0, shaped),),
+            ),
+            level=(0,),
+            end_ns=5.0,
+        )
+
+    (track,) = batch.tracks
+    np.testing.assert_array_equal(batch.points, [0, 1])
+    np.testing.assert_array_equal(track.frequency_ghz, [0.8, 1.4])
+    np.testing.assert_array_equal(track.amplitude, [0.1, 0.2])
+    np.testing.assert_array_equal(track.phase_rad, [0.3, 0.7])
+    assert [track.envelopes[i].identity for i in track.envelope_index] == [
+        plateau.identity,
+        shaped.identity,
+    ]
+    assert segment_spans(batch) == (((0, 2), (2, 5)), ((0, 1), (1, 4), (4, 5)))
