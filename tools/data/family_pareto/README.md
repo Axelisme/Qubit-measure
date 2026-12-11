@@ -7,10 +7,10 @@
 `frozen-synthetic.index.json` 與 `frozen-real.index.json` 依 category 保存新庫及歷史列的身份。
 兩份 version 1 清單只存每筆 name、physical_sha256、oracle_sha256 與 metadata_sha256。
 Metadata hash 使用公開 `simulate.evolution.digest(record.metadata)`。
-Git 保存特徵場景的單筆 gzip，放在本目錄的 `scenes/v1-physical-v3/`。
+Git 保存場景庫 11 列的單筆 gzip，放在本目錄的 `scenes/v1-physical-v3/`。
 Physical version 由 Evolution codec 擁有。檔名含 name、physical hash 前 16 碼及 metadata hash 前 16 碼。
 歷史列的數值不遷移，仍位於 `<git common dir 上層>/.agent_state/benchmark/family_pareto/scenes/v1-physical-v3`。
-參考解 NPZ 留在同一共享 benchmark 根的 `references/`，不進 Git。缺件時，取得計算授權後在 Colab 用獨立 solver 重解。量測工具只讀快取，不就地求解。Task 清理不得刪除這些共用快取。
+參考解 NPZ 不進 Git，留在本機共用 benchmark 根目錄下的 `references/`。缺件時，在 Colab 用獨立 solver 重解，再把結果放回本機快取。量測工具只讀快取，不就地求解。清理單一任務時保留共用快取。
 
 歷史集合有 1 個 synthetic、15 個完整 real、3 個單段 kernel、14 個常數雙 tone 價格控制與 16 個 FTF gate 場景。
 Physical v3 驗收在同一台 Colab VM，以單 native thread 和 `OPENBLAS_CORETYPE=Haswell`，用 producer 在基準 `5d54864c8` 與候選 `944a67ce2` 各重建並讀回 64 筆場景。
@@ -54,10 +54,10 @@ Single 與 integer 分別使用 40 native／21 retained 和 80 native／20 retai
 | `feature_single_shaped_phase_order` | 0.5 Φ₀，兩點各有 44 段 100 ns Gaussian，σ20 ns、17 knots、非週期相位。0→1 零失諧，兩點的耦合為 0.3 和 1.5 MHz。 | 同循環相位長列；較低耦合用來探 `single_tone_gate` 和 `period_table` 的 guard。 |
 | `feature_single_slow_constant` | 0.5 Φ₀，兩段載波 15 MHz 的 100 ns 恆幅 pulse，相位 0、π/2。以 0→1 矩陣元度量的耦合為 2.5 MHz，中間 idle 40 ns。 | `slow_envelope`、`dop853`；`t4` 負責 idle。 |
 | `feature_integer_constant_pair` | DC 0，兩組各 128 ns 同起迄恆幅雙音。以 0→1 為準，Pump 2.5 MHz、零失諧，Stokes 0.25 MHz、+50 MHz 失諧。兩組相位分別為 0/0、π/2/π。 | `multitone_rwa`、`common_frame`、`floquet`、`dop853`。 |
-| `feature_integer_shaped_overlap` | DC 0，兩段 300 ns Gaussian，σ50 ns、25 knots。2→3 先於 0→3 播放 150 ns；兩音皆零失諧、耦合 3 MHz，共用 charge operator。 | 單音首尾試 `period_table` 或 `shaped_sambe`，雙音段由 `dop853` 補足；雙音段試 `multitone_gate` 時，`dop853` 補單音首尾。另量全段 `dop853`。 |
+| `feature_integer_shaped_overlap` | DC 0，兩段 300 ns Gaussian，σ50 ns、25 knots。2→3 先於 0→3 播放 150 ns；兩音皆零失諧、耦合 3 MHz，共用 charge operator。 | `period_table` 只走一段 150 ns 單音，`dop853` 走其餘 300 ns。`shaped_sambe` 試單音段，`multitone_gate` 試雙音段；兩者均以 `dop853` 補足。另試全序列 `dop853`。 |
 | `feature_ftf_mixed_shaped` | 固定 0.48／0.20／0.49 Φ₀，32 態。依序播放 100 ns 雙音 Gaussian、100 ns F1 DRAG、100 ns F2 sampled pulse、200 ns 雙 charge-line flat top。末段沿用 CZ 包絡，不是校準 gate。 | 兩個成對段試 `multitone_gate`，`dop853` 補單音段或獨跑全序列。 |
 | `b2-ftf-q2-constant` | 固定 0.499998008／0.20047976／0.49999864 Φ₀，24 態。DC 能態 4 與 6 等幅疊加初態。F2 恆幅 413.995726 ns，耦合 1.209030 MHz，失諧 −0.603476 kHz。 | `t6`。 |
-| `b2-ftf-overlap-sampled` | 與恆幅列共用 bias、初態、浴與時長。F1、F2 同時播放，各用原 [3,969 個包絡取樣點](b2-sampled-envelopes.csv.gz)。耦合 2.096531／2.418208 MHz，失諧 −1.296590／−0.603476 kHz。 | `dop853`。 |
+| `b2-ftf-overlap-sampled` | 與恆幅列共用 bias、初態、浴與時長。F1、F2 同時播放，各用原 [3,969 個包絡取樣點](b2-sampled-envelopes.csv.gz)。耦合 2.096531／2.418208 MHz，失諧 −1.296590／−0.603476 kHz。 | `dop853`、`multitone_gate`。 |
 
 兩個 B2 列保留 4→1 與 6→3 同浴躍遷，覆蓋相干轉移。包絡與 tone 數同時改變，不作單因子對照。
 
