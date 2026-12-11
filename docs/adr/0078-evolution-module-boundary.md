@@ -394,7 +394,7 @@ FTF 的無驅動等待中，若浴無法分辨 Q1 在 g 或 e，`t4` 會把 Q2 �
 
 **邊界。** 單一 owner 是演化及 ADC 共用數值的長期規則。ADC memo 不留在 Engine、global 或長駐 source。FTF 逐節點建 Stark／dephasing shift。同一節點的演化可把場傳給下一個 span；遇到 projective read 時，下一個節點從真空開始。非 projective composition 不受這項重設影響。Shaped/callable 輸入與主分支選擇不進 memo。跨 package 的依賴維持 [[0072]] 與 C8、C9、C12，不新增依賴方向或放寬 `ignore_imports`。這些 contract 不檢查內部子模組的匯入路徑；package root 的公開入口由介面與 caller review 維持。
 
-共同浴首批限固定 flux、無驅動等待的 `t4` 與獨立參考解，不改選路。`t4` 可在輸入態的轉移誤差上界足夠小時只算逐元素衰減與相位，判準見 [Kernel summary](../../lib/zcu_tools/simulate/evolution/README.md#kernel-summary)。其他 secular family 仍採逐元素近似。各 family 與 guard 共用耗散 owner 等後續工作見[共用 bath owner](draft/evolution-routing-and-bath.md#共用-bath-owner)。
+共同浴首批限固定 flux、無驅動等待的 `t4` 與獨立參考解，不改選路。`t4` 可在輸入態的轉移誤差上界足夠小時只算逐元素衰減與相位，判準見 [Kernel summary](../../lib/zcu_tools/simulate/evolution/README.md#kernel-summary)。`dop853`（CPU 與 OpenCL）及 `t6` 也從共用 bath owner 取得稀疏相干轉移項，納入驅動段的演化。未遷移的 secular family 仍採逐元素近似。各 family 與 guard 共用耗散 owner 等後續工作見[共用 bath owner](draft/evolution-routing-and-bath.md#共用-bath-owner)。
 
 **否決的選項。**
 - Projective 只快取二階矩、各列重算端點場：相同 key 的端點場是重複求解。

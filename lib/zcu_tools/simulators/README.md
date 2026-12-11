@@ -224,7 +224,7 @@ The original discussions are not in Git.
 | Label | Mechanism and environments | Impact | Cost | Limits and status | Inputs or owner |
 | --- | --- | --- | --- | --- | --- |
 | Supported (existing) | Markov bath, dephasing, numerical drift, source-line response, rank-1 DC projection and ADC CTMC in FTF, single and six; integer shares single | No additional estimate. | No incremental timing. | Herald ADC CTMC jumps affect IQ only. White noise does not model pulse response. | [Numerics](../simulate/README.md), [FTF](ftf/environment/README.md), [single](single_fluxonium/environment/README.md), [six](six_fluxonium/environment/README.md), [integer](../../../zcu_lab/simulation_envs/integer_fluxonium/README.md) |
-| Supported | Secular coherence transfer in FTF | In the historical four-default-model estimate at `e13f88081`, removing transfer changes the pair-complete Ramsey T₂ by 28.74% for FTF Q1 and 29.77% for Q2, and by less than 10⁻⁵% in single, six and integer. | Implementation A/B, `5d54864c8` → `d3bee67ae`: fixed `t4` takes about 1.10× for the same 100 µs undriven segment with a 24-state model, timing only the evolution call. No 2× regression was observed in the 84 paired rows. The reduced-size screen peaked at 1.172× and five full-size retests peaked at 1.243×. The 84-row full-size total is estimated at 8.252 → 8.321 h using seven measured rows and extrapolating 77. The 18 unpaired rows are excluded. | `t4` applies transfer in static undriven waits. `dop853` (CPU and OpenCL) and `t6` apply transfer during drives. The independent reference solver also models it. Unmigrated paths still use element-wise decay. | [ADR-0078](../../../docs/adr/0078-evolution-module-boundary.md#算法內聚共用數值有單一-owner), [measurement scope and results](../../../docs/discussions/2026-12-06-secular-coherence-transfer.md#後記2026-12-07-重量與速度驗收) |
+| Supported | Secular coherence transfer in FTF | In the historical four-default-model estimate at `e13f88081`, removing transfer changes the pair-complete Ramsey T₂ by 28.74% for FTF Q1 and 29.77% for Q2, and by less than 10⁻⁵% in single, six and integer. | [Driven-path A/B](#driven-coherence-transfer-measurements) at `c9e5b6714` → `c9979ee05`: the two 11-point FTF Runs took 1.037× and 1.065× as long. The three driven family/scene pairs became more accurate and took 1.054–1.072× as long with warm caches and history cleared. | The secular bath owner supplies coherence transfer to `t4` for static undriven waits, to `dop853` on CPU and OpenCL, and to `t6` for a constant tone. The independent reference solver also models transfer. Unmigrated secular paths use element-wise decay. | [ADR-0078](../../../docs/adr/0078-evolution-module-boundary.md#算法內聚共用數值有單一-owner), [undriven `t4` measurements](../../../docs/discussions/2026-12-06-secular-coherence-transfer.md#後記2026-12-07-重量與速度驗收) |
 | Supported | Purcell loss on all retained transitions in FTF, single, six and integer | In [default-DC comparisons](#purcell-measurement-inputs), Purcell adds 12.54% to the intrinsic 0→3 linewidth for FTF F2 (`e357af4e6`), 21.83% for six Q6 (`0499d6a14`) and 1046.72% for integer (`5944106ba`). At `0499d6a14`, separately calibrated integer STIRAP gives final P₂ of 0.9384 without Purcell and 0.8416 with it, an 11.50% difference relative to the with-Purcell value. | In paired default 0→3 frequency sweeps with 31 points, 1000 reps and 10 rounds, mean full Run including model construction was 11.625→11.398 s for FTF (0.9805×), 13.381→13.333 s for single (0.9964×), 13.514→13.910 s for six (1.0293×) and 12.360→12.364 s for integer (1.0003×). Six's 2.93% increase is smaller than its 8.49% same-version repeat difference. | FTF treats two independent cavity baths at second order, which requires the coupling magnitude to be much smaller than the detuning. It omits shared-line cross-damping. Single, six and integer retain the legacy 0↔1 rates. For other transitions, they assign every bare label a distinct dressed state by maximum total overlap. Strongly mixed labels still get rates from their assigned states rather than being skipped. Dressed Fock cutoff convergence was checked only at default DC points. Neither method adds cavity Fock states to the evolution. | [Measurement inputs and scope](#purcell-measurement-inputs), [FTF physics](ftf/physics/README.md), [fluxonium model](../simulate/fluxonium/README.md). |
 | Supported (conditional) | MIST in all four environments | On the FTF F2 `chain_power` guide point at `3b51c35` (7.079687937 GHz, 2100.801 ns, n̄=447.75), the finite-pulse transition probability is 59.04%. | The FTF Form fixture at `e13f88081` used 31 gain points and 2000 reps. The sampling-only proxy adds 0.551% at 10 rounds and 0.888% at 20 rounds. An affine fit projects 2.115% at 320 rounds; this is not a full-size measurement. A semiclassical Floquet calculation takes 14–29 s per environment for a 610-point table at `3b51c35`, separate from sampling. The three non-FTF estimates use the FTF denominator. | Pending. Include table calculation in the full Run before deciding admission. Report the estimated absolute full-Run times before and after adding MIST. If it slows the Run to 2× or more, look for speedups before asking for a ruling; prefer Not modeled for single, six and integer. The old `chain_power` fixture has been removed; its timing does not apply to a current Run. | [FTF default](../../../zcu_lab/simulation_envs/FTF/default.yaml), [timing tool](../../../tools/experiment_wall_time.py), [FTF environment](ftf/environment/README.md) |
 | Not modeled (warning only) | Residual cavity field between reads in FTF, single and six; integer shares single | In a toy with n̄=1 and gap 5/κ, at `55fd73d2` for FTF and `de076f5488` for the other environments, adding the residual field lowered second-read assignment by about 10% in FTF, single and six and by about 0.5% in integer. The toy used a 1030 ns drive, a 1000 ns ADC window starting 15 ns after drive onset, g/e separation 1 √photon and receiver σ=0.2 √photon. It does not bound the error for other pulses or working points. | The withdrawn IQ implementation needed 24² transition categories in FTF. For the FTF `readout_chain_t1` manifest row (31 delays, 1000 reps and 6 rounds), one unoptimized Run at `8f0bba50f` took 1.475× the median of three preceding vacuum baseline Runs at `258670daa`. The optimized version `fbcee9978` and warning-only version `b5b953bf6` took 1.053× and 0.992× the same baseline commit, respectively, in a later interleaved comparison of four Runs per version using medians. Each batch used one Colab VM, one worker and cold caches. The largest same-version max/min in the interleaved batch was 1.263×. Compared with `258670daa`, readout at `fbcee9978` was slower in each of those four rounds and its median was 1.479 s higher. | The [ADC warning](../simulate/adc/README.md#residual-field-between-reads) fires when the estimated field from the preceding read leaves at least 0.01 photons at the next read start. Each read still starts from vacuum. The warning does not model effects on IQ or qubit evolution. We withdrew the IQ implementation because residual-field modeling was not a primary requirement and state-pair categories leave less room for readout-chain speedups. | [Residual-field attempt and timings](../../../docs/simulator-attempts/2026-12-09-readout-residual-field-carry.md#實測). |
@@ -244,6 +244,51 @@ The DAC bound uses the pulse shape at `83b5f404`, not the current library.
 For the other Run timings and proxies, changes to Form fixtures, environment
 and program assembly, and the wall-time tool mean they do not establish
 current Run costs.
+
+### Driven coherence transfer measurements
+
+The 2026-12-11 comparison used `c9e5b6714` before and `c9979ee05` after,
+on one Colab High-RAM Xeon 2.20 GHz VM with eight vCPUs and one CPU solver
+worker. Two same-version runs preceded the separate before/after pair.
+A/A is the maximum divided by the minimum of the two repeats.
+
+The [wall-time tool](../../../tools/experiment_wall_time.py) measures Controller
+Run dispatch to the successful terminal event, with cold caches and
+`time_scale=0`. The FTF inputs use the [manifest](../../../tools/data/experiment_wall_time/case-inputs.json);
+`mux/len_rabi` overrides only `expts=11` and keeps its two tones, length
+endpoints, 1,000 reps and 10 rounds. The controls use their
+[default environment models](../../../zcu_lab/simulation_envs/README.md),
+the QICK 216 v2 board profile, and an 11-point `twotone/freq` sweep at
+575–585 MHz with 100 reps and one round. Both versions completed with 11
+Result points and the acquire counts below. These times are measured, not
+extrapolated.
+
+| Run | Before → after (s) | After/before | A/A | Acquire / `dop853` / `t6` rows |
+| --- | ---: | ---: | ---: | ---: |
+| FTF `mux/len_rabi` | 151.522 → 157.150 | 1.037 | 1.017 | 110 / 110 / 0 |
+| FTF `mux/t2echo` | 160.910 → 171.433 | 1.065 | 1.017 | 1 / 330 / 0 |
+| Single | 18.821 → 18.566 | 0.986 | 1.022 | 1 / 0 / 0 |
+| Six (Q1) | 18.840 → 19.100 | 1.014 | 1.007 | 1 / 0 / 0 |
+| Integer | 18.509 → 18.815 | 1.017 | 1.008 | 1 / 0 / 0 |
+
+Both scenes in the [family Pareto](../../../tools/family_pareto.py) comparison
+use the first driven segment at point 11 of `mux/len_rabi`: 413.996 ns, 24 energy states, 261 native
+bath groups and an equal superposition of states 4 and 6. The sampled scene
+keeps both tones. The constant scene keeps Q2 at 221.719930 MHz and matches
+the sampled peak gain of 0.425156. The maximum absolute final density-element
+error uses the same stored independent Lindblad reference for each pair.
+The times are median wall seconds with warm caches and history cleared.
+
+| Scene and path | Error before → after | Seconds before → after | After/before | A/A |
+| --- | ---: | ---: | ---: | ---: |
+| Sampled, `dop853` | 3.864e−3 → 6.163e−5 | 1.628 → 1.716 | 1.054 | 1.007 |
+| Constant, checked `dop853` | 5.786e−3 → 1.917e−4 | 1.163 → 1.246 | 1.072 | 1.003 |
+| Constant, `t6` | 5.611e−3 → 1.448e−4 | 1.230 → 1.298 | 1.055 | 1.006 |
+
+The same-version error differences were zero. `t6` is not a sampled
+candidate. The constant plateau does not offer `dop853`, so that measurement
+uses a checked row override, not the default policy. The constant scene still
+defaults to `floquet_period`, whose error is unchanged at 5.686e−3.
 
 ### Purcell measurement inputs
 
