@@ -10,7 +10,7 @@ Metadata hash 使用公開 `simulate.evolution.digest(record.metadata)`。
 Git 保存特徵場景的單筆 gzip，放在本目錄的 `scenes/v1-physical-v3/`。
 Physical version 由 Evolution codec 擁有。檔名含 name、physical hash 前 16 碼及 metadata hash 前 16 碼。
 歷史列的數值不遷移，仍位於 `<git common dir 上層>/.agent_state/benchmark/family_pareto/scenes/v1-physical-v3`。
-參考解 NPZ 留在同一共享 benchmark 根的 `references/`，不進 Git。Task 清理不得刪除這些共用快取。
+參考解 NPZ 留在同一共享 benchmark 根的 `references/`，不進 Git。缺件時，取得計算授權後在 Colab 用獨立 solver 重解。量測工具只讀快取，不就地求解。Task 清理不得刪除這些共用快取。
 
 歷史集合有 1 個 synthetic、15 個完整 real、3 個單段 kernel、14 個常數雙 tone 價格控制與 16 個 FTF gate 場景。
 Physical v3 驗收在同一台 Colab VM，以單 native thread 和 `OPENBLAS_CORETYPE=Haswell`，用 producer 在基準 `5d54864c8` 與候選 `944a67ce2` 各重建並讀回 64 筆場景。
@@ -19,7 +19,7 @@ Physical v3 驗收在同一台 Colab VM，以單 native thread 和 `OPENBLAS_COR
 這 29 筆保留原 pin，在缺少符合原 pin 的 payload 時仍會 cache miss。
 不拿重建出但不符合原 pin 的檔案餵給量測工具。
 公開 `family_pareto.select_inputs(index, scenario, *, scene_cache=...)` 集中來源與 report 身份。
-未指定 index 或 scenario 時，先讀這兩份清單，選 `select_inputs` 旁宣告的 Pareto 名稱；49 個舊名稱等完整新庫就緒後才切換。
+未指定 index 或 scenario 時，先讀這兩份清單，只選下表的 11 個庫列。
 缺少任何預設名稱就失敗，不讀其他列的 payload 或 reference。
 `--index PATH` 不帶 scenario 時全選該份清單，`--scenario NAME` 可嚴格單選非 Pareto 列。
 未傳 `--scene-cache` 時只讀 checkout 內的數值目錄，不回退到歷史快取。要選未入庫的歷史列，明確傳 `--scene-cache DIR` 的絕對路徑。
@@ -39,33 +39,33 @@ Single／integer 特徵列直接使用 `SingleFluxoniumModel`，FTF 特徵列直
 重產用法見 [tools README](../../README.md#freeze-numeric-scenes)，模型建構與求解須分別取得計算成本授權。
 這份資料不包含參考解，不表示所有 reference cache 都已準備好。
 
-## 特徵場景
+## 場景範圍
 
-`idle_coherence` 保留原 synthetic pin。兩個點各有一段 1.5 ns 純 idle，從帶相干的三能階初態出發。其餘 synthetic accuracy、guard、history 與放大 workload 留在 tests。
+下表列出預設庫的物理座標與候選 family。候選表示有適用的支援區間，不表示 guard 通過或完整末態誤差合格。若一條序列需要 companion，下表分開標示。整表完成後才發布同版基線。
 
-Single 列使用含腔體 Purcell loss 的 40 native／21 retained fluxonium。Integer 列使用含 Purcell loss 的 80 native／20 retained fluxonium。每個點從自己的 DC Gibbs 初態出發，載波相位以 shot t=0 為原點。沒有程式編譯或讀出。
+Single 與 integer 分別使用 40 native／21 retained 和 80 native／20 retained fluxonium，包含腔體 Purcell loss。FTF 保留兩個腔體各自的 Purcell loss。除了標出的相干初態，每個點從 DC Gibbs 初態出發。耦合是 co-rotating Hamiltonian 的躍遷矩陣元幅值，不是 DDS gain。載波相位以 shot t=0 為原點。場景不經程式編譯，也不含讀出。
 
-| 場景 | 完整序列 |
-| --- | --- |
-| `feature_single_shaped_long` | 0.5 Φ₀，52 段 100 ns Gaussian，σ20 ns。0→1 零失諧、耦合 2.5 MHz、循環相位。 |
-| `feature_single_plateau_long` | 0.5 Φ₀，52 段 20 ns 恆幅 gate。0→1 零失諧、耦合 2.5 MHz、非週期相位。第 26 段後有 120 ns idle。 |
-| `feature_single_plateau_biased` | 0.45 Φ₀，兩點各有兩段 100 ns 恆幅 X/Y gate。0→1 耦合 2.5 MHz，失諧分別為 −100 和 +100 MHz。 |
-| `feature_single_shaped_phase_order` | 0.5 Φ₀，兩點各有 44 段 100 ns Gaussian，σ20 ns、非週期相位。0→1 零失諧，只變動耦合，分別為 0.3 和 1.5 MHz。 |
-| `feature_single_slow_constant` | 0.5 Φ₀，兩段載波 15 MHz、各 100 ns 的恆幅 pulse，中間有 40 ns idle。 |
-| `feature_integer_constant_pair` | DC 0，兩組各 128 ns 的同起迄恆幅 pulse。兩音對 0→1 的耦合為 2.5 和 0.25 MHz，較弱的 tone 高於共振 50 MHz。 |
-| `feature_integer_shaped_overlap` | DC 0，兩段 300 ns Gaussian，σ50 ns。2→3 先於 0→3 播放 150 ns。兩音皆零失諧，耦合 3 MHz，共用 charge operator。 |
-
-FTF 列保留兩個腔體各自的 Purcell loss。載波相位以 shot t=0 為原點，沒有程式編譯或讀出。
-
-| 場景 | 完整序列 |
-| --- | --- |
-| `feature_ftf_mixed_shaped` | 固定 0.48／0.20／0.49 Φ₀，32 個 retained 態，從 DC Gibbs 初態出發。依序播放 100 ns 雙 tone Gaussian、100 ns F1 DRAG、100 ns F2 sampled pulse、200 ns 雙 charge-line CZ flat top。CZ 沿用既有包絡，並非校準 gate。 |
-| `b2-ftf-q2-constant` | 固定 0.499998008／0.20047976／0.49999864 Φ₀，24 態。從 DC 能態 4 與 6 的等幅疊加出發，播放 413.995726 ns F2 恆幅 tone，峰值耦合匹配原 sampled F2。 |
-| `b2-ftf-overlap-sampled` | 與恆幅列共用 bias、初態、浴與時長。F1 和 F2 同時播放，各保留原 [3,969 個包絡取樣點](b2-sampled-envelopes.csv.gz)。 |
+| 場景 | 物理座標 | 候選 family 與 companion |
+| --- | --- | --- |
+| `idle_coherence` | 原三能階相干初態。兩點各一段 1.5 ns 純 idle，沿用原 pin。 | `t4`。 |
+| `feature_single_shaped_long` | 0.5 Φ₀，52 段 100 ns Gaussian，σ20 ns、17 knots。0→1 零失諧、耦合 2.5 MHz，四相位循環。 | `single_tone_gate`、`shaped_sambe`、`period_table`、`dop853`，另有 `gate_cache` 過渡對照。 |
+| `feature_single_plateau_long` | 0.5 Φ₀，52 段 20 ns 恆幅 gate。0→1 零失諧、耦合 2.5 MHz、非週期相位。第 26 段後 idle 120 ns。 | `dyson`、`single_tone_rwa`、`floquet_period`、`t6`；`t4` 負責 idle。 |
+| `feature_single_plateau_biased` | 0.45 Φ₀，兩點各有兩段 100 ns 恆幅 X/Y gate。0→1 耦合 2.5 MHz，失諧分別為 −100 和 +100 MHz。 | `dyson`、`single_tone_rwa`、`floquet_period`、`t6`。 |
+| `feature_single_shaped_phase_order` | 0.5 Φ₀，兩點各有 44 段 100 ns Gaussian，σ20 ns、17 knots、非週期相位。0→1 零失諧，兩點的耦合為 0.3 和 1.5 MHz。 | 同循環相位長列；較低耦合用來探 `single_tone_gate` 和 `period_table` 的 guard。 |
+| `feature_single_slow_constant` | 0.5 Φ₀，兩段載波 15 MHz 的 100 ns 恆幅 pulse，相位 0、π/2。以 0→1 矩陣元度量的耦合為 2.5 MHz，中間 idle 40 ns。 | `slow_envelope`、`dop853`；`t4` 負責 idle。 |
+| `feature_integer_constant_pair` | DC 0，兩組各 128 ns 同起迄恆幅雙音。以 0→1 為準，Pump 2.5 MHz、零失諧，Stokes 0.25 MHz、+50 MHz 失諧。兩組相位分別為 0/0、π/2/π。 | `multitone_rwa`、`common_frame`、`floquet`、`dop853`。 |
+| `feature_integer_shaped_overlap` | DC 0，兩段 300 ns Gaussian，σ50 ns、25 knots。2→3 先於 0→3 播放 150 ns；兩音皆零失諧、耦合 3 MHz，共用 charge operator。 | 單音首尾試 `period_table` 或 `shaped_sambe`，雙音段由 `dop853` 補足；雙音段試 `multitone_gate` 時，`dop853` 補單音首尾。另量全段 `dop853`。 |
+| `feature_ftf_mixed_shaped` | 固定 0.48／0.20／0.49 Φ₀，32 態。依序播放 100 ns 雙音 Gaussian、100 ns F1 DRAG、100 ns F2 sampled pulse、200 ns 雙 charge-line flat top。末段沿用 CZ 包絡，不是校準 gate。 | 兩個成對段試 `multitone_gate`，`dop853` 補單音段或獨跑全序列。 |
+| `b2-ftf-q2-constant` | 固定 0.499998008／0.20047976／0.49999864 Φ₀，24 態。DC 能態 4 與 6 等幅疊加初態。F2 恆幅 413.995726 ns，耦合 1.209030 MHz，失諧 −0.603476 kHz。 | `t6`。 |
+| `b2-ftf-overlap-sampled` | 與恆幅列共用 bias、初態、浴與時長。F1、F2 同時播放，各用原 [3,969 個包絡取樣點](b2-sampled-envelopes.csv.gz)。耦合 2.096531／2.418208 MHz，失諧 −1.296590／−0.603476 kHz。 | `dop853`。 |
 
 兩個 B2 列保留 4→1 與 6→3 同浴躍遷，覆蓋相干轉移。包絡與 tone 數同時改變，不作單因子對照。
 
+**缺口。** B3 補連續 flux，包括 `adiabatic_map` 的無 drive 路徑和 `flux_dop853` 的帶 drive 路徑。單體長序列未覆蓋 100／200-gate 尾端，FTF 未覆蓋深序列、配對比例與 cache 攤提。少數選定耦合和雙側失諧不構成 gain 或 detuning 掃描。讀出轉移及 ADC 取樣不在演化庫。
+
 ## 歷史場景
+
+下列既有 pin 保留在清單作歷史證據，不在預設庫內。既有摘要按原樣保存，見[歷史量表](../../README.md#historical-tables)。
 - 常數雙 tone 價格控制：`mtrwa_c2b_l16_128`、`mtrwa_c2b_l20_128`、`mtrwa_c2b_l16_512` 是 INTEGER_MODEL 的 leading energy-basis projection。Pump/Stokes 頻率為 E10+0.5/0.01 GHz，DAC 量化前 gain 為 0.02/1e-4。它們各有一個同起同止的支援區間，沒有 frontend gap 或 readout lead。
 - `mtrwa_star_*` 用固定 M=16 的 synthetic 三能階 blocks。Base 有 2 個 active blocks、gain 0.16、restored detuning 0.08 GHz、duration 128 ns。每個 low/high 只改 action、retained dimension、restored bandwidth 或 duration 之一；其餘參數保持 base。九列的實際 retained D 為 22/28/40，restored B_eff 為 0.075/0.08/0.1 GHz，duration 為 32/128/512 ns。模型不是日常 FTF 輸入的替身。
 - `mtrwa_star_n20`、`mtrwa_star_n100` 接續相同 base support，以 neutral boundaries 保留 20/100 個段。每段保留全域相位。RWA prepare key 含 absolute start，因此這些段不宣稱共用同一個 prepare key。

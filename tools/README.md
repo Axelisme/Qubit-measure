@@ -534,12 +534,12 @@ breakdown of a telemetry-disabled timing sample.
 It times **routing.evolve**, not `program.acquire`. The program-to-acquire
 benchmark is retired; sequence-level measurements exclude compilation and ADC sampling.
 
-The feature library declares pulse couplings, detunings, envelopes, and timing
-on fixed models, without compiling a program. The indexed library includes
-`idle_coherence`, Purcell-on single-fluxonium plateaus and Gaussian sequences,
-and Purcell-on integer-fluxonium constant pairs and Gaussian overlap. See the
-[frozen scene inventory](data/family_pareto/README.md#特徵場景) for coordinates.
-The indexes also retain historical scans, numeric controls, and non-default profiles.
+The default set is the 11-row [physical workload library](data/family_pareto/README.md#場景範圍).
+It declares couplings, detunings, envelopes, and timing on fixed models without
+compiling a program. It covers synthetic idle, single-fluxonium plateaus and
+Gaussian sequences, integer-fluxonium constant pairs and Gaussian overlap,
+and FTF mixed drives and two shared-bath rows. The indexes also retain
+historical scans, numeric controls, and non-default profiles.
 Accuracy/guard grids and amplified test workloads stay in tests.
 
 `select_inputs(index=None, scenario=None, *, scene_cache=None)` is the single public source and
@@ -550,7 +550,7 @@ without importing the scene producer or rebuilding device models. Each returned
 
 By default it reads `tools/data/family_pareto/frozen-synthetic.index.json` and
 `frozen-real.index.json`. With neither `--index` nor `--scenario`, it requires
-and selects the 49 names in `PARETO_DEFAULT_NAMES` beside `select_inputs`.
+and selects the library's 11 names in `PARETO_DEFAULT_NAMES` beside `select_inputs`.
 It rejects missing default names after checking all indexes for duplicates,
 before reading any payload or reference. Other rows may share those indexes;
 the default selection does not read their payloads or references.
@@ -559,11 +559,10 @@ the default selection does not read their payloads or references.
 indexes, including rows outside the Pareto set. Adding a Pareto scene requires
 both its index row and an explicit addition to the name set. Profile rows do
 not provide evidence for family retention or removal. Without `--scene-cache`,
-tools read the tracked numeric library. Use `--scenario NAME` to select a
-library row by name. The 49-name selection still names the historical set;
-the switch waits until the new library is complete. For historical payloads not
-tracked in the checkout, pass `--scene-cache DIR` with the absolute path to the
-old shared cache. Missing old pins still fail. See
+tools read the tracked numeric library. The retired default set remains indexed
+as evidence. To select a historical row whose payload is not tracked, pass
+`--scenario NAME --scene-cache DIR` with the absolute path to the old shared
+cache. Missing old pins still fail. See
 [Freeze numeric scenes](#freeze-numeric-scenes) for both paths.
 Simulate only receives explicit paths. No caller should infer scene identity
 from an index location or file hash. Cross-index duplicate names always fail.
@@ -571,8 +570,16 @@ Reference loading is cache-only for every selection.
 
 ### Recorded scenario summaries
 
-These summaries are historical evidence. The feature library does not reuse
-the compiled inputs or treat their measurements as a new baseline.
+#### Library baseline
+
+The same-version baseline is pending a completed serial Colab measurement.
+The partial run did not produce a complete matrix, so it is not a baseline.
+Readout transfer and ADC sampling are outside the evolution table.
+
+#### Historical tables
+
+The tables below are historical evidence. Their inputs are no longer in the
+default set. The library does not reuse the compiled inputs or their measurements.
 The first thirteen scenarios originally ran at clean commit
 `3545520dd8d5e8784be642246605f263654ce72b`, tree
 `c9f484253fae2cc0db5a7d80dc1dd21bbe808d77`. Each table ran once with exclusive
@@ -937,7 +944,7 @@ slots and the same port per slot. Points do not carry state to one another.
 sequences and obtains their sources directly from `SingleFluxoniumModel`.
 `family_pareto_ftf_scenes.py` declares the Purcell-on mixed FTF sequence and both
 B2 common-bath witnesses on the fixed joint model. See the
-[data README](data/family_pareto/README.md#特徵場景) for their coordinates.
+[data README](data/family_pareto/README.md#場景範圍) for their coordinates.
 `family_pareto_scene_builders.py` owns historical single/integer model
 construction, public program compilation, source detachment and support-based
 route declarations. The compiled FTF scene retains its own joint-model composition.
@@ -1021,8 +1028,9 @@ off. The actual scenes retain joint Gibbs density and fixed baths/dephasing.
 The original spike working files were not committed. The CZ scale comes from
 the public drive operators' coherent matrix element and the flat-top area. This
 is not a calibrated CZ and does not establish conditional phase or fidelity.
-The real index and default Pareto name set include all 16 gate scenes. Their
-metadata omits the acquisition-only `numerics.debug_capture` setting. The index
+The real index retains all 16 gate scenes as historical rows outside the
+Pareto default. Their metadata omits the acquisition-only
+`numerics.debug_capture` setting. The index
 pins identities, not local cache availability, reference convergence or
 whole-sequence speed. Reference production requires its own compute approval.
 
@@ -1266,7 +1274,9 @@ Git tracks the library's numeric gzip files under
 row pins `name`, `physical_sha256`, `oracle_sha256` and `metadata_sha256`.
 The last digest uses `simulate.evolution.digest(metadata)`. Historical rows stay
 indexed, but their payloads stay in the local cache. Reference NPZ files stay
-in the shared local `references/` directory, not in Git.
+in the shared local `references/` directory, not in Git. When a library
+reference is missing, obtain compute approval and solve it on Colab with the
+tests-side producer.
 
 Without `--scene-cache`, the consumer reads the tracked library. For an
 untracked historical row or a cold rebuild outside the checkout, pass an
