@@ -1,4 +1,7 @@
-"""Frozen scene consumers decode tool declarations without replaying builders."""
+"""Frozen scene consumers decode tool declarations without replaying builders.
+
+Replace the default-selection pin when the physical workload library changes.
+"""
 
 from contextlib import closing
 from dataclasses import replace
@@ -16,6 +19,67 @@ from zcu_tools.simulate.evolution import (
 
 from tests.tools.family_pareto_support import make_scene
 from tools import family_pareto, family_pareto_inputs, family_pareto_storage
+
+
+def test_select_inputs_without_flags_selects_the_workload_library() -> None:
+    selected = family_pareto.select_inputs()
+
+    assert {item.input.name for item in selected} == {
+        "idle_coherence",
+        "feature_single_shaped_long",
+        "feature_single_plateau_long",
+        "feature_single_plateau_biased",
+        "feature_single_shaped_phase_order",
+        "feature_single_slow_constant",
+        "feature_integer_constant_pair",
+        "feature_integer_shaped_overlap",
+        "feature_ftf_mixed_shaped",
+        "b2-ftf-q2-constant",
+        "b2-ftf-overlap-sampled",
+    }
+
+
+def test_cli_can_select_a_historical_row_from_an_explicit_scene_cache(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    library = tmp_path / "tools/data/family_pareto"
+    cache = tmp_path / "legacy-cache"
+    scene = make_scene("idle_coherence")
+    with closing(scene.source):
+        record = FrozenRecord(
+            "carrier_sweep",
+            physical_input(scene.source, scene.batch),
+            {"reason": "historical row fixture", "expected_families": ["t4"]},
+        )
+    entry = write_scene_record(cache, record)
+    write_frozen_index(library / "frozen-real.index.json", (entry,))
+    write_frozen_index(library / "frozen-synthetic.index.json", ())
+    # Only the checkout's location is substituted; CLI selection uses the codec.
+    monkeypatch.setattr(
+        family_pareto_storage,
+        "__file__",
+        str(tmp_path / "tools/family_pareto_storage.py"),
+    )
+
+    assert (
+        family_pareto.main(
+            [
+                "--scenario",
+                "carrier_sweep",
+                "--scene-cache",
+                str(cache),
+                "--check-references",
+                "--reference-cache",
+                str(tmp_path / "no-references"),
+                "--output",
+                str(tmp_path / "check.json"),
+            ]
+        )
+        == 1
+    )
+    assert "reference cache miss:\ncarrier_sweep:" in caplog.text
 
 
 def test_select_inputs_reads_checkout_payload_without_scene_cache_override(
