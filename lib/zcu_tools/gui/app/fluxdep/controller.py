@@ -1,10 +1,8 @@
 """Controller — the fluxdep-gui façade.
 
-Holds the State + EventBus and the domain services, and is the single command
-surface for both Views (the Qt MainWindow and, later, the RemoteControlAdapter).
-Services stay pure (they mutate State and bump versions, Qt-free, independently
-testable); the Controller is the coordination layer that calls a service and
-then emits the corresponding EventBus event so Views can react.
+Holds the State, EventBus and domain services behind the commands used by the
+Qt MainWindow. Services stay Qt-free: they mutate State and bump versions.
+The Controller calls those services and emits events for the views.
 
 It deliberately has NO measure concepts (run / analyze / writeback / context /
 device / tab) — only the fluxdep pipeline actions.
@@ -62,7 +60,6 @@ from zcu_tools.gui.app.fluxdep.services.viz import (
     render_selection_result,
 )
 from zcu_tools.gui.app.fluxdep.state import FluxDepState, SpecType
-from zcu_tools.gui.control_identity import ControlIdentity
 from zcu_tools.gui.controller_base import BaseController
 from zcu_tools.gui.expected_error import FailedPreconditionError
 from zcu_tools.gui.interactive.plugin import BackgroundSubmitter
@@ -137,7 +134,6 @@ class Controller(BaseController[FluxDepState, EventBus]):
         project_root is optional export/path context, not an input-data location.
         """
         super().__init__(state, bus if bus is not None else EventBus(), project_root)
-        self.control_identity = ControlIdentity()
         self._export_planner: ExportPlanner | None = None
         self._flux_context_provider: ComponentFluxProvider | None = None
         self._load = LoadService(state)
@@ -570,8 +566,8 @@ class Controller(BaseController[FluxDepState, EventBus]):
     def configure_export(self, planner: ExportPlanner) -> None:
         """Bind the lab's export policy on the Controller's owner thread.
 
-        Composition calls this after construction and before creating views or
-        remote adapters. Replaces any previous policy. The callback supplies
+        Composition calls this after construction and before creating the window.
+        Replaces any previous policy. The callback supplies
         calibration writes and a receipt from detached global/native positions;
         alignment and processed restore also query its receipt before publishing,
         so incompatible axis units fail before fitting. Its failures propagate

@@ -198,7 +198,6 @@ class AnalyzePanelWidget(QWidget):
     def __init__(self, ctrl: Controller, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._ctrl = ctrl
-        self._writable = True
         self._bus_subs = EventSubscriptions()
         self._shown_token: int | None = None
         self._tab: AnalyzeTab = "filter"
@@ -239,7 +238,7 @@ class AnalyzePanelWidget(QWidget):
             self._apply_auto_limits()
             self._apply_limit_boxes()
         self._refresh_show()
-        self.set_writable(writable=self._writable)
+        self._refresh_stages()
         # MainWindow routes every Fit page entry through show_tab.
 
     # --- construction ----------------------------------------------------
@@ -284,10 +283,9 @@ class AnalyzePanelWidget(QWidget):
         draft; Show needs an unlocked Search and a result, so an old result
         stays hidden behind a locked Search. A locked stage stays shown if it
         is current; its form (Search, with Search and Export) or display
-        choices (Show) are disabled until it unlocks, and always for a
-        non-holder. A running search's Cancel and Show's toolbar ignore the
-        locks (see _refresh_cancel_button; the toolbar only moves the local
-        view).
+        choices (Show) are disabled until it unlocks. A running search's
+        Cancel and Show's navigation toolbar remain usable regardless of
+        stage locks.
         """
         state = self._ctrl.state
         drafting = self._ctrl.interactive.current_cross_selection() is not None
@@ -304,8 +302,8 @@ class AnalyzePanelWidget(QWidget):
         self._stages.set_status("search", search_status)
         self._stages.set_status("show", show_status)
         self._stages.set_current(self._tab)
-        self._search_form.setEnabled(self._writable and search_status != "locked")
-        self._display_box.setEnabled(self._writable and show_status != "locked")
+        self._search_form.setEnabled(search_status != "locked")
+        self._display_box.setEnabled(show_status != "locked")
 
     # --- Search tab ------------------------------------------------------
 
@@ -319,7 +317,6 @@ class AnalyzePanelWidget(QWidget):
         self._cancel_btn.setObjectName("fluxdep.fit.cancel")
         self._cancel_btn.clicked.connect(self._on_cancel_search)
         self._cancel_btn.setEnabled(False)
-        # Status lines sit outside the form, so a non-holder reads them enabled.
         self._status = _message_label("Status", "fluxdep.fit.status")
         # Outdated-fit line with its root-change reasons; blank while fresh.
         self._freshness = _message_label("Freshness", "fluxdep.fit.freshness")
@@ -460,8 +457,6 @@ class AnalyzePanelWidget(QWidget):
         # Show lays out once per draw; re-fit on resize so the title and axis
         # labels stay inside the canvas Qt actually gives the figure.
         self._fit_canvas.mpl_connect("resize_event", self._fit_show_layout)
-        # View navigation only changes this canvas, so it stays usable for
-        # every viewer; set_writable never gates it.
         self._fit_toolbar = _ShowToolbar(self._fit_canvas, None)
         self._fit_toolbar.setObjectName("fluxdep.show.toolbar")
         plot = QWidget()
@@ -557,9 +552,8 @@ class AnalyzePanelWidget(QWidget):
         """Show and refresh a stage on the State-owner Qt thread.
 
         Locks gate the stage bar's clicks; this entry still shows a locked
-        stage, as window routing and agent following need, with its inputs
-        disabled. Filter reattaches a live
-        context's Selector without resetting input/Undo, else shows the
+        stage with its inputs disabled when returning to Fit. Filter reattaches
+        a live context's Selector without resetting input/Undo, else shows the
         published masks; it never begins a context. Search/show detach the
         Filter view and never cancel its context. Search forms/progress refresh
         from the app owner. Invalid tab raises ValueError; foreign-thread
@@ -603,19 +597,6 @@ class AnalyzePanelWidget(QWidget):
         The app owns context invalidation on active/source/picker switches.
         """
         self._filter.detach()
-
-    def set_writable(self, *, writable: bool) -> None:
-        """Gate domain input and Show's display choices; viewing stays available.
-
-        A non-holder keeps the stage bar, the status lines, the canvases and
-        the Show toolbar; Filter's Edit/Discard and Selector controls follow.
-        The holder's Search form and Show display choices also follow the
-        stage locks (see _refresh_stages); a running search's Cancel does not.
-        """
-        self._writable = writable
-        self._filter.set_writable(writable=writable)
-        self._refresh_stages()
-        self._refresh_cancel_button()
 
     # --- Search actions --------------------------------------------------
 
@@ -709,14 +690,10 @@ class AnalyzePanelWidget(QWidget):
         self._search_btn.setEnabled(not pending and not self._needs_frequency)
 
     def _refresh_cancel_button(self) -> None:
-        """Enable Cancel for the holder while a search is pending.
-
-        Only control authority and the running search gate it; the stage
-        locks do not, so a running search can always be stopped.
-        """
+        """Enable Cancel during a pending search, regardless of stage locks."""
         activity = self._ctrl.search.current
         pending = activity is not None and activity.status == "pending"
-        self._cancel_btn.setEnabled(self._writable and pending)
+        self._cancel_btn.setEnabled(pending)
 
     def _on_browse_db(self) -> None:
         from .paths import database_dir

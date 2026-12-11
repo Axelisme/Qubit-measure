@@ -102,22 +102,5 @@ class FluxDepGuiBehavior(GuiRuntimeBehavior):
         search_transport.setParent(window)
         return GuiAssembly(controller=ctrl, window=window)
 
-    def before_show(self, assembly: GuiAssembly) -> None:
-        """Register shutdown cleanup for authority views on the assembled window.
-
-        Raise TypeError for another window type or RuntimeError without a QApplication.
-        """
-        from qtpy.QtWidgets import QApplication
-
-        from .ui.main_window import MainWindow
-
-        window = assembly.window
-        if not isinstance(window, MainWindow):
-            raise TypeError("fluxdep assembly requires its MainWindow")
-        application = QApplication.instance()
-        if not isinstance(application, QApplication):
-            raise RuntimeError("fluxdep app requires a QApplication before assembly")
-        window.watch_application_shutdown(application)
-
 
 __all__ = ["FluxDepGuiBehavior"]
