@@ -10,8 +10,10 @@
 - `n90_sums`：float64，軸為 N90 statistic（0–89）與 Delay（存為 s）。每個等待點一列 90 個總和。
 - `cycle_counts`：int64，軸為同一個 Delay，記每點完成的 cycle 數。
 - 沒量到的點 cycle 數為 0、總和為 NaN。總和除以 cycle 數得到各統計量的平均。
-- 90 個統計量的順序與多項式由 [`_n90_polynomials.json`](../../lib/zcu_tools/analysis/_n90_polynomials.json) 定義，程式入口是 [`readout_chain_stats`](../../lib/zcu_tools/analysis/readout_chain_stats.py) 的 `N90_POLYNOMIALS`。改這個檔會改變舊檔每一欄的意義，改動時在本表另加一列。
+- 在 `480c1e279`，`_n90_polynomials.json` 定義 90 個統計量的順序與多項式，`readout_chain_stats.N90_POLYNOMIALS` 載入這個定義。
 - 一個 cycle 的序列見 [guide](../../zcu_lab/v2/readout_chain_t1/guide.md)。
+
+後續格式見[存檔歷程的 49 維條目](INDEX.md#readout-chain-t1-stats49)。
 
 ## 讀出調參
 

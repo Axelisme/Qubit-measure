@@ -107,25 +107,14 @@ Optimizer 不收斂時不以 initial guess 當校準。實驗 caller 只有在 b
 centers／radius／confusion matrix 有限時才提出校準。
 實驗的 acquisition、圖形與 writeback 仍由各 leaf 擁有，不由數值分析決定。
 
-## N90 讀出鏈統計
+## 49 維讀出鏈統計
 
-[`readout_chain_stats`](readout_chain_stats.py) 提供 T1 讀出鏈和 MIST 共用的 N90 多項式定義。
-`n90_sums(iq)` 將每個 cycle 的 8 段雙發 IQ 累加成 90 個總和，保留前置批次軸。
-呼叫端沿 round 加總這些向量，另從每輪 IQ 形狀累計 cycle 數，不需保留單發資料。
-數值計算沿用 IQ 的原單位，不做正規化。
-[`readout_chain_correlation`](readout_chain_correlation.py) 從累計 N90 與 cycle 數重建跨等待的 IQ 共變異。
-它用各等待點的 cycle 數加權合併已量測點的同段雙發共變異，取主軸。再以各點的投影單發變異將跨等待共變異轉為無因次相關，不做擬合。
-傳入固定 `axis` 可在同一 IQ 軸上投影模型 N90。N90 總和與 cycle 數可直接求相關，不能在沒有模型時估計相關的抽樣誤差。`readout_chain_correlation_sem` 將擬合模型的長程 N90 共變異除以 cycle 數，再用 delta method 求固定軸上相關的標準誤。
+[`readout_chain_round_sums`](readout_chain_stats.py) 讀入一輪的 IQ，按等待點累加 49 個和。
+每個區塊有兩發讀出。相鄰配對跨 cycle，但不跨等待點或輪。區塊數與配對數分別計數，各輪的和與計數都直接相加，不保留單發 IQ。
 
-依 ADR-0072，[模型](readout_chain_model.py)用穩態讀出鏈計算各等待點的 N90 期望值。
-等待只允許 g/e 互轉和 f 向外衰減：模型假設 f 不被熱激發（Γ_gf = Γ_ef = 0），前提是 f 布居低於約 3 × 10⁻⁴。擬合回報的 T1 是 g/e 本徵模態的時間，不取 f 尾巴或振幅最大的衰減；實驗層再依振幅命名 T1／T1b。
-`f_mode_share` 在布居空間把等待前後同態的相關分給 g/e 與 f 兩個等待模態，等待起點取熱平衡 qubit 讀一對之後的布居，與 IQ 位置無關。`relaxed_start_correlation` 用同一個起點算 IQ 軸上的讀對相關，結果恰為兩條純指數相加；`wait_mode_amplitudes` 給出這兩條指數的振幅。量測的 r(τ) 不是雙指數，因為每次等待的起點是前一對讀出留下的態。
-[擬合](readout_chain_fit.py)接受 N90 平均、cycle 數、等待時間、起點及界限。每次呼叫只跑一組固定權重的 LM。
-權重包含跨 cycle 相關；Fisher 標準誤由呼叫端在選出解後另外計算。冷起點與候選選擇不在這個求解器內。
-[`fit_readout_chain_cold`](readout_chain_cold.py) 只用等待掃描的 N90 平均、cycle 數和等待時間，
-建立起點與界限，再從兩態與三態結果選解。輸出 T1、熱 e 布居、上躍率、下躍率與 Fisher 標準誤。
-上躍率為零時，熱 e 改報單側 95% 上限，不輸出對稱標準誤。殘差警示獨立於擬合狀態。
-60 秒期限只計擬合執行緒的 CPU 時間，同一份資料的結果因此不隨機器負載改變。期限用盡或數值運算失敗時，回傳最近的可用兩態解，狀態為「三態沒跑完」。尚無可用兩態解時回傳 `None`。若來不及算出標準誤，回傳 `NaN`，不報單側上限。
+[`readout_chain_correlation`](readout_chain_t1.py) 用各等待點的區塊數加權合併雙發共變異，取 IQ 投影軸。
+它把等待前後讀對平均的投影共變異除以讀對平均的投影變異，得到量測圖的無因次相關 `r(τ)`。
+可指定同一軸比較另一組和。計算不需擬合，相關不代表激發態布居。
 
 ## 五發讀出調參
 
