@@ -29,6 +29,7 @@ from tools.family_pareto_feature_scenes import (
     SINGLE_SHAPED_LONG,
     single_shaped_long_input,
 )
+from tools.family_pareto_ftf_scenes import FTF_MIXED_SHAPED, ftf_mixed_shaped_input
 from tools.family_pareto_gate_scenes import GATE_SCENES, make_gate_inputs
 from tools.family_pareto_inputs import (
     MULTITONE_PRICE_SCENES,
@@ -860,6 +861,7 @@ def make_real_inputs(scenario: str | None = None) -> list[Input]:
         return make_gate_inputs(scenario)
     builders = {
         SINGLE_SHAPED_LONG: single_shaped_long_input,
+        FTF_MIXED_SHAPED: ftf_mixed_shaped_input,
         "carrier_sweep": carrier_sweep_input,
         "gain_sweep": gain_sweep_input,
         "length_sweep": length_sweep_input,
