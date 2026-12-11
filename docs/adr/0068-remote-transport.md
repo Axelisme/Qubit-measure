@@ -12,9 +12,9 @@ Recipe 自動推導的 owner、async 協作及取消結果見 [[0075]]；MCP cal
 
 ## 分層與連線
 
-使用者在 2026-10-13 裁定：「mcp跑的腳本不要放scripts，這個資料夾是給用戶使用的。」因此 `scripts/` 只放使用者自己執行的入口。使用者選址「C」，即 repo root 的新資料夾 `mcp_servers/`，agent 的 measure MCP 組合根放在這裡。Workflow 工具由同一 measure server 提供，不保留獨立 workflow server。組合根同時知道 lab 定義與 framework，放在 lib 會反向依賴使用者套件，放在 `zcu_lab` 則混入框架啟動責任。`tools/` 放 repo 內部開發工具：品質檢查、重運算執行器與模擬器量測工具。Measure 組合根委派 lib 的 stdio server。Repo 的三份 MCP client 設定指向同一個 Measure 入口。Workflow 離線驗證使用 measure headless owner、RPC 與 MCP 的合成定義，不維護第二個 app 或獨立模擬腳本。
+使用者在 2026-10-13 裁定：「mcp跑的腳本不要放scripts，這個資料夾是給用戶使用的。」因此 `scripts/` 只放使用者自己執行的入口。Agent 的 Measure MCP 組合根放在 repo root 的 `mcp_servers/`。Workflow 工具由同一 measure server 提供，不保留獨立 workflow server。組合根同時知道 lab 定義與 framework，放在 lib 會反向依賴使用者套件，放在 `zcu_lab` 則混入框架啟動責任。`tools/` 放 repo 內部開發工具：品質檢查、重運算執行器與模擬器量測工具。Measure 組合根委派 lib 的 stdio server。Repo 的三份 MCP client 設定指向同一個 Measure 入口。Workflow 離線驗證使用 measure headless owner、RPC 與 MCP 的合成定義，不維護第二個 app 或獨立模擬腳本。
 
-2026-10-25，使用者問：「為什麼mcp啟動app是靠script?」，並選擇「乙」，將 GUI 組合根搬到 repo root 的 `apps/`。`apps/measure.py`、`apps/fluxdep.py`、`apps/dispersive.py` 各提供可 import 的 `main(argv)`，擁有 CLI、lab 注入與 runtime 接線。Measure 也選擇 startup 腳本。`scripts/app/` 只放使用者薄殼，`.bat` 在 repo root 執行 `uv run --directory . --extra gui -- python -m apps.<app>`。Measure 組合根注入實驗與 workflow，fluxdep、dispersive 組合根註冊 lab components。
+使用者 2026-10-25 裁定將 GUI 組合根放在 repo root 的 `apps/`。`apps/measure.py`、`apps/fluxdep.py`、`apps/dispersive.py` 各提供可 import 的 `main(argv)`，擁有 CLI、lab 注入與 runtime 接線。Measure 也選擇 startup 腳本。`scripts/app/` 只放使用者薄殼，`.bat` 在 repo root 執行 `uv run --directory . --extra gui -- python -m apps.<app>`。Measure 組合根注入實驗與 workflow，fluxdep、dispersive 組合根註冊 lab components。
 
 `mcp_servers/measure.py` 把 GUI module 名稱 `apps.measure` 注入 lib server 的 `gui_module` 參數。Bridge 使用目前 interpreter 執行 `[python, "-m", gui_module, ...]`，cwd 為 repo root，不知道 `scripts/` 路徑。Lib server 沒有預設 GUI module 名稱，也不 import `apps`。`apps` 與 `mcp_servers` 同層，可 import `zcu_lab` 與 `zcu_tools`，兩者互不 import；lab 與 framework 不反向 import 組合根。`.importlinter` 的 `composition-roots-above-framework-and-lab` layers contract 投影這個邊界，既有 C16 與 C21 繼續生效，見 [[0072]]。
 
@@ -24,7 +24,7 @@ Recipe 自動推導的 owner、async 協作及取消結果見 [[0075]]；MCP cal
 
 Measure 擁有 operation tracking、診斷、writeback pane mapping 與 editor 清理。Workflow 的 RPC 呼叫同一 headless `WorkflowControlFacet`，提供 native run 控制、表單、records 與 PNG，不經 UI pane 或另建 Engine。C13 限制 MCP 只消費 GUI remote 契約。回覆封套、上限、版本與方法見 [Measure remote README](../../lib/zcu_tools/gui/app/measure/remote/README.md)。
 
-2026-10-12 使用者裁決 RPC 與 MCP 的分工：「前者(MCP)面向agent，設計上要考慮agent使用負擔，後者(RPC)是控制接口，設計上要簡單基礎通用。前者透過組裝後者來兼顧雙方需求」。例如 Measure 的 `device_setup` 先讀目前裝置設定，再呼叫 setup、等待終局並讀回結果。GUI 保有驗證、執行與保存狀態的責任。
+2026-10-12 使用者裁決 RPC 與 MCP 的分工：「前者(MCP)面向agent，設計上要考慮agent使用負擔，後者(RPC)是控制接口，設計上要簡單基礎通用。前者透過組裝後者來兼顧雙方需求」。例如 Measure 的 `device_setup` 先讀目前裝置設定，再呼叫 setup。它最多等待 300 秒，之後讀回當時的裝置設定。等待逾時回 `running` 與 operation handle，不取消操作；caller 可用 `wait(op)` 接續。GUI 保有驗證、執行與保存狀態的責任。
 
 同機跨程序的 MCP 使用 socket；同機並不等於同程序呼叫。Measure 可停用控制 socket，GUI core 不依賴 MCP。MCP `connect` 可接上現有 Measure GUI，或經明確選項啟動它；MCP server 結束只斷開連線，不關閉 GUI。
 

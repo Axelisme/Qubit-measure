@@ -13,7 +13,7 @@ tests can render headless. The layers mirror the notebook visualiser:
   4. constant-freq lines  — r_f / half·sample_f / (sample_f − r_f) horizontals
   5. dev-value secondary axis — top x-axis showing the device value for each flux
 
-render_fit_result computes the fitted simulation for both Show and RPC;
+render_fit_result computes the fitted simulation for Show;
 render_fit_figure also accepts precomputed energies for numerical callers.
 """
 

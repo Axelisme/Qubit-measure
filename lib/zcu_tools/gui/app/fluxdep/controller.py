@@ -88,7 +88,7 @@ def pending_kind(active: ActiveInteractiveContext) -> PendingKind | None:
 
 @dataclass(frozen=True)
 class SpectrumRow:
-    """Published list facts for one spectrum, read by the GUI list and RPC list.
+    """Published facts for one row in the spectrum list.
 
     name is the literal collection identifier; spec_type is OneTone or TwoTone.
     stage is the published state, independent of pending: "loaded" until
@@ -176,7 +176,7 @@ class Controller(BaseController[FluxDepState, EventBus]):
 
     @property
     def search(self) -> FluxDepSearchOwner:
-        """Return the app-owned search lifecycle shared by GUI and RPC."""
+        """Return the app-owned database search lifecycle."""
         return self._search
 
     # --- project ---------------------------------------------------------
@@ -483,7 +483,7 @@ class Controller(BaseController[FluxDepState, EventBus]):
         later selection changes cannot shift their colors/outlier markers. The
         title lists State's stale reasons. Missing result raises
         FailedPreconditionError(no_fit_result); simulation
-        and render errors propagate. GUI and RPC use this same rendering path.
+        and render errors propagate.
         """
         self.state.assert_owner_thread()
         fit = self.state.fit
@@ -547,7 +547,7 @@ class Controller(BaseController[FluxDepState, EventBus]):
         """Synchronous convenience: compute the search then record it.
 
         Captures inputs, computes and commits inline on State's owner thread,
-        without an operation token. GUI/RPC use search.start instead.
+        without an operation token. Use search.start for background execution.
         pbar_factory optionally supplies progress;
         cancel_requested is a quick worker-safe predicate. True at a kernel
         checkpoint raises SearchCancelled and does not publish a fit result or

@@ -1,6 +1,6 @@
 """Shared wire-method registry mechanics — MethodSpec, BoundMethod, registry.
 
-App-agnostic: every GUI app (main / fluxdep / dispersive) declares its own
+Measure declares its own
 ``METHOD_SPECS`` (the Qt-free contract table) and ``_HANDLERS`` (the domain
 handler map), then builds its runtime registry with ``build_method_registry``.
 This module owns only the *mechanism* — the spec dataclass, the spec↔handler
@@ -92,7 +92,7 @@ class MethodSpec:
 
     ``timeout_seconds`` is the main-thread handler budget. ``params`` is the
     parameter contract used both for runtime validation (dispatch/service) and
-    MCP ``inputSchema`` generation (mcp_server). ``tool_name`` overrides the
+    MCP ``inputSchema`` generation. ``tool_name`` overrides the
     derived ``<prefix>_<method>`` MCP tool name when non-empty. ``readonly``
     explicitly exempts queries from application holder checks; it defaults to
     False, including mixed read/command methods. Control management and catalog
@@ -104,8 +104,7 @@ class MethodSpec:
     ``operation.await``): marshalling them onto the main thread would deadlock
     (the handler occupies the event loop that must dispatch the very signal it
     awaits). Off-main handlers must only do thread-safe waiting and must not
-    touch main-thread-owned state, the stale guard, or the origin scope. A
-    read-only app keeps the flag for mechanism parity (no method sets it True).
+    touch main-thread-owned state or the origin scope.
     """
 
     timeout_seconds: float

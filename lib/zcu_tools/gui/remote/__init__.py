@@ -12,9 +12,9 @@ even though the transport mechanisms pull it in. Two tiers:
 - **Transport mechanism**: ``rpc_endpoint`` — the Qt-free
   ``NdjsonRpcEndpoint`` GUI-side server (socket + framing + handshake + push
   fan-out). ``RemoteControlServiceBase`` receives an injected ``OwnerScheduler``
-  for State-owner dispatch. The client-side
-  ``McpBridge`` + ``run_stdio_loop`` the standalone MCP servers run on now lives in
-  ``zcu_tools.mcp.core.bridge`` (a consumer of the wire primitives above).
+  for State-owner dispatch. The TCP client ``McpBridge`` lives in
+  ``zcu_tools.mcp.core.bridge``. The MCP stdio loop lives separately in
+  ``zcu_tools.mcp.core.stdio_server``. Both consume the wire primitives above.
 
 Measure owns its dispatch tables, method specs, router and domain commands.
 Shared dispatch checks the application control identity before owner-thread

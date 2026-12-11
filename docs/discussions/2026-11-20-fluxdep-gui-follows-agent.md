@@ -49,3 +49,7 @@ Agent 根據命令的目標決定四個細節。移除目前選中的譜時清�
 - 2026-11-20 的試跑回報、選項比較與使用者裁決。原始工作檔未入庫，相關文字與取捨記在本文。
 - 本 repo 的調查基準為 `7fe0aa5eb`。舊行為出自 `8f8e389db`。
 - [ADR-0075](../adr/0075-agent-interface-layers.md)〈Tool 即意圖〉（basis commit 當時的段落）與 [〈不遷就 GUI 的操作方式〉](../adr/0075-agent-interface-layers.md#不遷就-gui-的操作方式) 分別記錄主視窗跟隨與不跟隨 dialog 焦點的規則。
+
+## 後記
+
+上文所指的 [fluxdep README](../../lib/zcu_tools/gui/app/fluxdep/README.md)〈跟隨遠端操作〉不在調查基準 `7fe0aa5eb`。該節隨實作在 `2fd4526c5` 首次加入，完整對照見該 commit 的 README。

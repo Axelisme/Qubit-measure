@@ -1,11 +1,9 @@
-"""McpBridge — the shared transport for the GUI apps' MCP servers.
+"""McpBridge — TCP transport from the Measure MCP server to the GUI.
 
-Each GUI app ships a small ``mcp_server.py`` launched standalone (``python
-.../mcp_server.py`` per ``.mcp.json``, stdio transport). They all need the same
-plumbing to bridge an MCP host (Claude / Gemini / VS Code) to a live GUI's
-``NdjsonRpcEndpoint`` over a single persistent TCP socket. This module owns that
-plumbing; it knows nothing of any app's method set, version guard, operations,
-or diagnostics.
+The Measure entry point is ``python -m mcp_servers.measure``. The MCP host talks
+to the server over stdio. This bridge talks to the GUI's ``NdjsonRpcEndpoint``
+over one persistent TCP socket and can launch a GUI subprocess. It does not
+own the app's methods, version guard, operations or diagnostics.
 
   - :class:`McpBridge` holds one process's socket state (the socket, the
     reader thread, the RID condition + pending-reply map, the launched GUI
@@ -20,11 +18,9 @@ or diagnostics.
     Tool generation and the MCP stdio loop live in
     :mod:`zcu_tools.mcp.core.stdio_server`.
 
-App-specific policy stays with each app: the read-only apps wrap
-``send_rpc_raw`` in a thin error-raising ``send_gui_rpc`` and drop events;
-measure-gui's session composes ``send_rpc_raw`` with its optimistic-concurrency
-guard, operation tracking, and hand-written tools. It does not subscribe to push
-events; operation request/reply supplies Stop feedback.
+The Measure MCP session wraps ``send_rpc_raw`` to handle errors and track
+operations. It does not subscribe to push events; operation request/reply
+supplies Stop feedback.
 
 Threading:
   - Main (stdio) thread: reads MCP request lines, dispatches into tool handlers,
@@ -393,7 +389,6 @@ class McpBridge:
                 )
 
     def _deliver_event(self, msg: dict[str, Any]) -> None:
-        # Preserve the drop-if-None semantics: read-only apps wire no on_event.
         if self._on_event is not None:
             self._on_event(msg)
 
@@ -782,10 +777,8 @@ class McpBridge:
         """Stop the GUI subprocess this bridge launched (own-cleanup use).
 
         ``shutdown_rpc`` (e.g. ``"app.shutdown"``) is tried first for a clean
-        in-app quit if the app exposes one; else an OS signal closes it. Apps
-        that observe a user-driven GUI do NOT expose stop as an agent tool —
-        this exists for the MCP server's own exit cleanup so a server-launched
-        GUI is not orphaned.
+        in-app quit if the app exposes one; else an OS signal closes it. This
+        is server cleanup, not a command to close an attached user-launched GUI.
 
         Returns a machine-readable outcome ``{"exited": bool, "note": str}`` so
         callers branch on ``exited`` instead of string-matching the prose

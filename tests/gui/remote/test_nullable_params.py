@@ -1,7 +1,7 @@
 """Nullable parameter declarations through schema and in-process dispatch."""
 
 import json
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 import pytest
@@ -13,6 +13,8 @@ from zcu_tools.gui.remote.method_spec import MethodSpec, build_method_registry
 from zcu_tools.gui.remote.param_spec import JsonType, ParamSpec, build_input_schema
 from zcu_tools.gui.remote.rpc_endpoint import ClientLink, ControlOptions
 from zcu_tools.gui.remote.wire import Request
+
+from tests.gui._remote_fakes import ImmediateOwnerScheduler
 
 
 @pytest.mark.parametrize(
@@ -56,19 +58,6 @@ def test_nullable_schema_preserves_enum_and_untyped_json() -> None:
     json_schema = build_input_schema((ParamSpec("base", JsonType.JSON, nullable=True),))
     assert json_schema.get("required") == ["base"]
     assert json_schema["properties"]["base"] == {}
-
-
-class ImmediateOwnerScheduler:
-    """Deliver synthetic dispatch on the calling owner thread."""
-
-    def is_owner_thread(self) -> bool:
-        return True
-
-    def post(self, callback: Callable[[], None]) -> None:
-        callback()
-
-    def call[T](self, callback: Callable[[], T]) -> T:
-        return callback()
 
 
 @dataclass

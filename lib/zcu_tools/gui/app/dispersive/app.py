@@ -53,9 +53,11 @@ class DispersiveGuiBehavior(GuiRuntimeBehavior):
     def assemble(self, control: ControlOptions | None) -> GuiAssembly:
         """Build the local controller and window on the Qt thread.
 
-        The runtime passes None for control. Window construction errors propagate.
+        Pass None for control. Non-None control options raise ValueError before
+        assembly. Window construction errors propagate.
         """
-        del control
+        if control is not None:
+            raise ValueError(f"{self.spec.app_name} does not support remote control")
         from zcu_tools.gui.app.dispersive.controller import Controller
         from zcu_tools.gui.app.dispersive.event_bus import EventBus
         from zcu_tools.gui.app.dispersive.state import DispersiveState

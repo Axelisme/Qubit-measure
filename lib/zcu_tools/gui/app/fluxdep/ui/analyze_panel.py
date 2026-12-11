@@ -711,8 +711,7 @@ class AnalyzePanelWidget(QWidget):
         )
         chooser.setOption(QFileDialog.Option.DontUseNativeDialog)
         chooser.setFileMode(QFileDialog.FileMode.ExistingFile)
-        # Non-blocking open() keeps the Qt event loop (and the control socket)
-        # responsive; while it is open the owner turn still sees a Local modal.
+        # Deliver the chosen path on fileSelected without a nested event loop.
         chooser.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         chooser.fileSelected.connect(self._db_edit.setText)
         # Hold a reference so open()'s immediate return doesn't let it be GC'd.

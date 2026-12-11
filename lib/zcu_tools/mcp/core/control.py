@@ -1,4 +1,4 @@
-"""Identity handshake helpers for the two writable GUI MCP frontends."""
+"""Identity handshake helpers for GUI remote control."""
 
 from __future__ import annotations
 

@@ -2,10 +2,8 @@
 
 Holds the single-flow analysis pipeline's state: the fluxonium inputs read from
 a selected predictor file, the one loaded one-tone spectrum, its preprocessing result, and
-the ``g`` / ``bare_rf`` tuning + fit state, plus the optimistic-concurrency
-``VersionTable``. Like fluxdep-gui / measure-gui, every State write happens only
-on the Qt main thread; workers never mutate State directly (their only side
-effect is emitting a Qt signal whose main-thread slot writes here).
+the ``g`` / ``bare_rf`` tuning and fit state. ``VersionTable`` records changes to
+those stage resources. Only the State owner writes results.
 
 Unlike fluxdep (a *collection* of spectra), dispersive is single-onetone /
 single-flow, so the aggregate holds one ``onetone`` rather than a dict. The
@@ -24,10 +22,7 @@ from zcu_tools.analysis.spectrum import SpectrumData
 from zcu_tools.gui.app.analysis_project.entry import AnalysisTarget
 from zcu_tools.gui.owner import OwnerThreadGuard
 
-# VersionTable is the shared optimistic-concurrency mechanism (app-agnostic);
-# re-exported so ``state.VersionTable`` stays resolvable. dispersive's key set
-# (project / onetone / preprocess / fit) is documented beside the *_VERSION_KEY
-# constants below.
+# Re-export the shared counter type. Dispersive owns the keys documented below.
 from zcu_tools.gui.version_table import (
     VersionTable as VersionTable,  # (re-export)
 )

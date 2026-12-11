@@ -33,9 +33,7 @@ _GENERATED_RPC_TRANSPORT_SLACK_SECONDS = 1.0
 # The type of a generated/override MCP tool entry.
 Tool = dict[str, Any]
 ToolTable = dict[str, Tool]
-# A function issuing one GUI RPC and returning the result dict (raises on error).
-# Read-only apps pass a thin wrapper over McpBridge.send_rpc_raw; measure-gui
-# passes its guarded send_gui_rpc.
+# Issue one GUI RPC and return the result dict, or raise on error.
 SendFn = Callable[..., dict[str, Any]]
 
 
@@ -43,9 +41,8 @@ SendFn = Callable[..., dict[str, Any]]
 class McpServerConfig:
     """The minimal config the stdio loop + tool generation need.
 
-    ``tool_prefix`` is the wire-method -> tool-name prefix (e.g. ``fluxdep_``). A
-    no-subprocess server needs only this; the GUI bridges add the launch fields
-    via :class:`MCPBridgeConfig`.
+    ``tool_prefix`` is prepended to generated tool names; Measure leaves it
+    empty. :class:`MCPBridgeConfig` adds GUI launch fields.
     """
 
     tool_prefix: str
