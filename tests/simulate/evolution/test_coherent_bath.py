@@ -1,7 +1,4 @@
-"""Common-bath evolution with a flipping spectator, through the Engine seam.
-
-Remove the driven DOP853 migration pin when DOP853 starts applying groups.
-"""
+"""Common-bath evolution with a flipping spectator, through the Engine seam."""
 
 from contextlib import closing
 from dataclasses import replace
@@ -12,6 +9,7 @@ from numpy.typing import NDArray
 from zcu_tools.simulate import baths, evolution, routing
 
 from ._engine import batch, track
+from .contract.reference import converged_reference
 
 _QUBIT_GHZ = 0.08
 _QUBIT_RELAXATION = 0.04  # ns^-1
@@ -202,33 +200,39 @@ def test_grouped_evolution_is_covariant_under_eigenvector_phases() -> None:
     )
 
 
-def test_unmigrated_dop853_ignores_groups_during_a_drive() -> None:
+@pytest.mark.parametrize("family", ["dop853", "t6"])
+def test_grouped_bath_transfers_coherence_during_a_drive(family: str) -> None:
     drive = np.asarray(
         np.kron(np.array([[0, 0.01], [0.01, 0]]), np.eye(2)), dtype=np.complex128
     )
     model = replace(
-        _model(0.0, 0.06, 0.10),
+        _model(0.13, 0.06, 0.10),
         drives=(evolution.SecularDrive("drive", drive, np.zeros_like(drive)),),
+        # Unequal line phases test the complex transfer coefficient. The ZZ
+        # detuning gives source and target coherences different H0 frequencies.
+        coherence_groups=(
+            ((1, 0, complex(np.sqrt(0.06))), (3, 2, 1j * np.sqrt(0.06))),
+            ((0, 1, complex(np.sqrt(0.10))), (2, 3, -1j * np.sqrt(0.10))),
+        ),
     )
-    ungrouped = replace(model, coherence_groups=())
-    initial = _initial(0.0)
     duration = 3.0
-    envelope = evolution.EnvelopeSpec(
-        "sampled", np.array([1.0, 0.5]), np.array([0.0, duration])
+    envelope = (
+        evolution.EnvelopeSpec("constant")
+        if family == "t6"
+        else evolution.EnvelopeSpec(
+            "sampled", np.array([1.0, 0.5]), np.array([0.0, duration])
+        )
     )
     pulse = track(1, envelope, duration=duration)
     timeline = replace(batch(1, duration=duration), tracks=(pulse,))
     with (
-        closing(evolution.ModelSource(initial, lambda level: model)) as grouped,
-        closing(evolution.ModelSource(initial, lambda level: ungrouped)) as split,
+        closing(evolution.ModelSource(_initial(0), lambda _: model)) as source,
         closing(evolution.Engine(1, backend="cpu")) as engine,
     ):
-        result = routing.evolve(engine, grouped, (timeline,), families=("dop853",))
-        independent = routing.evolve(
-            engine, split, (timeline,), families=("dop853",)
-        ).densities
-    assert result.paths.segments_by_kernel == {"dop853": 1}
-    np.testing.assert_allclose(result.densities, independent, rtol=0, atol=1e-13)
+        result = routing.evolve(engine, source, (timeline,), families=(family,))
+        reference = converged_reference(source, timeline)
+    assert result.paths.segments_by_kernel == {family: 1}
+    np.testing.assert_allclose(result.densities, reference.density, rtol=0, atol=1e-3)
 
 
 def test_echo_continuation_refocuses_stark_detuning_but_not_spectator_switches() -> (

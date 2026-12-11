@@ -115,7 +115,8 @@ def _full_dissipator(rho, models, model):
 @njit(nogil=True, cache=True)
 def _rhs(time, state, context):
     drive, h, product, derivative = context
-    size = drive.models.energies.shape[1]
+    models, model = drive.models, drive.model
+    size = models.energies.shape[1]
     rho = state.reshape(size, size)
     fill_hamiltonian(time, drive, h)
     # A density and every real-weighted Runge--Kutta stage are Hermitian.
@@ -127,18 +128,22 @@ def _rhs(time, state, context):
                 -2j
                 * np.pi
                 * (product[target, source] - product[source, target].conjugate())
-                - drive.models.decay[drive.model, target, source] * rho[target, source]
+                - models.decay[model, target, source] * rho[target, source]
             )
         for source in range(size):
             derivative[target, target] += (
-                drive.models.rates[drive.model, target, source] * rho[source, source]
+                models.rates[model, target, source] * rho[source, source]
             )
-    if (
-        drive.models.jump_offsets[drive.model + 1]
-        > drive.models.jump_offsets[drive.model]
+    if models.jump_offsets[model + 1] > models.jump_offsets[model]:
+        derivative += _full_dissipator(rho, models, model)
+    flat = derivative.ravel()
+    for term in range(
+        models.transfer_offsets[model], models.transfer_offsets[model + 1]
     ):
-        derivative += _full_dissipator(rho, drive.models, drive.model)
-    return derivative.ravel()
+        flat[models.transfer_target[term]] += (
+            models.transfer_coefficient[term] * state[models.transfer_source[term]]
+        )
+    return flat
 
 
 @njit(nogil=True, cache=True)
@@ -168,6 +173,26 @@ def _run(data, chain_rows, states, controls):
     # Cache the linked solver behind a callback-free signature. Passing compiled
     # callables from Python gives Numba process-specific specialization keys.
     run_chain(_rhs, _lab_context, data, chain_rows, states, controls)
+
+
+@njit(nogil=True, cache=True, inline="always")
+def _add_interaction_transfer(derivative, state, phases, models, model):
+    size = len(phases)
+    for term in range(
+        models.transfer_offsets[model], models.transfer_offsets[model + 1]
+    ):
+        target, source = models.transfer_target[term], models.transfer_source[term]
+        ti, tj = divmod(target, size)
+        si, sj = divmod(source, size)
+        # Rotate the receiving pair and undo the rotation of the donating pair.
+        receiving = phases[ti] * phases[tj].conjugate()
+        donating = phases[si] * phases[sj].conjugate()
+        derivative[target] += (
+            models.transfer_coefficient[term]
+            * receiving
+            * donating.conjugate()
+            * state[source]
+        )
 
 
 @njit(nogil=True, cache=True)
@@ -219,7 +244,9 @@ def _interaction_rhs(time, state, context):
         # it back. This transforms the recycling and anticommutator together.
         rotation = phases[:, None] * phases.conj()[None, :]
         derivative += rotation * _full_dissipator(rotation.conj() * rho, models, model)
-    return derivative.ravel()
+    flat = derivative.ravel()
+    _add_interaction_transfer(flat, state, phases, models, model)
+    return flat
 
 
 @njit(nogil=True, cache=True)
@@ -339,7 +366,7 @@ class DOP853Kernel:
             )
             for key in keys
         ]
-        return prepare_models(models)
+        return prepare_models(models, include_transfer=True)
 
     def guard_prepared(
         self,
@@ -470,9 +497,16 @@ def _report_cpu_tableaux(
         routing.ran_cpu_dop853(name, len(rows), count)
 
 
-def prepare_models(models: list[SecularModel]) -> DOP853Prepared:
-    """Copy secular operators for direct endpoints, without kernel selection."""
-    return DOP853Prepared(pack_models(models))
+def prepare_models(
+    models: list[SecularModel], *, include_transfer: bool = False
+) -> DOP853Prepared:
+    """Copy equal-size model operators for direct endpoints; reject size mismatch.
+
+    Set include_transfer for the full secular bath, or leave it false for
+    element-wise fractional tails of families that have not migrated.
+    """
+    # ADR-0086: pack the shared bath terms instead of deriving them in DOP853.
+    return DOP853Prepared(pack_models(models, include_transfer=include_transfer))
 
 
 def advance_endpoints(

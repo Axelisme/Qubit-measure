@@ -53,6 +53,7 @@ OPENCL_CASES = (
     "sampled_gaussian_960",
     "sampled_cosine",
     "sampled_gaussian_960_long",
+    "sampled_grouped_bath",
 )
 
 
@@ -633,7 +634,52 @@ def single_tone_sideband_case() -> AccuracyCase:
     )
 
 
+def _grouped_opencl_case() -> AccuracyCase:
+    # The spectator flips across complex jump amplitudes. The unequal gaps
+    # of the two qubit coherences make their relative H0 phase time-dependent.
+    up, down = 0.004, 0.007
+    rates = np.zeros((4, 4))
+    rates[1, 0] = rates[3, 2] = up
+    rates[0, 1] = rates[2, 3] = down
+    drive = np.zeros((4, 4), dtype=np.complex128)
+    drive[0, 2] = drive[2, 0] = drive[1, 3] = drive[3, 1] = 0.004
+    model = SecularModel(
+        (0,),
+        "accuracy-sampled-grouped-bath",
+        np.array([0.0, 0.029, 0.083, 0.1145]),
+        np.eye(4, dtype=complex),
+        (SecularDrive("drive", drive, np.zeros_like(drive)),),
+        rates,
+        np.zeros_like(rates),
+        coherence_groups=(
+            ((1, 0, complex(np.sqrt(up))), (3, 2, 1j * np.sqrt(up))),
+            ((0, 1, complex(np.sqrt(down))), (2, 3, -1j * np.sqrt(down))),
+        ),
+    )
+    initial = np.array([1, 0, 1j, 0]) / np.sqrt(2)
+    duration = 120.0
+    batch = timeline(1, duration)
+    envelope = EnvelopeSpec(
+        "sampled", np.array([0.2, 1.0 + 0.3j, 0.4]), np.linspace(0, duration, 3)
+    )
+    tracks = (
+        drive_track(batch, envelope, frequency=0.083, gain=0.25),
+        drive_track(batch, envelope, frequency=0.11, gain=0.2),
+    )
+    return AccuracyCase(
+        "sampled_grouped_bath",
+        ModelSource(
+            np.outer(initial, initial.conj()), lambda level: replace(model, level=level)
+        ),
+        replace(batch, tracks=tracks),
+        ("dop853",),
+        interaction_max_step_ns=0.5,
+    )
+
+
 def _opencl_case(name: str) -> AccuracyCase:
+    if name == "sampled_grouped_bath":
+        return _grouped_opencl_case()
     large_model = name == "sampled_gaussian_960"
     long = name == "sampled_gaussian_960_long"
     cosine = name == "sampled_cosine"

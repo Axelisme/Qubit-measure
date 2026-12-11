@@ -54,17 +54,40 @@ class _Model(NamedTuple):
     energies: NDArray[np.float64]
     operators: NDArray[np.complex64]
     bath: NDArray[np.float32]
+    transfer_offsets: NDArray[np.int32]
+    transfer_sources: NDArray[np.int32]
+    transfer_coefficients: NDArray[np.complex64]
 
 
 def _pack_model(models: Models, key: int, ports: NDArray[np.int64]) -> _Model:
     if models.jump_offsets[key + 1] > models.jump_offsets[key]:
         raise ValueError("OpenCL DOP853 does not support explicit collapse operators")
+    # ADR-0078: pack the shared bath terms without rederiving them on device.
+    # Group the owner's terms by receiving density entry so each lane can
+    # gather contributions to the entries it already owns.
+    terms = slice(models.transfer_offsets[key], models.transfer_offsets[key + 1])
+    targets = models.transfer_target[terms]
+    offsets = np.zeros(models.rates[key].size + 1, dtype=np.int32)
+    if targets.size:
+        order = np.argsort(targets, kind="stable")
+        counts = np.bincount(targets, minlength=offsets.size - 1)
+        np.cumsum(counts, dtype=np.int32, out=offsets[1:])
+        sources = models.transfer_source[terms][order].astype(np.int32)
+        coefficients = models.transfer_coefficient[terms][order].astype(np.complex64)
+    else:
+        # OpenCL rejects zero-byte buffers. All offsets are zero, so the
+        # placeholder entries are never read by the device.
+        sources = np.zeros(1, dtype=np.int32)
+        coefficients = np.zeros(1, dtype=np.complex64)
     return _Model(
         models.energies[key],
         np.stack((models.x[key, ports], models.y[key, ports]), axis=1).astype(
             np.complex64
         ),
         np.stack((models.rates[key], models.decay[key])).astype(np.float32),
+        offsets,
+        sources,
+        coefficients,
     )
 
 

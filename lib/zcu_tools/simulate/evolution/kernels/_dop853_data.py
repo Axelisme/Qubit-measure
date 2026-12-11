@@ -10,17 +10,21 @@ from .._envelope import sample_value
 from ..kernel import SegmentTable
 from ..secular import SecularModel
 from ._dop853_intervals import Interval, playback_time
-from ._secular import coherence_decay
+from ._secular import secular_bath_ode
 
 
 class Models(NamedTuple):
     """Read-only secular arrays packed over models (k), size M and ports P.
 
-    energies: (k,M) GHz; rates/decay: (k,M,M) directional rates and total
-    coherence loss per ns. x/y: (k,P,M,M) drive quadratures in GHz. basis:
-    (k,M,M) eigenvectors in fixed coordinates. ports: (k,) valid port counts.
-    jumps/jumps_adjoint: (sum L counts,M,M), complex L and L†, keyed by
-    jump_offsets (k+1,). loss: (k,M,M), sum L†L, or empty without jumps.
+    energies: (k,M) GHz; rates/decay: (k,M,M) in ns^-1. The off-diagonal
+    entries of Q are in rates (diagonal zero); decay stores coherence loss
+    off the diagonal and -diag(Q) on the diagonal. x/y: (k,P,M,M) drive
+    quadratures in GHz. basis: (k,M,M) eigenvectors in fixed coordinates.
+    ports: (k,) valid port counts. jumps/jumps_adjoint: (sum L counts,M,M),
+    complex L and L† keyed by jump_offsets (k+1,). loss: (k,M,M), sum L†L,
+    or empty without jumps. transfer_offsets (k+1,) delimit each model's
+    cross terms in transfer_target, transfer_source (row-major flat density
+    indices) and transfer_coefficient (complex, ns^-1).
     """
 
     energies: NDArray[np.float64]
@@ -34,6 +38,10 @@ class Models(NamedTuple):
     jumps: NDArray[np.complex128]
     jumps_adjoint: NDArray[np.complex128]
     loss: NDArray[np.complex128]
+    transfer_offsets: NDArray[np.int64]
+    transfer_target: NDArray[np.int64]
+    transfer_source: NDArray[np.int64]
+    transfer_coefficient: NDArray[np.complex128]
 
 
 class Segments(NamedTuple):
@@ -76,8 +84,14 @@ class Context(NamedTuple):
     interval: Interval
 
 
-def pack_models(models: list[SecularModel]) -> Models:
-    """Copy equal-size secular models to read-only arrays; reject size mismatch."""
+def pack_models(
+    models: list[SecularModel], *, include_transfer: bool = False
+) -> Models:
+    """Copy equal-size secular models to read-only arrays; reject size mismatch.
+
+    Migrated families request sparse common-bath terms with include_transfer.
+    Other callers keep the element-wise approximation.
+    """
     size = len(models[0].energies_ghz) if models else 0
     if any(len(model.energies_ghz) != size for model in models):
         raise ValueError("DOP853 models must share a state dimension")
@@ -90,10 +104,23 @@ def pack_models(models: list[SecularModel]) -> Models:
     y = np.zeros_like(x)
     basis = np.empty((count, size, size), dtype=np.complex128)
     ports = np.empty(count, dtype=np.int64)
+    transfer_offsets = np.zeros(count + 1, dtype=np.int64)
+    targets: list[NDArray[np.int64]] = []
+    sources: list[NDArray[np.int64]] = []
+    coefficients: list[NDArray[np.complex128]] = []
     for index, model in enumerate(models):
         energies[index] = model.energies_ghz
-        rates[index] = model.rates_per_ns
-        decay[index] = coherence_decay(model)
+        bath = secular_bath_ode(model, include_transfer=include_transfer)
+        # Q's diagonal already enters the RHS as -decay[i,i] * rho[i,i].
+        rates[index] = bath.population_generator
+        np.fill_diagonal(rates[index], 0)
+        decay[index] = bath.coherence_decay
+        terms = len(bath.transfer_coefficient)
+        transfer_offsets[index + 1] = transfer_offsets[index] + terms
+        if terms:
+            targets.append(bath.transfer_target)
+            sources.append(bath.transfer_source)
+            coefficients.append(bath.transfer_coefficient)
         basis[index] = model.eigenvectors
         ports[index] = len(model.drives)
         for port, drive in enumerate(model.drives):
@@ -110,7 +137,23 @@ def pack_models(models: list[SecularModel]) -> Models:
             loss[index] += jump.conj().T @ jump
     adjoint = np.ascontiguousarray(jumps.conj().swapaxes(1, 2))
     packed = Models(
-        energies, rates, decay, x, y, basis, ports, jump_offsets, jumps, adjoint, loss
+        energies,
+        rates,
+        decay,
+        x,
+        y,
+        basis,
+        ports,
+        jump_offsets,
+        jumps,
+        adjoint,
+        loss,
+        transfer_offsets,
+        np.concatenate(targets) if targets else np.empty(0, dtype=np.int64),
+        np.concatenate(sources) if sources else np.empty(0, dtype=np.int64),
+        np.concatenate(coefficients)
+        if coefficients
+        else np.empty(0, dtype=np.complex128),
     )
     for array in packed:
         array.setflags(write=False)
