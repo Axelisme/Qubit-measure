@@ -72,7 +72,7 @@ ADR 宣告 package 之間的依賴方向時，同時在 `.importlinter` 建立�
 
 - [0068 — 遠端前端、傳輸與 agent 介面](0068-remote-transport.md)：共用傳輸、holder dispatch、RPC／MCP 與事件錯誤投影。局部等待策略見 [Fluxdep Auto Align／search](../../lib/zcu_tools/gui/app/fluxdep/README.md#auto-align-與-search-的等待)與 [Measure MCP `device_setup`](../../lib/zcu_tools/mcp/measure/README.md#device-setup-的等待)。
 - [0070 — GUI 與 agent 的控制身份](0070-control-identity.md)：Measure／fluxdep 單一 holder、固定連線身份、控制權交接與 GUI 寫入保護。Measure 的局部呈現見[錯誤通知](../../lib/zcu_tools/gui/app/measure/ui/README.md#錯誤通知)。
-- [0075 — Agent 介面分層](0075-agent-interface-layers.md)：Agent 介面分層、共用 async host、顯式 Scope 與跨層 writeback。局部規則見 [Fluxdep 的流程依賴](../../lib/zcu_tools/gui/app/fluxdep/README.md#fluxdep-的依賴模型不是跨-app-原則)。
+- [0075 — Agent 介面分層](0075-agent-interface-layers.md)：Agent 介面分層、共用 async host、顯式 Scope 與跨層 writeback。[L3 跨實驗整合分析](0075-agent-interface-layers.md#l3-跨實驗整合分析)說明 agent 何時直接用腳本，以及 GUI 何時開遠端控制。
 
 ## Persistence
 

@@ -21,11 +21,9 @@ second authority or version table. Authentication, exposure, domain validation,
 busy checks and source-bound operations remain independent. Readonly apps do not
 inject writable control authority.
 
-RPC remains the app's basic control interface. Fluxdep MCP composes several RPCs
-into a decision tool and summarizes the app's full projections. The app owns
-prerequisites, drafts, publication, fit freshness and rendering; shared remote does
-not infer them. Readonly render methods return evidence without opening a Session.
-The same owner renderer supplies the GUI and MCP evidence.
+RPC remains the app's basic control interface. Measure MCP composes RPCs into
+tools without duplicating the app's state or validation. The Measure GUI owner
+supplies analysis figures to both the GUI and MCP.
 
 `NdjsonRpcEndpoint.reply_ok(on_complete=...)` binds a single reply's terminal
 send callback at enqueue. `ReplyDelivery.DELIVERED` means every byte of the success frame

@@ -2,15 +2,14 @@
 
 **讀者：** framework-dev。通量頻譜分析 GUI 的狀態、互動與搜尋分工。
 
-MCP 組合根位於 `mcp_servers/fluxdep.py`，stdio 實作位於 `zcu_tools.mcp.fluxdep.server`；本 package 只包含 GUI app、
-state/services/UI 與和 `ui/` 平級的 GUI-process remote driving adapter。Import path 固定為
-`zcu_tools.gui.app.fluxdep.*`。
+本 package 包含 GUI app、state、services、UI 與 GUI-process RPC adapter。Import path 固定為
+`zcu_tools.gui.app.fluxdep.*`。Agent 做分析時直接呼叫 lib 的分析工具，見 [ADR-0075](../../../../../docs/adr/0075-agent-interface-layers.md#l3-跨實驗整合分析)。
 
 ## Module purpose
 
 獨立的分析型 GUI，承接 `notebook_md/analysis/fluxdep_fit.md` 的 fluxonium 能譜擬合
 流程。**領域層獨立於 measure-gui**：自己的 state / services /
-互動 widget / skill，與 measure-gui 領域零耦合。**共用機制（transport + event）位於
+互動 widget，與 measure-gui 領域零耦合。**共用機制（transport + event）位於
 `gui/remote`（`NdjsonRpcEndpoint`、`MethodSpec`）與
 `gui/event_bus`（`BaseEventBus`/`BasePayload`），三個 app 共用一份**；domain 仍各
 app 自帶（version table、worker 模式等仍 per-app）。
@@ -19,7 +18,16 @@ app 自帶（version table、worker 模式等仍 per-app）。
 
 ## Pipeline
 
-分析以決策點組織，步驟可反覆執行，順序由人或 agent 決定。資料依賴仍是對齊 → 採樣 → Filter → fit。下圖列出資料依賴，使用者可反覆操作各決策點：
+分析步驟可反覆執行。資料依賴是對齊 → 採樣 → Filter → fit。
+
+| 階段 | GUI 元件 |
+| --- | --- |
+| J1 資料可用性 | Spectra 的載入對話框與頻譜預覽 |
+| J2 對齊 | Spectra → Align 的 LinePicker |
+| J3 採樣 | Spectra → Sample 的 OneTone slider 或 TwoTone brush |
+| J4 躍遷假設與搜尋 | Fit → Search 的資料庫、參數範圍與 transitions 表單 |
+| J5 驗收 | Fit → Show 的結果疊圖與診斷圖 |
+| J6 剔除 | Fit → Filter 的跨譜選取器 |
 
 ```
 載入 hdf5 spectrum(OneTone/TwoTone)
@@ -67,7 +75,7 @@ P1 只在 component receipt 為 written 時核對單位。目標取 planner 的 
 不以 context.default_device 或資料的 device 代替 receipt.device。未開 target、未設定 planner 或 skipped receipt 不增加限制。
 不符時保留原 State 與版本，不發布事件，指名儀器與兩個單位，不換算、不解析 component 或 plan.fields。Export 仍在任何輸出前重查。
 Predictor skipped 或 frame=None 不取消單位相符的合法 P1。
-GUI status 與 RPC／MCP 的 `flux_writeback` 只描述 component P1。
+GUI status 與 RPC 的 `flux_writeback` 只描述 component P1。
 獨立的 `predictor_writeback` 描述 predictor，兩者均為 written／skipped、目標 device 與原因，不新增 partial。
 資料可能經歷 flux jump，app 對齊不代表目前 component offset。
 只有量測 fluxdep writeback 會另提預設勾選的 offset，扣除其他儀器在 Run snapshot 的貢獻。
@@ -130,7 +138,7 @@ AnalyzePanel 是 **MainWindow 持有的單例**（第一次進 Fit 頁時建立�
 共用 `analysis_project.native` 擁有 `NativeSpectrumSelection` 與 `read_spectrum_source`。
 共用 `analysis_project.native_dialog` 擁有 `NativeDeviceChoices` 與 `NativeSpectrumDialog`，
 不取得 component 或 predictor。Fluxdep 的 `ui.load_dialog.LoadSpectrumDialog` 只加 Type、Inherit 與 alignment overlay。
-Native dialog 與 RPC/MCP 都明示 variable、device_axis、device。Dialog 只在變數／頻率軸唯一時預選。
+Native dialog 與 RPC 都明示 variable、device_axis、device。Dialog 只在變數／頻率軸唯一時預選。
 有可用 context 時，儀器選項來自 frame.devices；無 target 或 provider 不可用時，只保留 unnamed_device。
 Provider 錯誤指名 component 與 kind，dialog 顯示錯誤，service 也記錄 placeholder 載入的原因。
 外部 Labber 來源保留 unnamed_device/native，不使用 native 的身分選項。
@@ -153,13 +161,11 @@ TwoTone preview completion 只更新 presentation；Session 與 spectrum points 
 [診斷圖 builder](../../../plotting/fluxdep/README.md) 回傳原生 Agg Figure。
 診斷圖失敗另報 warning，結果與 export 仍可用。
 
-### Remote RPC 與 MCP
+### Remote RPC
 
 共用 remote 擁有 route、owner marshal 與 holder admission，endpoint 擁有 socket、
 framing、authentication 與回覆交付。詳見 [remote README](remote/README.md) 與 ADR-0070。
 
-MCP entrypoint 使用共用 bridge，手寫工具組裝基礎 RPC 並摘要資料，control tools 轉送同一
-authority。MCP 不訂閱業務 event-push，不維護另一套 holder 或 operation registry。
 RPC clients 輪詢 `spectrum.list`、`spectrum.snapshot(name)`、`selection.snapshot` 與
 `fit.result` 讀取目前狀態。Search 使用 `fit.search` 回傳的 token 呼叫
 `operation.await(token, timeout)`；逾時可再次等待，完成後重讀 `fit.result`。
@@ -171,13 +177,11 @@ Fluxdep 沒有硬體緊急 Stop，使用者必須先點燈收回再取消。
 
 #### Auto Align 與 search 的等待
 
-Auto Align 與 search 中途沒有 agent 可影響結果的判斷。兩者沿用 [ADR-0075〈長操作看 agent 中途能否影響結果〉](../../../../../docs/adr/0075-agent-interface-layers.md#長操作看-agent-中途能否影響結果) 的共用等待規則，由 MCP 等到操作結束才回覆。
-
-GUI 持有 context lifetime、operation、完整 inputs、recorded quality 與 fit freshness。GUI Show 和 MCP 使用同一 fit renderer。MCP 不回過期結果的疊圖，GUI 仍顯示過期與原因。
+GUI 持有 context lifetime、operation、完整 inputs、recorded quality 與 fit freshness。RPC caller 可用 `operation.await` 等待 search，再讀結果。Show 標示過期結果及原因。
 
 ### 跟隨遠端操作
 
-依 [ADR-0075](../../../../../docs/adr/0075-agent-interface-layers.md#tool-即意圖)，視窗顯示成功 RPC 命令的目標：
+視窗顯示成功 RPC 命令的目標：
 
 | 命令 | 顯示 |
 | --- | --- |
@@ -204,16 +208,6 @@ Hide 或 detach 不取消，重新 activate 讀 owner snapshot。
 
 [Search owner](search.py) · [Fit service](services/fit.py) · [依賴圖與版本](state.py)
 
-#### Fluxdep 的依賴模型不是跨 app 原則
-
-**規則。** Fluxdep 的流程依賴與品質判定是 app 的契約，不升成共用 MCP 原則。
-
-**例子。** Alignment → points → Filter → fit 決定下游失效；recorded quality、過期圖與匯出限制由 Fluxdep owner 管理，見[本頁的等待規則](#auto-align-與-search-的等待)與 [Fluxdep MCP README](../../../mcp/fluxdep/README.md#fit-and-recorded-evidence)。
-
-**邊界。** 其他 app 按各自的需求決定失效模型，不套用 Fluxdep 的依賴鏈。
-
-**依據。** 2026-10-12，使用者對提升為通用範式裁定：「這點還不確定，先不進範式。」見 [Fluxdep MCP 設計](../../../../../docs/discussions/2026-10-12-fluxdep-mcp-design.md#討論中使用者的判斷與修正)。
-
 ### Checkpoints and export
 
 Processed restore 是採點後的 checkpoint，包含零點完成譜。
@@ -229,5 +223,4 @@ Export 不變更分析資料或版本。失敗保留已成功的輸出，後續�
 
 ## Entry points
 
-- `python -m apps.fluxdep`，啟動（`--control-port` 開 RPC 給 agent/MCP）。
-- `.mcp.json` 註冊 `fluxdep-gui` MCP server。Agent 流程入口是 [run-fluxdep-gui skill](../../../../../.agents/skills/run-fluxdep-gui/SKILL.md)，工具命令與參數由 MCP descriptions 說明；module README 不擁有操作流程。
+- `python -m apps.fluxdep`，啟動 GUI。需要指定 RPC port 時用 `--control-port`。

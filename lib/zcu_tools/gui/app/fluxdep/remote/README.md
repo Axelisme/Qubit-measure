@@ -5,12 +5,10 @@
 The adapter exposes the same Controller commands as Qt. Shared remote owns
 framing, authentication, queues and holder admission. Fluxdep supplies method
 schemas, readonly declarations, native result projection and application
-control identity. MCP consumes this contract; the GUI does not own MCP tools.
+control identity.
 
 `command_specs` exposes named sampling/Filter ParamSpec declarations from the
-same domain owners used by native plugins. MCP projects inclusive limits and
-dependent-limit descriptions from these declarations, without constructing a
-plugin, directly importing domain modules or generating one tool per command.
+same domain owners used by native plugins.
 
 Business methods require holder unless explicitly readonly. Pipeline writes,
 search cancellation and interactive commands retain domain validation and busy
@@ -100,8 +98,7 @@ source. Draft edits do not change that source; finish publishes it with alignmen
 `spectrum.render` is readonly and returns a PNG of published raw data, alignment
 lines and points without creating a session or changing display.
 
-Native pipeline and UI boundaries are in the [app README](../README.md), and MCP
-projection is in the [MCP README](../../../../mcp/fluxdep/README.md).
+Native pipeline and UI boundaries are in the [app README](../README.md).
 
 Local modal dialogs refuse owner acquisition with `local_busy` and "Local 使用中".
 Qt app adapters query the active modal on the owner turn; shared control remains

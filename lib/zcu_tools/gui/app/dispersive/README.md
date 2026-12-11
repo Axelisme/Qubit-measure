@@ -76,12 +76,7 @@ Worker 只回傳資料。Owner-thread on_done 記錄 state 並畫圖。
 計算中停用 entry/predictor 選擇，避免在途結果跨 target。
 關閉視窗前以公開 quiesce_background_work 排空背景工作。
 
-## Remote and MCP
+## Remote RPC
 
-[remote README](remote/README.md) 記錄查詢契約。
-Agent 只觀測，GUI 使用者負責 load、preprocess、tune、export。
+[remote README](remote/README.md) 記錄唯讀查詢契約。GUI 使用者負責 load、preprocess、tune、export。
 預設 port 為 8767。Dispersive 的 WIRE=7、GUI=9，與 measure 版本獨立。
-MCP 組合根位於 `mcp_servers/dispersive.py`，stdio 實作位於 `zcu_tools.mcp.dispersive.server`。
-`dispersive_launch` 使用 project_root、entry、component 啟動組合根注入的 `apps.dispersive` module。
-`dispersive_project_info` 回傳 entry/component 路徑與已選的 predictor 檔名，未選時為 null。
-MCP 不提供 load、preprocess、tune 或 export 的 mutation tools。

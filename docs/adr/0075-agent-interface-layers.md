@@ -10,7 +10,7 @@ status: accepted
 
 ## 問題
 
-Measure、workflows、fluxdep 與 dispersive 的 MCP 各有工具。Agent 需要知道從哪一層開始、在哪裡介入，以及後續步驟該去哪裡取資料。新增工具時也要知道誰負責執行與保存。
+Agent 用 Measure MCP 做量測，用腳本分析已保存的資料。Agent 需要知道從哪一層開始、在哪裡介入，以及後續步驟該去哪裡取資料。新增工具時也要知道誰負責執行與保存。
 
 ## 決策
 
@@ -24,13 +24,25 @@ Measure、workflows、fluxdep 與 dispersive 的 MCP 各有工具。Agent 需要
 | L1 GUI／Notebook | 儀器、實驗、完整 cfg、實驗參數、單次分析與保存。Agent 用 [Measure 固定工具與 RPC](../../lib/zcu_tools/mcp/measure/README.md#固定工具與-rpc) | 實驗是多步流程，agent 可在任兩步間介入 |
 | L2 Recipe | [Measure recipe 工具](../../lib/zcu_tools/mcp/measure/README.md#recipe-與-execution)操作 GUI tab，可串多個 tab 與實驗 | Agent 控制輸入、接受輸出，中途只在 recipe 明確交接時協作 |
 | L3 Workflow | [Measure workflow 工具](../../lib/zcu_tools/mcp/measure/README.md#workflow-tools)一次設定跨多組實驗；measure-gui 承載，步驟不經 measure tab | 作者決定 Ask 的位置，agent 也可用 Stop 與 tunables |
-| L3 跨實驗整合分析 | Fluxdep MCP 提供決策點工具；dispersive MCP 只讀 | Agent 驅動分析，順序不固定；程式能判斷的事不交給 agent |
+| [L3 跨實驗整合分析](#l3-跨實驗整合分析) | Agent 寫腳本呼叫 lib 的分析工具，不經 MCP。Fluxdep 與 Dispersive GUI 是使用者的工具 | Agent 判讀證據、選擇分析步驟；計算由分析工具執行 |
 
-**例子。** Overnight 或 T1 over flux 用 L3 workflow；要對多次量測、甚至多個 qubit 的資料做聯合擬合，用同層的 fluxdep。
+**例子。** Overnight 或 T1 over flux 用 L3 workflow；聯合擬合多次量測的資料用同層的分析腳本。
 
-**邊界。** Notebook 是使用者的 L1 入口，agent 目前不經 Notebook。Recipe 透過 L1 owner 操作 GUI；workflow 走實驗 runtime、自行保存。Measure-gui 與 workflow 共用程序、session、RUN lease 和 MCP server，承載細節見 [Measure GUI README](../../lib/zcu_tools/gui/app/measure/README.md#workflow-hosting)。Fluxdep 是獨立、可選的分析 app，不併入 measure 或 workflows，只讀取下層已保存的量測資料做分析。
+**邊界。** Notebook 是使用者的 L1 入口，agent 目前不經 Notebook。Recipe 透過 L1 owner 操作 GUI；workflow 走實驗 runtime、自行保存。Measure-gui 與 workflow 共用程序、session、RUN lease 和 MCP server，承載細節見 [Measure GUI README](../../lib/zcu_tools/gui/app/measure/README.md#workflow-hosting)。
 
-**依據。** 2026-10-12，使用者定下分層：「提供agent從底層到抽象層的方法，最底層是實驗環境與硬體操作，這對用戶與agent都不可直接控制，上一層是gui/notebook層級控制，包含儀器控制，實驗建立，完整cfg控制，實驗參數控制等。再上一層是recipe，將常用實驗包裝層一個參數量小的自動gui操作，其餘參數用自動推導的方式，只在需要agent時yield給agent，這樣正常使用agent只需要傳入真的需要其判斷的資訊即可。再上一層是workflow gui/mcp，包裝常用實驗流程進一次實驗執行，比如overnight實驗，或是t1 overflux實驗，只需要要一次設定，就能完成跨多組實驗的流程。同層的還有跨實驗整合分析層，比如fluxdep_fit gui/mcp，支援跨多次量測數據甚至跨多qubit的數據整合分析。」見[分層討論](../discussions/2026-10-12-agent-interface-layers.md)。Recipe 不再以參數少或單次實驗來定義，協作也不再用 `yield`，見後兩節。同日對 L0 的強制機制裁定：「有需要再加設計。」2026-10-21，使用者對承載答「我也傾向B+D」，其中 B 是嵌入 measure-gui。見 [Workflow 定位與承載](../discussions/2026-10-21-workflow-positioning-and-hosting.md)。
+**依據。** 使用者 2026-10-12 裁定分層及 L0 的存取邊界。見[分層討論](../discussions/2026-10-12-agent-interface-layers.md)。Recipe 依是否編排 GUI 操作來定義，不以參數少或單次實驗來定義；協作改用 async，見下文。使用者 2026-10-21 裁定由 measure-gui 承載 workflow。見 [Workflow 定位與承載](../discussions/2026-10-21-workflow-positioning-and-hosting.md)。
+
+### L3 跨實驗整合分析
+
+**規則。** Agent 寫腳本，直接呼叫 lib 的分析工具，不經 MCP。Fluxdep 與 Dispersive GUI 供使用者本機操作。GUI 只在進程握有 agent 無法另外取得的資源時才開遠端控制，例如硬體連線或量測 session。
+
+**例子。** Fluxdep 與 Dispersive 讀寫的是檔案。Agent 可讀取同一批量測資料與 predictor，寫出分析結果，不必控制 GUI。Measure GUI 持有硬體連線與量測 session，agent 經 Measure MCP 操作，硬體操作仍須當次授權。
+
+**邊界。** 這是本 repo 的長期規則，新 GUI 也用同一準則。若分析 GUI 開始持有腳本拿不到的資源，例如為 live plot 持有硬體連線，才重新評估遠端控制。若人與 agent 需要頻繁交接且檔案傳遞跟不上，重新評估檔案是否仍足以交接，再決定是否調整規則。
+
+**否決的選項。** 保留分析 GUI 的 MCP。不需要第二個寫入者，便不需要為共用記憶體狀態維護控制身份、寫入保護、畫面跟隨及 owner 排程。移除前 Fluxdep 的 remote 與 MCP 共 3,572 行，GUI 本體 10,037 行。2026-09-01 起至移除前，335 個 Fluxdep 相關 commit 中有 213 個修改遠端層。遠端介面也不增加分析的可測性。分析邏輯在 lib 以純函式測試，GUI 只負責操作與呈現。
+
+**依據。** 使用者 2026-12-12 裁定。原始討論未入庫。
 
 ### Agent 介入點
 
@@ -38,7 +50,7 @@ Measure、workflows、fluxdep 與 dispersive 的 MCP 各有工具。Agent 需要
 
 **例子。** `await tab.run()` 及 `await tab.analyze(stage, result=T)` 是等工作，不是問答。互動分析以 `interactive=True` 交接 GUI tab，由 agent 用 `tab_interact` 完成選取。`await tab.ask_writeback()` 才是提問；回答不會寫入，作者接受時另呼叫同步 `tab.accept_writeback(items)`。Recipe 也可以在輸入端詢問缺少的參數。Workflow 中 `await scope.call(fn)` 等一般工作，`await env.ask(question)` 才交給 agent；交接可在實驗之間或之內。
 
-**邊界。** 需要在 recipe 未交接的位置調整步驟時，改用 L1。跨實驗分析不由 workflow 決定介入點：程式管前置條件、計算與發布；agent 判讀證據、選下一步，可重做。人與 agent 共駕同一份 application state，由 [[0070]] 的 holder 寫入。Recipe 的 `target`、`reuse_tab_id`、`overrides` 是各腳本按需宣告的慣例，不是基底欄位；framework 不從 inputs 讀取開 tab 或 Reset 的兩個慣例欄位。輸入型別、`open_tab` 的角色對照、`KEEP` 與依序套用 override 的失敗契約見 [Measure recipe 輸入](../../lib/zcu_tools/mcp/measure/README.md#共用輸入與自訂步驟)。
+**邊界。** 需要在 recipe 未交接的位置調整步驟時，改用 L1。跨實驗分析不由 workflow 決定介入點：程式管前置條件、計算與發布；agent 判讀證據、選下一步，可重做。Measure 的人與 agent 共駕同一份 application state，由 [[0070]] 的 holder 寫入。Recipe 的 `target`、`reuse_tab_id`、`overrides` 是各腳本按需宣告的慣例，不是基底欄位；framework 不從 inputs 讀取開 tab 或 Reset 的兩個慣例欄位。輸入型別、`open_tab` 的角色對照、`KEEP` 與依序套用 override 的失敗契約見 [Measure recipe 輸入](../../lib/zcu_tools/mcp/measure/README.md#共用輸入與自訂步驟)。
 
 **依據。**
 - 2026-10-12，使用者區分 L1 與 L2：「L1中，每個實驗更像是一組多部流程，agent可以在中間介入。L2中實驗就是一個整體，agent只能控制輸入與接受輸出。」隨後補充：「L2不是完全無法介入中間，而是中間明確需要agent時使用yield來與agent協作。」同日指出「L3的workflow也是yield來協作。」見[分層討論](../discussions/2026-10-12-agent-interface-layers.md)。
@@ -182,7 +194,7 @@ Agent 傳給 API 的路徑參數一律寫成陣列。字串段是欄位名或 ma
 
 **規則。** RPC 提供簡單、基礎、通用的控制並回完整資料；MCP 組裝 RPC、分派階段、摘要回覆並選擇出圖時機。GUI 是唯一的業務真相，MCP 不另存業務狀態或驗證規則。
 
-**例子。** RPC 將取圖放在獨立 method；MCP 在需要證據的決策點呼叫它。
+**例子。** Measure GUI 另提供分析圖的 RPC；recipe 要求確認寫回時，MCP 才取圖附在問題上。
 
 **邊界。** 傳輸與控制身份分別見 [[0068]]、[[0070]]；MCP 到 GUI remote 的依賴受 C13 約束。
 
@@ -192,21 +204,21 @@ Agent 傳給 API 的路徑參數一律寫成陣列。字串段是欄位名或 ma
 
 **規則。** 先列 agent 必須判斷的事與需要的證據，再列完成判斷所需的工具。
 
-**例子。** Fluxdep 的決策點是資料可用性、對齊、採樣、躍遷假設、驗收與剔除。工具由這些決策點決定，不按 GUI 選單抄一份。
+**例子。** Measure recipe 自行推導預設值。需要 agent 判斷是否接受分析產生的寫回候選時，才用 Ask 交付問題與證據。
 
-**邊界。** 其餘 GUI 能力留在 RPC。Fluxdep 的決策點不強制固定順序，也可重做。
+**邊界。** MCP 不照抄 GUI 選單。其餘遠端能力留在 RPC。
 
-**依據。** 2026-10-12，使用者裁定：「mcp的功能不必完全覆蓋gui的能力，只要能滿足：agent用mcp開啟或連上fluxdep_fit gui，讀取/加入/移除新數據，錨定對稱點，生成採樣點，Export數據集與採樣結果，Restore之前的數據集與採樣結果，Filter過濾此採樣點，附帶參數擬合目標參數，查看結果。每一步不一定照順序，也不一定只有一次。」見 [Fluxdep MCP 設計](../discussions/2026-10-12-fluxdep-mcp-design.md)。
+**依據。** 使用者 2026-10-12 裁定。見 [MCP 設計範式](../discussions/2026-10-12-fluxdep-mcp-design.md#mcp-設計範式)。
 
 ### 在決策點回證據圖
 
-**規則。** 程式不能代判斷的事回證據圖，機械命令回數字摘要。設計者為各工具定預設，agent 可要求 `image=true`。GUI 與 MCP 共用 renderer 和資料。
+**規則。** 程式不能代判斷的事回證據圖，機械命令回數字摘要。各工具決定何時預設附圖、何時由 agent 要求。GUI 與 MCP 共用 renderer 和資料。
 
-**例子。** Fluxdep 的 finish 回階段圖，fit 回 Show 疊圖。
+**例子。** Measure 的 T1 recipe 在寫回題附分析曲線，讓 agent 判斷是否接受擬合值。
 
-**邊界。** Fluxdep 的過期或缺 recorded quality 的結果不回疊圖，這是 app 的結果契約，不是通則。
+**邊界。** 審查圖是該次分析的證據，不替代正式存檔。兩者的保存契約見[本篇的寫回審查圖](#recipe-寫回審查圖)。
 
-**依據。** 見 2026-10-12 的 [Fluxdep MCP 設計](../discussions/2026-10-12-fluxdep-mcp-design.md#mcp-設計範式)。
+**依據。** 見 2026-10-12 的 [MCP 設計範式](../discussions/2026-10-12-fluxdep-mcp-design.md#mcp-設計範式)。
 
 ### Recipe 等到下一個交接
 
@@ -218,25 +230,15 @@ Agent 傳給 API 的路徑參數一律寫成陣列。字串段是欄位名或 ma
 
 **依據。** 2026-12-03，使用者要求釐清 agent 何時需要等待，並確認用單一工具表達答覆與後續等待。[Recipe 交接的等待預算](../discussions/2026-12-03-recipe-handoff-wait.md)
 
-### Tool 即意圖
-
-**規則。** Fluxdep 的階段工具指定對象，呼叫即進入該階段。Agent 不管理 open、cancel 或 context id。階段以編輯命令和 finish 組成；未編輯直接 finish 表示照原樣接受，finish 回證據圖。
-
-**例子。** 成功的非唯讀命令讓 fluxdep GUI 顯示目標譜、主頁（Spectra 或 Fit）與階段，不轉移控制權。
-
-**邊界。** `project.setup` 的對象是一直可見的標頭，不切頁。切換顯示不取消其他對象的草稿；context 壽命與同對象換階段時的草稿處理由 GUI owner 決定。Measure 的 recipe cancel 入口不受影響。
-
-**依據。** 2026-10-12，使用者：「對agent來說，tool本身就是意圖，送什麼tool就切換到什麼階段。」見 [Fluxdep MCP 設計](../discussions/2026-10-12-fluxdep-mcp-design.md)。2026-11-20，使用者以「關於fluxdep gui，1A 2A」裁定跟隨主頁與階段，見 [Fluxdep GUI 跟隨 agent](../discussions/2026-11-20-fluxdep-gui-follows-agent.md)。
-
 ### 命令直接表達動作
 
 **規則。** 模式是命令參數，不設隱藏模式。能由其他命令表達的操作不另設命令。
 
-**例子。** Fluxdep 的 `move_line` 明填角色、位置與 `conjugate`，不另暴露 `swap_lines` 或 `set_tool`。
+**例子。** Measure 的 `tab_analyze` 以 `stage` 參數選 Primary 或 Post，不用另一條命令切換分析階段。
 
-**邊界。** Fluxdep 的編輯階段由 finish 結束，MCP 不暴露 `perform_on_all`、`clear` 或 `cancel`。
+**邊界。** `tab_interact` 只操作已開始的互動分析，不替 agent 啟動另一輪分析。
 
-**依據。** 見 2026-10-12 的 [Fluxdep MCP 設計](../discussions/2026-10-12-fluxdep-mcp-design.md#討論中使用者的判斷與修正)。
+**依據。** 見 2026-10-12 的 [MCP 設計範式](../discussions/2026-10-12-fluxdep-mcp-design.md#mcp-設計範式)。
 
 ### 不遷就 GUI 的操作方式
 
@@ -250,19 +252,19 @@ Agent 傳給 API 的路徑參數一律寫成陣列。字串段是欄位名或 ma
 
 ### 只回判斷所需的摘要
 
-**規則。** 逐點陣列留在 RPC 與匯出檔，MCP 回計數、範圍與差量。`changes` 只列變動欄位的 `[before, after]`；`invalidated` 投影原生 publication 的下游失效。
+**規則。** 詳細資料留在 RPC 與匯出檔，MCP 回覆只包含判斷所需的狀態、計數、範圍或變更。
 
-**例子。** 點或 mask 新增、移除用 `[added, removed]`，不混作欄位的前後值。
+**例子。** Measure recipe 的 `status` 預設回執行摘要。需要檢查完整報告與寫回收據時才要求 `detail="full"`。
 
-**邊界。** 精確值讀匯出檔。參數 schema、範圍與領域詞彙放工具描述，回覆不重複。
+**邊界。** 參數 schema、範圍與領域詞彙放工具描述，回覆不重複。
 
-**依據。** 見 2026-10-12 的 [Fluxdep MCP 設計](../discussions/2026-10-12-fluxdep-mcp-design.md#mcp-設計範式)。
+**依據。** 見 2026-10-12 的 [MCP 設計範式](../discussions/2026-10-12-fluxdep-mcp-design.md#mcp-設計範式)。
 
 ### 長操作看 agent 中途能否影響結果
 
 **規則。** Agent 在操作中能判斷且能影響結果時，回 token 並提供進度與提早停止。不能時，MCP 輪詢 RPC 到結束，不設整體上限，也不交 token 給 agent。
 
-**例子。** Measure Run 可看進度與 `early_stop`，需要 token。Fluxdep 的 `auto_align` 與 search 等完成才回。
+**例子。** Measure Run 回 operation handle，agent 可查進度、決定是否提早停止。
 
 **邊界。** 等待期間同一 stdio server 不處理其他呼叫；只因操作久，不另加 token。
 
@@ -270,7 +272,7 @@ Agent 傳給 API 的路徑參數一律寫成陣列。字串段是欄位名或 ma
 
 ### 人與 agent 共駕
 
-**規則。** Measure 與 fluxdep 的 GUI 和 agent 共用 application state，同一時刻只有 holder 能寫入，見 [[0070]]。
+**規則。** Measure 的 GUI 和 agent 共用 application state，同一時刻只有 holder 能寫入，見 [[0070]]。
 
 **例子。** MCP 回覆的狀態、圖與失效標示都由同一 owner 提供，可以在 GUI 核對。
 
@@ -284,7 +286,7 @@ Agent 傳給 API 的路徑參數一律寫成陣列。字串段是欄位名或 ma
 
 **例子。** 2026-11-19 的 FTF 任務只遇到一次 reload 後 tab 沿用舊 capture，不加「來源已變更」標記。要取新值，用既有的 Refresh 或 Reset。
 
-**邊界。** 會給錯誤結果、遺失資料或擋住流程的問題，第一次遇到就修。同一任務中的 heralded density 失敗與 RPC 參數錯誤訊息屬這類。Fluxdep 的摘要與組裝需求來自逐點陣列、schema 和重讀的成本，不把成本估算當驗收門檻。
+**邊界。** 會給錯誤結果、遺失資料或擋住流程的問題，第一次遇到就修。同一任務中的 heralded density 失敗與 RPC 參數錯誤訊息屬這類。
 
 **依據。** 2026-11-19，使用者：「我遇到很多這種小功能，單個看沒什麼問題，但累計起來維護很困難，我沒有多次遇到問題不太想加，讓程式儘可能簡單好維護。」見 [Point 與 library 資料流的摩擦](../discussions/2026-11-19-point-library-frictions.md)及 2026-10-12 的 [Fluxdep MCP 設計](../discussions/2026-10-12-fluxdep-mcp-design.md#mcp-設計範式)。
 
@@ -297,10 +299,6 @@ Agent 傳給 API 的路徑參數一律寫成陣列。字串段是欄位名或 ma
 **邊界。** 表單或結果中直接看到的行為仍寫進 guide，即使來自固定上限。例如 [reset_check guide](../../zcu_lab/v2/singleshot/reset_check/guide.md) 說 Gain Stop 初值取 4 × x180 gain 與 1.0 中較小者；[CPMG guide](../../zcu_lab/v2/twotone/time_domain/cpmg/guide.md) 說明 Minimum time 的公式及何時留空。Skill 不必有知識庫也能依最小判準運作；guide 不連到獨立、未被本 repo 追蹤的知識庫檔案。
 
 **依據。** Skill 與知識庫的分工見 2026-10-12 的 [Fluxdep MCP 設計](../discussions/2026-10-12-fluxdep-mcp-design.md#mcp-設計範式)。2026-11-21，使用者先要求：「然後guide請不要包含取決於板子資訊的內容，其應該是中性的說明，要提供錯誤解析，應該放知識沉澱的疑難排解」。同日再定 guide 的讀者與範圍：「Guide的定位是給只有物理知識，完全沒看過實作的使用者角度看的，寫太多實作細節沒有意義，所以板子限制不要放guide，guide是介紹這個實驗，與其行為描述的說明，底層qick抱錯屬於疑難雜症，進知識沉澱的judge」。規則取自使用者裁決，guide／知識庫分工的條文由 designer 代寫，使用者 2026-11-21 覆核措辭，定為慣例（原話見 [ADR-0073〈自動推導點到為止〉](0073-measure-form-derivation.md#自動推導點到為止)）。見[表單預設超過板子限制，錯誤解析放知識庫](../discussions/2026-11-21-form-board-limits.md)。
-
-### Fluxdep 的依賴模型不是跨 app 原則
-
-Fluxdep 的流程依賴與品質判定見 [Fluxdep README](../../lib/zcu_tools/gui/app/fluxdep/README.md#fluxdep-的依賴模型不是跨-app-原則)。
 
 ## 現況與後續
 
@@ -318,7 +316,7 @@ Recipe 與 workflow 把步驟寫在程式裡，省下 agent 的推理和工具�
 ## 相關文件
 
 - [measure MCP README](../../lib/zcu_tools/mcp/measure/README.md)：固定工具、recipe 與 execution 的使用契約。
-- [fluxdep MCP README](../../lib/zcu_tools/mcp/fluxdep/README.md)：跨量測整合分析的決策點工具。
+- [Fluxdep 分析工具](../../lib/zcu_tools/analysis/fluxdep/README.md)：分析腳本可直接呼叫的通量頻譜工具。
 - [zcu_lab workflows README](../../zcu_lab/workflows/README.md)：具體 workflow 的校準、接受度與保存。
 - [run-measure-gui skill](../../.agents/skills/run-measure-gui/SKILL.md)：agent 量測時的操作規則。
 - [討論紀錄](../discussions/2026-10-12-agent-interface-layers.md)：本篇的推導過程與被否決的選項。
