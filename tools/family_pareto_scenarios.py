@@ -5,6 +5,7 @@ import json
 import os
 from contextlib import ExitStack, closing
 from dataclasses import asdict, replace
+from functools import partial
 from pathlib import Path
 from typing import TypedDict
 
@@ -29,7 +30,13 @@ from tools.family_pareto_feature_scenes import (
     SINGLE_SHAPED_LONG,
     single_shaped_long_input,
 )
-from tools.family_pareto_ftf_scenes import FTF_MIXED_SHAPED, ftf_mixed_shaped_input
+from tools.family_pareto_ftf_scenes import (
+    B2_FTF_CONSTANT,
+    B2_FTF_SAMPLED,
+    FTF_MIXED_SHAPED,
+    b2_ftf_input,
+    ftf_mixed_shaped_input,
+)
 from tools.family_pareto_gate_scenes import GATE_SCENES, make_gate_inputs
 from tools.family_pareto_inputs import (
     MULTITONE_PRICE_SCENES,
@@ -862,6 +869,8 @@ def make_real_inputs(scenario: str | None = None) -> list[Input]:
     builders = {
         SINGLE_SHAPED_LONG: single_shaped_long_input,
         FTF_MIXED_SHAPED: ftf_mixed_shaped_input,
+        B2_FTF_CONSTANT: partial(b2_ftf_input, sampled=False),
+        B2_FTF_SAMPLED: partial(b2_ftf_input, sampled=True),
         "carrier_sweep": carrier_sweep_input,
         "gain_sweep": gain_sweep_input,
         "length_sweep": length_sweep_input,
