@@ -17,7 +17,8 @@ def test_caller_save_stem_controls_notebook_paths_and_receives_capture(
     entry = ResultEntry.create(
         "entry", result_root=tmp_path / "results", database_root=tmp_path / "Database"
     )
-    point = entry.new_point("sweet")
+    entry.new_point("sweet")
+    point = entry.documents("sweet")
 
     contexts: list[SaveContext] = []
 

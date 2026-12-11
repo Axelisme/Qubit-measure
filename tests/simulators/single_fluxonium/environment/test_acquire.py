@@ -4,12 +4,15 @@ Small retained spaces isolate composition. Production-sized cost is measured by
 an author probe, not by weakening the environment defaults in these tests.
 """
 
+import re
 from dataclasses import replace
+from warnings import catch_warnings, simplefilter
 
 import numpy as np
 import pytest
+from zcu_tools.program.v2 import TimelineBuilder
 from zcu_tools.program.v2.modules.pulse import PulseCfg
-from zcu_tools.program.v2.modules.readout import PulseReadoutCfg
+from zcu_tools.program.v2.modules.readout import PulseReadout, PulseReadoutCfg
 from zcu_tools.program.v2.modules.waveform import ConstWaveformCfg
 from zcu_tools.program.v2.simulation import IntegratedRound
 from zcu_tools.simulate.boundary import (
@@ -18,10 +21,13 @@ from zcu_tools.simulate.boundary import (
     ReadoutSlot,
     ReadoutWindow,
     RoundRequest,
+    RoundSignals,
     TimelineTemplate,
 )
 from zcu_tools.simulate.evolution import EvolutionResult, PathDiagnostics
+from zcu_tools.simulators.environment import SimulationEnvironment
 from zcu_tools.simulators.single_fluxonium.config import parse_single_fluxonium
+from zcu_tools.simulators.single_fluxonium.environment import readout as readout_owner
 from zcu_tools.simulators.single_fluxonium.environment.runtime import (
     SingleFluxoniumRuntimeOptions,
     SingleFluxoniumSource,
@@ -31,7 +37,6 @@ from tests.core._simulation import TIME_BASE, tick_array, tick_tuple
 from tests.program._profiles import profile_soccfg
 from tests.program._timeline import compile_modules
 from tests.simulators._engine import EngineDouble, controlled_engine
-from tests.simulators._sources import close_environment
 from tests.simulators._sources import single_environment as single_fluxonium
 from tests.simulators.single_fluxonium.environment._inputs import settings, slot
 
@@ -142,10 +147,89 @@ def test_representative_single_points_deliver_given_populations_to_adc(experimen
         assert result.statistics.raw_identity.stream == (0, 0, 1)
     finally:
         source.close()
-        try:
-            env.close()
-        finally:
-            env.devices.close_all_devices()
+        env.close()
+
+
+def _use_integrated(result: IntegratedRound | RoundSignals) -> None:
+    expect_integrated(result)
+
+
+def _use_deferred_raw(result: IntegratedRound | RoundSignals) -> None:
+    expect_integrated(result).raw.materialize(1, 0)
+
+
+def _use_decimated(result: IntegratedRound | RoundSignals) -> None:
+    assert isinstance(result, RoundSignals)
+
+
+@pytest.mark.parametrize(
+    ("mode", "consume"),
+    [
+        pytest.param("integrated", _use_integrated, id="integrated"),
+        pytest.param("integrated", _use_deferred_raw, id="deferred-raw"),
+        pytest.param("decimated", _use_decimated, id="decimated"),
+    ],
+)
+def test_residual_warning_names_acquire_point_once_across_templates(mode, consume):
+    config = physical_settings()
+    env = single_fluxonium(config, soccfg=profile_soccfg("single_fluxonium"))
+    source = SingleFluxoniumSource(
+        config,
+        env.devices,
+        runtime=SingleFluxoniumRuntimeOptions(engine=EngineDouble()),
+    )
+    try:
+        request = request_for(source, mode=mode, reps=1)
+        (base,) = request.templates
+        (pulse,) = base.events
+        (window,) = base.readouts
+        herald = replace(pulse, start_ticks=tick_array([0.0, 0.0]), gain=np.ones(2))
+        templates = []
+        for points, starts in (([1, 3], [4.024, 0.031]), ([0, 2], [4.024, 4.024])):
+            starts = np.array(starts)
+            template = replace(
+                base,
+                points=np.array(points, dtype=np.int64),
+                events=(herald, replace(pulse, start_ticks=tick_array(starts))),
+                readouts=(
+                    replace(
+                        window,
+                        trigger_ticks=tick_array(
+                            np.column_stack((np.full(2, 0.002), starts + 0.002))
+                        ),
+                        frequency_mhz=np.tile(window.frequency_mhz, (1, 2)),
+                        phase_deg=np.zeros((2, 2)),
+                        generator_channels=np.zeros((2, 2), dtype=np.int64),
+                    ),
+                ),
+                duration_ticks=tick_array(starts + 0.024),
+            )
+            templates.append(template)
+        request = replace(
+            request,
+            loop_dims=(1, 4),
+            point_dims=(4,),
+            templates=tuple(templates),
+            readouts=(
+                replace(request.readouts[0], trigger_ticks=tick_tuple((0.002, 4.026))),
+            ),
+        )
+        with catch_warnings(record=True) as seen:
+            simplefilter("always")
+            result = source.execute(RoundRequest(request, source.snapshot(), 0))
+            residual = [
+                str(w.message) for w in seen if "Residual photons" in str(w.message)
+            ]
+            consume(result)
+            assert [
+                str(w.message) for w in seen if "Residual photons" in str(w.message)
+            ] == residual
+        assert len(residual) == 1, residual
+        assert re.findall(r"\bpoint (\d+)\b", residual[0]) == ["3"]
+        assert "after event 0" in residual[0]
+    finally:
+        source.close()
+        env.close()
 
 
 def test_onetone_mean_matches_causal_scalar_cavity_solution():
@@ -184,7 +268,7 @@ def test_onetone_mean_matches_causal_scalar_cavity_solution():
         )
     finally:
         source.close()
-        close_environment(env)
+        env.close()
 
 
 def test_delivered_raw_keeps_its_round_after_source_closes():
@@ -207,7 +291,7 @@ def test_delivered_raw_keeps_its_round_after_source_closes():
         )
     finally:
         source.close()
-        close_environment(env)
+        env.close()
     for ch, raw in result.raw.materialize(request.reps, request.avg_level).items():
         np.testing.assert_array_equal(raw, expected[ch])
 
@@ -273,10 +357,7 @@ def test_preflight_routes_overlapping_events_to_their_own_named_source():
         np.testing.assert_allclose(tracks[1].amplitude, [-0.35, -0.35])
     finally:
         source.close()
-        try:
-            env.close()
-        finally:
-            env.devices.close_all_devices()
+        env.close()
 
 
 @pytest.mark.parametrize("channel", [3, 6])
@@ -300,10 +381,7 @@ def test_preflight_rejects_unknown_generator_with_event_path(channel):
             source.preflight(request, source.snapshot())
     finally:
         source.close()
-        try:
-            env.close()
-        finally:
-            env.devices.close_all_devices()
+        env.close()
 
 
 def test_program_acquire_raw_decimated_and_live_round_refresh():
@@ -365,7 +443,179 @@ def test_program_acquire_raw_decimated_and_live_round_refresh():
             rtol=0,
         )
     finally:
-        close_environment(env)
+        env.close()
+
+
+def _photon_limit_config(*, coupling_ghz: float, linewidth_mhz: float = 1):
+    settings = physical_settings().model_dump(mode="json")
+    settings["readout"]["resonator"].update(
+        charge_coefficient_ghz=coupling_ghz, kappa_external_mhz=linewidth_mhz
+    )
+    return parse_single_fluxonium(settings)
+
+
+def _photon_limit_engine(probabilities):
+    return EngineDouble(
+        result=EvolutionResult(
+            np.arange(len(probabilities), dtype=np.int64),
+            np.array([np.diag(row) for row in probabilities], dtype=np.complex128),
+            PathDiagnostics(),
+        )
+    )
+
+
+def _acquire_photon_limit_messages(
+    env: SimulationEnvironment, *, freq_mhz: float, gain: float
+) -> list[str]:
+    builder = TimelineBuilder(env.soccfg, reps=8)
+    sweep = builder.add_table_sweep("gain", [gain, gain / 2])
+    readout = PulseReadoutCfg(
+        gen_ch=0,
+        ro_ch=0,
+        nqz=1,
+        freq=freq_mhz,
+        gain=gain,
+        waveform=ConstWaveformCfg(length=0.024),
+        ro_length=0.016,
+    )
+    builder.emit(PulseReadout("ro", readout, gain=sweep))
+    builder.delay_by_timeline()
+    with catch_warnings(record=True) as caught:
+        simplefilter("always")
+        average = builder.build().acquire(env.soc, progress=False, rounds=2)
+    assert average is not None
+    return [
+        str(item.message)
+        for item in caught
+        if item.category is UserWarning and "n_max=" in str(item.message)
+    ]
+
+
+@pytest.mark.parametrize("preset", ["single_fluxonium", "integer_fluxonium"])
+def test_acquire_with_two_retained_levels(preset):
+    document = physical_settings().model_dump(mode="json")
+    document["numerics"]["truncation"]["levels"] = 2
+    env = single_fluxonium(
+        parse_single_fluxonium(document),
+        soccfg=profile_soccfg("single_fluxonium"),
+        readout_preset=preset,
+    )
+    try:
+        assert _acquire_photon_limit_messages(env, freq_mhz=7000, gain=0.0) == []
+    finally:
+        env.close()
+
+
+@pytest.mark.parametrize("preset", ["single_fluxonium", "integer_fluxonium"])
+@pytest.mark.parametrize(
+    "coupling_ghz, gain, expected",
+    [(0.03, 0.1, True), (1e-6, 0.1, False), (0.03, 0.0, False)],
+)
+def test_compiled_acquire_warns_once_for_the_cavity_limit(
+    coupling_ghz, gain, expected, preset, monkeypatch
+):
+    # The production calibration is an environment constant, not a YAML option.
+    constant = (
+        "SINGLE_READOUT_LIMIT_FRACTIONS"
+        if preset == "single_fluxonium"
+        else "INTEGER_READOUT_LIMIT_FRACTIONS"
+    )
+    monkeypatch.setattr(readout_owner, constant, (1e-6, 1e-6))
+    config = _photon_limit_config(coupling_ghz=coupling_ghz)
+    engine = _photon_limit_engine([[0.5, 0.5, 0, 0], [0.3, 0.7, 0, 0]])
+    env = single_fluxonium(
+        config,
+        soccfg=profile_soccfg("single_fluxonium"),
+        engine=engine,
+        readout_preset=preset,
+    )
+    try:
+        limits = _acquire_photon_limit_messages(env, freq_mhz=7000, gain=gain)
+    finally:
+        env.close()
+    assert len(limits) == int(expected)
+    if expected:
+        message = limits[0]
+        assert f"{preset} R1" in message
+        assert "occupied levels 0 (50%), 1 (70%);" in message
+        for field in ("n_bar=", "n_max=", "nearest level ", "gain scale<="):
+            assert field in message
+
+
+@pytest.mark.parametrize(
+    ("preset", "driven_level"),
+    [("single_fluxonium", 0), ("single_fluxonium", 1), ("integer_fluxonium", 1)],
+)
+@pytest.mark.parametrize("driven_population", [0.009, 0.011])
+def test_only_an_occupied_over_limit_level_warns(
+    preset, driven_level, driven_population, monkeypatch
+):
+    # The narrow tone exceeds the driven level's limit and leaves the other
+    # level in range. Level 0 has the lower limit in this configuration.
+    # Use both sides of 1% here: converting densities to populations can round
+    # the boundary down. The diagnostic seam tests an exact 1% population.
+    # Public circuit settings cannot set c; use synthetic fractions for the single case.
+    if preset == "single_fluxonium":
+        monkeypatch.setattr(readout_owner, "SINGLE_READOUT_LIMIT_FRACTIONS", (1.0, 1.0))
+    config = _photon_limit_config(coupling_ghz=0.03, linewidth_mhz=0.0001)
+    populations = [0.0, 0.0, 0.0, 0.0]
+    populations[driven_level] = driven_population
+    populations[1 - driven_level] = 1 - driven_population
+    engine = _photon_limit_engine([populations] * 2)
+    env = single_fluxonium(
+        config,
+        soccfg=profile_soccfg("single_fluxonium"),
+        engine=engine,
+        readout_preset=preset,
+    )
+    source = SingleFluxoniumSource(config, env.devices)
+    try:
+        facts = source.model_facts(source.snapshot())
+        frequency_mhz = float(facts.readout.frequencies_ghz[driven_level, 0] * 1000)
+        limits = _acquire_photon_limit_messages(env, freq_mhz=frequency_mhz, gain=0.1)
+    finally:
+        try:
+            source.close()
+        finally:
+            env.close()
+    if driven_population < 0.01:
+        assert not limits
+    else:
+        assert len(limits) == 1
+        assert f"{preset} R1" in limits[0]
+        assert f"level {driven_level}" in limits[0]
+        assert f"{driven_level} (1.1%)" in limits[0]
+        assert f"{1 - driven_level} (98.9%)" in limits[0]
+
+
+def test_acquire_does_not_mix_photons_and_limits_from_different_levels(monkeypatch):
+    monkeypatch.setattr(readout_owner, "SINGLE_READOUT_LIMIT_FRACTIONS", (1.0, 1.0))
+    config = _photon_limit_config(coupling_ghz=0.03, linewidth_mhz=0.0001)
+
+    def acquire(ground_population: float) -> list[str]:
+        engine = _photon_limit_engine(
+            [[ground_population, 1 - ground_population, 0, 0]] * 2
+        )
+        env = single_fluxonium(
+            config, soccfg=profile_soccfg("single_fluxonium"), engine=engine
+        )
+        source = SingleFluxoniumSource(config, env.devices)
+        try:
+            facts = source.model_facts(source.snapshot())
+            frequency_mhz = float(facts.readout.frequencies_ghz[1, 0] * 1000)
+            return _acquire_photon_limit_messages(
+                env, freq_mhz=frequency_mhz, gain=0.0035
+            )
+        finally:
+            try:
+                source.close()
+            finally:
+                env.close()
+
+    # Level 1 is resonant. Its photons exceed level 0's limit, but both
+    # levels stay below their own limits, even with level 0 occupied.
+    assert acquire(0.0) == []
+    assert acquire(0.011) == []
 
 
 def test_changed_settings_refresh_snapshot_identity_and_physical_facts():
@@ -396,7 +646,7 @@ def test_changed_settings_refresh_snapshot_identity_and_physical_facts():
         result = expect_integrated(source.execute(RoundRequest(request, after, 0)))
     finally:
         source.close()
-        close_environment(env)
+        env.close()
     assert result.statistics.channels[0].sums.shape == (2, 1, 2)
 
 
@@ -445,10 +695,7 @@ def test_dc_only_single_source_acquires_without_a_fast_flux_route():
         assert average is not None and np.linalg.norm(average[0]) > 1
         assert program.get_raw() is not None
     finally:
-        try:
-            env.close()
-        finally:
-            env.devices.close_all_devices()
+        env.close()
 
 
 def test_source_rejects_nonterminal_cavity_pulses_before_evolution():
@@ -467,7 +714,7 @@ def test_source_rejects_nonterminal_cavity_pulses_before_evolution():
             source.execute(RoundRequest(request, source.snapshot(), 0))
     finally:
         source.close()
-        close_environment(env)
+        env.close()
 
 
 def test_preflight_uses_calibrated_delay_to_pair_a_trigger_after_terminal_start():
@@ -524,10 +771,7 @@ def test_preflight_uses_calibrated_delay_to_pair_a_trigger_after_terminal_start(
         assert terminal.read_indices == ((1,), (1,))
     finally:
         source.close()
-        try:
-            env.close()
-        finally:
-            env.devices.close_all_devices()
+        env.close()
 
 
 def test_source_rejects_invalidated_session_and_refreshes_mutated_controls():
@@ -571,4 +815,4 @@ def test_source_rejects_invalidated_session_and_refreshes_mutated_controls():
             source.execute(RoundRequest(request, env.soc.binding.capture_snapshot(), 0))
     finally:
         source.close()
-        close_environment(env)
+        env.close()

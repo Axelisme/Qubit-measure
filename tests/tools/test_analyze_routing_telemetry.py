@@ -138,6 +138,47 @@ def test_materialization_events_do_not_count_as_acquires(
     report = json.loads(captured.out)
     assert report["records"] == 1
     assert report["skipped"] == 0
+    assert report["guard_failed_by_family"] == {
+        "included": 0,
+        "excluded": 1,
+        "counts": None,
+    }
+    assert report["guard_unchecked_by_family"] == report["guard_failed_by_family"]
+
+
+def test_guard_totals_keep_unknown_rows_separate_from_known_zero(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "routing-mixed.jsonl"
+    rows = [
+        {"families": {}},
+        {
+            "families": {},
+            "guard_failed_by_family": {"dyson": 2},
+            "guard_unchecked_by_family": {},
+        },
+        {
+            "families": {},
+            "guard_failed_by_family": {"dyson": 1, "floquet": 3},
+            "guard_unchecked_by_family": None,
+        },
+    ]
+    path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+
+    assert main([str(path)]) == 0
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    report = json.loads(captured.out)
+    assert report["guard_failed_by_family"] == {
+        "included": 2,
+        "excluded": 1,
+        "counts": {"dyson": 3, "floquet": 3},
+    }
+    assert report["guard_unchecked_by_family"] == {
+        "included": 1,
+        "excluded": 2,
+        "counts": {},
+    }
 
 
 @pytest.mark.parametrize(
@@ -164,6 +205,10 @@ def test_invalid_materialize_event_cannot_decode_as_acquire(fields: dict[str, ob
         (field, value)
         for field in ("wall_s", "compile_wall_s", "evolve_wall_s", "readout_wall_s")
         for value in ("1", True, False, [], {})
+    ]
+    + [
+        ("guard_failed_by_family", {"dyson": "1"}),
+        ("guard_unchecked_by_family", {"t4": True}),
     ],
 )
 def test_wrong_json_types_skip_entire_record_with_location(

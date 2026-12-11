@@ -12,14 +12,11 @@ from zcu_tools.cfg_model import (
     PulseResetSpec,
     PulseSpec,
     TwoPulseResetSpec,
-    module_arb_keys,
     module_spec_from_raw,
     remap_module_references,
     remap_waveform_references,
     waveform_spec_from_raw,
 )
-
-from ._support import Resolver
 
 
 def pulse() -> PulseSpec:
@@ -78,18 +75,6 @@ def test_inline_pulses_rewrite_waveforms_without_mutating_input(
     assert all(child.metadata == {"desc": "wave"} for child in children)
     children[0].gain = 0.75
     assert spec.model_dump() == original
-
-
-def test_gate_asset_keys_include_both_inline_pulses() -> None:
-    resolver = Resolver()
-    resolver.waveforms["wave"] = ArbWaveformCfg(data="referenced_shape")
-    inline = pulse()
-    inline.waveform = ArbWaveformCfg(data="inline_shape")
-    gate = CZGateSpec(
-        qubit1="Q1", qubit2="Q2", pulse_qubit1=pulse(), pulse_qubit2=inline
-    )
-
-    assert module_arb_keys(gate, resolver) == {"referenced_shape", "inline_shape"}
 
 
 def test_nested_inline_flat_top_rewrites_only_its_ramp_reference() -> None:

@@ -22,10 +22,10 @@ from zcu_tools.simulate.evolution import (
     EnvelopeSpec,
     FluxWaveform,
     ModelSource,
-    RoutingHistory,
     TimelineBatch,
 )
 from zcu_tools.simulate.lines import DistortionTerm, FluxLine
+from zcu_tools.simulate.routing import RoutingHistory
 from zcu_tools.simulators.ftf.config import FTFSettings
 from zcu_tools.simulators.ftf.environment.numeric import (
     dc_flux,
@@ -41,6 +41,7 @@ from zcu_tools.simulators.ftf.environment.readout import (
 from zcu_tools.simulators.ftf.physics import (
     FluxTrack,
     JointModel,
+    Resonator,
     flux_waveform,
     model_source,
     plateau_boundaries,
@@ -104,6 +105,11 @@ class FTFModelFacts:
             history=history,
         )
         self.readout = readout_model(self.joint, resonator_pair)
+
+    @property
+    def resonators(self) -> tuple[Resonator, Resonator]:
+        """Return immutable numeric Resonator inputs in R1, R2 order from YAML settings."""
+        return self._resonators
 
     def evolution_source(self, dimension: int) -> ModelSource:
         """Return the stable routing source for the upper basis or its energy prefix.
@@ -181,6 +187,9 @@ class FTFTemplatePlan:
         Starts are projection times in ns; pulses use zero-GHz pulse-local phases
         and triggers retain channel-local indices. These starts are batch segment
         boundaries. Runtime owns projection and continuation; planning does neither.
+    terminal_pulses: the final read's physical owner tones per batch point, from
+        ReadoutPartition.terminal_pulses. Phases are pulse-local at zero GHz.
+        These tones do not depend on any receiver's window or PFB selection.
     These inputs are author diagnostics, not public measurement metadata.
     """
 
@@ -189,6 +198,7 @@ class FTFTemplatePlan:
     readouts: tuple[FTFReadoutPlan, ...]
     cavity_drives: tuple[tuple[ReadoutPulse, ...], ...]
     projective_reads: tuple[tuple[ProjectiveRead, ...], ...]
+    terminal_pulses: tuple[tuple[ReadoutPulse, ...], ...]
 
 
 @dataclass(frozen=True)
@@ -604,4 +614,5 @@ def plan_template(  # noqa: PLR0913  # tolerated: seven independent inputs with 
         tuple(readouts),
         cavity_drives,
         partition.projective_reads,
+        partition.terminal_pulses,
     )

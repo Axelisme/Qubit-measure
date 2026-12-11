@@ -6,7 +6,7 @@ from scipy.integrate import solve_ivp
 from scipy.linalg import expm
 
 from ...baths import population_generator
-from ..kernel import ApplyContext, KernelContext, Prepared, SegmentTable
+from ..kernel import ApplyContext, GuardResult, KernelContext, Prepared, SegmentTable
 from ..secular import SecularDrive, SecularModel
 from ._period_table import (
     PeriodEntry,
@@ -106,8 +106,25 @@ class PeriodTableKernel:
         not certify arbitrary multilevel dynamics against the segment budget.
         No density is read and no trial evolution is performed.
         """
-        source, budget = context.source, context.budget
-        del budget
+        return self.assess_guard(table, rows, context).accepted
+
+    def assess_guard(
+        self, table: SegmentTable, rows: NDArray[np.int64], context: KernelContext
+    ) -> GuardResult:
+        executable = table.tones[rows] == 1
+        reason = "requires one tone at fixed flux"
+        if not context.check_guard or not np.any(executable):
+            return GuardResult(executable, precondition=reason)
+        accepted = executable.copy()
+        accepted[executable] = self._accuracy(table, rows[executable], context)
+        return GuardResult(
+            accepted, accuracy_failed=executable & ~accepted, precondition=reason
+        )
+
+    def _accuracy(
+        self, table: SegmentTable, rows: NDArray[np.int64], context: KernelContext
+    ) -> NDArray[np.bool_]:
+        source = context.source
         keys = self.prepare_keys(table, rows, context)
         frequencies = np.abs(keys["frequency"])
         period = 1 / np.where(frequencies > 0, frequencies, 1)

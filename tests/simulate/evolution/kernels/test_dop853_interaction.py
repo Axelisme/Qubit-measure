@@ -7,6 +7,7 @@ from threading import Event
 import numpy as np
 import pytest
 from numpy.typing import NDArray
+from zcu_tools.simulate import routing
 from zcu_tools.simulate.evolution import (
     Engine,
     EnvelopeSpec,
@@ -220,10 +221,16 @@ def test_engine_worker_and_chunk_partition_preserve_independent_density(
     workload = replace(batch(n, duration=2.5), tracks=tracks)
     results = []
     for workers, chunks in ((1, 1), (1, 3), (2, 1), (2, 4)):
-        with closing(
-            Engine(workers, chunks_per_worker=chunks, families=("dop853",))
-        ) as engine:
-            results.append(engine.evolve(case.source, (workload,), cancel=Event()))
+        with closing(Engine(workers, chunks_per_worker=chunks)) as engine:
+            results.append(
+                routing.evolve(
+                    engine,
+                    case.source,
+                    (workload,),
+                    cancel=Event(),
+                    families=("dop853",),
+                )
+            )
     for result in results:
         assert result.paths.segments_by_kernel == {"dop853": n}
         np.testing.assert_array_equal(result.densities, results[0].densities)
@@ -278,13 +285,16 @@ def test_opencl_acquire_preserves_independent_endpoints(mixed: bool) -> None:
             Engine(
                 workers,
                 chunks_per_worker=chunks,
-                families=("dop853", "t4"),
                 backend="opencl",
             )
         ) as engine:
-            results.append(engine.evolve(src, (workload,), telemetry=True))
-    with closing(Engine(1, families=("dop853", "t4"), backend="cpu")) as engine:
-        cpu = engine.evolve(src, (workload,))
+            results.append(
+                routing.evolve(
+                    engine, src, (workload,), telemetry=True, families=("dop853", "t4")
+                )
+            )
+    with closing(Engine(1, backend="cpu")) as engine:
+        cpu = routing.evolve(engine, src, (workload,), families=("dop853", "t4"))
     for result in results:
         assert (
             result.paths.routing["dop853"].opencl_rows == len(workload.points) - mixed

@@ -93,7 +93,7 @@ session/
 ├── predictor_control.py — PredictorControlPort：PredictorService 直接提供 explicit-parameter queries 與 entry predictor file selection，供 dialog 與 remote 使用
 ├── progress_control.py — ProgressControlPort + ProgressControlFacet：owner-keyed progress subscribe/query 的窄 control facet（ProgressService），供 app-local run UI 使用；operation-id progress 查詢仍留在 app controller/remote operation handler
 ├── context_control.py  — ContextControlPort：ContextService 直接實作的窄契約，提供固定 parameter read、entry/point cached queries、全域 alias 表讀寫與 value-source。Alias Apply 一律 write-through，point=None 固定寫 global，未開 entry 時拒絕。單檔 reload、revision 檢查與同步狀態也經此介面使用。
-├── library_entry.py    — LibraryEntryForm（Module／Waveform 兩個 family）、open_library_entry 與 new_library_entry：以共用 Form 生成器從持久 Spec 建表單，開啟時固定 FormEnv 與 host 給的 arb 名稱選項；子項 library key 保持 key，文字欄位 expression 在 result 時求成數字；put／replace 產生 LibraryChange，交 apply_library_change 寫入開啟時的 target。不依賴 app，writeback 也用同一建構方式。範本新建經公開 template_input，保留其 specialized input model 建新 State，Expr 與 Slot 解析由生成器負責
+├── library_entry.py    — LibraryEntryForm（Module／Waveform 兩個 family）、open_library_entry 與 new_library_entry：以共用 Form 生成器從持久 Spec 建表單，建立時固定 FormEnv 與 arb data 選項，選項包含 host 提供的 key 和載入內容已填的 arb data key；子項 library key 保持 key，文字欄位 expression 在 result 時求成數字；put／replace 產生 LibraryChange，交 apply_library_change 寫入開啟時的 target。不依賴 app，writeback 也用同一建構方式。範本新建經公開 template_input，保留其 specialized input model 建新 State，Expr 與 Slot 解析由生成器負責
 ├── arb_waveform.py     — ArbWaveformPort／ArbWaveformKeys：entry-scoped arb 資產的 host 中立 port 與 preview 結果型別；session service 實作，共用 ARB 對話框、Inspect 與各 host 的 remote 面使用
 ├── entry_control.py    — EntryControlPort／EntryControlFacet 擁有 entry open/new、point use/new 與 cached Entry prefill，公開 devices facet 供 cached label 建議。
 ├── soc_control.py      — SocControlPort／SocControlFacet 獨立提供連線、connection preferences 與 soccfg 查詢；SocControlFacet 持有單一可替換的連線完成訂閱
@@ -142,10 +142,10 @@ session/
 
 共用 Entry、SoC、Inspect、Devices 與 ARB 對話框由宿主呼叫 `set_read_only` 決定是否可編輯。Entry 唯讀時保留 point 選取、description、paths、查詢刷新與 Close，停用 entry／point 提交。SoC 唯讀時停用 IP、Port 與 Connect，保留 soccfg 瀏覽與 Close。宿主持有唯讀狀態，連線完成與事件刷新後仍維持鎖定。ARB 唯讀時停用編輯與 Save，保留鎖前草稿；asset 選取、Refresh、預覽與 Close 照常可用。解鎖後 Save 仍受驗證結果限制。Inspect 唯讀時「Arb Waveforms…」入口仍可按，ARB 依宿主規則以唯讀開啟。
 
-`SoCConnectionService.install_soc(soc, soccfg)` 可在 owner thread 替換 board/config，
+`SoCConnectionService.install_soc(soc, soccfg, release=None)` 可在 owner thread 替換 board/config，
 `uninstall_soc()` 發布空 pair。兩者走 SOC_CONNECT gate，Run 或 connect 中拒絕。
 Session 記錄一般 SoC 安裝、替換與卸載，並發布當前 pair，不查板子來源。
-由 caller 安裝的板子仍由 caller 清理。Service 自建連線在被替換或卸載後釋放。
+已發布的板子都歸 service：被替換或卸載後執行該板子的 release 一次。自建連線用 `release_soc_proxy`，`install_soc(..., release=...)` 安裝的板子用呼叫端給的 release，沒給就不執行。Release 失敗記 log，不阻斷替換。
 
 `DeviceService.register_device(name, driver)` 接受已建好的 BaseDevice，先讀 info，
 成功後才接管並發布 cache。Live 同名拒絕，idle MEMORY_ONLY 可替換並保留 remember。
@@ -156,7 +156,7 @@ Live rows 優先於同名 remembered rows，其他 remembered rows 不自動連�
 Host 在工作 drain 及 caller callbacks 完成後呼叫 `close_all_devices()`。Measure 透過 `finish_close()` 共用此順序，script callbacks 在 owner thread 反序執行一次，單一失敗記 log 後繼續。Drain 逾時不先消耗 callbacks 或關閉硬體。
 每台 driver 各嘗試一次，成功轉 MEMORY_ONLY，失敗保留 CONNECTED 與 error，最後
 拋彙整 ExceptionGroup。Measure 的 `Controller.close()` 收尾背景工作，不關閉硬體。
-`close_hardware()` 才逐台關閉並卸載 SoC。後者記錄關閉錯誤而不阻擋 GUI 結束，重呼不自動重試。
+`close_hardware()` 才先卸載 SoC 並執行其 release，再逐台關閉 driver。後者記錄關閉錯誤而不阻擋 GUI 結束，重呼不自動重試。
 使用者不能手動新增 FakeDevice。Add Device 類型選單只列硬體 driver，
 已登記 FakeDevice 仍使用專屬 panel。Adapter 的 `user_connectable=False` 只禁止
 手動 Add Device。可信 caller 透過 `register_device()`、`publish_initial_devices()` 或

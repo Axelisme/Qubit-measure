@@ -312,6 +312,12 @@ class ParameterContent(RootModel[YamlValue]):
         content._source = source
         return content
 
+    def with_draft_values(self, document: YamlValue) -> Self:
+        """Project edited YAML for this document, preserving already observed defaults."""
+        content = self.model_copy(deep=True)
+        content.root = deepcopy(document)
+        return content
+
     @model_serializer
     def serialized_content(self) -> YamlValue:
         """Copy recorded content for output, omitting only legacy general.entry_id.

@@ -33,10 +33,7 @@ def test_factory_forwards_workers_to_every_cavity_and_preserves_serial_default(
         try:
             assert widths == [1 if workers is None else workers] * 6
         finally:
-            try:
-                env.close()
-            finally:
-                env.devices.close_all_devices()
+            env.close()
     # Construction opens no worker pool; all numerical work stays out of this test.
     with pytest.raises(ValueError, match="workers/chunks must be positive"):
         six_fluxonium(config, soccfg=soccfg, workers=0)

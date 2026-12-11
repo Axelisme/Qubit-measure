@@ -424,13 +424,21 @@ class BoundDocumentWritebackTarget:
     No document is opened or refreshed. ledger is storage.ledger; point is the
     captured label, or None for global. Parameter/library batches each validate
     and commit one file and return detached actual values. The adjacent library
-    opens lazily, creating a missing file only on its first nonempty edit.
+    opens lazily when omitted, creating a missing file only on its first nonempty
+    edit. A supplied library must belong to the same document directory.
     Assets publish to the captured entry database, and records append through
     the captured entry owner. Schema, conflict and I/O failures propagate;
     accepted events and earlier commits are not rolled back.
     """
 
-    def __init__(self, view: ParameterView, storage: StorageBinding) -> None:
+    def __init__(
+        self,
+        view: ParameterView,
+        storage: StorageBinding,
+        *,
+        library: ModuleLibrary | None = None,
+    ) -> None:
+        """Bind the parameter view, storage, and optional same-scope library handle."""
         origin = parameter_origin(view)
         document_dir = storage.result_path
         if storage.point is not None:
@@ -442,11 +450,15 @@ class BoundDocumentWritebackTarget:
             != origin.database_root / storage.entry_name
         ):
             raise ValueError("View and storage must belong to the same bound document")
+        if library is not None and (
+            library.source_path != (document_dir / LIBRARY_FILENAME).resolve()
+        ):
+            raise ValueError("Library must belong to the same bound document")
         self._view = view
         self._storage = storage
         self.ledger = storage.ledger
         self.point = storage.point
-        self._library_handle: ModuleLibrary | None = None
+        self._library_handle = library
 
     def publish_arb_assets(
         self, items: tuple[ArbAssetWriteback, ...]

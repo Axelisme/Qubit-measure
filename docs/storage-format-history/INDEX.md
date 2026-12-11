@@ -8,6 +8,8 @@
 
 | 日期 | Commit | 變更 | 資料中的識別 | 舊資料處理 |
 | --- | --- | --- | --- | --- |
+| 2026-12-11 | `bc69e4a04` | [Notebook 量測的目的地文件快照](2026-12-11-notebook-parameter-snapshot.md) | `docs/metadata.parameter_snapshot`、`snapshot.point` | 讀取舊檔原有內容。缺少文件快照時使用既有的空環境行為。 |
+| 2026-12-08 | `8444449d6` | [模擬器 debug capture guard 計數](2026-12-08-simulator-debug-routing-guards.md) | `capture_metadata_version: "routing-guards-v1"`、`guard_failed_by_family`、`guard_unchecked_by_family` | 舊 physical v3 檔可指定路徑照讀。缺的版本與計數顯示為 `null`，原檔不改。 |
 | 2026-12-06 | `efdab84db`、`87148466f` | [五發讀出調參的 56 個總和](2026-12-06-readout-chain-t1-and-tuning.md#讀出調參) | Tag `readout_tune_power`、`readout_tune_length`、`readout_tune_freq`；`cfg_schema_version: 3.0`；變數 `sums` | 新格式，沒有舊檔要遷移；與已退役的 `twotone/ro_optimize/chain_*`、`rpi_*` 是不同實驗 |
 | 2026-12-05 | `4c9717dbf`（`2a5fc8d0c`） | [T1 讀出鏈的 N90 總和](2026-12-06-readout-chain-t1-and-tuning.md#t1-讀出鏈) | Tag `readout_chain_t1`；`cfg_schema_version: 3.0`；grouped 變數 `n90_sums`、`cycle_counts` | 新格式，沒有舊檔要遷移；與已退役的 `chain/t1` 是不同實驗 |
 | 2026-12-05 | `6fcb945d5`（`1bbebfb61`、`966791bc4`） | [Module 描述移入 metadata](module-descriptions.md) | Library 條目的 `metadata: {desc: …}`；舊條目的頂層 `desc`；`format_version` 不變（2.0 或 2.1） | 舊條目的頂層 `desc` 列為 invalid entry，用離線工具預覽及轉換；舊 Run 照常 Load，不改檔，`cfg_schema_version` 不升 |

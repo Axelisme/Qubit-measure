@@ -18,9 +18,11 @@ from tests.experiment._saving_support import SavingCfg, SavingCore
 def test_save_merges_acquisition_and_point_metadata_into_the_handed_record(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    point = ResultEntry.create(
+    entry = ResultEntry.create(
         "record-entry", result_root=tmp_path / "results", database_root=tmp_path / "db"
-    ).new_point("sweet", description="captured point")
+    )
+    entry.new_point("sweet", description="captured point")
+    point = entry.documents("sweet")
     exp = NotebookAdapter(
         soc=object(),
         soccfg=object(),

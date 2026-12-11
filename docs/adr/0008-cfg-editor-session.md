@@ -23,7 +23,7 @@ Form 的狀態可以 Invalid。Preview 只供呈現，不是 Apply 許可。Libr
 
 ## Writeback proposal 與提交
 
-Adapter 可提供 `ParameterWriteback`、`ModuleWriteback`、`RecordWriteback` 與 `ArbAssetWriteback`。`ModuleWriteback` 直接提供持久 `ModuleSpec`，不提供舊編輯樹或 editor identity。Child library key 保持 key。`ArbAssetWriteback` 帶資產 key 與樣本，不是 library waveform Spec 的提案。Draft 可改它的勾選狀態，不能改 key 或樣本。Module Form 的 arb 選項是建立 draft 時的資產 key，加上同份 draft 的資產提案 key，不論有沒有勾選。
+Adapter 可提供 `ParameterWriteback`、`ModuleWriteback`、`RecordWriteback` 與 `ArbAssetWriteback`。`ModuleWriteback` 直接提供持久 `ModuleSpec`，不提供舊編輯樹或 editor identity。Child library key 保持 key。`ArbAssetWriteback` 帶資產 key 與樣本，不是 library waveform Spec 的提案。Draft 可改它的勾選狀態，不能改 key 或樣本。Module Form 依[下方規則](#arb-引用只在解析波形時檢查)固定 arb data 候選，同份 draft 的資產提案不論有沒有勾選都提供候選 key。
 
 2026-11-19，使用者說：「然后发布 arbitrary 资产这是可以的，但是我其实觉得 recipe 内想要写档案也是没有问题的。」Writeback 可供 GUI 與 MCP 共用，recipe 寫檔只有 MCP 途徑。使用者比較兩案後，對維持 writeback 答：「可以」。比較與發布理由見 [討論紀錄](../discussions/2026-11-20-arb-asset-writeback.md)。
 
@@ -45,7 +45,7 @@ Setter 與 projection reader 共用 index 驗證，cfg_model 在產生 proposal 
 
 Analysis 與 Post-Analysis 各保存自己的 opaque draft。Remote 以 `(tab_id, subtab_id)` 定址 pane，再以 item session id 選項目。這個 id 只屬於 draft，不是 editor handle。`tab.writeback_set` 的 module edits 使用 Form 路徑陣列，回同一項目的 schema、input、values 與 errors。結構錯誤拒絕該 Form batch，普通 invalid 值留在 draft，Apply 與 `tab.writeback_write` 拒絕提交。
 
-Selected Apply 先準備所有選中項目的值與目的地。任一 module Form Invalid 時，不 append accepted、不寫 target。每個選中 module 的 arb key 必須已存在於作用中 entry，或有同份 draft 的已選資產提案。缺少資產時在 append accepted 前拒絕該次 draft 的 Apply，錯誤指出 module 與 key。只檢查 module Spec 直接引用的 key 與沿作用中 library 可解析的 child 引用。無法解析的 library child 維持既有行為，這個邊界是 2026-11-20 的 agent 代裁，使用者同日覆核時回覆「確認」。GUI、MCP 與 recipe 用同一項檢查。Primary 與 Post 依序各自提交，後面的 draft 不能替前面的 draft 提供尚未發布的 key。
+Selected Apply 先準備所有選中項目的值與目的地。任一 module Form Invalid 時，不 append accepted、不寫 target。Primary 與 Post 依序各自提交。
 
 準備成功後，Context write owner 交 executor 先 append accepted，再依序提交：arb 資產一組、parameters 一組、library 一組、records 逐筆，組內順序保留。資產不覆寫。首錯停止，保留 accepted evidence 與已確認提交，不 rollback，也不保證跨檔交易，見 [[0063]]。
 
@@ -56,6 +56,22 @@ Draft 固定來源的 run_id 與參數環境，來源可以沒有持久 target�
 Preview 的 destination_context 與 receipt destination 只含 entry_name、point，不含 kind。Global 的 point 為 null；未開 entry 的 preview 兩欄都為 null，已提交 receipt 的 entry_name 則必為字串。Opaque actual_path 與來源 capture 不變，預覽不是寫入許可。
 
 2026-10-29 使用者問：「關於代裁的23，真的需要知道entry/point的狀態嗎？不能只是聲明讀取或寫入當前激活的三個檔案嗎？」目前規則依此只呈現作用中位置，並允許 global 寫回，取代 2026-10-28 只接受 GUI 所選 point 的限制，見 [[0063]]。
+
+### Arb 引用只在解析波形時檢查
+
+**規則。** 寫入或讀取 library 或 module 時，將 arb 資產引用當作字串保存與讀取，不驗證 key 語法，也不查資產是否存在。只在解析波形時檢查引用。解析遇到無效 key 或缺檔，由資產 owner 報錯。
+
+**例子。** Module proposal 引用尚未發布的 `optimized` 時，Apply 仍寫入該 key。若之後解析波形時該資產仍不存在，讀取波形長度或樣本會報缺檔。
+
+**邊界。** 這是全 repo 的長期規則。Library 編輯器、Inspect 與 writeback 共用的表單在建立時固定 arb data 候選：
+當時的資產 key、同份 draft 的資產提案 key，以及載入的 Spec、提案或範本輸入已填在 arb data 欄位的 key。
+即使載入值是唯一候選，也可保留。只有重新產生表單才重讀候選。
+存檔或 Apply 只寫入選中的字串，不查資產。選單不接受自由輸入。
+資產發布本身的 key 驗證、不覆寫規則與 Preview 都不變。
+
+**否決的選項。** 在 Apply 前檢查資產是否已存在或隨同一份 draft 發布。寫入不應取決於波形能否解析。
+
+**依據。** 使用者 2026-12-11 裁定。原始討論未入庫。
 
 ### Parameter upsert
 

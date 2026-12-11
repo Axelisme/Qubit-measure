@@ -2,8 +2,9 @@
 
 **讀者：** framework-dev、agent。Segment evolution 的公開輸入、路由與數值邊界。
 
-`simulate.evolution` evolves numeric models to readout start. Callers use the
-package root; dispatch, kernels, scheduling and caching are internal.
+`simulate.evolution` provides numeric models, timeline inputs and the execution
+engine. `simulate.routing` selects work to evolve those timelines to readout
+start. Kernel classes, scheduling and caches remain internal.
 [ADR-0078](../../../../docs/adr/0078-evolution-module-boundary.md) records this
 boundary and the decision to keep algorithm knowledge in dispatch.
 
@@ -27,20 +28,44 @@ boundary and the decision to keep algorithm knowledge in dispatch.
 
 ## Public entry points
 
-Importing this package initializes the shared simulator Numba cache policy
-before creating dispatchers. ADC and evolution share one successful bootstrap
-per process. Basic `simulate.value2flux` and `simulate.flux2value` imports do not
-initialize it. See the [cache contract](../README.md#numba-machine-code-cache)
-for source/version isolation, fail-fast storage and process-global effects.
+從 `zcu_tools.simulate.evolution` 匯入 `Engine`、模型與 timeline 型別。
+`Engine(workers, *, chunks_per_worker=None, routing_cache_bytes=4*1024**2, backend="auto")`
+提供執行資源，並替 `routing.reuse` 保留不含數值產物的選路事實。`Engine` 不選 family。呼叫端用完後呼叫 `engine.close()`。
 
-The exports in [__init__.py](__init__.py) fall into these groups:
+從 `zcu_tools.simulate` 匯入 `routing`，用下列入口選路：
+
+| 入口 | 用途 |
+| --- | --- |
+| `routing.evolve(engine, source, batches, families=..., routes=..., budget=1e-3)` | 接收本次 acquire 的 `ModelSource` 和全部 `TimelineBatch`，回傳讀出起點的 density 與診斷。 |
+| `routing.inspect_dispatch(engine, source, batches, families=..., budget=1e-3)` | 查詢通過檢查的路由與候選，不演化呼叫端的 density，也不記錄使用量。不接受 `routes`。 |
+| `routing.reuse(engine, source, key, families=..., routes=..., budget=1e-3)` | 用原本 evolve 的內容鍵、白名單、逐段指令與預算檢查能否重用呼叫端保留的結果。回傳 `False` 時重新演化。 |
+| `routing.resolve_families(families)` | 在建立環境時驗證白名單並取得不可變的副本，不必建立 `Engine`。 |
+| `routing.RoutingHistory()` | 建立可借給 `ModelSource` 的選路歷史，供呼叫端跨 acquire 保留使用量。 |
+
+`families` 只限制該次呼叫，包含共享前綴與 worker 內的選路。
+省略或傳 `None` 不限制候選。空集合不允許任何 family，未知名稱會在規劃前引發 `ValueError`。
+
+`routes={RowKey(0, 17, 2): Use("dop853")}` 指定單一段用哪個 family；`RowKey`、`Use` 從 `zcu_tools.simulate.routing` 匯入。
+鍵指向傳給 evolve 的最終批次，不是裁切或投影前的原始 acquisition。沒列出的段照預設選路。
+指令超出白名單、列或 family 不存在、或指定 `gate_cache` 時引發 `ValueError`。共享前綴只在前綴各列的指令相同時共用。
+
+`Use(family, check_guard=False)` 只要求略過精度檢查，前置條件與播放準備照做。
+每次成功演化，`guard_failed_by_family` 按 family 記錄精度檢查未過但仍完成的段，並發一則警告列出各 family 與段數。
+`guard_unchecked_by_family` 只記明示略過且已完成的段，不警告。沒有精度檢查的 family 也會記下略過指令，不代表省了任何測試。
+兩者按邏輯段計數，不依 telemetry 開關。共用前綴按使用它的各條 timeline 計數。重用結果不重計或重播 guard 警告。
+
+第一次匯入 evolution 時，會在建立 dispatcher 前初始化共用的 Numba 快取設定。
+ADC 與 evolution 共用同一份設定。單獨匯入 `simulate.value2flux` 或 `simulate.flux2value` 不會初始化。
+版本隔離與儲存失敗的行為見[快取契約](../README.md#numba-machine-code-cache)。
+
+[套件根目錄的匯出](__init__.py)依用途分類如下：
 
 | Purpose | Exports |
 | --- | --- |
 | Execution and results | `Engine`, `EvolutionResult`, `PathDiagnostics`, `FamilyRouting`, `StarkOrderInversion`, `Cancelled`, `SEGMENT_NUMERIC_VERSION` |
 | Execution capture | `CaptureBuffer`, `CaptureMetadata`, `CaptureRoute`, `CaptureCandidate`, `CapturePrefixRun`, `CapturePosition`, `CaptureAdopter`, `CaptureSampledAdmission`, `CaptureSampledSpot`, `CaptureRowKey` |
 | Dispatch inspection | `DispatchInspection`, `DispatchRow`, `DispatchCandidate`, `RowKey` |
-| Engine model source and routing history | `ModelSource`, `SecularModel`, `SecularDrive`, `CoherenceGroup`, `CoherenceLine`, `RoutingHistory` |
+| Model source | `ModelSource`, `SecularModel`, `SecularDrive`, `CoherenceGroup`, `CoherenceLine` |
 | Sampled guard reuse within one preparation | `SampledRWAProbeMemo` |
 | Flux description | `FluxExpansion`, `FluxTerm`, `FluxLevel`, `FluxSchedule`, `FluxWaveform` |
 | Batched timelines | `TimelineBatch`, `DriveTrack`, `EnvelopeSpec`, `SegmentShift`, `segment_spans` |
@@ -56,14 +81,9 @@ The exports in [__init__.py](__init__.py) fall into these groups:
 | Frozen numeric inputs | `FROZEN_PHYSICAL_VERSION`, `FrozenInput`, `FrozenRecord`, `physical_input`, `canonical_json`, `digest`, `read_physical_input`, `read_frozen_input`, `write_frozen_input`, `read_frozen_manifest`, `write_frozen_manifest` |
 | Solver-free reference storage | `SolverTolerances`, `ReferenceResult`, `reference_key`, `load_reference`, `write_reference` |
 
-`Engine(workers, *, families=None, kernels=None, chunks_per_worker=None,
-routing_cache_bytes=4*1024**2, backend="auto")` owns immutable routing facts.
-Numerical payloads live only within one evolve. `evolve(source, batches, *, budget=1e-3, cancel=event)` consumes a
-`ModelSource` and all `TimelineBatch` inputs for one acquire. `NumericModel` is a
-separate fixed-coordinate record, not an Engine input. Constructor and field
-contracts live with their types in [engine.py](engine.py), [secular.py](secular.py),
-[inspection records](_inspection.py), [controls.py](controls.py), [model.py](model.py)
-and [state.py](state.py).
+`NumericModel` 是固定座標的資料紀錄，不是 `routing.evolve` 的輸入。
+建構參數與欄位定義見 [engine.py](engine.py)、[secular.py](secular.py)、
+[查詢結果](_inspection.py)、[controls.py](controls.py)、[model.py](model.py) 與 [state.py](state.py)。
 
 Units are ns, GHz and rad. A [`DriveTrack`](engine.py) carries a signed numeric
 carrier in `frequency_ghz`, including zero. This field does not record emitted
@@ -134,7 +154,7 @@ the original model source, initial state and reuse semantics remain unchanged.
 
 A shift may reverse the order of two adjacent physical state energies. Evolution
 keeps their original indices and uses the corrected energies. A standalone
-`Engine.evolve` issues one `UserWarning` per reversed pair, with the first point
+`routing.evolve` issues one `UserWarning` per reversed pair, with the first point
 and segment, counts, and the tightest upper limit on the lower-minus-upper
 Stark shift difference in GHz. Equal energies do not warn. Callers that compose
 several evolves can use `Engine.defer_stark_order_warnings()` and report the
@@ -157,7 +177,7 @@ point IDs. `merge_path_diagnostics(parts)` unions these memberships, sums work
 and CPU, and takes the maximum trace error. Reuse diagnostics participate as
 returned. These diagnostics remain author-only, separate from acquisition data.
 
-`Engine.evolve` returns `EvolutionResult` densities at readout start in the DC
+`routing.evolve` returns `EvolutionResult` densities at readout start in the DC
 energy eigenbasis. Every returned density can serve as a continuation input.
 The environment explicitly converts them to populations, then calls ADC's
 normalization and sampling tools. Evolution neither imports ADC nor produces
@@ -395,9 +415,11 @@ See [ADR-0078](../../../../docs/adr/0078-evolution-module-boundary.md).
 
 ## Dispatch inspection
 
-`Engine.inspect_dispatch(source, batches, *, budget=1e-3, cancel=None)` returns a
-`DispatchInspection` without evolving the user's timelines. It uses evolve's
-classifier, candidate ordering, guards and complete-inventory pricing.
+`routing.inspect_dispatch(engine, source, batches, families=..., budget=...)`
+returns a `DispatchInspection` without evolving the user's timelines. It uses
+the same allowlist, candidate ordering, guards and complete-inventory pricing
+as `routing.evolve` without `routes`. Inspection does not accept per-segment
+instructions.
 Guards can evolve their own probes: Floquet computes a one-period propagator,
 and a sampled multitone RWA group that wins pricing compares fixed probe
 endpoints. When OpenCL availability could change a sampled group's selection,
@@ -406,12 +428,14 @@ existing result, including the check made by a forced OpenCL engine. The check
 can run a device self-test and write machine-level OpenCL detection and program
 caches. Inspection does not compile a workload point variant. CPU-only engines
 do not check a device.
-Source, batch, budget, cancellation and failure
-contracts match `evolve`; an exhausted candidate round raises `NoValidKernel`.
+Source, batch, budget and cancellation contracts match `evolve`. Inspection
+remains a checked query: an exhausted round raises `NoValidKernel` rather than
+selecting an executable accuracy refusal.
 
 `rows` follows input batch order, point order, then split-span order.
-Each row's `RowKey` contains the zero-based batch index, caller point ID and
-zero-based chronological segment index. Segment indices include drive, flux,
+Each row's `RowKey(batch_index, point_id, segment_index)` contains the zero-based
+batch index (including empty batches), caller point ID and zero-based
+chronological segment index. Segment indices include drive, flux,
 plateau and explicit boundary splits. Continuations number only retained spans
 at or after `start_ns`. Each row also reports absolute `start_ns` and `duration_ns`.
 
@@ -494,7 +518,7 @@ The [family query](kernels/multitone_rwa.py) and kernel guard project the same
 recomputing it. Each independent query closes its temporary plan before return;
 it does not evolve density, select a family, mutate history or cache facts across
 calls. This query covers constant pairs only, not sampled controls or moving
-flux. To inspect sampled admission, use `Engine.inspect_dispatch`. The
+flux. To inspect sampled admission, use `routing.inspect_dispatch`. The
 constant-pair query does not change dispatch prices.
 
 ### Common-frame guard diagnostics
@@ -539,7 +563,7 @@ product and calls the same row-local admission used by the guard once.
 The query does not evolve a density, change inputs or routing history, retain
 preparations, or compute extra indicators. These calibrated proxies do not
 certify full-density accuracy. The coherent limit is 0.0018; the bath limit
-remains 0.01. A rejected pinned row raises `NoValidKernel`. Default dispatch
+remains 0.01. A pinned row with a valid SW denominator can still execute after an accuracy refusal. Default dispatch
 compares the remaining admissible families by price.
 
 For matrix coverage of shifted spans, see [Reference solver limits](#reference-solver-limits).
@@ -552,7 +576,7 @@ not reevaluate the guard.
 ## Engine capture
 
 `CaptureBuffer()` is a caller-owned in-memory recording. Pass it to
-`Engine.evolve(..., capture=buffer)` and read `buffer.records` after return or
+`routing.evolve(engine, source, batches, capture=buffer)` and read `buffer.records` after return or
 failure. The default `capture=None` does not freeze inputs or collect routes.
 Capture buffering does not write files. After all evolves return or raise, call
 `write_capture(buffer)` to publish the accumulated records. Explicit-path
@@ -574,9 +598,10 @@ Read a saved capture with `records = read_frozen_manifest(path)`, then call
 `read_capture_metadata(record)` for each record. The latter returns
 `CaptureMetadata`. Non-dict metadata, missing fields, wrong types or Literal
 values, and extra fields at any depth raise the original
-`pydantic.ValidationError` with field paths. It neither supplies defaults nor
-checks cross-field relationships, solver conditions or guard numerics. The
-frozen codec still treats metadata as opaque and does not construct models.
+`pydantic.ValidationError` with field paths. Unversioned metadata reads with
+`null` for the version and both guard counts. The reader checks JSON shape, not
+cross-field relationships, solver conditions or guard numerics. The frozen
+codec still treats metadata as opaque and does not construct models.
 The [capture inspector](../../../../tools/README.md#simulator-capture-inspection)
 reports these observations and joins same-acquire telemetry without solving.
 
@@ -585,16 +610,22 @@ zero-based `batch_index`, `batch_count`, `budget`, sorted `families` or null,
 the frozen DC model's `source_identity`, `segment_numeric_version` as a string,
 `frozen_physical_version` as an integer, `complete`, `routes`, `prefix_runs` and
 `sampled_rwa_admissions`.
-Normal return marks all records for that call complete. Freezing, numerical and
-cancellation errors propagate unchanged. Already frozen batches retain
-`complete=false` and observed events; a batch that failed to freeze has no record.
+New records carry `capture_metadata_version: "routing-guards-v1"`.
+On normal return, each batch gets the evolve's `guard_failed_by_family` and
+`guard_unchecked_by_family`, even with telemetry off. Count each `capture_id`
+once, not once per batch. An empty mapping is known zero.
+Freezing, numerical and cancellation errors propagate unchanged. Already frozen
+batches retain `complete=false`, observed events and null guard counts. A batch
+that failed to freeze has no record.
 
 Each `CaptureRoute` describes one actual classification round. It has caller
 `point` and split `segment`, absolute `start_ns`, `duration_ns`, `round` as caller
 or worker, `prefix_run` as an index or null, the selected `family` or null, and
-ordered `{family, guard}` candidates. Guards use the same four decisions as
-inspection, including `untested_after_short_circuit`. Caller deferral and worker
-resolution remain separate events. Capture does not rerun guards, call inspection
+ordered `{family, guard}` candidates. In addition to the inspection decisions,
+capture records `unchecked` when an explicit route skips the accuracy check.
+This is not a pass. The kernel still checks preconditions and builds the
+products needed for execution. Caller deferral and worker resolution remain
+separate events. Capture does not rerun guards, call inspection
 or add `Kernel.cost` calls. Route events contain neither costs nor guard certificates.
 
 Each `CapturePrefixRun` names the representative group row after a shared prefix
@@ -634,14 +665,15 @@ manifest. `read_frozen_manifest` returns only the Engine records and requires
 the current physical version.
 
 `capture_directory() -> Path` returns the absolute
-`<user-cache-root>/simulator-debug/v3` directory without creating it.
+`<user-cache-root>/simulator-debug/v3/routing-guards-v1` directory without creating it.
 The writer and Numba use the same resolver. Set `ZCU_TOOLS_CACHE_DIR` before
 use to select another non-empty absolute cache root. Without an override,
 platformdirs selects the root, with the system temporary directory as fallback.
-The writer leaves old files untouched. To inspect a v1 or v2 capture, run the
-matching checkout's inspector and pass the path to that capture. See the
-[physical v3 storage history](../../../../docs/storage-format-history/2026-12-03-simulator-debug-physical-v3.md)
-for a v2 checkout and format identifiers.
+The writer leaves old files untouched. Pass an old physical v3 file or directory
+explicitly to the current inspector. For physical v1 or v2, use the matching
+checkout's inspector. See the
+[guard counts storage history](../../../../docs/storage-format-history/2026-12-08-simulator-debug-routing-guards.md)
+for format identifiers.
 
 The writer serializes into a same-directory temporary file and publishes it
 with `os.replace`. It attempts to remove temporary files on failure.
@@ -775,7 +807,7 @@ Full-map accuracy and wall measurements are separate validation work.
 
 ## Routing telemetry
 
-`Engine.evolve(..., telemetry=True)` adds immutable `FamilyRouting` values to
+`routing.evolve(engine, source, batches, telemetry=True)` adds immutable `FamilyRouting` values to
 `result.paths.routing`. The default is False, with no thread CPU clock reads and
 an empty mapping. Telemetry does not write files. OpenCL device detection and
 program builds can access the simulator user cache. `paths.frontend_cpu_s` separately
@@ -798,6 +830,9 @@ Merge adds key builds, and result reuse reports zero.
 These key counts are available in the Engine report; acquire JSONL keeps its
 [explicit field set](../../simulators/README.md#acquire-telemetry).
 Telemetry does not change guards, routes, densities or cancellation.
+`guard_unchecked_by_family` counts completed logical segments whose explicit
+routes skipped the accuracy check. Acquire JSONL uses this count rather than
+storing per-route guard decisions. These segments are not accuracy passes.
 
 `PathDiagnostics.duration_ns_by_kernel` always reports logical physical ns per
 family, even with telemetry off, without CPU clocks. Its immutable mapping
@@ -859,38 +894,41 @@ and frozen capture input do not change.
 [Dispatch](_dispatch.py) selects candidates from flux motion, effective tone
 count, envelope shape, known inputs and acquire-wide prepare-key reuse, not
 experiment names. Numerical guards decide validity separately from cost.
-A rejected guard leaves the row for the next candidate.
-Floquet admission is per row. With the default family set, a refused row
-continues to another candidate while admitted rows keep their Floquet plans.
-A fixed `families` set can remove that fallback. If any row then has no admitted
-candidate, the whole evolve call raises `NoValidKernel` without partial results.
-This does not move Floquet ahead of `multitone_rwa` in the candidate order.
+A rejected check leaves the row for the next candidate. If none passes,
+evolution uses the first actually offered family that could represent the row
+and failed only its accuracy check. It does not compare costs across rounds or
+try excluded families. A valid Floquet frame uses periodic k=0 playback when
+checked admission fails or the caller skips it. `gate_cache` retains its checked
+refusal and cannot be selected with `Use`.
 
 For plateau rows, default dispatch tries `single_tone_rwa` before
 `floquet_period` without comparing their costs. On the L and I workloads,
 kick-enabled `single_tone_rwa` is more than 10% slower than `floquet_period`.
 
-`Engine(..., families=("t4", "dop853"))` restricts every segment in the acquire,
+`routing.evolve(engine, source, batches, families=("t4", "dop853"))`
+restricts every segment in the acquire,
 including shared prefixes and deferred timeline workers, to those families.
 Pass a collection of family names, not a per-segment mapping or preference list.
-The constructor copies the names and raises `ValueError` for unknown names.
+Routing copies the names and raises `ValueError` for unknown names.
 `None` preserves default routing. An empty collection rejects any nonempty
 domain. Empty work still returns an empty result.
 
 Dispatch keeps its cost ordering among allowed candidates. If cost shortcuts
 skip an expensive allowed candidate, dispatch tries it before rejecting the
 domain. Dispatch excludes rows that violate a family input precondition, such
-as common-frame carriers with an absolute mean below 1e-10 GHz. The kernel
-owner defines each precondition once. Legal preparation failures still propagate;
+as common-frame carriers with an absolute mean below 1e-10 GHz. Kernel owners define the input preconditions. Numerical preparation failures propagate;
 dispatch does not catch them to retry another family.
 The allowlist filters candidates after folding. For example, two lines folded
 into one shaped tone can offer `single_tone_gate`; a two-tone family alone
 cannot route that row. The allowlist never changes numerical guards, budget or
 complete-acquire inventory counts. A rejected pinned family cannot select an
 excluded family.
-If no allowed candidate passes, `NoValidKernel` names the domain, caller point
-IDs and affected segment rows. Its `attempted` tuple lists the allowed candidates
-in the final dispatch round's offer order, including cost-skipped families.
+When checked candidates are exhausted, `routing.evolve` uses the earliest
+actually offered accuracy-rejected candidate that can execute. If none can
+run, `NoValidKernel` names the unmet precondition, domain, caller point IDs
+and affected segment rows. `gate_cache` retains its checked refusal. Its
+`attempted` tuple lists the final round's candidates, including any cost-skipped
+families. That list is not the first-offer order used for accuracy fallback.
 An empty tuple means none of the allowed families is a candidate for those rows.
 The allowlist does not add fallback routes to other domains. `kernels=` remains
 an internal numerical-collaborator seam.
@@ -1143,16 +1181,16 @@ The public query reports `1.475998524e-4` cycles, one part per million inside
 the `1.476e-4` limit. Pinned `multitone_rwa` accepts it. The maximum complete
 complex-density error is `1.014148242e-3`, against independent full-Hamiltonian
 Lindblad references that agree within `4.751899e-11`. The fixed outside duration
-`184.5*1.01` ns reports `1.49076e-4` cycles and is rejected by both query and
-pinned Engine. The carrier guard edge uses a separate constant-pair case.
+`184.5*1.01` ns reports `1.49076e-4` cycles and fails both the diagnostic metric
+and `routing.inspect_dispatch`. The carrier guard edge uses a separate constant-pair case.
 
 The [ground-state A16 tracer](../../../../tests/simulate/evolution/contract/multitone_cases.py)
 builds a fixed 1600 ns constant pair through public physical/model interfaces.
 Before the secular guard, endpoint-kicked playback admitted this input with
 complete density error `7.352059944e-3`; its two reference tolerances agreed
-within `3.335506316e-10`. The permanent [rejection test](../../../../tests/simulate/evolution/kernels/test_multitone_rwa.py)
-checks public `NoValidKernel`, without solving a reference or loading saved
-matrices. These inputs do not establish a new real-workload timing or price.
+within `3.335506316e-10`. The [checked admission test](../../../../tests/simulate/evolution/kernels/test_multitone_rwa.py)
+checks that `routing.inspect_dispatch` raises `NoValidKernel`, without solving
+a reference or loading saved matrices. These inputs do not establish a new real-workload timing or price.
 
 Constant-pair cold prices include an endpoint-prepare reserve and restored-edge
 bandwidth work. The three restored-zero C2b controls retain the small-graph
@@ -1367,11 +1405,13 @@ may read the source initial density or a certified prefix input, but it does not
 evolve them or inspect worker states. A measured guard can evolve its own
 fixed probes. Complete-group decisions are shared through the WorkPlan.
 `guard_builds` identifies table-building guards;
-`guard_prepared` hands accepted model-only products to apply without rebuilding.
+`guard_prepared` supplies model-only products and optional row plans for
+accepted rows and executable accuracy refusals. Only the selected work reaches apply.
 When `guard_builds` is true, the hook must return `GuardResult`, even for empty
 or rejected rows. Returning `None` raises rather than retrying `guard`.
-When false, classification calls `guard` directly. Multitone dispatch owns the
-per-key gate price comparison; prefix and worker calls borrow the complete-acquire
+When false, classification calls `assess_guard` when the family provides it,
+or `guard` directly. Multitone dispatch owns the per-key gate price comparison.
+Prefix and worker calls borrow the complete-acquire
 inventory, never subset counts, routing history or resident warmth.
 The `multitone_gate` guard checks structural eligibility. The scheduler calls
 prepare after selection. Prefixes and workers share the immutable product for
@@ -1391,13 +1431,13 @@ densities in place and returns a row-aligned boolean exceedance mask.
 
 ## WorkPlan and cache ownership
 
-Engine owns one [WorkPlan](workplan.py) per call.
+Routing owns one [WorkPlan](workplan.py) per call.
 [Dispatch](_dispatch.py) populates it from the complete evolve table before
 workers start. Evolve records history usage; inspection projects usage with the
 same inventory and cost formulas. Prefix representatives, caller classification
 and timeline workers share the plan through `KernelContext` and `ApplyContext`.
-Engine closes the plan on success, cancellation or failure, even if population
-stops before workers start. It drains any workers before closing the plan.
+Routing drains any workers before closing the plan on success, cancellation
+or failure. It closes the plan even if population stops before workers start.
 The single `complete_table` field supplies full immutable geometry to common-frame,
 multitone dispatch and Floquet frame construction. Closing drops it along with
 the evolve-local facts.
@@ -1499,17 +1539,21 @@ one-timeline lifetime. Shared preparations and `multitone_gate` key products
 live until the evolve ends.
 
 Single-use ordinary keys prepare at their apply wave.
-Accepted guard products go directly to apply, even when only a subset of rows
-accepts. Fully rejected guard products have no apply consumers and are released.
+Selected guard products go directly to apply, including an accuracy refusal
+selected after all offered candidates finish. Unselected products expire at
+the end of the routing scope unless a deferred worker still needs them.
 Floquet's compact frame fact remains available to later classifications until
 WorkPlan closes; no frame or refusal list survives the evolve.
 Input-bound payloads, densities and dissipative preparations never cross evolves
 through Engine storage.
 
 Callers retaining complete exact-content preparations pass
-`reuse_key=content_digest` to `evolve`, then call
-`Engine.reuse(source, content_digest, cancel=event)` before reuse.
-The caller invalidates on input, source, Engine or budget changes.
+`reuse_key=content_digest` to `routing.evolve`, then call
+`routing.reuse(engine, source, content_digest, families=..., routes=..., cancel=event)`.
+Pass the same budget, effective family allowlist and per-segment instructions
+as the original evolve. Routing policy is compared by value, separately from
+the physical digest. A different key, family or `check_guard` instruction
+returns False. The caller invalidates on input, source, Engine or budget changes.
 Evolution retains immutable inventory and usage-independent pricing facts.
 It reprices current source usage without constructing geometry or a WorkPlan.
 Unchanged relevant key totals reuse the policy answer. Changed totals reselect
@@ -1525,7 +1569,7 @@ sources. Oversized facts compute without evicting existing entries.
 active payloads, ADC preparation and Numba's compilation cache are separate.
 The byte cap is not a process RAM limit.
 
-FTF can lend `SampledRWAProbeMemo` to `Engine.evolve(probe_memo=...)` for
+FTF can lend `SampledRWAProbeMemo` to `routing.evolve(..., probe_memo=...)` for
 one [complete preparation](../../simulators/ftf/environment/README.md#preparation-reuse).
 The bounded memo retains only per-probe differences and decisions for exact
 sampled multitone RWA inputs. A folded port that gets a different number in a
@@ -1612,9 +1656,9 @@ readout densities before projection, or zero for empty work. The diagnostic
 itself never rejects output or applies ADC's tolerance.
 
 Invalid inputs fail at construction or entry. Missing required registry entries
-raise with segment and family context. An exhausted candidate round raises
-`NoValidKernel`, a `RuntimeError` subclass with the unchanged `no valid kernel`
-message. Import it from `zcu_tools.simulate.evolution`. Its read-only `domain`,
+raise with segment and family context. When no offered family can run an
+input, `NoValidKernel` reports the unmet precondition. `gate_cache` is the
+exception: it still reports a checked guard refusal. This is a `RuntimeError` subclass. Import it from `zcu_tools.simulate.evolution`. Its read-only `domain`,
 `points` and `segments` fields match the message; point IDs and segment rows are
 tuples. `attempted` is the tuple of family names offered by that final round,
 none of which accepted those rows. With `families=`, it includes all allowed
@@ -1622,9 +1666,9 @@ candidates, including families tried earlier or skipped for cost. The order is
 the final round's offer order, not necessarily first-attempt order. With
 `families=None`, it excludes families tried or skipped by earlier cost shortcuts.
 
-A listed family was rejected by a numerical guard or an input precondition,
-possibly through a retained guard rejection. Under an allowlist, an unlisted
-family is not a candidate for those rows. The exception describes only the first
+`routing.inspect_dispatch` remains a checked query. It can also raise
+`NoValidKernel` when no candidate passes admission. Under an allowlist, an unlisted family is not a
+candidate for those rows. The exception describes only the first
 failing row group; later groups in the acquire have not been checked.
 Preparation and apply failures propagate; they do not restart candidate
 selection. Cancellation raises `Cancelled` without partial results. The
@@ -1669,7 +1713,8 @@ different physics do not share amortization.
 To retain routing history across model sources or clear it between acquires:
 
 ```python
-from zcu_tools.simulate.evolution import ModelSource, RoutingHistory
+from zcu_tools.simulate.evolution import ModelSource
+from zcu_tools.simulate.routing import RoutingHistory
 
 history = RoutingHistory()
 source = ModelSource(initial_density, build_model, history=history)
@@ -1685,12 +1730,13 @@ remain reusable after close.
 
 `history.clear()` discards all usage and content membership. The next evolve
 selects from empty history. It also invalidates every pre-clear preparation:
-`Engine.reuse` returns False until a new evolve registers current-generation
+`routing.reuse` returns False until a new evolve registers current-generation
 facts, even if the route would stay the same. Repeated reuse checks cannot
 revive an old preparation. Clearing history does not clear model caches, alter
 initial density, reset sampling RNG or reset a simulation clock. It owns none
-of those states. Callers with history-sensitive preparations use `Engine.reuse`
-or `Engine.evolve` to resolve the current route.
+of those states. Callers with history-sensitive preparations use `routing.reuse`
+or `routing.evolve` to resolve the current route. Pass the same allowlist to
+reuse that was used to produce the retained result.
 
 `SEGMENT_NUMERIC_VERSION` is `segment-engine-v16`. Engine captures and paired
 benchmark reports record the numeric version. Evolution does not persist

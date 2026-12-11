@@ -126,8 +126,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     Optional budget/families/source/version flags compare only metadata. Families
     is a JSON string array or null for unrestricted. Omitted flags retain each
     recorded condition. Differences label new-condition reevaluation; displayed
-    routes remain the original observations, never recalculated. No files,
-    models, guards or routing state are changed.
+    routes retain their recorded guard decisions. In particular, unchecked
+    means the accuracy check was skipped, not passed. Guard counts are
+    evolve-wide, repeated per batch; null means unknown, not zero.
+    No files, models, guards or routing state are changed.
     Return zero on success; argparse reports invalid command-line arguments.
     """
     parser = argparse.ArgumentParser(description=__doc__)

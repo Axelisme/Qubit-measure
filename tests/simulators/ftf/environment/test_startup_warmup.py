@@ -16,6 +16,7 @@ import pytest
 from tqdm.auto import tqdm
 from zcu_tools.program.v2.modules.readout import PulseReadoutCfg
 from zcu_tools.program.v2.modules.waveform import ConstWaveformCfg
+from zcu_tools.simulate import routing
 from zcu_tools.simulate.adc import ConditionalReadout, ConditionalSums, ReadoutBatch
 from zcu_tools.simulate.evolution import Engine, EnvelopeSpec
 from zcu_tools.simulators.ftf.config import parse_ftf
@@ -302,9 +303,13 @@ def test_gpu_warmup_builds_the_dimension_before_acquire(
             drive_track(batch, envelope, frequency=0.17, gain=-0.007),
         ),
     )
-    with closing(Engine(1, families=("dop853",))) as engine:
-        result = engine.evolve(
-            coherent_source(synthetic_model(dimension)), (batch,), telemetry=True
+    with closing(Engine(1)) as engine:
+        result = routing.evolve(
+            engine,
+            coherent_source(synthetic_model(dimension)),
+            (batch,),
+            telemetry=True,
+            families=("dop853",),
         )
     assert result.paths.routing["dop853"].opencl_rows == len(batch.points)
     assert files() == prepared

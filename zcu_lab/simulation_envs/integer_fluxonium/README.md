@@ -7,7 +7,10 @@ EJ/EC/EL = 6.78/1.47/0.22 GHz, zero flux and a 20 mK qubit bath.
 They are synthetic inputs, not laboratory calibration.
 The model has one fluxonium, two charge-drive lines and one cavity readout line.
 The single-fluxonium backend supports terminal readout and triggered mid-sequence
-projective readout. It rejects untriggered cavity drives. The model has no
+projective readout. Every read starts from vacuum. If the
+[ADC warns about residual photons](../../../lib/zcu_tools/simulate/adc/README.md#residual-field-between-reads), increase
+`post_delay` to let the field decay. Residual fields do not affect simulated IQ
+or qubit evolution. The simulator rejects untriggered cavity drives. The model has no
 fast-flux route, coupler, mux or real hardware connection.
 
 The startup loads `../profiles/qick_216_v2.yaml` with `program.load_soccfg`
@@ -52,9 +55,10 @@ same lifecycle as single-fluxonium. It performs no acquisition or numeric warmup
 The script selects `max(1, (os.cpu_count() or 1) - 1)` workers through the shared
 GUI startup policy. Eight CPUs select seven workers. Direct calls to the
 single-fluxonium factory keep `workers=1`.
-After operations drain, the close callback closes the backend and releases
-untransferred devices. Drivers accepted by the GUI belong to the GUI and close
-there. Backend cleanup failure does not skip device cleanup.
+The script hands the SoC to the GUI with `release=environment.close` and moves
+each registered driver out of the environment; it registers no `on_close`. At
+shutdown the GUI uninstalls the SoC, which releases the backend, then closes
+the registered drivers.
 
 Use a separate project root for this environment. Do not mix synthetic results
 with hardware results or reuse another environment's entry as calibration.
@@ -82,6 +86,11 @@ delay. Enter these settings explicitly or save a reviewed readout module in
 R1.module.readout. The generic readout Form template has its own duration and
 trigger margin; it does not load this environment's physical YAML.
 Cavity coupling 0.10 GHz is distinct from charge-drive calibration 1 GHz/gain.
+
+This is an example readout, not a library default. This environment seeds no
+readout library module. A one-point `onetone/freq` Run at these settings did
+not trigger the [dispersive photon-limit warning](../../../lib/zcu_tools/simulators/README.md#dispersive-readout-photon-limit)
+with the default physical settings.
 
 ## Transition spectroscopy
 

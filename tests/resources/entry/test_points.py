@@ -20,6 +20,7 @@ from zcu_tools.resources.entry import (
     component_registry,
     document_revision,
     snapshot,
+    source_path,
 )
 from zcu_tools.resources.entry.views import FieldView
 
@@ -373,6 +374,27 @@ def test_add_component_requires_complete_values_and_runs_original_model(
     assert timing.note == "factory"
     stored = YAML(typ="safe").load(source.read_text())
     assert stored["components"]["C1"]["timing"]["width"] == 3.0
+
+
+def test_staged_edits_keep_previously_read_parameter_defaults(
+    entry: ResultEntry, notebook_kind: str
+) -> None:
+    point = entry.new_point("a")
+    point.add_component("C1", kind=notebook_kind, gain=1.0, title="title")
+    source = source_path(point)
+    yaml = YAML(typ="rt")
+    document = yaml.load(source.read_text())
+    del document["components"]["C1"]["token"]
+    with source.open("w") as stream:
+        yaml.dump(document, stream)
+    parameters = entry.documents("a").parameters
+    token = parameters.C1.token
+
+    parameters.description = "pending description"
+    assert parameters.C1.token == token
+    assert parameters.C1.token == token
+    parameters.C1.gain = 2.0
+    assert parameters.C1.token == token
 
 
 @pytest.mark.parametrize("stored_defaults", [True, False])

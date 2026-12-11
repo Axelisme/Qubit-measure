@@ -4,6 +4,7 @@ from threading import Event
 
 import numpy as np
 from scipy.integrate import solve_ivp
+from zcu_tools.simulate import routing
 from zcu_tools.simulate.evolution import (
     DriveTrack,
     Engine,
@@ -99,7 +100,7 @@ def test_driven_tail_within_one_level_uses_continuous_hamiltonian():
     )
     engine = Engine(1)
     try:
-        result = engine.evolve(source, (batch,), cancel=Event())
+        result = routing.evolve(engine, source, (batch,), cancel=Event())
     finally:
         engine.close()
     assert result.paths.segments_by_kernel == {"flux_dop853": 1}
@@ -185,7 +186,7 @@ def test_event_sides_preserve_density_at_boundary_and_after_short_plateaus():
 
     engine = Engine(1)
     try:
-        result = engine.evolve(source, (batch,), budget=1e-6, cancel=Event())
+        result = routing.evolve(engine, source, (batch,), budget=1e-6, cancel=Event())
     finally:
         engine.close()
         source.close()

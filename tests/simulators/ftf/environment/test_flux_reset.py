@@ -7,6 +7,7 @@ nonadiabatic accuracy for a physical device. No production behavior is added.
 import numpy as np
 import pytest
 from numpy.typing import NDArray
+from zcu_tools.simulate import routing
 from zcu_tools.simulate.baths import H_OVER_K
 from zcu_tools.simulate.boundary import (
     PointTimeline,
@@ -123,19 +124,18 @@ def evolve_reset(
     )
     engine = Engine(1)
     try:
-        return engine.evolve(plan.source, (plan.batch,)).densities[0]
+        return routing.evolve(engine, plan.source, (plan.batch,)).densities[0]
     finally:
         engine.close()
 
 
 def park_reference(facts: FTFModelFacts) -> tuple[NDArray[np.float64], float]:
     """Independent two-state Gibbs weights and population-relaxation time in ns."""
-    flux = facts.joint.dc_flux.copy()
-    flux[0] = 0.4
-    energies, _ = facts.joint.eigensystem(flux)
+    park = facts.source.model((-100, 0, 0))
+    energies = park.energies_ghz
     weights = np.exp(-H_OVER_K * (energies - energies[0]) / facts.joint.temperature_k)
     weights /= weights.sum()
-    rates = facts.joint.rates(flux)
+    rates = park.rates_per_ns
     return weights, float(1 / (rates[0, 1] + rates[1, 0]))
 
 
@@ -143,7 +143,7 @@ def test_cosine_reset_long_hold_approaches_park_gibbs_above_dc_equilibrium() -> 
     settings = reset_settings()
     facts = FTFModelFacts(settings, snapshot())
     weights, park_t1_ns = park_reference(facts)
-    dc_rates = facts.joint.rates(facts.joint.dc_flux)
+    dc_rates = facts.source.model((0, 0, 0)).rates_per_ns
     dc_t1_ns = 1 / (dc_rates[0, 1] + dc_rates[1, 0])
     assert park_t1_ns < dc_t1_ns / 100
     dc_ground = facts.joint.initial_state().density[0, 0].real
@@ -186,7 +186,7 @@ def test_delayed_cosine_reset_retains_constant_park_relaxation(delay_ns: float) 
     assert waveform.time_ns[-1] < plan.batch.end_ns[0]
     engine = Engine(1)
     try:
-        result = engine.evolve(plan.source, (plan.batch,))
+        result = routing.evolve(engine, plan.source, (plan.batch,))
     finally:
         engine.close()
     # A long constant park thermalizes even when its ramp ends between samples.

@@ -77,6 +77,8 @@ R1／R2 的 wiring 保留 pulse gen0／ADC0。MG12 的 mux wiring 填 `gen_ch: 7
 範本的 `MG12.module.readout` 指向共用 mux 模組。缺 readout slot 時，八張 mux 表單的 Open／Defaults 從已知的 group wiring 補通道，tone gain 補 0.1。文件允許 `wiring: {}`；`ro_ch` 未知時，各 tone ADC 留空必填，其餘缺失的必填輸入仍保持 Invalid。有 slot 時，一般 mux 表單保留 library 的 tones 與 ADC；Mux onetone 類的 ring-up 表單改從 MG12 取 tones 與 ADC。細節與核對步驟見[接線對照](field-guide.md#generatoradc-與-entry-接線對照)。
 初始 alias `qubit` 指向 Q1，`resonator` 讀取其 resonator。把 `qubit` 改為 Q2 後，`resonator` 跟著切換。重新 Open／Defaults 後，scalar flux 表單從 `$qubit.flux_dev` 取得 Q2 的 DC 裝置名稱，不需要 flux 裝置 alias。`qubit1`、`qubit2` 分別指向 Q1、Q2，`coupler` 是普通 alias，指向 qubit/transmon 元件，不是 Notebook role。
 
+在 `8a4e14b4a` 的 Colab offscreen GUI 各跑一點、100 reps、1 round。量測命令是 `python measure.py <case> <output>`，其中 `<case>` 分別為 `FTF-R1`、`FTF-R2` 和 `FTF-MG12`。用 `default.yaml` 和 [entry library](entry-library.yaml) 的讀出；單腔掃描固定在 library 的讀出頻率，MG12 的頻率偏移為零。單腔 R1、R2 的 gain 都是 0.15，MG12 的每音 gain 是 0.03。只有 R2 的單腔讀出觸發[光子數上限警告](../../../lib/zcu_tools/simulators/README.md#dispersive-readout-photon-limit)：`joint-0` 約 465 光子，上限 33.27。同頻率及電路設定下，可把 R2 的 gain 降到 0.040 以下。單腔 R1 和 MG12 未觸發此警告。
+
 ## 設計初猜與 predictor
 
 環境作者可在 `ftf.yaml` 的 `design:` 填寫獨立標稱值。這是設計圖的頻率初猜，不是
@@ -120,7 +122,7 @@ FTF 的 `DriveLine.operator: flux` 仍只在 DC 附近線性化。Fast-flux 線�
 
 `default.yaml` 的 circuit energies、couplings 與 resonator frequencies 採論文 Device A，其餘包含本機手動設定。它不是通用校準結果，也不保證截斷或 solver 收斂。Channel 數量、型別與時脈由共用的 [qick_216_v2.yaml](../profiles/qick_216_v2.yaml) 提供，不從模型接線推導。Caller 要確保物理模型 YAML 的綁定符合該板子。樣板使用 pulse readout gen0／ADC0、mixmux8 mux readout gen7／PFB readout 2 與 3，以及 f1_charge gen2、f2_charge gen3。共用板子 YAML 提供 8 個 generator 與 10 個 readout，FTF 只綁定其中所需的通道。ADC output sample interval `dt_ns` 由 caller 的板子 YAML 決定，模型 YAML 不設定 ADC clock。F1 與 F2 的快磁通線分別使用 gen1 與 gen4。兩條 charge line 的主迴路係數為 0.1 GHz/gain，coupler 串擾為 0.01，對另一 fluxonium 為 0。這些係數是模擬假設。Entry 範本的 Q1/Q2 分別綁 gen2/gen3，既有 entry 不會自動更新。完整訊號路徑與接線表見 [欄位指南](field-guide.md)。更換樣品時可複製 startup 與 YAML，並調整 Notebook 的 YAML 路徑。
 
-[Notebook 範例](../../../notebook_md/single_qubit.md) 呼叫同一個公開 `ftf(...)` builder，並分別用 `env.close()` 與 `env.devices.close_all_devices()` 關閉引擎和裝置。Startup 在交付前登記 `on_close`。成功登記的 driver 由 GUI 關閉，環境 manager 在 runtime 只借用它們。Callback 先關閉引擎，再移除這些借用並關閉尚未交付的 driver。引擎清理失敗時仍會清理裝置。Startup 中途失敗仍保留 callback。完整組裝與數值限制見 [FTF 契約](../../../lib/zcu_tools/simulators/ftf/environment/README.md)。
+[Notebook 範例](../../../notebook_md/demo/single_qubit.md) 呼叫同一個公開 `ftf(...)` builder，建好後直接使用，不需要關閉。Startup 以 `release=environment.close` 把 SoC 交給 GUI，登記 driver 後從環境移出，不登記 `on_close`。GUI 關閉時先卸載 SoC，由 release 釋放引擎，再關閉已登記的 driver。完整組裝與數值限制見 [FTF 契約](../../../lib/zcu_tools/simulators/ftf/environment/README.md)。
 
 ### 整數 fluxonium 的三態參考驗收
 
@@ -157,6 +159,9 @@ F1／F2 可選 `q_cap`、`xqp`、`aphi`；coupler 只有 `q_cap`、`aphi`，`q_i
 
 ## 演化與除錯
 
+每次讀出都從真空起算。模擬器用 [ADC 殘場警告](../../../lib/zcu_tools/simulate/adc/README.md#residual-field-between-reads) 提醒下一讀可能受殘場影響。
+殘場不計入 IQ 或 qubit 演化。若看到警告，延長 `post_delay` 讓腔場衰減。
+
 `retained_levels` 是耦合系統的維度上限。FTF 在符合條件的 acquire 用一條 pilot timeline 決定演化維度，讀出仍使用上限基底。
 少於 8 條 timeline、上限不超過 12 態、需要 projective herald 或含早期 cavity drive 時，整次 acquire 直接用上限。
 見 [pilot 規則](../../../lib/zcu_tools/simulators/ftf/environment/README.md#dimension-selection)與 [acquire 摘要欄位](../../../lib/zcu_tools/simulators/ftf/environment/README.md#routing-telemetry)。
@@ -172,6 +177,6 @@ Notebook 傳 `workers=max(1, (os.cpu_count() or 1) - 2), warmup=True`，保留�
 整個 evolve 期間 native BLAS 限為 1 個執行緒。重疊的 evolve 共用 process 層級的 reference count，第一個進入時設限，最後一個離開時還原。其他程式碼不要在 evolve 期間自行更改 threadpoolctl 限制。沒有演化工作、只有一條 timeline 或只有 1 個 worker 時，不開 joblib pool。模型與 caller-owned 完整 preparation 只保留在記憶體，Engine 的數值 preparation 限一次 evolve。不需要離線建庫或 GPU，也不保存 exact density records。
 
 要查一次模擬結果，在環境 YAML 設定 `numerics.debug_capture: true` 後再 acquire。
-在快取的 `simulator-debug/v3` 開啟新錄製的 `capture-*.json.gz`，可讀 Engine 輸入、每列實際 family 與逐 round DC 值。用該 round 的 `model_identity` 查 `metadata.effective_settings` 中的有效設定。
+用 [`capture_directory()`](../../../lib/zcu_tools/simulate/evolution/README.md#capture-persistence) 找到新錄製的 `capture-*.json.gz`，可讀 Engine 輸入、每列實際 family 與逐 round DC 值。用該 round 的 `model_identity` 查 `metadata.effective_settings` 中的有效設定。
 若 telemetry 開啟，當次 `routing-*.jsonl` 的 `capture_file` 指向這份 manifest，並記下投影結果與各階段耗時。
 見 [FTF Debug capture](../../../lib/zcu_tools/simulators/ftf/environment/README.md#debug-capture)。Capture 含模型真值，不放入一般 Run／GUI／MCP metadata。

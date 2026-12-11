@@ -1,7 +1,7 @@
 """FTF compact marginals and shot-aligned projective readout."""
 
 import json
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from contextlib import closing
 from dataclasses import replace
 from typing import override
@@ -23,7 +23,6 @@ from zcu_tools.simulate.boundary import (
 )
 from zcu_tools.simulate.evolution import (
     CaptureBuffer,
-    Engine,
     EvolutionResult,
     ModelSource,
     PathDiagnostics,
@@ -35,8 +34,8 @@ from zcu_tools.simulators.ftf.environment import FTFSource, plan_template
 
 from tests.core._simulation import TIME_BASE, tick_array, ticks
 from tests.program._profiles import profile_soccfg
-from tests.simulators._engine import EngineDouble
-from tests.simulators._sources import close_environment, ftf_environment
+from tests.simulators._engine import EngineDouble, RoutingEngine
+from tests.simulators._sources import ftf_environment
 from tests.simulators.ftf.environment._templates import (
     expect_statistics,
     herald_template,
@@ -49,10 +48,10 @@ from tests.simulators.ftf.environment._templates import (
 pytestmark = pytest.mark.sim
 
 
-class RejectEvolution(Engine):
+class RejectEvolution(RoutingEngine):
     """Any solve means request validation missed its pre-evolution boundary."""
 
-    def evolve(self, source, batches, **kwargs):
+    def route(self, source, batches, **kwargs):
         raise AssertionError("inconsistent request topology reached evolution")
 
 
@@ -325,18 +324,19 @@ def test_mux_herald_postselection_retains_joint_ground_and_reports_nodes(
         assert record["extras"]["ftf.projection_continued_states"] == [[4]]
         assert record["extras"]["ftf.projection_identity_weight"] == [[0.0]]
     finally:
-        close_environment(env)
+        env.close()
 
 
 class FlipAtSecondRead(EngineDouble):
     """Flip populations in the span ending at the fixture's second read."""
 
     @override
-    def evolve(
+    def route(
         self,
         source: ModelSource,
         batches: Sequence[TimelineBatch],
         *,
+        families: Collection[str] | None = None,
         budget: float = 1e-3,
         cancel: CancellationQuery | None = None,
         telemetry: bool = False,
@@ -344,9 +344,10 @@ class FlipAtSecondRead(EngineDouble):
         capture: CaptureBuffer | None = None,
         probe_memo: SampledRWAProbeMemo | None = None,
     ) -> EvolutionResult:
-        result = super().evolve(
+        result = super().route(
             source,
             batches,
+            families=families,
             budget=budget,
             cancel=cancel,
             telemetry=telemetry,

@@ -8,7 +8,7 @@ provided. DocumentStore owns version handling, conflicts and atomic replacement.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Iterator, MutableMapping
 from contextlib import contextmanager
 from copy import deepcopy
 from pathlib import Path
@@ -52,6 +52,7 @@ from ..document_store import (
     DocumentRevision,
     DocumentStore,
     DocumentValue,
+    StagedDocument,
 )
 from ..projection import ProjectionPath, typed_projection, typed_summary
 
@@ -563,6 +564,37 @@ def _validate_document(document: ModuleLibraryDocument) -> None:
             waveform_spec_from_raw(waveform)
 
 
+class _LibraryEntries[Spec](MutableMapping[str, Spec]):
+    """Map one Spec family to its owner's validated edit operations."""
+
+    def __init__(
+        self,
+        keys: Callable[[], tuple[str, ...]],
+        read: Callable[[str], Spec],
+        write: Callable[[str, Spec], None],
+        delete: Callable[[str], None],
+    ) -> None:
+        self._keys = keys
+        self._read = read
+        self._write = write
+        self._delete = delete
+
+    def __getitem__(self, path: str) -> Spec:
+        return self._read(path)
+
+    def __setitem__(self, path: str, value: Spec) -> None:
+        self._write(path, value)
+
+    def __delitem__(self, path: str) -> None:
+        self._delete(path)
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self._keys())
+
+    def __len__(self) -> int:
+        return len(self._keys())
+
+
 class LibraryEdit:
     """One DocumentStore draft; every operation outside its body raises RuntimeError."""
 
@@ -610,6 +642,26 @@ class LibraryEdit:
         """Copy this draft's current Specs for subsequent materialization."""
         self._ensure_active()
         return LibrarySnapshot(self._document, assets=self._assets)
+
+    @property
+    def modules(self) -> MutableMapping[str, ModuleSpec]:
+        """Read, set or delete concrete module keys in this transaction."""
+        return _LibraryEntries(
+            lambda: self.snapshot().module_keys(),
+            lambda path: self.snapshot().module_spec(path),
+            self.set_module,
+            lambda path: self.delete(path, kind="module"),
+        )
+
+    @property
+    def waveforms(self) -> MutableMapping[str, WaveformSpec]:
+        """Read, set or delete concrete waveform keys in this transaction."""
+        return _LibraryEntries(
+            lambda: self.snapshot().waveform_keys(),
+            lambda path: self.snapshot().waveform_spec(path),
+            self.set_waveform,
+            lambda path: self.delete(path, kind="waveform"),
+        )
 
     def set_module(self, path: str, value: ModuleSpec) -> None:
         """Set one validated module; invalid root/family leaves the draft unchanged."""
@@ -665,10 +717,11 @@ def library_revision(library: ModuleLibrary) -> DocumentRevision:
 
 
 class ModuleLibrary:
-    """Global or point DocumentStore handle; no mutable cfg is exposed.
+    """Global or point library with published snapshots and local Spec edits.
 
-    Snapshot is memory-only. edit/refresh use the existing single-file
-    optimistic transaction and publication contract, never multi-file atomicity.
+    Map writes stay local until save(). edit() commits on successful exit.
+    Snapshot is memory-only and exposes the published Specs. Each commit is an
+    optimistic transaction on one file.
     """
 
     def __init__(
@@ -688,6 +741,8 @@ class ModuleLibrary:
         """
         self._path = path.resolve()
         self._assets = assets
+        self._pending: StagedDocument[ModuleLibraryDocument] | None = None
+        self._editing = False
         from .library_store import open_library_store
 
         self._store = open_library_store(self._path, allow_absent=allow_absent)
@@ -702,13 +757,70 @@ class ModuleLibrary:
         """Return an isolated copy of the published document, without file I/O or notice."""
         return LibrarySnapshot(self._store.snapshot(), assets=self._assets)
 
+    def _visible_snapshot(self) -> LibrarySnapshot:
+        if self._pending is None:
+            return self.snapshot()
+        return LibrarySnapshot(self._pending.value, assets=self._assets)
+
+    def _stage(self, apply: Callable[[LibraryEdit], None]) -> None:
+        if self._editing:
+            raise RuntimeError("Use the draft yielded by library.edit()")
+        pending = self._pending if self._pending is not None else self._store.stage()
+        with LibraryEdit(pending.value, assets=self._assets) as draft:
+            apply(draft)
+        self._pending = pending
+
+    @property
+    def modules(self) -> MutableMapping[str, ModuleSpec]:
+        """Read or stage named module Specs. Call save() to publish mutations."""
+        return _LibraryEntries(
+            lambda: self._visible_snapshot().module_keys(),
+            lambda path: self._visible_snapshot().module_spec(path),
+            lambda path, value: self._stage(
+                lambda draft: draft.set_module(path, value)
+            ),
+            lambda path: self._stage(lambda draft: draft.delete(path, kind="module")),
+        )
+
+    @property
+    def waveforms(self) -> MutableMapping[str, WaveformSpec]:
+        """Read or stage named waveform Specs. Call save() to publish mutations."""
+        return _LibraryEntries(
+            lambda: self._visible_snapshot().waveform_keys(),
+            lambda path: self._visible_snapshot().waveform_spec(path),
+            lambda path, value: self._stage(
+                lambda draft: draft.set_waveform(path, value)
+            ),
+            lambda path: self._stage(lambda draft: draft.delete(path, kind="waveform")),
+        )
+
+    def save(self) -> None:
+        """Atomically commit local map edits. Conflicts and I/O errors keep them pending."""
+        if self._editing:
+            raise RuntimeError("library.edit() commits on successful exit")
+        pending = self._pending
+        if pending is not None:
+            self._pending = None
+            try:
+                self._store.save(pending)
+            except BaseException:
+                self._pending = pending
+                raise
+
+    @property
+    def has_open_edit(self) -> bool:
+        """Return whether a manual draft or an edit() block is open."""
+        return self._pending is not None or self._editing
+
     @contextmanager
     def edit(self) -> Generator[LibraryEdit]:
         """Open a draft and commit on successful exit; body/schema/conflict/I/O failures do not publish.
 
-        Nested edits raise RuntimeError. Draft operations expire on exit.
-        Subscribers observe only the committed single-file snapshot.
+        Pending manual changes and nested edits raise RuntimeError. Draft
+        operations expire on exit. Subscribers see the committed snapshot.
         """
+        if self._pending is not None:
+            raise RuntimeError("Call library.save() before opening library.edit()")
         with (
             self._store.edit() as document,
             LibraryEdit(
@@ -716,7 +828,11 @@ class ModuleLibrary:
                 assets=self._assets,
             ) as draft,
         ):
-            yield draft
+            self._editing = True
+            try:
+                yield draft
+            finally:
+                self._editing = False
 
     def refresh(self, *, strict: bool = False) -> bool:
         """Reload and publish changed valid content; return whether it changed.
@@ -724,8 +840,10 @@ class ModuleLibrary:
         By default invalid disk Specs are skipped and reported in invalid_entries.
         strict=True validates the whole external candidate without skipping.
         Validation and I/O failures retain the installed snapshot and revision.
-        Refresh never writes the document.
+        Refresh never writes the document. An active draft must finish first.
         """
+        if self.has_open_edit:
+            raise RuntimeError("Finish the library edit before refresh()")
         return self._store.refresh(strict=strict)
 
     def subscribe(

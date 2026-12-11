@@ -1,5 +1,6 @@
 """Source routing diagnostics and builder-visible acquisition controls."""
 
+import gc
 from dataclasses import replace
 
 import pytest
@@ -7,13 +8,13 @@ from zcu_tools.program.v2.modules.delay import SoftDelay
 from zcu_tools.program.v2.modules.readout import PulseReadoutCfg
 from zcu_tools.program.v2.modules.waveform import ConstWaveformCfg
 from zcu_tools.simulate.boundary import RoundRequest
-from zcu_tools.simulate.evolution import RoutingHistory
+from zcu_tools.simulate.routing import RoutingHistory
 from zcu_tools.simulators.ftf.environment import runtime
 
 from tests.program._profiles import profile_soccfg
 from tests.program._timeline import compile_modules
 from tests.simulators._engine import EngineDouble, controlled_engine
-from tests.simulators._sources import close_environment, ftf_environment
+from tests.simulators._sources import ftf_environment, record_engines
 from tests.simulators.ftf.environment._templates import settings
 
 pytestmark = pytest.mark.sim
@@ -68,7 +69,8 @@ def test_source_passes_projective_spans_and_honors_engine_reuse_answer():
             config,
             env.devices,
             soccfg=env.soccfg,
-            engine=EngineDouble(workers=1, families={"t4"}),
+            engine=EngineDouble(workers=1),
+            families={"t4"},
             history=history,
         )
         try:
@@ -112,7 +114,7 @@ def test_source_passes_projective_spans_and_honors_engine_reuse_answer():
         finally:
             source.close()
     finally:
-        close_environment(env)
+        env.close()
 
 
 def test_builder_close_preserves_borrowed_history():
@@ -127,7 +129,7 @@ def test_builder_close_preserves_borrowed_history():
         read_program(env).acquire(env.soc, progress=False)
         generation = history.generation
     finally:
-        close_environment(env)
+        env.close()
     assert history.generation == generation
 
 
@@ -156,4 +158,16 @@ def test_acquire_propagates_engine_failure():
             read_program(env).acquire(env.soc, progress=False)
         assert caught.value is error
     finally:
-        close_environment(env)
+        env.close()
+
+
+def test_unreferenced_environment_releases_its_engines_without_close(monkeypatch):
+    engines = record_engines(monkeypatch, runtime)
+    env = runtime.ftf(routing_settings(), soccfg=profile_soccfg("ftf"), time_scale=0)
+    read_program(env).acquire(env.soc, progress=False)
+
+    del env
+    gc.collect()
+
+    assert engines
+    assert all(engine() is None for engine in engines)

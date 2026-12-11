@@ -68,10 +68,10 @@ Existing entries keep their edited values and aliases.
 Missing files, invalid settings, invalid templates and partial entries raise
 instead of opening another environment. Read the startup error before retrying.
 
-The script registers backend cleanup after acquisition drains. GUI registration
-transfers each accepted driver to the GUI. Backend cleanup does not close those
-drivers. Untransferred drivers remain the script's responsibility. Cleanup still
-attempts devices after backend failure and preserves both failures.
+The script hands the SoC to the GUI with `release=environment.close` and moves
+each registered driver out of the environment; it registers no `on_close`. At
+shutdown the GUI uninstalls the SoC, which releases the backend, then closes
+the registered drivers.
 
 ## One-point twotone input
 
@@ -113,10 +113,17 @@ replace a separate GUI/MCP acceptance run.
 
 ## Readout limits
 
+This environment has no library default for readout. The one-point
+`twotone/freq` example above (7000 MHz, gain 0.1, a 1 µs pulse and a 1 µs ADC
+window) did not trigger the [dispersive photon-limit warning](../../../lib/zcu_tools/simulators/README.md#dispersive-readout-photon-limit)
+with the default physical settings.
+
 A nonterminal readout block with an ADC trigger causes one projective read at
 its pulse start. The terminal readout block still ends evolution. An earlier
 readout pulse without an ADC trigger raises ValueError before evolution.
-The environment does not model its Stark shift, cavity memory or backaction.
+Each read starts from vacuum. Residual fields do not affect simulated IQ or
+qubit evolution. If the [ADC warns about residual photons](../../../lib/zcu_tools/simulate/adc/README.md#residual-field-between-reads), increase
+`post_delay` to let the field decay.
 Each projective read splits the state into DC energy-basis outcomes. ADC CTMC
 jumps during that read change its IQ only, not later evolution. See
 [Complete timelines](../../../lib/zcu_tools/simulators/single_fluxonium/environment/README.md#complete-timelines)
@@ -126,8 +133,9 @@ basis, bath and line assumptions.
 ## Debug capture
 
 Set `numerics.debug_capture: true` and acquire again to investigate a simulation.
-Open the new acquire's `capture-*.json.gz` under the `simulator-debug/v3` cache for
-Engine inputs, actual routing and per-round DC values. Use the round's
+Use [`capture_directory()`](../../../lib/zcu_tools/simulate/evolution/README.md#capture-persistence)
+to find the new acquire's `capture-*.json.gz`. It records Engine inputs, actual
+routing and per-round DC values. Use the round's
 `model_identity` to look up its effective settings in `metadata.effective_settings`.
 If telemetry is enabled, match the manifest basename to `capture_file` in
 `routing-*.jsonl` for acquire timings and family totals.

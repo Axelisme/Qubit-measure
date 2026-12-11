@@ -6,6 +6,7 @@ from hashlib import sha256
 
 import numpy as np
 from numpy.typing import NDArray
+from scipy.optimize import linear_sum_assignment
 
 from zcu_tools.simulate.baths import H_OVER_K, gibbs_weights
 from zcu_tools.simulate.dephasing import flux_dephasing, photon_dephasing
@@ -16,7 +17,6 @@ from zcu_tools.simulate.evolution import (
     FluxLevel,
     FluxTerm,
     ModelSource,
-    RoutingHistory,
     SecularDrive,
     SecularModel,
 )
@@ -24,9 +24,11 @@ from zcu_tools.simulate.resonator_mode import (
     ResonatorModeInput,
     ResonatorModeResult,
     build_resonator_mode,
+    diagonalize_resonator,
 )
+from zcu_tools.simulate.routing import RoutingHistory
 
-from .coherence.purcell import calculate_purcell_t1_vs_flux
+from .coherence.purcell import calculate_purcell_t1_vs_flux, dressed_purcell_rates
 from .coherence.rates import FluxoniumNoise, calculate_directional_loss_rates
 from .dispersive import calculate_dispersive_vs_flux_fast
 from .matrix_element import calculate_n_oper
@@ -35,6 +37,8 @@ from .operators import calculate_eigensystem, calculate_oscillator_operators
 RealArray = NDArray[np.float64]
 ComplexArray = NDArray[np.complex128]
 _DISABLED_NOISE = FluxoniumNoise()
+# At the default DC points, adding a seventh Fock state changes each rate by <1%.
+_PURCELL_FOCK_STATES = 6
 
 
 @dataclass(frozen=True)
@@ -67,6 +71,29 @@ class DispersiveResonator:
             not np.isfinite(self.thermal_occupation) or self.thermal_occupation < 0
         ):
             raise ValueError("thermal occupation must be nonnegative finite or None")
+
+
+def _dressed_cavity_rates(
+    energy: RealArray,
+    charge: ComplexArray,
+    resonator: DispersiveResonator,
+    temperature_k: float,
+) -> RealArray:
+    dressed = diagonalize_resonator(
+        np.diag(energy),
+        resonator.g_ghz * charge,
+        resonator.frequency_ghz,
+        _PURCELL_FOCK_STATES,
+    )
+    # Assign each bare label a distinct dressed state by maximum total overlap.
+    _, columns = linear_sum_assignment(np.abs(dressed.vectors) ** 2, maximize=True)
+    return dressed_purcell_rates(
+        dressed.energies_ghz[columns].reshape(len(energy), _PURCELL_FOCK_STATES),
+        dressed.project_lowering(columns),
+        frequency_ghz=resonator.frequency_ghz,
+        kappa_per_ns=resonator.kappa_per_ns,
+        temperature_k=temperature_k,
+    )
 
 
 class SingleFluxoniumModel:
@@ -105,7 +132,7 @@ class SingleFluxoniumModel:
         )
         native = calculate_oscillator_operators(params, cutoff=cutoff)
         self._eigensystems: dict[float, tuple[RealArray, ComplexArray]] = {}
-        self._readout_frequencies: dict[DispersiveResonator, RealArray] = {}
+        self._readout_frequencies: dict[tuple[DispersiveResonator, int], RealArray] = {}
         self.params, self.dc_flux = params, dc_flux
         self.cutoff, self.retained_levels = cutoff, retained_levels
         self.temperature_k = temperature_k
@@ -182,17 +209,23 @@ class SingleFluxoniumModel:
         """
         return self._expansion
 
-    def readout_frequencies_ghz(self, resonator: DispersiveResonator) -> RealArray:
-        """Return absolute resonator frequencies (M,) GHz in DC energy-state order.
+    def readout_frequencies_ghz(
+        self, resonator: DispersiveResonator, *, levels: int | None = None
+    ) -> RealArray:
+        """Return owned absolute cavity frequencies in GHz, in DC energy order.
 
-        resonator defines the bare frequency and full-charge coupling. Reuses
-        the existing dressed-spectrum helper with caller cutoff, all native
-        qubit levels and four resonator photon levels. Dressed label collisions
-        raise DressedLabelingError; diagonalization failures propagate. Returns
-        owned data, without populating ADC or modifying any model coordinates.
+        resonator supplies the bare frequency and full-charge coupling. Label
+        the first levels states (retained_levels by default); the dressing
+        always includes the whole native basis. A count outside [1, cutoff]
+        raises ValueError. Dressed label collisions raise DressedLabelingError;
+        diagonalization failures propagate. No ADC calibration is performed.
         """
-        if resonator in self._readout_frequencies:
-            return self._readout_frequencies[resonator].copy()
+        count = self.retained_levels if levels is None else levels
+        if type(count) is not int or not 1 <= count <= self.cutoff:
+            raise ValueError("readout levels must be an integer in [1, cutoff]")
+        key = (resonator, count)
+        if key in self._readout_frequencies:
+            return self._readout_frequencies[key].copy()
         values = calculate_dispersive_vs_flux_fast(
             self.params,
             np.array([self.dc_flux]),
@@ -201,10 +234,10 @@ class SingleFluxoniumModel:
             res_dim=4,
             qub_dim=self.cutoff,
             qub_cutoff=self.cutoff,
-            return_dim=self.retained_levels,
+            return_dim=count,
         )
         frequencies = np.array([value[0] for value in values])
-        self._readout_frequencies[resonator] = frequencies
+        self._readout_frequencies[key] = frequencies
         return frequencies.copy()
 
     def joint_resonator_model(
@@ -286,23 +319,50 @@ class SingleFluxoniumModel:
             temperature_k=self.temperature_k,
         )
         if resonator is not None and resonator.g_ghz != 0:
-            lifetime = calculate_purcell_t1_vs_flux(
-                np.array([flux]),
-                resonator.frequency_ghz,
-                resonator.kappa_per_ns / (2 * np.pi),
-                resonator.g_ghz,
-                self.temperature_k,
-                self.params,
-                progress=False,
-            )[0]
-            ratio = (
-                0.0
-                if self.temperature_k == 0
-                else np.exp(-H_OVER_K * (energy[1] - energy[0]) / self.temperature_k)
+            rates += self._purcell_rates(flux, energy, vectors, resonator)
+        return rates
+
+    def _purcell_rates(
+        self,
+        flux: float,
+        energy: RealArray,
+        vectors: ComplexArray,
+        resonator: DispersiveResonator,
+    ) -> RealArray:
+        totals = np.zeros((len(energy), len(energy)))
+        if len(energy) > 2:
+            charge = self.charge_operator()
+            if flux == self.dc_flux:
+                bare_energies = self.energies_ghz
+            else:
+                bare_energies = energy
+                charge = vectors.conj().T @ charge @ vectors
+            dressed = _dressed_cavity_rates(
+                bare_energies, charge, resonator, self.temperature_k
             )
-            down = 1 / (lifetime * (1 + ratio))
-            rates[0, 1] += down
-            rates[1, 0] += down * ratio
+            totals = dressed + dressed.T
+        # Retain the original product cutoff and total rate for the 0↔1 pair.
+        lifetime = calculate_purcell_t1_vs_flux(
+            np.array([flux]),
+            resonator.frequency_ghz,
+            resonator.kappa_per_ns / (2 * np.pi),
+            resonator.g_ghz,
+            self.temperature_k,
+            self.params,
+            progress=False,
+        )[0]
+        totals[0, 1] = 1 / lifetime
+        low, high = np.triu_indices(len(energy), k=1)
+        ratios = (
+            np.zeros_like(low, dtype=np.float64)
+            if self.temperature_k == 0
+            else np.exp(-H_OVER_K * (energy[high] - energy[low]) / self.temperature_k)
+        )
+        # Preserve each pair's total while using the qubit Gibbs equilibrium.
+        down = totals[low, high] / (1 + ratios)
+        rates = np.zeros_like(totals)
+        rates[low, high] = down
+        rates[high, low] = down * ratios
         return rates
 
     def _dephasing(
@@ -368,9 +428,10 @@ class SingleFluxoniumModel:
         level contains exactly one integer. sources supplies named Hermitian
         drive quadratures (M,M), GHz per envelope unit, in fixed DC coordinates.
         noise supplies constant Q/qp losses and effective echo pure dephasing.
-        Optional resonator adds existing equilibrium 0↔1 Purcell T1, split by
-        detailed balance, and residual-photon pure dephasing; no high-level
-        Purcell channels are added. Rates are ns^-1, R[target,source], with
+        Optional resonator adds Purcell rates between all retained levels and
+        residual-photon pure dephasing. The 0↔1 pair keeps its original total
+        rate; all pairs split by qubit detailed balance. No photons enter the
+        returned Hamiltonian. Rates are ns^-1, R[target,source], with
         zero diagonal. Returned energies, drives and rates use this flux's own
         eigenbasis; vectors map it into fixed DC coordinates. Invalid level or
         drive dimensions raise ValueError; bath/dressed failures propagate.

@@ -118,7 +118,7 @@ Raman arb gain 0.9 的等效值約為 1.800109869987182，超過 gain 上限 1�
 ## FTF startup 與 YAML 設定
 
 GUI 使用 [FTF startup 與 entry 流程](FTF/README.md#建立-entry-與啟動)，Notebook 使用
-[single_qubit](../../notebook_md/single_qubit.md)，兩者都直接呼叫公開 `ftf(...)`。
+[single_qubit](../../notebook_md/demo/single_qubit.md)，兩者都直接呼叫公開 `ftf(...)`。
 先將 [default.yaml](FTF/default.yaml) 複製為自己的 `ftf.yaml`，再明確指定模型 YAML 與共用的 `profiles/qick_216_v2.yaml`。
 工作副本、欄位單位與接線對照由 [FTF README](FTF/README.md#工作副本與調參) 及
 [field guide](FTF/field-guide.md) 擁有，schema 與診斷見 [FTF config](../../lib/zcu_tools/simulators/ftf/config/README.md)。
@@ -141,7 +141,7 @@ soccfg = load_soccfg(board_yaml)
 env = ftf(configuration, soccfg=soccfg, time_scale=0)
 ```
 
-取數完成後呼叫 `env.close()` 釋放引擎，另用 `finally` 關閉自己持有的裝置。
+環境不需要關閉。不再引用後由 GC 或程序結束釋放引擎；要在同一程序重建大模型前提早釋放，可呼叫 `env.close()`，一次釋放引擎並關閉裝置。
 若要排除 startup preparation 的計時，先呼叫 `env.wait_ready()` 再啟動 timer。
 也可在工作副本設定 `numerics.time_scale: 0`。預設 `time_scale=None` 時 builder 使用 YAML 值。
 

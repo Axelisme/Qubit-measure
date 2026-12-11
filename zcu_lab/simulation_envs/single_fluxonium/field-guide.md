@@ -79,7 +79,9 @@ explicitly supply one scattering phase, including a one-element zero array
 for no mismatch. Receiver I/Q remains two-dimensional.
 
 The model owner supplies energy levels, projected operators, secular losses,
-equilibrium 0↔1 Purcell rates and residual-photon dephasing.
+Purcell rates between retained levels, and residual-photon dephasing.
+The 0↔1 pair keeps its previous total Purcell rate. The cavity Fock basis is
+used only to compute the rates, not to evolve the state.
 The approximations assume weak dispersive coupling and Markov baths.
 Acquisition uses the ADC owner's one-cavity conditional response, integrated
 statistics, physical raw shots and decimated traces. The density at terminal
@@ -90,7 +92,9 @@ A nonterminal readout block with an ADC trigger projects the state at the start
 of the readout pulse. Repeated triggers on that block share one projection.
 An earlier pulse on the readout generator without an ADC trigger is a cavity
 drive. The environment raises `ValueError` before evolution rather than modeling
-its Stark shifts, cavity memory or backaction. See the
+its Stark shifts or backaction. Each read starts from vacuum. If the
+[ADC warns about residual photons](../../../lib/zcu_tools/simulate/adc/README.md#residual-field-between-reads), increase
+`post_delay` to let the field decay. See the
 [timeline contract](../../../lib/zcu_tools/simulators/single_fluxonium/environment/README.md#complete-timelines).
 
 Solver tolerances control numerical integration, not basis convergence.

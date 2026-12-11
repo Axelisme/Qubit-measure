@@ -92,12 +92,11 @@ Current 比較作用中 entry 的樣本，顯示 `absent`、`identical` 或 `dif
 Proposed 顯示樣本數、微秒長度與峰值。Copy 與 wire 的 `proposed_value` 使用相同的
 `{sample_count, duration_us, peak_abs}` JSON 摘要，不帶樣本陣列。
 
-Module Form 的 arb data 選項是建立 draft 時的資產 key，加上同份 draft 的資產提案 key。
-即使取消勾選，key 仍在 Form 選項中。每份 draft 提交前，Apply 沿作用中 library 的
-typed child references 檢查已選 module 所用的 arb key。Key 必須已存在於作用中 entry，
-或有同份 draft 的已選資產提案；找不到的 library child 維持既有行為。
-選中的資產 key 語法無效，或 module 引用不存在的資產時，Apply 在 append ledger 前拒絕。缺資產時，錯誤列出 module 提案和 key。
-GUI、MCP 和 recipe 都使用這項檢查。Primary 與 Post 仍各自提交。
+Module Form 建立時固定 arb data 選項：當時的資產 key、同份 draft 的資產提案 key，
+以及載入的 module 提案已填在 arb data 欄位的 key。取消勾選資產提案不會移除選項。
+Apply 把 module 引用的 key 當成字串寫入，
+只在解析波形時檢查引用，見 ADR-0008。資產提案使用的 key 若語法無效，
+Apply 仍在 append ledger 前拒絕。Primary 與 Post 各自提交。
 
 ## Apply
 

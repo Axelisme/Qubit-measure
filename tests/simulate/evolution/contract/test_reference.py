@@ -10,6 +10,7 @@ import numpy as np
 import pytest
 import zcu_tools.simulate.evolution as evolution
 from numpy.typing import NDArray
+from zcu_tools.simulate import routing
 
 from .interaction_reference import interaction_reference
 from .reference import (
@@ -113,10 +114,10 @@ def test_reference_keeps_complex_common_jump_and_residual_direction_rates(
         closing(
             evolution.ModelSource(np.outer(vector, vector.conj()), lambda level: model)
         ) as source,
-        closing(evolution.Engine(1, families=("t4",))) as engine,
+        closing(evolution.Engine(1)) as engine,
     ):
         result = solver(source, batch)
-        static = engine.evolve(source, (batch,)).densities
+        static = routing.evolve(engine, source, (batch,), families=("t4",)).densities
 
     # Only ρ[3,1] feeds ρ[2,0], with strength +0.03i. Integrate the
     # exponentially decaying source against the target's free phase.

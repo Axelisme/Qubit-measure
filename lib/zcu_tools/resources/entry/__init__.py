@@ -1,6 +1,7 @@
 """Explicit-root parameter containers, independent of legacy context services."""
 
 from ._path_segments import validate_path_segment
+from .documents import DocumentSet as DocumentSet
 from .errors import (
     DestinationExistsError,
     MissingPointError,
@@ -28,6 +29,7 @@ from .ledger_models import (
     SavedPayload,
     SourceReference,
 )
+from .parameter_view import ParameterFile as ParameterFile
 from .parameter_view import ParameterView
 from .registry import ComponentRegistry, RoleRegistry, RoleSpec, component_registry
 from .result_entry import (
