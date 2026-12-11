@@ -34,17 +34,27 @@ Gate producer 直接組成 FTF 數值序列，不經 program 編譯。
 `tools/dop853_segment.py` 持有 profile 座標與座標衍生名稱，透過 `profile_inputs()` 提供宣告。
 Producer 預設 inventory 包含這些 profile 宣告，但固定 Pareto 預設名稱集合不變。
 宣告與單列路由不會填入 index 或共用 cache。取得計算授權後，須顯式執行 producer 準備。
-Single/integer 編譯與數值 source 的生命週期由 `family_pareto_scene_builders.py` 持有。
+歷史 single/integer 的編譯與數值 source 由 `family_pareto_scene_builders.py` 管理。特徵列直接向 `SingleFluxoniumModel` 取數值 source，不經編譯。
 重產用法見 [tools README](../../README.md#freeze-numeric-scenes)，模型建構與求解須分別取得計算成本授權。
 這份資料不包含參考解，不表示所有 reference cache 都已準備好。
 
 ## 特徵場景
 
-`feature_single_shaped_long`：21 能階、半磁通偏壓、含腔體 Purcell loss 的 single fluxonium。由 DC Gibbs 初態出發，在 5200 ns 內播放 52 個連續 Gaussian gate。每段 100 ns、σ20 ns，對 0→1 零失諧、co-rotating 耦合 2.5 MHz；相位以 shot t=0 為原點。沒有 idle、程式編譯或讀出。
+`idle_coherence` 保留原 synthetic pin。兩個點各有一段 1.5 ns 純 idle，從帶相干的三能階初態出發。其餘 synthetic accuracy、guard、history 與放大 workload 留在 tests。
+
+Single 列使用含腔體 Purcell loss 的 40 native／21 retained fluxonium。Integer 列使用含 Purcell loss 的 80 native／20 retained fluxonium。每個點從自己的 DC Gibbs 初態出發，載波相位以 shot t=0 為原點。沒有程式編譯或讀出。
+
+| 場景 | 完整序列 |
+| --- | --- |
+| `feature_single_shaped_long` | 0.5 Φ₀，52 段 100 ns Gaussian，σ20 ns。0→1 零失諧、耦合 2.5 MHz、循環相位。 |
+| `feature_single_plateau_long` | 0.5 Φ₀，52 段 20 ns 恆幅 gate。0→1 零失諧、耦合 2.5 MHz、非週期相位。第 26 段後有 120 ns idle。 |
+| `feature_single_plateau_biased` | 0.45 Φ₀，兩點各有兩段 100 ns 恆幅 X/Y gate。0→1 耦合 2.5 MHz，失諧分別為 −100 和 +100 MHz。 |
+| `feature_single_shaped_phase_order` | 0.5 Φ₀，兩點各有 44 段 100 ns Gaussian，σ20 ns、非週期相位。0→1 零失諧，只變動耦合，分別為 0.3 和 1.5 MHz。 |
+| `feature_single_slow_constant` | 0.5 Φ₀，兩段載波 15 MHz、各 100 ns 的恆幅 pulse，中間有 40 ns idle。 |
+| `feature_integer_constant_pair` | DC 0，兩組各 128 ns 的同起迄恆幅 pulse。兩音對 0→1 的耦合為 2.5 和 0.25 MHz，較弱的 tone 高於共振 50 MHz。 |
+| `feature_integer_shaped_overlap` | DC 0，兩段 300 ns Gaussian，σ50 ns。2→3 先於 0→3 播放 150 ns。兩音皆零失諧，耦合 3 MHz，共用 charge operator。 |
 
 ## 歷史場景
-
-- Synthetic：`idle_coherence`，3 能階、2 個點。其餘 accuracy、guard、history 與放大 workload 留在 tests 側，不當作工具場景。
 - 常數雙 tone 價格控制：`mtrwa_c2b_l16_128`、`mtrwa_c2b_l20_128`、`mtrwa_c2b_l16_512` 是 INTEGER_MODEL 的 leading energy-basis projection。Pump/Stokes 頻率為 E10+0.5/0.01 GHz，DAC 量化前 gain 為 0.02/1e-4。它們各有一個同起同止的支援區間，沒有 frontend gap 或 readout lead。
 - `mtrwa_star_*` 用固定 M=16 的 synthetic 三能階 blocks。Base 有 2 個 active blocks、gain 0.16、restored detuning 0.08 GHz、duration 128 ns。每個 low/high 只改 action、retained dimension、restored bandwidth 或 duration 之一；其餘參數保持 base。九列的實際 retained D 為 22/28/40，restored B_eff 為 0.075/0.08/0.1 GHz，duration 為 32/128/512 ns。模型不是日常 FTF 輸入的替身。
 - `mtrwa_star_n20`、`mtrwa_star_n100` 接續相同 base support，以 neutral boundaries 保留 20/100 個段。每段保留全域相位。RWA prepare key 含 absolute start，因此這些段不宣稱共用同一個 prepare key。

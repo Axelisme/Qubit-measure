@@ -535,10 +535,11 @@ It times **routing.evolve**, not `program.acquire`. The program-to-acquire
 benchmark is retired; sequence-level measurements exclude compilation and ADC sampling.
 
 The feature library declares pulse couplings, detunings, envelopes, and timing
-on fixed models, without compiling a program. The indexed
-`feature_single_shaped_long` scene is one 52-gate Gaussian sequence on a
-21-level Purcell-on fluxonium, with no idle spans. The indexes also retain the
-historical compiled scans, direct numeric controls, and non-default profiles.
+on fixed models, without compiling a program. The indexed library includes
+`idle_coherence`, Purcell-on single-fluxonium plateaus and Gaussian sequences,
+and Purcell-on integer-fluxonium constant pairs and Gaussian overlap. See the
+[frozen scene inventory](data/family_pareto/README.md#特徵場景) for coordinates.
+The indexes also retain historical scans, numeric controls, and non-default profiles.
 Accuracy/guard grids and amplified test workloads stay in tests.
 
 `select_inputs(index=None, scenario=None, *, scene_cache=None)` is the single public source and
@@ -558,9 +559,9 @@ the default selection does not read their payloads or references.
 indexes, including rows outside the Pareto set. Adding a Pareto scene requires
 both its index row and an explicit addition to the name set. Profile rows do
 not provide evidence for family retention or removal. Without `--scene-cache`,
-tools read the tracked numeric library. Select `--scenario feature_single_shaped_long`
-to read the new row. The 49-name selection still names the historical set; the
-switch waits until the new library is complete. For historical payloads not
+tools read the tracked numeric library. Use `--scenario NAME` to select a
+library row by name. The 49-name selection still names the historical set;
+the switch waits until the new library is complete. For historical payloads not
 tracked in the checkout, pass `--scene-cache DIR` with the absolute path to the
 old shared cache. Missing old pins still fail. See
 [Freeze numeric scenes](#freeze-numeric-scenes) for both paths.
@@ -930,7 +931,10 @@ into a `TimelineBatch`. Each pulse names a port and an energy-state pair.
 It gives the co-rotating matrix-element magnitude in GHz at unit envelope,
 carrier detuning from that energy gap, absolute phase at shot t=0, ns support,
 and a pulse-local envelope. Overlapping pulses add; uncovered support is idle.
-`family_pareto_feature_scenes.py` declares the fixed Purcell-on single sequence.
+A scan supplies the full shot at each point, with the same number of pulse
+slots and the same port per slot. Points do not carry state to one another.
+`family_pareto_feature_scenes.py` declares the Purcell-on single and integer
+sequences and obtains their sources directly from `SingleFluxoniumModel`.
 `family_pareto_scene_builders.py` owns historical single/integer model
 construction, public program compilation, source detachment and support-based
 route declarations. The compiled FTF scene retains its own joint-model composition.
@@ -1280,9 +1284,10 @@ uv run --directory "$PWD" --no-sync -- python -m tools.family_pareto_scenarios \
 To publish a new library row, point `--scene-cache` explicitly at
 `$PWD/tools/data/family_pareto/scenes/v1-physical-v3` and use
 `--update-index --scenario NEW`. Stage the resulting gzip and index change.
-Do not move historical files or change unaffected pins. Use the same native
-thread settings and `OPENBLAS_CORETYPE` for publishing and cold rebuild; the
-single shaped row was pinned with one native thread and `Haswell`.
+Do not move historical files or change unaffected pins. Publish the existing
+`idle_coherence` pin without `--update-index`. Use the same native thread
+settings and `OPENBLAS_CORETYPE` to publish and cold-rebuild the payload. The
+library's single and integer rows use one native thread and `Haswell`.
 Identical numeric inputs retain their reference keys. Changed physics needs a
 matching independent reference from a solver that supports its bath.
 
