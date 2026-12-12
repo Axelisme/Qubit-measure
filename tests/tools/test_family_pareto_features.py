@@ -133,11 +133,13 @@ def test_period_table_band_reuse_builds_independent_resonant_gaussians() -> None
     )
 
 
-def _built_feature(name: str) -> tuple[SecularModel, TimelineBatch]:
+def _built_feature(
+    name: str, level: tuple[int, ...] = (0,)
+) -> tuple[SecularModel, TimelineBatch]:
     (item,) = make_real_inputs(name)
     scene = item.build()
     with closing(scene.source):
-        return scene.source.model((0,)), scene.batch
+        return scene.source.model(level), scene.batch
 
 
 def test_common_frame_builds_two_same_port_plateaus_at_the_shot_origin() -> None:
@@ -244,11 +246,7 @@ def test_dyson_detuning_sweep_builds_independent_weak_plateaus() -> None:
 
 
 def test_multitone_rwa_ftf_scan_builds_aligned_weak_resonant_gaussians() -> None:
-    (item,) = make_real_inputs("feature_multitone_rwa_ftf_gaussian_scan")
-    scene = item.build()
-    with closing(scene.source):
-        model = scene.source.model((0, 0, 0))
-    batch = scene.batch
+    model, batch = _built_feature("feature_multitone_rwa_ftf_gaussian_scan", (0, 0, 0))
     f1, f2 = batch.tracks
     assert (f1.port, f2.port) == ("f1_charge", "f2_charge")
     np.testing.assert_array_equal(batch.points, np.arange(24))
@@ -281,11 +279,7 @@ def test_multitone_rwa_ftf_scan_builds_aligned_weak_resonant_gaussians() -> None
 
 
 def test_dyson_ftf_phase_sweep_builds_short_resonant_plateaus() -> None:
-    (item,) = make_real_inputs("feature_dyson_ftf_phase_sweep")
-    scene = item.build()
-    with closing(scene.source):
-        model = scene.source.model((0, 0, 0))
-    batch = scene.batch
+    model, batch = _built_feature("feature_dyson_ftf_phase_sweep", (0, 0, 0))
     (track,) = batch.tracks
     assert track.port == "f1_charge"
     drive = next(drive for drive in model.drives if drive.name == track.port)
@@ -322,3 +316,17 @@ def test_multitone_rwa_integer_pair_builds_weak_long_plateaus() -> None:
         np.testing.assert_array_equal(track.duration_ns, [512])
         np.testing.assert_array_equal(track.phase_rad, [0])
         assert track.envelopes[track.envelope_index[0]].kind == "constant"
+
+
+def test_dyson_ftf_detuned_plateau_builds_one_offset_f1_tone() -> None:
+    model, batch = _built_feature("feature_dyson_ftf_detuned_plateau", (0, 0, 0))
+    (track,) = batch.tracks
+    assert track.port == "f1_charge"
+    drive = next(drive for drive in model.drives if drive.name == track.port)
+    element = abs(drive.in_phase_ghz[2, 0] + 1j * drive.quadrature_ghz[2, 0]) / 2
+    gap_ghz = model.energies_ghz[2] - model.energies_ghz[0]
+    np.testing.assert_allclose(track.amplitude * element, [0.0005])
+    np.testing.assert_allclose(track.frequency_ghz - gap_ghz, [-0.025], atol=1e-12)
+    np.testing.assert_array_equal(track.phase_rad, [0])
+    assert segment_spans(batch) == (((0, 32),),)
+    assert track.envelopes[track.envelope_index[0]].kind == "constant"

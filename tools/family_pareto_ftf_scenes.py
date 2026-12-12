@@ -24,6 +24,7 @@ B2_FTF_CONSTANT = "b2-ftf-q2-constant"
 B2_FTF_SAMPLED = "b2-ftf-overlap-sampled"
 MULTITONE_RWA_FTF_GAUSSIAN_SCAN = "feature_multitone_rwa_ftf_gaussian_scan"
 DYSON_FTF_PHASE_SWEEP = "feature_dyson_ftf_phase_sweep"
+DYSON_FTF_DETUNED_PLATEAU = "feature_dyson_ftf_detuned_plateau"
 _DC = (0, 0, 0)
 _NOMINAL_FLUX_PHI0 = (0.48, 0.20, 0.49)
 _F1 = "f1_charge"
@@ -351,6 +352,57 @@ def dyson_ftf_phase_sweep_input() -> Input:
     )
 
 
+def dyson_ftf_detuned_plateau_input() -> Input:
+    """Declare one weak, red-detuned F1 plateau on the 32-level DC Gibbs state."""
+    shot_ns, coupling_ghz, detuning_ghz = 32.0, 0.0005, -0.025
+    families = ("dyson", "floquet_period", "t6")
+    reason = (
+        "Dyson admits a 32 ns FTF F1 plateau at 0.5 MHz and -25 MHz detuning; "
+        "single-tone RWA is refused at this coordinate"
+    )
+    pulse = FeaturePulse(
+        _F1,
+        (0, 2),
+        coupling_ghz,
+        detuning_ghz,
+        0.0,
+        0.0,
+        shot_ns,
+        EnvelopeSpec("constant"),
+    )
+
+    def build() -> Scene:
+        with ExitStack() as stack:
+            source = _source(_NOMINAL_FLUX_PHI0, 32)
+            stack.callback(source.close)
+            batch = feature_batch(source, (pulse,), level=_DC, end_ns=shot_ns)
+            stack.pop_all()
+        return Scene(DYSON_FTF_DETUNED_PLATEAU, source, batch, families)
+
+    return Input(
+        DYSON_FTF_DETUNED_PLATEAU,
+        build,
+        reason,
+        category="real",
+        expected_routes={family: {family: (1, shot_ns)} for family in families},
+        manifest={
+            "comparison_mode": "first_evolve",
+            "dc_flux_phi0": _NOMINAL_FLUX_PHI0,
+            "retained_levels": 32,
+            "initial_density": "DC Gibbs",
+            "purcell": "one bath channel per cavity",
+            "port": _F1,
+            "transition": (0, 2),
+            "envelope": "constant",
+            "coupling_ghz": coupling_ghz,
+            "detuning_ghz": detuning_ghz,
+            "shot_ns": shot_ns,
+            "phase_origin_ns": 0.0,
+            "phase_rad": 0.0,
+        },
+    )
+
+
 # Map scenario names to declarations without constructing the joint model.
 FTF_FEATURE_BUILDERS = {
     FTF_MIXED_SHAPED: ftf_mixed_shaped_input,
@@ -358,4 +410,5 @@ FTF_FEATURE_BUILDERS = {
     B2_FTF_SAMPLED: partial(b2_ftf_input, sampled=True),
     MULTITONE_RWA_FTF_GAUSSIAN_SCAN: multitone_rwa_ftf_gaussian_scan_input,
     DYSON_FTF_PHASE_SWEEP: dyson_ftf_phase_sweep_input,
+    DYSON_FTF_DETUNED_PLATEAU: dyson_ftf_detuned_plateau_input,
 }
