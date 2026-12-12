@@ -84,7 +84,7 @@ status: accepted
 
 ### 凍結數值輸入與參考解交接
 
-**規則。** `simulate.evolution` 公開凍結數值的 codec、容器、identity 與 solver-free reference I/O。Tools 擁有場景與 metadata 的解讀，tests 擁有獨立 solver 與參考解 producer。凍結數值不入庫，codec 只接顯式路徑，不解析 Git 位置。存放、場景 producer 與跨 process 計時的分工見 [[0072]]。`FROZEN_PHYSICAL_VERSION=3`。Model row 只在非空時寫 `collapse_operators` 或 `coherence_groups`。前者依原順序保存完整跳躍矩陣，後者保存有序的共同浴躍遷線。矩陣元和線振幅皆以 `ns⁻½` 表示。顯式空集合不是缺欄位。沒有群組的模型升版後保留原 identity、pin 和 reference key。
+**規則。** `simulate.evolution` 公開凍結數值的 codec、容器、identity 與 solver-free reference I/O。Tools 擁有場景與 metadata 的解讀，tests 擁有獨立 solver 與參考解 producer。凍結數值不入庫，[共用特徵場景庫](#pareto-預設集合是共用特徵場景庫)的數值檔例外；codec 只接顯式路徑，不解析 Git 位置。存放、場景 producer 與跨 process 計時的分工見 [[0072]]。`FROZEN_PHYSICAL_VERSION=3`。Model row 只在非空時寫 `collapse_operators` 或 `coherence_groups`。前者依原順序保存完整跳躍矩陣，後者保存有序的共同浴躍遷線。矩陣元和線振幅皆以 `ns⁻½` 表示。顯式空集合不是缺欄位。沒有群組的模型升版後保留原 identity、pin 和 reference key。
 
 **例子。** 成對計時只讀已備妥的參考解。即使 cache miss 也不就地求解，由 tests 側 producer 按顯式的 manifest-to-solver 對應補出。只補一個場景時，producer 須先找到唯一同名列才讀 payload 或求解。沒有同名列就列出合法名稱；多筆同名則列出來源並報錯。容器欄位、hash 與 key、cache I/O 和單列選取的錯誤契約見 [Frozen numeric inputs and references](../../lib/zcu_tools/simulate/evolution/README.md#frozen-numeric-inputs-and-references)。例如重建不含群組的 v2 場景時，producer 在預設根 `scenes/v1-physical-v3` 寫入 v3 payload，沿用原 pin 和既有參考解。新 capture 寫到 `simulator-debug/v3/routing-guards-v1`。
 
@@ -136,6 +136,22 @@ status: accepted
 **邊界。** 約化丟掉的物理若會改變結果，就加一個物理軸，例如讀出投影、連續 flux 或量子 resonator，而不是新增實驗專屬場景。序列層按 gate 種類與個數宣告。RB 型場景用隨機相位，避免固定 X、Y、−X、−Y 循環抵消部分 RWA 誤差。
 
 **依據。** 2026-11-14，使用者：「实验场景非常多，要完整覆盖是相当困难的，无脑扩充测试场景只会拖慢开发速度，你应该约化不同场景，系统性的覆盖可能情况」。對整理後的原則答「符合，我預期不會加專屬實驗場景」。`multitone_rwa` 的原始量測範圍討論未入庫；序列取樣見 [RB 型相位序列作為固定量表輸入](../discussions/2026-11-14-random-gate-sequence-workloads.md)。
+
+### Pareto 預設集合是共用特徵場景庫
+
+**規則。** Family Pareto 的無旗標預設集合是模擬器長期共用的特徵場景庫。每列直接用物理量宣告：耦合、失諧、時長、包絡、gate 數與相位、空檔與初態，不經程式編譯，也不綁實驗程式。列數照物理覆蓋選；物理條件相同、只差實驗名稱的列只留一列。效能比較與優化從庫中挑場景；覆蓋不到主要成本時，把新場景加進庫。整表只在遷移批收尾與 effort 收尾低頻跑，不做每次改動的回歸。數值檔的存放見 [[0072]]，每格的量法見 [Engine family Pareto table](../../tools/README.md#engine-family-pareto-table)。
+
+**例子。** 現行庫有 11 列：一列 synthetic idle、五列 single、兩列 integer、三列 FTF。`multitone_gate` 用兩個 Gaussian 重疊的 150 ns 窗量，不用整段實驗序列。各遷移批在改動前後跑同一庫，結果和[同版基線](../../tools/data/family_pareto/summaries/library-baseline.md)對照。
+
+**邊界。** 只管 family Pareto 的預設集合，長期規則。舊列留在 index 當歷史證據，可用 `--index` 顯式選取，不在預設集合。使用者等待的完整 Run 時間不由本庫量，改用[實驗 Run 牆鐘](../../tools/README.md#實驗-run-牆鐘)。
+
+**否決的選項。**
+- 各遷移批只交逐批比較：沒有長期共用的比較基準。
+- 收尾時交一次共同快照：只服務一次收尾，不成為後續預設。
+- 當日常回歸：每次改動都要在 Colab 跑整表。
+- 沿用從實驗程式編譯的舊預設列：實驗一改場景就漂移，原數值遺失後重建對不上 pin。
+
+**依據。** 使用者 2026-12-07 裁定。原始討論未入庫。
 
 ### 模擬器速度目標
 

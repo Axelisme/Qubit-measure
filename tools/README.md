@@ -539,7 +539,10 @@ and ADC sampling.
 
 The default set is the 11-row [physical workload library](data/family_pareto/README.md#場景範圍).
 Each library cell pins exactly one family. If the family cannot run the entire
-scene on its own, the table records a refusal. Use fragments that exercise each
+scene on its own, the table records a refusal. An admitted family that completes
+the sequence above the error limit is recorded as `over_limit` with its error
+and timing. Add a guard condition only when an admitted family produces an
+invalid result and raises; do not raise the budget for either case. Use fragments that exercise each
 algorithm's domain, such as the two-tone Gaussian overlap for `multitone_gate`.
 The table has no scheduling benchmark cells. Historical scenes keep their
 companion declarations.

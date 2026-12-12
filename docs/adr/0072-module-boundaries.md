@@ -215,12 +215,19 @@ Lab 定義改動（含畫面）以 `experiment.probe` 分別驗 `run_stage`、`s
 
 凍結數值不入庫，各 worktree 共用 repo 快取，每筆 record 一檔。Git 只用 synthetic／real 兩份 index 釘住名稱和 hash，身份不含存放位置。Codec 由 `simulate.evolution` 擁有，只接顯式路徑，負責清單及單筆檔讀寫、hash 核對與原子發布；tools 解析 Git 位置和更新清單。數值不含 solver 或裝置 builder；producer 自持 `Scene`，每筆有入庫 builder，不依賴 tests 的案例。消費者和 tests 側參考解 producer 缺凍結檔就列 producer 指令並失敗，不 import producer 或 program 就地重建。重建不符釘住身份（包括 native thread 差異影響浮點末位）就停；必須明確更新清單並重算受影響的參考解。Report 用每筆的 `name`、`physical_sha256`、`oracle_sha256` 和 `metadata_sha256` 識別。參考解由 tests 經檔案交接，見 [[0078]] 與[開發工具的數值交接](#開發工具的數值交接)。
 
+例外：family Pareto 的[共用特徵場景庫](0078-evolution-module-boundary.md#pareto-預設集合是共用特徵場景庫)把每列數值檔放進 git 的 `tools/data/family_pareto/scenes/`，成為預設場景來源；`--scene-cache` 照舊可覆寫。參考解仍留共用快取，缺件時在 Colab 重解，pin 不變。物理改變時重建一版。其他凍結數值照舊不入庫；存放與重建流程見 [family_pareto 資料](../../tools/data/family_pareto/README.md)。
+
+**否決的選項。**（共用特徵場景庫的數值存放）
+- 數值與參考解都留快取：快取遺失且重建對不上 pin 時，要重釘、重解，舊比較作廢。
+- 數值與參考解都進 git：每版 repo 多約 9–10 MB，只省下罕見的快取遺失後約一天的重算。
+
 **依據。**
 - 2026-11-12，使用者：「我其實不樂意看到tool依賴zcu_lab，我認為你要測試，那就只複製最核心的pulse序列來模擬啊，又不需要整個experiment」。另說：「你這個工具的目的是對優化器做benchmark吧？那場景自然是挑選過的」、「而且這樣tool也能提高可讀性，我寧可重複也要提高可讀性」。
 - 2026-11-14，使用者：「其实应该是 B， 因为我对这个 repo 的期望是，我把 [zcu_lab] 删掉，也可以正常运作。而 [zcu_lab] 是使用者自由的、控制的、写的、安排结构的模块。」並澄清：「我的意思是 ，Script 的定位与 [zcu_lab] 比较像，而 Tool 的定位是用于开发。我不确定该不该让它依赖 Lab。MCP 需要发现、实验，而也确实是需要一种正规的方法来宣告你有哪些实验。我不确定要怎么好的结合两者，让 MCP 尽量不依赖[zcu_lab]。」對註冊取捨說：「但是呢，我又不想把注册逻辑搞得太复杂，导致实作行数太多。有简单的方法吗？还是我就放弃？我就是让它可以依赖，但是只依赖局部的部分的档案。」對 assembly 入口和 migrations 例外答「好，甲」。引文以 `[zcu_lab]` 代替語音輸入的 lab 名稱。
 - 2026-11-15，使用者：「但腳本也不應該依賴於我的模擬器環境參數設定，而是自己為每個場景設定的固定環境」，並界定範圍：「研究的话就没差，都可以用。但是如果你要持久的工具的话，麻烦请不要依赖于作者可能会改到的东西。」以上三日的比較見 [Lab 依賴邊界討論](../discussions/2026-11-14-lab-dependency-boundary.md)。
 - 2026-11-16，使用者：「檔案大就請不要入庫，用類似快取的方式來減少重複計算，記得考慮跨worktree也能復用的方案」；對範圍與釘住方式答「1a 2a」，對共用快取提案答「R」。見[凍結場景存放](../discussions/2026-11-16-frozen-scene-storage.md)。
 - 2026-11-22，使用者：「沒有，我還是覺得工具應該自備一份」。2026-11-23 對完整 Run 是否複製演化序列，使用者以維護為先，裁決「就照你的建议，以呼叫实验定义来聊就好了。」見[牆鐘工具量手選場景](../discussions/2026-11-23-curated-wall-time-scenes.md)。
+- 使用者 2026-12-11 裁定共用特徵場景庫的數值檔入庫。原始討論未入庫。
 
 ### 開發工具的數值交接
 
