@@ -61,9 +61,9 @@ class DocumentSet:
 
     parameters is the bound global or point ParameterView. library is that
     scope's opened ModuleLibrary, including its asset capability. alias_file
-    is its opened AliasFile; aliases retains its session-validated table,
-    revision and deferred error. Construction reads only cached observations
-    and defers alias format/syntax errors to consumers.
+    is its opened AliasFile; aliases projects its validated table, revision and
+    deferred error. Construction uses only the cached observation and defers
+    alias format/syntax errors to consumers.
 
     The owning ContextService replaces alias_file and aliases together only
     after admission or save succeeds. Queries copy installed content without

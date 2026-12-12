@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 from ruamel.yaml import YAML
 from zcu_tools.format_version import YamlMap
+from zcu_tools.resources.entry.errors import AliasSyntaxError
 
 
 @pytest.fixture
@@ -42,6 +43,23 @@ def test_reader_preserves_models_defaults_and_order(
         ("sense", "$drive.sense"),
         ("bias", ""),
     ]
+
+
+def test_reader_rejects_alias_forward_links_at_load(
+    tmp_path: Path, template_document: YamlMap
+) -> None:
+    from zcu_tools.resources.entry import load_entry_template
+
+    template_document["aliases"] = {
+        "format": "zcu.aliases",
+        "format_version": "1.0",
+        "aliases": {"sense": "$drive.sense", "drive": "Q1"},
+    }
+    path = tmp_path / "invalid.yaml"
+    YAML().dump(template_document, path)
+
+    with pytest.raises(AliasSyntaxError, match="earlier row"):
+        load_entry_template(path)
 
 
 @pytest.mark.parametrize(

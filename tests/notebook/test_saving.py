@@ -718,7 +718,7 @@ def test_save_run_captures_committed_documents_of_a_point_selected_after_run(
 
     destination.parameters.description = "unsaved description"
     destination.library.modules[module_key] = pulse_spec(gain=0.5)
-    destination.aliases["drive"] = "unsaved driver"
+    destination.aliases["drive"] = "unsaved_driver"
 
     saved = exp.save_run(destination, source=source)
     destination.parameters.save()

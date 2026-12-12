@@ -91,6 +91,29 @@ def test_active_point_label_and_real_window_follow_published_target_not_aliases(
         qapp.processEvents()
 
 
+def test_snapshot_reports_stored_alias_syntax_as_alias_invalid(
+    application: PointApplication,
+) -> None:
+    info = application.open_entry()
+    application.result("point.new", {"label": "base"})
+    path = info.result_path / "points/base/aliases.yaml"
+    path.write_bytes(
+        b'format: zcu.aliases\nformat_version: "1.0"\naliases:\n'
+        b"  sensor: $drive.sense\n  drive: Q1\n"
+    )
+    application.result("point.use", {"label": "base"})
+
+    reply = application.rpc("context.snapshot", {"path": ["aliases"]})
+
+    assert reply["ok"] is False
+    error = snapshot_mapping(reply["error"])
+    assert (error["code"], error["reason"]) == (
+        ErrorCode.INVALID_PARAMS,
+        "alias_invalid",
+    )
+    assert "earlier row" in str(error["message"])
+
+
 def test_snapshot_returns_complete_native_documents_without_materializing_assets(
     application: PointApplication,
 ) -> None:

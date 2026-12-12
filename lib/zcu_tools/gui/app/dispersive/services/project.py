@@ -11,7 +11,7 @@ from zcu_tools.gui.app.dispersive.state import (
     DispersiveState,
     FluxoniumInputs,
 )
-from zcu_tools.gui.session.aliases import build_alias_table
+from zcu_tools.gui.session.aliases import alias_input_errors
 from zcu_tools.resources.dispersive_file import load_dispersive_file
 from zcu_tools.resources.entry import RoleResolutionError, document_value, snapshot
 from zcu_tools.resources.predictor_file import load_predictor_file
@@ -32,9 +32,8 @@ def _bare_rf_seed(target: AnalysisTarget) -> float:
                 return params.bare_rf
             if params.plot_transitions.r_f is not None:
                 return params.plot_transitions.r_f
-    aliases = build_alias_table(
-        target.resource.aliases().read().require_valid().aliases
-    )
+    with alias_input_errors():
+        aliases = target.resource.aliases().read().require_table()
     document = snapshot(target.resource.parameters())
     try:
         resonator = aliases.resolve("resonator", document)

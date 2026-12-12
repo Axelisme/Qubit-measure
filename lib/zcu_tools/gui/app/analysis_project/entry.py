@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputError
-from zcu_tools.gui.session.aliases import build_alias_table
+from zcu_tools.gui.session.aliases import alias_input_errors
 from zcu_tools.resources.entry import ResultEntry, snapshot
 
 from . import core
@@ -63,8 +63,9 @@ class AnalysisEntry:
         """
         document = snapshot(self.resource.parameters())
         if component is None:
-            aliases = self.resource.aliases().read().require_valid().aliases
-            component = build_alias_table(aliases).resolve("qubit", document)
+            with alias_input_errors():
+                table = self.resource.aliases().read().require_table()
+            component = table.resolve("qubit", document)
         if component not in document.components:
             raise InvalidInputError(
                 f"Component {component!r} does not exist in entry {self.entry!r}",

@@ -114,9 +114,9 @@ def test_refresh_compares_authored_row_order_and_retains_state_on_io_failure(
     entry: ResultEntry,
 ) -> None:
     source = entry.result_path / "aliases.yaml"
-    save_entry_aliases(source, EntryAliases(aliases={"a": "Q1", "b": "$a"}))
+    save_entry_aliases(source, EntryAliases(aliases={"a": "Q1", "b": "Q2"}))
     handle = entry.aliases()
-    save_entry_aliases(source, EntryAliases(aliases={"b": "$a", "a": "Q1"}))
+    save_entry_aliases(source, EntryAliases(aliases={"b": "Q2", "a": "Q1"}))
     assert handle.refresh() is True
     assert list(handle.read().aliases.aliases) == ["b", "a"]
     before = handle.read()
