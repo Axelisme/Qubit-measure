@@ -95,6 +95,13 @@ Run／Load／Analyze／PostAnalyze 及 Save 共用 [SaveService planner](../../l
 
 歷史內容供 Analyze／Post 與提案求值、解析 alias／slot；Apply 重取當下作用中文件組，不寫歷史來源。Global 寫 entry 層，POINT 寫所選 point；只在未開 entry 時以 no_context 拒絕非空寫回。Leaf read 與完整驗證的分工見[資料容器的讀取契約](#資料容器的讀取契約)。`docs/metadata.device_snapshot` 的 key 是裝置名，value 是設定。None 寫 JSON null，空 mapping 寫 `{}`。設定保留 get_info 的單位，YOKO 值與 rampstep 用 mode 對應的 A 或 V，Fake 用 native，RF 頻率為 Hz、功率為 dBm、不加 `value_unit`。不換算或另造單位欄位，當次使用值仍由 cfg 的 dev、flux_unit、sweep 範圍與 persisted axes 記錄。
 
+**否決的選項。**
+
+- Notebook 存檔只記 `aliases.yaml` 的解析結果，不提供一次性覆寫。紀錄與檔名可能寫成沒有量的元件。
+- Notebook 只改用 `AliasTable` 驗語法，不記解析結果。Notebook 與 GUI 的存檔紀錄仍不一致。
+- GUI 與 Notebook 都在 `ParameterSnapshot` 寫入解析結果。同一份結果在檔內與 `RunSnapshot.roles` 各存一次。
+- 保留 `parameter_snapshot.names`，Notebook 改寫空 mapping。留下一個沒有讀者的欄位。
+
 **依據。**
 - 2026-10-16，使用者選「A」，原 cfg 可離線讀，不加 GUI 入口。2026-10-23 核准唯讀 Results browser 例外。原裁決未附入庫討論，見 Git `b6fbfa57c`、`2bc9107ea`。
 - 2026-10-19，使用者對可缺的開始時間、unknown 完成度與不加來源標記答「可以，採用建議」。2026-10-24 裁定不支援的舊資料 Load 失敗即可。原裁決未附入庫討論，見 Git `b1956e3db`、`0751411df`。
@@ -105,6 +112,7 @@ Run／Load／Analyze／PostAnalyze 及 Save 共用 [SaveService planner](../../l
 - 2026-10-29，使用者要求：「setup與point要有一致的檢測行為」。對 global Run 與圖副本等回答：「1我認為可以改成可以，Database本來就不看point，全域figures的位置也比照point內的 2應該也可以 3可以，用inspect改 4預設從全域繼承，或是指定empty或是clone其他point 5我有考慮統一名字」。對缺 point 放 entry 層 figures 答「A1 B採用建議」，取代格式歷程中的舊安排。對首次保存前預覽先指出「1A, 但第一次save前沒預覽很怪」，再對預覽與 Save 共用計畫答「1做」。原裁決未附入庫討論，見 Git `d0fe4fde9`、`d26c34008`、`d9caffe91`。
 - 2026-11-01，使用者：「但RunRecord是相當中性且底層的，不能帶有上層資訊的認知，且要夠通用靈活，可以放想要的格式，與datafile對接」。對 schema／reader 分工與 Save 驗證答「3aA 3bA」，保留廢棄 key 答「廢棄key選A」。原裁決未附入庫討論，見 Git `36f6b1e42`。
 - 2026-11-18，使用者過目 native 同名重存的 agent 選擇：「我大概看了一遍，基本上是没问题」，並說「并不算是裁决，而算是建议」。這是看過的建議，僅供參考，不是使用者裁決，也不是未覆核。原討論未入庫，見 Git `1f4b16aa0`。
+- 使用者 2026-12-12 裁定 Notebook 存檔的 alias 紀錄，以及移除 `parameter_snapshot.names`。原始討論未入庫。
 
 ### 同一種資料不因 global 或 point 分兩套
 
@@ -131,6 +139,11 @@ Run／Load／Analyze／PostAnalyze 及 Save 共用 [SaveService planner](../../l
 - 同時保留列清單與 mapping 作為作者資料。兩種表示需要互轉，只有 GUI 草稿在提交前需要容納重名列。
 - 由 `gui.session` 保留 alias 語法檢查。Notebook 儲存 alias 時不能依賴 GUI，便無法與 GUI 共用同一套規則。
 - 搬移語法 owner 時一併改成原地 refresh。這會改變重讀的候選准入行為；是否改用原地 refresh 另行決定。
+- 以 alias 作為 Notebook 唯一的找元件方式，Notebook 改讀 `aliases.yaml`。Notebook 會失去直接寫元件名的彈性。
+- 輸入時立即展開 `$` 連結，檔案只存名稱。切換 qubit 後 resonator 停在舊值，用錯的 readout 量測也不報錯；MCP 只覆寫 qubit 時相同。
+- 連結只存在 GUI 記憶體，重啟後不保留。重啟後同樣錯配，也與不提供 memory-only alias 初值的規則衝突。
+- 檔案同時存解析後的名稱與原始連結。來源欄位在 `parameters.yaml`、名稱在 `aliases.yaml`，兩檔不同步時名稱就過期。
+- 檔案只存名稱，跟隨規則寫進 lab 程式，在設定 qubit 時套用。規則對所有 entry 一體適用，來源欄位改了要等下次設定 qubit 才更新，還要遷移既有 entry 與 `zcu.aliases` 版本。
 
 **依據。**
 - 2026-10-20，使用者：「採用乙，alias. yaml的獨立檔案，找不到就視內容為空，與其他兩個資料容器並列」。2026-10-23 對加入 participants 答「甲」。原裁決未附入庫討論，見 Git `1a25d7a05`、`09113733b`。
