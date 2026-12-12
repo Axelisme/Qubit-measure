@@ -267,3 +267,19 @@ Pass `SearchExecution(cancel_requested=...)` to supply a worker-safe predicate. 
 Search returns numerical evidence for one run, not an accept/reject decision. `gui.app.fluxdep.services.fit` preserves the recorded quality and original search cloud. The [Fluxdep app](../../gui/app/fluxdep/README.md) owns stage freshness, drafts, and downstream invalidation. In Measure, `gui.app.measure.flux_pick_frontend.FluxPickFrontend` uses the same rules for preview and the second click that places the line. Button release does not commit in that frontend. The Measure app service owns committed state and the operation.
 
 The kernel does not handle GUI or ipywidgets lifetimes, build diagnostic or export figures, or write Notebook `params.json`. Notebook and Qt use re-exports or thin adapters. See [`plotting.fluxdep`](../../plotting/fluxdep/README.md) for native diagnostic figures and [Notebook fluxdep](../../notebook/analysis/fluxdep/README.md) for Notebook-specific workflows. [ADR-0075〈L3 跨實驗整合分析〉](../../../../docs/adr/0075-agent-interface-layers.md#l3-跨實驗整合分析) describes why scripts call the library directly.
+
+## 決策
+
+### TwoTone 偵測器只靠 numba 磁碟快取，不暖機
+
+**規則。** TwoTone 偵測器的 numba 核心都用 `cache=True`。安裝或升級後第一次呼叫 `detect_twotone` 時會編譯，約 15–20 秒；之後從磁碟快取載入，約 0.2 秒。fluxdep GUI、Notebook 與腳本都不在啟動時先跑一次偵測器。
+
+**例子。** 升級後第一次打開 GUI 的 J3，狀態列顯示 Calculating 約 15 秒才出點。之後再打開 J3，只等偵測本身，約 1 秒內。
+
+**邊界。** 範圍是本模組的 TwoTone 偵測器，以及呼叫它的 GUI J3 與 Notebook picker。這是長期規則。冷編譯變得無法接受時，先縮短編譯本身，例如減少 numba 函式、不在 numba 裡做線性代數；要改成暖機，先重新請使用者裁定。
+
+**否決的選項。**
+- fluxdep GUI 啟動時在背景對小合成譜跑一次偵測器：每次啟動都多花 CPU，只省下安裝後第一次的等待；Notebook 與腳本仍要等。
+- 平行迴圈改由 Python 執行緒池分配，以縮短冷編譯：預估只降到約 11–13 秒，要改執行緒模型，暖跑的時間餘裕也變小。
+
+**依據。** 使用者 2026-12-12 裁定。原始討論未入庫。
