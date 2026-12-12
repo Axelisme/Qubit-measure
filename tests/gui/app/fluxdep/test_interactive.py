@@ -600,7 +600,7 @@ def test_twotone_reuse_kind_switch_and_terminal_publication(twotone_controller):
         line.session.undo()
     context.plugin.stroke.execute(
         context.session,
-        BrushStroke((BrushPoint(-1.0, 4.5), BrushPoint(1.0, 5.1)), 0.04, "select"),
+        BrushStroke((BrushPoint(-0.8, 4.56), BrushPoint(-0.3, 4.71)), 0.04, "erase"),
     )
     expected = analyze_twotone_pick(context.plugin.inputs, context.session.snapshot())
     assert expected.dev_values.size > 0

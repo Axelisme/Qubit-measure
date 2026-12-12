@@ -13,7 +13,7 @@ import pytest
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from zcu_tools.experiment.metadata import RunMetadataContent
 from zcu_tools.gui.app.measure.flux_pick_frontend import FluxPickFrontend
-from zcu_tools.gui.app.measure.interactive_flux_pick import FluxPickParams
+from zcu_tools.gui.app.measure.flux_pick_plugin import FluxPickParams
 from zcu_tools.gui.app.measure.remote.save_types import SaveSnapshotWire
 from zcu_tools.gui.app.measure.ui.exp_tab_widget import ExpTabWidget
 from zcu_tools.gui.app.measure.ui.main_window import MainWindow

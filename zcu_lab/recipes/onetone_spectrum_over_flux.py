@@ -8,7 +8,7 @@ from typing import Annotated
 
 from pydantic import Field
 from zcu_tools.cfg_model import DeviceName
-from zcu_tools.gui.app.measure.interactive_flux_pick import FluxPickResult
+from zcu_tools.gui.app.measure.core import FluxPickResult
 from zcu_tools.mcp.measure.recipe_api import (
     KEEP,
     Keep,

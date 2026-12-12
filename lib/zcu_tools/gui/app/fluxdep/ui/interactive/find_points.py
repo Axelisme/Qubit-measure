@@ -1,10 +1,11 @@
-"""Disposable Qt brush controls and generation-checked TwoTone projections."""
+"""Qt detector and brush controls with generation-checked TwoTone projections."""
 
 from __future__ import annotations
 
 import logging
 from collections.abc import Callable
 from copy import deepcopy
+from dataclasses import replace
 
 import numpy as np
 from matplotlib.backend_bases import MouseButton, MouseEvent
@@ -18,12 +19,15 @@ from zcu_tools.analysis.fluxdep.stroke import (
     BrushTool,
 )
 from zcu_tools.analysis.fluxdep.twotone import (
-    TwoTonePickResult,
     TwoTonePickState,
     TwoTonePickView,
-    TwoToneSettings,
     analyze_twotone_pick,
     project_twotone_pick,
+)
+from zcu_tools.analysis.fluxdep.twotone_detect import (
+    SourceDetection,
+    TwoToneDetection,
+    TwoToneDetectorParams,
 )
 from zcu_tools.gui.app.fluxdep.interactive import TwoTonePickContext
 from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputError
@@ -32,6 +36,8 @@ from zcu_tools.gui.session.ports import BackgroundError
 from zcu_tools.gui.widgets.selectable_text import make_label_selectable
 from zcu_tools.plotting.fluxdep.twotone import TwoTonePickPlot
 
+from ._twotone_display import TwoToneDisplayPanel
+from ._twotone_parameters import TwoToneParameterPanel
 from .base import InteractiveMplWidget, picker_object_name
 
 logger = logging.getLogger(__name__)
@@ -50,10 +56,9 @@ class FindPointsWidget(InteractiveMplWidget):
     """Controls and pointer preview of one app-owned TwoTone selection.
 
     Session is the sole authoritative state. Worker results are only derived
-    views. Finish emits a request to the app owner, which recomputes exact state.
-    The control column holds detector, brush and display settings, then
-    Undo / Clear / Perform on all, then the status, with Finish pinned at
-    the bottom.
+    views. Once the latest projection settles, Finish asks the app owner to
+    publish committed points using the detector cache. The column holds a
+    scrollable parameter panel, brush/display controls, status, and Finish.
     """
 
     def __init__(
@@ -66,84 +71,56 @@ class FindPointsWidget(InteractiveMplWidget):
 
         None creates an owned BackgroundRunner. An injected submit_preview must
         deliver on owner and its caller owns external worker cleanup. Controls
-        use shared Actions/Undo. Failed Actions reproject committed controls
-        before showing their error in the Status label; never coerce conflicting
-        detector settings. Closed context raises FailedPreconditionError.
+        use shared Actions/Undo. Detector edits are validated and committed
+        before the next projection. Rejection restores committed controls
+        without changing Undo. Closed context raises FailedPreconditionError.
         No spectrum ownership or domain cancellation is transferred.
         """
         context.session.ensure_input_open()
-        super().__init__()
+        # Leave room for the full-precision threshold and exponent limits.
+        super().__init__(controls_width=324, expand_controls=True)
         self._context = context
-        self._detached = False
         self._generation = 0
         self._view: TwoTonePickView | None = None
+        self._last_detection: TwoToneDetection | None = None
+        self._input_error: str | None = None
         self._observed = context.session.snapshot()
         self._previous: TwoTonePickState | None = None
-        self._background = np.zeros(
-            context.plugin.inputs.spectrum.signals.shape, dtype=np.float64
-        )
         self._vertices: list[BrushPoint] = []
         self._gesture_width = 0.0
-        self._gesture_mode: BrushMode = "select"
+        self._gesture_mode: BrushMode = "erase"
+        self._hide_points = False
+        self.canvas.setObjectName(picker_object_name("spectrum"))
         self._plot = TwoTonePickPlot(self.figure, context.plugin.inputs)
         self._runner = BackgroundRunner(self) if submit_preview is None else None
+        self._scope.add_cleanup(self._quiesce_runner)
         self._submit_preview = (
             submit_preview if submit_preview is not None else self._submit_owned
         )
         self._timer = QtCore.QTimer(self)
         self._timer.setSingleShot(True)
         self._timer.setInterval(80)
-        self._timer.timeout.connect(self._start_preview)
-        self._threshold = self._slider("Threshold", "threshold", 1000, 20000)
-        self._sigma = self._slider("Smooth", "smooth", 0, 5000)
-        self._method = self._combo(
-            "Smooth method", "smooth_method", ("Wavelet", "Gaussian")
-        )
+        self._scope.add_cleanup(self._timer.stop)
+        self._scope.connect(self._timer.timeout, self._start_preview)
+        self._add_settings()
         self._width = self._slider("Brush width", "brush_width", 0, 100)
         self._mode = self._combo("Operation", "operation", ("Select", "Erase"))
-        self._show_mask = self._checkbox("Show mask", "show_mask", checked=False)
-        self._show_origin = self._checkbox("Show origin", "show_origin", checked=True)
-        self._show_changes = self._checkbox(
-            "Show changes", "show_changes", checked=True
-        )
-        self._threshold.valueChanged.connect(
-            lambda value: self._execute(
-                lambda: context.plugin.set_settings.execute(
-                    context.session, TwoToneSettings(threshold=value / 1000)
-                )
-            )
-        )
-        self._sigma.valueChanged.connect(
-            lambda value: self._execute(
-                lambda: context.plugin.set_settings.execute(
-                    context.session, TwoToneSettings(sigma=value / 1000)
-                )
-            )
-        )
-        self._width.valueChanged.connect(
+        self._scope.connect(
+            self._width.valueChanged,
             lambda value: self._execute(
                 lambda: context.plugin.set_tool.execute(
                     context.session, BrushTool(width=value / 1000)
                 )
-            )
+            ),
         )
-        self._method.currentTextChanged.connect(
-            lambda text: self._execute(
-                lambda: context.plugin.set_settings.execute(
-                    context.session,
-                    TwoToneSettings(
-                        smooth_method="wavelet" if text == "Wavelet" else "gaussian"
-                    ),
-                )
-            )
-        )
-        self._mode.currentTextChanged.connect(
+        self._scope.connect(
+            self._mode.currentTextChanged,
             lambda text: self._execute(
                 lambda: context.plugin.set_tool.execute(
                     context.session,
                     BrushTool(mode="select" if text == "Select" else "erase"),
                 )
-            )
+            ),
         )
         self._undo = self._button("Undo", "undo", context.session.undo)
         self._button(
@@ -161,12 +138,32 @@ class FindPointsWidget(InteractiveMplWidget):
         self._status.setObjectName(picker_object_name("status"))
         self._status.setAccessibleName("Status")
         self._status.setWordWrap(True)
+        # Keep the scroll viewport stable while the eight-line report is pending.
+        self._status.setMinimumHeight(8 * self._status.fontMetrics().lineSpacing())
         self.controls_layout.addWidget(self._status)
-        self._finish = self.add_finish_button()
-        self._finish.clicked.disconnect()
-        self._finish.clicked.connect(self._request_finish)
-        self._unsubscribe = context.session.subscribe(self._show_committed)
-        self._show_committed()
+        self._finish = self.add_finish_button(self._request_finish)
+        self._scope.add_cleanup(self._disable_input)
+        self._scope.add_cleanup(
+            context.session.subscribe(self._scope.callback(self._show_committed))
+        )
+        self._reproject_controls()
+        self.update_points()
+
+    def _add_settings(self) -> None:
+        self._parameters = TwoToneParameterPanel(
+            self._scope, self._commit_settings, self._show_input_error
+        )
+        self._display_panel = TwoToneDisplayPanel(self._scope, self._render)
+        scroll = QtWidgets.QScrollArea()
+        scroll.setObjectName(picker_object_name("parameters"))
+        scroll.setWidgetResizable(True)
+        contents = QtWidgets.QWidget()
+        groups = QtWidgets.QVBoxLayout(contents)
+        groups.addWidget(self._parameters)
+        groups.addWidget(self._display_panel)
+        groups.addStretch(1)
+        scroll.setWidget(contents)
+        self.controls_layout.addWidget(scroll, stretch=1)
 
     def update_points(self) -> None:
         """Invalidate older views and schedule latest detached state off-main.
@@ -175,27 +172,56 @@ class FindPointsWidget(InteractiveMplWidget):
         preview_view returns None. Old/closed/detached completions are discarded.
         This presentation update never commits or changes Undo.
         """
-        self._generation += 1
         self._view = None
-        self._timer.stop()
-        if not self._input_open():
-            return
-        self._render_pending()
-        self._status.setText("Preview pending")
+        if self._input_open():
+            self._render_pending()
+            self._schedule_preview()
+
+    def _schedule_preview(self) -> None:
+        self._generation += 1
+        self._input_error = None
+        self._finish.setEnabled(False)
+        self._status.setText("Calculating…")
         self._timer.start()
 
-    def preview_view(self) -> TwoTonePickView | None:
-        """Return detached latest settled view or None while pending/closed/detached.
+    def _commit_settings(self, params: TwoToneDetectorParams) -> None:
+        if not self._input_open():
+            return
+        if params == self._observed.params:
+            self._reproject_controls()
+            return
+        self._execute(
+            lambda: self._context.plugin.set_settings.execute(
+                self._context.session, params
+            )
+        )
 
-        Never recompute inline or expose a stale generation or mutable cache.
+    def _show_input_error(self, exc: Exception) -> None:
+        if not self._input_open():
+            return
+        self._reproject_controls()
+        self._input_error = str(exc)
+        self._show_status(self._view)
+
+    def preview_view(self) -> TwoTonePickView | None:
+        """Return the detached committed view only when the latest work has settled.
+
+        Return None while a projection is pending or when input is closed or
+        detached. Never recompute inline.
         """
         if not self._input_open():
             return None
         return deepcopy(self._view)
 
     def on_press(self, event: MouseEvent) -> None:
-        """Start a left-button pointer preview without committing selection."""
-        if event.button != MouseButton.LEFT or not self._input_open():
+        """Start a left-button brush preview or hide markers with the right button."""
+        if not self._input_open():
+            return
+        if event.button == MouseButton.RIGHT:
+            self._hide_points = True
+            self._render()
+            return
+        if event.button != MouseButton.LEFT:
             return
         point = self._point(event)
         if point is None:
@@ -218,9 +244,13 @@ class FindPointsWidget(InteractiveMplWidget):
         """Commit one complete gesture on latest Session, then clear preview.
 
         Out-of-axis release uses the last valid vertex. Width/mode are captured
-        on press; invalid/closed input is shown without committing. Non-left or
-        inactive gestures do not submit.
+        on press; invalid/closed input is shown without committing. Right-button
+        release restores markers without submitting.
         """
+        if event.button == MouseButton.RIGHT and self._hide_points:
+            self._hide_points = False
+            self._render()
+            return
         if event.button != MouseButton.LEFT or not self._vertices:
             return
         point = self._point(event)
@@ -251,20 +281,13 @@ class FindPointsWidget(InteractiveMplWidget):
         Unsubscribe and discard late completions without closing Session.
         External injected submitter cleanup remains its caller's responsibility.
         """
-        if self._detached:
+        self._scope.close()
+
+    def _quiesce_runner(self) -> None:
+        if self._runner is None:
             return
-        self._detached = True
-        self._generation += 1
-        self._timer.stop()
-        self._unsubscribe()
-        self._view = None
-        self._vertices.clear()
-        self._render_pointer()
-        self._render_pending()
-        for control in self.findChildren(QtWidgets.QWidget):
-            if control is not self.canvas:
-                control.setEnabled(False)
-        if self._runner is not None and not self._runner.quiesce():
+        self._runner.stop_accepting()
+        if not self._runner.quiesce():
             raise RuntimeError("TwoTone preview runner did not quiesce")
 
     def teardown(self) -> None:
@@ -292,44 +315,29 @@ class FindPointsWidget(InteractiveMplWidget):
     ) -> QtWidgets.QPushButton:
         control = QtWidgets.QPushButton(name)
         control.setObjectName(picker_object_name(action))
-        control.clicked.connect(lambda: self._execute(operation))
-        self.controls_layout.addWidget(control)
-        return control
-
-    def _checkbox(
-        self, name: str, action: str, *, checked: bool
-    ) -> QtWidgets.QCheckBox:
-        control = QtWidgets.QCheckBox(name)
-        control.setObjectName(picker_object_name(action))
-        control.setChecked(checked)
-        control.toggled.connect(self._render)
+        self._scope.connect(control.clicked, lambda: self._execute(operation))
         self.controls_layout.addWidget(control)
         return control
 
     def _input_open(self) -> bool:
-        if self._detached:
+        if self._scope.closed:
             return False
         try:
             self._context.session.ensure_input_open()
         except FailedPreconditionError:
-            self._generation += 1
             self._timer.stop()
-            self._view = None
-            self._vertices.clear()
-            self._render_pointer()
-            self._render_pending()
-            for control in (
-                self._threshold,
-                self._sigma,
-                self._width,
-                self._method,
-                self._mode,
-                self._undo,
-                self._finish,
-            ):
-                control.setEnabled(False)
+            self._disable_input()
             return False
         return True
+
+    def _disable_input(self) -> None:
+        self._generation += 1
+        self._view = None
+        self._last_detection = None
+        self._vertices.clear()
+        for control in self.findChildren(QtWidgets.QWidget):
+            if control is not self.canvas:
+                control.setEnabled(False)
 
     def _execute(self, operation: Callable[[], object]) -> None:
         if not self._input_open():
@@ -337,45 +345,34 @@ class FindPointsWidget(InteractiveMplWidget):
         try:
             operation()
         except (InvalidInputError, FailedPreconditionError) as exc:
-            self._reproject_controls()
-            self._status.setText(str(exc))
+            self._show_input_error(exc)
         except Exception as exc:
             # Isolate Qt callbacks; committed state and visible failure survive.
             logger.exception("TwoTone control failed")
-            self._reproject_controls()
-            self._status.setText(str(exc))
+            self._show_input_error(exc)
 
     def _reproject_controls(self) -> None:
         state = self._context.session.snapshot()
-        for slider, value in (
-            (self._threshold, state.threshold),
-            (self._sigma, state.sigma),
-            (self._width, state.width),
-        ):
-            blocked = slider.blockSignals(True)
-            slider.setValue(round(value * 1000))
-            slider.blockSignals(blocked)
-        for combo, text in (
-            (
-                self._method,
-                "Wavelet" if state.smooth_method == "wavelet" else "Gaussian",
-            ),
-            (self._mode, "Select" if state.mode == "select" else "Erase"),
-        ):
-            blocked = combo.blockSignals(True)
-            combo.setCurrentText(text)
-            combo.blockSignals(blocked)
+        self._parameters.project(state.params, self._last_detection)
+        with QtCore.QSignalBlocker(self._width), QtCore.QSignalBlocker(self._mode):
+            self._width.setValue(round(state.width * 1000))
+            self._mode.setCurrentText("Select" if state.mode == "select" else "Erase")
         self._undo.setEnabled(self._context.session.can_undo())
 
     def _show_committed(self) -> None:
         if not self._input_open():
             return
         state = self._context.session.snapshot()
-        if not _same_analysis(state, self._observed):
+        analysis_changed = not _same_analysis(state, self._observed)
+        if analysis_changed:
             self._previous = self._observed
         self._observed = state
         self._reproject_controls()
-        self.update_points()
+        if not analysis_changed and self._view is not None:
+            self._view = replace(self._view, state=state)
+            self._render()
+        else:
+            self.update_points()
 
     def _submit_owned(
         self,
@@ -395,35 +392,51 @@ class FindPointsWidget(InteractiveMplWidget):
         previous = deepcopy(self._previous)
         inputs = self._context.plugin.inputs
 
+        def compute() -> TwoTonePickView:
+            return project_twotone_pick(inputs, state, previous=previous)
+
         def done(view: TwoTonePickView) -> None:
-            if generation != self._generation or not self._input_open():
-                return
-            self._view = deepcopy(view)
-            self._background = view.result.real_signals.copy()
-            self._render()
-            self._status.setText(
-                f"Points: {view.result.dev_values.size}, added: {len(view.added_points)}, "
-                f"removed: {len(view.removed_points)}\n"
-                f"Mask added: {view.mask_added}, removed: {view.mask_removed}"
-            )
+            if generation == self._generation and self._input_open():
+                self._accept_preview(view)
 
         def error(exc: BackgroundError) -> None:
-            if generation != self._generation or not self._input_open():
-                return
-            self._view = None
-            self._render_pending()
-            self._status.setText(str(exc))
+            if generation == self._generation and self._input_open():
+                self._view = None
+                self._render_pending()
+                self._status.setText(str(exc))
 
         try:
             self._submit_preview(
-                lambda: project_twotone_pick(inputs, state, previous=previous),
-                done,
-                error,
+                compute,
+                self._scope.callback(done),
+                self._scope.callback(error),
             )
         except Exception as exc:
             # Submission itself is a preview failure, not a domain mutation.
             logger.exception("TwoTone preview submission failed")
             error(exc)
+
+    def _accept_preview(self, view: TwoTonePickView) -> None:
+        self._view = view
+        self._last_detection = view.detection
+        self._display_panel.project(view.detection)
+        self._reproject_controls()
+        self._render()
+        self._show_status(view)
+        self._finish.setEnabled(True)
+
+    def _show_status(self, view: TwoTonePickView | None) -> None:
+        lines = [self._input_error] if self._input_error else []
+        if view is not None:
+            lines.extend(
+                (
+                    f"Points: {view.result.dev_values.size} · Hidden: {view.hidden_points}",
+                    f"Erased cells: {view.erased_cells}",
+                    _source_status(1, view.detection.source1),
+                    _source_status(2, view.detection.source2),
+                )
+            )
+        self._status.setText("\n".join(lines))
 
     def _render(self) -> None:
         if not self._input_open():
@@ -432,28 +445,15 @@ class FindPointsWidget(InteractiveMplWidget):
             self._render_pending()
             return
         self._plot.show_state(
-            self._view,
-            show_mask=self._show_mask.isChecked(),
-            show_origin=self._show_origin.isChecked(),
-            show_changes=self._show_changes.isChecked(),
+            self._view, self._display_panel.options(show_points=not self._hide_points)
         )
         self.redraw()
 
     def _render_pending(self) -> None:
-        empty = np.empty(0, dtype=np.float64)
-        points = np.empty((0, 2), dtype=np.float64)
-        pending = TwoTonePickView(
+        self._plot.show_pending(
             self._observed,
-            TwoTonePickResult(self._background, empty, empty),
-            points,
-            points,
-            0,
-            0,
-        )
-        self._plot.show_state(
-            pending,
-            show_mask=self._show_mask.isChecked(),
-            show_origin=self._show_origin.isChecked(),
+            self._display_panel.options(show_points=not self._hide_points),
+            detection=self._last_detection,
         )
         self.redraw()
 
@@ -473,26 +473,30 @@ class FindPointsWidget(InteractiveMplWidget):
         self.redraw()
 
     def _request_finish(self) -> None:
-        if self._input_open():
+        if self._input_open() and self._view is not None:
             self.finished.emit()
 
 
+def _source_status(number: int, source: SourceDetection) -> str:
+    def value(number: float) -> str:
+        return f"{number:.3g}" if np.isfinite(number) else "—"
+
+    return (
+        f"Source {number} (σ):\n"
+        f"Threshold {value(source.threshold)} · Prominence {value(source.prominence)}\n"
+        f"Noise {value(source.noise_level)}"
+    )
+
+
 def _same_analysis(first: TwoTonePickState, second: TwoTonePickState) -> bool:
-    if not (
-        np.array_equal(first.mask, second.mask)
-        and first.threshold == second.threshold
-        and first.sigma == second.sigma
-        and first.smooth_method == second.smooth_method
-    ):
+    if not (np.array_equal(first.mask, second.mask) and first.params == second.params):
         return False
     a, b = first.last_change, second.last_change
     if a is None or b is None:
         return a is b
     return (
         np.array_equal(a.mask, b.mask)
-        and a.threshold == b.threshold
-        and a.sigma == b.sigma
-        and a.smooth_method == b.smooth_method
+        and a.params == b.params
         and a.vertices == b.vertices
         and a.width == b.width
     )

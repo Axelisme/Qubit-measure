@@ -1,15 +1,4 @@
-"""Shared logging setup for GUI launchers and the measure MCP server.
-
-One root file handler writes DEBUG and above from ``zcu_tools.gui`` and
-caller-provided namespaces, including their descendants. It writes WARNING and
-above from other loggers that propagate to root. Attaching the handler only to
-root keeps overlapping namespaces from writing a record twice.
-
-Python warnings enter logging through ``py.warnings``. The root stderr handler
-writes WARNING and above. Session logs use timestamped files under
-``<root>/logs/<group>/<app>/``. On startup, retention keeps the newest ``retain``
-existing files before the new log is opened.
-"""
+"""Process-wide session log routing, timestamped log paths, and retention."""
 
 from __future__ import annotations
 
@@ -29,16 +18,15 @@ _SESSION_STAMP = "%Y-%m-%d_%H%M%S"
 
 _DEFAULT_RETAIN = 10
 
-_MANAGED_ATTR = "_zcu_tools_gui_logging_managed"
-_MANAGED_KIND_ATTR = "_zcu_tools_gui_logging_kind"
+_MANAGED_ATTR = "_zcu_tools_session_logging_managed"
+_MANAGED_KIND_ATTR = "_zcu_tools_session_logging_kind"
 
 
 def session_log_path(log_root: Path, group: str, app_name: str) -> Path:
     """Build the per-session log path ``<log_root>/logs/<group>/<app_name>/<stamp>.log``.
 
-    ``group`` is ``"gui"`` for the GUI launchers and ``"mcp"`` for MCP servers.
-    The directory is created here (Fast Fail: a non-creatable path raises now,
-    not mid-session).
+    ``group`` and ``app_name`` are directory names supplied by the caller.
+    Create the directory eagerly and propagate creation errors.
     """
     log_dir = log_root / "logs" / group / app_name
     log_dir.mkdir(parents=True, exist_ok=True)
@@ -47,10 +35,11 @@ def session_log_path(log_root: Path, group: str, app_name: str) -> Path:
 
 
 def purge_old_logs(log_dir: Path, retain: int) -> None:
-    """Delete all but the newest ``retain`` ``*.log`` files in ``log_dir``.
+    """Try to delete all but the newest ``retain`` ``*.log`` files in ``log_dir``.
 
-    Recency is decided by the sortable timestamped filename (newest sorts last),
-    so this needs no stat calls. ``retain`` must be >= 1 (Fast Fail).
+    Recency follows filename order (newest sorts last). Raise ValueError if
+    ``retain`` is less than 1. Skip files whose deletion raises OSError, such as
+    files held open on Windows, so retention is best effort.
     """
     if retain < 1:
         raise ValueError(f"retain must be >= 1, got {retain}")
@@ -59,9 +48,8 @@ def purge_old_logs(log_dir: Path, retain: int) -> None:
     log_files = sorted(log_dir.glob("*.log"))
     for stale in log_files[:-retain]:
         # Best-effort purge: on Windows a stale log still held open by another
-        # running GUI / MCP-server instance cannot be deleted (PermissionError,
-        # WinError 32). Skip it — it is purged on a later run once unlocked.
-        # Must never crash logging setup (and thus the whole process) startup.
+        # running process cannot be deleted (PermissionError, WinError 32).
+        # Skip it so another session can start. A later run can purge it.
         with suppress(OSError):
             stale.unlink(missing_ok=True)
 
@@ -94,30 +82,34 @@ def _remove_managed_handlers(kind: str | None = None) -> None:
 
 
 # tolerated: Runtime and MCP inject paths/namespaces directly; handler enablement, override and retention have no shared caller-owned options record.
-def setup_gui_logging(  # noqa: PLR0913
+def setup_session_logging(  # noqa: PLR0913
     *,
     app_name: str,
     log_root: Path,
+    group: str,
+    debug_namespaces: tuple[str, ...],
     to_file: bool = True,
     log_file: Path | None = None,
-    extra_namespaces: tuple[str, ...] = (),
-    group: str = "gui",
     retain: int = _DEFAULT_RETAIN,
 ) -> Path | None:
-    """Configure file and stderr logging for a GUI or MCP entry point.
+    """Configure process-wide session logging and replace prior managed handlers.
 
-    ``app_name`` names the per-app log directory (``measure``/``fluxdep``/...).
-    ``log_root`` is the repo root the per-session ``logs/`` tree hangs under.
-    ``log_file`` (an explicit ``--log-file`` override) wins over the per-session
-    scheme: when given it is used verbatim and no retention purge runs. When
-    omitted, a timestamped per-session file is created and old files are purged
-    down to ``retain``.
+    The default file is timestamped under ``<log_root>/logs/<group>/<app_name>/``.
+    ``group`` and ``app_name`` name the directories. Before opening the default
+    path, try to purge all but the newest ``retain`` existing logs (at least 1).
+    An explicit ``log_file`` is used verbatim and skips retention. Open either
+    path in mode "w", truncating any existing file. Directory and file
+    creation errors propagate.
 
-    The file receives DEBUG and above from ``zcu_tools.gui``,
-    ``extra_namespaces``, and their descendants, and WARNING and above from
-    other loggers that propagate to root. Python warnings are routed through
-    logging. Stderr receives WARNING and above even when ``to_file`` is False.
-    Returns the resolved log file path, or ``None`` when ``to_file`` is False.
+    Set the root logger to DEBUG. When file logging is enabled, also set every
+    logger named in ``debug_namespaces`` to DEBUG. Those levels affect other
+    handlers as well.
+
+    For records that reach root, the file writes DEBUG and above from
+    ``debug_namespaces`` and their descendants, and WARNING and above from
+    other loggers. Pass an empty tuple to log only WARNING and above. Python
+    warnings are routed through logging. Stderr always writes WARNING and above.
+    Return the chosen file path, or ``None`` when ``to_file`` is False.
     """
     _remove_managed_handlers()
 
@@ -141,7 +133,6 @@ def setup_gui_logging(  # noqa: PLR0913
         target = session_log_path(log_root, group, app_name)
         purge_old_logs(target.parent, retain)
 
-    debug_namespaces = ("zcu_tools.gui", *extra_namespaces)
     debug_prefixes = tuple(f"{name}." for name in debug_namespaces)
 
     def include_record(record: logging.LogRecord) -> bool:
@@ -170,5 +161,5 @@ __all__ = [
     "LOG_DATE",
     "session_log_path",
     "purge_old_logs",
-    "setup_gui_logging",
+    "setup_session_logging",
 ]

@@ -11,7 +11,6 @@ from zcu_tools.analysis.fluxdep import (
     downsample_points,
     mirror_loss_at,
     onetone_background,
-    spectrum2d_findpoint,
 )
 
 
@@ -58,18 +57,6 @@ def test_cast2real_and_norm_keeps_constant_rows_finite() -> None:
     real = cast2real_and_norm(signals)
     assert real.shape == signals.shape
     assert np.isfinite(real).all()
-
-
-def test_spectrum2d_findpoint_limits_to_three_peaks_per_row() -> None:
-    devs = np.array([0.0, 1.0], dtype=np.float64)
-    freqs = np.arange(20, dtype=np.float64)
-    real = np.zeros((2, 20), dtype=np.float64)
-    real[0, [2, 7, 12, 17]] = [2.0, 3.0, 4.0, 5.0]
-    real[1, [4, 10]] = [3.0, 4.0]
-    s_dev, s_freq = spectrum2d_findpoint(devs, freqs, real, threshold=1.0)
-    assert s_dev.shape == s_freq.shape
-    assert int((s_dev == 0.0).sum()) == 3
-    assert int((s_dev == 1.0).sum()) == 2
 
 
 def test_downsample_points_is_deterministic() -> None:

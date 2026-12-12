@@ -24,7 +24,7 @@ from zcu_tools.gui.app.measure.adapter import (
     WritebackItem,
     WritebackRequest,
 )
-from zcu_tools.gui.app.measure.interactive_flux_pick import FluxPickResult
+from zcu_tools.gui.app.measure.core import FluxPickResult
 from zcu_tools.program.v2.modules import AbsModuleCfg, ModuleCfgFactory, PulseReadoutCfg
 
 from zcu_lab.components.qubit import QubitBaseSchema, QubitFluxCalibration

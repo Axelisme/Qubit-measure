@@ -44,9 +44,16 @@ status: accepted
 - notebook、mcp 或下層能力模組需要的，放進它所屬的能力模組。
 - 只有 GUI 與 GUI 以外的腳本、agent 或 `zcu_lab` 需要，而且服務某個 GUI app 流程的，放在該 app 的 `core` 子模組。`core` 不 import Qt、GUI state、session、controller、UI 或 GUI 錯誤型別，由 import-linter contract 檢查。
 
+GUI remote 契約（`gui.remote`、`gui.app.<app>.remote`）由 [[0068]] 管轄，不適用這兩支規則。
+已有自己的 Qt-free import contract 的 GUI 框架子模組，視同第二支的 `core`，目前是 `gui.form` 與 `gui.form_adapter`。
+
 **例子。** 從板子 YAML 建 QickConfig 用 `program.load_soccfg`，已解碼的 mapping 用 `program.build_soccfg`。如果要查 FTF 或 single_fluxonium 某次演化的 Engine 輸入、逐列 routes、seed、每輪 DC、model identity 或當時有效設定，開 `numerics.debug_capture` 後讀 manifest。見[模擬器的 debug capture](../../lib/zcu_tools/simulators/README.md#debug-capture)。
 
-**邊界。** 需要更多除錯資訊就補 manifest，不為了重播重建舊數值路徑。設定與機制的分工見[下一節](#框架機制與模型參數)。
+Measure adapter 與在 MCP 程序執行的 lab recipe 共用 `gui.app.measure.core.FluxPickResult`，因為選線結果只服務 Measure 流程。
+MCP bridge 共用的 framing 留在 `gui.remote`。CPMG recipe 使用 `gui.form_adapter.log_points.PositiveLogIntegerPoints` 定義對數間距的脈衝數。
+
+**邊界。** 中性物件的放置是全 repo 的長期規則；GUI remote 契約由 [[0068]] 管轄，已有 Qt-free import contract 的 Form 框架子模組視同 app 的 `core`。
+需要更多除錯資訊就補 manifest，不為了重播重建舊數值路徑。設定與機制的分工見[下一節](#框架機制與模型參數)。
 
 **否決的選項。**
 
@@ -54,10 +61,14 @@ status: accepted
 - 要求本次一併清理全庫既有違例。全庫邊界整理不屬於腳本能力的補齊，另案處理。
 - 把所有中性物件放進下層能力模組。只服務 app 的規則會反向耦合到下層。
 - 把所有 GUI 衍生的中性物件放進 app 的 `core`。Notebook 等下層呼叫端不能匯入 GUI，便無法使用共用 alias 表。
+- 把與 app 無關的 remote 傳輸層搬到新下層模組。這會改掉 [[0068]] 指定的傳輸 owner，GUI 呼叫端也要改匯入路徑。
+- 把 remote 契約全部搬出 GUI。Measure remote 型別依賴 Measure app 的 adapter 型別，搬走會讓下層反向依賴 app。
+- Recipe 改用一般 Pydantic model 與 recipe 自訂的 log points 型別。這會重複既有型別，也可能改變 MCP 輸入 schema。
+- 把 Form 框架搬進能力模組。這會改動 100 多個表單檔，也與 [[0065]]、[[0073]] 規定的 Form owner 分工衝突。
 
 **依據。** Package 定位出自 2026-10-04 的使用者討論，原始討論未入庫。2026-11-18，使用者：「你需要的资讯应该本身就在 dump 的结果里了。如果你会需要 replace 多余的资讯、多余的算法，那就是你 dump 的资料不够多嘛。」見[移除 private replay](../discussions/2026-11-18-remove-private-replay.md)。
 
-使用者 2026-12-12 裁定中性物件的兩支放置規則。談到把只服務 GUI app 流程的中性物件移到其他模組時，使用者指出：「丢到其他模块可能会让跨模块耦合变得比较严重。」原始討論未入庫。
+使用者 2026-12-12 裁定。談到把只服務 GUI app 流程的中性物件移到其他模組時，使用者指出：「丢到其他模块可能会让跨模块耦合变得比较严重。」原始討論未入庫。
 
 ### 框架機制與模型參數
 

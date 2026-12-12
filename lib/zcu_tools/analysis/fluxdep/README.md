@@ -42,22 +42,66 @@ alignment = analyze_flux_pick(inputs, line_state)
 
 ### J3: Pick points and checkpoint the aligned spectrum
 
-[`analyze_onetone_pick`](#alignment-and-point-pickers) takes `OneToneInputs` and `OneTonePickState` and returns `OneTonePickResult`: paired one-dimensional float arrays in device units and GHz. Use `pick_onetone_state` to fill the state from a prominence threshold. For a TwoTone scan, build `TwoToneInputs(inputs)`, seed with `make_twotone_state(two)`, then use `analyze_twotone_pick(two, two_state)`. That call returns `TwoTonePickResult` with device/GHz points and a normalized background; use `type="TwoTone"` below.
+Choose the OneTone block or the [TwoTone alternative](#twotone-automatic-starting-points), then write the same checkpoint.
+
+[`analyze_onetone_pick`](#alignment-and-point-pickers) takes `OneToneInputs` and `OneTonePickState` and returns `OneTonePickResult`: paired one-dimensional float arrays in device units and GHz. Use `pick_onetone_state` to fill the state from a prominence threshold.
+
+```python
+from zcu_tools.analysis.fluxdep.onetone import OneToneInputs, analyze_onetone_pick, pick_onetone_state
+
+one = OneToneInputs(inputs)
+picked = analyze_onetone_pick(one, pick_onetone_state(one, threshold))
+point_devs, point_freqs_ghz = picked.dev_values, picked.freqs
+spectrum_type = "OneTone"
+```
+
+#### TwoTone automatic starting points
+
+Pass the J2 `FluxPickInputs` to [`TwoToneInputs`](twotone_detect.py) to capture a read-only spectrum. Arrange complex IQ samples as `(device, frequency)` with native device coordinates and evenly spaced GHz bins. [`detect_twotone`](twotone_detect.py) returns the same default points as an all-selected Qt or Notebook picker. It returns merged points sorted by native device value, the two sources' points and applied thresholds, prominences, noise levels and test counts, and the actual window sizes in frequency bins. Its score grids, `z_magnitude` and `source2_signal`, use NaN for unavailable scores, including S at both frequency edges.
+
+NFA is the expected number of false alarms on a noise-only spectrum. Increasing NFA lowers the height threshold. Use a finite positive NFA, no greater than the source's test count when that count is positive.
+
+```python
+from dataclasses import replace
+
+from zcu_tools.analysis.fluxdep.twotone_detect import TwoToneInputs, detect_twotone
+
+two = TwoToneInputs(inputs)
+result = detect_twotone(two)
+source1_threshold = result.source1.threshold
+source1_test_count = result.source1.tests
+
+# To relax source 1, reuse the captured input and change its NFA.
+# Keep the defaults instead if you want the GUI's initial points.
+if source1_test_count >= 2.0:
+    source1 = replace(result.params.source1, nfa=2.0)
+    result = detect_twotone(two, replace(result.params, source1=source1))
+
+point_devs, point_freqs_ghz = result.points
+spectrum_type = "TwoTone"
+```
+
+Reuse the same `TwoToneInputs` when changing settings. Changing only source 2 peak criteria or merge settings reuses the scan. Changing source 1 peak criteria, the scan clip or slope limit, or effective processing windows invalidates it.
+
+Whitening leaves an IQ axis with zero noise width unscaled. A purely real spectrum can still yield points. A constant trace yields none. Source 2 uses the median of available zero-slope background samples if it finds fewer than 400. With no samples it uses a white-noise scale of one.
+
+If a shrunken median window has fewer than three bins, or trimming the frequency edges leaves no cells, the affected sources have zero tests and no points. If the shrunken windows do not define a Gaussian noise scale, or the S noise floor cannot be estimated, only source 2 is disabled. The detector does not raise for these data limitations.
+
+Explicit SG or median widths that round to fewer than three bins, or a requested pair that cannot define the Gaussian scale, raise `ValueError` with both bin counts. The detector checks these before shrinking windows to fit the data.
+
+#### Write the checkpoint
 
 Combine the calibration and points into one [`SpectrumResult`](#per-spectrum-calibration) per scan. Here `name` identifies the scan and `device` identifies the instrument; both are strings. [`dump_spectrums`](#checkpoints) takes a path as `str` and a `dict[str, SpectrumResult]` and returns `None`.
 
 ```python
 from zcu_tools.analysis.fluxdep.io import dump_spectrums
 from zcu_tools.analysis.fluxdep.models import SpectrumResult
-from zcu_tools.analysis.fluxdep.onetone import OneToneInputs, analyze_onetone_pick, pick_onetone_state
 from zcu_tools.simulate import value2flux
 
-one = OneToneInputs(inputs)
-picked = analyze_onetone_pick(one, pick_onetone_state(one, threshold))
 period = alignment.flux_period
 origin = alignment.flux_half
 aligned: SpectrumResult = {
-    "type": "OneTone",
+    "type": spectrum_type,
     "offset": value2flux(0.0, origin, period),
     "period": period,
     "device": device,
@@ -69,9 +113,9 @@ aligned: SpectrumResult = {
         "signals": signals,
     },
     "points": {
-        "dev_values": picked.dev_values,
-        "fluxs": value2flux(picked.dev_values, origin, period),
-        "freqs": picked.freqs,
+        "dev_values": point_devs,
+        "fluxs": value2flux(point_devs, origin, period),
+        "freqs": point_freqs_ghz,
     },
 }
 spectrums = {name: aligned}
@@ -178,8 +222,9 @@ The same numerical rules serve scripts, Notebook, and Qt. Qt adapters translate 
 - [`line_state`](line_state.py) owns the Qt-free line positions, read-only inputs, folding of initial lines, moves and swaps, mirror loss, and auto-alignment candidates. `analyze_flux_pick` checks the final separation and returns a device-axis period equal to twice the absolute line spacing. It does not change inputs. This state does not track the active line gesture, preview, or Figure.
 - [`line_picker.TwoLinePicker`](line_picker.py) is the Notebook Matplotlib picker. [`gui.app.measure.flux_pick_frontend`](../../gui/app/measure/flux_pick_frontend.py) borrows its local artists and timer and calls `show_state` to redraw committed state. `onetone=True` changes the main background to dip depth, not the projection used for alignment and mirror loss.
 - [`onetone`](onetone.py) finds the frequency of maximum dispersion, smooths its slice, and detects peaks. `OneToneInputs` captures the spectrum and read-only preprocessing; `OneTonePickState` stores the threshold and complete index set. `analyze_onetone_pick` validates indices and allows an empty selection. It does not sort or calibrate the native device/GHz result; `gui.app.fluxdep.services.alignment.PointsService` does that for the app.
-- [`twotone`](twotone.py) captures a read-only spectrum, validates detector settings and tools, and uses detached mask transitions. `analyze_twotone_pick` returns points sorted by native device value. `project_twotone_pick` reports added and removed points and mask changes. It can use a previous snapshot to show an Undo inverse without modifying restored state.
-- [`processing`](processing.py) owns real projection and normalization, two-dimensional peak detection, downsampling, and mirror difference. `onetone_background` computes dip depth as the largest smoothed magnitude minus each smoothed sample and supplies percentile color limits. Resonator dips draw dark under `gray_r`. The Qt spectrum preview, `TwoLinePicker`, and the [OneTone pick and spectrum renderers](../../plotting/fluxdep/README.md#picker-and-spectrum-renderers) use this function. Keeping it in analysis lets the picker use it without importing plotting.
+- [`twotone_detect`](twotone_detect.py) captures the read-only inputs and calculates the [TwoTone automatic starting points](#twotone-automatic-starting-points).
+- [`twotone`](twotone.py) owns detached mask transitions and validates detector settings and tools. `make_twotone_state` starts with all cells selected and the brush in Erase mode. Detection and merging run on the full spectrum before the mask filters the points. A settings edit leaves the mask intact. `analyze_twotone_pick` returns a `TwoTonePickResult` with only native device values and GHz, sorted by device. `project_twotone_pick` also exposes the full detection, the visible points, hidden-point and erased-cell counts, and point and mask changes. Pass `previous` to show the inverse change on Undo without modifying the restored state.
+- [`processing`](processing.py) owns real projection and normalization, downsampling, and mirror difference. `onetone_background` computes dip depth as the largest smoothed magnitude minus each smoothed sample and supplies percentile color limits. Resonator dips draw dark under `gray_r`. The Qt spectrum preview, `TwoLinePicker`, and the [OneTone pick and spectrum renderers](../../plotting/fluxdep/README.md#picker-and-spectrum-renderers) use this function. Keeping it in analysis lets the picker use it without importing plotting.
 
 ## Per-spectrum calibration
 
@@ -211,7 +256,7 @@ Pass `SearchExecution(cancel_requested=...)` to supply a worker-safe predicate. 
 
 [`cross_selection`](cross_selection.py) captures a reduced-flux/GHz cloud and read-only backgrounds. Brush operations work on the full mask before deterministic downsampling on normalized joint bounds. Cloud indices preserve distinct points at identical coordinates. `project_cross_selection` can show an Undo inverse from a previous snapshot without changing committed state.
 
-[`selection`](selection.py) and [`stroke`](stroke.py) share normalized brush geometry for grid masks and joint clouds. `stroke` owns the complete sampling budget and the `BrushTool` and `BrushStroke` types used by TwoTone and cross-spectrum filtering. The detector, brush radius, and cross-spectrum distance ranges come from domain constants shared by the numerical validators and the GUI command schemas.
+[`selection`](selection.py) and [`stroke`](stroke.py) share normalized brush geometry for grid masks and joint clouds. `stroke` owns the complete sampling budget and the `BrushTool` and `BrushStroke` types used by TwoTone and cross-spectrum filtering. The OneTone detector, brush radius, and cross-spectrum distance ranges come from domain constants. The TwoTone detector derives the NFA upper bound from each source's positive test count.
 
 ## Script export
 
@@ -222,3 +267,19 @@ Pass `SearchExecution(cancel_requested=...)` to supply a worker-safe predicate. 
 Search returns numerical evidence for one run, not an accept/reject decision. `gui.app.fluxdep.services.fit` preserves the recorded quality and original search cloud. The [Fluxdep app](../../gui/app/fluxdep/README.md) owns stage freshness, drafts, and downstream invalidation. In Measure, `gui.app.measure.flux_pick_frontend.FluxPickFrontend` uses the same rules for preview and the second click that places the line. Button release does not commit in that frontend. The Measure app service owns committed state and the operation.
 
 The kernel does not handle GUI or ipywidgets lifetimes, build diagnostic or export figures, or write Notebook `params.json`. Notebook and Qt use re-exports or thin adapters. See [`plotting.fluxdep`](../../plotting/fluxdep/README.md) for native diagnostic figures and [Notebook fluxdep](../../notebook/analysis/fluxdep/README.md) for Notebook-specific workflows. [ADR-0075〈L3 跨實驗整合分析〉](../../../../docs/adr/0075-agent-interface-layers.md#l3-跨實驗整合分析) describes why scripts call the library directly.
+
+## 決策
+
+### TwoTone 偵測器只靠 numba 磁碟快取，不暖機
+
+**規則。** TwoTone 偵測器的 numba 核心都用 `cache=True`。安裝或升級後第一次呼叫 `detect_twotone` 時會編譯，約 15–20 秒；之後從磁碟快取載入，約 0.2 秒。fluxdep GUI、Notebook 與腳本都不在啟動時先跑一次偵測器。
+
+**例子。** 升級後第一次打開 GUI 的 J3，狀態列顯示 Calculating 約 15 秒才出點。之後再打開 J3，只等偵測本身，約 1 秒內。
+
+**邊界。** 範圍是本模組的 TwoTone 偵測器，以及呼叫它的 GUI J3 與 Notebook picker。這是長期規則。冷編譯變得無法接受時，先縮短編譯本身，例如減少 numba 函式、不在 numba 裡做線性代數；要改成暖機，先重新請使用者裁定。
+
+**否決的選項。**
+- fluxdep GUI 啟動時在背景對小合成譜跑一次偵測器：每次啟動都多花 CPU，只省下安裝後第一次的等待；Notebook 與腳本仍要等。
+- 平行迴圈改由 Python 執行緒池分配，以縮短冷編譯：預估只降到約 11–13 秒，要改執行緒模型，暖跑的時間餘裕也變小。
+
+**依據。** 使用者 2026-12-12 裁定。原始討論未入庫。

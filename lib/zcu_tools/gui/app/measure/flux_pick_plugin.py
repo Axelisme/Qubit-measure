@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import dataclass
 
 from zcu_tools.analysis.fluxdep.line_state import (
     FluxPickInputs,
@@ -10,10 +11,15 @@ from zcu_tools.analysis.fluxdep.line_state import (
     analyze_flux_pick,
     fold_initial_lines,
 )
-from zcu_tools.gui.app.measure.interactive_flux_pick import FluxPickResult
+from zcu_tools.gui.app.measure.core import FluxPickResult
 from zcu_tools.gui.interactive.flux_pick import SharedFluxPickPlugin
 from zcu_tools.plotting.fluxdep.pick import make_flux_pick_figure
 from zcu_tools.plotting.plots import Plots
+
+
+@dataclass
+class FluxPickParams:
+    """Empty analysis parameter carrier; the caller fixes the display projection."""
 
 
 def render_flux_pick(
