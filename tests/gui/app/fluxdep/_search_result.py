@@ -4,6 +4,7 @@ from copy import deepcopy
 
 import numpy as np
 from numpy.typing import NDArray
+from zcu_tools.analysis.fluxdep.models import transitions_with_freqs
 from zcu_tools.analysis.fluxdep.search import (
     DatabaseSearchResult,
     ParamBounds,
@@ -11,7 +12,7 @@ from zcu_tools.analysis.fluxdep.search import (
     TransitionResidual,
 )
 from zcu_tools.gui.app.fluxdep.services.fit import SearchInput
-from zcu_tools.gui.app.fluxdep.state import FluxDepState, transitions_with_freqs
+from zcu_tools.gui.app.fluxdep.state import FluxDepState
 
 
 def synthetic_search_input(

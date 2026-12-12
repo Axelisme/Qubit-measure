@@ -156,6 +156,8 @@ TwoTone preview completion 只更新 presentation；Session 與 spectrum points 
 ### 繪圖與分析核心
 
 **互動 widget（定線/選點/結果預覽）自持 canvas**。
+`gui.app.fluxdep.state.spectrum_result_from_entry` 將 GUI 的 entry 轉成 `SpectrumResult`。
+`gui.app.fluxdep.services.viz` 用 `plotting.fluxdep.fit` 繪製 J5 與 J6 的背景與模型線。
 **v2 search 診斷圖走共用 plot substrate**（`zcu_tools.gui.plotting`，與 measure 共用）：
 [search kernel](../../../analysis/fluxdep/README.md) 只算數值；
 [診斷圖 builder](../../../plotting/fluxdep/README.md) 回傳原生 Agg Figure。

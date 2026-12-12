@@ -75,25 +75,6 @@ def transitions_need_sample_f(transitions: TransitionDict) -> bool:
     return any("mirror" in name and transitions.get(name) for name in transitions)
 
 
-def transitions_with_freqs(
-    transitions: TransitionDict,
-    r_f: float | None,
-    sample_f: float | None,
-) -> TransitionDict:
-    """A copy of ``transitions`` with r_f / sample_f keys added when provided.
-
-    The transition model keys on KEY PRESENCE (not value), and None means
-    "unset", so only a provided frequency is injected. Callers should validate
-    (via ``transitions_need_*``) that a needed frequency is present before search.
-    """
-    out = transitions.copy()
-    if r_f is not None:
-        out["r_f"] = r_f
-    if sample_f is not None:
-        out["sample_f"] = sample_f
-    return out
-
-
 def spectrum_version_key(name: str) -> str:
     """Per-spectrum version key (``spectrum:<name>``)."""
     return f"spectrum:{name}"
@@ -196,19 +177,14 @@ def spectrum_result_from_entry(entry: SpectrumEntry) -> SpectrumResult:
 class SearchSpectrumBackground:
     """Detached background and calibration from one search capture.
 
-    raw owns copied native-device/normalized-flux/GHz axes and complex signals.
-    spec_type is OneTone or TwoTone, selecting amplitude normalization. aligned
-    records whether calibration was published; flux_half and flux_period are
-    native device values for half flux and one flux quantum respectively.
-    These fields retain their capture values until the recorded result is cleared
-    or replaced, regardless of later source or alignment publication.
+    spectrum owns the copied processed spectrum, including normalized-flux/GHz
+    axes and affine calibration. aligned records whether calibration was
+    published and may supply the device axis. Both retain their capture values
+    regardless of later source or alignment publication.
     """
 
-    raw: SpectrumData
-    spec_type: SpecType
+    spectrum: SpectrumResult
     aligned: bool
-    flux_half: float
-    flux_period: float
 
 
 @dataclass(frozen=True)
@@ -639,11 +615,8 @@ class FluxDepState:
         return SearchRenderFrame(
             {
                 name: SearchSpectrumBackground(
-                    raw=deepcopy(entry.raw),
-                    spec_type=entry.spec_type,
+                    spectrum=deepcopy(spectrum_result_from_entry(entry)),
                     aligned=entry.aligned,
-                    flux_half=entry.flux_half,
-                    flux_period=entry.flux_period,
                 )
                 for name, entry in self.spectrums.items()
             }

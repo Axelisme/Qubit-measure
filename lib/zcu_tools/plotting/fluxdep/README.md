@@ -12,6 +12,10 @@ neighbouring subplots. It does not register with pyplot, present, or accept/save
 GUI adapters choose when to show and retain it. GUI adopts the named figure into
 its explicit Plots owner; Notebook publishes the ordinary figure with display.
 
+`fit.render_fit_figure` draws aligned `SpectrumResult` backgrounds, precomputed model lines
+and sampled points onto a supplied Figure. `device_axis` names the spectrum whose calibration
+sets the top device axis. The caller owns the canvas and can save the Figure with `savefig`.
+
 `pick.make_flux_pick_figure(inputs, state, *, onetone=False)` returns a separate native Figure with
 an Agg canvas for an accepted device-axis selection. It reuses `TwoLinePicker`
 rendering without pyplot registration, display, widgets, or figure adoption;
