@@ -23,7 +23,7 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.typing import NDArray
 
-from zcu_tools.analysis.fluxdep.models import TransitionDict
+from zcu_tools.analysis.fluxdep.models import TransitionDict, transitions_with_freqs
 from zcu_tools.analysis.fluxdep.search import (
     DatabaseSearchResult,
     ParamBounds,
@@ -41,7 +41,6 @@ from zcu_tools.gui.app.fluxdep.state import (
     PipelineStage,
     SearchRenderFrame,
     spectrum_result_from_entry,
-    transitions_with_freqs,
 )
 from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputError
 from zcu_tools.progress_bar import BaseProgressBar, use_pbar_factory

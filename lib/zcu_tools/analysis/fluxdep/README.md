@@ -28,7 +28,7 @@ GUI 的輸入驗證與 readonly 查詢共用該 reader。
 `search_models.transition_requires_levels` 先驗類別語法，指出是否需 DB 能階數。
 非空 pairs 與動態類別（含空列表）需要 M；基本空列表與空 mapping 可直接驗證。
 `validate_transition_levels` 與 compilation 共用類別順序，拒絕未知類別、動態 order 不在 2..M-1 與索引不在 0..M-1。
-`count_max_evals` 為 simulation 回最少能階數，包含非空 pair 最大索引 +1 與動態 order +1；空類別不增加計算量。GUI overlay 與 Notebook least-squares 都引用這個契約。
+`count_max_evals` 為 simulation 回最少能階數，包含非空 pair 最大索引 +1 與動態 order +1；空類別不增加計算量。`models.fit_model_energies` 使用這個規則計算 GUI 與腳本疊圖所需的能譜，至少保留 15 個能階。Notebook least-squares 也使用 `count_max_evals`。
 OneTone／TwoTone detector、brush radius 與跨譜 distance 的有效範圍由各 domain 模組常數提供，驗證與 GUI command schema 引用同一來源。
 
 ## 邊界
