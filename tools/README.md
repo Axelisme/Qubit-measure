@@ -599,7 +599,9 @@ refused cells. Readout transfer and ADC sampling are outside this table.
 
 [Family advantage scenes](data/family_pareto/README.md#family-優勢場景)
 lists the comparisons made after that baseline, including indexed candidates
-outside the default set.
+outside the default set. The supplemental `floquet_period` comparison reuses
+the existing `feature_single_plateau_long` input and reference. It adds same-VM
+A/A samples and times unrestricted routing without replacing the baseline.
 
 #### Historical tables
 
