@@ -27,10 +27,10 @@ from tests.tools.family_pareto_support import (
     write_static_reference,
     write_test_index,
 )
-from tools import family_pareto
+from tools import family_pareto, family_pareto_cli
 from tools.family_pareto import EngineSession, main, measure_family, run_table
 from tools.family_pareto_inputs import Input
-from tools.family_pareto_reference import ReferenceCache
+from tools.family_pareto_reference import ReferenceCache, load_references
 from tools.family_pareto_results import InputResult, Sample
 
 
@@ -197,6 +197,77 @@ def test_table_keeps_progress_on_an_interrupted_evolve(
     policy = json.loads((tmp_path / "summary.json").read_text())["policies"]["t4"]
     assert policy["status"] == "timeout" and policy["timeout"] == timed_out["timeout"]
     assert all(mode["sample_count"] == 0 for mode in policy["modes"].values())
+
+
+@pytest.mark.parametrize("check_only", [True, False], ids=["check", "measure"])
+def test_default_library_cli_runs_with_no_path_flags(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, check_only: bool
+) -> None:
+    data = tmp_path / "local-data"
+    item = Input("synthetic-idle", lambda: make_scene("idle_coherence"), "fixture")
+    manifest = tmp_path / "index.json"
+    write_test_index([item], manifest)
+    key = write_static_reference(item, data / "references")
+
+    # Redirect checkout inputs and Git-based storage so the test uses no repo data
+    # or subprocess. The scene selection still decodes the synthetic index.
+    select = family_pareto.select_inputs
+    monkeypatch.setattr(
+        family_pareto,
+        "select_inputs",
+        lambda index, scenario, *, scene_cache: select(
+            index or manifest, scenario, scene_cache=scene_cache or tmp_path / "scenes"
+        ),
+    )
+    monkeypatch.setattr(family_pareto_cli, "local_data_directory", lambda: data)
+
+    def measure(
+        items: list[Input],
+        families: tuple[str, ...],
+        *,
+        reference_cache: ReferenceCache,
+        progress: Callable[[dict[str, object]], None] | None,
+        evolve_timeout: float,
+    ) -> list[InputResult]:
+        return [
+            InputResult(
+                ready.name,
+                ready.physical_sha256,
+                ready.oracle_sha256,
+                ready.reference.convergence_error,
+                [],
+                {},
+                {},
+            )
+            for ready in load_references(items, reference_cache)
+        ]
+
+    # The CLI has no worker injection; substitute measurement, not cache loading
+    # or the complete and partial file writers. This must not spawn any workers.
+    monkeypatch.setattr(family_pareto, "run_table", measure)
+    argv = ["--check-references"] if check_only else []
+    request = family_pareto.prepare_pareto(argv)
+    family_pareto.run_pareto(request, tested_state=PARETO_TESTED_STATE)
+
+    run_dir = request.output.parent
+    assert run_dir != data and run_dir.is_relative_to(data)
+    assert family_pareto.prepare_pareto(argv).output.parent != run_dir
+    (row,) = json.loads(request.output.read_text())["inputs"]
+    assert row["name"] == item.name
+    if check_only:
+        assert row["key"] == key
+        assert list(run_dir.iterdir()) == [request.output]
+    else:
+        assert request.report is not None and request.report.parent == run_dir
+        assert item.name in request.report.read_text()
+        assert (
+            request.partial_output is not None
+            and request.partial_output.parent == run_dir
+        )
+        events = [
+            json.loads(line) for line in request.partial_output.read_text().splitlines()
+        ]
+        assert [e["event"] for e in events] == ["run_start", "run_complete"]
 
 
 def test_prepared_reference_check_records_supplied_state_without_measurement(

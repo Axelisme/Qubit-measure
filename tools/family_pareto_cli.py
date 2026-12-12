@@ -12,29 +12,39 @@ from tools.family_pareto_storage import local_data_directory
 
 
 def scenario_paths(args: argparse.Namespace, run_id: str) -> None:
-    """Fill missing paths in parsed args in place; do nothing without a scenario.
+    """Fill missing paths in parsed args in place; explicit paths take priority.
 
-    The reference cache defaults to the shared benchmark references directory.
-    If output is missing, or measurement lacks a report or journal path, create
-    the shared benchmark directory for this scenario and run_id. Use it for
-    any missing matrix, report and journal paths. The scenario summary defaults
-    to summary.json beside output and compares against the tracked scenario JSON.
-    Git lookup and directory creation errors propagate, including an existing
-    scenario/run_id directory when creating one.
+    Every selection defaults to the shared benchmark references directory. For
+    the default library or a named scenario, missing output (or missing report
+    or journal during measurement) gets a new shared directory for this run_id.
+    An explicit index without a scenario still requires explicit output paths;
+    leave an invalid invocation for the caller to reject before any Git lookup.
+    Only a named scenario gets a summary.json beside output and a tracked
+    scenario JSON for comparison. Git and filesystem errors propagate, including
+    an existing run directory when creating one.
     """
-    if args.scenario is None:
+    explicit_batch = args.scenario is None and args.index is not None
+    missing_complete_paths = args.output is None or (
+        not args.check_references and args.summary is None
+    )
+    if explicit_batch and missing_complete_paths:
         return
-    if args.reference_cache is None:
-        args.reference_cache = local_data_directory() / "references"
-    if args.output is None or (
-        not args.check_references
-        and (args.summary is None or args.partial_output is None)
-    ):
-        directory = local_data_directory() / args.scenario / run_id
-        directory.mkdir(parents=True)
-        args.output = args.output or directory / "matrix.json"
-        args.summary = args.summary or directory / "report.md"
-        args.partial_output = args.partial_output or directory / "journal.jsonl"
+    needs_run_directory = not explicit_batch and (
+        missing_complete_paths
+        or (not args.check_references and args.partial_output is None)
+    )
+    if args.reference_cache is None or needs_run_directory:
+        data = local_data_directory()
+        if args.reference_cache is None:
+            args.reference_cache = data / "references"
+        if needs_run_directory:
+            directory = data / (args.scenario or "library") / run_id
+            directory.mkdir(parents=True)
+            args.output = args.output or directory / "matrix.json"
+            args.summary = args.summary or directory / "report.md"
+            args.partial_output = args.partial_output or directory / "journal.jsonl"
+    if args.scenario is None or args.output is None:
+        return
     args.summary_output = args.summary_output or args.output.with_name("summary.json")
     args.compare_summary = args.compare_summary or (
         Path(__file__).parent

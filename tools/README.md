@@ -575,7 +575,14 @@ cache. Missing old pins still fail. See
 [Freeze numeric scenes](#freeze-numeric-scenes) for both paths.
 Simulate only receives explicit paths. No caller should infer scene identity
 from an index location or file hash. Cross-index duplicate names always fail.
-Reference loading is cache-only for every selection.
+Reference loading is cache-only for every selection. In the worktree, run
+`python -m tools.family_pareto --check-references` to check the library without
+measuring. For an approved measurement run, use `python -m tools.family_pareto`
+with no flags to measure the same library. Both commands use the shared
+`.agent_state/benchmark/family_pareto/references/` cache by default, relative to
+Git's common directory's parent. Each attempt writes its output under a new
+`library/<run_id>/` in that benchmark directory. A measurement writes the matrix,
+Markdown report and journal there without replacing any tracked summary.
 
 ### Recorded scenario summaries
 
@@ -655,19 +662,23 @@ combined with `--index`. Selection reads indexed numeric records, not builders.
 Missing scene files list the name, hashes and scene-producer command, then fail
 before policy or Engine work. Selection never rebuilds scenes or solves references.
 
-Every measurement first loads all references from `--reference-cache DIR`.
-A miss lists every missing input name and oracle key, then fails the whole batch.
-No already-cached input starts timing before that preflight succeeds.
-`--check-references` uses the same loader and writes a JSON report to `--output`.
+Every measurement first loads all references from the shared `references/`
+cache, unless `--reference-cache DIR` selects another directory. A miss lists all
+missing input names and oracle keys plus a tests-side producer command for each
+missing indexed row, then fails the batch. Obtain solver cost approval before
+running those commands. No input starts timing before preflight succeeds.
+`--check-references` uses the same loader and writes a JSON report to `--output`
+or the default run directory.
 Each entry records `name`, `physical_sha256`, `oracle_sha256`, `metadata_sha256`,
 `key`, `convergence_error`, `wall_seconds` and `cpu_seconds`. Success returns 0 without measurement; a miss returns nonzero.
 The checker neither solves references nor fills the cache.
 
 Python callers can pass `prepare_pareto(argv)` to `run_pareto(request, tested_state=state)`.
 The CLI reads `read_tested_state(Path.cwd())` once after preparation. Reference checks
-and measurements record that state in their existing output formats. Outside a checkout,
-pass explicit cache and output paths instead of relying on the shared Git-based defaults.
-Prepare a fresh request for each attempt, and use a new journal path when specifying one.
+and measurements record that state in their existing output formats. Python callers
+preparing a request outside a checkout must pass explicit cache and output paths
+instead of relying on the shared Git-based defaults. Prepare a fresh request for
+each attempt, and use a new journal path when specifying one.
 
 Reference production belongs to the tests-side entry point described under
 [Freeze numeric scenes](#freeze-numeric-scenes). Solver work needs separate
@@ -676,11 +687,12 @@ cost approval. The consumer has no `--prepare-references`, `--freeze-inputs`,
 Cache-only loading is unconditional, not an option that callers can disable.
 `run_table` has no solver injection.
 
-For a supplied scenario, existing output-path defaults, summary publication and
-comparison remain unchanged. This transition does not define new cache roots,
-sharing rules, rebuilding or invalidation policy. The runner's `--exclusive`
-acquires the lock; the inner `--exclusive` only records the caller's declaration.
-The CLI prepares the request and applies scenario path defaults before reading
+For a named scenario, missing output paths use `<scenario>/<run_id>/` under the
+same shared benchmark directory. With an explicit `--index` but no `--scenario`,
+supply `--output` and, for a measurement, `--summary`; the journal is optional.
+Explicit paths take priority over defaults. The runner's `--exclusive` acquires
+the lock; the inner `--exclusive` only records the caller's declaration.
+The CLI prepares the request and applies path defaults before reading
 Git provenance from the caller's working directory. `run_pareto` records the
 supplied `TestedState` in reference and measurement outputs without querying Git
 or reading a runner receipt. These annotations do not decide accuracy.
@@ -703,8 +715,9 @@ includes HEAD/tree/dirty, tool UTC start time and the exclusive annotation. Mani
 
 `FamilyResult.status` owns the outcomes and the final-error limit. They are
 `qualified` for error ≤ 2e-3, `over_limit`, `guard_or_precondition`, `not_candidate`,
-`companion_blocked` and `timeout`. Companion refusal takes precedence over target
-refusal. Reports and summaries read this property. A structural refusal supplies the first
+`companion_blocked` and `timeout`. A companion refusal is `companion_blocked`
+only when the failure does not name the target. Reports and summaries read this
+property. A structural refusal supplies the first
 failing group's facts. A completed first evolve that failed an accuracy guard
 supplies per-family counts of failed rows, not a first-group classification.
 It contributes no timing samples. Missing public facts still fail instead of
@@ -856,7 +869,7 @@ write failures return nonzero and may leave a partial destination file.
 `measure_family`, `measure_policy`, `run_table`, `dominance`, `timing_equivalents`
 and `main(argv)` are importable. Comparators pair modes by name, not list order;
 every available pinned row must have all three unique modes and measured sample
-errors. Missing mode/error information raises ValueError. Unavailable and default
+errors. Missing mode/error information raises ValueError. Refused and timed-out
 rows are not competitors. `measure_family` delegates the Engine-only timing protocol
 to `simulator_measurement.measure_modes`. It requires a real reference.
 Tests use controlled clocks and small
@@ -992,7 +1005,7 @@ filesystem errors propagate. `scene_cache_directory()` resolves the checkout
 library or an absolute override without querying Git. The producer's
 `shared_scene_cache_directory()` uses the common Git directory so an unqualified
 rebuild cannot write historical records into the tracked library.
-`family_pareto.py` imports the benchmark resolver directly from this owner.
+`family_pareto_cli.py` uses the benchmark resolver for CLI defaults.
 `single_model_input(name, emit, manifest, families)` in the builders module is
 the public single-model construction entry point.
 `family_pareto_settings.py` owns fixed single-fluxonium, integer-fluxonium, FTF and board inputs,
@@ -1247,7 +1260,8 @@ version separately from the matrix's measurement version. Re-rendering recompute
 dominance from recorded errors and times using the current qualification rule.
 It does not modify the matrix, its provenance or any raw measurement. Legacy
 matrices that include retired routing cells raise `ValueError`; use the original
-renderer or read the already published historical Markdown.
+renderer or read the already published historical Markdown. A timed-out cell
+with an error or measured modes raises `ValueError`.
 
 Each sample preserves `prepare_cpu_s`, `apply_cpu_s` and their sum separately
 for every reported family. These are calling-thread CPU from `FamilyRouting`,

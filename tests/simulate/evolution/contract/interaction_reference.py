@@ -14,7 +14,12 @@ from zcu_tools.simulate.evolution import (
     TimelineBatch,
 )
 
-from .reference import ReferenceResult, SolverTolerances, require_secular_bath
+from .reference import (
+    ReferenceResult,
+    SolverTolerances,
+    require_secular_bath,
+    residual_recycling_rates,
+)
 
 _COARSE = SolverTolerances(2e-10, 2e-12)
 _FINE = SolverTolerances(2e-12, 2e-14)
@@ -252,12 +257,7 @@ def _point_boundaries(batch: TimelineBatch, point: int) -> NDArray[np.float64]:
 def _population_and_damping(model: SecularModel) -> NDArray[np.float64]:
     outgoing = model.rates_per_ns.sum(axis=0)
     damping = model.dephasing_per_ns + (outgoing[:, None] + outgoing[None, :]) / 2
-    residual_rates = model.rates_per_ns.copy()
-    for group in model.coherence_groups:
-        for target, source, amplitude in group:
-            residual_rates[target, source] -= abs(amplitude) ** 2
-    # A square root rounded up can leave a roundoff-sized negative residual.
-    return np.stack((np.maximum(residual_rates, 0), damping))
+    return np.stack((residual_recycling_rates(model), damping))
 
 
 def _interval_rhs(

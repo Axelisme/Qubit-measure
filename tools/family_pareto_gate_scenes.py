@@ -110,7 +110,7 @@ def _x90_envelope(shape: str, role: int) -> EnvelopeSpec:
     return EnvelopeSpec("sampled", values.astype(np.complex128), times)
 
 
-def representative_cz_envelope() -> EnvelopeSpec:
+def _cz_envelope() -> EnvelopeSpec:
     """Return the 200 ns CZ control shape, not a calibrated gate.
 
     The 257 pulse-local knots sample a unit flat top between two 25 ns
@@ -163,9 +163,7 @@ def _gate_templates(shape: str) -> dict[str, tuple[DriveTrack, ...]]:
     # 2*pi*gain*|M1+M2|*area. Equal gain=1/(|M1+M2|*area) yields 2*pi.
     # No CZ time evolution or optimization was used to select these values.
     cz = tuple(
-        _track(
-            port, 5.443720064991563, 0.1587989411334408, representative_cz_envelope()
-        )
+        _track(port, 5.443720064991563, 0.1587989411334408, _cz_envelope())
         for port in _PORTS
     )
     return {"pair": pair, "tail_f1": pair[:1], "tail_f2": pair[1:], "cz": cz}

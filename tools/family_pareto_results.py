@@ -197,6 +197,12 @@ class FamilyResult:
     timeout: EvolveTimeout | None = None
     """Budget overrun, or None. Overruns have no error, refusal, modes or samples."""
 
+    def __post_init__(self) -> None:
+        if self.timeout is not None and (self.error is not None or self.modes):
+            raise ValueError(
+                f"{self.family}: timeout cannot have error or measured modes"
+            )
+
     @property
     def status(self) -> FamilyStatus:
         """Classify complete-sequence accuracy or public refusal facts.
@@ -394,7 +400,7 @@ def timing_equivalents(rows: list[FamilyResult]) -> dict[str, dict[str, list[str
     All three unique history modes are required in any order. A slow family's
     explicitly unmeasured clear-history mode is excluded. Other empty modes,
     missing/duplicate/unknown modes, missing errors and timing/path-only rows
-    raise ValueError. Unavailable and default rows are omitted.
+    raise ValueError. Refused and timed-out rows are omitted.
     """
     modes = _available_modes(rows)
     available = [r for r in rows if r.family in modes]

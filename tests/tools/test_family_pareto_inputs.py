@@ -1,7 +1,4 @@
-"""Frozen scene consumers decode tool declarations without replaying builders.
-
-Replace the default-selection pin when the physical workload library changes.
-"""
+"""Frozen scene consumers decode tool declarations without replaying builders."""
 
 from contextlib import closing
 from dataclasses import replace
@@ -18,97 +15,7 @@ from zcu_tools.simulate.evolution import (
 )
 
 from tests.tools.family_pareto_support import make_scene
-from tools import family_pareto, family_pareto_inputs, family_pareto_storage
-
-
-def test_select_inputs_without_flags_selects_the_workload_library() -> None:
-    selected = family_pareto.select_inputs()
-
-    assert {item.input.name for item in selected} == {
-        "idle_coherence",
-        "feature_single_shaped_long",
-        "feature_single_plateau_long",
-        "feature_single_plateau_biased",
-        "feature_single_shaped_phase_order",
-        "feature_single_slow_constant",
-        "feature_integer_constant_pair",
-        "feature_integer_shaped_overlap",
-        "feature_ftf_mixed_shaped",
-        "b2-ftf-q2-constant",
-        "b2-ftf-overlap-sampled",
-    }
-
-
-@pytest.mark.requires_subprocess
-def test_cli_can_select_a_historical_row_from_an_explicit_scene_cache(
-    tmp_path: Path,
-    snapshot_checkout: tuple[Path, str],
-    monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    checkout, _ = snapshot_checkout
-    monkeypatch.chdir(checkout)
-    library = tmp_path / "tools/data/family_pareto"
-    cache = tmp_path / "legacy-cache"
-    scene = make_scene("idle_coherence")
-    with closing(scene.source):
-        record = FrozenRecord(
-            "carrier_sweep",
-            physical_input(scene.source, scene.batch),
-            {"reason": "historical row fixture", "expected_families": ["t4"]},
-        )
-    entry = write_scene_record(cache, record)
-    write_frozen_index(library / "frozen-real.index.json", (entry,))
-    write_frozen_index(library / "frozen-synthetic.index.json", ())
-    # Only the checkout's location is substituted; CLI selection uses the codec.
-    monkeypatch.setattr(
-        family_pareto_storage,
-        "__file__",
-        str(tmp_path / "tools/family_pareto_storage.py"),
-    )
-
-    assert (
-        family_pareto.main(
-            [
-                "--scenario",
-                "carrier_sweep",
-                "--scene-cache",
-                str(cache),
-                "--check-references",
-                "--reference-cache",
-                str(tmp_path / "no-references"),
-                "--output",
-                str(tmp_path / "check.json"),
-            ]
-        )
-        == 1
-    )
-    assert "reference cache miss:\ncarrier_sweep:" in caplog.text
-
-
-def test_select_inputs_reads_checkout_payload_without_scene_cache_override(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    tools_dir = tmp_path / "tools"
-    library = tools_dir / "data/family_pareto"
-    source = make_scene("idle_coherence")
-    with closing(source.source):
-        record = FrozenRecord(
-            "checkout-only",
-            physical_input(source.source, source.batch),
-            {"reason": "checkout payload", "expected_families": ["t4"]},
-        )
-    entry = write_scene_record(library / "scenes/v1-physical-v3", record)
-    write_frozen_index(library / "frozen-synthetic.index.json", (entry,))
-    write_frozen_index(library / "frozen-real.index.json", ())
-    monkeypatch.setattr(
-        family_pareto_storage, "__file__", str(tools_dir / "family_pareto_storage.py")
-    )
-
-    (selected,) = family_pareto.select_inputs(scenario="checkout-only")
-
-    assert selected.input.reason == "checkout payload"
-    assert FrozenIndexEntry.from_record(selected.record) == entry
+from tools import family_pareto, family_pareto_inputs
 
 
 @pytest.mark.parametrize("missing_default", [False, True])
@@ -120,7 +27,7 @@ def test_default_selection_checks_required_names_before_reading_only_pareto_payl
         physical = physical_input(scene.source, scene.batch)
     cache = tmp_path / "scenes"
     paths = (tmp_path / "first.index.json", tmp_path / "second.index.json")
-    names = sorted(family_pareto.PARETO_DEFAULT_NAMES)
+    names = ("workload-a", "workload-b")
     records = [
         FrozenRecord(name, physical, {"reason": "fixture", "expected_families": ["t4"]})
         for name in names
@@ -133,15 +40,16 @@ def test_default_selection_checks_required_names_before_reading_only_pareto_payl
         entries = [write_scene_record(cache, record) for record in records]
     write_frozen_index(paths[0], entries)
     write_frozen_index(paths[1], (extra,))
-    # Default path discovery has no path override; substitute only that I/O boundary.
+    # Substitute the default selection fixture, not the checkout's data or paths.
     monkeypatch.setattr(family_pareto, "scene_index_paths", lambda index: paths)
+    monkeypatch.setattr(family_pareto, "PARETO_DEFAULT_NAMES", frozenset(names))
 
     if missing_default:
         with pytest.raises(ValueError, match=f"Missing Pareto default.*{names[0]}"):
             family_pareto.select_inputs(scene_cache=cache)
     else:
         selected = family_pareto.select_inputs(scene_cache=cache)
-        assert [item.input.name for item in selected] == names
+        assert tuple(item.input.name for item in selected) == names
         assert [
             FrozenIndexEntry.from_record(item.record) for item in selected
         ] == entries

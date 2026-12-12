@@ -37,6 +37,7 @@ from tools.family_pareto_cli import (
 )
 from tools.family_pareto_inputs import (
     Input,
+    SceneLocation,
     canonical_json,
     input_from_record,
 )
@@ -159,8 +160,12 @@ def select_inputs(
     except FileNotFoundError as error:
         raise missing_scene_command(error, cache) from error
     return tuple(
-        SelectedInput(input_from_record(record), record, digest(record.metadata))
-        for record in records
+        SelectedInput(
+            input_from_record(record, location=SceneLocation(path.absolute(), cache)),
+            record,
+            digest(record.metadata),
+        )
+        for (path, _), record in zip(entries, records, strict=True)
     )
 
 
@@ -704,7 +709,7 @@ def prepare_pareto(argv: list[str] | None = None) -> PreparedPareto:
 
     argparse raises SystemExit for help or invalid syntax. Invalid options and
     selections raise ValueError; scene loading and path setup errors propagate.
-    Defaults may query Git for caches and create scenario directories, but this
+    Defaults may query Git for caches and create local run directories, but this
     reads no provenance, checks no references and does not measure. Prepare
     again to retry, with a new journal path if explicitly specified.
     """

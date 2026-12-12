@@ -8,6 +8,7 @@ from datetime import datetime, timedelta
 from functools import partial
 from itertools import count
 from pathlib import Path
+from shlex import split
 from typing import Literal
 
 import numpy as np
@@ -638,19 +639,27 @@ def test_prepared_scenario_selects_exactly_one_before_build_with_a_manifest(
     assert scenario_summary.with_suffix(".md").is_file()
 
 
+@pytest.mark.parametrize(
+    "category,solver_option", [("synthetic", "--converged"), ("real", "--interaction")]
+)
 def test_prepared_scenario_cache_miss_stops_without_solving_and_explains_rebuild(
     tmp_path: Path,
+    category: str,
+    solver_option: str,
 ) -> None:
+    name = "idle fixture"
     matrix = tmp_path / "matrix.json"
-    cache = tmp_path / "empty-cache"
-    manifest = tmp_path / "scenes.json.gz"
+    cache = tmp_path / "developer's empty cache"
+    manifest = tmp_path / "indexed scenes.json.gz"
+    scenes = tmp_path / "scenes"
     write_test_index(
-        [Input("idle", lambda: make_scene("idle_coherence"), "tiny")], manifest
+        [Input(name, lambda: make_scene("idle_coherence"), "tiny", category=category)],
+        manifest,
     )
     request = prepare_pareto(
         [
             "--scenario",
-            "idle",
+            name,
             "--families",
             "t4",
             "--reference-cache",
@@ -669,7 +678,26 @@ def test_prepared_scenario_cache_miss_stops_without_solving_and_explains_rebuild
     )
     with pytest.raises(FileNotFoundError, match="reference cache miss") as error:
         run_pareto(request, tested_state=PARETO_TESTED_STATE)
-    assert "tests-side reference producer" in str(error.value)
+    message = str(error.value)
+    assert f"\n{name}:" in message
+    commands = [
+        split(line.strip())
+        for line in message.splitlines()
+        if line.lstrip().startswith("uv run ")
+    ]
+    assert len(commands) == 1, message
+    (command,) = commands
+    assert command[:2] == ["uv", "run"]
+    assert command[command.index("-m") + 1 :] == [
+        "tests.simulate.evolution.contract.family_pareto_reference_producer",
+        solver_option,
+        str(manifest),
+        "--scene-cache",
+        str(scenes),
+        "--cache",
+        str(cache),
+        f"--scenario={name}",
+    ]
     assert not matrix.exists()
     assert not cache.exists()
 
@@ -1339,6 +1367,23 @@ def test_saved_summary_restores_routing_reports_and_measured_family_selection() 
         "### period_table",
         "### synthetic",
     ]
+
+
+@pytest.mark.parametrize("contradiction", ["error", "sample"])
+def test_saved_report_rejects_timeout_with_measurement(contradiction: str) -> None:
+    policy = asdict(FamilyResult("t4", None, None, [], timeout=EvolveTimeout(1, 2)))
+    if contradiction == "error":
+        policy["error"] = 1e-4
+    else:
+        policy["modes"] = [
+            asdict(ModeResult("first_evolve", [Sample(0.2, 0.1, 1e-4, {})], 0.2, 0.1))
+        ]
+    row = asdict(InputResult("synthetic", "physical", "oracle", 0, [], {}, {}))
+    row["policies"] = [policy]
+    saved = canonical_json({"inputs": [row], "measured_families": ["t4"]})
+
+    with pytest.raises(ValueError, match=r"t4: timeout.*error or measured modes"):
+        family_pareto_report.render_saved_summary(saved)
 
 
 @pytest.mark.parametrize("legacy_family", ["default", "fixed_default_group"])
