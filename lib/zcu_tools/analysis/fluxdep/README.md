@@ -15,10 +15,36 @@
 - `processing.py`：頻譜轉實數/正規化、2D peak detection、point downsample、mirror difference。`onetone_background` 是 OneTone 背景正規化（dip 深度與色階上下限），GUI 預覽、`TwoLinePicker` 與 plotting 都呼叫它；放在這裡讓 `TwoLinePicker` 不必 import plotting。
 - `selection.py`／`stroke.py`：grid mask 與 joint point cloud 共用的 normalized brush 幾何與完整 stroke sampling budget；`BrushTool`／`BrushStroke` 同時供 TwoTone 與跨譜篩選使用。
 - `cross_selection.py`：capture 聯合 calibrated flux／GHz cloud 與唯讀背景；完整 mask 先 brush 再 deterministic downsample。差量以 cloud index 保留重複座標身份；projection 可使用 previous snapshot 呈現 Undo inverse，不改 committed state。
-- `twotone.py`：captured read-only spectrum、detector/settings/tool validation、detached mask transitions 與 sorted native points。Projection 比較點位與 mask 的新增／移除；可用 previous snapshot 呈現 Undo inverse，不更動 restored state。Stroke 幾何與 sampling budget 由 `stroke.py` 擁有。
+- `twotone_detect.py`：擷取唯讀 `TwoToneInputs`，以 `detect_twotone` 計算自動起點、門檻與實際視窗。
+- `twotone.py`：detector/settings/tool validation、detached mask transitions 與 sorted native points。Projection 比較點位與 mask 的新增／移除；可用 previous snapshot 呈現 Undo inverse，不更動 restored state。Stroke 幾何與 sampling budget 由 `stroke.py` 擁有。
 - `onetone.py`：one-tone 最大色散頻率、切面平滑、peak detection 與點位輸出。`OneToneInputs` 保存 captured spectrum 與唯讀預處理；`OneTonePickState` 保存完整 threshold／indices。`analyze_onetone_pick` 驗證 indices 並輸出未校準 device／GHz 點位，空選集有效；排序與 flux calibration 留在 app。
 - `line_state.py`：Qt-free `FluxPickState` 與唯讀輸入、初值折疊、移線／交換、mirror-loss 與 auto-align 候選計算。`analyze_flux_pick` 驗證終態最小間距，回傳 device-axis 單位的 FluxPickAnalysis，period 是兩線距離的兩倍。計算不改輸入；狀態不保存選線、preview 或 Figure。
 - `line_picker.py`：既有 notebook Matplotlib picker；measure Qt frontend 只用它維護本地 artists/timer，並以 `show_state()` 將 committed state 重投影到畫面。`onetone=True` 只改主圖背景（OneTone dip 深度），對齊與 mirror loss 仍用投影。
+
+## J3 自動起點
+
+把複數 IQ 訊號排成 `(device, frequency)`，頻率軸用等距的 GHz，device 軸保留儀器原單位。
+白化需要帶通後的 IQ 雜訊在兩個主軸上都有寬度；只提供振幅或純實數不適用。
+`detect_twotone` 回傳依 device 排序的點，也回傳各來源用的門檻、突出度、雜訊水準與檢定數。
+改參數時沿用同一個 `TwoToneInputs`，不必重算未受影響的階段。
+
+```python fragment
+from dataclasses import replace
+
+from zcu_tools.analysis.fluxdep.line_state import FluxPickInputs
+from zcu_tools.analysis.fluxdep.twotone_detect import TwoToneInputs, detect_twotone
+
+inputs = TwoToneInputs(FluxPickInputs(signals, dev_values, freqs_ghz))
+result = detect_twotone(inputs)
+point_devs, point_freqs_ghz = result.points
+source1_threshold = result.source1.threshold
+source1_test_count = result.source1.tests
+
+source1 = replace(result.params.source1, nfa=2.0)
+updated_result = detect_twotone(inputs, replace(result.params, source1=source1))
+```
+
+NFA 是一張純雜訊譜的預期誤報數；提高 NFA 會降低高度門檻。NFA 必須大於零，且不能超過該來源的檢定數。
 
 ## 輸入與能階契約
 

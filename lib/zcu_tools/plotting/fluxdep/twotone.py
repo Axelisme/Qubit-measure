@@ -12,11 +12,11 @@ from matplotlib.figure import Figure
 
 from zcu_tools.analysis.fluxdep.stroke import BrushPoint
 from zcu_tools.analysis.fluxdep.twotone import (
-    TwoToneInputs,
     TwoTonePickState,
     TwoTonePickView,
     project_twotone_pick,
 )
+from zcu_tools.analysis.fluxdep.twotone_detect import TwoToneInputs
 
 from ._background import NonUniformBackground
 from .brush import BrushBand

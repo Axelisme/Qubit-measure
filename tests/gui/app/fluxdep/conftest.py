@@ -9,7 +9,7 @@ import h5py
 import numpy as np
 import pytest
 from zcu_tools.analysis.fluxdep.line_state import FluxPickInputs
-from zcu_tools.analysis.fluxdep.twotone import TwoToneInputs
+from zcu_tools.analysis.fluxdep.twotone_detect import TwoToneInputs
 from zcu_tools.datafile import LabberData
 from zcu_tools.gui.app.fluxdep.controller import Controller
 from zcu_tools.gui.app.fluxdep.state import FluxDepState, SpectrumEntry

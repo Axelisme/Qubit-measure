@@ -30,10 +30,10 @@ from zcu_tools.analysis.fluxdep.onetone import (
 )
 from zcu_tools.analysis.fluxdep.processing import cast2real_and_norm
 from zcu_tools.analysis.fluxdep.twotone import (
-    TwoToneInputs,
     TwoTonePickResult,
     TwoTonePickState,
 )
+from zcu_tools.analysis.fluxdep.twotone_detect import TwoToneInputs
 from zcu_tools.gui.app.fluxdep.cross_selection import CrossSelectionPlugin
 from zcu_tools.gui.app.fluxdep.event_bus import (
     ActiveSpectrumChangedPayload,

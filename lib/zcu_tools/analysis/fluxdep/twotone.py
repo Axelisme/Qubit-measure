@@ -10,7 +10,6 @@ from numpy.typing import NDArray
 
 from zcu_tools.utils.process import SmoothMethod
 
-from .line_state import FluxPickInputs
 from .processing import cast2real_and_norm, spectrum2d_findpoint
 from .stroke import (
     BRUSH_WIDTH_MAX,
@@ -21,6 +20,7 @@ from .stroke import (
     BrushTool,
     apply_mask_stroke,
 )
+from .twotone_detect import TwoToneInputs as _TwoToneInputs
 
 # Inclusive dimensionless detector limits; Gaussian smoothing needs nonzero sigma.
 THRESHOLD_MIN = 1.0
@@ -28,30 +28,6 @@ THRESHOLD_MAX = 20.0
 SIGMA_MIN = 0.0
 SIGMA_MAX = 5.0
 GAUSSIAN_SIGMA_MIN = 0.001
-
-
-@dataclass(frozen=True)
-class TwoToneInputs:
-    """Owned read-only spectrum in native device/GHz axes.
-
-    spectrum supplies device-major finite complex signals, with exactly one
-    column per frequency value. Construction rejects mismatched/nonfinite data
-    with ValueError and captures data independently of caller-owned arrays.
-    """
-
-    spectrum: FluxPickInputs
-
-    def __post_init__(self) -> None:
-        spectrum = self.spectrum
-        if spectrum.signals.shape != (spectrum.dev_values.size, spectrum.freqs.size):
-            raise ValueError("signals shape must match device and frequency axes")
-        if not np.isfinite(spectrum.signals).all():
-            raise ValueError("signals must contain only finite complex values")
-        object.__setattr__(
-            self,
-            "spectrum",
-            FluxPickInputs(spectrum.signals, spectrum.dev_values, spectrum.freqs),
-        )
 
 
 @dataclass(frozen=True)
@@ -142,7 +118,7 @@ class TwoTonePickView:
 
 
 def make_twotone_state(
-    inputs: TwoToneInputs,
+    inputs: _TwoToneInputs,
     threshold: float = 1.0,
     sigma: float = 1.0,
     smooth_method: SmoothMethod = "wavelet",
@@ -163,7 +139,7 @@ def make_twotone_state(
 
 
 def set_twotone_settings(
-    inputs: TwoToneInputs, state: TwoTonePickState, params: TwoToneSettings
+    inputs: _TwoToneInputs, state: TwoTonePickState, params: TwoToneSettings
 ) -> TwoTonePickState:
     """Replace supplied detector settings and record a bounded before-image.
 
@@ -191,7 +167,7 @@ def set_twotone_settings(
 
 
 def set_twotone_tool(
-    inputs: TwoToneInputs, state: TwoTonePickState, params: BrushTool
+    inputs: _TwoToneInputs, state: TwoTonePickState, params: BrushTool
 ) -> TwoTonePickState:
     """Return detached tools while retaining last_change; ValueError rejects invalid input."""
     _validate_state(inputs, state)
@@ -207,7 +183,7 @@ def set_twotone_tool(
 
 
 def stroke_twotone_state(
-    inputs: TwoToneInputs, state: TwoTonePickState, params: BrushStroke
+    inputs: _TwoToneInputs, state: TwoTonePickState, params: BrushStroke
 ) -> TwoTonePickState:
     """Paint once via apply_mask_stroke, update tools and record the before-image.
 
@@ -237,7 +213,7 @@ def stroke_twotone_state(
 
 
 def fill_twotone_state(
-    inputs: TwoToneInputs, state: TwoTonePickState, *, select: bool
+    inputs: _TwoToneInputs, state: TwoTonePickState, *, select: bool
 ) -> TwoTonePickState:
     """Return filled/cleared mask with prior selection recorded, retaining tools.
 
@@ -253,7 +229,7 @@ def fill_twotone_state(
 
 
 def analyze_twotone_pick(
-    inputs: TwoToneInputs, state: TwoTonePickState
+    inputs: _TwoToneInputs, state: TwoTonePickState
 ) -> TwoTonePickResult:
     """Compute sorted native points from exact state, never a preview cache.
 
@@ -282,7 +258,7 @@ def analyze_twotone_pick(
 
 
 def project_twotone_pick(
-    inputs: TwoToneInputs,
+    inputs: _TwoToneInputs,
     state: TwoTonePickState,
     *,
     previous: TwoTonePickState | None = None,
@@ -385,7 +361,7 @@ def _finite_coordinate(value: object, name: str) -> None:
         raise ValueError(f"{name} must be finite numeric coordinates")
 
 
-def _validate_state(inputs: TwoToneInputs, state: TwoTonePickState) -> None:
+def _validate_state(inputs: _TwoToneInputs, state: TwoTonePickState) -> None:
     def validate_mask(mask: NDArray[np.bool_]) -> None:
         if mask.dtype != np.bool_ or mask.shape != inputs.spectrum.signals.shape:
             raise ValueError("mask must be boolean and match signals shape")

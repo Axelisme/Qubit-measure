@@ -13,10 +13,10 @@ from zcu_tools.analysis.fluxdep.line_state import FluxPickInputs
 from zcu_tools.analysis.fluxdep.onetone import OneToneInputs, OneTonePickState
 from zcu_tools.analysis.fluxdep.processing import onetone_background
 from zcu_tools.analysis.fluxdep.twotone import (
-    TwoToneInputs,
     TwoTonePickState,
     project_twotone_pick,
 )
+from zcu_tools.analysis.fluxdep.twotone_detect import TwoToneInputs
 from zcu_tools.plotting.fluxdep.onetone import make_onetone_pick_figure
 from zcu_tools.plotting.fluxdep.twotone import TwoTonePickPlot
 

@@ -8,13 +8,13 @@ import numpy as np
 import pytest
 from zcu_tools.analysis.fluxdep.line_state import FluxPickInputs
 from zcu_tools.analysis.fluxdep.twotone import (
-    TwoToneInputs,
     TwoTonePickChange,
     analyze_twotone_pick,
     fill_twotone_state,
     make_twotone_state,
     project_twotone_pick,
 )
+from zcu_tools.analysis.fluxdep.twotone_detect import TwoToneInputs
 
 
 def test_inputs_capture_readonly_finite_matching_spectrum() -> None:

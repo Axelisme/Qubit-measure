@@ -6,7 +6,6 @@ from collections.abc import Callable
 
 from zcu_tools.analysis.fluxdep.stroke import BrushStroke, BrushTool
 from zcu_tools.analysis.fluxdep.twotone import (
-    TwoToneInputs,
     TwoTonePickResult,
     TwoTonePickState,
     TwoToneSettings,
@@ -17,6 +16,7 @@ from zcu_tools.analysis.fluxdep.twotone import (
     set_twotone_tool,
     stroke_twotone_state,
 )
+from zcu_tools.analysis.fluxdep.twotone_detect import TwoToneInputs
 from zcu_tools.gui.expected_error import InvalidInputError
 from zcu_tools.gui.interactive import Action, PluginDefinition
 

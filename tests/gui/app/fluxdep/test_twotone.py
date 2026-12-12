@@ -18,12 +18,12 @@ from zcu_tools.analysis.fluxdep.stroke import (
     apply_mask_stroke,
 )
 from zcu_tools.analysis.fluxdep.twotone import (
-    TwoToneInputs,
     TwoTonePickState,
     TwoToneSettings,
     analyze_twotone_pick,
     project_twotone_pick,
 )
+from zcu_tools.analysis.fluxdep.twotone_detect import TwoToneInputs
 from zcu_tools.gui.app.fluxdep.twotone import TwoTonePickPlugin
 from zcu_tools.gui.expected_error import (
     ExpectedErrorCategory,
