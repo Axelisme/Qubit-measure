@@ -1,13 +1,37 @@
 """Readout-chain T1 analysis."""
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
+from time import perf_counter, thread_time
 from typing import Literal
 
 import numpy as np
 from numpy.typing import NDArray
+from scipy.stats import chi2
 
+from ._profile_endpoint import (
+    EndpointEvaluationError,
+    EndpointFailure,
+    EndpointProblem,
+    solve_endpoint,
+)
+from ._readout_chain_gmm import PAIR_MOMENTS, average_covariances
+from ._readout_chain_model import (
+    ReadoutCovarianceUnavailable,
+    finite_sums,
+    long_run_covariances,
+    projected_pair_moments,
+)
+from ._readout_chain_t1_model import (
+    TwoStateFit,
+    decay_time,
+    decay_time_gradient,
+    fit_two_states,
+    population,
+    population_gradient,
+    relaxation_rate,
+)
 from .failure import AnalysisFailed
 from .readout_chain_stats import ReadoutChainSums
 
@@ -17,7 +41,9 @@ class ReadoutChainT1Sweep:
     """One readout-chain T1 sweep ready for fitting."""
 
     waits_us: NDArray[np.float64]
-    """Shape (points,). Increasing, evenly spaced waits in µs, at least three positive."""
+    """Shape (points,). Nonnegative waits in µs, increasing and evenly spaced.
+    At least three waits are positive.
+    """
     sums: ReadoutChainSums
     """Accumulated sums; every point needs at least one pair and equal round counts."""
 
@@ -119,8 +145,144 @@ def fit_readout_chain_t1(
     when the two-state fit fails or the fits exceed cpu_time_limit_s of thread
     CPU time before a two-state result exists.
     """
-    del sweep, cpu_time_limit_s
-    raise AnalysisFailed("Readout-chain T1: the 49-statistic fit is not wired up yet.")
+    start = perf_counter()
+    deadline = thread_time() + cpu_time_limit_s
+
+    def check_time() -> None:
+        if thread_time() >= deadline:
+            raise AnalysisFailed("Readout-chain T1 exceeded its thread CPU time limit")
+
+    try:
+        fit = fit_two_states(sweep.waits_us, sweep.sums, check_time)
+    except (
+        ArithmeticError,
+        np.linalg.LinAlgError,
+        ReadoutCovarianceUnavailable,
+    ) as exc:
+        raise AnalysisFailed(f"Readout-chain T1 two-state fit failed: {exc}") from exc
+
+    p = fit.schedule.initial
+    g, e = np.argsort(-p)
+    rate = relaxation_rate(fit.x)
+    labels = {"g": g, "e": e}
+    pairs = {"ge": (g, e), "eg": (e, g)}
+    readout = ReadoutChainReadout(
+        {
+            key: (
+                float(fit.readout.centers[i].real),
+                float(fit.readout.centers[i].imag),
+            )
+            for key, i in labels.items()
+        },
+        float(np.sqrt(fit.readout.noise_power / 2)),
+        {key: float(fit.readout.generator[i, k]) for key, (i, k) in pairs.items()},
+        {key: float(fit.readout.flip[i, k]) for key, (i, k) in pairs.items()},
+    )
+    waits = sweep.waits_us
+    t1, excited = _two_state_intervals(fit, int(e), float(waits[-1]))
+    populations = {"g": _complement(excited, float(p[g])), "e": excited}
+    plot = _two_state_plot(sweep, fit, rate)
+    dof = 48 * len(waits) - fit.x.size
+    return ReadoutChainT1Fit(
+        states=2,
+        # Until escalation is available, the report still flags an excess J.
+        status=ReadoutChainT1Status.TWO_STATE,
+        converged=fit.converged,
+        t1_us=t1,
+        t1b_us=None,
+        t1b_share=None,
+        t1_order_uncertain=False,
+        thermal_populations=populations,
+        ef_not_separable=False,
+        wait_rates_per_us={"ge": rate * float(p[e]), "eg": rate * float(p[g])},
+        readout=readout,
+        j=fit.j,
+        dof=dof,
+        j_line=float(chi2.isf(1e-3, dof)),
+        elapsed_s=perf_counter() - start,
+        plot=plot,
+    )
+
+
+def _two_state_intervals(
+    fit: TwoStateFit, excited: int, max_wait: float
+) -> tuple[IntervalEstimate, IntervalEstimate]:
+    def residual(x: NDArray[np.float64]) -> NDArray[np.float64]:
+        try:
+            return fit.residual(x)
+        except (ArithmeticError, np.linalg.LinAlgError) as exc:
+            raise EndpointEvaluationError(str(exc)) from exc
+
+    def jacobian(
+        x: NDArray[np.float64], _r: NDArray[np.float64]
+    ) -> NDArray[np.float64]:
+        try:
+            return fit.jacobian(x)
+        except (ArithmeticError, np.linalg.LinAlgError) as exc:
+            raise EndpointEvaluationError(str(exc)) from exc
+
+    lifetime = EndpointProblem(
+        residual, jacobian, decay_time, decay_time_gradient, fit.bounds, fit.j
+    )
+    excited_population = replace(
+        lifetime,
+        value=lambda x: float(population(x)[excited]),
+        gradient=lambda x: population_gradient(x, excited),
+    )
+    return (
+        _criterion_interval(lifetime, fit.x, (0.0, 10 * max_wait)),
+        _criterion_interval(excited_population, fit.x, (0.0, 1.0)),
+    )
+
+
+def _criterion_interval(
+    problem: EndpointProblem, x: NDArray[np.float64], search_ends: tuple[float, float]
+) -> IntervalEstimate:
+    """Use a one-sided limit only after establishing that the other side is open."""
+    estimate = problem.value(x)
+    undetermined = IntervalEstimate(estimate, IntervalBound.NOT_DETERMINED, None, None)
+    low_end, high_end = search_ends
+    lower = solve_endpoint(problem, x, delta=1.0, direction=-1, search_end=low_end)
+    if isinstance(lower, EndpointFailure):
+        return undetermined
+    upper = solve_endpoint(problem, x, delta=1.0, direction=1, search_end=high_end)
+    if isinstance(upper, EndpointFailure):
+        return undetermined
+    if lower.status == upper.status == "converged":
+        return IntervalEstimate(
+            estimate, IntervalBound.TWO_SIDED_68, lower.value, upper.value
+        )
+    if lower.status == upper.status == "open":
+        return undetermined
+    interval = undetermined
+    if lower.status == "open":
+        upper = solve_endpoint(
+            problem, upper.x, delta=2.71, direction=1, search_end=high_end
+        )
+        if upper.status == "converged":
+            interval = IntervalEstimate(
+                estimate, IntervalBound.UPPER_95, None, upper.value
+            )
+    else:
+        lower = solve_endpoint(
+            problem, lower.x, delta=2.71, direction=-1, search_end=low_end
+        )
+        if lower.status == "converged":
+            interval = IntervalEstimate(
+                estimate, IntervalBound.LOWER_95, lower.value, None
+            )
+    return interval
+
+
+def _complement(interval: IntervalEstimate, estimate: float) -> IntervalEstimate:
+    """Reflect an excited population interval about p_g + p_e = 1."""
+    bound = {
+        IntervalBound.LOWER_95: IntervalBound.UPPER_95,
+        IntervalBound.UPPER_95: IntervalBound.LOWER_95,
+    }.get(interval.bound, interval.bound)
+    low = None if interval.high is None else 1 - interval.high
+    high = None if interval.low is None else 1 - interval.low
+    return IntervalEstimate(estimate, bound, low, high)
 
 
 @dataclass(frozen=True)
@@ -173,40 +335,113 @@ def readout_chain_correlation(
     if axis_angle is None:
         pooled = (within - blocks * first * second).sum()
         axis_angle = 0.5 * float(np.angle(pooled))
-    twice_rotation = np.exp(-2j * axis_angle)
-
-    mean = (first + second) * 0.5
-    mean_power = np.abs(mean) ** 2
-    mean_square = mean * mean
-    raw_power = (rows[:, 44] + 4 * rows[:, 20]) / (4 * blocks)
-    raw_square = (_complex_sum(rows, 39) + _complex_sum(rows, 43) + 2 * within) / (
-        4 * blocks
-    )
-    # The factor 1/2 in both projected moments cancels in the ratio.
-    variance = (
-        raw_power - mean_power + ((raw_square - mean_square) * twice_rotation).real
-    )
-
-    paired = pairs > 0
-    lag_rows = rows[paired]
-    conjugate_lag = _complex_sum(lag_rows, 5) / pairs[paired]
-    plain_lag = _complex_sum(lag_rows, 7) / pairs[paired]
-    covariance = (conjugate_lag.real - mean_power[paired]) + (
-        (plain_lag - mean_square[paired]) * twice_rotation
-    ).real
-
-    # Centering subtracts raw moments; suppress ratios of roundoff for constant IQ.
-    roundoff = np.finfo(np.float64).eps * (blocks[paired] + 32.0) * raw_power[paired]
+    counts = np.where(PAIR_MOMENTS, pairs[:, None], blocks[:, None])
+    means = np.divide(rows, counts, out=np.zeros_like(rows), where=counts > 0)
+    projection = _projection_weights(axis_angle)
     r = np.full(sums.block_counts.shape, np.nan)
-    r[measured & (sums.pair_counts > 0)] = np.divide(
-        covariance,
-        variance[paired],
-        out=np.full_like(covariance, np.nan),
-        where=variance[paired] > roundoff,
-    )
+    r[measured] = _project_correlation(means, projection, blocks, pairs > 0)
     return ReadoutChainCorrelation(r, axis_angle)
 
 
 def _complex_sum(rows: NDArray[np.float64], dimension: int) -> NDArray[np.complex128]:
     """Take consecutive real and imaginary sums starting at a one-based dimension."""
     return rows[:, dimension - 1] + 1j * rows[:, dimension]
+
+
+def _projection_weights(angle: float) -> NDArray[np.float64]:
+    """Linear weights for the projected pair mean, lag product and square."""
+    mean = np.zeros(49)
+    mean[36:38] = mean[40:42] = np.array([np.cos(angle), np.sin(angle)]) / 2
+    cos2, sin2 = np.cos(2 * angle), np.sin(2 * angle)
+    lag = np.zeros(49)
+    lag[[4, 6, 7]] = np.array([1, cos2, sin2]) / 2
+    square = np.zeros(49)
+    square[[44, 20]] = [1 / 8, 1 / 2]
+    square[[22, 23]] = np.array([cos2, sin2]) / 4
+    square[38:40] = square[42:44] = np.array([cos2, sin2]) / 8
+    return np.stack((mean, lag, square))
+
+
+def _project_correlation(
+    means: NDArray[np.float64],
+    weights: NDArray[np.float64],
+    blocks: NDArray[np.int64],
+    paired: NDArray[np.bool_],
+) -> NDArray[np.float64]:
+    used = np.any(weights != 0, axis=0)
+    mean, lag, square = (means[:, used] @ weights[:, used].T).T
+    variance = square - mean**2
+    # Centering subtracts raw moments; suppress ratios of roundoff for constant IQ.
+    raw_power = (means[:, 44] + 4 * means[:, 20]) / 4
+    roundoff = np.finfo(np.float64).eps * (blocks + 32.0) * raw_power / 2
+    return np.divide(
+        lag - mean**2,
+        variance,
+        out=np.full_like(mean, np.nan),
+        where=paired & (variance > roundoff),
+    )
+
+
+def _two_state_plot(
+    sweep: ReadoutChainT1Sweep, fit: TwoStateFit, rate: float
+) -> ReadoutChainT1PlotData:
+    waits = sweep.waits_us
+    measured = readout_chain_correlation(sweep.sums)
+    transition, mean, square = projected_pair_moments(fit.readout, measured.axis_angle)
+    # Correlate a thermally prepared pair with a second pair after the wait.
+    # Normalize by the first pair's variance so only the wait mode changes.
+    p = fit.schedule.initial
+    first = p @ mean
+    center = float(first.sum())
+    centered = first - center * (p @ transition)
+    variance = float((p @ square).sum()) - center**2
+    amplitude = float(centered @ mean.sum(axis=1)) / variance
+    line_waits = np.linspace(waits[0], waits[-1], 241)
+    line = amplitude * np.exp(-rate * line_waits)
+    relaxed = amplitude * np.exp(-rate * waits)
+
+    model = finite_sums(fit.readout, fit.schedule) / fit.counts
+    projection = _projection_weights(measured.axis_angle)
+    model_r = _project_correlation(
+        model, projection, sweep.sums.block_counts, sweep.sums.pair_counts > 0
+    )
+    ratio = np.divide(
+        relaxed, model_r, out=np.full_like(relaxed, np.nan), where=model_r != 0
+    )
+    errors = _correlation_errors(fit, model, projection, model_r)
+    return ReadoutChainT1PlotData(
+        waits,
+        measured.r * ratio,
+        None if errors is None else errors * np.abs(ratio),
+        line_waits,
+        line,
+        None,
+    )
+
+
+def _correlation_errors(
+    fit: TwoStateFit,
+    means: NDArray[np.float64],
+    projection: NDArray[np.float64],
+    r: NDArray[np.float64],
+) -> NDArray[np.float64] | None:
+    """Propagate long-run sampling covariance at fixed fit and IQ projection."""
+    try:
+        covariance = long_run_covariances(fit.readout, fit.schedule.between_pairs)
+    except (ReadoutCovarianceUnavailable, np.linalg.LinAlgError, FloatingPointError):
+        return None
+    if not np.isfinite(covariance).all():
+        return None
+    covariance = average_covariances(
+        covariance, fit.counts, fit.schedule.block_counts.astype(np.float64)
+    )
+    mean, _, square = (means @ projection.T).T
+    shift = 2 * mean[:, None] * projection[0]
+    d_covariance = projection[1] - shift
+    d_variance = projection[2] - shift
+    variance = np.where(np.isfinite(r), square - mean**2, np.nan)
+    gradient = (d_covariance - r[:, None] * d_variance) / variance[:, None]
+    sampling_variance = np.einsum("pi,pij,pj->p", gradient, covariance, gradient)
+    if np.any(np.isinf(sampling_variance) | (sampling_variance < 0)):
+        return None
+    return np.sqrt(sampling_variance)

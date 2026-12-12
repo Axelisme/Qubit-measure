@@ -129,6 +129,10 @@ def finite_sums_jacobian(
     return _evaluate_sweep(readout, schedule, directions)
 
 
+class ReadoutCovarianceUnavailable(ValueError):
+    """A valid readout chain has no unique stationary law for its covariance."""
+
+
 def long_run_covariances(readout: ReadoutParameters, between_pairs: _Real) -> _Real:
     """Return (points, 49, 49) covariances of stationary sums per block.
 
@@ -137,9 +141,9 @@ def long_run_covariances(readout: ReadoutParameters, between_pairs: _Real) -> _R
     the limit of the covariance of the sum divided by the block count, including
     lagged covariance from the chain and from overlapping neighboring pairs.
     Point boundaries and cross-point covariance are not part of this limit.
-    Raise ValueError for invalid inputs or if a point's directed spanning tree
-    weights sum to zero (no unique stationary distribution). The readout model
-    assumes positive block-transition diagonals; no separate mixing test is run.
+    Raise ValueError for invalid inputs or ReadoutCovarianceUnavailable if a
+    point's spanning-tree weights sum to zero (no unique stationary law).
+    Block diagonals are assumed positive; no separate mixing test is run.
     """
     states = _require_readout(readout)
     _require_between_pairs(between_pairs, states)
@@ -152,7 +156,7 @@ def long_run_covariances(readout: ReadoutParameters, between_pairs: _Real) -> _R
     totals = trees.sum(axis=-1)
     for point, total in enumerate(totals):
         if total == 0:
-            raise ValueError(
+            raise ReadoutCovarianceUnavailable(
                 f"Block chain at point {point} has no unique stationary distribution"
             )
     joint = block_ops[count:][plan.joint]
@@ -163,6 +167,31 @@ def long_run_covariances(readout: ReadoutParameters, between_pairs: _Real) -> _R
                 singles, between_pairs, trees, totals, strict=True
             )
         ]
+    )
+
+
+def projected_pair_moments(
+    readout: ReadoutParameters, angle: float
+) -> tuple[_Real, _Real, _Real]:
+    """Return two-read transition, first and second projected pair-mean operators.
+
+    The pair has no internal wait. Entries are conditional on the start state
+    and joint with the end state. Project IQ onto the unit axis at angle radians.
+    Raise ValueError for invalid readout parameters or a nonfinite angle.
+    """
+    _require_readout(readout)
+    if not np.isfinite(angle):
+        raise ValueError("Projection angle must be finite")
+    raw, _ = _window_moments(readout, 2, None)
+    by_power = dict(zip(_lift_plan(2).powers, raw, strict=True))
+    rotation = np.exp(-1j * angle)
+    transfer = by_power[0, 0].real
+    mean = (rotation * by_power[1, 0]).real
+    square = ((rotation**2 * by_power[2, 0]).real + by_power[1, 1].real) / 2
+    return (
+        transfer @ transfer,
+        (transfer @ mean + mean @ transfer) / 2,
+        (transfer @ square + 2 * mean @ mean + square @ transfer) / 4,
     )
 
 
@@ -304,10 +333,23 @@ def _require_schedule(
 ) -> tuple[int, NDArray[np.int64]]:
     _require_between_pairs(schedule.between_pairs, states)
     _require_distribution(schedule.initial, states)
-    blocks, pairs = schedule.block_counts, schedule.pair_counts
-    shape = (len(schedule.between_pairs),)
+    return round_lengths(
+        schedule.block_counts, schedule.pair_counts, len(schedule.between_pairs)
+    )
+
+
+def round_lengths(
+    blocks: NDArray[np.int64], pairs: NDArray[np.int64], points: int
+) -> tuple[int, NDArray[np.int64]]:
+    """Validate counts and return the common round count and each segment length.
+
+    Both vectors have shape (points,). Pairs may be zero, but each point
+    must have at least one block per round. Raise ValueError otherwise.
+    """
+    shape = (points,)
     if (
-        blocks.shape != shape
+        points <= 0
+        or blocks.shape != shape
         or pairs.shape != shape
         or not np.issubdtype(blocks.dtype, np.signedinteger)
         or not np.issubdtype(pairs.dtype, np.signedinteger)
