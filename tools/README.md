@@ -601,7 +601,9 @@ refused cells. Readout transfer and ADC sampling are outside this table.
 lists the comparisons made after that baseline, including indexed candidates
 outside the default set. These comparisons also time unrestricted routing
 separately from the table. When it chooses the target family for the entire
-scene, it is a control, not a second competitor.
+scene, it is a control, not a second competitor. The supplemental
+`floquet_period` comparison reuses the existing `feature_single_plateau_long`
+input and reference. It adds same-VM A/A samples without replacing the baseline.
 
 #### Historical tables
 
