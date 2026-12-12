@@ -903,11 +903,8 @@ def make_real_inputs(scenario: str | None = None) -> list[Input]:
         DYSON_DETUNING_SWEEP: dyson_detuning_sweep_input,
     }
     if scenario is None:
-        return [
-            *[build() for build in builders.values()],
-            *profile_inputs(),
-            *make_gate_inputs(),
-        ]
+        fixed = [build() for build in builders.values()]
+        return [*fixed, *profile_inputs(), *make_gate_inputs()]
     if scenario in builders:
         return [builders[scenario]()]
     return profile_inputs(scenario)
