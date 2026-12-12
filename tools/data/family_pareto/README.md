@@ -65,7 +65,7 @@ Single 與 integer 分別使用 40 native／21 retained 和 80 native／20 retai
 
 ## Family 優勢場景
 
-優勢比較沿用原始場景或追加新列，不改原始基線的 pin 與量表。新列是否進預設集合以 `PARETO_DEFAULT_NAMES` 為準。這批 10 族中，3 族沿用原始列，5 族新增預設列。`dyson` 與 `floquet` 未找到優勢列，刪除前待場景調查。現有結果見[下方的候選比較](#未找到優勢場景)。
+優勢比較沿用原始場景或追加新列，不改原始基線的 pin 與量表。新列是否進預設集合以 `PARETO_DEFAULT_NAMES` 為準。這批 10 族中，3 族沿用原始列，6 族新增預設列。`dyson` 的預設列為 `feature_dyson_ftf_low_power_spectrum`。`floquet` 未找到優勢列，刪除前待場景調查。既有未勝出的列見[下方的候選比較](#未找到優勢場景)。
 
 各列的補量只計 `first_evolve` 的 `routing.evolve`，每個樣本重建 Engine 與空 history。CPU／wall 比較各組的實測中位耗時，不跨 VM 比較。各補量中的 A/A 是同版、同 VM 各 5 次的最大配對差。末態差是全列末態 density 對獨立參考解的最大絕對差。
 
@@ -96,7 +96,7 @@ Single 與 integer 分別使用 40 native／21 retained 和 80 native／20 retai
 
 ### 未找到優勢場景
 
-`dyson` 的三個候選都通過 guard 與完整末態檢查，預設選路也都走 `dyson`。固定對手更快，所以三列留在 index，不進預設集合。下表是各列同版、同 VM 的 `first_evolve` 中位耗時之比。
+先前的三個 `dyson` 候選都通過 guard 與完整末態檢查，預設選路也都走 `dyson`。固定對手更快，所以這三列留在 index，不進預設集合。下表是各列同版、同 VM 的 `first_evolve` 中位耗時之比。
 
 | 候選 | 恆幅 tone 座標 | 完整末態最大差 (`dyson`／對手) | `dyson` 比最快合格對手慢（CPU／wall） |
 | --- | --- | --- | --- |
