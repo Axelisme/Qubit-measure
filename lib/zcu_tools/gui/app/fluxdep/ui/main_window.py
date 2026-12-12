@@ -5,12 +5,9 @@
   │                                      Restore… Export spectra… │
   ├───────────────────────────────────────────────────────────────┤
   │ [Spectra] [Fit]                                               │
-  │ ┌────────────┬──────────────────────────────┐                 │
-  │ │ spectra    │ [1 Align ✓] → [2 Sample]     │  Spectra page   │
-  │ │  • a ...   │ editing area (stacked): the  │                 │
-  │ │  • b ...   │ active spectrum's picker or  │                 │
-  │ │ [Remove]   │ result preview               │                 │
-  │ └────────────┴──────────────────────────────┘                 │
+  │ Spectrum [ a ▾ ] [Remove]   [1 Align ✓] → [2 Sample]           │
+  │                                                               │
+  │ Editing area: active spectrum's picker or result preview       │
   └───────────────────────────────────────────────────────────────┘
 
 The Spectra page shows the active spectrum's published preview or live
@@ -32,16 +29,19 @@ if TYPE_CHECKING:
 
     from .analyze_panel import AnalyzePanelWidget
 
-from qtpy.QtCore import Qt, QTimer
+from qtpy.QtCore import QModelIndex, QSignalBlocker, Qt, QTimer
 from qtpy.QtGui import QCloseEvent
 from qtpy.QtWidgets import (
+    QApplication,
+    QComboBox,
     QHBoxLayout,
     QLabel,
-    QListWidgetItem,
     QMainWindow,
     QPushButton,
-    QSplitter,
     QStackedWidget,
+    QStyle,
+    QStyledItemDelegate,
+    QStyleOptionViewItem,
     QTabWidget,
     QVBoxLayout,
     QWidget,
@@ -51,6 +51,7 @@ from zcu_tools.gui.app.analysis_project.entry import require_target
 from zcu_tools.gui.app.fluxdep.controller import (
     Controller,
     PendingKind,
+    SpectrumRow,
     pending_kind,
 )
 from zcu_tools.gui.app.fluxdep.event_bus import (
@@ -72,7 +73,6 @@ from zcu_tools.gui.app.fluxdep.ui.interactive.find_points import FindPointsWidge
 from zcu_tools.gui.app.fluxdep.ui.interactive.line_picker import LinePickerWidget
 from zcu_tools.gui.app.fluxdep.ui.interactive.onetone import OneToneWidget
 from zcu_tools.gui.app.fluxdep.ui.interactive.result_preview import ResultPreviewWidget
-from zcu_tools.gui.app.fluxdep.ui.spectrum_list import SpectrumListWidget
 from zcu_tools.gui.app.fluxdep.ui.stage_bar import StageBar, stage_status
 from zcu_tools.gui.event_bus import EventSubscriptions
 from zcu_tools.gui.expected_error import FailedPreconditionError
@@ -86,6 +86,44 @@ from zcu_tools.gui.widgets.dialog_presenter import (
 from zcu_tools.gui.widgets.selectable_text import make_label_selectable
 
 logger = logging.getLogger(__name__)
+
+
+class _SpectrumCaptionDelegate(QStyledItemDelegate):
+    """Keep both ends of the spectrum name and leave room for its details."""
+
+    def initStyleOption(
+        self, option: QStyleOptionViewItem | None, index: QModelIndex
+    ) -> None:
+        super().initStyleOption(option, index)
+        # Qt can also ask the delegate to paint the unselected placeholder.
+        if option is None or not index.isValid() or option.rect.isEmpty():
+            return
+        name = index.data(Qt.ItemDataRole.UserRole)
+        if not isinstance(name, str):
+            raise TypeError("spectrum options need a string name")
+        # The model keeps the full caption for keyboard search and accessibility.
+        suffix = str(option.text)[len(name) :]
+        width = option.rect.width()
+        style = QApplication.style()
+        if style is not None:
+            margin = style.pixelMetric(QStyle.PixelMetric.PM_FocusFrameHMargin)
+            width -= 2 * (margin + 1)
+        metrics = option.fontMetrics
+        name = metrics.elidedText(
+            name,
+            Qt.TextElideMode.ElideMiddle,
+            max(0, width - metrics.horizontalAdvance(suffix)),
+        )
+        option.text = name + suffix
+
+
+def _spectrum_caption(row: SpectrumRow) -> str:
+    details = [row.spec_type, row.stage, f"{row.point_count} pts"]
+    if row.pending is not None:
+        details.append(f"{row.pending} draft")
+    if row.filter_excluded_count:
+        details.append(f"{row.filter_excluded_count} excluded")
+    return f"{row.name} — {' · '.join(details)}"
 
 
 class MainWindow(QMainWindow):
@@ -129,7 +167,7 @@ class MainWindow(QMainWindow):
         self._build_ui()
         self._subscribe_events()
         self._refresh_project()
-        self._refresh_list()
+        self._refresh_spectrum_choices()
         self._rebuild_editor(open_picker=True)
 
     def deleteLater(self) -> None:
@@ -177,38 +215,48 @@ class MainWindow(QMainWindow):
             bar.addWidget(self._command_button(object_name, text, on_click))
         return bar
 
-    @staticmethod
     def _command_button(
-        object_name: str, text: str, on_click: Callable[[], None]
+        self, object_name: str, text: str, on_click: Callable[[], None]
     ) -> QPushButton:
         button = QPushButton(text)
         button.setObjectName(object_name)
-        button.clicked.connect(on_click)
+        self._event_scope.connect(button.clicked, on_click)
         return button
 
     def _build_spectra_page(self) -> QWidget:
-        """Spectrum list with Remove below it, beside the stage-driven editor."""
-        left = QVBoxLayout()
-        left.setContentsMargins(0, 0, 0, 0)
-        self._list = SpectrumListWidget()
-        self._list.currentItemChanged.connect(self._on_list_selection)
-        left.addWidget(self._list, stretch=1)
-        left.addWidget(
-            self._command_button(
-                "fluxdep.spectrum.remove", "Remove", self._on_remove_clicked
-            )
+        """Put Spectrum, Remove and the stages in a row over the full editor."""
+        row = QHBoxLayout()
+        label = QLabel("Spectrum")
+        self._spectrum_choice = QComboBox()
+        self._spectrum_choice.setObjectName("fluxdep.spectrum.select")
+        self._spectrum_choice.setAccessibleName(label.text())
+        self._spectrum_choice.setMinimumContentsLength(55)
+        self._spectrum_choice.setSizeAdjustPolicy(
+            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
         )
-        left_panel = QWidget()
-        left_panel.setLayout(left)
-        left_panel.setMinimumWidth(180)
+        self._spectrum_choice.setItemDelegate(
+            _SpectrumCaptionDelegate(self._spectrum_choice)
+        )
+        self._event_scope.connect(
+            self._spectrum_choice.activated, self._on_spectrum_selected
+        )
+        label.setBuddy(self._spectrum_choice)
+        row.addWidget(label)
+        row.addWidget(self._spectrum_choice)
+        self._remove_button = self._command_button(
+            "fluxdep.spectrum.remove", "Remove", self._on_remove_clicked
+        )
+        row.addWidget(self._remove_button)
 
         # The stage bar above the editing area marks the active spectrum's
         # stages; a click opens the corresponding picker.
         self._stage_bar: StageBar[PendingKind] = StageBar(
             "fluxdep.stage",
             (("align", "Align"), ("sample", "Sample")),
-            on_click=self._on_stage_clicked,
+            on_click=self._event_scope.callback(self._on_stage_clicked),
         )
+        row.addWidget(self._stage_bar)
+        row.addStretch(1)
         # Editing area (stacked). The active spectrum's pipeline stage decides
         # which interactive widget is shown; _current_editor is the live one
         # (replaced on stage/active change).
@@ -218,25 +266,12 @@ class MainWindow(QMainWindow):
         self._placeholder.setEnabled(False)
         self._editor_stack.addWidget(self._placeholder)
         self._current_editor: QWidget | None = None
-        right = QVBoxLayout()
-        right.setContentsMargins(0, 0, 0, 0)
-        right.addWidget(self._stage_bar)
-        right.addWidget(self._editor_stack, stretch=1)
-        right_panel = QWidget()
-        right_panel.setLayout(right)
-
-        # A draggable splitter lets the user resize the spectrum list vs editor.
-        splitter = QSplitter(Qt.Orientation.Horizontal)
-        splitter.addWidget(left_panel)
-        splitter.addWidget(right_panel)
-        splitter.setStretchFactor(0, 0)
-        splitter.setStretchFactor(1, 1)
-        splitter.setSizes([320, 880])
         page = QWidget()
         page.setObjectName("fluxdep.page.spectra")
-        layout = QHBoxLayout(page)
+        layout = QVBoxLayout(page)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(splitter)
+        layout.addLayout(row)
+        layout.addWidget(self._editor_stack, stretch=1)
         return page
 
     def _subscribe_events(self) -> None:
@@ -254,7 +289,7 @@ class MainWindow(QMainWindow):
             bus, InteractiveChangedPayload, callback(self._on_interactive_changed)
         )
         subs.subscribe(bus, ProjectChangedPayload, callback(self._on_project_changed))
-        # Filter publication changes the per-spectrum excluded counts in the list.
+        # Filter publication changes the excluded counts in spectrum options.
         subs.subscribe(
             bus, SelectionChangedPayload, callback(self._on_selection_changed)
         )
@@ -262,7 +297,7 @@ class MainWindow(QMainWindow):
     def _on_interactive_changed(self, payload: InteractiveChangedPayload) -> None:
         if payload.phase == "updated":
             return
-        self._refresh_list()  # a draft opened or closed changes its row
+        self._refresh_spectrum_choices()  # A draft opened or closed changes its option.
         if payload.phase == "closed" and payload.context_id == self._editor_context_id:
             self._clear_editor()
             # The owner is still emitting; refill once this event returns.
@@ -275,23 +310,23 @@ class MainWindow(QMainWindow):
         self._refresh_project()
 
     def _on_selection_changed(self, _payload: SelectionChangedPayload) -> None:
-        self._refresh_list()
+        self._refresh_spectrum_choices()
 
     def _on_spectrum_added(self, _payload: SpectrumAddedPayload) -> None:
-        self._refresh_list()
+        self._refresh_spectrum_choices()
 
     def _on_spectrum_removed(self, _payload: SpectrumRemovedPayload) -> None:
-        self._refresh_list()
+        self._refresh_spectrum_choices()
         self._rebuild_editor()
 
     def _on_spectrum_changed(self, payload: SpectrumChangedPayload) -> None:
-        self._refresh_list()
+        self._refresh_spectrum_choices()
         # A stage change (aligned / points_completed) on the active spectrum must
         # advance its editing widget (line-picker → point-selector → done).
         if payload.name == self._ctrl.state.active_spectrum:
             self._rebuild_editor(open_picker=True)
 
-    # --- top bar and list refresh ---------------------------------------
+    # --- top bar and spectrum choices ---------------------------------------
 
     def _refresh_project(self) -> None:
         project = self._ctrl.state.project
@@ -300,27 +335,47 @@ class MainWindow(QMainWindow):
         else:
             self._project_label.setText(f"Entry: {project.entry} / {project.component}")
 
-    def _refresh_list(self) -> None:
-        """Rebuild the spectrum list from the Controller's published rows."""
+    def _refresh_spectrum_choices(self) -> None:
+        """Show the Controller's latest captions with the active spectrum selected."""
         # Rows first: the query may retire a dead draft and re-enter this refresh.
         rows = self._ctrl.spectrum_rows()
-        self._list.show_rows(rows, self._ctrl.state.active_spectrum)
+        active = self._ctrl.state.active_spectrum
+        choice = self._spectrum_choice
+        with QSignalBlocker(choice):
+            choice.clear()
+            choice.setPlaceholderText(
+                "Select a spectrum" if rows else "No spectra loaded"
+            )
+            for row in rows:
+                choice.addItem(_spectrum_caption(row), userData=row.name)
+                choice.setItemData(
+                    choice.count() - 1, row.name, Qt.ItemDataRole.ToolTipRole
+                )
+            choice.setCurrentIndex(
+                choice.findData(active) if active is not None else -1
+            )
+        # The Qt style draws the placeholder; the delegate elides selected names.
+        choice.setLabelDrawingMode(
+            QComboBox.LabelDrawingMode.UseStyle
+            if choice.currentIndex() == -1
+            else QComboBox.LabelDrawingMode.UseDelegate
+        )
+        choice.setToolTip(active or "")
+        choice.setEnabled(bool(rows))
+        self._remove_button.setEnabled(active is not None)
 
     # --- actions ---------------------------------------------------------
 
-    def _on_list_selection(
-        self, current: QListWidgetItem | None, _previous: QListWidgetItem | None
-    ) -> None:
-        if current is None:
-            return
-        name = current.data(Qt.ItemDataRole.UserRole)
-        # Picking only shows the spectrum's draft or published preview; a stage
-        # click is the separate intention to edit it.
-        if name and name != self._ctrl.state.active_spectrum:
+    def _on_spectrum_selected(self, index: int) -> None:
+        name = self._spectrum_choice.itemData(index)
+        if not isinstance(name, str):
+            raise TypeError("spectrum options need a string name")
+        # Selecting a spectrum only shows its existing draft or preview.
+        if name != self._ctrl.state.active_spectrum:
             self._ctrl.set_active_spectrum(name)
 
     def _on_active_changed(self, _payload: ActiveSpectrumChangedPayload) -> None:
-        self._refresh_list()  # keep the list selection in sync with the active spectrum
+        self._refresh_spectrum_choices()
         self._rebuild_editor()
 
     # --- editing area (stage-driven interactive widget) ------------------
@@ -337,6 +392,7 @@ class MainWindow(QMainWindow):
             self._current_editor = None
         self._editor_context_id = None
         self._editor_stage = None
+        self._editor_stack.setMinimumSize(0, 0)
         self._editor_stack.setCurrentWidget(self._placeholder)
 
     def _show_after_closed_draft(self) -> None:
@@ -356,7 +412,7 @@ class MainWindow(QMainWindow):
 
         On window opening, adding a spectrum or advancing the pipeline,
         open_picker also begins the next picker if there is no draft.
-        A list selection only changes which spectrum is shown.
+        A drop-down selection only changes which spectrum is shown.
         """
         self._clear_editor()
         name = self._ctrl.state.active_spectrum
@@ -377,6 +433,11 @@ class MainWindow(QMainWindow):
     def _mount(self, widget: QWidget) -> None:
         self._current_editor = widget
         self._editor_stack.addWidget(widget)
+        # The tab can still have its placeholder layout when Qt shows the editor.
+        # Honor the editor's minimum so its canvas does not resize to zero pixels.
+        self._editor_stack.setMinimumSize(
+            widget.minimumSizeHint().expandedTo(widget.minimumSize())
+        )
         self._editor_stack.setCurrentWidget(widget)
 
     def _mount_stage(self, name: str, stage: PendingKind) -> None:
@@ -429,7 +490,8 @@ class MainWindow(QMainWindow):
         Align is done once alignment is published; Sample is locked until
         then and done once points are also published. A live draft of a stage
         marks it draft. The current stage is the one whose picker is shown.
-        Without an active spectrum the bar is hidden.
+        Without an active spectrum only the stage bar is hidden; Spectrum and
+        Remove stay in the row.
         """
         name = self._ctrl.state.active_spectrum
         self._stage_bar.setVisible(name is not None)

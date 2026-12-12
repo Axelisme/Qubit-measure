@@ -19,9 +19,9 @@ from tests._lab import synthetic_lab
 from tests.gui._qt_waits import qt_until
 from tests.gui._user_input import ComponentDriver
 from tests.gui.app.fluxdep._window import (
+    SPECTRUM_CHOICE,
     editor,
     picker_button,
-    spectra_list,
     stage_button,
 )
 
@@ -207,12 +207,14 @@ def test_production_background_delivery_and_gui_finish_publish_same_session(
 ):
     ctrl, window = composition
     name = ctrl.load_spectrum(spectrum_hdf5[0], spec_type="OneTone")
-    spectra = spectra_list(window)
-    # A human list pick shows the spectrum; its Align stage opens the line picker.
-    spectra.setCurrentRow(0)
-    assert ctrl.state.active_spectrum == name
+    window.show()
+    driver = ComponentDriver(window)
+    # Selecting the spectrum shows its preview; Align opens the line picker.
+    caption = f"{name} — OneTone · loaded · 0 pts"
+    driver.select_combo(caption, object_name=SPECTRUM_CHOICE)
+    assert driver.observe(object_name=SPECTRUM_CHOICE).text == caption
     assert ctrl.interactive.current_line_pick() is None
-    stage_button(window, "align").click()
+    driver.click(object_name="fluxdep.stage.align")
     context = ctrl.interactive.current_line_pick()
     assert context is not None
     context.plugin.start_alignment(context.session)
