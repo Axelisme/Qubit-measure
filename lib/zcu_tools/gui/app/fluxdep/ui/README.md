@@ -4,7 +4,7 @@
 
 ## 視窗與分析頁
 
-`MainWindow` 接收 Controller，呈現光譜清單、互動 editor 與 Fit 頁。
+`MainWindow` 接收 Controller，呈現 Spectra 與 Fit 頁。Spectra 頁把 **Spectrum** 下拉選單、**Remove** 和 Align／Sample 階段放在同一列，互動 editor 使用下方的整個寬度。未選光譜時，只隱藏階段按鈕。
 載入與匯出 dialog 收集輸入，將命令交給 Controller，不另建領域 State。
 `AnalyzePanelWidget` 在第一次進入 Fit 頁時建立，之後切頁只隱藏，保留分析階段狀態。
 `FilterStage` 與 stage controls 呈現已提交的選點與遮罩，數值計算交給 app owner。
