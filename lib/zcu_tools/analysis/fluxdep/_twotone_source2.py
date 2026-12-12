@@ -59,8 +59,8 @@ class ScanResult:
     noise: float
 
 
-def gauss_scale(sg_points: int, median_points: int) -> float:
-    """Return the Gaussian noise scale for the given odd filter widths."""
+def gauss_scale(sg_points: int, median_points: int) -> float | None:
+    """Return the Gaussian noise scale, or None for a nonpositive variance."""
     sg = savgol_coeffs(sg_points, polyorder=2)
     corr = np.correlate(sg, sg, mode="full")
     center = sg_points - 1
@@ -74,10 +74,7 @@ def gauss_scale(sg_points: int, median_points: int) -> float:
     numerator = float(g @ cov @ g) - float(g.sum() ** 2) * correction
     # The median approximation must give positive variance before and after smoothing.
     if correction >= 1 or numerator <= 0:
-        raise ValueError(
-            f"source2 gauss2 scale is undefined for SG {sg_points} and median "
-            f"{median_points} points: the median window is too narrow relative to SG"
-        )
+        return None
     return math.sqrt(numerator / (1 - correction))
 
 
@@ -127,11 +124,9 @@ def _normalize_cells(
             background = power[i]
         medians[i] = np.median(background)
     noise = medians / np.float32(math.log(2))
-    if not np.all(noise > 0):
-        rows = np.flatnonzero(~(noise > 0)).tolist()
-        raise ValueError(
-            f"source2 cannot normalize nonpositive Gaussian noise power in traces {rows}"
-        )
+    # With no measurable power, leave the cells unscaled rather than amplifying
+    # residual samples. This keeps a constant trace at zero.
+    noise = np.where(noise > 0, noise, np.float32(1))
     return _clip((g / np.sqrt(noise)[:, None]).astype(np.complex64), clip)
 
 
@@ -152,7 +147,7 @@ def scan_source2(
     cropped_mask = line_mask[:, interior]
     g = (_gauss(_clip(z, _PRE_SMOOTH_CLIP))[:, interior] / scale).astype(np.complex64)
     cells = _normalize_cells(g, cropped_mask, clip)
-    scores, winners, noise = scan_windows(cells, cropped_mask, max_slope, edge)
+    scores, winners, noise = scan_windows(cells, cropped_mask, max_slope)
     signal = np.full(z.shape, np.nan, dtype=np.float32)
     signal[:, interior] = scores
     signal.setflags(write=False)
@@ -176,6 +171,11 @@ def score_peaks(
     rows, cols = scan.signal.shape
     candidates: list[list[ScoredPeak]] = []
     for i, row in enumerate(scan.signal):
+        unc = scan.unclipped[i]
+        if not unc.any():
+            # Neighbors or the filled noise floor must not seed a silent trace.
+            candidates.append([])
+            continue
         # Zero padding gives peaks next to the excluded edge their reference valleys.
         score = np.nan_to_num(row, nan=0.0)
         peaks, props = find_peaks(
@@ -196,7 +196,6 @@ def score_peaks(
         keep = score[peaks] / np.sqrt(cells) >= min_amplitude
         keep &= props["widths"] <= max_width
         trace: list[ScoredPeak] = []
-        unc = scan.unclipped[i]
         for k in np.flatnonzero(keep):
             left = max(0, math.floor(props["left_ips"][k]))
             right = min(cols, math.ceil(props["right_ips"][k]) + 1)

@@ -19,7 +19,7 @@ Owner 與完整 pipeline 見 [fluxdep README](../README.md#architecture-and-owne
 背景計算透過 owner-loop delivery 交回結果，不從 worker 直接寫 State。
 TwoTone J3 的可捲動面板依序提供訊號處理、來源 1（|z|）、來源 2（S）、合併和顯示。
 SG 與中位數視窗用 MHz 輸入，旁邊顯示偵測器實際使用的頻率點數。
-兩個來源的 NFA 欄填 `x`，代表 `NFA = 10⁻ˣ`。最近一次偵測的檢定數用來換算 NFA 和門檻；首次結果回來前兩格停用。
+兩個來源的 NFA 欄填 `x`，代表 `NFA = 10⁻ˣ`。最近一次偵測的檢定數用來換算 NFA 和門檻；首次結果回來前兩格停用。若該來源沒有檢定格子，門檻欄留白並停用。
 改任一格會把突出度重設為門檻減去該來源的雜訊水準，之後仍可手動改。
 
 改參數後，既有背景投影經 80 ms 防抖再試算。計算時狀態列顯示 Calculating，Finish 停用。

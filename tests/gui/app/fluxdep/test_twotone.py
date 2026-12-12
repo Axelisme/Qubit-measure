@@ -7,6 +7,7 @@ from functools import partial
 
 import numpy as np
 import pytest
+from zcu_tools.analysis.fluxdep.line_state import FluxPickInputs
 from zcu_tools.analysis.fluxdep.stroke import (
     BrushMode,
     BrushPoint,
@@ -42,6 +43,24 @@ def test_open_and_finish_returns_the_same_points_as_direct_detection(
     assert expected_freqs.size > 0
     np.testing.assert_array_equal(actual.dev_values, expected_devs)
     np.testing.assert_array_equal(actual.freqs, expected_freqs)
+
+
+def test_plugin_opens_and_finishes_a_small_spectrum(
+    twotone_inputs: TwoToneInputs,
+) -> None:
+    base = twotone_inputs.spectrum
+    inputs = TwoToneInputs(
+        FluxPickInputs(base.signals[:5, :13], base.dev_values[:5], base.freqs[:13])
+    )
+    plugin = TwoTonePickPlugin(inputs)
+    session = plugin.open(ManualOwnerScheduler())
+
+    assert session.snapshot().mask.all()
+    view = project_twotone_pick(inputs, session.snapshot())
+    result = plugin.finish(session)
+
+    np.testing.assert_array_equal(result.dev_values, view.result.dev_values)
+    np.testing.assert_array_equal(result.freqs, view.result.freqs)
 
 
 @pytest.mark.parametrize("mode", ["select", "erase"])

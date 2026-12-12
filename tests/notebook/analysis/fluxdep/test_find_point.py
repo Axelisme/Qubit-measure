@@ -71,6 +71,22 @@ def _widget_tree(widget: widgets.Widget) -> Iterator[widgets.Widget]:
             yield from _widget_tree(child)
 
 
+def test_picker_opens_without_search_cells_and_keeps_nfa_controls_disabled(
+    spectrum: FluxPickInputs, displayed: list[widgets.VBox]
+) -> None:
+    picker = InteractiveFindPoints(
+        spectrum.signals[:, :10], spectrum.dev_values, spectrum.freqs[:10]
+    )
+
+    editors = [
+        w for w in _widget_tree(displayed[0]) if isinstance(w, widgets.BoundedFloatText)
+    ]
+    assert len(editors) == 2
+    assert all(editor.disabled for editor in editors)
+    devs, freqs = picker.get_positions()
+    assert devs.size == freqs.size == 0
+
+
 def test_default_erase_click_removes_nearby_points_and_fill_can_restore_them(
     spectrum: FluxPickInputs, displayed: list[widgets.VBox]
 ) -> None:

@@ -7,7 +7,9 @@ differences, assuming noise a median window apart is nearly uncorrelated.
 The densest IQ neighborhood estimates the background E, assuming background
 samples dominate a trace. A broad line can fill a trace and leave no samples
 for the refinement; in that case E keeps its first neighborhood estimate.
-The resulting z stays complex until peak scoring.
+The resulting z stays complex until peak scoring. A zero-width principal
+axis stays unscaled so that roundoff is not amplified. A constant trace
+contributes no points.
 See docs/discussions/2026-12-08-twotone-line-signal-complex.md and
 2026-12-08-twotone-coherent-average-spectrum.md for the IQ model and band-pass.
 
@@ -20,7 +22,9 @@ See docs/discussions/2026-12-10-twotone-candidate-nfa.md for the test count.
 Source 2 combines neighboring IQ samples along locally straight lines.
 The NFA union bound counts distinct clipped windows across cells and slopes.
 Background calibration fits the power scale from full windows, away from
-strong source-1 peaks. See docs/discussions/2026-12-09-twotone-source2-pipeline.md
+strong source-1 peaks. A sparse sample can still estimate the scale; with
+no background windows the white-noise scale of one can underestimate the
+false-alarm rate. See docs/discussions/2026-12-09-twotone-source2-pipeline.md
 and 2026-12-10-twotone-direction-weighted-coherent-average.md for those models.
 """
 
@@ -35,7 +39,6 @@ import numpy as np
 from numpy.typing import NDArray
 from scipy.signal import find_peaks
 
-from ._twotone_calibration import validate_calibration_size
 from ._twotone_front import whiten_twotone
 from ._twotone_source2 import (
     ScanResult,
@@ -53,11 +56,12 @@ from .line_state import FluxPickInputs
 class SignalProcessingParams:
     """Widths in MHz, rounded to odd counts using the frequency spacing.
 
-    ``sg_window_mhz`` smooths over five bins by default (None); at least three
-    bins are required. ``median_window_mhz`` subtracts slower baselines and
-    sets the whitening lag. Its default (None) is max(50 MHz, 5% of the
-    frequency span). A large median window is shrunk to at most half a trace.
-    The resulting median window must also contain at least three bins.
+    ``sg_window_mhz`` smooths over five bins by default (None).
+    ``median_window_mhz`` subtracts slower baselines and sets the whitening lag.
+    Its default (None) is max(50 MHz, 5% of the frequency span). Explicit
+    widths must round to at least three bins and the requested pair must
+    allow a Gaussian noise scale. This is checked before shrinking SG to
+    fit the trace and the median window to at most half a trace.
     """
 
     sg_window_mhz: float | None = None
@@ -69,7 +73,8 @@ class PeakSourceParams:
     """Peak acceptance for either source, validated by ``detect_twotone``.
 
     ``nfa`` defaults to one expected false alarm per spectrum and must be
-    positive and at most the source's test count. ``prominence`` is a minimum
+    finite and positive. When the test count is nonzero, NFA cannot exceed it.
+    ``prominence`` is a minimum
     rise above the surrounding valleys, in the source's noise units. Set it
     to a nonnegative value or leave None (height threshold minus noise level).
     ``max_fwhm_mhz`` rejects peaks wider than this positive width (20 MHz by
@@ -147,9 +152,12 @@ class SourceDetection:
 
     ``threshold`` is the height in noise units, ``prominence`` is the applied
     minimum rise, and ``noise_level`` is the interior median |z| for source 1
-    or the noise floor of S for source 2. ``tests`` counts searched cells
-    (source 1) or distinct windows (source 2) and is the upper bound on NFA.
-    ``points`` excludes frequency edges and, for source 2, points lost in merging.
+    or the noise floor of S for source 2. An unavailable threshold, prominence,
+    or noise level is NaN. ``tests`` counts eligible cells (source 1) or distinct
+    windows (source 2). With nothing to test, ``tests`` is zero, the other three
+    numbers are NaN, and ``points`` is empty. A positive count is the upper bound
+    on NFA. ``points`` excludes frequency edges and, for source 2, points lost in
+    merging.
     """
 
     threshold: float
@@ -168,7 +176,8 @@ class TwoToneDetection:
     ``edge_points`` is the number of excluded bins at each frequency end.
     ``max_slope_points`` is the scan limit in frequency bins per trace.
     ``z_magnitude`` and ``source2_signal`` are |z| and S in noise units on the
-    input grid (device, frequency); S is NaN at the frequency edges.
+    input grid (device, frequency). Unavailable scores are NaN, including S
+    at the frequency edges.
     ``source1`` and ``source2`` give the criteria and points by source;
     ``points`` combines the sources, sorted by native device value, as a pair
     of arrays (native device values, GHz).
@@ -215,7 +224,7 @@ class _Front:
     z: NDArray[np.complex64]
     magnitude: NDArray[np.float32]
     noise: float
-    gauss_scale: float
+    gauss_scale: float | None
 
 
 @dataclass(frozen=True)
@@ -277,15 +286,11 @@ class TwoToneInputs:
 _DEFAULT_PARAMS = TwoToneDetectorParams()
 
 
-def _window_points(mhz: float, step_mhz: float, upper: int, name: str) -> int:
-    """Round a MHz window to an odd bin count, up to a saturation bound."""
+def _window_points(mhz: float, step_mhz: float, name: str) -> int:
+    """Convert a requested MHz window to an odd bin count, before shrinking."""
     if not math.isfinite(mhz):
         raise ValueError(f"{name} window must be finite")
-    bins = max(0.0, min(mhz / step_mhz, upper))
-    odd = 2 * (round(bins) // 2) + 1
-    if odd < 3:
-        raise ValueError(f"{name} window must be at least 3 points")
-    return odd
+    return 2 * (round(max(0.0, mhz / step_mhz)) // 2) + 1
 
 
 def _frequency_windows(
@@ -294,14 +299,26 @@ def _frequency_windows(
     sg = (
         5
         if signal.sg_window_mhz is None
-        else _window_points(signal.sg_window_mhz, step_mhz, spectrum.freqs.size, "SG")
+        else _window_points(signal.sg_window_mhz, step_mhz, "SG")
     )
     width_mhz = signal.median_window_mhz
     if width_mhz is None:
         width_mhz = max(50.0, 0.05 * float(np.ptp(spectrum.freqs * 1000.0)))
-    half = spectrum.freqs.size // 2
-    max_median = 2 * ((half - 1) // 2) + 1
-    return sg, _window_points(width_mhz, step_mhz, max_median, "median")
+    median = _window_points(width_mhz, step_mhz, "median")
+    if sg < 3 or (signal.median_window_mhz is not None and median < 3):
+        raise ValueError(
+            f"SG {sg} and median {median} points: both windows must be at least 3 points"
+        )
+    explicit = signal.sg_window_mhz is not None or signal.median_window_mhz is not None
+    if explicit and median >= 3 and gauss_scale(sg, median) is None:
+        raise ValueError(
+            f"source2 gauss2 scale is undefined for SG {sg} and median "
+            f"{median} points: the median window is too narrow relative to SG"
+        )
+    cols = spectrum.freqs.size
+    max_sg = 2 * ((cols - 1) // 2) + 1
+    max_median = 2 * ((cols // 2 - 1) // 2) + 1
+    return min(sg, max_sg), min(median, max_median)
 
 
 def _require_positive(value: float, name: str) -> None:
@@ -315,7 +332,11 @@ def _require_nonnegative(value: float, name: str) -> None:
 
 
 def _threshold(peaks: PeakSourceParams, tests: float, source: str) -> float:
-    if not 0 < peaks.nfa <= tests:
+    if (
+        not math.isfinite(peaks.nfa)
+        or peaks.nfa <= 0
+        or (tests > 0 and peaks.nfa > tests)
+    ):
         raise ValueError(
             f"{source} nfa must be > 0 and at most the test count ({tests:.0f})"
         )
@@ -323,7 +344,7 @@ def _threshold(peaks: PeakSourceParams, tests: float, source: str) -> float:
         _require_nonnegative(peaks.prominence, f"{source} prominence")
     _require_positive(peaks.max_fwhm_mhz, f"{source} max_fwhm_mhz")
     # Separate logs avoid overflowing 1 / nfa for a tiny positive NFA.
-    return math.sqrt(math.log(tests) - math.log(peaks.nfa))
+    return math.sqrt(math.log(tests) - math.log(peaks.nfa)) if tests else math.nan
 
 
 def _validate_scan_options(params: TwoToneDetectorParams) -> None:
@@ -388,15 +409,27 @@ def _source_points(
     return SourcePoints(traces, indices, dev_values, freqs)
 
 
+def _empty_points(spectrum: FluxPickInputs) -> SourcePoints:
+    empty = np.empty(0, dtype=np.int64)
+    return _source_points(spectrum, empty, empty)
+
+
 def _front_for(inputs: TwoToneInputs, grid: _SignalGrid) -> _Front:
     """Reuse the front end for the same grid; caller holds the cache lock."""
     cache = inputs.stage_cache
     front = cache.front
     if front is None or front.grid != grid:
-        scale = gauss_scale(grid.sg, grid.median)
-        z = whiten_twotone(inputs.spectrum.signals, grid.sg, grid.median)
+        signals = inputs.spectrum.signals
+        usable = grid.sg >= 3 and grid.median >= 3
+        z = (
+            whiten_twotone(signals, grid.sg, grid.median)
+            if usable
+            else np.full(signals.shape, np.nan, dtype=np.complex64)
+        )
         magnitude = np.abs(z)
-        noise = float(np.median(magnitude[:, grid.sg : -grid.sg]))
+        interior = magnitude[:, grid.sg : -grid.sg]
+        noise = float(np.median(interior)) if usable and interior.size else math.nan
+        scale = gauss_scale(grid.sg, grid.median) if usable and interior.size else None
         magnitude.setflags(write=False)
         front = cache.front = _Front(grid, z, magnitude, noise, scale)
         cache.source1 = None
@@ -442,13 +475,14 @@ def _scan_for(
     source1: _Source1Stage,
     slope: int,
     clip: float,
-) -> ScanResult:
-    """Reuse the scan until any of its inputs change; caller holds the lock."""
+) -> ScanResult | None:
+    """Reuse the scan until its inputs change, or skip it if scale is undefined."""
+    scale = front.gauss_scale
+    if scale is None:
+        return None
     stage = cache.scan
     if stage is None or stage.slope != slope or stage.clip != clip:
-        scan = scan_source2(
-            front.z, source1.extents, front.gauss_scale, front.grid.sg, slope, clip
-        )
+        scan = scan_source2(front.z, source1.extents, scale, front.grid.sg, slope, clip)
         stage = cache.scan = _ScanStage(slope, clip, scan)
     return stage.result
 
@@ -478,6 +512,10 @@ def _source2_detection(
     prominence = (
         threshold - scan.noise if peaks.prominence is None else peaks.prominence
     )
+    if not math.isfinite(scan.noise):
+        return SourceDetection(
+            threshold, prominence, scan.noise, tests, _empty_points(spectrum)
+        )
     candidates = score_peaks(
         scan,
         threshold,
@@ -517,38 +555,63 @@ def detect_twotone(
 
     ``inputs`` supplies native device values and evenly spaced GHz bins;
     ``params`` defaults to the four standard parameter groups. Invalid
-    parameters raise ``ValueError``. Invalid NFA errors give the spectrum's
-    test count, which is also the maximum NFA. Both principal axes of the
-    band-passed IQ noise need nonzero width. A degenerate trace raises
-    ``ValueError`` naming the trace and axis. Source 2 needs at least 400
-    sampled background windows of five cells at slope zero, and at least
-    one positive background score. Before masking and sampling, a grid of
-    R traces and C frequency bins supplies (R - 4) × (C - 2 × edge) eligible
-    windows if both factors are positive. The median window also needs to
-    give a positive Gaussian noise variance relative to the SG window.
-    Failed background or Gaussian-scale estimates raise ``ValueError``.
+    parameters raise ``ValueError``. Window errors name both point counts if
+    an explicit width is below three points or the requested pair does not
+    define the Gaussian scale before shrinking. Invalid NFA errors give the
+    test count; the upper bound applies only when that count is positive.
+
+    Data limitations do not raise. Whitening leaves a zero-width IQ axis
+    unscaled. A constant trace yields no points. With fewer than 400 sampled
+    background windows at slope zero, calibration uses the available medians;
+    with none, it uses a white-noise scale of one. Source 2 yields no points
+    if its Gaussian scale or S noise floor cannot be estimated. If the median
+    window shrinks below three points or no cells remain after excluding
+    both frequency edges, the affected sources have zero tests and no points.
     """
     spectrum = inputs.spectrum
     n_traces, n_freq = spectrum.signals.shape
     step_mhz = abs(float(np.median(np.diff(spectrum.freqs * 1000.0))))
     _require_positive(step_mhz, "frequency spacing")
     sg, median = _frequency_windows(spectrum, params.signal, step_mhz)
-    validate_calibration_size(n_traces, n_freq, sg)
-    tests = float(n_traces * (n_freq - 2 * sg))
+    interior = max(0, n_freq - 2 * sg) if median >= 3 else 0
+    tests = float(n_traces * interior)
     threshold = _threshold(params.source1, tests, "source1")
     _validate_scan_options(params)
     slope = _slope_points(params.source2, spectrum, step_mhz)
     grid = _SignalGrid(step_mhz, sg, median)
     with inputs.stage_cache.lock:
-        tests2 = _scan_test_count(inputs, sg, slope)
+        tests2 = _scan_test_count(inputs, sg, slope) if interior else 0.0
         threshold2 = _threshold(params.source2.peaks, tests2, "source2")
         front = _front_for(inputs, grid)
-        source1 = _source1_for(inputs, front, params.source1, tests, threshold)
-        scan = _scan_for(inputs.stage_cache, front, source1, slope, params.source2.clip)
+        stage1 = (
+            _source1_for(inputs, front, params.source1, tests, threshold)
+            if tests
+            else None
+        )
+        scan = (
+            _scan_for(inputs.stage_cache, front, stage1, slope, params.source2.clip)
+            if stage1 is not None and tests2
+            else None
+        )
 
-    source2 = _source2_detection(
-        spectrum, params, grid, source1, scan, (tests2, threshold2)
+    source1 = (
+        stage1.detection
+        if stage1 is not None
+        else SourceDetection(
+            threshold, math.nan, front.noise, tests, _empty_points(spectrum)
+        )
     )
+    if stage1 is None or scan is None:
+        source2 = SourceDetection(
+            threshold2, math.nan, math.nan, tests2, _empty_points(spectrum)
+        )
+        signal = np.full(spectrum.signals.shape, np.nan, dtype=np.float32)
+        signal.setflags(write=False)
+    else:
+        source2 = _source2_detection(
+            spectrum, params, grid, stage1, scan, (tests2, threshold2)
+        )
+        signal = scan.signal
     return TwoToneDetection(
         params,
         sg,
@@ -556,8 +619,8 @@ def detect_twotone(
         sg,
         slope,
         front.magnitude,
-        scan.signal,
-        source1.detection,
+        signal,
+        source1,
         source2,
-        _combined_points(source1.detection.points, source2.points),
+        _combined_points(source1.points, source2.points),
     )

@@ -37,7 +37,7 @@ because `TwoLinePicker` needs it and analysis cannot import plotting.
 Qt 與 `make_twotone_pick_figure` 共用畫法，接收 `TwoTonePickDisplay`。
 `signal` 選擇來源 1 的 |z| 或來源 2 的 S。S 頻率兩端沒有數值的格子留白。
 灰階預設下限是門檻減一半突出度，上限是門檻。低於下限全白，從下限的淺灰漸變至上限的黑色。
-突出度不為正時，兩端都設為門檻，底圖只畫白與黑。`value_range` 可指定不同的上下限。
+突出度不為正時，兩端都設為門檻，底圖只畫白與黑。門檻或突出度無法算出時，沿用等待結果時的 0–1 灰階範圍。`value_range` 可指定不同的上下限。
 來源 1 用橙色，來源 2 用藍色，各可隱藏。`show_points=False` 暫時隱藏所有點與增減標記。
 Show erased area 疊出已擦除的格子，關閉 Show origin 則讓選區外的底圖留白。
 Show changes 畫點位增減與上一筆的掃掠範圍，`show_pointer` 畫尚未提交的筆刷範圍。

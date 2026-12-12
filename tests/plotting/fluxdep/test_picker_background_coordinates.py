@@ -16,6 +16,7 @@ from zcu_tools.analysis.fluxdep.twotone import (
     TwoTonePickResult,
     TwoTonePickState,
     TwoTonePickView,
+    make_twotone_state,
 )
 from zcu_tools.analysis.fluxdep.twotone_detect import (
     SourceDetection,
@@ -25,7 +26,11 @@ from zcu_tools.analysis.fluxdep.twotone_detect import (
     TwoToneInputs,
 )
 from zcu_tools.plotting.fluxdep.onetone import make_onetone_pick_figure
-from zcu_tools.plotting.fluxdep.twotone import TwoTonePickDisplay, TwoTonePickPlot
+from zcu_tools.plotting.fluxdep.twotone import (
+    TwoTonePickDisplay,
+    TwoTonePickPlot,
+    make_twotone_pick_figure,
+)
 
 
 @pytest.fixture(params=["forward", "reverse", "nonuniform", "nonuniform-reverse"])
@@ -216,6 +221,22 @@ def test_twotone_threshold_below_noise_draws_a_binary_cutoff(
     colors = image.to_rgba(np.array([-1.0, 0.0, 1.0]), bytes=True)
     np.testing.assert_array_equal(colors, [[255] * 4, [0, 0, 0, 255], [0, 0, 0, 255]])
     assert TwoTonePickDisplay.default_value_range(source) == (0.0, 0.0)
+
+
+def test_twotone_draws_z_with_finite_gray_limits_even_without_search_cells() -> None:
+    rng = np.random.default_rng(42)
+    signals = rng.normal(size=(5, 10)) + 1j * rng.normal(size=(5, 10))
+    inputs = TwoToneInputs(
+        FluxPickInputs(signals, np.arange(5.0), 4.0 + np.arange(10.0) / 1000)
+    )
+
+    figure = make_twotone_pick_figure(inputs, make_twotone_state(inputs))
+
+    background = figure.axes[0].get_images()[0]
+    data = background.get_array()
+    assert data is not None
+    assert not np.ma.getmaskarray(data).any()
+    assert background.get_clim() == (0.0, 1.0)
 
 
 def test_twotone_signal_and_point_visibility_are_independent(

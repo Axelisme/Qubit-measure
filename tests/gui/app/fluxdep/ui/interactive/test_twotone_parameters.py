@@ -7,8 +7,13 @@ from pathlib import Path
 
 import pytest
 from qtpy.QtCore import Qt
+from zcu_tools.analysis.fluxdep.line_state import FluxPickInputs
+from zcu_tools.analysis.fluxdep.twotone_detect import TwoToneInputs
 from zcu_tools.gui.app.fluxdep.controller import Controller
+from zcu_tools.gui.app.fluxdep.interactive import TwoTonePickContext
+from zcu_tools.gui.app.fluxdep.twotone import TwoTonePickPlugin
 from zcu_tools.gui.app.fluxdep.ui.interactive.find_points import FindPointsWidget
+from zcu_tools.gui.session.adapters.manual_owner_scheduler import ManualOwnerScheduler
 
 from tests.gui._qt_waits import qt_until
 from tests.gui._user_input import ComponentDriver
@@ -22,7 +27,26 @@ _FINISH = "fluxdep.picker.finish"
 
 @pytest.fixture
 def picker(twotone_controller: Controller, qapp) -> Iterator[ComponentDriver]:
-    widget = FindPointsWidget(twotone_controller.interactive.begin_twotone_pick("two"))
+    yield from _show_picker(
+        twotone_controller.interactive.begin_twotone_pick("two"), qapp
+    )
+
+
+@pytest.fixture
+def short_picker(twotone_inputs: TwoToneInputs, qapp) -> Iterator[ComponentDriver]:
+    base = twotone_inputs.spectrum
+    inputs = TwoToneInputs(
+        FluxPickInputs(base.signals[:5, :10], base.dev_values[:5], base.freqs[:10])
+    )
+    plugin = TwoTonePickPlugin(inputs)
+    context = TwoTonePickContext(
+        "short", plugin, plugin.open(ManualOwnerScheduler()), 0.9, 1.0
+    )
+    yield from _show_picker(context, qapp)
+
+
+def _show_picker(context: TwoTonePickContext, qapp) -> Iterator[ComponentDriver]:
+    widget = FindPointsWidget(context)
     widget.resize(1100, 900)
     widget.show()
     try:
@@ -95,3 +119,27 @@ def test_source1_nfa_threshold_rejection_and_window_points(
     picker.screenshot(tmp_path / "07-scroll-to-merge.png")
     assert picker.observe(object_name="fluxdep.picker.extent_traces").fully_visible
     assert picker.observe(object_name=_FINISH).fully_visible
+
+
+def test_short_spectrum_disables_unavailable_threshold_and_rejects_invalid_sg(
+    short_picker: ComponentDriver, tmp_path: Path
+) -> None:
+    _ready(short_picker)
+    short_picker.screenshot(tmp_path / "01-no-interior.png")
+    assert _point_summary(short_picker) == "Points: 0 · Hidden: 0"
+    for source in (1, 2):
+        field = short_picker.observe(
+            object_name=f"fluxdep.picker.source{source}_threshold"
+        )
+        assert not field.enabled
+        assert field.text == ""
+
+    sg = "fluxdep.picker.sg_window_mhz"
+    short_picker.enter_text(value="1", object_name=sg)
+    qt_until(
+        lambda: "SG 1 and median" in short_picker.observe(object_name=_STATUS).text,
+        label="invalid SG window rejected",
+    )
+    short_picker.screenshot(tmp_path / "02-rejected-sg.png")
+    assert short_picker.text_input(object_name=sg).text == ""
+    assert short_picker.observe(object_name=_FINISH).enabled

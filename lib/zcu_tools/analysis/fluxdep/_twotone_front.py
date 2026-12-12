@@ -20,22 +20,16 @@ def whiten_twotone(
 
     Smooth I and Q separately (quadratic SG), subtract a truncated running
     median, whiten each trace with the median-window lag, then subtract E.
-    Raise ValueError with row indices if either IQ noise axis has no width.
+    Leave any principal axis with no measurable width unscaled. Constant
+    traces return zero, without Savitzky–Golay roundoff at the edges.
     """
     raw = signals.astype(np.complex64)
+    raw[np.all(raw == raw[:, :1], axis=1)] = 0
     real = np.asarray(savgol_filter(raw.real, sg_window, 2, axis=-1), dtype=np.float32)
     imag = np.asarray(savgol_filter(raw.imag, sg_window, 2, axis=-1), dtype=np.float32)
     real = np.ascontiguousarray(real - _truncated_median(real, median_window))
     imag = np.ascontiguousarray(imag - _truncated_median(imag, median_window))
-    z, invalid_axes = _whiten(real, imag, median_window)
-    if invalid_axes.any():
-        minor = np.flatnonzero(invalid_axes[:, 0]).tolist()
-        major = np.flatnonzero(invalid_axes[:, 1]).tolist()
-        raise ValueError(
-            "Band-passed noise must have width on both IQ axes (use complex IQ, not amplitude or real-only input). "
-            f"Degenerate principal axes, by trace index: minor {minor}, major {major}"
-        )
-    return z
+    return _whiten(real, imag, median_window)
 
 
 @njit(cache=True, inline="always")
@@ -92,8 +86,8 @@ def _truncated_median(a: NDArray[np.float32], window: int) -> NDArray[np.float32
 @njit(cache=True)
 def _noise_transform(
     real: NDArray[np.float32], imag: NDArray[np.float32], lag: int
-) -> tuple[NDArray[np.float64], NDArray[np.bool_]]:
-    """Fit robust widths of lag differences; report unidentifiable axes."""
+) -> NDArray[np.float64]:
+    """Fit robust widths of lag differences; use unit width if undefined."""
     vr = real[lag:] - real[:-lag]
     vi = imag[lag:] - imag[:-lag]
     abs_v = np.empty(len(vr), np.float64)
@@ -105,21 +99,20 @@ def _noise_transform(
     deltas = np.empty((2, int(keep.sum())), np.float64)
     deltas[0] = vr[keep]
     deltas[1] = vi[keep]
-    transform = np.zeros((2, 2), np.float64)
-    invalid = np.ones(2, np.bool_)
     if deltas.shape[1] < 2:
-        return transform, invalid
+        return np.eye(2, dtype=np.float64)
+    transform = np.zeros((2, 2), np.float64)
     _, axes = np.linalg.eigh(np.cov(deltas))
     for k in range(2):
         direction = axes[:, k]
         projected = deltas[0] * direction[0] + deltas[1] * direction[1]
         width = 1.4826 * np.median(np.abs(projected - np.median(projected)))
-        if width > 0.0 and math.isfinite(width):
-            # The sqrt(2) from lag differences cancels the sqrt(2) that puts
-            # the two-axis noise power at one.
-            transform += np.outer(direction, direction) / width
-            invalid[k] = False
-    return transform, invalid
+        # The sqrt(2) from lag differences cancels the sqrt(2) that puts
+        # the two-axis noise power at one. Never amplify roundoff on a silent axis.
+        if not (width > 0.0 and math.isfinite(width)):
+            width = 1.0
+        transform += np.outer(direction, direction) / width
+    return transform
 
 
 @njit(cache=True)
@@ -170,18 +163,14 @@ def _background(
 @njit(cache=True, nogil=True, parallel=True)
 def _whiten(
     real: NDArray[np.float32], imag: NDArray[np.float32], lag: int
-) -> tuple[NDArray[np.complex64], NDArray[np.bool_]]:
+) -> NDArray[np.complex64]:
     out = np.empty(real.shape, np.complex64)
-    invalid_axes = np.zeros((real.shape[0], 2), np.bool_)
     for i in prange(real.shape[0]):
-        transform, invalid = _noise_transform(real[i], imag[i], lag)
-        if invalid.any():
-            invalid_axes[i] = invalid
-            continue
+        transform = _noise_transform(real[i], imag[i], lag)
         row_real = real[i].astype(np.float64)
         row_imag = imag[i].astype(np.float64)
         white_real = row_real * transform[0, 0] + row_imag * transform[0, 1]
         white_imag = row_real * transform[1, 0] + row_imag * transform[1, 1]
         center_real, center_imag = _background(white_real, white_imag)
         out[i] = (white_real - center_real) + 1j * (white_imag - center_imag)
-    return out, invalid_axes
+    return out

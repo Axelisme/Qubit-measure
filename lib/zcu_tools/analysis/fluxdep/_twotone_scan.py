@@ -352,17 +352,14 @@ def _noise_sample(field: _ScanField, flat: NDArray[np.int64]) -> NDArray[np.floa
     return sample
 
 
-def _noise_floor(field: _ScanField, edge: int) -> float:
+def _noise_floor(field: _ScanField) -> float:
     rows, cols = field.iq[0].shape
     count = min(_NOISE_SAMPLES, rows * cols)
     flat = np.random.default_rng(0).choice(rows * cols, size=count, replace=False)
     sample = _noise_sample(field, flat)
     positive = sample[np.isfinite(sample) & (sample > 0)]
     if not positive.size:
-        raise ValueError(
-            f"source2 noise floor is undefined for a {rows}×{cols + 2 * edge} spectrum: "
-            f"needs at least 1 positive score, but got 0 from {count} sampled cells"
-        )
+        return math.nan
     return float(np.median(np.sqrt(positive)))
 
 
@@ -370,24 +367,24 @@ def scan_windows(
     z: NDArray[np.complex64],
     exclude: NDArray[np.bool_],
     max_slope: int,
-    edge: int,
 ) -> tuple[NDArray[np.float32], NDArray[np.int8], float]:
     """Return interior sqrt(power), winning window indices and the noise floor.
 
     Cells without a qualifying window are filled with the noise floor and
     have window index -1. The floor is the median positive sqrt(power) from
     up to 4,000 sampled cells, using the looser unweighted center check.
+    With no positive scores, the floor and unfilled cells are NaN.
     """
     iq = (np.ascontiguousarray(z.real), np.ascontiguousarray(z.imag))
     rows, cols = z.shape
     # Larger slopes can never fit a valid window, but the confidence threshold
     # still reflects the requested number of slopes.
     slope = min(max_slope, (cols - 1) // (MIN_CELLS - 1))
-    kappa = calibrate_windows(iq, slope, exclude, edge)
+    kappa = calibrate_windows(iq, slope, exclude)
     power = _direction_power(iq, slope)
     confident = power > np.float32(math.log(1000 * (2 * max_slope + 1)))
     field = _ScanField(iq, power, confident, kappa, slope)
-    noise = _noise_floor(field, edge)
+    noise = _noise_floor(field)
     chunks = min(get_num_threads(), 2 * slope + 1)
     scores = np.full((chunks, rows, cols), -np.inf, np.float32)
     windows = np.full((chunks, rows, cols), -1, np.int8)

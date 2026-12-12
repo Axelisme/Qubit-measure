@@ -32,23 +32,25 @@ from zcu_tools.analysis.fluxdep.twotone_detect import (
     TwoToneDetectorParams,
     TwoToneInputs,
 )
+from zcu_tools.plotting.fluxdep.twotone import TwoTonePickDisplay
 
 _DEFAULT_PARAMS = TwoToneDetectorParams()
 
 
 def _nfa_editor(label: str, nfa: float, tests: float) -> widgets.BoundedFloatText:
+    exponent = -math.log10(nfa)
     return widgets.BoundedFloatText(
         description=f"{label} NFA = 10^-x",
-        value=-math.log10(nfa),
-        min=-math.log10(tests),
+        value=exponent,
+        min=-math.log10(tests) if tests else exponent,
         max=-math.log10(math.ulp(0.0)),
+        disabled=tests == 0,
         style={"description_width": "initial"},
     )
 
 
 def _color_limits(source: SourceDetection) -> tuple[float, float]:
-    top = source.threshold
-    bottom = top - source.prominence / 2
+    bottom, top = TwoTonePickDisplay.default_value_range(source)
     if bottom >= top:
         # Nonpositive prominence leaves no gray band below the height threshold.
         bottom = float(np.nextafter(np.float32(top), np.float32(-np.inf)))
@@ -61,9 +63,11 @@ class InteractiveFindPoints:
     Give complex IQ samples in device-major order, native device coordinates,
     and an evenly spaced frequency axis in GHz. The selection starts full.
     Params go to the detector; brush_width is a normalized radius in [0, 0.1].
-    Each NFA control edits the exponent x in NFA = 10**(-x).
-    Invalid spectra, detector params or radius raise ValueError. Without an
-    active widget backend (e.g. ``%matplotlib widget``), raise RuntimeError.
+    Each NFA control edits the exponent x in NFA = 10**(-x) and is disabled
+    if its source has no cells to test. Degenerate data can yield empty
+    selections without raising. Invalid spectrum shape, detector params or
+    radius raise ValueError. Without an active widget backend (e.g.
+    ``%matplotlib widget``), raise RuntimeError.
     """
 
     def __init__(

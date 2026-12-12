@@ -24,9 +24,12 @@
 ## J3 自動起點
 
 把複數 IQ 訊號排成 `(device, frequency)`，頻率軸用等距的 GHz，device 軸保留儀器原單位。
-白化需要帶通後的 IQ 雜訊在兩個主軸上都有寬度；只提供振幅或純實數不適用。
-來源 2 還需要至少 400 個可取樣的零斜率背景窗和可估計的雜訊水準。相對於 SG 窗，中位數窗太短時，Gaussian 雜訊尺度也可能無法估計。這些情況會報 `ValueError`。
-`detect_twotone` 回傳依 device 排序的合併點、各來源的點和門檻、突出度、雜訊水準、檢定數。`z_magnitude` 與 `source2_signal` 是兩個來源的評分圖；後者的頻率邊緣是 NaN。
+IQ 主軸的雜訊寬度為 0 時，白化不縮放該軸。純實數譜仍可找點，常數 trace 不出點。
+來源 2 取不到 400 個零斜率背景窗時，用已有的樣本取中位數；沒有樣本就用白雜訊基準 κ＝1。
+縮窗後中位數窗少於 3 點或扣掉頻率邊緣後沒有格子時，受影響的來源不出點，檢定數為 0。
+縮窗後無法估計 Gaussian 雜訊尺度，或無法估計 S 的雜訊水準時，只有來源 2 不出點。
+使用者填的 SG 或中位數視窗換算後少於 3 點，或兩個視窗的比例使 Gaussian 雜訊尺度無法定義，仍會報 `ValueError` 並列出兩個視窗點數。這些檢查在自動縮窗前執行。
+`detect_twotone` 回傳依 device 排序的合併點、各來源的點和門檻、突出度、雜訊水準、檢定數。`z_magnitude` 與 `source2_signal` 是兩個來源的評分圖，算不出的格子和 S 的頻率邊緣都是 NaN。
 改參數時沿用同一個 `TwoToneInputs`。只改來源 2 的取點條件或合併條件時，不重掃。改來源 1 的取點條件、限幅、斜率上限或訊號處理的有效視窗時，會重掃。
 
 ```python fragment
@@ -45,7 +48,7 @@ source1 = replace(result.params.source1, nfa=2.0)
 updated_result = detect_twotone(inputs, replace(result.params, source1=source1))
 ```
 
-NFA 是一張純雜訊譜的預期誤報數；提高 NFA 會降低高度門檻。NFA 必須大於零，且不能超過該來源的檢定數。
+NFA 是一張純雜訊譜的預期誤報數；提高 NFA 會降低高度門檻。NFA 必須為有限正數；檢定數大於零時，NFA 不能超過它。
 
 ## 輸入與能階契約
 
@@ -56,7 +59,7 @@ GUI 的輸入驗證與 readonly 查詢共用該 reader。
 非空 pairs 與動態類別（含空列表）需要 M；基本空列表與空 mapping 可直接驗證。
 `validate_transition_levels` 與 compilation 共用類別順序，拒絕未知類別、動態 order 不在 2..M-1 與索引不在 0..M-1。
 `count_max_evals` 為 simulation 回最少能階數，包含非空 pair 最大索引 +1 與動態 order +1；空類別不增加計算量。GUI overlay 與 Notebook least-squares 都引用這個契約。
-OneTone detector、brush radius 與跨譜 distance 的固定範圍由各模組定義。TwoTone 偵測器以實際譜的檢定數驗證 NFA 上限。
+OneTone detector、brush radius 與跨譜 distance 的固定範圍由各模組定義。TwoTone 偵測器只在有檢定格子時驗證 NFA 上限。
 
 ## 邊界
 

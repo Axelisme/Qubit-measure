@@ -308,16 +308,21 @@ class TwoToneParameterPanel(QtWidgets.QWidget):
         result = self._source_detection(source)
         exponent = -math.log10(peaks.nfa) if 0 < peaks.nfa < math.inf else None
         self._set_field(f"{key}_nfa", 0.0 if exponent == 0 else exponent)
-        self._set_field(
-            f"{key}_threshold", result.threshold if result is not None else None
+        threshold = (
+            result.threshold if result is not None and result.tests > 0 else None
         )
+        self._set_field(f"{key}_threshold", threshold)
         prominence = peaks.prominence
-        if prominence is None and result is not None:
+        if (
+            prominence is None
+            and result is not None
+            and math.isfinite(result.prominence)
+        ):
             prominence = result.prominence
         self._set_field(f"{key}_prominence", prominence, placeholder="Auto")
         self._set_field(f"{key}_max_fwhm_mhz", peaks.max_fwhm_mhz)
         self._fields[f"{key}_nfa"].setEnabled(result is not None)
-        self._fields[f"{key}_threshold"].setEnabled(result is not None)
+        self._fields[f"{key}_threshold"].setEnabled(threshold is not None)
 
     def _set_window(self, key: str, value: float | None, points: int | None) -> None:
         self._set_field(key, value, placeholder="Auto")

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal, overload, override
@@ -33,6 +34,8 @@ from .palette import (
     REMOVED_MARKER,
 )
 
+_PENDING_VALUE_RANGE = (0.0, 1.0)
+
 
 @dataclass(frozen=True)
 class TwoTonePickDisplay:
@@ -61,8 +64,12 @@ class TwoTonePickDisplay:
         """Return (threshold − prominence/2, threshold) in σ_new.
 
         Pass source 1 for |z| and source 2 for S. A nonpositive prominence
-        puts both limits at the threshold, a white/black cutoff.
+        puts both limits at the threshold, a white/black cutoff. If the
+        threshold or prominence is not finite, use the pending range (0, 1)
+        to display any scores that are available.
         """
+        if not (math.isfinite(source.threshold) and math.isfinite(source.prominence)):
+            return _PENDING_VALUE_RANGE
         return source.threshold - max(0.0, source.prominence) / 2, source.threshold
 
 
@@ -240,7 +247,7 @@ class TwoTonePickPlot:
     ) -> None:
         if detection is None:
             signal = np.full(state.mask.shape, np.nan)
-            lower, upper = display.value_range or (0.0, 1.0)
+            lower, upper = display.value_range or _PENDING_VALUE_RANGE
         else:
             if display.signal == "z":
                 signal = detection.z_magnitude
