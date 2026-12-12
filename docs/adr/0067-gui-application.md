@@ -10,7 +10,7 @@ status: accepted
 
 **例子。** Measure 的 GUI 和 remote 透過 `Controller` 與窄 control ports 共用應用入口。畫面預覽、canvas、焦點與 renderer 由 Qt 前端持有。
 
-**邊界。** 共用 owner 不表示開放相同的 remote commands。Dispersive 的 remote 入口目前只讀；Fluxdep 與 Measure 的 remote 各自呼叫與 GUI 相同的 owning commands。本篇不規定各 app 的 run loop。傳輸、診斷投遞與 wire 契約見 [[0068]]。
+**邊界。** 只有 Measure 提供 remote，並呼叫與 GUI 相同的 owning commands。Fluxdep 與 Dispersive 只提供本機 GUI。本篇不規定各 app 的 run loop。傳輸、診斷投遞與 wire 契約見 [[0068]]。
 
 **依據。** 前端若各自管理業務狀態，相同操作就可能走不同的驗證與寫入路徑。共用入口與各前端分工見 [Measure owners](../../lib/zcu_tools/gui/app/measure/README.md#owners) 及下列各節。
 
@@ -38,7 +38,7 @@ State 或 owning service 公開唯讀投影，State 的提交由單一 owner loo
 
 Measure 的 library editor 交未 lower 的 schema 與固定 capture，ContextService 用 app 注入的 callbacks 準備 ModuleSpec／WaveformSpec，再提交一筆 library structure change。Rename 不級聯修改引用。WritebackDraft 用分析來源的固定 capture 求值，再依提案順序交 concrete items。Preview 顯示當下位置；Apply 從當下的 `read_context().target` 取得目的地，由 ContextService 驗證、綁定資源並交共用 executor。未開 entry 可 Preview，非空 Apply 在 append 前拒絕；空歷史環境本身不阻擋寫回。Receipt 的 destination 不含 kind，已提交的 entry_name 是字串。提交順序、版本和 committed index 見 [[0063]]、[Session README](../../lib/zcu_tools/gui/session/README.md) 及 [Writeback Apply](../../lib/zcu_tools/gui/app/measure/writeback/README.md#apply)。GUI 依 committed index 標記 draft item ID，再原樣拋出 producer cause，保留 wire 分類。Parameter metadata 整份替換為 `{stderr: x}`，沒有 stderr 時為 `{}`，不保存來源、kind、run_id 或時間。Module 只保存 Spec，不保存 per-leaf stderr 或來源。Accepted 事件與 Record 的事件引用仍保留。提案、Form draft 與 selected Apply 見 [[0008]]、[[0065]]；分包不改權限、busy admission、欄位驗證、成功前綴或錯誤分類。
 
-元件與 device 共用有序 alias 表。每列可寫名稱或以 `$` 引用前列，不做 kind 或名稱可用性預驗。Global 與 point 的表獨立，建 point 時複製，之後不繼承。兩處缺檔都當空，不建檔、不 fallback；缺參數檔仍是錯誤。`apply_alias_rows` 先驗整表，指定目前 focus label 才寫 point，None 寫 global，保存成功才安裝 rows、revision 並發布 fact。Startup 必須先開 entry，不暫存 rows，也沒有 memory-only rows 或 presets。Framework 不反向 import `zcu_lab`。`read_context` 固定參數、library、storage 和全表；Tab、GUI adapter、Run、Load 與 template create 共用這條讀取路徑，不宣告角色。具名 override 只改當次 capture，裸 `$alias` 讀名稱，欄位路徑由讀取 owner 驗證。EMPTY 無覆寫保留 app 的 context-free／deferred 路徑，非空覆寫拒絕。Notebook 仍可宣告 role kind 並提供 bindings。同步與缺檔衝突見 [[0063]]、[[0081]] 及 [Session environment](../../lib/zcu_tools/gui/session/README.md#contextsession-environment-與-run-snapshot)。
+元件與 device 共用有序 alias 表。每列可寫名稱或以 `$` 引用前列，不做 kind 或名稱可用性預驗。Global 與 point 的表獨立，建 point 時複製，之後不繼承。兩處缺檔都當空，不建檔、不 fallback；缺參數檔仍是錯誤。`apply_aliases` 先驗有序 mapping，指定目前 focus label 才寫 point，None 寫 global。保存成功才安裝表與 revision 並發布 fact。Startup 必須先開 entry，不暫存 aliases，也不提供只存在記憶體的表或預設表。Framework 不反向 import `zcu_lab`。`read_context` 固定參數、library、storage 和全表；Tab、GUI adapter、Run、Load 與 template create 共用這條讀取路徑，不宣告角色。具名 override 只改當次 capture，裸 `$alias` 讀名稱，欄位路徑由讀取 owner 驗證。EMPTY 無覆寫保留 app 的 context-free／deferred 路徑，非空覆寫拒絕。Notebook 直接使用元件名讀取參數，不從 alias 表選元件。同步與缺檔衝突見 [[0063]]、[[0081]] 及 [Session environment](../../lib/zcu_tools/gui/session/README.md#contextsession-environment-與-run-snapshot)。
 
 Measure 與 workflows 共用 `gui.session.ui.alias_panel`。Inspect 三頁可選 Active documents 或 Entry template，有效編輯寫入所選位置，New library entry 也固定該位置的 capture。寫入失敗保留輸入和舊檔。同 target 更新保留 dirty draft 和原 revision；切換來源或關閉才丟棄未提交輸入。選了 point 時，entry 的明確寫入更新 cache 和 revision 並發非作用中通知，外部 reload 則只發 file status。Tab 不顯示角色列。來源變化不刷新 tab；Refresh 保留 authored inputs，Reset 重算 defaults，兩者都重新 capture。Run 用 tab 目前有效的 Form 與固定來源；FIT、interactive、Post 和 Writeback 求值用結果的固定來源。Save 以目前 roots 與 Run 記錄的名稱定目的地。其餘來源與 draft 契約見 [Measure 的 sources and workflow](../../lib/zcu_tools/gui/app/measure/README.md#sources-and-workflow)、[[0063]]、[[0065]]。
 

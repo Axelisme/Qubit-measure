@@ -3,11 +3,12 @@
 from collections.abc import Callable, Generator, Iterator, MutableMapping
 from contextlib import contextmanager
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from hashlib import sha256
 from io import StringIO
 from pathlib import Path
 from tempfile import NamedTemporaryFile
+from typing import TYPE_CHECKING
 
 from filelock import FileLock
 from pydantic import BaseModel, ConfigDict, TypeAdapter
@@ -20,6 +21,9 @@ from zcu_tools.utils import atomic_replace
 from ..document_store import ConflictError, DocumentRevision
 from ..file_lock import lock_path_for
 
+if TYPE_CHECKING:
+    from .alias_table import AliasTable
+
 type AliasValue = str | list[str]
 """An authored or resolved scalar name or ordered name list; empty means unbound."""
 
@@ -31,8 +35,8 @@ class EntryAliases(BaseModel):
     An empty string is unbound; $ links keep their original text. An empty
     mapping is an explicitly saved empty table, distinct from a missing file.
     Non-string keys or elements raise ValidationError; null/numbers never coerce.
-    Syntax, backward links and component resolution belong to the caller's
-    alias table owner, not this storage representation.
+    This model checks shape only. File codecs use AliasTable to check syntax
+    and backward links. Component resolution is not part of file I/O.
     """
 
     model_config = ConfigDict(strict=True, extra="forbid")
@@ -45,9 +49,10 @@ class AliasReadResult:
 
     aliases is the parsed table, or an empty table for missing/invalid content.
     revision hashes the exact observed bytes, including invalid content; None
-    means absent only. error is the original decoding/header/schema exception,
-    or None for a valid table or missing file. Callers must raise error before
-    consuming aliases. Filesystem errors other than absence are not deferred.
+    means absent only. error is the original decoding, header, schema or alias
+    syntax exception, or None for a valid table or missing file. Callers must
+    raise error before consuming aliases. Filesystem errors other than absence
+    are not deferred.
     """
 
     aliases: EntryAliases
@@ -55,10 +60,17 @@ class AliasReadResult:
     error: Exception | None = None
 
     def require_valid(self) -> EntryAliases:
-        """Return this observation's table, or raise its deferred format error."""
+        """Return the authored data or raise the deferred content error."""
         if self.error is not None:
             raise self.error
         return self.aliases
+
+    def require_table(self) -> "AliasTable":
+        """Build an independent table from the authored aliases without rereading.
+
+        Raise the original content error if the observation failed.
+        """
+        return _alias_table(self.require_valid())
 
 
 class _AliasRows(MutableMapping[str, AliasValue]):
@@ -100,11 +112,11 @@ class AliasFile(_AliasRows):
     """An authored alias mapping bound to one global or point aliases.yaml.
 
     Construction reads only source, once. Missing files give an empty table and
-    revision None; format errors are deferred in read().error. Other I/O errors
-    raise. Mapping writes stage changes on this handle until save(). Mapping
-    reads use the staged values and copy any lists; assign a revised list to
-    change its items. table and read() describe only the committed observation.
-    This handle validates file format; session alias syntax belongs to callers.
+    revision None. Format and alias syntax errors are deferred in read().error.
+    Other I/O errors raise. Mapping writes stage changes on this handle until
+    save(). Mapping reads use the staged values and copy any lists; assign a
+    revised list to change its items. table and read() describe only the
+    committed observation.
     """
 
     def __init__(
@@ -141,21 +153,20 @@ class AliasFile(_AliasRows):
 
     @property
     def table(self) -> EntryAliases:
-        """Copy the held authored table or raise its format error, without I/O."""
+        """Copy the held authored table or raise its content error, without I/O."""
         return self._observation.require_valid().model_copy(deep=True)
 
     def read(self) -> AliasReadResult:
         """Return an isolated copy of the held observation, without I/O."""
         observed = self._observation
-        return AliasReadResult(
-            observed.aliases.model_copy(deep=True), observed.revision, observed.error
-        )
+        return replace(observed, aliases=observed.aliases.model_copy(deep=True))
 
     def save(self, aliases: EntryAliases | None = None) -> DocumentRevision:
         """Validate and atomically save the staged table, retaining its order.
 
         Without aliases, unchanged values are a no-op and changed values require
-        the observed file revision to match. Conflict, validation and I/O errors
+        the observed file revision to match. Invalid ordered syntax raises
+        AliasSyntaxError without writing. Conflicts, validation and I/O errors
         keep the manual draft. An explicit aliases argument replaces the complete
         table, including a known invalid file. For handles opened with a
         replacement revision check, it must match the observed revision.
@@ -184,6 +195,7 @@ class AliasFile(_AliasRows):
         """Yield freshly read rows and commit them on successful block exit.
 
         Body, validation and I/O errors preserve the committed observation.
+        Invalid ordered syntax raises AliasSyntaxError without writing.
         Changed rows require the same file revision at commit; an empty edit
         adopts the latest valid observation. Nested blocks or unsaved manual
         changes raise RuntimeError on entry.
@@ -235,19 +247,17 @@ class AliasFile(_AliasRows):
                             copied.model_dump()
                         ),
                     )
-            revision = save_entry_aliases(self._source, copied)
-            self._observation = AliasReadResult(copied, revision)
-        return revision
+            observation = _write_entry_aliases(self._source, copied)
+            self._observation = observation
+        return observation.revision
 
     def refresh(self, *, strict: bool = False) -> bool:
         """Reread only this file; report ordered content or validity changes.
 
-        Lax mode installs deferred format errors. Strict mode raises those
-        errors without installation. I/O failures always retain the observation.
+        Lax mode installs deferred format and syntax errors. Strict mode raises
+        those errors without installation. I/O failures always retain the observation.
         Header/comment-only changes and missing/valid-empty transitions return
         False but update revision. Two invalid observations compare byte hashes.
-        Session syntax validation is not performed; use a fresh candidate for
-        extra admission rules rather than refreshing an installed handle.
         A manual or active block edit must finish before refresh.
         """
         if self._draft is not None or self._editing:
@@ -272,19 +282,19 @@ def read_entry_aliases(source: Path) -> AliasReadResult:
     """Observe aliases once, retaining content errors and the same bytes hash.
 
     Missing source yields an empty table and revision=None. Invalid UTF-8,
-    YAML, header or schema yields the original error with an empty table, not a
-    valid fallback. Other I/O errors propagate. No files are written.
+    YAML, header, schema or alias syntax yields the original error with an empty
+    table, not a valid fallback. Other I/O errors propagate. No files are written.
     """
     try:
         content = source.read_bytes()
     except FileNotFoundError:
-        return AliasReadResult(
-            EntryAliases(aliases={}), DocumentRevision(source.resolve(), None)
-        )
+        empty = EntryAliases(aliases={})
+        return AliasReadResult(empty, DocumentRevision(source.resolve(), None))
     revision = DocumentRevision(source.resolve(), sha256(content).hexdigest())
     try:
         raw = YAML(typ="safe").load(content.decode("utf-8"))
-        aliases = parse_entry_aliases(raw, source=source)
+        aliases = _parse_alias_document(raw, source=source)
+        _alias_table(aliases)
     except (ValueError, YAMLError) as error:
         return AliasReadResult(EntryAliases(aliases={}), revision, error)
     return AliasReadResult(aliases, revision)
@@ -295,8 +305,9 @@ def load_entry_aliases(source: Path) -> EntryAliases | None:
 
     Return None only when source does not exist. Accept forward 1.x minors.
     Bad headers raise FormatError/VersionError; malformed structure or non-string
-    elements raise ValidationError/ValueError or a YAML parser error. Other I/O
-    failures propagate. No fallback, component lookup or file writes occur.
+    elements raise ValidationError/ValueError or a YAML parser error. Invalid
+    ordered syntax raises AliasSyntaxError. Other I/O failures propagate.
+    No fallback, component lookup or file writes occur.
     """
     aliases, _ = load_entry_aliases_with_revision(source)
     return aliases
@@ -324,7 +335,14 @@ def parse_entry_aliases(raw: object, *, source: Path) -> EntryAliases:
     raw is an external document; source labels diagnostics. No I/O occurs.
     Preserve authored row/element order and strict strings, as load_entry_aliases does.
     Invalid headers, missing rows or non-string elements raise ValueError.
+    Invalid ordered syntax raises AliasSyntaxError.
     """
+    aliases = _parse_alias_document(raw, source=source)
+    _alias_table(aliases)
+    return aliases
+
+
+def _parse_alias_document(raw: object, *, source: Path) -> EntryAliases:
     document = TypeAdapter(YamlMap).validate_python(raw, strict=True)
     validate_header(
         document,
@@ -337,16 +355,29 @@ def parse_entry_aliases(raw: object, *, source: Path) -> EntryAliases:
     return EntryAliases.model_validate({"aliases": document["aliases"]})
 
 
+def _alias_table(aliases: EntryAliases) -> "AliasTable":
+    # AliasTable uses this module's AliasValue; import after module initialization.
+    from .alias_table import AliasTable
+
+    return AliasTable(aliases.aliases)
+
+
 def save_entry_aliases(destination: Path, aliases: EntryAliases) -> DocumentRevision:
     """Replace destination with zcu.aliases 1.0 and this authored table.
 
-    The parent must exist. Strict scalar/list data is validated before I/O. Write a
-    sibling temporary, close it, then atomically replace the destination. I/O
-    failures propagate and retain the old destination; cleanup removes the
+    The parent must exist. Validate strict scalar/list data and raise
+    AliasSyntaxError for invalid ordered syntax before replacing any bytes.
+    Write a sibling temporary, close it, then atomically replace the destination.
+    I/O failures propagate and retain the old destination; cleanup removes the
     temporary. Return the version of the exact bytes written. No lock,
     multiwriter merge or power-loss guarantee is provided.
     """
+    return _write_entry_aliases(destination, aliases).revision
+
+
+def _write_entry_aliases(destination: Path, aliases: EntryAliases) -> AliasReadResult:
     validated = EntryAliases.model_validate(aliases.model_dump())
+    _alias_table(validated)
     document = TypeAdapter(YamlMap).validate_python(
         {
             "format": "zcu.aliases",
@@ -373,4 +404,5 @@ def save_entry_aliases(destination: Path, aliases: EntryAliases) -> DocumentRevi
     finally:
         if temporary is not None:
             temporary.unlink(missing_ok=True)
-    return DocumentRevision(destination.resolve(), sha256(content).hexdigest())
+    revision = DocumentRevision(destination.resolve(), sha256(content).hexdigest())
+    return AliasReadResult(validated, revision)

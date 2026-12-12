@@ -8,6 +8,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 from zcu_tools.simulate.evolution import (
+    CoherenceGroup,
     EnvelopeSpec,
     FluxSchedule,
     ModelSource,
@@ -30,7 +31,11 @@ from .accuracy_cases import (
     timeline,
 )
 from .guard_edge_cases import EDGE_FAMILIES, guard_edge_case
-from .interaction_reference import interaction_reference
+from .interaction_reference import (
+    RecyclingLines,
+    add_common_bath_recycling,
+    interaction_reference,
+)
 from .reference import SolverTolerances, converged_reference, density_error
 
 pytestmark = pytest.mark.sim
@@ -101,6 +106,48 @@ def _assert_lab_parity(
         )
     )
     assert error <= 2e-6, f"{name}: density error {error:.9g} > 2e-6"
+
+
+@pytest.mark.parametrize("line_count", range(1, 7))
+def test_common_bath_recycling_matches_dense_jumps(line_count: int) -> None:
+    rng = np.random.default_rng(9421 + line_count)
+    size = 8
+    energies = np.sort(rng.uniform(0, 10, size))
+    gaps = energies[:, None] - energies[None, :]
+    groups: list[CoherenceGroup] = []
+    dense_jumps = []
+    # Generate separate groups and force shared endpoints for both directions.
+    # The recycling formula itself is not limited to SecularModel's matching groups.
+    for repeat_endpoint in range(2):
+        targets = rng.integers(0, size // 2, size=line_count)
+        sources = rng.integers(size // 2, size, size=line_count)
+        repeated = (targets, sources)[repeat_endpoint]
+        if line_count > 1:
+            repeated[1] = repeated[0]
+        amplitudes = rng.normal(size=line_count) + 1j * rng.normal(size=line_count)
+        if line_count > 1:
+            amplitudes[-1] *= 1e-9
+        dense = np.zeros((size, size), dtype=np.complex128)
+        np.add.at(dense, (targets, sources), amplitudes)
+        dense_jumps.append(dense)
+        groups.append(
+            tuple(
+                (int(a), int(b), complex(c))
+                for a, b, c in zip(targets, sources, amplitudes, strict=True)
+            )
+        )
+    lines = RecyclingLines.from_groups(tuple(groups), gaps)
+    for time in rng.uniform(0, 100, size=4):
+        random = rng.normal(size=(size, size)) + 1j * rng.normal(size=(size, size))
+        state = (random + random.conj().T) / 2
+        phase = np.exp(2j * np.pi * gaps * time)
+        expected = np.zeros_like(state)
+        for jump in dense_jumps:
+            rotated = jump * phase
+            expected += rotated @ state @ rotated.conj().T
+        derivative = np.zeros_like(state)
+        add_common_bath_recycling(float(time), state, derivative, lines)
+        np.testing.assert_allclose(derivative, expected, rtol=0, atol=1e-13)
 
 
 def test_resonant_rabi_matches_analytic_lab_density() -> None:

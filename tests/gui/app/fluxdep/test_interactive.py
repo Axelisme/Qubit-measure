@@ -9,6 +9,7 @@ from typing import Literal
 
 import numpy as np
 import pytest
+from zcu_tools.analysis.fluxdep.stroke import BrushPoint, BrushStroke
 from zcu_tools.gui.app.fluxdep.controller import Controller
 from zcu_tools.gui.app.fluxdep.event_bus import (
     InteractiveChangedPayload,
@@ -214,7 +215,7 @@ def test_inspect_exposes_onetone_and_selection_without_consuming_undo(
     active = controller.interactive.inspect()
     assert active is not None and active.context is one
     assert active.kind == "onetone" and active.spectrum_name == "sample"
-    one.plugin.execute_command(one.session, "set_threshold", {"threshold": 0.5})
+    one.plugin.set_threshold.execute(one.session, 0.5)
     assert one.session.can_undo()
     assert controller.interactive.inspect() == active
     assert one.session.can_undo()
@@ -372,9 +373,7 @@ def test_selection_cancel_callback_keeps_editable_successor(controller: Controll
         with pytest.raises(FailedPreconditionError, match="closed"):
             old.session.ensure_input_open()
         current = successors[0]
-        current.plugin.execute_command(
-            current.session, "set_min_distance", {"min_distance": 0.01}
-        )
+        current.plugin.set_min_distance.execute(current.session, 0.01)
         assert current.session.snapshot().min_distance == 0.01
     finally:
         subscription.unsubscribe()
@@ -599,10 +598,9 @@ def test_twotone_reuse_kind_switch_and_terminal_publication(twotone_controller):
     assert owner.begin_twotone_pick("two") is context
     with pytest.raises(FailedPreconditionError):
         line.session.undo()
-    context.plugin.execute_command(
+    context.plugin.stroke.execute(
         context.session,
-        "stroke",
-        {"vertices": [[-1.0, 4.5], [1.0, 5.1]], "width": 0.04, "mode": "select"},
+        BrushStroke((BrushPoint(-0.8, 4.56), BrushPoint(-0.3, 4.71)), 0.04, "erase"),
     )
     expected = analyze_twotone_pick(context.plugin.inputs, context.session.snapshot())
     assert expected.dev_values.size > 0
@@ -749,7 +747,7 @@ def test_onetone_reuse_kind_switch_and_terminal_publication(onetone_controller):
     assert owner.begin_onetone_pick("one") is context
     with pytest.raises(FailedPreconditionError):
         line.plugin.actions.swap.execute(line.session, None)
-    context.plugin.execute_command(context.session, "set_threshold", {"threshold": 0.1})
+    context.plugin.set_threshold.execute(context.session, 0.1)
     from zcu_tools.analysis.fluxdep.onetone import analyze_onetone_pick
 
     expected = analyze_onetone_pick(context.plugin.inputs, context.session.snapshot())

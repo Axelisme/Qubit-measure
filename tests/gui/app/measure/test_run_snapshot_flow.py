@@ -23,7 +23,6 @@ from zcu_tools.gui.app.measure.controller import Controller
 from zcu_tools.gui.app.measure.registry import Registry
 from zcu_tools.gui.app.measure.state import State
 from zcu_tools.gui.event_bus import BaseEventBus
-from zcu_tools.gui.session.aliases import AliasRow
 from zcu_tools.gui.session.context_types import (
     CommandOrigin,
     EntryRequest,
@@ -146,9 +145,7 @@ def snapshot_controller(
                 waveform="const",
             ),
         )
-        context.apply_alias_rows(
-            (AliasRow("driver", "Q1"),), point=context.current_point_label()
-        )
+        context.apply_aliases({"driver": "Q1"}, point=context.current_point_label())
         controller.session_services.soc_connection.install_soc(
             MagicMock(), load_soccfg()
         )

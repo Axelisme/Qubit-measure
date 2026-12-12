@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from typing import TypedDict, TypeVar, cast
 
 import pytest
+from zcu_tools.gui.control_identity import ControlIdentity
 from zcu_tools.gui.event_bus import BaseEventBus, EventOrigin
 from zcu_tools.gui.expected_error import (
     ExpectedError,
@@ -65,6 +66,7 @@ def _service(
             method_registry=registry,
         ),
         owner_scheduler=_ImmediateOwnerScheduler(),
+        control_identity=ControlIdentity(),
     )
 
 
@@ -86,6 +88,7 @@ def test_dispatch_scopes_handler_to_stable_per_connection_agent_origin(
         spec=MethodSpec(
             timeout_seconds=1.0,
             description="origin capture",
+            readonly=True,
             off_main_thread=off_main_thread,
         ),
     )
@@ -125,6 +128,7 @@ def _spec(exc: BaseException, *, off_main_thread: bool = False) -> BoundMethod:
         spec=MethodSpec(
             timeout_seconds=1.0,
             description="synthetic dispatch test",
+            readonly=True,
             off_main_thread=off_main_thread,
         ),
     )

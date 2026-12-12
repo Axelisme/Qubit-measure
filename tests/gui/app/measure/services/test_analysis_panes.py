@@ -37,7 +37,6 @@ from zcu_tools.gui.app.measure.writeback import (
 )
 from zcu_tools.gui.event_bus import BaseEventBus as EventBus
 from zcu_tools.gui.form_adapter import Form
-from zcu_tools.gui.session.aliases import AliasRow
 from zcu_tools.gui.session.operation_handles import OperationHandles
 from zcu_tools.gui.session.operation_runner import OperationRunner
 from zcu_tools.gui.session.parameters import DocumentSetCapture
@@ -199,9 +198,8 @@ def _pane_capture(original: DocumentSetCapture | None) -> DocumentSetCapture:
         ),
         library=original.library,
         target=original.target,
-        roles=None,
         storage=original.storage,
-    ).bind_aliases((AliasRow("qubit", "Q1"),), {})
+    ).bind_aliases({"qubit": "Q1"})
 
 
 @dataclass

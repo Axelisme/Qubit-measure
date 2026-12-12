@@ -3,16 +3,15 @@
 from collections.abc import Generator
 
 import pytest
-from zcu_tools.gui.session.aliases import AliasRow
 from zcu_tools.gui.session.context_types import DocumentSetRef
 from zcu_tools.gui.session.expression import (
     ExpressionError,
     evaluate_numeric_expr,
     evaluate_scalar_expr,
 )
-from zcu_tools.gui.session.types import DocumentSetCapture, RoleBinding
+from zcu_tools.gui.session.types import DocumentSetCapture
 from zcu_tools.resources.context.library import LibrarySnapshot, ModuleLibraryDocument
-from zcu_tools.resources.entry import ComponentSchema, RoleSpec, component_registry
+from zcu_tools.resources.entry import ComponentSchema, component_registry
 from zcu_tools.resources.entry.schema import ParameterDocument
 
 
@@ -57,13 +56,7 @@ def parameters() -> Generator[DocumentSetCapture]:
             point=point,
             library=library,
             target=DocumentSetRef(entry_name="entry", point="working"),
-            roles=RoleBinding(
-                None,
-                {"qubit": RoleSpec("lowering/driver")},
-                {},
-                aliases=(AliasRow("qubit", "Q1"), AliasRow("mux", "Q1")),
-            ),
-        )
+        ).bind_aliases({"qubit": "Q1", "mux": "Q1"})
     finally:
         component_registry.unregister("lowering/driver")
         assert component_registry.kinds() == before
@@ -116,9 +109,7 @@ def test_eval_ref_source_failure_propagates_but_trial_returns_diagnostic(
     from zcu_tools.gui.session.services.predictor import PredictorService
 
     failure = OSError("alias source offline")
-    capture = parameters.bind_aliases(
-        (AliasRow("qubit", "Q1"),), {}, alias_error=failure
-    )
+    capture = parameters.bind_aliases({"qubit": "Q1"}, alias_error=failure)
     ref = expression.EvalRef("$qubit.rate", float, 0, 10000)
     with pytest.raises(OSError, match="alias source offline") as raised:
         expression.resolve_eval_ref(ref, capture)
@@ -286,9 +277,7 @@ def test_subscript_source_faults_propagate_unchanged(
     parameters: DocumentSetCapture, expression: str
 ) -> None:
     failure = OSError("capture source unavailable")
-    capture = parameters.bind_aliases(
-        (AliasRow("qubit", "Q1"), AliasRow("mux", "Q1")), {}, alias_error=failure
-    )
+    capture = parameters.bind_aliases({"qubit": "Q1", "mux": "Q1"}, alias_error=failure)
     with pytest.raises(OSError, match="capture source unavailable") as raised:
         evaluate_scalar_expr(expression, capture)
     assert raised.value is failure

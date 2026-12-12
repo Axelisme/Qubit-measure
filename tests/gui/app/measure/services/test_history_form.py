@@ -13,7 +13,6 @@ from zcu_tools.gui.app.measure.registry import Registry
 from zcu_tools.gui.app.measure.services.form_contracts import CfgPreconditionError
 from zcu_tools.gui.app.measure.services.load import LoadDataError
 from zcu_tools.gui.form_adapter import Form, FormContext
-from zcu_tools.gui.session.aliases import AliasRow
 from zcu_tools.gui.session.context_types import (
     CommandOrigin,
     EntryRequest,
@@ -77,8 +76,8 @@ def test_unavailable_reset_updates_nonfactory_error_and_reraises_without_a_form(
         ctrl.context_control.add_component(
             "Q1", "history/source", {}, point=ctrl.context_control.current_point_label()
         )
-        ctrl.context_control.apply_alias_rows(
-            (AliasRow("history", "Q1"),),
+        ctrl.context_control.apply_aliases(
+            {"history": "Q1"},
             point=ctrl.context_control.current_point_label(),
         )
         target = capture_focus(ctrl.context_control).target

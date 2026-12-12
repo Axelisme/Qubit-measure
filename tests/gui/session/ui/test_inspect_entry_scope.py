@@ -13,7 +13,6 @@ from qtpy.QtCore import Qt
 from qtpy.QtWidgets import QApplication
 from zcu_tools.cfg_model import ConstWaveformCfg, PulseSpec, TemplateDef
 from zcu_tools.gui.event_bus import BaseEventBus
-from zcu_tools.gui.session.aliases import AliasRow
 from zcu_tools.gui.session.services.context import ContextService
 from zcu_tools.gui.session.state import SessionState
 from zcu_tools.gui.session.types import SessionEnv
@@ -55,16 +54,12 @@ def entry_ui(
             bind_assets=ArbWaveformDatabase.info_at,
         )
         context.install_entry(entry)
-        context.apply_alias_rows(
-            (AliasRow("driver", "Q1"),), point=context.current_point_label()
-        )
+        context.apply_aliases({"driver": "Q1"}, point=context.current_point_label())
         if request.param == "point":
             entry.new_point("working")
             target = context.use_point("working")
             context.set_parameter(target, "Q1.rate", 4300.0)
-            context.apply_alias_rows(
-                (AliasRow("driver", "Q2"),), point=context.current_point_label()
-            )
+            context.apply_aliases({"driver": "Q2"}, point=context.current_point_label())
         templates = {
             "aliased": TemplateDef(
                 PulseSpec,

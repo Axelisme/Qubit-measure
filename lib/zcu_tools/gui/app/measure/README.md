@@ -15,6 +15,12 @@ Figures-only 與已發布的空 FigureCollection 都算有結果，不靠 numeri
 UI 與 remote 讀取這兩個欄位，不從 admission 推回結果是否存在。
 None 結果產生空摘要與零 writeback 候選，圖與空摘要沿用既有保存格式。
 
+## Qt-free core
+
+[`gui.app.measure.core`](core.py) 保存不依賴 Qt、也不讀取或持有 GUI state 的 Measure 流程型別。
+目前提供 `FluxPickResult`。Measure adapter 用它回傳選線結果，GUI 以外的 recipe 也用同一型別讀取結果。
+`measure-core-no-gui` 檢查這個依賴邊界，規則見 [ADR-0072〈模組定位〉](../../../../../docs/adr/0072-module-boundaries.md#模組定位)。
+
 ## Immutable definition values
 
 [`adapter/value.py`](adapter/value.py) defines five frozen, keyword-only values.
@@ -283,7 +289,7 @@ Each failure is logged; failed devices are remembered when possible, and skipped
 tabs are not retried after later source selection. Its on-close callback captures
 then-current state. Aliases are not in that cache. Opening an entry loads its
 global aliases; selecting a point loads `points/<label>/aliases.yaml`.
-Startup code opens an entry before `ctx.context.apply_alias_rows(rows)`.
+Startup code opens an entry before `ctx.context.apply_aliases(aliases)`.
 That call saves global aliases without a separate reload. Pass the focused point
 label as `point=...` to save that point's aliases instead.
 Without an opened entry it raises no_context and retains no pending rows.

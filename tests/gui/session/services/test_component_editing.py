@@ -6,7 +6,6 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 from zcu_tools.gui.event_bus import BaseEventBus
-from zcu_tools.gui.session.aliases import AliasRow
 from zcu_tools.gui.session.context_control import ContextControlPort
 from zcu_tools.gui.session.context_types import CommandOrigin, PointCreateRequest
 from zcu_tools.gui.session.services.context import ContextService
@@ -102,12 +101,10 @@ def test_add_saved_component_persists_and_can_bind_global_alias(component_sessio
         "Q1", "fake/drive/a", {"rate": 4300.0}, point=control.current_point_label()
     )
     assert entry.parameters("a").Q1.rate == 4300.0
-    control.apply_alias_rows(
-        (AliasRow("driver", "Q1"),), point=control.current_point_label()
-    )
+    control.apply_aliases({"driver": "Q1"}, point=control.current_point_label())
     assert (
         capture_focus(control)
-        .bind_aliases(control.get_alias_rows(point=control.current_point_label()), {})
+        .bind_aliases(control.get_aliases(point=control.current_point_label()))
         .value("$driver.rate")
         == 4300.0
     )

@@ -15,7 +15,6 @@ from zcu_tools.gui.app.measure.startup_context import (
     StartupSetup,
     simulation_workers,
 )
-from zcu_tools.gui.session.aliases import AliasRow
 from zcu_tools.gui.session.context_types import LibraryChange
 from zcu_tools.program import load_soccfg
 from zcu_tools.resources.context.library import ModuleLibrary
@@ -219,9 +218,4 @@ def seed_demo_point(
 
     context.calls.call(install_library)
     setup.new_point(point)
-    context.apply_alias_rows(
-        tuple(
-            AliasRow(name, value) for name, value in template.aliases.aliases.items()
-        ),
-        point=point,
-    )
+    context.apply_aliases(template.aliases.aliases, point=point)

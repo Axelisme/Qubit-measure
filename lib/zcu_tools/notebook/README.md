@@ -46,10 +46,15 @@ point.aliases["readout"] = "R1"
 point.aliases.save()
 ```
 
-`save_run(point, source=record, ...)` 用這組文件選定保存與接受的目的地。Source 必須是此 adapter 最近成功 Run 返回的同一 record。Native snapshot 捕捉目的地已提交的 parameters、library Specs 與原始 aliases，保留 `$alias.field` 連結與清單順序。缺 alias 檔視為空表。Alias 格式錯誤在建立輸出或追加 ledger 前拋出。量測身分、時間、儀器快照與 provenance 沿用 Run 的 acquisition evidence。入口保存 `data.h5`、Labber 衍生輸出、具名 PNG／副本及窗格 JSON。`SavedRun.save()` 重用首次 Save 捕捉的環境，固定輸出覆寫，Labber 每次取新檔。
+`point.aliases.save()` 與 `point.aliases.edit()` 提交時都驗證整表語法。非法名稱或指向後列的引用會拋出 `AliasSyntaxError`，不改檔案 bytes。讀到無效表時，開啟文件組仍可讀參數與 library；使用 aliases 或保存 Run 時才拋出原錯。Notebook 和 GUI 共用 [alias 語法](../resources/entry/README.md#global-與-point-alias-表)。
 
-Run 命名沿 core.AXES_SPEC 的 `save_stem(SaveContext) -> str`。Caller 可在自己的 spec 指定 callback，框架不補任何名稱。
-Context 包含 tag、run_id、point、cfg values 與帶 timezone 的 saved_at。Notebook 留空解析後的 roles，預設 stem 為 dotted tag 與完整 run_id，例如 `twotone.time_domain.t1_20261027T120000Z-a1b2c3`。
+`save_run(point, source=record, ...)` 用這組文件選定保存與接受的目的地。Source 必須是此 adapter 最近成功 Run 返回的同一 record。Native snapshot 捕捉目的地已提交的 parameters 和 library Specs，並在 `parameter_snapshot.aliases` 記實際使用的 alias 表。未傳 `aliases` 時用目的地的表，缺檔視為空表。
+
+若用 `save_run(point, source=record, aliases={"qubit": "Q1"})`，`qubit` 原位換成 `Q1`，新名稱按 mapping 順序附加。覆寫不修改 alias 檔。快照保留 `$alias.field` 連結與清單順序。假如目的地有 `resonator: $qubit.resonator`，而 `Q1.resonator` 是 `R1`，解析結果就是 `qubit: Q1`、`resonator: R1`。Native 的 `snapshot.roles`、ledger 的 `acquired.roles`、Labber comment 和 `SaveContext.roles` 都用同一份結果。未綁定的列和連向空列的純量連結不列入 roles。Alias 檔格式、語法、覆寫或解析出錯時，不建立輸出，也不追加 ledger。
+
+量測身分、時間、儀器快照與 provenance 沿用 Run 的 acquisition evidence。入口保存 `data.h5`、Labber 衍生輸出、具名 PNG／副本及窗格 JSON。`SavedRun.save()` 重用首次捕捉的文件與 roles，固定輸出覆寫，Labber 每次取新檔。
+
+Run 命名沿 core.AXES_SPEC 的 `save_stem(SaveContext) -> str`。Caller 可在自己的 spec 指定 callback，框架不補任何名稱。Context 包含 tag、run_id、point、已解析的 roles、cfg values 與帶 timezone 的 saved_at。預設 stem 與 GUI 一樣，依序放 dotted tag、以 `-` 連接的已解析名稱及完整 run_id，例如 `twotone.time_domain.t1_Q1-R1_20261027T120000Z-a1b2c3`。沒有已解析的名稱時省略名稱段。
 Global view 的 snapshot.point 為 None，圖副本寫 entry 層 `figures/`。Point view 的圖副本寫 `points/<point>/figures/`。保存契約見 ADR-0063。
 Native 寫 `runs/<stem>/data.h5`，Labber 寫日期樹內的 `<stem>.hdf5`。只有 Labber 碰撞才加 numeric suffix；native 同名仍覆寫。
 每次保存都呼叫 callback，自訂名若依保存時間改變，也會改變 native 目的地。Labber comment 同時保存歷史 snapshot.point 與 snapshot.roles。
@@ -68,7 +73,7 @@ from copy import deepcopy
 from zcu_lab.v2.support.flux import record_flux_frame
 from zcu_lab.v2.support.measure.record_frame import captured_qubit_flux
 
-qubit = parameters.resolve_path("$qubit")
+qubit = "Q1"
 captured_flux = captured_qubit_flux(parameters, qubit)
 source = exp.run(cfg)
 saved = exp.save_run(point, source=source)
@@ -94,7 +99,7 @@ if acquisition.device_snapshot is not None:
 
 流程先追加一筆 typed accepted 事件，再依目的地文件分組提交。Parameter 為綁定參數文件一組，module 與 waveform 共用 library 一組，records 逐筆提交。提交順序為 parameters、library、records，組內保留各 mapping 的迭代順序。Parameters 與 library 各使用一次 edit，任一項無效整組不寫，並停止後組。`WritebackApplyError` 保留 accepted `event_id`、已成功組的項目數 `applied`、逐項實際值的 `result.committed` 與原始 `__cause__`。已成功組及事件保留，不提供跨文件回復、retry 或恢復流程。單項 parameter／library setter 仍可獨立使用，accept 的整組提交不逐項呼叫它們。Ledger append 失敗在寫入值之前，錯誤原樣傳播。成功回傳 event ID。後續 adapter run 或保存其他 point 時，這個 handle 仍綁定原來的 point 與 run_id。GUI 使用同一 executor，proposal 與 applied 狀態仍由 GUI 管理。
 
-Notebook caller 可用 `ParameterView.resolve(...)` 依實驗需求選元件來組 cfg。Save 只讀目的地所存的原始 alias 表。GUI／MCP 的暫時 alias 或 target 屬於各自的操作環境。
+Notebook 組 cfg 和接受校準都用具體路徑，例如 `point.parameters.Q1.freq` 或 `saved.accept(parameter={"Q1.freq": freq})`。不用 `$alias` 或 role 前綴。`save_run` 解析 alias 表是為了保存紀錄，不用它選量測或寫回的元件。
 
 ## 圖的預設外觀
 

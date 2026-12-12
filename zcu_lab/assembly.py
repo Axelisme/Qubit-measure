@@ -9,16 +9,14 @@ from types import MappingProxyType, ModuleType
 from typing import Protocol
 
 import zcu_tools
-from zcu_tools.analysis.flux import ComponentFluxContext
 from zcu_tools.cfg_model import TemplateDef
-from zcu_tools.gui.app.fluxdep.export_plan import ExportPlanner
+from zcu_tools.gui.app.fluxdep.core import ComponentFluxProvider, ExportPlanner
 from zcu_tools.gui.app.measure.lab import CatalogReloadPolicy
 from zcu_tools.gui.app.measure.registry import Registry
 from zcu_tools.gui.app.measure.services.workflow_attachment import Attachment
 from zcu_tools.gui.catalog_loader import SourcePackage
 from zcu_tools.mcp.measure.recipe_api import RecipeDeclaration
 from zcu_tools.resources.entry.registry import ComponentRegistry
-from zcu_tools.resources.entry.schema import ComponentSchema
 
 import zcu_lab
 from zcu_lab.workflows.common.calibration_modules import Calibrated
@@ -52,8 +50,8 @@ class LabDefinitions[C]:
     recipes contains ordered MCP recipe declarations; empty means no recipes.
     catalog_reload_policy declares monitored package paths and reload boundaries.
     logging_namespaces lists extra logger namespace prefixes; empty adds none.
-    fluxdep_export_planner produces component writeback proposals from fitted
-    alignment points and raises ValueError for unsupported component definitions.
+    fluxdep_export_planner produces component writeback proposals from an aligned
+    SpectrumResult and raises ValueError for unsupported component definitions.
     component_flux_context_provider projects component flux frames/default devices
     and raises ValueError for unsupported kinds. Neither callback reads hardware.
 
@@ -69,7 +67,7 @@ class LabDefinitions[C]:
     catalog_reload_policy: CatalogReloadPolicy
     logging_namespaces: tuple[str, ...]
     fluxdep_export_planner: ExportPlanner
-    component_flux_context_provider: Callable[[ComponentSchema], ComponentFluxContext]
+    component_flux_context_provider: ComponentFluxProvider
 
 
 def lab_definitions() -> LabDefinitions[Calibrated]:

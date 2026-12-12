@@ -111,6 +111,11 @@ def _x90_envelope(shape: str, role: int) -> EnvelopeSpec:
 
 
 def _cz_envelope() -> EnvelopeSpec:
+    """Return the 200 ns CZ control shape, not a calibrated gate.
+
+    The 257 pulse-local knots sample a unit flat top between two 25 ns
+    baseline-subtracted Gaussian ramps. The endpoints are zero.
+    """
     times = np.linspace(0.0, 200.0, 257)
     distance = np.minimum(times, 200.0 - times)
     values = np.ones_like(times)

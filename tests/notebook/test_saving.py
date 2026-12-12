@@ -3,6 +3,7 @@
 from collections.abc import Generator, Mapping
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta, timezone, tzinfo
+from json import loads
 from pathlib import Path
 from typing import IO, Literal, Self
 from unittest.mock import patch
@@ -37,6 +38,7 @@ from zcu_tools.resources.entry import (
     ParameterView,
     RecordsLedger,
     ResultEntry,
+    RoleResolutionError,
     capture_storage,
     component_registry,
     snapshot,
@@ -44,6 +46,7 @@ from zcu_tools.resources.entry import (
     writeback,
 )
 from zcu_tools.resources.entry.aliases import EntryAliases
+from zcu_tools.resources.entry.errors import AliasSyntaxError
 from zcu_tools.resources.entry.schema import PARAMETER_VERSION, ParameterDocument
 
 from tests.device._snapshot_fakes import SnapshotDevice
@@ -58,10 +61,15 @@ from tests.notebook._interrupt_fakes import InterruptedCore
 from tests.resources.entry.fakes import Driver, registry_state, restore_registry
 
 
+class AliasQubit(Driver):
+    resonator: str
+
+
 @pytest.fixture(scope="module", autouse=True)
 def accept_registry() -> Generator[None]:
     before = registry_state()
     component_registry.register("notebook/accept-driver", Driver)
+    component_registry.register("notebook/alias-qubit", AliasQubit)
     registered = registry_state()
     try:
         yield
@@ -114,6 +122,83 @@ def point(tmp_path: Path) -> DocumentSet:
     )
     entry.new_point("sweet", description="save-time context")
     return entry.documents("sweet")
+
+
+@pytest.fixture
+def alias_point(point: DocumentSet) -> DocumentSet:
+    with point.parameters.edit() as parameters:
+        parameters.add_component("Q1", kind="notebook/alias-qubit", resonator="R1")
+        parameters.add_component("Q2", kind="notebook/alias-qubit", resonator="R2")
+    point.aliases.save(
+        EntryAliases(aliases={"qubit": "Q2", "resonator": "$qubit.resonator"})
+    )
+    return point
+
+
+@pytest.mark.parametrize("override", [False, True], ids=["destination", "overrides"])
+def test_saved_run_records_effective_aliases_and_reuses_them_on_resave(
+    alias_point: DocumentSet, ledger: RecordsLedger, override: bool
+) -> None:
+    exp = experiment()
+    source = exp.run(SavingCfg())
+    if override:
+        saved = exp.save_run(
+            alias_point,
+            source=source,
+            aliases={"drive": "D1", "qubit": "Q1", "sensor": "S1"},
+        )
+        roles = {"qubit": "Q1", "resonator": "R1", "drive": "D1", "sensor": "S1"}
+        stem = f"test.saving_Q1-R1-D1-S1_{saved.run_id}"
+    else:
+        saved = exp.save_run(alias_point, source=source)
+        roles = {"qubit": "Q2", "resonator": "R2"}
+        stem = f"test.saving_Q2-R2_{saved.run_id}"
+    effective = {**roles, "resonator": "$qubit.resonator"}
+    assert alias_point.aliases.table.aliases == {
+        "qubit": "Q2",
+        "resonator": "$qubit.resonator",
+    }
+    assert acquired_payload(ledger).roles == roles
+
+    def check_outputs(paths: tuple[Path, ...]) -> None:
+        native = next(path for path in paths if path.name == "data.h5")
+        assert native.parent.name == stem
+        metadata = metadata_from_container(load(native))
+        assert metadata.snapshot.roles == roles
+        assert metadata.parameter_snapshot is not None
+        recorded = metadata.parameter_snapshot.aliases
+        assert isinstance(recorded, dict)
+        assert list(recorded.items()) == list(effective.items())
+        labber = next(path for path in paths if path.suffix == ".hdf5")
+        assert loads(load_labber_data(str(labber)).metadata.comment)["snapshot"] == {
+            "point": "sweet",
+            "roles": roles,
+        }
+
+    check_outputs(saved.paths)
+    with alias_point.aliases.edit() as aliases:
+        aliases["qubit"] = "Other"
+    saved.save()
+    check_outputs(saved.paths)
+    assert [event.kind for event in ledger.events()] == ["acquired", "saved", "saved"]
+
+
+def test_saved_run_omits_link_to_unbound_alias_from_resolved_roles(
+    accept_point: DocumentSet, ledger: RecordsLedger
+) -> None:
+    destination = EntryAliases(
+        aliases={"qubit": "", "resonator": "$qubit.resonator", "drive": "D1"}
+    )
+    accept_point.aliases.save(destination)
+    exp = experiment()
+    saved = exp.save_run(accept_point, source=exp.run(SavingCfg()))
+
+    native = next(path for path in saved.paths if path.name == "data.h5")
+    metadata = metadata_from_container(load(native))
+    assert metadata.parameter_snapshot is not None
+    assert metadata.parameter_snapshot.aliases == destination.aliases
+    assert metadata.snapshot.roles == {"drive": "D1"}
+    assert acquired_payload(ledger).roles == {"drive": "D1"}
 
 
 def test_saved_run_uses_cfg_captured_before_the_record_was_mutated(
@@ -712,13 +797,14 @@ def test_save_run_captures_committed_documents_of_a_point_selected_after_run(
     destination = entry.documents("other")
     with destination.parameters.edit() as parameters:
         parameters.description = "committed description"
+        parameters.add_component("D1", kind="notebook/accept-driver", sense="S1")
     module_key = "D1.pulses.pi"
     with destination.library.edit() as library:
         library.set_module(module_key, pulse_spec())
 
     destination.parameters.description = "unsaved description"
     destination.library.modules[module_key] = pulse_spec(gain=0.5)
-    destination.aliases["drive"] = "unsaved driver"
+    destination.aliases["drive"] = "unsaved_driver"
 
     saved = exp.save_run(destination, source=source)
     destination.parameters.save()
@@ -742,22 +828,54 @@ def test_save_run_captures_committed_documents_of_a_point_selected_after_run(
     assert list(recorded_aliases.items()) == list(aliases.aliases.items())
 
 
+@pytest.mark.parametrize(
+    ("rows", "error", "message"),
+    [
+        pytest.param("{drive: 42}", ValueError, "aliases", id="file-format"),
+        pytest.param(
+            "{drive: '$later.field'}", AliasSyntaxError, "earlier", id="file-syntax"
+        ),
+        pytest.param(
+            "{drive: D1, sense: '$drive.missing'}",
+            RoleResolutionError,
+            "missing",
+            id="unreadable-link",
+        ),
+    ],
+)
 def test_invalid_destination_aliases_fail_before_writing_outputs(
-    accept_point: DocumentSet, ledger: RecordsLedger, tmp_path: Path
+    accept_point: DocumentSet,
+    ledger: RecordsLedger,
+    tmp_path: Path,
+    rows: str,
+    error: type[Exception],
+    message: str,
 ) -> None:
     source_path(accept_point.parameters).with_name("aliases.yaml").write_text(
-        'format: zcu.aliases\nformat_version: "1.0"\naliases: {drive: 42}\n'
+        f'format: zcu.aliases\nformat_version: "1.0"\naliases: {rows}\n'
     )
     accept_point.aliases.refresh()
     exp = experiment()
     source = exp.run(SavingCfg())
-    events_before = tuple(ledger.events())
 
-    with pytest.raises(ValueError, match="aliases"):
+    with pytest.raises(error, match=message):
         exp.save_run(accept_point, source=source)
 
-    assert not (tmp_path / "Database" / "entry" / "runs").exists()
-    assert tuple(ledger.events()) == events_before
+    assert not (tmp_path / "Database" / "entry").exists()
+    assert not ledger.events()
+
+
+def test_invalid_alias_override_fails_before_writing_outputs(
+    alias_point: DocumentSet, ledger: RecordsLedger, tmp_path: Path
+) -> None:
+    exp = experiment()
+    source = exp.run(SavingCfg())
+
+    with pytest.raises(AliasSyntaxError, match="nonempty component identifier"):
+        exp.save_run(alias_point, source=source, aliases={"qubit": "$resonator"})
+
+    assert not (tmp_path / "Database" / "entry").exists()
+    assert not ledger.events()
 
 
 def test_ledger_append_failure_propagates_after_files_are_written(
@@ -799,9 +917,11 @@ def test_ledger_append_failure_propagates_after_files_are_written(
 @pytest.mark.parametrize(
     "metadata", [{"stderr": 0.25}, {}, {"stderr": -1, "comment": ["caller", None]}]
 )
-def test_accept_writes_component_values_and_caller_metadata(
+def test_accept_writes_concrete_component_values_and_caller_metadata(
     accept_point: DocumentSet, ledger: RecordsLedger, metadata: YamlMap
 ) -> None:
+    with accept_point.aliases.edit() as aliases:
+        aliases["general"] = "unused"
     with accept_point.parameters.edit() as draft:
         draft.set_meta("D1.rate", {"stderr": 9.0, "stale": True})
         draft.set_meta("general.description", {"comment": "kept"})

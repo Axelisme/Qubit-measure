@@ -1,7 +1,7 @@
 """ExportService — write the spectrum collection to spectrums.hdf5.
 
-Assembles each SpectrumEntry into an analysis.fluxdep.models ``SpectrumResult`` and delegates
-to ``dump_spectrums``. The default path uses the entry layout
+Projects each entry with ``spectrum_result_from_entry`` and delegates to
+``dump_spectrums``. The default path uses the entry layout
 (``<entry>/fluxdep/spectrums.hdf5``); the directory is created only here,
 at the command boundary, not on a pure query.
 """
@@ -12,9 +12,8 @@ import logging
 import os
 
 from zcu_tools.analysis.fluxdep.io import dump_spectrums
-from zcu_tools.analysis.fluxdep.models import SpectrumResult
 from zcu_tools.gui.app.analysis_project.entry import require_target
-from zcu_tools.gui.app.fluxdep.state import FluxDepState
+from zcu_tools.gui.app.fluxdep.state import FluxDepState, spectrum_result_from_entry
 from zcu_tools.gui.expected_error import FailedPreconditionError
 
 logger = logging.getLogger(__name__)
@@ -57,21 +56,10 @@ class ExportService:
             )
 
         path = filepath if filepath is not None else self.default_path()
-        spectrums: dict[str, SpectrumResult] = {
-            name: SpectrumResult(
-                type=entry.spec_type,
-                offset=0.5 - entry.flux_half / entry.flux_period,
-                period=entry.flux_period,
-                device=entry.device,
-                unit=entry.unit,
-                spectrum=entry.raw,
-                points=entry.points,
-            )
+        spectrums = {
+            name: spectrum_result_from_entry(entry)
             for name, entry in self._state.spectrums.items()
         }
-        for name, entry in self._state.spectrums.items():
-            if entry.device_snapshot is not None:
-                spectrums[name]["device_snapshot"] = entry.device_snapshot
         dump_spectrums(path, spectrums, mode=mode)
         logger.debug("export_spectrums: %d spectra -> %r", len(spectrums), path)
         return path

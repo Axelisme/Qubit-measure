@@ -365,9 +365,6 @@ class PipelinePanelWidget(QWidget):
     # --- section 1: inputs ----------------------------------------------
 
     def _on_project(self) -> None:
-        # Non-blocking dialog: exec() would freeze the Qt event loop and stall the
-        # read-only control socket, so open() the dialog and act on its result via
-        # the ``accepted`` signal (it only fires on Accept; Reject runs nothing).
         from qtpy.QtCore import Qt
 
         dialog = EntryDialog(
@@ -432,9 +429,6 @@ class PipelinePanelWidget(QWidget):
     # --- section 2: load onetone ----------------------------------------
 
     def _on_load_onetone(self) -> None:
-        # Non-blocking dialog: exec() would freeze the Qt event loop and stall the
-        # read-only control socket, so open() the dialog and act on its result via
-        # the ``accepted`` signal (it only fires on Accept; Reject runs nothing).
         from qtpy.QtCore import Qt
 
         from zcu_tools.gui.app.analysis_project.native_dialog import NativeDeviceChoices

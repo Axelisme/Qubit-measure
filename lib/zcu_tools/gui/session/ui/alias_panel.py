@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from io import StringIO
 
 from pydantic import TypeAdapter, ValidationError
@@ -22,7 +23,7 @@ from ruamel.yaml.error import YAMLError
 
 from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputError
 from zcu_tools.gui.lifetime import LifetimeScope
-from zcu_tools.gui.session.aliases import AliasRow, AliasTable
+from zcu_tools.gui.session.aliases import build_alias_table
 from zcu_tools.gui.session.context_control import ContextControlPort
 from zcu_tools.gui.session.context_types import (
     ContextSourceUnavailableError,
@@ -50,9 +51,10 @@ class AliasPanel(QWidget):
 
     Construct on the control's owner thread. Initial read failures propagate.
     Completing a cell edit or removing rows sends the entire valid table to
-    apply_alias_rows. Add stays local until the new row has a valid alias;
-    an empty Value is a legal unbound alias. Invalid rows are red and never
-    write. Owner/storage errors keep the input and installed table unchanged.
+    apply_aliases as an ordered mapping. Add stays local until the new row has
+    a valid alias; an empty Value is a legal unbound alias. Invalid rows,
+    including duplicate names, are red and never write. Owner/storage errors
+    keep the input and installed table unchanged.
     The read-only resolution column projects installed rows, not invalid input.
     Without an entry it stays blank; source faults appear in that column.
     refresh discards local rows on point/entry switches and otherwise keeps
@@ -70,7 +72,7 @@ class AliasPanel(QWidget):
         super().__init__(parent)
         self._scope = LifetimeScope(self)
         self._control = control
-        self._base: tuple[AliasRow, ...] = ()
+        self._base: dict[str, AliasValue] = {}
         self._target: DocumentSetRef | None = None
         self._applying = False
         self._read_only = False
@@ -137,7 +139,7 @@ class AliasPanel(QWidget):
     def _has_draft(self) -> bool:
         """Read pending rows and live text without committing the active cell."""
         try:
-            return self._draft_rows() != self._base
+            return self._draft_rows() != list(self._base.items())
         except InvalidInputError:
             return True
 
@@ -147,9 +149,9 @@ class AliasPanel(QWidget):
             return
         self._applying = True
         try:
-            rows = self._validated_rows()
+            aliases = self._validated_aliases()
             self._sync.check(self._revision)
-            self._control.apply_alias_rows(rows, point=self._destination.point())
+            self._control.apply_aliases(aliases, point=self._destination.point())
         except (FailedPreconditionError, InvalidInputError, OSError) as error:
             if not self._scope.closed:
                 self._error.setText(str(error))
@@ -158,7 +160,7 @@ class AliasPanel(QWidget):
             self._applying = False
         if self._scope.closed:
             return
-        self._base = rows
+        self._base = aliases
         self._revision = self._sync.capture()
         self._error.clear()
         self._refresh_resolutions()
@@ -167,7 +169,7 @@ class AliasPanel(QWidget):
         """Discard local input and load the selected destination."""
         self._sync.set_point(self._destination.point())
         self._target = self._current_target()
-        self._base = self._control.get_alias_rows(point=self._destination.point())
+        self._base = self._control.get_aliases(point=self._destination.point())
         self._revision = self._sync.capture()
         self._show_rows(self._base)
         self._refresh_resolutions()
@@ -224,8 +226,8 @@ class AliasPanel(QWidget):
         if column < 2:
             self._commit()
 
-    def _validated_rows(self) -> tuple[AliasRow, ...]:
-        """Use the alias owner to validate and mark each invalid row."""
+    def _validated_aliases(self) -> dict[str, AliasValue]:
+        """Reject duplicate draft names and use the alias owner for other syntax."""
         with QSignalBlocker(self._table):
             for index in range(self._table.rowCount()):
                 for column in (0, 1):
@@ -233,7 +235,7 @@ class AliasPanel(QWidget):
                     if item is not None:
                         item.setForeground(self._table.palette().text())
                         item.setToolTip("")
-            rows: list[AliasRow] = []
+            aliases: dict[str, AliasValue] = {}
             first_error: InvalidInputError | None = None
             for index in range(self._table.rowCount()):
                 alias = self._table.item(index, 0)
@@ -241,8 +243,14 @@ class AliasPanel(QWidget):
                 if alias is None or value is None:
                     raise RuntimeError("Alias editor row is missing a cell")
                 try:
-                    row = AliasRow(alias.text(), _parse_value(value.text()))
-                    AliasTable([*rows, row])
+                    name = alias.text()
+                    binding = _parse_value(value.text())
+                    if name in aliases:
+                        raise InvalidInputError(
+                            f"Invalid or duplicate alias {name!r}",
+                            reason_code="alias_invalid",
+                        )
+                    build_alias_table({**aliases, name: binding})
                 except InvalidInputError as error:
                     if first_error is None:
                         first_error = error
@@ -250,15 +258,15 @@ class AliasPanel(QWidget):
                         item.setForeground(error_colour(self._table))
                         item.setToolTip(str(error))
                 else:
-                    rows.append(row)
+                    aliases[name] = binding
             if first_error is not None:
                 raise first_error
-            return tuple(rows)
+            return aliases
 
-    def _draft_rows(self) -> tuple[AliasRow, ...]:
-        # Read live input without committing it or triggering cellChanged.
+    def _draft_rows(self) -> list[tuple[str, AliasValue]]:
+        # Unlike a mapping, draft rows can have duplicate or unfinished names.
         editor = self._table.focusWidget()
-        rows: list[AliasRow] = []
+        rows: list[tuple[str, AliasValue]] = []
         for index in range(self._table.rowCount()):
             alias = self._table.item(index, 0)
             value = self._table.item(index, 1)
@@ -274,22 +282,22 @@ class AliasPanel(QWidget):
                     alias_text = editor.text()
                 elif self._table.currentColumn() == 1:
                     value_text = editor.text()
-            rows.append(AliasRow(alias=alias_text, value=_parse_value(value_text)))
-        return tuple(rows)
+            rows.append((alias_text, _parse_value(value_text)))
+        return rows
 
-    def _show_rows(self, rows: tuple[AliasRow, ...]) -> None:
-        """Replace every draft row with rows and clear the error."""
+    def _show_rows(self, aliases: Mapping[str, AliasValue]) -> None:
+        """Replace every draft row with the installed aliases and clear the error."""
         with QSignalBlocker(self._table):
             self._table.setRowCount(0)
-            for row in rows:
-                self._append_row(row)
+            for alias, value in aliases.items():
+                self._append_row(alias, value)
         self._error.clear()
 
-    def _append_row(self, row: AliasRow) -> None:
+    def _append_row(self, alias: str, value: AliasValue) -> None:
         index = self._table.rowCount()
         self._table.insertRow(index)
-        self._table.setItem(index, 0, QTableWidgetItem(row.alias))
-        self._table.setItem(index, 1, QTableWidgetItem(_display_value(row.value)))
+        self._table.setItem(index, 0, QTableWidgetItem(alias))
+        self._table.setItem(index, 1, QTableWidgetItem(_display_value(value)))
         result = QTableWidgetItem()
         result.setFlags(result.flags() & ~Qt.ItemFlag.ItemIsEditable)
         self._table.setItem(index, 2, result)
@@ -346,7 +354,7 @@ class AliasPanel(QWidget):
 
     def _add_row(self) -> None:
         with QSignalBlocker(self._table):
-            self._append_row(AliasRow(alias="", value=""))
+            self._append_row("", "")
         index = self._table.rowCount() - 1
         self._table.setCurrentCell(index, 0)
         item = self._table.item(index, 0)

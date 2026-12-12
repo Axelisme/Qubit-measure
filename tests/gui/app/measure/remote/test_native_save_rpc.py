@@ -233,8 +233,7 @@ def install_unbound_saved_capture(session: NativeSaveSession) -> None:
         point=captured.document(),
         library=captured.library,
         target=captured.target,
-        roles=captured.roles,
-    )
+    ).bind_aliases(captured.aliases)
     session.state.set_context(replace(session.state.session_env, parameters=unbound))
 
 

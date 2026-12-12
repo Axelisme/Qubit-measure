@@ -5,10 +5,12 @@ from __future__ import annotations
 import json
 import threading
 from collections.abc import Callable, Mapping
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import NotRequired, TypedDict, TypeVar
 
 import pytest
+from zcu_tools.gui.control_identity import ControlIdentity
 from zcu_tools.gui.event_bus import BaseEventBus
 from zcu_tools.gui.remote.control_service import RemoteAppSpec, RemoteControlServiceBase
 from zcu_tools.gui.remote.method_spec import MethodSpec, build_method_registry
@@ -99,7 +101,9 @@ def _harness() -> Harness:
         return {"writes": object() if state.bad_encoding else state.writes}
 
     handlers = {"read": read, "write": write}
-    specs = {name: MethodSpec(0.002, name) for name in handlers}
+    specs = {
+        name: MethodSpec(0.002, name, readonly=name == "read") for name in handlers
+    }
     service = RemoteControlServiceBase(
         state,
         ControlOptions(port=0),
@@ -110,6 +114,7 @@ def _harness() -> Harness:
             method_registry=build_method_registry(handlers, specs),
         ),
         owner_scheduler=scheduler,
+        control_identity=ControlIdentity(),
     )
     return Harness(state, scheduler, service)
 
@@ -118,6 +123,7 @@ def _harness() -> Harness:
 def test_failed_write_keeps_business_effects(failure: str):
     h = _harness()
     link = h.client()
+    assert h.request(link, "control.connect")["ok"]
     h.request(link, "read")
     h.state.failed_write = failure == "handler"
     h.state.bad_encoding = failure == "encoding"
@@ -166,6 +172,7 @@ def test_timed_out_reply_continues_only_accepted_handler_on_owner(
         HandlerState(),
         ControlOptions(port=0),
         owner_scheduler=scheduler,
+        control_identity=ControlIdentity(),
         app=RemoteAppSpec(
             wire_version=1,
             gui_version=1,
@@ -181,6 +188,18 @@ def test_timed_out_reply_continues_only_accepted_handler_on_owner(
             },
         ),
     )
+    link = ClientLink("timeout-client", token_required=False)
+    service.on_client_open(link)
+    scheduler.pump_all()
+    with ThreadPoolExecutor(max_workers=1) as io:
+        connected = io.submit(
+            service.route, link, Request("connect", "control.connect", {})
+        )
+        # The connect request posts its control handler; the timeout only guards a broken handoff.
+        assert scheduler.pump_once(block=True, timeout=30)
+        connected.result()
+    assert json.loads(link.outbound.get_nowait())["ok"]
+
     original_wait = threading.Event.wait
 
     def expired_wait(event: threading.Event, timeout: float | None = None) -> bool:
@@ -191,8 +210,6 @@ def test_timed_out_reply_continues_only_accepted_handler_on_owner(
         return False
 
     monkeypatch.setattr(threading.Event, "wait", expired_wait)
-    link = ClientLink("timeout-client", token_required=False)
-    service.on_client_open(link)
     service.route(link, Request("shutdown", "app.shutdown", {}))
     reply = json.loads(link.outbound.get_nowait())
     assert reply["ok"] is False

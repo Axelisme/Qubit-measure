@@ -4,18 +4,44 @@ import json
 from pathlib import Path
 
 import pytest
-from zcu_tools.resources.document_store import ConflictError
+from zcu_tools.resources.document_store import ConflictError, DocumentRevision
 from zcu_tools.resources.entry import ParameterView, ResultEntry, document_revision
 from zcu_tools.resources.entry.aliases import (
+    AliasReadResult,
     EntryAliases,
     load_entry_aliases,
     save_entry_aliases,
 )
+from zcu_tools.resources.entry.errors import AliasSyntaxError
 
 
 @pytest.fixture
 def authored() -> EntryAliases:
     return EntryAliases(aliases={"spare": "", "drive": "Q1", "sense": "$drive.sense"})
+
+
+def test_alias_read_result_accepts_aliases_and_revision(
+    tmp_path: Path, authored: EntryAliases
+) -> None:
+    revision = DocumentRevision(tmp_path / "aliases.yaml", "observed")
+    result = AliasReadResult(authored, revision)
+
+    assert result.revision == revision
+    assert result.error is None
+    assert result.require_valid() == authored
+
+
+def test_alias_read_result_third_positional_argument_defers_the_original_error(
+    tmp_path: Path,
+) -> None:
+    revision = DocumentRevision(tmp_path / "aliases.yaml", "observed")
+    error = AliasSyntaxError("invalid alias")
+    result = AliasReadResult(EntryAliases(aliases={}), revision, error)
+
+    assert result.error is error
+    with pytest.raises(AliasSyntaxError) as caught:
+        result.require_valid()
+    assert caught.value is error
 
 
 def test_invalid_alias_assignment_leaves_no_pending_change(entry: ResultEntry) -> None:
@@ -109,6 +135,59 @@ def test_direct_alias_edits_only_publish_on_save(
     assert handle.table == entry.aliases("one").table == authored
     handle.save()
     assert list(entry.aliases("one").items()) == list(handle.items())
+
+
+@pytest.mark.parametrize(
+    ("name", "value", "message"),
+    [
+        ("drive", "$sense.drive", "earlier row"),
+        ("invalid name", "Q1", "invalid name"),
+    ],
+)
+def test_point_alias_save_rejects_invalid_syntax_without_writing(
+    entry: ResultEntry, authored: EntryAliases, name: str, value: str, message: str
+) -> None:
+    entry.new_point("one")
+    point = entry.documents(point="one")
+    point.aliases.save(authored)
+    path = entry.result_path / "points/one/aliases.yaml"
+    before = path.read_bytes()
+
+    point.aliases[name] = value
+    with pytest.raises(AliasSyntaxError, match=message):
+        point.aliases.save()
+
+    assert path.read_bytes() == before
+    assert point.aliases.table == authored
+    assert point.aliases[name] == value
+
+
+def test_alias_edit_rejects_invalid_syntax_without_writing(
+    entry: ResultEntry, authored: EntryAliases
+) -> None:
+    aliases = entry.documents().aliases
+    aliases.save(authored)
+    path = entry.result_path / "aliases.yaml"
+    before = path.read_bytes()
+
+    with pytest.raises(AliasSyntaxError, match="earlier row"), aliases.edit() as draft:
+        draft["drive"] = "$sense.drive"
+
+    assert path.read_bytes() == before
+    assert aliases.table == authored
+
+
+def test_alias_codec_save_rejects_invalid_syntax_without_writing(
+    tmp_path: Path, authored: EntryAliases
+) -> None:
+    path = tmp_path / "aliases.yaml"
+    save_entry_aliases(path, authored)
+    before = path.read_bytes()
+
+    with pytest.raises(AliasSyntaxError, match="invalid name"):
+        save_entry_aliases(path, EntryAliases(aliases={"invalid name": "Q1"}))
+
+    assert path.read_bytes() == before
 
 
 def test_alias_edit_commits_on_normal_exit_and_aborts_on_error(
@@ -336,23 +415,23 @@ def test_clone_copies_published_source_point_aliases_not_either_global(
     source_view = source_entry.new_point("original")
     source_aliases = source_entry.result_path / "points/original/aliases.yaml"
     save_entry_aliases(source_aliases, authored)
-    source_entry.aliases().save(EntryAliases(aliases={"drive": "source global"}))
-    entry.aliases().save(EntryAliases(aliases={"drive": "destination global"}))
+    source_entry.aliases().save(EntryAliases(aliases={"drive": "source_global"}))
+    entry.aliases().save(EntryAliases(aliases={"drive": "destination_global"}))
     clone_from: str | ParameterView = (
         source_view if via_view else ("source/original" if foreign else "original")
     )
     entry.new_point("cloned", mode="clone", clone_from=clone_from)
     destination = entry.result_path / "points/cloned/aliases.yaml"
     assert load_entry_aliases(destination) == authored
-    save_entry_aliases(source_aliases, EntryAliases(aliases={"drive": "later source"}))
+    save_entry_aliases(source_aliases, EntryAliases(aliases={"drive": "later_source"}))
     assert load_entry_aliases(destination) == authored
     save_entry_aliases(destination, EntryAliases(aliases={}))
     assert load_entry_aliases(source_aliases) == EntryAliases(
-        aliases={"drive": "later source"}
+        aliases={"drive": "later_source"}
     )
     source_aliases.unlink()
     entry.new_point("missing", mode="clone", clone_from=clone_from)
     assert load_entry_aliases(entry.result_path / "points/missing/aliases.yaml") is None
     assert entry.aliases().read().require_valid() == EntryAliases(
-        aliases={"drive": "destination global"}
+        aliases={"drive": "destination_global"}
     )

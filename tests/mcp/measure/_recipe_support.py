@@ -21,7 +21,6 @@ from zcu_tools.gui.app.measure.remote.form_observation import observe_form
 from zcu_tools.gui.app.measure.services.tab_form import TabFormResource, TabFormSources
 from zcu_tools.gui.form import FormEnv
 from zcu_tools.gui.form_adapter import Form, LogicalEdit
-from zcu_tools.gui.session.aliases import AliasRow, AliasTable
 from zcu_tools.gui.session.context_types import DocumentSetRef
 from zcu_tools.gui.session.types import DocumentSetCapture
 from zcu_tools.program.v2 import SweepCfg
@@ -30,6 +29,7 @@ from zcu_tools.resources.context.library import (
     LibrarySnapshot,
     ModuleLibraryDocument,
 )
+from zcu_tools.resources.entry.alias_table import AliasTable
 from zcu_tools.resources.entry.schema import (
     ComponentSchema,
     ParameterDocument,
@@ -189,18 +189,11 @@ class LookbackGui:
                 )
             ),
             target=DocumentSetRef(entry_name="recipe-entry", point="working"),
-            roles=None,
         )
-        table = AliasTable(
-            (
-                AliasRow("resonator", "R1"),
-                AliasRow("qubit", "Q1"),
-                AliasRow("custom", "C1"),
-            )
-        )
+        table = AliasTable({"resonator": "R1", "qubit": "Q1", "custom": "C1"})
         for alias, component in (aliases or {}).items():
             table = table.with_override(alias, component)
-        return parameters.bind_aliases(table.rows, {})
+        return parameters.bind_aliases(table.aliases)
 
     def make_form(self):
         form = Form(

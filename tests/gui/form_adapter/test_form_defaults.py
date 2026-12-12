@@ -24,7 +24,6 @@ from zcu_tools.gui.form import (
     FormState,
 )
 from zcu_tools.gui.form_adapter import Form
-from zcu_tools.gui.session.aliases import AliasRow
 from zcu_tools.gui.session.context_types import DocumentSetRef
 from zcu_tools.gui.session.parameters import DocumentSetCapture
 from zcu_tools.program.v2.modules import BathResetCfg, PulseCfg, PulseReadoutCfg
@@ -124,9 +123,8 @@ def environment() -> FormEnv:
         ),
         library=library,
         target=DocumentSetRef(entry_name="synthetic", point="synthetic"),
-        roles=None,
         storage=None,
-    ).bind_aliases((AliasRow("unbound", ""),), {})
+    ).bind_aliases({"unbound": ""})
     return FormEnv(parameters=parameters, library=library)
 
 

@@ -6,18 +6,14 @@ import numpy as np
 from qtpy import QtWidgets
 from qtpy.QtCore import QEvent
 from zcu_tools.gui.app.fluxdep.ui.analyze_panel import AnalyzePanelWidget
-from zcu_tools.gui.app.fluxdep.ui.interactive.line_picker import LinePickerWidget
 from zcu_tools.gui.app.fluxdep.ui.interactive.selector import SelectorWidget
 from zcu_tools.gui.app.fluxdep.ui.main_window import MainWindow
 
 from tests.gui.app.fluxdep._window import (
-    current_page,
-    editor,
     filter_button,
     fit_panel,
     show_page,
 )
-from tests.gui.app.fluxdep.remote._route_harness import remote_owner
 
 
 def _selectors(panel):
@@ -32,56 +28,6 @@ def apply_button(widget):
         for button in widget.findChildren(QtWidgets.QPushButton)
         if button.text() == "Apply"
     )
-
-
-def test_agent_selection_updates_reuse_filter_view_and_undo(qapp, cross_controller):
-    ctrl = cross_controller
-    window = MainWindow(ctrl)
-    window.show()
-    try:
-        with remote_owner(ctrl) as (route, link):
-            assert window.findChild(AnalyzePanelWidget) is None
-            opened = route.request(link, "selection.interactive.open")
-            assert opened["ok"]
-            assert current_page(window) == "fit"
-            panel = fit_panel(window)
-            assert panel is not None and panel.current_tab == "filter"
-            selector = panel.findChild(SelectorWidget)
-            assert selector is not None
-            context = ctrl.interactive.current_cross_selection()
-            active = ctrl.interactive.inspect_selection()
-            assert context is not None and active is not None
-            assert route.request(
-                link,
-                "selection.interactive.command",
-                context_id=active.context_id,
-                command="clear",
-            )["ok"]
-            assert ctrl.interactive.inspect_selection() == active
-            assert panel.findChild(SelectorWidget) is selector
-            assert not context.session.snapshot().selected.any()
-            assert context.session.can_undo()
-            assert route.request(
-                link,
-                "selection.interactive.command",
-                context_id=active.context_id,
-                command="undo",
-            )["ok"]
-            assert context.session.snapshot().selected.all()
-            assert not context.session.can_undo()
-            assert panel.findChild(SelectorWidget) is selector
-            panel.show_tab("search")
-            # Leaving Filter only retires its view; the Session stays open.
-            assert _selectors(panel) == []
-            assert ctrl.interactive.inspect_selection() == active
-            panel.show_tab("filter")
-            assert ctrl.interactive.inspect_selection() == active
-            assert len(_selectors(panel)) == 1
-    finally:
-        ctrl.control_identity.reclaim_local()
-        window.close()
-        window.deleteLater()
-        qapp.processEvents()
 
 
 def test_activate_detaches_old_view_reuses_context_and_discard_edit_resets(
@@ -198,32 +144,4 @@ def test_leaving_filter_keeps_global_filter_and_spectrum_named_selection(
         panel.quiesce()
         panel.detach()
         panel.deleteLater()
-        qapp.processEvents()
-
-
-def test_agent_filter_reveals_beside_spectrum_named_selection_draft(
-    qapp, cross_controller
-):
-    ctrl = cross_controller
-    add_spectrum_named_selection(ctrl)
-    window = MainWindow(ctrl)
-    window.show()
-    try:
-        with remote_owner(ctrl) as (route, link):
-            assert route.request(
-                link, "spectrum.interactive.open", name="selection", kind="line"
-            )["ok"]
-            draft = ctrl.interactive.inspect("selection")
-            assert draft is not None
-            assert isinstance(editor(window), LinePickerWidget)
-            assert route.request(link, "selection.interactive.open")["ok"]
-            assert current_page(window) == "fit"
-            panel = fit_panel(window)
-            assert panel is not None and panel.current_tab == "filter"
-            assert panel.findChild(SelectorWidget) is not None
-            assert ctrl.interactive.inspect("selection") == draft
-    finally:
-        ctrl.control_identity.reclaim_local()
-        window.close()
-        window.deleteLater()
         qapp.processEvents()

@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import logging
 import sys
-from functools import partial
 from pathlib import Path
 from threading import Event, Thread
 from typing import ClassVar, TextIO
@@ -23,6 +22,8 @@ from zcu_tools.gui.runtime import (
     build_control_options,
     run_gui_runtime,
 )
+
+from tests._session_logging import isolated_session_logging
 
 
 @pytest.fixture(autouse=True)
@@ -58,6 +59,30 @@ def test_runtime_initializes_style_before_app_builds_figures(qapp) -> None:
         assert run_gui_runtime(StyledBehavior([]), None) == 0
         assert matplotlib.get_backend() == backend
         assert plt.get_fignums() == managers
+
+
+def test_build_control_options_for_local_app() -> None:
+    spec = GuiRuntimeSpec("local-app", "local-app", default_control_port=None)
+
+    assert build_control_options(spec, GuiLaunchOptions(log_root=Path("."))) is None
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        GuiLaunchOptions(log_root=Path("."), control_port=0),
+        GuiLaunchOptions(log_root=Path("."), control_token="token"),
+        GuiLaunchOptions(log_root=Path("."), control_allow_external=True),
+    ],
+    ids=["port", "token", "external"],
+)
+def test_build_control_options_rejects_requests_for_local_app(
+    options: GuiLaunchOptions,
+) -> None:
+    spec = GuiRuntimeSpec("local-app", "local-app")
+
+    with pytest.raises(ValueError, match="local-app does not support remote control"):
+        build_control_options(spec, options)
 
 
 def test_build_control_options_disabled() -> None:
@@ -107,39 +132,29 @@ def test_build_control_options_explicit_port_is_pinned() -> None:
 @pytest.mark.parametrize(
     "extra_namespaces", [(), ("user_experiments",)], ids=["default", "injected"]
 )
-def test_launch_configures_logging_before_constructing_behavior(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, extra_namespaces: tuple[str, ...]
+def test_launch_logs_debug_from_gui_spec_and_lab_before_running(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    extra_namespaces: tuple[str, ...],
 ) -> None:
     events: list[str] = []
-    namespaces: list[tuple[str, ...]] = []
-    fixed_namespaces = ("runtime_capability",)
+    spec = GuiRuntimeSpec(
+        app_name="launch",
+        app_slug="launch",
+        default_control_port=9999,
+        logging_extra_namespaces=("runtime_capability",),
+    )
+    covered = ("zcu_tools.gui", "runtime_capability", *extra_namespaces)
+    unlisted = "outside_gui_session"
 
-    def configure_logging(
-        *,
-        app_name: str,
-        log_root: Path,
-        to_file: bool,
-        log_file: Path | None,
-        extra_namespaces: tuple[str, ...],
-        group: str,
-    ) -> Path | None:
-        del app_name, log_root, to_file, log_file, group
-        namespaces.append(extra_namespaces)
-        events.append("logging")
-        return None
-
-    class LaunchBehavior(_Behavior):
-        spec: ClassVar[GuiRuntimeSpec] = GuiRuntimeSpec(
-            app_name="launch",
-            app_slug="launch",
-            default_control_port=9999,
-            logging_extra_namespaces=fixed_namespaces,
-        )
-
-        def __init__(self, received_events: list[str]) -> None:
-            assert namespaces == [fixed_namespaces + extra_namespaces]
-            events.append("construct")
-            super().__init__(received_events)
+    def make_behavior() -> _Behavior:
+        for namespace in covered:
+            logging.getLogger(namespace).debug("construction marker for %s", namespace)
+        with caplog.at_level(logging.DEBUG, logger=unlisted):
+            logging.getLogger(unlisted).debug("unlisted construction marker")
+        events.append("construct")
+        return _Behavior(events)
 
     def run_behavior(
         behavior: GuiRuntimeBehavior,
@@ -147,24 +162,30 @@ def test_launch_configures_logging_before_constructing_behavior(
         *,
         exit_diagnostics: GuiExitDiagnostics | None = None,
     ) -> int:
-        assert isinstance(behavior, LaunchBehavior)
+        assert isinstance(behavior, _Behavior)
         assert control is None
         events.append("run")
         return 17
 
-    monkeypatch.setattr(runtime, "setup_gui_logging", configure_logging)
+    # The Qt loop and process-exit watchdog are outside this startup contract.
     monkeypatch.setattr(runtime, "run_gui_runtime", run_behavior)
+    with isolated_session_logging(*covered):
+        result = runtime.launch_gui_runtime(
+            spec,
+            GuiLaunchOptions(log_root=tmp_path, no_control=True),
+            behavior_factory=make_behavior,
+            logging_namespaces=extra_namespaces,
+        )
 
-    result = runtime.launch_gui_runtime(
-        LaunchBehavior.spec,
-        GuiLaunchOptions(log_root=tmp_path, no_control=True),
-        behavior_factory=partial(LaunchBehavior, events),
-        logging_namespaces=extra_namespaces,
-    )
-
+    logs = list((tmp_path / "logs" / "gui" / "launch").glob("*.log"))
+    assert len(logs) == 1
+    contents = logs[0].read_text(encoding="utf-8")
+    for namespace in covered:
+        assert f"construction marker for {namespace}" in contents
+    assert "unlisted construction marker" not in contents
     assert result == 17
-    assert events == ["logging", "construct", "run"]
-    assert LaunchBehavior.spec.logging_extra_namespaces == fixed_namespaces
+    assert events == ["construct", "run"]
+    assert spec.logging_extra_namespaces == ("runtime_capability",)
 
 
 def test_teardown_summary_identifies_live_non_daemon_thread(

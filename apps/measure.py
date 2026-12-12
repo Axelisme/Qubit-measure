@@ -19,6 +19,7 @@ from pathlib import Path
 
 from zcu_tools.gui.app.measure import default_startup
 from zcu_tools.gui.launcher import (
+    add_control_cli_options,
     add_runtime_cli_options,
     runtime_options_from_args,
     select_startup_script,
@@ -53,6 +54,9 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
             "Override the DEBUG log file path (default: a per-session file under "
             "logs/gui/measure/)."
         ),
+    )
+    add_control_cli_options(
+        parser,
         control_port_help=(
             "Start RemoteControlService on this TCP port. Omit to use the "
             "agreed-upon port 8765 (auto-falls back to an OS-assigned ephemeral "

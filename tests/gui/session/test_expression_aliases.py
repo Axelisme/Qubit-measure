@@ -1,12 +1,11 @@
-"""Expression namespaces use fixed aliases and never legacy bare-role shorthand."""
+"""Expressions keep concrete paths separate from fixed alias bindings."""
 
 import pytest
-from zcu_tools.gui.session.aliases import AliasRow
 from zcu_tools.gui.session.context_types import DocumentSetRef
 from zcu_tools.gui.session.expression import ExpressionError, evaluate_scalar_expr
-from zcu_tools.gui.session.types import DocumentSetCapture, RoleBinding
+from zcu_tools.gui.session.types import DocumentSetCapture
 from zcu_tools.resources.context.library import LibrarySnapshot, ModuleLibraryDocument
-from zcu_tools.resources.entry import ComponentSchema, RoleResolutionError, RoleSpec
+from zcu_tools.resources.entry import ComponentSchema, RoleResolutionError
 from zcu_tools.resources.entry.schema import ParameterDocument, ParameterGeneral
 
 
@@ -30,41 +29,32 @@ def _point() -> ParameterDocument:
     )
 
 
-def _parameters(*, legacy: bool = False) -> DocumentSetCapture:
-    parameters = DocumentSetCapture(
+def _parameters() -> DocumentSetCapture:
+    return DocumentSetCapture(
         point=_point(),
         library=LibrarySnapshot(
             ModuleLibraryDocument(format="zcu.module-library", format_version="2.0")
         ),
         target=DocumentSetRef(entry_name="entry", point="working"),
-        roles=RoleBinding(None, {"qubit": RoleSpec("expression/test")}, {"qubit": "Q1"})
-        if legacy
-        else None,
-    )
-    return (
-        parameters
-        if legacy
-        else parameters.bind_aliases((AliasRow("qubit", "Q1"),), {})
-    )
+    ).bind_aliases({"qubit": "Q1"})
 
 
-@pytest.mark.parametrize("legacy", [False, True], ids=["authored", "legacy-fixed-role"])
-def test_dollar_alias_and_bare_component_remain_distinct(legacy: bool) -> None:
-    parameters = _parameters(legacy=legacy)
+def test_dollar_alias_and_bare_component_remain_distinct() -> None:
+    parameters = _parameters()
     assert evaluate_scalar_expr("$qubit.rate ** 2 + qubit.rate", parameters) == 19.0
     assert evaluate_scalar_expr("general.ext.offset + Q2.rate", parameters) == 7.0
 
 
 def test_alias_replacement_uses_new_capture_without_changing_old_evaluation() -> None:
     original = _parameters()
-    replacement = original.bind_aliases((AliasRow("qubit", "Q2"),), {})
+    replacement = original.bind_aliases({"qubit": "Q2"})
     assert evaluate_scalar_expr("$qubit.rate", original) == 4.0
     assert evaluate_scalar_expr("$qubit.rate", replacement) == 5.0
     assert evaluate_scalar_expr("$qubit.rate", original) == 4.0
 
 
 def test_missing_alias_does_not_read_a_same_named_component() -> None:
-    parameters = _parameters().bind_aliases((AliasRow("qubit", ""),), {})
+    parameters = _parameters().bind_aliases({"qubit": ""})
     assert evaluate_scalar_expr("qubit.rate", parameters) == 3.0
     with pytest.raises(ExpressionError):
         evaluate_scalar_expr("$qubit.rate", parameters)
@@ -77,7 +67,6 @@ def test_capture_without_alias_table_names_the_unbound_alias_path() -> None:
             ModuleLibraryDocument(format="zcu.module-library", format_version="2.0")
         ),
         target=DocumentSetRef(entry_name="entry", point="working"),
-        roles=None,
     )
     with pytest.raises(ExpressionError) as raised:
         evaluate_scalar_expr("$resonator.rate - 1.5", parameters)

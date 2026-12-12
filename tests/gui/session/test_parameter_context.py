@@ -1,6 +1,6 @@
 """Fixed parameter projection, role capture and read capability contracts."""
 
-from collections.abc import Generator, MutableMapping
+from collections.abc import Generator
 from pathlib import Path
 from typing import Literal, Self
 
@@ -8,7 +8,6 @@ import pytest
 from pydantic import Field, field_validator, model_validator
 from zcu_tools.cfg_model import ConstWaveformCfg, PulseSpec
 from zcu_tools.gui.expected_error import ExpectedErrorCategory, InvalidInputError
-from zcu_tools.gui.session.aliases import AliasRow, AliasTable
 from zcu_tools.gui.session.context_types import (
     ContextSourceFault,
     ContextSourceUnavailableError,
@@ -18,7 +17,7 @@ from zcu_tools.gui.session.parameter_capture import (
     capture_parameters,
     restore_parameters,
 )
-from zcu_tools.gui.session.types import DocumentSetCapture, RoleBinding
+from zcu_tools.gui.session.types import DocumentSetCapture
 from zcu_tools.resources.context.library import (
     ComponentLibrary,
     LibrarySnapshot,
@@ -28,10 +27,9 @@ from zcu_tools.resources.document_store import DocumentValue
 from zcu_tools.resources.entry import (
     ComponentSchema,
     RoleResolutionError,
-    RoleSpec,
     component_registry,
-    role_registry,
 )
+from zcu_tools.resources.entry.alias_table import AliasTable
 from zcu_tools.resources.entry.schema import (
     ParameterContent,
     ParameterDocument,
@@ -47,6 +45,25 @@ class CaptureDrive(ComponentSchema):
 
 class CaptureSensor(ComponentSchema):
     rate: float
+
+
+@pytest.mark.parametrize("entrypoint", ["resolve_path", "lookup", "lookup_point"])
+@pytest.mark.parametrize("path", ["$_bad", "$a."])
+def test_capture_translates_malformed_alias_paths(
+    source: tuple[ParameterDocument, LibrarySnapshot], entrypoint: str, path: str
+) -> None:
+    document, library = source
+    capture = DocumentSetCapture(point=document, library=library, target=None)
+    read = {
+        "resolve_path": capture.resolve_path,
+        "lookup": capture.lookup,
+        "lookup_point": capture.lookup_point,
+    }[entrypoint]
+
+    with pytest.raises(InvalidInputError) as error:
+        read(path)
+
+    assert error.value.reason_code == "alias_invalid"
 
 
 def test_component_projection_enforces_cross_field_checks_without_blocking_leaf_reads(
@@ -75,7 +92,6 @@ def test_component_projection_enforces_cross_field_checks_without_blocking_leaf_
             ),
             library=source[1],
             target=None,
-            roles=None,
         )
         assert parameters.value("pair.low") == 3.0
         with pytest.raises(ValueError, match="(?s)pair.*low exceeds high"):
@@ -89,10 +105,6 @@ def source() -> Generator[tuple[ParameterDocument, LibrarySnapshot]]:
     before = component_registry.kinds()
     component_registry.register("capture/drive", CaptureDrive)
     component_registry.register("capture/sensor", CaptureSensor)
-    role_registry.register("capture_driver", RoleSpec("capture/drive"))
-    role_registry.register(
-        "capture_sensor", RoleSpec("capture/sensor", "capture_driver.sense")
-    )
     try:
         # No backing point file exists; every read must use the capture.
         document = ParameterDocument(
@@ -141,8 +153,6 @@ def source() -> Generator[tuple[ParameterDocument, LibrarySnapshot]]:
         )
         yield document, library
     finally:
-        role_registry.unregister("capture_sensor")
-        role_registry.unregister("capture_driver")
         component_registry.unregister("capture/sensor")
         component_registry.unregister("capture/drive")
         assert component_registry.kinds() == before
@@ -151,7 +161,6 @@ def source() -> Generator[tuple[ParameterDocument, LibrarySnapshot]]:
 def capture(
     source: tuple[ParameterDocument, LibrarySnapshot],
     *,
-    roles: RoleBinding | None = None,
     faults: tuple[ContextSourceFault, ...] = (),
 ) -> DocumentSetCapture:
     point, library = source
@@ -159,16 +168,8 @@ def capture(
         point=point,
         library=library,
         target=DocumentSetRef(entry_name="entry", point="working"),
-        roles=roles,
         source_faults=faults,
     )
-
-
-def declarations() -> dict[str, RoleSpec]:
-    return {
-        "capture_driver": RoleSpec("capture/drive"),
-        "capture_sensor": RoleSpec("capture/sensor", "capture_driver.sense"),
-    }
 
 
 def test_empty_analysis_environment_has_no_persistent_identity_or_metadata() -> None:
@@ -180,7 +181,7 @@ def test_empty_analysis_environment_has_no_persistent_identity_or_metadata() -> 
     assert context.document().components == {}
     assert context.lookup("general.created_at") == DocumentValue(False, None)
     assert context.library.module_keys() == ()
-    assert context.aliases == ()
+    assert context.aliases == {}
 
 
 def test_parameter_snapshot_round_trip_keeps_content_library_and_authored_aliases(
@@ -188,9 +189,7 @@ def test_parameter_snapshot_round_trip_keeps_content_library_and_authored_aliase
 ) -> None:
     from pydantic import TypeAdapter
 
-    original = capture(source).bind_aliases(
-        (AliasRow("drive", "Q1"), AliasRow("sensor", "$drive.sense")), {}
-    )
+    original = capture(source).bind_aliases({"drive": "Q1", "sensor": "$drive.sense"})
     snapshot = capture_parameters(original)
     codec = TypeAdapter(type(snapshot))
     encoded = codec.dump_json(snapshot)
@@ -202,7 +201,7 @@ def test_parameter_snapshot_round_trip_keeps_content_library_and_authored_aliase
     assert restored.value("$sensor.rate") == 6500.0
     assert restored.value("$drive.pulses.pi.gain") == 0.25
     assert restored.aliases == original.aliases
-    assert restored.roles == original.roles
+    assert restored.alias_names() == original.alias_names()
     assert restored.document().metadata == original.document().metadata
 
 
@@ -241,7 +240,6 @@ def test_snapshot_preserves_consumed_factory_defaults_without_validating_unused_
             ),
             library=source[1],
             target=None,
-            roles=None,
         )
         assert original.value("note.token") == "capture-1"
         assert original.value("note.title") == "saved"
@@ -283,7 +281,6 @@ def test_snapshot_preserves_nested_factory_defaults_through_capture(
             ),
             library=source[1],
             aliases=None,
-            names={},
         )
         assert original.value("note.nested.token") == "nested-1"
         assert original.value("note.nested.token") == "nested-1"
@@ -307,7 +304,7 @@ def test_snapshot_validates_only_values_actually_read(
 
     from pydantic import TypeAdapter
 
-    original = capture(source).bind_aliases((AliasRow("drive", "Q1"),), {})
+    original = capture(source).bind_aliases({"drive": "Q1"})
     snapshot = capture_parameters(original)
     codec = TypeAdapter(type(snapshot))
     data = json.loads(codec.dump_json(snapshot))
@@ -371,196 +368,7 @@ def test_point_capture_is_detached_and_preserves_target(
     assert context.value("Q1.rate") == 4300.0
     assert context.value("general.ext.nested.number") == 2.0
     assert context.target == DocumentSetRef(entry_name="entry", point="working")
-    assert context.roles is None
     assert context.source_faults == ()
-
-
-@pytest.mark.parametrize(
-    ("explicit", "expected"),
-    [
-        ({}, {"capture_driver": "Q1", "capture_sensor": "R1"}),
-        (
-            {"capture_driver": "Q2"},
-            {"capture_driver": "Q2", "capture_sensor": "R2"},
-        ),
-        ({"capture_driver": None}, {}),
-        (
-            {"capture_driver": None, "capture_sensor": "R2"},
-            {"capture_sensor": "R2"},
-        ),
-        (
-            {"capture_sensor": "R2"},
-            {"capture_driver": "Q1", "capture_sensor": "R2"},
-        ),
-        ({"capture_sensor": None}, {"capture_driver": "Q1"}),
-    ],
-)
-def test_manual_capture_reinfers_only_nonmanual_roles_from_fixed_focus(
-    source: tuple[ParameterDocument, LibrarySnapshot],
-    explicit: dict[str, str | None],
-    expected: dict[str, str],
-) -> None:
-    original = capture(source).bind_roles(declarations(), focus="Q1", explicit={})
-    updated = original.bind_roles(declarations(), focus="Q1", explicit=explicit)
-    binding = updated.roles
-    assert binding is not None
-    assert binding.focus == "Q1"
-    assert dict(binding.explicit) == explicit
-    assert dict(binding.names) == expected
-    assert updated.target == original.target
-    assert updated.value("Q1.rate") == 4300.0
-    previous = original.roles
-    assert previous is not None
-    assert dict(previous.names) == {"capture_driver": "Q1", "capture_sensor": "R1"}
-    assert dict(previous.explicit) == {}
-    for role in declarations():
-        if role not in expected:
-            with pytest.raises(RoleResolutionError) as error:
-                updated.resolve_path(f"${role}.rate")
-            assert error.value.role == role
-    restored = updated.bind_roles(declarations(), focus=binding.focus, explicit={})
-    assert restored.resolve_path("$capture_driver.rate") == "Q1.rate"
-    assert restored.resolve_path("$capture_sensor.rate") == "R1.rate"
-
-
-def test_bind_roles_uses_only_fixed_point_and_detaches_mappings(
-    source: tuple[ParameterDocument, LibrarySnapshot],
-) -> None:
-    context = capture(source)
-    declared = declarations()
-    bound = context.bind_roles(declared, focus="Q1", explicit={})
-    declared.clear()
-    source[0].components.clear()
-    binding = bound.roles
-    assert binding == RoleBinding(
-        "Q1", declarations(), {"capture_driver": "Q1", "capture_sensor": "R1"}
-    )
-    assert binding is not None
-    if isinstance(binding.names, MutableMapping):
-        binding.names["capture_driver"] = "Q2"
-    if isinstance(binding.declarations, MutableMapping):
-        binding.declarations.clear()
-    rebound = bound.bind_roles(
-        declarations(), focus="Q1", explicit={"capture_driver": "Q2"}
-    )
-    assert bound.value("$capture_driver.rate") == 4300.0
-    assert rebound.value("$capture_driver.rate") == 5100.0
-    assert rebound.value("$capture_sensor.rate") == 6500.0
-    assert bound.target == context.target
-    assert rebound.target == context.target
-    assert context.roles is None
-
-
-@pytest.mark.parametrize("fault_document", [None, "point", "module_cfg"])
-def test_empty_role_binding_does_not_consume_components_or_sources(
-    source: tuple[ParameterDocument, LibrarySnapshot],
-    tmp_path: Path,
-    fault_document: Literal["point", "module_cfg"] | None,
-) -> None:
-    faults = (
-        ()
-        if fault_document is None
-        else (
-            ContextSourceFault(
-                fault_document,
-                tmp_path / f"{fault_document}.yaml",
-                "OSError",
-                "unreadable",
-            ),
-        )
-    )
-    context = DocumentSetCapture(
-        point=ParameterContent({"components": ["not a component mapping"]}),
-        library=source[1],
-        target=None,
-        roles=None,
-        source_faults=faults,
-    )
-
-    bound = context.bind_roles({}, focus=None, explicit={})
-
-    assert bound.roles == RoleBinding(None, {}, {})
-    assert bound.target is None
-    assert bound.source_faults == faults
-    with pytest.raises(RoleResolutionError, match="Role is not declared"):
-        context.bind_roles({}, focus=None, explicit={"extra": "Q1"})
-    if fault_document == "point":
-        with pytest.raises(ContextSourceUnavailableError) as error:
-            bound.document()
-        assert error.value.faults == faults
-    elif fault_document == "module_cfg":
-        with pytest.raises(ContextSourceUnavailableError) as error:
-            _ = bound.library
-        assert error.value.faults == faults
-
-
-def test_bind_roles_returns_partial_aliases_after_ambiguous_inference(
-    source: tuple[ParameterDocument, LibrarySnapshot],
-) -> None:
-    context = capture(source)
-    partial = context.bind_roles(declarations(), focus=None, explicit={})
-    assert partial.roles is not None
-    assert partial.roles.names == {}
-    assert partial.roles.declarations == declarations()
-    assert partial.value("Q1.rate") == 4300.0
-    assert partial.target == context.target
-    for role in declarations():
-        with pytest.raises(RoleResolutionError, match=f"{role}.*not bound"):
-            partial.value(f"${role}.rate")
-
-
-@pytest.mark.parametrize("same_name_component", [False, True])
-def test_partial_capture_reports_unbound_role_only_when_read(
-    source: tuple[ParameterDocument, LibrarySnapshot], same_name_component: bool
-) -> None:
-    point, library = source
-    if same_name_component:
-        point.components["capture_driver"] = point.components["Q2"].model_copy(
-            deep=True
-        )
-    context = DocumentSetCapture(
-        point=point,
-        library=library,
-        target=DocumentSetRef(entry_name="entry", point="working"),
-        roles=RoleBinding(None, declarations(), {"capture_sensor": "R1"}),
-    )
-    assert context.value("$capture_sensor.rate") == 6500.0
-    assert context.value("Q1.rate") == 4300.0
-    if same_name_component:
-        assert context.value("capture_driver.rate") == 5100.0
-    assert context.roles is not None
-    assert "capture_driver" not in context.roles.names
-    with pytest.raises(RoleResolutionError, match="capture_driver.*not bound"):
-        context.value("$capture_driver.rate")
-    with pytest.raises(RoleResolutionError, match="capture_driver.*not bound"):
-        context.library_key("$capture_driver.module.x180")
-
-
-@pytest.mark.parametrize(
-    "explicit",
-    [{"extra": "Q1"}, {"capture_driver": "missing"}, {"capture_driver": "R1"}],
-)
-def test_bad_role_capture_preserves_entry_error(
-    source: tuple[ParameterDocument, LibrarySnapshot], explicit: dict[str, str]
-) -> None:
-    with pytest.raises(RoleResolutionError):
-        capture(source).bind_roles(declarations(), focus="Q1", explicit=explicit)
-
-
-def test_captured_names_are_not_reinferred_and_targets_are_checked(
-    source: tuple[ParameterDocument, LibrarySnapshot],
-) -> None:
-    roles = RoleBinding(
-        "Q1", declarations(), {"capture_driver": "Q2", "capture_sensor": "R1"}
-    )
-    context = capture(source, roles=roles)
-    assert context.value("$capture_driver.rate") == 5100.0
-    assert context.value("$capture_sensor.rate") == 6500.0
-    bad = RoleBinding(
-        "Q1", declarations(), {"capture_driver": "R1", "capture_sensor": "R2"}
-    )
-    with pytest.raises(RoleResolutionError):
-        capture(source, roles=bad)
 
 
 @pytest.mark.parametrize(
@@ -620,10 +428,10 @@ def test_invalid_or_unknown_paths_do_not_become_missing(
         capture(source).lookup_point(path)
 
 
-def test_library_and_slot_reads_use_same_fixed_role_binding(
+def test_library_and_slot_reads_use_same_fixed_alias_table(
     source: tuple[ParameterDocument, LibrarySnapshot],
 ) -> None:
-    context = capture(source).bind_roles(declarations(), focus="Q1", explicit={})
+    context = capture(source).bind_aliases({"capture_driver": "Q1"})
     assert context.library_key("$capture_driver.pulses.pi") == "Q1.pulses.pi"
     assert context.library_key("$capture_driver.module.x180") == "Q1.pulses.pi"
     assert context.value("$capture_driver.module.x180") == "$capture_driver.pulses.pi"
@@ -680,12 +488,10 @@ def test_point_consumers_ignore_unused_library_source_fault(
     assert context.component("Q1") == source[0].components["Q1"]
     assert context.document() == source[0]
     assert context.whole_document() == source[0]
-    bound = context.bind_roles(declarations(), focus="Q1", explicit={})
-    assert bound.value("$capture_driver.rate") == 4300.0
-    assert bound.source_faults == (fault,)
-    aliased = context.bind_aliases((AliasRow("driver", "Q1"),), {})
+    aliased = context.bind_aliases({"driver": "Q1"})
     assert aliased.value("$driver.rate") == 4300.0
-    assert aliased.roles == RoleBinding(None, {}, {"driver": "Q1"})
+    assert aliased.alias_names() == {"driver": "Q1"}
+    assert aliased.source_faults == (fault,)
     with pytest.raises(ContextSourceUnavailableError) as error:
         _ = context.library
     assert error.value.faults == (fault,)
@@ -726,8 +532,6 @@ def read_projection(context: DocumentSetCapture, method: str) -> None:
         context.whole_document()
     elif method == "component":
         context.component("Q1")
-    elif method == "bind_roles":
-        context.bind_roles(declarations(), focus="Q1", explicit={})
     else:
         getattr(context, method)("Q1.rate")
 
@@ -759,7 +563,6 @@ def test_library_capture_checks_only_its_source_fault(
         "document",
         "whole_document",
         "component",
-        "bind_roles",
         "resolve_path",
         "library_key",
         "lookup",
@@ -776,7 +579,6 @@ def test_fault_capture_refuses_data_but_keeps_diagnostics(
     healthy = capture(source)
     broken = capture(source, faults=(fault,))
     assert broken.target == healthy.target
-    assert broken.roles is None
     assert broken.source_faults == (fault,)
     with pytest.raises(ContextSourceUnavailableError) as error:
         read_projection(broken, method)
@@ -791,22 +593,18 @@ def test_authored_alias_reads_keep_the_fixed_point_and_distinct_concrete_namespa
     point, _library = source
     point.components["capture_driver"] = point.components["Q2"].model_copy(deep=True)
     table = AliasTable(
-        (
-            AliasRow("capture_driver", "Q1"),
-            AliasRow("capture_sensor", "$capture_driver.sense"),
-        )
+        {"capture_driver": "Q1", "capture_sensor": "$capture_driver.sense"}
     )
-    context = capture(source).bind_aliases(table.rows, declarations())
+    context = capture(source).bind_aliases(table.aliases)
     assert context.value("$capture_driver.rate") == 4300.0
     assert context.resolve_path("$capture_sensor.rate") == "R1.rate"
     assert context.value("capture_driver.rate") == 5100.0
-    assert context.roles is not None
-    assert context.roles.names == {"capture_driver": "Q1", "capture_sensor": "R1"}
-    table.replace((AliasRow("capture_driver", "Q2"), *table.rows[1:]))
+    assert context.alias_names() == {"capture_driver": "Q1", "capture_sensor": "R1"}
+    table.replace({**table.aliases, "capture_driver": "Q2"})
     point.components["Q1"] = point.components["Q2"].model_copy(deep=True)
     assert context.value("$capture_driver.rate") == 4300.0
     assert context.value("$capture_sensor.rate") == 6500.0
-    assert context.aliases[0].value == "Q1"
+    assert context.aliases["capture_driver"] == "Q1"
 
 
 def test_authored_aliases_can_remain_unbound_until_read(
@@ -815,14 +613,9 @@ def test_authored_aliases_can_remain_unbound_until_read(
     point, _library = source
     point.components["capture_driver"] = point.components["Q1"].model_copy(deep=True)
     context = capture(source).bind_aliases(
-        (
-            AliasRow("capture_driver", ""),
-            AliasRow("capture_sensor", "$capture_driver.sense"),
-        ),
-        declarations(),
+        {"capture_driver": "", "capture_sensor": "$capture_driver.sense"},
     )
-    assert context.roles is not None
-    assert context.roles.names == {}
+    assert context.alias_names() == {}
     assert context.value("capture_driver.rate") == 4300.0
     assert context.value("general.ext.nested.number") == 2.0
     with pytest.raises(RoleResolutionError) as caught:
@@ -840,42 +633,25 @@ def test_authored_aliases_route_library_and_point_provenance_from_one_capture(
         sense="R1",
         module={"x180": "$capture_driver.pulses.pi"},
     )
-    context = capture(source).bind_aliases(
-        (AliasRow("capture_driver", "Q1"),), declarations()
-    )
+    context = capture(source).bind_aliases({"capture_driver": "Q1"})
     assert context.library_key("$capture_driver.module.x180") == "Q1.pulses.pi"
     assert context.value("$capture_driver.module.x180.gain") == 0.25
     assert context.value("$capture_driver.pulses.pi.waveform.length") == 0.05
     assert context.lookup_point("$capture_driver.rate") == DocumentValue(True, 4300.0)
 
 
-def test_wrong_kind_authored_alias_is_reported_only_when_consumed(
-    source: tuple[ParameterDocument, LibrarySnapshot],
-) -> None:
-    context = capture(source).bind_aliases(
-        (AliasRow("capture_driver", "R1"),), declarations()
-    )
-    assert context.value("Q1.rate") == 4300.0
-    with pytest.raises(RoleResolutionError) as caught:
-        context.value("$capture_driver.rate")
-    assert caught.value.role == "capture_driver"
-    assert caught.value.required_kind == "capture/drive"
-    with pytest.raises(RoleResolutionError):
-        _ = context.roles
-
-
-def test_alias_projection_is_fixed_and_ignores_consumer_kind_constraints(
+def test_alias_projection_preserves_authored_rows_and_uses_fixed_point(
     source: tuple[ParameterDocument, LibrarySnapshot],
 ) -> None:
     point, _ = source
-    rows = (
-        AliasRow("capture_driver", "R1"),
-        AliasRow("drive", "Q1"),
-        AliasRow("sensor", "$drive.sense"),
-        AliasRow("unbound", ""),
-        AliasRow("missing", "Absent"),
-    )
-    context = capture(source).bind_aliases(rows, declarations())
+    rows = {
+        "capture_driver": "R1",
+        "drive": "Q1",
+        "sensor": "$drive.sense",
+        "unbound": "",
+        "missing": "Absent",
+    }
+    context = capture(source).bind_aliases(rows)
     # Mutating the supplied document cannot change this capture's resolution.
     point.components["Q1"] = point.components["Q1"].model_copy(update={"sense": "R2"})
     projection = context.resolved_aliases()
@@ -900,33 +676,21 @@ def test_alias_projection_source_fault_fails_the_whole_read(
     fault = ContextSourceFault(
         "point", tmp_path / "parameters.yaml", "OSError", "source fault"
     )
-    context = capture(
-        source,
-        roles=RoleBinding(
-            focus=None, declarations={}, names={}, aliases=(AliasRow("drive", "Q1"),)
-        ),
-        faults=(fault,),
-    )
+    context = capture(source, faults=(fault,)).bind_aliases({"drive": "Q1"})
     with pytest.raises(ContextSourceUnavailableError):
         context.resolved_aliases()
 
 
-@pytest.mark.parametrize("authored", [True, False], ids=["run", "load"])
+@pytest.mark.parametrize("restored", [False, True], ids=["run", "load"])
 @pytest.mark.parametrize("role_target", ["coupler", "Q1"])
 def test_library_key_keeps_bare_component_distinct_from_same_named_role(
-    source: tuple[ParameterDocument, LibrarySnapshot], authored: bool, role_target: str
+    source: tuple[ParameterDocument, LibrarySnapshot], restored: bool, role_target: str
 ) -> None:
     point, library = source
     point.components["coupler"] = point.components["Q2"].model_copy(deep=True)
-    context = capture(
-        (point, library),
-        roles=RoleBinding(
-            "Q1",
-            {"coupler": RoleSpec("capture/drive")},
-            {"coupler": role_target},
-            aliases=(AliasRow("coupler", role_target),) if authored else None,
-        ),
-    )
+    context = capture((point, library)).bind_aliases({"coupler": role_target})
+    if restored:
+        context = restore_parameters(capture_parameters(context))
     point.components.clear()
     assert context.library_key("coupler.pulses.cz_f2") == "coupler.pulses.cz_f2"
     assert context.resolve_path("coupler.rate") == "coupler.rate"

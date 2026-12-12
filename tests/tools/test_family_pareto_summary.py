@@ -16,7 +16,7 @@ from tools.family_pareto_results import (
 
 
 def scenario() -> InputResult:
-    """Return a tiny completed slow policy and separately timed default/group."""
+    """Return a tiny completed slow policy with a companion."""
     modes = [
         ModeResult("first_evolve", [Sample(61, 60, 1e-4, {"t6": 1})], 61, 60),
         ModeResult("warm_clear_history", [], None, None, "slow family not measured"),
@@ -30,21 +30,7 @@ def scenario() -> InputResult:
         attribution="target_and_companions",
         whitelist=("t6", "t4"),
     )
-    return InputResult(
-        "tiny",
-        "physical",
-        "oracle",
-        1e-9,
-        [
-            target,
-            replace(target, family="default", attribution="default", whitelist=None),
-        ],
-        {},
-        {},
-        fixed_default_group=replace(
-            target, family="fixed_default_group", attribution="fixed_family_group"
-        ),
-    )
+    return InputResult("tiny", "physical", "oracle", 1e-9, [target], {}, {})
 
 
 def test_summary_refusal_has_explicit_unmeasured_modes_and_requires_public_facts() -> (
@@ -61,7 +47,7 @@ def test_summary_refusal_has_explicit_unmeasured_modes_and_requires_public_facts
         ),
     )
     summary = summaries.build_summary(
-        replace(row, policies=[refusal], fixed_default_group=None),
+        replace(row, policies=[refusal]),
         manifest_sha256="manifest",
         measured_families=("t6",),
         provenance=summaries.Provenance(
@@ -85,9 +71,7 @@ def test_summary_refusal_has_explicit_unmeasured_modes_and_requires_public_facts
     )
     with pytest.raises(ValueError, match="missing public refusal"):
         summaries.build_summary(
-            replace(
-                row, policies=[replace(refusal, refusal=None)], fixed_default_group=None
-            ),
+            replace(row, policies=[replace(refusal, refusal=None)]),
             manifest_sha256="manifest",
             measured_families=("t6",),
             provenance=summary.provenance,
@@ -156,7 +140,7 @@ def test_comparison_limits_policy_intersection_and_reports_values_not_speed(
         assert result.fingerprint_differences == ("physical_sha256",)
         assert result.policies == {}
     else:
-        assert set(result.policies) == {"t6", "default", "fixed_default_group"}
+        assert set(result.policies) == {"t6"}
         assert result.policies["t6"]["status"].before == "qualified"
         assert result.policies["t6"]["status"].after == "over_limit"
         assert result.policies["t6"]["error"].before == 2e-4
@@ -195,8 +179,6 @@ def test_summary_round_trip_preserves_unmeasured_modes_and_policy_ownership(
         None,
     )
     assert skipped.unmeasured_reason == "slow family not measured"
-    assert summary.policies["default"].attribution == "default"
-    assert summary.policies["fixed_default_group"].attribution == "fixed_family_group"
     destination = tmp_path / "nested" / "tiny.json"
     summaries.write_summary(summary, destination)
     assert summaries.read_summary(destination) == summary

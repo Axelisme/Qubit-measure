@@ -21,7 +21,6 @@ from zcu_tools.gui.form import (
     FormWritePath,
 )
 from zcu_tools.gui.form_adapter import ModuleRef
-from zcu_tools.gui.session.aliases import AliasRow
 from zcu_tools.gui.session.context_types import DocumentSetRef
 from zcu_tools.gui.session.parameters import DocumentSetCapture
 from zcu_tools.resources.context.library import (
@@ -93,15 +92,9 @@ def env() -> FormEnv:
         ),
         library=library,
         target=DocumentSetRef(entry_name="entry", point="synthetic"),
-        roles=None,
         storage=None,
     ).bind_aliases(
-        (
-            AliasRow("unit", "mA"),
-            AliasRow("speed", "slow"),
-            AliasRow("device", "yoko2"),
-        ),
-        {},
+        {"unit": "mA", "speed": "slow", "device": "yoko2"},
     )
     return FormEnv(parameters=parameters, library=library)
 

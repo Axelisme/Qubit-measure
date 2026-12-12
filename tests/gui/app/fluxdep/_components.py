@@ -1,11 +1,11 @@
 """Synthetic component schemas shared by fluxdep analysis tests."""
 
 from zcu_tools.analysis.flux import ComponentFluxContext, DevicePeriod, FluxFrame
-from zcu_tools.gui.app.fluxdep.export_plan import (
+from zcu_tools.analysis.fluxdep.models import SpectrumResult
+from zcu_tools.gui.app.fluxdep.core import (
     ComponentExportPlan,
     FluxWritebackReceipt,
 )
-from zcu_tools.gui.app.fluxdep.state import AlignmentPublication
 from zcu_tools.resources.entry.schema import ComponentSchema
 
 
@@ -28,7 +28,7 @@ def synthetic_flux_context(_model: ComponentSchema) -> ComponentFluxContext:
 
 
 def skip_calibration(
-    _model: ComponentSchema, _points: AlignmentPublication
+    _model: ComponentSchema, _spectrum: SpectrumResult
 ) -> ComponentExportPlan:
     """Synthetic policy with no calibration fields; explicitly report the omission."""
     return ComponentExportPlan(

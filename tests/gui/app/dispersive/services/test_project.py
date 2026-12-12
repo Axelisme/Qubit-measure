@@ -5,6 +5,7 @@ import json
 import pytest
 from zcu_tools.gui.app.dispersive.services.project import ProjectService
 from zcu_tools.gui.app.dispersive.state import DispersiveState
+from zcu_tools.gui.expected_error import InvalidInputError
 from zcu_tools.resources.analysis_source import AnalysisSource
 from zcu_tools.resources.dispersive_file import (
     DispersiveFile,
@@ -13,6 +14,7 @@ from zcu_tools.resources.dispersive_file import (
     save_dispersive_file,
 )
 from zcu_tools.resources.entry.aliases import EntryAliases
+from zcu_tools.resources.entry.errors import AliasSyntaxError
 from zcu_tools.resources.predictor_file import (
     PredictorFile,
     PredictorFlux,
@@ -64,6 +66,23 @@ def test_bad_dispersive_seed_does_not_block_predictor(analysis_target, caplog, c
     assert inputs.params == (4.0, 1.0, 0.5)
     assert inputs.bare_rf_seed == 5.75
     assert str(path) in caplog.text
+
+
+def test_load_predictor_translates_resonator_alias_syntax_error(analysis_target):
+    state = DispersiveState(analysis_target)
+    (analysis_target.resource.result_path / "aliases.yaml").write_bytes(
+        b'format: zcu.aliases\nformat_version: "1.0"\naliases:\n'
+        b"  qubit: q1\n  resonator: $resonator.partner\n"
+    )
+
+    with pytest.raises(
+        InvalidInputError,
+        match="Alias 'resonator' must reference an earlier row's field",
+    ) as caught:
+        ProjectService(state).load_fit_inputs("fit.json")
+    assert caught.value.reason_code == "alias_invalid"
+    assert isinstance(caught.value.__cause__, AliasSyntaxError)
+    assert state.fit_inputs is None
 
 
 def test_predictor_reload_preserves_accepted_tune(analysis_target):

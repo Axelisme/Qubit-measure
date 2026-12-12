@@ -15,7 +15,6 @@ from zcu_tools.core.waveform_format import validate_samples
 from zcu_tools.format_version import YamlMap, YamlValue
 from zcu_tools.gui.event_bus import BaseEventBus
 from zcu_tools.gui.expected_error import FailedPreconditionError
-from zcu_tools.gui.session.aliases import AliasRow
 from zcu_tools.gui.session.context_control import ContextControlPort
 from zcu_tools.gui.session.context_types import (
     DocumentSetRef,
@@ -147,14 +146,13 @@ def test_global_alias_edits_persist_and_keep_the_active_three_file_versions(
 ) -> None:
     before = capture_focus(session.control)
     files = session.control.get_file_revisions()
-    rows = (AliasRow("driver", "Q1"),)
+    rows = {"driver": "Q1"}
 
-    session.control.apply_alias_rows(rows, point=session.control.current_point_label())
+    session.control.apply_aliases(rows, point=session.control.current_point_label())
 
     assert session.entry.aliases().read().require_valid().aliases == {"driver": "Q1"}
     assert (
-        session.control.get_alias_rows(point=session.control.current_point_label())
-        == rows
+        session.control.get_aliases(point=session.control.current_point_label()) == rows
     )
     assert capture_focus(session.control).value("$driver") == "Q1"
     assert before.resolved_aliases() == ()
@@ -165,8 +163,7 @@ def test_global_alias_edits_persist_and_keep_the_active_three_file_versions(
     assert installed[2].path == (session.entry.result_path / "aliases.yaml").resolve()
     session.service.install_entry(session.entry)
     assert (
-        session.control.get_alias_rows(point=session.control.current_point_label())
-        == rows
+        session.control.get_aliases(point=session.control.current_point_label()) == rows
     )
 
 
@@ -273,7 +270,7 @@ def test_entry_structure_writes_notify_after_cache_installation(
                 ),
             )
         else:
-            session.control.apply_alias_rows((AliasRow("driver", "Q1"),), point=None)
+            session.control.apply_aliases({"driver": "Q1"}, point=None)
         assert len(observed) == 1
         if operation == "component":
             assert observed[0].value("Q1.rate") == 4300.0
@@ -290,8 +287,8 @@ def test_entry_structure_writes_notify_after_cache_installation(
             == active.library.document()
         )
         assert (
-            session.control.get_alias_rows(point=session.control.current_point_label())
-            == ()
+            session.control.get_aliases(point=session.control.current_point_label())
+            == {}
         )
         assert session.state.version.get("context") == version
     finally:
@@ -626,7 +623,7 @@ def test_detached_description_write_updates_cache_without_changing_selected_sour
     before = capture_focus(session.control)
     version = session.state.version.get("context")
     binding = session.control.get_source_binding()
-    rows = session.control.get_alias_rows(point=session.control.current_point_label())
+    rows = session.control.get_aliases(point=session.control.current_point_label())
     descriptions = {
         info.label: info.description for info in session.control.list_points()
     }
@@ -653,8 +650,7 @@ def test_detached_description_write_updates_cache_without_changing_selected_sour
     assert session.state.version.get("context") == version
     assert session.control.get_source_binding() == binding
     assert (
-        session.control.get_alias_rows(point=session.control.current_point_label())
-        == rows
+        session.control.get_aliases(point=session.control.current_point_label()) == rows
     )
     assert events == []
 

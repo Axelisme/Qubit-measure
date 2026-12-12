@@ -17,6 +17,8 @@ painting happens on the Qt main thread, so a plain ``draw_idle`` is sufficient
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from matplotlib.backend_bases import Event, MouseEvent
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
@@ -28,6 +30,8 @@ from qtpy.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+
+from zcu_tools.gui.lifetime import LifetimeScope
 
 
 def picker_object_name(action: str) -> str:
@@ -48,22 +52,32 @@ class InteractiveMplWidget(QWidget):
     finished = Signal()
 
     def __init__(
-        self, parent: QWidget | None = None, controls_side: str = "right"
+        self,
+        parent: QWidget | None = None,
+        controls_side: str = "right",
+        *,
+        controls_width: int = 220,
+        expand_controls: bool = False,
     ) -> None:
+        """Place the control column on the chosen side, with width in Qt pixels.
+
+        Set expand_controls to offer spare height to expandable controls (e.g.
+        a scroll area) above Finish instead of leaving an empty gap.
+        """
         super().__init__(parent)
+        self._scope = LifetimeScope(self)
         self.figure = Figure(figsize=(8, 5))
         self.canvas = FigureCanvasQTAgg(self.figure)
 
-        self._editable = True
         controls = QWidget()
-        self._controls = controls
         column = QVBoxLayout(controls)
         self.controls_layout = QVBoxLayout()
-        column.addLayout(self.controls_layout)
-        column.addStretch(1)
+        column.addLayout(self.controls_layout, stretch=int(expand_controls))
+        if not expand_controls:
+            column.addStretch(1)
         self.bottom_layout = QVBoxLayout()
         column.addLayout(self.bottom_layout)
-        controls.setFixedWidth(220)
+        controls.setFixedWidth(controls_width)
 
         # ``controls_side`` places the control column left or right of the canvas.
         # Default "right" suits the standalone editor widgets; the analysis tabs
@@ -82,20 +96,15 @@ class InteractiveMplWidget(QWidget):
 
         # Plot builders lay out once for the default figure size; re-fit on resize
         # so tick and axis labels stay inside the canvas Qt actually gives us.
-        self.canvas.mpl_connect("resize_event", self._fit_layout)
-        self.canvas.mpl_connect("button_press_event", self._dispatch_press)
-        self.canvas.mpl_connect("motion_notify_event", self._dispatch_move)
-        self.canvas.mpl_connect("button_release_event", self._dispatch_release)
-
-    def set_editable(self, *, editable: bool) -> None:
-        """Gate controls and domain gestures, leaving canvas viewing available."""
-        self._editable = editable
-        self._controls.setEnabled(editable)
-        if not editable:
-            self.cancel_pointer_preview()
-
-    def cancel_pointer_preview(self) -> None:
-        """Discard presentation-only input when authority changes mid-gesture."""
+        connect = self.canvas.mpl_connect
+        callback = self._scope.callback
+        connections = (
+            connect("resize_event", callback(self._fit_layout)),
+            connect("button_press_event", callback(self._dispatch_press)),
+            connect("motion_notify_event", callback(self._dispatch_move)),
+            connect("button_release_event", callback(self._dispatch_release)),
+        )
+        self._scope.add_cleanup(lambda: self._disconnect_canvas(connections))
 
     def add_labelled(self, name: str, action: str, control: QWidget) -> None:
         """Append a visible label for control, then control, to controls_layout.
@@ -111,17 +120,27 @@ class InteractiveMplWidget(QWidget):
         self.controls_layout.addWidget(label)
         self.controls_layout.addWidget(control)
 
-    def add_finish_button(self) -> QPushButton:
-        """Pin the finish button to the bottom of the control column.
+    def add_finish_button(
+        self, on_click: Callable[[], None] | None = None
+    ) -> QPushButton:
+        """Pin ``fluxdep.picker.finish`` to the column bottom and return it.
 
-        It emits ``finished`` and carries objectName ``fluxdep.picker.finish``.
-        Returns the button so callers can gate or rewire it.
+        A click emits ``finished`` by default, or invokes the supplied on_click.
         """
         finish = QPushButton("Finish")
         finish.setObjectName(picker_object_name("finish"))
-        finish.clicked.connect(self.finished.emit)
+        self._scope.connect(
+            finish.clicked, on_click if on_click is not None else self._emit_finish
+        )
         self.bottom_layout.addWidget(finish)
         return finish
+
+    def _emit_finish(self) -> None:
+        self.finished.emit()
+
+    def _disconnect_canvas(self, connections: tuple[int, ...]) -> None:
+        for connection in connections:
+            self.canvas.mpl_disconnect(connection)
 
     def redraw(self) -> None:
         self.canvas.draw_idle()
@@ -143,13 +162,12 @@ class InteractiveMplWidget(QWidget):
     # --- dispatch (filter to in-axes events) -----------------------------
 
     def _dispatch_press(self, event: MouseEvent) -> None:
-        if self._editable and event.inaxes is not None:
+        if event.inaxes is not None:
             self.on_press(event)
 
     def _dispatch_move(self, event: MouseEvent) -> None:
-        if self._editable and event.inaxes is not None:
+        if event.inaxes is not None:
             self.on_move(event)
 
     def _dispatch_release(self, event: MouseEvent) -> None:
-        if self._editable:
-            self.on_release(event)
+        self.on_release(event)

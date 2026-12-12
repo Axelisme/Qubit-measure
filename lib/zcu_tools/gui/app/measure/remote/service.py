@@ -4,8 +4,7 @@ The RPC face onto the Controller, peer to the Qt ``MainWindow`` (ADR-0067 /
 ADR-0068): the second user-facing client (user = an automation agent / another
 server). The shared dispatch scaffolding (the EndpointRouter seam, the
 main-thread marshal) lives in
-:class:`RemoteControlServiceBase`; this is the *richest* of the three apps and
-layers measure-gui's own dispatch policy on top by overriding the base seams:
+:class:`RemoteControlServiceBase`. Measure adds its own dispatch policy:
 ``_extra_start`` / ``_extra_stop`` wire the out-of-band diagnostic channel
 (``notify_diagnostic``), pushed via ``endpoint.broadcast`` independent of
 EventBus.

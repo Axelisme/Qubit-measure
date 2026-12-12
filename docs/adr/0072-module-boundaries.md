@@ -39,11 +39,36 @@ status: accepted
 | `apps`、`mcp_servers`（repo 根目錄） | GUI 與 MCP 組合根，注入 lab 定義與 GUI module 名稱 | framework 與 lab 的可重用實作 |
 | `zcu_lab`（repo 根目錄） | 具體實驗、recipes 與 GUI、Notebook 附件 | 離線遷移的對照與宣告，這些放 `migrations/` |
 
+不依賴 Qt、也不持有 GUI 狀態的物件，GUI 以外的呼叫端也需要時：
+
+- notebook、mcp 或下層能力模組需要的，放進它所屬的能力模組。
+- 只有 GUI 與 GUI 以外的腳本、agent 或 `zcu_lab` 需要，而且服務某個 GUI app 流程的，放在該 app 的 `core` 子模組。`core` 不 import Qt、GUI state、session、controller、UI 或 GUI 錯誤型別，由 import-linter contract 檢查。
+
+GUI remote 契約（`gui.remote`、`gui.app.<app>.remote`）由 [[0068]] 管轄，不適用這兩支規則。
+已有自己的 Qt-free import contract 的 GUI 框架子模組，視同第二支的 `core`，目前是 `gui.form` 與 `gui.form_adapter`。
+
 **例子。** 從板子 YAML 建 QickConfig 用 `program.load_soccfg`，已解碼的 mapping 用 `program.build_soccfg`。如果要查 FTF 或 single_fluxonium 某次演化的 Engine 輸入、逐列 routes、seed、每輪 DC、model identity 或當時有效設定，開 `numerics.debug_capture` 後讀 manifest。見[模擬器的 debug capture](../../lib/zcu_tools/simulators/README.md#debug-capture)。
 
-**邊界。** 需要更多除錯資訊就補 manifest，不為了重播重建舊數值路徑。設定與機制的分工見[下一節](#框架機制與模型參數)。
+Measure adapter 與在 MCP 程序執行的 lab recipe 共用 `gui.app.measure.core.FluxPickResult`，因為選線結果只服務 Measure 流程。
+MCP bridge 共用的 framing 留在 `gui.remote`。CPMG recipe 使用 `gui.form_adapter.log_points.PositiveLogIntegerPoints` 定義對數間距的脈衝數。
+
+**邊界。** 中性物件的放置是全 repo 的長期規則；GUI remote 契約由 [[0068]] 管轄，已有 Qt-free import contract 的 Form 框架子模組視同 app 的 `core`。
+需要更多除錯資訊就補 manifest，不為了重播重建舊數值路徑。設定與機制的分工見[下一節](#框架機制與模型參數)。
+
+**否決的選項。**
+
+- 只在本次搬移使用中性物件的放置規則。後續新增的中性物件仍會缺少共同準則。
+- 要求本次一併清理全庫既有違例。全庫邊界整理不屬於腳本能力的補齊，另案處理。
+- 把所有中性物件放進下層能力模組。只服務 app 的規則會反向耦合到下層。
+- 把所有 GUI 衍生的中性物件放進 app 的 `core`。Notebook 等下層呼叫端不能匯入 GUI，便無法使用共用 alias 表。
+- 把與 app 無關的 remote 傳輸層搬到新下層模組。這會改掉 [[0068]] 指定的傳輸 owner，GUI 呼叫端也要改匯入路徑。
+- 把 remote 契約全部搬出 GUI。Measure remote 型別依賴 Measure app 的 adapter 型別，搬走會讓下層反向依賴 app。
+- Recipe 改用一般 Pydantic model 與 recipe 自訂的 log points 型別。這會重複既有型別，也可能改變 MCP 輸入 schema。
+- 把 Form 框架搬進能力模組。這會改動 100 多個表單檔，也與 [[0065]]、[[0073]] 規定的 Form owner 分工衝突。
 
 **依據。** Package 定位出自 2026-10-04 的使用者討論，原始討論未入庫。2026-11-18，使用者：「你需要的资讯应该本身就在 dump 的结果里了。如果你会需要 replace 多余的资讯、多余的算法，那就是你 dump 的资料不够多嘛。」見[移除 private replay](../discussions/2026-11-18-remove-private-replay.md)。
+
+使用者 2026-12-12 裁定。談到把只服務 GUI app 流程的中性物件移到其他模組時，使用者指出：「丢到其他模块可能会让跨模块耦合变得比较严重。」原始討論未入庫。
 
 ### 框架機制與模型參數
 
@@ -161,7 +186,7 @@ GUI 為 writeback 檢查有限值或整理摘要不算分析。發布前 `summar
 
 **例子。** `live_line(ax)` 掛在指定 axes，作者在 decorator 本體回傳 `line.set(xs, signals)` 的 changed artists。Show 前只修改 artists，不 refresh 或載入 ipympl。後續 `fig.show()` 或 `finish(present=True)` 呈現最新圖。Lifetime、deepcopy、artist 歸屬、refresh 及失敗行為見[原生 matplotlib 更新](../../lib/zcu_tools/plotting/README.md#原生-matplotlib-更新)；其他 live 工具和資料格式見 [lab 的即時圖工具](../../zcu_lab/v2/README.md#即時圖工具)。
 
-**邊界。** Lab helper 在 caller thread 更新，不建圖、不加標籤或標題、不 refresh、不 present，也不綁 Plots lifetime。Helper 與 decorator 不登記 axes 或檢查佔用；共用 axes 由作者協調 artists、autoscale 和色階。混合回傳只 refresh 已呈現的圖；外來圖即使未呈現也拒絕。Notebook／Qt host 的 refresh 前提不變。Fluxdep 的非均勻底圖由其私有 renderer 處理，不依賴 lab 工具；Singleshot 專屬分類圖留在 lab，Amp／Len Rabi 的 joint-fit 診斷圖由各自的 lab core 擁有，數值 owner 不搬動。[GE 模型 histogram](../../lib/zcu_tools/experiment/README.md#ge-模型診斷) 由 experiment 的 `fitting_ge_and_plot` 繪製，不屬於 Rabi joint-fit 診斷圖移入 lab 的範圍。獨立 liveplot plotter／backend、reference marker、錄影以及 LiveUpdate、字串圖名 draw 和舊 helper 均不再使用。依賴仍為 lab → plotting，由 C8、C15、C16 保護。
+**邊界。** Lab helper 在 caller thread 更新，不建圖、不加標籤或標題、不 refresh、不 present，也不綁 Plots lifetime。Helper 與 decorator 不登記 axes 或檢查佔用；共用 axes 由作者協調 artists、autoscale 和色階。混合回傳只 refresh 已呈現的圖；外來圖即使未呈現也拒絕。Notebook／Qt host 的 refresh 前提不變。Fluxdep 的非均勻底圖由專用 renderer `plotting.fluxdep.fit.plot_spectrum_backgrounds` 處理，不依賴 lab 工具；Singleshot 專屬分類圖留在 lab，Amp／Len Rabi 的 joint-fit 診斷圖由各自的 lab core 擁有，數值 owner 不搬動。[GE 模型 histogram](../../lib/zcu_tools/experiment/README.md#ge-模型診斷) 由 experiment 的 `fitting_ge_and_plot` 繪製，不屬於 Rabi joint-fit 診斷圖移入 lab 的範圍。獨立 liveplot plotter／backend、reference marker、錄影以及 LiveUpdate、字串圖名 draw 和舊 helper 均不再使用。依賴仍為 lab → plotting，由 C8、C15、C16 保護。
 
 **依據。** 2026-10-24，使用者：「框架與機制留在lib可以，live_line的定位應該是工具，可按需求擴充，但放在lib裡很難改。以及liveplot模塊應該可以考慮刪除，我以為plotting已經取代他了。」2026-10-30，使用者：「畫圖採用建議，但名字叫live不太好懂」、「@plots.on_plot_thread好了，隱藏執行線程的機制資訊可能在某些時候造成難以發現的bug」和「我也傾向後者，live_line只是本地執行緒的」。2026-11-01，全實驗完成 owner 更新和 lab helper 遷移。原裁決未附入庫討論，見 Git `8ba70ea3b`、`0a56d4bac` 與 `f44a7c8e9`。
 
@@ -201,12 +226,19 @@ Lab 定義改動（含畫面）以 `experiment.probe` 分別驗 `run_stage`、`s
 
 凍結數值不入庫，各 worktree 共用 repo 快取，每筆 record 一檔。Git 只用 synthetic／real 兩份 index 釘住名稱和 hash，身份不含存放位置。Codec 由 `simulate.evolution` 擁有，只接顯式路徑，負責清單及單筆檔讀寫、hash 核對與原子發布；tools 解析 Git 位置和更新清單。數值不含 solver 或裝置 builder；producer 自持 `Scene`，每筆有入庫 builder，不依賴 tests 的案例。消費者和 tests 側參考解 producer 缺凍結檔就列 producer 指令並失敗，不 import producer 或 program 就地重建。重建不符釘住身份（包括 native thread 差異影響浮點末位）就停；必須明確更新清單並重算受影響的參考解。Report 用每筆的 `name`、`physical_sha256`、`oracle_sha256` 和 `metadata_sha256` 識別。參考解由 tests 經檔案交接，見 [[0078]] 與[開發工具的數值交接](#開發工具的數值交接)。
 
+例外：family Pareto 的[共用特徵場景庫](0078-evolution-module-boundary.md#pareto-預設集合是共用特徵場景庫)把每列數值檔放進 git 的 `tools/data/family_pareto/scenes/`，成為預設場景來源；`--scene-cache` 照舊可覆寫。參考解仍留共用快取，缺件時在 Colab 重解，pin 不變。物理改變時重建一版。其他凍結數值照舊不入庫；存放與重建流程見 [family_pareto 資料](../../tools/data/family_pareto/README.md)。
+
+**否決的選項。**（共用特徵場景庫的數值存放）
+- 數值與參考解都留快取：快取遺失且重建對不上 pin 時，要重釘、重解，舊比較作廢。
+- 數值與參考解都進 git：每版 repo 多約 9–10 MB，只省下罕見的快取遺失後約一天的重算。
+
 **依據。**
 - 2026-11-12，使用者：「我其實不樂意看到tool依賴zcu_lab，我認為你要測試，那就只複製最核心的pulse序列來模擬啊，又不需要整個experiment」。另說：「你這個工具的目的是對優化器做benchmark吧？那場景自然是挑選過的」、「而且這樣tool也能提高可讀性，我寧可重複也要提高可讀性」。
 - 2026-11-14，使用者：「其实应该是 B， 因为我对这个 repo 的期望是，我把 [zcu_lab] 删掉，也可以正常运作。而 [zcu_lab] 是使用者自由的、控制的、写的、安排结构的模块。」並澄清：「我的意思是 ，Script 的定位与 [zcu_lab] 比较像，而 Tool 的定位是用于开发。我不确定该不该让它依赖 Lab。MCP 需要发现、实验，而也确实是需要一种正规的方法来宣告你有哪些实验。我不确定要怎么好的结合两者，让 MCP 尽量不依赖[zcu_lab]。」對註冊取捨說：「但是呢，我又不想把注册逻辑搞得太复杂，导致实作行数太多。有简单的方法吗？还是我就放弃？我就是让它可以依赖，但是只依赖局部的部分的档案。」對 assembly 入口和 migrations 例外答「好，甲」。引文以 `[zcu_lab]` 代替語音輸入的 lab 名稱。
 - 2026-11-15，使用者：「但腳本也不應該依賴於我的模擬器環境參數設定，而是自己為每個場景設定的固定環境」，並界定範圍：「研究的话就没差，都可以用。但是如果你要持久的工具的话，麻烦请不要依赖于作者可能会改到的东西。」以上三日的比較見 [Lab 依賴邊界討論](../discussions/2026-11-14-lab-dependency-boundary.md)。
 - 2026-11-16，使用者：「檔案大就請不要入庫，用類似快取的方式來減少重複計算，記得考慮跨worktree也能復用的方案」；對範圍與釘住方式答「1a 2a」，對共用快取提案答「R」。見[凍結場景存放](../discussions/2026-11-16-frozen-scene-storage.md)。
 - 2026-11-22，使用者：「沒有，我還是覺得工具應該自備一份」。2026-11-23 對完整 Run 是否複製演化序列，使用者以維護為先，裁決「就照你的建议，以呼叫实验定义来聊就好了。」見[牆鐘工具量手選場景](../discussions/2026-11-23-curated-wall-time-scenes.md)。
+- 使用者 2026-12-11 裁定共用特徵場景庫的數值檔入庫。原始討論未入庫。
 
 ### 開發工具的數值交接
 
@@ -235,13 +267,13 @@ Lab 定義改動（含畫面）以 `experiment.probe` 分別驗 `run_stage`、`s
 
 Lab 的 `register_experiments` 可接收選填 `record_source`，在 Registry 接受 Adapter 後交付該 key 和直接宣告常量或 factory 的模組。值與來源取自同一模組，不經 re-export、不讀 Run，也不另維護來源表。
 
-**例子。** 三個 GUI 根解析 CLI、取 lab 宣告，用 `functools.partial` 綁 behavior 參數。Launcher 先建 logging，再呼叫 zero-arg factory，讓註冊與建構錯誤進 session log。`logging_namespaces` 直接取 lab tuple，不另設 Protocol。兩個 analysis behavior 先註冊元件，再按 `AnalysisSelection` 開 target；selection 只轉換 CLI，未選 entry 不開 target，只有 component 沒有 entry 就報錯。註冊與開啟錯誤原樣傳遞，不藏在選擇 callback 或保留舊 `project` keyword。API 見[程序 runtime](../../lib/zcu_tools/gui/README.md#process-runtime-runtimepy)。Measure MCP 用 `main(lab, *, gui_module)` 註冊元件及取 recipes；Fluxdep／dispersive MCP 只接 GUI module，直到啟動 GUI subprocess 才由該 GUI behavior 註冊。
+**例子。** 三個 GUI 根解析 CLI、取 lab 宣告，用 `functools.partial` 綁 behavior 參數。Launcher 先建 logging，再呼叫 zero-arg factory，讓註冊與建構錯誤進 session log。`logging_namespaces` 直接取 lab tuple，不另設 Protocol。兩個 analysis behavior 先註冊元件，再按 `AnalysisSelection` 開 target；selection 只轉換 CLI，未選 entry 不開 target，只有 component 沒有 entry 就報錯。註冊與開啟錯誤原樣傳遞，不藏在選擇 callback 或保留舊 `project` keyword。API 見[程序 runtime](../../lib/zcu_tools/gui/README.md#process-runtime-runtimepy)。Measure MCP 用 `main(lab, *, gui_module)` 註冊元件及取 recipes。
 
 [Registry key 路徑檢查](../../tools/README.md#registry-key-paths) 用 assembly 提供的 registrar 和真 Registry 核對一對一覆蓋。例如 ZigZag 的 gain 和 freq 是兩個 key，來源都是直接宣告兩個 Adapter 的 `zigzag_scan.gui`。
 
 **邊界。** 來源 callback 只供開發工具查核。成功登錄後，來源問題和偏離命名慣例都只警告；來源不完整或無效時跳過整表比對。Lab 載入、factory 或登錄本身失敗仍是錯誤。Registry 和 Framework Protocol 不攜帶來源，啟動與 reload 仍只傳 Registry。框架的 pytest 使用合成 registrar，不載入 Lab。
 
-Lab 與合成 lab 以結構符合 Protocol；`CatalogReloadPolicy` 由 measure owner 定義，供兩者使用。C16 禁止 framework import 具體 lab dataclass；C13 禁止 MCP 為分享 lab 型別新增 GUI import。也不把九欄搬進共用 framework lab package，否則不需要的入口會間接取得 measure catalog、workflow 或 fluxdep policy。`lab-assembly-only` 允許間接載入，不允許 `apps`、`mcp_servers` 或 `tools` 直接 import 其他 lab 子模組。新增 lab 直接子模組時補 `forbidden_modules`。組合根不重做 lab 組裝，仍決定本次程序選用的 startup 腳本、project root、control port 與 log 路徑，見 [[0064]]。
+Lab 與合成 lab 以結構符合 Protocol；`CatalogReloadPolicy` 由 measure owner 定義，供兩者使用。C16 禁止 framework import 具體 lab dataclass；C13 禁止 MCP 為分享 lab 型別新增 GUI import。也不把九欄搬進共用 framework lab package，否則不需要的入口會間接取得 measure catalog、workflow 或 fluxdep policy。`lab-assembly-only` 允許間接載入，不允許 `apps`、`mcp_servers` 或 `tools` 直接 import 其他 lab 子模組。新增 lab 直接子模組時補 `forbidden_modules`。組合根不重做 lab 組裝，仍決定本次程序的 project root 與 log 路徑。Measure 組合根也選擇 startup 腳本與 control port，見 [[0064]]。
 
 **依據。** 2026-10-28，使用者：「認同這個建議」。原裁決未附入庫討論，見 Git `cbac6041d`；直接 import 邊界的後續討論見 [Lab 依賴邊界](../discussions/2026-11-14-lab-dependency-boundary.md)。2026-11-25，designer 提出[由成功登錄交付直接來源](../discussions/2026-11-24-registry-key-paths.md#後記來源隨成功登錄交付)。2026-11-26，覆核的方案保留此來源契約，但不把查核結果當成登錄門檻。使用者說：「S2報錯就超過了，警告可以，這是慣例而不是規則，是為了方便維護而不是提供阻礙。」見[實驗選單 key 路徑警告](../discussions/2026-11-26-registry-key-path-warning.md)。
 
@@ -316,13 +348,29 @@ Adapter 的 writeback 只從 Run／Load capture 解析 `$mux.resonators` 和成�
 
 ### 分析 app 的 entry/component owner
 
-**規則。** Fluxdep／dispersive 共用 `gui.app.analysis_project` 的 entry／target 選擇、EntryDialog、CLI 與 RPC 投影。兩個 app 都只接受 fluxonium 類目標。`analysis.fluxdep` 擁有 Container 到 native 光譜的數值投影；`gui.app.analysis_project` 擁有 native source 讀取、variable／axis 預選與 dialog mechanics。Predictor 與 dispersive 格式由 resources 擁有。
+**規則。** Fluxdep 與 dispersive 共用讀檔、光譜投影及 fluxonium 目標判斷。腳本使用同一套 helper，不必啟動 GUI。
 
-**例子。** Roots 經 lab 描述把 kind registrar 交給 analysis behavior。Behavior 先註冊，再依 `project_root` 下的 `result/` 與 `Database/` 開既有 ResultEntry；省略 component 時用 global `qubit` alias，缺失或錯誤則由 dialog 要求明選，不自選第一筆。Fluxdep 匯出 predictor 並更新 global 已宣告欄位，以 `record_analysis` 留 ledger；dispersive 讀 entry-local predictor，匯出獨立 artifact。介面見 [analysis project README](../../lib/zcu_tools/gui/app/analysis_project/README.md)。Caller 明示 variable、device_axis，`project_native_spectrum` 驗 2-D 複數資料和另一軸的頻率單位並轉成 MHz，兩 app 不各猜布局。
+- `datafile.read_spectrum_source` 讀取 native source。`analysis.fluxdep.native` 將已讀取的 Container 或 Labber 資料投影成光譜。
+- `resources.entry` 擁有 `AliasTable` 及其有序 alias mapping 的契約，見 [ADR-0063〈Global 與 point alias 表〉](0063-persistence-ownership.md#global-與-point-alias-表)。Alias 表不組裝分析目標，也不判斷元件 kind。
+- `gui.app.analysis_project.core` 的 `fluxonium_components` 是框架唯一判斷 fluxonium kind 的地方。兩個 app 都只接受 fluxonium 類目標。
+- `gui.app.fluxdep.core` 擁有 `export_fluxdep_fit`、匯出 planner 與收據型別、`require_export_unit`，以及 `component_flux_context` 和 `ComponentFluxProvider`。Predictor 與 dispersive 的檔案格式仍由 `resources` 擁有。
+- `gui.app.analysis_project` 的其餘模組組裝 `AnalysisEntry` 與 `AnalysisTarget`，處理 CLI、`EntryDialog`、`NativeSpectrumDialog` 及變數和軸的預選。`gui.app.fluxdep` 的其餘模組檢查 fit state，並從 GUI state 組裝結果圖與 helper 的輸入。
 
-**邊界。** 舊 chip／qubit 目錄由 migrations 處理，app 不相容讀取、不呼叫 Database Save。Notebook 的 `params.json` 仍歸 `resources.qubit_params`，不是 app 的 fallback。Native source dialog 只接 caller 的 device choices，不取 component 或 predictor，不含 fluxdep 的 Type、Inherit 或 overlay。Framework 不 import lab。共用 GUI、session、remote、measure、workflows 不依賴分析 owner，由 `shared-no-analysis-project` 檢查。`nearest_existing` 歸 `gui.widgets.file_dialog`，不由分析 owner re-export。
+**例子。** GUI 依 `project_root` 的路徑慣例開 entry，再選 component。未明選 component 時，GUI 以 global `qubit` alias 作預設，缺失或無效則由 dialog 要求明選。匯出時，GUI 檢查 fit 是否存在、是否過期及有無對齊譜，再把 `target.resource`、`target.component` 及對齊後的光譜交給 `export_fluxdep_fit`。腳本可直接傳入 `ResultEntry`、元件名稱與對齊後的光譜，不必建立 `AnalysisTarget` 或 `AlignmentPublication`。
 
-**依據。** 2026-10-20，原裁決記為「新增 gui/app/analysis_project/ 共用過渡 owner」。2026-10-20，使用者：「1B可以，2要，3讓migrations裡支援遷移，工具本身不兼容」。2026-10-23，使用者：「fluxdep／dispersive 維持 fluxonium 專用」。Native 光譜的分工由 advisor 於 2026-10-27 依同日授權「C也是，可以直接派」代裁，未見使用者覆核這項分工的紀錄。原裁決未附入庫討論，見 Git `e9b408317`、`be108f5d2`、`257e8cc3a`。
+**邊界。** 這是兩個分析 app 的長期分工。兩個 `core` 各以一條 import-linter contract 落實[模組定位](#模組定位)的限制，並禁止 import 同一個 app 的其他模組。`gui.app.fluxdep.core` 可依賴 `gui.app.analysis_project.core`。共用 GUI、session、remote、measure 與 workflows 不依賴分析 owner，由 `shared-no-analysis-project` 檢查。Framework 不 import lab。舊 chip／qubit 目錄由 `migrations` 處理，app 不做相容讀取、不呼叫 Database Save，也不以 Notebook 的 `params.json` 作 fallback。`NativeSpectrumDialog` 只接收 caller 提供的裝置選項，不讀 component 或 predictor，也不處理 fluxdep 的 Type、Inherit 或 overlay。`nearest_existing` 仍歸 `gui.widgets.file_dialog`。
+
+**否決的選項。**
+
+- 讓腳本透過 GUI state 匯出。腳本只需要資源、元件與分析結果，不需要 GUI 的選擇或發布狀態。
+- 把所有中性物件都移到下層能力模組。只服務 app 流程的 helper 若分散到其他模組，會把 app 規則帶到下層。
+- 在 fluxdep 匯出模組定義 fluxonium kind。Dispersive 會經由共用選擇邏輯間接依賴 fluxdep 的匯出規則。
+- 由 lab 注入 fluxonium kind pattern。兩個 app 的啟動、lab 組裝與腳本匯出都得多傳一項共用判斷。
+- 把 alias 表也放在分析 app 的 `core`。Notebook 不能匯入 GUI，因而無法共用持久化所需的語法。
+
+**依據。** 使用者 2026-10-20 裁定先建立 `gui.app.analysis_project` 作為共用過渡 owner。使用者 2026-10-23 裁定元件範圍。Native 光譜的舊分工由 advisor 於 2026-10-27 代裁，使用者當時未覆核。原始討論未入庫，見 Git `e9b408317`、`be108f5d2`、`257e8cc3a`。
+
+使用者 2026-12-12 裁定，取代 2026-10-27 由 `gui.app.analysis_project` 讀取 native source 的分工。使用者提出理由：「一致性與架構紀律很重要」。原始討論未入庫。
 
 ### Device snapshot 標量的解讀 owner
 
@@ -361,7 +409,7 @@ Adapter 的 writeback 只從 Run／Load capture 解析 `$mux.resonators` 和成�
 | C19 | `forbidden` | `core` 在 repo 內只依賴 `utils` |
 | C21 | `forbidden` | `zcu_tools` 不依賴使用者入口 `scripts` |
 
-**例子。** `composition-roots-above-framework-and-lab` 檢查 `apps : mcp_servers` > `zcu_lab` > `zcu_tools`，兩根不互相 import。三個 GUI 根與 measure MCP 根各注入 lab 描述；兩個 analysis MCP 只注入 GUI module 名稱。`lab-assembly-only` 檢查根與 tools 只直接 import lab 的 assembly。`experiment-directories-independent` 檢查實驗和家族邊界，不新增 `ignore_imports`。`simulate-closed` 像 [[0080]] 的 `datafile-standalone`，明列其他頂層 package 與 `format_version`，不用 `ignore_imports`。
+**例子。** `composition-roots-above-framework-and-lab` 檢查 `apps : mcp_servers` > `zcu_lab` > `zcu_tools`，兩根不互相 import。三個 GUI 根與 measure MCP 根各注入 lab 描述。`lab-assembly-only` 檢查根與 tools 只直接 import lab 的 assembly。`experiment-directories-independent` 檢查實驗和家族邊界，不新增 `ignore_imports`。`simulate-closed` 像 [[0080]] 的 `datafile-standalone`，明列其他頂層 package 與 `format_version`，不用 `ignore_imports`。
 
 **邊界。** Import-linter 的 roots 是 `zcu_tools`、`zcu_lab`、`migrations`、`apps`、`mcp_servers`、`scripts`、`tools`。`migrations` 與 `scripts` 不在 `lab-assembly-only` 的 source_modules。離線程式與對照放 `migrations/`，lab 和 lib 不 import，遷移完成後可整個刪除。Tests 的 lab 獨立性用 review 檢查 import，必要時用 grep，不新增 tests contract。債務的 `ignore_imports` 按確切 module 對列出，不用萬用字元，註解寫明「債務，由誰移除」，只減不增。
 

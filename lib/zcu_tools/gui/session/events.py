@@ -20,13 +20,13 @@ from typing import TYPE_CHECKING, ClassVar, Literal
 from zcu_tools.gui.event_bus import BasePayload, OriginKind
 
 if TYPE_CHECKING:
-    from zcu_tools.gui.session.aliases import AliasRow
     from zcu_tools.gui.session.context_types import (
         ContextSourceBinding,
         ContextSourceFault,
         FileSyncStatus,
     )
     from zcu_tools.gui.session.types import SocCfgHandle, SocHandle
+    from zcu_tools.resources.entry.aliases import AliasValue
 
 
 class SessionEvent(str, Enum):
@@ -107,14 +107,14 @@ class ContextSwitchedPayload(SessionPayload):
 
 @dataclass(frozen=True)
 class AliasesChangedPayload(SessionPayload):
-    """Committed global table; rows are immutable authored values in row order.
+    """Committed active table; aliases is a detached ordered mapping.
 
     No links are expanded in this fact. Consumers read the installed current
     context to prepare cfg publications; no tab or Run capture is modified.
     """
 
     EVENT: ClassVar[SessionEvent] = SessionEvent.ALIASES_CHANGED
-    rows: tuple[AliasRow, ...]
+    aliases: dict[str, AliasValue]
 
 
 @dataclass(frozen=True)

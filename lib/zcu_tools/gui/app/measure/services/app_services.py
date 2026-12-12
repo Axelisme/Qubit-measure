@@ -141,7 +141,7 @@ def build_app_services(  # noqa: PLR0913
     hardware factory; tests may inject a hardware-free constructor.
 
     Aliases are file-backed. Startup scripts open an entry, then call
-    ctx.context.apply_alias_rows to initialize global aliases, or pass the focused point label.
+    ctx.context.apply_aliases to initialize global aliases, or pass the focused point label.
     """
     access = ExperimentAccess()
     operation_gate = OperationGate(bus)

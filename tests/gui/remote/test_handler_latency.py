@@ -11,6 +11,7 @@ from types import SimpleNamespace
 from typing import TypeVar
 
 import pytest
+from zcu_tools.gui.control_identity import ControlIdentity
 from zcu_tools.gui.event_bus import BaseEventBus
 from zcu_tools.gui.expected_error import InvalidInputError
 from zcu_tools.gui.remote.control_service import RemoteAppSpec, RemoteControlServiceBase
@@ -75,7 +76,9 @@ def test_owner_handler_latency_warns_without_changing_replies(
         return {"value": "committed"}
 
     registry = {
-        name: BoundMethod(handler, MethodSpec(10.0, name, off_main_thread=off_main))
+        name: BoundMethod(
+            handler, MethodSpec(10.0, name, readonly=True, off_main_thread=off_main)
+        )
         for name, off_main in [("test.owner", False), ("test.off_main", True)]
     }
     service = RemoteControlServiceBase(
@@ -88,6 +91,7 @@ def test_owner_handler_latency_warns_without_changing_replies(
             method_registry=registry,
         ),
         owner_scheduler=OwnerScheduler(clock),
+        control_identity=ControlIdentity(),
     )
     link = ClientLink("test", token_required=False)
     service.on_client_open(link)

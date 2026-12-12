@@ -498,7 +498,7 @@ def test_reset_aliases_fixes_parameter_reads_until_next_reset(form_rpc) -> None:
         context.add_component(
             "Q2", "fake/drive/a", {"rate": 20.0}, point=context.current_point_label()
         )
-        rows = context.get_alias_rows(point=context.current_point_label())
+        rows = context.get_aliases(point=context.current_point_label())
         reset = rpc.call("tab.reset_cfg", {"tab_id": tab, "aliases": {"qubit": "Q2"}})
         assert reset["ok"], reset
         context.set_parameter(
@@ -514,7 +514,7 @@ def test_reset_aliases_fixes_parameter_reads_until_next_reset(form_rpc) -> None:
             rpc.call("tab.get_cfg", {"tab_id": tab})["result"]["input"]
             == reset["result"]["input"]
         )
-        assert context.get_alias_rows(point=context.current_point_label()) == rows
+        assert context.get_aliases(point=context.current_point_label()) == rows
         reset = rpc.call("tab.reset_cfg", {"tab_id": tab, "aliases": {"qubit": "Q1"}})
         assert reset["ok"], reset
         assert rpc.call("tab.parameter_read", query)["result"]["values"] == {
@@ -547,7 +547,7 @@ def test_refresh_rpc_recaptures_aliases_preserving_input_and_obeys_admission(
         owner = fixture.ctrl.cfg_resources.lookup(tab)
         owner.write({("gain",): {"expr": "$qubit.rate / 100"}})
         authored = owner.input.data
-        rows = context.get_alias_rows(point=context.current_point_label())
+        rows = context.get_aliases(point=context.current_point_label())
         reply = rpc.call(
             "tab.refresh_sources", {"tab_id": tab, "aliases": {"qubit": "Q2"}}
         )
@@ -556,7 +556,7 @@ def test_refresh_rpc_recaptures_aliases_preserving_input_and_obeys_admission(
         assert {
             tuple(item["path"]): item["value"] for item in reply["result"]["values"]
         }[("gain",)] == 0.2
-        assert context.get_alias_rows(point=context.current_point_label()) == rows
+        assert context.get_aliases(point=context.current_point_label()) == rows
         context.set_parameter(
             capture_focus(context).target,
             "Q2.rate",

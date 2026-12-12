@@ -49,7 +49,6 @@ from zcu_tools.gui.app.measure.writeback import (
 )
 from zcu_tools.gui.expected_error import FailedPreconditionError
 from zcu_tools.gui.session.adapters.qt_owner_scheduler import QtOwnerScheduler
-from zcu_tools.gui.session.aliases import AliasRow
 from zcu_tools.gui.session.context_control import ContextControlPort
 from zcu_tools.gui.session.context_types import (
     CommandOrigin,
@@ -223,14 +222,11 @@ def test_native_load_analysis_and_writeback_keep_historical_point_aliases_and_id
     control.add_component(
         "Q2", "run-source/qubit", {"rate": 50.0}, point=control.current_point_label()
     )
-    session.context.apply_alias_rows(
-        (
-            AliasRow("source_qubit", "Q2"),
-            AliasRow("custom", "Q1"),
-        ),
+    session.context.apply_aliases(
+        {"source_qubit": "Q2", "custom": "Q1"},
         point=session.context.current_point_label(),
     )
-    rows = session.context.get_alias_rows(point=session.context.current_point_label())
+    rows = session.context.get_aliases(point=session.context.current_point_label())
     service = LoadService(session.state, plan_layout=session.save_service.plan_layout)
 
     service.load_result("tab", str(path))
@@ -238,7 +234,7 @@ def test_native_load_analysis_and_writeback_keep_historical_point_aliases_and_id
     loaded = tab.run.parameters
     assert loaded is not None
     assert loaded.target is None
-    assert loaded.roles is not None and loaded.roles.names == {
+    assert loaded.alias_names() == {
         "source_qubit": "Q1",
         "custom": "Q2",
     }
@@ -300,8 +296,7 @@ def test_native_load_analysis_and_writeback_keep_historical_point_aliases_and_id
     assert capture_focus(control).value("Q2.rate") == 50.0
     assert control.read_target(target).value("Q1.rate") == 10.0
     assert (
-        session.context.get_alias_rows(point=session.context.current_point_label())
-        == rows
+        session.context.get_aliases(point=session.context.current_point_label()) == rows
     )
     draft.teardown()
 
@@ -372,7 +367,7 @@ def test_native_load_uses_parameter_snapshot_names_not_history_summary(
     session.save()
     saved_metadata = require_metadata(tab.run)
     events = session.entry.ledger.events()
-    rows = session.context.get_alias_rows(point=session.context.current_point_label())
+    rows = session.context.get_aliases(point=session.context.current_point_label())
     service = LoadService(session.state, plan_layout=session.save_service.plan_layout)
 
     service.load_result(
@@ -391,8 +386,7 @@ def test_native_load_uses_parameter_snapshot_names_not_history_summary(
     assert previous.parameters.value("$source_qubit.rate") == 1.0
     assert loaded.value("Q1.rate") == 1.0
     assert (
-        session.context.get_alias_rows(point=session.context.current_point_label())
-        == rows
+        session.context.get_aliases(point=session.context.current_point_label()) == rows
     )
     assert session.entry.ledger.events() == events
 
@@ -560,8 +554,8 @@ def test_public_writeback_targets_current_entry_not_historical_source(
     selected.add_component("Q1", kind="run-source/qubit", rate=5.0)
     session.context.install_entry(other)
     control.use_point("other")
-    session.context.apply_alias_rows(
-        (AliasRow("source_qubit", "Q1"),), point=session.context.current_point_label()
+    session.context.apply_aliases(
+        {"source_qubit": "Q1"}, point=session.context.current_point_label()
     )
     original_events = session.entry.ledger.events()
     foreign_events = other.ledger.events()

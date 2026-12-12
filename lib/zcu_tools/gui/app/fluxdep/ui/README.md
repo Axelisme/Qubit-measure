@@ -12,16 +12,24 @@
 `interactive/` 擁有定線、OneTone、TwoTone 與預覽的 Qt widgets 和 canvas。
 Widget 連接 `FluxDepInteractiveOwner` 的 live context，不以畫面是否可見決定草稿是否存在。
 Active spectrum 只決定顯示，切譜不退休其他 spectrum 的草稿。
-`MainWindow` 收到 RPC 的顯示 intent 後切換主頁與 editor。`AnalyzePanelWidget` 切換 Fit 階段，
-只掛載既有草稿或已發布資料；成功的遠端搜尋完成後顯示 Show。切換不改控制權，Local 未持有控制權時沿用唯讀掛載。
-[命令與畫面的對應](../README.md#跟隨遠端操作)遵循 ADR-0075，不開啟或切換 dialog。
 Owner 與完整 pipeline 見 [fluxdep README](../README.md#architecture-and-owners)。
 
 ## 命令、結果與拆除
 
-UI 與 remote 使用同一個 Controller 與 interactive owner。
 背景計算透過 owner-loop delivery 交回結果，不從 worker 直接寫 State。
-TwoTone preview 只更新呈現，完成提交才更新已提交的選點狀態。
+TwoTone J3 的可捲動面板依序提供訊號處理、來源 1（|z|）、來源 2（S）、合併和顯示。
+SG 與中位數視窗用 MHz 輸入，旁邊顯示偵測器實際使用的頻率點數。
+兩個來源的 NFA 欄填 `x`，代表 `NFA = 10⁻ˣ`。最近一次偵測的檢定數用來換算 NFA 和門檻；首次結果回來前兩格停用。若該來源沒有檢定格子，門檻欄留白並停用。
+改任一格會把突出度重設為門檻減去該來源的雜訊水準，之後仍可手動改。門檻上限對應浮點數可表示的最小正 NFA；超出範圍時，訊息用欄位的 x 或 σ 單位表示。
+
+改參數時，`set_settings` 驗證並立即提交。輸入不合法時，狀態列顯示錯誤，欄位回到已提交的值，不改 Undo 歷史。
+背景投影經 80 ms 防抖後，以最新的已提交參數和選區找點。此時狀態列顯示 Calculating，Finish 停用；仍可用筆刷編輯選區。
+投影結果顯示可見點數、藏起的點數、擦除格數，以及每個來源的門檻、突出度與雜訊水準。
+筆刷預設 Erase，也可切換 Select。Clear 與 Perform on all 操作選區；Undo 還原上一筆選區或參數提交。
+在 Display 組用 Background signal 切換 |z| 和 S。直方圖只計入有數值的格子，兩條黑線對應 Gray lower 和 Gray upper。
+拖線或編輯數字都可調範圍。兩張底圖各自保留調整值；對應來源的門檻或突出度改變時，該範圍回到預設。
+來源 1 和來源 2 的點可分開隱藏；在譜圖按住右鍵時，所有點與增減標記暫時隱藏，放開後恢復各自的設定。
+Show erased area 只疊出擦除的格子。它與 Show changes、Show origin 都不改選區。Finish 才發布點。
 
 搜尋與擬合數值由 `analysis.fluxdep` 擁有。
 搜尋診斷圖由 `plotting.fluxdep` 建立原生 Figure，再由共用 `gui.plotting` 呈現。

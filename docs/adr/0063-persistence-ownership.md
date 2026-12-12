@@ -18,7 +18,7 @@ Experiment 擁有 typed Result、cfg 與 metadata 的編解碼、驗證，以及
 
 `QubitParams` 擁有 `params.json` 的 typed handoff、section 更新與 project identity。`resources.entry` 組合 entry、global 參數與獨立 point。值和 opaque metadata 在同一文件提交。DocumentStore 處理單檔衝突與原子提交，不換算數值。Entry 不產生、解釋或驗證 metadata，clone 原樣複製。Library 只保存 Spec，不建立模組來源或查 ledger。GUI context owner 和 Notebook 都經公開 capability 使用 entry，並共用 accepted executor。Executor 只提交 caller 提供的參數 metadata；GUI proposal 留在 frontend，Apply 才轉為 resources concrete items。Resources 不 import frontend 或 experiment，依 C8、C9。
 
-`resources.entry` 另存各 scope 的 authored `aliases.yaml`。ContextService 擁有有序表語法與 Apply 時機。`RecordWriteback` 只 append adapter 組裝的 JSON object；框架只補 `component`、`run_id`、`point`、`at`、`source`。明示的 table binding 決定 `component`，同名 producer 欄位不能覆蓋它。`resources.record_table` 擁有 append-only JSONL，每個 run_id 讀最後一整行，CSV 只作匯出。`ArbWaveformDatabase` 擁有資產命名、formula 語意與 I/O。`core.waveform_format` 驗樣本、編解碼 NPZ，只驗 recipe 的 JSON 語法。
+`resources.entry` 另存各 scope 的 authored `aliases.yaml`。`ContextService` 管理作用中的 alias 表與 Apply 時機。語法與解析分工見[下文](#global-與-point-alias-表)。`RecordWriteback` 只 append adapter 組裝的 JSON object；框架只補 `component`、`run_id`、`point`、`at`、`source`。明示的 table binding 決定 `component`，同名 producer 欄位不能覆蓋它。`resources.record_table` 擁有 append-only JSONL，每個 run_id 讀最後一整行，CSV 只作匯出。`ArbWaveformDatabase` 擁有資產命名、formula 語意與 I/O。`core.waveform_format` 驗樣本、編解碼 NPZ，只驗 recipe 的 JSON 語法。
 
 **例子。** 一次量測的全部 Data Variables 保存到 `data.h5`。Log Browser 使用衍生 Labber 檔。同一批 adapter 提案若附元件記錄，該記錄另寫 `records/components/<target>.jsonl`，不與 `records/ledger.jsonl` 或 `records/<event UUID>.json` 附件共用行格式。欄位範例見 [Record policy](../../zcu_lab/v2/measure-authoring.md#record-policy)及 [RecordTable 投影](../../lib/zcu_tools/resources/record_table/README.md#裝置投影projectionpy)。
 
@@ -67,13 +67,17 @@ MCP 的單次 aliases／target override 不寫 alias 表。RecordWriteback 不�
 
 **規則。** `result/` 是 Result root，`.gitignore` 只保留這個新格式名稱，不用 `/results/`。`ResultEntry` 的存在與歸屬由 `result/<name>/` 決定。Entry 不產生 UUID；create／open 只檢查 Result。Save 和資產發布各按需建立自己的 Database 目錄，沿用同名 Database、不偵測混雜。`ResultEntry` 提供名稱、UTC 建立時間、exact Result path、Database 輸出位置與 scoped ledger。Point 表示實驗語意下環境參數一致的單位，不限於 flux；一致性不包含當次掃描的參數。
 
-`bind_run_outputs` 依目前 Result／Database roots、Run 記錄的 entry 名稱與 point 綁定，不開 entry、不查 entry 或 point 存在性。GUI Save 不從 live selection、捕捉時的 storage 或原檔位置選目的地。`SaveLayout` 用 exact paths、caller 的安全單段 stem、point 與保存時間計算輸出位置，不寫檔、不改 stem。GUI 委派 adapter 自己的 `AxesSpec`／`GroupedAxesSpec` callback，Notebook 沿 core spec，workflow 的 Labber export 由 caller 提供 callback。共用 `SaveContext` 包含完整前端名稱、完整 run_id、歷史 point、解析後的 roles、可用 cfg values 與保存時間；缺 cfg 傳 None，不補 live 值。預設與 mux callback 使用完整 run_id。框架不加前綴或補 run_id，自訂 callback 負責避免不同 run 共用 stem。
+`bind_run_outputs` 依目前 Result／Database roots、Run 記錄的 entry 名稱與 point 綁定，不開 entry、不查 entry 或 point 存在性。GUI Save 不從 live selection、捕捉時的 storage 或原檔位置選目的地。`SaveLayout` 用 exact paths、caller 的安全單段 stem、point 與保存時間計算輸出位置，不寫檔、不改 stem。GUI 委派 adapter 自己的 `AxesSpec`／`GroupedAxesSpec` callback，Notebook 沿 core spec，workflow 的 Labber export 由 caller 提供 callback。共用 `SaveContext` 包含完整前端名稱、完整 run_id、歷史 point、解析後的 roles、可用 cfg values 與保存時間；缺 cfg 傳 None，不補 live 值。GUI 和 Notebook 的預設 stem 依序放 dotted 名稱、以 `-` 連接的已解析名稱及完整 run_id，沒有名稱就省略該段。Mux callback 也使用完整 run_id。框架不加前綴或補 run_id，自訂 callback 負責避免不同 run 共用 stem。
 
 `prepare_run_data` 依 typed RunRecord 與宣告的 spec 準備同一份 SI／離散 payload 與 cfg snapshot，native 與 Labber writer 各自消費，不互讀或互呼。Writer 只管自己的格式與 caller 指定的 exact path，不選路徑、不擷取 live context、不決定 batch。`experiment.artifacts` 擁有選集、輸出順序與逐輸出失敗隔離。`RunRecord.metadata` 是中性的 `JsonObject`，預設 `{}`，建構時 deepcopy，缺 key 表示未填。它與 `docs/metadata` 一對一，不帶 native schema 或 reader。Experiment 擁有 producer 用的 `RunMetadata` 與讀者按需驗證用的 `RunMetadataContent`。Native 與 artifact Save 在 I/O 前完整驗證 schema 及有限 JSON，GUI 也在修改 comment 與 prepare_ledger 前驗證。Native data Save 另比對 experiment tag，analysis-only Save 不比對、不新增 expected identity。寫入保留原 JSON 的全部 key，包括作者額外 key 與已廢棄 key。
 
-Run metadata 的身分、時間、completion、RunSnapshot 與 SoftwareProvenance 都是 caller 提供的歷史事實。RunSnapshot 記 entry_name、point、roles；ParameterSnapshot 記作用中參數、library Specs、authored aliases 與 fixed names。GUI 在 Run admission 固定文件組，global 與 point 都可 Run、Analyze、Save。GUI Save 沿用 Run 的文件組。Notebook `save_run` 以 caller 指定的 global／point `DocumentSet` 選保存的 scope，捕捉已提交的 parameters、library Specs 與原始 alias 表。Alias 連結在快照保留原文，Notebook 接受校準使用具體元件路徑。Session 的 capture／restore adapter 連接兩位 owner；resources 與通用 `DocumentSetCapture` 不依賴 experiment。Device snapshot 是 Run 前所有已連線 device 的設定。GUI 在 lease 後、adapter.run 前讀取；Notebook 由 caller 持有資源，在建立 RunContext 後、core.run 前讀取，不加 lease。每台讀一次 `get_info`；沒有已連線的 device 時記 `{}`，任一讀取失敗就拒絕 Run，不進 adapter／core、不補快取、不寫設定。掃描與 Save 不改寫或重讀這份 snapshot。
+Run metadata 的身分、時間、completion、RunSnapshot 與 SoftwareProvenance 都是 caller 提供的歷史事實。RunSnapshot 記 entry_name、point、roles。`ParameterSnapshot` 記作用中參數、library Specs 與實際使用的 alias 表，保留 `$` 連結。新 Run 不再記 `parameter_snapshot.names`。Load 忽略舊檔的 `names`，從記錄的 alias 表和參數內容解析 `$alias`。
 
-**例子。** 將 `data.h5` 移到別處再 Load，Analyze／Post 只用檔內 capture。缺快照時用空環境，不造 general、created_at、target 或 storage。再次 Save 用目前 roots 和檔內身分。缺 entry 名稱用 `unnamed_entry`；缺 point 保持 None，圖副本放 entry 層 `figures/`，有 point 則放 `points/<point>/figures/`。相同 stem 的 native `data.h5`、具名 PNG 與 `analysis/<pane>.json` 重存覆寫。自訂 stem 隨保存時間變動時，另寫新目錄。預設與 mux stem、Labber 日期樹、圖副本命名和 workflow 雙側目錄見 [entry 輸出位置](../../lib/zcu_tools/resources/entry/README.md#輸出位置)與 [Labber 命名與身分](../storage-format-history/2026-10-27-labber-identity.md)。
+GUI 在 Run admission 固定文件組，global 與 point 都可 Run、Analyze、Save。GUI Save 沿用 Run 的文件組。Notebook `save_run` 以 caller 指定的 global／point `DocumentSet` 選保存的 scope，捕捉目的地已提交的 parameters、library Specs 與 alias 表。傳入 `aliases` 時，`resources.entry.alias_table.AliasTable` 以一次性覆寫原位替換同名列，並按 mapping 順序附加新列，不改 alias 檔。Notebook 以同一份參數快照解析這張表，把結果寫入 `snapshot.roles`、ledger 的 `acquired.roles`、Labber comment，並傳給 `SaveContext.roles`。和 GUI 一樣，解析略過未綁定的列及連向空列的純量連結。Alias 檔格式、語法、覆寫或解析出錯時，Notebook 不建立輸出、不追加 ledger。`SavedRun.save()` 沿用首次捕捉的表與解析結果。Notebook 組 cfg 和接受校準時都使用具體元件路徑，不用 alias 找元件。Session 的 capture／restore adapter 連接兩位 owner；resources 與通用 `DocumentSetCapture` 不依賴 experiment。
+
+Device snapshot 是 Run 前所有已連線 device 的設定。GUI 在 lease 後、adapter.run 前讀取；Notebook 由 caller 持有資源，在建立 RunContext 後、core.run 前讀取，不加 lease。每台讀一次 `get_info`；沒有已連線的 device 時記 `{}`，任一讀取失敗就拒絕 Run，不進 adapter／core、不補快取、不寫設定。掃描與 Save 不改寫或重讀這份 snapshot。
+
+**例子。** 將 `data.h5` 移到別處再 Load，Analyze／Post 只用檔內 capture。缺快照時用空環境，不造 general、created_at、target 或 storage。再次 Save 用目前 roots 和檔內身分。缺 entry 名稱用 `unnamed_entry`；缺 point 保持 None，圖副本放 entry 層 `figures/`，有 point 則放 `points/<point>/figures/`。Notebook 的目的地若綁 `qubit: Q2`、`resonator: $qubit.resonator`，`save_run(point, source=record, aliases={"qubit": "Q1"})` 在 alias 快照記 `qubit: Q1` 並保留 `resonator` 的連結。若 `Q1.resonator` 是 `R1`，roles 就記 `Q1`、`R1`，預設 stem 帶 `Q1-R1`。相同 stem 的 native `data.h5`、具名 PNG 與 `analysis/<pane>.json` 重存覆寫。自訂 stem 隨保存時間變動時，另寫新目錄。預設與 mux stem、Labber 日期樹、圖副本命名和 workflow 雙側目錄見 [entry 輸出位置](../../lib/zcu_tools/resources/entry/README.md#輸出位置)與 [Labber 命名與身分](../storage-format-history/2026-10-27-labber-identity.md)。
 
 **邊界。** `rename_entry` 只移動 Result、不改文件、不移動 Database。新 Run 使用重新開啟後的名稱，已有 Run 重存沿原記錄名稱。Database 不決定 entry 存在或 clone 的身分，不另做雙目錄改名或復原。舊 global／point 的 `entry_id` 即使壞值也忽略，讀不改 bytes、明確寫入時移除。新 ledger、Run metadata 與公開 wire 不帶它，舊 ledger 不用它投影或追加。Run／event ID、point source 與 roots 的核對不變。Clone 用來源當下內容。無 records 時讀取回空，首次 append 才建目錄。同名替換可用 `ParameterView.refresh`、`ResultEntry.new_point` 或重開讀取，不以 UUID 拒絕。GUI 用同一批次 watcher 監看已安裝的 global 與 point；嚴格驗證後才安裝，pending／revision 與失敗保留舊內容見 [[0081]]。
 
@@ -91,6 +95,13 @@ Run／Load／Analyze／PostAnalyze 及 Save 共用 [SaveService planner](../../l
 
 歷史內容供 Analyze／Post 與提案求值、解析 alias／slot；Apply 重取當下作用中文件組，不寫歷史來源。Global 寫 entry 層，POINT 寫所選 point；只在未開 entry 時以 no_context 拒絕非空寫回。Leaf read 與完整驗證的分工見[資料容器的讀取契約](#資料容器的讀取契約)。`docs/metadata.device_snapshot` 的 key 是裝置名，value 是設定。None 寫 JSON null，空 mapping 寫 `{}`。設定保留 get_info 的單位，YOKO 值與 rampstep 用 mode 對應的 A 或 V，Fake 用 native，RF 頻率為 Hz、功率為 dBm、不加 `value_unit`。不換算或另造單位欄位，當次使用值仍由 cfg 的 dev、flux_unit、sweep 範圍與 persisted axes 記錄。
 
+**否決的選項。**
+
+- Notebook 存檔只記 `aliases.yaml` 的解析結果，不提供一次性覆寫。紀錄與檔名可能寫成沒有量的元件。
+- Notebook 只改用 `AliasTable` 驗語法，不記解析結果。Notebook 與 GUI 的存檔紀錄仍不一致。
+- GUI 與 Notebook 都在 `ParameterSnapshot` 寫入解析結果。同一份結果在檔內與 `RunSnapshot.roles` 各存一次。
+- 保留 `parameter_snapshot.names`，Notebook 改寫空 mapping。留下一個沒有讀者的欄位。
+
 **依據。**
 - 2026-10-16，使用者選「A」，原 cfg 可離線讀，不加 GUI 入口。2026-10-23 核准唯讀 Results browser 例外。原裁決未附入庫討論，見 Git `b6fbfa57c`、`2bc9107ea`。
 - 2026-10-19，使用者對可缺的開始時間、unknown 完成度與不加來源標記答「可以，採用建議」。2026-10-24 裁定不支援的舊資料 Load 失敗即可。原裁決未附入庫討論，見 Git `b1956e3db`、`0751411df`。
@@ -101,30 +112,43 @@ Run／Load／Analyze／PostAnalyze 及 Save 共用 [SaveService planner](../../l
 - 2026-10-29，使用者要求：「setup與point要有一致的檢測行為」。對 global Run 與圖副本等回答：「1我認為可以改成可以，Database本來就不看point，全域figures的位置也比照point內的 2應該也可以 3可以，用inspect改 4預設從全域繼承，或是指定empty或是clone其他point 5我有考慮統一名字」。對缺 point 放 entry 層 figures 答「A1 B採用建議」，取代格式歷程中的舊安排。對首次保存前預覽先指出「1A, 但第一次save前沒預覽很怪」，再對預覽與 Save 共用計畫答「1做」。原裁決未附入庫討論，見 Git `d0fe4fde9`、`d26c34008`、`d9caffe91`。
 - 2026-11-01，使用者：「但RunRecord是相當中性且底層的，不能帶有上層資訊的認知，且要夠通用靈活，可以放想要的格式，與datafile對接」。對 schema／reader 分工與 Save 驗證答「3aA 3bA」，保留廢棄 key 答「廢棄key選A」。原裁決未附入庫討論，見 Git `36f6b1e42`。
 - 2026-11-18，使用者過目 native 同名重存的 agent 選擇：「我大概看了一遍，基本上是没问题」，並說「并不算是裁决，而算是建议」。這是看過的建議，僅供參考，不是使用者裁決，也不是未覆核。原討論未入庫，見 Git `1f4b16aa0`。
+- 使用者 2026-12-12 裁定 Notebook 存檔的 alias 紀錄，以及移除 `parameter_snapshot.names`。原始討論未入庫。
 
 ### 同一種資料不因 global 或 point 分兩套
 
 **規則。** 同一種資料不因層級分成兩套型別、函式或方法。`point: str | None` 選檔，None 是預設的 global；ContextService 或 Notebook caller 持有 focus。Entry 根與各 point 都有 `parameters.yaml`、`library.yaml`、`aliases.yaml` 這組文件。ResultEntry 每種檔有一個同形入口，各只讀自己的檔。Notebook 用 `entry.documents(point=label)` 開啟同一 scope 的 `DocumentSet`。名稱要指出行為與定位，不用 setup 稱呼 global。
 
-**例子。** `SetupView`／`PointView` 收成 `ParameterView`，兩層也共用 `ParameterDocument`、`ParameterGeneral`、`capture_storage(view, roles=None)` 與 `BoundDocumentWritebackTarget(view, storage)`。用 `entry.parameters(point=None)`、`entry.library(point=None, *, assets=None)`、`entry.aliases(point=None)` 開 global，傳 label 則開該 point。切換 global 用 `use_point(None)`。
+**例子。** `SetupView`／`PointView` 收成 `ParameterView`，兩層也共用 `ParameterDocument`、`ParameterGeneral`、`capture_storage(view)` 與 `BoundDocumentWritebackTarget(view, storage)`。用 `entry.parameters(point=None)`、`entry.library(point=None, *, assets=None)`、`entry.aliases(point=None)` 開 global，傳 label 則開該 point。切換 global 用 `use_point(None)`。
 
-**邊界。** 只有 point 有的欄位用同一型別的選填欄位；格式不同的檔，如 `EntryTemplate`，才獨立成型別。資料物件不帶 global／point 身分，來源與兩個 roots 留在私有 binding，不占用 `ParameterView` 的公開名稱。Roles 比對來源與兩個 roots；capture 由 view 來源推出 entry／point，writeback target 建構時比對 view 與 storage 路徑。Clone 比 result_root，拒絕以 global view 當來源；從 global 建 point 用 `mode="inherit"`。磁碟格式、header、檔名與路徑不變。
+**邊界。** 只有 point 有的欄位用同一型別的選填欄位；格式不同的檔，如 `EntryTemplate`，才獨立成型別。資料物件不帶 global／point 身分，來源與兩個 roots 留在私有 binding，不占用 `ParameterView` 的公開名稱。`capture_storage` 從 view 來源取得 entry 與 point。Writeback target 建構時比對 view 與 storage 路徑。Clone 比 result_root，拒絕以 global view 當來源；從 global 建 point 用 `mode="inherit"`。磁碟格式、header、檔名與路徑不變。
 
 **依據。** 2026-11-16，使用者：「使用一個中性的View來取代SetupView/PointView，類似的物件也比照辦理，讓setup/point的概念只是管理層類似focus的指標，底層資料結構是一樣的」「沒指定point就是操作在global，預設就是global，也就是沒有focus的point，對應到這個entry下的全域資料容器檔，不要再有setup這個名詞與屬性了，然後精簡這堆類似的類與方法，我無法從名字看出其行為與定位」。三個開檔入口的依據是同日的「這三個檔是一起切換的，捕捉也是一起捕捉的，值得給這三個的合併一個名字，而這三個的相關方法也要一致」。`use_point` 簽名由 designer 代裁，使用者 2026-11-17 追認，回答中的「四筆追認」涵蓋這一項。見[文件組與型別討論](../discussions/2026-11-17-global-point-parameter-types-and-document-set.md)。
 
 ### Global 與 point alias 表
 
-**規則。** Global 與各 point 保存各自的 authored alias 表，和參數、library 並列。選 point 時整組換入，不逐名稱回退 global。Alias 表保存工作焦點，parameters 保存元件事實。Resources 擁有 `AliasValue = str | list[str]` 與檔案表示；session 驗證及解析有序的名稱與 backward `$alias.field` link。Run snapshot、storage 與 acquired 固定解析後的名稱或有序清單，歷史讀取不重展 live 表。Experiment 與前端向下引用資源型別，不讓 resources 依賴 session，見 C8、C9。
+**規則。** Global 與各 point 保存各自的 authored alias 表，和參數、library 並列。選 point 時整組換入，不逐名稱回退 global。Alias 表保存工作焦點，parameters 保存元件事實。Alias 作者資料一律用有序 mapping `alias → AliasValue` 表示，`AliasValue` 是 `str | list[str]`。`resources.entry` 擁有檔案表示與 `AliasTable`。`AliasTable` 驗證 mapping 的語法與只指向前列的 `$alias.field` 連結，並在使用時解析 alias。`AliasReference` 統一拆解 `$alias[.path]`。語法錯誤拋出 `AliasSyntaxError`，它繼承 `ValueError`。`gui.session` 入口將該錯誤轉為 `InvalidInputError(alias_invalid)`。GUI Run 與 workflow 用 `DocumentSetCapture.alias_names()` 固定當次 alias 解析結果。Run snapshot 與 acquired 保存名稱或有序清單，歷史讀取不重展 live 表。`StorageBinding` 只代表持久化能力，不帶 alias。Experiment 與前端向下引用資源型別，不讓 resources 依賴 session，見 C8、C9。
 
 **例子。** `participants: [Q3, Q1]` 記本次參與順序，無須改元件 schema。新 point 預設 inherit global 三檔，library 走 `copy_library`。Empty 只建最小有效參數文件；clone 只複製指定來源 point 的文件，來源缺 library 或 aliases，目的也缺。此後各組獨立。
 
-**邊界。** 缺 library 或 aliases 當空，revision 為 None，讀不建檔，首次明確編輯才建；session 編輯若遇外部先建檔，報 revision 衝突不覆寫。缺參數文件仍報錯。Clone 必須給來源，其他模式禁止給。空清單與空字串都未綁，缺列、未綁或壞資料由 session 指名 alias。解析不得略過壞元素或擅取首項；只接受單名的 caller 遇清單拒絕。存表不檢查設備可用性、不換成 tone index。檔名、YAML 清單形狀、`zcu.aliases` 1.0 與 forward-minor 契約見 [entry alias owner](../../lib/zcu_tools/resources/entry/README.md#global-與-point-alias-表)。嚴格讀寫失敗不退 preset。
+**邊界。** 缺 library 或 aliases 當空，revision 為 None，讀不建檔，首次明確編輯才建；session 編輯若遇外部先建檔，報 revision 衝突不覆寫。缺參數文件仍報錯。Clone 必須給來源，其他模式禁止給。空清單與空字串都未綁。`AliasTable` 在缺列、未綁或壞資料時指名 alias。解析不得略過壞元素或擅取首項；只接受單名的 caller 遇清單拒絕。存表不檢查設備可用性、不換成 tone index。檔名、YAML 清單形狀、`zcu.aliases` 1.0 與 forward-minor 契約見 [entry alias owner](../../lib/zcu_tools/resources/entry/README.md#global-與-point-alias-表)。嚴格讀寫失敗不退 preset。
 
-一次 I/O 固定解碼、原始內容錯誤與 observed bytes revision，session 也保存語法錯誤。壞 aliases 不擋參數或 library；實際使用或投影才報原錯，無效不是空表。修復後的新 capture 不改舊 capture；caller 不重讀或補驗。`apply_alias_rows` 先驗整表，entry owner 成功原子替換後才安裝 memory 與發布 fact。None 寫 global；label 只可寫目前 focus 的 point，否則拒絕 `InvalidInputError(point_not_focused)`。未開 entry 報 `FailedPreconditionError(no_context)`，不暫存或自動打開；startup 先開 entry，再經同一入口，不提供 memory-only alias 初值或 presets。Inspect 可在 point focus 時改 global，不改作用中文件組或舊 capture。編輯失敗保留輸入、舊表與舊檔，關閉不撤回已保存內容。Open／Refresh／Reset 捕捉當時使用的表，不自填空列；切回 Global 使用 global 表。舊 Run 的 Analyze／Writeback／Save 保留原 capture 作來源。單檔保存不承諾跨檔、多 writer merge 或掉電恢復，revision 與衝突見 [[0081]]。
+`resources.entry.aliases` 在解碼 `aliases.yaml` 與 entry template 的 alias 段時呼叫 `AliasTable` 驗證語法。Template 無效就拒絕載入；alias 檔的 `AliasReadResult` 固定同次讀檔的表或原始錯誤，以及 bytes revision。壞 aliases 不擋參數或 library，實際使用或投影才報錯，無效不是空表。GUI 使用同次觀察的作者資料建立 `AliasTable`，不重讀檔案；修復後的新 capture 不改舊 capture。Entry writer 驗證整表語法才寫檔，無效時保留原 bytes。`apply_aliases` 接收有序 mapping，在 entry owner 成功原子替換後才安裝表與發布 fact。Inspect 草稿可暫時有重複名稱，因此由 Inspect 在提交 mapping 前拒絕重名，保留草稿及原檔。None 寫 global；label 只可寫目前 focus 的 point，否則拒絕 `InvalidInputError(point_not_focused)`。未開 entry 報 `FailedPreconditionError(no_context)`，不暫存或自動打開；startup 先開 entry，再經同一入口，不提供 memory-only alias 初值或 presets。Inspect 可在 point focus 時改 global，不改作用中文件組或舊 capture。編輯失敗保留輸入、舊表與舊檔，關閉不撤回已保存內容。Open／Refresh／Reset 捕捉當時使用的表，不自填空列；切回 Global 使用 global 表。舊 Run 的 Analyze／Writeback／Save 保留原 capture 作來源。單檔保存不承諾跨檔、多 writer merge 或掉電恢復，revision 與衝突見 [[0081]]。
+
+**否決的選項。**
+
+- 同時保留列清單與 mapping 作為作者資料。兩種表示需要互轉，只有 GUI 草稿在提交前需要容納重名列。
+- 由 `gui.session` 保留 alias 語法檢查。Notebook 儲存 alias 時不能依賴 GUI，便無法與 GUI 共用同一套規則。
+- 搬移語法 owner 時一併改成原地 refresh。這會改變重讀的候選准入行為；是否改用原地 refresh 另行決定。
+- 以 alias 作為 Notebook 唯一的找元件方式，Notebook 改讀 `aliases.yaml`。Notebook 會失去直接寫元件名的彈性。
+- 輸入時立即展開 `$` 連結，檔案只存名稱。切換 qubit 後 resonator 停在舊值，用錯的 readout 量測也不報錯；MCP 只覆寫 qubit 時相同。
+- 連結只存在 GUI 記憶體，重啟後不保留。重啟後同樣錯配，也與不提供 memory-only alias 初值的規則衝突。
+- 檔案同時存解析後的名稱與原始連結。來源欄位在 `parameters.yaml`、名稱在 `aliases.yaml`，兩檔不同步時名稱就過期。
+- 檔案只存名稱，跟隨規則寫進 lab 程式，在設定 qubit 時套用。規則對所有 entry 一體適用，來源欄位改了要等下次設定 qubit 才更新，還要遷移既有 entry 與 `zcu.aliases` 版本。
 
 **依據。**
 - 2026-10-20，使用者：「採用乙，alias. yaml的獨立檔案，找不到就視內容為空，與其他兩個資料容器並列」。2026-10-23 對加入 participants 答「甲」。原裁決未附入庫討論，見 Git `1a25d7a05`、`09113733b`。
 - 2026-10-29，使用者：「行為須一致，沒有就當空」，並確認：「A，我目前先設計成整個作用域換成point，沒有個別的fallback邏輯」。對隔離 alias 錯誤、owner 分工與 observed revision 的補充答「同意」，不放寬 writer 驗證。原裁決未附入庫討論。後續開檔結果的設計見[同一次 alias 檔案觀察](../discussions/2026-11-17-alias-file-cached-observation.md)。
+- 使用者 2026-12-12 裁定，取代 2026-11-17 維持語法 owner 在 `gui.session` 的選擇。提出將中性 alias 表移出 GUI 時，使用者說：「只要是 notebook 跟 GUI 都会用到的，那就不应该只待在 GUI。」覆核語法歸屬時，使用者說明：「我認為確實存在設計張力，notebook設計上需要遠比gui靈活，也沒有生成預設表單的需求，alias對他沒用，但存檔會需要alias，且notebook與gui要一致」。原始討論未入庫。
 
 ### 資料表示與完整性
 

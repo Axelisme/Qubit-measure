@@ -48,4 +48,3 @@ def register_all(registry: ComponentRegistry) -> None:
     registry.register("qubit/transmon", TransmonSchema)
     registry.roles.register("qubit", RoleSpec("qubit/*"))
     registry.roles.register("resonator", RoleSpec("resonator"))
-    registry.roles.configure(shorthand=("qubit", "resonator"), focus_kinds=("qubit/*",))

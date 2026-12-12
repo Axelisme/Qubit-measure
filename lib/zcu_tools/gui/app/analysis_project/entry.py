@@ -4,22 +4,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TypedDict
 
 from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputError
-from zcu_tools.gui.session.aliases import AliasRow, AliasTable
+from zcu_tools.gui.session.aliases import alias_input_errors
 from zcu_tools.resources.entry import ResultEntry, snapshot
 
+from . import core
 from .selection import AnalysisSelection
-
-
-def fluxonium_components(entry: ResultEntry) -> tuple[str, ...]:
-    """List global fluxonium qubits in document order, without changing the entry."""
-    return tuple(
-        name
-        for name, model in snapshot(entry.parameters()).components.items()
-        if model.kind == "qubit/fluxonium" or model.kind.startswith("qubit/fluxonium/")
-    )
 
 
 @dataclass(frozen=True)
@@ -60,27 +51,27 @@ class AnalysisEntry:
     @property
     def components(self) -> tuple[str, ...]:
         """Legal fluxonium choices in global order, without any default selection."""
-        return fluxonium_components(self.resource)
+        return core.fluxonium_components(snapshot(self.resource.parameters()))
 
     def select(self, component: str | None = None) -> AnalysisTarget:
         """Validate an explicit name, or resolve the qubit alias when omitted.
 
-        Missing/unbound aliases preserve AliasTable errors. Unknown components
-        and non-fluxonium kinds raise InvalidInputError before publication.
+        Missing or unbound aliases preserve RoleResolutionError. Alias syntax
+        failures raise InvalidInputError(alias_invalid). Unknown components
+        and non-fluxonium kinds also raise InvalidInputError before publication.
         No default is substituted for an absent or invalid alias.
         """
         document = snapshot(self.resource.parameters())
         if component is None:
-            aliases = self.resource.aliases().read().require_valid().aliases
-            component = AliasTable(
-                [AliasRow(k, v) for k, v in aliases.items()]
-            ).resolve("qubit", document)
+            with alias_input_errors():
+                table = self.resource.aliases().read().require_table()
+            component = table.resolve("qubit", document)
         if component not in document.components:
             raise InvalidInputError(
                 f"Component {component!r} does not exist in entry {self.entry!r}",
                 reason_code="component_not_found",
             )
-        if component not in self.components:
+        if component not in core.fluxonium_components(document):
             raise InvalidInputError(
                 f"Component {component!r} must be a fluxonium qubit, got "
                 f"{document.components[component].kind!r}",
@@ -114,46 +105,11 @@ class AnalysisTarget:
         An empty entry is invalid here; GUI composition leaves it unopened.
         Database is only bound,
         never read or written. Missing entry propagates FileNotFoundError.
-        Missing/unbound aliases preserve AliasTable errors. Unknown components
-        and non-fluxonium kinds raise InvalidInputError before publication.
+        Alias and component errors propagate from AnalysisEntry.select.
         """
         return AnalysisEntry.open(selection.project_root, selection.entry).select(
             selection.component
         )
-
-    @property
-    def predictor_path(self) -> Path:
-        """Predictor JSON destination for the selected component; creates nothing."""
-        return self.resource.predictors_path / f"{self.component}.json"
-
-
-class AnalysisTargetPayload(TypedDict):
-    """Opened entry identity and paths; every field is null before opening one."""
-
-    result_root: str | None
-    entry: str | None
-    component: str | None
-    result_path: str | None
-    predictors_path: str | None
-
-
-def target_payload(target: AnalysisTarget | None) -> AnalysisTargetPayload:
-    """Project current target identity and paths without reading files."""
-    if target is None:
-        return {
-            "result_root": None,
-            "entry": None,
-            "component": None,
-            "result_path": None,
-            "predictors_path": None,
-        }
-    return {
-        "result_root": str(target.result_root),
-        "entry": target.entry,
-        "component": target.component,
-        "result_path": str(target.resource.result_path),
-        "predictors_path": str(target.resource.predictors_path),
-    }
 
 
 def require_target(target: AnalysisTarget | None) -> AnalysisTarget:

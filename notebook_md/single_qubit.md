@@ -258,16 +258,14 @@ entry = ResultEntry.open(
 )
 point = entry.documents(point=point_label)
 save_point = point
-roles = point.parameters.resolve(
-    ["qubit", "resonator"], qubit=qub_name, resonator=res_name,
-)
+qubit = point.parameters[qub_name]
+resonator = point.parameters[res_name]
 library = point.library
 # Use the concrete keys in this point's library.yaml.
 readout_key = f"{res_name}.readout.readout_dpm"
 pi_key = f"{qub_name}.pulses.pi_amp"
 pi2_key = f"{qub_name}.pulses.pi2_amp"
 drive_ch = 1  # Original qub_4_5_ch. Verify the selected transition and wiring.
-roles.components
 ```
 
 The Save cells use `save_point`, which starts at the working point. To file an existing run under another point, edit and run the next cell before Save. The run keeps its acquired configuration and device readings. Accept writes back to the point bound by that Save.
@@ -315,7 +313,7 @@ from pyvisa import ResourceManager
 from zcu_tools.cfg_model.device_name import validate_device_name
 from zcu_tools.device.yoko import YOKOGS200
 
-flux_name = roles.qubit.flux_dev
+flux_name = qubit.flux_dev
 if not isinstance(flux_name, str):
     raise ValueError("Set the qubit's flux_dev before connecting the flux source")
 validate_device_name(flux_name)
@@ -351,8 +349,8 @@ from zcu_lab.v2.lookback.core import LookbackCfg, LookbackExp
 flight_time_guess_us = 0.5
 cfg = LookbackCfg(
     readout=PulseReadoutCfg(
-        gen_ch=roles.resonator.wiring.ch,
-        ro_ch=roles.resonator.wiring.ro_ch,
+        gen_ch=resonator.wiring.ch,
+        ro_ch=resonator.wiring.ro_ch,
         nqz=2,
         freq=6717,
         gain=1.0,
@@ -465,14 +463,14 @@ Center the scan on the point's stored resonator frequency and linewidth.
 ```python
 from zcu_lab.v2.onetone.freq.core import FreqCfg, FreqExp
 
-r_f = roles.resonator.freq
-rf_w = roles.resonator.kappa
-tof = roles.resonator.time_of_fly
+r_f = resonator.freq
+rf_w = resonator.kappa
+tof = resonator.time_of_fly
 res_probe_len = 5.0
 cfg = FreqCfg(
     readout=PulseReadoutCfg(
-        gen_ch=roles.resonator.wiring.ch,
-        ro_ch=roles.resonator.wiring.ro_ch,
+        gen_ch=resonator.wiring.ch,
+        ro_ch=resonator.wiring.ro_ch,
         nqz=2,
         freq=r_f,
         gain=0.05,
@@ -707,14 +705,14 @@ Save the low-power readout on the point using the fitted resonator frequency and
 from zcu_tools.cfg_model import ConstWaveformCfg as ConstWaveformSpec, PulseReadoutSpec
 
 readout_rf = PulseReadoutSpec(
-    gen_ch=roles.resonator.wiring.ch,
-    ro_ch=roles.resonator.wiring.ro_ch,
+    gen_ch=resonator.wiring.ch,
+    ro_ch=resonator.wiring.ro_ch,
     nqz=2,
-    freq=roles.resonator.freq,
+    freq=resonator.freq,
     gain=0.2,
     waveform=ConstWaveformSpec(length=1.0),
     ro_length=0.9,
-    trig_offset=roles.resonator.time_of_fly + 0.01,
+    trig_offset=resonator.time_of_fly + 0.01,
     metadata={"desc": "Lower power readout at the fitted resonator frequency"},
 )
 with library.edit() as draft:
@@ -1067,7 +1065,7 @@ Set the bias for this point and check the starting probe frequency before runnin
 ```python
 from zcu_lab.v2.twotone.freq.core import FreqCfg, FreqExp
 
-q_f = roles.qubit.freq
+q_f = qubit.freq
 cfg = FreqCfg(
     qub_pulse=PulseCfg(
         ch=drive_ch, nqz=2, gain=0.05, freq=q_f,
@@ -1209,7 +1207,7 @@ from zcu_lab.v2.twotone.rabi.len_rabi.core import LenRabiCfg, LenRabiExp
 
 cfg = LenRabiCfg(
     qub_pulse=PulseCfg(
-        ch=drive_ch, nqz=2, freq=roles.qubit.freq, gain=0.3,
+        ch=drive_ch, nqz=2, freq=qubit.freq, gain=0.3,
         waveform=FlatTopWaveformCfg(
             raise_waveform=CosineWaveformCfg(length=0.02), length=2.0,
         ),
@@ -1335,7 +1333,7 @@ from zcu_lab.v2.twotone.rabi.amp_rabi.core import AmpRabiCfg, AmpRabiExp
 pi_len_pulse = calibrated_pulse(f"{qub_name}.pulses.pi_len")
 cfg = AmpRabiCfg(
     qub_pulse=PulseCfg(
-        ch=drive_ch, nqz=2, freq=roles.qubit.freq, gain=0.0,
+        ch=drive_ch, nqz=2, freq=qubit.freq, gain=0.0,
         waveform=CosineWaveformCfg(length=1.01 * pi_len_pulse.waveform.length),
     ),
     readout=calibrated_readout(),
@@ -3168,7 +3166,7 @@ cfg = T2RamseyCfg(
     readout=calibrated_readout(),
     delay=ramsey_delay,
     detune=0.05 / ramsey_delay.step,
-    relax_delay=5 * roles.qubit.t1,
+    relax_delay=5 * qubit.t1,
     reps=1000,
     rounds=100,
 )
@@ -3275,7 +3273,7 @@ sample_qubit = snapshot(point.parameters).components[qub_name]
 cfg = T1Cfg(
     pi_pulse=calibrated_pulse(pi_key),
     readout=calibrated_readout(),
-    delay=make_sweep(0.01, 5 * roles.qubit.t1, 51),
+    delay=make_sweep(0.01, 5 * qubit.t1, 51),
     sampling="decay",
     relax_delay=30.5,
     reps=1000,
@@ -3460,14 +3458,14 @@ Use the stored echo time to set the delay window.
 ```python
 from zcu_lab.v2.twotone.time_domain.t2echo.core import T2EchoCfg, T2EchoExp
 
-echo_delay = make_sweep(0.0, 1.5 * roles.qubit.t2e, 101)
+echo_delay = make_sweep(0.0, 1.5 * qubit.t2e, 101)
 cfg = T2EchoCfg(
     pi_pulse=calibrated_pulse(pi_key),
     pi2_pulse=calibrated_pulse(pi2_key),
     readout=calibrated_readout(),
     delay=echo_delay,
     detune=0.1 / echo_delay.step,
-    relax_delay=5 * roles.qubit.t1,
+    relax_delay=5 * qubit.t1,
     reps=1000,
     rounds=100,
 )
@@ -3660,7 +3658,7 @@ from zcu_lab.v2.singleshot.ge.core import GE_Cfg, GE_Exp
 cfg = GE_Cfg(
     probe_pulse=calibrated_pulse(pi_key),
     readout=calibrated_readout(),
-    relax_delay=5 * roles.qubit.t1,
+    relax_delay=5 * qubit.t1,
     shots=100_000,
 )
 ge_exp = nb_adapter(GE_Exp())

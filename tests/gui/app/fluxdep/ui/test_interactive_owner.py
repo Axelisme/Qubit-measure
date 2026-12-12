@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
-from copy import deepcopy
+import re
+from pathlib import Path
 
+import numpy as np
 import pytest
+from qtpy.QtCore import Qt
 from zcu_tools.gui.app.analysis_project.selection import AnalysisSelection
 from zcu_tools.gui.app.fluxdep.app import FluxDepGuiBehavior
 from zcu_tools.gui.app.fluxdep.controller import Controller
@@ -13,13 +16,13 @@ from zcu_tools.gui.app.fluxdep.ui.main_window import MainWindow
 
 from tests._lab import synthetic_lab
 from tests.gui._qt_waits import qt_until
+from tests.gui._user_input import ComponentDriver
 from tests.gui.app.fluxdep._window import (
     editor,
     picker_button,
     spectra_list,
     stage_button,
 )
-from tests.gui.app.fluxdep.remote._route_harness import remote_owner
 
 
 @pytest.fixture
@@ -35,60 +38,26 @@ def composition(qapp, tmp_path):
     qapp.processEvents()
 
 
-def test_agent_follows_named_draft_and_remote_user_can_switch_display(
-    qapp, onetone_controller
-):
-    ctrl = onetone_controller
-    other = deepcopy(ctrl.state.get_spectrum("one"))
-    other.name = "other"
-    ctrl.state.put_spectrum(other)
-    view = MainWindow(ctrl)
-    try:
-        first = ctrl.interactive.begin_line_pick("one")
-        with remote_owner(ctrl) as (route, link):
-            assert route.request(
-                link, "spectrum.interactive.open", name="other", kind="line"
-            )["ok"]
-            assert ctrl.state.active_spectrum == "other"
-            spectra = spectra_list(view)
-            assert spectra.isEnabled()
-            spectra.setCurrentRow(0)
-            assert ctrl.state.active_spectrum == "one"
-            first.session.ensure_input_open()
-            second = ctrl.interactive.inspect("other")
-            assert second is not None
-            displayed = editor(view)
-            assert isinstance(displayed, LinePickerWidget)
-            assert not picker_button(displayed, "finish").isEnabled()
-    finally:
-        ctrl.control_identity.reclaim_local()
-        view.close()
-        view.deleteLater()
-        qapp.processEvents()
-
-
 @pytest.mark.parametrize("spec_type", ["OneTone", "TwoTone"])
 def test_local_reopens_completed_point_picker_and_gui_uses_same_session(
-    composition, spectrum_hdf5, qapp, spec_type
+    composition, spectrum_hdf5, twotone_hdf5, spec_type
 ):
-    import numpy as np
     from zcu_tools.gui.app.fluxdep.ui.interactive.find_points import FindPointsWidget
     from zcu_tools.gui.app.fluxdep.ui.interactive.onetone import OneToneWidget
 
     ctrl, window = composition
-    name = ctrl.load_spectrum(spectrum_hdf5[0], spec_type=spec_type)
+    path = spectrum_hdf5[0] if spec_type == "OneTone" else twotone_hdf5
+    name = ctrl.load_spectrum(path, spec_type=spec_type)
     ctrl.set_active_spectrum(name)
     ctrl.set_alignment(name, 0.0, 1.0)
     ctrl.set_points(name, np.array([0.0]), np.array([5.0]))
     stage_button(window, "sample").click()
     if spec_type == "OneTone":
         context = ctrl.interactive.begin_onetone_pick(name)
-        context.plugin.execute_command(
-            context.session, "set_threshold", {"threshold": 0.5}
-        )
+        context.plugin.set_threshold.execute(context.session, 0.5)
     else:
         context = ctrl.interactive.begin_twotone_pick(name)
-        context.plugin.execute_command(context.session, "clear", {})
+        context.plugin.clear.execute(context.session, None)
     widget = editor(window)
     if spec_type == "OneTone":
         assert isinstance(widget, OneToneWidget)
@@ -104,10 +73,7 @@ def test_local_reopens_completed_point_picker_and_gui_uses_same_session(
     assert ctrl.state.spectrums[name].points_completed
 
 
-def test_production_twotone_preview_and_finish_advance_stage(
-    composition, spectrum_hdf5, qapp
-):
-    import numpy as np
+def test_production_twotone_preview_and_finish_advance_stage(composition, twotone_hdf5):
     from zcu_tools.analysis.fluxdep.twotone import analyze_twotone_pick
     from zcu_tools.gui.app.fluxdep.ui.interactive.find_points import FindPointsWidget
     from zcu_tools.gui.app.fluxdep.ui.interactive.result_preview import (
@@ -115,7 +81,7 @@ def test_production_twotone_preview_and_finish_advance_stage(
     )
 
     ctrl, window = composition
-    name = ctrl.load_spectrum(spectrum_hdf5[0], spec_type="TwoTone")
+    name = ctrl.load_spectrum(twotone_hdf5, spec_type="TwoTone")
     ctrl.set_active_spectrum(name)
     ctrl.set_alignment(name, 0.0, 1.0)
     context = ctrl.interactive.current_twotone_pick()
@@ -132,6 +98,75 @@ def test_production_twotone_preview_and_finish_advance_stage(
     assert ctrl.state.spectrums[name].points_completed
     assert ctrl.interactive.current_twotone_pick() is None
     assert window.findChild(ResultPreviewWidget) is not None
+
+
+def test_sample_twotone_erase_undo_and_finish(
+    qapp, twotone_controller: Controller, tmp_path: Path
+) -> None:
+    twotone_controller.set_points("two", np.empty(0), np.empty(0))
+    window = MainWindow(twotone_controller)
+    window.show()
+    driver = ComponentDriver(window)
+
+    def status() -> str:
+        return driver.observe(object_name="fluxdep.picker.status").text
+
+    def counts() -> tuple[int, int, int] | None:
+        match = re.search(
+            r"Points: (\d+) · Hidden: (\d+)\nErased cells: (\d+)", status()
+        )
+        if match is None:
+            return None
+        return int(match[1]), int(match[2]), int(match[3])
+
+    try:
+        driver.resize_window(1280, 900)
+        driver.screenshot(tmp_path / "01-before-open.png")
+
+        driver.click(object_name="fluxdep.stage.sample")
+        qt_until(lambda: counts() is not None, label="automatic TwoTone points")
+        initial = counts()
+        assert initial is not None
+        assert initial[0] > 0 and initial[1:] == (0, 0)
+        assert driver.observe(object_name="fluxdep.picker.operation").text == "Erase"
+        assert "Source 1" in status() and "Source 2" in status()
+        driver.screenshot(tmp_path / "02-auto-points.png")
+
+        for _ in range(2):
+            driver.press_key(
+                Qt.Key.Key_PageDown, object_name="fluxdep.picker.parameters"
+            )
+        driver.click("Show erased area")
+        assert driver.observe("Show erased area").checked
+        canvas = "fluxdep.picker.spectrum"
+        driver.drag_at(
+            driver.plot_point(-0.75, 4.575, object_name=canvas),
+            driver.plot_point(-0.25, 4.725, object_name=canvas),
+        )
+        assert driver.observe("Undo").enabled, status()
+        qt_until(lambda: counts() not in (None, initial), label="erased TwoTone points")
+        erased = counts()
+        assert erased is not None
+        assert erased[0] < initial[0]
+        assert erased[1] == initial[0] - erased[0]
+        assert erased[2] > 0
+        driver.screenshot(tmp_path / "03-erased.png")
+
+        driver.click("Undo")
+        qt_until(lambda: counts() == initial, label="restored TwoTone points")
+        driver.screenshot(tmp_path / "04-undone.png")
+
+        driver.click("Finish")
+        assert not any(
+            widget.object_name == "fluxdep.picker.finish"
+            for widget in driver.visible().widgets
+        )
+        assert "✓" in driver.observe(object_name="fluxdep.stage.sample").text
+        driver.screenshot(tmp_path / "05-finished.png")
+    finally:
+        window.close()
+        window.deleteLater()
+        qapp.processEvents()
 
 
 def test_production_background_delivery_and_gui_finish_publish_same_session(

@@ -37,7 +37,6 @@ from zcu_tools.gui.event_bus import BaseEventBus
 from zcu_tools.gui.expected_error import InvalidInputError
 from zcu_tools.gui.interactive import PluginDefinition
 from zcu_tools.gui.session.adapters.manual_owner_scheduler import ManualOwnerScheduler
-from zcu_tools.gui.session.aliases import AliasRow
 from zcu_tools.gui.session.context_control import ContextControlPort
 from zcu_tools.gui.session.context_types import (
     CommandOrigin,
@@ -62,7 +61,6 @@ from zcu_tools.resources.entry import (
 )
 from zcu_tools.resources.entry.ledger import RecordsLedger
 from zcu_tools.resources.entry.ledger_models import AcceptedPayload, LedgerEvent
-from zcu_tools.resources.entry.registry import RoleSpec
 from zcu_tools.resources.waveform_assets import ArbWaveformDatabase
 
 from tests.experiment._saving_support import SavingCfg, SavingResult
@@ -181,8 +179,8 @@ def test_acceptance_retains_actual_values_and_fixed_destination_for_confirmed_pr
 def test_mixed_submission_receipts_and_applied_flags_follow_committed_indices(
     session: WritebackSession, fails: bool
 ) -> None:
-    session.control.apply_alias_rows(
-        (AliasRow("coordinate", "device"),), point=session.control.current_point_label()
+    session.control.apply_aliases(
+        {"coordinate": "device"}, point=session.control.current_point_label()
     )
     captured = capture_focus(session.control)
     draft = session.service.create_draft(
@@ -266,8 +264,8 @@ def test_single_pane_destination_error_retains_all_draft_edits(
 def test_write_draft_associates_before_and_after_values_after_group_reordering(
     session: WritebackSession,
 ) -> None:
-    session.control.apply_alias_rows(
-        (AliasRow("coordinate", "device"),), point=session.control.current_point_label()
+    session.control.apply_aliases(
+        {"coordinate": "device"}, point=session.control.current_point_label()
     )
     draft = session.service.create_draft(
         [
@@ -326,16 +324,16 @@ def test_acceptance_keeps_per_item_values_without_postcommit_readback(
 def test_apply_uses_current_document_set_and_records_nullable_point(
     session: WritebackSession, destination: str
 ) -> None:
-    session.control.apply_alias_rows(
-        (AliasRow("qubit", "Q1"),), point=session.control.current_point_label()
+    session.control.apply_aliases(
+        {"qubit": "Q1"}, point=session.control.current_point_label()
     )
     point_source = capture_focus(session.control)
     session.control.use_point(None)
     session.control.add_component(
         "Q1", "fake/drive/a", {}, point=session.control.current_point_label()
     )
-    session.control.apply_alias_rows(
-        (AliasRow("qubit", "Q1"),), point=session.control.current_point_label()
+    session.control.apply_aliases(
+        {"qubit": "Q1"}, point=session.control.current_point_label()
     )
     global_source = capture_focus(session.control)
     session.entry.parameters().refresh()
@@ -365,8 +363,8 @@ def test_apply_uses_current_document_set_and_records_nullable_point(
     else:
         session.control.use_point(None)
     # A different live alias must not redirect the captured proposal.
-    session.control.apply_alias_rows(
-        (AliasRow("qubit", "Q2"),), point=session.control.current_point_label()
+    session.control.apply_aliases(
+        {"qubit": "Q2"}, point=session.control.current_point_label()
     )
     result = session.service.accept_drafts(
         (WritebackSelection(draft, ("param-1", "record-1")),)
@@ -882,9 +880,7 @@ def test_complex_writeback_keeps_captured_role_path_but_writes_selected_point(
         {"ext": {"response": {"origin": {"__complex__": [0.2, -0.1]}}}},
         point=session.control.current_point_label(),
     )
-    captured = capture_focus(session.control).bind_roles(
-        {"driver": RoleSpec("fake/drive/*")}, focus="Q1", explicit={}
-    )
+    captured = capture_focus(session.control).bind_aliases({"driver": "Q1"})
     centers = (complex(3.125, -1.625), complex(-0.4, 0.1))
     tags = [{"__complex__": [value.real, value.imag]} for value in centers]
     draft = session.service.create_draft(
@@ -931,13 +927,13 @@ def test_complex_writeback_keeps_captured_role_path_but_writes_selected_point(
     assert [preview[item].proposed for item in ("param-1", "param-2")] == tags
     assert session.entry.ledger.events() == ()
     draft.apply(origin=CommandOrigin("mcp"))
-    current = session.control.read_target(second, roles=captured.roles)
+    current = session.control.read_target(second)
     assert session.control.read_target(first).value("Q1.ext.response.origin") == {
         "__complex__": [0.6, 0.1],
     }
     paths = ("Q1.ext.response.origin", "Q1.ext.response.endpoint")
     assert [current.value(path) for path in paths] == tags
-    assert evaluate_scalar_expr("$driver.ext.response.origin", current) == centers[0]
+    assert evaluate_scalar_expr("Q1.ext.response.origin", current) == centers[0]
     assert captured.value("$driver.ext.response.origin") == {"__complex__": [0.2, -0.1]}
     assert capture_focus(session.control).target == second
     event = session.entry.ledger.events()[-1]
@@ -966,9 +962,7 @@ def test_receipt_reads_actual_role_target_after_point_change(
     session.control.add_component(
         "Q1", "fake/drive/a", {"rate": 0.1}, point=session.control.current_point_label()
     )
-    captured = capture_focus(session.control).bind_roles(
-        {"driver": RoleSpec("fake/drive/*")}, focus="Q1", explicit={}
-    )
+    captured = capture_focus(session.control).bind_aliases({"driver": "Q1"})
     draft = session.service.create_draft(
         [ParameterWriteback("$driver.rate", "Rate", proposed_value=0.2, stderr=0.05)],
         parameters=captured,
@@ -1076,9 +1070,7 @@ def test_duplicate_concrete_role_destinations_fail_before_accepted(
     session: WritebackSession,
 ) -> None:
     before = capture_focus(session.control).lookup("Q1.rate")
-    captured = capture_focus(session.control).bind_roles(
-        {"driver": RoleSpec("fake/drive/*")}, focus="Q1", explicit={}
-    )
+    captured = capture_focus(session.control).bind_aliases({"driver": "Q1"})
     draft = session.service.create_draft(
         [
             ParameterWriteback("$driver.rate", "Role", proposed_value=0.2),

@@ -1,15 +1,19 @@
 """Partial-run progress preserves completed samples without replacing reports."""
 
 import json
+import os
 import subprocess
 from collections.abc import Callable, Generator
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
+from dataclasses import dataclass
 from itertools import count
+from multiprocessing import active_children
 from pathlib import Path
+from threading import Event
 
 import numpy as np
 import pytest
-from zcu_tools.simulate import routing
+from numpy.typing import NDArray
 from zcu_tools.simulate.evolution import (
     EvolutionResult,
     PathDiagnostics,
@@ -19,14 +23,15 @@ from zcu_tools.simulate.evolution import (
 from tests.tools.family_pareto_support import (
     PARETO_TESTED_STATE,
     make_scene,
+    static_density,
     write_static_reference,
-    write_test_cache,
     write_test_index,
 )
-from tools import family_pareto
-from tools.family_pareto import EngineSession, main, measure_family
+from tools import family_pareto, family_pareto_cli
+from tools.family_pareto import EngineSession, main, measure_family, run_table
 from tools.family_pareto_inputs import Input
-from tools.family_pareto_results import Sample
+from tools.family_pareto_reference import ReferenceCache, load_references
+from tools.family_pareto_results import InputResult, Sample
 
 
 def test_observer_keeps_first_slow_sample_when_the_next_evolve_fails() -> None:
@@ -60,23 +65,40 @@ def test_observer_keeps_first_slow_sample_when_the_next_evolve_fails() -> None:
     assert observed[1][1] is None
 
 
-@pytest.mark.sim
-def test_partial_run_retains_samples_and_leaves_old_complete_outputs_untouched(
+@dataclass
+class _InterruptEvolve:
+    density: NDArray[np.complex128]
+    parent_pid: int
+    blocked_pid: Path | None
+    calls: int = 0
+
+    @contextmanager
+    def __call__(self, item: Input, family: str) -> Generator[EngineSession]:
+        def evolve() -> EvolutionResult:
+            if os.getpid() == self.parent_pid:
+                raise AssertionError("policy ran in the table process")
+            self.calls += 1
+            if family == "t4":
+                if self.blocked_pid is not None and self.calls == 6:
+                    self.blocked_pid.write_text(str(os.getpid()))
+                    # No producer can signal this event; only killing the worker ends it.
+                    Event().wait()
+                if self.blocked_pid is None and self.calls == 3:
+                    raise EOFError("Engine collaborator failed")
+            paths = PathDiagnostics(
+                segments_by_kernel={family: 1}, duration_ns_by_kernel={family: 1.0}
+            )
+            return EvolutionResult(np.arange(len(self.density)), self.density, paths)
+
+        yield EngineSession(evolve, lambda: None)
+
+
+@pytest.mark.parametrize("block", [True, False], ids=["timeout", "failure"])
+def test_table_keeps_progress_on_an_interrupted_evolve(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    block: bool,
 ) -> None:
-    calls = 0
-
-    def fail_later[**P, R](evolve: Callable[P, R]) -> Callable[P, R]:
-        def call(*args: P.args, **kwargs: P.kwargs) -> R:
-            nonlocal calls
-            calls += 1
-            if calls == 3:
-                raise RuntimeError("Engine collaborator failed")
-            return evolve(*args, **kwargs)
-
-        return call
-
     inputs = [Input("good", lambda: make_scene("idle_coherence"), "small collaborator")]
     manifest, output, summary, journal = (
         tmp_path / name
@@ -84,16 +106,46 @@ def test_partial_run_retains_samples_and_leaves_old_complete_outputs_untouched(
     )
     write_test_index(inputs, manifest)
     cache = tmp_path / "cache"
-    write_test_cache(inputs, cache)
-    # The run seam does not inject sessions. Delegate routing calls and fail
-    # only after earlier samples have reached the public progress journal.
-    monkeypatch.setattr(routing, "evolve", fail_later(routing.evolve))
+    write_static_reference(inputs[0], cache)
+    # The prepared run has no session injection; delegate to the real runner with a
+    # session opener that blocks the first warmup or raises on the third sample.
+    with closing((scene := inputs[0].build()).source):
+        density = static_density(scene)
+    blocked_pid = tmp_path / "blocked.pid"
+    opener = _InterruptEvolve(density, os.getpid(), blocked_pid if block else None)
+
+    def measure(
+        items: list[Input],
+        families: tuple[str, ...],
+        *,
+        reference_cache: ReferenceCache,
+        progress: Callable[[dict[str, object]], None] | None,
+        evolve_timeout: float,
+    ) -> list[InputResult]:
+        assert evolve_timeout == 0.5
+        return run_table(
+            items,
+            families,
+            reference_cache=reference_cache,
+            progress=progress,
+            evolve_timeout=evolve_timeout,
+            opener=opener,
+        )
+
+    monkeypatch.setattr(family_pareto, "run_table", measure)
     output.write_text("previous complete output")
     summary.write_text("previous complete summary")
+    monkeypatch.setenv("GIT_DIR", str(tmp_path / "no-git"))
     request = family_pareto.prepare_pareto(
         [
             "--index",
             str(manifest),
+            "--scenario",
+            "good",
+            "--families",
+            "t4,dop853",
+            "--evolve-timeout",
+            "0.5",
             "--scene-cache",
             str(tmp_path / "scenes"),
             "--reference-cache",
@@ -106,19 +158,116 @@ def test_partial_run_retains_samples_and_leaves_old_complete_outputs_untouched(
             str(journal),
         ]
     )
-    with pytest.raises(RuntimeError, match="Engine collaborator failed"):
+    if block:
         family_pareto.run_pareto(request, tested_state=PARETO_TESTED_STATE)
-    assert output.read_text() == "previous complete output"
-    assert summary.read_text() == "previous complete summary"
+    else:
+        with pytest.raises(EOFError, match="Engine collaborator failed"):
+            family_pareto.run_pareto(request, tested_state=PARETO_TESTED_STATE)
     assert journal.exists(), "partial progress must survive a later input failure"
     events = [json.loads(line) for line in journal.read_text().splitlines()]
     assert events[0]["event"] == "run_start"
     assert events[0]["status"] == "partial"
+    assert sum(
+        event["event"] == "sample" and event["family"] == "t4" for event in events
+    ) == (5 if block else 2)
+    if not block:
+        assert output.read_text() == "previous complete output"
+        assert summary.read_text() == "previous complete summary"
+        assert events[-1]["event"] == "run_failed"
+        assert events[-1]["error_type"] == "EOFError"
+        assert events[-1]["error"] == "Engine collaborator failed"
+        assert not any(event.get("family") == "dop853" for event in events)
+        return
+    assert int(blocked_pid.read_text()) not in {
+        child.pid for child in active_children()
+    }
+    (row,) = json.loads(output.read_text())["inputs"]
+    timed_out, following = row["policies"]
+    assert timed_out["status"] == "timeout"
+    assert timed_out["timeout"] == {"seconds": 0.5, "evolve_number": 6}
+    assert timed_out["error"] is None and timed_out["modes"] == []
+    assert timed_out["unavailable"] is None
+    assert following["family"] == "dop853" and following["status"] == "qualified"
     assert any(
-        event["event"] == "sample" and event["input"] == "good" for event in events
+        event["event"] == "policy_result" and event["result"] == timed_out
+        for event in events
     )
-    assert events[-1]["event"] == "run_failed"
-    assert events[-1]["error"] == "Engine collaborator failed"
+    assert events[-1]["event"] == "run_complete"
+    assert "timeout" in summary.read_text()
+    policy = json.loads((tmp_path / "summary.json").read_text())["policies"]["t4"]
+    assert policy["status"] == "timeout" and policy["timeout"] == timed_out["timeout"]
+    assert all(mode["sample_count"] == 0 for mode in policy["modes"].values())
+
+
+@pytest.mark.parametrize("check_only", [True, False], ids=["check", "measure"])
+def test_default_library_cli_runs_with_no_path_flags(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, check_only: bool
+) -> None:
+    data = tmp_path / "local-data"
+    item = Input("synthetic-idle", lambda: make_scene("idle_coherence"), "fixture")
+    manifest = tmp_path / "index.json"
+    write_test_index([item], manifest)
+    key = write_static_reference(item, data / "references")
+
+    # Redirect checkout inputs and Git-based storage so the test uses no repo data
+    # or subprocess. The scene selection still decodes the synthetic index.
+    select = family_pareto.select_inputs
+    monkeypatch.setattr(
+        family_pareto,
+        "select_inputs",
+        lambda index, scenario, *, scene_cache: select(
+            index or manifest, scenario, scene_cache=scene_cache or tmp_path / "scenes"
+        ),
+    )
+    monkeypatch.setattr(family_pareto_cli, "local_data_directory", lambda: data)
+
+    def measure(
+        items: list[Input],
+        families: tuple[str, ...],
+        *,
+        reference_cache: ReferenceCache,
+        progress: Callable[[dict[str, object]], None] | None,
+        evolve_timeout: float,
+    ) -> list[InputResult]:
+        return [
+            InputResult(
+                ready.name,
+                ready.physical_sha256,
+                ready.oracle_sha256,
+                ready.reference.convergence_error,
+                [],
+                {},
+                {},
+            )
+            for ready in load_references(items, reference_cache)
+        ]
+
+    # The CLI has no worker injection; substitute measurement, not cache loading
+    # or the complete and partial file writers. This must not spawn any workers.
+    monkeypatch.setattr(family_pareto, "run_table", measure)
+    argv = ["--check-references"] if check_only else []
+    request = family_pareto.prepare_pareto(argv)
+    family_pareto.run_pareto(request, tested_state=PARETO_TESTED_STATE)
+
+    run_dir = request.output.parent
+    assert run_dir != data and run_dir.is_relative_to(data)
+    assert family_pareto.prepare_pareto(argv).output.parent != run_dir
+    (row,) = json.loads(request.output.read_text())["inputs"]
+    assert row["name"] == item.name
+    if check_only:
+        assert row["key"] == key
+        assert list(run_dir.iterdir()) == [request.output]
+    else:
+        assert request.report is not None and request.report.parent == run_dir
+        assert item.name in request.report.read_text()
+        assert (
+            request.partial_output is not None
+            and request.partial_output.parent == run_dir
+        )
+        events = [
+            json.loads(line) for line in request.partial_output.read_text().splitlines()
+        ]
+        assert [e["event"] for e in events] == ["run_start", "run_complete"]
 
 
 def test_prepared_reference_check_records_supplied_state_without_measurement(

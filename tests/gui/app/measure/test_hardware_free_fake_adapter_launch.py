@@ -24,7 +24,6 @@ from zcu_tools.gui.app.measure.state import State
 from zcu_tools.gui.app.measure.ui.exp_tab_widget import ExpTabWidget
 from zcu_tools.gui.app.measure.ui.main_window import MainWindow
 from zcu_tools.gui.event_bus import BaseEventBus
-from zcu_tools.gui.session.aliases import AliasRow
 from zcu_tools.gui.session.context_types import (
     CommandOrigin,
     EntryRequest,
@@ -114,8 +113,8 @@ def hw_fixture(qapp, tmp_path):
         },
         point=ctrl.context_control.current_point_label(),
     )
-    ctrl.context_control.apply_alias_rows(
-        (AliasRow("resonator", "R1"),), point=ctrl.context_control.current_point_label()
+    ctrl.context_control.apply_aliases(
+        {"resonator": "R1"}, point=ctrl.context_control.current_point_label()
     )
     window.show()
     qapp.processEvents()

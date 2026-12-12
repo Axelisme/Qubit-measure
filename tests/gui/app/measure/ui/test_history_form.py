@@ -8,7 +8,6 @@ import pytest
 from qtpy.QtWidgets import QApplication
 from zcu_tools.cfg_model import PulseSpec
 from zcu_tools.gui.app.measure.ui.main_window import MainWindow
-from zcu_tools.gui.session.aliases import AliasRow
 from zcu_tools.gui.session.context_types import (
     CommandOrigin,
     EntryRequest,
@@ -40,8 +39,8 @@ def history_ui(
         ctrl.context_control.add_component(
             "Q1", "history/source", {}, point=ctrl.context_control.current_point_label()
         )
-        ctrl.context_control.apply_alias_rows(
-            (AliasRow("history", "Q1"),),
+        ctrl.context_control.apply_aliases(
+            {"history": "Q1"},
             point=ctrl.context_control.current_point_label(),
         )
         window.show()

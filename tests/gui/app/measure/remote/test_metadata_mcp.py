@@ -106,10 +106,9 @@ def test_md_rpc_shares_gui_values_and_rejects_reserved_keys(
             point=point.model_copy(update={"general": general}),
             library=captured.library,
             target=captured.target,
-            roles=captured.roles,
             source_faults=captured.source_faults,
             storage=captured.storage,
-        )
+        ).bind_aliases(captured.aliases)
         fx.state.set_context(replace(fx.state.session_env, parameters=parameters))
         assert call(sock, "context.snapshot", {})["result"]["point"]["general"][
             "ext"

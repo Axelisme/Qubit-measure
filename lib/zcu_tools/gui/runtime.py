@@ -18,8 +18,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, ClassVar, Protocol, TextIO
 
-from zcu_tools.gui.logging_setup import setup_gui_logging
 from zcu_tools.gui.remote.rpc_endpoint import ControlOptions
+from zcu_tools.utils.logging_setup import setup_session_logging
 
 if TYPE_CHECKING:
     from qtpy.QtWidgets import QApplication
@@ -29,11 +29,17 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class GuiRuntimeSpec:
-    """Fixed process contract for one GUI app type."""
+    """Fixed startup settings for a GUI app.
+
+    app_name labels the session log; app_slug identifies the app to clients.
+    default_control_port is the preferred TCP port, or None for local-only apps.
+    logging_group selects the log directory group; logging_extra_namespaces
+    adds fixed DEBUG namespaces alongside ``zcu_tools.gui`` in the session log.
+    """
 
     app_name: str
     app_slug: str
-    default_control_port: int
+    default_control_port: int | None = None
     logging_group: str = "gui"
     logging_extra_namespaces: tuple[str, ...] = ()
 
@@ -160,18 +166,31 @@ class GuiRuntimeBehavior(ABC):
 def build_control_options(
     spec: GuiRuntimeSpec, options: GuiLaunchOptions
 ) -> ControlOptions | None:
-    """Build shared remote-control options from app contract + launch options."""
+    """Combine an app's preferred port with the requested launch settings.
+
+    Return None when the app is local-only or options.no_control is set.
+    Raise ValueError if a local-only app receives a port override, a token,
+    or a request to allow external connections.
+    """
+    if spec.default_control_port is None:
+        if (
+            options.control_port is not None
+            or options.control_token is not None
+            or options.control_allow_external
+        ):
+            raise ValueError(f"{spec.app_name} does not support remote control")
+        return None
     if options.no_control:
         return None
-    explicit_port = options.control_port is not None
-    port = options.control_port if explicit_port else spec.default_control_port
-    if port is None:
-        raise ValueError("control port is required when remote control is enabled")
     return ControlOptions(
-        port=port,
+        port=(
+            spec.default_control_port
+            if options.control_port is None
+            else options.control_port
+        ),
         token=options.control_token,
         allow_external=options.control_allow_external,
-        allow_port_fallback=not explicit_port,
+        allow_port_fallback=options.control_port is None,
         app_slug=spec.app_slug,
     )
 
@@ -193,13 +212,17 @@ def launch_gui_runtime(
     before invoking it so catalog registration and construction failures reach
     the session log. Logging, construction and runtime failures propagate.
     """
-    log_file = setup_gui_logging(
+    log_file = setup_session_logging(
         app_name=spec.app_name,
         log_root=options.log_root,
+        group=spec.logging_group,
+        debug_namespaces=(
+            "zcu_tools.gui",
+            *spec.logging_extra_namespaces,
+            *logging_namespaces,
+        ),
         to_file=options.to_file,
         log_file=options.log_file,
-        extra_namespaces=spec.logging_extra_namespaces + logging_namespaces,
-        group=spec.logging_group,
     )
     control = build_control_options(spec, options)
     behavior = behavior_factory()

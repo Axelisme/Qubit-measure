@@ -28,7 +28,7 @@ def widget(qapp, onetone_controller):
     qapp.processEvents()
 
 
-def test_controls_command_and_undo_share_committed_points(widget):
+def test_controls_action_and_undo_share_committed_points(widget):
     view, context = widget
     slider = view.findChildren(QSlider)[0]
     slider.setValue(10)
@@ -36,7 +36,7 @@ def test_controls_command_and_undo_share_committed_points(widget):
     assert low.threshold == 0.1
     low_points = view.get_result()
     assert low_points[0].size == 2
-    context.plugin.execute_command(context.session, "set_threshold", {"threshold": 5.0})
+    context.plugin.set_threshold.execute(context.session, 5.0)
     assert slider.value() == 500
     assert view.get_result()[0].size == 0
     picker_button(view, "undo").click()
@@ -62,7 +62,7 @@ def test_finish_request_rejected_after_terminal_input(widget, onetone_controller
 def test_detach_remount_retains_domain_and_undo(widget, onetone_controller, qapp):
     view, context = widget
     seed = context.session.snapshot()
-    context.plugin.execute_command(context.session, "set_threshold", {"threshold": 0.1})
+    context.plugin.set_threshold.execute(context.session, 0.1)
     committed = context.session.snapshot()
     view.teardown()
     view.teardown()
@@ -86,9 +86,7 @@ def test_main_window_finish_publishes_and_advances_to_preview(qapp, onetone_cont
         view = window.findChildren(OneToneWidget)[0]
         context = onetone_controller.interactive.current_onetone_pick()
         assert context is not None
-        context.plugin.execute_command(
-            context.session, "set_threshold", {"threshold": 0.1}
-        )
+        context.plugin.set_threshold.execute(context.session, 0.1)
         expected = view.get_result()
         picker_button(view, "finish").click()
         entry = onetone_controller.state.spectrums["one"]

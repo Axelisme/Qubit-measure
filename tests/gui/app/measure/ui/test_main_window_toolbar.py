@@ -33,11 +33,8 @@ from zcu_tools.gui.session.context_types import (
 )
 
 from tests.gui._dialog_fakes import RecordingDialogPresenter
+from tests.gui._remote_fakes import ImmediateOwnerScheduler, RouteReply
 from tests.gui._user_input import ComponentDriver
-from tests.gui.app.fluxdep.remote._route_harness import (
-    ImmediateOwnerScheduler,
-    RouteReply,
-)
 from tests.gui.app.measure._reload_fakes import OldAdapter
 
 
@@ -402,7 +399,7 @@ def test_run_with_alias_overrides_is_rejected_without_effects(
     before = cfg.input.data
     publications: list[object] = []
     remove = cfg.subscribe(lambda: publications.append(cfg.input.data))
-    rows = ui.controller.context_control.get_alias_rows(
+    rows = ui.controller.context_control.get_aliases(
         point=ui.controller.context_control.current_point_label()
     )
     ui.connect()
@@ -418,7 +415,7 @@ def test_run_with_alias_overrides_is_rejected_without_effects(
         assert cfg.input.data == before
         assert publications == []
         assert (
-            ui.controller.context_control.get_alias_rows(
+            ui.controller.context_control.get_aliases(
                 point=ui.controller.context_control.current_point_label()
             )
             == rows

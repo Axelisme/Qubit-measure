@@ -130,13 +130,13 @@ Server exit disconnects; it does not close the GUI or promise to stop hardware.
 
 
 def _setup_logging() -> None:
-    from zcu_tools.gui.logging_setup import setup_gui_logging
+    from zcu_tools.utils.logging_setup import setup_session_logging
 
-    setup_gui_logging(
+    setup_session_logging(
         app_name="measure",
         log_root=Path(__file__).resolve().parents[4],
         group="mcp",
-        extra_namespaces=("zcu_tools.mcp",),
+        debug_namespaces=("zcu_tools.gui", "zcu_tools.mcp"),
     )
 
 

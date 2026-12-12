@@ -22,6 +22,7 @@ from zcu_tools.gui.app.fluxdep.state import FluxDepState
 from zcu_tools.gui.app.fluxdep.ui.main_window import MainWindow
 
 from tests.gui._dialog_fakes import RecordingDialogPresenter
+from tests.gui._qt_waits import qt_until
 from tests.gui.app.fluxdep._search_result import (
     perfect_fit_result,
     synthetic_search_input,
@@ -95,7 +96,6 @@ def test_shell_exposes_top_bar_commands_and_two_pages(window):
         "fluxdep.spectra.restore",
         "fluxdep.spectra.export",
         "fluxdep.spectrum.remove",
-        "control_indicator",
     ):
         command(window, name)
     tabs = pages(window)
@@ -304,7 +304,7 @@ def test_stage_bar_marks_open_locked_done_and_draft_stages(window, ctrl, spectru
     stage_button(window, "sample").click()
     assert ctrl.interactive.inspect(name) is None
 
-    # Publishing the alignment advances the holder to a sampling draft.
+    # Publishing the alignment opens the sampling draft.
     ctrl.set_alignment(name, flux_half=0.0, flux_int=1.0)
     assert stage_status(window, "align") == "done"
     assert stage_status(window, "sample") == "draft"
@@ -340,11 +340,10 @@ def test_aligned_onetone_shows_onetone_widget(window, ctrl, spectrum_hdf5):
     assert isinstance(editor(window), OneToneWidget)
 
 
-def test_aligned_twotone_shows_find_points_widget(window, ctrl, spectrum_hdf5):
+def test_aligned_twotone_shows_find_points_widget(window, ctrl, twotone_hdf5):
     from zcu_tools.gui.app.fluxdep.ui.interactive.find_points import FindPointsWidget
 
-    filepath, *_ = spectrum_hdf5
-    name = ctrl.load_spectrum(filepath, spec_type="TwoTone")
+    name = ctrl.load_spectrum(twotone_hdf5, spec_type="TwoTone")
     ctrl.set_active_spectrum(name)
     ctrl.set_alignment(name, flux_half=0.0, flux_int=1.0)
     assert isinstance(editor(window), FindPointsWidget)
@@ -561,7 +560,10 @@ def test_empty_finish_advances_preview_and_reselect_can_finish_again(
                 context.plugin.set_threshold.execute(context.session, 5.0)
             else:
                 context.plugin.clear.execute(context.session, None)
-            picker_button(shown, "finish").click()
+            finish = picker_button(shown, "finish")
+            if kind == "TwoTone":
+                qt_until(finish.isEnabled, label="latest TwoTone preview")
+            finish.click()
             entry = ctrl.state.spectrums[name]
             assert entry.points_completed and entry.point_count == 0
             preview = editor(win)
@@ -782,56 +784,13 @@ def test_cancel_of_the_shown_draft_shows_the_published_preview(qapp, cross_contr
         ctrl.interactive.cancel("a")
         qapp.processEvents()
         qapp.processEvents()
-        # The preview only displays: the holder gets no new picker.
+        # Cancelling restores the published preview without opening a new picker.
         assert isinstance(editor(win), ResultPreviewWidget)
         assert current_page(win) == "spectra"
         assert ctrl.interactive.inspect("a") is None
         assert stage_status(win, "align") == "done"
         assert current_stage(win) is None
     finally:
-        win.close()
-        win.deleteLater()
-        qapp.processEvents()
-
-
-def test_non_holder_stage_click_views_without_opening_a_picker(qapp, cross_controller):
-    from zcu_tools.gui.app.fluxdep.ui.interactive.find_points import FindPointsWidget
-    from zcu_tools.gui.app.fluxdep.ui.interactive.result_preview import (
-        ResultPreviewWidget,
-    )
-
-    ctrl = cross_controller
-    dialogs = RecordingDialogPresenter()
-    win = MainWindow(ctrl, dialog_presenter=dialogs)
-    try:
-        ctrl.control_identity.connect("agent-link", "agent", "owner")
-        # A non-holder click views the published spectrum and opens no input.
-        for stage in ("align", "sample"):
-            assert stage_button(win, stage).isEnabled()
-            stage_button(win, stage).click()
-            assert ctrl.interactive.inspect("a") is None
-            assert isinstance(editor(win), ResultPreviewWidget)
-            assert current_stage(win) is None
-        agent_draft = ctrl.interactive.begin_sample_pick("a")
-        stage_button(win, "sample").click()
-        assert isinstance(editor(win), FindPointsWidget)
-        assert stage_status(win, "sample") == "draft"
-        # Align shows the published preview; the agent's draft stays untouched.
-        stage_button(win, "align").click()
-        assert isinstance(editor(win), ResultPreviewWidget)
-        active = ctrl.interactive.inspect("a")
-        assert active is not None and active.context is agent_draft
-        assert stage_status(win, "sample") == "draft"
-        assert current_stage(win) is None
-        # Sample shows the agent's draft again, never a new or discarded one.
-        stage_button(win, "sample").click()
-        assert isinstance(editor(win), FindPointsWidget)
-        again = ctrl.interactive.inspect("a")
-        assert again == active
-        assert current_stage(win) == "sample"
-        assert dialogs.calls == []
-    finally:
-        ctrl.control_identity.reclaim_local()
         win.close()
         win.deleteLater()
         qapp.processEvents()

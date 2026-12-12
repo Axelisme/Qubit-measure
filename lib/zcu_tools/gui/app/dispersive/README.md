@@ -1,87 +1,88 @@
-# Dispersive-shift analysis GUI
+# Dispersive-shift analysis
 
-**讀者：** framework-dev、operator。開啟 entry、選 predictor 與匯出色散擬合的流程及 owner。
+**讀者：** framework-dev、operator、agent。用已保存的 predictor 分析 one-tone 光譜並匯出色散擬合結果。
 
-## Entry and predictor
+## Quick start
 
-以 `python -m apps.dispersive --project-root <root> --entry <entry> --component <name>`
-啟動。省略 entry 時，在 GUI 的 Entry 對話框選擇。
-省略 component 時，以 global 的 qubit alias 預選。Alias 缺失或錯誤時，使用者必須明示選擇。
+在 repo 根目錄啟動本機 GUI：
 
-共用 [analysis_project](../analysis_project/README.md) 擁有 entry 開啟、component/kind
-驗證、dialog 與 CLI。Dispersive 不複製這些規則。`DispersiveGuiBehavior(lab, selection)`
-先呼叫 `DispersiveGuiLab` 的 component registrar，再依 `AnalysisSelection` 開啟 target。
-Framework 不 import lab。
-Project root 下的 result/ 和 Database/ 分別是兩個 roots。分析不執行 Database Save。
+```bash
+python -m apps.dispersive
+```
 
-Load predictor 列出 entry.predictors_path 下的 JSON 檔名，只接受目錄內的檔案。
-`resources.predictor_file` 只讀 v2，能量 EJ/EC/EL 與 `flux: {offset, period, unit}` 分開保存。
-數值 owner 驗證能量完整性與物理約束。缺 flux 或載入失敗不替換目前 inputs。
-投影只使用該 predictor 記錄的 frame，不讀目前 component 校準，也不注入 component flux provider。
-Flux 為 `offset + sum(value[d] / period[d])`，單位為 Φ0。Period 可為負數。
-舊 predictor 須先執行 `scripts/upgrade_parameters.py` 明確升級。
+1. 在 **Entry…** [選擇既有 entry 與 fluxonium 元件](../analysis_project/README.md#fluxonium-元件與分析目標)。也可用[共用 CLI 選項](../analysis_project/README.md#cli-options) `--project-root`、`--entry`、`--component`。
+2. 用 **Load predictor…** [選一份已保存的 predictor](#entry-and-predictor)，再用 **Load one-tone…** [選譜](#以-predictor-投影-one-tone)。
+3. 按 **Run preprocessing**。調整 g 與 r_f，再按 **Use these g / r_f** [接受結果](#調參與接受結果)。
+4. 按 **Export dispersive** [寫入結果](#export_params)。
 
-Bare resonator frequency 初值依序取：
-1. dispersive/<component>.json 的 params.bare_rf。
-2. 同檔的 params.plot_transitions.r_f。
-3. `entry.aliases().read().require_valid()` 的 resonator alias 所指 component 已設的 freq，MHz 換 GHz。
+GUI 不開啟控制 socket。腳本不控制 GUI，直接用 `zcu_tools.analysis.dispersive` 做分析，以 `zcu_tools.resources.predictor_file` 讀取 predictor。兩種模式的分工見 [ADR-0075](../../../../../docs/adr/0075-agent-interface-layers.md#l3-跨實驗整合分析)。
+
+## Learn
+
+### Entry and predictor
+
+Dispersive 要用與譜相配的 predictor，不能用現在的 component 校準代替。[Analysis project](../analysis_project/README.md#fluxonium-元件與分析目標) 負責路徑慣例、選單與目標驗證，這個 app 不複製元件 kind 的判斷。若 `qubit` alias 缺失或錯誤，依[共用 CLI 與 dialog 規則](../analysis_project/README.md#cli-options)明選元件。
+
+[`ProjectService`](#projectservice) 從 entry 的 predictors 目錄列出 JSON 檔，只接受目錄內的檔名。`resources.predictor_file.load_predictor_file` 只讀 v2，分別保存能量 EJ／EC／EL 與 `flux` 的 `offset`、`period`、`unit`。`simulate.fluxonium` 驗證能量完整性及物理約束。缺 flux 或載入失敗時，GUI 保留目前 inputs。舊 predictor 須先用 `scripts/upgrade_parameters.py` 明確升級。
+
+投影只用所選檔案的 flux frame，不讀目前的 component 校準，不注入 [`ComponentFluxProvider`](../fluxdep/README.md#componentfluxprovider)。Flux 以 Φ0 表示，計算式是 `offset + Σ(value[d] / period[d])`。Period 可為負數。Fluxdep [何時寫出可供選取的 predictor](../fluxdep/README.md#export_fluxdep_fit)由匯出器決定。
+
+### Bare resonator frequency 的初值
+
+[`ProjectService`](#projectservice) 依序取以下來源作為 bare_rf 的 state seed：
+
+1. `dispersive/<component>.json` 的 `params.bare_rf`。
+2. 同檔的 `params.plot_transitions.r_f`。
+3. 從已驗證的 global alias 表解析 `resonator`。以該元件已設的 `freq` 作初值，由 MHz 轉為 GHz。
 4. 5 GHz。
 
-壞 dispersive seed 記 warning 後退回 alias／預設值，不擋 predictor。只讀 seed 不驗 g；實際使用 g 時由 resources 的 `require_g()` 驗證。
+壞的 dispersive seed 只記一則警告，再試 alias 或預設值，不擋 predictor。讀 seed 不驗證 g。Caller 實際使用 g 時，`resources.dispersive_file.DispersiveParamsView.require_g()` 才驗證。重新載入 predictor 不覆蓋 state 已有的 tune bare_rf。Preprocess 後，畫面的 r_f slider 仍以 `median_rf` 為初值；這不是改寫 state seed。
 
-重新載入 predictor 不覆蓋已有 tune bare_rf。Preprocess 完成後，slider 仍以
-median_rf 設初值。這兩項分別是 state seed 與畫面初值，不互相取代。
-不讀舊 params.json，也不從 chip/qubit 名稱推導目錄。
+### 以 predictor 投影 one-tone
 
-## Pipeline and export
+One-tone 可以從任意位置選檔，預設瀏覽 `project_root/Database`。使用[共用預覽和 native 選擇](../analysis_project/README.md#選擇原始光譜)。Native 明示 variable、device_axis、device，預選規則見 [`NativeSpectrumDialog`](../analysis_project/README.md#nativespectrumdialog)。儀器清單與單位取自 predictor。`analysis.fluxdep.project_native_spectrum` 不推測 cfg 或 Container 布局。`analysis.fluxdep.native.project_labber_spectrum` 的 **Transpose axes** 只用於 Labber，不覆蓋 native 的明確選擇。兩種投影都產生 device-major signals 與 MHz 頻率，GUI State 保存 GHz。
 
-流程為 predictor → one-tone → preprocess → tune → export。
-One-tone 檔可從任意位置選取，預設瀏覽 project_root/Database。
-共用 `analysis_project` dialog 顯示預覽。Native 檔明示 variable、device_axis 與 device。
-變數與頻率軸唯一時 UI 預選，否則留空，操作者必須選擇。儀器清單與單位來自 predictor。
-Native 投影共用 `analysis.fluxdep.project_native_spectrum`，不推測 cfg 或 Container 布局。
-Transpose axes 只交換 Labber 軸，不覆蓋 native 選擇。
-State 保存 device-major signals 與 GHz 頻率。Native 頻率先經共用投影換成 MHz，再轉 GHz。
+[`LoadService`](#loadservice) 從同一個 Container 解讀 native metadata。被掃儀器的數值只取掃描軸，不重加 snapshot 值。`device.snapshot_scalar_values` 只為 predictor 的其他儀器投影 scalar。缺席的儀器貢獻為零；在場但無效或單位不符會報錯並指名。Native 的掃描軸單位也須與 predictor 的被掃儀器單位相符。無效 metadata 不當作缺席，來源儀器不在 predictor frame 也報錯。
 
-Native metadata 來自同一個 Container。只有其他 predictor 儀器使用 device owner 的 snapshot scalar。
-缺席的儀器貢獻為 0，在場卻無效或單位不符時報錯指名。被掃儀器只取掃描軸，不再加 snapshot 值。
-整份 snapshot 未記錄時，包括 Labber 與歷史 native，predictor 必須恰有一台儀器。
-此時掃描軸代表唯一儀器，來源身分仍保存為 `unnamed_device`。多儀器缺 snapshot 時拒絕載入。
-非法 metadata 不當作缺席，來源儀器不在 predictor frame 也報錯。
+若沒記錄整份 snapshot，例如 Labber 或歷史 native，predictor 必須恰有一台儀器。掃描軸代表這唯一的儀器，但來源身分保存為 `unnamed_device`。多儀器且缺 snapshot 時拒絕載入。
 
-Tune 的 g slider 顯示 0–200 MHz，r_f slider 的 300 ticks 跨 preprocess 頻率範圍。
-Preprocess 後先顯示背景與 bare_rf 線。手動調 slider 或 Auto tune 都不代表接受結果。
-Use these g / r_f 執行預測、顯示 ground/excited 色散線並接受結果。
-Sample-flux 線支援拖曳，release 後才重算該點。Slider 以 150 ms debounce 重算 sample dots。
-Auto tune 以 sample lines 定義 objective，只回填 slider。
-固定 PredictionResolution 為 qub_dim=15、qub_cutoff=30、res_dim=4。
-數值演算法由 analysis.dispersive 與 simulate.fluxonium 擁有。
+### 調參與接受結果
 
-Export dispersive 經 `resources.dispersive_file.save_dispersive_file` 寫入
-entry.dispersive_path/<component>.json，保存 GHz 的 g、bare_rf 與 UTC created_at。
-未知 source.run_id 寫 null。已有 plot_transitions annotations 保留。
-`entry.parameters()` 僅更新 global 該 kind 已宣告的 g/bare_rf，不新增欄位。
-Artifact 與 global 是分開的寫入，沒有跨檔原子性或 rollback。
-切換 entry/component 會清空舊 pipeline，避免把舊結果匯出到新 target。
+Preprocess 先顯示背景與 bare_rf 線。Tune 的 g slider 是 0–200 MHz，r_f slider 以 300 ticks 跨 preprocess 的頻率範圍。拖動 sample-flux 線時只移線，放手後才重算該點。調 slider 後等 150 ms 再重算 sample dots。Auto tune 用 sample lines 定義目標函式，只回填 slider。
 
-## Owners and background work
+拖 slider 或 Auto tune 不代表接受結果。按 **Use these g / r_f** 才執行完整預測、顯示 ground／excited 色散線並記錄接受的結果。`simulate.fluxonium.prediction.PredictionResolution` 固定為 `qub_dim=15`、`qub_cutoff=30`、`res_dim=4`。演算法由 `analysis.dispersive` 與 `simulate.fluxonium` 擁有，GUI 協調輸入、背景計算與結果呈現。
 
-app.py 組合 State、Controller、MainWindow 與 read-only remote adapter。
-State 保存 pipeline 與 VersionTable。Controller 提供命令並發出 domain events。
-ProjectService 讀 predictor 與 seed，LoadService 載 one-tone，ExportService 保存結果。
-UI 的單一 PipelinePanelWidget 擁有 controls、Preprocess/Tune tabs 與 Matplotlib figures。
+### 匯出及切換目標
 
-Preprocess、predict 與 auto tune 經 BackgroundRunner 在 worker 計算。
-Worker 只回傳資料。Owner-thread on_done 記錄 state 並畫圖。
-計算中停用 entry/predictor 選擇，避免在途結果跨 target。
-關閉視窗前以公開 quiesce_background_work 排空背景工作。
+[`ExportService`](#export_params) 把接受的 g 與 bare_rf 保存為同一 entry 的 artifact，同時更新 global 已宣告的欄位。切換 entry 或 component 時，`gui.app.dispersive.state.DispersiveState` 清空舊 pipeline，以免把結果匯出到新目標。
 
-## Remote and MCP
+### GUI 組裝與背景工作
 
-[remote README](remote/README.md) 記錄查詢契約。
-Agent 只觀測，GUI 使用者負責 load、preprocess、tune、export。
-預設 port 為 8767。Dispersive 的 WIRE=7、GUI=9，與 measure 版本獨立。
-MCP 組合根位於 `mcp_servers/dispersive.py`，stdio 實作位於 `zcu_tools.mcp.dispersive.server`。
-`dispersive_launch` 使用 project_root、entry、component 啟動組合根注入的 `apps.dispersive` module。
-`dispersive_project_info` 回傳 entry/component 路徑與已選的 predictor 檔名，未選時為 null。
-MCP 不提供 load、preprocess、tune 或 export 的 mutation tools。
+[`app.py`](app.py) 的 `DispersiveGuiBehavior` 組合 State、Controller 與 MainWindow。它先呼叫 `lab.DispersiveGuiLab` 的 component registrar，再依 [`AnalysisSelection`](../analysis_project/README.md#analysisselection) 開啟目標。Framework 不 import lab。組裝邊界見 [ADR-0072](../../../../../docs/adr/0072-module-boundaries.md#分析-app-的-entrycomponent-owner)。
+
+[`DispersiveState`](state.py) 持有 pipeline 與 `VersionTable`。[`Controller`](controller.py) 提供命令並送 domain events。單一 [`PipelinePanelWidget`](ui/pipeline_panel.py) 管理控制項、Preprocess／Tune tabs 與各自的 Matplotlib figures。
+
+Preprocess、predict 和 Auto tune 由 `gui.session.adapters.qt_background.BackgroundRunner` 在 worker 計算。Worker 只回傳資料。Owner thread 的 `on_done` 才更新 State 並畫圖，見 [ADR-0067](../../../../../docs/adr/0067-gui-application.md)。計算中停用 entry 和 predictor 選擇，避免在途結果跨目標。[`MainWindow`](ui/main_window.py) 在關窗前以 [`quiesce_background_work`](#quiesce_background_work) 嘗試排空背景工作。逾時不阻止本 app 關閉。
+
+## Reference
+
+### `ProjectService`
+
+[`gui.app.dispersive.services.project.ProjectService`](services/project.py) 管理[所選 predictor](#entry-and-predictor)及 [bare_rf 初值](#bare-resonator-frequency-的初值)。
+
+- `list_predictors(self) -> tuple[str, ...]` 列出 entry 的 `predictors_path` 內的 JSON 檔名，不建目錄。
+- `load_fit_inputs(self, predictor: str) -> FluxoniumInputs` 驗證目錄內的 fluxonium predictor 和 seed，再發布 inputs。絕對路徑、穿越目錄、非 JSON 名稱或不支援的模型會拋出 `ValueError`。缺檔或無效內容的錯誤直接傳出。
+
+### `LoadService`
+
+[`gui.app.dispersive.services.load.LoadService`](services/load.py) 把 [one-tone 投影](#以-predictor-投影-one-tone) 發布到 GUI。`load_onetone(self, filepath: str, *, transpose_axes: bool = False, selection: NativeSpectrumSelection | None = None) -> str` 回傳檔案 basename。無效選擇、metadata 或使用的 scalar 拋出 `ValueError`，不變更 state。I/O 錯誤直接傳出。
+
+### `export_params`
+
+`gui.app.dispersive.services.export.ExportService.export_params(self) -> str` [匯出已接受的結果](#匯出及切換目標)，回傳寫入的路徑。未開 entry 或尚未接受結果時不寫檔。
+
+經 `resources.dispersive_file.save_dispersive_file` 先寫 `entry.dispersive_path / f"{component}.json"`。g 與 bare_rf 用 GHz，`created_at` 用 UTC，未知 `source.run_id` 寫 `null`。保留已有的 `plot_transitions` annotations。再用 `entry.parameters()` 更新 global 元件中已宣告的 g／bare_rf，不新增欄位。Artifact 與 global 分開寫，沒有跨檔原子性或 rollback。
+
+### `quiesce_background_work`
+
+`gui.app.dispersive.ui.pipeline_panel.PipelinePanelWidget.quiesce_background_work(self, timeout_ms: int = 5000) -> bool` 在 [GUI owner thread](#gui-組裝與背景工作) 等待 worker 與交付完成。預設共等 5 秒，全部完成回傳 `True`。逾時回傳 `False`，不取消工作或丟掉交付。零毫秒只檢查狀態，負數拋出 `ValueError`。

@@ -24,7 +24,6 @@ from zcu_tools.gui.event_bus import BaseEventBus
 from zcu_tools.gui.form_adapter import Form, FormContext
 from zcu_tools.gui.remote.errors import ErrorCode, RemoteError
 from zcu_tools.gui.session.adapters.qt_background import BackgroundRunner
-from zcu_tools.gui.session.aliases import AliasRow
 from zcu_tools.gui.session.context_types import EntryRequest
 from zcu_tools.resources.entry import ResultEntry, component_registry
 
@@ -146,9 +145,7 @@ def application(
         controller.entry_control.open_entry(EntryRequest("entry"))
         controller.entry_control.use_point("working")
         context = controller.context_control
-        context.apply_alias_rows(
-            (AliasRow("driver", "Q1"),), point=context.current_point_label()
-        )
+        context.apply_aliases({"driver": "Q1"}, point=context.current_point_label())
         remote = RemoteControlAdapter(
             controller, ControlOptions(port=0), controller.owner_scheduler
         )
@@ -165,16 +162,12 @@ def test_named_aliases_apply_to_parameter_and_library_queries_without_mutating_s
     application: TargetApplication,
 ) -> None:
     context = application.controller.context_control
-    context.apply_alias_rows(
-        (
-            AliasRow("other", "Q1"),
-            AliasRow("driver", "Q1"),
-            AliasRow("sense", "$driver.sense"),
-        ),
+    context.apply_aliases(
+        {"other": "Q1", "driver": "Q1", "sense": "$driver.sense"},
         point=context.current_point_label(),
     )
     tab_id = application.controller.tab_control.new_tab("targeted")
-    rows = context.get_alias_rows(point=context.current_point_label())
+    rows = context.get_aliases(point=context.current_point_label())
     h_tab_reset_cfg(
         application.remote,
         {"tab_id": tab_id, "aliases": {"driver": "QL", "sense": "R2"}},
@@ -193,7 +186,7 @@ def test_named_aliases_apply_to_parameter_and_library_queries_without_mutating_s
         "values": {"$driver.rate": 40.0, "$sense.rate": 30.0, "$other.rate": 10.0},
         "modules": {"$driver.pulses.pi": "QL.pulses.pi"},
     }
-    assert context.get_alias_rows(point=context.current_point_label()) == rows
+    assert context.get_aliases(point=context.current_point_label()) == rows
     assert application.state.version.snapshot() == versions
     assert h_tab_get_cfg(application.remote, {"tab_id": tab_id}) == publication
 
@@ -209,7 +202,7 @@ def test_parameter_read_uses_current_sources_and_temporary_aliases(
         "Q2.rate",
         25.0,
     )
-    original_rows = context.get_alias_rows(point=context.current_point_label())
+    original_rows = context.get_aliases(point=context.current_point_label())
     h_tab_reset_cfg(application.remote, {"tab_id": tab_id, "aliases": {"driver": "Q2"}})
     sources = h_tab_parameter_read(
         application.remote,
@@ -223,7 +216,7 @@ def test_parameter_read_uses_current_sources_and_temporary_aliases(
         "values": {"$driver.rate": 25.0, "$driver.energy_a": None},
         "modules": {},
     }
-    assert context.get_alias_rows(point=context.current_point_label()) == original_rows
+    assert context.get_aliases(point=context.current_point_label()) == original_rows
 
 
 def test_parameter_read_resolves_library_slots_in_current_temporary_source(

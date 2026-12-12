@@ -8,7 +8,7 @@ from pathlib import Path
 
 from zcu_tools.analysis.flux import ComponentFluxContext
 from zcu_tools.cfg_model import TemplateDef
-from zcu_tools.gui.app.fluxdep.export_plan import ExportPlanner
+from zcu_tools.gui.app.fluxdep.core import ExportPlanner
 from zcu_tools.gui.app.measure.lab import CatalogReloadPolicy
 from zcu_tools.gui.app.measure.registry import Registry
 from zcu_tools.gui.app.measure.services.workflow_attachment import Attachment

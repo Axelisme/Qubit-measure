@@ -8,6 +8,7 @@ import pytest
 from zcu_tools.gui.app.analysis_project.selection import AnalysisSelection
 from zcu_tools.gui.app.fluxdep.app import FluxDepGuiBehavior
 from zcu_tools.gui.app.fluxdep.controller import Controller
+from zcu_tools.gui.remote.rpc_endpoint import ControlOptions
 from zcu_tools.resources.entry import ResultEntry, component_registry
 from zcu_tools.resources.entry.registry import ComponentRegistry
 
@@ -59,7 +60,8 @@ def test_lab_registration_precedes_target_open_and_supplies_analysis_policies(
         ctrl.state.set_fit_result((5.0, 1.2, 0.4))
         receipt = ctrl.export_params_receipt()
         assert receipt.flux_writeback.status == "skipped"
-        assert receipt.savepath == str(target.predictor_path)
+        assert receipt.savepath is not None
+        assert Path(receipt.savepath).is_file()
 
 
 def test_empty_selection_leaves_fluxdep_unopened(qapp, tmp_path: Path) -> None:
@@ -68,6 +70,16 @@ def test_empty_selection_leaves_fluxdep_unopened(qapp, tmp_path: Path) -> None:
     )
     with assembled_controller(behavior, Controller, qapp=qapp) as ctrl:
         assert ctrl.state.project is None
+
+
+def test_assemble_rejects_control_options(qapp, tmp_path: Path) -> None:
+    behavior = FluxDepGuiBehavior(synthetic_lab(), AnalysisSelection(tmp_path))
+    control = ControlOptions(port=9999, app_slug="fluxdep")
+    with (
+        pytest.raises(ValueError, match="does not support remote control"),
+        assembled_controller(behavior, Controller, qapp=qapp, control=control),
+    ):
+        pass
 
 
 def test_component_without_entry_is_rejected(tmp_path: Path) -> None:

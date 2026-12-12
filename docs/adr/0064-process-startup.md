@@ -10,7 +10,7 @@ status: accepted
 
 ## 決策
 
-Repo root 的 `apps/measure.py`、`apps/fluxdep.py`、`apps/dispersive.py` 各提供 `main(argv)` 組合根。`scripts/app/` 只委派該函式；MCP 由組合根注入 module 名稱啟動，見 [[0068]]。
+Repo root 的 `apps/measure.py`、`apps/fluxdep.py`、`apps/dispersive.py` 各提供 `main(argv)` 組合根。`scripts/app/` 只委派該函式。Measure MCP 由組合根注入 `apps.measure`，需要時以該 module 啟動 GUI，見 [[0068]]。
 
 Launcher 擁有 CLI 解析與程序入口，把每次啟動的選項交給 shared runtime。`gui.launcher` 提供共用的 CLI 轉換；app 不透過 CLI parser 組裝 domain services。
 
@@ -47,7 +47,7 @@ Framework 只保存 `measure_layout_v1.json` 的視窗尺寸與左面板寬度�
 
 Device 連線失敗時嘗試 remember 為未連線列。每項失敗記 log 並繼續，最後狀態列顯示一行摘要；略過的 tab 不會在稍後選來源時自動重試。腳本以 `on_close` 讀取當時 live state 並保存自己的檔案，不保存硬體設定或量測結果。
 
-Entry 與每個 point 各自保存 alias。開 entry 載入 global 的 `aliases.yaml`，選 point 載入其 `points/<label>/aliases.yaml`。Inspect 保存所選 Destination，startup 的 `ctx.context.apply_alias_rows` 寫作用中的表，未開 entry 時以 no_context 拒絕，不暫存 rows。預設腳本不另存、不恢復 alias，也不建立第二份 alias 權威。需要初始化表的腳本先開 entry，可再選 point，然後明確呼叫此入口。使用者於 2026-10-20 說明：「startup寫入在預設不會出現，simulation場景用來初始化alias內容用的」。2026-10-29 的 global 文件組規則讓開 entry 後也可初始化 alias，不再要求先建 point，見 [[0067]]。
+Entry 與每個 point 各自保存 alias。開 entry 載入 global 的 `aliases.yaml`，選 point 載入其 `points/<label>/aliases.yaml`。Inspect 保存所選 Destination，startup 以 `ctx.context.apply_aliases(aliases)` 寫有序 mapping，預設寫 global，明示目前 focus 的 label 才寫 point。未開 entry 時以 `no_context` 拒絕，不暫存 aliases。預設腳本不另存、不恢復 alias，也不建立第二份 alias 權威。需要初始化表的腳本先開 entry，可再選 point，然後明確呼叫此入口。使用者於 2026-10-20 說明：「startup寫入在預設不會出現，simulation場景用來初始化alias內容用的」。2026-10-29 的 global 文件組規則讓開 entry 後也可初始化 alias，不再要求先建 point，見 [[0067]]。
 
 模板佔位符只由呼叫端在 `Template.bindings` 明填，session 與 startup 不提供預設值，也不保存或恢復模板綁定，見 [[0073]]。使用者於 2026-10-20 裁定：「你搞錯了吧，模板/alias是不同的東西，後者才是startup填的」。
 
@@ -75,6 +75,6 @@ SoC 與 driver 的所有權見[〈啟動腳本交付的資源歸 GUI〉](#啟動
 
 ## 邊界與核實
 
-目前三個 standalone launcher（measure、fluxdep、dispersive）透過共用 runtime 啟動。Workflow 由 measure 的同一組合根承載，見 [[0067]]。`gui/runtime.py` 建立或取得 `QApplication`，呼叫 app assembly 與 lifecycle hooks，並在正常退出路徑停止 remote adapter。這只證明 standalone 入口的流程，不承諾嵌入既有 Qt host 時的 event loop 所有權，也不承諾 assembly、plotting 或 adapter 啟動途中失敗時完整清理。Runtime 不管理外部 agent session、Python profiles 或板端服務。
+目前三個 standalone launcher（measure、fluxdep、dispersive）透過共用 runtime 啟動。Workflow 由 measure 的同一組合根承載，見 [[0067]]。`gui/runtime.py` 建立或取得 `QApplication`，呼叫 app assembly 與 lifecycle hooks，並在正常退出時停止已開啟的 remote adapter。只有 measure 使用這個 adapter，兩個分析 GUI 不開啟控制 socket。這只證明 standalone 入口的流程，不承諾嵌入既有 Qt host 時的 event loop 所有權，也不承諾 assembly、plotting 或 adapter 啟動途中失敗時完整清理。Runtime 不管理外部 agent session、Python profiles 或板端服務。
 
 `GuiRuntimeSpec`、behavior hook、launch options 與 rendering 接線見 [`gui/README.md`](../../lib/zcu_tools/gui/README.md)。Measure 的公開 facets 與局部契約見 [measure app](../../lib/zcu_tools/gui/app/measure/README.md)、[`startup_context.py`](../../lib/zcu_tools/gui/app/measure/startup_context.py) 及 [預設腳本](../../lib/zcu_tools/gui/app/measure/default_startup.py)。

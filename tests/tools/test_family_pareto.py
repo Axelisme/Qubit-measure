@@ -5,8 +5,10 @@ from collections.abc import Callable, Generator
 from contextlib import closing, contextmanager
 from dataclasses import asdict, replace
 from datetime import datetime, timedelta
+from functools import partial
 from itertools import count
 from pathlib import Path
+from shlex import split
 from typing import Literal
 
 import numpy as np
@@ -41,9 +43,11 @@ from tools.family_pareto import (
     run_table,
 )
 from tools.family_pareto_inputs import Input, Scene, canonical_json, freeze_records
+from tools.family_pareto_reference import ReferenceCache, load_references
 from tools.family_pareto_results import (
     ACCURACY_LIMIT,
     ALL_FAMILIES,
+    EvolveTimeout,
     FamilyResult,
     InputResult,
     ModeResult,
@@ -52,6 +56,7 @@ from tools.family_pareto_results import (
     dominance,
     timing_equivalents,
 )
+from tools.family_pareto_scenarios import make_real_inputs
 
 
 def test_three_modes_time_five_samples_and_exclude_setup_warmup_clear() -> None:
@@ -316,7 +321,6 @@ def test_dominance_keeps_ten_percent_boundary_modes_clocks_and_exact_errors_sepa
         row("boundary", 0.002, 9, 9),
         row("faster", 0.002, 8.99, 10.1),
         row("less_accurate", 0.002000000001, 1, 1),
-        row("default", 0, 0.1, 0.1),
         FamilyResult("unavailable", None, "refused", []),
         FamilyResult(
             "blocked", None, None, [], companion_blocked="idle companion refused"
@@ -327,7 +331,6 @@ def test_dominance_keeps_ten_percent_boundary_modes_clocks_and_exact_errors_sepa
     assert result["target"]["first_evolve/cpu"] == []
     assert result["boundary"]["warm_clear_history/wall"] == []
     assert result["faster"]["warm_retain_history/cpu"] == ["boundary"]
-    assert "default" not in result
     assert "unavailable" not in result
     assert "blocked" not in result
     equivalent = timing_equivalents(rows)
@@ -442,8 +445,6 @@ def test_dominance_uses_final_qualification_and_excludes_directly_retained() -> 
             "slow_envelope",
             "t6",
             "dop853",
-            "default",
-            "fixed_default_group",
         )
     ]
     # One bad final result disqualifies the entire policy, even if a mode passed.
@@ -639,19 +640,27 @@ def test_prepared_scenario_selects_exactly_one_before_build_with_a_manifest(
     assert scenario_summary.with_suffix(".md").is_file()
 
 
+@pytest.mark.parametrize(
+    "category,solver_option", [("synthetic", "--converged"), ("real", "--interaction")]
+)
 def test_prepared_scenario_cache_miss_stops_without_solving_and_explains_rebuild(
     tmp_path: Path,
+    category: str,
+    solver_option: str,
 ) -> None:
+    name = "idle fixture"
     matrix = tmp_path / "matrix.json"
-    cache = tmp_path / "empty-cache"
-    manifest = tmp_path / "scenes.json.gz"
+    cache = tmp_path / "developer's empty cache"
+    manifest = tmp_path / "indexed scenes.json.gz"
+    scenes = tmp_path / "scenes"
     write_test_index(
-        [Input("idle", lambda: make_scene("idle_coherence"), "tiny")], manifest
+        [Input(name, lambda: make_scene("idle_coherence"), "tiny", category=category)],
+        manifest,
     )
     request = prepare_pareto(
         [
             "--scenario",
-            "idle",
+            name,
             "--families",
             "t4",
             "--reference-cache",
@@ -670,7 +679,26 @@ def test_prepared_scenario_cache_miss_stops_without_solving_and_explains_rebuild
     )
     with pytest.raises(FileNotFoundError, match="reference cache miss") as error:
         run_pareto(request, tested_state=PARETO_TESTED_STATE)
-    assert "tests-side reference producer" in str(error.value)
+    message = str(error.value)
+    assert f"\n{name}:" in message
+    commands = [
+        split(line.strip())
+        for line in message.splitlines()
+        if line.lstrip().startswith("uv run ")
+    ]
+    assert len(commands) == 1, message
+    (command,) = commands
+    assert command[:2] == ["uv", "run"]
+    assert command[command.index("-m") + 1 :] == [
+        "tests.simulate.evolution.contract.family_pareto_reference_producer",
+        solver_option,
+        str(manifest),
+        "--scene-cache",
+        str(scenes),
+        "--cache",
+        str(cache),
+        f"--scenario={name}",
+    ]
     assert not matrix.exists()
     assert not cache.exists()
 
@@ -790,7 +818,7 @@ def test_summary_comparison_never_blocks_writing_current_measurement(
 
 
 @pytest.mark.sim
-def test_prepared_measurement_selects_families_without_changing_inputs_or_default_group(
+def test_prepared_measurement_selects_families_without_changing_inputs(
     tmp_path: Path,
 ) -> None:
     inputs = [
@@ -820,27 +848,18 @@ def test_prepared_measurement_selects_families_without_changing_inputs_or_defaul
         "--summary",
         str(summary),
     ]
-    run_pareto(prepare_pareto(argv), tested_state=PARETO_TESTED_STATE)
-    full = json.loads(output.read_text())
+    broader_request = prepare_pareto([*argv, "--families", "t4,t6,floquet_period"])
+    run_pareto(broader_request, tested_state=PARETO_TESTED_STATE)
+    broader = json.loads(output.read_text())
     partial_request = prepare_pareto([*argv, "--families", "t6,floquet_period"])
     run_pareto(partial_request, tested_state=PARETO_TESTED_STATE)
     partial = json.loads(output.read_text())
     assert partial["measured_families"] == ["t6", "floquet_period"]
-    assert partial["records"] == full["records"]
+    assert partial["records"] == broader["records"]
     assert manifest.read_bytes() == frozen
     row = partial["inputs"][0]
-    assert row["physical_sha256"] == full["inputs"][0]["physical_sha256"]
-    assert row["oracle_sha256"] == full["inputs"][0]["oracle_sha256"]
-    assert [policy["family"] for policy in row["policies"]] == [
-        "t6",
-        "floquet_period",
-        "default",
-    ]
-    assert row["fixed_default_group"]["family"] == "fixed_default_group"
-    assert (
-        row["fixed_default_group"]["whitelist"]
-        == full["inputs"][0]["fixed_default_group"]["whitelist"]
-    )
+    assert row["physical_sha256"] == broader["inputs"][0]["physical_sha256"]
+    assert row["oracle_sha256"] == broader["inputs"][0]["oracle_sha256"]
     assert set(row["dominators"]) == {"floquet_period"}
     for comparisons in (row["dominators"], row["timing_equivalents"]):
         for family, cells in comparisons.items():
@@ -1063,8 +1082,16 @@ def test_policy_attributes_companion_refusal_without_declaring_target_unavailabl
     assert result.refusal.attempted == ("t4",)
 
 
-@pytest.mark.parametrize("failed", ["single_tone_rwa", "t4"])
-def test_policy_does_not_qualify_executed_guard_refusals(failed: str) -> None:
+@pytest.mark.parametrize(
+    ("family", "failed", "status"),
+    [
+        ("single_tone_rwa", "single_tone_rwa", "guard_or_precondition"),
+        ("single_tone_rwa", "t4", "companion_blocked"),
+    ],
+)
+def test_policy_reports_executed_guard_refusals_with_no_timed_samples(
+    family: str, failed: str, status: str
+) -> None:
     density = np.eye(2, dtype=np.complex128)[None] / 2
     counts = {"single_tone_rwa": 1, "t4": 1}
     item = companion_input()
@@ -1086,9 +1113,12 @@ def test_policy_does_not_qualify_executed_guard_refusals(failed: str) -> None:
         )
         yield EngineSession(lambda: result, lambda: None)
 
-    result = measure_policy(
-        item, "single_tone_rwa", ReferenceResult(density, 0), opener=session
-    )
+    result = measure_policy(item, family, ReferenceResult(density, 0), opener=session)
+    row = InputResult(item.name, "physical", "oracle", 0, [result], {}, {})
+    report = render_summary([row], (family,))
+
+    assert f"{status}: accuracy guard failed ({failed}: 1)" in report
+    assert result.accuracy_guard_failures == {failed: 1}
     assert result.error is None and result.modes == []
     if failed == "t4":
         assert result.unavailable is None
@@ -1122,6 +1152,31 @@ def test_policy_does_not_allow_an_unpinned_fallback_to_masquerade_as_success() -
         measure_policy(item, "t4", ReferenceResult(density, 0), opener=wrong_session)
 
 
+def test_completed_floquet_policy_produces_samples_for_integer_long_pair() -> None:
+    (item,) = make_real_inputs("feature_multitone_rwa_integer_long_pair")
+    density = np.eye(2, dtype=np.complex128)[None] / 2
+    evolution = EvolutionResult(
+        np.array([0]),
+        density,
+        PathDiagnostics(
+            segments_by_kernel={"floquet": 1},
+            duration_ns_by_kernel={"floquet": 512.0},
+            routing={"floquet": FamilyRouting(rows=1, duration_ns=512.0)},
+        ),
+    )
+
+    @contextmanager
+    def session(item: Input, family: str) -> Generator[EngineSession]:
+        yield EngineSession(lambda: evolution, lambda: None)
+
+    result = measure_policy(
+        item, "floquet", ReferenceResult(density, 0), opener=session
+    )
+
+    assert result.status == "qualified"
+    assert result.modes[0].samples[0].paths == {"floquet": 1}
+
+
 def test_policy_uses_target_companions_instead_of_default_and_freezes_them() -> None:
     assert companion_input().companions_by_target == {}
     item = Input(
@@ -1147,7 +1202,7 @@ def test_policy_uses_target_companions_instead_of_default_and_freezes_them() -> 
 def companion_input() -> Input:
     return Input(
         "companion",
-        lambda: make_scene("linear_plateau"),
+        partial(make_scene, "linear_plateau"),
         "group route",
         companions=("t4",),
         expected_routes={
@@ -1230,26 +1285,17 @@ def test_companion_route_checks_counts_lengths_and_preserves_family_cpu(
             "preparation diagnostic",
             "preparation diagnostic",
         ),
-        ("default", "default", None, "group member", "group member"),
-        (
-            "fixed_default_group",
-            "fixed_family_group",
-            ("period_table", "t4"),
-            "group member",
-            "group member",
-        ),
     ],
 )
 def test_summary_preserves_diagnostic_cpu_without_calling_it_a_companion(
     family: str,
     attribution: str,
-    whitelist: tuple[str, ...] | None,
+    whitelist: tuple[str, ...],
     companion_role: str,
     diagnostic_role: str,
 ) -> None:
-    target = family if attribution.startswith("target") else "period_table"
     reports = {
-        target: FamilyRouting(
+        family: FamilyRouting(
             rows=2, duration_ns=10, prepare_cpu_s=0.2, apply_cpu_s=0.3
         ),
         "t4": (
@@ -1277,31 +1323,21 @@ def test_summary_preserves_diagnostic_cpu_without_calling_it_a_companion(
         whitelist=whitelist,
     )
     row = InputResult("synthetic", "physical", "oracle", 0, [policy], {family: {}}, {})
-    if attribution == "fixed_family_group":
-        row = replace(
-            row,
-            policies=[
-                replace(policy, family="default", attribution="default", whitelist=None)
-            ],
-            fixed_default_group=policy,
-        )
-    rendered = render_summary([row], families=(target,))
+    rendered = render_summary([row], families=(family,))
     cells = {
         fields[2]: fields
         for line in rendered.splitlines()
         if line.startswith(f"| {family} | first_evolve |")
         for fields in [[cell.strip() for cell in line.strip("|").split("|")]]
     }
-    assert cells[target][9] == (
-        "target" if attribution.startswith("target") else "group member"
-    )
+    assert cells[family][9] == "target"
     assert cells["t4"][9] == companion_role
     diagnostic = cells["single_tone_gate"]
     assert diagnostic[9] == diagnostic_role
     assert diagnostic[3:6] == ["1", "0..0", "0..0"]
     assert [float(value) for value in diagnostic[6:9]] == pytest.approx([0.3, 0, 0.3])
     assert {name: float(fields[10]) for name, fields in cells.items()} == pytest.approx(
-        {target: 0.5, "t4": 0.2, "single_tone_gate": 0.3}
+        {family: 0.5, "t4": 0.2, "single_tone_gate": 0.3}
     )
 
 
@@ -1357,6 +1393,40 @@ def test_saved_summary_restores_routing_reports_and_measured_family_selection() 
         "### period_table",
         "### synthetic",
     ]
+
+
+@pytest.mark.parametrize("contradiction", ["error", "sample"])
+def test_saved_report_rejects_timeout_with_measurement(contradiction: str) -> None:
+    policy = asdict(FamilyResult("t4", None, None, [], timeout=EvolveTimeout(1, 2)))
+    if contradiction == "error":
+        policy["error"] = 1e-4
+    else:
+        policy["modes"] = [
+            asdict(ModeResult("first_evolve", [Sample(0.2, 0.1, 1e-4, {})], 0.2, 0.1))
+        ]
+    row = asdict(InputResult("synthetic", "physical", "oracle", 0, [], {}, {}))
+    row["policies"] = [policy]
+    saved = canonical_json({"inputs": [row], "measured_families": ["t4"]})
+
+    with pytest.raises(ValueError, match=r"t4: timeout.*error or measured modes"):
+        family_pareto_report.render_saved_summary(saved)
+
+
+@pytest.mark.parametrize("legacy_family", ["default", "fixed_default_group"])
+def test_saved_report_rejects_legacy_routing_cells(legacy_family: str) -> None:
+    row = InputResult("legacy", "physical", "oracle", 0, [], {}, {})
+    legacy_policy = asdict(
+        FamilyResult(legacy_family, None, None, [], timeout=EvolveTimeout(300, 1))
+    )
+    legacy_row = asdict(row)
+    if legacy_family == "default":
+        legacy_row["policies"] = [legacy_policy]
+    else:
+        legacy_row["fixed_default_group"] = legacy_policy
+    saved = canonical_json({"inputs": [legacy_row], "measured_families": ["t4"]})
+
+    with pytest.raises(ValueError, match=rf"legacy.*{legacy_family}"):
+        family_pareto_report.render_saved_summary(saved)
 
 
 def test_saved_report_recomputes_qualified_dominance() -> None:
@@ -1436,10 +1506,9 @@ def test_late_warmup_failure_stops_measurement_without_partial_success() -> None
     assert calls == 6
 
 
-def test_table_shares_oracle_for_identical_physics_with_different_model_identities(
+def test_reference_preflight_shares_oracle_for_identical_physics_with_different_model_identities(
     tmp_path: Path,
 ) -> None:
-    references: list[ReferenceResult] = []
     inputs = [
         Input("linear", lambda: make_scene("linear_shaped"), "original"),
         Input(
@@ -1460,60 +1529,47 @@ def test_table_shares_oracle_for_identical_physics_with_different_model_identiti
             ),
         )
 
-    def policy(item: Input, family: str, reference: ReferenceResult) -> FamilyResult:
-        references.append(reference)
-        return FamilyResult(
-            family,
-            0,
-            None,
-            [
-                ModeResult(mode, [Sample(1, 1, 0, {})] * 5, 1, 1)
-                for mode in (
-                    "first_evolve",
-                    "warm_clear_history",
-                    "warm_retain_history",
-                )
-            ],
-        )
+    first, second = load_references(inputs, ReferenceCache(tmp_path))
+    assert first.reference is second.reference
 
-    rows = run_table(
-        inputs, ("single_tone_gate",), reference_cache=tmp_path, policy_runner=policy
+
+@contextmanager
+def _report_companion_union(
+    item: Input, family: str, *, reference: ReferenceResult
+) -> Generator[EngineSession]:
+    paths = PathDiagnostics(
+        segments_by_kernel={"single_tone_rwa": 1, "t4": 1},
+        duration_ns_by_kernel={"single_tone_rwa": 10.0, "t4": 2.0},
     )
-    assert len(rows) == 2
-    assert len(references) == 4
-    assert all(reference is references[0] for reference in references)
+    density = reference.density
+    yield EngineSession(
+        lambda: EvolutionResult(np.arange(len(density)), density, paths),
+        lambda: None,
+    )
 
 
-def test_table_times_the_defaults_exact_family_union_separately(tmp_path: Path) -> None:
-    paths = {"single_tone_rwa": 1, "t4": 1}
-    inputs = [replace(companion_input(), category="real")]
-    write_test_cache(inputs, tmp_path)
-
-    def policy(item: Input, family: str, reference: ReferenceResult) -> FamilyResult:
-        return FamilyResult(
-            family,
-            0,
-            None,
-            [
-                ModeResult(mode, [Sample(1, 1, 0, paths)], 1, 1)
-                for mode in (
-                    "first_evolve",
-                    "warm_clear_history",
-                    "warm_retain_history",
-                )
-            ],
-        )
+def test_table_measures_the_selected_family_cells(tmp_path: Path) -> None:
+    inputs = [replace(companion_input(), category="real", expected_routes={})]
+    with closing((scene := inputs[0].build()).source):
+        density = np.tile(scene.source.initial_density, (len(scene.batch.points), 1, 1))
+        reference = ReferenceResult(density, 0)
+        write_reference(tmp_path, scene.source, scene.batch, reference)
+    events: list[dict[str, object]] = []
 
     (row,) = run_table(
         inputs,
         ("single_tone_rwa",),
         reference_cache=tmp_path,
-        policy_runner=policy,
+        opener=partial(_report_companion_union, reference=reference),
+        progress=events.append,
     )
-    assert row.fixed_default_group is not None
-    assert row.fixed_default_group.whitelist == ("single_tone_rwa", "t4")
-    assert row.fixed_default_group.family == "fixed_default_group"
-    assert set(row.dominators) == {"single_tone_rwa"}
+    assert [
+        event["family"] for event in events if event["event"] == "policy_start"
+    ] == ["single_tone_rwa"]
+    (cell,) = row.policies
+    assert cell.family == "single_tone_rwa"
+    assert cell.status == "qualified"
+    assert cell.whitelist == ("single_tone_rwa", "t4")
 
 
 def test_cleanup_error_is_never_an_availability_refusal_even_with_matching_message() -> (

@@ -8,7 +8,6 @@ from shlex import quote
 from pydantic import TypeAdapter
 from zcu_tools.format_version import YamlMap
 from zcu_tools.gui.app.measure.startup_context import StartupContext, simulation_workers
-from zcu_tools.gui.session.aliases import AliasRow
 from zcu_tools.program import load_soccfg
 from zcu_tools.resources.entry import DestinationExistsError, load_entry_template
 from zcu_tools.simulators.single_fluxonium.environment import single_fluxonium
@@ -93,9 +92,4 @@ def _seed_entry(ctx: StartupContext) -> None:
         fields.pop("kind")
         ctx.context.add_component(name, component.kind, fields, point=None)
     ctx.setup.new_point("initial")
-    ctx.context.apply_alias_rows(
-        tuple(
-            AliasRow(name, value) for name, value in template.aliases.aliases.items()
-        ),
-        point="initial",
-    )
+    ctx.context.apply_aliases(template.aliases.aliases, point="initial")

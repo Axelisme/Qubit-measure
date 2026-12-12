@@ -118,7 +118,7 @@ def test_clone_copies_values_without_importing_library_events(
     foreign, point, event = foreign_recorded_point
     from zcu_tools.resources.entry.aliases import EntryAliases
 
-    aliases = EntryAliases(aliases={"drive": "Q1", "copy": "$drive"})
+    aliases = EntryAliases(aliases={"drive": "Q1", "copy": "$drive.sense"})
     foreign.aliases(point="source").save(aliases)
     source_document = write_source_library(foreign, event)
     source_file = foreign.result_path / "points/source/library.yaml"

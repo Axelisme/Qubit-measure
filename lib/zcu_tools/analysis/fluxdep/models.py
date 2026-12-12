@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
+from math import isfinite
 from typing import NotRequired
 
 import numpy as np
@@ -7,6 +9,7 @@ from numpy.typing import NDArray
 from typing_extensions import TypedDict  # extra_items (PEP 728) not in stdlib 3.13
 
 from zcu_tools.analysis.spectrum import SpectrumData
+from zcu_tools.simulate.fluxonium import calculate_energy_vs_flux
 
 
 class TransitionDict(TypedDict, extra_items=list[tuple[int, int]]):
@@ -46,6 +49,65 @@ class SpectrumResult(TypedDict):
     device_snapshot: NotRequired[dict[str, DeviceSnapshotValue]]
     spectrum: SpectrumData
     points: PointsData
+
+
+def spectrum_device_value_at_flux(spectrum: SpectrumResult, *, flux: float) -> float:
+    """Return the scanned device value in spectrum's native axis unit.
+
+    flux and the dataset's zero-device offset are in Phi0. The signed period
+    is in native device units per Phi0. The offset already includes other
+    devices and flux jumps; do not add the acquisition snapshot again.
+    Raise ValueError for a nonfinite flux, offset, period or projected value,
+    or a zero period.
+    """
+    offset, period = spectrum["offset"], spectrum["period"]
+    if not isfinite(flux):
+        raise ValueError("flux must be finite")
+    if not isfinite(offset):
+        raise ValueError("spectrum offset must be finite")
+    if not isfinite(period) or period == 0.0:
+        raise ValueError("spectrum period must be finite and nonzero")
+    value = (flux - offset) * period
+    if not isfinite(value):
+        raise ValueError("projected spectrum device value must be finite")
+    return value
+
+
+def fit_model_energies(
+    params: tuple[float, float, float],
+    fluxs: NDArray[np.float64],
+    transitions: Sequence[TransitionDict],
+) -> NDArray[np.float64]:
+    """Simulate absolute GHz energies for EJ/EC/EL in GHz and reduced fluxs.
+
+    Each row corresponds to one input flux, in input order. Simulate at least
+    15 levels and enough for every transition set listed, with cutoff 40.
+    Unknown transition categories raise ValueError; solver errors propagate.
+    """
+    # The compiler uses the transition types and validation defined here.
+    from zcu_tools.analysis.fluxdep.search_models import count_max_evals
+
+    levels = max(15, max(map(count_max_evals, transitions), default=0))
+    _, energies = calculate_energy_vs_flux(params, fluxs, cutoff=40, evals_count=levels)
+    return energies
+
+
+def transitions_with_freqs(
+    transitions: TransitionDict,
+    r_f: float | None,
+    sample_f: float | None,
+) -> TransitionDict:
+    """A copy of ``transitions`` with r_f / sample_f keys added when provided.
+
+    Frequencies are in GHz. None leaves an existing key alone and does not add
+    a missing key. This does not validate the resulting transition set.
+    """
+    out = transitions.copy()
+    if r_f is not None:
+        out["r_f"] = r_f
+    if sample_f is not None:
+        out["sample_f"] = sample_f
+    return out
 
 
 def validate_transition_frequencies(transitions: TransitionDict) -> None:

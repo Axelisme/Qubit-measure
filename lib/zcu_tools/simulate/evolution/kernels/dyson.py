@@ -23,6 +23,8 @@ from ._dyson_model import (
 from ._dyson_paths import build_shared_paths, contractible_modes
 from ._workload_facts import model_keys
 
+_MAX_ONE_PHOTON_RATIO = 0.1
+
 
 @njit(nogil=True, cache=True)
 def _first(x: complex, y: complex, exp_x: complex, exp_y: complex) -> complex:
@@ -745,19 +747,19 @@ def _advance(
 class DysonKernel:
     """C5 weak one-tone constant kernel; engine owns known-state eligibility.
 
-    Guards use r<=min(0.1, 0.25*budget**(1/3)), r2<=0.05 and
+    Playback requires one constant tone at fixed flux and r <= 0.1, even
+    when accuracy checks are skipped. Strong near-resonant rotations can give
+    negative second-order populations; those rows cannot be accuracy fallbacks.
+    Accuracy guards use r<=0.25*budget**(1/3), r2<=0.05 and
     B2+budget/8<=min(0.02, (1.5*budget)**(2/3)). B2 bounds unpruned second-order
     driven-minus-free populations; budget/8 reserves omitted-path error.
-    Rows starting at zero use the full source density in the row's model basis:
-    populations, actual pair coherence magnitudes and off-diagonal trace norm.
-    Coherence phases are bounded, not evaluated. Later rows use an arbitrary-input
-    density bound because preceding idle/flux segments may change the state.
-    Certified shared no-drive prefixes instead use only r and r2 for admission;
-    the engine binds their actual evolved input. Population changes only report.
-    The r limit follows cubic off-resonant coherence-error scaling; the population
-    limit follows the two-level estimate (2/3)*abs(delta_p)**(3/2). Coefficients
-    are calibrated by synthetic scans, not a rigorous multilevel remainder
-    proof. Cross-family fallback order belongs to the dispatch decision graph.
+    B2 uses the source density for rows starting at zero and the certified
+    input for resolved driven prefixes, in the row model basis. It uses actual
+    populations and coherence magnitudes, not phases. Other rows use the
+    arbitrary-input bound; certified no-drive prefixes skip B2 altogether.
+    The budget-dependent r limit follows cubic off-resonant coherence-error
+    scaling; the population limit follows (2/3)*abs(delta_p)**(3/2). Synthetic
+    scans calibrate the coefficients, not a rigorous multilevel error proof.
     Prepared modes are shared across frequency, gain, duration, phase and port.
     Preparation never reads a density. apply accepts arbitrary densities, not
     only diagonal or stationary states. bind_input greedily prunes the shared
@@ -776,30 +778,23 @@ class DysonKernel:
         rows: NDArray[np.int64],
         context: KernelContext,
     ) -> NDArray[np.bool_]:
-        """Classify rows using r, r2 and B2+budget/8, without path evaluation.
+        """Check the selected rows without building or evolving paths.
 
-        At start_ns==0, B2 uses the source density in the row model basis,
-        including exact coherence magnitudes and off-diagonal trace norm.
-        Certified no-drive prefixes require only r and r2. Driven prefixes
-        use their engine-computed known input. Other later rows use
-        an arbitrary-input density bound. The budget/8 margin
-        covers pruning. Threshold coefficients are synthetic-scan calibrations,
-        not rigorous multilevel error guarantees. Returns a row-aligned mask;
-        invalid budgets raise ValueError.
+        Return a row-aligned mask under the class's playback and accuracy
+        rules. An invalid context budget raises ValueError.
         """
         return self.assess_guard(table, rows, context).accepted
 
     def assess_guard(
         self, table: SegmentTable, rows: NDArray[np.int64], context: KernelContext
     ) -> GuardResult:
+        """Distinguish a playback precondition failure from an accuracy refusal."""
         source, budget = context.source, context.budget
         if not np.isfinite(budget) or budget <= 0:
             raise ValueError("Dyson requires positive budget")
         executable = constant_mask(table, rows)
-        reason = "requires one constant tone at fixed flux"
-        if not context.check_guard:
-            return GuardResult(executable, precondition=reason)
-        accepted = executable.copy()
+        reason = f"requires a constant fixed-flux tone, r <= {_MAX_ONE_PHOTON_RATIO:g}"
+        accepted = np.zeros(len(rows), dtype=np.bool_)
         active = np.flatnonzero(executable)
         for positions, model in model_groups(table, rows[active], source):
             original = active[positions]
@@ -807,9 +802,13 @@ class DysonKernel:
                 selected = original[table.tone_port[rows[original], 0] == port]
                 params = parameters(table, rows[selected])
                 one, two = drive_ratios(model, int(port), params)
-                eligible = (one <= min(0.1, 0.25 * budget ** (1 / 3))) & (two <= 0.05)
-                accepted[selected] = False
-                selected, params = selected[eligible], params[eligible]
+                weak = one <= _MAX_ONE_PHOTON_RATIO
+                executable[selected] = weak
+                if not context.check_guard:
+                    accepted[selected] = weak
+                    continue
+                eligible = weak & (one <= 0.25 * budget ** (1 / 3)) & (two <= 0.05)
+                selected = selected[eligible]
                 if not len(selected):
                     continue
                 accepted[selected] = accepts_population_bound(
@@ -821,7 +820,9 @@ class DysonKernel:
                     budget,
                 )
         return GuardResult(
-            accepted, accuracy_failed=executable & ~accepted, precondition=reason
+            accepted,
+            accuracy_failed=executable & ~accepted if context.check_guard else None,
+            precondition=reason,
         )
 
     def prepare_keys(

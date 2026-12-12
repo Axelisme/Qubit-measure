@@ -17,7 +17,6 @@ from zcu_tools.gui.app.measure.writeback import (
 from zcu_tools.gui.event_bus import BaseEventBus
 from zcu_tools.gui.expected_error import InvalidInputError
 from zcu_tools.gui.remote.errors import ErrorCode, RemoteError
-from zcu_tools.gui.session.aliases import AliasRow
 from zcu_tools.gui.session.context_types import (
     DocumentSetRef,
 )
@@ -163,8 +162,8 @@ def test_sample_write_receipt_reads_latest_jsonl_at_current_point(
     tmp_path: Path,
 ) -> None:
     entry, context = context_at(tmp_path)
-    context.apply_alias_rows(
-        (AliasRow("flux_dev", "bias_at_run"),), point=context.current_point_label()
+    context.apply_aliases(
+        {"flux_dev": "bias_at_run"}, point=context.current_point_label()
     )
     service = WritebackService(context, arb_names=lambda: ())
     draft = service.create_draft(
@@ -237,8 +236,8 @@ def test_record_preview_selection_and_apply_preserve_adapter_json(
     tmp_path: Path,
 ) -> None:
     entry, context = context_at(tmp_path)
-    context.apply_alias_rows(
-        (AliasRow("flux_dev", "bias_at_run"),), point=context.current_point_label()
+    context.apply_aliases(
+        {"flux_dev": "bias_at_run"}, point=context.current_point_label()
     )
     capture = capture_focus(context)
     service = WritebackService(context, arb_names=lambda: ())
@@ -258,8 +257,8 @@ def test_record_preview_selection_and_apply_preserve_adapter_json(
         run_id="run-fixed",
         device_snapshot={"bias_at_run": {"value": 0.00125, "value_unit": "A"}},
     )
-    context.apply_alias_rows(
-        (AliasRow("flux_dev", "later_device"),), point=context.current_point_label()
+    context.apply_aliases(
+        {"flux_dev": "later_device"}, point=context.current_point_label()
     )
     entry.new_point("b")
     context.use_point("b")

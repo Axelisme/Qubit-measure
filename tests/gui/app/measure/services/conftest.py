@@ -8,16 +8,13 @@ import pytest
 from qtpy.QtWidgets import QApplication
 from zcu_tools.gui.app.measure.services.pane_commit import commit_run
 from zcu_tools.gui.app.measure.state import RunPaneState
-from zcu_tools.gui.session.aliases import AliasRow
 from zcu_tools.gui.session.context_types import DocumentSetRef
 from zcu_tools.gui.session.parameter_capture import capture_parameters
 from zcu_tools.gui.session.types import DocumentSetCapture
 from zcu_tools.resources.context.library import LibrarySnapshot, ModuleLibraryDocument
 from zcu_tools.resources.entry import (
     ComponentSchema,
-    RoleSpec,
     component_registry,
-    role_registry,
 )
 from zcu_tools.resources.entry.schema import ParameterDocument
 
@@ -40,7 +37,6 @@ def result_sources() -> Iterator[tuple[DocumentSetCapture, DocumentSetCapture]]:
     """Yield Q1/Q2 bindings on one fixed point, restoring kind registration."""
     before = component_registry.kinds()
     component_registry.register("run-source/qubit", SourceQubit)
-    role_registry.register("source_qubit", RoleSpec("run-source/qubit"))
     try:
         source = DocumentSetCapture(
             point=ParameterDocument.model_validate(
@@ -59,15 +55,12 @@ def result_sources() -> Iterator[tuple[DocumentSetCapture, DocumentSetCapture]]:
                 ModuleLibraryDocument(format="zcu.module-library", format_version="2.0")
             ),
             target=DocumentSetRef(entry_name="entry", point="working"),
-            roles=None,
         )
-        declarations = {"source_qubit": RoleSpec("run-source/qubit")}
         yield (
-            source.bind_roles(declarations, focus="Q1", explicit={}),
-            source.bind_roles(declarations, focus="Q2", explicit={}),
+            source.bind_aliases({"source_qubit": "Q1"}),
+            source.bind_aliases({"source_qubit": "Q2"}),
         )
     finally:
-        role_registry.unregister("source_qubit")
         component_registry.unregister("run-source/qubit")
         assert component_registry.kinds() == before
 
@@ -90,19 +83,16 @@ def role_load_session(
         control.add_component(
             "Q2", "run-source/qubit", {"rate": 2.0}, point=control.current_point_label()
         )
-        session.context.apply_alias_rows(
-            (
-                AliasRow("source_qubit", "Q1"),
-                AliasRow("custom", "Q2"),
-            ),
+        session.context.apply_aliases(
+            {"source_qubit": "Q1", "custom": "Q2"},
             point=session.context.current_point_label(),
         )
         captured = capture_focus(session.context)
-        assert captured is not None and captured.roles is not None
+        assert captured is not None
         session.metadata = session.metadata.model_copy(
             update={
                 "snapshot": replace(
-                    session.metadata.snapshot, roles=captured.roles.names
+                    session.metadata.snapshot, roles=captured.alias_names()
                 ),
                 "parameter_snapshot": capture_parameters(captured),
             }

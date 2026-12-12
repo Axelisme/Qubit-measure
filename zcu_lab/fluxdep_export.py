@@ -2,25 +2,29 @@
 
 from math import copysign
 
+from zcu_tools.analysis.fluxdep.models import (
+    SpectrumResult,
+    spectrum_device_value_at_flux,
+)
 from zcu_tools.cfg_model import validate_device_name
-from zcu_tools.gui.app.fluxdep.export_plan import (
+from zcu_tools.gui.app.fluxdep.core import (
     ComponentExportPlan,
     FluxWritebackReceipt,
 )
-from zcu_tools.gui.app.fluxdep.state import AlignmentPublication
 from zcu_tools.resources.entry.schema import ComponentSchema
 
 from zcu_lab.components.fluxonium import QubitSchema
 from zcu_lab.components.qubit import QubitFluxCalibration
 
 
+# ADR-0082: standalone export updates the selected device span, not component offset.
 def plan_fluxdep_export(
-    component: ComponentSchema, points: AlignmentPublication
+    component: ComponentSchema, spectrum: SpectrumResult
 ) -> ComponentExportPlan:
     """Update the default flux device's signed period, never its component offset.
 
-    component is a detached lab fluxonium projection. points holds the app's
-    fitted native integer/half positions. Preserve the stored period direction,
+    component is a detached lab fluxonium projection. spectrum supplies the
+    fitted affine calibration. Preserve the stored period direction,
     initially positive, and update its magnitude. Other device periods and the
     current offset are unchanged: dataset alignment can predate a flux jump.
     The exporter separately writes declared EJ/EC/EL fields.
@@ -43,9 +47,9 @@ def plan_fluxdep_export(
         )
     validate_device_name(source)
     fitted = QubitFluxCalibration(
-        half=points.flux_half,
-        integer=points.flux_int,
-        period=2.0 * abs(points.flux_int - points.flux_half),
+        half=spectrum_device_value_at_flux(spectrum, flux=0.5),
+        integer=spectrum_device_value_at_flux(spectrum, flux=0.0),
+        period=spectrum["period"],
     )
     period = copysign(abs(fitted.period), component.flux.period.get(source, 1.0))
     return ComponentExportPlan(

@@ -8,7 +8,7 @@ owner's validation, gates and exceptions; no script-level rollback is provided.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -19,7 +19,6 @@ from zcu_tools.gui.app.measure.events.startup import STARTUP_ORIGIN
 from zcu_tools.gui.app.measure.services.tab_control import TabControlPort
 from zcu_tools.gui.app.measure.services.tab_input import StartupTab, TabInput
 from zcu_tools.gui.event_bus import BaseEventBus
-from zcu_tools.gui.session.aliases import AliasRow
 from zcu_tools.gui.session.context_control import ContextControlPort
 from zcu_tools.gui.session.context_types import (
     CommandOrigin,
@@ -37,6 +36,7 @@ from zcu_tools.gui.session.services.connection import (
 )
 from zcu_tools.gui.session.services.device import DeviceService, DeviceSnapshot
 from zcu_tools.gui.session.types import SocCfgHandle, SocHandle
+from zcu_tools.resources.entry.aliases import AliasValue
 
 
 def simulation_workers(cpu_count: int | None) -> int:
@@ -301,19 +301,19 @@ class StartupParameters:
     calls: OwnerCalls
     control: ContextControlPort
 
-    def apply_alias_rows(
-        self, rows: tuple[AliasRow, ...], *, point: str | None = None
+    def apply_aliases(
+        self, aliases: Mapping[str, AliasValue], *, point: str | None = None
     ) -> None:
-        """Validate and persist ordered authored rows, then publish them in memory.
+        """Validate and persist the ordered alias mapping, then publish it.
 
         None writes global aliases.yaml; a label must be the focused point.
-        Save then install its revision and rows. Without an opened entry
+        Save then install its revision and table. Without an opened entry
         raise FailedPreconditionError(no_context) before validation or I/O.
-        Invalid rows and storage errors preserve the prior table/file.
+        Invalid aliases and storage errors preserve the prior table and file.
         The context owner manages validation and atomic file replacement.
-        Synchronous from a worker or owner callback.
+        Synchronous from a worker or owner callback; do not mutate aliases until return.
         """
-        self.calls.call(lambda: self.control.apply_alias_rows(rows, point=point))
+        self.calls.call(lambda: self.control.apply_aliases(aliases, point=point))
 
     def add_component(
         self, name: str, kind: str, fields: YamlMap, *, point: str | None = None

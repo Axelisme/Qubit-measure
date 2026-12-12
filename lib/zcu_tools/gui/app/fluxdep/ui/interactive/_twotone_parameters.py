@@ -1,0 +1,360 @@
+"""Qt editing and presentation of TwoTone detector parameters."""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Callable
+from dataclasses import replace
+from typing import Literal
+
+from qtpy import QtCore, QtWidgets
+
+from zcu_tools.analysis.fluxdep.twotone import (
+    exponent_to_nfa,
+    nfa_exponent_bounds,
+    nfa_to_exponent,
+)
+from zcu_tools.analysis.fluxdep.twotone_detect import (
+    MergeParams,
+    PeakSourceParams,
+    SignalProcessingParams,
+    Source2Params,
+    SourceDetection,
+    TwoToneDetection,
+    TwoToneDetectorParams,
+)
+from zcu_tools.gui.lifetime import LifetimeScope
+
+from .base import picker_object_name
+
+_Source = Literal[1, 2]
+
+
+class TwoToneParameterPanel(QtWidgets.QWidget):
+    """Detector parameter editor; the picker owns validation and commits."""
+
+    def __init__(
+        self,
+        scope: LifetimeScope,
+        submit: Callable[[TwoToneDetectorParams], None],
+        reject: Callable[[ValueError], None],
+    ) -> None:
+        """Register edits with scope; forward candidate params or conversion errors."""
+        super().__init__()
+        self._groups = QtWidgets.QVBoxLayout(self)
+        self._groups.setContentsMargins(0, 0, 0, 0)
+        self._scope = scope
+        self._submit = submit
+        self._reject = reject
+        self._params = TwoToneDetectorParams()
+        self._detection: TwoToneDetection | None = None
+        self._fields: dict[str, QtWidgets.QLineEdit] = {}
+        self._points: dict[str, QtWidgets.QLabel] = {}
+        self._add_signal_group()
+        self._add_peak_rows(self._group("Source 1 (|z|)"), 1)
+        self._add_source2_group()
+        self._add_merge_group()
+
+    def _group(self, title: str) -> QtWidgets.QFormLayout:
+        group = QtWidgets.QGroupBox(title)
+        self._groups.addWidget(group)
+        form = QtWidgets.QFormLayout(group)
+        form.setFieldGrowthPolicy(
+            QtWidgets.QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow
+        )
+        return form
+
+    def _add_signal_group(self) -> None:
+        form = self._group("Signal processing")
+        self._add_field(
+            form,
+            "sg_window_mhz",
+            "SG window (MHz)",
+            "Savitzky–Golay smoothing width along each trace. At least 3 bins. "
+            "Leave blank for the default of 5 bins.",
+            lambda text: self._set_signal(
+                replace(self._params.signal, sg_window_mhz=_optional_float(text))
+            ),
+        )
+        self._add_field(
+            form,
+            "median_window_mhz",
+            "Median window (MHz)",
+            "Subtract a sliding median to remove slow backgrounds. Leave blank for "
+            "the larger of 50 MHz and 5% of the frequency span. The point count shows "
+            "the width after truncation.",
+            lambda text: self._set_signal(
+                replace(self._params.signal, median_window_mhz=_optional_float(text))
+            ),
+        )
+
+    def _add_peak_rows(self, form: QtWidgets.QFormLayout, source: _Source) -> None:
+        key = f"source{source}"
+        signal = "|z|" if source == 1 else "S"
+        self._add_field(
+            form,
+            f"{key}_nfa",
+            "NFA = 10⁻ˣ (enter x)",
+            "Enter x, not NFA. For example, x = 3 means 0.001 expected false alarms "
+            "across the spectrum. Raising x raises the height cutoff.",
+            lambda text: self._edit_nfa(source, float(text)),
+        )
+        self._add_field(
+            form,
+            f"{key}_threshold",
+            "Threshold (σ)",
+            f"Peak height cutoff on {signal}. This is another way to set NFA using "
+            "the most recent test count for this source. Zero allows all heights.",
+            lambda text: self._edit_threshold(source, float(text)),
+        )
+        self._add_field(
+            form,
+            f"{key}_prominence",
+            "Prominence (σ)",
+            "How far a peak must rise above its surrounding valleys. Changing the "
+            "threshold or clearing this field resets it to threshold minus noise level.",
+            lambda text: self._set_peaks(
+                source, replace(self._peaks(source), prominence=_optional_float(text))
+            ),
+        )
+        self._add_field(
+            form,
+            f"{key}_max_fwhm_mhz",
+            "Max FWHM (MHz)",
+            f"Reject peaks on {signal} wider than this half-height width.",
+            lambda text: self._set_peaks(
+                source, replace(self._peaks(source), max_fwhm_mhz=float(text))
+            ),
+        )
+
+    def _add_source2_group(self) -> None:
+        form = self._group("Source 2 (S)")
+        self._add_peak_rows(form, 2)
+        self._add_field(
+            form,
+            "min_cell_amplitude",
+            "Min cell mean (σ)",
+            "Require this average strength per cell along the line, so long weak "
+            "traces cannot qualify on their summed strength alone.",
+            lambda text: self._set_source2(
+                replace(self._params.source2, min_cell_amplitude=float(text))
+            ),
+        )
+        self._add_field(
+            form,
+            "max_slope_mhz_per_trace",
+            "Slope cap (MHz/trace)",
+            "Maximum frequency shift between neighboring traces in the line scan. "
+            "Leave blank for the spectrum-dependent default.",
+            lambda text: self._set_source2(
+                replace(
+                    self._params.source2, max_slope_mhz_per_trace=_optional_float(text)
+                )
+            ),
+        )
+        self._add_field(
+            form,
+            "clip",
+            "Clip height (σ_new)",
+            "Cap each cell's amplitude before the coherent sum so a single strong "
+            "cell cannot dominate a line.",
+            lambda text: self._set_source2(
+                replace(self._params.source2, clip=float(text))
+            ),
+        )
+
+    def _add_merge_group(self) -> None:
+        form = self._group("Merge")
+        self._add_field(
+            form,
+            "min_spacing_mhz",
+            "Min spacing (MHz)",
+            "Keep points on the same trace at least this far apart when merging "
+            "the two sources.",
+            lambda text: self._set_merge(
+                replace(self._params.merge, min_spacing_mhz=float(text))
+            ),
+        )
+        self._add_field(
+            form,
+            "extent_traces",
+            "Extent (traces)",
+            "Do not add a source 2 point around a strong source 1 line for this "
+            "many traces on either side. Zero excludes only on the same trace.",
+            lambda text: self._set_merge(
+                replace(self._params.merge, extent_traces=int(text))
+            ),
+        )
+
+    def _add_field(
+        self,
+        form: QtWidgets.QFormLayout,
+        key: str,
+        label_text: str,
+        tooltip: str,
+        edit: Callable[[str], None],
+    ) -> None:
+        field = QtWidgets.QLineEdit()
+        field.setSizePolicy(
+            QtWidgets.QSizePolicy.Policy.Ignored, QtWidgets.QSizePolicy.Policy.Fixed
+        )
+        field.setObjectName(picker_object_name(key))
+        field.setAccessibleName(label_text)
+        field.setToolTip(tooltip)
+        label = QtWidgets.QLabel(label_text)
+        label.setBuddy(field)
+        label.setToolTip(tooltip)
+        if key in ("sg_window_mhz", "median_window_mhz"):
+            points = QtWidgets.QLabel()
+            points.setObjectName(
+                picker_object_name(key.removesuffix("_mhz") + "_points")
+            )
+            points.setToolTip(
+                "Actual window width used by the detector, in frequency bins."
+            )
+            row = QtWidgets.QHBoxLayout()
+            row.addWidget(field, stretch=1)
+            row.addWidget(points)
+            form.addRow(label, row)
+            self._points[key] = points
+        else:
+            form.addRow(label, field)
+        self._fields[key] = field
+        self._scope.connect(field.editingFinished, lambda: self._edit(field, edit))
+
+    def _edit(self, field: QtWidgets.QLineEdit, edit: Callable[[str], None]) -> None:
+        if not field.isModified() or not field.isEnabled():
+            return
+        field.setModified(False)
+        try:
+            edit(field.text().strip())
+        except ValueError as exc:
+            self._reject(ValueError(f"{field.accessibleName()}: {exc}"))
+
+    def _edit_nfa(self, source: _Source, exponent: float) -> None:
+        result = self._source_detection(source)
+        if result is not None:
+            self._change_nfa(source, exponent_to_nfa(exponent, result.tests))
+
+    def _edit_threshold(self, source: _Source, threshold: float) -> None:
+        result = self._source_detection(source)
+        if result is not None:
+            self._change_nfa(source, result.nfa_for_threshold(threshold))
+
+    def _change_nfa(self, source: _Source, nfa: float) -> None:
+        peaks = self._peaks(source)
+        self._set_peaks(
+            source,
+            peaks if nfa == peaks.nfa else replace(peaks, nfa=nfa, prominence=None),
+        )
+
+    def _peaks(self, source: _Source) -> PeakSourceParams:
+        return self._params.source1 if source == 1 else self._params.source2.peaks
+
+    def _set_peaks(self, source: _Source, peaks: PeakSourceParams) -> None:
+        if source == 1:
+            self._submit(replace(self._params, source1=peaks))
+        else:
+            self._set_source2(replace(self._params.source2, peaks=peaks))
+
+    def _set_signal(self, signal: SignalProcessingParams) -> None:
+        self._submit(replace(self._params, signal=signal))
+
+    def _set_source2(self, source2: Source2Params) -> None:
+        self._submit(replace(self._params, source2=source2))
+
+    def _set_merge(self, merge: MergeParams) -> None:
+        self._submit(replace(self._params, merge=merge))
+
+    def _source_detection(self, source: _Source) -> SourceDetection | None:
+        if self._detection is None:
+            return None
+        return self._detection.source1 if source == 1 else self._detection.source2
+
+    def project(
+        self, params: TwoToneDetectorParams, detection: TwoToneDetection | None
+    ) -> None:
+        """Restore committed fields and use the last detection for measured values."""
+        self._params, self._detection = params, detection
+        self.setEnabled(True)
+        self._set_window(
+            "sg_window_mhz",
+            params.signal.sg_window_mhz,
+            detection.sg_window_points if detection is not None else None,
+        )
+        self._set_window(
+            "median_window_mhz",
+            params.signal.median_window_mhz,
+            detection.median_window_points if detection is not None else None,
+        )
+        self._project_peaks(1)
+        self._project_peaks(2)
+        self._set_field("min_cell_amplitude", params.source2.min_cell_amplitude)
+        self._set_field(
+            "max_slope_mhz_per_trace",
+            params.source2.max_slope_mhz_per_trace,
+            placeholder="Auto",
+        )
+        self._set_field("clip", params.source2.clip)
+        self._set_field("min_spacing_mhz", params.merge.min_spacing_mhz)
+        self._set_field("extent_traces", params.merge.extent_traces)
+
+    def _project_peaks(self, source: _Source) -> None:
+        key = f"source{source}"
+        peaks = self._peaks(source)
+        result = self._source_detection(source)
+        exponent = nfa_to_exponent(peaks.nfa)
+        min_x, max_x = nfa_exponent_bounds(result.tests if result is not None else 0)
+        # Round-trip the bounds; rounding a displayed endpoint could put it outside.
+        self._set_field(f"{key}_nfa", exponent, exact=exponent in (min_x, max_x))
+        threshold = _shown_threshold(result, peaks.nfa)
+        self._set_field(f"{key}_threshold", threshold, exact=exponent == max_x)
+        prominence = peaks.prominence
+        if (
+            prominence is None
+            and result is not None
+            and math.isfinite(result.prominence)
+        ):
+            prominence = result.prominence
+        self._set_field(f"{key}_prominence", prominence, placeholder="Auto")
+        self._set_field(f"{key}_max_fwhm_mhz", peaks.max_fwhm_mhz)
+        self._fields[f"{key}_nfa"].setEnabled(result is not None)
+        self._fields[f"{key}_threshold"].setEnabled(threshold is not None)
+
+    def _set_window(self, key: str, value: float | None, points: int | None) -> None:
+        self._set_field(key, value, placeholder="Auto")
+        self._points[key].setText("— pts" if points is None else f"{points} pts")
+
+    def _set_field(
+        self,
+        key: str,
+        value: float | int | None,
+        *,
+        placeholder: str = "",
+        exact: bool = False,
+    ) -> None:
+        field = self._fields[key]
+        if value is None:
+            text = ""
+        elif isinstance(value, float) and not exact:
+            text = format(value, ".8g")
+        else:
+            text = str(value)
+        with QtCore.QSignalBlocker(field):
+            field.setPlaceholderText(placeholder)
+            field.setText(text)
+            field.setModified(False)
+
+
+def _shown_threshold(result: SourceDetection | None, nfa: float) -> float | None:
+    if result is None or result.tests == 0:
+        return None
+    try:
+        return result.threshold_for_nfa(nfa)
+    except ValueError:
+        # The committed NFA can be valid on a grid not yet projected.
+        return None
+
+
+def _optional_float(text: str) -> float | None:
+    return float(text) if text else None

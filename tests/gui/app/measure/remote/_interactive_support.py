@@ -17,14 +17,12 @@ from zcu_tools.experiment.metadata import RunMetadata, RunSnapshot, SoftwareProv
 from zcu_tools.experiment.native_persistence import save_run
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.gui.app.measure.adapter import Adapter, Interactive
+from zcu_tools.gui.app.measure.core import FluxPickResult
 from zcu_tools.gui.app.measure.flux_pick_frontend import FluxPickFrontend
 from zcu_tools.gui.app.measure.flux_pick_plugin import (
+    FluxPickParams,
     make_flux_pick_plugin,
     render_flux_pick,
-)
-from zcu_tools.gui.app.measure.interactive_flux_pick import (
-    FluxPickParams,
-    FluxPickResult,
 )
 from zcu_tools.gui.app.measure.services.pane_commit import commit_run
 from zcu_tools.gui.app.measure.state import RunPaneState
@@ -109,7 +107,9 @@ def load_native_spectrum(
         finished_at="2026-10-08T00:01:00+00:00",
         completion="complete",
         snapshot=RunSnapshot(
-            entry_name=storage.entry_name, point=storage.point, roles=storage.roles
+            entry_name=storage.entry_name,
+            point=storage.point,
+            roles=parameters.alias_names(),
         ),
         parameter_snapshot=capture_parameters(parameters),
         provenance=SoftwareProvenance(

@@ -5,7 +5,6 @@ from __future__ import annotations
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
-from zcu_tools.gui.session.aliases import AliasRow
 from zcu_tools.gui.session.context_types import EntryInfo
 from zcu_tools.gui.session.value_lookup import ValueInfo
 from zcu_tools.resources.entry import ResultEntry
@@ -27,8 +26,8 @@ def test_snapshot_projects_ordered_alias_lists(
 ) -> None:
     application.open_entry()
     application.result("point.new", {"label": "base"})
-    application.controller.context_control.apply_alias_rows(
-        (AliasRow("participants", ["Q3", "Q1"]),), point="base"
+    application.controller.context_control.apply_aliases(
+        {"participants": ["Q3", "Q1"]}, point="base"
     )
     assert application.result("context.snapshot", {"path": ["aliases"]})["value"] == [
         {"alias": "participants", "value": ["Q3", "Q1"], "resolved": ["Q3", "Q1"]}
@@ -43,9 +42,9 @@ def test_open_and_reset_capture_selected_point_aliases(
     control.add_component("Q1", "fake/drive/a", {"rate": 10.0}, point=None)
     control.add_component("Q2", "fake/drive/a", {"rate": 20.0}, point=None)
     application.result("point.new", {"label": "first"})
-    control.apply_alias_rows((AliasRow("driver", "Q1"),), point="first")
+    control.apply_aliases({"driver": "Q1"}, point="first")
     application.result("point.new", {"label": "second"})
-    control.apply_alias_rows((AliasRow("driver", "Q2"),), point="second")
+    control.apply_aliases({"driver": "Q2"}, point="second")
     application.result("point.use", {"label": "first"})
     tab = application.controller.tab_control.new_tab("pointed")
     query = {"tab_id": tab, "paths": ["$driver.rate"], "module_refs": []}

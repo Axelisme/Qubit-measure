@@ -15,7 +15,6 @@ from qtpy.QtCore import Qt
 from qtpy.QtWidgets import QApplication
 from zcu_tools.cfg_model import ConstWaveformCfg
 from zcu_tools.gui.event_bus import BaseEventBus
-from zcu_tools.gui.session.aliases import AliasRow
 from zcu_tools.gui.session.services.context import ContextService
 from zcu_tools.gui.session.state import SessionState
 from zcu_tools.gui.session.types import SessionEnv
@@ -112,9 +111,7 @@ def conflict_ui(
     # The missing-file case deliberately leaves aliases revision=None.
     document = request.param.removeprefix("entry-")
     if document != "aliases-missing":
-        control.apply_alias_rows(
-            (AliasRow("qubit", "Q1"),), point=control.current_point_label()
-        )
+        control.apply_aliases({"qubit": "Q1"}, point=control.current_point_label())
     path = next(
         file.path
         for file in (

@@ -321,7 +321,7 @@ class Controller:
         supplies registered drivers, which close_hardware eventually closes.
 
         Aliases are file-backed. Startup scripts open an entry, then call
-        ctx.context.apply_alias_rows to initialize global aliases, or pass the focused point label.
+        ctx.context.apply_aliases to initialize global aliases, or pass the focused point label.
         """
         self.control_identity = ControlIdentity()
         self._state = state
