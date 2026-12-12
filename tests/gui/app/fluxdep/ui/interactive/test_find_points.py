@@ -3,17 +3,18 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 import pytest
 from matplotlib.backend_bases import MouseButton, MouseEvent
-from qtpy.QtWidgets import QCheckBox, QComboBox, QLabel, QSlider
+from qtpy.QtWidgets import QCheckBox, QComboBox, QLabel
 from zcu_tools.analysis.fluxdep.stroke import BrushPoint, BrushStroke, BrushTool
 from zcu_tools.analysis.fluxdep.twotone import (
     TwoTonePickView,
     analyze_twotone_pick,
 )
+from zcu_tools.analysis.fluxdep.twotone_detect import PeakSourceParams
 from zcu_tools.gui.app.fluxdep.controller import Controller
 from zcu_tools.gui.app.fluxdep.event_bus import SpectrumChangedPayload
 from zcu_tools.gui.app.fluxdep.state import spectrum_version_key
@@ -54,20 +55,9 @@ class PreviewQueue:
         self.requests.append(PreviewRequest(compute, on_done, on_error))
 
 
-def select_all(context) -> None:
-    """Seed the empty GUI mask with every cell before exercising preview delivery."""
-    context.plugin.perform_on_all.execute(context.session, None)
-
-
 def wait_for_requests(queue: PreviewQueue, count: int) -> None:
     # The mounted widget's pending debounce submits to this injected preview queue.
     qt_until(lambda: len(queue.requests) >= count, label="preview submission")
-
-
-def slider(widget: FindPointsWidget, label: str) -> QSlider:
-    return next(
-        item for item in widget.findChildren(QSlider) if item.accessibleName() == label
-    )
 
 
 def combo(widget: FindPointsWidget, label: str) -> QComboBox:
@@ -92,63 +82,33 @@ def presented(
     qapp.processEvents()
 
 
-def test_actions_controls_undo_and_tool_history_share_session(presented) -> None:
-    widget, _queue, ctrl = presented
+def test_parameter_action_stays_pending_until_the_worker_delivers(presented) -> None:
+    widget, queue, ctrl = presented
     context = ctrl.interactive.current_twotone_pick()
     assert context is not None
     before = context.session.snapshot()
-    slider(widget, "Threshold").setValue(2000)
-    assert context.session.snapshot().threshold == 2.0
-    slider(widget, "Brush width").setValue(4)
-    combo(widget, "Operation").setCurrentText("Erase")
-    assert context.session.snapshot().width == 0.004
-    assert context.session.snapshot().mode == "erase"
-    picker_button(widget, "undo").click()
-    state = context.session.snapshot()
-    assert state.threshold == before.threshold
-    assert state.width == before.width
-    assert state.mode == before.mode
-    context.plugin.set_tool.execute(
-        context.session, BrushTool(width=0.03, mode="erase")
-    )
-    assert slider(widget, "Brush width").value() == 30
-    assert combo(widget, "Operation").currentText() == "Erase"
-    assert not context.session.can_undo()
-    combo(widget, "Smooth method").setCurrentText("Gaussian")
-    slider(widget, "Smooth").setValue(2000)
-    assert context.session.snapshot().sigma == 2.0
-    assert context.session.snapshot().smooth_method == "gaussian"
+    status = widget.findChild(QLabel, "fluxdep.picker.status")
+    assert status is not None
+    finish = picker_button(widget, "finish")
+    assert not finish.isEnabled()
+    wait_for_requests(queue, 1)
+    original = queue.requests[0]
+    original.on_done(original.compute())
+    assert finish.isEnabled()
 
+    params = replace(before.params, source1=PeakSourceParams(nfa=2))
+    context.plugin.set_settings.execute(context.session, params)
 
-def test_rejected_gaussian_switch_reprojects_wavelet_zero_sigma_and_shows_error(
-    presented,
-) -> None:
-    widget, _queue, ctrl = presented
-    context = ctrl.interactive.current_twotone_pick()
-    assert context is not None
-    slider(widget, "Smooth").setValue(0)
-    before = context.session.snapshot()
-    assert before.sigma == 0.0
-    assert before.smooth_method == "wavelet"
-    status = next(
-        item
-        for item in widget.findChildren(QLabel)
-        if item.accessibleName() == "Status"
-    )
-    previous_feedback = status.text()
-    combo(widget, "Smooth method").setCurrentText("Gaussian")
-    after = context.session.snapshot()
-    assert after.sigma == 0.0
-    assert after.smooth_method == "wavelet"
-    assert combo(widget, "Smooth method").currentText() == "Wavelet"
-    assert slider(widget, "Smooth").value() == 0
-    np.testing.assert_array_equal(after.mask, before.mask)
-    assert status.text() != previous_feedback
-    assert "sigma" in status.text().lower()
-    assert context.session.can_undo()
-    restored = context.session.undo()
-    assert restored.sigma == 1.0
-    assert restored.smooth_method == "wavelet"
+    assert context.session.snapshot().params == params
+    assert status.text() == "Calculating…"
+    assert not finish.isEnabled()
+    wait_for_requests(queue, 2)
+    pending = queue.requests[1]
+    pending.on_done(pending.compute())
+    assert "Points:" in status.text()
+    assert "Source 1" in status.text()
+    assert "Source 2" in status.text()
+    assert finish.isEnabled()
 
 
 def test_show_options_do_not_change_state_or_create_history(presented) -> None:
@@ -161,7 +121,7 @@ def test_show_options_do_not_change_state_or_create_history(presented) -> None:
     assert not context.session.can_undo()
     actual = context.session.snapshot()
     np.testing.assert_array_equal(actual.mask, before.mask)
-    assert actual.threshold == before.threshold
+    assert actual.params == before.params
     assert actual.width == before.width
 
 
@@ -294,7 +254,6 @@ def test_latest_failure_is_not_an_empty_success_and_finish_recomputes(
     widget, queue, ctrl = presented
     context = ctrl.interactive.current_twotone_pick()
     assert context is not None
-    select_all(context)
     wait_for_requests(queue, 1)
     request = queue.requests[0]
     request.on_error(ValueError("latest preview failed"))
@@ -313,7 +272,6 @@ def test_undo_invalidates_pending_preview_and_closed_widget_cannot_finish(
     widget, queue, ctrl = presented
     context = ctrl.interactive.current_twotone_pick()
     assert context is not None
-    select_all(context)
     wait_for_requests(queue, 1)
     context.plugin.clear.execute(context.session, None)
     wait_for_requests(queue, 2)
@@ -344,7 +302,6 @@ def test_teardown_and_remount_preserve_domain_and_discard_late_delivery(
     widget, queue, ctrl = presented
     context = ctrl.interactive.current_twotone_pick()
     assert context is not None
-    select_all(context)
     wait_for_requests(queue, 1)
     pending = queue.requests[0]
     context.plugin.clear.execute(context.session, None)
@@ -366,11 +323,12 @@ def test_teardown_and_remount_preserve_domain_and_discard_late_delivery(
         qapp.processEvents()
 
 
-def test_finish_pending_preview_publishes_committed_selection(presented) -> None:
+def test_finish_waits_for_latest_preview_and_publishes_committed_selection(
+    presented,
+) -> None:
     widget, queue, ctrl = presented
     context = ctrl.interactive.current_twotone_pick()
     assert context is not None
-    select_all(context)
     wait_for_requests(queue, 1)
     pending = queue.requests[0]
     stale_preview = pending.compute()
@@ -385,7 +343,15 @@ def test_finish_pending_preview_publishes_committed_selection(presented) -> None
     )
     try:
         widget.finished.connect(ctrl.interactive.finish_twotone_pick)
-        picker_button(widget, "finish").click()
+        finish = picker_button(widget, "finish")
+        assert not finish.isEnabled()
+        finish.click()
+        assert not ctrl.state.spectrums["two"].points_completed
+        wait_for_requests(queue, 2)
+        latest = queue.requests[1]
+        latest.on_done(latest.compute())
+        assert finish.isEnabled()
+        finish.click()
         entry = ctrl.state.spectrums["two"]
         assert entry.points_completed
         assert entry.point_count == 0
@@ -413,14 +379,11 @@ def test_control_column_runs_settings_edits_status_then_finish(presented) -> Non
     tops = column_tops(
         widget,
         [
-            "threshold",
-            "smooth",
-            "smooth_method",
             "brush_width",
             "operation",
-            "show_mask",
-            "show_origin",
             "show_changes",
+            "show_origin",
+            "show_erased",
             "undo",
             "clear",
             "perform_on_all",

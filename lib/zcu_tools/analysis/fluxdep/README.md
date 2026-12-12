@@ -16,7 +16,7 @@
 - `selection.py`／`stroke.py`：grid mask 與 joint point cloud 共用的 normalized brush 幾何與完整 stroke sampling budget；`BrushTool`／`BrushStroke` 同時供 TwoTone 與跨譜篩選使用。
 - `cross_selection.py`：capture 聯合 calibrated flux／GHz cloud 與唯讀背景；完整 mask 先 brush 再 deterministic downsample。差量以 cloud index 保留重複座標身份；projection 可使用 previous snapshot 呈現 Undo inverse，不改 committed state。
 - `twotone_detect.py`：擷取唯讀 `TwoToneInputs`，以 `detect_twotone` 計算自動起點、門檻與實際視窗。
-- `twotone.py`：detector/settings/tool validation、detached mask transitions 與 sorted native points。Projection 比較點位與 mask 的新增／移除；可用 previous snapshot 呈現 Undo inverse，不更動 restored state。Stroke 幾何與 sampling budget 由 `stroke.py` 擁有。
+- `twotone.py`：J3 的 seed 全選，筆刷預設 Erase。先在整張譜上偵測與合併，再依選區保留點。改參數不重設選區。投影提供偵測結果、可見點、藏起的點數、擦掉的格數與前後差異，也能以 previous snapshot 顯示 Undo。Finish 只取依 device 排序的原生 device 值與 GHz。筆刷幾何與取樣上限由 `stroke.py` 擁有。
 - `onetone.py`：one-tone 最大色散頻率、切面平滑、peak detection 與點位輸出。`OneToneInputs` 保存 captured spectrum 與唯讀預處理；`OneTonePickState` 保存完整 threshold／indices。`analyze_onetone_pick` 驗證 indices 並輸出未校準 device／GHz 點位，空選集有效；排序與 flux calibration 留在 app。
 - `line_state.py`：Qt-free `FluxPickState` 與唯讀輸入、初值折疊、移線／交換、mirror-loss 與 auto-align 候選計算。`analyze_flux_pick` 驗證終態最小間距，回傳 device-axis 單位的 FluxPickAnalysis，period 是兩線距離的兩倍。計算不改輸入；狀態不保存選線、preview 或 Figure。
 - `line_picker.py`：既有 notebook Matplotlib picker；measure Qt frontend 只用它維護本地 artists/timer，並以 `show_state()` 將 committed state 重投影到畫面。`onetone=True` 只改主圖背景（OneTone dip 深度），對齊與 mirror loss 仍用投影。
@@ -55,7 +55,7 @@ GUI 的輸入驗證與 readonly 查詢共用該 reader。
 非空 pairs 與動態類別（含空列表）需要 M；基本空列表與空 mapping 可直接驗證。
 `validate_transition_levels` 與 compilation 共用類別順序，拒絕未知類別、動態 order 不在 2..M-1 與索引不在 0..M-1。
 `count_max_evals` 為 simulation 回最少能階數，包含非空 pair 最大索引 +1 與動態 order +1；空類別不增加計算量。GUI overlay 與 Notebook least-squares 都引用這個契約。
-OneTone／TwoTone detector、brush radius 與跨譜 distance 的有效範圍由各 domain 模組常數提供，驗證與 GUI command schema 引用同一來源。
+OneTone detector、brush radius 與跨譜 distance 的固定範圍由各模組定義。TwoTone 偵測器以實際譜的檢定數驗證 NFA 上限。
 
 ## 邊界
 

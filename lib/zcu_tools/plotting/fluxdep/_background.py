@@ -63,7 +63,7 @@ class NonUniformBackground:
         ax: Axes,
         xs: NDArray[np.float64],
         ys: NDArray[np.float64],
-        signals: NDArray[np.float64],
+        signals: NDArray[np.floating],
         title: str | None = None,
     ) -> None:
         if self.im is None:
