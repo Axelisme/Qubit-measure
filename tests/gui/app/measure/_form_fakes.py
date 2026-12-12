@@ -13,8 +13,8 @@ from zcu_tools.gui.app.measure.services.tab_form import TabFormResource, TabForm
 from zcu_tools.gui.app.measure.state import State
 from zcu_tools.gui.form import FormEnv
 from zcu_tools.gui.form_adapter import Form
-from zcu_tools.gui.session.aliases import AliasTable
 from zcu_tools.gui.session.types import SessionEnv
+from zcu_tools.resources.entry.alias_table import AliasTable
 
 
 def form_sources(

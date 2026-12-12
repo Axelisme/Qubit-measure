@@ -8,7 +8,6 @@ import pytest
 from pydantic import Field, field_validator, model_validator
 from zcu_tools.cfg_model import ConstWaveformCfg, PulseSpec
 from zcu_tools.gui.expected_error import ExpectedErrorCategory, InvalidInputError
-from zcu_tools.gui.session.aliases import AliasRow, AliasTable
 from zcu_tools.gui.session.context_types import (
     ContextSourceFault,
     ContextSourceUnavailableError,
@@ -32,6 +31,7 @@ from zcu_tools.resources.entry import (
     component_registry,
     role_registry,
 )
+from zcu_tools.resources.entry.alias_table import AliasRow, AliasTable
 from zcu_tools.resources.entry.schema import (
     ParameterContent,
     ParameterDocument,

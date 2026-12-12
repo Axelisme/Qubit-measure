@@ -42,8 +42,8 @@ from zcu_tools.gui.app.measure.writeback import (
 )
 from zcu_tools.gui.app.measure.writeback.widget import WritebackWidget
 from zcu_tools.gui.form import FormErrors
-from zcu_tools.gui.session.aliases import AliasRow
 from zcu_tools.plotting.plots import NonPresentingHost, Plots
+from zcu_tools.resources.entry.alias_table import AliasRow
 
 from tests.gui._user_input import ComponentDriver
 from tests.gui.app.measure._cfg_fakes import parameter_capture

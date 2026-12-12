@@ -49,7 +49,6 @@ from zcu_tools.gui.app.measure.writeback import (
 )
 from zcu_tools.gui.expected_error import FailedPreconditionError
 from zcu_tools.gui.session.adapters.qt_owner_scheduler import QtOwnerScheduler
-from zcu_tools.gui.session.aliases import AliasRow
 from zcu_tools.gui.session.context_control import ContextControlPort
 from zcu_tools.gui.session.context_types import (
     CommandOrigin,
@@ -63,6 +62,7 @@ from zcu_tools.resources.entry import (
     ResultEntry,
     SavedPayload,
 )
+from zcu_tools.resources.entry.alias_table import AliasRow
 
 from tests.experiment._saving_support import SavingCfg, SavingResult
 from tests.gui._context_reads import capture_focus

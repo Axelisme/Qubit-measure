@@ -7,7 +7,6 @@ from pathlib import Path
 import pytest
 from zcu_tools.gui.event_bus import BaseEventBus
 from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputError
-from zcu_tools.gui.session.aliases import AliasRow
 from zcu_tools.gui.session.events import (
     AliasesChangedPayload,
     EntryDocumentsChangedPayload,
@@ -16,7 +15,9 @@ from zcu_tools.gui.session.services.context import ContextService
 from zcu_tools.gui.session.state import SessionState
 from zcu_tools.gui.session.types import SessionEnv
 from zcu_tools.resources.entry import ResultEntry, RoleResolutionError
+from zcu_tools.resources.entry.alias_table import AliasRow
 from zcu_tools.resources.entry.aliases import EntryAliases
+from zcu_tools.resources.entry.errors import AliasSyntaxError
 from zcu_tools.resources.waveform_assets import ArbWaveformDatabase
 
 from tests.gui._context_reads import capture_focus
@@ -65,6 +66,19 @@ def write_table(entry: ResultEntry, body: str, *, version: str = "1.0") -> None:
         f'format: zcu.aliases\nformat_version: "{version}"\naliases: {body}\n',
         encoding="utf-8",
     )
+
+
+def test_apply_translates_alias_syntax_error(tmp_path: Path) -> None:
+    context = service()
+    context.install_entry(entry_at(tmp_path))
+
+    with pytest.raises(
+        InvalidInputError, match="Alias 'driver' must reference an earlier row's field"
+    ) as caught:
+        context.apply_alias_rows((AliasRow("driver", "$driver.sense"),))
+
+    assert caught.value.reason_code == "alias_invalid"
+    assert isinstance(caught.value.__cause__, AliasSyntaxError)
 
 
 def test_list_apply_reopen_capture_storage_and_failed_save(

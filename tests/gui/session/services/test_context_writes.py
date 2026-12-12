@@ -15,7 +15,6 @@ from zcu_tools.core.waveform_format import validate_samples
 from zcu_tools.format_version import YamlMap, YamlValue
 from zcu_tools.gui.event_bus import BaseEventBus
 from zcu_tools.gui.expected_error import FailedPreconditionError
-from zcu_tools.gui.session.aliases import AliasRow
 from zcu_tools.gui.session.context_control import ContextControlPort
 from zcu_tools.gui.session.context_types import (
     DocumentSetRef,
@@ -41,6 +40,7 @@ from zcu_tools.resources.entry import (
     snapshot,
     writeback,
 )
+from zcu_tools.resources.entry.alias_table import AliasRow
 from zcu_tools.resources.waveform_assets import ArbWaveformDatabase
 
 from tests.gui._context_reads import capture_focus

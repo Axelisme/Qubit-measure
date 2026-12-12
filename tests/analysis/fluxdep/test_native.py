@@ -6,8 +6,8 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
-from zcu_tools.analysis.fluxdep import project_native_spectrum
-from zcu_tools.datafile import Axis, Container, ContainerAttrs, Variable
+from zcu_tools.analysis.fluxdep import native, project_native_spectrum
+from zcu_tools.datafile import Axis, Container, ContainerAttrs, LabberData, Variable
 
 
 @pytest.fixture
@@ -121,3 +121,73 @@ def test_invalid_projection_lists_all_variables_and_axis_units(
     message = str(caught.value)
     for candidate in ("chosen", "also_complex", "frequency [Hz]", "bias [A]"):
         assert candidate in message
+
+
+def test_labber_projection_returns_device_major_signals_and_mhz():
+    data = LabberData(
+        ("signal", "a.u.", np.array([[1j, 2j], [3j, 4j], [5j, 6j]])),
+        [
+            ("bias", "A", np.array([0.002, 0.001])),
+            ("frequency", "Hz", np.array([6e9, 4.125e9, 5e9])),
+        ],
+    )
+
+    result = native.project_labber_spectrum(data)
+
+    assert result.unit == "native"
+    np.testing.assert_array_equal(result.dev_values, [0.002, 0.001])
+    np.testing.assert_array_equal(result.freqs_mhz, [6000, 4125, 5000])
+    np.testing.assert_array_equal(result.signals, [[1j, 3j, 5j], [2j, 4j, 6j]])
+
+
+def test_labber_projection_transposes_legacy_axis_order():
+    data = LabberData(
+        ("signal", "a.u.", np.array([[1j, 3j, 5j], [2j, 4j, 6j]])),
+        [
+            ("frequency", "Hz", np.array([4.125e9, 5e9, 6e9])),
+            ("bias", "A", np.array([0.001, 0.002])),
+        ],
+    )
+
+    result = native.project_labber_spectrum(data, transpose=True)
+
+    np.testing.assert_array_equal(result.dev_values, [0.001, 0.002])
+    np.testing.assert_array_equal(result.freqs_mhz, [4125, 5000, 6000])
+    np.testing.assert_array_equal(result.signals, [[1j, 3j, 5j], [2j, 4j, 6j]])
+
+
+@pytest.mark.parametrize(
+    ("shape", "transpose"),
+    [((2, 3, 2), False), ((2, 3), False), ((3, 2), True)],
+)
+def test_labber_projection_rejects_shapes_that_do_not_match_axes(
+    shape: tuple[int, ...], transpose: bool
+) -> None:
+    device = ("bias", "A", np.array([0.002, 0.001]))
+    frequency = ("frequency", "Hz", np.array([6e9, 4.125e9, 5e9]))
+    data = LabberData(
+        ("signal", "a.u.", np.zeros(shape, dtype=np.complex128)),
+        [frequency, device] if transpose else [device, frequency],
+    )
+
+    with pytest.raises(ValueError, match="Labber z shape") as caught:
+        native.project_labber_spectrum(data, transpose=transpose)
+
+    message = str(caught.value)
+    assert f"shape {shape}" in message
+    assert "device axis length 2" in message
+    assert "frequency axis length 3" in message
+
+
+@pytest.mark.parametrize("axis_names", [[], ["bias"]])
+def test_labber_projection_reports_axes_when_frequency_is_missing(axis_names):
+    data = LabberData(
+        ("signal", "a.u.", np.array([1j, 2j])),
+        [(name, "A", np.array([0.001, 0.002])) for name in axis_names],
+    )
+
+    with pytest.raises(ValueError, match="axes") as caught:
+        native.project_labber_spectrum(data)
+
+    for name in axis_names:
+        assert name in str(caught.value)

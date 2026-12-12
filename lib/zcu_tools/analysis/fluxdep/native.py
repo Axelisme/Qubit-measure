@@ -1,4 +1,4 @@
-"""Explicit projection of generic native containers to a device-major spectrum."""
+"""Project native and Labber data to device-major spectra."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.typing import NDArray
 
-from zcu_tools.datafile import Container
+from zcu_tools.datafile import Container, LabberData
 
 
 @dataclass(frozen=True)
@@ -80,4 +80,42 @@ def project_native_spectrum(
             copy=True,
         ),
         unit=device.unit,
+    )
+
+
+# ADR-0072: datafile decodes the file; analysis owns spectrum projection.
+def project_labber_spectrum(
+    data: LabberData, *, transpose: bool = False
+) -> NativeSpectrum:
+    """Project a Labber grid whose inner axis is device and outer axis is Hz.
+
+    Labber stores signals frequency-major by default. Set transpose=True for
+    legacy files with the two axes swapped. Return detached arrays in
+    device-major order, with frequencies in MHz and device unit "native".
+    Fewer than two axes raise ValueError listing the axes found. The z grid
+    must be two-dimensional and match the two axis lengths in stored order;
+    a mismatch raises ValueError with the actual shape and both lengths.
+    """
+    if len(data.axes) < 2:
+        names = [axis.name for axis in data.axes]
+        raise ValueError(f"Labber spectrum requires two axes; found {names}")
+    device, frequency = data.axes[:2]
+    signals = np.asarray(data.z)
+    if transpose:
+        device, frequency = frequency, device
+    n_device, n_frequency = len(device.values), len(frequency.values)
+    expected_shape = (n_device, n_frequency) if transpose else (n_frequency, n_device)
+    if signals.shape != expected_shape:
+        raise ValueError(
+            f"Labber z shape {signals.shape} does not match device axis length "
+            f"{n_device} and frequency axis length {n_frequency} "
+            f"(expected shape {expected_shape})"
+        )
+    return NativeSpectrum(
+        dev_values=np.array(device.values, dtype=np.float64, copy=True),
+        freqs_mhz=np.asarray(frequency.values, dtype=np.float64) / 1e6,
+        signals=np.array(
+            signals if transpose else signals.T, dtype=np.complex128, copy=True
+        ),
+        unit="native",
     )

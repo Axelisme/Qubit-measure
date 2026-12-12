@@ -3,7 +3,6 @@
 from pathlib import Path
 
 import pytest
-from zcu_tools.gui.session.aliases import AliasRow, AliasTable
 from zcu_tools.gui.session.context_types import (
     ContextSourceFault,
     ContextSourceUnavailableError,
@@ -15,6 +14,7 @@ from zcu_tools.gui.session.expression import (
 )
 from zcu_tools.gui.session.types import DocumentSetCapture, RoleBinding
 from zcu_tools.resources.entry import ComponentSchema, RoleResolutionError
+from zcu_tools.resources.entry.alias_table import AliasRow, AliasTable
 
 from tests.gui.app.measure._cfg_fakes import parameter_capture
 

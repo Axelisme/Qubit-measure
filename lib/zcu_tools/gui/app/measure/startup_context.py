@@ -19,7 +19,6 @@ from zcu_tools.gui.app.measure.events.startup import STARTUP_ORIGIN
 from zcu_tools.gui.app.measure.services.tab_control import TabControlPort
 from zcu_tools.gui.app.measure.services.tab_input import StartupTab, TabInput
 from zcu_tools.gui.event_bus import BaseEventBus
-from zcu_tools.gui.session.aliases import AliasRow
 from zcu_tools.gui.session.context_control import ContextControlPort
 from zcu_tools.gui.session.context_types import (
     CommandOrigin,
@@ -37,6 +36,7 @@ from zcu_tools.gui.session.services.connection import (
 )
 from zcu_tools.gui.session.services.device import DeviceService, DeviceSnapshot
 from zcu_tools.gui.session.types import SocCfgHandle, SocHandle
+from zcu_tools.resources.entry.alias_table import AliasRow
 
 
 def simulation_workers(cpu_count: int | None) -> int:

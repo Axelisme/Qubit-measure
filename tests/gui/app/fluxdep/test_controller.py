@@ -9,6 +9,7 @@ import pytest
 from zcu_tools.analysis.flux import ComponentFluxContext, DevicePeriod, FluxFrame
 from zcu_tools.analysis.fluxdep.search import ParamBounds
 from zcu_tools.gui.app.fluxdep.controller import Controller
+from zcu_tools.gui.app.fluxdep.core import ComponentExportPlan, FluxWritebackReceipt
 from zcu_tools.gui.app.fluxdep.event_bus import (
     ActiveSpectrumChangedPayload,
     Payload,
@@ -17,10 +18,6 @@ from zcu_tools.gui.app.fluxdep.event_bus import (
     SpectrumAddedPayload,
     SpectrumChangedPayload,
     SpectrumRemovedPayload,
-)
-from zcu_tools.gui.app.fluxdep.export_plan import (
-    ComponentExportPlan,
-    FluxWritebackReceipt,
 )
 from zcu_tools.gui.app.fluxdep.state import FluxDepState
 from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputError
@@ -92,8 +89,8 @@ def unit_checked_controller(fluxonium_entry):
         )
     )
     ctrl.configure_export(
-        lambda _model, points: ComponentExportPlan(
-            {"EL": points.flux_period}, FluxWritebackReceipt("written", "coil", None)
+        lambda _model, spectrum: ComponentExportPlan(
+            {"EL": spectrum["period"]}, FluxWritebackReceipt("written", "coil", None)
         )
     )
     yield ctrl

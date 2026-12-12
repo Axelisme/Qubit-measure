@@ -5,10 +5,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 from zcu_tools.datafile import LabberData
-from zcu_tools.gui.app.fluxdep.services.load import (
-    LoadService,
-    transpose_spectrum_data,
-)
+from zcu_tools.gui.app.fluxdep.services.load import LoadService
 from zcu_tools.gui.app.fluxdep.state import (
     AlignmentPublication,
     FluxDepState,
@@ -128,8 +125,11 @@ def test_non_2d_native_load_is_nominal_invalid_input(tmp_path):
         [("Device", "native", np.arange(3))],
     ).save(str(tmp_path / "trace"))
     st = FluxDepState()
-    with pytest.raises(InvalidInputError) as caught:
+    with pytest.raises(
+        InvalidInputError, match="Labber spectrum requires two axes"
+    ) as caught:
         LoadService(st).load_spectrum(path, "OneTone")
+    assert path in str(caught.value)
     assert caught.value.reason_code == "spectrum_not_2d"
     assert st.spectrums == {}
     assert st.version.snapshot() == {}
@@ -145,16 +145,6 @@ def test_native_load_io_failure_remains_unexpected(tmp_path):
 
 
 # --- transpose -------------------------------------------------------------
-
-
-def test_transpose_spectrum_data_swaps_axes_and_signal():
-    z = np.arange(6, dtype=np.complex128).reshape(2, 3)  # (x=2, y=3)
-    x = np.array([0.0, 1.0])
-    y = np.array([10.0, 20.0, 30.0])
-    z2, x2, y2 = transpose_spectrum_data(z, x, y)
-    np.testing.assert_array_equal(z2, z.T)  # (3, 2)
-    np.testing.assert_array_equal(x2, y)  # x ← old y
-    np.testing.assert_array_equal(y2, x)  # y ← old x
 
 
 def test_load_transpose_recovers_canonical_axes(transposed_spectrum_hdf5):

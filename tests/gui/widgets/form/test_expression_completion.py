@@ -12,12 +12,13 @@ import pytest
 from qtpy.QtCore import Qt
 from qtpy.QtWidgets import QApplication, QPushButton, QVBoxLayout, QWidget
 from zcu_tools.gui.form import Display, FormEnv, FormInput, FormModel, FormState
-from zcu_tools.gui.session.aliases import AliasRow, ResolvedAliasRow
+from zcu_tools.gui.session.aliases import ResolvedAliasRow
 from zcu_tools.gui.session.context_types import DocumentSetRef
 from zcu_tools.gui.session.parameters import DocumentSetCapture, RoleBinding
 from zcu_tools.gui.widgets.form import FormEditor
 from zcu_tools.resources.context.library import LibrarySnapshot, ModuleLibraryDocument
 from zcu_tools.resources.entry import ComponentSchema
+from zcu_tools.resources.entry.alias_table import AliasRow
 from zcu_tools.resources.entry.schema import (
     ParameterContent,
     ParameterDocument,

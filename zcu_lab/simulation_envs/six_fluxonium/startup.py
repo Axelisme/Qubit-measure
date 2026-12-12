@@ -8,9 +8,9 @@ from shlex import quote
 from pydantic import TypeAdapter
 from zcu_tools.format_version import YamlMap
 from zcu_tools.gui.app.measure.startup_context import StartupContext, simulation_workers
-from zcu_tools.gui.session.aliases import AliasRow
 from zcu_tools.program import load_soccfg
 from zcu_tools.resources.entry import DestinationExistsError, load_entry_template
+from zcu_tools.resources.entry.alias_table import AliasRow
 from zcu_tools.simulators.six_fluxonium.environment import six_fluxonium
 from zcu_tools.simulators.startup import install_simulation_soc
 

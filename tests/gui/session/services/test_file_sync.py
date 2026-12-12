@@ -7,7 +7,6 @@ import pytest
 from zcu_tools.format_version import YamlValue
 from zcu_tools.gui.event_bus import BaseEventBus
 from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputError
-from zcu_tools.gui.session.aliases import AliasRow
 from zcu_tools.gui.session.context_types import FileRevision
 from zcu_tools.gui.session.events import (
     AliasesChangedPayload,
@@ -16,6 +15,7 @@ from zcu_tools.gui.session.events import (
 )
 from zcu_tools.gui.session.services.context import ContextService
 from zcu_tools.resources.entry import ResultEntry
+from zcu_tools.resources.entry.alias_table import AliasRow
 
 from tests.gui._context_reads import capture_focus
 

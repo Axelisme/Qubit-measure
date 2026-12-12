@@ -39,11 +39,25 @@ status: accepted
 | `apps`、`mcp_servers`（repo 根目錄） | GUI 與 MCP 組合根，注入 lab 定義與 GUI module 名稱 | framework 與 lab 的可重用實作 |
 | `zcu_lab`（repo 根目錄） | 具體實驗、recipes 與 GUI、Notebook 附件 | 離線遷移的對照與宣告，這些放 `migrations/` |
 
+不依賴 Qt、也不持有 GUI 狀態的物件，GUI 以外的呼叫端也需要時：
+
+- notebook、mcp 或下層能力模組需要的，放進它所屬的能力模組。
+- 只有 GUI 與 GUI 以外的腳本、agent 或 `zcu_lab` 需要，而且服務某個 GUI app 流程的，放在該 app 的 `core` 子模組。`core` 不 import Qt、GUI state、session、controller、UI 或 GUI 錯誤型別，由 import-linter contract 檢查。
+
 **例子。** 從板子 YAML 建 QickConfig 用 `program.load_soccfg`，已解碼的 mapping 用 `program.build_soccfg`。如果要查 FTF 或 single_fluxonium 某次演化的 Engine 輸入、逐列 routes、seed、每輪 DC、model identity 或當時有效設定，開 `numerics.debug_capture` 後讀 manifest。見[模擬器的 debug capture](../../lib/zcu_tools/simulators/README.md#debug-capture)。
 
 **邊界。** 需要更多除錯資訊就補 manifest，不為了重播重建舊數值路徑。設定與機制的分工見[下一節](#框架機制與模型參數)。
 
+**否決的選項。**
+
+- 只在本次搬移使用中性物件的放置規則。後續新增的中性物件仍會缺少共同準則。
+- 要求本次一併清理全庫既有違例。全庫邊界整理不屬於腳本能力的補齊，另案處理。
+- 把所有中性物件放進下層能力模組。只服務 app 的規則會反向耦合到下層。
+- 把所有 GUI 衍生的中性物件放進 app 的 `core`。Notebook 等下層呼叫端不能匯入 GUI，便無法使用共用 alias 表。
+
 **依據。** Package 定位出自 2026-10-04 的使用者討論，原始討論未入庫。2026-11-18，使用者：「你需要的资讯应该本身就在 dump 的结果里了。如果你会需要 replace 多余的资讯、多余的算法，那就是你 dump 的资料不够多嘛。」見[移除 private replay](../discussions/2026-11-18-remove-private-replay.md)。
+
+使用者 2026-12-12 裁定中性物件的兩支放置規則。談到把只服務 GUI app 流程的中性物件移到其他模組時，使用者指出：「丢到其他模块可能会让跨模块耦合变得比较严重。」原始討論未入庫。
 
 ### 框架機制與模型參數
 
@@ -161,7 +175,7 @@ GUI 為 writeback 檢查有限值或整理摘要不算分析。發布前 `summar
 
 **例子。** `live_line(ax)` 掛在指定 axes，作者在 decorator 本體回傳 `line.set(xs, signals)` 的 changed artists。Show 前只修改 artists，不 refresh 或載入 ipympl。後續 `fig.show()` 或 `finish(present=True)` 呈現最新圖。Lifetime、deepcopy、artist 歸屬、refresh 及失敗行為見[原生 matplotlib 更新](../../lib/zcu_tools/plotting/README.md#原生-matplotlib-更新)；其他 live 工具和資料格式見 [lab 的即時圖工具](../../zcu_lab/v2/README.md#即時圖工具)。
 
-**邊界。** Lab helper 在 caller thread 更新，不建圖、不加標籤或標題、不 refresh、不 present，也不綁 Plots lifetime。Helper 與 decorator 不登記 axes 或檢查佔用；共用 axes 由作者協調 artists、autoscale 和色階。混合回傳只 refresh 已呈現的圖；外來圖即使未呈現也拒絕。Notebook／Qt host 的 refresh 前提不變。Fluxdep 的非均勻底圖由其私有 renderer 處理，不依賴 lab 工具；Singleshot 專屬分類圖留在 lab，Amp／Len Rabi 的 joint-fit 診斷圖由各自的 lab core 擁有，數值 owner 不搬動。[GE 模型 histogram](../../lib/zcu_tools/experiment/README.md#ge-模型診斷) 由 experiment 的 `fitting_ge_and_plot` 繪製，不屬於 Rabi joint-fit 診斷圖移入 lab 的範圍。獨立 liveplot plotter／backend、reference marker、錄影以及 LiveUpdate、字串圖名 draw 和舊 helper 均不再使用。依賴仍為 lab → plotting，由 C8、C15、C16 保護。
+**邊界。** Lab helper 在 caller thread 更新，不建圖、不加標籤或標題、不 refresh、不 present，也不綁 Plots lifetime。Helper 與 decorator 不登記 axes 或檢查佔用；共用 axes 由作者協調 artists、autoscale 和色階。混合回傳只 refresh 已呈現的圖；外來圖即使未呈現也拒絕。Notebook／Qt host 的 refresh 前提不變。Fluxdep 的非均勻底圖由專用 renderer `plotting.fluxdep.fit.plot_spectrum_backgrounds` 處理，不依賴 lab 工具；Singleshot 專屬分類圖留在 lab，Amp／Len Rabi 的 joint-fit 診斷圖由各自的 lab core 擁有，數值 owner 不搬動。[GE 模型 histogram](../../lib/zcu_tools/experiment/README.md#ge-模型診斷) 由 experiment 的 `fitting_ge_and_plot` 繪製，不屬於 Rabi joint-fit 診斷圖移入 lab 的範圍。獨立 liveplot plotter／backend、reference marker、錄影以及 LiveUpdate、字串圖名 draw 和舊 helper 均不再使用。依賴仍為 lab → plotting，由 C8、C15、C16 保護。
 
 **依據。** 2026-10-24，使用者：「框架與機制留在lib可以，live_line的定位應該是工具，可按需求擴充，但放在lib裡很難改。以及liveplot模塊應該可以考慮刪除，我以為plotting已經取代他了。」2026-10-30，使用者：「畫圖採用建議，但名字叫live不太好懂」、「@plots.on_plot_thread好了，隱藏執行線程的機制資訊可能在某些時候造成難以發現的bug」和「我也傾向後者，live_line只是本地執行緒的」。2026-11-01，全實驗完成 owner 更新和 lab helper 遷移。原裁決未附入庫討論，見 Git `8ba70ea3b`、`0a56d4bac` 與 `f44a7c8e9`。
 
@@ -316,13 +330,29 @@ Adapter 的 writeback 只從 Run／Load capture 解析 `$mux.resonators` 和成�
 
 ### 分析 app 的 entry/component owner
 
-**規則。** Fluxdep／dispersive 共用 `gui.app.analysis_project` 的 entry／target 選擇、EntryDialog 與 CLI。兩個 app 都只接受 fluxonium 類目標。`analysis.fluxdep` 擁有 Container 到 native 光譜的數值投影；`gui.app.analysis_project` 擁有 native source 讀取、variable／axis 預選與 dialog mechanics。Predictor 與 dispersive 格式由 resources 擁有。
+**規則。** Fluxdep 與 dispersive 共用讀檔、光譜投影及 fluxonium 目標判斷。腳本使用同一套 helper，不必啟動 GUI。
 
-**例子。** Roots 經 lab 描述把 kind registrar 交給 analysis behavior。Behavior 先註冊，再依 `project_root` 下的 `result/` 與 `Database/` 開既有 ResultEntry；省略 component 時用 global `qubit` alias，缺失或錯誤則由 dialog 要求明選，不自選第一筆。Fluxdep 匯出 predictor 並更新 global 已宣告欄位，以 `record_analysis` 留 ledger；dispersive 讀 entry-local predictor，匯出獨立 artifact。介面見 [analysis project README](../../lib/zcu_tools/gui/app/analysis_project/README.md)。Caller 明示 variable、device_axis，`project_native_spectrum` 驗 2-D 複數資料和另一軸的頻率單位並轉成 MHz，兩 app 不各猜布局。
+- `datafile.read_spectrum_source` 讀取 native source。`analysis.fluxdep.native` 將已讀取的 Container 或 Labber 資料投影成光譜。
+- `resources.entry` 擁有 `AliasTable` 與 `AliasRow`，見 [ADR-0063〈Global 與 point alias 表〉](0063-persistence-ownership.md#global-與-point-alias-表)。Alias 表不組裝分析目標，也不判斷元件 kind。
+- `gui.app.analysis_project.core` 的 `fluxonium_components` 是框架唯一判斷 fluxonium kind 的地方。兩個 app 都只接受 fluxonium 類目標。
+- `gui.app.fluxdep.core` 擁有 `export_fluxdep_fit`、匯出 planner 與收據型別、`require_export_unit`，以及 `component_flux_context` 和 `ComponentFluxProvider`。Predictor 與 dispersive 的檔案格式仍由 `resources` 擁有。
+- `gui.app.analysis_project` 的其餘模組組裝 `AnalysisEntry` 與 `AnalysisTarget`，處理 CLI、`EntryDialog`、`NativeSpectrumDialog` 及變數和軸的預選。`gui.app.fluxdep` 的其餘模組檢查 fit state，並從 GUI state 組裝結果圖與 helper 的輸入。
 
-**邊界。** 舊 chip／qubit 目錄由 migrations 處理，app 不相容讀取、不呼叫 Database Save。Notebook 的 `params.json` 仍歸 `resources.qubit_params`，不是 app 的 fallback。Native source dialog 只接 caller 的 device choices，不取 component 或 predictor，不含 fluxdep 的 Type、Inherit 或 overlay。Framework 不 import lab。共用 GUI、session、remote、measure、workflows 不依賴分析 owner，由 `shared-no-analysis-project` 檢查。`nearest_existing` 歸 `gui.widgets.file_dialog`，不由分析 owner re-export。
+**例子。** GUI 依 `project_root` 的路徑慣例開 entry，再選 component。未明選 component 時，GUI 以 global `qubit` alias 作預設，缺失或無效則由 dialog 要求明選。匯出時，GUI 檢查 fit 是否存在、是否過期及有無對齊譜，再把 `target.resource`、`target.component` 及對齊後的光譜交給 `export_fluxdep_fit`。腳本可直接傳入 `ResultEntry`、元件名稱與對齊後的光譜，不必建立 `AnalysisTarget` 或 `AlignmentPublication`。
 
-**依據。** 2026-10-20，原裁決記為「新增 gui/app/analysis_project/ 共用過渡 owner」。2026-10-20，使用者：「1B可以，2要，3讓migrations裡支援遷移，工具本身不兼容」。2026-10-23，使用者：「fluxdep／dispersive 維持 fluxonium 專用」。Native 光譜的分工由 advisor 於 2026-10-27 依同日授權「C也是，可以直接派」代裁，未見使用者覆核這項分工的紀錄。原裁決未附入庫討論，見 Git `e9b408317`、`be108f5d2`、`257e8cc3a`。
+**邊界。** 這是兩個分析 app 的長期分工。兩個 `core` 各以一條 import-linter contract 落實[模組定位](#模組定位)的限制，並禁止 import 同一個 app 的其他模組。`gui.app.fluxdep.core` 可依賴 `gui.app.analysis_project.core`。共用 GUI、session、remote、measure 與 workflows 不依賴分析 owner，由 `shared-no-analysis-project` 檢查。Framework 不 import lab。舊 chip／qubit 目錄由 `migrations` 處理，app 不做相容讀取、不呼叫 Database Save，也不以 Notebook 的 `params.json` 作 fallback。`NativeSpectrumDialog` 只接收 caller 提供的裝置選項，不讀 component 或 predictor，也不處理 fluxdep 的 Type、Inherit 或 overlay。`nearest_existing` 仍歸 `gui.widgets.file_dialog`。
+
+**否決的選項。**
+
+- 讓腳本透過 GUI state 匯出。腳本只需要資源、元件與分析結果，不需要 GUI 的選擇或發布狀態。
+- 把所有中性物件都移到下層能力模組。只服務 app 流程的 helper 若分散到其他模組，會把 app 規則帶到下層。
+- 在 fluxdep 匯出模組定義 fluxonium kind。Dispersive 會經由共用選擇邏輯間接依賴 fluxdep 的匯出規則。
+- 由 lab 注入 fluxonium kind pattern。兩個 app 的啟動、lab 組裝與腳本匯出都得多傳一項共用判斷。
+- 把 alias 表也放在分析 app 的 `core`。Notebook 不能匯入 GUI，因而無法共用持久化所需的語法。
+
+**依據。** 使用者 2026-10-20 裁定先建立 `gui.app.analysis_project` 作為共用過渡 owner。使用者 2026-10-23 裁定元件範圍。Native 光譜的舊分工由 advisor 於 2026-10-27 代裁，使用者當時未覆核。原始討論未入庫，見 Git `e9b408317`、`be108f5d2`、`257e8cc3a`。
+
+使用者 2026-12-12 裁定，取代 2026-10-27 由 `gui.app.analysis_project` 讀取 native source 的分工。使用者提出理由：「一致性與架構紀律很重要」。原始討論未入庫。
 
 ### Device snapshot 標量的解讀 owner
 

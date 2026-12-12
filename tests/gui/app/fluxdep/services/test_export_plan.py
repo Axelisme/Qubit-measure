@@ -5,14 +5,14 @@ from pathlib import Path
 
 import pytest
 from zcu_tools.analysis.flux import ComponentFluxContext, DevicePeriod, FluxFrame
+from zcu_tools.analysis.fluxdep.models import SpectrumResult
 from zcu_tools.gui.app.analysis_project.entry import AnalysisTarget
 from zcu_tools.gui.app.analysis_project.selection import AnalysisSelection
-from zcu_tools.gui.app.fluxdep.export_plan import (
+from zcu_tools.gui.app.fluxdep.core import (
     ComponentExportPlan,
     FluxWritebackReceipt,
 )
 from zcu_tools.gui.app.fluxdep.services.fit import FitService
-from zcu_tools.gui.app.fluxdep.state import AlignmentPublication
 from zcu_tools.gui.expected_error import FailedPreconditionError
 from zcu_tools.resources.entry import ResultEntry, component_registry, snapshot
 from zcu_tools.resources.entry.schema import ComponentSchema
@@ -118,8 +118,8 @@ def test_predictor_skip_retains_component_plan_and_ledger(
     )
     service = FitService(state)
     service.configure_export(
-        lambda _model, points: ComponentExportPlan(
-            {"calibration": -points.flux_period},
+        lambda _model, spectrum: ComponentExportPlan(
+            {"calibration": -spectrum["period"]},
             FluxWritebackReceipt("written", "swept", None),
         )
     )
@@ -139,7 +139,7 @@ def test_predictor_skip_retains_component_plan_and_ledger(
         "unnamed": "unnamed_device",
     }[case] in reason
     assert receipt.flux_writeback == FluxWritebackReceipt("written", "swept", None)
-    assert not export_target.predictor_path.exists()
+    assert not list(export_target.resource.predictors_path.glob("*.json"))
     model = (
         snapshot(export_target.resource.parameters()).components["Qcal"].model_dump()
     )
@@ -201,7 +201,7 @@ def test_used_snapshot_unit_mismatch_fails_before_export(
     with pytest.raises(ValueError, match=f"coil.*{actual_unit}.*{expected_unit}"):
         service.export_params_receipt()
 
-    assert not export_target.predictor_path.exists()
+    assert not list(export_target.resource.predictors_path.glob("*.json"))
     assert (
         snapshot(export_target.resource.parameters())
         .components["Qcal"]
@@ -241,8 +241,8 @@ def test_component_period_rejects_axis_unit_mismatch_even_when_predictor_skips(
     service = FitService(state)
     service.configure_flux_context(lambda _model: context)
     service.configure_export(
-        lambda _model, points: ComponentExportPlan(
-            {"calibration": -points.flux_period},
+        lambda _model, spectrum: ComponentExportPlan(
+            {"calibration": -spectrum["period"]},
             FluxWritebackReceipt("written", "swept", None),
         )
     )
@@ -256,7 +256,7 @@ def test_component_period_rejects_axis_unit_mismatch_even_when_predictor_skips(
         snapshot(export_target.resource.parameters()).components["Qcal"].model_dump()
     )
     assert (model["calibration"], model["EJ"]) == (0.0, None)
-    assert not export_target.predictor_path.exists()
+    assert not list(export_target.resource.predictors_path.glob("*.json"))
     assert export_target.resource.ledger.read_events_snapshot() == ()
 
 
@@ -282,7 +282,7 @@ def test_invalid_present_other_scalar_fails_before_any_export_output(
     with pytest.raises(ValueError, match="coil"):
         service.export_params_receipt()
 
-    assert not export_target.predictor_path.exists()
+    assert not list(export_target.resource.predictors_path.glob("*.json"))
     assert (
         snapshot(export_target.resource.parameters())
         .components["Qcal"]
@@ -312,16 +312,19 @@ def test_single_device_accepts_absent_or_empty_snapshot(
 def test_skipped_predictor_leaves_existing_output_untouched(
     export_target: AnalysisTarget,
 ) -> None:
-    export_target.predictor_path.parent.mkdir(parents=True)
-    export_target.predictor_path.write_bytes(b"previous dataset predictor")
     service = FitService(aligned_export_state(export_target))
     service.configure_export(skip_calibration)
+    service.configure_flux_context(synthetic_flux_context)
+    previous = service.export_params_receipt()
+    assert previous.savepath is not None
+    path = Path(previous.savepath)
+    before = path.read_bytes()
     service.configure_flux_context(lambda _model: ComponentFluxContext(None, None, {}))
 
     receipt = service.export_params_receipt()
 
     assert receipt.savepath is None
-    assert export_target.predictor_path.read_bytes() == b"previous dataset predictor"
+    assert path.read_bytes() == before
 
 
 @pytest.mark.parametrize("missing", [True, False])
@@ -339,7 +342,7 @@ def test_context_provider_failure_precedes_output(
     with pytest.raises(ValueError, match="Qcal.*qubit/fluxonium/export"):
         service.export_params_receipt()
 
-    assert not export_target.predictor_path.exists()
+    assert not list(export_target.resource.predictors_path.glob("*.json"))
     assert (
         snapshot(export_target.resource.parameters())
         .components["Qcal"]
@@ -353,14 +356,14 @@ def test_export_applies_injected_calibration_and_retains_predictor_and_ledger(
 ) -> None:
     target = export_target
     state = aligned_export_state(target)
-    calls: list[tuple[str, AlignmentPublication]] = []
+    calls: list[tuple[str, float, float, str]] = []
 
-    def plan(
-        model: ComponentSchema, points: AlignmentPublication
-    ) -> ComponentExportPlan:
-        calls.append((model.kind, points))
+    def plan(model: ComponentSchema, spectrum: SpectrumResult) -> ComponentExportPlan:
+        calls.append(
+            (model.kind, spectrum["offset"], spectrum["period"], spectrum["device"])
+        )
         return ComponentExportPlan(
-            {"calibration": points.flux_int},
+            {"calibration": spectrum["period"]},
             FluxWritebackReceipt("written", "synthetic-bias", None),
         )
 
@@ -373,13 +376,10 @@ def test_export_applies_injected_calibration_and_retains_predictor_and_ledger(
         snapshot(target.resource.parameters())
         .components["Qcal"]
         .model_dump()["calibration"]
-        == 1.7
+        == 2.0
     )
     assert calls == [
-        (
-            "qubit/fluxonium/export",
-            AlignmentPublication(flux_int=1.7, flux_half=0.7, flux_period=2.0),
-        )
+        ("qubit/fluxonium/export", pytest.approx(0.15), 2.0, "unnamed_device")
     ]
     assert receipt.flux_writeback == FluxWritebackReceipt(
         "written", "synthetic-bias", None
@@ -418,7 +418,7 @@ def test_export_policy_failure_precedes_output(
     export_target: AnalysisTarget, missing_planner: bool
 ) -> None:
     def reject(
-        _model: ComponentSchema, _points: AlignmentPublication
+        _model: ComponentSchema, _spectrum: SpectrumResult
     ) -> ComponentExportPlan:
         raise ValueError("invalid synthetic calibration")
 
@@ -429,7 +429,7 @@ def test_export_policy_failure_precedes_output(
     diagnostic = "planner is not configured" if missing_planner else "invalid synthetic"
     with pytest.raises(expected, match=diagnostic):
         service.export_params_receipt()
-    assert not export_target.predictor_path.exists()
+    assert not list(export_target.resource.predictors_path.glob("*.json"))
     assert (
         snapshot(export_target.resource.parameters())
         .components["Qcal"]

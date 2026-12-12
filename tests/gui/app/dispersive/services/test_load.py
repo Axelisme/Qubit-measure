@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+from zcu_tools.datafile import LabberData
 from zcu_tools.gui.app.dispersive.services.load import LoadService
 from zcu_tools.gui.app.dispersive.state import DispersiveState, FluxoniumInputs
 from zcu_tools.resources.predictor_file import PredictorFlux
@@ -37,6 +38,21 @@ def test_load_onetone_writes_entry_in_ghz(onetone_hdf5):
     np.testing.assert_allclose(raw["freqs"], freqs_ghz)  # GHz, not Hz
     np.testing.assert_allclose(raw["dev_values"], dev_values)
     assert raw["signals"].shape == signals.shape
+
+
+def test_load_onetone_reports_labber_projection_reason(tmp_path):
+    path = LabberData(
+        ("Signal", "a.u.", np.ones(3, dtype=np.complex128)),
+        [("Device", "native", np.arange(3))],
+    ).save(str(tmp_path / "trace"))
+    state = DispersiveState()
+    state.set_fit_inputs(_inputs())
+
+    with pytest.raises(ValueError, match="Labber spectrum requires two axes") as caught:
+        LoadService(state).load_onetone(path)
+
+    assert path in str(caught.value)
+    assert state.onetone is None
 
 
 def test_load_onetone_derives_flux_from_recorded_predictor(onetone_hdf5):

@@ -15,7 +15,6 @@ from zcu_tools.gui.app.measure.startup_context import (
     StartupSetup,
     simulation_workers,
 )
-from zcu_tools.gui.session.aliases import AliasRow
 from zcu_tools.gui.session.context_types import LibraryChange
 from zcu_tools.program import load_soccfg
 from zcu_tools.resources.context.library import ModuleLibrary
@@ -24,6 +23,7 @@ from zcu_tools.resources.entry import (
     EntryTemplate,
     load_entry_template,
 )
+from zcu_tools.resources.entry.alias_table import AliasRow
 from zcu_tools.resources.predictor_file import (
     PredictorFile,
     PredictorFlux,

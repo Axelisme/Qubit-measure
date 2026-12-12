@@ -41,9 +41,12 @@ Module `README.md` 專指 `lib/` 與 `tests/` 子目錄中的高層 cheat-sheet�
 
 - Module README 列出管轄它的 ADR，以 `ADR-NNNN` 引用；沒有 ADR 管轄時寫明沒有。程式碼受某篇 ADR 約束的位置，以註解引用 `ADR-NNNN`。
 - 文件指向程式碼時連到檔案或寫出名稱，不釘行號：`#L123` 會隨編輯錯位。
+- ADR 或其他文件寫明某模組擁有、驗證、解析或讀取什麼時，寫出該模組的 import 路徑或符號名稱。例如寫「`resources.entry.AliasTable` 驗證有序表語法」，不只寫「session 擁有」。搬動或改名時，`tools/doc_relations.py` 可用名稱與路徑搜尋這段。
 - 改動 tracked 程式碼後、交付前，執行 `tools/doc_relations.py <base>`。它列出相關文件（改動路徑上的 README、這些 README 與改動程式引用的 ADR、引用同一批 ADR 的其他文件），以及提到被刪除、改名或改動的名稱與檔案路徑的文件行。文件對被改對象另有稱呼時，用 `--term` 補上。每一筆給一個處置：無關、已一致、已更新。用法見 [tools/README.md](../tools/README.md#document-relations)。
 - `tools/doc_relations.py --check` 檢查相對連結的目標和 `ADR-NNNN` 是否存在，也檢查 Markdown 連結的錨點，包括同頁連結。
 - Gate 執行 [`tools/check_doc_examples.py`](../tools/README.md#markdown-python-examples) 檢查 Python 範例；無法對現行程式檢查的程式碼區塊標為 `python fragment`。
+
+Owner 搜尋規則由使用者 2026-12-12 裁定。使用者指出：「会出现这种忘记讲的，有可能是文档的连结关系没有做好，导致遗漏。」原始討論未入庫。
 
 ## 文檔組織與搜尋
 

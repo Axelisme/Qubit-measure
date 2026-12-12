@@ -14,7 +14,6 @@ from zcu_tools.gui.form import (
     FormPath,
     FormState,
 )
-from zcu_tools.gui.session.aliases import AliasRow
 from zcu_tools.gui.session.context_types import (
     ContextSourceFault,
     ContextSourceUnavailableError,
@@ -22,6 +21,7 @@ from zcu_tools.gui.session.context_types import (
 )
 from zcu_tools.gui.session.parameters import DocumentSetCapture
 from zcu_tools.resources.context.library import LibrarySnapshot, ModuleLibraryDocument
+from zcu_tools.resources.entry.alias_table import AliasRow
 from zcu_tools.resources.entry.schema import ParameterDocument, ParameterGeneral
 
 from tests.gui._form_converters import RebuildingForm
