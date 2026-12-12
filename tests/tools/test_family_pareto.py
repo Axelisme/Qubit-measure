@@ -56,6 +56,7 @@ from tools.family_pareto_results import (
     dominance,
     timing_equivalents,
 )
+from tools.family_pareto_scenarios import make_real_inputs
 
 
 def test_three_modes_time_five_samples_and_exclude_setup_warmup_clear() -> None:
@@ -1149,6 +1150,31 @@ def test_policy_does_not_allow_an_unpinned_fallback_to_masquerade_as_success() -
 
     with pytest.raises(RuntimeError, match="pinned t4 did not execute exclusively"):
         measure_policy(item, "t4", ReferenceResult(density, 0), opener=wrong_session)
+
+
+def test_completed_floquet_policy_produces_samples_for_integer_long_pair() -> None:
+    (item,) = make_real_inputs("feature_multitone_rwa_integer_long_pair")
+    density = np.eye(2, dtype=np.complex128)[None] / 2
+    evolution = EvolutionResult(
+        np.array([0]),
+        density,
+        PathDiagnostics(
+            segments_by_kernel={"floquet": 1},
+            duration_ns_by_kernel={"floquet": 512.0},
+            routing={"floquet": FamilyRouting(rows=1, duration_ns=512.0)},
+        ),
+    )
+
+    @contextmanager
+    def session(item: Input, family: str) -> Generator[EngineSession]:
+        yield EngineSession(lambda: evolution, lambda: None)
+
+    result = measure_policy(
+        item, "floquet", ReferenceResult(density, 0), opener=session
+    )
+
+    assert result.status == "qualified"
+    assert result.modes[0].samples[0].paths == {"floquet": 1}
 
 
 def test_policy_uses_target_companions_instead_of_default_and_freezes_them() -> None:

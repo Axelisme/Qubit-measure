@@ -208,6 +208,7 @@ def b2_ftf_input(*, sampled: bool) -> Input:
     )
 
 
+# ADR-0078 (Family retention) governs the following FTF advantage candidates.
 def multitone_rwa_ftf_gaussian_scan_input() -> Input:
     """Declare 24 weak, resonant Gaussian pairs on distinct FTF charge ports.
 

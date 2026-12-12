@@ -102,15 +102,11 @@ def test_scan_points_keep_complete_independent_pulse_coordinates() -> None:
 
 
 def test_period_table_band_reuse_builds_independent_resonant_gaussians() -> None:
-    (item,) = make_real_inputs("feature_period_table_band_reuse")
-    scene = item.build()
-    with closing(scene.source):
-        model = scene.source.model((0,))
-    batch = scene.batch
+    model, batch = _built_feature("feature_period_table_band_reuse")
     (track,) = batch.tracks
     (drive,) = model.drives
     assert track.port == drive.name == "charge"
-    matrix_element = abs(drive.in_phase_ghz[3, 0] + 1j * drive.quadrature_ghz[3, 0]) / 2
+    matrix_element = _ground_transition_element_ghz(drive, 3)
     np.testing.assert_allclose(
         track.amplitude * matrix_element, np.linspace(0.00050, 0.00043, 96)
     )
@@ -142,12 +138,18 @@ def _built_feature(
         return scene.source.model(level), scene.batch
 
 
+def _ground_transition_element_ghz(drive: SecularDrive, upper: int) -> float:
+    return float(
+        abs(drive.in_phase_ghz[upper, 0] + 1j * drive.quadrature_ghz[upper, 0]) / 2
+    )
+
+
 def test_common_frame_builds_two_same_port_plateaus_at_the_shot_origin() -> None:
     model, batch = _built_feature("feature_common_frame_same_port")
     pump, probe = batch.tracks
     (drive,) = model.drives
     assert pump.port == probe.port == drive.name == "charge"
-    matrix_element = abs(drive.in_phase_ghz[1, 0] + 1j * drive.quadrature_ghz[1, 0]) / 2
+    matrix_element = _ground_transition_element_ghz(drive, 1)
     np.testing.assert_allclose(
         [pump.amplitude[0] * matrix_element, probe.amplitude[0] * matrix_element],
         [0.0005, 0.00005],
@@ -179,9 +181,7 @@ def test_multitone_gate_builds_phase_scanned_gaussians_on_distinct_ports() -> No
         strict=True,
     ):
         assert track.port == drive.name
-        matrix_element = (
-            abs(drive.in_phase_ghz[1, 0] + 1j * drive.quadrature_ghz[1, 0]) / 2
-        )
+        matrix_element = _ground_transition_element_ghz(drive, 1)
         np.testing.assert_allclose(track.amplitude * matrix_element, 0.0025)
         np.testing.assert_allclose(track.frequency_ghz - gap, detuning, atol=1e-12)
         np.testing.assert_allclose(track.phase_rad[[0, 1, -1]], phases, atol=1e-12)
@@ -200,7 +200,7 @@ def test_single_tone_gate_builds_long_resonant_gaussians_with_distinct_phases() 
     (track,) = batch.tracks
     (drive,) = model.drives
     assert track.port == drive.name == "charge"
-    matrix_element = abs(drive.in_phase_ghz[1, 0] + 1j * drive.quadrature_ghz[1, 0]) / 2
+    matrix_element = _ground_transition_element_ghz(drive, 1)
     np.testing.assert_allclose(track.amplitude * matrix_element, 0.0005)
     np.testing.assert_allclose(
         track.frequency_ghz,
@@ -223,15 +223,11 @@ def test_single_tone_gate_builds_long_resonant_gaussians_with_distinct_phases() 
 
 
 def test_dyson_detuning_sweep_builds_independent_weak_plateaus() -> None:
-    (item,) = make_real_inputs("feature_dyson_detuning_sweep")
-    scene = item.build()
-    with closing(scene.source):
-        model = scene.source.model((0,))
-    batch = scene.batch
+    model, batch = _built_feature("feature_dyson_detuning_sweep")
     (track,) = batch.tracks
     (drive,) = model.drives
     assert track.port == drive.name == "charge"
-    matrix_element = abs(drive.in_phase_ghz[1, 0] + 1j * drive.quadrature_ghz[1, 0]) / 2
+    matrix_element = _ground_transition_element_ghz(drive, 1)
     np.testing.assert_allclose(track.amplitude * matrix_element, 0.00015)
     gap_ghz = model.energies_ghz[1] - model.energies_ghz[0]
     np.testing.assert_allclose(
@@ -253,9 +249,7 @@ def test_multitone_rwa_ftf_scan_builds_aligned_weak_resonant_gaussians() -> None
     assert segment_spans(batch) == (((0, 100),),) * 24
     for track, upper in ((f1, 2), (f2, 1)):
         drive = next(drive for drive in model.drives if drive.name == track.port)
-        element = (
-            abs(drive.in_phase_ghz[upper, 0] + 1j * drive.quadrature_ghz[upper, 0]) / 2
-        )
+        element = _ground_transition_element_ghz(drive, upper)
         np.testing.assert_allclose(
             track.amplitude * element, np.linspace(0.00015, 0.0000375, 24)
         )
@@ -283,7 +277,7 @@ def test_dyson_ftf_phase_sweep_builds_short_resonant_plateaus() -> None:
     (track,) = batch.tracks
     assert track.port == "f1_charge"
     drive = next(drive for drive in model.drives if drive.name == track.port)
-    element = abs(drive.in_phase_ghz[2, 0] + 1j * drive.quadrature_ghz[2, 0]) / 2
+    element = _ground_transition_element_ghz(drive, 2)
     np.testing.assert_allclose(track.amplitude * element, 0.00015)
     gap_ghz = model.energies_ghz[2] - model.energies_ghz[0]
     np.testing.assert_allclose(track.frequency_ghz, gap_ghz, atol=1e-12, rtol=0)
@@ -307,7 +301,7 @@ def test_multitone_rwa_integer_pair_builds_weak_long_plateaus() -> None:
         (second, 0.000015, 0.050),
     ):
         drive = next(drive for drive in model.drives if drive.name == track.port)
-        element = abs(drive.in_phase_ghz[1, 0] + 1j * drive.quadrature_ghz[1, 0]) / 2
+        element = _ground_transition_element_ghz(drive, 1)
         np.testing.assert_allclose(track.amplitude * element, [coupling_ghz])
         np.testing.assert_allclose(
             track.frequency_ghz - gap_ghz, [detuning_ghz], atol=1e-12
@@ -323,7 +317,7 @@ def test_dyson_ftf_detuned_plateau_builds_one_offset_f1_tone() -> None:
     (track,) = batch.tracks
     assert track.port == "f1_charge"
     drive = next(drive for drive in model.drives if drive.name == track.port)
-    element = abs(drive.in_phase_ghz[2, 0] + 1j * drive.quadrature_ghz[2, 0]) / 2
+    element = _ground_transition_element_ghz(drive, 2)
     gap_ghz = model.energies_ghz[2] - model.energies_ghz[0]
     np.testing.assert_allclose(track.amplitude * element, [0.0005])
     np.testing.assert_allclose(track.frequency_ghz - gap_ghz, [-0.025], atol=1e-12)

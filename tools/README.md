@@ -598,29 +598,10 @@ the same commit and measurement protocol. The overview links each row's
 Markdown and JSON summaries and counts qualified, over-limit, timed-out and
 refused cells. Readout transfer and ADC sampling are outside this table.
 
-[ADR-0078](../docs/adr/0078-evolution-module-boundary.md#family-去留合格只比耗時)
-requires an advantage scene for each retained family outside the exclusive and
-fallback cases. This is a separate judgment from the table's per-cell dominance.
-The advantage comparison uses both process CPU and wall in one declared mode and
-checks the gap against same-version, same-VM A/A measurements. An unrestricted
-route that uses the target family throughout is a control, not a competitor.
-
-| Family | Advantage scene or outcome |
-| --- | --- |
-| `shaped_sambe` | Reuses `feature_single_shaped_long`. |
-| `period_table` | Adds `feature_period_table_band_reuse` to the default set. |
-| `floquet_period` | Reuses `feature_single_plateau_long`. |
-| `common_frame` | Adds `feature_common_frame_same_port` to the default set. |
-| `multitone_gate` | Adds `feature_multitone_gate_phase_reuse` to the default set. |
-| `single_tone_gate` | Adds `feature_single_tone_gate_long_reuse` to the default set. |
-| `single_tone_rwa` | Reuses `feature_single_plateau_biased`. |
-| `multitone_rwa` | Adds `feature_multitone_rwa_integer_long_pair` to the default set. |
-| `dyson` | No advantage row found. Scene investigation pending before any deletion decision. All three candidates qualified but were slower and remain index-only. |
-| `floquet` | No advantage row found. Scene investigation pending before any deletion decision. The guard refused all three candidates, so no row was added. |
-
-[Family advantage scenes](data/family_pareto/README.md#family-優勢場景)
-records the coordinates and measurements. The baseline rows and summaries
-are unchanged. The slower FTF `multitone_rwa` Gaussian scan stays index-only.
+The [family advantage scenes](data/family_pareto/README.md#family-優勢場景)
+list the baseline and supplemental workloads that support family retention under
+[ADR-0078](../docs/adr/0078-evolution-module-boundary.md#family-去留合格只比耗時).
+The same section records candidates that did not establish an advantage.
 
 #### Historical tables
 

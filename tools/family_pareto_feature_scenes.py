@@ -459,6 +459,7 @@ def integer_shaped_overlap_input() -> Input:
     )
 
 
+# ADR-0078 (Family retention) governs the following advantage-scene declarations.
 def period_table_band_reuse_input() -> Input:
     """Declare 96 independent resonant 0→3 Gaussian shots on the integer model.
 
@@ -742,7 +743,7 @@ def multitone_rwa_integer_long_pair_input() -> Input:
         duration_ns,
         {
             family: {family: (1, duration_ns)}
-            for family in ("multitone_rwa", "common_frame", "dop853")
+            for family in ("multitone_rwa", "common_frame", "floquet", "dop853")
         },
     )
     return replace(

@@ -67,14 +67,32 @@ Single 與 integer 分別使用 40 native／21 retained 和 80 native／20 retai
 
 優勢比較沿用原始場景或追加新列，不改原始基線的 pin 與量表。新列是否進預設集合以 `PARETO_DEFAULT_NAMES` 為準。這批 10 族中，3 族沿用原始列，5 族新增預設列。`dyson` 與 `floquet` 未找到優勢列，刪除前待場景調查。現有結果見[下方的候選比較](#未找到優勢場景)。
 
-- `shaped_sambe` 沿用 `feature_single_shaped_long`。原始基線的 `first_evolve` 比合格對手 `dop853` 快 559.8× CPU、559.7× wall。補量的同 VM A/A 最大差都是 2.6%，預設選路的 52 段全走 `shaped_sambe`。補量的 `dop853` 超過 300 s 限時，速度比取自原始基線的同版配對。
-- `period_table` 的預設庫列為 `feature_period_table_band_reuse`。Integer 的 0→3 零失諧載波為 7.241842 GHz，96 點各一段 16 ns Gaussian，耦合由 0.50 降至 0.43 MHz，循環 8 種 σ 並改變 shot 原點相位。各點在同一次 acquire 共用同一 gain band 的周期表。`first_evolve` CPU/wall 中位為 1.690／1.691 s，固定 `shaped_sambe` 為 2.862／2.863 s，不限 family 的預設選路也走 `shaped_sambe`，為 2.714／2.716 s。固定 `dop853` 合格且更慢，`single_tone_gate` 未過 guard，`gate_cache` 僅作歷史對照。同 VM A/A 最大差 0.66%／0.65%，`period_table` 的完整末態差為 7.74e-7。
-- `floquet_period` 沿用 `feature_single_plateau_long`。補量的 `first_evolve` 比最快合格對手 `single_tone_rwa` 快 1.72× CPU、1.72× wall。預設選路的 52 段全走 `single_tone_rwa`，固定 `floquet_period` 比它快 1.82× CPU、1.82× wall。同 VM A/A 最大差為 4.99% CPU、5.25% wall。固定 `t6` 合格且更慢，`dyson` 未過 guard。`floquet_period` 的完整末態差為 8.71e-7。
-- `common_frame` 的預設庫列為 `feature_common_frame_same_port`。Integer 的同一 charge port 播放兩個 32 ns 恆幅 0→1 tone。耦合為 0.50／0.05 MHz，失諧為 0／+50 MHz，兩個 shot 原點相位皆為零。`first_evolve` CPU/wall 中位為 0.0205／0.0205 s，比唯一合格對手 DOP853 快 4.68×／4.68×。同 VM A/A 最大差為 11.90%／11.97%，完整末態差為 1.19e-5。預設也走 `common_frame`；`floquet` 超過 300 s 限時。
-- `multitone_gate` 的預設庫列為 `feature_multitone_gate_phase_reuse`。Integer 在兩個 port 播放同起迄的 24 ns Gaussian，σ6 ns、33 knots。兩音以 0→1 為準，耦合各 2.5 MHz，失諧為 0／+50 MHz。192 點只改 shot 原點相位，共用一個 phase grid。`first_evolve` CPU/wall 中位為 10.119／10.120 s，比唯一合格對手 DOP853 快 1.737×／1.737×。同 VM A/A 最大差為 1.14%／1.14%，完整末態差為 1.44e-4；預設也走 `multitone_gate`。
-- `single_tone_gate` 的預設庫列為 `feature_single_tone_gate_long_reuse`。Integer 的 96 點共用同一段 384 ns Gaussian，σ96 ns、33 knots。0→1 零失諧，耦合 0.5 MHz，只改 shot 原點相位。`first_evolve` CPU/wall 中位為 0.0520／0.0522 s，比最快合格對手 `shaped_sambe` 快 13.501×／13.473×，比 `period_table` 快 60.493×／60.389×。DOP853 也合格且較慢。同 VM A/A 最大差為 12.49%／12.85%，完整末態差為 1.40e-4；預設也走 `single_tone_gate`。
-- `single_tone_rwa` 沿用 `feature_single_plateau_biased`。`first_evolve` CPU/wall 中位為 0.01118／0.01128 s，比最快合格對手 `floquet_period` 快 13.47×／13.38×，比 `t6` 快 96.95×／96.18×。同 VM A/A 最大差為 4.01%／4.01%，完整末態差為 3.64e-5。預設 4 段都走 `single_tone_rwa`，`dyson` 未過 guard。
-- `multitone_rwa` 的預設庫列為 `feature_multitone_rwa_integer_long_pair`。Integer 的兩個 charge port 各播一段同起迄的 512 ns 恆幅 0→1 tone，耦合 0.15／0.015 MHz，失諧 0／+50 MHz，shot 原點相位皆為零。`first_evolve` CPU/wall 中位為 0.02007／0.02007 s，比 `common_frame` 快 4.718×／4.718×，比 `dop853` 快 82.42×／82.46×。同 VM A/A 最大差為 3.60%／3.64%，完整末態差為 1.32e-6。預設也走 `multitone_rwa`，`floquet` 超過 300 s 限時。`feature_multitone_rwa_ftf_gaussian_scan` 則比固定 `dop853` 慢 1.40×／1.40×，只留 index。
+各列的補量只計 `first_evolve` 的 `routing.evolve`，每個樣本重建 Engine 與空 history。CPU／wall 比較各組的實測中位耗時，不跨 VM 比較。各補量中的 A/A 是同版、同 VM 各 5 次的最大配對差。末態差是全列末態 density 對獨立參考解的最大絕對差。
+
+- `shaped_sambe` 沿用 `feature_single_shaped_long`，單點 52 段 Gaussian。
+  [原始基線](summaries/feature_single_shaped_long.md)（`9265320aa`，該列的 `first_evolve` 中位）比合格對手 `dop853` 快 559.8× CPU、559.7× wall。
+  同列補量（`8f9b044b5`）的 A/A 最大差都是 2.6%。預設每次的 52 段全走 `shaped_sambe`。`dop853` 超過單次 300 s 限時，沒有補量速度比。
+- `period_table` 的預設庫列為 `feature_period_table_band_reuse`。Integer 的 0→3 零失諧載波為 7.241842 GHz。96 點各一段 16 ns Gaussian，耦合由 0.50 降至 0.43 MHz，循環 8 種 σ 並改變 shot 原點相位。各點在同一次 acquire 共用同一 gain band 的周期表。
+  該列補量（`8f9b044b5`）的 CPU／wall 中位為 1.690／1.691 s，固定 `shaped_sambe` 為 2.862／2.863 s，走 `shaped_sambe` 的預設選路為 2.714／2.716 s。A/A 最大差 0.66%／0.65%，`period_table` 末態差為 7.74e-7。
+  固定 `dop853` 合格且更慢，`single_tone_gate` 未過 guard，`gate_cache` 僅作歷史對照。
+- `floquet_period` 沿用 `feature_single_plateau_long`，單點 52 段恆幅 gate。
+  該列補量（`fa3642a24`）比最快合格對手 `single_tone_rwa` 快 1.72×／1.72×。預設每次的 52 段全走 `single_tone_rwa`，固定 `floquet_period` 比它快 1.82×／1.82×。A/A 最大差為 4.99%／5.25%，`floquet_period` 末態差為 8.71e-7。
+  固定 `t6` 合格且更慢，`dyson` 未過 guard。
+- `common_frame` 的預設庫列為 `feature_common_frame_same_port`。Integer 單點，在同一 charge port 播放兩個 32 ns 恆幅 0→1 tone。耦合為 0.50／0.05 MHz，失諧為 0／+50 MHz，兩個 shot 原點相位皆為零。
+  該列補量（`7ee3e1074`）的 CPU／wall 中位為 0.0205／0.0205 s，比唯一合格對手 `dop853` 快 4.68×／4.68×。A/A 最大差為 11.90%／11.97%，末態差為 1.19e-5。
+  預設也走 `common_frame`。`floquet` 超過單次 300 s 限時。
+- `multitone_gate` 的預設庫列為 `feature_multitone_gate_phase_reuse`。Integer 在兩個 port 播放同起迄的 24 ns Gaussian，σ6 ns、33 knots。兩音以 0→1 為準，耦合各 2.5 MHz，失諧為 0／+50 MHz。192 點只改 shot 原點相位，共用一個 phase grid。
+  該列補量（`62004adff`）的 CPU／wall 中位為 10.119／10.120 s，比唯一合格對手 `dop853` 快 1.737×／1.737×。A/A 最大差為 1.14%／1.14%，末態差為 1.44e-4。預設也走 `multitone_gate`。
+- `single_tone_gate` 的預設庫列為 `feature_single_tone_gate_long_reuse`。Integer 的 96 點共用同一段 384 ns Gaussian，σ96 ns、33 knots。0→1 零失諧，耦合 0.5 MHz，只改 shot 原點相位。
+  該列補量（`fee1b04b1`）的 CPU／wall 中位為 0.0520／0.0522 s，比最快合格對手 `shaped_sambe` 快 13.501×／13.473×，比 `period_table` 快 60.493×／60.389×。A/A 最大差為 12.49%／12.85%，末態差為 1.40e-4。
+  `dop853` 也合格且較慢。預設也走 `single_tone_gate`。
+- `single_tone_rwa` 沿用 `feature_single_plateau_biased`，兩點各有兩段恆幅 gate。
+  該列補量（`48bb8cf84`）的 CPU／wall 中位為 0.01118／0.01128 s，比最快合格對手 `floquet_period` 快 13.47×／13.38×，比 `t6` 快 96.95×／96.18×。A/A 最大差為 4.01%／4.01%，末態差為 3.64e-5。
+  預設每次的 4 段全走 `single_tone_rwa`。`dyson` 未過 guard。
+- `multitone_rwa` 的預設庫列為 `feature_multitone_rwa_integer_long_pair`。Integer 單點，在兩個 charge port 各播一段同起迄的 512 ns 恆幅 0→1 tone。耦合為 0.15／0.015 MHz，失諧為 0／+50 MHz，shot 原點相位皆為零。
+  該列補量（`4e9d285ee`）的 CPU／wall 中位為 0.02007／0.02007 s，比 `common_frame` 快 4.718×／4.718×，比 `dop853` 快 82.42×／82.46×。A/A 最大差為 3.60%／3.64%，末態差為 1.32e-6。
+  預設也走 `multitone_rwa`。`floquet` 超過單次 300 s 限時。
+  另一列 `feature_multitone_rwa_ftf_gaussian_scan` 是 FTF 的 24 點 100 ns 雙 Gaussian。這列的補量（`48bb8cf84`）比固定 `dop853` 慢 1.40×／1.40×，只留 index。
 
 ### 未找到優勢場景
 

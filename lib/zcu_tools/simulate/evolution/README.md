@@ -1216,25 +1216,9 @@ and the same `t4` idle companion for every pinned driven family.
 ### Family advantage evidence
 
 [ADR-0078](../../../../docs/adr/0078-evolution-module-boundary.md#family-去留合格只比耗時)
-requires a retained family to have a qualified workload on which it is faster
-than the other qualified families. Exclusive families and fallback candidates
-do not need their own advantage scene. The
-[scene inventory](../../../../tools/data/family_pareto/README.md#family-優勢場景)
-gives the workloads and comparisons. Eight families have evidence in
-`first_evolve`.
-
-| Family | Library row or search result |
-| --- | --- |
-| `shaped_sambe` | `feature_single_shaped_long` (baseline) |
-| `period_table` | `feature_period_table_band_reuse` (new default) |
-| `floquet_period` | `feature_single_plateau_long` (baseline) |
-| `common_frame` | `feature_common_frame_same_port` (new default) |
-| `multitone_gate` | `feature_multitone_gate_phase_reuse` (new default) |
-| `single_tone_gate` | `feature_single_tone_gate_long_reuse` (new default) |
-| `single_tone_rwa` | `feature_single_plateau_biased` (baseline) |
-| `multitone_rwa` | `feature_multitone_rwa_integer_long_pair` (new default) |
-| `dyson` | No advantage row found. Scene investigation pending before any deletion decision. All three candidates qualified but were slower and remain index-only. |
-| `floquet` | No advantage row found. Scene investigation pending before any deletion decision. All three candidates failed checked admission, so no row was added. |
+requires a qualified advantage scene for each retained family outside the exclusive
+and fallback cases. The [family advantage scenes](../../../../tools/data/family_pareto/README.md#family-優勢場景)
+record the measured comparisons and where the search did not find an advantage.
 
 ### Recorded real-workload evidence
 
