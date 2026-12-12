@@ -256,10 +256,10 @@ class DocumentSetCapture:
     def resolved_aliases(self) -> tuple[ResolvedAliasRow, ...]:
         """Project every authored row against this capture's fixed point.
 
-        Preserve order and softlink values. A RoleResolutionError becomes a row with resolved=None
-        and its diagnostic in error; other rows remain readable. Required point
-        source faults raise ContextSourceUnavailableError, even with no rows.
-        Reads neither live aliases nor files and never materializes assets.
+        Preserve order and softlink values. A RoleResolutionError becomes a row
+        with resolved=None and its diagnostic in error; other rows remain readable.
+        Required point source faults raise ContextSourceUnavailableError, even
+        with no rows. No live aliases, files or assets are consulted.
         """
         self._ensure_readable("point")
         authored = self.aliases

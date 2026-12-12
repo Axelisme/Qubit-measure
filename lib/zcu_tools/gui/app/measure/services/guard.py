@@ -255,8 +255,8 @@ class GuardService:
         Cached device settings do not participate in admission.
         Accept current displayed values using the tab's Open/Reset capture.
         No source is captured or expression re-resolved against
-        current global parameters. The fixed captured saved-point storage supplies
-        entry/point/description. No Run,
+        current global parameters. The capture supplies alias names for the Run
+        snapshot; its storage supplies entry, point and description. No Run,
         lease, file or ledger write starts; source and alias errors propagate.
         """
         self.require_admission(tab_id, TabAction.RUN)

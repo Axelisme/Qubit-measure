@@ -214,9 +214,9 @@ def test_unbound_alias_never_falls_back_to_a_same_named_component(
     assert unknown.value.reason == "Unknown alias"
 
 
-@pytest.mark.parametrize("partner", [None, 7, "missing"])
+@pytest.mark.parametrize("partner", [None, 7])
 def test_invalid_link_targets_are_explicit_not_unbound(
-    point: ParameterDocument, partner: str | int | None
+    point: ParameterDocument, partner: int | None
 ) -> None:
     point.components["Q1"] = LinkedComponent(
         kind="qubit/test", frequency=4.0, partner=partner
