@@ -11,6 +11,7 @@ from math import comb, factorial
 import numpy as np
 from numpy.typing import NDArray
 
+from ._readout_chain_sweep import collect_rewards, splice_segments
 from .readout_chain_stats import READOUT_CHAIN_STATISTICS
 
 _PROBABILITY_ATOL = 1e-12
@@ -88,6 +89,16 @@ class ReadoutChainDirections:
 
     initial: _Real
     """Shape (parameters, states). Derivatives of the initial population."""
+
+
+@dataclass(frozen=True)
+class ReadoutDifferentials:
+    """Readout-only directions for the internal sweep evaluator."""
+
+    centers: _Complex
+    generator: _Real
+    flip: _Real
+    noise_power: _Real
 
 
 @dataclass(frozen=True)
@@ -204,40 +215,100 @@ def _evaluate_sweep(
     rounds, lengths = _require_schedule(schedule, states)
     if directions is not None:
         _require_directions(directions, states, len(lengths))
-    features = _features()
-    blocks = _block_operators(readout, _mean_plan(), directions)
-    between_pairs = _Jet(
-        schedule.between_pairs[:, None],
-        directions.between_pairs[:, :, None]
+    readout_directions = (
+        ReadoutDifferentials(
+            directions.centers,
+            directions.generator,
+            directions.flip,
+            directions.noise_power,
+        )
         if directions is not None
-        else np.empty((0, len(lengths), 1, states, states)),
+        else None
     )
-    transitions = between_pairs @ blocks
-    left = _Jet(
-        transitions.value[:, features.left], transitions.grad[:, :, features.left]
+    blocks = _block_operators(readout, _mean_plan(), readout_directions)
+    return sweep_from_blocks(
+        blocks,
+        schedule,
+        (rounds, lengths),
+        directions.between_pairs if directions is not None else None,
+        directions.initial if directions is not None else None,
     )
-    # Only row sums of the composed operators enter the expectation. Contract
-    # the right operator before multiplying so neither the reward nor its
-    # derivatives need a matrix for every feature term.
-    right = _Jet(
-        transitions.value.sum(axis=-1, keepdims=True)[:, features.right],
-        transitions.grad.sum(axis=-1, keepdims=True)[:, :, features.right],
+
+
+def sweep_from_blocks(
+    blocks: BlockOperators,
+    schedule: ReadoutSchedule,
+    exposure: tuple[int, NDArray[np.int64]],
+    d_wait: _Real | None,
+    d_initial: _Real | None,
+    *,
+    separate_directions: bool = False,
+) -> FiniteSumsJacobian:
+    """Internal fast path for a validated schedule and reusable readout operators."""
+    rounds, lengths = exposure
+    wait = schedule.between_pairs
+    value = np.ascontiguousarray(_apply_wait(wait, blocks.value))
+    if d_wait is None:
+        grad = np.empty((0, *value.shape))
+    else:
+        d_blocks = _apply_wait(wait, blocks.grad[:, None])
+        d_waited = _apply_wait(d_wait, blocks.value)
+        # In fit coordinates the readout and wait directions are disjoint.
+        if separate_directions:
+            grad = np.empty((len(d_blocks) + len(d_waited), *value.shape))
+            grad[: len(d_blocks)], grad[len(d_blocks) :] = d_blocks, d_waited
+        else:
+            grad = np.add(d_waited, d_blocks, order="C")
+    if d_initial is None:
+        d_initial = np.empty((0, schedule.initial.size))
+    sums, derivative = splice_segments(
+        (value[:, 0], grad[:, :, 0]),
+        lengths,
+        (schedule.initial, d_initial),
+        _sweep_rewards(value, grad),
+        _features().paired,
     )
-    composed = left @ right
-    rewards = _Jet(
-        features.collect @ composed.value[..., 0],
-        features.collect @ composed.grad[..., 0],
+    return FiniteSumsJacobian(rounds * sums, rounds * derivative.transpose(1, 2, 0))
+
+
+def _apply_wait(wait: _Real, blocks: _Real) -> _Real:
+    """Apply one wait to the entire bank of block operators at once."""
+    operators, states, _ = blocks.shape[-3:]
+    packed = blocks.swapaxes(-3, -2).reshape(
+        (*blocks.shape[:-3], states, operators * states)
     )
-    m = _Jet(transitions.value[:, 0], transitions.grad[:, :, 0])
-    initial = _Jet(
-        schedule.initial[None],
-        directions.initial[:, None]
-        if directions is not None
-        else np.empty((0, 1, states)),
+    waited = wait @ packed
+    return waited.reshape((*waited.shape[:-2], states, operators, states)).swapaxes(
+        -3, -2
     )
-    sums = _propagate_sweep(m, initial, rewards, lengths)
-    return FiniteSumsJacobian(
-        rounds * sums.value, rounds * sums.grad.transpose(1, 2, 0)
+
+
+def _sweep_rewards(value: _Real, grad: _Real) -> tuple[_Real, _Real]:
+    plan = _sweep_reward_plan()
+    points, _, states, _ = value.shape
+    params, terms = len(grad), len(plan.left)
+    left = np.take(value, plan.left, axis=-3)
+    d_left = np.take(grad, plan.left, axis=-3)
+    products = np.empty((points, terms, states))
+    d_products = np.empty((params, points, terms, states))
+    # Each reward needs only the row sums of the composed operator. Apply one
+    # right-hand vector to all of its left operators in a single product.
+    for right, start, stop in plan.groups:
+        count = stop - start
+        rhs = value[:, right].sum(axis=-1, keepdims=True)
+        rows = left[:, start:stop].reshape((points, count * states, states))
+        products[:, start:stop] = (rows @ rhs).reshape((points, count, states))
+        if params:
+            d_rhs = grad[:, :, right].sum(axis=-1, keepdims=True)
+            d_rows = d_left[:, :, start:stop].reshape(
+                (params, points, count * states, states)
+            )
+            d_products[:, :, start:stop] = (d_rows @ rhs + rows @ d_rhs).reshape(
+                (params, points, count, states)
+            )
+    return (
+        collect_rewards(products[None], plan.indices, plan.weights)[0],
+        collect_rewards(d_products, plan.indices, plan.weights),
     )
 
 
@@ -331,11 +402,16 @@ def _require_between_pairs(between_pairs: _Real, states: int) -> None:
 def _require_schedule(
     schedule: ReadoutSchedule, states: int
 ) -> tuple[int, NDArray[np.int64]]:
-    _require_between_pairs(schedule.between_pairs, states)
-    _require_distribution(schedule.initial, states)
+    require_schedule_probabilities(schedule, states)
     return round_lengths(
         schedule.block_counts, schedule.pair_counts, len(schedule.between_pairs)
     )
+
+
+def require_schedule_probabilities(schedule: ReadoutSchedule, states: int) -> None:
+    """Validate the transition and initial population arrays, independent of counts."""
+    _require_between_pairs(schedule.between_pairs, states)
+    _require_distribution(schedule.initial, states)
 
 
 def round_lengths(
@@ -383,90 +459,11 @@ def _require_directions(
 
 
 @dataclass(frozen=True)
-class _Jet:
-    """A real array and its first derivatives on a leading parameter axis."""
+class BlockOperators:
+    """Two-read polynomial operators and their readout derivatives."""
 
     value: _Real
     grad: _Real
-
-    def __add__(self, other: _Jet) -> _Jet:
-        return _Jet(self.value + other.value, self.grad + other.grad)
-
-    def __matmul__(self, other: _Jet) -> _Jet:
-        # Align the parameter axis even when only one operand is point-batched.
-        extra = self.value.ndim - other.value.ndim
-        left = self.grad
-        right = other.grad
-        if extra > 0:
-            right = right.reshape((len(right), *(1,) * extra, *right.shape[1:]))
-        elif extra < 0:
-            left = left.reshape((len(left), *(1,) * -extra, *left.shape[1:]))
-        return _Jet(
-            self.value @ other.value,
-            left @ other.value + self.value @ right,
-        )
-
-    def point(self, i: int) -> _Jet:
-        """Select point i along the first value axis and the matching gradient axis."""
-        return _Jet(self.value[i], self.grad[:, i])
-
-
-def _geometric(transition: _Jet, length: int) -> tuple[_Jet, _Jet]:
-    """Return the sum of powers below length and the power at length."""
-    identity = _Jet(
-        np.broadcast_to(np.eye(transition.value.shape[-1]), transition.value.shape),
-        np.zeros_like(transition.grad),
-    )
-    if length == 0:
-        return _Jet(
-            np.zeros_like(transition.value), np.zeros_like(transition.grad)
-        ), identity
-    total, power = identity, transition
-    for bit in bin(length)[3:]:
-        total = total + power @ total
-        power = power @ power
-        if bit == "1":
-            total = total + power
-            power = power @ transition
-    return total, power
-
-
-def _segment_powers(m: _Jet, lengths: NDArray[np.int64]) -> tuple[_Jet, _Jet, _Jet]:
-    """Return the pair sum, block sum and end power for each point and their derivatives."""
-    pairs = _Jet(np.empty_like(m.value), np.empty_like(m.grad))
-    blocks = _Jet(np.empty_like(m.value), np.empty_like(m.grad))
-    end = _Jet(np.empty_like(m.value), np.empty_like(m.grad))
-    for length in np.unique(lengths):
-        # Batch the doubling steps for points with the same length.
-        at_length = lengths == length
-        transition = _Jet(m.value[at_length], m.grad[:, at_length])
-        pair, last = _geometric(transition, int(length) - 1)
-        block = pair + last
-        power = last @ transition
-        for output, result in ((pairs, pair), (blocks, block), (end, power)):
-            output.value[at_length] = result.value
-            output.grad[:, at_length] = result.grad
-    return pairs, blocks, end
-
-
-def _propagate_sweep(
-    transition: _Jet, initial: _Jet, rewards: _Jet, lengths: NDArray[np.int64]
-) -> _Jet:
-    pairs, blocks, end = _segment_powers(transition, lengths)
-    paired = _features().paired[:, None]
-    sums = np.empty((len(lengths), READOUT_CHAIN_STATISTICS))
-    derivative = np.empty((len(initial.grad), *sums.shape))
-    population = initial
-    for i in range(len(lengths)):
-        pair_visits = population @ pairs.point(i)
-        block_visits = population @ blocks.point(i)
-        visits = np.where(paired, pair_visits.value, block_visits.value)
-        d_visits = np.where(paired, pair_visits.grad, block_visits.grad)
-        reward = rewards.point(i)
-        sums[i] = (visits * reward.value).sum(axis=-1)
-        derivative[:, i] = (d_visits * reward.value + visits * reward.grad).sum(axis=-1)
-        population = population @ end.point(i)
-    return _Jet(sums, derivative)
 
 
 def _multiply(left: _Polynomial, right: _Polynomial) -> _Polynomial:
@@ -571,13 +568,43 @@ def _features() -> _FeaturePlan:
 
 
 @dataclass(frozen=True)
+class _SweepRewardPlan:
+    left: _Index
+    groups: tuple[tuple[int, int, int], ...]
+    indices: _Index
+    weights: _Real
+
+
+@cache
+def _sweep_reward_plan() -> _SweepRewardPlan:
+    features = _features()
+    # Store each distinct (right, left) once, grouping by right operator.
+    terms = np.stack((features.right, features.left), axis=-1)
+    unique, inverse = np.unique(terms, axis=0, return_inverse=True)
+    collect = np.zeros((READOUT_CHAIN_STATISTICS, len(unique)))
+    np.add.at(collect.T, inverse, features.collect.T)
+    right, left = unique.T
+    ids, starts, counts = np.unique(right, return_index=True, return_counts=True)
+    groups = tuple(
+        (int(i), int(start), int(start + count))
+        for i, start, count in zip(ids, starts, counts, strict=True)
+    )
+    width = int(np.max(np.count_nonzero(collect, axis=1)))
+    indices = np.full((READOUT_CHAIN_STATISTICS, width), -1, dtype=np.intp)
+    weights = np.zeros(indices.shape)
+    for f, row in enumerate(collect):
+        used = np.flatnonzero(row)
+        indices[f, : len(used)] = used
+        weights[f, : len(used)] = row[used]
+    return _SweepRewardPlan(left, groups, indices, weights)
+
+
+@dataclass(frozen=True)
 class _LiftPlan:
     """Index tables for the bivariate Taylor coefficients of a read window."""
 
     powers: tuple[_Power, ...]
-    source: _Index
-    target: _Index
-    monomials: _Index
+    adjacencies: tuple[tuple[_Index, _Index], ...]
     factors: _Real
     products: _Index
     starts: _Index
@@ -587,12 +614,19 @@ class _LiftPlan:
 def _lift_plan(degree: int) -> _LiftPlan:
     powers = tuple((a, d - a) for d in range(degree + 1) for a in range(d + 1))
     index = {key: i for i, key in enumerate(powers)}
-    adjacencies = [
-        (index[a, b], target, variable)
-        for a, b in powers
-        for variable, key in enumerate(((a + 1, b), (a, b + 1)))
-        if (target := index.get(key)) is not None
-    ]
+    adjacencies = []
+    for da, db in ((1, 0), (0, 1)):
+        source, target = zip(
+            *(
+                (index[a, b], i)
+                for a, b in powers
+                if (i := index.get((a + da, b + db))) is not None
+            ),
+            strict=True,
+        )
+        adjacencies.append(
+            (np.asarray(source, dtype=np.intp), np.asarray(target, dtype=np.intp))
+        )
     factors = np.array([factorial(a) * factorial(b) for a, b in powers], dtype=float)
     terms = [
         (k, index[i, j], index[a - i, b - j])
@@ -600,13 +634,10 @@ def _lift_plan(degree: int) -> _LiftPlan:
         for i in range(a + 1)
         for j in range(b + 1)
     ]
-    source, target, variables = np.array(adjacencies, dtype=np.intp).T
     owners, *products = np.array(terms, dtype=np.intp).T
     return _LiftPlan(
         powers,
-        source,
-        target,
-        variables,
+        tuple(adjacencies),
         factors,
         np.stack(products),
         np.unique(owners, return_index=True)[1],
@@ -616,7 +647,7 @@ def _lift_plan(degree: int) -> _LiftPlan:
 def _occupation_moments(
     readout: ReadoutParameters,
     plan: _LiftPlan,
-    directions: ReadoutChainDirections | None,
+    directions: ReadoutDifferentials | None,
 ) -> tuple[_Complex, _Complex]:
     """Return the Van Loan moments and their derivatives before noise and flips.
 
@@ -628,64 +659,93 @@ def _occupation_moments(
     )
     squares = int(np.ceil(np.log2(max(1.0, 2 * bound))))
     scale = 2.0**-squares
-    result, derivative = _scaled_lift(readout, plan, directions, scale)
+    if directions is None:
+        active = np.empty(0, dtype=bool)
+        lift_directions = None
+    else:
+        # Flips and noise enter after the occupation calculation. Do not
+        # evaluate a Taylor recurrence for their all-zero lift directions.
+        active = np.any(directions.generator, axis=(1, 2)) | np.any(
+            directions.centers, axis=1
+        )
+        lift_directions = ReadoutDifferentials(
+            directions.centers[active],
+            directions.generator[active],
+            directions.flip[active],
+            directions.noise_power[active],
+        )
+    result, derivative = _scaled_lift(readout, plan, lift_directions, scale)
     left, right = plan.products
     for _ in range(squares):
         a, b = result[left], result[right]
-        derivative = np.add.reduceat(
-            derivative[:, left] @ b + a @ derivative[:, right], plan.starts, axis=1
-        )
+        if len(derivative):
+            derivative = np.add.reduceat(
+                derivative[:, left] @ b + a @ derivative[:, right], plan.starts, axis=1
+            )
         result = np.add.reduceat(a @ b, plan.starts, axis=0)
     result *= plan.factors[:, None, None]
     derivative *= plan.factors[:, None, None]
+    if directions is not None and not np.all(active):
+        full_derivative = np.zeros((len(active), *result.shape), dtype=complex)
+        full_derivative[active] = derivative
+        derivative = full_derivative
     return result, derivative
 
 
 def _scaled_lift(
     readout: ReadoutParameters,
     plan: _LiftPlan,
-    directions: ReadoutChainDirections | None,
+    directions: ReadoutDifferentials | None,
     scale: float,
 ) -> tuple[_Complex, _Complex]:
     """Sum the scaled, truncated matrix exponential and its first derivatives."""
-    generator = scale * readout.generator
+    generator = (scale * readout.generator).astype(np.complex128)
     states = len(generator)
     centers = scale * np.stack((readout.centers, readout.centers.conj()))
     d_generator = (
-        scale * directions.generator
+        (scale * directions.generator).astype(np.complex128)
         if directions is not None
-        else np.empty((0, states, states))
+        else np.empty((0, states, states), dtype=complex)
     )
     d_centers = (
         scale * np.stack((directions.centers, directions.centers.conj()), axis=1)
         if directions is not None
         else np.empty((0, 2, states), dtype=complex)
     )
-    term = np.zeros((len(plan.powers), states, states), dtype=complex)
+    term: _Complex = np.zeros((len(plan.powers), states, states), dtype=complex)
     term[0] = np.eye(states)
-    d_term = np.zeros((len(d_generator), *term.shape), dtype=complex)
+    d_term: _Complex = np.zeros((len(d_generator), *term.shape), dtype=complex)
     result, derivative = term.copy(), d_term.copy()
     for order in range(1, 17):
-        next_term = term @ generator
-        next_derivative = d_term @ generator + term @ d_generator[:, None]
+        rows = term.reshape((-1, states))
+        next_term = (rows @ generator).reshape(term.shape)
+        next_derivative: _Complex | None = None
+        if len(d_generator):
+            next_derivative = (d_term.reshape((-1, states)) @ generator).reshape(
+                d_term.shape
+            )
+            next_derivative += (rows @ d_generator).reshape(d_term.shape)
         # A variable gives one contribution per target; the two can share targets.
-        for variable in (0, 1):
-            indices = plan.monomials == variable
-            source, target = plan.source[indices], plan.target[indices]
+        for variable, (source, target) in enumerate(plan.adjacencies):
             # Multiplication by a diagonal center matrix just scales columns.
             next_term[target] += term[source] * centers[variable]
-            next_derivative[:, target] += (
-                d_term[:, source] * centers[variable]
-                + term[source] * d_centers[:, variable, None, None, :]
-            )
-        term, d_term = next_term / order, next_derivative / order
+            if next_derivative is not None:
+                next_derivative[:, target] += (
+                    d_term[:, source] * centers[variable]
+                    + term[source] * d_centers[:, variable, None, None, :]
+                )
+        next_term /= order
+        term = next_term
         result += term
-        derivative += d_term
+        if next_derivative is not None:
+            next_derivative /= order
+            d_term = next_derivative
+            derivative += d_term
     return result, derivative
 
 
 def _window_moments(
-    readout: ReadoutParameters, degree: int, directions: ReadoutChainDirections | None
+    readout: ReadoutParameters, degree: int, directions: ReadoutDifferentials | None
 ) -> tuple[_Complex, _Complex]:
     plan = _lift_plan(degree)
     raw, d_raw = _occupation_moments(readout, plan, directions)
@@ -737,17 +797,25 @@ def _compile_polynomials(polynomials: tuple[_Polynomial, ...]) -> _BlockPlan:
     return _BlockPlan(degree, first, second, coefficients)
 
 
+def readout_operators(
+    readout: ReadoutParameters, directions: ReadoutDifferentials | None
+) -> BlockOperators:
+    """Validate one readout and build its reusable finite-sweep operators."""
+    _require_readout(readout)
+    return _block_operators(readout, _mean_plan(), directions)
+
+
 def _block_operators(
     readout: ReadoutParameters,
     plan: _BlockPlan,
-    directions: ReadoutChainDirections | None,
-) -> _Jet:
+    directions: ReadoutDifferentials | None,
+) -> BlockOperators:
     """Return E[polynomial; end state | start state] and derivatives across two reads."""
     moments, d_moments = _window_moments(readout, plan.degree, directions)
     a, b = moments[plan.first], moments[plan.second]
     products = a @ b
     d_products = d_moments[:, plan.first] @ b + a @ d_moments[:, plan.second]
-    return _Jet(
+    return BlockOperators(
         np.einsum("mk,kij->mij", plan.coefficients, products).real,
         np.einsum("mk,pkij->pmij", plan.coefficients, d_products).real,
     )

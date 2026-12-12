@@ -1,7 +1,8 @@
 """T1 cold start and two-step GMM on the finite readout-chain sums."""
 
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
+from functools import cached_property
 from typing import Literal
 
 import numpy as np
@@ -22,19 +23,22 @@ from ._readout_chain_gmm import (
     whitening,
 )
 from ._readout_chain_model import (
-    ReadoutChainDirections,
+    BlockOperators,
     ReadoutCovarianceUnavailable,
+    ReadoutDifferentials,
     ReadoutParameters,
     ReadoutSchedule,
-    finite_sums,
-    finite_sums_jacobian,
     long_run_covariances,
+    readout_operators,
+    require_schedule_probabilities,
     round_lengths,
+    sweep_from_blocks,
 )
 from ._readout_chain_t1_wait import (
     LOG_ODDS_FLOOR,
     PROBABILITY_FLOOR,
     RATE_CAP,
+    WaitDynamics,
     decode_wait,
 )
 from .readout_chain_stats import READOUT_CHAIN_STATISTICS, ReadoutChainSums
@@ -273,34 +277,95 @@ def decode_readout(x: Real, states: int, noise_power: float) -> ReadoutParameter
     )
 
 
-@dataclass(frozen=True)
+@dataclass
 class _SweepModel:
     """Convert optimizer coordinates to finite-sweep moments and derivatives."""
 
     waits: Real
     sums: ReadoutChainSums
     states: Literal[2, 3]
+    _readout_key: Real | None = field(default=None, init=False)
+    _primal_blocks: BlockOperators | None = field(default=None, init=False)
+    _jet_blocks: BlockOperators | None = field(default=None, init=False)
+    _wait_key: Real | None = field(default=None, init=False)
+    _schedule: ReadoutSchedule | None = field(default=None, init=False)
+    _wait_dynamics: WaitDynamics | None = field(default=None, init=False)
+
+    @cached_property
+    def _exposure(self) -> tuple[int, NDArray[np.int64]]:
+        return round_lengths(
+            self.sums.block_counts, self.sums.pair_counts, len(self.waits)
+        )
+
+    @cached_property
+    def _readout_directions(self) -> ReadoutDifferentials:
+        n = self.states
+        end_iq, end_readout = 2 * n, 2 * n**2
+        rates = _rate_directions(n)
+        dc = np.zeros((end_readout, n), dtype=np.complex128)
+        dc[:end_iq:2], dc[1:end_iq:2] = np.eye(n), 1j * np.eye(n)
+        dg = np.zeros((end_readout, n, n))
+        df = np.zeros_like(dg)
+        dg[end_iq : end_iq + len(rates)] = rates
+        df[end_iq + len(rates) :] = rates
+        return ReadoutDifferentials(dc, dg, df, np.zeros(end_readout))
+
+    def _blocks(self, x: Real, *, differentiate: bool) -> BlockOperators:
+        # The cached operators depend only on the readout coordinates, not on
+        # the waits. Copy the key because solvers can reuse coordinate buffers.
+        prefix = x[: 2 * self.states**2]
+        if self._readout_key is None or not np.array_equal(prefix, self._readout_key):
+            self._readout_key = prefix.copy()
+            self._primal_blocks = self._jet_blocks = None
+        saved = self._jet_blocks if differentiate else self._primal_blocks
+        if saved is None:
+            readout = decode_readout(x, self.states, 0.0)
+            directions = self._readout_directions if differentiate else None
+            saved = readout_operators(readout, directions)
+            if differentiate:
+                self._jet_blocks = saved
+            else:
+                self._primal_blocks = saved
+        return saved
 
     def schedule(self, x: Real) -> ReadoutSchedule:
         """Return the initial thermal population and one transition per wait."""
-        if self.states == 2:
+        tail = x[2 * self.states**2 :]
+        if (
+            self._schedule is not None
+            and self._wait_key is not None
+            and np.array_equal(tail, self._wait_key)
+        ):
+            return self._schedule
+        wait = decode_wait(x, 3) if self.states == 3 else None
+        if wait is None:
             p = population(x)
             mixed = -np.expm1(-relaxation_rate(x) * self.waits)
             transitions = np.eye(2) + mixed[:, None, None] * (p - np.eye(2))
         else:
-            wait = decode_wait(x, self.states)
             p, transitions = wait.p, wait.transitions(self.waits)
-        return ReadoutSchedule(
+        schedule = ReadoutSchedule(
             transitions, p, self.sums.block_counts, self.sums.pair_counts
         )
+        require_schedule_probabilities(schedule, self.states)
+        self._wait_key = tail.copy()
+        self._schedule = schedule
+        self._wait_dynamics = wait
+        return schedule
 
     def model_sums(self, x: Real) -> Real:
         """Return noise-free sums; only the omitted noise moment needs noise power."""
-        return finite_sums(decode_readout(x, self.states, 0.0), self.schedule(x))
+        return sweep_from_blocks(
+            self._blocks(x, differentiate=False),
+            self.schedule(x),
+            self._exposure,
+            None,
+            None,
+        ).sums
 
     def _wait_directions(self, x: Real, schedule: ReadoutSchedule) -> tuple[Real, Real]:
-        if self.states == 3:
-            wait = decode_wait(x, self.states)
+        wait = self._wait_dynamics
+        if wait is not None:
             return wait.transition_jacobian(self.waits), wait.dp
         p = schedule.initial
         rate = relaxation_rate(x)
@@ -318,21 +383,18 @@ class _SweepModel:
     def model_jacobian(self, x: Real) -> Real:
         """Differentiate the same finite-sweep expectation as model_sums."""
         schedule = self.schedule(x)
-        n = self.states
-        end_iq, end_readout = 2 * n, 2 * n**2
-        rates = _rate_directions(n)
-        dc = np.zeros((x.size, n), dtype=np.complex128)
-        dc[:end_iq:2], dc[1:end_iq:2] = np.eye(n), 1j * np.eye(n)
-        dg = np.zeros((x.size, n, n))
-        df = np.zeros_like(dg)
-        dg[end_iq : end_iq + len(rates)] = rates
-        df[end_iq + len(rates) : end_readout] = rates
-        dt = np.zeros((x.size, *schedule.between_pairs.shape))
-        dp = np.zeros((x.size, n))
-        dt[end_readout:], dp[end_readout:] = self._wait_directions(x, schedule)
-        directions = ReadoutChainDirections(dc, dg, df, np.zeros(x.size), dt, dp)
-        return finite_sums_jacobian(
-            decode_readout(x, n, 0.0), schedule, directions
+        dt, d_thermal = self._wait_directions(x, schedule)
+        if not np.isfinite(dt).all() or not np.isfinite(d_thermal).all():
+            raise ValueError("Directions must be finite and share one parameter axis")
+        dp = np.zeros((x.size, self.states))
+        dp[2 * self.states**2 :] = d_thermal
+        return sweep_from_blocks(
+            self._blocks(x, differentiate=True),
+            schedule,
+            self._exposure,
+            dt,
+            dp,
+            separate_directions=True,
         ).jacobian
 
     def noise_power(self, x: Real, counts: Real, box: _IQBox) -> float:
