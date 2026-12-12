@@ -92,7 +92,11 @@ GUI 插件自行定義 typed 成功輸出的欄位。插件決定是否輸出選
 
 **邊界。** Notebook 使用者以自己的上下文綁定元件，手動提供同樣的 tone index、校準值與標籤。不透過 adapter 也能呼叫 core。標籤不是身分，不用來決定寫回目標。
 
-**依據。** 2026-11-20，使用者答「A」，並說「我目前姑且的想法是，可能 analyze 开放一个参数接口，可以让 adapter 填之类的。」「其實gui顯示的options與core要的options是解耦的」。見[身分與中性位置的討論](../discussions/2026-11-22-two-qubit-identity-and-neutral-positions.md)。
+**否決的選項。**
+
+- 保留 Notebook 的 role 推論（focus、via、單一候選自動綁定）。推論沒有呼叫端，保留它就要持續讓它與 `AliasTable` 的 kind 比對、欄位讀取和名稱檢查一致。
+
+**依據。** 2026-11-20，使用者答「A」，並說「我目前姑且的想法是，可能 analyze 开放一个参数接口，可以让 adapter 填之类的。」「其實gui顯示的options與core要的options是解耦的」。見[身分與中性位置的討論](../discussions/2026-11-22-two-qubit-identity-and-neutral-positions.md)。使用者 2026-12-12 裁定刪除 Notebook 的 role 推論。原始討論未入庫。
 
 #### 只驗實驗所需的能力
 
