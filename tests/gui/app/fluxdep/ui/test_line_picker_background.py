@@ -72,14 +72,14 @@ def _background_at_coordinates(
 
 
 def test_twotone_line_picker_keeps_the_phase_projection_of_its_preview(
-    qapp, twotone_controller
+    qapp, twotone_line_controller
 ):
     from zcu_tools.gui.app.fluxdep.ui.interactive.line_picker import LinePickerWidget
     from zcu_tools.gui.app.fluxdep.ui.interactive.result_preview import (
         ResultPreviewWidget,
     )
 
-    ctrl = twotone_controller
+    ctrl = twotone_line_controller
     entry = ctrl.state.spectrums["two"]
     devs, freqs = entry.raw["dev_values"], entry.raw["freqs"]
     # Probe actual sample centres, excluding the preview's clipped endpoints.

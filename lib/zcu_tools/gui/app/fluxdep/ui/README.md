@@ -17,7 +17,10 @@ Owner 與完整 pipeline 見 [fluxdep README](../README.md#architecture-and-owne
 ## 命令、結果與拆除
 
 背景計算透過 owner-loop delivery 交回結果，不從 worker 直接寫 State。
-TwoTone preview 只更新呈現，完成提交才更新已提交的選點狀態。
+TwoTone 以 80 ms 防抖後的背景投影計算點與底圖。計算時狀態列顯示 Calculating，Finish 停用。
+結果回來後顯示可見點數、藏起的點數、擦除格數，以及每個來源的門檻、突出度與雜訊水準。
+筆刷預設 Erase，也可切換 Select。Undo、Clear 與 Perform on all 都操作選區。
+Show erased area 只疊出擦除的格子，Show changes 與 Show origin 同樣不改選區。Finish 才發布點。
 
 搜尋與擬合數值由 `analysis.fluxdep` 擁有。
 搜尋診斷圖由 `plotting.fluxdep` 建立原生 Figure，再由共用 `gui.plotting` 呈現。

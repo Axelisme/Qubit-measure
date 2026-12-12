@@ -23,7 +23,7 @@ domain state、版本表與背景工作。
 | --- | --- |
 | J1 資料可用性 | Spectra 的載入對話框與頻譜預覽 |
 | J2 對齊 | Spectra → Align 的 LinePicker |
-| J3 採樣 | Spectra → Sample 的 OneTone slider 或 TwoTone brush |
+| J3 採樣 | Spectra → Sample 的 OneTone slider 或帶擦除筆刷的 TwoTone 自動選點 |
 | J4 躍遷假設與搜尋 | Fit → Search 的資料庫、參數範圍與 transitions 表單 |
 | J5 驗收 | Fit → Show 的結果疊圖與診斷圖 |
 | J6 剔除 | Fit → Filter 的跨譜選取器 |
@@ -31,7 +31,7 @@ domain state、版本表與背景工作。
 ```
 載入 hdf5 spectrum(OneTone/TwoTone)
   → 定線(LinePicker)       → flux_half / flux_int / flux_period(per-spectrum, 可繼承)
-  → 選點(OneTone slider / TwoTone brush mask)  → 每張譜的標註點
+  → 選點（OneTone slider／TwoTone 自動起點＋筆刷） → 每張譜的標註點
   → [累積多張 spectrum 進集合]
   → 跨譜篩選(Selector)     → 每張譜的 Filter 遮罩 + min_distance
   → 匯出 spectrums.hdf5
@@ -148,7 +148,9 @@ Reload 從 offset/period 算回 half/integer 線，不再加入 snapshot 的儀�
 
 所有 State 寫入只在 Qt 主執行緒（沿用 measure 的不變式）。worker（互動 widget 的
 背景計算）不直接寫 State，只經 owner-loop delivery 提供計算結果。
-TwoTone preview completion 只更新 presentation；Session 與 spectrum points 保留 committed state。
+TwoTone J3 開啟時全選，背景投影用預設參數找點。擦除只改選區，不重跑合併規則來補點。
+投影回到主執行緒後只更新畫面。Finish 取最新選區的點並發布。
+自動起點見[分析工具用法](../../../analysis/fluxdep/README.md#j3-自動起點)。
 
 ### 繪圖與分析核心
 

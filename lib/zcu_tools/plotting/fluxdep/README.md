@@ -33,14 +33,13 @@ OneTone line picker and both OneTone PNGs (line pick and spectrum) call the same
 function, so every OneTone view shares one background. It lives in analysis
 because `TwoLinePicker` needs it and analysis cannot import plotting.
 
-`twotone.TwoTonePickPlot` renders a numerical `TwoTonePickView` onto a supplied
-Figure in native device/GHz axes. Current points, optional mask and positional
-added/removed changes share the Qt/native renderer. The latest stroke draws as
-the band its brush swept along the whole path (`brush.BrushBand`), and
-`show_pointer` draws an uncommitted drag the same way. Each update refits the
-layout and wraps the title, so both title lines stay inside a narrow figure. `make_twotone_pick_figure` computes
-the projection and returns a separate Agg Figure, with optional previous-snapshot
-feedback for Undo. Neither renderer commits state or owns a Qt canvas.
+`twotone.TwoTonePickPlot` 把 `TwoTonePickView` 畫在原生 device／GHz 座標。
+Qt 與 `make_twotone_pick_figure` 共用畫法，接收 `TwoTonePickDisplay`。
+預設畫偵測器的 |z| 底圖。灰階下限是門檻減一半突出度，低於下限全白；達門檻變黑。
+來源 1 用橙色，來源 2 用藍色。Show erased area 疊出已擦除的格子，關閉 Show origin 則讓選區外的底圖留白。
+Show changes 畫點位增減與上一筆的掃掠範圍，`show_pointer` 畫尚未提交的筆刷範圍。
+每次更新重新排版，保留標題與座標標籤。`make_twotone_pick_figure` 計算投影並回傳獨立的 Agg Figure，
+可傳入 previous snapshot 顯示 Undo 的差異。兩種用法都不提交狀態或接管 Qt canvas。
 
 `cross_selection.CrossSelectionPlot` shares calibrated flux/GHz rendering between
 Qt and `make_cross_selection_figure`. Background cells follow sample centers,
@@ -62,7 +61,7 @@ consecutive vertices, filled once under the nonzero rule. It follows the
 circle-per-sample geometry of `analysis.fluxdep.stroke`, so the band shows what
 the stroke will select or erase.
 
-`palette` holds the point colours every fluxdep view uses, Qt pickers and
+`palette` holds the shared point colours for fluxdep Qt pickers and
 previews as well as notebook and MCP PNGs. They come from the Okabe–Ito palette,
 which red–green colour-blind users can tell apart: Kept/Current orange, Added
 blue hollow circles, Removed reddish-purple crosses, Dropped grey and the brush
