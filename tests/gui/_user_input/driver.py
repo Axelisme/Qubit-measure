@@ -167,19 +167,14 @@ class ComponentDriver:
         *,
         button: Qt.MouseButton = Qt.MouseButton.LeftButton,
         modifiers: Qt.KeyboardModifier = Qt.KeyboardModifier.NoModifier,
-        before_release: Callable[[], None] | None = None,
     ) -> None:
-        """Drag between global logical points with the given button and modifiers.
-
-        Flush Qt events and call before_release while held; release even if it raises.
-        """
+        """Drag between global logical points with the given button and modifiers."""
         input.drag_at(
             self._window,
             QPoint(*start),
             QPoint(*end),
             button=button,
             modifiers=modifiers,
-            before_release=before_release,
         )
 
     def wheel_at(
@@ -991,7 +986,7 @@ class ComponentDriver:
 
         Visible dialogs are grabbed separately beside it as ``<stem>-dialog-N.png``
         because top-level dialog windows are not included in QWidget.grab().
-        Owned top-level main windows are saved as ``<stem>-window-N.png``.
+        Owned top-level main windows and floating docks use ``<stem>-window-N.png``.
         The active visible popup belonging to this window is saved separately as
         ``<stem>-popup.png``. Other windows' popups are never captured.
         Raises OSError if Qt cannot save any image.

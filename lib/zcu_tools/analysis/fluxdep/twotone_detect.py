@@ -321,8 +321,14 @@ _DEFAULT_PARAMS = TwoToneDetectorParams()
 _DEFAULT_SG_POINTS = 5
 
 
-def _frequency_step_mhz(spectrum: FluxPickInputs) -> float:
-    step_mhz = abs(float(np.median(np.diff(spectrum.freqs * 1000.0))))
+def frequency_step_mhz(inputs: TwoToneInputs) -> float:
+    """Return the frequency-bin spacing the detector uses for a captured spectrum.
+
+    Supply TwoToneInputs with evenly spaced GHz bins. The median adjacent
+    spacing is returned in MHz, regardless of axis direction. Raise ValueError
+    if the spacing is not finite and positive.
+    """
+    step_mhz = abs(float(np.median(np.diff(inputs.spectrum.freqs * 1000.0))))
     _require_positive(step_mhz, "frequency spacing")
     return step_mhz
 
@@ -599,7 +605,7 @@ def _validated_criteria(
 ) -> _DetectionCriteria:
     spectrum = inputs.spectrum
     n_traces, n_freq = spectrum.signals.shape
-    step_mhz = _frequency_step_mhz(spectrum)
+    step_mhz = frequency_step_mhz(inputs)
     sg, median = _frequency_windows(spectrum, params.signal, step_mhz)
     interior = max(0, n_freq - 2 * sg) if median >= 3 else 0
     tests = float(n_traces * interior)
@@ -631,7 +637,7 @@ def default_twotone_params(inputs: TwoToneInputs) -> TwoToneDetectorParams:
     if the frequency spacing is not finite and positive.
     """
     spectrum = inputs.spectrum
-    step_mhz = _frequency_step_mhz(spectrum)
+    step_mhz = frequency_step_mhz(inputs)
     signal = SignalProcessingParams(
         sg_window_mhz=_DEFAULT_SG_POINTS * step_mhz,
         median_window_mhz=_default_median_mhz(spectrum),

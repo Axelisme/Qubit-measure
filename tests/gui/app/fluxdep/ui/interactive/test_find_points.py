@@ -105,6 +105,96 @@ def test_parameter_action_stays_pending_until_the_worker_delivers(presented) -> 
     assert finish.isEnabled()
 
 
+def test_window_and_slope_display_rounding_does_not_change_committed_values(
+    presented, tmp_path: Path
+) -> None:
+    widget, queue, ctrl = presented
+    context = ctrl.interactive.current_twotone_pick()
+    assert context is not None
+    before = context.session.snapshot().params
+    params = replace(
+        before,
+        signal=replace(
+            before.signal, sg_window_mhz=24.9999775, median_window_mhz=149.99987
+        ),
+        source2=replace(before.source2, max_slope_mhz_per_trace=659.99941),
+    )
+    context.plugin.set_settings.execute(context.session, params)
+    widget.resize(1100, 700)
+    widget.show()
+    wait_for_requests(queue, 1)
+    first = queue.requests[0]
+    first.on_done(first.compute())
+    picker = ComponentDriver(widget)
+
+    picker.select_tab("Signal")
+    picker.screenshot(tmp_path / "01-signal-rounded.png")
+    for name, text in (("sg_window_mhz", "25"), ("median_window_mhz", "150")):
+        field = f"fluxdep.picker.{name}"
+        assert picker.text_input(object_name=field).text == text
+        picker.press_key(Qt.Key.Key_Return, object_name=field)
+    picker.select_tab("Source 2")
+    picker.screenshot(tmp_path / "02-slope-rounded.png")
+    slope = "fluxdep.picker.max_slope_mhz_per_trace"
+    assert picker.text_input(object_name=slope).text == "659.999"
+    picker.press_key(Qt.Key.Key_Return, object_name=slope)
+    picker.screenshot(tmp_path / "03-untouched-after-enter.png")
+    assert context.session.snapshot().params == params
+    assert picker.observe("Finish").enabled
+
+
+@pytest.mark.parametrize("interruption", ["undo", "gray-edit"])
+def test_pending_source_reset_does_not_override_newer_intent(
+    presented, interruption: str, tmp_path: Path
+) -> None:
+    widget, queue, _ = presented
+    widget.resize(1100, 700)
+    widget.show()
+    picker = ComponentDriver(widget)
+    upper = "fluxdep.picker.gray_upper"
+
+    def deliver(count: int) -> None:
+        wait_for_requests(queue, count)
+        request = queue.requests[count - 1]
+        request.on_done(request.compute())
+
+    deliver(1)
+    picker.screenshot(tmp_path / "01-initial.png")
+    picker.enter_text(value="9", object_name=upper)
+    picker.screenshot(tmp_path / "02-custom-gray.png")
+    picker.select_tab("Source 1")
+    picker.screenshot(tmp_path / "03-source-before-threshold.png")
+    picker.enter_text(value="6", object_name="fluxdep.picker.source1_threshold")
+    deliver(2)
+    picker.screenshot(tmp_path / "04-changed-threshold.png")
+    picker.click("Reset source 1")
+    wait_for_requests(queue, 3)
+    picker.screenshot(tmp_path / "05-reset-pending.png")
+    assert not picker.observe("Finish").enabled
+
+    expected = "9"
+    if interruption == "undo":
+        picker.click("Undo (Ctrl+Z)")
+        picker.screenshot(tmp_path / "06-undone-before-delivery.png")
+        deliver(3)
+        deliver(4)
+        assert (
+            picker.text_input(object_name="fluxdep.picker.source1_threshold").text
+            == "6"
+        )
+    picker.select_tab("Display")
+    picker.screenshot(tmp_path / "07-display.png")
+    if interruption == "gray-edit":
+        expected = "10"
+        picker.enter_text(value=expected, object_name=upper)
+        picker.screenshot(tmp_path / "08-new-gray-before-delivery.png")
+        deliver(3)
+
+    picker.screenshot(tmp_path / "09-settled.png")
+    assert picker.observe("Finish").enabled
+    assert picker.text_input(object_name=upper).text == expected
+
+
 def test_nfa_edit_updates_threshold_and_undo_restores_both(presented) -> None:
     widget, queue, ctrl = presented
     context = ctrl.interactive.current_twotone_pick()

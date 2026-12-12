@@ -314,7 +314,7 @@ class TwoToneParameterFields:
         slope = params.source2.max_slope_mhz_per_trace
         if slope is None and detection is not None:
             slope = detection.max_slope_points * self._bin_width_mhz
-        self._set_field("max_slope_mhz_per_trace", slope)
+        self._set_field("max_slope_mhz_per_trace", slope, significant_digits=6)
         self._set_field("clip", params.source2.clip)
         self._set_field("min_spacing_mhz", params.merge.min_spacing_mhz)
         self._set_field("extent_traces", params.merge.extent_traces)
@@ -344,7 +344,7 @@ class TwoToneParameterFields:
     def _set_window(self, key: str, value: float | None, points: int | None) -> None:
         if value is None and points is not None:
             value = points * self._bin_width_mhz
-        self._set_field(key, value)
+        self._set_field(key, value, significant_digits=6)
         self._points[key].setText("— pts" if points is None else f"{points} pts")
 
     def _set_field(
@@ -354,12 +354,13 @@ class TwoToneParameterFields:
         *,
         placeholder: str = "",
         exact: bool = False,
+        significant_digits: int = 8,
     ) -> None:
         field = self._fields[key]
         if value is None:
             text = ""
         elif isinstance(value, float) and not exact:
-            text = format(value, ".8g")
+            text = format(value, f".{significant_digits}g")
         else:
             text = str(value)
         with QtCore.QSignalBlocker(field):

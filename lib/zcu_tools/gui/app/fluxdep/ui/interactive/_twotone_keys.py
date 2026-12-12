@@ -3,7 +3,7 @@
 from collections.abc import Callable
 from html import escape
 
-from PyQt6.QtGui import QShortcut
+from PyQt6.QtGui import QAction
 from qtpy import QtCore, QtGui, QtWidgets
 
 from zcu_tools.gui.lifetime import LifetimeScope
@@ -36,6 +36,7 @@ class SpectrumKeys:
         )
         self._card.hide()
         canvas.setFocusPolicy(QtCore.Qt.FocusPolicy.StrongFocus)
+        # ADR-0067: Retiring the editor removes the canvas event filter.
         scope.install_event_filter(canvas, self._canvas_event)
 
     def bind(
@@ -45,18 +46,28 @@ class SpectrumKeys:
         action: Callable[[], None],
         *,
         editor_wide: bool = False,
+        floating_host: QtWidgets.QWidget | None = None,
     ) -> None:
         """Bind a Qt key sequence and list its effect on the help card.
 
         Canvas bindings do not intercept keys sent to fields. Editor-wide
         shortcuts keep Qt's normal ShortcutOverride behavior for text edits.
+        For an editor-wide shortcut, pass the owned dock as floating_host to
+        keep the shortcut active when that dock becomes a separate window.
         Leave description empty for a binding covered by a grouped hint.
         """
         sequence = QtGui.QKeySequence(key)
         if editor_wide:
-            shortcut = QShortcut(sequence, self._editor)
-            shortcut.setContext(QtCore.Qt.ShortcutContext.WidgetWithChildrenShortcut)
-            self._scope.connect(shortcut.activated, lambda: action())
+            shortcut = QAction(self._editor)
+            shortcut.setShortcut(sequence)
+            shortcut.setShortcutContext(
+                QtCore.Qt.ShortcutContext.WidgetWithChildrenShortcut
+            )
+            self._editor.addAction(shortcut)
+            if floating_host is not None:
+                floating_host.addAction(shortcut)
+            # ADR-0067: Retiring the editor disconnects and disables the shortcut.
+            self._scope.connect(shortcut.triggered, lambda: action())
             self._scope.add_cleanup(lambda: shortcut.setEnabled(False))
         else:
             self._commands[sequence.toString()] = action

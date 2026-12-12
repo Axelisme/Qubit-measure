@@ -18,6 +18,7 @@ class WidgetObservation:
     visible: bool  # On-screen Qt region exists, including ancestor/viewport clipping.
     fully_visible: bool  # Entire widget rectangle survives ancestor/viewport clipping.
     object_name: str  # Stable objectName if provided by the UI, otherwise empty.
+    top_level: bool  # Visible as its own window rather than inside a parent window.
     tooltip: str  # Hover help; empty when hidden or without a tooltip.
     bounds: tuple[int, int, int, int] | None  # Visible screen x/y/width/height.
     caption_fits: bool  # Visible button/label/combo text fits its Qt text rectangle.

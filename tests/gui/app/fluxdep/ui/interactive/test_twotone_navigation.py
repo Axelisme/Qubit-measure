@@ -1,6 +1,5 @@
 """Navigate a shown J3 spectrum through real Qt gestures and shortcut keys."""
 
-from collections.abc import Iterator
 from pathlib import Path
 
 import numpy as np
@@ -8,10 +7,6 @@ import pytest
 from qtpy.QtCore import Qt
 from zcu_tools.analysis.fluxdep.line_state import FluxPickInputs
 from zcu_tools.analysis.fluxdep.twotone_detect import TwoToneInputs
-from zcu_tools.gui.app.fluxdep.interactive import TwoTonePickContext
-from zcu_tools.gui.app.fluxdep.twotone import TwoTonePickPlugin
-from zcu_tools.gui.app.fluxdep.ui.interactive.find_points import FindPointsWidget
-from zcu_tools.gui.session.adapters.manual_owner_scheduler import ManualOwnerScheduler
 
 from tests.gui._observations import PlotAxesObservation
 from tests.gui._qt_waits import qt_until
@@ -22,29 +17,19 @@ _CTRL = Qt.KeyboardModifier.ControlModifier
 
 
 @pytest.fixture
-def picker(qapp) -> Iterator[ComponentDriver]:
+def picker_inputs() -> TwoToneInputs:
     traces = np.arange(32, dtype=float)
     bins = np.arange(241, dtype=float)
     rng = np.random.default_rng(42)
     signals = rng.normal(size=(32, 241)) + 1j * rng.normal(size=(32, 241))
     signals += (14.0 + 10.0j) * np.exp(-0.5 * ((bins - 120) / 2) ** 2)
-    plugin = TwoTonePickPlugin(
-        TwoToneInputs(FluxPickInputs(signals, traces, 4 + bins / 1000))
-    )
-    session = plugin.open(ManualOwnerScheduler())
-    widget = FindPointsWidget(TwoTonePickContext("spectrum", plugin, session, 0.5, 0.0))
-    widget.resize(1100, 700)
-    widget.show()
-    try:
-        driver = ComponentDriver(widget)
-        _ready(driver)
-        yield driver
-    finally:
-        widget.teardown()
-        widget.close()
-        widget.deleteLater()
-        session.dispose()
-        qapp.processEvents()
+    return TwoToneInputs(FluxPickInputs(signals, traces, 4 + bins / 1000))
+
+
+@pytest.fixture
+def picker(shown_picker: ComponentDriver) -> ComponentDriver:
+    _ready(shown_picker)
+    return shown_picker
 
 
 def _ready(picker: ComponentDriver) -> None:

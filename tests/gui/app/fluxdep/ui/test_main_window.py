@@ -261,10 +261,13 @@ def test_spectrum_choices_keep_selection_through_draft_and_filter_events(
         )
         driver.screenshot(evidence / "05-filter-excluded.png")
 
-        ctrl.interactive.cancel(_LONG_NAME)
-        driver.select_combo(long_caption, object_name=SPECTRUM_CHOICE)
+        draft_caption = f"{long_caption} · align draft"
+        driver.select_combo(draft_caption, object_name=SPECTRUM_CHOICE)
+        assert driver.observe(object_name=SPECTRUM_CHOICE).text == draft_caption
+        driver.screenshot(evidence / "06-draft-reopened.png")
+        driver.click("Finish")
         assert driver.observe(object_name=SPECTRUM_CHOICE).text == long_caption
-        driver.screenshot(evidence / "06-draft-closed.png")
+        driver.screenshot(evidence / "07-draft-finished.png")
     finally:
         win.close()
         win.deleteLater()

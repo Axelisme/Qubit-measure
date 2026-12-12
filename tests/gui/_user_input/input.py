@@ -126,7 +126,6 @@ def drag_at(
     *,
     button: Qt.MouseButton,
     modifiers: Qt.KeyboardModifier,
-    before_release: Callable[[], None] | None = None,
 ) -> None:
     """Drag only if both global points are in the same usable target."""
     target = window.childAt(window.mapFromGlobal(start))
@@ -134,14 +133,7 @@ def drag_at(
         return
     if not target.visibleRegion().contains(target.mapFromGlobal(end)):
         return
-    mouse_drag(
-        target,
-        start,
-        end,
-        button=button,
-        modifiers=modifiers,
-        before_release=before_release,
-    )
+    mouse_drag(target, start, end, button=button, modifiers=modifiers)
     QApplication.processEvents()
 
 
@@ -243,13 +235,8 @@ def mouse_drag(
     *,
     button: Qt.MouseButton,
     modifiers: Qt.KeyboardModifier,
-    before_release: Callable[[], None] | None = None,
 ) -> None:
-    """Send press, move and release to a resolved widget at global points.
-
-    With before_release, flush Qt events after the move and call it while the
-    button is held; the release is sent even if that observer raises.
-    """
+    """Send press, move and release to a resolved widget at global points."""
 
     def send(
         kind: QEvent.Type,
@@ -272,9 +259,6 @@ def mouse_drag(
     send(QEvent.Type.MouseButtonPress, start, button, button)
     try:
         send(QEvent.Type.MouseMove, end, Qt.MouseButton.NoButton, button)
-        if before_release is not None:
-            QApplication.processEvents()
-            before_release()
     finally:
         if is_live_widget(widget):
             send(QEvent.Type.MouseButtonRelease, end, button, Qt.MouseButton.NoButton)

@@ -235,7 +235,8 @@ class TwoToneDisplayPanel(QtWidgets.QWidget):
         """Restore |z| or S gray limits without committing detector settings.
 
         When settings are pending (or the first detection is not available),
-        apply the defaults from the next accepted detection instead.
+        apply the defaults on delivery unless the caller cancels the reset
+        after a parameter change or the user edits that background's limits.
         """
         if wait_for_detection or self._detection is None:
             self._reset_on_detection.add(signal)
@@ -243,6 +244,10 @@ class TwoToneDisplayPanel(QtWidgets.QWidget):
         self._restore_range(signal, self._detection)
         self._show_limits()
         self._redraw()
+
+    def cancel_pending_resets(self) -> None:
+        """Drop deferred gray resets when their detector settings are superseded."""
+        self._reset_on_detection.clear()
 
     def _restore_range(
         self, signal: TwoToneBackground, detection: TwoToneDetection
@@ -298,6 +303,8 @@ class TwoToneDisplayPanel(QtWidgets.QWidget):
         ):
             self._show_limits()
             return
+        if signal != "mag":
+            self._reset_on_detection.discard(signal)
         self._ranges[signal] = candidate
         self._show_limits()
         self._redraw()

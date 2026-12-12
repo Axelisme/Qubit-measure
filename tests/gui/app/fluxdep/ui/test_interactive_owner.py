@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Literal
 
 import numpy as np
 import pytest
-from qtpy.QtWidgets import QDockWidget
 from zcu_tools.gui.app.analysis_project.selection import AnalysisSelection
 from zcu_tools.gui.app.fluxdep.app import FluxDepGuiBehavior
 from zcu_tools.gui.app.fluxdep.controller import Controller
@@ -166,40 +166,58 @@ def test_sample_twotone_erase_undo_and_finish(
         qapp.processEvents()
 
 
-@pytest.mark.parametrize("leave", ["spectrum", "stage", "window"])
-def test_leaving_twotone_editor_closes_floating_detection(
-    qapp,
-    twotone_controller: Controller,
-    twotone_hdf5: str,
-    leave: Literal["spectrum", "stage", "window"],
-) -> None:
+@pytest.fixture
+def detection_host(
+    qapp, twotone_controller: Controller, twotone_hdf5: str
+) -> Iterator[tuple[ComponentDriver, str]]:
     ctrl = twotone_controller
     other = ctrl.load_spectrum(twotone_hdf5, spec_type="TwoTone")
     ctrl.set_active_spectrum("two")
     window = MainWindow(ctrl)
+    window.resize(1100, 700)
     window.show()
-    driver = ComponentDriver(window)
     try:
-        driver.click(object_name="fluxdep.stage.sample")
-        dock = window.findChild(QDockWidget, "fluxdep.picker.detection")
-        assert dock is not None
-        dock.setFloating(True)
-        qapp.processEvents()
-        assert dock in qapp.topLevelWidgets() and dock.isVisible()
-
-        match leave:
-            case "spectrum":
-                ctrl.set_active_spectrum(other)
-            case "stage":
-                driver.click(object_name="fluxdep.stage.align")
-                driver.dialog("Discard the sample draft?").click("Discard and align")
-            case "window":
-                driver.close_window()
-        assert dock not in qapp.topLevelWidgets()
+        yield ComponentDriver(window), f"{other} — TwoTone · loaded · 0 pts"
     finally:
         window.close()
         window.deleteLater()
         qapp.processEvents()
+
+
+@pytest.mark.parametrize("leave", ["spectrum", "stage", "window"])
+def test_leaving_twotone_editor_closes_floating_detection(
+    detection_host: tuple[ComponentDriver, str],
+    leave: Literal["spectrum", "stage", "window"],
+    tmp_path: Path,
+) -> None:
+    driver, other = detection_host
+    dock = "fluxdep.picker.detection"
+    driver.screenshot(tmp_path / "01-spectrum.png")
+    driver.click(object_name="fluxdep.stage.sample")
+    driver.screenshot(tmp_path / "02-docked.png")
+    assert driver.observe(object_name=dock).visible
+    assert not driver.observe(object_name=dock).top_level
+
+    driver.click(object_name="qt_dockwidget_floatbutton")
+    driver.screenshot(tmp_path / "03-floating.png")
+    assert driver.observe(object_name=dock).top_level
+
+    match leave:
+        case "spectrum":
+            driver.select_combo(other, object_name=SPECTRUM_CHOICE)
+            driver.screenshot(tmp_path / "04-other-spectrum.png")
+            assert driver.observe(object_name=SPECTRUM_CHOICE).text == other
+        case "stage":
+            driver.click(object_name="fluxdep.stage.align")
+            driver.screenshot(tmp_path / "04-discard-confirmation.png")
+            driver.dialog("Discard the sample draft?").click("Discard and align")
+            driver.screenshot(tmp_path / "05-align.png")
+            assert driver.observe(object_name="fluxdep.stage.align").checked
+        case "window":
+            driver.close_window()
+            # There is nothing left to capture once the last window closes.
+            assert not driver.visible().widgets
+    assert not any(widget.object_name == dock for widget in driver.visible().widgets)
 
 
 def test_production_background_delivery_and_gui_finish_publish_same_session(

@@ -1,17 +1,15 @@
 """J3 display controls exercised through a shown picker and synthetic spectrum."""
 
-from collections.abc import Iterator
+from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
 import pytest
 from qtpy.QtCore import Qt
+from qtpy.QtWidgets import QDockWidget
 from zcu_tools.analysis.fluxdep.line_state import FluxPickInputs
 from zcu_tools.analysis.fluxdep.twotone_detect import TwoToneInputs
-from zcu_tools.gui.app.fluxdep.interactive import TwoTonePickContext
-from zcu_tools.gui.app.fluxdep.twotone import TwoTonePickPlugin
 from zcu_tools.gui.app.fluxdep.ui.interactive.find_points import FindPointsWidget
-from zcu_tools.gui.session.adapters.manual_owner_scheduler import ManualOwnerScheduler
 
 from tests.gui._observations import PlotAxesObservation
 from tests.gui._qt_waits import qt_until
@@ -23,30 +21,14 @@ _HISTOGRAM = _PREFIX + "display_histogram"
 
 
 @pytest.fixture
-def shown_picker(qapp) -> Iterator[ComponentDriver]:
+def picker_inputs() -> TwoToneInputs:
     traces = np.arange(32, dtype=float)
     bins = np.arange(241, dtype=float)
     rng = np.random.default_rng(42)
     signals = rng.normal(size=(32, 241)) + 1j * rng.normal(size=(32, 241))
     signals += 2.1 * (0.8 + 0.6j) * np.exp(-0.5 * ((bins - 120) / 2.0) ** 2)
     signals[:8] += (14.0 + 10.0j) * np.exp(-0.5 * ((bins - 60) / 2.0) ** 2)
-    plugin = TwoTonePickPlugin(
-        TwoToneInputs(FluxPickInputs(signals, traces, 4 + bins / 1000))
-    )
-    session = plugin.open(ManualOwnerScheduler())
-    widget = FindPointsWidget(
-        TwoTonePickContext("two-lines", plugin, session, 0.5, 0.0)
-    )
-    widget.resize(1100, 700)
-    widget.show()
-    try:
-        yield ComponentDriver(widget)
-    finally:
-        widget.teardown()
-        widget.close()
-        widget.deleteLater()
-        session.dispose()
-        qapp.processEvents()
+    return TwoToneInputs(FluxPickInputs(signals, traces, 4 + bins / 1000))
 
 
 def test_source_tabs_share_one_brush_selection(
@@ -141,6 +123,83 @@ def test_display_controls(shown_picker: ComponentDriver, tmp_path: Path) -> None
     picker.screenshot(tmp_path / "08-erased-overlay.png")
     assert picker.observe(object_name=_PREFIX + "show_erased").checked is True
     assert picker.observe(object_name=_PREFIX + "status").text == status
+
+
+@pytest.mark.parametrize("focus", ["tab", "toolbar", "background"])
+def test_tab_and_background_shortcuts_follow_editor_focus(
+    shown_picker: ComponentDriver, tmp_path: Path, focus: str
+) -> None:
+    picker = shown_picker
+    _ready(picker)
+    focus_kind, focus_name = {
+        "tab": ("QTabBar", ""),
+        "toolbar": ("QPushButton", _PREFIX + "reset_view"),
+        "background": ("QPushButton", _PREFIX + "display_background_mag"),
+    }[focus]
+
+    def reached_control() -> bool:
+        focused = picker.focused_input()
+        return focused.kind == focus_kind and (
+            not focus_name or focused.object_name == focus_name
+        )
+
+    _tab_to(picker, reached_control, focus)
+    picker.screenshot(tmp_path / "01-focused.png")
+
+    picker.press_key(Qt.Key.Key_V)
+    picker.screenshot(tmp_path / "02-next-background.png")
+    switched = picker.observe(object_name=_PREFIX + "display_background_s").checked
+    for key, caption in (
+        (Qt.Key.Key_1, "Signal"),
+        (Qt.Key.Key_2, "Source 1"),
+        (Qt.Key.Key_3, "Source 2"),
+        (Qt.Key.Key_4, "Display"),
+    ):
+        if focus == "background" and key != Qt.Key.Key_1:
+            # The original button becomes hidden after switching away from Display.
+            _tab_to(picker, lambda: picker.focused_input().kind == "QTabBar", "tab bar")
+        picker.press_key(key)
+        picker.screenshot(tmp_path / f"tab-{caption}.png")
+        assert picker.tabs("Display").current == caption
+    assert switched
+
+    field = _PREFIX + "gray_upper"
+    _tab_to(picker, lambda: picker.text_input(object_name=field).focused, "gray upper")
+    picker.press_key(Qt.Key.Key_A, modifiers=Qt.KeyboardModifier.ControlModifier)
+    picker.type_text("2v")
+    picker.screenshot(tmp_path / "03-text-keeps-keys.png")
+    assert picker.text_input(object_name=field).text == "2v"
+    assert picker.tabs("Display").current == "Display"
+    assert picker.observe(object_name=_PREFIX + "display_background_s").checked
+
+
+@pytest.fixture
+def floating_picker(shown_picker_widget: FindPointsWidget, qapp) -> ComponentDriver:
+    picker = ComponentDriver(shown_picker_widget)
+    _ready(picker)
+    picker.click(object_name="qt_dockwidget_floatbutton")
+    dock = shown_picker_widget.findChild(QDockWidget, _PREFIX + "detection")
+    assert dock is not None
+    # The offscreen platform cannot transfer OS activation to a floating tool.
+    dock.activateWindow()
+    qapp.processEvents()
+    return ComponentDriver(dock)
+
+
+def test_tab_and_background_shortcuts_also_reach_the_floating_dock(
+    floating_picker: ComponentDriver, tmp_path: Path
+) -> None:
+    picker = floating_picker
+    _tab_to(
+        picker, lambda: picker.focused_input().kind == "QTabBar", "floating tab bar"
+    )
+    picker.screenshot(tmp_path / "01-floating-tab-bar.png")
+    picker.press_key(Qt.Key.Key_V)
+    picker.screenshot(tmp_path / "02-floating-next-background.png")
+    assert picker.observe(object_name=_PREFIX + "display_background_s").checked
+    picker.press_key(Qt.Key.Key_1)
+    picker.screenshot(tmp_path / "03-floating-signal.png")
+    assert picker.tabs("Display").current == "Signal"
 
 
 def test_shared_background_cycles_and_remembers_mag(
@@ -317,15 +376,14 @@ def test_source_histogram_drag_separates_gray_and_detection(
     assert _histogram(picker, "|z|").visible_curves == 4
     initial = _status(picker)
 
-    def lower_is_live() -> None:
-        picker.screenshot(tmp_path / "02-lower-held.png")
-        assert _gray(picker) == pytest.approx((1.5, band[1]), abs=0.15)
-        assert _status(picker) == initial
-
     def at(x: float, *, top: bool = False) -> tuple[int, int]:
         return _histogram_point(picker, "source1", "|z|", x, top=top)
 
-    picker.drag_at(at(band[0]), at(1.5), before_release=lower_is_live)
+    with picker.hold_at(*at(band[0])) as move:
+        move(at(1.5))
+        picker.screenshot(tmp_path / "02-lower-held.png")
+        assert _gray(picker) == pytest.approx((1.5, band[1]), abs=0.15)
+        assert _status(picker) == initial
     picker.screenshot(tmp_path / "03-lower-released.png")
     picker.drag_at(at(band[1]), at(5.0))
     picker.screenshot(tmp_path / "04-overlap-bottom-drag.png")
@@ -340,15 +398,12 @@ def test_source_histogram_drag_separates_gray_and_detection(
     assert _gray(picker) == adjusted
     assert _status(picker) == initial
 
-    def threshold_is_pending() -> None:
+    with picker.hold_at(*at(band[1], top=True)) as move:
+        move(at(5.5, top=True))
         picker.screenshot(tmp_path / "06-threshold-held.png")
         assert _status(picker) == initial
         assert _value(picker, "source1_threshold") == pytest.approx(band[1])
         assert _gray(picker) == adjusted
-
-    picker.drag_at(
-        at(band[1], top=True), at(5.5, top=True), before_release=threshold_is_pending
-    )
     _ready(picker)
     picker.screenshot(tmp_path / "07-threshold-committed.png")
     assert _value(picker, "source1_threshold") == pytest.approx(5.5, abs=0.15)
@@ -497,6 +552,14 @@ def _status(picker: ComponentDriver) -> str:
 
 def _ready(picker: ComponentDriver) -> None:
     qt_until(lambda: picker.observe("Finish").enabled, label="J3 projection")
+
+
+def _tab_to(picker: ComponentDriver, reached: Callable[[], bool], label: str) -> None:
+    for _ in picker.visible().widgets:
+        if reached():
+            return
+        picker.press_key(Qt.Key.Key_Tab)
+    pytest.fail(f"Tab traversal did not reach {label}")
 
 
 def _tab_key(picker: ComponentDriver, key: Qt.Key) -> None:

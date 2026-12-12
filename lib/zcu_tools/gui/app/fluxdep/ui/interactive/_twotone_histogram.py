@@ -89,6 +89,7 @@ class TwoToneHistogram(FigureCanvasQTAgg):
         self._noise = math.nan
         self._drag: _Cut | None = None
         self._press_x = 0
+        # ADR-0067: The editor scope disables and disconnects histogram callbacks.
         for connection in (
             self.mpl_connect("button_press_event", scope.callback(self._press)),
             self.mpl_connect("motion_notify_event", scope.callback(self._move)),

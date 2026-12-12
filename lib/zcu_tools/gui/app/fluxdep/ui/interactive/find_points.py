@@ -32,6 +32,7 @@ from zcu_tools.analysis.fluxdep.twotone import (
 from zcu_tools.analysis.fluxdep.twotone_detect import (
     SourceDetection,
     TwoToneDetectorParams,
+    frequency_step_mhz,
 )
 from zcu_tools.gui.app.fluxdep.interactive import TwoTonePickContext
 from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputError
@@ -141,13 +142,13 @@ class FindPointsWidget(QtWidgets.QWidget):
         self.setFocusProxy(self._canvas)
         self._keys = SpectrumKeys(self._scope, self, self._canvas)
         self._connect_canvas()
-        self._tabs = self._build_tabs()
         dock = QtWidgets.QDockWidget("Detection", window)
         dock.setObjectName(picker_object_name("detection"))
         dock.setFeatures(
             dock.DockWidgetFeature.DockWidgetMovable
             | dock.DockWidgetFeature.DockWidgetFloatable
         )
+        self._tabs = self._build_tabs(dock)
         dock.setWidget(self._tabs)
         window.addDockWidget(QtCore.Qt.DockWidgetArea.RightDockWidgetArea, dock)
         window.resizeDocks([dock], [350], QtCore.Qt.Orientation.Horizontal)
@@ -158,19 +159,20 @@ class FindPointsWidget(QtWidgets.QWidget):
         self._build_status(bar)
         self._scope.connect(self._tabs.currentChanged, self._tab_changed)
 
-    def _build_tabs(self) -> QtWidgets.QTabWidget:
-        freqs = self._context.plugin.inputs.spectrum.freqs
+    def _build_tabs(self, dock: QtWidgets.QDockWidget) -> QtWidgets.QTabWidget:
+        inputs = self._context.plugin.inputs
+        freqs = inputs.spectrum.freqs
         self._span_mhz = 1000.0 * abs(float(freqs[-1] - freqs[0]))
         self._parameters = TwoToneParameterFields(
             self._scope,
             self._commit_settings,
             self._show_input_error,
-            self._span_mhz / (freqs.size - 1),
+            frequency_step_mhz(inputs),
             self._reset_parameters,
         )
         self._display_panel = TwoToneDisplayPanel(
             self._scope,
-            self._context.plugin.inputs,
+            inputs,
             self._render,
             self._commit_histogram_threshold,
         )
@@ -202,12 +204,20 @@ class FindPointsWidget(QtWidgets.QWidget):
             layout.addStretch()
             index = tabs.addTab(page, name)
             self._keys.bind(
-                str(index + 1), "", lambda index=index: tabs.setCurrentIndex(index)
+                str(index + 1),
+                "",
+                lambda index=index: tabs.setCurrentIndex(index),
+                editor_wide=True,
+                floating_host=dock,
             )
         tabs.setCurrentIndex(DetectionTab.DISPLAY)
         self._keys.hint("1–4", "Signal, Source 1, Source 2, Display")
         self._keys.bind(
-            "V", "Switch background on Signal or Display", self._cycle_background
+            "V",
+            "Switch background on Signal or Display",
+            self._cycle_background,
+            editor_wide=True,
+            floating_host=dock,
         )
         return tabs
 
@@ -446,6 +456,12 @@ class FindPointsWidget(QtWidgets.QWidget):
                     params = replace(current, merge=defaults.merge)
             if params != current:
                 context.plugin.set_settings.execute(context.session, params)
+                # ADR-0067: A Session subscriber can retire the editor during the commit.
+                if (
+                    not self._input_open()
+                    or context.session.snapshot().params != params
+                ):
+                    return
             if group in ("source1", "source2"):
                 self._display_panel.reset_source_range(
                     "z" if group == "source1" else "S",
@@ -686,6 +702,8 @@ class FindPointsWidget(QtWidgets.QWidget):
             return
         state = self._context.session.snapshot()
         analysis_changed = not _same_analysis(state, self._observed)
+        if state.params != self._observed.params:
+            self._display_panel.cancel_pending_resets()
         self._observed = state
         self._reproject_controls()
         if analysis_changed:

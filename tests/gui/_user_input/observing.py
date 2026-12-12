@@ -14,6 +14,7 @@ from PyQt6.QtWidgets import (
     QApplication,
     QComboBox,
     QDialog,
+    QDockWidget,
     QLabel,
     QListWidget,
     QMainWindow,
@@ -107,6 +108,7 @@ def _observe_live_widget(widget: QWidget, *, shown: bool) -> WidgetObservation:
         visible=shown,
         fully_visible=shown and widget.visibleRegion().contains(widget.rect()),
         object_name=widget.objectName(),
+        top_level=shown and widget.isWindow(),
         tooltip=widget.toolTip() if shown else "",
         bounds=(
             widget.mapToGlobal(QPoint()).x(),
@@ -538,7 +540,7 @@ def screenshot(window: QWidget, path: Path) -> Path:
 
     Visible dialogs are grabbed separately beside it as ``<stem>-dialog-N.png``
     because top-level dialog windows are not included in QWidget.grab().
-    Owned top-level main windows are saved as ``<stem>-window-N.png``.
+    Owned top-level main windows and floating docks use ``<stem>-window-N.png``.
     The active visible popup belonging to this window is saved separately as
     ``<stem>-popup.png``. Other windows' popups are never captured.
     Raises OSError if Qt cannot save any image.
@@ -563,7 +565,12 @@ def screenshot(window: QWidget, path: Path) -> Path:
         if not widget.grab().save(str(output), "PNG"):
             raise OSError(f"Could not save screenshot: {output}")
         snapshot.refresh()
-    for index, owned_window in enumerate(snapshot.descendants(window, QMainWindow), 1):
+    owned_windows = (
+        child
+        for child in snapshot.descendants(window, QWidget)
+        if isinstance(child, (QMainWindow, QDockWidget))
+    )
+    for index, owned_window in enumerate(owned_windows, 1):
         if (
             snapshot.contains(owned_window)
             and owned_window.isVisible()
