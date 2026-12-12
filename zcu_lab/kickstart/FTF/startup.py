@@ -5,8 +5,8 @@ from pathlib import Path
 from pydantic import TypeAdapter
 from zcu_tools.format_version import YamlMap
 from zcu_tools.gui.app.measure.startup_context import StartupContext
-from zcu_tools.gui.session.aliases import AliasRow
 from zcu_tools.resources.entry import DestinationExistsError, load_entry_template
+from zcu_tools.resources.entry.alias_table import AliasRow
 
 
 def startup(ctx: StartupContext) -> None:

@@ -20,13 +20,13 @@ from typing import TYPE_CHECKING, ClassVar, Literal
 from zcu_tools.gui.event_bus import BasePayload, OriginKind
 
 if TYPE_CHECKING:
-    from zcu_tools.gui.session.aliases import AliasRow
     from zcu_tools.gui.session.context_types import (
         ContextSourceBinding,
         ContextSourceFault,
         FileSyncStatus,
     )
     from zcu_tools.gui.session.types import SocCfgHandle, SocHandle
+    from zcu_tools.resources.entry.alias_table import AliasRow
 
 
 class SessionEvent(str, Enum):

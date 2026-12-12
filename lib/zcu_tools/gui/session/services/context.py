@@ -14,7 +14,7 @@ from ruamel.yaml.error import YAMLError
 
 from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputError
 from zcu_tools.gui.owner import OwnerThreadGuard
-from zcu_tools.gui.session.aliases import AliasRow, AliasSnapshot, AliasTable
+from zcu_tools.gui.session.aliases import AliasSnapshot, alias_input_errors
 from zcu_tools.gui.session.context_types import (
     ContextSource,
     ContextSourceBinding,
@@ -61,6 +61,7 @@ from zcu_tools.resources.entry import (
     source_path,
     validate_path_segment,
 )
+from zcu_tools.resources.entry.alias_table import AliasRow, AliasTable
 from zcu_tools.resources.entry.aliases import AliasFile, EntryAliases
 from zcu_tools.resources.entry.ledger_models import JsonObject
 from zcu_tools.resources.entry.schema import (
@@ -258,9 +259,12 @@ class ContextService:
         if file.document == "aliases":
             alias_file = self._require_open_entry().aliases(target.point)
             saved = alias_file.read().require_valid()
-            candidate = AliasTable(
-                tuple(AliasRow(name, value) for name, value in saved.aliases.items())
-            )
+            with alias_input_errors():
+                candidate = AliasTable(
+                    tuple(
+                        AliasRow(name, value) for name, value in saved.aliases.items()
+                    )
+                )
             self._install_alias_rows(candidate, alias_file)
         else:
             if file.document == "parameters":
@@ -286,9 +290,12 @@ class ContextService:
         else:
             alias_file = self._require_open_entry().aliases()
             saved = alias_file.read().require_valid()
-            table = AliasTable(
-                tuple(AliasRow(name, value) for name, value in saved.aliases.items())
-            )
+            with alias_input_errors():
+                table = AliasTable(
+                    tuple(
+                        AliasRow(name, value) for name, value in saved.aliases.items()
+                    )
+                )
             documents.alias_file = alias_file
             documents.aliases = AliasSnapshot(table, document_revision(alias_file))
         return next(
@@ -503,8 +510,9 @@ class ContextService:
                 "Select or create a working point first", reason_code="no_context"
             )
         table = saved_aliases.table
-        for alias, component in (aliases or {}).items():
-            table = table.with_override(alias, component)
+        with alias_input_errors():
+            for alias, component in (aliases or {}).items():
+                table = table.with_override(alias, component)
         return parameters.bind_aliases(table.rows, {}, alias_error=saved_aliases.error)
 
     def get_alias_rows(self, *, point: str | None = None) -> tuple[AliasRow, ...]:
@@ -555,7 +563,8 @@ class ContextService:
                 "Open an entry first", reason_code="no_context"
             )
         documents = self._documents_at(point)
-        candidate = AliasTable(rows)
+        with alias_input_errors():
+            candidate = AliasTable(rows)
         if documents is None:
             raise RuntimeError("Installed documents disappeared")
         installed = documents.aliases

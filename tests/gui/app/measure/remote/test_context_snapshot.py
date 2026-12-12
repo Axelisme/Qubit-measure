@@ -9,11 +9,11 @@ import pytest
 from pydantic import ConfigDict
 from zcu_tools.cfg_model import ArbWaveformCfg, PulseSpec
 from zcu_tools.gui.remote.errors import ErrorCode
-from zcu_tools.gui.session.aliases import AliasRow
 from zcu_tools.gui.session.context_types import ContextSourceFault, DocumentSetRef
 from zcu_tools.gui.session.parameters import DocumentSetCapture, RoleBinding
 from zcu_tools.resources.context.library import LibraryContent, LibrarySnapshot
 from zcu_tools.resources.entry import ComponentSchema, ResultEntry, component_registry
+from zcu_tools.resources.entry.alias_table import AliasRow
 from zcu_tools.resources.waveform_assets import ArbWaveformError
 
 from tests.gui._context_reads import capture_focus

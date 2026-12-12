@@ -24,9 +24,9 @@ from zcu_tools.gui.event_bus import BaseEventBus
 from zcu_tools.gui.form_adapter import Form, FormContext
 from zcu_tools.gui.remote.errors import ErrorCode, RemoteError
 from zcu_tools.gui.session.adapters.qt_background import BackgroundRunner
-from zcu_tools.gui.session.aliases import AliasRow
 from zcu_tools.gui.session.context_types import EntryRequest
 from zcu_tools.resources.entry import ResultEntry, component_registry
+from zcu_tools.resources.entry.alias_table import AliasRow
 
 from tests.gui._context_reads import capture_focus
 from tests.gui.app.measure._record_support import require_target

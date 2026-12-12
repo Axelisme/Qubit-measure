@@ -8,7 +8,6 @@ import pytest
 from zcu_tools.cfg_model import ConstWaveformCfg
 from zcu_tools.gui.event_bus import BaseEventBus
 from zcu_tools.gui.expected_error import FailedPreconditionError
-from zcu_tools.gui.session.aliases import AliasRow
 from zcu_tools.gui.session.context_control import ContextControlPort
 from zcu_tools.gui.session.context_types import DocumentSetRef
 from zcu_tools.gui.session.events import (
@@ -24,6 +23,7 @@ from zcu_tools.gui.session.services.context import ContextService
 from zcu_tools.gui.session.state import SessionState
 from zcu_tools.gui.session.types import RoleBinding, SessionEnv
 from zcu_tools.resources.entry import ResultEntry, RoleResolutionError, source_path
+from zcu_tools.resources.entry.alias_table import AliasRow
 from zcu_tools.resources.entry.aliases import EntryAliases
 from zcu_tools.resources.waveform_assets import ArbWaveformDatabase
 

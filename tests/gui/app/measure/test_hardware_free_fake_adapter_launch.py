@@ -24,12 +24,12 @@ from zcu_tools.gui.app.measure.state import State
 from zcu_tools.gui.app.measure.ui.exp_tab_widget import ExpTabWidget
 from zcu_tools.gui.app.measure.ui.main_window import MainWindow
 from zcu_tools.gui.event_bus import BaseEventBus
-from zcu_tools.gui.session.aliases import AliasRow
 from zcu_tools.gui.session.context_types import (
     CommandOrigin,
     EntryRequest,
     PointCreateRequest,
 )
+from zcu_tools.resources.entry.alias_table import AliasRow
 from zcu_tools.resources.entry.registry import component_registry
 
 from tests.gui._context_reads import capture_focus

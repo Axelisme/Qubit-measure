@@ -6,11 +6,11 @@ import pytest
 from PyQt6.QtGui import QAction
 from qtpy.QtWidgets import QApplication, QLabel, QLineEdit
 from zcu_tools.gui.form import FormEnv, FormInput, FormModel, FormState
-from zcu_tools.gui.session.aliases import AliasRow
 from zcu_tools.gui.session.context_types import DocumentSetRef
 from zcu_tools.gui.session.parameters import DocumentSetCapture
 from zcu_tools.gui.widgets.form import FormEditor
 from zcu_tools.resources.context.library import LibrarySnapshot, ModuleLibraryDocument
+from zcu_tools.resources.entry.alias_table import AliasRow
 from zcu_tools.resources.entry.schema import ParameterDocument, ParameterGeneral
 
 from tests.gui.widgets.form._field_errors import field_error

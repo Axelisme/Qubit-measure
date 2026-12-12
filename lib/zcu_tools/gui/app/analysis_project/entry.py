@@ -6,8 +6,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputError
-from zcu_tools.gui.session.aliases import AliasRow, AliasTable
 from zcu_tools.resources.entry import ResultEntry, snapshot
+from zcu_tools.resources.entry.alias_table import AliasRow, AliasTable
 
 from .selection import AnalysisSelection
 

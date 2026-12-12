@@ -8,7 +8,6 @@ import pytest
 from qtpy.QtWidgets import QApplication
 from zcu_tools.gui.app.measure.services.pane_commit import commit_run
 from zcu_tools.gui.app.measure.state import RunPaneState
-from zcu_tools.gui.session.aliases import AliasRow
 from zcu_tools.gui.session.context_types import DocumentSetRef
 from zcu_tools.gui.session.parameter_capture import capture_parameters
 from zcu_tools.gui.session.types import DocumentSetCapture
@@ -19,6 +18,7 @@ from zcu_tools.resources.entry import (
     component_registry,
     role_registry,
 )
+from zcu_tools.resources.entry.alias_table import AliasRow
 from zcu_tools.resources.entry.schema import ParameterDocument
 
 from tests.gui._context_reads import capture_focus

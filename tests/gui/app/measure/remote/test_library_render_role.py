@@ -14,9 +14,9 @@ from zcu_tools.cfg_model import (
     TemplateDef,
 )
 from zcu_tools.gui.remote.errors import ErrorCode
-from zcu_tools.gui.session.aliases import AliasRow
 from zcu_tools.gui.session.ui.new_entry_dialog import NewEntryDialog
 from zcu_tools.resources.document_names import ARB_WAVEFORMS_DIRNAME
+from zcu_tools.resources.entry.alias_table import AliasRow
 
 from tests.gui._context_reads import capture_focus
 from tests.gui._dialog_fakes import RecordingDialogPresenter

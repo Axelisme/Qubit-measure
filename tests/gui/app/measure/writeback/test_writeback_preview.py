@@ -19,13 +19,13 @@ from zcu_tools.gui.app.measure.writeback import (
 )
 from zcu_tools.gui.event_bus import BaseEventBus
 from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputError
-from zcu_tools.gui.session.aliases import AliasRow
 from zcu_tools.gui.session.library_entry import LibraryEntryInvalid
 from zcu_tools.gui.session.services.context import ContextService
 from zcu_tools.gui.session.state import SessionState
 from zcu_tools.gui.session.types import SessionEnv
 from zcu_tools.program.v2 import SweepCfg
 from zcu_tools.resources.entry import ComponentSchema, ResultEntry, RoleSpec
+from zcu_tools.resources.entry.alias_table import AliasRow
 from zcu_tools.resources.waveform_assets import ArbWaveformDatabase, ArbWaveformError
 
 from tests.gui._context_reads import capture_focus

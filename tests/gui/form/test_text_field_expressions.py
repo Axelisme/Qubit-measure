@@ -21,7 +21,6 @@ from zcu_tools.gui.form import (
     FormWritePath,
 )
 from zcu_tools.gui.form_adapter import ModuleRef
-from zcu_tools.gui.session.aliases import AliasRow
 from zcu_tools.gui.session.context_types import DocumentSetRef
 from zcu_tools.gui.session.parameters import DocumentSetCapture
 from zcu_tools.resources.context.library import (
@@ -29,6 +28,7 @@ from zcu_tools.resources.context.library import (
     LibrarySnapshot,
     ModuleLibraryDocument,
 )
+from zcu_tools.resources.entry.alias_table import AliasRow
 from zcu_tools.resources.entry.schema import ParameterDocument, ParameterGeneral
 
 from ._module_models import SyntheticModuleInput

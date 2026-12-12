@@ -8,12 +8,12 @@ import pytest
 from qtpy.QtWidgets import QApplication
 from zcu_tools.cfg_model import PulseSpec
 from zcu_tools.gui.app.measure.ui.main_window import MainWindow
-from zcu_tools.gui.session.aliases import AliasRow
 from zcu_tools.gui.session.context_types import (
     CommandOrigin,
     EntryRequest,
     PointCreateRequest,
 )
+from zcu_tools.resources.entry.alias_table import AliasRow
 
 from tests.gui._context_reads import capture_focus
 from tests.gui._dialog_fakes import RecordingDialogPresenter
