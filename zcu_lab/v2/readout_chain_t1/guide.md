@@ -10,11 +10,24 @@ readouts persists over a wait. It needs one single-tone readout. It needs no
 ## Sequence and key settings
 
 One cycle repeats `wait τ → read → read` eight times. All 16 reads use the
-same readout settings, and the next cycle starts right after the last read. A
-wait and the read pair after it form one block. Each wait point runs Reps
-cycles back to back in each round. The points run in sweep order, and the
+same readout settings. After each read the sequence waits only the readout's
+post_delay before the next read or wait. A wait and the read pair after it
+form one block. Each wait point runs Reps cycles back to back in each round.
+The points run in sweep order, and the
 qubit is not reset between them. Each round repeats the whole sweep and adds
 into the same sums.
+
+Set the readout post_delay to at least 10/κ (1.6 µs divided by κ/2π in MHz).
+A shorter gap leaves cavity field from one read in the next, which can bias T1
+and report an f state that does not exist.
+
+At the end of each cycle the framework also waits for the last ADC window to
+close. The window closes trig_offset + ro_length − the readout pulse length
+after the pulse ends. When post_delay is at least that long, the window has
+already closed, the next cycle starts right after post_delay, and every gap
+between read pairs is the same. With a shorter post_delay, the gap after every
+eighth read pair is longer by the difference; the fit assumes equal gaps and
+does not model it.
 
 Run saves 49 IQ moment sums per wait point, plus the number of blocks and the
 number of adjacent block pairs. It does not save single shots. The sums are
@@ -165,3 +178,12 @@ results and statuses. The shared GUI steps are in
   standard deviations of the mean IQ of the last wait point, and relaxation
   rates Γ_st + Γ_ts up to 10 /µs for each pair of states. A true value outside
   these ranges cannot be fitted.
+- Decays during the first part of each read, before the g and e cavity
+  responses separate (about 2/κ), look like the qubit was already in g. The
+  thermal e population then reads low by about
+  p_e·Γ_read·(2/κ)/(1 + (2χ/κ)²), where Γ_read is the e→g rate during the
+  read. T1 is not affected.
+- The model assumes a constant transition rate and an instantaneous cavity
+  response during each read. When a read drives more than about 15% of e shots
+  to g and 2/κ exceeds a tenth of the readout length, the fit can move to three
+  states and report an f state that does not exist.
