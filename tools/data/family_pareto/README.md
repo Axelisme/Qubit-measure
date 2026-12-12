@@ -70,6 +70,8 @@ Single 與 integer 分別使用 40 native／21 retained 和 80 native／20 retai
 - `shaped_sambe` 沿用 `feature_single_shaped_long`。原始基線的 `first_evolve` 比合格對手 `dop853` 快 559.8× CPU、559.7× wall。補量的同 VM A/A 最大差都是 2.6%，預設選路的 52 段全走 `shaped_sambe`。補量的 `dop853` 超過 300 s 限時，速度比取自原始基線的同版配對。
 - `period_table` 的預設庫列為 `feature_period_table_band_reuse`。Integer 的 0→3 零失諧載波為 7.241842 GHz，96 點各一段 16 ns Gaussian，耦合由 0.50 降至 0.43 MHz，循環 8 種 σ 並改變 shot 原點相位。各點在同一次 acquire 共用同一 gain band 的周期表。`first_evolve` CPU/wall 中位為 1.690／1.691 s，固定 `shaped_sambe` 為 2.862／2.863 s，不限 family 的預設選路也走 `shaped_sambe`，為 2.714／2.716 s。固定 `dop853` 合格且更慢，`single_tone_gate` 未過 guard，`gate_cache` 僅作歷史對照。同 VM A/A 最大差 0.66%／0.65%，`period_table` 的完整末態差為 7.74e-7。
 
+- `common_frame` 的預設庫列為 `feature_common_frame_same_port`。Integer 的同一 charge port 播放兩個 32 ns 恆幅 0→1 tone。耦合為 0.50／0.05 MHz，失諧為 0／+50 MHz，兩個 shot 原點相位皆為零。`first_evolve` CPU/wall 中位為 0.0205／0.0205 s，比唯一合格對手 DOP853 快 4.68×／4.68×。同 VM A/A 最大差為 11.90%／11.97%，完整末態差為 1.19e-5。預設也走 `common_frame`；`floquet` 超過 300 s 限時。
+
 ## 歷史場景
 
 下列既有 pin 保留在清單作歷史證據，不在預設庫內。既有摘要按原樣保存，見[歷史量表](../../README.md#historical-tables)。

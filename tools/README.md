@@ -599,7 +599,9 @@ refused cells. Readout transfer and ADC sampling are outside this table.
 
 [Family advantage scenes](data/family_pareto/README.md#family-優勢場景)
 lists the comparisons made after that baseline, including indexed candidates
-outside the default set.
+outside the default set. These comparisons also time unrestricted routing
+separately from the table. When it chooses the target family for the entire
+scene, it is a control, not a second competitor.
 
 #### Historical tables
 
