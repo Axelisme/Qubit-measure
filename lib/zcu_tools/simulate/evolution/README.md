@@ -1213,14 +1213,37 @@ and the same `t4` idle companion for every pinned driven family.
 
 這份證據只涵蓋列出的凍結輸入；日常 FTF 常數雙 tone 的 32、288、512 ns、1 µs 未驗證。未驗證不是不支援，也不代表算錯。
 
+### Family advantage evidence
+
+[ADR-0078](../../../../docs/adr/0078-evolution-module-boundary.md#family-去留合格只比耗時)
+requires a retained family to have a qualified workload on which it is faster
+than the other qualified families. Exclusive families and fallback candidates
+do not need their own advantage scene. The
+[scene inventory](../../../../tools/data/family_pareto/README.md#family-優勢場景)
+gives the workloads and comparisons. Eight families have evidence in
+`first_evolve`; the other two await a user decision.
+
+| Family | Library row or search result |
+| --- | --- |
+| `shaped_sambe` | `feature_single_shaped_long` (baseline) |
+| `period_table` | `feature_period_table_band_reuse` (new default) |
+| `floquet_period` | `feature_single_plateau_long` (baseline) |
+| `common_frame` | `feature_common_frame_same_port` (new default) |
+| `multitone_gate` | `feature_multitone_gate_phase_reuse` (new default) |
+| `single_tone_gate` | `feature_single_tone_gate_long_reuse` (new default) |
+| `single_tone_rwa` | `feature_single_plateau_biased` (baseline) |
+| `multitone_rwa` | `feature_multitone_rwa_integer_long_pair` (new default) |
+| `dyson` | No advantage found. Three candidates qualified but were slower, and remain index-only. Retention is undecided. |
+| `floquet` | No advantage found. All three candidates failed checked admission; no row was added. Retention is undecided. |
+
 ### Recorded real-workload evidence
 
 The [physical workload library](../../../../tools/data/family_pareto/README.md#場景範圍)
-contains the 11 default rows and their frozen numeric inputs in git. The
+keeps the original 11 baseline rows and their frozen numeric inputs in git. The
 [same-version Colab baseline](../../../../tools/data/family_pareto/summaries/library-baseline.md)
-records all 17 pinned families for each row. The tables below remain historical
-evidence from inputs outside the default library. Their timing and dominance
-conclusions do not transfer to the new rows.
+records all 17 pinned families for each of those rows. The tables below remain
+historical evidence from inputs outside the default library. Their timing and
+dominance conclusions do not transfer to the advantage scenes above.
 
 A separate fixed-candidate acceptance run calibrated the single-constant
 kappa2 threshold of 0.08 with endpoint kicks. It covered 395 inputs and

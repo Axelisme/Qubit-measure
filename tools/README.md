@@ -537,7 +537,8 @@ It times `routing.evolve`, not `program.acquire`. The program-to-acquire
 benchmark is retired. Sequence-level measurements exclude program compilation
 and ADC sampling.
 
-The default set is the [physical workload library](data/family_pareto/README.md#場景範圍).
+The default set is the [physical workload library](data/family_pareto/README.md).
+It includes the original baseline and supplemental advantage scenes.
 Each library cell pins exactly one family. If the family cannot run the entire
 scene on its own, the table records a refusal. An admitted family that completes
 the sequence above the error limit is recorded as `over_limit` with its error
@@ -597,17 +598,29 @@ the same commit and measurement protocol. The overview links each row's
 Markdown and JSON summaries and counts qualified, over-limit, timed-out and
 refused cells. Readout transfer and ADC sampling are outside this table.
 
+[ADR-0078](../docs/adr/0078-evolution-module-boundary.md#family-去留合格只比耗時)
+requires an advantage scene for each retained family outside the exclusive and
+fallback cases. This is a separate judgment from the table's per-cell dominance.
+The advantage comparison uses both process CPU and wall in one declared mode and
+checks the gap against same-version, same-VM A/A measurements. An unrestricted
+route that uses the target family throughout is a control, not a competitor.
+
+| Family | Advantage scene or outcome |
+| --- | --- |
+| `shaped_sambe` | Reuses `feature_single_shaped_long`. |
+| `period_table` | Adds `feature_period_table_band_reuse` to the default set. |
+| `floquet_period` | Reuses `feature_single_plateau_long`. |
+| `common_frame` | Adds `feature_common_frame_same_port` to the default set. |
+| `multitone_gate` | Adds `feature_multitone_gate_phase_reuse` to the default set. |
+| `single_tone_gate` | Adds `feature_single_tone_gate_long_reuse` to the default set. |
+| `single_tone_rwa` | Reuses `feature_single_plateau_biased`. |
+| `multitone_rwa` | Adds `feature_multitone_rwa_integer_long_pair` to the default set. |
+| `dyson` | No advantage found. All three qualified candidates lost on time and remain index-only. The user has not decided whether to retain the family. |
+| `floquet` | No advantage found. The guard refused all three candidates; no new row. The user has not decided whether to retain the family. |
+
 [Family advantage scenes](data/family_pareto/README.md#family-優勢場景)
-lists the comparisons made after that baseline, including indexed candidates
-outside the default set. These comparisons also time unrestricted routing
-separately from the table. When it chooses the target family for the entire
-scene, it is a control, not a second competitor. The supplemental
-`floquet_period` comparison reuses the existing `feature_single_plateau_long`
-input and reference. It adds same-VM A/A samples without replacing the baseline.
-The `single_tone_rwa` comparison likewise reuses `feature_single_plateau_biased`.
-`feature_multitone_rwa_integer_long_pair` joins the default set. The FTF
-`multitone_rwa` Gaussian scan and all three `dyson` candidates remain indexed
-for explicit selection but did not win their comparisons.
+records the coordinates and measurements. The baseline rows and summaries
+are unchanged. The slower FTF `multitone_rwa` Gaussian scan stays index-only.
 
 #### Historical tables
 

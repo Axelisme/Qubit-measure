@@ -141,7 +141,7 @@ status: accepted
 
 **規則。** Family Pareto 的無旗標預設集合是模擬器長期共用的特徵場景庫。每列直接用物理量宣告：耦合、失諧、時長、包絡、gate 數與相位、空檔與初態，不經程式編譯，也不綁實驗程式。列數照物理覆蓋選；物理條件相同、只差實驗名稱的列只留一列。效能比較與優化從庫中挑場景；覆蓋不到主要成本時，把新場景加進庫。整表只在遷移批收尾與 effort 收尾低頻跑，不做每次改動的回歸。數值檔的存放見 [[0072]]，每格的量法見 [Engine family Pareto table](../../tools/README.md#engine-family-pareto-table)。
 
-**例子。** 現行庫有 11 列：一列 synthetic idle、五列 single、兩列 integer、三列 FTF。`multitone_gate` 用兩個 Gaussian 重疊的 150 ns 窗量，不用整段實驗序列。各遷移批在改動前後跑同一庫，結果和[同版基線](../../tools/data/family_pareto/summaries/library-baseline.md)對照。
+**例子。** 原始基線有 11 列：一列 synthetic idle、五列 single、兩列 integer、三列 FTF。新優勢列追加在庫尾，預設集合以 `PARETO_DEFAULT_NAMES` 為準。`multitone_gate` 用兩個 Gaussian 重疊的 150 ns 窗量，不用整段實驗序列。各遷移批在改動前後跑同一庫，結果和[同版基線](../../tools/data/family_pareto/summaries/library-baseline.md)對照。
 
 **邊界。** 只管 family Pareto 的預設集合，長期規則。舊列留在 index 當歷史證據，可用 `--index` 顯式選取，不在預設集合。使用者等待的完整 Run 時間不由本庫量，改用[實驗 Run 牆鐘](../../tools/README.md#實驗-run-牆鐘)。
 
@@ -187,18 +187,20 @@ status: accepted
 
 ### Family 去留：合格只比耗時
 
-**規則。** 每點跑完整條 pulse sequence 後，最終 density 對獨立參考解的最大絕對差在該比較的預算內即合格。新取捨依[實驗精度規則](#歷史控制與精度驗收)，已採用 `2e-3` 的比較照原預算判讀。合格的 family 視為一樣準，只比耗時。另一個合格 family 快超過 10% 才算支配。Family 遷移或擴充前先量；被支配就不遷。刪除前把數據交給使用者。
+**規則。** 每個保留的 family 在共用特徵場景庫至少要有一列優勢場景。遷移或擴充前先用公開 guard 診斷與 `routing.inspect_dispatch` 找放行範圍，再從範圍內選該 family 有結構優勢的座標實測。每點跑完完整 pulse sequence，最終 density 對獨立參考解的最大絕對差不超過 `2e-3` 才算合格。
 
-**例子。** 遷移 `gate_cache` 前先重測 S-long 和 A。若 `shaped_sambe` 或 `period_table` 仍合格並快超過 10%，先把數據交給使用者決定是否刪除。條件不成立就保留並遷移。
+合格後只比耗時。宣告 `first_evolve` 或 `warm_retain_history` 為比較模式。在同一模式下，process CPU 與 wall 中位耗時都須比每個其他合格對手少超過 10%，且差距須超過同版同 VM 的 A/A 波動。對手是該列的適用 family 與預設選路。預設選路若全走目標 family，只作對照。找不到優勢列就先不遷。列出放行範圍、試過的座標、各候選的誤差與耗時或未完成原因，交使用者決定是否刪除。
 
-**邊界。** 這是長期的演化 family 去留規則。獨占一個適用域的 family 或該域最後一道候選不參加比較。單 kernel 的誤差與逐段 `budget` 都不是合格證據。要刪除被支配的 family，先量到支配者在同型態長序列上仍合格，gate 數須遠多於 24。沒有量表結論的 family 等輪到遷移再量。量表機制見 [Engine family Pareto table](../../tools/README.md#engine-family-pareto-table)。
+**例子。** `multitone_rwa` 在 Integer 的雙 port 各播一段 512 ns 弱恆幅 tone。它在 `first_evolve` 合格，CPU 與 wall 都勝過同列合格對手；預設選路也走 `multitone_rwa`。這列新增到預設庫尾，見[各族證據](../../tools/data/family_pareto/README.md#family-優勢場景)。
+
+**邊界。** 這是全 repo 的長期演化 family 去留規則。`t4`、`slow_envelope`、`adiabatic_map`、`flux_dop853` 各有獨占適用域；`dop853` 是保底，`t6` 是 plateau 最後一道候選。這六族不必各找優勢場景。單 kernel 的誤差與逐段 `budget` 都不是合格證據；其他用途的精度取捨仍依[實驗精度規則](#歷史控制與精度驗收)。已有合格優勢列就沿用；新優勢列追加到庫尾，不改既有列或基線。已入 index 但不佔優的候選留在 index，不進預設集合。要刪除被支配的 family，仍須先量到支配者在同型態長序列上合格，gate 數須遠多於 24。量表機制見 [Engine family Pareto table](../../tools/README.md#engine-family-pareto-table)。
 
 **否決的選項。**
 - 合格後仍把更小的誤差視為優勢：會為容許範圍內的差距保留較慢的 family。
-- 照遷已被支配的 family：無法換到適用域或速度，卻仍須付遷移成本。
-- 沿用舊數據直接刪除：guard 已改，舊量表不代表現行比較。
+- 等到各族遷移時再找：共用庫若缺該族擅長的場景，現有量表不能判定它有無速度優勢。
+- 因現有列被支配就刪除：未驗證的適用域仍可能有優勢，刪除須由使用者裁定。
 
-**依據。** 使用者 2026-11-13 裁定。見 [family 支配定義的討論](../discussions/2026-11-13-family-dominance-within-tolerance.md)。使用者 2026-12-06 裁定。原始討論未入庫。
+**依據。** 使用者 2026-12-12 裁定。原始討論未入庫。使用者說：「每一种算法应该都有自己适用的场景。那理论上，只要不是太差的算法，都应该要建立一个专门的特征场景去使其是有优势的，否则这个算法就没有留的必要了。」合格後只比速度及長序列證據的要求見[使用者 2026-11-13 的裁定](../discussions/2026-11-13-family-dominance-within-tolerance.md)。
 
 <a id="先保證正確再優化瓶頸"></a>
 

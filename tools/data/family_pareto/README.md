@@ -65,7 +65,7 @@ Single 與 integer 分別使用 40 native／21 retained 和 80 native／20 retai
 
 ## Family 優勢場景
 
-優勢比較沿用原始場景或追加新列，不改原始基線的 pin 與量表。新列是否進預設集合以 `PARETO_DEFAULT_NAMES` 為準。
+優勢比較沿用原始場景或追加新列，不改原始基線的 pin 與量表。新列是否進預設集合以 `PARETO_DEFAULT_NAMES` 為準。這批 10 族中，3 族沿用原始列，5 族新增預設列。`dyson` 與 `floquet` 未找到優勢場景，待使用者裁定。
 
 - `shaped_sambe` 沿用 `feature_single_shaped_long`。原始基線的 `first_evolve` 比合格對手 `dop853` 快 559.8× CPU、559.7× wall。補量的同 VM A/A 最大差都是 2.6%，預設選路的 52 段全走 `shaped_sambe`。補量的 `dop853` 超過 300 s 限時，速度比取自原始基線的同版配對。
 - `period_table` 的預設庫列為 `feature_period_table_band_reuse`。Integer 的 0→3 零失諧載波為 7.241842 GHz，96 點各一段 16 ns Gaussian，耦合由 0.50 降至 0.43 MHz，循環 8 種 σ 並改變 shot 原點相位。各點在同一次 acquire 共用同一 gain band 的周期表。`first_evolve` CPU/wall 中位為 1.690／1.691 s，固定 `shaped_sambe` 為 2.862／2.863 s，不限 family 的預設選路也走 `shaped_sambe`，為 2.714／2.716 s。固定 `dop853` 合格且更慢，`single_tone_gate` 未過 guard，`gate_cache` 僅作歷史對照。同 VM A/A 最大差 0.66%／0.65%，`period_table` 的完整末態差為 7.74e-7。
@@ -74,8 +74,29 @@ Single 與 integer 分別使用 40 native／21 retained 和 80 native／20 retai
 - `multitone_gate` 的預設庫列為 `feature_multitone_gate_phase_reuse`。Integer 在兩個 port 播放同起迄的 24 ns Gaussian，σ6 ns、33 knots。兩音以 0→1 為準，耦合各 2.5 MHz，失諧為 0／+50 MHz。192 點只改 shot 原點相位，共用一個 phase grid。`first_evolve` CPU/wall 中位為 10.119／10.120 s，比唯一合格對手 DOP853 快 1.737×／1.737×。同 VM A/A 最大差為 1.14%／1.14%，完整末態差為 1.44e-4；預設也走 `multitone_gate`。
 - `single_tone_gate` 的預設庫列為 `feature_single_tone_gate_long_reuse`。Integer 的 96 點共用同一段 384 ns Gaussian，σ96 ns、33 knots。0→1 零失諧，耦合 0.5 MHz，只改 shot 原點相位。`first_evolve` CPU/wall 中位為 0.0520／0.0522 s，比最快合格對手 `shaped_sambe` 快 13.501×／13.473×，比 `period_table` 快 60.493×／60.389×。DOP853 也合格且較慢。同 VM A/A 最大差為 12.49%／12.85%，完整末態差為 1.40e-4；預設也走 `single_tone_gate`。
 - `single_tone_rwa` 沿用 `feature_single_plateau_biased`。`first_evolve` CPU/wall 中位為 0.01118／0.01128 s，比最快合格對手 `floquet_period` 快 13.47×／13.38×，比 `t6` 快 96.95×／96.18×。同 VM A/A 最大差為 4.01%／4.01%，完整末態差為 3.64e-5。預設 4 段都走 `single_tone_rwa`，`dyson` 未過 guard。
-- `dyson` 的三個候選留在 index，不進預設集合。`feature_dyson_detuning_sweep` 的 96 段 Single 32 ns 弱失諧恆幅比固定 `single_tone_rwa` 慢 2.98×／2.98×。`feature_dyson_ftf_phase_sweep` 的 24 段 FTF 8 ns 共振恆幅和 `feature_dyson_ftf_detuned_plateau` 的單段 FTF 32 ns 失諧恆幅，分別比 `floquet_period` 慢 50.14×／50.22× 和約 138×／138×。三列預設都走 `dyson`，兩列 FTF 的固定 `single_tone_rwa` 未過 guard。
 - `multitone_rwa` 的預設庫列為 `feature_multitone_rwa_integer_long_pair`。Integer 的兩個 charge port 各播一段同起迄的 512 ns 恆幅 0→1 tone，耦合 0.15／0.015 MHz，失諧 0／+50 MHz，shot 原點相位皆為零。`first_evolve` CPU/wall 中位為 0.02007／0.02007 s，比 `common_frame` 快 4.718×／4.718×，比 `dop853` 快 82.42×／82.46×。同 VM A/A 最大差為 3.60%／3.64%，完整末態差為 1.32e-6。預設也走 `multitone_rwa`，`floquet` 超過 300 s 限時。`feature_multitone_rwa_ftf_gaussian_scan` 則比固定 `dop853` 慢 1.40×／1.40×，只留 index。
+
+### 未找到優勢場景
+
+`dyson` 的三個候選都通過 guard 與完整末態檢查，預設選路也都走 `dyson`。固定對手更快，所以三列留在 index，不進預設集合。下表是各列同版、同 VM 的 `first_evolve` 中位耗時之比。
+
+| 候選 | 恆幅 tone 座標 | 完整末態最大差 (`dyson`／對手) | `dyson` 比最快合格對手慢（CPU／wall） |
+| --- | --- | --- | --- |
+| `feature_dyson_detuning_sweep`（`48bb8cf84`） | Single 96 點；每點 32 ns、耦合 0.15 MHz、失諧 +25 至 +75 MHz | 8.00e-7／9.78e-6 | `single_tone_rwa`：2.98×／2.98× |
+| `feature_dyson_ftf_phase_sweep`（`4e9d285ee`） | FTF 24 相位點；每點 8 ns、耦合 0.15 MHz、零失諧 | 3.89e-8／7.48e-8 | `floquet_period`：50.14×／50.22× |
+| `feature_dyson_ftf_detuned_plateau`（`2625fc14e`） | FTF 單點；32 ns、耦合 0.50 MHz、失諧 −25 MHz | 1.64e-5／3.72e-7 | `floquet_period`：約 138×／138× |
+
+兩列 FTF 的固定 `single_tone_rwa` 未過 guard，`floquet_period` 與 `t6` 仍合格且更快。
+
+`floquet` 在 `fa3642a24` 試了三組 Integer 20 態雙 port 恆幅雙音。兩音皆以 0→1 為參照，每組 11 點共用 Stark frame，探針失諧掃 +490 至 +498 MHz。
+
+| 耦合 MHz（Stark／探針） | Stark 失諧 MHz | 每段 ns | 未過 checked admission |
+| --- | ---: | ---: | ---: |
+| 0.15／0.001 | 0 | 32 | 11/11 |
+| 0.15／0.001 | 0 | 8 | 11/11 |
+| 0.015／0.001 | +250 | 128 | 11/11 |
+
+固定 `multitone_rwa`、`common_frame`、`dop853` 的 inspection 均選中每組 11 點，預設均走 `multitone_rwa`。三組沒有凍結或演化，沒有末態誤差或演化耗時，也沒有新增庫列。既有 [J1：`feature_integer_constant_pair`](summaries/feature_integer_constant_pair.md) 在 `9265320aa` 的 `first_evolve` 中，`floquet` 超過 300 s，未取得末態；`dop853` 完整末態差為 4.79e-6，CPU／wall 中位為 8.454／8.456 s。J1 逾時和本次 guard 拒絕是不同結果。
 
 ## 歷史場景
 
