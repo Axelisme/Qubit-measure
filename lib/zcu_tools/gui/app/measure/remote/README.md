@@ -456,10 +456,11 @@ installed library or aliases file was absent. Reload reads the candidate and
 does not write it back.
 
 Recipe and startup code still use the context owner facets. Startup opens an
-entry before `ctx.context.apply_alias_rows(rows)`. That command validates and
-atomically saves active aliases, entry-level in GLOBAL or selected-point in
-POINT, before installing rows and revisions. Without an entry it raises
-no_context and retains no pending rows. No extra save or reload is needed.
+entry before passing an ordered mapping to `ctx.context.apply_aliases(aliases)`.
+The command validates and atomically saves the table before installing it and
+its revision. It targets global aliases by default; for a point write, pass the
+focused point label. Without an entry it raises `no_context` and stages no
+aliases. No extra save or reload is needed.
 
 ## Authority and dispatch
 

@@ -20,7 +20,6 @@ from zcu_tools.gui.session.state import SessionState
 from zcu_tools.gui.session.types import SessionEnv
 from zcu_tools.gui.session.ui.inspect_dialog import InspectDialog
 from zcu_tools.resources.entry import ResultEntry
-from zcu_tools.resources.entry.alias_table import AliasRow
 from zcu_tools.resources.waveform_assets import ArbWaveformDatabase
 
 from tests.gui._dialog_fakes import RecordingDialogPresenter
@@ -112,9 +111,7 @@ def conflict_ui(
     # The missing-file case deliberately leaves aliases revision=None.
     document = request.param.removeprefix("entry-")
     if document != "aliases-missing":
-        control.apply_alias_rows(
-            (AliasRow("qubit", "Q1"),), point=control.current_point_label()
-        )
+        control.apply_aliases({"qubit": "Q1"}, point=control.current_point_label())
     path = next(
         file.path
         for file in (

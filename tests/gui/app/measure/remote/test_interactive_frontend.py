@@ -20,7 +20,6 @@ from zcu_tools.gui.app.measure.ui.main_window import MainWindow
 from zcu_tools.gui.plotting.figure_export import render_figure_png
 from zcu_tools.gui.session.context_types import CommandOrigin, PointCreateRequest
 from zcu_tools.resources.entry import component_registry
-from zcu_tools.resources.entry.alias_table import AliasRow
 
 from tests.gui._context_reads import capture_focus
 from tests.gui.app.measure._components import register_all as register_components
@@ -57,8 +56,8 @@ def mounted_fx(qapp, tmp_path):
             {"resonator": "R1"},
             point=fixture.ctrl.context_control.current_point_label(),
         )
-        fixture.ctrl.context_control.apply_alias_rows(
-            (AliasRow("qubit", "Q1"), AliasRow("resonator", "$qubit.resonator")),
+        fixture.ctrl.context_control.apply_aliases(
+            {"qubit": "Q1", "resonator": "$qubit.resonator"},
             point=fixture.ctrl.context_control.current_point_label(),
         )
         fixture.state.set_context(

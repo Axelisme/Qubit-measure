@@ -10,10 +10,9 @@ from pydantic import ConfigDict
 from zcu_tools.cfg_model import ArbWaveformCfg, PulseSpec
 from zcu_tools.gui.remote.errors import ErrorCode
 from zcu_tools.gui.session.context_types import ContextSourceFault, DocumentSetRef
-from zcu_tools.gui.session.parameters import DocumentSetCapture, RoleBinding
+from zcu_tools.gui.session.parameters import DocumentSetCapture
 from zcu_tools.resources.context.library import LibraryContent, LibrarySnapshot
 from zcu_tools.resources.entry import ComponentSchema, ResultEntry, component_registry
-from zcu_tools.resources.entry.alias_table import AliasRow
 from zcu_tools.resources.waveform_assets import ArbWaveformError
 
 from tests.gui._context_reads import capture_focus
@@ -70,8 +69,8 @@ def test_active_point_label_and_real_window_follow_published_target_not_aliases(
             assert application.result("context.active", {}) == {"label": point}
             assert_visible_snapshot(info.name, point)
             for name in ("Q1", "Q2", ""):
-                context.apply_alias_rows(
-                    (AliasRow("driver", name),), point=context.current_point_label()
+                context.apply_aliases(
+                    {"driver": name}, point=context.current_point_label()
                 )
                 assert application.result("context.active", {}) == {"label": point}
                 assert_visible_snapshot(info.name, point)
@@ -89,6 +88,29 @@ def test_active_point_label_and_real_window_follow_published_target_not_aliases(
         application.remote.render_view = previous_view
         window.deleteLater()
         qapp.processEvents()
+
+
+def test_snapshot_reports_stored_alias_syntax_as_alias_invalid(
+    application: PointApplication,
+) -> None:
+    info = application.open_entry()
+    application.result("point.new", {"label": "base"})
+    path = info.result_path / "points/base/aliases.yaml"
+    path.write_bytes(
+        b'format: zcu.aliases\nformat_version: "1.0"\naliases:\n'
+        b"  sensor: $drive.sense\n  drive: Q1\n"
+    )
+    application.result("point.use", {"label": "base"})
+
+    reply = application.rpc("context.snapshot", {"path": ["aliases"]})
+
+    assert reply["ok"] is False
+    error = snapshot_mapping(reply["error"])
+    assert (error["code"], error["reason"]) == (
+        ErrorCode.INVALID_PARAMS,
+        "alias_invalid",
+    )
+    assert "earlier row" in str(error["message"])
 
 
 def test_snapshot_returns_complete_native_documents_without_materializing_assets(
@@ -172,7 +194,6 @@ def test_source_unavailable_snapshot_does_not_unlock_context(
         point=captured.document(),
         library=captured.library,
         target=captured.target,
-        roles=None,
         source_faults=(fault,),
     )
     application.state.set_context(
@@ -221,7 +242,7 @@ def test_snapshot_path_validates_only_the_selected_parameter_subtree(
     components["Q1"] = {"kind": "fake/drive/a", "rate": 10.0}
     components["Broken"] = {"kind": "fake/drive/a", "rate": bad}
     restored = DocumentSetCapture(
-        point=content, library=captured.library, target=captured.target, roles=None
+        point=content, library=captured.library, target=captured.target
     )
     application.state.set_context(
         replace(application.state.session_env, parameters=restored)
@@ -311,7 +332,6 @@ def test_snapshot_summary_checks_fields_it_outputs_not_list_item_schemas(
                     point=content,
                     library=captured.library,
                     target=captured.target,
-                    roles=None,
                 ),
             )
         )
@@ -351,7 +371,6 @@ def test_snapshot_path_reads_a_leaf_without_validating_same_component_sibling(
                 point=content,
                 library=captured.library,
                 target=captured.target,
-                roles=None,
             ),
         )
     )
@@ -410,7 +429,6 @@ def test_snapshot_library_path_reads_only_selected_spec_fields(
                 point=captured.point_content(),
                 library=library,
                 target=captured.target,
-                roles=None,
             ),
         )
     )
@@ -479,7 +497,6 @@ def test_snapshot_point_path_does_not_consume_unselected_library_source_fault(
         point=captured.document(),
         library=captured.library,
         target=captured.target,
-        roles=None,
         source_faults=(
             ContextSourceFault(
                 "module_cfg", tmp_path / "library.yaml", "OSError", "library fault"
@@ -522,7 +539,6 @@ def test_snapshot_path_names_general_when_the_section_is_absent(
                 point=content,
                 library=captured.library,
                 target=captured.target,
-                roles=None,
             ),
         )
     )
@@ -547,7 +563,6 @@ def test_invalid_snapshot_target_path_precedes_unselected_point_source_fault(
         point=captured.document(),
         library=captured.library,
         target=captured.target,
-        roles=None,
         source_faults=(
             ContextSourceFault(
                 "point", tmp_path / "parameters.yaml", "OSError", "point fault"
@@ -575,7 +590,7 @@ def test_snapshot_path_reports_malformed_required_ancestor_as_schema_error(
     components = snapshot_mapping(snapshot_mapping(content.root)["components"])
     components["Q1"] = {"kind": "fake/drive/a", "rate": 10.0, "wiring": wiring}
     restored = DocumentSetCapture(
-        point=content, library=captured.library, target=captured.target, roles=None
+        point=content, library=captured.library, target=captured.target
     )
     application.state.set_context(
         replace(application.state.session_env, parameters=restored)
@@ -640,14 +655,14 @@ def browse_context(application: PointApplication) -> PointApplication:
             "empty": [],
         },
     )
-    context.apply_alias_rows(
-        (
-            AliasRow("drive", "Q1"),
-            AliasRow("sensor", "$drive.sense"),
-            AliasRow("unbound", ""),
-            AliasRow("missing", "Absent"),
-            AliasRow("bad_link", "$drive.rate"),
-        ),
+    context.apply_aliases(
+        {
+            "drive": "Q1",
+            "sensor": "$drive.sense",
+            "unbound": "",
+            "missing": "Absent",
+            "bad_link": "$drive.rate",
+        },
         point=context.current_point_label(),
     )
     return application
@@ -682,10 +697,9 @@ def test_snapshot_summary_preserves_native_array_shape_and_numpy_scalars(
             point=point,
             library=captured.library,
             target=captured.target,
-            roles=RoleBinding(None, {}, {}, aliases=captured.aliases),
             source_faults=captured.source_faults,
             storage=captured.storage,
-        )
+        ).bind_aliases(captured.aliases)
         application.state.set_context(
             replace(application.state.session_env, parameters=native)
         )

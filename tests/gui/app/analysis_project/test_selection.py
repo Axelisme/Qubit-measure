@@ -9,7 +9,6 @@ from zcu_tools.gui.app.analysis_project.launcher import analysis_selection_from_
 from zcu_tools.gui.app.analysis_project.selection import AnalysisSelection
 from zcu_tools.gui.expected_error import InvalidInputError
 from zcu_tools.resources.entry import ResultEntry, component_registry
-from zcu_tools.resources.entry.aliases import EntryAliases
 from zcu_tools.resources.entry.errors import AliasSyntaxError
 from zcu_tools.resources.entry.schema import ComponentSchema
 
@@ -51,7 +50,9 @@ def test_select_translates_global_alias_syntax_error(tmp_path: Path) -> None:
     component_registry.register("qubit/fluxonium", ComponentSchema)
     try:
         resource.parameters().add_component("Q1", kind="qubit/fluxonium")
-        resource.aliases().save(EntryAliases(aliases={"qubit": "$qubit.partner"}))
+        (resource.result_path / "aliases.yaml").write_bytes(
+            b'format: zcu.aliases\nformat_version: "1.0"\naliases: {qubit: $qubit.partner}\n'
+        )
         entry = AnalysisEntry.open(tmp_path, "synthetic")
 
         with pytest.raises(

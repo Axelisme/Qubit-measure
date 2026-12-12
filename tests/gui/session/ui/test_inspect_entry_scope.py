@@ -18,7 +18,6 @@ from zcu_tools.gui.session.state import SessionState
 from zcu_tools.gui.session.types import SessionEnv
 from zcu_tools.gui.session.ui.inspect_dialog import InspectDialog
 from zcu_tools.resources.entry import ResultEntry
-from zcu_tools.resources.entry.alias_table import AliasRow
 from zcu_tools.resources.waveform_assets import ArbWaveformDatabase
 
 from tests.gui._dialog_fakes import RecordingDialogPresenter
@@ -55,16 +54,12 @@ def entry_ui(
             bind_assets=ArbWaveformDatabase.info_at,
         )
         context.install_entry(entry)
-        context.apply_alias_rows(
-            (AliasRow("driver", "Q1"),), point=context.current_point_label()
-        )
+        context.apply_aliases({"driver": "Q1"}, point=context.current_point_label())
         if request.param == "point":
             entry.new_point("working")
             target = context.use_point("working")
             context.set_parameter(target, "Q1.rate", 4300.0)
-            context.apply_alias_rows(
-                (AliasRow("driver", "Q2"),), point=context.current_point_label()
-            )
+            context.apply_aliases({"driver": "Q2"}, point=context.current_point_label())
         templates = {
             "aliased": TemplateDef(
                 PulseSpec,

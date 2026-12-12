@@ -22,7 +22,8 @@ from simpleeval import DEFAULT_OPERATORS, InvalidExpression, SimpleEval, safe_po
 from zcu_tools.core.complex_codec import decode_complex
 from zcu_tools.gui.expected_error import InvalidInputError
 from zcu_tools.gui.session.parameters import ModuleSlotError
-from zcu_tools.resources.entry import RoleResolutionError
+from zcu_tools.resources.entry import AliasReference, RoleResolutionError
+from zcu_tools.resources.entry.errors import AliasSyntaxError
 
 if TYPE_CHECKING:
     from zcu_tools.gui.session.types import DocumentSetCapture
@@ -331,9 +332,13 @@ def _alias_syntax(expr: str) -> tuple[str, dict[tuple[int, int], str]]:
             )
         ):
             raise ExpressionError("Alias paths require adjacent $alias.path")
+        try:
+            reference = AliasReference.parse("$" + following[0].string)
+        except AliasSyntaxError as exc:
+            raise ExpressionError(str(exc)) from exc
         line, column = token.start
         byte_column = len(lines[line - 1][:column].encode("utf-8"))
-        aliases[line, byte_column] = "$" + following[0].string
+        aliases[line, byte_column] = f"${reference.alias}"
         characters[offsets[line - 1] + column] = "_"
     return "".join(characters), aliases
 
@@ -353,12 +358,12 @@ def _parameter_reader(
         if parameters is None:
             raise ExpressionError(f"Parameter path {path!r} requires a context")
         try:
-            # Bare namespaces must not inherit notebook's legacy role shorthand.
             if path.startswith("$"):
                 result = parameters.lookup(path)
             else:
+                # Bare paths must not expand $alias references stored in module slots.
                 if concrete_parameters is None:
-                    concrete_parameters = parameters.bind_aliases((), {})
+                    concrete_parameters = parameters.bind_aliases({})
                 result = concrete_parameters.lookup(path)
         except (ValueError, InvalidInputError, ModuleSlotError) as exc:
             raise ExpressionError(f"Invalid parameter path {path!r}: {exc}") from exc

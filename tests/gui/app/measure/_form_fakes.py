@@ -26,7 +26,7 @@ def form_sources(
         table = AliasTable(parameters.aliases)
         for alias, component in (aliases or {}).items():
             table = table.with_override(alias, component)
-        parameters = parameters.bind_aliases(table.rows, {})
+        parameters = parameters.bind_aliases(table.aliases)
     return TabFormSources(
         FormEnv(
             parameters=parameters,

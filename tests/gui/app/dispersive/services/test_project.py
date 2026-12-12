@@ -70,8 +70,9 @@ def test_bad_dispersive_seed_does_not_block_predictor(analysis_target, caplog, c
 
 def test_load_predictor_translates_resonator_alias_syntax_error(analysis_target):
     state = DispersiveState(analysis_target)
-    analysis_target.resource.aliases().save(
-        EntryAliases(aliases={"qubit": "q1", "resonator": "$resonator.partner"})
+    (analysis_target.resource.result_path / "aliases.yaml").write_bytes(
+        b'format: zcu.aliases\nformat_version: "1.0"\naliases:\n'
+        b"  qubit: q1\n  resonator: $resonator.partner\n"
     )
 
     with pytest.raises(

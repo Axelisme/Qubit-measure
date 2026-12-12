@@ -28,7 +28,6 @@ from zcu_tools.resources.context.library import (
     LibrarySnapshot,
     ModuleLibraryDocument,
 )
-from zcu_tools.resources.entry.alias_table import AliasRow
 from zcu_tools.resources.entry.schema import ParameterDocument, ParameterGeneral
 
 from ._module_models import SyntheticModuleInput
@@ -93,15 +92,9 @@ def env() -> FormEnv:
         ),
         library=library,
         target=DocumentSetRef(entry_name="entry", point="synthetic"),
-        roles=None,
         storage=None,
     ).bind_aliases(
-        (
-            AliasRow("unit", "mA"),
-            AliasRow("speed", "slow"),
-            AliasRow("device", "yoko2"),
-        ),
-        {},
+        {"unit": "mA", "speed": "slow", "device": "yoko2"},
     )
     return FormEnv(parameters=parameters, library=library)
 

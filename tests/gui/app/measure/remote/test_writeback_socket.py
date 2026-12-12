@@ -25,8 +25,7 @@ from zcu_tools.gui.app.measure.ui.main_window import MainWindow
 from zcu_tools.gui.app.measure.writeback import WritebackEdit
 from zcu_tools.gui.session.context_types import CommandOrigin, PointCreateRequest
 from zcu_tools.gui.session.parameter_capture import capture_parameters
-from zcu_tools.resources.entry import AcceptedWrite, RoleSpec
-from zcu_tools.resources.entry.alias_table import AliasRow
+from zcu_tools.resources.entry import AcceptedWrite
 
 from tests.experiment._saving_support import SavingCfg, SavingResult
 from tests.gui._context_reads import capture_focus
@@ -102,7 +101,7 @@ def assert_rejected_write_preserves_context(fx, sock, tab, value):
         current = capture_focus(context)
         assert current.document() == before_point
         assert current.target == captured.target
-        assert current.roles == captured.roles
+        assert current.alias_names() == captured.alias_names()
         assert current.aliases == captured.aliases
         assert context.capture_storage(current).ledger.events() == before_events
         assert control.get_context_version() == before_version
@@ -494,12 +493,8 @@ def test_native_preview_and_window_keep_captured_path_and_stderr(
         point=None,
     )
     application.result("point.new", {"label": "a"})
-    context.apply_alias_rows(
-        (AliasRow("driver", "Q1"),), point=context.current_point_label()
-    )
-    captured = capture_focus(context).bind_roles(
-        {"driver": RoleSpec("fake/drive/*")}, focus="Q1", explicit={}
-    )
+    context.apply_aliases({"driver": "Q1"}, point=context.current_point_label())
+    captured = capture_focus(context)
     tab = controller.tab_control.new_tab("pointed")
     application.state.get_tab(tab).adapter = definition
     commit_run(
@@ -513,9 +508,7 @@ def test_native_preview_and_window_keep_captured_path_and_stderr(
     assert analyzed["status"] == "finished", analyzed
     context.set_parameter(require_target(captured), "Q1.ext.value", 19.9)
     application.result("point.new", {"label": "b"})
-    context.apply_alias_rows(
-        (AliasRow("driver", "Q2"),), point=context.current_point_label()
-    )
+    context.apply_aliases({"driver": "Q2"}, point=context.current_point_label())
     active = capture_focus(context).target
     window = MainWindow(controller, templates=lambda: {})
     window.add_tab_widget(tab, "pointed")
@@ -544,9 +537,9 @@ def test_native_preview_and_window_keep_captured_path_and_stderr(
         assert any("±" in text and "0.18" in text for text in texts)
         assert any("19.8" in text for text in texts)
         assert capture_focus(context).target == active
-        assert context.get_alias_rows(point=context.current_point_label()) == (
-            AliasRow("driver", "Q2"),
-        )
+        assert context.get_aliases(point=context.current_point_label()) == {
+            "driver": "Q2"
+        }
     finally:
         controller.tab_control.close_tab(tab)
         window.deleteLater()
@@ -599,9 +592,7 @@ def coupler_load_application(qapp, tmp_path: Path, point_models, point_registry_
     assert entry_info is not None
     context.set_waveform(target, MODULE_PROPOSAL_WAVEFORM, ConstWaveformCfg(length=0.1))
     context.set_module(target, "coupler.pulses.cz_f2", _stored_pulse(gain=0.2))
-    context.apply_alias_rows(
-        (AliasRow("coupler", "coupler"),), point=context.current_point_label()
-    )
+    context.apply_aliases({"coupler": "coupler"}, point=context.current_point_label())
     path = tmp_path / "source.h5"
     write_native_file(path, tag=CapturedCouplerAdapter.experiment_tag or "", gain=0.4)
     stored = load(path)
@@ -658,9 +649,7 @@ def test_registered_source_only_load_analyze_preview_keeps_concrete_collision_ta
         "coupler.pulses.cz_f2",
         _stored_pulse(gain=0.8),
     )
-    context.apply_alias_rows(
-        (AliasRow("coupler", "Q2"),), point=context.current_point_label()
-    )
+    context.apply_aliases({"coupler": "Q2"}, point=context.current_point_label())
     active = capture_focus(context).target
     started = call(client, "tab.analyze", {"tab_id": tab})
     assert started["ok"], started
@@ -676,6 +665,4 @@ def test_registered_source_only_load_analyze_preview_keeps_concrete_collision_ta
     assert rate["actual_path"] == "coupler.rate"
     assert (rate["current"], rate["proposed"]) == (0.9, 0.4)
     assert capture_focus(context).target == active
-    assert context.get_alias_rows(point=context.current_point_label()) == (
-        AliasRow("coupler", "Q2"),
-    )
+    assert context.get_aliases(point=context.current_point_label()) == {"coupler": "Q2"}

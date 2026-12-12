@@ -289,7 +289,7 @@ Each failure is logged; failed devices are remembered when possible, and skipped
 tabs are not retried after later source selection. Its on-close callback captures
 then-current state. Aliases are not in that cache. Opening an entry loads its
 global aliases; selecting a point loads `points/<label>/aliases.yaml`.
-Startup code opens an entry before `ctx.context.apply_alias_rows(rows)`.
+Startup code opens an entry before `ctx.context.apply_aliases(aliases)`.
 That call saves global aliases without a separate reload. Pass the focused point
 label as `point=...` to save that point's aliases instead.
 Without an opened entry it raises no_context and retains no pending rows.

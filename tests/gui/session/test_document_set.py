@@ -21,7 +21,7 @@ def test_document_set_queries_keep_installed_content_and_three_revisions(
         revision.path.unlink(missing_ok=True)
     assert documents.content().value("Q1.rate") == 4300.0
     assert documents.library_content().waveform_keys() == ()
-    assert documents.aliases.rows == ()
+    assert documents.aliases.aliases == {}
     assert tuple((item.path, item.revision) for item in documents.revisions()) == tuple(
         (item.path, item.revision) for item in expected
     )
@@ -55,7 +55,6 @@ def test_capture_from_set_detaches_content_and_keeps_explicit_storage(
     captured = parameter_api.DocumentSetCapture.from_set(
         documents,
         target=target,
-        roles=None,
         storage=storage,
     )
     view.Q1.rate = 5100.0

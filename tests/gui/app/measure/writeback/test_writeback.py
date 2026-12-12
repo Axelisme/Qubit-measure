@@ -16,7 +16,6 @@ from zcu_tools.gui.app.measure.writeback import (
 from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputError
 from zcu_tools.gui.session.library_entry import LibraryEntryInvalid, ModuleEntryForm
 from zcu_tools.resources.entry import document_meta
-from zcu_tools.resources.entry.alias_table import AliasRow
 from zcu_tools.resources.entry.ledger_models import JsonObject
 
 from tests.gui._context_reads import capture_focus
@@ -34,9 +33,7 @@ def pulse_proposal(gain: float = 0.2) -> PulseSpec:
 @pytest.mark.parametrize("kind", ["parameter", "module", "record"])
 def test_proposal_initial_selection_and_note_survive_manual_review(session, kind):
     _entry, control, service = session
-    control.apply_alias_rows(
-        (AliasRow("flux_dev", "bias"),), point=control.current_point_label()
-    )
+    control.apply_aliases({"flux_dev": "bias"}, point=control.current_point_label())
     proposals = {
         "parameter": ParameterWriteback("general.ext.value", "fit", 5.0),
         "module": ModuleWriteback(PULSE, "fit", pulse_proposal()),
@@ -252,7 +249,7 @@ def test_cz_module_writeback_accepts_and_persists_a_gate(
     session, destination: str
 ) -> None:
     _entry, control, service = session
-    captured = capture_focus(control).bind_aliases((AliasRow("coupler", "Q1"),), {})
+    captured = capture_focus(control).bind_aliases({"coupler": "Q1"})
     gate = cz_proposal()
     draft = service.create_draft(
         [ModuleWriteback(destination, "CZ gate", gate)],

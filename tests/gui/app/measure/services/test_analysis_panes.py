@@ -43,7 +43,6 @@ from zcu_tools.gui.session.parameters import DocumentSetCapture
 from zcu_tools.gui.session.services.progress import ProgressService
 from zcu_tools.plotting.plots import NonPresentingHost, Plots
 from zcu_tools.resources.entry import ArtifactKey, JsonObject
-from zcu_tools.resources.entry.alias_table import AliasRow
 
 from tests.experiment._saving_support import SavingCfg, SavingCore, SavingResult
 from tests.gui._progress_fakes import DirectProgressTransport
@@ -199,9 +198,8 @@ def _pane_capture(original: DocumentSetCapture | None) -> DocumentSetCapture:
         ),
         library=original.library,
         target=original.target,
-        roles=None,
         storage=original.storage,
-    ).bind_aliases((AliasRow("qubit", "Q1"),), {})
+    ).bind_aliases({"qubit": "Q1"})
 
 
 @dataclass

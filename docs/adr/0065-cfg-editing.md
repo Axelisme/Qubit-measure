@@ -101,7 +101,7 @@ Library 條目編輯器持有 module 的完整 Spec，包括生成表單沒有�
 **例子。** Aliases 的 Value 欄可填單一識別名、既有 `$` link 或 YAML flow list，例如 `[Q3, Q1]`。清單保留順序，每個元素照 earlier-row link 規則。空清單表示未綁，讀取沿固定 capture 的 `lookup`／`lookup_point`／`value`，不另編碼。只接受單一元件的路徑或範本 placeholder 遇到清單會拒絕，不取首項。
 
 **邊界。**
-- Aliases 由 Inspect 第三頁編輯，不另設 AliasDialog 或 aliases wire 名稱。每次完成儲存格編輯或 Remove，把有效有序的整表交 `apply_alias_rows`，寫 Inspect 所選 Global 或目前 point。Add 的名稱有效前只留在畫面，空 Value 是合法的未綁值。無效列標紅不寫入。未開 entry 回 `no_context`；成功先原子保存 `aliases.yaml`，才安裝記憶體與發布。失敗保留舊表、檔案、版本及畫面輸入。Revision 衝突依 [[0081]]。切換 point 或 entry 丟棄未交輸入並載入當前表，關閉不詢問，也不提供 Apply、Revert 或 undo。
+- Aliases 由 Inspect 第三頁編輯，不另設 AliasDialog 或 aliases wire 名稱。每次完成儲存格編輯或 Remove，Inspect 先檢查草稿沒有重複名稱，再把有序 mapping 交給 `apply_aliases`，寫所選的 Global 或目前 point。Add 的名稱有效前只留在畫面，空 Value 是合法的未綁值。無效列標紅，不寫入。未開 entry 回 `no_context`；成功先原子保存 `aliases.yaml`，才安裝記憶體與發布。失敗保留舊表、檔案、版本及畫面輸入。Revision 衝突依 [[0081]]。切換 point 或 entry 丟棄未交輸入並載入當前表，關閉不詢問，也不提供 Apply、Revert 或 undo。
 - Run 或 agent 接管時，Inspect 禁止編輯，但仍能選取文字、展開及捲動。Agent 直接編輯 parameters 或 aliases 檔，再依 [[0081]] 呼叫 `context.reload`。重載不切頁、不改焦點或既有 Form 與 Run 的 capture；解析後的 aliases 另讀 snapshot。`dialog.screenshot` 只擷取已開 dialog 的當前頁。
 
 **依據。** 2026-10-23，使用者對 alias 表加 participants 列答「甲」。原始討論未入庫，裁決記於 Git `09113733b`。Alias 解析及持久化見 [session README](../../lib/zcu_tools/gui/session/README.md#contextsession-environment-與-run-snapshot) 和 [[0067]]。

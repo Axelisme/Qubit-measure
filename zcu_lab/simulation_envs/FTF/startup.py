@@ -23,7 +23,6 @@ from zcu_tools.resources.entry import (
     EntryTemplate,
     load_entry_template,
 )
-from zcu_tools.resources.entry.alias_table import AliasRow
 from zcu_tools.resources.predictor_file import (
     PredictorFile,
     PredictorFlux,
@@ -219,9 +218,4 @@ def seed_demo_point(
 
     context.calls.call(install_library)
     setup.new_point(point)
-    context.apply_alias_rows(
-        tuple(
-            AliasRow(name, value) for name, value in template.aliases.aliases.items()
-        ),
-        point=point,
-    )
+    context.apply_aliases(template.aliases.aliases, point=point)

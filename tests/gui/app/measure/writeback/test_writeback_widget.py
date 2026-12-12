@@ -43,7 +43,6 @@ from zcu_tools.gui.app.measure.writeback import (
 from zcu_tools.gui.app.measure.writeback.widget import WritebackWidget
 from zcu_tools.gui.form import FormErrors
 from zcu_tools.plotting.plots import NonPresentingHost, Plots
-from zcu_tools.resources.entry.alias_table import AliasRow
 
 from tests.gui._user_input import ComponentDriver
 from tests.gui.app.measure._cfg_fakes import parameter_capture
@@ -62,7 +61,7 @@ def _make_ctx() -> SessionEnv:
                 ext={"time_of_fly": 0.0},
             )
         }
-    ).bind_aliases((AliasRow("resonator", "R1"),), {})
+    ).bind_aliases({"resonator": "R1"})
     return SessionEnv(parameters=parameters, soc=None, soccfg=None)
 
 

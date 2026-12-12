@@ -31,7 +31,7 @@ uv run --directory . --no-sync -- python -m apps.measure \
 
 ## 先分清 startup 與 entry
 
-Startup 是定義 `startup(ctx)` 的可信 Python 檔。Measure 在視窗顯示後於背景執行，狀態列顯示進度，完成前暫停 Run。腳本透過 [`StartupContext`](../../lib/zcu_tools/gui/app/measure/startup_context.py) 的 `ctx.setup` 建立或開啟 entry，再透過 `ctx.context` 加入元件或保存 alias rows。只有需要 point 時才選取。可用能力與例外行為見 [ADR-0064〈Measure 啟動腳本〉](../../docs/adr/0064-process-startup.md#measure-啟動腳本)。
+Startup 是定義 `startup(ctx)` 的可信 Python 檔。Measure 在視窗顯示後於背景執行，狀態列顯示進度，完成前暫停 Run。腳本透過 [`StartupContext`](../../lib/zcu_tools/gui/app/measure/startup_context.py) 的 `ctx.setup` 建立或開啟 entry，再透過 `ctx.context` 加入元件或保存 alias 表。只有需要 point 時才選取。可用能力與例外行為見 [ADR-0064〈Measure 啟動腳本〉](../../docs/adr/0064-process-startup.md#measure-啟動腳本)。
 
 Entry 保存一組實驗參數與結果。開啟 entry 後就使用 global 的 `parameters.yaml`、`library.yaml` 和 `aliases.yaml`；選取 point 時整組換入，不逐名稱回退 global。新 point 預設從 global 複製文件，之後編輯 global 不會更新既有 point。見 [entry 文件與 seed](../../lib/zcu_tools/resources/entry/README.md#文件與-seed)。Startup 操作這些資源，不是 entry 的檔案格式。
 
@@ -63,7 +63,7 @@ cp zcu_lab/kickstart/FTF/startup.py \
 
 格式與載入限制見 [可攜 entry 範本](../../lib/zcu_tools/resources/entry/README.md#可攜-entry-範本)。需要新 kind 時，先依 [component 教學](01-components.md) 註冊。
 
-## 綁定 alias rows
+## 綁定 alias
 
 先決定哪一列應該跟著 qubit 切換。FTF 的 `qubit` 和 `qubit1` 都填具體名稱 `Q1`。要跟隨 `qubit` 的是下一列 `resonator`：
 
@@ -75,39 +75,32 @@ cp zcu_lab/kickstart/FTF/startup.py \
 
 欄位連結只能引用前列，不能指向自己或後列。不要把 `qubit1` 寫成裸 `$qubit`。Alias 表只接受像 `$qubit.resonator` 的欄位連結，表單 expression 才能直接讀裸 `$alias`。完整語法見 [global 與 point alias 表](../../lib/zcu_tools/resources/entry/README.md#global-與-point-alias-表)。
 
-在 Python 中，從 `zcu_tools.resources.entry.alias_table` import [`AliasRow`](../../lib/zcu_tools/resources/entry/README.md#aliasrow) 和 [`AliasTable`](../../lib/zcu_tools/resources/entry/README.md#aliastable)。建立 row 只保留輸入；建表時才驗整組語法。建表的語法錯誤是 `zcu_tools.resources.entry.errors` 的 [`AliasSyntaxError`](../../lib/zcu_tools/resources/entry/README.md#aliassyntaxerror)；GUI session 入口將它轉成 `InvalidInputError(alias_invalid)`。
+在 Python 中用有序 mapping 編寫 aliases。如果只想檢查語法，把 mapping 交給 [`AliasTable`](../../lib/zcu_tools/resources/entry/README.md#aliastable)。建表不解析元件、不保存檔案，語法錯誤會拋出 [`AliasSyntaxError`](../../lib/zcu_tools/resources/entry/README.md#aliassyntaxerror)。
 
 ```python
-from zcu_tools.resources.entry.alias_table import AliasRow, AliasTable
+from zcu_tools.resources.entry.alias_table import AliasTable
 
-rows = (
-    AliasRow("qubit", "Q1"),
-    AliasRow("resonator", "$qubit.resonator"),
-)
-table = AliasTable(rows)
+table = AliasTable({"qubit": "Q1", "resonator": "$qubit.resonator"})
 ```
 
-建表不解析元件、不保存檔案。要在自訂 startup 保存，將 rows 交給 [`StartupParameters.apply_alias_rows`](../../lib/zcu_tools/gui/app/measure/startup_context.py)。不必手動建表，該入口會驗證。下面的獨立範例要求 `my-entry` 已存在，`Q1` 是之後要使用的元件名：
+要在自訂 startup 保存，把 mapping 交給 [`StartupParameters.apply_aliases`](../../lib/zcu_tools/gui/app/measure/startup_context.py)。這個入口驗語法並將語法錯誤轉為 `InvalidInputError(alias_invalid)`，不必手動建表。若已載入 entry template，直接傳 `template.aliases.aliases`。下面的獨立範例要求 `my-entry` 已存在，`Q1` 是之後要使用的元件名：
 
 ```python
 from zcu_tools.gui.app.measure.startup_context import StartupContext
-from zcu_tools.resources.entry.alias_table import AliasRow
-
-rows = (AliasRow("qubit", "Q1"),)
 
 
 def startup(ctx: StartupContext) -> None:
     ctx.setup.open_entry("my-entry")
-    ctx.context.apply_alias_rows(rows)
+    ctx.context.apply_aliases({"qubit": "Q1"})
 ```
 
-`apply_alias_rows(rows, *, point=None)` 預設保存 global 的 `aliases.yaml`，不必建立 point。要寫 `initial`，先選取它，再明傳 `point="initial"`。傳入不是目前 focus 的 label 會被拒絕。未開 entry 時回報 `no_context`，不暫存 rows 或自動建立 entry。保存 alias 不建立元件，也不連硬體。若要保留先前編輯的表，不要每次啟動都重套 rows。見 [context 與 Run snapshot](../../lib/zcu_tools/gui/session/README.md#contextsession-environment-與-run-snapshot)。
+`apply_aliases(aliases, *, point=None)` 預設保存 global 的 `aliases.yaml`，不必建立 point。要寫 `initial`，先選取它，再傳 `point="initial"`。傳入其他 label 會被拒絕。未開 entry 時回報 `no_context`，不暫存 aliases 或自動建立 entry。保存 alias 不建立元件，也不連硬體。若要保留先前編輯的表，不要每次啟動都重套範本。見 [context 與 Run snapshot](../../lib/zcu_tools/gui/session/README.md#contextsession-environment-與-run-snapshot)。
 
 ## 在表單確認新的初值
 
 先在 FTF 開啟 flux 表單，確認 Open 或 Defaults 從 `$qubit.flux_dev` 得到 `f1_bias`，不需要裝置 alias。再到 Inspect 的 Aliases 頁，選 Destination `initial`。把 `qubit` 的 Value 改成 `Q2` 並按 Enter。有效編輯立即保存，沒有另一個 Apply 按鈕。
 
-此時 `resonator` 解析成 `R2`，`mux: MG12` 不受影響。已有的 tab 不會更新 input。重新開啟 tab 或按 Defaults，表單才從 Q2 的 `flux_dev` 取得 `f2_bias`。元件的 source 欄位和表單的裝置名稱都不會連線或建立 device。Alias rows 也不替 [`Template.bindings`](../v2/measure-authoring.md#目錄佈局) 填入模板佔位符。
+此時 `resonator` 解析成 `R2`，`mux: MG12` 不受影響。已有的 tab 不會更新 input。重新開啟 tab 或按 Defaults，表單才從 Q2 的 `flux_dev` 取得 `f2_bias`。元件的 source 欄位和表單的裝置名稱都不會連線或建立 device。Alias 表也不替 [`Template.bindings`](../v2/measure-authoring.md#目錄佈局) 填入模板佔位符。
 
 Inspect 的 Destination 選 Global 時只編輯 global 表，即使目前已選取 point。切到另一個 point 會載入那個 point 的表，缺檔即空表，不回退 global。
 

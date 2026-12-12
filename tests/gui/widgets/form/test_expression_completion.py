@@ -4,23 +4,21 @@ The synthetic host uses refresh(env) and Reset replacement, not the measure app.
 Screenshots are kept under pytest's caller-selected --basetemp directory.
 """
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Annotated
+from unittest.mock import Mock
 
 import pytest
 from qtpy.QtCore import Qt
 from qtpy.QtWidgets import QApplication, QPushButton, QVBoxLayout, QWidget
 from zcu_tools.gui.form import Display, FormEnv, FormInput, FormModel, FormState
-from zcu_tools.gui.session.aliases import ResolvedAliasRow
 from zcu_tools.gui.session.context_types import DocumentSetRef
-from zcu_tools.gui.session.parameters import DocumentSetCapture, RoleBinding
+from zcu_tools.gui.session.parameters import DocumentSetCapture
 from zcu_tools.gui.widgets.form import FormEditor
 from zcu_tools.resources.context.library import LibrarySnapshot, ModuleLibraryDocument
 from zcu_tools.resources.entry import ComponentSchema
-from zcu_tools.resources.entry.alias_table import AliasRow
 from zcu_tools.resources.entry.schema import (
-    ParameterContent,
     ParameterDocument,
     ParameterGeneral,
 )
@@ -38,46 +36,39 @@ class Qubit(ComponentSchema):
     wiring: dict[str, int] = {"channel": 2}
 
 
-class CountingContext(DocumentSetCapture):
-    """Record public candidate reads while preserving real capture behaviour."""
-
-    alias_reads: int = 0
-    document_reads: int = 0
-
-    def resolved_aliases(self) -> tuple[ResolvedAliasRow, ...]:
-        self.alias_reads += 1
-        return super().resolved_aliases()
-
-    def document(self) -> ParameterDocument | ParameterContent:
-        self.document_reads += 1
-        return super().document()
+@pytest.fixture
+def candidate_read_counts() -> dict[DocumentSetCapture, tuple[Mock, Mock]]:
+    return {}
 
 
-def capture(alias: str = "qubit") -> CountingContext:
-    """Build an isolated fixed point with two components and one device alias."""
-    return CountingContext(
-        point=ParameterDocument.model_construct(
-            format="zcu.parameter-container",
-            format_version="2.0",
-            schema_version=1,
-            general=ParameterGeneral(created_at="2026-10-20T00:00:00Z"),
-            components={"Q1": Qubit(kind="completion/test")},
-        ),
-        library=LibrarySnapshot(
-            ModuleLibraryDocument(format="zcu.module-library", format_version="2.0")
-        ),
-        target=DocumentSetRef(entry_name="entry", point="working"),
-        roles=RoleBinding(
-            None,
-            {},
-            {},
-            aliases=(
-                AliasRow(alias, "Q1"),
-                AliasRow(f"{alias}1", "Q1"),
-                AliasRow("flux_dev", "bias"),
+@pytest.fixture
+def capture(
+    monkeypatch: pytest.MonkeyPatch,
+    candidate_read_counts: dict[DocumentSetCapture, tuple[Mock, Mock]],
+) -> Callable[[str], DocumentSetCapture]:
+    def build(alias: str) -> DocumentSetCapture:
+        parameters = DocumentSetCapture(
+            point=ParameterDocument.model_construct(
+                format="zcu.parameter-container",
+                format_version="2.0",
+                schema_version=1,
+                general=ParameterGeneral(created_at="2026-10-20T00:00:00Z"),
+                components={"Q1": Qubit(kind="completion/test")},
             ),
-        ),
-    )
+            library=LibrarySnapshot(
+                ModuleLibraryDocument(format="zcu.module-library", format_version="2.0")
+            ),
+            target=DocumentSetRef(entry_name="entry", point="working"),
+        ).bind_aliases({alias: "Q1", f"{alias}1": "Q1", "flux_dev": "bias"})
+        # Visible completion does not reveal how often it reads the candidate sources.
+        alias_reads = Mock(wraps=parameters.resolved_aliases)
+        document_reads = Mock(wraps=parameters.document)
+        monkeypatch.setattr(parameters, "resolved_aliases", alias_reads)
+        monkeypatch.setattr(parameters, "document", document_reads)
+        candidate_read_counts[parameters] = (alias_reads, document_reads)
+        return parameters
+
+    return build
 
 
 class CompletionForm(FormModel):
@@ -136,7 +127,11 @@ class Host(QWidget):
 
 
 @pytest.fixture
-def host(qapp: QApplication, request: pytest.FixtureRequest) -> Iterator[Host]:
+def host(
+    qapp: QApplication,
+    request: pytest.FixtureRequest,
+    capture: Callable[[str], DocumentSetCapture],
+) -> Iterator[Host]:
     window = Host(capture(request.param if hasattr(request, "param") else "qubit"))
     window.show()
     window.activateWindow()
@@ -374,18 +369,22 @@ def test_only_editable_expressions_offer_one_level_and_device_names(
 
 
 def test_candidates_are_captured_once_and_refresh_and_reset_replace_them(
-    host: Host, tmp_path: Path
+    host: Host,
+    tmp_path: Path,
+    capture: Callable[[str], DocumentSetCapture],
+    candidate_read_counts: dict[DocumentSetCapture, tuple[Mock, Mock]],
 ) -> None:
     driver = ComponentDriver(host)
-    original = host.env.parameters
-    assert isinstance(original, CountingContext)
-    assert (original.alias_reads, original.document_reads) == (1, 1)
+    original = host.next_capture
+    original_alias, original_document = candidate_read_counts[original]
+    assert (original_alias.call_count, original_document.call_count) == (1, 1)
     driver.enter_text(value="$qubit.fre", object_name=INPUT, commit=False)
     key(driver, Qt.Key.Key_Tab)
     shot(driver, tmp_path, "01-original")
     assert driver.text_input(object_name=INPUT).text == "$qubit.freq"
-    assert (original.alias_reads, original.document_reads) == (1, 1)
+    assert (original_alias.call_count, original_document.call_count) == (1, 1)
     replacement = capture("resonator")
+    replacement_alias, replacement_document = candidate_read_counts[replacement]
     host.next_capture = replacement
     driver.enter_text(value="$res", object_name=INPUT, commit=False)
     shot(driver, tmp_path, "02-before-refresh")
@@ -396,7 +395,7 @@ def test_candidates_are_captured_once_and_refresh_and_reset_replace_them(
     key(driver, Qt.Key.Key_Tab)
     shot(driver, tmp_path, "04-refreshed-accepted")
     assert driver.text_input(object_name=INPUT).text == "$resonator"
-    assert (replacement.alias_reads, replacement.document_reads) == (1, 1)
+    assert (replacement_alias.call_count, replacement_document.call_count) == (1, 1)
     host.next_capture = capture("drive")
     driver.click("Reset")
     shot(driver, tmp_path, "05-reset-defaults")
@@ -417,5 +416,5 @@ def test_candidates_are_captured_once_and_refresh_and_reset_replace_them(
     key(driver, Qt.Key.Key_Tab)
     shot(driver, tmp_path, "08-reset-accepted")
     assert driver.text_input(object_name=INPUT).text == "$drive"
-    assert (original.alias_reads, original.document_reads) == (1, 1)
-    assert (replacement.alias_reads, replacement.document_reads) == (1, 1)
+    assert (original_alias.call_count, original_document.call_count) == (1, 1)
+    assert (replacement_alias.call_count, replacement_document.call_count) == (1, 1)
