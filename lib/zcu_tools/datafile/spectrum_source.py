@@ -10,6 +10,7 @@ from .labber_reader import load_labber_data
 from .models import LabberData
 
 
+# ADR-0072: choose the file codec here; spectrum-axis semantics belong to analysis.
 def read_spectrum_source(filepath: str) -> Container | LabberData:
     """Read an exact native Container or Labber log, using its declared header.
 

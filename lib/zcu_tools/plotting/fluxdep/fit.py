@@ -14,6 +14,7 @@ from zcu_tools.analysis.fluxdep.models import (
     SpectrumResult,
     TransitionDict,
     energy2transition,
+    spectrum_device_value_at_flux,
     transitions_with_freqs,
 )
 from zcu_tools.analysis.fluxdep.processing import cast2real_and_norm
@@ -46,6 +47,7 @@ class _Background:
     signals: NDArray[np.complex128]
 
 
+# ADR-0072: shared diagnostic rendering takes analysis results, not GUI state.
 # tolerated: Scripts and the GUI share this confirmed API; each argument is an independent figure input.
 def render_fit_figure(  # noqa: PLR0913
     figure: Figure,
@@ -323,7 +325,7 @@ def _plot_constant_freqs(ax: Axes, r_f: float | None, sample_f: float | None) ->
 def _add_device_axis(ax: Axes, spectrum: SpectrumResult) -> None:
     period = spectrum["period"]
     # Evaluate around half flux, the GUI axis's original calibration anchor.
-    half = (0.5 - spectrum["offset"]) * period
+    half = spectrum_device_value_at_flux(spectrum, flux=0.5)
     secax = ax.secondary_xaxis(
         "top",
         functions=(

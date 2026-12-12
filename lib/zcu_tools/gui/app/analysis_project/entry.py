@@ -6,8 +6,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputError
+from zcu_tools.gui.session.aliases import build_alias_table
 from zcu_tools.resources.entry import ResultEntry, snapshot
-from zcu_tools.resources.entry.alias_table import AliasRow, AliasTable
 
 from . import core
 from .selection import AnalysisSelection
@@ -56,16 +56,15 @@ class AnalysisEntry:
     def select(self, component: str | None = None) -> AnalysisTarget:
         """Validate an explicit name, or resolve the qubit alias when omitted.
 
-        Missing/unbound aliases preserve AliasTable errors. Unknown components
-        and non-fluxonium kinds raise InvalidInputError before publication.
+        Missing or unbound aliases preserve RoleResolutionError. Alias syntax
+        failures raise InvalidInputError(alias_invalid). Unknown components
+        and non-fluxonium kinds also raise InvalidInputError before publication.
         No default is substituted for an absent or invalid alias.
         """
         document = snapshot(self.resource.parameters())
         if component is None:
             aliases = self.resource.aliases().read().require_valid().aliases
-            component = AliasTable(
-                [AliasRow(k, v) for k, v in aliases.items()]
-            ).resolve("qubit", document)
+            component = build_alias_table(aliases).resolve("qubit", document)
         if component not in document.components:
             raise InvalidInputError(
                 f"Component {component!r} does not exist in entry {self.entry!r}",
@@ -105,8 +104,7 @@ class AnalysisTarget:
         An empty entry is invalid here; GUI composition leaves it unopened.
         Database is only bound,
         never read or written. Missing entry propagates FileNotFoundError.
-        Missing/unbound aliases preserve AliasTable errors. Unknown components
-        and non-fluxonium kinds raise InvalidInputError before publication.
+        Alias and component errors propagate from AnalysisEntry.select.
         """
         return AnalysisEntry.open(selection.project_root, selection.entry).select(
             selection.component

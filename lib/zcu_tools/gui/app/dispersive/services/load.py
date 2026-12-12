@@ -63,8 +63,8 @@ class LoadService:
         metadata is decoded from the same Container. Only other predictor devices
         use snapshot scalars; missing names contribute zero. No snapshot requires
         exactly one predictor device and retains unnamed_device source identity.
-        Invalid selection, metadata or used scalars raise ValueError without
-        changing state. I/O errors propagate. No component or live device is read.
+        Invalid selection, metadata, Labber grid or used scalars raise
+        ValueError without changing state. I/O errors propagate. No component or live device is read.
         """
         inputs = self._state.fit_inputs
         if inputs is None:
@@ -95,7 +95,7 @@ class LoadService:
                 projected = project_labber_spectrum(source, transpose=transpose_axes)
             except ValueError as error:
                 raise ValueError(
-                    f"{filepath!r} has no frequency axis (not a 2D spectrum)"
+                    f"{filepath!r} is not a 2D spectrum: {error}"
                 ) from error
         unit = projected.unit
 

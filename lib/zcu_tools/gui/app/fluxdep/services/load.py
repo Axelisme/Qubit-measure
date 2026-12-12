@@ -119,7 +119,7 @@ class LoadService:
 
         Returns the spectrum name (basename of ``filepath``). InvalidInputError
         reports unknown_spectrum for absent inheritance or spectrum_not_2d
-        for a missing frequency axis, before State publication.
+        with the Labber projection diagnostic for an invalid grid, before State publication.
         FailedPreconditionError reports alignment_not_seeded when the source has
         neither committed nor seeded alignment. Native I/O and
         parsing failures propagate without caller-correctable classification.
@@ -179,7 +179,7 @@ class LoadService:
                 projected = project_labber_spectrum(source, transpose=transpose_axes)
             except ValueError as error:
                 raise InvalidInputError(
-                    f"{filepath!r} has no frequency axis (not a 2D spectrum)",
+                    f"{filepath!r} is not a 2D spectrum: {error}",
                     reason_code="spectrum_not_2d",
                 ) from error
         unit = projected.unit

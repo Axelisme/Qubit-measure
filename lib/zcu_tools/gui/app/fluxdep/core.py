@@ -10,7 +10,10 @@ from zcu_tools.analysis.flux import (
     offset_for_flux,
     require_matching_device_unit,
 )
-from zcu_tools.analysis.fluxdep.models import SpectrumResult
+from zcu_tools.analysis.fluxdep.models import (
+    SpectrumResult,
+    spectrum_device_value_at_flux,
+)
 from zcu_tools.gui.app.analysis_project.core import fluxonium_components
 from zcu_tools.resources.entry import ResultEntry, snapshot
 from zcu_tools.resources.entry.schema import ComponentSchema, ParameterDocument
@@ -207,7 +210,7 @@ def _predictor_flux(
         if name in devices and name != device:
             require_matching_device_unit(name, scalar.get("unit"), devices[name].unit)
             values[name] = scalar["value"]
-    values[device] = (0.5 - aligned["offset"]) * aligned["period"]
+    values[device] = spectrum_device_value_at_flux(aligned, flux=0.5)
     return (
         PredictorFlux(
             offset_for_flux(devices, values, flux=0.5),
@@ -218,6 +221,7 @@ def _predictor_flux(
     )
 
 
+# ADR-0072: callers pass an aligned spectrum; GUI fit-state checks stay outside core.
 def export_fluxdep_fit(
     entry: ResultEntry,
     component: str,

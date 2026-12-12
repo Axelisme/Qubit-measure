@@ -37,6 +37,7 @@ class AliasRow:
     value: AliasValue
 
 
+# ADR-0063: global and point aliases share ordered syntax, with no scope fallback.
 class AliasTable:
     """Own an ordered in-memory table; read links only when an alias is used.
 

@@ -14,7 +14,11 @@ from ruamel.yaml.error import YAMLError
 
 from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputError
 from zcu_tools.gui.owner import OwnerThreadGuard
-from zcu_tools.gui.session.aliases import AliasSnapshot, alias_input_errors
+from zcu_tools.gui.session.aliases import (
+    AliasSnapshot,
+    alias_input_errors,
+    build_alias_table,
+)
 from zcu_tools.gui.session.context_types import (
     ContextSource,
     ContextSourceBinding,
@@ -259,12 +263,8 @@ class ContextService:
         if file.document == "aliases":
             alias_file = self._require_open_entry().aliases(target.point)
             saved = alias_file.read().require_valid()
-            with alias_input_errors():
-                candidate = AliasTable(
-                    tuple(
-                        AliasRow(name, value) for name, value in saved.aliases.items()
-                    )
-                )
+            # ADR-0081: install the fresh owner only after strict validation.
+            candidate = build_alias_table(saved.aliases)
             self._install_alias_rows(candidate, alias_file)
         else:
             if file.document == "parameters":
@@ -290,12 +290,8 @@ class ContextService:
         else:
             alias_file = self._require_open_entry().aliases()
             saved = alias_file.read().require_valid()
-            with alias_input_errors():
-                table = AliasTable(
-                    tuple(
-                        AliasRow(name, value) for name, value in saved.aliases.items()
-                    )
-                )
+            # ADR-0081: a failed inactive reload also retains the installed owner.
+            table = build_alias_table(saved.aliases)
             documents.alias_file = alias_file
             documents.aliases = AliasSnapshot(table, document_revision(alias_file))
         return next(
@@ -563,8 +559,7 @@ class ContextService:
                 "Open an entry first", reason_code="no_context"
             )
         documents = self._documents_at(point)
-        with alias_input_errors():
-            candidate = AliasTable(rows)
+        candidate = build_alias_table(rows)
         if documents is None:
             raise RuntimeError("Installed documents disappeared")
         installed = documents.aliases

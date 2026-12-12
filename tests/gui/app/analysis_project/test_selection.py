@@ -1,12 +1,17 @@
-"""Analysis CLI choices stay unresolved until the lab is registered."""
+"""Analysis CLI choices and entry component selection contracts."""
 
 import argparse
 from pathlib import Path
 
 import pytest
-from zcu_tools.gui.app.analysis_project.entry import AnalysisTarget
+from zcu_tools.gui.app.analysis_project.entry import AnalysisEntry, AnalysisTarget
 from zcu_tools.gui.app.analysis_project.launcher import analysis_selection_from_args
 from zcu_tools.gui.app.analysis_project.selection import AnalysisSelection
+from zcu_tools.gui.expected_error import InvalidInputError
+from zcu_tools.resources.entry import ResultEntry, component_registry
+from zcu_tools.resources.entry.aliases import EntryAliases
+from zcu_tools.resources.entry.errors import AliasSyntaxError
+from zcu_tools.resources.entry.schema import ComponentSchema
 
 
 def test_cli_selection_does_not_open_the_requested_entry(tmp_path: Path) -> None:
@@ -35,3 +40,27 @@ def test_selection_rejects_component_without_entry(tmp_path: Path) -> None:
 def test_target_open_accepts_an_unresolved_selection(tmp_path: Path) -> None:
     with pytest.raises(FileNotFoundError, match="not-created"):
         AnalysisTarget.open(AnalysisSelection(tmp_path, "not-created", "Q1"))
+
+
+def test_select_translates_global_alias_syntax_error(tmp_path: Path) -> None:
+    resource = ResultEntry.create(
+        "synthetic",
+        result_root=tmp_path / "result",
+        database_root=tmp_path / "Database",
+    )
+    component_registry.register("qubit/fluxonium", ComponentSchema)
+    try:
+        resource.parameters().add_component("Q1", kind="qubit/fluxonium")
+        resource.aliases().save(EntryAliases(aliases={"qubit": "$qubit.partner"}))
+        entry = AnalysisEntry.open(tmp_path, "synthetic")
+
+        with pytest.raises(
+            InvalidInputError,
+            match="Alias 'qubit' must reference an earlier row's field",
+        ) as caught:
+            entry.select()
+        assert caught.value.reason_code == "alias_invalid"
+        assert isinstance(caught.value.__cause__, AliasSyntaxError)
+        assert entry.select("Q1").component == "Q1"
+    finally:
+        component_registry.unregister("qubit/fluxonium")

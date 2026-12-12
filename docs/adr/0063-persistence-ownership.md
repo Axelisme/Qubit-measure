@@ -122,6 +122,11 @@ Run／Load／Analyze／PostAnalyze 及 Save 共用 [SaveService planner](../../l
 
 一次 I/O 固定解碼、原始內容錯誤與 observed bytes revision。`gui.session` 也保存 `AliasTable` 驗出的語法錯誤。壞 aliases 不擋參數或 library；實際使用或投影才報原錯，無效不是空表。修復後的新 capture 不改舊 capture；caller 不重讀或補驗。`apply_alias_rows` 先驗整表，entry owner 成功原子替換後才安裝 memory 與發布 fact。None 寫 global；label 只可寫目前 focus 的 point，否則拒絕 `InvalidInputError(point_not_focused)`。未開 entry 報 `FailedPreconditionError(no_context)`，不暫存或自動打開；startup 先開 entry，再經同一入口，不提供 memory-only alias 初值或 presets。Inspect 可在 point focus 時改 global，不改作用中文件組或舊 capture。編輯失敗保留輸入、舊表與舊檔，關閉不撤回已保存內容。Open／Refresh／Reset 捕捉當時使用的表，不自填空列；切回 Global 使用 global 表。舊 Run 的 Analyze／Writeback／Save 保留原 capture 作來源。單檔保存不承諾跨檔、多 writer merge 或掉電恢復，revision 與衝突見 [[0081]]。
 
+**否決的選項。**
+
+- 由 `gui.session` 保留 alias 語法檢查。Notebook 儲存 alias 時不能依賴 GUI，便無法與 GUI 共用同一套規則。
+- 搬移語法 owner 時一併改成原地 refresh。這會改變重讀的候選准入行為；是否改用原地 refresh 另行決定。
+
 **依據。**
 - 2026-10-20，使用者：「採用乙，alias. yaml的獨立檔案，找不到就視內容為空，與其他兩個資料容器並列」。2026-10-23 對加入 participants 答「甲」。原裁決未附入庫討論，見 Git `1a25d7a05`、`09113733b`。
 - 2026-10-29，使用者：「行為須一致，沒有就當空」，並確認：「A，我目前先設計成整個作用域換成point，沒有個別的fallback邏輯」。對隔離 alias 錯誤、owner 分工與 observed revision 的補充答「同意」，不放寬 writer 驗證。原裁決未附入庫討論。後續開檔結果的設計見[同一次 alias 檔案觀察](../discussions/2026-11-17-alias-file-cached-observation.md)。

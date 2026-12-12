@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Generator, Sequence, Set
+from collections.abc import Callable, Generator, Mapping, Sequence, Set
 from contextlib import contextmanager
 from dataclasses import dataclass
 
@@ -20,6 +20,25 @@ def alias_input_errors() -> Generator[None]:
         yield
     except AliasSyntaxError as error:
         raise InvalidInputError(str(error), reason_code="alias_invalid") from error
+
+
+def build_alias_table(
+    aliases: Mapping[str, AliasValue] | Sequence[alias_table.AliasRow],
+) -> alias_table.AliasTable:
+    """Validate an alias mapping or authored rows in order without resolving links.
+
+    Mapping keys are alias names and iteration order is preserved. Syntax
+    failures raise InvalidInputError(alias_invalid) with the original message
+    and AliasSyntaxError cause.
+    """
+    # ADR-0063: resources owns syntax; the GUI boundary classifies its failures.
+    rows = (
+        tuple(alias_table.AliasRow(name, value) for name, value in aliases.items())
+        if isinstance(aliases, Mapping)
+        else aliases
+    )
+    with alias_input_errors():
+        return alias_table.AliasTable(rows)
 
 
 @dataclass(frozen=True)
@@ -102,13 +121,7 @@ class AliasSnapshot:
         error = result.error
         if error is None:
             try:
-                with alias_input_errors():
-                    table = alias_table.AliasTable(
-                        tuple(
-                            alias_table.AliasRow(name, value)
-                            for name, value in result.aliases.aliases.items()
-                        )
-                    )
+                table = build_alias_table(result.aliases.aliases)
             except InvalidInputError as cause:
                 error = cause
         return cls(table, result.revision, error)

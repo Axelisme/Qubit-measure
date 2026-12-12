@@ -169,7 +169,7 @@ receipt = export_fluxdep_fit(
 
 [`analysis.fluxdep.native.project_native_spectrum`](native.py) takes a loaded `Container` and explicit `variable` and `device_axis` keywords. The variable must be a two-dimensional complex array. Its two real one-dimensional axes must match its shape; even complex axes with zero imaginary parts are rejected. The frequency unit must be Hz, kHz, MHz, or GHz. The function returns MHz and leaves the device unit unchanged. It does not read files or infer the variable, axis, or instrument. Invalid choices list all variables and their axes and units.
 
-[`analysis.fluxdep.native.project_labber_spectrum`](native.py) takes `LabberData` and returns the same device-major `NativeSpectrum`, with MHz and device unit `"native"`. Labber's default order is frequency-major, with the device as its inner axis. Pass `transpose=True` for legacy files with the two axes exchanged. `analysis.spectrum` owns [`SpectrumData` and `format_rawdata`](../spectrum.py): the latter converts Hz to GHz and reverses descending axes together with their signal rows or columns.
+[`analysis.fluxdep.native.project_labber_spectrum`](native.py) takes `LabberData` and returns the same device-major `NativeSpectrum`, with MHz and device unit `"native"`. Labber's default order is frequency-major, with the device as its inner axis. Pass `transpose=True` for legacy files with the two axes exchanged. The signal grid must be two-dimensional and match both axis lengths in the selected order. Stacked logs are not a single spectrum. `analysis.spectrum` owns [`SpectrumData` and `format_rawdata`](../spectrum.py): the latter converts Hz to GHz and reverses descending axes together with their signal rows or columns.
 
 ## Alignment and point pickers
 
@@ -183,7 +183,7 @@ The same numerical rules serve scripts, Notebook, and Qt. Qt adapters translate 
 
 ## Per-spectrum calibration
 
-[`models.SpectrumResult`](models.py) pairs a raw `SpectrumData` and a `PointsData` with the scan's affine map: reduced flux equals `offset + device_value / period`. The period is signed and nonzero; J2 returns a positive span for the dataset alignment. `device` and `unit` give the instrument identity and axis unit. Optional `device_snapshot` entries hold fixed acquisition scalars and units, not additional terms to add to that map.
+[`models.SpectrumResult`](models.py) pairs a raw `SpectrumData` and a `PointsData` with the scan's affine map: reduced flux equals `offset + device_value / period`. The period is signed and nonzero; J2 returns a positive span for the dataset alignment. `device` and `unit` give the instrument identity and axis unit. Optional `device_snapshot` entries hold fixed acquisition scalars and units, not additional terms to add to that map. `models.spectrum_device_value_at_flux(spectrum, flux=0.5)` uses this map to find the half-flux device value in the stored axis unit. It rejects a zero period or nonfinite coordinates, period or result.
 
 ## Checkpoints
 

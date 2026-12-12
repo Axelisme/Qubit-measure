@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from math import isfinite
 from typing import NotRequired
 
 import numpy as np
@@ -48,6 +49,28 @@ class SpectrumResult(TypedDict):
     device_snapshot: NotRequired[dict[str, DeviceSnapshotValue]]
     spectrum: SpectrumData
     points: PointsData
+
+
+def spectrum_device_value_at_flux(spectrum: SpectrumResult, *, flux: float) -> float:
+    """Return the scanned device value in spectrum's native axis unit.
+
+    flux and the dataset's zero-device offset are in Phi0. The signed period
+    is in native device units per Phi0. The offset already includes other
+    devices and flux jumps; do not add the acquisition snapshot again.
+    Raise ValueError for a nonfinite flux, offset, period or projected value,
+    or a zero period.
+    """
+    offset, period = spectrum["offset"], spectrum["period"]
+    if not isfinite(flux):
+        raise ValueError("flux must be finite")
+    if not isfinite(offset):
+        raise ValueError("spectrum offset must be finite")
+    if not isfinite(period) or period == 0.0:
+        raise ValueError("spectrum period must be finite and nonzero")
+    value = (flux - offset) * period
+    if not isfinite(value):
+        raise ValueError("projected spectrum device value must be finite")
+    return value
 
 
 def fit_model_energies(

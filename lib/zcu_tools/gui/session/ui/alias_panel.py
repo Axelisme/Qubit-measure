@@ -22,7 +22,7 @@ from ruamel.yaml.error import YAMLError
 
 from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputError
 from zcu_tools.gui.lifetime import LifetimeScope
-from zcu_tools.gui.session.aliases import alias_input_errors
+from zcu_tools.gui.session.aliases import build_alias_table
 from zcu_tools.gui.session.context_control import ContextControlPort
 from zcu_tools.gui.session.context_types import (
     ContextSourceUnavailableError,
@@ -32,7 +32,7 @@ from zcu_tools.gui.session.ui.document_destination import DocumentDestination
 from zcu_tools.gui.session.ui.file_banner import FileBanner
 from zcu_tools.gui.widgets import error_colour, secondary_colour
 from zcu_tools.gui.widgets.selectable_text import make_label_selectable
-from zcu_tools.resources.entry.alias_table import AliasRow, AliasTable
+from zcu_tools.resources.entry.alias_table import AliasRow
 from zcu_tools.resources.entry.aliases import AliasValue
 
 _EDIT_TRIGGERS = (
@@ -243,8 +243,7 @@ class AliasPanel(QWidget):
                     raise RuntimeError("Alias editor row is missing a cell")
                 try:
                     row = AliasRow(alias.text(), _parse_value(value.text()))
-                    with alias_input_errors():
-                        AliasTable([*rows, row])
+                    build_alias_table([*rows, row])
                 except InvalidInputError as error:
                     if first_error is None:
                         first_error = error

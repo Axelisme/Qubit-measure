@@ -156,6 +156,29 @@ def test_labber_projection_transposes_legacy_axis_order():
     np.testing.assert_array_equal(result.signals, [[1j, 3j, 5j], [2j, 4j, 6j]])
 
 
+@pytest.mark.parametrize(
+    ("shape", "transpose"),
+    [((2, 3, 2), False), ((2, 3), False), ((3, 2), True)],
+)
+def test_labber_projection_rejects_shapes_that_do_not_match_axes(
+    shape: tuple[int, ...], transpose: bool
+) -> None:
+    device = ("bias", "A", np.array([0.002, 0.001]))
+    frequency = ("frequency", "Hz", np.array([6e9, 4.125e9, 5e9]))
+    data = LabberData(
+        ("signal", "a.u.", np.zeros(shape, dtype=np.complex128)),
+        [frequency, device] if transpose else [device, frequency],
+    )
+
+    with pytest.raises(ValueError, match="Labber z shape") as caught:
+        native.project_labber_spectrum(data, transpose=transpose)
+
+    message = str(caught.value)
+    assert f"shape {shape}" in message
+    assert "device axis length 2" in message
+    assert "frequency axis length 3" in message
+
+
 @pytest.mark.parametrize("axis_names", [[], ["bias"]])
 def test_labber_projection_reports_axes_when_frequency_is_missing(axis_names):
     data = LabberData(

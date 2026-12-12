@@ -18,6 +18,7 @@ from zcu_tools.gui.session.aliases import (
     AliasSnapshot,
     ResolvedAliasRow,
     alias_input_errors,
+    build_alias_table,
 )
 from zcu_tools.gui.session.context_types import (
     ContextSourceUnavailableError,
@@ -206,12 +207,11 @@ class DocumentSetCapture:
         self._source_faults = deepcopy(source_faults)
         self._storage = storage
         self._alias_error: Exception | None = None
-        with alias_input_errors():
-            self._aliases = (
-                AliasTable(self._roles.aliases)
-                if self._roles is not None and self._roles.aliases is not None
-                else None
-            )
+        self._aliases = (
+            build_alias_table(self._roles.aliases)
+            if self._roles is not None and self._roles.aliases is not None
+            else None
+        )
         if (
             self._aliases is None
             and self._roles is not None

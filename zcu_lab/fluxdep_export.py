@@ -2,7 +2,10 @@
 
 from math import copysign
 
-from zcu_tools.analysis.fluxdep.models import SpectrumResult
+from zcu_tools.analysis.fluxdep.models import (
+    SpectrumResult,
+    spectrum_device_value_at_flux,
+)
 from zcu_tools.cfg_model import validate_device_name
 from zcu_tools.gui.app.fluxdep.core import (
     ComponentExportPlan,
@@ -14,6 +17,7 @@ from zcu_lab.components.fluxonium import QubitSchema
 from zcu_lab.components.qubit import QubitFluxCalibration
 
 
+# ADR-0082: standalone export updates the selected device span, not component offset.
 def plan_fluxdep_export(
     component: ComponentSchema, spectrum: SpectrumResult
 ) -> ComponentExportPlan:
@@ -43,8 +47,8 @@ def plan_fluxdep_export(
         )
     validate_device_name(source)
     fitted = QubitFluxCalibration(
-        half=(0.5 - spectrum["offset"]) * spectrum["period"],
-        integer=-spectrum["offset"] * spectrum["period"],
+        half=spectrum_device_value_at_flux(spectrum, flux=0.5),
+        integer=spectrum_device_value_at_flux(spectrum, flux=0.0),
         period=spectrum["period"],
     )
     period = copysign(abs(fitted.period), component.flux.period.get(source, 1.0))

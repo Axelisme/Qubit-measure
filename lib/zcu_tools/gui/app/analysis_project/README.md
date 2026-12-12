@@ -56,7 +56,7 @@ GUI 還要處理路徑、選單和預設值。它先以 [`AnalysisEntry`](#analy
 - `open(project_root: str | Path, entry: str) -> AnalysisEntry` 開啟既有 entry，不解析 alias。沒有合法元件時拋出 `InvalidInputError`。
 - `list_names(project_root: str | Path) -> tuple[str, ...]` 列出既有 entry，與 `open` 共用 Result root 慣例。
 - `components` 是依 global 文件順序排列的合法元件名稱，不含預選決定。
-- `select(self, component: str | None = None) -> AnalysisTarget` 驗證指定元件。只有省略名稱時，才用 `resource.aliases().read().require_valid()` 讀 global alias 表並交給 `resources.entry.alias_table.AliasTable` 解析 `qubit`。缺失、未綁或無效的 alias 會報錯，不改選第一個元件。不存在或 kind 不符的元件拋出 `InvalidInputError`。
+- `select(self, component: str | None = None) -> AnalysisTarget` 驗證指定元件。只有省略名稱時，才用 `resource.aliases().read().require_valid()` 讀 global alias 表並交給 `resources.entry.alias_table.AliasTable` 解析 `qubit`。缺失、未綁或無效的 alias 會報錯，不改選第一個元件。Alias 語法錯誤拋出 `InvalidInputError(alias_invalid)`，保留原訊息及 cause。不存在或 kind 不符的元件也拋出 `InvalidInputError`。
 
 ### `AnalysisTarget`
 

@@ -48,6 +48,13 @@ status: accepted
 
 **邊界。** 需要更多除錯資訊就補 manifest，不為了重播重建舊數值路徑。設定與機制的分工見[下一節](#框架機制與模型參數)。
 
+**否決的選項。**
+
+- 只在本次搬移使用中性物件的放置規則。後續新增的中性物件仍會缺少共同準則。
+- 要求本次一併清理全庫既有違例。全庫邊界整理不屬於腳本能力的補齊，另案處理。
+- 把所有中性物件放進下層能力模組。只服務 app 的規則會反向耦合到下層。
+- 把所有 GUI 衍生的中性物件放進 app 的 `core`。Notebook 等下層呼叫端不能匯入 GUI，便無法使用共用 alias 表。
+
 **依據。** Package 定位出自 2026-10-04 的使用者討論，原始討論未入庫。2026-11-18，使用者：「你需要的资讯应该本身就在 dump 的结果里了。如果你会需要 replace 多余的资讯、多余的算法，那就是你 dump 的资料不够多嘛。」見[移除 private replay](../discussions/2026-11-18-remove-private-replay.md)。
 
 使用者 2026-12-12 裁定中性物件的兩支放置規則。談到把只服務 GUI app 流程的中性物件移到其他模組時，使用者指出：「丢到其他模块可能会让跨模块耦合变得比较严重。」原始討論未入庫。
@@ -339,6 +346,9 @@ Adapter 的 writeback 只從 Run／Load capture 解析 `$mux.resonators` 和成�
 
 - 讓腳本透過 GUI state 匯出。腳本只需要資源、元件與分析結果，不需要 GUI 的選擇或發布狀態。
 - 把所有中性物件都移到下層能力模組。只服務 app 流程的 helper 若分散到其他模組，會把 app 規則帶到下層。
+- 在 fluxdep 匯出模組定義 fluxonium kind。Dispersive 會經由共用選擇邏輯間接依賴 fluxdep 的匯出規則。
+- 由 lab 注入 fluxonium kind pattern。兩個 app 的啟動、lab 組裝與腳本匯出都得多傳一項共用判斷。
+- 把 alias 表也放在分析 app 的 `core`。Notebook 不能匯入 GUI，因而無法共用持久化所需的語法。
 
 **依據。** 2026-10-20，原裁決記為「新增 gui/app/analysis_project/ 共用過渡 owner」。2026-10-20，使用者：「1B可以，2要，3讓migrations裡支援遷移，工具本身不兼容」。2026-10-23，使用者：「fluxdep／dispersive 維持 fluxonium 專用」。Native 光譜的分工由 advisor 於 2026-10-27 依同日授權「C也是，可以直接派」代裁，未見使用者覆核這項分工的紀錄。原裁決未附入庫討論，見 Git `e9b408317`、`be108f5d2`、`257e8cc3a`。
 

@@ -125,8 +125,11 @@ def test_non_2d_native_load_is_nominal_invalid_input(tmp_path):
         [("Device", "native", np.arange(3))],
     ).save(str(tmp_path / "trace"))
     st = FluxDepState()
-    with pytest.raises(InvalidInputError) as caught:
+    with pytest.raises(
+        InvalidInputError, match="Labber spectrum requires two axes"
+    ) as caught:
         LoadService(st).load_spectrum(path, "OneTone")
+    assert path in str(caught.value)
     assert caught.value.reason_code == "spectrum_not_2d"
     assert st.spectrums == {}
     assert st.version.snapshot() == {}
