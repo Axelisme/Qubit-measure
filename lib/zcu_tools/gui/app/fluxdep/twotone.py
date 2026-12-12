@@ -29,8 +29,9 @@ class TwoTonePickPlugin(PluginDefinition[TwoTonePickState, TwoTonePickResult]):
 
     inputs is the captured numerical input. default_params contains the
     spectrum-specific starting settings, even when params overrides the seed.
-    set_settings, stroke,
-    perform_on_all and clear establish undo; set_tool preserves its history.
+    set_settings, stroke, erase_all and restore_all each establish one Undo;
+    set_tool changes the brush without replacing its history. Erase all
+    deselects every cell and Restore all selects every cell, regardless of mode.
     Actions translate numerical ValueError to InvalidInputError without commit.
     Session owns the input gate.
     """
@@ -40,8 +41,8 @@ class TwoTonePickPlugin(PluginDefinition[TwoTonePickState, TwoTonePickResult]):
     set_settings: Action[TwoTonePickState, TwoToneDetectorParams]
     set_tool: Action[TwoTonePickState, BrushTool]
     stroke: Action[TwoTonePickState, BrushStroke]
-    perform_on_all: Action[TwoTonePickState, None]
-    clear: Action[TwoTonePickState, None]
+    erase_all: Action[TwoTonePickState, None]
+    restore_all: Action[TwoTonePickState, None]
 
     def __init__(
         self,
@@ -53,8 +54,7 @@ class TwoTonePickPlugin(PluginDefinition[TwoTonePickState, TwoTonePickResult]):
 
         Pass params to override the spectrum's default detector settings.
         The width is a normalized radius. An invalid width or detector setting
-        raises ValueError. Perform on all uses the current mode; clear always
-        erases. Finish uses the input's detector cache and closes input after
+        raises ValueError. Finish uses the input's detector cache and closes input after
         returning sorted native points.
         """
         defaults = default_twotone_params(inputs)
@@ -78,12 +78,12 @@ class TwoTonePickPlugin(PluginDefinition[TwoTonePickState, TwoTonePickResult]):
                 lambda: stroke_twotone_state(inputs, state, params)
             )
         )
-        perform: Action[TwoTonePickState, None] = Action(
+        restore_all: Action[TwoTonePickState, None] = Action(
             lambda state, _: _transition(
-                lambda: fill_twotone_state(inputs, state, select=state.mode == "select")
+                lambda: fill_twotone_state(inputs, state, select=True)
             )
         )
-        clear: Action[TwoTonePickState, None] = Action(
+        erase_all: Action[TwoTonePickState, None] = Action(
             lambda state, _: _transition(
                 lambda: fill_twotone_state(inputs, state, select=False)
             )
@@ -105,8 +105,8 @@ class TwoTonePickPlugin(PluginDefinition[TwoTonePickState, TwoTonePickResult]):
         object.__setattr__(self, "set_settings", settings)
         object.__setattr__(self, "set_tool", tool)
         object.__setattr__(self, "stroke", stroke)
-        object.__setattr__(self, "perform_on_all", perform)
-        object.__setattr__(self, "clear", clear)
+        object.__setattr__(self, "erase_all", erase_all)
+        object.__setattr__(self, "restore_all", restore_all)
 
 
 def _transition(compute: Callable[[], TwoTonePickState]) -> TwoTonePickState:

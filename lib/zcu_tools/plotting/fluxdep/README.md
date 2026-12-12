@@ -58,13 +58,13 @@ Builder 不接受 fit、不保存圖。GUI 將圖以名稱登記到自己的 `Pl
 
 OneTone preview、取點與頻譜圖的 dip 背景由 [`analysis.fluxdep.processing.onetone_background`](../../analysis/fluxdep/README.md#alignment-and-point-pickers) 計算。OneTone 與 TwoTone picker 共用本 package 私有的 sample-centered 背景 renderer。跨譜背景也依樣本中心排列。遞減或非均勻座標保留和 signal 的對應，不依賴 lab live 工具或獨立 liveplot backend。
 
-TwoTone 的 `show_pointer` 用 [`brush.BrushBand`](brush.py) 畫拖曳中的筆刷帶。TwoTone 更新保留目前的座標視窗，並為會折行的兩行標題預留空間。跨譜 renderer 用 `BrushBand` 畫最近一次 stroke，也畫拖曳中的筆刷帶；每次更新都重排版面並折行。BrushBand 用同一條 compound path 包含每個頂點的圓及相鄰頂點間的帶，再以 nonzero rule 填滿一次。圓取樣幾何與 [`analysis.fluxdep.stroke`](../../analysis/fluxdep/stroke.py) 一致，顯示的是會選取或擦除的區域。
+TwoTone 的 `show_pointer` 用 [`brush.BrushBand`](brush.py) 畫拖曳中的筆刷帶。TwoTone 更新保留目前的座標視窗。預設顯示標題與圖例（Notebook 和獨立 Figure）；Qt 的 J3 傳入 `annotated=False` 省略這兩項。跨譜 renderer 用 `BrushBand` 畫最近一次 stroke，也畫拖曳中的筆刷帶；每次更新都重排版面並折行。BrushBand 用同一條 compound path 包含每個頂點的圓及相鄰頂點間的帶，再以 nonzero rule 填滿一次。圓取樣幾何與 [`analysis.fluxdep.stroke`](../../analysis/fluxdep/stroke.py) 一致，顯示的是會選取或擦除的區域。
 
 ### TwoTone 顯示選項
 
 [`TwoTonePickDisplay`](twotone.py) 的 `signal` 切換來源 1 的 |z| 或來源 2 的 S。S 在頻率兩端沒有數值的格子留白。灰階預設下限為門檻減一半突出度，上限為門檻。低於下限全白，其餘從下限的淺灰漸變至上限的黑色。突出度不為正時，兩端都設為門檻，底圖只畫白與黑。門檻或突出度無法算出時，使用等待結果時的 0–1 範圍。傳入 `value_range` 可指定上下限。
 
-兩個來源的點可分開隱藏。`show_points=False` 隱藏所有點。Show erased area 疊出擦除格子，關閉 Show origin 則讓選區外的底圖留白。這些選項不更動分析狀態。
+兩個來源的點可分開隱藏。`show_points=False` 隱藏所有點。`show_erased` 疊出擦除格子；`show_origin=False` 讓選區外的底圖留白。這些選項不更動分析狀態。
 
 ## Point and transition colors
 

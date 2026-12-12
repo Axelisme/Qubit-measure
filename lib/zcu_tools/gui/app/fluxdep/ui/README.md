@@ -14,23 +14,39 @@ Widget 連接 `FluxDepInteractiveOwner` 的 live context，不以畫面是否可
 Active spectrum 只決定顯示，切譜不退休其他 spectrum 的草稿。
 Owner 與完整 pipeline 見 [fluxdep README](../README.md#architecture-and-owners)。
 
-## 命令、結果與拆除
+## TwoTone 採點工具
 
-背景計算透過 owner-loop delivery 交回結果，不從 worker 直接寫 State。
-TwoTone J3 的可捲動面板依序提供訊號處理、來源 1（|z|）、來源 2（S）、合併和顯示。
+J3 的 `FindPointsWidget` 內嵌一個 Qt 主視窗。譜圖在中央，工具列在上方，Detection dock 預設在右邊。可以拖動工具列，或把 Detection 移到其他邊或浮成獨立視窗。換譜、換階段或關閉 editor 時，浮動的 Detection 視窗一併關閉。
+
+Detection 的分頁依序是 Signal、Source 1、Source 2、Display。按 1–4 或點分頁切換。Signal 不畫點，也不能刷。Source 1 畫 |z| 與來源 1 的點；Source 2 畫 S 與來源 2 的點。Display 是起始頁，用 |z| 畫兩個來源的點，並提供合併參數。Signal 和 Display 共用背景選擇，按 V 可在這兩頁切換背景。離開 Display 不會改變其背景或點的顯示選擇。
+
 SG 視窗、中位數視窗與來源 2 的斜率上限顯示這張譜的數值預設。視窗欄用 MHz，旁邊顯示縮窗後的頻率點數。粗而短的掃描若無法使用明示視窗，視窗欄改顯示偵測器實際使用的寬度。
 兩個來源的 NFA 欄填 `x`，代表 `NFA = 10⁻ˣ`。最近一次偵測的檢定數用來換算 NFA 和門檻；首次結果回來前兩格停用。若該來源沒有檢定格子，門檻欄留白並停用。
 改任一格會把突出度重設為門檻減去該來源的雜訊水準，之後仍可手動改。門檻上限對應浮點數可表示的最小正 NFA；超出範圍時，訊息用欄位的 x 或 σ 單位表示。
 
 改參數時，`set_settings` 驗證並立即提交。輸入不合法時，狀態列顯示錯誤，欄位回到已提交的值，不改 Undo 歷史。
 背景投影經 80 ms 防抖後，以最新的已提交參數和選區找點。此時狀態列顯示 Calculating，Finish 停用；仍可用筆刷編輯選區。
-投影結果顯示可見點數、藏起的點數、擦除格數，以及每個來源的門檻、突出度與雜訊水準。
-筆刷預設 Erase，也可切換 Select。Clear 與 Perform on all 操作選區；Undo 還原上一筆選區或參數提交。
-在 Display 組用 Background signal 切換 |z| 和 S。直方圖只計入有數值的格子，兩條黑線對應 Gray lower 和 Gray upper。
-拖線或編輯數字都可調範圍。兩張底圖各自保留調整值；對應來源的門檻或突出度改變時，該範圍回到預設。
-來源 1 和來源 2 的點可分開隱藏。在譜圖按住右鍵時，所有點暫時隱藏，放開後恢復各來源的設定。
-Show erased area 疊出擦除的格子，關閉 Show origin 會讓選區外的底圖留白。這兩項都不改選區。Finish 才發布點。
+底部狀態列顯示點數、藏起的點數、擦除格數，以及每個來源的門檻、突出度與雜訊水準。Erased area 疊出擦除的格子，關閉 Origin 會讓選區外的底圖留白。這兩項都不改選區。Finish 才發布點。
 
+筆刷預設為 Erase（E）。按 Select（S）切換為選取；Width 顯示筆刷半徑對應的 MHz。Erase all 清空選區，Restore all 選取整張譜，兩者不受筆刷模式影響。Undo（Ctrl+Z）可還原最近一次選區或參數提交。
+Keys（F1）在譜圖右上角列出按鍵與滑鼠手勢。輸入格內的單鍵用於輸入，不切換工具。游標進入譜圖時，若沒有編輯中的輸入，焦點移至譜圖；點譜圖也會將焦點移回譜圖。
+
+Display 的直方圖只計入有數值的格子，兩條黑線對應灰階上下限。拖線或編輯數字都可調範圍。兩張底圖各自保留調整值；對應來源的門檻或突出度改變時，該範圍回到預設。在譜圖按住右鍵會暫時隱藏所有點，放開後恢復該分頁的設定。譜圖不加標題與圖例，Notebook 保留。
+
+J3 具名控制項的 objectName 都以 `fluxdep.picker.` 開頭：
+
+| 區域 | 後綴 |
+| --- | --- |
+| 譜圖與按鍵表 | `spectrum`、`key_hints` |
+| 工具列 | `tools`、`erase`、`select`、`brush_width`、`brush_radius`、`undo`、`erase_all`、`restore_all`、`keys` |
+| Detection 與分頁 | `detection`、`detection_tabs` |
+| 背景切換 | `signal_background_z`、`signal_background_s`、`display_background_z`、`display_background_s` |
+| Display | `show_source1`、`show_source2`、`gray_lower`、`gray_upper`、`display_histogram` |
+| 底部 | `status`、`show_erased`、`show_origin`、`finish` |
+
+## 命令、結果與拆除
+
+背景計算透過 owner-loop delivery 交回結果，不從 worker 直接寫 State。
 搜尋與擬合數值由 `analysis.fluxdep` 擁有。
 搜尋診斷圖由 `plotting.fluxdep` 建立原生 Figure，再由共用 `gui.plotting` 呈現。
 Entry／component 選擇使用 [analysis_project](../../analysis_project/README.md)，不接 Measure 的硬體或 tab owners。

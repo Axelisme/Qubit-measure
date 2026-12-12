@@ -8,7 +8,8 @@ from dataclasses import dataclass, replace
 import numpy as np
 import pytest
 from matplotlib.backend_bases import MouseButton, MouseEvent
-from qtpy.QtWidgets import QCheckBox, QComboBox, QLabel, QLineEdit
+from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
+from qtpy.QtWidgets import QCheckBox, QLabel, QLineEdit
 from zcu_tools.analysis.fluxdep.line_state import FluxPickInputs
 from zcu_tools.analysis.fluxdep.stroke import BrushPoint, BrushStroke, BrushTool
 from zcu_tools.analysis.fluxdep.twotone import (
@@ -26,12 +27,7 @@ from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputEr
 from zcu_tools.gui.session.adapters.manual_owner_scheduler import ManualOwnerScheduler
 
 from tests.gui._qt_waits import qt_until
-from tests.gui.app.fluxdep._window import (
-    column_tops,
-    picker_button,
-    picker_control,
-    unlabelled_inputs,
-)
+from tests.gui.app.fluxdep._window import picker_button, picker_control
 
 
 @dataclass
@@ -61,14 +57,6 @@ class PreviewQueue:
 def wait_for_requests(queue: PreviewQueue, count: int) -> None:
     # The mounted widget's pending debounce submits to this injected preview queue.
     qt_until(lambda: len(queue.requests) >= count, label="preview submission")
-
-
-def combo(widget: FindPointsWidget, label: str) -> QComboBox:
-    return next(
-        item
-        for item in widget.findChildren(QComboBox)
-        if item.accessibleName() == label
-    )
 
 
 @pytest.fixture
@@ -109,8 +97,8 @@ def test_parameter_action_stays_pending_until_the_worker_delivers(presented) -> 
     pending = queue.requests[1]
     pending.on_done(pending.compute())
     assert "Points:" in status.text()
-    assert "Source 1" in status.text()
-    assert "Source 2" in status.text()
+    assert "S1: threshold" in status.text()
+    assert "S2: threshold" in status.text()
     assert finish.isEnabled()
 
 
@@ -155,7 +143,7 @@ def test_rejected_parameter_keeps_the_previous_undo(presented) -> None:
     wait_for_requests(queue, 1)
     original = queue.requests[0]
     original.on_done(original.compute())
-    picker_button(widget, "clear").click()
+    picker_button(widget, "erase_all").click()
     nfa = picker_control(widget, "source1_nfa", QLineEdit)
     status = picker_control(widget, "status", QLabel)
     nfa.setText("-5")
@@ -246,8 +234,8 @@ def test_show_options_do_not_change_state_or_create_history(presented) -> None:
     queue.requests[0].on_done(initial)
     before = context.session.snapshot()
 
-    picker_control(widget, "display_signal", QComboBox).setCurrentText("S")
-    axes = widget.figure.axes[0]
+    picker_button(widget, "display_background_s").click()
+    axes = picker_control(widget, "spectrum", FigureCanvasQTAgg).figure.axes[0]
     rendered = axes.get_images()[0].get_array()
     assert rendered is not None
     np.testing.assert_allclose(
@@ -272,10 +260,15 @@ def test_gray_limits_follow_each_sources_threshold_and_prominence(presented) -> 
     initial = queue.requests[0].compute()
     queue.requests[0].on_done(initial)
 
-    signal = picker_control(widget, "display_signal", QComboBox)
+    z_button = picker_button(widget, "display_background_z")
+    s_button = picker_button(widget, "display_background_s")
     lower = picker_control(widget, "gray_lower", QLineEdit)
     upper = picker_control(widget, "gray_upper", QLineEdit)
-    background = widget.figure.axes[0].get_images()[0]
+    background = (
+        picker_control(widget, "spectrum", FigureCanvasQTAgg)
+        .figure.axes[0]
+        .get_images()[0]
+    )
 
     def edit(field: QLineEdit, text: str) -> None:
         field.setText(text)
@@ -294,14 +287,14 @@ def test_gray_limits_follow_each_sources_threshold_and_prominence(presented) -> 
     assert background.get_clim() == (0.25, 6.5)
     assert not context.session.can_undo()
 
-    signal.setCurrentText("S")
+    s_button.click()
     assert limits() == pytest.approx((s.threshold - s.prominence / 2, s.threshold))
     edit(lower, "0.75")
-    signal.setCurrentText("|z|")
+    z_button.click()
     assert limits() == (0.25, 6.5)
-    signal.setCurrentText("S")
+    s_button.click()
     assert float(lower.text()) == 0.75
-    signal.setCurrentText("|z|")
+    z_button.click()
 
     def update(params: PeakSourceParams, request_count: int) -> None:
         settings = replace(context.session.snapshot().params, source1=params)
@@ -322,35 +315,17 @@ def test_gray_limits_follow_each_sources_threshold_and_prominence(presented) -> 
     assert view is not None
     new_s = view.detection.source2
     assert new_s.prominence != s.prominence
-    signal.setCurrentText("S")
+    s_button.click()
     assert limits() == pytest.approx(
         (new_s.threshold - new_s.prominence / 2, new_s.threshold)
     )
 
 
-def test_perform_all_mode_and_clear_use_same_actions(presented) -> None:
-    widget, _queue, ctrl = presented
-    context = ctrl.interactive.current_twotone_pick()
-    assert context is not None
-    combo(widget, "Operation").setCurrentText("Erase")
-    picker_button(widget, "perform_on_all").click()
-    assert not context.session.snapshot().mask.any()
-    assert widget.get_result()[0].size == 0
-    combo(widget, "Operation").setCurrentText("Select")
-    picker_button(widget, "perform_on_all").click()
-    assert context.session.snapshot().mask.all()
-    assert widget.get_result()[0].size > 0
-    picker_button(widget, "clear").click()
-    assert not context.session.snapshot().mask.any()
-    picker_button(widget, "undo").click()
-    assert context.session.snapshot().mask.all()
-
-
-def mouse(widget: FindPointsWidget, name: str, x: float, y: float) -> MouseEvent:
-    axis = widget.figure.axes[0]
+def mouse(canvas: FigureCanvasQTAgg, name: str, x: float, y: float) -> MouseEvent:
+    axis = canvas.figure.axes[0]
     px, py = axis.transData.transform((x, y))
     return MouseEvent(
-        name, widget.canvas, round(float(px)), round(float(py)), button=MouseButton.LEFT
+        name, canvas, round(float(px)), round(float(py)), button=MouseButton.LEFT
     )
 
 
@@ -361,20 +336,21 @@ def test_drag_collects_preview_then_one_release_matches_stroke_action(
     context = ctrl.interactive.current_twotone_pick()
     assert context is not None
     context.plugin.set_tool.execute(context.session, BrushTool(0.03, "erase"))
-    widget.canvas.draw()
+    canvas = picker_control(widget, "spectrum", FigureCanvasQTAgg)
+    canvas.draw()
     before = context.session.snapshot()
     observed: list[bool] = []
     context.session.subscribe(lambda: observed.append(True))
     events = [
-        mouse(widget, "button_press_event", -0.8, 4.56),
-        mouse(widget, "motion_notify_event", 0.0, 4.8),
-        mouse(widget, "button_release_event", 0.8, 5.04),
+        mouse(canvas, "button_press_event", -0.8, 4.56),
+        mouse(canvas, "motion_notify_event", 0.0, 4.8),
+        mouse(canvas, "button_release_event", 0.8, 5.04),
     ]
     for event in events[:2]:
-        widget.canvas.callbacks.process(event.name, event)
+        canvas.callbacks.process(event.name, event)
     np.testing.assert_array_equal(context.session.snapshot().mask, before.mask)
     assert observed == []
-    widget.canvas.callbacks.process(events[2].name, events[2])
+    canvas.callbacks.process(events[2].name, events[2])
     assert observed == [True]
     peer = TwoTonePickPlugin(context.plugin.inputs)
     peer_session = peer.open(ManualOwnerScheduler())
@@ -399,18 +375,19 @@ def test_outside_release_finishes_once_and_tool_is_captured_on_press(presented) 
     context = ctrl.interactive.current_twotone_pick()
     assert context is not None
     context.plugin.set_tool.execute(context.session, BrushTool(0.02, "erase"))
-    widget.canvas.draw()
+    canvas = picker_control(widget, "spectrum", FigureCanvasQTAgg)
+    canvas.draw()
     # Center on a device row so the captured radius reaches actual mask cells.
     press_x = float(context.plugin.inputs.spectrum.dev_values[12])
-    press = mouse(widget, "button_press_event", press_x, 4.8)
-    widget.canvas.callbacks.process(press.name, press)
+    press = mouse(canvas, "button_press_event", press_x, 4.8)
+    canvas.callbacks.process(press.name, press)
     context.plugin.set_tool.execute(
         context.session, BrushTool(width=0.004, mode="select")
     )
     release = MouseEvent(
-        "button_release_event", widget.canvas, -10, -10, button=MouseButton.LEFT
+        "button_release_event", canvas, -10, -10, button=MouseButton.LEFT
     )
-    widget.canvas.callbacks.process(release.name, release)
+    canvas.callbacks.process(release.name, release)
     state = context.session.snapshot()
     assert state.width == 0.02
     assert state.mode == "erase"
@@ -426,7 +403,7 @@ def test_latest_preview_settlement_ignores_stale_success_and_error(presented) ->
     assert context is not None
     wait_for_requests(queue, 1)
     old = queue.requests[0]
-    context.plugin.clear.execute(context.session, None)
+    context.plugin.erase_all.execute(context.session, None)
     assert widget.preview_view() is None
     wait_for_requests(queue, 2)
     latest = queue.requests[1]
@@ -474,7 +451,7 @@ def test_undo_invalidates_pending_preview_and_closed_widget_cannot_finish(
     context = ctrl.interactive.current_twotone_pick()
     assert context is not None
     wait_for_requests(queue, 1)
-    context.plugin.clear.execute(context.session, None)
+    context.plugin.erase_all.execute(context.session, None)
     wait_for_requests(queue, 2)
     stale = queue.requests[1]
     context.session.undo()
@@ -502,7 +479,7 @@ def test_teardown_and_remount_preserve_domain_and_discard_late_delivery(
     assert context is not None
     wait_for_requests(queue, 1)
     pending = queue.requests[0]
-    context.plugin.clear.execute(context.session, None)
+    context.plugin.erase_all.execute(context.session, None)
     widget.quiesce()
     widget.teardown()
     pending.on_done(pending.compute())
@@ -531,7 +508,7 @@ def test_finish_waits_for_latest_preview_and_publishes_committed_selection(
     pending = queue.requests[0]
     stale_preview = pending.compute()
     assert stale_preview.result.dev_values.size > 0
-    context.plugin.clear.execute(context.session, None)
+    context.plugin.erase_all.execute(context.session, None)
     assert widget.preview_view() is None
     version_key = spectrum_version_key("two")
     version_before = ctrl.state.version.get(version_key)
@@ -565,31 +542,6 @@ def test_finish_waits_for_latest_preview_and_publishes_committed_selection(
         assert changes == ["two"]
         assert ctrl.state.spectrums["two"].points["dev_values"].size == 0
         with pytest.raises(FailedPreconditionError):
-            context.plugin.clear.execute(context.session, None)
+            context.plugin.erase_all.execute(context.session, None)
     finally:
         subscription.unsubscribe()
-
-
-def test_control_column_runs_settings_edits_status_then_finish(presented) -> None:
-    widget, _queue, _ctrl = presented
-    widget.resize(1100, 900)
-    widget.show()
-    tops = column_tops(
-        widget,
-        [
-            "parameters",
-            "brush_width",
-            "operation",
-            "undo",
-            "clear",
-            "perform_on_all",
-            "status",
-            "finish",
-        ],
-    )
-    assert tops == sorted(tops) and len(set(tops)) == len(tops)
-    finish = picker_button(widget, "finish")
-    bottom = finish.mapTo(widget, finish.rect().bottomLeft()).y()
-    assert bottom > 0.9 * widget.height()
-    assert widget.canvas.x() < finish.mapTo(widget, finish.rect().topLeft()).x()
-    assert unlabelled_inputs(widget) == []

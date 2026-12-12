@@ -22,7 +22,7 @@ _HISTOGRAM = _PREFIX + "display_histogram"
 
 
 @pytest.fixture
-def zoomed_picker(qapp) -> Iterator[ComponentDriver]:
+def shown_picker(qapp) -> Iterator[ComponentDriver]:
     traces = np.arange(32, dtype=float)
     bins = np.arange(241, dtype=float)
     rng = np.random.default_rng(42)
@@ -36,9 +36,7 @@ def zoomed_picker(qapp) -> Iterator[ComponentDriver]:
     widget = FindPointsWidget(
         TwoTonePickContext("two-lines", plugin, session, 0.5, 0.0)
     )
-    # Start already zoomed: the picker has no zoom toolbar of its own.
-    widget.figure.axes[0].set(xlim=(-0.5, 16.0), ylim=(4.035, 4.149))
-    widget.resize(1100, 900)
+    widget.resize(1100, 700)
     widget.show()
     try:
         yield ComponentDriver(widget)
@@ -50,10 +48,8 @@ def zoomed_picker(qapp) -> Iterator[ComponentDriver]:
         qapp.processEvents()
 
 
-def test_display_controls_on_a_zoomed_spectrum(
-    zoomed_picker: ComponentDriver, tmp_path: Path
-) -> None:
-    picker = zoomed_picker
+def test_display_controls(shown_picker: ComponentDriver, tmp_path: Path) -> None:
+    picker = shown_picker
 
     def ready() -> None:
         qt_until(
@@ -65,16 +61,14 @@ def test_display_controls_on_a_zoomed_spectrum(
         return float(picker.text_input(object_name=_PREFIX + "gray_lower").text)
 
     ready()
-    for _ in range(2):
-        picker.press_key(Qt.Key.Key_PageDown, object_name=_PREFIX + "parameters")
     picker.screenshot(tmp_path / "01-default-z.png")
-    assert picker.observe(object_name=_PREFIX + "display_signal").text == "|z|"
+    assert picker.observe(object_name=_PREFIX + "display_background_z").checked
     assert picker.observe(object_name=_PREFIX + "show_erased").fully_visible
     spot = picker.plot_point(2.0, 4.060, object_name=_SPECTRUM)
 
-    picker.select_combo("S", object_name=_PREFIX + "display_signal")
+    picker.click(object_name=_PREFIX + "display_background_s")
     picker.screenshot(tmp_path / "02-s.png")
-    assert picker.observe(object_name=_PREFIX + "display_signal").text == "S"
+    assert picker.observe(object_name=_PREFIX + "display_background_s").checked
     assert any(axis.xlabel == "S (σ)" for axis in picker.plots().axes)
     assert picker.plot_point(2.0, 4.060, object_name=_SPECTRUM) == spot
 
@@ -99,13 +93,141 @@ def test_display_controls_on_a_zoomed_spectrum(
 
     picker.click_at(*spot)
     ready()
-    picker.screenshot(tmp_path / "07-erase-on-zoomed-spectrum.png")
+    picker.screenshot(tmp_path / "07-erase-on-spectrum.png")
     status = picker.observe(object_name=_PREFIX + "status").text
-    assert "Hidden: 3\n" in status
+    assert "Hidden: 3 · Erased cells:" in status
     # One boundary cell can fall either side of the radius after pixel rounding.
-    assert status.splitlines()[1] in {"Erased cells: 62", "Erased cells: 63"}
+    erased = status.split("Erased cells: ", 1)[1].split()[0]
+    assert int(erased) in {62, 63}
 
     picker.click(object_name=_PREFIX + "show_erased")
     picker.screenshot(tmp_path / "08-erased-overlay.png")
     assert picker.observe(object_name=_PREFIX + "show_erased").checked is True
     assert picker.observe(object_name=_PREFIX + "status").text == status
+
+
+def test_detection_tabs_follow_sources_and_remember_display(
+    shown_picker: ComponentDriver, tmp_path: Path
+) -> None:
+    picker = shown_picker
+    _ready(picker)
+    picker.screenshot(tmp_path / "01-display.png")
+    tabs = picker.tabs("Display")
+    assert tabs.current == "Display"
+    assert tabs.captions == ("Signal", "Source 1", "Source 2", "Display")
+    assert picker.observe(object_name=_PREFIX + "display_background_z").checked
+    assert not picker.legends().texts
+    bounds = picker.observe(object_name=_SPECTRUM).bounds
+    assert bounds is not None and 680 <= bounds[2] <= 770
+    assert picker.observe(object_name=_PREFIX + "status").caption_fits
+
+    picker.click(object_name=_PREFIX + "display_background_s")
+    picker.click(object_name=_PREFIX + "show_source2")
+    picker.screenshot(tmp_path / "02-display-s-source1.png")
+    _tab_key(picker, Qt.Key.Key_2)
+    picker.screenshot(tmp_path / "03-source1.png")
+    assert picker.tabs("Display").current == "Source 1"
+    assert picker.observe(object_name=_PREFIX + "source1_threshold").fully_visible
+
+    _tab_key(picker, Qt.Key.Key_3)
+    picker.screenshot(tmp_path / "04-source2.png")
+    assert picker.tabs("Display").current == "Source 2"
+    assert picker.observe(object_name=_PREFIX + "clip").fully_visible
+
+    _tab_key(picker, Qt.Key.Key_1)
+    picker.screenshot(tmp_path / "05-signal-s.png")
+    assert picker.tabs("Display").current == "Signal"
+    assert picker.observe(object_name=_PREFIX + "signal_background_s").checked
+    assert not picker.observe("Erase (E)").enabled
+    assert not picker.observe("Select (S)").enabled
+    assert not picker.observe(object_name=_PREFIX + "brush_width").enabled
+    _tab_key(picker, Qt.Key.Key_V)
+    picker.screenshot(tmp_path / "06-signal-z.png")
+    assert picker.observe(object_name=_PREFIX + "signal_background_z").checked
+
+    _tab_key(picker, Qt.Key.Key_4)
+    picker.screenshot(tmp_path / "07-display-z-source1.png")
+    assert picker.tabs("Display").current == "Display"
+    assert picker.observe(object_name=_PREFIX + "display_background_z").checked
+    assert picker.observe(object_name=_PREFIX + "show_source1").checked
+    assert not picker.observe(object_name=_PREFIX + "show_source2").checked
+
+
+def test_shortcuts_leave_text_input_alone_and_keys_toggle(
+    shown_picker: ComponentDriver, tmp_path: Path
+) -> None:
+    picker = shown_picker
+    _ready(picker)
+    _tab_key(picker, Qt.Key.Key_F1)
+    picker.screenshot(tmp_path / "01-keys.png")
+    hints = picker.observe(object_name=_PREFIX + "key_hints").text
+    for hint in ("Ctrl+Z", "F1", "1–4", "Right", "Left"):
+        assert hint in hints
+    _tab_key(picker, Qt.Key.Key_F1)
+    picker.screenshot(tmp_path / "02-keys-closed.png")
+    assert not picker.observe(object_name=_PREFIX + "key_hints").visible
+
+    field = _PREFIX + "gray_lower"
+    for _ in range(24):
+        if picker.text_input(object_name=field).focused:
+            break
+        picker.press_key(Qt.Key.Key_Tab)
+    assert picker.text_input(object_name=field).focused
+    picker.type_text("s")
+    picker.screenshot(tmp_path / "03-editing.png")
+    assert "s" in picker.text_input(object_name=field).text
+    assert picker.observe("Erase (E)").checked
+
+    picker.click_at(
+        *picker.plot_point(2, 4.060, object_name=_SPECTRUM),
+        button=Qt.MouseButton.RightButton,
+    )
+    picker.press_key(Qt.Key.Key_S)
+    picker.screenshot(tmp_path / "04-select.png")
+    assert picker.observe("Select (S)").checked
+
+
+def test_erase_and_restore_all_each_offer_undo(
+    shown_picker: ComponentDriver, tmp_path: Path
+) -> None:
+    picker = shown_picker
+    _ready(picker)
+    initial = picker.observe(object_name=_PREFIX + "status").text
+    assert not initial.startswith("Points: 0")
+    picker.screenshot(tmp_path / "01-initial.png")
+
+    picker.click("Erase all")
+    _ready(picker)
+    erased = picker.observe(object_name=_PREFIX + "status").text
+    assert erased.startswith("Points: 0 · Hidden:")
+    picker.screenshot(tmp_path / "02-erased.png")
+
+    picker.press_key(
+        Qt.Key.Key_Z,
+        object_name=_SPECTRUM,
+        modifiers=Qt.KeyboardModifier.ControlModifier,
+    )
+    _ready(picker)
+    assert picker.observe(object_name=_PREFIX + "status").text == initial
+    picker.screenshot(tmp_path / "03-undo-erase.png")
+
+    picker.click("Erase all")
+    _ready(picker)
+    picker.screenshot(tmp_path / "04-erased-again.png")
+    picker.click("Restore all")
+    _ready(picker)
+    assert picker.observe(object_name=_PREFIX + "status").text == initial
+    picker.screenshot(tmp_path / "05-restored.png")
+
+    picker.click("Undo (Ctrl+Z)")
+    _ready(picker)
+    assert picker.observe(object_name=_PREFIX + "status").text == erased
+    picker.screenshot(tmp_path / "06-undo-restore.png")
+
+
+def _ready(picker: ComponentDriver) -> None:
+    qt_until(lambda: picker.observe("Finish").enabled, label="J3 projection")
+
+
+def _tab_key(picker: ComponentDriver, key: Qt.Key) -> None:
+    picker.press_key(key, object_name=_SPECTRUM)

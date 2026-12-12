@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
+from typing import Literal
 
 import numpy as np
 import pytest
-from qtpy.QtCore import Qt
+from qtpy.QtWidgets import QDockWidget
 from zcu_tools.gui.app.analysis_project.selection import AnalysisSelection
 from zcu_tools.gui.app.fluxdep.app import FluxDepGuiBehavior
 from zcu_tools.gui.app.fluxdep.controller import Controller
@@ -57,7 +58,7 @@ def test_local_reopens_completed_point_picker_and_gui_uses_same_session(
         context.plugin.set_threshold.execute(context.session, 0.5)
     else:
         context = ctrl.interactive.begin_twotone_pick(name)
-        context.plugin.clear.execute(context.session, None)
+        context.plugin.erase_all.execute(context.session, None)
     widget = editor(window)
     if spec_type == "OneTone":
         assert isinstance(widget, OneToneWidget)
@@ -113,7 +114,7 @@ def test_sample_twotone_erase_undo_and_finish(
 
     def counts() -> tuple[int, int, int] | None:
         match = re.search(
-            r"Points: (\d+) · Hidden: (\d+)\nErased cells: (\d+)", status()
+            r"Points: (\d+) · Hidden: (\d+) · Erased cells: (\d+)", status()
         )
         if match is None:
             return None
@@ -128,22 +129,18 @@ def test_sample_twotone_erase_undo_and_finish(
         initial = counts()
         assert initial is not None
         assert initial[0] > 0 and initial[1:] == (0, 0)
-        assert driver.observe(object_name="fluxdep.picker.operation").text == "Erase"
-        assert "Source 1" in status() and "Source 2" in status()
+        assert driver.observe("Erase (E)").checked
+        assert "S1: threshold" in status() and "S2: threshold" in status()
         driver.screenshot(tmp_path / "02-auto-points.png")
 
-        for _ in range(2):
-            driver.press_key(
-                Qt.Key.Key_PageDown, object_name="fluxdep.picker.parameters"
-            )
-        driver.click("Show erased area")
-        assert driver.observe("Show erased area").checked
+        driver.click("Erased area")
+        assert driver.observe("Erased area").checked
         canvas = "fluxdep.picker.spectrum"
         driver.drag_at(
             driver.plot_point(-0.75, 4.575, object_name=canvas),
             driver.plot_point(-0.25, 4.725, object_name=canvas),
         )
-        assert driver.observe("Undo").enabled, status()
+        assert driver.observe("Undo (Ctrl+Z)").enabled, status()
         qt_until(lambda: counts() not in (None, initial), label="erased TwoTone points")
         erased = counts()
         assert erased is not None
@@ -152,7 +149,7 @@ def test_sample_twotone_erase_undo_and_finish(
         assert erased[2] > 0
         driver.screenshot(tmp_path / "03-erased.png")
 
-        driver.click("Undo")
+        driver.click("Undo (Ctrl+Z)")
         qt_until(lambda: counts() == initial, label="restored TwoTone points")
         driver.screenshot(tmp_path / "04-undone.png")
 
@@ -163,6 +160,42 @@ def test_sample_twotone_erase_undo_and_finish(
         )
         assert "✓" in driver.observe(object_name="fluxdep.stage.sample").text
         driver.screenshot(tmp_path / "05-finished.png")
+    finally:
+        window.close()
+        window.deleteLater()
+        qapp.processEvents()
+
+
+@pytest.mark.parametrize("leave", ["spectrum", "stage", "window"])
+def test_leaving_twotone_editor_closes_floating_detection(
+    qapp,
+    twotone_controller: Controller,
+    twotone_hdf5: str,
+    leave: Literal["spectrum", "stage", "window"],
+) -> None:
+    ctrl = twotone_controller
+    other = ctrl.load_spectrum(twotone_hdf5, spec_type="TwoTone")
+    ctrl.set_active_spectrum("two")
+    window = MainWindow(ctrl)
+    window.show()
+    driver = ComponentDriver(window)
+    try:
+        driver.click(object_name="fluxdep.stage.sample")
+        dock = window.findChild(QDockWidget, "fluxdep.picker.detection")
+        assert dock is not None
+        dock.setFloating(True)
+        qapp.processEvents()
+        assert dock in qapp.topLevelWidgets() and dock.isVisible()
+
+        match leave:
+            case "spectrum":
+                ctrl.set_active_spectrum(other)
+            case "stage":
+                driver.click(object_name="fluxdep.stage.align")
+                driver.dialog("Discard the sample draft?").click("Discard and align")
+            case "window":
+                driver.close_window()
+        assert dock not in qapp.topLevelWidgets()
     finally:
         window.close()
         window.deleteLater()

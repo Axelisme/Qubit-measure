@@ -107,13 +107,17 @@ class TwoTonePickPlot:
     direction, including nonuniform axes.
     """
 
-    def __init__(self, figure: Figure, inputs: TwoToneInputs) -> None:
-        """Create native device/GHz spectrum artists; preserve the Figure canvas.
+    def __init__(
+        self, figure: Figure, inputs: TwoToneInputs, *, annotated: bool = True
+    ) -> None:
+        """Create native device/GHz spectrum artists on the supplied Figure.
 
-        inputs supplies immutable axes for extents. No pyplot registration,
-        presentation, analysis state publication or Qt canvas ownership occurs.
+        inputs supplies immutable axes for extents. Pass annotated=False to
+        omit the title and legend while preserving axis labels and the canvas.
+        No pyplot registration, presentation or state publication occurs.
         """
         self._inputs = inputs
+        self._annotated = annotated
         self._axes = figure.add_subplot(111)
         spectrum = inputs.spectrum
         device_first = float(spectrum.dev_values[0])
@@ -162,8 +166,11 @@ class TwoTonePickPlot:
         self._axes.set_ylabel("Frequency (GHz)")
         self._axes.minorticks_on()
         self._axes.grid(True, alpha=0.25)
-        self._axes.legend(loc="upper right", fontsize="small")
-        figure.subplots_adjust(left=0.12, right=0.97, bottom=0.13, top=0.82)
+        if annotated:
+            self._axes.legend(loc="upper right", fontsize="small")
+        figure.subplots_adjust(
+            left=0.12, right=0.97, bottom=0.13, top=0.82 if annotated else 0.97
+        )
 
     def show_state(
         self,
@@ -232,6 +239,8 @@ class TwoTonePickPlot:
         self._mask.set_visible(display.show_erased)
 
     def _set_title(self, state: TwoTonePickState, info: str = "") -> None:
+        if not self._annotated:
+            return
         radius = (
             f"Radius {state.width:g} = {state.width * self._x_span:g} device / "
             f"{state.width * self._y_span:g} GHz"

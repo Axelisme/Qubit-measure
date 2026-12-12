@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable
+from enum import IntEnum
+from functools import partial
 from typing import Literal
 
 import numpy as np
@@ -22,26 +24,61 @@ _Signal = Literal["z", "S"]
 _Bound = Literal[0, 1]
 _Range = tuple[float, float]
 _MAX_CUT = 1e6
+_BACKGROUND_SIGNALS: tuple[_Signal, ...] = ("z", "S")
 
 
-class TwoToneDisplayPanel(QtWidgets.QGroupBox):
-    """Own view preferences and notify the picker to redraw without an Action."""
+class DetectionTab(IntEnum):
+    """Index of each tab in the Detection dock, in processing order."""
+
+    SIGNAL = 0
+    SOURCE1 = 1
+    SOURCE2 = 2
+    DISPLAY = 3
+
+
+class TwoToneDisplayPanel(QtWidgets.QWidget):
+    """Own view preferences and redraw without committing an Action.
+
+    Place this widget in Display, `signal_background` in Signal, and
+    `erased_area` and `origin` in the editor footer. All share the same state.
+    """
 
     def __init__(self, scope: LifetimeScope, redraw: Callable[[], None]) -> None:
-        """Register presentation callbacks in the picker's lifetime scope."""
-        super().__init__("Display")
+        """Register edits and call redraw when presentation choices change."""
+        super().__init__()
         self._redraw = redraw
+        self._signal: _Signal = "z"
         self._detection: TwoToneDetection | None = None
         self._ranges: dict[_Signal, _Range] = {}
         self._drag: _Bound | None = None
-        form = QtWidgets.QFormLayout(self)
-        self._signal = QtWidgets.QComboBox()
-        self._signal.addItems(["|z|", "S"])
-        self._signal.setObjectName(picker_object_name("display_signal"))
-        self._signal.setAccessibleName("Background signal")
-        form.addRow("Background signal", self._signal)
-        scope.connect(self._signal.currentIndexChanged, self._switch_signal)
+        layout = QtWidgets.QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        self._background_buttons: list[dict[_Signal, QtWidgets.QPushButton]] = []
+        self.signal_background = self._background_row(scope, "signal")
+        layout.addWidget(self._background_row(scope, "display"))
+        self._source1 = _toggle(
+            scope, redraw, "S1 points", "show_source1", checked=True
+        )
+        self._source2 = _toggle(
+            scope, redraw, "S2 points", "show_source2", checked=True
+        )
+        sources = QtWidgets.QHBoxLayout()
+        sources.addWidget(QtWidgets.QLabel("Points"))
+        sources.addWidget(self._source1)
+        sources.addWidget(self._source2)
+        sources.addStretch()
+        layout.addLayout(sources)
+        self.erased_area = _toggle(
+            scope, redraw, "Erased area", "show_erased", checked=False
+        )
+        self.origin = _toggle(scope, redraw, "Origin", "show_origin", checked=True)
+        layout.addLayout(self._gray_fields(scope))
+        layout.addWidget(self._build_histogram(scope))
+        self._show_limits()
 
+    def _gray_fields(self, scope: LifetimeScope) -> QtWidgets.QHBoxLayout:
+        gray = QtWidgets.QHBoxLayout()
+        gray.addWidget(QtWidgets.QLabel("Gray (σ)"))
         self._fields = (QtWidgets.QLineEdit(), QtWidgets.QLineEdit())
         for bound, action, label in (
             (0, "gray_lower", "Gray lower (σ)"),
@@ -51,26 +88,50 @@ class TwoToneDisplayPanel(QtWidgets.QGroupBox):
             field.setObjectName(picker_object_name(action))
             field.setAccessibleName(label)
             field.setToolTip("Enter ordered limits from −1,000,000 to 1,000,000 σ.")
-            form.addRow(label, field)
+            field.setSizePolicy(
+                QtWidgets.QSizePolicy.Policy.Ignored, QtWidgets.QSizePolicy.Policy.Fixed
+            )
+            if bound == 1:
+                gray.addWidget(QtWidgets.QLabel("to"))
+            gray.addWidget(field, 1)
             scope.connect(field.editingFinished, lambda bound=bound: self._edit(bound))
+        return gray
 
-        form.addRow(self._build_histogram(scope))
-        self._show_limits()
+    def _background_row(self, scope: LifetimeScope, page: str) -> QtWidgets.QWidget:
+        row = QtWidgets.QWidget()
+        layout = QtWidgets.QHBoxLayout(row)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(QtWidgets.QLabel("Background (V)"))
+        group = QtWidgets.QButtonGroup(row)
+        buttons: dict[_Signal, QtWidgets.QPushButton] = {}
+        # signal_background_z / signal_background_s,
+        # display_background_z / display_background_s.
+        for signal in _BACKGROUND_SIGNALS:
+            button = QtWidgets.QPushButton("|z|" if signal == "z" else "S")
+            button.setObjectName(
+                picker_object_name(f"{page}_background_{signal.lower()}")
+            )
+            button.setCheckable(True)
+            button.setChecked(signal == self._signal)
+            button.setMaximumWidth(48)
+            group.addButton(button)
+            layout.addWidget(button)
+            scope.connect(button.clicked, partial(self._set_background, signal))
+            buttons[signal] = button
+        layout.addStretch()
+        self._background_buttons.append(buttons)
+        return row
 
-        def toggle(
-            text: str, action: str, *, checked: bool = True
-        ) -> QtWidgets.QCheckBox:
-            control = QtWidgets.QCheckBox(text)
-            control.setObjectName(picker_object_name(action))
-            control.setChecked(checked)
-            scope.connect(control.toggled, redraw)
-            form.addRow(control)
-            return control
+    def cycle_background(self) -> None:
+        """Toggle the shared Signal/Display background between |z| and S."""
+        self._set_background("S" if self._signal == "z" else "z")
 
-        self._source1 = toggle("Show source 1 points", "show_source1")
-        self._source2 = toggle("Show source 2 points", "show_source2")
-        self._origin = toggle("Show origin", "show_origin")
-        self._erased = toggle("Show erased area", "show_erased", checked=False)
+    def _set_background(self, signal: _Signal) -> None:
+        self._signal = signal
+        for buttons in self._background_buttons:
+            buttons[signal].setChecked(True)
+        self._show_distribution()
+        self._redraw()
 
     def _build_histogram(self, scope: LifetimeScope) -> FigureCanvasQTAgg:
         figure = Figure(figsize=(2.4, 1.5))
@@ -105,16 +166,30 @@ class TwoToneDisplayPanel(QtWidgets.QGroupBox):
             )
         return self._histogram
 
-    def options(self, *, show_points: bool) -> TwoTonePickDisplay:
-        """Return the current presentation options; show_points is the global override."""
+    def options(self, tab: DetectionTab, *, hide_points: bool) -> TwoTonePickDisplay:
+        """Project this tab's background and source visibility without editing preferences.
+
+        hide_points temporarily suppresses all point markers, regardless of tab.
+        """
+        signal: _Signal
+        match tab:
+            case DetectionTab.SIGNAL:
+                signal, source1, source2 = self._signal, False, False
+            case DetectionTab.SOURCE1:
+                signal, source1, source2 = "z", True, False
+            case DetectionTab.SOURCE2:
+                signal, source1, source2 = "S", False, True
+            case DetectionTab.DISPLAY:
+                signal = self._signal
+                source1, source2 = self._source1.isChecked(), self._source2.isChecked()
         return TwoTonePickDisplay(
-            signal=self._active_signal(),
-            value_range=self._ranges.get(self._active_signal()),
-            show_source1=self._source1.isChecked(),
-            show_source2=self._source2.isChecked(),
-            show_points=show_points,
-            show_origin=self._origin.isChecked(),
-            show_erased=self._erased.isChecked(),
+            signal=signal,
+            value_range=self._ranges.get(signal),
+            show_source1=source1,
+            show_source2=source2,
+            show_points=not hide_points,
+            show_origin=self.origin.isChecked(),
+            show_erased=self.erased_area.isChecked(),
         )
 
     def project(self, detection: TwoToneDetection) -> None:
@@ -137,16 +212,9 @@ class TwoToneDisplayPanel(QtWidgets.QGroupBox):
                 self._ranges[signal] = TwoTonePickDisplay.default_value_range(source)
         self._show_distribution()
 
-    def _active_signal(self) -> _Signal:
-        return "z" if self._signal.currentIndex() == 0 else "S"
-
-    def _switch_signal(self) -> None:
-        self._show_distribution()
-        self._redraw()
-
     def _show_distribution(self) -> None:
         self._drag = None
-        is_z = self._active_signal() == "z"
+        is_z = self._signal == "z"
         self._axes.set_xlabel("|z| (σ)" if is_z else "S (σ)", fontsize=8)
         if self._detection is not None:
             signal = (
@@ -160,7 +228,7 @@ class TwoToneDisplayPanel(QtWidgets.QGroupBox):
         self._show_limits(fit=True)
 
     def _show_limits(self, *, fit: bool = False) -> None:
-        limits = self._ranges.get(self._active_signal())
+        limits = self._ranges.get(self._signal)
         for field, cut in zip(self._fields, self._cuts, strict=True):
             field.setEnabled(limits is not None)
             cut.set_visible(limits is not None)
@@ -187,7 +255,7 @@ class TwoToneDisplayPanel(QtWidgets.QGroupBox):
         self._set_limit(bound, value, fit=True)
 
     def _set_limit(self, bound: _Bound, value: float, *, fit: bool) -> None:
-        signal = self._active_signal()
+        signal = self._signal
         lower, upper = self._ranges[signal]
         candidate = (value, upper) if bound == 0 else (lower, value)
         if (
@@ -202,7 +270,7 @@ class TwoToneDisplayPanel(QtWidgets.QGroupBox):
         self._redraw()
 
     def _press(self, event: MouseEvent) -> None:
-        limits = self._ranges.get(self._active_signal())
+        limits = self._ranges.get(self._signal)
         if (
             event.button != MouseButton.LEFT
             or event.inaxes is not self._axes
@@ -221,7 +289,7 @@ class TwoToneDisplayPanel(QtWidgets.QGroupBox):
     def _move(self, event: MouseEvent) -> None:
         if self._drag is None or event.inaxes is not self._axes or event.xdata is None:
             return
-        lower, upper = self._ranges[self._active_signal()]
+        lower, upper = self._ranges[self._signal]
         value = min(event.xdata, upper) if self._drag == 0 else max(event.xdata, lower)
         # Leave the histogram viewport fixed while converting pointer pixels to values.
         self._set_limit(self._drag, value, fit=False)
@@ -230,3 +298,18 @@ class TwoToneDisplayPanel(QtWidgets.QGroupBox):
         if event.button == MouseButton.LEFT:
             self._move(event)
             self._drag = None
+
+
+def _toggle(
+    scope: LifetimeScope,
+    redraw: Callable[[], None],
+    text: str,
+    action: str,
+    *,
+    checked: bool,
+) -> QtWidgets.QCheckBox:
+    control = QtWidgets.QCheckBox(text)
+    control.setObjectName(picker_object_name(action))
+    control.setChecked(checked)
+    scope.connect(control.toggled, redraw)
+    return control

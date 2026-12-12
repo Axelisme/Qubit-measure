@@ -7,7 +7,6 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from qtpy.QtCore import Qt
 from zcu_tools.analysis.fluxdep.line_state import FluxPickInputs
 from zcu_tools.analysis.fluxdep.twotone_detect import TwoToneInputs
 from zcu_tools.gui.app.fluxdep.controller import Controller
@@ -65,7 +64,7 @@ def coarse_picker(qapp) -> Iterator[ComponentDriver]:
 
 def _show_picker(context: TwoTonePickContext, qapp) -> Iterator[ComponentDriver]:
     widget = FindPointsWidget(context)
-    widget.resize(1100, 900)
+    widget.resize(1100, 700)
     widget.show()
     try:
         yield ComponentDriver(widget)
@@ -85,26 +84,28 @@ def _ready(picker: ComponentDriver) -> None:
 
 
 def _point_summary(picker: ComponentDriver) -> str:
-    return picker.observe(object_name=_STATUS).text.splitlines()[0]
+    return picker.observe(object_name=_STATUS).text.split(" · Erased cells:", 1)[0]
 
 
 def test_source1_nfa_threshold_rejection_and_window_points(
     picker: ComponentDriver, tmp_path: Path
 ) -> None:
     _ready(picker)
-    picker.screenshot(tmp_path / "01-defaults.png")
     points_before = _point_summary(picker)
+    picker.select_tab("Signal")
+    picker.screenshot(tmp_path / "01a-signal-defaults.png")
     assert _number(picker, _SG_WINDOW) == 25.0
     assert _number(picker, _MEDIAN_WINDOW) == 100.0
-    assert _number(picker, _SLOPE_CAP) == 670.0
     assert picker.observe(object_name="fluxdep.picker.sg_window_points").text == "5 pts"
     assert (
         picker.observe(object_name="fluxdep.picker.median_window_points").text
         == "21 pts"
     )
-    assert picker.scroll_area(
-        object_name="fluxdep.picker.parameters"
-    ).vertical_scrollable
+    picker.select_tab("Source 2")
+    picker.screenshot(tmp_path / "01b-source2-defaults.png")
+    assert _number(picker, _SLOPE_CAP) == 670.0
+    picker.select_tab("Source 1")
+    picker.screenshot(tmp_path / "01c-source1-defaults.png")
 
     picker.enter_text(value="-3", object_name=_NFA)
     _ready(picker)
@@ -122,7 +123,7 @@ def test_source1_nfa_threshold_rejection_and_window_points(
     picker.screenshot(tmp_path / "04-threshold.png")
     prominence = _number(picker, _PROMINENCE)
     summary = picker.observe(object_name=_STATUS).text
-    noise = float(summary.split("Noise ", 1)[1].splitlines()[0])
+    noise = float(summary.split("noise ", 1)[1].split()[0])
     assert prominence == pytest.approx(5 - noise, abs=0.005)
     assert prominence != 0.5
     nfa_exponent = _number(picker, _NFA)
@@ -136,13 +137,15 @@ def test_source1_nfa_threshold_rejection_and_window_points(
     assert _number(picker, _THRESHOLD) == 5
     assert _number(picker, _PROMINENCE) == prominence
 
-    picker.enter_text(value="35", object_name="fluxdep.picker.sg_window_mhz")
+    picker.select_tab("Signal")
+    picker.screenshot(tmp_path / "06-signal-before-edit.png")
+    picker.enter_text(value="35", object_name=_SG_WINDOW)
     _ready(picker)
-    picker.screenshot(tmp_path / "06-sg-window.png")
+    picker.screenshot(tmp_path / "07-sg-window.png")
     assert picker.observe(object_name="fluxdep.picker.sg_window_points").text == "7 pts"
 
-    picker.press_key(Qt.Key.Key_PageDown, object_name="fluxdep.picker.parameters")
-    picker.screenshot(tmp_path / "07-scroll-to-merge.png")
+    picker.select_tab("Display")
+    picker.screenshot(tmp_path / "08-display-merge.png")
     assert picker.observe(object_name="fluxdep.picker.extent_traces").fully_visible
     assert picker.observe(object_name=_FINISH).fully_visible
 
@@ -151,6 +154,7 @@ def test_parameter_edit_then_immediate_erase_keeps_both_changes(
     picker: ComponentDriver, tmp_path: Path
 ) -> None:
     _ready(picker)
+    picker.select_tab("Source 1")
     picker.screenshot(tmp_path / "01-before-edit.png")
     spectrum = "fluxdep.picker.spectrum"
     start = picker.plot_point(-0.3, 4.71, object_name=spectrum)
@@ -162,8 +166,8 @@ def test_parameter_edit_then_immediate_erase_keeps_both_changes(
     picker.screenshot(tmp_path / "02-after-edit-and-erase.png")
 
     status = picker.observe(object_name=_STATUS).text
-    assert int(status.split("Hidden: ", 1)[1].splitlines()[0]) > 0
-    assert int(status.split("Erased cells: ", 1)[1].splitlines()[0]) > 0
+    assert int(status.split("Hidden: ", 1)[1].split()[0]) > 0
+    assert int(status.split("Erased cells: ", 1)[1].split()[0]) > 0
     assert _number(picker, _NFA) == -3.0
     assert _number(picker, _THRESHOLD) == pytest.approx(1.49633, abs=1e-5)
 
@@ -178,6 +182,7 @@ def test_extreme_threshold_and_nfa_edits_report_each_fields_range(
     picker: ComponentDriver, tmp_path: Path
 ) -> None:
     _ready(picker)
+    picker.select_tab("Source 1")
     picker.screenshot(tmp_path / "01-before-extreme-values.png")
     picker.enter_text(value="27", object_name=_THRESHOLD)
     _ready(picker)
@@ -216,15 +221,18 @@ def test_short_spectrum_disables_unavailable_threshold_and_rejects_invalid_sg(
     short_picker: ComponentDriver, tmp_path: Path
 ) -> None:
     _ready(short_picker)
-    short_picker.screenshot(tmp_path / "01-no-interior.png")
     assert _point_summary(short_picker) == "Points: 0 · Hidden: 0"
     for source in (1, 2):
+        short_picker.select_tab(f"Source {source}")
+        short_picker.screenshot(tmp_path / f"0{source}-no-interior.png")
         field = short_picker.observe(
             object_name=f"fluxdep.picker.source{source}_threshold"
         )
         assert not field.enabled
         assert field.text == ""
 
+    short_picker.select_tab("Signal")
+    short_picker.screenshot(tmp_path / "03-signal.png")
     assert _number(short_picker, _MEDIAN_WINDOW) == 50.0
     assert (
         short_picker.observe(object_name="fluxdep.picker.median_window_points").text
@@ -235,7 +243,7 @@ def test_short_spectrum_disables_unavailable_threshold_and_rejects_invalid_sg(
         lambda: "SG 1 and median" in short_picker.observe(object_name=_STATUS).text,
         label="invalid SG window rejected",
     )
-    short_picker.screenshot(tmp_path / "02-rejected-sg.png")
+    short_picker.screenshot(tmp_path / "04-rejected-sg.png")
     assert _number(short_picker, _SG_WINDOW) == 25.0
     assert short_picker.observe(object_name=_FINISH).enabled
 
@@ -244,11 +252,11 @@ def test_coarse_short_spectrum_shows_effective_widths_for_implicit_windows(
     coarse_picker: ComponentDriver, tmp_path: Path
 ) -> None:
     _ready(coarse_picker)
-    coarse_picker.screenshot(tmp_path / "01-coarse-defaults.png")
+    coarse_picker.select_tab("Signal")
+    coarse_picker.screenshot(tmp_path / "01-coarse-signal-defaults.png")
 
     assert coarse_picker.text_input(object_name=_SG_WINDOW).text == "100"
     assert coarse_picker.text_input(object_name=_MEDIAN_WINDOW).text == "60"
-    assert _number(coarse_picker, _SLOPE_CAP) == 240.0
     assert (
         coarse_picker.observe(object_name="fluxdep.picker.sg_window_points").text
         == "5 pts"
@@ -257,3 +265,6 @@ def test_coarse_short_spectrum_shows_effective_widths_for_implicit_windows(
         coarse_picker.observe(object_name="fluxdep.picker.median_window_points").text
         == "3 pts"
     )
+    coarse_picker.select_tab("Source 2")
+    coarse_picker.screenshot(tmp_path / "02-coarse-source2-defaults.png")
+    assert _number(coarse_picker, _SLOPE_CAP) == 240.0

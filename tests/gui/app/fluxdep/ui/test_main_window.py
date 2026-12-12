@@ -559,7 +559,7 @@ def test_empty_finish_advances_preview_and_reselect_can_finish_again(
             if kind == "OneTone":
                 context.plugin.set_threshold.execute(context.session, 5.0)
             else:
-                context.plugin.clear.execute(context.session, None)
+                context.plugin.erase_all.execute(context.session, None)
             finish = picker_button(shown, "finish")
             if kind == "TwoTone":
                 qt_until(finish.isEnabled, label="latest TwoTone preview")
