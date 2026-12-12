@@ -43,9 +43,7 @@ class ReadoutChainT1Sweep:
     At least three waits are positive.
     """
     sums: ReadoutChainSums
-    """Accumulated sums. Every point needs at least one pair, a whole number
-    of blocks per round, and the same round count as the other points.
-    """
+    """Accumulated sums; every point needs at least one pair and equal round counts."""
 
 
 class ReadoutChainT1Status(StrEnum):
@@ -124,6 +122,7 @@ def fit_readout_chain_t1(
     two-state relaxation rate is at most 10 per µs. Readout transitions during
     and after the window are free and do not follow detailed balance.
 
+    Every wait point must contain a whole number of blocks per round.
     The final wait's IQ variance must be positive and finite.
     Raises ValueError when the sweep breaks its contract, and AnalysisFailed
     when the two-state fit fails or the fits exceed cpu_time_limit_s of thread
