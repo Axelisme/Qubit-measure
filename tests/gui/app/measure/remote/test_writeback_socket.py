@@ -102,7 +102,7 @@ def assert_rejected_write_preserves_context(fx, sock, tab, value):
         current = capture_focus(context)
         assert current.document() == before_point
         assert current.target == captured.target
-        assert current.roles == captured.roles
+        assert current.alias_names() == captured.alias_names()
         assert current.aliases == captured.aliases
         assert context.capture_storage(current).ledger.events() == before_events
         assert control.get_context_version() == before_version

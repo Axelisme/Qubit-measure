@@ -104,7 +104,6 @@ def test_capture_storage_retains_cached_global_context_without_io(
     assert captured.entry_name == "entry"
     assert captured.point is None
     assert captured.description == "cached global"
-    assert captured.roles == {}
     assert captured.result_path == entry.result_path.resolve()
     assert captured.database_path == entry.database_path.resolve()
     assert captured.ledger.events() == ()
@@ -197,7 +196,6 @@ def test_capture_retains_cached_context_and_exact_entry_attribution(
     assert captured.entry_name == "entry"
     assert captured.point == "sweet"
     assert captured.description == "cached"
-    assert captured.roles == {}
     assert captured.result_path == entry.result_path
     assert captured.database_path == entry.database_path
     assert tuple(sorted(tmp_path.rglob("*"))) == before

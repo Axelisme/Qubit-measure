@@ -25,7 +25,6 @@ def captured_ext_env(**ext: JsonValue) -> FormEnv:
                 )
             ),
             target=DocumentSetRef(entry_name="entry", point="synthetic"),
-            roles=None,
             storage=None,
         )
     )

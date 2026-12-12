@@ -214,7 +214,7 @@ def test_static_unit_facts_follow_selected_point_and_captured_path_without_conve
     with registered_model("fake/unit-preview", Measured) as kind:
         control.add_component("U1", kind, {}, point=control.current_point_label())
         target = capture_focus(control).target
-        captured = capture_focus(control).bind_aliases((AliasRow("driver", "U1"),), {})
+        captured = capture_focus(control).bind_aliases((AliasRow("driver", "U1"),))
         draft = service.create_draft(
             [
                 ParameterWriteback(

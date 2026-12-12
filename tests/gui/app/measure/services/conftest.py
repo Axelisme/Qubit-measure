@@ -56,11 +56,10 @@ def result_sources() -> Iterator[tuple[DocumentSetCapture, DocumentSetCapture]]:
                 ModuleLibraryDocument(format="zcu.module-library", format_version="2.0")
             ),
             target=DocumentSetRef(entry_name="entry", point="working"),
-            roles=None,
         )
         yield (
-            source.bind_aliases((AliasRow("source_qubit", "Q1"),), {}),
-            source.bind_aliases((AliasRow("source_qubit", "Q2"),), {}),
+            source.bind_aliases((AliasRow("source_qubit", "Q1"),)),
+            source.bind_aliases((AliasRow("source_qubit", "Q2"),)),
         )
     finally:
         component_registry.unregister("run-source/qubit")
@@ -93,11 +92,11 @@ def role_load_session(
             point=session.context.current_point_label(),
         )
         captured = capture_focus(session.context)
-        assert captured is not None and captured.roles is not None
+        assert captured is not None
         session.metadata = session.metadata.model_copy(
             update={
                 "snapshot": replace(
-                    session.metadata.snapshot, roles=captured.roles.names
+                    session.metadata.snapshot, roles=captured.alias_names()
                 ),
                 "parameter_snapshot": capture_parameters(captured),
             }

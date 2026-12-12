@@ -80,10 +80,9 @@ def _flux_parameters(original: DocumentSetCapture | None = None) -> DocumentSetC
             ),
             library=original.library,
             target=original.target,
-            roles=None,
             storage=original.storage,
         )
-    return parameters.bind_aliases((AliasRow("qubit", "Q1"),), {})
+    return parameters.bind_aliases((AliasRow("qubit", "Q1"),))
 
 
 def _start_onetone_plugin(

@@ -39,9 +39,8 @@ def name_editor(
             ModuleLibraryDocument(format="zcu.module-library", format_version="2.0")
         ),
         target=DocumentSetRef(entry_name="entry", point="synthetic"),
-        roles=None,
         storage=None,
-    ).bind_aliases((AliasRow("device", "yoko1"), AliasRow("unbound", "")), {})
+    ).bind_aliases((AliasRow("device", "yoko1"), AliasRow("unbound", "")))
     env = FormEnv(parameters=parameters)
     state = FormState(StringForm.default_input(env))
     editor = FormEditor(state, env)

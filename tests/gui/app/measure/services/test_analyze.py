@@ -115,8 +115,8 @@ def test_historical_analyze_uses_run_capture_after_alias_and_parameter_edits(
         },
     )
     captured = DocumentSetCapture(
-        point=point, library=original.library, target=original.target, roles=None
-    ).bind_aliases((AliasRow("qubit", "Q1"),), {})
+        point=point, library=original.library, target=original.target
+    ).bind_aliases((AliasRow("qubit", "Q1"),))
     state = make_state()
     commit_run(
         state,
@@ -129,8 +129,8 @@ def test_historical_analyze_uses_run_capture_after_alias_and_parameter_edits(
     )
     point.components["Q1"] = QubitSchema(kind="qubit/fluxonium", freq=4300.0)
     current = DocumentSetCapture(
-        point=point, library=original.library, target=original.target, roles=None
-    ).bind_aliases((AliasRow("qubit", "Q2"),), {})
+        point=point, library=original.library, target=original.target
+    ).bind_aliases((AliasRow("qubit", "Q2"),))
     state.session_env = replace(state.session_env, parameters=current)
     adapter = MagicMock()
     adapter.analyze.return_value = {}

@@ -114,7 +114,7 @@ Run／Load／Analyze／PostAnalyze 及 Save 共用 [SaveService planner](../../l
 
 ### Global 與 point alias 表
 
-**規則。** Global 與各 point 保存各自的 authored alias 表，和參數、library 並列。選 point 時整組換入，不逐名稱回退 global。Alias 表保存工作焦點，parameters 保存元件事實。`resources.entry` 擁有 `AliasValue = str | list[str]`、檔案表示、`AliasTable` 與 `AliasRow`。`AliasTable` 驗證有序表的語法與只指向前列的 `$alias.field` link，並在使用時解析 alias。語法錯誤拋出 `AliasSyntaxError`，它繼承 `ValueError`。`gui.session` 入口將該錯誤轉為 `InvalidInputError(alias_invalid)`。Run snapshot、storage 與 acquired 固定解析後的名稱或有序清單，歷史讀取不重展 live 表。Experiment 與前端向下引用資源型別，不讓 resources 依賴 session，見 C8、C9。
+**規則。** Global 與各 point 保存各自的 authored alias 表，和參數、library 並列。選 point 時整組換入，不逐名稱回退 global。Alias 表保存工作焦點，parameters 保存元件事實。`resources.entry` 擁有 `AliasValue = str | list[str]`、檔案表示、`AliasTable` 與 `AliasRow`。`AliasTable` 驗證有序表的語法與只指向前列的 `$alias.field` link，並在使用時解析 alias。語法錯誤拋出 `AliasSyntaxError`，它繼承 `ValueError`。`gui.session` 入口將該錯誤轉為 `InvalidInputError(alias_invalid)`。GUI Run 與 workflow 用 `DocumentSetCapture.alias_names()` 固定當次 alias 解析結果。Run snapshot 與 acquired 保存名稱或有序清單，歷史讀取不重展 live 表。`StorageBinding` 只代表持久化能力，不帶 alias。Experiment 與前端向下引用資源型別，不讓 resources 依賴 session，見 C8、C9。
 
 **例子。** `participants: [Q3, Q1]` 記本次參與順序，無須改元件 schema。新 point 預設 inherit global 三檔，library 走 `copy_library`。Empty 只建最小有效參數文件；clone 只複製指定來源 point 的文件，來源缺 library 或 aliases，目的也缺。此後各組獨立。
 

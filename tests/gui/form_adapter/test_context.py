@@ -89,7 +89,6 @@ def parameters(*, faults: tuple[ContextSourceFault, ...] = ()) -> DocumentSetCap
             )
         ),
         target=DocumentSetRef(entry_name="synthetic", point="working"),
-        roles=None,
         source_faults=faults,
     )
 
@@ -99,7 +98,7 @@ def test_factory_context_has_bound_slots_and_direct_roots_without_expansion() ->
         "Missing captured factory reference query"
     )
     captured = parameters().bind_aliases(
-        (AliasRow("qubit", "Q1"), AliasRow("empty", "")), {}
+        (AliasRow("qubit", "Q1"), AliasRow("empty", ""))
     )
     ctx = form_adapter.FormContext(captured)
     assert ctx.has("$qubit.module.drive")

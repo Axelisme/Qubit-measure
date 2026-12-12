@@ -110,8 +110,7 @@ def environment(
             ModuleLibraryDocument(format="zcu.module-library", format_version="2.0")
         ),
         target=DocumentSetRef(entry_name="entry", point="synthetic"),
-        roles=None,
-    ).bind_aliases((AliasRow("device", device),), {})
+    ).bind_aliases((AliasRow("device", device),))
     if not faults:
         return FormEnv(parameters=context)
     return FormEnv(
@@ -119,7 +118,6 @@ def environment(
             point=context.document(),
             library=context.library,
             target=context.target,
-            roles=None,
             source_faults=faults,
         )
     )

@@ -240,7 +240,6 @@ def captured_env(amount: float) -> FormEnv:
         ),
         library=library,
         target=DocumentSetRef(entry_name="synthetic", point="working"),
-        roles=None,
     )
     return FormEnv(parameters=parameters, library=library)
 
@@ -290,7 +289,6 @@ def factory_env(amount: float, *, library: LibrarySnapshot | None = None) -> For
             point=point,
             library=fixed_library,
             target=parameters.target,
-            roles=None,
         ),
         library=fixed_library,
     )

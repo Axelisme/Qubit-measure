@@ -189,7 +189,6 @@ class LookbackGui:
                 )
             ),
             target=DocumentSetRef(entry_name="recipe-entry", point="working"),
-            roles=None,
         )
         table = AliasTable(
             (
@@ -200,7 +199,7 @@ class LookbackGui:
         )
         for alias, component in (aliases or {}).items():
             table = table.with_override(alias, component)
-        return parameters.bind_aliases(table.rows, {})
+        return parameters.bind_aliases(table.rows)
 
     def make_form(self):
         form = Form(

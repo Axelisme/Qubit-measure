@@ -659,8 +659,7 @@ def test_cz_slot_can_convert_the_gate_to_inline_and_edit_both_pulses() -> None:
             point=point,
             library=library,
             target=None,
-            roles=None,
-        ).bind_aliases((AliasRow("coupler", "C"),), {})
+        ).bind_aliases((AliasRow("coupler", "C"),))
         env = FormEnv(parameters=capture, library=capture.library)
         form = Form(GateCore, {"gate": Slot("$coupler.module.cz")})
         state = FormState(form.default_input(env))

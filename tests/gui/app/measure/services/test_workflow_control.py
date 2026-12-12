@@ -2,6 +2,7 @@
 
 import pytest
 from pydantic import BaseModel, ConfigDict
+from zcu_tools.experiment.metadata import RunSnapshot
 from zcu_tools.experiment.workflows import (
     Live,
     RunMismatch,
@@ -9,13 +10,14 @@ from zcu_tools.experiment.workflows import (
     workflow,
 )
 from zcu_tools.gui.app.measure.services import app_services
-from zcu_tools.gui.form import FormErrors, FormModel
+from zcu_tools.gui.form import FormEnv, FormErrors, FormModel
 from zcu_tools.gui.session.context_types import (
     CommandOrigin,
     PointCreateRequest,
 )
 from zcu_tools.gui.session.ports import OperationConflictError
 from zcu_tools.resources.entry import ResultEntry
+from zcu_tools.resources.entry.alias_table import AliasRow
 
 from tests.gui._context_reads import capture_focus
 from tests.program._profiles import load_soccfg
@@ -35,7 +37,7 @@ class Native(BaseModel):
     value: int = 3
 
 
-def make_control(tmp_path):
+def make_control(tmp_path, *, snapshots: list[RunSnapshot] | None = None):
     facet_type = app_services.WorkflowControlFacet
     from zcu_tools.gui.app.measure.services.workflow_attachment import (
         WorkflowAttachment,
@@ -62,11 +64,16 @@ def make_control(tmp_path):
         await env.wait_until(env.started_at)
         env.commit(Native(value=tun.current.value))
 
+    def plan_to_cfg(form: Values, _env: FormEnv, snapshot: RunSnapshot) -> Native:
+        if snapshots is not None:
+            snapshots.append(snapshot)
+        return Native(value=form.value)
+
     attachment = WorkflowAttachment(
         script=script,
         plan_model=Values,
         knobs_model=Values,
-        plan_to_cfg=lambda form, env, snapshot: Native(value=form.value),
+        plan_to_cfg=plan_to_cfg,
         knobs_to_cfg=lambda form: Native(value=form.value),
         seed=lambda plan, form: None,
     )
@@ -127,7 +134,12 @@ def test_same_name_tabs_keep_independent_drafts_and_close_without_session_shutdo
 
 
 def test_start_records_tunables_and_stale_run_targets_use_same_headless_owner(tmp_path):
-    control, harness = make_control(tmp_path)
+    snapshots: list[RunSnapshot] = []
+    control, harness = make_control(tmp_path, snapshots=snapshots)
+    harness.services.context.apply_alias_rows(
+        (AliasRow("drive", "Q1"), AliasRow("participants", ["Q2", "Q1"])),
+        point="source",
+    )
     tab = control.open("synthetic")
     token = control.start(tab, RUN_ID, tunables_batch={("value",): 11})
     assert not isinstance(token, FormErrors)
@@ -136,6 +148,13 @@ def test_start_records_tunables_and_stale_run_targets_use_same_headless_owner(tm
     status = control.status(RUN_ID)
     assert status is not None and status.lifecycle == "done"
     assert control.tunables(RUN_ID).values == {"value": 11}
+    assert snapshots == [
+        RunSnapshot(
+            entry_name="synthetic",
+            point="source",
+            roles={"drive": "Q1", "participants": ["Q2", "Q1"]},
+        )
+    ]
     assert len(control.records(RUN_ID)) == 1
     assert control.figures(RUN_ID) == ()
     assert control.pending_question(RUN_ID) is None

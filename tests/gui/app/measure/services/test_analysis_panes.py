@@ -199,9 +199,8 @@ def _pane_capture(original: DocumentSetCapture | None) -> DocumentSetCapture:
         ),
         library=original.library,
         target=original.target,
-        roles=None,
         storage=original.storage,
-    ).bind_aliases((AliasRow("qubit", "Q1"),), {})
+    ).bind_aliases((AliasRow("qubit", "Q1"),))
 
 
 @dataclass

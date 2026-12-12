@@ -20,7 +20,7 @@ if TYPE_CHECKING:
         PointCreateRequest,
         WorkingPointInfo,
     )
-    from zcu_tools.gui.session.types import DocumentSetCapture, RoleBinding
+    from zcu_tools.gui.session.types import DocumentSetCapture
     from zcu_tools.gui.session.value_lookup import ScalarValue, ValueInfo
     from zcu_tools.resources.entry.alias_table import AliasRow
     from zcu_tools.resources.entry.ledger_models import JsonObject
@@ -91,21 +91,19 @@ class ContextControlPort(Protocol):
         ...
 
     def capture_storage(self, parameters: DocumentSetCapture) -> StorageBinding:
-        """Return historical origin/roles on the owner thread without I/O.
+        """Return historical storage on the owner thread without I/O.
 
         Source faults propagate. Unbound captures raise
         FailedPreconditionError(storage_unavailable); current selection is ignored.
         """
         ...
 
-    def read_target(
-        self, target: DocumentSetRef, *, roles: RoleBinding | None = None
-    ) -> DocumentSetCapture:
+    def read_target(self, target: DocumentSetRef) -> DocumentSetCapture:
         """Read current values at a fixed target without selecting it.
 
         target.point=None reads global parameters/library; a label opens that
         point's independent views. Only parameters/library are opened, never
-        aliases. Supplied role names stay fixed, without following live aliases.
+        aliases.
         Cross-entry, missing point (MissingPointError), schema, source and I/O
         errors propagate. No selection, versions or events change.
         """

@@ -270,7 +270,7 @@ def host(tmp_path: Path, qapp, request) -> Iterator[Host]:
         snapshot=RunSnapshot(
             entry_name=storage.entry_name,
             point=storage.point,
-            roles=storage.roles,
+            roles=captured.alias_names(),
         ),
         provenance=SoftwareProvenance(
             software_versions={},

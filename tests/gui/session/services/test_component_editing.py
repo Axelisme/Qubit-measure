@@ -107,7 +107,7 @@ def test_add_saved_component_persists_and_can_bind_global_alias(component_sessio
     )
     assert (
         capture_focus(control)
-        .bind_aliases(control.get_alias_rows(point=control.current_point_label()), {})
+        .bind_aliases(control.get_alias_rows(point=control.current_point_label()))
         .value("$driver.rate")
         == 4300.0
     )

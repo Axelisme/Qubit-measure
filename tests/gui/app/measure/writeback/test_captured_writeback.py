@@ -882,7 +882,7 @@ def test_complex_writeback_keeps_captured_role_path_but_writes_selected_point(
         point=session.control.current_point_label(),
     )
     captured = capture_focus(session.control).bind_aliases(
-        (AliasRow("driver", "Q1"),), {}
+        (AliasRow("driver", "Q1"),)
     )
     centers = (complex(3.125, -1.625), complex(-0.4, 0.1))
     tags = [{"__complex__": [value.real, value.imag]} for value in centers]
@@ -930,13 +930,13 @@ def test_complex_writeback_keeps_captured_role_path_but_writes_selected_point(
     assert [preview[item].proposed for item in ("param-1", "param-2")] == tags
     assert session.entry.ledger.events() == ()
     draft.apply(origin=CommandOrigin("mcp"))
-    current = session.control.read_target(second, roles=captured.roles)
+    current = session.control.read_target(second)
     assert session.control.read_target(first).value("Q1.ext.response.origin") == {
         "__complex__": [0.6, 0.1],
     }
     paths = ("Q1.ext.response.origin", "Q1.ext.response.endpoint")
     assert [current.value(path) for path in paths] == tags
-    assert evaluate_scalar_expr("$driver.ext.response.origin", current) == centers[0]
+    assert evaluate_scalar_expr("Q1.ext.response.origin", current) == centers[0]
     assert captured.value("$driver.ext.response.origin") == {"__complex__": [0.2, -0.1]}
     assert capture_focus(session.control).target == second
     event = session.entry.ledger.events()[-1]
@@ -966,7 +966,7 @@ def test_receipt_reads_actual_role_target_after_point_change(
         "Q1", "fake/drive/a", {"rate": 0.1}, point=session.control.current_point_label()
     )
     captured = capture_focus(session.control).bind_aliases(
-        (AliasRow("driver", "Q1"),), {}
+        (AliasRow("driver", "Q1"),)
     )
     draft = session.service.create_draft(
         [ParameterWriteback("$driver.rate", "Rate", proposed_value=0.2, stderr=0.05)],
@@ -1076,7 +1076,7 @@ def test_duplicate_concrete_role_destinations_fail_before_accepted(
 ) -> None:
     before = capture_focus(session.control).lookup("Q1.rate")
     captured = capture_focus(session.control).bind_aliases(
-        (AliasRow("driver", "Q1"),), {}
+        (AliasRow("driver", "Q1"),)
     )
     draft = session.service.create_draft(
         [

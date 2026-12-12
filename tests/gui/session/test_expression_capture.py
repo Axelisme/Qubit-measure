@@ -9,9 +9,9 @@ from zcu_tools.gui.session.expression import (
     evaluate_numeric_expr,
     evaluate_scalar_expr,
 )
-from zcu_tools.gui.session.types import DocumentSetCapture, RoleBinding
+from zcu_tools.gui.session.types import DocumentSetCapture
 from zcu_tools.resources.context.library import LibrarySnapshot, ModuleLibraryDocument
-from zcu_tools.resources.entry import ComponentSchema, RoleSpec, component_registry
+from zcu_tools.resources.entry import ComponentSchema, component_registry
 from zcu_tools.resources.entry.alias_table import AliasRow
 from zcu_tools.resources.entry.schema import ParameterDocument
 
@@ -57,12 +57,7 @@ def parameters() -> Generator[DocumentSetCapture]:
             point=point,
             library=library,
             target=DocumentSetRef(entry_name="entry", point="working"),
-            roles=RoleBinding(
-                {"qubit": RoleSpec("lowering/driver")},
-                {},
-                aliases=(AliasRow("qubit", "Q1"), AliasRow("mux", "Q1")),
-            ),
-        )
+        ).bind_aliases((AliasRow("qubit", "Q1"), AliasRow("mux", "Q1")))
     finally:
         component_registry.unregister("lowering/driver")
         assert component_registry.kinds() == before
@@ -116,7 +111,7 @@ def test_eval_ref_source_failure_propagates_but_trial_returns_diagnostic(
 
     failure = OSError("alias source offline")
     capture = parameters.bind_aliases(
-        (AliasRow("qubit", "Q1"),), {}, alias_error=failure
+        (AliasRow("qubit", "Q1"),), alias_error=failure
     )
     ref = expression.EvalRef("$qubit.rate", float, 0, 10000)
     with pytest.raises(OSError, match="alias source offline") as raised:
@@ -286,7 +281,7 @@ def test_subscript_source_faults_propagate_unchanged(
 ) -> None:
     failure = OSError("capture source unavailable")
     capture = parameters.bind_aliases(
-        (AliasRow("qubit", "Q1"), AliasRow("mux", "Q1")), {}, alias_error=failure
+        (AliasRow("qubit", "Q1"), AliasRow("mux", "Q1")), alias_error=failure
     )
     with pytest.raises(OSError, match="capture source unavailable") as raised:
         evaluate_scalar_expr(expression, capture)

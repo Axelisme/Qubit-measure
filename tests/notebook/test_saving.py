@@ -799,9 +799,11 @@ def test_ledger_append_failure_propagates_after_files_are_written(
 @pytest.mark.parametrize(
     "metadata", [{"stderr": 0.25}, {}, {"stderr": -1, "comment": ["caller", None]}]
 )
-def test_accept_writes_component_values_and_caller_metadata(
+def test_accept_writes_concrete_component_values_and_caller_metadata(
     accept_point: DocumentSet, ledger: RecordsLedger, metadata: YamlMap
 ) -> None:
+    with accept_point.aliases.edit() as aliases:
+        aliases["general"] = "unused"
     with accept_point.parameters.edit() as draft:
         draft.set_meta("D1.rate", {"stderr": 9.0, "stale": True})
         draft.set_meta("general.description", {"comment": "kept"})

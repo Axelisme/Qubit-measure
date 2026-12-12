@@ -446,7 +446,6 @@ def test_native_run_without_storage_reports_missing_acquired_destination(
                 point=captured.document(),
                 library=captured.library,
                 target=captured.target,
-                roles=None,
             ),
         )
     )

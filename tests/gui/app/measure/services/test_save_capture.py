@@ -71,10 +71,10 @@ def session(tmp_path: Path) -> Generator[SaveSession]:
 
 
 def _bound(session: SaveSession) -> DocumentSetCapture:
-    return capture_focus(session.control).bind_aliases((AliasRow("driver", "Q1"),), {})
+    return capture_focus(session.control).bind_aliases((AliasRow("driver", "Q1"),))
 
 
-def test_storage_retains_entry_point_description_and_roles_after_switch(
+def test_storage_and_alias_names_stay_fixed_after_switch(
     session: SaveSession, tmp_path: Path
 ) -> None:
     target = require_target(capture_focus(session.control))
@@ -96,7 +96,7 @@ def test_storage_retains_entry_point_description_and_roles_after_switch(
     assert storage.entry_name == "entry-a"
     assert storage.point == "p"
     assert storage.description == "original"
-    assert dict(storage.roles) == {"driver": "Q1"}
+    assert capture.alias_names() == {"driver": "Q1"}
     assert storage.result_path == session.entry.result_path
     assert storage.database_path == session.entry.database_path
     layout = SaveLayout(
@@ -159,14 +159,13 @@ def test_storage_requires_saved_origin_and_readable_sources(
         point=saved.document(),
         library=saved.library,
         target=saved.target,
-        roles=None,
         storage=saved.storage,
         source_faults=(fault,),
     )
     with pytest.raises(ContextSourceUnavailableError):
         session.control.capture_storage(unavailable)
     unbound = DocumentSetCapture(
-        point=saved.document(), library=saved.library, target=saved.target, roles=None
+        point=saved.document(), library=saved.library, target=saved.target
     )
     with pytest.raises(FailedPreconditionError, match="saved-point storage"):
         session.control.capture_storage(unbound)
@@ -186,7 +185,6 @@ def test_storage_rejects_mismatched_target(session: SaveSession) -> None:
             point=saved.document(),
             library=saved.library,
             target=other.target,
-            roles=None,
             storage=saved.storage,
         )
 

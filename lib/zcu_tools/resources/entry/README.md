@@ -154,7 +154,7 @@ Inherit 和 clone 保留參數值、metadata、`general.ext`、其他未修改�
 
 `AliasTable(rows=())` 與 `table.replace(rows)` 整批驗證 [alias 語法](#global-與-point-alias-表)。重名、自我引用或引用後列會拋 [AliasSyntaxError](#aliassyntaxerror)，不改舊表。`table.rows` 回有序、可隔離修改的 authored rows。`table.with_override(alias, component)` 回獨立表，原列的位置及依賴它的 authored links 不變，新 alias 加在尾端。不預查元件、kind 或裝置可用性。
 
-`table.resolve_value(alias, point, kind=None)` 針對固定參數內容解析名稱或有序清單，選填 `kind` 時按 fnmatch pattern 驗元件。`table.resolve(alias, point, kind=None)` 只取單名，遇清單拒絕，不取首項。Link 只走需要的前列，不展開巢狀清單；list 不能作單名 link root。清單任一元素錯就拒絕整次讀取，保留零起算位置、原值、原因與 cause。`table.names(point, declarations)` 捕捉所有已綁名稱，含自訂 alias，略過空列和空的 scalar link 鏈。Declarations 要求單名並限制 kind。找不到 alias 時不以同名元件補值。
+`table.resolve_value(alias, point)` 針對固定參數內容解析名稱或有序清單，不判斷元件 kind。`table.resolve(alias, point)` 只取單名，遇清單拒絕，不取首項。Link 只走需要的前列，不展開巢狀清單；list 不能作單名 link root。清單任一元素錯就拒絕整次讀取，保留零起算位置、原值、原因與 cause。`table.names(point)` 捕捉所有已綁名稱，含自訂 alias，略過空列和以空列結尾的單名連結。找不到 alias 時不以同名元件補值。
 
 解析失敗用 [RoleResolutionError](#roleresolutionerror)。訊息指名 `$alias`。缺列時要求在 Aliases 新增，未綁時要求綁定；鏈停在空列時指出那一列。欄位缺失、不是名稱和 kind 不符各有診斷。`reason` 供 caller 比對，例如 `Unknown alias`、`Alias is not bound`。清單內未綁元素另用 `Alias list element is not bound`；領域預設只能對缺列或空 binding 回退，不能對壞元素回退。
 
@@ -221,7 +221,7 @@ ResultEntry 管理的 store 在使用、refresh、edit 時都拒絕遮蔽 view �
 | `document_value(document, path)` | 邏輯 YAML 值，只讀具體元件或 general 路徑，區分 explicit null 與缺值。 |
 | `document_meta(document, path)` | 隔離的 opaque metadata，不檢查該路徑有沒有值。 |
 | `document_unit(document, path)` | 固定欄位的 schema unit，包括尚未 set 的 optional leaf。明示宣告的 list、mapping 或 null 不改 unit。Ext、容器內子路徑、缺路徑或無 unit metadata 時沒有 unit。不讀值、不跑 callback、不推導、不換算。 |
-| `resolve_path(document, path, reserved_names=...)` | 檢查具體元件或 general 路徑，不查 leaf 或 library key。Component、general 與 expression 保留名稱碰撞時拒絕。 |
+| `resolve_path(document, path, reserved_names=...)` | 第一段只查具體元件或 general namespace，不用 alias，不查 leaf 或 library key。Component、general 與 expression 保留名稱碰撞時拒絕。 |
 | `document_fields(document)` | 隔離 `DocumentField` 列。Model/mapping 展葉，list/null/空 mapping 各單列。Segments 保留 literal keys。含空或帶點 key 的列沒有 `editable_path`，metadata 也為 None；其餘列附該路徑的隔離 metadata。不跑 serializer/model hook，不列 opaque forward-minor 內容。 |
 
 ### 樣本歷史
@@ -278,7 +278,7 @@ Accepted 不要求前序事件或 run。Executor 先追加 accepted，再依資�
 
 ### capture_storage
 
-`capture_storage(view)` 從 [ParameterView](#parameterview) 的來源和快照取 entry、point、description、exact paths 和 scoped ledger，回 `StorageBinding`。Global 的 point 是 `None`。不重開 entry、不重讀文件、不建輸出或追加事件。
+`capture_storage(view)` 從 [ParameterView](#parameterview) 的來源和快照取 entry、point、description、exact paths 和 scoped ledger，回 `StorageBinding`。它只代表持久化能力，不帶解析後的 alias。Global 的 point 是 `None`。不重開 entry、不重讀文件、不建輸出或追加事件。
 
 ### SaveLayout
 

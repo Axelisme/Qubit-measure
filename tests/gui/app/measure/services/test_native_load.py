@@ -238,7 +238,7 @@ def test_native_load_analysis_and_writeback_keep_historical_point_aliases_and_id
     loaded = tab.run.parameters
     assert loaded is not None
     assert loaded.target is None
-    assert loaded.roles is not None and loaded.roles.names == {
+    assert loaded.alias_names() == {
         "source_qubit": "Q1",
         "custom": "Q2",
     }

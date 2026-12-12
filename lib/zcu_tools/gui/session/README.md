@@ -28,7 +28,7 @@ def read_global(context: ContextControlPort):
 | `GLOBAL` | Entry 層 parameters、library、aliases 和 storage；`active_label=None`。 | Open 或 New，不自選 point；或 `use_point()`／`use_point(None)` 重讀並切回 global。 |
 | `POINT` | 選定 point 的整組文件與 storage，沒有逐名稱 fallback。 | `use_point(label)` 或 `new_point`。 |
 
-作用中組和 entry 組由 [DocumentSet](#documentset) 持有。`ContextService` 在切換前先準備全部資源及 asset capability，然後替換 binding、版本與 fact。準備失敗不動舊 binding。Point 已建但安裝失敗時報 `PointBindingError` 並保留有效 point。GLOBAL／POINT 的 `SessionEnv` 都給沒有 consumer roles 的 [DocumentSetCapture](#documentsetcapture)，`has_context()` 與 `is_active()` 均為 True。它沒有 md/ml 欄位。SoC、device、cached values 和獨立 predictor 各自判斷可用性。
+作用中組和 entry 組由 [DocumentSet](#documentset) 持有。`ContextService` 在切換前先準備全部資源及 asset capability，然後替換 binding、版本與 fact。準備失敗不動舊 binding。Point 已建但安裝失敗時報 `PointBindingError` 並保留有效 point。GLOBAL／POINT 的 `SessionEnv` 都給尚未綁 alias 表的 [DocumentSetCapture](#documentsetcapture)，`has_context()` 與 `is_active()` 均為 True。它沒有 md/ml 欄位。SoC、device、cached values 和獨立 predictor 各自判斷可用性。
 
 GUI Entry 和 remote entry.new/open 共用 `zcu_tools.gui.session.services.project_settings.ProjectSettingsService`。它以明確 Result/Database roots 開啟或建立資源，再交 `ContextService` 安裝。`EntryInfo` 提供目錄名稱與 Result/Database 絕對路徑，不帶 UUID。Open 只開既有 entry，New 才建立。失敗保留舊 binding；已建 entry 在安裝失敗後保留，用 Open 恢復，不重試 New。成功發布 metadata，不選 point 或操作硬體。Point 只屬於已開 entry，不從 chip、qubit、resonator 名推導。`ContextControlPort.get_fast_drag_designs_path()` 讀已開 entry 的目錄，不建檔、不需 point。
 
@@ -64,7 +64,7 @@ Open 或切換時，`zcu_tools.gui.session.aliases.AliasSnapshot.from_read` 固�
 
 ### Run capture
 
-Run 接受後固定該次 cfg 與輸入。Live `SessionEnv`、SoC 和 driver handles 不是不可變證據。Run 和 storage 的 aliases 投影固定所有已綁 rows，含自訂 alias，略過空列，清單保留次序。Device 名稱不必在 components 或裝置 catalog。歷史 names 不用 live 表重展；欄位有效性仍由讀取 owner 判斷。舊 Run 的 Analyze／Writeback／Save 用原 capture 作來源。
+Run 接受後固定該次 cfg 與輸入。Live `SessionEnv`、SoC 和 driver handles 不是不可變證據。GUI Run 和 workflow 用 `DocumentSetCapture.alias_names()` 將所有已綁列的名稱寫入 `RunSnapshot.roles`。Storage 只給持久化能力，不解析 alias。Device 名稱不必在 components 或裝置 catalog。歷史 Run 不用 live 表重展 alias；欄位有效性仍由讀取 owner 判斷。舊 Run 的 Analyze／Writeback／Save 用原 capture 作來源。
 
 `zcu_tools.gui.session.parameter_capture.capture_parameters` 把 point、library 和 alias 交給 `zcu_tools.experiment.metadata.ParameterSnapshot` 保存。Form 用的 [DocumentSetCapture](#documentsetcapture) 不依賴 experiment。`restore_parameters` 只還原檔內的 point、library 與 alias 表，不授予持久寫入能力。舊快照的 `names` 不參與解析。缺快照時可用 `DocumentSetCapture.empty()`，沒有 target、storage 或 general。未使用內容保 opaque，需要的部分才驗證。
 
@@ -138,11 +138,11 @@ Measure 的預設 `zcu_lab` startup 自存 user cache，依序嘗試 SoC、devic
 
 ### DocumentSetCapture
 
-`zcu_tools.gui.session.parameters.DocumentSetCapture` 是[固定投影](#固定-capture)。`DocumentSetCapture.from_set(documents, target=..., roles=..., storage=...)` 從已安裝組固定參數與 library。Caller 用 `capture_storage(view)` 從原參數來源取得 storage，再顯式交 factory。`bind_aliases` 固定當次表和來源錯。`lookup`／`lookup_point`／`value` 都支援裸 `$alias`。Load 只用快照的 alias 表和參數解析 `$alias`。
+`zcu_tools.gui.session.parameters.DocumentSetCapture` 是[固定投影](#固定-capture)。`DocumentSetCapture.from_set(documents, target=..., storage=...)` 從已安裝組固定參數與 library。Caller 用 `capture_storage(view)` 從原參數來源取得 storage，再顯式交 factory。`bind_aliases(rows, *, alias_error=None)` 固定當次表和來源錯。`alias_names()` 回所有已綁列的解析結果，保留列和清單順序，略過空列及以空列結尾的單名連結。無表回空 mapping。壞連結或來源故障照常拋出。`lookup`／`lookup_point`／`value` 都支援裸 `$alias`。Load 只用快照的 alias 表和參數解析 `$alias`。
 
 #### DocumentSetCapture.resolved_aliases
 
-`capture.resolved_aliases()` 是[固定表](#alias-的工作焦點)的瀏覽投影。依原序回 `ResolvedAliasRow(alias, value, resolved, error)`，保 authored softlinks，不套 consumer kind。只有單列 `RoleResolutionError` 轉成 `resolved=None` 和 `error`；來源與可讀性故障使整次讀取失敗，不從 live 補值。
+`capture.resolved_aliases()` 是[固定表](#alias-的工作焦點)的瀏覽投影。依原序回 `ResolvedAliasRow(alias, value, resolved, error)`，保留表中的 softlink。只有單列 `RoleResolutionError` 轉成 `resolved=None` 和 `error`；來源與可讀性故障使整次讀取失敗，不從 live 補值。
 
 ### DocumentSetRef
 
@@ -150,11 +150,11 @@ Measure 的預設 `zcu_lab` startup 自存 user cache，依序嘗試 SoC、devic
 
 ### ContextService.read_context
 
-`read_context(*, aliases=None, point=None)` 回[已安裝的固定 capture](#固定-capture)。預設讀 global，明示目前 focus label 才讀 point。其他 label 拒絕；EMPTY 報 `FailedPreconditionError(no_context)`。固定 parameters、library、storage 和全表。不要求 declarations 或 kind。`aliases={"qubit": "Q2"}` 只覆寫當次具名列，保留 dependent authored links，不改全域 rows、版本或 selection。語法錯走 [GUI 轉譯](#alias-的工作焦點)。
+`read_context(*, aliases=None, point=None)` 回[已安裝的固定 capture](#固定-capture)。預設讀 global，明示目前 focus label 才讀 point。其他 label 拒絕；EMPTY 報 `FailedPreconditionError(no_context)`。固定 parameters、library、storage 和全表。`aliases={"qubit": "Q2"}` 只覆寫當次具名列，保留 dependent authored links，不改全域 rows、版本或 selection。語法錯走 [GUI 轉譯](#alias-的工作焦點)。
 
 ### ContextService.read_target
 
-`read_target(target, *, roles=None)` 開[固定 target](#documentsetref) 當下磁碟的 parameters／library，不讀 aliases，不用已安裝組。它用公開 `DocumentSetCapture` constructor，沿用明示的固定名稱，不展開目前整張表。壞 alias 路徑不擋查詢。它不改 selection、版本或事件。
+`read_target(target)` 開[固定 target](#documentsetref) 當下磁碟的 parameters／library，不讀 aliases，不用已安裝組。回傳的 capture 不綁 alias 表。壞 alias 檔不擋查詢。它不改 selection、版本或事件。
 
 ### ContextService.apply_alias_rows
 

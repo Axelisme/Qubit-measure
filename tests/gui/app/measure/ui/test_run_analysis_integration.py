@@ -42,7 +42,7 @@ from tests.gui.app.measure.artifacts._snapshots import with_artifacts
 def _parameters():
     return parameter_capture(
         {"R1": ResonatorSchema(kind="resonator", freq=6000.0)}, existing=123
-    ).bind_aliases((AliasRow("resonator", "R1"),), {})
+    ).bind_aliases((AliasRow("resonator", "R1"),))
 
 
 @pytest.fixture

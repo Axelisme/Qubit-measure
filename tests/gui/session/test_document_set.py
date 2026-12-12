@@ -55,7 +55,6 @@ def test_capture_from_set_detaches_content_and_keeps_explicit_storage(
     captured = parameter_api.DocumentSetCapture.from_set(
         documents,
         target=target,
-        roles=None,
         storage=storage,
     )
     view.Q1.rate = 5100.0

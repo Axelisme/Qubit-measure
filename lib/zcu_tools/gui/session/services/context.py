@@ -44,7 +44,6 @@ from zcu_tools.gui.session.services.file_sync import FileSync
 from zcu_tools.gui.session.types import (
     ContextReadiness,
     DocumentSetCapture,
-    RoleBinding,
 )
 from zcu_tools.gui.session.value_lookup import (
     MissingValue,
@@ -509,7 +508,7 @@ class ContextService:
         with alias_input_errors():
             for alias, component in (aliases or {}).items():
                 table = table.with_override(alias, component)
-        return parameters.bind_aliases(table.rows, {}, alias_error=saved_aliases.error)
+        return parameters.bind_aliases(table.rows, alias_error=saved_aliases.error)
 
     def get_alias_rows(self, *, point: str | None = None) -> tuple[AliasRow, ...]:
         """Read installed authored rows without expansion or I/O.
@@ -587,15 +586,13 @@ class ContextService:
         self._owner.assert_owner()
         return parameters.capture_storage()
 
-    def read_target(
-        self, target: DocumentSetRef, *, roles: RoleBinding | None = None
-    ) -> DocumentSetCapture:
+    def read_target(self, target: DocumentSetRef) -> DocumentSetCapture:
         """Read current values at a fixed target without changing selection.
 
         target.point=None reads global parameters/library; a label reads that
         point's independent views in the currently opened entry.
-        Supplied role names stay fixed. Missing required parameter documents,
-        cross-entry, schema, source and I/O failures propagate. This read publishes
+        Aliases are not read. Missing required parameter documents, cross-entry,
+        schema, source and I/O failures propagate. This read publishes
         no versions or events. It opens only parameters/library, never aliases,
         and does not follow live alias rows.
         """
@@ -612,7 +609,6 @@ class ContextService:
             point=parameter_content(parameters),
             library=library.snapshot(),
             target=target,
-            roles=roles,
             storage=capture_storage(parameters),
         )
 
@@ -934,9 +930,7 @@ class ContextService:
         target = self._published_parameters().target
         if documents is None or target is None:
             raise RuntimeError("Active document resources disappeared")
-        parameters = DocumentSetCapture.from_set(
-            documents, target=target, roles=None, storage=storage
-        )
+        parameters = DocumentSetCapture.from_set(documents, target=target, storage=storage)
         self._state.set_context(replace(self._state.session_env, parameters=parameters))
         self._state.version.bump("context")
         payload = MdChangedPayload if parameter else MlChangedPayload

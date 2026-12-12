@@ -133,7 +133,7 @@ class SavedRun(Generic[CfgT, ResultT]):
             snapshot=RunSnapshot(
                 entry_name=self._storage.entry_name,
                 point=self._storage.point,
-                roles=dict(self._storage.roles),
+                roles={},
             ),
             provenance=deepcopy(acquisition.provenance),
             parameter_snapshot=parameter_snapshot,

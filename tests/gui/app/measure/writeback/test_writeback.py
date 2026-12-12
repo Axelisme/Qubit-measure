@@ -252,7 +252,7 @@ def test_cz_module_writeback_accepts_and_persists_a_gate(
     session, destination: str
 ) -> None:
     _entry, control, service = session
-    captured = capture_focus(control).bind_aliases((AliasRow("coupler", "Q1"),), {})
+    captured = capture_focus(control).bind_aliases((AliasRow("coupler", "Q1"),))
     gate = cz_proposal()
     draft = service.create_draft(
         [ModuleWriteback(destination, "CZ gate", gate)],

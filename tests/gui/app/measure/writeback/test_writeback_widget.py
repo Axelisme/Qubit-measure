@@ -62,7 +62,7 @@ def _make_ctx() -> SessionEnv:
                 ext={"time_of_fly": 0.0},
             )
         }
-    ).bind_aliases((AliasRow("resonator", "R1"),), {})
+    ).bind_aliases((AliasRow("resonator", "R1"),))
     return SessionEnv(parameters=parameters, soc=None, soccfg=None)
 
 

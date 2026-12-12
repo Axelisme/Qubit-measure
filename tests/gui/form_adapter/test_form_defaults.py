@@ -124,9 +124,8 @@ def environment() -> FormEnv:
         ),
         library=library,
         target=DocumentSetRef(entry_name="synthetic", point="synthetic"),
-        roles=None,
         storage=None,
-    ).bind_aliases((AliasRow("unbound", ""),), {})
+    ).bind_aliases((AliasRow("unbound", ""),))
     return FormEnv(parameters=parameters, library=library)
 
 

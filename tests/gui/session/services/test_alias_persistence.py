@@ -96,7 +96,7 @@ def test_list_apply_reopen_capture_storage_and_failed_save(
     captured = capture_focus(context)
     assert captured.value("$participants") == ["R1", "Q1"]
     assert captured.lookup_point("$participants").value == ["R1", "Q1"]
-    assert captured.capture_storage().roles["participants"] == ["R1", "Q1"]
+    assert captured.alias_names()["participants"] == ["R1", "Q1"]
     with pytest.raises(RoleResolutionError, match="list"):
         captured.resolve_path("$participants.rate")
     assert captured.resolved_aliases()[1].resolved == ["R1", "Q1"]

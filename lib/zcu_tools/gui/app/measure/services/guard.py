@@ -278,7 +278,9 @@ class GuardService:
         if parameters is not None and parameters.storage is not None:
             storage = parameters.capture_storage()
             snapshot = RunSnapshot(
-                entry_name=storage.entry_name, point=storage.point, roles=storage.roles
+                entry_name=storage.entry_name,
+                point=storage.point,
+                roles=parameters.alias_names(),
             )
         logger.debug("capture_run_inputs: tab_id=%r", tab_id)
         return RunInputs(

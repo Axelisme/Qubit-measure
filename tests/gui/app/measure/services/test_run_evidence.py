@@ -479,7 +479,7 @@ def test_run_and_native_save_keep_admitted_device_alias_after_rebinding(
             make_inputs(state, "tab", adapter),
             parameters=captured,
             snapshot=replace(
-                session.metadata.snapshot, roles=captured.capture_storage().roles
+                session.metadata.snapshot, roles=captured.alias_names()
             ),
             experiment_tag=adapter.experiment_tag,
         )

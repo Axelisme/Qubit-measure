@@ -60,5 +60,4 @@ def parameter_capture(
         point=point,
         library=library,
         target=DocumentSetRef(entry_name="entry", point="working"),
-        roles=None,
     )

@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from copy import deepcopy
 from dataclasses import dataclass
-from fnmatch import fnmatchcase
 from typing import TYPE_CHECKING
 
 from pydantic import TypeAdapter, ValidationError
@@ -18,11 +17,9 @@ from zcu_tools.resources.entry.alias_reference import (
 )
 from zcu_tools.resources.entry.aliases import AliasValue
 from zcu_tools.resources.entry.errors import AliasSyntaxError
-from zcu_tools.resources.entry.schema import ParameterContent
 
 if TYPE_CHECKING:
-    from zcu_tools.resources.entry import RoleSpec
-    from zcu_tools.resources.entry.schema import ParameterDocument
+    from zcu_tools.resources.entry.schema import ParameterContent, ParameterDocument
 
 
 @dataclass(frozen=True)
@@ -137,7 +134,7 @@ class AliasTable:
         Replace an existing row in place or append a previously absent alias.
         Dependent $ rows retain their authored links. Empty or malformed
         component/device identifiers raise AliasSyntaxError.
-        Field readability and optional consumer kind are checked by resolve.
+        Field readability is checked by resolve.
         The original table is never changed.
         """
         if not is_public_identifier(component):
@@ -156,17 +153,14 @@ class AliasTable:
         self,
         alias: str,
         point: ParameterDocument | ParameterContent,
-        *,
-        kind: str | None = None,
     ) -> str:
         """Read an alias's component or device name from a fixed global or point.
 
         Concrete names need not belong to point.components or a device catalog.
-        Follow only this row's earlier-row dependency chain. kind optionally
-        requires a component matching a fnmatch pattern for component consumers.
+        Follow only this row's earlier-row dependency chain.
         Lists are rejected explicitly; use resolve_value for ordered list reads.
         Unknown aliases, unbound links, unreadable fields, non-name link
-        targets and wrong kinds raise RoleResolutionError naming the requested
+        targets raise RoleResolutionError naming the requested
         alias. Its message names $alias; unknown and unbound rows also say what
         to add or bind in Aliases, naming the empty row a link chain ends at.
         Its reason stays "Unknown alias" or "Alias is not bound" for those two
@@ -174,32 +168,30 @@ class AliasTable:
         """
         row = next((row for row in self._rows if row.alias == alias), None)
         if row is not None and isinstance(row.value, list) and row.value:
-            raise _list_error(alias, kind)
-        name = self.resolve_value(alias, point, kind=kind)
+            raise _list_error(alias)
+        name = self.resolve_value(alias, point)
         if isinstance(name, list):
-            raise _list_error(alias, kind)
+            raise _list_error(alias)
         return name
 
     def resolve_value(
         self,
         alias: str,
         point: ParameterDocument | ParameterContent,
-        *,
-        kind: str | None = None,
     ) -> AliasValue:
-        """Read one fixed scalar or ordered list, validating every link and kind.
+        """Read one scalar name or ordered list, validating its links.
 
         Missing rows, empty strings/lists and unbound dependencies raise
         RoleResolutionError. Empty bindings use reason "Alias is not bound";
         a nonempty list with an unbound element uses "Alias list element is not bound".
         Invalid elements fail the entire read, naming their zero-based index and
         authored value. Link errors retain their reason and exception cause.
-        Lists never flatten and cannot serve as scalar link roots. No catalog is required
-        without kind. Returned lists are detached from authored rows.
+        Lists never flatten and cannot serve as scalar link roots.
+        Returned lists are detached from authored rows.
         """
         if self._stored is not None:
-            return self._stored_table(alias).resolve_value(alias, point, kind=kind)
-        name = self._resolve_name(alias, point, kind=kind)
+            return self._stored_table(alias).resolve_value(alias, point)
+        name = self._resolve_name(alias, point)
         if name is None:
             root = self._link_chain(alias)[-1].row.alias
             message = (
@@ -209,35 +201,22 @@ class AliasTable:
                 f"unbound; bind ${root} in Aliases"
             )
             raise RoleResolutionError(
-                alias, None, kind, "Alias is not bound", message=message
+                alias, None, None, "Alias is not bound", message=message
             )
         return name
 
-    def names(
-        self,
-        point: ParameterDocument | ParameterContent,
-        declarations: Mapping[str, RoleSpec],
-    ) -> dict[str, AliasValue]:
-        """Capture all bound rows as concrete names for Run/storage records.
+    def names(self, point: ParameterDocument | ParameterContent) -> dict[str, AliasValue]:
+        """Resolve all bound rows as detached names against the supplied point.
 
         Empty strings/lists and empty scalar dependency chains are omitted.
-        Consumer declarations require scalar names and constrain their kinds;
-        other authored rows contribute scalar names or ordered resolved lists.
-        Nonempty invalid links and wrong kinds raise RoleResolutionError.
-        Returned names are independent data. There is no concrete-name fallback.
+        Bound rows yield a single name or an ordered list of names. Invalid
+        links raise RoleResolutionError; there is no concrete-name fallback.
         """
         if self._stored is not None:
-            return self._stored_table(None).names(point, declarations)
+            return self._stored_table(None).names(point)
         names: dict[str, AliasValue] = {}
         for row in self._rows:
-            spec = declarations.get(row.alias)
-            if spec is not None and isinstance(row.value, list) and row.value:
-                raise _list_error(row.alias, spec.kind)
-            name = self._resolve_name(
-                row.alias, point, kind=None if spec is None else spec.kind
-            )
-            if spec is not None and isinstance(name, list):
-                raise _list_error(row.alias, spec.kind)
+            name = self._resolve_name(row.alias, point)
             if name is not None:
                 names[row.alias] = name
         return names
@@ -246,8 +225,6 @@ class AliasTable:
         self,
         alias: str,
         point: ParameterDocument | ParameterContent,
-        *,
-        kind: str | None = None,
     ) -> AliasValue | None:
         if all(row.alias != alias for row in self._rows):
             raise RoleResolutionError(
@@ -264,7 +241,7 @@ class AliasTable:
             names: list[str] = []
             for index, value in enumerate(row.value):
                 try:
-                    name = self._scalar_name(alias, point, value=value, kind=kind)
+                    name = self._scalar_name(alias, point, value=value)
                 except RoleResolutionError as error:
                     raise RoleResolutionError(
                         alias,
@@ -277,13 +254,13 @@ class AliasTable:
                     raise RoleResolutionError(
                         alias,
                         None,
-                        kind,
+                        None,
                         "Alias list element is not bound",
                         message=f"${alias}[{index}] element {value!r} links to an unbound alias",
                     )
                 names.append(name)
             return names
-        return self._scalar_name(alias, point, value=row.value, kind=kind)
+        return self._scalar_name(alias, point, value=row.value)
 
     def _scalar_name(
         self,
@@ -291,14 +268,13 @@ class AliasTable:
         point: ParameterDocument | ParameterContent,
         *,
         value: str,
-        kind: str | None,
     ) -> str | None:
         chain = self._link_chain(alias, value=value)
         name = chain[-1].row.value
         if isinstance(name, list):
             if not name:
                 return None
-            raise _list_error(alias, kind)
+            raise _list_error(alias)
         if not name:
             return None
         # Read each link's field outward, from the root's name back to alias.
@@ -326,24 +302,6 @@ class AliasTable:
                     f"name a component or device (link in ${referring_alias})",
                 )
             name = target
-        component_kind = None
-        if kind is not None:
-            if isinstance(point, ParameterContent):
-                component_kind = point.component_kind(name)
-            else:
-                component = point.components.get(name)
-                component_kind = None if component is None else component.kind
-        if kind is not None and (
-            component_kind is None or not fnmatchcase(component_kind, kind)
-        ):
-            raise RoleResolutionError(
-                alias,
-                None,
-                kind,
-                f"Alias targets wrong-kind component {name!r}",
-                message=f"${alias} resolves to {name!r}, which is not a "
-                f"component of kind {kind!r}",
-            )
         return name
 
     def _link_chain(
@@ -391,11 +349,11 @@ def _walk_links(
         yield step
 
 
-def _list_error(alias: str, kind: str | None) -> RoleResolutionError:
+def _list_error(alias: str) -> RoleResolutionError:
     return RoleResolutionError(
         alias,
         None,
-        kind,
+        None,
         "Alias is a list",
         message=f"${alias} is a list; this consumer requires one component or device name",
     )

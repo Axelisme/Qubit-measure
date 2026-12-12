@@ -2,17 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from types import MappingProxyType
 
 from zcu_tools.resources.document_names import PARAMETERS_FILENAME
 from zcu_tools.resources.record_table import JsonlRecordTable
 
 from ._path_segments import validate_path_segment
-from .aliases import AliasValue
 from .ledger import RecordsLedger
 from .parameter_view import ParameterView
 from .save_layout import SaveLayout
@@ -28,8 +25,6 @@ class StorageBinding:
     description is the selected parameter document's cached text or None.
     result_path and database_path are absolute entry directories, not roots.
     ledger is a RecordsLedger bound to that entry's records directory, created on first append if absent.
-    roles is a detached mapping of captured aliases to scalar names or ordered lists;
-    resource capture starts empty and a GUI capture can attach its alias projection.
     """
 
     entry_name: str
@@ -38,7 +33,6 @@ class StorageBinding:
     result_path: Path
     database_path: Path
     ledger: RecordsLedger
-    roles: Mapping[str, AliasValue]
 
 
 @dataclass(frozen=True)
@@ -162,5 +156,4 @@ def capture_storage(view: ParameterView) -> StorageBinding:
         result_path=result_path,
         database_path=database_path,
         ledger=RecordsLedger(result_path / "records"),
-        roles=MappingProxyType({}),
     )
