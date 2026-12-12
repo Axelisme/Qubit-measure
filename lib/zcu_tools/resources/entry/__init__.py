@@ -1,6 +1,7 @@
 """Explicit-root parameter containers, independent of legacy context services."""
 
 from ._path_segments import validate_path_segment
+from .alias_reference import AliasReference as AliasReference
 from .documents import DocumentSet as DocumentSet
 from .errors import (
     DestinationExistsError,

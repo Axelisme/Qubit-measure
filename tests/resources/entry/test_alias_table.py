@@ -173,6 +173,21 @@ def test_invalid_replacements_preserve_the_complete_old_table(
     assert table.resolve("qubit", point) == "Q1"
 
 
+def test_stored_list_selects_its_link_dependencies_without_validating_other_rows(
+    point: ParameterDocument,
+) -> None:
+    table = AliasTable.from_content(
+        {
+            "qubit": "Q1",
+            "unused": {"not": "a binding"},
+            "resonator": "$qubit.partner",
+            "participants": ["$resonator.partner", "$qubit.partner"],
+        }
+    )
+
+    assert table.resolve_value("participants", point) == ["A1", "R1"]
+
+
 def test_unused_unbound_or_bad_rows_do_not_prevent_other_alias_reads(
     point: ParameterDocument,
 ) -> None:

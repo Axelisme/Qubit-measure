@@ -6,6 +6,7 @@ from pathlib import Path
 
 from zcu_tools.resources.parameter_schema import ParameterSchemaPolicy
 
+from .alias_reference import is_public_identifier
 from .errors import UnknownKindError
 from .schema import ComponentSchema
 
@@ -25,7 +26,7 @@ class RoleRegistry:
 
     def register(self, name: str, spec: RoleSpec) -> None:
         """Register a unique public role name; invalid declarations reserve nothing."""
-        if not name.isidentifier() or name.startswith("_") or name == "components":
+        if not is_public_identifier(name) or name == "components":
             raise ValueError(f"Invalid role name {name!r}")
         if name in self._roles:
             raise ValueError(f"Role {name!r} is already registered")

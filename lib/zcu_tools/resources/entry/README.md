@@ -158,9 +158,13 @@ Inherit 和 clone 保留參數值、metadata、`general.ext`、其他未修改�
 
 解析失敗用 [RoleResolutionError](#roleresolutionerror)。訊息指名 `$alias`。缺列時要求在 Aliases 新增，未綁時要求綁定；鏈停在空列時指出那一列。欄位缺失、不是名稱和 kind 不符各有診斷。`reason` 供 caller 比對，例如 `Unknown alias`、`Alias is not bound`。清單內未綁元素另用 `Alias list element is not bound`；領域預設只能對缺列或空 binding 回退，不能對壞元素回退。
 
+### AliasReference
+
+`zcu_tools.resources.entry.AliasReference.parse("$qubit.resonator.freq")` 回傳 `alias="qubit"` 和 `path="resonator.freq"`。裸 `$qubit` 的 `path` 為空字串。Alias 根須是公開識別字；有 path 時各段不可為空。Parser 不查 binding 或欄位。用於 [AliasTable](#aliastable) 的連結另要求欄位，且每段都須是公開識別字。
+
 ### AliasSyntaxError
 
-`zcu_tools.resources.entry.errors.AliasSyntaxError` 繼承 `ValueError`。它表示 [AliasTable](#aliastable) 的整表語法或順序錯誤，不是 YAML 格式錯或查值時的未綁錯。它不含 GUI reason code，見 [GUI 轉譯](../../gui/session/README.md#alias-的工作焦點)。
+`zcu_tools.resources.entry.errors.AliasSyntaxError` 繼承 `ValueError`。它表示 [AliasReference](#aliasreference) 的文字格式錯誤，或 [AliasTable](#aliastable) 的整表語法或順序錯誤。它不是 YAML 格式錯或查值時的未綁錯，也不含 GUI reason code，見 [GUI 轉譯](../../gui/session/README.md#alias-的工作焦點)。
 
 ### load_entry_template
 

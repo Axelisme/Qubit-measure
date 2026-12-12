@@ -31,6 +31,7 @@ from zcu_tools.resources.context.library import (
 )
 from zcu_tools.resources.document_store import DocumentValue
 from zcu_tools.resources.entry import (
+    AliasReference,
     ComponentSchema,
     ParameterContent,
     RoleResolutionError,
@@ -540,21 +541,19 @@ class DocumentSetCapture:
         """
         self._ensure_readable("point")
         if path.startswith("$"):
-            alias, separator, suffix = path[1:].partition(".")
-            if not alias or (separator and not suffix):
-                raise ValueError(f"Expected $alias or $alias.path: {path!r}")
-            name = self._alias_value(alias)
+            reference = AliasReference.parse(path)
+            name = self._alias_value(reference.alias)
             if isinstance(name, list):
                 raise RoleResolutionError(
-                    alias,
+                    reference.alias,
                     None,
                     None,
                     "Alias is a list",
-                    message=f"${alias} is a list; a path requires one component or device name",
+                    message=f"${reference.alias} is a list; a path requires one component or device name",
                 )
-            if not separator:
+            if not reference.path:
                 return name
-            return resolve_path(self._point, f"{name}.{suffix}")
+            return resolve_path(self._point, f"{name}.{reference.path}")
         return resolve_path(self._point, path)
 
     def _alias_value(self, alias: str) -> AliasValue:
@@ -665,7 +664,7 @@ class DocumentSetCapture:
         module slots raise ModuleSlotError naming the slot path.
         """
         if path.startswith("$") and "." not in path:
-            return self._alias_lookup(path[1:])
+            return self._alias_lookup(AliasReference.parse(path).alias)
         resolved = self.resolve_path(path)
         library_path = self._library_path(resolved)
         if library_path is not None:
@@ -697,7 +696,7 @@ class DocumentSetCapture:
         propagate unchanged.
         """
         if path.startswith("$") and "." not in path:
-            return self._alias_lookup(path[1:])
+            return self._alias_lookup(AliasReference.parse(path).alias)
         resolved = self.resolve_path(path)
         parts = resolved.split(".")
         if (
