@@ -615,8 +615,8 @@ route that uses the target family throughout is a control, not a competitor.
 | `single_tone_gate` | Adds `feature_single_tone_gate_long_reuse` to the default set. |
 | `single_tone_rwa` | Reuses `feature_single_plateau_biased`. |
 | `multitone_rwa` | Adds `feature_multitone_rwa_integer_long_pair` to the default set. |
-| `dyson` | No advantage found. All three qualified candidates lost on time and remain index-only. The user has not decided whether to retain the family. |
-| `floquet` | No advantage found. The guard refused all three candidates; no new row. The user has not decided whether to retain the family. |
+| `dyson` | No advantage row found. Scene investigation pending before any deletion decision. All three candidates qualified but were slower and remain index-only. |
+| `floquet` | No advantage row found. Scene investigation pending before any deletion decision. The guard refused all three candidates, so no row was added. |
 
 [Family advantage scenes](data/family_pareto/README.md#family-優勢場景)
 records the coordinates and measurements. The baseline rows and summaries

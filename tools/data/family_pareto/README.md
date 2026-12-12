@@ -65,7 +65,7 @@ Single 與 integer 分別使用 40 native／21 retained 和 80 native／20 retai
 
 ## Family 優勢場景
 
-優勢比較沿用原始場景或追加新列，不改原始基線的 pin 與量表。新列是否進預設集合以 `PARETO_DEFAULT_NAMES` 為準。這批 10 族中，3 族沿用原始列，5 族新增預設列。`dyson` 與 `floquet` 未找到優勢場景，待使用者裁定。
+優勢比較沿用原始場景或追加新列，不改原始基線的 pin 與量表。新列是否進預設集合以 `PARETO_DEFAULT_NAMES` 為準。這批 10 族中，3 族沿用原始列，5 族新增預設列。`dyson` 與 `floquet` 未找到優勢列，刪除前待場景調查。現有結果見[下方的候選比較](#未找到優勢場景)。
 
 - `shaped_sambe` 沿用 `feature_single_shaped_long`。原始基線的 `first_evolve` 比合格對手 `dop853` 快 559.8× CPU、559.7× wall。補量的同 VM A/A 最大差都是 2.6%，預設選路的 52 段全走 `shaped_sambe`。補量的 `dop853` 超過 300 s 限時，速度比取自原始基線的同版配對。
 - `period_table` 的預設庫列為 `feature_period_table_band_reuse`。Integer 的 0→3 零失諧載波為 7.241842 GHz，96 點各一段 16 ns Gaussian，耦合由 0.50 降至 0.43 MHz，循環 8 種 σ 並改變 shot 原點相位。各點在同一次 acquire 共用同一 gain band 的周期表。`first_evolve` CPU/wall 中位為 1.690／1.691 s，固定 `shaped_sambe` 為 2.862／2.863 s，不限 family 的預設選路也走 `shaped_sambe`，為 2.714／2.716 s。固定 `dop853` 合格且更慢，`single_tone_gate` 未過 guard，`gate_cache` 僅作歷史對照。同 VM A/A 最大差 0.66%／0.65%，`period_table` 的完整末態差為 7.74e-7。
