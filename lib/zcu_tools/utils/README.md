@@ -11,6 +11,8 @@
 Package 初始化不載入 QICK。`format_obj` 在 caller 呼叫時才載入 QickParam，保留其
 既有字串轉換；通用數值 helper 與 `deepupdate` 不要求 QICK。
 
+套件定位見 [ADR-0072〈模組定位〉](../../../docs/adr/0072-module-boundaries.md#模組定位)。
+
 ## Session logging
 
 `utils.logging_setup.setup_session_logging` 設定程序的 stderr 與 session log。
@@ -21,8 +23,9 @@ stderr 一律寫 WARNING 以上，即使不產生檔案。此 helper 不寫 stdo
 
 `session_log_path` 依呼叫端指定的 `group` 與 `app_name` 在
 `<log_root>/logs/<group>/<app_name>/` 產生帶時間戳的路徑。
-開檔前，`purge_old_logs` 保留最新的 `retain` 份既有 log，預設 10 份。
-若指定 `log_file`，helper 直接使用該路徑，不清除舊檔。
+開啟預設檔案前，`purge_old_logs` 嘗試刪除最新 `retain` 份以外的既有 log，預設保留 10 份。
+刪除時遇到 `OSError` 就略過該檔，因此舊檔可能超過此數量。
+若指定 `log_file`，helper 直接使用該路徑並跳過舊檔清理。兩種路徑都以 `w` 模式開啟，清空既有內容。
 同一程序再次設定 logging 時，只替換 helper 自己安裝的 handlers。
 
 ## User cache root

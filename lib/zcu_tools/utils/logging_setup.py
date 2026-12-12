@@ -35,10 +35,11 @@ def session_log_path(log_root: Path, group: str, app_name: str) -> Path:
 
 
 def purge_old_logs(log_dir: Path, retain: int) -> None:
-    """Delete all but the newest ``retain`` ``*.log`` files in ``log_dir``.
+    """Try to delete all but the newest ``retain`` ``*.log`` files in ``log_dir``.
 
-    Recency is decided by the sortable timestamped filename (newest sorts last),
-    so this needs no stat calls. ``retain`` must be >= 1 (Fast Fail).
+    Recency follows filename order (newest sorts last). Raise ValueError if
+    ``retain`` is less than 1. Skip files whose deletion raises OSError, such as
+    files held open on Windows, so retention is best effort.
     """
     if retain < 1:
         raise ValueError(f"retain must be >= 1, got {retain}")
@@ -94,10 +95,15 @@ def setup_session_logging(  # noqa: PLR0913
     """Configure process-wide session logging and replace prior managed handlers.
 
     The default file is timestamped under ``<log_root>/logs/<group>/<app_name>/``.
-    ``group`` and ``app_name`` name the directories; before opening the file,
-    keep the newest ``retain`` existing logs (must be at least 1). An explicit
-    ``log_file`` is used verbatim and skips retention. Directory and file
+    ``group`` and ``app_name`` name the directories. Before opening the default
+    path, try to purge all but the newest ``retain`` existing logs (at least 1).
+    An explicit ``log_file`` is used verbatim and skips retention. Open either
+    path in mode "w", truncating any existing file. Directory and file
     creation errors propagate.
+
+    Set the root logger to DEBUG. When file logging is enabled, also set every
+    logger named in ``debug_namespaces`` to DEBUG. Those levels affect other
+    handlers as well.
 
     For records that reach root, the file writes DEBUG and above from
     ``debug_namespaces`` and their descendants, and WARNING and above from

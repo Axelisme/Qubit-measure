@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 
+# ADR-0072 keeps this module free of Qt and GUI state for external callers.
 @dataclass
 class FluxPickResult:
     """Accepted device-axis line positions and period for measure analysis.

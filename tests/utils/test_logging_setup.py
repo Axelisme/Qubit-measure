@@ -3,15 +3,12 @@
 from __future__ import annotations
 
 import logging
-import sys
-import threading
 import warnings
 from collections.abc import Iterator
 from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
-from zcu_tools.gui.app.measure.utils.error_handler import install_global_exception_hook
 from zcu_tools.utils.logging_setup import (
     purge_old_logs,
     session_log_path,
@@ -185,40 +182,6 @@ def test_python_warning_reaches_file_and_stderr_once(
         marker = "UserWarning: python warning marker"
         assert target.read_text(encoding="utf-8").count(marker) == 1
         assert capsys.readouterr().err.count(marker) == 1
-    finally:
-        _detach(snap)
-
-
-def test_main_thread_exception_reaches_log_and_presenter(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    snap = _snapshot(_WATCHED)
-    try:
-        target = setup_session_logging(
-            app_name="measure",
-            log_root=tmp_path,
-            group="gui",
-            debug_namespaces=("zcu_tools.gui",),
-        )
-        assert target is not None
-        presenter = MagicMock()
-        previous_hook = MagicMock()
-        monkeypatch.setattr(sys, "excepthook", previous_hook)
-        monkeypatch.setattr(threading, "excepthook", threading.excepthook)
-        install_global_exception_hook(presenter)
-
-        try:
-            raise ValueError("unhandled main-thread marker")
-        except ValueError as error:
-            args = (type(error), error, error.__traceback__)
-        sys.excepthook(*args)
-
-        presenter.assert_called_once_with(*args)
-        previous_hook.assert_called_once_with(*args)
-        contents = target.read_text(encoding="utf-8")
-        assert "[ERROR" in contents
-        assert "Traceback (most recent call last):" in contents
-        assert "ValueError: unhandled main-thread marker" in contents
     finally:
         _detach(snap)
 

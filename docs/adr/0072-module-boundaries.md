@@ -52,7 +52,8 @@ GUI remote 契約（`gui.remote`、`gui.app.<app>.remote`）由 [[0068]] 管轄�
 Measure adapter 與在 MCP 程序執行的 lab recipe 共用 `gui.app.measure.core.FluxPickResult`，因為選線結果只服務 Measure 流程。
 MCP bridge 共用的 framing 留在 `gui.remote`。CPMG recipe 使用 `gui.form_adapter.log_points.PositiveLogIntegerPoints` 定義對數間距的脈衝數。
 
-**邊界。** 需要更多除錯資訊就補 manifest，不為了重播重建舊數值路徑。設定與機制的分工見[下一節](#框架機制與模型參數)。
+**邊界。** 中性物件的放置是全 repo 的長期規則；GUI remote 契約由 [[0068]] 管轄，已有 Qt-free import contract 的 Form 框架子模組視同 app 的 `core`。
+需要更多除錯資訊就補 manifest，不為了重播重建舊數值路徑。設定與機制的分工見[下一節](#框架機制與模型參數)。
 
 **否決的選項。**
 
