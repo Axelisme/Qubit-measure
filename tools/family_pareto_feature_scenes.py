@@ -29,6 +29,9 @@ SINGLE_SLOW_CONSTANT = "feature_single_slow_constant"
 INTEGER_CONSTANT_PAIR = "feature_integer_constant_pair"
 INTEGER_SHAPED_OVERLAP = "feature_integer_shaped_overlap"
 PERIOD_TABLE_BAND_REUSE = "feature_period_table_band_reuse"
+COMMON_FRAME_SAME_PORT = "feature_common_frame_same_port"
+MULTITONE_GATE_PHASE_REUSE = "feature_multitone_gate_phase_reuse"
+SINGLE_TONE_GATE_LONG_REUSE = "feature_single_tone_gate_long_reuse"
 DYSON_DETUNING_SWEEP = "feature_dyson_detuning_sweep"
 
 _PLATEAU_FAMILIES = ("dyson", "single_tone_rwa", "floquet_period", "t6")
@@ -51,6 +54,7 @@ class _FixedFluxonium:
     noise: FluxoniumNoise
     purcell_resonator: DispersiveResonator
     charge_drive_ghz_per_gain: float
+    ports: tuple[str, ...] = ("charge",)
 
     def source(self) -> ModelSource:
         model = SingleFluxoniumModel(
@@ -60,15 +64,18 @@ class _FixedFluxonium:
             retained_levels=self.retained_levels,
             temperature_k=self.temperature_k,
         )
-        drive = DriveSource(
-            "charge", self.charge_drive_ghz_per_gain * model.charge_operator()
-        )
+        operator = self.charge_drive_ghz_per_gain * model.charge_operator()
+        drives = tuple(DriveSource(port, operator) for port in self.ports)
         return model.model_source(
-            (drive,), noise=self.noise, resonator=self.purcell_resonator
+            drives, noise=self.noise, resonator=self.purcell_resonator
         )
 
     def manifest(self) -> dict[str, object]:
-        return {**asdict(self), "initial_density": "DC Gibbs"}
+        metadata = asdict(self)
+        if self.ports == ("charge",):
+            # A single charge port is implicit in the existing frozen metadata.
+            del metadata["ports"]
+        return {**metadata, "initial_density": "DC Gibbs"}
 
 
 _SINGLE = _FixedFluxonium(
@@ -505,6 +512,160 @@ def period_table_band_reuse_input() -> Input:
     )
 
 
+def common_frame_same_port_input() -> Input:
+    """Declare one 32 ns pair of constant 0→1 tones sharing an Integer drive port.
+
+    Both phases are zero at the shot origin. Build returns a fresh owned source;
+    model and timing errors propagate.
+    """
+    duration_ns = 32.0
+    transition = (0, 1)
+    couplings_ghz = (0.0005, 0.00005)
+    detunings_ghz = (0.0, 0.05)
+    pulses = tuple(
+        FeaturePulse(
+            "charge", transition, coupling, detuning, 0.0, 0.0, duration_ns, _CONSTANT
+        )
+        for coupling, detuning in zip(couplings_ghz, detunings_ghz, strict=True)
+    )
+    item = _direct_scene(
+        COMMON_FRAME_SAME_PORT,
+        "common_frame admits a weak 32 ns Integer plateau pair on one port; "
+        "its shared rotating frame avoids stepping at the carrier",
+        _INTEGER,
+        (pulses,),
+        duration_ns,
+        {
+            family: {family: (1, duration_ns)}
+            for family in ("common_frame", "floquet", "dop853")
+        },
+    )
+    return replace(
+        item,
+        manifest={
+            **item.manifest,
+            "comparison_mode": "first_evolve",
+            "transition": transition,
+            "port": "charge",
+            "couplings_ghz": couplings_ghz,
+            "detunings_ghz": detunings_ghz,
+            "envelope": "constant",
+            "shot_origin_phases_rad": (0.0, 0.0),
+        },
+    )
+
+
+def multitone_gate_phase_reuse_input() -> Input:
+    """Declare 192 shots of two short Gaussian Integer tones on distinct ports.
+
+    The ports drive the same charge operator. Each shot has different
+    shot-origin phases; the two carriers and shapes are fixed. Build returns a
+    fresh owned source; model and timing errors propagate.
+    """
+    duration_ns, sigma_ns, knots, point_count = 24.0, 6.0, 33, 192
+    transition, coupling_ghz = (0, 1), 0.0025
+    ports = ("charge", "charge_2")
+    detunings_ghz = (0.0, 0.05)
+    phase_steps_rad = (2.39996322, 3.51296322)
+    envelope = _gaussian(duration_ns, sigma_ns, knots)
+    points = tuple(
+        tuple(
+            FeaturePulse(
+                port,
+                transition,
+                coupling_ghz,
+                detuning,
+                (index * phase_step) % tau,
+                0.0,
+                duration_ns,
+                envelope,
+            )
+            for port, detuning, phase_step in zip(
+                ports, detunings_ghz, phase_steps_rad, strict=True
+            )
+        )
+        for index in range(point_count)
+    )
+    item = _direct_scene(
+        MULTITONE_GATE_PHASE_REUSE,
+        "multitone_gate admits 24 ns Integer Gaussian pairs with 2.5 MHz coupling; "
+        "192 shots amortize one phase grid",
+        replace(_INTEGER, ports=ports),
+        points,
+        duration_ns,
+        {
+            family: {family: (point_count, point_count * duration_ns)}
+            for family in ("multitone_gate", "dop853")
+        },
+    )
+    return replace(
+        item,
+        manifest={
+            **item.manifest,
+            "comparison_mode": "first_evolve",
+            "transition": transition,
+            "coupling_ghz": coupling_ghz,
+            "detunings_ghz": detunings_ghz,
+            "point_count": point_count,
+            "envelope": {"shape": "Gaussian", "sigma_ns": sigma_ns, "knots": knots},
+            "shot_origin_phase_steps_rad": phase_steps_rad,
+        },
+    )
+
+
+def single_tone_gate_long_reuse_input() -> Input:
+    """Declare 96 phase-scanned 384 ns resonant 0→1 Gaussian Integer shots.
+
+    Each point starts from DC Gibbs and shares one waveform with a different
+    shot-origin carrier phase. Build returns a fresh owned source; model and
+    timing errors propagate.
+    """
+    duration_ns, sigma_ns, knots, point_count = 384.0, 96.0, 33, 96
+    transition, coupling_ghz = (0, 1), 0.0005
+    phase_step_rad = 2.39996322
+    envelope = _gaussian(duration_ns, sigma_ns, knots)
+    points = tuple(
+        (
+            FeaturePulse(
+                "charge",
+                transition,
+                coupling_ghz,
+                0.0,
+                (index * phase_step_rad) % tau,
+                0.0,
+                duration_ns,
+                envelope,
+            ),
+        )
+        for index in range(point_count)
+    )
+    item = _direct_scene(
+        SINGLE_TONE_GATE_LONG_REUSE,
+        "single_tone_gate admits weak 384 ns resonant Integer Gaussians; "
+        "96 independent shot phases amortize the same shaped gate",
+        _INTEGER,
+        points,
+        duration_ns,
+        {
+            family: {family: (point_count, point_count * duration_ns)}
+            for family in ("single_tone_gate", "shaped_sambe", "period_table", "dop853")
+        },
+    )
+    return replace(
+        item,
+        manifest={
+            **item.manifest,
+            "comparison_mode": "first_evolve",
+            "transition": transition,
+            "coupling_ghz": coupling_ghz,
+            "detuning_ghz": 0.0,
+            "point_count": point_count,
+            "envelope": {"shape": "Gaussian", "sigma_ns": sigma_ns, "knots": knots},
+            "shot_origin_phase_step_rad": phase_step_rad,
+        },
+    )
+
+
 def dyson_detuning_sweep_input() -> Input:
     """Declare 96 weak, off-resonant 32 ns Single plateaus for first_evolve.
 
@@ -555,3 +716,21 @@ def dyson_detuning_sweep_input() -> Input:
             "shot_origin_phase_step_rad": phase_step_rad,
         },
     )
+
+
+FLUXONIUM_FEATURE_BUILDERS = {
+    SINGLE_SHAPED_LONG: single_shaped_long_input,
+    SINGLE_PLATEAU_LONG: single_plateau_long_input,
+    SINGLE_PLATEAU_BIASED: single_plateau_biased_input,
+    SINGLE_SHAPED_PHASE_ORDER: single_shaped_phase_order_input,
+    SINGLE_SLOW_CONSTANT: single_slow_constant_input,
+    INTEGER_CONSTANT_PAIR: integer_constant_pair_input,
+    INTEGER_SHAPED_OVERLAP: integer_shaped_overlap_input,
+    PERIOD_TABLE_BAND_REUSE: period_table_band_reuse_input,
+}
+FLUXONIUM_ADVANTAGE_CANDIDATES = {
+    COMMON_FRAME_SAME_PORT: common_frame_same_port_input,
+    MULTITONE_GATE_PHASE_REUSE: multitone_gate_phase_reuse_input,
+    SINGLE_TONE_GATE_LONG_REUSE: single_tone_gate_long_reuse_input,
+    DYSON_DETUNING_SWEEP: dyson_detuning_sweep_input,
+}

@@ -8,6 +8,7 @@ from zcu_tools.simulate.evolution import (
     ModelSource,
     SecularDrive,
     SecularModel,
+    TimelineBatch,
     segment_spans,
 )
 
@@ -127,6 +128,93 @@ def test_period_table_band_reuse_builds_independent_resonant_gaussians() -> None
         env.identity for env in envelopes[:8]
     ] * 12
     np.testing.assert_array_equal(envelopes[0].sample_ns, np.linspace(0, 16, 33))
+    np.testing.assert_allclose(
+        envelopes[0].samples[[0, 16, 32]], [0.1353352832366127, 1, 0.1353352832366127]
+    )
+
+
+def _built_feature(name: str) -> tuple[SecularModel, TimelineBatch]:
+    (item,) = make_real_inputs(name)
+    scene = item.build()
+    with closing(scene.source):
+        return scene.source.model((0,)), scene.batch
+
+
+def test_common_frame_builds_two_same_port_plateaus_at_the_shot_origin() -> None:
+    model, batch = _built_feature("feature_common_frame_same_port")
+    pump, probe = batch.tracks
+    (drive,) = model.drives
+    assert pump.port == probe.port == drive.name == "charge"
+    matrix_element = abs(drive.in_phase_ghz[1, 0] + 1j * drive.quadrature_ghz[1, 0]) / 2
+    np.testing.assert_allclose(
+        [pump.amplitude[0] * matrix_element, probe.amplitude[0] * matrix_element],
+        [0.0005, 0.00005],
+    )
+    gap = model.energies_ghz[1] - model.energies_ghz[0]
+    np.testing.assert_allclose(
+        [pump.frequency_ghz[0] - gap, probe.frequency_ghz[0] - gap],
+        [0.0, 0.05],
+        atol=1e-12,
+    )
+    assert segment_spans(batch) == (((0, 32),),)
+    for track in (pump, probe):
+        np.testing.assert_array_equal(track.phase_rad, [0.0])
+        assert track.envelopes[track.envelope_index[0]].kind == "constant"
+
+
+def test_multitone_gate_builds_phase_scanned_gaussians_on_distinct_ports() -> None:
+    model, batch = _built_feature("feature_multitone_gate_phase_reuse")
+    np.testing.assert_array_equal(batch.points, np.arange(192))
+    assert segment_spans(batch) == (((0, 24),),) * 192
+    assert tuple(track.port for track in batch.tracks) == ("charge", "charge_2")
+    gap = model.energies_ghz[1] - model.energies_ghz[0]
+
+    for track, drive, detuning, phases in zip(
+        batch.tracks,
+        model.drives,
+        (0.0, 0.05),
+        ((0.0, 2.39996322, 6.003632903069786), (0.0, 3.51296322, 4.958332458963824)),
+        strict=True,
+    ):
+        assert track.port == drive.name
+        matrix_element = (
+            abs(drive.in_phase_ghz[1, 0] + 1j * drive.quadrature_ghz[1, 0]) / 2
+        )
+        np.testing.assert_allclose(track.amplitude * matrix_element, 0.0025)
+        np.testing.assert_allclose(track.frequency_ghz - gap, detuning, atol=1e-12)
+        np.testing.assert_allclose(track.phase_rad[[0, 1, -1]], phases, atol=1e-12)
+        assert len(np.unique(track.phase_rad)) == 192
+        envelopes = [track.envelopes[i] for i in track.envelope_index]
+        assert len({env.identity for env in envelopes}) == 1
+        np.testing.assert_array_equal(envelopes[0].sample_ns, np.linspace(0, 24, 33))
+        np.testing.assert_allclose(
+            envelopes[0].samples[[0, 16, 32]],
+            [0.1353352832366127, 1, 0.1353352832366127],
+        )
+
+
+def test_single_tone_gate_builds_long_resonant_gaussians_with_distinct_phases() -> None:
+    model, batch = _built_feature("feature_single_tone_gate_long_reuse")
+    (track,) = batch.tracks
+    (drive,) = model.drives
+    assert track.port == drive.name == "charge"
+    matrix_element = abs(drive.in_phase_ghz[1, 0] + 1j * drive.quadrature_ghz[1, 0]) / 2
+    np.testing.assert_allclose(track.amplitude * matrix_element, 0.0005)
+    np.testing.assert_allclose(
+        track.frequency_ghz,
+        model.energies_ghz[1] - model.energies_ghz[0],
+        atol=1e-12,
+        rtol=0,
+    )
+    np.testing.assert_array_equal(batch.points, np.arange(96))
+    assert segment_spans(batch) == (((0, 384),),) * 96
+    np.testing.assert_allclose(
+        track.phase_rad[[0, 1, 95]], [0, 2.39996322, 1.8018348415349124]
+    )
+    assert len(np.unique(track.phase_rad)) == 96
+    envelopes = [track.envelopes[i] for i in track.envelope_index]
+    assert len({env.identity for env in envelopes}) == 1
+    np.testing.assert_array_equal(envelopes[0].sample_ns, np.linspace(0, 384, 33))
     np.testing.assert_allclose(
         envelopes[0].samples[[0, 16, 32]], [0.1353352832366127, 1, 0.1353352832366127]
     )
