@@ -59,12 +59,13 @@ class ReadoutChainT1Report(RecipeReport):
 async def readout_chain_t1(
     session: RecipeSession, inputs: ReadoutChainT1Inputs
 ) -> ReadoutChainT1Report:
-    """Sweep the wait in cycles of eight wait–read–read segments and save 49 sums and their counts.
+    """Sweep the wait in cycles of eight wait–read–read segments without a qubit drive.
 
-    Open Readout-chain T1 for the qubit. Omitted fields keep Form values;
-    explicit null passes to the field owner. Points → Expts sets the sample
-    count. Invalid Form values stop before acquisition. Write only confirmed
-    proposals; save the completed Run even if analysis has no result.
+    Omitted fields keep Form values; explicit null passes to the field owner.
+    Points → Expts sets the number of waits. Invalid Form values stop before
+    acquisition. Analyze reports T1 in µs and thermal populations as fractions,
+    with intervals or bounds. Write only confirmed proposals. Save the 49 sums
+    and their counts even if analysis has no result.
     """
     tab = session.open_tab(
         "readout_chain_t1", target={"qubit": inputs.target}, reuse=inputs.reuse_tab_id

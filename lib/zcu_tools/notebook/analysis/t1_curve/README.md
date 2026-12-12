@@ -4,6 +4,8 @@
 
 Load stage 讀 `samples.csv` 的 `t1_us`，並接收作者提供的 `fluxs` 陣列。每個 flux 按 CSV 列順序對應一筆量測。CSV 不必有 `flux`，即使有也不使用；缺 `freq_mhz`、`t1_err_us` 時補 NaN。未用欄位與 metadata 不影響分析。
 
+Load 不會自動排除 T1 讀出鏈只有上限的樣本。若分析不採用這類點，讀取前篩掉 `t1_upper95_us` 有值的列，並同步移除對應的 `fluxs` 項。
+
 Fluxonium T1 vs. flux 的分析工具：從實測 T1 資料反推各噪聲通道的品質因子 (Q) / 準粒子密度 (x_qp)，並與理論 T1 曲線比對作圖。
 
 ## 單位慣例
