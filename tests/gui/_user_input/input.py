@@ -1,6 +1,6 @@
 """Deliver real Qt events and visible combo/splitter gestures."""
 
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 
 from PyQt6.QtCore import QEvent, QPoint, QPointF, Qt
@@ -111,14 +111,20 @@ def hold_at(
         QApplication.processEvents()
 
 
-def drag_at(window: QWidget, start: QPoint, end: QPoint) -> None:
+def drag_at(
+    window: QWidget,
+    start: QPoint,
+    end: QPoint,
+    *,
+    before_release: Callable[[], None] | None = None,
+) -> None:
     """Left-drag only if both global points are in the same usable target."""
     target = window.childAt(window.mapFromGlobal(start))
     if target is None or not can_interact(target):
         return
     if not target.visibleRegion().contains(target.mapFromGlobal(end)):
         return
-    mouse_drag(target, start, end)
+    mouse_drag(target, start, end, before_release=before_release)
     QApplication.processEvents()
 
 
@@ -166,39 +172,34 @@ def mouse_hover(widget: QWidget, at: QPoint) -> None:
     QCursor.setPos(target)
 
 
-def mouse_drag(widget: QWidget, start: QPoint, end: QPoint) -> None:
-    """Send left press, move and release to a resolved widget at global points."""
-    for kind, point, button, buttons in (
-        (
-            QEvent.Type.MouseButtonPress,
-            start,
-            Qt.MouseButton.LeftButton,
-            Qt.MouseButton.LeftButton,
-        ),
-        (
-            QEvent.Type.MouseMove,
-            end,
-            Qt.MouseButton.NoButton,
-            Qt.MouseButton.LeftButton,
-        ),
-        (
-            QEvent.Type.MouseButtonRelease,
-            end,
-            Qt.MouseButton.LeftButton,
-            Qt.MouseButton.NoButton,
-        ),
-    ):
+def mouse_drag(
+    widget: QWidget,
+    start: QPoint,
+    end: QPoint,
+    *,
+    before_release: Callable[[], None] | None = None,
+) -> None:
+    """Send a left drag to a resolved widget; run the optional observer while held."""
+    left = Qt.MouseButton.LeftButton
+    _mouse_button_event(widget, start, button=left, pressed=True)
+    try:
         QApplication.sendEvent(
             widget,
             QMouseEvent(
-                kind,
-                QPointF(widget.mapFromGlobal(point)),
-                QPointF(point),
-                button,
-                buttons,
+                QEvent.Type.MouseMove,
+                QPointF(widget.mapFromGlobal(end)),
+                QPointF(end),
+                Qt.MouseButton.NoButton,
+                left,
                 Qt.KeyboardModifier.NoModifier,
             ),
         )
+        if before_release is not None:
+            QApplication.processEvents()
+            before_release()
+    finally:
+        if is_live_widget(widget):
+            _mouse_button_event(widget, end, button=left, pressed=False)
 
 
 def mouse_double_click(widget: QWidget, at: QPoint) -> None:

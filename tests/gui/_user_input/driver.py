@@ -157,9 +157,21 @@ class ComponentDriver:
         """Hold at global logical coordinates and release on exit, even on error."""
         return input.hold_at(self._window, QPoint(x, y), button=button)
 
-    def drag_at(self, start: tuple[int, int], end: tuple[int, int]) -> None:
-        """Left-drag between global logical points on one usable target."""
-        input.drag_at(self._window, QPoint(*start), QPoint(*end))
+    def drag_at(
+        self,
+        start: tuple[int, int],
+        end: tuple[int, int],
+        *,
+        before_release: Callable[[], None] | None = None,
+    ) -> None:
+        """Left-drag on one usable target, optionally observing after motion.
+
+        Before release, flush Qt events and call before_release if supplied.
+        Release the mouse even if that observer raises.
+        """
+        input.drag_at(
+            self._window, QPoint(*start), QPoint(*end), before_release=before_release
+        )
 
     def window_size(self) -> QSize:
         """Read the shown window's client width/height in device-independent pixels.

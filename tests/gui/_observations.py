@@ -142,6 +142,9 @@ class PlotAxesObservation:
     xlim: tuple[float, float]  # Displayed horizontal data limits.
     ylim: tuple[float, float]  # Displayed vertical data limits.
     annotations: tuple[str, ...]  # Visible nonempty text artists on these axes.
+    image_limits: tuple[
+        tuple[float | None, float | None], ...
+    ] = ()  # Visible color limits.
 
 
 @dataclass(frozen=True)

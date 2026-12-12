@@ -150,6 +150,81 @@ def test_source1_nfa_threshold_rejection_and_window_points(
     assert picker.observe(object_name=_FINISH).fully_visible
 
 
+@pytest.mark.parametrize(
+    ("tab", "button", "field", "changed", "untouched_tab", "untouched_field", "other"),
+    [
+        (
+            "Signal",
+            "Reset signal processing",
+            "sg_window_mhz",
+            "35",
+            "Source 1",
+            "source1_max_fwhm_mhz",
+            "31",
+        ),
+        (
+            "Source 1",
+            "Reset source 1",
+            "source1_max_fwhm_mhz",
+            "31",
+            "Source 2",
+            "clip",
+            "2",
+        ),
+        ("Source 2", "Reset source 2", "clip", "2", "Signal", "sg_window_mhz", "35"),
+        (
+            "Display",
+            "Reset merge",
+            "min_spacing_mhz",
+            "25",
+            "Signal",
+            "sg_window_mhz",
+            "35",
+        ),
+    ],
+)
+def test_reset_changes_only_its_group_in_one_undo_step(
+    picker: ComponentDriver,
+    tmp_path: Path,
+    tab: str,
+    button: str,
+    field: str,
+    changed: str,
+    untouched_tab: str,
+    untouched_field: str,
+    other: str,
+) -> None:
+    _ready(picker)
+    field = f"fluxdep.picker.{field}"
+    untouched_field = f"fluxdep.picker.{untouched_field}"
+    picker.select_tab(untouched_tab)
+    picker.screenshot(tmp_path / "01-other-group-selected.png")
+    picker.enter_text(value=other, object_name=untouched_field)
+    _ready(picker)
+    picker.screenshot(tmp_path / "02-other-group-edited.png")
+    picker.select_tab(tab)
+    picker.screenshot(tmp_path / "03-reset-group-selected.png")
+    default = _number(picker, field)
+    picker.enter_text(value=changed, object_name=field)
+    _ready(picker)
+    picker.screenshot(tmp_path / "04-reset-group-edited.png")
+    assert _number(picker, field) == float(changed) != default
+    picker.click(button)
+    _ready(picker)
+    picker.screenshot(tmp_path / "05-group-reset.png")
+    assert _number(picker, field) == default
+    picker.select_tab(untouched_tab)
+    picker.screenshot(tmp_path / "06-other-group-unchanged.png")
+    assert _number(picker, untouched_field) == float(other)
+    picker.click("Undo (Ctrl+Z)")
+    _ready(picker)
+    picker.screenshot(tmp_path / "07-group-undo.png")
+    assert _number(picker, untouched_field) == float(other)
+    picker.select_tab(tab)
+    picker.screenshot(tmp_path / "08-group-edit-restored.png")
+    assert _number(picker, field) == float(changed)
+
+
 def test_parameter_edit_then_immediate_erase_keeps_both_changes(
     picker: ComponentDriver, tmp_path: Path
 ) -> None:

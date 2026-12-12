@@ -289,6 +289,7 @@ def plots(window: QWidget) -> PlotObservation:
                         for t in axes.texts
                         if t.get_visible() and t.get_text()
                     ),
+                    tuple(im.get_clim() for im in axes.images if im.get_visible()),
                 )
             )
     return PlotObservation(tuple(observed))

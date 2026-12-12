@@ -252,7 +252,7 @@ def test_show_options_do_not_change_state_or_create_history(presented) -> None:
     assert actual.mode == before.mode
 
 
-def test_gray_limits_follow_each_sources_threshold_and_prominence(presented) -> None:
+def test_gray_limits_survive_each_sources_threshold_and_prominence(presented) -> None:
     widget, queue, ctrl = presented
     context = ctrl.interactive.current_twotone_pick()
     assert context is not None
@@ -306,9 +306,9 @@ def test_gray_limits_follow_each_sources_threshold_and_prominence(presented) -> 
     update(PeakSourceParams(max_fwhm_mhz=18), 2)
     assert limits() == (0.25, 6.5)
     update(PeakSourceParams(prominence=2.0), 3)
-    assert limits() == pytest.approx((z.threshold - 1.0, z.threshold))
+    assert limits() == (0.25, 6.5)
     update(PeakSourceParams(nfa=z.tests), 4)
-    assert limits() == (0.0, 0.0)
+    assert limits() == (0.25, 6.5)
     # Changing the source 1 scan mask changes the source 2 noise estimate
     # and thus its auto prominence, even without a source 2 parameter edit.
     view = widget.preview_view()
@@ -316,9 +316,7 @@ def test_gray_limits_follow_each_sources_threshold_and_prominence(presented) -> 
     new_s = view.detection.source2
     assert new_s.prominence != s.prominence
     s_button.click()
-    assert limits() == pytest.approx(
-        (new_s.threshold - new_s.prominence / 2, new_s.threshold)
-    )
+    assert limits() == pytest.approx((0.75, s.threshold))
 
 
 def mouse(canvas: FigureCanvasQTAgg, name: str, x: float, y: float) -> MouseEvent:
