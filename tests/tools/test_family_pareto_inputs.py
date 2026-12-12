@@ -57,7 +57,11 @@ def test_default_selection_checks_required_names_before_reading_only_pareto_payl
 
 @pytest.mark.parametrize(
     "candidate",
-    ("feature_period_table_band_reuse", "feature_common_frame_same_port"),
+    (
+        "feature_period_table_band_reuse",
+        "feature_common_frame_same_port",
+        "feature_multitone_gate_phase_reuse",
+    ),
 )
 def test_default_selection_appends_advantage_scene_to_prior_rows(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, candidate: str

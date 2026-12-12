@@ -115,6 +115,7 @@ PARETO_DEFAULT_NAMES = frozenset(
         "b2-ftf-overlap-sampled",
         "feature_period_table_band_reuse",
         "feature_common_frame_same_port",
+        "feature_multitone_gate_phase_reuse",
     }
 )
 

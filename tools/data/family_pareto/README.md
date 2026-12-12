@@ -72,6 +72,8 @@ Single 與 integer 分別使用 40 native／21 retained 和 80 native／20 retai
 
 - `common_frame` 的預設庫列為 `feature_common_frame_same_port`。Integer 的同一 charge port 播放兩個 32 ns 恆幅 0→1 tone。耦合為 0.50／0.05 MHz，失諧為 0／+50 MHz，兩個 shot 原點相位皆為零。`first_evolve` CPU/wall 中位為 0.0205／0.0205 s，比唯一合格對手 DOP853 快 4.68×／4.68×。同 VM A/A 最大差為 11.90%／11.97%，完整末態差為 1.19e-5。預設也走 `common_frame`；`floquet` 超過 300 s 限時。
 
+- `multitone_gate` 的預設庫列為 `feature_multitone_gate_phase_reuse`。Integer 在兩個 port 播放同起迄的 24 ns Gaussian，σ6 ns、33 knots。兩音以 0→1 為準，耦合各 2.5 MHz，失諧為 0／+50 MHz。192 點只改 shot 原點相位，共用一個 phase grid。`first_evolve` CPU/wall 中位為 10.119／10.120 s，比唯一合格對手 DOP853 快 1.737×／1.737×。同 VM A/A 最大差為 1.14%／1.14%，完整末態差為 1.44e-4；預設也走 `multitone_gate`。
+
 ## 歷史場景
 
 下列既有 pin 保留在清單作歷史證據，不在預設庫內。既有摘要按原樣保存，見[歷史量表](../../README.md#historical-tables)。
