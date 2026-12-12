@@ -29,6 +29,7 @@ SINGLE_SLOW_CONSTANT = "feature_single_slow_constant"
 INTEGER_CONSTANT_PAIR = "feature_integer_constant_pair"
 INTEGER_SHAPED_OVERLAP = "feature_integer_shaped_overlap"
 PERIOD_TABLE_BAND_REUSE = "feature_period_table_band_reuse"
+COMMON_FRAME_SAME_PORT = "feature_common_frame_same_port"
 
 _PLATEAU_FAMILIES = ("dyson", "single_tone_rwa", "floquet_period", "t6")
 _SHAPED_FAMILIES = (
@@ -500,5 +501,48 @@ def period_table_band_reuse_input() -> Input:
             "point_count": point_count,
             "envelope": {"shape": "Gaussian", "sigmas_ns": sigmas_ns, "knots": knots},
             "shot_origin_phase_step_rad": phase_step_rad,
+        },
+    )
+
+
+def common_frame_same_port_input() -> Input:
+    """Declare one 32 ns pair of constant 0→1 tones sharing an Integer drive port.
+
+    Both phases are zero at the shot origin. Build returns a fresh owned source;
+    model and timing errors propagate.
+    """
+    duration_ns = 32.0
+    transition = (0, 1)
+    couplings_ghz = (0.0005, 0.00005)
+    detunings_ghz = (0.0, 0.05)
+    pulses = tuple(
+        FeaturePulse(
+            "charge", transition, coupling, detuning, 0.0, 0.0, duration_ns, _CONSTANT
+        )
+        for coupling, detuning in zip(couplings_ghz, detunings_ghz, strict=True)
+    )
+    item = _direct_scene(
+        COMMON_FRAME_SAME_PORT,
+        "common_frame admits a weak 32 ns Integer plateau pair on one port; "
+        "its shared rotating frame avoids stepping at the carrier",
+        _INTEGER,
+        (pulses,),
+        duration_ns,
+        {
+            family: {family: (1, duration_ns)}
+            for family in ("common_frame", "floquet", "dop853")
+        },
+    )
+    return replace(
+        item,
+        manifest={
+            **item.manifest,
+            "comparison_mode": "first_evolve",
+            "transition": transition,
+            "port": "charge",
+            "couplings_ghz": couplings_ghz,
+            "detunings_ghz": detunings_ghz,
+            "envelope": "constant",
+            "shot_origin_phases_rad": (0.0, 0.0),
         },
     )

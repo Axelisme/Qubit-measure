@@ -26,6 +26,7 @@ from zcu_tools.simulators.ftf.environment import FTFSource, ftf, plan_template
 
 from tools.dop853_segment import profile_inputs
 from tools.family_pareto_feature_scenes import (
+    COMMON_FRAME_SAME_PORT,
     INTEGER_CONSTANT_PAIR,
     INTEGER_SHAPED_OVERLAP,
     PERIOD_TABLE_BAND_REUSE,
@@ -34,6 +35,7 @@ from tools.family_pareto_feature_scenes import (
     SINGLE_SHAPED_LONG,
     SINGLE_SHAPED_PHASE_ORDER,
     SINGLE_SLOW_CONSTANT,
+    common_frame_same_port_input,
     integer_constant_pair_input,
     integer_shaped_overlap_input,
     period_table_band_reuse_input,
@@ -898,6 +900,7 @@ def make_real_inputs(scenario: str | None = None) -> list[Input]:
         "gate_sequence_bias045": gate_sequence_bias045_input,
         "random_gate_sequence": random_gate_sequence_input,
         "random_shaped_gate_sequence": random_shaped_gate_sequence_input,
+        COMMON_FRAME_SAME_PORT: common_frame_same_port_input,
     }
     if scenario is None:
         return [

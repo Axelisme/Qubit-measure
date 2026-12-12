@@ -130,3 +130,29 @@ def test_period_table_band_reuse_builds_independent_resonant_gaussians() -> None
     np.testing.assert_allclose(
         envelopes[0].samples[[0, 16, 32]], [0.1353352832366127, 1, 0.1353352832366127]
     )
+
+
+def test_common_frame_builds_two_same_port_plateaus_at_the_shot_origin() -> None:
+    (item,) = make_real_inputs("feature_common_frame_same_port")
+    scene = item.build()
+    with closing(scene.source):
+        model = scene.source.model((0,))
+    batch = scene.batch
+    pump, probe = batch.tracks
+    (drive,) = model.drives
+    assert pump.port == probe.port == drive.name == "charge"
+    matrix_element = abs(drive.in_phase_ghz[1, 0] + 1j * drive.quadrature_ghz[1, 0]) / 2
+    np.testing.assert_allclose(
+        [pump.amplitude[0] * matrix_element, probe.amplitude[0] * matrix_element],
+        [0.0005, 0.00005],
+    )
+    gap = model.energies_ghz[1] - model.energies_ghz[0]
+    np.testing.assert_allclose(
+        [pump.frequency_ghz[0] - gap, probe.frequency_ghz[0] - gap],
+        [0.0, 0.05],
+        atol=1e-12,
+    )
+    assert segment_spans(batch) == (((0, 32),),)
+    for track in (pump, probe):
+        np.testing.assert_array_equal(track.phase_rad, [0.0])
+        assert track.envelopes[track.envelope_index[0]].kind == "constant"
