@@ -1,6 +1,6 @@
 """Deliver real Qt events and visible combo/splitter gestures."""
 
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 
 from PyQt6.QtCore import QEvent, QPoint, QPointF, Qt
@@ -91,20 +91,28 @@ def click_at(window: QWidget, screen: QPoint, *, button: Qt.MouseButton) -> None
 @contextmanager
 def hold_at(
     window: QWidget, screen: QPoint, *, button: Qt.MouseButton
-) -> Generator[None]:
-    """Press at a global point and release on exit, even if the context raises.
+) -> Generator[Callable[[tuple[int, int]], None]]:
+    """Press at a global point, yield a move while held, and release on exit.
 
-    Unusable initial targets are no-ops. Release goes to the same target even
-    if it lost visibility. A destroyed target cannot receive release.
+    No-op if the initial target is unusable. Moves stay on that target; release
+    goes to the last delivered position even if the target lost visibility.
     """
     target = _pointer_target(window, screen)
+
+    def move(point: tuple[int, int]) -> None:
+        nonlocal screen
+        if target is not None and can_interact(target):
+            screen = QPoint(*point)
+            mouse_move(target, screen, buttons=button)
+            QApplication.processEvents()
+
     if target is None:
-        yield
+        yield move
         return
     try:
         _mouse_button_event(target, screen, button=button, pressed=True)
         QApplication.processEvents()
-        yield
+        yield move
     finally:
         if is_live_widget(target):
             _mouse_button_event(target, screen, button=button, pressed=False)
@@ -156,8 +164,13 @@ def wheel_at(
     QApplication.processEvents()
 
 
-def mouse_move(widget: QWidget, screen: QPoint) -> None:
-    """Deliver a pointer move with no pressed buttons at a global point."""
+def mouse_move(
+    widget: QWidget,
+    screen: QPoint,
+    *,
+    buttons: Qt.MouseButton = Qt.MouseButton.NoButton,
+) -> None:
+    """Deliver a pointer move at a global point with the given buttons held."""
     QApplication.sendEvent(
         widget,
         QMouseEvent(
@@ -165,7 +178,7 @@ def mouse_move(widget: QWidget, screen: QPoint) -> None:
             QPointF(widget.mapFromGlobal(screen)),
             QPointF(screen),
             Qt.MouseButton.NoButton,
-            Qt.MouseButton.NoButton,
+            buttons,
             Qt.KeyboardModifier.NoModifier,
         ),
     )

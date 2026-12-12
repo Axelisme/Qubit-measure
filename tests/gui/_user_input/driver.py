@@ -152,8 +152,12 @@ class ComponentDriver:
 
     def hold_at(
         self, x: int, y: int, *, button: Qt.MouseButton = Qt.MouseButton.LeftButton
-    ) -> AbstractContextManager[None]:
-        """Hold at global logical coordinates and release on exit, even on error."""
+    ) -> AbstractContextManager[Callable[[tuple[int, int]], None]]:
+        """Press at global logical (x, y) and release on exit, even on error.
+
+        The yielded callback moves the held button to another global logical
+        point. Moves go to the same widget; unavailable initial targets are no-ops.
+        """
         return input.hold_at(self._window, QPoint(x, y), button=button)
 
     def drag_at(
@@ -943,14 +947,15 @@ class ComponentDriver:
 
         return observing.legends(self._window)
 
-    def plots(self) -> PlotObservation:
-        """Read labels and visible stroked curves from shown matplotlib canvases.
+    def plot_marker_count(self, *, object_name: str) -> int:
+        """Count visible scatter marks in the named canvas's only visible axes.
 
-        Hidden axes/canvases, transparent lines, empty paths and paths outside
-        the displayed axes do not count. Counts describe public rendered artists,
-        not acquisition results; use a PNG to review appearance and occlusion.
+        Raises LookupError if the canvas is hidden or the axes is not unique.
         """
+        return observing.plot_marker_count(self._find(None, object_name))
 
+    def plots(self) -> PlotObservation:
+        """Read axis labels, limits and visible stroked-curve counts."""
         return observing.plots(self._window)
 
     def plot_point(
@@ -976,12 +981,7 @@ class ComponentDriver:
         return observing.plot_pointer_at(widget, QPoint(*point))
 
     def plot_label_bounds(self) -> tuple[PlotLabelBoundsObservation, ...]:
-        """Read renderer bounds for nonempty visible ylabels on shown canvases.
-
-        Call after a screenshot or Qt paint has rendered the current geometry.
-        Coordinates share the canvas renderer's pixel space, not screen pixels.
-        """
-
+        """Read visible ylabel bounds in canvas pixels, after current geometry is painted."""
         return observing.plot_label_bounds(self._window)
 
     def screenshot(self, path: Path) -> Path:

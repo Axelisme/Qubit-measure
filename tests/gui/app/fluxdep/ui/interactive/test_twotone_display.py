@@ -48,6 +48,42 @@ def shown_picker(qapp) -> Iterator[ComponentDriver]:
         qapp.processEvents()
 
 
+def test_source_tabs_share_one_brush_selection(
+    shown_picker: ComponentDriver, tmp_path: Path
+) -> None:
+    picker = shown_picker
+    _ready(picker)
+    picker.select_tab("Source 2")
+    original = picker.plot_marker_count(object_name=_SPECTRUM)
+    assert original > 0
+    picker.screenshot(tmp_path / "01-source2.png")
+
+    picker.select_tab("Source 1")
+    start = picker.plot_point(0.5, 4.12, object_name=_SPECTRUM)
+    end = picker.plot_point(30.5, 4.12, object_name=_SPECTRUM)
+    picker.screenshot(tmp_path / "02-source1.png")
+    picker.drag_at(start, end)
+    _ready(picker)
+    picker.screenshot(tmp_path / "03-erased-on-source1.png")
+
+    picker.select_tab("Source 2")
+    erased = picker.plot_marker_count(object_name=_SPECTRUM)
+    picker.screenshot(tmp_path / "04-source2-after-erase.png")
+    assert erased < original
+
+    picker.press_key(Qt.Key.Key_S, object_name=_SPECTRUM)
+    start = picker.plot_point(0.5, 4.12, object_name=_SPECTRUM)
+    end = picker.plot_point(30.5, 4.12, object_name=_SPECTRUM)
+    picker.screenshot(tmp_path / "05-select-tool.png")
+    with picker.hold_at(*end) as move:
+        move(start)
+        picker.screenshot(tmp_path / "06-restoring.png")
+        assert picker.plot_marker_count(object_name=_SPECTRUM) > erased
+    _ready(picker)
+    picker.screenshot(tmp_path / "07-source2-restored.png")
+    assert picker.plot_marker_count(object_name=_SPECTRUM) == original
+
+
 def test_display_controls(shown_picker: ComponentDriver, tmp_path: Path) -> None:
     picker = shown_picker
 

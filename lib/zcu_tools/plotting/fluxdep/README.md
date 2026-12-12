@@ -58,7 +58,8 @@ Builder 不接受 fit、不保存圖。GUI 將圖以名稱登記到自己的 `Pl
 
 OneTone preview、取點與頻譜圖的 dip 背景由 [`analysis.fluxdep.processing.onetone_background`](../../analysis/fluxdep/README.md#alignment-and-point-pickers) 計算。OneTone 與 TwoTone picker 共用本 package 私有的 sample-centered 背景 renderer。跨譜背景也依樣本中心排列。遞減或非均勻座標保留和 signal 的對應，不依賴 lab live 工具或獨立 liveplot backend。
 
-TwoTone 的 `show_pointer` 用 [`brush.BrushBand`](brush.py) 畫拖曳中的筆刷帶。TwoTone 更新保留目前的座標視窗。預設顯示標題與圖例（Notebook 和獨立 Figure）；Qt 的 J3 傳入 `annotated=False` 省略這兩項。跨譜 renderer 用 `BrushBand` 畫最近一次 stroke，也畫拖曳中的筆刷帶；每次更新都重排版面並折行。BrushBand 用同一條 compound path 包含每個頂點的圓及相鄰頂點間的帶，再以 nonzero rule 填滿一次。圓取樣幾何與 [`analysis.fluxdep.stroke`](../../analysis/fluxdep/stroke.py) 一致，顯示的是會選取或擦除的區域。
+TwoTone 用 `show_cursor(point, width, mode)` 在游標下畫筆刷圓。Erase 是半透明的紅色實心圓，Select 是藍色空心環，`point=None` 隱藏游標。半徑按兩軸的完整取樣範圍換算。用 `show_state(view, display, mask=...)` 可依暫時的選區畫已偵測的點，不更動已提交的 view。更新保留目前的座標視窗。預設顯示標題與圖例（Notebook 和獨立 Figure）；Qt 的 J3 傳入 `annotated=False` 省略這兩項。
+跨譜 renderer 照舊用 [`BrushBand`](brush.py) 畫最近一次 stroke，也畫拖曳中的筆刷帶；每次更新都重排版面並折行。BrushBand 用同一條 compound path 包含每個頂點的圓及相鄰頂點間的帶，再以 nonzero rule 填滿一次。圓取樣幾何與 [`analysis.fluxdep.stroke`](../../analysis/fluxdep/stroke.py) 一致，顯示的是會選取或擦除的區域。
 
 ### TwoTone 顯示選項
 
@@ -70,6 +71,6 @@ TwoTone 的 `show_pointer` 用 [`brush.BrushBand`](brush.py) 畫拖曳中的筆�
 
 ## Point and transition colors
 
-[`plotting.fluxdep.palette`](palette.py) 為 Qt picker、preview 與 Notebook 共用 Okabe–Ito 色盤，讓有紅綠色覺障礙的讀者也能分辨。跨譜篩選用橘色畫保留點、灰色畫剔除點、藍色空心圓畫新增點、紅紫色叉號畫移除點。筆刷用天藍色。TwoTone 的來源點用偵測面板的色彩，來源 1 為橙色，來源 2 為藍色。
+[`plotting.fluxdep.palette`](palette.py) 為 Qt picker、preview 與 Notebook 共用 Okabe–Ito 色盤，讓有紅綠色覺障礙的讀者也能分辨。跨譜篩選用橘色畫保留點、灰色畫剔除點、藍色空心圓畫新增點、紅紫色叉號畫移除點。跨譜筆刷帶用天藍色。TwoTone 的來源點用偵測面板的色彩，來源 1 為橙色，來源 2 為藍色。
 
 `transition_color(index)` 依編譯次序循環使用八色，使 J5 模型線與歸因點顏色一致。半整數與整數 flux 線在 picker、preview 及頻譜 PNG 分別用 [`analysis.fluxdep.line_picker`](../../analysis/fluxdep/line_picker.py) 的 `HALF_FLUX_COLOR`（紅）和 `INTEGER_FLUX_COLOR`（藍）。

@@ -3,8 +3,10 @@
 from pathlib import Path
 
 import numpy as np
+from matplotlib.axes import Axes
 from matplotlib.backend_bases import MouseEvent
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
+from matplotlib.collections import PathCollection
 from PyQt6.QtCore import QPoint, QSize, Qt
 from PyQt6.QtGui import QColor, QImage
 from PyQt6.QtWidgets import (
@@ -282,8 +284,6 @@ def plots(window: QWidget) -> PlotObservation:
     the displayed axes do not count. Counts describe public rendered artists,
     not acquisition results; use a PNG to review appearance and occlusion.
     """
-    from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
-
     snapshot = LiveWidgetSnapshot()
     observed: list[PlotAxesObservation] = []
     for canvas in snapshot.descendants(window, FigureCanvasQTAgg):
@@ -324,6 +324,37 @@ def plots(window: QWidget) -> PlotObservation:
                 )
             )
     return PlotObservation(tuple(observed))
+
+
+def plot_marker_count(widget: QWidget) -> int:
+    """Count visible scatter marks inside a shown canvas's only visible axes."""
+    if not isinstance(widget, FigureCanvasQTAgg):
+        raise TypeError("Expected a Matplotlib canvas")
+    if not on_screen(widget):
+        raise LookupError("Canvas is not visible")
+    visible_axes = [axes for axes in widget.figure.axes if axes.get_visible()]
+    axes = unique(
+        "visible plot axes", visible_axes, [ax.get_title() for ax in visible_axes]
+    )
+    return _visible_markers(axes)
+
+
+def _visible_markers(axes: Axes) -> int:
+    count = 0
+    left, bottom, right, top = axes.bbox.extents
+    for markers in axes.collections:
+        if not isinstance(markers, PathCollection) or not markers.get_visible():
+            continue
+        face = np.asarray(markers.get_facecolor())
+        edge = np.asarray(markers.get_edgecolor())
+        if not markers.get_paths() or not (face[:, 3].any() or edge[:, 3].any()):
+            continue
+        centers = np.ma.asarray(markers.get_offsets(), dtype=float).filled(np.nan)
+        x, y = markers.get_offset_transform().transform(centers).T
+        count += int(
+            np.count_nonzero((left <= x) & (x <= right) & (bottom <= y) & (y <= top))
+        )
+    return count
 
 
 def plot_point(

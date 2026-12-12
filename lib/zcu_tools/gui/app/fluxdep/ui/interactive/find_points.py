@@ -20,6 +20,7 @@ from zcu_tools.analysis.fluxdep.stroke import (
     BrushPoint,
     BrushStroke,
     BrushTool,
+    apply_mask_stroke,
 )
 from zcu_tools.analysis.fluxdep.twotone import (
     TwoTonePickState,
@@ -29,7 +30,6 @@ from zcu_tools.analysis.fluxdep.twotone import (
 )
 from zcu_tools.analysis.fluxdep.twotone_detect import (
     SourceDetection,
-    TwoToneDetection,
     TwoToneDetectorParams,
 )
 from zcu_tools.gui.app.fluxdep.interactive import TwoTonePickContext
@@ -38,6 +38,10 @@ from zcu_tools.gui.lifetime import LifetimeScope
 from zcu_tools.gui.session.adapters.qt_background import BackgroundRunner
 from zcu_tools.gui.session.ports import BackgroundError
 from zcu_tools.gui.widgets.selectable_text import make_label_selectable
+from zcu_tools.plotting.fluxdep.palette import (
+    TWOTONE_ERASE_COLOR,
+    TWOTONE_SELECT_COLOR,
+)
 from zcu_tools.plotting.fluxdep.twotone import TwoTonePickDisplay, TwoTonePickPlot
 
 from ._twotone_display import DetectionTab, TwoToneDisplayPanel
@@ -47,6 +51,7 @@ from ._twotone_parameters import TwoToneParameterFields
 from .base import picker_object_name
 
 logger = logging.getLogger(__name__)
+_WIDTH_STEP = 2
 
 TwoTonePreviewSubmitter = Callable[
     [
@@ -90,13 +95,15 @@ class FindPointsWidget(QtWidgets.QWidget):
         self._context = context
         self._generation = 0
         self._view: TwoTonePickView | None = None
-        self._last_detection: TwoToneDetection | None = None
+        self._last_view: TwoTonePickView | None = None
         self._input_error: str | None = None
         self._observed = context.session.snapshot()
         self._vertices: list[BrushPoint] = []
+        self._tentative_mask: NDArray[np.bool_] | None = None
         self._gesture_width = 0.0
         self._gesture_mode: BrushMode = "erase"
         self._hide_points = False
+        self._hover_pixel: tuple[float, float] | None = None
         self._navigation_tool: NavigationTool | None = None
         self._figure = Figure(figsize=(8, 5))
         self._canvas = FigureCanvasQTAgg(self._figure)
@@ -205,9 +212,9 @@ class FindPointsWidget(QtWidgets.QWidget):
         pan = self._action_button(
             "Pan (P)", "pan", lambda: self._choose_navigation("pan")
         )
-        reset = self._action_button(
-            "Reset view (Home)", "reset_view", self._spectrum_view.reset
-        )
+        reset = self._action_button("Reset view (Home)", "reset_view", self._reset_view)
+        _tint_selected_tool(self._erase, TWOTONE_ERASE_COLOR)
+        _tint_selected_tool(self._select, TWOTONE_SELECT_COLOR)
         modes = QtWidgets.QButtonGroup(toolbar)
         for button in (self._erase, self._select, zoom, pan):
             button.setCheckable(True)
@@ -223,7 +230,7 @@ class FindPointsWidget(QtWidgets.QWidget):
 
         context = self._context
         toolbar.addSeparator()
-        self._undo = self._action_button("Undo (Ctrl+Z)", "undo", context.session.undo)
+        self._undo = self._action_button("Undo (Ctrl+Z)", "undo", self._undo_edit)
         erase_all = self._action_button(
             "Erase all",
             "erase_all",
@@ -253,21 +260,25 @@ class FindPointsWidget(QtWidgets.QWidget):
         self._keys.hint("Ctrl+middle drag", "Zoom to a rectangle")
         self._keys.hint("Right button (hold)", "Hide points while held")
         self._keys.hint("Left drag on histogram", "Adjust a gray limit")
+        self._keys.bind("[", "", lambda: self._step_width(-1))
+        self._keys.bind("]", "", lambda: self._step_width(1))
+        self._keys.hint("[ / ] or Ctrl+wheel", "Change brush width")
         for button in (self._undo, erase_all, restore_all, keys):
             toolbar.addWidget(button)
         return toolbar
 
     def _add_width(self, toolbar: QtWidgets.QToolBar) -> None:
-        label = QtWidgets.QLabel("Width")
+        self._width_label = QtWidgets.QLabel("Width")
         self._width = QtWidgets.QSlider(QtCore.Qt.Orientation.Horizontal)
         self._width.setObjectName(picker_object_name("brush_width"))
         self._width.setAccessibleName("Brush width")
+        self._width.setToolTip("Brush radius. Ctrl+wheel or [ and ] over the spectrum.")
         self._width.setRange(0, 100)
         self._width.setFixedWidth(110)
         self._width_value = QtWidgets.QLabel()
         self._width_value.setObjectName(picker_object_name("brush_radius"))
-        label.setBuddy(self._width)
-        for widget in (label, self._width, self._width_value):
+        self._width_label.setBuddy(self._width)
+        for widget in (self._width_label, self._width, self._width_value):
             toolbar.addWidget(widget)
         self._scope.connect(self._width.valueChanged, self._change_width)
 
@@ -299,23 +310,31 @@ class FindPointsWidget(QtWidgets.QWidget):
             connect("resize_event", callback(self._fit_layout)),
             connect("button_press_event", callback(self._press)),
             connect("motion_notify_event", callback(self._move)),
+            connect("figure_leave_event", callback(self._leave_canvas)),
             connect("button_release_event", callback(self._release)),
             connect("scroll_event", callback(self._scroll)),
         ):
             self._scope.add_cleanup(
                 lambda connection=connection: self._canvas.mpl_disconnect(connection)
             )
+        self._scope.install_event_filter(self._canvas, self._check_mouse_capture)
 
     def _fit_layout(self, _event: Event) -> None:
         self._figure.tight_layout()
+        self._render_cursor()
 
     def _tab_changed(self, index: int) -> None:
         brush_enabled = index != DetectionTab.SIGNAL
-        for control in (self._erase, self._select, self._width):
+        for control in (
+            self._erase,
+            self._select,
+            self._width_label,
+            self._width,
+            self._width_value,
+        ):
             control.setEnabled(brush_enabled)
         if not brush_enabled:
-            self._vertices.clear()
-            self._render_pointer()
+            self._discard_stroke()
         self._render()
 
     def _cycle_background(self) -> None:
@@ -324,15 +343,26 @@ class FindPointsWidget(QtWidgets.QWidget):
 
     def _choose_navigation(self, tool: NavigationTool) -> None:
         self._navigation_tool = tool
-        if self._vertices:
-            self._vertices.clear()
-            self._render_pointer()
+        self._discard_stroke()
+        self._render()
+
+    def _reset_view(self) -> None:
+        self._spectrum_view.reset()
+        self._render_cursor()
+
+    def _undo_edit(self) -> None:
+        self._discard_stroke()
+        self._context.session.undo()
 
     def _set_mode(self, mode: BrushMode) -> None:
         self._navigation_tool = None
         self._spectrum_view.cancel_drag()
         context = self._context
         context.plugin.set_tool.execute(context.session, BrushTool(mode=mode))
+
+    def _step_width(self, steps: int) -> None:
+        if self._width.isEnabled():
+            self._width.setValue(self._width.value() + steps * _WIDTH_STEP)
 
     def _change_width(self, value: int) -> None:
         context = self._context
@@ -345,13 +375,14 @@ class FindPointsWidget(QtWidgets.QWidget):
     def update_points(self) -> None:
         """Invalidate older views and schedule latest detached state off-main.
 
-        Pending scatter/cache is cleared. Latest failure remains visible and
-        preview_view returns None. Old/closed/detached completions are discarded.
-        This presentation update never commits or changes Undo.
+        Keep compatible detected points, projected through the committed mask.
+        While pending, preview_view returns None and Finish is unavailable.
+        Old/closed/detached completions are discarded. This presentation
+        update never commits or changes Undo.
         """
         self._view = None
         if self._input_open():
-            self._render_pending()
+            self._render()
             self._schedule_preview()
 
     def _schedule_preview(self) -> None:
@@ -378,6 +409,7 @@ class FindPointsWidget(QtWidgets.QWidget):
             return
         self._reproject_controls()
         self._input_error = str(exc)
+        self._render()
         self._show_status(self._view)
 
     def preview_view(self) -> TwoTonePickView | None:
@@ -391,12 +423,22 @@ class FindPointsWidget(QtWidgets.QWidget):
         return deepcopy(self._view)
 
     def _scroll(self, event: MouseEvent) -> None:
-        if self._input_open() and not self._vertices and not control_held(event):
+        if not self._input_open() or self._point(event) is None:
+            return
+        self._track_pointer(event)
+        if control_held(event):
+            self._step_width(int(event.step))
+        elif not self._vertices:
             self._spectrum_view.zoom_at_pointer(event)
+        self._render_cursor()
 
     def _press(self, event: MouseEvent) -> None:
-        if event.inaxes is not self._figure.axes[0] or not self._input_open():
+        if not self._input_open():
             return
+        point = self._point(event)
+        if point is None:
+            return
+        self._track_pointer(event)
         if event.button == MouseButton.RIGHT:
             self._hide_points = True
             self._render()
@@ -409,43 +451,96 @@ class FindPointsWidget(QtWidgets.QWidget):
             event.button != MouseButton.LEFT
             or self._tabs.currentIndex() == DetectionTab.SIGNAL
         ):
-            return
-        point = self._point(event)
-        if point is None:
+            self._render_cursor()
             return
         state = self._context.session.snapshot()
         self._gesture_width, self._gesture_mode = state.width, state.mode
+        # ADR-0067: The detached mask is for drawing only, never for a commit.
+        self._tentative_mask = state.mask
         self._vertices = [point]
-        self._render_pointer()
+        self._paint_tentative((point,))
+        self._render()
 
     def _move(self, event: MouseEvent) -> None:
-        if not self._input_open() or self._spectrum_view.move_drag(event):
+        if not self._input_open():
             return
-        if not self._vertices:
+        self._track_pointer(event)
+        if self._spectrum_view.move_drag(event):
+            self._render_cursor()
             return
         point = self._point(event)
-        if point is not None:
+        if self._vertices and point is not None and point != self._vertices[-1]:
+            self._paint_tentative((self._vertices[-1], point))
             self._vertices.append(point)
-            self._render_pointer()
+            self._render()
+        else:
+            self._render_cursor()
+
+    def _track_pointer(self, event: MouseEvent) -> None:
+        # Remember display pixels, not a data point that could move under zoom.
+        self._hover_pixel = (event.x, self._figure.bbox.height - event.y)
+
+    def _leave_canvas(self, _event: Event) -> None:
+        self._hover_pixel = None
+        self._render_cursor()
+
+    def _check_mouse_capture(
+        self, _watched: QtCore.QObject | None, event: QtCore.QEvent | None
+    ) -> bool:
+        if event is not None and event.type() in (
+            QtCore.QEvent.Type.UngrabMouse,
+            QtCore.QEvent.Type.Hide,
+        ):
+            self._hover_pixel = None
+            self._hide_points = False
+            self._discard_stroke()
+            self._render()
+        return False
+
+    def _paint_tentative(self, segment: tuple[BrushPoint, ...]) -> None:
+        mask = self._tentative_mask
+        if mask is None:
+            return
+        spectrum = self._context.plugin.inputs.spectrum
+        try:
+            apply_mask_stroke(
+                spectrum.dev_values,
+                spectrum.freqs,
+                mask,
+                segment,
+                self._gesture_width,
+                select=self._gesture_mode == "select",
+            )
+        except ValueError:
+            # Keep the last valid preview; release validates the whole stroke.
+            return
+
+    def _discard_stroke(self) -> None:
+        self._tentative_mask = None
+        self._vertices.clear()
 
     def _release(self, event: MouseEvent) -> None:
+        if not self._input_open():
+            return
+        self._track_pointer(event)
         # An out-of-axis release commits the stroke through its last valid vertex.
         if event.button == MouseButton.RIGHT and self._hide_points:
             self._hide_points = False
             self._render()
             return
         if self._spectrum_view.finish_drag(event):
+            self._render_cursor()
             return
         if event.button != MouseButton.LEFT or not self._vertices:
+            self._render_cursor()
             return
         point = self._point(event)
-        if point is not None:
+        if point is not None and point != self._vertices[-1]:
             self._vertices.append(point)
         payload = BrushStroke(
             tuple(self._vertices), self._gesture_width, self._gesture_mode
         )
-        self._vertices.clear()
-        self._render_pointer()
+        self._discard_stroke()
         self._execute(
             lambda: self._context.plugin.stroke.execute(self._context.session, payload)
         )
@@ -506,8 +601,10 @@ class FindPointsWidget(QtWidgets.QWidget):
     def _disable_input(self) -> None:
         self._generation += 1
         self._view = None
-        self._last_detection = None
-        self._vertices.clear()
+        self._last_view = None
+        self._discard_stroke()
+        self._hover_pixel = None
+        self._render_cursor()
         self._spectrum_view.cancel_drag()
         self.setEnabled(False)
 
@@ -525,7 +622,8 @@ class FindPointsWidget(QtWidgets.QWidget):
 
     def _reproject_controls(self) -> None:
         state = self._context.session.snapshot()
-        self._parameters.project(state.params, self._last_detection)
+        previous = self._last_view
+        self._parameters.project(state.params, previous.detection if previous else None)
         with QtCore.QSignalBlocker(self._width):
             self._width.setValue(round(state.width * 1000))
         if self._navigation_tool is None:
@@ -540,11 +638,13 @@ class FindPointsWidget(QtWidgets.QWidget):
         analysis_changed = not _same_analysis(state, self._observed)
         self._observed = state
         self._reproject_controls()
-        if not analysis_changed and self._view is not None:
-            self._view = replace(self._view, state=state)
-            self._render()
-        else:
+        if analysis_changed:
+            self._discard_stroke()
             self.update_points()
+        else:
+            if self._view is not None:
+                self._view = replace(self._view, state=state)
+            self._render()
 
     def _submit_owned(
         self,
@@ -573,7 +673,7 @@ class FindPointsWidget(QtWidgets.QWidget):
         def error(exc: BackgroundError) -> None:
             if generation == self._generation and self._input_open():
                 self._view = None
-                self._render_pending()
+                self._render()
                 self._set_status(str(exc))
 
         try:
@@ -588,8 +688,9 @@ class FindPointsWidget(QtWidgets.QWidget):
             error(exc)
 
     def _accept_preview(self, view: TwoTonePickView) -> None:
-        self._view = view
-        self._last_detection = view.detection
+        # Mode and width can change while the same detection is in flight.
+        self._view = replace(view, state=self._observed)
+        self._last_view = view
         self._display_panel.project(view.detection)
         self._reproject_controls()
         self._render()
@@ -614,19 +715,20 @@ class FindPointsWidget(QtWidgets.QWidget):
     def _render(self) -> None:
         if not self._input_open():
             return
-        if self._view is None:
-            self._render_pending()
-            return
-        self._plot.show_state(self._view, self._display_options())
-        self._canvas.draw_idle()
-
-    def _render_pending(self) -> None:
-        self._plot.show_pending(
-            self._observed,
-            self._display_options(),
-            detection=self._last_detection,
-        )
-        self._canvas.draw_idle()
+        previous = self._last_view
+        display = self._display_options()
+        if previous is not None and previous.state.params == self._observed.params:
+            mask = self._tentative_mask
+            self._plot.show_state(
+                previous, display, mask=self._observed.mask if mask is None else mask
+            )
+        else:
+            self._plot.show_pending(
+                self._observed,
+                display,
+                detection=previous.detection if previous else None,
+            )
+        self._render_cursor()
 
     def _display_options(self) -> TwoTonePickDisplay:
         tab = DetectionTab(self._tabs.currentIndex())
@@ -643,13 +745,40 @@ class FindPointsWidget(QtWidgets.QWidget):
             return None
         return BrushPoint(float(event.xdata), float(event.ydata))
 
-    def _render_pointer(self) -> None:
-        self._plot.show_pointer(self._vertices, self._gesture_width)
+    def _render_cursor(self) -> None:
+        point = self._cursor_point()
+        self._plot.show_cursor(point, self._observed.width, self._observed.mode)
         self._canvas.draw_idle()
+
+    def _cursor_point(self) -> BrushPoint | None:
+        if (
+            self._hover_pixel is None
+            or self._navigation_tool is not None
+            or self._tabs.currentIndex() == DetectionTab.SIGNAL
+        ):
+            return None
+        axes = self._figure.axes[0]
+        x, top = self._hover_pixel
+        y = self._figure.bbox.height - top
+        if not axes.bbox.contains(x, y):
+            return None
+        device, frequency = axes.transData.inverted().transform((x, y))
+        return BrushPoint(float(device), float(frequency))
 
     def _request_finish(self) -> None:
         if self._input_open() and self._view is not None:
+            self._discard_stroke()
+            self._render()
             self.finished.emit()
+
+
+def _tint_selected_tool(button: QtWidgets.QPushButton, color: str) -> None:
+    red, green, blue, _ = QtGui.QColor(color).getRgb()
+    button.setStyleSheet(
+        "QPushButton:checked:enabled {"
+        f" background-color: rgba({red}, {green}, {blue}, 70);"
+        f" border: 1px solid {color}; border-radius: 3px; }}"
+    )
 
 
 def _close_detection(dock: QtWidgets.QDockWidget) -> None:

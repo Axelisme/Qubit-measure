@@ -4,11 +4,13 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, replace
+from pathlib import Path
 
 import numpy as np
 import pytest
 from matplotlib.backend_bases import MouseButton, MouseEvent
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
+from qtpy.QtCore import Qt
 from qtpy.QtWidgets import QCheckBox, QLabel, QLineEdit
 from zcu_tools.analysis.fluxdep.line_state import FluxPickInputs
 from zcu_tools.analysis.fluxdep.stroke import BrushPoint, BrushStroke, BrushTool
@@ -27,6 +29,7 @@ from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputEr
 from zcu_tools.gui.session.adapters.manual_owner_scheduler import ManualOwnerScheduler
 
 from tests.gui._qt_waits import qt_until
+from tests.gui._user_input import ComponentDriver
 from tests.gui.app.fluxdep._window import picker_button, picker_control
 
 
@@ -329,6 +332,179 @@ def mouse(canvas: FigureCanvasQTAgg, name: str, x: float, y: float) -> MouseEven
     )
 
 
+_PICKER = "fluxdep.picker."
+_SPECTRUM = _PICKER + "spectrum"
+
+
+@pytest.fixture
+def shown_brush(presented) -> tuple[ComponentDriver, PreviewQueue]:
+    widget, queue, _ = presented
+    widget.resize(1100, 700)
+    widget.show()
+    driver = ComponentDriver(widget)
+    _settle(queue, 1)
+    return driver, queue
+
+
+def _settle(queue: PreviewQueue, count: int) -> None:
+    wait_for_requests(queue, count)
+    request = queue.requests[count - 1]
+    request.on_done(request.compute())
+
+
+def _markers(picker: ComponentDriver) -> int:
+    return picker.plot_marker_count(object_name=_SPECTRUM)
+
+
+def test_brush_previews_then_keeps_committed_points_during_recompute(
+    shown_brush: tuple[ComponentDriver, PreviewQueue], tmp_path: Path
+) -> None:
+    picker, queue = shown_brush
+    start, middle, end = (
+        picker.plot_point(x, 4.8 + 0.3 * x, object_name=_SPECTRUM)
+        for x in (-0.7, 0.0, 0.7)
+    )
+    before = _markers(picker)
+    status = picker.observe(object_name=_PICKER + "status").text
+    picker.screenshot(tmp_path / "01-before.png")
+    with picker.hold_at(*start) as move:
+        pressed = _markers(picker)
+        picker.screenshot(tmp_path / "02-pressed.png")
+        move(middle)
+        halfway = _markers(picker)
+        picker.screenshot(tmp_path / "03-halfway.png")
+        move(end)
+        brushed = _markers(picker)
+        picker.screenshot(tmp_path / "04-brushed.png")
+        assert before > pressed > halfway > brushed
+        assert picker.observe(object_name=_PICKER + "status").text == status
+        assert not picker.observe("Undo (Ctrl+Z)").enabled
+        assert picker.observe("Finish").enabled
+
+    picker.screenshot(tmp_path / "05-committed-pending.png")
+    assert not picker.observe("Finish").enabled
+    assert _markers(picker) == brushed
+    _settle(queue, 2)
+    picker.screenshot(tmp_path / "06-settled.png")
+    assert _markers(picker) == brushed
+    assert picker.observe(object_name=_PICKER + "status").text != status
+
+    with picker.hold_at(*end, button=Qt.MouseButton.RightButton):
+        picker.screenshot(tmp_path / "07-right-held.png")
+        assert _markers(picker) == 0
+    picker.screenshot(tmp_path / "08-right-released.png")
+    assert _markers(picker) == brushed
+
+    picker.press_key(Qt.Key.Key_Z, modifiers=Qt.KeyboardModifier.ControlModifier)
+    _settle(queue, 3)
+    picker.screenshot(tmp_path / "09-undone.png")
+    assert _markers(picker) == before
+    assert not picker.observe("Undo (Ctrl+Z)").enabled
+
+
+def test_stationary_brush_cursor_follows_tool_and_width(
+    shown_brush: tuple[ComponentDriver, PreviewQueue], tmp_path: Path
+) -> None:
+    picker, _ = shown_brush
+    point = picker.plot_point(0.0, 5.2, object_name=_SPECTRUM)
+    picker.plot_pointer_at(point, object_name=_SPECTRUM)
+    picker.screenshot(tmp_path / "01-erase.png")
+
+    picker.press_key(Qt.Key.Key_S, object_name=_SPECTRUM)
+    picker.screenshot(tmp_path / "02-select.png")
+    assert picker.observe("Select (S)").checked
+    ring = picker.colour_bounds("#1565c0", object_name=_SPECTRUM)
+    original_radius = _radius(picker)
+
+    picker.wheel_at(point, steps=2, modifiers=Qt.KeyboardModifier.ControlModifier)
+    picker.screenshot(tmp_path / "03-ctrl-wheel.png")
+    larger = picker.colour_bounds("#1565c0", object_name=_SPECTRUM)
+    assert larger[2] > ring[2]
+    assert _radius(picker) > original_radius
+    assert larger[0] + larger[2] / 2 == pytest.approx(ring[0] + ring[2] / 2, abs=1)
+    assert larger[1] + larger[3] / 2 == pytest.approx(ring[1] + ring[3] / 2, abs=1)
+
+    picker.press_key(Qt.Key.Key_BracketLeft, object_name=_SPECTRUM)
+    picker.screenshot(tmp_path / "04-left-bracket.png")
+    assert picker.colour_bounds("#1565c0", object_name=_SPECTRUM)[2] < larger[2]
+    picker.press_key(Qt.Key.Key_BracketRight, object_name=_SPECTRUM)
+    picker.screenshot(tmp_path / "05-right-bracket.png")
+    assert picker.colour_bounds("#1565c0", object_name=_SPECTRUM) == larger
+
+    (slider_x, slider_y, width, height) = _width_bounds(picker)
+    picker.click_at(slider_x + width - 8, slider_y + height // 2)
+    picker.screenshot(tmp_path / "06-slider.png")
+    assert picker.colour_bounds("#1565c0", object_name=_SPECTRUM)[2] > larger[2]
+
+    _expect_no_ring(picker, tmp_path, Qt.Key.Key_Z, "07-zoom.png")
+    _expect_no_ring(picker, tmp_path, Qt.Key.Key_P, "08-pan.png")
+    picker.press_key(Qt.Key.Key_E, object_name=_SPECTRUM)
+    picker.screenshot(tmp_path / "09-erase-again.png")
+    assert picker.observe("Erase (E)").checked
+
+    picker.press_key(Qt.Key.Key_F1, object_name=_SPECTRUM)
+    picker.screenshot(tmp_path / "10-keys.png")
+
+
+def test_signal_cancels_active_stroke_and_rejects_brushing(
+    shown_brush: tuple[ComponentDriver, PreviewQueue], tmp_path: Path
+) -> None:
+    picker, _ = shown_brush
+    start = picker.plot_point(-0.7, 4.59, object_name=_SPECTRUM)
+    end = picker.plot_point(0.0, 4.8, object_name=_SPECTRUM)
+    before = _markers(picker)
+    radius = _radius(picker)
+    status = picker.observe(object_name=_PICKER + "status").text
+    picker.screenshot(tmp_path / "01-before.png")
+
+    with picker.hold_at(*start) as move:
+        move(end)
+        assert _markers(picker) < before
+        picker.screenshot(tmp_path / "02-tentative.png")
+        picker.press_key(Qt.Key.Key_1, object_name=_SPECTRUM)
+        picker.screenshot(tmp_path / "03-signal-switch.png")
+        assert _markers(picker) == 0
+        assert not picker.observe("Erase (E)").enabled
+        assert not picker.observe("Select (S)").enabled
+        assert not picker.observe(object_name=_PICKER + "brush_width").enabled
+
+    picker.drag_at(start, end)
+    picker.wheel_at(end, steps=5, modifiers=Qt.KeyboardModifier.ControlModifier)
+    picker.press_key(Qt.Key.Key_BracketRight, object_name=_SPECTRUM)
+    picker.screenshot(tmp_path / "04-signal-drag.png")
+    assert _radius(picker) == radius
+    assert picker.observe(object_name=_PICKER + "status").text == status
+    assert not picker.observe("Undo (Ctrl+Z)").enabled
+
+    picker.press_key(Qt.Key.Key_4, object_name=_SPECTRUM)
+    picker.screenshot(tmp_path / "05-display-restored.png")
+    assert picker.observe("Erase (E)").enabled
+    assert picker.observe("Select (S)").enabled
+    assert picker.observe(object_name=_PICKER + "brush_width").enabled
+    assert _markers(picker) == before
+
+
+def _radius(picker: ComponentDriver) -> float:
+    return float(
+        picker.observe(object_name=_PICKER + "brush_radius").text.removesuffix(" MHz")
+    )
+
+
+def _width_bounds(picker: ComponentDriver) -> tuple[int, int, int, int]:
+    bounds = picker.observe(object_name=_PICKER + "brush_width").bounds
+    assert bounds is not None
+    return bounds
+
+
+def _expect_no_ring(
+    picker: ComponentDriver, folder: Path, key: Qt.Key, filename: str
+) -> None:
+    picker.press_key(key, object_name=_SPECTRUM)
+    picker.screenshot(folder / filename)
+    with pytest.raises(LookupError, match="No pixels"):
+        picker.colour_bounds("#1565c0", object_name=_SPECTRUM)
+
+
 def test_drag_collects_preview_then_one_release_matches_stroke_action(
     presented,
 ) -> None:
@@ -395,6 +571,22 @@ def test_outside_release_finishes_once_and_tool_is_captured_on_press(presented) 
     context.session.undo()
     assert context.session.snapshot().width == 0.004
     assert context.session.snapshot().mode == "select"
+
+
+def test_tool_change_does_not_invalidate_inflight_detection(presented) -> None:
+    widget, queue, ctrl = presented
+    wait_for_requests(queue, 1)
+    request = queue.requests[0]
+    context = ctrl.interactive.current_twotone_pick()
+    assert context is not None
+    context.plugin.set_tool.execute(
+        context.session, BrushTool(width=0.04, mode="select")
+    )
+    request.on_done(request.compute())
+    view = widget.preview_view()
+    assert view is not None
+    assert view.state.width == 0.04
+    assert view.state.mode == "select"
 
 
 def test_latest_preview_settlement_ignores_stale_success_and_error(presented) -> None:

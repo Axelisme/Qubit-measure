@@ -3,17 +3,22 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal, overload, override
 
 import numpy as np
 from matplotlib.backends.backend_agg import FigureCanvasAgg
-from matplotlib.colors import LinearSegmentedColormap, ListedColormap, Normalize
+from matplotlib.colors import (
+    LinearSegmentedColormap,
+    ListedColormap,
+    Normalize,
+    to_rgba,
+)
 from matplotlib.figure import Figure
+from matplotlib.patches import Ellipse
 from numpy.typing import ArrayLike, NDArray
 
-from zcu_tools.analysis.fluxdep.stroke import BrushPoint
+from zcu_tools.analysis.fluxdep.stroke import BrushMode, BrushPoint
 from zcu_tools.analysis.fluxdep.twotone import (
     TwoTonePickState,
     TwoTonePickView,
@@ -26,8 +31,12 @@ from zcu_tools.analysis.fluxdep.twotone_detect import (
 )
 
 from ._background import NonUniformBackground
-from .brush import BrushBand
-from .palette import TWOTONE_SOURCE1_COLOR, TWOTONE_SOURCE2_COLOR
+from .palette import (
+    TWOTONE_ERASE_COLOR,
+    TWOTONE_SELECT_COLOR,
+    TWOTONE_SOURCE1_COLOR,
+    TWOTONE_SOURCE2_COLOR,
+)
 
 _PENDING_VALUE_RANGE = (0.0, 1.0)
 
@@ -197,9 +206,9 @@ class TwoTonePickPlot:
         self._source2 = self._axes.scatter(
             [], [], s=12, color=TWOTONE_SOURCE2_COLOR, label="Source 2", zorder=4
         )
-        self._pointer = BrushBand(
-            self._axes, x_span=self._x_span, y_span=self._y_span, zorder=7
-        )
+        self._cursor = Ellipse((0, 0), 0, 0, visible=False, zorder=7)
+        self._cursor.set_in_layout(False)
+        self._axes.add_patch(self._cursor)
         self._axes.set_xlabel("Device value (native)")
         self._axes.set_ylabel("Frequency (GHz)")
         self._axes.minorticks_on()
@@ -214,19 +223,30 @@ class TwoTonePickPlot:
         self,
         view: TwoTonePickView,
         display: TwoTonePickDisplay = _DEFAULT_DISPLAY,
+        mask: NDArray[np.bool_] | None = None,
     ) -> None:
-        """Render the view with the given display options, without mutating it."""
+        """Render the view's detection with display options and a selection mask.
+
+        If provided, mask replaces the committed selection for display only.
+        Supply a boolean array of the same (device, frequency) shape, where
+        True keeps the cell. A different shape or dtype raises ValueError.
+        Neither the view nor the mask is modified.
+        """
         state = view.state
-        self._show_background(state, display, view.detection)
+        selection = state.mask if mask is None else mask
+        if selection.shape != state.mask.shape or selection.dtype != np.bool_:
+            raise ValueError("mask must match the committed boolean selection shape")
+        self._show_background(selection, display, view.detection)
+        point_count = 0
         for artist, source, show in (
             (self._source1, view.detection.source1, display.show_source1),
             (self._source2, view.detection.source2, display.show_source2),
         ):
-            artist.set_offsets(
-                np.column_stack(filter_twotone_source_points(source.points, state.mask))
-            )
+            device, frequency = filter_twotone_source_points(source.points, selection)
+            point_count += device.size
+            artist.set_offsets(np.column_stack((device, frequency)))
             artist.set_visible(display.show_points and show)
-        self._set_title(state, f"Points {view.result.dev_values.size}")
+        self._set_title(state, f"Points {point_count}")
 
     def show_pending(
         self,
@@ -240,19 +260,19 @@ class TwoTonePickPlot:
         Use the previous detection's background when provided; otherwise leave
         the background blank. Do not present any previous points as current.
         """
-        self._show_background(state, display, detection)
+        self._show_background(state.mask, display, detection)
         for artist in (self._source1, self._source2):
             artist.set_visible(False)
         self._set_title(state)
 
     def _show_background(
         self,
-        state: TwoTonePickState,
+        mask: NDArray[np.bool_],
         display: TwoTonePickDisplay,
         detection: TwoToneDetection | None,
     ) -> None:
         if detection is None:
-            signal = np.full(state.mask.shape, np.nan)
+            signal = np.full(mask.shape, np.nan)
             lower, upper = display.value_range or _PENDING_VALUE_RANGE
         else:
             signal = twotone_background(self._inputs, detection, display.signal)
@@ -261,7 +281,7 @@ class TwoTonePickPlot:
             )
         self._background.vmin, self._background.vmax = lower, upper
         if not display.show_origin:
-            signal = np.where(state.mask, signal, np.nan)
+            signal = np.where(mask, signal, np.nan)
         spectrum = self._inputs.spectrum
         self._background.update(self._axes, spectrum.dev_values, spectrum.freqs, signal)
         if display.show_erased:
@@ -269,7 +289,7 @@ class TwoTonePickPlot:
                 self._axes,
                 spectrum.dev_values,
                 spectrum.freqs,
-                np.where(state.mask, np.nan, 1.0),
+                np.where(mask, np.nan, 1.0),
             )
         self._mask.set_visible(display.show_erased)
 
@@ -283,13 +303,29 @@ class TwoTonePickPlot:
         # Reserve the second title line while detection is pending.
         self._axes.set_title(f"{radius}\n{info}", fontsize=9, wrap=True)
 
-    def show_pointer(self, vertices: Sequence[BrushPoint], width: float) -> None:
-        """Show an uncommitted drag: the band its brush sweeps along vertices.
+    def show_cursor(
+        self, point: BrushPoint | None, width: float, mode: BrushMode
+    ) -> None:
+        """Show one brush footprint centered at native device/GHz coordinates.
 
-        vertices are native device/GHz; width is the normalized radius the
-        drag will commit. Empty vertices clear it. The caller redraws.
+        width is the normalized radius: each semiaxis is width times the
+        corresponding full sample span. Erase draws a translucent red fill;
+        Select draws a blue outline without fill. None hides the footprint.
+        The caller redraws the canvas.
         """
-        self._pointer.show(vertices, width)
+        self._cursor.set_visible(point is not None)
+        if point is None:
+            return
+        self._cursor.set_center((point.x, point.y))
+        self._cursor.set_width(2 * width * self._x_span)
+        self._cursor.set_height(2 * width * self._y_span)
+        if mode == "erase":
+            self._cursor.set_facecolor(to_rgba(TWOTONE_ERASE_COLOR, 0.35))
+            self._cursor.set_edgecolor("none")
+        else:
+            self._cursor.set_facecolor("none")
+            self._cursor.set_edgecolor(TWOTONE_SELECT_COLOR)
+            self._cursor.set_linewidth(2.0)
 
 
 def make_twotone_pick_figure(
