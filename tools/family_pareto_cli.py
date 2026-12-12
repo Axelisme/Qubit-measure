@@ -144,8 +144,8 @@ def execution_metadata(
             "dominance": (
                 "both policies' maximum complete-sequence final density errors "
                 f"<= accuracy_limit ({ACCURACY_LIMIT:g}); qualified policies "
-                "are equally accurate; neither policy is default/fixed or "
-                f"directly retained ({', '.join(sorted(DIRECTLY_RETAINED))}); "
+                "are equally accurate; neither family is directly retained "
+                f"({', '.join(sorted(DIRECTLY_RETAINED))}); "
                 "per shared measured mode and wall/CPU metric, "
                 "competitor_time < .9 * target_time"
             ),

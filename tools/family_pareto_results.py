@@ -115,7 +115,6 @@ class Refusal:
     order; it is not necessarily first-attempt order.
     family_reasons classifies each whitelisted family: not_candidate means it
     is absent from attempted; guard_or_precondition means it is present.
-    Unrestricted default routing has no per-family classification.
     """
 
     domain: str
@@ -154,9 +153,9 @@ DIRECTLY_RETAINED = frozenset(
 
 @dataclass(frozen=True)
 class FamilyResult:
-    """Pinned family or default policy; refusals have a reason and no samples.
+    """Pinned family policy; refusals have a reason and no samples.
 
-    family is a pinned family name, or 'default' for normal routing.
+    family names the target family.
     error is the maximum density error across all timed evolves for
     overall accuracy reporting/PASS-FAIL, never an assumed exact-solver zero.
     unavailable is the refusal reason, with error=None and modes=[]; otherwise
@@ -172,13 +171,13 @@ class FamilyResult:
     expected_route: dict[str, tuple[int, float]] = field(default_factory=dict)
     """Family -> expected logical segment count and total physical ns."""
     attribution: str = "target"
-    """target, target_and_companions, default or fixed_family_group.
+    """target or target_and_companions.
 
     Engine wall/process CPU describe the complete policy, not isolated target
     speed. Family thread CPU is reported separately and is not process CPU.
     """
     whitelist: tuple[str, ...] | None = None
-    """Actual families restriction; None denotes unrestricted default routing."""
+    """Actual families restriction; None denotes an unspecified whitelist."""
     refusal: Refusal | None = None
     """Structured first-group refusal facts, or None for an available policy."""
     companion_blocked: str | None = None
@@ -206,7 +205,6 @@ class FamilyResult:
         first evolve are distinct from structural first-group refusal facts.
         Missing error/refusal facts raise
         ValueError or KeyError; no classification is inferred from the message.
-        Default/fixed groups use attempted families rather than a target name.
         """
         if self.timeout is not None:
             return "timeout"
@@ -214,22 +212,13 @@ class FamilyResult:
             return "companion_blocked"
         if self.unavailable is not None:
             if self.accuracy_guard_failures:
-                if self.family in self.accuracy_guard_failures or self.attribution in {
-                    "default",
-                    "fixed_family_group",
-                }:
+                if self.family in self.accuracy_guard_failures:
                     return "guard_or_precondition"
                 raise ValueError(
                     f"{self.family}: accuracy refusal does not name target"
                 )
             if self.refusal is None:
                 raise ValueError(f"{self.family}: missing public refusal facts")
-            if self.attribution in {"default", "fixed_family_group"}:
-                return (
-                    "guard_or_precondition"
-                    if self.refusal.attempted
-                    else "not_candidate"
-                )
             return self.refusal.family_reasons[self.family]
         if self.error is None:
             raise ValueError(f"{self.family}: missing final density error")
@@ -262,7 +251,6 @@ def _available_modes(rows: list[FamilyResult]) -> dict[str, dict[str, ModeResult
             row.unavailable is not None
             or row.companion_blocked is not None
             or row.timeout is not None
-            or row.family in {"default", "fixed_default_group"}
         ):
             continue
         if row.error is None:
@@ -304,7 +292,7 @@ def dominance(rows: list[FamilyResult]) -> dict[str, dict[str, list[str]]]:
     Both policies must have complete-sequence FamilyResult.error <= 2e-3.
     Qualified policies are equally accurate; only time < .9*target time
     dominates. Exactly ten percent is equivalent timing. DIRECTLY_RETAINED
-    families, default/fixed groups and refused policies are not competitors.
+    families and refused policies are not competitors.
     All three unique modes are required in any order. Missing, duplicate and
     unknown modes raise. A slow family's explicitly unmeasured clear-history
     mode is excluded. Other empty modes, missing errors and timing/path-only
@@ -343,10 +331,10 @@ class InputResult:
     name is the stable manifest input name. physical_sha256 hashes the complete
     input; oracle_sha256 excludes nonphysical identity for shared references.
     oracle_convergence_error is the maximum density difference between the two
-    oracle tolerance levels. policies contains pinned results and default.
+    oracle tolerance levels. policies contains the selected pinned results.
     dominators maps pinned family -> 'mode/wall' or 'mode/cpu' -> dominating
     family names. timing_equivalents has the same keys and time-equivalent peers.
-    Unavailable policies have no comparison cells; default is not a competitor.
+    Unavailable policies have no comparison cells.
     """
 
     name: str
@@ -362,8 +350,6 @@ class InputResult:
     """Elapsed solve/cache-load wall seconds, zero for an in-memory reference hit."""
     oracle_cpu_seconds: float = 0.0
     """Process CPU seconds spent in that solve/cache load, excluding setup."""
-    fixed_default_group: FamilyResult | None = None
-    """Separately timed whitelist of the default route's observed family union."""
 
     @property
     def dominance_same_companions(self) -> dict[str, dict[str, dict[str, bool]]]:
@@ -397,9 +383,6 @@ def row_data(row: InputResult) -> dict[str, object]:
     return {
         **asdict(row),
         "policies": [policy_data(policy) for policy in row.policies],
-        "fixed_default_group": (
-            policy_data(row.fixed_default_group) if row.fixed_default_group else None
-        ),
     }
 
 

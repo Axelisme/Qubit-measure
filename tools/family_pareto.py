@@ -286,40 +286,19 @@ def measure_family(
     ]
 
 
-def _policy_whitelist(item: Input, family: str) -> tuple[str, ...] | None:
-    """Return None for default, otherwise target and companions deduplicated in order."""
-    return (
-        None
-        if family == "default"
-        else tuple(dict.fromkeys((family, *item.companions_for(family))))
-    )
+def _policy_whitelist(item: Input, family: str) -> tuple[str, ...]:
+    return tuple(dict.fromkeys((family, *item.companions_for(family))))
 
 
 @contextmanager
 def engine_session(item: Input, family: str) -> Generator[EngineSession]:
-    """Own a fresh source/history and single-worker Engine for one family policy.
+    """Own a source/history and single-worker Engine for a pinned family policy.
 
-    'default' uses normal routing. Other names pin the target plus declared
-    companions, preserving numerical admission. Construction, cleanup and clear are outside timers.
+    The whitelist is the target followed by any declared companions. Unknown
+    families and numeric, evolve or cleanup failures propagate. Construction,
+    cleanup and history clears remain outside the timers.
     """
-    families = _policy_whitelist(item, family)
-    with whitelist_session(item, families) as session:
-        yield session
-
-
-@contextmanager
-def whitelist_session(
-    item: Input,
-    families: tuple[str, ...] | None,
-    *,
-    on_sample: Callable[[str, Sample | None], None] | None = None,
-) -> Generator[EngineSession]:
-    """Own a fresh source/history and evolve with exactly the supplied whitelist.
-
-    None retains default routing. Unknown families and all numeric, evolve or
-    cleanup failures propagate. Setup and cleanup remain outside timing.
-    """
-    allowed = routing.resolve_families(families)
+    allowed = routing.resolve_families(_policy_whitelist(item, family))
     case = item.build()
     with closing(case.source), closing(Engine(1)) as engine:
         yield EngineSession(
@@ -332,7 +311,6 @@ def whitelist_session(
                 telemetry=True,
             ),
             case.source.history.clear,
-            on_sample,
             initial_density=case.source.initial_density,
         )
 
@@ -416,16 +394,10 @@ def _empty_policy(item: Input, family: str) -> FamilyResult:
         None,
         None,
         [],
-        expected_route=item.expected_routes.get(family, {})
-        if family != "default"
-        else {},
-        attribution=(
-            "default"
-            if family == "default"
-            else "target_and_companions"
-            if item.companions_for(family)
-            else "target"
-        ),
+        expected_route=item.expected_routes.get(family, {}),
+        attribution="target_and_companions"
+        if item.companions_for(family)
+        else "target",
         whitelist=_policy_whitelist(item, family),
     )
 
@@ -439,13 +411,13 @@ def measure_policy(
     wall_clock: Callable[[], float] = perf_counter,
     cpu_clock: Callable[[], float] = process_time,
 ) -> FamilyResult:
-    """Measure a target plus named companions, or unrestricted default routing.
+    """Measure a pinned target plus any named companions.
 
     The first timed evolve tests checked availability. A NoValidKernel preserves
     its first-group facts. A completed evolve with accuracy refusals records the
     failing family counts, without including the unadmitted solve in timings or
-    comparisons. A companion-only refusal is companion_blocked; a target or
-    default refusal is unavailable. All later evolve/setup/cleanup failures stop.
+    comparisons. A companion-only refusal is companion_blocked; other refusals
+    are unavailable. All later evolve/setup/cleanup failures stop.
     Wall/process CPU describe this entire group, not isolated target speed.
     Oracle errors are measured across all retained samples. With a session's
     initial_density, RuntimeError rejects any point staying within 1e-9 of that
@@ -460,10 +432,8 @@ def measure_policy(
             checked_session, reference, wall_clock=wall_clock, cpu_clock=cpu_clock
         )
     except _InitialAccuracyRefusal as error:
-        companion_blocked = (
-            family != "default"
-            and family not in error.failures
-            and any(name in error.failures for name in item.companions_for(family))
+        companion_blocked = family not in error.failures and any(
+            name in error.failures for name in item.companions_for(family)
         )
         return replace(
             policy,
@@ -473,10 +443,8 @@ def measure_policy(
         )
     except _InitialRefusal as error:
         refused = error.refusal
-        companion_blocked = (
-            family != "default"
-            and family not in refused.attempted
-            and any(name in refused.attempted for name in item.companions_for(family))
+        companion_blocked = family not in refused.attempted and any(
+            name in refused.attempted for name in item.companions_for(family)
         )
         return replace(
             policy,
@@ -499,12 +467,12 @@ def measure_policy(
         error.add_note(f"scenario {item.name}, family {family}")
         raise
     paths = [sample.paths for mode in modes for sample in mode.samples]
-    if family != "default" and any(
+    if any(
         set(path) != set(whitelist or ()) or any(count <= 0 for count in path.values())
         for path in paths
     ):
         raise RuntimeError(f"pinned {family} did not execute exclusively: {paths}")
-    if family != "default" and item.expected_routes and not expected:
+    if item.expected_routes and not expected:
         raise RuntimeError(f"pinned {family} has no expected route declaration")
     if expected:
         for mode in modes:
@@ -514,45 +482,6 @@ def measure_policy(
         policy,
         error=max(_mode_error(mode) for mode in modes if mode.samples),
         modes=modes,
-    )
-
-
-def measure_fixed_group(
-    item: Input,
-    families: tuple[str, ...],
-    reference: ReferenceResult,
-    *,
-    on_sample: Callable[[str, Sample | None], None] | None = None,
-    watch_evolve: Callable[[], AbstractContextManager[None]] = nullcontext,
-) -> FamilyResult:
-    """Time the default route's observed family union as one fixed whitelist.
-
-    The complete input, budget and three history modes match measure_policy.
-    This is a group latency, never attributed to any one member or included
-    among pinned-family dominance competitors. RuntimeError rejects a point
-    staying within 1e-9 of its initial density while the reference moves beyond
-    ACCURACY_LIMIT. Runtime errors gain scenario/fixed-group context; all
-    failures propagate. on_sample observes retained samples or skipped modes;
-    watch_evolve scopes every evolve outside the sample clocks.
-    """
-
-    @contextmanager
-    def open_fixed() -> Generator[EngineSession]:
-        with whitelist_session(item, families, on_sample=on_sample) as session:
-            yield replace(session, watch_evolve=watch_evolve)
-
-    try:
-        modes = measure_family(open_fixed, reference)
-    except RuntimeError as error:
-        error.add_note(f"scenario {item.name}, family fixed_default_group {families}")
-        raise
-    return FamilyResult(
-        "fixed_default_group",
-        max(_mode_error(mode) for mode in modes if mode.samples),
-        None,
-        modes,
-        attribution="fixed_family_group",
-        whitelist=families,
     )
 
 
@@ -604,21 +533,6 @@ def _measure_policy_observed(
     return measure_policy(item, family, reference, opener=open_observed)
 
 
-def _measure_fixed_observed(
-    item: Input,
-    families: tuple[str, ...],
-    reference: ReferenceResult,
-    monitor: PolicyMonitor,
-) -> FamilyResult:
-    return measure_fixed_group(
-        item,
-        families,
-        reference,
-        on_sample=_sample_observer(monitor.emit, item.name, "fixed_default_group"),
-        watch_evolve=monitor.watch_evolve,
-    )
-
-
 def _run_policy(
     item: Input,
     empty_result: FamilyResult,
@@ -668,7 +582,7 @@ def run_table(
     progress: Callable[[dict[str, object]], None] | None = None,
     evolve_timeout: float = DEFAULT_EVOLVE_TIMEOUT,
 ) -> list[InputResult]:
-    """Measure every family and default for each input, sharing identical oracles.
+    """Measure the selected families on each input, sharing identical oracles.
 
     Inputs stay in caller order. All references must load from reference_cache
     before any policy or Engine starts. Missing names and simulator cache keys
@@ -678,10 +592,10 @@ def run_table(
     finite positive wall budget in seconds. An overrun discards that policy's
     samples and records timeout; an initial refusal is still a refusal; other
     failures stop the table. Input builders and the session opener must be
-    pickleable. The opener owns each pinned or default session in its child.
-    Real default paths are also timed with their observed family union pinned,
-    separately from dominance. progress receives untimed policy/sample events,
-    including explicit skipped modes, in the parent, even for a later failure.
+    pickleable. The opener owns each pinned session in its child. The families
+    tuple determines the measured cells and their order. progress receives
+    untimed policy/sample events in the parent, including explicit skipped
+    modes, even for a later failure.
     """
     if not isfinite(evolve_timeout) or evolve_timeout <= 0:
         raise ValueError("evolve_timeout must be finite positive seconds")
@@ -712,37 +626,8 @@ def run_table(
                 evolve_timeout,
                 progress,
             )
-            for family in (*families, "default")
+            for family in families
         ]
-        default = policies[-1]
-        observed = tuple(
-            sorted(
-                {
-                    name
-                    for mode in default.modes
-                    for sample in mode.samples
-                    for name in sample.paths
-                }
-            )
-        )
-        fixed_group = (
-            _run_policy(
-                item,
-                FamilyResult(
-                    "fixed_default_group",
-                    None,
-                    None,
-                    [],
-                    whitelist=observed,
-                    attribution="fixed_family_group",
-                ),
-                partial(_measure_fixed_observed, item, observed, reference),
-                evolve_timeout,
-                progress,
-            )
-            if item.category == "real" and observed
-            else None
-        )
         rows.append(
             InputResult(
                 item.name,
@@ -755,7 +640,6 @@ def run_table(
                 item.category,
                 oracle_wall,
                 oracle_cpu,
-                fixed_group,
             )
         )
         _emit(
@@ -823,8 +707,8 @@ def main(argv: list[str] | None = None) -> int:
     Select frozen inputs with select_inputs. Check all references from the cache
     before timing; a miss fails the batch without solving or writing references.
     --check-references writes reference evidence instead of timing. Measurement
-    requires --summary and measures the requested families, default, and its
-    fixed observed group. --exclusive is annotation only.
+    requires --summary and measures only the requested families. --exclusive
+    is annotation only.
     Comparison failures do not block current summary writes. Preparation or
     measurement failures preserve prior complete reports and journaled samples.
     Write failures may leave partial destination files.

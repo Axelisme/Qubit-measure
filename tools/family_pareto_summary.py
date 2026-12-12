@@ -51,14 +51,14 @@ class ModeSummary:
 
 @dataclass(frozen=True)
 class PolicySummary:
-    """A pinned/default/fixed policy's outcome and timing ownership.
+    """A measured policy's outcome and timing ownership.
 
-    status comes only from FamilyResult.status. error is whole-sequence maximum
-    density difference, or None on refusal or timeout. modes maps history names to medians.
-    whitelist=None means unrestricted routing. companions excludes the target
-    only for target/target_and_companions attribution; group policies have no
-    target companions. attribution names the measured cost's owner, not isolated
-    target timing. refusal_reason preserves the public refusal text, if any.
+    status comes from FamilyResult.status. error is the whole-sequence maximum
+    density difference, or None on refusal or timeout. modes maps history names
+    to medians. whitelist lists the allowed families, or None if unspecified.
+    companions lists the allowed families other than the target. attribution
+    describes which families contribute to the measurement. refusal_reason
+    preserves the public refusal text, if any.
     """
 
     status: FamilyStatus
@@ -81,8 +81,8 @@ class ScenarioSummary:
     containing name, physical_sha256, oracle_sha256 and metadata_sha256.
     It is not a source path or a manifest file SHA.
     physical_sha256 includes model identity, oracle_sha256 omits it.
-    measured_families lists only measured pinned families, not default/fixed.
-    policies includes those pinned policies and separate default/fixed results.
+    measured_families lists the selected families. policies maps their names to
+    outcomes. Historical summaries may also retain retired routing cells.
     provenance records this single run; summaries never merge policy sources.
     """
 
@@ -127,9 +127,6 @@ def build_summary(
     Preserve all policy modes and missing values. FamilyResult.status raises
     when required accuracy/refusal facts are missing. No files are read/written.
     """
-    policies = [*row.policies]
-    if row.fixed_default_group is not None:
-        policies.append(row.fixed_default_group)
     return ScenarioSummary(
         1,
         row.name,
@@ -146,14 +143,12 @@ def build_summary(
                 policy.whitelist,
                 tuple(
                     name for name in (policy.whitelist or ()) if name != policy.family
-                )
-                if policy.attribution in {"target", "target_and_companions"}
-                else (),
+                ),
                 policy.attribution,
                 policy.companion_blocked or policy.unavailable,
                 policy.timeout,
             )
-            for policy in policies
+            for policy in row.policies
         },
     )
 
@@ -228,7 +223,7 @@ class SummaryComparison:
     is empty. fingerprint_differences names those mismatches. baseline_only and
     current_only list pinned families missing from the other measurement.
     metadata_changes maps changed provenance fields and measured_families to
-    before/after values. policies maps common pinned/default/fixed names to
+    before/after values. policies maps common pinned family names to
     status, error, ownership and mode-field value pairs, including equal values.
     """
 
@@ -279,8 +274,7 @@ def compare_summaries(
     """Compare identical input fingerprints and shared measured policies only.
 
     Always return metadata and family-set differences, even if incomparable.
-    Include separate default/fixed policies when both runs contain them. Never
-    declare cross-run speed, dominance or write eligibility. Inputs are unchanged.
+    Never declare cross-run speed, dominance or write eligibility. Inputs are unchanged.
     """
     before = asdict(baseline.provenance) | {
         "measured_families": baseline.measured_families
@@ -299,11 +293,6 @@ def compare_summaries(
         if old != new
     )
     shared = set(baseline.measured_families) & set(current.measured_families)
-    shared.update(
-        {"default", "fixed_default_group"}
-        & baseline.policies.keys()
-        & current.policies.keys()
-    )
     return SummaryComparison(
         not differences,
         differences,

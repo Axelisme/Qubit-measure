@@ -46,6 +46,7 @@ from tools.family_pareto_reference import ReferenceCache, load_references
 from tools.family_pareto_results import (
     ACCURACY_LIMIT,
     ALL_FAMILIES,
+    EvolveTimeout,
     FamilyResult,
     InputResult,
     ModeResult,
@@ -318,7 +319,6 @@ def test_dominance_keeps_ten_percent_boundary_modes_clocks_and_exact_errors_sepa
         row("boundary", 0.002, 9, 9),
         row("faster", 0.002, 8.99, 10.1),
         row("less_accurate", 0.002000000001, 1, 1),
-        row("default", 0, 0.1, 0.1),
         FamilyResult("unavailable", None, "refused", []),
         FamilyResult(
             "blocked", None, None, [], companion_blocked="idle companion refused"
@@ -329,7 +329,6 @@ def test_dominance_keeps_ten_percent_boundary_modes_clocks_and_exact_errors_sepa
     assert result["target"]["first_evolve/cpu"] == []
     assert result["boundary"]["warm_clear_history/wall"] == []
     assert result["faster"]["warm_retain_history/cpu"] == ["boundary"]
-    assert "default" not in result
     assert "unavailable" not in result
     assert "blocked" not in result
     equivalent = timing_equivalents(rows)
@@ -444,8 +443,6 @@ def test_dominance_uses_final_qualification_and_excludes_directly_retained() -> 
             "slow_envelope",
             "t6",
             "dop853",
-            "default",
-            "fixed_default_group",
         )
     ]
     # One bad final result disqualifies the entire policy, even if a mode passed.
@@ -768,7 +765,7 @@ def test_cli_summary_comparison_never_blocks_writing_current_measurement(
     ) in capsys.readouterr().out
 
 
-def test_cli_selects_families_without_changing_inputs_or_default_group(
+def test_cli_selects_families_without_changing_inputs(
     tmp_path: Path,
 ) -> None:
     inputs = [
@@ -808,16 +805,6 @@ def test_cli_selects_families_without_changing_inputs_or_default_group(
     row = partial["inputs"][0]
     assert row["physical_sha256"] == broader["inputs"][0]["physical_sha256"]
     assert row["oracle_sha256"] == broader["inputs"][0]["oracle_sha256"]
-    assert [policy["family"] for policy in row["policies"]] == [
-        "t6",
-        "floquet_period",
-        "default",
-    ]
-    assert row["fixed_default_group"]["family"] == "fixed_default_group"
-    assert (
-        row["fixed_default_group"]["whitelist"]
-        == broader["inputs"][0]["fixed_default_group"]["whitelist"]
-    )
     assert set(row["dominators"]) == {"floquet_period"}
     for comparisons in (row["dominators"], row["timing_equivalents"]):
         for family, cells in comparisons.items():
@@ -1045,7 +1032,6 @@ def test_policy_attributes_companion_refusal_without_declaring_target_unavailabl
     [
         ("single_tone_rwa", "single_tone_rwa", "guard_or_precondition"),
         ("single_tone_rwa", "t4", "companion_blocked"),
-        ("default", "single_tone_rwa", "guard_or_precondition"),
     ],
 )
 def test_policy_reports_executed_guard_refusals_with_no_timed_samples(
@@ -1074,9 +1060,7 @@ def test_policy_reports_executed_guard_refusals_with_no_timed_samples(
 
     result = measure_policy(item, family, ReferenceResult(density, 0), opener=session)
     row = InputResult(item.name, "physical", "oracle", 0, [result], {}, {})
-    families = () if family == "default" else (family,)
-
-    report = render_summary([row], families)
+    report = render_summary([row], (family,))
 
     assert f"{status}: accuracy guard failed ({failed}: 1)" in report
     assert result.accuracy_guard_failures == {failed: 1}
@@ -1221,26 +1205,17 @@ def test_companion_route_checks_counts_lengths_and_preserves_family_cpu(
             "preparation diagnostic",
             "preparation diagnostic",
         ),
-        ("default", "default", None, "group member", "group member"),
-        (
-            "fixed_default_group",
-            "fixed_family_group",
-            ("period_table", "t4"),
-            "group member",
-            "group member",
-        ),
     ],
 )
 def test_summary_preserves_diagnostic_cpu_without_calling_it_a_companion(
     family: str,
     attribution: str,
-    whitelist: tuple[str, ...] | None,
+    whitelist: tuple[str, ...],
     companion_role: str,
     diagnostic_role: str,
 ) -> None:
-    target = family if attribution.startswith("target") else "period_table"
     reports = {
-        target: FamilyRouting(
+        family: FamilyRouting(
             rows=2, duration_ns=10, prepare_cpu_s=0.2, apply_cpu_s=0.3
         ),
         "t4": (
@@ -1268,31 +1243,21 @@ def test_summary_preserves_diagnostic_cpu_without_calling_it_a_companion(
         whitelist=whitelist,
     )
     row = InputResult("synthetic", "physical", "oracle", 0, [policy], {family: {}}, {})
-    if attribution == "fixed_family_group":
-        row = replace(
-            row,
-            policies=[
-                replace(policy, family="default", attribution="default", whitelist=None)
-            ],
-            fixed_default_group=policy,
-        )
-    rendered = render_summary([row], families=(target,))
+    rendered = render_summary([row], families=(family,))
     cells = {
         fields[2]: fields
         for line in rendered.splitlines()
         if line.startswith(f"| {family} | first_evolve |")
         for fields in [[cell.strip() for cell in line.strip("|").split("|")]]
     }
-    assert cells[target][9] == (
-        "target" if attribution.startswith("target") else "group member"
-    )
+    assert cells[family][9] == "target"
     assert cells["t4"][9] == companion_role
     diagnostic = cells["single_tone_gate"]
     assert diagnostic[9] == diagnostic_role
     assert diagnostic[3:6] == ["1", "0..0", "0..0"]
     assert [float(value) for value in diagnostic[6:9]] == pytest.approx([0.3, 0, 0.3])
     assert {name: float(fields[10]) for name, fields in cells.items()} == pytest.approx(
-        {target: 0.5, "t4": 0.2, "single_tone_gate": 0.3}
+        {family: 0.5, "t4": 0.2, "single_tone_gate": 0.3}
     )
 
 
@@ -1348,6 +1313,23 @@ def test_saved_summary_restores_routing_reports_and_measured_family_selection() 
         "### period_table",
         "### synthetic",
     ]
+
+
+@pytest.mark.parametrize("legacy_family", ["default", "fixed_default_group"])
+def test_saved_report_rejects_legacy_routing_cells(legacy_family: str) -> None:
+    row = InputResult("legacy", "physical", "oracle", 0, [], {}, {})
+    legacy_policy = asdict(
+        FamilyResult(legacy_family, None, None, [], timeout=EvolveTimeout(300, 1))
+    )
+    legacy_row = asdict(row)
+    if legacy_family == "default":
+        legacy_row["policies"] = [legacy_policy]
+    else:
+        legacy_row["fixed_default_group"] = legacy_policy
+    saved = canonical_json({"inputs": [legacy_row], "measured_families": ["t4"]})
+
+    with pytest.raises(ValueError, match=rf"legacy.*{legacy_family}"):
+        family_pareto_report.render_saved_summary(saved)
 
 
 def test_saved_report_recomputes_qualified_dominance() -> None:
@@ -1469,21 +1451,28 @@ def _report_companion_union(
     )
 
 
-def test_table_times_the_defaults_exact_family_union_separately(tmp_path: Path) -> None:
+def test_table_measures_the_selected_family_cells(tmp_path: Path) -> None:
     inputs = [replace(companion_input(), category="real", expected_routes={})]
-    write_test_cache(inputs, tmp_path)
-    (ready,) = load_references(inputs, ReferenceCache(tmp_path))
+    with closing((scene := inputs[0].build()).source):
+        density = np.tile(scene.source.initial_density, (len(scene.batch.points), 1, 1))
+        reference = ReferenceResult(density, 0)
+        write_reference(tmp_path, scene.source, scene.batch, reference)
+    events: list[dict[str, object]] = []
 
     (row,) = run_table(
         inputs,
         ("single_tone_rwa",),
         reference_cache=tmp_path,
-        opener=partial(_report_companion_union, reference=ready.reference),
+        opener=partial(_report_companion_union, reference=reference),
+        progress=events.append,
     )
-    assert row.fixed_default_group is not None
-    assert row.fixed_default_group.whitelist == ("single_tone_rwa", "t4")
-    assert row.fixed_default_group.family == "fixed_default_group"
-    assert set(row.dominators) == {"single_tone_rwa"}
+    assert [
+        event["family"] for event in events if event["event"] == "policy_start"
+    ] == ["single_tone_rwa"]
+    (cell,) = row.policies
+    assert cell.family == "single_tone_rwa"
+    assert cell.status == "qualified"
+    assert cell.whitelist == ("single_tone_rwa", "t4")
 
 
 def test_cleanup_error_is_never_an_availability_refusal_even_with_matching_message() -> (

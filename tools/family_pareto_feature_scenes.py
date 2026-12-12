@@ -381,7 +381,10 @@ def single_slow_constant_input() -> Input:
         _SINGLE,
         at_carrier,
         2 * duration_ns,
-        {family: {family: (2, 2 * duration_ns)} for family in ("slow_envelope", "dop853")},
+        {
+            family: {family: (2, 2 * duration_ns)}
+            for family in ("slow_envelope", "dop853")
+        },
     )
 
 

@@ -175,7 +175,7 @@ def test_table_keeps_progress_on_an_interrupted_evolve(
         child.pid for child in active_children()
     }
     (row,) = json.loads(output.read_text())["inputs"]
-    timed_out, following, _default = row["policies"]
+    timed_out, following = row["policies"]
     assert timed_out["status"] == "timeout"
     assert timed_out["timeout"] == {"seconds": 0.5, "evolve_number": 6}
     assert timed_out["error"] is None and timed_out["modes"] == []
