@@ -224,8 +224,7 @@ class AliasTable:
         Consumer declarations require scalar names and constrain their kinds;
         other authored rows contribute scalar names or ordered resolved lists.
         Nonempty invalid links and wrong kinds raise RoleResolutionError.
-        Returned names are independent data; no declaration.via inference or
-        concrete-name fallback is performed.
+        Returned names are independent data. There is no concrete-name fallback.
         """
         if self._stored is not None:
             return self._stored_table(None).names(point, declarations)

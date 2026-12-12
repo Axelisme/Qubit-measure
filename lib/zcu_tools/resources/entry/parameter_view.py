@@ -1,6 +1,6 @@
 """Global and point views over one complete parameter document."""
 
-from collections.abc import Generator, Mapping, Sequence
+from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -8,7 +8,6 @@ from zcu_tools.format_version import YamlMap, YamlValue
 from zcu_tools.resources.document_store import DocumentStore, StagedDocument
 
 from . import _parameter_origin
-from .roles import RoleSpec, RoleView, resolve_names
 from .schema import (
     ComponentSchema,
     ParameterContent,
@@ -147,35 +146,6 @@ class ParameterView:
         with self._store.edit() as draft:
             yield EditView(draft, source=self._source)
 
-    def resolve(
-        self,
-        roles: Mapping[str, RoleSpec] | Sequence[str] | None = None,
-        *,
-        focus: str | None = None,
-        **explicit: str | None,
-    ) -> RoleView:
-        """Resolve only declared roles from this document's cached components.
-
-        Explicit choices precede one matching focus, then RoleSpec.via or a
-        role-name string field on already resolved components. An explicit None
-        means deliberately unbound, not inference; reading that declared role
-        raises RoleResolutionError.
-        None uses the caller-registered notebook shorthand. Automatic inference
-        with zero/multiple choices omits the role; its use then raises
-        RoleResolutionError. Explicit invalid choices and dangling/wrong-kind
-        targets fail here. Errors identify role, focus, kind and reason. The returned name mapping stays fixed while
-        values follow this bound document's working-unit snapshot and edits. Its
-        constructor origin binds the returned roles to this global or point source.
-        """
-        names = resolve_names(self._snapshot().components, roles, focus, explicit)
-        return RoleView(
-            names,
-            self.__getattr__,
-            origin=parameter_origin(self),
-            roles=roles,
-            focus=focus,
-        )
-
     def meta(self, path: str) -> YamlMap | None:
         """Return isolated cached opaque metadata for a dotted path, or None.
 
@@ -202,8 +172,7 @@ class ParameterView:
         ParameterView or EditView. Shadowing raises ValueError naming the
         member. kind is a registered kind.
         fields are working-unit YAML values, including all required model fields.
-        Original field validators and defaults run; references resolve only in
-        this document, when resolve is called. Invalid names, schema values or
+        Original field validators and defaults run. Invalid names, schema values or
         duplicate components raise without publishing a value. No metadata is added.
         Failure keeps the file and cached snapshot. ParameterView commits on
         success. A Notebook ParameterFile stages the component until save().

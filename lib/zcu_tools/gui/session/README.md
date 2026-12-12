@@ -36,7 +36,7 @@ Point 清單只投影 `general.description`。可用性看 `parameters.yaml` 能
 
 ### Alias 的工作焦點
 
-元件與 device 使用同一張[有序 alias 表](../../resources/entry/README.md#global-與-point-alias-表)。`ContextService` 開 entry 時裝 global 表，選取或建立 point 時裝該 point 的表，clear 時清空。不從 global 回退、不自填缺檔、空表或空列。GUI 也不走 Notebook 的 focus/via 推論，不預查 kind 或裝置可用性。`zcu_tools.resources.entry.aliases.AliasValue` 是 rows、YAML、事件、remote 和 Run metadata 共用的值型別。
+元件與 device 使用同一張[有序 alias 表](../../resources/entry/README.md#global-與-point-alias-表)。`ContextService` 開 entry 時裝 global 表，選取或建立 point 時裝該 point 的表，clear 時清空。不從 global 回退、不自填缺檔、空表或空列。GUI 解析 alias 時不預查 kind 或裝置可用性。`zcu_tools.resources.entry.aliases.AliasValue` 是 rows、YAML、事件、remote 和 Run metadata 共用的值型別。
 
 `zcu_tools.resources.entry.alias_table.AliasTable` 擁有[整表語法與查值](../../resources/entry/README.md#aliastable)。GUI 的草稿入口透過 `zcu_tools.gui.session.aliases.build_alias_table` 依原順序驗列。GUI 只將 `AliasSyntaxError` 轉為 `zcu_tools.gui.expected_error.InvalidInputError`，`reason_code="alias_invalid"`。格式、I/O 和查值錯不混入這項轉譯。Measure GUI 和 MCP 沿用相同分類。
 
@@ -54,11 +54,11 @@ Open 或切換時，`zcu_tools.gui.session.aliases.AliasSnapshot.from_read` 接�
 
 ### 固定 capture
 
-要讓查值不受後續選取或編輯影響，用 [DocumentSetCapture](#documentsetcapture)。裸 `$alias` 在 capture 查得單名或有序名稱清單；`$alias.path` 和 `resolve_path` 只接受單名。裸具體路徑走獨立 namespace。名稱不參加數值算術或插值。未綁列可留在 capture，實際使用才指名報錯，不能以同名元件補值。讀取不 refresh、不讀 YAML，不跟隨後續全域修改。GUI adapter、Tab、Run、Load 和 template create 使用 alias-aware capture，不宣告角色。Tab 在 Open／Refresh／Reset 固定當下作用中組。App 的 EMPTY 在無 override 時可回 None，保留 context-free 或 deferred 路徑；非空 override 仍報 `no_context`。省略、None 和 `{}` 等價。Notebook 的 [role resolver](../../resources/entry/README.md#角色與失敗) 不變。
+要讓查值不受後續選取或編輯影響，用 [DocumentSetCapture](#documentsetcapture)。裸 `$alias` 在 capture 查得單名或有序名稱清單；`$alias.path` 和 `resolve_path` 只接受單名。裸具體路徑走獨立 namespace。名稱不參加數值算術或插值。未綁列可留在 capture，實際使用才指名報錯，不能以同名元件補值。讀取不 refresh、不讀 YAML，不跟隨後續全域修改。GUI adapter、Tab、Run、Load 和 template create 使用 alias-aware capture，不宣告角色。Tab 在 Open／Refresh／Reset 固定當下作用中組。App 的 EMPTY 在無 override 時可回 None，保留 context-free 或 deferred 路徑；非空 override 仍報 `no_context`。省略、None 和 `{}` 等價。Notebook 直接使用具體元件名讀取參數。
 
 `DocumentSetCapture.component(path)` 完整投影單一元件，執行 model validators 和跨欄位檢查。Mux 和 FTF 以此查接線與群員長度，不先驗其他元件。普通 leaf 讀取只跑欄位檢查，保留 defaults 和 field validators；詳見 [元件驗證邊界](../../resources/entry/README.md#元件與定義)。`snapshot_value(path)` 交所需路徑給參數 owner，不預驗其他欄。`summarized_document(describe)` 驗會輸出的欄位，不消費只描述形狀的 sequence elements；`whole_document()` 才全驗。
 
-`bind_aliases` 保留來源故障。Point、general 與 alias 讀取不因未用的 library source fault 失敗，library lookup 實際使用時才報。空 declarations 的 `bind_roles` 不讀 components 或來源，保留診斷。非空 declarations 使用完整 components 投影，供既有 kind/via 推論。
+`bind_aliases` 保留來源故障。Point、general 與 alias 讀取不因未用的 library source fault 失敗，library lookup 實際使用時才報。
 
 `zcu_tools.gui.session.parameters.ModuleSlotError` 繼承 `AttributeError`，區分 unset／dangling slot 與來源故障。`DocumentSetCapture.library_key` 及沿 slot 的 leaf lookup 保留路徑和原因。`has_library_key(path)` 查固定的 root 或 slot，不 materialize。缺 root、unset／dangling slot 或缺／未綁 alias 回 False；語法、其他 alias 錯與來源故障仍 raise。Form 的 `ctx.has(ref)` 共用此查詢。Expression 把明確的 slot error 轉為 `ExpressionError`，不攔一般 `AttributeError` 或其他 source fault。Tab 保留 invalid cfg 並停用 Run。
 
@@ -66,7 +66,7 @@ Open 或切換時，`zcu_tools.gui.session.aliases.AliasSnapshot.from_read` 接�
 
 Run 接受後固定該次 cfg 與輸入。Live `SessionEnv`、SoC 和 driver handles 不是不可變證據。Run 和 storage 的 aliases 投影固定所有已綁 rows，含自訂 alias，略過空列，清單保留次序。Device 名稱不必在 components 或裝置 catalog。歷史 names 不用 live 表重展；欄位有效性仍由讀取 owner 判斷。舊 Run 的 Analyze／Writeback／Save 用原 capture 作來源。
 
-`zcu_tools.gui.session.parameter_capture.capture_parameters` 把 point、library 和 alias 交給 `zcu_tools.experiment.metadata.ParameterSnapshot` 保存。Form 用的 [DocumentSetCapture](#documentsetcapture) 不依賴 experiment。`restore_parameters` 不讀 live 檔，不授予持久寫入能力。缺快照時可用 `DocumentSetCapture.empty()`，沒有 target、storage 或 general。未使用內容保 opaque，需要的部分才驗證。
+`zcu_tools.gui.session.parameter_capture.capture_parameters` 把 point、library 和 alias 交給 `zcu_tools.experiment.metadata.ParameterSnapshot` 保存。Form 用的 [DocumentSetCapture](#documentsetcapture) 不依賴 experiment。`restore_parameters` 只還原檔內的 point、library 與 alias 表，不授予持久寫入能力。舊快照的 `names` 不參與解析。缺快照時可用 `DocumentSetCapture.empty()`，沒有 target、storage 或 general。未使用內容保 opaque，需要的部分才驗證。
 
 `DeviceState.info` 和 `ValueSourceBinder` 的 device sources 是給 dialog、defaults 和 resolve-once 的已發布快取，不是硬體控制或 Run snapshot。Measure 的 Run host 在取得硬體 lease 後、`adapter.run` 前，對每台已連線裝置讀 `get_info` 一次。任何一台失敗就拒絕 Run，不用快取補值；沒有 device 則記 `{}`。`RunMetadata` 將該次觀察組為 JSON 存在 `record.metadata`；後續 sweep 或 Save 不重讀、不改寫。實驗 helpers 操作選定 driver，RunContext 不給 setters。`DeviceService` 的手動 setup 和 best-effort poll 不取代 Run snapshot。Run 終局後，host 另請 `DeviceService` 背景讀一次全部已連線裝置。State owner 更新成功的快取，失敗保原值，不改 snapshot、終局或 lease。
 
@@ -138,7 +138,7 @@ Measure 的預設 `zcu_lab` startup 自存 user cache，依序嘗試 SoC、devic
 
 ### DocumentSetCapture
 
-`zcu_tools.gui.session.parameters.DocumentSetCapture` 是[固定投影](#固定-capture)。`DocumentSetCapture.from_set(documents, target=..., roles=..., storage=...)` 從已安裝組固定參數與 library。Caller 用 `capture_storage(view)` 從原參數來源取得 storage，再顯式交 factory。`bind_aliases` 固定當次表和來源錯。`lookup`／`lookup_point`／`value` 都支援裸 `$alias`。歷史固定 names 不讀 live aliases。
+`zcu_tools.gui.session.parameters.DocumentSetCapture` 是[固定投影](#固定-capture)。`DocumentSetCapture.from_set(documents, target=..., roles=..., storage=...)` 從已安裝組固定參數與 library。Caller 用 `capture_storage(view)` 從原參數來源取得 storage，再顯式交 factory。`bind_aliases` 固定當次表和來源錯。`lookup`／`lookup_point`／`value` 都支援裸 `$alias`。Load 只用快照的 alias 表和參數解析 `$alias`。
 
 #### DocumentSetCapture.resolved_aliases
 

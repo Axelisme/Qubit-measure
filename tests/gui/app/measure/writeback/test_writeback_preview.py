@@ -24,7 +24,7 @@ from zcu_tools.gui.session.services.context import ContextService
 from zcu_tools.gui.session.state import SessionState
 from zcu_tools.gui.session.types import SessionEnv
 from zcu_tools.program.v2 import SweepCfg
-from zcu_tools.resources.entry import ComponentSchema, ResultEntry, RoleSpec
+from zcu_tools.resources.entry import ComponentSchema, ResultEntry
 from zcu_tools.resources.entry.alias_table import AliasRow
 from zcu_tools.resources.waveform_assets import ArbWaveformDatabase, ArbWaveformError
 
@@ -214,9 +214,7 @@ def test_static_unit_facts_follow_selected_point_and_captured_path_without_conve
     with registered_model("fake/unit-preview", Measured) as kind:
         control.add_component("U1", kind, {}, point=control.current_point_label())
         target = capture_focus(control).target
-        captured = capture_focus(control).bind_roles(
-            {"driver": RoleSpec(kind)}, focus="U1", explicit={}
-        )
+        captured = capture_focus(control).bind_aliases((AliasRow("driver", "U1"),), {})
         draft = service.create_draft(
             [
                 ParameterWriteback(

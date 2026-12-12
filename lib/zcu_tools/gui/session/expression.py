@@ -358,7 +358,7 @@ def _parameter_reader(
         if parameters is None:
             raise ExpressionError(f"Parameter path {path!r} requires a context")
         try:
-            # Bare namespaces must not inherit notebook's legacy role shorthand.
+            # Bare paths address concrete components and general fields.
             if path.startswith("$"):
                 result = parameters.lookup(path)
             else:

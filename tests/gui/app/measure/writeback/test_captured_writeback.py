@@ -62,7 +62,6 @@ from zcu_tools.resources.entry import (
 from zcu_tools.resources.entry.alias_table import AliasRow
 from zcu_tools.resources.entry.ledger import RecordsLedger
 from zcu_tools.resources.entry.ledger_models import AcceptedPayload, LedgerEvent
-from zcu_tools.resources.entry.registry import RoleSpec
 from zcu_tools.resources.waveform_assets import ArbWaveformDatabase
 
 from tests.experiment._saving_support import SavingCfg, SavingResult
@@ -882,8 +881,8 @@ def test_complex_writeback_keeps_captured_role_path_but_writes_selected_point(
         {"ext": {"response": {"origin": {"__complex__": [0.2, -0.1]}}}},
         point=session.control.current_point_label(),
     )
-    captured = capture_focus(session.control).bind_roles(
-        {"driver": RoleSpec("fake/drive/*")}, focus="Q1", explicit={}
+    captured = capture_focus(session.control).bind_aliases(
+        (AliasRow("driver", "Q1"),), {}
     )
     centers = (complex(3.125, -1.625), complex(-0.4, 0.1))
     tags = [{"__complex__": [value.real, value.imag]} for value in centers]
@@ -966,8 +965,8 @@ def test_receipt_reads_actual_role_target_after_point_change(
     session.control.add_component(
         "Q1", "fake/drive/a", {"rate": 0.1}, point=session.control.current_point_label()
     )
-    captured = capture_focus(session.control).bind_roles(
-        {"driver": RoleSpec("fake/drive/*")}, focus="Q1", explicit={}
+    captured = capture_focus(session.control).bind_aliases(
+        (AliasRow("driver", "Q1"),), {}
     )
     draft = session.service.create_draft(
         [ParameterWriteback("$driver.rate", "Rate", proposed_value=0.2, stderr=0.05)],
@@ -1076,8 +1075,8 @@ def test_duplicate_concrete_role_destinations_fail_before_accepted(
     session: WritebackSession,
 ) -> None:
     before = capture_focus(session.control).lookup("Q1.rate")
-    captured = capture_focus(session.control).bind_roles(
-        {"driver": RoleSpec("fake/drive/*")}, focus="Q1", explicit={}
+    captured = capture_focus(session.control).bind_aliases(
+        (AliasRow("driver", "Q1"),), {}
     )
     draft = session.service.create_draft(
         [

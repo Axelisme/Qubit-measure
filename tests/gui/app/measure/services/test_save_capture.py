@@ -23,7 +23,7 @@ from zcu_tools.gui.session.context_types import (
 from zcu_tools.gui.session.parameters import DocumentSetCapture
 from zcu_tools.gui.session.services.context import ContextService
 from zcu_tools.gui.session.types import SessionEnv
-from zcu_tools.resources.entry import ResultEntry, RoleSpec
+from zcu_tools.resources.entry import ResultEntry
 from zcu_tools.resources.entry.alias_table import AliasRow
 from zcu_tools.resources.entry.save_layout import ArtifactKey, SaveLayout
 from zcu_tools.resources.waveform_assets import ArbWaveformDatabase
@@ -71,9 +71,7 @@ def session(tmp_path: Path) -> Generator[SaveSession]:
 
 
 def _bound(session: SaveSession) -> DocumentSetCapture:
-    return capture_focus(session.control).bind_roles(
-        {"driver": RoleSpec("fake/drive/*")}, focus="Q1", explicit={}
-    )
+    return capture_focus(session.control).bind_aliases((AliasRow("driver", "Q1"),), {})
 
 
 def test_storage_retains_entry_point_description_and_roles_after_switch(

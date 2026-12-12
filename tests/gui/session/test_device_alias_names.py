@@ -102,7 +102,7 @@ def test_historical_names_remain_readable_without_point_membership() -> None:
         point=base.document(),
         library=base.library,
         target=base.target,
-        roles=RoleBinding(None, {}, {"flux_dev": "yoko1"}),
+        roles=RoleBinding({}, {"flux_dev": "yoko1"}),
     )
     assert historical.value("$flux_dev") == "yoko1"
     assert evaluate_scalar_expr("$flux_dev", historical) == "yoko1"
@@ -122,7 +122,7 @@ def test_unavailable_name_capture_propagates_source_fault_instead_of_old_names()
         library=base.library,
         target=base.target,
         roles=RoleBinding(
-            None, {}, {"flux_dev": "yoko1"}, aliases=(AliasRow("flux_dev", "yoko1"),)
+            {}, {"flux_dev": "yoko1"}, aliases=(AliasRow("flux_dev", "yoko1"),)
         ),
         source_faults=(fault,),
     )

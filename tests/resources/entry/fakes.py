@@ -124,37 +124,30 @@ def register_fakes() -> None:
         "coupler": "coupler/*",
     }.items():
         role_registry.register(name, RoleSpec(kind))
-    role_registry.configure(
-        shorthand=("driver", "sense"), focus_kinds=("fake/drive/*",)
-    )
 
 
 type RegistryState = tuple[
     tuple[tuple[str, type[ComponentSchema]], ...],
     tuple[tuple[str, RoleSpec], ...],
-    tuple[str, ...],
-    tuple[str, ...],
     RoleRegistry,
     ParameterSchemaPolicy | None,
 ]
 
 
 def registry_state() -> RegistryState:
-    """Capture declarations in registration order and the public role settings."""
+    """Capture component and role registrations, and the current schema policy."""
     return (
         tuple(
             (kind, component_registry.get(kind)) for kind in component_registry.kinds()
         ),
         tuple((name, role_registry.get(name)) for name in role_registry.names()),
-        role_registry.shorthand,
-        role_registry.focus_kinds,
         component_registry.roles,
         component_registry.schema_policy,
     )
 
 
 def restore_registry(state: RegistryState) -> None:
-    components, roles, shorthand, focus_kinds, bound_roles, policy = state
+    components, roles, bound_roles, policy = state
     component_registry.configure_schema(policy)
     component_registry.roles = bound_roles
     for kind in component_registry.kinds():
@@ -165,4 +158,3 @@ def restore_registry(state: RegistryState) -> None:
         role_registry.unregister(name)
     for name, spec in roles:
         role_registry.register(name, spec)
-    role_registry.configure(shorthand=shorthand, focus_kinds=focus_kinds)

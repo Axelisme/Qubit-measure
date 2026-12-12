@@ -705,7 +705,7 @@ def test_snapshot_summary_preserves_native_array_shape_and_numpy_scalars(
             point=point,
             library=captured.library,
             target=captured.target,
-            roles=RoleBinding(None, {}, {}, aliases=captured.aliases),
+            roles=RoleBinding({}, {}, aliases=captured.aliases),
             source_faults=captured.source_faults,
             storage=captured.storage,
         )

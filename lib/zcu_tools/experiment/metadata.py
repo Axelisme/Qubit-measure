@@ -54,8 +54,7 @@ class ParameterSnapshot(BaseModel):
 
     point is resource-owned component/general/opaque metadata content. library
     retains persistent Specs, not materialized cfg. aliases preserves authored
-    row order and softlinks; None denotes fixed names without authored rows.
-    names contains resolved scalar/list bindings from capture time. All values
+    row order and softlinks; None means no alias table was recorded. All values
     use working units. Sections stay opaque until their resource/session owner
     consumes them. Unknown envelope fields are ignored; missing sections remain
     missing, not an empty environment. No target or timestamp is synthesized.
@@ -64,7 +63,6 @@ class ParameterSnapshot(BaseModel):
     point: ParameterContent = Field(default_factory=lambda: ParameterContent(None))
     library: LibraryContent = Field(default_factory=LibraryContent)
     aliases: YamlValue = None
-    names: YamlValue = None
 
 
 @dataclass(frozen=True, kw_only=True)

@@ -344,7 +344,7 @@ class SavedRun(Generic[CfgT, ResultT]):
                 )
             else:
                 value, metadata = item, None
-            actual_path = resolve_path(document, path, roles=self._storage.roles)
+            actual_path = resolve_path(document, path)
             yield ParameterWriteback(actual_path, value, metadata)
 
     def _artifacts(self) -> tuple[SaveArtifact, ...]:

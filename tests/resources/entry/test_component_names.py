@@ -137,7 +137,6 @@ def test_schema_accepts_identifiers_but_view_binding_rejects_shadowing(
         "meta",
         "refresh",
         "add_component",
-        "resolve",
         "set",
         "set_meta",
     ],

@@ -56,7 +56,6 @@ def profile_registry() -> Generator[None]:
             component_registry.unregister(kind)
         for role in role_registry.names():
             role_registry.unregister(role)
-        role_registry.configure(shorthand=(), focus_kinds=())
         for kind in ("resonator", "qubit/fluxonium", "amplifier/jpa"):
             component_registry.register(kind, ProjectionComponent)
         role_registry.register("qubit", RoleSpec("qubit/*"))

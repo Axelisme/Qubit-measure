@@ -25,7 +25,7 @@ from zcu_tools.gui.app.measure.ui.main_window import MainWindow
 from zcu_tools.gui.app.measure.writeback import WritebackEdit
 from zcu_tools.gui.session.context_types import CommandOrigin, PointCreateRequest
 from zcu_tools.gui.session.parameter_capture import capture_parameters
-from zcu_tools.resources.entry import AcceptedWrite, RoleSpec
+from zcu_tools.resources.entry import AcceptedWrite
 from zcu_tools.resources.entry.alias_table import AliasRow
 
 from tests.experiment._saving_support import SavingCfg, SavingResult
@@ -497,9 +497,7 @@ def test_native_preview_and_window_keep_captured_path_and_stderr(
     context.apply_alias_rows(
         (AliasRow("driver", "Q1"),), point=context.current_point_label()
     )
-    captured = capture_focus(context).bind_roles(
-        {"driver": RoleSpec("fake/drive/*")}, focus="Q1", explicit={}
-    )
+    captured = capture_focus(context)
     tab = controller.tab_control.new_tab("pointed")
     application.state.get_tab(tab).adapter = definition
     commit_run(

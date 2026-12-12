@@ -68,7 +68,6 @@ def capture(alias: str = "qubit") -> CountingContext:
         ),
         target=DocumentSetRef(entry_name="entry", point="working"),
         roles=RoleBinding(
-            None,
             {},
             {},
             aliases=(

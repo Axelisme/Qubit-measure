@@ -15,7 +15,6 @@ from ._path_segments import validate_path_segment
 from .aliases import AliasValue
 from .ledger import RecordsLedger
 from .parameter_view import ParameterView
-from .roles import RoleView, capture_role_components
 from .save_layout import SaveLayout
 from .views import parameter_origin
 
@@ -30,7 +29,7 @@ class StorageBinding:
     result_path and database_path are absolute entry directories, not roots.
     ledger is a RecordsLedger bound to that entry's records directory, created on first append if absent.
     roles is a detached mapping of captured aliases to scalar names or ordered lists;
-    it is empty when capture_storage was called without a RoleView.
+    resource capture starts empty and a GUI capture can attach its alias projection.
     """
 
     entry_name: str
@@ -127,27 +126,16 @@ def bind_record_table(result_path: Path, component: str) -> JsonlRecordTable:
     return JsonlRecordTable(path, component=component)
 
 
-def capture_storage(
-    view: ParameterView, roles: RoleView | None = None
-) -> StorageBinding:
-    """Capture a bound global/point view's identity, description and fixed roles.
+def capture_storage(view: ParameterView) -> StorageBinding:
+    """Capture a bound global/point view's identity, description and storage.
 
     A global view captures point=None; a point view captures its label.
-    roles must come from ParameterView.resolve on this same entry/point with the
-    same owning roots. Another handle of that document is accepted; other origins
-    raise ValueError, including for empty roles. None captures an empty mapping.
-    Names are copied without re-resolving focus, references or changed values.
     Use its constructor origin and cached snapshot, never cwd or GUI focus.
     Do not reopen ResultEntry, refresh YAML, create outputs or append events.
     RecordsLedger permits a missing records directory; other I/O errors and
     invalid source locations propagate. No hardware is read.
     """
     origin = parameter_origin(view)
-    names = (
-        MappingProxyType({})
-        if roles is None
-        else capture_role_components(roles, origin)
-    )
     relative = origin.source.resolve().relative_to(origin.result_root)
     if len(relative.parts) == 2 and relative.parts[1] == PARAMETERS_FILENAME:
         entry_name = relative.parts[0]
@@ -174,5 +162,5 @@ def capture_storage(
         result_path=result_path,
         database_path=database_path,
         ledger=RecordsLedger(result_path / "records"),
-        roles=names,
+        roles=MappingProxyType({}),
     )

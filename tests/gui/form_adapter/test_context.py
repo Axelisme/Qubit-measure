@@ -35,7 +35,6 @@ class SourceComponent(ComponentSchema):
 def synthetic_component() -> Generator[None]:
     models = {kind: component_registry.get(kind) for kind in component_registry.kinds()}
     roles = {name: role_registry.get(name) for name in role_registry.names()}
-    shorthand, focus_kinds = role_registry.shorthand, role_registry.focus_kinds
     component_registry.register("factory/source", SourceComponent)
     try:
         yield
@@ -47,10 +46,6 @@ def synthetic_component() -> Generator[None]:
         assert {
             name: role_registry.get(name) for name in role_registry.names()
         } == roles
-        assert (role_registry.shorthand, role_registry.focus_kinds) == (
-            shorthand,
-            focus_kinds,
-        )
 
 
 def parameters(*, faults: tuple[ContextSourceFault, ...] = ()) -> DocumentSetCapture:

@@ -323,27 +323,19 @@ def test_empty_read_context_keeps_no_context_failure(session: CaptureSession) ->
 
 
 @pytest.mark.parametrize(
-    ("explicit", "names"),
-    [
-        ({"driver": "Q2"}, {"driver": "Q2", "sense": "R2"}),
-        ({"driver": None}, {}),
-        ({"driver": None, "sense": "R2"}, {"sense": "R2"}),
-    ],
+    "names", [{"driver": "Q2", "sense": "R2"}, {}, {"sense": "R2"}]
 )
-def test_manual_history_keeps_fixed_names_storage_and_unbound_errors(
-    session: CaptureSession,
-    explicit: dict[str, str | None],
-    names: dict[str, str],
+def test_history_keeps_fixed_names_storage_and_unbound_errors(
+    session: CaptureSession, names: dict[str, str]
 ) -> None:
     ledger = session.entry.ledger.events()
     target = require_target(capture_focus(session.control))
-    binding = RoleBinding(None, {}, names, explicit)
+    binding = RoleBinding({}, names)
     fixed = session.control.read_target(target, roles=binding)
     session.control.apply_alias_rows(
         (AliasRow("driver", "Q1"),), point=session.control.current_point_label()
     )
     assert fixed.roles == binding
-    assert dict(binding.explicit) == explicit
     assert dict(fixed.capture_storage().roles) == names
     assert fixed.value("Q1.rate") == 4300.0
     if "driver" not in names:
