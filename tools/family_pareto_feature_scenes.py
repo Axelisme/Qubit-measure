@@ -31,6 +31,7 @@ INTEGER_SHAPED_OVERLAP = "feature_integer_shaped_overlap"
 PERIOD_TABLE_BAND_REUSE = "feature_period_table_band_reuse"
 COMMON_FRAME_SAME_PORT = "feature_common_frame_same_port"
 MULTITONE_GATE_PHASE_REUSE = "feature_multitone_gate_phase_reuse"
+SINGLE_TONE_GATE_LONG_REUSE = "feature_single_tone_gate_long_reuse"
 
 _PLATEAU_FAMILIES = ("dyson", "single_tone_rwa", "floquet_period", "t6")
 _SHAPED_FAMILIES = (
@@ -607,5 +608,58 @@ def multitone_gate_phase_reuse_input() -> Input:
             "point_count": point_count,
             "envelope": {"shape": "Gaussian", "sigma_ns": sigma_ns, "knots": knots},
             "shot_origin_phase_steps_rad": phase_steps_rad,
+        },
+    )
+
+
+def single_tone_gate_long_reuse_input() -> Input:
+    """Declare 96 phase-scanned 384 ns resonant 0→1 Gaussian Integer shots.
+
+    Each point starts from DC Gibbs and shares one waveform with a different
+    shot-origin carrier phase. Build returns a fresh owned source; model and
+    timing errors propagate.
+    """
+    duration_ns, sigma_ns, knots, point_count = 384.0, 96.0, 33, 96
+    transition, coupling_ghz = (0, 1), 0.0005
+    phase_step_rad = 2.39996322
+    envelope = _gaussian(duration_ns, sigma_ns, knots)
+    points = tuple(
+        (
+            FeaturePulse(
+                "charge",
+                transition,
+                coupling_ghz,
+                0.0,
+                (index * phase_step_rad) % tau,
+                0.0,
+                duration_ns,
+                envelope,
+            ),
+        )
+        for index in range(point_count)
+    )
+    item = _direct_scene(
+        SINGLE_TONE_GATE_LONG_REUSE,
+        "single_tone_gate admits weak 384 ns resonant Integer Gaussians; "
+        "96 independent shot phases amortize the same shaped gate",
+        _INTEGER,
+        points,
+        duration_ns,
+        {
+            family: {family: (point_count, point_count * duration_ns)}
+            for family in ("single_tone_gate", "shaped_sambe", "period_table", "dop853")
+        },
+    )
+    return replace(
+        item,
+        manifest={
+            **item.manifest,
+            "comparison_mode": "first_evolve",
+            "transition": transition,
+            "coupling_ghz": coupling_ghz,
+            "detuning_ghz": 0.0,
+            "point_count": point_count,
+            "envelope": {"shape": "Gaussian", "sigma_ns": sigma_ns, "knots": knots},
+            "shot_origin_phase_step_rad": phase_step_rad,
         },
     )
