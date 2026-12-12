@@ -88,7 +88,11 @@ class ReadoutChainT1Analysis(BaseModel):
     status: ReadoutChainT1Status
     """f detection and model selection outcome."""
     converged: bool
-    """Whether both GMM steps of the reported fit converged."""
+    """True when the first GMM step and the last reported refinement converged.
+
+    If interval search triggered a refit, the last successful refit replaces
+    the original second step for this flag.
+    """
     two_state_converged: bool | None
     """For three_state, whether the two-state fit that triggered it converged; otherwise null."""
     j: float
