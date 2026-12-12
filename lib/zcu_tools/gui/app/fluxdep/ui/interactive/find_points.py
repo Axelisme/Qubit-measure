@@ -6,6 +6,7 @@ import logging
 from collections.abc import Callable
 from copy import deepcopy
 from dataclasses import replace
+from typing import Literal
 
 import numpy as np
 from matplotlib.backend_bases import Event, MouseButton, MouseEvent
@@ -47,7 +48,7 @@ from zcu_tools.plotting.fluxdep.twotone import TwoTonePickDisplay, TwoTonePickPl
 from ._twotone_display import DetectionTab, TwoToneDisplayPanel
 from ._twotone_keys import SpectrumKeys
 from ._twotone_navigation import NavigationTool, SpectrumView, control_held
-from ._twotone_parameters import TwoToneParameterFields
+from ._twotone_parameters import ParameterGroup, TwoToneParameterFields
 from .base import picker_object_name
 
 logger = logging.getLogger(__name__)
@@ -140,9 +141,6 @@ class FindPointsWidget(QtWidgets.QWidget):
         self.setFocusProxy(self._canvas)
         self._keys = SpectrumKeys(self._scope, self, self._canvas)
         self._connect_canvas()
-        self._display_panel = TwoToneDisplayPanel(
-            self._scope, self._context.plugin.inputs, self._render
-        )
         self._tabs = self._build_tabs()
         dock = QtWidgets.QDockWidget("Detection", window)
         dock.setObjectName(picker_object_name("detection"))
@@ -168,16 +166,33 @@ class FindPointsWidget(QtWidgets.QWidget):
             self._commit_settings,
             self._show_input_error,
             self._span_mhz / (freqs.size - 1),
+            self._reset_parameters,
+        )
+        self._display_panel = TwoToneDisplayPanel(
+            self._scope,
+            self._context.plugin.inputs,
+            self._render,
+            self._commit_histogram_threshold,
         )
         tabs = QtWidgets.QTabWidget()
         tabs.setObjectName(picker_object_name("detection_tabs"))
         for name, sections in (
             (
                 "Signal",
-                (self._display_panel.signal_background, self._parameters.signal),
+                (
+                    self._display_panel.signal_background,
+                    self._display_panel.signal_histogram,
+                    self._parameters.signal,
+                ),
             ),
-            ("Source 1", (self._parameters.source1,)),
-            ("Source 2", (self._parameters.source2,)),
+            (
+                "Source 1",
+                (self._display_panel.source1_histogram, self._parameters.source1),
+            ),
+            (
+                "Source 2",
+                (self._display_panel.source2_histogram, self._parameters.source2),
+            ),
             ("Display", (self._display_panel, self._parameters.merge)),
         ):
             page = QtWidgets.QWidget()
@@ -259,7 +274,9 @@ class FindPointsWidget(QtWidgets.QWidget):
         self._keys.hint("Middle drag", "Pan the view")
         self._keys.hint("Ctrl+middle drag", "Zoom to a rectangle")
         self._keys.hint("Right button (hold)", "Hide points while held")
-        self._keys.hint("Left drag on histogram", "Adjust a gray limit")
+        self._keys.hint(
+            "Left drag on histogram", "Adjust gray limits or a source threshold"
+        )
         self._keys.bind("[", "", lambda: self._step_width(-1))
         self._keys.bind("]", "", lambda: self._step_width(1))
         self._keys.hint("[ / ] or Ctrl+wheel", "Change brush width")
@@ -392,6 +409,14 @@ class FindPointsWidget(QtWidgets.QWidget):
         self._set_status("Calculating…")
         self._timer.start()
 
+    def _commit_histogram_threshold(
+        self, source: Literal[1, 2], threshold: float
+    ) -> None:
+        try:
+            self._parameters.set_threshold(source, threshold)
+        except ValueError as exc:
+            self._show_input_error(ValueError(f"Threshold (σ): {exc}"))
+
     def _commit_settings(self, params: TwoToneDetectorParams) -> None:
         if not self._input_open():
             return
@@ -403,6 +428,31 @@ class FindPointsWidget(QtWidgets.QWidget):
                 self._context.session, params
             )
         )
+
+    def _reset_parameters(self, group: ParameterGroup) -> None:
+        context = self._context
+        defaults = context.plugin.default_params
+
+        def reset() -> None:
+            current = context.session.snapshot().params
+            match group:
+                case "signal":
+                    params = replace(current, signal=defaults.signal)
+                case "source1":
+                    params = replace(current, source1=defaults.source1)
+                case "source2":
+                    params = replace(current, source2=defaults.source2)
+                case "merge":
+                    params = replace(current, merge=defaults.merge)
+            if params != current:
+                context.plugin.set_settings.execute(context.session, params)
+            if group in ("source1", "source2"):
+                self._display_panel.reset_source_range(
+                    "z" if group == "source1" else "S",
+                    wait_for_detection=self._view is None,
+                )
+
+        self._execute(reset)
 
     def _show_input_error(self, exc: Exception) -> None:
         if not self._input_open():

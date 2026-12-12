@@ -35,7 +35,11 @@ Erase all 清空選區，Restore all 選取整張譜，兩者不受筆刷模式�
 
 Keys（F1）在譜圖右上角列出按鍵與滑鼠手勢。輸入格內的單鍵用於輸入，不切換工具。游標進入譜圖時，若沒有編輯中的輸入，焦點移至譜圖；點譜圖也會將焦點移回譜圖。
 
-Display 的直方圖使用目前背景中有數值的格子，兩條黑線對應灰階上下限。拖線或編輯數字都可調範圍。三種背景各自保留調整值。Mag 預設用第 1 至第 99 百分位，不受門檻或突出度影響。|z| 和 S 的灰階範圍在對應來源的門檻或突出度改變時回到預設。在譜圖按住右鍵會暫時隱藏所有點，放開後恢復該分頁的設定。譜圖不加標題與圖例，Notebook 保留。
+四頁的直方圖都呈現目前背景的數值。橫軸從最小值到第 99.5 百分位，來源頁至少顯示到門檻的兩倍。灰階線超出這個範圍時，橫軸會擴到該線。黑線下緣的 ▲ 標記灰階上下界，拖曳時立即更新譜圖。Display 可用數字格編輯同一組灰階。來源頁另有來源色的門檻線，上緣有 ▼，拖曳放開才提交並重算。門檻與灰階上界重疊時，從圖的上半部拖門檻，下半部拖灰階線。點狀細線標示雜訊水準，不能拖曳。
+
+Mag、|z|、S 各自保留灰階範圍。改門檻或突出度不重設灰階。Mag 預設用第 1 至第 99 百分位。Reset source 1 或 Reset source 2 把該來源的參數與灰階設回預設。灰階的預設下界是門檻減去突出度的一半，上界是門檻。Reset signal processing 和 Reset merge 只重設各自的參數。每次有參數變更的 Reset 記一步 Undo，灰階不進 Undo。
+
+在譜圖按住右鍵會暫時隱藏所有點，放開後恢復該分頁的設定。譜圖不加標題與圖例，Notebook 保留。
 
 J3 具名控制項的 objectName 都以 `fluxdep.picker.` 開頭：
 
@@ -45,7 +49,8 @@ J3 具名控制項的 objectName 都以 `fluxdep.picker.` 開頭：
 | 工具列 | `tools`、`erase`、`select`、`zoom`、`pan`、`reset_view`、`brush_width`、`brush_radius`、`undo`、`erase_all`、`restore_all`、`keys` |
 | Detection 與分頁 | `detection`、`detection_tabs` |
 | 背景切換 | `signal_background_mag`、`signal_background_z`、`signal_background_s`、`display_background_mag`、`display_background_z`、`display_background_s` |
-| Display | `show_source1`、`show_source2`、`gray_lower`、`gray_upper`、`display_histogram` |
+| 直方圖 | `signal_histogram`、`source1_histogram`、`source2_histogram`、`display_histogram` |
+| Display | `show_source1`、`show_source2`、`gray_lower`、`gray_upper` |
 | 底部 | `status`、`show_erased`、`show_origin`、`finish` |
 
 ## 命令、結果與拆除

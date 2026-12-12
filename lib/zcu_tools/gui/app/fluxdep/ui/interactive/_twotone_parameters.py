@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable
 from dataclasses import replace
+from functools import partial
 from typing import Literal
 
 from qtpy import QtCore, QtWidgets
@@ -28,6 +29,7 @@ from zcu_tools.gui.lifetime import LifetimeScope
 from .base import picker_object_name
 
 _Source = Literal[1, 2]
+ParameterGroup = Literal["signal", "source1", "source2", "merge"]
 
 
 class TwoToneParameterFields:
@@ -43,11 +45,13 @@ class TwoToneParameterFields:
         submit: Callable[[TwoToneDetectorParams], None],
         reject: Callable[[ValueError], None],
         bin_width_mhz: float,
+        reset: Callable[[ParameterGroup], None],
     ) -> None:
         """Forward edits or conversion errors through scope-managed callbacks.
 
         Supply the spectrum's frequency bin width in MHz to display effective
-        detector settings when their requested values are implicit.
+        detector settings when their requested values are implicit. A Reset
+        click calls reset with the group to restore; the caller owns defaults.
         """
         self._scope = scope
         self._submit = submit
@@ -61,10 +65,24 @@ class TwoToneParameterFields:
         self.source1 = QtWidgets.QGroupBox("Source 1 (|z|)")
         self.source2 = QtWidgets.QGroupBox("Source 2 (S)")
         self.merge = QtWidgets.QGroupBox("Merge")
-        self._add_signal_rows(_form(self.signal))
-        self._add_peak_rows(_form(self.source1), 1)
-        self._add_source2_rows(_form(self.source2))
-        self._add_merge_rows(_form(self.merge))
+        signal = _form(self.signal)
+        source1 = _form(self.source1)
+        source2 = _form(self.source2)
+        merge = _form(self.merge)
+        self._add_signal_rows(signal)
+        self._add_peak_rows(source1, 1)
+        self._add_source2_rows(source2)
+        self._add_merge_rows(merge)
+        buttons: tuple[tuple[QtWidgets.QFormLayout, str, ParameterGroup], ...] = (
+            (signal, "Reset signal processing", "signal"),
+            (source1, "Reset source 1", "source1"),
+            (source2, "Reset source 2", "source2"),
+            (merge, "Reset merge", "merge"),
+        )
+        for form, name, group in buttons:
+            button = QtWidgets.QPushButton(name)
+            form.addRow("", button)
+            scope.connect(button.clicked, partial(reset, group))
 
     def _add_signal_rows(self, form: QtWidgets.QFormLayout) -> None:
         self._add_field(
@@ -106,7 +124,7 @@ class TwoToneParameterFields:
             "Threshold (σ)",
             f"Peak height cutoff on {signal}. This is another way to set NFA using "
             "the most recent test count for this source. Zero allows all heights.",
-            lambda text: self._edit_threshold(source, float(text)),
+            lambda text: self.set_threshold(source, float(text)),
         )
         self._add_field(
             form,
@@ -235,7 +253,12 @@ class TwoToneParameterFields:
         if result is not None:
             self._change_nfa(source, exponent_to_nfa(exponent, result.tests))
 
-    def _edit_threshold(self, source: _Source, threshold: float) -> None:
+    def set_threshold(self, source: _Source, threshold: float) -> None:
+        """Submit a noise-unit threshold for source 1 or 2 using its last test count.
+
+        Do nothing before the first detection. Raise ValueError if the
+        threshold cannot be represented as that source's NFA.
+        """
         result = self._source_detection(source)
         if result is not None:
             self._change_nfa(source, result.nfa_for_threshold(threshold))

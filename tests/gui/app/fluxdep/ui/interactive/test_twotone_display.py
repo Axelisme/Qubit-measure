@@ -13,6 +13,7 @@ from zcu_tools.gui.app.fluxdep.twotone import TwoTonePickPlugin
 from zcu_tools.gui.app.fluxdep.ui.interactive.find_points import FindPointsWidget
 from zcu_tools.gui.session.adapters.manual_owner_scheduler import ManualOwnerScheduler
 
+from tests.gui._observations import PlotAxesObservation
 from tests.gui._qt_waits import qt_until
 from tests.gui._user_input import ComponentDriver
 
@@ -302,6 +303,196 @@ def test_erase_and_restore_all_each_offer_undo(
     _ready(picker)
     assert picker.observe(object_name=_PREFIX + "status").text == erased
     picker.screenshot(tmp_path / "06-undo-restore.png")
+
+
+def test_source_histogram_drag_separates_gray_and_detection(
+    shown_picker: ComponentDriver, tmp_path: Path
+) -> None:
+    picker = shown_picker
+    _ready(picker)
+    picker.select_tab("Source 1")
+    picker.screenshot(tmp_path / "01-source-default.png")
+    band = _gray(picker)
+    assert band[1] == pytest.approx(_value(picker, "source1_threshold"))
+    assert _histogram(picker, "|z|").visible_curves == 4
+    initial = _status(picker)
+
+    def lower_is_live() -> None:
+        picker.screenshot(tmp_path / "02-lower-held.png")
+        assert _gray(picker) == pytest.approx((1.5, band[1]), abs=0.15)
+        assert _status(picker) == initial
+
+    def at(x: float, *, top: bool = False) -> tuple[int, int]:
+        return _histogram_point(picker, "source1", "|z|", x, top=top)
+
+    picker.drag_at(at(band[0]), at(1.5), before_release=lower_is_live)
+    picker.screenshot(tmp_path / "03-lower-released.png")
+    picker.drag_at(at(band[1]), at(5.0))
+    picker.screenshot(tmp_path / "04-overlap-bottom-drag.png")
+    adjusted = _gray(picker)
+    assert adjusted == pytest.approx((1.5, 5.0), abs=0.15)
+    assert _status(picker) == initial
+    assert not picker.observe("Undo (Ctrl+Z)").enabled
+
+    noise = float(initial.split("noise ", 1)[1].split()[0])
+    picker.drag_at(at(noise, top=True), at(noise + 1.0, top=True))
+    picker.screenshot(tmp_path / "05-noise-not-draggable.png")
+    assert _gray(picker) == adjusted
+    assert _status(picker) == initial
+
+    def threshold_is_pending() -> None:
+        picker.screenshot(tmp_path / "06-threshold-held.png")
+        assert _status(picker) == initial
+        assert _value(picker, "source1_threshold") == pytest.approx(band[1])
+        assert _gray(picker) == adjusted
+
+    picker.drag_at(
+        at(band[1], top=True), at(5.5, top=True), before_release=threshold_is_pending
+    )
+    _ready(picker)
+    picker.screenshot(tmp_path / "07-threshold-committed.png")
+    assert _value(picker, "source1_threshold") == pytest.approx(5.5, abs=0.15)
+    assert _status(picker).split(" · ", 1)[0] != initial.split(" · ", 1)[0]
+    assert _gray(picker) == adjusted
+
+    picker.enter_text(value="2", object_name=_PREFIX + "source1_prominence")
+    _ready(picker)
+    picker.screenshot(tmp_path / "08-manual-prominence.png")
+    assert _gray(picker) == adjusted
+
+
+def test_histogram_focuses_on_typical_values_but_keeps_explicit_limits_visible(
+    shown_picker: ComponentDriver, tmp_path: Path
+) -> None:
+    picker = shown_picker
+    _ready(picker)
+    picker.screenshot(tmp_path / "01-focused-display.png")
+    assert _histogram(picker, "|z|").xlim[1] < 10
+
+    picker.enter_text(value="25", object_name=_PREFIX + "gray_upper")
+    picker.screenshot(tmp_path / "02-display-expanded-to-gray-limit.png")
+    assert _histogram(picker, "|z|").xlim[1] >= 25
+    assert _gray(picker)[1] == 25
+
+    picker.select_tab("Source 1")
+    picker.screenshot(tmp_path / "03-source-shared-expanded-range.png")
+    assert _histogram(picker, "|z|").xlim[1] >= 25
+    picker.enter_text(value="15", object_name=_PREFIX + "source1_threshold")
+    _ready(picker)
+    picker.screenshot(tmp_path / "04-source-expanded-past-gray-limit.png")
+    assert _histogram(picker, "|z|").xlim[1] >= 30
+    assert _gray(picker)[1] == 25
+
+
+def _histogram_point(
+    picker: ComponentDriver, page: str, signal: str, x: float, *, top: bool = False
+) -> tuple[int, int]:
+    low, high = _histogram(picker, signal).ylim
+    y = low * (high / low) ** (0.8 if top else 0.2)
+    return picker.plot_point(x, y, object_name=_PREFIX + page + "_histogram")
+
+
+def test_source_reset_uses_group_defaults_but_gray_stays_outside_undo(
+    shown_picker: ComponentDriver, tmp_path: Path
+) -> None:
+    picker = shown_picker
+    _ready(picker)
+    default_gray = _gray(picker)
+    picker.select_tab("Source 1")
+    picker.screenshot(tmp_path / "01-overlapping-default.png")
+    default_prominence = _value(picker, "source1_prominence")
+    picker.drag_at(
+        _histogram_point(picker, "source1", "|z|", default_gray[1], top=True),
+        _histogram_point(picker, "source1", "|z|", 5.5, top=True),
+    )
+    _ready(picker)
+    picker.screenshot(tmp_path / "02-overlap-top-drag.png")
+    assert _value(picker, "source1_threshold") == pytest.approx(5.5, abs=0.15)
+    assert _gray(picker) == default_gray
+    picker.enter_text(value="2", object_name=_PREFIX + "source1_prominence")
+    _ready(picker)
+    picker.screenshot(tmp_path / "03-prominence-override.png")
+    picker.select_tab("Display")
+    picker.screenshot(tmp_path / "04-display-before-edit.png")
+    picker.enter_text(value="1.5", object_name=_PREFIX + "gray_lower")
+    picker.screenshot(tmp_path / "05-display-gray-edited.png")
+    picker.select_tab("Source 1")
+    picker.screenshot(tmp_path / "06-source-shared-gray.png")
+    assert _gray(picker) == (1.5, default_gray[1])
+
+    picker.click("Reset source 1")
+    _ready(picker)
+    picker.screenshot(tmp_path / "07-source-reset.png")
+    assert _gray(picker) == default_gray
+    assert _value(picker, "source1_threshold") == pytest.approx(default_gray[1])
+    assert _value(picker, "source1_prominence") == default_prominence
+    picker.click("Undo (Ctrl+Z)")
+    _ready(picker)
+    picker.screenshot(tmp_path / "08-source-undo-gray-retained.png")
+    assert _gray(picker) == default_gray
+    assert _value(picker, "source1_threshold") == pytest.approx(5.5, abs=0.15)
+    assert _value(picker, "source1_prominence") == 2
+
+
+def test_signal_and_display_histograms_share_current_background(
+    shown_picker: ComponentDriver, tmp_path: Path
+) -> None:
+    picker = shown_picker
+    _ready(picker)
+    start = _gray(picker)
+    assert _histogram(picker, "|z|").visible_curves == 2
+    picker.screenshot(tmp_path / "01-display-z.png")
+    picker.select_tab("Signal")
+    picker.screenshot(tmp_path / "02-signal-z.png")
+    assert _histogram(picker, "|z|").visible_curves == 2
+    picker.drag_at(
+        _histogram_point(picker, "signal", "|z|", start[0]),
+        _histogram_point(picker, "signal", "|z|", 1.5),
+    )
+    picker.screenshot(tmp_path / "03-signal-z-drag.png")
+    adjusted = _gray(picker)
+    assert adjusted == pytest.approx((1.5, start[1]), abs=0.15)
+    picker.click(object_name=_PREFIX + "signal_background_mag")
+    picker.screenshot(tmp_path / "04-signal-mag.png")
+    mag = _gray(picker)
+    assert mag != adjusted
+    assert _histogram(picker, "Mag").visible_curves == 2
+    picker.select_tab("Display")
+    picker.screenshot(tmp_path / "05-display-mag.png")
+    assert _gray(picker) == mag
+    assert _histogram(picker, "Mag").visible_curves == 2
+    picker.click(object_name=_PREFIX + "display_background_z")
+    picker.screenshot(tmp_path / "06-display-z-shared-range.png")
+    assert _gray(picker) == adjusted
+    assert _value(picker, "gray_lower") == pytest.approx(adjusted[0])
+    assert not picker.observe("Undo (Ctrl+Z)").enabled
+
+    picker.select_tab("Source 1")
+    picker.screenshot(tmp_path / "07-source1-before-gray-only-reset.png")
+    picker.click("Reset source 1")
+    picker.screenshot(tmp_path / "08-gray-only-reset.png")
+    assert _gray(picker) == start
+    assert not picker.observe("Undo (Ctrl+Z)").enabled
+
+
+def _histogram(picker: ComponentDriver, signal: str) -> PlotAxesObservation:
+    return next(ax for ax in picker.plots().axes if ax.xlabel.startswith(signal + " ("))
+
+
+def _gray(picker: ComponentDriver) -> tuple[float, float]:
+    ((lower, upper),) = next(
+        ax.image_limits for ax in picker.plots().axes if ax.image_limits
+    )
+    assert lower is not None and upper is not None
+    return lower, upper
+
+
+def _value(picker: ComponentDriver, name: str) -> float:
+    return float(picker.text_input(object_name=_PREFIX + name).text)
+
+
+def _status(picker: ComponentDriver) -> str:
+    return picker.observe(object_name=_PREFIX + "status").text
 
 
 def _ready(picker: ComponentDriver) -> None:

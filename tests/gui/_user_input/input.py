@@ -126,6 +126,7 @@ def drag_at(
     *,
     button: Qt.MouseButton,
     modifiers: Qt.KeyboardModifier,
+    before_release: Callable[[], None] | None = None,
 ) -> None:
     """Drag only if both global points are in the same usable target."""
     target = window.childAt(window.mapFromGlobal(start))
@@ -133,7 +134,14 @@ def drag_at(
         return
     if not target.visibleRegion().contains(target.mapFromGlobal(end)):
         return
-    mouse_drag(target, start, end, button=button, modifiers=modifiers)
+    mouse_drag(
+        target,
+        start,
+        end,
+        button=button,
+        modifiers=modifiers,
+        before_release=before_release,
+    )
     QApplication.processEvents()
 
 
@@ -235,13 +243,20 @@ def mouse_drag(
     *,
     button: Qt.MouseButton,
     modifiers: Qt.KeyboardModifier,
+    before_release: Callable[[], None] | None = None,
 ) -> None:
-    """Send press, move and release to a resolved widget at global points."""
-    for kind, point, changed, buttons in (
-        (QEvent.Type.MouseButtonPress, start, button, button),
-        (QEvent.Type.MouseMove, end, Qt.MouseButton.NoButton, button),
-        (QEvent.Type.MouseButtonRelease, end, button, Qt.MouseButton.NoButton),
-    ):
+    """Send press, move and release to a resolved widget at global points.
+
+    With before_release, flush Qt events after the move and call it while the
+    button is held; the release is sent even if that observer raises.
+    """
+
+    def send(
+        kind: QEvent.Type,
+        point: QPoint,
+        changed: Qt.MouseButton,
+        buttons: Qt.MouseButton,
+    ) -> None:
         QApplication.sendEvent(
             widget,
             QMouseEvent(
@@ -253,6 +268,16 @@ def mouse_drag(
                 modifiers,
             ),
         )
+
+    send(QEvent.Type.MouseButtonPress, start, button, button)
+    try:
+        send(QEvent.Type.MouseMove, end, Qt.MouseButton.NoButton, button)
+        if before_release is not None:
+            QApplication.processEvents()
+            before_release()
+    finally:
+        if is_live_widget(widget):
+            send(QEvent.Type.MouseButtonRelease, end, button, Qt.MouseButton.NoButton)
 
 
 def mouse_double_click(widget: QWidget, at: QPoint) -> None:

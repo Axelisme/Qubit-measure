@@ -9,13 +9,19 @@ from functools import partial
 from typing import Literal
 
 import numpy as np
-from matplotlib.backend_bases import MouseButton, MouseEvent
-from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
-from matplotlib.figure import Figure
+from numpy.typing import NDArray
 from qtpy import QtWidgets
 
-from zcu_tools.analysis.fluxdep.twotone_detect import TwoToneDetection, TwoToneInputs
+from zcu_tools.analysis.fluxdep.twotone_detect import (
+    SourceDetection,
+    TwoToneDetection,
+    TwoToneInputs,
+)
 from zcu_tools.gui.lifetime import LifetimeScope
+from zcu_tools.plotting.fluxdep.palette import (
+    TWOTONE_SOURCE1_COLOR,
+    TWOTONE_SOURCE2_COLOR,
+)
 from zcu_tools.plotting.fluxdep.twotone import (
     TwoToneBackground,
     TwoTonePickDisplay,
@@ -23,9 +29,9 @@ from zcu_tools.plotting.fluxdep.twotone import (
     twotone_background,
 )
 
+from ._twotone_histogram import GrayBound, TwoToneHistogram
 from .base import picker_object_name
 
-_Bound = Literal[0, 1]
 _Range = tuple[float, float]
 _MAX_CUT = 1e6
 _BACKGROUND_LABELS: dict[TwoToneBackground, str] = {"mag": "Mag", "z": "|z|", "S": "S"}
@@ -43,21 +49,31 @@ class DetectionTab(IntEnum):
 class TwoToneDisplayPanel(QtWidgets.QWidget):
     """Own view preferences and redraw without committing an Action.
 
-    Place this widget in Display, `signal_background` in Signal, and
-    `erased_area` and `origin` in the editor footer. All share the same state.
+    Place this widget in Display. Place `signal_background` and
+    `signal_histogram` in Signal, and `source1_histogram` and `source2_histogram`
+    in their source tabs. Place `erased_area` and `origin` in the footer.
+    All share the same per-background gray ranges.
     """
 
     def __init__(
-        self, scope: LifetimeScope, inputs: TwoToneInputs, redraw: Callable[[], None]
+        self,
+        scope: LifetimeScope,
+        inputs: TwoToneInputs,
+        redraw: Callable[[], None],
+        edit_threshold: Callable[[Literal[1, 2], float], None],
     ) -> None:
-        """Use inputs as the spectrum and call redraw when presentation choices change."""
+        """Use inputs as the spectrum and redraw on presentation changes.
+
+        A source threshold release calls edit_threshold with source number
+        and noise-unit value; the caller owns detector edits and Undo.
+        """
         super().__init__()
         self._inputs = inputs
         self._redraw = redraw
         self._signal: TwoToneBackground = "z"
         self._detection: TwoToneDetection | None = None
         self._ranges: dict[TwoToneBackground, _Range] = {}
-        self._drag: _Bound | None = None
+        self._reset_on_detection: set[Literal["z", "S"]] = set()
         layout = QtWidgets.QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         self._background_buttons: list[
@@ -82,8 +98,28 @@ class TwoToneDisplayPanel(QtWidgets.QWidget):
         )
         self.origin = _toggle(scope, redraw, "Origin", "show_origin", checked=True)
         layout.addLayout(self._gray_fields(scope))
-        layout.addWidget(self._build_histogram(scope))
-        self._show_limits()
+        self.signal_histogram = TwoToneHistogram(
+            scope, "signal_histogram", self._change_current_limit
+        )
+        self.source1_histogram = TwoToneHistogram(
+            scope,
+            "source1_histogram",
+            partial(self._set_limit, "z"),
+            partial(edit_threshold, 1),
+            threshold_color=TWOTONE_SOURCE1_COLOR,
+        )
+        self.source2_histogram = TwoToneHistogram(
+            scope,
+            "source2_histogram",
+            partial(self._set_limit, "S"),
+            partial(edit_threshold, 2),
+            threshold_color=TWOTONE_SOURCE2_COLOR,
+        )
+        self._display_histogram = TwoToneHistogram(
+            scope, "display_histogram", self._change_current_limit
+        )
+        layout.addWidget(self._display_histogram)
+        self._show_background_histograms()
 
     def _gray_fields(self, scope: LifetimeScope) -> QtWidgets.QHBoxLayout:
         gray = QtWidgets.QHBoxLayout()
@@ -140,41 +176,8 @@ class TwoToneDisplayPanel(QtWidgets.QWidget):
         self._signal = signal
         for buttons in self._background_buttons:
             buttons[signal].setChecked(True)
-        self._show_distribution()
+        self._show_background_histograms()
         self._redraw()
-
-    def _build_histogram(self, scope: LifetimeScope) -> FigureCanvasQTAgg:
-        figure = Figure(figsize=(2.4, 1.5))
-        figure.subplots_adjust(left=0.16, right=0.96, top=0.86, bottom=0.27)
-        self._histogram = FigureCanvasQTAgg(figure)
-        self._histogram.setObjectName(picker_object_name("display_histogram"))
-        self._histogram.setMinimumHeight(150)
-        self._histogram.setSizePolicy(
-            QtWidgets.QSizePolicy.Policy.Ignored, QtWidgets.QSizePolicy.Policy.Fixed
-        )
-        self._axes = figure.add_subplot()
-        self._axes.set_title("Drag a line to adjust the range", fontsize=8)
-        self._axes.set_xlabel("|z| (σ)", fontsize=8)
-        self._axes.set_ylabel("Cells", fontsize=8)
-        self._axes.set_yscale("log")
-        self._axes.set_ylim(0.8, 10)
-        self._axes.tick_params(labelsize=7)
-        self._distribution = self._axes.stairs([], [0], color="#808080", fill=True)
-        self._cuts = (
-            self._axes.axvline(color="black"),
-            self._axes.axvline(color="black"),
-        )
-        self._x_span = (0.0, 1.0)
-        connect = self._histogram.mpl_connect
-        for connection in (
-            connect("button_press_event", scope.callback(self._press)),
-            connect("motion_notify_event", scope.callback(self._move)),
-            connect("button_release_event", scope.callback(self._release)),
-        ):
-            scope.add_cleanup(
-                lambda connection=connection: self._histogram.mpl_disconnect(connection)
-            )
-        return self._histogram
 
     def options(self, tab: DetectionTab, *, hide_points: bool) -> TwoTonePickDisplay:
         """Project this tab's background and source visibility without editing preferences.
@@ -203,66 +206,73 @@ class TwoToneDisplayPanel(QtWidgets.QWidget):
         )
 
     def project(self, detection: TwoToneDetection) -> None:
-        """Refresh the histogram and reset |z| or S limits if their cutoffs change.
-
-        Mag depends only on the raw spectrum and keeps its limits across detections.
-        """
-        previous = self._detection
-        if detection is previous:
+        """Show the latest distributions and source cutoffs; preserve existing gray ranges."""
+        if detection is self._detection and not self._reset_on_detection:
             return
         self._detection = detection
-        if previous is None:
-            self._ranges["mag"] = default_background_range(
-                self._inputs, detection, "mag"
-            )
-        for signal in ("z", "S"):
-            source = detection.source1 if signal == "z" else detection.source2
-            before = (
-                None
-                if previous is None
-                else (previous.source1 if signal == "z" else previous.source2)
-            )
-            if before is None or (before.threshold, before.prominence) != (
-                source.threshold,
-                source.prominence,
-            ):
-                self._ranges[signal] = default_background_range(
-                    self._inputs, detection, signal
-                )
-        self._show_distribution()
-
-    def _show_distribution(self) -> None:
-        self._drag = None
-        unit = "a.u." if self._signal == "mag" else "σ"
-        self._axes.set_xlabel(
-            f"{_BACKGROUND_LABELS[self._signal]} ({unit})", fontsize=8
+        for signal in _BACKGROUND_LABELS:
+            if signal not in self._ranges or signal in self._reset_on_detection:
+                self._restore_range(signal, detection)
+        self._reset_on_detection.clear()
+        source_histograms: tuple[
+            tuple[TwoToneHistogram, TwoToneBackground, SourceDetection], ...
+        ] = (
+            (self.source1_histogram, "z", detection.source1),
+            (self.source2_histogram, "S", detection.source2),
         )
-        if self._detection is not None:
-            values = twotone_background(self._inputs, self._detection, self._signal)
-            finite = values[np.isfinite(values)]
-            counts, edges = np.histogram(finite, bins=60)
-            self._distribution.set_data(values=counts, edges=edges, baseline=0.8)
-            self._axes.set_ylim(0.8, max(10.0, int(counts.max()) * 1.2))
-            self._x_span = float(edges[0]), float(edges[-1])
-        self._show_limits(fit=True)
+        for histogram, signal, source in source_histograms:
+            histogram.set_distribution(
+                self._background_values(signal),
+                label=_label(signal),
+                threshold=source.threshold,
+                noise=source.noise_level,
+            )
+        self._show_background_histograms()
 
-    def _show_limits(self, *, fit: bool = False) -> None:
+    def reset_source_range(
+        self, signal: Literal["z", "S"], *, wait_for_detection: bool
+    ) -> None:
+        """Restore |z| or S gray limits without committing detector settings.
+
+        When settings are pending (or the first detection is not available),
+        apply the defaults from the next accepted detection instead.
+        """
+        if wait_for_detection or self._detection is None:
+            self._reset_on_detection.add(signal)
+            return
+        self._restore_range(signal, self._detection)
+        self._show_limits()
+        self._redraw()
+
+    def _restore_range(
+        self, signal: TwoToneBackground, detection: TwoToneDetection
+    ) -> None:
+        self._ranges[signal] = default_background_range(self._inputs, detection, signal)
+
+    def _show_background_histograms(self) -> None:
+        values = self._background_values(self._signal)
+        for histogram in (self.signal_histogram, self._display_histogram):
+            histogram.set_distribution(values, label=_label(self._signal))
+        self._show_limits()
+
+    def _background_values(self, signal: TwoToneBackground) -> NDArray[np.float32]:
+        if self._detection is None:
+            return np.empty(0, dtype=np.float32)
+        return twotone_background(self._inputs, self._detection, signal)
+
+    def _show_limits(self) -> None:
         limits = self._ranges.get(self._signal)
-        for field, cut in zip(self._fields, self._cuts, strict=True):
+        for field in self._fields:
             field.setEnabled(limits is not None)
-            cut.set_visible(limits is not None)
         if limits is not None:
-            for field, cut, value in zip(self._fields, self._cuts, limits, strict=True):
+            for field, value in zip(self._fields, limits, strict=True):
                 field.setText(f"{value:.9g}")
-                cut.set_xdata([value, value])
-            if fit:
-                lower = min(self._x_span[0], limits[0])
-                upper = max(self._x_span[1], limits[1])
-                padding = 0.05 * (upper - lower)
-                self._axes.set_xlim(lower - padding, upper + padding)
-        self._histogram.draw_idle()
+        self.signal_histogram.set_limits(limits)
+        self._display_histogram.set_limits(limits)
+        self.source1_histogram.set_limits(self._ranges.get("z"))
+        self.source2_histogram.set_limits(self._ranges.get("S"))
 
-    def _edit(self, bound: _Bound) -> None:
+    def _edit(self, bound: GrayBound) -> None:
         field = self._fields[bound]
         if not field.isModified():
             return
@@ -271,10 +281,14 @@ class TwoToneDisplayPanel(QtWidgets.QWidget):
         except ValueError:
             self._show_limits()
             return
-        self._set_limit(bound, value, fit=True)
+        self._change_current_limit(bound, value)
 
-    def _set_limit(self, bound: _Bound, value: float, *, fit: bool) -> None:
-        signal = self._signal
+    def _change_current_limit(self, bound: GrayBound, value: float) -> None:
+        self._set_limit(self._signal, bound, value)
+
+    def _set_limit(
+        self, signal: TwoToneBackground, bound: GrayBound, value: float
+    ) -> None:
         lower, upper = self._ranges[signal]
         candidate = (value, upper) if bound == 0 else (lower, value)
         if (
@@ -285,38 +299,13 @@ class TwoToneDisplayPanel(QtWidgets.QWidget):
             self._show_limits()
             return
         self._ranges[signal] = candidate
-        self._show_limits(fit=fit)
+        self._show_limits()
         self._redraw()
 
-    def _press(self, event: MouseEvent) -> None:
-        limits = self._ranges.get(self._signal)
-        if (
-            event.button != MouseButton.LEFT
-            or event.inaxes is not self._axes
-            or limits is None
-        ):
-            return
-        transform = self._axes.get_xaxis_transform()
-        x_lower, x_upper = (transform.transform((x, 0))[0] for x in limits)
-        d_lower, d_upper = abs(event.x - x_lower), abs(event.x - x_upper)
-        if min(d_lower, d_upper) <= 12:
-            if x_lower == x_upper:
-                self._drag = 0 if event.x < x_lower else 1
-            else:
-                self._drag = 0 if d_lower < d_upper else 1
 
-    def _move(self, event: MouseEvent) -> None:
-        if self._drag is None or event.inaxes is not self._axes or event.xdata is None:
-            return
-        lower, upper = self._ranges[self._signal]
-        value = min(event.xdata, upper) if self._drag == 0 else max(event.xdata, lower)
-        # Leave the histogram viewport fixed while converting pointer pixels to values.
-        self._set_limit(self._drag, value, fit=False)
-
-    def _release(self, event: MouseEvent) -> None:
-        if event.button == MouseButton.LEFT:
-            self._move(event)
-            self._drag = None
+def _label(signal: TwoToneBackground) -> str:
+    unit = "a.u." if signal == "mag" else "σ"
+    return f"{_BACKGROUND_LABELS[signal]} ({unit})"
 
 
 def _toggle(
