@@ -1216,10 +1216,11 @@ and the same `t4` idle companion for every pinned driven family.
 ### Recorded real-workload evidence
 
 The [physical workload library](../../../../tools/data/family_pareto/README.md#場景範圍)
-contains the 11 default rows. Its same-version baseline is pending a complete
-Colab run. The old inputs that produced the tables below are outside the default
-library and remain historical evidence. Their timing and dominance conclusions
-do not transfer to the new rows.
+contains the 11 default rows and their frozen numeric inputs in git. The
+[same-version Colab baseline](../../../../tools/data/family_pareto/summaries/library-baseline.md)
+records all 17 pinned families for each row. The tables below remain historical
+evidence from inputs outside the default library. Their timing and dominance
+conclusions do not transfer to the new rows.
 
 A separate fixed-candidate acceptance run calibrated the single-constant
 kappa2 threshold of 0.08 with endpoint kicks. It covered 395 inputs and
@@ -1243,7 +1244,6 @@ reference identity, convergence and error metadata, and checked the saved
 densities' shape, complex dtype and finite values. That review did not solve
 references independently or repeat evolution. This accuracy run does not
 remeasure the timings or dominance counts in the historical tables below.
-Performance remeasurement remains pending.
 
 The [thirteen historical summaries](../../../../tools/README.md#historical-tables)
 retain the final errors, three history modes, wall/process CPU medians, companions

@@ -579,9 +579,11 @@ Reference loading is cache-only for every selection.
 
 #### Library baseline
 
-The same-version baseline is pending a completed serial Colab measurement.
-The partial run did not produce a complete matrix, so it is not a baseline.
-Readout transfer and ADC sampling are outside the evolution table.
+The [same-version Colab baseline](data/family_pareto/summaries/library-baseline.md)
+covers all 11 rows of the tracked numeric library. Two VMs split the table by
+row and used the same commit and measurement protocol. The overview links each
+row's Markdown and JSON summaries and counts qualified, over-limit, timed-out
+and refused cells. Readout transfer and ADC sampling are outside this table.
 
 #### Historical tables
 
