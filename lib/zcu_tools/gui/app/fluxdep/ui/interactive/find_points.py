@@ -150,8 +150,10 @@ class FindPointsWidget(InteractiveMplWidget):
         self.update_points()
 
     def _add_settings(self) -> None:
+        freqs = self._context.plugin.inputs.spectrum.freqs
+        bin_width_mhz = 1000.0 * abs(float(freqs[-1] - freqs[0])) / (freqs.size - 1)
         self._parameters = TwoToneParameterPanel(
-            self._scope, self._commit_settings, self._show_input_error
+            self._scope, self._commit_settings, self._show_input_error, bin_width_mhz
         )
         self._display_panel = TwoToneDisplayPanel(self._scope, self._render)
         scroll = QtWidgets.QScrollArea()
