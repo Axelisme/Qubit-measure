@@ -57,7 +57,7 @@ class MissingReferenceError(ValueError):
 
 
 class AliasSyntaxError(ValueError):
-    """An authored alias name, binding or backward link is syntactically invalid."""
+    """An alias name, reference or authored binding violates its syntax rules."""
 
 
 class RoleResolutionError(ValueError):

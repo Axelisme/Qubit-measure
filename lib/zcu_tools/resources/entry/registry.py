@@ -8,6 +8,7 @@ from pathlib import Path
 
 from zcu_tools.resources.parameter_schema import ParameterSchemaPolicy
 
+from .alias_reference import is_public_identifier
 from .errors import UnknownKindError
 from .schema import ComponentSchema
 
@@ -77,7 +78,7 @@ class RoleRegistry:
 
     def register(self, name: str, spec: RoleSpec) -> None:
         """Register a unique public role name; invalid declarations reserve nothing."""
-        if not name.isidentifier() or name.startswith("_") or name == "components":
+        if not is_public_identifier(name) or name == "components":
             raise ValueError(f"Invalid role name {name!r}")
         if name in self._roles:
             raise ValueError(f"Role {name!r} is already registered")
@@ -85,9 +86,7 @@ class RoleRegistry:
             raise ValueError("A role kind pattern must not be empty")
         if spec.via is not None:
             parts = spec.via.split(".")
-            if len(parts) < 2 or any(
-                not part.isidentifier() or part.startswith("_") for part in parts
-            ):
+            if len(parts) < 2 or not all(map(is_public_identifier, parts)):
                 raise ValueError(f"Invalid role reference path {spec.via!r}")
         self._roles[name] = spec
 

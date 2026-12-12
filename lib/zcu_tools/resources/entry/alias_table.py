@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass
 from fnmatch import fnmatchcase
@@ -12,6 +12,10 @@ from pydantic import TypeAdapter, ValidationError
 
 from zcu_tools.format_version import YamlValue
 from zcu_tools.resources.entry import RoleResolutionError, document_value
+from zcu_tools.resources.entry.alias_reference import (
+    AliasReference,
+    is_public_identifier,
+)
 from zcu_tools.resources.entry.aliases import AliasValue
 from zcu_tools.resources.entry.errors import AliasSyntaxError
 from zcu_tools.resources.entry.schema import ParameterContent
@@ -73,28 +77,27 @@ class AliasTable:
         raw = self._stored
         if not isinstance(raw, dict):
             raise ValueError("stored aliases must be a mapping")
-        pending = list(raw) if alias is None else [alias]
-        selected: dict[str, AliasRow] = {}
         keys = list(raw)
-        while pending:
-            name = pending.pop()
-            if name in selected:
-                continue
+
+        def read_step(name: str) -> _LinkStep:
             if name not in raw:
                 raise RoleResolutionError(name, None, None, "Unknown alias")
             try:
                 value = TypeAdapter(AliasValue).validate_python(raw[name])
             except ValidationError as exc:
                 raise ValueError(f"alias {name!r}: {exc}") from exc
-            values = [value] if isinstance(value, str) else value
             preceding = set(keys[: keys.index(name)])
-            for item in values:
-                _validate_binding(
+            references: list[AliasReference] = []
+            for item in [value] if isinstance(value, str) else value:
+                reference = _validate_binding(
                     name, item, preceding, allow_empty=isinstance(value, str)
                 )
-                if item.startswith("$"):
-                    pending.append(item[1:].split(".", 1)[0])
-            selected[name] = AliasRow(name, value)
+                if reference is not None:
+                    references.append(reference)
+            return _LinkStep(AliasRow(name, value), tuple(references))
+
+        roots = keys if alias is None else [alias]
+        selected = {step.row.alias: step.row for step in _walk_links(roots, read_step)}
         return AliasTable(tuple(selected[key] for key in keys if key in selected))
 
     @property
@@ -118,7 +121,7 @@ class AliasTable:
         candidate = deepcopy(tuple(rows))
         preceding: set[str] = set()
         for row in candidate:
-            if not _public_identifier(row.alias) or row.alias in preceding:
+            if not is_public_identifier(row.alias) or row.alias in preceding:
                 raise AliasSyntaxError(f"Invalid or duplicate alias {row.alias!r}")
             values = [row.value] if isinstance(row.value, str) else row.value
             for value in values:
@@ -137,7 +140,7 @@ class AliasTable:
         Field readability and optional consumer kind are checked by resolve.
         The original table is never changed.
         """
-        if not _public_identifier(component):
+        if not is_public_identifier(component):
             raise AliasSyntaxError(
                 "A temporary target must be a nonempty component identifier"
             )
@@ -198,7 +201,7 @@ class AliasTable:
             return self._stored_table(alias).resolve_value(alias, point, kind=kind)
         name = self._resolve_name(alias, point, kind=kind)
         if name is None:
-            root = self._link_chain(alias)[-1].alias
+            root = self._link_chain(alias)[-1].row.alias
             message = (
                 f"${alias} is not bound: bind it in Aliases"
                 if root == alias
@@ -292,7 +295,7 @@ class AliasTable:
         kind: str | None,
     ) -> str | None:
         chain = self._link_chain(alias, value=value)
-        name = chain[-1].value
+        name = chain[-1].row.value
         if isinstance(name, list):
             if not name:
                 return None
@@ -301,10 +304,8 @@ class AliasTable:
             return None
         # Read each link's field outward, from the root's name back to alias.
         for link in reversed(chain[:-1]):
-            referring_alias = link.alias
-            if not isinstance(link.value, str):
-                raise _list_error(alias, kind)
-            suffix = link.value.split(".", 1)[1]
+            referring_alias = link.row.alias
+            suffix = link.references[0].path
             try:
                 target = document_value(point, f"{name}.{suffix}")
             except AttributeError as cause:
@@ -316,7 +317,7 @@ class AliasTable:
                     message=f"${alias} cannot be resolved: {name}.{suffix} is "
                     f"missing (link in ${referring_alias})",
                 ) from cause
-            if not isinstance(target, str) or not _public_identifier(target):
+            if not isinstance(target, str) or not is_public_identifier(target):
                 raise RoleResolutionError(
                     alias,
                     None,
@@ -348,20 +349,47 @@ class AliasTable:
 
     def _link_chain(
         self, alias: str, *, value: str | None = None
-    ) -> tuple[AliasRow, ...]:
-        """Return the rows alias's $ links pass through, alias's own row first.
+    ) -> tuple[_LinkStep, ...]:
+        """Follow a scalar binding (or one list element), requested alias first.
 
-        Each row but the last holds a $ link to the next row; the last (the
-        root, possibly alias itself) holds a concrete name or is empty. alias
-        must name an authored row.
+        Every step except the last has exactly one link to the next row. A
+        concrete name, an empty binding or a list ends the chain.
         """
         rows = {row.alias: row for row in self._rows}
-        chain = [rows[alias] if value is None else AliasRow(alias, value)]
-        # Validated links always move to an earlier row, so no cycle machinery is needed.
-        while isinstance(binding := chain[-1].value, str) and binding.startswith("$"):
-            dependency = binding[1:].split(".", 1)[0]
-            chain.append(rows[dependency])
-        return tuple(chain)
+
+        def read_step(name: str) -> _LinkStep:
+            row = (
+                AliasRow(alias, value)
+                if name == alias and value is not None
+                else rows[name]
+            )
+            if isinstance(row.value, str) and row.value.startswith("$"):
+                return _LinkStep(row, (AliasReference.parse(row.value),))
+            return _LinkStep(row, ())
+
+        return tuple(_walk_links([alias], read_step))
+
+
+@dataclass(frozen=True)
+class _LinkStep:
+    row: AliasRow
+    references: tuple[AliasReference, ...]
+
+
+def _walk_links(
+    roots: Sequence[str], read_step: Callable[[str], _LinkStep]
+) -> Iterator[_LinkStep]:
+    """Visit each reachable row once, following the references supplied by read_step."""
+    pending = list(roots)
+    visited: set[str] = set()
+    while pending:
+        name = pending.pop()
+        if name in visited:
+            continue
+        visited.add(name)
+        step = read_step(name)
+        pending.extend(reference.alias for reference in step.references)
+        yield step
 
 
 def _list_error(alias: str, kind: str | None) -> RoleResolutionError:
@@ -376,20 +404,24 @@ def _list_error(alias: str, kind: str | None) -> RoleResolutionError:
 
 def _validate_binding(
     alias: str, value: str, preceding: set[str], *, allow_empty: bool
-) -> None:
-    if value.startswith("$"):
-        parts = value[1:].split(".")
-        if (
-            len(parts) < 2
-            or not all(_public_identifier(part) for part in parts)
-            or parts[0] not in preceding
-        ):
+) -> AliasReference | None:
+    """Check one authored binding and return its link, if any."""
+    if not value.startswith("$"):
+        if not (allow_empty and not value) and not is_public_identifier(value):
             raise AliasSyntaxError(
-                f"Alias {alias!r} must reference an earlier row's field"
+                f"Invalid component name for alias {alias!r}: {value!r}"
             )
-    elif not (allow_empty and not value) and not _public_identifier(value):
-        raise AliasSyntaxError(f"Invalid component name for alias {alias!r}: {value!r}")
+        return None
 
-
-def _public_identifier(text: str) -> bool:
-    return text.isidentifier() and not text.startswith("_")
+    message = f"Alias {alias!r} must reference an earlier row's field"
+    try:
+        reference = AliasReference.parse(value)
+    except AliasSyntaxError as exc:
+        raise AliasSyntaxError(message) from exc
+    if (
+        reference.alias not in preceding
+        or not reference.path
+        or not all(map(is_public_identifier, reference.path.split(".")))
+    ):
+        raise AliasSyntaxError(message)
+    return reference

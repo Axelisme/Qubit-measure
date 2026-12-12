@@ -168,6 +168,8 @@ Measure 的預設 `zcu_lab` startup 自存 user cache，依序嘗試 SoC、devic
 
 `zcu_tools.gui.session.expression` 用 simpleeval 的函式／算子白名單、AST 和數值大小限制查[固定 capture](#固定-capture)。`evaluate_scalar_expr` 保留 int、float、complex；單獨 `$alias` 只能求單一名稱 str，顯示 alias 的原解析訊息。`evaluate_numeric_expr` 只接受 real 結果。`**` 是冪次，`^` 沿用 XOR。函式為 sin、cos、tan、sqrt、exp、log、log10、abs、min、max，常數 pi、e。Math 不自動轉 cmath。Min/max 至少兩個數值參數，不收單一 iterable；無原生排序也報 `ExpressionError`。
 
+Expression 與固定 capture 共用 entry 的 [AliasReference](../../resources/entry/README.md#aliasreference) 判斷 alias 根。Expression 中 `$` 和名稱須緊鄰；固定 capture 的點路徑仍由參數文件解讀。
+
 下標以整數讀 list（可負，拒 bool 或 float），以字串讀 mapping，兩者可為運算式，如 `$mux.wiring.ro_ch[0]` 或 `$qubit.flux.period[$qubit.flux_dev]`。字串 literal 和 captured path 字串只作 key，不做算術。容器只作中間值。越界、缺 key、容器或 key 型別錯均為 `ExpressionError`；來源故障照傳。保留名稱撞來源時拒絕。沒有 Python attribute access、任意呼叫或 slice。Form 初值失敗按既有規則留空必填，`seed_sources` 保完整原文及 available／missing 狀態。`EvalRef` 是 apply-time marker，不保存。
 
 ### SoC 配對與釋放
