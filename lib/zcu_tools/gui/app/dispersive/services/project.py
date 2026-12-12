@@ -11,9 +11,9 @@ from zcu_tools.gui.app.dispersive.state import (
     DispersiveState,
     FluxoniumInputs,
 )
-from zcu_tools.gui.session.aliases import AliasRow, AliasTable
 from zcu_tools.resources.dispersive_file import load_dispersive_file
 from zcu_tools.resources.entry import RoleResolutionError, document_value, snapshot
+from zcu_tools.resources.entry.alias_table import AliasRow, AliasTable
 from zcu_tools.resources.predictor_file import load_predictor_file
 from zcu_tools.simulate.fluxonium.predict import FluxoniumParams
 

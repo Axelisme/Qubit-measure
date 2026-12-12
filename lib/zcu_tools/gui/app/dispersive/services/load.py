@@ -19,22 +19,13 @@ from zcu_tools.analysis.flux import (
     require_matching_device_unit,
 )
 from zcu_tools.analysis.fluxdep import project_native_spectrum
+from zcu_tools.analysis.fluxdep.native import project_labber_spectrum
 from zcu_tools.analysis.spectrum import SpectrumData, format_rawdata
-from zcu_tools.datafile import Container
+from zcu_tools.datafile import Container, read_spectrum_source
 from zcu_tools.device import snapshot_scalar_values
 from zcu_tools.experiment.native_persistence import metadata_from_container
-from zcu_tools.gui.app.analysis_project.native import (
-    NativeSpectrumSelection,
-    read_spectrum_source,
-)
+from zcu_tools.gui.app.analysis_project.native import NativeSpectrumSelection
 from zcu_tools.gui.app.dispersive.state import DispersiveState, OnetoneEntry
-
-
-def transpose_spectrum_data(
-    signals2d: np.ndarray, dev_values: np.ndarray, freqs: np.ndarray
-) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Swap Labber device/frequency axes, returning signals.T, freqs, dev_values."""
-    return signals2d.T, freqs, dev_values
 
 
 def _other_device_values(
@@ -83,7 +74,6 @@ class LoadService:
         frame = inputs.flux.to_frame()
         source = read_spectrum_source(filepath)
         snapshot = None
-        unit = "native"
         device = "unnamed_device"
         if isinstance(source, Container):
             if selection is None:
@@ -93,10 +83,6 @@ class LoadService:
             projected = project_native_spectrum(
                 source, variable=selection.variable, device_axis=selection.device_axis
             )
-            dev_values = projected.dev_values
-            freqs = projected.freqs_mhz * 1e6
-            signals2d = projected.signals
-            unit = projected.unit
             device = selection.device
             if device not in frame.devices and device != "unnamed_device":
                 raise ValueError(
@@ -105,18 +91,13 @@ class LoadService:
             if "metadata" in source.docs:
                 snapshot = metadata_from_container(source).device_snapshot
         else:
-            if len(source.axes) < 2:
+            try:
+                projected = project_labber_spectrum(source, transpose=transpose_axes)
+            except ValueError as error:
                 raise ValueError(
                     f"{filepath!r} has no frequency axis (not a 2D spectrum)"
-                )
-            dev_values = np.asarray(source.axes[0].values)
-            freqs = np.asarray(source.axes[1].values)
-            # Labber stores (N_frequency, N_device), unlike the analysis grid.
-            signals2d = np.asarray(source.z).T
-            if transpose_axes:
-                signals2d, dev_values, freqs = transpose_spectrum_data(
-                    signals2d, dev_values, freqs
-                )
+                ) from error
+        unit = projected.unit
 
         values: dict[str, float] = {}
         if snapshot is None:
@@ -136,7 +117,9 @@ class LoadService:
                 f"Device {scanned_device!r} axis unit {unit!r} does not match "
                 f"predictor unit {frame.devices[scanned_device].unit!r}"
             )
-        dev_values, freqs, signals2d = format_rawdata(dev_values, freqs, signals2d)
+        dev_values, freqs, signals2d = format_rawdata(
+            projected.dev_values, projected.freqs_mhz * 1e6, projected.signals
+        )
         fluxs = np.array(
             [
                 flux_from_device_values(frame, {**values, scanned_device: float(value)})

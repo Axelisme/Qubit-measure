@@ -81,7 +81,7 @@ Aliases 的 Value 欄接受具體名稱或前列 alias 的欄位連結，兩者�
 自訂 startup 可在開 entry 後直接設定 global alias，不必建立 point：
 
 ```python
-from zcu_tools.gui.session.aliases import AliasRow
+from zcu_tools.resources.entry.alias_table import AliasRow
 
 
 def startup(ctx):

@@ -452,7 +452,7 @@ def test_device_read_failure_rejects_run_before_core() -> None:
 def test_run_and_native_save_keep_admitted_device_alias_after_rebinding(
     tmp_path: Path, qapp: QApplication
 ) -> None:
-    from zcu_tools.gui.session.aliases import AliasRow
+    from zcu_tools.resources.entry.alias_table import AliasRow
 
     with native_save_session(tmp_path, qapp) as session:
         session.context.apply_alias_rows(

@@ -7,8 +7,8 @@ from typing import Literal
 import pytest
 from zcu_tools.cfg_model import ConstWaveformCfg, PulseSpec
 from zcu_tools.gui.remote.errors import ErrorCode
-from zcu_tools.gui.session.aliases import AliasRow
 from zcu_tools.gui.session.context_types import FileRevision
+from zcu_tools.resources.entry.alias_table import AliasRow
 
 from tests.gui._context_reads import capture_focus
 from tests.gui.app.measure._record_support import require_target

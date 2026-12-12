@@ -2,7 +2,7 @@
 
 Native Container arrays use the shared explicit spectrum projection; metadata
 uses experiment.native_persistence and scalar values use the device owner.
-Labber files retain their low-level reader and unnamed_device/native identity.
+Labber files use the shared Labber projection and keep unnamed_device/native identity.
 Both paths use format_rawdata for GHz and monotonic ordering. No experiment.v2
 or lab definitions are imported. OneTone/TwoTone only select downstream tools.
 
@@ -28,14 +28,12 @@ from zcu_tools.analysis.flux import (
 from zcu_tools.analysis.fluxdep import project_native_spectrum
 from zcu_tools.analysis.fluxdep.io import load_spectrums
 from zcu_tools.analysis.fluxdep.models import DeviceSnapshotValue, PointsData
+from zcu_tools.analysis.fluxdep.native import project_labber_spectrum
 from zcu_tools.analysis.spectrum import SpectrumData, format_rawdata
-from zcu_tools.datafile import Container, LabberData
+from zcu_tools.datafile import Container, read_spectrum_source
 from zcu_tools.device import snapshot_scalar_values
 from zcu_tools.experiment.native_persistence import device_snapshot_from_container
-from zcu_tools.gui.app.analysis_project.native import (
-    NativeSpectrumSelection,
-    read_spectrum_source,
-)
+from zcu_tools.gui.app.analysis_project.native import NativeSpectrumSelection
 from zcu_tools.gui.app.fluxdep.core import (
     ComponentFluxProvider,
     component_flux_context,
@@ -54,19 +52,6 @@ from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputEr
 from zcu_tools.simulate import value2flux
 
 logger = logging.getLogger(__name__)
-
-
-def transpose_spectrum_data(
-    signals2d: np.ndarray, dev_values: np.ndarray, freqs: np.ndarray
-) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Swap the device-value and frequency axes of a raw spectrum.
-
-    Some legacy files store the axes transposed (x=frequency, y=flux,
-    z=(freq, flux)) versus what the loader expects (x=flux, y=freq,
-    z=(flux, freq)). This swaps ``dev_values`` ↔ ``freqs`` and transposes the
-    signal grid accordingly, returning ``(signals.T, freqs, dev_values)``.
-    """
-    return signals2d.T, freqs, dev_values
 
 
 def _empty_points() -> PointsData:
@@ -143,8 +128,6 @@ class LoadService:
         """
         source = read_spectrum_source(filepath)
         snapshots: dict[str, DeviceSnapshotValue] | None = None
-        unit = "native"
-        device = "unnamed_device"
         if isinstance(source, Container):
             if selection is None:
                 raise InvalidInputError(
@@ -154,10 +137,6 @@ class LoadService:
             projected = project_native_spectrum(
                 source, variable=selection.variable, device_axis=selection.device_axis
             )
-            dev_values = projected.dev_values
-            freqs = projected.freqs_mhz * 1e6
-            signals2d = projected.signals
-            unit = projected.unit
             device = selection.device
             try:
                 context = self.flux_context()
@@ -198,14 +177,17 @@ class LoadService:
                     }
         else:
             device = "unnamed_device"
-            dev_values, freqs, signals2d = self._labber_arrays(source, filepath)
-
-        if transpose_axes and not isinstance(source, Container):
-            signals2d, dev_values, freqs = transpose_spectrum_data(
-                signals2d, dev_values, freqs
-            )
-
-        dev_values, freqs, signals2d = format_rawdata(dev_values, freqs, signals2d)
+            try:
+                projected = project_labber_spectrum(source, transpose=transpose_axes)
+            except ValueError as error:
+                raise InvalidInputError(
+                    f"{filepath!r} has no frequency axis (not a 2D spectrum)",
+                    reason_code="spectrum_not_2d",
+                ) from error
+        unit = projected.unit
+        dev_values, freqs, signals2d = format_rawdata(
+            projected.dev_values, projected.freqs_mhz * 1e6, projected.signals
+        )
 
         flux_half, flux_int, flux_period = self._initial_alignment(inherit_from)
         fluxs = value2flux(dev_values, flux_half, flux_period)
@@ -235,24 +217,6 @@ class LoadService:
         self._state.put_spectrum(entry)
         logger.debug("load_spectrum: %r as %s", name, spec_type)
         return name
-
-    @staticmethod
-    def _labber_arrays(
-        ld: LabberData, filepath: str
-    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        if len(ld.axes) < 2:
-            raise InvalidInputError(
-                f"{filepath!r} has no frequency axis (not a 2D spectrum)",
-                reason_code="spectrum_not_2d",
-            )
-        dev_values = np.asarray(ld.axes[0].values)
-        freqs = np.asarray(ld.axes[1].values)
-        # native load_labber_data returns z as (Ny, Nx) = (N_freq, N_dev); the
-        # downstream pipeline (format_rawdata, SpectrumData) expects device-major
-        # (N_dev, N_freq), so transpose the inner two axes back.
-        signals2d = np.asarray(ld.z).T
-
-        return dev_values, freqs, signals2d
 
     def _initial_alignment(
         self, inherit_from: str | None

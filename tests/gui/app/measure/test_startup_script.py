@@ -318,7 +318,7 @@ def test_startup_persists_aliases_in_the_active_document_set(
         component_registry.register("startup/qubit", QubitSchema)
         path = write_script(
             tmp_path,
-            "    from zcu_tools.gui.session.aliases import AliasRow\n"
+            "    from zcu_tools.resources.entry.alias_table import AliasRow\n"
             "    ctx.setup.new_entry('created')\n"
             "    ctx.context.add_component('Q1', 'startup/qubit', {'freq': 5.25}, point=None)\n"
             + ("    ctx.setup.new_point('initial')\n" if point is not None else "")
@@ -360,7 +360,7 @@ def test_component_and_alias_facets_commit_through_context_owner(startup_app, tm
         component_registry.register("startup/qubit", QubitSchema)
         path = write_script(
             tmp_path,
-            "    from zcu_tools.gui.session.aliases import AliasRow\n"
+            "    from zcu_tools.resources.entry.alias_table import AliasRow\n"
             "    ctx.context.add_component('Q1', 'startup/qubit', {'freq': 5.25}, point=ctx.setup.current().point_label)\n"
             "    ctx.context.apply_alias_rows((AliasRow('qubit', 'Q1'),), point=ctx.setup.current().point_label)\n",
         )

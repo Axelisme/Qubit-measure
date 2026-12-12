@@ -30,7 +30,7 @@ Global 的 alias 存在 `<entry>/aliases.yaml`。每個 point 的 alias 存在 `
 
 `entry.aliases(point=None)` 回傳綁單一檔案的 `AliasFile`。None 選 global，安全的單一路徑段 label 選該 point。Opener 只讀自己的檔一次，不要求 parameters 或 library 存在。缺檔得到空表與 revision=None，不建檔。用 `entry.aliases(point=label).table` 取得表的副本，檔案格式錯誤在取表時拋出。需要同次檔案的 revision 與錯誤時，呼叫 `read()` 取得 `AliasReadResult`。`document_revision(handle)` 也能取得同一份 revision。這三種讀法都取 handle 目前已安裝的觀察。成功保存或 refresh 會更新觀察。
 
-`aliases.yaml` 使用 `format: zcu.aliases`，寫固定 `format_version: "1.0"`，讀接受 major 1 的 forward minor。`AliasValue = str | list[str]` 表達單一名稱、`$` link 或有序名稱／link 清單。Mapping 保留空字串、空清單、原始 `$` link 與元素順序。清單以 YAML list 保存，不編碼成字串。格式、結構與非字串元素錯誤延後存入觀察的 error，其他 I/O 錯誤直接拋出，不退回 preset。Resources 只保存與驗證資料表示，Session 的 AliasTable 擁有語法、backward-link 與使用時解析。Run snapshot、storage 與 acquired payload 也保留有序名稱清單；普通元件路徑解析只接受單一名稱，拒絕清單。Alias 工作焦點與 parameters 元件事實分開，見 ADR-0063。儲存先寫 sibling temporary，再原子 replace；失敗保舊檔並清 temporary。不提供跨檔交易、multiwriter merge 或掉電恢復。
+`aliases.yaml` 使用 `format: zcu.aliases`，寫固定 `format_version: "1.0"`，讀接受 major 1 的 forward minor。`AliasValue = str | list[str]` 表達單一名稱、`$` link 或有序名稱／link 清單。Mapping 保留空字串、空清單、原始 `$` link 與元素順序。清單以 YAML list 保存，不編碼成字串。格式、結構與非字串元素錯誤延後存入觀察的 error，其他 I/O 錯誤直接拋出，不退回 preset。`AliasFile` 保存與驗證資料表示。`resources.entry.alias_table.AliasTable` 驗證語法、backward links，並在使用時解析。語法錯誤拋出 `resources.entry.errors.AliasSyntaxError`。Run snapshot、storage 與 acquired payload 也保留有序名稱清單；普通元件路徑解析只接受單一名稱，拒絕清單。Alias 工作焦點與 parameters 元件事實分開，見 ADR-0063。儲存先寫 sibling temporary，再原子 replace；失敗保舊檔並清 temporary。不提供跨檔交易、multiwriter merge 或掉電恢復。
 
 `AliasReadResult.require_valid()` 在有延後格式錯誤時拋出原錯，否則回表。無效 bytes 仍有 SHA-256，不代表有效空表。Session 可先安裝參數與 library，實際 alias consumer 才報該錯。
 
@@ -44,7 +44,7 @@ Global 的 alias 存在 `<entry>/aliases.yaml`。每個 point 的 alias 存在 `
 
 `load_entry_template(path)` 讀取 `format: zcu.entry-template`、`format_version: "1.0"`，接受 major 1 的 forward minor。它回傳具名 `EntryTemplate`，包含有序的 `components` model mapping 與 `EntryAliases`。Caller 必須先註冊 component models。Reader 只讀範本，entry、時間與 module library 由建立資源的 caller 管理。
 
-範本必須有 `components` mapping 與 `aliases`。Components 沿用 point 的名稱、kind 與原 model 欄位驗證。`aliases` 是完整嵌套的 `zcu.aliases` 1.x document，內含 `format`、`format_version` 與 `aliases` mapping。Reader 在讀檔時拒絕錯誤 header、kind、欄位與非字串 alias bindings。Alias 語法、backward links 與解析仍由 GUI Session 的 AliasTable 擁有。
+範本必須有 `components` mapping 與 `aliases`。Components 沿用 point 的名稱、kind 與原 model 欄位驗證。`aliases` 是完整嵌套的 `zcu.aliases` 1.x document，內含 `format`、`format_version` 與 `aliases` mapping。Reader 在讀檔時拒絕錯誤 header、kind、欄位與非字串 alias bindings。`resources.entry.alias_table.AliasTable` 負責 alias 語法、backward links 與解析。
 
 ## 文件與 seed
 

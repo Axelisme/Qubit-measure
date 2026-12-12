@@ -1,6 +1,6 @@
 # Analysis entry selection
 
-**讀者：** framework-dev、agent。兩個分析 GUI 共用的 entry/component 選擇與 native 光譜載入接口。
+**讀者：** framework-dev、agent。兩個分析 GUI 共用的 entry/component 選擇與光譜來源對話框。
 
 `entry.AnalysisEntry.open(project_root, entry)` 只開 entry 並列合法 components，不解析 alias。
 沒有合法 component 時報錯。`.select(component=None)` 選目標，None 才解析 qubit alias。
@@ -31,7 +31,7 @@ Component 沒有 entry 時報錯。兩個 analysis behavior 接收 lab 與 selec
 
 元件的 flux context 由 [`gui.app.fluxdep.core.component_flux_context`](../fluxdep/README.md#領域邊界不碰-experimentv2) 提供。
 
-`native.read_spectrum_source` 按檔案 header 讀取 Container 或 LabberData。
+`datafile.read_spectrum_source` 按檔案 header 讀取 Container 或 LabberData。
 宣告為 native 的檔案不在失敗後改讀 Labber。Container 保留同一來源的陣列與 metadata。
 `NativeSpectrumSelection` 明示 variable、device_axis 與 device，不讀實驗 cfg。
 `native_dialog.NativeSpectrumDialog` 提供變數／軸預選、儀器選擇與預覽。

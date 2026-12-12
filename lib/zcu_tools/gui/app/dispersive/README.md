@@ -40,8 +40,8 @@ One-tone 檔可從任意位置選取，預設瀏覽 project_root/Database。
 共用 `analysis_project` dialog 顯示預覽。Native 檔明示 variable、device_axis 與 device。
 變數與頻率軸唯一時 UI 預選，否則留空，操作者必須選擇。儀器清單與單位來自 predictor。
 Native 投影共用 `analysis.fluxdep.project_native_spectrum`，不推測 cfg 或 Container 布局。
-Transpose axes 只交換 Labber 軸，不覆蓋 native 選擇。
-State 保存 device-major signals 與 GHz 頻率。Native 頻率先經共用投影換成 MHz，再轉 GHz。
+`analysis.fluxdep.native.project_labber_spectrum` 投影 Labber 來源。Transpose axes 只交換 Labber 軸，不覆蓋 native 選擇。
+兩種投影都回傳 device-major signals 與 MHz 頻率。State 保存 GHz 頻率。
 
 Native metadata 來自同一個 Container。只有其他 predictor 儀器使用 device owner 的 snapshot scalar。
 缺席的儀器貢獻為 0，在場卻無效或單位不符時報錯指名。被掃儀器只取掃描軸，不再加 snapshot 值。

@@ -3,9 +3,8 @@
 from dataclasses import replace
 
 import pytest
-from zcu_tools.datafile import Container, load, save
+from zcu_tools.datafile import Container, load, read_spectrum_source, save
 from zcu_tools.experiment.native_persistence import metadata_from_container
-from zcu_tools.gui.app.analysis_project.native import read_spectrum_source
 
 from tests.gui.app.analysis_project._native import native_spectrum_file
 

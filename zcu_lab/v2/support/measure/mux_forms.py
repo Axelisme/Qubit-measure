@@ -14,9 +14,9 @@ from zcu_tools.cfg_model import (
     TemplateSeed,
 )
 from zcu_tools.gui.form_adapter import FixedElements, FormContext
-from zcu_tools.gui.session.aliases import AliasTable
 from zcu_tools.gui.session.expression import evaluate_numeric_expr
 from zcu_tools.resources.entry import RoleResolutionError
+from zcu_tools.resources.entry.alias_table import AliasTable
 
 from zcu_lab.components.mux import MuxGroupSchema
 

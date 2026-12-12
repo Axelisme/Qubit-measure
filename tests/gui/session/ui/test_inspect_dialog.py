@@ -28,7 +28,6 @@ from zcu_tools.cfg_model import ConstWaveformCfg, PulseSpec, TemplateDef
 from zcu_tools.gui.event_bus import BaseEventBus
 from zcu_tools.gui.form import FormErrors
 from zcu_tools.gui.form_adapter import module_form
-from zcu_tools.gui.session.aliases import AliasRow
 from zcu_tools.gui.session.context_control import ContextControlPort
 from zcu_tools.gui.session.events import ContextSwitchedPayload
 from zcu_tools.gui.session.hardware_gate import RunBlocksHardwareGate
@@ -46,6 +45,7 @@ from zcu_tools.gui.session.types import SessionEnv
 from zcu_tools.gui.session.ui.arb_waveform_dialog import ArbWaveformDialog
 from zcu_tools.gui.session.ui.inspect_dialog import InspectDialog
 from zcu_tools.resources.entry import ResultEntry
+from zcu_tools.resources.entry.alias_table import AliasRow
 from zcu_tools.resources.waveform_assets import ArbWaveformDatabase
 
 from tests.gui._context_reads import capture_focus

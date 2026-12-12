@@ -9,11 +9,11 @@ import numpy as np
 from qtpy.QtWidgets import QComboBox, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from zcu_tools.analysis.fluxdep import project_native_spectrum
-from zcu_tools.datafile import Container
+from zcu_tools.datafile import Container, read_spectrum_source
 from zcu_tools.gui.lifetime import LifetimeScope
 from zcu_tools.gui.widgets.load_dialog import LoadDataDialog
 
-from .native import NativeSpectrumSelection, read_spectrum_source
+from .native import NativeSpectrumSelection
 
 
 @dataclass(frozen=True)

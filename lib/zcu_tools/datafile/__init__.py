@@ -39,6 +39,7 @@ if TYPE_CHECKING:
         format_ext,
         reserve_labber_filepath,
     )
+    from .spectrum_source import read_spectrum_source
 
 __all__ = [
     "save",
@@ -66,6 +67,7 @@ __all__ = [
     "GroupedLabberData",
     "write_labber",
     "read_labber",
+    "read_spectrum_source",
     "validate_labber_payload",
     "cast_labber_values",
     "load_labber_data",
@@ -103,6 +105,7 @@ _EXPORT_MODULES = {
     "GroupedLabberData": ".models",
     "write_labber": ".labber_writer",
     "read_labber": ".labber_container",
+    "read_spectrum_source": ".spectrum_source",
     "validate_labber_payload": ".labber_schema",
     "cast_labber_values": ".labber_schema",
     "load_labber_data": ".labber_reader",
