@@ -1,4 +1,4 @@
-"""Explicit projection of generic native containers to a device-major spectrum."""
+"""Project native and Labber data to device-major spectra."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.typing import NDArray
 
-from zcu_tools.datafile import Container
+from zcu_tools.datafile import Container, LabberData
 
 
 @dataclass(frozen=True)
@@ -80,4 +80,31 @@ def project_native_spectrum(
             copy=True,
         ),
         unit=device.unit,
+    )
+
+
+def project_labber_spectrum(
+    data: LabberData, *, transpose: bool = False
+) -> NativeSpectrum:
+    """Project a Labber grid whose inner axis is device and outer axis is Hz.
+
+    Labber stores signals frequency-major by default. Set transpose=True for
+    legacy files with the two axes swapped. Return detached arrays in
+    device-major order, with frequencies in MHz and device unit "native".
+    Fewer than two axes raise ValueError listing the axes found.
+    """
+    if len(data.axes) < 2:
+        names = [axis.name for axis in data.axes]
+        raise ValueError(f"Labber spectrum requires two axes; found {names}")
+    device, frequency = data.axes[:2]
+    signals = np.asarray(data.z)
+    if transpose:
+        device, frequency = frequency, device
+    else:
+        signals = signals.T
+    return NativeSpectrum(
+        dev_values=np.array(device.values, dtype=np.float64, copy=True),
+        freqs_mhz=np.asarray(frequency.values, dtype=np.float64) / 1e6,
+        signals=np.array(signals, dtype=np.complex128, copy=True),
+        unit="native",
     )

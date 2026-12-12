@@ -132,13 +132,13 @@ AnalyzePanel 是 **MainWindow 持有的單例**（第一次進 Fit 頁時建立�
 缺 snapshot 保留 None，已記錄空 snapshot 保留空 mapping。
 
 `FluxDepGuiBehavior` 接受組合根注入的 `ComponentFluxProvider`，Controller 同時交給 LoadService 與 FitService。
-共用 `analysis_project.native` 擁有 `NativeSpectrumSelection` 與 `read_spectrum_source`。
+`datafile.read_spectrum_source` 依檔頭讀檔。`analysis_project.native` 擁有 `NativeSpectrumSelection`。
 共用 `analysis_project.native_dialog` 擁有 `NativeDeviceChoices` 與 `NativeSpectrumDialog`，
 不取得 component 或 predictor。Fluxdep 的 `ui.load_dialog.LoadSpectrumDialog` 只加 Type、Inherit 與 alignment overlay。
 Native dialog 收集 variable、device_axis、device，只在變數／頻率軸唯一時預選。
 有可用 context 時，儀器選項來自 frame.devices；無 target 或 provider 不可用時，只保留 unnamed_device。
 Provider 錯誤指名 component 與 kind，dialog 顯示錯誤，service 也記錄 placeholder 載入的原因。
-外部 Labber 來源保留 unnamed_device/native，不使用 native 的身分選項。
+`analysis.fluxdep.native.project_labber_spectrum` 投影 Labber 來源。載入保留 unnamed_device/native，不使用 native 的身分選項。
 
 Processed collection 只讀寫 spectrums v2。每張譜保存 offset、signed period、儀器身分與選填 snapshot。
 Reload 從 offset/period 算回 half/integer 線，不再加入 snapshot 的儀器貢獻。

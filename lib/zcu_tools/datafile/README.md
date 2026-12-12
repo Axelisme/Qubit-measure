@@ -98,6 +98,9 @@ Experiment 擁有 run 型別與 cfg 驗證。Artifacts 擁有 analysis JSON 信�
 
 ## Labber
 
+`datafile.read_spectrum_source(filepath)` 依檔頭回傳 `Container` 或 `LabberData`。
+宣告為 native 的檔案若讀取失敗，不會改讀 Labber。
+
 Labber codec 與容器核心分開。`write_labber(path, container, *, metadata=None, grouped_layout="common")`
 只消費 vars，不解釋 docs 或 groups。Caller 以 `LabberMetadata` 明傳 comment、tags、project、user、creation_time。
 需要 cfg comment envelope 時，由 caller 使用 `encode_labber_comment(values, comment, snapshot=...)`。
