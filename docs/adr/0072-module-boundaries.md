@@ -338,7 +338,9 @@ Adapter 的 writeback 只從 Run／Load capture 解析 `$mux.resonators` 和成�
 - 讓腳本透過 GUI state 匯出。腳本只需要資源、元件與分析結果，不需要 GUI 的選擇或發布狀態。
 - 把所有中性物件都移到下層能力模組。只服務 app 流程的 helper 若分散到其他模組，會把 app 規則帶到下層。
 
-**依據。** 使用者 2026-12-12 裁定。談到只服務 GUI app 流程的工具時，使用者指出：「丢到其他模块可能会让跨模块耦合变得比较严重。」原始討論未入庫。
+**依據。** 2026-10-20，原裁決記為「新增 gui/app/analysis_project/ 共用過渡 owner」。2026-10-20，使用者：「1B可以，2要，3讓migrations裡支援遷移，工具本身不兼容」。2026-10-23，使用者：「fluxdep／dispersive 維持 fluxonium 專用」。Native 光譜的分工由 advisor 於 2026-10-27 依同日授權「C也是，可以直接派」代裁，未見使用者覆核這項分工的紀錄。原裁決未附入庫討論，見 Git `e9b408317`、`be108f5d2`、`257e8cc3a`。
+
+使用者 2026-12-12 裁定，把 native source 讀取交給 `datafile`，取代原先由 `gui.app.analysis_project` 讀取的分工。兩個 app 仍只接受 fluxonium 類目標。談到只服務 GUI app 流程的工具時，使用者指出：「丢到其他模块可能会让跨模块耦合变得比较严重。」原始討論未入庫。
 
 ### Device snapshot 標量的解讀 owner
 

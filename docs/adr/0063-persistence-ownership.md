@@ -125,7 +125,7 @@ Run／Load／Analyze／PostAnalyze 及 Save 共用 [SaveService planner](../../l
 **依據。**
 - 2026-10-20，使用者：「採用乙，alias. yaml的獨立檔案，找不到就視內容為空，與其他兩個資料容器並列」。2026-10-23 對加入 participants 答「甲」。原裁決未附入庫討論，見 Git `1a25d7a05`、`09113733b`。
 - 2026-10-29，使用者：「行為須一致，沒有就當空」，並確認：「A，我目前先設計成整個作用域換成point，沒有個別的fallback邏輯」。對隔離 alias 錯誤、owner 分工與 observed revision 的補充答「同意」，不放寬 writer 驗證。原裁決未附入庫討論。後續開檔結果的設計見[同一次 alias 檔案觀察](../discussions/2026-11-17-alias-file-cached-observation.md)。
-- 使用者 2026-12-12 裁定：「只要是 notebook 跟 GUI 都会用到的，那就不应该只待在 GUI。」原始討論未入庫。
+- 使用者 2026-12-12 裁定，取代 2026-11-17 維持語法 owner 在 session 的選擇。使用者：「只要是 notebook 跟 GUI 都会用到的，那就不应该只待在 GUI。」並說明：「我認為確實存在設計張力，notebook設計上需要遠比gui靈活，也沒有生成預設表單的需求，alias對他沒用，但存檔會需要alias，且notebook與gui要一致」。原始討論未入庫。
 
 ### 資料表示與完整性
 

@@ -57,7 +57,9 @@ Point 清單只投影 description，availability 另判參數文件可讀且能�
 GUI 沿用同一個批次 watcher 監看作用中目錄，選 point 時也監看仍可由 Inspect 編輯的 global 文件目錄。切換作用中組時同步更新監看目錄。同一個 QFileSystemWatcher 看目錄，100 ms 去抖後一次比對全部已安裝文件的 hash。Hash 等於記憶體 revision 時忽略，不等於才解析並驗證。合法候選安裝後發布「來源已重載」。非法候選保留記憶體，Inspect 顯示該檔的錯誤與原因，不改檔、不自動修。Tab 的固定 capture 不變，Refresh／Reset 才取新值。
 使用者 2026-11-18 過目此條：「我大概看了一遍，基本上是没问题」，並說明這類規則「并不算是裁决，而算是建议」；它是 agent 的選擇，引用時視為僅供參考的先例。
 
-Aliases 的候選由 session 用 opener 另開一個物件，不在已安裝的物件上 refresh。開 entry、切 point 照舊把語法錯延後；strict reload 要格式與 alias 語法都通過，才把物件與 session 的表一起換上，再發 fact；失敗時兩者都不變。檔案物件只驗檔案格式，`resources.entry.AliasTable` 驗證 alias 語法，見 [ADR-0063〈Global 與 point alias 表〉](0063-persistence-ownership.md#global-與-point-alias-表)。原地 refresh 會讓物件先換上新內容，session 卻保留舊表。使用者 2026-11-17 追認另開候選物件的做法。原始討論未入庫。
+Aliases 的候選由 session 用 opener 另開一個物件，不在已安裝的物件上 refresh。檔案物件只驗檔案格式。開 entry、切 point 時，session 仍延後回報語法錯誤。Strict reload 時，session 呼叫 `resources.entry.AliasTable` 驗證候選的語法。格式與語法都通過才一起換上檔案物件與表，再發布 fact。失敗時兩者都不變。原地 refresh 會讓物件先換上新內容，session 卻保留舊表。
+
+**依據。** 2026-11-17，使用者追認這項代裁，並選擇維持語法 owner 不搬到 resources：「四筆追認，0154 選 A」。使用者 2026-12-12 裁定把 alias 語法與解析移到 `resources.entry.AliasTable`，取代當時的 owner 選擇。Notebook 存檔要與 GUI 使用同一份 alias 語法驗證與解析，而 notebook 不能 import `gui`。重讀仍由 session 開啟、驗證與安裝候選。見 [ADR-0063〈Global 與 point alias 表〉](0063-persistence-ownership.md#global-與-point-alias-表)。
 
 非作用中 global 組的外部 reload 只發布 file status，不推進 active content version。Inspect 明確寫 global 時，owner 先更新 cache 與 revision，再發布非作用中通知。它不冒充外部 reload，也不改作用中 point 或既有 capture。
 
