@@ -96,24 +96,6 @@ def _background_for_slope(
     return medians
 
 
-@njit(cache=True)
-def _background_chunk(
-    iq: tuple[NDArray[np.float32], NDArray[np.float32]],
-    samples: tuple[NDArray[np.int64], NDArray[np.int64]],
-    medians: NDArray[np.float32],
-    min_samples: int,
-    chunk: tuple[int, int],
-) -> None:
-    start, stride = chunk
-    sample_rows, sample_cols = samples
-    num_slopes = medians.shape[0]
-    max_slope = num_slopes // 2
-    for q in range(np.int64(start), num_slopes, stride):
-        medians[q] = _background_for_slope(
-            iq, sample_rows, sample_cols, q - max_slope, min_samples
-        )
-
-
 @njit(cache=True, parallel=True)
 def _background_medians(
     iq: tuple[NDArray[np.float32], NDArray[np.float32]],
@@ -122,10 +104,15 @@ def _background_medians(
     min_samples: int,
     chunks: int,
 ) -> NDArray[np.float32]:
-    medians = np.empty((2 * max_slope + 1, _WINDOW_COUNT), np.float32)
+    sample_rows, sample_cols = samples
+    num_slopes = 2 * max_slope + 1
+    medians = np.empty((num_slopes, _WINDOW_COUNT), np.float32)
     # Interleave slopes: windows at shallow slopes are more expensive than at steep ones.
     for chunk in prange(chunks):
-        _background_chunk(iq, samples, medians, min_samples, (chunk, chunks))
+        for q in range(np.int64(chunk), num_slopes, chunks):
+            medians[q] = _background_for_slope(
+                iq, sample_rows, sample_cols, q - max_slope, min_samples
+            )
     return medians
 
 

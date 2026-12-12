@@ -59,34 +59,27 @@ def _remove_sorted(buf: NDArray[np.float32], length: int, value: np.float32) -> 
         buf[j] = buf[j + 1]
 
 
-@njit(cache=True)
-def _truncated_median_row(
-    a: NDArray[np.float32], out: NDArray[np.float32], i: int, window: int
-) -> None:
-    """Maintain a sorted window of only in-range samples across one row."""
-    bins = a.shape[1]
-    half = window // 2
-    buf = np.empty(window, np.float32)
-    length = half + 1
-    buf[:length] = np.sort(a[i, :length])
-    for j in range(bins):
-        middle = buf[length // 2]
-        if length % 2 == 0:
-            middle = (buf[length // 2 - 1] + middle) * np.float32(0.5)
-        out[i, j] = middle
-        if j >= half:
-            _remove_sorted(buf, length, a[i, j - half])
-            length -= 1
-        if j + half + 1 < bins:
-            _insert_sorted(buf, length, a[i, j + half + 1])
-            length += 1
-
-
 @njit(cache=True, nogil=True, parallel=True)
 def _truncated_median(a: NDArray[np.float32], window: int) -> NDArray[np.float32]:
+    """Maintain a sorted window of only in-range samples across each row."""
+    rows, bins = a.shape
+    half = window // 2
     out = np.empty_like(a)
-    for i in prange(a.shape[0]):
-        _truncated_median_row(a, out, i, window)
+    for i in prange(rows):
+        buf = np.empty(window, np.float32)
+        length = half + 1
+        buf[:length] = np.sort(a[i, :length])
+        for j in range(bins):
+            middle = buf[length // 2]
+            if length % 2 == 0:
+                middle = (buf[length // 2 - 1] + middle) * np.float32(0.5)
+            out[i, j] = middle
+            if j >= half:
+                _remove_sorted(buf, length, a[i, j - half])
+                length -= 1
+            if j + half + 1 < bins:
+                _insert_sorted(buf, length, a[i, j + half + 1])
+                length += 1
     return out
 
 
@@ -219,28 +212,17 @@ def _background(
     return sum_real / count, sum_imag / count
 
 
-@njit(cache=True)
-def _whiten_row(
-    real: NDArray[np.float32],
-    imag: NDArray[np.float32],
-    lag: int,
-    out: NDArray[np.complex64],
-    i: int,
-) -> None:
-    transform = _noise_transform(real[i], imag[i], lag)
-    row_real = real[i].astype(np.float64)
-    row_imag = imag[i].astype(np.float64)
-    white_real = row_real * transform[0, 0] + row_imag * transform[0, 1]
-    white_imag = row_real * transform[1, 0] + row_imag * transform[1, 1]
-    center_real, center_imag = _background(white_real, white_imag)
-    out[i] = (white_real - center_real) + 1j * (white_imag - center_imag)
-
-
 @njit(cache=True, nogil=True, parallel=True)
 def _whiten(
     real: NDArray[np.float32], imag: NDArray[np.float32], lag: int
 ) -> NDArray[np.complex64]:
     out = np.empty(real.shape, np.complex64)
     for i in prange(real.shape[0]):
-        _whiten_row(real, imag, lag, out, i)
+        transform = _noise_transform(real[i], imag[i], lag)
+        row_real = real[i].astype(np.float64)
+        row_imag = imag[i].astype(np.float64)
+        white_real = row_real * transform[0, 0] + row_imag * transform[0, 1]
+        white_imag = row_real * transform[1, 0] + row_imag * transform[1, 1]
+        center_real, center_imag = _background(white_real, white_imag)
+        out[i] = (white_real - center_real) + 1j * (white_imag - center_imag)
     return out

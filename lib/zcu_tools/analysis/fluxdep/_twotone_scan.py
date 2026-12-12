@@ -69,39 +69,31 @@ def _neighbor_power(iq: _IQ, cell: _CELL, slope: int) -> np.float32:
     return (ar * ar + ai * ai) / np.float32(4)
 
 
-@njit(cache=True)
-def _direction_power_row(
-    iq: _IQ, max_slope: int, power: NDArray[np.float32], i: int
-) -> None:
-    zr, zi = iq
-    cols = zr.shape[1]
-    for s in range(-max_slope, max_slope + 1):
-        lo, hi = 2 * abs(s), cols - 2 * abs(s)
-        if hi <= lo:
-            continue
-        a2r = zr[i - 2, lo - 2 * s : hi - 2 * s]
-        a1r = zr[i - 1, lo - s : hi - s]
-        b1r = zr[i + 1, lo + s : hi + s]
-        b2r = zr[i + 2, lo + 2 * s : hi + 2 * s]
-        a2i = zi[i - 2, lo - 2 * s : hi - 2 * s]
-        a1i = zi[i - 1, lo - s : hi - s]
-        b1i = zi[i + 1, lo + s : hi + s]
-        b2i = zi[i + 2, lo + 2 * s : hi + 2 * s]
-        out = power[i, lo:hi]
-        # Contiguous paths let LLVM vectorize the per-slope comparison.
-        for j in range(hi - lo):
-            ar = a2r[j] + a1r[j] + b1r[j] + b2r[j]
-            ai = a2i[j] + a1i[j] + b1i[j] + b2i[j]
-            score = (ar * ar + ai * ai) / np.float32(4)
-            out[j] = score if score > out[j] else out[j]
-
-
 @njit(cache=True, parallel=True)
 def _direction_power(iq: _IQ, max_slope: int) -> NDArray[np.float32]:
-    rows, cols = iq[0].shape
+    zr, zi = iq
+    rows, cols = zr.shape
     power = np.zeros((rows, cols), np.float32)
     for i in prange(2, rows - 2):
-        _direction_power_row(iq, max_slope, power, i)
+        for s in range(-max_slope, max_slope + 1):
+            lo, hi = 2 * abs(s), cols - 2 * abs(s)
+            if hi <= lo:
+                continue
+            a2r = zr[i - 2, lo - 2 * s : hi - 2 * s]
+            a1r = zr[i - 1, lo - s : hi - s]
+            b1r = zr[i + 1, lo + s : hi + s]
+            b2r = zr[i + 2, lo + 2 * s : hi + 2 * s]
+            a2i = zi[i - 2, lo - 2 * s : hi - 2 * s]
+            a1i = zi[i - 1, lo - s : hi - s]
+            b1i = zi[i + 1, lo + s : hi + s]
+            b2i = zi[i + 2, lo + 2 * s : hi + 2 * s]
+            out = power[i, lo:hi]
+            # Contiguous paths let LLVM vectorize the per-slope comparison.
+            for j in range(hi - lo):
+                ar = a2r[j] + a1r[j] + b1r[j] + b2r[j]
+                ai = a2i[j] + a1i[j] + b1i[j] + b2i[j]
+                score = (ar * ar + ai * ai) / np.float32(4)
+                out[j] = score if score > out[j] else out[j]
     return power
 
 
