@@ -90,9 +90,7 @@ def test_changed_table_and_temporary_override_leave_old_name_capture_fixed() -> 
     assert evaluate_scalar_expr("$flux_dev", temporary) == "yoko2"
     assert table.rows == (AliasRow("flux_dev", "yoko1"),)
     table.replace((AliasRow("flux_dev", "yoko3"),))
-    assert (
-        evaluate_scalar_expr("$flux_dev", base.bind_aliases(table.rows)) == "yoko3"
-    )
+    assert evaluate_scalar_expr("$flux_dev", base.bind_aliases(table.rows)) == "yoko3"
     assert evaluate_scalar_expr("$flux_dev", old) == "yoko1"
 
 

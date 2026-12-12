@@ -60,11 +60,13 @@ def capture(
                 ModuleLibraryDocument(format="zcu.module-library", format_version="2.0")
             ),
             target=DocumentSetRef(entry_name="entry", point="working"),
-        ).bind_aliases((
-            AliasRow(alias, "Q1"),
-            AliasRow(f"{alias}1", "Q1"),
-            AliasRow("flux_dev", "bias"),
-        ))
+        ).bind_aliases(
+            (
+                AliasRow(alias, "Q1"),
+                AliasRow(f"{alias}1", "Q1"),
+                AliasRow("flux_dev", "bias"),
+            )
+        )
         # Visible completion does not reveal how often it reads the candidate sources.
         alias_reads = Mock(wraps=parameters.resolved_aliases)
         document_reads = Mock(wraps=parameters.document)

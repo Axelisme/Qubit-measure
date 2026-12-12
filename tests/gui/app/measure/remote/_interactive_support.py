@@ -107,7 +107,9 @@ def load_native_spectrum(
         finished_at="2026-10-08T00:01:00+00:00",
         completion="complete",
         snapshot=RunSnapshot(
-            entry_name=storage.entry_name, point=storage.point, roles=parameters.alias_names()
+            entry_name=storage.entry_name,
+            point=storage.point,
+            roles=parameters.alias_names(),
         ),
         parameter_snapshot=capture_parameters(parameters),
         provenance=SoftwareProvenance(

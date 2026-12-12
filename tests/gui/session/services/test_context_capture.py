@@ -331,7 +331,9 @@ def test_named_published_reads_keep_fixed_names_and_values_without_source_io(
         (AliasRow("driver", "R2"),), point=control.current_point_label()
     )
     assert (
-        control.read_context(aliases=names, point=control.current_point_label()).alias_names()
+        control.read_context(
+            aliases=names, point=control.current_point_label()
+        ).alias_names()
         == names
     )
     control.use_point("second")

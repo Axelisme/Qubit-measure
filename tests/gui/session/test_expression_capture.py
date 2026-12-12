@@ -110,9 +110,7 @@ def test_eval_ref_source_failure_propagates_but_trial_returns_diagnostic(
     from zcu_tools.gui.session.services.predictor import PredictorService
 
     failure = OSError("alias source offline")
-    capture = parameters.bind_aliases(
-        (AliasRow("qubit", "Q1"),), alias_error=failure
-    )
+    capture = parameters.bind_aliases((AliasRow("qubit", "Q1"),), alias_error=failure)
     ref = expression.EvalRef("$qubit.rate", float, 0, 10000)
     with pytest.raises(OSError, match="alias source offline") as raised:
         expression.resolve_eval_ref(ref, capture)

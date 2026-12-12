@@ -478,9 +478,7 @@ def test_run_and_native_save_keep_admitted_device_alias_after_rebinding(
         inputs = replace(
             make_inputs(state, "tab", adapter),
             parameters=captured,
-            snapshot=replace(
-                session.metadata.snapshot, roles=captured.alias_names()
-            ),
+            snapshot=replace(session.metadata.snapshot, roles=captured.alias_names()),
             experiment_tag=adapter.experiment_tag,
         )
         token = service.start_run(inputs, plots=make_plots())

@@ -622,9 +622,7 @@ def test_authored_aliases_route_library_and_point_provenance_from_one_capture(
         sense="R1",
         module={"x180": "$capture_driver.pulses.pi"},
     )
-    context = capture(source).bind_aliases(
-        (AliasRow("capture_driver", "Q1"),)
-    )
+    context = capture(source).bind_aliases((AliasRow("capture_driver", "Q1"),))
     assert context.library_key("$capture_driver.module.x180") == "Q1.pulses.pi"
     assert context.value("$capture_driver.module.x180.gain") == 0.25
     assert context.value("$capture_driver.pulses.pi.waveform.length") == 0.05

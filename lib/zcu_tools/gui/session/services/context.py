@@ -935,7 +935,9 @@ class ContextService:
         target = self._published_parameters().target
         if documents is None or target is None:
             raise RuntimeError("Active document resources disappeared")
-        parameters = DocumentSetCapture.from_set(documents, target=target, storage=storage)
+        parameters = DocumentSetCapture.from_set(
+            documents, target=target, storage=storage
+        )
         self._state.set_context(replace(self._state.session_env, parameters=parameters))
         self._state.version.bump("context")
         payload = MdChangedPayload if parameter else MlChangedPayload

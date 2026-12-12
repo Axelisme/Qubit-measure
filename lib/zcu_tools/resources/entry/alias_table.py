@@ -205,7 +205,9 @@ class AliasTable:
             )
         return name
 
-    def names(self, point: ParameterDocument | ParameterContent) -> dict[str, AliasValue]:
+    def names(
+        self, point: ParameterDocument | ParameterContent
+    ) -> dict[str, AliasValue]:
         """Resolve all bound rows as detached names against the supplied point.
 
         Empty strings/lists and empty scalar dependency chains are omitted.
