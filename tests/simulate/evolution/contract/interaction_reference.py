@@ -1,22 +1,104 @@
 """Independent exact interaction-picture reference for fixed-DC timelines."""
 
 from collections.abc import Callable
+from typing import NamedTuple
 
 import numpy as np
 from numba import njit
 from numpy.typing import NDArray
 from scipy.integrate import solve_ivp
-from zcu_tools.simulate.evolution import ModelSource, SecularModel, TimelineBatch
+from zcu_tools.simulate.evolution import (
+    CoherenceGroup,
+    ModelSource,
+    SecularModel,
+    TimelineBatch,
+)
 
 from .reference import (
     ReferenceResult,
     SolverTolerances,
-    recycling_terms,
     require_secular_bath,
+    residual_recycling_rates,
 )
 
 _COARSE = SolverTolerances(2e-10, 2e-12)
 _FINE = SolverTolerances(2e-12, 2e-14)
+
+
+class RecyclingLines(NamedTuple):
+    """Packed common-bath lines in the order supplied by the model.
+
+    offsets: half-open group boundaries into the flat line arrays.
+    targets, sources: zero-based matrix indices for each line.
+    amplitudes: complex jump amplitudes (ns**-1/2).
+    angular_gaps: target minus source angular frequencies (rad/ns).
+    """
+
+    offsets: NDArray[np.int64]
+    targets: NDArray[np.int64]
+    sources: NDArray[np.int64]
+    amplitudes: NDArray[np.complex128]
+    angular_gaps: NDArray[np.float64]
+
+    @classmethod
+    def from_groups(
+        cls, groups: tuple[CoherenceGroup, ...], gaps_ghz: NDArray[np.float64]
+    ) -> "RecyclingLines":
+        """Pack (target, source, amplitude) groups using the square energy gaps.
+
+        Indices must be in bounds. Lines may share a source or target; their
+        contributions still accumulate within each supplied group.
+        """
+        offsets = np.empty(len(groups) + 1, dtype=np.int64)
+        offsets[0] = 0
+        for index, group in enumerate(groups):
+            offsets[index + 1] = offsets[index] + len(group)
+        targets = np.empty(offsets[-1], dtype=np.int64)
+        sources = np.empty_like(targets)
+        amplitudes = np.empty(len(targets), dtype=np.complex128)
+        for index, (target, source, amplitude) in enumerate(
+            line for group in groups for line in group
+        ):
+            targets[index] = target
+            sources[index] = source
+            amplitudes[index] = amplitude
+        return cls(
+            offsets,
+            targets,
+            sources,
+            amplitudes,
+            2 * np.pi * gaps_ghz[targets, sources],
+        )
+
+
+@njit(cache=True)
+def add_common_bath_recycling(
+    time_ns: float,
+    state: NDArray[np.complex128],
+    derivative: NDArray[np.complex128],
+    lines: RecyclingLines,
+) -> None:
+    """Add the rotated JρJ† of each group to derivative in place.
+
+    Use absolute time (ns) and matching square complex128 matrices in the
+    interaction picture. state must not share storage with derivative. Use
+    lines packed for the same matrix dimensions.
+    """
+    rotated = np.empty_like(lines.amplitudes)
+    for line in range(len(rotated)):
+        rotated[line] = lines.amplitudes[line] * np.exp(
+            1j * lines.angular_gaps[line] * time_ns
+        )
+    for group in range(len(lines.offsets) - 1):
+        first, last = lines.offsets[group], lines.offsets[group + 1]
+        for k in range(first, last):
+            a, b = lines.targets[k], lines.sources[k]
+            for other in range(first, last):
+                derivative[a, lines.targets[other]] += (
+                    rotated[k]
+                    * rotated[other].conjugate()
+                    * state[b, lines.sources[other]]
+                )
 
 
 def interaction_reference(
@@ -130,13 +212,17 @@ def _solve_point(
 ) -> NDArray[np.complex128]:
     size = len(model.energies_ghz)
     gaps = model.energies_ghz[:, None] - model.energies_ghz[None, :]
+    bath = _population_and_damping(model)
+    recycling = RecyclingLines.from_groups(model.coherence_groups, gaps)
     end = float(batch.end_ns[point])
     start = 0.0 if batch.start_ns is None else float(batch.start_ns[point])
     state = (initial * np.exp(2j * np.pi * gaps * start)).ravel()
     boundaries = _point_boundaries(batch, point)
     for left, right in zip(boundaries[:-1], boundaries[1:], strict=True):
         solution = solve_ivp(
-            _interval_rhs(model, batch, point, float(left), float(right)),
+            _interval_rhs(
+                model, batch, point, (float(left), float(right)), bath, recycling
+            ),
             (left, right),
             state,
             method="DOP853",
@@ -168,19 +254,23 @@ def _point_boundaries(batch: TimelineBatch, point: int) -> NDArray[np.float64]:
     return values[(values >= start) & (values <= end)]
 
 
+def _population_and_damping(model: SecularModel) -> NDArray[np.float64]:
+    outgoing = model.rates_per_ns.sum(axis=0)
+    damping = model.dephasing_per_ns + (outgoing[:, None] + outgoing[None, :]) / 2
+    return np.stack((residual_recycling_rates(model), damping))
+
+
 def _interval_rhs(
     model: SecularModel,
     batch: TimelineBatch,
     point: int,
-    left: float,
-    right: float,
+    interval: tuple[float, float],
+    bath: NDArray[np.float64],
+    recycling: RecyclingLines,
 ) -> Callable[[float, NDArray[np.complex128]], NDArray[np.complex128]]:
+    left, right = interval
     size = len(model.energies_ghz)
     gaps = model.energies_ghz[:, None] - model.energies_ghz[None, :]
-    outgoing = model.rates_per_ns.sum(axis=0)
-    damping = model.dephasing_per_ns + (outgoing[:, None] + outgoing[None, :]) / 2
-    residual_rates, jumps = recycling_terms(model)
-    bath = np.stack((residual_rates, damping))
     tones, drives = [], []
     for track in batch.tracks:
         origin = track.start_ns[point]
@@ -216,13 +306,11 @@ def _interval_rhs(
         derivative = _interaction_derivative(
             interior, flat, gaps, bath, tone_data, drive_data
         )
-        if jumps:
-            phase = np.exp(2j * np.pi * gaps * interior)
-            state = flat.reshape(size, size)
-            for jump in jumps:
-                rotated = jump * phase
-                derivative += (rotated @ state @ rotated.conj().T).ravel()
-        return derivative
+        if recycling.amplitudes.size:
+            add_common_bath_recycling(
+                interior, flat.reshape(size, size), derivative, recycling
+            )
+        return derivative.ravel()
 
     return rhs
 
@@ -264,4 +352,4 @@ def _interaction_derivative(
                 for k in range(size):
                     value += bath[0, i, k] * rho[k, k]
             derivative[i, j] = value
-    return derivative.ravel()
+    return derivative

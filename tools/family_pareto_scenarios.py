@@ -1,4 +1,4 @@
-"""Tool-owned public-program scans over fixed models, without lab I/O."""
+"""Prepare fixed feature scenes and historical public-program scans."""
 
 import argparse
 import json
@@ -25,6 +25,23 @@ from zcu_tools.simulators.ftf.config import parse_ftf
 from zcu_tools.simulators.ftf.environment import FTFSource, ftf, plan_template
 
 from tools.dop853_segment import profile_inputs
+from tools.family_pareto_feature_scenes import (
+    INTEGER_CONSTANT_PAIR,
+    INTEGER_SHAPED_OVERLAP,
+    SINGLE_PLATEAU_BIASED,
+    SINGLE_PLATEAU_LONG,
+    SINGLE_SHAPED_LONG,
+    SINGLE_SHAPED_PHASE_ORDER,
+    SINGLE_SLOW_CONSTANT,
+    integer_constant_pair_input,
+    integer_shaped_overlap_input,
+    single_plateau_biased_input,
+    single_plateau_long_input,
+    single_shaped_long_input,
+    single_shaped_phase_order_input,
+    single_slow_constant_input,
+)
+from tools.family_pareto_ftf_scenes import FTF_FEATURE_BUILDERS
 from tools.family_pareto_gate_scenes import GATE_SCENES, make_gate_inputs
 from tools.family_pareto_inputs import (
     MULTITONE_PRICE_SCENES,
@@ -46,7 +63,11 @@ from tools.family_pareto_settings import (
     FTF_MODEL,
     SOURCE_COMMIT,
 )
-from tools.family_pareto_storage import indexed_scenes, scene_cache_directory
+from tools.family_pareto_storage import (
+    indexed_scenes,
+    scene_cache_directory,
+    shared_scene_cache_directory,
+)
 
 _PLATEAU = ("dyson", "single_tone_rwa", "floquet_period", "t6")
 _SHAPED = ("single_tone_gate", "shaped_sambe", "gate_cache", "period_table", "dop853")
@@ -851,6 +872,14 @@ def make_real_inputs(scenario: str | None = None) -> list[Input]:
     if scenario in GATE_SCENES:
         return make_gate_inputs(scenario)
     builders = {
+        SINGLE_SHAPED_LONG: single_shaped_long_input,
+        SINGLE_PLATEAU_LONG: single_plateau_long_input,
+        SINGLE_PLATEAU_BIASED: single_plateau_biased_input,
+        SINGLE_SHAPED_PHASE_ORDER: single_shaped_phase_order_input,
+        SINGLE_SLOW_CONSTANT: single_slow_constant_input,
+        INTEGER_CONSTANT_PAIR: integer_constant_pair_input,
+        INTEGER_SHAPED_OVERLAP: integer_shaped_overlap_input,
+        **FTF_FEATURE_BUILDERS,
         "carrier_sweep": carrier_sweep_input,
         "gain_sweep": gain_sweep_input,
         "length_sweep": length_sweep_input,
@@ -882,8 +911,9 @@ def main(argv: list[str] | None = None, *, inputs: list[Input] | None = None) ->
     """Prepare pinned numeric scenes without timing or solving.
 
     argv omits the executable name. --index-dir selects the directory containing
-    both category indexes. --scene-cache is an absolute override of the shared
-    cache. --scenario processes only its indexed row, or appends a declared new
+    both category indexes. --scene-cache is an absolute override of the local
+    producer cache. To publish a library payload, explicitly point it at the
+    checkout library. --scenario processes only its indexed row, or appends a declared new
     scene to its category with --update-index. inputs optionally supplies
     caller-owned declarations instead of the fixed and profile inventory. Default
     --scenario routing constructs only the selected Input, including profile
@@ -930,7 +960,11 @@ def main(argv: list[str] | None = None, *, inputs: list[Input] | None = None) ->
         raise ValueError(
             f"Unknown scenario: {args.scenario}. Legal names: {', '.join(entry.name for _, entry in entries)}"
         )
-    cache = scene_cache_directory(args.scene_cache)
+    cache = (
+        shared_scene_cache_directory()
+        if args.scene_cache is None
+        else scene_cache_directory(args.scene_cache)
+    )
     with threadpool_limits(limits=1):
         if inputs is not None:
             selected = inputs

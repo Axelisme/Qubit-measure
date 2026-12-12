@@ -3,15 +3,13 @@
 from __future__ import annotations
 
 import logging
-import os
-import platform
 import sys
 from collections.abc import Callable, Generator, Mapping
-from contextlib import AbstractContextManager, closing, contextmanager
+from contextlib import AbstractContextManager, closing, contextmanager, nullcontext
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timezone
-from importlib.metadata import version
-from math import isclose
+from functools import partial
+from math import isclose, isfinite
 from pathlib import Path
 from statistics import median
 from time import perf_counter, process_time
@@ -31,10 +29,15 @@ from zcu_tools.simulate.evolution import (
 )
 
 from tools import _family_pareto_reference_report as _reference_report
-from tools.family_pareto_cli import parse_command, scenario_paths
+from tools.family_pareto_cli import (
+    DEFAULT_EVOLVE_TIMEOUT,
+    execution_metadata,
+    parse_command,
+    scenario_paths,
+)
 from tools.family_pareto_inputs import (
-    MULTITONE_PRICE_SCENES,
     Input,
+    SceneLocation,
     canonical_json,
     input_from_record,
 )
@@ -46,7 +49,7 @@ from tools.family_pareto_report import render_summary as render_summary
 from tools.family_pareto_results import (
     ACCURACY_LIMIT,
     ALL_FAMILIES,
-    DIRECTLY_RETAINED,
+    EvolveTimeout,
     FamilyResult,
     InputResult,
     ModeResult,
@@ -54,6 +57,8 @@ from tools.family_pareto_results import (
     Sample,
     density_error,
     dominance,
+    policy_data,
+    row_data,
     timing_equivalents,
 )
 from tools.family_pareto_results import mode_error as _mode_error
@@ -63,6 +68,7 @@ from tools.family_pareto_storage import (
     scene_cache_directory,
     scene_index_paths,
 )
+from tools.family_pareto_worker import PolicyMonitor, run_policy_worker
 from tools.git_provenance import TestedState, read_tested_state
 from tools.simulator_measurement import Sample as MeasurementSample
 from tools.simulator_measurement import Session, measure_modes
@@ -97,41 +103,16 @@ class SelectedInput:
 PARETO_DEFAULT_NAMES = frozenset(
     {
         "idle_coherence",
-        "carrier_sweep",
-        "gain_sweep",
-        "length_sweep",
-        "idle_sweep",
-        "gate_sequence",
-        "simultaneous_drive",
-        "shaped_gate_sequence",
-        "overlapping_shaped_tones",
-        "overlapping_constant_tones",
-        "long_gate_sequence",
-        "long_shaped_gate_sequence",
-        "carrier_sweep_bias045",
-        "gate_sequence_bias045",
-        "random_gate_sequence",
-        "random_shaped_gate_sequence",
-        "kernel_single_constant",
-        "kernel_single_sampled",
-        "kernel_multitone_sampled",
-        *MULTITONE_PRICE_SCENES,
-        "multitone_gate_gaussian_n1",
-        "multitone_gate_gaussian_n21",
-        "multitone_gate_gaussian_n100",
-        "multitone_gate_sampled_n1",
-        "multitone_gate_sampled_n21",
-        "multitone_gate_sampled_n100",
-        "multitone_gate_drag_n1",
-        "multitone_gate_drag_n21",
-        "multitone_gate_drag_n100",
-        "multitone_gate_flat_top_n1",
-        "multitone_gate_flat_top_n21",
-        "multitone_gate_flat_top_n100",
-        "multitone_depth500_gaussian_min_pairs",
-        "multitone_depth500_gaussian_max_pairs",
-        "multitone_depth500_sampled_min_pairs",
-        "multitone_depth500_sampled_max_pairs",
+        "feature_single_shaped_long",
+        "feature_single_plateau_long",
+        "feature_single_plateau_biased",
+        "feature_single_shaped_phase_order",
+        "feature_single_slow_constant",
+        "feature_integer_constant_pair",
+        "feature_integer_shaped_overlap",
+        "feature_ftf_mixed_shaped",
+        "b2-ftf-q2-constant",
+        "b2-ftf-overlap-sampled",
     }
 )
 
@@ -147,7 +128,7 @@ def select_inputs(
     index selects all rows of one index; None reads both tracked indexes. With
     neither index nor scenario, require and select PARETO_DEFAULT_NAMES before
     reading payloads. Missing required names raise ValueError. scene_cache is an
-    absolute override of the repository-shared version-1 cache. All index names
+    absolute override of the versioned checkout scene library. All index names
     must be globally unique, even without a scenario. A scenario requires one
     match; unknown names list legal names and duplicates list source indexes.
     Only selected numeric files are read. Missing files list identity and the
@@ -179,8 +160,12 @@ def select_inputs(
     except FileNotFoundError as error:
         raise missing_scene_command(error, cache) from error
     return tuple(
-        SelectedInput(input_from_record(record), record, digest(record.metadata))
-        for record in records
+        SelectedInput(
+            input_from_record(record, location=SceneLocation(path.absolute(), cache)),
+            record,
+            digest(record.metadata),
+        )
+        for (path, _), record in zip(entries, records, strict=True)
     )
 
 
@@ -199,6 +184,8 @@ class EngineSession:
     """Optional untimed observer after each sample; None sample marks a skipped mode."""
     initial_density: NDArray[np.complex128] | None = None
     """DC initial density (M,M); None skips only the no-evolution check."""
+    watch_evolve: Callable[[], AbstractContextManager[None]] = nullcontext
+    """Scope around each evolve, including warmups, outside sample clocks."""
 
 
 SessionOpener = Callable[[], AbstractContextManager[EngineSession]]
@@ -286,6 +273,7 @@ def measure_family(
                 ),
                 session.clear_history,
                 observed,
+                session.watch_evolve,
             )
 
     measured_modes = measure_modes(
@@ -303,40 +291,19 @@ def measure_family(
     ]
 
 
-def _policy_whitelist(item: Input, family: str) -> tuple[str, ...] | None:
-    """Return None for default, otherwise target and companions deduplicated in order."""
-    return (
-        None
-        if family == "default"
-        else tuple(dict.fromkeys((family, *item.companions_for(family))))
-    )
+def _policy_whitelist(item: Input, family: str) -> tuple[str, ...]:
+    return tuple(dict.fromkeys((family, *item.companions_for(family))))
 
 
 @contextmanager
 def engine_session(item: Input, family: str) -> Generator[EngineSession]:
-    """Own a fresh source/history and single-worker Engine for one family policy.
+    """Own a source/history and single-worker Engine for a pinned family policy.
 
-    'default' uses normal routing. Other names pin the target plus declared
-    companions, preserving numerical admission. Construction, cleanup and clear are outside timers.
+    The whitelist is the target followed by any declared companions. Unknown
+    families and numeric, evolve or cleanup failures propagate. Construction,
+    cleanup and history clears remain outside the timers.
     """
-    families = _policy_whitelist(item, family)
-    with whitelist_session(item, families) as session:
-        yield session
-
-
-@contextmanager
-def whitelist_session(
-    item: Input,
-    families: tuple[str, ...] | None,
-    *,
-    on_sample: Callable[[str, Sample | None], None] | None = None,
-) -> Generator[EngineSession]:
-    """Own a fresh source/history and evolve with exactly the supplied whitelist.
-
-    None retains default routing. Unknown families and all numeric, evolve or
-    cleanup failures propagate. Setup and cleanup remain outside timing.
-    """
-    allowed = routing.resolve_families(families)
+    allowed = routing.resolve_families(_policy_whitelist(item, family))
     case = item.build()
     with closing(case.source), closing(Engine(1)) as engine:
         yield EngineSession(
@@ -349,7 +316,6 @@ def whitelist_session(
                 telemetry=True,
             ),
             case.source.history.clear,
-            on_sample,
             initial_density=case.source.initial_density,
         )
 
@@ -370,7 +336,7 @@ class _InitialAccuracyRefusal(Exception):
             f"{name}: {count}" for name, count in sorted(failures.items())
         )
         super().__init__(f"accuracy guard failed ({details})")
-        self.families = frozenset(failures)
+        self.failures = dict(failures)
 
 
 def _availability_opener(opener: SessionOpener) -> SessionOpener:
@@ -427,6 +393,20 @@ def _check_expected_route(
 PolicyOpener = Callable[[Input, str], AbstractContextManager[EngineSession]]
 
 
+def _empty_policy(item: Input, family: str) -> FamilyResult:
+    return FamilyResult(
+        family,
+        None,
+        None,
+        [],
+        expected_route=item.expected_routes.get(family, {}),
+        attribution="target_and_companions"
+        if item.companions_for(family)
+        else "target",
+        whitelist=_policy_whitelist(item, family),
+    )
+
+
 def measure_policy(
     item: Input,
     family: str,
@@ -436,65 +416,45 @@ def measure_policy(
     wall_clock: Callable[[], float] = perf_counter,
     cpu_clock: Callable[[], float] = process_time,
 ) -> FamilyResult:
-    """Measure a target plus named companions, or unrestricted default routing.
+    """Measure a pinned target plus any named companions.
 
     The first timed evolve tests checked availability. A NoValidKernel preserves
     its first-group facts. A completed evolve with accuracy refusals records the
     failing family counts, without including the unadmitted solve in timings or
-    comparisons. A companion-only refusal is companion_blocked; a target or
-    default refusal is unavailable. All later evolve/setup/cleanup failures stop.
+    comparisons. A companion-only refusal is companion_blocked; other refusals
+    are unavailable. All later evolve/setup/cleanup failures stop.
     Wall/process CPU describe this entire group, not isolated target speed.
     Oracle errors are measured across all retained samples. With a session's
     initial_density, RuntimeError rejects any point staying within 1e-9 of that
     density when the reference moves beyond ACCURACY_LIMIT. Runtime errors
     retain their identity and gain a note naming the scenario and family.
     """
-    whitelist = _policy_whitelist(item, family)
-    expected = item.expected_routes.get(family, {}) if family != "default" else {}
-    attribution = (
-        "default"
-        if family == "default"
-        else "target_and_companions"
-        if item.companions_for(family)
-        else "target"
-    )
+    policy = _empty_policy(item, family)
+    whitelist, expected = policy.whitelist, policy.expected_route
     checked_session = _availability_opener(lambda: opener(item, family))
     try:
         modes = measure_family(
             checked_session, reference, wall_clock=wall_clock, cpu_clock=cpu_clock
         )
     except _InitialAccuracyRefusal as error:
-        companion_blocked = (
-            family != "default"
-            and family not in error.families
-            and bool(error.families.intersection(item.companions_for(family)))
+        companion_blocked = family not in error.failures and any(
+            name in error.failures for name in item.companions_for(family)
         )
-        return FamilyResult(
-            family,
-            None,
-            None if companion_blocked else str(error),
-            [],
+        return replace(
+            policy,
+            unavailable=None if companion_blocked else str(error),
             companion_blocked=str(error) if companion_blocked else None,
-            expected_route=expected,
-            attribution=attribution,
-            whitelist=whitelist,
+            accuracy_guard_failures=error.failures,
         )
     except _InitialRefusal as error:
         refused = error.refusal
-        companion_blocked = (
-            family != "default"
-            and family not in refused.attempted
-            and any(name in refused.attempted for name in item.companions_for(family))
+        companion_blocked = family not in refused.attempted and any(
+            name in refused.attempted for name in item.companions_for(family)
         )
-        return FamilyResult(
-            family,
-            None,
-            None if companion_blocked else str(refused),
-            [],
+        return replace(
+            policy,
+            unavailable=None if companion_blocked else str(refused),
             companion_blocked=str(refused) if companion_blocked else None,
-            expected_route=expected,
-            attribution=attribution,
-            whitelist=whitelist,
             refusal=Refusal(
                 refused.domain,
                 refused.points,
@@ -512,58 +472,21 @@ def measure_policy(
         error.add_note(f"scenario {item.name}, family {family}")
         raise
     paths = [sample.paths for mode in modes for sample in mode.samples]
-    if family != "default" and any(
+    if any(
         set(path) != set(whitelist or ()) or any(count <= 0 for count in path.values())
         for path in paths
     ):
         raise RuntimeError(f"pinned {family} did not execute exclusively: {paths}")
-    if family != "default" and item.expected_routes and not expected:
+    if item.expected_routes and not expected:
         raise RuntimeError(f"pinned {family} has no expected route declaration")
     if expected:
         for mode in modes:
             for sample in mode.samples:
                 _check_expected_route(sample, expected)
-    return FamilyResult(
-        family,
-        max(_mode_error(mode) for mode in modes if mode.samples),
-        None,
-        modes,
-        expected_route=expected,
-        attribution=attribution,
-        whitelist=whitelist,
-    )
-
-
-def measure_fixed_group(
-    item: Input,
-    families: tuple[str, ...],
-    reference: ReferenceResult,
-    *,
-    on_sample: Callable[[str, Sample | None], None] | None = None,
-) -> FamilyResult:
-    """Time the default route's observed family union as one fixed whitelist.
-
-    The complete input, budget and three history modes match measure_policy.
-    This is a group latency, never attributed to any one member or included
-    among pinned-family dominance competitors. RuntimeError rejects a point
-    staying within 1e-9 of its initial density while the reference moves beyond
-    ACCURACY_LIMIT. Runtime errors gain scenario/fixed-group context; all
-    failures propagate.
-    """
-    try:
-        modes = measure_family(
-            lambda: whitelist_session(item, families, on_sample=on_sample), reference
-        )
-    except RuntimeError as error:
-        error.add_note(f"scenario {item.name}, family fixed_default_group {families}")
-        raise
-    return FamilyResult(
-        "fixed_default_group",
-        max(_mode_error(mode) for mode in modes if mode.samples),
-        None,
-        modes,
-        attribution="fixed_family_group",
-        whitelist=families,
+    return replace(
+        policy,
+        error=max(_mode_error(mode) for mode in modes if mode.samples),
+        modes=modes,
     )
 
 
@@ -600,20 +523,44 @@ def _measure_policy_observed(
     item: Input,
     family: str,
     reference: ReferenceResult,
-    runner: Callable[[Input, str, ReferenceResult], FamilyResult],
-    progress: Callable[[dict[str, object]], None] | None,
+    opener: PolicyOpener,
+    monitor: PolicyMonitor,
 ) -> FamilyResult:
-    if progress is None or runner is not measure_policy:
-        return runner(item, family, reference)
-
     @contextmanager
     def open_observed(item: Input, family: str) -> Generator[EngineSession]:
-        with engine_session(item, family) as session:
+        with opener(item, family) as session:
             yield replace(
-                session, on_sample=_sample_observer(progress, item.name, family)
+                session,
+                on_sample=_sample_observer(monitor.emit, item.name, family),
+                watch_evolve=monitor.watch_evolve,
             )
 
     return measure_policy(item, family, reference, opener=open_observed)
+
+
+def _run_policy(
+    item: Input,
+    empty_result: FamilyResult,
+    job: Callable[[PolicyMonitor], FamilyResult],
+    seconds: float,
+    progress: Callable[[dict[str, object]], None] | None,
+) -> FamilyResult:
+    family = empty_result.family
+    _emit(progress, event="policy_start", input=item.name, family=family)
+    outcome = run_policy_worker(job, seconds, progress)
+    result = (
+        replace(empty_result, timeout=outcome)
+        if isinstance(outcome, EvolveTimeout)
+        else outcome
+    )
+    _emit(
+        progress,
+        event="policy_result",
+        input=item.name,
+        family=family,
+        result=policy_data(result),
+    )
+    return result
 
 
 def _new_journal(
@@ -636,23 +583,27 @@ def run_table(
     families: tuple[str, ...] = ALL_FAMILIES,
     *,
     reference_cache: Path | ReferenceCache | None = None,
-    policy_runner: Callable[
-        [Input, str, ReferenceResult], FamilyResult
-    ] = measure_policy,
+    opener: PolicyOpener = engine_session,
     progress: Callable[[dict[str, object]], None] | None = None,
+    evolve_timeout: float = DEFAULT_EVOLVE_TIMEOUT,
 ) -> list[InputResult]:
-    """Measure every family and default for each input, sharing identical oracles.
+    """Measure the selected families on each input, sharing identical oracles.
 
     Inputs stay in caller order. All references must load from reference_cache
     before any policy or Engine starts. Missing names and simulator cache keys
     are reported together. Equal physics shares one reference object, excluding
     only model identity. No solver runs and no cache entries are written.
-    An initial precondition or accuracy refusal makes that policy unavailable;
-    all other failures stop the whole table.
-    Real default paths are also timed with their observed family union pinned,
-    separately from dominance. progress receives untimed policy/sample events,
-    including explicit skipped modes, before later failures can discard them.
+    Each policy runs in a fresh child. Each evolve, including warmups, has a
+    finite positive wall budget in seconds. An overrun discards that policy's
+    samples and records timeout; an initial refusal is still a refusal; other
+    failures stop the table. Input builders and the session opener must be
+    pickleable. The opener owns each pinned session in its child. The families
+    tuple determines the measured cells and their order. progress receives
+    untimed policy/sample events in the parent, including explicit skipped
+    modes, even for a later failure.
     """
+    if not isfinite(evolve_timeout) or evolve_timeout <= 0:
+        raise ValueError("evolve_timeout must be finite positive seconds")
     cache = (
         reference_cache
         if isinstance(reference_cache, ReferenceCache)
@@ -672,41 +623,16 @@ def run_table(
             physical_sha256=oracle_key,
             convergence_error=reference.convergence_error,
         )
-        policies = []
-        for family in (*families, "default"):
-            _emit(progress, event="policy_start", input=item.name, family=family)
-            measured = _measure_policy_observed(
-                item, family, reference, policy_runner, progress
-            )
-            policies.append(measured)
-            _emit(
-                progress,
-                event="policy_result",
-                input=item.name,
-                family=family,
-                result=asdict(measured),
-            )
-        default = policies[-1]
-        observed = tuple(
-            sorted(
-                {
-                    name
-                    for mode in default.modes
-                    for sample in mode.samples
-                    for name in sample.paths
-                }
-            )
-        )
-        fixed_group = (
-            measure_fixed_group(
+        policies = [
+            _run_policy(
                 item,
-                observed,
-                reference,
-                on_sample=_sample_observer(progress, item.name, "fixed_default_group"),
+                _empty_policy(item, family),
+                partial(_measure_policy_observed, item, family, reference, opener),
+                evolve_timeout,
+                progress,
             )
-            if item.category == "real" and observed
-            else None
-        )
+            for family in families
+        ]
         rows.append(
             InputResult(
                 item.name,
@@ -719,11 +645,13 @@ def run_table(
                 item.category,
                 oracle_wall,
                 oracle_cpu,
-                fixed_group,
             )
         )
         _emit(
-            progress, event="input_complete", input=item.name, result=asdict(rows[-1])
+            progress,
+            event="input_complete",
+            input=item.name,
+            result=row_data(rows[-1]),
         )
         print(
             f"{index + 1}/{len(inputs)} {item.name}: "
@@ -758,6 +686,7 @@ class PreparedPareto:
     instead of matrix JSON. partial_output is the optional measurement journal.
     scenario_summary holds (current summary JSON, comparison baseline JSON) for
     a selected scenario, otherwise None. Checks skip both optional outputs.
+    evolve_timeout is the wall budget in seconds for each evolve, including warmups.
     exclusive is an annotation. argv, started_at_utc and run_id identify the run.
     """
 
@@ -768,6 +697,7 @@ class PreparedPareto:
     report: Path | None
     partial_output: Path | None
     scenario_summary: tuple[Path, Path] | None
+    evolve_timeout: float
     exclusive: bool
     argv: tuple[str, ...]
     started_at_utc: str
@@ -779,7 +709,7 @@ def prepare_pareto(argv: list[str] | None = None) -> PreparedPareto:
 
     argparse raises SystemExit for help or invalid syntax. Invalid options and
     selections raise ValueError; scene loading and path setup errors propagate.
-    Defaults may query Git for caches and create scenario directories, but this
+    Defaults may query Git for caches and create local run directories, but this
     reads no provenance, checks no references and does not measure. Prepare
     again to retry, with a new journal path if explicitly specified.
     """
@@ -811,6 +741,7 @@ def prepare_pareto(argv: list[str] | None = None) -> PreparedPareto:
         report=None if args.check_references else args.summary,
         partial_output=args.partial_output,
         scenario_summary=scenario_summary,
+        evolve_timeout=args.evolve_timeout,
         exclusive=args.exclusive,
         argv=(sys.executable, "-m", "tools.family_pareto", *command),
         started_at_utc=started_at_utc,
@@ -886,6 +817,7 @@ def run_pareto(request: PreparedPareto, *, tested_state: TestedState) -> None:
             request.families,
             reference_cache=request.reference_cache,
             progress=progress,
+            evolve_timeout=request.evolve_timeout,
         )
         result = {
             "schema_version": 1,
@@ -896,61 +828,12 @@ def run_pareto(request: PreparedPareto, *, tested_state: TestedState) -> None:
             "records": identities,
             "tested_state": state,
             "argv": request.argv,
-            "libraries": {
-                "python": platform.python_version(),
-                **{
-                    name: version(name)
-                    for name in ("zcu-tools", "numpy", "scipy", "numba", "pydantic")
-                },
-            },
-            "native_thread_settings": {
-                name: os.environ.get(name)
-                for name in (
-                    "OMP_NUM_THREADS",
-                    "OPENBLAS_NUM_THREADS",
-                    "MKL_NUM_THREADS",
-                    "NUMBA_NUM_THREADS",
-                )
-            },
-            "measurement": {
-                "entry": "routing.evolve",
-                "telemetry": True,
-                "dominance_cpu_source": "process_time around complete routing.evolve",
-                "family_cpu_source": "FamilyRouting prepare_cpu_s/apply_cpu_s, calling-thread CPU",
-                "budget": 1e-3,
-                "workers": 1,
-                "maximum_samples_per_mode": 5,
-                "slow_first_evolve_wall_seconds": 60,
-                "slow_clear_history": "unmeasured; n=0; no median or dominance",
-                "slow_retain_history": "same session immediately after first evolve; n=1",
-                "reference_cache_only": True,
-                "reference_cache": str(request.reference_cache.directory)
-                if request.reference_cache.directory is not None
-                else None,
-                "reference_total_wall_seconds": sum(
-                    row.oracle_wall_seconds for row in rows
-                ),
-                "reference_total_cpu_seconds": sum(
-                    row.oracle_cpu_seconds for row in rows
-                ),
-                "warmups_per_warm_mode": 2,
-                "oracle_coarse": [2e-10, 2e-12],
-                "oracle_fine": [2e-12, 2e-14],
-                "oracle_convergence_limit": 2e-6,
-                "accuracy_limit": ACCURACY_LIMIT,
-                "dominance": (
-                    "both policies' maximum complete-sequence final density errors "
-                    f"<= accuracy_limit ({ACCURACY_LIMIT:g}); qualified policies "
-                    "are equally accurate; neither policy is default/fixed or "
-                    f"directly retained ({', '.join(sorted(DIRECTLY_RETAINED))}); "
-                    "per shared measured mode and wall/CPU metric, "
-                    "competitor_time < .9 * target_time"
-                ),
-                "unavailable_exception": "NoValidKernel",
-            },
+            **execution_metadata(
+                request.reference_cache.directory, request.evolve_timeout, rows
+            ),
             "inputs": [
                 {
-                    **asdict(row),
+                    **row_data(row),
                     "dominance_same_companions": row.dominance_same_companions,
                 }
                 for row in rows

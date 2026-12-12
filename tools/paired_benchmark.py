@@ -265,9 +265,8 @@ def preflight_child(config: SideConfig) -> ChildPreflight:
     """Select one frozen record and load its cached reference before runner setup.
 
     Selection errors, cache misses and codec failures propagate. This constructs
-    no Engine, solves nothing, and writes no cache. It does not read provenance;
-    without an explicit scene-cache override, selection still locates the shared
-    scene cache through the worktree.
+    no Engine, solves nothing, and writes no cache. It does not read provenance.
+    Without an explicit scene-cache override, it reads the tracked numeric library.
     """
     from tools.family_pareto import select_inputs
     from tools.family_pareto_reference import ReferenceCache, load_references

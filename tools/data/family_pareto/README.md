@@ -4,42 +4,68 @@
 
 ## Owner 與用途
 
-Pareto 集合包含 1 個 synthetic 場景、15 個完整 real 場景、3 個單段 kernel 場景、14 個常數雙 tone 價格控制與 16 個 FTF gate 場景。
-`frozen-synthetic.index.json` 與 `frozen-real.index.json` 依 category 保存這些身份，也可容納其他已宣告的場景。
+`frozen-synthetic.index.json` 與 `frozen-real.index.json` 依 category 保存新庫及歷史列的身份。
 兩份 version 1 清單只存每筆 name、physical_sha256、oracle_sha256 與 metadata_sha256。
 Metadata hash 使用公開 `simulate.evolution.digest(record.metadata)`。
-數值不入庫。Physical v3 的每筆 gzip 放在 `<git common dir 上層>/.agent_state/benchmark/family_pareto/scenes/v1-physical-v3`。
-Physical version 由 Evolution codec 擁有。Index 與目錄內的檔案佈局仍為 scene cache v1。
-新根不讀或清除舊快取。取得授權後，按 producer 指令重建並核對現有 pins，不複製舊 gzip。
-檔名含 name、physical hash 前 16 碼及 metadata hash 前 16 碼。Task 清理不得刪除此共用快取。
-首次從既有兩份 gzip 遷移 19 筆，逐筆核三個 hash、point order 與 reference key 不變，沒有跑 builders 或 solver。
-落地的歷史不含兩個舊 gzip。
+Git 保存場景庫 11 列的單筆 gzip，放在本目錄的 `scenes/v1-physical-v3/`。
+Physical version 由 Evolution codec 擁有。檔名含 name、physical hash 前 16 碼及 metadata hash 前 16 碼。
+歷史列的數值不遷移，仍位於 `<git common dir 上層>/.agent_state/benchmark/family_pareto/scenes/v1-physical-v3`。
+參考解 NPZ 不進 Git，留在本機共用 benchmark 根目錄下的 `references/`。缺件時，在 Colab 用獨立 solver 重解，再把結果放回本機快取。量測工具只讀快取，不就地求解。清理單一任務時保留共用快取。
+
+歷史集合有 1 個 synthetic、15 個完整 real、3 個單段 kernel、14 個常數雙 tone 價格控制與 16 個 FTF gate 場景。
 Physical v3 驗收在同一台 Colab VM，以單 native thread 和 `OPENBLAS_CORETYPE=Haswell`，用 producer 在基準 `5d54864c8` 與候選 `944a67ce2` 各重建並讀回 64 筆場景。
 17 筆 FTF 場景的浴物理改變，更新其 pin；18 筆重建符合原 pin。
 另有 29 筆 v2 基準已無法重建到原 pin，v3 候選與 v2 基準的三個 hash 全同。
 這 29 筆保留原 pin，在缺少符合原 pin 的 payload 時仍會 cache miss。
 不拿重建出但不符合原 pin 的檔案餵給量測工具。
 公開 `family_pareto.select_inputs(index, scenario, *, scene_cache=...)` 集中來源與 report 身份。
-未指定 index 或 scenario 時，先讀這兩份清單，只選 `select_inputs` 旁宣告的 49 個 Pareto 名稱。
+未指定 index 或 scenario 時，先讀這兩份清單，只選下表的 11 個庫列。
 缺少任何預設名稱就失敗，不讀其他列的 payload 或 reference。
 `--index PATH` 不帶 scenario 時全選該份清單，`--scenario NAME` 可嚴格單選非 Pareto 列。
-Profile 列不作 family 去留證據。`--scene-cache DIR` 接受絕對快取路徑。
+未傳 `--scene-cache` 時只讀 checkout 內的數值目錄，不回退到歷史快取。要選未入庫的歷史列，明確傳 `--scene-cache DIR` 的絕對路徑。
+Profile 列不作 family 去留證據。
 跨兩份清單重名一律失敗，未選 scenario 也相同。缺檔列名稱、hash 與 producer 指令，不補建。
 接縫只讀已凍結數值，不重建裝置、前端或使用者設定。
 量測只在 `routing.evolve` 上進行。
 
-固定 Pareto 場景控制由 `tools/family_pareto_scenarios.py`、`family_pareto_kernel_scenes.py`、`family_pareto_multitone_scenes.py`、`family_pareto_gate_scenes.py` 與固定 settings 持有。
+`tools/family_pareto_feature_scenes.py` 與 `tools/family_pareto_ftf_scenes.py` 用物理量宣告特徵場景，`--scenario NAME` 的名稱取自清單。
+歷史場景由 `family_pareto_scenarios.py`、`family_pareto_kernel_scenes.py`、`family_pareto_multitone_scenes.py`、`family_pareto_gate_scenes.py` 與固定 settings 持有。
 Gate producer 直接組成 FTF 數值序列，不經 program 編譯。
 `tools/dop853_segment.py` 持有 profile 座標與座標衍生名稱，透過 `profile_inputs()` 提供宣告。
 Producer 預設 inventory 包含這些 profile 宣告，但固定 Pareto 預設名稱集合不變。
 宣告與單列路由不會填入 index 或共用 cache。取得計算授權後，須顯式執行 producer 準備。
-Single/integer 編譯與數值 source 的生命週期由 `family_pareto_scene_builders.py` 持有。
+`family_pareto_scene_builders.py` 管理歷史 single/integer 的編譯與數值 source。
+Single／integer 特徵列直接使用 `SingleFluxoniumModel`，FTF 特徵列直接組合 `JointModel`、drive ports 與兩個腔體，不經編譯。
 重產用法見 [tools README](../../README.md#freeze-numeric-scenes)，模型建構與求解須分別取得計算成本授權。
 這份資料不包含參考解，不表示所有 reference cache 都已準備好。
 
 ## 場景範圍
 
-- Synthetic：`idle_coherence`，3 能階、2 個點。其餘 accuracy、guard、history 與放大 workload 留在 tests 側，不當作工具場景。
+下表列出 git 內 11 筆預設凍結場景的物理座標與候選 family。每格只允許一個 family，不宣告 companion。候選仍須通過 guard 與末態誤差檢查才算合格。實測狀態、各列摘要與適用域缺口見 [Colab 同版基線](summaries/library-baseline.md)。
+
+Single 與 integer 分別使用 40 native／21 retained 和 80 native／20 retained fluxonium，包含腔體 Purcell loss。FTF 保留兩個腔體各自的 Purcell loss。除了標出的相干初態，每個點從 DC Gibbs 初態出發。耦合是 co-rotating Hamiltonian 的躍遷矩陣元幅值，不是 DDS gain。載波相位以 shot t=0 為原點。場景不經程式編譯，也不含讀出。
+
+| 場景 | 物理座標 | 候選 family |
+| --- | --- | --- |
+| `idle_coherence` | 原三能階相干初態。兩點各一段 1.5 ns 純 idle，沿用原 pin。 | `t4`。 |
+| `feature_single_shaped_long` | 0.5 Φ₀，52 段 100 ns Gaussian，σ20 ns、17 knots。0→1 零失諧、耦合 2.5 MHz，四相位循環。 | `single_tone_gate`、`shaped_sambe`、`period_table`、`dop853`，另有 `gate_cache` 過渡對照。 |
+| `feature_single_plateau_long` | 0.5 Φ₀，52 段連續 20 ns 恆幅 gate，沒有 idle。0→1 零失諧、耦合 2.5 MHz、非週期相位。 | `dyson`、`single_tone_rwa`、`floquet_period`、`t6`。 |
+| `feature_single_plateau_biased` | 0.45 Φ₀，兩點各有兩段 100 ns 恆幅 X/Y gate。0→1 耦合 2.5 MHz，失諧分別為 −100 和 +100 MHz。 | `dyson`、`single_tone_rwa`、`floquet_period`、`t6`。 |
+| `feature_single_shaped_phase_order` | 0.5 Φ₀，兩點各有 44 段 100 ns Gaussian，σ20 ns、17 knots、非週期相位。0→1 零失諧，兩點的耦合為 0.3 和 1.5 MHz。 | 同循環相位長列；較低耦合用來探 `single_tone_gate` 和 `period_table` 的 guard。 |
+| `feature_single_slow_constant` | 0.5 Φ₀，兩段載波 15 MHz 的 100 ns 恆幅 pulse 緊接，相位 0、π/2。以 0→1 矩陣元度量的耦合為 2.5 MHz。 | `slow_envelope`、`dop853`。 |
+| `feature_integer_constant_pair` | DC 0，兩組各 128 ns 同起迄恆幅雙音。以 0→1 為準，Pump 2.5 MHz、零失諧，Stokes 0.25 MHz、+50 MHz 失諧。兩組相位分別為 0/0、π/2/π。 | `multitone_rwa`、`common_frame`、`floquet`、`dop853`。 |
+| `feature_integer_shaped_overlap` | DC 0。只留原兩段 300 ns Gaussian（σ50 ns）的 150 ns 重疊窗：2→3 取後半，0→3 取前半，每音保留原 13 knots。兩音皆零失諧、耦合 3 MHz，共用 charge operator。 | `multitone_gate`、`dop853`。 |
+| `feature_ftf_mixed_shaped` | 固定 0.48／0.20／0.49 Φ₀，32 態。只播放 100 ns 同起同止的雙音 Gaussian，σ25 ns、33 knots。F1 的 0→2 與 F2 的 0→1 皆零失諧、耦合 2.5 MHz。 | `multitone_gate`、`dop853`。 |
+| `b2-ftf-q2-constant` | 固定 0.499998008／0.20047976／0.49999864 Φ₀，24 態。DC 能態 4 與 6 等幅疊加初態。F2 恆幅 413.995726 ns，耦合 1.209030 MHz，失諧 −0.603476 kHz。 | `t6`、`floquet_period`。 |
+| `b2-ftf-overlap-sampled` | 與恆幅列共用 bias、初態、浴與時長。F1、F2 同時播放，各用原 [3,969 個包絡取樣點](b2-sampled-envelopes.csv.gz)。耦合 2.096531／2.418208 MHz，失諧 −1.296590／−0.603476 kHz。 | `dop853`、`multitone_gate`。 |
+
+兩個 B2 列保留 4→1 與 6→3 同浴躍遷，覆蓋相干轉移。包絡與 tone 數同時改變，不作單因子對照。
+
+**缺口。** B3 補連續 flux，包括 `adiabatic_map` 的無 drive 路徑和 `flux_dop853` 的帶 drive 路徑。單體長序列未覆蓋 100／200-gate 尾端，FTF 未覆蓋深序列、配對比例與 cache 攤提。少數選定耦合和雙側失諧不構成 gain 或 detuning 掃描。讀出轉移及 ADC 取樣不在演化庫。
+
+## 歷史場景
+
+下列既有 pin 保留在清單作歷史證據，不在預設庫內。既有摘要按原樣保存，見[歷史量表](../../README.md#historical-tables)。
 - 常數雙 tone 價格控制：`mtrwa_c2b_l16_128`、`mtrwa_c2b_l20_128`、`mtrwa_c2b_l16_512` 是 INTEGER_MODEL 的 leading energy-basis projection。Pump/Stokes 頻率為 E10+0.5/0.01 GHz，DAC 量化前 gain 為 0.02/1e-4。它們各有一個同起同止的支援區間，沒有 frontend gap 或 readout lead。
 - `mtrwa_star_*` 用固定 M=16 的 synthetic 三能階 blocks。Base 有 2 個 active blocks、gain 0.16、restored detuning 0.08 GHz、duration 128 ns。每個 low/high 只改 action、retained dimension、restored bandwidth 或 duration 之一；其餘參數保持 base。九列的實際 retained D 為 22/28/40，restored B_eff 為 0.075/0.08/0.1 GHz，duration 為 32/128/512 ns。模型不是日常 FTF 輸入的替身。
 - `mtrwa_star_n20`、`mtrwa_star_n100` 接續相同 base support，以 neutral boundaries 保留 20/100 個段。每段保留全域相位。RWA prepare key 含 absolute start，因此這些段不宣稱共用同一個 prepare key。
@@ -73,11 +99,12 @@ Codec 用 canonical JSON 和 stdlib gzip，mtime 固定為 0，不寫檔名。
 原有 real 場景的業務 `metadata` 欄位仍位於這個 opaque object 內，沒有展平或刪除。
 Tests 側 producer 只讀 record name 和 physical。呼叫端以 `--converged` 指定 synthetic index，以 `--interaction` 指定 real index，另傳顯式 `--scene-cache`。
 Prepare 重建並比對清單，hash 不符就停。只有明確 `--update-index` 會在所有選定建構成功後改所選列。
-已在 inventory 宣告、兩份清單皆無的新名稱，須以 `--update-index --scenario NEW` 建構並寫快取後，才加到該 category 清單尾端。
+已在 inventory 宣告、兩份清單皆無的新名稱，用 `--update-index --scenario NEW` 建構，寫入 payload 後才加到該 category 清單尾端。
+發布新庫時，將 producer 的 `--scene-cache` 明指本目錄內 `scenes/v1-physical-v3` 的絕對路徑；producer 無旗標仍寫本機快取。
 既有列更新保留其他列與順序。完整 prepare 仍嚴格核對名稱集合，不同步新增或刪列。
 Tests reference producer 的 `--scenario NAME` 在明確清單中要求恰好一列，選取後才讀 payload 與求解。
 刪列或換組須明確編輯 tracked builder 與清單，不從名稱缺失自動推導。
-冷快取重建尚未核對，不以首次 payload 遷移宣稱全部 builders 可逐位元重產。
+新庫以空目錄逐列重建並比對入庫 pin。歷史列未以此流程重驗，不宣稱可逐位元重產。
 它不讀 metadata、不靠名稱清單選 solver，也不在失敗後換 solver。
 參考解準備與 cache-only 讀取的分工見 [tests README](../../../tests/README.md#evolution-精度矩陣) 與 [ADR-0078](../../../docs/adr/0078-evolution-module-boundary.md)。
 

@@ -4,6 +4,7 @@ from contextlib import closing
 from dataclasses import dataclass
 from math import isfinite
 from pathlib import Path
+from shlex import join
 from time import perf_counter, process_time
 
 from zcu_tools.simulate.evolution import (
@@ -46,6 +47,32 @@ class PreparedReference:
     cpu_seconds: float
 
 
+def _producer_command(item: Input, directory: Path) -> str | None:
+    location = item.location
+    if location is None:
+        return None
+    return join(
+        [
+            "uv",
+            "run",
+            "--directory",
+            str(Path(__file__).resolve().parents[1]),
+            "--no-sync",
+            "--",
+            "python",
+            "-m",
+            "tests.simulate.evolution.contract.family_pareto_reference_producer",
+            "--interaction" if item.category == "real" else "--converged",
+            str(location.index),
+            "--scene-cache",
+            str(location.scene_cache),
+            "--cache",
+            str(directory.absolute()),
+            f"--scenario={item.name}",
+        ]
+    )
+
+
 def load_references(
     inputs: list[Input], cache: ReferenceCache
 ) -> list[PreparedReference]:
@@ -54,7 +81,8 @@ def load_references(
     Inputs are decoded in caller order and every owned source is closed.
     Equal simulator cache keys share one ReferenceResult object. All missing
     names/keys are collected into one FileNotFoundError, even after cache hits.
-    No cache directory is created. A missing directory configuration raises
+    Indexed scenes also get a producer command using their original index and
+    numeric cache. No cache directory is created. Missing cache configuration raises
     ValueError. Loaded convergence errors must be finite and at most 2e-6;
     invalid convergence and other codec/I/O errors propagate immediately.
     Return ready references only when the entire selection succeeds. Both
@@ -63,7 +91,7 @@ def load_references(
     if cache.directory is None:
         raise ValueError("cache-only reference loading requires --reference-cache DIR")
     references: dict[str, ReferenceResult] = {}
-    missing: list[str] = []
+    missing: list[tuple[Input, str]] = []
     prepared = []
     for item in inputs:
         case = item.build()
@@ -77,7 +105,7 @@ def load_references(
                 try:
                     reference = load_reference(cache.directory, case.source, case.batch)
                 except FileNotFoundError:
-                    missing.append(f"{item.name}: {key}")
+                    missing.append((item, key))
                     continue
                 wall_seconds, cpu_seconds = perf_counter() - wall, process_time() - cpu
                 if (
@@ -100,9 +128,13 @@ def load_references(
                 )
             )
     if missing:
-        raise FileNotFoundError(
-            "reference cache miss:\n"
-            + "\n".join(missing)
-            + "\nObtain cost approval, then run the tests-side reference producer before measurement."
+        details = ["reference cache miss:"]
+        details.extend(f"{item.name}: {key}" for item, key in missing)
+        details.append(
+            "Obtain cost approval, then run the tests-side reference producer before measurement."
         )
+        for item, _ in missing:
+            if (command := _producer_command(item, cache.directory)) is not None:
+                details.append(command)
+        raise FileNotFoundError("\n".join(details))
     return prepared
