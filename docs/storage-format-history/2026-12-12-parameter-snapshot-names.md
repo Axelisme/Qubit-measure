@@ -6,4 +6,6 @@
 
 Load 讀取舊 `data.h5` 時忽略 `parameter_snapshot.names`。`$alias` 與 `$alias.field` 只用檔內的 alias 表和參數內容，不讀目前 point 的檔案。沒有記錄 alias 表時，查 alias 會報未綁定。直接讀取元件路徑不受影響。
 
-不轉換舊檔，也不改 `docs/metadata.snapshot.roles` 或 ledger 的 `acquired.roles` 格式。原有的通用 metadata 保真契約不變。見 [ADR-0063](../adr/0063-persistence-ownership.md#run-輸出位置與-writer-權責)。
+自 `3e066210a` 起，Notebook 的 `parameter_snapshot.aliases` 記目的地的 alias 表加本次 `save_run` 的覆寫，保留 `$` 連結與順序。解析出的名稱寫入 `docs/metadata.snapshot.roles`、ledger 的 `acquired.roles` 和 Labber comment，並用於預設檔名。以前 Notebook 寫的是目的地未覆寫的表，roles 留空。
+
+既有欄位格式與通用 metadata 保真契約不變。不轉換舊檔，也不替舊 Run 補 roles。見 [ADR-0063](../adr/0063-persistence-ownership.md#run-輸出位置與-writer-權責)。

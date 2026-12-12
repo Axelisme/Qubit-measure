@@ -183,6 +183,22 @@ def test_saved_run_records_effective_aliases_and_reuses_them_on_resave(
     assert [event.kind for event in ledger.events()] == ["acquired", "saved", "saved"]
 
 
+def test_saved_run_omits_link_to_unbound_alias_from_resolved_roles(
+    accept_point: DocumentSet, ledger: RecordsLedger
+) -> None:
+    destination = {"qubit": "", "resonator": "$qubit.resonator", "drive": "D1"}
+    accept_point.aliases.save(EntryAliases(aliases=destination))
+    exp = experiment()
+    saved = exp.save_run(accept_point, source=exp.run(SavingCfg()))
+
+    native = next(path for path in saved.paths if path.name == "data.h5")
+    metadata = metadata_from_container(load(native))
+    assert metadata.parameter_snapshot is not None
+    assert metadata.parameter_snapshot.aliases == destination
+    assert metadata.snapshot.roles == {"drive": "D1"}
+    assert acquired_payload(ledger).roles == {"drive": "D1"}
+
+
 def test_saved_run_uses_cfg_captured_before_the_record_was_mutated(
     point: DocumentSet,
 ) -> None:
