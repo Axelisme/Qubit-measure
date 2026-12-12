@@ -57,6 +57,14 @@ class IntervalEstimate:
 
 
 @dataclass(frozen=True)
+class ProfileTrial:
+    """Best trial found below the fit's criterion in one profile pass."""
+
+    x: Real
+    j: float
+
+
+@dataclass(frozen=True)
 class FitIntervals:
     """Profile results with fixed thermal labels and lifetime branches."""
 
@@ -65,6 +73,7 @@ class FitIntervals:
     populations: Mapping[str, IntervalEstimate]
     order_uncertain: bool = False
     ef_not_separable: bool = False
+    lowest_trial: ProfileTrial | None = None
 
 
 def fit_intervals(
@@ -75,6 +84,7 @@ def fit_intervals(
     Labels are in descending fitted population order. For three states,
     primary is the dominant population mode's ascending eigenvalue index.
     max_wait is in µs. Failed endpoints leave their quantity undetermined.
+    For three states, also record the lowest criterion found below the fit.
     """
     criterion = _profile_criterion(fit)
     if len(labels) == 2:
@@ -85,27 +95,56 @@ def fit_intervals(
             t1, None, {"g": _complement(excited, float(p[labels["g"]])), "e": excited}
         )
 
+    lowest = ProfileTrial(fit.x, fit.j)
+
+    def observe_criterion(x: Real, j: float) -> None:
+        nonlocal lowest
+        if j < lowest.j:
+            lowest = ProfileTrial(x.copy(), j)
+
+    criterion = replace(criterion, observe_criterion=observe_criterion)
     t1, t1b, order_uncertain = _mode_intervals(criterion, fit, primary, max_wait)
     populations = {
         label: _population_interval(criterion, fit.x, 3, int(i))
         for label, i in labels.items()
     }
     ef_warning = _ef_not_separable(criterion, fit.x, int(labels["e"]), int(labels["f"]))
-    return FitIntervals(t1, t1b, populations, order_uncertain, ef_warning)
+    return FitIntervals(
+        t1,
+        t1b,
+        populations,
+        order_uncertain,
+        ef_warning,
+        lowest if lowest.j < fit.j else None,
+    )
 
 
 def _profile_criterion(fit: StateFit) -> EndpointProblem:
-    """Use the fitted criterion with T1's two-state objective by default."""
+    """Use the fitted criterion and share the linearization at the fitted point."""
+    # The solver copies the start. Cache by coordinates, not array identity,
+    # and leave restarts from a one-sided endpoint on the usual evaluation path.
+    start_key = fit.x.tobytes()
+    start_residual = start_jacobian = None
 
     def residual(x: Real) -> Real:
+        nonlocal start_residual
         try:
-            return fit.residual(x)
+            if x.tobytes() != start_key:
+                return fit.residual(x)
+            if start_residual is None:
+                start_residual = fit.residual(x)
+            return start_residual
         except NUMERICAL_FAILURES as exc:
             raise EndpointEvaluationError(str(exc)) from exc
 
     def jacobian(x: Real, _r: Real) -> Real:
+        nonlocal start_jacobian
         try:
-            return fit.jacobian(x)
+            if x.tobytes() != start_key:
+                return fit.jacobian(x)
+            if start_jacobian is None:
+                start_jacobian = fit.jacobian(x)
+            return start_jacobian
         except NUMERICAL_FAILURES as exc:
             raise EndpointEvaluationError(str(exc)) from exc
 

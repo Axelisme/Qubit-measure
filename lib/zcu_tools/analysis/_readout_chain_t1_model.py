@@ -419,6 +419,31 @@ class StateFit:
     readout: ReadoutParameters
     schedule: ReadoutSchedule
     counts: Real
+    first_converged: bool
+    decode_model: Callable[[Real], tuple[ReadoutParameters, ReadoutSchedule]]
+
+    def refit(self, start: Real, check_time: Callable[[], None]) -> "StateFit":
+        """Refine a new start using this fit's second-step weights and bounds."""
+
+        def residual(point: Real) -> Real:
+            check_time()
+            return self.residual(point)
+
+        def jacobian(point: Real) -> Real:
+            check_time()
+            return self.jacobian(point)
+
+        refined = gauss_newton(residual, jacobian, start, self.bounds)
+        readout, schedule = self.decode_model(refined.x)
+        check_time()
+        return replace(
+            self,
+            x=refined.x,
+            j=refined.j,
+            converged=self.first_converged and refined.converged,
+            readout=readout,
+            schedule=schedule,
+        )
 
 
 def _validated_means(waits: Real, sums: ReadoutChainSums) -> tuple[Real, Real]:
@@ -490,6 +515,11 @@ def fit_states(
 
     # Profile the final criterion outside the fitting CPU budget.
     criterion = replace(first, weights=final_weights)
+
+    def decode_model(point: Real) -> tuple[ReadoutParameters, ReadoutSchedule]:
+        noise = model.noise_power(point, counts, iq_box)
+        return decode_readout(point, states, noise), model.schedule(point)
+
     return StateFit(
         refined.x,
         bounds,
@@ -500,4 +530,6 @@ def fit_states(
         decode_readout(refined.x, states, noise),
         model.schedule(refined.x),
         counts,
+        coarse.converged,
+        decode_model,
     )

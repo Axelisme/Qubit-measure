@@ -191,6 +191,22 @@ def test_three_state_profiles_match_independent_criterion_endpoints() -> None:
     assert not fit.t1_order_uncertain
 
 
+def test_three_state_fit_reprofiles_after_finding_a_lower_criterion() -> None:
+    with np.load(_DATA / "off_x0.1_06.npz") as data:
+        sums = ReadoutChainSums(data["sums"], data["blocks"], data["pairs"])
+    waits = np.arange(0.0, 77.5, 2.5, dtype=np.float64)
+    fit = fit_readout_chain_t1(ReadoutChainT1Sweep(waits, sums))
+
+    assert fit.status == ReadoutChainT1Status.THREE_STATE
+    excited = fit.thermal_populations["e"]
+    assert (fit.j, excited.low) == (
+        pytest.approx(1365.722, abs=0.01),
+        pytest.approx(0.248371, abs=0.0001),
+    )
+    assert excited.bound == IntervalBound.TWO_SIDED_68
+    assert fit.converged
+
+
 def test_lifetime_profiles_keep_the_branch_when_amplitude_order_changes() -> None:
     fit = fit_readout_chain_t1(_exact("swapped", file="exact_three.json"))
     assert fit.status == ReadoutChainT1Status.THREE_STATE

@@ -8,7 +8,7 @@ import numpy as np
 
 from ._profile_subproblem import Box, LinearModel, Step, Vector, solve_step
 
-_CRITERION_TOL = 0.001
+CRITERION_TOL = 0.001
 _GAIN_TOL = 5e-4
 _STEP_LIMIT = 60
 _MIN_FRAME = 1e-12
@@ -30,6 +30,8 @@ class EndpointProblem:
     j_min: finite, nonnegative minimum of J used to define the criterion cap.
     reaches_search_end(x, direction): optional caller-defined search edge for
     a feasible x, used in addition to any scalar search_end.
+    observe_criterion(x, j): optional observer of each finite criterion evaluation,
+    including trials the search rejects.
     Treat supplied arrays as read-only. The residual, Jacobian and gradient
     have shapes (m,), (m, n) and (n,) for n parameters and m residual entries.
     Raise EndpointEvaluationError for a known numerical failure in a callback.
@@ -42,6 +44,7 @@ class EndpointProblem:
     bounds: Box
     j_min: float
     reaches_search_end: Callable[[Vector, Literal[-1, 1]], bool] | None = None
+    observe_criterion: Callable[[Vector, float], None] | None = None
 
 
 @dataclass(frozen=True)
@@ -88,9 +91,12 @@ def _evaluate(problem: EndpointProblem, x: Vector, delta: float) -> _Point:
         raise ValueError("residual(x) must return a nonempty vector")
     value = problem.value(x)
     with np.errstate(over="ignore", invalid="ignore"):
-        excess = float(residual @ residual) - problem.j_min - delta
+        j = float(residual @ residual)
+        excess = j - problem.j_min - delta
     if not (np.isfinite(excess) and np.isfinite(value)):
         raise EndpointEvaluationError("non-finite criterion or objective")
+    if problem.observe_criterion is not None:
+        problem.observe_criterion(x, j)
     return _Point(x, residual, value, excess)
 
 
@@ -100,7 +106,7 @@ def _at_search_end(
     direction: Literal[-1, 1],
     search_end: float | None,
 ) -> bool:
-    if point.excess > _CRITERION_TOL:
+    if point.excess > CRITERION_TOL:
         return False
     return (search_end is not None and direction * (point.value - search_end) >= 0) or (
         problem.reaches_search_end is not None
@@ -142,7 +148,7 @@ def _frame_box(bounds: Box, frame: float | None) -> Box:
 
 def _is_box_stationary(point: _Point, model: LinearModel, box: Box) -> bool:
     """Certify zero multiplier against the parameter box, not the trust frame."""
-    if point.excess > _CRITERION_TOL:
+    if point.excess > CRITERION_TOL:
         return False
     lo, hi = box
     improving_distance = np.where(model.gradient > 0, hi, -lo)
@@ -153,7 +159,7 @@ def _is_closed(point: _Point, step: Step, model: LinearModel, box: Box) -> bool:
     if (
         step.mu is None
         or step.mu <= 0
-        or abs(point.excess) > _CRITERION_TOL
+        or abs(point.excess) > CRITERION_TOL
         or step.gain / step.mu > _GAIN_TOL
     ):
         return False

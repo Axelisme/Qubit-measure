@@ -103,7 +103,9 @@ Each result in the box carries a 68% interval, written as value (+b/−a). To
 find it, Analyze holds that one result at a trial value, refits every other
 parameter with the same weights, and records how much `J` rises. The interval
 holds the trial values for which `J` rises by less than 1. This is the
-Δχ² = 1 rule, so the two sides can differ in length.
+Δχ² = 1 rule, so the two sides can differ in length. If a three-state interval
+search finds a lower `J` by more than 0.001, Analyze starts a new fit there
+with the same weights and recalculates the intervals.
 
 - When the interval reaches zero before `J` has risen by 1, the box shows a
   one-sided 95% upper limit instead: the value at which `J` has risen by 2.71.
@@ -134,8 +136,9 @@ noise. The status reads as follows.
 - `; J above the detection line (model may be insufficient)`: the final model
   still exceeds the line. The data hold something that the model does not
   describe, and the results may be biased.
-- `; not converged`: a step of the reported fit stopped before it converged.
-  Treat the results as provisional.
+- `; not converged`: the first fit step or the final refinement stopped
+  before it converged. If Analyze refitted from a lower `J`, this uses the
+  last reported refinement. Treat the results as provisional.
 - `; two-state fit not converged before escalation`: the two-state fit
   whose `J` triggered the three-state fit did not converge, so the decision
   to fit three states rests on an unconverged `J`. Without `; not converged`,

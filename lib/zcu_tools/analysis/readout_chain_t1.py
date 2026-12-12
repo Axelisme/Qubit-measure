@@ -11,6 +11,7 @@ import numpy as np
 from numpy.typing import NDArray
 from scipy.stats import chi2
 
+from ._profile_endpoint import CRITERION_TOL
 from ._readout_chain_gmm import PAIR_MOMENTS, Real, average_covariances
 from ._readout_chain_model import (
     ReadoutCovarianceUnavailable,
@@ -19,15 +20,17 @@ from ._readout_chain_model import (
     projected_pair_moments,
 )
 from ._readout_chain_t1_model import NUMERICAL_FAILURES, StateFit, fit_states
+from ._readout_chain_t1_profiles import FitIntervals, fit_intervals
 from ._readout_chain_t1_profiles import IntervalBound as IntervalBound
 from ._readout_chain_t1_profiles import IntervalEstimate as IntervalEstimate
-from ._readout_chain_t1_profiles import fit_intervals
-from ._readout_chain_t1_wait import decode_wait, population_mode_order
+from ._readout_chain_t1_wait import WaitDynamics, decode_wait, population_mode_order
 from .failure import AnalysisFailed
 from .readout_chain_stats import ReadoutChainSums
 
 _LOG = getLogger(__name__)
 _T1B_DISPLAY_SHARE = 0.05
+_REFIT_LIMIT = 3
+_REFIT_CPU_TIME_LIMIT_S = 60.0
 
 
 @dataclass(frozen=True)
@@ -73,7 +76,11 @@ class ReadoutChainT1Fit:
     status: ReadoutChainT1Status
     """f detection and model selection outcome."""
     converged: bool
-    """True when both GMM steps of the reported fit converged."""
+    """True when the first GMM step and the last reported refinement converged.
+
+    If interval search triggered a refit, the last successful refit replaces
+    the original second step for this flag.
+    """
     two_state_converged: bool | None
     """For three_state, whether the two-state fit that triggered it converged; otherwise None."""
     t1_us: IntervalEstimate
@@ -119,6 +126,12 @@ def fit_readout_chain_t1(
     CPU time before a two-state result exists. Exceeding the two-state J
     threshold triggers a three-state fit; a numerical failure or timeout of
     that fit returns the two-state result with status THREE_STATE_FAILED.
+
+    If a three-state profile pass finds a trial with J more than 0.001 below
+    the fitted J, refit from that trial with the same weights and bounds.
+    Use the refit for the reported parameters and recompute every interval.
+    Up to three refits share a separate 60 s thread CPU budget. On a refit
+    timeout or numerical failure, keep the preceding fit and its intervals.
     """
     start = perf_counter()
     deadline = thread_time() + cpu_time_limit_s
@@ -130,23 +143,11 @@ def fit_readout_chain_t1(
     fit, status, two_state_converged = _select_fit(sweep, check_time)
     states: Literal[2, 3] = 3 if status == ReadoutChainT1Status.THREE_STATE else 2
 
-    wait = decode_wait(fit.x, states)
-    order = np.argsort(-wait.p, kind="stable")
-    labels = dict(zip("gef"[:states], order, strict=True))
-    max_wait = float(sweep.waits_us[-1])
-    rates, vectors, similarity = wait.spectrum()
-    share = None
-    single = None
-    primary = 0
-    if states == 3:
-        primary, secondary, share = population_mode_order(
-            fit.readout, wait.p, vectors, similarity
-        )
-        if share >= _T1B_DISPLAY_SHARE:
-            single = ("T1", primary) if primary > secondary else ("T1b", secondary)
-
-    intervals = fit_intervals(fit, labels, primary, max_wait)
-    plot = _fit_plot(sweep, fit, rates[:-1], vectors[:, :-1], single)
+    profiled = _profile_with_refits(fit, states, float(sweep.waits_us[-1]))
+    fit, labels, intervals = profiled.fit, profiled.labels, profiled.intervals
+    plot = _fit_plot(
+        sweep, fit, profiled.rates[:-1], profiled.vectors[:, :-1], profiled.single
+    )
     return ReadoutChainT1Fit(
         states=states,
         status=status,
@@ -154,11 +155,11 @@ def fit_readout_chain_t1(
         two_state_converged=two_state_converged,
         t1_us=intervals.t1,
         t1b_us=intervals.t1b,
-        t1b_share=share,
+        t1b_share=profiled.share,
         t1_order_uncertain=intervals.order_uncertain,
         thermal_populations=intervals.populations,
         ef_not_separable=intervals.ef_not_separable,
-        wait_rates_per_us=_labeled_rates(wait.q, labels),
+        wait_rates_per_us=_labeled_rates(profiled.wait.q, labels),
         readout=ReadoutChainReadout(
             {
                 key: (
@@ -177,6 +178,76 @@ def fit_readout_chain_t1(
         elapsed_s=perf_counter() - start,
         plot=plot,
     )
+
+
+@dataclass(frozen=True)
+class _ProfiledFit:
+    fit: StateFit
+    wait: WaitDynamics
+    labels: Mapping[str, np.intp]
+    rates: Real
+    vectors: Real
+    share: float | None
+    single: tuple[str, int] | None
+    intervals: FitIntervals
+
+
+def _profile_pass(
+    fit: StateFit, states: Literal[2, 3], max_wait: float
+) -> _ProfiledFit:
+    wait = decode_wait(fit.x, states)
+    order = np.argsort(-wait.p, kind="stable")
+    labels = dict(zip("gef"[:states], order, strict=True))
+    rates, vectors, similarity = wait.spectrum()
+    share = None
+    single = None
+    primary = 0
+    if states == 3:
+        primary, secondary, share = population_mode_order(
+            fit.readout, wait.p, vectors, similarity
+        )
+        if share >= _T1B_DISPLAY_SHARE:
+            single = ("T1", primary) if primary > secondary else ("T1b", secondary)
+    intervals = fit_intervals(fit, labels, primary, max_wait)
+    return _ProfiledFit(fit, wait, labels, rates, vectors, share, single, intervals)
+
+
+def _profile_with_refits(
+    fit: StateFit, states: Literal[2, 3], max_wait: float
+) -> _ProfiledFit:
+    current = _profile_pass(fit, states, max_wait)
+    remaining = _REFIT_CPU_TIME_LIMIT_S
+    for attempt in range(1, _REFIT_LIMIT + 1):
+        trial = current.intervals.lowest_trial
+        if trial is None or current.fit.j - trial.j <= CRITERION_TOL:
+            break
+        deadline = thread_time() + remaining
+
+        def check_time(deadline: float = deadline) -> None:
+            if thread_time() >= deadline:
+                raise AnalysisFailed(
+                    "exceeded the cumulative 60 s refit thread CPU limit"
+                )
+
+        try:
+            refined = current.fit.refit(trial.x, check_time)
+        except (AnalysisFailed, *NUMERICAL_FAILURES) as exc:
+            _LOG.warning("Readout-chain T1 profile refit %d failed: %s", attempt, exc)
+            break
+        remaining = deadline - thread_time()
+        _LOG.info(
+            "Readout-chain T1 profile refit %d decreased J by %.12g",
+            attempt,
+            current.fit.j - refined.j,
+        )
+        current = _profile_pass(refined, states, max_wait)
+
+    trial = current.intervals.lowest_trial
+    if trial is not None:
+        decrease = current.fit.j - trial.j
+        log = _LOG.warning if decrease > CRITERION_TOL else _LOG.debug
+        log("Readout-chain T1 final profile trial still decreased J by %.12g", decrease)
+    return current
 
 
 def _dof(fit: StateFit) -> int:
