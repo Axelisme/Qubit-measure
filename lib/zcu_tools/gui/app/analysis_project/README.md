@@ -11,7 +11,7 @@
 `selection.project_root/result` 與 `selection.project_root/Database` 開啟既有 ResultEntry。
 此入口要求非空 entry；兩個 analysis behavior 在註冊 lab components 後才呼叫它。
 Component 省略時，以 `entry.aliases().read().require_valid()` 取得 global 表，再交 AliasTable 解析 qubit alias。
-缺 entry、component 或未綁 alias 會報錯。Kind 必須是 qubit/fluxonium 或其子 kind。
+缺 entry、component 或未綁 alias 會報錯。`core.fluxonium_components(document)` 依參數文件順序列出 fluxonium kind 家族的元件名稱。
 
 AnalysisTarget 保留 absolute result_root、entry、component 與 ResultEntry resource。
 `predictor_path` 回傳選定 component 的 predictor JSON 路徑。
@@ -29,11 +29,7 @@ Alias 缺或錯時顯示原因並保留空選擇，OK disabled，使用者明示
 Component 沒有 entry 時報錯。兩個 analysis behavior 接收 lab 與 selection，
 先呼叫 lab 的 registrar，再開啟 target。Framework 不 import lab。
 
-`flux.ComponentFluxProvider` 接受 `ComponentSchema`，回傳 analysis 的 `ComponentFluxContext`。
-`component_flux_context(target, provider)` 從 target 的公開 snapshot 取得 component，再呼叫 provider。
-這個入口要求已開 target。未注入或 provider 拒絕時，錯誤指名 component 與 kind。
-`frame=None` 表示 offset 尚未校準，不補零值 frame。Context 提供儀器選項、預設名稱與顯示單位。
-組合根注入 lab provider，framework 不解讀 lab schema 的欄位。
+元件的 flux context 由 [`gui.app.fluxdep.core.component_flux_context`](../fluxdep/README.md#領域邊界不碰-experimentv2) 提供。
 
 `native.read_spectrum_source` 按檔案 header 讀取 Container 或 LabberData。
 宣告為 native 的檔案不在失敗後改讀 Labber。Container 保留同一來源的陣列與 metadata。

@@ -9,16 +9,8 @@ from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputEr
 from zcu_tools.gui.session.aliases import AliasRow, AliasTable
 from zcu_tools.resources.entry import ResultEntry, snapshot
 
+from . import core
 from .selection import AnalysisSelection
-
-
-def fluxonium_components(entry: ResultEntry) -> tuple[str, ...]:
-    """List global fluxonium qubits in document order, without changing the entry."""
-    return tuple(
-        name
-        for name, model in snapshot(entry.parameters()).components.items()
-        if model.kind == "qubit/fluxonium" or model.kind.startswith("qubit/fluxonium/")
-    )
 
 
 @dataclass(frozen=True)
@@ -59,7 +51,7 @@ class AnalysisEntry:
     @property
     def components(self) -> tuple[str, ...]:
         """Legal fluxonium choices in global order, without any default selection."""
-        return fluxonium_components(self.resource)
+        return core.fluxonium_components(snapshot(self.resource.parameters()))
 
     def select(self, component: str | None = None) -> AnalysisTarget:
         """Validate an explicit name, or resolve the qubit alias when omitted.
@@ -79,7 +71,7 @@ class AnalysisEntry:
                 f"Component {component!r} does not exist in entry {self.entry!r}",
                 reason_code="component_not_found",
             )
-        if component not in self.components:
+        if component not in core.fluxonium_components(document):
             raise InvalidInputError(
                 f"Component {component!r} must be a fluxonium qubit, got "
                 f"{document.components[component].kind!r}",

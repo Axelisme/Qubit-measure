@@ -41,7 +41,7 @@ from zcu_tools.analysis.fluxdep.search_models import (
     validate_transition_levels,
 )
 from zcu_tools.gui.app.analysis_project.entry import require_target
-from zcu_tools.gui.app.analysis_project.flux import (
+from zcu_tools.gui.app.fluxdep.core import (
     ComponentFluxProvider,
     component_flux_context,
 )
@@ -420,7 +420,9 @@ class FitService:
                 inherited_from=aligned.inherited_from,
             ),
         )
-        context = component_flux_context(target, self._flux_context_provider)
+        context = component_flux_context(
+            target.resource, target.component, self._flux_context_provider
+        )
         period_device = plan.flux_writeback.device
         if plan.flux_writeback.status == "written" and period_device is not None:
             require_matching_device_unit(

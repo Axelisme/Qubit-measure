@@ -131,7 +131,10 @@ AnalyzePanel 是 **MainWindow 持有的單例**（第一次進 Fit 頁時建立�
 再向 device 的 `snapshot_scalar_values` 取得 context 指名的 scalar。它不解析 cfg 或 driver settings。
 缺 snapshot 保留 None，已記錄空 snapshot 保留空 mapping。
 
-`FluxDepGuiBehavior` 接受組合根注入的 `ComponentFluxProvider`，Controller 同時交給 LoadService 與 FitService。
+`FluxDepGuiBehavior` 接受組合根注入的 `gui.app.fluxdep.core.ComponentFluxProvider`，Controller 同時交給 LoadService 與 FitService。
+`core.component_flux_context(entry, component, provider)` 從 `ResultEntry` 的 global 參數取得元件，再把 `ComponentSchema` 交給 provider，取得儀器選項、預設名稱、單位與 flux frame。
+元件不存在時拋出 `ValueError`。未注入或 provider 拒絕時，錯誤指名元件與 kind。
+`frame=None` 表示 offset 尚未校準，不補零值 frame。
 共用 `analysis_project.native` 擁有 `NativeSpectrumSelection` 與 `read_spectrum_source`。
 共用 `analysis_project.native_dialog` 擁有 `NativeDeviceChoices` 與 `NativeSpectrumDialog`，
 不取得 component 或 predictor。Fluxdep 的 `ui.load_dialog.LoadSpectrumDialog` 只加 Type、Inherit 與 alignment overlay。

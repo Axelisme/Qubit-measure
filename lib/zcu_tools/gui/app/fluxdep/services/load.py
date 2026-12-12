@@ -32,13 +32,13 @@ from zcu_tools.analysis.spectrum import SpectrumData, format_rawdata
 from zcu_tools.datafile import Container, LabberData
 from zcu_tools.device import snapshot_scalar_values
 from zcu_tools.experiment.native_persistence import device_snapshot_from_container
-from zcu_tools.gui.app.analysis_project.flux import (
-    ComponentFluxProvider,
-    component_flux_context,
-)
 from zcu_tools.gui.app.analysis_project.native import (
     NativeSpectrumSelection,
     read_spectrum_source,
+)
+from zcu_tools.gui.app.fluxdep.core import (
+    ComponentFluxProvider,
+    component_flux_context,
 )
 from zcu_tools.gui.app.fluxdep.export_plan import (
     ExportPlanner,
@@ -94,9 +94,12 @@ class LoadService:
 
         Missing/rejecting providers raise ValueError naming component and kind.
         """
-        if self._state.project is None:
+        target = self._state.project
+        if target is None:
             return None
-        return component_flux_context(self._state.project, self._flux_context_provider)
+        return component_flux_context(
+            target.resource, target.component, self._flux_context_provider
+        )
 
     def load_spectrum(
         self,

@@ -19,6 +19,7 @@ from numpy.typing import NDArray
 from zcu_tools.analysis.fluxdep.models import (
     DeviceSnapshotValue,
     PointsData,
+    SpectrumResult,
     TransitionDict,
 )
 from zcu_tools.analysis.fluxdep.search import DatabaseSearchResult, ParamBounds
@@ -168,6 +169,27 @@ class SpectrumEntry:
     def point_count(self) -> int:
         """Number of available annotated points, independent of stage completion."""
         return int(self.points["freqs"].size)
+
+
+def spectrum_result_from_entry(entry: SpectrumEntry) -> SpectrumResult:
+    """Project a loaded GUI spectrum into the analysis and checkpoint format.
+
+    Use the entry's nonzero native period and half-flux position for the
+    affine mapping. Share the raw and point arrays without copying. Preserve
+    a recorded device snapshot, including an empty one, and omit None.
+    """
+    result = SpectrumResult(
+        type=entry.spec_type,
+        offset=0.5 - entry.flux_half / entry.flux_period,
+        period=entry.flux_period,
+        device=entry.device,
+        unit=entry.unit,
+        spectrum=entry.raw,
+        points=entry.points,
+    )
+    if entry.device_snapshot is not None:
+        result["device_snapshot"] = entry.device_snapshot
+    return result
 
 
 @dataclass(frozen=True)

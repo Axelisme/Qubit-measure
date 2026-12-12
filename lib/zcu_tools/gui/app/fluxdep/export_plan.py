@@ -6,7 +6,7 @@ from typing import Literal
 
 from zcu_tools.analysis.flux import require_matching_device_unit
 from zcu_tools.gui.app.analysis_project.entry import AnalysisTarget
-from zcu_tools.gui.app.analysis_project.flux import (
+from zcu_tools.gui.app.fluxdep.core import (
     ComponentFluxProvider,
     component_flux_context,
 )
@@ -87,7 +87,7 @@ def require_alignment_export_unit(
     model = snapshot(target.resource.parameters()).components[target.component]
     receipt = planner(model, alignment).flux_writeback
     if receipt.status == "written" and receipt.device is not None:
-        context = component_flux_context(target, provider)
+        context = component_flux_context(target.resource, target.component, provider)
         require_matching_device_unit(
             receipt.device, unit, context.units.get(receipt.device)
         )

@@ -14,7 +14,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from zcu_tools.analysis.fluxdep.models import PointsData
-from zcu_tools.gui.app.analysis_project.flux import ComponentFluxProvider
+from zcu_tools.gui.app.fluxdep.core import ComponentFluxProvider
 from zcu_tools.gui.app.fluxdep.export_plan import (
     ExportPlanner,
     require_alignment_export_unit,
