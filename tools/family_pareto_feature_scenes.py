@@ -35,6 +35,7 @@ SINGLE_TONE_GATE_LONG_REUSE = "feature_single_tone_gate_long_reuse"
 DYSON_DETUNING_SWEEP = "feature_dyson_detuning_sweep"
 MULTITONE_RWA_INTEGER_LONG_PAIR = "feature_multitone_rwa_integer_long_pair"
 FLOQUET_INTEGER_STARK_SHORT = "feature_floquet_integer_stark_short"
+FLOQUET_INTEGER_STARK_LONG = "feature_floquet_integer_stark_long"
 
 _PLATEAU_FAMILIES = ("dyson", "single_tone_rwa", "floquet_period", "t6")
 _SHAPED_FAMILIES = (
@@ -792,6 +793,36 @@ def floquet_integer_stark_short_input() -> Input:
     return replace(item, manifest={**item.manifest, "comparison_mode": "first_evolve"})
 
 
+def floquet_integer_stark_long_input() -> Input:
+    """Declare a 192.804 ns Stokes dressing and linear-response probe sweep.
+
+    Build returns one caller-owned Integer source and 32 same-port shots with
+    one shared Stokes frame. Model errors propagate.
+    """
+    duration_ns = 192.804
+    stokes = FeaturePulse(
+        "charge", (2, 3), 1.2e-6, -0.100, 0.0, 0.0, duration_ns, _CONSTANT
+    )
+    probe = FeaturePulse("charge", (0, 3), 1e-7, 0.0, 0.0, 0.0, duration_ns, _CONSTANT)
+    # The dressed center rounds to the bare probe line at the scan precision.
+    half_width_ghz = 0.005186614
+    offsets_ghz = np.linspace(-half_width_ghz, half_width_ghz, 32)
+    points = tuple((stokes, replace(probe, detuning_ghz=df)) for df in offsets_ghz)
+    item = _direct_scene(
+        FLOQUET_INTEGER_STARK_LONG,
+        "weak 192.804 ns plateau pair near the k=0 omission limit; 32 probe "
+        "frequencies around 0→3 share the same off-resonant Stokes frame",
+        _INTEGER,
+        points,
+        duration_ns,
+        {
+            family: {family: (len(points), len(points) * duration_ns)}
+            for family in ("floquet", "common_frame", "dop853")
+        },
+    )
+    return replace(item, manifest={**item.manifest, "comparison_mode": "first_evolve"})
+
+
 FLUXONIUM_FEATURE_BUILDERS = {
     SINGLE_SHAPED_LONG: single_shaped_long_input,
     SINGLE_PLATEAU_LONG: single_plateau_long_input,
@@ -809,4 +840,5 @@ FLUXONIUM_ADVANTAGE_CANDIDATES = {
     DYSON_DETUNING_SWEEP: dyson_detuning_sweep_input,
     MULTITONE_RWA_INTEGER_LONG_PAIR: multitone_rwa_integer_long_pair_input,
     FLOQUET_INTEGER_STARK_SHORT: floquet_integer_stark_short_input,
+    FLOQUET_INTEGER_STARK_LONG: floquet_integer_stark_long_input,
 }
