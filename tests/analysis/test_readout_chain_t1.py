@@ -154,9 +154,11 @@ def test_internal_wait_derivative_overflow_is_a_failed_fit() -> None:
     # The input is finite and evenly spaced, but the derivative's rate-times-wait
     # factor overflows at sufficiently large waits.
     sweep = ReadoutChainT1Sweep(sweep.waits_us * 1e306, sweep.sums)
-    with np.errstate(over="ignore", invalid="ignore"):
-        with pytest.raises(AnalysisFailed, match="two-state fit failed"):
-            fit_readout_chain_t1(sweep)
+    with (
+        np.errstate(over="ignore", invalid="ignore"),
+        pytest.raises(AnalysisFailed, match="two-state fit failed"),
+    ):
+        fit_readout_chain_t1(sweep)
 
 
 def test_unusable_three_state_wait_probabilities_preserve_the_two_state_fit() -> None:
