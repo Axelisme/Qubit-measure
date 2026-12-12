@@ -57,6 +57,7 @@ from zcu_tools.resources.entry import (
     resolve_path,
     snapshot,
 )
+from zcu_tools.resources.entry.alias_table import AliasTable
 
 CfgT = TypeVar("CfgT", bound=ConfigBase)
 ResultT = TypeVar("ResultT")
@@ -97,6 +98,7 @@ class SavedRun(Generic[CfgT, ResultT]):
         cfg: CfgT,
         spec: AxesSpec[ResultT, CfgT] | GroupedAxesSpec[ResultT, CfgT],
         acquisition: AcquisitionEvidence,
+        aliases: Mapping[str, str] | None = None,
     ) -> None:
         """Capture adapter-validated source/spec/evidence and this view's context.
 
@@ -105,10 +107,12 @@ class SavedRun(Generic[CfgT, ResultT]):
         configuration. spec is the core's declared persistence mapping. point
         supplies the destination's committed documents.
         spec.save_stem receives SaveContext on every save and returns the exact stem.
-        The default joins dotted spec.tag and full run_id with an underscore.
+        The default joins dotted spec.tag, resolved names (if any), and full run_id.
         Invalid stems raise ValueError; callback failures propagate.
-        Capture cached parameters, library Specs and authored aliases. Invalid
-        aliases raise before any output or event. Missing alias files are empty.
+        Capture committed parameters and library Specs. Apply aliases (alias to
+        concrete name) over the destination table for this run only, preserving
+        authored links. Missing alias files are empty. Invalid tables, overrides
+        and resolution errors raise before any output or event.
         Do not create run folders or append events until save. Invalid
         source/spec becomes failed data outputs; bound storage errors propagate.
         """
@@ -117,11 +121,15 @@ class SavedRun(Generic[CfgT, ResultT]):
         self._storage = capture_storage(point.parameters)
         self._point = point
         # ADR-0063: record committed destination documents alongside acquisition evidence.
+        alias_table = AliasTable(point.aliases.table.aliases)
+        if aliases is not None:
+            for alias, component in aliases.items():
+                alias_table = alias_table.with_override(alias, component)
         parameter_snapshot = ParameterSnapshot.model_validate(
             {
                 "point": parameter_content(point.parameters),
                 "library": point.library.snapshot().content(),
-                "aliases": point.aliases.table.aliases,
+                "aliases": alias_table.aliases,
             }
         )
         metadata = RunMetadata(
@@ -133,7 +141,7 @@ class SavedRun(Generic[CfgT, ResultT]):
             snapshot=RunSnapshot(
                 entry_name=self._storage.entry_name,
                 point=self._storage.point,
-                roles={},
+                roles=alias_table.names(parameter_snapshot.point),
             ),
             provenance=deepcopy(acquisition.provenance),
             parameter_snapshot=parameter_snapshot,

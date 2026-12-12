@@ -403,6 +403,7 @@ class NotebookExperiment(Generic[CoreT]):
         point: DocumentSet,
         *,
         source: RunRecord[CfgT, ResultT],
+        aliases: Mapping[str, str] | None = None,
         figures: Mapping[str, Figure] | None = None,
         analysis: tuple[AnalysisDocument, ...] = (),
         comment: str = "",
@@ -410,9 +411,13 @@ class NotebookExperiment(Generic[CoreT]):
         """Save this adapter's latest acquired record into the chosen document scope.
 
         point is a global or work-point document set from ResultEntry.documents.
-        Its committed parameters, library Specs and authored aliases form the
-        native run snapshot. An invalid alias table raises before output or
-        ledger writes. Unsaved document edits stay out of the run snapshot.
+        Capture its committed parameters, library Specs and effective alias table.
+        aliases maps alias names to concrete component identifiers for this save.
+        Replacements keep their positions; new rows append in mapping order.
+        None uses the destination table unchanged. Preserve authored $ links;
+        resolve them against the captured parameters for roles and output naming.
+        Alias format, syntax, override and resolution errors raise before output
+        or ledger writes. Unsaved document edits stay out of the run snapshot.
         Global runs record point=None and copy figures into entry/figures.
         source must be the same object returned by the most recent successful run;
         loaded, stale, manual and other-adapter records fail before output I/O.
@@ -421,7 +426,8 @@ class NotebookExperiment(Generic[CoreT]):
         JSON-safe pane results, and comment remains raw user text. A returned SavedRun can
         explicitly rewrite the same run after later adapter operations.
         core.AXES_SPEC.save_stem receives captured SaveContext on each save.
-        Its result is used verbatim. The default joins dotted tag and run_id.
+        Its result is used verbatim. The default joins dotted tag, resolved
+        names (if any), and full run_id.
         Callback failures or invalid stems propagate; no prefix is appended.
         PartialSaveError retains that handle and latest output report; ledger
         errors propagate directly. Do not retry or guess a historical source.
@@ -432,6 +438,7 @@ class NotebookExperiment(Generic[CoreT]):
             cfg=self._acquired_cfg,
             spec=self._declared_spec(),
             acquisition=self.acquisition_for(source),
+            aliases=aliases,
         )
         saved.save(figures=figures, analysis=analysis, comment=comment)
         return saved
