@@ -10,7 +10,7 @@ status: accepted
 
 ## 決策
 
-Repo root 的 `apps/measure.py`、`apps/fluxdep.py`、`apps/dispersive.py` 各提供 `main(argv)` 組合根。`scripts/app/` 只委派該函式；MCP 由組合根注入 module 名稱啟動，見 [[0068]]。
+Repo root 的 `apps/measure.py`、`apps/fluxdep.py`、`apps/dispersive.py` 各提供 `main(argv)` 組合根。`scripts/app/` 只委派該函式。Measure MCP 由組合根注入 `apps.measure`，需要時以該 module 啟動 GUI，見 [[0068]]。
 
 Launcher 擁有 CLI 解析與程序入口，把每次啟動的選項交給 shared runtime。`gui.launcher` 提供共用的 CLI 轉換；app 不透過 CLI parser 組裝 domain services。
 
@@ -75,6 +75,6 @@ SoC 與 driver 的所有權見[〈啟動腳本交付的資源歸 GUI〉](#啟動
 
 ## 邊界與核實
 
-目前三個 standalone launcher（measure、fluxdep、dispersive）透過共用 runtime 啟動。Workflow 由 measure 的同一組合根承載，見 [[0067]]。`gui/runtime.py` 建立或取得 `QApplication`，呼叫 app assembly 與 lifecycle hooks，並在正常退出路徑停止 remote adapter。這只證明 standalone 入口的流程，不承諾嵌入既有 Qt host 時的 event loop 所有權，也不承諾 assembly、plotting 或 adapter 啟動途中失敗時完整清理。Runtime 不管理外部 agent session、Python profiles 或板端服務。
+目前三個 standalone launcher（measure、fluxdep、dispersive）透過共用 runtime 啟動。Workflow 由 measure 的同一組合根承載，見 [[0067]]。`gui/runtime.py` 建立或取得 `QApplication`，呼叫 app assembly 與 lifecycle hooks，並在正常退出時停止已開啟的 remote adapter。只有 measure 使用這個 adapter，兩個分析 GUI 不開啟控制 socket。這只證明 standalone 入口的流程，不承諾嵌入既有 Qt host 時的 event loop 所有權，也不承諾 assembly、plotting 或 adapter 啟動途中失敗時完整清理。Runtime 不管理外部 agent session、Python profiles 或板端服務。
 
 `GuiRuntimeSpec`、behavior hook、launch options 與 rendering 接線見 [`gui/README.md`](../../lib/zcu_tools/gui/README.md)。Measure 的公開 facets 與局部契約見 [measure app](../../lib/zcu_tools/gui/app/measure/README.md)、[`startup_context.py`](../../lib/zcu_tools/gui/app/measure/startup_context.py) 及 [預設腳本](../../lib/zcu_tools/gui/app/measure/default_startup.py)。

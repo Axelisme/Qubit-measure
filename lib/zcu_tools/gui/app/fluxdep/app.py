@@ -31,7 +31,6 @@ class FluxDepGuiBehavior(GuiRuntimeBehavior):
     spec = GuiRuntimeSpec(
         app_name="fluxdep",
         app_slug="fluxdep",
-        default_control_port=8766,
     )
 
     def __init__(
@@ -55,11 +54,15 @@ class FluxDepGuiBehavior(GuiRuntimeBehavior):
         self._project_root = str(selection.project_root)
 
     def assemble(self, control: ControlOptions | None) -> GuiAssembly:
+        """Build the local controller and window on the Qt thread.
+
+        Pass None for control. Non-None control options raise ValueError before
+        assembly. Window construction errors propagate.
+        """
+        if control is not None:
+            raise ValueError(f"{self.spec.app_name} does not support remote control")
         from zcu_tools.gui.app.fluxdep.controller import Controller
         from zcu_tools.gui.app.fluxdep.event_bus import EventBus
-        from zcu_tools.gui.app.fluxdep.remote.service import (
-            RemoteControlAdapter,
-        )
         from zcu_tools.gui.app.fluxdep.search import FluxDepSearchRuntime
         from zcu_tools.gui.app.fluxdep.state import FluxDepState
         from zcu_tools.gui.app.fluxdep.ui.main_window import MainWindow
@@ -99,30 +102,7 @@ class FluxDepGuiBehavior(GuiRuntimeBehavior):
             ctrl, interactive_runner=runner, search_runner=search_runner
         )
         search_transport.setParent(window)
-        adapter = (
-            RemoteControlAdapter(
-                ctrl,
-                control,
-                owner_scheduler=owner,
-            )
-            if control is not None
-            else None
-        )
-        return GuiAssembly(controller=ctrl, window=window, control_adapter=adapter)
-
-    def before_show(self, assembly: GuiAssembly) -> None:
-        """Retire app-local authority views before normal Qt exit stops remote."""
-        from qtpy.QtWidgets import QApplication
-
-        from .ui.main_window import MainWindow
-
-        window = assembly.window
-        if not isinstance(window, MainWindow):
-            raise TypeError("fluxdep assembly requires its MainWindow")
-        application = QApplication.instance()
-        if not isinstance(application, QApplication):
-            raise RuntimeError("fluxdep app requires a QApplication before assembly")
-        window.watch_application_shutdown(application)
+        return GuiAssembly(controller=ctrl, window=window)
 
 
 __all__ = ["FluxDepGuiBehavior"]

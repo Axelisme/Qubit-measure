@@ -3,8 +3,8 @@
 **讀者：** framework-dev。共用 GUI 層、app 邊界與生命週期速查。
 
 High-level map of the shared GUI layer. App-specific detail lives in each app's
-own README under `app/<name>/`; cross-cutting subpackages (`event_bus`,
-`plotting`, `remote`, `session`, `widgets`) are shared by every app.
+own README under `app/<name>/`. The common layer includes `event_bus`,
+`plotting`, `session` and `widgets`. Only measure uses `remote` to serve RPCs.
 
 ## Source catalogs (`catalog_loader.py`)
 
@@ -46,8 +46,8 @@ These counters are not RPC mutation baselines. History lasts only for the table 
 
 ## Control identity
 
-Measure and Fluxdep inject application-owned `ControlIdentity` into shared remote
-and Qt projections. Business RPCs require holder unless explicitly readonly.
+Measure injects its application-owned `ControlIdentity` into both shared
+remote dispatch and its Qt views. Business RPCs require holder unless explicitly readonly.
 The owner loop checks current authority before domain effects. Reads provide
 current data, not per-connection version baselines. Authentication, domain busy,
 result provenance and operation lifetimes remain separate checks.
@@ -136,14 +136,16 @@ log, including waits during interpreter finalization. Send the session log to
 the developers when reporting a slow exit. With file logging disabled, the
 header and stacks go to stderr. Normal exit adds the header without stacks.
 
-The runtime seam deliberately stops above remote method/domain/session policy:
-`gui.remote` still owns transport, each app owns dispatch/domain handlers, and
-`gui.session` owns measurement-session primitives. The three standalone GUI launchers (`measure`, `fluxdep`, `dispersive`) use this
-runtime directly. Measure 在同一 session 承載 workflow 與 experiment tabs。
+只有 measure 的 runtime spec 宣告控制 port。Fluxdep 與 dispersive 不開啟
+控制 socket；若程式呼叫者仍要求 port、token 或對外連線，runtime 會拋出
+`ValueError`。共用 `gui.remote` 擁有傳輸與 dispatch，measure 擁有 RPC handlers，
+`gui.session` 擁有量測 session 機制。Measure 在同一 session 承載 workflow 與 experiment tabs。
 Behavior 讀取 lab 的 `workflow_attachments`，`WorkflowControlFacet` 擁有 headless drafts 與 native run routing。
 Qt panes 與 remote commands 使用同一 facet。關閉 workflow tab 不 drain session，也不斷開硬體。
 
-`gui.launcher` 宣告共用 logging／control flags，將 parser 結果轉成 `GuiLaunchOptions`。
+三個 launcher 都用 `gui.launcher.add_runtime_cli_options` 加入 logging 旗標。
+Measure 另外用 `add_control_cli_options` 加入控制旗標。
+`runtime_options_from_args` 將 parser 結果轉成 `GuiLaunchOptions`。
 `app.analysis_project` 擁有 `AnalysisSelection`，以
 `project_root`、`entry`、`component` 保存尚未開啟的選擇。
 其 `launcher.analysis_selection_from_args` 只轉換 CLI，不讀檔或註冊 components。
@@ -178,7 +180,7 @@ Measure 的 shared EntryDialog 使用 `ProjectSettingsService` 開啟或建立 R
 不自選 point，不連硬體，也不從 chip／qubit／resonator 名稱推導路徑。
 
 Fluxdep／dispersive 的 `AnalysisEntry`、`AnalysisTarget`、`EntryDialog`、
-entry CLI 與 RPC 投影由 [`app.analysis_project`](app/analysis_project/README.md)
+與 entry CLI 由 [`app.analysis_project`](app/analysis_project/README.md)
 擁有。它開啟既有 entry，從 global 選 fluxonium component，不使用 chip／qubit
 兩級目錄或 params.json。分析 app 不執行 Database Save。
 Measure 的 entry binding 仍由 session 擁有。共用 GUI 不依賴此分析 owner。

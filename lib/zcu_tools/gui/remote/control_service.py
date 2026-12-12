@@ -2,8 +2,7 @@
 
 RemoteControlServiceBase routes parsed NDJSON requests to app-provided handlers.
 OwnerScheduler serializes State work; bounded readonly waits may run off-main.
-Apps inject method registries, wire metadata and their optional
-control identity owner. Authority checks and commands share one owner turn.
+Apps inject method registries, wire metadata and their control identity owner. Authority checks and commands share one owner turn.
 
 NdjsonRpcEndpoint owns socket lifecycle, framing, authentication, per-client
 queues and push delivery. Apps own domain effects. Measure additionally owns
@@ -135,25 +134,21 @@ class RemoteControlServiceBase:
         *,
         owner_scheduler: OwnerScheduler,
         app: RemoteAppSpec,
-        control_identity: ControlIdentity | None = None,
+        control_identity: ControlIdentity,
     ) -> None:
-        """Bind app dispatch and optional owner-thread control authority.
+        """Bind dispatch to the app's owner-thread control authority.
 
         controller exposes the app bus and commands used by app.method_registry.
         opts configures the socket; owner_scheduler serializes State work.
-        app supplies endpoint identity and dispatch methods.
-        control_identity is the application's optional write-authority owner;
-        omit it for observe-only apps. When supplied, unmarked methods require
-        the calling socket's holder identity, and off-main methods must declare
-        readonly=True. Control initialization and transitions share owner turns.
+        app supplies endpoint identity and dispatch methods. Pass the same
+        control_identity that owns the app's Local and Remote authority.
+        Methods not marked readonly require the calling socket to hold control.
+        Raise ValueError if an off-main method is not marked readonly.
         Construction opens no socket; start() begins serving requests.
         """
-        if control_identity is not None:
-            for method, entry in app.method_registry.items():
-                if entry.off_main_thread and not entry.readonly:
-                    raise ValueError(
-                        f"off-owner control method must be readonly: {method}"
-                    )
+        for method, entry in app.method_registry.items():
+            if entry.off_main_thread and not entry.readonly:
+                raise ValueError(f"off-owner control method must be readonly: {method}")
         self.control_identity = control_identity
         self.ctrl = controller
         self._opts = opts
@@ -170,7 +165,7 @@ class RemoteControlServiceBase:
         )
 
     # ------------------------------------------------------------------
-    # Policy seams (overridable; defaults give the read-only behaviour)
+    # App policy hooks
     # ------------------------------------------------------------------
 
     def _new_client_ctx(self) -> SubscriptionCtx:
@@ -287,11 +282,10 @@ class RemoteControlServiceBase:
         ctx = _ctx(link)
         self._on_client_close_extra(ctx, on_owner_thread=on_owner_thread)
         control = self.control_identity
-        if control is not None:
-            if on_owner_thread:
-                control.disconnect(ctx.client_id)
-            else:
-                self._owner_scheduler.post(lambda: control.disconnect(ctx.client_id))
+        if on_owner_thread:
+            control.disconnect(ctx.client_id)
+        else:
+            self._owner_scheduler.post(lambda: control.disconnect(ctx.client_id))
         # Notify the owner on both IO-thread drops and owner-thread stops.
         if on_owner_thread:
             self._on_client_count_changed()
@@ -312,7 +306,7 @@ class RemoteControlServiceBase:
         if self._route_extra(link, req):
             return
         spec = self._method_registry.get(req.method)
-        if self.control_identity is not None and req.method in CONTROL_METHOD_SPECS:
+        if req.method in CONTROL_METHOD_SPECS:
             spec = BoundMethod(
                 handler=lambda _adapter, params: self._control_command(
                     _ctx(link), req.method, params
@@ -337,11 +331,7 @@ class RemoteControlServiceBase:
         self._dispatch_on_owner(link, req.id, req.method, spec, handler_params)
 
     def _check_control(self, ctx: SubscriptionCtx, method: str) -> None:
-        if (
-            self.control_identity is None
-            or method in CONTROL_METHOD_SPECS
-            or method == "rpc.catalog"
-        ):
+        if method in CONTROL_METHOD_SPECS or method == "rpc.catalog":
             return
         if not self._method_registry[method].readonly:
             self.control_identity.require_holder(ctx.client_id)
@@ -354,7 +344,6 @@ class RemoteControlServiceBase:
         self, ctx: SubscriptionCtx, method: str, params: Mapping[str, object]
     ) -> dict[str, object]:
         control = self.control_identity
-        assert control is not None
         if method == "control.connect":
             label, mode = params["label"], params["mode"]
             if not isinstance(label, str) or mode not in ("owner", "readonly"):
@@ -392,7 +381,7 @@ class RemoteControlServiceBase:
 
         if spec.off_main_thread:
             # Blocking handlers wait on this IO worker, never on the State owner.
-            # Registry validation requires readonly methods for controlled apps.
+            # Registry validation requires readonly off-main methods.
             self._run_off_main(spec, params, bus, request_origin, holder)
         else:
             done = threading.Event()

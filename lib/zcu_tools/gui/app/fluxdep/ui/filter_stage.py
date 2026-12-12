@@ -1,11 +1,10 @@
 """FilterStage — the Fit page's Filter stage: published masks or the live draft.
 
 Without a live Filter context the stage draws the published point cloud and
-per-spectrum masks read-only (``Controller.render_selection``), for the holder
-and every viewer alike. With a live context, such as an agent's, it hosts a
-SelectorWidget on that context. Edit begins a context, Discard cancels it, and
-the Selector's Finish publishes and closes it; all three follow control
-authority. Leaving the stage only detaches the Selector view: the context
+per-spectrum masks read-only (``Controller.render_selection``). With a live
+context it hosts a SelectorWidget. Edit begins a context, Discard cancels it,
+and the Selector's Finish publishes and closes it. Leaving the stage only
+detaches the Selector view: the context
 stays until Finish or Discard (or an upstream change retires it).
 
 Public Qt seams (objectName): ``fluxdep.filter.edit``, ``fluxdep.filter.discard``
@@ -60,7 +59,6 @@ class FilterStage(QWidget):
     def __init__(self, ctrl: Controller, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._ctrl = ctrl
-        self._writable = True
         # True between attach() and detach(): the stage's content is on screen.
         self._shown = False
         self._selector: SelectorWidget | None = None
@@ -133,13 +131,6 @@ class FilterStage(QWidget):
         self._shown = False
         self._retire_selector()
 
-    def set_writable(self, *, writable: bool) -> None:
-        """Gate Edit, Discard and the Selector controls; viewing stays available."""
-        self._writable = writable
-        if self._selector is not None:
-            self._selector.set_editable(editable=writable)
-        self._refresh_buttons()
-
     def quiesce(self) -> None:
         """Drain the attached Selector's preview worker, if any."""
         if self._selector is not None:
@@ -170,7 +161,6 @@ class FilterStage(QWidget):
         selector = SelectorWidget(
             live, on_apply=self._ctrl.interactive.apply_cross_selection
         )
-        selector.set_editable(editable=self._writable)
         selector.finished.connect(self._on_finish)
         self._draft_layout.addWidget(selector)
         self._selector = selector
@@ -205,13 +195,12 @@ class FilterStage(QWidget):
 
     def _refresh_buttons(self) -> None:
         live = self._ctrl.interactive.current_cross_selection() is not None
-        self._edit.setEnabled(self._writable and not live and self._has_cloud())
-        self._discard.setEnabled(self._writable and live)
+        self._edit.setEnabled(not live and self._has_cloud())
+        self._discard.setEnabled(live)
 
     # --- actions and facts -----------------------------------------------------
 
     def _on_edit(self) -> None:
-        # Holder-only: the button is disabled for viewers and without a cloud.
         try:
             self._ctrl.interactive.begin_cross_selection()
         except FailedPreconditionError as exc:

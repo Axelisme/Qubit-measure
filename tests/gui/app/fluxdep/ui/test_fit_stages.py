@@ -22,8 +22,8 @@ from zcu_tools.gui.app.fluxdep.controller import Controller
 from zcu_tools.gui.app.fluxdep.ui.analyze_panel import AnalyzePanelWidget
 from zcu_tools.gui.app.fluxdep.ui.interactive.selector import SelectorWidget
 from zcu_tools.gui.app.fluxdep.ui.main_window import MainWindow
-from zcu_tools.gui.event_bus import EventOrigin
 
+from tests.gui._qt_waits import qt_until
 from tests.gui._user_input import ComponentDriver
 from tests.gui.app.fluxdep._search_result import (
     perfect_fit_result,
@@ -113,7 +113,6 @@ def window(qapp, cross_controller):
     view = MainWindow(cross_controller)
     view.show()
     yield view, cross_controller
-    cross_controller.control_identity.reclaim_local()
     view.close()
     view.deleteLater()
     qapp.processEvents()
@@ -167,40 +166,42 @@ def test_live_filter_draft_locks_search_and_show_until_discard_or_finish(
     assert _statuses(widget) == ("done", "done", "open")
 
 
-def test_an_agent_filter_draft_locks_the_stages_too(panel):
-    widget, ctrl = panel
-    ctrl.set_selection(np.array([True, True, True, True]))
-    with ctrl.bus.origin(EventOrigin(kind="agent")):
-        ctrl.interactive.begin_cross_selection()
-    assert _statuses(widget) == ("draft", "locked", "locked")
-    with ctrl.bus.origin(EventOrigin(kind="agent")):
-        ctrl.interactive.cancel_selection()
-    assert _statuses(widget) == ("done", "open", "locked")
-
-
-def test_filter_shows_published_masks_to_holder_and_viewer_without_a_session(
-    window,
-):
+def test_filter_edit_remains_available_after_leaving_fit(window, tmp_path):
     view, ctrl = window
     ctrl.set_selection(np.array([True, False, True, False]))
-    show_page(view, "fit")
-    panel = fit_panel(view)
-    assert panel is not None and panel.current_tab == "filter"
-    assert ctrl.interactive.current_cross_selection() is None
-    assert _selectors(panel) == []
-    assert _shows_published_masks(panel, ctrl)
-    assert filter_button(panel, "edit").isEnabled()
-    assert not filter_button(panel, "discard").isEnabled()
+    driver = ComponentDriver(view)
 
-    ctrl.control_identity.connect("a", "flux-agent", "owner")
-    show_page(view, "spectra")
-    show_page(view, "fit")
-    assert panel.current_tab == "filter"
-    assert _shows_published_masks(panel, ctrl)
-    assert not filter_button(panel, "edit").isEnabled()
-    assert not filter_button(panel, "discard").isEnabled()
-    filter_button(panel, "edit").click()
-    assert ctrl.interactive.current_cross_selection() is None
+    def preview_ready() -> bool:
+        return any(
+            widget.text.startswith("Selected ") for widget in driver.visible().widgets
+        )
+
+    driver.select_tab("Fit")
+    driver.screenshot(tmp_path / "01-published.png")
+    assert driver.observe(object_name="fluxdep.filter.published").visible
+    assert driver.observe(object_name="fluxdep.filter.edit").enabled
+    assert not driver.observe(object_name="fluxdep.filter.discard").enabled
+
+    driver.click(object_name="fluxdep.filter.edit")
+    qt_until(preview_ready, label="Filter preview")
+    driver.screenshot(tmp_path / "02-edit.png")
+    assert driver.observe(object_name="fluxdep.picker.finish").enabled
+    assert driver.observe(object_name="fluxdep.filter.discard").enabled
+    assert not driver.observe(object_name="fluxdep.filter.published").visible
+
+    driver.select_tab("Spectra")
+    driver.screenshot(tmp_path / "03-spectra.png")
+    assert driver.tabs("Spectra").current == "Spectra"
+    driver.select_tab("Fit")
+    qt_until(preview_ready, label="Filter preview after reattaching the draft")
+    driver.screenshot(tmp_path / "04-return-to-draft.png")
+    assert driver.observe(object_name="fluxdep.picker.finish").enabled
+
+    driver.click(object_name="fluxdep.picker.finish")
+    driver.screenshot(tmp_path / "05-finished.png")
+    assert driver.observe(object_name="fluxdep.filter.published").visible
+    assert driver.observe(object_name="fluxdep.filter.edit").enabled
+    assert not driver.observe(object_name="fluxdep.filter.discard").enabled
 
 
 def test_published_view_follows_a_new_publication(panel):
@@ -210,7 +211,7 @@ def test_published_view_follows_a_new_publication(panel):
     assert _shows_published_masks(widget, ctrl)
 
 
-def test_holder_edit_opens_a_session_and_leaving_filter_keeps_its_draft(window):
+def test_edit_opens_a_session_and_leaving_filter_keeps_its_draft(window):
     view, ctrl = window
     show_page(view, "fit")
     panel = fit_panel(view)
@@ -227,7 +228,7 @@ def test_holder_edit_opens_a_session_and_leaving_filter_keeps_its_draft(window):
     )
     draft = context.session.snapshot().selected.tolist()
 
-    # A programmatic switch (as an agent's search does) leaves Filter.
+    # A programmatic stage switch also leaves Filter.
     panel.show_tab("search")
     assert _selectors(panel) == []
     assert ctrl.interactive.current_cross_selection() is context
@@ -280,60 +281,6 @@ def test_finish_publishes_the_draft_and_returns_to_the_published_view(panel):
     assert _shows_published_masks(widget, ctrl)
 
 
-def test_non_holder_views_the_agent_filter_but_cannot_edit_or_discard(window):
-    view, ctrl = window
-    ctrl.control_identity.connect("a", "flux-agent", "owner")
-    with ctrl.bus.origin(EventOrigin(kind="agent")):
-        context = ctrl.interactive.begin_cross_selection()
-    show_page(view, "fit")
-    panel = fit_panel(view)
-    assert panel is not None and panel.current_tab == "filter"
-    (selector,) = _selectors(panel)
-    assert not picker_button(selector, "finish").isEnabled()
-    assert not filter_button(panel, "edit").isEnabled()
-    discard = filter_button(panel, "discard")
-    assert not discard.isEnabled()
-    discard.click()
-    assert ctrl.interactive.current_cross_selection() is context
-    show_page(view, "spectra")
-    assert _selectors(panel) == []
-    assert ctrl.interactive.current_cross_selection() is context
-
-
-@pytest.mark.parametrize("close_action", ["cancel", "finish"])
-def test_non_holder_filter_restores_publication_after_external_close(
-    window, tmp_path, close_action
-):
-    view, ctrl = window
-    ctrl.set_selection(np.array([True, False, True, False]))
-    ctrl.control_identity.connect("a", "flux-agent", "owner")
-    with ctrl.bus.origin(EventOrigin(kind="agent")):
-        ctrl.interactive.begin_cross_selection()
-    driver = ComponentDriver(view)
-    driver.select_tab("Fit")
-    driver.screenshot(tmp_path / "filter-agent-draft.png")
-    assert not driver.observe(object_name="fluxdep.filter.edit").enabled
-    assert not driver.observe(object_name="fluxdep.filter.discard").enabled
-    assert not driver.observe(object_name="fluxdep.filter.published").visible
-
-    # The external holder closes its context while Local stays on Filter.
-    with ctrl.bus.origin(EventOrigin(kind="agent")):
-        if close_action == "cancel":
-            ctrl.interactive.cancel_selection()
-        else:
-            ctrl.interactive.finish_cross_selection()
-
-    driver.screenshot(tmp_path / "filter-external-close.png")
-    assert driver.tabs("Fit").current == "Fit"
-    assert driver.observe(object_name="fluxdep.fit.stage.filter").checked
-    assert driver.observe(object_name="fluxdep.filter.published").visible
-    assert not driver.observe(object_name="fluxdep.filter.edit").enabled
-    assert not driver.observe(object_name="fluxdep.filter.discard").enabled
-    assert [(axis.xlabel, axis.ylabel) for axis in driver.plots().axes] == [
-        ("Flux", "Frequency (GHz)")
-    ]
-
-
 def test_edit_without_points_stays_disabled(qapp):
     from zcu_tools.gui.app.fluxdep.state import FluxDepState
 
@@ -384,13 +331,11 @@ def test_search_stays_shown_but_disabled_when_it_locks_later(panel):
     ctrl.set_selection(np.array([True, True, True, True]))
     click_fit_stage(widget, "search")
     assert _search_inputs_enabled(widget) == (True, True)
-    # An agent's Filter draft locks Search; the user keeps seeing Search.
-    with ctrl.bus.origin(EventOrigin(kind="agent")):
-        ctrl.interactive.begin_cross_selection()
+    # A Filter draft locks Search; the user keeps seeing Search.
+    ctrl.interactive.begin_cross_selection()
     assert widget.current_tab == "search"
     assert _search_inputs_enabled(widget) == (False, False)
-    with ctrl.bus.origin(EventOrigin(kind="agent")):
-        ctrl.interactive.cancel_selection()
+    ctrl.interactive.cancel_selection()
     assert _search_inputs_enabled(widget) == (True, True)
     # New points for b drop its mask: Search locks again, still shown.
     ctrl.set_points("b", np.array([0.8]), np.array([4.8]))
@@ -408,33 +353,10 @@ def test_show_stays_shown_with_display_disabled_while_locked(
     ctrl.set_selection(np.array([True, True, True, True]))
     _record_fit(ctrl, search_database_hdf5)
     assert _show_inputs_enabled(widget) == (True, True)
-    with ctrl.bus.origin(EventOrigin(kind="agent")):
-        ctrl.interactive.begin_cross_selection()
+    ctrl.interactive.begin_cross_selection()
     assert widget.current_tab == "show"
     assert _show_inputs_enabled(widget) == (False, False)
     # The toolbar only moves this viewer's view of the drawing.
     assert named(widget, QToolBar, "fluxdep.show.toolbar").isEnabled()
-    with ctrl.bus.origin(EventOrigin(kind="agent")):
-        ctrl.interactive.cancel_selection()
+    ctrl.interactive.cancel_selection()
     assert _show_inputs_enabled(widget) == (True, True)
-
-
-def test_an_unlocked_stage_still_follows_control_authority(
-    window, search_database_hdf5
-):
-    view, ctrl = window
-    ctrl.set_selection(np.array([True, True, True, True]))
-    _record_fit(ctrl, search_database_hdf5)
-    show_page(view, "fit")
-    panel = fit_panel(view)
-    assert panel is not None
-    click_fit_stage(panel, "search")
-    ctrl.control_identity.connect("a", "flux-agent", "owner")
-    assert fit_stage_status(panel, "search") == "done"
-    assert _search_inputs_enabled(panel) == (False, False)
-    click_fit_stage(panel, "show")
-    assert _show_inputs_enabled(panel) == (False, False)
-    ctrl.control_identity.reclaim_local()
-    assert _show_inputs_enabled(panel) == (True, True)
-    click_fit_stage(panel, "search")
-    assert _search_inputs_enabled(panel) == (True, True)

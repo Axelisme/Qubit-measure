@@ -18,7 +18,7 @@ from .state import AlignmentPublication
 
 @dataclass(frozen=True)
 class FluxWritebackReceipt:
-    """Independent component or dataset export outcome shared by GUI/RPC/MCP.
+    """Independent outcome for component calibration or dataset predictor export.
 
     status is 'written' when the component plan supplies calibration fields or
     the dataset predictor is written, otherwise 'skipped'. Each outcome has its

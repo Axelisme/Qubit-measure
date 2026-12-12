@@ -1,4 +1,4 @@
-"""App-owned database search lifecycle shared by GUI and remote callers."""
+"""App-owned database search lifecycle for the Fit page."""
 
 from __future__ import annotations
 
@@ -18,7 +18,6 @@ from zcu_tools.gui.app.fluxdep.state import (
 )
 from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputError
 from zcu_tools.gui.session.operation_handles import (
-    AwaitResult,
     OperationHandles,
     OperationOutcome,
 )
@@ -64,8 +63,7 @@ class FluxDepSearchRuntime:
 
 class FluxDepSearchOwner:
     """Single-flight search command surface. Mutation and current/result queries
-    require the State-owner thread. outcome/await_outcome are thread-safe handle
-    queries; await_outcome rejects the owner to avoid blocking delivery.
+    require the State-owner thread. outcome is a thread-safe handle query.
     """
 
     def __init__(
@@ -226,22 +224,6 @@ class FluxDepSearchOwner:
         """
         try:
             return self._handles.known_outcome(token)
-        except KeyError as exc:
-            raise InvalidInputError(
-                f"unknown search operation {token}", reason_code="unknown_operation"
-            ) from exc
-
-    def await_outcome(self, token: int, timeout: float) -> AwaitResult:
-        """Wait off-owner for one known token. Timeout does not cancel.
-
-        Owner calls raise RuntimeError; unknown/evicted tokens raise
-        InvalidInputError (unknown_operation), preserving the lookup cause.
-        timeout is seconds, with the shared handle wait semantics.
-        """
-        if self._owner.is_owner_thread():
-            raise RuntimeError("cannot await search on the owner thread")
-        try:
-            return self._handles.await_known_outcome(token, timeout)
         except KeyError as exc:
             raise InvalidInputError(
                 f"unknown search operation {token}", reason_code="unknown_operation"

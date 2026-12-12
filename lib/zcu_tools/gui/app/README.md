@@ -11,8 +11,9 @@
 | [dispersive](dispersive/README.md) | 讀取光譜與 predictor，擬合並匯出 dispersive 參數。 |
 | [analysis_project](analysis_project/README.md) | 為 fluxdep 與 dispersive 開啟既有 ResultEntry，選取 fluxonium component，提供共用來源選擇。 |
 
-各 app 的 Controller 接收 UI 與 remote 命令，將操作交給同一組 application owners。
-State 保存已提交的 app 狀態，UI 與 remote 各自投影結果。
+各 app 的 Controller 接收 UI 命令，將操作交給 application owners。
+只有 measure 額外透過 remote 接收命令，重用同一組 owners。
+State 保存已提交的 app 狀態，各前端投影結果。
 具體實驗與 lab 定義由 repo 根目錄的 `apps/` 組合根注入，框架不反向 import `zcu_lab`。
 
 ## 共用接縫

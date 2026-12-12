@@ -1,10 +1,11 @@
 """Nullable parameter declarations through schema and in-process dispatch."""
 
 import json
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 import pytest
+from zcu_tools.gui.control_identity import ControlIdentity
 from zcu_tools.gui.event_bus import BaseEventBus
 from zcu_tools.gui.remote.control_service import RemoteAppSpec, RemoteControlServiceBase
 from zcu_tools.gui.remote.errors import ErrorCode, RemoteError
@@ -12,6 +13,8 @@ from zcu_tools.gui.remote.method_spec import MethodSpec, build_method_registry
 from zcu_tools.gui.remote.param_spec import JsonType, ParamSpec, build_input_schema
 from zcu_tools.gui.remote.rpc_endpoint import ClientLink, ControlOptions
 from zcu_tools.gui.remote.wire import Request
+
+from tests.gui._remote_fakes import ImmediateOwnerScheduler
 
 
 @pytest.mark.parametrize(
@@ -57,19 +60,6 @@ def test_nullable_schema_preserves_enum_and_untyped_json() -> None:
     assert json_schema["properties"]["base"] == {}
 
 
-class ImmediateOwnerScheduler:
-    """Deliver synthetic dispatch on the calling owner thread."""
-
-    def is_owner_thread(self) -> bool:
-        return True
-
-    def post(self, callback: Callable[[], None]) -> None:
-        callback()
-
-    def call[T](self, callback: Callable[[], T]) -> T:
-        return callback()
-
-
 @dataclass
 class HandlerState:
     bus: BaseEventBus = field(default_factory=BaseEventBus)
@@ -111,11 +101,13 @@ def test_dispatch_nullable_base_distinguishes_absence_null_and_wrong_type() -> N
                                 nullable=True,
                             ),
                         ),
+                        readonly=True,
                     )
                 },
             ),
         ),
         owner_scheduler=ImmediateOwnerScheduler(),
+        control_identity=ControlIdentity(),
     )
     link = ClientLink("nullable-test", token_required=False)
     service.on_client_open(link)

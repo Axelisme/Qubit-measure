@@ -1,10 +1,8 @@
 """Controller — the dispersive-fit-gui façade.
 
-Holds the State + EventBus and the domain services, and is the single command
-surface for both Views (the Qt MainWindow and the read-only RemoteControlAdapter).
-Services stay pure (they read/write State and bump versions, Qt-free,
-independently testable); the Controller calls a service and then emits the
-corresponding EventBus event so Views can react.
+Holds State, EventBus and the domain services, and accepts commands from the
+Qt MainWindow. Services read and write State without Qt; the Controller calls
+a service and then emits the corresponding event so the view can react.
 
 It has only the dispersive single-flow pipeline actions: load fit inputs from
 an entry predictor → load a one-tone spectrum → preprocess → manually tune g & bare_rf
@@ -111,7 +109,7 @@ class Controller(BaseController[DispersiveState, EventBus]):
         self._emit(PreprocessChangedPayload())
 
     def preprocess(self) -> PreprocessResult:
-        """Compute + record inline (RPC / convenience path, main thread)."""
+        """Compute and record preprocessing inline on the State owner thread."""
         result = self._preprocess.preprocess()
         self._invalidate_predictor()
         self._emit(PreprocessChangedPayload())

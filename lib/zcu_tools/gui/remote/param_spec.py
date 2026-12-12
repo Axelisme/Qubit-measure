@@ -182,9 +182,8 @@ class ParamSpec:
     required: bool = True
     default: object = None
     description: str = ""
-    # When True the param is validated and reaches the handler as usual, but is
-    # omitted from the MCP inputSchema — a wire-only param the mcp layer fills
-    # (e.g. ``expected_versions``), never surfaced to the agent.
+    # When True, validate and pass this wire parameter to the handler as usual,
+    # but omit it from the agent-facing MCP inputSchema.
     mcp_hidden: bool = False
     enum: tuple[str, ...] | None = None
     # ARRAY schema element kind, not element validation. Other kinds keep string.

@@ -45,14 +45,30 @@ DEFAULT_CONTROL_TOKEN_HELP = "Shared auth token required by remote-control clien
 def add_runtime_cli_options(
     parser: argparse.ArgumentParser,
     *,
-    control_port_help: str,
     no_log_help: str = DEFAULT_NO_LOG_HELP,
     log_file_help: str = DEFAULT_LOG_FILE_HELP,
+) -> None:
+    """Add --no-log and --log-file to parser, with optional help text overrides.
+
+    The parser raises an argument conflict if either flag is already defined.
+    """
+    parser.add_argument("--no-log", action="store_true", help=no_log_help)
+    parser.add_argument("--log-file", type=str, default=None, help=log_file_help)
+
+
+def add_control_cli_options(
+    parser: argparse.ArgumentParser,
+    *,
+    control_port_help: str,
     control_token_help: str = DEFAULT_CONTROL_TOKEN_HELP,
     allow_external: bool = False,
 ) -> None:
-    """Add common process-runtime flags to a GUI launcher parser."""
-    parser.add_argument("--no-log", action="store_true", help=no_log_help)
+    """Add remote-control flags to parser for an app that supports control.
+
+    Supply help text for the app's port policy and optionally override the
+    token help. With allow_external, also offer a flag for non-loopback binds.
+    The parser raises an argument conflict for flags already defined.
+    """
     parser.add_argument(
         "--no-control", action="store_true", help=DEFAULT_NO_CONTROL_HELP
     )
@@ -74,12 +90,6 @@ def add_runtime_cli_options(
             action="store_true",
             help="Bind the control socket to 0.0.0.0 (requires --control-token).",
         )
-    parser.add_argument(
-        "--log-file",
-        type=str,
-        default=None,
-        help=log_file_help,
-    )
 
 
 def runtime_options_from_args(
@@ -103,6 +113,7 @@ def runtime_options_from_args(
 
 
 __all__ = [
+    "add_control_cli_options",
     "add_runtime_cli_options",
     "runtime_options_from_args",
     "select_startup_script",

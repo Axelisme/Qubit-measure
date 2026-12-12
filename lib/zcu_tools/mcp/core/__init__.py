@@ -1,9 +1,7 @@
-"""Shared MCP transport for the zcu_tools MCP servers.
+"""Transport and tool infrastructure for the Measure MCP server.
 
-``bridge`` holds the stdio JSON-RPC protocol loop, the ``McpBridge`` client (socket
-+ RID routing + GUI-subprocess lifecycle), and the tool-generation helpers — the
-plumbing every server under ``zcu_tools.mcp.*`` runs on. It consumes the
-app-agnostic wire primitives (``param_spec`` / ``method_spec``) from
-``zcu_tools.gui.remote``, the shared remote layer the GUI's own RPC endpoint uses
-too; ``mcp`` is a consumer of that layer, not a leaf.
+``bridge`` owns TCP request/reply routing and the GUI subprocess lifecycle.
+``stdio_server`` owns tool generation and the JSON-RPC loop with the MCP host.
+Both consume wire primitives from ``zcu_tools.gui.remote``, which also owns the
+GUI's RPC endpoint.
 """

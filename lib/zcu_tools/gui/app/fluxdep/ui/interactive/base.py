@@ -54,9 +54,7 @@ class InteractiveMplWidget(QWidget):
         self.figure = Figure(figsize=(8, 5))
         self.canvas = FigureCanvasQTAgg(self.figure)
 
-        self._editable = True
         controls = QWidget()
-        self._controls = controls
         column = QVBoxLayout(controls)
         self.controls_layout = QVBoxLayout()
         column.addLayout(self.controls_layout)
@@ -86,16 +84,6 @@ class InteractiveMplWidget(QWidget):
         self.canvas.mpl_connect("button_press_event", self._dispatch_press)
         self.canvas.mpl_connect("motion_notify_event", self._dispatch_move)
         self.canvas.mpl_connect("button_release_event", self._dispatch_release)
-
-    def set_editable(self, *, editable: bool) -> None:
-        """Gate controls and domain gestures, leaving canvas viewing available."""
-        self._editable = editable
-        self._controls.setEnabled(editable)
-        if not editable:
-            self.cancel_pointer_preview()
-
-    def cancel_pointer_preview(self) -> None:
-        """Discard presentation-only input when authority changes mid-gesture."""
 
     def add_labelled(self, name: str, action: str, control: QWidget) -> None:
         """Append a visible label for control, then control, to controls_layout.
@@ -143,13 +131,12 @@ class InteractiveMplWidget(QWidget):
     # --- dispatch (filter to in-axes events) -----------------------------
 
     def _dispatch_press(self, event: MouseEvent) -> None:
-        if self._editable and event.inaxes is not None:
+        if event.inaxes is not None:
             self.on_press(event)
 
     def _dispatch_move(self, event: MouseEvent) -> None:
-        if self._editable and event.inaxes is not None:
+        if event.inaxes is not None:
             self.on_move(event)
 
     def _dispatch_release(self, event: MouseEvent) -> None:
-        if self._editable:
-            self.on_release(event)
+        self.on_release(event)

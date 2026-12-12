@@ -10,11 +10,11 @@ status: accepted
 
 GUI 使用者與 agent 寫入同一份 application state。若每條連線維護 seen map、宣告 resource dependencies、比對 cfg revision，caller 就得在每次寫入前建立完整觀察。這仍沒有告訴使用者現在誰在控制。
 
-Measure 與 fluxdep 使用單一 holder。非 holder 不能送業務命令，holder 不必再以版本比對證明資料沒有被另一個控制身份修改。GUI 指示燈顯示控制身份，使用者明確收回或解鎖。Dispersive 的 remote 仍只讀，不接入這套控制身份。
+Measure 使用單一 holder。非 holder 不能送業務命令，holder 不必再以版本比對證明資料沒有被另一個控制身份修改。GUI 指示燈顯示控制身份，使用者明確收回或解鎖。
 
 ## Owner 與身份
 
-各 app 的 `Controller.control_identity` 持有共用、Qt-free 的 `ControlIdentity`。Qt frontend 與 remote 讀同一投影。狀態轉移與命令入口在 application owner loop 序列化；RPC 排入 queue 不代表獲准，執行時才查 holder。
+Measure 的 `Controller.control_identity` 持有共用、Qt-free 的 `ControlIdentity`。Qt frontend 與 remote 讀同一投影。狀態轉移與命令入口在 application owner loop 序列化；RPC 排入 queue 不代表獲准，執行時才查 holder。
 
 `holder` 初始為 `gui`，Remote 為 `rpc:<label>`。`locked` 表示 Local 禁止 agent 取得；`online` 表示 holder 在線，Local 永遠在線。任一相同 label 的已初始化連線在線，Remote 就在線。`me` 只在呼叫 socket 是 owner mode 且 label 與 holder 相同時為 true。
 
@@ -49,7 +49,7 @@ Label 是信任 LAN 上的控制身份，不是 authentication credential。同�
 
 RPC 預設要求 holder。Method 明確宣告 `readonly=True` 才允許 observer 呼叫；`control.*` 與 `rpc.catalog` 是管理例外。讀寫混合的 `tab.interact` 包含純讀在內仍要求 holder。通過 authority 後，命令才進入既有 domain、busy、capability 與輸入檢查。
 
-Remote 時，GUI 停用欄位與寫入容器，不改變子元件原本的 busy／valid／input-open gate。純檢視、縮放、捲動、截圖、Log Browser 及 Inspect 只讀照常可用。Fluxdep spectrum 清單只切換顯示，非 holder 也能使用。切換不建立、提交或取消 context，也不改業務輸入版本。已有草稿顯示同一份 context，非 holder 只能讀；沒有草稿則顯示已發布資料。本機 holder 點譜的開 picker 意圖是另一步寫入，經既有 holder gate 執行。Readonly render RPC 不建立 picker。開 picker、Filter 切換、search cancel 與 interactive cancel 仍屬寫入，Remote 時須先收回。
+Remote 時，GUI 停用欄位與寫入容器，不改變子元件原本的 busy／valid／input-open gate。純檢視、縮放、捲動、截圖、Log Browser 及 Inspect 只讀照常可用。
 
 主視窗是唯一的 Qt 控制狀態訂閱者。`set_writable(bool)` 設定主窗的寫入按鈕與選單，並推送給開著的 tab／view。Measure 同時推送給仍開著的 Entry、SoC、Devices、Inspect、ARB Waveforms 與 Predictor。新 view 建立時套用當下狀態。Tab、interactive frontend、component tree 與 dialog 不訂閱 authority，也不為 authority 管理解除綁定或覆寫 `deleteLater`。
 
@@ -67,7 +67,7 @@ Measure 的無需回答錯誤通知見 [Measure UI README](../../lib/zcu_tools/g
 
 Wire 仍交付同一診斷，見 [[0068]]；呈現方式不改變 operation 的結果或取消契約。
 
-Measure 量測 Stop 與 device operation Stop 在 Remote 仍可按。按下先收回成 Local 鎖定，再請求取消。嵌入 measure GUI 的 workflow Stop 同此規則（2026-10-22 advisor 代裁，待使用者確認）。Stop 是僅有的自動收回入口，取消不代表硬體已停止。Remote 關主窗先確認，拒絕不開始 teardown，接受沿既有 shutdown／cancel／cleanup 契約，不另加 reclaim。Fluxdep 沒有硬體緊急 Stop。
+Measure 量測 Stop 與 device operation Stop 在 Remote 仍可按。按下先收回成 Local 鎖定，再請求取消。嵌入 measure GUI 的 workflow Stop 同此規則（2026-10-22 advisor 代裁，待使用者確認）。Stop 是僅有的自動收回入口，取消不代表硬體已停止。Remote 關主窗先確認，拒絕不開始 teardown，接受沿既有 shutdown／cancel／cleanup 契約，不另加 reclaim。
 
 ### Measure Predictor
 

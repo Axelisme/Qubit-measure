@@ -473,7 +473,7 @@ Reconnect to change identity. Label is a trusted LAN identity, not a credential.
 
 Unmarked methods require holder at owner-loop execution, before domain effects and existing domain guards. `tab.interact` remains unmarked, including reads.
 A `not_holder` error includes `{holder, locked, online}`. `operation.await` is
-readonly; a new holder can cancel accepted work. Measure and Fluxdep share this authority; Dispersive stays readonly.
+readonly; a new holder can cancel accepted work.
 Cfg commands use current inputs without refs. See ADR-0070 for authority and GUI gates.
 
 Normal handlers run on the State owner thread through the injected `OwnerScheduler`.

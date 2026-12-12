@@ -12,32 +12,6 @@
         "mcp_servers/measure.py"
       ],
       "exposure": "deferred"
-    },
-    "fluxdep-gui": {
-      "command": "uv",
-      "args": [
-        "run",
-        "--directory",
-        ".",
-        "--no-sync",
-        "--",
-        "python",
-        "mcp_servers/fluxdep.py"
-      ],
-      "exposure": "deferred"
-    },
-    "dispersive-gui": {
-      "command": "uv",
-      "args": [
-        "run",
-        "--directory",
-        ".",
-        "--no-sync",
-        "--",
-        "python",
-        "mcp_servers/dispersive.py"
-      ],
-      "exposure": "deferred"
     }
   }
 }

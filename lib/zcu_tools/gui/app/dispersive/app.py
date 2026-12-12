@@ -4,10 +4,6 @@ Wires State + Controller + MainWindow behind the shared GUI process runtime. Lik
 fluxdep-gui there is no registry/role-catalog and no session-restore caretaker:
 the tool starts fresh with an entry target, predictor and one-tone hdf5.
 Export writes the entry dispersive artifact and kind-declared global fields.
-
-When ``control`` is given, a read-only ``RemoteControlAdapter`` is started so an
-automation agent (or the MCP server) can *observe* the GUI over TCP; it is stopped
-on the Qt main thread when the app quits.
 """
 
 from __future__ import annotations
@@ -33,7 +29,6 @@ class DispersiveGuiBehavior(GuiRuntimeBehavior):
     spec = GuiRuntimeSpec(
         app_name="dispersive",
         app_slug="dispersive",
-        default_control_port=8767,
     )
 
     def __init__(
@@ -56,6 +51,13 @@ class DispersiveGuiBehavior(GuiRuntimeBehavior):
         self._project_root = str(Path(selection.project_root).resolve())
 
     def assemble(self, control: ControlOptions | None) -> GuiAssembly:
+        """Build the local controller and window on the Qt thread.
+
+        Pass None for control. Non-None control options raise ValueError before
+        assembly. Window construction errors propagate.
+        """
+        if control is not None:
+            raise ValueError(f"{self.spec.app_name} does not support remote control")
         from zcu_tools.gui.app.dispersive.controller import Controller
         from zcu_tools.gui.app.dispersive.event_bus import EventBus
         from zcu_tools.gui.app.dispersive.state import DispersiveState
@@ -67,21 +69,7 @@ class DispersiveGuiBehavior(GuiRuntimeBehavior):
             project_root=self._project_root,
         )
         window = MainWindow(ctrl)
-        adapter = None
-        if control is not None:
-            from zcu_tools.gui.app.dispersive.remote.service import (
-                RemoteControlAdapter,
-            )
-            from zcu_tools.gui.session.adapters.qt_owner_scheduler import (
-                QtOwnerScheduler,
-            )
-
-            adapter = RemoteControlAdapter(
-                ctrl,
-                control,
-                owner_scheduler=QtOwnerScheduler(),
-            )
-        return GuiAssembly(controller=ctrl, window=window, control_adapter=adapter)
+        return GuiAssembly(controller=ctrl, window=window)
 
 
 __all__ = ["DispersiveGuiBehavior"]

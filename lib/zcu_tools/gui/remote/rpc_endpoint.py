@@ -87,9 +87,8 @@ class ControlOptions:
     advertised via session discovery), while an explicitly-requested ``--control-port
     N`` that is busy fast-fails — pinning a port means the user wants *that* port.
 
-    ``app_slug`` is the stable per-app discovery key (e.g. ``measure`` /
-    ``fluxdep``), shared by the GUI writer and the MCP reader. Empty means the
-    session is not advertised (no discovery file written).
+    ``app_slug`` is the stable discovery key (``measure`` for Measure), shared
+    by the GUI writer and MCP reader. Empty means no discovery file is written.
     """
 
     port: int
