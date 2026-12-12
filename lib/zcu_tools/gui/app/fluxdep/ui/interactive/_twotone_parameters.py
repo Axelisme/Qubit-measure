@@ -9,6 +9,11 @@ from typing import Literal
 
 from qtpy import QtCore, QtWidgets
 
+from zcu_tools.analysis.fluxdep.twotone import (
+    exponent_to_nfa,
+    nfa_exponent_bounds,
+    nfa_to_exponent,
+)
 from zcu_tools.analysis.fluxdep.twotone_detect import (
     MergeParams,
     PeakSourceParams,
@@ -227,22 +232,14 @@ class TwoToneParameterPanel(QtWidgets.QWidget):
             self._reject(ValueError(f"{field.accessibleName()}: {exc}"))
 
     def _edit_nfa(self, source: _Source, exponent: float) -> None:
-        try:
-            nfa = 10.0**-exponent
-        except OverflowError:
-            nfa = math.inf  # The detector reports the spectrum-specific upper bound.
-        self._change_nfa(source, nfa)
+        result = self._source_detection(source)
+        if result is not None:
+            self._change_nfa(source, exponent_to_nfa(exponent, result.tests))
 
     def _edit_threshold(self, source: _Source, threshold: float) -> None:
         result = self._source_detection(source)
-        if result is None:
-            return
-        if not math.isfinite(threshold) or threshold < 0:
-            raise ValueError("Enter a finite, nonnegative threshold")
-        nfa = min(
-            result.tests, math.exp(math.log(result.tests) - threshold * threshold)
-        )
-        self._change_nfa(source, result.tests if threshold == 0 else nfa)
+        if result is not None:
+            self._change_nfa(source, result.nfa_for_threshold(threshold))
 
     def _change_nfa(self, source: _Source, nfa: float) -> None:
         peaks = self._peaks(source)
@@ -306,12 +303,12 @@ class TwoToneParameterPanel(QtWidgets.QWidget):
         key = f"source{source}"
         peaks = self._peaks(source)
         result = self._source_detection(source)
-        exponent = -math.log10(peaks.nfa) if 0 < peaks.nfa < math.inf else None
-        self._set_field(f"{key}_nfa", 0.0 if exponent == 0 else exponent)
-        threshold = (
-            result.threshold if result is not None and result.tests > 0 else None
-        )
-        self._set_field(f"{key}_threshold", threshold)
+        exponent = nfa_to_exponent(peaks.nfa)
+        min_x, max_x = nfa_exponent_bounds(result.tests if result is not None else 0)
+        # Round-trip the bounds; rounding a displayed endpoint could put it outside.
+        self._set_field(f"{key}_nfa", exponent, exact=exponent in (min_x, max_x))
+        threshold = _shown_threshold(result, peaks.nfa)
+        self._set_field(f"{key}_threshold", threshold, exact=exponent == max_x)
         prominence = peaks.prominence
         if (
             prominence is None
@@ -329,18 +326,34 @@ class TwoToneParameterPanel(QtWidgets.QWidget):
         self._points[key].setText("— pts" if points is None else f"{points} pts")
 
     def _set_field(
-        self, key: str, value: float | int | None, *, placeholder: str = ""
+        self,
+        key: str,
+        value: float | int | None,
+        *,
+        placeholder: str = "",
+        exact: bool = False,
     ) -> None:
         field = self._fields[key]
-        text = (
-            ""
-            if value is None
-            else format(value, ".8g" if isinstance(value, float) else "d")
-        )
+        if value is None:
+            text = ""
+        elif isinstance(value, float) and not exact:
+            text = format(value, ".8g")
+        else:
+            text = str(value)
         with QtCore.QSignalBlocker(field):
             field.setPlaceholderText(placeholder)
             field.setText(text)
             field.setModified(False)
+
+
+def _shown_threshold(result: SourceDetection | None, nfa: float) -> float | None:
+    if result is None or result.tests == 0:
+        return None
+    try:
+        return result.threshold_for_nfa(nfa)
+    except ValueError:
+        # The committed NFA can be valid on a grid not yet projected.
+        return None
 
 
 def _optional_float(text: str) -> float | None:

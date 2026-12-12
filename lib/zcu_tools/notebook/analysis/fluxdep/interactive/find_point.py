@@ -1,14 +1,14 @@
 from __future__ import annotations
 
-import math
 from dataclasses import replace
+from functools import partial
+from typing import Literal
 
 import ipywidgets as widgets
 import matplotlib.pyplot as plt
 import numpy as np
 from IPython.display import clear_output, display
 from matplotlib.backend_bases import MouseEvent
-from matplotlib.colors import Normalize
 from numpy.typing import NDArray
 
 from zcu_tools.analysis.fluxdep.line_state import FluxPickInputs
@@ -20,41 +20,36 @@ from zcu_tools.analysis.fluxdep.stroke import (
 )
 from zcu_tools.analysis.fluxdep.twotone import (
     TwoTonePickState,
-    TwoTonePickView,
+    exponent_to_nfa,
     fill_twotone_state,
     make_twotone_state,
+    nfa_exponent_bounds,
+    nfa_to_exponent,
     project_twotone_pick,
     set_twotone_settings,
     stroke_twotone_state,
 )
 from zcu_tools.analysis.fluxdep.twotone_detect import (
-    SourceDetection,
     TwoToneDetectorParams,
     TwoToneInputs,
 )
-from zcu_tools.plotting.fluxdep.twotone import TwoTonePickDisplay
+from zcu_tools.plotting.fluxdep.twotone import TwoTonePickDisplay, TwoTonePickPlot
 
 _DEFAULT_PARAMS = TwoToneDetectorParams()
+_DISPLAY = TwoTonePickDisplay(signal="z")
 
 
 def _nfa_editor(label: str, nfa: float, tests: float) -> widgets.BoundedFloatText:
-    exponent = -math.log10(nfa)
+    exponent = nfa_to_exponent(nfa)
+    minimum, maximum = nfa_exponent_bounds(tests)
     return widgets.BoundedFloatText(
         description=f"{label} NFA = 10^-x",
         value=exponent,
-        min=-math.log10(tests) if tests else exponent,
-        max=-math.log10(math.ulp(0.0)),
+        min=minimum,
+        max=maximum,
         disabled=tests == 0,
         style={"description_width": "initial"},
     )
-
-
-def _color_limits(source: SourceDetection) -> tuple[float, float]:
-    bottom, top = TwoTonePickDisplay.default_value_range(source)
-    if bottom >= top:
-        # Nonpositive prominence leaves no gray band below the height threshold.
-        bottom = float(np.nextafter(np.float32(top), np.float32(-np.inf)))
-    return bottom, top
 
 
 class InteractiveFindPoints:
@@ -84,12 +79,13 @@ class InteractiveFindPoints:
         self._finished = False
 
         with plt.ioff():
-            self._figure, self._axes = plt.subplots()
+            self._figure = plt.figure()
         canvas = self._figure.canvas
         if not isinstance(canvas, widgets.Widget):
             plt.close(self._figure)
             raise RuntimeError("InteractiveFindPoints requires %matplotlib widget")
-        self._init_plot(self._view)
+        self._plot = TwoTonePickPlot(self._figure, self._inputs)
+        self._plot.show_state(self._view, _DISPLAY)
         self._controls = self._init_controls()
         self._press_id = canvas.mpl_connect("button_press_event", self._on_press)
         self._panel = widgets.VBox([self._controls, canvas])
@@ -104,6 +100,8 @@ class InteractiveFindPoints:
         self._source2_nfa = _nfa_editor(
             "Source 2", params.source2.peaks.nfa, detection.source2.tests
         )
+        self._on_source1_nfa = partial(self._on_nfa, 1)
+        self._on_source2_nfa = partial(self._on_nfa, 2)
         self._source1_nfa.observe(self._on_source1_nfa, names="value")
         self._source2_nfa.observe(self._on_source2_nfa, names="value")
 
@@ -133,65 +131,28 @@ class InteractiveFindPoints:
         )
         return widgets.VBox([nfas, brush])
 
-    def _init_plot(self, view: TwoTonePickView) -> None:
-        spectrum = self._inputs.spectrum
-        bottom, top = _color_limits(view.detection.source1)
-        self._background = self._axes.pcolormesh(
-            spectrum.dev_values,
-            spectrum.freqs,
-            view.detection.z_magnitude.T,
-            shading="nearest",
-            cmap="gray_r",
-            norm=Normalize(vmin=bottom, vmax=top, clip=True),
-        )
-        self._axes.set(xlabel="Device value", ylabel="Frequency (GHz)")
-        self._points = (
-            self._axes.scatter([], [], color="#f47230", s=2),
-            self._axes.scatter([], [], color="#257de0", s=2),
-        )
-        self._draw_points(view)
-
-    def _draw_points(self, view: TwoTonePickView) -> None:
-        sources = view.detection.source1, view.detection.source2
-        for artist, source in zip(self._points, sources, strict=True):
-            points = source.points
-            keep = view.state.mask[points.trace, points.freq_index]
-            artist.set_offsets(
-                np.column_stack((points.dev_values[keep], points.freqs[keep]))
-            )
-
     def _update(self, state: TwoTonePickState) -> None:
         view = project_twotone_pick(self._inputs, state)
         self._state, self._view = state, view
-        self._background.set_clim(*_color_limits(view.detection.source1))
-        self._draw_points(view)
+        self._plot.show_state(view, _DISPLAY)
         self._figure.canvas.draw_idle()
 
-    def _on_source1_nfa(self, _change: object) -> None:
+    def _on_nfa(self, source: Literal[1, 2], _change: object) -> None:
         params = self._state.params
-        tests = self._view.detection.source1.tests
-        # Rounding the exponent back can overshoot the permitted upper NFA.
-        nfa = min(10.0 ** (-self._source1_nfa.value), tests)
-        source1 = replace(params.source1, nfa=nfa)
-        self._update(
-            set_twotone_settings(
-                self._inputs, self._state, replace(params, source1=source1)
+        detection = self._view.detection
+        if source == 1:
+            nfa = exponent_to_nfa(self._source1_nfa.value, detection.source1.tests)
+            params = replace(params, source1=replace(params.source1, nfa=nfa))
+        else:
+            nfa = exponent_to_nfa(self._source2_nfa.value, detection.source2.tests)
+            source2 = replace(
+                params.source2, peaks=replace(params.source2.peaks, nfa=nfa)
             )
-        )
-
-    def _on_source2_nfa(self, _change: object) -> None:
-        params = self._state.params
-        tests = self._view.detection.source2.tests
-        nfa = min(10.0 ** (-self._source2_nfa.value), tests)
-        source2 = replace(params.source2, peaks=replace(params.source2.peaks, nfa=nfa))
-        self._update(
-            set_twotone_settings(
-                self._inputs, self._state, replace(params, source2=source2)
-            )
-        )
+            params = replace(params, source2=source2)
+        self._update(set_twotone_settings(self._inputs, self._state, params))
 
     def _on_press(self, event: MouseEvent) -> None:
-        if event.inaxes is not self._axes or event.xdata is None or event.ydata is None:
+        if event.inaxes is None or event.xdata is None or event.ydata is None:
             return
         stroke = BrushStroke(
             (BrushPoint(event.xdata, event.ydata),),

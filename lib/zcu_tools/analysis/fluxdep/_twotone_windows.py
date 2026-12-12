@@ -35,7 +35,7 @@ def _choices_by_room() -> NDArray[np.int64]:
 
 
 @njit(cache=True)
-def _column_room(columns: int, slope: int) -> NDArray[np.int64]:
+def _column_room_histogram(columns: int, slope: int) -> NDArray[np.int64]:
     """Histogram of available steps to the left and right frequency edges."""
     hist = np.zeros((_MAX_SIDE + 1, _MAX_SIDE + 1), np.int64)
     if slope == 0:
@@ -74,8 +74,10 @@ def count_window_tests(rows: int, columns: int, max_slope: int) -> int:
     Mirrored slopes contribute equal counts because the grid is rectangular.
     """
     choices = _choices_by_room()
-    total = _count_for_slope(rows, _column_room(columns, 0), choices)
+    total = _count_for_slope(rows, _column_room_histogram(columns, 0), choices)
     limit = min(max_slope, (columns - 1) // (MIN_CELLS - 1))
     for slope in range(1, limit + 1):
-        total += 2 * _count_for_slope(rows, _column_room(columns, slope), choices)
+        total += 2 * _count_for_slope(
+            rows, _column_room_histogram(columns, slope), choices
+        )
     return total

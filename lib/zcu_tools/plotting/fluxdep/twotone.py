@@ -1,4 +1,4 @@
-"""Native device/GHz TwoTone figures shared by Qt preview and headless output."""
+"""Native device/GHz TwoTone figures for Qt, Notebook and headless output."""
 
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ from zcu_tools.analysis.fluxdep.stroke import BrushPoint
 from zcu_tools.analysis.fluxdep.twotone import (
     TwoTonePickState,
     TwoTonePickView,
+    filter_twotone_source_points,
     project_twotone_pick,
 )
 from zcu_tools.analysis.fluxdep.twotone_detect import (
@@ -32,6 +33,8 @@ from .palette import (
     ADDED_MARKER,
     REMOVED_COLOR,
     REMOVED_MARKER,
+    TWOTONE_SOURCE1_COLOR,
+    TWOTONE_SOURCE2_COLOR,
 )
 
 _PENDING_VALUE_RANGE = (0.0, 1.0)
@@ -156,10 +159,10 @@ class TwoTonePickPlot:
         self._mask.set_in_layout(False)
         self._mask.set_visible(False)
         self._source1 = self._axes.scatter(
-            [], [], s=12, color="#f47230", label="Source 1", zorder=4
+            [], [], s=12, color=TWOTONE_SOURCE1_COLOR, label="Source 1", zorder=4
         )
         self._source2 = self._axes.scatter(
-            [], [], s=12, color="#257de0", label="Source 2", zorder=4
+            [], [], s=12, color=TWOTONE_SOURCE2_COLOR, label="Source 2", zorder=4
         )
         self._added = self._axes.scatter(
             [],
@@ -203,10 +206,8 @@ class TwoTonePickPlot:
             (self._source1, view.detection.source1, display.show_source1),
             (self._source2, view.detection.source2, display.show_source2),
         ):
-            points = source.points
-            keep = state.mask[points.trace, points.freq_index]
             artist.set_offsets(
-                np.column_stack((points.dev_values[keep], points.freqs[keep]))
+                np.column_stack(filter_twotone_source_points(source.points, state.mask))
             )
             artist.set_visible(display.show_points and show)
         self._added.set_offsets(view.added_points)

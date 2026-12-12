@@ -6,7 +6,6 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
-from zcu_tools.analysis.fluxdep import twotone
 from zcu_tools.analysis.fluxdep.line_state import FluxPickInputs
 from zcu_tools.analysis.fluxdep.stroke import BrushPoint, BrushStroke
 from zcu_tools.analysis.fluxdep.twotone import (
@@ -17,8 +16,7 @@ from zcu_tools.analysis.fluxdep.twotone import (
     stroke_twotone_state,
 )
 from zcu_tools.analysis.fluxdep.twotone_detect import (
-    SourcePoints,
-    TwoToneDetection,
+    MergeParams,
     TwoToneDetectorParams,
     TwoToneInputs,
     detect_twotone,
@@ -129,57 +127,47 @@ def test_explicit_previous_snapshot_projects_inverse_undo_change(
     assert view.stroke_vertices == ()
 
 
-def test_erasing_a_winner_does_not_revive_a_merged_out_source2_point(
-    spectrum: FluxPickInputs, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    inputs = TwoToneInputs(spectrum)
-    seed = make_twotone_state(inputs)
-    detection = detect_twotone(inputs)
-    trace, winner, blocked, survivor = 0, 60, 62, 180
+def test_erasing_a_winner_does_not_revive_a_merged_out_source2_point() -> None:
+    rng = np.random.default_rng(42)
+    bins = np.arange(241, dtype=np.float64)
+    devs, freqs = np.arange(32, dtype=np.float64), 4 + bins / 1000
+    signals = rng.normal(size=(32, 241)) + 1j * rng.normal(size=(32, 241))
+    # A weak coherent line passes near a stronger line on the first eight traces.
+    signals += 2.45 * (0.8 + 0.6j) * np.exp(-0.5 * ((bins - 120) / 2.0) ** 2)
+    signals[:8] += (14 + 10j) * np.exp(-0.5 * ((bins - 95) / 1.5) ** 2)
+    inputs = TwoToneInputs(FluxPickInputs(signals, devs, freqs))
+    loose = TwoToneDetectorParams(merge=MergeParams(min_spacing_mhz=0, extent_traces=0))
+    strict = replace(loose, merge=replace(loose.merge, min_spacing_mhz=35))
+    initial = detect_twotone(inputs, strict)
 
-    def point(index: int) -> SourcePoints:
-        return SourcePoints(
-            np.array([trace], dtype=np.int64),
-            np.array([index], dtype=np.int64),
-            spectrum.dev_values[[trace]],
-            spectrum.freqs[[index]],
-        )
+    trace = 2
+    winners = initial.source1.points
+    (winner,) = winners.freq_index[
+        (winners.trace == trace) & (abs(winners.freq_index - 95) <= 2)
+    ]
+    loose_source2 = detect_twotone(inputs, loose).source2.points
+    (blocked,) = loose_source2.freq_index[
+        (loose_source2.trace == trace) & (abs(loose_source2.freq_index - 120) <= 2)
+    ]
+    strict_source2 = initial.source2.points
+    assert not np.any(
+        (strict_source2.trace == trace) & (strict_source2.freq_index == blocked)
+    )
 
-    # Model the public detector seam: a winner in the full spectrum suppresses
-    # its neighbor. Another source-2 point survives and remains selectable.
-    def merge(full: TwoToneInputs, _params: TwoToneDetectorParams) -> TwoToneDetection:
-        np.testing.assert_array_equal(full.spectrum.signals, spectrum.signals)
-        source1 = point(winner)
-        source2 = point(survivor)
-        return replace(
-            detection,
-            source1=replace(detection.source1, points=source1),
-            source2=replace(detection.source2, points=source2),
-            points=(
-                spectrum.dev_values[[trace, trace]],
-                spectrum.freqs[[winner, survivor]],
-            ),
-        )
-
-    monkeypatch.setattr(twotone, "detect_twotone", merge)
+    seed = make_twotone_state(inputs, strict)
     erased = stroke_twotone_state(
         inputs,
         seed,
         BrushStroke(
-            (
-                BrushPoint(
-                    float(spectrum.dev_values[trace]), float(spectrum.freqs[winner])
-                ),
-            ),
-            0.004,
-            "erase",
+            (BrushPoint(float(devs[trace]), float(freqs[winner])),), 0.001, "erase"
         ),
     )
-    assert not erased.mask[trace, winner]
-    assert erased.mask[trace, blocked]
+    assert not erased.mask[trace, winner] and erased.mask[trace, blocked]
 
     view = project_twotone_pick(inputs, erased)
 
-    np.testing.assert_array_equal(view.result.freqs, spectrum.freqs[[survivor]])
+    before_devs, before_freqs = initial.points
+    keep = (before_devs != devs[trace]) | (before_freqs != freqs[winner])
+    np.testing.assert_array_equal(view.result.dev_values, before_devs[keep])
+    np.testing.assert_array_equal(view.result.freqs, before_freqs[keep])
     assert view.hidden_points == 1
-    assert view.erased_cells == 1

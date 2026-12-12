@@ -124,7 +124,8 @@ picker = zf.InteractiveFindPoints(signals, dev_values, freqs)
 point_devs, point_freqs_ghz = picker.get_positions()
 ```
 
-底圖是 \|z\|。來源 1 的點是橘色，來源 2 是藍色。兩個 NFA 欄位輸入 x，NFA = 10⁻ˣ。降低 x 會提高預期誤報數並放寬取點門檻。來源沒有檢定格子時，該來源的 NFA 欄位停用。
+底圖是 \|z\|，透過與 GUI 共用的 [TwoTonePickPlot](../../../plotting/fluxdep/README.md) 呈現。來源 1 的點是橘色，來源 2 是藍色。
+兩個 NFA 欄位輸入 x，NFA = 10⁻ˣ。降低 x 會提高預期誤報數並放寬取點門檻。來源沒有檢定格子時，該來源的 NFA 欄位停用。
 筆刷預設 Erase。點一下清除附近的點，改成 Select 可刷回。Perform on All 把目前的筆刷操作套用到整張譜。
 按 Finish 結束編輯，再用 `get_positions()` 讀出點。改 NFA 不會重設選區。
 

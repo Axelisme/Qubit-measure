@@ -166,6 +166,31 @@ class SourceDetection:
     tests: float
     points: SourcePoints
 
+    def threshold_for_nfa(self, nfa: float) -> float:
+        """Convert positive NFA to a noise-unit threshold using this test count.
+
+        Raise ValueError for nonfinite/nonpositive NFA or NFA above a positive
+        test count. Return NaN if there are no tests.
+        """
+        return _nfa_threshold(nfa, self.tests, "source")
+
+    def nfa_for_threshold(self, threshold: float) -> float:
+        """Convert a noise-unit threshold to a positive representable NFA.
+
+        Zero returns the test count. Raise ValueError if there are no tests
+        or the threshold is outside the representable range, given in noise
+        units in the error message.
+        """
+        if self.tests <= 0:
+            raise ValueError("Threshold is unavailable without tests")
+        maximum = self.threshold_for_nfa(math.ulp(0.0))
+        if not 0 <= threshold <= maximum:
+            raise ValueError(f"Enter a threshold in [0, {maximum}] σ")
+        if threshold == 0:
+            return self.tests
+        log_nfa = math.log(self.tests) - threshold * threshold
+        return min(self.tests, math.exp(log_nfa))
+
 
 @dataclass(frozen=True)
 class TwoToneDetection:
@@ -219,6 +244,14 @@ class _SignalGrid:
 
 
 @dataclass(frozen=True)
+class _DetectionCriteria:
+    grid: _SignalGrid
+    slope: int
+    source1: tuple[float, float]
+    source2: tuple[float, float]
+
+
+@dataclass(frozen=True)
 class _Front:
     grid: _SignalGrid
     z: NDArray[np.complex64]
@@ -250,6 +283,7 @@ class _DetectorCache:
     front: _Front | None = None
     source1: _Source1Stage | None = None
     scan: _ScanStage | None = None
+    geometry_lock: Lock = field(default_factory=Lock)
     scan_tests: tuple[int, int, float] | None = None
 
 
@@ -331,20 +365,21 @@ def _require_nonnegative(value: float, name: str) -> None:
         raise ValueError(f"{name} must be finite and nonnegative")
 
 
-def _threshold(peaks: PeakSourceParams, tests: float, source: str) -> float:
-    if (
-        not math.isfinite(peaks.nfa)
-        or peaks.nfa <= 0
-        or (tests > 0 and peaks.nfa > tests)
-    ):
+def _nfa_threshold(nfa: float, tests: float, source: str) -> float:
+    if not math.isfinite(nfa) or nfa <= 0 or (tests > 0 and nfa > tests):
         raise ValueError(
             f"{source} nfa must be > 0 and at most the test count ({tests:.0f})"
         )
+    # Separate logs avoid overflowing 1 / nfa for a tiny positive NFA.
+    return math.sqrt(math.log(tests) - math.log(nfa)) if tests else math.nan
+
+
+def _threshold(peaks: PeakSourceParams, tests: float, source: str) -> float:
+    threshold = _nfa_threshold(peaks.nfa, tests, source)
     if peaks.prominence is not None:
         _require_nonnegative(peaks.prominence, f"{source} prominence")
     _require_positive(peaks.max_fwhm_mhz, f"{source} max_fwhm_mhz")
-    # Separate logs avoid overflowing 1 / nfa for a tiny positive NFA.
-    return math.sqrt(math.log(tests) - math.log(peaks.nfa)) if tests else math.nan
+    return threshold
 
 
 def _validate_scan_options(params: TwoToneDetectorParams) -> None:
@@ -488,15 +523,16 @@ def _scan_for(
 
 
 def _scan_test_count(inputs: TwoToneInputs, edge: int, slope: int) -> float:
-    """Count tests once for each scan geometry; caller holds the cache lock."""
+    """Count tests from grid geometry without waiting for running detection."""
     cache = inputs.stage_cache
-    record = cache.scan_tests
-    if record is not None and record[:2] == (edge, slope):
-        return record[2]
-    rows, cols = inputs.spectrum.signals.shape
-    count = float(count_window_tests(rows, cols - 2 * edge, slope))
-    cache.scan_tests = (edge, slope, count)
-    return count
+    with cache.geometry_lock:
+        record = cache.scan_tests
+        if record is not None and record[:2] == (edge, slope):
+            return record[2]
+        rows, cols = inputs.spectrum.signals.shape
+        count = float(count_window_tests(rows, cols - 2 * edge, slope))
+        cache.scan_tests = (edge, slope, count)
+        return count
 
 
 def _source2_detection(
@@ -547,6 +583,41 @@ def _combined_points(
     return device[order], freq[order]
 
 
+def _validated_criteria(
+    inputs: TwoToneInputs, params: TwoToneDetectorParams
+) -> _DetectionCriteria:
+    spectrum = inputs.spectrum
+    n_traces, n_freq = spectrum.signals.shape
+    step_mhz = abs(float(np.median(np.diff(spectrum.freqs * 1000.0))))
+    _require_positive(step_mhz, "frequency spacing")
+    sg, median = _frequency_windows(spectrum, params.signal, step_mhz)
+    interior = max(0, n_freq - 2 * sg) if median >= 3 else 0
+    tests = float(n_traces * interior)
+    threshold = _threshold(params.source1, tests, "source1")
+    _validate_scan_options(params)
+    slope = _slope_points(params.source2, spectrum, step_mhz)
+    tests2 = _scan_test_count(inputs, sg, slope) if interior else 0.0
+    threshold2 = _threshold(params.source2.peaks, tests2, "source2")
+    return _DetectionCriteria(
+        _SignalGrid(step_mhz, sg, median),
+        slope,
+        (tests, threshold),
+        (tests2, threshold2),
+    )
+
+
+def validate_twotone_params(
+    inputs: TwoToneInputs, params: TwoToneDetectorParams
+) -> None:
+    """Raise ValueError if settings are invalid for the captured spectrum.
+
+    Use the same rules as detect_twotone, including each positive test count
+    as an upper bound on NFA. Only grid geometry is needed: no IQ processing,
+    scan or peak detection runs, and no detector stage is replaced.
+    """
+    _validated_criteria(inputs, params)
+
+
 def detect_twotone(
     inputs: TwoToneInputs,
     params: TwoToneDetectorParams = _DEFAULT_PARAMS,
@@ -560,6 +631,10 @@ def detect_twotone(
     define the Gaussian scale before shrinking. Invalid NFA errors give the
     test count; the upper bound applies only when that count is positive.
 
+    Reuses the latest compatible stages on inputs. Call order can change
+    the amount of work, never the result. To reuse the stages for particular
+    settings, run those settings last when comparing several configurations.
+
     Data limitations do not raise. Whitening leaves a zero-width IQ axis
     unscaled. A constant trace yields no points. With fewer than 400 sampled
     background windows at slope zero, calibration uses the available medians;
@@ -569,19 +644,11 @@ def detect_twotone(
     both frequency edges, the affected sources have zero tests and no points.
     """
     spectrum = inputs.spectrum
-    n_traces, n_freq = spectrum.signals.shape
-    step_mhz = abs(float(np.median(np.diff(spectrum.freqs * 1000.0))))
-    _require_positive(step_mhz, "frequency spacing")
-    sg, median = _frequency_windows(spectrum, params.signal, step_mhz)
-    interior = max(0, n_freq - 2 * sg) if median >= 3 else 0
-    tests = float(n_traces * interior)
-    threshold = _threshold(params.source1, tests, "source1")
-    _validate_scan_options(params)
-    slope = _slope_points(params.source2, spectrum, step_mhz)
-    grid = _SignalGrid(step_mhz, sg, median)
+    criteria = _validated_criteria(inputs, params)
+    grid, slope = criteria.grid, criteria.slope
+    tests, threshold = criteria.source1
+    tests2, threshold2 = criteria.source2
     with inputs.stage_cache.lock:
-        tests2 = _scan_test_count(inputs, sg, slope) if interior else 0.0
-        threshold2 = _threshold(params.source2.peaks, tests2, "source2")
         front = _front_for(inputs, grid)
         stage1 = (
             _source1_for(inputs, front, params.source1, tests, threshold)
@@ -614,9 +681,9 @@ def detect_twotone(
         signal = scan.signal
     return TwoToneDetection(
         params,
-        sg,
-        median,
-        sg,
+        grid.sg,
+        grid.median,
+        grid.sg,
         slope,
         front.magnitude,
         signal,

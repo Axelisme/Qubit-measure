@@ -128,12 +128,17 @@ def calibrate_windows(
     """
     rows, cols = excluded.shape
     unmasked = ~excluded
-    pool = np.flatnonzero(unmasked) if unmasked.mean() >= 0.25 else rows * cols
-    count = min(
-        _BACKGROUND_SAMPLES, pool.size if isinstance(pool, np.ndarray) else pool
-    )
+    rng = np.random.default_rng(0)
+    if unmasked.mean() >= 0.25:
+        available = np.flatnonzero(unmasked)
+        flat = rng.choice(
+            available, size=min(_BACKGROUND_SAMPLES, available.size), replace=False
+        )
+    else:
+        size = rows * cols
+        flat = rng.choice(size, size=min(_BACKGROUND_SAMPLES, size), replace=False)
     # Sorting preserves the sample and medians while visiting windows in memory order.
-    flat = np.sort(np.random.default_rng(0).choice(pool, size=count, replace=False))
+    flat.sort()
     sampled_rows = flat // cols
     actual = int(np.count_nonzero((sampled_rows >= 2) & (sampled_rows < rows - 2)))
     if actual == 0:

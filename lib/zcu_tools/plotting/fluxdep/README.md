@@ -34,7 +34,7 @@ function, so every OneTone view shares one background. It lives in analysis
 because `TwoLinePicker` needs it and analysis cannot import plotting.
 
 `twotone.TwoTonePickPlot` 把 `TwoTonePickView` 畫在原生 device／GHz 座標。
-Qt 與 `make_twotone_pick_figure` 共用畫法，接收 `TwoTonePickDisplay`。
+Qt、Notebook 與 `make_twotone_pick_figure` 共用畫法，接收 `TwoTonePickDisplay`。
 `signal` 選擇來源 1 的 |z| 或來源 2 的 S。S 頻率兩端沒有數值的格子留白。
 灰階預設下限是門檻減一半突出度，上限是門檻。低於下限全白，從下限的淺灰漸變至上限的黑色。
 突出度不為正時，兩端都設為門檻，底圖只畫白與黑。門檻或突出度無法算出時，沿用等待結果時的 0–1 灰階範圍。`value_range` 可指定不同的上下限。
@@ -65,8 +65,8 @@ circle-per-sample geometry of `analysis.fluxdep.stroke`, so the band shows what
 the stroke will select or erase.
 
 `palette` holds the shared point colours for fluxdep Qt pickers and
-previews as well as notebook and MCP PNGs. They come from the Okabe–Ito palette,
-which red–green colour-blind users can tell apart: Kept/Current orange, Added
+previews as well as notebook and MCP PNGs. TwoTone sources use orange and blue
+from the detector panel. Selection feedback uses Okabe–Ito colours: Kept/Current orange, Added
 blue hollow circles, Removed reddish-purple crosses, Dropped grey and the brush
 sky blue. `transition_color(i)` cycles the eight Okabe–Ito colours for the fit's
 compiled transitions, so Show's model lines and attributed points match. Half/integer flux lines use `HALF_FLUX_COLOR`/`INTEGER_FLUX_COLOR`

@@ -130,6 +130,21 @@ def test_settings_preserve_erasure_and_are_undoable(
     np.testing.assert_array_equal(restored.mask, before.mask)
 
 
+def test_invalid_detector_settings_do_not_enter_undo_history(
+    twotone_inputs: TwoToneInputs,
+) -> None:
+    plugin = TwoTonePickPlugin(twotone_inputs)
+    session = plugin.open(ManualOwnerScheduler())
+    before = session.snapshot()
+    params = replace(before.params, source1=PeakSourceParams(nfa=1e12))
+
+    with pytest.raises(InvalidInputError, match="source1 nfa.*test count"):
+        plugin.set_settings.execute(session, params)
+
+    assert session.snapshot().params == before.params
+    assert not session.can_undo()
+
+
 def test_clear_and_perform_on_all_use_the_current_tool(
     twotone_inputs: TwoToneInputs,
 ) -> None:

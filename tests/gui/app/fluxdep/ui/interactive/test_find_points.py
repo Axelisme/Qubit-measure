@@ -22,7 +22,7 @@ from zcu_tools.gui.app.fluxdep.interactive import TwoTonePickContext
 from zcu_tools.gui.app.fluxdep.state import spectrum_version_key
 from zcu_tools.gui.app.fluxdep.twotone import TwoTonePickPlugin
 from zcu_tools.gui.app.fluxdep.ui.interactive.find_points import FindPointsWidget
-from zcu_tools.gui.expected_error import FailedPreconditionError
+from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputError
 from zcu_tools.gui.session.adapters.manual_owner_scheduler import ManualOwnerScheduler
 
 from tests.gui._qt_waits import qt_until
@@ -133,13 +133,12 @@ def test_nfa_edit_updates_threshold_and_undo_restores_both(presented) -> None:
     nfa.editingFinished.emit()
     wait_for_requests(queue, 2)
     pending = queue.requests[1]
-    assert context.session.snapshot().params.source1.nfa == 1.0
+    assert context.session.snapshot().params.source1.nfa == 10.0
     assert widget.preview_view() is None
     assert not picker_button(widget, "finish").isEnabled()
     pending.on_done(pending.compute())
 
     # 10 expected false alarms on the fixture's 24 × (401 − 2 × 5) tested cells.
-    assert context.session.snapshot().params.source1.nfa == 10.0
     assert float(threshold.text()) == pytest.approx(2.61613767, abs=1e-6)
     picker_button(widget, "undo").click()
     wait_for_requests(queue, 3)
@@ -162,16 +161,12 @@ def test_rejected_parameter_keeps_the_previous_undo(presented) -> None:
     nfa.setText("-5")
     nfa.setModified(True)
     nfa.editingFinished.emit()
+    assert "Enter x in [-3.97" in status.text()
     wait_for_requests(queue, 2)
-    pending = queue.requests[1]
-    with pytest.raises(ValueError, match="test count") as error:
-        pending.compute()
-    pending.on_error(error.value)
-    wait_for_requests(queue, 3)
-    restored = queue.requests[2]
-    restored.on_done(restored.compute())
+    cleared = queue.requests[1]
+    cleared.on_done(cleared.compute())
 
-    assert "test count (9384)" in status.text()
+    assert "Enter x in [-3.97" in status.text()
     assert float(nfa.text()) == 0.0
     assert not context.session.snapshot().mask.any()
     assert context.session.snapshot().params.source1.nfa == 1.0
@@ -224,9 +219,7 @@ def test_source2_cell_mean_removes_coherent_points(qapp) -> None:
         qapp.processEvents()
 
 
-def test_recover_from_invalid_session_params_without_projecting_bad_before_image(
-    presented,
-) -> None:
+def test_rejected_session_params_leave_the_current_preview_usable(presented) -> None:
     widget, queue, ctrl = presented
     context = ctrl.interactive.current_twotone_pick()
     assert context is not None
@@ -235,20 +228,13 @@ def test_recover_from_invalid_session_params_without_projecting_bad_before_image
     original.on_done(original.compute())
     defaults = context.session.snapshot().params
     invalid = replace(defaults, source1=PeakSourceParams(nfa=1e12))
-    context.plugin.set_settings.execute(context.session, invalid)
-    wait_for_requests(queue, 2)
-    failed = queue.requests[1]
-    with pytest.raises(ValueError, match="test count") as error:
-        failed.compute()
-    failed.on_error(error.value)
-    assert not picker_button(widget, "finish").isEnabled()
+    with pytest.raises(InvalidInputError, match="test count"):
+        context.plugin.set_settings.execute(context.session, invalid)
 
-    context.session.undo()
-    wait_for_requests(queue, 3)
-    restored = queue.requests[2]
-    restored.on_done(restored.compute())
     assert picker_button(widget, "finish").isEnabled()
-    assert widget.preview_view() is not None
+    view = widget.preview_view()
+    assert view is not None
+    assert view.detection.params == defaults
 
 
 def test_show_options_do_not_change_state_or_create_history(presented) -> None:

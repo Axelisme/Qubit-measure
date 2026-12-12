@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import math
 from copy import deepcopy
 from dataclasses import dataclass, replace
+from sys import float_info
 
 import numpy as np
 from numpy.typing import NDArray
@@ -18,10 +20,12 @@ from .stroke import (
     apply_mask_stroke,
 )
 from .twotone_detect import (
+    SourcePoints,
     TwoToneDetection,
     TwoToneDetectorParams,
     TwoToneInputs,
     detect_twotone,
+    validate_twotone_params,
 )
 
 _DEFAULT_PARAMS = TwoToneDetectorParams()
@@ -100,6 +104,37 @@ class TwoTonePickView:
     stroke_width: float = 0.0
 
 
+def nfa_to_exponent(nfa: float) -> float:
+    """Return x for NFA = 10**(-x); nonpositive or nonfinite NFA raises ValueError."""
+    if not 0 < nfa < math.inf:
+        raise ValueError("NFA must be finite and positive")
+    return 0.0 - math.log10(nfa)
+
+
+def nfa_exponent_bounds(tests: float) -> tuple[float, float]:
+    """Return inclusive x limits for a source's nonnegative test count.
+
+    With no tests, only the representable positive float range limits NFA.
+    """
+    return nfa_to_exponent(tests or float_info.max), nfa_to_exponent(math.ulp(0.0))
+
+
+def exponent_to_nfa(exponent: float, tests: float) -> float:
+    """Convert x to NFA = 10**(-x), using the source's nonnegative test count.
+
+    Raise ValueError with the allowed x range if exponent is outside the
+    bounds for this test count (zero means there are no tests).
+    """
+    minimum, maximum = nfa_exponent_bounds(tests)
+    if not minimum <= exponent <= maximum:
+        raise ValueError(f"Enter x in [{minimum}, {maximum}]")
+    upper_nfa = tests or float_info.max
+    if exponent == minimum:
+        return upper_nfa
+    # Logarithms and exponentiation need not round in opposite directions.
+    return min(upper_nfa, 10.0**-exponent)
+
+
 def make_twotone_state(
     inputs: TwoToneInputs,
     params: TwoToneDetectorParams = _DEFAULT_PARAMS,
@@ -108,9 +143,10 @@ def make_twotone_state(
 ) -> TwoTonePickState:
     """Select all input cells with the supplied detector params and brush tools.
 
-    Width is a normalized radius. Invalid tools raise ValueError here; invalid
-    detector parameters raise when detection runs, not during seed creation.
+    Width is a normalized radius. Invalid tools or detector parameters raise
+    ValueError. No detection runs.
     """
+    validate_twotone_params(inputs, params)
     state = TwoTonePickState(
         np.ones(inputs.spectrum.signals.shape, dtype=np.bool_), params, width, mode
     )
@@ -124,9 +160,10 @@ def set_twotone_settings(
     """Replace all detector params without changing the selection or tools.
 
     Return detached state with a bounded before-image. ValueError rejects an
-    invalid mask or brush; detection itself validates params when it runs.
+    invalid mask, brush or detector parameters. No detection runs.
     """
     _validate_state(inputs, state)
+    validate_twotone_params(inputs, params)
     return replace(
         state, mask=state.mask.copy(), params=params, last_change=_before_image(state)
     )
@@ -206,6 +243,18 @@ def analyze_twotone_pick(
     return _selected_points(detect_twotone(inputs, state.params), state.mask)
 
 
+def filter_twotone_source_points(
+    points: SourcePoints, mask: NDArray[np.bool_]
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    """Return native device values and GHz in source order within a selection.
+
+    The boolean mask must cover the spectrum from which points were detected.
+    True keeps that cell's point. The returned arrays are detached.
+    """
+    keep = mask[points.trace, points.freq_index]
+    return points.dev_values[keep], points.freqs[keep]
+
+
 def _selected_points(
     detection: TwoToneDetection, mask: NDArray[np.bool_]
 ) -> TwoTonePickResult:
@@ -215,10 +264,9 @@ def _selected_points(
     devs = []
     freqs_by_source = []
     for source in (detection.source1, detection.source2):
-        points = source.points
-        keep = mask[points.trace, points.freq_index]
-        devs.append(points.dev_values[keep])
-        freqs_by_source.append(points.freqs[keep])
+        device, frequency = filter_twotone_source_points(source.points, mask)
+        devs.append(device)
+        freqs_by_source.append(frequency)
     devices = np.concatenate(devs)
     frequencies = np.concatenate(freqs_by_source)
     order = np.argsort(devices, kind="stable")
@@ -237,6 +285,7 @@ def project_twotone_pick(
     for Undo feedback. Keep gesture geometry only if last_change matches that
     before-image. Preserve added/removed counts separately and exact state.
     ValueError rejects invalid snapshots. This query never creates history.
+    The current settings run last so a subsequent Finish can reuse the stages.
     """
     _validate_state(inputs, state)
     change = state.last_change
@@ -251,7 +300,6 @@ def project_twotone_pick(
     if previous is not None:
         _validate_state(inputs, previous)
         if previous.params != state.params:
-            # Leave the detector's most recent stages at the current settings.
             prior = analyze_twotone_pick(inputs, previous)
     detection = detect_twotone(inputs, state.params)
     result = _selected_points(detection, state.mask)

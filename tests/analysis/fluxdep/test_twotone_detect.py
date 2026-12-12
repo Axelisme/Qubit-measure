@@ -40,6 +40,48 @@ def _coherent_spectrum(*centers: int, amplitude: float = 2.7) -> FluxPickInputs:
     return FluxPickInputs(signals, traces[::-1], 4.0 + bins / 1000)
 
 
+@pytest.mark.parametrize("source", [1, 2])
+def test_white_noise_pick_counts_track_the_false_alarm_budget(source: int) -> None:
+    rng = np.random.default_rng(42)
+    rows, cols = 64, 401
+    signals = rng.normal(size=(rows, cols)) + 1j * rng.normal(size=(rows, cols))
+    inputs = TwoToneInputs(
+        FluxPickInputs(
+            signals, np.arange(rows, dtype=float), 4 + np.arange(cols) / 1000
+        )
+    )
+    strict, relaxed = 10.0, 1000.0
+    params = TwoToneDetectorParams(
+        source1=PeakSourceParams(nfa=strict),
+        source2=Source2Params(peaks=PeakSourceParams(nfa=strict), min_cell_amplitude=0),
+    )
+    baseline = detect_twotone(inputs, params)
+
+    if source == 1:
+        more = detect_twotone(
+            inputs, replace(params, source1=PeakSourceParams(nfa=relaxed))
+        )
+        strict_count, relaxed_count = (
+            baseline.source1.points.trace.size,
+            more.source1.points.trace.size,
+        )
+    else:
+        peak_params = replace(params.source2.peaks, nfa=relaxed)
+        more = detect_twotone(
+            inputs, replace(params, source2=replace(params.source2, peaks=peak_params))
+        )
+        strict_count, relaxed_count = (
+            baseline.source2.points.trace.size,
+            more.source2.points.trace.size,
+        )
+
+    # NFA is a pre-selection noise budget: local maxima, merging and correlated
+    # source-2 windows can leave far fewer points than tests crossing the cutoff.
+    assert strict_count <= 3 * strict
+    assert relaxed / 10 <= relaxed_count <= 3 * relaxed
+    assert relaxed_count > 10 * strict_count
+
+
 def test_source2_finds_a_coherent_line_below_the_source1_threshold() -> None:
     spectrum = _coherent_spectrum(120, amplitude=2.1)
     detection = detect_twotone(TwoToneInputs(spectrum))

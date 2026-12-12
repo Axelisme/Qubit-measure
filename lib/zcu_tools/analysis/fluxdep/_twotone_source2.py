@@ -190,8 +190,8 @@ def score_peaks(
         # The strength rule uses window length clipped at the first and last trace.
         cells = (
             1
-            + np.minimum(_SIDES[windows // 4], i)
-            + np.minimum(_SIDES[windows % 4], rows - 1 - i)
+            + np.minimum(_SIDES[windows // _SIDES.size], i)
+            + np.minimum(_SIDES[windows % _SIDES.size], rows - 1 - i)
         )
         keep = score[peaks] / np.sqrt(cells) >= min_amplitude
         keep &= props["widths"] <= max_width

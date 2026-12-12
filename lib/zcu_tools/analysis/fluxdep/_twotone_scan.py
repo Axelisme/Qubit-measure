@@ -115,7 +115,7 @@ def _weighted_value(
 
 
 @njit(cache=True, inline="always")
-def _column_room(col: int, slope: int, cols: int) -> tuple[int, int]:
+def _frequency_step_limits(col: int, slope: int, cols: int) -> tuple[int, int]:
     if slope > 0:
         return col // slope, (cols - 1 - col) // slope
     if slope < 0:
@@ -225,7 +225,7 @@ def _scan_slope(
     col_forward = np.empty_like(col_back)
     bulk_threshold = np.empty(cols, np.float32)
     for j in range(cols):
-        cb, cf = _column_room(j, slope, cols)
+        cb, cf = _frequency_step_limits(j, slope, cols)
         col_back[j], col_forward[j] = cb, cf
         bulk_threshold[j] = (
             _CENTER_FACTOR * np.float32(1 + min(2, cb) + min(2, cf)) * kappa[0]
@@ -287,6 +287,7 @@ def _scan_chunks(
     cols = zr.shape[1]
     chunks = scores.shape[0]
     for chunk in prange(chunks):
+        # The Numba parallel wrapper cannot pass the nested tuple of IQ arrays.
         local = _ScanField((zr, zi), power, confident, kappa, max_slope)
         start = -max_slope + np.int64(chunk)
         wr, wi = zr.copy(), zi.copy()
@@ -308,7 +309,7 @@ def _noise_cell(field: _ScanField, cell: _CELL) -> np.float32:
     after = np.empty_like(before)
     best = np.float32(-np.inf)
     for slope in range(-field.max_slope, field.max_slope + 1):
-        cb, cf = _column_room(j, slope, cols)
+        cb, cf = _frequency_step_limits(j, slope, cols)
         kb, kf = min(i, cb), min(rows - 1 - i, cf)
         ir, ii = zr[i, j], zi[i, j]
         for step in (-1, -2, 1, 2):
@@ -347,6 +348,7 @@ def _noise_sample(field: _ScanField, flat: NDArray[np.int64]) -> NDArray[np.floa
     cols = zr.shape[1]
     sample = np.empty(flat.size, np.float32)
     for p in prange(flat.size):
+        # The Numba parallel wrapper cannot pass the nested tuple of IQ arrays.
         local = _ScanField((zr, zi), power, confident, kappa, max_slope)
         sample[p] = _noise_cell(local, (flat[p] // cols, flat[p] % cols))
     return sample

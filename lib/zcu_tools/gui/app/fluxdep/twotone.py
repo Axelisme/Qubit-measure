@@ -49,8 +49,8 @@ class TwoTonePickPlugin(PluginDefinition[TwoTonePickState, TwoTonePickResult]):
     ) -> None:
         """Capture one spectrum and seed the picker with params and brush radius.
 
-        The width is a normalized radius; an invalid width raises ValueError.
-        Detector params are validated when detection runs. Perform on all
+        The width is a normalized radius. An invalid width or detector setting
+        raises ValueError. Perform on all
         uses the current mode; clear always erases. Finish uses the input's
         detector cache and closes input after returning sorted native points.
         """

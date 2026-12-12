@@ -105,7 +105,7 @@ def test_source1_nfa_threshold_rejection_and_window_points(
     picker.enter_text(value="-5", object_name=_NFA)
     _ready(picker)
     picker.screenshot(tmp_path / "05-rejected-nfa.png")
-    assert "test count (9384)" in picker.observe(object_name=_STATUS).text
+    assert "Enter x in [-3.97" in picker.observe(object_name=_STATUS).text
     assert _number(picker, _NFA) == nfa_exponent
     assert _number(picker, _THRESHOLD) == 5
     assert _number(picker, _PROMINENCE) == prominence
@@ -119,6 +119,71 @@ def test_source1_nfa_threshold_rejection_and_window_points(
     picker.screenshot(tmp_path / "07-scroll-to-merge.png")
     assert picker.observe(object_name="fluxdep.picker.extent_traces").fully_visible
     assert picker.observe(object_name=_FINISH).fully_visible
+
+
+def test_parameter_edit_then_immediate_erase_keeps_both_changes(
+    picker: ComponentDriver, tmp_path: Path
+) -> None:
+    _ready(picker)
+    picker.screenshot(tmp_path / "01-before-edit.png")
+    spectrum = "fluxdep.picker.spectrum"
+    start = picker.plot_point(-0.3, 4.71, object_name=spectrum)
+    end = picker.plot_point(0.3, 4.89, object_name=spectrum)
+
+    picker.enter_text(value="-3", object_name=_NFA)
+    picker.drag_at(start, end)
+    _ready(picker)
+    picker.screenshot(tmp_path / "02-after-edit-and-erase.png")
+
+    status = picker.observe(object_name=_STATUS).text
+    assert int(status.split("Hidden: ", 1)[1].splitlines()[0]) > 0
+    assert int(status.split("Erased cells: ", 1)[1].splitlines()[0]) > 0
+    assert _number(picker, _NFA) == -3.0
+    assert _number(picker, _THRESHOLD) == pytest.approx(1.49633, abs=1e-5)
+
+    picker.click(object_name="fluxdep.picker.undo")
+    _ready(picker)
+    picker.screenshot(tmp_path / "03-undo-only-the-erase.png")
+    assert "Erased cells: 0" in picker.observe(object_name=_STATUS).text
+    assert _number(picker, _NFA) == -3.0
+
+
+def test_extreme_threshold_and_nfa_edits_report_each_fields_range(
+    picker: ComponentDriver, tmp_path: Path
+) -> None:
+    _ready(picker)
+    picker.screenshot(tmp_path / "01-before-extreme-values.png")
+    picker.enter_text(value="27", object_name=_THRESHOLD)
+    _ready(picker)
+    picker.screenshot(tmp_path / "02-representable-threshold.png")
+    assert _number(picker, _THRESHOLD) == 27
+    exponent = _number(picker, _NFA)
+    assert 300 < exponent < 323
+
+    picker.enter_text(value="30", object_name=_THRESHOLD)
+    _ready(picker)
+    picker.screenshot(tmp_path / "03-rejected-threshold.png")
+    status = picker.observe(object_name=_STATUS).text
+    assert "Threshold (σ): Enter a threshold in [0, 27." in status
+    threshold_limit = status.split("in [0, ", 1)[1].split("]", 1)[0]
+    assert _number(picker, _THRESHOLD) == 27
+    assert _number(picker, _NFA) == exponent
+
+    for index, out_of_range in enumerate(("-5", "324"), start=4):
+        picker.enter_text(value=out_of_range, object_name=_NFA)
+        _ready(picker)
+        picker.screenshot(tmp_path / f"0{index}-rejected-exponent.png")
+        status = picker.observe(object_name=_STATUS).text
+        assert "Enter x in [-3.97" in status
+        assert ", 323.3" in status
+        assert _number(picker, _NFA) == exponent
+    exponent_limit = status.split(", ", 1)[1].split("]", 1)[0]
+
+    picker.enter_text(value=threshold_limit, object_name=_THRESHOLD)
+    _ready(picker)
+    picker.screenshot(tmp_path / "06-accepted-upper-limits.png")
+    assert _number(picker, _THRESHOLD) == float(threshold_limit)
+    assert _number(picker, _NFA) == float(exponent_limit)
 
 
 def test_short_spectrum_disables_unavailable_threshold_and_rejects_invalid_sg(
