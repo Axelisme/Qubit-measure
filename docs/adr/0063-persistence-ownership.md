@@ -18,7 +18,7 @@ Experiment 擁有 typed Result、cfg 與 metadata 的編解碼、驗證，以及
 
 `QubitParams` 擁有 `params.json` 的 typed handoff、section 更新與 project identity。`resources.entry` 組合 entry、global 參數與獨立 point。值和 opaque metadata 在同一文件提交。DocumentStore 處理單檔衝突與原子提交，不換算數值。Entry 不產生、解釋或驗證 metadata，clone 原樣複製。Library 只保存 Spec，不建立模組來源或查 ledger。GUI context owner 和 Notebook 都經公開 capability 使用 entry，並共用 accepted executor。Executor 只提交 caller 提供的參數 metadata；GUI proposal 留在 frontend，Apply 才轉為 resources concrete items。Resources 不 import frontend 或 experiment，依 C8、C9。
 
-`resources.entry` 另存各 scope 的 authored `aliases.yaml`。ContextService 擁有有序表語法與 Apply 時機。`RecordWriteback` 只 append adapter 組裝的 JSON object；框架只補 `component`、`run_id`、`point`、`at`、`source`。明示的 table binding 決定 `component`，同名 producer 欄位不能覆蓋它。`resources.record_table` 擁有 append-only JSONL，每個 run_id 讀最後一整行，CSV 只作匯出。`ArbWaveformDatabase` 擁有資產命名、formula 語意與 I/O。`core.waveform_format` 驗樣本、編解碼 NPZ，只驗 recipe 的 JSON 語法。
+`resources.entry` 另存各 scope 的 authored `aliases.yaml`。`ContextService` 管理作用中的 alias 表與 Apply 時機。語法與解析分工見[下文](#global-與-point-alias-表)。`RecordWriteback` 只 append adapter 組裝的 JSON object；框架只補 `component`、`run_id`、`point`、`at`、`source`。明示的 table binding 決定 `component`，同名 producer 欄位不能覆蓋它。`resources.record_table` 擁有 append-only JSONL，每個 run_id 讀最後一整行，CSV 只作匯出。`ArbWaveformDatabase` 擁有資產命名、formula 語意與 I/O。`core.waveform_format` 驗樣本、編解碼 NPZ，只驗 recipe 的 JSON 語法。
 
 **例子。** 一次量測的全部 Data Variables 保存到 `data.h5`。Log Browser 使用衍生 Labber 檔。同一批 adapter 提案若附元件記錄，該記錄另寫 `records/components/<target>.jsonl`，不與 `records/ledger.jsonl` 或 `records/<event UUID>.json` 附件共用行格式。欄位範例見 [Record policy](../../zcu_lab/v2/measure-authoring.md#record-policy)及 [RecordTable 投影](../../lib/zcu_tools/resources/record_table/README.md#裝置投影projectionpy)。
 
@@ -114,17 +114,18 @@ Run／Load／Analyze／PostAnalyze 及 Save 共用 [SaveService planner](../../l
 
 ### Global 與 point alias 表
 
-**規則。** Global 與各 point 保存各自的 authored alias 表，和參數、library 並列。選 point 時整組換入，不逐名稱回退 global。Alias 表保存工作焦點，parameters 保存元件事實。Resources 擁有 `AliasValue = str | list[str]` 與檔案表示；session 驗證及解析有序的名稱與 backward `$alias.field` link。Run snapshot、storage 與 acquired 固定解析後的名稱或有序清單，歷史讀取不重展 live 表。Experiment 與前端向下引用資源型別，不讓 resources 依賴 session，見 C8、C9。
+**規則。** Global 與各 point 保存各自的 authored alias 表，和參數、library 並列。選 point 時整組換入，不逐名稱回退 global。Alias 表保存工作焦點，parameters 保存元件事實。`resources.entry` 擁有 `AliasValue = str | list[str]`、檔案表示、`AliasTable` 與 `AliasRow`。`AliasTable` 驗證有序表的語法與只指向前列的 `$alias.field` link，並在使用時解析 alias。語法錯誤拋出 `AliasSyntaxError`，它繼承 `ValueError`。GUI session 入口將該錯誤轉為 `InvalidInputError(alias_invalid)`。Run snapshot、storage 與 acquired 固定解析後的名稱或有序清單，歷史讀取不重展 live 表。Experiment 與前端向下引用資源型別，不讓 resources 依賴 session，見 C8、C9。
 
 **例子。** `participants: [Q3, Q1]` 記本次參與順序，無須改元件 schema。新 point 預設 inherit global 三檔，library 走 `copy_library`。Empty 只建最小有效參數文件；clone 只複製指定來源 point 的文件，來源缺 library 或 aliases，目的也缺。此後各組獨立。
 
-**邊界。** 缺 library 或 aliases 當空，revision 為 None，讀不建檔，首次明確編輯才建；session 編輯若遇外部先建檔，報 revision 衝突不覆寫。缺參數文件仍報錯。Clone 必須給來源，其他模式禁止給。空清單與空字串都未綁，缺列、未綁或壞資料由 session 指名 alias。解析不得略過壞元素或擅取首項；只接受單名的 caller 遇清單拒絕。存表不檢查設備可用性、不換成 tone index。檔名、YAML 清單形狀、`zcu.aliases` 1.0 與 forward-minor 契約見 [entry alias owner](../../lib/zcu_tools/resources/entry/README.md#global-與-point-alias-表)。嚴格讀寫失敗不退 preset。
+**邊界。** 缺 library 或 aliases 當空，revision 為 None，讀不建檔，首次明確編輯才建；session 編輯若遇外部先建檔，報 revision 衝突不覆寫。缺參數文件仍報錯。Clone 必須給來源，其他模式禁止給。空清單與空字串都未綁。`AliasTable` 在缺列、未綁或壞資料時指名 alias。解析不得略過壞元素或擅取首項；只接受單名的 caller 遇清單拒絕。存表不檢查設備可用性、不換成 tone index。檔名、YAML 清單形狀、`zcu.aliases` 1.0 與 forward-minor 契約見 [entry alias owner](../../lib/zcu_tools/resources/entry/README.md#global-與-point-alias-表)。嚴格讀寫失敗不退 preset。
 
-一次 I/O 固定解碼、原始內容錯誤與 observed bytes revision，session 也保存語法錯誤。壞 aliases 不擋參數或 library；實際使用或投影才報原錯，無效不是空表。修復後的新 capture 不改舊 capture；caller 不重讀或補驗。`apply_alias_rows` 先驗整表，entry owner 成功原子替換後才安裝 memory 與發布 fact。None 寫 global；label 只可寫目前 focus 的 point，否則拒絕 `InvalidInputError(point_not_focused)`。未開 entry 報 `FailedPreconditionError(no_context)`，不暫存或自動打開；startup 先開 entry，再經同一入口，不提供 memory-only alias 初值或 presets。Inspect 可在 point focus 時改 global，不改作用中文件組或舊 capture。編輯失敗保留輸入、舊表與舊檔，關閉不撤回已保存內容。Open／Refresh／Reset 捕捉當時使用的表，不自填空列；切回 Global 使用 global 表。舊 Run 的 Analyze／Writeback／Save 保留原 capture 作來源。單檔保存不承諾跨檔、多 writer merge 或掉電恢復，revision 與衝突見 [[0081]]。
+一次 I/O 固定解碼、原始內容錯誤與 observed bytes revision。Session 也保存 `AliasTable` 驗出的語法錯誤。壞 aliases 不擋參數或 library；實際使用或投影才報原錯，無效不是空表。修復後的新 capture 不改舊 capture；caller 不重讀或補驗。`apply_alias_rows` 先驗整表，entry owner 成功原子替換後才安裝 memory 與發布 fact。None 寫 global；label 只可寫目前 focus 的 point，否則拒絕 `InvalidInputError(point_not_focused)`。未開 entry 報 `FailedPreconditionError(no_context)`，不暫存或自動打開；startup 先開 entry，再經同一入口，不提供 memory-only alias 初值或 presets。Inspect 可在 point focus 時改 global，不改作用中文件組或舊 capture。編輯失敗保留輸入、舊表與舊檔，關閉不撤回已保存內容。Open／Refresh／Reset 捕捉當時使用的表，不自填空列；切回 Global 使用 global 表。舊 Run 的 Analyze／Writeback／Save 保留原 capture 作來源。單檔保存不承諾跨檔、多 writer merge 或掉電恢復，revision 與衝突見 [[0081]]。
 
 **依據。**
 - 2026-10-20，使用者：「採用乙，alias. yaml的獨立檔案，找不到就視內容為空，與其他兩個資料容器並列」。2026-10-23 對加入 participants 答「甲」。原裁決未附入庫討論，見 Git `1a25d7a05`、`09113733b`。
 - 2026-10-29，使用者：「行為須一致，沒有就當空」，並確認：「A，我目前先設計成整個作用域換成point，沒有個別的fallback邏輯」。對隔離 alias 錯誤、owner 分工與 observed revision 的補充答「同意」，不放寬 writer 驗證。原裁決未附入庫討論。後續開檔結果的設計見[同一次 alias 檔案觀察](../discussions/2026-11-17-alias-file-cached-observation.md)。
+- 使用者 2026-12-12 裁定：「只要是 notebook 跟 GUI 都会用到的，那就不应该只待在 GUI。」原始討論未入庫。
 
 ### 資料表示與完整性
 

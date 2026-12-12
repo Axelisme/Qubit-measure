@@ -39,6 +39,11 @@ status: accepted
 | `apps`、`mcp_servers`（repo 根目錄） | GUI 與 MCP 組合根，注入 lab 定義與 GUI module 名稱 | framework 與 lab 的可重用實作 |
 | `zcu_lab`（repo 根目錄） | 具體實驗、recipes 與 GUI、Notebook 附件 | 離線遷移的對照與宣告，這些放 `migrations/` |
 
+不依賴 Qt、也不持有 GUI 狀態的物件，GUI 以外的呼叫端也需要時：
+
+- notebook、mcp 或下層能力模組需要的，放進它所屬的能力模組。
+- 只有 GUI 與 GUI 以外的腳本、agent 或 `zcu_lab` 需要，而且服務某個 GUI app 流程的，放在該 app 的 `core` 子模組。`core` 不 import Qt、GUI state、session、controller、UI 或 GUI 錯誤型別，由 import-linter contract 檢查。
+
 **例子。** 從板子 YAML 建 QickConfig 用 `program.load_soccfg`，已解碼的 mapping 用 `program.build_soccfg`。如果要查 FTF 或 single_fluxonium 某次演化的 Engine 輸入、逐列 routes、seed、每輪 DC、model identity 或當時有效設定，開 `numerics.debug_capture` 後讀 manifest。見[模擬器的 debug capture](../../lib/zcu_tools/simulators/README.md#debug-capture)。
 
 **邊界。** 需要更多除錯資訊就補 manifest，不為了重播重建舊數值路徑。設定與機制的分工見[下一節](#框架機制與模型參數)。
@@ -316,13 +321,24 @@ Adapter 的 writeback 只從 Run／Load capture 解析 `$mux.resonators` 和成�
 
 ### 分析 app 的 entry/component owner
 
-**規則。** Fluxdep／dispersive 共用 `gui.app.analysis_project` 的 entry／target 選擇、EntryDialog 與 CLI。兩個 app 都只接受 fluxonium 類目標。`analysis.fluxdep` 擁有 Container 到 native 光譜的數值投影；`gui.app.analysis_project` 擁有 native source 讀取、variable／axis 預選與 dialog mechanics。Predictor 與 dispersive 格式由 resources 擁有。
+**規則。** Fluxdep 與 dispersive 共用讀檔、光譜投影及 fluxonium 目標判斷。腳本使用同一套 helper，不必啟動 GUI。
 
-**例子。** Roots 經 lab 描述把 kind registrar 交給 analysis behavior。Behavior 先註冊，再依 `project_root` 下的 `result/` 與 `Database/` 開既有 ResultEntry；省略 component 時用 global `qubit` alias，缺失或錯誤則由 dialog 要求明選，不自選第一筆。Fluxdep 匯出 predictor 並更新 global 已宣告欄位，以 `record_analysis` 留 ledger；dispersive 讀 entry-local predictor，匯出獨立 artifact。介面見 [analysis project README](../../lib/zcu_tools/gui/app/analysis_project/README.md)。Caller 明示 variable、device_axis，`project_native_spectrum` 驗 2-D 複數資料和另一軸的頻率單位並轉成 MHz，兩 app 不各猜布局。
+- `datafile.read_spectrum_source` 讀取 native source。`analysis.fluxdep.native` 將已讀取的 Container 或 Labber 資料投影成光譜。
+- `resources.entry` 擁有 `AliasTable` 與 `AliasRow`，見 [ADR-0063〈Global 與 point alias 表〉](0063-persistence-ownership.md#global-與-point-alias-表)。Alias 表不組裝分析目標，也不判斷元件 kind。
+- `gui.app.analysis_project.core` 的 `fluxonium_components` 是框架唯一判斷 fluxonium kind 的地方。兩個 app 都只接受 fluxonium 類目標。
+- `gui.app.fluxdep.core` 擁有 `export_fluxdep_fit`、匯出 planner 與收據型別、`require_export_unit`，以及 `component_flux_context` 和 `ComponentFluxProvider`。Predictor 與 dispersive 的檔案格式仍由 `resources` 擁有。
+- `gui.app.analysis_project` 的其餘模組組裝 `AnalysisEntry` 與 `AnalysisTarget`，處理 CLI、`EntryDialog`、`NativeSpectrumDialog` 及變數和軸的預選。`gui.app.fluxdep` 的其餘模組檢查 fit state，並從 GUI state 組裝結果圖與 helper 的輸入。
 
-**邊界。** 舊 chip／qubit 目錄由 migrations 處理，app 不相容讀取、不呼叫 Database Save。Notebook 的 `params.json` 仍歸 `resources.qubit_params`，不是 app 的 fallback。Native source dialog 只接 caller 的 device choices，不取 component 或 predictor，不含 fluxdep 的 Type、Inherit 或 overlay。Framework 不 import lab。共用 GUI、session、remote、measure、workflows 不依賴分析 owner，由 `shared-no-analysis-project` 檢查。`nearest_existing` 歸 `gui.widgets.file_dialog`，不由分析 owner re-export。
+**例子。** GUI 依 `project_root` 的路徑慣例開 entry，再選 component。未明選 component 時，GUI 以 global `qubit` alias 作預設，缺失或無效則由 dialog 要求明選。匯出時，GUI 檢查 fit 是否存在、是否過期及有無對齊譜，再把 `target.resource`、`target.component` 及對齊後的光譜交給 `export_fluxdep_fit`。腳本可直接傳入 `ResultEntry`、元件名稱與對齊後的光譜，不必建立 `AnalysisTarget` 或 `AlignmentPublication`。
 
-**依據。** 2026-10-20，原裁決記為「新增 gui/app/analysis_project/ 共用過渡 owner」。2026-10-20，使用者：「1B可以，2要，3讓migrations裡支援遷移，工具本身不兼容」。2026-10-23，使用者：「fluxdep／dispersive 維持 fluxonium 專用」。Native 光譜的分工由 advisor 於 2026-10-27 依同日授權「C也是，可以直接派」代裁，未見使用者覆核這項分工的紀錄。原裁決未附入庫討論，見 Git `e9b408317`、`be108f5d2`、`257e8cc3a`。
+**邊界。** 這是兩個分析 app 的長期分工。兩個 `core` 各以一條 import-linter contract 落實[模組定位](#模組定位)的限制，並禁止 import 同一個 app 的其他模組。`gui.app.fluxdep.core` 可依賴 `gui.app.analysis_project.core`。共用 GUI、session、remote、measure 與 workflows 不依賴分析 owner，由 `shared-no-analysis-project` 檢查。Framework 不 import lab。舊 chip／qubit 目錄由 `migrations` 處理，app 不做相容讀取、不呼叫 Database Save，也不以 Notebook 的 `params.json` 作 fallback。Native source dialog 只接收 caller 提供的裝置選項，不讀 component 或 predictor，也不處理 fluxdep 的 Type、Inherit 或 overlay。`nearest_existing` 仍歸 `gui.widgets.file_dialog`。
+
+**否決的選項。**
+
+- 讓腳本透過 GUI state 匯出。腳本只需要資源、元件與分析結果，不需要 GUI 的選擇或發布狀態。
+- 把所有中性物件都移到下層能力模組。只服務 app 流程的 helper 若分散到其他模組，會把 app 規則帶到下層。
+
+**依據。** 使用者 2026-12-12 裁定。談到只服務 GUI app 流程的工具時，使用者指出：「丢到其他模块可能会让跨模块耦合变得比较严重。」原始討論未入庫。
 
 ### Device snapshot 標量的解讀 owner
 
