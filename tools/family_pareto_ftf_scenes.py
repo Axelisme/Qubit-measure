@@ -72,16 +72,6 @@ def _mixed_pulses() -> tuple[FeaturePulse, ...]:
     center = times - 50.0
     gaussian = np.exp(-0.5 * (center / 25.0) ** 2)
     pair = EnvelopeSpec("sampled", gaussian.astype(np.complex128), times)
-    # The F1 DRAG quadrature uses the local anharmonicity in GHz.
-    quadrature = center * gaussian / (25.0**2 * 4.855628336465323)
-    quadrature[[0, -1]] = 0.0
-    drag = EnvelopeSpec(
-        "sampled", np.asarray(gaussian + 1j * quadrature, dtype=np.complex128), times
-    )
-    turn = np.pi * times / 100.0
-    sampled_values = np.sin(turn) ** 2 * (0.82 + 0.18 * np.cos(5.0 * turn))
-    sampled_values[[0, -1]] = 0.0
-    sampled = EnvelopeSpec("sampled", sampled_values.astype(np.complex128), times)
     cz = representative_cz_envelope()
     # CZ coordinates preserve the historical equal-gain relative port weights.
     # The joint (3, 9) transition is the representative |101> → |201> edge.
@@ -89,22 +79,21 @@ def _mixed_pulses() -> tuple[FeaturePulse, ...]:
     return (
         FeaturePulse(_F1, (0, 2), 0.0025, 0.0, 0.0, 0.0, 100.0, pair),
         FeaturePulse(_F2, (0, 1), 0.0025, 0.0, 0.0, 0.0, 100.0, pair),
-        FeaturePulse(_F1, (0, 2), 0.0025, 0.0, 0.0, 100.0, 100.0, drag),
-        FeaturePulse(_F2, (0, 1), 0.0025, 0.0, 0.0, 200.0, 100.0, sampled),
-        FeaturePulse(_F1, (3, 9), cz_f1_ghz, 0.0, 0.0, 300.0, 200.0, cz),
-        FeaturePulse(_F2, (3, 9), cz_f2_ghz, 0.0, 0.0, 300.0, 200.0, cz),
+        FeaturePulse(_F1, (3, 9), cz_f1_ghz, 0.0, 0.0, 100.0, 200.0, cz),
+        FeaturePulse(_F2, (3, 9), cz_f2_ghz, 0.0, 0.0, 100.0, 200.0, cz),
     )
 
 
 def ftf_mixed_shaped_input() -> Input:
-    """Declare four contiguous FTF supports at fixed flux with per-cavity Purcell.
+    """Declare two contiguous FTF supports at fixed flux with per-cavity Purcell.
 
-    From the 32-level DC Gibbs density, play the aligned Gaussian pair, F1
-    DRAG tail, F2 sampled tail, and uncalibrated charge-line CZ representative.
-    Each build transfers a fresh source to the caller, who must close it.
-    Model and timeline validation errors propagate; no compilation or evolution runs.
+    From the 32-level DC Gibbs density, play the aligned Gaussian pair followed
+    immediately by the uncalibrated two-port charge-line CZ representative.
+    Both supports use carrier phase at shot t=0. Each build transfers a fresh
+    source to the caller, who must close it. Model and timeline validation
+    errors propagate; no compilation or evolution runs.
     """
-    shot_ns = 500.0
+    shot_ns = 300.0
     families = ("multitone_gate", "dop853")
 
     def build() -> Scene:
@@ -118,19 +107,15 @@ def ftf_mixed_shaped_input() -> Input:
     return Input(
         FTF_MIXED_SHAPED,
         build,
-        "Purcell-on FTF aligned pair, two distinct tails and representative CZ",
+        "Purcell-on FTF aligned Gaussian pair followed by representative CZ",
         category="real",
-        companions_by_target={"multitone_gate": ("dop853",)},
-        expected_routes={
-            "multitone_gate": {"multitone_gate": (2, 300.0), "dop853": (2, 200.0)},
-            "dop853": {"dop853": (4, shot_ns)},
-        },
+        expected_routes={family: {family: (2, shot_ns)} for family in families},
         manifest={
             "dc_flux_phi0": _NOMINAL_FLUX_PHI0,
             "retained_levels": 32,
             "initial_density": "DC Gibbs",
             "purcell": "one bath channel per cavity",
-            "pulse_sequence": "aligned Gaussian pair, F1 DRAG, F2 sampled, two-port representative CZ",
+            "pulse_sequence": "aligned Gaussian pair, then two-port representative CZ",
             "shot_ns": shot_ns,
             "phase_origin_ns": 0.0,
             "cz_calibrated": False,

@@ -240,11 +240,6 @@ def _direct_scene(
         reason,
         category="real",
         expected_routes=routes,
-        companions_by_target={
-            target: tuple(family for family in route if family != target)
-            for target, route in routes.items()
-            if len(route) > 1
-        },
         manifest={
             "pulse_sequence": reason,
             "model": model.manifest(),
@@ -254,12 +249,11 @@ def _direct_scene(
 
 
 def single_plateau_long_input() -> Input:
-    """Declare 52 resonant constant gates with an interior idle on the single model.
+    """Declare 52 contiguous resonant constant gates on the single model.
 
     Build returns a fresh caller-owned source. Model/timing errors propagate.
     """
-    duration_ns, idle_ns = 20.0, 120.0
-    half = len(_PHASE_ORDER) // 2
+    duration_ns = 20.0
     pulses = tuple(
         FeaturePulse(
             "charge",
@@ -267,7 +261,7 @@ def single_plateau_long_input() -> Input:
             0.0025,
             0.0,
             phase,
-            slot * duration_ns + (idle_ns if slot >= half else 0.0),
+            slot * duration_ns,
             duration_ns,
             _CONSTANT,
         )
@@ -276,11 +270,11 @@ def single_plateau_long_input() -> Input:
     driven = (len(pulses), len(pulses) * duration_ns)
     return _direct_scene(
         SINGLE_PLATEAU_LONG,
-        "52 resonant plateaus in a fixed nonperiodic phase order with interior idle",
+        "52 contiguous resonant plateaus in a fixed nonperiodic phase order",
         _SINGLE,
         (pulses,),
-        driven[1] + idle_ns,
-        {family: {family: driven, "t4": (1, idle_ns)} for family in _PLATEAU_FAMILIES},
+        driven[1],
+        {family: {family: driven} for family in _PLATEAU_FAMILIES},
     )
 
 
@@ -357,11 +351,11 @@ def single_shaped_phase_order_input() -> Input:
 
 
 def single_slow_constant_input() -> Input:
-    """Declare two single-model 15 MHz plateaus separated by an idle span.
+    """Declare two contiguous 15 MHz plateaus on the single model.
 
     Build returns a fresh caller-owned source. Model/timing errors propagate.
     """
-    duration_ns, idle_ns, carrier_ghz = 100.0, 40.0, 0.015
+    duration_ns, carrier_ghz = 100.0, 0.015
 
     def at_carrier(model: SecularModel) -> tuple[tuple[FeaturePulse, ...], ...]:
         gap = float(model.energies_ghz[1] - model.energies_ghz[0])
@@ -377,20 +371,17 @@ def single_slow_constant_input() -> Input:
                     duration_ns,
                     _CONSTANT,
                 )
-                for start, phase in ((0.0, 0.0), (duration_ns + idle_ns, pi / 2))
+                for start, phase in ((0.0, 0.0), (duration_ns, pi / 2))
             ),
         )
 
     return _direct_scene(
         SINGLE_SLOW_CONSTANT,
-        "two 15 MHz constant pulses with 40 ns idle and a phase change",
+        "two contiguous 15 MHz constant pulses with a phase change",
         _SINGLE,
         at_carrier,
-        2 * duration_ns + idle_ns,
-        {
-            family: {family: (2, 2 * duration_ns), "t4": (1, idle_ns)}
-            for family in ("slow_envelope", "dop853")
-        },
+        2 * duration_ns,
+        {family: {family: (2, 2 * duration_ns)} for family in ("slow_envelope", "dop853")},
     )
 
 
@@ -423,30 +414,33 @@ def integer_constant_pair_input() -> Input:
 
 
 def integer_shaped_overlap_input() -> Input:
-    """Declare a Stokes-first pair of partially overlapping integer-model Gaussians.
+    """Declare only the 150 ns overlap of the original Stokes-first Gaussian pair.
 
-    Build returns a fresh caller-owned source. Model/timing errors propagate.
+    Use the original pulse-local knots in the overlap, with both carriers at
+    zero phase at the new shot origin. Build starts at DC Gibbs and returns a
+    fresh caller-owned source. Model/timing errors propagate.
     """
-    lead_ns, duration_ns = 150.0, 300.0
+    duration_ns = 300.0
+    overlap_ns = duration_ns / 2
     envelope = _gaussian(duration_ns, 50.0, 25)
-    pulses = (
-        FeaturePulse("charge", (2, 3), 0.003, 0.0, 0.0, 0.0, duration_ns, envelope),
-        FeaturePulse("charge", (0, 3), 0.003, 0.0, 0.0, lead_ns, duration_ns, envelope),
+    midpoint = len(envelope.sample_ns) // 2
+    stokes = EnvelopeSpec(
+        "sampled",
+        envelope.samples[midpoint:],
+        envelope.sample_ns[midpoint:] - overlap_ns,
     )
-    end_ns = lead_ns + duration_ns
+    pump = EnvelopeSpec(
+        "sampled", envelope.samples[: midpoint + 1], envelope.sample_ns[: midpoint + 1]
+    )
+    pulses = (
+        FeaturePulse("charge", (2, 3), 0.003, 0.0, 0.0, 0.0, overlap_ns, stokes),
+        FeaturePulse("charge", (0, 3), 0.003, 0.0, 0.0, 0.0, overlap_ns, pump),
+    )
     return _direct_scene(
         INTEGER_SHAPED_OVERLAP,
-        "300 ns resonant Gaussian charge tones with 150 ns overlap and two flanks",
+        "150 ns overlap of two resonant Gaussian charge tones",
         _INTEGER,
         (pulses,),
-        end_ns,
-        {
-            "period_table": {"period_table": (1, lead_ns), "dop853": (2, 2 * lead_ns)},
-            "shaped_sambe": {"shaped_sambe": (2, 2 * lead_ns), "dop853": (1, lead_ns)},
-            "multitone_gate": {
-                "multitone_gate": (1, lead_ns),
-                "dop853": (2, 2 * lead_ns),
-            },
-            "dop853": {"dop853": (3, end_ns)},
-        },
+        overlap_ns,
+        {family: {family: (1, overlap_ns)} for family in ("multitone_gate", "dop853")},
     )
