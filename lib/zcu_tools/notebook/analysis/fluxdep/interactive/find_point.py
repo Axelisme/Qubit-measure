@@ -1,265 +1,239 @@
 from __future__ import annotations
 
+import math
+from dataclasses import replace
+
 import ipywidgets as widgets
 import matplotlib.pyplot as plt
 import numpy as np
 from IPython.display import clear_output, display
+from matplotlib.backend_bases import MouseEvent
+from matplotlib.colors import Normalize
 from numpy.typing import NDArray
 
-from zcu_tools.analysis.fluxdep import (
-    cast2real_and_norm,
-    spectrum2d_findpoint,
-    toggle_near_mask,
+from zcu_tools.analysis.fluxdep.line_state import FluxPickInputs
+from zcu_tools.analysis.fluxdep.stroke import (
+    BRUSH_WIDTH_MAX,
+    BRUSH_WIDTH_MIN,
+    BrushPoint,
+    BrushStroke,
 )
+from zcu_tools.analysis.fluxdep.twotone import (
+    TwoTonePickState,
+    TwoTonePickView,
+    fill_twotone_state,
+    make_twotone_state,
+    project_twotone_pick,
+    set_twotone_settings,
+    stroke_twotone_state,
+)
+from zcu_tools.analysis.fluxdep.twotone_detect import (
+    SourceDetection,
+    TwoToneDetectorParams,
+    TwoToneInputs,
+)
+
+_DEFAULT_PARAMS = TwoToneDetectorParams()
+
+
+def _nfa_editor(label: str, nfa: float, tests: float) -> widgets.BoundedFloatText:
+    return widgets.BoundedFloatText(
+        description=f"{label} NFA = 10^-x",
+        value=-math.log10(nfa),
+        min=-math.log10(tests),
+        max=-math.log10(math.ulp(0.0)),
+        style={"description_width": "initial"},
+    )
+
+
+def _color_limits(source: SourceDetection) -> tuple[float, float]:
+    top = source.threshold
+    bottom = top - source.prominence / 2
+    if bottom >= top:
+        # Nonpositive prominence leaves no gray band below the height threshold.
+        bottom = float(np.nextafter(np.float32(top), np.float32(-np.inf)))
+    return bottom, top
 
 
 class InteractiveFindPoints:
+    """Display the shared TwoTone detector and its selection in a Notebook.
+
+    Give complex IQ samples in device-major order, native device coordinates,
+    and an evenly spaced frequency axis in GHz. The selection starts full.
+    Params go to the detector; brush_width is a normalized radius in [0, 0.1].
+    Each NFA control edits the exponent x in NFA = 10**(-x).
+    Invalid spectra, detector params or radius raise ValueError. Without an
+    active widget backend (e.g. ``%matplotlib widget``), raise RuntimeError.
+    """
+
     def __init__(
         self,
-        signals: np.ndarray,
+        signals: NDArray[np.complex128],
         dev_values: NDArray[np.float64],
         freqs: NDArray[np.float64],
-        threshold=1.0,
-        brush_width=0.05,
+        params: TwoToneDetectorParams = _DEFAULT_PARAMS,
+        brush_width: float = 0.05,
     ) -> None:
-        self.signals = signals
-        self.dev_values = dev_values
-        self.freqs = freqs
+        self._inputs = TwoToneInputs(FluxPickInputs(signals, dev_values, freqs))
+        self._state = make_twotone_state(self._inputs, params, width=brush_width)
+        self._view = project_twotone_pick(self._inputs, self._state)
+        self._finished = False
 
-        self.is_finished = False
+        with plt.ioff():
+            self._figure, self._axes = plt.subplots()
+        canvas = self._figure.canvas
+        if not isinstance(canvas, widgets.Widget):
+            plt.close(self._figure)
+            raise RuntimeError("InteractiveFindPoints requires %matplotlib widget")
+        self._init_plot(self._view)
+        self._controls = self._init_controls()
+        self._press_id = canvas.mpl_connect("button_press_event", self._on_press)
+        self._panel = widgets.VBox([self._controls, canvas])
+        display(self._panel)
 
-        plt.ioff()  # to avoid showing the plot immediately
-        self.fig, self.ax = plt.subplots()
-        self.fig.tight_layout()
-        plt.ion()
+    def _init_controls(self) -> widgets.VBox:
+        params = self._state.params
+        detection = self._view.detection
+        self._source1_nfa = _nfa_editor(
+            "Source 1", params.source1.nfa, detection.source1.tests
+        )
+        self._source2_nfa = _nfa_editor(
+            "Source 2", params.source2.peaks.nfa, detection.source2.tests
+        )
+        self._source1_nfa.observe(self._on_source1_nfa, names="value")
+        self._source2_nfa.observe(self._on_source2_nfa, names="value")
 
-        # 顯示 widget
-        self.create_widgets(threshold, brush_width)
+        self._operation = widgets.Dropdown(
+            options=[("Select", "select"), ("Erase", "erase")],
+            value=self._state.mode,
+            description="Operation:",
+        )
+        self._width = widgets.FloatSlider(
+            value=self._state.width,
+            min=BRUSH_WIDTH_MIN,
+            max=BRUSH_WIDTH_MAX,
+            step=1e-4,
+            description="Brush Width:",
+        )
+        self._perform = widgets.Button(description="Perform on All")
+        self._finish = widgets.Button(description="Finish", button_style="success")
+        self._perform.on_click(self._on_perform_all)
+        self._finish.on_click(self._on_finish)
+        nfas = widgets.HBox(
+            [self._source1_nfa, self._source2_nfa],
+            layout=widgets.Layout(flex_flow="row wrap"),
+        )
+        brush = widgets.HBox(
+            [self._operation, self._width, self._perform, self._finish],
+            layout=widgets.Layout(flex_flow="row wrap"),
+        )
+        return widgets.VBox([nfas, brush])
 
-        # 顯示頻譜
-        self.init_background(signals, dev_values, freqs)
+    def _init_plot(self, view: TwoTonePickView) -> None:
+        spectrum = self._inputs.spectrum
+        bottom, top = _color_limits(view.detection.source1)
+        self._background = self._axes.pcolormesh(
+            spectrum.dev_values,
+            spectrum.freqs,
+            view.detection.z_magnitude.T,
+            shading="nearest",
+            cmap="gray_r",
+            norm=Normalize(vmin=bottom, vmax=top, clip=True),
+        )
+        self._axes.set(xlabel="Device value", ylabel="Frequency (GHz)")
+        self._points = (
+            self._axes.scatter([], [], color="#f47230", s=2),
+            self._axes.scatter([], [], color="#257de0", s=2),
+        )
+        self._draw_points(view)
 
-        # 顯示 mask
-        self.init_mask(freqs, dev_values)
+    def _draw_points(self, view: TwoTonePickView) -> None:
+        sources = view.detection.source1, view.detection.source2
+        for artist, source in zip(self._points, sources, strict=True):
+            points = source.points
+            keep = view.state.mask[points.trace, points.freq_index]
+            artist.set_offsets(
+                np.column_stack((points.dev_values[keep], points.freqs[keep]))
+            )
 
-        # 顯示發現的點
-        self.init_points(dev_values, freqs, signals)
+    def _update(self, state: TwoTonePickState) -> None:
+        view = project_twotone_pick(self._inputs, state)
+        self._state, self._view = state, view
+        self._background.set_clim(*_color_limits(view.detection.source1))
+        self._draw_points(view)
+        self._figure.canvas.draw_idle()
 
-        # 準備手繪曲線
-        self.init_callback()
-
-        display(
-            widgets.VBox(
-                [
-                    widgets.HBox(
-                        [
-                            widgets.VBox(
-                                [
-                                    self.threshold_slider,
-                                    self.width_slider,
-                                    self.smooth_slider,
-                                ]
-                            ),
-                            widgets.VBox(
-                                [
-                                    self.operation_tb,
-                                    self.show_mask_box,
-                                    self.show_origin_box,
-                                ]
-                            ),
-                            widgets.VBox(
-                                [
-                                    self.perform_all_bt,
-                                    self.finish_button,
-                                ]
-                            ),
-                        ]
-                    ),
-                    self.fig.canvas,
-                ]
-            ),
+    def _on_source1_nfa(self, _change: object) -> None:
+        params = self._state.params
+        tests = self._view.detection.source1.tests
+        # Rounding the exponent back can overshoot the permitted upper NFA.
+        nfa = min(10.0 ** (-self._source1_nfa.value), tests)
+        source1 = replace(params.source1, nfa=nfa)
+        self._update(
+            set_twotone_settings(
+                self._inputs, self._state, replace(params, source1=source1)
+            )
         )
 
-    def create_widgets(self, threshold, brush_width) -> None:
-        self.threshold_slider = widgets.FloatSlider(
-            value=threshold, min=1.0, max=20.0, step=0.01, description="Threshold:"
-        )
-        self.width_slider = widgets.FloatSlider(
-            value=brush_width, min=0.01, max=0.1, step=1e-4, description="Brush Width:"
-        )
-        self.smooth_slider = widgets.FloatSlider(
-            value=1.0, min=0.0, max=5.0, step=0.01, description="Smooth:"
-        )
-        self.show_mask_box = widgets.Checkbox(value=False, description="Show Mask")
-        self.show_origin_box = widgets.Checkbox(value=True, description="Show Origin")
-        self.operation_tb = widgets.Dropdown(
-            options=["Select", "Erase"], value="Select", description="Operation:"
-        )
-        self.perform_all_bt = widgets.Button(
-            description="Perform on All", button_style="danger"
-        )
-        self.finish_button = widgets.Button(
-            description="Finish", button_style="success"
+    def _on_source2_nfa(self, _change: object) -> None:
+        params = self._state.params
+        tests = self._view.detection.source2.tests
+        nfa = min(10.0 ** (-self._source2_nfa.value), tests)
+        source2 = replace(params.source2, peaks=replace(params.source2.peaks, nfa=nfa))
+        self._update(
+            set_twotone_settings(
+                self._inputs, self._state, replace(params, source2=source2)
+            )
         )
 
-        self.threshold_slider.observe(self.on_ratio_change, names="value")
-        self.smooth_slider.observe(self.on_ratio_change, names="value")
-        self.show_mask_box.observe(self.on_select_show, names="value")
-        self.show_origin_box.observe(self.on_show_origin_change, names="value")
-        self.perform_all_bt.on_click(self.on_perform_all)
-        self.finish_button.on_click(self.on_finish)
-
-    def init_background(self, signals, dev_values, freqs) -> None:
-        amps = cast2real_and_norm(signals, sigma=self.smooth_slider.value)
-
-        dx = (dev_values[-1] - dev_values[0]) / (len(dev_values) - 1)
-        dy = (freqs[-1] - freqs[0]) / (len(freqs) - 1)
-        self.spectrum_img = self.ax.imshow(
-            amps.T,
-            aspect="auto",
-            origin="lower",
-            interpolation="none",
-            extent=(
-                dev_values[0] - dx / 2,
-                dev_values[-1] + dx / 2,
-                freqs[0] - dy / 2,
-                freqs[-1] + dy / 2,
-            ),
-        )
-
-    def init_mask(self, freqs, dev_values) -> None:
-        self.mask = np.ones((len(dev_values), len(freqs)), dtype=bool)
-
-        self.select_mask = self.ax.imshow(
-            self.mask.T,
-            aspect="auto",
-            origin="lower",
-            interpolation="none",
-            extent=(dev_values[0], dev_values[-1], freqs[0], freqs[-1]),
-            alpha=0.2 if self.show_mask_box.value else 0,
-            cmap="gray",
-            vmin=0,
-            vmax=1,
-        )
-
-    def init_points(self, dev_values, freqs, signals) -> None:
-        threshold = self.threshold_slider.value
-
-        real_signals = cast2real_and_norm(signals, sigma=self.smooth_slider.value)
-        self.s_dev_values, self.s_freqs = spectrum2d_findpoint(
-            dev_values, freqs, real_signals, threshold, weight=self.mask
-        )
-        self.scatter = self.ax.scatter(self.s_dev_values, self.s_freqs, color="r", s=2)
-
-    def init_callback(self) -> None:
-        # 綁定事件
-        self.fig.canvas.mpl_connect("button_press_event", self.on_press)
-
-    def update_points(self) -> None:
-        threshold = self.threshold_slider.value
-
-        real_signals = cast2real_and_norm(self.signals, sigma=self.smooth_slider.value)
-        self.s_dev_values, self.s_freqs = spectrum2d_findpoint(
-            self.dev_values, self.freqs, real_signals, threshold, weight=self.mask
-        )
-        self.scatter.set_offsets(np.column_stack((self.s_dev_values, self.s_freqs)))
-
-        # Set spectrum image data based on show_origin checkbox
-        if self.show_origin_box.value:
-            self.spectrum_img.set_data(real_signals.T)
-        else:
-            self.spectrum_img.set_data((self.mask * real_signals).T)
-        self.spectrum_img.autoscale()
-
-    def toggle_near_mask(self, x, y, width, mask, mode) -> None:
-        if mode not in {"Select", "Erase"}:
-            raise ValueError(f"unknown mask operation: {mode!r}")
-        toggle_near_mask(
-            self.dev_values,
-            self.freqs,
-            mask,
-            x,
-            y,
-            width,
-            select=mode == "Select",
-        )
-
-    def on_ratio_change(self, _) -> None:
-        if self.is_finished:
+    def _on_press(self, event: MouseEvent) -> None:
+        if event.inaxes is not self._axes or event.xdata is None or event.ydata is None:
             return
+        stroke = BrushStroke(
+            (BrushPoint(event.xdata, event.ydata),),
+            self._width.value,
+            "select" if self._operation.value == "select" else "erase",
+        )
+        self._update(stroke_twotone_state(self._inputs, self._state, stroke))
 
-        self.update_points()
-        self.fig.canvas.draw_idle()
-
-    def on_select_show(self, _) -> None:
-        if self.is_finished:
-            return
-
-        if self.show_mask_box.value:
-            self.select_mask.set_data(self.mask.T)
-            self.select_mask.set_alpha(0.2)
-        else:
-            self.select_mask.set_alpha(0)
-        self.fig.canvas.draw_idle()
-
-    def on_show_origin_change(self, _) -> None:
-        if self.is_finished:
-            return
-
-        self.update_points()
-        self.fig.canvas.draw_idle()
-
-    def on_press(self, event) -> None:
-        if event.inaxes != self.ax or self.is_finished:
-            return
-
-        # 計算靠近滑鼠點擊的點
-        self.toggle_near_mask(
-            event.xdata,
-            event.ydata,
-            self.width_slider.value,
-            self.mask,
-            self.operation_tb.value,
+    def _on_perform_all(self, _button: widgets.Button) -> None:
+        self._update(
+            fill_twotone_state(
+                self._inputs, self._state, select=self._operation.value == "select"
+            )
         )
 
-        # 更新 mask
-        self.select_mask.set_data(self.mask.T)
-
-        self.update_points()
-        self.fig.canvas.draw_idle()
-
-    def on_perform_all(self, _) -> None:
-        if self.is_finished:
-            return
-
-        if self.operation_tb.value == "Select":
-            self.mask = np.ones_like(self.mask)
-        elif self.operation_tb.value == "Erase":
-            self.mask = np.zeros_like(self.mask)
-
-        self.select_mask.set_data(self.mask.T)
-
-        self.update_points()
-        self.fig.canvas.draw_idle()
-
-    def on_finish(self, _) -> None:
+    def _on_finish(self, _button: widgets.Button) -> None:
         self.finish_interactive()
-
-        # also clear the output
         clear_output(wait=False)
 
     def finish_interactive(self) -> None:
-        self.is_finished = True
-        plt.close(self.fig)
+        """Close the picker and keep the selected points available."""
+        if self._finished:
+            return
+        self._finished = True
+        self._source1_nfa.unobserve(self._on_source1_nfa, names="value")
+        self._source2_nfa.unobserve(self._on_source2_nfa, names="value")
+        self._perform.on_click(self._on_perform_all, remove=True)
+        self._finish.on_click(self._on_finish, remove=True)
+        self._figure.canvas.mpl_disconnect(self._press_id)
+        plt.close(self._figure)
+        self._panel.close()
+        for row in self._controls.children:
+            for control in row.children:
+                control.close()
+            row.close()
+        self._controls.close()
 
     def get_positions(
         self, *, finish: bool = True
     ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
-        if not self.is_finished and finish:
+        """Return paired native device values and GHz, sorted by device.
+
+        Close the picker unless finish=False. An empty selection returns two
+        empty arrays.
+        """
+        if finish:
             self.finish_interactive()
-
-        sorted_idxs = np.argsort(self.s_dev_values)
-        self.s_dev_values = self.s_dev_values[sorted_idxs]
-        self.s_freqs = self.s_freqs[sorted_idxs]
-
-        return self.s_dev_values, self.s_freqs
+        result = self._view.result
+        return result.dev_values.copy(), result.freqs.copy()
