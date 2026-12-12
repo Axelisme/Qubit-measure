@@ -112,7 +112,7 @@ class AliasSnapshot:
 
     @classmethod
     def from_read(cls, result: AliasReadResult) -> AliasSnapshot:
-        """Project one owner observation without rereading or revalidating it.
+        """Build a session snapshot from one alias owner observation without I/O.
 
         Preserve the revision and defer content errors. Translate only
         AliasSyntaxError to InvalidInputError(alias_invalid), retaining its cause.

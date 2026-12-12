@@ -4,9 +4,10 @@ import json
 from pathlib import Path
 
 import pytest
-from zcu_tools.resources.document_store import ConflictError
+from zcu_tools.resources.document_store import ConflictError, DocumentRevision
 from zcu_tools.resources.entry import ParameterView, ResultEntry, document_revision
 from zcu_tools.resources.entry.aliases import (
+    AliasReadResult,
     EntryAliases,
     load_entry_aliases,
     save_entry_aliases,
@@ -17,6 +18,30 @@ from zcu_tools.resources.entry.errors import AliasSyntaxError
 @pytest.fixture
 def authored() -> EntryAliases:
     return EntryAliases(aliases={"spare": "", "drive": "Q1", "sense": "$drive.sense"})
+
+
+def test_alias_read_result_accepts_aliases_and_revision(
+    tmp_path: Path, authored: EntryAliases
+) -> None:
+    revision = DocumentRevision(tmp_path / "aliases.yaml", "observed")
+    result = AliasReadResult(authored, revision)
+
+    assert result.revision == revision
+    assert result.error is None
+    assert result.require_valid() == authored
+
+
+def test_alias_read_result_third_positional_argument_defers_the_original_error(
+    tmp_path: Path,
+) -> None:
+    revision = DocumentRevision(tmp_path / "aliases.yaml", "observed")
+    error = AliasSyntaxError("invalid alias")
+    result = AliasReadResult(EntryAliases(aliases={}), revision, error)
+
+    assert result.error is error
+    with pytest.raises(AliasSyntaxError) as caught:
+        result.require_valid()
+    assert caught.value is error
 
 
 def test_invalid_alias_assignment_leaves_no_pending_change(entry: ResultEntry) -> None:

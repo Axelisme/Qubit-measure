@@ -40,7 +40,7 @@ Point 清單只投影 `general.description`。可用性看 `parameters.yaml` 能
 
 `zcu_tools.resources.entry.alias_table.AliasTable` 擁有[整表語法與查值](../../resources/entry/README.md#aliastable)。GUI 草稿先拒絕重複名稱，再透過 `zcu_tools.gui.session.aliases.build_alias_table` 驗證有序 mapping 的語法。GUI 只將 `AliasSyntaxError` 轉為 `zcu_tools.gui.expected_error.InvalidInputError`，`reason_code="alias_invalid"`。格式、I/O 和查值錯不混入這項轉譯。Measure GUI 和 MCP 沿用相同分類。
 
-Open 或切換時，`zcu_tools.gui.session.aliases.AliasSnapshot.from_read` 接收已驗證表與檔案 revision，不重驗語法。讀到無效內容時，snapshot 保存同次觀察的錯誤及 bytes hash，不阻擋 point 選取或裸參數／library 讀寫。格式錯保留原錯；語法錯保留已轉譯錯誤及原 `AliasSyntaxError` cause。只有 alias 讀取或投影才報該錯。無效表不是有效空表。Reload 或 Apply 成功可安裝修復的表，舊 capture 仍保留原錯。
+Open 或切換時，`zcu_tools.gui.session.aliases.AliasSnapshot.from_read` 以同次觀察的作者資料建立 `AliasTable`，沿用該次 revision，不重讀檔案。讀到無效內容時，snapshot 保存同次觀察的錯誤及 bytes hash，不阻擋 point 選取或裸參數／library 讀寫。格式錯保留原錯；語法錯保留已轉譯錯誤及原 `AliasSyntaxError` cause。只有 alias 讀取或投影才報該錯。無效表不是有效空表。Reload 或 Apply 成功可安裝修復的表，舊 capture 仍保留原錯。
 
 ### 檔案重讀與 revision
 

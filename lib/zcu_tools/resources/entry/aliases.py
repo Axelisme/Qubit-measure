@@ -3,7 +3,7 @@
 from collections.abc import Callable, Generator, Iterator, MutableMapping
 from contextlib import contextmanager
 from copy import deepcopy
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 from hashlib import sha256
 from io import StringIO
 from pathlib import Path
@@ -57,7 +57,6 @@ class AliasReadResult:
 
     aliases: EntryAliases
     revision: DocumentRevision
-    _table: "AliasTable" = field(repr=False, compare=False)
     error: Exception | None = None
 
     def require_valid(self) -> EntryAliases:
@@ -67,10 +66,11 @@ class AliasReadResult:
         return self.aliases
 
     def require_table(self) -> "AliasTable":
-        """Copy the already validated table, or raise the deferred content error."""
-        if self.error is not None:
-            raise self.error
-        return deepcopy(self._table)
+        """Build an independent table from the authored aliases without rereading.
+
+        Raise the original content error if the observation failed.
+        """
+        return _alias_table(self.require_valid())
 
 
 class _AliasRows(MutableMapping[str, AliasValue]):
@@ -289,18 +289,15 @@ def read_entry_aliases(source: Path) -> AliasReadResult:
         content = source.read_bytes()
     except FileNotFoundError:
         empty = EntryAliases(aliases={})
-        return AliasReadResult(
-            empty, DocumentRevision(source.resolve(), None), _alias_table(empty)
-        )
+        return AliasReadResult(empty, DocumentRevision(source.resolve(), None))
     revision = DocumentRevision(source.resolve(), sha256(content).hexdigest())
     try:
         raw = YAML(typ="safe").load(content.decode("utf-8"))
         aliases = _parse_alias_document(raw, source=source)
-        table = _alias_table(aliases)
+        _alias_table(aliases)
     except (ValueError, YAMLError) as error:
-        empty = EntryAliases(aliases={})
-        return AliasReadResult(empty, revision, _alias_table(empty), error)
-    return AliasReadResult(aliases, revision, table)
+        return AliasReadResult(EntryAliases(aliases={}), revision, error)
+    return AliasReadResult(aliases, revision)
 
 
 def load_entry_aliases(source: Path) -> EntryAliases | None:
@@ -380,7 +377,7 @@ def save_entry_aliases(destination: Path, aliases: EntryAliases) -> DocumentRevi
 
 def _write_entry_aliases(destination: Path, aliases: EntryAliases) -> AliasReadResult:
     validated = EntryAliases.model_validate(aliases.model_dump())
-    table = _alias_table(validated)
+    _alias_table(validated)
     document = TypeAdapter(YamlMap).validate_python(
         {
             "format": "zcu.aliases",
@@ -408,4 +405,4 @@ def _write_entry_aliases(destination: Path, aliases: EntryAliases) -> AliasReadR
         if temporary is not None:
             temporary.unlink(missing_ok=True)
     revision = DocumentRevision(destination.resolve(), sha256(content).hexdigest())
-    return AliasReadResult(validated, revision, table)
+    return AliasReadResult(validated, revision)

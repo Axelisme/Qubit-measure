@@ -444,11 +444,13 @@ class DocumentSetCapture:
         $alias.path expands its scalar prefix. Use lookup for a bare list alias.
         Missing or unbound aliases raise RoleResolutionError. Bare paths name
         components or general fields independently of the table, including on Load.
-        Other entry syntax/collision/unknown namespace errors propagate.
+        Malformed $ paths raise InvalidInputError with reason_code alias_invalid.
+        Concrete syntax, collision and unknown namespace errors propagate.
         """
         self._ensure_readable("point")
         if path.startswith("$"):
-            reference = AliasReference.parse(path)
+            with alias_input_errors():
+                reference = AliasReference.parse(path)
             name = self._alias_value(reference.alias)
             if isinstance(name, list):
                 raise RoleResolutionError(
@@ -557,20 +559,23 @@ class DocumentSetCapture:
         raise RoleResolutionError; there is no same-name fallback. An unbound
         list element uses reason "Alias list element is not bound", distinct from
         the empty-row reason "Alias is not bound". Field paths use
-        their point/library owner. Missing data returns present=False; syntax,
-        namespace, source and materialization errors propagate. Unset/dangling
-        module slots raise ModuleSlotError naming the slot path.
+        their point/library owner. Missing data returns present=False. Malformed
+        $ paths raise InvalidInputError with reason_code alias_invalid. Other
+        syntax, namespace, source and materialization errors propagate.
+        Unset/dangling module slots raise ModuleSlotError naming the slot path.
         """
         if path.startswith("$") and "." not in path:
-            return self._alias_lookup(AliasReference.parse(path).alias)
+            return self._alias_lookup(path)
         resolved = self.resolve_path(path)
         library_path = self._library_path(resolved)
         if library_path is not None:
             return self.library.lookup(library_path)
         return self._point_value(resolved)
 
-    def _alias_lookup(self, alias: str) -> DocumentValue:
-        value = self._alias_value(alias)
+    def _alias_lookup(self, path: str) -> DocumentValue:
+        with alias_input_errors():
+            reference = AliasReference.parse(path)
+        value = self._alias_value(reference.alias)
         if isinstance(value, str):
             return DocumentValue(True, value)
         return DocumentValue(True, [name for name in value])
@@ -590,11 +595,12 @@ class DocumentSetCapture:
         raise InvalidInputError with reason_code parameter_path_not_readable.
         Bare $alias returns its fixed scalar name or ordered name list. Missing
         or unbound aliases (including []) raise RoleResolutionError. Dotted alias
-        paths require a scalar name. Other syntax, namespace and source errors
-        propagate unchanged.
+        paths require a scalar name. Malformed $ paths raise InvalidInputError
+        with reason_code alias_invalid. Other syntax, namespace and source
+        errors propagate unchanged.
         """
         if path.startswith("$") and "." not in path:
-            return self._alias_lookup(AliasReference.parse(path).alias)
+            return self._alias_lookup(path)
         resolved = self.resolve_path(path)
         parts = resolved.split(".")
         if (

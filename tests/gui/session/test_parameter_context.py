@@ -47,6 +47,25 @@ class CaptureSensor(ComponentSchema):
     rate: float
 
 
+@pytest.mark.parametrize("entrypoint", ["resolve_path", "lookup", "lookup_point"])
+@pytest.mark.parametrize("path", ["$_bad", "$a."])
+def test_capture_translates_malformed_alias_paths(
+    source: tuple[ParameterDocument, LibrarySnapshot], entrypoint: str, path: str
+) -> None:
+    document, library = source
+    capture = DocumentSetCapture(point=document, library=library, target=None)
+    read = {
+        "resolve_path": capture.resolve_path,
+        "lookup": capture.lookup,
+        "lookup_point": capture.lookup_point,
+    }[entrypoint]
+
+    with pytest.raises(InvalidInputError) as error:
+        read(path)
+
+    assert error.value.reason_code == "alias_invalid"
+
+
 def test_component_projection_enforces_cross_field_checks_without_blocking_leaf_reads(
     source: tuple[ParameterDocument, LibrarySnapshot],
 ) -> None:

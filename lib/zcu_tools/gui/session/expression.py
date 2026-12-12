@@ -358,10 +358,10 @@ def _parameter_reader(
         if parameters is None:
             raise ExpressionError(f"Parameter path {path!r} requires a context")
         try:
-            # Bare paths address concrete components and general fields.
             if path.startswith("$"):
                 result = parameters.lookup(path)
             else:
+                # Bare paths must not expand $alias references stored in module slots.
                 if concrete_parameters is None:
                     concrete_parameters = parameters.bind_aliases({})
                 result = concrete_parameters.lookup(path)

@@ -98,6 +98,7 @@ class AliasTable:
         A $ reference needs an alias and at least one field;
         it may refer only to a preceding row. Concrete names are not checked
         against point or device catalogs; replacing aliases needs no snapshot.
+        A successful replacement discards any stored rows without reading them.
         Raises AliasSyntaxError without modifying the old table.
         """
         candidate = deepcopy(dict(aliases))
@@ -113,21 +114,29 @@ class AliasTable:
                 )
             preceding.add(alias)
         self._aliases = candidate
+        self._stored = None
 
     def with_override(self, alias: str, component: str) -> AliasTable:
         """Return an independent one-use table with this concrete binding.
 
         Replace an existing row in place or append a previously absent alias.
-        Dependent $ rows retain their authored links. Empty or malformed
-        component/device identifiers raise AliasSyntaxError.
-        Field readability is checked by resolve.
-        The original table is never changed.
+        Dependent $ rows retain their authored links. Invalid alias names or
+        component/device identifiers raise AliasSyntaxError. For stored tables,
+        the original content must be a mapping; other rows stay opaque until
+        requested. Field readability is checked by resolve. The original table
+        is never changed.
         """
         if not is_public_identifier(component):
             raise AliasSyntaxError(
                 "A temporary target must be a nonempty component identifier"
             )
-        return AliasTable({**self._aliases, alias: component})
+        if self._stored is None:
+            return AliasTable({**self._aliases, alias: component})
+        if not isinstance(self._stored, dict):
+            raise ValueError("stored aliases must be a mapping")
+        if not is_public_identifier(alias):
+            raise AliasSyntaxError(f"Invalid or duplicate alias {alias!r}")
+        return AliasTable.from_content({**self._stored, alias: component})
 
     def resolve(
         self,

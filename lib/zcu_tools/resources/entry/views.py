@@ -323,15 +323,6 @@ def document_value(
     return _logical_value(node)
 
 
-def _content_path(document: ParameterContent, parts: list[str]) -> str:
-    prefix = parts[0]
-    if prefix == "general" or prefix in document.component_names():
-        return ".".join(parts)
-    raise RoleResolutionError(
-        prefix, None, None, f"Unknown parameter namespace {prefix!r}"
-    )
-
-
 def resolve_path(
     document: ParameterDocument | ParameterContent,
     path: str,
@@ -347,29 +338,32 @@ def resolve_path(
     require the general prefix; bare metadata keys are not supported.
     No I/O, model validation, serialization or mutation occurs.
     """
-    parts = _path_parts(path)
+    prefix = _path_parts(path)[0]
     if isinstance(document, ParameterContent):
-        return _content_path(document, parts)
-    return _typed_path(document, parts, reserved_names)
-
-
-def _typed_path(
-    document: ParameterDocument,
-    parts: list[str],
-    reserved_names: Collection[str],
-) -> str:
-    prefix = parts[0]
-    namespaces: list[str] = []
-    if prefix in document.components:
-        namespaces.append("component")
-    if (
-        prefix == "general"
-        or prefix in type(document.general).model_fields
-        or prefix in (document.general.model_extra or {})
-    ):
-        namespaces.append("general")
-    if prefix in reserved_names:
-        namespaces.append("reserved")
+        if prefix == "general":
+            # Detect a recorded collision without decoding an unused section.
+            root = document.root
+            components = root.get("components") if isinstance(root, dict) else None
+            is_component = isinstance(components, dict) and prefix in components
+        else:
+            is_component = prefix in document.component_names()
+        is_general_field = prefix in ParameterGeneral.model_fields
+    else:
+        is_component = prefix in document.components
+        general = document.general
+        is_general_field = prefix in type(general).model_fields or prefix in (
+            general.model_extra or {}
+        )
+    is_reserved = prefix in reserved_names
+    namespaces = [
+        namespace
+        for namespace, present in (
+            ("component", is_component),
+            ("general", prefix == "general" or is_general_field),
+            ("reserved", is_reserved),
+        )
+        if present
+    ]
     if len(namespaces) > 1:
         raise RoleResolutionError(
             prefix,
@@ -377,15 +371,17 @@ def _typed_path(
             None,
             f"Ambiguous path prefix {prefix!r}: namespaces {', '.join(namespaces)}",
         )
-    if prefix not in document.components and prefix != "general":
-        if "general" in namespaces:
-            reason = f"General field {prefix!r} requires the general namespace"
-        elif "reserved" in namespaces:
-            reason = f"Path prefix {prefix!r} is a reserved expression name"
-        else:
-            reason = f"Unknown path prefix {prefix!r}"
-        raise RoleResolutionError(prefix, None, None, reason)
-    return ".".join(parts)
+    if is_component or prefix == "general":
+        return path
+    if isinstance(document, ParameterContent):
+        reason = f"Unknown parameter namespace {prefix!r}"
+    elif is_general_field:
+        reason = f"General field {prefix!r} requires the general namespace"
+    elif is_reserved:
+        reason = f"Path prefix {prefix!r} is a reserved expression name"
+    else:
+        reason = f"Unknown path prefix {prefix!r}"
+    raise RoleResolutionError(prefix, None, None, reason)
 
 
 def _path_parts(path: str) -> list[str]:

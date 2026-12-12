@@ -1,13 +1,19 @@
 """Concrete parameter paths and the component editor role registry."""
 
 import pytest
+from pydantic import TypeAdapter
+from zcu_tools.format_version import YamlValue
 from zcu_tools.resources.entry import (
     RoleRegistry,
     RoleResolutionError,
     RoleSpec,
     resolve_path,
 )
-from zcu_tools.resources.entry.schema import ParameterDocument, ParameterGeneral
+from zcu_tools.resources.entry.schema import (
+    ParameterContent,
+    ParameterDocument,
+    ParameterGeneral,
+)
 
 from .fakes import Driver, Sensor
 
@@ -46,6 +52,7 @@ def test_resolve_path_accepts_concrete_paths_without_reading_leaves(
     assert resolve_path(document, path) == expected
 
 
+@pytest.mark.parametrize("stored", [False, True], ids=["typed", "stored"])
 @pytest.mark.parametrize(
     ("path", "reserved", "namespaces"),
     [
@@ -59,11 +66,17 @@ def test_resolve_path_rejects_ambiguous_namespaces(
     path: str,
     reserved: tuple[str, ...],
     namespaces: tuple[str, ...],
+    stored: bool,
 ) -> None:
     document.components["ext"] = document.components["Q1"].model_copy(deep=True)
     document.components["pi"] = document.components["Q1"].model_copy(deep=True)
+    parameters = (
+        ParameterContent(TypeAdapter(YamlValue).validate_python(document.model_dump()))
+        if stored
+        else document
+    )
     with pytest.raises(RoleResolutionError) as error:
-        resolve_path(document, path, reserved_names=reserved)
+        resolve_path(parameters, path, reserved_names=reserved)
     assert error.value.role == path.split(".")[0]
     for namespace in namespaces:
         assert namespace in error.value.reason

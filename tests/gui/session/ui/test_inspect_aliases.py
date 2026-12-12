@@ -228,23 +228,28 @@ def test_alias_cell_completion_add_and_remove_write_through(
         / "aliases-cell-written.png"
     )
     assert ui.observe(object_name="inspect.saved").text.startswith("Saved")
-    assert _fresh_aliases(entry_session.entry) == {"qubit": "Q2"}
+    assert ui.table_rows(object_name="inspect.aliases.table")[0].columns == (
+        "qubit",
+        "Q2",
+        "Q2",
+    )
     ui.click(object_name="inspect.aliases.add")
     ui.screenshot(
         Path(os.environ.get("INSPECT_IMPLICIT_EVIDENCE", str(tmp_path)))
         / "aliases-empty-new-row.png"
     )
-    assert len(ui.table_rows(object_name="inspect.aliases.table")) == 2
-    assert _fresh_aliases(entry_session.entry) == {"qubit": "Q2"}
+    assert ui.table_rows(object_name="inspect.aliases.table")[1].columns == ("", "", "")
     ui.type_text("spare")
     ui.press_key(Qt.Key.Key_Return)
     ui.screenshot(
         Path(os.environ.get("INSPECT_IMPLICIT_EVIDENCE", str(tmp_path)))
         / "aliases-new-row-complete.png"
     )
-    assert list(_fresh_aliases(entry_session.entry).items()) == [
-        ("qubit", "Q2"),
-        ("spare", ""),
+    assert [
+        row.columns for row in ui.table_rows(object_name="inspect.aliases.table")
+    ] == [
+        ("qubit", "Q2", "Q2"),
+        ("spare", "", "(unbound)"),
     ]
     ui.select_table_row("spare", object_name="inspect.aliases.table")
     ui.click(object_name="inspect.aliases.remove")
@@ -252,16 +257,16 @@ def test_alias_cell_completion_add_and_remove_write_through(
         Path(os.environ.get("INSPECT_IMPLICIT_EVIDENCE", str(tmp_path)))
         / "aliases-row-removed.png"
     )
-    assert _fresh_aliases(entry_session.entry) == {"qubit": "Q2"}
+    assert [
+        row.columns for row in ui.table_rows(object_name="inspect.aliases.table")
+    ] == [
+        ("qubit", "Q2", "Q2"),
+    ]
 
 
 def test_duplicate_alias_keeps_draft_without_saving(
     entry_session: _Session, tmp_path: Path
 ) -> None:
-    entry = entry_session.entry
-    assert entry is not None
-    alias_path = entry.result_path / "points" / "working" / "aliases.yaml"
-    original = alias_path.read_bytes()
     ui = ComponentDriver(_open(entry_session))
     evidence = Path(os.environ.get("INSPECT_IMPLICIT_EVIDENCE", str(tmp_path)))
     ui.select_tab("Aliases")
@@ -279,7 +284,7 @@ def test_duplicate_alias_keeps_draft_without_saving(
         ("qubit", "Q1"),
         ("qubit", ""),
     ]
-    assert alias_path.read_bytes() == original
+    assert ui.table_rows(object_name="inspect.aliases.table")[0].columns[2] == "Q1"
 
 
 def test_external_point_switch_clears_saved_hint(entry_session, tmp_path: Path) -> None:
@@ -397,8 +402,9 @@ def test_invalid_cell_is_red_without_writing_and_repair_commits(
         / "aliases-invalid-red.png"
     )
     assert ui.observe(object_name="inspect.aliases.error").text
-    assert ui.table_rows(object_name="inspect.aliases.table")[0].tooltips[1]
-    assert _fresh_aliases(entry_session.entry) == {"qubit": "Q1"}
+    row = ui.table_rows(object_name="inspect.aliases.table")[0]
+    assert row.tooltips[1]
+    assert row.columns == ("qubit", "$missing.field", "Q1")
     ui.edit_table_value(
         "$missing.field", "Q2", object_name="inspect.aliases.table", column="Value"
     )
@@ -407,7 +413,11 @@ def test_invalid_cell_is_red_without_writing_and_repair_commits(
         / "aliases-repaired.png"
     )
     assert ui.observe(object_name="inspect.aliases.error").text == ""
-    assert _fresh_aliases(entry_session.entry) == {"qubit": "Q2"}
+    assert ui.table_rows(object_name="inspect.aliases.table")[0].columns == (
+        "qubit",
+        "Q2",
+        "Q2",
+    )
 
 
 def test_point_switch_discards_invalid_alias_input(
@@ -426,13 +436,26 @@ def test_point_switch_discards_invalid_alias_input(
         / "aliases-switch-discards-invalid.png"
     )
     assert ui.table_rows(object_name="inspect.aliases.table") == ()
-    assert _fresh_aliases(entry_session.entry) == {"qubit": "Q1"}
+    entry_session.control.use_point("working")
+    ui.screenshot(
+        Path(os.environ.get("INSPECT_IMPLICIT_EVIDENCE", str(tmp_path)))
+        / "aliases-switch-restores-saved.png"
+    )
+    assert ui.observe(object_name="inspect.aliases.error").text == ""
+    assert ui.table_rows(object_name="inspect.aliases.table")[0].columns == (
+        "qubit",
+        "Q1",
+        "Q1",
+    )
     ui.click("Close")
 
 
 def test_each_invalid_alias_row_is_marked(memory_session, tmp_path: Path) -> None:
     ui = ComponentDriver(_open(memory_session))
     ui.select_tab("Aliases")
+    original_resolutions = [
+        row.columns[2] for row in ui.table_rows(object_name="inspect.aliases.table")
+    ]
     ui.edit_table_value(
         "Q1", "bad name", object_name="inspect.aliases.table", column="Value"
     )
@@ -449,9 +472,7 @@ def test_each_invalid_alias_row_is_marked(memory_session, tmp_path: Path) -> Non
     rows = ui.table_rows(object_name="inspect.aliases.table")
     assert rows[0].tooltips[1]
     assert rows[1].tooltips[1]
-    assert memory_session.control.get_aliases(
-        point=memory_session.control.current_point_label()
-    ) == {"qubit": "Q1", "resonator": "$qubit.resonator"}
+    assert [row.columns[2] for row in rows] == original_resolutions
 
 
 def test_edit_saves_to_the_opened_entry(entry_session) -> None:

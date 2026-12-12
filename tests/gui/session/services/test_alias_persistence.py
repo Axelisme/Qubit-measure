@@ -15,7 +15,7 @@ from zcu_tools.gui.session.services.context import ContextService
 from zcu_tools.gui.session.state import SessionState
 from zcu_tools.gui.session.types import SessionEnv
 from zcu_tools.resources.entry import ResultEntry, RoleResolutionError
-from zcu_tools.resources.entry.aliases import EntryAliases
+from zcu_tools.resources.entry.aliases import AliasValue, EntryAliases
 from zcu_tools.resources.entry.errors import AliasSyntaxError
 from zcu_tools.resources.waveform_assets import ArbWaveformDatabase
 
@@ -354,6 +354,67 @@ def test_apply_round_trip_entry_isolation_and_write_through_set(tmp_path: Path) 
     fresh.install_entry(second)
     fresh.use_point("first")
     assert fresh.get_aliases(point=fresh.current_point_label()) == {}
+
+
+def test_completed_alias_changes_persist_updates_additions_and_removals(
+    tmp_path: Path,
+) -> None:
+    entry = entry_at(tmp_path)
+    context = service()
+    context.install_entry(entry)
+    context.use_point("first")
+
+    updated = {"qubit": "Q2"}
+    context.apply_aliases(updated, point="first")
+    assert entry.aliases("first").table.aliases == updated
+
+    added = {"qubit": "Q2", "spare": ""}
+    context.apply_aliases(added, point="first")
+    assert list(entry.aliases("first").table.aliases.items()) == [
+        ("qubit", "Q2"),
+        ("spare", ""),
+    ]
+
+    context.apply_aliases(updated, point="first")
+    fresh = service()
+    fresh.install_entry(entry)
+    fresh.use_point("first")
+    assert fresh.get_aliases(point="first") == updated
+
+
+@pytest.mark.parametrize(
+    "draft",
+    [
+        {"qubit": "Q1", "": ""},
+        {"qubit": "$missing.field"},
+        {"qubit": "bad name", "resonator": "bad second"},
+    ],
+)
+def test_rejected_alias_changes_preserve_bytes_and_installed_rows_until_repair(
+    tmp_path: Path, draft: dict[str, AliasValue]
+) -> None:
+    entry = entry_at(tmp_path)
+    entry.new_point("second")
+    context = service()
+    context.install_entry(entry)
+    context.use_point("first")
+    saved = {"qubit": "Q1", "resonator": "$qubit.sense"}
+    context.apply_aliases(saved, point="first")
+    path = entry.result_path / "points" / "first" / "aliases.yaml"
+    original = path.read_bytes()
+
+    with pytest.raises(InvalidInputError) as error:
+        context.apply_aliases(draft, point="first")
+
+    assert error.value.reason_code == "alias_invalid"
+    assert path.read_bytes() == original
+    assert context.get_aliases(point="first") == saved
+    context.use_point("second")
+    context.use_point("first")
+    assert context.get_aliases(point="first") == saved
+
+    context.apply_aliases({"qubit": "Q2"}, point="first")
+    assert entry.aliases("first").table.aliases == {"qubit": "Q2"}
 
 
 def test_apply_failure_preserves_file_rows_and_events_then_retries(

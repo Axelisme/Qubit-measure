@@ -144,7 +144,7 @@ Inherit 和 clone 保留參數值、metadata、`general.ext`、其他未修改�
 
 ### AliasReadResult
 
-`AliasReadResult.error` 保留同次讀檔的解碼、格式、結構或語法錯誤。`require_valid()` 回 authored 資料，`require_table()` 回已驗證 AliasTable 的副本。兩者不重驗語法，遇無效觀察都拋原錯。無效 bytes 仍有 SHA-256，不是有效空表。除缺檔外的 I/O 錯直接傳遞。參數與 library 不必消費 alias 錯誤，見 [session 安裝](../../gui/session/README.md#alias-的工作焦點)。
+`AliasReadResult.error` 保留同次讀檔的解碼、格式、結構或語法錯誤。`require_valid()` 回作者資料，`require_table()` 以同次觀察的作者資料建立獨立的 `AliasTable`，不重讀檔案。遇無效觀察時兩者都拋原錯。無效 bytes 仍有 SHA-256，不是有效空表。除缺檔外的 I/O 錯直接傳遞。參數與 library 不必消費 alias 錯誤，見 [session 安裝](../../gui/session/README.md#alias-的工作焦點)。
 
 ### AliasTable
 

@@ -178,6 +178,44 @@ def test_stored_list_selects_its_link_dependencies_without_validating_other_rows
     assert table.resolve_value("participants", point) == ["A1", "R1"]
 
 
+def test_replace_installs_new_rows_in_a_stored_table(point: ParameterDocument) -> None:
+    table = AliasTable.from_content({"qubit": "Q1", "unusable": {"bad": "row"}})
+    with pytest.raises(AliasSyntaxError):
+        table.replace({"qubit": "$missing.partner"})
+    assert table.content() == {"qubit": "Q1", "unusable": {"bad": "row"}}
+
+    table.replace({"qubit": "Q2"})
+
+    assert table.content() == table.aliases == {"qubit": "Q2"}
+    assert table.resolve("qubit", point) == "Q2"
+
+
+@pytest.mark.parametrize(
+    ("alias", "expected_rows", "resonator"),
+    [
+        ("qubit", ["qubit", "unusable", "resonator"], "R2"),
+        ("auxiliary", ["qubit", "unusable", "resonator", "auxiliary"], "R1"),
+    ],
+)
+def test_override_preserves_stored_order_and_leaves_unrelated_rows_opaque(
+    point: ParameterDocument, alias: str, expected_rows: list[str], resonator: str
+) -> None:
+    original = AliasTable.from_content(
+        {"qubit": "Q1", "unusable": {"bad": "row"}, "resonator": "$qubit.partner"}
+    )
+
+    overridden = original.with_override(alias, "Q2")
+
+    content = overridden.content()
+    assert isinstance(content, dict)
+    assert list(content) == expected_rows
+    assert content["unusable"] == {"bad": "row"}
+    assert content["resonator"] == "$qubit.partner"
+    assert overridden.resolve(alias, point) == "Q2"
+    assert overridden.resolve("resonator", point) == resonator
+    assert original.resolve("qubit", point) == "Q1"
+
+
 def test_unused_unbound_or_bad_rows_do_not_prevent_other_alias_reads(
     point: ParameterDocument,
 ) -> None:

@@ -1,7 +1,7 @@
 ---
 date: 2026-11-22
-status: active
-superseded_by: null
+status: superseded
+superseded_by: ../adr/0069-experiment-core-and-frontends.md#同一位置不跨層翻譯
 related:
   - 2026-11-20-two-qubit-recipes.md
   - 2026-11-20-experiment-naming-and-display.md
@@ -44,3 +44,7 @@ basis:
 ## 依據
 
 原始調查未入庫。它對照了 `cfg.roles` 的分類、寫回與顯示消費位置，以及已有的 [lab 元件與 Notebook 角色](../../zcu_lab/components/README.md)。實作後的操作入口見 [two-qubit guide](../../zcu_lab/v2/two_qubit/guide.md#bind-qubit-positions-and-readout-tones)。
+
+## 後記
+
+兩套綁定來源的敘述已被取代。GUI 仍以 point aliases 選元件，Notebook 改為直接指定元件名，不再推論內建角色。兩邊存檔使用同一套 alias 規則。兩顆 qubit 的位置命名不變。
