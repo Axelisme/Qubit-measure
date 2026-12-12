@@ -1,0 +1,211 @@
+"""J3 viewport limits and navigation, independent of detector and Undo state."""
+
+from dataclasses import dataclass
+from typing import Literal
+
+from matplotlib.backend_bases import MouseButton, MouseEvent
+from matplotlib.figure import Figure
+from matplotlib.patches import Rectangle
+from matplotlib.patheffects import Normal, Stroke
+from matplotlib.transforms import Transform
+from qtpy import QtCore, QtGui
+
+NavigationTool = Literal["zoom", "pan"]
+
+_Limits = tuple[float, float]
+_Point = tuple[float, float]
+
+
+@dataclass(frozen=True)
+class _RectangleDrag:
+    button: MouseButton
+    start: _Point
+
+
+@dataclass(frozen=True)
+class _PanDrag:
+    button: MouseButton
+    start: _Point
+    xlim: _Limits
+    ylim: _Limits
+    to_start_data: Transform
+
+
+def control_held(event: MouseEvent) -> bool:
+    """Read Ctrl from the originating Qt mouse or wheel event, if any."""
+    qt_event = event.guiEvent
+    return isinstance(qt_event, QtGui.QInputEvent) and bool(
+        qt_event.modifiers() & QtCore.Qt.KeyboardModifier.ControlModifier
+    )
+
+
+class SpectrumView:
+    """Apply navigation to the displayed axes without editing the selection."""
+
+    def __init__(self, figure: Figure) -> None:
+        """Capture the whole-spectrum limits of a Figure with one linear axes.
+
+        Construct after plotting has set its initial limits. The view owns
+        subsequent limit changes; projection updates only change artists.
+        """
+        (self._axes,) = figure.axes
+        self._canvas = figure.canvas
+        self._whole_x = self._axes.get_xlim()
+        self._whole_y = self._axes.get_ylim()
+        self._drag: _RectangleDrag | _PanDrag | None = None
+        self._box = Rectangle(
+            (0, 0),
+            0,
+            0,
+            fill=False,
+            edgecolor="#242424",
+            linestyle="--",
+            linewidth=1.0,
+            visible=False,
+            zorder=8,
+        )
+        self._box.set_path_effects(
+            [Stroke(linewidth=2.5, foreground="white"), Normal()]
+        )
+        self._box.set_in_layout(False)
+        self._axes.add_patch(self._box)
+
+    def start_drag(self, event: MouseEvent, left_tool: NavigationTool | None) -> bool:
+        """Capture a middle drag or a left drag with the given navigation tool.
+
+        The press must be inside the axes. Ctrl+middle zooms; middle alone pans.
+        Pass None when left drag belongs to the brush. Return True when
+        navigation consumes the press, including while another drag is active.
+        """
+        if self._drag is not None:
+            return True
+        button = event.button
+        if event.inaxes is not self._axes:
+            return False
+        if button is MouseButton.MIDDLE:
+            tool = "zoom" if control_held(event) else "pan"
+        elif button is MouseButton.LEFT and left_tool is not None:
+            tool = left_tool
+        else:
+            return False
+        if tool == "zoom":
+            self._drag = _RectangleDrag(button, self._box_point(event))
+        else:
+            to_data = self._axes.transData.inverted()
+            x, y = to_data.transform((event.x, event.y))
+            self._drag = _PanDrag(
+                button,
+                (float(x), float(y)),
+                self._axes.get_xlim(),
+                self._axes.get_ylim(),
+                to_data,
+            )
+        return True
+
+    def move_drag(self, event: MouseEvent) -> bool:
+        """Update the zoom box or pan the axes; return False if no drag is active."""
+        drag = self._drag
+        if drag is None:
+            return False
+        if isinstance(drag, _PanDrag):
+            self._pan_to(event, drag)
+        else:
+            x, y = self._box_point(event)
+            left, bottom = drag.start
+            self._box.set_bounds(left, bottom, x - left, y - bottom)
+            self._box.set_visible(True)
+            self._canvas.draw_idle()
+        return True
+
+    def finish_drag(self, event: MouseEvent) -> bool:
+        """Finish panning or apply the nonempty zoom box on release of its button.
+
+        Return True if the release belonged to a navigation drag.
+        """
+        drag = self._drag
+        if drag is None or event.button is not drag.button:
+            return False
+        self.cancel_drag()
+        if isinstance(drag, _PanDrag):
+            self._pan_to(event, drag)
+        else:
+            x, y = self._box_point(event)
+            left, bottom = drag.start
+            if x != left and y != bottom:
+                self._show((left, x), (bottom, y))
+        return True
+
+    def cancel_drag(self) -> None:
+        """End a drag and hide its zoom box, keeping the currently displayed limits."""
+        self._drag = None
+        if self._box.get_visible():
+            self._box.set_visible(False)
+            self._canvas.draw_idle()
+
+    def reset(self) -> None:
+        """Cancel any drag and show the original whole-spectrum range."""
+        self.cancel_drag()
+        self._show(self._whole_x, self._whole_y)
+
+    def zoom_at_pointer(self, event: MouseEvent) -> None:
+        """Scale by scroll steps around the event's data point on this axes.
+
+        Ignore scrolls outside the axes. At a whole-spectrum edge, fit the
+        requested range inside the spectrum even if the anchor must shift.
+        """
+        x, y = event.xdata, event.ydata
+        if (
+            self._drag is not None
+            or event.inaxes is not self._axes
+            or x is None
+            or y is None
+        ):
+            return
+        scale = 1.2 ** -max(-100.0, min(100.0, event.step))
+        self._show(
+            _scale_about(self._axes.get_xlim(), x, scale, self._whole_x),
+            _scale_about(self._axes.get_ylim(), y, scale, self._whole_y),
+        )
+
+    def _pan_to(self, event: MouseEvent, drag: _PanDrag) -> None:
+        # Use the press-time transform so redraws and clamps cannot accumulate drift.
+        x, y = drag.to_start_data.transform((event.x, event.y))
+        dx, dy = drag.start[0] - float(x), drag.start[1] - float(y)
+        self._show(
+            (drag.xlim[0] + dx, drag.xlim[1] + dx),
+            (drag.ylim[0] + dy, drag.ylim[1] + dy),
+        )
+
+    def _box_point(self, event: MouseEvent) -> _Point:
+        bounds = self._axes.bbox
+        x = min(bounds.xmax, max(bounds.xmin, event.x))
+        y = min(bounds.ymax, max(bounds.ymin, event.y))
+        data_x, data_y = self._axes.transData.inverted().transform((x, y))
+        return float(data_x), float(data_y)
+
+    def _show(self, x: _Limits, y: _Limits) -> None:
+        self._axes.set_xlim(_within(x, self._whole_x))
+        self._axes.set_ylim(_within(y, self._whole_y))
+        self._canvas.draw_idle()
+
+
+def _scale_about(
+    limits: _Limits, anchor: float, scale: float, whole: _Limits
+) -> _Limits:
+    start, end = limits
+    # Stop before further zoom would make the ticks or transform degenerate.
+    scale = max(scale, 1e-6 * abs((whole[1] - whole[0]) / (end - start)))
+    return anchor + scale * (start - anchor), anchor + scale * (end - anchor)
+
+
+def _within(limits: _Limits, whole: _Limits) -> _Limits:
+    low, high = sorted(limits)
+    left, right = sorted(whole)
+    width = high - low
+    if width >= right - left:
+        return whole
+    if low < left:
+        low, high = left, left + width
+    elif high > right:
+        low, high = right - width, right
+    return (low, high) if whole[0] < whole[1] else (high, low)

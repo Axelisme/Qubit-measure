@@ -4,7 +4,7 @@ from collections.abc import Generator
 from contextlib import contextmanager
 
 from PyQt6.QtCore import QEvent, QPoint, QPointF, Qt
-from PyQt6.QtGui import QCursor, QKeyEvent, QMouseEvent
+from PyQt6.QtGui import QCursor, QKeyEvent, QMouseEvent, QWheelEvent
 from PyQt6.QtWidgets import (
     QApplication,
     QComboBox,
@@ -111,15 +111,64 @@ def hold_at(
         QApplication.processEvents()
 
 
-def drag_at(window: QWidget, start: QPoint, end: QPoint) -> None:
-    """Left-drag only if both global points are in the same usable target."""
+def drag_at(
+    window: QWidget,
+    start: QPoint,
+    end: QPoint,
+    *,
+    button: Qt.MouseButton,
+    modifiers: Qt.KeyboardModifier,
+) -> None:
+    """Drag only if both global points are in the same usable target."""
     target = window.childAt(window.mapFromGlobal(start))
     if target is None or not can_interact(target):
         return
     if not target.visibleRegion().contains(target.mapFromGlobal(end)):
         return
-    mouse_drag(target, start, end)
+    mouse_drag(target, start, end, button=button, modifiers=modifiers)
     QApplication.processEvents()
+
+
+def wheel_at(
+    window: QWidget,
+    screen: QPoint,
+    *,
+    steps: int,
+    modifiers: Qt.KeyboardModifier,
+) -> None:
+    """Deliver vertical wheel notches to the usable hit target at screen."""
+    target = _pointer_target(window, screen)
+    if target is None:
+        return
+    QApplication.sendEvent(
+        target,
+        QWheelEvent(
+            QPointF(target.mapFromGlobal(screen)),
+            QPointF(screen),
+            QPoint(),
+            QPoint(0, steps * 120),
+            Qt.MouseButton.NoButton,
+            modifiers,
+            Qt.ScrollPhase.NoScrollPhase,
+            False,
+        ),
+    )
+    QApplication.processEvents()
+
+
+def mouse_move(widget: QWidget, screen: QPoint) -> None:
+    """Deliver a pointer move with no pressed buttons at a global point."""
+    QApplication.sendEvent(
+        widget,
+        QMouseEvent(
+            QEvent.Type.MouseMove,
+            QPointF(widget.mapFromGlobal(screen)),
+            QPointF(screen),
+            Qt.MouseButton.NoButton,
+            Qt.MouseButton.NoButton,
+            Qt.KeyboardModifier.NoModifier,
+        ),
+    )
 
 
 def _mouse_button_event(
@@ -166,27 +215,19 @@ def mouse_hover(widget: QWidget, at: QPoint) -> None:
     QCursor.setPos(target)
 
 
-def mouse_drag(widget: QWidget, start: QPoint, end: QPoint) -> None:
-    """Send left press, move and release to a resolved widget at global points."""
-    for kind, point, button, buttons in (
-        (
-            QEvent.Type.MouseButtonPress,
-            start,
-            Qt.MouseButton.LeftButton,
-            Qt.MouseButton.LeftButton,
-        ),
-        (
-            QEvent.Type.MouseMove,
-            end,
-            Qt.MouseButton.NoButton,
-            Qt.MouseButton.LeftButton,
-        ),
-        (
-            QEvent.Type.MouseButtonRelease,
-            end,
-            Qt.MouseButton.LeftButton,
-            Qt.MouseButton.NoButton,
-        ),
+def mouse_drag(
+    widget: QWidget,
+    start: QPoint,
+    end: QPoint,
+    *,
+    button: Qt.MouseButton,
+    modifiers: Qt.KeyboardModifier,
+) -> None:
+    """Send press, move and release to a resolved widget at global points."""
+    for kind, point, changed, buttons in (
+        (QEvent.Type.MouseButtonPress, start, button, button),
+        (QEvent.Type.MouseMove, end, Qt.MouseButton.NoButton, button),
+        (QEvent.Type.MouseButtonRelease, end, button, Qt.MouseButton.NoButton),
     ):
         QApplication.sendEvent(
             widget,
@@ -194,9 +235,9 @@ def mouse_drag(widget: QWidget, start: QPoint, end: QPoint) -> None:
                 kind,
                 QPointF(widget.mapFromGlobal(point)),
                 QPointF(point),
-                button,
+                changed,
                 buttons,
-                Qt.KeyboardModifier.NoModifier,
+                modifiers,
             ),
         )
 

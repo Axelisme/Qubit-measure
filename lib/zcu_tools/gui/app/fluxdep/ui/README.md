@@ -29,6 +29,8 @@ SG 視窗、中位數視窗與來源 2 的斜率上限顯示這張譜的數值�
 底部狀態列顯示點數、藏起的點數、擦除格數，以及每個來源的門檻、突出度與雜訊水準。Erased area 疊出擦除的格子，關閉 Origin 會讓選區外的底圖留白。這兩項都不改選區。Finish 才發布點。
 
 筆刷預設為 Erase（E）。按 Select（S）切換為選取；Width 顯示筆刷半徑對應的 MHz。Erase all 清空選區，Restore all 選取整張譜，兩者不受筆刷模式影響。Undo（Ctrl+Z）可還原最近一次選區或參數提交。
+工具列的 Erase（E）、Select（S）、Zoom（Z）和 Pan（P）四選一，決定左鍵拖曳的功能。Zoom 拉矩形放大，Pan 拖動視野。也可用滾輪以游標為中心縮放、中鍵拖曳平移，或 Ctrl＋中鍵拖曳拉矩形放大，不必切換工具。Reset view（Home）回到整張譜。檢視範圍限制在整張譜內，重算、切換 Detection 分頁或 Undo 都會保留目前的範圍。檢視操作不修改選區或 Undo 歷史。
+
 Keys（F1）在譜圖右上角列出按鍵與滑鼠手勢。輸入格內的單鍵用於輸入，不切換工具。游標進入譜圖時，若沒有編輯中的輸入，焦點移至譜圖；點譜圖也會將焦點移回譜圖。
 
 Display 的直方圖只計入有數值的格子，兩條黑線對應灰階上下限。拖線或編輯數字都可調範圍。兩張底圖各自保留調整值；對應來源的門檻或突出度改變時，該範圍回到預設。在譜圖按住右鍵會暫時隱藏所有點，放開後恢復該分頁的設定。譜圖不加標題與圖例，Notebook 保留。
@@ -38,7 +40,7 @@ J3 具名控制項的 objectName 都以 `fluxdep.picker.` 開頭：
 | 區域 | 後綴 |
 | --- | --- |
 | 譜圖與按鍵表 | `spectrum`、`key_hints` |
-| 工具列 | `tools`、`erase`、`select`、`brush_width`、`brush_radius`、`undo`、`erase_all`、`restore_all`、`keys` |
+| 工具列 | `tools`、`erase`、`select`、`zoom`、`pan`、`reset_view`、`brush_width`、`brush_radius`、`undo`、`erase_all`、`restore_all`、`keys` |
 | Detection 與分頁 | `detection`、`detection_tabs` |
 | 背景切換 | `signal_background_z`、`signal_background_s`、`display_background_z`、`display_background_s` |
 | Display | `show_source1`、`show_source2`、`gray_lower`、`gray_upper`、`display_histogram` |
