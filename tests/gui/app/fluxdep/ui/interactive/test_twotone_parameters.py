@@ -1,0 +1,98 @@
+"""J3 parameter panel exercised with visible Qt inputs and synthetic spectra."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+from qtpy.QtCore import Qt
+from zcu_tools.gui.app.fluxdep.controller import Controller
+from zcu_tools.gui.app.fluxdep.ui.interactive.find_points import FindPointsWidget
+
+from tests.gui._qt_waits import qt_until
+from tests.gui._user_input import ComponentDriver
+
+_NFA = "fluxdep.picker.source1_nfa"
+_THRESHOLD = "fluxdep.picker.source1_threshold"
+_PROMINENCE = "fluxdep.picker.source1_prominence"
+_STATUS = "fluxdep.picker.status"
+_FINISH = "fluxdep.picker.finish"
+
+
+@pytest.fixture
+def picker(twotone_controller: Controller, qapp) -> Iterator[ComponentDriver]:
+    widget = FindPointsWidget(twotone_controller.interactive.begin_twotone_pick("two"))
+    widget.resize(1100, 900)
+    widget.show()
+    try:
+        yield ComponentDriver(widget)
+    finally:
+        widget.teardown()
+        widget.close()
+        widget.deleteLater()
+        qapp.processEvents()
+
+
+def _number(picker: ComponentDriver, name: str) -> float:
+    return float(picker.text_input(object_name=name).text)
+
+
+def _ready(picker: ComponentDriver) -> None:
+    qt_until(lambda: picker.observe(object_name=_FINISH).enabled, label="J3 projection")
+
+
+def _point_summary(picker: ComponentDriver) -> str:
+    return picker.observe(object_name=_STATUS).text.splitlines()[0]
+
+
+def test_source1_nfa_threshold_rejection_and_window_points(
+    picker: ComponentDriver, tmp_path: Path
+) -> None:
+    _ready(picker)
+    picker.screenshot(tmp_path / "01-defaults.png")
+    points_before = _point_summary(picker)
+    assert picker.scroll_area(
+        object_name="fluxdep.picker.parameters"
+    ).vertical_scrollable
+
+    picker.enter_text(value="-3", object_name=_NFA)
+    _ready(picker)
+    picker.screenshot(tmp_path / "02-nfa.png")
+    assert _number(picker, _THRESHOLD) == pytest.approx(1.49633, abs=1e-5)
+    assert _point_summary(picker) != points_before
+
+    picker.enter_text(value="0.5", object_name=_PROMINENCE)
+    _ready(picker)
+    picker.screenshot(tmp_path / "03-manual-prominence.png")
+    assert _number(picker, _PROMINENCE) == 0.5
+
+    picker.enter_text(value="5", object_name=_THRESHOLD)
+    _ready(picker)
+    picker.screenshot(tmp_path / "04-threshold.png")
+    prominence = _number(picker, _PROMINENCE)
+    summary = picker.observe(object_name=_STATUS).text
+    noise = float(summary.split("Noise ", 1)[1].splitlines()[0])
+    assert prominence == pytest.approx(5 - noise, abs=0.005)
+    assert prominence != 0.5
+    nfa_exponent = _number(picker, _NFA)
+    assert nfa_exponent == pytest.approx(6.88497, abs=1e-5)
+
+    picker.enter_text(value="-5", object_name=_NFA)
+    _ready(picker)
+    picker.screenshot(tmp_path / "05-rejected-nfa.png")
+    assert "test count (9384)" in picker.observe(object_name=_STATUS).text
+    assert _number(picker, _NFA) == nfa_exponent
+    assert _number(picker, _THRESHOLD) == 5
+    assert _number(picker, _PROMINENCE) == prominence
+
+    picker.enter_text(value="35", object_name="fluxdep.picker.sg_window_mhz")
+    _ready(picker)
+    picker.screenshot(tmp_path / "06-sg-window.png")
+    assert picker.observe(object_name="fluxdep.picker.sg_window_points").text == "7 pts"
+
+    picker.press_key(Qt.Key.Key_PageDown, object_name="fluxdep.picker.parameters")
+    picker.screenshot(tmp_path / "07-scroll-to-merge.png")
+    assert picker.observe(object_name="fluxdep.picker.min_cell_amplitude").visible
+    assert picker.observe(object_name="fluxdep.picker.extent_traces").fully_visible
+    assert picker.observe(object_name=_FINISH).fully_visible

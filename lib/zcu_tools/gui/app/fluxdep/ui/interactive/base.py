@@ -52,8 +52,18 @@ class InteractiveMplWidget(QWidget):
     finished = Signal()
 
     def __init__(
-        self, parent: QWidget | None = None, controls_side: str = "right"
+        self,
+        parent: QWidget | None = None,
+        controls_side: str = "right",
+        *,
+        controls_width: int = 220,
+        expand_controls: bool = False,
     ) -> None:
+        """Place the control column on the chosen side, with width in Qt pixels.
+
+        Set expand_controls to offer spare height to expandable controls (e.g.
+        a scroll area) above Finish instead of leaving an empty gap.
+        """
         super().__init__(parent)
         self._scope = LifetimeScope(self)
         self.figure = Figure(figsize=(8, 5))
@@ -62,11 +72,12 @@ class InteractiveMplWidget(QWidget):
         controls = QWidget()
         column = QVBoxLayout(controls)
         self.controls_layout = QVBoxLayout()
-        column.addLayout(self.controls_layout)
-        column.addStretch(1)
+        column.addLayout(self.controls_layout, stretch=int(expand_controls))
+        if not expand_controls:
+            column.addStretch(1)
         self.bottom_layout = QVBoxLayout()
         column.addLayout(self.bottom_layout)
-        controls.setFixedWidth(220)
+        controls.setFixedWidth(controls_width)
 
         # ``controls_side`` places the control column left or right of the canvas.
         # Default "right" suits the standalone editor widgets; the analysis tabs

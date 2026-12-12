@@ -148,9 +148,11 @@ Reload 從 offset/period 算回 half/integer 線，不再加入 snapshot 的儀�
 
 所有 State 寫入只在 Qt 主執行緒（沿用 measure 的不變式）。worker（互動 widget 的
 背景計算）不直接寫 State，只經 owner-loop delivery 提供計算結果。
-TwoTone J3 開啟時全選，背景投影用預設參數找點。擦除只改選區，不重跑合併規則來補點。
-投影回到主執行緒後只更新畫面。Finish 取最新選區的點並發布。
-自動起點見[分析工具用法](../../../analysis/fluxdep/README.md#j3-自動起點)。
+TwoTone J3 開啟時全選，背景投影用預設參數找點。右側可捲動面板依序提供訊號處理、來源 1、來源 2 和合併參數。
+兩個來源都可用 NFA 或門檻調整取點；改任一格會將突出度重設為門檻減去雜訊水準。
+背景投影驗證改值後，主執行緒才提交參數並更新畫面。Undo 可還原參數或選區的上一次提交。
+擦除只改選區，不重跑合併規則來補點。Finish 取最新選區的點並發布。
+自動起點見[分析工具用法](../../../analysis/fluxdep/README.md#j3-自動起點)，面板行為見 [Fluxdep UI](ui/README.md#命令結果與拆除)。
 
 ### 繪圖與分析核心
 

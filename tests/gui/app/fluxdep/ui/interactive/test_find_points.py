@@ -8,15 +8,17 @@ from dataclasses import dataclass, replace
 import numpy as np
 import pytest
 from matplotlib.backend_bases import MouseButton, MouseEvent
-from qtpy.QtWidgets import QCheckBox, QComboBox, QLabel
+from qtpy.QtWidgets import QCheckBox, QComboBox, QLabel, QLineEdit
+from zcu_tools.analysis.fluxdep.line_state import FluxPickInputs
 from zcu_tools.analysis.fluxdep.stroke import BrushPoint, BrushStroke, BrushTool
 from zcu_tools.analysis.fluxdep.twotone import (
     TwoTonePickView,
     analyze_twotone_pick,
 )
-from zcu_tools.analysis.fluxdep.twotone_detect import PeakSourceParams
+from zcu_tools.analysis.fluxdep.twotone_detect import PeakSourceParams, TwoToneInputs
 from zcu_tools.gui.app.fluxdep.controller import Controller
 from zcu_tools.gui.app.fluxdep.event_bus import SpectrumChangedPayload
+from zcu_tools.gui.app.fluxdep.interactive import TwoTonePickContext
 from zcu_tools.gui.app.fluxdep.state import spectrum_version_key
 from zcu_tools.gui.app.fluxdep.twotone import TwoTonePickPlugin
 from zcu_tools.gui.app.fluxdep.ui.interactive.find_points import FindPointsWidget
@@ -27,6 +29,7 @@ from tests.gui._qt_waits import qt_until
 from tests.gui.app.fluxdep._window import (
     column_tops,
     picker_button,
+    picker_control,
     unlabelled_inputs,
 )
 
@@ -109,6 +112,143 @@ def test_parameter_action_stays_pending_until_the_worker_delivers(presented) -> 
     assert "Source 1" in status.text()
     assert "Source 2" in status.text()
     assert finish.isEnabled()
+
+
+def test_nfa_edit_updates_threshold_and_undo_restores_both(presented) -> None:
+    widget, queue, ctrl = presented
+    context = ctrl.interactive.current_twotone_pick()
+    assert context is not None
+    nfa = picker_control(widget, "source1_nfa", QLineEdit)
+    threshold = picker_control(widget, "source1_threshold", QLineEdit)
+    assert not nfa.isEnabled()
+    assert not threshold.isEnabled()
+    wait_for_requests(queue, 1)
+    original = queue.requests[0]
+    original.on_done(original.compute())
+    assert nfa.isEnabled() and threshold.isEnabled()
+    initial_threshold = threshold.text()
+
+    nfa.setText("-1")
+    nfa.setModified(True)
+    nfa.editingFinished.emit()
+    wait_for_requests(queue, 2)
+    pending = queue.requests[1]
+    assert context.session.snapshot().params.source1.nfa == 1.0
+    assert widget.preview_view() is None
+    assert not picker_button(widget, "finish").isEnabled()
+    pending.on_done(pending.compute())
+
+    # 10 expected false alarms on the fixture's 24 × (401 − 2 × 5) tested cells.
+    assert context.session.snapshot().params.source1.nfa == 10.0
+    assert float(threshold.text()) == pytest.approx(2.61613767, abs=1e-6)
+    picker_button(widget, "undo").click()
+    wait_for_requests(queue, 3)
+    restored = queue.requests[2]
+    restored.on_done(restored.compute())
+    assert float(nfa.text()) == 0.0
+    assert threshold.text() == initial_threshold
+
+
+def test_rejected_parameter_keeps_the_previous_undo(presented) -> None:
+    widget, queue, ctrl = presented
+    context = ctrl.interactive.current_twotone_pick()
+    assert context is not None
+    wait_for_requests(queue, 1)
+    original = queue.requests[0]
+    original.on_done(original.compute())
+    picker_button(widget, "clear").click()
+    nfa = picker_control(widget, "source1_nfa", QLineEdit)
+    status = picker_control(widget, "status", QLabel)
+    nfa.setText("-5")
+    nfa.setModified(True)
+    nfa.editingFinished.emit()
+    wait_for_requests(queue, 2)
+    pending = queue.requests[1]
+    with pytest.raises(ValueError, match="test count") as error:
+        pending.compute()
+    pending.on_error(error.value)
+    wait_for_requests(queue, 3)
+    restored = queue.requests[2]
+    restored.on_done(restored.compute())
+
+    assert "test count (9384)" in status.text()
+    assert float(nfa.text()) == 0.0
+    assert not context.session.snapshot().mask.any()
+    assert context.session.snapshot().params.source1.nfa == 1.0
+    picker_button(widget, "undo").click()
+    assert context.session.snapshot().mask.all()
+
+
+def test_source2_cell_mean_removes_coherent_points(qapp) -> None:
+    bins = np.arange(241, dtype=np.float64)
+    rng = np.random.default_rng(42)
+    signals = rng.normal(size=(32, 241)) + 1j * rng.normal(size=(32, 241))
+    signals += 2.1 * (0.8 + 0.6j) * np.exp(-0.5 * ((bins - 120) / 2.0) ** 2)
+    plugin = TwoTonePickPlugin(
+        TwoToneInputs(
+            FluxPickInputs(signals, np.arange(32, dtype=float), 4 + bins / 1000)
+        )
+    )
+    session = plugin.open(ManualOwnerScheduler())
+    queue = PreviewQueue()
+    widget = FindPointsWidget(
+        TwoTonePickContext("coherent", plugin, session, 0.5, 0.0),
+        submit_preview=queue.submit,
+    )
+    try:
+        wait_for_requests(queue, 1)
+        original = queue.requests[0]
+        initial = original.compute()
+        original.on_done(initial)
+        assert initial.detection.source2.points.trace.size > 0
+
+        field = picker_control(widget, "min_cell_amplitude", QLineEdit)
+        field.setText("100")
+        field.setModified(True)
+        field.editingFinished.emit()
+        wait_for_requests(queue, 2)
+        pending = queue.requests[1]
+        pending.on_done(pending.compute())
+
+        view = widget.preview_view()
+        assert view is not None
+        assert view.detection.source2.points.trace.size == 0
+        assert view.result.dev_values.size < initial.result.dev_values.size
+        np.testing.assert_array_equal(
+            view.result.freqs, initial.detection.source1.points.freqs
+        )
+    finally:
+        widget.teardown()
+        widget.deleteLater()
+        session.dispose()
+        qapp.processEvents()
+
+
+def test_recover_from_invalid_session_params_without_projecting_bad_before_image(
+    presented,
+) -> None:
+    widget, queue, ctrl = presented
+    context = ctrl.interactive.current_twotone_pick()
+    assert context is not None
+    wait_for_requests(queue, 1)
+    original = queue.requests[0]
+    original.on_done(original.compute())
+    defaults = context.session.snapshot().params
+    invalid = replace(defaults, source1=PeakSourceParams(nfa=1e12))
+    context.plugin.set_settings.execute(context.session, invalid)
+    wait_for_requests(queue, 2)
+    failed = queue.requests[1]
+    with pytest.raises(ValueError, match="test count") as error:
+        failed.compute()
+    failed.on_error(error.value)
+    assert not picker_button(widget, "finish").isEnabled()
+
+    context.session.undo()
+    wait_for_requests(queue, 3)
+    restored = queue.requests[2]
+    restored.on_done(restored.compute())
+    assert picker_button(widget, "finish").isEnabled()
+    assert widget.preview_view() is not None
 
 
 def test_show_options_do_not_change_state_or_create_history(presented) -> None:
