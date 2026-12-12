@@ -140,11 +140,14 @@ three-state result this does not hold, because p_g/p_e also depends on p_f.
 Review the candidates before applying them. They are `$qubit.t1` in µs,
 `$qubit.ext.thermal_e_population` as a fraction, and for a three-state result
 `$qubit.ext.thermal_f_population` as a fraction. A candidate carries the value
-and, as its standard error, half the width of the 68% interval. A one-sided
-upper limit is proposed as the value with no standard error, and its
-description says so. A result with only a lower limit, or not determined, has
+and, as its standard error, half the width of the 68% interval. When a
+quantity has only a one-sided upper limit, its candidate carries the point
+estimate with no standard error and starts unchecked; its description gives
+the upper limit. A result with only a lower limit, or not determined, has
 no candidate. When the e/f warning holds, the population candidates repeat it
-in their description. A captured bias also gives a T1 sample record. The
+in their description. A captured bias also gives a T1 sample record. When T1
+has only an upper limit, the record keeps the point estimate in `t1_us` and
+the limit in `t1_upper95_us`; filter on `t1_upper95_us` to drop such points. The
 `readout_chain_t1` MCP recipe runs the same experiment and returns the same
 results and statuses. The shared GUI steps are in
 [`zcu_lab/v2/operator-workflow.md`](../operator-workflow.md).

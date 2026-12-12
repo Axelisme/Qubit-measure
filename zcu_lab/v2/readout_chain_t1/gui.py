@@ -60,10 +60,11 @@ def _interval_proposal(
 ) -> ParameterWriteback | None:
     match interval.bound, interval.low, interval.high:
         case IntervalBound.TWO_SIDED_68, float(low), float(high):
-            value, stderr = interval.estimate, (high - low) / 2
+            stderr = (high - low) / 2
         case IntervalBound.UPPER_95, None, float(high):
-            value, stderr = high, None
-            unit += "; one-sided 95% upper limit"
+            stderr = None
+            upper_limit = f"{high:#.3g}".removesuffix(".")
+            unit += f"; point estimate; one-sided 95% upper limit {upper_limit}"
         case IntervalBound.LOWER_95 | IntervalBound.NOT_DETERMINED, _, _:
             return None
         case _:
@@ -75,8 +76,9 @@ def _interval_proposal(
         target_name=target,
         description=description,
         note=description,
-        proposed_value=value,
+        proposed_value=interval.estimate,
         stderr=stderr,
+        selected=interval.bound == IntervalBound.TWO_SIDED_68,
     )
 
 
@@ -85,9 +87,7 @@ def _writeback(
 ) -> list[WritebackItem]:
     result = req.analyze_result
     status = result.status_text
-    t1 = _interval_proposal(
-        "$qubit.t1", "T1 relaxation time", "µs", result.t1_us, status
-    )
+    t1 = _interval_proposal("$qubit.t1", "T1", "µs", result.t1_us, status)
     items: list[WritebackItem] = [] if t1 is None else [t1]
     population_status = f"{status}; {EF_WARNING}" if result.ef_not_separable else status
     p = result.thermal_populations
@@ -112,7 +112,7 @@ def _writeback(
 def _t1_sample(
     req: WritebackRequest[_Run, ReadoutChainT1Analysis], stderr: float | None
 ) -> RecordWriteback | None:
-    """Propose the point estimate and interval error using fixed Run sources."""
+    """Propose the point estimate and its uncertainty using fixed Run sources."""
     metadata = RunMetadataContent(req.run_result.metadata)
     if metadata.device_snapshot is None:
         logging.warning("no device snapshot")
@@ -140,6 +140,11 @@ def _t1_sample(
             "experiment": metadata.experiment,
             "t1_us": result.t1_us.estimate,
             "t1_err_us": stderr,
+            "t1_upper95_us": (
+                result.t1_us.high
+                if result.t1_us.bound == IntervalBound.UPPER_95
+                else None
+            ),
         },
     )
 
