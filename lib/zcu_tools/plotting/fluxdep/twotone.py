@@ -11,7 +11,7 @@ import numpy as np
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.colors import LinearSegmentedColormap, ListedColormap, Normalize
 from matplotlib.figure import Figure
-from numpy.typing import ArrayLike
+from numpy.typing import ArrayLike, NDArray
 
 from zcu_tools.analysis.fluxdep.stroke import BrushPoint
 from zcu_tools.analysis.fluxdep.twotone import (
@@ -21,7 +21,6 @@ from zcu_tools.analysis.fluxdep.twotone import (
     project_twotone_pick,
 )
 from zcu_tools.analysis.fluxdep.twotone_detect import (
-    SourceDetection,
     TwoToneDetection,
     TwoToneInputs,
 )
@@ -33,38 +32,77 @@ from .palette import TWOTONE_SOURCE1_COLOR, TWOTONE_SOURCE2_COLOR
 _PENDING_VALUE_RANGE = (0.0, 1.0)
 
 
+TwoToneBackground = Literal["mag", "z", "S"]
+
+
+def twotone_background(
+    inputs: TwoToneInputs, detection: TwoToneDetection, signal: TwoToneBackground
+) -> NDArray[np.float32]:
+    """Return the unmasked (device, frequency) values drawn for this spectrum.
+
+    Use the detection from these inputs. 'mag' is the absolute value of the
+    raw complex signal in acquisition units, with no background subtraction.
+    'z' and 'S' are the detector scores in noise units, with NaN where missing.
+    An unknown background raises ValueError.
+    """
+    match signal:
+        case "mag":
+            return np.abs(inputs.spectrum.signals).astype(np.float32)
+        case "z":
+            return detection.z_magnitude
+        case "S":
+            return detection.source2_signal
+    raise ValueError(f"Unknown TwoTone background: {signal!r}")
+
+
+def default_background_range(
+    inputs: TwoToneInputs, detection: TwoToneDetection, signal: TwoToneBackground
+) -> tuple[float, float]:
+    """Return the default gray limits for this spectrum and its detection.
+
+    For 'mag', use the 1st and 99th percentiles of the plotted magnitude.
+    For 'z' and 'S', use the corresponding source's threshold minus half
+    its nonnegative prominence, and the threshold itself, in noise units.
+    Unavailable source criteria use (0, 1). An unknown background raises
+    ValueError.
+    """
+    match signal:
+        case "mag":
+            low, high = np.percentile(
+                twotone_background(inputs, detection, "mag"), [1, 99]
+            )
+            return float(low), float(high)
+        case "z":
+            source = detection.source1
+        case "S":
+            source = detection.source2
+        case _:
+            raise ValueError(f"Unknown TwoTone background: {signal!r}")
+    if not (math.isfinite(source.threshold) and math.isfinite(source.prominence)):
+        return _PENDING_VALUE_RANGE
+    return source.threshold - max(0.0, source.prominence) / 2, source.threshold
+
+
 @dataclass(frozen=True)
 class TwoTonePickDisplay:
     """TwoTone presentation options; none changes the selection or detector.
 
-    signal chooses the |z| or S grayscale background. value_range sets its
-    light gray and black limits (ordered, finite, in σ_new); below the lower
-    limit is white. None uses default_value_range for the chosen source.
+    signal chooses raw magnitude ('mag'), |z| ('z'), or S ('S'). value_range
+    sets the ordered, finite light gray and black limits in the background's
+    units. Values below the lower limit are white. None uses the limits from
+    default_background_range.
     show_source1 and show_source2 toggle current points by source. show_points
     hides all points. show_erased tints erased cells; show_origin=False leaves
     the background outside the selection blank.
     """
 
-    signal: Literal["z", "S"] = "z"
+    signal: TwoToneBackground = "z"
     value_range: tuple[float, float] | None = None
     show_source1: bool = True
     show_source2: bool = True
     show_points: bool = True
     show_erased: bool = False
     show_origin: bool = True
-
-    @staticmethod
-    def default_value_range(source: SourceDetection) -> tuple[float, float]:
-        """Return (threshold − prominence/2, threshold) in σ_new.
-
-        Pass source 1 for |z| and source 2 for S. A nonpositive prominence
-        puts both limits at the threshold, a white/black cutoff. If the
-        threshold or prominence is not finite, use the pending range (0, 1)
-        to display any scores that are available.
-        """
-        if not (math.isfinite(source.threshold) and math.isfinite(source.prominence)):
-            return _PENDING_VALUE_RANGE
-        return source.threshold - max(0.0, source.prominence) / 2, source.threshold
 
 
 _DEFAULT_DISPLAY = TwoTonePickDisplay()
@@ -217,13 +255,10 @@ class TwoTonePickPlot:
             signal = np.full(state.mask.shape, np.nan)
             lower, upper = display.value_range or _PENDING_VALUE_RANGE
         else:
-            if display.signal == "z":
-                signal = detection.z_magnitude
-                source = detection.source1
-            else:
-                signal = detection.source2_signal
-                source = detection.source2
-            lower, upper = display.value_range or display.default_value_range(source)
+            signal = twotone_background(self._inputs, detection, display.signal)
+            lower, upper = display.value_range or default_background_range(
+                self._inputs, detection, display.signal
+            )
         self._background.vmin, self._background.vmax = lower, upper
         if not display.show_origin:
             signal = np.where(state.mask, signal, np.nan)

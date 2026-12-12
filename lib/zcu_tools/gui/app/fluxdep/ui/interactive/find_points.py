@@ -133,7 +133,9 @@ class FindPointsWidget(QtWidgets.QWidget):
         self.setFocusProxy(self._canvas)
         self._keys = SpectrumKeys(self._scope, self, self._canvas)
         self._connect_canvas()
-        self._display_panel = TwoToneDisplayPanel(self._scope, self._render)
+        self._display_panel = TwoToneDisplayPanel(
+            self._scope, self._context.plugin.inputs, self._render
+        )
         self._tabs = self._build_tabs()
         dock = QtWidgets.QDockWidget("Detection", window)
         dock.setObjectName(picker_object_name("detection"))

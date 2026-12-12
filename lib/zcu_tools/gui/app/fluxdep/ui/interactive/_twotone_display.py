@@ -14,17 +14,21 @@ from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
 from qtpy import QtWidgets
 
-from zcu_tools.analysis.fluxdep.twotone_detect import TwoToneDetection
+from zcu_tools.analysis.fluxdep.twotone_detect import TwoToneDetection, TwoToneInputs
 from zcu_tools.gui.lifetime import LifetimeScope
-from zcu_tools.plotting.fluxdep.twotone import TwoTonePickDisplay
+from zcu_tools.plotting.fluxdep.twotone import (
+    TwoToneBackground,
+    TwoTonePickDisplay,
+    default_background_range,
+    twotone_background,
+)
 
 from .base import picker_object_name
 
-_Signal = Literal["z", "S"]
 _Bound = Literal[0, 1]
 _Range = tuple[float, float]
 _MAX_CUT = 1e6
-_BACKGROUND_SIGNALS: tuple[_Signal, ...] = ("z", "S")
+_BACKGROUND_LABELS: dict[TwoToneBackground, str] = {"mag": "Mag", "z": "|z|", "S": "S"}
 
 
 class DetectionTab(IntEnum):
@@ -43,17 +47,22 @@ class TwoToneDisplayPanel(QtWidgets.QWidget):
     `erased_area` and `origin` in the editor footer. All share the same state.
     """
 
-    def __init__(self, scope: LifetimeScope, redraw: Callable[[], None]) -> None:
-        """Register edits and call redraw when presentation choices change."""
+    def __init__(
+        self, scope: LifetimeScope, inputs: TwoToneInputs, redraw: Callable[[], None]
+    ) -> None:
+        """Use inputs as the spectrum and call redraw when presentation choices change."""
         super().__init__()
+        self._inputs = inputs
         self._redraw = redraw
-        self._signal: _Signal = "z"
+        self._signal: TwoToneBackground = "z"
         self._detection: TwoToneDetection | None = None
-        self._ranges: dict[_Signal, _Range] = {}
+        self._ranges: dict[TwoToneBackground, _Range] = {}
         self._drag: _Bound | None = None
         layout = QtWidgets.QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        self._background_buttons: list[dict[_Signal, QtWidgets.QPushButton]] = []
+        self._background_buttons: list[
+            dict[TwoToneBackground, QtWidgets.QPushButton]
+        ] = []
         self.signal_background = self._background_row(scope, "signal")
         layout.addWidget(self._background_row(scope, "display"))
         self._source1 = _toggle(
@@ -78,16 +87,18 @@ class TwoToneDisplayPanel(QtWidgets.QWidget):
 
     def _gray_fields(self, scope: LifetimeScope) -> QtWidgets.QHBoxLayout:
         gray = QtWidgets.QHBoxLayout()
-        gray.addWidget(QtWidgets.QLabel("Gray (σ)"))
+        gray.addWidget(QtWidgets.QLabel("Gray"))
         self._fields = (QtWidgets.QLineEdit(), QtWidgets.QLineEdit())
         for bound, action, label in (
-            (0, "gray_lower", "Gray lower (σ)"),
-            (1, "gray_upper", "Gray upper (σ)"),
+            (0, "gray_lower", "Gray lower"),
+            (1, "gray_upper", "Gray upper"),
         ):
             field = self._fields[bound]
             field.setObjectName(picker_object_name(action))
             field.setAccessibleName(label)
-            field.setToolTip("Enter ordered limits from −1,000,000 to 1,000,000 σ.")
+            field.setToolTip(
+                "Enter ordered limits from −1,000,000 to 1,000,000 in the histogram units."
+            )
             field.setSizePolicy(
                 QtWidgets.QSizePolicy.Policy.Ignored, QtWidgets.QSizePolicy.Policy.Fixed
             )
@@ -103,11 +114,9 @@ class TwoToneDisplayPanel(QtWidgets.QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(QtWidgets.QLabel("Background (V)"))
         group = QtWidgets.QButtonGroup(row)
-        buttons: dict[_Signal, QtWidgets.QPushButton] = {}
-        # signal_background_z / signal_background_s,
-        # display_background_z / display_background_s.
-        for signal in _BACKGROUND_SIGNALS:
-            button = QtWidgets.QPushButton("|z|" if signal == "z" else "S")
+        buttons: dict[TwoToneBackground, QtWidgets.QPushButton] = {}
+        for signal, label in _BACKGROUND_LABELS.items():
+            button = QtWidgets.QPushButton(label)
             button.setObjectName(
                 picker_object_name(f"{page}_background_{signal.lower()}")
             )
@@ -123,10 +132,11 @@ class TwoToneDisplayPanel(QtWidgets.QWidget):
         return row
 
     def cycle_background(self) -> None:
-        """Toggle the shared Signal/Display background between |z| and S."""
-        self._set_background("S" if self._signal == "z" else "z")
+        """Cycle the shared Signal/Display background in button order (Mag, |z|, S)."""
+        signals = tuple(_BACKGROUND_LABELS)
+        self._set_background(signals[(signals.index(self._signal) + 1) % len(signals)])
 
-    def _set_background(self, signal: _Signal) -> None:
+    def _set_background(self, signal: TwoToneBackground) -> None:
         self._signal = signal
         for buttons in self._background_buttons:
             buttons[signal].setChecked(True)
@@ -171,7 +181,7 @@ class TwoToneDisplayPanel(QtWidgets.QWidget):
 
         hide_points temporarily suppresses all point markers, regardless of tab.
         """
-        signal: _Signal
+        signal: TwoToneBackground
         match tab:
             case DetectionTab.SIGNAL:
                 signal, source1, source2 = self._signal, False, False
@@ -193,11 +203,18 @@ class TwoToneDisplayPanel(QtWidgets.QWidget):
         )
 
     def project(self, detection: TwoToneDetection) -> None:
-        """Refresh the histogram and reset only ranges with changed peak cutoffs."""
+        """Refresh the histogram and reset |z| or S limits if their cutoffs change.
+
+        Mag depends only on the raw spectrum and keeps its limits across detections.
+        """
         previous = self._detection
         if detection is previous:
             return
         self._detection = detection
+        if previous is None:
+            self._ranges["mag"] = default_background_range(
+                self._inputs, detection, "mag"
+            )
         for signal in ("z", "S"):
             source = detection.source1 if signal == "z" else detection.source2
             before = (
@@ -209,18 +226,20 @@ class TwoToneDisplayPanel(QtWidgets.QWidget):
                 source.threshold,
                 source.prominence,
             ):
-                self._ranges[signal] = TwoTonePickDisplay.default_value_range(source)
+                self._ranges[signal] = default_background_range(
+                    self._inputs, detection, signal
+                )
         self._show_distribution()
 
     def _show_distribution(self) -> None:
         self._drag = None
-        is_z = self._signal == "z"
-        self._axes.set_xlabel("|z| (σ)" if is_z else "S (σ)", fontsize=8)
+        unit = "a.u." if self._signal == "mag" else "σ"
+        self._axes.set_xlabel(
+            f"{_BACKGROUND_LABELS[self._signal]} ({unit})", fontsize=8
+        )
         if self._detection is not None:
-            signal = (
-                self._detection.z_magnitude if is_z else self._detection.source2_signal
-            )
-            finite = signal[np.isfinite(signal)]
+            values = twotone_background(self._inputs, self._detection, self._signal)
+            finite = values[np.isfinite(values)]
             counts, edges = np.histogram(finite, bins=60)
             self._distribution.set_data(values=counts, edges=edges, baseline=0.8)
             self._axes.set_ylim(0.8, max(10.0, int(counts.max()) * 1.2))

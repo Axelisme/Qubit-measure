@@ -18,7 +18,7 @@ Owner 與完整 pipeline 見 [fluxdep README](../README.md#architecture-and-owne
 
 J3 的 `FindPointsWidget` 內嵌一個 Qt 主視窗。譜圖在中央，工具列在上方，Detection dock 預設在右邊。可以拖動工具列，或把 Detection 移到其他邊或浮成獨立視窗。換譜、換階段或關閉 editor 時，浮動的 Detection 視窗一併關閉。
 
-Detection 的分頁依序是 Signal、Source 1、Source 2、Display。按 1–4 或點分頁切換。Signal 不畫點，也不能刷。Source 1 畫 |z| 與來源 1 的點；Source 2 畫 S 與來源 2 的點。Display 是起始頁，用 |z| 畫兩個來源的點，並提供合併參數。Signal 和 Display 共用背景選擇，按 V 可在這兩頁切換背景。離開 Display 不會改變其背景或點的顯示選擇。
+Detection 的分頁依序是 Signal、Source 1、Source 2、Display。按 1–4 或點分頁切換。Signal 不畫點，也不能刷。Source 1 畫 |z| 與來源 1 的點；Source 2 畫 S 與來源 2 的點。Display 是起始頁，用 |z| 畫兩個來源的點，並提供合併參數。Signal 和 Display 共用背景選擇。在這兩頁可按 V 依 Mag → |z| → S 循環，也可點背景按鈕。Mag 顯示原始複數訊號的幅值，不扣背景。離開 Display 不會改變其背景或點的顯示選擇。
 
 SG 視窗、中位數視窗與來源 2 的斜率上限顯示這張譜的數值預設。視窗欄用 MHz，旁邊顯示縮窗後的頻率點數。粗而短的掃描若無法使用明示視窗，視窗欄改顯示偵測器實際使用的寬度。
 兩個來源的 NFA 欄填 `x`，代表 `NFA = 10⁻ˣ`。最近一次偵測的檢定數用來換算 NFA 和門檻；首次結果回來前兩格停用。若該來源沒有檢定格子，門檻欄留白並停用。
@@ -33,7 +33,7 @@ SG 視窗、中位數視窗與來源 2 的斜率上限顯示這張譜的數值�
 
 Keys（F1）在譜圖右上角列出按鍵與滑鼠手勢。輸入格內的單鍵用於輸入，不切換工具。游標進入譜圖時，若沒有編輯中的輸入，焦點移至譜圖；點譜圖也會將焦點移回譜圖。
 
-Display 的直方圖只計入有數值的格子，兩條黑線對應灰階上下限。拖線或編輯數字都可調範圍。兩張底圖各自保留調整值；對應來源的門檻或突出度改變時，該範圍回到預設。在譜圖按住右鍵會暫時隱藏所有點，放開後恢復該分頁的設定。譜圖不加標題與圖例，Notebook 保留。
+Display 的直方圖使用目前背景中有數值的格子，兩條黑線對應灰階上下限。拖線或編輯數字都可調範圍。三種背景各自保留調整值。Mag 預設用第 1 至第 99 百分位，不受門檻或突出度影響。|z| 和 S 的灰階範圍在對應來源的門檻或突出度改變時回到預設。在譜圖按住右鍵會暫時隱藏所有點，放開後恢復該分頁的設定。譜圖不加標題與圖例，Notebook 保留。
 
 J3 具名控制項的 objectName 都以 `fluxdep.picker.` 開頭：
 
@@ -42,7 +42,7 @@ J3 具名控制項的 objectName 都以 `fluxdep.picker.` 開頭：
 | 譜圖與按鍵表 | `spectrum`、`key_hints` |
 | 工具列 | `tools`、`erase`、`select`、`zoom`、`pan`、`reset_view`、`brush_width`、`brush_radius`、`undo`、`erase_all`、`restore_all`、`keys` |
 | Detection 與分頁 | `detection`、`detection_tabs` |
-| 背景切換 | `signal_background_z`、`signal_background_s`、`display_background_z`、`display_background_s` |
+| 背景切換 | `signal_background_mag`、`signal_background_z`、`signal_background_s`、`display_background_mag`、`display_background_z`、`display_background_s` |
 | Display | `show_source1`、`show_source2`、`gray_lower`、`gray_upper`、`display_histogram` |
 | 底部 | `status`、`show_erased`、`show_origin`、`finish` |
 
