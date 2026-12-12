@@ -1,25 +1,26 @@
 """Fixed tool tables retain their own live GUI session and error contract."""
 
 import json
+import logging
 import sys
 from io import BytesIO, TextIOWrapper
 from pathlib import Path
 
 import pytest
-from zcu_tools.gui import logging_setup
+from zcu_tools.mcp.measure import server
 from zcu_tools.mcp.measure.recipe_api import RecipeSession, recipe
-from zcu_tools.mcp.measure.server import main
 from zcu_tools.resources.entry.registry import ComponentRegistry, component_registry
 from zcu_tools.resources.entry.schema import ComponentSchema
 
 from tests._lab import SyntheticLab
+from tests._session_logging import isolated_session_logging
 
 from ._script_recipe_support import Inputs, Report
 from ._support import make_client
 
 
 def test_lab_registers_components_and_exposes_recipes_without_gui_access(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     @recipe("synthetic_lab_recipe", "Return a synthetic report without a GUI")
     async def synthetic(session: RecipeSession, inputs: Inputs) -> Report:
@@ -29,8 +30,11 @@ def test_lab_registers_components_and_exposes_recipes_without_gui_access(
         registry.register("synthetic_mcp_component", ComponentSchema)
 
     lab = SyntheticLab[None](register_components=register, recipes=(synthetic,))
-    monkeypatch.setattr(logging_setup, "setup_gui_logging", lambda **_kwargs: None)
+    # main has no log-root option; relocate the module path it uses as the root anchor.
+    module_path = tmp_path / "lib" / "zcu_tools" / "mcp" / "measure" / "server.py"
+    monkeypatch.setattr(server, "__file__", str(module_path))
     with (
+        isolated_session_logging("zcu_tools.gui", "zcu_tools.mcp"),
         TextIOWrapper(
             BytesIO(b'{"jsonrpc":"2.0","id":7,"method":"tools/list"}\n'),
             encoding="utf-8",
@@ -40,7 +44,12 @@ def test_lab_registers_components_and_exposes_recipes_without_gui_access(
         monkeypatch.setattr(sys, "stdin", incoming)
         monkeypatch.setattr(sys, "stdout", outgoing)
         try:
-            main(lab, gui_module="synthetic.measure")
+            server.main(lab, gui_module="synthetic.measure")
+            logging.getLogger("zcu_tools.gui").debug("GUI session debug marker")
+            logging.getLogger("zcu_tools.mcp").debug("MCP session debug marker")
+            with caplog.at_level(logging.DEBUG, logger="outside_mcp_session"):
+                logging.getLogger("outside_mcp_session").debug("unlisted debug marker")
+
             outgoing.seek(0)
             response = json.loads(outgoing.read())
             tools = {tool["name"]: tool for tool in response["result"]["tools"]}
@@ -49,6 +58,13 @@ def test_lab_registers_components_and_exposes_recipes_without_gui_access(
         finally:
             if "synthetic_mcp_component" in component_registry.kinds():
                 component_registry.unregister("synthetic_mcp_component")
+
+    logs = list((tmp_path / "logs" / "mcp" / "measure").glob("*.log"))
+    assert len(logs) == 1
+    contents = logs[0].read_text(encoding="utf-8")
+    assert "GUI session debug marker" in contents
+    assert "MCP session debug marker" in contents
+    assert "unlisted debug marker" not in contents
 
 
 def test_fixed_rpc_tools_keep_their_own_transport_and_catalog(tmp_path: Path) -> None:

@@ -18,8 +18,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, ClassVar, Protocol, TextIO
 
-from zcu_tools.gui.logging_setup import setup_gui_logging
 from zcu_tools.gui.remote.rpc_endpoint import ControlOptions
+from zcu_tools.utils.logging_setup import setup_session_logging
 
 if TYPE_CHECKING:
     from qtpy.QtWidgets import QApplication
@@ -34,7 +34,7 @@ class GuiRuntimeSpec:
     app_name labels the session log; app_slug identifies the app to clients.
     default_control_port is the preferred TCP port, or None for local-only apps.
     logging_group selects the log directory group; logging_extra_namespaces
-    adds fixed logger names to the session log.
+    adds fixed DEBUG namespaces alongside ``zcu_tools.gui`` in the session log.
     """
 
     app_name: str
@@ -212,13 +212,17 @@ def launch_gui_runtime(
     before invoking it so catalog registration and construction failures reach
     the session log. Logging, construction and runtime failures propagate.
     """
-    log_file = setup_gui_logging(
+    log_file = setup_session_logging(
         app_name=spec.app_name,
         log_root=options.log_root,
+        group=spec.logging_group,
+        debug_namespaces=(
+            "zcu_tools.gui",
+            *spec.logging_extra_namespaces,
+            *logging_namespaces,
+        ),
         to_file=options.to_file,
         log_file=options.log_file,
-        extra_namespaces=spec.logging_extra_namespaces + logging_namespaces,
-        group=spec.logging_group,
     )
     control = build_control_options(spec, options)
     behavior = behavior_factory()

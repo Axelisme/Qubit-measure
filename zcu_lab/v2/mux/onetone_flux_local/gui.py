@@ -21,13 +21,13 @@ from zcu_tools.gui.app.measure.adapter import (
     WritebackItem,
     WritebackRequest,
 )
+from zcu_tools.gui.app.measure.core import FluxPickResult
 from zcu_tools.gui.app.measure.flux_pick_frontend import make_flux_pick_frontend
 from zcu_tools.gui.app.measure.flux_pick_plugin import (
     FluxPickPlugin,
     make_flux_pick_plugin,
     render_flux_pick,
 )
-from zcu_tools.gui.app.measure.interactive_flux_pick import FluxPickResult
 from zcu_tools.gui.session.types import SessionEnv
 from zcu_tools.plotting.plots import Plots
 

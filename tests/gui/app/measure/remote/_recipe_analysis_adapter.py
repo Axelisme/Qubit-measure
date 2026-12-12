@@ -15,11 +15,11 @@ from zcu_tools.gui.app.measure.adapter import (
     ParameterWriteback,
     WritebackRequest,
 )
+from zcu_tools.gui.app.measure.core import FluxPickResult
 from zcu_tools.gui.app.measure.flux_pick_plugin import (
     make_flux_pick_plugin,
     render_flux_pick,
 )
-from zcu_tools.gui.app.measure.interactive_flux_pick import FluxPickResult
 from zcu_tools.gui.form_adapter import Form, FormContext
 from zcu_tools.gui.interactive import PluginDefinition
 from zcu_tools.plotting.plots import Plots

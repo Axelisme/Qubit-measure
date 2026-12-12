@@ -20,14 +20,12 @@ from zcu_tools.gui.app.measure.adapter import (
     WritebackItem,
     WritebackRequest,
 )
+from zcu_tools.gui.app.measure.core import FluxPickResult
 from zcu_tools.gui.app.measure.flux_pick_frontend import make_flux_pick_frontend
 from zcu_tools.gui.app.measure.flux_pick_plugin import (
+    FluxPickParams,
     FluxPickPlugin,
     make_flux_pick_plugin,
-)
-from zcu_tools.gui.app.measure.interactive_flux_pick import (
-    FluxPickParams,
-    FluxPickResult,
 )
 
 from zcu_lab.v2.support.measure.ctx_helpers import flux_pick_initial_points

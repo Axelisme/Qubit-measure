@@ -4,17 +4,22 @@ Validates that sys.excepthook and threading.excepthook are replaced correctly,
 KeyboardInterrupt is passed through without showing a dialog, and ordinary
 exceptions trigger the injected presenter.
 
-IMPORTANT: Every test that calls install_global_exception_hook() MUST restore
-sys.excepthook and threading.excepthook to the pristine built-in values in its
-finally block, not to the "previous" hook. This prevents hook chains from
-accumulating across the session and avoids crashes during Qt teardown.
+Tests that install hooks over the process hooks reset both to the built-ins
+afterward. Tests that seed their own hooks use scoped monkeypatching. Neither
+leaves a hook chain behind during Qt teardown.
 """
 
 from __future__ import annotations
 
 import sys
 import threading
+from pathlib import Path
 from unittest.mock import MagicMock, patch
+
+import pytest
+from zcu_tools.utils.logging_setup import setup_session_logging
+
+from tests._session_logging import isolated_session_logging
 
 
 def _restore_hooks() -> None:
@@ -79,6 +84,41 @@ def test_ordinary_exception_calls_show_dialog(qapp):
         mock_show.assert_called_once_with(exc_type, exc_val, None)
     finally:
         _restore_hooks()
+
+
+def test_main_thread_exception_reaches_log_and_presenter(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from zcu_tools.gui.app.measure.utils.error_handler import (
+        install_global_exception_hook,
+    )
+
+    with isolated_session_logging("zcu_tools.gui"), monkeypatch.context() as hooks:
+        target = setup_session_logging(
+            app_name="measure",
+            log_root=tmp_path,
+            group="gui",
+            debug_namespaces=("zcu_tools.gui",),
+        )
+        assert target is not None
+        presenter = MagicMock()
+        previous_hook = MagicMock()
+        hooks.setattr(sys, "excepthook", previous_hook)
+        hooks.setattr(threading, "excepthook", threading.__excepthook__)
+        install_global_exception_hook(presenter)
+
+        try:
+            raise ValueError("unhandled main-thread marker")
+        except ValueError as error:
+            args = (type(error), error, error.__traceback__)
+        sys.excepthook(*args)
+
+        presenter.assert_called_once_with(*args)
+        previous_hook.assert_called_once_with(*args)
+        contents = target.read_text(encoding="utf-8")
+        assert "[ERROR" in contents
+        assert "Traceback (most recent call last):" in contents
+        assert "ValueError: unhandled main-thread marker" in contents
 
 
 def test_thread_keyboard_interrupt_bypasses_log(qapp):

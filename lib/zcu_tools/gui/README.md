@@ -290,39 +290,20 @@ Views hold render caches only and never apply optimistic domain updates. Pending
 state is broadcast by core so every attached view renders the same authoritative
 state.
 
-## Logging (`logging_setup.py`)
+## Logging
 
-`logging_setup.setup_gui_logging` is the single place that decides *how* every
-GUI entry point configures logging. 三個 repo-root `apps` 組合根透過
-`launch_gui_runtime` 呼叫它，measure MCP server 使用自己的 logging hook。
-兩條路徑重用同一 helper，不另建 handler 設定。
+`gui.runtime.launch_gui_runtime` 將 `zcu_tools.gui`、app spec 的
+`logging_extra_namespaces` 與組合根傳入的 lab `logging_namespaces` 交給
+[`utils.logging_setup.setup_session_logging`](../utils/README.md#session-logging) 收錄 DEBUG 以上訊息。
+GUI launcher 預設使用 `gui` 群組，寫入 `<repo>/logs/gui/<app>/`。
+檔案層級、保留規則與顯式路徑的優先順序由共用 helper 定義。
 
-Key invariants:
+建立 operation、提交背景工作等高頻事件使用 DEBUG。
+Operation 結束、裝置連線結果、保存或還原、寫回套用等生命週期事件使用 INFO。
+失敗使用 WARNING 或 ERROR。
 
-- One root file handler writes DEBUG and above from `zcu_tools.gui`, the
-  caller's `extra_namespaces`, and their descendants. The measure MCP server
-  adds `zcu_tools.mcp`. Other loggers that propagate to root write WARNING and
-  above. Overlapping namespaces do not duplicate records.
-- Python warnings enter logging through `py.warnings`. The root stderr
-  handler still writes WARNING and above, including when file logging is off.
-- The measure GUI's exception hook logs unhandled main-thread exceptions at
-  ERROR with a traceback, then presents the error and delegates to the prior
-  hook. KeyboardInterrupt bypasses logging and presentation.
-- **Per-session timestamped files** under `<repo>/logs/<group>/<app>/` (`group`
-  = `gui` for launchers, `mcp` for the server). Each launch writes its own file,
-  so a previous session's evidence is never overwritten. On startup the helper
-  purges all but the newest `retain` (default 10) files in that directory.
-- High-frequency bookkeeping (operation create, background submit) logs at
-  DEBUG. Lifecycle events (operation settle, connect/device result, persistence
-  flush/restore, writeback apply) log at INFO. Failures log at WARNING or ERROR.
-- A `--log-file` CLI override (when a launcher exposes one) wins over the
-  per-session scheme: the explicit path is used verbatim and no purge runs.
-- Repeated setup in the same process replaces handlers previously installed by
-  this helper instead of stacking duplicate stderr/file handlers. User-installed
-  handlers are left untouched.
-
-The MCP server reserves stdout for JSON-RPC. The shared logging helper writes
-only to stderr and the session file.
+Measure GUI 的 exception hook 以 ERROR 記錄未處理的主執行緒例外及其 traceback，
+再呈現例外並委派給原有 hook。`KeyboardInterrupt` 不記錄也不呈現。
 
 ## Qt Typing Invariants
 
