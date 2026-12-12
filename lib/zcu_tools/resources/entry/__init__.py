@@ -31,7 +31,13 @@ from .ledger_models import (
 )
 from .parameter_view import ParameterFile as ParameterFile
 from .parameter_view import ParameterView
-from .registry import ComponentRegistry, RoleRegistry, RoleSpec, component_registry
+from .registry import (
+    ComponentRegistry,
+    RoleRegistry,
+    RoleSpec,
+    component_registry,
+    role_registry,
+)
 from .result_entry import (
     EntryIdentity,
     ResultEntry,
@@ -40,7 +46,6 @@ from .result_entry import (
     rename_entry,
     validate_point_creation,
 )
-from .roles import RoleView, role_registry
 from .save_layout import (
     ArtifactKey,
     Output,

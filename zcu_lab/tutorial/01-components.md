@@ -36,7 +36,7 @@ registry.register("coupler", CouplerSchema)
 
 Kind 使用唯一且穩定的字串。現有 kind 以 `/` 分類，例如 `qubit/fluxonium`、`qubit/transmon`、`amplifier/jpa`。不要把新 model 註冊在已占用的名稱，也不要只為了取得 qubit 角色而把不同用途的元件命名成 `qubit/...`。重複註冊與未知 kind 的錯誤見 [元件與定義](../../lib/zcu_tools/resources/entry/README.md#元件與定義)。
 
-GUI 的 alias 不要求 RoleSpec。若 Notebook 要用 `point.resolve(roles=["coupler"])`，在同一個 `register_all` 內另加 `registry.roles.register("coupler", RoleSpec("coupler"))`。`RoleSpec` 已由該檔 import。RoleSpec 的 kind 是 fnmatch pattern，`qubit/*` 因此接受兩種內建 qubit。四個內建角色與 shorthand 見 [components 索引](../components/README.md#角色與引用)。Notebook 的 explicit、focus 與 via 解析順序見 [角色與失敗](../../lib/zcu_tools/resources/entry/README.md#角色與失敗)。
+Notebook 直接用元件名讀取參數，例如 `point.parameters.C1.freq`。GUI 的 alias 不需要 `RoleSpec`。若元件編輯器的頂層文字欄位 `coupler` 要列出 coupler 元件，可在 `register_all` 加入 `registry.roles.register("coupler", RoleSpec("coupler"))`。角色的 kind 是 fnmatch pattern，例如 `qubit/*` 接受兩種內建 qubit。見 [components 索引](../components/README.md#角色與引用)。
 
 Import model 不會執行註冊。GUI 組合根會呼叫 `register_all`，修改註冊後重開 GUI。Notebook caller 則在空 registry 上明確呼叫 `components.register_all(component_registry)`，不要重複 bootstrap 同一個 registry。
 
@@ -70,4 +70,4 @@ Open 或 Defaults 會讀取 alias 指向的元件，將成功求值的初值存�
 
 Qubit 的 `resonator` 欄位填 resonator 元件名稱，`flux_dev` 填供應 flux bias 的名稱，resonator 的 `amplifier` 填 amplifier 元件名稱。這些欄位存普通字串，不存 `$role.field`。完整對照見 [字串引用表](../components/README.md#角色與引用)。
 
-例如 `qubit: Q1` 之後的 `resonator: $qubit.resonator`，會讀出 Q1 的 resonator 名稱。GUI softlink 只能引用前面的 alias 列，不會自動沿 RoleSpec 推論。Flux 表單在 Open／Defaults 從 `$qubit.flux_dev` 等元件欄位取得裝置名稱，alias 表只選元件焦點。Source 名稱不保證 entry 內有同名 component；實驗仍須取得已連線 driver 才能操作裝置。
+例如 `qubit: Q1` 之後的 `resonator: $qubit.resonator`，會讀出 Q1 的 resonator 名稱。GUI softlink 只能引用前面的 alias 列。Flux 表單在 Open／Defaults 從 `$qubit.flux_dev` 等元件欄位取得裝置名稱，alias 表只選元件焦點。Source 名稱不保證 entry 內有同名 component；實驗仍須取得已連線 driver 才能操作裝置。

@@ -295,7 +295,7 @@ def test_invalid_override_is_rejected_without_changing_the_table(target: str) ->
     assert table.rows == (AliasRow("qubit", "Q1"),)
 
 
-def test_capture_includes_custom_rows_without_inference_from_via(
+def test_capture_includes_custom_rows_and_omits_unbound_aliases(
     point: ParameterDocument,
 ) -> None:
     table = AliasTable(
@@ -308,7 +308,7 @@ def test_capture_includes_custom_rows_without_inference_from_via(
     )
     declarations = {
         "qubit": RoleSpec("qubit/*"),
-        "resonator": RoleSpec("resonator", "qubit.partner"),
+        "resonator": RoleSpec("resonator"),
         "absent": RoleSpec("resonator"),
     }
     assert table.names(point, declarations) == {

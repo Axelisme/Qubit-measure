@@ -340,6 +340,9 @@ def test_run_save_retains_admission_source_after_global_entry_and_alias_changes(
             if output.output.format == "data_h5"
         )
     )
+    parameter_snapshot = stored.docs["metadata"]["parameter_snapshot"]
+    assert isinstance(parameter_snapshot, dict)
+    assert "names" not in parameter_snapshot
     assert metadata_from_container(stored).snapshot == metadata.snapshot
     assert metadata_from_container(stored).run_id == acquired.payload.run_id
     assert [event.kind for event in storage.ledger.events()] == ["acquired", "saved"]

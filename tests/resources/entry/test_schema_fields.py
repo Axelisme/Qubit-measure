@@ -169,7 +169,7 @@ def test_unknown_kind_raises_the_registry_error() -> None:
 def test_reference_role_marks_top_level_text_fields_named_after_a_role() -> None:
     specs = _by_segments("fake/drive/a")
 
-    # "sense" is a registered role without via; "source" names no role.
+    # "sense" is a registered role; "source" names no role.
     assert specs[("sense",)].reference_role == "sense"
     assert specs[("source",)].reference_role is None
     assert specs[("rate",)].reference_role is None

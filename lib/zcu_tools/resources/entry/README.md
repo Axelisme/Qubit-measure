@@ -70,13 +70,13 @@ spare: ""
 
 ### 元件與定義
 
-`zcu_tools.resources.entry.registry.component_registry` 是初始化為空的共用 [ComponentRegistry](#componentregistry)。`role_registry` 指向其 `roles`。組合根載入定義並顯式註冊 model、`RoleSpec`、有序 shorthand、預設焦點的 kind patterns 和[版本政策](#保存與版本)。重複 bootstrap 報錯。依賴方向見 ADR-0063、ADR-0072 及 import contracts。
+`zcu_tools.resources.entry.registry.component_registry` 是初始化為空的共用 [ComponentRegistry](#componentregistry)。`role_registry` 指向其 `roles`。組合根載入定義並顯式註冊 model、供元件編輯器使用的 `RoleSpec` 和[版本政策](#保存與版本)。重複 bootstrap 報錯。依賴方向見 ADR-0063、ADR-0072 及 import contracts。
 
 `zcu_tools.resources.entry.schema.ComponentSchema` 只要求字串 `kind`，不特判 `ext`、`wiring` 或 `module`。完整元件投影與寫入執行原 model 的必填、extra、defaults、validators 與 post-init。Leaf read 只驗所需祖先、欄位 annotation 和 field validators，包括 before，不跑 model validators。缺值沿欄位 default 或 default factory，同份文件重讀保持穩定。只在 model validator 內處理的舊欄位，須走明確 edit 或 upgrade。
 
 ### 視圖與 metadata
 
-用 [ParameterView](#parameterview) 讀已安裝快照，用 [EditView](#editview) 編輯一份草稿。`FieldView` 也供 `RoleView` 讀子欄位。字典或巢狀 BaseModel 產生子 view。子 view 保留完整路徑，讀取跟隨 owning view 的最新快照。Scalar、null、list 回獨立 YAML 值。沒有 list index 子 view，list 元素保留 raw YAML。
+用 [ParameterView](#parameterview) 讀已安裝快照，用 [EditView](#editview) 編輯一份草稿。字典或巢狀 BaseModel 產生子 view。子 view 保留完整路徑，讀取跟隨 owning view 的最新快照。Scalar、null、list 回獨立 YAML 值。沒有 list index 子 view，list 元素保留 raw YAML。
 
 直接讀取 `{"__complex__": [re, im]}` 葉值時，`zcu_tools.core.complex_codec` 解碼為 Python complex，拒絕壞 tag，不當成子 view。單一 scalar 賦值與 `EditView.set` 經同一 codec 編回 tag，再走 schema 驗證。容器沿原有 YAML/model 契約。Snapshot、`document_value`、`document_fields` 和 [DocumentSetCapture](../../gui/session/README.md#固定-capture) 等非 view 讀法保留 raw tag。
 
@@ -84,9 +84,7 @@ Item access 用單一 literal key，`set` 和 `meta` 用點分路徑。含點或
 
 ### 角色與失敗
 
-Notebook 的 [ParameterView.resolve](#parameterviewresolve) 用 caller 宣告的角色和 bound snapshot，不用 `aliases.yaml` 推論。Notebook 需要原始 alias 時直接開[文件組](#notebook-文件組)。GUI 的 [ContextService](../../gui/session/README.md#alias-的工作焦點) 採工作表，不做 Notebook 的 focus 或 `via` 推論。MCP 的 temporary overrides 不寫檔。
-
-`RoleView` 固定解析當下的不可修改名稱映射和來源，元件值仍跟隨原 [ParameterView](#parameterview)。交給 [capture_storage](#capture_storage) 時用公開來源契約，不比 callback 或讀 private binding。未綁的已宣告角色，即使用 `hasattr` 也報 [RoleResolutionError](#roleresolutionerror)；未知 attribute 才報 `AttributeError`。
+`RoleRegistry` 以角色名稱對應 `RoleSpec(kind)`。元件編輯器依 kind pattern 為同名的頂層文字欄位列出候選。Notebook 直接寫元件名，例如 `point.parameters.Q1.freq`。GUI 以 [ContextService](../../gui/session/README.md#alias-的工作焦點) 選用的表解析 `$alias`。MCP 的一次性覆寫不寫檔。
 
 ## Guides
 
@@ -156,7 +154,7 @@ Inherit 和 clone 保留參數值、metadata、`general.ext`、其他未修改�
 
 `AliasTable(rows=())` 與 `table.replace(rows)` 整批驗證 [alias 語法](#global-與-point-alias-表)。重名、自我引用或引用後列會拋 [AliasSyntaxError](#aliassyntaxerror)，不改舊表。`table.rows` 回有序、可隔離修改的 authored rows。`table.with_override(alias, component)` 回獨立表，原列的位置及依賴它的 authored links 不變，新 alias 加在尾端。不預查元件、kind 或裝置可用性。
 
-`table.resolve_value(alias, point, kind=None)` 針對固定參數內容解析名稱或有序清單，選填 `kind` 時按 fnmatch pattern 驗元件。`table.resolve(alias, point, kind=None)` 只取單名，遇清單拒絕，不取首項。Link 只走需要的前列，不展開巢狀清單；list 不能作單名 link root。清單任一元素錯就拒絕整次讀取，保留零起算位置、原值、原因與 cause。`table.names(point, declarations)` 捕捉所有已綁名稱，含自訂 alias，略過空列和空的 scalar link 鏈。Declarations 要求單名並限制 kind，不做 `via` 推論或同名元件 fallback。
+`table.resolve_value(alias, point, kind=None)` 針對固定參數內容解析名稱或有序清單，選填 `kind` 時按 fnmatch pattern 驗元件。`table.resolve(alias, point, kind=None)` 只取單名，遇清單拒絕，不取首項。Link 只走需要的前列，不展開巢狀清單；list 不能作單名 link root。清單任一元素錯就拒絕整次讀取，保留零起算位置、原值、原因與 cause。`table.names(point, declarations)` 捕捉所有已綁名稱，含自訂 alias，略過空列和空的 scalar link 鏈。Declarations 要求單名並限制 kind。找不到 alias 時不以同名元件補值。
 
 解析失敗用 [RoleResolutionError](#roleresolutionerror)。訊息指名 `$alias`。缺列時要求在 Aliases 新增，未綁時要求綁定；鏈停在空列時指出那一列。欄位缺失、不是名稱和 kind 不符各有診斷。`reason` 供 caller 比對，例如 `Unknown alias`、`Alias is not bound`。清單內未綁元素另用 `Alias list element is not bound`；領域預設只能對缺列或空 binding 回退，不能對壞元素回退。
 
@@ -174,7 +172,7 @@ Inherit 和 clone 保留參數值、metadata、`general.ext`、其他未修改�
 
 ### component_field_specs
 
-`component_field_specs(kind)` 依[元件欄位宣告](#元件與定義)以深度優先順序回 `FieldSpec`。包括 `segments`、`value_kind`、`required`、`choices`、`unit`、`description`，巢狀 model 先列 group 再列子欄，不列 `kind`。不讀值、不建 defaults、不跑 validator 或 I/O。未知 kind 報 `UnknownKindError`。頂層 text 欄名等於已註冊且沒有 `via` 的角色時，`reference_role` 填該角色。這不是額外的引用標記。
+`component_field_specs(kind)` 依[元件欄位宣告](#元件與定義)以深度優先順序回 `FieldSpec`。包括 `segments`、`value_kind`、`required`、`choices`、`unit`、`description`，巢狀 model 先列 group 再列子欄，不列 `kind`。不讀值、不建 defaults、不跑 validator 或 I/O。未知 kind 報 `UnknownKindError`。頂層 text 欄名等於已註冊的角色時，`reference_role` 填該角色。這不是額外的引用標記。
 
 ### role_candidates
 
@@ -188,15 +186,9 @@ Inherit 和 clone 保留參數值、metadata、`general.ext`、其他未修改�
 
 ResultEntry 管理的 store 在使用、refresh、edit 時都拒絕遮蔽 view 成員。直接建構時檢查初次快照；往後由 caller 的 store validate callback 負責。沒有 callback 時，遮蔽的元件可能得透過 [snapshot、document_value](#文件投影與欄位查詢) 讀取。
 
-#### ParameterView.resolve
-
-用[角色契約](#角色與失敗)在 bound snapshot 上解名。Sequence 取 registry 的 `RoleSpec`，mapping 可覆寫 kind pattern 和 `via`。省略 roles 用 caller 的有序 shorthand，未配置則報錯。解析順序為 explicit、匹配焦點、既有元件的同名欄位或 `via`。Explicit `None` 是明確不綁；省略 key 才推論。焦點只填一個角色，`RoleRegistry.default_focus` 要求 focus patterns 的唯一候選。`via` 首段是已解析角色，後段是元件內路徑，該處字串是目標元件名。不預檢整張引用圖。
-
-自動推論遇缺引用、多候選或 `via` 來源未綁時略過該角色。未知角色、多餘 explicit、指定不存在、實際 dangling reference 或 kind 不符報 [RoleResolutionError](#roleresolutionerror)。
-
 ### RoleResolutionError
 
-`RoleResolutionError` 是 `ValueError`，不等於 attribute 不存在。它指名[角色](#角色與失敗)或 [alias](#global-與-point-alias-表)及原因。只有要求 kind 或使用焦點時附上對應資訊。Raise 端可用 `message` 給完整診斷，`reason` 保留可比較的短分類。
+`RoleResolutionError` 是 `ValueError`，不等於 attribute 不存在。它指名無法解析的 [alias](#global-與-point-alias-表)或路徑首段及原因。要求 kind 時附上 kind pattern。Raise 端可用 `message` 給完整診斷，`reason` 保留可比較的短分類。
 
 ### EditView
 
@@ -222,10 +214,10 @@ ResultEntry 管理的 store 在使用、refresh、edit 時都拒絕遮蔽 view �
 | --- | --- |
 | `snapshot(view)`、`source_path(view)` | 完整 typed model 投影和來源路徑。`snapshot` 對 bound content 全驗，傳 `EditView` 時只複製未提交草稿。 |
 | `document_revision(handle)` | `ParameterView`、`ModuleLibrary` 或 `AliasFile` 的已安裝 revision。 |
-| `document_value(document, path)` | 邏輯 YAML 值，只讀元件或 general 路徑，不展開角色，分 explicit null 與缺值。 |
+| `document_value(document, path)` | 邏輯 YAML 值，只讀具體元件或 general 路徑，區分 explicit null 與缺值。 |
 | `document_meta(document, path)` | 隔離的 opaque metadata，不檢查該路徑有沒有值。 |
 | `document_unit(document, path)` | 固定欄位的 schema unit，包括尚未 set 的 optional leaf。明示宣告的 list、mapping 或 null 不改 unit。Ext、容器內子路徑、缺路徑或無 unit metadata 時沒有 unit。不讀值、不跑 callback、不推導、不換算。 |
-| `resolve_path(document, path, roles=..., reserved_names=...)` | 只展開固定角色首段，不查 leaf 或 library key。Role、component、general 與 expression 保留名稱碰撞時拒絕。General 走自己的 namespace。 |
+| `resolve_path(document, path, reserved_names=...)` | 檢查具體元件或 general 路徑，不查 leaf 或 library key。Component、general 與 expression 保留名稱碰撞時拒絕。 |
 | `document_fields(document)` | 隔離 `DocumentField` 列。Model/mapping 展葉，list/null/空 mapping 各單列。Segments 保留 literal keys。含空或帶點 key 的列沒有 `editable_path`，metadata 也為 None；其餘列附該路徑的隔離 metadata。不跑 serializer/model hook，不列 opaque forward-minor 內容。 |
 
 ### 樣本歷史
@@ -282,7 +274,7 @@ Accepted 不要求前序事件或 run。Executor 先追加 accepted，再依資�
 
 ### capture_storage
 
-`capture_storage(view, roles=None)` 從 [ParameterView](#parameterview) 捕捉的來源和快照取 entry、point、description、exact paths 和 scoped ledger，回 `StorageBinding`。Global 的 point 是 None。可選 `RoleView` 必須綁相同 source 與兩 roots，可來自另一個合法 handle；即使 roles 為空也拒不符來源。Roles 是隔離的唯讀已解析名稱映射，不追 live 焦點；省略為空。不重開 entry、refresh、讀 library/aliases、建輸出或追加事件。
+`capture_storage(view)` 從 [ParameterView](#parameterview) 的來源和快照取 entry、point、description、exact paths 和 scoped ledger，回 `StorageBinding`。Global 的 point 是 `None`。不重開 entry、不重讀文件、不建輸出或追加事件。
 
 ### SaveLayout
 

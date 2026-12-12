@@ -37,7 +37,7 @@ def _parameters(*, legacy: bool = False) -> DocumentSetCapture:
             ModuleLibraryDocument(format="zcu.module-library", format_version="2.0")
         ),
         target=DocumentSetRef(entry_name="entry", point="working"),
-        roles=RoleBinding(None, {"qubit": RoleSpec("expression/test")}, {"qubit": "Q1"})
+        roles=RoleBinding({"qubit": RoleSpec("expression/test")}, {"qubit": "Q1"})
         if legacy
         else None,
     )

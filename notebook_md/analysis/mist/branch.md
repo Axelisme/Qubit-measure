@@ -44,11 +44,11 @@ if dispersive is None:
 
 point_label = "1.800mA"
 point = entry.parameters(point=point_label)
-roles = point.resolve(["qubit", "resonator"], focus="Q1")
+qubit = point.Q1
 flux = value2flux(
     point.general.ext.flux_value,
-    roles.qubit.flux_half,
-    roles.qubit.flux_period,
+    qubit.flux_half,
+    qubit.flux_period,
 )
 ```
 

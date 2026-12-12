@@ -41,7 +41,6 @@ from zcu_tools.resources.entry import (
 )
 from zcu_tools.resources.entry.alias_table import AliasRow, AliasTable
 from zcu_tools.resources.entry.aliases import AliasValue
-from zcu_tools.resources.entry.roles import resolve_names
 from zcu_tools.resources.entry.storage import StorageBinding
 from zcu_tools.resources.projection import (
     ProjectionPath,
@@ -117,32 +116,25 @@ class ModuleSlotError(AttributeError):
 
 @dataclass(frozen=True)
 class RoleBinding:
-    """Fixed role inference inputs and resolved aliases for one capture.
+    """Fixed alias rows or resolved bindings for one capture.
 
-    focus is the captured component name, or None for default-focus inference.
-    declarations preserves ordered role kind/via rules. names contains only
-    bound scalar names or ordered alias lists; omitted roles are unbound.
+    declarations maps consumer names to kind constraints. names contains only
+    bound scalar names or ordered alias lists; omitted aliases are unbound.
     Declared component consumers require scalar names and reject lists.
-    explicit preserves manual choices: a component name binds that role, None
-    explicitly leaves it unbound, and an absent key allows inference. It is
-    process-local capture state, not storage or ledger metadata.
     aliases optionally retains immutable authored alias rows. When present,
-    DocumentSetCapture resolves names from these rows rather than focus or via;
-    None denotes an already resolved binding without authored alias rows.
+    DocumentSetCapture resolves names from those rows. None means the binding
+    only carries names that have already been resolved.
     Construction detaches mappings. DocumentSetCapture also detaches returned
     bindings, so consumer edits do not change another capture.
     """
 
-    focus: str | None
     declarations: Mapping[str, RoleSpec]
     names: Mapping[str, AliasValue]
-    explicit: Mapping[str, str | None] = field(default_factory=dict)
     aliases: tuple[AliasRow, ...] | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "declarations", deepcopy(dict(self.declarations)))
         object.__setattr__(self, "names", deepcopy(dict(self.names)))
-        object.__setattr__(self, "explicit", dict(self.explicit))
 
 
 class DocumentSetCapture:
@@ -160,7 +152,7 @@ class DocumentSetCapture:
     Optional aliases retain authored ordered rows from one environment capture.
     $alias reads return a name string, without requiring component or device
     catalog membership. $alias.path expands rows against this fixed point.
-    Consumer declarations constrain kinds but do not infer via/focus bindings.
+    Consumer declarations constrain kinds.
     Reads do not refresh, read YAML, or consult current selection. Library
     materialization may use its captured waveform asset capability.
     """
@@ -198,8 +190,6 @@ class DocumentSetCapture:
             or storage.point != target.point
         ):
             raise ValueError("Storage origin must match the persistent target")
-        self._recorded = False
-        self._recorded_names: YamlValue = None
         self._point = point.model_copy(deep=True)
         self._library = library
         self._target = None if target is None else target.model_copy(deep=True)
@@ -224,7 +214,7 @@ class DocumentSetCapture:
                 if not isinstance(name, str):
                     raise RoleResolutionError(
                         role,
-                        self._roles.focus,
+                        None,
                         spec.kind,
                         "Alias is a list",
                         message=f"${role} is a list; this consumer requires one component name",
@@ -233,7 +223,7 @@ class DocumentSetCapture:
                 if component is None or not fnmatchcase(component.kind, spec.kind):
                     raise RoleResolutionError(
                         role,
-                        self._roles.focus,
+                        None,
                         spec.kind,
                         f"Captured target {name!r} is missing or has the wrong kind",
                     )
@@ -292,17 +282,9 @@ class DocumentSetCapture:
         )
 
     def alias_content(self) -> YamlValue:
-        """Copy authored rows without resolving unused links; None means fixed names."""
+        """Copy authored rows without resolving unused links, or return None."""
         self._ensure_aliases_readable()
         return None if self._aliases is None else self._aliases.content()
-
-    def name_content(self) -> YamlValue:
-        """Copy fixed names without validating unrelated recorded bindings."""
-        if self._recorded:
-            return deepcopy(self._recorded_names)
-        return TypeAdapter(YamlValue).validate_python(
-            {} if self._roles is None else dict(self._roles.names)
-        )
 
     @classmethod
     def from_content(
@@ -311,7 +293,6 @@ class DocumentSetCapture:
         point: ParameterContent,
         library: LibrarySnapshot,
         aliases: YamlValue,
-        names: YamlValue,
     ) -> DocumentSetCapture:
         """Restore detached content without granting a persistent target or storage.
 
@@ -319,10 +300,8 @@ class DocumentSetCapture:
         No live files, aliases or library assets are consulted during restoration.
         """
         restored = cls(
-            point=point, library=library, target=None, roles=RoleBinding(None, {}, {})
+            point=point, library=library, target=None, roles=RoleBinding({}, {})
         )
-        restored._recorded = True
-        restored._recorded_names = deepcopy(names)
         if aliases is not None:
             restored._aliases = AliasTable.from_content(aliases)
         return restored
@@ -343,17 +322,12 @@ class DocumentSetCapture:
         not authored rows, so historical target reads never re-expand links.
         None means no consumer declarations.
         """
-        if self._recorded and self._aliases is None:
-            names = TypeAdapter(dict[str, AliasValue]).validate_python(
-                self._recorded_names
-            )
-            return RoleBinding(None, {}, names)
         if self._aliases is not None and self._roles is not None:
             self._ensure_aliases_readable()
             self._ensure_readable("point")
             with alias_input_errors():
                 names = self._aliases.names(self._point, self._roles.declarations)
-            return RoleBinding(None, self._roles.declarations, names)
+            return RoleBinding(self._roles.declarations, names)
         return deepcopy(self._roles)
 
     @property
@@ -538,67 +512,29 @@ class DocumentSetCapture:
 
         Validate syntax/order, not bindings. Empty or missing rows are legal
         until used; reads report RoleResolutionError naming the alias. Use $
-        for aliases and bare paths for concrete components. Declaration.via and
-        focus never infer aliases. Point/library/target/storage stay at this
-        capture's origin. alias_error retains a file failure for alias consumers
-        only; concrete reads remain available. Source faults stay fixed for
-        actual-use checks. Invalid rows raise without producing a capture.
+        for aliases and bare paths for concrete components. The capture keeps
+        its point, library, target and storage origin. alias_error affects only
+        alias reads; concrete reads remain available. Source faults stay fixed.
+        Invalid rows raise without producing a capture.
         """
         captured = DocumentSetCapture(
             point=self._point,
             library=self._library,
             target=self._target,
-            roles=RoleBinding(None, declarations, {}, aliases=rows),
+            roles=RoleBinding(declarations, {}, aliases=rows),
             source_faults=self._source_faults,
             storage=self._storage,
         )
         captured._alias_error = alias_error
         return captured
 
-    def bind_roles(
-        self,
-        declarations: Mapping[str, RoleSpec],
-        *,
-        focus: str | None,
-        explicit: Mapping[str, str | None],
-    ) -> DocumentSetCapture:
-        """Resolve roles on this fixed point and return an independent capture.
-
-        Declarations are ordered kind/via rules. Explicit concrete names win
-        over focus/via inference. None explicitly leaves its role unbound;
-        an absent explicit key allows inference. The returned RoleBinding keeps
-        the same focus and explicit choices. Empty declarations consume no
-        components or sources. Nonempty declarations use the existing complete
-        component projection for kind/via inference. Source faults remain in
-        the returned capture and fail only readers that need that source.
-        Auto inference with zero/multiple candidates leaves roles unbound;
-        their use raises RoleResolutionError. Invalid explicit choices and
-        dangling/wrong-kind references still raise during binding.
-        target and source data are retained; live session state is never read.
-        """
-        if declarations:
-            self._ensure_readable("point")
-            components = self._point.components
-        else:
-            components = {}
-        names = resolve_names(components, declarations, focus, explicit)
-        return DocumentSetCapture(
-            point=self._point,
-            library=self._library,
-            target=self._target,
-            roles=RoleBinding(focus, declarations, names, explicit),
-            source_faults=self._source_faults,
-            storage=self._storage,
-        )
-
     def resolve_path(self, path: str) -> str:
         """Expand $ aliases while keeping bare paths in the concrete namespace.
 
         This scalar path API rejects lists. $alias returns one resolved name;
         $alias.path expands its scalar prefix. Use lookup for a bare list alias.
-        Both use authored rows or fixed resolved names, never concrete-prefix
-        inference. Missing, unbound and wrong-kind aliases raise
-        RoleResolutionError. Bare paths name concrete components or general
+        Both use authored rows or fixed resolved names. Missing, unbound and
+        wrong-kind aliases raise RoleResolutionError. Bare paths name components or general
         fields, independent of alias names or bindings, in Run and Load captures.
         Other entry syntax/collision/unknown namespace errors propagate.
         """
@@ -618,23 +554,13 @@ class DocumentSetCapture:
                 )
             if not separator:
                 return name
-            return resolve_path(self._point, f"{name}.{suffix}", roles={})
-        return resolve_path(self._point, path, roles={})
+            return resolve_path(self._point, f"{name}.{suffix}")
+        return resolve_path(self._point, path)
 
     def _alias_value(self, alias: str) -> AliasValue:
         self._ensure_readable("point")
         self._ensure_aliases_readable()
         spec = self._roles.declarations.get(alias) if self._roles is not None else None
-        if self._recorded and self._aliases is None:
-            names = self._recorded_names
-            if not isinstance(names, dict):
-                raise ValueError("snapshot names must be a mapping")
-            if alias not in names:
-                raise RoleResolutionError(alias, None, None, "Alias is not bound")
-            value = TypeAdapter(AliasValue).validate_python(names[alias])
-            if not value:
-                raise RoleResolutionError(alias, None, None, "Alias is not bound")
-            return value
         if self._aliases is not None:
             with alias_input_errors():
                 if spec is not None:
@@ -705,7 +631,6 @@ class DocumentSetCapture:
             if exc.reason in (
                 "Unknown alias",
                 "Alias is not bound",
-                "Role is not bound",
             ):
                 return False
             raise

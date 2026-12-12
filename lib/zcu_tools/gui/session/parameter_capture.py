@@ -6,7 +6,7 @@ from zcu_tools.resources.context.library import LibrarySnapshot
 
 
 def capture_parameters(parameters: DocumentSetCapture) -> ParameterSnapshot:
-    """Detach fixed point, library, authored aliases and names for RunMetadata.
+    """Detach fixed point, library and authored aliases for RunMetadata.
 
     Never refresh files or selection. Resource or alias source errors propagate.
     No persistent target or storage capability is serialized.
@@ -15,7 +15,6 @@ def capture_parameters(parameters: DocumentSetCapture) -> ParameterSnapshot:
         point=parameters.point_content(),
         library=parameters.library.content(),
         aliases=parameters.alias_content(),
-        names=parameters.name_content(),
     )
 
 
@@ -29,5 +28,4 @@ def restore_parameters(snapshot: ParameterSnapshot) -> DocumentSetCapture:
         point=snapshot.point,
         library=LibrarySnapshot.from_content(snapshot.library),
         aliases=snapshot.aliases,
-        names=snapshot.names,
     )

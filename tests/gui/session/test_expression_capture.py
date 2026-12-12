@@ -58,7 +58,6 @@ def parameters() -> Generator[DocumentSetCapture]:
             library=library,
             target=DocumentSetRef(entry_name="entry", point="working"),
             roles=RoleBinding(
-                None,
                 {"qubit": RoleSpec("lowering/driver")},
                 {},
                 aliases=(AliasRow("qubit", "Q1"), AliasRow("mux", "Q1")),

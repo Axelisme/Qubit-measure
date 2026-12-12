@@ -14,9 +14,7 @@ from zcu_tools.gui.session.types import DocumentSetCapture
 from zcu_tools.resources.context.library import LibrarySnapshot, ModuleLibraryDocument
 from zcu_tools.resources.entry import (
     ComponentSchema,
-    RoleSpec,
     component_registry,
-    role_registry,
 )
 from zcu_tools.resources.entry.alias_table import AliasRow
 from zcu_tools.resources.entry.schema import ParameterDocument
@@ -40,7 +38,6 @@ def result_sources() -> Iterator[tuple[DocumentSetCapture, DocumentSetCapture]]:
     """Yield Q1/Q2 bindings on one fixed point, restoring kind registration."""
     before = component_registry.kinds()
     component_registry.register("run-source/qubit", SourceQubit)
-    role_registry.register("source_qubit", RoleSpec("run-source/qubit"))
     try:
         source = DocumentSetCapture(
             point=ParameterDocument.model_validate(
@@ -61,13 +58,11 @@ def result_sources() -> Iterator[tuple[DocumentSetCapture, DocumentSetCapture]]:
             target=DocumentSetRef(entry_name="entry", point="working"),
             roles=None,
         )
-        declarations = {"source_qubit": RoleSpec("run-source/qubit")}
         yield (
-            source.bind_roles(declarations, focus="Q1", explicit={}),
-            source.bind_roles(declarations, focus="Q2", explicit={}),
+            source.bind_aliases((AliasRow("source_qubit", "Q1"),), {}),
+            source.bind_aliases((AliasRow("source_qubit", "Q2"),), {}),
         )
     finally:
-        role_registry.unregister("source_qubit")
         component_registry.unregister("run-source/qubit")
         assert component_registry.kinds() == before
 

@@ -5,7 +5,7 @@ Copy incoming values before assignment: notebook models can validate assignment.
 
 from __future__ import annotations
 
-from collections.abc import Collection, Generator, Mapping
+from collections.abc import Collection, Generator
 from contextlib import AbstractContextManager, contextmanager
 from copy import deepcopy
 from dataclasses import dataclass
@@ -22,7 +22,7 @@ from zcu_tools.resources.parameter_fields import stage_model
 from zcu_tools.resources.parameter_metadata import read_metadata, write_metadata
 
 from ._parameter_origin import ParameterOrigin
-from .aliases import AliasFile, AliasValue
+from .aliases import AliasFile
 from .errors import RoleResolutionError
 from .field_views import (
     ComponentView as ComponentView,
@@ -323,19 +323,10 @@ def document_value(
     return _logical_value(node)
 
 
-def _content_path(
-    document: ParameterContent, parts: list[str], roles: Mapping[str, AliasValue]
-) -> str:
+def _content_path(document: ParameterContent, parts: list[str]) -> str:
     prefix = parts[0]
-    if prefix == "general":
+    if prefix == "general" or prefix in document.component_names():
         return ".".join(parts)
-    names = document.component_names()
-    if prefix in names:
-        return ".".join(parts)
-    if prefix in roles:
-        target = roles[prefix]
-        if isinstance(target, str) and target in names:
-            return ".".join((target, *parts[1:]))
     raise RoleResolutionError(
         prefix, None, None, f"Unknown parameter namespace {prefix!r}"
     )
@@ -345,36 +336,30 @@ def resolve_path(
     document: ParameterDocument | ParameterContent,
     path: str,
     *,
-    roles: Mapping[str, AliasValue],
     reserved_names: Collection[str] = (),
 ) -> str:
-    """Resolve a dotted path's first segment using captured role-to-component names.
+    """Validate a dotted path in the concrete parameter namespace.
 
     Read only this document. Preserve the remaining segments without checking
-    leaf or library-key existence. Component names and the general namespace
-    stay unchanged. Empty paths or segments raise ValueError. A prefix shared
-    by roles, components, logical general fields or reserved_names raises
-    RoleResolutionError identifying the namespaces. Unknown prefixes and roles
-    bound to lists or missing components also raise RoleResolutionError. General fields
+    leaf or library-key existence. Empty paths or segments raise ValueError.
+    Unknown prefixes and collisions among component names, logical general
+    fields and reserved_names raise RoleResolutionError. General fields
     require the general prefix; bare metadata keys are not supported.
     No I/O, model validation, serialization or mutation occurs.
     """
     parts = _path_parts(path)
     if isinstance(document, ParameterContent):
-        return _content_path(document, parts, roles)
-    return _typed_path(document, parts, roles, reserved_names)
+        return _content_path(document, parts)
+    return _typed_path(document, parts, reserved_names)
 
 
 def _typed_path(
     document: ParameterDocument,
     parts: list[str],
-    roles: Mapping[str, AliasValue],
     reserved_names: Collection[str],
 ) -> str:
     prefix = parts[0]
     namespaces: list[str] = []
-    if prefix in roles:
-        namespaces.append("role")
     if prefix in document.components:
         namespaces.append("component")
     if (
@@ -392,22 +377,7 @@ def _typed_path(
             None,
             f"Ambiguous path prefix {prefix!r}: namespaces {', '.join(namespaces)}",
         )
-    if prefix in roles:
-        target = roles[prefix]
-        if isinstance(target, list):
-            raise RoleResolutionError(
-                prefix,
-                None,
-                None,
-                "Alias is a list",
-                message=f"${prefix} is a list; a path requires one component name",
-            )
-        if target not in document.components:
-            raise RoleResolutionError(
-                prefix, None, None, f"Role targets missing component {target!r}"
-            )
-        parts[0] = target
-    elif prefix not in document.components and prefix != "general":
+    if prefix not in document.components and prefix != "general":
         if "general" in namespaces:
             reason = f"General field {prefix!r} requires the general namespace"
         elif "reserved" in namespaces:

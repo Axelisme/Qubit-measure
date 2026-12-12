@@ -68,7 +68,7 @@ from copy import deepcopy
 from zcu_lab.v2.support.flux import record_flux_frame
 from zcu_lab.v2.support.measure.record_frame import captured_qubit_flux
 
-qubit = parameters.resolve_path("$qubit")
+qubit = "Q1"
 captured_flux = captured_qubit_flux(parameters, qubit)
 source = exp.run(cfg)
 saved = exp.save_run(point, source=source)
@@ -94,7 +94,7 @@ if acquisition.device_snapshot is not None:
 
 流程先追加一筆 typed accepted 事件，再依目的地文件分組提交。Parameter 為綁定參數文件一組，module 與 waveform 共用 library 一組，records 逐筆提交。提交順序為 parameters、library、records，組內保留各 mapping 的迭代順序。Parameters 與 library 各使用一次 edit，任一項無效整組不寫，並停止後組。`WritebackApplyError` 保留 accepted `event_id`、已成功組的項目數 `applied`、逐項實際值的 `result.committed` 與原始 `__cause__`。已成功組及事件保留，不提供跨文件回復、retry 或恢復流程。單項 parameter／library setter 仍可獨立使用，accept 的整組提交不逐項呼叫它們。Ledger append 失敗在寫入值之前，錯誤原樣傳播。成功回傳 event ID。後續 adapter run 或保存其他 point 時，這個 handle 仍綁定原來的 point 與 run_id。GUI 使用同一 executor，proposal 與 applied 狀態仍由 GUI 管理。
 
-Notebook caller 可用 `ParameterView.resolve(...)` 依實驗需求選元件來組 cfg。Save 只讀目的地所存的原始 alias 表。GUI／MCP 的暫時 alias 或 target 屬於各自的操作環境。
+Notebook 以具體元件名組 cfg，例如 `point.parameters.Q1.freq`。組 cfg 不需要 alias 表。
 
 ## 圖的預設外觀
 
