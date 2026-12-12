@@ -165,11 +165,9 @@ class ComponentDriver:
         modifiers: Qt.KeyboardModifier = Qt.KeyboardModifier.NoModifier,
         before_release: Callable[[], None] | None = None,
     ) -> None:
-        """Drag with the given button and modifiers on one usable target.
+        """Drag between global logical points with the given button and modifiers.
 
-        Start and end are global logical coordinates. The default is left drag.
-        Before release, flush Qt events and call before_release if supplied;
-        the mouse is released even if that observer raises.
+        Flush Qt events and call before_release while held; release even if it raises.
         """
         input.drag_at(
             self._window,
