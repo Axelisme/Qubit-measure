@@ -22,6 +22,7 @@ from zcu_tools.gui.app.fluxdep.state import FluxDepState
 from zcu_tools.gui.app.fluxdep.ui.main_window import MainWindow
 
 from tests.gui._dialog_fakes import RecordingDialogPresenter
+from tests.gui._qt_waits import qt_until
 from tests.gui.app.fluxdep._search_result import (
     perfect_fit_result,
     synthetic_search_input,
@@ -339,11 +340,10 @@ def test_aligned_onetone_shows_onetone_widget(window, ctrl, spectrum_hdf5):
     assert isinstance(editor(window), OneToneWidget)
 
 
-def test_aligned_twotone_shows_find_points_widget(window, ctrl, spectrum_hdf5):
+def test_aligned_twotone_shows_find_points_widget(window, ctrl, twotone_hdf5):
     from zcu_tools.gui.app.fluxdep.ui.interactive.find_points import FindPointsWidget
 
-    filepath, *_ = spectrum_hdf5
-    name = ctrl.load_spectrum(filepath, spec_type="TwoTone")
+    name = ctrl.load_spectrum(twotone_hdf5, spec_type="TwoTone")
     ctrl.set_active_spectrum(name)
     ctrl.set_alignment(name, flux_half=0.0, flux_int=1.0)
     assert isinstance(editor(window), FindPointsWidget)
@@ -560,7 +560,10 @@ def test_empty_finish_advances_preview_and_reselect_can_finish_again(
                 context.plugin.set_threshold.execute(context.session, 5.0)
             else:
                 context.plugin.clear.execute(context.session, None)
-            picker_button(shown, "finish").click()
+            finish = picker_button(shown, "finish")
+            if kind == "TwoTone":
+                qt_until(finish.isEnabled, label="latest TwoTone preview")
+            finish.click()
             entry = ctrl.state.spectrums[name]
             assert entry.points_completed and entry.point_count == 0
             preview = editor(win)

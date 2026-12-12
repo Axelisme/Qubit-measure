@@ -3,29 +3,33 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 import pytest
 from matplotlib.backend_bases import MouseButton, MouseEvent
-from qtpy.QtWidgets import QCheckBox, QComboBox, QLabel, QSlider
+from qtpy.QtWidgets import QCheckBox, QComboBox, QLabel, QLineEdit
+from zcu_tools.analysis.fluxdep.line_state import FluxPickInputs
 from zcu_tools.analysis.fluxdep.stroke import BrushPoint, BrushStroke, BrushTool
 from zcu_tools.analysis.fluxdep.twotone import (
     TwoTonePickView,
     analyze_twotone_pick,
 )
+from zcu_tools.analysis.fluxdep.twotone_detect import PeakSourceParams, TwoToneInputs
 from zcu_tools.gui.app.fluxdep.controller import Controller
 from zcu_tools.gui.app.fluxdep.event_bus import SpectrumChangedPayload
+from zcu_tools.gui.app.fluxdep.interactive import TwoTonePickContext
 from zcu_tools.gui.app.fluxdep.state import spectrum_version_key
 from zcu_tools.gui.app.fluxdep.twotone import TwoTonePickPlugin
 from zcu_tools.gui.app.fluxdep.ui.interactive.find_points import FindPointsWidget
-from zcu_tools.gui.expected_error import FailedPreconditionError
+from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputError
 from zcu_tools.gui.session.adapters.manual_owner_scheduler import ManualOwnerScheduler
 
 from tests.gui._qt_waits import qt_until
 from tests.gui.app.fluxdep._window import (
     column_tops,
     picker_button,
+    picker_control,
     unlabelled_inputs,
 )
 
@@ -54,20 +58,9 @@ class PreviewQueue:
         self.requests.append(PreviewRequest(compute, on_done, on_error))
 
 
-def select_all(context) -> None:
-    """Seed the empty GUI mask with every cell before exercising preview delivery."""
-    context.plugin.perform_on_all.execute(context.session, None)
-
-
 def wait_for_requests(queue: PreviewQueue, count: int) -> None:
     # The mounted widget's pending debounce submits to this injected preview queue.
     qt_until(lambda: len(queue.requests) >= count, label="preview submission")
-
-
-def slider(widget: FindPointsWidget, label: str) -> QSlider:
-    return next(
-        item for item in widget.findChildren(QSlider) if item.accessibleName() == label
-    )
 
 
 def combo(widget: FindPointsWidget, label: str) -> QComboBox:
@@ -92,77 +85,247 @@ def presented(
     qapp.processEvents()
 
 
-def test_actions_controls_undo_and_tool_history_share_session(presented) -> None:
-    widget, _queue, ctrl = presented
+def test_parameter_action_stays_pending_until_the_worker_delivers(presented) -> None:
+    widget, queue, ctrl = presented
     context = ctrl.interactive.current_twotone_pick()
     assert context is not None
     before = context.session.snapshot()
-    slider(widget, "Threshold").setValue(2000)
-    assert context.session.snapshot().threshold == 2.0
-    slider(widget, "Brush width").setValue(4)
-    combo(widget, "Operation").setCurrentText("Erase")
-    assert context.session.snapshot().width == 0.004
-    assert context.session.snapshot().mode == "erase"
+    status = widget.findChild(QLabel, "fluxdep.picker.status")
+    assert status is not None
+    finish = picker_button(widget, "finish")
+    assert not finish.isEnabled()
+    wait_for_requests(queue, 1)
+    original = queue.requests[0]
+    original.on_done(original.compute())
+    assert finish.isEnabled()
+
+    params = replace(before.params, source1=PeakSourceParams(nfa=2))
+    context.plugin.set_settings.execute(context.session, params)
+
+    assert context.session.snapshot().params == params
+    assert status.text() == "Calculating…"
+    assert not finish.isEnabled()
+    wait_for_requests(queue, 2)
+    pending = queue.requests[1]
+    pending.on_done(pending.compute())
+    assert "Points:" in status.text()
+    assert "Source 1" in status.text()
+    assert "Source 2" in status.text()
+    assert finish.isEnabled()
+
+
+def test_nfa_edit_updates_threshold_and_undo_restores_both(presented) -> None:
+    widget, queue, ctrl = presented
+    context = ctrl.interactive.current_twotone_pick()
+    assert context is not None
+    nfa = picker_control(widget, "source1_nfa", QLineEdit)
+    threshold = picker_control(widget, "source1_threshold", QLineEdit)
+    assert not nfa.isEnabled()
+    assert not threshold.isEnabled()
+    wait_for_requests(queue, 1)
+    original = queue.requests[0]
+    original.on_done(original.compute())
+    assert nfa.isEnabled() and threshold.isEnabled()
+    initial_threshold = threshold.text()
+
+    nfa.setText("-1")
+    nfa.setModified(True)
+    nfa.editingFinished.emit()
+    wait_for_requests(queue, 2)
+    pending = queue.requests[1]
+    assert context.session.snapshot().params.source1.nfa == 10.0
+    assert widget.preview_view() is None
+    assert not picker_button(widget, "finish").isEnabled()
+    pending.on_done(pending.compute())
+
+    # 10 expected false alarms on the fixture's 24 × (401 − 2 × 5) tested cells.
+    assert float(threshold.text()) == pytest.approx(2.61613767, abs=1e-6)
     picker_button(widget, "undo").click()
-    state = context.session.snapshot()
-    assert state.threshold == before.threshold
-    assert state.width == before.width
-    assert state.mode == before.mode
-    context.plugin.set_tool.execute(
-        context.session, BrushTool(width=0.03, mode="erase")
-    )
-    assert slider(widget, "Brush width").value() == 30
-    assert combo(widget, "Operation").currentText() == "Erase"
-    assert not context.session.can_undo()
-    combo(widget, "Smooth method").setCurrentText("Gaussian")
-    slider(widget, "Smooth").setValue(2000)
-    assert context.session.snapshot().sigma == 2.0
-    assert context.session.snapshot().smooth_method == "gaussian"
+    wait_for_requests(queue, 3)
+    restored = queue.requests[2]
+    restored.on_done(restored.compute())
+    assert float(nfa.text()) == 0.0
+    assert threshold.text() == initial_threshold
 
 
-def test_rejected_gaussian_switch_reprojects_wavelet_zero_sigma_and_shows_error(
-    presented,
-) -> None:
-    widget, _queue, ctrl = presented
+def test_rejected_parameter_keeps_the_previous_undo(presented) -> None:
+    widget, queue, ctrl = presented
     context = ctrl.interactive.current_twotone_pick()
     assert context is not None
-    slider(widget, "Smooth").setValue(0)
-    before = context.session.snapshot()
-    assert before.sigma == 0.0
-    assert before.smooth_method == "wavelet"
-    status = next(
-        item
-        for item in widget.findChildren(QLabel)
-        if item.accessibleName() == "Status"
+    wait_for_requests(queue, 1)
+    original = queue.requests[0]
+    original.on_done(original.compute())
+    picker_button(widget, "clear").click()
+    nfa = picker_control(widget, "source1_nfa", QLineEdit)
+    status = picker_control(widget, "status", QLabel)
+    nfa.setText("-5")
+    nfa.setModified(True)
+    nfa.editingFinished.emit()
+    assert "Enter x in [-3.97" in status.text()
+    wait_for_requests(queue, 2)
+    cleared = queue.requests[1]
+    cleared.on_done(cleared.compute())
+
+    assert "Enter x in [-3.97" in status.text()
+    assert float(nfa.text()) == 0.0
+    assert not context.session.snapshot().mask.any()
+    assert context.session.snapshot().params.source1.nfa == 1.0
+    picker_button(widget, "undo").click()
+    assert context.session.snapshot().mask.all()
+
+
+def test_source2_cell_mean_removes_coherent_points(qapp) -> None:
+    bins = np.arange(241, dtype=np.float64)
+    rng = np.random.default_rng(42)
+    signals = rng.normal(size=(32, 241)) + 1j * rng.normal(size=(32, 241))
+    signals += 2.1 * (0.8 + 0.6j) * np.exp(-0.5 * ((bins - 120) / 2.0) ** 2)
+    plugin = TwoTonePickPlugin(
+        TwoToneInputs(
+            FluxPickInputs(signals, np.arange(32, dtype=float), 4 + bins / 1000)
+        )
     )
-    previous_feedback = status.text()
-    combo(widget, "Smooth method").setCurrentText("Gaussian")
-    after = context.session.snapshot()
-    assert after.sigma == 0.0
-    assert after.smooth_method == "wavelet"
-    assert combo(widget, "Smooth method").currentText() == "Wavelet"
-    assert slider(widget, "Smooth").value() == 0
-    np.testing.assert_array_equal(after.mask, before.mask)
-    assert status.text() != previous_feedback
-    assert "sigma" in status.text().lower()
-    assert context.session.can_undo()
-    restored = context.session.undo()
-    assert restored.sigma == 1.0
-    assert restored.smooth_method == "wavelet"
+    session = plugin.open(ManualOwnerScheduler())
+    queue = PreviewQueue()
+    widget = FindPointsWidget(
+        TwoTonePickContext("coherent", plugin, session, 0.5, 0.0),
+        submit_preview=queue.submit,
+    )
+    try:
+        wait_for_requests(queue, 1)
+        original = queue.requests[0]
+        initial = original.compute()
+        original.on_done(initial)
+        assert initial.detection.source2.points.trace.size > 0
+
+        field = picker_control(widget, "min_cell_amplitude", QLineEdit)
+        field.setText("100")
+        field.setModified(True)
+        field.editingFinished.emit()
+        wait_for_requests(queue, 2)
+        pending = queue.requests[1]
+        pending.on_done(pending.compute())
+
+        view = widget.preview_view()
+        assert view is not None
+        assert view.detection.source2.points.trace.size == 0
+        assert view.result.dev_values.size < initial.result.dev_values.size
+        np.testing.assert_array_equal(
+            view.result.freqs, initial.detection.source1.points.freqs
+        )
+    finally:
+        widget.teardown()
+        widget.deleteLater()
+        session.dispose()
+        qapp.processEvents()
+
+
+def test_rejected_session_params_leave_the_current_preview_usable(presented) -> None:
+    widget, queue, ctrl = presented
+    context = ctrl.interactive.current_twotone_pick()
+    assert context is not None
+    wait_for_requests(queue, 1)
+    original = queue.requests[0]
+    original.on_done(original.compute())
+    defaults = context.session.snapshot().params
+    invalid = replace(defaults, source1=PeakSourceParams(nfa=1e12))
+    with pytest.raises(InvalidInputError, match="test count"):
+        context.plugin.set_settings.execute(context.session, invalid)
+
+    assert picker_button(widget, "finish").isEnabled()
+    view = widget.preview_view()
+    assert view is not None
+    assert view.detection.params == defaults
 
 
 def test_show_options_do_not_change_state_or_create_history(presented) -> None:
-    widget, _queue, ctrl = presented
+    widget, queue, ctrl = presented
     context = ctrl.interactive.current_twotone_pick()
     assert context is not None
+    wait_for_requests(queue, 1)
+    initial = queue.requests[0].compute()
+    queue.requests[0].on_done(initial)
     before = context.session.snapshot()
+
+    picker_control(widget, "display_signal", QComboBox).setCurrentText("S")
+    axes = widget.figure.axes[0]
+    rendered = axes.get_images()[0].get_array()
+    assert rendered is not None
+    np.testing.assert_allclose(
+        np.ma.filled(rendered, np.nan), initial.detection.source2_signal[::-1].T
+    )
+    assert picker_control(widget, "show_source2", QCheckBox).isChecked()
     for control in widget.findChildren(QCheckBox):
         control.setChecked(not control.isChecked())
     assert not context.session.can_undo()
     actual = context.session.snapshot()
     np.testing.assert_array_equal(actual.mask, before.mask)
-    assert actual.threshold == before.threshold
+    assert actual.params == before.params
     assert actual.width == before.width
+    assert actual.mode == before.mode
+
+
+def test_gray_limits_follow_each_sources_threshold_and_prominence(presented) -> None:
+    widget, queue, ctrl = presented
+    context = ctrl.interactive.current_twotone_pick()
+    assert context is not None
+    wait_for_requests(queue, 1)
+    initial = queue.requests[0].compute()
+    queue.requests[0].on_done(initial)
+
+    signal = picker_control(widget, "display_signal", QComboBox)
+    lower = picker_control(widget, "gray_lower", QLineEdit)
+    upper = picker_control(widget, "gray_upper", QLineEdit)
+    background = widget.figure.axes[0].get_images()[0]
+
+    def edit(field: QLineEdit, text: str) -> None:
+        field.setText(text)
+        field.setModified(True)
+        field.editingFinished.emit()
+
+    def limits() -> tuple[float, float]:
+        return float(lower.text()), float(upper.text())
+
+    z, s = initial.detection.source1, initial.detection.source2
+    assert limits() == pytest.approx((z.threshold - z.prominence / 2, z.threshold))
+    edit(lower, "0.25")
+    edit(upper, "6.5")
+    edit(lower, "8")  # Reject inverted bounds.
+    assert limits() == (0.25, 6.5)
+    assert background.get_clim() == (0.25, 6.5)
+    assert not context.session.can_undo()
+
+    signal.setCurrentText("S")
+    assert limits() == pytest.approx((s.threshold - s.prominence / 2, s.threshold))
+    edit(lower, "0.75")
+    signal.setCurrentText("|z|")
+    assert limits() == (0.25, 6.5)
+    signal.setCurrentText("S")
+    assert float(lower.text()) == 0.75
+    signal.setCurrentText("|z|")
+
+    def update(params: PeakSourceParams, request_count: int) -> None:
+        settings = replace(context.session.snapshot().params, source1=params)
+        context.plugin.set_settings.execute(context.session, settings)
+        wait_for_requests(queue, request_count)
+        request = queue.requests[request_count - 1]
+        request.on_done(request.compute())
+
+    update(PeakSourceParams(max_fwhm_mhz=18), 2)
+    assert limits() == (0.25, 6.5)
+    update(PeakSourceParams(prominence=2.0), 3)
+    assert limits() == pytest.approx((z.threshold - 1.0, z.threshold))
+    update(PeakSourceParams(nfa=z.tests), 4)
+    assert limits() == (0.0, 0.0)
+    # Changing the source 1 scan mask changes the source 2 noise estimate
+    # and thus its auto prominence, even without a source 2 parameter edit.
+    view = widget.preview_view()
+    assert view is not None
+    new_s = view.detection.source2
+    assert new_s.prominence != s.prominence
+    signal.setCurrentText("S")
+    assert limits() == pytest.approx(
+        (new_s.threshold - new_s.prominence / 2, new_s.threshold)
+    )
 
 
 def test_perform_all_mode_and_clear_use_same_actions(presented) -> None:
@@ -294,7 +457,6 @@ def test_latest_failure_is_not_an_empty_success_and_finish_recomputes(
     widget, queue, ctrl = presented
     context = ctrl.interactive.current_twotone_pick()
     assert context is not None
-    select_all(context)
     wait_for_requests(queue, 1)
     request = queue.requests[0]
     request.on_error(ValueError("latest preview failed"))
@@ -313,7 +475,6 @@ def test_undo_invalidates_pending_preview_and_closed_widget_cannot_finish(
     widget, queue, ctrl = presented
     context = ctrl.interactive.current_twotone_pick()
     assert context is not None
-    select_all(context)
     wait_for_requests(queue, 1)
     context.plugin.clear.execute(context.session, None)
     wait_for_requests(queue, 2)
@@ -344,7 +505,6 @@ def test_teardown_and_remount_preserve_domain_and_discard_late_delivery(
     widget, queue, ctrl = presented
     context = ctrl.interactive.current_twotone_pick()
     assert context is not None
-    select_all(context)
     wait_for_requests(queue, 1)
     pending = queue.requests[0]
     context.plugin.clear.execute(context.session, None)
@@ -366,11 +526,12 @@ def test_teardown_and_remount_preserve_domain_and_discard_late_delivery(
         qapp.processEvents()
 
 
-def test_finish_pending_preview_publishes_committed_selection(presented) -> None:
+def test_finish_waits_for_latest_preview_and_publishes_committed_selection(
+    presented,
+) -> None:
     widget, queue, ctrl = presented
     context = ctrl.interactive.current_twotone_pick()
     assert context is not None
-    select_all(context)
     wait_for_requests(queue, 1)
     pending = queue.requests[0]
     stale_preview = pending.compute()
@@ -385,7 +546,15 @@ def test_finish_pending_preview_publishes_committed_selection(presented) -> None
     )
     try:
         widget.finished.connect(ctrl.interactive.finish_twotone_pick)
-        picker_button(widget, "finish").click()
+        finish = picker_button(widget, "finish")
+        assert not finish.isEnabled()
+        finish.click()
+        assert not ctrl.state.spectrums["two"].points_completed
+        wait_for_requests(queue, 2)
+        latest = queue.requests[1]
+        latest.on_done(latest.compute())
+        assert finish.isEnabled()
+        finish.click()
         entry = ctrl.state.spectrums["two"]
         assert entry.points_completed
         assert entry.point_count == 0
@@ -413,14 +582,9 @@ def test_control_column_runs_settings_edits_status_then_finish(presented) -> Non
     tops = column_tops(
         widget,
         [
-            "threshold",
-            "smooth",
-            "smooth_method",
+            "parameters",
             "brush_width",
             "operation",
-            "show_mask",
-            "show_origin",
-            "show_changes",
             "undo",
             "clear",
             "perform_on_all",

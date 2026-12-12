@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 from matplotlib.axes import Axes
-from matplotlib.colors import Colormap
+from matplotlib.colors import Colormap, Normalize
 from matplotlib.image import NonUniformImage
 from numpy.typing import NDArray
 
@@ -36,11 +36,17 @@ class NonUniformBackground:
 
         self.im: NonUniformImage | None = None
 
-    def init_ax(self, ax: Axes, *, cmap: str | Colormap = "RdBu_r") -> None:
-        """Initialize labeled axes with a nearest-sample image in the given cmap.
+    def init_ax(
+        self,
+        ax: Axes,
+        *,
+        cmap: str | Colormap = "RdBu_r",
+        norm: Normalize | None = None,
+    ) -> None:
+        """Initialize a nearest-sample image with the given cmap and normalization.
 
         cmap is a Matplotlib Colormap or registered name; invalid names raise
-        ValueError. The default is the diverging RdBu_r palette.
+        ValueError. norm=None uses Matplotlib's linear normalization.
         """
         if self.flip:
             ax.set_xlabel(self.ylabel)
@@ -52,7 +58,7 @@ class NonUniformBackground:
         if self.title is not None:
             ax.set_title(self.title)
 
-        self.im = NonUniformImage(ax, cmap=cmap, interpolation="nearest")
+        self.im = NonUniformImage(ax, cmap=cmap, norm=norm, interpolation="nearest")
         self.im.set_extent((0, 1, 0, 1))
         self.im.set_data([0, 1], [0, 1], np.full((2, 2), np.nan))
         self.im.set_clim(vmin=self.vmin, vmax=self.vmax)
@@ -63,7 +69,7 @@ class NonUniformBackground:
         ax: Axes,
         xs: NDArray[np.float64],
         ys: NDArray[np.float64],
-        signals: NDArray[np.float64],
+        signals: NDArray[np.floating],
         title: str | None = None,
     ) -> None:
         if self.im is None:

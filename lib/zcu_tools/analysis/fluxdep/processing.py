@@ -7,7 +7,6 @@ from typing import Any
 
 import numpy as np
 from numpy.typing import NDArray
-from scipy.signal import find_peaks
 
 from zcu_tools.utils.process import SmoothingOptions, SmoothMethod, smooth_signal1d
 
@@ -125,41 +124,6 @@ def contrast_limits(values: NDArray[np.float64]) -> tuple[float, float]:
     if highest > lowest:
         return lowest, highest
     return lowest, lowest + 1.0
-
-
-def spectrum2d_findpoint(
-    dev_values: NDArray[np.float64],
-    freqs: NDArray[np.float64],
-    real_signals: NDArray[np.float64],
-    threshold: float,
-    weight: NDArray[np.float64] | NDArray[np.bool_] | None = None,
-) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
-    """Find up to three high peaks per device-value row in a 2D spectrum."""
-
-    _require_1d_axis(dev_values, "dev_values")
-    _require_1d_axis(freqs, "freqs")
-    if real_signals.shape != (dev_values.size, freqs.size):
-        raise ValueError("real_signals shape must match (len(dev_values), len(freqs))")
-    if threshold < 0:
-        raise ValueError("threshold must be non-negative")
-    if weight is not None:
-        if weight.shape != real_signals.shape:
-            raise ValueError("weight shape must match real_signals")
-        real_signals = real_signals * weight
-
-    s_dev_values: list[float] = []
-    s_freqs: list[float] = []
-    for i in range(real_signals.shape[0]):
-        peaks, _ = find_peaks(
-            real_signals[i, :], height=threshold, width=(1, None), distance=5
-        )
-
-        if len(peaks) > 3:
-            peaks = peaks[np.argsort(real_signals[i, peaks])[-3:]]
-
-        s_dev_values.extend(float(dev_values[i]) for _ in peaks)
-        s_freqs.extend(float(freqs[p]) for p in peaks)
-    return np.array(s_dev_values, dtype=np.float64), np.array(s_freqs, dtype=np.float64)
 
 
 def downsample_points(

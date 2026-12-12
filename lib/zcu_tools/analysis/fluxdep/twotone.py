@@ -2,16 +2,14 @@
 
 from __future__ import annotations
 
+import math
 from copy import deepcopy
 from dataclasses import dataclass, replace
+from sys import float_info
 
 import numpy as np
 from numpy.typing import NDArray
 
-from zcu_tools.utils.process import SmoothMethod
-
-from .line_state import FluxPickInputs
-from .processing import cast2real_and_norm, spectrum2d_findpoint
 from .stroke import (
     BRUSH_WIDTH_MAX,
     BRUSH_WIDTH_MIN,
@@ -21,67 +19,30 @@ from .stroke import (
     BrushTool,
     apply_mask_stroke,
 )
+from .twotone_detect import (
+    SourcePoints,
+    TwoToneDetection,
+    TwoToneDetectorParams,
+    TwoToneInputs,
+    detect_twotone,
+    validate_twotone_params,
+)
 
-# Inclusive dimensionless detector limits; Gaussian smoothing needs nonzero sigma.
-THRESHOLD_MIN = 1.0
-THRESHOLD_MAX = 20.0
-SIGMA_MIN = 0.0
-SIGMA_MAX = 5.0
-GAUSSIAN_SIGMA_MIN = 0.001
-
-
-@dataclass(frozen=True)
-class TwoToneInputs:
-    """Owned read-only spectrum in native device/GHz axes.
-
-    spectrum supplies device-major finite complex signals, with exactly one
-    column per frequency value. Construction rejects mismatched/nonfinite data
-    with ValueError and captures data independently of caller-owned arrays.
-    """
-
-    spectrum: FluxPickInputs
-
-    def __post_init__(self) -> None:
-        spectrum = self.spectrum
-        if spectrum.signals.shape != (spectrum.dev_values.size, spectrum.freqs.size):
-            raise ValueError("signals shape must match device and frequency axes")
-        if not np.isfinite(spectrum.signals).all():
-            raise ValueError("signals must contain only finite complex values")
-        object.__setattr__(
-            self,
-            "spectrum",
-            FluxPickInputs(spectrum.signals, spectrum.dev_values, spectrum.freqs),
-        )
-
-
-@dataclass(frozen=True)
-class TwoToneSettings:
-    """Partial detector update; None means retain that committed setting.
-
-    threshold is finite [1,20]; sigma is [0,5] for wavelet and [0.001,5]
-    for gaussian. smooth_method is wavelet or gaussian. Transitions require
-    at least one non-None field and validate the resulting method/sigma pair.
-    """
-
-    threshold: float | None = None
-    sigma: float | None = None
-    smooth_method: SmoothMethod | None = None
+_DEFAULT_PARAMS = TwoToneDetectorParams()
 
 
 @dataclass(frozen=True)
 class TwoTonePickChange:
     """Bounded before-image and brush geometry for the latest analysis mutation.
 
-    mask is the prior boolean device-major selection; threshold, sigma and
-    smooth_method are the prior detector settings. vertices is empty for
+    mask is the prior boolean device-major selection; params holds the prior
+    detector settings. vertices is empty for
     settings/fill mutations, otherwise the most recent native-axis stroke.
     width is that stroke's normalized radius, or zero without stroke geometry.
     """
 
     mask: NDArray[np.bool_]
-    threshold: float
-    sigma: float
-    smooth_method: SmoothMethod
+    params: TwoToneDetectorParams
     vertices: tuple[BrushPoint, ...] = ()
     width: float = 0.0
 
@@ -90,31 +51,27 @@ class TwoTonePickChange:
 class TwoTonePickState:
     """Complete detached selection and tools for one captured TwoTone spectrum.
 
-    mask has shape (N_device,N_frequency), dtype bool. threshold is [1,20],
-    sigma is [0,5] for wavelet or [0.001,5] for gaussian, width is normalized
+    mask has shape (N_device,N_frequency), dtype bool; True keeps a point.
+    params controls full-spectrum detection. width is a normalized radius in
     [0,0.1], mode is select/erase. last_change is the bounded before-image for
     rendering the latest analysis mutation, or None before the first mutation.
     """
 
     mask: NDArray[np.bool_]
-    threshold: float = 1.0
-    sigma: float = 1.0
-    smooth_method: SmoothMethod = "wavelet"
+    params: TwoToneDetectorParams = _DEFAULT_PARAMS
     width: float = 0.05
-    mode: BrushMode = "select"
+    mode: BrushMode = "erase"
     last_change: TwoTonePickChange | None = None
 
 
 @dataclass(frozen=True)
 class TwoTonePickResult:
-    """Derived points and normalized background, never a second committed state.
+    """Selected points, as paired 1D float arrays ascending by device.
 
-    real_signals is a finite float device-major matrix. dev_values/freqs are
-    paired 1D float arrays in native device/GHz units, ascending by device.
-    Empty point arrays are a successful empty selection.
+    dev_values uses native device units; freqs uses GHz. Empty arrays are a
+    successful empty selection.
     """
 
-    real_signals: NDArray[np.float64]
     dev_values: NDArray[np.float64]
     freqs: NDArray[np.float64]
 
@@ -123,9 +80,12 @@ class TwoTonePickResult:
 class TwoTonePickView:
     """Detached projection of one exact captured state and its latest change.
 
-    state is the projected committed snapshot; result is its detected points.
+    state is the projected snapshot; result is its visible points. detection
+    holds the unmasked detector output, including both backgrounds and applied
+    criteria. hidden_points counts merged points outside the selection;
+    erased_cells counts all cells outside it.
     added_points/removed_points are float (N,2) arrays with device/GHz columns.
-    mask_added/mask_removed are nonnegative counts against last_change.mask.
+    mask_added/mask_removed count cells changed against the comparison mask.
     stroke_vertices/stroke_width describe the applicable latest gesture in
     native axes/normalized radius, or empty/zero without a matching stroke.
     Without last_change or explicit previous state, changes are empty/zero.
@@ -133,6 +93,9 @@ class TwoTonePickView:
 
     state: TwoTonePickState
     result: TwoTonePickResult
+    detection: TwoToneDetection
+    hidden_points: int
+    erased_cells: int
     added_points: NDArray[np.float64]
     removed_points: NDArray[np.float64]
     mask_added: int
@@ -141,53 +104,69 @@ class TwoTonePickView:
     stroke_width: float = 0.0
 
 
+def nfa_to_exponent(nfa: float) -> float:
+    """Return x for NFA = 10**(-x); nonpositive or nonfinite NFA raises ValueError."""
+    if not 0 < nfa < math.inf:
+        raise ValueError("NFA must be finite and positive")
+    return 0.0 - math.log10(nfa)
+
+
+def nfa_exponent_bounds(tests: float) -> tuple[float, float]:
+    """Return inclusive x limits for a source's nonnegative test count.
+
+    With no tests, only the representable positive float range limits NFA.
+    """
+    return nfa_to_exponent(tests or float_info.max), nfa_to_exponent(math.ulp(0.0))
+
+
+def exponent_to_nfa(exponent: float, tests: float) -> float:
+    """Convert x to NFA = 10**(-x), using the source's nonnegative test count.
+
+    Raise ValueError with the allowed x range if exponent is outside the
+    bounds for this test count (zero means there are no tests).
+    """
+    minimum, maximum = nfa_exponent_bounds(tests)
+    if not minimum <= exponent <= maximum:
+        raise ValueError(f"Enter x in [{minimum}, {maximum}]")
+    upper_nfa = tests or float_info.max
+    if exponent == minimum:
+        return upper_nfa
+    # Logarithms and exponentiation need not round in opposite directions.
+    return min(upper_nfa, 10.0**-exponent)
+
+
 def make_twotone_state(
     inputs: TwoToneInputs,
-    threshold: float = 1.0,
-    sigma: float = 1.0,
-    smooth_method: SmoothMethod = "wavelet",
+    params: TwoToneDetectorParams = _DEFAULT_PARAMS,
     width: float = 0.05,
-    mode: BrushMode = "select",
+    mode: BrushMode = "erase",
 ) -> TwoTonePickState:
-    """Return an all-selected owned seed; ValueError rejects invalid settings."""
+    """Select all input cells with the supplied detector params and brush tools.
+
+    Width is a normalized radius. Invalid tools or detector parameters raise
+    ValueError. No detection runs.
+    """
+    validate_twotone_params(inputs, params)
     state = TwoTonePickState(
-        np.ones(inputs.spectrum.signals.shape, dtype=np.bool_),
-        threshold,
-        sigma,
-        smooth_method,
-        width,
-        mode,
+        np.ones(inputs.spectrum.signals.shape, dtype=np.bool_), params, width, mode
     )
     _validate_state(inputs, state)
     return state
 
 
 def set_twotone_settings(
-    inputs: TwoToneInputs, state: TwoTonePickState, params: TwoToneSettings
+    inputs: TwoToneInputs, state: TwoTonePickState, params: TwoToneDetectorParams
 ) -> TwoTonePickState:
-    """Replace supplied detector settings and record a bounded before-image.
+    """Replace all detector params without changing the selection or tools.
 
-    Return detached state without modifying inputs/state. ValueError rejects
-    empty updates, bool/nonfinite/out-of-range values or invalid prior state.
+    Return detached state with a bounded before-image. ValueError rejects an
+    invalid mask, brush or detector parameters. No detection runs.
     """
     _validate_state(inputs, state)
-    if (
-        params.threshold is None
-        and params.sigma is None
-        and params.smooth_method is None
-    ):
-        raise ValueError("settings must provide threshold, sigma or smooth_method")
-    candidate = replace(
-        deepcopy(state),
-        threshold=state.threshold if params.threshold is None else params.threshold,
-        sigma=state.sigma if params.sigma is None else params.sigma,
-        smooth_method=state.smooth_method
-        if params.smooth_method is None
-        else params.smooth_method,
-        last_change=_before_image(state),
+    validate_twotone_params(inputs, params)
+    return replace(
+        state, mask=state.mask.copy(), params=params, last_change=_before_image(state)
     )
-    _validate_state(inputs, candidate)
-    return candidate
 
 
 def set_twotone_tool(
@@ -255,30 +234,43 @@ def fill_twotone_state(
 def analyze_twotone_pick(
     inputs: TwoToneInputs, state: TwoTonePickState
 ) -> TwoTonePickResult:
-    """Compute sorted native points from exact state, never a preview cache.
+    """Return sorted detector points in the selection, including an empty mask.
 
-    Reuse cast2real_and_norm and spectrum2d_findpoint. Empty mask is valid.
-    ValueError rejects invalid state/inputs; calculation never modifies either.
+    Apply the mask after full-spectrum detection and merging. Reuse detector
+    stages on inputs, not GUI previews. ValueError rejects invalid inputs/state.
     """
     _validate_state(inputs, state)
-    spectrum = inputs.spectrum
-    real_signals = np.asarray(
-        cast2real_and_norm(
-            spectrum.signals, sigma=state.sigma, smooth_method=state.smooth_method
-        ),
-        dtype=np.float64,
-    )
-    if not np.isfinite(real_signals).all():
-        raise ValueError("signals normalization produced nonfinite values")
-    devs, freqs = spectrum2d_findpoint(
-        spectrum.dev_values,
-        spectrum.freqs,
-        real_signals,
-        state.threshold,
-        weight=state.mask,
-    )
-    order = np.argsort(devs, kind="stable")
-    return TwoTonePickResult(real_signals.copy(), devs[order], freqs[order])
+    return _selected_points(detect_twotone(inputs, state.params), state.mask)
+
+
+def filter_twotone_source_points(
+    points: SourcePoints, mask: NDArray[np.bool_]
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    """Return native device values and GHz in source order within a selection.
+
+    The boolean mask must cover the spectrum from which points were detected.
+    True keeps that cell's point. The returned arrays are detached.
+    """
+    keep = mask[points.trace, points.freq_index]
+    return points.dev_values[keep], points.freqs[keep]
+
+
+def _selected_points(
+    detection: TwoToneDetection, mask: NDArray[np.bool_]
+) -> TwoTonePickResult:
+    if mask.all():
+        devs, freqs = detection.points
+        return TwoTonePickResult(devs.copy(), freqs.copy())
+    devs = []
+    freqs_by_source = []
+    for source in (detection.source1, detection.source2):
+        device, frequency = filter_twotone_source_points(source.points, mask)
+        devs.append(device)
+        freqs_by_source.append(frequency)
+    devices = np.concatenate(devs)
+    frequencies = np.concatenate(freqs_by_source)
+    order = np.argsort(devices, kind="stable")
+    return TwoTonePickResult(devices[order], frequencies[order])
 
 
 def project_twotone_pick(
@@ -293,25 +285,32 @@ def project_twotone_pick(
     for Undo feedback. Keep gesture geometry only if last_change matches that
     before-image. Preserve added/removed counts separately and exact state.
     ValueError rejects invalid snapshots. This query never creates history.
+    The current settings run last so a subsequent Finish can reuse the stages.
     """
-    result = analyze_twotone_pick(inputs, state)
+    _validate_state(inputs, state)
     change = state.last_change
     if previous is None and change is not None:
         previous = replace(
             state,
             mask=change.mask,
-            threshold=change.threshold,
-            sigma=change.sigma,
-            smooth_method=change.smooth_method,
+            params=change.params,
             last_change=None,
         )
+    prior = None
+    if previous is not None:
+        _validate_state(inputs, previous)
+        if previous.params != state.params:
+            prior = analyze_twotone_pick(inputs, previous)
+    detection = detect_twotone(inputs, state.params)
+    result = _selected_points(detection, state.mask)
     added = np.empty((0, 2), dtype=np.float64)
     removed = np.empty((0, 2), dtype=np.float64)
     mask_added = mask_removed = 0
     vertices: tuple[BrushPoint, ...] = ()
     width = 0.0
     if previous is not None:
-        prior = analyze_twotone_pick(inputs, previous)
+        if prior is None:
+            prior = _selected_points(detection, previous.mask)
         current_points = list(
             zip(result.dev_values.tolist(), result.freqs.tolist(), strict=True)
         )
@@ -329,20 +328,21 @@ def project_twotone_pick(
         mask_removed = int(np.count_nonzero(previous.mask & ~state.mask))
         if change is not None and (
             np.array_equal(change.mask, previous.mask)
-            and change.threshold == previous.threshold
-            and change.sigma == previous.sigma
-            and change.smooth_method == previous.smooth_method
+            and change.params == previous.params
         ):
             vertices, width = change.vertices, change.width
     return TwoTonePickView(
-        deepcopy(state),
-        result,
-        added,
-        removed,
-        mask_added,
-        mask_removed,
-        vertices,
-        width,
+        state=deepcopy(state),
+        result=result,
+        detection=detection,
+        hidden_points=int(detection.points[0].size - result.dev_values.size),
+        erased_cells=int(state.mask.size - np.count_nonzero(state.mask)),
+        added_points=added,
+        removed_points=removed,
+        mask_added=mask_added,
+        mask_removed=mask_removed,
+        stroke_vertices=vertices,
+        stroke_width=width,
     )
 
 
@@ -352,18 +352,6 @@ def _number(value: object, name: str, lower: float, upper: float) -> None:
     # Compare bounds before conversion so arbitrarily large ints fail without overflow.
     if not lower <= value <= upper:
         raise ValueError(f"{name} must be a finite number in [{lower}, {upper}]")
-
-
-def _validate_detector(threshold: float, sigma: float, method: SmoothMethod) -> None:
-    _number(threshold, "threshold", THRESHOLD_MIN, THRESHOLD_MAX)
-    if method not in ("wavelet", "gaussian"):
-        raise ValueError("smooth_method must be wavelet or gaussian")
-    _number(
-        sigma,
-        "sigma",
-        GAUSSIAN_SIGMA_MIN if method == "gaussian" else SIGMA_MIN,
-        SIGMA_MAX,
-    )
 
 
 def _validate_vertices(vertices: tuple[BrushPoint, ...]) -> None:
@@ -391,20 +379,16 @@ def _validate_state(inputs: TwoToneInputs, state: TwoTonePickState) -> None:
             raise ValueError("mask must be boolean and match signals shape")
 
     validate_mask(state.mask)
-    _validate_detector(state.threshold, state.sigma, state.smooth_method)
     _number(state.width, "width", BRUSH_WIDTH_MIN, BRUSH_WIDTH_MAX)
     if state.mode not in ("select", "erase"):
         raise ValueError("mode must be select or erase")
     if state.last_change is not None:
         change = state.last_change
         validate_mask(change.mask)
-        _validate_detector(change.threshold, change.sigma, change.smooth_method)
         _number(change.width, "width", BRUSH_WIDTH_MIN, BRUSH_WIDTH_MAX)
         if change.vertices:
             _validate_vertices(change.vertices)
 
 
 def _before_image(state: TwoTonePickState) -> TwoTonePickChange:
-    return TwoTonePickChange(
-        state.mask.copy(), state.threshold, state.sigma, state.smooth_method
-    )
+    return TwoTonePickChange(state.mask.copy(), state.params)

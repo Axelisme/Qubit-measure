@@ -51,12 +51,18 @@ Fluxdep 用一個可反覆處理的譜集合接續 [Notebook 的能譜分析流�
 | --- | --- |
 | J1 資料可用性 | 在 Spectra 載入並預覽 OneTone 或 TwoTone HDF5。 |
 | J2 對齊 | 在 Spectra → Align 用 LinePicker 定線。每張譜保有 `flux_half`、`flux_int` 與 `flux_period`，可讓另一張譜繼承。 |
-| J3 採樣 | 在 Spectra → Sample 用 OneTone slider 或 TwoTone brush mask 標點。 |
+| J3 採樣 | 在 Spectra → Sample 用 OneTone slider，或從 TwoTone 自動起點用筆刷調整選區。 |
 | J6 剔除 | 在 Fit → Filter 用跨譜 Selector 設定每張譜的遮罩和 `min_distance`。 |
 | J4 躍遷假設與搜尋 | 在 Fit → Search 指定資料庫、參數範圍及 transitions，以採樣及篩選的點搜尋 EJ／EC／EL。 |
 | J5 驗收 | 在 Fit → Show 看結果疊圖，配合 Search 頁的診斷圖判讀。工具驗證通過不等於物理校準正確。 |
 
 步驟間直接傳資料。可在同一集合累積多張譜、覆做上游步驟、[保存採點 checkpoint](#採點-checkpoint)，並[匯出搜尋結果](#entry-and-export)。
+
+### TwoTone 採點
+
+打開 J3 時，整張譜已選取。背景投影用預設參數找點，筆刷預設 Erase。擦除只改選區，不會讓合併時淘汰的點補上。調整任一來源的 NFA 或門檻會將該來源的突出度重設為門檻減去雜訊水準。主執行緒驗證並提交參數，背景投影依最新的參數和選區更新畫面。Undo 可還原上一次參數或選區提交，Finish 才發布最新選區的點。
+
+右側可捲動面板依序提供訊號處理、來源 1、來源 2、合併和顯示。顯示組可切換 |z| 和 S、輸入灰階範圍或拖曳直方圖上的上下限，也可分開隱藏各來源的點及疊出擦除格子。在譜圖按住右鍵會暫時隱藏所有點。這些顯示選項不改選區、偵測器參數或 Undo 歷史。其他控制項見 [Fluxdep UI](ui/README.md#命令結果與拆除)，直接呼叫偵測器的方法見[腳本 J3](../../../analysis/fluxdep/README.md#twotone-automatic-starting-points)。
 
 ### 領域邊界：不碰 experiment.v2
 

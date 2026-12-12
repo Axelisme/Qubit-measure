@@ -9,7 +9,7 @@ import h5py
 import numpy as np
 import pytest
 from zcu_tools.analysis.fluxdep.line_state import FluxPickInputs
-from zcu_tools.analysis.fluxdep.twotone import TwoToneInputs
+from zcu_tools.analysis.fluxdep.twotone_detect import TwoToneInputs
 from zcu_tools.datafile import LabberData
 from zcu_tools.gui.app.fluxdep.controller import Controller
 from zcu_tools.gui.app.fluxdep.state import FluxDepState, SpectrumEntry
@@ -118,17 +118,47 @@ def transposed_spectrum_hdf5(tmp_path):
 def twotone_inputs() -> TwoToneInputs:
     """Descending device rows with a sloped finite resonance in GHz."""
     devs = np.linspace(1.0, -1.0, 24)
-    freqs = np.linspace(4.0, 6.0, 80)
+    freqs = np.linspace(4.0, 6.0, 401)
     center = 4.8 + 0.3 * devs
-    amplitude = np.exp(-(((freqs[None, :] - center[:, None]) / 0.08) ** 2))
-    signals = np.asarray(1.0 + 1j * amplitude, dtype=np.complex128)
+    amplitude = np.exp(-0.5 * ((freqs[None, :] - center[:, None]) / 0.006) ** 2)
+    rng = np.random.default_rng(42)
+    signals = rng.normal(size=amplitude.shape) + 1j * rng.normal(size=amplitude.shape)
+    signals += (14.0 + 10.0j) * amplitude
     return TwoToneInputs(FluxPickInputs(signals, devs, freqs))
 
 
 @pytest.fixture
-def twotone_controller(twotone_inputs: TwoToneInputs):
-    """Aligned TwoTone owner with descending axes for publication sorting."""
+def twotone_hdf5(tmp_path: Path, twotone_inputs: TwoToneInputs) -> str:
     spectrum = twotone_inputs.spectrum
+    path = str(tmp_path / "synthetic-twotone")
+    LabberData(
+        ("Signal", "a.u.", spectrum.signals.T),
+        [
+            ("Flux device value", "a.u.", spectrum.dev_values),
+            ("Frequency", "Hz", spectrum.freqs * 1e9),
+        ],
+    ).save(path)
+    return path + ".hdf5"
+
+
+@pytest.fixture
+def twotone_controller(twotone_inputs: TwoToneInputs) -> Iterator[Controller]:
+    """Aligned TwoTone owner with descending axes for publication sorting."""
+    yield from _aligned_twotone_controller(twotone_inputs.spectrum)
+
+
+@pytest.fixture
+def twotone_line_controller() -> Iterator[Controller]:
+    """Phase-sensitive background with bins wider than a rendered pixel."""
+    devs = np.linspace(1.0, -1.0, 24)
+    freqs = np.linspace(4.0, 6.0, 80)
+    center = 4.8 + 0.3 * devs
+    amplitude = np.exp(-(((freqs[None, :] - center[:, None]) / 0.08) ** 2))
+    signals = np.asarray(1.0 + 1j * amplitude, dtype=np.complex128)
+    yield from _aligned_twotone_controller(FluxPickInputs(signals, devs, freqs))
+
+
+def _aligned_twotone_controller(spectrum: FluxPickInputs) -> Iterator[Controller]:
     state = FluxDepState()
     state.put_spectrum(
         SpectrumEntry(
