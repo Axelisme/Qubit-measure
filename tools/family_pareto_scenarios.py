@@ -29,6 +29,7 @@ from tools.family_pareto_feature_scenes import (
     COMMON_FRAME_SAME_PORT,
     INTEGER_CONSTANT_PAIR,
     INTEGER_SHAPED_OVERLAP,
+    MULTITONE_GATE_PHASE_REUSE,
     PERIOD_TABLE_BAND_REUSE,
     SINGLE_PLATEAU_BIASED,
     SINGLE_PLATEAU_LONG,
@@ -38,6 +39,7 @@ from tools.family_pareto_feature_scenes import (
     common_frame_same_port_input,
     integer_constant_pair_input,
     integer_shaped_overlap_input,
+    multitone_gate_phase_reuse_input,
     period_table_band_reuse_input,
     single_plateau_biased_input,
     single_plateau_long_input,
@@ -901,6 +903,7 @@ def make_real_inputs(scenario: str | None = None) -> list[Input]:
         "random_gate_sequence": random_gate_sequence_input,
         "random_shaped_gate_sequence": random_shaped_gate_sequence_input,
         COMMON_FRAME_SAME_PORT: common_frame_same_port_input,
+        MULTITONE_GATE_PHASE_REUSE: multitone_gate_phase_reuse_input,
     }
     if scenario is None:
         return [

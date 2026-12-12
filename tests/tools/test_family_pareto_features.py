@@ -156,3 +156,37 @@ def test_common_frame_builds_two_same_port_plateaus_at_the_shot_origin() -> None
     for track in (pump, probe):
         np.testing.assert_array_equal(track.phase_rad, [0.0])
         assert track.envelopes[track.envelope_index[0]].kind == "constant"
+
+
+def test_multitone_gate_builds_phase_scanned_gaussians_on_distinct_ports() -> None:
+    (item,) = make_real_inputs("feature_multitone_gate_phase_reuse")
+    scene = item.build()
+    with closing(scene.source):
+        model = scene.source.model((0,))
+    batch = scene.batch
+    np.testing.assert_array_equal(batch.points, np.arange(192))
+    assert segment_spans(batch) == (((0, 24),),) * 192
+    assert tuple(track.port for track in batch.tracks) == ("charge", "charge_2")
+    gap = model.energies_ghz[1] - model.energies_ghz[0]
+
+    for track, drive, detuning, phases in zip(
+        batch.tracks,
+        model.drives,
+        (0.0, 0.05),
+        ((0.0, 2.39996322, 6.003632903069786), (0.0, 3.51296322, 4.958332458963824)),
+        strict=True,
+    ):
+        assert track.port == drive.name
+        matrix_element = abs(
+            drive.in_phase_ghz[1, 0] + 1j * drive.quadrature_ghz[1, 0]
+        ) / 2
+        np.testing.assert_allclose(track.amplitude * matrix_element, 0.0025)
+        np.testing.assert_allclose(track.frequency_ghz - gap, detuning, atol=1e-12)
+        np.testing.assert_allclose(track.phase_rad[[0, 1, -1]], phases, atol=1e-12)
+        assert len(np.unique(track.phase_rad)) == 192
+        envelopes = [track.envelopes[i] for i in track.envelope_index]
+        assert len({env.identity for env in envelopes}) == 1
+        np.testing.assert_array_equal(envelopes[0].sample_ns, np.linspace(0, 24, 33))
+        np.testing.assert_allclose(
+            envelopes[0].samples[[0, 16, 32]], [0.1353352832366127, 1, 0.1353352832366127]
+        )
