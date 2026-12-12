@@ -2,6 +2,7 @@
 
 from contextlib import ExitStack
 from functools import partial
+from math import tau
 from pathlib import Path
 
 import numpy as np
@@ -21,6 +22,9 @@ from tools.family_pareto_settings import FTF_MODEL
 FTF_MIXED_SHAPED = "feature_ftf_mixed_shaped"
 B2_FTF_CONSTANT = "b2-ftf-q2-constant"
 B2_FTF_SAMPLED = "b2-ftf-overlap-sampled"
+MULTITONE_RWA_FTF_GAUSSIAN_SCAN = "feature_multitone_rwa_ftf_gaussian_scan"
+DYSON_FTF_PHASE_SWEEP = "feature_dyson_ftf_phase_sweep"
+DYSON_FTF_DETUNED_PLATEAU = "feature_dyson_ftf_detuned_plateau"
 _DC = (0, 0, 0)
 _NOMINAL_FLUX_PHI0 = (0.48, 0.20, 0.49)
 _F1 = "f1_charge"
@@ -204,9 +208,208 @@ def b2_ftf_input(*, sampled: bool) -> Input:
     )
 
 
+# ADR-0078 (Family retention) governs the following FTF advantage candidates.
+def multitone_rwa_ftf_gaussian_scan_input() -> Input:
+    """Declare 24 weak, resonant Gaussian pairs on distinct FTF charge ports.
+
+    Points use the same envelope and DC Gibbs state for first_evolve. Each
+    build returns a fresh caller-owned source; model/timing errors propagate.
+    """
+    shot_ns, sigma_ns, knots, point_count = 100.0, 25.0, 33, 24
+    coupling_range_ghz = (0.00015, 0.0000375)
+    tones = ((_F1, (0, 2), 2.39996322), (_F2, (0, 1), 2.39996322 + 1.113))
+    families = ("multitone_rwa", "multitone_gate", "dop853")
+    reason = (
+        "multitone_rwa admits weak aligned 100 ns FTF Gaussians on distinct "
+        "charge ports; 24 resonant shots share their envelope and starting density"
+    )
+
+    def build() -> Scene:
+        times = np.linspace(0, shot_ns, knots)
+        values = np.exp(-0.5 * ((times - shot_ns / 2) / sigma_ns) ** 2)
+        envelope = EnvelopeSpec("sampled", values.astype(complex), times)
+        points = tuple(
+            tuple(
+                FeaturePulse(
+                    port,
+                    transition,
+                    float(coupling),
+                    0.0,
+                    (index * phase_step) % tau,
+                    0.0,
+                    shot_ns,
+                    envelope,
+                )
+                for port, transition, phase_step in tones
+            )
+            for index, coupling in enumerate(
+                np.linspace(*coupling_range_ghz, point_count)
+            )
+        )
+        with ExitStack() as stack:
+            source = _source(_NOMINAL_FLUX_PHI0, 32)
+            stack.callback(source.close)
+            batch = feature_batch(
+                source,
+                points[0],
+                level=_DC,
+                end_ns=shot_ns,
+                additional_points=points[1:],
+            )
+            stack.pop_all()
+        return Scene(MULTITONE_RWA_FTF_GAUSSIAN_SCAN, source, batch, families)
+
+    return Input(
+        MULTITONE_RWA_FTF_GAUSSIAN_SCAN,
+        build,
+        reason,
+        category="real",
+        expected_routes={
+            family: {family: (point_count, point_count * shot_ns)}
+            for family in families
+        },
+        manifest={
+            "comparison_mode": "first_evolve",
+            "dc_flux_phi0": _NOMINAL_FLUX_PHI0,
+            "retained_levels": 32,
+            "initial_density": "DC Gibbs",
+            "purcell": "one bath channel per cavity",
+            "pulse_sequence": reason,
+            "shot_ns": shot_ns,
+            "point_count": point_count,
+            "detuning_ghz": 0.0,
+            "coupling_range_ghz": coupling_range_ghz,
+            "tones_port_transition_phase_step_rad": tones,
+            "envelope": {"shape": "Gaussian", "sigma_ns": sigma_ns, "knots": knots},
+        },
+    )
+
+
+def dyson_ftf_phase_sweep_input() -> Input:
+    """Declare short resonant F1 plateaus on the 32-level DC Gibbs state."""
+    shot_ns, point_count = 8.0, 24
+    coupling_ghz, phase_step_rad = 0.00015, 2.39996322
+    families = ("dyson", "floquet_period", "t6")
+    reason = (
+        "Dyson admits weak resonant 8 ns F1 plateaus on the 32-level FTF model; "
+        "24 phase points share the starting density, and single-tone RWA is refused"
+    )
+
+    def build() -> Scene:
+        envelope = EnvelopeSpec("constant")
+        points = tuple(
+            (
+                FeaturePulse(
+                    _F1,
+                    (0, 2),
+                    coupling_ghz,
+                    0.0,
+                    (point * phase_step_rad) % tau,
+                    0.0,
+                    shot_ns,
+                    envelope,
+                ),
+            )
+            for point in range(point_count)
+        )
+        with ExitStack() as stack:
+            source = _source(_NOMINAL_FLUX_PHI0, 32)
+            stack.callback(source.close)
+            batch = feature_batch(
+                source,
+                points[0],
+                level=_DC,
+                end_ns=shot_ns,
+                additional_points=points[1:],
+            )
+            stack.pop_all()
+        return Scene(DYSON_FTF_PHASE_SWEEP, source, batch, families)
+
+    return Input(
+        DYSON_FTF_PHASE_SWEEP,
+        build,
+        reason,
+        category="real",
+        expected_routes={
+            family: {family: (point_count, point_count * shot_ns)}
+            for family in families
+        },
+        manifest={
+            "comparison_mode": "first_evolve",
+            "dc_flux_phi0": _NOMINAL_FLUX_PHI0,
+            "retained_levels": 32,
+            "initial_density": "DC Gibbs",
+            "purcell": "one bath channel per cavity",
+            "port": _F1,
+            "transition": (0, 2),
+            "envelope": "constant",
+            "coupling_ghz": coupling_ghz,
+            "detuning_ghz": 0.0,
+            "shot_ns": shot_ns,
+            "point_count": point_count,
+            "phase_step_rad": phase_step_rad,
+            "phase_origin_ns": 0.0,
+        },
+    )
+
+
+def dyson_ftf_detuned_plateau_input() -> Input:
+    """Declare one weak, red-detuned F1 plateau on the 32-level DC Gibbs state."""
+    shot_ns, coupling_ghz, detuning_ghz = 32.0, 0.0005, -0.025
+    families = ("dyson", "floquet_period", "t6")
+    reason = (
+        "Dyson admits a 32 ns FTF F1 plateau at 0.5 MHz and -25 MHz detuning; "
+        "single-tone RWA is refused at this coordinate"
+    )
+    pulse = FeaturePulse(
+        _F1,
+        (0, 2),
+        coupling_ghz,
+        detuning_ghz,
+        0.0,
+        0.0,
+        shot_ns,
+        EnvelopeSpec("constant"),
+    )
+
+    def build() -> Scene:
+        with ExitStack() as stack:
+            source = _source(_NOMINAL_FLUX_PHI0, 32)
+            stack.callback(source.close)
+            batch = feature_batch(source, (pulse,), level=_DC, end_ns=shot_ns)
+            stack.pop_all()
+        return Scene(DYSON_FTF_DETUNED_PLATEAU, source, batch, families)
+
+    return Input(
+        DYSON_FTF_DETUNED_PLATEAU,
+        build,
+        reason,
+        category="real",
+        expected_routes={family: {family: (1, shot_ns)} for family in families},
+        manifest={
+            "comparison_mode": "first_evolve",
+            "dc_flux_phi0": _NOMINAL_FLUX_PHI0,
+            "retained_levels": 32,
+            "initial_density": "DC Gibbs",
+            "purcell": "one bath channel per cavity",
+            "port": _F1,
+            "transition": (0, 2),
+            "envelope": "constant",
+            "coupling_ghz": coupling_ghz,
+            "detuning_ghz": detuning_ghz,
+            "shot_ns": shot_ns,
+            "phase_origin_ns": 0.0,
+            "phase_rad": 0.0,
+        },
+    )
+
+
 # Map scenario names to declarations without constructing the joint model.
 FTF_FEATURE_BUILDERS = {
     FTF_MIXED_SHAPED: ftf_mixed_shaped_input,
     B2_FTF_CONSTANT: partial(b2_ftf_input, sampled=False),
     B2_FTF_SAMPLED: partial(b2_ftf_input, sampled=True),
+    MULTITONE_RWA_FTF_GAUSSIAN_SCAN: multitone_rwa_ftf_gaussian_scan_input,
+    DYSON_FTF_PHASE_SWEEP: dyson_ftf_phase_sweep_input,
+    DYSON_FTF_DETUNED_PLATEAU: dyson_ftf_detuned_plateau_input,
 }

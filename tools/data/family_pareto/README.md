@@ -7,7 +7,7 @@
 `frozen-synthetic.index.json` 與 `frozen-real.index.json` 依 category 保存新庫及歷史列的身份。
 兩份 version 1 清單只存每筆 name、physical_sha256、oracle_sha256 與 metadata_sha256。
 Metadata hash 使用公開 `simulate.evolution.digest(record.metadata)`。
-Git 保存場景庫 11 列的單筆 gzip，放在本目錄的 `scenes/v1-physical-v3/`。
+Git 保存場景庫與優勢候選的單筆 gzip，放在本目錄的 `scenes/v1-physical-v3/`。
 Physical version 由 Evolution codec 擁有。檔名含 name、physical hash 前 16 碼及 metadata hash 前 16 碼。
 歷史列的數值不遷移，仍位於 `<git common dir 上層>/.agent_state/benchmark/family_pareto/scenes/v1-physical-v3`。
 參考解 NPZ 不進 Git，留在本機共用 benchmark 根目錄下的 `references/`。缺件時，在 Colab 用獨立 solver 重解，再把結果放回本機快取。量測工具只讀快取，不就地求解。清理單一任務時保留共用快取。
@@ -19,7 +19,7 @@ Physical v3 驗收在同一台 Colab VM，以單 native thread 和 `OPENBLAS_COR
 這 29 筆保留原 pin，在缺少符合原 pin 的 payload 時仍會 cache miss。
 不拿重建出但不符合原 pin 的檔案餵給量測工具。
 公開 `family_pareto.select_inputs(index, scenario, *, scene_cache=...)` 集中來源與 report 身份。
-未指定 index 或 scenario 時，先讀這兩份清單，只選下表的 11 個庫列。
+未指定 index 或 scenario 時，先讀這兩份清單，只選 `PARETO_DEFAULT_NAMES` 內的場景。
 缺少任何預設名稱就失敗，不讀其他列的 payload 或 reference。
 `--index PATH` 不帶 scenario 時全選該份清單，`--scenario NAME` 可嚴格單選非 Pareto 列。
 未傳 `--scene-cache` 時只讀 checkout 內的數值目錄，不回退到歷史快取。要選未入庫的歷史列，明確傳 `--scene-cache DIR` 的絕對路徑。
@@ -41,7 +41,7 @@ Single／integer 特徵列直接使用 `SingleFluxoniumModel`，FTF 特徵列直
 
 ## 場景範圍
 
-下表列出 git 內 11 筆預設凍結場景的物理座標與候選 family。每格只允許一個 family，不宣告 companion。候選仍須通過 guard 與末態誤差檢查才算合格。實測狀態、各列摘要與適用域缺口見 [Colab 同版基線](summaries/library-baseline.md)。
+下表列出原始基線 11 列的物理座標與候選 family。每格只允許一個 family，不宣告 companion。候選仍須通過 guard 與末態誤差檢查才算合格。實測狀態、各列摘要與適用域缺口見 [Colab 同版基線](summaries/library-baseline.md)。
 
 Single 與 integer 分別使用 40 native／21 retained 和 80 native／20 retained fluxonium，包含腔體 Purcell loss。FTF 保留兩個腔體各自的 Purcell loss。除了標出的相干初態，每個點從 DC Gibbs 初態出發。耦合是 co-rotating Hamiltonian 的躍遷矩陣元幅值，不是 DDS gain。載波相位以 shot t=0 為原點。場景不經程式編譯，也不含讀出。
 
@@ -62,6 +62,59 @@ Single 與 integer 分別使用 40 native／21 retained 和 80 native／20 retai
 兩個 B2 列保留 4→1 與 6→3 同浴躍遷，覆蓋相干轉移。包絡與 tone 數同時改變，不作單因子對照。
 
 **缺口。** B3 補連續 flux，包括 `adiabatic_map` 的無 drive 路徑和 `flux_dop853` 的帶 drive 路徑。單體長序列未覆蓋 100／200-gate 尾端，FTF 未覆蓋深序列、配對比例與 cache 攤提。少數選定耦合和雙側失諧不構成 gain 或 detuning 掃描。讀出轉移及 ADC 取樣不在演化庫。
+
+## Family 優勢場景
+
+優勢比較沿用原始場景或追加新列，不改原始基線的 pin 與量表。新列是否進預設集合以 `PARETO_DEFAULT_NAMES` 為準。這批 10 族中，3 族沿用原始列，5 族新增預設列。`dyson` 與 `floquet` 未找到優勢列，刪除前待場景調查。現有結果見[下方的候選比較](#未找到優勢場景)。
+
+各列的補量只計 `first_evolve` 的 `routing.evolve`，每個樣本重建 Engine 與空 history。CPU／wall 比較各組的實測中位耗時，不跨 VM 比較。各補量中的 A/A 是同版、同 VM 各 5 次的最大配對差。末態差是全列末態 density 對獨立參考解的最大絕對差。
+
+- `shaped_sambe` 沿用 `feature_single_shaped_long`，單點 52 段 Gaussian。
+  [原始基線](summaries/feature_single_shaped_long.md)（`9265320aa`，該列的 `first_evolve` 中位）比合格對手 `dop853` 快 559.8× CPU、559.7× wall。
+  同列補量（`8f9b044b5`）的 A/A 最大差都是 2.6%。預設每次的 52 段全走 `shaped_sambe`。`dop853` 超過單次 300 s 限時，沒有補量速度比。
+- `period_table` 的預設庫列為 `feature_period_table_band_reuse`。Integer 的 0→3 零失諧載波為 7.241842 GHz。96 點各一段 16 ns Gaussian，耦合由 0.50 降至 0.43 MHz，循環 8 種 σ 並改變 shot 原點相位。各點在同一次 acquire 共用同一 gain band 的周期表。
+  該列補量（`8f9b044b5`）的 CPU／wall 中位為 1.690／1.691 s，固定 `shaped_sambe` 為 2.862／2.863 s，走 `shaped_sambe` 的預設選路為 2.714／2.716 s。A/A 最大差 0.66%／0.65%，`period_table` 末態差為 7.74e-7。
+  固定 `dop853` 合格且更慢，`single_tone_gate` 未過 guard，`gate_cache` 僅作歷史對照。
+- `floquet_period` 沿用 `feature_single_plateau_long`，單點 52 段恆幅 gate。
+  該列補量（`fa3642a24`）比最快合格對手 `single_tone_rwa` 快 1.72×／1.72×。預設每次的 52 段全走 `single_tone_rwa`，固定 `floquet_period` 比它快 1.82×／1.82×。A/A 最大差為 4.99%／5.25%，`floquet_period` 末態差為 8.71e-7。
+  固定 `t6` 合格且更慢，`dyson` 未過 guard。
+- `common_frame` 的預設庫列為 `feature_common_frame_same_port`。Integer 單點，在同一 charge port 播放兩個 32 ns 恆幅 0→1 tone。耦合為 0.50／0.05 MHz，失諧為 0／+50 MHz，兩個 shot 原點相位皆為零。
+  該列補量（`7ee3e1074`）的 CPU／wall 中位為 0.0205／0.0205 s，比唯一合格對手 `dop853` 快 4.68×／4.68×。A/A 最大差為 11.90%／11.97%，末態差為 1.19e-5。
+  預設也走 `common_frame`。`floquet` 超過單次 300 s 限時。
+- `multitone_gate` 的預設庫列為 `feature_multitone_gate_phase_reuse`。Integer 在兩個 port 播放同起迄的 24 ns Gaussian，σ6 ns、33 knots。兩音以 0→1 為準，耦合各 2.5 MHz，失諧為 0／+50 MHz。192 點只改 shot 原點相位，共用一個 phase grid。
+  該列補量（`62004adff`）的 CPU／wall 中位為 10.119／10.120 s，比唯一合格對手 `dop853` 快 1.737×／1.737×。A/A 最大差為 1.14%／1.14%，末態差為 1.44e-4。預設也走 `multitone_gate`。
+- `single_tone_gate` 的預設庫列為 `feature_single_tone_gate_long_reuse`。Integer 的 96 點共用同一段 384 ns Gaussian，σ96 ns、33 knots。0→1 零失諧，耦合 0.5 MHz，只改 shot 原點相位。
+  該列補量（`fee1b04b1`）的 CPU／wall 中位為 0.0520／0.0522 s，比最快合格對手 `shaped_sambe` 快 13.501×／13.473×，比 `period_table` 快 60.493×／60.389×。A/A 最大差為 12.49%／12.85%，末態差為 1.40e-4。
+  `dop853` 也合格且較慢。預設也走 `single_tone_gate`。
+- `single_tone_rwa` 沿用 `feature_single_plateau_biased`，兩點各有兩段恆幅 gate。
+  該列補量（`48bb8cf84`）的 CPU／wall 中位為 0.01118／0.01128 s，比最快合格對手 `floquet_period` 快 13.47×／13.38×，比 `t6` 快 96.95×／96.18×。A/A 最大差為 4.01%／4.01%，末態差為 3.64e-5。
+  預設每次的 4 段全走 `single_tone_rwa`。`dyson` 未過 guard。
+- `multitone_rwa` 的預設庫列為 `feature_multitone_rwa_integer_long_pair`。Integer 單點，在兩個 charge port 各播一段同起迄的 512 ns 恆幅 0→1 tone。耦合為 0.15／0.015 MHz，失諧為 0／+50 MHz，shot 原點相位皆為零。
+  該列補量（`4e9d285ee`）的 CPU／wall 中位為 0.02007／0.02007 s，比 `common_frame` 快 4.718×／4.718×，比 `dop853` 快 82.42×／82.46×。A/A 最大差為 3.60%／3.64%，末態差為 1.32e-6。
+  預設也走 `multitone_rwa`。`floquet` 超過單次 300 s 限時。
+  另一列 `feature_multitone_rwa_ftf_gaussian_scan` 是 FTF 的 24 點 100 ns 雙 Gaussian。這列的補量（`48bb8cf84`）比固定 `dop853` 慢 1.40×／1.40×，只留 index。
+
+### 未找到優勢場景
+
+`dyson` 的三個候選都通過 guard 與完整末態檢查，預設選路也都走 `dyson`。固定對手更快，所以三列留在 index，不進預設集合。下表是各列同版、同 VM 的 `first_evolve` 中位耗時之比。
+
+| 候選 | 恆幅 tone 座標 | 完整末態最大差 (`dyson`／對手) | `dyson` 比最快合格對手慢（CPU／wall） |
+| --- | --- | --- | --- |
+| `feature_dyson_detuning_sweep`（`48bb8cf84`） | Single 96 點；每點 32 ns、耦合 0.15 MHz、失諧 +25 至 +75 MHz | 8.00e-7／9.78e-6 | `single_tone_rwa`：2.98×／2.98× |
+| `feature_dyson_ftf_phase_sweep`（`4e9d285ee`） | FTF 24 相位點；每點 8 ns、耦合 0.15 MHz、零失諧 | 3.89e-8／7.48e-8 | `floquet_period`：50.14×／50.22× |
+| `feature_dyson_ftf_detuned_plateau`（`2625fc14e`） | FTF 單點；32 ns、耦合 0.50 MHz、失諧 −25 MHz | 1.64e-5／3.72e-7 | `floquet_period`：約 138×／138× |
+
+兩列 FTF 的固定 `single_tone_rwa` 未過 guard，`floquet_period` 與 `t6` 仍合格且更快。
+
+`floquet` 在 `fa3642a24` 試了三組 Integer 20 態雙 port 恆幅雙音。兩音皆以 0→1 為參照，每組 11 點共用 Stark frame，探針失諧掃 +490 至 +498 MHz。
+
+| 耦合 MHz（Stark／探針） | Stark 失諧 MHz | 每段 ns | 未過 checked admission |
+| --- | ---: | ---: | ---: |
+| 0.15／0.001 | 0 | 32 | 11/11 |
+| 0.15／0.001 | 0 | 8 | 11/11 |
+| 0.015／0.001 | +250 | 128 | 11/11 |
+
+固定 `multitone_rwa`、`common_frame`、`dop853` 的 inspection 均選中每組 11 點，預設均走 `multitone_rwa`。三組沒有凍結或演化，沒有末態誤差或演化耗時，也沒有新增庫列。既有 [J1：`feature_integer_constant_pair`](summaries/feature_integer_constant_pair.md) 在 `9265320aa` 的 `first_evolve` 中，`floquet` 超過 300 s，未取得末態；`dop853` 完整末態差為 4.79e-6，CPU／wall 中位為 8.454／8.456 s。J1 逾時和本次 guard 拒絕是不同結果。
 
 ## 歷史場景
 

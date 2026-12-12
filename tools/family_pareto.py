@@ -99,7 +99,8 @@ class SelectedInput:
         }
 
 
-# The Pareto decision set is separate from the shared scene inventory (ADR-0072).
+# The decision set is separate from the shared inventory (ADR-0072).
+# ADR-0078 (Family retention) adds verified advantage scenes to the baseline.
 PARETO_DEFAULT_NAMES = frozenset(
     {
         "idle_coherence",
@@ -113,6 +114,11 @@ PARETO_DEFAULT_NAMES = frozenset(
         "feature_ftf_mixed_shaped",
         "b2-ftf-q2-constant",
         "b2-ftf-overlap-sampled",
+        "feature_period_table_band_reuse",
+        "feature_common_frame_same_port",
+        "feature_multitone_gate_phase_reuse",
+        "feature_single_tone_gate_long_reuse",
+        "feature_multitone_rwa_integer_long_pair",
     }
 )
 

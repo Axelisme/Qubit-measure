@@ -1213,14 +1213,21 @@ and the same `t4` idle companion for every pinned driven family.
 
 這份證據只涵蓋列出的凍結輸入；日常 FTF 常數雙 tone 的 32、288、512 ns、1 µs 未驗證。未驗證不是不支援，也不代表算錯。
 
+### Family advantage evidence
+
+[ADR-0078](../../../../docs/adr/0078-evolution-module-boundary.md#family-去留合格只比耗時)
+requires a qualified advantage scene for each retained family outside the exclusive
+and fallback cases. The [family advantage scenes](../../../../tools/data/family_pareto/README.md#family-優勢場景)
+record the measured comparisons and where the search did not find an advantage.
+
 ### Recorded real-workload evidence
 
 The [physical workload library](../../../../tools/data/family_pareto/README.md#場景範圍)
-contains the 11 default rows and their frozen numeric inputs in git. The
+keeps the original 11 baseline rows and their frozen numeric inputs in git. The
 [same-version Colab baseline](../../../../tools/data/family_pareto/summaries/library-baseline.md)
-records all 17 pinned families for each row. The tables below remain historical
-evidence from inputs outside the default library. Their timing and dominance
-conclusions do not transfer to the new rows.
+records all 17 pinned families for each of those rows. The tables below remain
+historical evidence from inputs outside the default library. Their timing and
+dominance conclusions do not transfer to the advantage scenes above.
 
 A separate fixed-candidate acceptance run calibrated the single-constant
 kappa2 threshold of 0.08 with endpoint kicks. It covered 395 inputs and

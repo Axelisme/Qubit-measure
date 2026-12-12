@@ -200,7 +200,8 @@ CPU lane 明確加 `not requires_opencl`，例如 `-m "sim and not requires_open
 Guard edge、sweep、history 與 multisegment accuracy 案例仍由下面的精度矩陣擁有，不從工具 producer 反向取得。
 
 準備參考解時，呼叫端明示每份 index 的 solver，並傳入顯式 `--scene-cache` 路徑。
-Git 只留名稱與三個 hash 的兩份小清單。數值放 repo 共用的 `scenes/v1-physical-v3` 快取，不隨 task 清理。
+兩份小清單只存名稱與三個 hash。共用特徵場景與優勢候選的數值進 Git；歷史數值仍留共用快取。
+路徑見 [Frozen Engine scenes](../tools/data/family_pareto/README.md#owner-與用途)。
 v3 reader 拒讀舊容器，使用 producer 重建。對沒有共同浴群組的模型，payload 身份、point order 與 reference key 不變。
 量測與成對工具共用每筆 name、physical_sha256、oracle_sha256、metadata_sha256 身份，不用 manifest 路徑或檔案 SHA。
 求解必須先取得成本授權，並套用當次 heavy runner 與鎖的規則。這不是量測 preflight，也不保證既有 cache 已涵蓋全部場景。

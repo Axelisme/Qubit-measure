@@ -537,7 +537,8 @@ It times `routing.evolve`, not `program.acquire`. The program-to-acquire
 benchmark is retired. Sequence-level measurements exclude program compilation
 and ADC sampling.
 
-The default set is the 11-row [physical workload library](data/family_pareto/README.md#場景範圍).
+The default set is the [physical workload library](data/family_pareto/README.md).
+It includes the original baseline and supplemental advantage scenes.
 Each library cell pins exactly one family. If the family cannot run the entire
 scene on its own, the table records a refusal. An admitted family that completes
 the sequence above the error limit is recorded as `over_limit` with its error
@@ -562,7 +563,7 @@ without importing the scene producer or rebuilding device models. Each returned
 
 By default it reads `tools/data/family_pareto/frozen-synthetic.index.json` and
 `frozen-real.index.json`. With neither `--index` nor `--scenario`, it requires
-and selects the library's 11 names in `PARETO_DEFAULT_NAMES` beside `select_inputs`.
+and selects the library names in `PARETO_DEFAULT_NAMES` beside `select_inputs`.
 It rejects missing default names after checking all indexes for duplicates,
 before reading any payload or reference. Other rows may share those indexes;
 the default selection does not read their payloads or references.
@@ -592,10 +593,15 @@ Markdown report and journal there without replacing any tracked summary.
 #### Library baseline
 
 The [same-version Colab baseline](data/family_pareto/summaries/library-baseline.md)
-covers all 11 rows of the tracked numeric library. Two VMs split the table by
-row and used the same commit and measurement protocol. The overview links each
-row's Markdown and JSON summaries and counts qualified, over-limit, timed-out
-and refused cells. Readout transfer and ADC sampling are outside this table.
+covers the original 11 library rows. Two VMs split the table by row and used
+the same commit and measurement protocol. The overview links each row's
+Markdown and JSON summaries and counts qualified, over-limit, timed-out and
+refused cells. Readout transfer and ADC sampling are outside this table.
+
+The [family advantage scenes](data/family_pareto/README.md#family-優勢場景)
+list the baseline and supplemental workloads that support family retention under
+[ADR-0078](../docs/adr/0078-evolution-module-boundary.md#family-去留合格只比耗時).
+The same section records candidates that did not establish an advantage.
 
 #### Historical tables
 

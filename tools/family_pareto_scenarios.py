@@ -26,20 +26,8 @@ from zcu_tools.simulators.ftf.environment import FTFSource, ftf, plan_template
 
 from tools.dop853_segment import profile_inputs
 from tools.family_pareto_feature_scenes import (
-    INTEGER_CONSTANT_PAIR,
-    INTEGER_SHAPED_OVERLAP,
-    SINGLE_PLATEAU_BIASED,
-    SINGLE_PLATEAU_LONG,
-    SINGLE_SHAPED_LONG,
-    SINGLE_SHAPED_PHASE_ORDER,
-    SINGLE_SLOW_CONSTANT,
-    integer_constant_pair_input,
-    integer_shaped_overlap_input,
-    single_plateau_biased_input,
-    single_plateau_long_input,
-    single_shaped_long_input,
-    single_shaped_phase_order_input,
-    single_slow_constant_input,
+    FLUXONIUM_ADVANTAGE_CANDIDATES,
+    FLUXONIUM_FEATURE_BUILDERS,
 )
 from tools.family_pareto_ftf_scenes import FTF_FEATURE_BUILDERS
 from tools.family_pareto_gate_scenes import GATE_SCENES, make_gate_inputs
@@ -872,13 +860,7 @@ def make_real_inputs(scenario: str | None = None) -> list[Input]:
     if scenario in GATE_SCENES:
         return make_gate_inputs(scenario)
     builders = {
-        SINGLE_SHAPED_LONG: single_shaped_long_input,
-        SINGLE_PLATEAU_LONG: single_plateau_long_input,
-        SINGLE_PLATEAU_BIASED: single_plateau_biased_input,
-        SINGLE_SHAPED_PHASE_ORDER: single_shaped_phase_order_input,
-        SINGLE_SLOW_CONSTANT: single_slow_constant_input,
-        INTEGER_CONSTANT_PAIR: integer_constant_pair_input,
-        INTEGER_SHAPED_OVERLAP: integer_shaped_overlap_input,
+        **FLUXONIUM_FEATURE_BUILDERS,
         **FTF_FEATURE_BUILDERS,
         "carrier_sweep": carrier_sweep_input,
         "gain_sweep": gain_sweep_input,
@@ -895,6 +877,7 @@ def make_real_inputs(scenario: str | None = None) -> list[Input]:
         "gate_sequence_bias045": gate_sequence_bias045_input,
         "random_gate_sequence": random_gate_sequence_input,
         "random_shaped_gate_sequence": random_shaped_gate_sequence_input,
+        **FLUXONIUM_ADVANTAGE_CANDIDATES,
     }
     if scenario is None:
         return [
