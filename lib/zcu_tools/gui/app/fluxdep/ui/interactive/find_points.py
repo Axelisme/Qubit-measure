@@ -85,7 +85,6 @@ class FindPointsWidget(InteractiveMplWidget):
         self._last_detection: TwoToneDetection | None = None
         self._input_error: str | None = None
         self._observed = context.session.snapshot()
-        self._previous: TwoTonePickState | None = None
         self._vertices: list[BrushPoint] = []
         self._gesture_width = 0.0
         self._gesture_mode: BrushMode = "erase"
@@ -150,8 +149,10 @@ class FindPointsWidget(InteractiveMplWidget):
         self.update_points()
 
     def _add_settings(self) -> None:
+        freqs = self._context.plugin.inputs.spectrum.freqs
+        bin_width_mhz = 1000.0 * abs(float(freqs[-1] - freqs[0])) / (freqs.size - 1)
         self._parameters = TwoToneParameterPanel(
-            self._scope, self._commit_settings, self._show_input_error
+            self._scope, self._commit_settings, self._show_input_error, bin_width_mhz
         )
         self._display_panel = TwoToneDisplayPanel(self._scope, self._render)
         scroll = QtWidgets.QScrollArea()
@@ -364,8 +365,6 @@ class FindPointsWidget(InteractiveMplWidget):
             return
         state = self._context.session.snapshot()
         analysis_changed = not _same_analysis(state, self._observed)
-        if analysis_changed:
-            self._previous = self._observed
         self._observed = state
         self._reproject_controls()
         if not analysis_changed and self._view is not None:
@@ -389,11 +388,10 @@ class FindPointsWidget(InteractiveMplWidget):
             return
         generation = self._generation
         state = self._context.session.snapshot()
-        previous = deepcopy(self._previous)
         inputs = self._context.plugin.inputs
 
         def compute() -> TwoTonePickView:
-            return project_twotone_pick(inputs, state, previous=previous)
+            return project_twotone_pick(inputs, state)
 
         def done(view: TwoTonePickView) -> None:
             if generation == self._generation and self._input_open():
@@ -489,14 +487,4 @@ def _source_status(number: int, source: SourceDetection) -> str:
 
 
 def _same_analysis(first: TwoTonePickState, second: TwoTonePickState) -> bool:
-    if not (np.array_equal(first.mask, second.mask) and first.params == second.params):
-        return False
-    a, b = first.last_change, second.last_change
-    if a is None or b is None:
-        return a is b
-    return (
-        np.array_equal(a.mask, b.mask)
-        and a.params == b.params
-        and a.vertices == b.vertices
-        and a.width == b.width
-    )
+    return first.params == second.params and np.array_equal(first.mask, second.mask)

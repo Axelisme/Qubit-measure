@@ -415,8 +415,6 @@ def test_outside_release_finishes_once_and_tool_is_captured_on_press(presented) 
     assert state.width == 0.02
     assert state.mode == "erase"
     assert not state.mask.all()
-    assert state.last_change is not None
-    assert len(state.last_change.vertices) == 1
     context.session.undo()
     assert context.session.snapshot().width == 0.004
     assert context.session.snapshot().mode == "select"
@@ -488,9 +486,6 @@ def test_undo_invalidates_pending_preview_and_closed_widget_cannot_finish(
     assert view is not None
     assert view.state.mask.all()
     assert view.result.dev_values.size > 0
-    assert view.mask_added == view.state.mask.size
-    assert view.mask_removed == 0
-    assert view.added_points.shape[0] == view.result.dev_values.size
     emitted: list[bool] = []
     widget.finished.connect(lambda: emitted.append(True))
     ctrl.interactive.cancel()

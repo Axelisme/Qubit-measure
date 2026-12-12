@@ -69,7 +69,6 @@ class TwoToneDisplayPanel(QtWidgets.QGroupBox):
 
         self._source1 = toggle("Show source 1 points", "show_source1")
         self._source2 = toggle("Show source 2 points", "show_source2")
-        self._changes = toggle("Show changes", "show_changes")
         self._origin = toggle("Show origin", "show_origin")
         self._erased = toggle("Show erased area", "show_erased", checked=False)
 
@@ -114,7 +113,6 @@ class TwoToneDisplayPanel(QtWidgets.QGroupBox):
             show_source1=self._source1.isChecked(),
             show_source2=self._source2.isChecked(),
             show_points=show_points,
-            show_changes=self._changes.isChecked(),
             show_origin=self._origin.isChecked(),
             show_erased=self._erased.isChecked(),
         )

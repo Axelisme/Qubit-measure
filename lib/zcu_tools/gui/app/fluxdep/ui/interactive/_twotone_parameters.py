@@ -38,14 +38,20 @@ class TwoToneParameterPanel(QtWidgets.QWidget):
         scope: LifetimeScope,
         submit: Callable[[TwoToneDetectorParams], None],
         reject: Callable[[ValueError], None],
+        bin_width_mhz: float,
     ) -> None:
-        """Register edits with scope; forward candidate params or conversion errors."""
+        """Forward edits or conversion errors through scope-managed callbacks.
+
+        Supply the spectrum's frequency bin width in MHz to display effective
+        detector settings when their requested values are implicit.
+        """
         super().__init__()
         self._groups = QtWidgets.QVBoxLayout(self)
         self._groups.setContentsMargins(0, 0, 0, 0)
         self._scope = scope
         self._submit = submit
         self._reject = reject
+        self._bin_width_mhz = bin_width_mhz
         self._params = TwoToneDetectorParams()
         self._detection: TwoToneDetection | None = None
         self._fields: dict[str, QtWidgets.QLineEdit] = {}
@@ -290,11 +296,10 @@ class TwoToneParameterPanel(QtWidgets.QWidget):
         self._project_peaks(1)
         self._project_peaks(2)
         self._set_field("min_cell_amplitude", params.source2.min_cell_amplitude)
-        self._set_field(
-            "max_slope_mhz_per_trace",
-            params.source2.max_slope_mhz_per_trace,
-            placeholder="Auto",
-        )
+        slope = params.source2.max_slope_mhz_per_trace
+        if slope is None and detection is not None:
+            slope = detection.max_slope_points * self._bin_width_mhz
+        self._set_field("max_slope_mhz_per_trace", slope)
         self._set_field("clip", params.source2.clip)
         self._set_field("min_spacing_mhz", params.merge.min_spacing_mhz)
         self._set_field("extent_traces", params.merge.extent_traces)
@@ -322,7 +327,9 @@ class TwoToneParameterPanel(QtWidgets.QWidget):
         self._fields[f"{key}_threshold"].setEnabled(threshold is not None)
 
     def _set_window(self, key: str, value: float | None, points: int | None) -> None:
-        self._set_field(key, value, placeholder="Auto")
+        if value is None and points is not None:
+            value = points * self._bin_width_mhz
+        self._set_field(key, value)
         self._points[key].setText("— pts" if points is None else f"{points} pts")
 
     def _set_field(

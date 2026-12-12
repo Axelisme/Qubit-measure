@@ -105,11 +105,7 @@ def test_display_controls_on_a_zoomed_spectrum(
     # One boundary cell can fall either side of the radius after pixel rounding.
     assert status.splitlines()[1] in {"Erased cells: 62", "Erased cells: 63"}
 
-    picker.click(object_name=_PREFIX + "show_changes")
-    picker.screenshot(tmp_path / "08-changes-off.png")
-    assert picker.observe(object_name=_PREFIX + "show_changes").checked is False
-
     picker.click(object_name=_PREFIX + "show_erased")
-    picker.screenshot(tmp_path / "09-erased-overlay.png")
+    picker.screenshot(tmp_path / "08-erased-overlay.png")
     assert picker.observe(object_name=_PREFIX + "show_erased").checked is True
     assert picker.observe(object_name=_PREFIX + "status").text == status
