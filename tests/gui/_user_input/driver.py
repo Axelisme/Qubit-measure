@@ -21,7 +21,6 @@ from PyQt6.QtWidgets import (
     QListWidget,
     QListWidgetItem,
     QMenu,
-    QScrollArea,
     QSplitter,
     QStyle,
     QStyleOptionButton,
@@ -162,27 +161,38 @@ class ComponentDriver:
         start: tuple[int, int],
         end: tuple[int, int],
         *,
+        button: Qt.MouseButton = Qt.MouseButton.LeftButton,
+        modifiers: Qt.KeyboardModifier = Qt.KeyboardModifier.NoModifier,
         before_release: Callable[[], None] | None = None,
     ) -> None:
-        """Left-drag on one usable target, optionally observing after motion.
+        """Drag with the given button and modifiers on one usable target.
 
-        Before release, flush Qt events and call before_release if supplied.
-        Release the mouse even if that observer raises.
+        Start and end are global logical coordinates. The default is left drag.
+        Before release, flush Qt events and call before_release if supplied;
+        the mouse is released even if that observer raises.
         """
         input.drag_at(
-            self._window, QPoint(*start), QPoint(*end), before_release=before_release
+            self._window,
+            QPoint(*start),
+            QPoint(*end),
+            button=button,
+            modifiers=modifiers,
+            before_release=before_release,
         )
 
-    def window_size(self) -> QSize:
-        """Read the shown window's client width/height in device-independent pixels.
+    def wheel_at(
+        self,
+        point: tuple[int, int],
+        *,
+        steps: int,
+        modifiers: Qt.KeyboardModifier = Qt.KeyboardModifier.NoModifier,
+    ) -> None:
+        """Scroll at a global logical point; positive steps roll the wheel up."""
+        input.wheel_at(self._window, QPoint(*point), steps=steps, modifiers=modifiers)
 
-        Return a detached QSize value, excluding the native window frame.
-        A hidden window raises LookupError rather than supplying unseen geometry.
-        This is an observation only; it never resizes the window.
-        """
-        if not is_live_widget(self._window) or not self._window.isVisible():
-            raise LookupError("window is not visible")
-        return self._window.size()
+    def window_size(self) -> QSize:
+        """Read logical client size (no frame); raise LookupError if hidden."""
+        return observing.window_size(self._window)
 
     def observe(
         self, text: str | None = None, *, object_name: str | None = None
@@ -929,26 +939,8 @@ class ComponentDriver:
         return observing.dialogs(self._window)
 
     def scroll_area(self, *, object_name: str) -> ScrollObservation:
-        """Read a scroll area's visible scrollbar and content viewport size."""
-        widget = self._find(None, object_name)
-        if not isinstance(widget, QScrollArea):
-            raise TypeError(f"{object_name!r} is not a QScrollArea")
-        if not on_screen(widget):
-            return ScrollObservation(vertical_scrollable=False, viewport_size=None)
-        bar = widget.verticalScrollBar()
-        viewport = widget.viewport()
-        # A viewport filled by its content can have an empty visibleRegion.
-        viewport_size = (
-            (viewport.width(), viewport.height())
-            if viewport is not None
-            and is_live_widget(viewport)
-            and viewport.isVisible()
-            else None
-        )
-        return ScrollObservation(
-            bar is not None and on_screen(bar) and bar.maximum() > bar.minimum(),
-            viewport_size,
-        )
+        """Read visible scrollbar and viewport size; raise TypeError for other widgets."""
+        return observing.scroll_area(self._find(None, object_name))
 
     def legends(self) -> LegendObservation:
         """Read visible artist text only from visible matplotlib figure canvases."""
@@ -975,6 +967,17 @@ class ComponentDriver:
         or the point falls outside it or is clipped by the canvas's visible region.
         """
         return observing.plot_point(self._window, x, y, object_name=object_name)
+
+    def plot_pointer_at(
+        self, point: tuple[int, int], *, object_name: str
+    ) -> tuple[float, float]:
+        """Move to a global logical point and read the named canvas's event data.
+
+        Raises LookupError if the point cannot be reached or the pointer event
+        has no plot data coordinates. Does not press any mouse buttons.
+        """
+        widget = self._find(None, object_name)
+        return observing.plot_pointer_at(widget, QPoint(*point))
 
     def plot_label_bounds(self) -> tuple[PlotLabelBoundsObservation, ...]:
         """Read renderer bounds for nonempty visible ylabels on shown canvases.

@@ -3,8 +3,9 @@
 from pathlib import Path
 
 import numpy as np
+from matplotlib.backend_bases import MouseEvent
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
-from PyQt6.QtCore import QPoint, Qt
+from PyQt6.QtCore import QPoint, QSize, Qt
 from PyQt6.QtGui import QColor, QImage
 from PyQt6.QtWidgets import (
     QAbstractButton,
@@ -14,6 +15,7 @@ from PyQt6.QtWidgets import (
     QLabel,
     QListWidget,
     QMainWindow,
+    QScrollArea,
     QStatusBar,
     QStyle,
     QStyleOptionComboBox,
@@ -31,6 +33,7 @@ from .._observations import (
     PlotAxesObservation,
     PlotLabelBoundsObservation,
     PlotObservation,
+    ScrollObservation,
     StatusObservation,
     TabObservation,
     TreeRowObservation,
@@ -38,10 +41,12 @@ from .._observations import (
     WidgetObservation,
 )
 from .._qt_waits import qt_until
-from . import collections
+from . import collections, input
 from .selection import (
     LiveWidgetSnapshot,
+    can_interact,
     display_text,
+    is_live_widget,
     on_screen,
     tab_captions,
     unique,
@@ -117,6 +122,33 @@ def _observe_live_widget(widget: QWidget, *, shown: bool) -> WidgetObservation:
 def observe_widget(widget: QWidget) -> WidgetObservation:
     """Snapshot display/availability/help without exposing hidden widget contents."""
     return _observe_live_widget(widget, shown=on_screen(widget))
+
+
+def window_size(window: QWidget) -> QSize:
+    """Read the visible client size in logical pixels; hidden raises LookupError."""
+    if not is_live_widget(window) or not window.isVisible():
+        raise LookupError("window is not visible")
+    return window.size()
+
+
+def scroll_area(widget: QWidget) -> ScrollObservation:
+    """Read visible scrollbar and viewport geometry; reject non-scroll areas."""
+    if not isinstance(widget, QScrollArea):
+        raise TypeError(f"{widget.objectName()!r} is not a QScrollArea")
+    if not on_screen(widget):
+        return ScrollObservation(vertical_scrollable=False, viewport_size=None)
+    bar = widget.verticalScrollBar()
+    viewport = widget.viewport()
+    # A viewport filled by its content can have an empty visibleRegion.
+    viewport_size = (
+        (viewport.width(), viewport.height())
+        if viewport is not None and is_live_widget(viewport) and viewport.isVisible()
+        else None
+    )
+    return ScrollObservation(
+        bar is not None and on_screen(bar) and bar.maximum() > bar.minimum(),
+        viewport_size,
+    )
 
 
 def list_rows(window: QWidget) -> tuple[ListRowObservation, ...]:
@@ -321,6 +353,31 @@ def plot_point(
         raise LookupError(f"Plot point ({x}, {y}) is not visible")
     screen = canvas.mapToGlobal(point)
     return screen.x(), screen.y()
+
+
+def plot_pointer_at(widget: QWidget, screen: QPoint) -> tuple[float, float]:
+    """Read native event data from a real move on a visible, usable canvas."""
+    if not isinstance(widget, FigureCanvasQTAgg):
+        raise TypeError("Expected a Matplotlib canvas")
+    if not can_interact(widget) or not widget.visibleRegion().contains(
+        widget.mapFromGlobal(screen)
+    ):
+        raise LookupError("Pointer target is not usable")
+    coordinates: tuple[float, float] | None = None
+
+    def capture(event: MouseEvent) -> None:
+        nonlocal coordinates
+        if event.xdata is not None and event.ydata is not None:
+            coordinates = float(event.xdata), float(event.ydata)
+
+    connection = widget.mpl_connect("motion_notify_event", capture)
+    try:
+        input.mouse_move(widget, screen)
+    finally:
+        widget.mpl_disconnect(connection)
+    if coordinates is None:
+        raise LookupError("Pointer did not land on plot data")
+    return coordinates
 
 
 def plot_inches(widget: QWidget) -> tuple[float, ...]:

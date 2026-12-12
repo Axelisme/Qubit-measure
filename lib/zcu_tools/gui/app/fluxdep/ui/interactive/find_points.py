@@ -43,6 +43,7 @@ from zcu_tools.plotting.fluxdep.twotone import TwoTonePickDisplay, TwoTonePickPl
 
 from ._twotone_display import DetectionTab, TwoToneDisplayPanel
 from ._twotone_keys import SpectrumKeys
+from ._twotone_navigation import NavigationTool, SpectrumView, control_held
 from ._twotone_parameters import ParameterGroup, TwoToneParameterFields
 from .base import picker_object_name
 
@@ -97,12 +98,14 @@ class FindPointsWidget(QtWidgets.QWidget):
         self._gesture_width = 0.0
         self._gesture_mode: BrushMode = "erase"
         self._hide_points = False
+        self._navigation_tool: NavigationTool | None = None
         self._figure = Figure(figsize=(8, 5))
         self._canvas = FigureCanvasQTAgg(self._figure)
         self._canvas.setObjectName(picker_object_name("spectrum"))
         self._plot = TwoTonePickPlot(
             self._figure, context.plugin.inputs, annotated=False
         )
+        self._spectrum_view = SpectrumView(self._figure)
         self._runner = BackgroundRunner(self) if submit_preview is None else None
         self._scope.add_cleanup(self._quiesce_runner)
         self._submit_preview = (
@@ -211,13 +214,26 @@ class FindPointsWidget(QtWidgets.QWidget):
         self._select = self._action_button(
             "Select (S)", "select", lambda: self._set_mode("select")
         )
+        zoom = self._action_button(
+            "Zoom (Z)", "zoom", lambda: self._choose_navigation("zoom")
+        )
+        pan = self._action_button(
+            "Pan (P)", "pan", lambda: self._choose_navigation("pan")
+        )
+        reset = self._action_button(
+            "Reset view (Home)", "reset_view", self._spectrum_view.reset
+        )
         modes = QtWidgets.QButtonGroup(toolbar)
-        for button in (self._erase, self._select):
+        for button in (self._erase, self._select, zoom, pan):
             button.setCheckable(True)
             modes.addButton(button)
             toolbar.addWidget(button)
         self._keys.bind("E", "Erase brush", self._erase.click)
         self._keys.bind("S", "Select brush", self._select.click)
+        self._keys.bind("Z", "Zoom: drag a rectangle", zoom.click)
+        self._keys.bind("P", "Pan: drag the view", pan.click)
+        self._keys.bind("Home", "Reset to the whole spectrum", reset.click)
+        toolbar.addWidget(reset)
         self._add_width(toolbar)
 
         context = self._context
@@ -246,7 +262,10 @@ class FindPointsWidget(QtWidgets.QWidget):
             editor_wide=True,
         )
         self._keys.bind("F1", "Show or hide this list", keys.click, editor_wide=True)
-        self._keys.hint("Left drag on spectrum", "Apply the selected brush")
+        self._keys.hint("Left drag on spectrum", "Use the selected tool")
+        self._keys.hint("Wheel", "Zoom about the pointer")
+        self._keys.hint("Middle drag", "Pan the view")
+        self._keys.hint("Ctrl+middle drag", "Zoom to a rectangle")
         self._keys.hint("Right button (hold)", "Hide points while held")
         self._keys.hint(
             "Left drag on histogram", "Adjust gray limits or a source threshold"
@@ -298,6 +317,7 @@ class FindPointsWidget(QtWidgets.QWidget):
             connect("button_press_event", callback(self._press)),
             connect("motion_notify_event", callback(self._move)),
             connect("button_release_event", callback(self._release)),
+            connect("scroll_event", callback(self._scroll)),
         ):
             self._scope.add_cleanup(
                 lambda connection=connection: self._canvas.mpl_disconnect(connection)
@@ -319,7 +339,15 @@ class FindPointsWidget(QtWidgets.QWidget):
         if self._tabs.currentIndex() in (DetectionTab.SIGNAL, DetectionTab.DISPLAY):
             self._display_panel.cycle_background()
 
+    def _choose_navigation(self, tool: NavigationTool) -> None:
+        self._navigation_tool = tool
+        if self._vertices:
+            self._vertices.clear()
+            self._render_pointer()
+
     def _set_mode(self, mode: BrushMode) -> None:
+        self._navigation_tool = None
+        self._spectrum_view.cancel_drag()
         context = self._context
         context.plugin.set_tool.execute(context.session, BrushTool(mode=mode))
 
@@ -412,12 +440,20 @@ class FindPointsWidget(QtWidgets.QWidget):
             return None
         return deepcopy(self._view)
 
+    def _scroll(self, event: MouseEvent) -> None:
+        if self._input_open() and not self._vertices and not control_held(event):
+            self._spectrum_view.zoom_at_pointer(event)
+
     def _press(self, event: MouseEvent) -> None:
         if event.inaxes is not self._figure.axes[0] or not self._input_open():
             return
         if event.button == MouseButton.RIGHT:
             self._hide_points = True
             self._render()
+            return
+        if self._vertices or self._spectrum_view.start_drag(
+            event, self._navigation_tool
+        ):
             return
         if (
             event.button != MouseButton.LEFT
@@ -433,7 +469,9 @@ class FindPointsWidget(QtWidgets.QWidget):
         self._render_pointer()
 
     def _move(self, event: MouseEvent) -> None:
-        if not self._vertices or not self._input_open():
+        if not self._input_open() or self._spectrum_view.move_drag(event):
+            return
+        if not self._vertices:
             return
         point = self._point(event)
         if point is not None:
@@ -445,6 +483,8 @@ class FindPointsWidget(QtWidgets.QWidget):
         if event.button == MouseButton.RIGHT and self._hide_points:
             self._hide_points = False
             self._render()
+            return
+        if self._spectrum_view.finish_drag(event):
             return
         if event.button != MouseButton.LEFT or not self._vertices:
             return
@@ -518,6 +558,7 @@ class FindPointsWidget(QtWidgets.QWidget):
         self._view = None
         self._last_detection = None
         self._vertices.clear()
+        self._spectrum_view.cancel_drag()
         self.setEnabled(False)
 
     def _execute(self, operation: Callable[[], object]) -> None:
@@ -537,7 +578,8 @@ class FindPointsWidget(QtWidgets.QWidget):
         self._parameters.project(state.params, self._last_detection)
         with QtCore.QSignalBlocker(self._width):
             self._width.setValue(round(state.width * 1000))
-        (self._select if state.mode == "select" else self._erase).setChecked(True)
+        if self._navigation_tool is None:
+            (self._select if state.mode == "select" else self._erase).setChecked(True)
         self._width_value.setText(f"{state.width * self._span_mhz:.3g} MHz")
         self._undo.setEnabled(self._context.session.can_undo())
 
