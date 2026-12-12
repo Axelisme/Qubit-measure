@@ -1,41 +1,224 @@
-# `zcu_tools.analysis.fluxdep` 模塊重點文檔
+# `zcu_tools.analysis.fluxdep`
 
-**讀者：** framework-dev。通量頻譜選點、校準與資料庫搜尋的共用契約。
+**Readers:** agent, framework-dev. Run a fluxonium fit from a spectrum file, inspect the fit, filter points, and export the accepted result without starting Qt.
 
-本模塊提供 Flux-Dependence Analysis 的 notebook-neutral 數值規則。它承接 notebook
-與 Qt GUI 共用的互動選點、filtering、line selection、one-tone peak detection 規則；adapter
-只負責轉譯 UI 事件與渲染容器。
+## Quick start: fit a fluxonium spectrum in a script
 
-## 範圍
+This example fits one OneTone scan. Run the blocks in order in one script. Repeat J1–J3 for each scan you want to combine. Supply the paths, device identity, line positions, peak threshold, transition choices, and GHz search bounds for your data. The example writes a spectrum checkpoint and a PNG. The last step writes to an existing `ResultEntry`; run it only after reviewing the fit and selecting the target component.
 
-- `models.py`：`PointsData`、`SpectrumResult`（含每張譜的 flux calibration）、`TransitionDict`，以及 `energy2linearform(energies, transitions)` 與 `energy2transition(energies, transitions)`。兩者接受 `(N_flux, M_levels)` 能譜與躍遷定義；前者回傳縮放係數的線性形式 `(B, C)`，後者回傳 GHz 躍遷頻率與標籤。躍遷的 sideband／mirror 分支需要對應的 `r_f`／`sample_f`：`validate_transition_frequencies` 是兩者與 `search_models.compile_transitions` 共用的規則，只有清單非空的類別才需要頻率，mirror 類別一律需要 `sample_f`，有 `r_f` 也不能代替。物理能譜的生成仍屬 simulate。原始 `SpectrumData` 與 Hz→GHz 順序規則由 [`analysis.spectrum`](../spectrum.py) 擁有。
-- `io.py`：`dump_spectrums` / `load_spectrums` 寫讀 HDF5 spectrum collection。只讀寫 v2，每張譜以 group attrs 保存 offset／signed period／device／unit，原始頻譜與 points 陣列保真。選填 device_snapshot 保存 scalar 與 unit，`type` 是選用的 group attribute。舊檔須先執行 `python -m migrations.upgrade_spectrums`，版面與還原見 [格式歷程](../../../../docs/storage-format-history/fluxdep-spectrums-v2.md)。這與 canonical Experiment Data File loader 是不同契約。
-- `native.py`：`project_native_spectrum(container, *, variable, device_axis)` 將明示的 2-D 複數變數轉成 device-major `NativeSpectrum`。儀器軸與頻率軸必須是匹配資料維度的實數 1-D 座標，複數座標直接報錯。頻率單位只收 Hz／kHz／MHz／GHz，輸出 MHz，儀器單位不變。它依賴 datafile 的公開 Container 型別，不讀檔、不猜變數／軸／儀器身分。任何選擇錯誤都列出全部變數與軸名稱／單位。`project_labber_spectrum(data, *, transpose=False)` 將 Labber 譜投影成同一型別，支援交換舊檔的儀器軸與頻率軸。
-- `search.py`：`search_database` 讀取預先計算的 fluxonium HDF5 database，對 `(fluxs, freqs)`、transition 定義和 `ParamBounds(EJ, EC, EL)`（GHz 範圍）做 exact lower-bound-pruned 搜尋。`DatabaseSearchResult` 提供最佳 `(EJ, EC, EL)`、評分、逐 entry 距離/縮放、搜尋輸入與預測頻率，供 [診斷圖 builder](../../plotting/fluxdep/README.md) 使用。結果另有每點的 `transition_indices`、GHz 絕對殘差 `residuals` 與 `outlier_mask`。`quality` 統一提供平均殘差、偏大點數、門檻及每條 transition 的點數／平均／最大殘差，供 GUI 與分析腳本直接使用。transition 順序沿用編譯順序；等距時取第一條，未用到的 transition 仍列出，平均／最大為 `None`。偏大點採嚴格大於全體平均殘差的 3 倍；全零殘差沒有偏大點。`search_models.py` 與 `search_njit.py` 保留原有 transition compilation 和數值核心；`fit_spectrum` 仍屬 Notebook。搜尋不決定 Figure 顯示、參數接受或 export。Caller 可提供 worker-safe cancel_requested predicate；停止 checkpoint raise SearchCancelled，不回 partial result。未結束的 HDF5／Numba call 會延後觀察取消，沒有固定延遲。既有 KeyboardInterrupt 的 best-so-far 回傳是另一條路徑。
-- `processing.py`：頻譜轉實數/正規化、2D peak detection、point downsample、mirror difference。`onetone_background` 是 OneTone 背景正規化（dip 深度與色階上下限），GUI 預覽、`TwoLinePicker` 與 plotting 都呼叫它；放在這裡讓 `TwoLinePicker` 不必 import plotting。
-- `selection.py`／`stroke.py`：grid mask 與 joint point cloud 共用的 normalized brush 幾何與完整 stroke sampling budget；`BrushTool`／`BrushStroke` 同時供 TwoTone 與跨譜篩選使用。
-- `cross_selection.py`：capture 聯合 calibrated flux／GHz cloud 與唯讀背景；完整 mask 先 brush 再 deterministic downsample。差量以 cloud index 保留重複座標身份；projection 可使用 previous snapshot 呈現 Undo inverse，不改 committed state。
-- `twotone.py`：captured read-only spectrum、detector/settings/tool validation、detached mask transitions 與 sorted native points。Projection 比較點位與 mask 的新增／移除；可用 previous snapshot 呈現 Undo inverse，不更動 restored state。Stroke 幾何與 sampling budget 由 `stroke.py` 擁有。
-- `onetone.py`：one-tone 最大色散頻率、切面平滑、peak detection 與點位輸出。`OneToneInputs` 保存 captured spectrum 與唯讀預處理；`OneTonePickState` 保存完整 threshold／indices。`analyze_onetone_pick` 驗證 indices 並輸出未校準 device／GHz 點位，空選集有效；排序與 flux calibration 留在 app。
-- `line_state.py`：Qt-free `FluxPickState` 與唯讀輸入、初值折疊、移線／交換、mirror-loss 與 auto-align 候選計算。`analyze_flux_pick` 驗證終態最小間距，回傳 device-axis 單位的 FluxPickAnalysis，period 是兩線距離的兩倍。計算不改輸入；狀態不保存選線、preview 或 Figure。
-- `line_picker.py`：既有 notebook Matplotlib picker；measure Qt frontend 只用它維護本地 artists/timer，並以 `show_state()` 將 committed state 重投影到畫面。`onetone=True` 只改主圖背景（OneTone dip 深度），對齊與 mirror loss 仍用投影。
+Follow the linked functions to their docstrings for accepted inputs, error cases, and result fields.
 
-## 輸入與能階契約
+### J1: Read and project the spectrum
 
-`datafile.read_fluxdep_database_info(path)` 擁有 HDF5 metadata 讀取契約，回參數範圍與能階維度，不 materialize energies。
-GUI 的輸入驗證與 readonly 查詢共用該 reader。
-既有 `search_database` 與 `io.py` 的 HDF5 讀寫仍是待搬到 datafile 的邊界債務。
-`search_models.transition_requires_levels` 先驗類別語法，指出是否需 DB 能階數。
-非空 pairs 與動態類別（含空列表）需要 M；基本空列表與空 mapping 可直接驗證。
-`validate_transition_levels` 與 compilation 共用類別順序，拒絕未知類別、動態 order 不在 2..M-1 與索引不在 0..M-1。
-`count_max_evals` 為 simulation 回最少能階數，包含非空 pair 最大索引 +1 與動態 order +1；空類別不增加計算量。`models.fit_model_energies` 使用這個規則計算 GUI 與腳本疊圖所需的能譜，至少保留 15 個能階。Notebook least-squares 也使用 `count_max_evals`。
-OneTone／TwoTone detector、brush radius 與跨譜 distance 的有效範圍由各 domain 模組常數提供，驗證與 GUI command schema 引用同一來源。
+[`read_spectrum_source`](../../datafile/README.md#labber) takes a file path as `str` and returns `Container | LabberData`. [Project it](#spectrum-projection) to a `NativeSpectrum` with a device-major complex array, device coordinates in the input unit, and frequencies in MHz. For a Container, use the actual variable and axis names rather than treating these examples as defaults.
 
-## 邊界
+```python
+from zcu_tools.analysis.fluxdep.native import project_labber_spectrum, project_native_spectrum
+from zcu_tools.datafile import Container, read_spectrum_source
 
-Kernel 的 quality 是同次 search 的數值證據，不是接受／拒絕 fit 的政策。GUI 保存它與原始 search cloud；MCP 只摘要 recorded quality，不另算殘差。Stage freshness、草稿與下游失效屬於 GUI app，不在數值 kernel。
+source = read_spectrum_source(path)
+native = (
+    project_native_spectrum(source, variable="signals", device_axis="flux_dev")
+    if isinstance(source, Container)
+    else project_labber_spectrum(source)
+)
+```
 
-本 kernel 不包含 search 診斷圖、plotly/matplotlib export 圖、params.json export，
-也不負責 GUI/ipywidgets lifecycle。Notebook module 與 Qt interactive widget 透過 re-export 或
-thin adapter 使用本 kernel。measure frontend 使用相同數值規則驗證本地 preview 與第二次點擊的提交；按鈕 release 不提交。
-committed state 與 operation 的權威由 measure app service 管理，不在本 kernel。
+### J2: Align the half- and integer-flux lines
+
+[`analyze_flux_pick`](#alignment-and-point-pickers) takes `FluxPickInputs` and `FluxPickState` and returns `FluxPickAnalysis`. Supply confirmed `half` and `integer` positions as floats in native device units. The picker takes GHz, so convert the projected MHz coordinates via [`analysis.spectrum.format_rawdata`](../spectrum.py), whose input frequencies are in Hz.
+
+```python
+from zcu_tools.analysis.fluxdep.line_state import FluxPickInputs, FluxPickState, analyze_flux_pick
+from zcu_tools.analysis.spectrum import format_rawdata
+
+dev_values, freqs_ghz, signals = format_rawdata(
+    native.dev_values, native.freqs_mhz * 1e6, native.signals
+)
+inputs = FluxPickInputs(signals, dev_values, freqs_ghz)
+line_state = FluxPickState(flux_half=half, flux_int=integer)
+alignment = analyze_flux_pick(inputs, line_state)
+```
+
+### J3: Pick points and checkpoint the aligned spectrum
+
+[`analyze_onetone_pick`](#alignment-and-point-pickers) takes `OneToneInputs` and `OneTonePickState` and returns `OneTonePickResult`: paired one-dimensional float arrays in device units and GHz. Use `pick_onetone_state` to fill the state from a prominence threshold. For a TwoTone scan, build `TwoToneInputs(inputs)`, seed with `make_twotone_state(two)`, then use `analyze_twotone_pick(two, two_state)`. That call returns `TwoTonePickResult` with device/GHz points and a normalized background; use `type="TwoTone"` below.
+
+Combine the calibration and points into one [`SpectrumResult`](#per-spectrum-calibration) per scan. Here `name` identifies the scan and `device` identifies the instrument; both are strings. [`dump_spectrums`](#checkpoints) takes a path as `str` and a `dict[str, SpectrumResult]` and returns `None`.
+
+```python
+from zcu_tools.analysis.fluxdep.io import dump_spectrums
+from zcu_tools.analysis.fluxdep.models import SpectrumResult
+from zcu_tools.analysis.fluxdep.onetone import OneToneInputs, analyze_onetone_pick, pick_onetone_state
+from zcu_tools.simulate import value2flux
+
+one = OneToneInputs(inputs)
+picked = analyze_onetone_pick(one, pick_onetone_state(one, threshold))
+period = alignment.flux_period
+origin = alignment.flux_half
+aligned: SpectrumResult = {
+    "type": "OneTone",
+    "offset": value2flux(0.0, origin, period),
+    "period": period,
+    "device": device,
+    "unit": native.unit,
+    "spectrum": {
+        "dev_values": dev_values,
+        "fluxs": value2flux(dev_values, origin, period),
+        "freqs": freqs_ghz,
+        "signals": signals,
+    },
+    "points": {
+        "dev_values": picked.dev_values,
+        "fluxs": value2flux(picked.dev_values, origin, period),
+        "freqs": picked.freqs,
+    },
+}
+spectrums = {name: aligned}
+dump_spectrums(checkpoint, spectrums)
+```
+
+### J4: Search the database
+
+[`search_database`](#database-search) takes paired one-dimensional float arrays in reduced flux and GHz, the database path as `str`, a `TransitionDict`, and `ParamBounds` with three GHz intervals. It returns a `DatabaseSearchResult`. Supply your `transitions` and the `(minimum, maximum)` pairs `ej_range`, `ec_range`, and `el_range`. For example, `{"transitions": [(0, 1)]}` tests the fundamental transition only. If picks are empty, revisit J3 before searching.
+
+```python
+import numpy as np
+from zcu_tools.analysis.fluxdep.search import ParamBounds, search_database
+
+bounds = ParamBounds(EJ=ej_range, EC=ec_range, EL=el_range)
+fluxs = np.concatenate([scan["points"]["fluxs"] for scan in spectrums.values()])
+freqs = np.concatenate([scan["points"]["freqs"] for scan in spectrums.values()])
+result = search_database(fluxs, freqs, database, transitions, bounds)
+```
+
+### J5: Inspect the fit
+
+[`fit_model_energies`](#transition-and-model-inputs) takes the winning `tuple[float, float, float]` in GHz, a reduced-flux grid, and a sequence of transition sets. It returns a float array with one row of absolute GHz energies per grid sample. [`render_fit_figure`](../../plotting/fluxdep/README.md#fit-overlay) takes that grid and energy array, the aligned spectra, and the fit observations. It draws onto the supplied `Figure` and returns `None`. Use the original, unfolded observations in the same order as the search result. Search internally folds flux modulo one.
+
+```python
+from matplotlib.figure import Figure
+from zcu_tools.analysis.fluxdep.models import fit_model_energies
+from zcu_tools.plotting.fluxdep.fit import render_fit_figure
+
+t_fluxs = np.linspace(float(aligned["spectrum"]["fluxs"].min()), float(aligned["spectrum"]["fluxs"].max()), 301)
+energies = fit_model_energies(result.params, t_fluxs, [transitions])
+fig = Figure(figsize=(8, 5))
+render_fit_figure(
+    fig, spectrums, t_fluxs, energies, transitions, fluxs, freqs,
+    r_f=transitions.get("r_f"), sample_f=transitions.get("sample_f"),
+    device_axis=name, attribution=result,
+)
+fig.savefig("fit.png")
+```
+
+Use the overlay and `result.quality` to review the evidence. If you also need the observed/predicted frequency comparison and candidate distance plots, pass `result` to [`make_search_diagnostic_figure`](../../plotting/fluxdep/README.md#search-diagnostics).
+
+### J6: Filter points and refit
+
+[`analyze_cross_selection`](#cross-spectrum-filtering) takes `CrossSelectionInputs` and `CrossSelectionState` and returns a `CrossSelectionResult` with the full cloud and a boolean keep mask. Supply finite `flux_bound` and `freq_bound` as increasing `tuple[float, float]` enclosing the cloud. With no interactive display, pass an empty background tuple. Supply `keep_mask` as your reviewed one-dimensional NumPy boolean mask in the same order as `fluxs` and `freqs`. Do not use the outlier flag as an automatic rejection rule.
+
+```python
+from zcu_tools.analysis.fluxdep.cross_selection import (
+    CrossSelectionInputs,
+    analyze_cross_selection,
+    make_cross_selection_state,
+)
+
+cloud = CrossSelectionInputs(fluxs, freqs, (), flux_bound, freq_bound)
+selection = make_cross_selection_state(cloud, selected=keep_mask)
+filtered = analyze_cross_selection(cloud, selection)
+fit_fluxs = filtered.fluxs[filtered.selected]
+fit_freqs = filtered.freqs[filtered.selected]
+```
+
+If the mask changes the fit inputs, run J4 and J5 again with `fit_fluxs` and `fit_freqs`. Reuse J4's search call, not the two lines that rebuild the unfiltered cloud. Use the new search result and the same filtered observations for the overlay. An empty keep mask is valid for filtering but leaves nothing to fit.
+
+### Export the accepted fit
+
+[Open the project entry and select a fluxonium component](#script-export). In this example `project_root` is a `Path` and `entry_name` and `component` are strings. Register the lab's component types once per process. [`fluxonium_components`](../../gui/app/analysis_project/core.py) takes a `ParameterDocument` and returns the eligible names as `tuple[str, ...]`. Pass the scan that supplies the alignment, the accepted GHz parameter tuple, and the lab's [planner and flux context provider](../../../../zcu_lab/README.md#lab-組裝與註冊) to [`export_fluxdep_fit`](../../gui/app/fluxdep/core.py). It returns a `FitExportReceipt`.
+
+```python
+from zcu_lab.assembly import lab_definitions
+from zcu_tools.gui.app.analysis_project.core import fluxonium_components
+from zcu_tools.gui.app.fluxdep.core import export_fluxdep_fit, require_export_unit
+from zcu_tools.resources.entry import ResultEntry, snapshot
+from zcu_tools.resources.entry.registry import component_registry
+
+lab = lab_definitions()
+lab.register_components(component_registry)
+entry = ResultEntry.open(
+    entry_name, result_root=project_root / "result", database_root=project_root / "Database"
+)
+if component not in fluxonium_components(snapshot(entry.parameters())):
+    raise ValueError(f"Choose a fluxonium component: {component!r}")
+
+require_export_unit(
+    entry, component, aligned,
+    planner=lab.fluxdep_export_planner,
+    flux_context_provider=lab.component_flux_context_provider,
+)
+receipt = export_fluxdep_fit(
+    entry, component, result.params, name, aligned,
+    planner=lab.fluxdep_export_planner,
+    flux_context_provider=lab.component_flux_context_provider,
+)
+```
+
+## Spectrum projection
+
+[`analysis.fluxdep.native.project_native_spectrum`](native.py) takes a loaded `Container` and explicit `variable` and `device_axis` keywords. The variable must be a two-dimensional complex array. Its two real one-dimensional axes must match its shape; even complex axes with zero imaginary parts are rejected. The frequency unit must be Hz, kHz, MHz, or GHz. The function returns MHz and leaves the device unit unchanged. It does not read files or infer the variable, axis, or instrument. Invalid choices list all variables and their axes and units.
+
+[`analysis.fluxdep.native.project_labber_spectrum`](native.py) takes `LabberData` and returns the same device-major `NativeSpectrum`, with MHz and device unit `"native"`. Labber's default order is frequency-major, with the device as its inner axis. Pass `transpose=True` for legacy files with the two axes exchanged. `analysis.spectrum` owns [`SpectrumData` and `format_rawdata`](../spectrum.py): the latter converts Hz to GHz and reverses descending axes together with their signal rows or columns.
+
+## Alignment and point pickers
+
+The same numerical rules serve scripts, Notebook, and Qt. Qt adapters translate events and draw in their own containers.
+
+- [`line_state`](line_state.py) owns the Qt-free line positions, read-only inputs, folding of initial lines, moves and swaps, mirror loss, and auto-alignment candidates. `analyze_flux_pick` checks the final separation and returns a device-axis period equal to twice the absolute line spacing. It does not change inputs. This state does not track the active line gesture, preview, or Figure.
+- [`line_picker.TwoLinePicker`](line_picker.py) is the Notebook Matplotlib picker. [`gui.app.measure.flux_pick_frontend`](../../gui/app/measure/flux_pick_frontend.py) borrows its local artists and timer and calls `show_state` to redraw committed state. `onetone=True` changes the main background to dip depth, not the projection used for alignment and mirror loss.
+- [`onetone`](onetone.py) finds the frequency of maximum dispersion, smooths its slice, and detects peaks. `OneToneInputs` captures the spectrum and read-only preprocessing; `OneTonePickState` stores the threshold and complete index set. `analyze_onetone_pick` validates indices and allows an empty selection. It does not sort or calibrate the native device/GHz result; `gui.app.fluxdep.services.alignment.PointsService` does that for the app.
+- [`twotone`](twotone.py) captures a read-only spectrum, validates detector settings and tools, and uses detached mask transitions. `analyze_twotone_pick` returns points sorted by native device value. `project_twotone_pick` reports added and removed points and mask changes. It can use a previous snapshot to show an Undo inverse without modifying restored state.
+- [`processing`](processing.py) owns real projection and normalization, two-dimensional peak detection, downsampling, and mirror difference. `onetone_background` computes dip depth as the largest smoothed magnitude minus each smoothed sample and supplies percentile color limits. Resonator dips draw dark under `gray_r`. The Qt spectrum preview, `TwoLinePicker`, and the [OneTone pick and spectrum renderers](../../plotting/fluxdep/README.md#picker-and-spectrum-renderers) use this function. Keeping it in analysis lets the picker use it without importing plotting.
+
+## Per-spectrum calibration
+
+[`models.SpectrumResult`](models.py) pairs a raw `SpectrumData` and a `PointsData` with the scan's affine map: reduced flux equals `offset + device_value / period`. The period is signed and nonzero; J2 returns a positive span for the dataset alignment. `device` and `unit` give the instrument identity and axis unit. Optional `device_snapshot` entries hold fixed acquisition scalars and units, not additional terms to add to that map.
+
+## Checkpoints
+
+[`io.dump_spectrums` and `io.load_spectrums`](io.py) only write and read version 2 of the HDF5 spectrum collection. They preserve raw and point arrays. Each named group carries offset, signed period, device, and unit as attributes, with an optional `type` attribute and optional scalar/unit device snapshot. For an older file, run the explicit migration `python -m migrations.upgrade_spectrums`; see the [v2 format and restore rules](../../../../docs/storage-format-history/fluxdep-spectrums-v2.md). This collection is not the canonical [Experiment Data File](../../datafile/README.md).
+
+## Database search
+
+[`search.search_database`](search.py) reads a precomputed fluxonium HDF5 database and uses exact search with lower-bound pruning. Its `DatabaseSearchResult` carries the best scaled EJ/EC/EL in GHz, score, per-entry distances and scales, inputs, and predicted frequencies. A pruned entry retains its distance lower bound and a NaN scale.
+
+The result includes `transition_indices`, absolute GHz `residuals`, and an `outlier_mask`. `quality` reports mean residual, outlier count and threshold, plus each compiled transition's count, mean and maximum. Ties go to the first compiled transition. Unused transitions stay in order with mean and maximum set to `None`. An outlier has a residual strictly greater than three times the mean; all-zero residuals give no outliers.
+
+Pass `SearchExecution(cancel_requested=...)` to supply a worker-safe predicate. A true result at a checkpoint raises `SearchCancelled` without a partial result. An in-flight HDF5 or Numba call can delay the checkpoint; there is no fixed delay guarantee. Separately, a `KeyboardInterrupt` during exact scanning can return the best candidate so far with a warning.
+
+[`gui.app.fluxdep.database.read_fluxdep_database_info`](../../gui/app/fluxdep/database.py) owns metadata reads. It returns parameter ranges and energy table dimensions without loading energy values. `gui.app.fluxdep.services.fit` uses it for input validation. The direct HDF5 operations in `analysis.fluxdep.search` and `analysis.fluxdep.io` remain boundary debt, not part of the generic datafile contract. See [ADR-0080〈獨立性〉](../../../../docs/adr/0080-datafile-generic-container.md#獨立性) and [ADR-0072〈模組定位〉](../../../../docs/adr/0072-module-boundaries.md#模組定位).
+
+## Transition and model inputs
+
+[`models`](models.py) owns `TransitionDict`, `energy2linearform(energies, transitions)`, and `energy2transition(energies, transitions)`. Both functions take an energy array shaped `(N_flux, M_levels)` and transition definitions. The first returns linear scale coefficients `(B, C)`. The second returns transition frequencies in GHz and their labels. Both and `search_models.compile_transitions` share `validate_transition_frequencies`: nonempty sideband categories require `r_f`, and nonempty mirror categories require `sample_f`, even when `r_f` is set. Empty categories require neither.
+
+[`search_models`](search_models.py) compiles transitions; [`search_njit`](search_njit.py) runs the numerical search. `transition_requires_levels` checks category syntax and tells you if you need the DB level count. Nonempty pairs and dynamic categories, even empty ones, need it. Empty base categories and an empty mapping do not. `validate_transition_levels` follows the compiler's category order. It rejects unknown categories, dynamic orders outside `2..M-1`, and level indices outside `0..M-1`.
+
+`count_max_evals` computes the simulation's required level count from nonempty pair maxima plus one and dynamic orders plus one. Empty categories don't increase it. `models.fit_model_energies` uses that count with a minimum of 15 levels for both script and GUI overlays. The physical solver belongs to `simulate.fluxonium`. Notebook [`fit_spectrum`](../../notebook/analysis/fluxdep/README.md) owns least-squares fitting and also uses `count_max_evals`.
+
+## Cross-spectrum filtering
+
+[`cross_selection`](cross_selection.py) captures a reduced-flux/GHz cloud and read-only backgrounds. Brush operations work on the full mask before deterministic downsampling on normalized joint bounds. Cloud indices preserve distinct points at identical coordinates. `project_cross_selection` can show an Undo inverse from a previous snapshot without changing committed state.
+
+[`selection`](selection.py) and [`stroke`](stroke.py) share normalized brush geometry for grid masks and joint clouds. `stroke` owns the complete sampling budget and the `BrushTool` and `BrushStroke` types used by TwoTone and cross-spectrum filtering. The detector, brush radius, and cross-spectrum distance ranges come from domain constants shared by the numerical validators and the GUI command schemas.
+
+## Script export
+
+[ADR-0072〈分析 app 的 entry/component owner〉](../../../../docs/adr/0072-module-boundaries.md#分析-app-的-entrycomponent-owner) assigns the headless app rules to two `core` modules. `gui.app.analysis_project.core.fluxonium_components` identifies the fluxonium kind family. `gui.app.fluxdep.core.require_export_unit` checks the planner's written device unit without converting units or writing files. `gui.app.fluxdep.core.export_fluxdep_fit` writes the predictor when possible, the declared global fields, then the ledger event. Its receipt reports separate predictor and calibration outcomes. Check the [export docstrings](../../gui/app/fluxdep/core.py) for skip conditions, validation, and partial writes on failure. The exporter does not check GUI freshness or accept a fit for you.
+
+## Frontend boundaries
+
+Search returns numerical evidence for one run, not an accept/reject decision. `gui.app.fluxdep.services.fit` preserves the recorded quality and original search cloud. The [Fluxdep app](../../gui/app/fluxdep/README.md) owns stage freshness, drafts, and downstream invalidation. In Measure, `gui.app.measure.flux_pick_frontend.FluxPickFrontend` uses the same rules for preview and the second click that places the line. Button release does not commit in that frontend. The Measure app service owns committed state and the operation.
+
+The kernel does not handle GUI or ipywidgets lifetimes, build diagnostic or export figures, or write Notebook `params.json`. Notebook and Qt use re-exports or thin adapters. See [`plotting.fluxdep`](../../plotting/fluxdep/README.md) for native diagnostic figures and [Notebook fluxdep](../../notebook/analysis/fluxdep/README.md) for Notebook-specific workflows. [ADR-0075〈L3 跨實驗整合分析〉](../../../../docs/adr/0075-agent-interface-layers.md#l3-跨實驗整合分析) describes why scripts call the library directly.
