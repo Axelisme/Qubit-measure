@@ -36,17 +36,15 @@ from zcu_tools.experiment.native_persistence import device_snapshot_from_contain
 from zcu_tools.gui.app.analysis_project.native import NativeSpectrumSelection
 from zcu_tools.gui.app.fluxdep.core import (
     ComponentFluxProvider,
-    component_flux_context,
-)
-from zcu_tools.gui.app.fluxdep.export_plan import (
     ExportPlanner,
-    require_alignment_export_unit,
+    component_flux_context,
+    require_export_unit,
 )
 from zcu_tools.gui.app.fluxdep.state import (
-    AlignmentPublication,
     FluxDepState,
     SpectrumEntry,
     SpecType,
+    spectrum_result_from_entry,
 )
 from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputError
 from zcu_tools.simulate import value2flux
@@ -253,6 +251,7 @@ class LoadService:
                 "Processed spectrum names already exist: " + ", ".join(conflicts),
                 reason_code="spectrum_name_conflict",
             )
+        target = self._state.project
         entries: list[SpectrumEntry] = []
         for name, result in spectrums.items():
             spec_type: SpecType = (
@@ -283,15 +282,14 @@ class LoadService:
                 points_completed=True,
                 alignment_seeded=True,
             )
-            require_alignment_export_unit(
-                self._state.project,
-                self._export_planner,
-                self._flux_context_provider,
-                AlignmentPublication(
-                    entry.flux_half, entry.flux_int, entry.flux_period
-                ),
-                entry.unit,
-            )
+            if target is not None and self._export_planner is not None:
+                require_export_unit(
+                    target.resource,
+                    target.component,
+                    spectrum_result_from_entry(entry),
+                    planner=self._export_planner,
+                    flux_context_provider=self._flux_context_provider,
+                )
             entries.append(entry)
         names: list[str] = []
         for entry in entries:

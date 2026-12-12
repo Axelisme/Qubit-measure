@@ -5,8 +5,7 @@ from typing import Protocol
 
 from zcu_tools.resources.entry.registry import ComponentRegistry
 
-from .core import ComponentFluxProvider
-from .export_plan import ExportPlanner
+from .core import ComponentFluxProvider, ExportPlanner
 
 
 class FluxDepGuiLab(Protocol):

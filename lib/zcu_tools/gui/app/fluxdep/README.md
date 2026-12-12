@@ -56,10 +56,10 @@ Alias 缺失或錯誤時，OK 保持停用，直到使用者明示選擇。
 先呼叫 lab registrar，再依 `AnalysisSelection` 開啟 target。`FluxDepGuiLab` 宣告 component
 註冊、export planner 與 flux context provider；框架不 import lab。
 
-Export params… 先判定是否能寫 predictor v2。可寫時輸出 `predictors/<component>.json`。
-接著經 `entry.parameters()` 更新 global 宣告的 EJ／EC／EL 與注入 planner 提出的校準欄位，最後追加 analysis ledger。
-`export_plan.ExportPlanner` 接收 detached component 與 app owner 的 `AlignmentPublication`，包含 aligned native integer／half／period，
-回傳 component-relative scalar writes 及 `flux_writeback`。未接 planner 時，export 在輸出前拒絕。
+Export params… 由 `FitService.export_params_receipt` 檢查 fit state，再呼叫 `gui.app.fluxdep.core.export_fluxdep_fit`。
+Helper 可寫 predictor v2 時先輸出 `predictors/<component>.json`，接著更新 global 宣告的 EJ／EC／EL 與 planner 提出的校準欄位，最後追加 analysis ledger。
+`core.ExportPlanner` 接收 detached component 與對齊後的 `SpectrumResult`，
+回傳 component-relative scalar writes 及 `flux_writeback`。未接 planner 時，GUI 在輸出前拒絕。
 Framework 經注入的 ComponentFluxContext 取得 frame，不解讀 lab 的 flux 區塊。
 Snapshot scalar 在載入時由 device owner 投影，export 不讀 live device。
 
@@ -70,7 +70,7 @@ Operator 必須確認 `flux_dev` 是這批資料的被掃儀器，app 不從 sna
 缺 `flux_dev` 時跳過 component period，但仍寫 EJ／EC／EL 與 ledger，predictor 另依來源與 snapshot 判定。
 P1 只在 component receipt 為 written 時核對單位。目標取 planner 的 receipt.device，
 將掃描軸單位與 context.units 中該儀器的單位精確比較，缺 key 視為 native。
-對齊發布前與 processed collection 整批載入前，也用真實 alignment 查詢同一 planner，核對 written receipt 指名儀器的單位，讓不符在擬合前報錯。
+對齊發布前與 processed collection 整批載入前，`core.require_export_unit` 用對齊後的 `SpectrumResult` 查詢同一 planner，核對 written receipt 指名儀器的單位。
 不以 context.default_device 或資料的 device 代替 receipt.device。未開 target、未設定 planner 或 skipped receipt 不增加限制。
 不符時保留原 State 與版本，不發布事件，指名儀器與兩個單位，不換算、不解析 component 或 plan.fields。Export 仍在任何輸出前重查。
 Predictor skipped 或 frame=None 不取消單位相符的合法 P1。
@@ -81,7 +81,7 @@ GUI status 以 `flux_writeback` 的結果呈現 component P1。
 無效名稱或擬合點在 planner 拒絕，不猜 device 或補值。
 
 Predictor 寫 `zcu.predictor` v2，params 只有 EJ／EC／EL。
-`flux.period` 第一台是光譜明示的被掃儀器，period 取 `2*abs(integer-half)` 正值。
+`flux.period` 第一台是光譜明示的被掃儀器，period 取 `SpectrumResult.period` 的絕對值。
 其他 periods 與符號抄 component frame，不套 P1 的被掃方向規則。
 `offset = 0.5 - half / fitted_period - Σ(other_value / other_period)`。
 被掃儀器的 period 與 unit 取掃描軸，只用 half，不重加 snapshot 值或核對其 snapshot unit。
@@ -179,7 +179,7 @@ Processed restore 是採點後的 checkpoint，包含零點完成譜。
 Export 保存所有已採點，Filter 遮罩留在 Session。
 Export 不變更分析資料或版本。失敗保留已成功的輸出，後續清理由 caller 決定。
 
-[Load service](services/load.py) · [Export service](services/export.py) · [匯出收據](services/fit.py)
+[Load service](services/load.py) · [Export service](services/export.py) · [匯出收據](core.py)
 
 ## Known limitations
 

@@ -112,11 +112,6 @@ class AnalysisTarget:
             selection.component
         )
 
-    @property
-    def predictor_path(self) -> Path:
-        """Predictor JSON destination for the selected component; creates nothing."""
-        return self.resource.predictors_path / f"{self.component}.json"
-
 
 def require_target(target: AnalysisTarget | None) -> AnalysisTarget:
     """Return the opened target, or reject an analysis write with no_entry."""

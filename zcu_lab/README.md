@@ -27,7 +27,7 @@ Alias 各自保存在 global 與 point 的 `aliases.yaml`，缺檔為空表，�
 | `recipes` | `recipes.RECIPES`，供 measure MCP 列出與執行 recipe |
 | `catalog_reload_policy` | Measure 擁有的 `CatalogReloadPolicy`，描述 source packages、reload／preserved 模組與 catalog module |
 | `logging_namespaces` | 額外 logger namespace tuple，交給 GUI launcher |
-| `fluxdep_export_planner` | `fluxdep_export.plan_fluxdep_export`，產生 fitted alignment points 的元件寫回提案 |
+| `fluxdep_export_planner` | `fluxdep_export.plan_fluxdep_export`，依對齊後 `SpectrumResult.period` 的絕對值提出元件寫回 |
 | `component_flux_context_provider` | `component_flux.component_flux_context`，投影元件 flux frame 與預設裝置 |
 
 Source package 路徑由 `zcu_lab.__file__` 與 `zcu_tools.__file__` 推得。

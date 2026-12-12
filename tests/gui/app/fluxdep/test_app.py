@@ -60,7 +60,8 @@ def test_lab_registration_precedes_target_open_and_supplies_analysis_policies(
         ctrl.state.set_fit_result((5.0, 1.2, 0.4))
         receipt = ctrl.export_params_receipt()
         assert receipt.flux_writeback.status == "skipped"
-        assert receipt.savepath == str(target.predictor_path)
+        assert receipt.savepath is not None
+        assert Path(receipt.savepath).is_file()
 
 
 def test_empty_selection_leaves_fluxdep_unopened(qapp, tmp_path: Path) -> None:
