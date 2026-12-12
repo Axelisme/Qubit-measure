@@ -1,4 +1,4 @@
-"""Expression namespaces use fixed aliases and never legacy bare-role shorthand."""
+"""Expressions keep concrete paths separate from fixed alias bindings."""
 
 import pytest
 from zcu_tools.gui.session.context_types import DocumentSetRef

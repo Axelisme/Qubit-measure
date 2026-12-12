@@ -36,7 +36,7 @@ Point 清單只投影 `general.description`。可用性看 `parameters.yaml` 能
 
 ### Alias 的工作焦點
 
-元件與 device 使用同一張[有序 alias 表](../../resources/entry/README.md#global-與-point-alias-表)。`ContextService` 開 entry 時裝 global 表，選取或建立 point 時裝該 point 的表，clear 時清空。不從 global 回退、不自填缺檔、空表或空列。GUI 也不走 Notebook 的 focus/via 推論，不預查 kind 或裝置可用性。`zcu_tools.resources.entry.aliases.AliasValue` 是 rows、YAML、事件、remote 和 Run metadata 共用的值型別。
+元件與 device 使用同一張[有序 alias 表](../../resources/entry/README.md#global-與-point-alias-表)。`ContextService` 開 entry 時裝 global 表，選取或建立 point 時裝該 point 的表，clear 時清空。不從 global 回退、不自填缺檔、空表或空列。GUI 解析 alias 時不預查 kind 或裝置可用性。`zcu_tools.resources.entry.aliases.AliasValue` 是 rows、YAML、事件、remote 和 Run metadata 共用的值型別。
 
 `zcu_tools.resources.entry.alias_table.AliasTable` 擁有[整表語法與查值](../../resources/entry/README.md#aliastable)。GUI 入口透過 `zcu_tools.gui.session.aliases.build_alias_table` 依原順序建表，並透過 `alias_input_errors` 只將 `AliasSyntaxError` 轉為 `zcu_tools.gui.expected_error.InvalidInputError`，`reason_code="alias_invalid"`。格式、I/O 和查值錯不混入這項轉譯。Measure GUI 和 MCP 沿用相同分類。
 
