@@ -25,10 +25,8 @@ from zcu_tools.gui.app.measure.adapter import (
     AnalyzeRequest,
 )
 from zcu_tools.gui.app.measure.artifacts import LayoutPlanner, SaveStatus
-from zcu_tools.gui.app.measure.interactive_flux_pick import (
-    FluxPickParams,
-    FluxPickResult,
-)
+from zcu_tools.gui.app.measure.core import FluxPickResult
+from zcu_tools.gui.app.measure.flux_pick_plugin import FluxPickParams
 from zcu_tools.gui.app.measure.services.analyze import AnalyzeService
 from zcu_tools.gui.app.measure.services.pane_commit import commit_analysis, commit_run
 from zcu_tools.gui.app.measure.state import AnalysisPaneState, RunPaneState, State

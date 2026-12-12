@@ -23,8 +23,8 @@ from qtpy.QtWidgets import (
 
 from zcu_tools.analysis.fluxdep.line_picker import TwoLinePicker
 from zcu_tools.analysis.fluxdep.line_state import FluxPickState
+from zcu_tools.gui.app.measure.core import FluxPickResult
 from zcu_tools.gui.app.measure.flux_pick_plugin import FluxPickPlugin
-from zcu_tools.gui.app.measure.interactive_flux_pick import FluxPickResult
 from zcu_tools.gui.app.measure.ui.figure_tile import FigureTileCanvas
 from zcu_tools.gui.app.measure.ui.interactive_frontend import (
     InteractiveFrontend,

@@ -1,13 +1,8 @@
-"""Result and analyze-params types shared by the measure flux-dependence adapters."""
+"""Qt-free types shared by Measure and its external callers."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-
-
-@dataclass
-class FluxPickParams:
-    """Empty analysis parameter carrier; the caller fixes the display projection."""
 
 
 @dataclass
