@@ -59,7 +59,7 @@ GUI 沿用同一個批次 watcher 監看作用中目錄，選 point 時也監看
 
 `gui.session` 用 opener 另開候選 `AliasFile`，不在已安裝的物件上 refresh。`AliasFile` 只驗檔案格式。開 entry、切 point 時，`gui.session` 延後回報語法錯誤。Strict reload 時，`gui.session` 呼叫 `resources.entry.AliasTable` 驗證候選的語法。格式與語法都通過才一起換上檔案物件與表，再發布 fact。失敗時兩者都不變。原地 refresh 會讓物件先換上新內容，session 卻保留舊表。
 
-**依據。** 2026-11-17，使用者追認這項代裁，並選擇維持語法 owner 不搬到 resources：「四筆追認，0154 選 A」。使用者 2026-12-12 裁定把 alias 語法與解析移到 `resources.entry.AliasTable`，取代當時的 owner 選擇。Notebook 存檔要與 GUI 使用同一份 alias 語法驗證與解析，而 notebook 不能 import `gui`。重讀仍由 `gui.session` 開啟、驗證與安裝候選。見 [ADR-0063〈Global 與 point alias 表〉](0063-persistence-ownership.md#global-與-point-alias-表)。
+**依據。** 使用者 2026-12-12 裁定，取代 [2026-11-17 維持語法 owner 在 `gui.session` 的裁定](../discussions/2026-11-17-alias-file-cached-observation.md#後記)。Notebook 存檔要與 GUI 使用同一份 alias 語法驗證與解析，但 notebook 不能 import `gui`。重讀仍由 `gui.session` 開啟、驗證與安裝候選。見 [ADR-0063〈Global 與 point alias 表〉](0063-persistence-ownership.md#global-與-point-alias-表)。原始討論未入庫。
 
 非作用中 global 組的外部 reload 只發布 file status，不推進 active content version。Inspect 明確寫 global 時，owner 先更新 cache 與 revision，再發布非作用中通知。它不冒充外部 reload，也不改作用中 point 或既有 capture。
 

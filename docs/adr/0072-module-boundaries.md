@@ -175,7 +175,7 @@ GUI 為 writeback 檢查有限值或整理摘要不算分析。發布前 `summar
 
 **例子。** `live_line(ax)` 掛在指定 axes，作者在 decorator 本體回傳 `line.set(xs, signals)` 的 changed artists。Show 前只修改 artists，不 refresh 或載入 ipympl。後續 `fig.show()` 或 `finish(present=True)` 呈現最新圖。Lifetime、deepcopy、artist 歸屬、refresh 及失敗行為見[原生 matplotlib 更新](../../lib/zcu_tools/plotting/README.md#原生-matplotlib-更新)；其他 live 工具和資料格式見 [lab 的即時圖工具](../../zcu_lab/v2/README.md#即時圖工具)。
 
-**邊界。** Lab helper 在 caller thread 更新，不建圖、不加標籤或標題、不 refresh、不 present，也不綁 Plots lifetime。Helper 與 decorator 不登記 axes 或檢查佔用；共用 axes 由作者協調 artists、autoscale 和色階。混合回傳只 refresh 已呈現的圖；外來圖即使未呈現也拒絕。Notebook／Qt host 的 refresh 前提不變。Fluxdep 的非均勻底圖由其私有 renderer 處理，不依賴 lab 工具；Singleshot 專屬分類圖留在 lab，Amp／Len Rabi 的 joint-fit 診斷圖由各自的 lab core 擁有，數值 owner 不搬動。[GE 模型 histogram](../../lib/zcu_tools/experiment/README.md#ge-模型診斷) 由 experiment 的 `fitting_ge_and_plot` 繪製，不屬於 Rabi joint-fit 診斷圖移入 lab 的範圍。獨立 liveplot plotter／backend、reference marker、錄影以及 LiveUpdate、字串圖名 draw 和舊 helper 均不再使用。依賴仍為 lab → plotting，由 C8、C15、C16 保護。
+**邊界。** Lab helper 在 caller thread 更新，不建圖、不加標籤或標題、不 refresh、不 present，也不綁 Plots lifetime。Helper 與 decorator 不登記 axes 或檢查佔用；共用 axes 由作者協調 artists、autoscale 和色階。混合回傳只 refresh 已呈現的圖；外來圖即使未呈現也拒絕。Notebook／Qt host 的 refresh 前提不變。Fluxdep 的非均勻底圖由專用 renderer `plotting.fluxdep.fit.plot_spectrum_backgrounds` 處理，不依賴 lab 工具；Singleshot 專屬分類圖留在 lab，Amp／Len Rabi 的 joint-fit 診斷圖由各自的 lab core 擁有，數值 owner 不搬動。[GE 模型 histogram](../../lib/zcu_tools/experiment/README.md#ge-模型診斷) 由 experiment 的 `fitting_ge_and_plot` 繪製，不屬於 Rabi joint-fit 診斷圖移入 lab 的範圍。獨立 liveplot plotter／backend、reference marker、錄影以及 LiveUpdate、字串圖名 draw 和舊 helper 均不再使用。依賴仍為 lab → plotting，由 C8、C15、C16 保護。
 
 **依據。** 2026-10-24，使用者：「框架與機制留在lib可以，live_line的定位應該是工具，可按需求擴充，但放在lib裡很難改。以及liveplot模塊應該可以考慮刪除，我以為plotting已經取代他了。」2026-10-30，使用者：「畫圖採用建議，但名字叫live不太好懂」、「@plots.on_plot_thread好了，隱藏執行線程的機制資訊可能在某些時候造成難以發現的bug」和「我也傾向後者，live_line只是本地執行緒的」。2026-11-01，全實驗完成 owner 更新和 lab helper 遷移。原裁決未附入庫討論，見 Git `8ba70ea3b`、`0a56d4bac` 與 `f44a7c8e9`。
 
@@ -350,9 +350,9 @@ Adapter 的 writeback 只從 Run／Load capture 解析 `$mux.resonators` 和成�
 - 由 lab 注入 fluxonium kind pattern。兩個 app 的啟動、lab 組裝與腳本匯出都得多傳一項共用判斷。
 - 把 alias 表也放在分析 app 的 `core`。Notebook 不能匯入 GUI，因而無法共用持久化所需的語法。
 
-**依據。** 2026-10-20，原裁決記為「新增 gui/app/analysis_project/ 共用過渡 owner」。2026-10-20，使用者：「1B可以，2要，3讓migrations裡支援遷移，工具本身不兼容」。2026-10-23，使用者：「fluxdep／dispersive 維持 fluxonium 專用」。Native 光譜的分工由 advisor 於 2026-10-27 依同日授權「C也是，可以直接派」代裁，未見使用者覆核這項分工的紀錄。原裁決未附入庫討論，見 Git `e9b408317`、`be108f5d2`、`257e8cc3a`。
+**依據。** 使用者 2026-10-20 裁定先建立 `gui.app.analysis_project` 作為共用過渡 owner。使用者 2026-10-23 裁定元件範圍。Native 光譜的舊分工由 advisor 於 2026-10-27 代裁，使用者當時未覆核。原始討論未入庫，見 Git `e9b408317`、`be108f5d2`、`257e8cc3a`。
 
-使用者 2026-12-12 裁定由 `datafile` 讀取 native source，取代 `gui.app.analysis_project` 的讀取分工。使用者在選擇把讀檔下移能力模組時說：「一致性與架構紀律很重要」。原始討論未入庫。
+使用者 2026-12-12 裁定，取代 2026-10-27 由 `gui.app.analysis_project` 讀取 native source 的分工。使用者提出理由：「一致性與架構紀律很重要」。原始討論未入庫。
 
 ### Device snapshot 標量的解讀 owner
 

@@ -34,7 +34,7 @@ Qt canvas attachment、backend 選擇、`analysis.fluxdep.line_picker.TwoLinePic
 
 ## Search diagnostics
 
-[`make_search_diagnostic_figure(result)`](search_diagnostic.py) 從 `zcu_tools.plotting.fluxdep` 匯入。它接收已完成的 [`DatabaseSearchResult`](../../analysis/fluxdep/README.md#database-search)，回傳原生 Agg `Figure`。圖上有觀測與預測頻率，及逐參數的距離散點（包含剪枝項目的距離下界）。Constrained layout 在每次 draw 依當下 canvas 排版，使 Qt resize 後標題及各子圖的軸標籤不擠進鄰圖。
+[`make_search_diagnostic_figure(result)`](search_diagnostic.py) 從 `zcu_tools.plotting.fluxdep` 匯入。它接收已完成的 [`DatabaseSearchResult`](../../analysis/fluxdep/README.md#database-search)，回傳原生 Agg `Figure`。圖上對照觀測與預測頻率，並逐參數畫出有 scale 的組合及其距離。剪枝組合的距離下界只影響 y 軸範圍，不畫成點。Constrained layout 在每次 draw 依當下 canvas 排版，使 Qt resize 後標題及各子圖的軸標籤不擠進鄰圖。
 
 Builder 不接受 fit、不保存圖。GUI 將圖以名稱登記到自己的 `Plots`；Notebook 用 `display` 呈現一般 Figure。
 
