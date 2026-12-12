@@ -30,7 +30,7 @@ ADR 宣告 package 之間的依賴方向時，同時在 `.importlinter` 建立�
 原則：模擬器（`simulate`）是封閉的子模塊，不 import `zcu_tools` 其他 package；具體裝置模型由使用方經聲明介面提供，見 [ADR-0072](0072-module-boundaries.md#模擬器是封閉的子模塊模型由使用方聲明)。
 原則：拿掉 `SimulationAcquireMixin`，Program 不留任何模擬邏輯、參數或型別，見 [ADR-0072〈真實 acquire 與模擬邊界〉](0072-module-boundaries.md#真實-acquire-與模擬邊界)。環境工廠與呼叫者的清理責任見[獨立模擬的組裝與清理](0072-module-boundaries.md#獨立模擬的組裝與清理)。
 
-- [0072 — 模組定位與依賴邊界](0072-module-boundaries.md)：Package 定位、依賴方向、各實驗獨立取數與 analysis 小摘要契約，依賴方向由 `.importlinter` 檢查。
+- [0072 — 模組定位與依賴邊界](0072-module-boundaries.md)：Package 定位與 import 限制，包括[中性物件如何選能力模組或 app `core`](0072-module-boundaries.md#模組定位)。也規範各實驗獨立取數與 analysis 小摘要。
 
 ## Concurrency / Lifecycle
 
@@ -131,6 +131,7 @@ ADR 宣告 package 之間的依賴方向時，同時在 `.importlinter` 建立�
 原則：預設選路可以讓快場景多付一筆有上限的固定成本，換慢場景大幅加速；沒被採用時超過 main 的 1.2 倍才回報，見 [ADR-0078](0078-evolution-module-boundary.md#用快場景的小幅變慢換慢場景的大幅加速)。
 原則：kernel 的量測場景只有一段，重複就是同一段接 N 次，見 [ADR-0078](0078-evolution-module-boundary.md#每個-kernel-的量測場景只有一段)。
 原則：場景照約化參數軸宣告覆蓋，不為個別實驗加專屬場景，見 [ADR-0078](0078-evolution-module-boundary.md#場景覆蓋靠約化的參數空間)。
+原則：family Pareto 的預設集合是長期共用的特徵場景庫，每列用物理量宣告、照物理覆蓋選列，數值檔進 git，見 [ADR-0078](0078-evolution-module-boundary.md#pareto-預設集合是共用特徵場景庫)。
 原則：量測 agent 以量測取得初值與裁定；模擬器真值只在使用者為 debug 明確授權時讀，數字記為 debug 對照，見 [模擬環境草稿](draft/simulation-environments.md#固定訊號契約與重現)。
 原則：ADC 擁有 `t−τ` 的 ADC 時間至裝置時間的換算；planner 逐窗以裝置時間和 block interval 配對，最後相交 block 為 owner。grid 與投影時間不移動。同 ADC、同 owner 的有場事件使用各窗交集 blocks 的 pulse 聯集（designer 代裁，使用者未覆核），見 [ADR-0078](0078-evolution-module-boundary.md#ftf-讀出窗依裝置時間配對)。
 原則：FTF Stop 採合作式檢查點，正常參數下以相鄰檢查區段 5 秒內作放點依據，不設硬上限或延遲 gate，見 [ADR-0078](0078-evolution-module-boundary.md#ftf-stop-用合作式檢查點設計上-5-秒內)。

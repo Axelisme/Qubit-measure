@@ -13,12 +13,12 @@ from zcu_tools.gui.app.measure.registry import Registry
 from zcu_tools.gui.app.measure.services.form_contracts import CfgPreconditionError
 from zcu_tools.gui.app.measure.services.load import LoadDataError
 from zcu_tools.gui.form_adapter import Form, FormContext
-from zcu_tools.gui.session.aliases import AliasRow
 from zcu_tools.gui.session.context_types import (
     CommandOrigin,
     EntryRequest,
     PointCreateRequest,
 )
+from zcu_tools.resources.entry.alias_table import AliasRow
 
 from tests.experiment._saving_support import SavingCfg, SavingResult
 from tests.gui._context_reads import capture_focus

@@ -1,82 +1,73 @@
-# `zcu_tools.plotting.fluxdep` — Fluxdep diagnostic figures
+# `zcu_tools.plotting.fluxdep`
 
-**讀者：** framework-dev。通量頻譜搜尋與選點診斷圖的 builder 契約。
+**讀者：** framework-dev。用分析結果建立可保存的 Matplotlib 圖，或在 Qt 與 Notebook 共用 renderer。
 
-`make_search_diagnostic_figure(result)` accepts the completed `DatabaseSearchResult`
-from [`analysis.fluxdep.search`](../../analysis/fluxdep/README.md) and returns a
-native Matplotlib `Figure` with an Agg canvas. It draws the observed and predicted frequencies,
-plus per-parameter distance scatter (including lower bounds for pruned entries).
-The figure uses constrained layout, so each draw re-fits it to the current canvas:
-after a Qt resize the title and every subplot's axis labels stay clear of the
-neighbouring subplots. It does not register with pyplot, present, or accept/save the result. Notebook and
-GUI adapters choose when to show and retain it. GUI adopts the named figure into
-its explicit Plots owner; Notebook publishes the ordinary figure with display.
+## 快速開始：把已發布的譜畫成圖
 
-`pick.make_flux_pick_figure(inputs, state, *, onetone=False)` returns a separate native Figure with
-an Agg canvas for an accepted device-axis selection. It reuses `TwoLinePicker`
-rendering without pyplot registration, display, widgets, or figure adoption;
-`onetone=True` gives a OneTone spectrum the sample picker's background. The
-caller owns naming, presentation and release. Numerical validation stays in the
-shared analysis kernel. `pick.configure_flux_pick_axes(figure)` supplies the
-coordinate-grid presentation shared by the fluxdep Qt preview and native output,
-without changing analysis state or canvas ownership.
+用 [`make_spectrum_figure`](#picker-and-spectrum-renderers) 畫原始譜。以下用一張小型 TwoTone 譜，不需要 GUI、對齊結果或取點。
 
-`onetone.OneTonePickPlot` projects captured OneTone inputs and committed peak
-indices onto device/GHz and normalized-amplitude panels. The Qt OneTone view and
-`make_onetone_pick_figure` share its layout and reusable artists. The builder
-returns a separate Agg Figure; projecting onto a supplied GUI Figure does not
-change its canvas. Neither path commits threshold or selection state.
-Its background is `analysis.fluxdep.processing.onetone_background` (smoothed
-magnitude subtracted from its maximum, with percentile colour limits), so
-resonator dips draw dark under `gray_r`. The fluxdep GUI result preview, the
-OneTone line picker and both OneTone PNGs (line pick and spectrum) call the same
-function, so every OneTone view shares one background. It lives in analysis
-because `TwoLinePicker` needs it and analysis cannot import plotting.
+```python
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
-`twotone.TwoTonePickPlot` 把 `TwoTonePickView` 畫在原生 device／GHz 座標。
-Qt、Notebook 與 `make_twotone_pick_figure` 共用畫法，接收 `TwoTonePickDisplay`。
-`signal` 選擇來源 1 的 |z| 或來源 2 的 S。S 頻率兩端沒有數值的格子留白。
-灰階預設下限是門檻減一半突出度，上限是門檻。低於下限全白，從下限的淺灰漸變至上限的黑色。
-突出度不為正時，兩端都設為門檻，底圖只畫白與黑。門檻或突出度無法算出時，沿用等待結果時的 0–1 灰階範圍。`value_range` 可指定不同的上下限。
-來源 1 用橙色，來源 2 用藍色，各可隱藏。`show_points=False` 暫時隱藏所有點與增減標記。
-Show erased area 疊出已擦除的格子，關閉 Show origin 則讓選區外的底圖留白。
-Show changes 畫點位增減與上一筆的掃掠範圍，`show_pointer` 畫尚未提交的筆刷範圍。
-顯示更新保留原本的座標視窗。`make_twotone_pick_figure` 計算投影並回傳獨立的 Agg Figure，
-可傳入 previous snapshot 顯示 Undo 的差異。兩種用法都不提交狀態或接管 Qt canvas。
+import numpy as np
+from zcu_tools.plotting.fluxdep.spectrum import make_spectrum_figure
 
-`cross_selection.CrossSelectionPlot` shares calibrated flux/GHz rendering between
-Qt and `make_cross_selection_figure`. Background cells follow sample centers,
-including descending/nonuniform axes. Kept/dropped points, optional index-based
-changes and the stroke's brush band use the captured joint bounds; drags and
-the title behave as in the TwoTone renderer.
-Native output owns a separate Agg canvas; rendering preserves the supplied canvas.
+raw = {
+    "dev_values": np.array([0.0, 1.0]),
+    "fluxs": np.array([0.0, 0.5]),
+    "freqs": np.array([4.0, 5.0]),
+    "signals": np.array([[1 + 0j, 2 + 0j], [3 + 0j, 4 + 0j]]),
+}
+empty = np.empty(0)
+points = {"dev_values": empty, "fluxs": empty, "freqs": empty}
+figure = make_spectrum_figure(raw, points, alignment=None, onetone=False)
+with TemporaryDirectory() as directory:
+    figure.savefig(Path(directory) / "spectrum.png")
+```
 
-`spectrum.make_spectrum_figure` renders a published raw spectrum in native
-device/GHz axes, with optional committed half/integer lines and sampled points.
-`onetone` selects the OneTone dip-depth background; TwoTone draws `|signals|`.
-It returns an independent Agg Figure without opening an interactive session.
-The GUI RPC owner captures the published data and encodes the PNG; MCP decides
-when to request this evidence.
+## Figure 與 owner
 
-`brush.BrushBand` draws the region a normalized-radius brush covers along a
-stroke: one compound path of the circle at every vertex and the strip between
-consecutive vertices, filled once under the nonzero rule. It follows the
-circle-per-sample geometry of `analysis.fluxdep.stroke`, so the band shows what
-the stroke will select or erase.
+這個 package 將既有分析資料畫成 Figure，不提交數值狀態。獨立 builder 回傳 Agg Figure，不登記 pyplot manager 或開視窗。接收 Figure 的 renderer 保留該圖的 canvas。呼叫端負責命名、呈現、保存及釋放。見 [ADR-0072〈模組定位〉](../../../../docs/adr/0072-module-boundaries.md#模組定位) 與 [`plotting.Plots`](../README.md#操作與呈現)。
 
-`palette` holds the shared point colours for fluxdep Qt pickers and
-previews as well as notebook and MCP PNGs. TwoTone sources use orange and blue
-from the detector panel. Selection feedback uses Okabe–Ito colours: Kept/Current orange, Added
-blue hollow circles, Removed reddish-purple crosses, Dropped grey and the brush
-sky blue. `transition_color(i)` cycles the eight Okabe–Ito colours for the fit's
-compiled transitions, so Show's model lines and attributed points match. Half/integer flux lines use `HALF_FLUX_COLOR`/`INTEGER_FLUX_COLOR`
-from `analysis.fluxdep.line_picker`, the line picker's own red and blue, in
-pickers, previews and the spectrum PNG.
+Qt canvas attachment、backend 選擇、`analysis.fluxdep.line_picker.TwoLinePicker` 的互動手勢與分析狀態不屬於本 package。匯入根 package `zcu_tools.plotting` 不會載入此處的 renderer。
 
-OneTone and TwoTone share this package's private sample-centered background
-renderer. It keeps descending and nonuniform coordinates with their signal data;
-it does not depend on lab live tools or a standalone liveplot backend.
+## Search diagnostics
 
-This package does not own Qt canvas attachment, backend selection, interactive
-`TwoLinePicker` gestures, or analysis state. Importing the root `plotting` package
-does not load this renderer.
+[`make_search_diagnostic_figure(result)`](search_diagnostic.py) 從 `zcu_tools.plotting.fluxdep` 匯入。它接收已完成的 [`DatabaseSearchResult`](../../analysis/fluxdep/README.md#database-search)，回傳原生 Agg `Figure`。圖上對照觀測與預測頻率，並逐參數畫出有 scale 的組合及其距離。剪枝組合的距離下界只影響 y 軸範圍，不畫成點。Constrained layout 在每次 draw 依當下 canvas 排版，使 Qt resize 後標題及各子圖的軸標籤不擠進鄰圖。
+
+Builder 不接受 fit、不保存圖。GUI 將圖以名稱登記到自己的 `Plots`；Notebook 用 `display` 呈現一般 Figure。
+
+## Fit overlay
+
+[`fit.render_fit_figure`](fit.py) 清空呼叫端提供的 Figure，再畫對齊的 `Mapping[str, SpectrumResult]`、預算能譜的模型線與採樣點。呼叫端擁有 canvas，可用 `savefig` 保存。傳 `device_axis` 指定哪張譜的校準用於上方裝置軸；省略就不畫。用 `attribution` 傳入同序的搜尋結果，讓歸因點和模型線共用顏色。參數與回傳型別見[腳本 J5](../../analysis/fluxdep/README.md#j5-inspect-the-fit)，可選參數與錯誤見 docstring。
+
+同一模組的 `FitDisplay` 只指定顯示範圍、參考頻率線或顯示的 transitions，不改搜尋結果。`derive_auto_limits` 用背景、點和參考頻率線估計範圍；`plot_spectrum_backgrounds` 和 `plot_model_lines` 在呼叫端的 Axes 畫共用圖層。只顯示部分躍遷時，用完整 transitions 定義模型線顏色，選擇不影響 fit 的歸因。
+
+## Picker and spectrum renderers
+
+| 要畫的資料 | 從 `zcu_tools.plotting.fluxdep` 下匯入 | 契約 |
+| --- | --- | --- |
+| 已接受的對齊 | [`pick.make_flux_pick_figure(inputs, state, *, onetone=False)`](pick.py) | 重用 `TwoLinePicker` 繪製，建立獨立 Agg Figure，不建立 widget，也不登記或接管 Figure。`onetone=True` 使用 OneTone 取點背景。數值驗證留給 analysis。 |
+| OneTone 峰值 | [`onetone.OneTonePickPlot`、`onetone.make_onetone_pick_figure`](onetone.py) | 在 device/GHz 與正規化振幅面板投影擷取的譜及已提交的峰值索引。Qt view 與獨立 Agg builder 共用版面和可重用 artists，不提交 threshold 或 selection。 |
+| TwoTone 取點 | [`twotone.TwoTonePickPlot`、`twotone.make_twotone_pick_figure`](twotone.py) | Qt、Notebook 與獨立 builder 共用 renderer，用 `TwoTonePickView` 畫原生 device/GHz 座標的目前點、可選 mask 與點位差量。Builder 計算 projection 並建獨立 Agg Figure，可傳 `previous` 呈現 Undo。 |
+| 跨譜篩選 | [`cross_selection.CrossSelectionPlot`、`cross_selection.make_cross_selection_figure`](cross_selection.py) | 用共用 renderer 畫校準後的 flux/GHz cloud。保留／剔除點、可選的索引差量和筆刷帶採擷取時的 joint bounds。Builder 回獨立 Agg Figure。 |
+| 已發布的原始譜 | [`spectrum.make_spectrum_figure`](spectrum.py) | 在原生 device/GHz 座標畫譜，可加上已提交的半整數／整數線與取樣點。OneTone 畫 dip 深度，TwoTone 畫 `\|signals\|`。回獨立 Agg Figure，不開互動 session。 |
+
+`pick.configure_flux_pick_axes(figure)` 提供 Qt preview 和獨立輸出的共用座標格線，不改狀態或 canvas 歸屬。各 builder 的輸入、參數與例外細節見連結中的 docstring。
+
+OneTone preview、取點與頻譜圖的 dip 背景由 [`analysis.fluxdep.processing.onetone_background`](../../analysis/fluxdep/README.md#alignment-and-point-pickers) 計算。OneTone 與 TwoTone picker 共用本 package 私有的 sample-centered 背景 renderer。跨譜背景也依樣本中心排列。遞減或非均勻座標保留和 signal 的對應，不依賴 lab live 工具或獨立 liveplot backend。
+
+TwoTone 與跨譜 renderer 用 [`brush.BrushBand`](brush.py) 畫最近一次 stroke 掃過的整條帶。`show_pointer` 用同樣方式畫未提交的 drag。TwoTone 更新保留目前的座標視窗，並為會折行的兩行標題預留空間。跨譜 renderer 每次更新都重排版面並折行。BrushBand 用同一條 compound path 包含每個頂點的圓及相鄰頂點間的帶，再以 nonzero rule 填滿一次。圓取樣幾何與 [`analysis.fluxdep.stroke`](../../analysis/fluxdep/stroke.py) 一致，顯示的是會選取或擦除的區域。
+
+### TwoTone 顯示選項
+
+[`TwoTonePickDisplay`](twotone.py) 的 `signal` 切換來源 1 的 |z| 或來源 2 的 S。S 在頻率兩端沒有數值的格子留白。灰階預設下限為門檻減一半突出度，上限為門檻。低於下限全白，其餘從下限的淺灰漸變至上限的黑色。突出度不為正時，兩端都設為門檻，底圖只畫白與黑。門檻或突出度無法算出時，使用等待結果時的 0–1 範圍。傳入 `value_range` 可指定上下限。
+
+兩個來源的點可分開隱藏。`show_points=False` 隱藏所有點及增減標記。Show erased area 疊出擦除格子，關閉 Show origin 則讓選區外的底圖留白。Show changes 畫點位增減與上一筆的筆刷帶。這些選項不更動分析狀態。
+
+## Point and transition colors
+
+[`plotting.fluxdep.palette`](palette.py) 為 Qt picker、preview 與 Notebook 共用 Okabe–Ito 色盤，讓有紅綠色覺障礙的讀者也能分辨。保留或目前點用橘色，新增用藍色空心圓，移除用紅紫色叉號，剔除用灰色，筆刷用天藍色。TwoTone 的來源點用偵測面板的色彩，來源 1 為橙色，來源 2 為藍色。
+
+`transition_color(index)` 依編譯次序循環使用八色，使 J5 模型線與歸因點顏色一致。半整數與整數 flux 線在 picker、preview 及頻譜 PNG 分別用 [`analysis.fluxdep.line_picker`](../../analysis/fluxdep/line_picker.py) 的 `HALF_FLUX_COLOR`（紅）和 `INTEGER_FLUX_COLOR`（藍）。

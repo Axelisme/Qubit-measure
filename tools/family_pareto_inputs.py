@@ -63,6 +63,14 @@ class Scene:
 
 
 @dataclass(frozen=True)
+class SceneLocation:
+    """Absolute paths to the frozen index and numeric cache used to load a scene."""
+
+    index: Path
+    scene_cache: Path
+
+
+@dataclass(frozen=True)
 class Input:
     """Stable producer declaration; build returns a fresh owned Scene each time.
 
@@ -73,7 +81,9 @@ class Input:
     belongs to the reference producer's caller.
     companions_by_target replaces companions for listed targets, including an
     empty tuple to pin a target alone. Empty declarations retain the original
-    single-family synthetic protocol. None of these fields changes physics.
+    single-family synthetic protocol. location is the local read origin for
+    diagnostics, or None for an unindexed declaration. It is never frozen.
+    None of these fields changes physics.
     """
 
     name: str
@@ -87,6 +97,7 @@ class Input:
     manifest: dict[str, object] = field(default_factory=dict)
     category: str = "synthetic"
     companions_by_target: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    location: SceneLocation | None = None
 
     def companions_for(self, target: str) -> tuple[str, ...]:
         """Return the target override, or shared companions when absent."""
@@ -117,13 +128,21 @@ def read_inputs(indexes: Sequence[Path], scene_cache: Path) -> list[Input]:
         records = read_scene_records(scene_cache, (entry for _, entry in entries))
     except FileNotFoundError as error:
         raise missing_scene_command(error, scene_cache) from error
-    return [input_from_record(record) for record in records]
+    return [
+        input_from_record(
+            record, location=SceneLocation(path.absolute(), scene_cache.absolute())
+        )
+        for (path, _), record in zip(entries, records, strict=True)
+    ]
 
 
-def input_from_record(record: FrozenRecord) -> Input:
+def input_from_record(
+    record: FrozenRecord, *, location: SceneLocation | None = None
+) -> Input:
     """Decode one codec record's tools metadata, without building a source.
 
     Return an Input whose build creates a fresh caller-owned Scene and history.
+    An optional location identifies where the record was read, not its identity.
     Missing or invalid tools declarations fail through their typed decoder.
     The record's numeric content has already been validated by its codec owner.
     """
@@ -136,6 +155,7 @@ def input_from_record(record: FrozenRecord) -> Input:
             **metadata,
             "name": record.name,
             "build": partial(_read_scene, record, families),
+            "location": location,
         }
     )
 

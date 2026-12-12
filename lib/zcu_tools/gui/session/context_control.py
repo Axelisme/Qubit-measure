@@ -10,7 +10,6 @@ if TYPE_CHECKING:
 
     from zcu_tools.cfg_model import ModuleSpec, WaveformSpec
     from zcu_tools.format_version import YamlMap, YamlValue
-    from zcu_tools.gui.session.aliases import AliasRow
     from zcu_tools.gui.session.context_types import (
         ContextSourceBinding,
         DocumentSetRef,
@@ -23,6 +22,7 @@ if TYPE_CHECKING:
     )
     from zcu_tools.gui.session.types import DocumentSetCapture, RoleBinding
     from zcu_tools.gui.session.value_lookup import ScalarValue, ValueInfo
+    from zcu_tools.resources.entry.alias_table import AliasRow
     from zcu_tools.resources.entry.ledger_models import JsonObject
     from zcu_tools.resources.entry.schema import ParameterDocument
     from zcu_tools.resources.entry.storage import StorageBinding

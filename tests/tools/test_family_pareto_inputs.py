@@ -27,7 +27,7 @@ def test_default_selection_checks_required_names_before_reading_only_pareto_payl
         physical = physical_input(scene.source, scene.batch)
     cache = tmp_path / "scenes"
     paths = (tmp_path / "first.index.json", tmp_path / "second.index.json")
-    names = sorted(family_pareto.PARETO_DEFAULT_NAMES)
+    names = ("workload-a", "workload-b")
     records = [
         FrozenRecord(name, physical, {"reason": "fixture", "expected_families": ["t4"]})
         for name in names
@@ -40,15 +40,16 @@ def test_default_selection_checks_required_names_before_reading_only_pareto_payl
         entries = [write_scene_record(cache, record) for record in records]
     write_frozen_index(paths[0], entries)
     write_frozen_index(paths[1], (extra,))
-    # Default path discovery has no path override; substitute only that I/O boundary.
+    # Substitute the default selection fixture, not the checkout's data or paths.
     monkeypatch.setattr(family_pareto, "scene_index_paths", lambda index: paths)
+    monkeypatch.setattr(family_pareto, "PARETO_DEFAULT_NAMES", frozenset(names))
 
     if missing_default:
         with pytest.raises(ValueError, match=f"Missing Pareto default.*{names[0]}"):
             family_pareto.select_inputs(scene_cache=cache)
     else:
         selected = family_pareto.select_inputs(scene_cache=cache)
-        assert [item.input.name for item in selected] == names
+        assert tuple(item.input.name for item in selected) == names
         assert [
             FrozenIndexEntry.from_record(item.record) for item in selected
         ] == entries

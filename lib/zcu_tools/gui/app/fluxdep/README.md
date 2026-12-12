@@ -1,194 +1,185 @@
-# `zcu_tools.gui.app.fluxdep` flux-dependence analysis GUI
+# Flux-dependence analysis
 
-**讀者：** framework-dev。通量頻譜分析 GUI 的狀態、互動與搜尋分工。
+**讀者：** framework-dev、operator、agent。開啟本機能譜分析 GUI，或從腳本使用同一套匯出與 component flux context。
 
-本 package 包含本機 GUI app、state、services 與 UI。Import path 固定為
-`zcu_tools.gui.app.fluxdep.*`。Agent 做分析時直接呼叫 lib 的分析工具，見 [ADR-0075](../../../../../docs/adr/0075-agent-interface-layers.md#l3-跨實驗整合分析)。
+## Quick start
 
-## Module purpose
+在 repo 根目錄啟動本機 GUI。它不開啟控制 socket。
 
-獨立的分析型 GUI，承接 `notebook_md/analysis/fluxdep_fit.md` 的 fluxonium 能譜擬合
-流程。**領域層獨立於 measure-gui**：自己的 state / services /
-互動 widget，不使用 measure-gui 的實驗或量測 session。事件共用
-`gui/event_bus` 的 `BaseEventBus` 與 `BasePayload`；各 app 擁有自己的
-domain state、版本表與背景工作。
+```bash
+python -m apps.fluxdep
+```
 
-這是獨立於 measure-gui 的可選分析工具。
+用 **Project…** [選擇既有 entry 與元件](../analysis_project/README.md#fluxonium-元件與分析目標)。也可以在啟動時使用[共用 CLI 選項](../analysis_project/README.md#cli-options)。在 Spectra 載入 HDF5，依[分析步驟](#譜集合與分析步驟)對齊、採點與搜尋。用 **Export params…** [寫入擬合結果](#entry-and-export)。
 
-## Pipeline
+腳本不啟動 GUI，也不經 MCP，見 [ADR-0075](../../../../../docs/adr/0075-agent-interface-layers.md#l3-跨實驗整合分析)。用[分析工具](../../../analysis/fluxdep/README.md)取得對齊後的 `SpectrumResult` 和 GHz 的擬合參數。從 `zcu_tools.gui.app.fluxdep.core` 匯入 [`export_fluxdep_fit`](#export_fluxdep_fit)，傳入既有 `ResultEntry` 與 lab 的 [`ExportPlanner`](#exportplanner) 和 [`ComponentFluxProvider`](#componentfluxprovider)：
 
-分析步驟可反覆執行。資料依賴是對齊 → 採樣 → Filter → fit。
+```python
+from zcu_tools.analysis.fluxdep.models import SpectrumResult
+from zcu_tools.gui.app.fluxdep.core import (
+    ComponentFluxProvider,
+    ExportPlanner,
+    FitExportReceipt,
+    export_fluxdep_fit,
+)
+from zcu_tools.resources.entry import ResultEntry
 
-| 階段 | GUI 元件 |
+
+def write_fit(
+    entry: ResultEntry,
+    component: str,
+    params: tuple[float, float, float],
+    spectrum_name: str,
+    aligned: SpectrumResult,
+    *,
+    planner: ExportPlanner,
+    provider: ComponentFluxProvider,
+) -> FitExportReceipt:
+    return export_fluxdep_fit(
+        entry, component, params, spectrum_name, aligned,
+        planner=planner, flux_context_provider=provider,
+    )
+```
+
+## Learn
+
+### 譜集合與分析步驟
+
+Fluxdep 用一個可反覆處理的譜集合接續 [Notebook 的能譜分析流程](../../../../../notebook_md/analysis/fluxdep_fit.md)。它是獨立於 Measure 的可選工具，不使用量測 session、平行 Run tabs、SoC、live device、reps 或 sweep。GUI 只在預先計算的資料庫中搜尋，不執行 Notebook 的 SciPy `fit_spectrum`。
+
+| 階段 | 操作與產物 |
 | --- | --- |
-| J1 資料可用性 | Spectra 的載入對話框與頻譜預覽 |
-| J2 對齊 | Spectra → Align 的 LinePicker |
-| J3 採樣 | Spectra → Sample 的 OneTone slider 或帶擦除筆刷的 TwoTone 自動選點 |
-| J4 躍遷假設與搜尋 | Fit → Search 的資料庫、參數範圍與 transitions 表單 |
-| J5 驗收 | Fit → Show 的結果疊圖與診斷圖 |
-| J6 剔除 | Fit → Filter 的跨譜選取器 |
+| J1 資料可用性 | 在 Spectra 載入並預覽 OneTone 或 TwoTone HDF5。 |
+| J2 對齊 | 在 Spectra → Align 用 LinePicker 定線。每張譜保有 `flux_half`、`flux_int` 與 `flux_period`，可讓另一張譜繼承。 |
+| J3 採樣 | 在 Spectra → Sample 用 OneTone slider，或從 TwoTone 自動起點用筆刷調整選區。 |
+| J6 剔除 | 在 Fit → Filter 用跨譜 Selector 設定每張譜的遮罩和 `min_distance`。 |
+| J4 躍遷假設與搜尋 | 在 Fit → Search 指定資料庫、參數範圍及 transitions，以採樣及篩選的點搜尋 EJ／EC／EL。 |
+| J5 驗收 | 在 Fit → Show 看結果疊圖，配合 Search 頁的診斷圖判讀。工具驗證通過不等於物理校準正確。 |
 
-```
-載入 hdf5 spectrum(OneTone/TwoTone)
-  → 定線(LinePicker)       → flux_half / flux_int / flux_period(per-spectrum, 可繼承)
-  → 選點（OneTone slider／TwoTone 自動起點＋筆刷） → 每張譜的標註點
-  → [累積多張 spectrum 進集合]
-  → 跨譜篩選(Selector)     → 每張譜的 Filter 遮罩 + min_distance
-  → 匯出 spectrums.hdf5
-  → 搜資料庫(FitPanel) → (EJ,EC,EL) + 視覺化 + 診斷圖 → 匯出 component predictor 與 global
-```
+步驟間直接傳資料。可在同一集合累積多張譜、覆做上游步驟、[保存採點 checkpoint](#採點-checkpoint)，並[匯出搜尋結果](#entry-and-export)。
 
-與 measure 的根本差異（為何領域全新寫、不套 adapter/tab/run）：fluxdep 是
-**單一 pipeline session**（spectrum 集合），不是平行多 tab；步驟間直接傳資料、
-可反覆重做；不碰硬體（無 soc/device/reps/sweep）。
+### TwoTone 採點
 
-**只做 search，不做 scipy fit**（fit_spectrum 留在 notebook，未移植）。
+打開 J3 時，整張譜已選取。背景投影用預設參數找點，筆刷預設 Erase。擦除只改選區，不會讓合併時淘汰的點補上。調整任一來源的 NFA 或門檻會將該來源的突出度重設為門檻減去雜訊水準。主執行緒驗證並提交參數，背景投影依最新的參數和選區更新畫面。Undo 可還原上一次參數或選區提交，Finish 才發布最新選區的點。
 
-## Entry and export
-
-Project… 使用共用 EntryDialog 開啟 `project_root/result/<entry>`。CLI 使用 `--project-root`、`--entry`、
-`--component`。未指定 component 時，app 解析 global 的 `qubit` alias。
-目標必須是 `qubit/fluxonium` 或其子 kind。共用 owner 回報不存在的 entry/component 或無效的 alias。
-CLI 未指定 entry 時，GUI 保持未開啟。
-Dialog 列出全部合法 component，有效 qubit alias 只作預選。
-Alias 缺失或錯誤時，OK 保持停用，直到使用者明示選擇。
-不建立新條目，不讀舊兩級目錄或 params.json。`FluxDepGuiBehavior(lab, selection)`
-先呼叫 lab registrar，再依 `AnalysisSelection` 開啟 target。`FluxDepGuiLab` 宣告 component
-註冊、export planner 與 flux context provider；框架不 import lab。
-
-Export params… 先判定是否能寫 predictor v2。可寫時輸出 `predictors/<component>.json`。
-接著經 `entry.parameters()` 更新 global 宣告的 EJ／EC／EL 與注入 planner 提出的校準欄位，最後追加 analysis ledger。
-`export_plan.ExportPlanner` 接收 detached component 與 app owner 的 `AlignmentPublication`，包含 aligned native integer／half／period，
-回傳 component-relative scalar writes 及 `flux_writeback`。未接 planner 時，export 在輸出前拒絕。
-Framework 經注入的 ComponentFluxContext 取得 frame，不解讀 lab 的 flux 區塊。
-Snapshot scalar 在載入時由 device owner 投影，export 不讀 live device。
-
-`apps.fluxdep` 注入 [`zcu_lab.fluxdep_export`](../../../../../zcu_lab/fluxdep_export.py) 的規則。
-有 `flux_dev` 時只更新 `flux.period.<flux_dev>` 的大小，保留原方向，首次使用正方向。
-單儀器、多儀器、空 period mapping 與 offset=null 都不改 component offset，其他 periods 也保留。
-Operator 必須確認 `flux_dev` 是這批資料的被掃儀器，app 不從 snapshot 推測來源。
-缺 `flux_dev` 時跳過 component period，但仍寫 EJ／EC／EL 與 ledger，predictor 另依來源與 snapshot 判定。
-P1 只在 component receipt 為 written 時核對單位。目標取 planner 的 receipt.device，
-將掃描軸單位與 context.units 中該儀器的單位精確比較，缺 key 視為 native。
-對齊發布前與 processed collection 整批載入前，也用真實 alignment 查詢同一 planner，核對 written receipt 指名儀器的單位，讓不符在擬合前報錯。
-不以 context.default_device 或資料的 device 代替 receipt.device。未開 target、未設定 planner 或 skipped receipt 不增加限制。
-不符時保留原 State 與版本，不發布事件，指名儀器與兩個單位，不換算、不解析 component 或 plan.fields。Export 仍在任何輸出前重查。
-Predictor skipped 或 frame=None 不取消單位相符的合法 P1。
-GUI status 以 `flux_writeback` 的結果呈現 component P1。
-獨立的 `predictor_writeback` 描述 predictor，兩者均為 written／skipped、目標 device 與原因，不新增 partial。
-資料可能經歷 flux jump，app 對齊不代表目前 component offset。
-只有量測 fluxdep writeback 會另提預設勾選的 offset，扣除其他儀器在 Run snapshot 的貢獻。
-無效名稱或擬合點在 planner 拒絕，不猜 device 或補值。
-
-Predictor 寫 `zcu.predictor` v2，params 只有 EJ／EC／EL。
-`flux.period` 第一台是光譜明示的被掃儀器，period 取 `2*abs(integer-half)` 正值。
-其他 periods 與符號抄 component frame，不套 P1 的被掃方向規則。
-`offset = 0.5 - half / fitted_period - Σ(other_value / other_period)`。
-被掃儀器的 period 與 unit 取掃描軸，只用 half，不重加 snapshot 值或核對其 snapshot unit。
-實際參與反解的其他 scalar unit 須與 frame unit 字串相同，缺 unit 視為 native，native 只等 native。
-`analysis.flux.require_matching_device_unit` 執行共用比對，不換算，錯誤指名儀器與兩個單位。
-Snapshot 缺席的其他儀器貢獻為 0，在場無效則報錯指名。不反解的 skip 路徑不核對未使用的 scalar unit。
-整份 snapshot 未記錄時，只有來源名稱吻合的單儀器 component 可寫 predictor。
-來源名稱不在 component periods、frame=None 未校準或多儀器缺整份 snapshot 時，不寫 predictor。
-此時 savepath 為 null，predictor_writeback 為 skipped，component energies／P1 period 與 ledger 仍寫入。
-已存在的 predictor 不刪除、不覆寫；不可把舊檔當成本次輸出。
-Processed checkpoint 的單儀器 offset 已含當時其他儀器的貢獻，與 predictor 的零輸出 offset 不同。
-沒有來源 run 時 source.run_id 是 null。校正取第一張已對齊的 spectrum，包含零點來源。
-這些檔案依序寫入，不提供跨檔 rollback。中間 spectrum 集合預設寫到
-`<entry>/fluxdep/spectrums.hdf5`。分析不呼叫 Database Save。
-
-## Architecture and owners
-
-分層 `app → Controller(façade) → services → State`。MainWindow 接收使用者操作，
-交給 Controller 協調。
-
-- [`app.py`](app.py) 組裝 controller 與 window；程序組合根位於 `apps/fluxdep.py`，`scripts/app/run_fluxdep_gui.py` 只委派 `main(argv)`。
-- [`state.py`](state.py)： `FluxDepState`（領域容器）。
-- [`analysis_project`](../analysis_project/README.md)：與 dispersive 共用的 entry/component 開啟、qubit alias 預設、kind 驗證、選擇 dialog 與 CLI。
-- [`services/`](services/)： 薄包裝純運算，mutate State。
-  全部 Qt-free、同步、可獨立測。純運算核心複用
-  `zcu_tools.analysis.fluxdep` + `zcu_tools.analysis.spectrum`。
-- [`controller.py`](controller.py)： 命令 façade：持 State + EventBus + service，每動作 mutate
-  State 後 emit 對應事件。service 保持純（不碰 bus），Controller 是協調層。
-  不持有 measure 的 run、硬體 device manager 或多 tab 生命週期。
-- [`interactive.py`](interactive.py)： Qt-free `FluxDepInteractiveOwner` 每張譜保存一份 live 定線／OneTone／TwoTone context 與 Undo，跨譜 Filter 全域一份。GUI controls 使用 `gui.interactive` 的 Actions／Session。
-  OneTone、TwoTone 與跨譜 Filter 的本機控制項直接呼叫型別化 Action，不宣告遠端命令。
-  Active 只決定顯示。切換不退休草稿。
-  Window close dispose 全部 contexts 並 quiesce runner；view detach 不終止 Session。
-- [`event_bus.py`](event_bus.py)： fluxdep 的 payload 型別，掛在共用 `BaseEventBus`
-  （`gui/event_bus`，payload-type-key 訂閱）上；bus 機制共用、payload 定義 per-app。
-
-AnalyzePanel 是 **MainWindow 持有的單例**（第一次進 Fit 頁時建立，切頁只隱藏不銷毀），所有階段狀態保留。
-
-[MainWindow](ui/main_window.py) · [AnalyzePanel](ui/analyze_panel.py) · [FilterStage](ui/filter_stage.py) · [互動 widget](ui/interactive/)
-
-## Boundaries and lifetimes
+右側可捲動面板依序提供訊號處理、來源 1、來源 2、合併和顯示。顯示組可切換 |z| 和 S、輸入灰階範圍或拖曳直方圖上的上下限，也可分開隱藏各來源的點及疊出擦除格子。在譜圖按住右鍵會暫時隱藏所有點。這些顯示選項不改選區、偵測器參數或 Undo 歷史。其他控制項見 [Fluxdep UI](ui/README.md#命令結果與拆除)，直接呼叫偵測器的方法見[腳本 J3](../../../analysis/fluxdep/README.md#twotone-automatic-starting-points)。
 
 ### 領域邊界：不碰 experiment.v2
 
-不 import `experiment.v2`。Native 檔案經 analysis 的公開投影取得陣列與單位。
-`LoadService` 只從同一個 Container 的 metadata，經 `experiment.native_persistence.device_snapshot_from_container` 投影 device snapshot，不要求 provenance 或完整 RunMetadata，
-再向 device 的 `snapshot_scalar_values` 取得 context 指名的 scalar。它不解析 cfg 或 driver settings。
-缺 snapshot 保留 None，已記錄空 snapshot 保留空 mapping。
+Fluxdep 不 import `experiment.v2`。共用的[原始譜讀取與 native 選擇](../analysis_project/README.md#選擇原始光譜)負責開檔、預覽、選變數與軸。`ui.load_dialog.LoadSpectrumDialog` 只加 Type、Inherit 和 alignment overlay。Labber 由 `analysis.fluxdep.native.project_labber_spectrum` 投影，身分保留 `unnamed_device`、單位保留 `native`，不使用 native 的儀器選項。Labber 的 step channel 順序取決於檔案。若預覽軸向對調，使用 **Transpose axes**，它不會覆蓋 native 選擇。
 
-`FluxDepGuiBehavior` 接受組合根注入的 `ComponentFluxProvider`，Controller 同時交給 LoadService 與 FitService。
-共用 `analysis_project.native` 擁有 `NativeSpectrumSelection` 與 `read_spectrum_source`。
-共用 `analysis_project.native_dialog` 擁有 `NativeDeviceChoices` 與 `NativeSpectrumDialog`，
-不取得 component 或 predictor。Fluxdep 的 `ui.load_dialog.LoadSpectrumDialog` 只加 Type、Inherit 與 alignment overlay。
-Native dialog 收集 variable、device_axis、device，只在變數／頻率軸唯一時預選。
-有可用 context 時，儀器選項來自 frame.devices；無 target 或 provider 不可用時，只保留 unnamed_device。
-Provider 錯誤指名 component 與 kind，dialog 顯示錯誤，service 也記錄 placeholder 載入的原因。
-外部 Labber 來源保留 unnamed_device/native，不使用 native 的身分選項。
+Native 的儀器選項來自注入 context 的 `frame.devices`。沒有目標、可用 provider 或有效 frame 時，只能選 `unnamed_device`。`LoadSpectrumDialog` 顯示 provider 錯誤，`services.load.LoadService` 也記錄以 `unnamed_device` 載入時的 provider 錯誤。Context 的契約見 [`component_flux_context`](#component_flux_context)。
 
-Processed collection 只讀寫 spectrums v2。每張譜保存 offset、signed period、儀器身分與選填 snapshot。
-Reload 從 offset/period 算回 half/integer 線，不再加入 snapshot 的儀器貢獻。
-舊 collection 須先用 `python -m migrations.upgrade_spectrums` [離線升級](../../../../../docs/storage-format-history/fluxdep-spectrums-v2.md#明確升級)。
+`LoadService` 從同一個 `Container` 的 metadata 呼叫 `experiment.native_persistence.device_snapshot_from_container`。它只需 device snapshot，不需 provenance 或完整 `RunMetadata`。`device.snapshot_scalar_values` 依 context 指名的儀器投影 scalars，不解析 cfg 或 driver settings。未記錄的 snapshot 保留 `None`，已記錄的空 snapshot 保留空 mapping。
 
-### State 邊界（main-thread 不變式）
+### 採點 checkpoint
 
-所有 State 寫入只在 Qt 主執行緒（沿用 measure 的不變式）。worker（互動 widget 的
-背景計算）不直接寫 State，只經 owner-loop delivery 提供計算結果。
-TwoTone J3 開啟時全選，背景投影用預設參數找點。右側可捲動面板依序提供訊號處理、來源 1、來源 2、合併和顯示。
-兩個來源都可用 NFA 或門檻調整取點；改任一格會將突出度重設為門檻減去雜訊水準。
-主執行緒驗證並提交參數，背景投影依提交後的參數與選區更新畫面。Undo 可還原參數或選區的上一次提交。
-顯示組可以切換 |z| 和 S、輸入灰階範圍或拖曳直方圖上的上下限，也能各自隱藏兩個來源的點及疊出擦除格子。
-在譜圖按住右鍵會暫時隱藏所有點。這些選項只改畫面，不改選區、偵測器參數或 Undo 歷史。
-擦除只改選區，不重跑合併規則來補點。Finish 取最新選區的點並發布。
-自動起點見[分析工具用法](../../../analysis/fluxdep/README.md#j3-自動起點)，面板行為見 [Fluxdep UI](ui/README.md#命令結果與拆除)。
+`services.export.ExportService` 寫入採點後的中間集合，預設路徑是 `<entry>/fluxdep/spectrums.hdf5`。它保留全部已採點，Filter 遮罩留在 Session。匯出不變更分析資料或版本。寫入失敗不回復已完成的輸出，由 caller 決定後續清理。
 
-### 繪圖與分析核心
+`services.load.LoadService` 還原對齊及採點，包括已完成但沒有點的譜。兩個 service 透過 `analysis.fluxdep.io` 只讀寫 spectrums v2。每張譜保存 offset、signed period、儀器身分及選填 snapshot。還原由 offset／period 算回 half／integer 線，不再加入 snapshot 的儀器貢獻。舊 collection 須先用 `python -m migrations.upgrade_spectrums` [離線升級](../../../../../docs/storage-format-history/fluxdep-spectrums-v2.md#明確升級)。
 
-**互動 widget（定線/選點/結果預覽）自持 canvas**。
-**v2 search 診斷圖走共用 plot substrate**（`zcu_tools.gui.plotting`，與 measure 共用）：
-[search kernel](../../../analysis/fluxdep/README.md) 只算數值；
-[診斷圖 builder](../../../plotting/fluxdep/README.md) 回傳原生 Agg Figure。
-診斷圖失敗另報 warning，結果與 export 仍可用。
+### 搜尋、版本與繪圖
 
-### Database search 的 app ownership
+`gui.app.fluxdep.database.read_fluxdep_database_info` 讀 search HDF5 的 ranges、參數表與 energies 維度。它不讀 energy values，也不建 search cache。這是 app 專用的 metadata reader，不是通用 datafile 容器，見 [ADR-0080](../../../../../docs/adr/0080-datafile-generic-container.md)。
 
-`database.py` 擁有 search HDF5 的 metadata reader，讀 ranges、參數表與 energies 維度，不讀 energy values，也不建立 search cache。這是 fluxdep 專用資料，不屬於通用 datafile 容器。
+[`FluxDepState`](state.py) 持有譜集合和 alignment → points → Filter → fit 的版本依賴。上游重新發布時保留 fit 並標為過期。`controller.Controller.set_fit_params` 完整替換資料庫、bounds、transitions、`r_f` 與 `sample_f` 時則清除 fit。`Controller`、[`FitService`](services/fit.py) 與 `FluxDepState` 傳遞 `analysis.fluxdep.search.ParamBounds`，其中 `EJ`、`EC`、`EL` 各有一組 GHz 上下限。Show 顯示過期結果與原因。過期結果的參數無法匯出。
 
-`Controller.search` 的 `FluxDepSearchOwner` 集中 single-flight、版本依賴與 terminal policy。
-State 集中定義 alignment → points → Filter → fit 依賴圖，另納入 spectrum 集合。
-上游發布保留結果並標過期，`set_fit_params(search_db, bounds, transitions, r_f, sample_f)` 的完整 replacement 則清掉結果。`bounds` 重用 analysis owner 的 `ParamBounds(EJ, EC, EL)`，三組上下限以 GHz 表示。Controller、FitService 與 State 轉交同一組 bounds。Show 標示過期結果及原因；匯出過期 params 在 I/O 前拒絕。
-Hide 或 detach 不取消，重新 activate 讀 owner snapshot。
-關窗先拒絕新 search 並提出 cancel，search runner 未 drain 就拒絕關窗，保留 Qt owners 與圖。
+`controller.Controller.search` 的 [`FluxDepSearchOwner`](search.py) 管理同時只跑一個搜尋、版本依賴與終局。Hide 或 detach 不取消搜尋。重新 activate 時，畫面讀取 owner snapshot。關窗先拒絕新搜尋並要求取消。若 search runner 尚未排空，視窗拒絕關閉並保留 Qt owners 與圖。
 
-[Search owner](search.py) · [Fit service](services/fit.py) · [依賴圖與版本](state.py)
+`services.viz.render_fit_result` 與 `services.viz.render_selection_result` 分別接好 J5 與 J6 的 GUI 輸入。`fit_backgrounds`、`derive_fit_auto_limits`、`format_stale_reasons` 也是 state 轉接。背景與模型線共用 [`plotting.fluxdep.fit`](../../../plotting/fluxdep/README.md) 的 `plot_spectrum_backgrounds` 和 `plot_model_lines`，不依賴 lab 的 live 圖工具。能譜計算由 `analysis.fluxdep.models.fit_model_energies` 負責。[搜尋 kernel](../../../analysis/fluxdep/README.md) 只回數值。`plotting.fluxdep.make_search_diagnostic_figure` 產生原生 Agg Figure，GUI 透過與 Measure 共用的 `gui.plotting` 呈現。診斷圖失敗另報警告，搜尋結果仍可用和匯出。
 
-### Checkpoints and export
+### Entry and export
 
-Processed restore 是採點後的 checkpoint，包含零點完成譜。
-Export 保存所有已採點，Filter 遮罩留在 Session。
-Export 不變更分析資料或版本。失敗保留已成功的輸出，後續清理由 caller 決定。
+匯出以[明確選定的分析目標](../analysis_project/README.md#fluxonium-元件與分析目標)為準，不呼叫 Database Save。GUI 的 [`FitService.export_params_receipt`](#fitserviceexport_params_receipt) 把 state 轉成 [`export_fluxdep_fit`](#export_fluxdep_fit) 共用的輸入。腳本已有 `ResultEntry`、元件名稱和對齊譜時，不必建 `AnalysisTarget` 或 GUI 的 `AlignmentPublication`。
 
-[Load service](services/load.py) · [Export service](services/export.py) · [匯出收據](services/fit.py)
+本 app 分開寫 component 的校準及這批資料的 predictor。資料可能有 flux jump，這批資料的對齊不等於目前的 component offset。Standalone app 的 P1 只處理選定儀器的 period。量測 fluxdep writeback 才另提預設勾選的 offset，並扣除其他儀器在 Run snapshot 的貢獻，見 [ADR-0082](../../../../../docs/adr/0082-component-flux-frame.md#量測-fluxdep-writeback-與-app-export-params-分開)。GUI 狀態以 [`FitExportReceipt`](#fitexportreceipt) 的 `flux_writeback` 呈現 P1，另一欄 `predictor_writeback` 只描述 predictor。
 
-## Known limitations
+`apps.fluxdep` 注入 [`zcu_lab.fluxdep_export.plan_fluxdep_export`](../../../../../zcu_lab/fluxdep_export.py)。有 `flux_dev` 時，planner 只把 `flux.period.<flux_dev>` 更新成擬合 period 的大小。它保留原方向，首次使用正方向。單儀器、多儀器、空 period mapping 或 offset 為 `null` 時，均保留原 offset 與其他 periods。操作者須確認 `flux_dev` 就是本批資料的被掃儀器。Planner 不從 snapshot 推測儀器，不補值，拒絕無效名稱或擬合點。沒設 `flux_dev` 時略過 P1，但仍寫能量與 ledger。Predictor 依自己的條件寫入；略過 predictor 或 `frame=None` 不阻止單位相符的 P1。
 
-- **軸轉置取決於 Labber step channel 順序**：要看實際檔案。GUI 的「Transpose axes」toggle 讓 user 從 preview 判斷後交換。
-- **物理校準驗收**：真實資料的工具契約驗證不等於物理校準驗收。校準是否正確仍需另外判讀分析結果與證據。
+### Architecture and owners
 
-## Entry points
+[`app.py`](app.py) 的 `FluxDepGuiBehavior` 組裝 Controller 與 MainWindow，先透過 [`lab.FluxDepGuiLab`](lab.py) 呼叫 registrar，再從 `AnalysisSelection` 開啟目標。`FluxDepGuiLab` 也提供 planner 與 flux context provider，Controller 將 provider 交給 LoadService 與 FitService。Framework 不 import lab。程序的組合根是 [`apps.fluxdep`](../../../../../apps/fluxdep.py)，`scripts/app/run_fluxdep_gui.py` 只委派 `main(argv)`，見 [ADR-0064](../../../../../docs/adr/0064-process-startup.md)。
 
-- `python -m apps.fluxdep`，啟動本機分析 GUI，不開啟控制 socket。
+[`MainWindow`](ui/main_window.py) 把使用者操作交給 [`Controller`](controller.py)。[Services](services/) 是同步、Qt-free 且可獨立呼叫的 state 轉接，不發 bus 事件。純運算共用 `analysis.fluxdep` 與 `analysis.spectrum`。Controller 持有此 app 的 State、services 和 event bus，協調 State 更新後再送事件。[`event_bus.py`](event_bus.py) 定義本 app 的 payload，經 `gui.event_bus.BaseEventBus` 訂閱各 `BasePayload` 子型別。不共用 Measure 的 state、版本或背景工作。
+
+所有 State 寫入都在 Qt 主執行緒。Worker 只經 owner loop 交付計算結果。TwoTone preview completion 只更新呈現，不改 Session 或譜中已提交的採點。定線、選點及結果預覽的[互動 widget](ui/interactive/)各有 canvas。
+
+[`interactive.FluxDepInteractiveOwner`](interactive.py) 對每張譜保存 live 定線、OneTone、TwoTone 的 context 與 Undo，跨譜 Filter 只有一份。OneTone、TwoTone 與 [Filter](ui/filter_stage.py) 的控制項直接呼叫 `gui.interactive` 的型別化 Action 與 Session，不宣告遠端命令。Active 只決定顯示，切換不退休草稿，detach 不中止 Session。窗口接受關閉後才 dispose contexts 並排空互動 runner。MainWindow 首次進入 Fit 頁才建立唯一的 [AnalyzePanelWidget](ui/analyze_panel.py)，切頁只隱藏，保留各階段狀態。
+
+### 中性模組的依賴
+
+依 [ADR-0072](../../../../../docs/adr/0072-module-boundaries.md#分析-app-的-entrycomponent-owner)，`zcu_tools.gui.app.fluxdep.core` 是單一模組，由 `.importlinter` 的 `fluxdep-core-no-gui` 檢查。它不 import Qt binding、GUI state、session、widgets、remote、GUI plotting、GUI 錯誤型別 `gui.expected_error`，或同 app 的其他模組，包括 controller 與 UI。它可以 import [`zcu_tools.gui.app.analysis_project.core`](../analysis_project/README.md#中性模組的依賴) 來驗證合法目標。
+
+## Reference
+
+下列八個匯出定義於 `zcu_tools.gui.app.fluxdep.core`。GUI 與腳本都從此處匯入，不從舊位置匯入。
+
+### `ComponentFluxProvider`
+
+`ComponentFluxProvider = Callable[[ComponentSchema], ComponentFluxContext]`。由 lab 實作這個 callable，解讀 detached global 元件 schema，提供[原始譜選擇](#領域邊界不碰-experimentv2)和[匯出](#entry-and-export)所需的儀器名稱、預設值、單位與 flux frame。框架不解讀 lab 的 flux 欄位，也不讀 live device。
+
+### `component_flux_context`
+
+`component_flux_context(entry: ResultEntry, component: str, provider: ComponentFluxProvider | None) -> ComponentFluxContext` 從 entry 的 global 參數讀元件，交給 provider 取得[儀器與校準資訊](#領域邊界不碰-experimentv2)。它不依 kind 篩元件。元件不存在時先拋出 `ValueError`，不呼叫 provider。沒注入 provider 或 provider 以 `ValueError` 拒絕時，錯誤含元件與 kind。`frame=None` 表示 offset 未校準，不補零值 frame。
+
+### `ExportPlanner`
+
+`ExportPlanner = Callable[[ComponentSchema, SpectrumResult], ComponentExportPlan]`。輸入是 detached global 元件與對齊後的譜。對齊發布和 processed restore 可在還沒有 fit 時呼叫 planner。Planner 不寫檔，不依賴 fit 結果，也不猜儀器名稱或當時的儀器值。無效的校準拋出 `ValueError`。Lab 的[校準決策](#entry-and-export)由此注入。
+
+### `ComponentExportPlan`
+
+`ComponentExportPlan(fields: Mapping[str, float], flux_writeback: FluxWritebackReceipt)` 描述 [P1](#entry-and-export) 提議。`fields` 是 component-relative dotted paths 到 native scalar 的 mapping，不含匯出器負責的 EJ／EC／EL。`flux_writeback` 說明 component 校準是否略過。
+
+### `FluxWritebackReceipt`
+
+`FluxWritebackReceipt(status: Literal["written", "skipped"], device: str | None, reason: str | None)` 是[一次獨立寫回的結果](#entry-and-export)。`written` 要求非空儀器名稱且 `reason=None`。`skipped` 可記已知的目標儀器，並須有非空理由及下一個操作提示。無 `partial`。不合法的組合拋出 `ValueError`。
+
+### `FitExportReceipt`
+
+[`export_fluxdep_fit`](#export_fluxdep_fit) 完成[匯出](#entry-and-export)後回傳 `FitExportReceipt`：
+
+| 欄位 | 意義 |
+| --- | --- |
+| `savepath` | 寫入的 predictor 路徑字串；略過時為 `None`。 |
+| `params` | `(EJ, EC, EL)`，單位 GHz。 |
+| `alignment_from` | 對齊來源的譜名。 |
+| `component` | global 元件名稱。 |
+| `analysis_id` | 新增的 ledger entry ID。 |
+| `flux_writeback`、`predictor_writeback` | 兩份各自為 `FluxWritebackReceipt` 的結果，前者為 component 校準，後者為資料集 predictor。 |
+
+### `require_export_unit`
+
+`require_export_unit(entry: ResultEntry, component: str, spectrum: SpectrumResult, *, planner: ExportPlanner, flux_context_provider: ComponentFluxProvider | None) -> None` 用對齊後的譜[預檢 P1](#entry-and-export)。缺元件或非 fluxonium 時在呼叫 planner 前拋出 `ValueError`。Planner 回報 `skipped` 時不用 provider，正常返回。回報 `written` 時，缺 provider 就拋出 `ValueError`；有 provider 時用 planner 收據的 `device` 查 `context.units`，缺 key 視為 `native`。它不以譜的 `device` 或 `context.default_device` 代替收據上的儀器，也不解析 component 欄位或 `plan.fields`。
+
+單位必須精確相同，`native` 只等於 `native`。`analysis.flux.require_matching_device_unit` 不換算，不相符時拋出指名儀器與兩個單位的 `ValueError`。檢查不擬合、不寫檔。GUI 在對齊發布及 processed collection 整批發布前使用同一個 planner 和此檢查。沒有目標或未設定 planner 時，GUI 不加這項限制。失配時保留原 State 與版本，不發事件。匯出在寫檔前重查。
+
+### `export_fluxdep_fit`
+
+`export_fluxdep_fit(entry: ResultEntry, component: str, params: tuple[float, float, float], alignment_from: str, aligned: SpectrumResult, *, planner: ExportPlanner, flux_context_provider: ComponentFluxProvider | None) -> FitExportReceipt` 寫入[能譜搜尋結果](#entry-and-export)。`params` 是 GHz 的 `(EJ, EC, EL)`。`alignment_from` 記入 ledger 與收據。`aligned` 提供 offset、period、device、unit 和選填 device snapshot。
+
+缺元件或非 fluxonium 時，在規劃前拋出 `ValueError`。有效元件先呼叫 planner，再取 flux context。即使 planner 回報 `skipped`，缺 provider 仍拋出 `ValueError`，不寫檔。Planner／provider 拒絕、使用到的 scalar 無效或單位失配，也在寫檔前報錯。成功時按下列順序寫入：
+
+1. 條件允許時寫 `entry.predictors_path / f"{component}.json"`，即 `predictors/<component>.json`。
+2. 更新 global 中同 kind 已宣告的 EJ／EC／EL 與 planner 提議的校準欄位。
+3. 追加 analysis ledger。
+
+I/O 或 schema 失敗不提供跨檔 rollback 或重試。已完成的寫入保留，不回傳收據。
+
+<details>
+<summary>Predictor 寫入條件與零輸出 offset</summary>
+
+`resources.predictor_file` 擁有 `zcu.predictor` v2。Fluxdep 的 `params` 只有 EJ／EC／EL，未知 `source.run_id` 寫 `null`。`flux.period` 第一台是譜明示的被掃儀器，取 `abs(aligned["period"])` 和掃描軸單位；不套用 P1 對被掃儀器的方向規則。其他儀器保留 component frame 的 signed periods 與單位。
+
+以被掃儀器的 half 與正的 fitted period 反解零輸出 offset：`0.5 - half / fitted_period - Σ(other_value / other_period)`。這不是採點 checkpoint 的單儀器 offset，後者已含採集時其他儀器的貢獻。被掃儀器只用 half，不重加它的 snapshot 值，也不檢查其 snapshot 單位。只檢查反解使用的其他 snapshot scalars，缺席貢獻為零，無效值報錯並指名儀器。缺單位視為 `native`，共用的 `analysis.flux.require_matching_device_unit` 比對字串、不換算。
+
+`frame=None`、來源儀器不在 frame、或多儀器而缺整份 snapshot 時，略過 predictor，不檢查未用的 scalars。沒記錄 snapshot 時，只有同名的單儀器 component 可以寫 predictor。略過不刪、不覆寫現有 predictor，不能把舊檔當成本次產物。收據的 `savepath` 為 `None`，`predictor_writeback` 為 `skipped`；能量、適用的 P1 period 和 ledger 仍可寫入。
+
+</details>
+
+### `FitService.export_params_receipt`
+
+`gui.app.fluxdep.services.fit.FitService.export_params_receipt(self) -> FitExportReceipt` 是[匯出](#entry-and-export)的 GUI 接縫。它在 owner thread 檢查 fit 缺失或過期、缺對齊譜、未開目標和未設定 planner，以 `FailedPreconditionError` 拒絕不符條件的操作。在寫入前選第一張已對齊的譜，包含零點的來源。它將 `target.resource`、`target.component`、fit 參數、譜名及轉換後的譜交給共用匯出器。
+
+### `spectrum_result_from_entry`
+
+`gui.app.fluxdep.state.spectrum_result_from_entry(entry: SpectrumEntry) -> SpectrumResult` 是唯一的 GUI 譜轉接。它由 half 與 signed period 產生 affine mapping，沿用譜與點的陣列，保留已記錄的空 snapshot，省略未記錄的 snapshot。[Checkpoint](#採點-checkpoint)、參數匯出、單位預檢及疊圖皆用這份轉換。

@@ -1103,7 +1103,7 @@ and the original route.
 | [`adiabatic_map`](kernels/adiabatic_map.py), undriven flux transport | `adiabatic` | Preserve ordered populations, integrate dynamical/gauge phases and decay coherences. Requires waveform samples. Quadrature doubles from 4 to 4096 nodes per knot interval until phase-factor change ≤ B/10; overlap < 0.25 forces refinement. This does not check nonadiabatic transitions, degeneracy or crossings. | [`adiabatic_ramp`](../../../../tests/simulate/evolution/contract/accuracy_cases.py) | PASS |
 | <a id="flux-dop853"></a>[`flux_dop853`](kernels/flux_dop853.py), driven continuous flux | `flux` | Integrate full H(flux(t)) with a fixed quantized secular bath per row, stopping at active flux/envelope knots. Requires tones and waveform samples. Local rtol = min(1e-4, 0.03B), atol = min(1e-6, 0.0003B), from the [shared solver](kernels/_dop853.py). | [`continuous_flux`](../../../../tests/simulate/evolution/contract/accuracy_cases.py) | PASS |
 | [`slow_envelope`](kernels/slow_envelope.py), low-carrier constant drive | `slow`, carrier magnitude strictly below 30 MHz | Nonzero carriers use midpoint-held full Hamiltonians with Strang bath half-steps, default 20 holds per period. Dissipative DC uses the exact constant Lindblad channel without splitting, storing O(M⁴) complex values for M levels. Bath-free DC uses one unitary. Dispatch and kernel guard share the strict absolute-carrier < 30 MHz comparison; exactly ±30 MHz belongs to plateau. No budget adaptation; historical population calibration is separate from this density measurement. | [`low_carrier`, `dephasing_pump`, `raman_decay`, `raman_weak_legs`](../../../../tests/simulate/evolution/contract/accuracy_cases.py); [boundary contract](../../../../tests/simulate/evolution/contract/test_routing_boundaries.py) | PASS |
-| [`dyson`](kernels/dyson.py), weak constant drive | `plateau` | Second-order full-carrier modal Dyson. Calibrated guards require r ≤ min(0.1, 0.25B^(1/3)), r2 ≤ 0.05, and second-order population indicator B2 + B/8 ≤ min(0.02, (1.5B)^(2/3)). Certified shared no-drive prefixes omit the B2 check. B/8 reserves path pruning; this is not a multilevel remainder proof. | [`weak_plateau`](../../../../tests/simulate/evolution/contract/accuracy_cases.py) | PASS |
+| [`dyson`](kernels/dyson.py), weak constant drive | `plateau` | Second-order full-carrier modal Dyson. Playback requires a one-photon ratio r ≤ 0.1 even when accuracy checks are skipped; strong near-resonant rotations can give negative second-order populations. Within that domain, calibrated accuracy guards require r ≤ 0.25B^(1/3), r2 ≤ 0.05, and second-order population indicator B2 + B/8 ≤ min(0.02, (1.5B)^(2/3)). Certified shared no-drive prefixes omit the B2 check. B/8 reserves path pruning; this is not a multilevel remainder proof. | [`weak_plateau`](../../../../tests/simulate/evolution/contract/accuracy_cases.py) | PASS |
 | [`single_tone_rwa`](kernels/single_tone_rwa.py), constant rotating-frame block evolution | `plateau` | Fixed flux, B ≥ 1e-3, carrier magnitude ≥ 50 MHz. Initial 50 MHz edge window with first/second-order population-transfer restoration at 5.8e-3, including forward edges and adjoints. Final admission uses kappa2 = spectral norm of sum_sign abs(c/d) over the resolved omitted edges, ≤ 0.08, in place of the remaining transfer comparison. Full-operator/carrier ratio ≤ 0.25 and retained-norm phase proxy ≤ 0.06 rad. Phase-graph pruning ≤ min(B, 1e-3); real generator dimension ≤ 64. First-order endpoint kicks include every edge outside the resolved retention mask, including diagonal ±carrier terms; phase-graph pruning is separate. Cross-component density entries below 1e-5 after the initial kick are dropped. Uses the full secular bath without Strang splitting. | [`linear_plateau`](../../../../tests/simulate/evolution/contract/accuracy_cases.py) | PASS at kappa2 inner edge: 3.061429e-13 |
 | [`floquet_period`](kernels/floquet_period.py), full-carrier constant-tone period reuse | `plateau` | Hilbert period trajectories with secular split playback. Requires carrier magnitude ≥ 0.03 GHz and some subdivision count m in 1..64 with dT²ΓV²/m² ≤ 1.0, using this owner's rad/ns drive bound. Below 1 GHz, CF4 or adjacent-cutoff Sambe uses endpoint defect ≤ min(1e-4, 0.1B). Higher carriers use DOP853 rtol min(1e-8, 1e-4B), max step T/4. These are calibrated local controls. | [`weak_plateau`](../../../../tests/simulate/evolution/contract/accuracy_cases.py), [`strong_plateau`](../../../../tests/simulate/evolution/contract/accuracy_cases.py) | PASS; largest family error 1.375101e-3 |
 | [`t6`](kernels/t6.py), full dissipative constant-tone evolution | `plateau`, terminal candidate | One constant tone at any strength. Direct integrates each density in the H0 frame with the common-bath coherence transfer and the shared dop853 policy: local rtol = min(1e-4, 0.03B), atol = min(1e-6, 0.0003B), without a fixed step ceiling. These are not whole-sequence error bounds. All rows use direct integration, irrespective of key reuse. It does not do RWA or density repair; numerical failure raises rather than reroutes. | [`weak_plateau`](../../../../tests/simulate/evolution/contract/accuracy_cases.py), [`strong_plateau`](../../../../tests/simulate/evolution/contract/accuracy_cases.py) | PASS |
@@ -1164,9 +1164,12 @@ Both independent timeline solvers,
 [lab-frame `reference_timeline`](../../../../tests/simulate/evolution/contract/reference.py)
 and [interaction-picture `interaction_density`](../../../../tests/simulate/evolution/contract/interaction_reference.py),
 use the secular bath's directional rates, pure dephasing and coherence groups.
-They subtract the grouped power from rank-one recycling rates and construct
-dense jump matrices directly from the grouped lines. The interaction-picture
-solver rotates those matrices along with the full Hamiltonian drive. On shared
+They subtract the grouped power from rank-one recycling rates. The lab-frame
+solver constructs dense jump matrices directly from the grouped lines. The
+interaction-picture solver rotates each grouped line by its transition phase
+and sums each group's recycling over its ordered line pairs. This equals the
+dense jump product without forming the matrices. It rotates the full
+Hamiltonian drive the same way. On shared
 inputs the two solvers integrate the same equation without a rotating-wave
 approximation. Both raise `ValueError` for explicit collapse
 operators in a selected bath. Neither accepts a full Lindblad superoperator.
@@ -1212,6 +1215,13 @@ and the same `t4` idle companion for every pinned driven family.
 
 ### Recorded real-workload evidence
 
+The [physical workload library](../../../../tools/data/family_pareto/README.md#場景範圍)
+contains the 11 default rows and their frozen numeric inputs in git. The
+[same-version Colab baseline](../../../../tools/data/family_pareto/summaries/library-baseline.md)
+records all 17 pinned families for each row. The tables below remain historical
+evidence from inputs outside the default library. Their timing and dominance
+conclusions do not transfer to the new rows.
+
 A separate fixed-candidate acceptance run calibrated the single-constant
 kappa2 threshold of 0.08 with endpoint kicks. It covered 395 inputs and
 561 points with 136 references, including both eight-point RB workloads.
@@ -1234,9 +1244,8 @@ reference identity, convergence and error metadata, and checked the saved
 densities' shape, complex dtype and finite values. That review did not solve
 references independently or repeat evolution. This accuracy run does not
 remeasure the timings or dominance counts in the historical tables below.
-Performance remeasurement remains pending.
 
-The [thirteen recorded summaries](../../../../tools/README.md#recorded-scenario-summaries)
+The [thirteen historical summaries](../../../../tools/README.md#historical-tables)
 retain the final errors, three history modes, wall/process CPU medians, companions
 and measurement provenance. Dominance compares only policies whose maximum final
 whole-sequence density error is at most `2e-3`. Qualified policies are equally

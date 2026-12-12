@@ -271,6 +271,43 @@ forbidden_modules =
     zcu_tools.gui
 
 
+# ADR-0072: app core modules are neutral; the wildcard covers future siblings.
+[importlinter:contract:analysis-project-core-no-gui]
+name = Analysis project core does not depend on Qt or GUI policy
+type = forbidden
+source_modules =
+    zcu_tools.gui.app.analysis_project.core
+forbidden_modules =
+    zcu_tools.gui.app.analysis_project.*
+    zcu_tools.gui.session
+    zcu_tools.gui.widgets
+    zcu_tools.gui.remote
+    zcu_tools.gui.plotting
+    zcu_tools.gui.expected_error
+    qtpy
+    PyQt5
+    PyQt6
+    PySide2
+    PySide6
+
+[importlinter:contract:fluxdep-core-no-gui]
+name = Fluxdep core does not depend on Qt or GUI policy
+type = forbidden
+source_modules =
+    zcu_tools.gui.app.fluxdep.core
+forbidden_modules =
+    zcu_tools.gui.app.fluxdep.*
+    zcu_tools.gui.session
+    zcu_tools.gui.widgets
+    zcu_tools.gui.remote
+    zcu_tools.gui.plotting
+    zcu_tools.gui.expected_error
+    qtpy
+    PyQt5
+    PyQt6
+    PySide2
+    PySide6
+
 # ADR-0072: chip/qubit project policy belongs only to the analysis apps.
 [importlinter:contract:shared-no-analysis-project]
 name = Shared GUI mechanisms do not depend on analysis project policy

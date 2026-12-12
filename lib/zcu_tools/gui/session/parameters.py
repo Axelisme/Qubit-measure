@@ -15,10 +15,10 @@ from pydantic import TypeAdapter
 from zcu_tools.format_version import YamlValue
 from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputError
 from zcu_tools.gui.session.aliases import (
-    AliasRow,
     AliasSnapshot,
-    AliasTable,
     ResolvedAliasRow,
+    alias_input_errors,
+    build_alias_table,
 )
 from zcu_tools.gui.session.context_types import (
     ContextSourceUnavailableError,
@@ -39,6 +39,7 @@ from zcu_tools.resources.entry import (
     parameter_content,
     resolve_path,
 )
+from zcu_tools.resources.entry.alias_table import AliasRow, AliasTable
 from zcu_tools.resources.entry.aliases import AliasValue
 from zcu_tools.resources.entry.roles import resolve_names
 from zcu_tools.resources.entry.storage import StorageBinding
@@ -207,7 +208,7 @@ class DocumentSetCapture:
         self._storage = storage
         self._alias_error: Exception | None = None
         self._aliases = (
-            AliasTable(self._roles.aliases)
+            build_alias_table(self._roles.aliases)
             if self._roles is not None and self._roles.aliases is not None
             else None
         )
@@ -350,7 +351,8 @@ class DocumentSetCapture:
         if self._aliases is not None and self._roles is not None:
             self._ensure_aliases_readable()
             self._ensure_readable("point")
-            names = self._aliases.names(self._point, self._roles.declarations)
+            with alias_input_errors():
+                names = self._aliases.names(self._point, self._roles.declarations)
             return RoleBinding(None, self._roles.declarations, names)
         return deepcopy(self._roles)
 
@@ -358,7 +360,8 @@ class DocumentSetCapture:
     def aliases(self) -> tuple[AliasRow, ...]:
         """Return fixed authored rows, or raise the captured alias-file error."""
         self._ensure_aliases_readable()
-        return () if self._aliases is None else self._aliases.rows
+        with alias_input_errors():
+            return () if self._aliases is None else self._aliases.rows
 
     def resolved_aliases(self) -> tuple[ResolvedAliasRow, ...]:
         """Project every authored row against this capture's fixed point.
@@ -370,11 +373,11 @@ class DocumentSetCapture:
         Reads neither live aliases nor files and never materializes assets.
         """
         self._ensure_readable("point")
-        self._ensure_aliases_readable()
+        authored = self.aliases
         if self._aliases is None:
             return ()
         rows: list[ResolvedAliasRow] = []
-        for row in self._aliases.rows:
+        for row in authored:
             try:
                 name = self._aliases.resolve_value(row.alias, self._point)
             except RoleResolutionError as exc:
@@ -633,9 +636,10 @@ class DocumentSetCapture:
                 raise RoleResolutionError(alias, None, None, "Alias is not bound")
             return value
         if self._aliases is not None:
-            if spec is not None:
-                return self._aliases.resolve(alias, self._point, kind=spec.kind)
-            return self._aliases.resolve_value(alias, self._point)
+            with alias_input_errors():
+                if spec is not None:
+                    return self._aliases.resolve(alias, self._point, kind=spec.kind)
+                return self._aliases.resolve_value(alias, self._point)
         if (
             self._roles is None
             or alias not in self._roles.names

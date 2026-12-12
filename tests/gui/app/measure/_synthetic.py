@@ -23,9 +23,9 @@ from zcu_tools.gui.app.measure.adapter import (
     WritebackRequest,
 )
 from zcu_tools.gui.form_adapter import Form, FormContext
-from zcu_tools.gui.session.aliases import AliasRow
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import SweepCfg
+from zcu_tools.resources.entry.alias_table import AliasRow
 
 ALIAS_PRESET = (
     AliasRow("qubit", ""),

@@ -37,13 +37,13 @@ from zcu_tools.gui.app.measure.writeback import (
 )
 from zcu_tools.gui.event_bus import BaseEventBus as EventBus
 from zcu_tools.gui.form_adapter import Form
-from zcu_tools.gui.session.aliases import AliasRow
 from zcu_tools.gui.session.operation_handles import OperationHandles
 from zcu_tools.gui.session.operation_runner import OperationRunner
 from zcu_tools.gui.session.parameters import DocumentSetCapture
 from zcu_tools.gui.session.services.progress import ProgressService
 from zcu_tools.plotting.plots import NonPresentingHost, Plots
 from zcu_tools.resources.entry import ArtifactKey, JsonObject
+from zcu_tools.resources.entry.alias_table import AliasRow
 
 from tests.experiment._saving_support import SavingCfg, SavingCore, SavingResult
 from tests.gui._progress_fakes import DirectProgressTransport

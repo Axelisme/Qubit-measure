@@ -2,8 +2,8 @@
 
 from zcu_tools.gui.app.measure.remote.handlers.tab import h_tab_new
 from zcu_tools.gui.session.adapters.qt_background import BackgroundRunner
-from zcu_tools.gui.session.aliases import AliasRow
 from zcu_tools.gui.session.context_types import EntryRequest
+from zcu_tools.resources.entry.alias_table import AliasRow
 
 from tests.gui.app.measure.remote._helpers import Fixture
 

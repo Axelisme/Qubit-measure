@@ -3,10 +3,9 @@
 from collections.abc import Callable
 from typing import Protocol
 
-from zcu_tools.gui.app.analysis_project.flux import ComponentFluxProvider
 from zcu_tools.resources.entry.registry import ComponentRegistry
 
-from .export_plan import ExportPlanner
+from .core import ComponentFluxProvider, ExportPlanner
 
 
 class FluxDepGuiLab(Protocol):

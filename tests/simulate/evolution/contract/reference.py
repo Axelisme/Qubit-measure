@@ -79,6 +79,23 @@ def require_secular_bath(model: evolution.SecularModel) -> None:
         )
 
 
+def residual_recycling_rates(model: evolution.SecularModel) -> NDArray[np.float64]:
+    """Return rates per ns after removing each common-bath line's contribution.
+
+    Rows are targets and columns are sources. Return the original rate array
+    when there are no common-bath groups. Otherwise leave model rates untouched
+    and clamp negative subtraction residuals to zero.
+    """
+    if not model.coherence_groups:
+        return model.rates_per_ns
+    rates = model.rates_per_ns.copy()
+    for group in model.coherence_groups:
+        for target, source, amplitude in group:
+            rates[target, source] -= abs(amplitude) ** 2
+    # A square root rounded up can leave a roundoff-sized negative residual.
+    return np.maximum(rates, 0)
+
+
 def recycling_terms(
     model: evolution.SecularModel,
 ) -> tuple[NDArray[np.float64], tuple[NDArray[np.complex128], ...]]:
@@ -88,18 +105,13 @@ def recycling_terms(
     oracles use the model's total outgoing rates for their anticommutators,
     since each matching jump contributes only a diagonal L†L.
     """
-    if not model.coherence_groups:
-        return model.rates_per_ns, ()
-    rates = model.rates_per_ns.copy()
     jumps = []
     for group in model.coherence_groups:
-        jump = np.zeros_like(rates, dtype=np.complex128)
+        jump = np.zeros_like(model.rates_per_ns, dtype=np.complex128)
         for target, source, amplitude in group:
             jump[target, source] = amplitude
-            rates[target, source] -= abs(amplitude) ** 2
         jumps.append(jump)
-    # A square root rounded up can leave a roundoff-sized negative residual.
-    return np.maximum(rates, 0), tuple(jumps)
+    return residual_recycling_rates(model), tuple(jumps)
 
 
 @dataclass(frozen=True)

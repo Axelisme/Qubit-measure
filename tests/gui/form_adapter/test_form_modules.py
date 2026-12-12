@@ -24,7 +24,6 @@ from zcu_tools.gui.form import (
     FormState,
 )
 from zcu_tools.gui.form_adapter import Form, module_form
-from zcu_tools.gui.session.aliases import AliasRow
 from zcu_tools.gui.session.parameters import DocumentSetCapture
 from zcu_tools.program.v2.modules import CZGateCfg, PulseCfg
 from zcu_tools.resources.context.library import (
@@ -33,6 +32,7 @@ from zcu_tools.resources.context.library import (
     ModuleLibraryDocument,
 )
 from zcu_tools.resources.entry import ComponentSchema, component_registry
+from zcu_tools.resources.entry.alias_table import AliasRow
 from zcu_tools.resources.entry.schema import ParameterDocument, ParameterGeneral
 
 

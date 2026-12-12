@@ -328,6 +328,8 @@ native cutoff=30、retained=6、N=3 的 d=18 joint 模型。初態是 dressed |e
 `tests/simulate/evolution/contract/interaction_reference.py` 的 `interaction_reference`。
 Lab-frame 參考解在這類輸入上一點 600 秒算不完。
 它對靜態對角 H0 做精確的旋轉座標變換，不做 RWA、不丟項，bath 與 lab-frame 參考解相同。
+同浴 recycling 先按模型整理躍遷線。每次 RHS 為每條線加上相位，再用 Numba 累加同群組內的所有有序線對。
+這等於逐群組計算 `J ρ J†`，不跨群組相乘，也不截去小係數。
 兩級容差的 density 差不超過 `2e-6` 才有效。
 它只接受整個 shot 單一 schedule level 的 timeline。
 帶 continuous flux waveform 或一個 shot 多個 level 的輸入會 raise。

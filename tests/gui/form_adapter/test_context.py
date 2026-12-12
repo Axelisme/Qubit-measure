@@ -6,7 +6,6 @@ from pathlib import Path
 import pytest
 from zcu_tools.cfg_model import PulseSpec
 from zcu_tools.gui import form_adapter
-from zcu_tools.gui.session.aliases import AliasRow
 from zcu_tools.gui.session.context_types import (
     ContextSourceFault,
     ContextSourceUnavailableError,
@@ -19,6 +18,7 @@ from zcu_tools.resources.context.library import (
     ModuleLibraryDocument,
 )
 from zcu_tools.resources.entry import component_registry, role_registry
+from zcu_tools.resources.entry.alias_table import AliasRow
 from zcu_tools.resources.entry.schema import (
     ComponentSchema,
     ParameterDocument,

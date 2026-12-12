@@ -431,14 +431,13 @@ so a failed comparison does not overwrite an earlier report.
 
 `--index PATH` chooses one index for both sides. Without it, each side uses its
 tracked default indexes. `--scene-cache DIR` supplies an absolute numeric-cache
-override; otherwise the tools storage owner resolves the repository-shared
-cache. `select_inputs` supplies the original `SelectedInput` identity.
+override; otherwise each side reads the library in its own checkout. `select_inputs` supplies the original `SelectedInput` identity.
 The child checks that the measurement tools and codecs are committed before
 `preflight_child` selects the record and reads its cached reference. A miss
 fails before Engine construction or evolve. Only after preflight succeeds does
 the CLI read Git provenance. `prepared_child` uses those facts and the loaded
 reference to prepare `Ready` and the runner without querying Git. The child
-never solves a reference, fills a missing numeric cache or rewrites a reference key.
+never builds a scenario, solves a reference, fills a missing numeric cache or rewrites a reference key.
 
 The handshake compares `PROTOCOL_VERSION`, `FROZEN_PHYSICAL_VERSION`,
 `SCENE_CACHE_VERSION` and the ordered per-record identity of name, physical hash,
@@ -533,13 +532,26 @@ breakdown of a telemetry-disabled timing sample.
 
 ## Engine family Pareto table
 
-`family_pareto.py` compares every family on the same complete physical inputs.
-It times **routing.evolve**, not `program.acquire`. The program-to-acquire
-benchmark is retired; sequence-level measurements exclude compilation and ADC sampling.
+`family_pareto.py` compares the selected families on the same physical inputs.
+It times `routing.evolve`, not `program.acquire`. The program-to-acquire
+benchmark is retired. Sequence-level measurements exclude program compilation
+and ADC sampling.
 
-The producer declares fixed carrier, gain, length, idle and gate-sequence scans,
-including Gaussian gates, biased inputs, overlapping tones and a joint FTF scene.
-The synthetic inventory contains the three-level `idle_coherence` scene.
+The default set is the 11-row [physical workload library](data/family_pareto/README.md#場景範圍).
+Each library cell pins exactly one family. If the family cannot run the entire
+scene on its own, the table records a refusal. An admitted family that completes
+the sequence above the error limit is recorded as `over_limit` with its error
+and timing. Add a guard condition only when an admitted family produces an
+invalid result and raises; do not raise the budget for either case. Use fragments that exercise each
+algorithm's domain, such as the two-tone Gaussian overlap for `multitone_gate`.
+The table has no scheduling benchmark cells. Historical scenes keep their
+companion declarations.
+
+The library declares couplings, detunings, envelopes, and timing on fixed models
+without compiling a program. It covers synthetic idle, single-fluxonium
+plateaus and Gaussian sequences, integer-fluxonium constant pairs and Gaussian
+overlap, an FTF Gaussian pair, and two FTF shared-bath rows. The indexes also
+retain historical scans, numeric controls, and non-default profiles.
 Accuracy/guard grids and amplified test workloads stay in tests.
 
 `select_inputs(index=None, scenario=None, *, scene_cache=None)` is the single public source and
@@ -550,7 +562,7 @@ without importing the scene producer or rebuilding device models. Each returned
 
 By default it reads `tools/data/family_pareto/frozen-synthetic.index.json` and
 `frozen-real.index.json`. With neither `--index` nor `--scenario`, it requires
-and selects the 49 names in `PARETO_DEFAULT_NAMES` beside `select_inputs`.
+and selects the library's 11 names in `PARETO_DEFAULT_NAMES` beside `select_inputs`.
 It rejects missing default names after checking all indexes for duplicates,
 before reading any payload or reference. Other rows may share those indexes;
 the default selection does not read their payloads or references.
@@ -558,19 +570,41 @@ the default selection does not read their payloads or references.
 `--scenario NAME` selects exactly one row from the supplied index or both default
 indexes, including rows outside the Pareto set. Adding a Pareto scene requires
 both its index row and an explicit addition to the name set. Profile rows do
-not provide evidence for family retention or removal. See
-[Freeze numeric scenes](#freeze-numeric-scenes) for the shared scene root.
-`--scene-cache DIR` requires an absolute override. Tools resolve Git locations;
-simulate only receives explicit paths. No caller should infer scene identity
+not provide evidence for family retention or removal. Without `--scene-cache`,
+tools read the tracked numeric library. The retired default set remains indexed
+as evidence. To select a historical row whose payload is not tracked, pass
+`--scenario NAME --scene-cache DIR` with the absolute path to the old shared
+cache. Missing old pins still fail. See
+[Freeze numeric scenes](#freeze-numeric-scenes) for both paths.
+Simulate only receives explicit paths. No caller should infer scene identity
 from an index location or file hash. Cross-index duplicate names always fail.
-Reference loading is cache-only for every selection.
+Reference loading is cache-only for every selection. In the worktree, run
+`python -m tools.family_pareto --check-references` to check the library without
+measuring. For an approved measurement run, use `python -m tools.family_pareto`
+with no flags to measure the same library. Both commands use the shared
+`.agent_state/benchmark/family_pareto/references/` cache by default, relative to
+Git's common directory's parent. Each attempt writes its output under a new
+`library/<run_id>/` in that benchmark directory. A measurement writes the matrix,
+Markdown report and journal there without replacing any tracked summary.
 
 ### Recorded scenario summaries
 
+#### Library baseline
+
+The [same-version Colab baseline](data/family_pareto/summaries/library-baseline.md)
+covers all 11 rows of the tracked numeric library. Two VMs split the table by
+row and used the same commit and measurement protocol. The overview links each
+row's Markdown and JSON summaries and counts qualified, over-limit, timed-out
+and refused cells. Readout transfer and ADC sampling are outside this table.
+
+#### Historical tables
+
+The tables below are historical evidence. Their inputs are no longer in the
+default set. The library does not reuse the compiled inputs or their measurements.
 The first thirteen scenarios originally ran at clean commit
 `3545520dd8d5e8784be642246605f263654ce72b`, tree
 `c9f484253fae2cc0db5a7d80dc1dd21bbe808d77`. Each table ran once with exclusive
-access, all 17 pinned families, default routing and its fixed observed union.
+access and covered all 17 pinned families.
 The A gain-sweep record now uses the remeasurement described after the table.
 The generated summaries retain over-limit errors and refusal reasons.
 JSON is the numeric source; the paired Markdown lists the same outcomes and provenance.
@@ -598,8 +632,7 @@ Compare times within one table, not across scenarios or measurement runs.
 The eight-point random constant-gate table uses clean commit
 `4e64d9abfcaf04f066c8d8f82672eaa2378c8e0f`, tree
 `5add8d093d14ae99097a7d839faad6fda57fa1aa`. It ran once with exclusive
-access and the same 17 pinned families, default routing and its fixed observed
-union. It records `single_tone_rwa`, default routing and the fixed union as
+access and covered the same 17 pinned families. It records `single_tone_rwa` as
 `over_limit`.
 
 The A gain-sweep and eight-point random shaped-gate tables each ran once again
@@ -632,19 +665,23 @@ combined with `--index`. Selection reads indexed numeric records, not builders.
 Missing scene files list the name, hashes and scene-producer command, then fail
 before policy or Engine work. Selection never rebuilds scenes or solves references.
 
-Every measurement first loads all references from `--reference-cache DIR`.
-A miss lists every missing input name and oracle key, then fails the whole batch.
-No already-cached input starts timing before that preflight succeeds.
-`--check-references` uses the same loader and writes a JSON report to `--output`.
+Every measurement first loads all references from the shared `references/`
+cache, unless `--reference-cache DIR` selects another directory. A miss lists all
+missing input names and oracle keys plus a tests-side producer command for each
+missing indexed row, then fails the batch. Obtain solver cost approval before
+running those commands. No input starts timing before preflight succeeds.
+`--check-references` uses the same loader and writes a JSON report to `--output`
+or the default run directory.
 Each entry records `name`, `physical_sha256`, `oracle_sha256`, `metadata_sha256`,
 `key`, `convergence_error`, `wall_seconds` and `cpu_seconds`. Success returns 0 without measurement; a miss returns nonzero.
 The checker neither solves references nor fills the cache.
 
 Python callers can pass `prepare_pareto(argv)` to `run_pareto(request, tested_state=state)`.
 The CLI reads `read_tested_state(Path.cwd())` once after preparation. Reference checks
-and measurements record that state in their existing output formats. Outside a checkout,
-pass explicit cache and output paths instead of relying on the shared Git-based defaults.
-Prepare a fresh request for each attempt, and use a new journal path when specifying one.
+and measurements record that state in their existing output formats. Python callers
+preparing a request outside a checkout must pass explicit cache and output paths
+instead of relying on the shared Git-based defaults. Prepare a fresh request for
+each attempt, and use a new journal path when specifying one.
 
 Reference production belongs to the tests-side entry point described under
 [Freeze numeric scenes](#freeze-numeric-scenes). Solver work needs separate
@@ -653,12 +690,15 @@ cost approval. The consumer has no `--prepare-references`, `--freeze-inputs`,
 Cache-only loading is unconditional, not an option that callers can disable.
 `run_table` has no solver injection.
 
-For a supplied scenario, existing output-path defaults, summary publication and
-comparison remain unchanged. This transition does not define new cache roots,
-sharing rules, rebuilding or invalidation policy. The runner's `--exclusive`
-acquires the lock; the inner `--exclusive` only records the caller's declaration.
-The tool records UTC start time, HEAD, tree and dirty state without checking the
-lock or reading the runner receipt. These annotations do not decide accuracy.
+For a named scenario, missing output paths use `<scenario>/<run_id>/` under the
+same shared benchmark directory. With an explicit `--index` but no `--scenario`,
+supply `--output` and, for a measurement, `--summary`; the journal is optional.
+Explicit paths take priority over defaults. The runner's `--exclusive` acquires
+the lock; the inner `--exclusive` only records the caller's declaration.
+The CLI prepares the request and applies path defaults before reading
+Git provenance from the caller's working directory. `run_pareto` records the
+supplied `TestedState` in reference and measurement outputs without querying Git
+or reading a runner receipt. These annotations do not decide accuracy.
 
 `--summary-output <path>.json` writes one current-run summary and a generated sibling
 `.md`, creating parents as needed. Without it, the tool writes `summary.json` beside
@@ -668,28 +708,31 @@ There is no exclusive, clean-tree or all-family write gate, and no policy-by-pol
 merge of different runs. `--families` still produces a partial measurement.
 
 `family_pareto_summary.py` owns the summary schema, builder, JSON/Markdown output and
-comparison. JSON is the numeric source. Each pinned policy, default policy and
-fixed observed family group retains its status, final density error, three history
-modes' wall/process CPU medians, sample counts and unmeasured reasons. Missing values
-remain `null`. Refused policies have zero samples in every mode and the refusal as
-the unmeasured reason. Whitelists, companions and attribution identify group cost;
-these are not isolated target timings. Provenance includes HEAD/tree/dirty, tool UTC
-start time and the exclusive annotation. Manifest/physical/oracle hashes and
+comparison. JSON is the numeric source. Each measured family retains its status,
+final density error, three history modes' wall/process CPU medians, sample counts
+and unmeasured reasons. Missing values remain `null`. Refused or timed-out
+policies have zero samples in every mode and record the reason. For historical
+scenes with companions, timings include the entire whitelist. Provenance
+includes HEAD/tree/dirty, tool UTC start time and the exclusive annotation. Manifest/physical/oracle hashes and
 `measured_families` identify inputs and coverage. The summary stores no dominance.
 
-`FamilyResult.status` owns the five outcomes and the final-error limit. They are
-`qualified` for error ≤ 2e-3, `over_limit`, `guard_or_precondition`, `not_candidate`
-and `companion_blocked`. Companion refusal takes precedence over target refusal.
-Reports and summaries read this property. Missing public refusal facts fail instead
-of guessing a classification from text.
+`FamilyResult.status` owns the outcomes and the final-error limit. They are
+`qualified` for error ≤ 2e-3, `over_limit`, `guard_or_precondition`, `not_candidate`,
+`companion_blocked` and `timeout`. A companion refusal is `companion_blocked`
+only when the failure does not name the target. Reports and summaries read this
+property. A structural refusal supplies the first
+failing group's facts. A completed first evolve that failed an accuracy guard
+supplies per-family counts of failed rows, not a first-group classification.
+It contributes no timing samples. Missing public facts still fail instead of
+inferring a classification from the diagnostic text.
 
 The command compares against the tracked scenario JSON if available.
 `--compare-summary <path>.json` selects another baseline. It reads the baseline
 before writing, including when both paths are the same. Missing or invalid baselines
 print a diagnostic but do not block the new summary. Different input fingerprints
-mark the runs not comparable. Partial runs compare only common measured families,
-plus separately present default/fixed groups, and list families missing from either
-run. Output lists status/error pairs, mode values and numerical time deltas, plus
+mark the runs not comparable. Partial runs compare only common measured families
+and list families missing from either run. Output lists status/error pairs,
+mode values and numerical time deltas, plus
 version, dirty, exclusive and coverage changes. These differences do not establish
 cross-run speed or dominance.
 
@@ -723,10 +766,10 @@ Measurement repeats the complete preflight; the earlier check is not permission
 to skip cache loading. Neither command solves a miss. Use the separately approved
 tests-side producer to prepare references. The commands grant no compute budget.
 
-`--families single_tone_rwa,floquet_period` selects pinned policies while retaining
-default routing and its fixed observed family group. Omitting it measures all 17
-families. Unknown names fail with legal names. The option changes neither physics
-nor reference keys. It cannot be combined with `--check-references`.
+`--families single_tone_rwa,floquet_period` measures only those families.
+Omitting it measures all 17 families. Unknown names fail with legal names.
+The option changes neither physics nor reference keys. It cannot be combined
+with `--check-references`.
 The matrix records `measured_families`; partial reports identify omitted families
 as unmeasured, not unavailable. Dominance compares only measured pinned policies.
 A partial table does not justify deleting a family.
@@ -745,7 +788,7 @@ migration does not change the handshake. Full argv remains execution provenance,
 not scene identity. The unchanged summary schema retains its `manifest_sha256`
 field name; its value is now the digest of the ordered record identities.
 
-Each pinned family and the separately listed default policy has three modes.
+Each pinned family has three modes.
 Normal modes keep five samples. If a family's first empty-history evolve
 exceeds 60 wall seconds, it is the only first-evolve sample. No separate probe
 or warmup runs. Clear-history is unmeasured with n=0, an explicit reason and
@@ -762,11 +805,25 @@ The modes are:
   retains history for five samples.
 
 Construction, cleanup, oracle solves, warmups, history clearing and result
-inspection are outside the wall and process-CPU timers. All samples run in one
-process with one Engine worker. Disk caches remain unchanged. The exclusive runner
-sets native thread counts to one and supplies the HEAD/tree/dirty receipt.
-The matrix also records those Git facts, libraries, exact argv, input hashes,
-all raw samples, per-sample paths, density errors and medians.
+inspection are outside the wall and process-CPU timers. Each pinned family runs
+all its modes in one fresh child process with one Engine worker. The first evolve
+can load Numba code from disk or compile it. It cannot reuse in-memory compiled
+code from an earlier policy. Later evolves in the same
+policy can reuse that code even in `first_evolve`, which resets the history, not
+the process. The tool does not clear disk caches. The exclusive runner sets
+native thread counts to one and supplies the HEAD/tree/dirty receipt. The matrix
+also records libraries, exact argv, input hashes, raw samples, per-sample paths,
+density errors and medians.
+
+Each evolve has a wall-clock budget of 300 seconds, including untimed warmups.
+Use `--evolve-timeout SECONDS` to change it. The budget excludes child startup,
+session construction, history clearing, result inspection and cleanup. On an
+overrun, the parent kills and reaps the entire child, records `timeout`, and
+continues with the next policy. The matrix, scenario summary and journal record
+the budget and one-based evolve number, counting warmups. A timeout is neither
+a guard refusal nor an accuracy result and has no reported timing samples.
+Earlier sample events remain in the diagnostic journal but do not enter the
+policy result. Other unexpected failures still stop the table.
 
 The oracle is the independent full-Lindblad timeline solve at relative/absolute
 controls `2e-10/2e-12` and `2e-12/2e-14`. Its two density results must differ by at
@@ -781,10 +838,9 @@ are equally accurate. A competitor dominates only when its median time is
 `t4`, `adiabatic_map`, `flux_dop853` and `slow_envelope` have exclusive domains;
 `t6` and `dop853` are their domains' last candidates. These six families are
 directly retained and are neither dominators nor dominated targets. Refused,
-companion-blocked and over-limit policies provide no dominance evidence.
+companion-blocked, timed-out and over-limit policies provide no dominance evidence.
 Time-equivalent peers have neither direction faster by more than 10%, regardless
 of error. Wall/CPU and all three modes remain separate; there is no weighted score.
-Default routing is shown but never treated as a pinned-family competitor.
 The summary lists each candidate family's non-dominated input/mode/metric cells
 and the full measured matrix with dominators and time-equivalent peers. An
 all-dominated conclusion applies only to measured qualified cells, not to
@@ -805,8 +861,7 @@ caller points, segment rows and final-round `attempted` families.
 appears in `attempted` and `not_candidate` otherwise. This label reports
 membership, not a separate guard outcome for that family. The Markdown cell
 shows the same labels. No later segment group is classified.
-Candidate offer order is not necessarily first-attempt order. Unrestricted
-default routing preserves the group facts without per-family classification.
+Candidate offer order is not necessarily first-attempt order.
 A timed result within `1e-9` of its initial density at any point stops the
 command with RuntimeError if the reference moved more than `2e-3` at that
 point. This check runs after the clocks stop. An unchanged reference allows
@@ -817,7 +872,7 @@ write failures return nonzero and may leave a partial destination file.
 `measure_family`, `measure_policy`, `run_table`, `dominance`, `timing_equivalents`
 and `main(argv)` are importable. Comparators pair modes by name, not list order;
 every available pinned row must have all three unique modes and measured sample
-errors. Missing mode/error information raises ValueError. Unavailable and default
+errors. Missing mode/error information raises ValueError. Refused and timed-out
 rows are not competitors. `measure_family` delegates the Engine-only timing protocol
 to `simulator_measurement.measure_modes`. It requires a real reference.
 Tests use controlled clocks and small
@@ -922,8 +977,20 @@ not one apply call's cost. Missing diagnostics are errors, not zeros.
 
 ### Fixed scenarios, companions and reference cache
 
-`family_pareto_scenarios.py` owns curated core pulse sequences and the scene
-producer CLI. `family_pareto_scene_builders.py` owns shared single/integer model
+`family_pareto_scenarios.py` owns the scene producer CLI and historical scans.
+`family_pareto_features.py` converts physical pulses on a fixed `ModelSource`
+into a `TimelineBatch`. Each pulse names a port and an energy-state pair.
+It gives the co-rotating matrix-element magnitude in GHz at unit envelope,
+carrier detuning from that energy gap, absolute phase at shot t=0, ns support,
+and a pulse-local envelope. Overlapping pulses add; uncovered support is idle.
+A scan supplies the full shot at each point, with the same number of pulse
+slots and the same port per slot. Points do not carry state to one another.
+`family_pareto_feature_scenes.py` declares the Purcell-on single and integer
+sequences and obtains their sources directly from `SingleFluxoniumModel`.
+`family_pareto_ftf_scenes.py` declares the Purcell-on mixed FTF sequence and both
+B2 common-bath witnesses on the fixed joint model. See the
+[data README](data/family_pareto/README.md#場景範圍) for their coordinates.
+`family_pareto_scene_builders.py` owns historical single/integer model
 construction, public program compilation, source detachment and support-based
 route declarations. The compiled FTF scene retains its own joint-model composition.
 `family_pareto_gate_scenes.py` owns numeric FTF gate templates and contiguous
@@ -937,9 +1004,11 @@ producer and storage owners.
 `family_pareto_storage.py` owns benchmark and scene-cache locations, plus
 cross-index selection policy. Its `local_data_directory()` queries Git from the
 process working directory and creates the shared benchmark directory. Git and
-filesystem errors propagate. `scene_cache_directory()` instead queries Git from
-the tool's worktree, accepts an absolute override, and creates no directory.
-`family_pareto.py` imports the benchmark resolver directly from this owner.
+filesystem errors propagate. `scene_cache_directory()` resolves the checkout
+library or an absolute override without querying Git. The producer's
+`shared_scene_cache_directory()` uses the common Git directory so an unqualified
+rebuild cannot write historical records into the tracked library.
+`family_pareto_cli.py` uses the benchmark resolver for CLI defaults.
 `single_model_input(name, emit, manifest, families)` in the builders module is
 the public single-model construction entry point.
 `family_pareto_settings.py` owns fixed single-fluxonium, integer-fluxonium, FTF and board inputs,
@@ -1004,8 +1073,9 @@ off. The actual scenes retain joint Gibbs density and fixed baths/dephasing.
 The original spike working files were not committed. The CZ scale comes from
 the public drive operators' coherent matrix element and the flat-top area. This
 is not a calibrated CZ and does not establish conditional phase or fidelity.
-The real index and default Pareto name set include all 16 gate scenes. Their
-metadata omits the acquisition-only `numerics.debug_capture` setting. The index
+The real index retains all 16 gate scenes as historical rows outside the
+Pareto default. Their metadata omits the acquisition-only
+`numerics.debug_capture` setting. The index
 pins identities, not local cache availability, reference convergence or
 whole-sequence speed. Reference production requires its own compute approval.
 
@@ -1110,7 +1180,6 @@ and `floquet` a potential admission point. Actual numerical guards still decide
 availability; the scan adds no repetitions, guard overrides or runtime fallback.
 The fixed target declarations assign all driven rows/ns to the target and the
 idle tail to `t4`, using public compiled supports before any Engine measurement.
-Default routing and its observed-union group keep their existing protocol.
 
 `integer_fluxonium_input(name, emit, manifest, families)` in
 `family_pareto_scene_builders.py` owns the shared fixed integer settings, board,
@@ -1139,7 +1208,8 @@ The manifest records every point's actual span count, compiled carriers,
 model/board inputs, snapshot, exact tick ratio, calibration method, expected
 routes and full physical hashes. Logical spans are not unique cached preparations.
 
-A pinned policy may include named companions, such as `t4` for the idle tail.
+A pinned policy for a historical scene may include named companions, such as
+`t4` for the idle tail.
 `Input.companions_by_target` replaces the shared `companions` tuple for listed
 targets. Unlisted targets keep that shared tuple; an explicit empty tuple pins
 the target alone. `companions_for(target)` resolves this declaration.
@@ -1191,7 +1261,10 @@ restores the recorded result types and uses the same summary renderer. Save the
 returned Markdown separately from the measured summary and record the renderer
 version separately from the matrix's measurement version. Re-rendering recomputes
 dominance from recorded errors and times using the current qualification rule.
-It does not modify the matrix, its provenance or any raw measurement.
+It does not modify the matrix, its provenance or any raw measurement. Legacy
+matrices that include retired routing cells raise `ValueError`; use the original
+renderer or read the already published historical Markdown. A timed-out cell
+with an error or measured modes raises `ValueError`.
 
 Each sample preserves `prepare_cpu_s`, `apply_cpu_s` and their sum separately
 for every reported family. These are calling-thread CPU from `FamilyRouting`,
@@ -1199,15 +1272,10 @@ including preparation for rejected guards. The report shows target and companion
 rows separately. Only whitelisted non-target families are companions; other
 reports in a pinned policy are preparation diagnostics, including zero-row guard
 CPU. All reported prepare+apply CPU remains in each share's denominator.
-Default and fixed-group reports retain group-member attribution.
-They are not whole-process CPU, may exclude routing/geometry
-overhead, and need not add up to the process CPU timer.
-Pareto dominance continues to use whole-`routing.evolve` wall and process CPU
-separately. A target plus named companions is one timed group, never isolated
-target performance. Default routing is also compared with its observed family
-union fixed. That extra group has no expected-route declaration or route check;
-this applies to every scenario, including O2. It stays outside dominance.
-Differences over 2x are findings, not routing changes.
+These shares are not whole-process CPU. They may exclude routing and geometry
+overhead and need not add up to the process CPU timer. Pareto dominance uses
+whole-`routing.evolve` wall and process CPU separately. In a historical scene,
+a target plus named companions is one timed group, not isolated target performance.
 
 A refusal attributed to a companion but not to the target is `companion_blocked`,
 with no `unavailable` value for the target. For `NoValidKernel`, the original
@@ -1243,34 +1311,41 @@ Evolution owns the index and single-record gzip codec. See
 for the physical record version, scene-cache version and reference key.
 Every frozen scene needs a tracked builder in this producer. A scene built only by an untracked prototype cannot enter an index.
 
-Git contains only `frozen-synthetic.index.json` and `frozen-real.index.json`.
-Each ordered row pins `name`, `physical_sha256`, `oracle_sha256` and
-`metadata_sha256`. The last digest uses `simulate.evolution.digest(metadata)`.
-The 19 existing payloads were migrated without changing identities, point order
-or reference keys. Numeric gzip files are no longer tracked at the tip.
-The old gzip files are not reachable from the landed history. The migration did not validate a complete cold builder rebuild.
+Git tracks the library's numeric gzip files under
+`tools/data/family_pareto/scenes/v1-physical-v3`, next to
+`frozen-synthetic.index.json` and `frozen-real.index.json`. Each ordered index
+row pins `name`, `physical_sha256`, `oracle_sha256` and `metadata_sha256`.
+The last digest uses `simulate.evolution.digest(metadata)`. Historical rows stay
+indexed, but their payloads stay in the local cache. Reference NPZ files stay
+in the shared local `references/` directory, not in Git. When a library
+reference is missing, obtain compute approval and solve it on Colab with the
+tests-side producer.
 
-Without `--scene-cache`, [`scene_cache_directory`](family_pareto_storage.py)
-resolves `.agent_state/benchmark/family_pareto/scenes/v1-physical-v3`
-relative to the parent of Git's common directory. An absolute override selects
-that path unchanged. The v3 reader rejects older payloads. The producer leaves
-older cache roots in place.
+Without `--scene-cache`, the consumer reads the tracked library. For an
+untracked historical row or a cold rebuild outside the checkout, pass an
+absolute `--scene-cache DIR`. The historical path is
+`.agent_state/benchmark/family_pareto/scenes/v1-physical-v3` relative to the
+parent of Git's common directory. It remains the producer's default output.
+The v3 reader rejects older payloads and no command clears older cache roots.
 
 Run model construction only with approved compute and the current runner/lock
-policy. This command rebuilds and checks the pinned inventory, outside measurement
-preflight:
+policy. To cold-check one library row, use a fresh absolute directory and leave
+out `--update-index` so a mismatch stops the producer:
 
 ```bash
 uv run --directory "$PWD" --no-sync -- python -m tools.family_pareto_scenarios \
-  --index-dir tools/data/family_pareto --scene-cache /absolute/scenes/v1-physical-v3
+  --scenario feature_single_shaped_long --scene-cache /absolute/empty-scene-cache
 ```
 
-Use a new directory for v3. For unchanged scenes, omit `--update-index` so a pin
-mismatch stops the producer. Use `--scenario NAME` to rebuild only one indexed
-row. Do not move old gzip files or change unaffected pins to make the check pass.
-Leave existing reference files in place. Identical numerical inputs retain their
-reference keys. A changed bath needs a new reference from a solver that supports
-its coherence groups. Reference solving needs its own compute approval.
+To publish a new library row, point `--scene-cache` explicitly at
+`$PWD/tools/data/family_pareto/scenes/v1-physical-v3` and use
+`--update-index --scenario NEW`. Stage the resulting gzip and index change.
+Do not move historical files or change unaffected pins. Publish the existing
+`idle_coherence` pin without `--update-index`. Use the same native thread
+settings and `OPENBLAS_CORETYPE` to publish and cold-rebuild the payload. The
+library's single, integer and FTF rows use one native thread and `Haswell`.
+Identical numeric inputs retain their reference keys. Changed physics needs a
+matching independent reference from a solver that supports its bath.
 
 `main(argv, *, inputs=...)` retains explicit producer declarations. Its default
 inventory includes the [DOP853 profile catalogue](#dedicated-dop853-segments).
@@ -1317,9 +1392,8 @@ They are separate from the complete F/L/I/N sequences, which retain 24 points
 and 21 levels each. See the [data README](data/family_pareto/README.md).
 `family_pareto_multitone_scenes.py` declares fourteen constant-pair price
 controls: three INTEGER_MODEL C2b projections, a nine-point fixed-M synthetic
-feature star and consecutive N=20/100 base supports. Their names join the
-Pareto default set. Each new row is appended with `--update-index --scenario`;
-only hashes enter Git. See the [data README](data/family_pareto/README.md) for
+feature star and consecutive N=20/100 base supports. They remain indexed as
+historical price controls. See the [data README](data/family_pareto/README.md) for
 coordinates and the distinction between repeated supports and exact-key reuse.
 
 The shared cache is not task scratch. Task cleanup must not delete it.

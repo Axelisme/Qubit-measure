@@ -473,22 +473,6 @@ def test_transitions_need_sample_f():
     assert not transitions_need_sample_f(TransitionDict({"transitions": [(0, 1)]}))
 
 
-def test_transitions_with_freqs_injects_only_set():
-    from zcu_tools.analysis.fluxdep.models import TransitionDict
-    from zcu_tools.gui.app.fluxdep.state import transitions_with_freqs
-
-    base = TransitionDict({"mirror": [(0, 1)]})
-    # only sample_f set → only sample_f key added; r_f stays absent
-    out = transitions_with_freqs(base, None, 9.5)
-    assert out.get("sample_f") == 9.5
-    assert "r_f" not in out
-    # both set
-    out2 = transitions_with_freqs(base, 5.5, 9.5)
-    assert out2.get("r_f") == 5.5 and out2.get("sample_f") == 9.5
-    # original not mutated
-    assert "r_f" not in base and "sample_f" not in base
-
-
 def test_fit_state_freqs_default_none():
     st = FluxDepState()
     assert st.fit.r_f is None

@@ -10,7 +10,6 @@ from ruamel.yaml.error import YAMLError
 from zcu_tools.cfg_model import ConstWaveformCfg, WaveformAssetInfo
 from zcu_tools.gui.event_bus import BaseEventBus
 from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputError
-from zcu_tools.gui.session.aliases import AliasRow
 from zcu_tools.gui.session.context_types import (
     CommandOrigin,
     ContextSourceBinding,
@@ -33,6 +32,7 @@ from zcu_tools.resources.entry import (
     component_registry,
     snapshot,
 )
+from zcu_tools.resources.entry.alias_table import AliasRow
 from zcu_tools.resources.entry.aliases import EntryAliases
 from zcu_tools.resources.parameter_schema import ParameterSchemaPolicy
 from zcu_tools.resources.waveform_assets import ArbWaveformDatabase

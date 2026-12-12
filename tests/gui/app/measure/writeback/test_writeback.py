@@ -14,9 +14,9 @@ from zcu_tools.gui.app.measure.writeback import (
     WritebackWritten,
 )
 from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputError
-from zcu_tools.gui.session.aliases import AliasRow
 from zcu_tools.gui.session.library_entry import LibraryEntryInvalid, ModuleEntryForm
 from zcu_tools.resources.entry import document_meta
+from zcu_tools.resources.entry.alias_table import AliasRow
 from zcu_tools.resources.entry.ledger_models import JsonObject
 
 from tests.gui._context_reads import capture_focus

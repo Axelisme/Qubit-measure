@@ -5,10 +5,10 @@ from __future__ import annotations
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
-from zcu_tools.gui.session.aliases import AliasRow
 from zcu_tools.gui.session.context_types import EntryInfo
 from zcu_tools.gui.session.value_lookup import ValueInfo
 from zcu_tools.resources.entry import ResultEntry
+from zcu_tools.resources.entry.alias_table import AliasRow
 
 from ._helpers import dispatch_handler as _dispatch
 from ._point_application import PointApplication

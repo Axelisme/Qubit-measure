@@ -9,17 +9,22 @@ write the spectrum entry on the Qt main thread.
 from __future__ import annotations
 
 import logging
+from dataclasses import replace
 
 import numpy as np
 from numpy.typing import NDArray
 
 from zcu_tools.analysis.fluxdep.models import PointsData
-from zcu_tools.gui.app.analysis_project.flux import ComponentFluxProvider
-from zcu_tools.gui.app.fluxdep.export_plan import (
+from zcu_tools.gui.app.fluxdep.core import (
+    ComponentFluxProvider,
     ExportPlanner,
-    require_alignment_export_unit,
+    require_export_unit,
 )
-from zcu_tools.gui.app.fluxdep.state import AlignmentPublication, FluxDepState
+from zcu_tools.gui.app.fluxdep.state import (
+    AlignmentPublication,
+    FluxDepState,
+    spectrum_result_from_entry,
+)
 from zcu_tools.simulate import value2flux
 
 logger = logging.getLogger(__name__)
@@ -67,14 +72,6 @@ class AlignmentService:
         alignment = AlignmentPublication(
             flux_half, flux_int, flux_period, inherited_from
         )
-        require_alignment_export_unit(
-            self._state.project,
-            self._export_planner,
-            self._flux_context_provider,
-            alignment,
-            entry.unit,
-        )
-
         # Compute the re-mapped flux axis here (this service owns the value2flux
         # mapping), then hand it to State, which writes the axis + alignment
         # scalars together under one version bump (no bypassing the boundary).
@@ -86,6 +83,22 @@ class AlignmentService:
             value2flux(entry.points["dev_values"], flux_half, flux_period),
             dtype=np.float64,
         )
+        target = self._state.project
+        if target is not None and self._export_planner is not None:
+            candidate = replace(
+                entry,
+                flux_half=flux_half,
+                flux_period=flux_period,
+                raw={**entry.raw, "fluxs": new_fluxs},
+                points={**entry.points, "fluxs": new_point_fluxs},
+            )
+            require_export_unit(
+                target.resource,
+                target.component,
+                spectrum_result_from_entry(candidate),
+                planner=self._export_planner,
+                flux_context_provider=self._flux_context_provider,
+            )
         self._state.set_alignment(
             name,
             alignment,

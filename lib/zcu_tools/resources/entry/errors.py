@@ -1,4 +1,4 @@
-"""Errors that locate invalid components and existing destinations."""
+"""Errors that locate invalid entry data and existing destinations."""
 
 from pathlib import Path
 
@@ -56,6 +56,10 @@ class MissingReferenceError(ValueError):
         )
 
 
+class AliasSyntaxError(ValueError):
+    """An authored alias name, binding or backward link is syntactically invalid."""
+
+
 class RoleResolutionError(ValueError):
     """A role or alias cannot be resolved from this point, focus and declaration.
 
@@ -64,7 +68,7 @@ class RoleResolutionError(ValueError):
     consumer's fnmatch kind pattern, or None when no kind is required. reason is
     a short classification, such as "Alias is not bound", that callers may
     compare. message is the complete user-facing text when the raising owner has
-    better wording, such as the session alias table naming $alias and its
+    better wording, such as AliasTable naming $alias and its
     remedy. Without message, str(exc) names the role, the required kind and
     focus only when they are set, and the reason.
     """

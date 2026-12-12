@@ -4,7 +4,7 @@ The measurement runner, saved report renderer and scenario summaries share
 these records. Comparison rules never construct a source or read a clock.
 """
 
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from typing import Literal
 
 import numpy as np
@@ -115,7 +115,6 @@ class Refusal:
     order; it is not necessarily first-attempt order.
     family_reasons classifies each whitelisted family: not_candidate means it
     is absent from attempted; guard_or_precondition means it is present.
-    Unrestricted default routing has no per-family classification.
     """
 
     domain: str
@@ -125,12 +124,26 @@ class Refusal:
     family_reasons: dict[str, Literal["not_candidate", "guard_or_precondition"]]
 
 
+@dataclass(frozen=True)
+class EvolveTimeout:
+    """One policy worker stopped for exceeding the per-evolve wall budget."""
+
+    seconds: float
+    """Wall-clock budget in seconds, not a measurement of elapsed time."""
+    evolve_number: int
+    """One-based evolve ordinal across this policy, including untimed warmups."""
+
+    def __str__(self) -> str:
+        return f"evolve {self.evolve_number} exceeded {self.seconds:g} s"
+
+
 FamilyStatus = Literal[
     "qualified",
     "over_limit",
     "guard_or_precondition",
     "not_candidate",
     "companion_blocked",
+    "timeout",
 ]
 ACCURACY_LIMIT = 2e-3
 DIRECTLY_RETAINED = frozenset(
@@ -140,14 +153,14 @@ DIRECTLY_RETAINED = frozenset(
 
 @dataclass(frozen=True)
 class FamilyResult:
-    """Pinned family or default policy; refusals have a reason and no samples.
+    """Pinned family policy; refusals have a reason and no samples.
 
-    family is a pinned family name, or 'default' for normal routing.
+    family names the target family.
     error is the maximum density error across all timed evolves for
     overall accuracy reporting/PASS-FAIL, never an assumed exact-solver zero.
     unavailable is the refusal reason, with error=None and modes=[]; otherwise
     unavailable=None and modes contains each of the three history modes once,
-    in any order, unless companion_blocked describes a companion refusal.
+    in any order, unless companion_blocked or timeout describes an unmeasured policy.
     modes retain separate raw samples and wall/CPU medians.
     """
 
@@ -158,13 +171,13 @@ class FamilyResult:
     expected_route: dict[str, tuple[int, float]] = field(default_factory=dict)
     """Family -> expected logical segment count and total physical ns."""
     attribution: str = "target"
-    """target, target_and_companions, default or fixed_family_group.
+    """target or target_and_companions.
 
     Engine wall/process CPU describe the complete policy, not isolated target
     speed. Family thread CPU is reported separately and is not process CPU.
     """
     whitelist: tuple[str, ...] | None = None
-    """Actual families restriction; None denotes unrestricted default routing."""
+    """Actual families restriction; None denotes an unspecified whitelist."""
     refusal: Refusal | None = None
     """Structured first-group refusal facts, or None for an available policy."""
     companion_blocked: str | None = None
@@ -173,26 +186,45 @@ class FamilyResult:
     Such a group has no samples/error and unavailable=None. It is not evidence
     that the target is unavailable or that its numerical guard refused.
     """
+    accuracy_guard_failures: dict[str, int] = field(default_factory=dict)
+    """Public per-family counts of guard-failed rows in a completed first evolve.
+
+    Nonempty for a rejected policy even if the executable approximation returned
+    a density. Unlike ``refusal``, these facts describe the complete evolve and
+    do not identify a first failing domain, point or segment.
+    """
+
+    timeout: EvolveTimeout | None = None
+    """Budget overrun, or None. Overruns have no error, refusal, modes or samples."""
+
+    def __post_init__(self) -> None:
+        if self.timeout is not None and (self.error is not None or self.modes):
+            raise ValueError(
+                f"{self.family}: timeout cannot have error or measured modes"
+            )
 
     @property
     def status(self) -> FamilyStatus:
-        """Classify complete-sequence accuracy or the first public refusal.
+        """Classify complete-sequence accuracy or public refusal facts.
 
-        Companion refusal takes precedence. Missing error/refusal facts raise
+        Companion refusal takes precedence. Guard-failed rows from a completed
+        first evolve are distinct from structural first-group refusal facts.
+        Missing error/refusal facts raise
         ValueError or KeyError; no classification is inferred from the message.
-        Default/fixed groups use attempted families rather than a target name.
         """
+        if self.timeout is not None:
+            return "timeout"
         if self.companion_blocked is not None:
             return "companion_blocked"
         if self.unavailable is not None:
+            if self.accuracy_guard_failures:
+                if self.family in self.accuracy_guard_failures:
+                    return "guard_or_precondition"
+                raise ValueError(
+                    f"{self.family}: accuracy refusal does not name target"
+                )
             if self.refusal is None:
                 raise ValueError(f"{self.family}: missing public refusal facts")
-            if self.attribution in {"default", "fixed_family_group"}:
-                return (
-                    "guard_or_precondition"
-                    if self.refusal.attempted
-                    else "not_candidate"
-                )
             return self.refusal.family_reasons[self.family]
         if self.error is None:
             raise ValueError(f"{self.family}: missing final density error")
@@ -224,7 +256,7 @@ def _available_modes(rows: list[FamilyResult]) -> dict[str, dict[str, ModeResult
         if (
             row.unavailable is not None
             or row.companion_blocked is not None
-            or row.family in {"default", "fixed_default_group"}
+            or row.timeout is not None
         ):
             continue
         if row.error is None:
@@ -266,7 +298,7 @@ def dominance(rows: list[FamilyResult]) -> dict[str, dict[str, list[str]]]:
     Both policies must have complete-sequence FamilyResult.error <= 2e-3.
     Qualified policies are equally accurate; only time < .9*target time
     dominates. Exactly ten percent is equivalent timing. DIRECTLY_RETAINED
-    families, default/fixed groups and refused policies are not competitors.
+    families and refused policies are not competitors.
     All three unique modes are required in any order. Missing, duplicate and
     unknown modes raise. A slow family's explicitly unmeasured clear-history
     mode is excluded. Other empty modes, missing errors and timing/path-only
@@ -305,10 +337,10 @@ class InputResult:
     name is the stable manifest input name. physical_sha256 hashes the complete
     input; oracle_sha256 excludes nonphysical identity for shared references.
     oracle_convergence_error is the maximum density difference between the two
-    oracle tolerance levels. policies contains pinned results and default.
+    oracle tolerance levels. policies contains the selected pinned results.
     dominators maps pinned family -> 'mode/wall' or 'mode/cpu' -> dominating
     family names. timing_equivalents has the same keys and time-equivalent peers.
-    Unavailable policies have no comparison cells; default is not a competitor.
+    Unavailable policies have no comparison cells.
     """
 
     name: str
@@ -324,8 +356,6 @@ class InputResult:
     """Elapsed solve/cache-load wall seconds, zero for an in-memory reference hit."""
     oracle_cpu_seconds: float = 0.0
     """Process CPU seconds spent in that solve/cache load, excluding setup."""
-    fixed_default_group: FamilyResult | None = None
-    """Separately timed whitelist of the default route's observed family union."""
 
     @property
     def dominance_same_companions(self) -> dict[str, dict[str, dict[str, bool]]]:
@@ -349,6 +379,19 @@ class InputResult:
         }
 
 
+def policy_data(result: FamilyResult) -> dict[str, object]:
+    """Serialize a policy and its derived status for a matrix or journal."""
+    return {**asdict(result), "status": result.status}
+
+
+def row_data(row: InputResult) -> dict[str, object]:
+    """Serialize one row with explicit policy statuses and unmeasured values."""
+    return {
+        **asdict(row),
+        "policies": [policy_data(policy) for policy in row.policies],
+    }
+
+
 def timing_equivalents(rows: list[FamilyResult]) -> dict[str, dict[str, list[str]]]:
     """List time-equivalent peers when neither is >10% faster, ignoring error.
 
@@ -357,7 +400,7 @@ def timing_equivalents(rows: list[FamilyResult]) -> dict[str, dict[str, list[str
     All three unique history modes are required in any order. A slow family's
     explicitly unmeasured clear-history mode is excluded. Other empty modes,
     missing/duplicate/unknown modes, missing errors and timing/path-only rows
-    raise ValueError. Unavailable and default rows are omitted.
+    raise ValueError. Refused and timed-out rows are omitted.
     """
     modes = _available_modes(rows)
     available = [r for r in rows if r.family in modes]

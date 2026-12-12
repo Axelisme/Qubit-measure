@@ -32,29 +32,44 @@ def local_data_directory() -> Path:
     return directory
 
 
-def scene_cache_directory(override: Path | None = None) -> Path:
-    """Resolve the current versioned shared cache or an absolute explicit override.
+def _library_directory() -> Path:
+    return Path(__file__).resolve().parent / "data/family_pareto"
 
-    Git is queried only without an override, from this tool's worktree. Invalid
-    relative overrides raise ValueError; Git lookup errors propagate. No cache
-    directory is created or cleared. Cache lifetime is independent of tasks.
+
+def _versioned_scenes(directory: Path) -> Path:
+    return (
+        directory
+        / "scenes"
+        / f"v{SCENE_CACHE_VERSION}-physical-v{FROZEN_PHYSICAL_VERSION}"
+    )
+
+
+def scene_cache_directory(override: Path | None = None) -> Path:
+    """Resolve the versioned checkout library or an absolute explicit override.
+
+    Relative overrides raise ValueError. Neither choice queries Git or creates
+    directories. Use an explicit path to select historical local payloads.
     """
     if override is not None:
         if not override.is_absolute():
             raise ValueError("--scene-cache must be an absolute path")
         return override
-    return (
-        _shared_directory(Path(__file__).parent)
-        / "scenes"
-        / f"v{SCENE_CACHE_VERSION}-physical-v{FROZEN_PHYSICAL_VERSION}"
-    )
+    return _versioned_scenes(_library_directory())
+
+
+def shared_scene_cache_directory() -> Path:
+    """Resolve the versioned local producer cache through Git's common dir.
+
+    Do not create directories. Git lookup errors propagate.
+    """
+    return _versioned_scenes(_shared_directory(Path(__file__).parent))
 
 
 def scene_index_paths(index: Path | None = None) -> tuple[Path, ...]:
     """Select one explicit index or the two tracked synthetic/real indexes."""
     if index is not None:
         return (index,)
-    directory = Path(__file__).parent / "data/family_pareto"
+    directory = _library_directory()
     return tuple(
         directory / f"frozen-{category}.index.json"
         for category in ("synthetic", "real")
