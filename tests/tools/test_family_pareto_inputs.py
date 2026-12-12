@@ -55,6 +55,36 @@ def test_default_selection_checks_required_names_before_reading_only_pareto_payl
         ] == entries
 
 
+def test_default_selection_appends_period_table_to_prior_rows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    candidate = "feature_period_table_band_reuse"
+    prior = sorted(family_pareto.PARETO_DEFAULT_NAMES - {candidate})
+    names = (*prior, candidate)
+    scene = make_scene("idle_coherence")
+    with closing(scene.source):
+        physical = physical_input(scene.source, scene.batch)
+    cache = tmp_path / "scenes"
+    path = tmp_path / "inputs.index.json"
+    write_frozen_index(
+        path,
+        tuple(
+            write_scene_record(
+                cache,
+                FrozenRecord(
+                    name, physical, {"reason": "fixture", "expected_families": ["t4"]}
+                ),
+            )
+            for name in names
+        ),
+    )
+    monkeypatch.setattr(family_pareto, "scene_index_paths", lambda index: (path,))
+
+    selected = family_pareto.select_inputs(scene_cache=cache)
+
+    assert tuple(item.input.name for item in selected) == names
+
+
 @pytest.mark.parametrize("explicit_index", [False, True])
 def test_select_inputs_reads_one_frozen_scenario_without_producer_building(
     tmp_path: Path,

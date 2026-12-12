@@ -7,7 +7,7 @@
 `frozen-synthetic.index.json` 與 `frozen-real.index.json` 依 category 保存新庫及歷史列的身份。
 兩份 version 1 清單只存每筆 name、physical_sha256、oracle_sha256 與 metadata_sha256。
 Metadata hash 使用公開 `simulate.evolution.digest(record.metadata)`。
-Git 保存場景庫 11 列的單筆 gzip，放在本目錄的 `scenes/v1-physical-v3/`。
+Git 保存場景庫與優勢候選的單筆 gzip，放在本目錄的 `scenes/v1-physical-v3/`。
 Physical version 由 Evolution codec 擁有。檔名含 name、physical hash 前 16 碼及 metadata hash 前 16 碼。
 歷史列的數值不遷移，仍位於 `<git common dir 上層>/.agent_state/benchmark/family_pareto/scenes/v1-physical-v3`。
 參考解 NPZ 不進 Git，留在本機共用 benchmark 根目錄下的 `references/`。缺件時，在 Colab 用獨立 solver 重解，再把結果放回本機快取。量測工具只讀快取，不就地求解。清理單一任務時保留共用快取。
@@ -19,7 +19,7 @@ Physical v3 驗收在同一台 Colab VM，以單 native thread 和 `OPENBLAS_COR
 這 29 筆保留原 pin，在缺少符合原 pin 的 payload 時仍會 cache miss。
 不拿重建出但不符合原 pin 的檔案餵給量測工具。
 公開 `family_pareto.select_inputs(index, scenario, *, scene_cache=...)` 集中來源與 report 身份。
-未指定 index 或 scenario 時，先讀這兩份清單，只選下表的 11 個庫列。
+未指定 index 或 scenario 時，先讀這兩份清單，只選 `PARETO_DEFAULT_NAMES` 內的場景。
 缺少任何預設名稱就失敗，不讀其他列的 payload 或 reference。
 `--index PATH` 不帶 scenario 時全選該份清單，`--scenario NAME` 可嚴格單選非 Pareto 列。
 未傳 `--scene-cache` 時只讀 checkout 內的數值目錄，不回退到歷史快取。要選未入庫的歷史列，明確傳 `--scene-cache DIR` 的絕對路徑。
@@ -41,7 +41,7 @@ Single／integer 特徵列直接使用 `SingleFluxoniumModel`，FTF 特徵列直
 
 ## 場景範圍
 
-下表列出 git 內 11 筆預設凍結場景的物理座標與候選 family。每格只允許一個 family，不宣告 companion。候選仍須通過 guard 與末態誤差檢查才算合格。實測狀態、各列摘要與適用域缺口見 [Colab 同版基線](summaries/library-baseline.md)。
+下表列出原始基線 11 列的物理座標與候選 family。每格只允許一個 family，不宣告 companion。候選仍須通過 guard 與末態誤差檢查才算合格。實測狀態、各列摘要與適用域缺口見 [Colab 同版基線](summaries/library-baseline.md)。
 
 Single 與 integer 分別使用 40 native／21 retained 和 80 native／20 retained fluxonium，包含腔體 Purcell loss。FTF 保留兩個腔體各自的 Purcell loss。除了標出的相干初態，每個點從 DC Gibbs 初態出發。耦合是 co-rotating Hamiltonian 的躍遷矩陣元幅值，不是 DDS gain。載波相位以 shot t=0 為原點。場景不經程式編譯，也不含讀出。
 
@@ -62,6 +62,13 @@ Single 與 integer 分別使用 40 native／21 retained 和 80 native／20 retai
 兩個 B2 列保留 4→1 與 6→3 同浴躍遷，覆蓋相干轉移。包絡與 tone 數同時改變，不作單因子對照。
 
 **缺口。** B3 補連續 flux，包括 `adiabatic_map` 的無 drive 路徑和 `flux_dop853` 的帶 drive 路徑。單體長序列未覆蓋 100／200-gate 尾端，FTF 未覆蓋深序列、配對比例與 cache 攤提。少數選定耦合和雙側失諧不構成 gain 或 detuning 掃描。讀出轉移及 ADC 取樣不在演化庫。
+
+## Family 優勢場景
+
+優勢比較沿用原始場景或追加新列，不改原始基線的 pin 與量表。新列是否進預設集合以 `PARETO_DEFAULT_NAMES` 為準。
+
+- `shaped_sambe` 沿用 `feature_single_shaped_long`。原始基線的 `first_evolve` 比合格對手 `dop853` 快 559.8× CPU、559.7× wall。補量的同 VM A/A 最大差都是 2.6%，預設選路的 52 段全走 `shaped_sambe`。補量的 `dop853` 超過 300 s 限時，速度比取自原始基線的同版配對。
+- `period_table` 的預設庫列為 `feature_period_table_band_reuse`。Integer 的 0→3 零失諧載波為 7.241842 GHz，96 點各一段 16 ns Gaussian，耦合由 0.50 降至 0.43 MHz，循環 8 種 σ 並改變 shot 原點相位。各點在同一次 acquire 共用同一 gain band 的周期表。`first_evolve` CPU/wall 中位為 1.690／1.691 s，固定 `shaped_sambe` 為 2.862／2.863 s，不限 family 的預設選路也走 `shaped_sambe`，為 2.714／2.716 s。固定 `dop853` 合格且更慢，`single_tone_gate` 未過 guard，`gate_cache` 僅作歷史對照。同 VM A/A 最大差 0.66%／0.65%，`period_table` 的完整末態差為 7.74e-7。
 
 ## 歷史場景
 

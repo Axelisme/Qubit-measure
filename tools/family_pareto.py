@@ -113,6 +113,7 @@ PARETO_DEFAULT_NAMES = frozenset(
         "feature_ftf_mixed_shaped",
         "b2-ftf-q2-constant",
         "b2-ftf-overlap-sampled",
+        "feature_period_table_band_reuse",
     }
 )
 
