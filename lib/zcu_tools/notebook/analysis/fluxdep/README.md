@@ -18,7 +18,7 @@ fluxdep/
 ├── utils.py           # 繪圖工具（plotly 可視化）
 └── interactive/       # matplotlib + ipywidgets 互動式工具
     ├── find_line.py    # InteractiveLines：TwoLinePicker 的 ipywidgets thin adapter
-    ├── find_point.py   # InteractiveFindPoints：筆刷式選取光譜點
+    ├── find_point.py   # InteractiveFindPoints：TwoTone 自動起點與筆刷
     ├── point_select.py # InteractiveSelector：多光譜點選擇/過濾
     └── two_line_picker.py # re-export shared TwoLinePicker kernel
 ```
@@ -99,8 +99,6 @@ measure app 的 `FluxPickState`/plugin 共用數值計算，但 notebook 不建�
 
 - `cast2real_and_norm(signals, use_phase=True, sigma=1, smooth_method="wavelet")`：
   預設減去每列平均（去除 flux-independent background），沿頻率軸做 wavelet smoothing 後取 `|signal|` 並按列 std 歸一化；`smooth_method="gaussian"` 提供 Gaussian smoothing 對照。`use_phase=False` 退回純 magnitude 模式。
-- `spectrum2d_findpoint(dev_values, freqs, real_signals, threshold, weight=None)`：
-  對每個通量（每列）呼叫 `scipy.signal.find_peaks`，最多保留 3 個最高峰。回傳打平的 `(fluxs, freqs)`。
 - `downsample_points(xs, ys, threshold)`：2D 空間去密集點（同一 x 下的點保留為一組）。
 - `diff_mirror(xs, data, center)`：以 `center` 為中心的 1D 鏡像差，用於 `InteractiveLines` 的對稱性評分。
 
@@ -113,8 +111,22 @@ measure app 的 `FluxPickState`/plugin 共用數值計算，但 notebook 不建�
 |---|---|---|---|
 | `InteractiveOneTone` | onetone 資料找共振 dip vs flux | `signals, dev_values, freqs, threshold` | `(dev_values, freqs)` 於最大梯度頻率切面 |
 | `InteractiveLines` | 拖曳紅（half flux）/藍（integer flux）線做 mA→Φ 定標；ipywidgets adapter 只處理 UI lifecycle，line folding、mirror-loss、auto-align、swap、magnitude-only 的數值規則由 `analysis.fluxdep.line_state` 擁有；`TwoLinePicker` 保留 notebook 的 artist/gesture 行為 | `signals, dev_values, freqs, flux_half?, flux_int?` | `(flux_half, flux_int)` |
-| `InteractiveFindPoints` | 筆刷式遮罩 + 自動 `find_peaks` 從 2D 光譜擷取點 | `signals, dev_values, freqs, threshold, brush_width` | `(fluxs, freqs)` |
+| `InteractiveFindPoints` | 從和 GUI 相同的 TwoTone 自動起點開始，整張譜全選 | `signals, dev_values, freqs, params, brush_width` | 依 device 排序的 `(dev_values, freqs)`，頻率為 GHz |
 | `InteractiveSelector` | 跨多個 `SpectrumResult` 用筆刷挑選/過濾點 | `spectrums: dict[str, SpectrumResult], selected?, brush_width` | `(fluxs, freqs, mask)` 3-tuple |
+
+### TwoTone 自動起點
+
+先執行 `%matplotlib widget`。輸入複數 IQ 譜，列是原生 device 值，欄是等距的 GHz。省略 `params` 即用 GUI 的偵測器預設。
+要改 NFA 以外的設定，將 [`TwoToneDetectorParams`](../../../analysis/fluxdep/twotone_detect.py) 傳給建構子。
+
+```python fragment
+picker = zf.InteractiveFindPoints(signals, dev_values, freqs)
+point_devs, point_freqs_ghz = picker.get_positions()
+```
+
+底圖是 \|z\|。來源 1 的點是橘色，來源 2 是藍色。兩個 NFA 欄位輸入 x，NFA = 10⁻ˣ。降低 x 會提高預期誤報數並放寬取點門檻。
+筆刷預設 Erase。點一下清除附近的點，改成 Select 可刷回。Perform on All 把目前的筆刷操作套用到整張譜。
+按 Finish 結束編輯，再用 `get_positions()` 讀出點。改 NFA 不會重設選區。
 
 ## 可視化工具（`utils.py`）
 

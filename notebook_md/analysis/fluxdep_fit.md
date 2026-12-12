@@ -130,12 +130,17 @@ fluxs = value2flux(dev_values, flux_half, flux_period)
 flux_half, flux_int, flux_period
 ```
 
+The TwoTone picker starts with the same automatic points as the GUI, with the whole spectrum selected.
+Click a point with the Erase brush to remove it. Lower x in either NFA field to relax that source's threshold.
+Choose Select to restore points, or use Perform on All to apply the current brush to the whole spectrum.
+Click Finish, then run the next cell to read the points. See the [picker guide](../../lib/zcu_tools/notebook/analysis/fluxdep/README.md#twotone-自動起點) for detector options.
+
 ```python
 %matplotlib widget
 if type == "OneTone":
     actSel = zf.InteractiveOneTone(signals, dev_values, freqs, threshold=2.5)
 else:
-    actSel = zf.InteractiveFindPoints(signals, dev_values, freqs, threshold=6.0)
+    actSel = zf.InteractiveFindPoints(signals, dev_values, freqs)
 ```
 
 ```python

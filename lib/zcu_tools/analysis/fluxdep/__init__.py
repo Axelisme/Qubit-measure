@@ -34,7 +34,6 @@ from .processing import (
     diff_mirror,
     downsample_points,
     onetone_background,
-    spectrum2d_findpoint,
 )
 from .selection import (
     points_in_normalized_brush,
@@ -67,7 +66,6 @@ __all__ = [
     "onetone_peak_points",
     "points_in_normalized_brush",
     "smoothed_slice",
-    "spectrum2d_findpoint",
     "swap_lines",
     "toggle_near_mask",
 ]
