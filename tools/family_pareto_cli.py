@@ -1,9 +1,8 @@
-"""Command options and run provenance for the family Pareto tool."""
+"""Command options and scenario paths for the family Pareto tool."""
 
 import argparse
 import os
 import platform
-import subprocess
 from importlib.metadata import version
 from math import isfinite
 from pathlib import Path
@@ -12,22 +11,17 @@ from tools.family_pareto_results import ACCURACY_LIMIT, DIRECTLY_RETAINED, Input
 from tools.family_pareto_storage import local_data_directory
 
 
-def tested_state() -> dict[str, str | bool]:
-    """Read Git HEAD/tree/dirty facts through the external Git process boundary."""
-
-    def git(*args: str) -> str:
-        return subprocess.check_output(["git", *args], text=True).strip()
-
-    return {
-        "head": git("rev-parse", "HEAD"),
-        "tree": git("rev-parse", "HEAD^{tree}"),
-        "dirty": bool(git("status", "--porcelain")),
-        "cwd": str(Path.cwd()),
-    }
-
-
 def scenario_paths(args: argparse.Namespace, run_id: str) -> None:
-    """Fill default paths for an explicitly selected scenario."""
+    """Fill missing paths in parsed args in place; do nothing without a scenario.
+
+    The reference cache defaults to the shared benchmark references directory.
+    If output is missing, or measurement lacks a report or journal path, create
+    the shared benchmark directory for this scenario and run_id. Use it for
+    any missing matrix, report and journal paths. The scenario summary defaults
+    to summary.json beside output and compares against the tracked scenario JSON.
+    Git lookup and directory creation errors propagate, including an existing
+    scenario/run_id directory when creating one.
+    """
     if args.scenario is None:
         return
     if args.reference_cache is None:
@@ -62,7 +56,14 @@ def _timeout_seconds(text: str) -> float:
 
 
 def parse_command(argv: list[str] | None) -> argparse.Namespace:
-    """Parse arguments without loading scenes or creating output paths."""
+    """Parse CLI arguments excluding the program name; None uses process args.
+
+    The namespace has Path values for supplied paths, None for omitted paths
+    and names, and False for omitted switches. The evolve timeout is a positive
+    finite float with a default of 300 seconds. This does not select scenes, apply
+    scenario path defaults or touch output paths. argparse raises SystemExit for
+    help (0) or invalid syntax (2).
+    """
     parser = argparse.ArgumentParser(
         description="Measure routing.evolve families, not program.acquire latency."
     )

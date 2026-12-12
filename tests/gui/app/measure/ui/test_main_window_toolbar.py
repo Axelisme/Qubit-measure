@@ -33,11 +33,8 @@ from zcu_tools.gui.session.context_types import (
 )
 
 from tests.gui._dialog_fakes import RecordingDialogPresenter
+from tests.gui._remote_fakes import ImmediateOwnerScheduler, RouteReply
 from tests.gui._user_input import ComponentDriver
-from tests.gui.app.fluxdep.remote._route_harness import (
-    ImmediateOwnerScheduler,
-    RouteReply,
-)
 from tests.gui.app.measure._reload_fakes import OldAdapter
 
 

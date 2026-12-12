@@ -39,11 +39,15 @@ def test_select_inputs_without_flags_selects_the_workload_library() -> None:
     }
 
 
+@pytest.mark.requires_subprocess
 def test_cli_can_select_a_historical_row_from_an_explicit_scene_cache(
     tmp_path: Path,
+    snapshot_checkout: tuple[Path, str],
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
+    checkout, _ = snapshot_checkout
+    monkeypatch.chdir(checkout)
     library = tmp_path / "tools/data/family_pareto"
     cache = tmp_path / "legacy-cache"
     scene = make_scene("idle_coherence")

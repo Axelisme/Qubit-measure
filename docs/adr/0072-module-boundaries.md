@@ -235,13 +235,13 @@ Lab 定義改動（含畫面）以 `experiment.probe` 分別驗 `run_stage`、`s
 
 Lab 的 `register_experiments` 可接收選填 `record_source`，在 Registry 接受 Adapter 後交付該 key 和直接宣告常量或 factory 的模組。值與來源取自同一模組，不經 re-export、不讀 Run，也不另維護來源表。
 
-**例子。** 三個 GUI 根解析 CLI、取 lab 宣告，用 `functools.partial` 綁 behavior 參數。Launcher 先建 logging，再呼叫 zero-arg factory，讓註冊與建構錯誤進 session log。`logging_namespaces` 直接取 lab tuple，不另設 Protocol。兩個 analysis behavior 先註冊元件，再按 `AnalysisSelection` 開 target；selection 只轉換 CLI，未選 entry 不開 target，只有 component 沒有 entry 就報錯。註冊與開啟錯誤原樣傳遞，不藏在選擇 callback 或保留舊 `project` keyword。API 見[程序 runtime](../../lib/zcu_tools/gui/README.md#process-runtime-runtimepy)。Measure MCP 用 `main(lab, *, gui_module)` 註冊元件及取 recipes；Fluxdep／dispersive MCP 只接 GUI module，直到啟動 GUI subprocess 才由該 GUI behavior 註冊。
+**例子。** 三個 GUI 根解析 CLI、取 lab 宣告，用 `functools.partial` 綁 behavior 參數。Launcher 先建 logging，再呼叫 zero-arg factory，讓註冊與建構錯誤進 session log。`logging_namespaces` 直接取 lab tuple，不另設 Protocol。兩個 analysis behavior 先註冊元件，再按 `AnalysisSelection` 開 target；selection 只轉換 CLI，未選 entry 不開 target，只有 component 沒有 entry 就報錯。註冊與開啟錯誤原樣傳遞，不藏在選擇 callback 或保留舊 `project` keyword。API 見[程序 runtime](../../lib/zcu_tools/gui/README.md#process-runtime-runtimepy)。Measure MCP 用 `main(lab, *, gui_module)` 註冊元件及取 recipes。
 
 [Registry key 路徑檢查](../../tools/README.md#registry-key-paths) 用 assembly 提供的 registrar 和真 Registry 核對一對一覆蓋。例如 ZigZag 的 gain 和 freq 是兩個 key，來源都是直接宣告兩個 Adapter 的 `zigzag_scan.gui`。
 
 **邊界。** 來源 callback 只供開發工具查核。成功登錄後，來源問題和偏離命名慣例都只警告；來源不完整或無效時跳過整表比對。Lab 載入、factory 或登錄本身失敗仍是錯誤。Registry 和 Framework Protocol 不攜帶來源，啟動與 reload 仍只傳 Registry。框架的 pytest 使用合成 registrar，不載入 Lab。
 
-Lab 與合成 lab 以結構符合 Protocol；`CatalogReloadPolicy` 由 measure owner 定義，供兩者使用。C16 禁止 framework import 具體 lab dataclass；C13 禁止 MCP 為分享 lab 型別新增 GUI import。也不把九欄搬進共用 framework lab package，否則不需要的入口會間接取得 measure catalog、workflow 或 fluxdep policy。`lab-assembly-only` 允許間接載入，不允許 `apps`、`mcp_servers` 或 `tools` 直接 import 其他 lab 子模組。新增 lab 直接子模組時補 `forbidden_modules`。組合根不重做 lab 組裝，仍決定本次程序選用的 startup 腳本、project root、control port 與 log 路徑，見 [[0064]]。
+Lab 與合成 lab 以結構符合 Protocol；`CatalogReloadPolicy` 由 measure owner 定義，供兩者使用。C16 禁止 framework import 具體 lab dataclass；C13 禁止 MCP 為分享 lab 型別新增 GUI import。也不把九欄搬進共用 framework lab package，否則不需要的入口會間接取得 measure catalog、workflow 或 fluxdep policy。`lab-assembly-only` 允許間接載入，不允許 `apps`、`mcp_servers` 或 `tools` 直接 import 其他 lab 子模組。新增 lab 直接子模組時補 `forbidden_modules`。組合根不重做 lab 組裝，仍決定本次程序的 project root 與 log 路徑。Measure 組合根也選擇 startup 腳本與 control port，見 [[0064]]。
 
 **依據。** 2026-10-28，使用者：「認同這個建議」。原裁決未附入庫討論，見 Git `cbac6041d`；直接 import 邊界的後續討論見 [Lab 依賴邊界](../discussions/2026-11-14-lab-dependency-boundary.md)。2026-11-25，designer 提出[由成功登錄交付直接來源](../discussions/2026-11-24-registry-key-paths.md#後記來源隨成功登錄交付)。2026-11-26，覆核的方案保留此來源契約，但不把查核結果當成登錄門檻。使用者說：「S2報錯就超過了，警告可以，這是慣例而不是規則，是為了方便維護而不是提供阻礙。」見[實驗選單 key 路徑警告](../discussions/2026-11-26-registry-key-path-warning.md)。
 
@@ -316,7 +316,7 @@ Adapter 的 writeback 只從 Run／Load capture 解析 `$mux.resonators` 和成�
 
 ### 分析 app 的 entry/component owner
 
-**規則。** Fluxdep／dispersive 共用 `gui.app.analysis_project` 的 entry／target 選擇、EntryDialog、CLI 與 RPC 投影。兩個 app 都只接受 fluxonium 類目標。`analysis.fluxdep` 擁有 Container 到 native 光譜的數值投影；`gui.app.analysis_project` 擁有 native source 讀取、variable／axis 預選與 dialog mechanics。Predictor 與 dispersive 格式由 resources 擁有。
+**規則。** Fluxdep／dispersive 共用 `gui.app.analysis_project` 的 entry／target 選擇、EntryDialog 與 CLI。兩個 app 都只接受 fluxonium 類目標。`analysis.fluxdep` 擁有 Container 到 native 光譜的數值投影；`gui.app.analysis_project` 擁有 native source 讀取、variable／axis 預選與 dialog mechanics。Predictor 與 dispersive 格式由 resources 擁有。
 
 **例子。** Roots 經 lab 描述把 kind registrar 交給 analysis behavior。Behavior 先註冊，再依 `project_root` 下的 `result/` 與 `Database/` 開既有 ResultEntry；省略 component 時用 global `qubit` alias，缺失或錯誤則由 dialog 要求明選，不自選第一筆。Fluxdep 匯出 predictor 並更新 global 已宣告欄位，以 `record_analysis` 留 ledger；dispersive 讀 entry-local predictor，匯出獨立 artifact。介面見 [analysis project README](../../lib/zcu_tools/gui/app/analysis_project/README.md)。Caller 明示 variable、device_axis，`project_native_spectrum` 驗 2-D 複數資料和另一軸的頻率單位並轉成 MHz，兩 app 不各猜布局。
 
@@ -361,7 +361,7 @@ Adapter 的 writeback 只從 Run／Load capture 解析 `$mux.resonators` 和成�
 | C19 | `forbidden` | `core` 在 repo 內只依賴 `utils` |
 | C21 | `forbidden` | `zcu_tools` 不依賴使用者入口 `scripts` |
 
-**例子。** `composition-roots-above-framework-and-lab` 檢查 `apps : mcp_servers` > `zcu_lab` > `zcu_tools`，兩根不互相 import。三個 GUI 根與 measure MCP 根各注入 lab 描述；兩個 analysis MCP 只注入 GUI module 名稱。`lab-assembly-only` 檢查根與 tools 只直接 import lab 的 assembly。`experiment-directories-independent` 檢查實驗和家族邊界，不新增 `ignore_imports`。`simulate-closed` 像 [[0080]] 的 `datafile-standalone`，明列其他頂層 package 與 `format_version`，不用 `ignore_imports`。
+**例子。** `composition-roots-above-framework-and-lab` 檢查 `apps : mcp_servers` > `zcu_lab` > `zcu_tools`，兩根不互相 import。三個 GUI 根與 measure MCP 根各注入 lab 描述。`lab-assembly-only` 檢查根與 tools 只直接 import lab 的 assembly。`experiment-directories-independent` 檢查實驗和家族邊界，不新增 `ignore_imports`。`simulate-closed` 像 [[0080]] 的 `datafile-standalone`，明列其他頂層 package 與 `format_version`，不用 `ignore_imports`。
 
 **邊界。** Import-linter 的 roots 是 `zcu_tools`、`zcu_lab`、`migrations`、`apps`、`mcp_servers`、`scripts`、`tools`。`migrations` 與 `scripts` 不在 `lab-assembly-only` 的 source_modules。離線程式與對照放 `migrations/`，lab 和 lib 不 import，遷移完成後可整個刪除。Tests 的 lab 獨立性用 review 檢查 import，必要時用 grep，不新增 tests contract。債務的 `ignore_imports` 按確切 module 對列出，不用萬用字元，註解寫明「債務，由誰移除」，只減不增。
 

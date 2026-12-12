@@ -16,14 +16,13 @@ Component 省略時，以 `entry.aliases().read().require_valid()` 取得 global
 AnalysisTarget 保留 absolute result_root、entry、component 與 ResultEntry resource。
 `predictor_path` 回傳選定 component 的 predictor JSON 路徑。
 分析透過 `entry.parameters()` 取得 global 參數，並使用 predictor/dispersive 路徑與 ledger，不呼叫 Database Save。
-`target_payload` 產生 entry/component/Result 路徑投影，未開 entry 時欄位為 null。
 `require_target` 在未開 entry 時以 no_entry 拒絕寫入。
 
 `entry_dialog.EntryDialog` 提供 Project root、Entry 與 Component 選單。
 Open entry 讀入全部合法 component，有效 qubit alias 只作預選。
 Alias 缺或錯時顯示原因並保留空選擇，OK disabled，使用者明示選定後才可提交。
 沒有合法 component 時顯示錯誤。不自選第一個，不補 alias，不安裝失敗候選。
-`selected_target()` 回傳所選 target。`set_writable` 停用編輯與 OK，保留 Cancel。
+`selected_target()` 回傳所選 target。
 
 `launcher.add_analysis_entry_cli_options` 加入 --project-root、--entry、--component。
 `analysis_selection_from_args` 只將 CLI 選項轉成 selection，不開啟 entry。

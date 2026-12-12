@@ -199,19 +199,6 @@ def test_submit_failure_cleanup_and_known_token_queries(search_case):
             query(999999)
         assert caught.value.reason_code == "unknown_operation"
         assert isinstance(caught.value.__cause__, KeyError)
-    with pytest.raises(RuntimeError, match="owner"):
-        ctrl.search.await_outcome(activity.token, 0)
-    with ThreadPoolExecutor(max_workers=1) as pool:
-        assert (
-            pool.submit(ctrl.search.await_outcome, ctrl.search.active_token, 0)
-            .result()
-            .reason
-            == "timeout"
-        )
-        with pytest.raises(InvalidInputError) as caught:
-            pool.submit(ctrl.search.await_outcome, 999999, 0).result()
-        assert caught.value.reason_code == "unknown_operation"
-        assert isinstance(caught.value.__cause__, KeyError)
     assert ctrl.search.active_token is not None
 
 
@@ -271,15 +258,6 @@ def test_search_admission_is_nominal_and_preserves_pending_handle(search_case, c
     assert ctrl.search.active_token == token
     assert ctrl.search.outcome(token) is None
     assert ctrl.state.version.snapshot() == before
-    bg.fail(SearchCancelled("requested"))
-
-
-def test_await_on_owner_is_unexpected(search_case):
-    ctrl, bg, _owner, _progress, _result = search_case
-    token = ctrl.search.start()
-    with pytest.raises(RuntimeError, match="owner") as caught:
-        ctrl.search.await_outcome(token, 0)
-    assert not isinstance(caught.value, ExpectedError)
     bg.fail(SearchCancelled("requested"))
 
 

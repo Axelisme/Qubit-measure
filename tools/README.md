@@ -431,11 +431,13 @@ so a failed comparison does not overwrite an earlier report.
 
 `--index PATH` chooses one index for both sides. Without it, each side uses its
 tracked default indexes. `--scene-cache DIR` supplies an absolute numeric-cache
-override; otherwise each side reads the library in its own checkout.
-`select_inputs` supplies the original `SelectedInput` identity.
-Reference preflight uses the public solver-free codec. A miss fails before any
-Engine construction or evolve. This command never builds a scenario, solves a
-reference, fills a missing numeric cache or rewrites a reference key.
+override; otherwise each side reads the library in its own checkout. `select_inputs` supplies the original `SelectedInput` identity.
+The child checks that the measurement tools and codecs are committed before
+`preflight_child` selects the record and reads its cached reference. A miss
+fails before Engine construction or evolve. Only after preflight succeeds does
+the CLI read Git provenance. `prepared_child` uses those facts and the loaded
+reference to prepare `Ready` and the runner without querying Git. The child
+never builds a scenario, solves a reference, fills a missing numeric cache or rewrites a reference key.
 
 The handshake compares `PROTOCOL_VERSION`, `FROZEN_PHYSICAL_VERSION`,
 `SCENE_CACHE_VERSION` and the ordered per-record identity of name, physical hash,
@@ -445,8 +447,8 @@ The record identity includes the metadata hash because companions and companions
 The physical version covers decoding fields,
 units, dtypes, defaults and Engine-input reconstruction. The cache version
 covers index JSON and the cache-directory revision. `SEGMENT_NUMERIC_VERSION`
-is provenance only, so numerical optimizations can change it. Every fresh
-child must match that side's first handshake before its first sample.
+and the Git facts are provenance only. Every fresh child must match that
+side's first handshake before its first sample.
 
 `--families NAME ...` fixes the routing allowlist exactly as supplied.
 Omitting it keeps default routing. The tool does not infer a different physical
@@ -661,6 +663,12 @@ Each entry records `name`, `physical_sha256`, `oracle_sha256`, `metadata_sha256`
 `key`, `convergence_error`, `wall_seconds` and `cpu_seconds`. Success returns 0 without measurement; a miss returns nonzero.
 The checker neither solves references nor fills the cache.
 
+Python callers can pass `prepare_pareto(argv)` to `run_pareto(request, tested_state=state)`.
+The CLI reads `read_tested_state(Path.cwd())` once after preparation. Reference checks
+and measurements record that state in their existing output formats. Outside a checkout,
+pass explicit cache and output paths instead of relying on the shared Git-based defaults.
+Prepare a fresh request for each attempt, and use a new journal path when specifying one.
+
 Reference production belongs to the tests-side entry point described under
 [Freeze numeric scenes](#freeze-numeric-scenes). Solver work needs separate
 cost approval. The consumer has no `--prepare-references`, `--freeze-inputs`,
@@ -672,8 +680,10 @@ For a supplied scenario, existing output-path defaults, summary publication and
 comparison remain unchanged. This transition does not define new cache roots,
 sharing rules, rebuilding or invalidation policy. The runner's `--exclusive`
 acquires the lock; the inner `--exclusive` only records the caller's declaration.
-The tool records UTC start time, HEAD, tree and dirty state without checking the
-lock or reading the runner receipt. These annotations do not decide accuracy.
+The CLI prepares the request and applies scenario path defaults before reading
+Git provenance from the caller's working directory. `run_pareto` records the
+supplied `TestedState` in reference and measurement outputs without querying Git
+or reading a runner receipt. These annotations do not decide accuracy.
 
 `--summary-output <path>.json` writes one current-run summary and a generated sibling
 `.md`, creating parents as needed. Without it, the tool writes `summary.json` beside

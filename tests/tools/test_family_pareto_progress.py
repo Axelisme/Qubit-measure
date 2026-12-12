@@ -2,6 +2,7 @@
 
 import json
 import os
+import subprocess
 from collections.abc import Callable, Generator
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
@@ -17,13 +18,13 @@ from zcu_tools.simulate.evolution import (
     EvolutionResult,
     PathDiagnostics,
     ReferenceResult,
-    reference_key,
 )
 
 from tests.tools.family_pareto_support import (
-    engine_reference,
+    PARETO_TESTED_STATE,
     make_scene,
-    write_test_cache,
+    static_density,
+    write_static_reference,
     write_test_index,
 )
 from tools import family_pareto
@@ -105,11 +106,11 @@ def test_table_keeps_progress_on_an_interrupted_evolve(
     )
     write_test_index(inputs, manifest)
     cache = tmp_path / "cache"
-    write_test_cache(inputs, cache)
-    # The CLI has no session injection; delegate to the real runner with a
+    write_static_reference(inputs[0], cache)
+    # The prepared run has no session injection; delegate to the real runner with a
     # session opener that blocks the first warmup or raises on the third sample.
     with closing((scene := inputs[0].build()).source):
-        density = engine_reference(scene).density
+        density = static_density(scene)
     blocked_pid = tmp_path / "blocked.pid"
     opener = _InterruptEvolve(density, os.getpid(), blocked_pid if block else None)
 
@@ -134,7 +135,8 @@ def test_table_keeps_progress_on_an_interrupted_evolve(
     monkeypatch.setattr(family_pareto, "run_table", measure)
     output.write_text("previous complete output")
     summary.write_text("previous complete summary")
-    assert main(
+    monkeypatch.setenv("GIT_DIR", str(tmp_path / "no-git"))
+    request = family_pareto.prepare_pareto(
         [
             "--index",
             str(manifest),
@@ -154,8 +156,13 @@ def test_table_keeps_progress_on_an_interrupted_evolve(
             str(summary),
             "--partial-output",
             str(journal),
-        ],
-    ) == (0 if block else 1)
+        ]
+    )
+    if block:
+        family_pareto.run_pareto(request, tested_state=PARETO_TESTED_STATE)
+    else:
+        with pytest.raises(EOFError, match="Engine collaborator failed"):
+            family_pareto.run_pareto(request, tested_state=PARETO_TESTED_STATE)
     assert journal.exists(), "partial progress must survive a later input failure"
     events = [json.loads(line) for line in journal.read_text().splitlines()]
     assert events[0]["event"] == "run_start"
@@ -192,7 +199,7 @@ def test_table_keeps_progress_on_an_interrupted_evolve(
     assert all(mode["sample_count"] == 0 for mode in policy["modes"].values())
 
 
-def test_cli_checks_references_without_policies_engine_or_a_summary(
+def test_prepared_reference_check_records_supplied_state_without_measurement(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -200,38 +207,62 @@ def test_cli_checks_references_without_policies_engine_or_a_summary(
         Input("idle", lambda: make_scene("idle_coherence"), "small check collaborator"),
         Input("alias", lambda: make_scene("idle_coherence"), "same reference"),
     ]
-    manifest, output, cache = (
-        tmp_path / name for name in ("inputs.json", "references.json", "cache")
+    manifest, output, cache, report_path, journal = (
+        tmp_path / name
+        for name in (
+            "inputs.json",
+            "references.json",
+            "cache",
+            "report.md",
+            "run.jsonl",
+        )
     )
     write_test_index(inputs, manifest)
-    write_test_cache(inputs, cache)
-    scene = inputs[0].build()
-    with closing(scene.source):
-        key = reference_key(scene.source, scene.batch)
+    journal.write_text("previous attempt")
+    monkeypatch.setenv("GIT_DIR", str(tmp_path / "no-git"))
+    engine_constructions = 0
 
-    def forbidden_measurement(*args: object, **kwargs: object) -> None:
-        raise AssertionError("check must not start measurement or Engine")
+    def observe_engine[**P, R](create: Callable[P, R]) -> Callable[P, R]:
+        def call(*args: P.args, **kwargs: P.kwargs) -> R:
+            nonlocal engine_constructions
+            engine_constructions += 1
+            return create(*args, **kwargs)
 
-    # main has no policy/session injection; trap the external measurement effects.
-    monkeypatch.setattr(family_pareto, "run_table", forbidden_measurement)
-    monkeypatch.setattr(family_pareto, "Engine", forbidden_measurement)
-    assert (
-        main(
-            [
-                "--index",
-                str(manifest),
-                "--scene-cache",
-                str(tmp_path / "scenes"),
-                "--check-references",
-                "--reference-cache",
-                str(cache),
-                "--output",
-                str(output),
-            ],
-        )
-        == 0
+        return call
+
+    # The report cannot reveal an unused Engine, and this seam does not inject one.
+    monkeypatch.setattr(family_pareto, "Engine", observe_engine(family_pareto.Engine))
+    request = family_pareto.prepare_pareto(
+        [
+            "--index",
+            str(manifest),
+            "--scene-cache",
+            str(tmp_path / "scenes"),
+            "--check-references",
+            "--reference-cache",
+            str(cache),
+            "--output",
+            str(output),
+            "--summary",
+            str(report_path),
+            "--partial-output",
+            str(journal),
+        ]
     )
-    entries = json.loads(output.read_text())["inputs"]
+    assert not output.exists()
+    key = write_static_reference(inputs[0], cache)
+    family_pareto.run_pareto(request, tested_state=PARETO_TESTED_STATE)
+    assert engine_constructions == 0, "reference checks must not construct an Engine"
+    assert not report_path.exists()
+    assert journal.read_text() == "previous attempt"
+    report = json.loads(output.read_text())
+    assert report["tested_state"] == {
+        "head": "fixture-head",
+        "tree": "fixture-tree",
+        "dirty": True,
+        "cwd": "/fixture/checkout",
+    }
+    entries = report["inputs"]
     assert [entry["name"] for entry in entries] == ["idle", "alias"]
     assert [entry["key"] for entry in entries] == [key, key]
     assert [entry["convergence_error"] for entry in entries] == [0.0, 0.0]
@@ -240,13 +271,22 @@ def test_cli_checks_references_without_policies_engine_or_a_summary(
     )
 
 
-def test_cli_reads_a_frozen_scenario_for_reference_check(tmp_path: Path) -> None:
-    inputs = [Input("idle", lambda: make_scene("idle_coherence"), "frozen check")]
+@pytest.mark.requires_subprocess
+def test_cli_reference_check_records_the_callers_checkout(
+    tmp_path: Path,
+    snapshot_checkout: tuple[Path, str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    checkout, commit = snapshot_checkout
+    cwd = checkout / "subdir"
+    cwd.mkdir()
+    monkeypatch.chdir(cwd)
+    item = Input("idle", lambda: make_scene("idle_coherence"), "frozen check")
     manifest, output, cache = (
         tmp_path / name for name in ("inputs.json.gz", "references.json", "cache")
     )
-    write_test_index(inputs, manifest)
-    write_test_cache(inputs, cache)
+    write_test_index([item], manifest)
+    write_static_reference(item, cache)
 
     assert (
         main(
@@ -269,32 +309,110 @@ def test_cli_reads_a_frozen_scenario_for_reference_check(tmp_path: Path) -> None
     report = json.loads(output.read_text())
     assert [entry["name"] for entry in report["inputs"]] == ["idle"]
     assert report["inputs"][0]["convergence_error"] == 0.0
+    assert report["tested_state"]["head"] == commit
+    assert report["tested_state"]["cwd"] == str(cwd)
+    assert report["tested_state"]["dirty"] is False
 
 
-def test_partial_attempt_never_reuses_an_old_journal(tmp_path: Path) -> None:
+@pytest.mark.requires_subprocess
+def test_cli_validates_before_git_and_reads_git_before_checking_references(
+    tmp_path: Path,
+    snapshot_checkout: tuple[Path, str],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    checkout, _ = snapshot_checkout
+    monkeypatch.chdir(checkout)
+    manifest = tmp_path / "index.json"
+    cache = tmp_path / "no-cache"
+    output = tmp_path / "references.json"
+    write_test_index(
+        [Input("idle", lambda: make_scene("idle_coherence"), "frozen check")], manifest
+    )
+    argv = [
+        "--index",
+        str(manifest),
+        "--scene-cache",
+        str(tmp_path / "scenes"),
+        "--reference-cache",
+        str(cache),
+        "--check-references",
+    ]
+    with_output = [*argv, "--output", str(output)]
+    assert main(with_output) == 1
+    assert "reference cache miss" in caplog.text
+    assert not output.exists()
+
+    previous = b'{"previous": "complete report"}\r\n'
+    output.write_bytes(previous)
+    caplog.clear()
+    assert main(with_output) == 1
+    assert "reference cache miss" in caplog.text
+    assert output.read_bytes() == previous
+
+    subprocess.run(
+        ["git", "symbolic-ref", "HEAD", "refs/heads/unborn"], cwd=checkout, check=True
+    )
+    caplog.clear()
+    assert main(argv) == 1
+    assert "requires --output" in caplog.text
+    assert "CalledProcessError" not in caplog.text
+
+    caplog.clear()
+    assert main(with_output) == 1
+    assert "CalledProcessError" in caplog.text
+    assert "reference cache miss" not in caplog.text
+    assert output.read_bytes() == previous
+    assert not cache.exists()
+
+
+def test_retry_uses_a_new_attempt_and_never_reuses_an_old_journal(
+    tmp_path: Path,
+) -> None:
     inputs = [Input("idle", lambda: make_scene("idle_coherence"), "small collaborator")]
-    manifest, output, summary, journal = (
+    manifest, output, summary, journal, retry_journal = (
         tmp_path / name
-        for name in ("inputs.json", "matrix.json", "summary.md", "attempt.jsonl")
+        for name in (
+            "inputs.json",
+            "matrix.json",
+            "summary.md",
+            "attempt.jsonl",
+            "retry.jsonl",
+        )
     )
     write_test_index(inputs, manifest)
-    journal.write_text("earlier attempt")
-    assert (
-        main(
-            [
-                "--index",
-                str(manifest),
-                "--scene-cache",
-                str(tmp_path / "scenes"),
-                "--output",
-                str(output),
-                "--summary",
-                str(summary),
-                "--partial-output",
-                str(journal),
-            ],
-        )
-        == 1
-    )
-    assert journal.read_text() == "earlier attempt"
-    assert not output.exists()
+    argv = [
+        "--index",
+        str(manifest),
+        "--scene-cache",
+        str(tmp_path / "scenes"),
+        "--reference-cache",
+        str(tmp_path / "no-cache"),
+        "--output",
+        str(output),
+        "--summary",
+        str(summary),
+        "--partial-output",
+    ]
+    output.write_text("previous matrix")
+    summary.write_text("previous report")
+    first = family_pareto.prepare_pareto([*argv, str(journal)])
+    with pytest.raises(FileNotFoundError, match="reference cache miss"):
+        family_pareto.run_pareto(first, tested_state=PARETO_TESTED_STATE)
+    earlier = journal.read_text()
+
+    same_path = family_pareto.prepare_pareto([*argv, str(journal)])
+    with pytest.raises(FileExistsError):
+        family_pareto.run_pareto(same_path, tested_state=PARETO_TESTED_STATE)
+    retry = family_pareto.prepare_pareto([*argv, str(retry_journal)])
+    with pytest.raises(FileNotFoundError, match="reference cache miss"):
+        family_pareto.run_pareto(retry, tested_state=PARETO_TESTED_STATE)
+
+    assert journal.read_text() == earlier
+    first_start, first_failure = map(json.loads, earlier.splitlines())
+    retry_start, retry_failure = map(json.loads, retry_journal.read_text().splitlines())
+    assert first_start["event"] == retry_start["event"] == "run_start"
+    assert first_start["run_id"] != retry_start["run_id"]
+    assert first_failure["event"] == retry_failure["event"] == "run_failed"
+    assert output.read_text() == "previous matrix"
+    assert summary.read_text() == "previous report"

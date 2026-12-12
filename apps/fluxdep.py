@@ -1,8 +1,7 @@
 """Launcher for the fluxdep analysis GUI.
 
 Examples:
-    uv run python -m apps.fluxdep                          # opens control socket on port 8766
-    uv run python -m apps.fluxdep --no-control             # disable the remote-control socket
+    uv run python -m apps.fluxdep
     uv run python -m apps.fluxdep --project-root .. --entry cooldown --component Q1
 """
 
@@ -31,16 +30,7 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
         prog="run_fluxdep_gui",
         description="Launch the fluxonium flux-dependence fitting GUI",
     )
-    add_runtime_cli_options(
-        parser,
-        control_port_help=(
-            "Start the remote-control TCP server on this port. Omit to use the "
-            "agreed-upon port 8766 (auto-falls back to an ephemeral port if 8766 "
-            "is taken, advertised via session discovery); pass an explicit port to "
-            "pin it (fast-fails if taken). 0 = OS-assigned ephemeral port. "
-            "Use --no-control to disable the socket entirely."
-        ),
-    )
+    add_runtime_cli_options(parser)
     add_analysis_entry_cli_options(parser)
     return parser.parse_args(argv)
 

@@ -23,6 +23,7 @@ from zcu_tools.simulate.evolution import (
 from zcu_tools.simulate.routing import RoutingHistory
 
 from tests.tools.family_pareto_support import (
+    PARETO_TESTED_STATE,
     engine_reference,
     make_history_scene,
     make_scene,
@@ -35,11 +36,10 @@ from tools.family_pareto import (
     main,
     measure_family,
     measure_policy,
+    prepare_pareto,
     render_summary,
+    run_pareto,
     run_table,
-)
-from tools.family_pareto import (
-    tested_state as read_tested_state,
 )
 from tools.family_pareto_inputs import Input, Scene, canonical_json, freeze_records
 from tools.family_pareto_reference import ReferenceCache, load_references
@@ -513,7 +513,7 @@ def test_real_engine_pins_path_and_reports_domain_refusal_without_zero_values() 
 
 
 @pytest.mark.sim
-def test_cli_measures_prepared_inputs_and_preserves_output_on_manifest_failure(
+def test_prepared_measurement_preserves_output_on_manifest_failure(
     tmp_path: Path,
 ) -> None:
     inputs = [Input("idle", lambda: make_scene("idle_coherence"), "tiny Engine seam")]
@@ -535,7 +535,7 @@ def test_cli_measures_prepared_inputs_and_preserves_output_on_manifest_failure(
         "--summary",
         str(summary),
     ]
-    assert main(argv) == 0
+    run_pareto(prepare_pareto(argv), tested_state=PARETO_TESTED_STATE)
     saved = json.loads(output.read_text())
     refused = next(
         policy
@@ -558,13 +558,15 @@ def test_cli_measures_prepared_inputs_and_preserves_output_on_manifest_failure(
     assert "not_candidate" in refused_row
     assert "t4" in summary.read_text()
     complete = output.read_text()
-    manifest.write_text("{}")
-    assert main(argv) == 1
+    manifest.write_text('{"version": 0}')
+    with pytest.raises(ValueError, match="unsupported frozen scene index version"):
+        prepare_pareto(argv)
     assert output.read_text() == complete
 
 
-def test_cli_scenario_selects_exactly_one_before_build_with_a_manifest(
-    tmp_path: Path,
+@pytest.mark.sim
+def test_prepared_scenario_selects_exactly_one_before_build_with_a_manifest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def must_not_build() -> Scene:
         raise AssertionError("unselected input was built")
@@ -579,30 +581,31 @@ def test_cli_scenario_selects_exactly_one_before_build_with_a_manifest(
     write_test_index([inputs[1]], manifest)
     matrix = tmp_path / "matrix.json"
     report = tmp_path / "report.md"
-    assert (
-        main(
-            [
-                "--scenario",
-                "idle",
-                "--index",
-                str(manifest),
-                "--scene-cache",
-                str(tmp_path / "scenes"),
-                "--families",
-                "t4",
-                "--reference-cache",
-                str(cache),
-                "--output",
-                str(matrix),
-                "--summary",
-                str(report),
-                "--exclusive",
-                "--partial-output",
-                str(tmp_path / "journal.jsonl"),
-            ],
-        )
-        == 0
+    journal = tmp_path / "journal.jsonl"
+    scenario_summary = matrix.with_name("summary.json")
+    monkeypatch.setenv("GIT_DIR", str(tmp_path / "no-git"))
+    request = prepare_pareto(
+        [
+            "--scenario",
+            "idle",
+            "--index",
+            str(manifest),
+            "--scene-cache",
+            str(tmp_path / "scenes"),
+            "--families",
+            "t4",
+            "--reference-cache",
+            str(cache),
+            "--output",
+            str(matrix),
+            "--summary",
+            str(report),
+            "--exclusive",
+            "--partial-output",
+            str(journal),
+        ]
     )
+    run_pareto(request, tested_state=PARETO_TESTED_STATE)
     saved = json.loads(matrix.read_text())
     assert [item["name"] for item in saved["records"]] == ["idle"]
     assert saved["measurement"]["reference_cache_only"] is True
@@ -610,9 +613,33 @@ def test_cli_scenario_selects_exactly_one_before_build_with_a_manifest(
     assert datetime.fromisoformat(saved["started_at_utc"]).utcoffset() == timedelta(0)
     assert saved["inputs"][0]["policies"][0]["error"] < 2e-3
 
+    events = [json.loads(line) for line in journal.read_text().splitlines()]
+    assert events[0]["event"] == "run_start"
+    assert events[-1]["event"] == "run_complete"
+    assert events[0]["run_id"] == events[-1]["run_id"] == saved["run_id"]
+    assert (
+        saved["tested_state"]
+        == events[0]["tested_state"]
+        == {
+            "head": "fixture-head",
+            "tree": "fixture-tree",
+            "dirty": True,
+            "cwd": "/fixture/checkout",
+        }
+    )
+    assert json.loads(scenario_summary.read_text())["provenance"] == {
+        "head": "fixture-head",
+        "tree": "fixture-tree",
+        "dirty": True,
+        "started_at_utc": saved["started_at_utc"],
+        "exclusive": True,
+    }
+    assert report.is_file()
+    assert scenario_summary.with_suffix(".md").is_file()
 
-def test_cli_scenario_cache_miss_stops_without_solving_and_explains_rebuild(
-    tmp_path: Path, caplog: pytest.LogCaptureFixture
+
+def test_prepared_scenario_cache_miss_stops_without_solving_and_explains_rebuild(
+    tmp_path: Path,
 ) -> None:
     matrix = tmp_path / "matrix.json"
     cache = tmp_path / "empty-cache"
@@ -620,33 +647,31 @@ def test_cli_scenario_cache_miss_stops_without_solving_and_explains_rebuild(
     write_test_index(
         [Input("idle", lambda: make_scene("idle_coherence"), "tiny")], manifest
     )
-    assert (
-        main(
-            [
-                "--scenario",
-                "idle",
-                "--families",
-                "t4",
-                "--reference-cache",
-                str(cache),
-                "--index",
-                str(manifest),
-                "--scene-cache",
-                str(tmp_path / "scenes"),
-                "--output",
-                str(matrix),
-                "--summary",
-                str(tmp_path / "report.md"),
-                "--partial-output",
-                str(tmp_path / "journal.jsonl"),
-            ],
-        )
-        == 1
+    request = prepare_pareto(
+        [
+            "--scenario",
+            "idle",
+            "--families",
+            "t4",
+            "--reference-cache",
+            str(cache),
+            "--index",
+            str(manifest),
+            "--scene-cache",
+            str(tmp_path / "scenes"),
+            "--output",
+            str(matrix),
+            "--summary",
+            str(tmp_path / "report.md"),
+            "--partial-output",
+            str(tmp_path / "journal.jsonl"),
+        ]
     )
+    with pytest.raises(FileNotFoundError, match="reference cache miss") as error:
+        run_pareto(request, tested_state=PARETO_TESTED_STATE)
+    assert "tests-side reference producer" in str(error.value)
     assert not matrix.exists()
-    assert not list(cache.glob("*.npz"))
-    assert "reference cache miss" in caplog.text
-    assert "tests-side reference producer" in caplog.text
+    assert not cache.exists()
 
 
 def test_cli_scenario_unknown_name_does_not_build_and_lists_legal_names(
@@ -689,10 +714,11 @@ def test_cli_rejects_ambiguous_scenario_before_build_and_lists_sources(
     assert calls == []
 
 
+@pytest.mark.sim
 @pytest.mark.parametrize(
     "baseline_kind", ["fingerprint_mismatch", "malformed", "missing"]
 )
-def test_cli_summary_comparison_never_blocks_writing_current_measurement(
+def test_summary_comparison_never_blocks_writing_current_measurement(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], baseline_kind: str
 ) -> None:
     inputs = [Input("idle", lambda: make_scene("idle_coherence"), "tiny")]
@@ -725,38 +751,35 @@ def test_cli_summary_comparison_never_blocks_writing_current_measurement(
         )
     elif baseline_kind == "malformed":
         baseline.write_text("{}")
-    assert (
-        main(
-            [
-                "--scenario",
-                "idle",
-                "--families",
-                "t4",
-                "--reference-cache",
-                str(cache),
-                "--output",
-                str(tmp_path / "matrix.json"),
-                "--summary",
-                str(tmp_path / "report.md"),
-                "--partial-output",
-                str(tmp_path / "journal.jsonl"),
-                "--index",
-                str(manifest),
-                "--scene-cache",
-                str(tmp_path / "scenes"),
-                "--summary-output",
-                str(destination),
-                "--compare-summary",
-                str(baseline),
-            ],
-        )
-        == 0
+    request = prepare_pareto(
+        [
+            "--scenario",
+            "idle",
+            "--families",
+            "t4",
+            "--reference-cache",
+            str(cache),
+            "--output",
+            str(tmp_path / "matrix.json"),
+            "--summary",
+            str(tmp_path / "report.md"),
+            "--partial-output",
+            str(tmp_path / "journal.jsonl"),
+            "--index",
+            str(manifest),
+            "--scene-cache",
+            str(tmp_path / "scenes"),
+            "--summary-output",
+            str(destination),
+            "--compare-summary",
+            str(baseline),
+        ]
     )
+    run_pareto(request, tested_state=PARETO_TESTED_STATE)
     saved = json.loads(destination.read_text())
     assert saved["measured_families"] == ["t4"]
     assert saved["policies"]["t4"]["status"] == "qualified"
     assert saved["provenance"]["exclusive"] is False
-    assert saved["provenance"]["dirty"] == read_tested_state()["dirty"]
     assert destination.with_suffix(".md").exists()
     assert (
         "Not comparable"
@@ -765,7 +788,8 @@ def test_cli_summary_comparison_never_blocks_writing_current_measurement(
     ) in capsys.readouterr().out
 
 
-def test_cli_selects_families_without_changing_inputs(
+@pytest.mark.sim
+def test_prepared_measurement_selects_families_without_changing_inputs(
     tmp_path: Path,
 ) -> None:
     inputs = [
@@ -795,9 +819,11 @@ def test_cli_selects_families_without_changing_inputs(
         "--summary",
         str(summary),
     ]
-    assert main([*argv, "--families", "t4,t6,floquet_period"]) == 0
+    broader_request = prepare_pareto([*argv, "--families", "t4,t6,floquet_period"])
+    run_pareto(broader_request, tested_state=PARETO_TESTED_STATE)
     broader = json.loads(output.read_text())
-    assert main([*argv, "--families", "t6,floquet_period"]) == 0
+    partial_request = prepare_pareto([*argv, "--families", "t6,floquet_period"])
+    run_pareto(partial_request, tested_state=PARETO_TESTED_STATE)
     partial = json.loads(output.read_text())
     assert partial["measured_families"] == ["t6", "floquet_period"]
     assert partial["records"] == broader["records"]

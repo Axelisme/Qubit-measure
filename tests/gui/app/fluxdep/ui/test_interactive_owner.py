@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from copy import deepcopy
-
 import pytest
 from zcu_tools.gui.app.analysis_project.selection import AnalysisSelection
 from zcu_tools.gui.app.fluxdep.app import FluxDepGuiBehavior
@@ -19,7 +17,6 @@ from tests.gui.app.fluxdep._window import (
     spectra_list,
     stage_button,
 )
-from tests.gui.app.fluxdep.remote._route_harness import remote_owner
 
 
 @pytest.fixture
@@ -33,38 +30,6 @@ def composition(qapp, tmp_path):
     assembly.window.close()
     assembly.window.deleteLater()
     qapp.processEvents()
-
-
-def test_agent_follows_named_draft_and_remote_user_can_switch_display(
-    qapp, onetone_controller
-):
-    ctrl = onetone_controller
-    other = deepcopy(ctrl.state.get_spectrum("one"))
-    other.name = "other"
-    ctrl.state.put_spectrum(other)
-    view = MainWindow(ctrl)
-    try:
-        first = ctrl.interactive.begin_line_pick("one")
-        with remote_owner(ctrl) as (route, link):
-            assert route.request(
-                link, "spectrum.interactive.open", name="other", kind="line"
-            )["ok"]
-            assert ctrl.state.active_spectrum == "other"
-            spectra = spectra_list(view)
-            assert spectra.isEnabled()
-            spectra.setCurrentRow(0)
-            assert ctrl.state.active_spectrum == "one"
-            first.session.ensure_input_open()
-            second = ctrl.interactive.inspect("other")
-            assert second is not None
-            displayed = editor(view)
-            assert isinstance(displayed, LinePickerWidget)
-            assert not picker_button(displayed, "finish").isEnabled()
-    finally:
-        ctrl.control_identity.reclaim_local()
-        view.close()
-        view.deleteLater()
-        qapp.processEvents()
 
 
 @pytest.mark.parametrize("spec_type", ["OneTone", "TwoTone"])
@@ -83,12 +48,10 @@ def test_local_reopens_completed_point_picker_and_gui_uses_same_session(
     stage_button(window, "sample").click()
     if spec_type == "OneTone":
         context = ctrl.interactive.begin_onetone_pick(name)
-        context.plugin.execute_command(
-            context.session, "set_threshold", {"threshold": 0.5}
-        )
+        context.plugin.set_threshold.execute(context.session, 0.5)
     else:
         context = ctrl.interactive.begin_twotone_pick(name)
-        context.plugin.execute_command(context.session, "clear", {})
+        context.plugin.clear.execute(context.session, None)
     widget = editor(window)
     if spec_type == "OneTone":
         assert isinstance(widget, OneToneWidget)

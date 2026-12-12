@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TypedDict
 
 from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputError
 from zcu_tools.gui.session.aliases import AliasRow, AliasTable
@@ -125,35 +124,6 @@ class AnalysisTarget:
     def predictor_path(self) -> Path:
         """Predictor JSON destination for the selected component; creates nothing."""
         return self.resource.predictors_path / f"{self.component}.json"
-
-
-class AnalysisTargetPayload(TypedDict):
-    """Opened entry identity and paths; every field is null before opening one."""
-
-    result_root: str | None
-    entry: str | None
-    component: str | None
-    result_path: str | None
-    predictors_path: str | None
-
-
-def target_payload(target: AnalysisTarget | None) -> AnalysisTargetPayload:
-    """Project current target identity and paths without reading files."""
-    if target is None:
-        return {
-            "result_root": None,
-            "entry": None,
-            "component": None,
-            "result_path": None,
-            "predictors_path": None,
-        }
-    return {
-        "result_root": str(target.result_root),
-        "entry": target.entry,
-        "component": target.component,
-        "result_path": str(target.resource.result_path),
-        "predictors_path": str(target.resource.predictors_path),
-    }
 
 
 def require_target(target: AnalysisTarget | None) -> AnalysisTarget:

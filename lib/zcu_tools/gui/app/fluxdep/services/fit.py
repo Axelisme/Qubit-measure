@@ -4,12 +4,10 @@ The v2 pipeline tail: take the cross-spectrum selection's *selected* (flux, freq
 points, search a precomputed fluxonium database for the best (EJ, EC, EL), record
 it on State, and export a component predictor and global values.
 
-Pure, Qt-free, synchronous — like every fluxdep service. The slow ``search`` is
-wrapped in a worker thread by the GUI (``ui/analyze_panel``); the remote interface
-does not trigger a search.
-``search`` accepts an optional progress-bar factory so the GUI worker can inject
-a Qt-signalling ``BaseProgressBar`` via ``use_pbar_factory``; without one,
-``search_database`` falls back to its tqdm default.
+Qt-free and synchronous. ``FluxDepSearchOwner`` runs the computation in a worker
+and publishes the result on the State owner. The worker can inject a
+Qt-signalling ``BaseProgressBar`` factory via ``use_pbar_factory``. Without
+one, ``search_database`` uses its tqdm default.
 
 The search kernel and its numeric result are shared with the Notebook wrapper.
 The GUI owns diagnostic rendering after recording the result.
@@ -103,7 +101,7 @@ class SearchInput:
     in Φ/Φ0; freqs is its copied GHz cloud. transitions is a deep copy with
     optional r_f/sample_f GHz values injected. bounds holds EJ/EC/EL GHz limits.
     render_frame owns the same capture's copied source backgrounds/calibration
-    for Show and RPC rendering, retained with the recorded result until cleared.
+    for the Show overlay, retained with the recorded result until cleared.
     The arrays and transition lists belong to this snapshot, never live State.
     """
 

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
 import logging
 import sys
 from collections.abc import Callable, Generator, Mapping
@@ -29,13 +28,13 @@ from zcu_tools.simulate.evolution import (
     read_scene_records,
 )
 
+from tools import _family_pareto_reference_report as _reference_report
 from tools.family_pareto_cli import (
     DEFAULT_EVOLVE_TIMEOUT,
     execution_metadata,
     parse_command,
     scenario_paths,
 )
-from tools.family_pareto_cli import tested_state as tested_state
 from tools.family_pareto_inputs import (
     Input,
     canonical_json,
@@ -69,6 +68,7 @@ from tools.family_pareto_storage import (
     scene_index_paths,
 )
 from tools.family_pareto_worker import PolicyMonitor, run_policy_worker
+from tools.git_provenance import TestedState, read_tested_state
 from tools.simulator_measurement import Sample as MeasurementSample
 from tools.simulator_measurement import Session, measure_modes
 
@@ -672,146 +672,160 @@ def _selected_families(
     return families
 
 
-def _write_scenario_summary(
-    args: argparse.Namespace,
-    rows: list[InputResult],
-    state: dict[str, str | bool],
-    started_at_utc: str,
-    manifest_sha256: str,
-) -> None:
-    # Summary publication is optional for inventory-wide runs.
-    from pydantic import TypeAdapter
+@dataclass(frozen=True)
+class PreparedPareto:
+    """One validated attempt, with selected inputs paired with records in order.
 
+    families lists pinned families. reference_cache points to cached references.
+    report is the Markdown path. report=None makes output reference-check JSON
+    instead of matrix JSON. partial_output is the optional measurement journal.
+    scenario_summary holds (current summary JSON, comparison baseline JSON) for
+    a selected scenario, otherwise None. Checks skip both optional outputs.
+    evolve_timeout is the wall budget in seconds for each evolve, including warmups.
+    exclusive is an annotation. argv, started_at_utc and run_id identify the run.
+    """
+
+    selected: tuple[SelectedInput, ...]
+    families: tuple[str, ...]
+    reference_cache: ReferenceCache
+    output: Path
+    report: Path | None
+    partial_output: Path | None
+    scenario_summary: tuple[Path, Path] | None
+    evolve_timeout: float
+    exclusive: bool
+    argv: tuple[str, ...]
+    started_at_utc: str
+    run_id: str
+
+
+def prepare_pareto(argv: list[str] | None = None) -> PreparedPareto:
+    """Prepare from CLI args without the program name; None uses sys.argv[1:].
+
+    argparse raises SystemExit for help or invalid syntax. Invalid options and
+    selections raise ValueError; scene loading and path setup errors propagate.
+    Defaults may query Git for caches and create scenario directories, but this
+    reads no provenance, checks no references and does not measure. Prepare
+    again to retry, with a new journal path if explicitly specified.
+    """
+    command = tuple(sys.argv[1:] if argv is None else argv)
+    args = parse_command(list(command))
+    families = _selected_families(
+        args.families, checking_references=args.check_references
+    )
+    started_at_utc = datetime.now(timezone.utc).isoformat()
+    if args.scenario is None and (
+        args.summary_output is not None or args.compare_summary is not None
+    ):
+        raise ValueError("--summary-output and --compare-summary require --scenario")
+    selected = select_inputs(args.index, args.scenario, scene_cache=args.scene_cache)
+    run_id = uuid4().hex
+    scenario_paths(args, run_id)
+    if args.output is None or (not args.check_references and args.summary is None):
+        raise ValueError("requires --output and --summary (except reference checking)")
+    scenario_summary = (
+        (args.summary_output, args.compare_summary)
+        if args.summary_output is not None and args.compare_summary is not None
+        else None
+    )
+    return PreparedPareto(
+        selected=selected,
+        families=families,
+        reference_cache=ReferenceCache(args.reference_cache),
+        output=args.output,
+        report=None if args.check_references else args.summary,
+        partial_output=args.partial_output,
+        scenario_summary=scenario_summary,
+        evolve_timeout=args.evolve_timeout,
+        exclusive=args.exclusive,
+        argv=(sys.executable, "-m", "tools.family_pareto", *command),
+        started_at_utc=started_at_utc,
+        run_id=run_id,
+    )
+
+
+def _write_scenario_summary(
+    request: PreparedPareto,
+    paths: tuple[Path, Path],
+    rows: list[InputResult],
+    state: TestedState,
+) -> None:
     from tools.family_pareto_summary import Provenance, build_summary, publish_summary
 
-    provenance = TypeAdapter(Provenance).validate_python(
-        {
-            **state,
-            "started_at_utc": started_at_utc,
-            "exclusive": args.exclusive,
-        }
+    provenance = Provenance(
+        head=state.head,
+        tree=state.tree,
+        dirty=state.dirty,
+        started_at_utc=request.started_at_utc,
+        exclusive=request.exclusive,
     )
     summary = build_summary(
         rows[0],
-        manifest_sha256=manifest_sha256,
-        measured_families=_selected_families(args.families, checking_references=False),
+        manifest_sha256=digest(tuple(entry.identity for entry in request.selected)),
+        measured_families=request.families,
         provenance=provenance,
     )
-    publish_summary(summary, args.summary_output, args.compare_summary)
-    print(f"Scenario summary: {args.summary_output}")
+    output, baseline = paths
+    publish_summary(summary, output, baseline)
+    print(f"Scenario summary: {output}")
 
 
-def main(argv: list[str] | None = None) -> int:
-    """Check all references or measure prepared inputs; failures return nonzero.
+def run_pareto(request: PreparedPareto, *, tested_state: TestedState) -> None:
+    """Check cached references or measure, recording the given state in outputs.
 
-    Select frozen inputs with select_inputs. Check all references from the cache
-    before timing; a miss fails the batch without solving or writing references.
-    --check-references writes reference evidence instead of timing. Measurement
-    requires --summary and measures only the requested families. --exclusive
-    is annotation only.
-    Comparison failures do not block current summary writes. Preparation or
-    measurement failures preserve prior complete reports and journaled samples.
-    Write failures may leave partial destination files.
+    No reference is solved or written. Preparation and measurement failures
+    preserve prior complete reports; an opened journal retains progress and a
+    failure event. Write errors may leave partial output files. Errors propagate
+    to the caller.
     """
-    args = parse_command(argv)
+    inputs = [entry.input for entry in request.selected]
+    identities = tuple(entry.identity for entry in request.selected)
+    report = request.report
+    if report is None:
+        prepared = load_references(inputs, request.reference_cache)
+        document = _reference_report.render(prepared, identities, tested_state)
+        request.output.write_text(document, encoding="utf-8")
+        return
+
+    state = asdict(tested_state)
     progress = None
+    if request.partial_output is not None:
+        # This check has always followed the CLI's provenance read.
+        if request.partial_output.resolve() in {
+            request.output.resolve(),
+            report.resolve(),
+        }:
+            raise ValueError("partial output must be separate from complete outputs")
+        progress = _new_journal(
+            request.partial_output,
+            {
+                "event": "run_start",
+                "status": "partial",
+                "run_id": request.run_id,
+                "records": identities,
+                "tested_state": state,
+            },
+        )
     try:
-        families = _selected_families(
-            args.families,
-            checking_references=args.check_references,
-        )
-        started_at_utc = datetime.now(timezone.utc).isoformat()
-        if args.scenario is None and (
-            args.summary_output is not None or args.compare_summary is not None
-        ):
-            raise ValueError(
-                "--summary-output and --compare-summary require --scenario"
-            )
-        selected = select_inputs(
-            args.index, args.scenario, scene_cache=args.scene_cache
-        )
-        items = [entry.input for entry in selected]
-        identities = [entry.identity for entry in selected]
-        # Keep the summary field name, but hash record identities, not file paths.
-        identity_sha256 = digest(identities)
-        run_id = uuid4().hex
-        scenario_paths(args, run_id)
-        if args.output is None or (not args.check_references and args.summary is None):
-            raise ValueError(
-                "requires --output and --summary (except reference checking)"
-            )
-        state = tested_state()
-        if args.check_references:
-            prepared = load_references(items, ReferenceCache(args.reference_cache))
-            args.output.write_text(
-                canonical_json(
-                    {
-                        "records": identities,
-                        "tested_state": state,
-                        "inputs": [
-                            {
-                                **identity,
-                                "key": entry.key,
-                                "convergence_error": entry.reference.convergence_error,
-                                "wall_seconds": entry.wall_seconds,
-                                "cpu_seconds": entry.cpu_seconds,
-                            }
-                            for entry, identity in zip(
-                                prepared, identities, strict=True
-                            )
-                        ],
-                        "reference_total_wall_seconds": sum(
-                            entry.wall_seconds for entry in prepared
-                        ),
-                        "reference_total_cpu_seconds": sum(
-                            entry.cpu_seconds for entry in prepared
-                        ),
-                    }
-                )
-                + "\n",
-                encoding="utf-8",
-            )
-            return 0
-        if args.partial_output is not None:
-            if args.partial_output.resolve() in {
-                args.output.resolve(),
-                args.summary.resolve(),
-            }:
-                raise ValueError(
-                    "partial output must be separate from complete outputs"
-                )
-            progress = _new_journal(
-                args.partial_output,
-                {
-                    "event": "run_start",
-                    "status": "partial",
-                    "run_id": run_id,
-                    "records": identities,
-                    "tested_state": state,
-                },
-            )
         rows = run_table(
-            items,
-            families,
-            reference_cache=ReferenceCache(args.reference_cache),
+            inputs,
+            request.families,
+            reference_cache=request.reference_cache,
             progress=progress,
-            evolve_timeout=args.evolve_timeout,
+            evolve_timeout=request.evolve_timeout,
         )
         result = {
             "schema_version": 1,
-            "started_at_utc": started_at_utc,
-            "exclusive": args.exclusive,
-            "run_id": run_id,
-            "measured_families": families,
+            "started_at_utc": request.started_at_utc,
+            "exclusive": request.exclusive,
+            "run_id": request.run_id,
+            "measured_families": request.families,
             "records": identities,
             "tested_state": state,
-            "argv": [
-                sys.executable,
-                "-m",
-                "tools.family_pareto",
-                *(sys.argv[1:] if argv is None else argv),
-            ],
-            **execution_metadata(args.reference_cache, args.evolve_timeout, rows),
+            "argv": request.argv,
+            **execution_metadata(
+                request.reference_cache.directory, request.evolve_timeout, rows
+            ),
             "inputs": [
                 {
                     **row_data(row),
@@ -820,15 +834,17 @@ def main(argv: list[str] | None = None) -> int:
                 for row in rows
             ],
         }
-        summary = render_summary(rows, families)
-        args.output.write_text(canonical_json(result) + "\n", encoding="utf-8")
-        args.summary.write_text(summary, encoding="utf-8")
+        summary = render_summary(rows, request.families)
+        request.output.write_text(canonical_json(result) + "\n", encoding="utf-8")
+        report.write_text(summary, encoding="utf-8")
         print(
-            f"Complete matrix: {args.output}; report: {args.summary}; journal: {args.partial_output}"
+            f"Complete matrix: {request.output}; report: {report}; journal: {request.partial_output}"
         )
-        if args.scenario is not None:
-            _write_scenario_summary(args, rows, state, started_at_utc, identity_sha256)
-        _emit(progress, event="run_complete", run_id=run_id)
+        if request.scenario_summary is not None:
+            _write_scenario_summary(
+                request, request.scenario_summary, rows, tested_state
+            )
+        _emit(progress, event="run_complete", run_id=request.run_id)
     except Exception as error:
         try:
             _emit(
@@ -839,6 +855,19 @@ def main(argv: list[str] | None = None) -> int:
             )
         except Exception:
             logging.exception("Could not append partial failure event")
+        raise
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Run with Git provenance from the caller's cwd; None uses sys.argv[1:].
+
+    Pass args without the program name. Return 0 on success; log and return 1
+    on failure. argparse raises SystemExit for help (0) or invalid syntax (2).
+    """
+    try:
+        request = prepare_pareto(argv)
+        run_pareto(request, tested_state=read_tested_state(Path.cwd()))
+    except Exception:
         # CLI isolation preserves failures; only initial domain refusals are unavailable.
         logging.exception("Pareto table failed; no complete report was written")
         return 1

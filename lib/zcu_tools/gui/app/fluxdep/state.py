@@ -1,14 +1,9 @@
 """Passive state container for fluxdep-gui — shared by Controller and services.
 
 Holds the analysis pipeline's state: the loaded-and-annotated spectrum
-collection, the active spectrum, the cross-spectrum selection, and the
-optimistic-concurrency ``VersionTable``. Like measure-gui, every State write
-happens only on the Qt main thread; workers never mutate State directly (their
-only side effect is emitting a Qt signal whose main-thread slot writes here).
-
-``VersionTable`` is the shared GUI concurrency mechanism; the
-domain shape (``FluxDepState`` / ``SpectrumEntry`` / ...) is fluxdep-specific and
-replaces measure's tab/device/context model.
+collection, the active spectrum and the cross-spectrum selection.
+``VersionTable`` tracks which inputs changed after a search captured its data.
+Workers compute from detached inputs; only the State owner writes results.
 """
 
 from __future__ import annotations
@@ -32,10 +27,7 @@ from zcu_tools.gui.app.analysis_project.entry import AnalysisTarget
 from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputError
 from zcu_tools.gui.owner import OwnerThreadGuard
 
-# VersionTable is the shared optimistic-concurrency mechanism (app-agnostic);
-# re-exported so ``state.VersionTable`` stays resolvable. fluxdep's key set
-# (project / selection / spectrum:<name> / spectrums:__set__ / fit) is
-# documented beside the *_VERSION_KEY constants below.
+# Re-export the shared counter type. Fluxdep owns the keys documented below.
 from zcu_tools.gui.version_table import (
     VersionTable as VersionTable,  # (re-export)
 )
@@ -791,15 +783,6 @@ class FluxDepState:
             if changed or upstream_changed:
                 affected.add(stage.name)
         return list(dict.fromkeys(reasons))
-
-    def resource_versions(self) -> dict[str, int]:
-        """Return existing public counters, excluding private pipeline stage keys."""
-        self._assert_owner()
-        return {
-            key: value
-            for key, value in self.version.snapshot().items()
-            if not key.startswith("__pipeline:")
-        }
 
     def assert_owner_thread(self) -> None:
         """Reject foreign-thread access to owner-only snapshots and commands.

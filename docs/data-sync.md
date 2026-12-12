@@ -117,6 +117,6 @@ uv run --directory . --no-sync -- python -m apps.measure \
   --project-root "$HOME/QubitData/alice/pc1/sim"
 ```
 
-`apps.fluxdep`、`apps.dispersive` 也用 `--project-root`。MCP 開新 GUI 時填 `project_root`，已開啟的 GUI 不會因 attach 改根。從外來來源執行 Save 會改本機副本，下一次涵蓋該 prefix 的上傳或雙向同步可能傳回變更。
+`apps.fluxdep`、`apps.dispersive` 也用 `--project-root`。Measure MCP 開新 Measure GUI 時填 `project_root`，已開啟的 GUI 不會因 attach 改根。從外來來源執行 Save 會改本機副本，下一次涵蓋該 prefix 的上傳或雙向同步可能傳回變更。
 
 固定版 rclone、快取與設定服務的維護方式見[同步模組說明](../lib/zcu_tools/utils/data_sync/README.md)。

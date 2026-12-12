@@ -3,6 +3,8 @@
 from contextlib import closing
 from pathlib import Path
 
+import numpy as np
+from numpy.typing import NDArray
 from zcu_tools.simulate import routing
 from zcu_tools.simulate.evolution import (
     Engine,
@@ -15,6 +17,18 @@ from zcu_tools.simulate.routing import RoutingHistory
 
 from tests.simulate.evolution.contract.accuracy_cases import accuracy_case, history_case
 from tools.family_pareto_inputs import Input, Scene, freeze_records
+from tools.git_provenance import TestedState
+
+PARETO_TESTED_STATE = TestedState(
+    "fixture-head", "fixture-tree", True, "/fixture/checkout"
+)
+
+
+def static_density(scene: Scene) -> NDArray[np.complex128]:
+    """Repeat the initial density for tests that do not need numerical evolution."""
+    return np.repeat(
+        scene.source.initial_density[None], len(scene.batch.points), axis=0
+    )
 
 
 def make_scene(name: str) -> Scene:
@@ -36,6 +50,18 @@ def engine_reference(scene: Scene) -> ReferenceResult:
                 engine, scene.source, [scene.batch], families=("t4", "t6", "dop853")
             ).densities,
             0.0,
+        )
+
+
+def write_static_reference(item: Input, directory: Path) -> str:
+    """Write a reference fixture without calling the solver or Engine."""
+    scene = item.build()
+    with closing(scene.source):
+        return write_reference(
+            directory,
+            scene.source,
+            scene.batch,
+            ReferenceResult(static_density(scene), 0.0),
         )
 
 

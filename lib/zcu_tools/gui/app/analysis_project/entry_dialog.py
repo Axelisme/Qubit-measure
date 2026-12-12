@@ -35,7 +35,7 @@ class EntryDialog(QDialog):
     Open reads the entry and its qubit alias. Component choices are fluxonium
     qubits only. Read/validation failures remain visible in the dialog. OK returns
     the selected AnalysisTarget; Cancel returns no target. Never creates entries
-    or saves to Database. set_writable gates every write-confirming control.
+    or saves to Database.
     """
 
     def __init__(
@@ -50,11 +50,9 @@ class EntryDialog(QDialog):
         self.setWindowTitle("Analysis entry")
         self.resize(620, 250)
         self._opened: AnalysisEntry | None = None
-        self._writable = True
-        self._content = QWidget()
-        form = QFormLayout(self._content)
+        form = QFormLayout()
         root = QVBoxLayout(self)
-        root.addWidget(self._content)
+        root.addLayout(form)
         current_root = (
             target.result_root.parent if target is not None else Path(project_root)
         )
@@ -109,12 +107,6 @@ class EntryDialog(QDialog):
         self._scope.close()
         super().done(a0)
 
-    def set_writable(self, *, writable: bool) -> None:
-        """Gate entry editing and OK while leaving Cancel available."""
-        self._writable = writable
-        self._content.setEnabled(writable)
-        self._update_ok()
-
     def selected_target(self) -> AnalysisTarget | None:
         """Return the opened target with the current component, or None if unopened."""
         component = self._component.currentText()
@@ -129,7 +121,7 @@ class EntryDialog(QDialog):
 
     def _update_ok(self) -> None:
         selected = self._opened is not None and bool(self._component.currentText())
-        self._ok.setEnabled(self._writable and selected)
+        self._ok.setEnabled(selected)
         if selected:
             self._error.clear()
 

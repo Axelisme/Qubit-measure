@@ -2,7 +2,7 @@
 
 The bar only draws what its host tells it and reports clicks. The host derives
 each stage's status from published State and live interactive facts, decides
-what a click does (holder gate, discard confirmation, view only), and marks
+what a click does (such as opening a picker or confirming discard), and marks
 the stage whose content it shows as current. ``stage_status`` gives every
 host the same priority when facts overlap. The Spectra page uses it for
 ``Align → Sample`` and the Fit page for ``Filter → Search → Show``.

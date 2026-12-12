@@ -46,7 +46,7 @@ class PreprocessService:
         self._state.set_preprocess(result)
 
     def preprocess(self) -> PreprocessResult:
-        """Compute + record inline (RPC / convenience path, main thread)."""
+        """Compute and record preprocessing inline on the State owner thread."""
         result = self.compute()
         self.record(result)
         return result

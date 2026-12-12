@@ -1,7 +1,7 @@
-"""Entry snapshots describe Forms through the offline CLI and public registry."""
+"""Entry snapshots describe offline Forms through the capture and CLI interfaces."""
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from shutil import copyfile
@@ -26,10 +26,12 @@ from zcu_tools.program.v2.modules import PulseCfg
 from zcu_tools.resources.entry import ResultEntry
 
 from tools._entry_fixture import WALL_TIME_DATA_DIR
-from tools.entry_snapshot import main
+from tools.entry_snapshot import capture_snapshot, main, select_snapshot_adapters
+from tools.git_provenance import SnapshotRevision
 
 _ADAPTER = "synthetic/tone"
 _FREQ = "pulse.module.freq"
+_REVISION = SnapshotRevision(commit="fixture-commit", dirty=False)
 
 
 @dataclass(frozen=True)
@@ -124,27 +126,34 @@ def snapshot_data(tmp_path: Path) -> Path:
 
 
 def _capture(
-    output: Path, data: Path, factory: Callable[[], Registry], *options: str
+    output: Path,
+    data: Path,
+    factory: Callable[[], Registry],
+    *,
+    selectors: Sequence[str] = (),
+    revision: SnapshotRevision = _REVISION,
 ) -> None:
-    assert (
-        main(
-            ["capture", "--output", str(output), *options],
-            registry_factory=factory,
-            data_dir=data,
-        )
-        == 0
-    )
+    selection = select_snapshot_adapters(factory(), selectors)
+    capture_snapshot(output, selection, revision=revision, data_dir=data)
 
 
 @pytest.mark.usefixtures("qapp")
 def test_capture_records_hidden_nested_field_preview_and_cfg(
-    tmp_path: Path, snapshot_data: Path
+    tmp_path: Path, snapshot_data: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     output = tmp_path / "snapshot"
-    registry = _registry(lambda _: _tone())
-    _capture(output, snapshot_data, lambda: registry)
+    selection = select_snapshot_adapters(_registry(lambda _: _tone()), [])
+    monkeypatch.setenv("PATH", str(tmp_path))
+    capture_snapshot(
+        output,
+        selection,
+        revision=SnapshotRevision(commit="snapshot-source", dirty=True),
+        data_dir=snapshot_data,
+    )
 
     summary = json.loads((output / "summary.json").read_text(encoding="utf-8"))
+    assert summary["commit"] == "snapshot-source"
+    assert summary["dirty"] is True
     record = json.loads(
         (output / summary["adapters"][_ADAPTER]).read_text(encoding="utf-8")
     )
@@ -246,12 +255,21 @@ def test_capture_isolates_an_adapter_that_raises_after_open(
 
 
 @pytest.mark.usefixtures("qapp")
-def test_compare_reports_only_the_changed_hidden_attribute(
-    tmp_path: Path, snapshot_data: Path, capsys: pytest.CaptureFixture[str]
+def test_compare_ignores_revision_and_reports_only_the_changed_hidden_attribute(
+    tmp_path: Path,
+    snapshot_data: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setenv("PATH", str(tmp_path))
     before, same, after = (tmp_path / name for name in ("before", "same", "after"))
     _capture(before, snapshot_data, lambda: _registry(lambda _: _tone()))
-    _capture(same, snapshot_data, lambda: _registry(lambda _: _tone()))
+    _capture(
+        same,
+        snapshot_data,
+        lambda: _registry(lambda _: _tone()),
+        revision=SnapshotRevision(commit="another-commit", dirty=True),
+    )
     _capture(after, snapshot_data, lambda: _registry(lambda _: _tone(hidden=False)))
 
     assert main(["compare", str(before), str(same)]) == 0
@@ -334,9 +352,7 @@ def test_compare_reports_adapter_preview_and_cfg_changes_by_path(
         lambda: _registry(
             lambda _: _tone(freq=234.0), _ADAPTER, "extra/old", "new/tone"
         ),
-        "--select",
-        "synthetic",
-        "new/tone",
+        selectors=["synthetic", "new/tone"],
     )
 
     assert main(["compare", str(before), str(after)]) == 1
@@ -373,12 +389,14 @@ def test_compare_reports_field_removal_and_form_errors(
         (["synthetic", "synthetic"], "duplicate selector: 'synthetic'"),
     ],
 )
-def test_capture_rejects_unknown_or_duplicate_selectors(
+def test_cli_reports_invalid_selectors_before_git_failure(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
     selectors: list[str],
     message: str,
 ) -> None:
+    monkeypatch.setenv("PATH", str(tmp_path))
     assert (
         main(
             ["capture", "--output", str(tmp_path / "snapshot"), "--select", *selectors],
@@ -387,6 +405,56 @@ def test_capture_rejects_unknown_or_duplicate_selectors(
         == 2
     )
     assert message in capsys.readouterr().err
+
+
+def test_cli_capture_git_failure_does_not_create_output(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PATH", str(tmp_path))
+    output = tmp_path / "snapshot"
+    assert (
+        main(
+            ["capture", "--output", str(output)],
+            registry_factory=lambda: _registry(lambda _: _tone()),
+        )
+        == 1
+    )
+    assert not output.exists()
+
+
+@pytest.mark.requires_subprocess
+@pytest.mark.usefixtures("qapp")
+def test_cli_capture_records_git_revision_without_overwriting_output(
+    tmp_path: Path,
+    snapshot_data: Path,
+    snapshot_checkout: tuple[Path, str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    checkout, commit = snapshot_checkout
+    (checkout / "untracked").touch()
+    monkeypatch.chdir(tmp_path)
+    # Route Git to the fixture without changing the CLI's checkout selection.
+    monkeypatch.setenv("GIT_DIR", str(checkout / ".git"))
+    monkeypatch.setenv("GIT_WORK_TREE", str(checkout))
+    output = tmp_path / "snapshot"
+    argv = ["capture", "--output", str(output)]
+
+    def registry_factory() -> Registry:
+        return _registry(lambda _: _tone())
+
+    assert main(argv, registry_factory=registry_factory, data_dir=snapshot_data) == 0
+    summary_path = output / "summary.json"
+    written = summary_path.read_bytes()
+    summary = json.loads(written)
+    assert summary["commit"] == commit
+    assert summary["dirty"] is True
+    adapter_path = output / summary["adapters"][_ADAPTER]
+    adapter_bytes = adapter_path.read_bytes()
+
+    (checkout / "untracked").unlink()
+    assert main(argv, registry_factory=registry_factory, data_dir=snapshot_data) == 1
+    assert summary_path.read_bytes() == written
+    assert adapter_path.read_bytes() == adapter_bytes
 
 
 @pytest.mark.usefixtures("qapp")
@@ -398,8 +466,7 @@ def test_capture_prefers_an_exact_adapter_key_to_its_family(
         output,
         snapshot_data,
         lambda: _registry(lambda _: _tone(), "synthetic", _ADAPTER),
-        "--select",
-        "synthetic",
+        selectors=["synthetic"],
     )
     summary = json.loads((output / "summary.json").read_text(encoding="utf-8"))
     assert set(summary["adapters"]) == {"synthetic"}
