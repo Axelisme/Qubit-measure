@@ -11,7 +11,6 @@ from .interactive import (
 from .onetone import InteractiveOneTone
 
 # Data processing
-from .processing import spectrum2d_findpoint
 from .utils import (
     FluxDependVisualizer,
     FreqFluxDependVisualizer,

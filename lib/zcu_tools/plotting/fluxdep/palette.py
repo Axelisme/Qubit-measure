@@ -1,8 +1,8 @@
-"""Point colours shared by every fluxdep view: Qt pickers, previews and PNGs.
+"""Point colours shared by fluxdep Qt, Notebook and headless views.
 
-The colours come from the Okabe–Ito palette, which stays distinguishable
-under red–green colour blindness. Added and removed points also differ by
-marker shape (hollow circle, cross), so they never rely on colour alone.
+Selection feedback and model transitions use Okabe–Ito colours; TwoTone
+source points use the detector panel's orange and blue. Added and removed
+points also differ by marker shape (hollow circle, cross).
 Half/integer flux lines keep the line picker's colours, defined with
 ``TwoLinePicker`` in ``analysis.fluxdep.line_picker``.
 """
@@ -22,6 +22,8 @@ REMOVED_MARKER = "x"
 DROPPED_COLOR = "#707070"
 # Brush path and the band the brush sweeps along it: sky blue.
 BRUSH_COLOR = "#56B4E9"
+TWOTONE_SOURCE1_COLOR = "#f47230"
+TWOTONE_SOURCE2_COLOR = "#257de0"
 
 # The eight Okabe–Ito colours, ordered for model transitions on a gray_r
 # background: the strongest contrasts first, yellow and black (weakest on
