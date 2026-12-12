@@ -130,3 +130,63 @@ def test_period_table_band_reuse_builds_independent_resonant_gaussians() -> None
     np.testing.assert_allclose(
         envelopes[0].samples[[0, 16, 32]], [0.1353352832366127, 1, 0.1353352832366127]
     )
+
+
+def test_dyson_detuning_sweep_builds_independent_weak_plateaus() -> None:
+    (item,) = make_real_inputs("feature_dyson_detuning_sweep")
+    scene = item.build()
+    with closing(scene.source):
+        model = scene.source.model((0,))
+    batch = scene.batch
+    (track,) = batch.tracks
+    (drive,) = model.drives
+    assert track.port == drive.name == "charge"
+    matrix_element = abs(drive.in_phase_ghz[1, 0] + 1j * drive.quadrature_ghz[1, 0]) / 2
+    np.testing.assert_allclose(track.amplitude * matrix_element, 0.00015)
+    gap_ghz = model.energies_ghz[1] - model.energies_ghz[0]
+    np.testing.assert_allclose(
+        track.frequency_ghz - gap_ghz, np.linspace(0.025, 0.075, 96)
+    )
+    np.testing.assert_array_equal(batch.points, np.arange(96))
+    assert segment_spans(batch) == (((0, 32),),) * 96
+    assert all(track.envelopes[i].kind == "constant" for i in track.envelope_index)
+    np.testing.assert_allclose(
+        track.phase_rad[[0, 1, 95]], [0, 2.39996322, 1.8018348415349124]
+    )
+
+
+def test_multitone_rwa_ftf_scan_builds_aligned_weak_resonant_gaussians() -> None:
+    (item,) = make_real_inputs("feature_multitone_rwa_ftf_gaussian_scan")
+    scene = item.build()
+    with closing(scene.source):
+        model = scene.source.model((0, 0, 0))
+    batch = scene.batch
+    f1, f2 = batch.tracks
+    assert (f1.port, f2.port) == ("f1_charge", "f2_charge")
+    np.testing.assert_array_equal(batch.points, np.arange(24))
+    assert segment_spans(batch) == (((0, 100),),) * 24
+    for track, upper in ((f1, 2), (f2, 1)):
+        drive = next(drive for drive in model.drives if drive.name == track.port)
+        element = (
+            abs(drive.in_phase_ghz[upper, 0] + 1j * drive.quadrature_ghz[upper, 0]) / 2
+        )
+        np.testing.assert_allclose(
+            track.amplitude * element, np.linspace(0.00015, 0.0000375, 24)
+        )
+        gap_ghz = model.energies_ghz[upper] - model.energies_ghz[0]
+        np.testing.assert_allclose(track.frequency_ghz, gap_ghz, atol=1e-12, rtol=0)
+        np.testing.assert_allclose(track.start_ns, 0)
+        np.testing.assert_allclose(track.duration_ns, 100)
+        envelopes = [track.envelopes[i] for i in track.envelope_index]
+        assert len({envelope.identity for envelope in envelopes}) == 1
+        np.testing.assert_array_equal(envelopes[0].sample_ns, np.linspace(0, 100, 33))
+        np.testing.assert_allclose(
+            envelopes[0].samples[[0, 16, 32]],
+            [0.1353352832366127, 1, 0.1353352832366127],
+        )
+    np.testing.assert_allclose(
+        f1.phase_rad[[0, 1, 23]], [0, 2.39996322, 4.933671602563308]
+    )
+    np.testing.assert_allclose(
+        f2.phase_rad[[0, 1, 23]], [0, 3.51296322, 5.399930373844967]
+    )

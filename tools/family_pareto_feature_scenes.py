@@ -29,6 +29,7 @@ SINGLE_SLOW_CONSTANT = "feature_single_slow_constant"
 INTEGER_CONSTANT_PAIR = "feature_integer_constant_pair"
 INTEGER_SHAPED_OVERLAP = "feature_integer_shaped_overlap"
 PERIOD_TABLE_BAND_REUSE = "feature_period_table_band_reuse"
+DYSON_DETUNING_SWEEP = "feature_dyson_detuning_sweep"
 
 _PLATEAU_FAMILIES = ("dyson", "single_tone_rwa", "floquet_period", "t6")
 _SHAPED_FAMILIES = (
@@ -499,6 +500,58 @@ def period_table_band_reuse_input() -> Input:
             "coupling_sweep_ghz": (0.00050, 0.00043),
             "point_count": point_count,
             "envelope": {"shape": "Gaussian", "sigmas_ns": sigmas_ns, "knots": knots},
+            "shot_origin_phase_step_rad": phase_step_rad,
+        },
+    )
+
+
+def dyson_detuning_sweep_input() -> Input:
+    """Declare 96 weak, off-resonant 32 ns Single plateaus for first_evolve.
+
+    Points start at DC Gibbs with phase at shot t=0. Build transfers a fresh
+    source to the caller, who must close it. Model/timing errors propagate.
+    """
+    duration_ns, point_count = 32.0, 96
+    transition, coupling_ghz = (0, 1), 0.00015
+    detuning_range_ghz = (0.025, 0.075)
+    phase_step_rad = 2.39996322
+    points = tuple(
+        (
+            FeaturePulse(
+                "charge",
+                transition,
+                coupling_ghz,
+                float(detuning),
+                (index * phase_step_rad) % tau,
+                0.0,
+                duration_ns,
+                _CONSTANT,
+            ),
+        )
+        for index, detuning in enumerate(np.linspace(*detuning_range_ghz, point_count))
+    )
+    item = _direct_scene(
+        DYSON_DETUNING_SWEEP,
+        "dyson admits 32 ns Single plateaus at 0.15 MHz and +25 to +75 MHz "
+        "detuning; the 96 shots start from the same DC Gibbs density",
+        _SINGLE,
+        points,
+        duration_ns,
+        {
+            family: {family: (point_count, point_count * duration_ns)}
+            for family in _PLATEAU_FAMILIES
+        },
+    )
+    return replace(
+        item,
+        manifest={
+            **item.manifest,
+            "comparison_mode": "first_evolve",
+            "transition": transition,
+            "coupling_ghz": coupling_ghz,
+            "detuning_range_ghz": detuning_range_ghz,
+            "point_count": point_count,
+            "envelope": "constant",
             "shot_origin_phase_step_rad": phase_step_rad,
         },
     )
