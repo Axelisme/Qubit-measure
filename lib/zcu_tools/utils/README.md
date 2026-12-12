@@ -11,6 +11,20 @@
 Package 初始化不載入 QICK。`format_obj` 在 caller 呼叫時才載入 QickParam，保留其
 既有字串轉換；通用數值 helper 與 `deepupdate` 不要求 QICK。
 
+## Session logging
+
+`utils.logging_setup.setup_session_logging` 設定程序的 stderr 與 session log。
+檔案只用一個 root handler。`debug_namespaces` 列出的 logger 及其子 logger 寫 DEBUG
+以上，其餘傳到 root 的 logger 只寫 WARNING 以上。命名空間重疊不會寫出重複紀錄。
+傳空 tuple 時，檔案只收 WARNING 以上。Python warnings 經 `py.warnings` 進入 logging。
+stderr 一律寫 WARNING 以上，即使不產生檔案。此 helper 不寫 stdout。
+
+`session_log_path` 依呼叫端指定的 `group` 與 `app_name` 在
+`<log_root>/logs/<group>/<app_name>/` 產生帶時間戳的路徑。
+開檔前，`purge_old_logs` 保留最新的 `retain` 份既有 log，預設 10 份。
+若指定 `log_file`，helper 直接使用該路徑，不清除舊檔。
+同一程序再次設定 logging 時，只替換 helper 自己安裝的 handlers。
+
 ## User cache root
 
 `cache.user_cache_root()` 提供 GUI persistence 與 session discovery 共用的根目錄。

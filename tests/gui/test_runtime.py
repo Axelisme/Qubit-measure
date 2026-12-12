@@ -144,11 +144,11 @@ def test_launch_configures_logging_before_constructing_behavior(
         log_root: Path,
         to_file: bool,
         log_file: Path | None,
-        extra_namespaces: tuple[str, ...],
+        debug_namespaces: tuple[str, ...],
         group: str,
     ) -> Path | None:
         del app_name, log_root, to_file, log_file, group
-        namespaces.append(extra_namespaces)
+        namespaces.append(debug_namespaces)
         events.append("logging")
         return None
 
@@ -161,7 +161,9 @@ def test_launch_configures_logging_before_constructing_behavior(
         )
 
         def __init__(self, received_events: list[str]) -> None:
-            assert namespaces == [fixed_namespaces + extra_namespaces]
+            assert namespaces == [
+                ("zcu_tools.gui", *fixed_namespaces, *extra_namespaces)
+            ]
             events.append("construct")
             super().__init__(received_events)
 
@@ -176,7 +178,7 @@ def test_launch_configures_logging_before_constructing_behavior(
         events.append("run")
         return 17
 
-    monkeypatch.setattr(runtime, "setup_gui_logging", configure_logging)
+    monkeypatch.setattr(runtime, "setup_session_logging", configure_logging)
     monkeypatch.setattr(runtime, "run_gui_runtime", run_behavior)
 
     result = runtime.launch_gui_runtime(

@@ -6,11 +6,11 @@ from io import BytesIO, TextIOWrapper
 from pathlib import Path
 
 import pytest
-from zcu_tools.gui import logging_setup
 from zcu_tools.mcp.measure.recipe_api import RecipeSession, recipe
 from zcu_tools.mcp.measure.server import main
 from zcu_tools.resources.entry.registry import ComponentRegistry, component_registry
 from zcu_tools.resources.entry.schema import ComponentSchema
+from zcu_tools.utils import logging_setup
 
 from tests._lab import SyntheticLab
 
@@ -29,7 +29,13 @@ def test_lab_registers_components_and_exposes_recipes_without_gui_access(
         registry.register("synthetic_mcp_component", ComponentSchema)
 
     lab = SyntheticLab[None](register_components=register, recipes=(synthetic,))
-    monkeypatch.setattr(logging_setup, "setup_gui_logging", lambda **_kwargs: None)
+    configured_namespaces: list[tuple[str, ...]] = []
+
+    def record_logging(*, debug_namespaces: tuple[str, ...], **_kwargs: object) -> None:
+        configured_namespaces.append(debug_namespaces)
+
+    # Observe startup policy without writing a log under the checkout's fixed root.
+    monkeypatch.setattr(logging_setup, "setup_session_logging", record_logging)
     with (
         TextIOWrapper(
             BytesIO(b'{"jsonrpc":"2.0","id":7,"method":"tools/list"}\n'),
@@ -45,6 +51,7 @@ def test_lab_registers_components_and_exposes_recipes_without_gui_access(
             response = json.loads(outgoing.read())
             tools = {tool["name"]: tool for tool in response["result"]["tools"]}
             assert tools["synthetic_lab_recipe"]["inputSchema"]["required"] == ["count"]
+            assert configured_namespaces == [("zcu_tools.gui", "zcu_tools.mcp")]
             assert component_registry.get("synthetic_mcp_component") is ComponentSchema
         finally:
             if "synthetic_mcp_component" in component_registry.kinds():

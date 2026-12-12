@@ -12,10 +12,10 @@ from unittest.mock import MagicMock
 
 import pytest
 from zcu_tools.gui.app.measure.utils.error_handler import install_global_exception_hook
-from zcu_tools.gui.logging_setup import (
+from zcu_tools.utils.logging_setup import (
     purge_old_logs,
     session_log_path,
-    setup_gui_logging,
+    setup_session_logging,
 )
 
 
@@ -89,10 +89,11 @@ def test_session_log_path_is_under_logs_group_app(tmp_path: Path) -> None:
 def test_setup_creates_per_session_file(tmp_path: Path) -> None:
     snap = _snapshot(_WATCHED)
     try:
-        target = setup_gui_logging(
+        target = setup_session_logging(
             app_name="measure",
             log_root=tmp_path,
-            extra_namespaces=("zcu_tools.experiment.v2_gui",),
+            group="gui",
+            debug_namespaces=("zcu_tools.gui", "zcu_tools.experiment.v2_gui"),
         )
         assert target is not None
         assert target.exists()
@@ -104,10 +105,15 @@ def test_setup_creates_per_session_file(tmp_path: Path) -> None:
 def test_file_logging_uses_namespace_thresholds(tmp_path: Path) -> None:
     snap = _snapshot(_WATCHED)
     try:
-        target = setup_gui_logging(
+        target = setup_session_logging(
             app_name="measure",
             log_root=tmp_path,
-            extra_namespaces=("zcu_tools.program.v2", "zcu_tools.gui.runtime"),
+            group="gui",
+            debug_namespaces=(
+                "zcu_tools.gui",
+                "zcu_tools.program.v2",
+                "zcu_tools.gui.runtime",
+            ),
         )
         assert target is not None
 
@@ -128,12 +134,49 @@ def test_file_logging_uses_namespace_thresholds(tmp_path: Path) -> None:
         _detach(snap)
 
 
+@pytest.mark.parametrize(
+    "debug_namespaces", [(), ("zcu_tools.program.v2",)], ids=["empty", "other"]
+)
+def test_unlisted_gui_loggers_only_write_warning_and_above(
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    debug_namespaces: tuple[str, ...],
+) -> None:
+    snap = _snapshot(_WATCHED)
+    try:
+        target = setup_session_logging(
+            app_name="measure",
+            log_root=tmp_path,
+            group="mcp",
+            debug_namespaces=debug_namespaces,
+        )
+        assert target is not None
+        for name in ("zcu_tools.gui", "zcu_tools.gui.runtime"):
+            logger = logging.getLogger(name)
+            with caplog.at_level(logging.DEBUG, logger=name):
+                logger.debug("unlisted debug marker")
+                logger.info("unlisted info marker")
+                logger.warning("unlisted warning marker")
+
+        contents = target.read_text(encoding="utf-8")
+        assert contents.count("unlisted warning marker") == 2
+        assert "unlisted debug marker" not in contents
+        assert "unlisted info marker" not in contents
+    finally:
+        _detach(snap)
+
+
 def test_python_warning_reaches_file_and_stderr_once(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     snap = _snapshot(_WATCHED)
     try:
-        target = setup_gui_logging(app_name="measure", log_root=tmp_path)
+        target = setup_session_logging(
+            app_name="measure",
+            log_root=tmp_path,
+            group="gui",
+            debug_namespaces=("zcu_tools.gui",),
+        )
         assert target is not None
         with warnings.catch_warnings():
             warnings.simplefilter("always", UserWarning)
@@ -151,7 +194,12 @@ def test_main_thread_exception_reaches_log_and_presenter(
 ) -> None:
     snap = _snapshot(_WATCHED)
     try:
-        target = setup_gui_logging(app_name="measure", log_root=tmp_path)
+        target = setup_session_logging(
+            app_name="measure",
+            log_root=tmp_path,
+            group="gui",
+            debug_namespaces=("zcu_tools.gui",),
+        )
         assert target is not None
         presenter = MagicMock()
         previous_hook = MagicMock()
@@ -181,7 +229,12 @@ def test_sibling_namespace_record_reaches_file(tmp_path: Path) -> None:
     direct regression test for the missed-sibling bug."""
     snap = _snapshot(_WATCHED)
     try:
-        target = setup_gui_logging(app_name="measure", log_root=tmp_path)
+        target = setup_session_logging(
+            app_name="measure",
+            log_root=tmp_path,
+            group="gui",
+            debug_namespaces=("zcu_tools.gui",),
+        )
         assert target is not None
         for sibling in (
             "zcu_tools.gui.event_bus",
@@ -202,10 +255,11 @@ def test_sibling_namespace_record_reaches_file(tmp_path: Path) -> None:
 def test_extra_namespace_record_reaches_file(tmp_path: Path) -> None:
     snap = _snapshot(_WATCHED)
     try:
-        target = setup_gui_logging(
+        target = setup_session_logging(
             app_name="autofluxdep",
             log_root=tmp_path,
-            extra_namespaces=("zcu_tools.program.v2",),
+            group="gui",
+            debug_namespaces=("zcu_tools.gui", "zcu_tools.program.v2"),
         )
         assert target is not None
 
@@ -219,7 +273,13 @@ def test_extra_namespace_record_reaches_file(tmp_path: Path) -> None:
 def test_no_file_when_to_file_false(tmp_path: Path) -> None:
     snap = _snapshot(_WATCHED)
     try:
-        target = setup_gui_logging(app_name="measure", log_root=tmp_path, to_file=False)
+        target = setup_session_logging(
+            app_name="measure",
+            log_root=tmp_path,
+            group="gui",
+            debug_namespaces=(),
+            to_file=False,
+        )
         assert target is None
         assert not (tmp_path / "logs").exists()
     finally:
@@ -234,13 +294,20 @@ def test_setup_replaces_managed_handlers_instead_of_stacking(
     first = tmp_path / "first.log"
     second = tmp_path / "second.log"
     try:
-        setup_gui_logging(
+        setup_session_logging(
             app_name="measure",
             log_root=tmp_path,
+            group="gui",
+            debug_namespaces=("zcu_tools.gui", "zcu_tools.program.v2"),
             log_file=first,
-            extra_namespaces=("zcu_tools.program.v2",),
         )
-        setup_gui_logging(app_name="measure", log_root=tmp_path, log_file=second)
+        setup_session_logging(
+            app_name="measure",
+            log_root=tmp_path,
+            group="gui",
+            debug_namespaces=("zcu_tools.gui",),
+            log_file=second,
+        )
 
         logging.getLogger("zcu_tools.gui.runtime").error("single-marker")
         logging.getLogger("zcu_tools.program.v2").debug("expired debug marker")
@@ -258,8 +325,12 @@ def test_explicit_log_file_override_wins_and_skips_purge(tmp_path: Path) -> None
     snap = _snapshot(_WATCHED)
     explicit = tmp_path / "custom" / "my.log"
     try:
-        target = setup_gui_logging(
-            app_name="measure", log_root=tmp_path, log_file=explicit
+        target = setup_session_logging(
+            app_name="measure",
+            log_root=tmp_path,
+            group="gui",
+            debug_namespaces=("zcu_tools.gui",),
+            log_file=explicit,
         )
         assert target == explicit
         assert explicit.exists()
@@ -319,7 +390,13 @@ def test_setup_purges_old_session_files_to_retain(tmp_path: Path) -> None:
     for i in range(12):
         (log_dir / f"2026-06-12_1400{i:02d}.log").write_text("old", encoding="utf-8")
     try:
-        setup_gui_logging(app_name="measure", log_root=tmp_path, retain=10)
+        setup_session_logging(
+            app_name="measure",
+            log_root=tmp_path,
+            group="gui",
+            debug_namespaces=("zcu_tools.gui",),
+            retain=10,
+        )
         # Purge runs first on the 12 old files (down to retain=10), then the new
         # session file is created on top → 11 files.
         remaining = list(log_dir.glob("*.log"))

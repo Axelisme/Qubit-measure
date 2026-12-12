@@ -741,7 +741,7 @@ Admission 拒絕、斷線或 timeout 都不自動重送。傳輸失敗不證明 
 
 ## 傳輸與關閉
 
-Measure MCP server 啟動 stdio loop 時，透過[共用 logging helper](../../gui/README.md#logging-logging_setuppy)
+Measure MCP server 啟動 stdio loop 時，透過[共用 logging helper](../../utils/README.md#session-logging)
 設定 `logs/mcp/measure/` 下的 session log。此檔收錄 `zcu_tools.gui` 與 `zcu_tools.mcp`
 及其子 logger 的 DEBUG 以上訊息，也收錄傳到 root 的其他 WARNING 以上訊息與 Python warnings。
 Logger 不寫 stdout，tool call log 維持獨立。
