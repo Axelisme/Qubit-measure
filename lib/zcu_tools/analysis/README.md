@@ -120,6 +120,7 @@ centers／radius／confusion matrix 有限時才提出校準。
 
 [`fit_readout_chain_t1`](readout_chain_t1.py) 接收 `ReadoutChainT1Sweep` 的等距 µs 等待軸和上述累加統計量，至少需要三個正等待點。
 擬合先按動差階數縮放殘差，再按模型的長程共變異數白化殘差。兩態的 J 超過卡方檢測線才擬合三態。兩次擬合共用執行緒 CPU 時限。
+兩態和三態的每個擬合步驟，以及區間搜尋觸發的每次重擬合，最多評估殘差 500 次。評估額度用完且未達收斂條件時，該步標記為未收斂。
 三態數值失敗或超時時，回報兩態與 `three_state_failed`。`converged` 表示回報模型的第一步與最後一次精修都收斂。重擬合成功後，用重擬合的收斂結果取代原第二步。
 只有回報三態時，`two_state_converged` 才記錄觸發升階的兩態擬合是否收斂，其餘為 `None`。
 

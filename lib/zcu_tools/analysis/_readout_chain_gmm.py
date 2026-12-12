@@ -167,7 +167,7 @@ def gauss_newton(
     """Fit a fixed-weight criterion, damping according to actual/predicted improvement.
 
     Stop below squared Newton decrement 1e-4 (tighter near zero criterion),
-    or report nonconvergence if no improving trial or the 1000-call cap is reached.
+    or report nonconvergence if no improving trial or the 500-call cap is reached.
     The caller supplies bounded x and handles numerical failures or timeouts.
     """
     r = residual(x)
@@ -181,7 +181,7 @@ def gauss_newton(
         if _decrement_squared(model.jac, r, ~model.held) <= tolerance:
             return GaussNewtonFit(x, j, True)
         growth = 2.0
-        while calls < 1000 and damping < 1e16:
+        while calls < 500 and damping < 1e16:
             trial = model.trial(x, bounds, damping)
             change = model.jac @ ((trial - x) * model.scale)
             predicted = -float(change @ (2 * r + change))
