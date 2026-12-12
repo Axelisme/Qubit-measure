@@ -29,7 +29,7 @@ from zcu_tools.analysis.flux import (
     offset_for_flux,
     require_matching_device_unit,
 )
-from zcu_tools.analysis.fluxdep.models import TransitionDict
+from zcu_tools.analysis.fluxdep.models import TransitionDict, transitions_with_freqs
 from zcu_tools.analysis.fluxdep.search import (
     DatabaseSearchResult,
     ParamBounds,
@@ -52,7 +52,6 @@ from zcu_tools.gui.app.fluxdep.state import (
     PipelineStage,
     SearchRenderFrame,
     SpectrumEntry,
-    transitions_with_freqs,
 )
 from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputError
 from zcu_tools.progress_bar import BaseProgressBar, use_pbar_factory
