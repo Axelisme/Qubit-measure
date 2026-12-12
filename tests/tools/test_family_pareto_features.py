@@ -12,6 +12,7 @@ from zcu_tools.simulate.evolution import (
 )
 
 from tools.family_pareto_features import FeaturePulse, feature_batch
+from tools.family_pareto_scenarios import make_real_inputs
 
 
 def test_physical_pulses_set_matrix_element_detuning_phase_and_idle_support() -> None:
@@ -97,3 +98,35 @@ def test_scan_points_keep_complete_independent_pulse_coordinates() -> None:
         shaped.identity,
     ]
     assert segment_spans(batch) == (((0, 2), (2, 5)), ((0, 1), (1, 4), (4, 5)))
+
+
+def test_period_table_band_reuse_builds_independent_resonant_gaussians() -> None:
+    (item,) = make_real_inputs("feature_period_table_band_reuse")
+    scene = item.build()
+    with closing(scene.source):
+        model = scene.source.model((0,))
+    batch = scene.batch
+    (track,) = batch.tracks
+    (drive,) = model.drives
+    assert track.port == drive.name == "charge"
+    matrix_element = abs(drive.in_phase_ghz[3, 0] + 1j * drive.quadrature_ghz[3, 0]) / 2
+    np.testing.assert_allclose(
+        track.amplitude * matrix_element, np.linspace(0.00050, 0.00043, 96)
+    )
+    gap_ghz = model.energies_ghz[3] - model.energies_ghz[0]
+    np.testing.assert_allclose(track.frequency_ghz, gap_ghz, atol=1e-12, rtol=0)
+    assert abs(gap_ghz - 7.24184234) < 1e-8
+    np.testing.assert_array_equal(batch.points, np.arange(96))
+    assert segment_spans(batch) == (((0, 16),),) * 96
+    np.testing.assert_allclose(
+        track.phase_rad[[0, 1, 95]], [0, 2.39996322, 1.8018348415349124]
+    )
+    envelopes = [track.envelopes[i] for i in track.envelope_index]
+    assert len({env.identity for env in envelopes[:8]}) == 8
+    assert [env.identity for env in envelopes] == [
+        env.identity for env in envelopes[:8]
+    ] * 12
+    np.testing.assert_array_equal(envelopes[0].sample_ns, np.linspace(0, 16, 33))
+    np.testing.assert_allclose(
+        envelopes[0].samples[[0, 16, 32]], [0.1353352832366127, 1, 0.1353352832366127]
+    )

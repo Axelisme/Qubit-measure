@@ -28,6 +28,7 @@ SINGLE_SHAPED_PHASE_ORDER = "feature_single_shaped_phase_order"
 SINGLE_SLOW_CONSTANT = "feature_single_slow_constant"
 INTEGER_CONSTANT_PAIR = "feature_integer_constant_pair"
 INTEGER_SHAPED_OVERLAP = "feature_integer_shaped_overlap"
+PERIOD_TABLE_BAND_REUSE = "feature_period_table_band_reuse"
 
 _PLATEAU_FAMILIES = ("dyson", "single_tone_rwa", "floquet_period", "t6")
 _SHAPED_FAMILIES = (
@@ -446,4 +447,58 @@ def integer_shaped_overlap_input() -> Input:
         (pulses,),
         overlap_ns,
         {family: {family: (1, overlap_ns)} for family in ("multitone_gate", "dop853")},
+    )
+
+
+def period_table_band_reuse_input() -> Input:
+    """Declare 96 independent resonant 0→3 Gaussian shots on the integer model.
+
+    Gain and width vary at a common carrier, testing period-table reuse within
+    first_evolve. Build returns a fresh owned source; model/timing errors propagate.
+    """
+    duration_ns, point_count, knots = 16.0, 96, 33
+    transition = (0, 3)
+    couplings_ghz = np.linspace(0.00050, 0.00043, point_count)
+    sigmas_ns = tuple(duration_ns / (4 + 0.23 * step) for step in range(8))
+    envelopes = tuple(_gaussian(duration_ns, sigma, knots) for sigma in sigmas_ns)
+    phase_step_rad = 2.39996322
+    points = tuple(
+        (
+            FeaturePulse(
+                "charge",
+                transition,
+                float(coupling),
+                0.0,
+                (index * phase_step_rad) % tau,
+                0.0,
+                duration_ns,
+                envelopes[index % len(envelopes)],
+            ),
+        )
+        for index, coupling in enumerate(couplings_ghz)
+    )
+    item = _direct_scene(
+        PERIOD_TABLE_BAND_REUSE,
+        "period_table admits 16 ns resonant Integer Gaussians at 0.43–0.50 MHz; "
+        "one carrier band spans eight widths and 96 shot-origin phases",
+        _INTEGER,
+        points,
+        duration_ns,
+        {
+            family: {family: (point_count, point_count * duration_ns)}
+            for family in _SHAPED_FAMILIES
+        },
+    )
+    return replace(
+        item,
+        manifest={
+            **item.manifest,
+            "comparison_mode": "first_evolve",
+            "transition": transition,
+            "detuning_ghz": 0.0,
+            "coupling_sweep_ghz": (0.00050, 0.00043),
+            "point_count": point_count,
+            "envelope": {"shape": "Gaussian", "sigmas_ns": sigmas_ns, "knots": knots},
+            "shot_origin_phase_step_rad": phase_step_rad,
+        },
     )

@@ -28,6 +28,7 @@ from tools.dop853_segment import profile_inputs
 from tools.family_pareto_feature_scenes import (
     INTEGER_CONSTANT_PAIR,
     INTEGER_SHAPED_OVERLAP,
+    PERIOD_TABLE_BAND_REUSE,
     SINGLE_PLATEAU_BIASED,
     SINGLE_PLATEAU_LONG,
     SINGLE_SHAPED_LONG,
@@ -35,6 +36,7 @@ from tools.family_pareto_feature_scenes import (
     SINGLE_SLOW_CONSTANT,
     integer_constant_pair_input,
     integer_shaped_overlap_input,
+    period_table_band_reuse_input,
     single_plateau_biased_input,
     single_plateau_long_input,
     single_shaped_long_input,
@@ -879,6 +881,7 @@ def make_real_inputs(scenario: str | None = None) -> list[Input]:
         SINGLE_SLOW_CONSTANT: single_slow_constant_input,
         INTEGER_CONSTANT_PAIR: integer_constant_pair_input,
         INTEGER_SHAPED_OVERLAP: integer_shaped_overlap_input,
+        PERIOD_TABLE_BAND_REUSE: period_table_band_reuse_input,
         **FTF_FEATURE_BUILDERS,
         "carrier_sweep": carrier_sweep_input,
         "gain_sweep": gain_sweep_input,
