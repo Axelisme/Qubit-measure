@@ -663,3 +663,20 @@ def single_tone_gate_long_reuse_input() -> Input:
             "shot_origin_phase_step_rad": phase_step_rad,
         },
     )
+
+
+FLUXONIUM_FEATURE_BUILDERS = {
+    SINGLE_SHAPED_LONG: single_shaped_long_input,
+    SINGLE_PLATEAU_LONG: single_plateau_long_input,
+    SINGLE_PLATEAU_BIASED: single_plateau_biased_input,
+    SINGLE_SHAPED_PHASE_ORDER: single_shaped_phase_order_input,
+    SINGLE_SLOW_CONSTANT: single_slow_constant_input,
+    INTEGER_CONSTANT_PAIR: integer_constant_pair_input,
+    INTEGER_SHAPED_OVERLAP: integer_shaped_overlap_input,
+    PERIOD_TABLE_BAND_REUSE: period_table_band_reuse_input,
+}
+FLUXONIUM_ADVANTAGE_CANDIDATES = {
+    COMMON_FRAME_SAME_PORT: common_frame_same_port_input,
+    MULTITONE_GATE_PHASE_REUSE: multitone_gate_phase_reuse_input,
+    SINGLE_TONE_GATE_LONG_REUSE: single_tone_gate_long_reuse_input,
+}

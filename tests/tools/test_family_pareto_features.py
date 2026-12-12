@@ -177,9 +177,9 @@ def test_multitone_gate_builds_phase_scanned_gaussians_on_distinct_ports() -> No
         strict=True,
     ):
         assert track.port == drive.name
-        matrix_element = abs(
-            drive.in_phase_ghz[1, 0] + 1j * drive.quadrature_ghz[1, 0]
-        ) / 2
+        matrix_element = (
+            abs(drive.in_phase_ghz[1, 0] + 1j * drive.quadrature_ghz[1, 0]) / 2
+        )
         np.testing.assert_allclose(track.amplitude * matrix_element, 0.0025)
         np.testing.assert_allclose(track.frequency_ghz - gap, detuning, atol=1e-12)
         np.testing.assert_allclose(track.phase_rad[[0, 1, -1]], phases, atol=1e-12)
@@ -188,7 +188,8 @@ def test_multitone_gate_builds_phase_scanned_gaussians_on_distinct_ports() -> No
         assert len({env.identity for env in envelopes}) == 1
         np.testing.assert_array_equal(envelopes[0].sample_ns, np.linspace(0, 24, 33))
         np.testing.assert_allclose(
-            envelopes[0].samples[[0, 16, 32]], [0.1353352832366127, 1, 0.1353352832366127]
+            envelopes[0].samples[[0, 16, 32]],
+            [0.1353352832366127, 1, 0.1353352832366127],
         )
 
 
@@ -200,7 +201,10 @@ def test_single_tone_gate_builds_long_resonant_gaussians_with_distinct_phases() 
     matrix_element = abs(drive.in_phase_ghz[1, 0] + 1j * drive.quadrature_ghz[1, 0]) / 2
     np.testing.assert_allclose(track.amplitude * matrix_element, 0.0005)
     np.testing.assert_allclose(
-        track.frequency_ghz, model.energies_ghz[1] - model.energies_ghz[0], atol=1e-12, rtol=0
+        track.frequency_ghz,
+        model.energies_ghz[1] - model.energies_ghz[0],
+        atol=1e-12,
+        rtol=0,
     )
     np.testing.assert_array_equal(batch.points, np.arange(96))
     assert segment_spans(batch) == (((0, 384),),) * 96
