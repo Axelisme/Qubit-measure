@@ -9,12 +9,12 @@ import numpy as np
 import pytest
 from matplotlib.figure import Figure
 from zcu_tools.analysis.fluxdep.line_state import FluxPickInputs, fold_initial_lines
+from zcu_tools.gui.app.measure.core import FluxPickResult
 from zcu_tools.gui.app.measure.flux_pick_plugin import (
     FluxPickPlugin,
     make_flux_pick_plugin,
     render_flux_pick,
 )
-from zcu_tools.gui.app.measure.interactive_flux_pick import FluxPickResult
 from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputError
 from zcu_tools.gui.session.adapters.manual_owner_scheduler import ManualOwnerScheduler
 from zcu_tools.plotting.plots import NonPresentingHost, Plots
