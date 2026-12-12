@@ -116,6 +116,7 @@ PARETO_DEFAULT_NAMES = frozenset(
         "feature_period_table_band_reuse",
         "feature_common_frame_same_port",
         "feature_multitone_gate_phase_reuse",
+        "feature_single_tone_gate_long_reuse",
     }
 )
 

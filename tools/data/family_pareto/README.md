@@ -74,6 +74,8 @@ Single 與 integer 分別使用 40 native／21 retained 和 80 native／20 retai
 
 - `multitone_gate` 的預設庫列為 `feature_multitone_gate_phase_reuse`。Integer 在兩個 port 播放同起迄的 24 ns Gaussian，σ6 ns、33 knots。兩音以 0→1 為準，耦合各 2.5 MHz，失諧為 0／+50 MHz。192 點只改 shot 原點相位，共用一個 phase grid。`first_evolve` CPU/wall 中位為 10.119／10.120 s，比唯一合格對手 DOP853 快 1.737×／1.737×。同 VM A/A 最大差為 1.14%／1.14%，完整末態差為 1.44e-4；預設也走 `multitone_gate`。
 
+- `single_tone_gate` 的預設庫列為 `feature_single_tone_gate_long_reuse`。Integer 的 96 點共用同一段 384 ns Gaussian，σ96 ns、33 knots。0→1 零失諧，耦合 0.5 MHz，只改 shot 原點相位。`first_evolve` CPU/wall 中位為 0.0520／0.0522 s，比最快合格對手 `shaped_sambe` 快 13.501×／13.473×，比 `period_table` 快 60.493×／60.389×。DOP853 也合格且較慢。同 VM A/A 最大差為 12.49%／12.85%，完整末態差為 1.40e-4；預設也走 `single_tone_gate`。
+
 ## 歷史場景
 
 下列既有 pin 保留在清單作歷史證據，不在預設庫內。既有摘要按原樣保存，見[歷史量表](../../README.md#historical-tables)。
