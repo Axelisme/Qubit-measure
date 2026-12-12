@@ -49,8 +49,8 @@ by block counts. `r(τ)` is a correlation, not an excited-state population.
 During Run the dots have no error bars, because their sampling error needs the
 fitted model.
 
-Analyze, also after Load, fits all saved sums at once, not only the plotted
-dots. The model is a Markov chain over g, e and, if needed, f.
+Analyze, also after Load, uses the saved IQ sums rather than fitting the
+plotted dots. The model is a Markov chain over g, e and, if needed, f.
 
 - During a wait the qubit relaxes toward its thermal populations. The rates
   satisfy detailed balance with those populations. Every pair of states can
@@ -122,9 +122,10 @@ population and the f center. The interval then follows the actual rise of `J`,
 including the limit that rates cannot go below zero, but its coverage can
 differ from 68%.
 
-`J` is the weighted residual over 48 of the sums at every wait; the 49th sum
-sets the noise width. `J/dof` near 1 means the model matches the data within
-noise. The status reads as follows.
+`J` is the weighted residual over 48 of the sums at every wait. The sum of
+squared differences within read pairs (statistic 45) sets the noise width.
+`J/dof` near 1 means the model matches the data within noise. The status reads
+as follows.
 
 - `Two-state fit (f not detected)`: the two-state `J` stays below the
   detection line.
@@ -145,9 +146,10 @@ noise. The status reads as follows.
   the three-state fit shown did converge.
 
 The line `e/f populations not separable; labels uncertain` appears when the
-95% interval of p_e − p_f reaches zero. Swapping e and f leaves every IQ
-moment unchanged, so the fit tells them apart only by population. When the
-populations are not separable, the names e and f may be swapped.
+lower limit of p_e − p_f reaches or crosses zero, or the search for that limit
+fails. Swapping e and f leaves every IQ moment unchanged, so the fit tells
+them apart only by population. When the populations are not separable, the
+names e and f may be swapped.
 
 ## Next step
 

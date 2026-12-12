@@ -11,7 +11,7 @@
 - `cycle_counts`：int64，軸為同一個 Delay，記每點完成的 cycle 數。
 - 沒量到的點 cycle 數為 0、總和為 NaN。總和除以 cycle 數得到各統計量的平均。
 - 在 `480c1e279`，`_n90_polynomials.json` 定義 90 個統計量的順序與多項式，`readout_chain_stats.N90_POLYNOMIALS` 載入這個定義。
-- 一個 cycle 的序列見 [guide](../../zcu_lab/v2/readout_chain_t1/guide.md)。
+- 3.0 的每個 cycle 重複八次 `wait τ → read → read`。每發讀出後用 `delay_auto()` 等 ADC 視窗結束，現行版的時序見 [guide](../../zcu_lab/v2/readout_chain_t1/guide.md#sequence-and-key-settings)。
 
 後續格式見[存檔歷程的 49 維條目](INDEX.md#readout-chain-t1-stats49)。
 
