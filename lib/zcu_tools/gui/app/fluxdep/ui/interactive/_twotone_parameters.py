@@ -25,8 +25,8 @@ from .base import picker_object_name
 _Source = Literal[1, 2]
 
 
-class TwoToneParameterPanel(QtWidgets.QScrollArea):
-    """Scrollable parameter editor; the picker owns validation and commits."""
+class TwoToneParameterPanel(QtWidgets.QWidget):
+    """Detector parameter editor; the picker owns validation and commits."""
 
     def __init__(
         self,
@@ -36,11 +36,8 @@ class TwoToneParameterPanel(QtWidgets.QScrollArea):
     ) -> None:
         """Register edits with scope; forward candidate params or conversion errors."""
         super().__init__()
-        self.setWidgetResizable(True)
-        self.setObjectName(picker_object_name("parameters"))
-        contents = QtWidgets.QWidget()
-        self.setWidget(contents)
-        self._groups = QtWidgets.QVBoxLayout(contents)
+        self._groups = QtWidgets.QVBoxLayout(self)
+        self._groups.setContentsMargins(0, 0, 0, 0)
         self._scope = scope
         self._submit = submit
         self._reject = reject
@@ -52,7 +49,6 @@ class TwoToneParameterPanel(QtWidgets.QScrollArea):
         self._add_peak_rows(self._group("Source 1 (|z|)"), 1)
         self._add_source2_group()
         self._add_merge_group()
-        self._groups.addStretch(1)
 
     def _group(self, title: str) -> QtWidgets.QFormLayout:
         group = QtWidgets.QGroupBox(title)

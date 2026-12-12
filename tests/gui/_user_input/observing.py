@@ -294,18 +294,24 @@ def plots(window: QWidget) -> PlotObservation:
     return PlotObservation(tuple(observed))
 
 
-def plot_point(window: QWidget, x: float, y: float) -> tuple[int, int]:
-    """Map visible data coordinates on a single native axes to a screen point."""
+def plot_point(
+    window: QWidget, x: float, y: float, *, object_name: str | None = None
+) -> tuple[int, int]:
+    """Map visible data coordinates on a single axes, optionally scoped to a canvas."""
     snapshot = LiveWidgetSnapshot()
     candidates = [
         (canvas, axes)
         for canvas in snapshot.descendants(window, FigureCanvasQTAgg)
         if snapshot.on_screen(canvas)
+        and (object_name is None or canvas.objectName() == object_name)
         for axes in canvas.figure.axes
         if axes.get_visible()
     ]
+    scope = (
+        "visible plot axes" if object_name is None else f"visible axes in {object_name}"
+    )
     canvas, axes = unique(
-        "visible plot axes", candidates, [axes.get_title() for _, axes in candidates]
+        scope, candidates, [axes.get_title() for _, axes in candidates]
     )
     px, py = axes.transData.transform((x, y))
     dpr = canvas.device_pixel_ratio

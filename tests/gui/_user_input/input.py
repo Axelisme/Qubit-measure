@@ -1,5 +1,8 @@
 """Deliver real Qt events and visible combo/splitter gestures."""
 
+from collections.abc import Generator
+from contextlib import contextmanager
+
 from PyQt6.QtCore import QEvent, QPoint, QPointF, Qt
 from PyQt6.QtGui import QCursor, QKeyEvent, QMouseEvent
 from PyQt6.QtWidgets import (
@@ -11,7 +14,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from .selection import TabTarget, can_interact, unique
+from .selection import TabTarget, can_interact, is_live_widget, unique
 
 
 def key_click(
@@ -65,6 +68,74 @@ def mouse_click(
                 kind, local, screen, button, buttons, Qt.KeyboardModifier.NoModifier
             ),
         )
+
+
+def _pointer_target(window: QWidget, screen: QPoint) -> QWidget | None:
+    if not can_interact(window):
+        return None
+    point = window.mapFromGlobal(screen)
+    if not window.rect().contains(point):
+        return None
+    target = window.childAt(point) or window
+    return target if can_interact(target) else None
+
+
+def click_at(window: QWidget, screen: QPoint, *, button: Qt.MouseButton) -> None:
+    """Click the usable hit target at a global point and flush owner events."""
+    target = _pointer_target(window, screen)
+    if target is not None:
+        mouse_click(target, target.mapFromGlobal(screen), button=button)
+    QApplication.processEvents()
+
+
+@contextmanager
+def hold_at(
+    window: QWidget, screen: QPoint, *, button: Qt.MouseButton
+) -> Generator[None]:
+    """Press at a global point and release on exit, even if the context raises.
+
+    Unusable initial targets are no-ops. Release goes to the same target even
+    if it lost visibility. A destroyed target cannot receive release.
+    """
+    target = _pointer_target(window, screen)
+    if target is None:
+        yield
+        return
+    try:
+        _mouse_button_event(target, screen, button=button, pressed=True)
+        QApplication.processEvents()
+        yield
+    finally:
+        if is_live_widget(target):
+            _mouse_button_event(target, screen, button=button, pressed=False)
+        QApplication.processEvents()
+
+
+def drag_at(window: QWidget, start: QPoint, end: QPoint) -> None:
+    """Left-drag only if both global points are in the same usable target."""
+    target = window.childAt(window.mapFromGlobal(start))
+    if target is None or not can_interact(target):
+        return
+    if not target.visibleRegion().contains(target.mapFromGlobal(end)):
+        return
+    mouse_drag(target, start, end)
+    QApplication.processEvents()
+
+
+def _mouse_button_event(
+    widget: QWidget, screen: QPoint, *, button: Qt.MouseButton, pressed: bool
+) -> None:
+    QApplication.sendEvent(
+        widget,
+        QMouseEvent(
+            QEvent.Type.MouseButtonPress if pressed else QEvent.Type.MouseButtonRelease,
+            QPointF(widget.mapFromGlobal(screen)),
+            QPointF(screen),
+            button,
+            button if pressed else Qt.MouseButton.NoButton,
+            Qt.KeyboardModifier.NoModifier,
+        ),
+    )
 
 
 def click_tab(target: TabTarget) -> None:

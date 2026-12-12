@@ -36,8 +36,9 @@ from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputEr
 from zcu_tools.gui.session.adapters.qt_background import BackgroundRunner
 from zcu_tools.gui.session.ports import BackgroundError
 from zcu_tools.gui.widgets.selectable_text import make_label_selectable
-from zcu_tools.plotting.fluxdep.twotone import TwoTonePickDisplay, TwoTonePickPlot
+from zcu_tools.plotting.fluxdep.twotone import TwoTonePickPlot
 
+from ._twotone_display import TwoToneDisplayPanel
 from ._twotone_parameters import TwoToneParameterPanel
 from .base import InteractiveMplWidget, picker_object_name
 
@@ -90,6 +91,8 @@ class FindPointsWidget(InteractiveMplWidget):
         self._vertices: list[BrushPoint] = []
         self._gesture_width = 0.0
         self._gesture_mode: BrushMode = "erase"
+        self._hide_points = False
+        self.canvas.setObjectName(picker_object_name("spectrum"))
         self._plot = TwoTonePickPlot(self.figure, context.plugin.inputs)
         self._runner = BackgroundRunner(self) if submit_preview is None else None
         self._scope.add_cleanup(self._quiesce_runner)
@@ -101,19 +104,9 @@ class FindPointsWidget(InteractiveMplWidget):
         self._timer.setInterval(80)
         self._scope.add_cleanup(self._timer.stop)
         self._scope.connect(self._timer.timeout, self._start_preview)
-        self._parameters = TwoToneParameterPanel(
-            self._scope, self._stage_settings, self._reject_settings
-        )
-        self.controls_layout.addWidget(self._parameters, stretch=1)
+        self._add_settings()
         self._width = self._slider("Brush width", "brush_width", 0, 100)
         self._mode = self._combo("Operation", "operation", ("Select", "Erase"))
-        self._show_changes = self._checkbox(
-            "Show changes", "show_changes", checked=True
-        )
-        self._show_origin = self._checkbox("Show origin", "show_origin", checked=True)
-        self._show_erased = self._checkbox(
-            "Show erased area", "show_erased", checked=False
-        )
         self._scope.connect(
             self._width.valueChanged,
             lambda value: self._execute(
@@ -147,6 +140,8 @@ class FindPointsWidget(InteractiveMplWidget):
         self._status.setObjectName(picker_object_name("status"))
         self._status.setAccessibleName("Status")
         self._status.setWordWrap(True)
+        # Keep the scroll viewport stable while the eight-line report is pending.
+        self._status.setMinimumHeight(8 * self._status.fontMetrics().lineSpacing())
         self.controls_layout.addWidget(self._status)
         self._finish = self.add_finish_button(self._request_finish)
         self._scope.add_cleanup(self._disable_input)
@@ -155,6 +150,22 @@ class FindPointsWidget(InteractiveMplWidget):
         )
         self._reproject_controls()
         self.update_points()
+
+    def _add_settings(self) -> None:
+        self._parameters = TwoToneParameterPanel(
+            self._scope, self._stage_settings, self._reject_settings
+        )
+        self._display_panel = TwoToneDisplayPanel(self._scope, self._render)
+        scroll = QtWidgets.QScrollArea()
+        scroll.setObjectName(picker_object_name("parameters"))
+        scroll.setWidgetResizable(True)
+        contents = QtWidgets.QWidget()
+        groups = QtWidgets.QVBoxLayout(contents)
+        groups.addWidget(self._parameters)
+        groups.addWidget(self._display_panel)
+        groups.addStretch(1)
+        scroll.setWidget(contents)
+        self.controls_layout.addWidget(scroll, stretch=1)
 
     def update_points(self) -> None:
         """Invalidate older views and schedule latest detached state off-main.
@@ -208,8 +219,14 @@ class FindPointsWidget(InteractiveMplWidget):
         return deepcopy(self._view)
 
     def on_press(self, event: MouseEvent) -> None:
-        """Start a left-button pointer preview without committing selection."""
-        if event.button != MouseButton.LEFT or not self._input_open():
+        """Start a left-button brush preview or hide markers with the right button."""
+        if not self._input_open():
+            return
+        if event.button == MouseButton.RIGHT:
+            self._hide_points = True
+            self._render()
+            return
+        if event.button != MouseButton.LEFT:
             return
         point = self._point(event)
         if point is None:
@@ -232,9 +249,13 @@ class FindPointsWidget(InteractiveMplWidget):
         """Commit one complete gesture on latest Session, then clear preview.
 
         Out-of-axis release uses the last valid vertex. Width/mode are captured
-        on press; invalid/closed input is shown without committing. Non-left or
-        inactive gestures do not submit.
+        on press; invalid/closed input is shown without committing. Right-button
+        release restores markers without submitting.
         """
+        if event.button == MouseButton.RIGHT and self._hide_points:
+            self._hide_points = False
+            self._render()
+            return
         if event.button != MouseButton.LEFT or not self._vertices:
             return
         point = self._point(event)
@@ -300,16 +321,6 @@ class FindPointsWidget(InteractiveMplWidget):
         control = QtWidgets.QPushButton(name)
         control.setObjectName(picker_object_name(action))
         self._scope.connect(control.clicked, lambda: self._execute(operation))
-        self.controls_layout.addWidget(control)
-        return control
-
-    def _checkbox(
-        self, name: str, action: str, *, checked: bool
-    ) -> QtWidgets.QCheckBox:
-        control = QtWidgets.QCheckBox(name)
-        control.setObjectName(picker_object_name(action))
-        control.setChecked(checked)
-        self._scope.connect(control.toggled, self._render)
         self.controls_layout.addWidget(control)
         return control
 
@@ -447,6 +458,7 @@ class FindPointsWidget(InteractiveMplWidget):
     def _accept_preview(self, view: TwoTonePickView) -> None:
         self._view = view
         self._last_detection = view.detection
+        self._display_panel.project(view.detection)
         self._reproject_controls()
         self._render()
         self._show_status(view)
@@ -471,19 +483,16 @@ class FindPointsWidget(InteractiveMplWidget):
         if self._view is None:
             self._render_pending()
             return
-        self._plot.show_state(self._view, self._display())
-        self.redraw()
-
-    def _display(self) -> TwoTonePickDisplay:
-        return TwoTonePickDisplay(
-            show_changes=self._show_changes.isChecked(),
-            show_origin=self._show_origin.isChecked(),
-            show_erased=self._show_erased.isChecked(),
+        self._plot.show_state(
+            self._view, self._display_panel.options(show_points=not self._hide_points)
         )
+        self.redraw()
 
     def _render_pending(self) -> None:
         self._plot.show_pending(
-            self._observed, self._display(), detection=self._last_detection
+            self._observed,
+            self._display_panel.options(show_points=not self._hide_points),
+            detection=self._last_detection,
         )
         self.redraw()
 

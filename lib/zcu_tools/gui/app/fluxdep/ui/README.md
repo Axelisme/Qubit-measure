@@ -17,7 +17,7 @@ Owner 與完整 pipeline 見 [fluxdep README](../README.md#architecture-and-owne
 ## 命令、結果與拆除
 
 背景計算透過 owner-loop delivery 交回結果，不從 worker 直接寫 State。
-TwoTone J3 的可捲動面板依序提供訊號處理、來源 1（|z|）、來源 2（S）和合併參數。
+TwoTone J3 的可捲動面板依序提供訊號處理、來源 1（|z|）、來源 2（S）、合併和顯示。
 SG 與中位數視窗用 MHz 輸入，旁邊顯示偵測器實際使用的頻率點數。
 兩個來源的 NFA 欄填 `x`，代表 `NFA = 10⁻ˣ`。最近一次偵測的檢定數用來換算 NFA 和門檻；首次結果回來前兩格停用。
 改任一格會把突出度重設為門檻減去該來源的雜訊水準，之後仍可手動改。
@@ -26,7 +26,10 @@ SG 與中位數視窗用 MHz 輸入，旁邊顯示偵測器實際使用的頻率
 投影成功才用 `set_settings` 提交參數。失敗時狀態列顯示偵測器的錯誤，欄位回到已提交的值，不改 Undo 歷史。
 投影結果顯示可見點數、藏起的點數、擦除格數，以及每個來源的門檻、突出度與雜訊水準。
 筆刷預設 Erase，也可切換 Select。Clear 與 Perform on all 操作選區；Undo 還原上一筆選區或參數提交。
-Show erased area 只疊出擦除的格子，Show changes 與 Show origin 同樣不改選區。Finish 才發布點。
+在 Display 組用 Background signal 切換 |z| 和 S。直方圖只計入有數值的格子，兩條黑線對應 Gray lower 和 Gray upper。
+拖線或編輯數字都可調範圍。兩張底圖各自保留調整值；對應來源的門檻或突出度改變時，該範圍回到預設。
+來源 1 和來源 2 的點可分開隱藏；在譜圖按住右鍵時，所有點與增減標記暫時隱藏，放開後恢復各自的設定。
+Show erased area 只疊出擦除的格子。它與 Show changes、Show origin 都不改選區。Finish 才發布點。
 
 搜尋與擬合數值由 `analysis.fluxdep` 擁有。
 搜尋診斷圖由 `plotting.fluxdep` 建立原生 Figure，再由共用 `gui.plotting` 呈現。

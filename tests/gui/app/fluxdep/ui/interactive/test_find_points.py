@@ -252,10 +252,22 @@ def test_recover_from_invalid_session_params_without_projecting_bad_before_image
 
 
 def test_show_options_do_not_change_state_or_create_history(presented) -> None:
-    widget, _queue, ctrl = presented
+    widget, queue, ctrl = presented
     context = ctrl.interactive.current_twotone_pick()
     assert context is not None
+    wait_for_requests(queue, 1)
+    initial = queue.requests[0].compute()
+    queue.requests[0].on_done(initial)
     before = context.session.snapshot()
+
+    picker_control(widget, "display_signal", QComboBox).setCurrentText("S")
+    axes = widget.figure.axes[0]
+    rendered = axes.get_images()[0].get_array()
+    assert rendered is not None
+    np.testing.assert_allclose(
+        np.ma.filled(rendered, np.nan), initial.detection.source2_signal[::-1].T
+    )
+    assert picker_control(widget, "show_source2", QCheckBox).isChecked()
     for control in widget.findChildren(QCheckBox):
         control.setChecked(not control.isChecked())
     assert not context.session.can_undo()
@@ -263,6 +275,71 @@ def test_show_options_do_not_change_state_or_create_history(presented) -> None:
     np.testing.assert_array_equal(actual.mask, before.mask)
     assert actual.params == before.params
     assert actual.width == before.width
+    assert actual.mode == before.mode
+
+
+def test_gray_limits_follow_each_sources_threshold_and_prominence(presented) -> None:
+    widget, queue, ctrl = presented
+    context = ctrl.interactive.current_twotone_pick()
+    assert context is not None
+    wait_for_requests(queue, 1)
+    initial = queue.requests[0].compute()
+    queue.requests[0].on_done(initial)
+
+    signal = picker_control(widget, "display_signal", QComboBox)
+    lower = picker_control(widget, "gray_lower", QLineEdit)
+    upper = picker_control(widget, "gray_upper", QLineEdit)
+    background = widget.figure.axes[0].get_images()[0]
+
+    def edit(field: QLineEdit, text: str) -> None:
+        field.setText(text)
+        field.setModified(True)
+        field.editingFinished.emit()
+
+    def limits() -> tuple[float, float]:
+        return float(lower.text()), float(upper.text())
+
+    z, s = initial.detection.source1, initial.detection.source2
+    assert limits() == pytest.approx((z.threshold - z.prominence / 2, z.threshold))
+    edit(lower, "0.25")
+    edit(upper, "6.5")
+    edit(lower, "8")  # Reject inverted bounds.
+    assert limits() == (0.25, 6.5)
+    assert background.get_clim() == (0.25, 6.5)
+    assert not context.session.can_undo()
+
+    signal.setCurrentText("S")
+    assert limits() == pytest.approx((s.threshold - s.prominence / 2, s.threshold))
+    edit(lower, "0.75")
+    signal.setCurrentText("|z|")
+    assert limits() == (0.25, 6.5)
+    signal.setCurrentText("S")
+    assert float(lower.text()) == 0.75
+    signal.setCurrentText("|z|")
+
+    def update(params: PeakSourceParams, request_count: int) -> None:
+        settings = replace(context.session.snapshot().params, source1=params)
+        context.plugin.set_settings.execute(context.session, settings)
+        wait_for_requests(queue, request_count)
+        request = queue.requests[request_count - 1]
+        request.on_done(request.compute())
+
+    update(PeakSourceParams(max_fwhm_mhz=18), 2)
+    assert limits() == (0.25, 6.5)
+    update(PeakSourceParams(prominence=2.0), 3)
+    assert limits() == pytest.approx((z.threshold - 1.0, z.threshold))
+    update(PeakSourceParams(nfa=z.tests), 4)
+    assert limits() == (0.0, 0.0)
+    # Changing the source 1 scan mask changes the source 2 noise estimate
+    # and thus its auto prominence, even without a source 2 parameter edit.
+    view = widget.preview_view()
+    assert view is not None
+    new_s = view.detection.source2
+    assert new_s.prominence != s.prominence
+    signal.setCurrentText("S")
+    assert limits() == pytest.approx(
+        (new_s.threshold - new_s.prominence / 2, new_s.threshold)
+    )
 
 
 def test_perform_all_mode_and_clear_use_same_actions(presented) -> None:
@@ -519,11 +596,9 @@ def test_control_column_runs_settings_edits_status_then_finish(presented) -> Non
     tops = column_tops(
         widget,
         [
+            "parameters",
             "brush_width",
             "operation",
-            "show_changes",
-            "show_origin",
-            "show_erased",
             "undo",
             "clear",
             "perform_on_all",

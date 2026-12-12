@@ -4,13 +4,13 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Literal
+from typing import Literal, overload, override
 
 import numpy as np
-from matplotlib import colormaps
 from matplotlib.backends.backend_agg import FigureCanvasAgg
-from matplotlib.colors import ListedColormap
+from matplotlib.colors import LinearSegmentedColormap, ListedColormap, Normalize
 from matplotlib.figure import Figure
+from numpy.typing import ArrayLike
 
 from zcu_tools.analysis.fluxdep.stroke import BrushPoint
 from zcu_tools.analysis.fluxdep.twotone import (
@@ -18,7 +18,11 @@ from zcu_tools.analysis.fluxdep.twotone import (
     TwoTonePickView,
     project_twotone_pick,
 )
-from zcu_tools.analysis.fluxdep.twotone_detect import TwoToneDetection, TwoToneInputs
+from zcu_tools.analysis.fluxdep.twotone_detect import (
+    SourceDetection,
+    TwoToneDetection,
+    TwoToneInputs,
+)
 
 from ._background import NonUniformBackground
 from .brush import BrushBand
@@ -35,8 +39,8 @@ class TwoTonePickDisplay:
     """TwoTone presentation options; none changes the selection or detector.
 
     signal chooses the |z| or S grayscale background. value_range sets its
-    white/black limits in detector noise units; None uses the chosen source's
-    threshold minus half its prominence, and its threshold. show_source1 and
+    light gray and black limits (ordered, finite, in σ_new); below the lower
+    limit is white. None uses default_value_range for the chosen source. show_source1 and
     show_source2 toggle current points by source. show_points hides all point
     markers, including additions/removals. show_changes overlays the latest
     stroke and its changes. show_erased tints erased cells; show_origin=False
@@ -52,8 +56,47 @@ class TwoTonePickDisplay:
     show_erased: bool = False
     show_origin: bool = True
 
+    @staticmethod
+    def default_value_range(source: SourceDetection) -> tuple[float, float]:
+        """Return (threshold − prominence/2, threshold) in σ_new.
+
+        Pass source 1 for |z| and source 2 for S. A nonpositive prominence
+        puts both limits at the threshold, a white/black cutoff.
+        """
+        return source.threshold - max(0.0, source.prominence) / 2, source.threshold
+
 
 _DEFAULT_DISPLAY = TwoTonePickDisplay()
+_SIGNAL_GRAY = LinearSegmentedColormap.from_list(
+    "twotone_gray", ["#c8c8c8", "black"]
+).with_extremes(under="white", bad="white")
+
+
+# Match Normalize's positional clipping option (None uses the instance default).
+_Clip = bool | None
+
+
+class _GrayNormalize(Normalize):
+    """Keep equal cuts as a white/black cutoff instead of flattening to gray."""
+
+    @overload
+    def __call__(self, value: float, clip: _Clip = None) -> float: ...
+
+    @overload
+    def __call__(self, value: np.ndarray, clip: _Clip = None) -> np.ma.MaskedArray: ...
+
+    @overload
+    def __call__(self, value: ArrayLike, clip: _Clip = None) -> ArrayLike: ...
+
+    @override
+    def __call__(self, value: ArrayLike, clip: _Clip = None) -> ArrayLike:
+        if self.vmin is None or self.vmin != self.vmax:
+            return super().__call__(value, clip)
+        data, scalar = self.process_value(value)
+        clip = self.clip if clip is None else clip
+        cutoff = np.ma.where(data < self.vmin, 0.0 if clip else -1.0, 1.0)
+        cutoff = np.ma.masked_where(np.isnan(data), cutoff)
+        return cutoff[0] if scalar else cutoff
 
 
 class TwoTonePickPlot:
@@ -69,7 +112,6 @@ class TwoTonePickPlot:
         inputs supplies immutable axes for extents. No pyplot registration,
         presentation, analysis state publication or Qt canvas ownership occurs.
         """
-        self._figure = figure
         self._inputs = inputs
         self._axes = figure.add_subplot(111)
         spectrum = inputs.spectrum
@@ -89,11 +131,9 @@ class TwoTonePickPlot:
         # NonUniformImage does not bake scalar alpha into its Agg raster.
         # The erased overlay only displays ones; encode its color and opacity.
         erased_cmap = ListedColormap([(0.85, 0.10, 0.10, 0.15)], name="erased")
-        for segment, cmap in (
-            (self._background, colormaps["gray_r"].with_extremes(under="white")),
-            (self._mask_segment, erased_cmap),
-        ):
-            segment.init_ax(self._axes, cmap=cmap)
+        self._background.init_ax(self._axes, cmap=_SIGNAL_GRAY, norm=_GrayNormalize())
+        self._mask_segment.init_ax(self._axes, cmap=erased_cmap)
+        for segment in (self._background, self._mask_segment):
             segment.update(
                 self._axes,
                 spectrum.dev_values,
@@ -103,7 +143,10 @@ class TwoTonePickPlot:
         # Freeze limits before overlays can autoscale against placeholder data.
         self._axes.set_xlim(self._axes.get_xlim())
         self._axes.set_ylim(self._axes.get_ylim())
-        self._mask = self._axes.get_images()[-1]
+        # Layout uses the axes decorations, not image extents outside a zoomed view.
+        background, self._mask = self._axes.get_images()
+        background.set_in_layout(False)
+        self._mask.set_in_layout(False)
         self._mask.set_visible(False)
         self._source1 = self._axes.scatter(
             [], [], s=12, color="#f47230", label="Source 1", zorder=4
@@ -205,14 +248,7 @@ class TwoTonePickPlot:
             else:
                 signal = detection.source2_signal
                 source = detection.source2
-            if display.value_range is None:
-                upper = source.threshold
-                lower = upper - source.prominence / 2
-                if not lower < upper:
-                    # A zero or unavailable prominence still needs distinct limits.
-                    lower = upper - max(abs(upper), 1.0) * 1e-6
-            else:
-                lower, upper = display.value_range
+            lower, upper = display.value_range or display.default_value_range(source)
         self._background.vmin, self._background.vmax = lower, upper
         if not display.show_origin:
             signal = np.where(state.mask, signal, np.nan)
@@ -232,10 +268,8 @@ class TwoTonePickPlot:
             f"Radius {state.width:g} = {state.width * self._x_span:g} device / "
             f"{state.width * self._y_span:g} GHz"
         )
-        self._axes.set_title(
-            f"{radius}\n{info}" if info else radius, fontsize=9, wrap=True
-        )
-        self._figure.tight_layout()
+        # Reserve the second title line while detection is pending.
+        self._axes.set_title(f"{radius}\n{info}", fontsize=9, wrap=True)
 
     def show_pointer(self, vertices: Sequence[BrushPoint], width: float) -> None:
         """Show an uncommitted drag: the band its brush sweeps along vertices.

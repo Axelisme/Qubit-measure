@@ -140,11 +140,15 @@ def test_twotone_background_and_mask_follow_native_samples_on_updates(
             (7.5, 4.5) if axes.yaxis_inverted() else (4.5, 7.5)
         )
         background, overlay = axes.get_images()
-        assert background.get_cmap().name == "gray_r"
         assert background.get_clim() == (4.0, 8.0)
-        below, at_threshold = background.to_rgba(np.array([3.0, 8.0]))
-        np.testing.assert_array_equal(below[:3], [1, 1, 1])
-        np.testing.assert_array_equal(at_threshold[:3], [0, 0, 0])
+        below, lower, middle, at_threshold, above = background.to_rgba(
+            np.array([3.0, 4.0, 6.0, 8.0, 9.0]), bytes=True
+        )
+        np.testing.assert_array_equal(below, [255, 255, 255, 255])
+        np.testing.assert_array_equal(lower, [200, 200, 200, 255])
+        np.testing.assert_allclose(middle, [100, 100, 100, 255], atol=1)
+        np.testing.assert_array_equal(at_threshold, [0, 0, 0, 255])
+        np.testing.assert_array_equal(above, [0, 0, 0, 255])
         assert overlay.get_visible()
         expected = view.detection.z_magnitude.copy()
         if not show_origin:
@@ -173,6 +177,8 @@ def _twotone_view(spectrum: FluxPickInputs, mask: NDArray[np.bool_]) -> TwoToneP
     params = TwoToneDetectorParams()
     devs, freqs = spectrum.dev_values[[0, 1]], spectrum.freqs[[0, 1]]
     z = spectrum.signals.real.astype(np.float32)
+    s = z + 8
+    s[:, (0, -1)] = np.nan
     return TwoTonePickView(
         state=TwoTonePickState(mask),
         result=TwoTonePickResult(devs, freqs),
@@ -183,7 +189,7 @@ def _twotone_view(spectrum: FluxPickInputs, mask: NDArray[np.bool_]) -> TwoToneP
             5,
             1,
             z,
-            z + 8,
+            s,
             SourceDetection(8.0, 8.0, 1.0, 30, point(0, 0)),
             SourceDetection(14.0, 4.0, 2.0, 60, point(1, 1)),
             (devs, freqs),
@@ -195,6 +201,21 @@ def _twotone_view(spectrum: FluxPickInputs, mask: NDArray[np.bool_]) -> TwoToneP
         mask_added=0,
         mask_removed=0,
     )
+
+
+def test_twotone_threshold_below_noise_draws_a_binary_cutoff(
+    spectrum: FluxPickInputs,
+) -> None:
+    figure = Figure()
+    renderer = TwoTonePickPlot(figure, TwoToneInputs(spectrum))
+    view = _twotone_view(spectrum, np.ones(spectrum.signals.shape, dtype=np.bool_))
+    source = replace(view.detection.source1, threshold=0.0, prominence=-1.0)
+    detection = replace(view.detection, source1=source)
+    renderer.show_state(replace(view, detection=detection))
+    image = figure.axes[0].get_images()[0]
+    colors = image.to_rgba(np.array([-1.0, 0.0, 1.0]), bytes=True)
+    np.testing.assert_array_equal(colors, [[255] * 4, [0, 0, 0, 255], [0, 0, 0, 255]])
+    assert TwoTonePickDisplay.default_value_range(source) == (0.0, 0.0)
 
 
 def test_twotone_signal_and_point_visibility_are_independent(
@@ -212,6 +233,9 @@ def test_twotone_signal_and_point_visibility_are_independent(
     renderer.show_state(view, TwoTonePickDisplay(signal="S", show_source1=False))
     image = axes.get_images()[0]
     assert image.get_clim() == (12.0, 14.0)
+    np.testing.assert_array_equal(
+        image.to_rgba(np.array([np.nan]), bytes=True), [[255] * 4]
+    )
     assert not source1.get_visible() and source2.get_visible()
     _assert_sample_pixels(
         FigureCanvasAgg(figure), axes, image, spectrum, view.detection.source2_signal

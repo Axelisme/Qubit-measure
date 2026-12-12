@@ -7,6 +7,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from qtpy.QtCore import Qt
 from zcu_tools.gui.app.analysis_project.selection import AnalysisSelection
 from zcu_tools.gui.app.fluxdep.app import FluxDepGuiBehavior
 from zcu_tools.gui.app.fluxdep.controller import Controller
@@ -131,8 +132,17 @@ def test_sample_twotone_erase_undo_and_finish(
         assert "Source 1" in status() and "Source 2" in status()
         driver.screenshot(tmp_path / "02-auto-points.png")
 
+        for _ in range(2):
+            driver.press_key(
+                Qt.Key.Key_PageDown, object_name="fluxdep.picker.parameters"
+            )
         driver.click("Show erased area")
-        driver.drag_at(driver.plot_point(-0.75, 4.575), driver.plot_point(-0.25, 4.725))
+        assert driver.observe("Show erased area").checked
+        canvas = "fluxdep.picker.spectrum"
+        driver.drag_at(
+            driver.plot_point(-0.75, 4.575, object_name=canvas),
+            driver.plot_point(-0.25, 4.725, object_name=canvas),
+        )
         assert driver.observe("Undo").enabled, status()
         qt_until(lambda: counts() not in (None, initial), label="erased TwoTone points")
         erased = counts()

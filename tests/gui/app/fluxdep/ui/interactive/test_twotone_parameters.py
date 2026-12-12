@@ -93,6 +93,5 @@ def test_source1_nfa_threshold_rejection_and_window_points(
 
     picker.press_key(Qt.Key.Key_PageDown, object_name="fluxdep.picker.parameters")
     picker.screenshot(tmp_path / "07-scroll-to-merge.png")
-    assert picker.observe(object_name="fluxdep.picker.min_cell_amplitude").visible
     assert picker.observe(object_name="fluxdep.picker.extent_traces").fully_visible
     assert picker.observe(object_name=_FINISH).fully_visible

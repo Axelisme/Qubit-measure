@@ -35,10 +35,13 @@ because `TwoLinePicker` needs it and analysis cannot import plotting.
 
 `twotone.TwoTonePickPlot` 把 `TwoTonePickView` 畫在原生 device／GHz 座標。
 Qt 與 `make_twotone_pick_figure` 共用畫法，接收 `TwoTonePickDisplay`。
-預設畫偵測器的 |z| 底圖。灰階下限是門檻減一半突出度，低於下限全白；達門檻變黑。
-來源 1 用橙色，來源 2 用藍色。Show erased area 疊出已擦除的格子，關閉 Show origin 則讓選區外的底圖留白。
+`signal` 選擇來源 1 的 |z| 或來源 2 的 S。S 頻率兩端沒有數值的格子留白。
+灰階預設下限是門檻減一半突出度，上限是門檻。低於下限全白，從下限的淺灰漸變至上限的黑色。
+突出度不為正時，兩端都設為門檻，底圖只畫白與黑。`value_range` 可指定不同的上下限。
+來源 1 用橙色，來源 2 用藍色，各可隱藏。`show_points=False` 暫時隱藏所有點與增減標記。
+Show erased area 疊出已擦除的格子，關閉 Show origin 則讓選區外的底圖留白。
 Show changes 畫點位增減與上一筆的掃掠範圍，`show_pointer` 畫尚未提交的筆刷範圍。
-每次更新重新排版，保留標題與座標標籤。`make_twotone_pick_figure` 計算投影並回傳獨立的 Agg Figure，
+顯示更新保留原本的座標視窗。`make_twotone_pick_figure` 計算投影並回傳獨立的 Agg Figure，
 可傳入 previous snapshot 顯示 Undo 的差異。兩種用法都不提交狀態或接管 Qt canvas。
 
 `cross_selection.CrossSelectionPlot` shares calibrated flux/GHz rendering between
