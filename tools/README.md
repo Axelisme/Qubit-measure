@@ -530,24 +530,23 @@ breakdown of a telemetry-disabled timing sample.
 
 ## Engine family Pareto table
 
-`family_pareto.py` compares every family on the same complete physical inputs.
-It times **routing.evolve**, not `program.acquire`. The program-to-acquire
-benchmark is retired; sequence-level measurements exclude program compilation
+`family_pareto.py` compares the selected families on the same physical inputs.
+It times `routing.evolve`, not `program.acquire`. The program-to-acquire
+benchmark is retired. Sequence-level measurements exclude program compilation
 and ADC sampling.
 
 The default set is the 11-row [physical workload library](data/family_pareto/README.md#場景範圍).
-Each library cell pins one family with no companions. If the family cannot run
-the whole scene on its own, admission records a refusal. Measure each algorithm
-on a fragment designed for its domain, such as the two-tone overlap for
-`multitone_gate`. The table informs scheduling decisions but does not benchmark
-scheduling. This rule applies to the library; historical inputs keep their
-recorded companion declarations.
+Each library cell pins exactly one family. If the family cannot run the entire
+scene on its own, the table records a refusal. Use fragments that exercise each
+algorithm's domain, such as the two-tone Gaussian overlap for `multitone_gate`.
+The table has no scheduling benchmark cells. Historical scenes keep their
+companion declarations.
 
 The library declares couplings, detunings, envelopes, and timing on fixed models
-without compiling a program. It covers synthetic idle, single-fluxonium plateaus and
-Gaussian sequences, integer-fluxonium constant pairs and Gaussian overlap,
-and FTF mixed drives and two shared-bath rows. The indexes also retain
-historical scans, numeric controls, and non-default profiles.
+without compiling a program. It covers synthetic idle, single-fluxonium
+plateaus and Gaussian sequences, integer-fluxonium constant pairs and Gaussian
+overlap, an FTF Gaussian pair, and two FTF shared-bath rows. The indexes also
+retain historical scans, numeric controls, and non-default profiles.
 Accuracy/guard grids and amplified test workloads stay in tests.
 
 `select_inputs(index=None, scenario=None, *, scene_cache=None)` is the single public source and
@@ -684,10 +683,10 @@ merge of different runs. `--families` still produces a partial measurement.
 `family_pareto_summary.py` owns the summary schema, builder, JSON/Markdown output and
 comparison. JSON is the numeric source. Each measured family retains its status,
 final density error, three history modes' wall/process CPU medians, sample counts
-and unmeasured reasons. Missing values remain `null`. Refused or timed-out policies have zero samples in every mode, with
-the refusal or timeout as the unmeasured reason. Whitelists, companions and
-attribution identify group cost, not isolated target timings. Provenance includes HEAD/tree/dirty, tool UTC
-start time and the exclusive annotation. Manifest/physical/oracle hashes and
+and unmeasured reasons. Missing values remain `null`. Refused or timed-out
+policies have zero samples in every mode and record the reason. For historical
+scenes with companions, timings include the entire whitelist. Provenance
+includes HEAD/tree/dirty, tool UTC start time and the exclusive annotation. Manifest/physical/oracle hashes and
 `measured_families` identify inputs and coverage. The summary stores no dominance.
 
 `FamilyResult.status` owns the outcomes and the final-error limit. They are
@@ -779,8 +778,9 @@ The modes are:
 
 Construction, cleanup, oracle solves, warmups, history clearing and result
 inspection are outside the wall and process-CPU timers. Each pinned family runs
-all its modes in one fresh child process with one Engine worker. The first evolve can load Numba code from disk or compile it; it cannot
-reuse in-memory compiled code from an earlier policy. Later evolves in the same
+all its modes in one fresh child process with one Engine worker. The first evolve
+can load Numba code from disk or compile it. It cannot reuse in-memory compiled
+code from an earlier policy. Later evolves in the same
 policy can reuse that code even in `first_evolve`, which resets the history, not
 the process. The tool does not clear disk caches. The exclusive runner sets
 native thread counts to one and supplies the HEAD/tree/dirty receipt. The matrix

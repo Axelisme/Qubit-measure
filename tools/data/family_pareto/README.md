@@ -55,7 +55,7 @@ Single 與 integer 分別使用 40 native／21 retained 和 80 native／20 retai
 | `feature_single_slow_constant` | 0.5 Φ₀，兩段載波 15 MHz 的 100 ns 恆幅 pulse 緊接，相位 0、π/2。以 0→1 矩陣元度量的耦合為 2.5 MHz。 | `slow_envelope`、`dop853`。 |
 | `feature_integer_constant_pair` | DC 0，兩組各 128 ns 同起迄恆幅雙音。以 0→1 為準，Pump 2.5 MHz、零失諧，Stokes 0.25 MHz、+50 MHz 失諧。兩組相位分別為 0/0、π/2/π。 | `multitone_rwa`、`common_frame`、`floquet`、`dop853`。 |
 | `feature_integer_shaped_overlap` | DC 0。只留原兩段 300 ns Gaussian（σ50 ns）的 150 ns 重疊窗：2→3 取後半，0→3 取前半，每音保留原 13 knots。兩音皆零失諧、耦合 3 MHz，共用 charge operator。 | `multitone_gate`、`dop853`。 |
-| `feature_ftf_mixed_shaped` | 固定 0.48／0.20／0.49 Φ₀，32 態。100 ns 雙音 Gaussian 緊接 200 ns 雙 charge-line flat top。末段沿用 CZ 包絡，不是校準 gate。 | `multitone_gate`、`dop853`。 |
+| `feature_ftf_mixed_shaped` | 固定 0.48／0.20／0.49 Φ₀，32 態。只播放 100 ns 同起同止的雙音 Gaussian，σ25 ns、33 knots。F1 的 0→2 與 F2 的 0→1 皆零失諧、耦合 2.5 MHz。 | `multitone_gate`、`dop853`。 |
 | `b2-ftf-q2-constant` | 固定 0.499998008／0.20047976／0.49999864 Φ₀，24 態。DC 能態 4 與 6 等幅疊加初態。F2 恆幅 413.995726 ns，耦合 1.209030 MHz，失諧 −0.603476 kHz。 | `t6`。 |
 | `b2-ftf-overlap-sampled` | 與恆幅列共用 bias、初態、浴與時長。F1、F2 同時播放，各用原 [3,969 個包絡取樣點](b2-sampled-envelopes.csv.gz)。耦合 2.096531／2.418208 MHz，失諧 −1.296590／−0.603476 kHz。 | `dop853`、`multitone_gate`。 |
 
