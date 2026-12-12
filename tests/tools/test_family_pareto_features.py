@@ -166,6 +166,58 @@ def test_common_frame_builds_two_same_port_plateaus_at_the_shot_origin() -> None
         assert track.envelopes[track.envelope_index[0]].kind == "constant"
 
 
+def test_floquet_integer_stark_short_builds_one_same_port_frame_scan() -> None:
+    model, batch = _built_feature("feature_floquet_integer_stark_short")
+    stokes, probe = batch.tracks
+    (drive,) = model.drives
+    assert stokes.port == probe.port == drive.name == "charge"
+    energies = model.energies_ghz
+    np.testing.assert_allclose(stokes.frequency_ghz - (energies[3] - energies[2]), -0.1)
+    np.testing.assert_allclose(
+        probe.frequency_ghz - (energies[3] - energies[0]),
+        np.linspace(-0.0500000188, 0.0499999812, 96),
+        atol=1e-12,
+        rtol=0,
+    )
+    stokes_element = abs(drive.in_phase_ghz[3, 2] + 1j * drive.quadrature_ghz[3, 2]) / 2
+    np.testing.assert_allclose(stokes.amplitude * stokes_element, 0.00004)
+    np.testing.assert_allclose(
+        probe.amplitude * _ground_transition_element_ghz(drive, 3), 0.000002
+    )
+    assert np.all(abs(stokes.amplitude) > abs(probe.amplitude))
+    np.testing.assert_array_equal(batch.points, np.arange(96))
+    assert segment_spans(batch) == (((0, 5.644),),) * 96
+    for track in (stokes, probe):
+        np.testing.assert_array_equal(track.phase_rad, np.zeros(96))
+        assert all(track.envelopes[i].kind == "constant" for i in track.envelope_index)
+
+
+def test_floquet_integer_stark_long_builds_one_same_port_frame_scan() -> None:
+    model, batch = _built_feature("feature_floquet_integer_stark_long")
+    stokes, probe = batch.tracks
+    (drive,) = model.drives
+    assert stokes.port == probe.port == drive.name == "charge"
+    energies = model.energies_ghz
+    np.testing.assert_allclose(stokes.frequency_ghz - (energies[3] - energies[2]), -0.1)
+    np.testing.assert_allclose(
+        probe.frequency_ghz - (energies[3] - energies[0]),
+        np.linspace(-0.005186614, 0.005186614, 32),
+        atol=1e-12,
+        rtol=0,
+    )
+    stokes_element = abs(drive.in_phase_ghz[3, 2] + 1j * drive.quadrature_ghz[3, 2]) / 2
+    np.testing.assert_allclose(stokes.amplitude * stokes_element, 1.2e-6)
+    np.testing.assert_allclose(
+        probe.amplitude * _ground_transition_element_ghz(drive, 3), 1e-7
+    )
+    assert np.all(abs(stokes.amplitude) > abs(probe.amplitude))
+    np.testing.assert_array_equal(batch.points, np.arange(32))
+    assert segment_spans(batch) == (((0, 192.804),),) * 32
+    for track in (stokes, probe):
+        np.testing.assert_array_equal(track.phase_rad, np.zeros(32))
+        assert all(track.envelopes[i].kind == "constant" for i in track.envelope_index)
+
+
 def test_multitone_gate_builds_phase_scanned_gaussians_on_distinct_ports() -> None:
     model, batch = _built_feature("feature_multitone_gate_phase_reuse")
     np.testing.assert_array_equal(batch.points, np.arange(192))
