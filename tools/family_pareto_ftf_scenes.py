@@ -169,7 +169,7 @@ def b2_ftf_input(*, sampled: bool) -> Input:
     name = B2_FTF_SAMPLED if sampled else B2_FTF_CONSTANT
     families = ("dop853",) if sampled else ("t6",)
     waveform = "sampled pair" if sampled else "constant F2"
-    route_targets = (*families, "multitone_gate") if sampled else families
+    route_targets = (*families, "multitone_gate" if sampled else "floquet_period")
 
     def build() -> Scene:
         with ExitStack() as stack:
