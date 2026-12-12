@@ -4,6 +4,7 @@ from decimal import Decimal
 
 from pydantic import BaseModel, ConfigDict
 from zcu_tools.analysis.readout_chain_t1 import (
+    T1B_DISPLAY_SHARE,
     IntervalBound,
     ReadoutChainT1Fit,
     ReadoutChainT1Status,
@@ -171,7 +172,7 @@ def result_box(report: ReadoutChainT1Analysis) -> str:
     if (
         report.t1b_us is not None
         and report.t1b_share is not None
-        and report.t1b_share >= 0.05
+        and report.t1b_share >= T1B_DISPLAY_SHARE
     ):
         lifetime = _interval_text("T1b", report.t1b_us, "µs")
         lines.append(f"{lifetime}, {report.t1b_share:.0%} of population correlation")

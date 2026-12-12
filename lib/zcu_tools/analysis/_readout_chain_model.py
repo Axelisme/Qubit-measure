@@ -275,7 +275,7 @@ def sweep_from_blocks(
         lengths,
         (schedule.initial, d_initial),
         _sweep_rewards(value, grad, _sweep_reward_plan()),
-        _features().paired,
+        pair_moments(),
     )
     return FiniteSumsJacobian(rounds * sums, rounds * derivative.transpose(1, 2, 0))
 
@@ -565,6 +565,11 @@ def _features() -> _FeaturePlan:
     return _FeaturePlan(
         tuple(polynomials), np.array(left), np.array(right), collect, np.array(paired)
     )
+
+
+def pair_moments() -> NDArray[np.bool_]:
+    """Return the mask of statistics counted per adjacent pair; do not modify it."""
+    return _features().paired
 
 
 @dataclass(frozen=True)

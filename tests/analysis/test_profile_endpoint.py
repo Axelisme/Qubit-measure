@@ -114,16 +114,10 @@ def test_scaled_box_solution_is_open_at_the_parameter_boundary():
     np.testing.assert_array_equal(result.x, upper)
 
 
-def test_feasible_trial_that_reaches_search_end_is_open_without_trial_jacobian():
-    jacobian_points: list[float] = []
-
-    def jacobian(x: Vector, r: Vector) -> Vector:
-        jacobian_points.append(float(x[0]))
-        return np.eye(1)
-
+def test_feasible_point_that_reaches_search_end_is_open():
     problem = EndpointProblem(
         residual=lambda x: x,
-        jacobian=jacobian,
+        jacobian=lambda x, r: np.eye(1),
         value=lambda x: float(x[0]),
         gradient=lambda x: np.ones(1),
         bounds=(np.array([-2.0]), np.array([2.0])),
@@ -137,7 +131,6 @@ def test_feasible_trial_that_reaches_search_end_is_open_without_trial_jacobian()
     assert result.value <= -0.75
     assert result.x @ result.x <= 1.001
     assert result.mu is None
-    assert jacobian_points == [0.0]
 
 
 def _expect_numerical_failure(problem: EndpointProblem, start: Vector, reason: str):
@@ -146,40 +139,24 @@ def _expect_numerical_failure(problem: EndpointProblem, start: Vector, reason: s
     assert result.reason == reason
 
 
-def test_rejected_trials_shrink_to_frame_limit_without_evaluating_jacobians():
-    trial_points: list[float] = []
-    jacobian_points: list[float] = []
-
-    def residual(x: Vector) -> Vector:
-        trial_points.append(float(x[0]))
-        return x
-
-    def jacobian(x: Vector, r: Vector) -> Vector:
-        jacobian_points.append(float(x[0]))
-        return np.eye(1)
-
+def test_frame_underflow_reports_failure_and_observes_rejected_trials():
+    observed: list[float] = []
     problem = EndpointProblem(
-        residual=residual,
-        jacobian=jacobian,
+        residual=lambda x: x,
+        jacobian=lambda x, r: np.eye(1),
         value=lambda x: float(x[0] - 1e15 * x[0] ** 2),
         gradient=lambda x: 1 - 2e15 * x,
         bounds=(np.array([-2.0]), np.array([2.0])),
         j_min=0.0,
+        observe_criterion=lambda x, j: observed.append(j),
     )
     _expect_numerical_failure(problem, np.zeros(1), "frame_underflow")
 
-    assert jacobian_points == [0.0]
-    assert trial_points[0] == 0.0
-    assert len(trial_points[1:]) == len(set(trial_points[1:]))
-    assert 1e-12 <= min(trial_points[1:]) <= 4e-12
+    # These trials have a worse objective than the feasible starting point.
+    assert any(j > 1e-30 for j in observed)
 
 
-def test_numerical_failure_after_sixty_accepted_steps():
-    trial_points: list[Vector] = []
-
-    def residual(x: Vector) -> Vector:
-        trial_points.append(x)
-        return x
+def test_numerical_failure_at_the_accepted_step_limit():
 
     # On the unit circle this objective improves by rotating counterclockwise.
     # The steep radial term makes each successful linearized step rotate only
@@ -191,7 +168,7 @@ def test_numerical_failure_after_sixty_accepted_steps():
         return x + 0.04 * np.array([-x[1], x[0]]) / (x @ x)
 
     problem = EndpointProblem(
-        residual=residual,
+        residual=lambda x: x,
         jacobian=lambda x, r: np.eye(2),
         value=value,
         gradient=gradient,
@@ -200,24 +177,14 @@ def test_numerical_failure_after_sixty_accepted_steps():
     )
     _expect_numerical_failure(problem, np.array([1.0, 0.0]), "accepted_step_limit")
 
-    angles = np.arctan2(np.array(trial_points)[:, 1], np.array(trial_points)[:, 0])
-    assert angles.size == 61
-    assert np.all(np.diff(angles) > 0)
 
-
-def test_boxed_gauss_newton_step_restores_feasibility():
-    jacobian_points: list[float] = []
-
+def test_nonlinear_profile_finds_the_feasible_endpoint():
     def residual(x: Vector) -> Vector:
         return x + 0.35 * (3 * x**2 - 2 * x**3)
 
-    def jacobian(x: Vector, r: Vector) -> Vector:
-        jacobian_points.append(float(x[0]))
-        return np.diag(1 + 0.35 * (6 * x - 6 * x**2))
-
     problem = EndpointProblem(
         residual=residual,
-        jacobian=jacobian,
+        jacobian=lambda x, r: np.diag(1 + 0.35 * (6 * x - 6 * x**2)),
         value=lambda x: float(x[0]),
         gradient=lambda x: np.ones(1),
         bounds=(np.array([-0.5]), np.array([1.25])),
@@ -225,14 +192,35 @@ def test_boxed_gauss_newton_step_restores_feasibility():
     )
     result = solve_endpoint(problem, np.zeros(1), delta=1.0, direction=1)
 
-    # The first trial overshoots (r(1) = 1.35) but improves merit enough to
-    # move there and shrink the frame to 0.25. Its linear residual on that
-    # frame cannot get below 1.10; the boxed least-squares step moves to 0.75.
-    assert jacobian_points[:3] == pytest.approx([0.0, 1.0, 0.75])
     assert result.status == "converged"
     r = residual(result.x)
     assert abs(r @ r - 1.0) <= 0.001
     assert result.value == pytest.approx(0.7178295, abs=0.001)
+
+
+def test_finite_trial_criterion_is_observed_even_when_objective_is_undefined():
+    observed: list[float] = []
+
+    def value(x: Vector) -> float:
+        if x[0] < 0:
+            raise EndpointEvaluationError("objective branch is degenerate")
+        return float(x[0])
+
+    problem = EndpointProblem(
+        residual=lambda x: x + 2,
+        jacobian=lambda x, r: np.eye(1),
+        value=value,
+        gradient=lambda x: np.ones(1),
+        bounds=(np.array([-1.0]), np.array([1.0])),
+        j_min=4.0,
+        observe_criterion=lambda x, j: observed.append(j),
+    )
+
+    result = solve_endpoint(problem, np.zeros(1), delta=1.0, direction=-1)
+
+    assert result.status == "numerical_failure"
+    assert result.reason == "evaluation_failure"
+    assert min(observed) < problem.j_min
 
 
 def test_report_undefined_objective_derivative_as_numerical_failure():

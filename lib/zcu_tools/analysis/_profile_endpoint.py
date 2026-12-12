@@ -89,14 +89,16 @@ def _evaluate(problem: EndpointProblem, x: Vector, delta: float) -> _Point:
     residual = problem.residual(x)
     if residual.ndim != 1 or residual.size == 0:
         raise ValueError("residual(x) must return a nonempty vector")
-    value = problem.value(x)
     with np.errstate(over="ignore", invalid="ignore"):
         j = float(residual @ residual)
         excess = j - problem.j_min - delta
-    if not (np.isfinite(excess) and np.isfinite(value)):
-        raise EndpointEvaluationError("non-finite criterion or objective")
+    if not np.isfinite(excess):
+        raise EndpointEvaluationError("non-finite criterion")
     if problem.observe_criterion is not None:
         problem.observe_criterion(x, j)
+    value = problem.value(x)
+    if not np.isfinite(value):
+        raise EndpointEvaluationError("non-finite objective")
     return _Point(x, residual, value, excess)
 
 

@@ -1,12 +1,16 @@
 """Fit physically generated sweeps through the public analysis entry point."""
 
 import json
+from dataclasses import replace
 from pathlib import Path
 from typing import TypedDict
 
 import numpy as np
 import pytest
 from zcu_tools.analysis import readout_chain_t1
+from zcu_tools.analysis._readout_chain_gmm import Real
+from zcu_tools.analysis._readout_chain_t1_model import fit_states
+from zcu_tools.analysis._readout_chain_t1_profiles import fit_intervals
 from zcu_tools.analysis.failure import AnalysisFailed
 from zcu_tools.analysis.readout_chain_stats import ReadoutChainSums
 from zcu_tools.analysis.readout_chain_t1 import (
@@ -145,6 +149,28 @@ def test_invalid_sweep_is_rejected_before_fitting(defect: str, message: str) -> 
         fit_readout_chain_t1(invalid)
 
 
+def test_internal_wait_derivative_overflow_is_a_failed_fit() -> None:
+    sweep = _exact("ordinary")
+    # The input is finite and evenly spaced, but the derivative's rate-times-wait
+    # factor overflows at sufficiently large waits.
+    sweep = ReadoutChainT1Sweep(sweep.waits_us * 1e306, sweep.sums)
+    with np.errstate(over="ignore", invalid="ignore"):
+        with pytest.raises(AnalysisFailed, match="two-state fit failed"):
+            fit_readout_chain_t1(sweep)
+
+
+def test_unusable_three_state_wait_probabilities_preserve_the_two_state_fit() -> None:
+    sweep = _exact("ordinary", file="exact_three.json")
+    # At these finite waits the matrix exponential for the three-state model
+    # loses stochasticity; the closed-form two-state transitions still work.
+    sweep = ReadoutChainT1Sweep(sweep.waits_us * 1e50, sweep.sums)
+    with np.errstate(over="ignore", invalid="ignore"):
+        fit = fit_readout_chain_t1(sweep)
+    assert fit.status == ReadoutChainT1Status.THREE_STATE_FAILED
+    assert fit.states == 2
+    assert fit.j > fit.j_line
+
+
 def test_exact_sweep_returns_two_sided_intervals_and_complementary_populations() -> (
     None
 ):
@@ -205,6 +231,47 @@ def test_three_state_fit_reprofiles_after_finding_a_lower_criterion() -> None:
     )
     assert excited.bound == IntervalBound.TWO_SIDED_68
     assert fit.converged
+
+
+def test_profile_keeps_trials_from_the_other_side_of_a_failed_interval() -> None:
+    sweep = _exact("ordinary", file="exact_three.json")
+    fit = fit_states(sweep.waits_us, sweep.sums, 3, lambda: None)
+    start = fit.x.copy()
+    start[-3:] = [0.1, 0.2, 0.3]
+    rate = start.size - 3
+    width = np.full(start.size, 1e-6)
+    width[rate] = 0.05
+
+    # Only one relaxation coordinate can move appreciably. Increasing it
+    # shortens the lifetime but fails numerically. Decreasing it can find
+    # J below 0.1 even though that endpoint cannot be reported.
+    def residual(x: Real) -> Real:
+        u = (x[rate] - start[rate]) / width[rate]
+        if u > 0.01:
+            raise ArithmeticError("criterion unavailable at shorter lifetimes")
+        r = x - start
+        r[rate] = 0.2 * u
+        return np.r_[r, 1 - u**2]
+
+    def jacobian(x: Real) -> Real:
+        jac = np.vstack((np.eye(start.size), np.zeros(start.size)))
+        jac[rate, rate] = 0.2 / width[rate]
+        jac[-1, rate] = -2 * (x[rate] - start[rate]) / width[rate] ** 2
+        return jac
+
+    criterion = replace(
+        fit,
+        x=start,
+        bounds=(start - width, start + width),
+        j=1.0,
+        residual=residual,
+        jacobian=jacobian,
+    )
+    labels = dict(zip("gef", np.argsort(-fit.schedule.initial), strict=True))
+    intervals = fit_intervals(criterion, labels, primary=0, max_wait=60.0)
+
+    assert intervals.t1.bound == IntervalBound.NOT_DETERMINED
+    assert intervals.lowest_trial is not None and intervals.lowest_trial.j < 0.1
 
 
 def test_lifetime_profiles_keep_the_branch_when_amplitude_order_changes() -> None:

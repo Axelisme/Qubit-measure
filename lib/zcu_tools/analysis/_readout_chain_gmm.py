@@ -10,9 +10,6 @@ from ._profile_subproblem import Box
 
 # Statistic 45 estimates noise; none of the other moments depend on its power.
 FIT_MOMENTS = np.arange(49) != 44
-PAIR_MOMENTS = np.r_[
-    np.zeros(4, bool), np.ones(16, bool), np.zeros(25, bool), np.ones(4, bool)
-]
 DEGREES = np.r_[
     3,
     3,

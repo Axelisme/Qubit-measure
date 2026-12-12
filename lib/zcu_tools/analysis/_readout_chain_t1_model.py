@@ -14,7 +14,6 @@ from ._profile_subproblem import Box
 from ._readout_chain_gmm import (
     DEGREES,
     FIT_MOMENTS,
-    PAIR_MOMENTS,
     GaussNewtonFit,
     MomentCriterion,
     Real,
@@ -29,6 +28,7 @@ from ._readout_chain_model import (
     ReadoutParameters,
     ReadoutSchedule,
     long_run_covariances,
+    pair_moments,
     readout_operators,
     require_schedule_probabilities,
     round_lengths,
@@ -347,7 +347,11 @@ class _SweepModel:
         schedule = ReadoutSchedule(
             transitions, p, self.sums.block_counts, self.sums.pair_counts
         )
-        require_schedule_probabilities(schedule, self.states)
+        # These probabilities come from the model, not from the input sweep.
+        try:
+            require_schedule_probabilities(schedule, self.states)
+        except ValueError as exc:
+            raise ArithmeticError(f"Invalid fitted wait probabilities: {exc}") from exc
         self._wait_key = tail.copy()
         self._schedule = schedule
         self._wait_dynamics = wait
@@ -385,7 +389,7 @@ class _SweepModel:
         schedule = self.schedule(x)
         dt, d_thermal = self._wait_directions(x, schedule)
         if not np.isfinite(dt).all() or not np.isfinite(d_thermal).all():
-            raise ValueError("Directions must be finite and share one parameter axis")
+            raise ArithmeticError("Nonfinite fitted wait derivatives")
         dp = np.zeros((x.size, self.states))
         dp[2 * self.states**2 :] = d_thermal
         return sweep_from_blocks(
@@ -463,7 +467,7 @@ def _validated_means(waits: Real, sums: ReadoutChainSums) -> tuple[Real, Real]:
     if np.any(sums.pair_counts == 0):
         raise ValueError("Each fitted wait needs at least one adjacent pair")
     counts = np.where(
-        PAIR_MOMENTS, sums.pair_counts[:, None], sums.block_counts[:, None]
+        pair_moments(), sums.pair_counts[:, None], sums.block_counts[:, None]
     ).astype(np.float64)
     means = sums.sums / counts
     if not np.isfinite(means).all():
@@ -509,12 +513,10 @@ def fit_states(
         decode_readout(coarse.x, states, noise), model.schedule(coarse.x).between_pairs
     )
     final_weights = whitening(average_covariances(covariance, counts, blocks))
-    refined = solve(replace(first, weights=final_weights), coarse.x)
+    criterion = replace(first, weights=final_weights)
+    refined = solve(criterion, coarse.x)
     noise = model.noise_power(refined.x, counts, iq_box)
     check_time()
-
-    # Profile the final criterion outside the fitting CPU budget.
-    criterion = replace(first, weights=final_weights)
 
     def decode_model(point: Real) -> tuple[ReadoutParameters, ReadoutSchedule]:
         noise = model.noise_power(point, counts, iq_box)

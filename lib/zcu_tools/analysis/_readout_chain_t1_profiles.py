@@ -277,11 +277,10 @@ def _criterion_endpoints(
 ) -> tuple[Endpoint | None, Endpoint | None]:
     """Return only reportable endpoints; one side requires proof the other is open."""
     low_end, high_end = search_ends
+    # Both searches can find a better criterion even if neither bound is reportable.
     lower = solve_endpoint(problem, x, delta=1.0, direction=-1, search_end=low_end)
-    if isinstance(lower, EndpointFailure):
-        return None, None
     upper = solve_endpoint(problem, x, delta=1.0, direction=1, search_end=high_end)
-    if isinstance(upper, EndpointFailure):
+    if isinstance(lower, EndpointFailure) or isinstance(upper, EndpointFailure):
         return None, None
     if lower.status == upper.status == "converged":
         return lower, upper

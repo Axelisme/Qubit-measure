@@ -12,11 +12,12 @@ from numpy.typing import NDArray
 from scipy.stats import chi2
 
 from ._profile_endpoint import CRITERION_TOL
-from ._readout_chain_gmm import PAIR_MOMENTS, Real, average_covariances
+from ._readout_chain_gmm import Real, average_covariances
 from ._readout_chain_model import (
     ReadoutCovarianceUnavailable,
     finite_sums,
     long_run_covariances,
+    pair_moments,
     projected_pair_moments,
 )
 from ._readout_chain_t1_model import NUMERICAL_FAILURES, StateFit, fit_states
@@ -28,7 +29,7 @@ from .failure import AnalysisFailed
 from .readout_chain_stats import ReadoutChainSums
 
 _LOG = getLogger(__name__)
-_T1B_DISPLAY_SHARE = 0.05
+T1B_DISPLAY_SHARE = 0.05
 _REFIT_LIMIT = 3
 _REFIT_CPU_TIME_LIMIT_S = 60.0
 
@@ -42,7 +43,9 @@ class ReadoutChainT1Sweep:
     At least three waits are positive.
     """
     sums: ReadoutChainSums
-    """Accumulated sums; every point needs at least one pair and equal round counts."""
+    """Accumulated sums. Every point needs at least one pair, a whole number
+    of blocks per round, and the same round count as the other points.
+    """
 
 
 class ReadoutChainT1Status(StrEnum):
@@ -121,6 +124,7 @@ def fit_readout_chain_t1(
     two-state relaxation rate is at most 10 per µs. Readout transitions during
     and after the window are free and do not follow detailed balance.
 
+    The final wait's IQ variance must be positive and finite.
     Raises ValueError when the sweep breaks its contract, and AnalysisFailed
     when the two-state fit fails or the fits exceed cpu_time_limit_s of thread
     CPU time before a two-state result exists. Exceeding the two-state J
@@ -206,7 +210,7 @@ def _profile_pass(
         primary, secondary, share = population_mode_order(
             fit.readout, wait.p, vectors, similarity
         )
-        if share >= _T1B_DISPLAY_SHARE:
+        if share >= T1B_DISPLAY_SHARE:
             single = ("T1", primary) if primary > secondary else ("T1b", secondary)
     intervals = fit_intervals(fit, labels, primary, max_wait)
     return _ProfiledFit(fit, wait, labels, rates, vectors, share, single, intervals)
@@ -338,7 +342,7 @@ def readout_chain_correlation(
     if axis_angle is None:
         pooled = (within - blocks * first * second).sum()
         axis_angle = 0.5 * float(np.angle(pooled))
-    counts = np.where(PAIR_MOMENTS, pairs[:, None], blocks[:, None])
+    counts = np.where(pair_moments(), pairs[:, None], blocks[:, None])
     means = np.divide(rows, counts, out=np.zeros_like(rows), where=counts > 0)
     projection = _projection_weights(axis_angle)
     r = np.full(sums.block_counts.shape, np.nan)

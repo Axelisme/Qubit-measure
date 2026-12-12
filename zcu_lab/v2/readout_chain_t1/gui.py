@@ -91,6 +91,7 @@ def _writeback(
     items: list[WritebackItem] = [] if t1 is None else [t1]
     population_status = f"{status}; {EF_WARNING}" if result.ef_not_separable else status
     p = result.thermal_populations
+    # Persistent targets: $qubit.ext.thermal_e_population, $qubit.ext.thermal_f_population.
     for label, interval in (("e", p.e), ("f", p.f)):
         if interval is not None:
             proposal = _interval_proposal(
