@@ -29,22 +29,17 @@ def _invalid_alias_input(error: AliasSyntaxError) -> InvalidInputError:
 
 
 def build_alias_table(
-    aliases: Mapping[str, AliasValue] | Sequence[alias_table.AliasRow],
+    aliases: Mapping[str, AliasValue],
 ) -> alias_table.AliasTable:
-    """Validate an alias mapping or authored rows in order without resolving links.
+    """Validate an authored alias mapping in order without resolving links.
 
     Mapping keys are alias names and iteration order is preserved. Syntax
     failures raise InvalidInputError(alias_invalid) with the original message
     and AliasSyntaxError cause.
     """
     # ADR-0063: resources owns syntax; the GUI boundary classifies its failures.
-    rows = (
-        tuple(alias_table.AliasRow(name, value) for name, value in aliases.items())
-        if isinstance(aliases, Mapping)
-        else aliases
-    )
     with alias_input_errors():
-        return alias_table.AliasTable(rows)
+        return alias_table.AliasTable(aliases)
 
 
 @dataclass(frozen=True)
@@ -108,12 +103,12 @@ class AliasSnapshot:
     error: Exception | None = None
 
     @property
-    def rows(self) -> tuple[alias_table.AliasRow, ...]:
-        """Return detached authored rows, or raise the original observation error."""
+    def aliases(self) -> dict[str, AliasValue]:
+        """Return the detached ordered mapping, or raise the captured error."""
         if self.error is not None:
             raise self.error
         with alias_input_errors():
-            return self.table.rows
+            return self.table.aliases
 
     @classmethod
     def from_read(cls, result: AliasReadResult) -> AliasSnapshot:

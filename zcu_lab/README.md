@@ -74,7 +74,7 @@ Scalar alias `mux=MG12` 讓 mux adapter 從固定 capture 的 `$mux.module.reado
 
 ### 表單從哪裡取得輸入
 
-Alias 選擇表單要讀的元件。Global 和 point 的表是獨立的。Startup 的 `ctx.context.apply_alias_rows(rows)` 預設寫 global；要寫 `initial`，先建立並選取它，再傳 `point="initial"`。[Startup 教學〈綁定 alias rows〉](tutorial/02-startup-and-entry.md#綁定-alias-rows) 列出 import 路徑與寫入規則，也示範如何在 [Inspect 編輯當前表](tutorial/02-startup-and-entry.md#在表單確認新的初值)。
+Alias 選擇表單要讀的元件。Global 和 point 的表是獨立的。Startup 的 `ctx.context.apply_aliases(aliases)` 預設寫 global；要寫 `initial`，先建立並選取它，再傳 `point="initial"`。[Startup 教學〈綁定 alias〉](tutorial/02-startup-and-entry.md#綁定-alias) 列出 import 路徑與寫入規則，也示範如何在 [Inspect 編輯當前表](tutorial/02-startup-and-entry.md#在表單確認新的初值)。
 
 Measure 在 Open／Reset 呼叫 adapter 的 `make_form(ctx)`，以固定來源決定表單形狀和初值。實驗的 `form.py` 定義表單；`gui.py` 宣告 Adapter、Analysis、Interactive、PostAnalysis 值，不繼承 adapter class。Form 輸出 adapter 的輸入型別。`adapter.run` 轉成實驗 cfg 並回傳 `RunRecord`。Module 與掃描欄位平鋪在頂層，只有 pulse 的 Advanced 保留既有分組和摺疊。Load 不轉換舊 2.0 cfg，也不反填當前 Form。它保留資料和 metadata，令 `record.cfg` 為 `None` 並附理由。
 

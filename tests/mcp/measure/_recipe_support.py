@@ -29,7 +29,7 @@ from zcu_tools.resources.context.library import (
     LibrarySnapshot,
     ModuleLibraryDocument,
 )
-from zcu_tools.resources.entry.alias_table import AliasRow, AliasTable
+from zcu_tools.resources.entry.alias_table import AliasTable
 from zcu_tools.resources.entry.schema import (
     ComponentSchema,
     ParameterDocument,
@@ -190,16 +190,10 @@ class LookbackGui:
             ),
             target=DocumentSetRef(entry_name="recipe-entry", point="working"),
         )
-        table = AliasTable(
-            (
-                AliasRow("resonator", "R1"),
-                AliasRow("qubit", "Q1"),
-                AliasRow("custom", "C1"),
-            )
-        )
+        table = AliasTable({"resonator": "R1", "qubit": "Q1", "custom": "C1"})
         for alias, component in (aliases or {}).items():
             table = table.with_override(alias, component)
-        return parameters.bind_aliases(table.rows)
+        return parameters.bind_aliases(table.aliases)
 
     def make_form(self):
         form = Form(

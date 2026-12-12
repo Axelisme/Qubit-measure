@@ -14,7 +14,8 @@ from zcu_tools.gui.session.expression import (
 )
 from zcu_tools.gui.session.types import DocumentSetCapture
 from zcu_tools.resources.entry import ComponentSchema, RoleResolutionError
-from zcu_tools.resources.entry.alias_table import AliasRow, AliasTable
+from zcu_tools.resources.entry.alias_table import AliasTable
+from zcu_tools.resources.entry.aliases import AliasValue
 
 from tests.gui.app.measure._cfg_fakes import parameter_capture
 
@@ -26,7 +27,7 @@ class LinkedComponent(ComponentSchema):
 
 def test_name_and_softlink_resolve_without_component_or_device_catalog() -> None:
     base = parameter_capture({"Q1": LinkedComponent(kind="alias/test")})
-    rows = (AliasRow("qubit", "Q1"), AliasRow("flux_dev", "$qubit.device"))
+    rows = {"qubit": "Q1", "flux_dev": "$qubit.device"}
     captured = base.bind_aliases(rows)
     assert captured.value("$flux_dev") == "yoko1"
     assert evaluate_scalar_expr("$flux_dev", captured) == "yoko1"
@@ -43,9 +44,9 @@ def test_name_and_softlink_resolve_without_component_or_device_catalog() -> None
             evaluate_scalar_expr(expression, captured)
 
 
-@pytest.mark.parametrize("rows", [(), (AliasRow("flux_dev", ""),)])
+@pytest.mark.parametrize("rows", [{}, {"flux_dev": ""}])
 def test_missing_or_unbound_name_reports_alias_without_concrete_fallback(
-    rows: tuple[AliasRow, ...],
+    rows: dict[str, AliasValue],
 ) -> None:
     captured = parameter_capture(
         {"flux_dev": LinkedComponent(kind="alias/test")}
@@ -60,12 +61,12 @@ def test_missing_or_unbound_name_reports_alias_without_concrete_fallback(
     ("rows", "reason", "remedy"),
     [
         ((), "Unknown alias", "add"),
-        ((AliasRow("flux_dev", ""),), "Alias is not bound", "bind"),
+        ({"flux_dev": ""}, "Alias is not bound", "bind"),
     ],
     ids=["missing", "unbound"],
 )
 def test_missing_or_unbound_name_message_names_alias_and_aliases_remedy(
-    rows: tuple[AliasRow, ...], reason: str, remedy: str
+    rows: dict[str, AliasValue], reason: str, remedy: str
 ) -> None:
     captured = parameter_capture().bind_aliases(rows)
     with pytest.raises(RoleResolutionError) as resolution:
@@ -82,15 +83,17 @@ def test_missing_or_unbound_name_message_names_alias_and_aliases_remedy(
 
 
 def test_changed_table_and_temporary_override_leave_old_name_capture_fixed() -> None:
-    table = AliasTable((AliasRow("flux_dev", "yoko1"),))
+    table = AliasTable({"flux_dev": "yoko1"})
     base = parameter_capture()
-    old = base.bind_aliases(table.rows)
+    old = base.bind_aliases(table.aliases)
     assert evaluate_scalar_expr("$flux_dev", old) == "yoko1"
-    temporary = base.bind_aliases(table.with_override("flux_dev", "yoko2").rows)
+    temporary = base.bind_aliases(table.with_override("flux_dev", "yoko2").aliases)
     assert evaluate_scalar_expr("$flux_dev", temporary) == "yoko2"
-    assert table.rows == (AliasRow("flux_dev", "yoko1"),)
-    table.replace((AliasRow("flux_dev", "yoko3"),))
-    assert evaluate_scalar_expr("$flux_dev", base.bind_aliases(table.rows)) == "yoko3"
+    assert table.aliases == {"flux_dev": "yoko1"}
+    table.replace({"flux_dev": "yoko3"})
+    assert (
+        evaluate_scalar_expr("$flux_dev", base.bind_aliases(table.aliases)) == "yoko3"
+    )
     assert evaluate_scalar_expr("$flux_dev", old) == "yoko1"
 
 
@@ -106,6 +109,6 @@ def test_unavailable_name_capture_propagates_source_fault_instead_of_old_names()
         library=base.library,
         target=base.target,
         source_faults=(fault,),
-    ).bind_aliases((AliasRow("flux_dev", "yoko1"),))
+    ).bind_aliases({"flux_dev": "yoko1"})
     with pytest.raises(ContextSourceUnavailableError):
         evaluate_scalar_expr("$flux_dev", captured)

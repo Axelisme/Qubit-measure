@@ -63,8 +63,8 @@ from zcu_tools.resources.entry import (
     source_path,
     validate_path_segment,
 )
-from zcu_tools.resources.entry.alias_table import AliasRow, AliasTable
-from zcu_tools.resources.entry.aliases import AliasFile, EntryAliases
+from zcu_tools.resources.entry.alias_table import AliasTable
+from zcu_tools.resources.entry.aliases import AliasFile, AliasValue, EntryAliases
 from zcu_tools.resources.entry.ledger_models import JsonObject
 from zcu_tools.resources.entry.schema import (
     ParameterDocument,
@@ -264,7 +264,7 @@ class ContextService:
             # ADR-0081: a failed candidate does not replace the installed owner.
             if candidate.error is not None:
                 raise candidate.error
-            self._install_alias_rows(candidate, alias_file)
+            self._install_aliases(candidate, alias_file)
         else:
             if file.document == "parameters":
                 documents.parameters.refresh(strict=True)
@@ -473,9 +473,9 @@ class ContextService:
         reading sources. Captures use installed handles, never disk candidates,
         and do not change selection or bypass pending.
 
-        aliases maps temporary component/device names to authored rows for this
+        aliases maps alias names to temporary component/device names for this
         capture only, retaining dependent links. Names need not exist in catalogs.
-        Overrides do not change global rows, versions or selection; invalid names
+        Overrides do not change installed aliases, versions or selection; invalid names
         raise InvalidInputError(alias_invalid). $alias returns a name string and
         $alias.path resolves lazily without kind checks or concrete-name fallback.
         Missing/unbound aliases raise RoleResolutionError by name. Bare paths are
@@ -508,39 +508,37 @@ class ContextService:
         with alias_input_errors():
             for alias, component in (aliases or {}).items():
                 table = table.with_override(alias, component)
-        return parameters.bind_aliases(table.rows, alias_error=saved_aliases.error)
+        return parameters.bind_aliases(table.aliases, alias_error=saved_aliases.error)
 
-    def get_alias_rows(self, *, point: str | None = None) -> tuple[AliasRow, ...]:
-        """Read installed authored rows without expansion or I/O.
+    def get_aliases(self, *, point: str | None = None) -> dict[str, AliasValue]:
+        """Read the detached ordered authored mapping without expansion or I/O.
 
         None selects global. A label must equal the focused point, otherwise
         raise InvalidInputError(point_not_focused). Pending candidates are not read.
-        No entry returns empty rows. Invalid aliases raise their captured error.
-        Missing files supply empty rows without fallback.
+        No entry or a missing file returns an empty mapping without fallback.
+        Invalid aliases raise their captured error.
         """
         self._owner.assert_owner()
         documents = self._documents_at(point)
-        return () if documents is None else documents.aliases.rows
+        return {} if documents is None else documents.aliases.aliases
 
-    def _install_alias_rows(
-        self, candidate: AliasSnapshot, alias_file: AliasFile
-    ) -> None:
+    def _install_aliases(self, candidate: AliasSnapshot, alias_file: AliasFile) -> None:
         documents = self._active_set
         if documents is None:
             raise RuntimeError("Active document set disappeared")
-        previous = documents.aliases.table.rows
+        previous = documents.aliases.table.aliases
         had_error = documents.aliases.error is not None
         documents.alias_file = alias_file
         documents.aliases = candidate
-        rows = candidate.rows
-        if rows != previous or had_error:
+        aliases = candidate.aliases
+        if list(aliases.items()) != list(previous.items()) or had_error:
             self._state.version.bump("context")
-            self._bus.emit(AliasesChangedPayload(rows=rows))
+            self._bus.emit(AliasesChangedPayload(aliases=aliases))
 
-    def apply_alias_rows(
-        self, rows: tuple[AliasRow, ...], *, point: str | None = None
+    def apply_aliases(
+        self, aliases: Mapping[str, AliasValue], *, point: str | None = None
     ) -> None:
-        """Validate and atomically save rows to the chosen aliases.yaml.
+        """Validate and atomically save the ordered mapping to aliases.yaml.
 
         Runs on the owner thread. Without an opened entry raise
         FailedPreconditionError(no_context) before validation or I/O. None writes
@@ -548,9 +546,9 @@ class ContextService:
         otherwise raise InvalidInputError(point_not_focused) before validation
         or I/O. Global writes do not change an active point or existing captures.
         Validate syntax/order, save, then install the exact revision and publish
-        changed rows. InvalidInputError(alias_invalid) and storage errors retain
-        rows, versions and the old file. Identical active rows save without an
-        active content event. Nonactive entry commits publish
+        changed aliases. InvalidInputError(alias_invalid) and storage errors retain
+        the table, versions and the old file. An identical active table saves
+        without an active content event. Nonactive entry commits publish
         EntryDocumentsChangedPayload after cache installation. An installed
         missing file created externally raises revision_mismatch rather than
         overwriting it. No ledger or other document is written.
@@ -561,7 +559,7 @@ class ContextService:
                 "Open an entry first", reason_code="no_context"
             )
         documents = self._documents_at(point)
-        candidate = build_alias_table(rows)
+        candidate = build_alias_table(aliases)
         if documents is None:
             raise RuntimeError("Installed documents disappeared")
         installed = documents.aliases
@@ -571,15 +569,13 @@ class ContextService:
             )
         alias_file = documents.alias_file
         with alias_input_errors():
-            revision = alias_file.save(
-                EntryAliases(aliases={row.alias: row.value for row in candidate.rows})
-            )
+            revision = alias_file.save(EntryAliases(aliases=candidate.aliases))
         snapshot = AliasSnapshot(candidate, revision)
         if documents is not self._active_set:
             documents.aliases = snapshot
             self._bus.emit(EntryDocumentsChangedPayload())
         else:
-            self._install_alias_rows(snapshot, alias_file)
+            self._install_aliases(snapshot, alias_file)
 
     def capture_storage(self, parameters: DocumentSetCapture) -> StorageBinding:
         """Return historical storage for a fixed capture on the owner sequence.

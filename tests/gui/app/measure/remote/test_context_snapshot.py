@@ -13,7 +13,6 @@ from zcu_tools.gui.session.context_types import ContextSourceFault, DocumentSetR
 from zcu_tools.gui.session.parameters import DocumentSetCapture
 from zcu_tools.resources.context.library import LibraryContent, LibrarySnapshot
 from zcu_tools.resources.entry import ComponentSchema, ResultEntry, component_registry
-from zcu_tools.resources.entry.alias_table import AliasRow
 from zcu_tools.resources.waveform_assets import ArbWaveformError
 
 from tests.gui._context_reads import capture_focus
@@ -70,8 +69,8 @@ def test_active_point_label_and_real_window_follow_published_target_not_aliases(
             assert application.result("context.active", {}) == {"label": point}
             assert_visible_snapshot(info.name, point)
             for name in ("Q1", "Q2", ""):
-                context.apply_alias_rows(
-                    (AliasRow("driver", name),), point=context.current_point_label()
+                context.apply_aliases(
+                    {"driver": name}, point=context.current_point_label()
                 )
                 assert application.result("context.active", {}) == {"label": point}
                 assert_visible_snapshot(info.name, point)
@@ -656,14 +655,14 @@ def browse_context(application: PointApplication) -> PointApplication:
             "empty": [],
         },
     )
-    context.apply_alias_rows(
-        (
-            AliasRow("drive", "Q1"),
-            AliasRow("sensor", "$drive.sense"),
-            AliasRow("unbound", ""),
-            AliasRow("missing", "Absent"),
-            AliasRow("bad_link", "$drive.rate"),
-        ),
+    context.apply_aliases(
+        {
+            "drive": "Q1",
+            "sensor": "$drive.sense",
+            "unbound": "",
+            "missing": "Absent",
+            "bad_link": "$drive.rate",
+        },
         point=context.current_point_label(),
     )
     return application

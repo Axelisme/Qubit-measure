@@ -9,7 +9,6 @@ from zcu_tools.gui.session.services.context import ContextService
 from zcu_tools.gui.session.state import SessionState
 from zcu_tools.gui.session.types import SessionEnv
 from zcu_tools.resources.entry import ResultEntry
-from zcu_tools.resources.entry.alias_table import AliasRow
 from zcu_tools.resources.entry.aliases import EntryAliases
 from zcu_tools.resources.waveform_assets import ArbWaveformDatabase
 
@@ -47,9 +46,9 @@ def test_default_document_edits_target_global_not_focused_point(
     old_point = context.read_context(point="local")
     revisions = context.get_file_revisions()
 
-    assert context.get_alias_rows() == (AliasRow("driver", "Q1"),)
+    assert context.get_aliases() == {"driver": "Q1"}
     assert context.inspect_document().components["Q1"].model_dump()["rate"] == 4300.0
-    context.apply_alias_rows((AliasRow("driver", "Q3"),))
+    context.apply_aliases({"driver": "Q3"})
     context.add_component("Q3", "fake/drive/a", {"rate": 6100.0, "sense": "R3"})
 
     assert context.read_context().value("$driver.rate") == 6100.0
@@ -86,10 +85,8 @@ def test_document_commands_reject_nonfocused_point_without_effects(
     commands = {
         "capture": lambda: context.read_context(point="other"),
         "inspect": lambda: context.inspect_document(point="other"),
-        "alias-read": lambda: context.get_alias_rows(point="other"),
-        "alias-write": lambda: context.apply_alias_rows(
-            (AliasRow("driver", "Q1"),), point="other"
-        ),
+        "alias-read": lambda: context.get_aliases(point="other"),
+        "alias-write": lambda: context.apply_aliases({"driver": "Q1"}, point="other"),
         "add": lambda: context.add_component("Q3", "fake/drive/a", {}, point="other"),
     }
     try:

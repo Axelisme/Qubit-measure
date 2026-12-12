@@ -37,7 +37,6 @@ from zcu_tools.gui.session.operation_handles import OperationHandles
 from zcu_tools.gui.session.parameters import DocumentSetCapture
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.resources.entry import ArtifactKey
-from zcu_tools.resources.entry.alias_table import AliasRow
 
 from tests.experiment._saving_support import SavingCfg, SavingCore, SavingResult
 from tests.gui.app.measure._cfg_fakes import parameter_capture
@@ -82,7 +81,7 @@ def _flux_parameters(original: DocumentSetCapture | None = None) -> DocumentSetC
             target=original.target,
             storage=original.storage,
         )
-    return parameters.bind_aliases((AliasRow("qubit", "Q1"),))
+    return parameters.bind_aliases({"qubit": "Q1"})
 
 
 def _start_onetone_plugin(

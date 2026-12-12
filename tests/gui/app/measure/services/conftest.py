@@ -16,7 +16,6 @@ from zcu_tools.resources.entry import (
     ComponentSchema,
     component_registry,
 )
-from zcu_tools.resources.entry.alias_table import AliasRow
 from zcu_tools.resources.entry.schema import ParameterDocument
 
 from tests.gui._context_reads import capture_focus
@@ -58,8 +57,8 @@ def result_sources() -> Iterator[tuple[DocumentSetCapture, DocumentSetCapture]]:
             target=DocumentSetRef(entry_name="entry", point="working"),
         )
         yield (
-            source.bind_aliases((AliasRow("source_qubit", "Q1"),)),
-            source.bind_aliases((AliasRow("source_qubit", "Q2"),)),
+            source.bind_aliases({"source_qubit": "Q1"}),
+            source.bind_aliases({"source_qubit": "Q2"}),
         )
     finally:
         component_registry.unregister("run-source/qubit")
@@ -84,11 +83,8 @@ def role_load_session(
         control.add_component(
             "Q2", "run-source/qubit", {"rate": 2.0}, point=control.current_point_label()
         )
-        session.context.apply_alias_rows(
-            (
-                AliasRow("source_qubit", "Q1"),
-                AliasRow("custom", "Q2"),
-            ),
+        session.context.apply_aliases(
+            {"source_qubit": "Q1", "custom": "Q2"},
             point=session.context.current_point_label(),
         )
         captured = capture_focus(session.context)

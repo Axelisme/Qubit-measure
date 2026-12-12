@@ -6,7 +6,6 @@ from zcu_tools.gui.session.expression import ExpressionError, evaluate_scalar_ex
 from zcu_tools.gui.session.types import DocumentSetCapture
 from zcu_tools.resources.context.library import LibrarySnapshot, ModuleLibraryDocument
 from zcu_tools.resources.entry import ComponentSchema, RoleResolutionError
-from zcu_tools.resources.entry.alias_table import AliasRow
 from zcu_tools.resources.entry.schema import ParameterDocument, ParameterGeneral
 
 
@@ -37,7 +36,7 @@ def _parameters() -> DocumentSetCapture:
             ModuleLibraryDocument(format="zcu.module-library", format_version="2.0")
         ),
         target=DocumentSetRef(entry_name="entry", point="working"),
-    ).bind_aliases((AliasRow("qubit", "Q1"),))
+    ).bind_aliases({"qubit": "Q1"})
 
 
 def test_dollar_alias_and_bare_component_remain_distinct() -> None:
@@ -48,14 +47,14 @@ def test_dollar_alias_and_bare_component_remain_distinct() -> None:
 
 def test_alias_replacement_uses_new_capture_without_changing_old_evaluation() -> None:
     original = _parameters()
-    replacement = original.bind_aliases((AliasRow("qubit", "Q2"),))
+    replacement = original.bind_aliases({"qubit": "Q2"})
     assert evaluate_scalar_expr("$qubit.rate", original) == 4.0
     assert evaluate_scalar_expr("$qubit.rate", replacement) == 5.0
     assert evaluate_scalar_expr("$qubit.rate", original) == 4.0
 
 
 def test_missing_alias_does_not_read_a_same_named_component() -> None:
-    parameters = _parameters().bind_aliases((AliasRow("qubit", ""),))
+    parameters = _parameters().bind_aliases({"qubit": ""})
     assert evaluate_scalar_expr("qubit.rate", parameters) == 3.0
     with pytest.raises(ExpressionError):
         evaluate_scalar_expr("$qubit.rate", parameters)

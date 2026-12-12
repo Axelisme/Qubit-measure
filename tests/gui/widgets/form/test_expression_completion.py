@@ -18,7 +18,6 @@ from zcu_tools.gui.session.parameters import DocumentSetCapture
 from zcu_tools.gui.widgets.form import FormEditor
 from zcu_tools.resources.context.library import LibrarySnapshot, ModuleLibraryDocument
 from zcu_tools.resources.entry import ComponentSchema
-from zcu_tools.resources.entry.alias_table import AliasRow
 from zcu_tools.resources.entry.schema import (
     ParameterDocument,
     ParameterGeneral,
@@ -60,13 +59,7 @@ def capture(
                 ModuleLibraryDocument(format="zcu.module-library", format_version="2.0")
             ),
             target=DocumentSetRef(entry_name="entry", point="working"),
-        ).bind_aliases(
-            (
-                AliasRow(alias, "Q1"),
-                AliasRow(f"{alias}1", "Q1"),
-                AliasRow("flux_dev", "bias"),
-            )
-        )
+        ).bind_aliases({alias: "Q1", f"{alias}1": "Q1", "flux_dev": "bias"})
         # Visible completion does not reveal how often it reads the candidate sources.
         alias_reads = Mock(wraps=parameters.resolved_aliases)
         document_reads = Mock(wraps=parameters.document)

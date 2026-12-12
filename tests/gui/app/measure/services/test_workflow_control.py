@@ -17,7 +17,6 @@ from zcu_tools.gui.session.context_types import (
 )
 from zcu_tools.gui.session.ports import OperationConflictError
 from zcu_tools.resources.entry import ResultEntry
-from zcu_tools.resources.entry.alias_table import AliasRow
 
 from tests.gui._context_reads import capture_focus
 from tests.program._profiles import load_soccfg
@@ -136,8 +135,8 @@ def test_same_name_tabs_keep_independent_drafts_and_close_without_session_shutdo
 def test_start_records_tunables_and_stale_run_targets_use_same_headless_owner(tmp_path):
     snapshots: list[RunSnapshot] = []
     control, harness = make_control(tmp_path, snapshots=snapshots)
-    harness.services.context.apply_alias_rows(
-        (AliasRow("drive", "Q1"), AliasRow("participants", ["Q2", "Q1"])),
+    harness.services.context.apply_aliases(
+        {"drive": "Q1", "participants": ["Q2", "Q1"]},
         point="source",
     )
     tab = control.open("synthetic")

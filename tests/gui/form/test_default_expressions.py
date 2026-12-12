@@ -21,7 +21,6 @@ from zcu_tools.gui.session.context_types import (
 )
 from zcu_tools.gui.session.parameters import DocumentSetCapture
 from zcu_tools.resources.context.library import LibrarySnapshot, ModuleLibraryDocument
-from zcu_tools.resources.entry.alias_table import AliasRow
 from zcu_tools.resources.entry.schema import ParameterDocument, ParameterGeneral
 
 from tests.gui._form_converters import RebuildingForm
@@ -110,7 +109,7 @@ def environment(
             ModuleLibraryDocument(format="zcu.module-library", format_version="2.0")
         ),
         target=DocumentSetRef(entry_name="entry", point="synthetic"),
-    ).bind_aliases((AliasRow("device", device),))
+    ).bind_aliases({"device": device})
     if not faults:
         return FormEnv(parameters=context)
     return FormEnv(

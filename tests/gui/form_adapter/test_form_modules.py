@@ -32,7 +32,6 @@ from zcu_tools.resources.context.library import (
     ModuleLibraryDocument,
 )
 from zcu_tools.resources.entry import ComponentSchema, component_registry
-from zcu_tools.resources.entry.alias_table import AliasRow
 from zcu_tools.resources.entry.schema import ParameterDocument, ParameterGeneral
 
 
@@ -659,7 +658,7 @@ def test_cz_slot_can_convert_the_gate_to_inline_and_edit_both_pulses() -> None:
             point=point,
             library=library,
             target=None,
-        ).bind_aliases((AliasRow("coupler", "C"),))
+        ).bind_aliases({"coupler": "C"})
         env = FormEnv(parameters=capture, library=capture.library)
         form = Form(GateCore, {"gate": Slot("$coupler.module.cz")})
         state = FormState(form.default_input(env))

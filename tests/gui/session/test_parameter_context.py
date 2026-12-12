@@ -29,7 +29,7 @@ from zcu_tools.resources.entry import (
     RoleResolutionError,
     component_registry,
 )
-from zcu_tools.resources.entry.alias_table import AliasRow, AliasTable
+from zcu_tools.resources.entry.alias_table import AliasTable
 from zcu_tools.resources.entry.schema import (
     ParameterContent,
     ParameterDocument,
@@ -162,7 +162,7 @@ def test_empty_analysis_environment_has_no_persistent_identity_or_metadata() -> 
     assert context.document().components == {}
     assert context.lookup("general.created_at") == DocumentValue(False, None)
     assert context.library.module_keys() == ()
-    assert context.aliases == ()
+    assert context.aliases == {}
 
 
 def test_parameter_snapshot_round_trip_keeps_content_library_and_authored_aliases(
@@ -170,9 +170,7 @@ def test_parameter_snapshot_round_trip_keeps_content_library_and_authored_aliase
 ) -> None:
     from pydantic import TypeAdapter
 
-    original = capture(source).bind_aliases(
-        (AliasRow("drive", "Q1"), AliasRow("sensor", "$drive.sense"))
-    )
+    original = capture(source).bind_aliases({"drive": "Q1", "sensor": "$drive.sense"})
     snapshot = capture_parameters(original)
     codec = TypeAdapter(type(snapshot))
     encoded = codec.dump_json(snapshot)
@@ -287,7 +285,7 @@ def test_snapshot_validates_only_values_actually_read(
 
     from pydantic import TypeAdapter
 
-    original = capture(source).bind_aliases((AliasRow("drive", "Q1"),))
+    original = capture(source).bind_aliases({"drive": "Q1"})
     snapshot = capture_parameters(original)
     codec = TypeAdapter(type(snapshot))
     data = json.loads(codec.dump_json(snapshot))
@@ -414,7 +412,7 @@ def test_invalid_or_unknown_paths_do_not_become_missing(
 def test_library_and_slot_reads_use_same_fixed_alias_table(
     source: tuple[ParameterDocument, LibrarySnapshot],
 ) -> None:
-    context = capture(source).bind_aliases((AliasRow("capture_driver", "Q1"),))
+    context = capture(source).bind_aliases({"capture_driver": "Q1"})
     assert context.library_key("$capture_driver.pulses.pi") == "Q1.pulses.pi"
     assert context.library_key("$capture_driver.module.x180") == "Q1.pulses.pi"
     assert context.value("$capture_driver.module.x180") == "$capture_driver.pulses.pi"
@@ -471,7 +469,7 @@ def test_point_consumers_ignore_unused_library_source_fault(
     assert context.component("Q1") == source[0].components["Q1"]
     assert context.document() == source[0]
     assert context.whole_document() == source[0]
-    aliased = context.bind_aliases((AliasRow("driver", "Q1"),))
+    aliased = context.bind_aliases({"driver": "Q1"})
     assert aliased.value("$driver.rate") == 4300.0
     assert aliased.alias_names() == {"driver": "Q1"}
     assert aliased.source_faults == (fault,)
@@ -576,21 +574,18 @@ def test_authored_alias_reads_keep_the_fixed_point_and_distinct_concrete_namespa
     point, _library = source
     point.components["capture_driver"] = point.components["Q2"].model_copy(deep=True)
     table = AliasTable(
-        (
-            AliasRow("capture_driver", "Q1"),
-            AliasRow("capture_sensor", "$capture_driver.sense"),
-        )
+        {"capture_driver": "Q1", "capture_sensor": "$capture_driver.sense"}
     )
-    context = capture(source).bind_aliases(table.rows)
+    context = capture(source).bind_aliases(table.aliases)
     assert context.value("$capture_driver.rate") == 4300.0
     assert context.resolve_path("$capture_sensor.rate") == "R1.rate"
     assert context.value("capture_driver.rate") == 5100.0
     assert context.alias_names() == {"capture_driver": "Q1", "capture_sensor": "R1"}
-    table.replace((AliasRow("capture_driver", "Q2"), *table.rows[1:]))
+    table.replace({**table.aliases, "capture_driver": "Q2"})
     point.components["Q1"] = point.components["Q2"].model_copy(deep=True)
     assert context.value("$capture_driver.rate") == 4300.0
     assert context.value("$capture_sensor.rate") == 6500.0
-    assert context.aliases[0].value == "Q1"
+    assert context.aliases["capture_driver"] == "Q1"
 
 
 def test_authored_aliases_can_remain_unbound_until_read(
@@ -599,10 +594,7 @@ def test_authored_aliases_can_remain_unbound_until_read(
     point, _library = source
     point.components["capture_driver"] = point.components["Q1"].model_copy(deep=True)
     context = capture(source).bind_aliases(
-        (
-            AliasRow("capture_driver", ""),
-            AliasRow("capture_sensor", "$capture_driver.sense"),
-        ),
+        {"capture_driver": "", "capture_sensor": "$capture_driver.sense"},
     )
     assert context.alias_names() == {}
     assert context.value("capture_driver.rate") == 4300.0
@@ -622,7 +614,7 @@ def test_authored_aliases_route_library_and_point_provenance_from_one_capture(
         sense="R1",
         module={"x180": "$capture_driver.pulses.pi"},
     )
-    context = capture(source).bind_aliases((AliasRow("capture_driver", "Q1"),))
+    context = capture(source).bind_aliases({"capture_driver": "Q1"})
     assert context.library_key("$capture_driver.module.x180") == "Q1.pulses.pi"
     assert context.value("$capture_driver.module.x180.gain") == 0.25
     assert context.value("$capture_driver.pulses.pi.waveform.length") == 0.05
@@ -633,13 +625,13 @@ def test_alias_projection_preserves_authored_rows_and_uses_fixed_point(
     source: tuple[ParameterDocument, LibrarySnapshot],
 ) -> None:
     point, _ = source
-    rows = (
-        AliasRow("capture_driver", "R1"),
-        AliasRow("drive", "Q1"),
-        AliasRow("sensor", "$drive.sense"),
-        AliasRow("unbound", ""),
-        AliasRow("missing", "Absent"),
-    )
+    rows = {
+        "capture_driver": "R1",
+        "drive": "Q1",
+        "sensor": "$drive.sense",
+        "unbound": "",
+        "missing": "Absent",
+    }
     context = capture(source).bind_aliases(rows)
     # Mutating the supplied document cannot change this capture's resolution.
     point.components["Q1"] = point.components["Q1"].model_copy(update={"sense": "R2"})
@@ -665,7 +657,7 @@ def test_alias_projection_source_fault_fails_the_whole_read(
     fault = ContextSourceFault(
         "point", tmp_path / "parameters.yaml", "OSError", "source fault"
     )
-    context = capture(source, faults=(fault,)).bind_aliases((AliasRow("drive", "Q1"),))
+    context = capture(source, faults=(fault,)).bind_aliases({"drive": "Q1"})
     with pytest.raises(ContextSourceUnavailableError):
         context.resolved_aliases()
 
@@ -677,9 +669,7 @@ def test_library_key_keeps_bare_component_distinct_from_same_named_role(
 ) -> None:
     point, library = source
     point.components["coupler"] = point.components["Q2"].model_copy(deep=True)
-    context = capture((point, library)).bind_aliases(
-        (AliasRow("coupler", role_target),)
-    )
+    context = capture((point, library)).bind_aliases({"coupler": role_target})
     if restored:
         context = restore_parameters(capture_parameters(context))
     point.components.clear()

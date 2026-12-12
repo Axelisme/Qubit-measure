@@ -32,7 +32,7 @@ YAML 不是通用 environment DSL。Launcher／runtime 不辨識 FTF 欄位，�
 
 `SimulationEnvironment` 包含已綁定的 soc、匹配的 soccfg、已註冊具名裝置的 devices: DeviceManager，以及不含模型真值的公開 description。Builder 成功回傳後，環境不需要清理，見 [ADR-0072〈獨立模擬的組裝與清理〉](../0072-module-boundaries.md#獨立模擬的組裝與清理)。Notebook 直接使用；GUI 腳本則經公開 facets 安裝 SoC 並逐一 register 已建 drivers，不把 environment manager 注入 session。GUI 擁有安裝的 SoC 與成功 register 的 driver，見 [ADR-0064〈啟動腳本交付的資源歸 GUI〉](../0064-process-startup.md#啟動腳本交付的資源歸-gui)。
 
-FTF 範例先讀相鄰 `entry-template.yaml`，建立新 entry 與 global components。接著建立第一個 `initial` point，以 `ctx.context.apply_alias_rows` 初始化該 point 的 aliases。最後組裝環境、install SoC、register devices，GUI 即可從 New Tab 開實驗。它不依賴 `create_entry` CLI。建 entry／component 與 alias Apply 都走既有資源 owner，不由腳本自行寫 entry 檔案。
+FTF 範例先讀相鄰 `entry-template.yaml`，建立新 entry 與 global components。接著建立第一個 `initial` point，把範本的 alias mapping 交給 `ctx.context.apply_aliases` 初始化該 point 的 aliases。最後組裝環境、install SoC、register devices，GUI 即可從 New Tab 開實驗。它不依賴 `create_entry` CLI。建 entry／component 與 alias Apply 都走既有資源 owner，不由腳本自行寫 entry 檔案。
 
 [FTF startup](../../../zcu_lab/simulation_envs/FTF/startup.py) 用 `zcu_tools.simulators.ftf.config.load_ftf` 讀取腳本旁的 `ftf.yaml`，用 `program.load_soccfg` 從獨立的板子 YAML 建立 `soccfg`，再呼叫 `ftf(settings, soccfg=soccfg, workers=simulation_workers(os.cpu_count()), warmup=True)`。共用 GUI 策略保留一核，至少使用一個 worker。啟動時在背景做數值準備與可用的 GPU 預編譯，不做 acquire。[Notebook 範例](../../../notebook_md/demo/single_qubit.md#load-the-environment) 直接傳入工作副本 YAML 路徑與 `soccfg`，以 `workers=max(1, (os.cpu_count() or 1) - 2), warmup=True` 保留兩核並啟動背景預編譯。指定檔缺失或無效直接報錯，不 fallback。公開 `ftf()` 預設只用一個 worker 且不預編譯，兩個 caller 各自明示成本政策。
 

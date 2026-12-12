@@ -363,7 +363,7 @@ def _parameter_reader(
                 result = parameters.lookup(path)
             else:
                 if concrete_parameters is None:
-                    concrete_parameters = parameters.bind_aliases(())
+                    concrete_parameters = parameters.bind_aliases({})
                 result = concrete_parameters.lookup(path)
         except (ValueError, InvalidInputError, ModuleSlotError) as exc:
             raise ExpressionError(f"Invalid parameter path {path!r}: {exc}") from exc

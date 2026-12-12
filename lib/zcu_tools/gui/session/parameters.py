@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from copy import deepcopy
 from dataclasses import dataclass, field
 from json import dumps
@@ -38,7 +38,7 @@ from zcu_tools.resources.entry import (
     parameter_content,
     resolve_path,
 )
-from zcu_tools.resources.entry.alias_table import AliasRow, AliasTable
+from zcu_tools.resources.entry.alias_table import AliasTable
 from zcu_tools.resources.entry.aliases import AliasValue
 from zcu_tools.resources.entry.storage import StorageBinding
 from zcu_tools.resources.projection import (
@@ -247,11 +247,11 @@ class DocumentSetCapture:
             return self._aliases.names(self._point)
 
     @property
-    def aliases(self) -> tuple[AliasRow, ...]:
-        """Return fixed authored rows, or raise the captured alias-file error."""
+    def aliases(self) -> dict[str, AliasValue]:
+        """Return the detached ordered mapping, or raise the captured alias-file error."""
         self._ensure_aliases_readable()
         with alias_input_errors():
-            return () if self._aliases is None else self._aliases.rows
+            return {} if self._aliases is None else self._aliases.aliases
 
     def resolved_aliases(self) -> tuple[ResolvedAliasRow, ...]:
         """Project every authored row against this capture's fixed point.
@@ -266,13 +266,13 @@ class DocumentSetCapture:
         if self._aliases is None:
             return ()
         rows: list[ResolvedAliasRow] = []
-        for row in authored:
+        for alias, value in authored.items():
             try:
-                name = self._aliases.resolve_value(row.alias, self._point)
+                name = self._aliases.resolve_value(alias, self._point)
             except RoleResolutionError as exc:
-                rows.append(ResolvedAliasRow(row.alias, row.value, None, str(exc)))
+                rows.append(ResolvedAliasRow(alias, value, None, str(exc)))
             else:
-                rows.append(ResolvedAliasRow(row.alias, row.value, name))
+                rows.append(ResolvedAliasRow(alias, value, name))
         return tuple(rows)
 
     @property
@@ -412,11 +412,11 @@ class DocumentSetCapture:
 
     def bind_aliases(
         self,
-        rows: tuple[AliasRow, ...],
+        aliases: Mapping[str, AliasValue],
         *,
         alias_error: Exception | None = None,
     ) -> DocumentSetCapture:
-        """Return a fixed capture with its own copy of the authored alias rows.
+        """Return a fixed capture with its own copy of the ordered alias mapping.
 
         Validate syntax/order, not bindings. Empty or missing rows are legal
         until used; reads report RoleResolutionError naming the alias. Use $
@@ -425,7 +425,7 @@ class DocumentSetCapture:
         alias reads; concrete reads remain available. Source faults stay fixed.
         Invalid rows raise without producing a capture.
         """
-        table = build_alias_table(rows)
+        table = build_alias_table(aliases)
         captured = DocumentSetCapture(
             point=self._point,
             library=self._library,

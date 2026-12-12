@@ -43,7 +43,6 @@ from zcu_tools.gui.session.state import DeviceState, DeviceStatus
 from zcu_tools.gui.session.types import SessionEnv
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.resources.entry import ComponentSchema, component_registry
-from zcu_tools.resources.entry.alias_table import AliasRow
 
 from tests.gui._context_reads import capture_focus
 from tests.gui._qt_waits import qt_until
@@ -325,8 +324,8 @@ def global_sources(
             services.session.context.new_point(
                 PointCreateRequest("first", "", CommandOrigin("gui"))
             )
-            services.session.context.apply_alias_rows(
-                (AliasRow("qubit", "Q1"), AliasRow("custom", "Q2")),
+            services.session.context.apply_aliases(
+                {"qubit": "Q1", "custom": "Q2"},
                 point=services.session.context.current_point_label(),
             )
             yield services, state
@@ -364,14 +363,14 @@ def test_reset_aliases_capture_once_for_run(
     services, state = global_sources
     tab_id = services.tab.new_tab("global-source")
     cfg = state.get_tab(tab_id).cfg
-    rows = services.session.context.get_alias_rows(
+    rows = services.session.context.get_aliases(
         point=services.session.context.current_point_label()
     )
     assert cfg.accept().values["gain"] == 10.0
     cfg.reset(aliases={"qubit": "Q2"})
     assert cfg.accept().values["gain"] == 20.0
     assert (
-        services.session.context.get_alias_rows(
+        services.session.context.get_aliases(
             point=services.session.context.current_point_label()
         )
         == rows
@@ -399,8 +398,8 @@ def test_existing_tab_and_run_keep_point_until_reset(
     services.session.context.new_point(
         PointCreateRequest("second", "", CommandOrigin("gui"))
     )
-    services.session.context.apply_alias_rows(
-        (AliasRow("qubit", "Q1"), AliasRow("custom", "Q2")),
+    services.session.context.apply_aliases(
+        {"qubit": "Q1", "custom": "Q2"},
         point=services.session.context.current_point_label(),
     )
     parameters = capture_focus(services.session.context)
@@ -425,8 +424,8 @@ def test_dollar_defaults_keep_text_and_use_fixed_alias_capture_until_reset(
     services, state = global_sources
     tab_id = services.tab.new_tab("global-source")
     cfg = state.get_tab(tab_id).cfg
-    services.session.context.apply_alias_rows(
-        (AliasRow("qubit", "Q2"), AliasRow("custom", "Q1")),
+    services.session.context.apply_aliases(
+        {"qubit": "Q2", "custom": "Q1"},
         point=services.session.context.current_point_label(),
     )
     assert cfg.accept().values["gain"] == 10.0
@@ -448,7 +447,7 @@ def test_reset_target_capture_delivers_displayed_values_to_execution(
     cfg = state.get_tab(tab_id).cfg
     cfg.reset(aliases=None if target is None else {"qubit": target})
     original = cfg.input.data
-    rows = services.session.context.get_alias_rows(
+    rows = services.session.context.get_aliases(
         point=services.session.context.current_point_label()
     )
     admitted: list[RunInputs] = []
@@ -466,7 +465,7 @@ def test_reset_target_capture_delivers_displayed_values_to_execution(
     assert admitted[0].accepted_cfg.values["gain"] == (10.0 if target is None else 20.0)
     assert cfg.input.data == original
     assert (
-        services.session.context.get_alias_rows(
+        services.session.context.get_aliases(
             point=services.session.context.current_point_label()
         )
         == rows
@@ -479,8 +478,8 @@ def test_unbound_alias_reports_named_invalid_input(
     global_sources: tuple[AppServices, State],
 ) -> None:
     services, state = global_sources
-    services.session.context.apply_alias_rows(
-        (AliasRow("qubit", ""), AliasRow("custom", "Q2")),
+    services.session.context.apply_aliases(
+        {"qubit": "", "custom": "Q2"},
         point=services.session.context.current_point_label(),
     )
     tab_id = services.tab.new_tab("global-source")

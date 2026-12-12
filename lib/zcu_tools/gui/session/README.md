@@ -36,9 +36,9 @@ Point 清單只投影 `general.description`。可用性看 `parameters.yaml` 能
 
 ### Alias 的工作焦點
 
-元件與 device 使用同一張[有序 alias 表](../../resources/entry/README.md#global-與-point-alias-表)。`ContextService` 開 entry 時裝 global 表，選取或建立 point 時裝該 point 的表，clear 時清空。不從 global 回退、不自填缺檔、空表或空列。GUI 解析 alias 時不預查 kind 或裝置可用性。`zcu_tools.resources.entry.aliases.AliasValue` 是 rows、YAML、事件、remote 和 Run metadata 共用的值型別。
+元件與 device 使用同一張[有序 alias 表](../../resources/entry/README.md#global-與-point-alias-表)。`ContextService` 開 entry 時裝 global 表，選取或建立 point 時裝該 point 的表，clear 時清空。不從 global 回退、不自填缺檔、空表或空列。GUI 解析 alias 時不預查 kind 或裝置可用性。`zcu_tools.resources.entry.aliases.AliasValue` 是 alias mapping、YAML、事件、remote 和 Run metadata 共用的值型別。
 
-`zcu_tools.resources.entry.alias_table.AliasTable` 擁有[整表語法與查值](../../resources/entry/README.md#aliastable)。GUI 的草稿入口透過 `zcu_tools.gui.session.aliases.build_alias_table` 依原順序驗列。GUI 只將 `AliasSyntaxError` 轉為 `zcu_tools.gui.expected_error.InvalidInputError`，`reason_code="alias_invalid"`。格式、I/O 和查值錯不混入這項轉譯。Measure GUI 和 MCP 沿用相同分類。
+`zcu_tools.resources.entry.alias_table.AliasTable` 擁有[整表語法與查值](../../resources/entry/README.md#aliastable)。GUI 草稿先拒絕重複名稱，再透過 `zcu_tools.gui.session.aliases.build_alias_table` 驗證有序 mapping 的語法。GUI 只將 `AliasSyntaxError` 轉為 `zcu_tools.gui.expected_error.InvalidInputError`，`reason_code="alias_invalid"`。格式、I/O 和查值錯不混入這項轉譯。Measure GUI 和 MCP 沿用相同分類。
 
 Open 或切換時，`zcu_tools.gui.session.aliases.AliasSnapshot.from_read` 接收已驗證表與檔案 revision，不重驗語法。讀到無效內容時，snapshot 保存同次觀察的錯誤及 bytes hash，不阻擋 point 選取或裸參數／library 讀寫。格式錯保留原錯；語法錯保留已轉譯錯誤及原 `AliasSyntaxError` cause。只有 alias 讀取或投影才報該錯。無效表不是有效空表。Reload 或 Apply 成功可安裝修復的表，舊 capture 仍保留原錯。
 
@@ -50,7 +50,7 @@ Open 或切換時，`zcu_tools.gui.session.aliases.AliasSnapshot.from_read` 接�
 
 `zcu_tools.gui.session.adapters.file_watcher.FileWatcher` 用同一 watcher 監看已裝目錄，100 ms 去抖後請 `ContextService` 批次比對 hash。宿主在實際重讀時提供 admission。`flush()` 同步排空去抖；`close()` 解除 timer、目錄監看和 binding 訂閱。`zcu_tools.gui.session.services.file_sync.FileSync` 集中 installed base、disk hash、draft revision 的比對與觀察狀態。Reload 比 installed base，`ContextService.check_file_revision` 比目前 disk。切換 point 清掉舊觀察。安裝後才發 `FILE_CHANGED`，作用中內容另有內容 fact。非法候選只發布 error，未獲 holder admission 只發布 pending，兩者都不換資源或既有 capture。非作用中 global reload 只發 file status，不推進作用中版本。
 
-[read_context](#contextserviceread_context) 與 `ContextService.get_alias_rows` 只讀已安裝文件，不讀候選或繞過 pending。Alias 保存用已安裝 handle，保留缺檔先被外部建立時的 revision 衝突。Inspect 乾淨頁面讀新快取；dirty draft 保留輸入及原 revision，提交仍須通過衝突檢查。
+[read_context](#contextserviceread_context) 與 `ContextService.get_aliases` 只讀已安裝文件，不讀候選或繞過 pending。Alias 保存用已安裝 handle，保留缺檔先被外部建立時的 revision 衝突。Inspect 乾淨頁面讀新快取；dirty draft 保留輸入及原 revision，提交仍須通過衝突檢查。
 
 ### 固定 capture
 
@@ -86,7 +86,7 @@ Preview／Apply 用命令當下作用中文件組。歷史來源不是寫入目�
 
 - `zcu_tools.gui.session.ui.component_tree.ComponentTreeWidget` 經 `ContextControlPort` 讀取與寫入，由 `ContextService` 驗證及提交，widget 不寫磁碟。樹列 Field、Value、Unit、Metadata 和未設值 `(unset)`。Metadata 用 flow YAML 和多行 tooltip 顯示原 opaque mapping。General/ext 獨立，不是元件。Value 就地編輯；父欄未設定時從最淺的未設定祖先寫入巢狀 mapping。Global 編輯不改 point 或 alias 表。唯讀停用 Add；local Add modal 不接 control authority，remote adapter 拒絕 Local 接管，finished 後的晚到 submit 不寫。
 - Modules 使用固定 capture 的 FormEditor。Enter、一般 focus loss、改下拉或勾選時一次 replace 保存 Name 與有效 Spec；停用文字 idle commit。無效值或 local parse error 不寫。成功保表單和焦點，失敗 inline 顯示並留輸入。Delete 先固定 capture 再確認。`zcu_tools.gui.session.library_entry` 的 `open_library_entry`／`new_library_entry` 固定 FormEnv、host 供應的 arb keys 和已載入的 arb key。子項 library key 保持 key；expression 欄位在 result 時求值。`put`／`replace` 交 `LibraryChange` 給 `apply_library_change`，寫到原 target。Writeback 共用建構方式。範本沿公開 `template_input` 的 specialized input model 建 State，Expr／Slot 維持 Form 生成器的解析權責。
-- Aliases 用 `zcu_tools.gui.session.ui.alias_panel.AliasPanel`。Add 空列留在畫面；完成 cell 編輯或 Remove 後，有效列立即由 [apply_alias_rows](#contextserviceapply_alias_rows) 保存。無效列標紅，解析欄唯讀，只投影已安裝表。Value 可輸入 YAML flow list，Apply 後重開保留清單。失敗保留輸入、舊表及舊檔，revision 衝突走 FileBanner 的 Keep／Reload。
+- Aliases 用 `zcu_tools.gui.session.ui.alias_panel.AliasPanel`。Add 空列留在畫面；完成 cell 編輯或 Remove 後，整份有效 mapping 立即由 [apply_aliases](#contextserviceapply_aliases) 保存。重複名稱等無效輸入標紅且不寫檔。解析欄唯讀，只投影已安裝表。Value 可輸入 YAML flow list，保存後重開仍保留清單。失敗保留輸入、舊表及舊檔，revision 衝突走 FileBanner 的 Keep／Reload。
 
 `ModuleEntryForm` 保留開啟時 metadata，包括仍為原 family 的 inline 子 module。普通欄位編輯輸出的 Spec 仍帶 metadata。`metadata()` 回根 metadata 副本；`replace_metadata(mapping)` 整份替換，`set_metadata_key(key, value)` 只改一 key。新條目起始空 metadata，無效值不改草稿。`replace(source, name)` 回 `LibraryChange`，讓 `apply_library_change` 一次提交完整 Spec。
 
@@ -138,7 +138,7 @@ Measure 的預設 `zcu_lab` startup 自存 user cache，依序嘗試 SoC、devic
 
 ### DocumentSetCapture
 
-`zcu_tools.gui.session.parameters.DocumentSetCapture` 是[固定投影](#固定-capture)。`DocumentSetCapture.from_set(documents, target=..., storage=...)` 從已安裝組固定參數與 library。Caller 用 `capture_storage(view)` 從原參數來源取得 storage，再顯式交 factory。`bind_aliases(rows, *, alias_error=None)` 固定當次表和來源錯。`alias_names()` 回所有已綁列的解析結果，保留列和清單順序，略過空列及以空列結尾的單名連結。無表回空 mapping。壞連結或來源故障照常拋出。`lookup`／`lookup_point`／`value` 都支援裸 `$alias`。Load 只用快照的 alias 表和參數解析 `$alias`。
+`zcu_tools.gui.session.parameters.DocumentSetCapture` 是[固定投影](#固定-capture)。`DocumentSetCapture.from_set(documents, target=..., storage=...)` 從已安裝組固定參數與 library。Caller 用 `capture_storage(view)` 從原參數來源取得 storage，再顯式交 factory。`bind_aliases(aliases, *, alias_error=None)` 固定當次有序 alias mapping 和來源錯。`capture.aliases` 回 mapping 副本。`alias_names()` 回所有已綁列的解析結果，保留列和清單順序，略過空列及以空列結尾的單名連結。無表回空 mapping。壞連結或來源故障照常拋出。`lookup`／`lookup_point`／`value` 都支援裸 `$alias`。Load 只用快照的 alias 表和參數解析 `$alias`。
 
 #### DocumentSetCapture.resolved_aliases
 
@@ -150,17 +150,17 @@ Measure 的預設 `zcu_lab` startup 自存 user cache，依序嘗試 SoC、devic
 
 ### ContextService.read_context
 
-`read_context(*, aliases=None, point=None)` 回[已安裝的固定 capture](#固定-capture)。預設讀 global，明示目前 focus label 才讀 point。其他 label 拒絕；EMPTY 報 `FailedPreconditionError(no_context)`。固定 parameters、library、storage 和全表。`aliases={"qubit": "Q2"}` 只覆寫當次具名列，保留 dependent authored links，不改全域 rows、版本或 selection。語法錯走 [GUI 轉譯](#alias-的工作焦點)。
+`read_context(*, aliases=None, point=None)` 回[已安裝的固定 capture](#固定-capture)。預設讀 global，明示目前 focus label 才讀 point。其他 label 拒絕；EMPTY 報 `FailedPreconditionError(no_context)`。固定 parameters、library、storage 和全表。`aliases={"qubit": "Q2"}` 只覆寫當次具名列，保留 dependent authored links，不改已安裝的表、版本或 selection。語法錯走 [GUI 轉譯](#alias-的工作焦點)。
 
 ### ContextService.read_target
 
 `read_target(target)` 開[固定 target](#documentsetref) 當下磁碟的 parameters／library，不讀 aliases，不用已安裝組。回傳的 capture 不綁 alias 表。壞 alias 檔不擋查詢。它不改 selection、版本或事件。
 
-### ContextService.apply_alias_rows
+### ContextService.apply_aliases
 
-`apply_alias_rows(rows, *, point=None)` write-through [工作表](#alias-的工作焦點)。Rows 是 `tuple[AliasRow, ...]`。None 寫 global；只有目前 focus label 才能寫 point，其他 label 在驗證和讀寫前報 `InvalidInputError(point_not_focused)`。未開 entry 先報 `FailedPreconditionError(no_context)`。不暫存 rows、不自動開 entry，也不提供建構初值或 presets；startup 先開 entry，再用 `ctx.context.apply_alias_rows(rows)`。
+`apply_aliases(aliases, *, point=None)` 接收有序的 `Mapping[str, AliasValue]` 並保存 [alias 表](#alias-的工作焦點)。None 寫 global；只有目前 focus label 才能寫 point，其他 label 在驗證和讀寫前報 `InvalidInputError(point_not_focused)`。未開 entry 先報 `FailedPreconditionError(no_context)`。不暫存或提供預設表；startup 先開 entry，再呼叫 `ctx.context.apply_aliases(aliases)`。
 
-`ContextService` 先驗整表，再由 `AliasFile` 原子保存。錯誤保留舊表、版本和舊檔。成功後先安裝表與確切 revision。作用中 rows 改變或修復舊錯時，才推進 context 版本並發布 `AliasesChangedPayload`。同值且舊觀察有效時仍保存與安裝 revision，不加 context 版本，也不發該事件。非作用中的 global 寫入在更新 global 快取與 revision 後發 `EntryDocumentsChangedPayload`，不改焦點、作用中版本或舊 capture。
+`ContextService` 先驗整表，再由 `AliasFile` 原子保存。錯誤保留舊表、版本和舊檔。成功後先安裝表與確切 revision。作用中表的內容或順序改變，或修復舊錯時，推進 context 版本並發布帶有序 mapping 的 `AliasesChangedPayload`。內容和順序相同且舊觀察有效時仍保存與安裝 revision，不加 context 版本，也不發該事件。非作用中的 global 寫入在更新 global 快取與 revision 後發 `EntryDocumentsChangedPayload`，不改焦點、作用中版本或舊 capture。
 
 ### 值來源與 Expression
 

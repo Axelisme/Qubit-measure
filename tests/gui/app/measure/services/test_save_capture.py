@@ -24,7 +24,6 @@ from zcu_tools.gui.session.parameters import DocumentSetCapture
 from zcu_tools.gui.session.services.context import ContextService
 from zcu_tools.gui.session.types import SessionEnv
 from zcu_tools.resources.entry import ResultEntry
-from zcu_tools.resources.entry.alias_table import AliasRow
 from zcu_tools.resources.entry.save_layout import ArtifactKey, SaveLayout
 from zcu_tools.resources.waveform_assets import ArbWaveformDatabase
 
@@ -71,7 +70,7 @@ def session(tmp_path: Path) -> Generator[SaveSession]:
 
 
 def _bound(session: SaveSession) -> DocumentSetCapture:
-    return capture_focus(session.control).bind_aliases((AliasRow("driver", "Q1"),))
+    return capture_focus(session.control).bind_aliases({"driver": "Q1"})
 
 
 def test_storage_and_alias_names_stay_fixed_after_switch(
@@ -81,8 +80,8 @@ def test_storage_and_alias_names_stay_fixed_after_switch(
     session.control.set_parameter(target, "general.description", "original")
     capture = _bound(session)
     session.control.set_parameter(target, "general.description", "edited")
-    session.control.apply_alias_rows(
-        (AliasRow("driver", "Q2"),), point=session.control.current_point_label()
+    session.control.apply_aliases(
+        {"driver": "Q2"}, point=session.control.current_point_label()
     )
     session.entry.new_point("q")
     session.control.use_point("q")

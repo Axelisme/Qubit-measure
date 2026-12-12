@@ -18,7 +18,6 @@ from zcu_tools.resources.context.library import (
     ModuleLibraryDocument,
 )
 from zcu_tools.resources.entry import component_registry, role_registry
-from zcu_tools.resources.entry.alias_table import AliasRow
 from zcu_tools.resources.entry.schema import (
     ComponentSchema,
     ParameterDocument,
@@ -97,9 +96,7 @@ def test_factory_context_has_bound_slots_and_direct_roots_without_expansion() ->
     assert hasattr(form_adapter, "FormContext"), (
         "Missing captured factory reference query"
     )
-    captured = parameters().bind_aliases(
-        (AliasRow("qubit", "Q1"), AliasRow("empty", ""))
-    )
+    captured = parameters().bind_aliases({"qubit": "Q1", "empty": ""})
     ctx = form_adapter.FormContext(captured)
     assert ctx.has("$qubit.module.drive")
     assert ctx.has("Q1.pulses.pi")

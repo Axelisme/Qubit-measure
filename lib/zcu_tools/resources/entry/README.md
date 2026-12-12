@@ -19,12 +19,12 @@
       return entry.documents()
   ```
 
-- **不開檔的程式。** 用 [AliasRow](#aliasrow) 和 [AliasTable](#aliastable) 檢查[有序 alias 表](#global-與-point-alias-表)。
+- **不開檔的程式。** 把有序 mapping 交給 [AliasTable](#aliastable) 驗證 [alias 語法](#global-與-point-alias-表)。
 
   ```python
-  from zcu_tools.resources.entry.alias_table import AliasRow, AliasTable
+  from zcu_tools.resources.entry.alias_table import AliasTable
 
-  table = AliasTable((AliasRow("qubit", "Q1"), AliasRow("resonator", "$qubit.resonator")))
+  table = AliasTable({"qubit": "Q1", "resonator": "$qubit.resonator"})
   ```
 
 ## Learn
@@ -146,17 +146,13 @@ Inherit 和 clone 保留參數值、metadata、`general.ext`、其他未修改�
 
 `AliasReadResult.error` 保留同次讀檔的解碼、格式、結構或語法錯誤。`require_valid()` 回 authored 資料，`require_table()` 回已驗證 AliasTable 的副本。兩者不重驗語法，遇無效觀察都拋原錯。無效 bytes 仍有 SHA-256，不是有效空表。除缺檔外的 I/O 錯直接傳遞。參數與 library 不必消費 alias 錯誤，見 [session 安裝](../../gui/session/README.md#alias-的工作焦點)。
 
-### AliasRow
-
-`AliasRow(alias, value)` 保存[一列 authored binding](#global-與-point-alias-表)。建 row 不驗整表；交給 [AliasTable](#aliastable) 時才檢查順序與語法。
-
 ### AliasTable
 
-`AliasTable(rows=())` 與 `table.replace(rows)` 整批驗證 [alias 語法](#global-與-point-alias-表)。重名、自我引用或引用後列會拋 [AliasSyntaxError](#aliassyntaxerror)，不改舊表。`table.rows` 回有序、可隔離修改的 authored rows。`table.with_override(alias, component)` 回獨立表，原列的位置及依賴它的 authored links 不變，新 alias 加在尾端。不預查元件、kind 或裝置可用性。
+`AliasTable(aliases)` 與 `table.replace(aliases)` 接收有序的 `Mapping[str, AliasValue]`，整批驗證 [alias 語法](#global-與-point-alias-表)。自我引用或引用後列會拋 [AliasSyntaxError](#aliassyntaxerror)，不改舊表。`table.aliases` 回傳保留順序的 mapping 副本。`table.with_override(alias, component)` 回獨立表，保留原 alias 的位置及依賴它的連結，新 alias 加在尾端。不預查元件、kind 或裝置可用性。
 
 `table.resolve_value(alias, point)` 針對固定參數內容解析名稱或有序清單，不判斷元件 kind。`table.resolve(alias, point)` 只取單名，遇清單拒絕，不取首項。Link 只走需要的前列，不展開巢狀清單；list 不能作單名 link root。清單任一元素錯就拒絕整次讀取，保留零起算位置、原值、原因與 cause。`table.names(point)` 捕捉所有已綁名稱，含自訂 alias，略過空列和以空列結尾的單名連結。找不到 alias 時不以同名元件補值。
 
-解析失敗用 [RoleResolutionError](#roleresolutionerror)。訊息指名 `$alias`。缺列時要求在 Aliases 新增，未綁時要求綁定；鏈停在空列時指出那一列。欄位缺失、不是名稱和 kind 不符各有診斷。`reason` 供 caller 比對，例如 `Unknown alias`、`Alias is not bound`。清單內未綁元素另用 `Alias list element is not bound`；領域預設只能對缺列或空 binding 回退，不能對壞元素回退。
+解析失敗用 [RoleResolutionError](#roleresolutionerror)。訊息指名 `$alias`。缺列時要求在 Aliases 新增，未綁時要求綁定；鏈停在空列時指出那一列。欄位缺失或值不是名稱時回報對應錯誤。`reason` 供 caller 比對，例如 `Unknown alias`、`Alias is not bound`。清單內未綁元素另用 `Alias list element is not bound`；領域預設只能對缺列或空 binding 回退，不能對壞元素回退。
 
 ### AliasReference
 

@@ -360,11 +360,9 @@ def _parse_alias_document(raw: object, *, source: Path) -> EntryAliases:
 
 def _alias_table(aliases: EntryAliases) -> "AliasTable":
     # AliasTable uses this module's AliasValue; import after module initialization.
-    from .alias_table import AliasRow, AliasTable
+    from .alias_table import AliasTable
 
-    return AliasTable(
-        [AliasRow(name, value) for name, value in aliases.aliases.items()]
-    )
+    return AliasTable(aliases.aliases)
 
 
 def save_entry_aliases(destination: Path, aliases: EntryAliases) -> DocumentRevision:

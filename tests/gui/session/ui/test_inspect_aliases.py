@@ -28,8 +28,7 @@ from zcu_tools.gui.session.types import SessionEnv
 from zcu_tools.gui.session.ui.inspect_dialog import InspectDialog
 from zcu_tools.gui.widgets import error_colour, mixed_colour
 from zcu_tools.resources.entry import ResultEntry
-from zcu_tools.resources.entry.alias_table import AliasRow
-from zcu_tools.resources.entry.aliases import EntryAliases
+from zcu_tools.resources.entry.aliases import AliasValue, EntryAliases
 from zcu_tools.resources.waveform_assets import ArbWaveformDatabase
 
 from tests.gui._context_reads import capture_focus
@@ -82,8 +81,8 @@ def memory_session(qapp: QApplication, tmp_path: Path) -> Generator[_Session]:
     service.install_entry(entry)
     service.use_point("working")
     control = service
-    control.apply_alias_rows(
-        (AliasRow("qubit", "Q1"), AliasRow("resonator", "$qubit.resonator")),
+    control.apply_aliases(
+        {"qubit": "Q1", "resonator": "$qubit.resonator"},
         point=control.current_point_label(),
     )
     session = _Session(control, bus)
@@ -104,9 +103,7 @@ def entry_session(qapp: QApplication, tmp_path: Path) -> Generator[_Session]:
     entry.new_point("working")
     service.install_entry(entry)
     service.use_point("working")
-    service.apply_alias_rows(
-        (AliasRow("qubit", "Q1"),), point=service.current_point_label()
-    )
+    service.apply_aliases({"qubit": "Q1"}, point=service.current_point_label())
     session = _Session(service, bus, entry, owner=service)
     try:
         yield session
@@ -132,13 +129,13 @@ def resolved_session(qapp: QApplication, tmp_path: Path) -> Generator[_Session]:
     control.add_component(
         "Q1", "fake/drive/a", {"sense": "R1"}, point=control.current_point_label()
     )
-    control.apply_alias_rows(
-        (
-            AliasRow("qubit", "Q1"),
-            AliasRow("resonator", "$qubit.sense"),
-            AliasRow("flux_dev", ""),
-            AliasRow("broken", "$qubit.no_such_field"),
-        ),
+    control.apply_aliases(
+        {
+            "qubit": "Q1",
+            "resonator": "$qubit.sense",
+            "flux_dev": "",
+            "broken": "$qubit.no_such_field",
+        },
         point=control.current_point_label(),
     )
     session = _Session(control, bus, entry)
@@ -211,12 +208,12 @@ def _shown_rows(table: QTableWidget) -> list[tuple[str, str]]:
     ]
 
 
-def _fresh_rows(entry: ResultEntry) -> tuple[AliasRow, ...]:
+def _fresh_aliases(entry: ResultEntry) -> dict[str, AliasValue]:
     """Reopen entry in a new owner, reading only its saved aliases.yaml."""
     fresh = _service(BaseEventBus())
     fresh.install_entry(entry)
     fresh.use_point("working")
-    return fresh.get_alias_rows(point=fresh.current_point_label())
+    return fresh.get_aliases(point=fresh.current_point_label())
 
 
 def test_alias_cell_completion_add_and_remove_write_through(
@@ -231,31 +228,58 @@ def test_alias_cell_completion_add_and_remove_write_through(
         / "aliases-cell-written.png"
     )
     assert ui.observe(object_name="inspect.saved").text.startswith("Saved")
-    assert _fresh_rows(entry_session.entry) == (AliasRow("qubit", "Q2"),)
+    assert _fresh_aliases(entry_session.entry) == {"qubit": "Q2"}
     ui.click(object_name="inspect.aliases.add")
     ui.screenshot(
         Path(os.environ.get("INSPECT_IMPLICIT_EVIDENCE", str(tmp_path)))
         / "aliases-empty-new-row.png"
     )
     assert len(ui.table_rows(object_name="inspect.aliases.table")) == 2
-    assert _fresh_rows(entry_session.entry) == (AliasRow("qubit", "Q2"),)
+    assert _fresh_aliases(entry_session.entry) == {"qubit": "Q2"}
     ui.type_text("spare")
     ui.press_key(Qt.Key.Key_Return)
     ui.screenshot(
         Path(os.environ.get("INSPECT_IMPLICIT_EVIDENCE", str(tmp_path)))
         / "aliases-new-row-complete.png"
     )
-    assert _fresh_rows(entry_session.entry) == (
-        AliasRow("qubit", "Q2"),
-        AliasRow("spare", ""),
-    )
+    assert list(_fresh_aliases(entry_session.entry).items()) == [
+        ("qubit", "Q2"),
+        ("spare", ""),
+    ]
     ui.select_table_row("spare", object_name="inspect.aliases.table")
     ui.click(object_name="inspect.aliases.remove")
     ui.screenshot(
         Path(os.environ.get("INSPECT_IMPLICIT_EVIDENCE", str(tmp_path)))
         / "aliases-row-removed.png"
     )
-    assert _fresh_rows(entry_session.entry) == (AliasRow("qubit", "Q2"),)
+    assert _fresh_aliases(entry_session.entry) == {"qubit": "Q2"}
+
+
+def test_duplicate_alias_keeps_draft_without_saving(
+    entry_session: _Session, tmp_path: Path
+) -> None:
+    entry = entry_session.entry
+    assert entry is not None
+    alias_path = entry.result_path / "points" / "working" / "aliases.yaml"
+    original = alias_path.read_bytes()
+    ui = ComponentDriver(_open(entry_session))
+    evidence = Path(os.environ.get("INSPECT_IMPLICIT_EVIDENCE", str(tmp_path)))
+    ui.select_tab("Aliases")
+    ui.screenshot(evidence / "aliases-duplicate-01-installed.png")
+    ui.click(object_name="inspect.aliases.add")
+    ui.type_text("qubit")
+    ui.press_key(Qt.Key.Key_Return)
+    ui.screenshot(evidence / "aliases-duplicate-02-rejected.png")
+
+    error = ui.observe(object_name="inspect.aliases.error")
+    assert error.visible and "duplicate alias 'qubit'" in error.text.lower()
+    assert [
+        row.columns[:2] for row in ui.table_rows(object_name="inspect.aliases.table")
+    ] == [
+        ("qubit", "Q1"),
+        ("qubit", ""),
+    ]
+    assert alias_path.read_bytes() == original
 
 
 def test_external_point_switch_clears_saved_hint(entry_session, tmp_path: Path) -> None:
@@ -374,7 +398,7 @@ def test_invalid_cell_is_red_without_writing_and_repair_commits(
     )
     assert ui.observe(object_name="inspect.aliases.error").text
     assert ui.table_rows(object_name="inspect.aliases.table")[0].tooltips[1]
-    assert _fresh_rows(entry_session.entry) == (AliasRow("qubit", "Q1"),)
+    assert _fresh_aliases(entry_session.entry) == {"qubit": "Q1"}
     ui.edit_table_value(
         "$missing.field", "Q2", object_name="inspect.aliases.table", column="Value"
     )
@@ -383,7 +407,7 @@ def test_invalid_cell_is_red_without_writing_and_repair_commits(
         / "aliases-repaired.png"
     )
     assert ui.observe(object_name="inspect.aliases.error").text == ""
-    assert _fresh_rows(entry_session.entry) == (AliasRow("qubit", "Q2"),)
+    assert _fresh_aliases(entry_session.entry) == {"qubit": "Q2"}
 
 
 def test_point_switch_discards_invalid_alias_input(
@@ -402,7 +426,7 @@ def test_point_switch_discards_invalid_alias_input(
         / "aliases-switch-discards-invalid.png"
     )
     assert ui.table_rows(object_name="inspect.aliases.table") == ()
-    assert _fresh_rows(entry_session.entry) == (AliasRow("qubit", "Q1"),)
+    assert _fresh_aliases(entry_session.entry) == {"qubit": "Q1"}
     ui.click("Close")
 
 
@@ -425,12 +449,9 @@ def test_each_invalid_alias_row_is_marked(memory_session, tmp_path: Path) -> Non
     rows = ui.table_rows(object_name="inspect.aliases.table")
     assert rows[0].tooltips[1]
     assert rows[1].tooltips[1]
-    assert memory_session.control.get_alias_rows(
+    assert memory_session.control.get_aliases(
         point=memory_session.control.current_point_label()
-    ) == (
-        AliasRow("qubit", "Q1"),
-        AliasRow("resonator", "$qubit.resonator"),
-    )
+    ) == {"qubit": "Q1", "resonator": "$qubit.resonator"}
 
 
 def test_edit_saves_to_the_opened_entry(entry_session) -> None:
@@ -438,10 +459,10 @@ def test_edit_saves_to_the_opened_entry(entry_session) -> None:
     assert entry is not None
     page = _aliases_page(_open(entry_session))
     _cell(_table(page), 0, 1).setText("Q2")
-    assert _fresh_rows(entry) == (AliasRow("qubit", "Q2"),)
-    assert entry_session.control.get_alias_rows(
+    assert _fresh_aliases(entry) == {"qubit": "Q2"}
+    assert entry_session.control.get_aliases(
         point=entry_session.control.current_point_label()
-    ) == (AliasRow("qubit", "Q2"),)
+    ) == {"qubit": "Q2"}
 
 
 def test_storage_error_keeps_draft_and_installed_table_for_retry(
@@ -458,9 +479,7 @@ def test_storage_error_keeps_draft_and_installed_table_for_retry(
     blocker.unlink()
     blocker.mkdir()
     value.setText("Q2")
-    assert control.get_alias_rows(point=control.current_point_label()) == (
-        AliasRow("qubit", "Q1"),
-    )
+    assert control.get_aliases(point=control.current_point_label()) == {"qubit": "Q1"}
     assert _error(page)
     assert value.text() == "Q2"
 
@@ -469,11 +488,9 @@ def test_storage_error_keeps_draft_and_installed_table_for_retry(
     blocker.write_bytes(original)
     value.setText("Q3")
     value.setText("Q2")
-    assert control.get_alias_rows(point=control.current_point_label()) == (
-        AliasRow("qubit", "Q2"),
-    )
+    assert control.get_aliases(point=control.current_point_label()) == {"qubit": "Q2"}
     assert _error(page) == ""
-    assert _fresh_rows(entry) == (AliasRow("qubit", "Q2"),)
+    assert _fresh_aliases(entry) == {"qubit": "Q2"}
 
 
 def test_resolution_column_shows_owner_projection_and_read_only_cells(
@@ -538,9 +555,7 @@ def test_read_only_locks_alias_writes_but_keeps_the_table_readable(
         assert _button(page, name).isEnabled(), name
     assert table.editTriggers() != QAbstractItemView.EditTrigger.NoEditTriggers
     _cell(table, 0, 1).setText("Q2")
-    assert control.get_alias_rows(point=control.current_point_label())[0] == AliasRow(
-        "qubit", "Q2"
-    )
+    assert control.get_aliases(point=control.current_point_label())["qubit"] == "Q2"
 
 
 def test_alias_resolution_error_uses_table_theme(resolved_session, window_palette):

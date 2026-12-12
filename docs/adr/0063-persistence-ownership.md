@@ -114,16 +114,17 @@ Run／Load／Analyze／PostAnalyze 及 Save 共用 [SaveService planner](../../l
 
 ### Global 與 point alias 表
 
-**規則。** Global 與各 point 保存各自的 authored alias 表，和參數、library 並列。選 point 時整組換入，不逐名稱回退 global。Alias 表保存工作焦點，parameters 保存元件事實。`resources.entry` 擁有 `AliasValue = str | list[str]`、檔案表示、`AliasTable` 與 `AliasRow`。`AliasTable` 驗證有序表的語法與只指向前列的 `$alias.field` link，並在使用時解析 alias。語法錯誤拋出 `AliasSyntaxError`，它繼承 `ValueError`。`gui.session` 入口將該錯誤轉為 `InvalidInputError(alias_invalid)`。GUI Run 與 workflow 用 `DocumentSetCapture.alias_names()` 固定當次 alias 解析結果。Run snapshot 與 acquired 保存名稱或有序清單，歷史讀取不重展 live 表。`StorageBinding` 只代表持久化能力，不帶 alias。Experiment 與前端向下引用資源型別，不讓 resources 依賴 session，見 C8、C9。
+**規則。** Global 與各 point 保存各自的 authored alias 表，和參數、library 並列。選 point 時整組換入，不逐名稱回退 global。Alias 表保存工作焦點，parameters 保存元件事實。Alias 作者資料一律用有序 mapping `alias → AliasValue` 表示，`AliasValue` 是 `str | list[str]`。`resources.entry` 擁有檔案表示與 `AliasTable`。`AliasTable` 驗證 mapping 的語法與只指向前列的 `$alias.field` 連結，並在使用時解析 alias。`AliasReference` 統一拆解 `$alias[.path]`。語法錯誤拋出 `AliasSyntaxError`，它繼承 `ValueError`。`gui.session` 入口將該錯誤轉為 `InvalidInputError(alias_invalid)`。GUI Run 與 workflow 用 `DocumentSetCapture.alias_names()` 固定當次 alias 解析結果。Run snapshot 與 acquired 保存名稱或有序清單，歷史讀取不重展 live 表。`StorageBinding` 只代表持久化能力，不帶 alias。Experiment 與前端向下引用資源型別，不讓 resources 依賴 session，見 C8、C9。
 
 **例子。** `participants: [Q3, Q1]` 記本次參與順序，無須改元件 schema。新 point 預設 inherit global 三檔，library 走 `copy_library`。Empty 只建最小有效參數文件；clone 只複製指定來源 point 的文件，來源缺 library 或 aliases，目的也缺。此後各組獨立。
 
 **邊界。** 缺 library 或 aliases 當空，revision 為 None，讀不建檔，首次明確編輯才建；session 編輯若遇外部先建檔，報 revision 衝突不覆寫。缺參數文件仍報錯。Clone 必須給來源，其他模式禁止給。空清單與空字串都未綁。`AliasTable` 在缺列、未綁或壞資料時指名 alias。解析不得略過壞元素或擅取首項；只接受單名的 caller 遇清單拒絕。存表不檢查設備可用性、不換成 tone index。檔名、YAML 清單形狀、`zcu.aliases` 1.0 與 forward-minor 契約見 [entry alias owner](../../lib/zcu_tools/resources/entry/README.md#global-與-point-alias-表)。嚴格讀寫失敗不退 preset。
 
-`resources.entry.aliases` 在解碼 `aliases.yaml` 與 entry template 的 alias 段時呼叫 `AliasTable` 驗證語法。Template 無效就拒絕載入；alias 檔的 `AliasReadResult` 固定同次讀檔的表或原始錯誤，以及 bytes revision。壞 aliases 不擋參數或 library，實際使用或投影才報錯，無效不是空表。GUI 使用同次觀察的表，不重讀或補驗；修復後的新 capture 不改舊 capture。Entry writer 驗證整表語法才寫檔，無效時保留原 bytes。`apply_alias_rows` 在 entry owner 成功原子替換後才安裝表與發布 fact。None 寫 global；label 只可寫目前 focus 的 point，否則拒絕 `InvalidInputError(point_not_focused)`。未開 entry 報 `FailedPreconditionError(no_context)`，不暫存或自動打開；startup 先開 entry，再經同一入口，不提供 memory-only alias 初值或 presets。Inspect 可在 point focus 時改 global，不改作用中文件組或舊 capture。編輯失敗保留輸入、舊表與舊檔，關閉不撤回已保存內容。Open／Refresh／Reset 捕捉當時使用的表，不自填空列；切回 Global 使用 global 表。舊 Run 的 Analyze／Writeback／Save 保留原 capture 作來源。單檔保存不承諾跨檔、多 writer merge 或掉電恢復，revision 與衝突見 [[0081]]。
+`resources.entry.aliases` 在解碼 `aliases.yaml` 與 entry template 的 alias 段時呼叫 `AliasTable` 驗證語法。Template 無效就拒絕載入；alias 檔的 `AliasReadResult` 固定同次讀檔的表或原始錯誤，以及 bytes revision。壞 aliases 不擋參數或 library，實際使用或投影才報錯，無效不是空表。GUI 使用同次觀察的表，不重讀或補驗；修復後的新 capture 不改舊 capture。Entry writer 驗證整表語法才寫檔，無效時保留原 bytes。`apply_aliases` 接收有序 mapping，在 entry owner 成功原子替換後才安裝表與發布 fact。Inspect 草稿可暫時有重複名稱，因此由 Inspect 在提交 mapping 前拒絕重名，保留草稿及原檔。None 寫 global；label 只可寫目前 focus 的 point，否則拒絕 `InvalidInputError(point_not_focused)`。未開 entry 報 `FailedPreconditionError(no_context)`，不暫存或自動打開；startup 先開 entry，再經同一入口，不提供 memory-only alias 初值或 presets。Inspect 可在 point focus 時改 global，不改作用中文件組或舊 capture。編輯失敗保留輸入、舊表與舊檔，關閉不撤回已保存內容。Open／Refresh／Reset 捕捉當時使用的表，不自填空列；切回 Global 使用 global 表。舊 Run 的 Analyze／Writeback／Save 保留原 capture 作來源。單檔保存不承諾跨檔、多 writer merge 或掉電恢復，revision 與衝突見 [[0081]]。
 
 **否決的選項。**
 
+- 同時保留列清單與 mapping 作為作者資料。兩種表示需要互轉，只有 GUI 草稿在提交前需要容納重名列。
 - 由 `gui.session` 保留 alias 語法檢查。Notebook 儲存 alias 時不能依賴 GUI，便無法與 GUI 共用同一套規則。
 - 搬移語法 owner 時一併改成原地 refresh。這會改變重讀的候選准入行為；是否改用原地 refresh 另行決定。
 

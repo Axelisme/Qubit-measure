@@ -1,8 +1,8 @@
-"""Validate ordered alias rows and read them against a fixed point snapshot."""
+"""Validate ordered alias mappings and resolve them against a fixed point."""
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -22,22 +22,6 @@ if TYPE_CHECKING:
     from zcu_tools.resources.entry.schema import ParameterContent, ParameterDocument
 
 
-@dataclass(frozen=True)
-class AliasRow:
-    """One authored row in the ordered global alias table.
-
-    alias is a public identifier, such as qubit or resonator. value is a
-    concrete component or device identifier, an empty string for unbound, or a
-    dotted reference beginning with $, such as $qubit.resonator. An ordered
-    list accepts nonempty names or such references; [] is unbound. References
-    may name only an earlier row. AliasTable validates values and ordering as
-    one batch; constructing a row alone does not validate a table.
-    """
-
-    alias: str
-    value: AliasValue
-
-
 # ADR-0063: global and point aliases share ordered syntax, with no scope fallback.
 class AliasTable:
     """Own an ordered in-memory table; read links only when an alias is used.
@@ -49,11 +33,11 @@ class AliasTable:
     persistence, default policy or event publication belongs to this owner.
     """
 
-    def __init__(self, rows: Sequence[AliasRow] = ()) -> None:
-        """Install validated rows in order; duplicate or invalid rows raise."""
-        self._rows: tuple[AliasRow, ...] = ()
+    def __init__(self, aliases: Mapping[str, AliasValue] = {}) -> None:
+        """Copy the ordered alias mapping; invalid syntax raises AliasSyntaxError."""
+        self._aliases: dict[str, AliasValue] = {}
         self._stored: YamlValue = None
-        self.replace(rows)
+        self.replace(aliases)
 
     @classmethod
     def from_content(cls, content: YamlValue) -> AliasTable:
@@ -66,9 +50,7 @@ class AliasTable:
         """Copy captured authored content without validating unused stored rows."""
         if self._stored is not None:
             return deepcopy(self._stored)
-        return TypeAdapter(YamlValue).validate_python(
-            {row.alias: row.value for row in self._rows}
-        )
+        return TypeAdapter(YamlValue).validate_python(self._aliases)
 
     def _stored_table(self, alias: str | None) -> AliasTable:
         raw = self._stored
@@ -91,42 +73,46 @@ class AliasTable:
                 )
                 if reference is not None:
                     references.append(reference)
-            return _LinkStep(AliasRow(name, value), tuple(references))
+            return _LinkStep(name, value, tuple(references))
 
         roots = keys if alias is None else [alias]
-        selected = {step.row.alias: step.row for step in _walk_links(roots, read_step)}
-        return AliasTable(tuple(selected[key] for key in keys if key in selected))
+        selected = {step.alias: step.value for step in _walk_links(roots, read_step)}
+        return AliasTable({key: selected[key] for key in keys if key in selected})
 
     @property
-    def rows(self) -> tuple[AliasRow, ...]:
-        """Return detached authored rows, including ordered lists and $ references."""
-        if self._stored is not None:
-            return self._stored_table(None).rows
-        return deepcopy(self._rows)
+    def aliases(self) -> dict[str, AliasValue]:
+        """Return a detached ordered copy, including lists and authored $ links.
 
-    def replace(self, rows: Sequence[AliasRow]) -> None:
-        """Atomically replace all rows after syntax and backward-link checks.
+        For a stored table, validate all stored bindings first.
+        """
+        if self._stored is not None:
+            return self._stored_table(None).aliases
+        return deepcopy(self._aliases)
+
+    def replace(self, aliases: Mapping[str, AliasValue]) -> None:
+        """Atomically replace the mapping after syntax and backward-link checks.
 
         Names and dotted reference segments must be public identifiers. Empty
         strings and lists are unbound. Nonempty lists preserve element order;
         each element must be a nonempty name or backward $ link.
         A $ reference needs an alias and at least one field;
         it may refer only to a preceding row. Concrete names are not checked
-        against point or device catalogs; replacing rows needs no snapshot.
-        Raises AliasSyntaxError without modifying the old rows.
+        against point or device catalogs; replacing aliases needs no snapshot.
+        Raises AliasSyntaxError without modifying the old table.
         """
-        candidate = deepcopy(tuple(rows))
+        candidate = deepcopy(dict(aliases))
         preceding: set[str] = set()
-        for row in candidate:
-            if not is_public_identifier(row.alias) or row.alias in preceding:
-                raise AliasSyntaxError(f"Invalid or duplicate alias {row.alias!r}")
-            values = [row.value] if isinstance(row.value, str) else row.value
+        for alias, binding in candidate.items():
+            if not is_public_identifier(alias):
+                # Keep the published diagnostic for invalid names unchanged.
+                raise AliasSyntaxError(f"Invalid or duplicate alias {alias!r}")
+            values = [binding] if isinstance(binding, str) else binding
             for value in values:
                 _validate_binding(
-                    row.alias, value, preceding, allow_empty=isinstance(row.value, str)
+                    alias, value, preceding, allow_empty=isinstance(binding, str)
                 )
-            preceding.add(row.alias)
-        self._rows = candidate
+            preceding.add(alias)
+        self._aliases = candidate
 
     def with_override(self, alias: str, component: str) -> AliasTable:
         """Return an independent one-use table with this concrete binding.
@@ -141,13 +127,7 @@ class AliasTable:
             raise AliasSyntaxError(
                 "A temporary target must be a nonempty component identifier"
             )
-        rows = [
-            AliasRow(row.alias, component) if row.alias == alias else row
-            for row in self._rows
-        ]
-        if not any(row.alias == alias for row in self._rows):
-            rows.append(AliasRow(alias, component))
-        return AliasTable(rows)
+        return AliasTable({**self._aliases, alias: component})
 
     def resolve(
         self,
@@ -166,8 +146,8 @@ class AliasTable:
         Its reason stays "Unknown alias" or "Alias is not bound" for those two
         cases. No same-named concrete component substitutes for an alias.
         """
-        row = next((row for row in self._rows if row.alias == alias), None)
-        if row is not None and isinstance(row.value, list) and row.value:
+        value = self._aliases.get(alias)
+        if isinstance(value, list) and value:
             raise _list_error(alias)
         name = self.resolve_value(alias, point)
         if isinstance(name, list):
@@ -193,7 +173,7 @@ class AliasTable:
             return self._stored_table(alias).resolve_value(alias, point)
         name = self._resolve_name(alias, point)
         if name is None:
-            root = self._link_chain(alias)[-1].row.alias
+            root = self._link_chain(alias)[-1].alias
             message = (
                 f"${alias} is not bound: bind it in Aliases"
                 if root == alias
@@ -217,10 +197,10 @@ class AliasTable:
         if self._stored is not None:
             return self._stored_table(None).names(point)
         names: dict[str, AliasValue] = {}
-        for row in self._rows:
-            name = self._resolve_name(row.alias, point)
+        for alias in self._aliases:
+            name = self._resolve_name(alias, point)
             if name is not None:
-                names[row.alias] = name
+                names[alias] = name
         return names
 
     def _resolve_name(
@@ -228,7 +208,7 @@ class AliasTable:
         alias: str,
         point: ParameterDocument | ParameterContent,
     ) -> AliasValue | None:
-        if all(row.alias != alias for row in self._rows):
+        if alias not in self._aliases:
             raise RoleResolutionError(
                 alias,
                 None,
@@ -236,12 +216,12 @@ class AliasTable:
                 "Unknown alias",
                 message=f"${alias} is not defined: add it in Aliases",
             )
-        row = next(row for row in self._rows if row.alias == alias)
-        if not row.value:
+        binding = self._aliases[alias]
+        if not binding:
             return None
-        if isinstance(row.value, list):
+        if isinstance(binding, list):
             names: list[str] = []
-            for index, value in enumerate(row.value):
+            for index, value in enumerate(binding):
                 try:
                     name = self._scalar_name(alias, point, value=value)
                 except RoleResolutionError as error:
@@ -262,7 +242,7 @@ class AliasTable:
                     )
                 names.append(name)
             return names
-        return self._scalar_name(alias, point, value=row.value)
+        return self._scalar_name(alias, point, value=binding)
 
     def _scalar_name(
         self,
@@ -272,7 +252,7 @@ class AliasTable:
         value: str,
     ) -> str | None:
         chain = self._link_chain(alias, value=value)
-        name = chain[-1].row.value
+        name = chain[-1].value
         if isinstance(name, list):
             if not name:
                 return None
@@ -281,7 +261,7 @@ class AliasTable:
             return None
         # Read each link's field outward, from the root's name back to alias.
         for link in reversed(chain[:-1]):
-            referring_alias = link.row.alias
+            referring_alias = link.alias
             suffix = link.references[0].path
             try:
                 target = document_value(point, f"{name}.{suffix}")
@@ -314,24 +294,22 @@ class AliasTable:
         Every step except the last has exactly one link to the next row. A
         concrete name, an empty binding or a list ends the chain.
         """
-        rows = {row.alias: row for row in self._rows}
 
         def read_step(name: str) -> _LinkStep:
-            row = (
-                AliasRow(alias, value)
-                if name == alias and value is not None
-                else rows[name]
+            binding = (
+                value if name == alias and value is not None else self._aliases[name]
             )
-            if isinstance(row.value, str) and row.value.startswith("$"):
-                return _LinkStep(row, (AliasReference.parse(row.value),))
-            return _LinkStep(row, ())
+            if isinstance(binding, str) and binding.startswith("$"):
+                return _LinkStep(name, binding, (AliasReference.parse(binding),))
+            return _LinkStep(name, binding, ())
 
         return tuple(_walk_links([alias], read_step))
 
 
 @dataclass(frozen=True)
 class _LinkStep:
-    row: AliasRow
+    alias: str
+    value: AliasValue
     references: tuple[AliasReference, ...]
 
 

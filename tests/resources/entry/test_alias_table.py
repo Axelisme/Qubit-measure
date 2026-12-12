@@ -2,7 +2,8 @@
 
 import pytest
 from zcu_tools.resources.entry import ComponentSchema, RoleResolutionError
-from zcu_tools.resources.entry.alias_table import AliasRow, AliasTable
+from zcu_tools.resources.entry.alias_table import AliasTable
+from zcu_tools.resources.entry.aliases import AliasValue
 from zcu_tools.resources.entry.errors import AliasSyntaxError
 from zcu_tools.resources.entry.schema import (
     ParameterDocument,
@@ -14,7 +15,7 @@ def test_invalid_alias_syntax_is_a_resources_value_error() -> None:
     with pytest.raises(
         ValueError, match="Alias 'qubit' must reference an earlier row's field"
     ) as caught:
-        AliasTable((AliasRow("qubit", "$qubit.partner"),))
+        AliasTable({"qubit": "$qubit.partner"})
 
     assert isinstance(caught.value, AliasSyntaxError)
 
@@ -44,7 +45,7 @@ def point() -> ParameterDocument:
     )
 
 
-def list_table(rows: tuple[AliasRow, ...]) -> AliasTable:
+def list_table(rows: dict[str, AliasValue]) -> AliasTable:
     """Lists are authored alias values, not malformed scalar inputs."""
     try:
         return AliasTable(rows)
@@ -55,29 +56,22 @@ def list_table(rows: tuple[AliasRow, ...]) -> AliasTable:
 def test_ordered_list_resolves_links_and_scalar_reads_refuse_it(
     point: ParameterDocument,
 ) -> None:
-    table = list_table(
-        (
-            AliasRow("qubit", "Q1"),
-            AliasRow("participants", ["$qubit.partner", "Q2"]),
-        )
-    )
+    table = list_table({"qubit": "Q1", "participants": ["$qubit.partner", "Q2"]})
     assert table.names(point) == {"qubit": "Q1", "participants": ["R1", "Q2"]}
     with pytest.raises(RoleResolutionError, match="list"):
         table.resolve("participants", point)
-    assert table.rows[1].value == ["$qubit.partner", "Q2"]
+    assert table.aliases["participants"] == ["$qubit.partner", "Q2"]
 
 
 def test_empty_list_is_unbound_and_list_elements_do_not_fallback(
     point: ParameterDocument,
 ) -> None:
-    table = list_table((AliasRow("participants", []),))
+    table = list_table({"participants": []})
     assert table.names(point) == {}
     with pytest.raises(RoleResolutionError, match="not bound") as empty:
         table.resolve("participants", point)
     assert empty.value.reason == "Alias is not bound"
-    table.replace(
-        (AliasRow("unbound", ""), AliasRow("participants", ["$unbound.partner", "Q2"]))
-    )
+    table.replace({"unbound": "", "participants": ["$unbound.partner", "Q2"]})
     with pytest.raises(RoleResolutionError, match="unbound") as element:
         table.names(point)
     assert element.value.reason == "Alias list element is not bound"
@@ -89,26 +83,24 @@ def test_empty_list_is_unbound_and_list_elements_do_not_fallback(
 def test_invalid_list_replacement_is_atomic(
     point: ParameterDocument, value: list[str]
 ) -> None:
-    table = list_table((AliasRow("participants", ["Q2", "Q1"]),))
+    table = list_table({"participants": ["Q2", "Q1"]})
     with pytest.raises(AliasSyntaxError):
-        table.replace((AliasRow("participants", value),))
+        table.replace({"participants": value})
     assert table.names(point) == {"participants": ["Q2", "Q1"]}
 
 
 def test_alias_lists_are_detached_on_install_and_read(point: ParameterDocument) -> None:
     value = ["Q2", "Q1"]
-    table = list_table((AliasRow("participants", value),))
+    table = list_table({"participants": value})
     value.clear()
-    shown = table.rows[0].value
+    shown = table.aliases["participants"]
     if isinstance(shown, list):
         shown.clear()
     assert table.names(point) == {"participants": ["Q2", "Q1"]}
 
 
 def test_list_cannot_be_used_as_a_scalar_link_root(point: ParameterDocument) -> None:
-    table = list_table(
-        (AliasRow("participants", ["Q1"]), AliasRow("sense", "$participants.partner"))
-    )
+    table = list_table({"participants": ["Q1"], "sense": "$participants.partner"})
     with pytest.raises(RoleResolutionError, match="list"):
         table.resolve("sense", point)
 
@@ -123,9 +115,7 @@ def test_global_alias_links_resolve_against_the_fixed_component_snapshot() -> No
             "Q2": LinkedComponent(kind="qubit/fluxonium", frequency=4.0),
         },
     )
-    table = AliasTable(
-        (AliasRow("resonator", "R1"), AliasRow("qubit", "$resonator.partner"))
-    )
+    table = AliasTable({"resonator": "R1", "qubit": "$resonator.partner"})
     assert table.resolve("qubit", global_document) == "Q2"
     assert table.names(global_document) == {"resonator": "R1", "qubit": "Q2"}
 
@@ -134,40 +124,42 @@ def test_links_follow_changed_earlier_rows_without_expanding_authored_values(
     point: ParameterDocument,
 ) -> None:
     table = AliasTable(
-        (
-            AliasRow("qubit", "Q1"),
-            AliasRow("resonator", "$qubit.partner"),
-            AliasRow("amplifier", "$resonator.partner"),
-        )
+        {
+            "qubit": "Q1",
+            "resonator": "$qubit.partner",
+            "amplifier": "$resonator.partner",
+        }
     )
     assert table.resolve("amplifier", point) == "A1"
-    table.replace((AliasRow("qubit", "Q2"), *table.rows[1:]))
+    table.replace({**table.aliases, "qubit": "Q2"})
     assert table.resolve("resonator", point) == "R2"
     assert table.resolve("amplifier", point) == "A2"
-    assert table.rows[1].value == "$qubit.partner"
-    assert table.rows[2].value == "$resonator.partner"
+    assert list(table.aliases.items()) == [
+        ("qubit", "Q2"),
+        ("resonator", "$qubit.partner"),
+        ("amplifier", "$resonator.partner"),
+    ]
 
 
 @pytest.mark.parametrize(
     "rows",
     [
-        (AliasRow("qubit", "$qubit.partner"),),
-        (AliasRow("resonator", "$qubit.partner"), AliasRow("qubit", "Q1")),
-        (AliasRow("qubit", "Q1"), AliasRow("qubit", "Q2")),
-        (AliasRow("qubit", "Q1"), AliasRow("resonator", "$missing.partner")),
-        (AliasRow("qubit", "Q1"), AliasRow("resonator", "$qubit")),
-        (AliasRow("qubit", "Q1"), AliasRow("resonator", "$qubit..partner")),
-        (AliasRow("_private", "Q1"),),
-        (AliasRow("qubit", "Q1.partner"),),
+        {"qubit": "$qubit.partner"},
+        {"resonator": "$qubit.partner", "qubit": "Q1"},
+        {"qubit": "Q1", "resonator": "$missing.partner"},
+        {"qubit": "Q1", "resonator": "$qubit"},
+        {"qubit": "Q1", "resonator": "$qubit..partner"},
+        {"_private": "Q1"},
+        {"qubit": "Q1.partner"},
     ],
 )
 def test_invalid_replacements_preserve_the_complete_old_table(
-    point: ParameterDocument, rows: tuple[AliasRow, ...]
+    point: ParameterDocument, rows: dict[str, AliasValue]
 ) -> None:
-    table = AliasTable((AliasRow("qubit", "Q1"),))
+    table = AliasTable({"qubit": "Q1"})
     with pytest.raises(AliasSyntaxError):
         table.replace(rows)
-    assert table.rows == (AliasRow("qubit", "Q1"),)
+    assert table.aliases == {"qubit": "Q1"}
     assert table.resolve("qubit", point) == "Q1"
 
 
@@ -189,13 +181,7 @@ def test_stored_list_selects_its_link_dependencies_without_validating_other_rows
 def test_unused_unbound_or_bad_rows_do_not_prevent_other_alias_reads(
     point: ParameterDocument,
 ) -> None:
-    table = AliasTable(
-        (
-            AliasRow("unbound", ""),
-            AliasRow("qubit", "Q1"),
-            AliasRow("resonator", "$qubit.partner"),
-        )
-    )
+    table = AliasTable({"unbound": "", "qubit": "Q1", "resonator": "$qubit.partner"})
     assert table.resolve("resonator", point) == "R1"
     with pytest.raises(RoleResolutionError, match="unbound"):
         table.resolve("unbound", point)
@@ -204,7 +190,7 @@ def test_unused_unbound_or_bad_rows_do_not_prevent_other_alias_reads(
 def test_unbound_alias_never_falls_back_to_a_same_named_component(
     point: ParameterDocument,
 ) -> None:
-    table = AliasTable((AliasRow("qubit", ""), AliasRow("resonator", "$qubit.partner")))
+    table = AliasTable({"qubit": "", "resonator": "$qubit.partner"})
     assert table.names(point) == {}
     with pytest.raises(RoleResolutionError) as caught:
         table.resolve("resonator", point)
@@ -221,9 +207,7 @@ def test_invalid_link_targets_are_explicit_not_unbound(
     point.components["Q1"] = LinkedComponent(
         kind="qubit/test", frequency=4.0, partner=partner
     )
-    table = AliasTable(
-        (AliasRow("qubit", "Q1"), AliasRow("resonator", "$qubit.partner"))
-    )
+    table = AliasTable({"qubit": "Q1", "resonator": "$qubit.partner"})
     with pytest.raises(RoleResolutionError) as caught:
         table.names(point)
     assert caught.value.role == "resonator"
@@ -232,9 +216,7 @@ def test_invalid_link_targets_are_explicit_not_unbound(
 def test_missing_link_field_reports_the_requested_alias(
     point: ParameterDocument,
 ) -> None:
-    table = AliasTable(
-        (AliasRow("qubit", "Q1"), AliasRow("resonator", "$qubit.absent"))
-    )
+    table = AliasTable({"qubit": "Q1", "resonator": "$qubit.absent"})
     with pytest.raises(RoleResolutionError) as unreadable:
         table.resolve("resonator", point)
     assert unreadable.value.role == "resonator"
@@ -244,7 +226,7 @@ def test_missing_link_field_reports_the_requested_alias(
 def test_linked_unbound_alias_names_the_empty_row_to_bind(
     point: ParameterDocument,
 ) -> None:
-    table = AliasTable((AliasRow("qubit", ""), AliasRow("resonator", "$qubit.partner")))
+    table = AliasTable({"qubit": "", "resonator": "$qubit.partner"})
     with pytest.raises(RoleResolutionError) as caught:
         table.resolve("resonator", point)
     message = str(caught.value)
@@ -269,7 +251,7 @@ def test_link_failures_name_the_alias_and_keep_their_reason(
     point.components["Q1"] = LinkedComponent(
         kind="qubit/test", frequency=4.0, partner=partner
     )
-    table = AliasTable((AliasRow("qubit", "Q1"), AliasRow("resonator", link)))
+    table = AliasTable({"qubit": "Q1", "resonator": link})
     with pytest.raises(RoleResolutionError) as caught:
         table.resolve("resonator", point)
     message = str(caught.value)
@@ -281,33 +263,33 @@ def test_link_failures_name_the_alias_and_keep_their_reason(
 def test_one_use_override_rebinds_dependent_rows_without_mutating_the_table(
     point: ParameterDocument,
 ) -> None:
-    table = AliasTable((AliasRow("qubit", ""), AliasRow("resonator", "$qubit.partner")))
+    table = AliasTable({"qubit": "", "resonator": "$qubit.partner"})
     temporary = table.with_override("qubit", "Q2")
     assert temporary.names(point) == {"qubit": "Q2", "resonator": "R2"}
     assert table.names(point) == {}
-    assert table.rows[0].value == ""
-    temporary.replace((AliasRow("qubit", "Q1"), *temporary.rows[1:]))
-    assert table.rows[0].value == ""
+    assert table.aliases["qubit"] == ""
+    temporary.replace({**temporary.aliases, "qubit": "Q1"})
+    assert table.aliases["qubit"] == ""
 
 
 @pytest.mark.parametrize("target", ["", "Q1.partner", " Q1", "_private"])
 def test_invalid_override_is_rejected_without_changing_the_table(target: str) -> None:
-    table = AliasTable((AliasRow("qubit", "Q1"),))
+    table = AliasTable({"qubit": "Q1"})
     with pytest.raises(AliasSyntaxError):
         table.with_override("qubit", target)
-    assert table.rows == (AliasRow("qubit", "Q1"),)
+    assert table.aliases == {"qubit": "Q1"}
 
 
 def test_capture_includes_custom_rows_and_omits_unbound_aliases(
     point: ParameterDocument,
 ) -> None:
     table = AliasTable(
-        (
-            AliasRow("qubit", "Q1"),
-            AliasRow("resonator", "R2"),
-            AliasRow("custom_sensor", "$qubit.partner"),
-            AliasRow("unused", ""),
-        )
+        {
+            "qubit": "Q1",
+            "resonator": "R2",
+            "custom_sensor": "$qubit.partner",
+            "unused": "",
+        }
     )
     assert table.names(point) == {
         "qubit": "Q1",

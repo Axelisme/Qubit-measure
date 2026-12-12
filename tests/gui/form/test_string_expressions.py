@@ -15,7 +15,6 @@ from zcu_tools.gui.form import (
 from zcu_tools.gui.session.context_types import DocumentSetRef
 from zcu_tools.gui.session.parameters import DocumentSetCapture
 from zcu_tools.resources.context.library import LibrarySnapshot, ModuleLibraryDocument
-from zcu_tools.resources.entry.alias_table import AliasRow
 from zcu_tools.resources.entry.schema import ParameterDocument, ParameterGeneral
 
 
@@ -50,7 +49,7 @@ def name_env() -> FormEnv:
         ),
         target=DocumentSetRef(entry_name="entry", point="synthetic"),
         storage=None,
-    ).bind_aliases((AliasRow("device", "yoko1"), AliasRow("unbound", "")))
+    ).bind_aliases({"device": "yoko1", "unbound": ""})
     return FormEnv(parameters=context)
 
 
@@ -144,9 +143,7 @@ def test_string_expression_failures_keep_authored_input_and_other_preview_values
 def test_string_expressions_obey_pydantic_constraints(name_env: FormEnv) -> None:
     state = FormState(NamesForm.default_input(name_env))
     assert name_env.parameters is not None
-    short = FormEnv(
-        parameters=name_env.parameters.bind_aliases((AliasRow("device", "x"),))
-    )
+    short = FormEnv(parameters=name_env.parameters.bind_aliases({"device": "x"}))
     state.write({("name",): {"expr": "$device"}}, short)
     errors = state.result(short)
     assert isinstance(errors, FormErrors)
@@ -231,9 +228,7 @@ def test_single_model_selector_rejects_expression_without_evaluating_tag(
         "branch": {"kind": {"expr": "$device"}, "name": "short"}
     }
     assert name_env.parameters is not None
-    env = FormEnv(
-        parameters=name_env.parameters.bind_aliases((AliasRow("device", "first"),))
-    )
+    env = FormEnv(parameters=name_env.parameters.bind_aliases({"device": "first"}))
     invalid = FormState(FormInput(SingleSelectorForm, envelope)).result(env)
     assert isinstance(invalid, FormErrors)
     assert ("branch",) in invalid.messages

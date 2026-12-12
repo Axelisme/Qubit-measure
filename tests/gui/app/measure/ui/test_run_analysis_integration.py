@@ -31,7 +31,6 @@ from zcu_tools.gui.app.measure.services import TabSnapshot
 from zcu_tools.gui.app.measure.state import TabInteractionState
 from zcu_tools.gui.control_identity import ControlIdentity
 from zcu_tools.plotting.plots import NonPresentingHost, Plots
-from zcu_tools.resources.entry.alias_table import AliasRow
 
 from tests.gui.app.measure._cfg_fakes import parameter_capture
 from tests.gui.app.measure._components import ResonatorSchema
@@ -42,7 +41,7 @@ from tests.gui.app.measure.artifacts._snapshots import with_artifacts
 def _parameters():
     return parameter_capture(
         {"R1": ResonatorSchema(kind="resonator", freq=6000.0)}, existing=123
-    ).bind_aliases((AliasRow("resonator", "R1"),))
+    ).bind_aliases({"resonator": "R1"})
 
 
 @pytest.fixture

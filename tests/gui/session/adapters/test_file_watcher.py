@@ -168,7 +168,7 @@ def test_directory_events_follow_atomic_replace_point_switch_and_missing_aliases
             'format: zcu.aliases\nformat_version: "1.0"\naliases: {driver: Q1}\n'
         )
         qt_until(
-            lambda: bool(context.get_alias_rows(point=context.current_point_label())),
+            lambda: bool(context.get_aliases(point=context.current_point_label())),
             label="new aliases file reload",
         )
         file.path.write_text("invalid: true")
