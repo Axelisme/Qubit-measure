@@ -6,7 +6,51 @@ from numpy.typing import NDArray
 
 type _Real = NDArray[np.float64]
 type _Index = NDArray[np.intp]
+type _Complex = NDArray[np.complex128]
 type _Jet = tuple[_Real, _Real]
+
+
+@njit(cache=True)
+def collect_operators(products: _Complex, indices: _Index, weights: _Complex) -> _Real:
+    """Collect the real part of each block polynomial in monomial order."""
+    params, _, states, _ = products.shape
+    operators = np.empty((params, len(indices), states, states))
+    for d in range(params):
+        for f in range(len(indices)):
+            operators[d, f] = 0.0
+            for t in range(indices.shape[1]):
+                k = indices[f, t]
+                if k < 0:
+                    break
+                w = weights[f, t]
+                for i in range(states):
+                    for j in range(states):
+                        z = products[d, k, i, j]
+                        operators[d, f, i, j] += w.real * z.real - w.imag * z.imag
+    return operators
+
+
+@njit(cache=True)
+def gather_reward_rows(bank: _Real, left: _Index, right: _Index) -> tuple[_Real, _Real]:
+    """Read operands and right-hand row sums straight from the packed wait bank."""
+    params, points, states, _ = bank.shape
+    rows = np.empty((params, points, len(left), states, states))
+    sums = np.empty((params, points, len(right), states, 1))
+    for d in range(params):
+        for p in range(points):
+            for t in range(len(left)):
+                col = left[t] * states
+                for i in range(states):
+                    for j in range(states):
+                        rows[d, p, t, i, j] = bank[d, p, i, col + j]
+            for t in range(len(right)):
+                col = right[t] * states
+                for i in range(states):
+                    total = 0.0
+                    for j in range(states):
+                        total += bank[d, p, i, col + j]
+                    sums[d, p, t, i, 0] = total
+    return rows, sums
 
 
 @njit(cache=True)
@@ -54,6 +98,19 @@ def _multiply_jets(left: _Jet, right: _Jet, out: _Jet, scratch: _Real) -> None:
 
 
 @njit(cache=True)
+def _add_jets(out: _Jet, term: _Jet) -> None:
+    value, grad = out
+    a, da = term
+    for i in range(len(value)):
+        for j in range(len(value)):
+            value[i, j] += a[i, j]
+    for d in range(len(grad)):
+        for i in range(len(value)):
+            for j in range(len(value)):
+                grad[d, i, j] += da[d, i, j]
+
+
+@njit(cache=True)
 def _geometric(
     transition: _Jet,
     length: int,
@@ -61,8 +118,8 @@ def _geometric(
     power: _Jet,
     product: _Jet,
     scratch: _Real,
-) -> None:
-    """Fill (A_length, M^length) by doubling, and differentiate the same products."""
+) -> tuple[_Jet, _Jet]:
+    """Fill A_length by doubling, and return the power and the free buffer."""
     a, da = total
     m, dm = power
     a.fill(0.0)
@@ -72,7 +129,7 @@ def _geometric(
         dm.fill(0.0)
         for i in range(len(a)):
             m[i, i] = 1.0
-        return
+        return power, product
     for i in range(len(a)):
         a[i, i] = 1.0
     m[:], dm[:] = transition
@@ -82,16 +139,15 @@ def _geometric(
     bit >>= 1
     while bit:
         _multiply_jets(power, total, product, scratch)
-        a += product[0]
-        da += product[1]
+        _add_jets(total, product)
         _multiply_jets(power, power, product, scratch)
-        m[:], dm[:] = product
+        power, product = product, power
         if length & bit:
-            a += m
-            da += dm
+            _add_jets(total, power)
             _multiply_jets(power, transition, product, scratch)
-            m[:], dm[:] = product
+            power, product = product, power
         bit >>= 1
+    return power, product
 
 
 @njit(cache=True)
@@ -148,14 +204,15 @@ def splice_segments(
     product = (np.empty(shape), np.empty(d_shape))
     scratch = np.empty(shape)
     for i in range(points):
-        transition = (transitions[i], d_transitions[:, i])
-        _geometric(transition, lengths[i] - 1, visits_sum, power, product, scratch)
+        transition = (transitions[i], d_transitions[i])
+        power, product = _geometric(
+            transition, lengths[i] - 1, visits_sum, power, product, scratch
+        )
         # Adjacent pairs have one fewer start than blocks. Add the last
         # block's state occupancy before collecting single-block rewards.
         a, da = visits_sum
         _advance_rows(a, da, p, dp, visits[1], d_visits[1])
-        a += power[0]
-        da += power[1]
+        _add_jets(visits_sum, power)
         _advance_rows(a, da, p, dp, visits[0], d_visits[0])
         for f in range(features):
             kind = int(paired[f])

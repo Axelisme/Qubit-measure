@@ -11,7 +11,12 @@ from math import comb, factorial
 import numpy as np
 from numpy.typing import NDArray
 
-from ._readout_chain_sweep import collect_rewards, splice_segments
+from ._readout_chain_sweep import (
+    collect_operators,
+    collect_rewards,
+    gather_reward_rows,
+    splice_segments,
+)
 from .readout_chain_stats import READOUT_CHAIN_STATISTICS
 
 _PROBABILITY_ATOL = 1e-12
@@ -247,69 +252,64 @@ def sweep_from_blocks(
     """Internal fast path for a validated schedule and reusable readout operators."""
     rounds, lengths = exposure
     wait = schedule.between_pairs
-    value = np.ascontiguousarray(_apply_wait(wait, blocks.value))
+    bank = _pack_blocks(blocks.value)
+    value = wait @ bank
     if d_wait is None:
         grad = np.empty((0, *value.shape))
     else:
-        d_blocks = _apply_wait(wait, blocks.grad[:, None])
-        d_waited = _apply_wait(d_wait, blocks.value)
-        # In fit coordinates the readout and wait directions are disjoint.
+        bank_grad = _pack_blocks(blocks.grad)[:, None]
+        # In fit coordinates the readout and wait directions are disjoint. Write
+        # them straight into the packed bank, without copying and transposing it.
         if separate_directions:
-            grad = np.empty((len(d_blocks) + len(d_waited), *value.shape))
-            grad[: len(d_blocks)], grad[len(d_blocks) :] = d_blocks, d_waited
+            n_read = len(bank_grad)
+            grad = np.empty((n_read + len(d_wait), *value.shape))
+            np.matmul(wait, bank_grad, out=grad[:n_read])
+            np.matmul(d_wait, bank, out=grad[n_read:])
         else:
-            grad = np.add(d_waited, d_blocks, order="C")
+            grad = d_wait @ bank + wait @ bank_grad
+    states = schedule.initial.size
     if d_initial is None:
-        d_initial = np.empty((0, schedule.initial.size))
+        d_initial = np.empty((0, states))
     sums, derivative = splice_segments(
-        (value[:, 0], grad[:, :, 0]),
+        (value[..., :states], np.ascontiguousarray(grad[..., :states].swapaxes(0, 1))),
         lengths,
         (schedule.initial, d_initial),
-        _sweep_rewards(value, grad),
+        _sweep_rewards(value, grad, _sweep_reward_plan()),
         _features().paired,
     )
     return FiniteSumsJacobian(rounds * sums, rounds * derivative.transpose(1, 2, 0))
 
 
-def _apply_wait(wait: _Real, blocks: _Real) -> _Real:
-    """Apply one wait to the entire bank of block operators at once."""
+def _pack_blocks(blocks: _Real) -> _Real:
+    """Pack all block operators as columns of one wait-multiplication bank."""
     operators, states, _ = blocks.shape[-3:]
-    packed = blocks.swapaxes(-3, -2).reshape(
+    return blocks.swapaxes(-3, -2).reshape(
         (*blocks.shape[:-3], states, operators * states)
     )
-    waited = wait @ packed
-    return waited.reshape((*waited.shape[:-2], states, operators, states)).swapaxes(
-        -3, -2
-    )
 
 
-def _sweep_rewards(value: _Real, grad: _Real) -> tuple[_Real, _Real]:
-    plan = _sweep_reward_plan()
-    points, _, states, _ = value.shape
+def _sweep_rewards(
+    value: _Real, grad: _Real, plan: _SweepRewardPlan
+) -> tuple[_Real, _Real]:
+    points, states, _ = value.shape
     params, terms = len(grad), len(plan.left)
-    left = np.take(value, plan.left, axis=-3)
-    d_left = np.take(grad, plan.left, axis=-3)
-    products = np.empty((points, terms, states))
-    d_products = np.empty((params, points, terms, states))
-    # Each reward needs only the row sums of the composed operator. Apply one
-    # right-hand vector to all of its left operators in a single product.
-    for right, start, stop in plan.groups:
-        count = stop - start
-        rhs = value[:, right].sum(axis=-1, keepdims=True)
-        rows = left[:, start:stop].reshape((points, count * states, states))
-        products[:, start:stop] = (rows @ rhs).reshape((points, count, states))
+    left, right = gather_reward_rows(value[None], plan.left, plan.right)
+    d_left, d_right = gather_reward_rows(grad, plan.left, plan.right)
+    # Preserve the size and order of the small matrix products, which affect
+    # rounding along the fit path.
+    products = np.empty((1 + params, points, terms, states))
+    for group, (start, stop) in enumerate(plan.ranges):
+        rows = left[0, :, start:stop].reshape((points, -1, states))
+        rhs = right[0, :, group]
+        products[0, :, start:stop] = (rows @ rhs).reshape((points, -1, states))
         if params:
-            d_rhs = grad[:, :, right].sum(axis=-1, keepdims=True)
-            d_rows = d_left[:, :, start:stop].reshape(
-                (params, points, count * states, states)
+            d_rows = d_left[:, :, start:stop].reshape((params, points, -1, states))
+            d_rhs = d_right[:, :, group]
+            products[1:, :, start:stop] = (d_rows @ rhs + rows @ d_rhs).reshape(
+                (params, points, -1, states)
             )
-            d_products[:, :, start:stop] = (d_rows @ rhs + rows @ d_rhs).reshape(
-                (params, points, count, states)
-            )
-    return (
-        collect_rewards(products[None], plan.indices, plan.weights)[0],
-        collect_rewards(d_products, plan.indices, plan.weights),
-    )
+    rewards = collect_rewards(products, plan.indices, plan.weights)
+    return rewards[0], rewards[1:]
 
 
 def gth_stationary(
@@ -570,7 +570,8 @@ def _features() -> _FeaturePlan:
 @dataclass(frozen=True)
 class _SweepRewardPlan:
     left: _Index
-    groups: tuple[tuple[int, int, int], ...]
+    right: _Index
+    ranges: tuple[tuple[int, int], ...]
     indices: _Index
     weights: _Real
 
@@ -578,25 +579,29 @@ class _SweepRewardPlan:
 @cache
 def _sweep_reward_plan() -> _SweepRewardPlan:
     features = _features()
-    # Store each distinct (right, left) once, grouping by right operator.
     terms = np.stack((features.right, features.left), axis=-1)
     unique, inverse = np.unique(terms, axis=0, return_inverse=True)
     collect = np.zeros((READOUT_CHAIN_STATISTICS, len(unique)))
     np.add.at(collect.T, inverse, features.collect.T)
     right, left = unique.T
     ids, starts, counts = np.unique(right, return_index=True, return_counts=True)
-    groups = tuple(
-        (int(i), int(start), int(start + count))
-        for i, start, count in zip(ids, starts, counts, strict=True)
-    )
-    width = int(np.max(np.count_nonzero(collect, axis=1)))
-    indices = np.full((READOUT_CHAIN_STATISTICS, width), -1, dtype=np.intp)
-    weights = np.zeros(indices.shape)
-    for f, row in enumerate(collect):
+    ranges = tuple((int(i), int(i + n)) for i, n in zip(starts, counts, strict=True))
+    indices, weights = _nonzero_terms(collect)
+    return _SweepRewardPlan(left, ids, ranges, indices, weights)
+
+
+def _nonzero_terms[T: (np.float64, np.complex128)](
+    coefficients: NDArray[T],
+) -> tuple[_Index, NDArray[T]]:
+    """Pack nonzero coefficients by row, keeping their original order."""
+    width = int(np.max(np.count_nonzero(coefficients, axis=1)))
+    indices = np.full((len(coefficients), width), -1, dtype=np.intp)
+    weights = np.zeros(indices.shape, dtype=coefficients.dtype)
+    for f, row in enumerate(coefficients):
         used = np.flatnonzero(row)
         indices[f, : len(used)] = used
         weights[f, : len(used)] = row[used]
-    return _SweepRewardPlan(left, groups, indices, weights)
+    return indices, weights
 
 
 @dataclass(frozen=True)
@@ -776,7 +781,8 @@ class _BlockPlan:
     degree: int
     first: _Index
     second: _Index
-    coefficients: _Complex
+    indices: _Index
+    weights: _Complex
 
 
 @cache
@@ -794,7 +800,8 @@ def _compile_polynomials(polynomials: tuple[_Polynomial, ...]) -> _BlockPlan:
         [[polynomial.get(key, 0) for key in keys] for polynomial in polynomials],
         dtype=complex,
     )
-    return _BlockPlan(degree, first, second, coefficients)
+    indices, weights = _nonzero_terms(coefficients)
+    return _BlockPlan(degree, first, second, indices, weights)
 
 
 def readout_operators(
@@ -816,8 +823,8 @@ def _block_operators(
     products = a @ b
     d_products = d_moments[:, plan.first] @ b + a @ d_moments[:, plan.second]
     return BlockOperators(
-        np.einsum("mk,kij->mij", plan.coefficients, products).real,
-        np.einsum("mk,pkij->pmij", plan.coefficients, d_products).real,
+        collect_operators(products[None], plan.indices, plan.weights)[0],
+        collect_operators(d_products, plan.indices, plan.weights),
     )
 
 
