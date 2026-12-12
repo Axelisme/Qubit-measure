@@ -417,7 +417,7 @@ def dyson_ftf_low_power_spectrum_input() -> Input:
     couplings_ghz = (0.0000035, 0.000007)
     detuning_scan = (-0.00075, 0.00075, 101)
     point_count = len(couplings_ghz) * detuning_scan[2]
-    families = ("dyson", "floquet_period", "t6", "dop853")
+    families = ("dyson", "floquet_period", "t6")
     reason = (
         "Weak F1 probes scan both sides of resonance at two powers. All 202 "
         "plateaus pass Dyson admission at budget 1e-3 and share one DC start; "
