@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from pathlib import Path
 
+import numpy as np
 import pytest
 from qtpy.QtCore import Qt
 from zcu_tools.analysis.fluxdep.line_state import FluxPickInputs
@@ -21,6 +22,9 @@ from tests.gui._user_input import ComponentDriver
 _NFA = "fluxdep.picker.source1_nfa"
 _THRESHOLD = "fluxdep.picker.source1_threshold"
 _PROMINENCE = "fluxdep.picker.source1_prominence"
+_SG_WINDOW = "fluxdep.picker.sg_window_mhz"
+_MEDIAN_WINDOW = "fluxdep.picker.median_window_mhz"
+_SLOPE_CAP = "fluxdep.picker.max_slope_mhz_per_trace"
 _STATUS = "fluxdep.picker.status"
 _FINISH = "fluxdep.picker.finish"
 
@@ -41,6 +45,20 @@ def short_picker(twotone_inputs: TwoToneInputs, qapp) -> Iterator[ComponentDrive
     plugin = TwoTonePickPlugin(inputs)
     context = TwoTonePickContext(
         "short", plugin, plugin.open(ManualOwnerScheduler()), 0.9, 1.0
+    )
+    yield from _show_picker(context, qapp)
+
+
+@pytest.fixture
+def coarse_picker(qapp) -> Iterator[ComponentDriver]:
+    devs = np.linspace(1.0, -1.0, 40)
+    freqs = 4.0 + 0.02 * np.arange(60, dtype=np.float64)
+    rng = np.random.default_rng(42)
+    signals = rng.normal(size=(40, 60)) + 1j * rng.normal(size=(40, 60))
+    inputs = TwoToneInputs(FluxPickInputs(signals, devs, freqs))
+    plugin = TwoTonePickPlugin(inputs)
+    context = TwoTonePickContext(
+        "coarse", plugin, plugin.open(ManualOwnerScheduler()), 0.9, 1.0
     )
     yield from _show_picker(context, qapp)
 
@@ -76,6 +94,14 @@ def test_source1_nfa_threshold_rejection_and_window_points(
     _ready(picker)
     picker.screenshot(tmp_path / "01-defaults.png")
     points_before = _point_summary(picker)
+    assert _number(picker, _SG_WINDOW) == 25.0
+    assert _number(picker, _MEDIAN_WINDOW) == 100.0
+    assert _number(picker, _SLOPE_CAP) == 670.0
+    assert picker.observe(object_name="fluxdep.picker.sg_window_points").text == "5 pts"
+    assert (
+        picker.observe(object_name="fluxdep.picker.median_window_points").text
+        == "21 pts"
+    )
     assert picker.scroll_area(
         object_name="fluxdep.picker.parameters"
     ).vertical_scrollable
@@ -199,12 +225,35 @@ def test_short_spectrum_disables_unavailable_threshold_and_rejects_invalid_sg(
         assert not field.enabled
         assert field.text == ""
 
-    sg = "fluxdep.picker.sg_window_mhz"
-    short_picker.enter_text(value="1", object_name=sg)
+    assert _number(short_picker, _MEDIAN_WINDOW) == 50.0
+    assert (
+        short_picker.observe(object_name="fluxdep.picker.median_window_points").text
+        == "5 pts"
+    )
+    short_picker.enter_text(value="1", object_name=_SG_WINDOW)
     qt_until(
         lambda: "SG 1 and median" in short_picker.observe(object_name=_STATUS).text,
         label="invalid SG window rejected",
     )
     short_picker.screenshot(tmp_path / "02-rejected-sg.png")
-    assert short_picker.text_input(object_name=sg).text == ""
+    assert _number(short_picker, _SG_WINDOW) == 25.0
     assert short_picker.observe(object_name=_FINISH).enabled
+
+
+def test_coarse_short_spectrum_shows_effective_widths_for_implicit_windows(
+    coarse_picker: ComponentDriver, tmp_path: Path
+) -> None:
+    _ready(coarse_picker)
+    coarse_picker.screenshot(tmp_path / "01-coarse-defaults.png")
+
+    assert coarse_picker.text_input(object_name=_SG_WINDOW).text == "100"
+    assert coarse_picker.text_input(object_name=_MEDIAN_WINDOW).text == "60"
+    assert _number(coarse_picker, _SLOPE_CAP) == 240.0
+    assert (
+        coarse_picker.observe(object_name="fluxdep.picker.sg_window_points").text
+        == "5 pts"
+    )
+    assert (
+        coarse_picker.observe(object_name="fluxdep.picker.median_window_points").text
+        == "3 pts"
+    )

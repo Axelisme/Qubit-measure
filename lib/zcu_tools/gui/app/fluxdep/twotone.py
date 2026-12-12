@@ -18,23 +18,25 @@ from zcu_tools.analysis.fluxdep.twotone import (
 from zcu_tools.analysis.fluxdep.twotone_detect import (
     TwoToneDetectorParams,
     TwoToneInputs,
+    default_twotone_params,
 )
 from zcu_tools.gui.expected_error import InvalidInputError
 from zcu_tools.gui.interactive import Action, PluginDefinition
-
-_DEFAULT_PARAMS = TwoToneDetectorParams()
 
 
 class TwoTonePickPlugin(PluginDefinition[TwoTonePickState, TwoTonePickResult]):
     """Commit brush and detector transitions from the local picker.
 
-    inputs is the captured numerical input. set_settings, stroke,
+    inputs is the captured numerical input. default_params contains the
+    spectrum-specific starting settings, even when params overrides the seed.
+    set_settings, stroke,
     perform_on_all and clear establish undo; set_tool preserves its history.
     Actions translate numerical ValueError to InvalidInputError without commit.
     Session owns the input gate.
     """
 
     inputs: TwoToneInputs
+    default_params: TwoToneDetectorParams
     set_settings: Action[TwoTonePickState, TwoToneDetectorParams]
     set_tool: Action[TwoTonePickState, BrushTool]
     stroke: Action[TwoTonePickState, BrushStroke]
@@ -44,17 +46,21 @@ class TwoTonePickPlugin(PluginDefinition[TwoTonePickState, TwoTonePickResult]):
     def __init__(
         self,
         inputs: TwoToneInputs,
-        params: TwoToneDetectorParams = _DEFAULT_PARAMS,
+        params: TwoToneDetectorParams | None = None,
         brush_width: float = 0.05,
     ) -> None:
         """Capture one spectrum and seed the picker with params and brush radius.
 
+        Pass params to override the spectrum's default detector settings.
         The width is a normalized radius. An invalid width or detector setting
-        raises ValueError. Perform on all
-        uses the current mode; clear always erases. Finish uses the input's
-        detector cache and closes input after returning sorted native points.
+        raises ValueError. Perform on all uses the current mode; clear always
+        erases. Finish uses the input's detector cache and closes input after
+        returning sorted native points.
         """
-        seed = make_twotone_state(inputs, params=params, width=brush_width)
+        defaults = default_twotone_params(inputs)
+        seed = make_twotone_state(
+            inputs, params=defaults if params is None else params, width=brush_width
+        )
 
         settings: Action[TwoTonePickState, TwoToneDetectorParams] = Action(
             lambda state, params: _transition(
@@ -95,6 +101,7 @@ class TwoTonePickPlugin(PluginDefinition[TwoTonePickState, TwoTonePickResult]):
             build_result=lambda state: analyze_twotone_pick(inputs, state),
         )
         object.__setattr__(self, "inputs", inputs)
+        object.__setattr__(self, "default_params", defaults)
         object.__setattr__(self, "set_settings", settings)
         object.__setattr__(self, "set_tool", tool)
         object.__setattr__(self, "stroke", stroke)

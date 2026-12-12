@@ -6,6 +6,7 @@ from dataclasses import replace
 import numpy as np
 import pytest
 from numpy.typing import NDArray
+from zcu_tools.analysis.fluxdep import twotone_detect
 from zcu_tools.analysis.fluxdep.line_state import FluxPickInputs
 from zcu_tools.analysis.fluxdep.twotone_detect import (
     MergeParams,
@@ -38,6 +39,51 @@ def _coherent_spectrum(*centers: int, amplitude: float = 2.7) -> FluxPickInputs:
         profile = np.exp(-0.5 * ((bins - center) / 2.0) ** 2)
         signals += amplitude * (0.8 + 0.6j) * profile
     return FluxPickInputs(signals, traces[::-1], 4.0 + bins / 1000)
+
+
+@pytest.mark.parametrize(
+    ("columns", "step_mhz", "explicit_windows"),
+    [(241, 1.0, True), (13, 1.0, True), (60, 20.0, False)],
+    ids=["ordinary", "short", "coarse-short"],
+)
+def test_spectrum_defaults_preserve_implicit_detection(
+    columns: int, step_mhz: float, explicit_windows: bool
+) -> None:
+    rng = np.random.default_rng(42)
+    traces = np.arange(40, dtype=float)
+    bins = np.arange(columns, dtype=float)
+    signals = rng.normal(size=(traces.size, columns)) + 1j * rng.normal(
+        size=(traces.size, columns)
+    )
+    signals += (12.0 + 8.0j) * np.exp(-0.5 * ((bins - columns // 2) / 1.5) ** 2)
+    inputs = TwoToneInputs(FluxPickInputs(signals, traces, 4 + bins * step_mhz / 1000))
+    implicit = detect_twotone(inputs)
+
+    params = twotone_detect.default_twotone_params(inputs)
+    explicit = detect_twotone(inputs, params)
+
+    if explicit_windows:
+        assert params.signal.sg_window_mhz == pytest.approx(5 * step_mhz)
+        assert params.signal.median_window_mhz is not None
+    else:
+        assert params.signal == SignalProcessingParams()
+    assert params.source2.max_slope_mhz_per_trace is not None
+    assert params.source1.prominence is params.source2.peaks.prominence is None
+    assert explicit.sg_window_points == implicit.sg_window_points
+    assert explicit.median_window_points == implicit.median_window_points
+    assert explicit.max_slope_points == implicit.max_slope_points
+    np.testing.assert_array_equal(explicit.points, implicit.points)
+    for actual, expected in (
+        (explicit.source1, implicit.source1),
+        (explicit.source2, implicit.source2),
+    ):
+        np.testing.assert_array_equal(actual.points.trace, expected.points.trace)
+        np.testing.assert_array_equal(
+            actual.points.freq_index, expected.points.freq_index
+        )
+        np.testing.assert_equal(actual.threshold, expected.threshold)
+        np.testing.assert_equal(actual.prominence, expected.prominence)
+        np.testing.assert_equal(actual.noise_level, expected.noise_level)
 
 
 @pytest.mark.parametrize("source", [1, 2])

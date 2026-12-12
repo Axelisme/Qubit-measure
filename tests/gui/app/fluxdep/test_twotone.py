@@ -20,7 +20,9 @@ from zcu_tools.analysis.fluxdep.twotone import (
 )
 from zcu_tools.analysis.fluxdep.twotone_detect import (
     PeakSourceParams,
+    TwoToneDetectorParams,
     TwoToneInputs,
+    default_twotone_params,
     detect_twotone,
 )
 from zcu_tools.gui.app.fluxdep.twotone import TwoTonePickPlugin
@@ -43,6 +45,21 @@ def test_open_and_finish_returns_the_same_points_as_direct_detection(
     assert expected_freqs.size > 0
     np.testing.assert_array_equal(actual.dev_values, expected_devs)
     np.testing.assert_array_equal(actual.freqs, expected_freqs)
+
+
+def test_plugin_seeds_spectrum_defaults_unless_settings_are_supplied(
+    twotone_inputs: TwoToneInputs,
+) -> None:
+    expected = default_twotone_params(twotone_inputs)
+    custom = TwoToneDetectorParams(source1=PeakSourceParams(nfa=2.0))
+    scheduler = ManualOwnerScheduler()
+
+    plugin = TwoTonePickPlugin(twotone_inputs)
+    overridden = TwoTonePickPlugin(twotone_inputs, params=custom)
+
+    assert plugin.open(scheduler).snapshot().params == expected
+    assert plugin.default_params == overridden.default_params == expected
+    assert overridden.open(scheduler).snapshot().params == custom
 
 
 def test_plugin_opens_and_finishes_a_small_spectrum(
@@ -126,7 +143,7 @@ def test_settings_preserve_erasure_and_are_undoable(
         (view.result.dev_values == point.x) & (view.result.freqs == point.y)
     )
     restored = session.undo()
-    assert restored.params == initial.params
+    assert restored.params == before.params
     np.testing.assert_array_equal(restored.mask, before.mask)
 
 

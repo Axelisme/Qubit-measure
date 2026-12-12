@@ -59,6 +59,8 @@ spectrum_type = "OneTone"
 
 Pass the J2 `FluxPickInputs` to [`TwoToneInputs`](twotone_detect.py) to capture a read-only spectrum. Arrange complex IQ samples as `(device, frequency)` with native device coordinates and evenly spaced GHz bins. [`detect_twotone`](twotone_detect.py) returns the same default points as an all-selected Qt or Notebook picker. It returns merged points sorted by native device value, the two sources' points and applied thresholds, prominences, noise levels and test counts, and the actual window sizes in frequency bins. Its score grids, `z_magnitude` and `source2_signal`, use NaN for unavailable scores, including S at both frequency edges.
 
+Use [`default_twotone_params(inputs)`](twotone_detect.py) to get J3's starting settings without running detection. The numeric windows and slope cap preserve the default detection; both windows stay implicit on coarse, short scans where explicit widths would fail validation.
+
 NFA is the expected number of false alarms on a noise-only spectrum. Increasing NFA lowers the height threshold. Use a finite positive NFA, no greater than the source's test count when that count is positive.
 
 ```python
