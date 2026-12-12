@@ -536,8 +536,15 @@ benchmark is retired; sequence-level measurements exclude program compilation
 and ADC sampling.
 
 The default set is the 11-row [physical workload library](data/family_pareto/README.md#場景範圍).
-It declares couplings, detunings, envelopes, and timing on fixed models without
-compiling a program. It covers synthetic idle, single-fluxonium plateaus and
+Each library cell pins one family with no companions. If the family cannot run
+the whole scene on its own, admission records a refusal. Measure each algorithm
+on a fragment designed for its domain, such as the two-tone overlap for
+`multitone_gate`. The table informs scheduling decisions but does not benchmark
+scheduling. This rule applies to the library; historical inputs keep their
+recorded companion declarations.
+
+The library declares couplings, detunings, envelopes, and timing on fixed models
+without compiling a program. It covers synthetic idle, single-fluxonium plateaus and
 Gaussian sequences, integer-fluxonium constant pairs and Gaussian overlap,
 and FTF mixed drives and two shared-bath rows. The indexes also retain
 historical scans, numeric controls, and non-default profiles.
@@ -584,7 +591,7 @@ default set. The library does not reuse the compiled inputs or their measurement
 The first thirteen scenarios originally ran at clean commit
 `3545520dd8d5e8784be642246605f263654ce72b`, tree
 `c9f484253fae2cc0db5a7d80dc1dd21bbe808d77`. Each table ran once with exclusive
-access, all 17 pinned families, default routing and its fixed observed union.
+access and covered all 17 pinned families.
 The A gain-sweep record now uses the remeasurement described after the table.
 The generated summaries retain over-limit errors and refusal reasons.
 JSON is the numeric source; the paired Markdown lists the same outcomes and provenance.
@@ -612,8 +619,7 @@ Compare times within one table, not across scenarios or measurement runs.
 The eight-point random constant-gate table uses clean commit
 `4e64d9abfcaf04f066c8d8f82672eaa2378c8e0f`, tree
 `5add8d093d14ae99097a7d839faad6fda57fa1aa`. It ran once with exclusive
-access and the same 17 pinned families, default routing and its fixed observed
-union. It records `single_tone_rwa`, default routing and the fixed union as
+access and covered the same 17 pinned families. It records `single_tone_rwa` as
 `over_limit`.
 
 The A gain-sweep and eight-point random shaped-gate tables each ran once again
@@ -676,10 +682,9 @@ There is no exclusive, clean-tree or all-family write gate, and no policy-by-pol
 merge of different runs. `--families` still produces a partial measurement.
 
 `family_pareto_summary.py` owns the summary schema, builder, JSON/Markdown output and
-comparison. JSON is the numeric source. Each pinned policy, default policy and
-fixed observed family group retains its status, final density error, three history
-modes' wall/process CPU medians, sample counts and unmeasured reasons. Missing values
-remain `null`. Refused or timed-out policies have zero samples in every mode, with
+comparison. JSON is the numeric source. Each measured family retains its status,
+final density error, three history modes' wall/process CPU medians, sample counts
+and unmeasured reasons. Missing values remain `null`. Refused or timed-out policies have zero samples in every mode, with
 the refusal or timeout as the unmeasured reason. Whitelists, companions and
 attribution identify group cost, not isolated target timings. Provenance includes HEAD/tree/dirty, tool UTC
 start time and the exclusive annotation. Manifest/physical/oracle hashes and
@@ -698,9 +703,9 @@ The command compares against the tracked scenario JSON if available.
 `--compare-summary <path>.json` selects another baseline. It reads the baseline
 before writing, including when both paths are the same. Missing or invalid baselines
 print a diagnostic but do not block the new summary. Different input fingerprints
-mark the runs not comparable. Partial runs compare only common measured families,
-plus separately present default/fixed groups, and list families missing from either
-run. Output lists status/error pairs, mode values and numerical time deltas, plus
+mark the runs not comparable. Partial runs compare only common measured families
+and list families missing from either run. Output lists status/error pairs,
+mode values and numerical time deltas, plus
 version, dirty, exclusive and coverage changes. These differences do not establish
 cross-run speed or dominance.
 
@@ -734,10 +739,10 @@ Measurement repeats the complete preflight; the earlier check is not permission
 to skip cache loading. Neither command solves a miss. Use the separately approved
 tests-side producer to prepare references. The commands grant no compute budget.
 
-`--families single_tone_rwa,floquet_period` selects pinned policies while retaining
-default routing and its fixed observed family group. Omitting it measures all 17
-families. Unknown names fail with legal names. The option changes neither physics
-nor reference keys. It cannot be combined with `--check-references`.
+`--families single_tone_rwa,floquet_period` measures only those families.
+Omitting it measures all 17 families. Unknown names fail with legal names.
+The option changes neither physics nor reference keys. It cannot be combined
+with `--check-references`.
 The matrix records `measured_families`; partial reports identify omitted families
 as unmeasured, not unavailable. Dominance compares only measured pinned policies.
 A partial table does not justify deleting a family.
@@ -756,7 +761,7 @@ migration does not change the handshake. Full argv remains execution provenance,
 not scene identity. The unchanged summary schema retains its `manifest_sha256`
 field name; its value is now the digest of the ordered record identities.
 
-Each pinned family and the separately listed default policy has three modes.
+Each pinned family has three modes.
 Normal modes keep five samples. If a family's first empty-history evolve
 exceeds 60 wall seconds, it is the only first-evolve sample. No separate probe
 or warmup runs. Clear-history is unmeasured with n=0, an explicit reason and
@@ -773,9 +778,8 @@ The modes are:
   retains history for five samples.
 
 Construction, cleanup, oracle solves, warmups, history clearing and result
-inspection are outside the wall and process-CPU timers. Each pinned, default or
-fixed-group policy runs all its modes in one fresh child process with one Engine
-worker. The first evolve can load Numba code from disk or compile it; it cannot
+inspection are outside the wall and process-CPU timers. Each pinned family runs
+all its modes in one fresh child process with one Engine worker. The first evolve can load Numba code from disk or compile it; it cannot
 reuse in-memory compiled code from an earlier policy. Later evolves in the same
 policy can reuse that code even in `first_evolve`, which resets the history, not
 the process. The tool does not clear disk caches. The exclusive runner sets
@@ -809,7 +813,6 @@ directly retained and are neither dominators nor dominated targets. Refused,
 companion-blocked, timed-out and over-limit policies provide no dominance evidence.
 Time-equivalent peers have neither direction faster by more than 10%, regardless
 of error. Wall/CPU and all three modes remain separate; there is no weighted score.
-Default routing is shown but never treated as a pinned-family competitor.
 The summary lists each candidate family's non-dominated input/mode/metric cells
 and the full measured matrix with dominators and time-equivalent peers. An
 all-dominated conclusion applies only to measured qualified cells, not to
@@ -830,8 +833,7 @@ caller points, segment rows and final-round `attempted` families.
 appears in `attempted` and `not_candidate` otherwise. This label reports
 membership, not a separate guard outcome for that family. The Markdown cell
 shows the same labels. No later segment group is classified.
-Candidate offer order is not necessarily first-attempt order. Unrestricted
-default routing preserves the group facts without per-family classification.
+Candidate offer order is not necessarily first-attempt order.
 A timed result within `1e-9` of its initial density at any point stops the
 command with RuntimeError if the reference moved more than `2e-3` at that
 point. This check runs after the clocks stop. An unchanged reference allows
@@ -1150,7 +1152,6 @@ and `floquet` a potential admission point. Actual numerical guards still decide
 availability; the scan adds no repetitions, guard overrides or runtime fallback.
 The fixed target declarations assign all driven rows/ns to the target and the
 idle tail to `t4`, using public compiled supports before any Engine measurement.
-Default routing and its observed-union group keep their existing protocol.
 
 `integer_fluxonium_input(name, emit, manifest, families)` in
 `family_pareto_scene_builders.py` owns the shared fixed integer settings, board,
@@ -1179,7 +1180,8 @@ The manifest records every point's actual span count, compiled carriers,
 model/board inputs, snapshot, exact tick ratio, calibration method, expected
 routes and full physical hashes. Logical spans are not unique cached preparations.
 
-A pinned policy may include named companions, such as `t4` for the idle tail.
+A pinned policy for a historical scene may include named companions, such as
+`t4` for the idle tail.
 `Input.companions_by_target` replaces the shared `companions` tuple for listed
 targets. Unlisted targets keep that shared tuple; an explicit empty tuple pins
 the target alone. `companions_for(target)` resolves this declaration.
@@ -1231,7 +1233,9 @@ restores the recorded result types and uses the same summary renderer. Save the
 returned Markdown separately from the measured summary and record the renderer
 version separately from the matrix's measurement version. Re-rendering recomputes
 dominance from recorded errors and times using the current qualification rule.
-It does not modify the matrix, its provenance or any raw measurement.
+It does not modify the matrix, its provenance or any raw measurement. Legacy
+matrices that include retired routing cells raise `ValueError`; use the original
+renderer or read the already published historical Markdown.
 
 Each sample preserves `prepare_cpu_s`, `apply_cpu_s` and their sum separately
 for every reported family. These are calling-thread CPU from `FamilyRouting`,
@@ -1239,15 +1243,10 @@ including preparation for rejected guards. The report shows target and companion
 rows separately. Only whitelisted non-target families are companions; other
 reports in a pinned policy are preparation diagnostics, including zero-row guard
 CPU. All reported prepare+apply CPU remains in each share's denominator.
-Default and fixed-group reports retain group-member attribution.
-They are not whole-process CPU, may exclude routing/geometry
-overhead, and need not add up to the process CPU timer.
-Pareto dominance continues to use whole-`routing.evolve` wall and process CPU
-separately. A target plus named companions is one timed group, never isolated
-target performance. Default routing is also compared with its observed family
-union fixed. That extra group has no expected-route declaration or route check;
-this applies to every scenario, including O2. It stays outside dominance.
-Differences over 2x are findings, not routing changes.
+These shares are not whole-process CPU. They may exclude routing and geometry
+overhead and need not add up to the process CPU timer. Pareto dominance uses
+whole-`routing.evolve` wall and process CPU separately. In a historical scene,
+a target plus named companions is one timed group, not isolated target performance.
 
 A refusal attributed to a companion but not to the target is `companion_blocked`,
 with no `unavailable` value for the target. For `NoValidKernel`, the original

@@ -41,21 +41,21 @@ Single／integer 特徵列直接使用 `SingleFluxoniumModel`，FTF 特徵列直
 
 ## 場景範圍
 
-下表列出預設庫的物理座標與候選 family。候選表示有適用的支援區間，不表示 guard 通過或完整末態誤差合格。若一條序列需要 companion，下表分開標示。整表完成後才發布同版基線。
+下表列出預設庫的物理座標與候選 family。每格只允許一個 family，不宣告 companion。列出候選不代表通過 guard 或完整末態誤差合格。整表完成後才發布同版基線。
 
 Single 與 integer 分別使用 40 native／21 retained 和 80 native／20 retained fluxonium，包含腔體 Purcell loss。FTF 保留兩個腔體各自的 Purcell loss。除了標出的相干初態，每個點從 DC Gibbs 初態出發。耦合是 co-rotating Hamiltonian 的躍遷矩陣元幅值，不是 DDS gain。載波相位以 shot t=0 為原點。場景不經程式編譯，也不含讀出。
 
-| 場景 | 物理座標 | 候選 family 與 companion |
+| 場景 | 物理座標 | 候選 family |
 | --- | --- | --- |
 | `idle_coherence` | 原三能階相干初態。兩點各一段 1.5 ns 純 idle，沿用原 pin。 | `t4`。 |
 | `feature_single_shaped_long` | 0.5 Φ₀，52 段 100 ns Gaussian，σ20 ns、17 knots。0→1 零失諧、耦合 2.5 MHz，四相位循環。 | `single_tone_gate`、`shaped_sambe`、`period_table`、`dop853`，另有 `gate_cache` 過渡對照。 |
-| `feature_single_plateau_long` | 0.5 Φ₀，52 段 20 ns 恆幅 gate。0→1 零失諧、耦合 2.5 MHz、非週期相位。第 26 段後 idle 120 ns。 | `dyson`、`single_tone_rwa`、`floquet_period`、`t6`；`t4` 負責 idle。 |
+| `feature_single_plateau_long` | 0.5 Φ₀，52 段連續 20 ns 恆幅 gate，沒有 idle。0→1 零失諧、耦合 2.5 MHz、非週期相位。 | `dyson`、`single_tone_rwa`、`floquet_period`、`t6`。 |
 | `feature_single_plateau_biased` | 0.45 Φ₀，兩點各有兩段 100 ns 恆幅 X/Y gate。0→1 耦合 2.5 MHz，失諧分別為 −100 和 +100 MHz。 | `dyson`、`single_tone_rwa`、`floquet_period`、`t6`。 |
 | `feature_single_shaped_phase_order` | 0.5 Φ₀，兩點各有 44 段 100 ns Gaussian，σ20 ns、17 knots、非週期相位。0→1 零失諧，兩點的耦合為 0.3 和 1.5 MHz。 | 同循環相位長列；較低耦合用來探 `single_tone_gate` 和 `period_table` 的 guard。 |
-| `feature_single_slow_constant` | 0.5 Φ₀，兩段載波 15 MHz 的 100 ns 恆幅 pulse，相位 0、π/2。以 0→1 矩陣元度量的耦合為 2.5 MHz，中間 idle 40 ns。 | `slow_envelope`、`dop853`；`t4` 負責 idle。 |
+| `feature_single_slow_constant` | 0.5 Φ₀，兩段載波 15 MHz 的 100 ns 恆幅 pulse 緊接，相位 0、π/2。以 0→1 矩陣元度量的耦合為 2.5 MHz。 | `slow_envelope`、`dop853`。 |
 | `feature_integer_constant_pair` | DC 0，兩組各 128 ns 同起迄恆幅雙音。以 0→1 為準，Pump 2.5 MHz、零失諧，Stokes 0.25 MHz、+50 MHz 失諧。兩組相位分別為 0/0、π/2/π。 | `multitone_rwa`、`common_frame`、`floquet`、`dop853`。 |
-| `feature_integer_shaped_overlap` | DC 0，兩段 300 ns Gaussian，σ50 ns、25 knots。2→3 先於 0→3 播放 150 ns；兩音皆零失諧、耦合 3 MHz，共用 charge operator。 | `period_table` 只走一段 150 ns 單音，`dop853` 走其餘 300 ns。`shaped_sambe` 試單音段，`multitone_gate` 試雙音段；兩者均以 `dop853` 補足。另試全序列 `dop853`。 |
-| `feature_ftf_mixed_shaped` | 固定 0.48／0.20／0.49 Φ₀，32 態。依序播放 100 ns 雙音 Gaussian、100 ns F1 DRAG、100 ns F2 sampled pulse、200 ns 雙 charge-line flat top。末段沿用 CZ 包絡，不是校準 gate。 | 兩個成對段試 `multitone_gate`，`dop853` 補單音段或獨跑全序列。 |
+| `feature_integer_shaped_overlap` | DC 0。只留原兩段 300 ns Gaussian（σ50 ns）的 150 ns 重疊窗：2→3 取後半，0→3 取前半，每音保留原 13 knots。兩音皆零失諧、耦合 3 MHz，共用 charge operator。 | `multitone_gate`、`dop853`。 |
+| `feature_ftf_mixed_shaped` | 固定 0.48／0.20／0.49 Φ₀，32 態。100 ns 雙音 Gaussian 緊接 200 ns 雙 charge-line flat top。末段沿用 CZ 包絡，不是校準 gate。 | `multitone_gate`、`dop853`。 |
 | `b2-ftf-q2-constant` | 固定 0.499998008／0.20047976／0.49999864 Φ₀，24 態。DC 能態 4 與 6 等幅疊加初態。F2 恆幅 413.995726 ns，耦合 1.209030 MHz，失諧 −0.603476 kHz。 | `t6`。 |
 | `b2-ftf-overlap-sampled` | 與恆幅列共用 bias、初態、浴與時長。F1、F2 同時播放，各用原 [3,969 個包絡取樣點](b2-sampled-envelopes.csv.gz)。耦合 2.096531／2.418208 MHz，失諧 −1.296590／−0.603476 kHz。 | `dop853`、`multitone_gate`。 |
 
