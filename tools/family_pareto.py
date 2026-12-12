@@ -117,6 +117,7 @@ PARETO_DEFAULT_NAMES = frozenset(
         "feature_common_frame_same_port",
         "feature_multitone_gate_phase_reuse",
         "feature_single_tone_gate_long_reuse",
+        "feature_multitone_rwa_integer_long_pair",
     }
 )
 
