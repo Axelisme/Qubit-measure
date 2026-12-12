@@ -106,10 +106,63 @@ def test_display_controls(shown_picker: ComponentDriver, tmp_path: Path) -> None
     assert picker.observe(object_name=_PREFIX + "status").text == status
 
 
-def test_detection_tabs_follow_sources_and_remember_display(
+def test_shared_background_cycles_and_remembers_mag(
     shown_picker: ComponentDriver, tmp_path: Path
 ) -> None:
     picker = shown_picker
+    _check_default_display(picker, tmp_path)
+    upper = _PREFIX + "gray_upper"
+    z_upper = picker.text_input(object_name=upper).text
+    _tab_key(picker, Qt.Key.Key_V)
+    picker.screenshot(tmp_path / "02-display-s.png")
+    assert picker.observe(object_name=_PREFIX + "display_background_s").checked
+    assert any(axis.xlabel == "S (σ)" for axis in picker.plots().axes)
+    s_upper = picker.text_input(object_name=upper).text
+
+    _tab_key(picker, Qt.Key.Key_V)
+    picker.screenshot(tmp_path / "03-display-mag.png")
+    assert picker.observe(object_name=_PREFIX + "display_background_mag").checked
+    assert any(axis.xlabel == "Mag (a.u.)" for axis in picker.plots().axes)
+    assert picker.text_input(object_name=upper).text not in {z_upper, s_upper}
+
+    picker.enter_text(value="2.5", object_name=upper)
+    picker.screenshot(tmp_path / "04-mag-gray-range.png")
+    assert picker.text_input(object_name=upper).text == "2.5"
+    picker.click(object_name=_PREFIX + "show_source2")
+    picker.screenshot(tmp_path / "05-display-mag-source1.png")
+    assert not picker.observe(object_name=_PREFIX + "show_source2").checked
+
+    _check_fixed_source_tabs_and_change_threshold(picker, tmp_path)
+    _tab_key(picker, Qt.Key.Key_1)
+    picker.screenshot(tmp_path / "10-signal-mag.png")
+    assert picker.tabs("Display").current == "Signal"
+    assert picker.observe(object_name=_PREFIX + "signal_background_mag").checked
+    assert not picker.observe("Erase (E)").enabled
+    assert not picker.observe("Select (S)").enabled
+    assert not picker.observe(object_name=_PREFIX + "brush_width").enabled
+
+    _tab_key(picker, Qt.Key.Key_V)
+    picker.screenshot(tmp_path / "11-signal-z.png")
+    assert picker.observe(object_name=_PREFIX + "signal_background_z").checked
+    _tab_key(picker, Qt.Key.Key_4)
+    picker.screenshot(tmp_path / "12-display-z.png")
+    assert picker.observe(object_name=_PREFIX + "display_background_z").checked
+
+    picker.select_tab("Signal")
+    picker.screenshot(tmp_path / "13-signal-z.png")
+    picker.click(object_name=_PREFIX + "signal_background_mag")
+    picker.screenshot(tmp_path / "14-signal-mag-via-button.png")
+    assert picker.observe(object_name=_PREFIX + "signal_background_mag").checked
+    picker.select_tab("Display")
+    picker.screenshot(tmp_path / "15-display-mag-retained.png")
+    assert picker.tabs("Display").current == "Display"
+    assert picker.observe(object_name=_PREFIX + "display_background_mag").checked
+    assert picker.text_input(object_name=upper).text == "2.5"
+    assert picker.observe(object_name=_PREFIX + "show_source1").checked
+    assert not picker.observe(object_name=_PREFIX + "show_source2").checked
+
+
+def _check_default_display(picker: ComponentDriver, tmp_path: Path) -> None:
     _ready(picker)
     picker.screenshot(tmp_path / "01-display.png")
     tabs = picker.tabs("Display")
@@ -121,36 +174,26 @@ def test_detection_tabs_follow_sources_and_remember_display(
     assert bounds is not None and 680 <= bounds[2] <= 770
     assert picker.observe(object_name=_PREFIX + "status").caption_fits
 
-    picker.click(object_name=_PREFIX + "display_background_s")
-    picker.click(object_name=_PREFIX + "show_source2")
-    picker.screenshot(tmp_path / "02-display-s-source1.png")
+
+def _check_fixed_source_tabs_and_change_threshold(
+    picker: ComponentDriver, tmp_path: Path
+) -> None:
     _tab_key(picker, Qt.Key.Key_2)
-    picker.screenshot(tmp_path / "03-source1.png")
+    picker.screenshot(tmp_path / "06-source1.png")
     assert picker.tabs("Display").current == "Source 1"
-    assert picker.observe(object_name=_PREFIX + "source1_threshold").fully_visible
+    threshold = _PREFIX + "source1_threshold"
+    assert picker.observe(object_name=threshold).fully_visible
+    _tab_key(picker, Qt.Key.Key_V)
+    picker.screenshot(tmp_path / "07-source1-v-is-ignored.png")
+    picker.enter_text(value="7", object_name=threshold)
+    _ready(picker)
+    picker.screenshot(tmp_path / "08-source1-threshold.png")
+    assert float(picker.text_input(object_name=threshold).text) == 7.0
 
     _tab_key(picker, Qt.Key.Key_3)
-    picker.screenshot(tmp_path / "04-source2.png")
+    picker.screenshot(tmp_path / "09-source2.png")
     assert picker.tabs("Display").current == "Source 2"
     assert picker.observe(object_name=_PREFIX + "clip").fully_visible
-
-    _tab_key(picker, Qt.Key.Key_1)
-    picker.screenshot(tmp_path / "05-signal-s.png")
-    assert picker.tabs("Display").current == "Signal"
-    assert picker.observe(object_name=_PREFIX + "signal_background_s").checked
-    assert not picker.observe("Erase (E)").enabled
-    assert not picker.observe("Select (S)").enabled
-    assert not picker.observe(object_name=_PREFIX + "brush_width").enabled
-    _tab_key(picker, Qt.Key.Key_V)
-    picker.screenshot(tmp_path / "06-signal-z.png")
-    assert picker.observe(object_name=_PREFIX + "signal_background_z").checked
-
-    _tab_key(picker, Qt.Key.Key_4)
-    picker.screenshot(tmp_path / "07-display-z-source1.png")
-    assert picker.tabs("Display").current == "Display"
-    assert picker.observe(object_name=_PREFIX + "display_background_z").checked
-    assert picker.observe(object_name=_PREFIX + "show_source1").checked
-    assert not picker.observe(object_name=_PREFIX + "show_source2").checked
 
 
 def test_shortcuts_leave_text_input_alone_and_keys_toggle(
@@ -161,7 +204,7 @@ def test_shortcuts_leave_text_input_alone_and_keys_toggle(
     _tab_key(picker, Qt.Key.Key_F1)
     picker.screenshot(tmp_path / "01-keys.png")
     hints = picker.observe(object_name=_PREFIX + "key_hints").text
-    for hint in ("Ctrl+Z", "F1", "1–4", "Right", "Left"):
+    for hint in ("Ctrl+Z", "F1", "1–4", "Right", "Left", "Switch background"):
         assert hint in hints
     _tab_key(picker, Qt.Key.Key_F1)
     picker.screenshot(tmp_path / "02-keys-closed.png")

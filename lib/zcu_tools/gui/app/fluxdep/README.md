@@ -64,7 +64,7 @@ Fluxdep 用一個可反覆處理的譜集合接續 [Notebook 的能譜分析流�
 
 打開 J3 時，整張譜已選取。背景投影用預設參數找點，筆刷預設 Erase。擦除只改選區，不會讓合併時淘汰的點補上。調整任一來源的 NFA 或門檻會將該來源的突出度重設為門檻減去雜訊水準。主執行緒驗證並提交參數，背景投影依最新的參數和選區更新畫面。Undo 可還原上一次參數或選區提交，Finish 才發布最新選區的點。
 
-譜圖上方的工具列可拖動。右側的 Detection 面板可移到其他邊或浮成獨立視窗。面板有 Signal、Source 1、Source 2、Display 四頁。打開時顯示 Display 和 |z| 背景；切至來源分頁時只畫該來源的點和背景。底部一行顯示取點狀態，並提供 Erased area、Origin 和 Finish。按 Keys（F1）可查看目前的按鍵與滑鼠手勢。其他控制項見 [Fluxdep UI](ui/README.md#twotone-採點工具)；直接呼叫偵測器的方法見[腳本 J3](../../../analysis/fluxdep/README.md#twotone-automatic-starting-points)。
+譜圖上方的工具列可拖動。右側的 Detection 面板可移到其他邊或浮成獨立視窗。面板有 Signal、Source 1、Source 2、Display 四頁。打開時顯示 Display 和 |z| 背景。Signal 和 Display 共用 Mag、|z|、S 的背景選擇；按 V 切換。來源分頁只畫各自的點和背景。底部一行顯示取點狀態，並提供 Erased area、Origin 和 Finish。按 Keys（F1）可查看目前的按鍵與滑鼠手勢。其他控制項見 [Fluxdep UI](ui/README.md#twotone-採點工具)；直接呼叫偵測器的方法見[腳本 J3](../../../analysis/fluxdep/README.md#twotone-automatic-starting-points)。
 
 ### 領域邊界：不碰 experiment.v2
 

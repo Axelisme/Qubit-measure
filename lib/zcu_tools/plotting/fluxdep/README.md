@@ -62,7 +62,9 @@ TwoTone 的 `show_pointer` 用 [`brush.BrushBand`](brush.py) 畫拖曳中的筆�
 
 ### TwoTone 顯示選項
 
-[`TwoTonePickDisplay`](twotone.py) 的 `signal` 切換來源 1 的 |z| 或來源 2 的 S。S 在頻率兩端沒有數值的格子留白。灰階預設下限為門檻減一半突出度，上限為門檻。低於下限全白，其餘從下限的淺灰漸變至上限的黑色。突出度不為正時，兩端都設為門檻，底圖只畫白與黑。門檻或突出度無法算出時，使用等待結果時的 0–1 範圍。傳入 `value_range` 可指定上下限。
+[`TwoTonePickDisplay`](twotone.py) 的 `signal` 可選原始訊號幅值（`"mag"`）、來源 1 的 |z|（`"z"`，預設）或來源 2 的 S（`"S"`）。`twotone_background(inputs, detection, signal)` 回傳繪圖使用的 (device, frequency) 數值。Mag 不扣背景。S 在頻率兩端沒有數值的格子留白。
+
+`default_background_range(inputs, detection, signal)` 提供灰階預設值。Mag 用第 1 至第 99 百分位。|z| 和 S 的下限為門檻減一半突出度，上限為門檻。突出度不為正時，兩端都設為門檻，底圖只畫白與黑。門檻或突出度無法算出時使用 0–1。低於下限全白，下限是淺灰，上限是黑色。傳入 `value_range` 可指定上下限。
 
 兩個來源的點可分開隱藏。`show_points=False` 隱藏所有點。`show_erased` 疊出擦除格子；`show_origin=False` 讓選區外的底圖留白。這些選項不更動分析狀態。
 
