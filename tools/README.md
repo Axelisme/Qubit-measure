@@ -604,6 +604,10 @@ separately from the table. When it chooses the target family for the entire
 scene, it is a control, not a second competitor. The supplemental
 `floquet_period` comparison reuses the existing `feature_single_plateau_long`
 input and reference. It adds same-VM A/A samples without replacing the baseline.
+The `single_tone_rwa` comparison likewise reuses `feature_single_plateau_biased`.
+`feature_multitone_rwa_integer_long_pair` joins the default set. The FTF
+`multitone_rwa` Gaussian scan and all three `dyson` candidates remain indexed
+for explicit selection but did not win their comparisons.
 
 #### Historical tables
 
