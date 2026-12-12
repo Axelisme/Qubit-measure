@@ -55,7 +55,7 @@ Global 文件也可作新 point 的起點。用 [ResultEntry.new_point](#resulte
 
 要讓同一份參數用在不同工作焦點，保存一張 authored alias 表，而不是改元件事實。`<entry>/aliases.yaml` 是 global 表，`<entry>/points/<label>/aliases.yaml` 是 point 表。兩者和 parameters、library 並列，互不回退。缺檔讀為空表，revision 是 None，讀不建檔。複製規則見[文件與 seed](#文件與-seed)。
 
-`zcu_tools.resources.entry.aliases.AliasFile` 擁有 YAML 讀寫及資料表示。`zcu_tools.resources.entry.alias_table.AliasTable` 擁有整表語法、backward links 與解析，不做 I/O 或保管工作焦點。`zcu_tools.gui.session.services.context.ContextService` 選擇和安裝作用中表，並在 [GUI 邊界](../../gui/session/README.md#alias-的工作焦點) 轉譯語法錯誤。
+`zcu_tools.resources.entry.aliases.AliasFile` 擁有 YAML 讀寫及資料表示。讀檔與寫檔都由 `zcu_tools.resources.entry.alias_table.AliasTable` 驗證整表語法及引用順序。AliasTable 在使用時才解析連結，不做 I/O 或保管工作焦點。`zcu_tools.gui.session.services.context.ContextService` 選擇和安裝作用中表，並在 [GUI 邊界](../../gui/session/README.md#alias-的工作焦點) 轉譯語法錯誤。
 
 檔頭是 `format: zcu.aliases`。Writer 固定寫 `format_version: "1.0"`，reader 接受 major 1 的 forward minor。`zcu_tools.resources.entry.aliases.AliasValue` 是 `str | list[str]`。以下是 `aliases` mapping 的內容，不含檔頭：
 
@@ -96,7 +96,7 @@ Notebook 的 [ParameterView.resolve](#parameterviewresolve) 用 caller 宣告的
 
 ### 可攜 entry 範本
 
-先註冊[元件與版本政策](#元件與定義)，再用 [load_entry_template](#load_entry_template) 讀範本。把結果交給建立資源的 caller。Reader 不建立 entry，不決定時間或 module library。需要驗證表語法時交 [AliasTable](#aliastable)。範本套用流程見 [Startup 教學](../../../../zcu_lab/tutorial/02-startup-and-entry.md)。
+先註冊[元件與版本政策](#元件與定義)，再用 [load_entry_template](#load_entry_template) 讀範本。把結果交給建立資源的 caller。Reader 驗證 alias 語法，但不解析連結、不建立 entry，也不決定時間或 module library。範本套用流程見 [Startup 教學](../../../../zcu_lab/tutorial/02-startup-and-entry.md)。
 
 ## Reference
 
@@ -138,15 +138,15 @@ Inherit 和 clone 保留參數值、metadata、`general.ext`、其他未修改�
 
 ### AliasFile
 
-`entry.aliases(point=None)` 只開指定 [alias 檔](#global-與-point-alias-表) 一次。它不要求 parameters 或 library 存在，寫 point 時才要求該 point 的 `parameters.yaml`。`AliasFile.table` 回傳已安裝表的深拷貝或拋格式錯。`AliasFile.read()` 回同次 [AliasReadResult](#aliasreadresult)。[document_revision](#文件投影與欄位查詢) 可取相同 revision。三者均不重讀。
+`entry.aliases(point=None)` 只開指定 [alias 檔](#global-與-point-alias-表) 一次。它不要求 parameters 或 library 存在，寫 point 時才要求該 point 的 `parameters.yaml`。`AliasFile.table` 回傳已安裝表的深拷貝，或拋出讀到的格式或語法錯誤。`AliasFile.read()` 回同次 [AliasReadResult](#aliasreadresult)。[document_revision](#文件投影與欄位查詢) 可取相同 revision。三者均不重讀。
 
-`AliasFile.save(aliases=None)` 成功後保存輸入深拷貝和 writer revision。明示 `EntryAliases` 時替換整表，包括壞檔。透過 `entry.documents().aliases` 開啟的 handle 在整表替換前也比對已觀察 revision。手動 edit 或 `edit()` 提交同樣比對 revision。Writer 先寫 sibling temporary，再 atomic replace；失敗留舊檔並清 temporary。不提供跨檔交易、multiwriter merge 或掉電恢復。
+`AliasFile.save(aliases=None)` 成功後保存輸入深拷貝和 writer revision。明示 `EntryAliases` 時替換整表，包括壞檔。透過 `entry.documents().aliases` 開啟的 handle 在整表替換前也比對已觀察 revision。手動 edit 或 `edit()` 提交同樣比對 revision。儲存前驗證整表，語法無效時拋出 `AliasSyntaxError`，不改檔案 bytes。Writer 先寫 sibling temporary，再 atomic replace；失敗留舊檔並清 temporary。不提供跨檔交易、multiwriter merge 或掉電恢復。
 
-`AliasFile.refresh(strict=False)` 只重讀自己的檔。寬鬆模式安裝含格式錯的觀察，strict 拋錯並保留舊觀察。其他 I/O 錯都保留舊觀察。回傳值比較表的順序和格式有效性；兩次無效則比較 bytes hash。只改註解、排版、可接受的 minor，或在缺檔和有效空表間切換，回 False 但仍更新 revision。要加做語法准入，應另開候選，而不是 refresh 已安裝 handle。
+`AliasFile.refresh(strict=False)` 只重讀自己的檔。寬鬆模式安裝含格式或語法錯誤的觀察，strict 拋錯並保留舊觀察。其他 I/O 錯都保留舊觀察。回傳值比較表的順序和有效性；兩次無效則比較 bytes hash。只改註解、排版、可接受的 minor，或在缺檔和有效空表間切換，回 False 但仍更新 revision。
 
 ### AliasReadResult
 
-`AliasReadResult.require_valid()` 回同次觀察的表，或拋出原始解碼、格式、結構或非字串元素錯。無效 bytes 仍有 SHA-256，不是有效空表。除缺檔外的 I/O 錯直接傳遞，不退回 preset。別的文件不必消費這項錯誤，見 [session 安裝](../../gui/session/README.md#alias-的工作焦點)。
+`AliasReadResult.error` 保留同次讀檔的解碼、格式、結構或語法錯誤。`require_valid()` 回 authored 資料，`require_table()` 回已驗證 AliasTable 的副本。兩者不重驗語法，遇無效觀察都拋原錯。無效 bytes 仍有 SHA-256，不是有效空表。除缺檔外的 I/O 錯直接傳遞。參數與 library 不必消費 alias 錯誤，見 [session 安裝](../../gui/session/README.md#alias-的工作焦點)。
 
 ### AliasRow
 
@@ -170,7 +170,7 @@ Inherit 和 clone 保留參數值、metadata、`general.ext`、其他未修改�
 
 ### load_entry_template
 
-`load_entry_template(source)` 回 `EntryTemplate`，包含保持順序的 `components` model mapping 和 `EntryAliases`。格式為 `zcu.entry-template`，版本 1.0、接受 major 1 的 forward minor。必填 `components` mapping 和嵌套的完整 `aliases` document，後者含 `format`、`format_version`、`aliases` mapping。用 point 的名稱、kind 和原 model 欄位驗證，拒絕錯 header、kind、欄位及非字串 binding。檔案 reader 不取代[語法驗證](#aliastable)。
+`load_entry_template(source)` 回 `EntryTemplate`，包含保持順序的 `components` model mapping 和 `EntryAliases`。格式為 `zcu.entry-template`，版本 1.0、接受 major 1 的 forward minor。必填 `components` mapping 和嵌套的完整 `aliases` document，後者含 `format`、`format_version`、`aliases` mapping。元件沿用 point 的名稱、kind 和 model 欄位規則。Alias 段沿用 `aliases.yaml` 的格式與[語法驗證](#aliastable)。語法無效時載入立即拋出 `AliasSyntaxError`。
 
 ### ComponentRegistry
 

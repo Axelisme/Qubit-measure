@@ -33,7 +33,7 @@ Dispersive 要用與譜相配的 predictor，不能用現在的 component 校準
 
 1. `dispersive/<component>.json` 的 `params.bare_rf`。
 2. 同檔的 `params.plot_transitions.r_f`。
-3. 經 `entry.aliases().read().require_valid()` 讀出的 global `resonator` alias 所指元件已設的 `freq`，由 MHz 轉為 GHz。
+3. 從已驗證的 global alias 表解析 `resonator`。以該元件已設的 `freq` 作初值，由 MHz 轉為 GHz。
 4. 5 GHz。
 
 壞的 dispersive seed 只記一則警告，再試 alias 或預設值，不擋 predictor。讀 seed 不驗證 g。Caller 實際使用 g 時，`resources.dispersive_file.DispersiveParamsView.require_g()` 才驗證。重新載入 predictor 不覆蓋 state 已有的 tune bare_rf。Preprocess 後，畫面的 r_f slider 仍以 `median_rf` 為初值；這不是改寫 state seed。

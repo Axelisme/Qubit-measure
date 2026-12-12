@@ -19,7 +19,13 @@ def alias_input_errors() -> Generator[None]:
     try:
         yield
     except AliasSyntaxError as error:
-        raise InvalidInputError(str(error), reason_code="alias_invalid") from error
+        raise _invalid_alias_input(error) from error
+
+
+def _invalid_alias_input(error: AliasSyntaxError) -> InvalidInputError:
+    invalid = InvalidInputError(str(error), reason_code="alias_invalid")
+    invalid.__cause__ = error
+    return invalid
 
 
 def build_alias_table(
@@ -89,12 +95,12 @@ def scalar_alias_bindings(
 
 @dataclass(frozen=True)
 class AliasSnapshot:
-    """A session alias observation with syntax validation and deferred errors.
+    """A session projection of a validated alias table or deferred content error.
 
     table is usable only when error is None. revision is the observed raw-byte
     version, including invalid content, or None before a point is selected.
-    error retains the original file-content or session-syntax failure. Consumers
-    must raise it before using table; it is never a valid empty fallback.
+    error retains the original content failure, with syntax errors classified
+    as InvalidInputError. Consumers must raise it before using table.
     """
 
     table: alias_table.AliasTable
@@ -111,17 +117,14 @@ class AliasSnapshot:
 
     @classmethod
     def from_read(cls, result: AliasReadResult) -> AliasSnapshot:
-        """Validate one owner observation without rereading or raising content errors.
+        """Project one owner observation without rereading or revalidating it.
 
-        Preserve result.revision and its original error. For valid file content,
-        validate AliasTable syntax/order and retain InvalidInputError on failure.
+        Preserve the revision and defer content errors. Translate only
+        AliasSyntaxError to InvalidInputError(alias_invalid), retaining its cause.
         Missing files produce an empty usable table. No I/O or writes occur.
         """
-        table = alias_table.AliasTable()
         error = result.error
-        if error is None:
-            try:
-                table = build_alias_table(result.aliases.aliases)
-            except InvalidInputError as cause:
-                error = cause
+        if isinstance(error, AliasSyntaxError):
+            error = _invalid_alias_input(error)
+        table = result.require_table() if error is None else alias_table.AliasTable()
         return cls(table, result.revision, error)

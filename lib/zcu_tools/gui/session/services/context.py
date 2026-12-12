@@ -59,7 +59,6 @@ from zcu_tools.resources.document_names import ARB_WAVEFORMS_DIRNAME
 from zcu_tools.resources.entry import (
     DestinationExistsError,
     ResultEntry,
-    document_revision,
     parameter_content,
     snapshot,
     source_path,
@@ -262,9 +261,10 @@ class ContextService:
             raise RuntimeError("Active document resources disappeared")
         if file.document == "aliases":
             alias_file = self._require_open_entry().aliases(target.point)
-            saved = alias_file.read().require_valid()
-            # ADR-0081: install the fresh owner only after strict validation.
-            candidate = build_alias_table(saved.aliases)
+            candidate = AliasSnapshot.from_read(alias_file.read())
+            # ADR-0081: a failed candidate does not replace the installed owner.
+            if candidate.error is not None:
+                raise candidate.error
             self._install_alias_rows(candidate, alias_file)
         else:
             if file.document == "parameters":
@@ -289,11 +289,11 @@ class ContextService:
             documents.library.refresh(strict=True)
         else:
             alias_file = self._require_open_entry().aliases()
-            saved = alias_file.read().require_valid()
-            # ADR-0081: a failed inactive reload also retains the installed owner.
-            table = build_alias_table(saved.aliases)
+            candidate = AliasSnapshot.from_read(alias_file.read())
+            if candidate.error is not None:
+                raise candidate.error
             documents.alias_file = alias_file
-            documents.aliases = AliasSnapshot(table, document_revision(alias_file))
+            documents.aliases = candidate
         return next(
             item
             for item in self.get_installed_file_revisions()
@@ -523,17 +523,20 @@ class ContextService:
         documents = self._documents_at(point)
         return () if documents is None else documents.aliases.rows
 
-    def _install_alias_rows(self, candidate: AliasTable, alias_file: AliasFile) -> None:
+    def _install_alias_rows(
+        self, candidate: AliasSnapshot, alias_file: AliasFile
+    ) -> None:
         documents = self._active_set
         if documents is None:
             raise RuntimeError("Active document set disappeared")
         previous = documents.aliases.table.rows
         had_error = documents.aliases.error is not None
         documents.alias_file = alias_file
-        documents.aliases = AliasSnapshot(candidate, document_revision(alias_file))
-        if candidate.rows != previous or had_error:
+        documents.aliases = candidate
+        rows = candidate.rows
+        if rows != previous or had_error:
             self._state.version.bump("context")
-            self._bus.emit(AliasesChangedPayload(rows=candidate.rows))
+            self._bus.emit(AliasesChangedPayload(rows=rows))
 
     def apply_alias_rows(
         self, rows: tuple[AliasRow, ...], *, point: str | None = None
@@ -568,14 +571,16 @@ class ContextService:
                 FileRevision("aliases", installed.revision.path, None)
             )
         alias_file = documents.alias_file
-        revision = alias_file.save(
-            EntryAliases(aliases={row.alias: row.value for row in candidate.rows})
-        )
+        with alias_input_errors():
+            revision = alias_file.save(
+                EntryAliases(aliases={row.alias: row.value for row in candidate.rows})
+            )
+        snapshot = AliasSnapshot(candidate, revision)
         if documents is not self._active_set:
-            documents.aliases = AliasSnapshot(candidate, revision)
+            documents.aliases = snapshot
             self._bus.emit(EntryDocumentsChangedPayload())
         else:
-            self._install_alias_rows(candidate, alias_file)
+            self._install_alias_rows(snapshot, alias_file)
 
     def capture_storage(self, parameters: DocumentSetCapture) -> StorageBinding:
         """Return historical storage for a fixed capture on the owner sequence.

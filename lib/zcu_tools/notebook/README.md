@@ -46,6 +46,8 @@ point.aliases["readout"] = "R1"
 point.aliases.save()
 ```
 
+`point.aliases.save()` 與 `point.aliases.edit()` 提交時都驗證整表語法。非法名稱或指向後列的引用會拋出 `AliasSyntaxError`，不改檔案 bytes。讀到無效表時，開啟文件組仍可讀參數與 library；使用 aliases 或保存 Run 時才拋出原錯。Notebook 和 GUI 共用 [alias 語法](../resources/entry/README.md#global-與-point-alias-表)。
+
 `save_run(point, source=record, ...)` 用這組文件選定保存與接受的目的地。Source 必須是此 adapter 最近成功 Run 返回的同一 record。Native snapshot 捕捉目的地已提交的 parameters、library Specs 與原始 aliases，保留 `$alias.field` 連結與清單順序。缺 alias 檔視為空表。Alias 格式錯誤在建立輸出或追加 ledger 前拋出。量測身分、時間、儀器快照與 provenance 沿用 Run 的 acquisition evidence。入口保存 `data.h5`、Labber 衍生輸出、具名 PNG／副本及窗格 JSON。`SavedRun.save()` 重用首次 Save 捕捉的環境，固定輸出覆寫，Labber 每次取新檔。
 
 Run 命名沿 core.AXES_SPEC 的 `save_stem(SaveContext) -> str`。Caller 可在自己的 spec 指定 callback，框架不補任何名稱。

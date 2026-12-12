@@ -298,6 +298,16 @@ def test_bad_alias_file_isolated_until_consumed_and_repaired(
         captured.resolve_path("$driver.rate")
     if isinstance(failure.value, InvalidInputError):
         assert failure.value.reason_code == "alias_invalid"
+        notebook = entry.documents(point="second")
+        assert notebook.parameters.Q1.rate == 4400.0
+        assert notebook.library.snapshot().module_keys() == ()
+        observed = notebook.aliases.read()
+        assert isinstance(observed.error, AliasSyntaxError)
+        with pytest.raises(AliasSyntaxError, match="earlier row") as notebook_failure:
+            _ = notebook.aliases["driver"]
+        assert notebook_failure.value is observed.error
+        assert type(failure.value.__cause__) is type(notebook_failure.value)
+        assert str(failure.value) == str(notebook_failure.value)
     source = entry.result_path / "points/second/aliases.yaml"
     invalid_bytes = source.read_bytes()
     revision = context.get_file_revisions()[2]

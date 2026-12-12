@@ -38,13 +38,13 @@ Point 清單只投影 `general.description`。可用性看 `parameters.yaml` 能
 
 元件與 device 使用同一張[有序 alias 表](../../resources/entry/README.md#global-與-point-alias-表)。`ContextService` 開 entry 時裝 global 表，選取或建立 point 時裝該 point 的表，clear 時清空。不從 global 回退、不自填缺檔、空表或空列。GUI 也不走 Notebook 的 focus/via 推論，不預查 kind 或裝置可用性。`zcu_tools.resources.entry.aliases.AliasValue` 是 rows、YAML、事件、remote 和 Run metadata 共用的值型別。
 
-`zcu_tools.resources.entry.alias_table.AliasTable` 擁有[整表語法與查值](../../resources/entry/README.md#aliastable)。GUI 入口透過 `zcu_tools.gui.session.aliases.build_alias_table` 依原順序建表，並透過 `alias_input_errors` 只將 `AliasSyntaxError` 轉為 `zcu_tools.gui.expected_error.InvalidInputError`，`reason_code="alias_invalid"`。格式、I/O 和查值錯不混入這項轉譯。Measure GUI 和 MCP 沿用相同分類。
+`zcu_tools.resources.entry.alias_table.AliasTable` 擁有[整表語法與查值](../../resources/entry/README.md#aliastable)。GUI 的草稿入口透過 `zcu_tools.gui.session.aliases.build_alias_table` 依原順序驗列。GUI 只將 `AliasSyntaxError` 轉為 `zcu_tools.gui.expected_error.InvalidInputError`，`reason_code="alias_invalid"`。格式、I/O 和查值錯不混入這項轉譯。Measure GUI 和 MCP 沿用相同分類。
 
-Open 或切換時，`zcu_tools.gui.session.aliases.AliasSnapshot.from_read` 固定同一次檔案觀察。檔案格式、版本、結構或語法壞時，session 保存錯誤及 observed bytes hash，不阻擋 point 選取或裸參數／library 讀寫。檔案錯保留原錯；語法錯保留已轉譯錯誤及原 `AliasSyntaxError` cause。只有 alias 讀取或投影才報該錯。無效表不是有效空表。Reload 或 Apply 成功可安裝修復的表，舊 capture 仍保留原錯。
+Open 或切換時，`zcu_tools.gui.session.aliases.AliasSnapshot.from_read` 接收已驗證表與檔案 revision，不重驗語法。讀到無效內容時，snapshot 保存同次觀察的錯誤及 bytes hash，不阻擋 point 選取或裸參數／library 讀寫。格式錯保留原錯；語法錯保留已轉譯錯誤及原 `AliasSyntaxError` cause。只有 alias 讀取或投影才報該錯。無效表不是有效空表。Reload 或 Apply 成功可安裝修復的表，舊 capture 仍保留原錯。
 
 ### 檔案重讀與 revision
 
-要修復外部編輯的 aliases，`ContextService` 用 `ResultEntry.aliases` 開候選，不 refresh 已安裝的 `AliasFile`。Open 和 scope 切換也用 opener。`ContextService.reload_file(path, expected_revision)` 的 strict alias 重讀先要求候選檔格式有效，再由 `AliasTable` 驗語法；成功才一起換 handle、表與 revision。失敗丟棄候選，原 binding、表與 revision 不變。參數和 library 的重讀則用各自 strict refresh。Reload 不寫檔、不修復、不備份，見 ADR-0081。
+要修復外部編輯的 aliases，`ContextService` 用 `ResultEntry.aliases` 開候選，不 refresh 已安裝的 `AliasFile`。Open 和 scope 切換也用 opener。`ContextService.reload_file(path, expected_revision)` 要求候選的讀取結果無錯。成功才一起換 handle、已驗證表與 revision。失敗丟棄候選，原 binding、表與 revision 不變。參數和 library 的重讀則用各自 strict refresh。Reload 不寫檔、不修復、不備份，見 ADR-0081。
 
 `ContextService.get_file_revisions()` 只讀已安裝快取，按 parameters、library、aliases 順序回絕對路徑和原始 bytes 的 SHA-256。EMPTY 回空 tuple，GLOBAL／POINT 都有三筆。缺 library 或 aliases 是 revision=None，讀不建檔；library 首次非空 edit 才建。壞 aliases 仍有觀察到的 hash。`entry.info` 與 MCP `status` 以 `files` 投影這份快取。`get_installed_file_revisions()` 先列作用中組，POINT 再列 global 組。
 
