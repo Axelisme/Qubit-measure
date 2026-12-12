@@ -1,10 +1,12 @@
-"""Two-state T1 parameterization and two-step fit of the finite readout-chain sums."""
+"""T1 cold start and two-step GMM on the finite readout-chain sums."""
 
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+from typing import Literal
 
 import numpy as np
 from numpy.typing import NDArray
+from scipy.linalg import logm
 from scipy.special import expit
 
 from ._profile_subproblem import Box
@@ -21,6 +23,7 @@ from ._readout_chain_gmm import (
 )
 from ._readout_chain_model import (
     ReadoutChainDirections,
+    ReadoutCovarianceUnavailable,
     ReadoutParameters,
     ReadoutSchedule,
     finite_sums,
@@ -28,18 +31,33 @@ from ._readout_chain_model import (
     long_run_covariances,
     round_lengths,
 )
+from ._readout_chain_t1_wait import (
+    LOG_ODDS_FLOOR,
+    PROBABILITY_FLOOR,
+    RATE_CAP,
+    decode_wait,
+)
 from .readout_chain_stats import READOUT_CHAIN_STATISTICS, ReadoutChainSums
 
-_PROBABILITY_FLOOR = 1e-12
-_RATE_CAP = 10.0  # per µs
-_SIZE = 10
-_CENTER_DIRECTIONS = np.zeros((_SIZE, 2), dtype=np.complex128)
-_CENTER_DIRECTIONS[:4] = [[1, 0], [1j, 0], [0, 1], [0, 1j]]
-_RATE_DIRECTIONS = np.array([[[-1.0, 1.0], [0.0, 0.0]], [[0.0, 0.0], [1.0, -1.0]]])
-_GENERATOR_DIRECTIONS = np.zeros((_SIZE, 2, 2))
-_GENERATOR_DIRECTIONS[4:6] = _RATE_DIRECTIONS
-_FLIP_DIRECTIONS = np.zeros((_SIZE, 2, 2))
-_FLIP_DIRECTIONS[6:8] = _RATE_DIRECTIONS
+NUMERICAL_FAILURES = (
+    ArithmeticError,
+    np.linalg.LinAlgError,
+    ReadoutCovarianceUnavailable,
+)
+
+
+def _off_diagonal(states: int) -> tuple[NDArray[np.intp], NDArray[np.intp]]:
+    """Read transitions are packed in row order with the diagonal omitted."""
+    rows, cols = np.nonzero(~np.eye(states, dtype=bool))
+    return rows, cols
+
+
+def _rate_directions(states: int) -> Real:
+    i, j = _off_diagonal(states)
+    directions = np.zeros((i.size, states, states))
+    directions[np.arange(i.size), i, j] = 1
+    directions[np.arange(i.size), i, i] = -1
+    return directions
 
 
 def _z(rows: Real, index: int) -> NDArray[np.complex128]:
@@ -54,20 +72,25 @@ class _IQBox:
     variance: float
     sigma: float
 
-    def bounds(self) -> Box:
-        """Pack the two-state parameter box around the measured IQ mean."""
-        middle = np.tile([self.mean.real, self.mean.imag], 2)
+    def bounds(self, states: int) -> Box:
+        """Pack the parameter box around the measured IQ mean."""
+        middle = np.tile([self.mean.real, self.mean.imag], states)
         half_width = 10 * np.sqrt(self.variance)
-        log_floor = np.log(_PROBABILITY_FLOOR)
+        rates = states * (states - 1)
         lower = np.r_[
             middle - half_width,
-            0.0,
-            0.0,
-            np.full(2, _PROBABILITY_FLOOR),
-            log_floor,
-            _PROBABILITY_FLOOR,
+            np.zeros(rates),
+            np.full(rates, PROBABILITY_FLOOR),
+            np.full(states - 1, LOG_ODDS_FLOOR),
+            np.full(rates // 2, PROBABILITY_FLOOR),
         ]
-        upper = np.r_[middle + half_width, 5.0, 5.0, 0.45, 0.45, -log_floor, 1.0]
+        upper = np.r_[
+            middle + half_width,
+            np.full(rates, 5.0),
+            np.full(rates, 0.45),
+            np.full(states - 1, -LOG_ODDS_FLOOR),
+            np.ones(rates // 2),
+        ]
         return lower, upper
 
 
@@ -81,39 +104,74 @@ def _iq_box(last: Real) -> _IQBox:
     return _IQBox((a + b) / 2, variance, sigma)
 
 
-def _cold_centers(means: Real) -> NDArray[np.complex128]:
+def _pair_powers(means: Real) -> NDArray[np.complex128]:
+    """Return holomorphic powers of the pair average, from degree 0 to 4."""
     a, a2, b, b2 = (_z(means, col) for col in (36, 38, 40, 42))
-    m1 = ((a + b) / 2).mean()
-    m2 = ((a2 + 2 * _z(means, 22) + b2) / 4).mean()
-    m3 = _z(means, 0).mean()
-    # E[u^k (u - c0)(u - c1)] ~= 0 for k = 0, 1.
-    coef, _, rank, _ = np.linalg.lstsq(
-        np.array([[1, m1], [m1, m2]]), -np.array([m2, m3]), rcond=None
+    return np.column_stack(
+        (
+            np.ones(len(means), dtype=np.complex128),
+            (a + b) / 2,
+            (a2 + 2 * _z(means, 22) + b2) / 4,
+            _z(means, 0),
+            _z(means, 2),
+        )
     )
-    roots = np.asarray(np.roots([1, coef[1], coef[0]]), dtype=np.complex128)
-    if rank != 2 or roots.shape != (2,) or roots[0] == roots[1]:
+
+
+def _cold_centers(means: Real, states: int) -> NDArray[np.complex128]:
+    powers = _pair_powers(means)
+    if states == 2:
+        _, m1, m2, m3, _ = powers.mean(axis=0)
+        lhs, rhs = np.array([[1, m1], [m1, m2]]), np.array([m2, m3])
+    else:
+        # Instrument the annihilating cubic with the previous pair and its conjugate.
+        first = powers[:, 1]
+        lhs = np.vstack(
+            (
+                powers[:, :3],
+                powers[:, 1:4],
+                np.column_stack((first, _z(means, 6), _z(means, 10))),
+                np.column_stack((first, _z(means, 4), _z(means, 8))).conj(),
+            )
+        )
+        rhs = np.concatenate(
+            (powers[:, 3], powers[:, 4], _z(means, 47), _z(means, 45).conj())
+        )
+    coef, _, rank, _ = np.linalg.lstsq(lhs, -rhs, rcond=None)
+    roots = np.asarray(np.roots(np.r_[1, coef[::-1]]), dtype=np.complex128)
+    if rank != states or np.unique(roots).size != states:
         raise ArithmeticError(
-            "Prony equations do not identify two distinct readout centers"
+            f"Prony equations do not identify {states} distinct readout centers"
         )
     return roots
 
 
 def _pair_table(means: Real, centers: NDArray[np.complex128], *, across: bool) -> Real:
-    """Convert two-read moments to a joint table via the linear Lagrange basis."""
-    inv = np.linalg.inv(np.stack((np.ones(2), centers)))
-    moments = np.ones((len(means), 2, 2), dtype=np.complex128)
-    a, b = _z(means, 36), _z(means, 40)
+    """Convert moments to a joint table via the Lagrange polynomials of the centers."""
+    states = centers.size
+    inv = np.linalg.inv(centers[None, :] ** np.arange(states)[:, None])
+    moments = np.ones((len(means), states, states), dtype=np.complex128)
     if across:
-        moments[:, 1, 0] = moments[:, 0, 1] = (a + b) / 2
-        moments[:, 1, 1] = _z(means, 6)
-        return (inv @ moments @ inv.T).real
-    moments[:, 1, 0], moments[:, 0, 1] = a, b
-    moments[:, 1, 1] = _z(means, 22)
+        moments[:, 1:, 0] = moments[:, 0, 1:] = _pair_powers(means)[:, 1:states]
+    else:
+        moments[:, 1:, 0] = np.column_stack((_z(means, 36), _z(means, 38)))[
+            :, : states - 1
+        ]
+        moments[:, 0, 1:] = np.column_stack((_z(means, 40), _z(means, 42)))[
+            :, : states - 1
+        ]
+    conjugate = moments.copy()
+    conjugate[:, 0, 1:] = moments[:, 0, 1:].conj()
+    for i in range(1, states):
+        for j in range(1, states):
+            index = (4 if across else 20) + 4 * (2 * (i - 1) + j - 1)
+            moments[:, i, j] = _z(means, index + 2)
+            conjugate[:, i, j] = _z(means, index)
     direct = (inv @ moments @ inv.T).real
-    moments[:, 0, 1] = b.conj()
-    moments[:, 1, 1] = _z(means, 20)
+    if across:
+        return direct
     # Re(L) Re(R) = Re(L R + L conj(R)) / 2.
-    return (direct + (inv @ moments @ inv.conj().T).real) / 2
+    return (direct + (inv @ conjugate @ inv.conj().T).real) / 2
 
 
 def _conditional(table: Real) -> Real:
@@ -126,30 +184,54 @@ def _conditional(table: Real) -> Real:
     return table / mass
 
 
-def _cold_start(waits: Real, means: Real, bounds: Box) -> Real:
-    centers = _cold_centers(means)
+def _project_simplex(rows: Real) -> Real:
+    """Project each row to the nearest nonnegative unit-sum row."""
+    ordered = np.sort(rows, axis=1)[:, ::-1]
+    shifts = (np.cumsum(ordered, axis=1) - 1) / np.arange(1, rows.shape[1] + 1)
+    threshold = shifts[np.arange(len(rows)), (ordered > shifts).sum(axis=1) - 1]
+    return np.maximum(rows - threshold[:, None], 0)
+
+
+def _wait_seed(mass: Real, step: Real, spacing: float) -> Real:
+    if mass.size == 2:
+        rho = np.clip(np.trace(step) - 1, PROBABILITY_FLOOR, 1 - PROBABILITY_FLOOR)
+        return np.array([-np.log(rho) / (spacing * RATE_CAP)])
+    q = np.asarray(logm(step), dtype=np.complex128).real / spacing
+    if not np.isfinite(q).all():
+        raise ArithmeticError("Nonfinite matrix logarithm in the three-state wait seed")
+    p = mass / mass.sum()
+    flux = p[:, None] * q
+    i, j = np.triu_indices(3, k=1)
+    symmetric_flux = (flux[i, j] + flux[j, i]) / 2
+    cap = RATE_CAP * p[i] * p[j] / (p[i] + p[j])
+    return symmetric_flux / cap
+
+
+def _cold_start(waits: Real, means: Real, bounds: Box, states: int) -> Real:
+    centers = _cold_centers(means, states)
     across = _pair_table(means, centers, across=True)
     mass = across[-1].sum(axis=1)
     order = np.argsort(-mass)
     centers = centers[order]
-    mass = np.maximum(mass[order], _PROBABILITY_FLOOR)
+    mass = np.maximum(mass[order], PROBABILITY_FLOOR)
     inside = _conditional(_pair_table(means, centers, across=False).mean(axis=0))
-    # Project each normalized two-entry row to the probability simplex.
-    flips = np.clip(inside[[0, 1], [1, 0]], _PROBABILITY_FLOOR, 0.45)
-    transitions = _conditional(across[waits > 0])
+    flips = _project_simplex(inside)[_off_diagonal(states)]
+    transitions = _conditional(across[waits > 0][:, order][:, :, order])
     step = np.linalg.lstsq(
-        transitions[:-1].reshape(-1, 2), transitions[1:].reshape(-1, 2), rcond=None
+        transitions[:-1].reshape(-1, states),
+        transitions[1:].reshape(-1, states),
+        rcond=None,
     )[0]
-    rho = np.clip(np.trace(step) - 1, _PROBABILITY_FLOOR, 1 - _PROBABILITY_FLOOR)
-    fraction = -np.log(rho) / ((waits[1] - waits[0]) * _RATE_CAP)
+    fractions = _wait_seed(
+        mass, np.asarray(step, dtype=np.float64), float(waits[1] - waits[0])
+    )
     return np.clip(
         np.r_[
             np.column_stack((centers.real, centers.imag)).ravel(),
-            0.0,
-            0.0,
+            np.zeros_like(flips),
             flips,
-            np.log(mass[1] / mass[0]),
-            fraction,
+            np.log(mass[1:] / mass[0]),
+            fractions,
         ],
         *bounds,
     )
@@ -162,7 +244,7 @@ def population(x: Real) -> Real:
 
 def relaxation_rate(x: Real) -> float:
     """Return the two-state relaxation rate in inverse µs."""
-    return _RATE_CAP * float(x[9])
+    return RATE_CAP * float(x[9])
 
 
 def decay_time(x: Real) -> float:
@@ -173,23 +255,20 @@ def decay_time(x: Real) -> float:
 def decay_time_gradient(x: Real) -> Real:
     """Differentiate the lifetime in the fit coordinates."""
     gradient = np.zeros_like(x)
-    gradient[9] = -_RATE_CAP * decay_time(x) ** 2
+    gradient[9] = -RATE_CAP * decay_time(x) ** 2
     return gradient
 
 
-def population_gradient(x: Real, index: int) -> Real:
-    """Differentiate one thermal population in the fit coordinates."""
-    p = population(x)
-    gradient = np.zeros_like(x)
-    gradient[8] = p[0] * p[1] * (1 if index == 1 else -1)
-    return gradient
-
-
-def _readout(x: Real, noise_power: float) -> ReadoutParameters:
+def decode_readout(x: Real, states: int, noise_power: float) -> ReadoutParameters:
+    """Decode the centers, during-window generator and after-window probabilities."""
+    rates = _rate_directions(states)
+    end_iq = 2 * states
+    end_generator = end_iq + len(rates)
     return ReadoutParameters(
-        x[:4:2] + 1j * x[1:4:2],
-        np.einsum("i,ijk->jk", x[4:6], _RATE_DIRECTIONS),
-        np.eye(2) + np.einsum("i,ijk->jk", x[6:8], _RATE_DIRECTIONS),
+        x[:end_iq:2] + 1j * x[1:end_iq:2],
+        np.einsum("i,ijk->jk", x[end_iq:end_generator], rates),
+        np.eye(states)
+        + np.einsum("i,ijk->jk", x[end_generator : 2 * states**2], rates),
         noise_power,
     )
 
@@ -200,41 +279,61 @@ class _SweepModel:
 
     waits: Real
     sums: ReadoutChainSums
+    states: Literal[2, 3]
 
     def schedule(self, x: Real) -> ReadoutSchedule:
-        """Decode detailed-balance waits via the closed two-state exponential."""
-        p = population(x)
-        mixed = -np.expm1(-relaxation_rate(x) * self.waits)
-        transitions = np.eye(2) + mixed[:, None, None] * (p - np.eye(2))
+        """Return the initial thermal population and one transition per wait."""
+        if self.states == 2:
+            p = population(x)
+            mixed = -np.expm1(-relaxation_rate(x) * self.waits)
+            transitions = np.eye(2) + mixed[:, None, None] * (p - np.eye(2))
+        else:
+            wait = decode_wait(x, self.states)
+            p, transitions = wait.p, wait.transitions(self.waits)
         return ReadoutSchedule(
             transitions, p, self.sums.block_counts, self.sums.pair_counts
         )
 
     def model_sums(self, x: Real) -> Real:
         """Return noise-free sums; only the omitted noise moment needs noise power."""
-        return finite_sums(_readout(x, 0.0), self.schedule(x))
+        return finite_sums(decode_readout(x, self.states, 0.0), self.schedule(x))
+
+    def _wait_directions(self, x: Real, schedule: ReadoutSchedule) -> tuple[Real, Real]:
+        if self.states == 3:
+            wait = decode_wait(x, self.states)
+            return wait.transition_jacobian(self.waits), wait.dp
+        p = schedule.initial
+        rate = relaxation_rate(x)
+        dp = np.array([p[0] * p[1] * np.array([-1.0, 1.0]), [0.0, 0.0]])
+        dt = np.stack(
+            (
+                -np.expm1(-rate * self.waits)[:, None, None]
+                * np.broadcast_to(dp[0], (2, 2)),
+                (RATE_CAP * self.waits * np.exp(-rate * self.waits))[:, None, None]
+                * (p - np.eye(2)),
+            )
+        )
+        return dt, dp
 
     def model_jacobian(self, x: Real) -> Real:
         """Differentiate the same finite-sweep expectation as model_sums."""
         schedule = self.schedule(x)
-        p = schedule.initial
-        rate = relaxation_rate(x)
-        dt = np.zeros((_SIZE, *schedule.between_pairs.shape))
-        dp = np.zeros((_SIZE, 2))
-        dp[8] = p[0] * p[1] * np.array([-1.0, 1.0])
-        dt[8] = -np.expm1(-rate * self.waits)[:, None, None] * dp[8]
-        dt[9] = (_RATE_CAP * self.waits * np.exp(-rate * self.waits))[:, None, None] * (
-            p - np.eye(2)
-        )
-        directions = ReadoutChainDirections(
-            _CENTER_DIRECTIONS,
-            _GENERATOR_DIRECTIONS,
-            _FLIP_DIRECTIONS,
-            np.zeros(_SIZE),
-            dt,
-            dp,
-        )
-        return finite_sums_jacobian(_readout(x, 0.0), schedule, directions).jacobian
+        n = self.states
+        end_iq, end_readout = 2 * n, 2 * n**2
+        rates = _rate_directions(n)
+        dc = np.zeros((x.size, n), dtype=np.complex128)
+        dc[:end_iq:2], dc[1:end_iq:2] = np.eye(n), 1j * np.eye(n)
+        dg = np.zeros((x.size, n, n))
+        df = np.zeros_like(dg)
+        dg[end_iq : end_iq + len(rates)] = rates
+        df[end_iq + len(rates) : end_readout] = rates
+        dt = np.zeros((x.size, *schedule.between_pairs.shape))
+        dp = np.zeros((x.size, n))
+        dt[end_readout:], dp[end_readout:] = self._wait_directions(x, schedule)
+        directions = ReadoutChainDirections(dc, dg, df, np.zeros(x.size), dt, dp)
+        return finite_sums_jacobian(
+            decode_readout(x, n, 0.0), schedule, directions
+        ).jacobian
 
     def noise_power(self, x: Real, counts: Real, box: _IQBox) -> float:
         """Estimate circular read noise from the squared difference moment."""
@@ -246,7 +345,7 @@ class _SweepModel:
 
 
 @dataclass(frozen=True)
-class TwoStateFit:
+class StateFit:
     """Two-step optimum, fixed criterion for profiles, and model for plotting."""
 
     x: Real
@@ -285,16 +384,19 @@ def _validated_means(waits: Real, sums: ReadoutChainSums) -> tuple[Real, Real]:
     return means, counts
 
 
-def fit_two_states(
-    waits: Real, sums: ReadoutChainSums, check_time: Callable[[], None]
-) -> TwoStateFit:
+def fit_states(
+    waits: Real,
+    sums: ReadoutChainSums,
+    states: Literal[2, 3],
+    check_time: Callable[[], None],
+) -> StateFit:
     """Validate the sweep and fit scale- then covariance-weighted moments."""
     means, counts = _validated_means(waits, sums)
     iq_box = _iq_box(means[-1])
     check_time()
-    model = _SweepModel(waits, sums)
-    bounds = iq_box.bounds()
-    x = _cold_start(waits, means, bounds)
+    model = _SweepModel(waits, sums, states)
+    bounds = iq_box.bounds(states)
+    x = _cold_start(waits, means, bounds, states)
     dimensions = DEGREES[FIT_MOMENTS]
     scale = np.sqrt(counts[:, FIT_MOMENTS]) / np.sqrt(iq_box.variance) ** dimensions
     first = MomentCriterion(
@@ -317,7 +419,7 @@ def fit_two_states(
     blocks = sums.block_counts.astype(np.float64)
     noise = model.noise_power(coarse.x, counts, iq_box)
     covariance = long_run_covariances(
-        _readout(coarse.x, noise), model.schedule(coarse.x).between_pairs
+        decode_readout(coarse.x, states, noise), model.schedule(coarse.x).between_pairs
     )
     final_weights = whitening(average_covariances(covariance, counts, blocks))
     refined = solve(replace(first, weights=final_weights), coarse.x)
@@ -326,14 +428,14 @@ def fit_two_states(
 
     # Profile the final criterion outside the fitting CPU budget.
     criterion = replace(first, weights=final_weights)
-    return TwoStateFit(
+    return StateFit(
         refined.x,
         bounds,
         refined.j,
         coarse.converged and refined.converged,
         lambda point: criterion.residual(model.model_sums(point)),
         lambda point: criterion.jacobian(model.model_jacobian(point)),
-        _readout(refined.x, noise),
+        decode_readout(refined.x, states, noise),
         model.schedule(refined.x),
         counts,
     )

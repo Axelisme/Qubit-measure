@@ -28,6 +28,8 @@ class EndpointProblem:
     gradient(x): derivative of g at x.
     bounds: finite (lower, upper) parameter vectors with lower < upper.
     j_min: finite, nonnegative minimum of J used to define the criterion cap.
+    reaches_search_end(x, direction): optional caller-defined search edge for
+    a feasible x, used in addition to any scalar search_end.
     Treat supplied arrays as read-only. The residual, Jacobian and gradient
     have shapes (m,), (m, n) and (n,) for n parameters and m residual entries.
     Raise EndpointEvaluationError for a known numerical failure in a callback.
@@ -39,6 +41,7 @@ class EndpointProblem:
     gradient: Callable[[Vector], Vector]
     bounds: Box
     j_min: float
+    reaches_search_end: Callable[[Vector, Literal[-1, 1]], bool] | None = None
 
 
 @dataclass(frozen=True)
@@ -92,12 +95,16 @@ def _evaluate(problem: EndpointProblem, x: Vector, delta: float) -> _Point:
 
 
 def _at_search_end(
-    point: _Point, direction: Literal[-1, 1], search_end: float | None
+    problem: EndpointProblem,
+    point: _Point,
+    direction: Literal[-1, 1],
+    search_end: float | None,
 ) -> bool:
-    return (
-        search_end is not None
-        and point.excess <= _CRITERION_TOL
-        and direction * (point.value - search_end) >= 0
+    if point.excess > _CRITERION_TOL:
+        return False
+    return (search_end is not None and direction * (point.value - search_end) >= 0) or (
+        problem.reaches_search_end is not None
+        and problem.reaches_search_end(point.x, direction)
     )
 
 
@@ -208,7 +215,7 @@ def _search(
     search_end: float | None,
 ) -> Endpoint | EndpointFailure:
     point = _evaluate(problem, start.copy(), delta)
-    if _at_search_end(point, direction, search_end):
+    if _at_search_end(problem, point, direction, search_end):
         return Endpoint(point.x, point.value, None, "open")
     model, scale = _linearize(problem, point, direction)
     lower, upper = problem.bounds
@@ -238,7 +245,7 @@ def _search(
             penalty = max(penalty, 2 * step.mu)
         x_trial = _trial_parameters(point.x, step.d, scale, box, problem.bounds)
         trial = _evaluate(problem, x_trial, delta)
-        if _at_search_end(trial, direction, search_end):
+        if _at_search_end(problem, trial, direction, search_end):
             return Endpoint(trial.x, trial.value, None, "open")
         ratio = _reduction_ratio(point, trial, step, direction, penalty)
         frame = _next_frame(frame, step, ratio)

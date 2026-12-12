@@ -1,8 +1,9 @@
 """Readout-chain T1 analysis."""
 
-from collections.abc import Mapping
-from dataclasses import dataclass, replace
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from enum import StrEnum
+from logging import getLogger
 from time import perf_counter, thread_time
 from typing import Literal
 
@@ -10,30 +11,23 @@ import numpy as np
 from numpy.typing import NDArray
 from scipy.stats import chi2
 
-from ._profile_endpoint import (
-    EndpointEvaluationError,
-    EndpointFailure,
-    EndpointProblem,
-    solve_endpoint,
-)
-from ._readout_chain_gmm import PAIR_MOMENTS, average_covariances
+from ._readout_chain_gmm import PAIR_MOMENTS, Real, average_covariances
 from ._readout_chain_model import (
     ReadoutCovarianceUnavailable,
     finite_sums,
     long_run_covariances,
     projected_pair_moments,
 )
-from ._readout_chain_t1_model import (
-    TwoStateFit,
-    decay_time,
-    decay_time_gradient,
-    fit_two_states,
-    population,
-    population_gradient,
-    relaxation_rate,
-)
+from ._readout_chain_t1_model import NUMERICAL_FAILURES, StateFit, fit_states
+from ._readout_chain_t1_profiles import IntervalBound as IntervalBound
+from ._readout_chain_t1_profiles import IntervalEstimate as IntervalEstimate
+from ._readout_chain_t1_profiles import fit_intervals
+from ._readout_chain_t1_wait import decode_wait, population_mode_order
 from .failure import AnalysisFailed
 from .readout_chain_stats import ReadoutChainSums
+
+_LOG = getLogger(__name__)
+_T1B_DISPLAY_SHARE = 0.05
 
 
 @dataclass(frozen=True)
@@ -46,29 +40,6 @@ class ReadoutChainT1Sweep:
     """
     sums: ReadoutChainSums
     """Accumulated sums; every point needs at least one pair and equal round counts."""
-
-
-class IntervalBound(StrEnum):
-    """Which criterion-difference limits the fit determined."""
-
-    TWO_SIDED_68 = "two_sided_68"  # Both endpoints are set.
-    UPPER_95 = "upper_95"  # Only high is set.
-    LOWER_95 = "lower_95"  # Only low is set.
-    NOT_DETERMINED = "not_determined"  # Neither endpoint is set.
-
-
-@dataclass(frozen=True)
-class IntervalEstimate:
-    """A point estimate with its criterion-difference interval or one-sided bound."""
-
-    estimate: float
-    """Point estimate in the quantity's units, even when no endpoint is known."""
-    bound: IntervalBound
-    """Interval kind, including which endpoints are available."""
-    low: float | None
-    """Lower endpoint in the estimate's units; None for an upper or undetermined bound."""
-    high: float | None
-    """Upper endpoint in the estimate's units; None for a lower or undetermined bound."""
 
 
 class ReadoutChainT1Status(StrEnum):
@@ -102,7 +73,7 @@ class ReadoutChainT1Fit:
     status: ReadoutChainT1Status
     """f detection and model selection outcome."""
     converged: bool
-    """True when both steps converged in each fit, including before escalation."""
+    """True when the reported fit converged and, for three states, so did the two-state fit."""
     t1_us: IntervalEstimate
     """Decay time in µs of the largest-amplitude population-correlation mode."""
     t1b_us: IntervalEstimate | None
@@ -143,7 +114,9 @@ def fit_readout_chain_t1(
 
     Raises ValueError when the sweep breaks its contract, and AnalysisFailed
     when the two-state fit fails or the fits exceed cpu_time_limit_s of thread
-    CPU time before a two-state result exists.
+    CPU time before a two-state result exists. Exceeding the two-state J
+    threshold triggers a three-state fit; a numerical failure or timeout of
+    that fit returns the two-state result with status THREE_STATE_FAILED.
     """
     start = perf_counter()
     deadline = thread_time() + cpu_time_limit_s
@@ -152,137 +125,93 @@ def fit_readout_chain_t1(
         if thread_time() >= deadline:
             raise AnalysisFailed("Readout-chain T1 exceeded its thread CPU time limit")
 
-    try:
-        fit = fit_two_states(sweep.waits_us, sweep.sums, check_time)
-    except (
-        ArithmeticError,
-        np.linalg.LinAlgError,
-        ReadoutCovarianceUnavailable,
-    ) as exc:
-        raise AnalysisFailed(f"Readout-chain T1 two-state fit failed: {exc}") from exc
+    fit, status, converged = _select_fit(sweep, check_time)
+    states: Literal[2, 3] = 3 if status == ReadoutChainT1Status.THREE_STATE else 2
 
-    p = fit.schedule.initial
-    g, e = np.argsort(-p)
-    rate = relaxation_rate(fit.x)
-    labels = {"g": g, "e": e}
-    pairs = {"ge": (g, e), "eg": (e, g)}
-    readout = ReadoutChainReadout(
-        {
-            key: (
-                float(fit.readout.centers[i].real),
-                float(fit.readout.centers[i].imag),
-            )
-            for key, i in labels.items()
-        },
-        float(np.sqrt(fit.readout.noise_power / 2)),
-        {key: float(fit.readout.generator[i, k]) for key, (i, k) in pairs.items()},
-        {key: float(fit.readout.flip[i, k]) for key, (i, k) in pairs.items()},
-    )
-    waits = sweep.waits_us
-    t1, excited = _two_state_intervals(fit, int(e), float(waits[-1]))
-    populations = {"g": _complement(excited, float(p[g])), "e": excited}
-    plot = _two_state_plot(sweep, fit, rate)
-    dof = 48 * len(waits) - fit.x.size
+    wait = decode_wait(fit.x, states)
+    order = np.argsort(-wait.p, kind="stable")
+    labels = dict(zip("gef"[:states], order, strict=True))
+    max_wait = float(sweep.waits_us[-1])
+    rates, vectors, similarity = wait.spectrum()
+    share = None
+    single = None
+    primary = 0
+    if states == 3:
+        primary, secondary, share = population_mode_order(
+            fit.readout, wait.p, vectors, similarity
+        )
+        if share >= _T1B_DISPLAY_SHARE:
+            single = ("T1", primary) if primary > secondary else ("T1b", secondary)
+
+    intervals = fit_intervals(fit, labels, primary, max_wait)
+    plot = _fit_plot(sweep, fit, rates[:-1], vectors[:, :-1], single)
     return ReadoutChainT1Fit(
-        states=2,
-        # Until escalation is available, the report still flags an excess J.
-        status=ReadoutChainT1Status.TWO_STATE,
-        converged=fit.converged,
-        t1_us=t1,
-        t1b_us=None,
-        t1b_share=None,
-        t1_order_uncertain=False,
-        thermal_populations=populations,
-        ef_not_separable=False,
-        wait_rates_per_us={"ge": rate * float(p[e]), "eg": rate * float(p[g])},
-        readout=readout,
+        states=states,
+        status=status,
+        converged=converged,
+        t1_us=intervals.t1,
+        t1b_us=intervals.t1b,
+        t1b_share=share,
+        t1_order_uncertain=intervals.order_uncertain,
+        thermal_populations=intervals.populations,
+        ef_not_separable=intervals.ef_not_separable,
+        wait_rates_per_us=_labeled_rates(wait.q, labels),
+        readout=ReadoutChainReadout(
+            {
+                key: (
+                    float(fit.readout.centers[i].real),
+                    float(fit.readout.centers[i].imag),
+                )
+                for key, i in labels.items()
+            },
+            float(np.sqrt(fit.readout.noise_power / 2)),
+            _labeled_rates(fit.readout.generator, labels),
+            _labeled_rates(fit.readout.flip, labels),
+        ),
         j=fit.j,
-        dof=dof,
-        j_line=float(chi2.isf(1e-3, dof)),
+        dof=_dof(fit),
+        j_line=_detection_line(fit),
         elapsed_s=perf_counter() - start,
         plot=plot,
     )
 
 
-def _two_state_intervals(
-    fit: TwoStateFit, excited: int, max_wait: float
-) -> tuple[IntervalEstimate, IntervalEstimate]:
-    def residual(x: NDArray[np.float64]) -> NDArray[np.float64]:
-        try:
-            return fit.residual(x)
-        except (ArithmeticError, np.linalg.LinAlgError) as exc:
-            raise EndpointEvaluationError(str(exc)) from exc
-
-    def jacobian(
-        x: NDArray[np.float64], _r: NDArray[np.float64]
-    ) -> NDArray[np.float64]:
-        try:
-            return fit.jacobian(x)
-        except (ArithmeticError, np.linalg.LinAlgError) as exc:
-            raise EndpointEvaluationError(str(exc)) from exc
-
-    lifetime = EndpointProblem(
-        residual, jacobian, decay_time, decay_time_gradient, fit.bounds, fit.j
-    )
-    excited_population = replace(
-        lifetime,
-        value=lambda x: float(population(x)[excited]),
-        gradient=lambda x: population_gradient(x, excited),
-    )
-    return (
-        _criterion_interval(lifetime, fit.x, (0.0, 10 * max_wait)),
-        _criterion_interval(excited_population, fit.x, (0.0, 1.0)),
-    )
+def _dof(fit: StateFit) -> int:
+    return 48 * len(fit.counts) - fit.x.size
 
 
-def _criterion_interval(
-    problem: EndpointProblem, x: NDArray[np.float64], search_ends: tuple[float, float]
-) -> IntervalEstimate:
-    """Use a one-sided limit only after establishing that the other side is open."""
-    estimate = problem.value(x)
-    undetermined = IntervalEstimate(estimate, IntervalBound.NOT_DETERMINED, None, None)
-    low_end, high_end = search_ends
-    lower = solve_endpoint(problem, x, delta=1.0, direction=-1, search_end=low_end)
-    if isinstance(lower, EndpointFailure):
-        return undetermined
-    upper = solve_endpoint(problem, x, delta=1.0, direction=1, search_end=high_end)
-    if isinstance(upper, EndpointFailure):
-        return undetermined
-    if lower.status == upper.status == "converged":
-        return IntervalEstimate(
-            estimate, IntervalBound.TWO_SIDED_68, lower.value, upper.value
+def _detection_line(fit: StateFit) -> float:
+    return float(chi2.isf(1e-3, _dof(fit)))
+
+
+def _labeled_rates(rates: Real, labels: Mapping[str, np.intp]) -> dict[str, float]:
+    return {
+        a + b: float(rates[i, j])
+        for a, i in labels.items()
+        for b, j in labels.items()
+        if a != b
+    }
+
+
+def _select_fit(
+    sweep: ReadoutChainT1Sweep, check_time: Callable[[], None]
+) -> tuple[StateFit, ReadoutChainT1Status, bool]:
+    """Select a fitted state count and carry convergence across both fits."""
+    try:
+        two = fit_states(sweep.waits_us, sweep.sums, 2, check_time)
+    except NUMERICAL_FAILURES as exc:
+        raise AnalysisFailed(f"Readout-chain T1 two-state fit failed: {exc}") from exc
+    if two.j <= _detection_line(two):
+        return two, ReadoutChainT1Status.TWO_STATE, two.converged
+
+    try:
+        three = fit_states(sweep.waits_us, sweep.sums, 3, check_time)
+    except (AnalysisFailed, *NUMERICAL_FAILURES) as exc:
+        _LOG.warning(
+            "Readout-chain T1 three-state fit failed; reporting two states: %s", exc
         )
-    if lower.status == upper.status == "open":
-        return undetermined
-    interval = undetermined
-    if lower.status == "open":
-        upper = solve_endpoint(
-            problem, upper.x, delta=2.71, direction=1, search_end=high_end
-        )
-        if upper.status == "converged":
-            interval = IntervalEstimate(
-                estimate, IntervalBound.UPPER_95, None, upper.value
-            )
-    else:
-        lower = solve_endpoint(
-            problem, lower.x, delta=2.71, direction=-1, search_end=low_end
-        )
-        if lower.status == "converged":
-            interval = IntervalEstimate(
-                estimate, IntervalBound.LOWER_95, lower.value, None
-            )
-    return interval
-
-
-def _complement(interval: IntervalEstimate, estimate: float) -> IntervalEstimate:
-    """Reflect an excited population interval about p_g + p_e = 1."""
-    bound = {
-        IntervalBound.LOWER_95: IntervalBound.UPPER_95,
-        IntervalBound.UPPER_95: IntervalBound.LOWER_95,
-    }.get(interval.bound, interval.bound)
-    low = None if interval.high is None else 1 - interval.high
-    high = None if interval.low is None else 1 - interval.low
-    return IntervalEstimate(estimate, bound, low, high)
+        return two, ReadoutChainT1Status.THREE_STATE_FAILED, two.converged
+    return three, ReadoutChainT1Status.THREE_STATE, two.converged and three.converged
 
 
 @dataclass(frozen=True)
@@ -382,8 +311,12 @@ def _project_correlation(
     )
 
 
-def _two_state_plot(
-    sweep: ReadoutChainT1Sweep, fit: TwoStateFit, rate: float
+def _fit_plot(
+    sweep: ReadoutChainT1Sweep,
+    fit: StateFit,
+    rates: Real,
+    vectors: Real,
+    single: tuple[str, int] | None,
 ) -> ReadoutChainT1PlotData:
     waits = sweep.waits_us
     measured = readout_chain_correlation(sweep.sums)
@@ -395,10 +328,19 @@ def _two_state_plot(
     center = float(first.sum())
     centered = first - center * (p @ transition)
     variance = float((p @ square).sum()) - center**2
-    amplitude = float(centered @ mean.sum(axis=1)) / variance
+    root = np.sqrt(p)
+    # The projection uses IQ pair moments, not the population-mode amplitudes
+    # that determine which lifetime is called T1.
+    amplitudes = (
+        ((centered / root) @ vectors)
+        * (vectors.T @ (root * mean.sum(axis=1)))
+        / variance
+    )
     line_waits = np.linspace(waits[0], waits[-1], 241)
-    line = amplitude * np.exp(-rate * line_waits)
-    relaxed = amplitude * np.exp(-rate * waits)
+    decays = np.exp(line_waits[:, None] * rates) * amplitudes
+    line = decays.sum(axis=1)
+    relaxed = np.exp(waits[:, None] * rates) @ amplitudes
+    single_decay = None if single is None else (single[0], decays[:, single[1]])
 
     model = finite_sums(fit.readout, fit.schedule) / fit.counts
     projection = _projection_weights(measured.axis_angle)
@@ -415,12 +357,12 @@ def _two_state_plot(
         None if errors is None else errors * np.abs(ratio),
         line_waits,
         line,
-        None,
+        single_decay,
     )
 
 
 def _correlation_errors(
-    fit: TwoStateFit,
+    fit: StateFit,
     means: NDArray[np.float64],
     projection: NDArray[np.float64],
     r: NDArray[np.float64],

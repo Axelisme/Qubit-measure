@@ -1,4 +1,4 @@
-# 兩態 T1 擬合的參考資料
+# 讀出鏈 T1 擬合的參考資料
 
 **讀者：** framework-dev。核對擬合、區間與誤差棒的參考值來源。
 
@@ -199,5 +199,183 @@ relaxed = amplitude * np.exp(-.06*waits)
 errors = np.sqrt(np.einsum("pi,pij,pj->p", derivative, cov, derivative))*np.abs(relaxed/raw)
 out["plot"] = dict(amplitude=amplitude, samples=[0, 6, 12], errors=errors[[0,6,12]].tolist())
 print(out["plot"])
+output.write_text(json.dumps(out, indent=2)+"\n")
+```
+
+## 三態參考值
+
+`exact_three.json` 保存 `ordinary`、`tied`、`weak` 與 `swapped` 的有限段精確期望和。每組 10 輪，每點每輪 800 個區塊，沒有抽樣。來源的態順序是 f、g、e。前兩組分別核對標籤與 e/f 警告。第三組令熱 f 布居為 0，但讀出會把布居移到 f。它的慢模態約 714 µs，掃描只到 48 µs。`swapped` 的兩個振幅接近，至少一個判定端點的振幅排序和點估計相反。
+
+`reference_three.json` 保存 `ordinary` 的 10 個雙側端點。第一個腳本用有限段模型產生和。第二個腳本用原型 SQCQP 求端點，並在固定目標值下獨立求最小 J，取 ΔJ = 0.999 和 1.001 的根。原型白化參數的 conductance 順序為 ge、ef、gf，而腳本局部使用 ge、gf、ef，送入白化前換序。參考的箱界只把 IQ 改為 ±6，端點均不貼 IQ 箱界。
+
+兩個腳本都以原型根目錄和輸出 JSON 為參數。端點腳本另在中間接收前一個腳本產生的 JSON。下列片段記錄參考值的產生方式，測試只讀已入庫的 JSON。
+
+### 生成三態精確期望和
+
+```python fragment
+import json
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+from scipy.linalg import expm
+
+root, output = map(Path, sys.argv[1:])
+sys.path.insert(0, str(root / "27/fs"))
+from finite49 import finite_sums
+from model49 import _operators
+from scene import Readout
+
+centers = np.array([-0.8 + 0.4j, 0.62 - 0.45j, 1.0 + 1.3j])
+generator = np.array([[-0.07, 0.03, 0.04], [0.04, -0.09, 0.05], [0.02, 0.06, -0.08]])
+flip = np.array([[0.97, 0.02, 0.01], [0.015, 0.955, 0.03], [0.025, 0.01, 0.965]])
+noise = 0.08
+left, right = np.triu_indices(3, k=1)
+cases = {}
+for name, p, rates, step, points, length, rounds in [
+    ("ordinary", [.17, .57, .26], [.031, .046, .022], 5., 13, 800, 10),
+    ("tied", [.2, .6, .2], [.031, .046, .022], 5., 13, 800, 10),
+    ("weak", [0., .5, .5], [.011, .013, .0014], 4., 13, 800, 10),
+    ("swapped", [.17, .57, .26], [.031, .046, .0688], 5., 13, 800, 10),
+]:
+    p = np.array(p)
+    q = np.zeros((3, 3))
+    q[left, right] = rates * p[right] / (p[left] + p[right])
+    q[right, left] = rates * p[left] / (p[left] + p[right])
+    q -= np.diag(q.sum(axis=1))
+    waits = step * np.arange(points)
+    scene = SimpleNamespace(kind="t1", initial=None, blocks_per_segment=length, rounds=rounds)
+    prepared = SimpleNamespace(drives=expm(waits[:, None, None] * q), initial=p, scene=scene)
+    if name == "weak":
+        g = np.array([[0., .016, .023], [.1, 0., .026], [.09, .032, 0.]])
+        f = np.array([[0., .012, .017], [.2, 0., .021], [.184, .032, 0.]])
+        readout = Readout(centers, g - np.diag(g.sum(1)), f + np.diag(1 - f.sum(1)), .06)
+    else:
+        readout = Readout(centers, generator, flip, noise)
+    operators, _ = _operators(readout, False)
+    cases[name] = dict(
+        waits=waits.tolist(), blocks=length * rounds, pairs=(length - 1) * rounds,
+        sums=finite_sums(prepared, operators).tolist(),
+    )
+output.write_text(json.dumps(cases) + "\n")
+```
+
+### 生成三態端點
+
+```python fragment
+import json
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+from scipy.linalg import expm
+from scipy.optimize import brentq, least_squares
+from scipy.optimize._numdiff import approx_derivative
+from scipy.special import softmax
+
+root, data, output = map(Path, sys.argv[1:])
+sys.path[:0] = [str(root / x) for x in ("26/proto", "27/fs")]
+from profiles import End, endpoint
+from finite49 import finite_sums
+from fit49 import MOMENTS, _whiten
+from model49 import _operators
+from scene import Readout, Scene
+from stats49 import PAIR_MASK
+
+case = json.loads(data.read_text())["ordinary"]
+waits = np.asarray(case["waits"])
+blocks = np.full(len(waits), case["blocks"])
+pairs = np.full(len(waits), case["pairs"])
+counts = np.where(PAIR_MASK, pairs[:, None], blocks[:, None])
+observed = np.asarray(case["sums"])
+scene = SimpleNamespace(kind="t1", initial=None, blocks_per_segment=800, rounds=10)
+left, right = np.triu_indices(3, k=1)
+off = np.where(~np.eye(3, dtype=bool))
+
+# Permute to g/e/f at the reference optimum; keep indices fixed along a profile.
+order = [1, 2, 0]
+p0 = np.array([.57, .26, .17])
+rates = np.array([.022, .031, .046])
+centers = np.array([-.8, .4, .62, -.45, 1., 1.3]).reshape(3, 2)[order].ravel()
+g = np.array([[-.07,.03,.04],[.04,-.09,.05],[.02,.06,-.08]])[np.ix_(order, order)]
+f = np.array([[.97,.02,.01],[.015,.955,.03],[.025,.01,.965]])[np.ix_(order, order)]
+x0 = np.r_[centers, g[off], f[off], np.log(p0[1:]/p0[0]), rates/10]
+k0 = rates * p0[left] * p0[right] / (p0[left] + p0[right])
+physical = Scene("t1", 3, waits, 800, 10, .08)
+weights, _ = _whiten(np.r_[x0[:20], np.log(k0[[0, 2, 1]])], physical, counts, blocks)
+
+def wait(x):
+    p = softmax(np.r_[0., x[18:20]])
+    q = np.zeros((3, 3))
+    q[left, right] = 10*x[20:] * p[right] / (p[left] + p[right])
+    q[right, left] = 10*x[20:] * p[left] / (p[left] + p[right])
+    return p, q - np.diag(q.sum(axis=1))
+
+class Reference:
+    n, common = 3, 18
+    x = x0
+    lo = np.r_[np.full(6, -6.), np.zeros(6), np.full(6, 1e-12), np.full(2, np.log(1e-12)), np.full(3, 1e-12)]
+    hi = np.r_[np.full(6, 6.), np.full(6, 5.), np.full(6, .45), np.full(2, -np.log(1e-12)), np.ones(3)]
+    fit = SimpleNamespace(j=0.)
+
+    def residual(self, x):
+        p, q = wait(x)
+        g, f = np.zeros((3, 3)), np.zeros((3, 3))
+        g[off], f[off] = x[6:12], x[12:18]
+        read = Readout(x[:6:2]+1j*x[1:6:2], g-np.diag(g.sum(1)),
+                       f+np.diag(1-f.sum(1)), .08)
+        prepared = SimpleNamespace(drives=expm(waits[:,None,None]*q), initial=p, scene=scene)
+        sums = finite_sums(prepared, _operators(read, False)[0])
+        means = ((sums-observed)/counts)[:, MOMENTS]
+        return (weights @ means[...,None]).ravel()
+
+    def jac(self, x, r):
+        return approx_derivative(self.residual, x, f0=r, method="3-point")
+
+    def joint(self, x):
+        r = self.residual(x)
+        return r, self.jac(x, r)
+
+    def values(self, x):
+        p, q = wait(x)
+        eig = np.linalg.eigvalsh(np.sqrt(p[:,None]/p) * q)
+        return dict(t1_us=-1/eig[1], t1b_us=-1/eig[0], g=p[0], e=p[1], f=p[2])
+
+    def jet(self, x, key, *, second):
+        value = lambda v: self.values(v)[key]
+        return value(x), approx_derivative(value, x, method="3-point").ravel(), None
+
+    def domain(self, key, _):
+        return (0., 10*waits.max()) if key.endswith("_us") else (0., 1.)
+
+ref = Reference()
+r, jac = ref.joint(x0)
+ref.fit.j = float(r@r)
+assert ref.fit.j < 1e-16
+out = {}
+for key in ref.values(x0):
+    out[key] = []
+    for side in (-1, 1):
+        work = {}
+        end = endpoint(ref, key, side, 1., End(x=x0, r=r, a=jac), work)
+        assert end, work
+        # Recover the nearby independent constrained optimum with a residual
+        # penalty on the target. Verify that the constraint error is negligible.
+        scale = abs(end.c-ref.values(x0)[key])
+        def criterion(value):
+            def residual(z):
+                return np.r_[ref.residual(z), 1e4*(ref.values(z)[key]-value)/scale]
+            ans = least_squares(residual, end.x, bounds=(ref.lo, ref.hi),
+                                gtol=1e-9, ftol=1e-10, xtol=1e-12)
+            assert ans.success and abs(ref.values(ans.x)[key]-value) < 1e-7*scale
+            rr = ref.residual(ans.x)
+            return rr@rr - ref.fit.j
+
+        bracket = sorted((end.c-.02*scale, end.c+.02*scale))
+        band = sorted(brentq(lambda v: criterion(v)-target, *bracket, xtol=1e-13)
+                      for target in (.999, 1.001))
+        out[key].append(dict(reference=end.c, delta_j=work["delta_j"], band=band))
 output.write_text(json.dumps(out, indent=2)+"\n")
 ```

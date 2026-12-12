@@ -20,8 +20,8 @@ from zcu_tools.analysis.readout_chain_t1 import (
 _DATA = Path(__file__).with_name("readout_chain_t1_data")
 
 
-def _exact(name: str) -> ReadoutChainT1Sweep:
-    case = json.loads((_DATA / "exact.json").read_text(encoding="utf-8"))[name]
+def _exact(name: str, *, file: str = "exact.json") -> ReadoutChainT1Sweep:
+    case = json.loads((_DATA / file).read_text(encoding="utf-8"))[name]
     waits = np.array(case["waits"], dtype=np.float64)
     return ReadoutChainT1Sweep(
         waits,
@@ -60,6 +60,50 @@ def test_exact_two_state_sweep_recovers_physical_parameters(
     assert fit.readout.noise_sigma == pytest.approx(np.sqrt(0.37 / 2), rel=1e-6)
     assert fit.t1b_us is None and fit.t1b_share is None
     assert not fit.t1_order_uncertain and not fit.ef_not_separable
+
+
+def test_exact_three_state_sweep_recovers_parameters_with_thermal_labels() -> None:
+    fit = fit_readout_chain_t1(_exact("ordinary", file="exact_three.json"))
+    assert fit.states == 3
+    assert fit.status == ReadoutChainT1Status.THREE_STATE
+    assert fit.converged and fit.j < fit.j_line
+    assert fit.dof == 48 * 13 - 23
+    # Source ordering is f, g, e. The large-amplitude mode is also the longer one.
+    assert {k: v.estimate for k, v in fit.thermal_populations.items()} == pytest.approx(
+        {"g": 0.57, "e": 0.26, "f": 0.17}, rel=1e-6
+    )
+    assert fit.t1_us.estimate == pytest.approx(31.584990537054086, rel=1e-6)
+    assert fit.t1b_us is not None
+    assert fit.t1b_us.estimate == pytest.approx(14.85014890070525, rel=1e-6)
+    assert fit.t1b_share == pytest.approx(0.3888907050, rel=1e-6)
+    assert fit.wait_rates_per_us == pytest.approx(
+        {
+            "ge": 0.022 * 0.26 / 0.83,
+            "eg": 0.022 * 0.57 / 0.83,
+            "gf": 0.031 * 0.17 / 0.74,
+            "fg": 0.031 * 0.57 / 0.74,
+            "ef": 0.046 * 0.17 / 0.43,
+            "fe": 0.046 * 0.26 / 0.43,
+        },
+        rel=1e-6,
+    )
+    for label, center in {
+        "g": (0.62, -0.45),
+        "e": (1.0, 1.3),
+        "f": (-0.8, 0.4),
+    }.items():
+        assert fit.readout.centers_iq[label] == pytest.approx(center, rel=1e-6)
+    assert fit.readout.during_readout == pytest.approx(
+        {"ge": 0.05, "eg": 0.06, "gf": 0.04, "fg": 0.03, "ef": 0.02, "fe": 0.04},
+        rel=1e-6,
+    )
+    assert fit.readout.after_readout == pytest.approx(
+        {"ge": 0.03, "eg": 0.01, "gf": 0.015, "fg": 0.02, "ef": 0.025, "fe": 0.01},
+        rel=1e-6,
+    )
+    assert fit.readout.noise_sigma == pytest.approx(0.2, rel=1e-6)
+    assert fit.plot.single_decay is not None
+    assert fit.plot.single_decay[0] == "T1"
 
 
 @pytest.mark.parametrize(
@@ -134,6 +178,52 @@ def _assert_profile(
     return interval.low, interval.high
 
 
+def test_three_state_profiles_match_independent_criterion_endpoints() -> None:
+    fit = fit_readout_chain_t1(_exact("ordinary", file="exact_three.json"))
+    assert fit.t1_us.bound == IntervalBound.TWO_SIDED_68
+    assert fit.t1b_us is not None
+    reference = json.loads((_DATA / "reference_three.json").read_text(encoding="utf-8"))
+    _assert_profile(fit.t1_us, reference["t1_us"])
+    _assert_profile(fit.t1b_us, reference["t1b_us"])
+    for label, interval in fit.thermal_populations.items():
+        _assert_profile(interval, reference[label])
+    assert not fit.t1_order_uncertain
+
+
+def test_lifetime_profiles_keep_the_branch_when_amplitude_order_changes() -> None:
+    fit = fit_readout_chain_t1(_exact("swapped", file="exact_three.json"))
+    assert fit.status == ReadoutChainT1Status.THREE_STATE
+    assert fit.t1_order_uncertain and fit.t1b_us is not None
+    assert fit.t1_us.bound == fit.t1b_us.bound == IntervalBound.TWO_SIDED_68
+    assert fit.t1_us.high is not None and fit.t1b_us.low is not None
+    assert fit.t1_us.high < fit.t1b_us.low
+    assert fit.plot.single_decay is not None and fit.plot.single_decay[0] == "T1b"
+
+
+def test_unpopulated_f_and_long_second_mode_report_one_sided_bounds() -> None:
+    fit = fit_readout_chain_t1(_exact("weak", file="exact_three.json"))
+    assert fit.status == ReadoutChainT1Status.THREE_STATE
+    f = fit.thermal_populations["f"]
+    assert f.bound == IntervalBound.UPPER_95
+    assert f.low is None and f.high is not None and f.estimate < f.high
+    assert fit.t1b_us is not None
+    assert fit.t1b_us.bound in (IntervalBound.LOWER_95, IntervalBound.NOT_DETERMINED)
+    assert fit.t1b_us.high is None
+    if fit.t1b_us.bound == IntervalBound.LOWER_95:
+        assert fit.t1b_us.low is not None and 0 < fit.t1b_us.low < fit.t1b_us.estimate
+    else:
+        assert fit.t1b_us.low is None
+
+
+@pytest.mark.parametrize(("name", "uncertain"), [("tied", True), ("ordinary", False)])
+def test_ef_labels_warn_when_thermal_populations_cannot_be_separated(
+    name: str, uncertain: bool
+) -> None:
+    fit = fit_readout_chain_t1(_exact(name, file="exact_three.json"))
+    assert fit.status == ReadoutChainT1Status.THREE_STATE
+    assert fit.ef_not_separable is uncertain
+
+
 @pytest.mark.parametrize(
     ("name", "bound"),
     [("long", IntervalBound.LOWER_95), ("fast", IntervalBound.UPPER_95)],
@@ -183,6 +273,43 @@ def test_two_state_fit_observes_thread_cpu_budget(
     monkeypatch.setattr(readout_chain_t1, "thread_time", lambda: next(ticks, 11.0))
     with pytest.raises(AnalysisFailed, match="thread CPU time limit"):
         fit_readout_chain_t1(_exact("ordinary"), cpu_time_limit_s=1.0)
+
+
+def test_cpu_budget_after_two_state_fit_returns_that_fit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sweep = _exact("ordinary", file="exact_three.json")
+    ticks = 0
+    budget = None
+
+    def clock() -> float:
+        nonlocal ticks
+        ticks += 1
+        return float(budget is not None and ticks > budget)
+
+    # Find the boundary by observable outcomes, without freezing optimizer iterations.
+    monkeypatch.setattr(readout_chain_t1, "thread_time", clock)
+    fit = fit_readout_chain_t1(sweep, cpu_time_limit_s=1.0)
+    fitting_ticks = ticks
+    low, high = 1, fitting_ticks
+    while low < high:
+        budget = (low + high) // 2
+        ticks = 0
+        try:
+            fit_readout_chain_t1(sweep, cpu_time_limit_s=1.0)
+        except AnalysisFailed:
+            low = budget + 1
+        else:
+            high = budget
+
+    budget, ticks = low, 0
+    fit = fit_readout_chain_t1(sweep, cpu_time_limit_s=1.0)
+    assert fit.status == ReadoutChainT1Status.THREE_STATE_FAILED
+    assert fit.states == 2 and fit.dof == 48 * 13 - 10
+    assert fit.j > fit.j_line
+    assert fit.t1_us.estimate > 0 and set(fit.thermal_populations) == {"g", "e"}
+    assert fit.t1b_us is None and fit.plot.single_decay is None
+    assert not fit.t1_order_uncertain and not fit.ef_not_separable
 
 
 def test_unavailable_plot_covariance_preserves_fit_and_wall_time(
