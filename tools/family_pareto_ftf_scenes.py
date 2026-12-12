@@ -23,6 +23,7 @@ FTF_MIXED_SHAPED = "feature_ftf_mixed_shaped"
 B2_FTF_CONSTANT = "b2-ftf-q2-constant"
 B2_FTF_SAMPLED = "b2-ftf-overlap-sampled"
 MULTITONE_RWA_FTF_GAUSSIAN_SCAN = "feature_multitone_rwa_ftf_gaussian_scan"
+DYSON_FTF_PHASE_SWEEP = "feature_dyson_ftf_phase_sweep"
 _DC = (0, 0, 0)
 _NOMINAL_FLUX_PHI0 = (0.48, 0.20, 0.49)
 _F1 = "f1_charge"
@@ -282,10 +283,79 @@ def multitone_rwa_ftf_gaussian_scan_input() -> Input:
     )
 
 
+def dyson_ftf_phase_sweep_input() -> Input:
+    """Declare short resonant F1 plateaus on the 32-level DC Gibbs state."""
+    shot_ns, point_count = 8.0, 24
+    coupling_ghz, phase_step_rad = 0.00015, 2.39996322
+    families = ("dyson", "floquet_period", "t6")
+    reason = (
+        "Dyson admits weak resonant 8 ns F1 plateaus on the 32-level FTF model; "
+        "24 phase points share the starting density, and single-tone RWA is refused"
+    )
+
+    def build() -> Scene:
+        envelope = EnvelopeSpec("constant")
+        points = tuple(
+            (
+                FeaturePulse(
+                    _F1,
+                    (0, 2),
+                    coupling_ghz,
+                    0.0,
+                    (point * phase_step_rad) % tau,
+                    0.0,
+                    shot_ns,
+                    envelope,
+                ),
+            )
+            for point in range(point_count)
+        )
+        with ExitStack() as stack:
+            source = _source(_NOMINAL_FLUX_PHI0, 32)
+            stack.callback(source.close)
+            batch = feature_batch(
+                source,
+                points[0],
+                level=_DC,
+                end_ns=shot_ns,
+                additional_points=points[1:],
+            )
+            stack.pop_all()
+        return Scene(DYSON_FTF_PHASE_SWEEP, source, batch, families)
+
+    return Input(
+        DYSON_FTF_PHASE_SWEEP,
+        build,
+        reason,
+        category="real",
+        expected_routes={
+            family: {family: (point_count, point_count * shot_ns)}
+            for family in families
+        },
+        manifest={
+            "comparison_mode": "first_evolve",
+            "dc_flux_phi0": _NOMINAL_FLUX_PHI0,
+            "retained_levels": 32,
+            "initial_density": "DC Gibbs",
+            "purcell": "one bath channel per cavity",
+            "port": _F1,
+            "transition": (0, 2),
+            "envelope": "constant",
+            "coupling_ghz": coupling_ghz,
+            "detuning_ghz": 0.0,
+            "shot_ns": shot_ns,
+            "point_count": point_count,
+            "phase_step_rad": phase_step_rad,
+            "phase_origin_ns": 0.0,
+        },
+    )
+
+
 # Map scenario names to declarations without constructing the joint model.
 FTF_FEATURE_BUILDERS = {
     FTF_MIXED_SHAPED: ftf_mixed_shaped_input,
     B2_FTF_CONSTANT: partial(b2_ftf_input, sampled=False),
     B2_FTF_SAMPLED: partial(b2_ftf_input, sampled=True),
     MULTITONE_RWA_FTF_GAUSSIAN_SCAN: multitone_rwa_ftf_gaussian_scan_input,
+    DYSON_FTF_PHASE_SWEEP: dyson_ftf_phase_sweep_input,
 }

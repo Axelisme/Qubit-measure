@@ -190,3 +190,24 @@ def test_multitone_rwa_ftf_scan_builds_aligned_weak_resonant_gaussians() -> None
     np.testing.assert_allclose(
         f2.phase_rad[[0, 1, 23]], [0, 3.51296322, 5.399930373844967]
     )
+
+
+def test_dyson_ftf_phase_sweep_builds_short_resonant_plateaus() -> None:
+    (item,) = make_real_inputs("feature_dyson_ftf_phase_sweep")
+    scene = item.build()
+    with closing(scene.source):
+        model = scene.source.model((0, 0, 0))
+    batch = scene.batch
+    (track,) = batch.tracks
+    assert track.port == "f1_charge"
+    drive = next(drive for drive in model.drives if drive.name == track.port)
+    element = abs(drive.in_phase_ghz[2, 0] + 1j * drive.quadrature_ghz[2, 0]) / 2
+    np.testing.assert_allclose(track.amplitude * element, 0.00015)
+    gap_ghz = model.energies_ghz[2] - model.energies_ghz[0]
+    np.testing.assert_allclose(track.frequency_ghz, gap_ghz, atol=1e-12, rtol=0)
+    np.testing.assert_array_equal(batch.points, np.arange(24))
+    assert segment_spans(batch) == (((0, 8),),) * 24
+    assert all(track.envelopes[i].kind == "constant" for i in track.envelope_index)
+    np.testing.assert_allclose(
+        track.phase_rad[[0, 1, 23]], [0, 2.39996322, 4.933671602563308]
+    )
