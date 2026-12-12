@@ -299,3 +299,26 @@ def test_dyson_ftf_phase_sweep_builds_short_resonant_plateaus() -> None:
     np.testing.assert_allclose(
         track.phase_rad[[0, 1, 23]], [0, 2.39996322, 4.933671602563308]
     )
+
+
+def test_multitone_rwa_integer_pair_builds_weak_long_plateaus() -> None:
+    model, batch = _built_feature("feature_multitone_rwa_integer_long_pair")
+    first, second = batch.tracks
+    assert (first.port, second.port) == ("charge", "charge_2")
+    assert segment_spans(batch) == (((0, 512),),)
+    np.testing.assert_array_equal(batch.points, [0])
+    gap_ghz = model.energies_ghz[1] - model.energies_ghz[0]
+    for track, coupling_ghz, detuning_ghz in (
+        (first, 0.00015, 0.0),
+        (second, 0.000015, 0.050),
+    ):
+        drive = next(drive for drive in model.drives if drive.name == track.port)
+        element = abs(drive.in_phase_ghz[1, 0] + 1j * drive.quadrature_ghz[1, 0]) / 2
+        np.testing.assert_allclose(track.amplitude * element, [coupling_ghz])
+        np.testing.assert_allclose(
+            track.frequency_ghz - gap_ghz, [detuning_ghz], atol=1e-12
+        )
+        np.testing.assert_array_equal(track.start_ns, [0])
+        np.testing.assert_array_equal(track.duration_ns, [512])
+        np.testing.assert_array_equal(track.phase_rad, [0])
+        assert track.envelopes[track.envelope_index[0]].kind == "constant"

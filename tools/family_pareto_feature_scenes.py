@@ -33,6 +33,7 @@ COMMON_FRAME_SAME_PORT = "feature_common_frame_same_port"
 MULTITONE_GATE_PHASE_REUSE = "feature_multitone_gate_phase_reuse"
 SINGLE_TONE_GATE_LONG_REUSE = "feature_single_tone_gate_long_reuse"
 DYSON_DETUNING_SWEEP = "feature_dyson_detuning_sweep"
+MULTITONE_RWA_INTEGER_LONG_PAIR = "feature_multitone_rwa_integer_long_pair"
 
 _PLATEAU_FAMILIES = ("dyson", "single_tone_rwa", "floquet_period", "t6")
 _SHAPED_FAMILIES = (
@@ -718,6 +719,46 @@ def dyson_detuning_sweep_input() -> Input:
     )
 
 
+def multitone_rwa_integer_long_pair_input() -> Input:
+    """Declare weak aligned 512 ns plateaus on two Integer charge ports."""
+    duration_ns = 512.0
+    ports = ("charge", "charge_2")
+    transition = (0, 1)
+    couplings_ghz, detunings_ghz = (0.00015, 0.000015), (0.0, 0.050)
+    pulses = tuple(
+        FeaturePulse(
+            port, transition, coupling, detuning, 0.0, 0.0, duration_ns, _CONSTANT
+        )
+        for port, coupling, detuning in zip(
+            ports, couplings_ghz, detunings_ghz, strict=True
+        )
+    )
+    item = _direct_scene(
+        MULTITONE_RWA_INTEGER_LONG_PAIR,
+        "multitone_rwa admits weak 512 ns Integer plateaus on distinct charge "
+        "ports; a 0.015 MHz probe sits 50 MHz above the 0→1 transition",
+        replace(_INTEGER, ports=ports),
+        (pulses,),
+        duration_ns,
+        {
+            family: {family: (1, duration_ns)}
+            for family in ("multitone_rwa", "common_frame", "dop853")
+        },
+    )
+    return replace(
+        item,
+        manifest={
+            **item.manifest,
+            "comparison_mode": "first_evolve",
+            "transition": transition,
+            "couplings_ghz": couplings_ghz,
+            "detunings_ghz": detunings_ghz,
+            "envelope": "constant",
+            "shot_origin_phases_rad": (0.0, 0.0),
+        },
+    )
+
+
 FLUXONIUM_FEATURE_BUILDERS = {
     SINGLE_SHAPED_LONG: single_shaped_long_input,
     SINGLE_PLATEAU_LONG: single_plateau_long_input,
@@ -733,4 +774,5 @@ FLUXONIUM_ADVANTAGE_CANDIDATES = {
     MULTITONE_GATE_PHASE_REUSE: multitone_gate_phase_reuse_input,
     SINGLE_TONE_GATE_LONG_REUSE: single_tone_gate_long_reuse_input,
     DYSON_DETUNING_SWEEP: dyson_detuning_sweep_input,
+    MULTITONE_RWA_INTEGER_LONG_PAIR: multitone_rwa_integer_long_pair_input,
 }
