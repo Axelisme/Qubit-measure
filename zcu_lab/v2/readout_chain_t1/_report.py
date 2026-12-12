@@ -88,7 +88,9 @@ class ReadoutChainT1Analysis(BaseModel):
     status: ReadoutChainT1Status
     """f detection and model selection outcome."""
     converged: bool
-    """Whether both steps converged in each fit, including before escalation."""
+    """Whether both GMM steps of the reported fit converged."""
+    two_state_converged: bool | None
+    """For three_state, whether the two-state fit that triggered it converged; otherwise null."""
     j: float
     """Dimensionless GMM criterion of the final model."""
     dof: int
@@ -112,6 +114,11 @@ class ReadoutChainT1Analysis(BaseModel):
             text += "; J above the detection line (model may be insufficient)"
         if not self.converged:
             text += "; not converged"
+        if (
+            self.status == ReadoutChainT1Status.THREE_STATE
+            and self.two_state_converged is False
+        ):
+            text += "; two-state fit not converged before escalation"
         return text
 
 
@@ -146,6 +153,7 @@ def report_readout_chain_t1(fit: ReadoutChainT1Fit) -> ReadoutChainT1Analysis:
         ),
         status=fit.status,
         converged=fit.converged,
+        two_state_converged=fit.two_state_converged,
         j=fit.j,
         dof=fit.dof,
         j_line=fit.j_line,

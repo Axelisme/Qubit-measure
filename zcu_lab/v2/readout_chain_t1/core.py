@@ -5,6 +5,8 @@ from typing import Annotated, ClassVar
 
 import numpy as np
 from matplotlib.artist import Artist
+from matplotlib.container import Container
+from matplotlib.transforms import ScaledTranslation
 from numpy.typing import NDArray
 from pydantic import Field
 from zcu_tools.analysis.readout_chain_stats import (
@@ -257,10 +259,14 @@ class ReadoutChainT1Exp(Experiment[ReadoutChainT1Result, ReadoutChainT1Cfg]):
             xlabel="Wait τ (µs)",
             ylabel="Read-pair correlation r(τ)",
         )
+        handles: list[Artist | Container]
         if plot.errors is None:
-            ax.plot(plot.waits_us, plot.dots, "o", color="C0", label="Measured")
+            (dots,) = ax.plot(
+                plot.waits_us, plot.dots, "o", color="C0", label="Measured"
+            )
+            handles = [dots]
         else:
-            ax.errorbar(
+            errorbars = ax.errorbar(
                 plot.waits_us,
                 plot.dots,
                 yerr=plot.errors,
@@ -268,19 +274,26 @@ class ReadoutChainT1Exp(Experiment[ReadoutChainT1Result, ReadoutChainT1Cfg]):
                 color="C0",
                 label="Measured",
             )
-        ax.plot(plot.line_waits_us, plot.line, color="C1", label="Model fit")
+            handles = [errorbars]
+        handles.extend(
+            ax.plot(plot.line_waits_us, plot.line, color="C1", label="Model fit")
+        )
         if plot.single_decay is not None:
             mode, curve = plot.single_decay
-            ax.plot(
-                plot.line_waits_us, curve, "--", color="C1", label=f"{mode} decay alone"
+            handles.extend(
+                ax.plot(
+                    plot.line_waits_us,
+                    curve,
+                    "--",
+                    color="C1",
+                    label=f"{mode} decay alone",
+                )
             )
-        legend = ax.legend(loc="upper right")
-        # The legend's own bounding box anchors the note across fonts and DPI.
-        ax.annotate(
+        note = ax.annotate(
             result_box(report),
-            xy=(1, 0),
-            xycoords=legend,
-            xytext=(-4, -8),
+            xy=(1, 1),
+            xycoords="axes fraction",
+            xytext=(-10, -10),
             textcoords="offset points",
             ha="right",
             va="top",
@@ -291,6 +304,23 @@ class ReadoutChainT1Exp(Experiment[ReadoutChainT1Result, ReadoutChainT1Cfg]):
                 "facecolor": "white",
                 "edgecolor": "0.8",
             },
+        )
+        # Measure the box once, then use a DPI-independent offset below it.
+        fig.draw_without_rendering()
+        patch = note.get_bbox_patch()
+        assert patch is not None
+        box = patch.get_window_extent()
+        offset = ScaledTranslation(
+            (box.x1 - ax.bbox.x1) / fig.dpi,
+            (box.y0 - ax.bbox.y1) / fig.dpi - 5 / 72,
+            fig.dpi_scale_trans,
+        )
+        ax.legend(
+            handles=handles,
+            loc="upper right",
+            bbox_to_anchor=(1, 1),
+            bbox_transform=ax.transAxes + offset,
+            borderaxespad=0,
         )
         fig.show()
         return report

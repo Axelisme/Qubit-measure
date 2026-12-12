@@ -73,7 +73,9 @@ class ReadoutChainT1Fit:
     status: ReadoutChainT1Status
     """f detection and model selection outcome."""
     converged: bool
-    """True when the reported fit converged and, for three states, so did the two-state fit."""
+    """True when both GMM steps of the reported fit converged."""
+    two_state_converged: bool | None
+    """For three_state, whether the two-state fit that triggered it converged; otherwise None."""
     t1_us: IntervalEstimate
     """Decay time in µs of the largest-amplitude population-correlation mode."""
     t1b_us: IntervalEstimate | None
@@ -125,7 +127,7 @@ def fit_readout_chain_t1(
         if thread_time() >= deadline:
             raise AnalysisFailed("Readout-chain T1 exceeded its thread CPU time limit")
 
-    fit, status, converged = _select_fit(sweep, check_time)
+    fit, status, two_state_converged = _select_fit(sweep, check_time)
     states: Literal[2, 3] = 3 if status == ReadoutChainT1Status.THREE_STATE else 2
 
     wait = decode_wait(fit.x, states)
@@ -148,7 +150,8 @@ def fit_readout_chain_t1(
     return ReadoutChainT1Fit(
         states=states,
         status=status,
-        converged=converged,
+        converged=fit.converged,
+        two_state_converged=two_state_converged,
         t1_us=intervals.t1,
         t1b_us=intervals.t1b,
         t1b_share=share,
@@ -195,14 +198,14 @@ def _labeled_rates(rates: Real, labels: Mapping[str, np.intp]) -> dict[str, floa
 
 def _select_fit(
     sweep: ReadoutChainT1Sweep, check_time: Callable[[], None]
-) -> tuple[StateFit, ReadoutChainT1Status, bool]:
-    """Select a fitted state count and carry convergence across both fits."""
+) -> tuple[StateFit, ReadoutChainT1Status, bool | None]:
+    """Select the fit and report the earlier fit's convergence only after escalation."""
     try:
         two = fit_states(sweep.waits_us, sweep.sums, 2, check_time)
     except NUMERICAL_FAILURES as exc:
         raise AnalysisFailed(f"Readout-chain T1 two-state fit failed: {exc}") from exc
     if two.j <= _detection_line(two):
-        return two, ReadoutChainT1Status.TWO_STATE, two.converged
+        return two, ReadoutChainT1Status.TWO_STATE, None
 
     try:
         three = fit_states(sweep.waits_us, sweep.sums, 3, check_time)
@@ -210,8 +213,8 @@ def _select_fit(
         _LOG.warning(
             "Readout-chain T1 three-state fit failed; reporting two states: %s", exc
         )
-        return two, ReadoutChainT1Status.THREE_STATE_FAILED, two.converged
-    return three, ReadoutChainT1Status.THREE_STATE, two.converged and three.converged
+        return two, ReadoutChainT1Status.THREE_STATE_FAILED, None
+    return three, ReadoutChainT1Status.THREE_STATE, two.converged
 
 
 @dataclass(frozen=True)

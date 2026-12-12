@@ -134,8 +134,12 @@ noise. The status reads as follows.
 - `; J above the detection line (model may be insufficient)`: the final model
   still exceeds the line. The data hold something that the model does not
   describe, and the results may be biased.
-- `; not converged`: a fit step stopped before it converged. Treat the
-  results as provisional.
+- `; not converged`: a step of the reported fit stopped before it converged.
+  Treat the results as provisional.
+- `; two-state fit not converged before escalation`: the two-state fit
+  whose `J` triggered the three-state fit did not converge, so the decision
+  to fit three states rests on an unconverged `J`. Without `; not converged`,
+  the three-state fit shown did converge.
 
 The line `e/f populations not separable; labels uncertain` appears when the
 95% interval of p_e − p_f reaches zero. Swapping e and f leaves every IQ

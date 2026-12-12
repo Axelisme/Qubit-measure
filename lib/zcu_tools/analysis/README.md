@@ -120,7 +120,8 @@ centers／radius／confusion matrix 有限時才提出校準。
 
 [`fit_readout_chain_t1`](readout_chain_t1.py) 接收 `ReadoutChainT1Sweep` 的等距 µs 等待軸和上述累加統計量，至少需要三個正等待點。
 擬合先按動差階數縮放殘差，再按模型的長程共變異數白化殘差。兩態的 J 超過卡方檢測線才擬合三態。兩次擬合共用執行緒 CPU 時限。
-三態數值失敗或超時時，回報兩態與 `three_state_failed`。回報 `converged` 時，升三態前的兩態結果也須收斂。
+三態數值失敗或超時時，回報兩態與 `three_state_failed`。`converged` 只指回報的模型兩步都收斂。
+只有回報三態時，`two_state_converged` 才記錄觸發升階的兩態擬合是否收斂，其餘為 `None`。
 
 擬合不限熱布居順序，擬合後才按布居由大至小命名 g、e、f。兩態只回報一個時間常數。三態按熱起點讀對之後的同態布居相關振幅命名，大者為 T1，另一個為 T1b，另回報 T1b 佔絕對振幅總和的份量。
 

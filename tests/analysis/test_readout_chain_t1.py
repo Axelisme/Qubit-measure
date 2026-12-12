@@ -41,6 +41,7 @@ def test_exact_two_state_sweep_recovers_physical_parameters(
     assert fit.states == 2
     assert fit.status == ReadoutChainT1Status.TWO_STATE
     assert fit.converged
+    assert fit.two_state_converged is None
     assert fit.j < fit.j_line
     assert fit.dof == 48 * 13 - 10
     assert fit.t1_us.estimate == pytest.approx(1 / rate, rel=1e-6)
@@ -203,6 +204,8 @@ def test_lifetime_profiles_keep_the_branch_when_amplitude_order_changes() -> Non
 def test_unpopulated_f_and_long_second_mode_report_one_sided_bounds() -> None:
     fit = fit_readout_chain_t1(_exact("weak", file="exact_three.json"))
     assert fit.status == ReadoutChainT1Status.THREE_STATE
+    assert fit.converged is True
+    assert fit.two_state_converged is False
     f = fit.thermal_populations["f"]
     assert f.bound == IntervalBound.UPPER_95
     assert f.low is None and f.high is not None and f.estimate < f.high
@@ -305,6 +308,7 @@ def test_cpu_budget_after_two_state_fit_returns_that_fit(
     budget, ticks = low, 0
     fit = fit_readout_chain_t1(sweep, cpu_time_limit_s=1.0)
     assert fit.status == ReadoutChainT1Status.THREE_STATE_FAILED
+    assert fit.two_state_converged is None
     assert fit.states == 2 and fit.dof == 48 * 13 - 10
     assert fit.j > fit.j_line
     assert fit.t1_us.estimate > 0 and set(fit.thermal_populations) == {"g", "e"}
