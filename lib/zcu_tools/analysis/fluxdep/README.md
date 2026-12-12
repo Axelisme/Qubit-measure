@@ -25,8 +25,9 @@
 
 把複數 IQ 訊號排成 `(device, frequency)`，頻率軸用等距的 GHz，device 軸保留儀器原單位。
 白化需要帶通後的 IQ 雜訊在兩個主軸上都有寬度；只提供振幅或純實數不適用。
-`detect_twotone` 回傳依 device 排序的點，也回傳各來源用的門檻、突出度、雜訊水準與檢定數。
-改參數時沿用同一個 `TwoToneInputs`，不必重算未受影響的階段。
+來源 2 還需要至少 400 個可取樣的零斜率背景窗和可估計的雜訊水準。相對於 SG 窗，中位數窗太短時，Gaussian 雜訊尺度也可能無法估計。這些情況會報 `ValueError`。
+`detect_twotone` 回傳依 device 排序的合併點、各來源的點和門檻、突出度、雜訊水準、檢定數。`z_magnitude` 與 `source2_signal` 是兩個來源的評分圖；後者的頻率邊緣是 NaN。
+改參數時沿用同一個 `TwoToneInputs`。只改來源 2 的取點條件或合併條件時，不重掃。改來源 1 的取點條件、限幅、斜率上限或訊號處理的有效視窗時，會重掃。
 
 ```python fragment
 from dataclasses import replace

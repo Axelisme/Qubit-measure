@@ -17,11 +17,11 @@ model, |z| has tail exp(-height**2), so the expected number of false alarms
 bumps on broad structure, and width is measured at half the prominence.
 See docs/discussions/2026-12-10-twotone-candidate-nfa.md for the test count.
 
-Source 2 counts distinct clipped windows across cells and slopes for the
-NFA union bound; windows with too few cells cannot contribute. Coherent
-scoring and merging are not yet available. See docs/discussions/
-2026-12-09-twotone-source2-pipeline.md and
-2026-12-10-twotone-direction-weighted-coherent-average.md for those models.
+Source 2 combines neighboring IQ samples along locally straight lines.
+The NFA union bound counts distinct clipped windows across cells and slopes.
+Background calibration fits the power scale from full windows, away from
+strong source-1 peaks. See docs/discussions/2026-12-09-twotone-source2-pipeline.md
+and 2026-12-10-twotone-direction-weighted-coherent-average.md for those models.
 """
 
 from __future__ import annotations
@@ -35,7 +35,16 @@ import numpy as np
 from numpy.typing import NDArray
 from scipy.signal import find_peaks
 
+from ._twotone_calibration import validate_calibration_size
 from ._twotone_front import whiten_twotone
+from ._twotone_source2 import (
+    ScanResult,
+    gauss_scale,
+    merge_peaks,
+    scan_source2,
+    score_peaks,
+    source1_extents,
+)
 from ._twotone_windows import count_window_tests
 from .line_state import FluxPickInputs
 
@@ -187,6 +196,11 @@ class _PeakCandidates:
     right: NDArray[np.float64]
     wide: NDArray[np.bool_]
 
+    def extents(self, magnitude: NDArray[np.float32]) -> NDArray[np.bool_]:
+        return source1_extents(
+            magnitude, self.trace, self.freq_index, (self.left, self.right), self.wide
+        )
+
 
 @dataclass(frozen=True)
 class _SignalGrid:
@@ -201,13 +215,22 @@ class _Front:
     z: NDArray[np.complex64]
     magnitude: NDArray[np.float32]
     noise: float
+    gauss_scale: float
 
 
 @dataclass(frozen=True)
 class _Source1Stage:
     params: PeakSourceParams
     candidates: _PeakCandidates
+    extents: NDArray[np.bool_]
     detection: SourceDetection
+
+
+@dataclass(frozen=True)
+class _ScanStage:
+    slope: int
+    clip: float
+    result: ScanResult
 
 
 @dataclass
@@ -217,6 +240,8 @@ class _DetectorCache:
     lock: Lock = field(default_factory=Lock)
     front: _Front | None = None
     source1: _Source1Stage | None = None
+    scan: _ScanStage | None = None
+    scan_tests: tuple[int, int, float] | None = None
 
 
 @dataclass(frozen=True)
@@ -368,12 +393,14 @@ def _front_for(inputs: TwoToneInputs, grid: _SignalGrid) -> _Front:
     cache = inputs.stage_cache
     front = cache.front
     if front is None or front.grid != grid:
+        scale = gauss_scale(grid.sg, grid.median)
         z = whiten_twotone(inputs.spectrum.signals, grid.sg, grid.median)
         magnitude = np.abs(z)
         noise = float(np.median(magnitude[:, grid.sg : -grid.sg]))
         magnitude.setflags(write=False)
-        front = cache.front = _Front(grid, z, magnitude, noise)
+        front = cache.front = _Front(grid, z, magnitude, noise, scale)
         cache.source1 = None
+        cache.scan = None
     return front
 
 
@@ -401,9 +428,85 @@ def _source1_for(
     keep = inside & ~candidates.wide
     points = _source_points(inputs.spectrum, candidates.trace[keep], cols[keep])
     detection = SourceDetection(threshold, prominence, front.noise, tests, points)
-    stage = _Source1Stage(peaks, candidates, detection)
+    stage = _Source1Stage(
+        peaks, candidates, candidates.extents(front.magnitude), detection
+    )
     inputs.stage_cache.source1 = stage
+    inputs.stage_cache.scan = None
     return stage
+
+
+def _scan_for(
+    cache: _DetectorCache,
+    front: _Front,
+    source1: _Source1Stage,
+    slope: int,
+    clip: float,
+) -> ScanResult:
+    """Reuse the scan until any of its inputs change; caller holds the lock."""
+    stage = cache.scan
+    if stage is None or stage.slope != slope or stage.clip != clip:
+        scan = scan_source2(
+            front.z, source1.extents, front.gauss_scale, front.grid.sg, slope, clip
+        )
+        stage = cache.scan = _ScanStage(slope, clip, scan)
+    return stage.result
+
+
+def _scan_test_count(inputs: TwoToneInputs, edge: int, slope: int) -> float:
+    """Count tests once for each scan geometry; caller holds the cache lock."""
+    cache = inputs.stage_cache
+    record = cache.scan_tests
+    if record is not None and record[:2] == (edge, slope):
+        return record[2]
+    rows, cols = inputs.spectrum.signals.shape
+    count = float(count_window_tests(rows, cols - 2 * edge, slope))
+    cache.scan_tests = (edge, slope, count)
+    return count
+
+
+def _source2_detection(
+    spectrum: FluxPickInputs,
+    params: TwoToneDetectorParams,
+    grid: _SignalGrid,
+    source1: _Source1Stage,
+    scan: ScanResult,
+    criterion: tuple[float, float],
+) -> SourceDetection:
+    tests, threshold = criterion
+    peaks = params.source2.peaks
+    prominence = (
+        threshold - scan.noise if peaks.prominence is None else peaks.prominence
+    )
+    candidates = score_peaks(
+        scan,
+        threshold,
+        prominence,
+        peaks.max_fwhm_mhz / grid.step_mhz,
+        params.source2.min_cell_amplitude,
+    )
+    original = source1.candidates
+    narrow = ~original.wide
+    traces, indices = merge_peaks(
+        candidates,
+        (original.trace[narrow], original.freq_index[narrow]),
+        source1.extents,
+        params.merge.extent_traces,
+        params.merge.min_spacing_mhz,
+        grid.step_mhz,
+    )
+    interior = (indices >= grid.sg) & (indices < spectrum.freqs.size - grid.sg)
+    points = _source_points(spectrum, traces[interior], indices[interior])
+    return SourceDetection(threshold, prominence, scan.noise, tests, points)
+
+
+def _combined_points(
+    source1: SourcePoints, source2: SourcePoints
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    device = np.concatenate((source1.dev_values, source2.dev_values))
+    freq = np.concatenate((source1.freqs, source2.freqs))
+    order = np.argsort(device, kind="stable")
+    return device[order], freq[order]
 
 
 def detect_twotone(
@@ -417,31 +520,35 @@ def detect_twotone(
     parameters raise ``ValueError``. Invalid NFA errors give the spectrum's
     test count, which is also the maximum NFA. Both principal axes of the
     band-passed IQ noise need nonzero width. A degenerate trace raises
-    ``ValueError`` naming the trace and axis. Source 2 currently returns
-    no points and NaN for S, its noise level and automatic prominence.
+    ``ValueError`` naming the trace and axis. Source 2 needs at least 400
+    sampled background windows of five cells at slope zero, and at least
+    one positive background score. Before masking and sampling, a grid of
+    R traces and C frequency bins supplies (R - 4) × (C - 2 × edge) eligible
+    windows if both factors are positive. The median window also needs to
+    give a positive Gaussian noise variance relative to the SG window.
+    Failed background or Gaussian-scale estimates raise ``ValueError``.
     """
     spectrum = inputs.spectrum
     n_traces, n_freq = spectrum.signals.shape
     step_mhz = abs(float(np.median(np.diff(spectrum.freqs * 1000.0))))
     _require_positive(step_mhz, "frequency spacing")
     sg, median = _frequency_windows(spectrum, params.signal, step_mhz)
-    interior = max(0, n_freq - 2 * sg)
-    tests = float(n_traces * interior)
+    validate_calibration_size(n_traces, n_freq, sg)
+    tests = float(n_traces * (n_freq - 2 * sg))
     threshold = _threshold(params.source1, tests, "source1")
     _validate_scan_options(params)
     slope = _slope_points(params.source2, spectrum, step_mhz)
-    tests2 = float(count_window_tests(n_traces, interior, min(slope, interior)))
-    threshold2 = _threshold(params.source2.peaks, tests2, "source2")
     grid = _SignalGrid(step_mhz, sg, median)
     with inputs.stage_cache.lock:
+        tests2 = _scan_test_count(inputs, sg, slope)
+        threshold2 = _threshold(params.source2.peaks, tests2, "source2")
         front = _front_for(inputs, grid)
         source1 = _source1_for(inputs, front, params.source1, tests, threshold)
+        scan = _scan_for(inputs.stage_cache, front, source1, slope, params.source2.clip)
 
-    points = source1.detection.points
-    order = np.argsort(points.dev_values, kind="stable")
-    empty = np.empty(0, dtype=np.int64)
-    # The second source has no score yet. Broadcast its missing-value marker.
-    missing = np.broadcast_to(np.float32(np.nan), spectrum.signals.shape)
+    source2 = _source2_detection(
+        spectrum, params, grid, source1, scan, (tests2, threshold2)
+    )
     return TwoToneDetection(
         params,
         sg,
@@ -449,16 +556,8 @@ def detect_twotone(
         sg,
         slope,
         front.magnitude,
-        missing,
+        scan.signal,
         source1.detection,
-        SourceDetection(
-            threshold2,
-            math.nan
-            if params.source2.peaks.prominence is None
-            else params.source2.peaks.prominence,
-            math.nan,
-            tests2,
-            _source_points(spectrum, empty, empty),
-        ),
-        (points.dev_values[order], points.freqs[order]),
+        source2,
+        _combined_points(source1.detection.points, source2.points),
     )

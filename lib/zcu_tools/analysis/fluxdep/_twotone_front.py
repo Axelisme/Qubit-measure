@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 
 import numpy as np
-from numba import njit
+from numba import njit, prange
 from numpy.typing import NDArray
 from scipy.signal import savgol_filter
 
@@ -38,9 +38,21 @@ def whiten_twotone(
     return z
 
 
+@njit(cache=True, inline="always")
+def _lower_bound(buf: NDArray[np.float32], length: int, value: np.float32) -> int:
+    lo, hi = 0, length
+    while lo < hi:
+        mid = (lo + hi) // 2
+        if buf[mid] < value:
+            lo = mid + 1
+        else:
+            hi = mid
+    return lo
+
+
 @njit(cache=True)
 def _insert_sorted(buf: NDArray[np.float32], length: int, value: np.float32) -> None:
-    pos = np.searchsorted(buf[:length], value)
+    pos = _lower_bound(buf, length, value)
     for j in range(length, pos, -1):
         buf[j] = buf[j - 1]
     buf[pos] = value
@@ -48,18 +60,18 @@ def _insert_sorted(buf: NDArray[np.float32], length: int, value: np.float32) -> 
 
 @njit(cache=True)
 def _remove_sorted(buf: NDArray[np.float32], length: int, value: np.float32) -> None:
-    pos = np.searchsorted(buf[:length], value)
+    pos = _lower_bound(buf, length, value)
     for j in range(pos, length - 1):
         buf[j] = buf[j + 1]
 
 
-@njit(cache=True, nogil=True)
+@njit(cache=True, nogil=True, parallel=True)
 def _truncated_median(a: NDArray[np.float32], window: int) -> NDArray[np.float32]:
     """Maintain a sorted window of only in-range samples across each row."""
     rows, bins = a.shape
     half = window // 2
     out = np.empty_like(a)
-    for i in range(rows):
+    for i in prange(rows):
         buf = np.empty(window, np.float32)
         length = half + 1
         buf[:length] = np.sort(a[i, :length])
@@ -155,13 +167,13 @@ def _background(
     return sum_real / count, sum_imag / count
 
 
-@njit(cache=True, nogil=True)
+@njit(cache=True, nogil=True, parallel=True)
 def _whiten(
     real: NDArray[np.float32], imag: NDArray[np.float32], lag: int
 ) -> tuple[NDArray[np.complex64], NDArray[np.bool_]]:
     out = np.empty(real.shape, np.complex64)
     invalid_axes = np.zeros((real.shape[0], 2), np.bool_)
-    for i in range(real.shape[0]):
+    for i in prange(real.shape[0]):
         transform, invalid = _noise_transform(real[i], imag[i], lag)
         if invalid.any():
             invalid_axes[i] = invalid
