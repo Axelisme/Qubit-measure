@@ -201,10 +201,6 @@ def _twotone_view(spectrum: FluxPickInputs, mask: NDArray[np.bool_]) -> TwoToneP
         ),
         hidden_points=0,
         erased_cells=int(np.count_nonzero(~mask)),
-        added_points=np.empty((0, 2)),
-        removed_points=np.empty((0, 2)),
-        mask_added=0,
-        mask_removed=0,
     )
 
 
@@ -247,7 +243,10 @@ def test_twotone_signal_and_point_visibility_are_independent(
     view = _twotone_view(spectrum, np.ones(spectrum.signals.shape, dtype=np.bool_))
     renderer.show_state(view)
     axes = figure.axes[0]
-    source1, source2, added, removed = axes.collections
+    source1, source2 = (
+        next(artist for artist in axes.collections if artist.get_label() == label)
+        for label in ("Source 1", "Source 2")
+    )
     assert source1.get_visible() and source2.get_visible()
     assert not np.array_equal(source1.get_facecolor(), source2.get_facecolor())
 
@@ -264,11 +263,7 @@ def test_twotone_signal_and_point_visibility_are_independent(
 
     renderer.show_state(
         view,
-        TwoTonePickDisplay(
-            value_range=(0.5, 6.0), show_changes=True, show_points=False
-        ),
+        TwoTonePickDisplay(value_range=(0.5, 6.0), show_points=False),
     )
     assert image.get_clim() == (0.5, 6.0)
-    assert not any(
-        artist.get_visible() for artist in (source1, source2, added, removed)
-    )
+    assert not source1.get_visible() and not source2.get_visible()
