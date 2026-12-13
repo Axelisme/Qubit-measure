@@ -48,15 +48,23 @@ def _sampled(name: str, take: slice = slice(None)) -> ReadoutChainT1Sweep:
         )
 
 
-def test_two_state_sweep_with_zero_wait_stays_below_detection_line() -> None:
+def test_converged_zero_wait_fit_matches_pre_retry_reference() -> None:
     fit = fit_readout_chain_t1(_sampled("two_state_false_crossing"))
 
     assert fit.status == ReadoutChainT1Status.TWO_STATE
-    assert fit.states == 2
-    assert fit.j == pytest.approx(1494.43, abs=0.5)
+    assert fit.states == 2 and fit.converged
+    assert fit.j == pytest.approx(1494.432283206388, rel=1e-9)
     assert fit.dof == 1478
     assert fit.j_line == pytest.approx(1651.728, abs=0.001)
     assert fit.j < fit.j_line
+    t1, p_e = fit.t1_us, fit.thermal_populations["e"]
+    assert t1.bound == p_e.bound == IntervalBound.TWO_SIDED_68
+    assert (t1.estimate, t1.low, t1.high) == pytest.approx(
+        (49.93650559230329, 49.30325282350128, 50.58774353728186), rel=1e-9
+    )
+    assert (p_e.estimate, p_e.low, p_e.high) == pytest.approx(
+        (0.05030993850358073, 0.04943649045866836, 0.05102857204970421), rel=1e-9
+    )
 
 
 @pytest.mark.parametrize("jitter_us", [0.0, 2e-10], ids=["regular", "roundoff"])
@@ -339,6 +347,7 @@ def test_unpopulated_f_and_long_second_mode_report_one_sided_bounds() -> None:
     fit = fit_readout_chain_t1(_exact("weak", file="exact_three.json"))
     assert fit.status == ReadoutChainT1Status.THREE_STATE
     assert fit.converged is True
+    assert fit.two_state_converged is True
     f = fit.thermal_populations["f"]
     assert f.bound == IntervalBound.UPPER_95
     assert f.low is None and f.high is not None and f.estimate < f.high
@@ -461,17 +470,15 @@ def test_cpu_budget_after_two_state_fit_returns_that_fit(
     assert not fit.t1_order_uncertain and not fit.ef_not_separable
 
 
-@pytest.mark.parametrize(
-    ("name", "converged"),
-    [("two_state_retry_294", False), ("two_state_false_crossing", True)],
-)
-def test_two_state_fit_stays_unchanged_without_a_converged_retry(
-    monkeypatch: pytest.MonkeyPatch, name: str, converged: bool
+def test_nonconverged_retry_preserves_the_original_two_state_fit(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    full, original = _fits_with_full_and_minimum_cpu_budget(_sampled(name), monkeypatch)
+    full, original = _fits_with_full_and_minimum_cpu_budget(
+        _sampled("two_state_retry_294"), monkeypatch
+    )
 
     assert full.status == original.status == ReadoutChainT1Status.TWO_STATE
-    assert full.converged is original.converged is converged
+    assert full.converged is original.converged is False
     assert full.j == original.j
     assert full.t1_us == original.t1_us
     assert full.thermal_populations == original.thermal_populations

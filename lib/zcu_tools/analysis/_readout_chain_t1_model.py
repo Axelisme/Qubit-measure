@@ -510,14 +510,19 @@ def fit_states(
     if states != 2 or original.converged or waits[0] != 0:
         return original
 
-    positive_sums = ReadoutChainSums(
-        sums.sums[1:], sums.block_counts[1:], sums.pair_counts[1:]
-    )
     # Use the already validated rows; dropping wait zero changes the
     # reference spacing for a floating-point equidistance check.
-    positive = _SweepModel(waits[1:], positive_sums, 2)
+    rows = slice(1, None)
+    positive = _SweepModel(
+        waits[rows],
+        ReadoutChainSums(
+            sums.sums[rows], sums.block_counts[rows], sums.pair_counts[rows]
+        ),
+        2,
+    )
+    positive_means, positive_counts = means[rows], counts[rows]
     try:
-        warm = _fit_states_once(positive, means[1:], counts[1:], check_time)
+        warm = _fit_states_once(positive, positive_means, positive_counts, check_time)
         if warm.converged:
             retry = _fit_states_once(
                 _SweepModel(waits, sums, 2), means, counts, check_time, start=warm.x
