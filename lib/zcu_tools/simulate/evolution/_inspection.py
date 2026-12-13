@@ -43,7 +43,7 @@ class DispatchCandidate:
 
     family: production family name (or internal injected kernel name).
     guard: accepted/rejected for an evaluated guard (structural or numerical),
-        deferred when a local prepare key must wait for its worker, or
+        deferred when a local guard or the actual row input must wait, or
         untested_after_short_circuit when an earlier candidate stopped the round.
         unchecked is capture-only; inspect_dispatch does not accept routes.
     scheduling_cost: nonnegative relative row work for chunk interleaving,
@@ -66,8 +66,9 @@ class DispatchRow:
     start_ns: absolute span start in ns.
     duration_ns: span length in ns.
     family: accepted family name, or None while unresolved.
-    status: selected, deferred to timeline-worker guard, or needs_prefix_input
-        when evolve must compute a driven prefix density before classifying.
+    status: selected, deferred to timeline-worker guard, needs_prefix_input
+        when evolve must compute a driven prefix density before classifying,
+        or needs_state when a provisional family needs the actual row input.
     candidates: offered families in first-offer order, with their last decision.
         Families skipped structurally or for cost are not listed. Empty when
         prefix input prevents classification. Short-circuited candidates are
@@ -78,7 +79,7 @@ class DispatchRow:
     start_ns: float
     duration_ns: float
     family: str | None
-    status: Literal["selected", "deferred", "needs_prefix_input"]
+    status: Literal["selected", "deferred", "needs_prefix_input", "needs_state"]
     candidates: tuple[DispatchCandidate, ...]
 
 
@@ -131,9 +132,13 @@ def report(
                 ),
                 float(table.start_ns[row]),
                 float(table.duration_ns[row]),
-                str(dispatch.names[row]) or None,
+                None
+                if row in dispatch.state_offers
+                else str(dispatch.names[row]) or None,
                 "needs_prefix_input"
                 if prefix[row]
+                else "needs_state"
+                if row in dispatch.state_offers
                 else "deferred"
                 if dispatch.deferred is not None and dispatch.deferred[row]
                 else "selected",

@@ -1,6 +1,9 @@
 """Timeline-wide frame and chain decisions for the direct solvers."""
 
+from __future__ import annotations
+
 from dataclasses import replace
+from typing import TYPE_CHECKING
 
 import numpy as np
 from numpy.typing import NDArray
@@ -10,6 +13,10 @@ from .kernels._dop853 import DP54_MIN_BUDGET
 from .kernels._dop853_opencl import ROWS_PER_BATCH, OpenCLBackend
 from .kernels.dop853 import DOP853Plan, cpu_dp54_rows
 from .kernels.flux_dop853 import FluxDOP853Plan
+
+if TYPE_CHECKING:
+    from ._dispatch_plan import Selection
+    from ._planning import Geometry
 
 _MAX_OPENCL_DIMENSION = 32
 _MAX_OPENCL_KNOTS = 960
@@ -177,6 +184,50 @@ def opencl_wave_prices(
                 gpu_work[batch], trials[batch], int(knots[batch].max()), dimension
             )
     return float(cpu), gpu
+
+
+def direct_routes(
+    geometry: Geometry,
+    names: NDArray[np.str_],
+    context: KernelContext,
+    selection: Selection | None,
+    *,
+    allow_opencl: bool,
+) -> tuple[dict[str, RowPlan], NDArray[np.int64], NDArray[np.bool_] | None]:
+    """Plan CPU and GPU routes at the dispatch's scope.
+
+    Deferred routing re-plans its timeline with caller-accepted neighbors.
+    Live reselection plans only the refused row, on CPU and without a chain.
+    """
+    table = geometry.table
+    if selection is not None and selection.remaining is not None:
+        rows = selection.rows
+        plans, chain = direct_plans(table, names[rows], rows, budget=context.budget)
+        return plans, chain, None
+
+    if selection is not None and selection.names is not None:
+        point = int(table.timeline[selection.rows[0]])
+        first, stop = np.searchsorted(table.timeline, [point, point + 1])
+        context_rows = np.arange(first, stop, dtype=np.int64)
+        neighbors = names[context_rows].copy()
+        unresolved = neighbors == ""
+        neighbors[unresolved] = selection.names[context_rows[unresolved]]
+        neighbors[~geometry.pending[context_rows]] = ""
+        plans, chain = direct_plans(
+            table, neighbors, context_rows, budget=context.budget
+        )
+    else:
+        plans, chain = direct_plans(table, names, budget=context.budget)
+    backend = context.opencl
+    dimension = context.source.initial_density.shape[0]
+    gpu = (
+        opencl_rows(table, plans.get("dop853"), dimension)
+        if backend is not None
+        and backend.failure(dimension, dp54=context.opencl_dp54) is None
+        and allow_opencl
+        else None
+    )
+    return plans, chain, gpu
 
 
 def direct_plans(

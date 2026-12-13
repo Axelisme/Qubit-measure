@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
@@ -13,19 +13,28 @@ from numpy.typing import NDArray
 
 from zcu_tools.simulate.boundary import CancellationQuery, Cancelled
 
-from ._dispatch import prepare
+from ._dispatch_guard import prepare
 from ._dispatch_plan import Dispatch
 from ._dispatch_plan import diagnostics as dispatch_diagnostics
 from ._dop853_dispatch import opencl_preferred
 from ._gain_plan import admit_shared_builds
-from ._parallel import Executor
+from ._parallel import Executor, timeline_layout
 from ._planning import Geometry
 from ._prepare_keys import group_keys
 from .engine import PathDiagnostics
-from .kernel import ApplyContext, Kernel, KernelContext, Prepared, RowPlan, SegmentTable
+from .kernel import (
+    ApplyContext,
+    ApplyResult,
+    Kernel,
+    KernelContext,
+    Prepared,
+    RowPlan,
+    SegmentTable,
+)
 from .state import transform_density
 
 if TYPE_CHECKING:
+    from ._deferred_dispatch import TimelineSelector
     from .kernels._dop853_opencl import OpenCLDOP853
 
 
@@ -63,6 +72,7 @@ class _ChunkResult:
     points: NDArray[np.int64]
     states: NDArray[np.complex128]
     exceeded_by_kernel: Counter[str]
+    reselected_by_family: Counter[str]
 
 
 @dataclass(frozen=True)
@@ -181,11 +191,11 @@ class Schedule:
         dispatch: Dispatch,
         context: KernelContext,
         cancel: CancellationQuery,
-        select_deferred: Callable[[NDArray[np.int64]], Dispatch],
+        selector: TimelineSelector,
         initial_density: NDArray[np.complex128] | None = None,
     ):
         self.geometry, self.dispatch, self.cancel = geometry, dispatch, cancel
-        self.select_deferred = select_deferred
+        self.selector = selector
         self.context = context
         self.source, self.budget = context.source, context.budget
         self.table = geometry.table
@@ -336,47 +346,6 @@ class Schedule:
         for (key, _, group), rows in selected.items():
             yield key, np.array(rows, dtype=np.int64), group
 
-    def timeline_chunks(self, workers: int, fallback: int) -> int:
-        """Batch short gate inventories without changing preparation parallelism.
-
-        Calibration used 21-depth, 20-seed IRB at integer, 0.48 and half flux:
-        roughly 180 rows/timeline, half gate and half t4, with at most 1% Sambe.
-        One timeline chunk/worker cut apply calls by 50--80%. Flux scans had
-        about three rows/timeline and lost up to 4%, so keep six chunks there.
-        Require at least 64 rows/timeline and 95% cheap matrix-action rows:
-        prebuilt single-/multi-tone gates or analytic no-drive propagation.
-        These families have low per-apply overhead regardless of gate duration;
-        ordinary RWA and direct integration do not belong to this group.
-        The 64/95% margins admit half-depth and minor Sambe tails, not short
-        scans or integrator-heavy inventories. Require multiple timelines per
-        worker. These thresholds select scheduling, not numerical admission.
-        Long fully classified shaped/static inventories use the same row and
-        timeline thresholds, without the cheap-gate fraction. Their local static
-        maps stay chunk-local so ready shaped rows can form independent waves.
-        The full classified inventory is fixed before any worker starts; no
-        resident state, prepare outcome or execution order enters this choice.
-        """
-        count = len(self.geometry.points)
-        names = self.dispatch.names
-        if count < 2 * workers or len(names) < 64 * count:
-            return fallback
-        deferred = self.dispatch.deferred
-        if (
-            np.any(names == "t4")
-            and np.any(names == "shaped_sambe")
-            and np.all(np.isin(names, ("t4", "shaped_sambe")))
-            and (deferred is None or not np.any(deferred))
-        ):
-            # Local idle durations must not serialize otherwise shared shaped
-            # playback. Keep each complete static key once in this chunk;
-            # _Chunk still advances every timeline's density/phase separately.
-            self.batch_static_maps = True
-            return workers
-        cheap = np.isin(names, ("t4", "single_tone_gate", "multitone_gate"))
-        if np.count_nonzero(cheap) < 0.95 * len(names):
-            return fallback
-        return workers
-
     def run(
         self,
         kernels: Mapping[str, Kernel],
@@ -395,8 +364,10 @@ class Schedule:
         self.kernels = kernels
         self.workers = workers
         entries = _deduplicate(self.table, self.dispatch, kernels, self.context)
-        timeline_chunks = (
-            self.timeline_chunks(workers, chunks) if inventory_chunks else chunks
+        timeline_chunks, self.batch_static_maps = (
+            timeline_layout(self.dispatch, len(self.geometry.points), workers, chunks)
+            if inventory_chunks
+            else (chunks, False)
         )
         shared = self.prepare_shared(entries, pool, chunks)
         count = len(self.geometry.points)
@@ -416,10 +387,12 @@ class Schedule:
             (count, *self.source.initial_density.shape), dtype=np.complex128
         )
         exceeded: Counter[str] = Counter()
+        reselected: Counter[str] = Counter()
         for result in results:
             output[result.points] = result.states
             exceeded.update(result.exceeded_by_kernel)
-        return output, self.diagnostics(output, exceeded)
+            reselected.update(result.reselected_by_family)
+        return output, self.diagnostics(output, exceeded, reselected)
 
     def _finish_waves(
         self, pool: Executor, progress: _ChunkProgress
@@ -510,7 +483,10 @@ class Schedule:
             offset = end
 
     def diagnostics(
-        self, output: NDArray[np.complex128], exceeded: Counter[str]
+        self,
+        output: NDArray[np.complex128],
+        exceeded: Counter[str],
+        reselected: Counter[str],
     ) -> PathDiagnostics:
         """Count suffix work plus actual prefix paths once per adopting timeline."""
         self.context.work_plan.routing.planned(
@@ -547,6 +523,7 @@ class Schedule:
                 exceeded.update(prefix.exceeded_by_kernel)
                 guard_failed.update(prefix.guard_failed_by_family)
                 guard_unchecked.update(prefix.guard_unchecked_by_family)
+                reselected.update(prefix.reselected_by_family)
                 for name in prefix.points_by_class:
                     points.setdefault(name, set()).add(point)
         routing = self.context.work_plan.routing.snapshot(segments, durations)
@@ -572,16 +549,17 @@ class Schedule:
             execution_device=self.execution_device,
             guard_failed_by_family=guard_failed,
             guard_unchecked_by_family=guard_unchecked,
+            reselected_by_family=reselected,
             point_members={
                 name: tuple(sorted(int(self.geometry.points[i]) for i in timelines))
                 for name, timelines in points.items()
             },
         )
 
-    def _prepare_deferred(
+    def prepare_selected(
         self, rows: NDArray[np.int64], dispatch: Dispatch
     ) -> list[_Binding]:
-        """Bind the worker's selected rows for the rest of its timeline."""
+        """Bind the worker's selected rows and publish their final diagnostics."""
         bindings: list[_Binding] = []
         for entry in _deduplicate(self.table, dispatch, self.kernels, self.context):
             guarded = _guard_bindings(entry, dispatch)
@@ -649,8 +627,10 @@ class Schedule:
         local_bindings: list[_Binding] = []
         if np.any(deferred):
             deferred_rows = np.flatnonzero(deferred)
-            local_dispatch = self.select_deferred(deferred_rows)
-            local_bindings = self._prepare_deferred(deferred_rows, local_dispatch)
+            local_dispatch = self.selector.select(
+                self.dispatch.selection(deferred_rows)
+            )
+            local_bindings = self.prepare_selected(deferred_rows, local_dispatch)
         # A local guard can change the frame of an already accepted neighbor.
         # Borrow its payload but use this worker's complete timeline decisions.
         shared = [
@@ -695,6 +675,7 @@ class _Chunk:
         self.bindings = list(bindings)
         self.entries = entries
         self.exceeded: Counter[str] = Counter()
+        self.reselected: Counter[str] = Counter()
         rows = len(self.table.timeline)
         self.binding = np.full(rows, -1, dtype=np.int64)
         self.key = np.zeros(rows, dtype=np.int64)
@@ -777,7 +758,10 @@ class _Chunk:
                 )
             self.continuous_basis[int(slot)] = target
 
-    def _apply(self, index: int, slots: NDArray[np.int64]) -> None:
+    def _apply(
+        self, index: int, slots: NDArray[np.int64], *, play_after_refusal: bool = False
+    ) -> NDArray[np.int64] | None:
+        """Advance bound slots, returning refused slots without moving their cursors."""
         binding = self.bindings[index]
         first = self.cursor[slots]
         continuous = binding.kernel.name == "adiabatic_map"
@@ -813,32 +797,16 @@ class _Chunk:
         # Integer-array indexing already owns a copy. Ordinary kernels need
         # neither chain expansion nor a second density copy.
         states = self.states[state_slots]
-        try:
-            with self.schedule.context.work_plan.routing.measure(
-                binding.kernel.name, "apply"
-            ):
-                exceeded = binding.kernel.apply(
-                    binding.payload.prepared,
-                    self.key[rows],
-                    self.table,
-                    rows,
-                    states,
-                    ApplyContext(
-                        self.schedule.budget,
-                        binding.plan,
-                        self.schedule.context.work_plan,
-                    ),
-                )
-        except RuntimeError as error:
-            raise RuntimeError(
-                f"point {self.schedule.geometry.points[self.points[slots[0]]]} segment {rows[0]}: {error}"
-            ) from error
-        finite = np.isfinite(states).all(axis=(1, 2))
-        if not finite.all():
-            bad = int(np.flatnonzero(~finite)[0])
-            raise RuntimeError(
-                f"nonfinite density at point {self.schedule.geometry.points[self.table.timeline[rows[bad]]]} segment {rows[bad]}"
-            )
+        outcome = self._call_kernel(
+            binding, rows, states, play_after_refusal=play_after_refusal
+        )
+        refused = None
+        exceeded = outcome.exceeded if isinstance(outcome, ApplyResult) else outcome
+        if isinstance(outcome, ApplyResult):
+            if chainable or continuous:
+                raise RuntimeError("only independent rows can refuse at apply")
+            lengths[outcome.rejected] = 0
+            refused = slots[outcome.rejected]
         count = int(np.count_nonzero(exceeded))
         if count:
             self.exceeded[binding.kernel.name] += count
@@ -847,8 +815,46 @@ class _Chunk:
         if continuous:
             self._continuous_boundary(slots, first, end=True)
         self.cursor[slots] += lengths
+        return refused
 
-    def _apply_local(self, slot: int) -> None:
+    def _call_kernel(
+        self,
+        binding: _Binding,
+        rows: NDArray[np.int64],
+        states: NDArray[np.complex128],
+        *,
+        play_after_refusal: bool,
+    ) -> NDArray[np.bool_] | ApplyResult:
+        """Run playback and add point/segment coordinates to numerical failures."""
+        schedule = self.schedule
+        try:
+            with schedule.context.work_plan.routing.measure(
+                binding.kernel.name, "apply"
+            ):
+                outcome = binding.kernel.apply(
+                    binding.payload.prepared,
+                    self.key[rows],
+                    self.table,
+                    rows,
+                    states,
+                    ApplyContext(
+                        schedule.budget,
+                        binding.plan,
+                        schedule.context.work_plan,
+                        play_after_refusal=play_after_refusal,
+                    ),
+                )
+        except RuntimeError as error:
+            point = schedule.geometry.points[self.table.timeline[rows[0]]]
+            raise RuntimeError(f"point {point} segment {rows[0]}: {error}") from error
+        finite = np.isfinite(states).all(axis=(1, 2))
+        if not finite.all():
+            bad = rows[np.flatnonzero(~finite)[0]]
+            point = schedule.geometry.points[self.table.timeline[bad]]
+            raise RuntimeError(f"nonfinite density at point {point} segment {bad}")
+        return outcome
+
+    def _apply_local(self, slot: int) -> NDArray[np.int64] | None:
         """Build/apply/release one local wave, preserving direct-solver chains."""
         row = self.cursor[slot]
         index = int(self.local_entry[row])
@@ -887,14 +893,43 @@ class _Chunk:
             self.dispatch.plans.get(entry.kernel.name),
             chain,
         )
+        return self._apply_transient(binding, slot)
+
+    def _apply_transient(
+        self, binding: _Binding, slot: int, *, play_after_refusal: bool = False
+    ) -> NDArray[np.int64] | None:
+        """Lend one local binding only for the current apply call."""
         transient = len(self.bindings)
         self.bindings.append(binding)
-        self.binding[rows], self.key[rows] = transient, indices
+        self.binding[binding.rows], self.key[binding.rows] = transient, binding.indices
         try:
-            self._apply(transient, np.array([slot], dtype=np.int64))
+            return self._apply(
+                transient,
+                np.array([slot], dtype=np.int64),
+                play_after_refusal=play_after_refusal,
+            )
         finally:
-            self.binding[rows] = -1
+            self.binding[binding.rows] = -1
             self.bindings.pop()
+
+    def _reselect(self, slot: int) -> None:
+        schedule = self.schedule
+        if schedule.cancel.is_set():
+            raise Cancelled()
+        row = int(self.cursor[slot])
+        origin = (
+            self.dispatch if row in self.dispatch.state_offers else schedule.dispatch
+        )
+        rows = np.array([row], dtype=np.int64)
+        family = str(origin.names[row])
+        dispatch = schedule.selector.after_refusal(origin, rows, self.states[slot])
+        (binding,) = schedule.prepare_selected(rows, dispatch)
+        changed = binding.kernel.name != family
+        if changed:
+            self.reselected[family] += 1
+        refused = self._apply_transient(binding, slot, play_after_refusal=not changed)
+        if refused is not None:
+            raise RuntimeError(f"reselected kernel refused segment {row}")
 
     def opencl_inputs(self, slots: NDArray[np.int64]) -> NDArray[np.complex128]:
         """Convert ready rows to their model bases and return their GPU inputs."""
@@ -931,15 +966,35 @@ class _Chunk:
             self._apply_slots(pending)
         self._basis(np.arange(len(self.points)), np.zeros_like(self.level))
         return _ChunkProgress(
-            [_ChunkResult(self.points, self.states, self.exceeded)], []
+            [_ChunkResult(self.points, self.states, self.exceeded, self.reselected)], []
         )
 
     def _apply_slots(self, pending: NDArray[np.int64]) -> None:
         binding_ids = self.binding[self.cursor[pending]]
+        capturing = self.schedule.selector.capture is not None and bool(
+            self.dispatch.state_offers or self.schedule.dispatch.state_offers
+        )
         for index in np.unique(binding_ids):
             slots = pending[binding_ids == index]
-            if index < 0:
-                for slot in slots:
-                    self._apply_local(int(slot))
-            else:
-                self._apply(int(index), slots)
+            groups = (slot[None] for slot in slots) if index < 0 else (slots,)
+            for group in groups:
+                first = self.cursor[group] if capturing else None
+                refused = (
+                    self._apply_local(int(group[0]))
+                    if index < 0
+                    else self._apply(int(index), group)
+                )
+                if first is not None:
+                    self._record_state_accepts(first, group)
+                if refused is not None:
+                    for slot in refused:
+                        self._reselect(int(slot))
+
+    def _record_state_accepts(
+        self, rows: NDArray[np.int64], slots: NDArray[np.int64]
+    ) -> None:
+        schedule = self.schedule
+        accepted = rows[self.cursor[slots] > rows]
+        schedule.selector.record_state_accepts(accepted, self.dispatch)
+        if self.dispatch is not schedule.dispatch:
+            schedule.selector.record_state_accepts(accepted, schedule.dispatch)

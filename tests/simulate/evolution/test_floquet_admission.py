@@ -1,6 +1,7 @@
 """Public Engine Floquet admission, fallback routing and full-density checks."""
 
 import json
+import warnings
 from contextlib import closing
 from dataclasses import replace
 from pathlib import Path
@@ -9,14 +10,17 @@ import numpy as np
 import pytest
 from zcu_tools.simulate import routing as segment_routing
 from zcu_tools.simulate.evolution import (
+    CaptureBuffer,
     Engine,
     EnvelopeSpec,
     ModelSource,
     NoValidKernel,
+    read_capture_metadata,
 )
 
 from .contract.accuracy_cases import drive_track, timeline
 from .contract.floquet_cases import floquet_case, prefix_deferred_case
+from .contract.interaction_reference import interaction_reference
 from .contract.reference import converged_reference, density_error
 
 _EXPECTED_ROWS = json.loads(
@@ -247,6 +251,136 @@ def test_only_refused_row_pays_state_bound_setup_before_direct_fallback() -> Non
     assert result.paths.routing["floquet"].rejected_rows == 1
     assert pinned.paths.segments_by_kernel == {"floquet": 1}
     assert pinned.paths.guard_failed_by_family == {}
+
+
+def _pulsed_stark_plateau():
+    source, batch = _stark_plateau(2, 35.0, _cold_input())
+    pulse = replace(
+        drive_track(
+            batch, EnvelopeSpec("constant"), frequency=0.13, gain=0.4, port="probe"
+        ),
+        duration_ns=np.full(2, 35.0),
+        amplitude=np.array([1e-7, 0.4]),
+    )
+    return source, replace(batch, tracks=(pulse, *batch.tracks))
+
+
+@pytest.mark.parametrize(
+    ("families", "workers"),
+    [(None, 1), (("floquet", "dop853"), 2)],
+    ids=["default-batch", "allowlist-workers"],
+)
+def test_stark_plateau_reselects_only_the_timeline_heated_by_its_pulse(
+    families: tuple[str, ...] | None,
+    workers: int,
+) -> None:
+    source, batch = _pulsed_stark_plateau()
+    routes = {
+        segment_routing.RowKey(0, point, 0): segment_routing.Use("dop853")
+        for point in range(2)
+    }
+    budget = 1e-3
+    capture = CaptureBuffer()
+    with (
+        closing(source),
+        closing(Engine(workers, chunks_per_worker=1, backend="cpu")) as engine,
+    ):
+        result = segment_routing.evolve(
+            engine,
+            source,
+            (batch,),
+            budget=budget,
+            routes=routes,
+            telemetry=True,
+            families=families,
+            capture=capture,
+        )
+        assert result.paths.segments_by_kernel == {"floquet": 1, "dop853": 3}
+        assert result.paths.point_members["floquet"] == (0,)
+        assert result.paths.reselected_by_family == {"floquet": 1}
+        assert result.paths.routing["floquet"].rejected_rows == 1
+        assert result.paths.guard_failed_by_family == {}
+        reference = interaction_reference(source, batch, max_step_ns=1.0)
+    errors = np.linalg.svd(result.densities - reference.density, compute_uv=False).sum(
+        axis=1
+    )
+    np.testing.assert_array_less(errors, budget)
+    events = read_capture_metadata(capture.records[0])["routes"]
+    plateau_decisions = sorted(
+        (event["point"], event["family"], event["candidates"][0]["guard"])
+        for event in events
+        if event["round"] == "worker" and event["segment"] == 1
+    )
+    assert plateau_decisions == [(0, "floquet", "accepted"), (1, "dop853", "rejected")]
+
+
+@pytest.mark.parametrize("mode", ["checked", "unchecked", "allowlist"])
+def test_hot_plateau_with_no_other_candidate_plays_as_requested(mode: str) -> None:
+    source, batch = _stark_plateau(1, 0.0, np.diag([0.5, 0.4, 0.1]).astype(complex))
+    batch = replace(batch, segment_boundaries=((0.01,),))
+    routes = {segment_routing.RowKey(0, 0, 0): segment_routing.Use("floquet")}
+    families = ("floquet",) if mode == "allowlist" else None
+    if mode != "allowlist":
+        routes[segment_routing.RowKey(0, 0, 1)] = segment_routing.Use(
+            "floquet", check_guard=mode == "checked"
+        )
+    capture = CaptureBuffer()
+    with (
+        closing(source),
+        closing(Engine(1, backend="cpu")) as engine,
+        warnings.catch_warnings(record=True) as observed,
+    ):
+        warnings.simplefilter("always")
+        result = segment_routing.evolve(
+            engine,
+            source,
+            (batch,),
+            families=families,
+            routes=routes,
+            telemetry=True,
+            capture=capture,
+        )
+    assert result.paths.segments_by_kernel == {"floquet": 2}
+    assert not result.paths.reselected_by_family
+    assert not result.paths.exceeded_by_kernel
+    if mode == "unchecked":
+        assert not observed
+        assert not result.paths.guard_failed_by_family
+        assert result.paths.guard_unchecked_by_family == {"floquet": 1}
+        assert result.paths.routing["floquet"].rejected_rows == 0
+    else:
+        assert len(observed) == 1
+        assert observed[0].category is RuntimeWarning
+        assert "floquet: 1" in str(observed[0].message)
+        assert result.paths.guard_failed_by_family == {"floquet": 1}
+        assert not result.paths.guard_unchecked_by_family
+        assert result.paths.routing["floquet"].rejected_rows == 1
+        events = read_capture_metadata(capture.records[0])["routes"]
+        (live,) = [
+            event
+            for event in events
+            if event["segment"] == 1
+            and event["round"] == "worker"
+            and event["family"] == "floquet"
+        ]
+        assert live["candidates"] == [{"family": "floquet", "guard": "rejected"}]
+
+
+@pytest.mark.parametrize("point_count", [1, 2], ids=["local-key", "shared-key"])
+def test_inspect_pulsed_stark_plateau_waits_for_live_density(point_count: int) -> None:
+    source, batch = _pulsed_stark_plateau()
+    batch = batch.select_points(range(point_count))
+    with closing(source), closing(Engine(1, backend="cpu")) as engine:
+        inspection = segment_routing.inspect_dispatch(engine, source, (batch,))
+    plateaus = [row for row in inspection.rows if row.key.segment_index == 1]
+    assert len(plateaus) == point_count
+    for row in plateaus:
+        assert row.status == "needs_state"
+        assert row.family is None
+        (floquet,) = [
+            candidate for candidate in row.candidates if candidate.family == "floquet"
+        ]
+        assert floquet.guard == "deferred"
 
 
 def test_refused_prefix_frame_keeps_deferred_sideband_candidates() -> None:

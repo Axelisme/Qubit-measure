@@ -1,18 +1,26 @@
 """Calibrated constant two-tone costs and the conditional Floquet state offer."""
 
+from __future__ import annotations
+
+from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from functools import partial
+from typing import TYPE_CHECKING
 
 import numpy as np
 from numpy.typing import NDArray
 
-from .kernel import KernelContext, SegmentTable
+from .kernel import KernelContext, RowPlan, SegmentTable
+from .kernels._floquet_plan import FloquetPlan
 from .kernels._floquet_policy import (
     MAX_PHASE_SAMPLES,
     phase_sample_count,
     probe_bin_index,
 )
 from .kernels.floquet import FloquetKernel
+
+if TYPE_CHECKING:
+    from ._dispatch_plan import Selection
 
 
 @dataclass(frozen=True)
@@ -72,6 +80,33 @@ def with_state_pricing(
     return replace(
         context, price_floquet_state=partial(price_state_bound, prices, table, context)
     )
+
+
+def floquet_plan(
+    table: SegmentTable, guarded: Iterable[RowPlan], selection: Selection | None
+) -> FloquetPlan | None:
+    """Merge worker guard plans with the caller's decisions for that timeline.
+
+    Reselection covers only the refused row, without including its neighbors.
+    """
+    plans = list(guarded)
+    if selection is not None and selection.remaining is None:
+        previous = selection.plans.get("floquet")
+        if previous is not None:
+            if not isinstance(previous, FloquetPlan):
+                raise TypeError("Floquet requires its own row plan")
+            timeline = table.timeline[selection.rows[0]]
+            first, stop = np.searchsorted(table.timeline, [timeline, timeline + 1])
+            plans.append(
+                FloquetPlan(
+                    {
+                        row: previous.admissions[row]
+                        for row in range(int(first), int(stop))
+                        if row in previous.admissions
+                    }
+                )
+            )
+    return FloquetPlan.merge(plans) if plans else None
 
 
 def quote_two_tone(

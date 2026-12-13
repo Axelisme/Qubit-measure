@@ -48,7 +48,9 @@ class Selection:
     names: caller-accepted family context for timeline-local frame planning.
     plans: caller-accepted decisions to retain in the timeline-local plan.
     fallbacks and preconditions retain the caller's earlier offers for these rows.
-    A selection disables further deferral and retains selected guard products.
+    A selection disables further worker deferral and retains selected guard products.
+    remaining and live_input are set only for one row rejected at apply. They
+    carry the original order after that family and its actual model-basis input.
     """
 
     rows: NDArray[np.int64]
@@ -59,6 +61,8 @@ class Selection:
     plans: Mapping[str, RowPlan] = field(default_factory=dict)
     fallbacks: Mapping[int, AccuracyFallback] = field(default_factory=dict)
     preconditions: Mapping[int, Mapping[str, str]] = field(default_factory=dict)
+    remaining: tuple[str, ...] | None = None
+    live_input: NDArray[np.complex128] | None = None
 
 
 @dataclass(frozen=True)
@@ -113,6 +117,28 @@ class Dispatch:
     preconditions: Mapping[int, Mapping[str, str]] = field(default_factory=dict)
     guard_failed: NDArray[np.bool_] | None = None
     guard_unchecked: NDArray[np.bool_] | None = None
+    state_offers: Mapping[int, tuple[str, ...]] = field(default_factory=dict)
+    """Rows needing their worker density, mapped to the remaining candidate order."""
+
+    def selection(
+        self,
+        rows: NDArray[np.int64],
+        *,
+        live_input: NDArray[np.complex128] | None = None,
+    ) -> Selection:
+        """Borrow the original facts for deferred routing or a single live refusal."""
+        return Selection(
+            rows,
+            self.shaped,
+            self.rejected,
+            self.two_tone_prices,
+            self.names,
+            self.plans,
+            self.fallbacks,
+            self.preconditions,
+            remaining=None if live_input is None else self.state_offers[int(rows[0])],
+            live_input=live_input,
+        )
 
 
 def diagnostics(table: SegmentTable, names: NDArray[np.str_]) -> PathDiagnostics:

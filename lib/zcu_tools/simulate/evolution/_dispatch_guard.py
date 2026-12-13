@@ -8,8 +8,17 @@ from numpy.typing import NDArray
 from ._carrier_plan import ramp_families_for_rows
 from ._planning import Geometry
 from ._prepare_keys import KeyGroups
-from .kernel import GuardPreparation, GuardResult, Kernel, KernelContext, SegmentTable
+from .kernel import (
+    GuardPreparation,
+    GuardResult,
+    Kernel,
+    KernelContext,
+    Prepared,
+    SegmentTable,
+)
 from .kernels.common_frame_kernel import CommonFrameKernel
+from .kernels.gate_cache import GateCacheKernel
+from .kernels.multitone_gate import MultitoneGateKernel
 
 FULL_LOSS_PRECONDITIONS = {
     "full_loss": "collapse operators require CPU dop853",
@@ -72,6 +81,34 @@ class Guarded:
         return self.rows[~self.result.accepted]
 
 
+def prepare(
+    kernel: Kernel,
+    keys: NDArray[np.void],
+    table: SegmentTable,
+    rows: NDArray[np.int64],
+    context: KernelContext,
+) -> Prepared:
+    """Select a key-level builder and prepare an aligned batch of representatives.
+
+    Gate-cache keys with duration in (0, 30] ns try phase-adaptive preparation;
+    all other gate-cache keys use sixteen nodes. Failed phase probes fall back
+    inside that build. Keys, representatives, budget and failure semantics
+    follow Kernel.prepare.
+    """
+    routing = context.work_plan.routing
+    # The multitone gate counts only the producer of each evolve-local key.
+    if not isinstance(kernel, MultitoneGateKernel):
+        routing.prepared_keys(kernel.name, len(keys))
+    with routing.measure(kernel.name, "prepare"):
+        if isinstance(kernel, GateCacheKernel):
+            duration = keys["duration"]
+            phase_adaptive = (duration > 0) & (duration <= 30.0)
+            return kernel.prepare(
+                keys, table, rows, context, phase_adaptive=phase_adaptive
+            )
+        return kernel.prepare(keys, table, rows, context)
+
+
 def guard_key(
     kernel: Kernel,
     table: SegmentTable,
@@ -107,6 +144,26 @@ def guard_key(
     ):
         preparations = (handoff,)
     return Guarded(rows, result, preparations)
+
+
+def pending_state_rows(
+    kernel: Kernel,
+    table: SegmentTable,
+    groups: KeyGroups,
+    local: NDArray[np.bool_],
+    context: KernelContext,
+) -> list[int]:
+    """Find local keys whose inspection must wait for actual row inputs."""
+    rows_needing_state = []
+    for index, rows in groups.selections():
+        if not local[index] or all(
+            context.timeline_input(table, int(row)) is not None for row in rows
+        ):
+            continue
+        pending = guard_key(kernel, table, context, rows).result.needs_state
+        if pending is not None:
+            rows_needing_state.extend(map(int, rows[pending]))
+    return rows_needing_state
 
 
 def eager_sambe_keys(

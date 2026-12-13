@@ -270,7 +270,7 @@ def test_exact_resonant_divisor_is_accepted_and_matches_lindblad() -> None:
 def test_split_guards_keep_probe_bin_admissions_and_density() -> None:
     """An evolve may discover the same frame through separate row batches."""
     from zcu_tools.simulate.evolution.kernel import ApplyContext
-    from zcu_tools.simulate.evolution.kernels.floquet import FloquetPlan
+    from zcu_tools.simulate.evolution.kernels._floquet_plan import FloquetPlan
 
     case = _adversarial_case("exact-resonance")
     table = replace(
