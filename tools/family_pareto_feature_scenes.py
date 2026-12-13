@@ -6,6 +6,7 @@ from dataclasses import asdict, dataclass, replace
 from math import pi, tau
 
 import numpy as np
+from numpy.typing import NDArray
 from zcu_tools.simulate.evolution import (
     DriveSource,
     EnvelopeSpec,
@@ -762,26 +763,47 @@ def multitone_rwa_integer_long_pair_input() -> Input:
     )
 
 
-def floquet_integer_stark_short_input() -> Input:
-    """Declare a short same-port Stokes dressing and weak 0→3 probe sweep.
+def _integer_stark_sweep_input(
+    name: str,
+    reason: str,
+    *,
+    duration_ns: float,
+    couplings_ghz: tuple[float, float],
+    stokes_detuning_ghz: float,
+    probe_offsets_ghz: NDArray[np.float64],
+) -> Input:
+    """Declare a same-port Integer Stark sweep for first-evolve comparison.
 
-    Each point shares the detuned constant Stokes tone. Build returns a fresh
-    caller-owned Integer source and the 96-point batch. Model errors propagate.
+    name identifies the row and reason describes its workload. duration_ns is
+    the length of both constant tones and the shot. couplings_ghz gives the
+    Stokes (2→3) and probe (0→3) matrix elements, in that order.
+    stokes_detuning_ghz offsets the Stokes tone from its bare line.
+    probe_offsets_ghz gives a nonempty sequence of offsets from the bare probe
+    line, one per shot in scan order.
+
+    Return an Input whose build produces a fresh caller-owned Integer source
+    and the sweep batch. Model errors propagate from build.
     """
-    duration_ns = 5.644
+    stokes_coupling_ghz, probe_coupling_ghz = couplings_ghz
     stokes = FeaturePulse(
-        "charge", (2, 3), 0.00004, -0.100, 0.0, 0.0, duration_ns, _CONSTANT
+        "charge",
+        (2, 3),
+        stokes_coupling_ghz,
+        stokes_detuning_ghz,
+        0.0,
+        0.0,
+        duration_ns,
+        _CONSTANT,
     )
     probe = FeaturePulse(
-        "charge", (0, 3), 0.000002, 0.0, 0.0, 0.0, duration_ns, _CONSTANT
+        "charge", (0, 3), probe_coupling_ghz, 0.0, 0.0, 0.0, duration_ns, _CONSTANT
     )
-    offsets_ghz = np.linspace(-0.0500000188, 0.0499999812, 96)
-    points = tuple((stokes, replace(probe, detuning_ghz=df)) for df in offsets_ghz)
+    points = tuple(
+        (stokes, replace(probe, detuning_ghz=offset)) for offset in probe_offsets_ghz
+    )
     item = _direct_scene(
-        FLOQUET_INTEGER_STARK_SHORT,
-        "96 weak probe frequencies centered on the dressed 0→3 line share a "
-        "single off-resonant 2→3 Stokes frame; the 5.644 ns flat top sits "
-        "below the k=0 omission limit",
+        name,
+        reason,
         _INTEGER,
         points,
         duration_ns,
@@ -791,6 +813,24 @@ def floquet_integer_stark_short_input() -> Input:
         },
     )
     return replace(item, manifest={**item.manifest, "comparison_mode": "first_evolve"})
+
+
+def floquet_integer_stark_short_input() -> Input:
+    """Declare a short same-port Stokes dressing and weak 0→3 probe sweep.
+
+    Each point shares the detuned constant Stokes tone. Build returns a fresh
+    caller-owned Integer source and the 96-point batch. Model errors propagate.
+    """
+    return _integer_stark_sweep_input(
+        FLOQUET_INTEGER_STARK_SHORT,
+        "96 weak probe frequencies centered on the dressed 0→3 line share a "
+        "single off-resonant 2→3 Stokes frame; the 5.644 ns flat top sits "
+        "below the k=0 omission limit",
+        duration_ns=5.644,
+        couplings_ghz=(0.00004, 0.000002),
+        stokes_detuning_ghz=-0.100,
+        probe_offsets_ghz=np.linspace(-0.0500000188, 0.0499999812, 96),
+    )
 
 
 def floquet_integer_stark_long_input() -> Input:
@@ -799,28 +839,17 @@ def floquet_integer_stark_long_input() -> Input:
     Build returns one caller-owned Integer source and 32 same-port shots with
     one shared Stokes frame. Model errors propagate.
     """
-    duration_ns = 192.804
-    stokes = FeaturePulse(
-        "charge", (2, 3), 1.2e-6, -0.100, 0.0, 0.0, duration_ns, _CONSTANT
-    )
-    probe = FeaturePulse("charge", (0, 3), 1e-7, 0.0, 0.0, 0.0, duration_ns, _CONSTANT)
     # The dressed center rounds to the bare probe line at the scan precision.
     half_width_ghz = 0.005186614
-    offsets_ghz = np.linspace(-half_width_ghz, half_width_ghz, 32)
-    points = tuple((stokes, replace(probe, detuning_ghz=df)) for df in offsets_ghz)
-    item = _direct_scene(
+    return _integer_stark_sweep_input(
         FLOQUET_INTEGER_STARK_LONG,
         "weak 192.804 ns plateau pair near the k=0 omission limit; 32 probe "
         "frequencies around 0→3 share the same off-resonant Stokes frame",
-        _INTEGER,
-        points,
-        duration_ns,
-        {
-            family: {family: (len(points), len(points) * duration_ns)}
-            for family in ("floquet", "common_frame", "dop853")
-        },
+        duration_ns=192.804,
+        couplings_ghz=(1.2e-6, 1e-7),
+        stokes_detuning_ghz=-0.100,
+        probe_offsets_ghz=np.linspace(-half_width_ghz, half_width_ghz, 32),
     )
-    return replace(item, manifest={**item.manifest, "comparison_mode": "first_evolve"})
 
 
 FLUXONIUM_FEATURE_BUILDERS = {
