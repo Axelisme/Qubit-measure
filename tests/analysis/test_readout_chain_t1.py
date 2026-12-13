@@ -37,6 +37,38 @@ def _exact(name: str, *, file: str = "exact.json") -> ReadoutChainT1Sweep:
     )
 
 
+def _false_crossing_sweep(take: slice = slice(None)) -> ReadoutChainT1Sweep:
+    with np.load(_DATA / "two_state_false_crossing.npz") as data:
+        return ReadoutChainT1Sweep(
+            data["waits"][take],
+            ReadoutChainSums(
+                data["sums"][take], data["blocks"][take], data["pairs"][take]
+            ),
+        )
+
+
+def test_two_state_sweep_with_zero_wait_stays_below_detection_line() -> None:
+    fit = fit_readout_chain_t1(_false_crossing_sweep())
+
+    assert fit.status == ReadoutChainT1Status.TWO_STATE
+    assert fit.states == 2
+    assert fit.j == pytest.approx(1494.43, abs=0.5)
+    assert fit.dof == 1478
+    assert fit.j_line == pytest.approx(1651.728, abs=0.001)
+    assert fit.j < fit.j_line
+
+
+def test_positive_waits_keep_stationary_weights_and_profile_interval() -> None:
+    fit = fit_readout_chain_t1(_false_crossing_sweep(slice(1, None)))
+
+    assert fit.status == ReadoutChainT1Status.TWO_STATE
+    assert fit.j == pytest.approx(1441.091, abs=0.01)
+    assert fit.t1_us.bound == IntervalBound.TWO_SIDED_68
+    assert (fit.t1_us.estimate, fit.t1_us.low, fit.t1_us.high) == pytest.approx(
+        (49.9638, 49.3090, 50.6316), abs=0.005
+    )
+
+
 @pytest.mark.parametrize(("name", "rate"), [("ordinary", 0.06), ("fast", 9.8)])
 def test_exact_two_state_sweep_recovers_physical_parameters(
     name: str, rate: float

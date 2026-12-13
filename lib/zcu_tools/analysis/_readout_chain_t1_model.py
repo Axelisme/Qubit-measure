@@ -27,6 +27,7 @@ from ._readout_chain_model import (
     ReadoutDifferentials,
     ReadoutParameters,
     ReadoutSchedule,
+    finite_zero_wait_covariance,
     long_run_covariances,
     pair_moments,
     readout_operators,
@@ -481,7 +482,12 @@ def fit_states(
     states: Literal[2, 3],
     check_time: Callable[[], None],
 ) -> StateFit:
-    """Validate the sweep and fit scale- then covariance-weighted moments."""
+    """Validate the sweep and fit scale- then covariance-weighted moments.
+
+    The second step uses fixed long-run weights, except at wait zero in a
+    two-state fit: use the covariance of the sums of one round starting from
+    the first-step thermal population, with independent rounds.
+    """
     means, counts = _validated_means(waits, sums)
     iq_box = _iq_box(means[-1])
     check_time()
@@ -509,10 +515,19 @@ def fit_states(
     check_time()
     blocks = sums.block_counts.astype(np.float64)
     noise = model.noise_power(coarse.x, counts, iq_box)
-    covariance = long_run_covariances(
-        decode_readout(coarse.x, states, noise), model.schedule(coarse.x).between_pairs
-    )
-    final_weights = whitening(average_covariances(covariance, counts, blocks))
+    readout = decode_readout(coarse.x, states, noise)
+    schedule = model.schedule(coarse.x)
+    if states == 2 and waits[0] == 0:
+        _, lengths = round_lengths(sums.block_counts, sums.pair_counts, len(waits))
+        length = int(lengths[0])
+        at_zero = finite_zero_wait_covariance(readout, schedule.initial, length)
+        after_zero = long_run_covariances(readout, schedule.between_pairs[1:])
+        # Converting to per-block units lets the same count scaling apply:
+        # total blocks / length is the number of independent rounds.
+        per_block = np.concatenate((at_zero[None] / length, after_zero))
+    else:
+        per_block = long_run_covariances(readout, schedule.between_pairs)
+    final_weights = whitening(average_covariances(per_block, counts, blocks))
     criterion = replace(first, weights=final_weights)
     refined = solve(criterion, coarse.x)
     noise = model.noise_power(refined.x, counts, iq_box)

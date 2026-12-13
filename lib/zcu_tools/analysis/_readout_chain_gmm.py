@@ -58,12 +58,22 @@ class MomentCriterion:
 
 
 def average_covariances(per_block: Real, counts: Real, blocks: Real) -> Real:
-    """Convert long-run per-block covariance to covariance of statistic means."""
+    """Scale per-block covariances to covariances of statistic averages.
+
+    Each point's covariance of the sums is per_block times its total block
+    count, whether per_block is a long-run limit or a finite-round covariance
+    divided by its block length. Divide by the term count for each statistic
+    on both axes to get covariance of the averages.
+    """
     return per_block * blocks[:, None, None] / (counts[:, :, None] * counts[:, None, :])
 
 
 def whitening(covariances: Real) -> Real:
-    """Whiten fitted moments with a relative floor on correlation eigenvalues."""
+    """Whiten fitted moments with a relative floor on correlation eigenvalues.
+
+    Raise ArithmeticError for nonfinite covariance, nonpositive variance or a
+    materially negative eigenvalue of the correlation matrix.
+    """
     covariance = covariances[:, FIT_MOMENTS][:, :, FIT_MOMENTS]
     variance = np.diagonal(covariance, axis1=1, axis2=2)
     if not np.isfinite(covariance).all() or np.any(variance <= 0):

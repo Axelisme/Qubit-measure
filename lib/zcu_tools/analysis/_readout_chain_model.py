@@ -186,6 +186,29 @@ def long_run_covariances(readout: ReadoutParameters, between_pairs: _Real) -> _R
     )
 
 
+def finite_zero_wait_covariance(
+    readout: ReadoutParameters, initial: _Real, blocks: int
+) -> _Real:
+    """Return the 49×49 covariance of one zero-wait segment's statistic sums.
+
+    Start at the supplied population and take at least two two-read blocks.
+    Count adjacent pairs only within the segment, in the order of
+    readout_chain_round_sums. Add covariances for independent rounds.
+    Invalid readout, population or block length raises ValueError. The chain
+    need not mix within the segment or have a unique stationary distribution.
+    """
+    states = _require_readout(readout)
+    _require_distribution(initial, states)
+    if blocks < 2:
+        raise ValueError("A finite covariance needs at least two blocks")
+    plan = _covariance_plan()
+    operators = _block_operators(readout, plan.operators, None).value
+    count = len(_features().polynomials)
+    return _finite_point_covariance(
+        operators[:count], operators[count:][plan.joint], initial, blocks
+    )
+
+
 def projected_pair_moments(
     readout: ReadoutParameters, angle: float
 ) -> tuple[_Real, _Real, _Real]:
@@ -886,6 +909,70 @@ def _point_covariance(
         collect @ one @ collect.T - outer + after_reward @ tail @ reward.sum(axis=-1).T
     )
     return (at_zero + at_zero.T) * 0.5 + forward + forward.T
+
+
+def _power_and_prefix(matrix: _Real, count: int) -> tuple[_Real, _Real]:
+    """Return M**n and the sum of powers 0 through n−1, including n=0."""
+    power = np.broadcast_to(np.eye(matrix.shape[-1]), matrix.shape)
+    prefix = np.zeros_like(matrix)
+    term = matrix
+    coverage = power
+    while count > 0:
+        if count & 1:
+            prefix = prefix + power @ coverage
+            power = power @ term
+        count >>= 1
+        if count > 0:
+            coverage = coverage + term @ coverage
+            term = term @ term
+    return power, prefix
+
+
+def _finite_point_covariance(
+    operators: _Real, joint: _Real, initial: _Real, blocks: int
+) -> _Real:
+    features = _features()
+    collect, left, right = features.collect, features.left, features.right
+    # Collect the block and adjacent-pair rewards at each ordinary block.
+    # There is no next block at the end, so keep only single-block rewards there.
+    terminal = collect * (~features.paired)[:, None]
+    m, head, tail = operators[0], operators[left], operators[right]
+    shared = joint[right[:, None], left]
+    reward = np.einsum("fa,aij->fij", collect, head @ tail)
+    end_reward = np.einsum("fa,aij->fij", terminal, head)
+    power, prefix = _power_and_prefix(m, blocks - 2)
+    last_pair = initial @ power
+    last = last_pair @ m
+    early_pairs = initial @ prefix
+    all_pairs = early_pairs + last_pair
+    mean = all_pairs @ reward.sum(axis=-1).T + last @ end_reward.sum(axis=-1).T
+
+    def gather(row: _Real, products: _Real, rows: _Real, cols: _Real) -> _Real:
+        return rows @ np.einsum("i,abij->ab", row, products) @ cols.T
+
+    # Multiply polynomials before taking expectations when rewards share a block.
+    same = gather(
+        all_pairs,
+        joint[left[:, None], left] @ joint[right[:, None], right],
+        collect,
+        collect,
+    ) + gather(last, joint[left[:, None], left], terminal, terminal)
+    adjacent = gather(
+        early_pairs, head[:, None] @ shared @ tail[None, :], collect, collect
+    ) + gather(last_pair, head[:, None] @ shared, collect, terminal)
+
+    # For disjoint rewards, the lifted upper-right blocks sum M**i H M**j.
+    # The power gives i+j=L−3 (second reward is terminal); the prefix gives i+j≤L−4.
+    n = len(m)
+    lift = np.zeros((len(reward), 2 * n, 2 * n))
+    lift[:, :n, :n] = lift[:, n:, n:] = m
+    lift[:, :n, n:] = reward
+    power, spread = _power_and_prefix(lift, blocks - 2)
+    disjoint = (initial @ spread[:, :n, n:]) @ reward.sum(axis=-1).T + (
+        initial @ power[:, :n, n:]
+    ) @ end_reward.sum(axis=-1).T
+    forward = adjacent + disjoint
+    return (same + same.T) / 2 + forward + forward.T - np.outer(mean, mean)
 
 
 def _centered_lag_tail(transition: _Real, stationary: _Real, trees: _Real) -> _Real:

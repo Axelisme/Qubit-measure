@@ -4,11 +4,17 @@
 
 `exact.json` 保存三組兩態模型的有限段期望和。每組有 13 個等待點、每點每輪 800 個區塊，共 10 輪。熱 e 布居為 0.28。三組的弛豫率分別為 0.06、9.8、0.001 µs⁻¹。IQ 中心、讀中速率、讀後翻轉機率與雜訊功率三組相同。
 
-`reference.json` 保存 ordinary 場景的 T1 與 p_e 雙側端點。端點用讀出鏈後續研究的 `26/proto/profiles.py` 求解，期望和則用該研究後來加入的有限段模型。區間約束在真值的長程共變異數下白化，因為這組資料沒有抽樣雜訊，兩步擬合的最適參數都是真值。參考求解的 IQ 箱界以 ±6 取代，四個端點都不碰箱界。第二個腳本另固定各個光滑目標值，用 SciPy 最小平方求其它參數，再對 ΔJ=0.999 和 1.001 取根。測試由這兩個根驗證準則差，不需要取得擬合器內部的參數向量。
+`reference.json` 保存 ordinary 場景的 T1 與 p_e 雙側端點。端點用讀出鏈後續研究的 `26/proto/profiles.py` 求解，期望和則用該研究後來加入的有限段模型。這組資料沒有抽樣雜訊，兩步擬合的最適參數都是真值。區間固定真值下的權重：零等待用從熱布居開始的一輪有限段共變異數，逐塊累加；正等待用長程共變異數。參考求解的 IQ 箱界以 ±6 取代，四個端點都不碰箱界。第二個腳本另固定各個光滑目標值，用 SciPy 最小平方求其它參數，再對 ΔJ=0.999 和 1.001 取根。測試由這兩個根驗證準則差，不需要取得擬合器內部的參數向量。
 
 Plot 參考值用研究原型的單窗動差組熱起點讀對，並用中心差分把 49 維共變異數傳到固定 IQ 軸上的相關。三個採樣位置是首點、中點、末點。參考資料不含抽樣種子，所有輸入都是精確期望和。
 
 以下是生成時的腳本。第一個參數都是該研究的原型根目錄，後續參數是讀寫 JSON 的路徑。腳本只記錄生成過程，測試只讀本目錄的資料，不載入研究原型。
+
+## 零等待誤升三態與正等待對照
+
+`two_state_false_crossing.npz` 是 T-B pe05 ×0.1 的第 26 份兩態模擬，種子為 13158813503063989134。它保存 0 到 75 µs 每 2.5 µs 的 `waits`、`sums`、`blocks`、`pairs`。每點 6 輪，每輪 8,000 個區塊。只保存累加和，沒有保留單發 IQ。
+
+原本全用長程權重時，J₂ 是 1950.99，超過 1651.728 的檢測線而誤升三態。零等待改用有限段權重後，J₂ 是 1494.43，回報兩態。用同一檔的第 2–31 點做正等待對照。原法的 J₂ 是 1441.091，T1 點估與雙側端點是 49.9638、49.3090、50.6316 µs。
 
 ## 三態區間搜尋找到更低的 J
 
@@ -80,7 +86,7 @@ sys.path[:0] = [str(root / x) for x in ("26/proto", "27/fs")]
 from profiles import End, endpoint
 from finite49 import finite_sums
 from fit49 import MOMENTS, _whiten
-from model49 import Model49, _operators, window_moments
+from model49 import Model49, _basis, _operators, window_moments
 from scene import Readout, Scene
 from stats49 import PAIR_MASK
 
@@ -95,6 +101,46 @@ physical = Scene("t1", 2, waits, 800, 10, 0.37)
 x0 = np.array([.31, .24, 1.17, -.63, .16, .08, .07, .06, logit(.28), .006])
 theta = np.r_[x0[:9], np.log(0.06 * .72 * .28)]
 weights, _ = _whiten(theta, physical, counts, blocks)
+read = Readout(np.array([.31+.24j, 1.17-.63j]), np.array([[-.16,.16],[.08,-.08]]),
+               np.array([[.93,.07],[.06,.94]]), .37)
+p = np.array([.72,.28])
+
+
+def finite_covariance(read, p, length):
+    # Sum by start block, carrying the joint first moment of the disjoint
+    # earlier rewards and the state at the current block. No matrix doubling.
+    _, left, right, collect = _basis()
+    block, joint = _operators(read, True)
+    head, tail = block[left], block[right]
+    single = collect * (~PAIR_MASK)[:, None]
+    reward = head @ tail
+    same = (joint[left[:, None], left] @ joint[right[:, None], right]).sum(-1)
+    neighbor = (head[:, None] @ joint[right[:, None], left] @ tail).sum(-1)
+    first = np.einsum("fa,aij->fij", collect, reward)
+    previous = np.zeros_like(p)
+    lagged = np.zeros((49, len(p)))
+    mean = np.zeros(49)
+    second = np.zeros((49, 49))
+    for i in range(length):
+        # For the final block drop paired terms. The remaining constant right
+        # factors sum over an unused transition, which preserves total mass.
+        select = single if i == length - 1 else collect
+        current = select @ reward.sum(-1)
+        mean += current @ p
+        forward = collect @ (neighbor @ previous) @ select.T + lagged @ current.T
+        second += select @ (same @ p) @ select.T + forward + forward.T
+        lagged = lagged @ block[0] + previous @ first
+        previous, p = p, p @ block[0]
+    return second - np.outer(mean, mean)
+
+
+cov0 = finite_covariance(read, p, length=800)[np.ix_(MOMENTS, MOMENTS)]
+n0 = counts[0, MOMENTS]
+cov0 = 10 * cov0 / np.outer(n0, n0)
+sigma0 = np.sqrt(np.diag(cov0))
+eig = np.linalg.eigvalsh(cov0 / np.outer(sigma0, sigma0))
+assert eig[0] > 1e-9 * eig[-1]  # floor inactive for this fixture
+weights[0] = np.linalg.solve(np.linalg.cholesky(cov0), np.eye(len(cov0)))
 
 class Reference:
     n, common = 2, 8
@@ -177,15 +223,12 @@ a, b = means[:,36] + 1j*means[:,37], means[:,40] + 1j*means[:,41]
 within = means[:,22] + 1j*means[:,23]
 angle = np.angle(blocks @ (within-a*b))/2
 rotation = np.exp(-1j*angle)
-read = Readout(np.array([.31+.24j, 1.17-.63j]), np.array([[-.16,.16],[.08,-.08]]),
-               np.array([[.93,.07],[.06,.94]]), .37)
 mom = window_moments(read, 2)
 transition = mom[0,0].real
 projected = (rotation*mom[1,0]).real
 square = ((rotation**2*mom[2,0]).real + mom[1,1].real)/2
 pair = (transition @ projected + projected @ transition)/2
 pair_square = (transition @ square + 2*projected @ projected + square @ transition)/4
-p = np.array([.72,.28])
 first = p @ pair
 m = first.sum()
 amplitude = ((first - m*(p @ transition @ transition)) @ pair).sum() / ((p @ pair_square).sum()-m*m)
