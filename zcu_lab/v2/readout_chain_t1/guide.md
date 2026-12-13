@@ -69,10 +69,17 @@ if needed, f.
   the thermal populations, and each wait point starts from the state that the
   previous point left.
 
-The fit first uses two states. When its `J` exceeds the detection line, the
-fit adds f. A correct two-state model exceeds the detection line with
-probability 10⁻³. The fit does not assume an order of the populations. It
-names the states g, e and f by decreasing thermal population after the fit.
+The fit first uses two states. If it does not converge and the sweep includes
+a zero wait, Analyze fits only the positive waits. If that fit converges,
+Analyze uses its parameters to start one full-sweep retry. Analyze uses the
+retry only if both full-sweep steps converge. When the selected full-sweep `J`
+exceeds the detection line, the fit adds f. The detection line is a chi-square
+approximation with a nominal false-positive rate of 10⁻³. This rate is not
+guaranteed with few rounds or when the chain mixes poorly at positive waits.
+In the two-state fit, the zero-wait weight accounts for the finite length of
+each round. The other fit weights use the long-run model. The fit does not
+assume an order of the populations. It names the states g, e and f by
+decreasing thermal population after the fit.
 
 `r(τ)` itself is not a sum of pure exponentials when the reads change the
 qubit state, because each wait starts from the state that the previous reads
