@@ -145,8 +145,12 @@ class ReadoutTunePowerExp(Experiment[ReadoutTunePowerResult, ReadoutTunePowerCfg
         """Play X, then five reads with the module's timing and no block recovery wait.
 
         Sweep the configured gains and hold frequency and ADC length fixed. Pool
-        completed rounds only and plot the pooled scores as points.
-        Compile and acquisition errors propagate; cancellation keeps completed sums.
+        completed rounds only and plot the pooled scores as points. Before summing,
+        normalize every read with one reference for the whole measurement: the mean
+        IQ and scalar RMS distance to that mean from up to the first four five-read
+        blocks of the first cell in the first round. A zero or nonfinite scale
+        raises ValueError. Compile and acquisition errors propagate; cancellation
+        keeps completed sums.
         """
         # 1. Compile the logarithmic sweep with the configured readout window.
         requested = np.geomspace(cfg.gain.start, cfg.gain.stop, cfg.gain.expts)

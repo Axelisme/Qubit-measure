@@ -213,7 +213,7 @@ class ReadoutChainT1Exp(Experiment[ReadoutChainT1Result, ReadoutChainT1Cfg]):
 
         fig.show()
 
-        normalize = ReadoutNormalizer(reference_blocks=_REFERENCE_CYCLES)
+        normalize = ReadoutNormalizer(reference_reps=_REFERENCE_CYCLES)
 
         def round_sums(shots: ShotIQ, mask: NDArray[np.bool_]) -> NDArray[np.float64]:
             if not mask.all():

@@ -154,9 +154,13 @@ class ReadoutTuneLengthExp(Experiment[ReadoutTuneLengthResult, ReadoutTuneLength
 
         Compile one program per configured logarithmic window, preserving the
         nominal pulse-minus-window margin, trigger offset and post-delay. Use
-        the configured fixed gain and frequency. Round and compile errors,
-        including an attempt to resize an asset-backed waveform, propagate.
-        Cancellation retains completed sums and leaves unmeasured rows NaN.
+        the configured fixed gain and frequency. Before summing, normalize every
+        read with one reference for the whole measurement: the mean IQ and scalar
+        RMS distance to that mean from up to the first four five-read blocks
+        of the first length in its first round. A zero or nonfinite scale raises
+        ValueError. Round and compile errors, including an attempt to resize an
+        asset-backed waveform, propagate. Cancellation retains completed sums and
+        leaves unmeasured rows NaN.
         """
         lengths = np.geomspace(cfg.length.start, cfg.length.stop, cfg.length.expts)
         fig, _ = context.plots.subplots(

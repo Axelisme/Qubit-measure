@@ -62,7 +62,7 @@ def tuning_reducer(adc: int) -> AdditiveShotReducer:
     their mean IQ and divide by their scalar RMS distance to that mean for
     all reads. A missing ADC, masked shots, or a zero or nonfinite scale raises.
     """
-    normalize = ReadoutNormalizer(reference_blocks=_REFERENCE_BLOCKS)
+    normalize = ReadoutNormalizer(reference_reps=_REFERENCE_BLOCKS)
 
     def round_sums(shots: ShotIQ, mask: NDArray[np.bool_]) -> NDArray[np.float64]:
         if not mask.all():

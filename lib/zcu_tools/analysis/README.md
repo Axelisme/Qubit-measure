@@ -109,10 +109,11 @@ centers／radius／confusion matrix 有限時才提出校準。
 
 ## 49 維讀出鏈統計
 
-[`ReadoutNormalizer`](readout_normalization.py) 供量測在累加前處理單發 IQ。它從第一輪第一點的指定數量區塊估計 IQ 平均與純量 RMS 距離，此後每發都減去同一平均並除以同一尺度，不旋轉 IQ。尺度為零或非有限時拋出 `ValueError`。統計量與擬合函式使用呼叫者提供的讀值單位，不自行正規化。
+[`ReadoutNormalizer`](readout_normalization.py) 收 `(掃描點, repetitions, 每次 repetition 的讀數, 2)` 的 IQ。第二軸是取數的重複次數：T1 每次是一個 16 發的 cycle，調校每次是一個五發區塊。它用第一輪第一點前 `reference_reps` 次（不足就用該點全部）估計 IQ 平均與純量 RMS 距離。此後每發都減去同一平均並除以同一尺度，不旋轉 IQ。尺度為零或非有限時拋出 `ValueError`。見 [lab 的取數規則](../../../zcu_lab/v2/README.md#讀出鏈的-iq-正規化)。
 
+統計量與擬合函式使用呼叫者提供的讀值單位，不自行正規化。
 [`readout_chain_round_sums`](readout_chain_stats.py) 讀入一輪的 IQ，按等待點累加 49 個和。
-每個區塊有兩發讀出。相鄰配對跨 cycle，但不跨等待點或輪。區塊數與配對數分別計數，各輪的和與計數都直接相加，不保留單發 IQ。
+T1 的每個統計區塊有兩發讀出，不是用來估計正規化參考的 16 發 cycle。相鄰配對跨 cycle，但不跨等待點或輪。區塊數與配對數分別計數，各輪的和與計數都直接相加，不保留單發 IQ。
 
 分析庫內部的[讀出鏈模型](_readout_chain_model.py)收讀出窗參數、每點讀對之間的轉移矩陣和輪首布居，不知道 T1 如何參數化等待。它按量測順序傳遞布居，以倍增法算 49 個有限段期望和，並對同一計算做前向微分得到 Jacobian。各點的長程共變異數另用 GTH 穩態計算，不以穩態取代有限段期望。
 

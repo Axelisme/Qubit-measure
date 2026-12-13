@@ -135,8 +135,12 @@ class ReadoutTuneFreqExp(Experiment[ReadoutTuneFreqResult, ReadoutTuneFreqCfg]):
         """Play X then five reads per block with no added recovery wait.
 
         Sweep the generator and ADC together at fixed gain and length. Store
-        the compiled frequencies in MHz. Invalid sweeps and acquisition
-        errors propagate; cancellation retains completed sums.
+        the compiled frequencies in MHz. Before summing, normalize every read
+        with one reference for the whole measurement: the mean IQ and scalar
+        RMS distance to that mean from up to the first four five-read blocks
+        of the first cell in the first round. A zero or nonfinite scale raises
+        ValueError. Invalid sweeps and acquisition errors propagate;
+        cancellation retains completed sums.
         """
         builder = TimelineBuilder(
             context.soccfg, reps=cfg.reps, relax_delay=0.0, reps_innermost=True
