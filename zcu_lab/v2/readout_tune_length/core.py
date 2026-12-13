@@ -174,6 +174,7 @@ class ReadoutTuneLengthExp(Experiment[ReadoutTuneLengthResult, ReadoutTuneLength
         )
         update(buffer.array)
         fig.show()
+        # Keep one reducer so every length uses the first length's IQ reference.
         reducer = tuning_reducer(cfg.readout.ro_ch)
         with Schedule(buffer, scope=context.scope) as sched:
             for length, step in sched.scan("length", lengths.tolist()):
