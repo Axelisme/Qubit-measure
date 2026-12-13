@@ -8,6 +8,7 @@
 
 | 日期 | Commit | 變更 | 資料中的識別 | 舊資料處理 |
 | --- | --- | --- | --- | --- |
+| 2026-12-13 | `d6e60b274` | [四個讀出鏈實驗改存正規化 IQ 的總和](2026-12-13-readout-normalization.md)。欄位與格式不變。 | `sums`；`readout_chain_t1`、`readout_tune_freq`、`readout_tune_power`、`readout_tune_length` | 同版舊檔的和仍是原始擷取單位；讀取不辨識、不換算。 |
 | 2026-12-12 | `88500f9e3` | [T1 讀出鏈樣本紀錄的單側上限](2026-12-12-readout-chain-t1-sample-upper-limit.md)。點估計和上限分欄。 | `t1_upper95_us` | 舊列照讀，不補欄；缺少欄位的舊列不能靠它辨識單側上限。 |
 | 2026-12-12 | `ce1e29077` | <a id="readout-chain-t1-stats49"></a>[T1 讀出鏈的 49 個總和](2026-12-12-readout-chain-t1-stats49.md)。Tag `readout_chain_t1`；`cfg_schema_version: 4.0`；grouped 變數 `sums`、`block_counts`、`pair_counts`。 | `n90_sums`；`/vars: missing variables ['block_counts', 'pair_counts', 'sums']` | 3.0 的 N90 總和與 cycle 數無法還原新統計量，現行程式不讀；用 `480c1e279` 讀取舊結果。 |
 | 2026-12-12 | `efea2f46e`（`3e066210a`） | [量測參數快照移除 names，Notebook 開始記解析後的 roles](2026-12-12-parameter-snapshot-names.md) | `docs/metadata.parameter_snapshot.names`、`parameter_snapshot.aliases`、`snapshot.roles`、`acquired.roles` | Load 忽略舊檔的 `names`，用同份快照的 `aliases` 解析。不替舊 Run 補 roles。 |

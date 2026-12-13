@@ -21,6 +21,12 @@
 - [Program 的 Readout configuration](../../lib/zcu_tools/program/v2/modules/README.md#readout-configuration) 說明 Pulse／Mux Readout 的 generator、ADC、時序與 IQ 契約。
 - [Framework runtime](../../lib/zcu_tools/experiment/v2/runtime/README.md) 擁有 Schedule、buffer、acquire 與 stop lifecycle。
 
+### 讀出鏈的 IQ 正規化
+
+T1 與三個讀出調校實驗在累加前，先讓每發 IQ 減去同一個中心並除以同一個尺度。T1 用第一輪第一個等待點的第一個 cycle（16 發）。調校用第一輪第一格的前四個五發區塊，不足四個就用該格全部區塊。中心是這批讀值的 IQ 平均，尺度是到中心的 RMS 距離；尺度為零或非有限時，這次取數嘗試失敗。
+
+檔案只保存正規化後的總和，不保存參考中心或尺度。T1 的 MCP `readout.centers_iq` 與 `readout.noise_sigma` 都是本次量測的相對值，不可跨次比較。見[存檔變更](../../docs/storage-format-history/2026-12-13-readout-normalization.md)。
+
 ## Two-qubit 實驗清單
 
 Open／Defaults 使用 point aliases `qubit1`、`qubit2` 和 `mux`。表單要求 `group/mux`，並檢查有序的 qubit／resonator 綁定。兩個位置須綁不同元件，且都在 `$mux.qubits` 中。表單不限制 qubit 的物理子種類或 coupler 的種類。`joint_readout`、`idle_zz` 和 `conditional_spectroscopy` 不要求 `$coupler`。其餘入口要求 `$coupler` 作為這對 qubit 的 CZ 校準來源或寫回目標。
