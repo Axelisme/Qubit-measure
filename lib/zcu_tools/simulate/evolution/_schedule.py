@@ -917,7 +917,7 @@ class _Chunk:
         if schedule.cancel.is_set():
             raise Cancelled()
         row = int(self.cursor[slot])
-        origin = (
+        origin = (  # ADR-0078: reselect from the original candidate tail.
             self.dispatch if row in self.dispatch.state_offers else schedule.dispatch
         )
         rows = np.array([row], dtype=np.int64)

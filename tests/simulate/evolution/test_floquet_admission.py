@@ -253,6 +253,51 @@ def test_only_refused_row_pays_state_bound_setup_before_direct_fallback() -> Non
     assert pinned.paths.guard_failed_by_family == {}
 
 
+@pytest.mark.parametrize(("forced_point", "workers"), [(0, 1), (1, 1), (1, 2)])
+def test_automatic_row_shares_frame_kick_with_checked_pin(
+    forced_point: int, workers: int
+) -> None:
+    # At this duration the automatic row can afford the state check, but not
+    # a cold kick. Both plateaus follow idle, so their input is not yet known.
+    source, batch = _stark_plateau(2, 10.0, _cold_input(), duration=16.0)
+    routes = {
+        segment_routing.RowKey(0, forced_point, 1): segment_routing.Use("floquet")
+    }
+    with (
+        closing(source),
+        closing(Engine(workers, chunks_per_worker=1, backend="cpu")) as engine,
+    ):
+        result = segment_routing.evolve(
+            engine,
+            source,
+            (batch,),
+            routes=routes,
+            families=("t4", "floquet", "dop853"),
+        )
+    assert result.paths.segments_by_kernel == {"t4": 2, "floquet": 2}
+    assert result.paths.guard_failed_by_family == {}
+
+
+def test_shared_kick_charges_only_rows_that_can_pay_their_share() -> None:
+    source, batch = _stark_plateau(4, 0.0, _cold_input())
+    # The longer rows can pay half the kick, but not all of it. The 22 ns
+    # row could pay a quarter only if the 16 ns row were counted for free.
+    durations = np.array([49.0, 22.0, 49.0, 16.0])
+    batch = replace(
+        batch,
+        end_ns=durations,
+        tracks=tuple(replace(track, duration_ns=durations) for track in batch.tracks),
+    )
+    with closing(source), closing(Engine(1, backend="cpu")) as engine:
+        result = segment_routing.evolve(
+            engine, source, (batch,), telemetry=True, families=("floquet", "dop853")
+        )
+    assert result.paths.point_members["floquet"] == (0, 2)
+    assert result.paths.point_members["dop853"] == (1, 3)
+    assert result.paths.routing["floquet"].rejected_rows == 2
+    assert result.paths.guard_failed_by_family == {}
+
+
 def _pulsed_stark_plateau():
     source, batch = _stark_plateau(2, 35.0, _cold_input())
     pulse = replace(

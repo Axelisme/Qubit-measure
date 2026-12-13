@@ -14,6 +14,7 @@ from ..contract.kernel_suite import (
     KernelCase,
     KernelContract,
     assert_budget,
+    expect_exceeded_mask,
     reference,
     synthetic_model,
 )
@@ -469,7 +470,7 @@ def test_unused_zero_port_preserves_acceptance_and_density(
             exceeded = floquet.apply(
                 payload, inverse, table, rows, states, ApplyContext(budget, actual.plan)
             )
-            assert not exceeded.any()
+            assert not expect_exceeded_mask(exceeded).any()
             np.testing.assert_allclose(states, baseline, rtol=0, atol=1e-13)
         assert prepared.nbytes == before_bytes
 

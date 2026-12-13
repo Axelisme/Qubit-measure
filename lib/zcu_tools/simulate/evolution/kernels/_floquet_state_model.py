@@ -6,11 +6,14 @@ import numpy as np
 from numpy.typing import NDArray
 from scipy.linalg import svd
 
+from ..secular import SecularModel
+from ._floquet_frame import FramePorts, fourier_averages
 from ._floquet_k0 import ModalData
 
 Complex = NDArray[np.complex128]
 Real = NDArray[np.float64]
-_SIGNS = np.array([-1, 1])
+PROBE_SIGNS = np.array([-1, 1])
+PROBE_SIGNS.setflags(write=False)
 SLOW_RATE = 0.1  # rad/ns; faster modes use the triangle bound, not the grid.
 
 
@@ -65,7 +68,6 @@ class FourierOmissions:
     bath_tail is the summed induced-norm bound of the other nonzero indices.
     probes is (harmonic, port, sign, M, M), in GHz per unit probe gain, with
     zero mode first. harmonics is its signed integer Stark index column.
-    bath_nyquist and probe_nyquist cover the coarse/fine zero-mode difference.
     """
 
     bath: tuple[tuple[int, Complex], ...]
@@ -73,22 +75,55 @@ class FourierOmissions:
     probes: Complex
     probe_norms: Real
     harmonics: NDArray[np.int64]
+
+
+@dataclass(frozen=True)
+class StateGrid:
+    """Original rotation samples and cheap state-bound convergence inputs.
+
+    samples owns the (phase, M, M) time-domain rotations. bath_nyquist is
+    an induced-norm bound per ns, and probe_nyquist is per ns per probe gain
+    in the compact frame port order.
+    """
+
+    samples: Complex
     bath_nyquist: float
     probe_nyquist: Real
 
     @property
     def nbytes(self) -> int:
-        """Count the owned arrays for the compact harmonic inventory."""
-        return (
-            self.probes.nbytes
-            + self.probe_norms.nbytes
-            + self.harmonics.nbytes
-            + self.probe_nyquist.nbytes
-            + sum(operator.nbytes for _, operator in self.bath)
+        """Count the owned rotation and convergence arrays."""
+        return self.samples.nbytes + self.probe_nyquist.nbytes
+
+    def collect(
+        self, model: SecularModel, stark_port: int, ports: FramePorts
+    ) -> FourierOmissions:
+        """Build compact harmonics using the same model and ports as the frame."""
+        # Rebuild the FFT on demand rather than retaining the full Liouville
+        # cube. The convergence check already used the original FFT.
+        bath, x, y, _ = fourier_averages(
+            model, self.samples, stark_port, ports, check_guard=False
         )
+        return _collect_harmonics(bath, x, y)
 
 
-def collect_harmonics(bath: Complex, x: Complex, y: Complex) -> FourierOmissions:
+def state_grid(samples: Complex, bath: Complex, x: Complex, y: Complex) -> StateGrid:
+    """Copy the rotations and bound the coarse/fine grid difference.
+
+    samples holds (phase, M, M) rotations. bath is the matching FFT in
+    per ns; x/y are drive FFTs in GHz per gain, with shape (phase, port, M, M).
+    FFT arrays are not retained.
+    """
+    # The Nyquist coefficient is the difference of the two grid means.
+    nyquist = len(samples) // 2
+    return StateGrid(
+        samples.copy(),
+        float(hs_bound(bath[nyquist], samples.shape[-1])),
+        commutator_norm(x[nyquist]) + commutator_norm(y[nyquist]),
+    )
+
+
+def _collect_harmonics(bath: Complex, x: Complex, y: Complex) -> FourierOmissions:
     """Compact the construction FFTs (bath per ns, x/y in GHz) before they are released.
 
     All arrays use FFT order, with a common even sample count and x/y shaped
@@ -96,7 +131,6 @@ def collect_harmonics(bath: Complex, x: Complex, y: Complex) -> FourierOmissions
     """
     count, _, size, _ = x.shape
     harmonics = np.rint(np.fft.fftfreq(count) * count).astype(np.int64)
-    # The Nyquist bath coefficient is the difference of the two grid means.
     bounds = np.concatenate(
         [
             hs_bound(chunk, size)
@@ -108,7 +142,7 @@ def collect_harmonics(bath: Complex, x: Complex, y: Complex) -> FourierOmissions
         (int(harmonics[i]), bath[i].copy()) for i in np.flatnonzero(keep) + 1
     )
     probes = (
-        x[:, :, None] - 1j * _SIGNS[None, None, :, None, None] * y[:, :, None]
+        x[:, :, None] - 1j * PROBE_SIGNS[None, None, :, None, None] * y[:, :, None]
     ) / 2
     return FourierOmissions(
         retained,
@@ -116,8 +150,6 @@ def collect_harmonics(bath: Complex, x: Complex, y: Complex) -> FourierOmissions
         probes,
         commutator_norm(probes),
         harmonics,
-        float(bounds[count // 2 - 1]),
-        commutator_norm(x[count // 2]) + commutator_norm(y[count // 2]),
     )
 
 

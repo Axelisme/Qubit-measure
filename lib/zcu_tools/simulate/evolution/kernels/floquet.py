@@ -58,7 +58,7 @@ from ..kernel import (
     Prepared,
     SegmentTable,
 )
-from ..secular import SecularModel
+from ..secular import ModelSource, SecularModel
 from ..workplan import FactKey
 from . import _floquet_k0
 from . import _floquet_sidebands as sb
@@ -95,7 +95,8 @@ class _Entry:
     couplings: NDArray[np.complex128]
     valid: bool
     sidebands: sb.Frame | None = None
-    omissions: state_model.FourierOmissions | None = None
+    state_grid: state_model.StateGrid | None = None
+    kick_committed: bool = False
 
     def modal_data(self) -> _floquet_k0.ModalData:
         return (
@@ -110,10 +111,10 @@ class _Entry:
     @property
     def nbytes(self) -> int:
         sideband_bytes = 0 if self.sidebands is None else self.sidebands.nbytes
-        omission_bytes = 0 if self.omissions is None else self.omissions.nbytes
+        grid_bytes = 0 if self.state_grid is None else self.state_grid.nbytes
         return (
             sideband_bytes
-            + omission_bytes
+            + grid_bytes
             + sum(
                 a.nbytes
                 for a in (
@@ -300,9 +301,7 @@ def _build(
             entry, sidebands=sb.build(bath, x, y, frequency, (modes, inverse), _comm)
         )
     if _state_candidates(entry, active, legacy, budget).size:
-        # Keep original sampled harmonics, but build the kick only when a row
-        # fails both existing admissions and can afford the state check.
-        entry = replace(entry, omissions=state_model.collect_harmonics(bath, x, y))
+        entry = replace(entry, state_grid=state_model.state_grid(rotations, bath, x, y))
     return entry
 
 
@@ -413,32 +412,22 @@ def _entry_admission(
     return accepted, admissions
 
 
-def _state_model_key(
-    key: bytes, context: KernelContext
-) -> FactKey[state_model.StateModel]:
-    return FactKey(
-        ("floquet-state-model", context.source, context.budget, key),
-        state_model.StateModel,
-    )
-
-
-def _state_model(
-    entry: _Entry, fact: FactKey[state_model.StateModel], context: KernelContext
+def _build_state_model(
+    entry: _Entry, key: np.void, source: ModelSource
 ) -> state_model.StateModel:
-    harmonics = entry.omissions
-    if harmonics is None:
-        raise RuntimeError("Floquet state-bound harmonics were not prepared")
-    return context.work_plan.fact(
-        fact,
-        partial(
-            state_model.build_state_model,
-            entry.frequency,
-            entry.energies,
-            entry.modal_data(),
-            _comm(np.diag(entry.energies).astype(complex)) + entry.bath,
-            entry.bath,
-            harmonics,
-        ),
+    grid = entry.state_grid
+    if grid is None:
+        raise RuntimeError("Floquet state-bound grid was not prepared")
+    model = source.shifted_model(
+        tuple(int(v) for v in key["level"]), bytes(key["shift"])
+    )
+    return state_model.build_state_model(
+        entry.frequency,
+        entry.energies,
+        entry.modal_data(),
+        _comm(np.diag(entry.energies).astype(complex)) + entry.bath,
+        entry.bath,
+        grid.collect(model, int(key["port"]), entry.ports),
     )
 
 
@@ -449,22 +438,64 @@ def _state_convergence(
     budget: float,
 ) -> dict[int, float]:
     """Collect affordable convergence charges before splitting kick cost."""
+    candidates = _state_candidates(entry, parameters, accepted, budget)
+    if not len(candidates):
+        return {}
+    grid = entry.state_grid
+    if grid is None:
+        raise RuntimeError("Floquet state-bound grid was not prepared")
     charges = {}
-    for index in _state_candidates(entry, parameters, accepted, budget):
+    for index in candidates:
         duration, _, _, _, gain, _, port_value = parameters[index]
         port = int(port_value)
-        if entry.omissions is None:
-            raise RuntimeError("Floquet state-bound harmonics were not prepared")
-        grid = (
-            entry.omissions.bath_nyquist
-            + abs(gain) * entry.omissions.probe_nyquist[port]
-        )
+        nyquist = grid.bath_nyquist + abs(gain) * grid.probe_nyquist[port]
         convergence = float(
-            duration * max(entry.convergence[port], grid) + entry.frame_error
+            duration * max(entry.convergence[port], nyquist) + entry.frame_error
         )
         if convergence <= 2 * budget / 3:
             charges[int(index)] = convergence
     return charges
+
+
+def _certify_sidebands(
+    entry: _Entry, parameters: NDArray[np.float64], budget: float
+) -> _Entry:
+    _, eligible = _admission(entry, parameters, budget)
+    if not eligible.any():
+        return entry
+    if entry.sidebands is None:
+        raise RuntimeError("Floquet sideband preparation failed")
+    frame = sb.prepare(
+        entry.sidebands,
+        entry.lam,
+        entry.modes,
+        entry.inverse,
+        parameters[eligible],
+        budget=budget,
+    )
+    return replace(entry, sidebands=frame)
+
+
+def _pin_commits_kick(
+    entry: _Entry,
+    parameters: NDArray[np.float64],
+    pins: NDArray[np.int64],
+    budget: float,
+) -> bool:
+    """Decide from the complete frame inventory, without running a pin's density check."""
+    if entry.state_grid is None or not len(pins):
+        return False
+    active = entry.ports.remap(parameters)
+    legacy = _legacy_acceptance(entry, active, budget)
+    charges = _state_convergence(entry, active, legacy, budget)
+    if not charges:
+        return False
+    indices = np.fromiter(charges, dtype=np.int64)
+    selected = active[indices]
+    certified = _certify_sidebands(entry, selected, budget)
+    # This preview only needs sideband acceptance, not its playback plans.
+    accepted, _ = _entry_admission(certified, selected, pins[indices], budget)
+    return bool(np.any(~accepted))
 
 
 def _state_admission(
@@ -482,19 +513,19 @@ def _state_admission(
     charges = _state_convergence(entry, parameters, accepted, context.budget)
     if not charges:
         return {}
-    key = prepared.keys[0].tobytes()
-    fact = _state_model_key(key, context)
     indices = np.fromiter(charges, dtype=np.int64)
     price = context.price_floquet_state
     if price is not None:
-        offered = price(
-            rows[indices], kick_started=context.work_plan.fact_started(fact)
-        )
+        offered = price(rows[indices], kick_committed=entry.kick_committed)
         indices = indices[np.isin(rows[indices], offered)]
         if not len(indices):
             return {}
-    model = _state_model(entry, fact, context)
-    identity = (context.source, context.budget, key)
+    key = prepared.keys[0]
+    identity = (context.source, context.budget, key.tobytes())
+    model = context.work_plan.fact(
+        FactKey(("floquet-state-model", *identity), state_model.StateModel),
+        partial(_build_state_model, entry, key, context.source),
+    )
     admissions = {}
     for index in indices:
         row = int(rows[index])
@@ -678,20 +709,8 @@ class FloquetKernel:
                 )
                 continue
             active_parameters = entry.ports.remap(params[members])
-            _, eligible = _admission(entry, active_parameters, budget)
-            if eligible.any():
-                if entry.sidebands is None:
-                    raise RuntimeError("Floquet sideband preparation failed")
-                frame = sb.prepare(
-                    entry.sidebands,
-                    entry.lam,
-                    entry.modes,
-                    entry.inverse,
-                    active_parameters[eligible],
-                    budget=budget,
-                )
-                entry = replace(entry, sidebands=frame)
-                prepared = _Prepared((entry,), prepared.keys)
+            entry = _certify_sidebands(entry, active_parameters, budget)
+            prepared = _Prepared((entry,), prepared.keys)
             preparations.append(
                 GuardPreparation(keys[key_index : key_index + 1], prepared)
             )
@@ -823,6 +842,14 @@ class FloquetKernel:
                 checked,
                 context.budget,
             )
+            # This can run lazily: the full inventory and checked pins are
+            # fixed before execution, regardless of which worker needs the frame.
+            if entry is not None and context.checked_floquet_pins:
+                pinned = np.isin(matching, tuple(context.checked_floquet_pins))
+                if _pin_commits_kick(
+                    entry, parameters[pinned], matching[pinned], context.budget
+                ):
+                    entry = replace(entry, kick_committed=True)
         except np.linalg.LinAlgError as error:
             raise RuntimeError("Floquet modal construction failed") from error
         owned_keys = keys.copy()
@@ -916,6 +943,7 @@ def _check_playback(
     context: ApplyContext,
 ) -> NDArray[np.bool_]:
     """Resolve pending checks, or use periodic playback for a forced refusal."""
+    # ADR-0078: the guard uses the actual segment input before playback.
     keep = np.ones(len(decisions), dtype=bool)
     for i, decision in enumerate(decisions):
         check = decision.state_check

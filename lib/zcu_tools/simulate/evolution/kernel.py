@@ -312,7 +312,7 @@ class FloquetStatePricing(Protocol):
     """Approve same-frame state-check consumers after the original guard refuses."""
 
     def __call__(
-        self, rows: NDArray[np.int64], *, kick_started: bool
+        self, rows: NDArray[np.int64], *, kick_committed: bool
     ) -> NDArray[np.int64]: ...
 
 
@@ -344,8 +344,10 @@ class KernelContext:
     the DC basis. None uses the source initial density at timeline starts.
     price_floquet_state optionally filters same-frame state-bound consumers
     when direct is still an eligible later offer. It takes their row IDs and
-    whether kick preparation has started, and returns the affordable row IDs.
-    A forced route or no later direct offer leaves it None.
+    whether the frame has a guaranteed kick consumer, and returns the
+    affordable row IDs. A forced route or no later direct offer leaves it None.
+    checked_floquet_pins holds complete-table row IDs explicitly routed to
+    checked Floquet, including rows whose timelines have not started.
     """
 
     source: ModelSource
@@ -364,6 +366,7 @@ class KernelContext:
     price_floquet_state: FloquetStatePricing | None = None
     live_input: tuple[int, NDArray[np.complex128]] | None = None
     """Local row ID and read-only model-basis density for worker reselection only."""
+    checked_floquet_pins: frozenset[int] = frozenset()
 
     def __post_init__(self) -> None:
         if not np.isfinite(self.budget) or self.budget <= 0:

@@ -17,7 +17,7 @@ import pytest
 import zcu_tools.simulate.evolution as evolution
 from numpy.typing import NDArray
 from zcu_tools.simulate.evolution._dop853_dispatch import direct_plans
-from zcu_tools.simulate.evolution.kernel import ApplyContext, KernelContext
+from zcu_tools.simulate.evolution.kernel import ApplyContext, ApplyResult, KernelContext
 from zcu_tools.simulate.evolution.workplan import WorkPlan
 
 from .reference import reference
@@ -62,6 +62,12 @@ class KernelCase:
         if result is not None and result.plan is not None:
             return ApplyContext(self.budget, result.plan)
         return kernel_context(self.kernel.name, self.table, self.budget)
+
+
+def expect_exceeded_mask(result: NDArray[np.bool_] | ApplyResult) -> NDArray[np.bool_]:
+    """Return the exceedance mask for apply calls that must not refuse rows."""
+    assert isinstance(result, np.ndarray), "apply unexpectedly refused rows"
+    return result
 
 
 def assert_budget(
@@ -366,13 +372,15 @@ class KernelContract:
                     continue
                 states = np.repeat(initial[None], len(selected), axis=0)
                 expected = states.copy()
-                expected_mask = case.kernel.apply(
-                    prepared,
-                    np.full(len(selected), key, dtype=np.int64),
-                    table,
-                    selected,
-                    expected,
-                    context,
+                expected_mask = expect_exceeded_mask(
+                    case.kernel.apply(
+                        prepared,
+                        np.full(len(selected), key, dtype=np.int64),
+                        table,
+                        selected,
+                        expected,
+                        context,
+                    )
                 )
                 # Repeated reversed/non-contiguous applies may not consume or mutate
                 # the payload. Empty batches must also be harmless.
@@ -397,4 +405,6 @@ class KernelContract:
                             else case.budget
                         )
                         assert_budget(actual, expected[subset], allowance)
-                    np.testing.assert_array_equal(actual_mask, expected_mask[subset])
+                    np.testing.assert_array_equal(
+                        expect_exceeded_mask(actual_mask), expected_mask[subset]
+                    )

@@ -307,7 +307,8 @@ def dyson_mask(
     data borrows, in order, energies (M,) GHz, bath (M²,M²) per ns,
     and probe x/y (ports,M,M) GHz per gain. strengths is float64 (ports,),
     the drive norm bound in GHz per gain. budget is the absolute per-segment
-    error allowance. The caller has already admitted these rows for k=0.
+    error allowance. This tests only the modal Dyson conditions; callers
+    separately decide k=0 omission admission (before or after this test).
 
     parameters is float64 (rows,7), ordered duration_ns, Stark start phase_rad,
     Stark end phase_rad, signed probe frequency_GHz, gain, probe start theta_rad,

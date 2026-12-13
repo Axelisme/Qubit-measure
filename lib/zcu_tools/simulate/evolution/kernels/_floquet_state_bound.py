@@ -7,6 +7,7 @@ from numpy.typing import NDArray
 
 from ._floquet_k0 import first_factors, rotation
 from ._floquet_state_model import (
+    PROBE_SIGNS,
     SLOW_RATE,
     BathActions,
     Complex,
@@ -17,7 +18,6 @@ from ._floquet_state_model import (
     trace_norm,
 )
 
-_SIGNS = np.array([-1, 1])
 _PATH_STEPS = 100
 
 
@@ -47,7 +47,7 @@ class _Probe:
             1j
             * (
                 self.harmonics[:, None] * stark_phase
-                + _SIGNS * self.theta
+                + PROBE_SIGNS * self.theta
                 + self.angular * time
             )
         )
@@ -63,7 +63,7 @@ def _probe(model: StateModel, row: Real, strength: float) -> _Probe:
     tail = float(abs(gain) * norms[(harmonics != 0) & ~keep].sum())
     omitted = hamiltonians[keep]
     # Stark phase advances separately when evaluating the kick endpoints.
-    angular = 2 * np.pi * frequency * _SIGNS
+    angular = 2 * np.pi * frequency * PROBE_SIGNS
     total_angular = 2 * np.pi * harmonics[keep, None] * model.frequency + angular
     energies = model.energies
     gaps = 2 * np.pi * (energies[:, None] - energies[None, :])
@@ -216,6 +216,7 @@ def initial_path(
     bath_action = float(
         trace_norm(model.bath @ rho.ravel(), size).sum()
     ) + model.bath_tail * float(trace_norm(rho.ravel(), size))
+    # Endpoint kick errors need a supremum; the accumulated defect needs an integral.
     _, kick = _envelope(model.kick, lam, u, duration, size)
     defect, _ = _envelope(model.defect, lam, u, duration, size)
     return InitialPath(
@@ -240,14 +241,17 @@ def _path_bounds(
     lam, modes, _, _, _, couplings = model.modal
     duration, _, _, frequency, gain, theta, port = row
     omega = 2 * np.pi * frequency
+    # The carrier exponentials are only needed for second-order playback.
     factors, exponentials, _ = first_factors(lam, duration, omega)
     coupling = gain * couplings[int(port)]
-    phases = np.exp(1j * _SIGNS * theta)
+    phases = np.exp(1j * PROBE_SIGNS * theta)
     first = np.einsum(
         "s,sij,sij,j->i", phases, factors, coupling, path.modes, optimize=True
     )
     separation = np.abs(
-        lam[None, None, :] + 1j * _SIGNS[:, None, None] * omega - lam[None, :, None]
+        lam[None, None, :]
+        + 1j * PROBE_SIGNS[:, None, None] * omega
+        - lam[None, :, None]
     )
     cap = np.divide(
         2.0,
@@ -276,16 +280,9 @@ def _path_bounds(
     )
 
 
-def _endpoint(
-    model: StateModel, probe: _Probe, phase: float, time: float, density: Complex
-) -> tuple[float, float]:
-    kick = model.kick.at_phase(phase)
-    hamiltonian = probe.at(phase, time)
-    action = kick @ density.ravel() + _commutator(hamiltonian, density).ravel()
-    norm = min(model.kick.norm, float(hs_bound(kick, len(density)))) + min(
-        probe.kick_norm, float(commutator_norm(hamiltonian))
-    )
-    return float(trace_norm(action, len(density))), norm
+def _endpoint_action(kick: Complex, probe: Complex, density: Complex) -> float:
+    action = kick @ density.ravel() + _commutator(probe, density).ravel()
+    return float(trace_norm(action, len(density)))
 
 
 def omission_bound(
@@ -311,8 +308,15 @@ def omission_bound(
         return np.inf
     bounds = _path_bounds(model, row, path, probe, convergence)
     # These action bounds apply to the contractive retained path, not the unknown full path.
-    start, _ = _endpoint(model, probe, phase, 0.0, path.density)
-    end, end_norm = _endpoint(model, probe, end_phase, duration, bounds.endpoint)
+    start = _endpoint_action(
+        model.kick.at_phase(phase), probe.at(phase, 0.0), path.density
+    )
+    end_kick = model.kick.at_phase(end_phase)
+    end_probe = probe.at(end_phase, duration)
+    end = _endpoint_action(end_kick, end_probe, bounds.endpoint)
+    end_norm = min(model.kick.norm, float(hs_bound(end_kick, len(path.density)))) + min(
+        probe.kick_norm, float(commutator_norm(end_probe))
+    )
     action_bounds = _PathBounds(
         bounds.endpoint,
         bounds.error,

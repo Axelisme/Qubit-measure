@@ -44,20 +44,20 @@ def price_state_bound(
     context: KernelContext,
     rows: NDArray[np.int64],
     *,
-    kick_started: bool,
+    kick_committed: bool,
 ) -> NDArray[np.int64]:
     """Return the same-frame rows worth checking after both guards refuse.
 
     Rows are the actual state-bound consumers still offered both Floquet and
     direct. Split a cold kick only among rows that can afford their share.
-    An already-started kick is not charged twice. Keep original row order and
+    A guaranteed consumer has already committed the setup. Keep row order and
     record a revised estimate only for the selected state checks.
     """
     if not len(rows):
         return rows
     floquet = prices.floquet[rows] + prices.state_row[rows]
     headroom = prices.direct[rows] - floquet
-    setup = 0.0 if kick_started else float(prices.state_setup[rows[0]])
+    setup = 0.0 if kick_committed else float(prices.state_setup[rows[0]])
     counts = np.arange(1, len(rows) + 1)
     feasible = counts[np.sort(headroom)[::-1] > setup / counts]
     if not len(feasible):

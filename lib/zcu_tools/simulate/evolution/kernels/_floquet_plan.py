@@ -29,6 +29,15 @@ class StateCheck:
         strength: float,
         budget: float,
     ) -> bool:
+        """Check this row's state bound and independent Dyson allowance.
+
+        The seven float64 columns are duration (ns), Stark start and end
+        phases (rad), signed probe frequency (GHz), probe gain (dimensionless),
+        probe start phase (rad), and integer frame probe port. path holds the
+        input and zero-order path for this row. strength is the unit-gain
+        probe norm bound in GHz per gain; budget is the absolute error allowance.
+        Numerical errors propagate.
+        """
         duration, _, _, _, gain, _, _ = parameters
         action = 4 * np.pi * abs(gain) * strength * duration
         return (

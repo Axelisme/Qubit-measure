@@ -78,7 +78,7 @@ status: accepted
 
 **例子。** 逐點振幅不同的 pulse 後接 1 µs Stark 平頂時，`floquet` 可以用每點走到平頂時的 density 算 k=0 省略上界。雙音列先照原價排候選順序。只有原先輸入無關的 k=0 與 retained-sideband 都未放行，且該列可走 modal Dyson，才考慮[狀態上界](../discussions/2026-12-13-floquet-state-bound.md)。狀態上界加上 convergence 與 frame 的誤差額度不得超過 `2B/3`，modal Dyson 餘項不得超過 `B/3`。`B` 是每段預算。Periodic 播放不使用這項放行。
 
-第二段比價把逐列上界成本與尚未建的 kick 準備加到 `floquet` 原價。Kick 依 Stark frame 共用，只向需要且付得起上界檢查的列攤提。`dop853` 仍可用時，加價後較便宜才做狀態檢查。指定 `floquet` 時不比價。原先放行的列不加價，也不改候選順序。
+第二段比價把逐列上界成本加到 `floquet` 原價。Kick 依 Stark frame 共用。若同一 frame 有指定 `floquet` 且必須做狀態檢查的列，其他列只付逐列成本，與 worker 何時開始建 kick 無關。否則只向需要且付得起的列攤提 kick 成本。`dop853` 仍可用時，加價後較便宜才做狀態檢查。指定 `floquet` 時不比價。原先放行的列不加價，也不改候選順序。
 
 在開跑前，`floquet` 能用的已知輸入只有時間線初態。現有 certified prefix 不會替雙音段提供輸入。初態已知就當場算上界，不過就試下一候選。輸入未知則暫定 `floquet`，`routing.inspect_dispatch` 回報 `needs_state`，`family=None`，該候選標為 `deferred`。跑到該段時，apply 放行就照常播放，拒絕則不改 density。若重選到 `dop853`，該段單獨積分，原有的相鄰 chain 不變。
 

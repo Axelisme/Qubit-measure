@@ -92,6 +92,14 @@ def _workers(engine: Engine, geometry: Geometry) -> int:
     )
 
 
+def _checked_floquet_pins(routes: Mapping[int, Use]) -> frozenset[int]:
+    return frozenset(
+        row
+        for row, use in routes.items()
+        if use.family == "floquet" and use.check_guard
+    )
+
+
 def evolve(
     engine: Engine,
     source: ModelSource,
@@ -223,6 +231,7 @@ def evolve(
                 workers=workers,
                 capture=capture_run,
                 probe_memo=options.get("probe_memo"),
+                checked_floquet_pins=_checked_floquet_pins(geometry.routes),
             )
             reuse_snapshot = execution.routing_reuse.snapshot(
                 reuse_key, geometry.table, context, source, policy
