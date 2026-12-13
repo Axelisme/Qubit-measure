@@ -54,7 +54,7 @@ from ._shaped_dispatch import (
 )
 from ._shared_multitone_dispatch import route_sampled, split_gate_outsiders
 from ._slow_dispatch import direct_preferred as slow_direct_preferred
-from ._two_tone_dispatch import first_candidate
+from ._two_tone_dispatch import quote_two_tone, with_state_pricing
 from .exceptions import NoValidKernel
 from .kernel import (
     AssessedGuard,
@@ -213,8 +213,8 @@ class Classifier:
         if selection is not None:
             self.scope &= np.isin(np.arange(len(self.names)), selection.rows)
         self.shaped = selection.shaped if selection is not None else None
-        self.two_tone_first = (
-            selection.two_tone_first if selection is not None else None
+        self.two_tone_prices = (
+            selection.two_tone_prices if selection is not None else None
         )
         self.preparations: dict[str, dict[int, GuardPreparation]] = {}
         # This classifier alone owns tentative pricing handoffs. They do not
@@ -373,11 +373,12 @@ class Classifier:
         eager_sambe_rows: NDArray[np.int64] | None,
         *,
         check_guard: bool,
+        context: KernelContext | None,
     ) -> Iterable[_Guarded | None]:
         """Evaluate a group with its explicit accuracy-check policy."""
-        context = (
-            self.context if check_guard else replace(self.context, check_guard=False)
-        )
+        context = self.context if context is None else context
+        if not check_guard:
+            context = replace(context, check_guard=False)
         if kernel.guard_builds:
             return self.guard_keys(kernel, rows, eager_sambe_rows, context)
         with context.work_plan.routing.measure(kernel.name, "prepare"):
@@ -395,13 +396,14 @@ class Classifier:
         *,
         eager_guard_rows: NDArray[np.int64] | None = None,
         check_guard: bool = True,
+        context: KernelContext | None = None,
     ) -> NDArray[np.int64]:
         """Guard rows once; advance Sambe groups needed for shared fallbacks."""
         eligible = self.eligible_rows(kernel, rows)
         if not len(eligible):
             return rows
         for result in self.guard_outcomes(
-            kernel, eligible, eager_guard_rows, check_guard=check_guard
+            kernel, eligible, eager_guard_rows, check_guard=check_guard, context=context
         ):
             if result is None:
                 raise RuntimeError("guard job returned no decision")
@@ -526,10 +528,22 @@ class Classifier:
         """Try the final ordered candidates or raise a refusal for this domain."""
         for index, name in enumerate(candidates):
             offered = rows
-            rows = self.try_kernel(require(self.kernels, name, self.table, rows), rows)
+            remaining = candidates[index + 1 :]
+            context = None
+            if (
+                name == "floquet"
+                and "dop853" in remaining
+                and isinstance(self.kernels.get("dop853"), DOP853Kernel)
+            ):
+                context = with_state_pricing(
+                    self.context, self.table, self.two_tone_prices
+                )
+            rows = self.try_kernel(
+                require(self.kernels, name, self.table, rows), rows, context=context
+            )
             if self.trace is not None or self.capture is not None:
                 stopped = offered[~np.isin(offered, rows)]
-                for later in candidates[index + 1 :]:
+                for later in remaining:
                     kernel = self.kernels.get(later)
                     if kernel is not None:
                         self.observe(kernel, stopped, "untested_after_short_circuit")
@@ -684,8 +698,7 @@ class Classifier:
         if len(shaped):
             self.classify_shaped(shaped)
         two_tone = np.flatnonzero(self.domains["two"])
-        if len(two_tone):
-            self.classify_two_tone(two_tone)
+        self.classify_two_tone(two_tone)
         early, late = split_gate_outsiders(self, multiple[~sampled])
         self.classify_multiple(early)
         if isinstance(rwa, MultitoneRWAKernel) and (np.any(sampled) or len(late)):
@@ -838,9 +851,8 @@ class Classifier:
         ]
         if not len(selected):
             return
-        if self.two_tone_first is None:
-            self.two_tone_first = np.full(len(self.names), "", dtype="U16")
-            self.two_tone_first[rows] = first_candidate(self.table, rows, self.context)
+        if self.two_tone_prices is None:
+            self.two_tone_prices = quote_two_tone(self.table, rows, self.context)
         expanded = expanded_direct(self.table, selected, self.context, self.kernels)
         prefix = ("multitone_rwa",) if "multitone_rwa" in self.kernels else ()
         self.accept(
@@ -850,7 +862,10 @@ class Classifier:
             cost_skipped=("common_frame",),
         )
         selected = selected[~expanded]
-        direct = self.two_tone_first[selected] == "dop853"
+        direct = (
+            self.two_tone_prices.direct[selected]
+            < self.two_tone_prices.floquet[selected]
+        )
         # Production DOP853 accepts every valid row and is terminal here.
         # Keep the Floquet tail for injected same-name kernels that may reject.
         self.accept(
@@ -932,7 +947,7 @@ class Classifier:
             self.deferred,
             self.shaped,
             self.rejected,
-            self.two_tone_first,
+            self.two_tone_prices,
             self.plans,
             chain,
             opencl_rows=gpu,

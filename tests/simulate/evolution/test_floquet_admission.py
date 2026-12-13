@@ -132,7 +132,14 @@ def test_prefix_and_deferred_rows_share_frames_within_each_evolve(
     np.testing.assert_array_equal(first.densities, second.densities)
 
 
-def _stark_plateau(count: int, start: float, source_density: np.ndarray):
+def _stark_plateau(
+    count: int,
+    start: float,
+    source_density: np.ndarray,
+    *,
+    duration: float = 1000.0,
+    fast_bath: bool = True,
+):
     case = floquet_case("sideband")
     with closing(case.source):
         template = case.source.model((0,))
@@ -141,7 +148,8 @@ def _stark_plateau(count: int, start: float, source_density: np.ndarray):
     probe = np.zeros_like(stark)
     probe[0, 1] = probe[1, 0] = 0.02
     rates = np.zeros((3, 3))
-    rates[0, 1], rates[1, 2] = 0.02, 0.035
+    if fast_bath:
+        rates[0, 1], rates[1, 2] = 0.02, 0.035
     model = replace(
         template,
         energies_ghz=np.array([0.0, 0.13, 0.26]),
@@ -161,7 +169,7 @@ def _stark_plateau(count: int, start: float, source_density: np.ndarray):
         rates_per_ns=rates,
         dephasing_per_ns=np.zeros_like(rates),
     )
-    batch = timeline(count, 1000.0)
+    batch = timeline(count, duration)
     envelope = EnvelopeSpec("constant")
     tracks = (
         drive_track(batch, envelope, frequency=0.18, gain=0.2, port="stark"),
@@ -209,6 +217,36 @@ def test_continuation_uses_each_timeline_density_not_the_source() -> None:
     assert result.paths.segments_by_kernel == {"floquet": 1, "dop853": 1}
     assert result.paths.routing["floquet"].rejected_rows == 1
     assert result.paths.guard_failed_by_family == {}
+
+
+@pytest.mark.parametrize("idle_ns", [0.0, 10.0], ids=["legacy", "unknown-input"])
+def test_state_bound_setup_does_not_change_legacy_price_order(idle_ns: float) -> None:
+    # Without a fast bath the input-independent guard passes the same controls.
+    source, batch = _stark_plateau(
+        1, idle_ns, _cold_input(), duration=16.0, fast_bath=False
+    )
+    with closing(source), closing(Engine(1)) as engine:
+        result = segment_routing.evolve(
+            engine, source, (batch,), families=("t4", "floquet", "dop853")
+        )
+    expected = {"floquet": 1} if idle_ns == 0 else {"t4": 1, "floquet": 1}
+    assert result.paths.segments_by_kernel == expected
+
+
+def test_only_refused_row_pays_state_bound_setup_before_direct_fallback() -> None:
+    source, batch = _stark_plateau(1, 0.0, _cold_input(), duration=16.0)
+    with closing(source), closing(Engine(1)) as engine:
+        result = segment_routing.evolve(
+            engine, source, (batch,), telemetry=True, families=("floquet", "dop853")
+        )
+        pinned = segment_routing.evolve(engine, source, (batch,), families=("floquet",))
+    assert result.paths.segments_by_kernel == {"dop853": 1}
+    # The original price tried Floquet first. The refusal only changes price
+    # for the extra state-bound work, which a pinned call does not compare.
+    assert "floquet" in result.paths.routing
+    assert result.paths.routing["floquet"].rejected_rows == 1
+    assert pinned.paths.segments_by_kernel == {"floquet": 1}
+    assert pinned.paths.guard_failed_by_family == {}
 
 
 def test_refused_prefix_frame_keeps_deferred_sideband_candidates() -> None:

@@ -308,6 +308,14 @@ class PrefixOpenCLQuote:
     suffix_direct: NDArray[np.int64]
 
 
+class FloquetStatePricing(Protocol):
+    """Approve same-frame state-check consumers after the original guard refuses."""
+
+    def __call__(
+        self, rows: NDArray[np.int64], *, kick_started: bool
+    ) -> NDArray[np.int64]: ...
+
+
 @dataclass(frozen=True)
 class KernelContext:
     """Model source, allowance and shared ownership for one evolve call.
@@ -333,6 +341,10 @@ class KernelContext:
     group; False does not waive structural checks or playback preparation.
     initial_densities optionally borrows point-aligned continuation inputs in
     the DC basis. None uses the source initial density at timeline starts.
+    price_floquet_state optionally filters same-frame state-bound consumers
+    when direct is still an eligible later offer. It takes their row IDs and
+    whether kick preparation has started, and returns the affordable row IDs.
+    A forced route or no later direct offer leaves it None.
     """
 
     source: ModelSource
@@ -348,6 +360,7 @@ class KernelContext:
     probe_memo: SampledRWAProbeMemo | None = None
     check_guard: bool = True
     initial_densities: NDArray[np.complex128] | None = None
+    price_floquet_state: FloquetStatePricing | None = None
 
     def __post_init__(self) -> None:
         if not np.isfinite(self.budget) or self.budget <= 0:

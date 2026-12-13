@@ -34,7 +34,7 @@ def deferred_selector(
                 rows,
                 dispatch.shaped,
                 dispatch.rejected,
-                dispatch.two_tone_first,
+                dispatch.two_tone_prices,
                 dispatch.names,
                 dispatch.plans,
                 dispatch.fallbacks,

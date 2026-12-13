@@ -379,6 +379,16 @@ class WorkPlan:
                 self._carrier_workspace = CarrierWorkspace(self._carrier_families)
             return self._carrier_workspace
 
+    def fact_started[T](self, key: FactKey[T]) -> bool:
+        """Whether a builder already claimed this key during the current evolve.
+
+        Does not wait for completion or suppress a failed build; callers still
+        use fact to obtain its result. Raises RuntimeError if closed.
+        """
+        with self._lock:
+            self._require_open()
+            return key in self._facts
+
     def fact[T](self, key: FactKey[T], build: Callable[[], T]) -> T:
         """Return this key's single immutable publication until evolve exit.
 

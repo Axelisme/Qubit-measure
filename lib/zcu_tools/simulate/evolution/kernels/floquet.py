@@ -477,16 +477,21 @@ def _entry_admission(
     return accepted, admissions
 
 
+def _state_model_key(
+    key: bytes, context: KernelContext
+) -> FactKey[state_model.StateModel]:
+    return FactKey(
+        ("floquet-state-model", context.source, context.budget, key),
+        state_model.StateModel,
+    )
+
+
 def _state_model(
-    entry: _Entry, key: bytes, context: KernelContext
+    entry: _Entry, fact: FactKey[state_model.StateModel], context: KernelContext
 ) -> state_model.StateModel:
     harmonics = entry.omissions
     if harmonics is None:
         raise RuntimeError("Floquet state-bound harmonics were not prepared")
-    fact = FactKey(
-        ("floquet-state-model", context.source, context.budget, key),
-        state_model.StateModel,
-    )
     return context.work_plan.fact(
         fact,
         partial(
@@ -501,28 +506,21 @@ def _state_model(
     )
 
 
-def _state_admission(
-    prepared: _Prepared,
+def _state_inputs(
+    entry: _Entry,
     table: SegmentTable,
     rows: NDArray[np.int64],
     parameters: NDArray[np.float64],
     accepted: NDArray[np.bool_],
     context: KernelContext,
-) -> dict[int, FloquetAdmission]:
-    """Admit only existing refusals whose actual input and modal playback are known."""
-    admissions = {}
-    entry = prepared.entries[0]
-    if entry is None:
-        raise RuntimeError("Floquet state admission requires a valid frame")
-    key = prepared.keys[0].tobytes()
-    identity = (context.source, context.budget, key)
-    model = None
+) -> dict[int, tuple[NDArray[np.complex128], float]]:
+    """Collect known inputs and convergence charges before splitting kick cost."""
+    inputs = {}
     for index in _state_candidates(entry, parameters, accepted, context.budget):
-        row = int(rows[index])
-        density = context.timeline_input(table, row)
+        density = context.timeline_input(table, int(rows[index]))
         if density is None:
             continue
-        duration, phase, _, _, gain, _, port_value = parameters[index]
+        duration, _, _, _, gain, _, port_value = parameters[index]
         port = int(port_value)
         if entry.omissions is None:
             raise RuntimeError("Floquet state-bound harmonics were not prepared")
@@ -533,10 +531,43 @@ def _state_admission(
         convergence = float(
             duration * max(entry.convergence[port], grid) + entry.frame_error
         )
-        if convergence > 2 * context.budget / 3:
-            continue
-        if model is None:
-            model = _state_model(entry, key, context)
+        if convergence <= 2 * context.budget / 3:
+            inputs[int(index)] = density, convergence
+    return inputs
+
+
+def _state_admission(
+    prepared: _Prepared,
+    table: SegmentTable,
+    rows: NDArray[np.int64],
+    parameters: NDArray[np.float64],
+    accepted: NDArray[np.bool_],
+    context: KernelContext,
+) -> dict[int, FloquetAdmission]:
+    """Admit existing refusals with known input and affordable modal playback."""
+    entry = prepared.entries[0]
+    if entry is None:
+        raise RuntimeError("Floquet state admission requires a valid frame")
+    inputs = _state_inputs(entry, table, rows, parameters, accepted, context)
+    if not inputs:
+        return {}
+    key = prepared.keys[0].tobytes()
+    fact = _state_model_key(key, context)
+    indices = np.fromiter(inputs, dtype=np.int64)
+    price = context.price_floquet_state
+    if price is not None:
+        offered = price(
+            rows[indices], kick_started=context.work_plan.fact_started(fact)
+        )
+        indices = indices[np.isin(rows[indices], offered)]
+        if not len(indices):
+            return {}
+    model = _state_model(entry, fact, context)
+    identity = (context.source, context.budget, key)
+    admissions = {}
+    for index in indices:
+        density, convergence = inputs[int(index)]
+        duration, phase, _, _, gain, _, port = parameters[index]
         path_key = FactKey(
             ("floquet-state-path", *identity, duration, phase, density.tobytes()),
             state_bound.InitialPath,
@@ -544,7 +575,7 @@ def _state_admission(
         path = context.work_plan.fact(
             path_key, partial(state_bound.initial_path, model, duration, phase, density)
         )
-        strength = entry.strengths[port]
+        strength = entry.strengths[int(port)]
         action = 4 * np.pi * abs(gain) * strength * duration
         if path.scale * _floquet_k0.dyson_remainder(action) > context.budget / 3:
             continue
@@ -553,7 +584,7 @@ def _state_admission(
         )
         if bound <= 2 * context.budget / 3:
             accepted[index] = True
-            admissions[row] = FloquetAdmission("modal")
+            admissions[int(rows[index])] = FloquetAdmission("modal")
     return admissions
 
 

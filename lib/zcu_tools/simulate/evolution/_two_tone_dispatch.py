@@ -1,4 +1,7 @@
-"""Calibrated constant two-tone costs, independent of numerical admission."""
+"""Calibrated constant two-tone costs and the conditional Floquet state offer."""
+
+from dataclasses import dataclass, replace
+from functools import partial
 
 import numpy as np
 from numpy.typing import NDArray
@@ -12,22 +15,80 @@ from .kernels._floquet_policy import (
 from .kernels.floquet import FloquetKernel
 
 
-def first_candidate(
+@dataclass(frozen=True)
+class TwoTonePrices:
+    """Acquire-wide CPU-second quotes indexed by row, before either guard.
+
+    direct and floquet are the original complete-family costs. state_setup
+    is one frame's kick and action preparation; state_row is the added cost
+    of one state-bound evaluation. Unquoted rows are zero and must not be used.
+    """
+
+    direct: NDArray[np.float64]
+    floquet: NDArray[np.float64]
+    state_setup: NDArray[np.float64]
+    state_row: NDArray[np.float64]
+
+
+def price_state_bound(
+    prices: TwoTonePrices,
+    table: SegmentTable,
+    context: KernelContext,
+    rows: NDArray[np.int64],
+    *,
+    kick_started: bool,
+) -> NDArray[np.int64]:
+    """Return the same-frame rows worth checking after both guards refuse.
+
+    Rows are the actual state-bound consumers still offered both Floquet and
+    direct. Split a cold kick only among rows that can afford their share.
+    An already-started kick is not charged twice. Keep original row order and
+    record a revised estimate only for the selected state checks.
+    """
+    if not len(rows):
+        return rows
+    floquet = prices.floquet[rows] + prices.state_row[rows]
+    headroom = prices.direct[rows] - floquet
+    setup = 0.0 if kick_started else float(prices.state_setup[rows[0]])
+    counts = np.arange(1, len(rows) + 1)
+    feasible = counts[np.sort(headroom)[::-1] > setup / counts]
+    if not len(feasible):
+        return rows[:0]
+    share = setup / feasible[-1]
+    eligible = headroom > share
+    selected = rows[eligible]
+    context.work_plan.routing.expect(
+        "floquet", table, selected, floquet[eligible] + share
+    )
+    return selected
+
+
+def with_state_pricing(
+    context: KernelContext, table: SegmentTable, prices: TwoTonePrices | None
+) -> KernelContext:
+    """Offer the conditional price comparison when both families remain."""
+    if prices is None:
+        return context
+    return replace(
+        context, price_floquet_state=partial(price_state_bound, prices, table, context)
+    )
+
+
+def quote_two_tone(
     table: SegmentTable,
     rows: NDArray[np.int64],
     context: KernelContext,
-) -> NDArray[np.str_]:
-    """Return the cheaper family name for each constant two-tone candidate row.
+) -> TwoTonePrices:
+    """Return initial quotes and conditional surcharges for the complete table.
 
     This calibrated cost model uses duration, dimension, spectral width, carrier
     and gain-weighted drive norms to estimate DOP853 steps. Floquet charges a
     modal apply, phase-sample frame work and complete 2 MHz probe-bin certificates,
     amortized over *all* rows sharing its canonical frame key. Certificate work
-    ramps with drive action. The state-bound estimate also charges one shared
-    kick/path setup and a per-row probe bound on weak-probe workloads. These
-    charges predict work, not a guard outcome. Local ODE work scales with
-    budget**(-1/8). No guard, trial integration, cache inspection
-    or timing occurs here.
+    ramps with drive action. A separate state-bound quote records model setup
+    and per-row evaluation, without affecting the initial comparison. Local
+    ODE work scales with budget**(-1/8). No guard, trial integration, cache
+    inspection or timing occurs here.
 
     The 2026-11-15 calibration uses the committed FTF_MODEL in
     tools/family_pareto_settings.py with 16 retained levels: ten interleaved
@@ -46,13 +107,15 @@ def first_candidate(
     charges construction, not a prediction that a strong probe must be rejected.
     Every candidate still needs its own guard;
     rejection tries the other family. Input rows must include the acquire-wide
-    candidate set, never a worker subset. Return a row-aligned string array:
-    'dop853' when direct integration is cheaper, otherwise 'floquet'.
+    candidate set, never a worker subset.
     """
     source, budget = context.source, context.budget
-    preferred = np.full(len(rows), "floquet", dtype="U16")
+    width = len(table.timeline)
+    quotes = TwoTonePrices(
+        np.zeros(width), np.zeros(width), np.zeros(width), np.zeros(width)
+    )
     if not len(rows):
-        return preferred
+        return quotes
     keys = FloquetKernel().prepare_keys(table, rows, context)
     _, inverse = np.unique(keys, return_inverse=True)
     for group in range(int(inverse.max()) + 1):
@@ -118,21 +181,15 @@ def first_candidate(
         certificates = (
             0.274 * bin_count * scale**6 * certificate_fraction * (1 + 3.1 * dual_work)
         )
-        # The cold state-bound work is mostly dense Liouville products/SVDs;
-        # the shared bath action path also uses Hilbert-size matrix SVDs.
-        # Weight the charge toward developed Stark / weak probe rows, without
-        # building the frame or deciding which guard will admit a given row.
-        state_fraction = certificate_fraction * np.maximum(
-            0.0, 1.0 - 4 * np.pi * duration * weakest
-        )
-        state_setup = (5.2 * scale**6 + 0.8 * scale**4) * state_fraction.max()
-        state_rows = 0.009 * scale**6 * state_fraction
-        floquet = (
-            0.008 * scale**6
-            + state_rows
-            + (frame + certificates + state_setup) / len(selected)
-        )
+        floquet = 0.008 * scale**6 + (frame + certificates) / len(selected)
+        # Dense Liouville products and SVDs dominate the kick setup. The
+        # modal path also applies Hilbert-size matrix SVDs.
+        quotes.state_setup[selected] = 5.2 * scale**6 + 0.8 * scale**4
+        quotes.state_row[selected] = 0.009 * scale**6
+        quotes.direct[selected] = direct
+        quotes.floquet[selected] = floquet
         context.work_plan.routing.expect("dop853", table, selected, direct)
         context.work_plan.routing.expect("floquet", table, selected, floquet)
-        preferred[positions] = np.where(direct < floquet, "dop853", "floquet")
-    return preferred
+    for array in (quotes.direct, quotes.floquet, quotes.state_setup, quotes.state_row):
+        array.setflags(write=False)
+    return quotes
