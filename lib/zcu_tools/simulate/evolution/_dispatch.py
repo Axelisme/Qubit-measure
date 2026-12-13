@@ -974,6 +974,8 @@ def classify(
     or the query's prefix exclusion, and retains observations on failure.
     """
     query_trace = trace if isinstance(trace, dict) else None
+    if geometry.initial_densities is not None:
+        context = replace(context, initial_densities=geometry.initial_densities)
     classifier = Classifier(geometry, kernels, context, pool, selection, query_trace)
     classifier.capture = trace if isinstance(trace, CaptureRound) else None
     try:

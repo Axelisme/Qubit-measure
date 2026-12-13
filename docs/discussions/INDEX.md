@@ -30,6 +30,7 @@
 
 ## 模擬量測環境
 
+- 2026-12-13 [Floquet k=0 的實際狀態誤差上界](2026-12-13-floquet-state-bound.md)：有限諧波推導。對實際 density 的保留路徑計算省略項作用，再用 Gronwall 界住完整路徑的誤差回饋。
 - 2026-12-06 [Secular 浴保留旁觀 qubit 的相干轉移](2026-12-06-secular-coherence-transfer.md)：物理模型。第一批只遷無驅動的 `t4`，記錄 k 校準、FTF 衰減重量、縮小端到端篩查與完整尺寸時間估計。
 - 2026-12-04 [原生 QICK 使用同一條模擬路徑](2026-12-04-native-qick-simulation-boundary.md)：模組邊界。環境工廠與 mixin 接入模擬；編譯資料流共用，Run 不辨認模擬來源。
 

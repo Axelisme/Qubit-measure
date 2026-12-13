@@ -2,13 +2,20 @@
 
 import json
 from contextlib import closing
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
 import pytest
 from zcu_tools.simulate import routing as segment_routing
-from zcu_tools.simulate.evolution import Engine, NoValidKernel
+from zcu_tools.simulate.evolution import (
+    Engine,
+    EnvelopeSpec,
+    ModelSource,
+    NoValidKernel,
+)
 
+from .contract.accuracy_cases import drive_track, timeline
 from .contract.floquet_cases import floquet_case, prefix_deferred_case
 from .contract.reference import converged_reference, density_error
 
@@ -123,6 +130,85 @@ def test_prefix_and_deferred_rows_share_frames_within_each_evolve(
             assert "floquet" not in result.paths.segments_by_kernel
     assert first.paths.segments_by_kernel == second.paths.segments_by_kernel
     np.testing.assert_array_equal(first.densities, second.densities)
+
+
+def _stark_plateau(count: int, start: float, source_density: np.ndarray):
+    case = floquet_case("sideband")
+    with closing(case.source):
+        template = case.source.model((0,))
+    stark = np.zeros((3, 3), complex)
+    stark[1, 2] = stark[2, 1] = 0.02
+    probe = np.zeros_like(stark)
+    probe[0, 1] = probe[1, 0] = 0.02
+    rates = np.zeros((3, 3))
+    rates[0, 1], rates[1, 2] = 0.02, 0.035
+    model = replace(
+        template,
+        energies_ghz=np.array([0.0, 0.13, 0.26]),
+        eigenvectors=np.eye(3, dtype=complex),
+        drives=(
+            replace(
+                template.drives[0],
+                in_phase_ghz=stark,
+                quadrature_ghz=np.zeros_like(stark),
+            ),
+            replace(
+                template.drives[1],
+                in_phase_ghz=probe,
+                quadrature_ghz=np.zeros_like(probe),
+            ),
+        ),
+        rates_per_ns=rates,
+        dephasing_per_ns=np.zeros_like(rates),
+    )
+    batch = timeline(count, 1000.0)
+    envelope = EnvelopeSpec("constant")
+    tracks = (
+        drive_track(batch, envelope, frequency=0.18, gain=0.2, port="stark"),
+        drive_track(batch, envelope, frequency=0.11, gain=2e-5, port="probe"),
+    )
+    return ModelSource(
+        source_density, lambda level: replace(model, level=level)
+    ), replace(
+        batch,
+        end_ns=batch.end_ns + start,
+        tracks=tuple(
+            replace(track, start_ns=track.start_ns + start) for track in tracks
+        ),
+    )
+
+
+def _cold_input():
+    # The Stark tone mixes two nearly empty levels. The nonzero probe couples
+    # the populated ground level, so the complete solve is not static.
+    return np.diag([0.9999, 0.00008, 0.00002]).astype(complex)
+
+
+def test_known_density_admits_stark_plateau_with_fast_bath() -> None:
+    source, batch = _stark_plateau(1, 0.0, _cold_input())
+    budget = 1e-3
+    with closing(source), closing(Engine(1)) as engine:
+        result = segment_routing.evolve(engine, source, (batch,), budget=budget)
+        assert result.paths.segments_by_kernel == {"floquet": 1}
+        assert result.paths.guard_failed_by_family == {}
+        reference = converged_reference(source, batch)
+    difference = result.densities - reference.density
+    assert np.linalg.svd(difference[0], compute_uv=False).sum() <= budget
+
+
+def test_continuation_uses_each_timeline_density_not_the_source() -> None:
+    hot = np.diag([0.5, 0.4, 0.1]).astype(complex)
+    source, batch = _stark_plateau(2, 10.0, hot)
+    batch = replace(
+        batch,
+        start_ns=np.full(2, 10.0),
+        initial_densities=np.stack((_cold_input(), hot)),
+    )
+    with closing(source), closing(Engine(1)) as engine:
+        result = segment_routing.evolve(engine, source, (batch,), telemetry=True)
+    assert result.paths.segments_by_kernel == {"floquet": 1, "dop853": 1}
+    assert result.paths.routing["floquet"].rejected_rows == 1
+    assert result.paths.guard_failed_by_family == {}
 
 
 def test_refused_prefix_frame_keeps_deferred_sideband_candidates() -> None:

@@ -8,7 +8,8 @@ All probe parameters and both start phases remain excluded from frame keys.
 P8 probe limits are r <= .1, population transfer <= .02 and r2 <= .05
 (the two-photon check is enabled for |probe gain| >= .1). The linewidth is
 sqrt(Gamma**2 + duration**-2), without dividing Gamma by 2*pi. Since guard
-cannot read density, transfer is bounded in trace norm for *every* input.
+keeps the same probe limits for all inputs, transfer is bounded in trace norm
+for *every* input.
 An additional exponential-series remainder bounds orders >= 3 by budget.
 
 Floquet validity requires assigned bare-mode overlap >= .5, modal condition
@@ -29,6 +30,11 @@ A resolvent bound covers each complete 2 MHz probe bin, not only its center.
 This is not a per-segment error guarantee. Four assumptions remain uncertified:
 sample-grid-external aliasing, full finite-Fourier generator contractivity,
 global ODE error, and directed rounding of norms and eigensystems.
+Rows refused by both paths can use their timeline's known initial density.
+Only modal Dyson playback is eligible for this admission: the state-dependent
+k=0 omission plus convergence and frame charges must fit 2B/3, and the
+existing second-order Dyson remainder must fit B/3. See the derivation in
+``docs/discussions/2026-12-13-floquet-state-bound.md``.
 No density is clipped or renormalized.
 Only Floquet-invalid rows return to the engine; this module never calls
 another kernel.
@@ -42,10 +48,7 @@ from typing import Literal
 
 import numpy as np
 from numpy.typing import NDArray
-from scipy.fft import fft
-from scipy.integrate import solve_ivp
-from scipy.linalg import eig, schur
-from scipy.optimize import linear_sum_assignment
+from scipy.linalg import eig
 
 from .._carrier_fold import FoldedDrive
 from ..kernel import (
@@ -61,49 +64,21 @@ from ..secular import SecularModel
 from ..workplan import FactKey
 from . import _floquet_k0
 from . import _floquet_sidebands as sb
+from . import _floquet_state_bound as state_bound
+from . import _floquet_state_model as state_model
+from ._floquet_frame import FramePorts, fourier_averages, frame_samples
 from ._floquet_policy import (
     MAX_PHASE_SAMPLES,
     MAX_SAMPLING_RATIO,
     phase_sample_count,
     probe_bin_center,
 )
-from ._secular import coherence_decay
-
-
-@dataclass(frozen=True)
-class _FramePorts:
-    """Physical port prefix plus only the virtual ports used by this frame."""
-
-    physical_count: int
-    virtual: tuple[int, ...]
-
-    def index(self, port: int) -> int:
-        return (
-            port
-            if port < self.physical_count
-            else self.physical_count + self.virtual.index(port)
-        )
-
-    def remap(self, parameters: NDArray[np.float64]) -> NDArray[np.float64]:
-        virtual = parameters[:, -1] >= self.physical_count
-        if not virtual.any():
-            return parameters
-        ports = parameters[virtual, -1].astype(np.int64)
-        frame_ports = np.asarray(self.virtual, dtype=np.int64)
-        indices = np.searchsorted(frame_ports, ports)
-        if np.any(indices == len(frame_ports)) or np.any(frame_ports[indices] != ports):
-            raise ValueError(
-                "Floquet probe port was not in the complete frame inventory"
-            )
-        result = parameters.copy()
-        result[virtual, -1] = self.physical_count + indices
-        return result
 
 
 @dataclass(frozen=True)
 class _Entry:
     frequency: float
-    ports: _FramePorts
+    ports: FramePorts
     energies: NDArray[np.float64]
     rotations: NDArray[np.complex128]
     harmonic: NDArray[np.float64]
@@ -121,25 +96,42 @@ class _Entry:
     couplings: NDArray[np.complex128]
     valid: bool
     sidebands: sb.Frame | None = None
+    omissions: state_model.FourierOmissions | None = None
+
+    def modal_data(self) -> _floquet_k0.ModalData:
+        return (
+            self.lam,
+            self.modes,
+            self.inverse,
+            self.rotations,
+            self.harmonic,
+            self.couplings,
+        )
 
     @property
     def nbytes(self) -> int:
-        return (0 if self.sidebands is None else self.sidebands.nbytes) + sum(
-            a.nbytes
-            for a in (
-                self.energies,
-                self.rotations,
-                self.harmonic,
-                self.bath,
-                self.x,
-                self.y,
-                self.omitted,
-                self.strengths,
-                self.convergence,
-                self.lam,
-                self.modes,
-                self.inverse,
-                self.couplings,
+        sideband_bytes = 0 if self.sidebands is None else self.sidebands.nbytes
+        omission_bytes = 0 if self.omissions is None else self.omissions.nbytes
+        return (
+            sideband_bytes
+            + omission_bytes
+            + sum(
+                a.nbytes
+                for a in (
+                    self.energies,
+                    self.rotations,
+                    self.harmonic,
+                    self.bath,
+                    self.x,
+                    self.y,
+                    self.omitted,
+                    self.strengths,
+                    self.convergence,
+                    self.lam,
+                    self.modes,
+                    self.inverse,
+                    self.couplings,
+                )
             )
         )
 
@@ -174,7 +166,8 @@ class FloquetPlan:
 
     admissions contains executable rows. Accuracy-refused and unchecked rows
     carry a periodic k=0 equation; accepted rows keep their original plan. It belongs to the same table/source/budget and
-    expires with this evolve; it is independent of density and frame LRU keys.
+    expires with this evolve; a state-bound modal decision applies only to
+    the density used to admit its row.
     """
 
     admissions: Mapping[int, FloquetAdmission]
@@ -242,137 +235,6 @@ def _bath_fourier_norm(values: NDArray[np.complex128]) -> float:
     return float(np.sqrt(columns * rows).sum())
 
 
-def _frame_samples(model: SecularModel, row: tuple[int, float, float], count: int):
-    port, frequency, amplitude = row
-    size = len(model.energies_ghz)
-    drive = model.drives[port]
-    period = 1 / frequency
-
-    def rhs(time, flat):
-        phase = 2 * np.pi * frequency * time
-        h = np.diag(model.energies_ghz) + amplitude * (
-            np.cos(phase) * drive.in_phase_ghz + np.sin(phase) * drive.quadrature_ghz
-        )
-        return (-2j * np.pi * h @ flat.reshape(size, size)).ravel()
-
-    times = np.linspace(0, period, count + 1)
-    solution = solve_ivp(
-        rhs,
-        (0, period),
-        np.eye(size, dtype=complex).ravel(),
-        method="DOP853",
-        rtol=2e-12,
-        atol=2e-14,
-        t_eval=times,
-        max_step=period / count,
-    )
-    if not solution.success:
-        raise RuntimeError(f"Floquet period integration failed: {solution.message}")
-    final = solution.y[:, -1].reshape(size, size)
-    decomposition = schur(final, output="complex")
-    triangular = np.asarray(decomposition[0], dtype=np.complex128)
-    vectors = np.asarray(decomposition[1], dtype=np.complex128)
-    _, assignment = linear_sum_assignment(-(np.abs(vectors) ** 2))
-    vectors = vectors[:, assignment]
-    energies = -np.angle(np.diag(triangular)[assignment]) / (2 * np.pi * period)
-    energies += np.round((model.energies_ghz - energies) / frequency) * frequency
-    rotations = np.array(
-        [
-            solution.y[:, j].reshape(size, size)
-            @ (vectors * np.exp(2j * np.pi * energies * t))
-            for j, t in enumerate(times)
-        ]
-    )
-    residual = max(
-        float(np.max(abs(final.conj().T @ final - np.eye(size)))),
-        float(np.max(abs(rotations[-1] - vectors))),
-    )
-    overlap = float(np.min(abs(np.diag(vectors)) ** 2))
-    return energies, rotations[:-1], residual, overlap
-
-
-def _fourier_averages(samples: NDArray[np.complex128], *, check_guard: bool):
-    """Return all harmonics and the even-sample zero mode.
-
-    The array is overwritten by its transform; callers must not reuse samples.
-    """
-    count = len(samples)
-    # The coarse zero mode is the mean of every other sample, so it needs no
-    # transform. Compute it before the in-place full transform.
-    coarse_zero = samples[::2].sum(axis=0) / (count // 2) if check_guard else None
-    fourier = np.asarray(
-        fft(samples, axis=0, overwrite_x=True, workers=1), dtype=np.complex128
-    )
-    fourier /= count
-    return fourier, coarse_zero
-
-
-def _averages(
-    model: SecularModel,
-    rotations: NDArray[np.complex128],
-    stark_port: int,
-    ports: _FramePorts,
-    *,
-    check_guard: bool,
-):
-    """Return harmonics and, when requested, each probe's zero-mode convergence bound."""
-    count, size, _ = rotations.shape
-    loss = model.rates_per_ns.sum(axis=0)
-    gamma = coherence_decay(model)
-    # Population rows use the transfer matrix, which already contains -loss.
-    np.fill_diagonal(gamma, loss)
-    baths = np.empty((count, size * size, size * size), dtype=np.complex128)
-    drives = model.drives[: ports.physical_count] + tuple(
-        model.drives[p] for p in ports.virtual
-    )
-    xs = np.zeros((count, len(drives), size, size), dtype=np.complex128)
-    ys = np.zeros_like(xs)
-    active_x = [
-        (p, d.in_phase_ghz) for p, d in enumerate(drives) if np.any(d.in_phase_ghz)
-    ]
-    active_y = [
-        (p, d.quadrature_ghz) for p, d in enumerate(drives) if np.any(d.quadrature_ghz)
-    ]
-    for index, rotation in enumerate(rotations):
-        adjoint = rotation.conj().T
-        # The secular bath is diagonal coherence loss plus population transfer.
-        # pairs[i,a,c] = conj(R[i,a])*R[i,c] contracts each part with two
-        # small dense products, without a full Liouville basis transform.
-        # Transfer already has (a,b,c,d) order. Decay starts in (a,c,b,d)
-        # order, so its middle axes must be swapped for row-major rho.
-        pairs = (rotation.conj()[:, :, None] * rotation[:, None, :]).reshape(
-            size, size * size
-        )
-        decay = (pairs.T @ gamma @ pairs.conj()).reshape((size,) * 4)
-        transfer = (pairs.T @ model.rates_per_ns @ pairs.conj()).reshape((size,) * 4)
-        baths[index] = (transfer - decay.transpose(0, 2, 1, 3)).reshape(
-            size * size, size * size
-        )
-        for port, matrix in active_x:
-            xs[index, port] = adjoint @ matrix @ rotation
-        for port, matrix in active_y:
-            ys[index, port] = adjoint @ matrix @ rotation
-    bath, coarse_bath = _fourier_averages(baths, check_guard=check_guard)
-    del baths
-    x, coarse_x = _fourier_averages(xs, check_guard=check_guard)
-    y, coarse_y = _fourier_averages(ys, check_guard=check_guard)
-    if coarse_bath is None or coarse_x is None or coarse_y is None:
-        return bath, x, y, np.empty(0)
-    errors = np.maximum(
-        np.max(abs(x[0] - coarse_x), axis=(1, 2)),
-        np.max(abs(y[0] - coarse_y), axis=(1, 2)),
-    )
-    # The shared bound covers all physical ports and the Stark port. A virtual
-    # probe adds only its own error, leaving other rows' admission unchanged.
-    common_error = np.max(
-        errors[: ports.physical_count], initial=errors[ports.index(stark_port)]
-    )
-    convergence = np.maximum(
-        errors, max(np.linalg.norm(bath[0] - coarse_bath, 2), common_error)
-    )
-    return bath, x, y, convergence
-
-
 def _sampling_extent(model: SecularModel, port: int, amplitude: float) -> np.float64:
     drive = model.drives[port]
     extent = float(np.ptp(model.energies_ghz)) + 2 * abs(amplitude) * (
@@ -386,6 +248,7 @@ def _build(
     tone: tuple[int, float, float],
     parameters: NDArray[np.float64],
     checked: NDArray[np.bool_],
+    timeline_starts: NDArray[np.bool_],
     budget: float,
 ) -> _Entry | None:
     port, frequency, amplitude = tone
@@ -394,7 +257,7 @@ def _build(
     count = int(phase_sample_count(_sampling_extent(model, port, amplitude), frequency))
     if count > MAX_PHASE_SAMPLES:
         raise RuntimeError("Floquet frame exceeds phase sampling limit")
-    energies, rotations, residual, overlap = _frame_samples(
+    energies, rotations, residual, overlap = frame_samples(
         model, (port, frequency, amplitude), count
     )
     if not (residual <= 1e-9 and overlap >= 0.5):
@@ -407,9 +270,9 @@ def _build(
     virtual = set(probes[probes >= physical_count].astype(np.int64).tolist())
     if port >= physical_count:
         virtual.add(port)
-    ports = _FramePorts(physical_count, tuple(sorted(virtual)))
+    ports = FramePorts(physical_count, tuple(sorted(virtual)))
     check_guard = bool(np.any(checked))
-    bath, x, y, convergence = _averages(
+    bath, x, y, convergence = fourier_averages(
         model, rotations, port, ports, check_guard=check_guard
     )
     l0 = _comm(np.diag(energies).astype(complex)) + bath[0]
@@ -488,16 +351,22 @@ def _build(
         couplings,
         True,
     )
-    if (
-        check_guard
-        and _admission(entry, ports.remap(parameters[checked]), budget)[1].any()
-    ):
+    if not check_guard:
+        return entry
+    active = ports.remap(parameters[checked])
+    legacy, sidebands = _admission(entry, active, budget)
+    if sidebands.any():
         # Use the original samples, without the former FFT/ifft roundtrip and
         # second full bath transform. Only compact candidates survive the build.
         entry = replace(
-            entry,
-            sidebands=sb.build(bath, x, y, frequency, (modes, inverse), _comm),
+            entry, sidebands=sb.build(bath, x, y, frequency, (modes, inverse), _comm)
         )
+    if _state_candidates(
+        entry, active, legacy | ~timeline_starts[checked], budget
+    ).size:
+        # Keep original sampled harmonics, but defer the expensive kick build
+        # until at least one row with a density fails both existing admissions.
+        entry = replace(entry, omissions=state_model.collect_harmonics(bath, x, y))
     return entry
 
 
@@ -543,6 +412,28 @@ def _admission(
     return legacy, sideband
 
 
+def _state_candidates(
+    entry: _Entry,
+    parameters: NDArray[np.float64],
+    accepted: NDArray[np.bool_],
+    budget: float,
+) -> NDArray[np.int64]:
+    durations, ports = parameters[:, 0], parameters[:, -1].astype(np.int64)
+    convergence = entry.convergence[ports] * durations + entry.frame_error
+    candidates = np.flatnonzero(
+        ~accepted & (durations > 0) & (convergence <= 2 * budget / 3)
+    )
+    if not candidates.size:
+        return candidates
+    modal = _floquet_k0.dyson_mask(
+        (entry.energies, entry.bath, entry.x, entry.y),
+        entry.strengths,
+        parameters[candidates],
+        budget,
+    )
+    return candidates[modal]
+
+
 def _entry_admission(
     entry: _Entry,
     parameters: NDArray[np.float64],
@@ -586,6 +477,86 @@ def _entry_admission(
     return accepted, admissions
 
 
+def _state_model(
+    entry: _Entry, key: bytes, context: KernelContext
+) -> state_model.StateModel:
+    harmonics = entry.omissions
+    if harmonics is None:
+        raise RuntimeError("Floquet state-bound harmonics were not prepared")
+    fact = FactKey(
+        ("floquet-state-model", context.source, context.budget, key),
+        state_model.StateModel,
+    )
+    return context.work_plan.fact(
+        fact,
+        partial(
+            state_model.build_state_model,
+            entry.frequency,
+            entry.energies,
+            entry.modal_data(),
+            _comm(np.diag(entry.energies).astype(complex)) + entry.bath,
+            entry.bath,
+            harmonics,
+        ),
+    )
+
+
+def _state_admission(
+    prepared: _Prepared,
+    table: SegmentTable,
+    rows: NDArray[np.int64],
+    parameters: NDArray[np.float64],
+    accepted: NDArray[np.bool_],
+    context: KernelContext,
+) -> dict[int, FloquetAdmission]:
+    """Admit only existing refusals whose actual input and modal playback are known."""
+    admissions = {}
+    entry = prepared.entries[0]
+    if entry is None:
+        raise RuntimeError("Floquet state admission requires a valid frame")
+    key = prepared.keys[0].tobytes()
+    identity = (context.source, context.budget, key)
+    model = None
+    for index in _state_candidates(entry, parameters, accepted, context.budget):
+        row = int(rows[index])
+        density = context.timeline_input(table, row)
+        if density is None:
+            continue
+        duration, phase, _, _, gain, _, port_value = parameters[index]
+        port = int(port_value)
+        if entry.omissions is None:
+            raise RuntimeError("Floquet state-bound harmonics were not prepared")
+        grid = (
+            entry.omissions.bath_nyquist
+            + abs(gain) * entry.omissions.probe_nyquist[port]
+        )
+        convergence = float(
+            duration * max(entry.convergence[port], grid) + entry.frame_error
+        )
+        if convergence > 2 * context.budget / 3:
+            continue
+        if model is None:
+            model = _state_model(entry, key, context)
+        path_key = FactKey(
+            ("floquet-state-path", *identity, duration, phase, density.tobytes()),
+            state_bound.InitialPath,
+        )
+        path = context.work_plan.fact(
+            path_key, partial(state_bound.initial_path, model, duration, phase, density)
+        )
+        strength = entry.strengths[port]
+        action = 4 * np.pi * abs(gain) * strength * duration
+        if path.scale * _floquet_k0.dyson_remainder(action) > context.budget / 3:
+            continue
+        bound = state_bound.omission_bound(
+            model, parameters[index], path, strength, convergence
+        )
+        if bound <= 2 * context.budget / 3:
+            accepted[index] = True
+            admissions[row] = FloquetAdmission("modal")
+    return admissions
+
+
 def _parameters(table: SegmentTable, rows: NDArray[np.int64]) -> NDArray[np.float64]:
     stark = _slots(table, rows)
     probe = 1 - stark
@@ -615,14 +586,7 @@ def _advance(
     selected = states[dyson].copy()
     if len(selected):
         _floquet_k0.advance_modal(
-            (
-                entry.lam,
-                entry.modes,
-                entry.inverse,
-                entry.rotations,
-                entry.harmonic,
-                entry.couplings,
-            ),
+            entry.modal_data(),
             parameters[dyson],
             selected,
         )
@@ -663,14 +627,16 @@ def _candidate_positions(
 
 
 class FloquetKernel:
-    """C5 state-independent Floquet preparation and density evolution.
+    """C5 Floquet preparation and density evolution for constant two-tone rows.
 
     Original Duhamel accepts retain modal Dyson/periodic apply. Rejected rows
     may use calibrated finite-Fourier admission: retain slow bath/probe modal
     edges within 0.1/ns, average the other |k|<=4 terms and charge all sampled
     higher harmonics to the tail. Aliasing outside the sample grid, full
     finite-Fourier contractivity, global ODE error and directed rounding of
-    norms/eigensystems remain uncertified. This is not a budget guarantee.
+    norms/eigensystems remain uncertified. Refused rows with a known timeline
+    input can use the finite-Fourier state bound for modal Dyson playback only;
+    see ``docs/discussions/2026-12-13-floquet-state-bound.md``.
 
     Methods accept the SegmentTable/ModelSource contract in ns/GHz/rad.
     prepare raises RuntimeError on failed numerical construction; apply
@@ -686,7 +652,7 @@ class FloquetKernel:
         rows: NDArray[np.int64],
         context: KernelContext,
     ) -> NDArray[np.bool_]:
-        """Return validity for two constant tones, never reading initial density."""
+        """Return admission for two constant tones, using known inputs if needed."""
         return self.guard_prepared(table, rows, context).accepted
 
     def guard_prepared(
@@ -695,7 +661,7 @@ class FloquetKernel:
         rows: NDArray[np.int64],
         context: KernelContext,
     ) -> GuardResult:
-        """Return combined k=0/retained-sideband admission and reusable preparations.
+        """Return k=0, retained-sideband or state-bound admissions and reusable frames.
 
         Each key's immutable model-only payload can replace prepare for the
         same source and budget. plan retains each accepted global row's
@@ -767,6 +733,16 @@ class FloquetKernel:
             )
             passed, plans = _entry_admission(
                 entry, active_parameters, selected[members], budget
+            )
+            plans.update(
+                _state_admission(
+                    prepared,
+                    table,
+                    selected[members],
+                    active_parameters,
+                    passed,
+                    context,
+                )
             )
             accepted[positions[members]] = passed
             admissions.update(plans)
@@ -877,6 +853,8 @@ class FloquetKernel:
                 (int(key["port"]), float(key["frequency"]), float(key["gain"])),
                 parameters,
                 checked,
+                (matching == 0)
+                | (table.timeline[matching] != table.timeline[matching - 1]),
                 context.budget,
             )
         except np.linalg.LinAlgError as error:

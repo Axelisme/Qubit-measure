@@ -60,7 +60,7 @@ def _k(q: complex, b: complex, a: complex, duration: float) -> complex:
 
 
 @njit(nogil=True, cache=True)
-def _first_factors(lam, duration, omega):
+def first_factors(lam, duration, omega):
     """Tabulate each exp[lambda_i, lambda_j + i*r*omega] once per row.
 
     Factors include duration. Base and carrier exponentials are also returned
@@ -199,7 +199,7 @@ def advance_modal(
         density = start.conj().T @ states[row] @ start
         u = inverse @ density.ravel()
         omega = 2 * np.pi * frequency
-        factors, exponentials, carriers = _first_factors(lam, duration, omega)
+        factors, exponentials, carriers = first_factors(lam, duration, omega)
         phases = np.exp(1j * np.array([-1, 1]) * theta)
         b = couplings[int(port)] * gain
         transformed = exponentials * u
@@ -290,6 +290,12 @@ def legacy_mask(
 
 
 @njit(nogil=True, cache=True)
+def dyson_remainder(action: float) -> float:
+    """Bound orders three and higher for unit trace norm and norm-time action."""
+    return np.exp(action) * action**3 / 6
+
+
+@njit(nogil=True, cache=True)
 def dyson_mask(
     data: FrameData,
     strengths: NDArray[np.float64],
@@ -321,7 +327,7 @@ def dyson_mask(
             _probe_limits(data, parameters[row])
             and v <= 0.5
             and v + v * v / 2 <= 0.02
-            and np.exp(v) * v**3 / 6 <= budget / 3
+            and dyson_remainder(v) <= budget / 3
         )
     return result
 

@@ -23,8 +23,10 @@ def first_candidate(
     and gain-weighted drive norms to estimate DOP853 steps. Floquet charges a
     modal apply, phase-sample frame work and complete 2 MHz probe-bin certificates,
     amortized over *all* rows sharing its canonical frame key. Certificate work
-    ramps with drive action; this predicts cost, not a guard outcome. Local ODE
-    work scales with budget**(-1/8). No guard, trial integration, cache inspection
+    ramps with drive action. The state-bound estimate also charges one shared
+    kick/path setup and a per-row probe bound on weak-probe workloads. These
+    charges predict work, not a guard outcome. Local ODE work scales with
+    budget**(-1/8). No guard, trial integration, cache inspection
     or timing occurs here.
 
     The 2026-11-15 calibration uses the committed FTF_MODEL in
@@ -116,7 +118,20 @@ def first_candidate(
         certificates = (
             0.274 * bin_count * scale**6 * certificate_fraction * (1 + 3.1 * dual_work)
         )
-        floquet = 0.008 * scale**6 + (frame + certificates) / len(selected)
+        # The cold state-bound work is mostly dense Liouville products/SVDs;
+        # the shared bath action path also uses Hilbert-size matrix SVDs.
+        # Weight the charge toward developed Stark / weak probe rows, without
+        # building the frame or deciding which guard will admit a given row.
+        state_fraction = certificate_fraction * np.maximum(
+            0.0, 1.0 - 4 * np.pi * duration * weakest
+        )
+        state_setup = (5.2 * scale**6 + 0.8 * scale**4) * state_fraction.max()
+        state_rows = 0.009 * scale**6 * state_fraction
+        floquet = (
+            0.008 * scale**6
+            + state_rows
+            + (frame + certificates + state_setup) / len(selected)
+        )
         context.work_plan.routing.expect("dop853", table, selected, direct)
         context.work_plan.routing.expect("floquet", table, selected, floquet)
         preferred[positions] = np.where(direct < floquet, "dop853", "floquet")

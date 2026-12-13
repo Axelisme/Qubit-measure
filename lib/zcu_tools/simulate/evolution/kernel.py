@@ -17,6 +17,7 @@ from numpy.typing import NDArray
 from ._validation import integers, owned, shape
 from .engine import EnvelopeSpec
 from .secular import FluxWaveform, ModelSource
+from .state import transform_density
 from .workplan import WorkPlan
 
 if TYPE_CHECKING:
@@ -330,6 +331,8 @@ class KernelContext:
     probe_memo borrows exact sampled guard certificates for one FTF preparation.
     check_guard carries the accuracy-check instruction for the current guard
     group; False does not waive structural checks or playback preparation.
+    initial_densities optionally borrows point-aligned continuation inputs in
+    the DC basis. None uses the source initial density at timeline starts.
     """
 
     source: ModelSource
@@ -344,10 +347,38 @@ class KernelContext:
     prefix_opencl: PrefixOpenCLQuote | None = None
     probe_memo: SampledRWAProbeMemo | None = None
     check_guard: bool = True
+    initial_densities: NDArray[np.complex128] | None = None
 
     def __post_init__(self) -> None:
         if not np.isfinite(self.budget) or self.budget <= 0:
             raise ValueError("kernel budget must be finite and positive")
+
+    def timeline_input(
+        self, table: SegmentTable, row: int
+    ) -> NDArray[np.complex128] | None:
+        """Return the timeline's first-row density in its model basis, or None.
+
+        A sliced timeline does not acquire a new source input. Later rows have
+        no timeline input. The returned matrix must not be modified.
+        """
+        complete = self.work_plan.complete_table
+        if complete is not None:
+            row += self.complete_row_offset
+            table = complete
+        timeline = table.timeline[row]
+        if row > 0 and table.timeline[row - 1] == timeline:
+            return None
+        density = (
+            self.source.initial_density
+            if self.initial_densities is None
+            else self.initial_densities[timeline]
+        )
+        level = table.level[row]
+        if not level.any():
+            return density
+        dc = self.source.model((0,) * len(level))
+        target = self.source.model(tuple(int(v) for v in level))
+        return transform_density(density, dc.eigenvectors, target.eigenvectors)
 
 
 @dataclass(frozen=True)
@@ -490,9 +521,9 @@ class Kernel(Protocol):
         complete-acquire facts, never on the current subset. Splitting a call
         and concatenating decisions in the original order preserves its mask.
 
-        Known input means the source initial density or the engine-computed
-        density for this row's certified prefix group. A guard may read that
-        input but may not evolve it or inspect worker states. A measured guard
+        Known input means a timeline's source or continuation density at its
+        first row, or the engine-computed density for a certified prefix. A
+        guard may read that input but may not evolve it or inspect worker states. A measured guard
         can evolve its own fixed probes and publish the decision in WorkPlan.
         The engine owns branch order and cross-family cost comparisons. Family
         wrappers may also require immutable complete-acquire key counts, as
