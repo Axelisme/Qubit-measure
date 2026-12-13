@@ -318,6 +318,23 @@ class TwoToneInputs:
 
 
 _DEFAULT_PARAMS = TwoToneDetectorParams()
+_DEFAULT_SG_POINTS = 5
+
+
+def frequency_step_mhz(inputs: TwoToneInputs) -> float:
+    """Return the frequency-bin spacing the detector uses for a captured spectrum.
+
+    Supply TwoToneInputs with evenly spaced GHz bins. The median adjacent
+    spacing is returned in MHz, regardless of axis direction. Raise ValueError
+    if the spacing is not finite and positive.
+    """
+    step_mhz = abs(float(np.median(np.diff(inputs.spectrum.freqs * 1000.0))))
+    _require_positive(step_mhz, "frequency spacing")
+    return step_mhz
+
+
+def _default_median_mhz(spectrum: FluxPickInputs) -> float:
+    return max(50.0, 0.05 * float(np.ptp(spectrum.freqs * 1000.0)))
 
 
 def _window_points(mhz: float, step_mhz: float, name: str) -> int:
@@ -331,13 +348,13 @@ def _frequency_windows(
     spectrum: FluxPickInputs, signal: SignalProcessingParams, step_mhz: float
 ) -> tuple[int, int]:
     sg = (
-        5
+        _DEFAULT_SG_POINTS
         if signal.sg_window_mhz is None
         else _window_points(signal.sg_window_mhz, step_mhz, "SG")
     )
     width_mhz = signal.median_window_mhz
     if width_mhz is None:
-        width_mhz = max(50.0, 0.05 * float(np.ptp(spectrum.freqs * 1000.0)))
+        width_mhz = _default_median_mhz(spectrum)
     median = _window_points(width_mhz, step_mhz, "median")
     if sg < 3 or (signal.median_window_mhz is not None and median < 3):
         raise ValueError(
@@ -588,8 +605,7 @@ def _validated_criteria(
 ) -> _DetectionCriteria:
     spectrum = inputs.spectrum
     n_traces, n_freq = spectrum.signals.shape
-    step_mhz = abs(float(np.median(np.diff(spectrum.freqs * 1000.0))))
-    _require_positive(step_mhz, "frequency spacing")
+    step_mhz = frequency_step_mhz(inputs)
     sg, median = _frequency_windows(spectrum, params.signal, step_mhz)
     interior = max(0, n_freq - 2 * sg) if median >= 3 else 0
     tests = float(n_traces * interior)
@@ -603,6 +619,42 @@ def _validated_criteria(
         slope,
         (tests, threshold),
         (tests2, threshold2),
+    )
+
+
+def default_twotone_params(inputs: TwoToneInputs) -> TwoToneDetectorParams:
+    """Return the detector's starting settings for a captured TwoTone spectrum.
+
+    Supply ``TwoToneInputs`` with evenly spaced GHz frequency bins. The SG and
+    median requests are in MHz, before shrinking, and the source-2 slope cap
+    is in MHz per trace. On coarse, short scans where explicit windows would
+    fail validation, both widths stay None. Both prominences also stay None
+    so they follow their thresholds. All other settings use dataclass defaults.
+
+    Pass the result to ``detect_twotone(inputs, params)`` for the same points,
+    thresholds, prominences, noise levels and effective windows as omitting
+    ``params``. This function does not detect points and raises ``ValueError``
+    if the frequency spacing is not finite and positive.
+    """
+    spectrum = inputs.spectrum
+    step_mhz = frequency_step_mhz(inputs)
+    signal = SignalProcessingParams(
+        sg_window_mhz=_DEFAULT_SG_POINTS * step_mhz,
+        median_window_mhz=_default_median_mhz(spectrum),
+    )
+    try:
+        _frequency_windows(spectrum, signal, step_mhz)
+    except ValueError:
+        # A coarse, short scan can be usable only with implicit windows.
+        signal = _DEFAULT_PARAMS.signal
+
+    slope_points = _slope_points(_DEFAULT_PARAMS.source2, spectrum, step_mhz)
+    slope_mhz = slope_points * step_mhz
+    if slope_mhz / step_mhz > slope_points:
+        # The explicit MHz-to-bin conversion rounds up, so stay inside the cap.
+        slope_mhz = math.nextafter(slope_mhz, 0.0)
+    return TwoToneDetectorParams(
+        signal=signal, source2=Source2Params(max_slope_mhz_per_trace=slope_mhz)
     )
 
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable
 from dataclasses import replace
+from functools import partial
 from typing import Literal
 
 from qtpy import QtCore, QtWidgets
@@ -28,44 +29,62 @@ from zcu_tools.gui.lifetime import LifetimeScope
 from .base import picker_object_name
 
 _Source = Literal[1, 2]
+ParameterGroup = Literal["signal", "source1", "source2", "merge"]
 
 
-class TwoToneParameterPanel(QtWidgets.QWidget):
-    """Detector parameter editor; the picker owns validation and commits."""
+class TwoToneParameterFields:
+    """Build and project the four detector forms; the picker commits edits.
+
+    `signal`, `source1`, `source2`, and `merge` are widgets ready to place in
+    their respective tabs. Their inputs submit through the supplied callbacks.
+    """
 
     def __init__(
         self,
         scope: LifetimeScope,
         submit: Callable[[TwoToneDetectorParams], None],
         reject: Callable[[ValueError], None],
+        bin_width_mhz: float,
+        reset: Callable[[ParameterGroup], None],
     ) -> None:
-        """Register edits with scope; forward candidate params or conversion errors."""
-        super().__init__()
-        self._groups = QtWidgets.QVBoxLayout(self)
-        self._groups.setContentsMargins(0, 0, 0, 0)
+        """Forward edits or conversion errors through scope-managed callbacks.
+
+        Supply the spectrum's frequency bin width in MHz to display effective
+        detector settings when their requested values are implicit. A Reset
+        click calls reset with the group to restore; the caller owns defaults.
+        """
         self._scope = scope
         self._submit = submit
         self._reject = reject
+        self._bin_width_mhz = bin_width_mhz
         self._params = TwoToneDetectorParams()
         self._detection: TwoToneDetection | None = None
         self._fields: dict[str, QtWidgets.QLineEdit] = {}
         self._points: dict[str, QtWidgets.QLabel] = {}
-        self._add_signal_group()
-        self._add_peak_rows(self._group("Source 1 (|z|)"), 1)
-        self._add_source2_group()
-        self._add_merge_group()
-
-    def _group(self, title: str) -> QtWidgets.QFormLayout:
-        group = QtWidgets.QGroupBox(title)
-        self._groups.addWidget(group)
-        form = QtWidgets.QFormLayout(group)
-        form.setFieldGrowthPolicy(
-            QtWidgets.QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow
+        self.signal = QtWidgets.QGroupBox("Signal processing")
+        self.source1 = QtWidgets.QGroupBox("Source 1 (|z|)")
+        self.source2 = QtWidgets.QGroupBox("Source 2 (S)")
+        self.merge = QtWidgets.QGroupBox("Merge")
+        signal = _form(self.signal)
+        source1 = _form(self.source1)
+        source2 = _form(self.source2)
+        merge = _form(self.merge)
+        self._add_signal_rows(signal)
+        self._add_peak_rows(source1, 1)
+        self._add_source2_rows(source2)
+        self._add_merge_rows(merge)
+        buttons: tuple[tuple[QtWidgets.QFormLayout, str, ParameterGroup], ...] = (
+            (signal, "Reset signal processing", "signal"),
+            (source1, "Reset source 1", "source1"),
+            (source2, "Reset source 2", "source2"),
+            (merge, "Reset merge", "merge"),
         )
-        return form
+        for form, name, group in buttons:
+            button = QtWidgets.QPushButton(name)
+            form.addRow("", button)
+            scope.connect(button.clicked, partial(reset, group))
 
-    def _add_signal_group(self) -> None:
-        form = self._group("Signal processing")
+    def _add_signal_rows(self, form: QtWidgets.QFormLayout) -> None:
         self._add_field(
             form,
             "sg_window_mhz",
@@ -105,7 +124,7 @@ class TwoToneParameterPanel(QtWidgets.QWidget):
             "Threshold (σ)",
             f"Peak height cutoff on {signal}. This is another way to set NFA using "
             "the most recent test count for this source. Zero allows all heights.",
-            lambda text: self._edit_threshold(source, float(text)),
+            lambda text: self.set_threshold(source, float(text)),
         )
         self._add_field(
             form,
@@ -127,8 +146,7 @@ class TwoToneParameterPanel(QtWidgets.QWidget):
             ),
         )
 
-    def _add_source2_group(self) -> None:
-        form = self._group("Source 2 (S)")
+    def _add_source2_rows(self, form: QtWidgets.QFormLayout) -> None:
         self._add_peak_rows(form, 2)
         self._add_field(
             form,
@@ -163,8 +181,7 @@ class TwoToneParameterPanel(QtWidgets.QWidget):
             ),
         )
 
-    def _add_merge_group(self) -> None:
-        form = self._group("Merge")
+    def _add_merge_rows(self, form: QtWidgets.QFormLayout) -> None:
         self._add_field(
             form,
             "min_spacing_mhz",
@@ -236,7 +253,12 @@ class TwoToneParameterPanel(QtWidgets.QWidget):
         if result is not None:
             self._change_nfa(source, exponent_to_nfa(exponent, result.tests))
 
-    def _edit_threshold(self, source: _Source, threshold: float) -> None:
+    def set_threshold(self, source: _Source, threshold: float) -> None:
+        """Submit a noise-unit threshold for source 1 or 2 using its last test count.
+
+        Do nothing before the first detection. Raise ValueError if the
+        threshold cannot be represented as that source's NFA.
+        """
         result = self._source_detection(source)
         if result is not None:
             self._change_nfa(source, result.nfa_for_threshold(threshold))
@@ -276,7 +298,6 @@ class TwoToneParameterPanel(QtWidgets.QWidget):
     ) -> None:
         """Restore committed fields and use the last detection for measured values."""
         self._params, self._detection = params, detection
-        self.setEnabled(True)
         self._set_window(
             "sg_window_mhz",
             params.signal.sg_window_mhz,
@@ -290,11 +311,10 @@ class TwoToneParameterPanel(QtWidgets.QWidget):
         self._project_peaks(1)
         self._project_peaks(2)
         self._set_field("min_cell_amplitude", params.source2.min_cell_amplitude)
-        self._set_field(
-            "max_slope_mhz_per_trace",
-            params.source2.max_slope_mhz_per_trace,
-            placeholder="Auto",
-        )
+        slope = params.source2.max_slope_mhz_per_trace
+        if slope is None and detection is not None:
+            slope = detection.max_slope_points * self._bin_width_mhz
+        self._set_field("max_slope_mhz_per_trace", slope, significant_digits=6)
         self._set_field("clip", params.source2.clip)
         self._set_field("min_spacing_mhz", params.merge.min_spacing_mhz)
         self._set_field("extent_traces", params.merge.extent_traces)
@@ -322,7 +342,9 @@ class TwoToneParameterPanel(QtWidgets.QWidget):
         self._fields[f"{key}_threshold"].setEnabled(threshold is not None)
 
     def _set_window(self, key: str, value: float | None, points: int | None) -> None:
-        self._set_field(key, value, placeholder="Auto")
+        if value is None and points is not None:
+            value = points * self._bin_width_mhz
+        self._set_field(key, value, significant_digits=6)
         self._points[key].setText("— pts" if points is None else f"{points} pts")
 
     def _set_field(
@@ -332,18 +354,27 @@ class TwoToneParameterPanel(QtWidgets.QWidget):
         *,
         placeholder: str = "",
         exact: bool = False,
+        significant_digits: int = 8,
     ) -> None:
         field = self._fields[key]
         if value is None:
             text = ""
         elif isinstance(value, float) and not exact:
-            text = format(value, ".8g")
+            text = format(value, f".{significant_digits}g")
         else:
             text = str(value)
         with QtCore.QSignalBlocker(field):
             field.setPlaceholderText(placeholder)
             field.setText(text)
             field.setModified(False)
+
+
+def _form(group: QtWidgets.QGroupBox) -> QtWidgets.QFormLayout:
+    form = QtWidgets.QFormLayout(group)
+    form.setFieldGrowthPolicy(
+        QtWidgets.QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow
+    )
+    return form
 
 
 def _shown_threshold(result: SourceDetection | None, nfa: float) -> float | None:

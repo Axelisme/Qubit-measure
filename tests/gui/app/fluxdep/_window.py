@@ -12,23 +12,22 @@ from pathlib import Path
 from typing import Literal, TypeVar
 
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
-from qtpy.QtCore import QMetaObject, QPoint, QRect, Qt, QTimer
+from qtpy.QtCore import QMetaObject, QPoint, Qt, QTimer
 from qtpy.QtWidgets import (
     QApplication,
     QComboBox,
     QDialog,
     QFileDialog,
     QLabel,
-    QListWidget,
     QPushButton,
     QSlider,
     QStackedWidget,
-    QStyledItemDelegate,
-    QStyleOptionViewItem,
     QTabWidget,
     QWidget,
 )
 from zcu_tools.gui.app.fluxdep.ui.analyze_panel import AnalyzePanelWidget
+
+SPECTRUM_CHOICE = "fluxdep.spectrum.select"
 
 Page = Literal["spectra", "fit"]
 W = TypeVar("W", bound=QWidget)
@@ -46,47 +45,6 @@ def command(window: QWidget, name: str) -> QPushButton:
     found = window.findChild(QPushButton, name)
     assert found is not None, f"missing command {name!r}"
     return found
-
-
-def spectra_list(window: QWidget) -> QListWidget:
-    """The spectrum list on the Spectra page."""
-    found = window.findChild(QListWidget, "fluxdep.spectra")
-    assert found is not None, "missing spectrum list"
-    return found
-
-
-def list_labels(window: QWidget) -> list[str]:
-    """Visible row texts of the spectrum list, in display order."""
-    spectra = spectra_list(window)
-    items = [spectra.item(row) for row in range(spectra.count())]
-    return [item.text() for item in items if item is not None]
-
-
-def list_tooltips(window: QWidget) -> list[str]:
-    """Tooltips of the spectrum list rows, in display order."""
-    spectra = spectra_list(window)
-    items = [spectra.item(row) for row in range(spectra.count())]
-    return [item.toolTip() for item in items if item is not None]
-
-
-def drawn_row_text(window: QWidget, row: int, width: int) -> str:
-    """The text the spectrum list paints for row in a cell width pixels wide.
-
-    Painted line breaks (U+2028, the separator Qt's text layout breaks at)
-    are returned as "\\n".
-    """
-    spectra = spectra_list(window)
-    model = spectra.model()
-    assert model is not None
-    index = model.index(row, 0)
-    option = QStyleOptionViewItem()
-    option.initFrom(spectra)
-    option.widget = spectra
-    option.rect = QRect(0, 0, width, spectra.sizeHintForRow(row))
-    delegate = spectra.itemDelegateForIndex(index)
-    assert isinstance(delegate, QStyledItemDelegate), "missing list delegate"
-    delegate.initStyleOption(option, index)
-    return str(option.text).replace("\u2028", "\n")
 
 
 def project_label(window: QWidget) -> QLabel:

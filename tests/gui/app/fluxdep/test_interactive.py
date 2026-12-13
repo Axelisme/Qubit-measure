@@ -624,7 +624,7 @@ def test_twotone_reuse_kind_switch_and_terminal_publication(twotone_controller):
     assert changes == ["two"]
     assert owner.current_twotone_pick() is None
     with pytest.raises(FailedPreconditionError):
-        context.plugin.clear.execute(context.session, None)
+        context.plugin.erase_all.execute(context.session, None)
     with pytest.raises(FailedPreconditionError):
         owner.finish_twotone_pick()
 
@@ -640,7 +640,7 @@ def test_invalid_twotone_finish_keeps_context_editable(twotone_controller):
     assert owner.current_twotone_pick() is context
     assert not twotone_controller.state.spectrums["two"].points_completed
     context.session.undo()
-    context.plugin.clear.execute(context.session, None)
+    context.plugin.erase_all.execute(context.session, None)
     assert owner.finish_twotone_pick().result.dev_values.size == 0
 
 
@@ -651,7 +651,7 @@ def test_line_begin_closes_previous_twotone_input(twotone_controller):
     assert owner.current_line_pick() is line
     assert owner.current_twotone_pick() is None
     with pytest.raises(FailedPreconditionError):
-        old.plugin.clear.execute(old.session, None)
+        old.plugin.erase_all.execute(old.session, None)
 
 
 @pytest.mark.parametrize("condition", ["missing", "unaligned", "type", "disposed"])
@@ -696,7 +696,7 @@ def test_twotone_invalidation_closes_input_without_points(twotone_controller, ch
         owner.dispose()
     assert owner.current_twotone_pick() is None
     with pytest.raises(FailedPreconditionError):
-        context.plugin.clear.execute(context.session, None)
+        context.plugin.erase_all.execute(context.session, None)
     if "two" in ctrl.state.spectrums:
         assert not ctrl.state.spectrums["two"].points_completed
 
@@ -733,7 +733,7 @@ def test_twotone_publication_failure_does_not_reopen_input(twotone_controller):
             owner.finish_twotone_pick()
         assert owner.current_twotone_pick() is None
         with pytest.raises(FailedPreconditionError):
-            context.plugin.clear.execute(context.session, None)
+            context.plugin.erase_all.execute(context.session, None)
     finally:
         owner.dispose()
 

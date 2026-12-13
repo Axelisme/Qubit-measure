@@ -1,19 +1,17 @@
-"""Headless tests for the fluxdep-gui MainWindow shell.
-
-Drives the window through the Controller (not the user dialogs, which would
-block), and asserts the spectrum list reflects State.
-"""
+"""Verify the fluxdep MainWindow shell and its stage-driven editor."""
 
 from __future__ import annotations
 
+import os
 from dataclasses import replace
+from pathlib import Path
 
 import numpy as np
 import pytest
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.text import Text
 from PyQt6 import sip
-from qtpy.QtCore import QCoreApplication, QEvent
+from qtpy.QtCore import QCoreApplication, QEvent, Qt
 from zcu_tools.analysis.fluxdep.models import TransitionDict
 from zcu_tools.analysis.fluxdep.search import ParamBounds
 from zcu_tools.gui.app.fluxdep.controller import Controller
@@ -23,25 +21,22 @@ from zcu_tools.gui.app.fluxdep.ui.main_window import MainWindow
 
 from tests.gui._dialog_fakes import RecordingDialogPresenter
 from tests.gui._qt_waits import qt_until
+from tests.gui._user_input import ComponentDriver
 from tests.gui.app.fluxdep._search_result import (
     perfect_fit_result,
     synthetic_search_input,
 )
 from tests.gui.app.fluxdep._window import (
-    choose_file,
+    SPECTRUM_CHOICE,
     command,
     current_page,
     current_stage,
-    drawn_row_text,
     editor,
     fit_panel,
-    list_labels,
-    list_tooltips,
     pages,
     picker_button,
     project_label,
     show_page,
-    spectra_list,
     stage_button,
     stage_status,
 )
@@ -61,8 +56,113 @@ def window(qapp, ctrl):
     win.deleteLater()
 
 
-def test_window_builds_empty(window):
-    assert spectra_list(window).count() == 0
+_REMOVE = "fluxdep.spectrum.remove"
+_ALIGN = "fluxdep.stage.align"
+_SAMPLE = "fluxdep.stage.sample"
+
+
+@pytest.fixture
+def driver(window, qapp):
+    window.show()
+    qapp.processEvents()
+    return ComponentDriver(window)
+
+
+@pytest.fixture
+def spectrum_evidence(tmp_path):
+    return Path(os.environ.get("FLUXDEP_SPECTRUM_EVIDENCE", str(tmp_path)))
+
+
+def _add_spectrum(driver: ComponentDriver, path: Path, kind: str, evidence: Path):
+    driver.click("Add spectrum…")
+    dialog = driver.dialog("Load spectrum")
+    try:
+        dialog.screenshot(evidence / "load-dialog.png")
+        dialog.enter_text(value=str(path), object_name="load.file", commit=False)
+        dialog.press_key(Qt.Key.Key_Tab, object_name="load.file")
+        if kind == "TwoTone":
+            dialog.press_key(Qt.Key.Key_Down, "OneTone")
+            assert dialog.observe("TwoTone").visible
+        dialog.screenshot(evidence / "load-preview.png")
+        assert dialog.observe("OK").enabled
+    except Exception:
+        dialog.click("Cancel")
+        raise
+    dialog.click("OK")
+
+
+def _assert_editor_layout(driver: ComponentDriver) -> None:
+    editor_bounds = driver.observe(object_name="fluxdep.editor").bounds
+    assert editor_bounds is not None
+    assert driver.window_size().width() == 1100
+    assert 1070 <= editor_bounds[2] <= 1100
+    previous_x = -1
+    for name in (SPECTRUM_CHOICE, _REMOVE, _ALIGN, _SAMPLE):
+        bounds = driver.observe(object_name=name).bounds
+        assert bounds is not None
+        x, y, width, height = bounds
+        assert x > previous_x and y + height <= editor_bounds[1]
+        previous_x = x + width
+
+
+def test_spectrum_dropdown_loads_switches_and_removes_spectra(
+    driver, spectrum_hdf5, twotone_hdf5, spectrum_evidence
+):
+    evidence = spectrum_evidence / "workflow"
+    one, two = Path(spectrum_hdf5[0]), Path(twotone_hdf5)
+    one_draft = f"{one.name} — OneTone · loaded · 0 pts · align draft"
+    two_draft = f"{two.name} — TwoTone · aligned · 0 pts · sample draft"
+    assert driver.observe(object_name=SPECTRUM_CHOICE).visible
+    remove = driver.observe(object_name=_REMOVE)
+    assert remove.visible and not remove.enabled
+    assert not driver.observe(object_name=_ALIGN).visible
+    assert not driver.observe(object_name=_SAMPLE).visible
+    driver.screenshot(evidence / "01-empty.png")
+
+    _add_spectrum(driver, one, "OneTone", evidence / "02-add-one")
+    assert driver.observe(object_name=SPECTRUM_CHOICE).text == one_draft
+    assert driver.observe(object_name=_ALIGN).text == "1 Align · draft"
+    assert not driver.observe(object_name=_SAMPLE).enabled
+    _assert_editor_layout(driver)
+    driver.screenshot(evidence / "03-one-align.png")
+
+    _add_spectrum(driver, two, "TwoTone", evidence / "04-add-two")
+    assert driver.observe(object_name=SPECTRUM_CHOICE).text == (
+        f"{two.name} — TwoTone · loaded · 0 pts · align draft"
+    )
+    assert driver.observe("Conjugate Line").visible
+    driver.screenshot(evidence / "05-two-align.png")
+
+    driver.click("Finish")
+    finish = "fluxdep.picker.finish"
+    qt_until(lambda: driver.observe(object_name=finish).enabled, label="TwoTone ready")
+    assert driver.observe(object_name=SPECTRUM_CHOICE).text == two_draft
+    assert driver.observe(object_name=_SAMPLE).text == "2 Sample · draft"
+    _assert_editor_layout(driver)
+    driver.screenshot(evidence / "06-two-sample.png")
+
+    driver.click(object_name=SPECTRUM_CHOICE)
+    driver.screenshot(evidence / "07-spectrum-options.png")
+    driver.press_key(Qt.Key.Key_Escape)
+    driver.select_combo(one_draft, object_name=SPECTRUM_CHOICE)
+    assert driver.observe(object_name=SPECTRUM_CHOICE).text == one_draft
+    assert driver.observe("Conjugate Line").visible
+    driver.screenshot(evidence / "08-resume-one-align.png")
+
+    driver.click("Remove")
+    assert driver.observe(object_name=SPECTRUM_CHOICE).text == two_draft
+    assert driver.observe(object_name=_SAMPLE).text == "2 Sample · draft"
+    qt_until(
+        lambda: driver.observe(object_name=finish).enabled,
+        label="Resumed TwoTone ready",
+    )
+    driver.screenshot(evidence / "09-remove-one-resume-two.png")
+
+    driver.click("Remove")
+    assert not driver.observe(object_name=_REMOVE).enabled
+    assert driver.observe(object_name=SPECTRUM_CHOICE).visible
+    assert not driver.observe(object_name=_SAMPLE).visible
+    driver.screenshot(evidence / "10-remove-last.png")
 
 
 def test_interactive_delivery_skips_window_closed_during_emit(qapp, ctrl, caplog):
@@ -109,183 +209,87 @@ def test_project_label_names_the_project_after_setup(window, ctrl, fluxonium_ent
     assert project_label(window).text() == "Entry: synthetic / Q2"
 
 
-def test_load_refreshes_list(window, ctrl, spectrum_hdf5):
-    filepath, *_ = spectrum_hdf5
-    name = ctrl.load_spectrum(filepath, spec_type="OneTone")
-    # The literal name on one line, kind · stage · published points below it.
-    assert list_labels(window) == [f"{name}\nOneTone · loaded · 0 pts"]
-    assert list_tooltips(window) == [name]
+_LONG_NAME = "measurement_start_" + "long_directory_" * 8 + "flux_1534.hdf5"
 
 
-_LONG_NAME = "a_very_long_spectrum_name_from_a_nested_measurement_run_Q1_flux_1534.hdf5"
-
-
-@pytest.fixture
-def long_name_window(qapp, cross_controller):
-    """A shown 1200x800 window whose list holds a, empty and a long-named b."""
+def test_spectrum_choices_keep_selection_through_draft_and_filter_events(
+    qapp, cross_controller, spectrum_evidence
+):
     ctrl = cross_controller
     entry = ctrl.state.spectrums["b"]
     ctrl.remove_spectrum("b")
     ctrl.state.put_spectrum(replace(entry, name=_LONG_NAME))
+    ctrl.set_active_spectrum(None)
     win = MainWindow(ctrl)
-    win.resize(1200, 800)
     win.show()
-    qapp.processEvents()
-    yield win
-    win.close()
-    win.deleteLater()
-    qapp.processEvents()
+    driver = ComponentDriver(win)
+    evidence = spectrum_evidence / "captions"
+    long_caption = f"{_LONG_NAME} — TwoTone · sampled · 1 pts"
+    try:
+        assert driver.observe(object_name=SPECTRUM_CHOICE).enabled
+        assert not driver.observe(object_name=_ALIGN).visible
+        assert not driver.observe(object_name=_REMOVE).enabled
+        driver.screenshot(evidence / "01-unselected.png")
 
+        driver.click(object_name=SPECTRUM_CHOICE)
+        driver.screenshot(evidence / "02-long-name-option.png")
+        driver.press_key(Qt.Key.Key_Escape)
+        driver.select_combo(long_caption, object_name=SPECTRUM_CHOICE)
+        assert driver.observe(object_name=SPECTRUM_CHOICE).tooltip == _LONG_NAME
+        assert driver.observe(object_name=_ALIGN).checked is False
+        assert driver.observe(object_name=_SAMPLE).checked is False
+        driver.screenshot(evidence / "03-long-name-selected.png")
 
-def test_list_rows_put_the_name_above_its_details(long_name_window, cross_controller):
-    win = long_name_window
-    ctrl = cross_controller
-    ctrl.interactive.begin_line_pick(_LONG_NAME)
-    ctrl.set_selection(np.array([True, False, True, True]))
-    assert list_labels(win) == [
-        "a\nTwoTone · sampled · 3 pts · 1 excluded",
-        "empty\nTwoTone · sampled · 0 pts",
-        f"{_LONG_NAME}\nTwoTone · sampled · 1 pts · align draft",
-    ]
-    assert list_tooltips(win) == ["a", "empty", _LONG_NAME]
-    spectra = spectra_list(win)
-    assert spectra.sizeHintForRow(0) >= 2 * spectra.fontMetrics().lineSpacing(), (
-        "each row must be two text lines tall"
-    )
-    # A name wider than its cell is drawn elided in the middle; details stay whole.
-    first, details = drawn_row_text(win, 2, 220).split("\n")
-    head, ellipsis, tail = first.partition("…")
-    assert ellipsis and head and tail
-    assert _LONG_NAME.startswith(head) and _LONG_NAME.endswith(tail)
-    assert details == "TwoTone · sampled · 1 pts · align draft"
-    assert drawn_row_text(win, 0, 220) == "a\nTwoTone · sampled · 3 pts · 1 excluded"
+        driver.click(object_name=_ALIGN)
+        assert driver.observe(object_name=SPECTRUM_CHOICE).text == (
+            f"{long_caption} · align draft"
+        )
+        driver.screenshot(evidence / "04-align-draft.png")
 
+        # Publish a Filter result through its app seam while Spectra is visible.
+        # The joint cloud is a (3 points), empty, then the long name (1 point).
+        ctrl.set_selection(np.array([True, False, True, True]))
+        assert driver.observe(object_name=SPECTRUM_CHOICE).text == (
+            f"{long_caption} · align draft"
+        )
+        driver.select_combo(
+            "a — TwoTone · sampled · 3 pts · 1 excluded",
+            object_name=SPECTRUM_CHOICE,
+        )
+        assert driver.observe(object_name=SPECTRUM_CHOICE).text == (
+            "a — TwoTone · sampled · 3 pts · 1 excluded"
+        )
+        driver.screenshot(evidence / "05-filter-excluded.png")
 
-def test_list_never_scrolls_sideways(qapp, long_name_window):
-    scrollbar = spectra_list(long_name_window).horizontalScrollBar()
-    assert scrollbar is not None
-    for width in (1200, 700):
-        long_name_window.resize(width, 800)
+        draft_caption = f"{long_caption} · align draft"
+        driver.select_combo(draft_caption, object_name=SPECTRUM_CHOICE)
+        assert driver.observe(object_name=SPECTRUM_CHOICE).text == draft_caption
+        driver.screenshot(evidence / "06-draft-reopened.png")
+        driver.click("Finish")
+        assert driver.observe(object_name=SPECTRUM_CHOICE).text == long_caption
+        driver.screenshot(evidence / "07-draft-finished.png")
+    finally:
+        win.close()
+        win.deleteLater()
         qapp.processEvents()
-        assert not scrollbar.isVisible()
 
 
-def test_stage_marker_updates_on_alignment(window, ctrl, spectrum_hdf5):
-    filepath, *_ = spectrum_hdf5
-    name = ctrl.load_spectrum(filepath, spec_type="OneTone")
-    ctrl.set_alignment(name, flux_half=0.0, flux_int=1.0)
-    assert "aligned" in list_labels(window)[0]
-    ctrl.set_points(name, np.array([0.0, 1.0]), np.array([5.0, 5.1]))
-    label = list_labels(window)[0]
-    assert "sampled" in label and "2 pts" in label
-
-
-def test_list_row_pending_matches_spectrum_list_for_a_spectrum_named_selection(
+def test_global_filter_draft_does_not_mark_spectrum_named_selection(
     qapp, cross_controller
 ):
-    # "selection" also addresses the global Filter draft; the row must report
-    # the same pending kind as spectrum.list, which attributes it to no spectrum.
     ctrl = cross_controller
     entry = ctrl.state.spectrums["b"]
     ctrl.remove_spectrum("b")
     ctrl.state.put_spectrum(replace(entry, name="selection"))
+    ctrl.set_active_spectrum("selection")
     win = MainWindow(ctrl)
-    try:
-        ctrl.interactive.begin_cross_selection()
-        rows = dict(zip(ctrl.list_spectrums(), list_labels(win), strict=True))
-        assert "sampled" in rows["selection"]
-        assert not any("draft" in label for label in rows.values())
-    finally:
-        win.close()
-        win.deleteLater()
-        qapp.processEvents()
-
-
-def test_list_rows_show_pending_draft_and_filter_exclusions(qapp, cross_controller):
-    ctrl = cross_controller
-    win = MainWindow(ctrl)
-    try:
-        assert not any("draft" in label for label in list_labels(win))
-        assert not any("excluded" in label for label in list_labels(win))
-        ctrl.interactive.begin_line_pick("b")
-        rows = dict(zip(ctrl.list_spectrums(), list_labels(win), strict=True))
-        assert "align draft" in rows["b"]
-        assert "draft" not in rows["a"]
-        ctrl.interactive.cancel("b")
-        ctrl.interactive.begin_sample_pick("a")
-        rows = dict(zip(ctrl.list_spectrums(), list_labels(win), strict=True))
-        assert "sample draft" in rows["a"]
-        ctrl.interactive.cancel("a")
-        # Joint cloud order is a (3 points), empty, b (1 point).
-        ctrl.set_selection(np.array([True, False, True, True]))
-        rows = dict(zip(ctrl.list_spectrums(), list_labels(win), strict=True))
-        assert "1 excluded" in rows["a"] and "3 pts" in rows["a"]
-        assert "excluded" not in rows["b"]
-        assert not any("draft" in label for label in rows.values())
-    finally:
-        win.close()
-        win.deleteLater()
-        qapp.processEvents()
-
-
-def test_remove_updates_list(window, ctrl, spectrum_hdf5):
-    filepath, *_ = spectrum_hdf5
-    name = ctrl.load_spectrum(filepath, spec_type="OneTone")
-    ctrl.remove_spectrum(name)
-    assert list_labels(window) == []
-
-
-def test_selecting_list_item_sets_active(window, ctrl, spectrum_hdf5):
-    filepath, *_ = spectrum_hdf5
-    name = ctrl.load_spectrum(filepath, spec_type="OneTone")
-    spectra_list(window).setCurrentRow(0)  # emits currentItemChanged
-    assert ctrl.state.active_spectrum == name
-
-
-# --- editing-area stage switching ------------------------------------------
-
-
-def test_picking_from_list_shows_the_published_preview_first(
-    window, ctrl, spectrum_hdf5
-):
-    from zcu_tools.gui.app.fluxdep.ui.interactive.line_picker import LinePickerWidget
-    from zcu_tools.gui.app.fluxdep.ui.interactive.result_preview import (
-        ResultPreviewWidget,
-    )
-
-    filepath, *_ = spectrum_hdf5
-    name = ctrl.load_spectrum(filepath, spec_type="OneTone")
-    # Picking a spectrum only shows it; a stage click is the intent to edit.
-    spectra_list(window).setCurrentRow(0)
-    assert ctrl.state.active_spectrum == name
-    assert isinstance(editor(window), ResultPreviewWidget)
-    assert ctrl.interactive.inspect(name) is None
-    assert current_stage(window) is None
-    stage_button(window, "align").click()
-    assert isinstance(editor(window), LinePickerWidget)
-    assert ctrl.interactive.current_line_pick(name) is not None
-    assert current_stage(window) == "align"
-
-
-def test_stage_bar_runs_align_then_sample_above_the_editing_area(
-    qapp, cross_controller
-):
-    from qtpy.QtCore import QPoint
-    from qtpy.QtWidgets import QStackedWidget
-
-    win = MainWindow(cross_controller)
-    win.resize(1200, 800)
     win.show()
-    qapp.processEvents()
     try:
-        area = win.findChild(QStackedWidget, "fluxdep.editor")
-        assert area is not None
-        area_top = area.mapTo(win, QPoint(0, 0)).y()
-        align = stage_button(win, "align").mapTo(win, QPoint(0, 0))
-        sample = stage_button(win, "sample").mapTo(win, QPoint(0, 0))
-        assert align.y() < area_top and sample.y() < area_top
-        assert align.y() == sample.y() and align.x() < sample.x()
-        assert stage_button(win, "align").isVisible()
+        driver = ComponentDriver(win)
+        ctrl.interactive.begin_cross_selection()
+        assert driver.observe(object_name=SPECTRUM_CHOICE).text == (
+            "selection — TwoTone · sampled · 1 pts"
+        )
     finally:
         win.close()
         win.deleteLater()
@@ -389,7 +393,9 @@ def test_unaligned_spectrum_opens_only_the_align_stage(window, ctrl, spectrum_hd
     assert ctrl.interactive.current_line_pick(name) is not None
 
 
-def test_stage_realign_opens_a_draft_without_unpublishing(window, ctrl, spectrum_hdf5):
+def test_stage_realign_opens_a_draft_without_unpublishing(
+    window, driver, ctrl, spectrum_hdf5
+):
     from zcu_tools.gui.app.fluxdep.ui.interactive.line_picker import LinePickerWidget
 
     name = _sampled_onetone(ctrl, spectrum_hdf5)
@@ -398,14 +404,15 @@ def test_stage_realign_opens_a_draft_without_unpublishing(window, ctrl, spectrum
     assert isinstance(picker, LinePickerWidget)
     entry = ctrl.state.spectrums[name]
     assert entry.aligned and entry.points_completed and entry.point_count == 2
-    label = list_labels(window)[0]
-    assert "sampled" in label and "align draft" in label
+    assert driver.observe(object_name=SPECTRUM_CHOICE).text == (
+        f"{name} — OneTone · sampled · 2 pts · align draft"
+    )
     # Re-aligning an aligned spectrum can still move on to sampling.
     assert stage_button(window, "sample").isEnabled()
 
 
 def test_stage_sample_opens_sampling_and_keeps_points_until_finish(
-    window, ctrl, spectrum_hdf5
+    window, driver, ctrl, spectrum_hdf5
 ):
     from zcu_tools.gui.app.fluxdep.ui.interactive.onetone import OneToneWidget
 
@@ -414,42 +421,9 @@ def test_stage_sample_opens_sampling_and_keeps_points_until_finish(
     assert isinstance(editor(window), OneToneWidget)
     entry = ctrl.state.spectrums[name]
     assert entry.points_completed and entry.point_count == 2
-    assert "sample draft" in list_labels(window)[0]
-
-
-def test_gui_add_opens_line_picker_for_the_loaded_spectrum(qapp, spectrum_hdf5):
-    from qtpy.QtWidgets import QApplication, QDialogButtonBox, QPushButton
-    from zcu_tools.gui.app.fluxdep.ui.interactive.line_picker import LinePickerWidget
-
-    ctrl = Controller(FluxDepState())
-    win = MainWindow(ctrl)
-    win.show()
-    try:
-        command(win, "fluxdep.spectrum.add").click()
-        dialog = QApplication.activeModalWidget()
-        assert dialog is not None
-        browse = next(
-            b for b in dialog.findChildren(QPushButton) if b.text() == "Browse…"
-        )
-        choose_file(spectrum_hdf5[0], browse.click)
-        box = dialog.findChild(QDialogButtonBox)
-        assert box is not None
-        ok = box.button(QDialogButtonBox.StandardButton.Ok)
-        assert ok is not None and ok.isEnabled()
-        ok.click()
-        name = ctrl.state.active_spectrum
-        assert name is not None
-        picker = editor(win)
-        assert isinstance(picker, LinePickerWidget)
-        active = ctrl.interactive.inspect(name)
-        assert active is not None and active.kind == "line"
-        assert current_page(win) == "spectra"
-        # An unaligned spectrum has no sampling step to switch to yet.
-        assert not stage_button(win, "sample").isEnabled()
-    finally:
-        win.close()
-        win.deleteLater()
-        qapp.processEvents()
+    assert driver.observe(object_name=SPECTRUM_CHOICE).text == (
+        f"{name} — OneTone · sampled · 2 pts · sample draft"
+    )
 
 
 def test_realign_from_sample_draft_confirms_and_cancel_keeps_draft(
@@ -548,6 +522,9 @@ def test_empty_finish_advances_preview_and_reselect_can_finish_again(
     ctrl = onetone_controller if kind == "OneTone" else twotone_controller
     name = "one" if kind == "OneTone" else "two"
     win = MainWindow(ctrl)
+    win.show()
+    driver = ComponentDriver(win)
+    caption = f"{name} — {kind} · sampled · 0 pts"
     try:
         for attempt in range(2):
             shown = editor(win)
@@ -559,7 +536,7 @@ def test_empty_finish_advances_preview_and_reselect_can_finish_again(
             if kind == "OneTone":
                 context.plugin.set_threshold.execute(context.session, 5.0)
             else:
-                context.plugin.clear.execute(context.session, None)
+                context.plugin.erase_all.execute(context.session, None)
             finish = picker_button(shown, "finish")
             if kind == "TwoTone":
                 qt_until(finish.isEnabled, label="latest TwoTone preview")
@@ -568,11 +545,13 @@ def test_empty_finish_advances_preview_and_reselect_can_finish_again(
             assert entry.points_completed and entry.point_count == 0
             preview = editor(win)
             assert isinstance(preview, ResultPreviewWidget)
-            assert "sampled" in list_labels(win)[0]
+            assert driver.observe(object_name=SPECTRUM_CHOICE).text == caption
             if attempt == 0:
                 stage_button(win, "sample").click()
                 assert ctrl.state.spectrums[name].points_completed
-                assert "sample draft" in list_labels(win)[0]
+                assert driver.observe(object_name=SPECTRUM_CHOICE).text == (
+                    f"{caption} · sample draft"
+                )
                 assert not isinstance(editor(win), ResultPreviewWidget)
         preview = editor(win)
         assert isinstance(preview, ResultPreviewWidget)
@@ -580,8 +559,9 @@ def test_empty_finish_advances_preview_and_reselect_can_finish_again(
         assert isinstance(editor(win), LinePickerWidget)
         assert ctrl.state.spectrums[name].aligned
         assert ctrl.state.spectrums[name].points_completed
-        label = list_labels(win)[0]
-        assert "sampled" in label and "align draft" in label
+        assert driver.observe(object_name=SPECTRUM_CHOICE).text == (
+            f"{caption} · align draft"
+        )
         picker_button(editor(win), "finish").click()
         assert isinstance(editor(win), ResultPreviewWidget)
         assert ctrl.state.spectrums[name].point_count == 0
@@ -736,8 +716,10 @@ def test_spectrum_work_does_not_replace_the_fit_page(
         assert fit_panel(win) is panel and panel.current_tab == "search"
 
         show_page(win, "spectra")
-        spectra_list(win).setCurrentRow(0)
-        assert ctrl.state.active_spectrum == "a"
+        driver = ComponentDriver(win)
+        caption = "a — TwoTone · sampled · 3 pts"
+        driver.select_combo(caption, object_name=SPECTRUM_CHOICE)
+        assert driver.observe(object_name=SPECTRUM_CHOICE).text == caption
         assert fit_panel(win) is panel
         show_page(win, "fit")
         assert fit_panel(win) is panel and panel.current_tab == "search"

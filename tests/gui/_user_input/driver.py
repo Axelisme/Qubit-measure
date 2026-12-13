@@ -21,7 +21,6 @@ from PyQt6.QtWidgets import (
     QListWidget,
     QListWidgetItem,
     QMenu,
-    QScrollArea,
     QSplitter,
     QStyle,
     QStyleOptionButton,
@@ -153,24 +152,44 @@ class ComponentDriver:
 
     def hold_at(
         self, x: int, y: int, *, button: Qt.MouseButton = Qt.MouseButton.LeftButton
-    ) -> AbstractContextManager[None]:
-        """Hold at global logical coordinates and release on exit, even on error."""
+    ) -> AbstractContextManager[Callable[[tuple[int, int]], None]]:
+        """Press at global logical (x, y) and release on exit, even on error.
+
+        The yielded callback moves the held button to another global logical
+        point. Moves go to the same widget; unavailable initial targets are no-ops.
+        """
         return input.hold_at(self._window, QPoint(x, y), button=button)
 
-    def drag_at(self, start: tuple[int, int], end: tuple[int, int]) -> None:
-        """Left-drag between global logical points on one usable target."""
-        input.drag_at(self._window, QPoint(*start), QPoint(*end))
+    def drag_at(
+        self,
+        start: tuple[int, int],
+        end: tuple[int, int],
+        *,
+        button: Qt.MouseButton = Qt.MouseButton.LeftButton,
+        modifiers: Qt.KeyboardModifier = Qt.KeyboardModifier.NoModifier,
+    ) -> None:
+        """Drag between global logical points with the given button and modifiers."""
+        input.drag_at(
+            self._window,
+            QPoint(*start),
+            QPoint(*end),
+            button=button,
+            modifiers=modifiers,
+        )
+
+    def wheel_at(
+        self,
+        point: tuple[int, int],
+        *,
+        steps: int,
+        modifiers: Qt.KeyboardModifier = Qt.KeyboardModifier.NoModifier,
+    ) -> None:
+        """Scroll at a global logical point; positive steps roll the wheel up."""
+        input.wheel_at(self._window, QPoint(*point), steps=steps, modifiers=modifiers)
 
     def window_size(self) -> QSize:
-        """Read the shown window's client width/height in device-independent pixels.
-
-        Return a detached QSize value, excluding the native window frame.
-        A hidden window raises LookupError rather than supplying unseen geometry.
-        This is an observation only; it never resizes the window.
-        """
-        if not is_live_widget(self._window) or not self._window.isVisible():
-            raise LookupError("window is not visible")
-        return self._window.size()
+        """Read logical client size (no frame); raise LookupError if hidden."""
+        return observing.window_size(self._window)
 
     def observe(
         self, text: str | None = None, *, object_name: str | None = None
@@ -917,40 +936,23 @@ class ComponentDriver:
         return observing.dialogs(self._window)
 
     def scroll_area(self, *, object_name: str) -> ScrollObservation:
-        """Read a scroll area's visible scrollbar and content viewport size."""
-        widget = self._find(None, object_name)
-        if not isinstance(widget, QScrollArea):
-            raise TypeError(f"{object_name!r} is not a QScrollArea")
-        if not on_screen(widget):
-            return ScrollObservation(vertical_scrollable=False, viewport_size=None)
-        bar = widget.verticalScrollBar()
-        viewport = widget.viewport()
-        # A viewport filled by its content can have an empty visibleRegion.
-        viewport_size = (
-            (viewport.width(), viewport.height())
-            if viewport is not None
-            and is_live_widget(viewport)
-            and viewport.isVisible()
-            else None
-        )
-        return ScrollObservation(
-            bar is not None and on_screen(bar) and bar.maximum() > bar.minimum(),
-            viewport_size,
-        )
+        """Read visible scrollbar and viewport size; raise TypeError for other widgets."""
+        return observing.scroll_area(self._find(None, object_name))
 
     def legends(self) -> LegendObservation:
         """Read visible artist text only from visible matplotlib figure canvases."""
 
         return observing.legends(self._window)
 
-    def plots(self) -> PlotObservation:
-        """Read labels and visible stroked curves from shown matplotlib canvases.
+    def plot_marker_count(self, *, object_name: str) -> int:
+        """Count visible scatter marks in the named canvas's only visible axes.
 
-        Hidden axes/canvases, transparent lines, empty paths and paths outside
-        the displayed axes do not count. Counts describe public rendered artists,
-        not acquisition results; use a PNG to review appearance and occlusion.
+        Raises LookupError if the canvas is hidden or the axes is not unique.
         """
+        return observing.plot_marker_count(self._find(None, object_name))
 
+    def plots(self) -> PlotObservation:
+        """Read axis labels, limits and visible stroked-curve counts."""
         return observing.plots(self._window)
 
     def plot_point(
@@ -964,13 +966,19 @@ class ComponentDriver:
         """
         return observing.plot_point(self._window, x, y, object_name=object_name)
 
-    def plot_label_bounds(self) -> tuple[PlotLabelBoundsObservation, ...]:
-        """Read renderer bounds for nonempty visible ylabels on shown canvases.
+    def plot_pointer_at(
+        self, point: tuple[int, int], *, object_name: str
+    ) -> tuple[float, float]:
+        """Move to a global logical point and read the named canvas's event data.
 
-        Call after a screenshot or Qt paint has rendered the current geometry.
-        Coordinates share the canvas renderer's pixel space, not screen pixels.
+        Raises LookupError if the point cannot be reached or the pointer event
+        has no plot data coordinates. Does not press any mouse buttons.
         """
+        widget = self._find(None, object_name)
+        return observing.plot_pointer_at(widget, QPoint(*point))
 
+    def plot_label_bounds(self) -> tuple[PlotLabelBoundsObservation, ...]:
+        """Read visible ylabel bounds in canvas pixels, after current geometry is painted."""
         return observing.plot_label_bounds(self._window)
 
     def screenshot(self, path: Path) -> Path:
@@ -978,7 +986,7 @@ class ComponentDriver:
 
         Visible dialogs are grabbed separately beside it as ``<stem>-dialog-N.png``
         because top-level dialog windows are not included in QWidget.grab().
-        Owned top-level main windows are saved as ``<stem>-window-N.png``.
+        Owned top-level main windows and floating docks use ``<stem>-window-N.png``.
         The active visible popup belonging to this window is saved separately as
         ``<stem>-popup.png``. Other windows' popups are never captured.
         Raises OSError if Qt cannot save any image.

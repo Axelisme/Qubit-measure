@@ -32,36 +32,18 @@ _DEFAULT_PARAMS = TwoToneDetectorParams()
 
 
 @dataclass(frozen=True)
-class TwoTonePickChange:
-    """Bounded before-image and brush geometry for the latest analysis mutation.
-
-    mask is the prior boolean device-major selection; params holds the prior
-    detector settings. vertices is empty for
-    settings/fill mutations, otherwise the most recent native-axis stroke.
-    width is that stroke's normalized radius, or zero without stroke geometry.
-    """
-
-    mask: NDArray[np.bool_]
-    params: TwoToneDetectorParams
-    vertices: tuple[BrushPoint, ...] = ()
-    width: float = 0.0
-
-
-@dataclass(frozen=True)
 class TwoTonePickState:
     """Complete detached selection and tools for one captured TwoTone spectrum.
 
     mask has shape (N_device,N_frequency), dtype bool; True keeps a point.
     params controls full-spectrum detection. width is a normalized radius in
-    [0,0.1], mode is select/erase. last_change is the bounded before-image for
-    rendering the latest analysis mutation, or None before the first mutation.
+    [0,0.1], mode is select/erase.
     """
 
     mask: NDArray[np.bool_]
     params: TwoToneDetectorParams = _DEFAULT_PARAMS
     width: float = 0.05
     mode: BrushMode = "erase"
-    last_change: TwoTonePickChange | None = None
 
 
 @dataclass(frozen=True)
@@ -78,17 +60,12 @@ class TwoTonePickResult:
 
 @dataclass(frozen=True)
 class TwoTonePickView:
-    """Detached projection of one exact captured state and its latest change.
+    """Detached projection of one exact captured state.
 
     state is the projected snapshot; result is its visible points. detection
     holds the unmasked detector output, including both backgrounds and applied
     criteria. hidden_points counts merged points outside the selection;
     erased_cells counts all cells outside it.
-    added_points/removed_points are float (N,2) arrays with device/GHz columns.
-    mask_added/mask_removed count cells changed against the comparison mask.
-    stroke_vertices/stroke_width describe the applicable latest gesture in
-    native axes/normalized radius, or empty/zero without a matching stroke.
-    Without last_change or explicit previous state, changes are empty/zero.
     """
 
     state: TwoTonePickState
@@ -96,12 +73,6 @@ class TwoTonePickView:
     detection: TwoToneDetection
     hidden_points: int
     erased_cells: int
-    added_points: NDArray[np.float64]
-    removed_points: NDArray[np.float64]
-    mask_added: int
-    mask_removed: int
-    stroke_vertices: tuple[BrushPoint, ...] = ()
-    stroke_width: float = 0.0
 
 
 def nfa_to_exponent(nfa: float) -> float:
@@ -159,20 +130,18 @@ def set_twotone_settings(
 ) -> TwoTonePickState:
     """Replace all detector params without changing the selection or tools.
 
-    Return detached state with a bounded before-image. ValueError rejects an
-    invalid mask, brush or detector parameters. No detection runs.
+    Return detached state. ValueError rejects an invalid mask, brush or
+    detector parameters. No detection runs.
     """
     _validate_state(inputs, state)
     validate_twotone_params(inputs, params)
-    return replace(
-        state, mask=state.mask.copy(), params=params, last_change=_before_image(state)
-    )
+    return replace(state, mask=state.mask.copy(), params=params)
 
 
 def set_twotone_tool(
     inputs: TwoToneInputs, state: TwoTonePickState, params: BrushTool
 ) -> TwoTonePickState:
-    """Return detached tools while retaining last_change; ValueError rejects invalid input."""
+    """Return a detached state with updated tools; invalid input raises ValueError."""
     _validate_state(inputs, state)
     if params.width is None and params.mode is None:
         raise ValueError("tool must provide width or mode")
@@ -188,7 +157,7 @@ def set_twotone_tool(
 def stroke_twotone_state(
     inputs: TwoToneInputs, state: TwoTonePickState, params: BrushStroke
 ) -> TwoTonePickState:
-    """Paint once via apply_mask_stroke, update tools and record the before-image.
+    """Paint the selection once and update the tools used for the stroke.
 
     Validate the complete sampling budget before painting. Return detached
     state; ValueError leaves state/inputs unchanged for every invalid gesture.
@@ -207,18 +176,13 @@ def stroke_twotone_state(
         params.width,
         select=params.mode == "select",
     )
-    return replace(
-        candidate,
-        last_change=replace(
-            _before_image(state), vertices=tuple(params.vertices), width=params.width
-        ),
-    )
+    return candidate
 
 
 def fill_twotone_state(
     inputs: TwoToneInputs, state: TwoTonePickState, *, select: bool
 ) -> TwoTonePickState:
-    """Return filled/cleared mask with prior selection recorded, retaining tools.
+    """Return a detached state with a filled or cleared mask, retaining tools.
 
     select=True fills, False clears. ValueError rejects invalid state or a
     non-bool select value; caller-owned state and arrays are unchanged.
@@ -228,7 +192,7 @@ def fill_twotone_state(
         raise ValueError("select must be a bool")
     candidate = deepcopy(state)
     candidate.mask.fill(select)
-    return replace(candidate, last_change=_before_image(state))
+    return candidate
 
 
 def analyze_twotone_pick(
@@ -274,75 +238,22 @@ def _selected_points(
 
 
 def project_twotone_pick(
-    inputs: TwoToneInputs,
-    state: TwoTonePickState,
-    *,
-    previous: TwoTonePickState | None = None,
+    inputs: TwoToneInputs, state: TwoTonePickState
 ) -> TwoTonePickView:
-    """Compute exact result and positional/mask changes from previous or last_change.
+    """Detect on the full spectrum and project the selection in the given state.
 
-    An explicit previous snapshot overrides the stored before-image, including
-    for Undo feedback. Keep gesture geometry only if last_change matches that
-    before-image. Preserve added/removed counts separately and exact state.
-    ValueError rejects invalid snapshots. This query never creates history.
-    The current settings run last so a subsequent Finish can reuse the stages.
+    Return the detached snapshot, detection, visible points, and counts of
+    hidden points and erased cells. Invalid inputs or state raise ValueError.
     """
     _validate_state(inputs, state)
-    change = state.last_change
-    if previous is None and change is not None:
-        previous = replace(
-            state,
-            mask=change.mask,
-            params=change.params,
-            last_change=None,
-        )
-    prior = None
-    if previous is not None:
-        _validate_state(inputs, previous)
-        if previous.params != state.params:
-            prior = analyze_twotone_pick(inputs, previous)
     detection = detect_twotone(inputs, state.params)
     result = _selected_points(detection, state.mask)
-    added = np.empty((0, 2), dtype=np.float64)
-    removed = np.empty((0, 2), dtype=np.float64)
-    mask_added = mask_removed = 0
-    vertices: tuple[BrushPoint, ...] = ()
-    width = 0.0
-    if previous is not None:
-        if prior is None:
-            prior = _selected_points(detection, previous.mask)
-        current_points = list(
-            zip(result.dev_values.tolist(), result.freqs.tolist(), strict=True)
-        )
-        prior_points = list(
-            zip(prior.dev_values.tolist(), prior.freqs.tolist(), strict=True)
-        )
-        current_set, prior_set = set(current_points), set(prior_points)
-        added = np.array(
-            [p for p in current_points if p not in prior_set], dtype=np.float64
-        ).reshape(-1, 2)
-        removed = np.array(
-            [p for p in prior_points if p not in current_set], dtype=np.float64
-        ).reshape(-1, 2)
-        mask_added = int(np.count_nonzero(state.mask & ~previous.mask))
-        mask_removed = int(np.count_nonzero(previous.mask & ~state.mask))
-        if change is not None and (
-            np.array_equal(change.mask, previous.mask)
-            and change.params == previous.params
-        ):
-            vertices, width = change.vertices, change.width
     return TwoTonePickView(
         state=deepcopy(state),
         result=result,
         detection=detection,
         hidden_points=int(detection.points[0].size - result.dev_values.size),
         erased_cells=int(state.mask.size - np.count_nonzero(state.mask)),
-        added_points=added,
-        removed_points=removed,
-        mask_added=mask_added,
-        mask_removed=mask_removed,
-        stroke_vertices=vertices,
-        stroke_width=width,
     )
 
 
@@ -374,21 +285,11 @@ def _finite_coordinate(value: object, name: str) -> None:
 
 
 def _validate_state(inputs: TwoToneInputs, state: TwoTonePickState) -> None:
-    def validate_mask(mask: NDArray[np.bool_]) -> None:
-        if mask.dtype != np.bool_ or mask.shape != inputs.spectrum.signals.shape:
-            raise ValueError("mask must be boolean and match signals shape")
-
-    validate_mask(state.mask)
+    if (
+        state.mask.dtype != np.bool_
+        or state.mask.shape != inputs.spectrum.signals.shape
+    ):
+        raise ValueError("mask must be boolean and match signals shape")
     _number(state.width, "width", BRUSH_WIDTH_MIN, BRUSH_WIDTH_MAX)
     if state.mode not in ("select", "erase"):
         raise ValueError("mode must be select or erase")
-    if state.last_change is not None:
-        change = state.last_change
-        validate_mask(change.mask)
-        _number(change.width, "width", BRUSH_WIDTH_MIN, BRUSH_WIDTH_MAX)
-        if change.vertices:
-            _validate_vertices(change.vertices)
-
-
-def _before_image(state: TwoTonePickState) -> TwoTonePickChange:
-    return TwoTonePickChange(state.mask.copy(), state.params)

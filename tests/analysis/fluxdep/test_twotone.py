@@ -10,7 +10,6 @@ from zcu_tools.analysis.fluxdep.line_state import FluxPickInputs
 from zcu_tools.analysis.fluxdep.stroke import BrushPoint, BrushStroke
 from zcu_tools.analysis.fluxdep.twotone import (
     analyze_twotone_pick,
-    fill_twotone_state,
     make_twotone_state,
     project_twotone_pick,
     stroke_twotone_state,
@@ -87,44 +86,6 @@ def test_inputs_reject_invalid_raw_data(invalid: str) -> None:
         signals[0, 0] = float(invalid)
     with pytest.raises(ValueError, match="signals"):
         TwoToneInputs(FluxPickInputs(signals, devs, freqs))
-
-
-def test_projection_reports_added_and_removed_positions(
-    spectrum: FluxPickInputs,
-) -> None:
-    inputs = TwoToneInputs(spectrum)
-    seed = make_twotone_state(inputs)
-    before_mask = np.tile(spectrum.freqs < 4.12, (spectrum.dev_values.size, 1))
-    after_mask = ~before_mask
-    before, after = replace(seed, mask=before_mask), replace(seed, mask=after_mask)
-
-    view = project_twotone_pick(inputs, after, previous=before)
-
-    assert view.added_points.shape[0] >= spectrum.dev_values.size
-    assert view.removed_points.shape[0] >= spectrum.dev_values.size
-    assert np.all(view.added_points[:, 1] >= 4.12)
-    assert np.all(view.removed_points[:, 1] < 4.12)
-    assert view.mask_added == after_mask.sum()
-    assert view.mask_removed == before_mask.sum()
-    assert view.erased_cells == before_mask.sum()
-    assert view.hidden_points == view.removed_points.shape[0]
-    np.testing.assert_array_equal(after.mask, after_mask)
-
-
-def test_explicit_previous_snapshot_projects_inverse_undo_change(
-    spectrum: FluxPickInputs,
-) -> None:
-    inputs = TwoToneInputs(spectrum)
-    restored = make_twotone_state(inputs)
-    cleared = fill_twotone_state(inputs, restored, select=False)
-    view = project_twotone_pick(inputs, restored, previous=cleared)
-    assert view.state.last_change is None
-    assert view.result.dev_values.size > 0
-    assert view.added_points.shape[0] == view.result.dev_values.size
-    assert view.removed_points.shape == (0, 2)
-    assert view.mask_added == restored.mask.size
-    assert view.mask_removed == 0
-    assert view.stroke_vertices == ()
 
 
 def test_erasing_a_winner_does_not_revive_a_merged_out_source2_point() -> None:
