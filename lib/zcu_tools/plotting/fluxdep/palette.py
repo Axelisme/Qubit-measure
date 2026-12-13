@@ -24,6 +24,9 @@ DROPPED_COLOR = "#707070"
 BRUSH_COLOR = "#56B4E9"
 TWOTONE_SOURCE1_COLOR = "#f47230"
 TWOTONE_SOURCE2_COLOR = "#257de0"
+# TwoTone uses a filled erase cursor and an outlined select cursor.
+TWOTONE_ERASE_COLOR = "#d62728"
+TWOTONE_SELECT_COLOR = "#1565c0"
 
 # The eight Okabe–Ito colours, ordered for model transitions on a gray_r
 # background: the strongest contrasts first, yellow and black (weakest on

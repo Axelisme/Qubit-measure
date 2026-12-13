@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
 from pathlib import Path
+from typing import Literal
 
 import numpy as np
 import pytest
-from qtpy.QtCore import Qt
 from zcu_tools.gui.app.analysis_project.selection import AnalysisSelection
 from zcu_tools.gui.app.fluxdep.app import FluxDepGuiBehavior
 from zcu_tools.gui.app.fluxdep.controller import Controller
@@ -18,9 +19,9 @@ from tests._lab import synthetic_lab
 from tests.gui._qt_waits import qt_until
 from tests.gui._user_input import ComponentDriver
 from tests.gui.app.fluxdep._window import (
+    SPECTRUM_CHOICE,
     editor,
     picker_button,
-    spectra_list,
     stage_button,
 )
 
@@ -57,7 +58,7 @@ def test_local_reopens_completed_point_picker_and_gui_uses_same_session(
         context.plugin.set_threshold.execute(context.session, 0.5)
     else:
         context = ctrl.interactive.begin_twotone_pick(name)
-        context.plugin.clear.execute(context.session, None)
+        context.plugin.erase_all.execute(context.session, None)
     widget = editor(window)
     if spec_type == "OneTone":
         assert isinstance(widget, OneToneWidget)
@@ -113,7 +114,7 @@ def test_sample_twotone_erase_undo_and_finish(
 
     def counts() -> tuple[int, int, int] | None:
         match = re.search(
-            r"Points: (\d+) · Hidden: (\d+)\nErased cells: (\d+)", status()
+            r"Points: (\d+) · Hidden: (\d+) · Erased cells: (\d+)", status()
         )
         if match is None:
             return None
@@ -128,22 +129,18 @@ def test_sample_twotone_erase_undo_and_finish(
         initial = counts()
         assert initial is not None
         assert initial[0] > 0 and initial[1:] == (0, 0)
-        assert driver.observe(object_name="fluxdep.picker.operation").text == "Erase"
-        assert "Source 1" in status() and "Source 2" in status()
+        assert driver.observe("Erase (E)").checked
+        assert "S1: threshold" in status() and "S2: threshold" in status()
         driver.screenshot(tmp_path / "02-auto-points.png")
 
-        for _ in range(2):
-            driver.press_key(
-                Qt.Key.Key_PageDown, object_name="fluxdep.picker.parameters"
-            )
-        driver.click("Show erased area")
-        assert driver.observe("Show erased area").checked
+        driver.click("Erased area")
+        assert driver.observe("Erased area").checked
         canvas = "fluxdep.picker.spectrum"
         driver.drag_at(
             driver.plot_point(-0.75, 4.575, object_name=canvas),
             driver.plot_point(-0.25, 4.725, object_name=canvas),
         )
-        assert driver.observe("Undo").enabled, status()
+        assert driver.observe("Undo (Ctrl+Z)").enabled, status()
         qt_until(lambda: counts() not in (None, initial), label="erased TwoTone points")
         erased = counts()
         assert erased is not None
@@ -152,7 +149,7 @@ def test_sample_twotone_erase_undo_and_finish(
         assert erased[2] > 0
         driver.screenshot(tmp_path / "03-erased.png")
 
-        driver.click("Undo")
+        driver.click("Undo (Ctrl+Z)")
         qt_until(lambda: counts() == initial, label="restored TwoTone points")
         driver.screenshot(tmp_path / "04-undone.png")
 
@@ -169,17 +166,73 @@ def test_sample_twotone_erase_undo_and_finish(
         qapp.processEvents()
 
 
+@pytest.fixture
+def detection_host(
+    qapp, twotone_controller: Controller, twotone_hdf5: str
+) -> Iterator[tuple[ComponentDriver, str]]:
+    ctrl = twotone_controller
+    other = ctrl.load_spectrum(twotone_hdf5, spec_type="TwoTone")
+    ctrl.set_active_spectrum("two")
+    window = MainWindow(ctrl)
+    window.resize(1100, 700)
+    window.show()
+    try:
+        yield ComponentDriver(window), f"{other} — TwoTone · loaded · 0 pts"
+    finally:
+        window.close()
+        window.deleteLater()
+        qapp.processEvents()
+
+
+@pytest.mark.parametrize("leave", ["spectrum", "stage", "window"])
+def test_leaving_twotone_editor_closes_floating_detection(
+    detection_host: tuple[ComponentDriver, str],
+    leave: Literal["spectrum", "stage", "window"],
+    tmp_path: Path,
+) -> None:
+    driver, other = detection_host
+    dock = "fluxdep.picker.detection"
+    driver.screenshot(tmp_path / "01-spectrum.png")
+    driver.click(object_name="fluxdep.stage.sample")
+    driver.screenshot(tmp_path / "02-docked.png")
+    assert driver.observe(object_name=dock).visible
+    assert not driver.observe(object_name=dock).top_level
+
+    driver.click(object_name="qt_dockwidget_floatbutton")
+    driver.screenshot(tmp_path / "03-floating.png")
+    assert driver.observe(object_name=dock).top_level
+
+    match leave:
+        case "spectrum":
+            driver.select_combo(other, object_name=SPECTRUM_CHOICE)
+            driver.screenshot(tmp_path / "04-other-spectrum.png")
+            assert driver.observe(object_name=SPECTRUM_CHOICE).text == other
+        case "stage":
+            driver.click(object_name="fluxdep.stage.align")
+            driver.screenshot(tmp_path / "04-discard-confirmation.png")
+            driver.dialog("Discard the sample draft?").click("Discard and align")
+            driver.screenshot(tmp_path / "05-align.png")
+            assert driver.observe(object_name="fluxdep.stage.align").checked
+        case "window":
+            driver.close_window()
+            # There is nothing left to capture once the last window closes.
+            assert not driver.visible().widgets
+    assert not any(widget.object_name == dock for widget in driver.visible().widgets)
+
+
 def test_production_background_delivery_and_gui_finish_publish_same_session(
     composition, spectrum_hdf5, qapp
 ):
     ctrl, window = composition
     name = ctrl.load_spectrum(spectrum_hdf5[0], spec_type="OneTone")
-    spectra = spectra_list(window)
-    # A human list pick shows the spectrum; its Align stage opens the line picker.
-    spectra.setCurrentRow(0)
-    assert ctrl.state.active_spectrum == name
+    window.show()
+    driver = ComponentDriver(window)
+    # Selecting the spectrum shows its preview; Align opens the line picker.
+    caption = f"{name} — OneTone · loaded · 0 pts"
+    driver.select_combo(caption, object_name=SPECTRUM_CHOICE)
+    assert driver.observe(object_name=SPECTRUM_CHOICE).text == caption
     assert ctrl.interactive.current_line_pick() is None
-    stage_button(window, "align").click()
+    driver.click(object_name="fluxdep.stage.align")
     context = ctrl.interactive.current_line_pick()
     assert context is not None
     context.plugin.start_alignment(context.session)

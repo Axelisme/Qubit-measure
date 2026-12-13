@@ -1261,6 +1261,7 @@ Default/fixed groups and the six directly retained families do not compete.
 Counts below use equal-companion groups and apply separately to all three modes
 and both clocks. Refusals, blocked companions and FAIL cells are not dominance
 evidence. These observations do not authorize deletion or guard changes.
+下表另標 `dyson` 與 `floquet` 的新 `first_evolve` 結果，不計入歷史表的比較。
 
 | Family | Not dominated on recorded workloads | Evidence and limits |
 | --- | --- | --- |
@@ -1270,7 +1271,7 @@ evidence. These observations do not authorize deletion or guard changes.
 | `slow_envelope` | Directly retained, exclusive low-carrier domain | These inputs do not exercise its domain. |
 | `t6` | Directly retained, terminal plateau candidate | [N-long](../../../../tools/data/family_pareto/summaries/long_gate_sequence.md) qualifies; local budget controls are not a final-error guarantee. |
 | `dop853` | Directly retained, terminal shaped/two/multiple candidate | [A](../../../../tools/data/family_pareto/summaries/gain_sweep.md) qualifies at 4.14019e-6 on remeasurement; retained does not mean accurate on every input. |
-| `dyson` | No measured target | Offered plateau groups refuse; no dominance conclusion. |
+| `dyson` | 歷史候選被拒；一個新預設場景佔優 | [低功率 FTF 光譜](../../../../tools/data/family_pareto/README.md#family-優勢場景) `feature_dyson_ftf_low_power_spectrum` 有 202 點。整列 `first_evolve`（`fad9ed625`）比最快合格對手 `floquet_period` 快 2.229× CPU、2.227× wall。A/A 最大差為 3.082%／3.283%。 |
 | `single_tone_rwa` | 4: L, I, N, N-long | [N-long](../../../../tools/data/family_pareto/summaries/long_gate_sequence.md) qualifies at 1.24701e-3 over 50/100/200 gates. F and both bias045 tables fail in these historical measurements, not in the fixed-candidate calibration above. Timing and dominance remeasurement remains pending; no deletion is authorized. |
 | `floquet_period` | 4: F, I, F-bias045, N-bias045 | L, N and N-long are dominated by qualified `single_tone_rwa`; [F-bias045](../../../../tools/data/family_pareto/summaries/carrier_sweep_bias045.md) supplies a qualified alternative to RWA. |
 | `single_tone_gate` | No measured target | Shaped target groups refuse; no dominance conclusion. |
@@ -1280,7 +1281,7 @@ evidence. These observations do not authorize deletion or guard changes.
 | `common_frame` | No measured target | M, O1 and O2 target guards/preconditions refuse; no dominance conclusion. |
 | `multitone_gate` | No measured target | M and O2 did not run this family in these historical measurements; no dominance conclusion. |
 | `multitone_rwa` | No qualified target in these historical tables | [O1](../../../../tools/data/family_pareto/summaries/overlapping_constant_tones.md) records 2.59000e-3 before the constant-pair changes; M and O2 refuse there. The fixed-input price calibration above qualifies the current O1 acquire with its `t4` companion. It does not replace the historical all-mode Pareto table or remeasure M and O2. |
-| `floquet` | No measured target | O1 target guard/precondition refuses; other inputs are not its candidates. |
+| `floquet` | 歷史 O1 候選被拒；現行 guard 下沒有優勢列 | [Stark 掃頻](../../../../tools/data/family_pareto/README.md#未找到優勢場景)的短、長兩列（`252f720aa`）均合格，但比 `dop853` 慢，只留 index。1 µs 平頂試測（`873eec32a`）在腳本中繞過 k=0 放行檢查，四組均合格且佔優。另案收緊有保證的 k=0 上界，等結果再決定去留。 |
 
 The long shaped sequence supplies final-error evidence for `shaped_sambe` and
 `period_table` as faster alternatives to `gate_cache`. It does not establish

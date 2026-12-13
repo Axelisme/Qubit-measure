@@ -25,6 +25,7 @@ B2_FTF_SAMPLED = "b2-ftf-overlap-sampled"
 MULTITONE_RWA_FTF_GAUSSIAN_SCAN = "feature_multitone_rwa_ftf_gaussian_scan"
 DYSON_FTF_PHASE_SWEEP = "feature_dyson_ftf_phase_sweep"
 DYSON_FTF_DETUNED_PLATEAU = "feature_dyson_ftf_detuned_plateau"
+DYSON_FTF_LOW_POWER_SPECTRUM = "feature_dyson_ftf_low_power_spectrum"
 _DC = (0, 0, 0)
 _NOMINAL_FLUX_PHI0 = (0.48, 0.20, 0.49)
 _F1 = "f1_charge"
@@ -404,6 +405,77 @@ def dyson_ftf_detuned_plateau_input() -> Input:
     )
 
 
+def dyson_ftf_low_power_spectrum_input() -> Input:
+    """Declare two low-power F1 detuning sweeps for first_evolve.
+
+    Each build returns 202 independent 1 µs plateaus on the 32-level FTF
+    model with per-cavity Purcell loss. They share the DC Gibbs state and
+    zero carrier phase at shot start. The caller closes the fresh source;
+    model and timeline validation errors propagate on build.
+    """
+    shot_ns = 1000.0
+    couplings_ghz = (0.0000035, 0.000007)
+    detuning_scan = (-0.00075, 0.00075, 101)
+    point_count = len(couplings_ghz) * detuning_scan[2]
+    families = ("dyson", "floquet_period", "t6")
+    reason = (
+        "Weak F1 probes scan both sides of resonance at two powers. All 202 "
+        "plateaus pass Dyson admission at budget 1e-3 and share one DC start; "
+        "single-tone RWA exceeds its retained dimension limit."
+    )
+
+    def build() -> Scene:
+        envelope = EnvelopeSpec("constant")
+        points = tuple(
+            (
+                FeaturePulse(
+                    _F1, (0, 2), coupling, float(detuning), 0.0, 0.0, shot_ns, envelope
+                ),
+            )
+            for coupling in couplings_ghz
+            for detuning in np.linspace(*detuning_scan)
+        )
+        with ExitStack() as stack:
+            source = _source(_NOMINAL_FLUX_PHI0, 32)
+            stack.callback(source.close)
+            batch = feature_batch(
+                source,
+                points[0],
+                level=_DC,
+                end_ns=shot_ns,
+                additional_points=points[1:],
+            )
+            stack.pop_all()
+        return Scene(DYSON_FTF_LOW_POWER_SPECTRUM, source, batch, families)
+
+    return Input(
+        DYSON_FTF_LOW_POWER_SPECTRUM,
+        build,
+        reason,
+        category="real",
+        expected_routes={
+            family: {family: (point_count, point_count * shot_ns)}
+            for family in families
+        },
+        manifest={
+            "comparison_mode": "first_evolve",
+            "dc_flux_phi0": _NOMINAL_FLUX_PHI0,
+            "retained_levels": 32,
+            "initial_density": "DC Gibbs",
+            "purcell": "one bath channel per cavity",
+            "port": _F1,
+            "transition": (0, 2),
+            "envelope": "constant",
+            "couplings_ghz": couplings_ghz,
+            "detuning_ghz_start_stop_count": detuning_scan,
+            "shot_ns": shot_ns,
+            "point_count": point_count,
+            "phase_origin_ns": 0.0,
+            "phase_rad": 0.0,
+        },
+    )
+
+
 # Map scenario names to declarations without constructing the joint model.
 FTF_FEATURE_BUILDERS = {
     FTF_MIXED_SHAPED: ftf_mixed_shaped_input,
@@ -412,4 +484,5 @@ FTF_FEATURE_BUILDERS = {
     MULTITONE_RWA_FTF_GAUSSIAN_SCAN: multitone_rwa_ftf_gaussian_scan_input,
     DYSON_FTF_PHASE_SWEEP: dyson_ftf_phase_sweep_input,
     DYSON_FTF_DETUNED_PLATEAU: dyson_ftf_detuned_plateau_input,
+    DYSON_FTF_LOW_POWER_SPECTRUM: dyson_ftf_low_power_spectrum_input,
 }

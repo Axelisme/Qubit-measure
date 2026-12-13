@@ -3,17 +3,22 @@
 from pathlib import Path
 
 import numpy as np
+from matplotlib.axes import Axes
+from matplotlib.backend_bases import MouseEvent
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
-from PyQt6.QtCore import QPoint, Qt
+from matplotlib.collections import PathCollection
+from PyQt6.QtCore import QPoint, QSize, Qt
 from PyQt6.QtGui import QColor, QImage
 from PyQt6.QtWidgets import (
     QAbstractButton,
     QApplication,
     QComboBox,
     QDialog,
+    QDockWidget,
     QLabel,
     QListWidget,
     QMainWindow,
+    QScrollArea,
     QStatusBar,
     QStyle,
     QStyleOptionComboBox,
@@ -31,6 +36,7 @@ from .._observations import (
     PlotAxesObservation,
     PlotLabelBoundsObservation,
     PlotObservation,
+    ScrollObservation,
     StatusObservation,
     TabObservation,
     TreeRowObservation,
@@ -38,10 +44,12 @@ from .._observations import (
     WidgetObservation,
 )
 from .._qt_waits import qt_until
-from . import collections
+from . import collections, input
 from .selection import (
     LiveWidgetSnapshot,
+    can_interact,
     display_text,
+    is_live_widget,
     on_screen,
     tab_captions,
     unique,
@@ -100,6 +108,7 @@ def _observe_live_widget(widget: QWidget, *, shown: bool) -> WidgetObservation:
         visible=shown,
         fully_visible=shown and widget.visibleRegion().contains(widget.rect()),
         object_name=widget.objectName(),
+        top_level=shown and widget.isWindow(),
         tooltip=widget.toolTip() if shown else "",
         bounds=(
             widget.mapToGlobal(QPoint()).x(),
@@ -117,6 +126,33 @@ def _observe_live_widget(widget: QWidget, *, shown: bool) -> WidgetObservation:
 def observe_widget(widget: QWidget) -> WidgetObservation:
     """Snapshot display/availability/help without exposing hidden widget contents."""
     return _observe_live_widget(widget, shown=on_screen(widget))
+
+
+def window_size(window: QWidget) -> QSize:
+    """Read the visible client size in logical pixels; hidden raises LookupError."""
+    if not is_live_widget(window) or not window.isVisible():
+        raise LookupError("window is not visible")
+    return window.size()
+
+
+def scroll_area(widget: QWidget) -> ScrollObservation:
+    """Read visible scrollbar and viewport geometry; reject non-scroll areas."""
+    if not isinstance(widget, QScrollArea):
+        raise TypeError(f"{widget.objectName()!r} is not a QScrollArea")
+    if not on_screen(widget):
+        return ScrollObservation(vertical_scrollable=False, viewport_size=None)
+    bar = widget.verticalScrollBar()
+    viewport = widget.viewport()
+    # A viewport filled by its content can have an empty visibleRegion.
+    viewport_size = (
+        (viewport.width(), viewport.height())
+        if viewport is not None and is_live_widget(viewport) and viewport.isVisible()
+        else None
+    )
+    return ScrollObservation(
+        bar is not None and on_screen(bar) and bar.maximum() > bar.minimum(),
+        viewport_size,
+    )
 
 
 def list_rows(window: QWidget) -> tuple[ListRowObservation, ...]:
@@ -250,8 +286,6 @@ def plots(window: QWidget) -> PlotObservation:
     the displayed axes do not count. Counts describe public rendered artists,
     not acquisition results; use a PNG to review appearance and occlusion.
     """
-    from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
-
     snapshot = LiveWidgetSnapshot()
     observed: list[PlotAxesObservation] = []
     for canvas in snapshot.descendants(window, FigureCanvasQTAgg):
@@ -289,9 +323,41 @@ def plots(window: QWidget) -> PlotObservation:
                         for t in axes.texts
                         if t.get_visible() and t.get_text()
                     ),
+                    tuple(im.get_clim() for im in axes.images if im.get_visible()),
                 )
             )
     return PlotObservation(tuple(observed))
+
+
+def plot_marker_count(widget: QWidget) -> int:
+    """Count visible scatter marks inside a shown canvas's only visible axes."""
+    if not isinstance(widget, FigureCanvasQTAgg):
+        raise TypeError("Expected a Matplotlib canvas")
+    if not on_screen(widget):
+        raise LookupError("Canvas is not visible")
+    visible_axes = [axes for axes in widget.figure.axes if axes.get_visible()]
+    axes = unique(
+        "visible plot axes", visible_axes, [ax.get_title() for ax in visible_axes]
+    )
+    return _visible_markers(axes)
+
+
+def _visible_markers(axes: Axes) -> int:
+    count = 0
+    left, bottom, right, top = axes.bbox.extents
+    for markers in axes.collections:
+        if not isinstance(markers, PathCollection) or not markers.get_visible():
+            continue
+        face = np.asarray(markers.get_facecolor())
+        edge = np.asarray(markers.get_edgecolor())
+        if not markers.get_paths() or not (face[:, 3].any() or edge[:, 3].any()):
+            continue
+        centers = np.ma.asarray(markers.get_offsets(), dtype=float).filled(np.nan)
+        x, y = markers.get_offset_transform().transform(centers).T
+        count += int(
+            np.count_nonzero((left <= x) & (x <= right) & (bottom <= y) & (y <= top))
+        )
+    return count
 
 
 def plot_point(
@@ -320,6 +386,31 @@ def plot_point(
         raise LookupError(f"Plot point ({x}, {y}) is not visible")
     screen = canvas.mapToGlobal(point)
     return screen.x(), screen.y()
+
+
+def plot_pointer_at(widget: QWidget, screen: QPoint) -> tuple[float, float]:
+    """Read native event data from a real move on a visible, usable canvas."""
+    if not isinstance(widget, FigureCanvasQTAgg):
+        raise TypeError("Expected a Matplotlib canvas")
+    if not can_interact(widget) or not widget.visibleRegion().contains(
+        widget.mapFromGlobal(screen)
+    ):
+        raise LookupError("Pointer target is not usable")
+    coordinates: tuple[float, float] | None = None
+
+    def capture(event: MouseEvent) -> None:
+        nonlocal coordinates
+        if event.xdata is not None and event.ydata is not None:
+            coordinates = float(event.xdata), float(event.ydata)
+
+    connection = widget.mpl_connect("motion_notify_event", capture)
+    try:
+        input.mouse_move(widget, screen)
+    finally:
+        widget.mpl_disconnect(connection)
+    if coordinates is None:
+        raise LookupError("Pointer did not land on plot data")
+    return coordinates
 
 
 def plot_inches(widget: QWidget) -> tuple[float, ...]:
@@ -449,7 +540,7 @@ def screenshot(window: QWidget, path: Path) -> Path:
 
     Visible dialogs are grabbed separately beside it as ``<stem>-dialog-N.png``
     because top-level dialog windows are not included in QWidget.grab().
-    Owned top-level main windows are saved as ``<stem>-window-N.png``.
+    Owned top-level main windows and floating docks use ``<stem>-window-N.png``.
     The active visible popup belonging to this window is saved separately as
     ``<stem>-popup.png``. Other windows' popups are never captured.
     Raises OSError if Qt cannot save any image.
@@ -474,7 +565,12 @@ def screenshot(window: QWidget, path: Path) -> Path:
         if not widget.grab().save(str(output), "PNG"):
             raise OSError(f"Could not save screenshot: {output}")
         snapshot.refresh()
-    for index, owned_window in enumerate(snapshot.descendants(window, QMainWindow), 1):
+    owned_windows = (
+        child
+        for child in snapshot.descendants(window, QWidget)
+        if isinstance(child, (QMainWindow, QDockWidget))
+    )
+    for index, owned_window in enumerate(owned_windows, 1):
         if (
             snapshot.contains(owned_window)
             and owned_window.isVisible()

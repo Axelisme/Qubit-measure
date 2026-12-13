@@ -20,7 +20,9 @@ from zcu_tools.analysis.fluxdep.twotone import (
 )
 from zcu_tools.analysis.fluxdep.twotone_detect import (
     PeakSourceParams,
+    TwoToneDetectorParams,
     TwoToneInputs,
+    default_twotone_params,
     detect_twotone,
 )
 from zcu_tools.gui.app.fluxdep.twotone import TwoTonePickPlugin
@@ -43,6 +45,21 @@ def test_open_and_finish_returns_the_same_points_as_direct_detection(
     assert expected_freqs.size > 0
     np.testing.assert_array_equal(actual.dev_values, expected_devs)
     np.testing.assert_array_equal(actual.freqs, expected_freqs)
+
+
+def test_plugin_seeds_spectrum_defaults_unless_settings_are_supplied(
+    twotone_inputs: TwoToneInputs,
+) -> None:
+    expected = default_twotone_params(twotone_inputs)
+    custom = TwoToneDetectorParams(source1=PeakSourceParams(nfa=2.0))
+    scheduler = ManualOwnerScheduler()
+
+    plugin = TwoTonePickPlugin(twotone_inputs)
+    overridden = TwoTonePickPlugin(twotone_inputs, params=custom)
+
+    assert plugin.open(scheduler).snapshot().params == expected
+    assert plugin.default_params == overridden.default_params == expected
+    assert overridden.open(scheduler).snapshot().params == custom
 
 
 def test_plugin_opens_and_finishes_a_small_spectrum(
@@ -70,7 +87,7 @@ def test_stroke_commits_once_and_undo_restores_selection(
     plugin = TwoTonePickPlugin(twotone_inputs)
     session = plugin.open(ManualOwnerScheduler())
     if mode == "select":
-        plugin.clear.execute(session, None)
+        plugin.erase_all.execute(session, None)
     before = session.snapshot()
     observed: list[bool] = []
     session.subscribe(lambda: observed.append(True))
@@ -126,7 +143,7 @@ def test_settings_preserve_erasure_and_are_undoable(
         (view.result.dev_values == point.x) & (view.result.freqs == point.y)
     )
     restored = session.undo()
-    assert restored.params == initial.params
+    assert restored.params == before.params
     np.testing.assert_array_equal(restored.mask, before.mask)
 
 
@@ -145,7 +162,7 @@ def test_invalid_detector_settings_do_not_enter_undo_history(
     assert not session.can_undo()
 
 
-def test_clear_and_perform_on_all_use_the_current_tool(
+def test_erase_and_restore_all_ignore_the_brush_mode_and_undo_separately(
     twotone_inputs: TwoToneInputs,
 ) -> None:
     plugin = TwoTonePickPlugin(twotone_inputs)
@@ -153,16 +170,21 @@ def test_clear_and_perform_on_all_use_the_current_tool(
     original = analyze_twotone_pick(twotone_inputs, session.snapshot())
     assert original.dev_values.size > 0
     plugin.set_tool.execute(session, BrushTool(mode="select"))
-    plugin.clear.execute(session, None)
+    plugin.erase_all.execute(session, None)
     assert analyze_twotone_pick(twotone_inputs, session.snapshot()).dev_values.size == 0
-    plugin.perform_on_all.execute(session, None)
+    assert session.undo().mask.all()
+    assert not session.can_undo()
+
+    plugin.erase_all.execute(session, None)
+    plugin.set_tool.execute(session, BrushTool(mode="erase"))
+    plugin.restore_all.execute(session, None)
     selected = analyze_twotone_pick(twotone_inputs, session.snapshot())
     np.testing.assert_array_equal(selected.dev_values, original.dev_values)
     np.testing.assert_array_equal(selected.freqs, original.freqs)
-    plugin.set_tool.execute(session, BrushTool(mode="erase"))
-    plugin.perform_on_all.execute(session, None)
-    assert not session.snapshot().mask.any()
-    assert session.undo().mask.all()
+    assert session.snapshot().mode == "erase"
+
+    assert not session.undo().mask.any()
+    assert not session.can_undo()
 
 
 @pytest.mark.parametrize(
@@ -186,7 +208,7 @@ def test_invalid_actions_preserve_selection_and_history(
 ) -> None:
     plugin = TwoTonePickPlugin(twotone_inputs)
     session = plugin.open(ManualOwnerScheduler())
-    plugin.clear.execute(session, None)
+    plugin.erase_all.execute(session, None)
     attempt = (
         partial(plugin.set_tool.execute, session, payload)
         if isinstance(payload, BrushTool)
