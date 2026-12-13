@@ -452,11 +452,10 @@ def test_device_read_failure_rejects_run_before_core() -> None:
 def test_run_and_native_save_keep_admitted_device_alias_after_rebinding(
     tmp_path: Path, qapp: QApplication
 ) -> None:
-    from zcu_tools.resources.entry.alias_table import AliasRow
 
     with native_save_session(tmp_path, qapp) as session:
-        session.context.apply_alias_rows(
-            (AliasRow("flux_dev", "yoko1"),),
+        session.context.apply_aliases(
+            {"flux_dev": "yoko1"},
             point=session.context.current_point_label(),
         )
         captured = capture_focus(session.context)
@@ -478,14 +477,12 @@ def test_run_and_native_save_keep_admitted_device_alias_after_rebinding(
         inputs = replace(
             make_inputs(state, "tab", adapter),
             parameters=captured,
-            snapshot=replace(
-                session.metadata.snapshot, roles=captured.capture_storage().roles
-            ),
+            snapshot=replace(session.metadata.snapshot, roles=captured.alias_names()),
             experiment_tag=adapter.experiment_tag,
         )
         token = service.start_run(inputs, plots=make_plots())
-        session.context.apply_alias_rows(
-            (AliasRow("flux_dev", "yoko2"),),
+        session.context.apply_aliases(
+            {"flux_dev": "yoko2"},
             point=session.context.current_point_label(),
         )
         background.run_work()

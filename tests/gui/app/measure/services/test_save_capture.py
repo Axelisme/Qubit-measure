@@ -23,8 +23,7 @@ from zcu_tools.gui.session.context_types import (
 from zcu_tools.gui.session.parameters import DocumentSetCapture
 from zcu_tools.gui.session.services.context import ContextService
 from zcu_tools.gui.session.types import SessionEnv
-from zcu_tools.resources.entry import ResultEntry, RoleSpec
-from zcu_tools.resources.entry.alias_table import AliasRow
+from zcu_tools.resources.entry import ResultEntry
 from zcu_tools.resources.entry.save_layout import ArtifactKey, SaveLayout
 from zcu_tools.resources.waveform_assets import ArbWaveformDatabase
 
@@ -71,20 +70,18 @@ def session(tmp_path: Path) -> Generator[SaveSession]:
 
 
 def _bound(session: SaveSession) -> DocumentSetCapture:
-    return capture_focus(session.control).bind_roles(
-        {"driver": RoleSpec("fake/drive/*")}, focus="Q1", explicit={}
-    )
+    return capture_focus(session.control).bind_aliases({"driver": "Q1"})
 
 
-def test_storage_retains_entry_point_description_and_roles_after_switch(
+def test_storage_and_alias_names_stay_fixed_after_switch(
     session: SaveSession, tmp_path: Path
 ) -> None:
     target = require_target(capture_focus(session.control))
     session.control.set_parameter(target, "general.description", "original")
     capture = _bound(session)
     session.control.set_parameter(target, "general.description", "edited")
-    session.control.apply_alias_rows(
-        (AliasRow("driver", "Q2"),), point=session.control.current_point_label()
+    session.control.apply_aliases(
+        {"driver": "Q2"}, point=session.control.current_point_label()
     )
     session.entry.new_point("q")
     session.control.use_point("q")
@@ -98,7 +95,7 @@ def test_storage_retains_entry_point_description_and_roles_after_switch(
     assert storage.entry_name == "entry-a"
     assert storage.point == "p"
     assert storage.description == "original"
-    assert dict(storage.roles) == {"driver": "Q1"}
+    assert capture.alias_names() == {"driver": "Q1"}
     assert storage.result_path == session.entry.result_path
     assert storage.database_path == session.entry.database_path
     layout = SaveLayout(
@@ -161,14 +158,13 @@ def test_storage_requires_saved_origin_and_readable_sources(
         point=saved.document(),
         library=saved.library,
         target=saved.target,
-        roles=None,
         storage=saved.storage,
         source_faults=(fault,),
     )
     with pytest.raises(ContextSourceUnavailableError):
         session.control.capture_storage(unavailable)
     unbound = DocumentSetCapture(
-        point=saved.document(), library=saved.library, target=saved.target, roles=None
+        point=saved.document(), library=saved.library, target=saved.target
     )
     with pytest.raises(FailedPreconditionError, match="saved-point storage"):
         session.control.capture_storage(unbound)
@@ -188,7 +184,6 @@ def test_storage_rejects_mismatched_target(session: SaveSession) -> None:
             point=saved.document(),
             library=saved.library,
             target=other.target,
-            roles=None,
             storage=saved.storage,
         )
 

@@ -558,13 +558,6 @@ class ParameterContent(RootModel[YamlValue]):
             raise ValueError("parameter components must be a mapping")
         return tuple(components)
 
-    def component_kind(self, name: str) -> str:
-        """Read only a component's kind; malformed/missing content raises."""
-        value = self.value(f"{name}.kind")
-        if not isinstance(value, str):
-            raise ValueError(f"{name}.kind must be a string")
-        return value
-
     @property
     def components(self) -> dict[str, ComponentSchema]:
         """Decode the complete components section on explicit whole-section use."""

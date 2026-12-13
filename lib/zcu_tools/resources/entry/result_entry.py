@@ -252,9 +252,10 @@ class ResultEntry:
         """Observe only global aliases, or the safe single-segment point's file.
 
         Missing files yield an empty cached observation, without creating files.
-        Format errors are deferred in read().error; other I/O errors raise.
-        Neither parameters nor library is read. Point save requires its
-        parameters.yaml to exist. Session syntax admission belongs to the caller.
+        Format and alias syntax errors are deferred in read().error.
+        Other I/O errors raise. Reads and writes validate alias syntax through
+        AliasTable. Neither parameters nor library is read. Point save requires
+        its parameters.yaml to exist.
         """
         return self._open_aliases(point, check_replacement_revision=False)
 

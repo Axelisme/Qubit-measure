@@ -9,7 +9,6 @@ from zcu_tools.format_version import YamlMap
 from zcu_tools.resources.entry import (
     ComponentSchema,
     ResultEntry,
-    RoleSpec,
     document_fields,
     document_value,
     snapshot,
@@ -98,10 +97,6 @@ def test_complex_view_reads_decode_leaves_while_document_reads_remain_raw(
         rows = {row.editable_path: row.value for row in document_fields(document)}
         assert rows["N1.center.__complex__"] == [1.25, -2.5]
         assert rows["general.ext.center.__complex__"] == [1.25, -2.5]
-        if owner == "point":
-            point = entry.parameters("working")
-            roles = point.resolve({"sense": RoleSpec(kind=kind)}, sense="N1")
-            assert roles.sense.center == 1.25 - 2.5j
 
 
 @pytest.mark.parametrize("owner", ["global", "point"])

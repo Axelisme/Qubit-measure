@@ -15,20 +15,15 @@ from zcu_tools.gui.session.services.context import ContextService
 from zcu_tools.gui.session.state import SessionState
 from zcu_tools.gui.session.types import SessionEnv
 from zcu_tools.resources.entry import ResultEntry, RoleResolutionError
-from zcu_tools.resources.entry.alias_table import AliasRow
-from zcu_tools.resources.entry.aliases import EntryAliases
+from zcu_tools.resources.entry.aliases import AliasValue, EntryAliases
 from zcu_tools.resources.entry.errors import AliasSyntaxError
 from zcu_tools.resources.waveform_assets import ArbWaveformDatabase
 
 from tests.gui._context_reads import capture_focus
 from tests.resources.entry.fakes import register_fakes, registry_state, restore_registry
 
-PRESET = (AliasRow("driver", ""), AliasRow("sense", "$driver.sense"))
-AUTHORED = (
-    AliasRow("driver", "Q1"),
-    AliasRow("sense", "$driver.sense"),
-    AliasRow("spare", ""),
-)
+PRESET = {"driver": "", "sense": "$driver.sense"}
+AUTHORED = {"driver": "Q1", "sense": "$driver.sense", "spare": ""}
 
 
 @pytest.fixture(autouse=True)
@@ -75,7 +70,7 @@ def test_apply_translates_alias_syntax_error(tmp_path: Path) -> None:
     with pytest.raises(
         InvalidInputError, match="Alias 'driver' must reference an earlier row's field"
     ) as caught:
-        context.apply_alias_rows((AliasRow("driver", "$driver.sense"),))
+        context.apply_aliases({"driver": "$driver.sense"})
 
     assert caught.value.reason_code == "alias_invalid"
     assert isinstance(caught.value.__cause__, AliasSyntaxError)
@@ -88,20 +83,20 @@ def test_list_apply_reopen_capture_storage_and_failed_save(
     context = service()
     context.install_entry(entry)
     context.use_point("first")
-    rows = (AliasRow("driver", "Q1"), AliasRow("participants", ["$driver.sense", "Q1"]))
+    rows = {"driver": "Q1", "participants": ["$driver.sense", "Q1"]}
     try:
-        context.apply_alias_rows(rows, point=context.current_point_label())
+        context.apply_aliases(rows, point=context.current_point_label())
     except (AttributeError, ValueError) as error:
         pytest.fail(f"Apply must save an ordered alias list: {error}")
     captured = capture_focus(context)
     assert captured.value("$participants") == ["R1", "Q1"]
     assert captured.lookup_point("$participants").value == ["R1", "Q1"]
-    assert captured.capture_storage().roles["participants"] == ["R1", "Q1"]
+    assert captured.alias_names()["participants"] == ["R1", "Q1"]
     with pytest.raises(RoleResolutionError, match="list"):
         captured.resolve_path("$participants.rate")
     assert captured.resolved_aliases()[1].resolved == ["R1", "Q1"]
     context.use_point("first")
-    assert context.get_alias_rows(point=context.current_point_label()) == rows
+    assert context.get_aliases(point=context.current_point_label()) == rows
     assert entry.aliases(point="first").read().require_valid().aliases[
         "participants"
     ] == [
@@ -122,22 +117,20 @@ def test_list_apply_reopen_capture_storage_and_failed_save(
     with monkeypatch.context() as patch:
         patch.setattr(Path, "replace", fail_replace)
         with pytest.raises(OSError, match="synthetic list save failure"):
-            fresh.apply_alias_rows(
-                (AliasRow("participants", ["Q1"]),), point=fresh.current_point_label()
+            fresh.apply_aliases(
+                {"participants": ["Q1"]}, point=fresh.current_point_label()
             )
-    assert fresh.get_alias_rows(point=fresh.current_point_label()) == rows
+    assert fresh.get_aliases(point=fresh.current_point_label()) == rows
     assert (entry.result_path / "points/first/aliases.yaml").read_bytes() == old_file
     assert events == []
-    context.apply_alias_rows(
-        (AliasRow("participants", []),), point=context.current_point_label()
-    )
+    context.apply_aliases({"participants": []}, point=context.current_point_label())
     with pytest.raises(RoleResolutionError, match="not bound"):
         capture_focus(context).value("$participants")
     assert captured.value("$participants") == ["R1", "Q1"]
     context.use_point("first")
-    assert context.get_alias_rows(point=context.current_point_label()) == (
-        AliasRow("participants", []),
-    )
+    assert context.get_aliases(point=context.current_point_label()) == {
+        "participants": []
+    }
     assert entry.aliases(point="first").read().require_valid().aliases == {
         "participants": []
     }
@@ -159,7 +152,7 @@ def test_file_revisions_are_installed_snapshots_and_alias_writes_publish_after_d
     assert files[2].revision is None
     for item in files[:2]:
         assert item.revision == sha256(item.path.read_bytes()).hexdigest()
-    context.apply_alias_rows(AUTHORED, point=context.current_point_label())
+    context.apply_aliases(AUTHORED, point=context.current_point_label())
     installed = context.get_file_revisions()
     assert installed[:2] == files[:2]
     assert installed[2].revision == sha256(installed[2].path.read_bytes()).hexdigest()
@@ -183,11 +176,11 @@ def test_entry_alias_apply_updates_installed_revision_without_changing_point(
     captured = context.read_context(point=None)
     files = context.get_installed_file_revisions()
 
-    context.apply_alias_rows(AUTHORED, point=None)
+    context.apply_aliases(AUTHORED, point=None)
 
-    assert context.get_alias_rows(point=None) == AUTHORED
+    assert context.get_aliases(point=None) == AUTHORED
     assert context.read_context(point=None).value("$driver.rate") == 4300.0
-    assert context.get_alias_rows(point=context.current_point_label()) == ()
+    assert context.get_aliases(point=context.current_point_label()) == {}
     assert capture_focus(context).document() == active.document()
     assert captured.resolved_aliases() == ()
     installed = context.get_installed_file_revisions()
@@ -210,11 +203,11 @@ def test_entry_alias_first_write_rejects_external_creation_without_success_fact(
     entry.aliases().save(EntryAliases(aliases={"external": "R1"}))
 
     with pytest.raises(FailedPreconditionError) as failure:
-        context.apply_alias_rows(AUTHORED, point=None)
+        context.apply_aliases(AUTHORED, point=None)
 
     assert failure.value.reason_code == "revision_mismatch"
     assert events == []
-    assert context.get_alias_rows(point=None) == ()
+    assert context.get_aliases(point=None) == {}
     assert context.get_installed_file_revisions()[5].revision is None
     assert entry.aliases().read().require_valid().aliases == {"external": "R1"}
 
@@ -227,18 +220,19 @@ def test_saved_table_loads_in_order_without_filling_empty_rows(tmp_path: Path) -
     context = service()
     context.install_entry(entry)
     context.use_point("first")
-    assert context.get_alias_rows(point=context.current_point_label()) == (
-        AliasRow("spare", ""),
-        *AUTHORED[:2],
-    )
+    assert list(context.get_aliases(point=context.current_point_label()).items()) == [
+        ("spare", ""),
+        ("driver", "Q1"),
+        ("sense", "$driver.sense"),
+    ]
     write_table(entry, "{}")
     context.install_entry(entry)
     context.use_point("first")
-    assert context.get_alias_rows(point=context.current_point_label()) == ()
+    assert context.get_aliases(point=context.current_point_label()) == {}
     write_table(entry, '\n  driver: ""\n  sense: $driver.sense')
     context.install_entry(entry)
     context.use_point("first")
-    assert context.get_alias_rows(point=context.current_point_label()) == PRESET
+    assert context.get_aliases(point=context.current_point_label()) == PRESET
 
 
 def test_switch_point_reloads_local_table_without_global_or_preset_fallback(
@@ -250,19 +244,17 @@ def test_switch_point_reloads_local_table_without_global_or_preset_fallback(
     entry.aliases(point="second").save(EntryAliases(aliases={"driver": "R1"}))
     context = service()
     context.install_entry(entry)
-    assert context.get_alias_rows(point=context.current_point_label()) == (
-        AliasRow("global_only", "Q1"),
-    )
+    assert context.get_aliases(point=context.current_point_label()) == {
+        "global_only": "Q1"
+    }
     context.use_point("first")
-    assert context.get_alias_rows(point=context.current_point_label()) == ()
-    context.apply_alias_rows(AUTHORED, point=context.current_point_label())
+    assert context.get_aliases(point=context.current_point_label()) == {}
+    context.apply_aliases(AUTHORED, point=context.current_point_label())
     context.use_point("second")
-    assert context.get_alias_rows(point=context.current_point_label()) == (
-        AliasRow("driver", "R1"),
-    )
+    assert context.get_aliases(point=context.current_point_label()) == {"driver": "R1"}
     assert capture_focus(context).value("$driver.rate") == 6500.0
     context.use_point("first")
-    assert context.get_alias_rows(point=context.current_point_label()) == AUTHORED
+    assert context.get_aliases(point=context.current_point_label()) == AUTHORED
 
 
 @pytest.mark.parametrize(
@@ -298,6 +290,16 @@ def test_bad_alias_file_isolated_until_consumed_and_repaired(
         captured.resolve_path("$driver.rate")
     if isinstance(failure.value, InvalidInputError):
         assert failure.value.reason_code == "alias_invalid"
+        notebook = entry.documents(point="second")
+        assert notebook.parameters.Q1.rate == 4400.0
+        assert notebook.library.snapshot().module_keys() == ()
+        observed = notebook.aliases.read()
+        assert isinstance(observed.error, AliasSyntaxError)
+        with pytest.raises(AliasSyntaxError, match="earlier row") as notebook_failure:
+            _ = notebook.aliases["driver"]
+        assert notebook_failure.value is observed.error
+        assert type(failure.value.__cause__) is type(notebook_failure.value)
+        assert str(failure.value) == str(notebook_failure.value)
     source = entry.result_path / "points/second/aliases.yaml"
     invalid_bytes = source.read_bytes()
     revision = context.get_file_revisions()[2]
@@ -323,16 +325,14 @@ def test_apply_round_trip_entry_isolation_and_write_through_set(tmp_path: Path) 
     context = service()
     context.install_entry(first)
     context.use_point("first")
-    context.apply_alias_rows(AUTHORED, point=context.current_point_label())
+    context.apply_aliases(AUTHORED, point=context.current_point_label())
     saved = first.aliases(point="first").read().require_valid()
     assert list(saved.aliases.items()) == [
         ("driver", "Q1"),
         ("sense", "$driver.sense"),
         ("spare", ""),
     ]
-    context.apply_alias_rows(
-        (AliasRow("transient", "Q1"),), point=context.current_point_label()
-    )
+    context.apply_aliases({"transient": "Q1"}, point=context.current_point_label())
     assert first.aliases(point="first").read().require_valid().aliases == {
         "transient": "Q1"
     }
@@ -342,22 +342,79 @@ def test_apply_round_trip_entry_isolation_and_write_through_set(tmp_path: Path) 
     fresh = service()
     fresh.install_entry(reopened)
     fresh.use_point("first")
-    assert fresh.get_alias_rows(point=fresh.current_point_label()) == (
-        AliasRow("transient", "Q1"),
-    )
+    assert fresh.get_aliases(point=fresh.current_point_label()) == {"transient": "Q1"}
     fresh.install_entry(second)
     fresh.use_point("first")
-    fresh.apply_alias_rows((), point=fresh.current_point_label())
+    fresh.apply_aliases({}, point=fresh.current_point_label())
     assert second.aliases(point="first").read().require_valid().aliases == {}
     assert first.aliases().read().require_valid().aliases == {}
     fresh.install_entry(reopened)
     fresh.use_point("first")
-    assert fresh.get_alias_rows(point=fresh.current_point_label()) == (
-        AliasRow("transient", "Q1"),
-    )
+    assert fresh.get_aliases(point=fresh.current_point_label()) == {"transient": "Q1"}
     fresh.install_entry(second)
     fresh.use_point("first")
-    assert fresh.get_alias_rows(point=fresh.current_point_label()) == ()
+    assert fresh.get_aliases(point=fresh.current_point_label()) == {}
+
+
+def test_completed_alias_changes_persist_updates_additions_and_removals(
+    tmp_path: Path,
+) -> None:
+    entry = entry_at(tmp_path)
+    context = service()
+    context.install_entry(entry)
+    context.use_point("first")
+
+    updated = {"qubit": "Q2"}
+    context.apply_aliases(updated, point="first")
+    assert entry.aliases("first").table.aliases == updated
+
+    added = {"qubit": "Q2", "spare": ""}
+    context.apply_aliases(added, point="first")
+    assert list(entry.aliases("first").table.aliases.items()) == [
+        ("qubit", "Q2"),
+        ("spare", ""),
+    ]
+
+    context.apply_aliases(updated, point="first")
+    fresh = service()
+    fresh.install_entry(entry)
+    fresh.use_point("first")
+    assert fresh.get_aliases(point="first") == updated
+
+
+@pytest.mark.parametrize(
+    "draft",
+    [
+        {"qubit": "Q1", "": ""},
+        {"qubit": "$missing.field"},
+        {"qubit": "bad name", "resonator": "bad second"},
+    ],
+)
+def test_rejected_alias_changes_preserve_bytes_and_installed_rows_until_repair(
+    tmp_path: Path, draft: dict[str, AliasValue]
+) -> None:
+    entry = entry_at(tmp_path)
+    entry.new_point("second")
+    context = service()
+    context.install_entry(entry)
+    context.use_point("first")
+    saved = {"qubit": "Q1", "resonator": "$qubit.sense"}
+    context.apply_aliases(saved, point="first")
+    path = entry.result_path / "points" / "first" / "aliases.yaml"
+    original = path.read_bytes()
+
+    with pytest.raises(InvalidInputError) as error:
+        context.apply_aliases(draft, point="first")
+
+    assert error.value.reason_code == "alias_invalid"
+    assert path.read_bytes() == original
+    assert context.get_aliases(point="first") == saved
+    context.use_point("second")
+    context.use_point("first")
+    assert context.get_aliases(point="first") == saved
+
+    context.apply_aliases({"qubit": "Q2"}, point="first")
+    assert entry.aliases("first").table.aliases == {"qubit": "Q2"}
 
 
 def test_apply_failure_preserves_file_rows_and_events_then_retries(
@@ -368,7 +425,7 @@ def test_apply_failure_preserves_file_rows_and_events_then_retries(
     entry = entry_at(tmp_path)
     context.install_entry(entry)
     context.use_point("first")
-    context.apply_alias_rows(AUTHORED, point=context.current_point_label())
+    context.apply_aliases(AUTHORED, point=context.current_point_label())
     events: list[AliasesChangedPayload] = []
     bus.subscribe(AliasesChangedPayload, events.append)
 
@@ -378,15 +435,15 @@ def test_apply_failure_preserves_file_rows_and_events_then_retries(
     with monkeypatch.context() as patch:
         patch.setattr(Path, "replace", fail_replace)
         with pytest.raises(OSError, match="synthetic replace failure"):
-            context.apply_alias_rows((), point=context.current_point_label())
-    assert context.get_alias_rows(point=context.current_point_label()) == AUTHORED
+            context.apply_aliases({}, point=context.current_point_label())
+    assert context.get_aliases(point=context.current_point_label()) == AUTHORED
     assert not events
     fresh = service()
     fresh.install_entry(entry)
     fresh.use_point("first")
-    assert fresh.get_alias_rows(point=fresh.current_point_label()) == AUTHORED
-    context.apply_alias_rows((), point=context.current_point_label())
-    assert context.get_alias_rows(point=context.current_point_label()) == ()
+    assert fresh.get_aliases(point=fresh.current_point_label()) == AUTHORED
+    context.apply_aliases({}, point=context.current_point_label())
+    assert context.get_aliases(point=context.current_point_label()) == {}
     assert len(events) == 1
 
 
@@ -397,12 +454,12 @@ def test_apply_without_entry_fails_without_changing_rows_or_an_unopened_entry(
     entry = entry_at(tmp_path)
     entry.aliases().save(EntryAliases(aliases={"unopened": "Q1"}))
     with pytest.raises(FailedPreconditionError) as failure:
-        context.apply_alias_rows(AUTHORED, point=context.current_point_label())
+        context.apply_aliases(AUTHORED, point=context.current_point_label())
     assert failure.value.reason_code == "no_context"
-    assert context.get_alias_rows(point=context.current_point_label()) == ()
+    assert context.get_aliases(point=context.current_point_label()) == {}
     assert entry.aliases().read().require_valid().aliases == {"unopened": "Q1"}
     context.clear_context()
-    assert context.get_alias_rows(point=context.current_point_label()) == ()
+    assert context.get_aliases(point=context.current_point_label()) == {}
 
 
 def test_invalid_apply_preserves_point_table(tmp_path: Path) -> None:
@@ -411,11 +468,11 @@ def test_invalid_apply_preserves_point_table(tmp_path: Path) -> None:
     context.install_entry(entry)
     context.use_point("first")
     with pytest.raises(InvalidInputError):
-        context.apply_alias_rows(
-            (AliasRow("driver", "$later.rate"),), point=context.current_point_label()
+        context.apply_aliases(
+            {"driver": "$later.rate"}, point=context.current_point_label()
         )
     assert entry.aliases(point="first").read().require_valid().aliases == {}
-    assert context.get_alias_rows(point=context.current_point_label()) == ()
+    assert context.get_aliases(point=context.current_point_label()) == {}
 
 
 def test_missing_names_are_diagnosed_only_when_used(tmp_path: Path) -> None:
@@ -442,14 +499,14 @@ def test_temporary_capture_and_historical_storage_stay_fixed(tmp_path: Path) -> 
     entry = entry_at(tmp_path, "one")
     context.install_entry(entry)
     context.use_point("first")
-    context.apply_alias_rows(AUTHORED, point=context.current_point_label())
+    context.apply_aliases(AUTHORED, point=context.current_point_label())
     capture = capture_focus(context)
     storage = context.capture_storage(capture)
     temporary = context.read_context(
         aliases={"driver": "R1"}, point=context.current_point_label()
     )
     assert temporary.value("$driver.rate") == 6500.0
-    assert context.get_alias_rows(point=context.current_point_label()) == AUTHORED
+    assert context.get_aliases(point=context.current_point_label()) == AUTHORED
     context.install_entry(entry_at(tmp_path, "two"))
     assert capture.value("$driver.rate") == 4300.0
     assert context.capture_storage(capture) == storage

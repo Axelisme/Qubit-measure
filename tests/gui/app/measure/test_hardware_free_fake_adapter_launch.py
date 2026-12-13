@@ -29,7 +29,6 @@ from zcu_tools.gui.session.context_types import (
     EntryRequest,
     PointCreateRequest,
 )
-from zcu_tools.resources.entry.alias_table import AliasRow
 from zcu_tools.resources.entry.registry import component_registry
 
 from tests.gui._context_reads import capture_focus
@@ -114,8 +113,8 @@ def hw_fixture(qapp, tmp_path):
         },
         point=ctrl.context_control.current_point_label(),
     )
-    ctrl.context_control.apply_alias_rows(
-        (AliasRow("resonator", "R1"),), point=ctrl.context_control.current_point_label()
+    ctrl.context_control.apply_aliases(
+        {"resonator": "R1"}, point=ctrl.context_control.current_point_label()
     )
     window.show()
     qapp.processEvents()

@@ -58,7 +58,7 @@ Group 必須提供 `wiring`。依 [`MuxWiringSchema`](mux.py)，`gen_ch` 與 `ro
 
 ## 角色與引用
 
-內建角色為 `qubit → qubit/*`、`resonator → resonator`、`qubit1 → qubit/*`、`qubit2 → qubit/*`。Notebook 省略 roles 時用有序 shorthand `qubit, resonator`，預設焦點匹配 `qubit/*`。GUI 使用獨立 alias 表，不由這些角色自動綁定，見 [角色與失敗](../../lib/zcu_tools/resources/entry/README.md#角色與失敗)。
+內建角色為 `qubit → qubit/*`、`resonator → resonator`、`qubit1 → qubit/*`、`qubit2 → qubit/*`。元件編輯器對同名的頂層文字欄位，依這些 kind patterns 列出候選。GUI 的 alias 綁定由獨立的 alias 表決定。見 [角色與失敗](../../lib/zcu_tools/resources/entry/README.md#角色與失敗)。
 
 | 字串欄位 | 填入的名稱 |
 | --- | --- |

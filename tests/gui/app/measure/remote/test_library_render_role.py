@@ -16,7 +16,6 @@ from zcu_tools.cfg_model import (
 from zcu_tools.gui.remote.errors import ErrorCode
 from zcu_tools.gui.session.ui.new_entry_dialog import NewEntryDialog
 from zcu_tools.resources.document_names import ARB_WAVEFORMS_DIRNAME
-from zcu_tools.resources.entry.alias_table import AliasRow
 
 from tests.gui._context_reads import capture_focus
 from tests.gui._dialog_fakes import RecordingDialogPresenter
@@ -84,7 +83,7 @@ def test_observer_renders_complete_role_and_file_reload_matches_gui_new(
 ) -> None:
     app = working_point
     control = app.controller.context_control
-    control.apply_alias_rows((AliasRow("qubit", "Q1"),), point="base")
+    control.apply_aliases({"qubit": "Q1"}, point="base")
     control.set_parameter(require_target(capture_focus(control)), "Q1.rate", 123.0)
     tab = app.controller.tab_control.new_tab("pointed")
     query = {"tab_id": tab, "paths": ["$qubit.rate"], "module_refs": []}
@@ -239,7 +238,7 @@ def test_render_reports_incompatible_slot_family_as_invalid_params(
     working_point: PointApplication,
 ) -> None:
     control = working_point.controller.context_control
-    control.apply_alias_rows((AliasRow("qubit", "Q1"),), point="base")
+    control.apply_aliases({"qubit": "Q1"}, point="base")
     control.set_module(
         require_target(capture_focus(control)),
         "Q1.readout.seed",

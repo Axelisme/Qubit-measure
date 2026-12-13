@@ -95,11 +95,10 @@ def role_candidates(document: ParameterDocument, role: str) -> tuple[str, ...]:
 def _reference_role(
     prefix: tuple[str, ...], key: str, value_kind: FieldValueKind
 ) -> str | None:
-    # Role resolution without via reads a top-level field named after the role.
-    roles = component_registry.roles
-    if prefix or value_kind != "text" or key not in roles.names():
+    # The component editor offers role candidates for same-named top-level text fields.
+    if prefix or value_kind != "text" or key not in component_registry.roles.names():
         return None
-    return key if roles.get(key).via is None else None
+    return key
 
 
 def _project(

@@ -25,13 +25,8 @@ from zcu_tools.gui.app.measure.adapter import (
 from zcu_tools.gui.form_adapter import Form, FormContext
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import SweepCfg
-from zcu_tools.resources.entry.alias_table import AliasRow
 
-ALIAS_PRESET = (
-    AliasRow("qubit", ""),
-    AliasRow("resonator", "$qubit.resonator"),
-    AliasRow("flux_dev", ""),
-)
+ALIAS_PRESET = {"qubit": "", "resonator": "$qubit.resonator", "flux_dev": ""}
 
 
 @dataclass(frozen=True)

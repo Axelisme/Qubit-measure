@@ -269,6 +269,7 @@ class WorkflowTab[C]:
         if parameters is None:
             raise ValueError("Workflow Start requires captured parameters")
         storage = self._services.context.capture_storage(parameters)
+        alias_names = parameters.alias_names()
         plan = self._prepare("plan", plan_batch, env, plan_errors)
         knobs = self._prepare("tunables", tunables_batch, env, tunables_errors)
         if isinstance(plan, FormErrors):
@@ -276,7 +277,7 @@ class WorkflowTab[C]:
         if isinstance(knobs, FormErrors):
             return knobs
         snapshot = RunSnapshot(
-            entry_name=storage.entry_name, point=storage.point, roles=storage.roles
+            entry_name=storage.entry_name, point=storage.point, roles=alias_names
         )
         prepared = self._attachment.prepare(
             plan[0], knobs[0], knobs[1].input, env, snapshot

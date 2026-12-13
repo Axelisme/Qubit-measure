@@ -29,7 +29,6 @@ def _parameters(values: YamlMap) -> DocumentSetCapture:
             ModuleLibraryDocument(format="zcu.module-library", format_version="2.0")
         ),
         target=DocumentSetRef(entry_name="entry", point="working"),
-        roles=None,
     )
 
 

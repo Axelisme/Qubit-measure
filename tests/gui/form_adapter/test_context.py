@@ -18,7 +18,6 @@ from zcu_tools.resources.context.library import (
     ModuleLibraryDocument,
 )
 from zcu_tools.resources.entry import component_registry, role_registry
-from zcu_tools.resources.entry.alias_table import AliasRow
 from zcu_tools.resources.entry.schema import (
     ComponentSchema,
     ParameterDocument,
@@ -35,7 +34,6 @@ class SourceComponent(ComponentSchema):
 def synthetic_component() -> Generator[None]:
     models = {kind: component_registry.get(kind) for kind in component_registry.kinds()}
     roles = {name: role_registry.get(name) for name in role_registry.names()}
-    shorthand, focus_kinds = role_registry.shorthand, role_registry.focus_kinds
     component_registry.register("factory/source", SourceComponent)
     try:
         yield
@@ -47,10 +45,6 @@ def synthetic_component() -> Generator[None]:
         assert {
             name: role_registry.get(name) for name in role_registry.names()
         } == roles
-        assert (role_registry.shorthand, role_registry.focus_kinds) == (
-            shorthand,
-            focus_kinds,
-        )
 
 
 def parameters(*, faults: tuple[ContextSourceFault, ...] = ()) -> DocumentSetCapture:
@@ -94,7 +88,6 @@ def parameters(*, faults: tuple[ContextSourceFault, ...] = ()) -> DocumentSetCap
             )
         ),
         target=DocumentSetRef(entry_name="synthetic", point="working"),
-        roles=None,
         source_faults=faults,
     )
 
@@ -103,9 +96,7 @@ def test_factory_context_has_bound_slots_and_direct_roots_without_expansion() ->
     assert hasattr(form_adapter, "FormContext"), (
         "Missing captured factory reference query"
     )
-    captured = parameters().bind_aliases(
-        (AliasRow("qubit", "Q1"), AliasRow("empty", "")), {}
-    )
+    captured = parameters().bind_aliases({"qubit": "Q1", "empty": ""})
     ctx = form_adapter.FormContext(captured)
     assert ctx.has("$qubit.module.drive")
     assert ctx.has("Q1.pulses.pi")

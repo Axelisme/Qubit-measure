@@ -47,7 +47,7 @@ Framework 只保存 `measure_layout_v1.json` 的視窗尺寸與左面板寬度�
 
 Device 連線失敗時嘗試 remember 為未連線列。每項失敗記 log 並繼續，最後狀態列顯示一行摘要；略過的 tab 不會在稍後選來源時自動重試。腳本以 `on_close` 讀取當時 live state 並保存自己的檔案，不保存硬體設定或量測結果。
 
-Entry 與每個 point 各自保存 alias。開 entry 載入 global 的 `aliases.yaml`，選 point 載入其 `points/<label>/aliases.yaml`。Inspect 保存所選 Destination，startup 的 `ctx.context.apply_alias_rows` 寫作用中的表，未開 entry 時以 no_context 拒絕，不暫存 rows。預設腳本不另存、不恢復 alias，也不建立第二份 alias 權威。需要初始化表的腳本先開 entry，可再選 point，然後明確呼叫此入口。使用者於 2026-10-20 說明：「startup寫入在預設不會出現，simulation場景用來初始化alias內容用的」。2026-10-29 的 global 文件組規則讓開 entry 後也可初始化 alias，不再要求先建 point，見 [[0067]]。
+Entry 與每個 point 各自保存 alias。開 entry 載入 global 的 `aliases.yaml`，選 point 載入其 `points/<label>/aliases.yaml`。Inspect 保存所選 Destination，startup 以 `ctx.context.apply_aliases(aliases)` 寫有序 mapping，預設寫 global，明示目前 focus 的 label 才寫 point。未開 entry 時以 `no_context` 拒絕，不暫存 aliases。預設腳本不另存、不恢復 alias，也不建立第二份 alias 權威。需要初始化表的腳本先開 entry，可再選 point，然後明確呼叫此入口。使用者於 2026-10-20 說明：「startup寫入在預設不會出現，simulation場景用來初始化alias內容用的」。2026-10-29 的 global 文件組規則讓開 entry 後也可初始化 alias，不再要求先建 point，見 [[0067]]。
 
 模板佔位符只由呼叫端在 `Template.bindings` 明填，session 與 startup 不提供預設值，也不保存或恢復模板綁定，見 [[0073]]。使用者於 2026-10-20 裁定：「你搞錯了吧，模板/alias是不同的東西，後者才是startup填的」。
 

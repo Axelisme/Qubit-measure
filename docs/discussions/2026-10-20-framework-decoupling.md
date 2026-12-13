@@ -133,3 +133,7 @@ Predictor dialog 原本依 component kind 前綴與 alias `qubit` 選對象，�
 - 三份調查報告（gui、experiment／mcp／notebook／scripts、能力模組）為未入庫的工作檔；本文的分類與項目清單取自其中。
 - 現行規則：ADR-0063（alias 表與 predictor 檔）、ADR-0067（ContextService 與 session 欄位）、ADR-0072（模組定位、內建支援優先於注入）、ADR-0073（模板綁定）、ADR-0068（MCP value patch 與 recipe guide）。
 - 模擬環境改由啟動腳本組裝的脈絡見 [模擬量測環境、低能投影與 FTF preset 的討論](2026-10-13-simulation-environment-ftf-preset.md)。
+
+## 後記
+
+Startup 初始化 alias 的入口現為 `ctx.context.apply_aliases(aliases)`，接收有序 mapping。每個範圍仍各自保存獨立的 aliases 檔。見 [ADR-0064〈保存與關閉〉](../adr/0064-process-startup.md#保存與關閉)。

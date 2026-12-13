@@ -15,7 +15,6 @@ from zcu_tools.gui.session.events import (
 )
 from zcu_tools.gui.session.services.context import ContextService
 from zcu_tools.resources.entry import ResultEntry
-from zcu_tools.resources.entry.alias_table import AliasRow
 
 from tests.gui._context_reads import capture_focus
 
@@ -121,7 +120,7 @@ def test_entry_candidates_obey_pending_validation_and_capture_isolation(
     assert context.get_installed_file_revisions() == installed_files
     assert context.read_context(point=None).value("Q1.rate") == 4300.0
     assert context.read_context(point=None).library.waveform_keys() == ()
-    assert context.get_alias_rows(point=None) == ()
+    assert context.get_aliases(point=None) == {}
     assert context.get_file_sync_status()[0].state == "pending"
     assert content_facts == []
     with pytest.raises(FailedPreconditionError, match="revision"):
@@ -142,7 +141,7 @@ def test_entry_candidates_obey_pending_validation_and_capture_isolation(
     elif document == "library":
         assert current.library.waveform_keys() == ("Q1.waveforms.global",)
     else:
-        assert context.get_alias_rows(point=None) == (AliasRow("driver", "Q1"),)
+        assert context.get_aliases(point=None) == {"driver": "Q1"}
         assert current.lookup("$driver").value == "Q1"
     assert captured.value("Q1.rate") == 4300.0
     assert captured.library.waveform_keys() == ()
@@ -152,7 +151,7 @@ def test_entry_candidates_obey_pending_validation_and_capture_isolation(
         assert context.get_file_revisions() == active_files
         assert capture_focus(context).value("Q1.rate") == 4300.0
         assert capture_focus(context).library.waveform_keys() == ()
-        assert context.get_alias_rows(point=context.current_point_label()) == ()
+        assert context.get_aliases(point=context.current_point_label()) == {}
         assert content_facts == []
     else:
         assert len(content_facts) == 1
@@ -236,10 +235,10 @@ def test_invalid_candidate_retains_memory_revision_and_bytes(
         point=None if global_destination else context.current_point_label()
     ).value("Q1.rate") == old.value("Q1.rate")
     assert (
-        context.get_alias_rows(
+        context.get_aliases(
             point=None if global_destination else context.current_point_label()
         )
-        == ()
+        == {}
     )
     assert file.path.read_text() == body
     assert set(file.path.parent.iterdir()) == siblings
@@ -305,14 +304,12 @@ def test_revision_checks_compare_disk_while_reload_compares_installed(selected) 
         context.reload_file(file.path, "stale")
     installed = context.reload_file(file.path, None)
     context.check_file_revision(installed)
-    assert context.get_alias_rows(point=context.current_point_label()) == (
-        AliasRow("driver", "Q1"),
-    )
+    assert context.get_aliases(point=context.current_point_label()) == {"driver": "Q1"}
     file.path.unlink()
     with pytest.raises(FailedPreconditionError, match="revision"):
         context.check_file_revision(installed)
     assert context.reload_file(file.path, installed.revision).revision is None
-    assert context.get_alias_rows(point=context.current_point_label()) == ()
+    assert context.get_aliases(point=context.current_point_label()) == {}
 
 
 @pytest.mark.parametrize("relative", [False, True])

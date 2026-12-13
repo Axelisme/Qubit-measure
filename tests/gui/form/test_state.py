@@ -259,7 +259,6 @@ def environment(
                 )
             ),
             target=DocumentSetRef(entry_name="entry", point="synthetic"),
-            roles=None,
             storage=None,
         )
     )

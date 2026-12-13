@@ -71,4 +71,3 @@ def register_all(registry: ComponentRegistry) -> None:
         ("qubit2", "qubit/*"),
     ):
         registry.roles.register(name, RoleSpec(kind))
-    registry.roles.configure(shorthand=("qubit", "resonator"), focus_kinds=("qubit/*",))

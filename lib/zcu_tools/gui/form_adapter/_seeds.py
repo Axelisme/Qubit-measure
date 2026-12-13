@@ -19,7 +19,7 @@ from zcu_tools.cfg_model import (
 )
 from zcu_tools.gui.form import FormEnv, static_defaults
 from zcu_tools.gui.session.parameters import ModuleSlotError
-from zcu_tools.resources.entry.roles import RoleResolutionError
+from zcu_tools.resources.entry import RoleResolutionError
 
 from ._types import branch_tag, members, type_tag
 

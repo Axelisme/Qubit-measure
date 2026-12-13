@@ -10,7 +10,6 @@ from zcu_tools.gui.session.context_types import DocumentSetRef
 from zcu_tools.gui.session.parameters import DocumentSetCapture
 from zcu_tools.gui.widgets.form import FormEditor
 from zcu_tools.resources.context.library import LibrarySnapshot, ModuleLibraryDocument
-from zcu_tools.resources.entry.alias_table import AliasRow
 from zcu_tools.resources.entry.schema import ParameterDocument, ParameterGeneral
 
 from tests.gui.widgets.form._field_errors import field_error
@@ -39,9 +38,8 @@ def name_editor(
             ModuleLibraryDocument(format="zcu.module-library", format_version="2.0")
         ),
         target=DocumentSetRef(entry_name="entry", point="synthetic"),
-        roles=None,
         storage=None,
-    ).bind_aliases((AliasRow("device", "yoko1"), AliasRow("unbound", "")), {})
+    ).bind_aliases({"device": "yoko1", "unbound": ""})
     env = FormEnv(parameters=parameters)
     state = FormState(StringForm.default_input(env))
     editor = FormEditor(state, env)

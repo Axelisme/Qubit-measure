@@ -22,7 +22,6 @@ from enum import Enum
 from typing import Any, Protocol, TypeAlias
 
 from zcu_tools.gui.session.parameters import DocumentSetCapture as DocumentSetCapture
-from zcu_tools.gui.session.parameters import RoleBinding as RoleBinding
 from zcu_tools.gui.session.value_lookup import EmptyValueLookup, ValueLookup
 
 

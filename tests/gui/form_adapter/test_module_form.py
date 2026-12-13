@@ -675,7 +675,6 @@ def creation_env(
         ),
         library=library,
         target=DocumentSetRef(entry_name="synthetic", point="synthetic"),
-        roles=None,
         source_faults=faults,
     )
     return FormEnv(parameters=parameters, library=library)

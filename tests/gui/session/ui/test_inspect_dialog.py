@@ -45,7 +45,7 @@ from zcu_tools.gui.session.types import SessionEnv
 from zcu_tools.gui.session.ui.arb_waveform_dialog import ArbWaveformDialog
 from zcu_tools.gui.session.ui.inspect_dialog import InspectDialog
 from zcu_tools.resources.entry import ResultEntry
-from zcu_tools.resources.entry.alias_table import AliasRow
+from zcu_tools.resources.entry.aliases import AliasValue
 from zcu_tools.resources.waveform_assets import ArbWaveformDatabase
 
 from tests.gui._context_reads import capture_focus
@@ -687,24 +687,24 @@ def test_new_entry_rejects_a_name_taken_in_its_family(session: _Session) -> None
 @pytest.mark.parametrize(
     ("rows", "loaded"),
     [
-        pytest.param((AliasRow("resonator", "Q1"),), True, id="bound"),
+        pytest.param({"resonator": "Q1"}, True, id="bound"),
         pytest.param(
-            (AliasRow("unrelated", ""), AliasRow("resonator", "Q1")),
+            {"unrelated": "", "resonator": "Q1"},
             True,
             id="unrelated-unbound",
         ),
         pytest.param((), False, id="missing"),
-        pytest.param((AliasRow("resonator", ""),), False, id="unbound"),
+        pytest.param({"resonator": ""}, False, id="unbound"),
     ],
 )
 def test_new_entry_uses_point_aliases_and_recovers_after_missing_bindings(
     session: _Session,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    rows: tuple[AliasRow, ...],
+    rows: dict[str, AliasValue],
     loaded: bool,
 ) -> None:
-    session.control.apply_alias_rows(rows, point=session.control.current_point_label())
+    session.control.apply_aliases(rows, point=session.control.current_point_label())
     templates = {
         "aliased": TemplateDef(
             PulseSpec,

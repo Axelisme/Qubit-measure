@@ -13,7 +13,6 @@ from zcu_tools.gui.session.context_types import (
     EntryRequest,
     PointCreateRequest,
 )
-from zcu_tools.resources.entry.alias_table import AliasRow
 
 from tests.gui._context_reads import capture_focus
 from tests.gui._dialog_fakes import RecordingDialogPresenter
@@ -40,8 +39,8 @@ def history_ui(
         ctrl.context_control.add_component(
             "Q1", "history/source", {}, point=ctrl.context_control.current_point_label()
         )
-        ctrl.context_control.apply_alias_rows(
-            (AliasRow("history", "Q1"),),
+        ctrl.context_control.apply_aliases(
+            {"history": "Q1"},
             point=ctrl.context_control.current_point_label(),
         )
         window.show()

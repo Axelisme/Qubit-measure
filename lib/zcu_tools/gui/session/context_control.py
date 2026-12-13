@@ -20,9 +20,9 @@ if TYPE_CHECKING:
         PointCreateRequest,
         WorkingPointInfo,
     )
-    from zcu_tools.gui.session.types import DocumentSetCapture, RoleBinding
+    from zcu_tools.gui.session.types import DocumentSetCapture
     from zcu_tools.gui.session.value_lookup import ScalarValue, ValueInfo
-    from zcu_tools.resources.entry.alias_table import AliasRow
+    from zcu_tools.resources.entry.aliases import AliasValue
     from zcu_tools.resources.entry.ledger_models import JsonObject
     from zcu_tools.resources.entry.schema import ParameterDocument
     from zcu_tools.resources.entry.storage import StorageBinding
@@ -37,8 +37,9 @@ class ContextControlPort(Protocol):
     """Cached reads and owner-thread commands using ContextService's contract.
 
     Reads never refresh implicitly. read_context rejects EMPTY/unavailable
-    sources, fixing current alias rows with optional temporary named overrides. Point commands validate the
-    opened entry name before resource preparation. Preparation failures preserve
+    sources, fixing current aliases with optional temporary named overrides.
+    Point commands validate the opened entry name before resource preparation.
+    Preparation failures preserve
     the binding; a created-but-unbound point raises PointBindingError.
     """
 
@@ -91,21 +92,19 @@ class ContextControlPort(Protocol):
         ...
 
     def capture_storage(self, parameters: DocumentSetCapture) -> StorageBinding:
-        """Return historical origin/roles on the owner thread without I/O.
+        """Return historical storage on the owner thread without I/O.
 
         Source faults propagate. Unbound captures raise
         FailedPreconditionError(storage_unavailable); current selection is ignored.
         """
         ...
 
-    def read_target(
-        self, target: DocumentSetRef, *, roles: RoleBinding | None = None
-    ) -> DocumentSetCapture:
+    def read_target(self, target: DocumentSetRef) -> DocumentSetCapture:
         """Read current values at a fixed target without selecting it.
 
         target.point=None reads global parameters/library; a label opens that
         point's independent views. Only parameters/library are opened, never
-        aliases. Supplied role names stay fixed, without following live aliases.
+        aliases.
         Cross-entry, missing point (MissingPointError), schema, source and I/O
         errors propagate. No selection, versions or events change.
         """
@@ -272,20 +271,20 @@ class ContextControlPort(Protocol):
         """Read detached source facts without I/O."""
         ...
 
-    def get_alias_rows(self, *, point: str | None = None) -> tuple[AliasRow, ...]:
-        """Read installed authored rows without expansion or I/O.
+    def get_aliases(self, *, point: str | None = None) -> dict[str, AliasValue]:
+        """Read the detached ordered authored mapping without expansion or I/O.
 
         None selects global. A label must equal the focused point, otherwise
         raise InvalidInputError(point_not_focused). Pending candidates are not read.
-        No entry returns empty rows. Invalid aliases raise their captured error.
-        Missing files supply empty rows without fallback.
+        No entry or a missing file returns an empty mapping without fallback.
+        Invalid aliases raise their captured error.
         """
         ...
 
-    def apply_alias_rows(
-        self, rows: tuple[AliasRow, ...], *, point: str | None = None
+    def apply_aliases(
+        self, aliases: Mapping[str, AliasValue], *, point: str | None = None
     ) -> None:
-        """Validate and atomically save rows to the chosen aliases.yaml.
+        """Validate and atomically save the ordered mapping to aliases.yaml.
 
         Runs on the owner thread. Without an opened entry raise
         FailedPreconditionError(no_context) before validation or I/O. None writes
@@ -293,9 +292,9 @@ class ContextControlPort(Protocol):
         otherwise raise InvalidInputError(point_not_focused) before validation
         or I/O. Global writes do not change an active point or existing captures.
         Validate syntax/order, save, then install the exact revision and publish
-        changed rows. InvalidInputError(alias_invalid) and storage errors retain
-        rows, versions and the old file. Identical active rows save without an
-        active content event. Nonactive entry commits publish
+        changed aliases. InvalidInputError(alias_invalid) and storage errors retain
+        the table, versions and the old file. An identical active table saves
+        without an active content event. Nonactive entry commits publish
         EntryDocumentsChangedPayload after cache installation. An installed
         missing file created externally raises revision_mismatch rather than
         overwriting it. No ledger or other document is written.

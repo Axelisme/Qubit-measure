@@ -32,8 +32,7 @@ from zcu_tools.resources.entry import (
     component_registry,
     snapshot,
 )
-from zcu_tools.resources.entry.alias_table import AliasRow
-from zcu_tools.resources.entry.aliases import EntryAliases
+from zcu_tools.resources.entry.aliases import AliasValue, EntryAliases
 from zcu_tools.resources.parameter_schema import ParameterSchemaPolicy
 from zcu_tools.resources.waveform_assets import ArbWaveformDatabase
 
@@ -76,7 +75,7 @@ def test_new_empty_does_not_inherit_global_values(
     assert capture.whole_document().components == {}
     assert capture.whole_document().general.description == "fresh"
     assert capture.library.waveform_keys() == ()
-    assert context.get_alias_rows(point=context.current_point_label()) == ()
+    assert context.get_aliases(point=context.current_point_label()) == {}
     assert [file.revision for file in context.get_file_revisions()][1:] == [None, None]
 
 
@@ -355,25 +354,28 @@ def test_global_alias_changes_install_before_the_fact_and_reject_invalid_batches
     service = ContextService(state, bus, bind_assets=ArbWaveformDatabase.info_at)
     service.install_entry(_entry(tmp_path))
     version = state.version.get("context")
-    observed: list[tuple[tuple[AliasRow, ...], int]] = []
+    observed: list[tuple[list[tuple[str, AliasValue]], int]] = []
 
     def on_aliases(event: AliasesChangedPayload) -> None:
-        assert service.get_alias_rows(point=service.current_point_label()) == event.rows
-        observed.append((event.rows, state.version.snapshot().get("context", 0)))
+        installed = service.get_aliases(point=service.current_point_label())
+        assert list(installed.items()) == list(event.aliases.items())
+        observed.append((list(event.aliases.items()), state.version.get("context")))
 
     bus.subscribe(AliasesChangedPayload, on_aliases)
-    rows = (AliasRow("driver", "Q1"), AliasRow("sense", "$driver.sense"))
-    service.apply_alias_rows(rows, point=service.current_point_label())
-    assert observed == [(rows, version + 1)]
+    aliases = {"driver": "Q1", "sense": "$driver.sense"}
+    service.apply_aliases(aliases, point=service.current_point_label())
+    assert observed == [([("driver", "Q1"), ("sense", "$driver.sense")], version + 1)]
     with pytest.raises(InvalidInputError):
-        service.apply_alias_rows(
-            (AliasRow("driver", "Q2"), AliasRow("sense", "$sense.sense")),
+        service.apply_aliases(
+            {"driver": "Q2", "sense": "$sense.sense"},
             point=service.current_point_label(),
         )
-    assert service.get_alias_rows(point=service.current_point_label()) == rows
+    assert list(
+        service.get_aliases(point=service.current_point_label()).items()
+    ) == list(aliases.items())
     assert state.version.snapshot().get("context") == version + 1
-    service.apply_alias_rows(rows, point=service.current_point_label())
-    assert observed == [(rows, version + 1)]
+    service.apply_aliases(aliases, point=service.current_point_label())
+    assert observed == [([("driver", "Q1"), ("sense", "$driver.sense")], version + 1)]
     assert state.version.snapshot().get("context") == version + 1
 
 
@@ -383,9 +385,9 @@ def test_current_alias_captures_follow_point_and_rows_but_prior_capture_stays_fi
 ) -> None:
     context.install_entry(rich_entry)
     target = context.new_point(_new_request("first"))
-    assert context.get_alias_rows(point=context.current_point_label()) == ()
-    context.apply_alias_rows(
-        (AliasRow("driver", "Q1"), AliasRow("sense", "$driver.sense")),
+    assert context.get_aliases(point=context.current_point_label()) == {}
+    context.apply_aliases(
+        {"driver": "Q1", "sense": "$driver.sense"},
         point=context.current_point_label(),
     )
     first = capture_focus(context)
@@ -396,18 +398,16 @@ def test_current_alias_captures_follow_point_and_rows_but_prior_capture_stays_fi
     assert first.value("$driver.rate") == 4300.0
     assert current.value("$driver.rate") == 4400.0
     context.new_point(_new_request("second"))
-    context.apply_alias_rows(
-        (AliasRow("driver", "Q2"), AliasRow("sense", "$driver.sense")),
+    context.apply_aliases(
+        {"driver": "Q2", "sense": "$driver.sense"},
         point=context.current_point_label(),
     )
     second = capture_focus(context)
     assert second is not None
     assert second.value("$driver.rate") == 5100.0
     assert first.target == target
-    assert first.roles is not None
-    assert first.roles.names == {"driver": "Q1", "sense": "R1"}
-    assert second.roles is not None
-    assert second.roles.names == {"driver": "Q2", "sense": "R2"}
+    assert first.alias_names() == {"driver": "Q1", "sense": "R1"}
+    assert second.alias_names() == {"driver": "Q2", "sense": "R2"}
     assert second.capture_storage().point == "second"
     assert first.capture_storage().point == "first"
 
@@ -423,28 +423,25 @@ def test_one_run_target_resolves_dependencies_without_changing_global_rows_or_ve
     )
     context.install_entry(rich_entry)
     context.new_point(_new_request("first"))
-    context.apply_alias_rows(
-        (AliasRow("driver", ""), AliasRow("sense", "$driver.sense")),
+    context.apply_aliases(
+        {"driver": "", "sense": "$driver.sense"},
         point=context.current_point_label(),
     )
-    before = context.get_alias_rows(point=context.current_point_label())
+    before = context.get_aliases(point=context.current_point_label())
     version = state.version.snapshot()
     temporary = context.read_context(
         aliases={"driver": "Q2"}, point=context.current_point_label()
     )
     assert temporary is not None
     assert temporary.value("$driver.rate") == 5100.0
-    assert temporary.roles is not None
-    assert temporary.roles.names == {"driver": "Q2", "sense": "R2"}
-    assert temporary.capture_storage().roles == temporary.roles.names
-    assert context.get_alias_rows(point=context.current_point_label()) == before
+    assert temporary.alias_names() == {"driver": "Q2", "sense": "R2"}
+    assert context.get_aliases(point=context.current_point_label()) == before
     assert state.version.snapshot() == version
     current = capture_focus(context)
     assert current is not None
-    assert current.roles is not None
-    assert current.roles.names == {}
-    context.apply_alias_rows(
-        (AliasRow("driver", "Q1"), AliasRow("sense", "$driver.sense")),
+    assert current.alias_names() == {}
+    context.apply_aliases(
+        {"driver": "Q1", "sense": "$driver.sense"},
         point=context.current_point_label(),
     )
     assert temporary.value("$driver.rate") == 5100.0
@@ -458,36 +455,12 @@ def test_bad_one_run_target_keeps_the_global_table(
 ) -> None:
     context.install_entry(rich_entry)
     context.new_point(_new_request("first"))
-    before = context.get_alias_rows(point=context.current_point_label())
+    before = context.get_aliases(point=context.current_point_label())
     with pytest.raises((InvalidInputError, RoleResolutionError)):
         context.read_context(
             aliases={"driver": target}, point=context.current_point_label()
         ).value("$driver.rate")
-    assert context.get_alias_rows(point=context.current_point_label()) == before
-
-
-def test_historical_target_reads_keep_resolved_alias_names_when_point_links_change(
-    context: ContextService,
-    rich_entry: ResultEntry,
-) -> None:
-    context.install_entry(rich_entry)
-    target = context.new_point(_new_request("first"))
-    context.apply_alias_rows(
-        (AliasRow("driver", "Q1"), AliasRow("sense", "$driver.sense")),
-        point=context.current_point_label(),
-    )
-    captured = capture_focus(context)
-    assert captured is not None
-    fixed_names = captured.roles
-    assert fixed_names is not None
-    assert fixed_names.names == {"driver": "Q1", "sense": "R1"}
-    context.set_parameter(target, "Q1.sense", "R2")
-    historical = context.read_target(target, roles=fixed_names)
-    assert historical.resolve_path("$sense.rate") == "R1.rate"
-    current = capture_focus(context)
-    assert current is not None
-    assert current.resolve_path("$sense.rate") == "R2.rate"
-    assert captured.value("$driver.sense") == "R1"
+    assert context.get_aliases(point=context.current_point_label()) == before
 
 
 def test_temporary_aliases_require_parameter_context(
@@ -507,12 +480,10 @@ def test_parameter_write_preserves_global_aliases(
 ) -> None:
     context.install_entry(rich_entry)
     target = context.new_point(_new_request("a"))
-    context.apply_alias_rows(
-        (AliasRow("driver", "Q1"),), point=context.current_point_label()
-    )
-    rows = context.get_alias_rows(point=context.current_point_label())
+    context.apply_aliases({"driver": "Q1"}, point=context.current_point_label())
+    rows = context.get_aliases(point=context.current_point_label())
     context.set_parameter(target, "Q1.rate", 4500.0)
-    assert context.get_alias_rows(point=context.current_point_label()) == rows
+    assert context.get_aliases(point=context.current_point_label()) == rows
     assert capture_focus(context).value("Q1.rate") == 4500.0
 
 
@@ -523,7 +494,7 @@ def test_empty_queries_have_no_entry_point_or_component_selection(
     assert not context.is_active_context()
     assert context.get_entry_info() is None
     assert context.list_points() == ()
-    assert context.get_alias_rows(point=context.current_point_label()) == ()
+    assert context.get_aliases(point=context.current_point_label()) == {}
 
 
 def test_empty_read_rejects_instead_of_returning_default_parameters(

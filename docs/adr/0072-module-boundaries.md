@@ -351,7 +351,7 @@ Adapter 的 writeback 只從 Run／Load capture 解析 `$mux.resonators` 和成�
 **規則。** Fluxdep 與 dispersive 共用讀檔、光譜投影及 fluxonium 目標判斷。腳本使用同一套 helper，不必啟動 GUI。
 
 - `datafile.read_spectrum_source` 讀取 native source。`analysis.fluxdep.native` 將已讀取的 Container 或 Labber 資料投影成光譜。
-- `resources.entry` 擁有 `AliasTable` 與 `AliasRow`，見 [ADR-0063〈Global 與 point alias 表〉](0063-persistence-ownership.md#global-與-point-alias-表)。Alias 表不組裝分析目標，也不判斷元件 kind。
+- `resources.entry` 擁有 `AliasTable` 及其有序 alias mapping 的契約，見 [ADR-0063〈Global 與 point alias 表〉](0063-persistence-ownership.md#global-與-point-alias-表)。Alias 表不組裝分析目標，也不判斷元件 kind。
 - `gui.app.analysis_project.core` 的 `fluxonium_components` 是框架唯一判斷 fluxonium kind 的地方。兩個 app 都只接受 fluxonium 類目標。
 - `gui.app.fluxdep.core` 擁有 `export_fluxdep_fit`、匯出 planner 與收據型別、`require_export_unit`，以及 `component_flux_context` 和 `ComponentFluxProvider`。Predictor 與 dispersive 的檔案格式仍由 `resources` 擁有。
 - `gui.app.analysis_project` 的其餘模組組裝 `AnalysisEntry` 與 `AnalysisTarget`，處理 CLI、`EntryDialog`、`NativeSpectrumDialog` 及變數和軸的預選。`gui.app.fluxdep` 的其餘模組檢查 fit state，並從 GUI state 組裝結果圖與 helper 的輸入。

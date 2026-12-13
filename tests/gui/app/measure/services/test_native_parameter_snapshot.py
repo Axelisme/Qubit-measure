@@ -3,7 +3,7 @@
 from dataclasses import replace
 
 import pytest
-from zcu_tools.datafile import load
+from zcu_tools.datafile import load, save
 from zcu_tools.experiment.native_persistence import metadata_from_container
 from zcu_tools.gui.app.measure.services.analyze import AnalyzeService
 from zcu_tools.gui.app.measure.services.load import LoadService
@@ -14,6 +14,7 @@ from zcu_tools.gui.app.measure.writeback import WritebackService
 from zcu_tools.gui.session.operation_runner import OperationRunner
 from zcu_tools.gui.session.parameter_capture import capture_parameters
 from zcu_tools.plotting.plots import NonPresentingHost, Plots
+from zcu_tools.resources.entry import RoleResolutionError
 
 from tests.gui._context_reads import capture_focus
 from tests.gui.app.measure._native_save_support import (
@@ -125,11 +126,35 @@ def test_native_save_load_uses_captured_environment_after_source_removal(
     )
 
 
+@pytest.mark.parametrize("has_recorded_aliases", [True, False])
+def test_load_ignores_legacy_parameter_snapshot_names(
+    role_load_session: NativeSaveSession, has_recorded_aliases: bool
+) -> None:
+    session = role_load_session
+    path = session.native_data_path
+    stored = load(path)
+    snapshot = stored.docs["metadata"]["parameter_snapshot"]
+    assert isinstance(snapshot, dict)
+    snapshot["names"] = {"source_qubit": "Q2"}
+    if not has_recorded_aliases:
+        del snapshot["aliases"]
+    save(path, stored, replace=True)
+
+    LoadService(session.state).load_result("tab", str(path))
+    restored = session.state.get_tab("tab").run.parameters
+    assert restored is not None
+    assert restored.value("Q1.rate") == 1.0
+    if has_recorded_aliases:
+        assert restored.value("$source_qubit.rate") == 1.0
+    else:
+        with pytest.raises(RoleResolutionError) as exc:
+            restored.value("$source_qubit.rate")
+        assert exc.value.reason == "Alias is not bound"
+
+
 def test_loaded_analysis_and_post_defer_unused_device_evidence(
     role_load_session: NativeSaveSession,
 ) -> None:
-    from zcu_tools.datafile import save
-
     session = role_load_session
     path = session.native_data_path
     stored = load(path)

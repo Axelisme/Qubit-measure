@@ -8,7 +8,6 @@ import pytest
 from zcu_tools.cfg_model import ConstWaveformCfg, PulseSpec
 from zcu_tools.gui.remote.errors import ErrorCode
 from zcu_tools.gui.session.context_types import FileRevision
-from zcu_tools.resources.entry.alias_table import AliasRow
 
 from tests.gui._context_reads import capture_focus
 from tests.gui.app.measure._record_support import require_target
@@ -86,9 +85,9 @@ def test_reload_installs_edited_disk_using_installed_base_revision(
             "Q1.waveforms.seed"
         ) == ConstWaveformCfg(length=20.0)
     else:
-        assert control.get_alias_rows(point=control.current_point_label()) == (
-            AliasRow("driver", "Q1"),
-        )
+        assert control.get_aliases(point=control.current_point_label()) == {
+            "driver": "Q1"
+        }
 
 
 def test_absent_library_reports_null_and_reloads_external_file(
@@ -164,7 +163,7 @@ def test_reload_validation_failure_names_file_and_preserves_installation(
     assert len(str(error["message"])) > len(str(file.path))
     assert capture_focus(control).document() == before.document()
     assert capture_focus(control).library.document() == before.library.document()
-    assert control.get_alias_rows(point=control.current_point_label()) == ()
+    assert control.get_aliases(point=control.current_point_label()) == {}
     assert control.get_file_revisions() == tuple(point_files.values())
     assert file.path.read_bytes() == candidate
 

@@ -32,7 +32,6 @@ from zcu_tools.gui.session.parameters import DocumentSetCapture
 from zcu_tools.gui.session.types import SessionEnv
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.resources.entry import AcquiredPayload, ComponentSchema, ResultEntry
-from zcu_tools.resources.entry.alias_table import AliasRow
 
 from tests.experiment._saving_support import SavingCfg, SavingResult
 from tests.gui._context_reads import capture_focus
@@ -146,9 +145,7 @@ def snapshot_controller(
                 waveform="const",
             ),
         )
-        context.apply_alias_rows(
-            (AliasRow("driver", "Q1"),), point=context.current_point_label()
-        )
+        context.apply_aliases({"driver": "Q1"}, point=context.current_point_label())
         controller.session_services.soc_connection.install_soc(
             MagicMock(), load_soccfg()
         )

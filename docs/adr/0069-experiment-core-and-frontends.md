@@ -92,7 +92,11 @@ GUI 插件自行定義 typed 成功輸出的欄位。插件決定是否輸出選
 
 **邊界。** Notebook 使用者以自己的上下文綁定元件，手動提供同樣的 tone index、校準值與標籤。不透過 adapter 也能呼叫 core。標籤不是身分，不用來決定寫回目標。
 
-**依據。** 2026-11-20，使用者答「A」，並說「我目前姑且的想法是，可能 analyze 开放一个参数接口，可以让 adapter 填之类的。」「其實gui顯示的options與core要的options是解耦的」。見[身分與中性位置的討論](../discussions/2026-11-22-two-qubit-identity-and-neutral-positions.md)。
+**否決的選項。**
+
+- 保留 Notebook 的 role 推論（focus、via、單一候選自動綁定）。推論沒有呼叫端，保留它就要持續讓它與 `AliasTable` 的 kind 比對、欄位讀取和名稱檢查一致。
+
+**依據。** 2026-11-20，使用者答「A」，並說「我目前姑且的想法是，可能 analyze 开放一个参数接口，可以让 adapter 填之类的。」「其實gui顯示的options與core要的options是解耦的」。見[身分與中性位置的討論](../discussions/2026-11-22-two-qubit-identity-and-neutral-positions.md)。使用者 2026-12-12 裁定刪除 Notebook 的 role 推論。原始討論未入庫。
 
 #### 只驗實驗所需的能力
 
@@ -110,7 +114,7 @@ GUI 插件自行定義 typed 成功輸出的欄位。插件決定是否輸出選
 
 **例子。** Two-qubit 使用 repo 已有的 `qubit1`、`qubit2`。第一個位置的 tone index 叫 `qubit1_tone`，CZ gate 的第一支 pulse 叫 `pulse_qubit1`，預設圖例叫 Qubit1。
 
-**邊界。** GUI point aliases 與 Notebook 內建角色名稱相同，綁定仍獨立。位置名不是實際元件名，顯示時可用 options 換成元件名。變長的 mux 選取沿用既有 index 契約。舊 point 按[操作指南](../../zcu_lab/v2/two_qubit/guide.md#rebind-an-old-point)一次重綁，不設舊名 alias。
+**邊界。** GUI 用 point aliases 選元件；Notebook 直接指定元件名。位置名不是實際元件名，顯示時可用 options 換成元件名。變長的 mux 選取沿用既有 index 契約。舊 point 按[操作指南](../../zcu_lab/v2/two_qubit/guide.md#rebind-an-old-point)一次重綁，不設舊名 alias。
 
 **依據。** 2026-11-21，使用者追認 designer 代裁：「策零零七一追认代采」。沿 [ADR-0079](0079-form-field-transitions.md#remote-與-recipe) 2026-10-18 的原話：「既然核心是用index，那就用適合核心的方案，不要加一堆難維護的轉換邏輯」。見[身分與中性位置的討論](../discussions/2026-11-22-two-qubit-identity-and-neutral-positions.md)。
 

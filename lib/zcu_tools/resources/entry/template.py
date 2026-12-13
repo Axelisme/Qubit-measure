@@ -19,7 +19,7 @@ class EntryTemplate:
 
     components maps public names to models from the caller-bootstrapped shared
     component_registry, in authored order. Models include their schema defaults.
-    aliases holds strict ordered raw strings; GUI owns grammar and resolution.
+    aliases holds syntax-checked ordered bindings, without resolving references.
     Neither field includes entry identity, timestamps, roots or module assets.
     """
 
@@ -37,7 +37,7 @@ def load_entry_template(source: Path) -> EntryTemplate:
     the same names, kind lookup and original model validation as point files.
     aliases is a nested complete zcu.aliases 1.x document, not resolved names.
     Reject bad headers, missing sections, kinds, fields and non-string alias
-    bindings at load; syntax/backward links belong to the GUI's AliasTable.
+    bindings at load. Invalid ordered alias syntax raises AliasSyntaxError.
     I/O and YAML errors propagate. No entry is created and no file is written.
     """
     with source.open(encoding="utf-8") as stream:

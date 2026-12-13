@@ -24,8 +24,7 @@ from zcu_tools.gui.session.services.context import ContextService
 from zcu_tools.gui.session.state import SessionState
 from zcu_tools.gui.session.types import SessionEnv
 from zcu_tools.program.v2 import SweepCfg
-from zcu_tools.resources.entry import ComponentSchema, ResultEntry, RoleSpec
-from zcu_tools.resources.entry.alias_table import AliasRow
+from zcu_tools.resources.entry import ComponentSchema, ResultEntry
 from zcu_tools.resources.waveform_assets import ArbWaveformDatabase, ArbWaveformError
 
 from tests.gui._context_reads import capture_focus
@@ -214,9 +213,7 @@ def test_static_unit_facts_follow_selected_point_and_captured_path_without_conve
     with registered_model("fake/unit-preview", Measured) as kind:
         control.add_component("U1", kind, {}, point=control.current_point_label())
         target = capture_focus(control).target
-        captured = capture_focus(control).bind_roles(
-            {"driver": RoleSpec(kind)}, focus="U1", explicit={}
-        )
+        captured = capture_focus(control).bind_aliases({"driver": "U1"})
         draft = service.create_draft(
             [
                 ParameterWriteback(
@@ -239,9 +236,7 @@ def test_static_unit_facts_follow_selected_point_and_captured_path_without_conve
             control.add_component(
                 "U1", kind, {"frequency": 30.0}, point=control.current_point_label()
             )
-            control.apply_alias_rows(
-                (AliasRow("driver", "Q2"),), point=control.current_point_label()
-            )
+            control.apply_aliases({"driver": "Q2"}, point=control.current_point_label())
             refreshed = draft.preview_values()["param-1"]
             assert (refreshed.actual_path, refreshed.unit) == ("U1.frequency", "MHz")
             assert (refreshed.current, refreshed.proposed) == (30.0, 20.09)
@@ -272,8 +267,8 @@ def test_concrete_destination_does_not_use_alias_or_historical_point_fallback(se
             {"module": {"cz_f2": "coupler.pulses.original"}},
             point=control.current_point_label(),
         )
-        control.apply_alias_rows(
-            (AliasRow("coupler", "coupler"),), point=control.current_point_label()
+        control.apply_aliases(
+            {"coupler": "coupler"}, point=control.current_point_label()
         )
         captured = capture_focus(control)
         draft = service.create_draft(
@@ -303,8 +298,8 @@ def test_concrete_destination_does_not_use_alias_or_historical_point_fallback(se
                 {"module": {"cz_f2": "other.pulses.decoy"}},
                 point=control.current_point_label(),
             )
-            control.apply_alias_rows(
-                (AliasRow("coupler", "other_coupler"),),
+            control.apply_aliases(
+                {"coupler": "other_coupler"},
                 point=control.current_point_label(),
             )
             refreshed = draft.preview_values()["param-1"]

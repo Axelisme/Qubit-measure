@@ -79,7 +79,7 @@ def history_window(
     ctrl.active_operation_count.return_value = 0
     ctrl.get_active_context_label.return_value = None
     ctrl.has_project.return_value = False
-    ctrl.context_control.get_alias_rows.return_value = ()
+    ctrl.context_control.get_aliases.return_value = ()
     ctrl.get_session_env.return_value = SessionEnv(
         parameters=None,
         soc=None,
@@ -350,7 +350,7 @@ def test_main_window_routes_dialog_selection_to_existing_load(
     ctrl.active_operation_count.return_value = 0
     ctrl.get_active_context_label.return_value = None
     ctrl.has_project.return_value = False
-    ctrl.context_control.get_alias_rows.return_value = ()
+    ctrl.context_control.get_aliases.return_value = ()
     ctrl.get_session_env.return_value = SessionEnv(
         parameters=None,
         soc=None,

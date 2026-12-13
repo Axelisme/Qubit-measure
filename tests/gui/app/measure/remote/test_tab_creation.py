@@ -3,7 +3,6 @@
 from zcu_tools.gui.app.measure.remote.handlers.tab import h_tab_new
 from zcu_tools.gui.session.adapters.qt_background import BackgroundRunner
 from zcu_tools.gui.session.context_types import EntryRequest
-from zcu_tools.resources.entry.alias_table import AliasRow
 
 from tests.gui.app.measure.remote._helpers import Fixture
 
@@ -18,7 +17,7 @@ def test_remote_creation_allows_empty_source_without_recapturing_later_aliases(
     )
     application = Fixture(project_root=str(tmp_path), headless=True, empty_project=True)
     ctrl = application.ctrl
-    rows = (AliasRow("qubit", "Q2"), AliasRow("resonator", "$qubit.resonator"))
+    rows = {"qubit": "Q2", "resonator": "$qubit.resonator"}
     try:
         created = h_tab_new(application.service, {"adapter_name": "fake"})
         tab_id = created["tab_id"]
@@ -27,11 +26,11 @@ def test_remote_creation_allows_empty_source_without_recapturing_later_aliases(
         interaction = ctrl.tab_control.get_tab_snapshot(tab_id).interaction
         assert interaction is not None and not interaction.has_context
         ctrl.entry_control.new_entry(EntryRequest("entry"))
-        ctrl.context_control.apply_alias_rows(
+        ctrl.context_control.apply_aliases(
             rows, point=ctrl.context_control.current_point_label()
         )
         assert (
-            ctrl.context_control.get_alias_rows(
+            ctrl.context_control.get_aliases(
                 point=ctrl.context_control.current_point_label()
             )
             == rows

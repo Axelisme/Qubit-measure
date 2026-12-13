@@ -44,7 +44,6 @@ from zcu_tools.resources.entry import (
     RecordsLedger,
     ResultEntry,
 )
-from zcu_tools.resources.entry.alias_table import AliasRow
 
 from tests.experiment._saving_support import SavingCfg, SavingResult
 from tests.gui._context_reads import capture_focus
@@ -242,8 +241,8 @@ def role_application(
                 {"rate": 10.0},
                 point=services.session.context.current_point_label(),
             )
-        services.session.context.apply_alias_rows(
-            (AliasRow("driver", "Q1"),),
+        services.session.context.apply_aliases(
+            {"driver": "Q1"},
             point=services.session.context.current_point_label(),
         )
         yield state, services, bus
@@ -280,11 +279,8 @@ def test_run_save_retains_admission_source_after_global_entry_and_alias_changes(
             {"rate": 20.0},
             point=services.session.context.current_point_label(),
         )
-    services.session.context.apply_alias_rows(
-        (
-            AliasRow("driver", "Q2" if target is None else "Q1"),
-            AliasRow("custom", "Q1"),
-        ),
+    services.session.context.apply_aliases(
+        {"driver": "Q2" if target is None else "Q1", "custom": "Q1"},
         point=services.session.context.current_point_label(),
     )
     origin = GUI_ORIGIN if frontend == "gui" else CommandOrigin("mcp")
@@ -325,8 +321,8 @@ def test_run_save_retains_admission_source_after_global_entry_and_alias_changes(
         for output in member.outputs
     )
     services.session.context.set_parameter(require_target(parameters), "Q2.rate", 30.0)
-    services.session.context.apply_alias_rows(
-        (AliasRow("driver", "Q1"),),
+    services.session.context.apply_aliases(
+        {"driver": "Q1"},
         point=services.session.context.current_point_label(),
     )
     services.session.entry_control.new_entry(EntryRequest("later"))
@@ -340,6 +336,9 @@ def test_run_save_retains_admission_source_after_global_entry_and_alias_changes(
             if output.output.format == "data_h5"
         )
     )
+    parameter_snapshot = stored.docs["metadata"]["parameter_snapshot"]
+    assert isinstance(parameter_snapshot, dict)
+    assert "names" not in parameter_snapshot
     assert metadata_from_container(stored).snapshot == metadata.snapshot
     assert metadata_from_container(stored).run_id == acquired.payload.run_id
     assert [event.kind for event in storage.ledger.events()] == ["acquired", "saved"]
@@ -443,7 +442,6 @@ def test_native_run_without_storage_reports_missing_acquired_destination(
                 point=captured.document(),
                 library=captured.library,
                 target=captured.target,
-                roles=None,
             ),
         )
     )
