@@ -336,7 +336,7 @@ def test_show_options_do_not_change_state_or_create_history(presented) -> None:
     rendered = axes.get_images()[0].get_array()
     assert rendered is not None
     np.testing.assert_allclose(
-        np.ma.filled(rendered, np.nan), initial.detection.source2_signal[::-1].T
+        np.ma.filled(rendered, np.nan), initial.detection.scan.score[::-1].T
     )
     assert picker_control(widget, "show_source2", QCheckBox).isChecked()
     for control in widget.findChildren(QCheckBox):

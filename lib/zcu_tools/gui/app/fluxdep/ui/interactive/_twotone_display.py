@@ -261,9 +261,12 @@ class TwoToneDisplayPanel(QtWidgets.QWidget):
         self._show_limits()
 
     def _background_values(self, signal: TwoToneBackground) -> NDArray[np.float32]:
-        if self._detection is None:
+        detection = self._detection
+        if detection is None:
             return np.empty(0, dtype=np.float32)
-        return twotone_background(self._inputs, self._detection, signal)
+        return twotone_background(
+            self._inputs, signal, signal=detection.signal, scan=detection.scan
+        )
 
     def _show_limits(self) -> None:
         limits = self._ranges.get(self._signal)

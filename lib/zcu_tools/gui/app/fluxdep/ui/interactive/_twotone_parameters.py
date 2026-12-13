@@ -312,12 +312,12 @@ class TwoToneParameterFields:
         self._set_window(
             "sg_window_mhz",
             params.signal.sg_window_mhz,
-            detection.sg_window_points if detection is not None else None,
+            detection.signal.sg_window_points if detection is not None else None,
         )
         self._set_window(
             "median_window_mhz",
             params.signal.median_window_mhz,
-            detection.median_window_points if detection is not None else None,
+            detection.signal.median_window_points if detection is not None else None,
         )
         self._project_peaks(1)
         self._project_peaks(2)
@@ -328,7 +328,7 @@ class TwoToneParameterFields:
         self._set_field("min_cell_amplitude", params.source2.min_cell_amplitude)
         slope = params.source2.max_slope_mhz_per_trace
         if slope is None and detection is not None:
-            slope = detection.max_slope_points * self._bin_width_mhz
+            slope = detection.scan.max_slope_points * self._bin_width_mhz
         self._set_field("max_slope_mhz_per_trace", slope, significant_digits=6)
         self._set_field("clip", params.source2.clip)
         self._set_field("min_spacing_mhz", params.merge.min_spacing_mhz)

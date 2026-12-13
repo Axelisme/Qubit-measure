@@ -26,8 +26,10 @@ from zcu_tools.analysis.fluxdep.twotone import (
     project_twotone_pick,
 )
 from zcu_tools.analysis.fluxdep.twotone_detect import (
+    Source2Scan,
     TwoToneDetection,
     TwoToneInputs,
+    TwoToneSignal,
 )
 
 from ._background import NonUniformBackground
@@ -45,23 +47,31 @@ TwoToneBackground = Literal["mag", "z", "S"]
 
 
 def twotone_background(
-    inputs: TwoToneInputs, detection: TwoToneDetection, signal: TwoToneBackground
+    inputs: TwoToneInputs,
+    kind: TwoToneBackground,
+    *,
+    signal: TwoToneSignal | None = None,
+    scan: Source2Scan | None = None,
 ) -> NDArray[np.float32]:
-    """Return the unmasked (device, frequency) values drawn for this spectrum.
+    """Return the unmasked (device, frequency) values for one background.
 
-    Use the detection from these inputs. 'mag' is the absolute value of the
-    raw complex signal in acquisition units, with no background subtraction.
-    'z' and 'S' are the detector scores in noise units, with NaN where missing.
-    An unknown background raises ValueError.
+    'mag' uses raw IQ magnitude in acquisition units. 'z' uses ``signal``
+    from these inputs; 'S' uses ``scan`` from these inputs. Both are in noise
+    units with NaN where scores are unavailable. Raise ValueError for an
+    unknown kind or a missing result required by that kind.
     """
-    match signal:
+    match kind:
         case "mag":
             return np.abs(inputs.spectrum.signals).astype(np.float32)
         case "z":
-            return detection.z_magnitude
+            if signal is None:
+                raise ValueError("The 'z' background requires a signal result")
+            return signal.z_magnitude
         case "S":
-            return detection.source2_signal
-    raise ValueError(f"Unknown TwoTone background: {signal!r}")
+            if scan is None:
+                raise ValueError("The 'S' background requires a scan result")
+            return scan.score
+    raise ValueError(f"Unknown TwoTone background: {kind!r}")
 
 
 def default_background_range(
@@ -77,9 +87,7 @@ def default_background_range(
     """
     match signal:
         case "mag":
-            low, high = np.percentile(
-                twotone_background(inputs, detection, "mag"), [1, 99]
-            )
+            low, high = np.percentile(twotone_background(inputs, "mag"), [1, 99])
             return float(low), float(high)
         case "z":
             source = detection.source1
@@ -275,7 +283,12 @@ class TwoTonePickPlot:
             signal = np.full(mask.shape, np.nan)
             lower, upper = display.value_range or _PENDING_VALUE_RANGE
         else:
-            signal = twotone_background(self._inputs, detection, display.signal)
+            signal = twotone_background(
+                self._inputs,
+                display.signal,
+                signal=detection.signal,
+                scan=detection.scan,
+            )
             lower, upper = display.value_range or default_background_range(
                 self._inputs, detection, display.signal
             )

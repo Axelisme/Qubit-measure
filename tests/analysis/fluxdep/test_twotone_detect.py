@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+from threading import Barrier
 
 import numpy as np
 import pytest
@@ -69,11 +70,11 @@ def test_spectrum_defaults_preserve_implicit_detection(
         assert params.signal == SignalProcessingParams()
     assert params.source2.max_slope_mhz_per_trace is not None
     assert params.source2.smoothing_sigma_mhz == pytest.approx(2 * step_mhz)
-    np.testing.assert_array_equal(explicit.source2_signal, implicit.source2_signal)
+    np.testing.assert_array_equal(explicit.scan.score, implicit.scan.score)
     assert params.source1.prominence is params.source2.peaks.prominence is None
-    assert explicit.sg_window_points == implicit.sg_window_points
-    assert explicit.median_window_points == implicit.median_window_points
-    assert explicit.max_slope_points == implicit.max_slope_points
+    assert explicit.signal.sg_window_points == implicit.signal.sg_window_points
+    assert explicit.signal.median_window_points == implicit.signal.median_window_points
+    assert explicit.scan.max_slope_points == implicit.scan.max_slope_points
     np.testing.assert_array_equal(explicit.points, implicit.points)
     for actual, expected in (
         (explicit.source1, implicit.source1),
@@ -136,7 +137,7 @@ def test_source2_finds_a_coherent_line_below_the_source1_threshold() -> None:
 
     points = detection.source2.points
     on_line = np.abs(points.freq_index - 120) <= 2
-    below_source1 = detection.z_magnitude[points.trace, points.freq_index] < (
+    below_source1 = detection.signal.z_magnitude[points.trace, points.freq_index] < (
         detection.source1.threshold
     )
     assert np.count_nonzero(on_line & below_source1) >= 4
@@ -144,8 +145,8 @@ def test_source2_finds_a_coherent_line_below_the_source1_threshold() -> None:
     assert detection.source2.prominence == pytest.approx(
         detection.source2.threshold - detection.source2.noise_level
     )
-    score = detection.source2_signal
-    edge = detection.edge_points
+    score = detection.scan.score
+    edge = detection.signal.edge_points
     assert np.isnan(score[:, :edge]).all() and np.isnan(score[:, -edge:]).all()
     interior = score[:, edge:-edge]
     assert np.isfinite(interior).all()
@@ -162,9 +163,7 @@ def test_source2_width_changes_s_and_reused_inputs_match_fresh_detection() -> No
     changed = detect_twotone(inputs, wider)
     fresh = detect_twotone(TwoToneInputs(spectrum), wider)
 
-    assert not np.array_equal(
-        initial.source2_signal, changed.source2_signal, equal_nan=True
-    )
+    assert not np.array_equal(initial.scan.score, changed.scan.score, equal_nan=True)
     _assert_matches_fresh(changed, fresh)
     _assert_matches_fresh(detect_twotone(inputs, defaults), initial)
 
@@ -209,7 +208,7 @@ def test_source2_scan_and_candidates_are_independent_of_source1_settings() -> No
         changed = detect_twotone(inputs, replace(params, source1=peaks))
 
         assert changed.source1.points.trace.size < baseline.source1.points.trace.size
-        np.testing.assert_array_equal(changed.source2_signal, baseline.source2_signal)
+        np.testing.assert_array_equal(changed.scan.score, baseline.scan.score)
         candidates = baseline.source2_candidates
         assert np.any(np.abs(candidates.freq_index - 120) <= 2)
         np.testing.assert_array_equal(
@@ -228,7 +227,7 @@ def test_source2_returns_zero_scores_when_interior_noise_power_is_zero() -> None
 
     result = detect_twotone(TwoToneInputs(spectrum))
 
-    np.testing.assert_array_equal(result.source2_signal, 0.0)
+    np.testing.assert_array_equal(result.scan.score, 0.0)
     assert result.source2_candidates.trace.size == result.source2.points.trace.size == 0
 
 
@@ -256,7 +255,7 @@ def test_source2_excludes_neighboring_traces_of_a_too_wide_source1_peak() -> Non
     _assert_near_line(points.freq_index[points.trace == 15], 120)
     points = expanded.source2.points
     assert not np.any((points.trace == 15) & (np.abs(points.freq_index - 120) <= 2))
-    np.testing.assert_array_equal(unexpanded.source2_signal, expanded.source2_signal)
+    np.testing.assert_array_equal(unexpanded.scan.score, expanded.scan.score)
 
 
 def test_source2_spacing_keeps_only_the_stronger_of_close_peaks_on_a_trace() -> None:
@@ -312,7 +311,7 @@ def test_source1_excludes_both_edges_using_the_actual_sg_window() -> None:
     detection = detect_twotone(TwoToneInputs(spectrum), params)
 
     hits = detection.source1.points.freq_index
-    assert detection.edge_points == detection.sg_window_points == 9
+    assert detection.signal.edge_points == detection.signal.sg_window_points == 9
     _assert_near_line(hits, 120)
     assert np.all((hits >= 9) & (hits < 232))
 
@@ -421,11 +420,11 @@ def test_short_spectrum_with_no_search_cells_has_no_tests_or_points(
     twotone_detect.validate_twotone_params(inputs, defaults)
     result = detect_twotone(inputs, defaults)
 
-    assert result.median_window_points == median
+    assert result.signal.median_window_points == median
     assert result.source1.tests == result.source2.tests == 0
     assert result.points[0].size == result.points[1].size == 0
-    assert result.z_magnitude.shape == result.source2_signal.shape == (12, columns)
-    assert np.isnan(result.source2_signal).all()
+    assert result.signal.z_magnitude.shape == result.scan.score.shape == (12, columns)
+    assert np.isnan(result.scan.score).all()
 
 
 def test_nfa_error_reports_the_exact_maximum_for_a_large_test_count() -> None:
@@ -457,7 +456,7 @@ def test_oversized_median_window_shrinks_to_an_odd_count_at_most_half_a_trace() 
     )
     result = detect_twotone(TwoToneInputs(_spectrum(120)), params)
 
-    assert result.median_window_points == 119  # Largest odd count <= 241 // 2.
+    assert result.signal.median_window_points == 119  # Largest odd count <= 241 // 2.
     _assert_near_line(result.source1.points.freq_index, 120)
 
 
@@ -481,7 +480,7 @@ def test_constant_trace_yields_no_points_next_to_a_strong_line() -> None:
         _assert_near_line(points.freq_index[points.trace == trace], 120)
     assert not np.any(result.source2_candidates.trace == base.dev_values.size)
     assert not np.any(result.points[0] == dev_values[-1])
-    assert not result.z_magnitude[-1].any()
+    assert not result.signal.z_magnitude[-1].any()
 
 
 def test_real_only_spectrum_still_detects_a_known_line() -> None:
@@ -494,72 +493,161 @@ def test_real_only_spectrum_still_detects_a_known_line() -> None:
 
     result = detect_twotone(inputs)
 
-    assert np.isfinite(result.z_magnitude).all()
+    assert np.isfinite(result.signal.z_magnitude).all()
     points = result.source1.points
     for trace in range(base.dev_values.size):
         _assert_near_line(points.freq_index[points.trace == trace], 120)
 
 
+def test_source1_only_uses_signal_and_source1_params() -> None:
+    inputs = TwoToneInputs(_spectrum(120))
+    params = TwoToneDetectorParams(
+        source2=Source2Params(smoothing_sigma_mhz=0),
+        merge=MergeParams(extent_traces=-1),
+    )
+
+    source1 = twotone_detect.detect_source1(inputs, params)
+
+    assert source1.tests > 0
+    assert source1.points.freq_index.size > 0
+    _assert_near_line(source1.points.freq_index, 120)
+
+
+def test_source2_scan_needs_no_peak_or_merge_options() -> None:
+    inputs = TwoToneInputs(_coherent_spectrum(120))
+    params = TwoToneDetectorParams(
+        source1=PeakSourceParams(nfa=0),
+        source2=Source2Params(peaks=PeakSourceParams(nfa=0), max_slope_mhz_per_trace=4),
+        merge=MergeParams(extent_traces=-1),
+    )
+
+    scan = twotone_detect.twotone_source2_scan(inputs, params)
+
+    assert scan.smoothing_sigma_points == pytest.approx(2)
+    assert scan.score.shape == inputs.spectrum.signals.shape
+    assert np.isfinite(scan.score[:, 120]).all()
+
+
+def test_source2_returns_ranked_stage_points_before_merge() -> None:
+    inputs = TwoToneInputs(_coherent_spectrum(120, amplitude=8.0))
+    baseline = TwoToneDetectorParams(source2=Source2Params(max_slope_mhz_per_trace=4))
+    full = detect_twotone(inputs, baseline)
+    unrelated_settings = replace(
+        baseline, source1=PeakSourceParams(nfa=0), merge=MergeParams(extent_traces=-1)
+    )
+
+    source2 = twotone_detect.detect_source2(inputs, unrelated_settings)
+
+    assert source2.points.trace.size > full.source2.points.trace.size
+    _assert_source_equal(source2, replace(full.source2, points=full.source2_candidates))
+
+
+def _assert_points_equal(
+    actual: twotone_detect.SourcePoints, expected: twotone_detect.SourcePoints
+) -> None:
+    np.testing.assert_array_equal(actual.trace, expected.trace)
+    np.testing.assert_array_equal(actual.freq_index, expected.freq_index)
+    np.testing.assert_array_equal(actual.dev_values, expected.dev_values)
+    np.testing.assert_array_equal(actual.freqs, expected.freqs)
+
+
+def _assert_source_equal(
+    actual: twotone_detect.SourceDetection, expected: twotone_detect.SourceDetection
+) -> None:
+    assert actual.tests == expected.tests
+    np.testing.assert_equal(actual.threshold, expected.threshold)
+    np.testing.assert_equal(actual.prominence, expected.prominence)
+    np.testing.assert_equal(actual.noise_level, expected.noise_level)
+    _assert_points_equal(actual.points, expected.points)
+
+
 def _assert_matches_fresh(cached: TwoToneDetection, fresh: TwoToneDetection) -> None:
     assert cached.params == fresh.params
-    np.testing.assert_array_equal(cached.z_magnitude, fresh.z_magnitude)
-    np.testing.assert_array_equal(cached.source2_signal, fresh.source2_signal)
-    for actual, expected in (
-        (cached.source1, fresh.source1),
-        (cached.source2, fresh.source2),
-    ):
-        assert actual.threshold == expected.threshold
-        assert actual.prominence == expected.prominence
-        assert actual.noise_level == expected.noise_level
-        assert actual.tests == expected.tests
-        np.testing.assert_array_equal(actual.points.trace, expected.points.trace)
-        np.testing.assert_array_equal(
-            actual.points.freq_index, expected.points.freq_index
-        )
-    np.testing.assert_array_equal(
-        cached.source2_candidates.trace, fresh.source2_candidates.trace
-    )
-    np.testing.assert_array_equal(
-        cached.source2_candidates.freq_index, fresh.source2_candidates.freq_index
-    )
+    np.testing.assert_array_equal(cached.signal.z_magnitude, fresh.signal.z_magnitude)
+    np.testing.assert_array_equal(cached.scan.score, fresh.scan.score)
+    _assert_source_equal(cached.source1, fresh.source1)
+    _assert_source_equal(cached.source2, fresh.source2)
+    _assert_points_equal(cached.source2_candidates, fresh.source2_candidates)
     np.testing.assert_array_equal(cached.points, fresh.points)
 
 
 def test_recalculation_matches_fresh_across_source_and_scan_parameter_changes() -> None:
-    spectrum = _coherent_spectrum(100, 115)
+    spectrum = _coherent_spectrum(100, 115, amplitude=4.0)
     inputs = TwoToneInputs(spectrum)
-    base = TwoToneDetectorParams()
-    settings = (
-        base,
-        replace(base, source2=replace(base.source2, peaks=PeakSourceParams(nfa=10))),
-        replace(base, merge=MergeParams(min_spacing_mhz=25, extent_traces=4)),
-        replace(base, source2=replace(base.source2, min_cell_amplitude=2.0)),
+    base = TwoToneDetectorParams(source2=Source2Params(max_slope_mhz_per_trace=4))
+    source2 = base.source2
+    changes = (
+        replace(base, signal=SignalProcessingParams(median_window_mhz=19)),
+        replace(base, signal=SignalProcessingParams(sg_window_mhz=8)),
+        replace(base, source1=PeakSourceParams(nfa=10)),
         replace(base, source1=PeakSourceParams(prominence=100)),
-        replace(base, signal=SignalProcessingParams(sg_window_mhz=8.0)),
-        replace(base, source2=replace(base.source2, max_slope_mhz_per_trace=4)),
-        replace(base, source2=replace(base.source2, clip=2.0)),
-        base,
+        replace(base, source1=PeakSourceParams(max_fwhm_mhz=2)),
+        replace(base, source2=replace(source2, smoothing_sigma_mhz=0.5)),
+        replace(base, source2=replace(source2, clip=1.2)),
+        replace(base, source2=replace(source2, max_slope_mhz_per_trace=1)),
+        replace(base, source2=replace(source2, peaks=PeakSourceParams(nfa=10))),
+        replace(base, source2=replace(source2, peaks=PeakSourceParams(prominence=100))),
+        replace(base, source2=replace(source2, peaks=PeakSourceParams(max_fwhm_mhz=2))),
+        replace(base, source2=replace(source2, min_cell_amplitude=10)),
+        replace(base, merge=MergeParams(min_spacing_mhz=25)),
+        replace(base, merge=MergeParams(extent_traces=0)),
     )
-    for params in settings:
-        _assert_matches_fresh(
-            detect_twotone(inputs, params),
-            detect_twotone(TwoToneInputs(spectrum), params),
-        )
+    for changed in changes:
+        # Start from the defaults for every individual change, then revert it.
+        for params in (base, changed, base):
+            fresh = detect_twotone(TwoToneInputs(spectrum), params)
+            _assert_stages_match_fresh(inputs, params, fresh)
+            _assert_matches_fresh(detect_twotone(inputs, params), fresh)
+
+
+def _assert_stages_match_fresh(
+    inputs: TwoToneInputs, params: TwoToneDetectorParams, fresh: TwoToneDetection
+) -> None:
+    signal = twotone_detect.twotone_signal(inputs, params)
+    scan = twotone_detect.twotone_source2_scan(inputs, params)
+    assert signal.sg_window_points == fresh.signal.sg_window_points
+    assert signal.median_window_points == fresh.signal.median_window_points
+    assert signal.edge_points == fresh.signal.edge_points
+    np.testing.assert_array_equal(signal.z_magnitude, fresh.signal.z_magnitude)
+    assert scan.max_slope_points == fresh.scan.max_slope_points
+    assert scan.smoothing_sigma_points == fresh.scan.smoothing_sigma_points
+    np.testing.assert_array_equal(scan.score, fresh.scan.score)
+    _assert_source_equal(twotone_detect.detect_source1(inputs, params), fresh.source1)
+    _assert_source_equal(
+        twotone_detect.detect_source2(inputs, params),
+        replace(fresh.source2, points=fresh.source2_candidates),
+    )
 
 
 def test_concurrent_parameter_changes_match_fresh_detections() -> None:
     spectrum = _spectrum(120)
     inputs = TwoToneInputs(spectrum)
-    params = TwoToneDetectorParams()
-    stringent = replace(params, source1=PeakSourceParams(prominence=100.0))
+    params = TwoToneDetectorParams(source2=Source2Params(max_slope_mhz_per_trace=4))
+    stringent = replace(
+        params,
+        signal=SignalProcessingParams(sg_window_mhz=7),
+        source1=PeakSourceParams(prominence=100.0),
+        source2=replace(params.source2, smoothing_sigma_mhz=0.5),
+    )
     requested = [params, stringent, params, stringent]
     expected = [
         detect_twotone(TwoToneInputs(spectrum), setting) for setting in requested
     ]
 
-    with ThreadPoolExecutor(max_workers=4) as pool:
+    start = Barrier(2)
+
+    def check_then_detect(
+        setting: TwoToneDetectorParams, fresh: TwoToneDetection
+    ) -> TwoToneDetection:
+        # Every batch submits one call per worker; neither waits on detector state here.
+        start.wait(timeout=30)
+        _assert_stages_match_fresh(inputs, setting, fresh)
+        return detect_twotone(inputs, setting)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
         futures = [
-            pool.submit(detect_twotone, inputs, setting) for setting in requested
+            pool.submit(check_then_detect, setting, fresh)
+            for setting, fresh in zip(requested, expected, strict=True)
         ]
         actual = [future.result() for future in futures]
 

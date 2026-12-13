@@ -57,7 +57,7 @@ spectrum_type = "OneTone"
 
 #### TwoTone automatic starting points
 
-Pass the J2 `FluxPickInputs` to [`TwoToneInputs`](twotone_detect.py) to capture a read-only spectrum. Arrange complex IQ samples as `(device, frequency)` with native device coordinates and evenly spaced GHz bins. [`detect_twotone`](twotone_detect.py) returns the same default points as an all-selected Qt or Notebook picker. It returns merged points sorted by native device value, the two sources' points and applied thresholds, prominences, noise levels and test counts, and the actual window sizes in frequency bins. `source2_candidates` contains the source-2 points before spacing and source-1 exclusion; `source2.points` contains its survivors. The score grids use NaN where no score is available, including S at the frequency edges. If the interior Gaussian noise power is zero, S is zero everywhere.
+Pass the J2 `FluxPickInputs` to [`TwoToneInputs`](twotone_detect.py) to capture a read-only spectrum. Arrange complex IQ samples as `(device, frequency)` with native device coordinates and evenly spaced GHz bins. [`detect_twotone`](twotone_detect.py) returns the same default points as an all-selected Qt or Notebook picker. `result.points` contains the merged points sorted by native device value. `result.signal` contains the processed |z| and effective windows; `result.scan` contains S and the effective Gaussian width and slope cap. `result.source1` and `result.source2` report points, thresholds, prominences, noise levels and test counts by source. `result.source2_candidates` contains the source-2 points before spacing and source-1 exclusion; `result.source2.points` contains its survivors. The score grids use NaN where no score is available, including S at the frequency edges. If the interior Gaussian noise power is zero, S is zero everywhere.
 
 Use [`default_twotone_params(inputs)`](twotone_detect.py) to get J3's starting settings without running detection. The numeric windows, slope cap and Gaussian σ preserve the default detection. The SG and median widths stay implicit if either numeric request rounds to fewer than three bins. [`frequency_step_mhz(inputs)`](twotone_detect.py) returns the bin spacing the detector uses to convert between frequency bins and MHz.
 
@@ -85,7 +85,24 @@ spectrum_type = "TwoTone"
 
 Source 2 smooths the complex signal along frequency to accumulate weak lines. Set `source2.smoothing_sigma_mhz` to change the Gaussian standard deviation; `None` uses two bins. The scan divides the smoothed IQ by one spectrum-wide noise amplitude estimated from interior median power, clips the normalized cells, then sums them along local lines. The scan uses a fixed unit-noise model. Peak refinement uses the unclipped Gaussian magnitude in the same noise units. Source 1 contributes line footprints only at merge.
 
-Reuse `TwoToneInputs` when changing settings. Edits to source 1, source-2 peak criteria or merge rules reuse the scan. Only changes to the effective processing windows, Gaussian σ, clip or slope cap invalidate it.
+Use the same `TwoToneInputs` to inspect a stage without running the full detector. `twotone_signal` returns `TwoToneSignal` with the final whitened |z| in noise units. `twotone_source2_scan` returns `Source2Scan` without picking peaks. `detect_source1` and `detect_source2` return `SourceDetection`; the latter returns the same premerge points as `result.source2_candidates`. Neither source reads the other source's settings or points.
+
+```python
+from zcu_tools.analysis.fluxdep.twotone_detect import (
+    detect_source1,
+    detect_source2,
+    twotone_signal,
+    twotone_source2_scan,
+)
+
+params = result.params
+z = twotone_signal(two, params).z_magnitude  # shared preprocessing only
+s = twotone_source2_scan(two, params).score  # preprocessing and the coherent scan
+p1 = detect_source1(two, params).points
+p2 = detect_source2(two, params).points  # before merge
+```
+
+Reuse `TwoToneInputs` when changing settings. Each step keeps only its latest result. Changing the effective median window invalidates preprocessing and all dependent results; changing only SG reuses AR(2) whitening. Source 1's FWHM limit reuses its peak search. Changing the Gaussian width rebuilds the smoothed IQ, while changing clip or slope reuses the smoothed IQ and its noise scale. Source-2 peak settings reuse the scan. Merge settings reuse both sources; selection masks filter the merged result without invalidating any step. Rebuilding the inputs starts with an empty cache and yields the same values.
 
 Preprocessing runs four steps in order:
 
@@ -283,7 +300,7 @@ The kernel does not handle GUI or ipywidgets lifetimes, build diagnostic or expo
 
 ### TwoTone 偵測器只靠 numba 磁碟快取，不暖機
 
-**規則。** TwoTone 偵測器的 numba 核心都用 `cache=True`。安裝或升級後第一次呼叫 `detect_twotone` 時會編譯，約 15–20 秒；之後從磁碟快取載入，約 0.2 秒。fluxdep GUI、Notebook 與腳本都不在啟動時先跑一次偵測器。
+**規則。** TwoTone 偵測器的 numba 核心都用 `cache=True`。安裝或升級後，各核心在段函式首次用到時才編譯。完整偵測的歷史量測約需 15–20 秒編譯，之後從磁碟快取載入約需 0.2 秒。fluxdep GUI、Notebook 與腳本都不在啟動時先跑一次偵測器。
 
 **例子。** 升級後第一次打開 GUI 的 J3，狀態列顯示 Calculating 約 15 秒才出點。之後再打開 J3，只等偵測本身，約 1 秒內。
 

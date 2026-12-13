@@ -9,27 +9,41 @@ from numba import njit, prange
 from numpy.typing import NDArray
 from scipy.signal import savgol_filter
 
+type IQAxes = tuple[NDArray[np.float32], NDArray[np.float32]]
 
-def whiten_twotone(
-    signals: NDArray[np.complex128], sg_window: int, median_window: int
+
+def whiten_frequency(
+    signals: NDArray[np.complex128], median_window: int
 ) -> NDArray[np.complex64]:
-    """Return complex z for device-major IQ using odd windows in frequency bins.
-
-    Remove frequency correlations with a per-trace, zero-phase AR(2) filter.
-    Traces without a positive finite long-lag power skip this filter. Then
-    smooth I and Q with a quadratic SG filter, subtract a truncated running
-    median, and scale each trace's IQ noise ellipse without shifting its center.
-    Both whitening steps use the median-window lag. An IQ axis with no
-    measurable width stays unscaled. Constant traces return zero without SG
-    roundoff at the edges.
-    """
+    """Apply per-trace zero-phase AR(2) whitening with a lag in frequency bins."""
     raw = _whiten_frequency(signals.astype(np.complex64), median_window)
+    # Zero constant rows before SG to avoid roundoff near the edges.
     raw[np.all(raw == raw[:, :1], axis=1)] = 0
+    return raw
+
+
+def smooth_iq(raw: NDArray[np.complex64], sg_window: int) -> IQAxes:
+    """Smooth I and Q separately with a quadratic SG filter of odd bin width."""
     real = np.asarray(savgol_filter(raw.real, sg_window, 2, axis=-1), dtype=np.float32)
     imag = np.asarray(savgol_filter(raw.imag, sg_window, 2, axis=-1), dtype=np.float32)
-    real = np.ascontiguousarray(real - _truncated_median(real, median_window))
-    imag = np.ascontiguousarray(imag - _truncated_median(imag, median_window))
-    return _whiten(real, imag, median_window)
+    return real, imag
+
+
+def subtract_baseline(smoothed: IQAxes, median_window: int) -> IQAxes:
+    """Subtract the truncated running median on each IQ axis at odd bin width."""
+    real, imag = smoothed
+    return (
+        np.ascontiguousarray(real - _truncated_median(real, median_window)),
+        np.ascontiguousarray(imag - _truncated_median(imag, median_window)),
+    )
+
+
+def whiten_iq(residual: IQAxes, median_window: int) -> NDArray[np.complex64]:
+    """Scale each trace's IQ noise ellipse using lagged differences in bins.
+
+    Keep the IQ center fixed. An axis with no measurable width stays unscaled.
+    """
+    return _whiten(*residual, median_window)
 
 
 @njit(cache=True, inline="always")

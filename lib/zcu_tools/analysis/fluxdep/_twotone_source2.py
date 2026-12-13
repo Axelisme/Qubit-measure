@@ -79,7 +79,10 @@ def source1_extents(
     return extents
 
 
-def _gauss(z: NDArray[np.complex64], sigma_bins: float) -> NDArray[np.complex128]:
+def gaussian_smooth(
+    z: NDArray[np.complex64], sigma_bins: float
+) -> NDArray[np.complex128]:
+    """Accumulate nearby complex samples along frequency with σ in bins."""
     radius = int(GAUSSIAN_RADIUS_SIGMAS * sigma_bins)
     if radius == 0:
         return z.astype(np.complex128)
@@ -91,31 +94,50 @@ def _gauss(z: NDArray[np.complex64], sigma_bins: float) -> NDArray[np.complex128
     return np.asarray(re + 1j * im, dtype=np.complex128)
 
 
+@dataclass(frozen=True)
+class GaussianCells:
+    """Smoothed IQ, its global noise scale, and unclipped magnitude in noise units."""
+
+    iq: NDArray[np.complex128]
+    noise_scale: float
+    magnitude: NDArray[np.float64]
+
+
+def gaussian_cells(iq: NDArray[np.complex128], edge: int) -> GaussianCells:
+    """Estimate a global noise scale from the interior and normalize |g|.
+
+    ``edge`` bins at each frequency end are excluded from the estimate. A
+    zero scale produces zero magnitude because noise units are undefined.
+    """
+    magnitude = np.abs(iq)
+    scale = math.sqrt(float(np.median(magnitude[:, edge:-edge] ** 2)) / math.log(2.0))
+    if scale == 0:
+        magnitude.fill(0)
+    else:
+        magnitude /= scale
+    return GaussianCells(iq, scale, magnitude)
+
+
 def scan_source2(
-    z: NDArray[np.complex64],
-    edge: int,
-    max_slope: int,
-    clip: float,
-    sigma_bins: float,
+    gaussian: GaussianCells, edge: int, max_slope: int, clip: float
 ) -> ScanResult:
-    """Smooth z at the given σ in bins, then normalize, clip and scan its interior."""
+    """Clip IQ in noise units and scan the interior for coherent windows.
+
+    ``edge`` cuts both frequency ends; ``max_slope`` is in bins per trace.
+    A zero Gaussian noise scale skips scanning and returns zero scores.
+    """
     interior = slice(edge, -edge)
-    g = _gauss(z, sigma_bins)
-    magnitude = np.abs(g)
-    noise_power = float(np.median(magnitude[:, interior] ** 2)) / math.log(2.0)
-    signal = np.full(z.shape, np.nan, dtype=np.float32)
-    windows = np.full(z.shape, -1, dtype=np.int8)
-    if noise_power == 0:
+    magnitude = gaussian.magnitude
+    signal = np.full(magnitude.shape, np.nan, dtype=np.float32)
+    windows = np.full(magnitude.shape, -1, dtype=np.int8)
+    if gaussian.noise_scale == 0:
         # A zero median cannot supply noise units. Do not scan isolated nonzero cells.
         signal.fill(0)
-        magnitude.fill(0)
         noise = 0.0
     else:
-        scale = math.sqrt(noise_power)
-        magnitude /= scale
-        # Clip the normalized IQ radially to preserve phase. Keep magnitude
-        # unclipped for peak refinement, including the bins next to each edge.
-        cells = (g[:, interior] / scale) * (
+        # Clip radially to preserve phase. Keep the full unclipped magnitude
+        # for peak refinement, including bins next to each edge.
+        cells = (gaussian.iq[:, interior] / gaussian.noise_scale) * (
             clip / np.maximum(magnitude[:, interior], clip)
         )
         scores, winners, noise = scan_windows(cells.astype(np.complex64), max_slope)

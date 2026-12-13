@@ -19,11 +19,13 @@ from zcu_tools.analysis.fluxdep.twotone import (
     make_twotone_state,
 )
 from zcu_tools.analysis.fluxdep.twotone_detect import (
+    Source2Scan,
     SourceDetection,
     SourcePoints,
     TwoToneDetection,
     TwoToneDetectorParams,
     TwoToneInputs,
+    TwoToneSignal,
 )
 from zcu_tools.plotting.fluxdep import twotone
 from zcu_tools.plotting.fluxdep.onetone import make_onetone_pick_figure
@@ -156,7 +158,7 @@ def test_twotone_background_and_mask_follow_native_samples_on_updates(
         np.testing.assert_array_equal(at_threshold, [0, 0, 0, 255])
         np.testing.assert_array_equal(above, [0, 0, 0, 255])
         assert overlay.get_visible()
-        expected = view.detection.z_magnitude.copy()
+        expected = view.detection.signal.z_magnitude.copy()
         if not show_origin:
             expected[~selected] = np.nan
         _assert_sample_pixels(canvas, axes, background, spectrum, expected)
@@ -189,17 +191,13 @@ def _twotone_view(spectrum: FluxPickInputs, mask: NDArray[np.bool_]) -> TwoToneP
         state=TwoTonePickState(mask),
         result=TwoTonePickResult(devs, freqs),
         detection=TwoToneDetection(
-            params,
-            5,
-            5,
-            5,
-            1,
-            z,
-            s,
-            SourceDetection(8.0, 8.0, 1.0, 30, point(0, 0)),
-            SourceDetection(14.0, 4.0, 2.0, 60, point(1, 1)),
-            (devs, freqs),
+            params=params,
+            signal=TwoToneSignal(5, 5, 5, z),
+            scan=Source2Scan(2.0, 1, s),
+            source1=SourceDetection(8.0, 8.0, 1.0, 30, point(0, 0)),
+            source2=SourceDetection(14.0, 4.0, 2.0, 60, point(1, 1)),
             source2_candidates=point(1, 1),
+            points=(devs, freqs),
         ),
         hidden_points=0,
         erased_cells=int(np.count_nonzero(~mask)),
@@ -237,20 +235,30 @@ def test_twotone_background_values_and_limits_match_the_rendered_mag() -> None:
     np.testing.assert_array_equal(image.get_array(), (5 * ramp).T)
 
     detection = view.detection
-    magnitude = twotone.twotone_background(inputs, detection, "mag")
+    magnitude = twotone.twotone_background(inputs, "mag")
     assert magnitude.dtype == np.float32
     np.testing.assert_array_equal(magnitude, 5 * ramp)
     np.testing.assert_array_equal(
-        twotone.twotone_background(inputs, detection, "z"), detection.z_magnitude
+        twotone.twotone_background(inputs, "z", signal=detection.signal),
+        detection.signal.z_magnitude,
     )
     np.testing.assert_array_equal(
-        twotone.twotone_background(inputs, detection, "S"), detection.source2_signal
+        twotone.twotone_background(inputs, "S", scan=detection.scan),
+        detection.scan.score,
     )
     assert twotone.default_background_range(inputs, detection, "mag") == pytest.approx(
         (5.2, 514.8)
     )
     assert twotone.default_background_range(inputs, detection, "z") == (4.0, 8.0)
     assert twotone.default_background_range(inputs, detection, "S") == (12.0, 14.0)
+
+
+@pytest.mark.parametrize(("kind", "stage"), [("z", "signal"), ("S", "scan")])
+def test_twotone_background_rejects_missing_stage(
+    spectrum: FluxPickInputs, kind: twotone.TwoToneBackground, stage: str
+) -> None:
+    with pytest.raises(ValueError, match=stage):
+        twotone.twotone_background(TwoToneInputs(spectrum), kind)
 
 
 def test_twotone_draws_z_with_finite_gray_limits_even_without_search_cells() -> None:
@@ -292,7 +300,7 @@ def test_twotone_signal_and_point_visibility_are_independent(
     )
     assert not source1.get_visible() and source2.get_visible()
     _assert_sample_pixels(
-        FigureCanvasAgg(figure), axes, image, spectrum, view.detection.source2_signal
+        FigureCanvasAgg(figure), axes, image, spectrum, view.detection.scan.score
     )
 
     renderer.show_state(
