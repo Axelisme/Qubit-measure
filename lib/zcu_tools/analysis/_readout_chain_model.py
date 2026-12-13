@@ -15,6 +15,7 @@ from ._readout_chain_sweep import (
     collect_operators,
     collect_rewards,
     gather_reward_rows,
+    power_and_prefix,
     splice_segments,
 )
 from .readout_chain_stats import READOUT_CHAIN_STATISTICS
@@ -191,11 +192,12 @@ def finite_zero_wait_covariance(
 ) -> _Real:
     """Return the 49×49 covariance of one zero-wait segment's statistic sums.
 
-    Start at the supplied population and take at least two two-read blocks.
-    Count adjacent pairs only within the segment, in the order of
-    readout_chain_round_sums. Add covariances for independent rounds.
-    Invalid readout, population or block length raises ValueError. The chain
-    need not mix within the segment or have a unique stationary distribution.
+    Pass a finite, nonnegative initial population of shape (states,), in
+    readout.centers order and already normalized to sum to one. Pass at least
+    two two-read blocks. Count adjacent pairs only within the segment, in the
+    order of readout_chain_round_sums. Add covariances for independent rounds.
+    Raise ValueError for an invalid ReadoutParameters, population, or fewer
+    than two blocks. The chain need not mix or have a unique stationary law.
     """
     states = _require_readout(readout)
     _require_distribution(initial, states)
@@ -911,41 +913,36 @@ def _point_covariance(
     return (at_zero + at_zero.T) * 0.5 + forward + forward.T
 
 
-def _power_and_prefix(matrix: _Real, count: int) -> tuple[_Real, _Real]:
-    """Return M**n and the sum of powers 0 through n−1, including n=0."""
-    power = np.broadcast_to(np.eye(matrix.shape[-1]), matrix.shape)
-    prefix = np.zeros_like(matrix)
-    term = matrix
-    coverage = power
-    while count > 0:
-        if count & 1:
-            prefix = prefix + power @ coverage
-            power = power @ term
-        count >>= 1
-        if count > 0:
-            coverage = coverage + term @ coverage
-            term = term @ term
-    return power, prefix
-
-
 def _finite_point_covariance(
     operators: _Real, joint: _Real, initial: _Real, blocks: int
 ) -> _Real:
     features = _features()
-    collect, left, right = features.collect, features.left, features.right
-    # Collect the block and adjacent-pair rewards at each ordinary block.
-    # There is no next block at the end, so keep only single-block rewards there.
-    terminal = collect * (~features.paired)[:, None]
-    m, head, tail = operators[0], operators[left], operators[right]
-    shared = joint[right[:, None], left]
-    reward = np.einsum("fa,aij->fij", collect, head @ tail)
-    end_reward = np.einsum("fa,aij->fij", terminal, head)
-    power, prefix = _power_and_prefix(m, blocks - 2)
+    m = operators[0]
+    power, prefix = power_and_prefix(m, blocks - 2)
     last_pair = initial @ power
     last = last_pair @ m
     early_pairs = initial @ prefix
     all_pairs = early_pairs + last_pair
+
+    # Append the constant polynomial to both blocks. Subtract the expected sum
+    # per term before accumulating second moments, so the final subtraction
+    # does not compare two large uncentered second moments.
+    left, right = np.r_[features.left, 0], np.r_[features.right, 0]
+    head, tail = operators[left], operators[right]
+    products = head @ tail
+    single = (~features.paired)[:, None]
+    uncentered = features.collect
+    expected = (
+        all_pairs @ (uncentered @ products[:-1].sum(axis=-1)).T
+        + last @ ((uncentered * single) @ head[:-1].sum(axis=-1)).T
+    )
+    collect = np.column_stack((uncentered, -expected / (blocks - features.paired)))
+    # There is no next block at the end, so keep only single-block rewards.
+    terminal = collect * single
+    reward = np.einsum("fa,aij->fij", collect, products)
+    end_reward = np.einsum("fa,aij->fij", terminal, head)
     mean = all_pairs @ reward.sum(axis=-1).T + last @ end_reward.sum(axis=-1).T
+    shared = joint[right[:, None], left]
 
     def gather(row: _Real, products: _Real, rows: _Real, cols: _Real) -> _Real:
         return rows @ np.einsum("i,abij->ab", row, products) @ cols.T
@@ -967,7 +964,7 @@ def _finite_point_covariance(
     lift = np.zeros((len(reward), 2 * n, 2 * n))
     lift[:, :n, :n] = lift[:, n:, n:] = m
     lift[:, :n, n:] = reward
-    power, spread = _power_and_prefix(lift, blocks - 2)
+    power, spread = power_and_prefix(lift, blocks - 2)
     disjoint = (initial @ spread[:, :n, n:]) @ reward.sum(axis=-1).T + (
         initial @ power[:, :n, n:]
     ) @ end_reward.sum(axis=-1).T

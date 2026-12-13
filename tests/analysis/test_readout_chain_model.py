@@ -314,6 +314,23 @@ def test_finite_covariance_includes_static_gaussian_noise_and_round_mixture() ->
     assert_allclose(actual[2, 2], expected, rtol=1e-12)
 
 
+def test_finite_covariance_preserves_in_phase_noise_with_large_offset() -> None:
+    readout = model.ReadoutParameters(
+        np.array([complex(2**19, -1), complex(2**19, 1)], dtype=np.complex128),
+        np.zeros((2, 2)),
+        np.array([[0.75, 0.25], [0.25, 0.75]]),
+        1.0,
+    )
+    blocks = 8000
+    covariance = model.finite_zero_wait_covariance(
+        readout, np.array([0.5, 0.5]), blocks
+    )
+
+    # The two states have the same I center. The only I variance in the sum
+    # of first reads is independent Gaussian noise, 1/2 per block.
+    assert_allclose(covariance[36, 36], blocks / 2, rtol=1e-10, atol=0)
+
+
 def test_finite_covariance_per_block_approaches_long_run_when_mixed() -> None:
     readout = model.ReadoutParameters(
         np.array([0.4 + 0.2j, 1.3 - 0.7j]),

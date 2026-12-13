@@ -110,6 +110,27 @@ def _add_jets(out: _Jet, term: _Jet) -> None:
                 grad[d, i, j] += da[d, i, j]
 
 
+def power_and_prefix(matrix: _Real, count: int) -> tuple[_Real, _Real]:
+    """Return M**n and the sum of powers 0 through n−1, including n=0.
+
+    The final two axes are square state-matrix axes. Leading axes are batches;
+    the two outputs both have the same shape as matrix.
+    """
+    power = np.broadcast_to(np.eye(matrix.shape[-1]), matrix.shape)
+    prefix = np.zeros_like(matrix)
+    term = matrix
+    coverage = power
+    while count > 0:
+        if count & 1:
+            prefix = prefix + power @ coverage
+            power = power @ term
+        count >>= 1
+        if count > 0:
+            coverage = coverage + term @ coverage
+            term = term @ term
+    return power, prefix
+
+
 @njit(cache=True)
 def _geometric(
     transition: _Jet,

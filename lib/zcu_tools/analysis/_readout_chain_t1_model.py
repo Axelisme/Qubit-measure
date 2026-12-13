@@ -298,6 +298,11 @@ class _SweepModel:
             self.sums.block_counts, self.sums.pair_counts, len(self.waits)
         )
 
+    @property
+    def first_segment_length(self) -> int:
+        """Return the number of blocks per round at the first wait point."""
+        return int(self._exposure[1][0])
+
     @cached_property
     def _readout_directions(self) -> ReadoutDifferentials:
         n = self.states
@@ -484,6 +489,10 @@ def fit_states(
 ) -> StateFit:
     """Validate the sweep and fit scale- then covariance-weighted moments.
 
+    Pass a one-dimensional, nonnegative, increasing and evenly spaced wait
+    axis in µs with at least three positive points, and one row of sums and
+    counts per wait. The check_time callback must raise to abort the fit.
+
     The second step uses fixed long-run weights, except at wait zero in a
     two-state fit: use the covariance of the sums of one round starting from
     the first-step thermal population, with independent rounds.
@@ -518,8 +527,7 @@ def fit_states(
     readout = decode_readout(coarse.x, states, noise)
     schedule = model.schedule(coarse.x)
     if states == 2 and waits[0] == 0:
-        _, lengths = round_lengths(sums.block_counts, sums.pair_counts, len(waits))
-        length = int(lengths[0])
+        length = model.first_segment_length
         at_zero = finite_zero_wait_covariance(readout, schedule.initial, length)
         after_zero = long_run_covariances(readout, schedule.between_pairs[1:])
         # Converting to per-block units lets the same count scaling apply:
