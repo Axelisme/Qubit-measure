@@ -22,11 +22,11 @@ from zcu_tools.analysis.fluxdep.twotone_detect import (
     SignalProcessingParams,
     Source2Params,
     SourceDetection,
-    TwoToneDetection,
     TwoToneDetectorParams,
 )
 from zcu_tools.gui.lifetime import LifetimeScope
 
+from ._twotone_preview import TwoTonePreviewResults
 from .base import picker_object_name
 
 _Source = Literal[1, 2]
@@ -59,7 +59,7 @@ class TwoToneParameterFields:
         self._reject = reject
         self._bin_width_mhz = bin_width_mhz
         self._params = TwoToneDetectorParams()
-        self._detection: TwoToneDetection | None = None
+        self._sources: dict[_Source, SourceDetection] = {}
         self._fields: dict[str, QtWidgets.QLineEdit] = {}
         self._points: dict[str, QtWidgets.QLabel] = {}
         self.signal = QtWidgets.QGroupBox("Signal processing")
@@ -300,41 +300,61 @@ class TwoToneParameterFields:
         self._submit(replace(self._params, merge=merge))
 
     def _source_detection(self, source: _Source) -> SourceDetection | None:
-        if self._detection is None:
-            return None
-        return self._detection.source1 if source == 1 else self._detection.source2
+        return self._sources.get(source)
 
     def project(
-        self, params: TwoToneDetectorParams, detection: TwoToneDetection | None
+        self,
+        params: TwoToneDetectorParams,
+        group: ParameterGroup,
+        preview: TwoTonePreviewResults,
     ) -> None:
-        """Restore committed fields and use the last detection for measured values."""
-        self._params, self._detection = params, detection
-        self._set_window(
-            "sg_window_mhz",
-            params.signal.sg_window_mhz,
-            detection.signal.sg_window_points if detection is not None else None,
-        )
-        self._set_window(
-            "median_window_mhz",
-            params.signal.median_window_mhz,
-            detection.signal.median_window_points if detection is not None else None,
-        )
-        self._project_peaks(1)
-        self._project_peaks(2)
-        sigma = params.source2.smoothing_sigma_mhz
-        if sigma is None:
-            sigma = DEFAULT_SOURCE2_SIGMA_BINS * self._bin_width_mhz
-        self._set_field("smoothing_sigma_mhz", sigma, significant_digits=6)
-        self._set_field("min_cell_amplitude", params.source2.min_cell_amplitude)
-        slope = params.source2.max_slope_mhz_per_trace
-        if slope is None and detection is not None:
-            slope = detection.scan.max_slope_points * self._bin_width_mhz
-        self._set_field("max_slope_mhz_per_trace", slope, significant_digits=6)
-        self._set_field("clip", params.source2.clip)
-        self._set_field("min_spacing_mhz", params.merge.min_spacing_mhz)
-        self._set_field("extent_traces", params.merge.extent_traces)
+        """Restore the visible form from committed settings and available stages.
 
-    def _project_peaks(self, source: _Source) -> None:
+        Keep other tabs' derived fields intact, and use the visible source's last
+        test count to convert edits while a newer result is pending.
+        """
+        self._params = params
+        match group:
+            case "signal":
+                signal = preview.signal
+                self._set_window(
+                    "sg_window_mhz",
+                    params.signal.sg_window_mhz,
+                    signal.sg_window_points if signal else None,
+                )
+                self._set_window(
+                    "median_window_mhz",
+                    params.signal.median_window_mhz,
+                    signal.median_window_points if signal else None,
+                )
+            case "source1":
+                self._project_peaks(1, preview.source1)
+            case "source2":
+                self._project_peaks(2, preview.source2)
+                self._project_scan(params.source2, preview)
+            case "merge":
+                self._set_field("min_spacing_mhz", params.merge.min_spacing_mhz)
+                self._set_field("extent_traces", params.merge.extent_traces)
+
+    def _project_scan(
+        self, params: Source2Params, preview: TwoTonePreviewResults
+    ) -> None:
+        scan = preview.scan
+        sigma = params.smoothing_sigma_mhz
+        if sigma is None:
+            bins = scan.smoothing_sigma_points if scan else DEFAULT_SOURCE2_SIGMA_BINS
+            sigma = bins * self._bin_width_mhz
+        self._set_field("smoothing_sigma_mhz", sigma, significant_digits=6)
+        self._set_field("min_cell_amplitude", params.min_cell_amplitude)
+        slope = params.max_slope_mhz_per_trace
+        if slope is None and scan is not None:
+            slope = scan.max_slope_points * self._bin_width_mhz
+        self._set_field("max_slope_mhz_per_trace", slope, significant_digits=6)
+        self._set_field("clip", params.clip)
+
+    def _project_peaks(self, source: _Source, current: SourceDetection | None) -> None:
+        if current is not None:
+            self._sources[source] = current
         key = f"source{source}"
         peaks = self._peaks(source)
         result = self._source_detection(source)

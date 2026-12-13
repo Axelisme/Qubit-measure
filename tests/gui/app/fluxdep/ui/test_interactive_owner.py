@@ -101,6 +101,60 @@ def test_production_twotone_preview_and_finish_advance_stage(composition, twoton
     assert window.findChild(ResultPreviewWidget) is not None
 
 
+def test_shown_twotone_pages_background_edit_and_finish(
+    composition, twotone_hdf5: Path, tmp_path: Path
+) -> None:
+    ctrl, window = composition
+    name = ctrl.load_spectrum(twotone_hdf5, spec_type="TwoTone")
+    ctrl.set_active_spectrum(name)
+    ctrl.set_alignment(name, 0.0, 1.0)
+    window.resize(1240, 760)
+    window.show()
+    picker = ComponentDriver(window)
+    prefix = "fluxdep.picker."
+
+    def capture(filename: str) -> None:
+        qt_until(lambda: picker.observe("Finish").enabled, label=filename)
+        picker.screenshot(tmp_path / f"{filename}.png")
+
+    capture("01-display-z")
+    assert picker.tabs("Display").current == "Display"
+    assert picker.plot_marker_count(object_name=prefix + "spectrum") > 0
+
+    picker.select_tab("Signal")
+    capture("02-signal-z")
+    assert picker.plot_marker_count(object_name=prefix + "spectrum") == 0
+    picker.click(object_name=prefix + "signal_background_mag")
+    capture("03-signal-mag")
+    assert any(axis.xlabel == "Mag (a.u.)" for axis in picker.plots().axes)
+    picker.enter_text(value="35", object_name=prefix + "sg_window_mhz")
+    capture("04-signal-mag-edited")
+    assert picker.text_input(object_name=prefix + "sg_window_mhz").text == "35"
+    picker.click(object_name=prefix + "signal_background_s")
+    capture("05-signal-s")
+    assert any(axis.xlabel == "S (σ)" for axis in picker.plots().axes)
+
+    picker.select_tab("Source 1")
+    capture("06-source-1")
+    assert any(axis.xlabel == "|z| (σ)" for axis in picker.plots().axes)
+    picker.select_tab("Source 2")
+    capture("07-source-2")
+    assert any(axis.xlabel == "S (σ)" for axis in picker.plots().axes)
+    sigma = prefix + "smoothing_sigma_mhz"
+    picker.enter_text(value="8", object_name=sigma)
+    capture("08-source-2-edited")
+    assert picker.text_input(object_name=sigma).text == "8"
+    picker.click("Reset source 2")
+    capture("09-source-2-reset")
+    assert float(picker.text_input(object_name=sigma).text) != 8.0
+    picker.click("Finish")
+    picker.screenshot(tmp_path / "10-finished.png")
+    assert picker.observe(object_name="fluxdep.stage.sample").text.endswith("Sample ✓")
+    assert not any(
+        control.object_name == prefix + "finish" for control in picker.visible().widgets
+    )
+
+
 def test_sample_twotone_erase_undo_and_finish(
     qapp, twotone_controller: Controller, tmp_path: Path
 ) -> None:

@@ -10,14 +10,11 @@ import numpy as np
 import pytest
 from matplotlib.backend_bases import MouseButton, MouseEvent
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
-from qtpy.QtCore import Qt
-from qtpy.QtWidgets import QCheckBox, QLabel, QLineEdit
+from qtpy.QtCore import Qt, QTimer
+from qtpy.QtWidgets import QCheckBox, QLabel, QLineEdit, QTabWidget
 from zcu_tools.analysis.fluxdep.line_state import FluxPickInputs
 from zcu_tools.analysis.fluxdep.stroke import BrushPoint, BrushStroke, BrushTool
-from zcu_tools.analysis.fluxdep.twotone import (
-    TwoTonePickView,
-    analyze_twotone_pick,
-)
+from zcu_tools.analysis.fluxdep.twotone import analyze_twotone_pick
 from zcu_tools.analysis.fluxdep.twotone_detect import (
     PeakSourceParams,
     TwoToneDetectorParams,
@@ -28,6 +25,10 @@ from zcu_tools.gui.app.fluxdep.event_bus import SpectrumChangedPayload
 from zcu_tools.gui.app.fluxdep.interactive import TwoTonePickContext
 from zcu_tools.gui.app.fluxdep.state import spectrum_version_key
 from zcu_tools.gui.app.fluxdep.twotone import TwoTonePickPlugin
+from zcu_tools.gui.app.fluxdep.ui.interactive._twotone_preview import (
+    TwoTonePreviewRequest,
+    TwoTonePreviewResults,
+)
 from zcu_tools.gui.app.fluxdep.ui.interactive.find_points import FindPointsWidget
 from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputError
 from zcu_tools.gui.session.adapters.manual_owner_scheduler import ManualOwnerScheduler
@@ -41,8 +42,8 @@ from tests.gui.app.fluxdep._window import picker_button, picker_control
 class PreviewRequest:
     """Captured projection and its owner-loop delivery callbacks."""
 
-    compute: Callable[[], TwoTonePickView]
-    on_done: Callable[[TwoTonePickView], None]
+    compute: TwoTonePreviewRequest
+    on_done: Callable[[TwoTonePreviewResults], None]
     on_error: Callable[[Exception], None]
 
 
@@ -54,8 +55,8 @@ class PreviewQueue:
 
     def submit(
         self,
-        compute: Callable[[], TwoTonePickView],
-        on_done: Callable[[TwoTonePickView], None],
+        compute: TwoTonePreviewRequest,
+        on_done: Callable[[TwoTonePreviewResults], None],
         on_error: Callable[[Exception], None],
     ) -> None:
         self.requests.append(PreviewRequest(compute, on_done, on_error))
@@ -78,6 +79,107 @@ def presented(
     widget.close()
     widget.deleteLater()
     qapp.processEvents()
+
+
+def select_detection_tab(widget: FindPointsWidget, tab: str) -> None:
+    tabs = widget.findChild(QTabWidget, "fluxdep.picker.detection_tabs")
+    assert tabs is not None
+    tabs.setCurrentIndex(next(i for i in range(tabs.count()) if tabs.tabText(i) == tab))
+
+
+@pytest.mark.parametrize(
+    ("tab", "background", "stages"),
+    [
+        ("Signal", "mag", set()),
+        ("Signal", "z", {"signal"}),
+        ("Signal", "s", {"signal", "scan"}),
+        ("Source 1", None, {"signal", "source1"}),
+        ("Source 2", None, {"signal", "scan", "source2"}),
+        ("Display", "mag", {"merged"}),
+        ("Display", "z", {"merged"}),
+        ("Display", "s", {"merged"}),
+    ],
+)
+def test_preview_requests_only_the_stages_needed_by_the_page(
+    presented, tab: str, background: str | None, stages: set[str]
+) -> None:
+    widget, queue, _ = presented
+    select_detection_tab(widget, tab)
+    if background is not None:
+        picker_button(widget, f"{tab.lower()}_background_{background}").click()
+    if not stages:
+        assert picker_button(widget, "finish").isEnabled()
+        assert not queue.requests
+        return
+    wait_for_requests(queue, 1)
+    assert queue.requests[0].compute.stages == stages
+
+
+@pytest.fixture
+def preview_clock(monkeypatch: pytest.MonkeyPatch) -> set[QTimer]:
+    pending: set[QTimer] = set()
+    start, stop = QTimer.start, QTimer.stop
+
+    def arm(timer: QTimer, milliseconds: int | None = None) -> None:
+        if isinstance(timer.parent(), FindPointsWidget):
+            assert (timer.interval() if milliseconds is None else milliseconds) == 80
+            pending.add(timer)
+        elif milliseconds is None:
+            start(timer)
+        else:
+            start(timer, milliseconds)
+
+    def cancel(timer: QTimer) -> None:
+        pending.discard(timer)
+        stop(timer)
+
+    # The preview submit seam observes jobs, not the timer before dispatch.
+    monkeypatch.setattr(QTimer, "start", arm)
+    monkeypatch.setattr(QTimer, "stop", cancel)
+    return pending
+
+
+def test_switching_pages_fills_only_missing_stages(
+    preview_clock: set[QTimer], presented
+) -> None:
+    widget, queue, ctrl = presented
+    context = ctrl.interactive.current_twotone_pick()
+    assert context is not None
+
+    def deliver(stages: set[str]) -> None:
+        assert len(preview_clock) == 1
+        count = len(queue.requests)
+        preview_clock.pop().timeout.emit()
+        assert len(queue.requests) == count + 1
+        request = queue.requests[-1]
+        assert request.compute.stages == stages
+        request.on_done(request.compute())
+
+    deliver({"merged"})
+    select_detection_tab(widget, "Signal")
+    picker_button(widget, "signal_background_mag").click()
+    params = context.session.snapshot().params
+    changed = replace(params, signal=replace(params.signal, sg_window_mhz=35))
+    context.plugin.set_settings.execute(context.session, changed)
+    assert context.session.snapshot().params == changed
+    assert not preview_clock
+
+    picker_button(widget, "signal_background_z").click()
+    deliver({"signal"})
+    picker_button(widget, "signal_background_s").click()
+    deliver({"scan"})
+    select_detection_tab(widget, "Source 2")
+    deliver({"source2"})
+    select_detection_tab(widget, "Source 1")
+    deliver({"source1"})
+    select_detection_tab(widget, "Source 2")
+    context.plugin.erase_all.execute(context.session, None)
+    context.session.undo()
+    assert not preview_clock
+    assert picker_button(widget, "finish").isEnabled()
+    select_detection_tab(widget, "Display")
+    deliver({"merged"})
+    assert not preview_clock
 
 
 def test_parameter_action_stays_pending_until_the_worker_delivers(presented) -> None:
@@ -180,8 +282,7 @@ def test_pending_source_reset_does_not_override_newer_intent(
     if interruption == "undo":
         picker.click("Undo (Ctrl+Z)")
         picker.screenshot(tmp_path / "06-undone-before-delivery.png")
-        deliver(3)
-        deliver(4)
+        deliver(3)  # Stale Reset delivery must not replace the cached undone stage.
         assert (
             picker.text_input(object_name="fluxdep.picker.source1_threshold").text
             == "6"
@@ -192,7 +293,9 @@ def test_pending_source_reset_does_not_override_newer_intent(
         expected = "10"
         picker.enter_text(value=expected, object_name=upper)
         picker.screenshot(tmp_path / "08-new-gray-before-delivery.png")
-        deliver(3)
+        deliver(3)  # Display already has a merged result for the reset settings.
+    else:
+        deliver(4)
 
     picker.screenshot(tmp_path / "09-settled.png")
     assert picker.observe("Finish").enabled
@@ -203,6 +306,7 @@ def test_nfa_edit_updates_threshold_and_undo_restores_both(presented) -> None:
     widget, queue, ctrl = presented
     context = ctrl.interactive.current_twotone_pick()
     assert context is not None
+    select_detection_tab(widget, "Source 1")
     nfa = picker_control(widget, "source1_nfa", QLineEdit)
     threshold = picker_control(widget, "source1_threshold", QLineEdit)
     assert not nfa.isEnabled()
@@ -219,16 +323,15 @@ def test_nfa_edit_updates_threshold_and_undo_restores_both(presented) -> None:
     wait_for_requests(queue, 2)
     pending = queue.requests[1]
     assert context.session.snapshot().params.source1.nfa == 10.0
-    assert widget.preview_view() is None
+    assert pending.compute.stages == {"source1"}
     assert not picker_button(widget, "finish").isEnabled()
     pending.on_done(pending.compute())
 
     # 10 expected false alarms on the fixture's 24 × (401 − 2 × 5) tested cells.
     assert float(threshold.text()) == pytest.approx(2.61613767, abs=1e-6)
     picker_button(widget, "undo").click()
-    wait_for_requests(queue, 3)
-    restored = queue.requests[2]
-    restored.on_done(restored.compute())
+    _settle(queue, 3)
+    assert queue.requests[2].compute.stages == {"source1"}
     assert float(nfa.text()) == 0.0
     assert threshold.text() == initial_threshold
 
@@ -240,6 +343,7 @@ def test_rejected_parameter_keeps_the_previous_undo(presented) -> None:
     wait_for_requests(queue, 1)
     original = queue.requests[0]
     original.on_done(original.compute())
+    select_detection_tab(widget, "Source 1")
     picker_button(widget, "erase_all").click()
     nfa = picker_control(widget, "source1_nfa", QLineEdit)
     status = picker_control(widget, "status", QLabel)
@@ -247,11 +351,7 @@ def test_rejected_parameter_keeps_the_previous_undo(presented) -> None:
     nfa.setModified(True)
     nfa.editingFinished.emit()
     assert "Enter x in [-3.97" in status.text()
-    wait_for_requests(queue, 2)
-    cleared = queue.requests[1]
-    cleared.on_done(cleared.compute())
-
-    assert "Enter x in [-3.97" in status.text()
+    assert picker_button(widget, "finish").isEnabled()
     assert float(nfa.text()) == 0.0
     assert not context.session.snapshot().mask.any()
     assert context.session.snapshot().params.source1.nfa == 1.0
@@ -280,7 +380,8 @@ def test_source2_cell_mean_removes_coherent_points(qapp) -> None:
         original = queue.requests[0]
         initial = original.compute()
         original.on_done(initial)
-        assert initial.detection.source2.points.trace.size > 0
+        assert initial.merged is not None
+        assert initial.merged.source2.points.trace.size > 0
 
         field = picker_control(widget, "min_cell_amplitude", QLineEdit)
         field.setText("100")
@@ -293,9 +394,9 @@ def test_source2_cell_mean_removes_coherent_points(qapp) -> None:
         view = widget.preview_view()
         assert view is not None
         assert view.detection.source2.points.trace.size == 0
-        assert view.result.dev_values.size < initial.result.dev_values.size
+        assert view.result.dev_values.size < initial.merged.points[0].size
         np.testing.assert_array_equal(
-            view.result.freqs, initial.detection.source1.points.freqs
+            view.result.freqs, initial.merged.source1.points.freqs
         )
     finally:
         widget.teardown()
@@ -335,8 +436,9 @@ def test_show_options_do_not_change_state_or_create_history(presented) -> None:
     axes = picker_control(widget, "spectrum", FigureCanvasQTAgg).figure.axes[0]
     rendered = axes.get_images()[0].get_array()
     assert rendered is not None
+    assert initial.merged is not None
     np.testing.assert_allclose(
-        np.ma.filled(rendered, np.nan), initial.detection.scan.score[::-1].T
+        np.ma.filled(rendered, np.nan), initial.merged.scan.score[::-1].T
     )
     assert picker_control(widget, "show_source2", QCheckBox).isChecked()
     for control in widget.findChildren(QCheckBox):
@@ -375,7 +477,8 @@ def test_gray_limits_survive_each_sources_threshold_and_prominence(presented) ->
     def limits() -> tuple[float, float]:
         return float(lower.text()), float(upper.text())
 
-    z, s = initial.detection.source1, initial.detection.source2
+    assert initial.merged is not None
+    z, s = initial.merged.source1, initial.merged.source2
     assert limits() == pytest.approx((z.threshold - z.prominence / 2, z.threshold))
     edit(lower, "0.25")
     edit(upper, "6.5")
@@ -452,7 +555,7 @@ def _markers(picker: ComponentDriver) -> int:
     return picker.plot_marker_count(object_name=_SPECTRUM)
 
 
-def test_brush_previews_then_keeps_committed_points_during_recompute(
+def test_brush_refilters_current_points_without_a_preview_request(
     shown_brush: tuple[ComponentDriver, PreviewQueue], tmp_path: Path
 ) -> None:
     picker, queue = shown_brush
@@ -477,11 +580,8 @@ def test_brush_previews_then_keeps_committed_points_during_recompute(
         assert not picker.observe("Undo (Ctrl+Z)").enabled
         assert picker.observe("Finish").enabled
 
-    picker.screenshot(tmp_path / "05-committed-pending.png")
-    assert not picker.observe("Finish").enabled
-    assert _markers(picker) == brushed
-    _settle(queue, 2)
-    picker.screenshot(tmp_path / "06-settled.png")
+    picker.screenshot(tmp_path / "05-committed.png")
+    assert picker.observe("Finish").enabled
     assert _markers(picker) == brushed
     assert picker.observe(object_name=_PICKER + "status").text != status
 
@@ -492,8 +592,8 @@ def test_brush_previews_then_keeps_committed_points_during_recompute(
     assert _markers(picker) == brushed
 
     picker.press_key(Qt.Key.Key_Z, modifiers=Qt.KeyboardModifier.ControlModifier)
-    _settle(queue, 3)
     picker.screenshot(tmp_path / "09-undone.png")
+    assert len(queue.requests) == 1
     assert _markers(picker) == before
     assert not picker.observe("Undo (Ctrl+Z)").enabled
 
@@ -569,11 +669,12 @@ def test_signal_cancels_active_stroke_and_rejects_brushing(
     picker.press_key(Qt.Key.Key_BracketRight, object_name=_SPECTRUM)
     picker.screenshot(tmp_path / "04-signal-drag.png")
     assert _radius(picker) == radius
-    assert picker.observe(object_name=_PICKER + "status").text == status
+    assert "Erased cells: 0" in picker.observe(object_name=_PICKER + "status").text
     assert not picker.observe("Undo (Ctrl+Z)").enabled
 
     picker.press_key(Qt.Key.Key_4, object_name=_SPECTRUM)
     picker.screenshot(tmp_path / "05-display-restored.png")
+    assert picker.observe(object_name=_PICKER + "status").text == status
     assert picker.observe("Erase (E)").enabled
     assert picker.observe("Select (S)").enabled
     assert picker.observe(object_name=_PICKER + "brush_width").enabled
@@ -691,6 +792,10 @@ def test_latest_preview_settlement_ignores_stale_success_and_error(presented) ->
     assert context is not None
     wait_for_requests(queue, 1)
     old = queue.requests[0]
+    params = replace(
+        context.session.snapshot().params, source1=PeakSourceParams(nfa=10)
+    )
+    context.plugin.set_settings.execute(context.session, params)
     context.plugin.erase_all.execute(context.session, None)
     assert widget.preview_view() is None
     wait_for_requests(queue, 2)
@@ -739,7 +844,10 @@ def test_undo_invalidates_pending_preview_and_closed_widget_cannot_finish(
     context = ctrl.interactive.current_twotone_pick()
     assert context is not None
     wait_for_requests(queue, 1)
-    context.plugin.erase_all.execute(context.session, None)
+    params = replace(
+        context.session.snapshot().params, source1=PeakSourceParams(nfa=10)
+    )
+    context.plugin.set_settings.execute(context.session, params)
     wait_for_requests(queue, 2)
     stale = queue.requests[1]
     context.session.undo()
@@ -786,7 +894,7 @@ def test_teardown_and_remount_preserve_domain_and_discard_late_delivery(
         qapp.processEvents()
 
 
-def test_finish_waits_for_latest_preview_and_publishes_committed_selection(
+def test_finish_from_mag_publishes_latest_committed_detection(
     presented,
 ) -> None:
     widget, queue, ctrl = presented
@@ -795,8 +903,19 @@ def test_finish_waits_for_latest_preview_and_publishes_committed_selection(
     wait_for_requests(queue, 1)
     pending = queue.requests[0]
     stale_preview = pending.compute()
-    assert stale_preview.result.dev_values.size > 0
-    context.plugin.erase_all.execute(context.session, None)
+    assert stale_preview.merged is not None
+    assert stale_preview.merged.points[0].size > 0
+    params = replace(
+        context.session.snapshot().params, source1=PeakSourceParams(nfa=1e-200)
+    )
+    context.plugin.set_settings.execute(context.session, params)
+    context.plugin.stroke.execute(
+        context.session, BrushStroke((BrushPoint(0.0, 4.8),), 0.08, "erase")
+    )
+    expected = analyze_twotone_pick(
+        TwoToneInputs(context.plugin.inputs.spectrum), context.session.snapshot()
+    )
+    assert not np.array_equal(expected.freqs, stale_preview.merged.points[1])
     assert widget.preview_view() is None
     version_key = spectrum_version_key("two")
     version_before = ctrl.state.version.get(version_key)
@@ -810,17 +929,15 @@ def test_finish_waits_for_latest_preview_and_publishes_committed_selection(
         assert not finish.isEnabled()
         finish.click()
         assert not ctrl.state.spectrums["two"].points_completed
-        wait_for_requests(queue, 2)
-        latest = queue.requests[1]
-        latest.on_done(latest.compute())
+        select_detection_tab(widget, "Signal")
+        picker_button(widget, "signal_background_mag").click()
         assert finish.isEnabled()
+        assert widget.preview_view() is None
         finish.click()
         entry = ctrl.state.spectrums["two"]
         assert entry.points_completed
-        assert entry.point_count == 0
-        assert entry.points["dev_values"].size == 0
-        assert entry.points["freqs"].size == 0
-        assert entry.points["fluxs"].size == 0
+        np.testing.assert_array_equal(entry.points["dev_values"], expected.dev_values)
+        np.testing.assert_array_equal(entry.points["freqs"], expected.freqs)
         assert ctrl.state.version.get(version_key) == version_before + 1
         assert changes == ["two"]
         assert ctrl.interactive.current_twotone_pick() is None
@@ -828,7 +945,7 @@ def test_finish_waits_for_latest_preview_and_publishes_committed_selection(
         assert widget.preview_view() is None
         assert ctrl.state.version.get(version_key) == version_before + 1
         assert changes == ["two"]
-        assert ctrl.state.spectrums["two"].points["dev_values"].size == 0
+        np.testing.assert_array_equal(entry.points["freqs"], expected.freqs)
         with pytest.raises(FailedPreconditionError):
             context.plugin.erase_all.execute(context.session, None)
     finally:

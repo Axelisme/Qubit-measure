@@ -154,8 +154,9 @@ def test_pan_clamps_and_the_view_survives_tabs_detector_edits_and_undo(
     picker.select_tab("Source 1")
     picker.screenshot(tmp_path / "06-source1.png")
     assert _spectrum(picker) == clamped
+    source_status = picker.observe(object_name=status_name).text
     _edit_and_undo_without_moving_the_view(picker, tmp_path, clamped)
-    _resume_brush_after_panning(picker, tmp_path, clamped, initial_status)
+    _resume_brush_after_panning(picker, tmp_path, clamped, source_status)
 
     picker.press_key(Qt.Key.Key_F1, object_name=_SPECTRUM)
     picker.screenshot(tmp_path / "13-keys.png")

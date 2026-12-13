@@ -24,10 +24,10 @@ from zcu_tools.analysis.fluxdep.stroke import (
     apply_mask_stroke,
 )
 from zcu_tools.analysis.fluxdep.twotone import (
-    TwoTonePickState,
+    TwoTonePickResult,
     TwoTonePickView,
     analyze_twotone_pick,
-    project_twotone_pick,
+    filter_twotone_source_points,
 )
 from zcu_tools.analysis.fluxdep.twotone_detect import (
     SourceDetection,
@@ -44,12 +44,23 @@ from zcu_tools.plotting.fluxdep.palette import (
     TWOTONE_ERASE_COLOR,
     TWOTONE_SELECT_COLOR,
 )
-from zcu_tools.plotting.fluxdep.twotone import TwoTonePickDisplay, TwoTonePickPlot
+from zcu_tools.plotting.fluxdep.twotone import (
+    TwoToneBackground,
+    TwoTonePickDisplay,
+    TwoTonePickPlot,
+    twotone_background,
+)
 
 from ._twotone_display import DetectionTab, TwoToneDisplayPanel
 from ._twotone_keys import SpectrumKeys
 from ._twotone_navigation import NavigationTool, SpectrumView, control_held
 from ._twotone_parameters import ParameterGroup, TwoToneParameterFields
+from ._twotone_preview import (
+    TwoTonePreviewCache,
+    TwoTonePreviewRequest,
+    TwoTonePreviewResults,
+    TwoToneStage,
+)
 from .base import picker_object_name
 
 logger = logging.getLogger(__name__)
@@ -57,8 +68,8 @@ _WIDTH_STEP = 2
 
 TwoTonePreviewSubmitter = Callable[
     [
-        Callable[[], TwoTonePickView],
-        Callable[[TwoTonePickView], None],
+        TwoTonePreviewRequest,
+        Callable[[TwoTonePreviewResults], None],
         Callable[[BackgroundError], None],
     ],
     None,
@@ -70,7 +81,7 @@ class FindPointsWidget(QtWidgets.QWidget):
 
     Session is the sole authoritative state. Worker results are only derived
     views. The finished signal asks the host to publish the committed points
-    after the latest view has settled. The host must tear down the editor
+    after the visible page has settled. The host must tear down the editor
     before removing it, but may keep its Session open.
     """
 
@@ -96,8 +107,10 @@ class FindPointsWidget(QtWidgets.QWidget):
         self._scope = LifetimeScope(self)
         self._context = context
         self._generation = 0
-        self._view: TwoTonePickView | None = None
-        self._last_view: TwoTonePickView | None = None
+        self._preview = TwoTonePreviewCache()
+        self._pending: TwoTonePreviewRequest | None = None
+        self._ready = False
+        self._magnitude: NDArray[np.float32] | None = None
         self._input_error: str | None = None
         self._observed = context.session.snapshot()
         self._vertices: list[BrushPoint] = []
@@ -129,7 +142,7 @@ class FindPointsWidget(QtWidgets.QWidget):
         self._scope.add_cleanup(
             context.session.subscribe(self._scope.callback(self._show_committed))
         )
-        self._reproject_controls()
+        self._reproject_toolbar()
         self.update_points()
 
     def _build_shell(self) -> None:
@@ -172,8 +185,8 @@ class FindPointsWidget(QtWidgets.QWidget):
         )
         self._display_panel = TwoToneDisplayPanel(
             self._scope,
-            inputs,
             self._render,
+            self.update_points,
             self._commit_histogram_threshold,
         )
         tabs = QtWidgets.QTabWidget()
@@ -362,7 +375,7 @@ class FindPointsWidget(QtWidgets.QWidget):
             control.setEnabled(brush_enabled)
         if not brush_enabled:
             self._discard_stroke()
-        self._render()
+        self.update_points()
 
     def _cycle_background(self) -> None:
         if self._tabs.currentIndex() in (DetectionTab.SIGNAL, DetectionTab.DISPLAY):
@@ -400,24 +413,53 @@ class FindPointsWidget(QtWidgets.QWidget):
         )
 
     def update_points(self) -> None:
-        """Invalidate older views and schedule latest detached state off-main.
+        """Refresh the visible page, debouncing only the work it is missing.
 
-        Keep compatible detected points, projected through the committed mask.
-        While pending, preview_view returns None and Finish is unavailable.
-        Old/closed/detached completions are discarded. This presentation
-        update never commits or changes Undo.
+        Superseded requests cannot update controls or draw points. While this
+        page is pending, Finish is unavailable. This update never edits Session.
         """
-        self._view = None
-        if self._input_open():
-            self._render()
-            self._schedule_preview()
-
-    def _schedule_preview(self) -> None:
-        self._generation += 1
+        if not self._input_open():
+            return
+        params = self._observed.params
+        current = self._preview.current(params)
+        stages = self._missing_stages(current)
         self._input_error = None
-        self._finish.setEnabled(False)
-        self._set_status("Calculating…")
-        self._timer.start()
+        if not stages:
+            self._cancel_preview()
+        else:
+            request = TwoTonePreviewRequest(self._context.plugin.inputs, params, stages)
+            if self._pending is None or request.supersedes(self._pending):
+                self._generation += 1
+                self._pending = request
+                self._timer.start()
+        self._ready = not stages
+        self._finish.setEnabled(self._ready)
+        self._project_page(current)
+        self._show_status()
+
+    def _missing_stages(
+        self, current: TwoTonePreviewResults
+    ) -> frozenset[TwoToneStage]:
+        stages: set[TwoToneStage] = set()
+        tab = self._tab()
+        if tab == DetectionTab.DISPLAY:
+            return frozenset(("merged",)) if current.merged is None else frozenset()
+        kind = self._display_options().signal
+        if kind != "mag" and current.signal is None:
+            stages.add("signal")
+        if kind == "S" and current.scan is None:
+            stages.add("scan")
+        if tab == DetectionTab.SOURCE1 and current.source1 is None:
+            stages.add("source1")
+        if tab == DetectionTab.SOURCE2 and current.source2 is None:
+            stages.add("source2")
+        return frozenset(stages)
+
+    def _cancel_preview(self) -> None:
+        if self._pending is not None:
+            self._generation += 1
+            self._pending = None
+            self._timer.stop()
 
     def _commit_histogram_threshold(
         self, source: Literal[1, 2], threshold: float
@@ -431,7 +473,7 @@ class FindPointsWidget(QtWidgets.QWidget):
         if not self._input_open():
             return
         if params == self._observed.params:
-            self._reproject_controls()
+            self._project_page(self._preview.current(params))
             return
         self._execute(
             lambda: self._context.plugin.set_settings.execute(
@@ -464,29 +506,46 @@ class FindPointsWidget(QtWidgets.QWidget):
                     return
             if group in ("source1", "source2"):
                 self._display_panel.reset_source_range(
-                    "z" if group == "source1" else "S",
-                    wait_for_detection=self._view is None,
+                    "z" if group == "source1" else "S"
                 )
+                self._project_page(self._preview.current(self._observed.params))
 
         self._execute(reset)
 
     def _show_input_error(self, exc: Exception) -> None:
         if not self._input_open():
             return
-        self._reproject_controls()
         self._input_error = str(exc)
-        self._render()
-        self._show_status(self._view)
+        self._project_page(self._preview.current(self._observed.params))
+        self._show_status()
 
     def preview_view(self) -> TwoTonePickView | None:
-        """Return the detached committed view only when the latest work has settled.
+        """Return a detached full view when merged results match committed settings.
 
-        Return None while a projection is pending or when input is closed or
-        detached. Never recompute inline.
+        Return None when merge is outstanding or unavailable, or when input is
+        closed or detached. Refilter the current selection without detection.
         """
         if not self._input_open():
             return None
-        return deepcopy(self._view)
+        state = self._observed
+        detection = self._preview.current(state.params).merged
+        if detection is None:
+            return None
+        first = filter_twotone_source_points(detection.source1.points, state.mask)
+        second = filter_twotone_source_points(detection.source2.points, state.mask)
+        devices, frequencies = (
+            np.concatenate(values) for values in zip(first, second, strict=True)
+        )
+        order = np.argsort(devices, kind="stable")
+        return deepcopy(
+            TwoTonePickView(
+                state=state,
+                result=TwoTonePickResult(devices[order], frequencies[order]),
+                detection=detection,
+                hidden_points=int(detection.points[0].size - devices.size),
+                erased_cells=int(state.mask.size - np.count_nonzero(state.mask)),
+            )
+        )
 
     def _scroll(self, event: MouseEvent) -> None:
         if not self._input_open() or self._point(event) is None:
@@ -665,9 +724,8 @@ class FindPointsWidget(QtWidgets.QWidget):
         return True
 
     def _disable_input(self) -> None:
-        self._generation += 1
-        self._view = None
-        self._last_view = None
+        self._cancel_preview()
+        self._ready = False
         self._discard_stroke()
         self._hover_pixel = None
         self._render_cursor()
@@ -686,10 +744,8 @@ class FindPointsWidget(QtWidgets.QWidget):
             logger.exception("TwoTone control failed")
             self._show_input_error(exc)
 
-    def _reproject_controls(self) -> None:
-        state = self._context.session.snapshot()
-        previous = self._last_view
-        self._parameters.project(state.params, previous.detection if previous else None)
+    def _reproject_toolbar(self) -> None:
+        state = self._observed
         with QtCore.QSignalBlocker(self._width):
             self._width.setValue(round(state.width * 1000))
         if self._navigation_tool is None:
@@ -701,23 +757,23 @@ class FindPointsWidget(QtWidgets.QWidget):
         if not self._input_open():
             return
         state = self._context.session.snapshot()
-        analysis_changed = not _same_analysis(state, self._observed)
-        if state.params != self._observed.params:
+        params_changed = state.params != self._observed.params
+        if params_changed:
             self._display_panel.cancel_pending_resets()
-        self._observed = state
-        self._reproject_controls()
-        if analysis_changed:
+        if params_changed or not np.array_equal(state.mask, self._observed.mask):
             self._discard_stroke()
+        self._observed = state
+        self._reproject_toolbar()
+        if params_changed:
             self.update_points()
         else:
-            if self._view is not None:
-                self._view = replace(self._view, state=state)
             self._render()
+            self._show_status()
 
     def _submit_owned(
         self,
-        compute: Callable[[], TwoTonePickView],
-        on_done: Callable[[TwoTonePickView], None],
+        compute: TwoTonePreviewRequest,
+        on_done: Callable[[TwoTonePreviewResults], None],
         on_error: Callable[[BackgroundError], None],
     ) -> None:
         if self._runner is None:
@@ -727,26 +783,28 @@ class FindPointsWidget(QtWidgets.QWidget):
     def _start_preview(self) -> None:
         if not self._input_open():
             return
-        generation = self._generation
-        state = self._context.session.snapshot()
-        inputs = self._context.plugin.inputs
+        generation, request = self._generation, self._pending
+        if request is None:
+            return
 
-        def compute() -> TwoTonePickView:
-            return project_twotone_pick(inputs, state)
-
-        def done(view: TwoTonePickView) -> None:
+        def done(result: TwoTonePreviewResults) -> None:
             if generation == self._generation and self._input_open():
-                self._accept_preview(view)
+                self._pending = None
+                self._preview.accept(request.params, result)
+                self._ready = True
+                self._finish.setEnabled(True)
+                self._project_page(self._preview.current(self._observed.params))
+                self._show_status()
 
         def error(exc: BackgroundError) -> None:
             if generation == self._generation and self._input_open():
-                self._view = None
-                self._render()
-                self._set_status(str(exc))
+                self._pending = None
+                self._input_error = str(exc)
+                self._show_status()
 
         try:
             self._submit_preview(
-                compute,
+                request,
                 self._scope.callback(done),
                 self._scope.callback(error),
             )
@@ -755,26 +813,39 @@ class FindPointsWidget(QtWidgets.QWidget):
             logger.exception("TwoTone preview submission failed")
             error(exc)
 
-    def _accept_preview(self, view: TwoTonePickView) -> None:
-        # Mode and width can change while the same detection is in flight.
-        self._view = replace(view, state=self._observed)
-        self._last_view = view
-        self._display_panel.project(view.detection)
-        self._reproject_controls()
+    def _project_page(self, current: TwoTonePreviewResults) -> None:
+        tab = self._tab()
+        group: ParameterGroup = ("signal", "source1", "source2", "merge")[tab]
+        self._parameters.project(self._observed.params, group, current)
+        kind = self._display_options().signal
+        first, second = self._page_sources(current)
+        source = {"z": first, "S": second, "mag": None}[kind]
+        self._display_panel.project(tab, kind, self._background(kind, current), source)
         self._render()
-        self._show_status(view)
-        self._finish.setEnabled(True)
 
-    def _show_status(self, view: TwoTonePickView | None) -> None:
+    def _show_status(self) -> None:
         if self._input_error:
             self._set_status(self._input_error)
-        elif view is not None:
-            self._set_status(
-                f"Points: {view.result.dev_values.size} · Hidden: {view.hidden_points}"
-                f" · Erased cells: {view.erased_cells}  |  "
-                f"{_source_status(1, view.detection.source1)}  |  "
-                f"{_source_status(2, view.detection.source2)}"
+        elif not self._ready:
+            self._set_status("Calculating…")
+        else:
+            state = self._observed
+            sources = self._page_sources(self._preview.current(state.params))
+            erased = int(state.mask.size - np.count_nonzero(state.mask))
+            parts, kept, hidden = [], 0, 0
+            for number, source in enumerate(sources, start=1):
+                if source is not None:
+                    points = source.points
+                    selected = int(
+                        np.count_nonzero(state.mask[points.trace, points.freq_index])
+                    )
+                    kept += selected
+                    hidden += points.trace.size - selected
+                    parts.append(_source_status(number, source))
+            parts.insert(
+                0, f"Points: {kept} · Hidden: {hidden} · Erased cells: {erased}"
             )
+            self._set_status("  |  ".join(parts))
 
     def _set_status(self, message: str) -> None:
         self._status.setText(message)
@@ -783,24 +854,59 @@ class FindPointsWidget(QtWidgets.QWidget):
     def _render(self) -> None:
         if not self._input_open():
             return
-        previous = self._last_view
         display = self._display_options()
-        if previous is not None and previous.state.params == self._observed.params:
-            mask = self._tentative_mask
-            self._plot.show_state(
-                previous, display, mask=self._observed.mask if mask is None else mask
+        state = self._observed
+        current = self._preview.current(state.params)
+        values = self._background(display.signal, current)
+        if values is None:
+            signal, scan = self._preview.previous_background()
+            values = self._background(
+                display.signal, TwoTonePreviewResults(signal=signal, scan=scan)
             )
-        else:
-            self._plot.show_pending(
-                self._observed,
-                display,
-                detection=previous.detection if previous else None,
-            )
+        first, second = self._page_sources(current) if self._ready else (None, None)
+        if self._tentative_mask is not None:
+            state = replace(state, mask=self._tentative_mask)
+        self._plot.show_page(
+            state,
+            display,
+            values,
+            (first.points if first else None, second.points if second else None),
+        )
         self._render_cursor()
 
+    def _background(
+        self, kind: TwoToneBackground, current: TwoTonePreviewResults
+    ) -> NDArray[np.float32] | None:
+        match kind:
+            case "mag":
+                if self._magnitude is None:
+                    self._magnitude = twotone_background(
+                        self._context.plugin.inputs, "mag"
+                    )
+                return self._magnitude
+            case "z":
+                return current.signal.z_magnitude if current.signal else None
+            case "S":
+                return current.scan.score if current.scan else None
+
+    def _page_sources(
+        self, current: TwoTonePreviewResults
+    ) -> tuple[SourceDetection | None, SourceDetection | None]:
+        match self._tab():
+            case DetectionTab.DISPLAY if current.merged is not None:
+                return current.merged.source1, current.merged.source2
+            case DetectionTab.SOURCE1:
+                return current.source1, None
+            case DetectionTab.SOURCE2:
+                return None, current.source2
+            case _:
+                return None, None
+
+    def _tab(self) -> DetectionTab:
+        return DetectionTab(self._tabs.currentIndex())
+
     def _display_options(self) -> TwoTonePickDisplay:
-        tab = DetectionTab(self._tabs.currentIndex())
-        return self._display_panel.options(tab, hide_points=self._hide_points)
+        return self._display_panel.options(self._tab(), hide_points=self._hide_points)
 
     def _point(self, event: MouseEvent) -> BrushPoint | None:
         if (
@@ -834,7 +940,7 @@ class FindPointsWidget(QtWidgets.QWidget):
         return BrushPoint(float(device), float(frequency))
 
     def _request_finish(self) -> None:
-        if self._input_open() and self._view is not None:
+        if self._input_open() and self._ready:
             self._discard_stroke()
             self._render()
             self.finished.emit()
@@ -865,7 +971,3 @@ def _source_status(number: int, source: SourceDetection) -> str:
         f"S{number}: threshold {value(source.threshold)}, "
         f"prominence {value(source.prominence)}, noise {value(source.noise_level)}"
     )
-
-
-def _same_analysis(first: TwoTonePickState, second: TwoTonePickState) -> bool:
-    return first.params == second.params and np.array_equal(first.mask, second.mask)
