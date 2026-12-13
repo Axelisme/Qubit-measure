@@ -27,6 +27,19 @@ T1 與三個讀出調校實驗在累加前，先讓每發 IQ 減去同一個中�
 
 檔案只保存正規化後的總和，不保存參考中心或尺度。T1 的 MCP `readout.centers_iq` 與 `readout.noise_sigma` 都是本次量測的相對值，不可跨次比較。見[存檔變更](../../docs/storage-format-history/2026-12-13-readout-normalization.md)。
 
+### T1 讀出鏈的圖例與結果框
+
+T1 讀出鏈（`readout_chain_t1`）的分析圖把結果框放在圖框內右上角，圖例緊接在結果框正下方，兩者都靠右。無論有無誤差棒，圖例都先列 `Measured`，再列 `Model fit`；有單一衰減虛線時，最後列 `T1 decay alone` 或 `T1b decay alone`。
+
+例如，有誤差棒和 `T1b` 虛線時：`Measured` → `Model fit` → `T1b decay alone`。
+
+這是 T1 讀出鏈分析圖的長期規則。量測中的圖沒有結果框，圖例放在圖框內右上角。
+
+- 不把圖例放在結果框上方，避免較窄的圖例放在較寬的結果框上面。
+- 不讓誤差棒改變圖例順序，避免 `Measured` 在有無誤差棒時出現在不同位置。
+
+使用者 2026-12-12 裁定。原始討論未入庫。
+
 ## Two-qubit 實驗清單
 
 Open／Defaults 使用 point aliases `qubit1`、`qubit2` 和 `mux`。表單要求 `group/mux`，並檢查有序的 qubit／resonator 綁定。兩個位置須綁不同元件，且都在 `$mux.qubits` 中。表單不限制 qubit 的物理子種類或 coupler 的種類。`joint_readout`、`idle_zz` 和 `conditional_spectroscopy` 不要求 `$coupler`。其餘入口要求 `$coupler` 作為這對 qubit 的 CZ 校準來源或寫回目標。
