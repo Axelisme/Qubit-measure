@@ -24,6 +24,7 @@ _PROMINENCE = "fluxdep.picker.source1_prominence"
 _SG_WINDOW = "fluxdep.picker.sg_window_mhz"
 _MEDIAN_WINDOW = "fluxdep.picker.median_window_mhz"
 _SLOPE_CAP = "fluxdep.picker.max_slope_mhz_per_trace"
+_SOURCE2_SIGMA = "fluxdep.picker.smoothing_sigma_mhz"
 _STATUS = "fluxdep.picker.status"
 _FINISH = "fluxdep.picker.finish"
 
@@ -51,9 +52,10 @@ def short_picker(twotone_inputs: TwoToneInputs, qapp) -> Iterator[ComponentDrive
 @pytest.fixture
 def coarse_picker(qapp) -> Iterator[ComponentDriver]:
     devs = np.linspace(1.0, -1.0, 40)
-    freqs = 4.0 + 0.02 * np.arange(60, dtype=np.float64)
+    freqs = 4.0 + 0.04 * np.arange(25, dtype=np.float64)
     rng = np.random.default_rng(42)
-    signals = rng.normal(size=(40, 60)) + 1j * rng.normal(size=(40, 60))
+    shape = (devs.size, freqs.size)
+    signals = rng.normal(size=shape) + 1j * rng.normal(size=shape)
     inputs = TwoToneInputs(FluxPickInputs(signals, devs, freqs))
     plugin = TwoTonePickPlugin(inputs)
     context = TwoTonePickContext(
@@ -85,6 +87,37 @@ def _ready(picker: ComponentDriver) -> None:
 
 def _point_summary(picker: ComponentDriver) -> str:
     return picker.observe(object_name=_STATUS).text.split(" · Erased cells:", 1)[0]
+
+
+def test_source2_smoothing_width_accepts_implicit_default_and_reset(
+    picker: ComponentDriver, tmp_path: Path
+) -> None:
+    _ready(picker)
+    picker.select_tab("Source 2")
+    picker.screenshot(tmp_path / "01-default-sigma.png")
+    assert picker.observe(object_name=_SOURCE2_SIGMA).fully_visible
+    default = _number(picker, _SOURCE2_SIGMA)
+    assert default == 10.0  # Two bins on the fixture's 5 MHz grid.
+
+    picker.enter_text(value="17.5", object_name=_SOURCE2_SIGMA)
+    _ready(picker)
+    picker.screenshot(tmp_path / "02-explicit-sigma.png")
+    assert _number(picker, _SOURCE2_SIGMA) == 17.5
+
+    picker.enter_text(value="", object_name=_SOURCE2_SIGMA)
+    _ready(picker)
+    picker.screenshot(tmp_path / "03-implicit-sigma.png")
+    assert _number(picker, _SOURCE2_SIGMA) == default
+
+    picker.enter_text(value="12.5", object_name=_SOURCE2_SIGMA)
+    _ready(picker)
+    picker.screenshot(tmp_path / "04-before-reset.png")
+    assert _number(picker, _SOURCE2_SIGMA) == 12.5
+
+    picker.click("Reset source 2")
+    _ready(picker)
+    picker.screenshot(tmp_path / "05-reset-sigma.png")
+    assert _number(picker, _SOURCE2_SIGMA) == default
 
 
 def test_source1_nfa_threshold_rejection_and_window_points(
@@ -330,16 +363,17 @@ def test_coarse_short_spectrum_shows_effective_widths_for_implicit_windows(
     coarse_picker.select_tab("Signal")
     coarse_picker.screenshot(tmp_path / "01-coarse-signal-defaults.png")
 
-    assert coarse_picker.text_input(object_name=_SG_WINDOW).text == "100"
-    assert coarse_picker.text_input(object_name=_MEDIAN_WINDOW).text == "60"
+    assert _number(coarse_picker, _SG_WINDOW) == 200.0
+    assert _number(coarse_picker, _MEDIAN_WINDOW) == 40.0
     assert (
         coarse_picker.observe(object_name="fluxdep.picker.sg_window_points").text
         == "5 pts"
     )
     assert (
         coarse_picker.observe(object_name="fluxdep.picker.median_window_points").text
-        == "3 pts"
+        == "1 pts"
     )
     coarse_picker.select_tab("Source 2")
     coarse_picker.screenshot(tmp_path / "02-coarse-source2-defaults.png")
-    assert _number(coarse_picker, _SLOPE_CAP) == 240.0
+    assert _number(coarse_picker, _SLOPE_CAP) == 200.0
+    assert _number(coarse_picker, _SOURCE2_SIGMA) == 80.0

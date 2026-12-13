@@ -199,6 +199,7 @@ def _twotone_view(spectrum: FluxPickInputs, mask: NDArray[np.bool_]) -> TwoToneP
             SourceDetection(8.0, 8.0, 1.0, 30, point(0, 0)),
             SourceDetection(14.0, 4.0, 2.0, 60, point(1, 1)),
             (devs, freqs),
+            source2_candidates=point(1, 1),
         ),
         hidden_points=0,
         erased_cells=int(np.count_nonzero(~mask)),

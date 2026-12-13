@@ -16,6 +16,7 @@ from zcu_tools.analysis.fluxdep.twotone import (
     nfa_to_exponent,
 )
 from zcu_tools.analysis.fluxdep.twotone_detect import (
+    DEFAULT_SOURCE2_SIGMA_BINS,
     MergeParams,
     PeakSourceParams,
     SignalProcessingParams,
@@ -150,6 +151,16 @@ class TwoToneParameterFields:
         self._add_peak_rows(form, 2)
         self._add_field(
             form,
+            "smoothing_sigma_mhz",
+            "Gaussian smoothing σ (MHz)",
+            "Smooth along frequency to accumulate weak lines. Enter a positive "
+            "standard deviation or leave blank for two frequency bins.",
+            lambda text: self._set_source2(
+                replace(self._params.source2, smoothing_sigma_mhz=_optional_float(text))
+            ),
+        )
+        self._add_field(
+            form,
             "min_cell_amplitude",
             "Min cell mean (σ)",
             "Require this average strength per cell along the line, so long weak "
@@ -173,9 +184,9 @@ class TwoToneParameterFields:
         self._add_field(
             form,
             "clip",
-            "Clip height (σ_new)",
-            "Cap each cell's amplitude before the coherent sum so a single strong "
-            "cell cannot dominate a line.",
+            "Clip height (σ)",
+            "Cap each cell's amplitude in spectrum-wide noise units so a single "
+            "strong cell cannot dominate a line.",
             lambda text: self._set_source2(
                 replace(self._params.source2, clip=float(text))
             ),
@@ -310,6 +321,10 @@ class TwoToneParameterFields:
         )
         self._project_peaks(1)
         self._project_peaks(2)
+        sigma = params.source2.smoothing_sigma_mhz
+        if sigma is None:
+            sigma = DEFAULT_SOURCE2_SIGMA_BINS * self._bin_width_mhz
+        self._set_field("smoothing_sigma_mhz", sigma, significant_digits=6)
         self._set_field("min_cell_amplitude", params.source2.min_cell_amplitude)
         slope = params.source2.max_slope_mhz_per_trace
         if slope is None and detection is not None:

@@ -117,7 +117,7 @@ measure app 的 `FluxPickState`/plugin 共用數值計算，但 notebook 不建�
 ### TwoTone 自動起點
 
 先執行 `%matplotlib widget`。輸入複數 IQ 譜，列是原生 device 值，欄是等距的 GHz。省略 `params` 即用 GUI 的偵測器預設。
-要改 NFA 以外的設定，將 [`TwoToneDetectorParams`](../../../analysis/fluxdep/twotone_detect.py) 傳給建構子。
+要改 NFA 以外的設定，將 [`TwoToneDetectorParams`](../../../analysis/fluxdep/twotone_detect.py) 傳給建構子。用 `source2.smoothing_sigma_mhz` 設定來源 2 沿頻率累積弱線的 Gaussian 標準差，單位是 MHz。留 `None` 使用兩個頻率 bin。
 
 ```python fragment
 picker = zf.InteractiveFindPoints(signals, dev_values, freqs)

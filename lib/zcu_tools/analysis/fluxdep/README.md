@@ -57,11 +57,11 @@ spectrum_type = "OneTone"
 
 #### TwoTone automatic starting points
 
-Pass the J2 `FluxPickInputs` to [`TwoToneInputs`](twotone_detect.py) to capture a read-only spectrum. Arrange complex IQ samples as `(device, frequency)` with native device coordinates and evenly spaced GHz bins. [`detect_twotone`](twotone_detect.py) returns the same default points as an all-selected Qt or Notebook picker. It returns merged points sorted by native device value, the two sources' points and applied thresholds, prominences, noise levels and test counts, and the actual window sizes in frequency bins. Its score grids, `z_magnitude` and `source2_signal`, use NaN for unavailable scores, including S at both frequency edges.
+Pass the J2 `FluxPickInputs` to [`TwoToneInputs`](twotone_detect.py) to capture a read-only spectrum. Arrange complex IQ samples as `(device, frequency)` with native device coordinates and evenly spaced GHz bins. [`detect_twotone`](twotone_detect.py) returns the same default points as an all-selected Qt or Notebook picker. It returns merged points sorted by native device value, the two sources' points and applied thresholds, prominences, noise levels and test counts, and the actual window sizes in frequency bins. `source2_candidates` contains the source-2 points before spacing and source-1 exclusion; `source2.points` contains its survivors. The score grids use NaN where no score is available, including S at the frequency edges. If the interior Gaussian noise power is zero, S is zero everywhere.
 
-Use [`default_twotone_params(inputs)`](twotone_detect.py) to get J3's starting settings without running detection. The numeric windows and slope cap preserve the default detection; both windows stay implicit on coarse, short scans where explicit widths would fail validation. [`frequency_step_mhz(inputs)`](twotone_detect.py) returns the bin spacing the detector uses to convert between frequency bins and MHz.
+Use [`default_twotone_params(inputs)`](twotone_detect.py) to get J3's starting settings without running detection. The numeric windows, slope cap and Gaussian σ preserve the default detection. The SG and median widths stay implicit if either numeric request rounds to fewer than three bins. [`frequency_step_mhz(inputs)`](twotone_detect.py) returns the bin spacing the detector uses to convert between frequency bins and MHz.
 
-NFA is the expected number of false alarms on a noise-only spectrum. Increasing NFA lowers the height threshold. Use a finite positive NFA, no greater than the source's test count when that count is positive.
+NFA sets a nominal false-alarm budget on a noise-only spectrum. Increasing NFA lowers the height threshold. Use a finite positive NFA, no greater than the source's test count when that count is positive.
 
 ```python
 from dataclasses import replace
@@ -83,13 +83,13 @@ point_devs, point_freqs_ghz = result.points
 spectrum_type = "TwoTone"
 ```
 
-Reuse the same `TwoToneInputs` when changing settings. Changing only source 2 peak criteria or merge settings reuses the scan. Changing source 1 peak criteria, the scan clip or slope limit, or effective processing windows invalidates it.
+Source 2 smooths the complex signal along frequency to accumulate weak lines. Set `source2.smoothing_sigma_mhz` to change the Gaussian standard deviation; `None` uses two bins. The scan divides the smoothed IQ by one spectrum-wide noise amplitude estimated from interior median power, clips the normalized cells, then sums them along local lines. The scan uses a fixed unit-noise model. Peak refinement uses the unclipped Gaussian magnitude in the same noise units. Source 1 contributes line footprints only at merge.
 
-Whitening leaves an IQ axis with zero noise width unscaled. A purely real spectrum can still yield points. A constant trace yields none. Source 2 uses the median of available zero-slope background samples if it finds fewer than 400. With no samples it uses a white-noise scale of one.
+Reuse `TwoToneInputs` when changing settings. Edits to source 1, source-2 peak criteria or merge rules reuse the scan. Only changes to the effective processing windows, Gaussian σ, clip or slope cap invalidate it.
 
-If a shrunken median window has fewer than three bins, or trimming the frequency edges leaves no cells, the affected sources have zero tests and no points. If the shrunken windows do not define a Gaussian noise scale, or the S noise floor cannot be estimated, only source 2 is disabled. The detector does not raise for these data limitations.
+Whitening leaves an IQ axis with zero noise width unscaled. A purely real spectrum can still yield points. A constant trace yields none. Source 2 yields no points if the interior Gaussian noise power is zero or no S noise floor can be estimated. A median window below three bins after shrinking, or frequency edges that leave no interior, gives both sources zero tests and no points.
 
-Explicit SG or median widths that round to fewer than three bins, or a requested pair that cannot define the Gaussian scale, raise `ValueError` with both bin counts. The detector checks these before shrinking windows to fit the data.
+Explicit SG or median widths that round to fewer than three bins raise `ValueError` with both bin counts before shrinking. Gaussian σ must be finite and positive. When there is a searchable interior, the Gaussian kernel half-width, `floor(3 × σ in bins)`, must be smaller than the frequency point count so kernel allocation is bounded by spectrum size.
 
 #### Write the checkpoint
 

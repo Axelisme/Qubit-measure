@@ -18,7 +18,11 @@ from zcu_tools.analysis.fluxdep.twotone import (
     TwoTonePickView,
     analyze_twotone_pick,
 )
-from zcu_tools.analysis.fluxdep.twotone_detect import PeakSourceParams, TwoToneInputs
+from zcu_tools.analysis.fluxdep.twotone_detect import (
+    PeakSourceParams,
+    TwoToneDetectorParams,
+    TwoToneInputs,
+)
 from zcu_tools.gui.app.fluxdep.controller import Controller
 from zcu_tools.gui.app.fluxdep.event_bus import SpectrumChangedPayload
 from zcu_tools.gui.app.fluxdep.interactive import TwoTonePickContext
@@ -389,27 +393,31 @@ def test_gray_limits_survive_each_sources_threshold_and_prominence(presented) ->
     assert float(lower.text()) == 0.75
     z_button.click()
 
-    def update(params: PeakSourceParams, request_count: int) -> None:
-        settings = replace(context.session.snapshot().params, source1=params)
+    def update(settings: TwoToneDetectorParams, request_count: int) -> None:
         context.plugin.set_settings.execute(context.session, settings)
         wait_for_requests(queue, request_count)
         request = queue.requests[request_count - 1]
         request.on_done(request.compute())
 
-    update(PeakSourceParams(max_fwhm_mhz=18), 2)
+    settings = context.session.snapshot().params
+    update(replace(settings, source1=PeakSourceParams(max_fwhm_mhz=18)), 2)
     assert limits() == (0.25, 6.5)
-    update(PeakSourceParams(prominence=2.0), 3)
+    update(replace(settings, source1=PeakSourceParams(prominence=2.0)), 3)
     assert limits() == (0.25, 6.5)
-    update(PeakSourceParams(nfa=z.tests), 4)
+    update(replace(settings, source1=PeakSourceParams(nfa=z.tests)), 4)
     assert limits() == (0.25, 6.5)
-    # Changing the source 1 scan mask changes the source 2 noise estimate
-    # and thus its auto prominence, even without a source 2 parameter edit.
-    view = widget.preview_view()
-    assert view is not None
-    new_s = view.detection.source2
-    assert new_s.prominence != s.prominence
+
     s_button.click()
     assert limits() == pytest.approx((0.75, s.threshold))
+    settings = context.session.snapshot().params
+    for request_count, peaks in enumerate(
+        (PeakSourceParams(prominence=0.5), PeakSourceParams(nfa=s.tests)), start=5
+    ):
+        update(
+            replace(settings, source2=replace(settings.source2, peaks=peaks)),
+            request_count,
+        )
+        assert limits() == pytest.approx((0.75, s.threshold))
 
 
 def mouse(canvas: FigureCanvasQTAgg, name: str, x: float, y: float) -> MouseEvent:

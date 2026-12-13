@@ -43,7 +43,7 @@ def _coherent_spectrum(*centers: int, amplitude: float = 2.7) -> FluxPickInputs:
 
 @pytest.mark.parametrize(
     ("columns", "step_mhz", "explicit_windows"),
-    [(241, 1.0, True), (13, 1.0, True), (60, 20.0, False)],
+    [(241, 1.0, True), (13, 1.0, True), (25, 40.0, False)],
     ids=["ordinary", "short", "coarse-short"],
 )
 def test_spectrum_defaults_preserve_implicit_detection(
@@ -68,6 +68,8 @@ def test_spectrum_defaults_preserve_implicit_detection(
     else:
         assert params.signal == SignalProcessingParams()
     assert params.source2.max_slope_mhz_per_trace is not None
+    assert params.source2.smoothing_sigma_mhz == pytest.approx(2 * step_mhz)
+    np.testing.assert_array_equal(explicit.source2_signal, implicit.source2_signal)
     assert params.source1.prominence is params.source2.peaks.prominence is None
     assert explicit.sg_window_points == implicit.sg_window_points
     assert explicit.median_window_points == implicit.median_window_points
@@ -148,6 +150,86 @@ def test_source2_finds_a_coherent_line_below_the_source1_threshold() -> None:
     interior = score[:, edge:-edge]
     assert np.isfinite(interior).all()
     assert np.count_nonzero(interior == detection.source2.noise_level) > 0
+
+
+def test_source2_width_changes_s_and_reused_inputs_match_fresh_detection() -> None:
+    spectrum = _coherent_spectrum(120)
+    inputs = TwoToneInputs(spectrum)
+    defaults = TwoToneDetectorParams()
+    wider = replace(defaults, source2=Source2Params(smoothing_sigma_mhz=5.5))
+
+    initial = detect_twotone(inputs, defaults)
+    changed = detect_twotone(inputs, wider)
+    fresh = detect_twotone(TwoToneInputs(spectrum), wider)
+
+    assert not np.array_equal(
+        initial.source2_signal, changed.source2_signal, equal_nan=True
+    )
+    _assert_matches_fresh(changed, fresh)
+    _assert_matches_fresh(detect_twotone(inputs, defaults), initial)
+
+
+@pytest.mark.parametrize("sigma", [0.0, -1.0, -np.inf, np.inf, np.nan])
+def test_validate_rejects_nonpositive_or_nonfinite_source2_width(sigma: float) -> None:
+    params = TwoToneDetectorParams(source2=Source2Params(smoothing_sigma_mhz=sigma))
+
+    with pytest.raises(ValueError, match="source2 smoothing_sigma_mhz"):
+        twotone_detect.validate_twotone_params(TwoToneInputs(_spectrum()), params)
+
+
+def test_validate_bounds_source2_kernel_radius_on_searchable_spectrum() -> None:
+    spectrum = _spectrum()
+    inputs = TwoToneInputs(spectrum)
+    count = spectrum.freqs.size
+    step = twotone_detect.frequency_step_mhz(inputs)
+    near_limit = Source2Params(smoothing_sigma_mhz=(count - 0.5) * step / 3)
+    over_limit = Source2Params(smoothing_sigma_mhz=(count + 0.25) * step / 3)
+
+    twotone_detect.validate_twotone_params(
+        inputs, TwoToneDetectorParams(source2=near_limit)
+    )
+    with pytest.raises(
+        ValueError, match=rf"smoothing_sigma_mhz.*MHz.*bins.*{count - 1} bins"
+    ):
+        twotone_detect.validate_twotone_params(
+            inputs, TwoToneDetectorParams(source2=over_limit)
+        )
+
+
+def test_source2_scan_and_candidates_are_independent_of_source1_settings() -> None:
+    inputs = TwoToneInputs(_coherent_spectrum(120, amplitude=14.0))
+    params = TwoToneDetectorParams()
+    baseline = detect_twotone(inputs, params)
+
+    for peaks in (
+        replace(params.source1, nfa=1e-20),
+        replace(params.source1, prominence=100.0),
+        replace(params.source1, max_fwhm_mhz=0.5),
+    ):
+        changed = detect_twotone(inputs, replace(params, source1=peaks))
+
+        assert changed.source1.points.trace.size < baseline.source1.points.trace.size
+        np.testing.assert_array_equal(changed.source2_signal, baseline.source2_signal)
+        candidates = baseline.source2_candidates
+        assert np.any(np.abs(candidates.freq_index - 120) <= 2)
+        np.testing.assert_array_equal(
+            changed.source2_candidates.trace, candidates.trace
+        )
+        np.testing.assert_array_equal(
+            changed.source2_candidates.freq_index, candidates.freq_index
+        )
+
+
+def test_source2_returns_zero_scores_when_interior_noise_power_is_zero() -> None:
+    base = _spectrum()
+    spectrum = FluxPickInputs(
+        np.full_like(base.signals, 2.75 - 1.3j), base.dev_values, base.freqs
+    )
+
+    result = detect_twotone(TwoToneInputs(spectrum))
+
+    np.testing.assert_array_equal(result.source2_signal, 0.0)
+    assert result.source2_candidates.trace.size == result.source2.points.trace.size == 0
 
 
 def test_source2_excludes_neighboring_traces_of_a_too_wide_source1_peak() -> None:
@@ -318,62 +400,6 @@ def test_source2_nfa_is_bounded_by_distinct_search_windows() -> None:
         detect_twotone(inputs, replace(params, source2=invalid))
 
 
-def test_small_spectrum_keeps_source1_points_with_sparse_background() -> None:
-    base = _spectrum(120)
-    spectrum = FluxPickInputs(
-        base.signals[:5, 114:127], base.dev_values[:5], base.freqs[114:127]
-    )
-
-    result = detect_twotone(TwoToneInputs(spectrum))
-
-    assert result.source1.tests == result.source2.tests == 15
-    points = result.source1.points
-    _assert_near_line(points.freq_index, 6)
-    assert np.all((points.freq_index >= 5) & (points.freq_index < 8))
-    assert np.isnan(result.source2.noise_level)
-    assert result.source2.points.trace.size == 0
-
-
-def test_source2_can_estimate_noise_from_fewer_than_400_background_windows() -> None:
-    base = _spectrum()
-    spectrum = FluxPickInputs(base.signals[:5], base.dev_values[:5], base.freqs)
-
-    result = detect_twotone(TwoToneInputs(spectrum))
-
-    assert 0.0 < result.source2.noise_level < result.source2.threshold
-    edge = result.edge_points
-    assert np.isfinite(result.source2_signal[:, edge:-edge]).all()
-
-
-def test_source2_still_estimates_noise_without_any_background_windows() -> None:
-    rng = np.random.default_rng(0)
-    bins = np.arange(13.0)
-    signals = rng.normal(size=(5, 13)) + 1j * rng.normal(size=(5, 13))
-    # The line masks the only center trace that can supply a full background window.
-    signals[2] += (35.0 + 24j) * np.exp(-0.5 * (bins - 6) ** 2)
-    inputs = TwoToneInputs(FluxPickInputs(signals, np.arange(5.0), 4.0 + bins / 1000))
-    params = TwoToneDetectorParams(source1=PeakSourceParams(prominence=2.0))
-
-    result = detect_twotone(inputs, params)
-
-    points = result.source1.points
-    _assert_near_line(points.freq_index[points.trace == 2], 6)
-    assert result.source2.tests == 15
-    assert 0 < result.source2.noise_level < result.source2.threshold
-
-
-@pytest.mark.parametrize("columns", [13, 241])
-def test_source2_rejects_a_median_window_too_short_for_the_gaussian_scale(
-    columns: int,
-) -> None:
-    params = TwoToneDetectorParams(
-        signal=SignalProcessingParams(sg_window_mhz=8.0, median_window_mhz=3.0)
-    )
-    inputs = TwoToneInputs(_crop(_spectrum(), columns))
-    with pytest.raises(ValueError, match=r"gauss2.*SG 9.*median 3"):
-        detect_twotone(inputs, params)
-
-
 def _crop(spectrum: FluxPickInputs, columns: int) -> FluxPickInputs:
     start = (spectrum.freqs.size - columns) // 2
     bins = slice(start, start + columns)
@@ -390,24 +416,15 @@ def _crop(spectrum: FluxPickInputs, columns: int) -> FluxPickInputs:
 def test_short_spectrum_with_no_search_cells_has_no_tests_or_points(
     columns: int, median: int
 ) -> None:
-    result = detect_twotone(TwoToneInputs(_crop(_spectrum(120), columns)))
+    inputs = TwoToneInputs(_crop(_spectrum(120), columns))
+    defaults = twotone_detect.default_twotone_params(inputs)
+    twotone_detect.validate_twotone_params(inputs, defaults)
+    result = detect_twotone(inputs, defaults)
 
     assert result.median_window_points == median
     assert result.source1.tests == result.source2.tests == 0
     assert result.points[0].size == result.points[1].size == 0
     assert result.z_magnitude.shape == result.source2_signal.shape == (12, columns)
-    assert np.isnan(result.source2_signal).all()
-
-
-def test_shrunken_median_without_gauss2_scale_keeps_source1_points() -> None:
-    inputs = TwoToneInputs(_crop(_spectrum(120), 9))
-    params = TwoToneDetectorParams(signal=SignalProcessingParams(sg_window_mhz=3.0))
-
-    result = detect_twotone(inputs, params)
-
-    assert result.median_window_points == 3
-    _assert_near_line(result.source1.points.freq_index, 4)
-    assert result.source2.points.trace.size == 0
     assert np.isnan(result.source2_signal).all()
 
 
@@ -453,8 +470,14 @@ def test_constant_trace_adds_no_points_to_strong_lines_on_other_traces() -> None
     result = detect_twotone(inputs)
     without_constant = detect_twotone(TwoToneInputs(base))
 
-    assert without_constant.points[0].size > 0
-    np.testing.assert_array_equal(result.points, without_constant.points)
+    # Source 1 is per trace; adding a silent trace must not change its points.
+    np.testing.assert_array_equal(
+        result.source1.points.trace, without_constant.source1.points.trace
+    )
+    np.testing.assert_array_equal(
+        result.source1.points.freq_index, without_constant.source1.points.freq_index
+    )
+    assert not np.any(result.source2_candidates.trace == base.dev_values.size)
     assert not result.z_magnitude[-1].any()
 
 
@@ -490,6 +513,12 @@ def _assert_matches_fresh(cached: TwoToneDetection, fresh: TwoToneDetection) -> 
         np.testing.assert_array_equal(
             actual.points.freq_index, expected.points.freq_index
         )
+    np.testing.assert_array_equal(
+        cached.source2_candidates.trace, fresh.source2_candidates.trace
+    )
+    np.testing.assert_array_equal(
+        cached.source2_candidates.freq_index, fresh.source2_candidates.freq_index
+    )
     np.testing.assert_array_equal(cached.points, fresh.points)
 
 

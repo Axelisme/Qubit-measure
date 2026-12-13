@@ -1,4 +1,4 @@
-"""Score coherent local lines using clipped, background-calibrated IQ cells.
+"""Score coherent local lines using clipped IQ cells in spectrum-wide noise units.
 
 Each candidate path is locally straight. The four neighbors of a cell
 estimate a direction without counting the cell itself. If that estimate is
@@ -6,8 +6,8 @@ confident, a neighbor's contribution is weighted by the cube of its relative
 power along the candidate slope. The target cell is never downweighted.
 
 Before summing any long window, the direction-weighted central five cells
-must have calibrated power at least 5. The center must also project above
-that threshold onto the phase of the full window. The before/after window
+must have power per cell of at least 5 in the fixed unit-noise model. The center
+must also project above that threshold onto the phase of the full window. The before/after window
 lengths vary independently so they can stop at a bend or end of a line.
 See docs/discussions/2026-12-10-twotone-direction-weighted-coherent-average.md.
 """
@@ -21,14 +21,12 @@ import numpy as np
 from numba import get_num_threads, njit, prange
 from numpy.typing import NDArray
 
-from ._twotone_calibration import calibrate_windows
 from ._twotone_windows import MIN_CELLS, WINDOW_SIDES
 
 _IQ = tuple[NDArray[np.float32], NDArray[np.float32]]
 _CELL = tuple[int, int]
 _MAX_SIDE = WINDOW_SIDES[-1]
 _SIDE_COUNT = len(WINDOW_SIDES)
-_WINDOW_COUNT = _SIDE_COUNT**2
 _CENTER_FACTOR = np.float32(5)
 _NOISE_CENTER_FACTOR = np.float32(2)
 _NOISE_SAMPLES = 4000
@@ -38,7 +36,6 @@ class _ScanField(NamedTuple):
     iq: _IQ
     max_power: NDArray[np.float32]
     confident: NDArray[np.bool_]
-    kappa: NDArray[np.float32]
     max_slope: int
 
 
@@ -155,7 +152,6 @@ def _best_window(
     path: _Path,
     center: tuple[np.float32, np.float32, np.float32],
     target: tuple[np.float32, np.float32],
-    inv_kappa: NDArray[np.float32],
     before: NDArray[np.float32],
     after: NDArray[np.float32],
 ) -> tuple[np.float32, int]:
@@ -175,7 +171,7 @@ def _best_window(
             power = r * r + i * i
             dot = inr * r + ini * i
             w = b * _SIDE_COUNT + f
-            score = power / np.float32(count) * inv_kappa[w]
+            score = power / np.float32(count)
             if (
                 (count >= MIN_CELLS)
                 & (power > 0)
@@ -219,17 +215,13 @@ def _scan_slope(
 ) -> None:
     zr, zi = field.iq
     rows, cols = zr.shape
-    kappa = field.kappa[slope + field.max_slope]
-    inv_kappa = np.float32(1) / kappa
     col_back = np.empty(cols, np.int64)
     col_forward = np.empty_like(col_back)
     bulk_threshold = np.empty(cols, np.float32)
     for j in range(cols):
         cb, cf = _frequency_step_limits(j, slope, cols)
         col_back[j], col_forward[j] = cb, cf
-        bulk_threshold[j] = (
-            _CENTER_FACTOR * np.float32(1 + min(2, cb) + min(2, cf)) * kappa[0]
-        )
+        bulk_threshold[j] = _CENTER_FACTOR * np.float32(1 + min(2, cb) + min(2, cf))
     before = np.empty((_SIDE_COUNT, 2), np.float32)
     after = np.empty_like(before)
     ir = np.empty(cols, np.float32)
@@ -245,7 +237,7 @@ def _scan_slope(
             for j in range(cols):
                 kb, kf = min(i, col_back[j]), min(rows - 1 - i, col_forward[j])
                 count = 1 + min(2, kb) + min(2, kf)
-                thresholds[j] = _CENTER_FACTOR * np.float32(count) * kappa[0]
+                thresholds[j] = _CENTER_FACTOR * np.float32(count)
         for j in range(cols):
             passes[j] = ir[j] * ir[j] + ii[j] * ii[j] >= thresholds[j]
         for j in range(cols):
@@ -260,7 +252,6 @@ def _scan_slope(
                 path,
                 (ir[j], ii[j], threshold),
                 (zr[i, j], zi[i, j]),
-                inv_kappa,
                 before,
                 after,
             )
@@ -278,17 +269,12 @@ def _scan_chunks(
 ) -> None:
     """Each worker scans interleaved slopes to share the cost of shallow slopes."""
     zr, zi = field.iq
-    power, confident, kappa, max_slope = (
-        field.max_power,
-        field.confident,
-        field.kappa,
-        field.max_slope,
-    )
+    power, confident, max_slope = field.max_power, field.confident, field.max_slope
     cols = zr.shape[1]
     chunks = scores.shape[0]
     for chunk in prange(chunks):
         # The Numba parallel wrapper cannot pass the nested tuple of IQ arrays.
-        local = _ScanField((zr, zi), power, confident, kappa, max_slope)
+        local = _ScanField((zr, zi), power, confident, max_slope)
         start = -max_slope + np.int64(chunk)
         wr, wi = zr.copy(), zi.copy()
         for slope in range(start, max_slope + 1, chunks):
@@ -316,9 +302,8 @@ def _noise_cell(field: _ScanField, cell: _CELL) -> np.float32:
             if -kb <= step <= kf:
                 ir += zr[i + step, j + slope * step]
                 ii += zi[i + step, j + slope * step]
-        kappa = field.kappa[slope + field.max_slope]
         count = 1 + min(2, kb) + min(2, kf)
-        threshold = _NOISE_CENTER_FACTOR * np.float32(count) * kappa[0]
+        threshold = _NOISE_CENTER_FACTOR * np.float32(count)
         if ir * ir + ii * ii < threshold:
             continue
         path = _Path(i, j, slope, kb, kf)
@@ -328,7 +313,6 @@ def _noise_cell(field: _ScanField, cell: _CELL) -> np.float32:
             path,
             (ir, ii, threshold),
             (zr[i, j], zi[i, j]),
-            np.float32(1) / kappa,
             before,
             after,
         )
@@ -339,17 +323,12 @@ def _noise_cell(field: _ScanField, cell: _CELL) -> np.float32:
 @njit(cache=True, parallel=True)
 def _noise_sample(field: _ScanField, flat: NDArray[np.int64]) -> NDArray[np.float32]:
     zr, zi = field.iq
-    power, confident, kappa, max_slope = (
-        field.max_power,
-        field.confident,
-        field.kappa,
-        field.max_slope,
-    )
+    power, confident, max_slope = field.max_power, field.confident, field.max_slope
     cols = zr.shape[1]
     sample = np.empty(flat.size, np.float32)
     for p in prange(flat.size):
         # The Numba parallel wrapper cannot pass the nested tuple of IQ arrays.
-        local = _ScanField((zr, zi), power, confident, kappa, max_slope)
+        local = _ScanField((zr, zi), power, confident, max_slope)
         sample[p] = _noise_cell(local, (flat[p] // cols, flat[p] % cols))
     return sample
 
@@ -367,7 +346,6 @@ def _noise_floor(field: _ScanField) -> float:
 
 def scan_windows(
     z: NDArray[np.complex64],
-    exclude: NDArray[np.bool_],
     max_slope: int,
 ) -> tuple[NDArray[np.float32], NDArray[np.int8], float]:
     """Return interior sqrt(power), winning window indices and the noise floor.
@@ -382,10 +360,9 @@ def scan_windows(
     # Larger slopes can never fit a valid window, but the confidence threshold
     # still reflects the requested number of slopes.
     slope = min(max_slope, (cols - 1) // (MIN_CELLS - 1))
-    kappa = calibrate_windows(iq, slope, exclude)
     power = _direction_power(iq, slope)
     confident = power > np.float32(math.log(1000 * (2 * max_slope + 1)))
-    field = _ScanField(iq, power, confident, kappa, slope)
+    field = _ScanField(iq, power, confident, slope)
     noise = _noise_floor(field)
     chunks = min(get_num_threads(), 2 * slope + 1)
     scores = np.full((chunks, rows, cols), -np.inf, np.float32)
