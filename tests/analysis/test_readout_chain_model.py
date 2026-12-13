@@ -232,6 +232,25 @@ def _centered_difference(
     return (plus - minus) / (2 * step)
 
 
+@pytest.mark.parametrize("blocks", [2, 3, 5])
+def test_finite_covariance_matches_enumerated_paths(blocks: int) -> None:
+    centers = np.array([0.4 + 0.2j, 1.3 - 0.7j])
+    flip = np.array([[0.86, 0.14], [0.22, 0.78]])
+    initial = np.array([0.3, 0.7])
+    readout = model.ReadoutParameters(centers, np.zeros((2, 2)), flip, 0.0)
+
+    # Enumerate the pre-read states. The last flip is immaterial after the
+    # final IQ sample. Score each full path with the acquisition statistic.
+    paths = np.array(list(product(range(2), repeat=2 * blocks)))
+    mass = initial[paths[:, 0]] * np.prod(flip[paths[:, :-1], paths[:, 1:]], axis=1)
+    scores = _path_statistics(centers, 2 * blocks).reshape(len(paths), -1)
+    centered = scores - mass @ scores
+    expected = centered.T @ (mass[:, None] * centered)
+
+    actual = model.finite_zero_wait_covariance(readout, initial, blocks)
+    assert_allclose(actual, expected, rtol=1e-12, atol=2e-13)
+
+
 def test_long_run_covariance_counts_both_ways_adjacent_pairs_overlap() -> None:
     # Identical centers leave independent read values even though the state mixes.
     center = 0.4 + 0.8j
@@ -256,6 +275,81 @@ def test_long_run_covariance_counts_both_ways_adjacent_pairs_overlap() -> None:
         for k in range(1, 5)
     )
     assert_allclose(cov[0, 2, 2], fourth_power_variance, rtol=1e-12)
+
+
+def test_finite_covariance_includes_static_gaussian_noise_and_round_mixture() -> None:
+    centers = np.array([0.4 + 0.2j, 1.3 - 0.7j], dtype=np.complex128)
+    initial = np.array([0.7, 0.3])
+    blocks, noise = 23, 0.5
+    readout = model.ReadoutParameters(centers, np.zeros((2, 2)), np.eye(2), noise)
+    actual = model.finite_zero_wait_covariance(readout, initial, blocks)
+
+    # The latent state stays fixed for the round. For Re(z1) and
+    # Re(u_i conj(u_{i+1})), condition first on that state; u is the block mean.
+    v = noise / 4  # per-axis variance of u given the state
+    pairs = blocks - 1
+    power = initial @ abs(centers) ** 2
+    cross = 2 * pairs * v * (initial @ centers.real)
+    within = np.array(
+        [
+            [blocks * noise / 2, cross],
+            [cross, pairs * (2 * v**2 + 2 * v * power) + 2 * (pairs - 1) * v * power],
+        ]
+    )
+    conditional_means = np.stack((blocks * centers.real, pairs * abs(centers) ** 2))
+    difference = conditional_means[:, 1] - conditional_means[:, 0]
+    between = np.prod(initial) * np.outer(difference, difference)
+    first_and_pair = np.ix_([36, 4], [36, 4])
+    assert_allclose(actual[first_and_pair], within + between, rtol=1e-12)
+
+    # The fourth power of u uses Gaussian moments up to order eight.
+    variance = 0.5 * sum(
+        comb(4, k) ** 2 * abs(centers) ** (8 - 2 * k) * factorial(k) * (noise / 2) ** k
+        for k in range(1, 5)
+    )
+    fourth = np.real(centers**4)
+    expected = blocks * (initial @ variance) + (
+        np.prod(initial) * (blocks * (fourth[1] - fourth[0])) ** 2
+    )
+    assert_allclose(actual[2, 2], expected, rtol=1e-12)
+
+
+def test_finite_covariance_preserves_in_phase_noise_with_large_offset() -> None:
+    readout = model.ReadoutParameters(
+        np.array([complex(2**19, -1), complex(2**19, 1)], dtype=np.complex128),
+        np.zeros((2, 2)),
+        np.array([[0.75, 0.25], [0.25, 0.75]]),
+        1.0,
+    )
+    blocks = 8000
+    covariance = model.finite_zero_wait_covariance(
+        readout, np.array([0.5, 0.5]), blocks
+    )
+
+    # The two states have the same I center. The only I variance in the sum
+    # of first reads is independent Gaussian noise, 1/2 per block.
+    assert_allclose(covariance[36, 36], blocks / 2, rtol=1e-10, atol=0)
+
+
+def test_finite_covariance_per_block_approaches_long_run_when_mixed() -> None:
+    readout = model.ReadoutParameters(
+        np.array([0.4 + 0.2j, 1.3 - 0.7j]),
+        np.array([[-0.03, 0.03], [0.11, -0.11]]),
+        np.array([[0.91, 0.09], [0.16, 0.84]]),
+        0.5,
+    )
+    initial = np.array([0.2, 0.8])  # deliberately not stationary
+    stationary = model.long_run_covariances(readout, np.eye(2)[None])[0]
+    shorter, longer = (1024, 16384)
+    early = model.finite_zero_wait_covariance(readout, initial, shorter) / shorter
+    late = model.finite_zero_wait_covariance(readout, initial, longer) / longer
+
+    scale = np.sqrt(np.diag(stationary))
+    normalization = np.outer(scale, scale)
+    early_error = np.max(np.abs(early - stationary) / normalization)
+    late_error = np.max(np.abs(late - stationary) / normalization)
+    assert late_error < early_error / 8
+    assert late_error < 5e-4
 
 
 def test_long_run_covariance_includes_the_slow_chain_tail() -> None:
