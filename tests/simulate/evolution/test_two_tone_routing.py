@@ -14,8 +14,11 @@ from zcu_tools.simulate.evolution import (
     NoValidKernel,
 )
 from zcu_tools.simulate.evolution.kernel import GuardResult, KernelContext
+from zcu_tools.simulate.evolution.kernels._floquet_plan import (
+    FloquetAdmission,
+    FloquetPlan,
+)
 from zcu_tools.simulate.evolution.kernels.dop853 import DOP853Plan
-from zcu_tools.simulate.evolution.kernels.floquet import FloquetAdmission, FloquetPlan
 
 from ._engine import RecordingKernel, batch, run, source, track
 from .contract.kernel_suite import synthetic_model

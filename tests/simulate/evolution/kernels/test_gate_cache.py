@@ -5,7 +5,7 @@ from dataclasses import replace
 import numpy as np
 import pytest
 import zcu_tools.simulate.evolution as evolution
-from zcu_tools.simulate.evolution._dispatch import prepare
+from zcu_tools.simulate.evolution._dispatch_guard import prepare
 from zcu_tools.simulate.evolution.kernel import (
     ApplyContext,
     KernelContext,
@@ -239,23 +239,24 @@ def test_phase_interpolation_preserves_coherent_inputs(
     vectors = rng.normal(size=(6, size)) + 1j * rng.normal(size=(6, size))
     vectors /= np.linalg.norm(vectors, axis=1)[:, None]
     states = vectors[:, :, None] * vectors[:, None, :].conj()
-    case = KernelCase(GateCacheKernel(), source, table, states)
+    kernel = GateCacheKernel()
+    case = KernelCase(kernel, source, table, states)
     rows = np.arange(6, dtype=np.int64)
-    assert case.kernel.guard(
+    assert kernel.guard(
         table, rows, KernelContext(source, case.budget, WorkPlan())
     ).all()
-    keys = case.kernel.prepare_keys(
+    keys = kernel.prepare_keys(
         table, rows[:1], KernelContext(source, case.budget, WorkPlan())
     )
     prepared = prepare(
-        case.kernel,
+        kernel,
         keys,
         table,
         rows[:1],
         KernelContext(source, case.budget, WorkPlan()),
     )
     actual = states.copy()
-    rejected = case.kernel.apply(
+    rejected = kernel.apply(
         prepared,
         np.zeros(6, dtype=np.int64),
         table,

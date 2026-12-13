@@ -1,13 +1,19 @@
 """Immutable handoffs between the classifier, timeline workers and scheduler."""
 
+from __future__ import annotations
+
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 import numpy as np
 from numpy.typing import NDArray
 
 from .engine import PathDiagnostics
 from .kernel import GuardPreparation, RowPlan, SegmentTable
+
+if TYPE_CHECKING:
+    from ._two_tone_dispatch import TwoTonePrices
 
 
 @dataclass(frozen=True)
@@ -38,21 +44,25 @@ class Selection:
 
     rows: global rows owned by this worker's timeline.
     shaped: acquire-wide cost plan, or None if no selected row is shaped.
-    two_tone_first: global-row cheaper family names, or None without two tones.
+    two_tone_prices: acquire-wide initial and conditional two-tone quotes, or None.
     names: caller-accepted family context for timeline-local frame planning.
     plans: caller-accepted decisions to retain in the timeline-local plan.
     fallbacks and preconditions retain the caller's earlier offers for these rows.
-    A selection disables further deferral and retains selected guard products.
+    A selection disables further worker deferral and retains selected guard products.
+    remaining and live_input are set only for one row rejected at apply. They
+    carry the original order after that family and its actual model-basis input.
     """
 
     rows: NDArray[np.int64]
     shaped: ShapedPlan | None
     rejected: Mapping[str, NDArray[np.bool_]]
-    two_tone_first: NDArray[np.str_] | None = None
+    two_tone_prices: TwoTonePrices | None = None
     names: NDArray[np.str_] | None = None
     plans: Mapping[str, RowPlan] = field(default_factory=dict)
     fallbacks: Mapping[int, AccuracyFallback] = field(default_factory=dict)
     preconditions: Mapping[int, Mapping[str, str]] = field(default_factory=dict)
+    remaining: tuple[str, ...] | None = None
+    live_input: NDArray[np.complex128] | None = None
 
 
 @dataclass(frozen=True)
@@ -75,7 +85,7 @@ class Dispatch:
     deferred: worker-owned row mask, or None when no rows need worker classification.
     shaped: fixed acquire-wide cost plan, or None when no shaped work exists.
     rejected: caller guard decisions to skip in worker-local fallback chains.
-    two_tone_first: global-row cheaper family names fixed before either guard;
+    two_tone_prices: global-row initial prices and conditional state-bound charges;
         None when no constant two-tone candidates exist.
     plans: immutable family-owned global-row decisions passed unchanged to apply;
         plans live only for this evolve.
@@ -97,7 +107,7 @@ class Dispatch:
     deferred: NDArray[np.bool_] | None = None
     shaped: ShapedPlan | None = None
     rejected: Mapping[str, NDArray[np.bool_]] = field(default_factory=dict)
-    two_tone_first: NDArray[np.str_] | None = None
+    two_tone_prices: TwoTonePrices | None = None
     plans: Mapping[str, RowPlan] = field(default_factory=dict)
     chain: NDArray[np.int64] = field(
         default_factory=lambda: np.empty(0, dtype=np.int64)
@@ -107,6 +117,28 @@ class Dispatch:
     preconditions: Mapping[int, Mapping[str, str]] = field(default_factory=dict)
     guard_failed: NDArray[np.bool_] | None = None
     guard_unchecked: NDArray[np.bool_] | None = None
+    state_offers: Mapping[int, tuple[str, ...]] = field(default_factory=dict)
+    """Rows needing their worker density, mapped to the remaining candidate order."""
+
+    def selection(
+        self,
+        rows: NDArray[np.int64],
+        *,
+        live_input: NDArray[np.complex128] | None = None,
+    ) -> Selection:
+        """Borrow the original facts for deferred routing or a single live refusal."""
+        return Selection(
+            rows,
+            self.shaped,
+            self.rejected,
+            self.two_tone_prices,
+            self.names,
+            self.plans,
+            self.fallbacks,
+            self.preconditions,
+            remaining=None if live_input is None else self.state_offers[int(rows[0])],
+            live_input=live_input,
+        )
 
 
 def diagnostics(table: SegmentTable, names: NDArray[np.str_]) -> PathDiagnostics:

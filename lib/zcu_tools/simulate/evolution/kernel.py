@@ -17,6 +17,7 @@ from numpy.typing import NDArray
 from ._validation import integers, owned, shape
 from .engine import EnvelopeSpec
 from .secular import FluxWaveform, ModelSource
+from .state import transform_density
 from .workplan import WorkPlan
 
 if TYPE_CHECKING:
@@ -307,11 +308,20 @@ class PrefixOpenCLQuote:
     suffix_direct: NDArray[np.int64]
 
 
+class FloquetStatePricing(Protocol):
+    """Approve same-frame state-check consumers after the original guard refuses."""
+
+    def __call__(
+        self, rows: NDArray[np.int64], *, kick_committed: bool
+    ) -> NDArray[np.int64]: ...
+
+
 @dataclass(frozen=True)
 class KernelContext:
     """Model source, allowance and shared ownership for one evolve call.
 
-    source owns immutable models and the source input, not a worker density.
+    source owns immutable models and the source input. A worker may lend
+    live_input during reselection; it does not enter preparations.
     budget is the finite positive absolute per-segment allowance. work_plan
     belongs to this evolve and is shared by prefix and timeline workers.
     Standalone callers supply a fresh WorkPlan and close it after use.
@@ -330,6 +340,14 @@ class KernelContext:
     probe_memo borrows exact sampled guard certificates for one FTF preparation.
     check_guard carries the accuracy-check instruction for the current guard
     group; False does not waive structural checks or playback preparation.
+    initial_densities optionally borrows point-aligned continuation inputs in
+    the DC basis. None uses the source initial density at timeline starts.
+    price_floquet_state optionally filters same-frame state-bound consumers
+    when direct is still an eligible later offer. It takes their row IDs and
+    whether the frame has a guaranteed kick consumer, and returns the
+    affordable row IDs. A forced route or no later direct offer leaves it None.
+    checked_floquet_pins holds complete-table row IDs explicitly routed to
+    checked Floquet, including rows whose timelines have not started.
     """
 
     source: ModelSource
@@ -344,10 +362,44 @@ class KernelContext:
     prefix_opencl: PrefixOpenCLQuote | None = None
     probe_memo: SampledRWAProbeMemo | None = None
     check_guard: bool = True
+    initial_densities: NDArray[np.complex128] | None = None
+    price_floquet_state: FloquetStatePricing | None = None
+    live_input: tuple[int, NDArray[np.complex128]] | None = None
+    """Local row ID and read-only model-basis density for worker reselection only."""
+    checked_floquet_pins: frozenset[int] = frozenset()
 
     def __post_init__(self) -> None:
         if not np.isfinite(self.budget) or self.budget <= 0:
             raise ValueError("kernel budget must be finite and positive")
+
+    def timeline_input(
+        self, table: SegmentTable, row: int
+    ) -> NDArray[np.complex128] | None:
+        """Return the known input in the row's model basis, or None.
+
+        A sliced timeline does not acquire a new source input. A later row
+        has input only during live reselection. The matrix must not be modified.
+        """
+        if self.live_input is not None and self.live_input[0] == row:
+            return self.live_input[1]
+        complete = self.work_plan.complete_table
+        if complete is not None:
+            row += self.complete_row_offset
+            table = complete
+        timeline = table.timeline[row]
+        if row > 0 and table.timeline[row - 1] == timeline:
+            return None
+        density = (
+            self.source.initial_density
+            if self.initial_densities is None
+            else self.initial_densities[timeline]
+        )
+        level = table.level[row]
+        if not level.any():
+            return density
+        dc = self.source.model((0,) * len(level))
+        target = self.source.model(tuple(int(v) for v in level))
+        return transform_density(density, dc.eigenvectors, target.eigenvectors)
 
 
 @dataclass(frozen=True)
@@ -368,6 +420,8 @@ class ApplyContext:
     plan: RowPlan | None = None
     work_plan: WorkPlan = field(default_factory=WorkPlan)
     opencl: tuple[OpenCLDOP853, bool] | None = None
+    play_after_refusal: bool = False
+    """Play the executable approximation after a live refusal exhausts offers."""
 
     def __post_init__(self) -> None:
         if not np.isfinite(self.budget) or self.budget <= 0:
@@ -377,6 +431,18 @@ class ApplyContext:
         """Raise ValueError if a plan is supplied to a family that accepts none."""
         if self.plan is not None:
             raise ValueError("this kernel does not accept a row plan")
+
+
+@dataclass(frozen=True)
+class ApplyResult:
+    """Row-aligned masks for a mixed apply that refused at least one input.
+
+    Rejected rows were not evolved and must not also report an exceedance.
+    Other rows evolved normally. The scheduler owns any subsequent selection.
+    """
+
+    exceeded: NDArray[np.bool_]
+    rejected: NDArray[np.bool_]
 
 
 @dataclass(frozen=True)
@@ -426,6 +492,8 @@ class GuardResult:
     plan: RowPlan | None = None
     accuracy_failed: NDArray[np.bool_] | None = None
     precondition: str = "family input requirements are not satisfied"
+    needs_state: NDArray[np.bool_] | None = None
+    """Aligned subset of provisional accepts whose guard must finish in apply."""
 
     def __post_init__(self) -> None:
         if self.accepted.ndim != 1 or self.accepted.dtype != np.bool_:
@@ -445,6 +513,19 @@ class GuardResult:
                 )
             object.__setattr__(
                 self, "accuracy_failed", owned(failed, np.bool_, "accuracy failures")
+            )
+        pending = self.needs_state
+        if pending is not None:
+            if (
+                pending.shape != self.accepted.shape
+                or pending.dtype != np.bool_
+                or np.any(pending & ~self.accepted)
+            ):
+                raise ValueError(
+                    "state checks must be an aligned bool subset of accepts"
+                )
+            object.__setattr__(
+                self, "needs_state", owned(pending, np.bool_, "state checks")
             )
 
 
@@ -490,10 +571,12 @@ class Kernel(Protocol):
         complete-acquire facts, never on the current subset. Splitting a call
         and concatenating decisions in the original order preserves its mask.
 
-        Known input means the source initial density or the engine-computed
-        density for this row's certified prefix group. A guard may read that
-        input but may not evolve it or inspect worker states. A measured guard
-        can evolve its own fixed probes and publish the decision in WorkPlan.
+        Known input means a timeline's source or continuation density at its
+        first row, the density for a certified prefix, or the actual input
+        lent to reselection after an apply refusal. A guard may read but not
+        evolve that input. It may defer a check to apply when the row's density
+        is not known yet. A measured guard can evolve its own fixed probes and
+        publish the decision in WorkPlan.
         The engine owns branch order and cross-family cost comparisons. Family
         wrappers may also require immutable complete-acquire key counts, as
         multitone_gate does. Prefix and worker calls borrow those same counts;
@@ -515,7 +598,8 @@ class Kernel(Protocol):
         guard_builds is False, classification calls guard directly and does not
         invoke this hook. Acceptance must obey guard's row locality, including
         empty/reversed subsets. Only known inputs may be read; no density is
-        evolved or mutated. Returned preparations remain model-only.
+        evolved or mutated. A provisional accept with needs_state must finish
+        its check at apply. Returned preparations remain model-only.
 
         The scheduler reuses returned preparations only for selected rows with
         the same kernel, prepare key, source and budget in this evolve. They
@@ -598,7 +682,7 @@ class Kernel(Protocol):
         rows: NDArray[np.int64],
         states: NDArray[np.complex128],
         context: ApplyContext,
-    ) -> NDArray[np.bool_]:
+    ) -> NDArray[np.bool_] | ApplyResult:
         """Advance complex128 states (len(rows),M,M) in place through rows.
 
         prepared is either model-only prepare data or a bind_input payload;
@@ -611,6 +695,8 @@ class Kernel(Protocol):
         a failure. Results are still committed without correction or retry.
         Kernels without a post-apply check return all False. Masks, like states,
         retain row order when independent rows are split across calls.
+        A deferred state check may instead return ApplyResult with a separate
+        rejection mask. Rejected rows are unchanged and do not exceed.
         Numerical failure raises RuntimeError.
         """
         ...

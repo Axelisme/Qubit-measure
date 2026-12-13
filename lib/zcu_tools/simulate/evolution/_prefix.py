@@ -8,7 +8,7 @@ import numpy as np
 from zcu_tools.simulate.boundary import CancellationQuery, Cancelled
 
 from ._capture import CaptureRun
-from ._deferred_dispatch import deferred_selector
+from ._deferred_dispatch import TimelineSelector
 from ._dispatch import classify
 from ._parallel import Executor
 from ._planning import Geometry
@@ -257,7 +257,7 @@ class PrefixResolver:
                 dispatch,
                 prefix_context,
                 cancel,
-                deferred_selector(prefix, kernels, prefix_context, dispatch, capture),
+                TimelineSelector(prefix, kernels, prefix_context, capture),
                 initial,
             )
             output, diagnostics = schedule.run(kernels, pool, chunks)

@@ -437,6 +437,7 @@ class DOP853Kernel:
         becoming a biased waiting frequency. Dispatch fixes
         frames and chain membership from the complete timeline. Apply executes
         those decisions even when a prepared-payload boundary splits a chain.
+        A row selected after an apply refusal is integrated independently.
         No RWA, drive truncation, splitting or envelope changes are made.
 
         Raises ValueError for a missing CPU plan, incompatible prepared data,

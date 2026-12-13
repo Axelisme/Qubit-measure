@@ -20,6 +20,8 @@ from zcu_tools.simulate.evolution.kernel import ApplyContext, KernelContext
 from zcu_tools.simulate.evolution.kernels.floquet import FloquetKernel
 from zcu_tools.simulate.evolution.workplan import WorkPlan
 
+from ..contract.kernel_suite import expect_exceeded_mask
+
 
 def _integrated_orders(
     energies: NDArray[np.float64],
@@ -157,7 +159,7 @@ def test_modal_apply_matches_independent_dyson_orders(
             for row in rows
         ]
     )
-    assert not exceeded.any()
+    assert not expect_exceeded_mask(exceeded).any()
     assert np.isfinite(actual).all()
     # The existing small-gap formula has cancellation error around 1.5e-12.
     np.testing.assert_allclose(actual, expected, rtol=0, atol=1e-11)

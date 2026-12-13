@@ -401,6 +401,9 @@ class PathDiagnostics:
     guard_unchecked_by_family: Mapping[str, int] = field(default_factory=dict)
     """Family -> completed logical segments explicitly requested without a guard."""
 
+    reselected_by_family: Mapping[str, int] = field(default_factory=dict)
+    """Family -> segments it refused at apply that another family executed."""
+
     def for_reuse(self, *, telemetry: bool) -> PathDiagnostics:
         """Preserve routes but report no kernel calls for an exact-result hit.
 
@@ -423,6 +426,7 @@ class PathDiagnostics:
             routing=routing,
             guard_failed_by_family={},
             guard_unchecked_by_family={},
+            reselected_by_family={},
         )
 
     def _freeze_logical_durations(self) -> None:
@@ -479,6 +483,7 @@ class PathDiagnostics:
             ("exceeded_by_kernel", self.exceeded_by_kernel),
             ("guard_failed_by_family", self.guard_failed_by_family),
             ("guard_unchecked_by_family", self.guard_unchecked_by_family),
+            ("reselected_by_family", self.reselected_by_family),
         ):
             if any(not key or value < 0 for key, value in counts.items()):
                 raise ValueError("diagnostics require names and nonnegative counts")
@@ -487,6 +492,7 @@ class PathDiagnostics:
                 "exceeded_by_kernel",
                 "guard_failed_by_family",
                 "guard_unchecked_by_family",
+                "reselected_by_family",
             ):
                 copied = {key: value for key, value in copied.items() if value > 0}
             object.__setattr__(self, name, MappingProxyType(copied))
@@ -497,8 +503,8 @@ def merge_path_diagnostics(parts: Sequence[PathDiagnostics]) -> PathDiagnostics:
 
     parts is a sequence of validated PathDiagnostics. Per-class point_members
     are unioned and sorted; points_by_class is the resulting distinct count.
-    segments_by_kernel, duration_ns_by_kernel, exceeded_by_kernel, both
-    guard execution counts and frontend_cpu_s are summed.
+    segments_by_kernel, duration_ns_by_kernel, exceeded_by_kernel, guard
+    execution and reselection counts, and frontend_cpu_s are summed.
     max_trace_error is the maximum, or zero for empty parts. Routing sums each
     family's row counts, CPU times, hits, rejections, costs, builds,
     admission rows and endpoints by tableau and OpenCL. Stark-order observations
@@ -518,6 +524,7 @@ def merge_path_diagnostics(parts: Sequence[PathDiagnostics]) -> PathDiagnostics:
     exceeded: Counter[str] = Counter()
     guard_failed: Counter[str] = Counter()
     guard_unchecked: Counter[str] = Counter()
+    reselected: Counter[str] = Counter()
     members: dict[str, set[int]] = {}
     routing: dict[str, list[FamilyRouting]] = {}
     for part in parts:
@@ -526,6 +533,7 @@ def merge_path_diagnostics(parts: Sequence[PathDiagnostics]) -> PathDiagnostics:
         exceeded.update(part.exceeded_by_kernel)
         guard_failed.update(part.guard_failed_by_family)
         guard_unchecked.update(part.guard_unchecked_by_family)
+        reselected.update(part.reselected_by_family)
         for name, indices in part.point_members.items():
             members.setdefault(name, set()).update(indices)
         for name, report in part.routing.items():
@@ -545,6 +553,7 @@ def merge_path_diagnostics(parts: Sequence[PathDiagnostics]) -> PathDiagnostics:
         execution_device=next(iter(devices), "cpu"),
         guard_failed_by_family=guard_failed,
         guard_unchecked_by_family=guard_unchecked,
+        reselected_by_family=reselected,
     )
 
 

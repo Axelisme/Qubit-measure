@@ -26,7 +26,7 @@ from .evolution import (
     TimelineBatch,
 )
 from .evolution._capture import CaptureRun, record_guard_counts
-from .evolution._deferred_dispatch import deferred_selector
+from .evolution._deferred_dispatch import TimelineSelector
 from .evolution._dispatch import classify, populate_work_plan
 from .evolution._dop853_dispatch import with_opencl
 from .evolution._input_key import input_key
@@ -89,6 +89,14 @@ def _workers(engine: Engine, geometry: Geometry) -> int:
         engine.workers
         if len(geometry.points) > 1 and len(geometry.table.timeline)
         else 1
+    )
+
+
+def _checked_floquet_pins(routes: Mapping[int, Use]) -> frozenset[int]:
+    return frozenset(
+        row
+        for row, use in routes.items()
+        if use.family == "floquet" and use.check_guard
     )
 
 
@@ -223,6 +231,7 @@ def evolve(
                 workers=workers,
                 capture=capture_run,
                 probe_memo=options.get("probe_memo"),
+                checked_floquet_pins=_checked_floquet_pins(geometry.routes),
             )
             reuse_snapshot = execution.routing_reuse.snapshot(
                 reuse_key, geometry.table, context, source, policy
@@ -245,9 +254,7 @@ def evolve(
                     dispatch,
                     context,
                     cancel,
-                    deferred_selector(
-                        geometry, kernels, context, dispatch, capture_run
-                    ),
+                    TimelineSelector(geometry, kernels, context, capture_run),
                 )
                 output, paths = schedule.run(
                     kernels,
@@ -303,7 +310,8 @@ def inspect_dispatch(
     scheduling for shared preparation. Other rows remain deferred if a
     timeline worker must finish routing. Inspection starts no workers.
     Rows requiring a driven prefix density report needs_prefix_input
-    instead of computing the prefix. Guards may evolve their own probes:
+    instead of computing the prefix. Floquet rows awaiting the actual input
+    report needs_state without a family. Guards may evolve their own probes:
     Floquet integrates its one-period propagator and sampled multitone RWA
     compares fixed probe endpoints. If OpenCL availability could change
     sampled RWA pricing, inspection uses DOP853's lazy device check,

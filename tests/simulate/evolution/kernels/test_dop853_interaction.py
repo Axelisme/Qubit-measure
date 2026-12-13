@@ -21,6 +21,7 @@ from zcu_tools.simulate.evolution.workplan import WorkPlan
 from tests.simulate.evolution._engine import batch, track
 from tests.simulate.evolution.contract.kernel_suite import (
     KernelCase,
+    expect_exceeded_mask,
     kernel_context,
     reference,
     synthetic_model,
@@ -83,7 +84,7 @@ def evolve_rows(case: KernelCase, rows: np.ndarray) -> np.ndarray:
         actual,
         kernel_context(case.kernel.name, case.table, case.budget),
     )
-    assert not mask.any()
+    assert not expect_exceeded_mask(mask).any()
     return actual
 
 

@@ -602,7 +602,7 @@ refused cells. Readout transfer and ADC sampling are outside this table.
 The [family advantage scenes](data/family_pareto/README.md#family-優勢場景)
 list the baseline and supplemental workloads that support family retention under
 [ADR-0078](../docs/adr/0078-evolution-module-boundary.md#family-去留合格只比耗時).
-[未找到優勢場景](data/family_pareto/README.md#未找到優勢場景)記錄 `floquet` 在現行 guard 下的候選結果，以及腳本繞過 k=0 放行檢查後的 1 µs 平頂試測。
+[未找到優勢場景](data/family_pareto/README.md#未找到優勢場景)記錄 `floquet` 在加入狀態上界前的 guard 下所得的候選結果，以及腳本繞過 k=0 放行檢查後的 1 µs 平頂試測。
 
 #### Historical tables
 

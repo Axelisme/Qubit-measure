@@ -444,12 +444,14 @@ A `selected` row's `family` matches evolve from the same initial history.
 A `deferred` row still needs its timeline worker to finish routing. A local
 prepare key can already have a decision if evolve would resolve its guard
 before scheduling. A `needs_prefix_input` row needs a driven prefix density
-that evolve would compute first. Unresolved rows return `family=None`.
-Inspection neither runs timeline workers nor computes prefix densities.
+that evolve would compute first. A `needs_state` row has a provisional Floquet
+route whose remaining accuracy check needs the density at the start of the row.
+Unresolved rows return `family=None`. Inspection neither runs timeline workers
+nor computes prefix or row input densities.
 
 `candidates` records offered families and guard decisions in first-offer order.
-An evaluated guard reports `accepted` or `rejected`. A guard left to a timeline
-worker reports `deferred`. Candidates after a stopped round report
+An evaluated guard reports `accepted` or `rejected`. A guard waiting for worker
+preparation or live input reports `deferred`. Candidates after a stopped round report
 `untested_after_short_circuit`, unless an earlier round already evaluated them.
 Structurally inapplicable and cost-skipped families are absent unless offered.
 Inspection can select `multitone_gate` after structural checks and pricing.
@@ -626,7 +628,10 @@ ordered `{family, guard}` candidates. In addition to the inspection decisions,
 capture records `unchecked` when an explicit route skips the accuracy check.
 This is not a pass. The kernel still checks preconditions and builds the
 products needed for execution. Caller deferral and worker resolution remain
-separate events. Capture does not rerun guards, call inspection
+separate events. A provisional Floquet offer has `family=null` and reports
+`deferred`. The live check adds a worker event with the actual family and the
+state-check decision, followed by any candidates tested in that round.
+Capture does not rerun guards, call inspection
 or add `Kernel.cost` calls. Route events contain neither costs nor guard certificates.
 
 Each `CapturePrefixRun` names the representative group row after a shared prefix
@@ -834,6 +839,10 @@ Telemetry does not change guards, routes, densities or cancellation.
 `guard_unchecked_by_family` counts completed logical segments whose explicit
 routes skipped the accuracy check. Acquire JSONL uses this count rather than
 storing per-route guard decisions. These segments are not accuracy passes.
+`PathDiagnostics.reselected_by_family` counts completed logical segments by the
+family that refused their actual input and handed them to a different family.
+Segment and duration counts credit the family that ran. Reselection counts are
+available with telemetry off; merge adds them and result reuse clears them.
 
 `PathDiagnostics.duration_ns_by_kernel` always reports logical physical ns per
 family, even with telemetry off, without CPU clocks. Its immutable mapping
@@ -846,8 +855,9 @@ Each family reports logical segment `rows`, `duration_ns`, `prepare_cpu_s`, `app
 nullable `estimated_cpu_s`. Calling-thread CPU measures guards/certificates,
 prepare, input binding and apply, in the thread
 performing each call. It excludes geometry, dispatch bookkeeping, ADC and I/O.
-Rejections count actual numerical guard refusals, not cost-based skips or planner
-feasibility probes. A shared prefix executes once although logical rows include
+Rejections count actual numerical guard refusals, including refusals at apply.
+They exclude cost-based skips and planner feasibility probes. A shared prefix
+executes once although logical rows include
 all adopting timelines. Caller-retained complete preparation hits report logical
 rows as `cache_hits`, with zero CPU, rejected rows and estimated work.
 Engine evolves always execute numerical work. For `multitone_rwa`,
@@ -899,8 +909,17 @@ A rejected check leaves the row for the next candidate. If none passes,
 evolution uses the first actually offered family that could represent the row
 and failed only its accuracy check. It does not compare costs across rounds or
 try excluded families. A valid Floquet frame uses periodic k=0 playback when
-checked admission fails or the caller skips it. `gate_cache` retains its checked
-refusal and cannot be selected with `Use`.
+checked admission fails and no other family can take the row, or the caller
+skips the guard. `gate_cache` retains its checked refusal and cannot be selected
+with `Use`.
+
+Floquet provisionally selects an affordable state check when the two earlier
+admissions fail and the row input is not known. The timeline worker passes its
+current density to apply. If Floquet rejects it, apply leaves the row unchanged.
+The worker tries the remaining permitted families in the original acquire-wide
+order. It prepares and applies the selected family before moving to the next
+segment. A DOP853 row chosen here runs independently; previously scheduled
+chains do not change.
 
 For plateau rows, default dispatch tries `single_tone_rwa` before
 `floquet_period` without comparing their costs. On the L and I workloads,
@@ -946,7 +965,7 @@ thresholds and algorithm details live with their owners:
 | Concern | Owner |
 | --- | --- |
 | Row domains, named candidate order and terminal routes | [dispatch](_dispatch.py); [kernel collection](kernels/__init__.py) instantiates implementations only |
-| Shaped and two-tone cold-cost choices | [shaped dispatch](_shaped_dispatch.py), [two-tone dispatch](_two_tone_dispatch.py) return family names, not positional indices or unnamed flags |
+| Shaped and two-tone cold-cost choices | [Shaped dispatch](_shaped_dispatch.py) returns family names. [Two-tone dispatch](_two_tone_dispatch.py) quotes the original CPU costs and separate state-bound charges. |
 | Multitone gate amortization | [multitone dispatch](_multitone_dispatch.py) compares cold per-key gate prices with eligible direct/RWA alternatives, using complete-acquire canonical-key counts |
 | Sampled multitone RWA pricing | [sampled RWA dispatch](_sampled_rwa_dispatch.py) prices fixed probes and playback; it retains the prior CPU and GPU wave comparison outside the overlap |
 | Overlapping sampled gate and RWA offers | [shared multitone dispatch](_shared_multitone_dispatch.py) compares complete amplitude groups in CPU seconds and rechecks build amortization after RWA probes |
@@ -1114,7 +1133,7 @@ and the original route.
 | [`common_frame`](kernels/common_frame.py), common-frame SW2 beat dynamics | `two` or two-tone `multiple` only | Fixed-flux common frame with second-order beat/two-photon terms, first-order endpoint dressing and CF4/secular playback. Absolute mean carrier must be ≥ 1e-10 GHz. CF4 steps are capped at 8 ns and 0.08 cycles of the fastest retained channel, with no lower cutoff. Dispatch prices first-order playback steps, so cost rises with active carrier spacing; numerical guards determine applicability. Fast-channel denominator must exceed 1e-10. Row-local coherent/bath indicators must be ≤ 0.0018/0.01, independent of B. | [`nearby_carriers`](../../../../tests/simulate/evolution/contract/accuracy_cases.py) | PASS at the new coherent guard edge |
 | [`multitone_gate`](kernels/multitone_gate.py), full-drive dual-phase gates | `multiple` | Two tones, fixed flux, positive duration, at least one sampled envelope. Four D(h/2)·U·D(h/2) quarters with complete drive, no RWA or pruning. Each key fits one 5×6 Fourier grid without refinement, at endpoint rtol/atol 2.75e-7/2.75e-9. Keys omit start and both phases. Dispatch compares cold build and playback costs before construction. Dispatch builds each selected key at most once per evolve and uses that product without a numerical admission probe. Numerical failures propagate without fallback. A pin skips pricing, not structural checks. | [Four envelopes and mixed waveform keys](../../../../tests/simulate/evolution/contract/test_accuracy_matrix.py), [per-key routing](../../../../tests/simulate/evolution/contract/test_shared_multitone_routing.py) | Small-model contracts; long-sequence qualification separate |
 | [`multitone_rwa`](kernels/multitone_rwa.py), simultaneous omission-restored RWA | `two` for distinct-port constant pairs; two-tone `multiple` | Fixed flux, B ≥ 1e-3 and each carrier magnitude ≥ 50 MHz. Restore omitted paths until transfer proxy ≤ 0.0058 and residual phase ≤ 0.0045 rad, with retained real dimension ≤ 256. For sampled pairs, slope and curvature do not reject rows. For a group selected for comparison, choose the row with maximum `abs(gain) × envelope peak` for each tone, deduplicate rows and require agreement with full-drive `dop853` at ≤ 0.1 × B. Sampled rows have a 4 ns step ceiling and no kick. Constant pairs additionally require final-mask ε_dom²·Ω_ret·T ≤ 1.476e-4 cycle and use summed first-order endpoint kicks with a 16 ns step ceiling. The [constant-pair query](#constant-pair-rwa-guard-diagnostics) reports the constant metrics. | [`joint_constant`, `joint_gate_inventory`, `cheap_sampled_nearby`, `sampled_multitone_short_sweep_32`](../../../../tests/simulate/evolution/contract/accuracy_cases.py); [sampled spot edge and phase sequence fallback](../../../../tests/simulate/evolution/contract/test_accuracy_matrix.py) | PASS for admitted rows; rejected groups use fallback |
-| [`floquet`](kernels/floquet.py), constant Stark tone plus probe | `two` | Larger absolute gain selects the Stark slot, with ties choosing the first; that slot requires positive carrier. Frame overlap ≥ 0.5, modal condition ≤ 1e8, maximum real eigenvalue ≤ 1e-10/ns and residual ≤ 1e-9; sampling extent ≤ 128 with at most 4096 phase samples. k=0 omission and convergence each fit B/3. Modal Dyson additionally uses r ≤ 0.1, r2 ≤ 0.05 when probe gain magnitude ≥ 0.1, Dyson norm-duration v ≤ 0.5, transfer indicator v + v²/2 ≤ 0.02 and higher-order remainder exp(v)·v³/6 ≤ B/3; otherwise use periodic channel playback. Retained-sideband admission instead requires convergence ≤ B/40 and bound ≤ 0.95B, retaining edges within 0.1/ns and averaging other harmonics through order 4. Admission is per row; refused rows continue to other allowed candidates. This finite-Fourier admission is not a density-error guarantee. | [`two_carriers`](../../../../tests/simulate/evolution/contract/accuracy_cases.py) | PASS |
+| [`floquet`](kernels/floquet.py), constant Stark tone plus probe | `two` | Larger absolute gain selects the Stark slot, with ties choosing the first; that slot requires positive carrier. Frame overlap ≥ 0.5, modal condition ≤ 1e8, maximum real eigenvalue ≤ 1e-10/ns and residual ≤ 1e-9; sampling extent ≤ 128 with at most 4096 phase samples. k=0 omission and convergence each fit B/3. Modal Dyson additionally uses r ≤ 0.1, r2 ≤ 0.05 when probe gain magnitude ≥ 0.1, Dyson norm-duration v ≤ 0.5, transfer indicator v + v²/2 ≤ 0.02 and higher-order remainder exp(v)·v³/6 ≤ B/3; otherwise use periodic channel playback. Retained-sideband admission instead requires convergence ≤ B/40 and bound ≤ 0.95B, retaining edges within 0.1/ns and averaging other harmonics through order 4. Rows that fail both checks may use the actual input: the timeline initial density when known, or the density at apply. The [finite-Fourier state bound](../../../../docs/discussions/2026-12-13-floquet-state-bound.md) plus convergence and frame charges must fit 2B/3. This admission is limited to modal Dyson playback, whose remainder must fit B/3. If direct remains available, dispatch adds the per-row check and a share of the kick unless a checked pin in the same frame already requires it. That decision uses the complete batch, not worker progress. The initial order and prices of rows that pass the earlier checks stay unchanged. Refused rows continue to other allowed candidates; a live refusal leaves the input unchanged. These finite-Fourier checks do not certify error against the continuous generator. | [`two_carriers`](../../../../tests/simulate/evolution/contract/accuracy_cases.py) | PASS |
 | [`dop853`](kernels/dop853.py), full-drive direct density integration | `slow`, `shaped`, `two`, `multiple`, terminal candidate; `full_loss`, sole candidate | No RWA. Stops at active control knots. CPU includes common-bath coherence transfer in both integration frames; OpenCL includes it in the interaction frame. DOP853 local rtol = min(1e-4, 0.03B), atol = min(1e-6, 0.0003B). Secular-only CPU and [eligible OpenCL](#gpu-backend) rows with d ≤ 10,000 ns and B ≥ 1e-3 use DP5(4) at one third of both tolerances. Explicit collapse operators require fixed flux with no waveform; run CPU DOP853 even at the default budget. | [`shaped_complex`, `two_carriers`, `joint_gate_inventory`](../../../../tests/simulate/evolution/contract/accuracy_cases.py); [CPU and OpenCL DP5(4) cases](#cpu-dp54-accuracy); [complete jump density](../../../../tests/simulate/evolution/test_collapse_operators.py) | PASS |
 
 For dissipative DC rows, [slow dispatch](_slow_dispatch.py) charges channel
@@ -1281,7 +1300,7 @@ evidence. These observations do not authorize deletion or guard changes.
 | `common_frame` | No measured target | M, O1 and O2 target guards/preconditions refuse; no dominance conclusion. |
 | `multitone_gate` | No measured target | M and O2 did not run this family in these historical measurements; no dominance conclusion. |
 | `multitone_rwa` | No qualified target in these historical tables | [O1](../../../../tools/data/family_pareto/summaries/overlapping_constant_tones.md) records 2.59000e-3 before the constant-pair changes; M and O2 refuse there. The fixed-input price calibration above qualifies the current O1 acquire with its `t4` companion. It does not replace the historical all-mode Pareto table or remeasure M and O2. |
-| `floquet` | 歷史 O1 候選被拒；現行 guard 下沒有優勢列 | [Stark 掃頻](../../../../tools/data/family_pareto/README.md#未找到優勢場景)的短、長兩列（`252f720aa`）均合格，但比 `dop853` 慢，只留 index。1 µs 平頂試測（`873eec32a`）在腳本中繞過 k=0 放行檢查，四組均合格且佔優。另案收緊有保證的 k=0 上界，等結果再決定去留。 |
+| `floquet` | 歷史 O1 候選被拒；兩列當時的 guard 下都不佔優 | [Stark 掃頻](../../../../tools/data/family_pareto/README.md#未找到優勢場景)的短、長兩列（`252f720aa`）均合格，但比 `dop853` 慢，只留 index。1 µs 平頂試測（`873eec32a`）在腳本中繞過 k=0 放行檢查，四組均合格且佔優。改用實際 density 的放行條件見 [kernel 表](#kernel-summary)。 |
 
 The long shaped sequence supplies final-error evidence for `shaped_sambe` and
 `period_table` as faster alternatives to `gate_cache`. It does not establish
@@ -1397,9 +1416,11 @@ does not certify the adiabatic approximation.
   that data in an evolve-local input-bound payload. `nbytes` charges owned arrays
   for the entire payload batch.
 - `RowPlan` holds read-only decisions indexed by global `SegmentTable` row for
-  one family in one evolve. Floquet stores admissions and retained equations;
-  the direct solvers store frame or chain decisions. Plans never enter
-  persistent kernel state.
+  one family in one evolve. Floquet stores admissions and retained equations.
+  A state-bound admission applies only to the input used by the guard. For an
+  unknown input, the plan holds the model-only data to finish the check at
+  apply. The direct solvers store frame or chain decisions. Plans never enter persistent
+  kernel state.
 - `KernelContext` supplies preparation, key and guard calls with one evolve
   owner. It carries the CPU worker width for sampled pricing, the offset for
   prefix row IDs, and optional capture. For ordinary timeline work it also
@@ -1416,13 +1437,17 @@ Dispatch returns at most one plan per family and a separate global-row chain
 array. [Scheduling](_schedule.py) keeps the originating plan through preparation
 bindings and input-bound bindings, then supplies it unchanged in `ApplyContext`.
 It neither slices nor interprets plans. A timeline worker resolves deferred
-neighbors before building its local plan and chains. It does not mutate the
-caller dispatch's shared decisions.
+neighbors before building its local plan and chains. A live refusal runs the
+shared classifier on just that row, with the same acquire facts and its current
+density. This does not rebuild the neighboring plans or chains.
 
-Splitting or reordering a guard call preserves its acceptance mask. A guard
-may read the source initial density or a certified prefix input, but it does not
-evolve them or inspect worker states. A measured guard can evolve its own
-fixed probes. Complete-group decisions are shared through the WorkPlan.
+Splitting or reordering a numerical guard preserves its acceptance mask. The
+conditional Floquet price is offered to the same-frame consumers together,
+not calculated from an arbitrary slice of their group. A guard may read a known
+input: the timeline's initial density, a certified prefix input, or the current
+input during reselection. It does not evolve that input. If the input is not
+known yet, apply can finish a pending check. A measured guard can evolve its
+own fixed probes. Complete-group decisions are shared through the WorkPlan.
 `guard_builds` identifies table-building guards;
 `guard_prepared` supplies model-only products and optional row plans for
 accepted rows and executable accuracy refusals. Only the selected work reaches apply.
@@ -1446,7 +1471,9 @@ payload. Dyson uses it for source or shared-prefix inputs. Prefix resolution
 evolves one representative per identical prefix group in time order, including
 nested and driven prefixes. Bound payloads expire with the evolve.
 Returning `None` retains ordinary per-batch apply. Apply advances worker
-densities in place and returns a row-aligned boolean exceedance mask.
+densities in place and returns a row-aligned boolean exceedance mask. Apply
+returns a separate rejection mask when a pending accuracy check refuses any
+rows. Rejected densities are unchanged; only the scheduler can change family.
 
 ## WorkPlan and cache ownership
 
@@ -1484,8 +1511,11 @@ instance, budget and complete prepare key. Prefix and deferred classifications
 share these facts, including invalid frames and frames whose rows are all
 refused. The complete evolve table determines sideband demand and virtual probe
 ports before the first build. The frame retains all physical ports, its Stark
-port and only virtual probes used with that frame key. Row-local certificates
-and admissions are not facts. Model facts include the full
+port and only virtual probes used with that frame key. For state admission it
+keeps the original rotation samples and Nyquist bounds, not the full FFT. Once
+a row needs the state check, WorkPlan builds and shares the compact harmonic
+inventory and kick for that frame. Row-local certificates and admissions are
+not facts. Model facts include the full
 physical coordinates in their identity. Table-indexed facts
 also include table identity, so renumbered prefix representatives cannot alias
 the complete table. DOP853 packing also distinguishes flux-inclusive samples.
@@ -1626,7 +1656,8 @@ class's methods.
 | Constant-tone Hilbert period build and playback | [kernels/floquet_period.py](kernels/floquet_period.py) owns period builds and trajectories, with [CF4 grid](kernels/_cf4_grid.py) and [Sambe](kernels/_period_sambe.py) helpers. [kernels/_period_channel.py](kernels/_period_channel.py) owns complete secular-channel playback. Separate from two-tone Floquet frames. |
 | RWA row admission, retention orchestration, policy, model/WorkPlan coefficient adapters and facts | [kernels/_rwa_numeric.py](kernels/_rwa_numeric.py), shared by ordinary multitone, single-constant RWA, covariant gates and dispatch. The package root imports `rwa_coefficients` from this owner; it returns the Fourier owner's record. Family preparation and playback remain with their kernels. |
 | RWA Fourier coefficient record and numerics, compiled Hamiltonian assembly, omitted-edge endpoint kicks, omission estimates and retained-graph dimension | [kernels/_rwa_fourier.py](kernels/_rwa_fourier.py) owns `RWACoefficients` and `interaction_hamiltonian`, imported directly by the package root, RWA families, gate builder and joint-Fock diagnostic. Single-constant RWA and constant dual-tone `multitone_rwa` apply endpoint kicks using the resolved retention mask. Phase graphs and covariant gate construction remain in `_rwa_graph.py` and `_rwa_gate.py`. |
-| Two-tone k=0 admission and propagation, shared Fourier frame evaluation | [kernels/_floquet_k0.py](kernels/_floquet_k0.py) owns omission/Dyson admission, modal Dyson and periodic channels. Both k=0 and retained-sideband apply use its Fourier frame evaluation. Stark frame construction and row plans remain in [floquet](kernels/floquet.py); retained-sideband equations remain in `_floquet_sidebands`. Separate from single-constant-tone `_period_channel`. |
+| Two-tone input-independent k=0 admission and propagation, shared Fourier frame evaluation | [kernels/_floquet_k0.py](kernels/_floquet_k0.py) owns input-independent omission/Dyson admission, modal Dyson and periodic channels. Both k=0 and retained-sideband apply use its Fourier frame evaluation. [floquet](kernels/floquet.py) owns Stark frame construction; [kernels/_floquet_plan.py](kernels/_floquet_plan.py) owns row plans; retained-sideband equations remain in `_floquet_sidebands`. Separate from single-constant-tone `_period_channel`. |
+| Two-tone k=0 state admission | [kernels/_floquet_state_model.py](kernels/_floquet_state_model.py) builds the harmonic residual and kick for one Stark frame; [kernels/_floquet_state_bound.py](kernels/_floquet_state_bound.py) bounds their action on the row's actual input. [Floquet apply](kernels/floquet.py) evaluates pending state checks before playback. |
 | Two-tone retained-sideband certificates and equations | [kernels/_floquet_sidebands.py](kernels/_floquet_sidebands.py), used by [floquet](kernels/floquet.py) guard admission and apply. |
 | Common-carrier frame, SW2 beat channels, omitted-channel indicators and dressed CF4/secular propagation | [kernels/common_frame.py](kernels/common_frame.py), the model-only numerical owner with row-local admission. [kernels/common_frame_kernel.py](kernels/common_frame_kernel.py) hands charged products to the engine; [_common_frame_dispatch.py](_common_frame_dispatch.py) owns cold variant pricing. |
 
@@ -1664,7 +1695,9 @@ It does not retry or reclassify the row. Projection happens only on returned
 densities, not at internal segment or prefix boundaries.
 
 A kernel's post-apply accuracy exceedance does not trigger a retry or
-reclassification. `PathDiagnostics.exceeded_by_kernel` counts those segments
+reclassification. It is not a live guard refusal: an exceedance reports work
+already executed and retains its result. `PathDiagnostics.exceeded_by_kernel`
+counts those segments
 by family, and one `RuntimeWarning` reports the evolve call's total.
 `PathDiagnostics.warn_exceeded()` owns the aggregation and warning text, so callers
 reusing a result can report the same exceedances without changing it.
@@ -1690,7 +1723,8 @@ the final round's offer order, not necessarily first-attempt order. With
 candidate for those rows. The exception describes only the first
 failing row group; later groups in the acquire have not been checked.
 Preparation and apply failures propagate; they do not restart candidate
-selection. Cancellation raises `Cancelled` without partial results. The
+selection. Only a structured live guard refusal can reselect an unevolved row.
+Cancellation raises `Cancelled` without partial results. The
 `simulate.evolution` export is the same exception defined in `simulate.boundary`.
 
 Calls on one Engine serialize. Joblib provides host parallelism.

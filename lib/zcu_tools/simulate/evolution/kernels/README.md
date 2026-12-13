@@ -56,6 +56,10 @@ Scheduler 只建構獲選的 key。Key 不含起始相位，同一次 evolve 的
 局部容差不保證整條序列的最終誤差；見 [DP5(4) 精度案例](../README.md#cpu-dp54-accuracy)。
 `t6` 的每一列都走 direct，不依 key 重用數選算法，也不掃描完整 acquire inventory。
 Preparation 只打包 model operators；[`_t6_dispatch`](../_t6_dispatch.py) 保留 prepare-key 建構。
+`floquet` 用 `_floquet_frame.py` 採樣 Stark frame，並將浴與 probe 換到 Fourier 座標。
+`_floquet_state_model.py` 準備每個 Stark frame 的浴 kick 與殘差。
+`_floquet_state_bound.py` 將兩者作用於列的實際 density 路徑，界住 k=0 省略誤差。
+預算與推導見 [Floquet 的放行條件](../README.md#kernel-summary)。
 完整 owner 對照見 [evolution README](../README.md#algorithm-ownership-and-reuse)。
 
 ## 內部接縫

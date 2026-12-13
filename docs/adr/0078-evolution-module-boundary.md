@@ -14,7 +14,7 @@ status: accepted
 
 **規則。** 外部用 `simulate.routing` 選路與演化，用 `simulate.evolution` 的 package root 建立執行資源與使用資料型別。呼叫端提供 numeric model source、timeline、初態與誤差預算。引擎回傳 readout 起點的量子態與 family 診斷。Environment 明示組合 population 轉換與 ADC，讀出樣本的加總歸 `simulate.adc`。`ModelSource` 可提供完整的 collapse operators。`Engine` 在求解座標以 `D[L]ρ = LρL† − {L†L,ρ}/2` 計算每個 jump，不把同一個矩陣拆成獨立方向率。
 
-**例子。** 要查一列選到哪個 family，用 `routing.inspect_dispatch`，不直接呼叫 dispatcher。查詢與 evolve 共用分類、guard 和完整 inventory 的計價，不演化呼叫端的 density。通過檢查且已選定的路由與相同初始 history 下的 evolve 一致。查詢不選精度未過的候選。`scheduling_cost` 是交錯排程用的相對工作量，不是秒數或候選排序用的冷攤提估價。逐列回報、未決原因及查詢的快取行為見 [Dispatch inspection](../../lib/zcu_tools/simulate/evolution/README.md#dispatch-inspection)。例如呼叫端可把固定 Hamiltonian 下的腔衰減組成一個矩陣交給 `ModelSource`，由引擎保留該矩陣各分量間的相干轉移。
+**例子。** 要查一列選到哪個 family，用 `routing.inspect_dispatch`，不直接呼叫 dispatcher。查詢與 evolve 共用分類、guard 和完整 inventory 的計價，不演化呼叫端的 density。通過檢查且已選定的路由與相同初始 history 下的 evolve 一致。還要讀執行時狀態的列回報 `needs_state`，不算已選定。查詢不選精度未過的候選。`scheduling_cost` 是交錯排程用的相對工作量，不是秒數或候選排序用的冷攤提估價。逐列回報、未決原因及查詢的快取行為見 [Dispatch inspection](../../lib/zcu_tools/simulate/evolution/README.md#dispatch-inspection)。例如呼叫端可把固定 Hamiltonian 下的腔衰減組成一個矩陣交給 `ModelSource`，由引擎保留該矩陣各分量間的相干轉移。
 
 **邊界。** Kernel、dispatcher、scheduler 與 cache 都是內部實作。查詢不寫 routing history 或登記重用事實，也不改變下一次 evolve 的路由或 density。Guard preparation 在查詢返回時釋放，source 仍可填入模型快取與 shift registration。呼叫端可借出 `simulate.routing.RoutingHistory`，在一次選路呼叫限制候選白名單，或指定個別段落的 family。這些政策不進物理 YAML、`AcquireRequest`、實驗 cfg 或 program binding。選路控制見[演化工具的公開邊界](#演化工具的公開邊界)。借用、清除及無可用候選時的錯誤契約見 [Accuracy, failures and lifecycle](../../lib/zcu_tools/simulate/evolution/README.md#accuracy-failures-and-lifecycle)。完整 collapse operators 只由固定 Hamiltonian 的 CPU `dop853` 求解。其他 family 和 backend 不接受帶完整 jump 的列，現有 guards 不放寬；不帶 jump 的路徑行為不變。FTF、Fock 排列及模型組成留在呼叫端，不為完整 jump 增設第二套 model-source API。
 
@@ -59,7 +59,7 @@ status: accepted
 
 ### 前置條件、guard 與數值失敗
 
-**規則。** 無效輸入或指令在入口報錯。算法前置條件不符的候選不能執行。若沒有候選通過精度檢查，`routing.evolve` 採用最早實際試過且能執行的候選。成功回傳前，`guard_failed_by_family` 記下各 family 照跑的邏輯段數，並發一則警告列出 family 與段數。指定 `Use(family, check_guard=False)` 時，仍驗前置條件並建構播放產物，只以 `guard_unchecked_by_family` 記下已完成的段落，不發精度 guard 警告。建構或播放的數值失敗直接拋出，不換路。
+**規則。** 無效輸入或指令在入口報錯。算法前置條件不符的候選不能執行。精度 guard 可以在 dispatch 時拒絕，也可以由 apply 回報。只有尚未演化該段的結構化拒絕，才由該時間線從剩下的候選重選。若沒有候選通過精度檢查，`routing.evolve` 採用最早實際試過且能執行的精度拒絕候選。成功回傳前，`guard_failed_by_family` 記下各 family 照跑的邏輯段數，並發一則警告列出 family 與段數。指定 `Use(family, check_guard=False)` 時，仍驗前置條件並建構播放產物，只以 `guard_unchecked_by_family` 記下已完成的段落，不發精度 guard 警告。建構或播放的數值失敗直接拋出，不換路。已完成的 exceedance 回報超出預算並保留結果，也不重試。
 
 **例子。** 同一 π pulse 重複出現在 T1 掃描前綴時，呼叫端可以指定同一 family，並明示略過後續列的精度檢查。診斷將後續列計為未檢查，不能當成通過。共享前綴只在指令也一致時合併，計數仍按採用前綴的 timelines 累計。
 
@@ -70,7 +70,29 @@ status: accepted
 - 把明示略過算成通過或判不過：兩者都會錯報未做的檢查。
 - 建構或播放的數值失敗後自動換路：會掩蓋本次選路的實際失敗。
 
-**依據。** 使用者 2026-12-03 裁定。原始討論未入庫。
+**依據。** 使用者 2026-12-03 裁定。原始討論未入庫。執行時拒絕見[選路與 guard 拿得到執行當下的資訊](#選路與-guard-拿得到執行當下的資訊)。
+
+### 選路與 guard 拿得到執行當下的資訊
+
+**規則。** 選路與 guard 在能取得所需資訊的時間點做判斷。開跑前已知的輸入在 dispatch 時用。若要等時間線走到該段才知道輸入，apply 讀該段起點的實際 density，先判斷再播放。拒絕時，apply 回報該段未演化。該時間線用同一份 density 從剩下的候選重選一次。Dispatch 仍在開跑前依完整 acquire 決定價格、共用準備與候選順序。重選沿用這些決定，選到後才準備該段並執行。
+
+**例子。** 逐點振幅不同的 pulse 後接 1 µs Stark 平頂時，`floquet` 可以用每點走到平頂時的 density 算 k=0 省略上界。雙音列先照原價排候選順序。只有原先輸入無關的 k=0 與 retained-sideband 都未放行，且該列可走 modal Dyson，才考慮[狀態上界](../discussions/2026-12-13-floquet-state-bound.md)。狀態上界加上 convergence 與 frame 的誤差額度不得超過 `2B/3`，modal Dyson 餘項不得超過 `B/3`。`B` 是每段預算。Periodic 播放不使用這項放行。
+
+第二段比價把逐列上界成本加到 `floquet` 原價。Kick 依 Stark frame 共用。若同一 frame 有指定 `floquet` 且必須做狀態檢查的列，其他列只付逐列成本，與 worker 何時開始建 kick 無關。否則只向需要且付得起的列攤提 kick 成本。`dop853` 仍可用時，加價後較便宜才做狀態檢查。指定 `floquet` 時不比價。原先放行的列不加價，也不改候選順序。
+
+在開跑前，`floquet` 能用的已知輸入只有時間線初態。現有 certified prefix 不會替雙音段提供輸入。初態已知就當場算上界，不過就試下一候選。輸入未知則暫定 `floquet`，`routing.inspect_dispatch` 回報 `needs_state`，`family=None`，該候選標為 `deferred`。跑到該段時，apply 放行就照常播放，拒絕則不改 density。若重選到 `dop853`，該段單獨積分，原有的相鄰 chain 不變。
+
+沒有剩餘候選能通過精度檢查時，採用最早實際試過且能執行的精度拒絕候選，計入 `guard_failed_by_family` 並警告。若採用的是 `floquet`，以 periodic k=0 播放。執行段數計入實際播放的 family。若改由其他 family 接手，`PathDiagnostics.reselected_by_family` 按執行時拒絕的 family 另計段數。
+
+**邊界。** 這是全 repo 的長期規則。本次只有 `floquet` 新增依實際狀態放行；其他 family 的 guard 不變，有需要時各自開票。重選只處理尚未演化的精度拒絕，不處理數值失敗或已完成的 exceedance。
+
+**否決的選項。**
+- 只讀時間線初態或已知前綴：平頂前逐點不同的 pulse 會讓 guard 拿不到平頂起點的狀態。
+- 開跑前指定接手的 family：會在該段的實際狀態可用前就做出接手決定。
+- 拒絕後一律照原 family 跑並警告：會跳過可能通過精度檢查的候選。
+- 把待狀態放行當成 `floquet` 的特例：其他 family 需要同一類資訊時，會重開同一項架構決策。
+
+**依據。** 使用者 2026-12-13 裁定。原始討論未入庫。
 
 ### `Engine` 的 GPU backend
 
@@ -396,11 +418,11 @@ FTF cavity drive 使相鄰態能量反轉時，原色散模型仍能算，不重
 
 ### 內部允許實質耦合，dispatch 擁有決策知識
 
-**規則。** Dispatch 直接讀各算法的資料、中間結果與數值工作估算，決定適用條件、價格、候選順序、拒絕後的下一候選及 family 內的 builder、frame 與 chain。Kernel 擁有需要數值中間結果的 certificate，回報 acceptance 與可重用產品。
+**規則。** Dispatch 直接讀各算法的資料、中間結果與數值工作估算，決定適用條件及 family 內的 builder、frame 與 chain，並在執行前依全批決定價格、候選順序與共用準備。Kernel 擁有需要數值中間結果的 certificate，回報 acceptance、待狀態判斷與可重用產品。遇到執行時的結構化拒絕，scheduler 用 dispatch 沿既有順序重選，不重排其他列。
 
-**例子。** Dispatch 合併各 family 的唯讀 `RowPlan`。Scheduler 不解讀數值內容，原樣交給 apply。Apply 用已完成的 admission 與 frame／chain 決策，不針對當次子集重新分類。型別與傳遞方式見 [Row plans and the kernel seam](../../lib/zcu_tools/simulate/evolution/README.md#row-plans-and-the-kernel-seam)。
+**例子。** Dispatch 合併各 family 的唯讀 `RowPlan`。Scheduler 不解讀數值內容，原樣交給 apply。Apply 不選 family，也不依當次子集重做已完成的 admission 或 frame／chain 決策。待狀態列則在實際 density 可用後由 apply 完成放行判斷，見[選路與 guard 拿得到執行當下的資訊](#選路與-guard-拿得到執行當下的資訊)。型別與傳遞方式見 [Row plans and the kernel seam](../../lib/zcu_tools/simulate/evolution/README.md#row-plans-and-the-kernel-seam)。
 
-**邊界。** 這是 routing 與演化層長期的內部分工。Plan 只活在一次 evolve，不留在 kernel state。排程接縫不作對外擴充框架。`PathDiagnostics` 按 family 計數，builder 與 frame variant 留在內部。不為隔離分類需要的資料而新增 Protocol、registry 或通用 declaration；改一個算法時可能也要改 dispatch。
+**邊界。** 這是 routing 與演化層長期的內部分工。Plan 只活在一次 evolve，不留在 kernel state。排程接縫不作對外擴充框架。`PathDiagnostics` 按實際執行的 family 計段數，另以 `reselected_by_family` 記錄執行時拒絕並由其他 family 接手的段數。Builder 與 frame variant 留在內部。不為隔離分類需要的資料而新增 Protocol、registry 或通用 declaration；改一個算法時可能也要改 dispatch。
 
 **否決的選項。**
 - 只用宣告介面供選路：會漏掉數值中間結果，選路只好重算。

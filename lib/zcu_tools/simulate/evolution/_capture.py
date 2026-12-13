@@ -441,7 +441,9 @@ class CaptureRound:
                 continue
             candidates[family] = {"family": family, "guard": guard}
 
-    def finish(self, names: NDArray[np.str_]) -> None:
+    def finish(
+        self, names: NDArray[np.str_], *, provisional: Collection[int] = ()
+    ) -> None:
         for row, candidates in self.candidates.items():
             key = self.run.keys[row]
             self.run.metadata[key.batch_index]["routes"].append(
@@ -452,7 +454,7 @@ class CaptureRound:
                     "duration_ns": float(self.table.duration_ns[row]),
                     "round": "worker" if self.worker else "caller",
                     "prefix_run": self.run.prefix_run,
-                    "family": str(names[row]) or None,
+                    "family": None if row in provisional else str(names[row]) or None,
                     "candidates": list(candidates.values()),
                 }
             )

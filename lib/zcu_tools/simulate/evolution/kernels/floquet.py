@@ -8,7 +8,8 @@ All probe parameters and both start phases remain excluded from frame keys.
 P8 probe limits are r <= .1, population transfer <= .02 and r2 <= .05
 (the two-photon check is enabled for |probe gain| >= .1). The linewidth is
 sqrt(Gamma**2 + duration**-2), without dividing Gamma by 2*pi. Since guard
-cannot read density, transfer is bounded in trace norm for *every* input.
+keeps the same probe limits for all inputs, transfer is bounded in trace norm
+for *every* input.
 An additional exponential-series remainder bounds orders >= 3 by budget.
 
 Floquet validity requires assigned bare-mode overlap >= .5, modal condition
@@ -29,81 +30,54 @@ A resolvent bound covers each complete 2 MHz probe bin, not only its center.
 This is not a per-segment error guarantee. Four assumptions remain uncertified:
 sample-grid-external aliasing, full finite-Fourier generator contractivity,
 global ODE error, and directed rounding of norms and eigensystems.
+Rows refused by both paths can use their actual row input density. The guard
+uses a known timeline initial density or leaves the check pending until apply.
+Only modal Dyson playback is eligible for this admission: the state-dependent
+k=0 omission plus convergence and frame charges must fit 2B/3, and the
+existing second-order Dyson remainder must fit B/3. See the derivation in
+``docs/discussions/2026-12-13-floquet-state-bound.md``.
 No density is clipped or renormalized.
-Only Floquet-invalid rows return to the engine; this module never calls
-another kernel.
+Apply leaves state-refused rows unevolved for the scheduler to reselect.
+This module never calls another kernel.
 """
 
-from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 from functools import partial
-from types import MappingProxyType
-from typing import Literal
 
 import numpy as np
 from numpy.typing import NDArray
-from scipy.fft import fft
-from scipy.integrate import solve_ivp
-from scipy.linalg import eig, schur
-from scipy.optimize import linear_sum_assignment
+from scipy.linalg import eig
 
 from .._carrier_fold import FoldedDrive
 from ..kernel import (
     ApplyContext,
+    ApplyResult,
     GuardPreparation,
     GuardResult,
     KernelContext,
     Prepared,
-    RowPlan,
     SegmentTable,
 )
-from ..secular import SecularModel
+from ..secular import ModelSource, SecularModel
 from ..workplan import FactKey
 from . import _floquet_k0
 from . import _floquet_sidebands as sb
+from . import _floquet_state_bound as state_bound
+from . import _floquet_state_model as state_model
+from ._floquet_frame import FramePorts, fourier_averages, frame_samples
+from ._floquet_plan import FloquetAdmission, FloquetPlan, StateCheck
 from ._floquet_policy import (
     MAX_PHASE_SAMPLES,
     MAX_SAMPLING_RATIO,
     phase_sample_count,
     probe_bin_center,
 )
-from ._secular import coherence_decay
-
-
-@dataclass(frozen=True)
-class _FramePorts:
-    """Physical port prefix plus only the virtual ports used by this frame."""
-
-    physical_count: int
-    virtual: tuple[int, ...]
-
-    def index(self, port: int) -> int:
-        return (
-            port
-            if port < self.physical_count
-            else self.physical_count + self.virtual.index(port)
-        )
-
-    def remap(self, parameters: NDArray[np.float64]) -> NDArray[np.float64]:
-        virtual = parameters[:, -1] >= self.physical_count
-        if not virtual.any():
-            return parameters
-        ports = parameters[virtual, -1].astype(np.int64)
-        frame_ports = np.asarray(self.virtual, dtype=np.int64)
-        indices = np.searchsorted(frame_ports, ports)
-        if np.any(indices == len(frame_ports)) or np.any(frame_ports[indices] != ports):
-            raise ValueError(
-                "Floquet probe port was not in the complete frame inventory"
-            )
-        result = parameters.copy()
-        result[virtual, -1] = self.physical_count + indices
-        return result
 
 
 @dataclass(frozen=True)
 class _Entry:
     frequency: float
-    ports: _FramePorts
+    ports: FramePorts
     energies: NDArray[np.float64]
     rotations: NDArray[np.complex128]
     harmonic: NDArray[np.float64]
@@ -121,25 +95,43 @@ class _Entry:
     couplings: NDArray[np.complex128]
     valid: bool
     sidebands: sb.Frame | None = None
+    state_grid: state_model.StateGrid | None = None
+    kick_committed: bool = False
+
+    def modal_data(self) -> _floquet_k0.ModalData:
+        return (
+            self.lam,
+            self.modes,
+            self.inverse,
+            self.rotations,
+            self.harmonic,
+            self.couplings,
+        )
 
     @property
     def nbytes(self) -> int:
-        return (0 if self.sidebands is None else self.sidebands.nbytes) + sum(
-            a.nbytes
-            for a in (
-                self.energies,
-                self.rotations,
-                self.harmonic,
-                self.bath,
-                self.x,
-                self.y,
-                self.omitted,
-                self.strengths,
-                self.convergence,
-                self.lam,
-                self.modes,
-                self.inverse,
-                self.couplings,
+        sideband_bytes = 0 if self.sidebands is None else self.sidebands.nbytes
+        grid_bytes = 0 if self.state_grid is None else self.state_grid.nbytes
+        return (
+            sideband_bytes
+            + grid_bytes
+            + sum(
+                a.nbytes
+                for a in (
+                    self.energies,
+                    self.rotations,
+                    self.harmonic,
+                    self.bath,
+                    self.x,
+                    self.y,
+                    self.omitted,
+                    self.strengths,
+                    self.convergence,
+                    self.lam,
+                    self.modes,
+                    self.inverse,
+                    self.couplings,
+                )
             )
         )
 
@@ -154,65 +146,6 @@ class _Prepared:
         return self.keys.nbytes + sum(
             entry.nbytes for entry in self.entries if entry is not None
         )
-
-
-@dataclass(frozen=True)
-class FloquetAdmission:
-    """One accepted row's numerical route and optional retained-sideband plan.
-
-    variant: modal second-order Dyson, periodic k=0, or retained sidebands.
-    plan: the guard's phase/gain-specific sparse equation for sidebands only.
-    """
-
-    variant: Literal["modal", "periodic", "sidebands"]
-    plan: sb.Plan | None = None
-
-
-@dataclass(frozen=True)
-class FloquetPlan:
-    """Immutable global-row admission map from one guard call.
-
-    admissions contains executable rows. Accuracy-refused and unchecked rows
-    carry a periodic k=0 equation; accepted rows keep their original plan. It belongs to the same table/source/budget and
-    expires with this evolve; it is independent of density and frame LRU keys.
-    """
-
-    admissions: Mapping[int, FloquetAdmission]
-
-    def __post_init__(self) -> None:
-        object.__setattr__(self, "admissions", MappingProxyType(dict(self.admissions)))
-
-    @property
-    def nbytes(self) -> int:
-        """Array bytes in row plans, separate from model-only frame storage."""
-        return sum(
-            array.nbytes
-            for admission in self.admissions.values()
-            if admission.plan is not None
-            for array in (
-                admission.plan.rows,
-                admission.plan.columns,
-                admission.plan.values,
-                admission.plan.exponents,
-            )
-        )
-
-    @classmethod
-    def merge(cls, plans: Iterable[RowPlan]) -> "FloquetPlan":
-        """Combine disjoint guard-call decisions into one family plan.
-
-        Empty input gives an empty plan. Raises TypeError for another family's
-        plan and ValueError for overlapping global rows. No numerical work is
-        repeated and the sparse equations retain their immutable arrays.
-        """
-        admissions: dict[int, FloquetAdmission] = {}
-        for plan in plans:
-            if not isinstance(plan, cls):
-                raise TypeError("Floquet requires its own row plan")
-            if admissions.keys() & plan.admissions.keys():
-                raise ValueError("Floquet guard plans must cover disjoint rows")
-            admissions.update(plan.admissions)
-        return cls(admissions)
 
 
 def _comm(h: NDArray[np.complex128]) -> NDArray[np.complex128]:
@@ -242,137 +175,6 @@ def _bath_fourier_norm(values: NDArray[np.complex128]) -> float:
     return float(np.sqrt(columns * rows).sum())
 
 
-def _frame_samples(model: SecularModel, row: tuple[int, float, float], count: int):
-    port, frequency, amplitude = row
-    size = len(model.energies_ghz)
-    drive = model.drives[port]
-    period = 1 / frequency
-
-    def rhs(time, flat):
-        phase = 2 * np.pi * frequency * time
-        h = np.diag(model.energies_ghz) + amplitude * (
-            np.cos(phase) * drive.in_phase_ghz + np.sin(phase) * drive.quadrature_ghz
-        )
-        return (-2j * np.pi * h @ flat.reshape(size, size)).ravel()
-
-    times = np.linspace(0, period, count + 1)
-    solution = solve_ivp(
-        rhs,
-        (0, period),
-        np.eye(size, dtype=complex).ravel(),
-        method="DOP853",
-        rtol=2e-12,
-        atol=2e-14,
-        t_eval=times,
-        max_step=period / count,
-    )
-    if not solution.success:
-        raise RuntimeError(f"Floquet period integration failed: {solution.message}")
-    final = solution.y[:, -1].reshape(size, size)
-    decomposition = schur(final, output="complex")
-    triangular = np.asarray(decomposition[0], dtype=np.complex128)
-    vectors = np.asarray(decomposition[1], dtype=np.complex128)
-    _, assignment = linear_sum_assignment(-(np.abs(vectors) ** 2))
-    vectors = vectors[:, assignment]
-    energies = -np.angle(np.diag(triangular)[assignment]) / (2 * np.pi * period)
-    energies += np.round((model.energies_ghz - energies) / frequency) * frequency
-    rotations = np.array(
-        [
-            solution.y[:, j].reshape(size, size)
-            @ (vectors * np.exp(2j * np.pi * energies * t))
-            for j, t in enumerate(times)
-        ]
-    )
-    residual = max(
-        float(np.max(abs(final.conj().T @ final - np.eye(size)))),
-        float(np.max(abs(rotations[-1] - vectors))),
-    )
-    overlap = float(np.min(abs(np.diag(vectors)) ** 2))
-    return energies, rotations[:-1], residual, overlap
-
-
-def _fourier_averages(samples: NDArray[np.complex128], *, check_guard: bool):
-    """Return all harmonics and the even-sample zero mode.
-
-    The array is overwritten by its transform; callers must not reuse samples.
-    """
-    count = len(samples)
-    # The coarse zero mode is the mean of every other sample, so it needs no
-    # transform. Compute it before the in-place full transform.
-    coarse_zero = samples[::2].sum(axis=0) / (count // 2) if check_guard else None
-    fourier = np.asarray(
-        fft(samples, axis=0, overwrite_x=True, workers=1), dtype=np.complex128
-    )
-    fourier /= count
-    return fourier, coarse_zero
-
-
-def _averages(
-    model: SecularModel,
-    rotations: NDArray[np.complex128],
-    stark_port: int,
-    ports: _FramePorts,
-    *,
-    check_guard: bool,
-):
-    """Return harmonics and, when requested, each probe's zero-mode convergence bound."""
-    count, size, _ = rotations.shape
-    loss = model.rates_per_ns.sum(axis=0)
-    gamma = coherence_decay(model)
-    # Population rows use the transfer matrix, which already contains -loss.
-    np.fill_diagonal(gamma, loss)
-    baths = np.empty((count, size * size, size * size), dtype=np.complex128)
-    drives = model.drives[: ports.physical_count] + tuple(
-        model.drives[p] for p in ports.virtual
-    )
-    xs = np.zeros((count, len(drives), size, size), dtype=np.complex128)
-    ys = np.zeros_like(xs)
-    active_x = [
-        (p, d.in_phase_ghz) for p, d in enumerate(drives) if np.any(d.in_phase_ghz)
-    ]
-    active_y = [
-        (p, d.quadrature_ghz) for p, d in enumerate(drives) if np.any(d.quadrature_ghz)
-    ]
-    for index, rotation in enumerate(rotations):
-        adjoint = rotation.conj().T
-        # The secular bath is diagonal coherence loss plus population transfer.
-        # pairs[i,a,c] = conj(R[i,a])*R[i,c] contracts each part with two
-        # small dense products, without a full Liouville basis transform.
-        # Transfer already has (a,b,c,d) order. Decay starts in (a,c,b,d)
-        # order, so its middle axes must be swapped for row-major rho.
-        pairs = (rotation.conj()[:, :, None] * rotation[:, None, :]).reshape(
-            size, size * size
-        )
-        decay = (pairs.T @ gamma @ pairs.conj()).reshape((size,) * 4)
-        transfer = (pairs.T @ model.rates_per_ns @ pairs.conj()).reshape((size,) * 4)
-        baths[index] = (transfer - decay.transpose(0, 2, 1, 3)).reshape(
-            size * size, size * size
-        )
-        for port, matrix in active_x:
-            xs[index, port] = adjoint @ matrix @ rotation
-        for port, matrix in active_y:
-            ys[index, port] = adjoint @ matrix @ rotation
-    bath, coarse_bath = _fourier_averages(baths, check_guard=check_guard)
-    del baths
-    x, coarse_x = _fourier_averages(xs, check_guard=check_guard)
-    y, coarse_y = _fourier_averages(ys, check_guard=check_guard)
-    if coarse_bath is None or coarse_x is None or coarse_y is None:
-        return bath, x, y, np.empty(0)
-    errors = np.maximum(
-        np.max(abs(x[0] - coarse_x), axis=(1, 2)),
-        np.max(abs(y[0] - coarse_y), axis=(1, 2)),
-    )
-    # The shared bound covers all physical ports and the Stark port. A virtual
-    # probe adds only its own error, leaving other rows' admission unchanged.
-    common_error = np.max(
-        errors[: ports.physical_count], initial=errors[ports.index(stark_port)]
-    )
-    convergence = np.maximum(
-        errors, max(np.linalg.norm(bath[0] - coarse_bath, 2), common_error)
-    )
-    return bath, x, y, convergence
-
-
 def _sampling_extent(model: SecularModel, port: int, amplitude: float) -> np.float64:
     drive = model.drives[port]
     extent = float(np.ptp(model.energies_ghz)) + 2 * abs(amplitude) * (
@@ -394,7 +196,7 @@ def _build(
     count = int(phase_sample_count(_sampling_extent(model, port, amplitude), frequency))
     if count > MAX_PHASE_SAMPLES:
         raise RuntimeError("Floquet frame exceeds phase sampling limit")
-    energies, rotations, residual, overlap = _frame_samples(
+    energies, rotations, residual, overlap = frame_samples(
         model, (port, frequency, amplitude), count
     )
     if not (residual <= 1e-9 and overlap >= 0.5):
@@ -407,9 +209,9 @@ def _build(
     virtual = set(probes[probes >= physical_count].astype(np.int64).tolist())
     if port >= physical_count:
         virtual.add(port)
-    ports = _FramePorts(physical_count, tuple(sorted(virtual)))
+    ports = FramePorts(physical_count, tuple(sorted(virtual)))
     check_guard = bool(np.any(checked))
-    bath, x, y, convergence = _averages(
+    bath, x, y, convergence = fourier_averages(
         model, rotations, port, ports, check_guard=check_guard
     )
     l0 = _comm(np.diag(energies).astype(complex)) + bath[0]
@@ -488,16 +290,18 @@ def _build(
         couplings,
         True,
     )
-    if (
-        check_guard
-        and _admission(entry, ports.remap(parameters[checked]), budget)[1].any()
-    ):
+    if not check_guard:
+        return entry
+    active = ports.remap(parameters[checked])
+    legacy, sidebands = _admission(entry, active, budget)
+    if sidebands.any():
         # Use the original samples, without the former FFT/ifft roundtrip and
         # second full bath transform. Only compact candidates survive the build.
         entry = replace(
-            entry,
-            sidebands=sb.build(bath, x, y, frequency, (modes, inverse), _comm),
+            entry, sidebands=sb.build(bath, x, y, frequency, (modes, inverse), _comm)
         )
+    if _state_candidates(entry, active, legacy, budget).size:
+        entry = replace(entry, state_grid=state_model.state_grid(rotations, bath, x, y))
     return entry
 
 
@@ -543,6 +347,28 @@ def _admission(
     return legacy, sideband
 
 
+def _state_candidates(
+    entry: _Entry,
+    parameters: NDArray[np.float64],
+    accepted: NDArray[np.bool_],
+    budget: float,
+) -> NDArray[np.int64]:
+    durations, ports = parameters[:, 0], parameters[:, -1].astype(np.int64)
+    convergence = entry.convergence[ports] * durations + entry.frame_error
+    candidates = np.flatnonzero(
+        ~accepted & (durations > 0) & (convergence <= 2 * budget / 3)
+    )
+    if not candidates.size:
+        return candidates
+    modal = _floquet_k0.dyson_mask(
+        (entry.energies, entry.bath, entry.x, entry.y),
+        entry.strengths,
+        parameters[candidates],
+        budget,
+    )
+    return candidates[modal]
+
+
 def _entry_admission(
     entry: _Entry,
     parameters: NDArray[np.float64],
@@ -586,6 +412,145 @@ def _entry_admission(
     return accepted, admissions
 
 
+def _build_state_model(
+    entry: _Entry, key: np.void, source: ModelSource
+) -> state_model.StateModel:
+    grid = entry.state_grid
+    if grid is None:
+        raise RuntimeError("Floquet state-bound grid was not prepared")
+    model = source.shifted_model(
+        tuple(int(v) for v in key["level"]), bytes(key["shift"])
+    )
+    return state_model.build_state_model(
+        entry.frequency,
+        entry.energies,
+        entry.modal_data(),
+        _comm(np.diag(entry.energies).astype(complex)) + entry.bath,
+        entry.bath,
+        grid.collect(model, int(key["port"]), entry.ports),
+    )
+
+
+def _state_convergence(
+    entry: _Entry,
+    parameters: NDArray[np.float64],
+    accepted: NDArray[np.bool_],
+    budget: float,
+) -> dict[int, float]:
+    """Collect affordable convergence charges before splitting kick cost."""
+    candidates = _state_candidates(entry, parameters, accepted, budget)
+    if not len(candidates):
+        return {}
+    grid = entry.state_grid
+    if grid is None:
+        raise RuntimeError("Floquet state-bound grid was not prepared")
+    charges = {}
+    for index in candidates:
+        duration, _, _, _, gain, _, port_value = parameters[index]
+        port = int(port_value)
+        nyquist = grid.bath_nyquist + abs(gain) * grid.probe_nyquist[port]
+        convergence = float(
+            duration * max(entry.convergence[port], nyquist) + entry.frame_error
+        )
+        if convergence <= 2 * budget / 3:
+            charges[int(index)] = convergence
+    return charges
+
+
+def _certify_sidebands(
+    entry: _Entry, parameters: NDArray[np.float64], budget: float
+) -> _Entry:
+    _, eligible = _admission(entry, parameters, budget)
+    if not eligible.any():
+        return entry
+    if entry.sidebands is None:
+        raise RuntimeError("Floquet sideband preparation failed")
+    frame = sb.prepare(
+        entry.sidebands,
+        entry.lam,
+        entry.modes,
+        entry.inverse,
+        parameters[eligible],
+        budget=budget,
+    )
+    return replace(entry, sidebands=frame)
+
+
+def _pin_commits_kick(
+    entry: _Entry,
+    parameters: NDArray[np.float64],
+    pins: NDArray[np.int64],
+    budget: float,
+) -> bool:
+    """Decide from the complete frame inventory, without running a pin's density check."""
+    if entry.state_grid is None or not len(pins):
+        return False
+    active = entry.ports.remap(parameters)
+    legacy = _legacy_acceptance(entry, active, budget)
+    charges = _state_convergence(entry, active, legacy, budget)
+    if not charges:
+        return False
+    indices = np.fromiter(charges, dtype=np.int64)
+    selected = active[indices]
+    certified = _certify_sidebands(entry, selected, budget)
+    # This preview only needs sideband acceptance, not its playback plans.
+    accepted, _ = _entry_admission(certified, selected, pins[indices], budget)
+    return bool(np.any(~accepted))
+
+
+def _state_admission(
+    prepared: _Prepared,
+    table: SegmentTable,
+    rows: NDArray[np.int64],
+    parameters: NDArray[np.float64],
+    accepted: NDArray[np.bool_],
+    context: KernelContext,
+) -> dict[int, FloquetAdmission]:
+    """Admit affordable modal rows now, or defer only the density-dependent check."""
+    entry = prepared.entries[0]
+    if entry is None:
+        raise RuntimeError("Floquet state admission requires a valid frame")
+    charges = _state_convergence(entry, parameters, accepted, context.budget)
+    if not charges:
+        return {}
+    indices = np.fromiter(charges, dtype=np.int64)
+    price = context.price_floquet_state
+    if price is not None:
+        offered = price(rows[indices], kick_committed=entry.kick_committed)
+        indices = indices[np.isin(rows[indices], offered)]
+        if not len(indices):
+            return {}
+    key = prepared.keys[0]
+    identity = (context.source, context.budget, key.tobytes())
+    model = context.work_plan.fact(
+        FactKey(("floquet-state-model", *identity), state_model.StateModel),
+        partial(_build_state_model, entry, key, context.source),
+    )
+    admissions = {}
+    for index in indices:
+        row = int(rows[index])
+        check = StateCheck(model, charges[int(index)])
+        density = context.timeline_input(table, row)
+        if density is None:
+            accepted[index] = True
+            admissions[row] = FloquetAdmission("modal", state_check=check)
+            continue
+        duration, phase, _, _, _, _, port = parameters[index]
+        path_key = FactKey(
+            ("floquet-state-path", *identity, duration, phase, density.tobytes()),
+            state_bound.InitialPath,
+        )
+        path = context.work_plan.fact(
+            path_key, partial(state_bound.initial_path, model, duration, phase, density)
+        )
+        if check.accepts(
+            parameters[index], path, entry.strengths[int(port)], context.budget
+        ):
+            accepted[index] = True
+            admissions[row] = FloquetAdmission("modal")
+    return admissions
+
+
 def _parameters(table: SegmentTable, rows: NDArray[np.int64]) -> NDArray[np.float64]:
     stark = _slots(table, rows)
     probe = 1 - stark
@@ -615,14 +580,7 @@ def _advance(
     selected = states[dyson].copy()
     if len(selected):
         _floquet_k0.advance_modal(
-            (
-                entry.lam,
-                entry.modes,
-                entry.inverse,
-                entry.rotations,
-                entry.harmonic,
-                entry.couplings,
-            ),
+            entry.modal_data(),
             parameters[dyson],
             selected,
         )
@@ -663,14 +621,17 @@ def _candidate_positions(
 
 
 class FloquetKernel:
-    """C5 state-independent Floquet preparation and density evolution.
+    """C5 Floquet preparation and density evolution for constant two-tone rows.
 
     Original Duhamel accepts retain modal Dyson/periodic apply. Rejected rows
     may use calibrated finite-Fourier admission: retain slow bath/probe modal
     edges within 0.1/ns, average the other |k|<=4 terms and charge all sampled
     higher harmonics to the tail. Aliasing outside the sample grid, full
     finite-Fourier contractivity, global ODE error and directed rounding of
-    norms/eigensystems remain uncertified. This is not a budget guarantee.
+    norms/eigensystems remain uncertified. Refused rows can use the finite-Fourier
+    state bound for modal Dyson playback only. Apply checks pending rows on
+    their actual input before evolving them;
+    see ``docs/discussions/2026-12-13-floquet-state-bound.md``.
 
     Methods accept the SegmentTable/ModelSource contract in ns/GHz/rad.
     prepare raises RuntimeError on failed numerical construction; apply
@@ -686,7 +647,7 @@ class FloquetKernel:
         rows: NDArray[np.int64],
         context: KernelContext,
     ) -> NDArray[np.bool_]:
-        """Return validity for two constant tones, never reading initial density."""
+        """Return provisional admission for constant two-tone rows."""
         return self.guard_prepared(table, rows, context).accepted
 
     def guard_prepared(
@@ -695,7 +656,7 @@ class FloquetKernel:
         rows: NDArray[np.int64],
         context: KernelContext,
     ) -> GuardResult:
-        """Return combined k=0/retained-sideband admission and reusable preparations.
+        """Return k=0, retained-sideband or state-bound admissions and reusable frames.
 
         Each key's immutable model-only payload can replace prepare for the
         same source and budget. plan retains each accepted global row's
@@ -748,25 +709,23 @@ class FloquetKernel:
                 )
                 continue
             active_parameters = entry.ports.remap(params[members])
-            _, eligible = _admission(entry, active_parameters, budget)
-            if eligible.any():
-                if entry.sidebands is None:
-                    raise RuntimeError("Floquet sideband preparation failed")
-                frame = sb.prepare(
-                    entry.sidebands,
-                    entry.lam,
-                    entry.modes,
-                    entry.inverse,
-                    active_parameters[eligible],
-                    budget=budget,
-                )
-                entry = replace(entry, sidebands=frame)
-                prepared = _Prepared((entry,), prepared.keys)
+            entry = _certify_sidebands(entry, active_parameters, budget)
+            prepared = _Prepared((entry,), prepared.keys)
             preparations.append(
                 GuardPreparation(keys[key_index : key_index + 1], prepared)
             )
             passed, plans = _entry_admission(
                 entry, active_parameters, selected[members], budget
+            )
+            plans.update(
+                _state_admission(
+                    prepared,
+                    table,
+                    selected[members],
+                    active_parameters,
+                    passed,
+                    context,
+                )
             )
             accepted[positions[members]] = passed
             admissions.update(plans)
@@ -774,12 +733,16 @@ class FloquetKernel:
                 (int(row), FloquetAdmission("periodic"))
                 for row in selected[members[~passed]]
             )
+        pending = {
+            row for row, plan in admissions.items() if plan.state_check is not None
+        }
         return GuardResult(
             accepted if context.check_guard else executable,
             tuple(preparations),
             FloquetPlan(admissions),
             accuracy_failed=executable & ~accepted if context.check_guard else None,
             precondition=reason,
+            needs_state=np.isin(rows, tuple(pending)) if pending else None,
         )
 
     def prepare_keys(
@@ -879,6 +842,14 @@ class FloquetKernel:
                 checked,
                 context.budget,
             )
+            # This can run lazily: the full inventory and checked pins are
+            # fixed before execution, regardless of which worker needs the frame.
+            if entry is not None and context.checked_floquet_pins:
+                pinned = np.isin(matching, tuple(context.checked_floquet_pins))
+                if _pin_commits_kick(
+                    entry, parameters[pinned], matching[pinned], context.budget
+                ):
+                    entry = replace(entry, kick_committed=True)
         except np.linalg.LinAlgError as error:
             raise RuntimeError("Floquet modal construction failed") from error
         owned_keys = keys.copy()
@@ -906,16 +877,17 @@ class FloquetKernel:
         rows: NDArray[np.int64],
         states: NDArray[np.complex128],
         context: ApplyContext,
-    ) -> NDArray[np.bool_]:
+    ) -> NDArray[np.bool_] | ApplyResult:
         """Advance arbitrary densities, retaining start and end micromotion.
 
         context.plan must be this family's merged guard_prepared plan for the same
-        table/source/budget. No admission or sparse equation is recomputed here.
+        table/source/budget. Only pending checks read the actual input density.
         Missing plan or wrong payload raises ValueError; another plan type raises
         TypeError. Missing row admission or nonfinite density raises RuntimeError
         with its segment.
 
-        Return an all-False bool mask aligned with rows; no post-apply check.
+        Refused rows are unchanged. Return their mask in ApplyResult if any,
+        otherwise return an all-False exceedance mask. No post-apply check.
         """
         budget, plan = context.budget, context.plan
         if not isinstance(prepared, _Prepared):
@@ -925,6 +897,7 @@ class FloquetKernel:
         if not isinstance(plan, FloquetPlan):
             raise TypeError("Floquet requires its own row plan")
         parameters = _parameters(table, rows)
+        rejected = None
         for key in np.unique(key_index):
             positions = np.flatnonzero(key_index == key)
             entry = prepared.entries[int(key)]
@@ -932,41 +905,89 @@ class FloquetKernel:
                 raise RuntimeError(
                     f"Floquet invalid frame at segments {rows[positions]}"
                 )
-            decisions = []
-            for row in rows[positions]:
-                decision = plan.admissions.get(int(row))
-                if decision is None:
-                    raise RuntimeError(f"Floquet guard failed at segments {[int(row)]}")
-                decisions.append(decision)
+            decisions = plan.for_rows(rows[positions])
             active_parameters = entry.ports.remap(parameters[positions])
-            chunk = states[positions].copy()
-            old = np.array([d.variant != "sidebands" for d in decisions], dtype=bool)
-            modal = np.array([d.variant == "modal" for d in decisions], dtype=bool)
-            if old.all():
-                # Preserve the incumbent apply batch and its numerical path.
-                _advance(entry, active_parameters, chunk, budget, modal)
-            else:
-                legacy = chunk[old].copy()
-                _advance(entry, active_parameters[old], legacy, budget, modal[old])
-                chunk[old] = legacy
-            for local in np.flatnonzero(~old):
-                p = active_parameters[local]
-                selected = decisions[local].plan
-                if selected is None:
-                    raise RuntimeError("Floquet sideband admission requires a plan")
-                start = _floquet_k0.rotation(entry.rotations, entry.harmonic, p[1])
-                end = _floquet_k0.rotation(entry.rotations, entry.harmonic, p[2])
-                chunk[local] = sb.advance(
-                    selected,
-                    (entry.lam, entry.modes, entry.inverse),
-                    start,
-                    end,
-                    p[0],
-                    chunk[local],
+            chunk = states[positions]
+            if any(decision.state_check is not None for decision in decisions):
+                keep = _check_playback(
+                    entry, active_parameters, decisions, chunk, context
                 )
-            if not np.isfinite(chunk).all():
-                raise RuntimeError(
-                    f"Floquet nonfinite density at segments {rows[positions]}"
-                )
-            states[positions] = chunk
-        return np.zeros(len(rows), dtype=np.bool_)
+                if not keep.all():
+                    if rejected is None:
+                        rejected = np.zeros(len(rows), dtype=bool)
+                    rejected[positions[~keep]] = True
+                    positions, active_parameters, chunk = (
+                        positions[keep],
+                        active_parameters[keep],
+                        chunk[keep],
+                    )
+                    decisions = [
+                        d for d, passed in zip(decisions, keep, strict=True) if passed
+                    ]
+            if len(positions):
+                _play_admissions(entry, active_parameters, decisions, chunk, budget)
+                if not np.isfinite(chunk).all():
+                    raise RuntimeError(
+                        f"Floquet nonfinite density at segments {rows[positions]}"
+                    )
+                states[positions] = chunk
+        exceeded = np.zeros(len(rows), dtype=bool)
+        return exceeded if rejected is None else ApplyResult(exceeded, rejected)
+
+
+def _check_playback(
+    entry: _Entry,
+    parameters: NDArray[np.float64],
+    decisions: list[FloquetAdmission],
+    states: NDArray[np.complex128],
+    context: ApplyContext,
+) -> NDArray[np.bool_]:
+    """Resolve pending checks, or use periodic playback for a forced refusal."""
+    # ADR-0078: the guard uses the actual segment input before playback.
+    keep = np.ones(len(decisions), dtype=bool)
+    for i, decision in enumerate(decisions):
+        check = decision.state_check
+        if check is None:
+            continue
+        if context.play_after_refusal:
+            decisions[i] = FloquetAdmission("periodic")
+            continue
+        duration, phase, _, _, _, _, port = parameters[i]
+        path = state_bound.initial_path(check.model, duration, phase, states[i])
+        keep[i] = check.accepts(
+            parameters[i], path, entry.strengths[int(port)], context.budget
+        )
+    return keep
+
+
+def _play_admissions(
+    entry: _Entry,
+    parameters: NDArray[np.float64],
+    decisions: list[FloquetAdmission],
+    states: NDArray[np.complex128],
+    budget: float,
+) -> None:
+    """Apply the admitted equations without changing legacy playback batching."""
+    old = np.array([d.variant != "sidebands" for d in decisions], dtype=bool)
+    modal = np.array([d.variant == "modal" for d in decisions], dtype=bool)
+    if old.all():
+        _advance(entry, parameters, states, budget, modal)
+        return
+    legacy = states[old]
+    _advance(entry, parameters[old], legacy, budget, modal[old])
+    states[old] = legacy
+    for local in np.flatnonzero(~old):
+        p = parameters[local]
+        selected = decisions[local].plan
+        if selected is None:
+            raise RuntimeError("Floquet sideband admission requires a plan")
+        start = _floquet_k0.rotation(entry.rotations, entry.harmonic, p[1])
+        end = _floquet_k0.rotation(entry.rotations, entry.harmonic, p[2])
+        states[local] = sb.advance(
+            selected,
+            (entry.lam, entry.modes, entry.inverse),
+            start,
+            end,
+            p[0],
+            states[local],
+        )

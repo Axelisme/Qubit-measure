@@ -14,7 +14,11 @@ from zcu_tools.simulate.boundary import CancellationQuery, Cancelled
 from ._capture import CaptureRound
 from ._carrier_plan import populate_carrier_plan
 from ._common_frame_dispatch import preferred as common_frame_preferred
-from ._dispatch_guard import FULL_LOSS_PRECONDITIONS, explicit_preconditions
+from ._dispatch_guard import (
+    FULL_LOSS_PRECONDITIONS,
+    explicit_preconditions,
+    pending_state_rows,
+)
 from ._dispatch_guard import (
     Guarded as _Guarded,
 )
@@ -34,7 +38,7 @@ from ._dispatch_plan import (
     ShapedPlan,
     diagnostics,
 )
-from ._dop853_dispatch import direct_plans, opencl_rows
+from ._dop853_dispatch import direct_routes
 from ._gain_plan import plan_gain_groups
 from ._inspection import DispatchCandidate, GuardDecision, needs_prefix_input
 from ._multitone_dispatch import (
@@ -54,7 +58,7 @@ from ._shaped_dispatch import (
 )
 from ._shared_multitone_dispatch import route_sampled, split_gate_outsiders
 from ._slow_dispatch import direct_preferred as slow_direct_preferred
-from ._two_tone_dispatch import first_candidate
+from ._two_tone_dispatch import floquet_plan, quote_two_tone, with_state_pricing
 from .exceptions import NoValidKernel
 from .kernel import (
     AssessedGuard,
@@ -62,7 +66,6 @@ from .kernel import (
     GuardResult,
     Kernel,
     KernelContext,
-    Prepared,
     RowPlan,
     SegmentTable,
 )
@@ -70,9 +73,7 @@ from .kernels._multitone_spot import sampled_groups
 from .kernels.common_frame import zero_mean_carrier
 from .kernels.common_frame_kernel import CommonFrameKernel
 from .kernels.dop853 import DOP853Kernel
-from .kernels.floquet import FloquetPlan
-from .kernels.gate_cache import GateCacheKernel
-from .kernels.multitone_gate import MultitoneGateKernel
+from .kernels.floquet import FloquetKernel
 from .kernels.multitone_rwa import MultitoneRWAKernel
 from .kernels.slow_envelope import low_carrier
 from .secular import ModelSource
@@ -146,34 +147,6 @@ def require(
     return kernels[name]
 
 
-def prepare(
-    kernel: Kernel,
-    keys: NDArray[np.void],
-    table: SegmentTable,
-    rows: NDArray[np.int64],
-    context: KernelContext,
-) -> Prepared:
-    """Select a key-level builder and prepare an aligned batch of representatives.
-
-    Gate-cache keys with duration in (0, 30] ns try phase-adaptive preparation;
-    all other gate-cache keys use sixteen nodes. Failed phase probes fall back
-    inside that build. Keys, representatives, budget and failure semantics
-    follow Kernel.prepare.
-    """
-    routing = context.work_plan.routing
-    # The multitone gate counts only the producer of each evolve-local key.
-    if not isinstance(kernel, MultitoneGateKernel):
-        routing.prepared_keys(kernel.name, len(keys))
-    with routing.measure(kernel.name, "prepare"):
-        if isinstance(kernel, GateCacheKernel):
-            duration = keys["duration"]
-            phase_adaptive = (duration > 0) & (duration <= 30.0)
-            return kernel.prepare(
-                keys, table, rows, context, phase_adaptive=phase_adaptive
-            )
-        return kernel.prepare(keys, table, rows, context)
-
-
 class Classifier:
     """Resolve one dispatch scope while borrowing complete-acquire routing facts."""
 
@@ -213,8 +186,8 @@ class Classifier:
         if selection is not None:
             self.scope &= np.isin(np.arange(len(self.names)), selection.rows)
         self.shaped = selection.shaped if selection is not None else None
-        self.two_tone_first = (
-            selection.two_tone_first if selection is not None else None
+        self.two_tone_prices = (
+            selection.two_tone_prices if selection is not None else None
         )
         self.preparations: dict[str, dict[int, GuardPreparation]] = {}
         # This classifier alone owns tentative pricing handoffs. They do not
@@ -226,6 +199,7 @@ class Classifier:
         self.guard_plans: dict[str, list[RowPlan]] = {}
         self.plans: dict[str, RowPlan] = {}
         self.fallbacks: dict[int, AccuracyFallback] = {}
+        self.state_offers: dict[int, tuple[str, ...]] = {}
         self.preconditions: dict[int, dict[str, str]] = {}
         self.guard_failed = np.zeros(len(self.names), dtype=bool)
         self.guard_unchecked = np.zeros(len(self.names), dtype=bool)
@@ -302,6 +276,11 @@ class Classifier:
         self.observe(kernel, local, "deferred")
         if len(local):
             self.costs[local] = self.scheduling_cost(kernel, local)
+            if self.trace is not None and isinstance(kernel, FloquetKernel):
+                pending = pending_state_rows(
+                    kernel, self.table, groups, ~per_key, context
+                )
+                self.state_offers.update((row, ()) for row in pending)
         selections = chain(
             (selected for index, selected in groups.selections() if per_key[index]),
             timeline_batches,
@@ -373,11 +352,12 @@ class Classifier:
         eager_sambe_rows: NDArray[np.int64] | None,
         *,
         check_guard: bool,
+        context: KernelContext | None,
     ) -> Iterable[_Guarded | None]:
         """Evaluate a group with its explicit accuracy-check policy."""
-        context = (
-            self.context if check_guard else replace(self.context, check_guard=False)
-        )
+        context = self.context if context is None else context
+        if not check_guard:
+            context = replace(context, check_guard=False)
         if kernel.guard_builds:
             return self.guard_keys(kernel, rows, eager_sambe_rows, context)
         with context.work_plan.routing.measure(kernel.name, "prepare"):
@@ -395,13 +375,15 @@ class Classifier:
         *,
         eager_guard_rows: NDArray[np.int64] | None = None,
         check_guard: bool = True,
+        context: KernelContext | None = None,
+        remaining: tuple[str, ...] = (),
     ) -> NDArray[np.int64]:
         """Guard rows once; advance Sambe groups needed for shared fallbacks."""
         eligible = self.eligible_rows(kernel, rows)
         if not len(eligible):
             return rows
         for result in self.guard_outcomes(
-            kernel, eligible, eager_guard_rows, check_guard=check_guard
+            kernel, eligible, eager_guard_rows, check_guard=check_guard, context=context
         ):
             if result is None:
                 raise RuntimeError("guard job returned no decision")
@@ -415,7 +397,18 @@ class Classifier:
                     self.costs[worker_fallback] = self.scheduling_cost(
                         kernel, worker_fallback
                     )
-            self.observe(kernel, accepted, "accepted" if check_guard else "unchecked")
+            pending = result.result.needs_state
+            if pending is None:
+                self.observe(
+                    kernel, accepted, "accepted" if check_guard else "unchecked"
+                )
+            else:
+                self.observe(
+                    kernel, result.rows[result.result.accepted & ~pending], "accepted"
+                )
+                self.retain_state_offers(
+                    kernel, result, result.rows[pending], remaining
+                )
             self.record_rejection(kernel, result.rejected)
             self.record_outcome(kernel.name, result)
             if len(accepted):
@@ -424,6 +417,33 @@ class Classifier:
                 for handoff in result.preparations:
                     self.common_handoffs[handoff.keys[0].tobytes()] = handoff
         return rows[(self.names[rows] == "") & ~self.deferred[rows]]
+
+    def retain_state_offers(
+        self,
+        kernel: Kernel,
+        outcome: _Guarded,
+        rows: NDArray[np.int64],
+        remaining: tuple[str, ...],
+    ) -> None:
+        """Retain the ordered tail and the earliest executable refusal for apply."""
+        self.observe(kernel, rows, "deferred")
+        fallback = AccuracyFallback(
+            kernel.name, outcome.preparations, outcome.result.plan
+        )
+        earlier = {} if self.selection is None else self.selection.rejected
+        for row in map(int, rows):
+            self.state_offers[row] = tuple(
+                family
+                for family in remaining
+                if not any(
+                    family in refusals and refusals[family][row]
+                    for refusals in (self.rejected, earlier)
+                )
+            )
+            previous = (
+                None if self.selection is None else self.selection.fallbacks.get(row)
+            )
+            self.fallbacks.setdefault(row, previous or fallback)
 
     def record_outcome(self, family: str, outcome: _Guarded) -> None:
         for position in np.flatnonzero(~outcome.result.accepted):
@@ -526,10 +546,25 @@ class Classifier:
         """Try the final ordered candidates or raise a refusal for this domain."""
         for index, name in enumerate(candidates):
             offered = rows
-            rows = self.try_kernel(require(self.kernels, name, self.table, rows), rows)
+            remaining = candidates[index + 1 :]
+            context = None
+            if (
+                name == "floquet"
+                and "dop853" in remaining
+                and isinstance(self.kernels.get("dop853"), DOP853Kernel)
+            ):
+                context = with_state_pricing(
+                    self.context, self.table, self.two_tone_prices
+                )
+            rows = self.try_kernel(
+                require(self.kernels, name, self.table, rows),
+                rows,
+                context=context,
+                remaining=remaining,
+            )
             if self.trace is not None or self.capture is not None:
                 stopped = offered[~np.isin(offered, rows)]
-                for later in candidates[index + 1 :]:
+                for later in remaining:
                     kernel = self.kernels.get(later)
                     if kernel is not None:
                         self.observe(kernel, stopped, "untested_after_short_circuit")
@@ -655,6 +690,9 @@ class Classifier:
                 self.finish_candidates("explicit", remaining, (use.family,))
 
     def classify(self) -> Dispatch:
+        if self.selection is not None and self.selection.remaining is not None:
+            self.try_candidates("two", self.selection.rows, self.selection.remaining)
+            return self._result()
         self.classify_routes()
         rows = np.flatnonzero(self.scope)
         with_jumps = rows[self.table.has_collapse_operators[rows]]
@@ -684,14 +722,12 @@ class Classifier:
         if len(shaped):
             self.classify_shaped(shaped)
         two_tone = np.flatnonzero(self.domains["two"])
-        if len(two_tone):
-            self.classify_two_tone(two_tone)
+        self.classify_two_tone(two_tone)
         early, late = split_gate_outsiders(self, multiple[~sampled])
         self.classify_multiple(early)
         if isinstance(rwa, MultitoneRWAKernel) and (np.any(sampled) or len(late)):
             diverted = route_sampled(self, multiple[sampled], late, rwa)
             self.classify_multiple(late, diverted)
-        self.retain_floquet_plan()
         return self._result()
 
     def classify_slow(self, rows: NDArray[np.int64]) -> None:
@@ -838,9 +874,8 @@ class Classifier:
         ]
         if not len(selected):
             return
-        if self.two_tone_first is None:
-            self.two_tone_first = np.full(len(self.names), "", dtype="U16")
-            self.two_tone_first[rows] = first_candidate(self.table, rows, self.context)
+        if self.two_tone_prices is None:
+            self.two_tone_prices = quote_two_tone(self.table, rows, self.context)
         expanded = expanded_direct(self.table, selected, self.context, self.kernels)
         prefix = ("multitone_rwa",) if "multitone_rwa" in self.kernels else ()
         self.accept(
@@ -850,7 +885,10 @@ class Classifier:
             cost_skipped=("common_frame",),
         )
         selected = selected[~expanded]
-        direct = self.two_tone_first[selected] == "dop853"
+        direct = (
+            self.two_tone_prices.direct[selected]
+            < self.two_tone_prices.floquet[selected]
+        )
         # Production DOP853 accepts every valid row and is terminal here.
         # Keep the Floquet tail for injected same-name kernels that may reject.
         self.accept(
@@ -866,64 +904,25 @@ class Classifier:
             cost_skipped=("common_frame",),
         )
 
-    def retain_floquet_plan(self) -> None:
-        """Keep caller-accepted admissions alongside this timeline's guard results."""
-        plans = list(self.guard_plans.get("floquet", ()))
-        if self.selection is not None:
-            previous = self.selection.plans.get("floquet")
-            if previous is not None:
-                if not isinstance(previous, FloquetPlan):
-                    raise TypeError("Floquet requires its own row plan")
-                timeline = self.table.timeline[self.selection.rows[0]]
-                first, stop = np.searchsorted(
-                    self.table.timeline, [timeline, timeline + 1]
-                )
-                plans.append(
-                    FloquetPlan(
-                        {
-                            row: previous.admissions[row]
-                            for row in range(int(first), int(stop))
-                            if row in previous.admissions
-                        }
-                    )
-                )
-        if plans:
-            self.plans["floquet"] = FloquetPlan.merge(plans)
-
     def _result(self) -> Dispatch:
         for name in np.unique(self.names[self.names != ""]):
             rows = np.flatnonzero(self.names == name)
             self.costs[rows] = self.scheduling_cost(self.kernels[str(name)], rows)
         if not np.isfinite(self.costs).all() or np.any(self.costs < 0):
             raise ValueError("kernel costs must be finite and nonnegative")
-        if self.selection is not None and self.selection.names is not None:
-            point = int(self.table.timeline[self.selection.rows[0]])
-            first, stop = (
-                np.searchsorted(self.table.timeline, point, side="left"),
-                np.searchsorted(self.table.timeline, point, side="right"),
-            )
-            context_rows = np.arange(first, stop, dtype=np.int64)
-            context = self.names[context_rows].copy()
-            unresolved = context == ""
-            context[unresolved] = self.selection.names[context_rows[unresolved]]
-            context[~self.geometry.pending[context_rows]] = ""
-            plans, chain = direct_plans(
-                self.table, context, context_rows, budget=self.context.budget
-            )
-        else:
-            plans, chain = direct_plans(
-                self.table, self.names, budget=self.context.budget
-            )
-        backend = self.context.opencl
-        dimension = self.context.source.initial_density.shape[0]
-        gpu = (
-            opencl_rows(self.table, plans.get("dop853"), dimension)
-            if backend is not None
-            and backend.failure(dimension, dp54=self.context.opencl_dp54) is None
-            and isinstance(self.kernels.get("dop853"), DOP853Kernel)
-            else None
+        plans, chain, gpu = direct_routes(
+            self.geometry,
+            self.names,
+            self.context,
+            self.selection,
+            allow_opencl=isinstance(self.kernels.get("dop853"), DOP853Kernel),
         )
         self.plans.update(plans)
+        floquet = floquet_plan(
+            self.table, self.guard_plans.get("floquet", ()), self.selection
+        )
+        if floquet is not None:
+            self.plans["floquet"] = floquet
         return Dispatch(
             self.names,
             diagnostics(self.table, self.names),
@@ -932,14 +931,14 @@ class Classifier:
             self.deferred,
             self.shaped,
             self.rejected,
-            self.two_tone_first,
+            self.two_tone_prices,
             self.plans,
             chain,
             opencl_rows=gpu,
             fallbacks={
-                int(row): self.fallbacks[int(row)]
-                for row in np.flatnonzero(self.deferred)
-                if int(row) in self.fallbacks
+                row: fallback
+                for row, fallback in self.fallbacks.items()
+                if self.deferred[row] or row in self.state_offers
             },
             preconditions={
                 int(row): self.preconditions[int(row)]
@@ -948,6 +947,7 @@ class Classifier:
             },
             guard_failed=self.guard_failed,
             guard_unchecked=self.guard_unchecked,
+            state_offers=self.state_offers,
         )
 
 
@@ -974,10 +974,18 @@ def classify(
     or the query's prefix exclusion, and retains observations on failure.
     """
     query_trace = trace if isinstance(trace, dict) else None
+    if geometry.initial_densities is not None:
+        context = replace(context, initial_densities=geometry.initial_densities)
+    if selection is not None and selection.live_input is not None:
+        context = replace(
+            context, live_input=(int(selection.rows[0]), selection.live_input)
+        )
     classifier = Classifier(geometry, kernels, context, pool, selection, query_trace)
     classifier.capture = trace if isinstance(trace, CaptureRound) else None
     try:
         return classifier.classify()
     finally:
         if classifier.capture is not None:
-            classifier.capture.finish(classifier.names)
+            classifier.capture.finish(
+                classifier.names, provisional=classifier.state_offers
+            )
