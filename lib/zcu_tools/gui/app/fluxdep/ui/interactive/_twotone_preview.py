@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from typing import Literal
 
 from zcu_tools.analysis.fluxdep.twotone_detect import (
     Source2Scan,
     SourceDetection,
+    SourcePoints,
     TwoToneDetection,
     TwoToneDetectorParams,
     TwoToneInputs,
@@ -22,34 +23,14 @@ from zcu_tools.analysis.fluxdep.twotone_detect import (
 TwoToneStage = Literal["signal", "scan", "source1", "source2", "merged"]
 
 
-def _key(stage: TwoToneStage, params: TwoToneDetectorParams) -> object:
-    # Use requested settings; the analysis cache owns effective/rounded keys.
-    match stage:
-        case "signal":
-            return params.signal
-        case "scan":
-            source = params.source2
-            return (
-                params.signal,
-                source.clip,
-                source.max_slope_mhz_per_trace,
-                source.smoothing_sigma_mhz,
-            )
-        case "source1":
-            return params.signal, params.source1
-        case "source2":
-            return params.signal, params.source2
-        case "merged":
-            return params
-
-
 @dataclass(frozen=True)
 class TwoTonePreviewResults:
     """Stage outputs; a None field means that stage was not requested or is unavailable.
 
-    source1 and source2 contain standalone points; merged contains the full
-    detection including both post-merge sources. scan is the score grid without
-    peak scoring, and signal is the preprocessed magnitude and window geometry.
+    source1 and source2 provide applied criteria and points. With merged set,
+    those points are the merge survivors; otherwise they are standalone.
+    scan is the score grid without peak scoring, and signal is the preprocessed
+    magnitude and window geometry.
     """
 
     signal: TwoToneSignal | None = None
@@ -57,6 +38,13 @@ class TwoTonePreviewResults:
     source1: SourceDetection | None = None
     source2: SourceDetection | None = None
     merged: TwoToneDetection | None = None
+
+    @property
+    def source2_candidates(self) -> SourcePoints | None:
+        """Return pre-merge source-2 points, or None without a source-2 result."""
+        if self.merged is not None:
+            return self.merged.source2_candidates
+        return self.source2.points if self.source2 is not None else None
 
 
 @dataclass(frozen=True)
@@ -84,59 +72,55 @@ class TwoTonePreviewRequest:
         )
 
     def supersedes(self, pending: TwoTonePreviewRequest) -> bool:
-        """Return True if pending cannot satisfy these same missing stage keys."""
-        return self.stages != pending.stages or any(
-            _key(stage, self.params) != _key(stage, pending.params)
-            for stage in self.stages
-        )
+        """Return True if pending has different settings or missing stages."""
+        return self.params != pending.params or self.stages != pending.stages
 
 
 @dataclass
 class _Latest[T]:
-    stage: TwoToneStage
-    key: object = None
+    params: TwoToneDetectorParams | None = None
     value: T | None = None
 
     def read(self, params: TwoToneDetectorParams) -> T | None:
-        return self.value if self.key == _key(self.stage, params) else None
+        return self.value if self.params == params else None
 
     def update(self, params: TwoToneDetectorParams, value: T | None) -> None:
         if value is not None:
-            self.key, self.value = _key(self.stage, params), value
+            self.params, self.value = params, value
 
 
 @dataclass
 class TwoTonePreviewCache:
-    """Owner-loop store of the most recent delivered value of each stage.
+    """Owner-loop store of the most recent delivered values.
 
-    Keys exclude selection and tool state. Retain old values for the pending
-    backdrop, but count only matching keys toward readiness or current points.
+    Only the complete committed settings determine freshness here. The analysis
+    cache owns reuse across different settings. Retain stale backgrounds only
+    for the pending backdrop.
     """
 
-    _signal: _Latest[TwoToneSignal] = field(
-        init=False, default_factory=lambda: _Latest("signal")
-    )
-    _scan: _Latest[Source2Scan] = field(
-        init=False, default_factory=lambda: _Latest("scan")
-    )
-    _source1: _Latest[SourceDetection] = field(
-        init=False, default_factory=lambda: _Latest("source1")
-    )
-    _source2: _Latest[SourceDetection] = field(
-        init=False, default_factory=lambda: _Latest("source2")
-    )
-    _merged: _Latest[TwoToneDetection] = field(
-        init=False, default_factory=lambda: _Latest("merged")
-    )
+    _signal: _Latest[TwoToneSignal] = field(init=False, default_factory=_Latest)
+    _scan: _Latest[Source2Scan] = field(init=False, default_factory=_Latest)
+    _source1: _Latest[SourceDetection] = field(init=False, default_factory=_Latest)
+    _source2: _Latest[SourceDetection] = field(init=False, default_factory=_Latest)
+    _merged: _Latest[TwoToneDetection] = field(init=False, default_factory=_Latest)
 
     def current(self, params: TwoToneDetectorParams) -> TwoTonePreviewResults:
         """Read the delivered outputs that still match the given parameters."""
+        merged = self._merged.read(params)
+        if merged is not None:
+            # Later standalone requests may have overwritten the latest background.
+            return TwoTonePreviewResults(
+                signal=merged.signal,
+                scan=merged.scan,
+                source1=merged.source1,
+                source2=merged.source2,
+                merged=merged,
+            )
         return TwoTonePreviewResults(
             signal=self._signal.read(params),
             scan=self._scan.read(params),
             source1=self._source1.read(params),
             source2=self._source2.read(params),
-            merged=self._merged.read(params),
         )
 
     def previous_background(self) -> tuple[TwoToneSignal | None, Source2Scan | None]:
@@ -148,16 +132,8 @@ class TwoTonePreviewCache:
     ) -> None:
         """Store a non-superseded worker delivery without evicting unrelated outputs."""
         merged = result.merged
-        if merged is not None:
-            result = TwoTonePreviewResults(
-                signal=merged.signal,
-                scan=merged.scan,
-                source1=merged.source1,
-                source2=replace(merged.source2, points=merged.source2_candidates),
-                merged=merged,
-            )
-        self._signal.update(params, result.signal)
-        self._scan.update(params, result.scan)
+        self._signal.update(params, merged.signal if merged else result.signal)
+        self._scan.update(params, merged.scan if merged else result.scan)
         self._source1.update(params, result.source1)
         self._source2.update(params, result.source2)
         self._merged.update(params, result.merged)

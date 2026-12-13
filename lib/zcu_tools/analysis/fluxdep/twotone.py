@@ -246,7 +246,28 @@ def project_twotone_pick(
     hidden points and erased cells. Invalid inputs or state raise ValueError.
     """
     _validate_state(inputs, state)
-    detection = detect_twotone(inputs, state.params)
+    return project_twotone_detection(detect_twotone(inputs, state.params), state)
+
+
+def project_twotone_detection(
+    detection: TwoToneDetection, state: TwoTonePickState
+) -> TwoTonePickView:
+    """Filter an existing full-spectrum detection without recomputing it.
+
+    Pass the output of detect_twotone for the same spectrum and settings as
+    state. State supplies the selection: a device-by-frequency boolean mask
+    where True keeps a cell. Differing parameters, mask shape or mask dtype
+    raise ValueError. Return a view with a copy of state, the given detection,
+    selected points in ascending native device order, and the counts of hidden
+    points and erased cells. An empty selection returns empty point arrays.
+    """
+    if detection.params != state.params:
+        raise ValueError("detection must use the committed picker parameters")
+    if (
+        state.mask.shape != detection.signal.z_magnitude.shape
+        or state.mask.dtype != np.bool_
+    ):
+        raise ValueError("mask must match the detection's boolean selection shape")
     result = _selected_points(detection, state.mask)
     return TwoTonePickView(
         state=deepcopy(state),

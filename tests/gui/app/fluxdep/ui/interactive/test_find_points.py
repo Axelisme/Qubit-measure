@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
-from dataclasses import dataclass, replace
+from collections.abc import Iterator
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -26,45 +26,18 @@ from zcu_tools.gui.app.fluxdep.interactive import TwoTonePickContext
 from zcu_tools.gui.app.fluxdep.state import spectrum_version_key
 from zcu_tools.gui.app.fluxdep.twotone import TwoTonePickPlugin
 from zcu_tools.gui.app.fluxdep.ui.interactive._twotone_preview import (
-    TwoTonePreviewRequest,
     TwoTonePreviewResults,
 )
 from zcu_tools.gui.app.fluxdep.ui.interactive.find_points import FindPointsWidget
 from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputError
 from zcu_tools.gui.session.adapters.manual_owner_scheduler import ManualOwnerScheduler
 
-from tests.gui._qt_waits import qt_until
 from tests.gui._user_input import ComponentDriver
 from tests.gui.app.fluxdep._window import picker_button, picker_control
-
-
-@dataclass
-class PreviewRequest:
-    """Captured projection and its owner-loop delivery callbacks."""
-
-    compute: TwoTonePreviewRequest
-    on_done: Callable[[TwoTonePreviewResults], None]
-    on_error: Callable[[Exception], None]
-
-
-class PreviewQueue:
-    """Hold submitted preview work to control public completion order."""
-
-    def __init__(self) -> None:
-        self.requests: list[PreviewRequest] = []
-
-    def submit(
-        self,
-        compute: TwoTonePreviewRequest,
-        on_done: Callable[[TwoTonePreviewResults], None],
-        on_error: Callable[[Exception], None],
-    ) -> None:
-        self.requests.append(PreviewRequest(compute, on_done, on_error))
-
-
-def wait_for_requests(queue: PreviewQueue, count: int) -> None:
-    # The mounted widget's pending debounce submits to this injected preview queue.
-    qt_until(lambda: len(queue.requests) >= count, label="preview submission")
+from tests.gui.app.fluxdep.ui.interactive._preview_queue import (
+    PreviewQueue,
+    wait_for_requests,
+)
 
 
 @pytest.fixture
@@ -146,14 +119,17 @@ def test_switching_pages_fills_only_missing_stages(
     context = ctrl.interactive.current_twotone_pick()
     assert context is not None
 
-    def deliver(stages: set[str]) -> None:
+    def deliver(stages: set[str]) -> TwoTonePreviewResults:
         assert len(preview_clock) == 1
         count = len(queue.requests)
         preview_clock.pop().timeout.emit()
         assert len(queue.requests) == count + 1
         request = queue.requests[-1]
         assert request.compute.stages == stages
-        request.on_done(request.compute())
+        assert request.compute.params == context.session.snapshot().params
+        result = request.compute()
+        request.on_done(result)
+        return result
 
     deliver({"merged"})
     select_detection_tab(widget, "Signal")
@@ -165,11 +141,12 @@ def test_switching_pages_fills_only_missing_stages(
     assert not preview_clock
 
     picker_button(widget, "signal_background_z").click()
-    deliver({"signal"})
+    signal = deliver({"signal"}).signal
     picker_button(widget, "signal_background_s").click()
-    deliver({"scan"})
+    scan = deliver({"scan"}).scan
     select_detection_tab(widget, "Source 2")
-    deliver({"source2"})
+    source2 = deliver({"source2"}).source2
+    assert signal is not None and scan is not None and source2 is not None
     select_detection_tab(widget, "Source 1")
     deliver({"source1"})
     select_detection_tab(widget, "Source 2")
@@ -180,6 +157,16 @@ def test_switching_pages_fills_only_missing_stages(
     select_detection_tab(widget, "Display")
     deliver({"merged"})
     assert not preview_clock
+
+    # A merge edit needs fresh page delivery, not new source-2 work.
+    context.plugin.set_settings.execute(
+        context.session, replace(changed, merge=replace(changed.merge, extent_traces=3))
+    )
+    select_detection_tab(widget, "Source 2")
+    refreshed = deliver({"signal", "scan", "source2"})
+    assert refreshed.signal is signal and refreshed.scan is scan
+    assert refreshed.source2 is source2
+    assert picker_button(widget, "finish").isEnabled()
 
 
 def test_parameter_action_stays_pending_until_the_worker_delivers(presented) -> None:
@@ -253,25 +240,27 @@ def test_window_and_slope_display_rounding_does_not_change_committed_values(
 def test_pending_source_reset_does_not_override_newer_intent(
     presented, interruption: str, tmp_path: Path
 ) -> None:
-    widget, queue, _ = presented
+    widget, queue, ctrl = presented
+    context = ctrl.interactive.current_twotone_pick()
+    assert context is not None
+    # Start with non-default settings so Reset cannot use the initial merge.
+    params = context.session.snapshot().params
+    context.plugin.set_settings.execute(
+        context.session, replace(params, source1=PeakSourceParams(nfa=2))
+    )
     widget.resize(1100, 700)
     widget.show()
     picker = ComponentDriver(widget)
     upper = "fluxdep.picker.gray_upper"
 
-    def deliver(count: int) -> None:
-        wait_for_requests(queue, count)
-        request = queue.requests[count - 1]
-        request.on_done(request.compute())
-
-    deliver(1)
+    _settle(queue, 1)
     picker.screenshot(tmp_path / "01-initial.png")
     picker.enter_text(value="9", object_name=upper)
     picker.screenshot(tmp_path / "02-custom-gray.png")
     picker.select_tab("Source 1")
     picker.screenshot(tmp_path / "03-source-before-threshold.png")
     picker.enter_text(value="6", object_name="fluxdep.picker.source1_threshold")
-    deliver(2)
+    _settle(queue, 2)
     picker.screenshot(tmp_path / "04-changed-threshold.png")
     picker.click("Reset source 1")
     wait_for_requests(queue, 3)
@@ -282,7 +271,7 @@ def test_pending_source_reset_does_not_override_newer_intent(
     if interruption == "undo":
         picker.click("Undo (Ctrl+Z)")
         picker.screenshot(tmp_path / "06-undone-before-delivery.png")
-        deliver(3)  # Stale Reset delivery must not replace the cached undone stage.
+        _settle(queue, 3)  # A superseded Reset must not replace the restored stage.
         assert (
             picker.text_input(object_name="fluxdep.picker.source1_threshold").text
             == "6"
@@ -293,10 +282,8 @@ def test_pending_source_reset_does_not_override_newer_intent(
         expected = "10"
         picker.enter_text(value=expected, object_name=upper)
         picker.screenshot(tmp_path / "08-new-gray-before-delivery.png")
-        deliver(3)  # Display already has a merged result for the reset settings.
-    else:
-        deliver(4)
-
+        _settle(queue, 3)  # The source-only delivery was superseded by Display.
+    _settle(queue, 4)
     picker.screenshot(tmp_path / "09-settled.png")
     assert picker.observe("Finish").enabled
     assert picker.text_input(object_name=upper).text == expected
@@ -323,7 +310,7 @@ def test_nfa_edit_updates_threshold_and_undo_restores_both(presented) -> None:
     wait_for_requests(queue, 2)
     pending = queue.requests[1]
     assert context.session.snapshot().params.source1.nfa == 10.0
-    assert pending.compute.stages == {"source1"}
+    assert pending.compute.stages == {"signal", "source1"}
     assert not picker_button(widget, "finish").isEnabled()
     pending.on_done(pending.compute())
 
@@ -331,7 +318,7 @@ def test_nfa_edit_updates_threshold_and_undo_restores_both(presented) -> None:
     assert float(threshold.text()) == pytest.approx(2.61613767, abs=1e-6)
     picker_button(widget, "undo").click()
     _settle(queue, 3)
-    assert queue.requests[2].compute.stages == {"source1"}
+    assert queue.requests[2].compute.stages == {"signal", "source1"}
     assert float(nfa.text()) == 0.0
     assert threshold.text() == initial_threshold
 
@@ -553,6 +540,65 @@ def _settle(queue: PreviewQueue, count: int) -> None:
 
 def _markers(picker: ComponentDriver) -> int:
     return picker.plot_marker_count(object_name=_SPECTRUM)
+
+
+def test_display_undo_restores_histogram_before_pending_merge_returns(
+    shown_brush: tuple[ComponentDriver, PreviewQueue], tmp_path: Path
+) -> None:
+    picker, queue = shown_brush
+
+    def histogram_height() -> float:
+        return next(ax.ylim[1] for ax in picker.plots().axes if ax.ylabel == "Cells")
+
+    original_height = histogram_height()
+    original_markers = _markers(picker)
+    assert original_height > 10 and original_markers > 0
+    picker.screenshot(tmp_path / "01-display-original.png")
+    picker.select_tab("Signal")
+    picker.screenshot(tmp_path / "02-signal-original.png")
+    picker.enter_text(value="35", object_name=_PICKER + "sg_window_mhz")
+    _settle(queue, 2)
+    picker.screenshot(tmp_path / "03-signal-edited.png")
+    picker.select_tab("Display")
+    wait_for_requests(queue, 3)
+    picker.screenshot(tmp_path / "04-merge-outstanding.png")
+    assert not picker.observe("Finish").enabled
+    assert _markers(picker) == 0
+
+    picker.click("Undo (Ctrl+Z)")
+    picker.screenshot(tmp_path / "05-display-after-undo.png")
+    assert picker.observe("Finish").enabled
+    assert histogram_height() == original_height
+    assert _markers(picker) == original_markers
+
+
+def test_source2_threshold_and_nfa_wait_for_the_new_slope_result(
+    shown_brush: tuple[ComponentDriver, PreviewQueue], tmp_path: Path
+) -> None:
+    picker, queue = shown_brush
+    nfa = _PICKER + "source2_nfa"
+    threshold = _PICKER + "source2_threshold"
+    picker.select_tab("Source 2")
+    picker.screenshot(tmp_path / "01-source2-original.png")
+    assert picker.observe(object_name=nfa).enabled
+    assert picker.observe(object_name=threshold).enabled
+    original_nfa = picker.text_input(object_name=nfa).text
+    original_threshold = float(picker.text_input(object_name=threshold).text)
+
+    picker.enter_text(value="10", object_name=_PICKER + "max_slope_mhz_per_trace")
+    wait_for_requests(queue, 2)
+    picker.screenshot(tmp_path / "02-slope-changed-worker-pending.png")
+    assert not picker.observe(object_name=nfa).enabled
+    assert not picker.observe(object_name=threshold).enabled
+    assert not picker.observe("Finish").enabled
+
+    _settle(queue, 2)
+    picker.screenshot(tmp_path / "03-source2-with-new-tests.png")
+    assert picker.observe(object_name=nfa).enabled
+    assert picker.observe(object_name=threshold).enabled
+    assert picker.text_input(object_name=nfa).text == original_nfa
+    assert float(picker.text_input(object_name=threshold).text) < original_threshold
+    assert picker.observe("Finish").enabled
 
 
 def test_brush_refilters_current_points_without_a_preview_request(

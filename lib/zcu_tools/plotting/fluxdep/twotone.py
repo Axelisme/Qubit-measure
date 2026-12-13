@@ -90,8 +90,13 @@ def default_background_range(
     values = twotone_background(
         inputs, signal, signal=detection.signal, scan=detection.scan
     )
-    source = {"mag": None, "z": detection.source1, "S": detection.source2}[signal]
-    return background_range(values, source)
+    return background_range(values, _background_source(detection, signal))
+
+
+def _background_source(
+    detection: TwoToneDetection, kind: TwoToneBackground
+) -> SourceDetection | None:
+    return {"mag": None, "z": detection.source1, "S": detection.source2}[kind]
 
 
 def background_range(
@@ -262,10 +267,8 @@ class TwoTonePickPlot:
         values = twotone_background(
             self._inputs, display.signal, signal=detection.signal, scan=detection.scan
         )
-        source = {"mag": None, "z": detection.source1, "S": detection.source2}[
-            display.signal
-        ]
         if display.value_range is None:
+            source = _background_source(detection, display.signal)
             display = replace(display, value_range=background_range(values, source))
         self.show_page(
             replace(state, mask=selection),

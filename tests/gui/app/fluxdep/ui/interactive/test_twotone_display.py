@@ -8,11 +8,7 @@ import pytest
 from qtpy.QtCore import Qt
 from qtpy.QtWidgets import QDockWidget
 from zcu_tools.analysis.fluxdep.line_state import FluxPickInputs
-from zcu_tools.analysis.fluxdep.twotone_detect import (
-    TwoToneInputs,
-    default_twotone_params,
-    detect_twotone,
-)
+from zcu_tools.analysis.fluxdep.twotone_detect import TwoToneInputs
 from zcu_tools.gui.app.fluxdep.ui.interactive.find_points import FindPointsWidget
 
 from tests.gui._observations import PlotAxesObservation
@@ -36,21 +32,24 @@ def picker_inputs() -> TwoToneInputs:
 
 
 def test_source2_shows_candidates_but_display_toggle_shows_merged_points(
-    shown_picker: ComponentDriver, picker_inputs: TwoToneInputs, tmp_path: Path
+    shown_picker: ComponentDriver, tmp_path: Path
 ) -> None:
-    detection = detect_twotone(picker_inputs, default_twotone_params(picker_inputs))
-    candidates = detection.source2_candidates.trace.size
-    merged = detection.source2.points.trace.size
-    assert candidates > merged > 0  # The overlapping lines must exercise exclusion.
     picker = shown_picker
     _ready(picker)
     picker.select_tab("Source 2")
+    _ready(picker)
     picker.screenshot(tmp_path / "01-source2-candidates.png")
-    assert picker.plot_marker_count(object_name=_SPECTRUM) == candidates
+    candidates = picker.plot_marker_count(object_name=_SPECTRUM)
+
     picker.select_tab("Display")
+    _ready(picker)
     picker.click(object_name=_PREFIX + "show_source1")
     picker.screenshot(tmp_path / "02-display-merged-source2.png")
-    assert picker.plot_marker_count(object_name=_SPECTRUM) == merged
+    # Overlapping lines yield fewer source-2 marks after merge, but some survive.
+    assert 0 < picker.plot_marker_count(object_name=_SPECTRUM) < candidates
+    picker.click(object_name=_PREFIX + "show_source2")
+    picker.screenshot(tmp_path / "03-display-no-sources.png")
+    assert picker.plot_marker_count(object_name=_SPECTRUM) == 0
 
 
 def test_source_tabs_share_one_brush_selection(

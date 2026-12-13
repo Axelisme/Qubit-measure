@@ -24,13 +24,13 @@ from zcu_tools.analysis.fluxdep.stroke import (
     apply_mask_stroke,
 )
 from zcu_tools.analysis.fluxdep.twotone import (
-    TwoTonePickResult,
     TwoTonePickView,
     analyze_twotone_pick,
-    filter_twotone_source_points,
+    project_twotone_detection,
 )
 from zcu_tools.analysis.fluxdep.twotone_detect import (
     SourceDetection,
+    SourcePoints,
     TwoToneDetectorParams,
     frequency_step_mhz,
 )
@@ -531,21 +531,7 @@ class FindPointsWidget(QtWidgets.QWidget):
         detection = self._preview.current(state.params).merged
         if detection is None:
             return None
-        first = filter_twotone_source_points(detection.source1.points, state.mask)
-        second = filter_twotone_source_points(detection.source2.points, state.mask)
-        devices, frequencies = (
-            np.concatenate(values) for values in zip(first, second, strict=True)
-        )
-        order = np.argsort(devices, kind="stable")
-        return deepcopy(
-            TwoTonePickView(
-                state=state,
-                result=TwoTonePickResult(devices[order], frequencies[order]),
-                detection=detection,
-                hidden_points=int(detection.points[0].size - devices.size),
-                erased_cells=int(state.mask.size - np.count_nonzero(state.mask)),
-            )
-        )
+        return project_twotone_detection(deepcopy(detection), state)
 
     def _scroll(self, event: MouseEvent) -> None:
         if not self._input_open() or self._point(event) is None:
@@ -830,12 +816,15 @@ class FindPointsWidget(QtWidgets.QWidget):
             self._set_status("Calculating…")
         else:
             state = self._observed
-            sources = self._page_sources(self._preview.current(state.params))
+            current = self._preview.current(state.params)
+            sources = self._page_sources(current)
+            point_sets = self._page_points(current, *sources)
             erased = int(state.mask.size - np.count_nonzero(state.mask))
             parts, kept, hidden = [], 0, 0
-            for number, source in enumerate(sources, start=1):
-                if source is not None:
-                    points = source.points
+            for number, (source, points) in enumerate(
+                zip(sources, point_sets, strict=True), start=1
+            ):
+                if source is not None and points is not None:
                     selected = int(
                         np.count_nonzero(state.mask[points.trace, points.freq_index])
                     )
@@ -858,20 +847,19 @@ class FindPointsWidget(QtWidgets.QWidget):
         state = self._observed
         current = self._preview.current(state.params)
         values = self._background(display.signal, current)
-        if values is None:
+        if values is None and not self._ready:
             signal, scan = self._preview.previous_background()
             values = self._background(
                 display.signal, TwoTonePreviewResults(signal=signal, scan=scan)
             )
-        first, second = self._page_sources(current) if self._ready else (None, None)
+        points = (
+            self._page_points(current, *self._page_sources(current))
+            if self._ready
+            else (None, None)
+        )
         if self._tentative_mask is not None:
             state = replace(state, mask=self._tentative_mask)
-        self._plot.show_page(
-            state,
-            display,
-            values,
-            (first.points if first else None, second.points if second else None),
-        )
+        self._plot.show_page(state, display, values, points)
         self._render_cursor()
 
     def _background(
@@ -901,6 +889,17 @@ class FindPointsWidget(QtWidgets.QWidget):
                 return None, current.source2
             case _:
                 return None, None
+
+    def _page_points(
+        self,
+        current: TwoTonePreviewResults,
+        first: SourceDetection | None,
+        second: SourceDetection | None,
+    ) -> tuple[SourcePoints | None, SourcePoints | None]:
+        second_points = second.points if second else None
+        if self._tab() == DetectionTab.SOURCE2:
+            second_points = current.source2_candidates
+        return first.points if first else None, second_points
 
     def _tab(self) -> DetectionTab:
         return DetectionTab(self._tabs.currentIndex())

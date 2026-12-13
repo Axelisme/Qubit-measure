@@ -265,10 +265,10 @@ class TwoToneParameterFields:
             self._change_nfa(source, exponent_to_nfa(exponent, result.tests))
 
     def set_threshold(self, source: _Source, threshold: float) -> None:
-        """Submit a noise-unit threshold for source 1 or 2 using its last test count.
+        """Submit a noise-unit threshold using the visible source's current test count.
 
-        Do nothing before the first detection. Raise ValueError if the
-        threshold cannot be represented as that source's NFA.
+        Do nothing without a current result for that source. Raise ValueError
+        if the threshold cannot be represented as that source's NFA.
         """
         result = self._source_detection(source)
         if result is not None:
@@ -310,10 +310,11 @@ class TwoToneParameterFields:
     ) -> None:
         """Restore the visible form from committed settings and available stages.
 
-        Keep other tabs' derived fields intact, and use the visible source's last
-        test count to convert edits while a newer result is pending.
+        Keep other tabs' derived fields intact. Disable NFA and threshold edits
+        while the visible source has no result for the committed settings.
         """
         self._params = params
+        self._sources.clear()
         match group:
             case "signal":
                 signal = preview.signal
@@ -352,12 +353,11 @@ class TwoToneParameterFields:
         self._set_field("max_slope_mhz_per_trace", slope, significant_digits=6)
         self._set_field("clip", params.clip)
 
-    def _project_peaks(self, source: _Source, current: SourceDetection | None) -> None:
-        if current is not None:
-            self._sources[source] = current
+    def _project_peaks(self, source: _Source, result: SourceDetection | None) -> None:
+        if result is not None:
+            self._sources[source] = result
         key = f"source{source}"
         peaks = self._peaks(source)
-        result = self._source_detection(source)
         exponent = nfa_to_exponent(peaks.nfa)
         min_x, max_x = nfa_exponent_bounds(result.tests if result is not None else 0)
         # Round-trip the bounds; rounding a displayed endpoint could put it outside.
