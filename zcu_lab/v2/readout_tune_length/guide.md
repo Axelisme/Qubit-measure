@@ -47,8 +47,13 @@ single-read variance that comes from the qubit state. A long window usually
 raises R and lowers λ, so r² peaks in between.
 
 The points are not connected. A cell whose score fails stays blank in both
-panels and is never picked. The plots have no error bars, because the 56 sums
-saved per cell hold first and second moments only.
+panels and is never picked.
+
+Each cell saves a block count and first- and second-moment sums of normalized
+IQ, 56 values in all. Run estimates one IQ mean and RMS distance from up to the
+first four five-read blocks of the first cell in the first round. It uses that
+mean and scale for every cell and round without saving them. The plots have no
+error bars: these sums give r², λ and R but not their sampling errors.
 
 Run shows the data only. Analyze and Load smooth log r² over five neighboring
 cells and pick the highest smoothed cell. The smoothing only chooses the cell,

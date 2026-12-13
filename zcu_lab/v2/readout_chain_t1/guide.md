@@ -29,10 +29,13 @@ between read pairs is the same. With a shorter post_delay, the gap after every
 eighth read pair is longer by the difference; the fit assumes equal gaps and
 does not model it.
 
-Run saves 49 IQ moment sums per wait point, plus the number of blocks and the
-number of adjacent block pairs. It does not save single shots. The sums are
-products of IQ values up to fourth order, within a read pair and between
-adjacent pairs. They need no calibrated IQ centers.
+Run saves 49 moment sums of normalized IQ per wait point, plus the number of
+blocks and the number of adjacent block pairs. Before summing, Run subtracts
+the mean IQ of the first 16 reads and divides by their RMS distance from that
+mean. The same mean and scale apply at every wait and in every round. The sums
+include products up to fourth order, within and between read pairs. Run saves
+neither individual reads nor the reference mean and scale. It needs no external
+IQ calibration.
 
 The defaults are Reps 1000 and Rounds 10. Start the wait at 0 and set Stop to
 about 1.5 times the expected T1. Analyze needs at least three positive, evenly
@@ -49,8 +52,9 @@ by block counts. `r(τ)` is a correlation, not an excited-state population.
 During Run the dots have no error bars, because their sampling error needs the
 fitted model.
 
-Analyze, also after Load, uses the saved IQ sums rather than fitting the
-plotted dots. The model is a Markov chain over g, e and, if needed, f.
+Analyze uses the saved moment sums of normalized IQ rather than fitting the
+plotted dots, including after Load. The model is a Markov chain over g, e and,
+if needed, f.
 
 - During a wait the qubit relaxes toward its thermal populations. The rates
   satisfy detailed balance with those populations. Every pair of states can
@@ -171,8 +175,10 @@ in their description. A captured bias also gives a T1 sample record. When T1
 has only an upper limit, the record keeps the point estimate in `t1_us` and
 the limit in `t1_upper95_us`; filter on `t1_upper95_us` to drop such points. The
 `readout_chain_t1` MCP recipe runs the same experiment and returns the same
-results and statuses. The shared GUI steps are in
-[`zcu_lab/v2/operator-workflow.md`](../operator-workflow.md).
+results and statuses. The reported IQ centers are relative to the run's
+reference mean. The centers and the per-axis noise width use the run's reference
+RMS distance as their unit. Do not compare these values across runs. The shared
+GUI steps are in [`zcu_lab/v2/operator-workflow.md`](../operator-workflow.md).
 
 ## Known limits
 

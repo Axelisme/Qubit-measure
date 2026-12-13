@@ -51,8 +51,11 @@ single-read variance that comes from the qubit state.
 The points are not connected. A cell whose score fails, for example when the
 fitted λ falls outside 0 to 1, stays blank in both panels and is never picked.
 
-The plots have no error bars. Each cell saves 56 IQ sums that hold first and
-second moments only. They give r², λ and R, but not their sampling errors.
+Each cell saves a block count and first- and second-moment sums of normalized
+IQ, 56 values in all. Run estimates one IQ mean and RMS distance from up to the
+first four five-read blocks of the first cell in the first round. It uses that
+mean and scale for every cell and round without saving them. The plots have no
+error bars: these sums give r², λ and R but not their sampling errors.
 
 Run shows the data only. Analyze and Load recompute the points from the saved
 sums and pick a cell. The pick smooths log r² over five neighboring cells with
