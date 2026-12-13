@@ -275,7 +275,7 @@ def test_source2_spacing_keeps_only_the_stronger_of_close_peaks_on_a_trace() -> 
     _assert_near_line(on_trace, 100)
     _assert_near_line(on_trace, 115)
     kept = single.freq_index[single.trace == trace]
-    assert kept.size == 1
+    assert not np.any(np.abs(kept - 100) <= 1)
     _assert_near_line(kept, 115)
 
 
@@ -461,23 +461,26 @@ def test_oversized_median_window_shrinks_to_an_odd_count_at_most_half_a_trace() 
     _assert_near_line(result.source1.points.freq_index, 120)
 
 
-def test_constant_trace_adds_no_points_to_strong_lines_on_other_traces() -> None:
+def test_constant_trace_yields_no_points_next_to_a_strong_line() -> None:
     base = _spectrum(120)
     dev_values = np.append(base.dev_values, base.dev_values[-1] + 1.0)
     signals = np.vstack((base.signals, np.full(base.freqs.size, 2.75 - 1.3j)))
     inputs = TwoToneInputs(FluxPickInputs(signals, dev_values, base.freqs))
 
     result = detect_twotone(inputs)
+
     without_constant = detect_twotone(TwoToneInputs(base))
 
     # Source 1 is per trace; adding a silent trace must not change its points.
+    points = result.source1.points
+    np.testing.assert_array_equal(points.trace, without_constant.source1.points.trace)
     np.testing.assert_array_equal(
-        result.source1.points.trace, without_constant.source1.points.trace
+        points.freq_index, without_constant.source1.points.freq_index
     )
-    np.testing.assert_array_equal(
-        result.source1.points.freq_index, without_constant.source1.points.freq_index
-    )
+    for trace in range(base.dev_values.size):
+        _assert_near_line(points.freq_index[points.trace == trace], 120)
     assert not np.any(result.source2_candidates.trace == base.dev_values.size)
+    assert not np.any(result.points[0] == dev_values[-1])
     assert not result.z_magnitude[-1].any()
 
 

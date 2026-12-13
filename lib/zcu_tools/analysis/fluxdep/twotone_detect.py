@@ -1,17 +1,14 @@
 """Find TwoTone resonance points in a device-by-frequency IQ spectrum.
 
-Quadratic Savitzky–Golay smoothing suppresses noise faster than a line; a
-truncated running median removes baselines slower than a line without padding
-the band edges. Per-trace whitening estimates the IQ noise ellipse from lagged
-differences, assuming noise a median window apart is nearly uncorrelated.
-The densest IQ neighborhood estimates the background E, assuming background
-samples dominate a trace. A broad line can fill a trace and leave no samples
-for the refinement; in that case E keeps its first neighborhood estimate.
-The resulting z stays complex until peak scoring. A zero-width principal
-axis stays unscaled so that roundoff is not amplified. A constant trace
-contributes no points.
-See docs/discussions/2026-12-08-twotone-line-signal-complex.md and
-2026-12-08-twotone-coherent-average-spectrum.md for the IQ model and band-pass.
+Per-trace zero-phase AR(2) whitening reduces noise correlation along
+frequency without adding phase delay. Quadratic Savitzky–Golay smoothing
+stabilizes line shapes, then a truncated running median removes slow
+baselines. Per-trace IQ whitening uses trimmed lagged differences to
+equalize the noise axes and set the complex noise power to one. Neither
+whitening step borrows estimates from neighboring traces, and there is no
+further IQ offset subtraction. The resulting z stays complex until peak
+scoring. A zero-width axis stays unscaled to avoid amplifying roundoff.
+A constant trace contributes no points.
 
 Source 1 scores per-trace peaks of |z|. Under the whitened Gaussian noise
 model, |z| has tail exp(-height**2), so the expected number of false alarms

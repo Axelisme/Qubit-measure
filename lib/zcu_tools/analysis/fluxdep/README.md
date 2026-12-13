@@ -87,7 +87,16 @@ Source 2 smooths the complex signal along frequency to accumulate weak lines. Se
 
 Reuse `TwoToneInputs` when changing settings. Edits to source 1, source-2 peak criteria or merge rules reuse the scan. Only changes to the effective processing windows, Gaussian σ, clip or slope cap invalidate it.
 
-Whitening leaves an IQ axis with zero noise width unscaled. A purely real spectrum can still yield points. A constant trace yields none. Source 2 yields no points if the interior Gaussian noise power is zero or no S noise floor can be estimated. A median window below three bins after shrinking, or frequency edges that leave no interior, gives both sources zero tests and no points.
+Preprocessing runs four steps in order:
+
+1. Apply zero-phase AR(2) whitening along frequency to reduce noise correlation without adding phase delay. A trace with no positive finite long-lag power skips this step.
+2. Smooth I and Q separately with a quadratic Savitzky–Golay filter to stabilize peak shape.
+3. Subtract a truncated running median from each axis to remove slow baselines.
+4. Whiten each trace in IQ using trimmed lagged differences to correct unequal axes and set the complex noise power to one. This step leaves a zero-width axis unscaled, so a purely real spectrum can still yield points.
+
+Neither whitening step pools estimates across traces. There is no final IQ background offset to subtract. A constant trace yields no points.
+
+Source 2 yields no points if the interior Gaussian noise power is zero or no S noise floor can be estimated. A median window below three bins after shrinking, or frequency edges that leave no interior, gives both sources zero tests and no points.
 
 Explicit SG or median widths that round to fewer than three bins raise `ValueError` with both bin counts before shrinking. Gaussian σ must be finite and positive. When there is a searchable interior, the Gaussian kernel half-width, `floor(3 × σ in bins)`, must be smaller than the frequency point count so kernel allocation is bounded by spectrum size.
 
