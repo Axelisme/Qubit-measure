@@ -1341,8 +1341,11 @@ out `--update-index` so a mismatch stops the producer:
 
 ```bash
 uv run --directory "$PWD" --no-sync -- python -m tools.family_pareto_scenarios \
-  --scenario feature_single_shaped_long --scene-cache /absolute/empty-scene-cache
+  --scenario idle_coherence --scene-cache /absolute/empty-scene-cache
 ```
+
+See the [scene pin exceptions](data/family_pareto/README.md#數值與容器契約)
+before cold-checking another library row.
 
 To publish a new library row, point `--scene-cache` explicitly at
 `$PWD/tools/data/family_pareto/scenes/v1-physical-v3` and use

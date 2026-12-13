@@ -195,4 +195,10 @@ Tests reference producer 的 `--scenario NAME` 在明確清單中要求恰好一
 它不讀 metadata、不靠名稱清單選 solver，也不在失敗後換 solver。
 參考解準備與 cache-only 讀取的分工見 [tests README](../../../tests/README.md#evolution-精度矩陣) 與 [ADR-0078](../../../docs/adr/0078-evolution-module-boundary.md)。
 
+`feature_single_shaped_long`、`feature_single_shaped_phase_order` 與 `feature_period_table_band_reuse` 的入庫 pin 保留刪除 `gate_cache` 前的 `expected_families` 與 `expected_routes`。
+用空目錄做 cold check 時，這三列的 `physical_sha256` 與 `oracle_sha256` 仍相同，但 `metadata_sha256` 不符，producer 會報 `scene hash mismatch`。
+預設 Pareto 直接讀入庫 pin，且只量 `ALL_FAMILIES` 列出的 family，不受舊 metadata 影響。
+`manifest_sha256` 包含 metadata digest，現在重發會讓這三列的結果無法和[既有 187 格基線](../../README.md#library-baseline)比較。
+下次這些列需要新 pin 時，再連同更新後的 metadata 一併重發。
+
 Native thread 設定會改模型的最後幾位浮點，因此改 physical hash 與 reference key。快取遺失且重建不能逐位元重現時，只能明確 `--update-index`，並重算受影響的參考解。

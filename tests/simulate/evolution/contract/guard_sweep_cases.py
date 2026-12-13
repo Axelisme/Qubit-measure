@@ -111,27 +111,50 @@ def scaled_edge_case(family: str, scale: float) -> AccuracyCase:
 def shaped_fallback_case(family: str) -> AccuracyCase:
     """Rebuild a fixed shaped fallback input for the requested family.
 
-    The two retained accuracy regressions use different baths and envelopes.
+    - `single_tone_gate`: relaxation 1.0 /ns, duration 8 ns, peak drive
+      about 0.01767766 GHz, and envelope samples [1, 1, 1].
+    - `shaped_sambe`: relaxation 0.01 /ns, duration about 36.688 ns, peak
+      drive 0.018 GHz, and envelope samples [0.8, 1, 0.8].
+
+    Peak drive is gain times the envelope peak times the norm of X
+    (0.002 GHz), without 2π. Samples are at the start, midpoint, and end.
+    Both cases target a four-subsegment split proxy of 0.00999999, leaving
+    a margin below 0.01 so rounding does not push the input past the limit.
     Each call owns a fresh source and history. Other families raise ValueError.
     """
+    split_limit = 0.01
+    split_target = split_limit * (1 - 1e-6)
+    split_subsegments = 4
+    drive_operator_norm_ghz = 0.002
     if family == "single_tone_gate":
-        gamma, duration = 1.0, 8.0
-        gain = np.sqrt(0.01 * (1 - 1e-6) * 16 / 8**3) / 0.002
+        relaxation_per_ns, duration_ns = 1.0, 8.0
+        peak_drive_ghz = np.sqrt(
+            split_target * split_subsegments**2 / (relaxation_per_ns * duration_ns**3)
+        )
         samples = np.ones(3, complex)
     elif family == "shaped_sambe":
-        gamma, v = 0.01, 0.018
-        duration = float(np.cbrt(16 * 0.00999999 / (gamma * v**2)))
-        gain = v / 0.002
+        relaxation_per_ns, peak_drive_ghz = 0.01, 0.018
+        duration_ns = float(
+            np.cbrt(
+                split_subsegments**2
+                * split_target
+                / (relaxation_per_ns * peak_drive_ghz**2)
+            )
+        )
         samples = np.array([0.8, 1, 0.8], complex)
     else:
         raise ValueError(f"no shaped fallback case for {family}")
+    gain = peak_drive_ghz / drive_operator_norm_ghz
+    dephasing_per_ns = relaxation_per_ns / 2
     model = replace(
         linear_drive_model(),
-        rates_per_ns=np.array([[0.0, gamma], [0.0, 0.0]]),
-        dephasing_per_ns=np.array([[0.0, gamma / 2], [gamma / 2, 0.0]]),
+        rates_per_ns=np.array([[0.0, relaxation_per_ns], [0.0, 0.0]]),
+        dephasing_per_ns=np.array([[0.0, dephasing_per_ns], [dephasing_per_ns, 0.0]]),
     )
-    batch = timeline(2, duration)
-    envelope = EnvelopeSpec("sampled", samples, np.array([0.0, duration / 2, duration]))
+    batch = timeline(2, duration_ns)
+    envelope = EnvelopeSpec(
+        "sampled", samples, np.array([0.0, duration_ns / 2, duration_ns])
+    )
     return AccuracyCase(
         "shaped_fallback/" + family,
         coherent_source(model),
