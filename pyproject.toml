@@ -99,7 +99,6 @@ include = ["zcu_tools", "zcu_tools.*", "zcu_lab", "zcu_lab.*", "apps", "apps.*"]
 namespaces = true
 
 [tool.setuptools.package-data]
-"zcu_tools.analysis" = ["_n90_polynomials.json"]
 "zcu_tools.plotting" = ["*.mplstyle"]
 "zcu_lab" = ["**/*.md", "**/*.png", "**/*.jpg"]
 

@@ -189,7 +189,7 @@ Two-qubit 的位置綁定、舊 point 重綁、herald reset、寫回與 RB 波�
 | `stirap_detuning` | `twotone/stirap/detuning` | Pump 與 Stokes 各自選 gauss、cosine、drag 或 arb。`pump_start_mhz/pump_stop_mhz/pump_n` 掃內層 Pump，`stokes_start_mhz/stokes_stop_mhz/stokes_n` 掃外層 Stokes。兩軸都是加到量得載波的 MHz offset。`pump_waveform_ref/stokes_waveform_ref` 選 library key 或 `Inline: cosine` 等 Form 選項，overrides 設所選波形參數。完整 Run、Analyze、Save，不提出 writeback。 |
 | `raman_gf` | `twotone/raman_gf` | `carrier_mhz` 由操作者提供；drive 接受任何受支援波形，`waveform_asset` 可指定已建立的 arbitrary envelope（sqrt(sin) 形狀需 arb）。`scan_mode` 使用 frequency、gain、frequency_gain；detuning 使用 two-photon MHz，正值使單 carrier 增加一半 detuning，gain 直接使用 DAC full-scale fraction（a.u.）。Analyze 讀保存的分類計數，只套用保存的校正。完整 Run、Analyze、Save，不提出 writeback。 |
 | `t1_cov` | `twotone/time_domain/t1_cov` | 用單 tone pulse readout 讀取 π 與掃描等待前後的 IQ。`use_reset` 選讀取前的脈衝 reset，`points` 設 Expts。回報狀態改變機率擬合的 T1 與誤差，詢問 `$qubit.t1` 寫回並保存二階矩總和。 |
-| `readout_chain_t1` | [`readout_chain_t1`](../v2/readout_chain_t1/guide.md) | 掃描雙發讀出前的等待時間，不打 qubit 脈衝。保存 N90 總和與 cycle 數。量測圖只畫相關點。分析圖用擬合模型與存檔 cycle 數估計點的誤差，並顯示 `J/dof`；`analysis` 仍回報 T1、熱布居、躍遷率及各項診斷。只接受確認的寫回候選。 |
+| `readout_chain_t1` | [`readout_chain_t1`](../v2/readout_chain_t1/guide.md) | 掃描雙發讀出前的等待時間，不打 qubit 脈衝。保存 49 個總和、區塊數與相鄰配對數。回傳與 Analyze 相同的 T1 與熱布居區間；只套用確認過的寫回候選。 |
 | `readout_tune_power` | [`readout_tune_power`](../v2/readout_tune_power/guide.md) | `gain_start`、`gain_stop` 寫到 `gain.start`、`gain.stop`（a.u.），`points` 寫到 `gain.n`。對數等距掃 DAC gain，固定 `readout_freq_mhz`、`readout_length_us`。 |
 | `readout_tune_length` | [`readout_tune_length`](../v2/readout_tune_length/guide.md) | `length_start_us`、`length_stop_us` 寫到 `length.start`、`length.stop`（µs），`points` 寫到 `length.n`。對數等距掃 ADC 窗與讀出脈衝，固定 `readout_gain`、`readout_freq_mhz`。 |
 | `readout_tune_freq` | [`readout_tune_freq`](../v2/readout_tune_freq/guide.md) | 必填 `freq_start_mhz`、`freq_stop_mhz`。固定 `readout_gain`、`readout_length_us`。 |
@@ -206,7 +206,7 @@ Two-qubit 的位置綁定、舊 point 重綁、herald reset、寫回與 RB 波�
 
 ### 讀出調參
 
-每個調參 recipe 只掃一軸。`points` 設掃描欄的 Expts，至少 31。功率、長度的端點和點數可省略，保留表單值。`reps × rounds` 設每格的塊數，省略保留表單值。`rounds` 只重複取數並合併累加。
+每個調參 recipe 只掃一軸。`points` 設掃描欄的 Expts，預設 31 點。功率、長度的端點和點數可省略，保留表單值。`reps × rounds` 設每格的塊數，省略保留表單值。`rounds` 只重複取數並合併累加。
 開跑前按 guide 設定 readout 的 post-delay，讓殘光衰減到可忽略。
 回報的 `analysis` 包含選中的 `gain`、`length` 或 `freq`，以及該格未平滑的 `r2`。
 `analysis.selection` 回報零起算的 `index`、`valid_cells`、`total_cells`，

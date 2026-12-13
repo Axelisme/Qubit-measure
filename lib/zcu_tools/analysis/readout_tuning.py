@@ -22,7 +22,7 @@ def readout_tuning_sums(iq: NDArray[np.floating]) -> NDArray[np.float64]:
     """Accumulate floating-point IQ of shape (..., blocks, 5, 2).
 
     Read order is chronological and the last axis is (I, Q). Return float64
-    (..., 56) in native IQ units: count; (I, Q) sums per read; (I², IQ, Q²)
+    (..., 56) in the caller's IQ units: count; (I, Q) sums per read; (I², IQ, Q²)
     sums per read; (I_i I_j, (I_i Q_j + Q_i I_j)/2, Q_i Q_j) sums per pair
     i < j, in lexicographic order. Add vectors elementwise to pool rounds;
     zero blocks give all zeros. Wrong shape raises ValueError and

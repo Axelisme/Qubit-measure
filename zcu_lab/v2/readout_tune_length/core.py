@@ -42,8 +42,8 @@ _LENGTH_DESCRIPTION = (
 class ReadoutTuneLengthResult:
     """Configured ADC window lengths in µs (cells,) and IQ sums (cells, 56).
 
-    Both arrays are float64. Sums follow readout_tuning_sums order, starting
-    with the completed block count; unmeasured rows are NaN.
+    Both arrays are float64. Sums of normalized IQ follow readout_tuning_sums
+    order, starting with the completed block count; unmeasured rows are NaN.
     """
 
     lengths: NDArray[np.float64]
@@ -81,7 +81,7 @@ class ReadoutTuneLengthCfg(ConfigBase):
             label="Length",
             unit="µs",
             description=(
-                "Set positive endpoints and at least 31 logarithmically spaced points. "
+                "Set positive endpoints for the logarithmic sweep. "
                 f"{_LENGTH_DESCRIPTION}"
             ),
         ),
@@ -124,8 +124,6 @@ class ReadoutTuneLengthCfg(ConfigBase):
     def _validate_length_sweep(cls, sweep: SweepCfg) -> SweepCfg:
         if sweep.start <= 0 or sweep.stop <= 0:
             raise ValueError("Length sweep endpoints must be positive.")
-        if sweep.expts < 31:
-            raise ValueError("Readout tuning requires at least 31 length points.")
         return sweep
 
 
@@ -156,9 +154,13 @@ class ReadoutTuneLengthExp(Experiment[ReadoutTuneLengthResult, ReadoutTuneLength
 
         Compile one program per configured logarithmic window, preserving the
         nominal pulse-minus-window margin, trigger offset and post-delay. Use
-        the configured fixed gain and frequency. Round and compile errors,
-        including an attempt to resize an asset-backed waveform, propagate.
-        Cancellation retains completed sums and leaves unmeasured rows NaN.
+        the configured fixed gain and frequency. Before summing, normalize every
+        read with one reference for the whole measurement: the mean IQ and scalar
+        RMS distance to that mean from up to the first four five-read blocks
+        of the first length in its first round. A zero or nonfinite scale raises
+        ValueError. Round and compile errors, including an attempt to resize an
+        asset-backed waveform, propagate. Cancellation retains completed sums and
+        leaves unmeasured rows NaN.
         """
         lengths = np.geomspace(cfg.length.start, cfg.length.stop, cfg.length.expts)
         fig, _ = context.plots.subplots(
@@ -176,6 +178,7 @@ class ReadoutTuneLengthExp(Experiment[ReadoutTuneLengthResult, ReadoutTuneLength
         )
         update(buffer.array)
         fig.show()
+        # Keep one reducer so every length uses the first length's IQ reference.
         reducer = tuning_reducer(cfg.readout.ro_ch)
         with Schedule(buffer, scope=context.scope) as sched:
             for length, step in sched.scan("length", lengths.tolist()):
@@ -271,6 +274,9 @@ def _draw_length(
     bottom.plot(
         lengths, scores.reliability, "^", color="C4", markersize=4, label="R (SNR)"
     )
+    # Keep a lone coordinate inside the shared log axes, even at a decade tick.
+    if lengths.size == 1 and lengths[0] > 0:
+        bottom.set_xlim(lengths[0] / 2, lengths[0] * 2)
     low, high = bottom.get_ylim()
     bottom.set_ylim(min(0.0, low), max(1.0, high))
     top.legend(loc="lower left", bbox_to_anchor=(0, 1), ncols=2, borderaxespad=0)

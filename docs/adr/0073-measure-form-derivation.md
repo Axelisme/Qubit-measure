@@ -82,7 +82,7 @@ status: accepted
 
 **例子。** Mux onetone 掃描 ±10 MHz、101 點；constructive phase 掃描 −180° 到 180°、51 點。`raman_gf` 的 detuning 和 gain 由 11×10 點改為 31×31 點。受影響的雙軸掃描預設格點數約為原來的 2 到 9 倍。每點採集設定不變時，每輪逐點採集的時間按格點數增加。模擬速度按每格點比較，見 [ADR-0078〈模擬器速度目標〉](0078-evolution-module-boundary.md#模擬器速度目標)。
 
-**邊界。** 只管初值。Form 不因操作者填偶數或少於 31 點而拒絕輸入，也不重寫已存 cfg 或開著的 tab。單邊 ramp 沒有要採樣的中心，奇數只是一種方便的選法，31 點下限仍適用。CPMG pulse count、RB 的 `LogPoints` depth，以及雙 qubit 普通與 heralded RB 的 depth／seed 清單是 protocol 決定的離散序列，不在此規則內。`Range(0, 0, expts=1)` 的待填佔位維持不變。
+**邊界。** 只管初值。Form 不因操作者填偶數或少於 31 點而拒絕輸入，也不重寫已存 cfg 或開著的 tab。單邊 ramp 沒有要採樣的中心，奇數只是一種方便的選法，初值仍至少 31 點。CPMG pulse count、RB 的 `LogPoints` depth，以及雙 qubit 普通與 heralded RB 的 depth／seed 清單是 protocol 決定的離散序列，不在此規則內。`Range(0, 0, expts=1)` 的待填佔位維持不變。
 
 **依據。** 2026-11-23，使用者：「可以加一個小慣例，掃描點數建議是奇數，這樣可以包含中心點」。看到 10 點的 ramp 初值時說「10點太少了，建議至少31點」，確認多軸也逐軸適用時答「都對」，對排除 protocol 的離散序列答「A」。見[掃描初值至少 31 點、用奇數](../discussions/2026-11-23-scan-defaults-min-31-odd.md)。
 

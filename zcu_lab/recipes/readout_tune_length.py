@@ -40,7 +40,7 @@ class ReadoutTuneLengthInputs(RecipeInputs):
     )
     points: int | None | Keep = Field(
         KEEP,
-        description="Set Length › Expts (count), the number of sweep cells (at least 31). Null is invalid.",
+        description="Set Length › Expts (count), the number of sweep cells. Null is invalid.",
     )
     readout_gain: float | None | Keep = Field(
         KEEP,

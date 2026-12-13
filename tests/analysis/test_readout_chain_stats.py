@@ -1,64 +1,96 @@
-import json
-from pathlib import Path
-
 import numpy as np
 import pytest
 from numpy.typing import NDArray
-from zcu_tools.analysis.readout_chain_stats import n90_sums
+from zcu_tools.analysis import readout_chain_stats
 
 
-def _reference() -> tuple[NDArray[np.float64], NDArray[np.float64]]:
-    fixture = json.loads(Path(__file__).with_name("n90_reference.json").read_text())
-    return np.array(fixture["iq"], dtype=np.float64), np.array(
-        fixture["sums"], dtype=np.float64
-    )
+def _pair_terms(left: complex, right: complex) -> list[float]:
+    x, y = left.real, left.imag
+    u, v = right.real, right.imag
+    return [x * u + y * v, y * u - x * v, x * u - y * v, x * v + y * u]
 
 
-def test_sums_match_all_research_statistics() -> None:
-    iq, expected = _reference()
+def _reference(reads: NDArray[np.float64]) -> NDArray[np.float64]:
+    """Scalar oracle for all dimensions, resetting adjacency at each point."""
+    rows = []
+    for point in reads:
+        row = np.zeros(49)
+        previous = None
+        for cycle in point:
+            for first, second in zip(cycle[::2], cycle[1::2], strict=True):
+                a, b = complex(*first), complex(*second)
+                mean = (a + b) / 2
+                cube, fourth = mean**3, mean**4
+                row[:4] += [cube.real, cube.imag, fourth.real, fourth.imag]
+                for group, (j, k) in enumerate(((1, 1), (1, 2), (2, 1), (2, 2))):
+                    i = 4 * group
+                    row[20 + i : 24 + i] += _pair_terms(a**j, b**k)
+                    if previous is not None:
+                        row[4 + i : 8 + i] += _pair_terms(previous**j, mean**k)
+                for i, value in enumerate((a, a**2, b, b**2)):
+                    row[36 + 2 * i : 38 + 2 * i] += [value.real, value.imag]
+                row[44] += abs(a - b) ** 2
+                if previous is not None:
+                    row[45:] += _pair_terms(previous, cube)
+                previous = mean
+        rows.append(row)
+    return np.array(rows)
 
-    sums = n90_sums(iq)
 
-    assert sums.dtype == np.dtype(np.float64)
-    np.testing.assert_allclose(sums, expected, rtol=1e-12, atol=1e-12)
+def test_round_sums_match_all_scalar_terms_in_time_order() -> None:
+    reads = np.random.default_rng(13).normal(size=(2, 3, 16, 2))
+    result = readout_chain_stats.readout_chain_round_sums(reads)
+
+    assert result.sums.shape == (2, 49)
+    assert result.sums.dtype == np.float64
+    np.testing.assert_allclose(result.sums, _reference(reads), rtol=1e-13, atol=1e-13)
+    np.testing.assert_array_equal(result.block_counts, [24, 24])
+    np.testing.assert_array_equal(result.pair_counts, [23, 23])
+    assert result.block_counts.dtype == result.pair_counts.dtype == np.int64
 
 
-def test_round_sums_add_independently_at_each_waiting_point() -> None:
-    iq, expected = _reference()
-    other_iq = -2 * iq
-    points = np.stack((iq, other_iq))
-    rounds = np.split(points, [0, 1, 3], axis=-4)
+def test_adding_two_rounds_does_not_pair_the_boundary_between_them() -> None:
+    rng = np.random.default_rng(77)
+    first, second = (rng.normal(size=(2, 3, 16, 2)) for _ in range(2))
+    a = readout_chain_stats.readout_chain_round_sums(first)
+    b = readout_chain_stats.readout_chain_round_sums(second)
 
-    one_round = n90_sums(points)
-    multiple_rounds = np.sum([n90_sums(chunk) for chunk in rounds], axis=0)
-    cycle_count = sum(chunk.shape[-4] for chunk in rounds)
-
-    expected_means = np.stack((expected, n90_sums(other_iq))) / iq.shape[-4]
+    blocks = a.block_counts + b.block_counts
+    pairs = a.pair_counts + b.pair_counts
+    np.testing.assert_array_equal(blocks, [48, 48])
+    np.testing.assert_array_equal(pairs, blocks - 2)
     np.testing.assert_allclose(
-        one_round / cycle_count, expected_means, rtol=1e-12, atol=1e-12
+        a.sums + b.sums, _reference(first) + _reference(second), atol=1e-13
     )
-    np.testing.assert_allclose(multiple_rounds, one_round, rtol=1e-12, atol=1e-12)
 
 
-@pytest.mark.parametrize(
-    "shape",
-    [
-        (2, 4, 4, 2),  # Wrong segment axis, same total elements per cycle.
-        (2, 8, 1, 4),  # Wrong shot axis, same total elements per cycle.
-        (2, 16, 2),  # Missing segment axis.
-        (2, 8, 2, 1),  # Missing Q.
-        (0, 2, 8, 1, 2),  # Invalid cycle shape even when no batch points exist.
-    ],
-)
-def test_rejects_incomplete_or_incorrectly_shaped_cycles(
-    shape: tuple[int, ...],
-) -> None:
-    iq = np.zeros(shape)
-    with pytest.raises(ValueError, match=r"\(\.\.\., cycles, 8, 2, 2\)"):
-        n90_sums(iq)
+def test_rotation_leaves_hermitian_same_order_terms_and_difference_power_unchanged() -> (
+    None
+):
+    reads = np.random.default_rng(17).normal(size=(2, 3, 16, 2))
+    theta = 0.63
+    cos, sin = np.cos(theta), np.sin(theta)
+    rotated = reads @ np.array([[cos, sin], [-sin, cos]])
+    invariant = [4, 5, 16, 17, 20, 21, 32, 33, 44]
+
+    original = readout_chain_stats.readout_chain_round_sums(reads)
+    turned = readout_chain_stats.readout_chain_round_sums(rotated)
+
+    np.testing.assert_allclose(
+        turned.sums[:, invariant], original.sums[:, invariant], atol=1e-13
+    )
 
 
-def test_rejects_complex_values_in_explicit_real_iq_axes() -> None:
-    iq = np.full((1, 8, 2, 2), 1j, dtype=np.complex128)
-    # Invoke with an intentionally incompatible dtype through pytest's call form.
-    pytest.raises(TypeError, n90_sums, iq).match("floating-point IQ")
+@pytest.mark.parametrize("shape", [(3, 16, 2), (2, 3, 8, 2, 2), (2, 0, 16, 2)])
+def test_round_sums_reject_invalid_shape(shape: tuple[int, ...]) -> None:
+    with pytest.raises(ValueError, match="Expected reads"):
+        readout_chain_stats.readout_chain_round_sums(np.zeros(shape))
+
+
+@pytest.mark.parametrize("invalid", [np.nan, np.inf, -np.inf])
+def test_round_sums_reject_nonfinite_reads(invalid: float) -> None:
+    reads = np.zeros((2, 3, 16, 2))
+    reads[1, 2, 15, 1] = invalid
+
+    with pytest.raises(ValueError, match="reads must be finite"):
+        readout_chain_stats.readout_chain_round_sums(reads)

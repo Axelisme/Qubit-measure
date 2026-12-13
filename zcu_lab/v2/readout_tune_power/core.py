@@ -35,8 +35,8 @@ from zcu_lab.v2.support.readout_tuning import (
 class ReadoutTunePowerResult:
     """Actual gains in a.u. (cells,) and the pooled IQ sums (cells, 56).
 
-    Both arrays are float64. The sums follow readout_tuning_sums order, starting
-    with the completed block count; unmeasured rows are NaN.
+    Both arrays are float64. Sums of normalized IQ follow readout_tuning_sums
+    order, starting with the completed block count; unmeasured rows are NaN.
     """
 
     gains: NDArray[np.float64]
@@ -77,7 +77,7 @@ class ReadoutTunePowerCfg(ConfigBase):
             label="Gain",
             unit="a.u.",
             decimals=5,
-            description="Set both endpoints in (0, 1] and at least 31 logarithmically spaced points.",
+            description="Set both endpoints in (0, 1] for the logarithmic sweep.",
         ),
     ]
     readout_length: Annotated[
@@ -116,8 +116,6 @@ class ReadoutTunePowerCfg(ConfigBase):
     def _validate_gain_sweep(cls, sweep: SweepCfg) -> SweepCfg:
         if not (0 < sweep.start <= 1 and 0 < sweep.stop <= 1):
             raise ValueError("Gain sweep endpoints must be in (0, 1].")
-        if sweep.expts < 31:
-            raise ValueError("Readout tuning requires at least 31 gain points.")
         return sweep
 
 
@@ -147,8 +145,12 @@ class ReadoutTunePowerExp(Experiment[ReadoutTunePowerResult, ReadoutTunePowerCfg
         """Play X, then five reads with the module's timing and no block recovery wait.
 
         Sweep the configured gains and hold frequency and ADC length fixed. Pool
-        completed rounds only and plot the pooled scores as points.
-        Compile and acquisition errors propagate; cancellation keeps completed sums.
+        completed rounds only and plot the pooled scores as points. Before summing,
+        normalize every read with one reference for the whole measurement: the mean
+        IQ and scalar RMS distance to that mean from up to the first four five-read
+        blocks of the first cell in the first round. A zero or nonfinite scale
+        raises ValueError. Compile and acquisition errors propagate; cancellation
+        keeps completed sums.
         """
         # 1. Compile the logarithmic sweep with the configured readout window.
         requested = np.geomspace(cfg.gain.start, cfg.gain.stop, cfg.gain.expts)
@@ -266,6 +268,9 @@ def _draw_power(
     bottom.plot(
         gains, scores.reliability, "^", color="C4", markersize=4, label="R (SNR)"
     )
+    # Keep a lone coordinate inside the shared log axes, even at a decade tick.
+    if gains.size == 1 and gains[0] > 0:
+        bottom.set_xlim(gains[0] / 2, gains[0] * 2)
     low, high = bottom.get_ylim()
     bottom.set_ylim(min(0.0, low), max(1.0, high))
     top.legend(loc="lower left", bbox_to_anchor=(0, 1), ncols=2, borderaxespad=0)

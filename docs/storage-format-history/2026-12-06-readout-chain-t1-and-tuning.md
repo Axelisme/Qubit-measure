@@ -2,7 +2,7 @@
 
 **讀者：** operator、lab-author、framework-dev、agent。辨識 `readout_chain_t1` 與 `readout_tune_*` 的存檔，查各變數的意義與版面。
 
-兩類實驗只存跨 cycle 或跨塊累加的總和，不存單發 IQ。總和沿用儀器的 IQ 單位，不正規化。兩者都是新實驗，2026-12-06 隨讀出鏈重做合併到 main（`456515286`），沒有舊檔要遷移。它們和 2026-12-03 退役的舊讀出鏈實驗是不同實驗，舊檔見[舊讀出鏈實驗退役](2026-12-03-readout-chain-removal.md)。
+2026-12-06 的兩類實驗只存跨 cycle 或跨塊累加的總和，不存單發 IQ。當時的總和沿用儀器的 IQ 單位；後續見[讀出鏈的 IQ 正規化](2026-12-13-readout-normalization.md)。兩者都是新實驗，2026-12-06 隨讀出鏈重做合併到 main（`456515286`），沒有舊檔要遷移。它們和 2026-12-03 退役的舊讀出鏈實驗是不同實驗，舊檔見[舊讀出鏈實驗退役](2026-12-03-readout-chain-removal.md)。
 
 ## T1 讀出鏈
 
@@ -10,8 +10,10 @@
 - `n90_sums`：float64，軸為 N90 statistic（0–89）與 Delay（存為 s）。每個等待點一列 90 個總和。
 - `cycle_counts`：int64，軸為同一個 Delay，記每點完成的 cycle 數。
 - 沒量到的點 cycle 數為 0、總和為 NaN。總和除以 cycle 數得到各統計量的平均。
-- 90 個統計量的順序與多項式由 [`_n90_polynomials.json`](../../lib/zcu_tools/analysis/_n90_polynomials.json) 定義，程式入口是 [`readout_chain_stats`](../../lib/zcu_tools/analysis/readout_chain_stats.py) 的 `N90_POLYNOMIALS`。改這個檔會改變舊檔每一欄的意義，改動時在本表另加一列。
-- 一個 cycle 的序列見 [guide](../../zcu_lab/v2/readout_chain_t1/guide.md)。
+- 在 `480c1e279`，`_n90_polynomials.json` 定義 90 個統計量的順序與多項式，`readout_chain_stats.N90_POLYNOMIALS` 載入這個定義。
+- 3.0 的每個 cycle 重複八次 `wait τ → read → read`。每發讀出後用 `delay_auto()` 等 ADC 視窗結束，現行版的時序見 [guide](../../zcu_lab/v2/readout_chain_t1/guide.md#sequence-and-key-settings)。
+
+後續格式見[存檔歷程的 49 維條目](INDEX.md#readout-chain-t1-stats49)。
 
 ## 讀出調參
 

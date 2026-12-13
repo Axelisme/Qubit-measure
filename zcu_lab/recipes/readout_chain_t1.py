@@ -1,4 +1,4 @@
-"""Measure g/e relaxation and thermal transitions without a qubit drive."""
+"""Measure read-pair correlations across a wait without a qubit drive."""
 
 from pydantic import Field
 from zcu_tools.mcp.measure.recipe_api import (
@@ -32,7 +32,7 @@ class ReadoutChainT1Inputs(RecipeInputs):
     )
     points: int | None | Keep = Field(
         KEEP,
-        description="Set Wait before each read pair › Expts (count), endpoints included. Use ≥31; null is invalid.",
+        description="Set Wait before each read pair › Expts (count), endpoints included. Null is invalid.",
     )
     reps: int | None | Keep = Field(
         KEEP,
@@ -48,23 +48,24 @@ class ReadoutChainT1Report(RecipeReport):
     """Report the same fit shown by Analyze and whether confirmed items were written."""
 
     analysis: ReadoutChainT1Analysis | None = Field(
-        description="Primary T1, thermal fraction, rates and diagnostics; null if analysis did not produce a result.",
+        description="Primary Readout-chain T1 analysis; null if Analyze did not produce a result.",
     )
 
 
 @recipe(
     "readout_chain_t1",
-    description="Measure T1 and thermal transition rates from repeated read pairs, without a qubit drive.",
+    description="Measure read-pair correlations across a wait, without a qubit drive.",
 )
 async def readout_chain_t1(
     session: RecipeSession, inputs: ReadoutChainT1Inputs
 ) -> ReadoutChainT1Report:
-    """Sweep the wait in cycles of eight wait–read–read segments and fit all 90 statistics.
+    """Sweep the wait in cycles of eight wait–read–read segments without a qubit drive.
 
-    Open Readout-chain T1 for the qubit. Omitted fields keep Form values;
-    explicit null passes to the field owner. Points → Expts sets the sample
-    count. Invalid Form values stop before acquisition. Write only confirmed
-    proposals; save the completed Run even if analysis has no result.
+    Omitted fields keep Form values; explicit null passes to the field owner.
+    Points → Expts sets the number of waits. Invalid Form values stop before
+    acquisition. Analyze reports T1 in µs and thermal populations as fractions,
+    with intervals or bounds. Write only confirmed proposals. Save the 49 sums
+    and their counts even if analysis has no result.
     """
     tab = session.open_tab(
         "readout_chain_t1", target={"qubit": inputs.target}, reuse=inputs.reuse_tab_id

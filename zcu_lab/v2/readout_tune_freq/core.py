@@ -7,7 +7,7 @@ import numpy as np
 from matplotlib.artist import Artist
 from matplotlib.axes import Axes
 from numpy.typing import NDArray
-from pydantic import Field, field_validator
+from pydantic import Field
 from zcu_tools.analysis.readout_tuning import (
     ReadoutTuningAnalysis,
     analyze_readout_tuning,
@@ -34,8 +34,8 @@ from zcu_lab.v2.support.readout_tuning import (
 class ReadoutTuneFreqResult:
     """Actual readout frequencies in MHz (cells,) and pooled IQ sums (cells, 56).
 
-    Both arrays are float64. Sums follow readout_tuning_sums order, starting
-    with the completed block count; unmeasured rows are NaN.
+    Both arrays are float64. Sums of normalized IQ follow readout_tuning_sums
+    order, starting with the completed block count; unmeasured rows are NaN.
     """
 
     freqs: NDArray[np.float64]
@@ -76,7 +76,7 @@ class ReadoutTuneFreqCfg(ConfigBase):
             label="Frequency",
             unit="MHz",
             decimals=3,
-            description="Set the linear readout frequency sweep with at least 31 points.",
+            description="Set the linear readout frequency sweep.",
         ),
     ]
     readout_gain: Annotated[
@@ -112,13 +112,6 @@ class ReadoutTuneFreqCfg(ConfigBase):
         FieldMeta(label="Rounds", description="Number of full frequency sweeps."),
     ]
 
-    @field_validator("freq")
-    @classmethod
-    def _require_frequency_cells(cls, sweep: SweepCfg) -> SweepCfg:
-        if sweep.expts < 31:
-            raise ValueError("Readout tuning requires at least 31 frequency points.")
-        return sweep
-
 
 class ReadoutTuneFreqExp(Experiment[ReadoutTuneFreqResult, ReadoutTuneFreqCfg]):
     """Measure repeated-read IQ sums over a linear single-tone frequency sweep."""
@@ -142,8 +135,12 @@ class ReadoutTuneFreqExp(Experiment[ReadoutTuneFreqResult, ReadoutTuneFreqCfg]):
         """Play X then five reads per block with no added recovery wait.
 
         Sweep the generator and ADC together at fixed gain and length. Store
-        the compiled frequencies in MHz. Invalid sweeps and acquisition
-        errors propagate; cancellation retains completed sums.
+        the compiled frequencies in MHz. Before summing, normalize every read
+        with one reference for the whole measurement: the mean IQ and scalar
+        RMS distance to that mean from up to the first four five-read blocks
+        of the first cell in the first round. A zero or nonfinite scale raises
+        ValueError. Invalid sweeps and acquisition errors propagate;
+        cancellation retains completed sums.
         """
         builder = TimelineBuilder(
             context.soccfg, reps=cfg.reps, relax_delay=0.0, reps_innermost=True
