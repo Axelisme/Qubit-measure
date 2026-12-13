@@ -5,6 +5,7 @@ from typing import Literal, NamedTuple
 
 import numpy as np
 from numpy.typing import NDArray
+from zcu_tools.analysis.readout_normalization import ReadoutNormalizer
 from zcu_tools.analysis.readout_tuning import (
     ReadoutTuningAnalysis,
     readout_tuning_sums,
@@ -13,6 +14,7 @@ from zcu_tools.program.shot_processing import AdditiveShotReducer, ShotIQ
 from zcu_tools.program.v2 import PulseReadout
 
 SUM_COUNT = 56
+_REFERENCE_BLOCKS = 4
 
 
 @dataclass(frozen=True)
@@ -52,16 +54,20 @@ def resized_pulse_length(readout: PulseReadout.Cfg, window: float) -> float:
 
 
 def tuning_reducer(adc: int) -> AdditiveShotReducer:
-    """Pool the 56 IQ sums from completed blocks on ADC adc.
+    """Return one measurement's reducer for the 56 normalized IQ sums on adc.
 
-    Each round must contain all five reads per block with no masked shots.
-    A missing ADC or masked shots raises rather than silently reducing the data.
+    Reuse the reducer for all rounds and cells of the measurement, even if
+    cells acquire separately. On the first round use at most the first four
+    five-read blocks of the first cell, or all its blocks if fewer. Subtract
+    their mean IQ and divide by their scalar RMS distance to that mean for
+    all reads. A missing ADC, masked shots, or a zero or nonfinite scale raises.
     """
+    normalize = ReadoutNormalizer(reference_blocks=_REFERENCE_BLOCKS)
 
     def round_sums(shots: ShotIQ, mask: NDArray[np.bool_]) -> NDArray[np.float64]:
         if not mask.all():
             raise ValueError("Readout tuning requires unmasked five-read blocks")
-        return readout_tuning_sums(shots[adc])
+        return readout_tuning_sums(normalize(shots[adc]))
 
     return AdditiveShotReducer(round_sums, (SUM_COUNT,))
 

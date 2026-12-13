@@ -35,8 +35,8 @@ from zcu_lab.v2.support.readout_tuning import (
 class ReadoutTunePowerResult:
     """Actual gains in a.u. (cells,) and the pooled IQ sums (cells, 56).
 
-    Both arrays are float64. The sums follow readout_tuning_sums order, starting
-    with the completed block count; unmeasured rows are NaN.
+    Both arrays are float64. Sums of normalized IQ follow readout_tuning_sums
+    order, starting with the completed block count; unmeasured rows are NaN.
     """
 
     gains: NDArray[np.float64]

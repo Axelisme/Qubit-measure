@@ -42,8 +42,8 @@ _LENGTH_DESCRIPTION = (
 class ReadoutTuneLengthResult:
     """Configured ADC window lengths in µs (cells,) and IQ sums (cells, 56).
 
-    Both arrays are float64. Sums follow readout_tuning_sums order, starting
-    with the completed block count; unmeasured rows are NaN.
+    Both arrays are float64. Sums of normalized IQ follow readout_tuning_sums
+    order, starting with the completed block count; unmeasured rows are NaN.
     """
 
     lengths: NDArray[np.float64]

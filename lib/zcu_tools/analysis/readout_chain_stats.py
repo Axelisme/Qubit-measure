@@ -30,7 +30,7 @@ def readout_chain_round_sums(reads: NDArray[np.float64]) -> ReadoutChainSums:
     """Return one round's sums from reads of shape (points, cycles, 16, 2).
 
     Reads are in time order: within a cycle, reads 2b and 2b + 1 form block b.
-    Each read holds I, Q in acquisition units. Pair the last block of a cycle
+    Each read holds I, Q in the caller's units. Pair the last block of a cycle
     with the first block of the next, but never pair across wait points.
     Other shapes, fewer than one cycle or nonfinite reads raise ValueError.
     """

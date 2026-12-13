@@ -59,9 +59,9 @@ class ReadoutChainReadout:
     """Fitted readout parameters, named by the population labels."""
 
     centers_iq: Mapping[str, tuple[float, float]]
-    """Centers (I, Q) in acquisition units; keys g, e and, for three states, f."""
+    """Centers (I, Q) in the caller's IQ units; keys g, e and, for three states, f."""
     noise_sigma: float
-    """Noise standard deviation per IQ axis, in acquisition units."""
+    """Noise standard deviation per IQ axis, in the caller's IQ units."""
     during_readout: Mapping[str, float]
     """Rate × readout window length (dimensionless); keys are ordered pairs such as ge."""
     after_readout: Mapping[str, float]

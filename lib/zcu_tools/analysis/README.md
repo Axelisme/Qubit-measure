@@ -109,6 +109,8 @@ centers／radius／confusion matrix 有限時才提出校準。
 
 ## 49 維讀出鏈統計
 
+[`ReadoutNormalizer`](readout_normalization.py) 供量測在累加前處理單發 IQ。它從第一輪第一點的指定數量區塊估計 IQ 平均與純量 RMS 距離，此後每發都減去同一平均並除以同一尺度，不旋轉 IQ。尺度為零或非有限時拋出 `ValueError`。統計量與擬合函式使用呼叫者提供的讀值單位，不自行正規化。
+
 [`readout_chain_round_sums`](readout_chain_stats.py) 讀入一輪的 IQ，按等待點累加 49 個和。
 每個區塊有兩發讀出。相鄰配對跨 cycle，但不跨等待點或輪。區塊數與配對數分別計數，各輪的和與計數都直接相加，不保留單發 IQ。
 

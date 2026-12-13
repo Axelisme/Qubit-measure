@@ -58,9 +58,15 @@ class ReadoutReport(BaseModel):
     model_config = ConfigDict(allow_inf_nan=False, use_attribute_docstrings=True)
 
     centers_iq: dict[str, tuple[float, float]]
-    """State centers (I, Q) in acquisition units; keys g, e and, for three states, f."""
+    """State centers (I, Q) relative to this run's reference mean, in its RMS units.
+
+    Keys are g, e and, for three states, f. Do not compare across runs.
+    """
     noise_sigma: float
-    """Standard deviation of the noise per IQ axis, in acquisition units."""
+    """Noise standard deviation per IQ axis in this run's reference RMS units.
+
+    This is a relative value. Do not compare across runs.
+    """
     transitions: ReadoutTransitions
     """Dimensionless transitions during and after the readout window."""
 

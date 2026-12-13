@@ -34,8 +34,8 @@ from zcu_lab.v2.support.readout_tuning import (
 class ReadoutTuneFreqResult:
     """Actual readout frequencies in MHz (cells,) and pooled IQ sums (cells, 56).
 
-    Both arrays are float64. Sums follow readout_tuning_sums order, starting
-    with the completed block count; unmeasured rows are NaN.
+    Both arrays are float64. Sums of normalized IQ follow readout_tuning_sums
+    order, starting with the completed block count; unmeasured rows are NaN.
     """
 
     freqs: NDArray[np.float64]

@@ -19,6 +19,7 @@ from zcu_tools.analysis.readout_chain_t1 import (
     fit_readout_chain_t1,
     readout_chain_correlation,
 )
+from zcu_tools.analysis.readout_normalization import ReadoutNormalizer
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.experiment import (
     Experiment,
@@ -40,6 +41,7 @@ from ._report import ReadoutChainT1Analysis as ReadoutChainT1Analysis
 from ._report import report_readout_chain_t1, result_box
 
 _SEGMENTS = 8
+_REFERENCE_CYCLES = 1
 # Each buffer row holds the sums followed by block and adjacent-pair counts.
 _ACQUISITION_COLUMNS = READOUT_CHAIN_STATISTICS + 2
 
@@ -84,8 +86,8 @@ class ReadoutChainT1Cfg(ConfigBase):
 class ReadoutChainT1Result:
     """Delays and measured sums from completed rounds.
 
-    delays is float64 (points,), in µs. sums is float64 (points, 49), in
-    acquisition IQ units. block_counts and pair_counts are int64 (points,)
+    delays is float64 (points,), in µs. sums is float64 (points, 49),
+    accumulated from normalized IQ. block_counts and pair_counts are int64 (points,)
     term counts for the per-block and adjacent-pair sums, respectively.
     A point without a completed round has NaN sums and zero counts.
     """
@@ -172,8 +174,11 @@ class ReadoutChainT1Exp(Experiment[ReadoutChainT1Result, ReadoutChainT1Cfg]):
         """Sweep the wait in a cycle of eight read pairs, without driving the qubit.
 
         Use context for acquisition and plot the measured adjacent read-pair
-        correlation without error bars. Timing, acquisition and invalid sweep
-        errors propagate. Cancellation keeps the sums and counts of completed rounds.
+        correlation without error bars. Normalize reads before summing with
+        the mean IQ and RMS distance of the first cycle at the first wait in
+        the first round. Reuse that reference for the whole run. Timing,
+        acquisition, invalid sweep and invalid scale errors propagate.
+        Cancellation keeps the sums and counts of completed rounds.
         """
         delays = sweep2array(cfg.delay, "time", {"soccfg": context.soccfg})
         builder = TimelineBuilder(
@@ -208,10 +213,12 @@ class ReadoutChainT1Exp(Experiment[ReadoutChainT1Result, ReadoutChainT1Cfg]):
 
         fig.show()
 
+        normalize = ReadoutNormalizer(reference_blocks=_REFERENCE_CYCLES)
+
         def round_sums(shots: ShotIQ, mask: NDArray[np.bool_]) -> NDArray[np.float64]:
             if not mask.all():
                 raise ValueError("Readout-chain acquisition requires unmasked cycles")
-            statistics = readout_chain_round_sums(shots[cfg.readout.ro_ch])
+            statistics = readout_chain_round_sums(normalize(shots[cfg.readout.ro_ch]))
             return np.column_stack(
                 (statistics.sums, statistics.block_counts, statistics.pair_counts)
             ).astype(np.float64, copy=False)
