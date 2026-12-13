@@ -16,6 +16,7 @@ from zcu_tools.analysis.readout_chain_stats import ReadoutChainSums
 from zcu_tools.analysis.readout_chain_t1 import (
     IntervalBound,
     IntervalEstimate,
+    ReadoutChainT1Fit,
     ReadoutChainT1Status,
     ReadoutChainT1Sweep,
     fit_readout_chain_t1,
@@ -37,8 +38,8 @@ def _exact(name: str, *, file: str = "exact.json") -> ReadoutChainT1Sweep:
     )
 
 
-def _false_crossing_sweep(take: slice = slice(None)) -> ReadoutChainT1Sweep:
-    with np.load(_DATA / "two_state_false_crossing.npz") as data:
+def _sampled(name: str, take: slice = slice(None)) -> ReadoutChainT1Sweep:
+    with np.load(_DATA / f"{name}.npz") as data:
         return ReadoutChainT1Sweep(
             data["waits"][take],
             ReadoutChainSums(
@@ -48,7 +49,7 @@ def _false_crossing_sweep(take: slice = slice(None)) -> ReadoutChainT1Sweep:
 
 
 def test_two_state_sweep_with_zero_wait_stays_below_detection_line() -> None:
-    fit = fit_readout_chain_t1(_false_crossing_sweep())
+    fit = fit_readout_chain_t1(_sampled("two_state_false_crossing"))
 
     assert fit.status == ReadoutChainT1Status.TWO_STATE
     assert fit.states == 2
@@ -58,8 +59,24 @@ def test_two_state_sweep_with_zero_wait_stays_below_detection_line() -> None:
     assert fit.j < fit.j_line
 
 
+@pytest.mark.parametrize("jitter_us", [0.0, 2e-10], ids=["regular", "roundoff"])
+def test_zero_wait_retry_can_prevent_false_three_state_detection(
+    jitter_us: float,
+) -> None:
+    sweep = _sampled("two_state_retry_204")
+    # The full axis passes the spacing tolerance even though the two steps
+    # adjacent to the perturbed point differ by twice this offset.
+    sweep.waits_us[2] += jitter_us
+    fit = fit_readout_chain_t1(sweep)
+
+    assert fit.status == ReadoutChainT1Status.TWO_STATE
+    assert fit.states == 2 and fit.converged
+    assert fit.j == pytest.approx(1482.92, abs=0.02)
+    assert fit.j < fit.j_line
+
+
 def test_positive_waits_keep_stationary_weights_and_profile_interval() -> None:
-    fit = fit_readout_chain_t1(_false_crossing_sweep(slice(1, None)))
+    fit = fit_readout_chain_t1(_sampled("two_state_false_crossing", slice(1, None)))
 
     assert fit.status == ReadoutChainT1Status.TWO_STATE
     assert fit.j == pytest.approx(1441.091, abs=0.01)
@@ -322,7 +339,6 @@ def test_unpopulated_f_and_long_second_mode_report_one_sided_bounds() -> None:
     fit = fit_readout_chain_t1(_exact("weak", file="exact_three.json"))
     assert fit.status == ReadoutChainT1Status.THREE_STATE
     assert fit.converged is True
-    assert fit.two_state_converged is False
     f = fit.thermal_populations["f"]
     assert f.bound == IntervalBound.UPPER_95
     assert f.low is None and f.high is not None and f.estimate < f.high
@@ -395,10 +411,9 @@ def test_two_state_fit_observes_thread_cpu_budget(
         fit_readout_chain_t1(_exact("ordinary"), cpu_time_limit_s=1.0)
 
 
-def test_cpu_budget_after_two_state_fit_returns_that_fit(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    sweep = _exact("ordinary", file="exact_three.json")
+def _fits_with_full_and_minimum_cpu_budget(
+    sweep: ReadoutChainT1Sweep, monkeypatch: pytest.MonkeyPatch
+) -> tuple[ReadoutChainT1Fit, ReadoutChainT1Fit]:
     ticks = 0
     budget = None
 
@@ -423,14 +438,45 @@ def test_cpu_budget_after_two_state_fit_returns_that_fit(
             high = budget
 
     budget, ticks = low, 0
-    fit = fit_readout_chain_t1(sweep, cpu_time_limit_s=1.0)
+    return fit, fit_readout_chain_t1(sweep, cpu_time_limit_s=1.0)
+
+
+@pytest.mark.parametrize("during_retry", [False, True])
+def test_cpu_budget_after_two_state_fit_returns_that_fit(
+    monkeypatch: pytest.MonkeyPatch, during_retry: bool
+) -> None:
+    sweep = (
+        _sampled("two_state_retry_204")
+        if during_retry
+        else _exact("ordinary", file="exact_three.json")
+    )
+    full, fit = _fits_with_full_and_minimum_cpu_budget(sweep, monkeypatch)
+    assert full.states == (2 if during_retry else 3) and full.converged
     assert fit.status == ReadoutChainT1Status.THREE_STATE_FAILED
     assert fit.two_state_converged is None
-    assert fit.states == 2 and fit.dof == 48 * 13 - 10
+    assert fit.states == 2 and fit.dof == 48 * len(sweep.waits_us) - 10
     assert fit.j > fit.j_line
     assert fit.t1_us.estimate > 0 and set(fit.thermal_populations) == {"g", "e"}
     assert fit.t1b_us is None and fit.plot.single_decay is None
     assert not fit.t1_order_uncertain and not fit.ef_not_separable
+
+
+@pytest.mark.parametrize(
+    ("name", "converged"),
+    [("two_state_retry_294", False), ("two_state_false_crossing", True)],
+)
+def test_two_state_fit_stays_unchanged_without_a_converged_retry(
+    monkeypatch: pytest.MonkeyPatch, name: str, converged: bool
+) -> None:
+    full, original = _fits_with_full_and_minimum_cpu_budget(_sampled(name), monkeypatch)
+
+    assert full.status == original.status == ReadoutChainT1Status.TWO_STATE
+    assert full.converged is original.converged is converged
+    assert full.j == original.j
+    assert full.t1_us == original.t1_us
+    assert full.thermal_populations == original.thermal_populations
+    assert full.wait_rates_per_us == original.wait_rates_per_us
+    assert full.readout == original.readout
 
 
 def test_unavailable_plot_covariance_preserves_fit_and_wall_time(

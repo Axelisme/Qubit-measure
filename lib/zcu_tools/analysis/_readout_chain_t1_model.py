@@ -42,6 +42,7 @@ from ._readout_chain_t1_wait import (
     WaitDynamics,
     decode_wait,
 )
+from .failure import AnalysisFailed
 from .readout_chain_stats import READOUT_CHAIN_STATISTICS, ReadoutChainSums
 
 NUMERICAL_FAILURES = (
@@ -491,18 +492,61 @@ def fit_states(
 
     Pass a one-dimensional, nonnegative, increasing and evenly spaced wait
     axis in µs with at least three positive points, and one row of sums and
-    counts per wait. The check_time callback must raise to abort the fit.
+    counts per wait. The check_time callback raises AnalysisFailed when
+    the shared CPU budget is exhausted.
 
     The second step uses fixed long-run weights, except at wait zero in a
     two-state fit: use the covariance of the sums of one round starting from
-    the first-step thermal population, with independent rounds.
+    the first-step thermal population, with independent rounds. If that fit
+    does not converge, try one warm start derived from positive waits. Only
+    a full-sweep retry with both steps converged replaces the original fit.
+    The retry uses the same check_time; on timeout, numerical failure or
+    nonconvergence, keep the original fit.
     """
     means, counts = _validated_means(waits, sums)
+    original = _fit_states_once(
+        _SweepModel(waits, sums, states), means, counts, check_time
+    )
+    if states != 2 or original.converged or waits[0] != 0:
+        return original
+
+    positive_sums = ReadoutChainSums(
+        sums.sums[1:], sums.block_counts[1:], sums.pair_counts[1:]
+    )
+    # Use the already validated rows; dropping wait zero changes the
+    # reference spacing for a floating-point equidistance check.
+    positive = _SweepModel(waits[1:], positive_sums, 2)
+    try:
+        warm = _fit_states_once(positive, means[1:], counts[1:], check_time)
+        if warm.converged:
+            retry = _fit_states_once(
+                _SweepModel(waits, sums, 2), means, counts, check_time, start=warm.x
+            )
+            if retry.converged:
+                return retry
+    except (AnalysisFailed, *NUMERICAL_FAILURES):
+        # A failed optional retry does not invalidate the original estimate.
+        pass
+    return original
+
+
+def _fit_states_once(
+    model: _SweepModel,
+    means: Real,
+    counts: Real,
+    check_time: Callable[[], None],
+    *,
+    start: Real | None = None,
+) -> StateFit:
+    waits, sums, states = model.waits, model.sums, model.states
     iq_box = _iq_box(means[-1])
     check_time()
-    model = _SweepModel(waits, sums, states)
     bounds = iq_box.bounds(states)
-    x = _cold_start(waits, means, bounds, states)
+    x = (
+        _cold_start(waits, means, bounds, states)
+        if start is None
+        else np.clip(start, *bounds)
+    )
     dimensions = DEGREES[FIT_MOMENTS]
     scale = np.sqrt(counts[:, FIT_MOMENTS]) / np.sqrt(iq_box.variance) ** dimensions
     first = MomentCriterion(

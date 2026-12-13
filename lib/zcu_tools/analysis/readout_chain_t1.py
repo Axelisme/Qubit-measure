@@ -126,6 +126,11 @@ def fit_readout_chain_t1(
     two-state fit. There it uses the covariance of the statistic sums per
     round from the first-step thermal population, assuming independent rounds.
     J and the profile intervals use the fixed weights of the fitted model.
+    A nonconverged two-state fit with a zero wait gets one retry within the
+    same CPU budget. A converged positive-wait fit seeds a new two-step fit
+    on all waits, including new second-step weights. Only convergence of
+    both full-sweep steps replaces the original fit. Detection does not
+    use the positive-wait J.
 
     Every wait point must contain a whole number of blocks per round.
     The final wait's IQ variance must be positive and finite.
