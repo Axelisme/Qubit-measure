@@ -119,6 +119,7 @@ PARETO_DEFAULT_NAMES = frozenset(
         "feature_multitone_gate_phase_reuse",
         "feature_single_tone_gate_long_reuse",
         "feature_multitone_rwa_integer_long_pair",
+        "feature_dyson_ftf_low_power_spectrum",
     }
 )
 

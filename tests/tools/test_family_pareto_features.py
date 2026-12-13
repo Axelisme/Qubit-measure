@@ -3,6 +3,7 @@
 from contextlib import closing
 
 import numpy as np
+import pytest
 from zcu_tools.simulate.evolution import (
     EnvelopeSpec,
     ModelSource,
@@ -166,6 +167,67 @@ def test_common_frame_builds_two_same_port_plateaus_at_the_shot_origin() -> None
         assert track.envelopes[track.envelope_index[0]].kind == "constant"
 
 
+@pytest.mark.parametrize(
+    (
+        "name",
+        "stokes_coupling_ghz",
+        "probe_coupling_ghz",
+        "probe_offset_bounds_ghz",
+        "point_count",
+        "duration_ns",
+    ),
+    [
+        (
+            "feature_floquet_integer_stark_short",
+            0.00004,
+            0.000002,
+            (-0.0500000188, 0.0499999812),
+            96,
+            5.644,
+        ),
+        (
+            "feature_floquet_integer_stark_long",
+            1.2e-6,
+            1e-7,
+            (-0.005186614, 0.005186614),
+            32,
+            192.804,
+        ),
+    ],
+)
+def test_floquet_integer_stark_builds_one_same_port_frame_scan(
+    name: str,
+    stokes_coupling_ghz: float,
+    probe_coupling_ghz: float,
+    probe_offset_bounds_ghz: tuple[float, float],
+    point_count: int,
+    duration_ns: float,
+) -> None:
+    model, batch = _built_feature(name)
+    stokes, probe = batch.tracks
+    (drive,) = model.drives
+    assert stokes.port == probe.port == drive.name == "charge"
+    energies = model.energies_ghz
+    np.testing.assert_allclose(stokes.frequency_ghz - (energies[3] - energies[2]), -0.1)
+    np.testing.assert_allclose(
+        probe.frequency_ghz - (energies[3] - energies[0]),
+        np.linspace(*probe_offset_bounds_ghz, point_count),
+        atol=1e-12,
+        rtol=0,
+    )
+    stokes_element = abs(drive.in_phase_ghz[3, 2] + 1j * drive.quadrature_ghz[3, 2]) / 2
+    np.testing.assert_allclose(stokes.amplitude * stokes_element, stokes_coupling_ghz)
+    np.testing.assert_allclose(
+        probe.amplitude * _ground_transition_element_ghz(drive, 3), probe_coupling_ghz
+    )
+    assert np.all(abs(stokes.amplitude) > abs(probe.amplitude))
+    np.testing.assert_array_equal(batch.points, np.arange(point_count))
+    assert segment_spans(batch) == (((0, duration_ns),),) * point_count
+    for track in (stokes, probe):
+        np.testing.assert_array_equal(track.phase_rad, np.zeros(point_count))
+        assert all(track.envelopes[i].kind == "constant" for i in track.envelope_index)
+
+
 def test_multitone_gate_builds_phase_scanned_gaussians_on_distinct_ports() -> None:
     model, batch = _built_feature("feature_multitone_gate_phase_reuse")
     np.testing.assert_array_equal(batch.points, np.arange(192))
@@ -324,3 +386,25 @@ def test_dyson_ftf_detuned_plateau_builds_one_offset_f1_tone() -> None:
     np.testing.assert_array_equal(track.phase_rad, [0])
     assert segment_spans(batch) == (((0, 32),),)
     assert track.envelopes[track.envelope_index[0]].kind == "constant"
+
+
+def test_dyson_ftf_low_power_spectrum_builds_two_weak_f1_sweeps() -> None:
+    model, batch = _built_feature("feature_dyson_ftf_low_power_spectrum", (0, 0, 0))
+    (track,) = batch.tracks
+    assert track.port == "f1_charge"
+    drive = next(drive for drive in model.drives if drive.name == track.port)
+    element = _ground_transition_element_ghz(drive, 2)
+    gap_ghz = model.energies_ghz[2] - model.energies_ghz[0]
+    np.testing.assert_allclose(
+        track.amplitude * element, np.repeat([0.0000035, 0.000007], 101)
+    )
+    np.testing.assert_allclose(
+        track.frequency_ghz - gap_ghz,
+        np.tile(np.linspace(-0.00075, 0.00075, 101), 2),
+        rtol=0,
+        atol=1e-12,
+    )
+    np.testing.assert_array_equal(batch.points, np.arange(202))
+    np.testing.assert_array_equal(track.phase_rad, np.zeros(202))
+    assert segment_spans(batch) == (((0, 1000),),) * 202
+    assert all(track.envelopes[i].kind == "constant" for i in track.envelope_index)

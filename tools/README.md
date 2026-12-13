@@ -537,8 +537,9 @@ It times `routing.evolve`, not `program.acquire`. The program-to-acquire
 benchmark is retired. Sequence-level measurements exclude program compilation
 and ADC sampling.
 
-The default set is the [physical workload library](data/family_pareto/README.md).
-It includes the original baseline and supplemental advantage scenes.
+預設集合取自[凍結場景庫](data/family_pareto/README.md)，包含原始基線與補量後佔優的場景。
+`dyson` 的 `feature_dyson_ftf_low_power_spectrum` 在預設集合內。
+`feature_floquet_integer_stark_short` 與 `feature_floquet_integer_stark_long` 只留在 index，可用 `--scenario NAME` 個別選取。
 Each library cell pins exactly one family. If the family cannot run the entire
 scene on its own, the table records a refusal. An admitted family that completes
 the sequence above the error limit is recorded as `over_limit` with its error
@@ -601,7 +602,7 @@ refused cells. Readout transfer and ADC sampling are outside this table.
 The [family advantage scenes](data/family_pareto/README.md#family-優勢場景)
 list the baseline and supplemental workloads that support family retention under
 [ADR-0078](../docs/adr/0078-evolution-module-boundary.md#family-去留合格只比耗時).
-The same section records candidates that did not establish an advantage.
+[未找到優勢場景](data/family_pareto/README.md#未找到優勢場景)記錄 `floquet` 在現行 guard 下的候選結果，以及腳本繞過 k=0 放行檢查後的 1 µs 平頂試測。
 
 #### Historical tables
 

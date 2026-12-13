@@ -65,7 +65,7 @@ Single 與 integer 分別使用 40 native／21 retained 和 80 native／20 retai
 
 ## Family 優勢場景
 
-優勢比較沿用原始場景或追加新列，不改原始基線的 pin 與量表。新列是否進預設集合以 `PARETO_DEFAULT_NAMES` 為準。這批 10 族中，3 族沿用原始列，5 族新增預設列。`dyson` 與 `floquet` 未找到優勢列，刪除前待場景調查。現有結果見[下方的候選比較](#未找到優勢場景)。
+優勢比較沿用原始場景或追加新列，不改原始基線的 pin 與量表。預設選取以 `PARETO_DEFAULT_NAMES` 為準。這批 10 族中，3 族沿用原始列，6 族有新增預設列。`floquet` 在[現行 guard 下沒有優勢列](#未找到優勢場景)。
 
 各列的補量只計 `first_evolve` 的 `routing.evolve`，每個樣本重建 Engine 與空 history。CPU／wall 比較各組的實測中位耗時，不跨 VM 比較。各補量中的 A/A 是同版、同 VM 各 5 次的最大配對差。末態差是全列末態 density 對獨立參考解的最大絕對差。
 
@@ -94,9 +94,12 @@ Single 與 integer 分別使用 40 native／21 retained 和 80 native／20 retai
   預設也走 `multitone_rwa`。`floquet` 超過單次 300 s 限時。
   另一列 `feature_multitone_rwa_ftf_gaussian_scan` 是 FTF 的 24 點 100 ns 雙 Gaussian。這列的補量（`48bb8cf84`）比固定 `dop853` 慢 1.40×／1.40×，只留 index。
 
-### 未找到優勢場景
+- `dyson` 的預設庫列為 `feature_dyson_ftf_low_power_spectrum`，對應 `twotone/power_dep` 的 F1 低功率光譜。FTF 32 態，兩檔耦合 3.5／7.0 kHz，各掃 101 個頻點，失諧 ±0.75 MHz。202 點都用 1 µs 恆幅探針，共用 DC Gibbs 初態與一份 Dyson 路徑表。
+  量測 commit 為 `fad9ed625`。整列 `first_evolve` 的 CPU／wall 中位為 3.8763／3.8861 s，比最快合格對手 `floquet_period` 快 2.229×／2.227×。A/A 最大差為 3.082%／3.283%，末態差為 5.4813e-6。預設 202 點全走 `dyson`，只作對照。
 
-`dyson` 的三個候選都通過 guard 與完整末態檢查，預設選路也都走 `dyson`。固定對手更快，所以三列留在 index，不進預設集合。下表是各列同版、同 VM 的 `first_evolve` 中位耗時之比。
+### Dyson 的其他候選
+
+先前的三個 `dyson` 候選都通過 guard 與完整末態檢查，預設選路也都走 `dyson`。固定對手更快，所以這三列留在 index，不進預設集合。下表是各列同版、同 VM 的 `first_evolve` 中位耗時之比。
 
 | 候選 | 恆幅 tone 座標 | 完整末態最大差 (`dyson`／對手) | `dyson` 比最快合格對手慢（CPU／wall） |
 | --- | --- | --- | --- |
@@ -105,6 +108,37 @@ Single 與 integer 分別使用 40 native／21 retained 和 80 native／20 retai
 | `feature_dyson_ftf_detuned_plateau`（`2625fc14e`） | FTF 單點；32 ns、耦合 0.50 MHz、失諧 −25 MHz | 1.64e-5／3.72e-7 | `floquet_period`：約 138×／138× |
 
 兩列 FTF 的固定 `single_tone_rwa` 未過 guard，`floquet_period` 與 `t6` 仍合格且更快。
+
+### 未找到優勢場景
+
+`floquet` 的兩個 Integer 20 態 Stark 掃頻候選都合格，但都慢於 `dop853`，所以只留在 index，不進預設集合。兩音同走 charge port。Stokes 比 2↔3 裸線低 100 MHz，探針掃 0↔3 附近。每列共用一個 Stark frame，所有點都走 modal Dyson。
+現行 k=0 omission 上界限制平頂長度。兩列都取各自限時的 98%，向下捨到 1 ps。
+
+兩列的量測 commit 為 `252f720aa`。表中耗時是各列完整 `first_evolve` 的 CPU／wall 中位秒數。耗時與末態差均依 `floquet`、`common_frame`、`dop853` 的順序列出。
+
+| 候選 | 平頂 ns × 點數 | 耦合 MHz（Stokes／探針） | CPU／wall 中位秒數 | 末態差 | A/A CPU／wall |
+| --- | ---: | ---: | --- | --- | ---: |
+| `feature_floquet_integer_stark_short` | 5.644 × 96 | 0.04／0.002 | 39.437／39.449；3.694／3.695；0.929／0.929 | 2.43e-8；2.02e-7；6.69e-6 | 1.60%／1.62% |
+| `feature_floquet_integer_stark_long` | 192.804 × 32 | 0.0012／0.0001 | 14.261／14.267；21.061／21.066；2.696／2.697 | 1.47e-10；3.52e-8；5.67e-5 | 0.88%／0.87% |
+
+短列的 `floquet` 比最快合格對手 `dop853` 慢 42.45× CPU、42.46× wall。長列的 `floquet` 比 `common_frame` 快 1.477×／1.477×，仍比 `dop853` 慢 5.29×／5.29×。短列的預設全走 `dop853`，長列的預設全走 `floquet`。
+
+#### 1 µs 平頂試測
+
+試測以 `873eec32a` 為基礎，只在量測腳本內繞過 `floquet` 的 k=0 omission 與 convergence 放行檢查。Integer 兩音同走 charge port，由 DC Gibbs 初態出發。各組固定 Stokes 比 2↔3 裸線低 100 MHz，各取 32 個探針點掃受 Stark 位移的 0↔3 線 ±5 MHz。只量 1 µs 平頂，不含 ramp。
+
+四組 `floquet` 的完整末態差都低於 2e-3。它在每組都比兩個合格的固定對手快，速度差超過 10% 和同 VM A/A。`common_frame` 的現行精度 guard 原本拒絕所有點，此處以固定族執行後的末態差判定合格。表中倍數為各對手與 `floquet` 的 `first_evolve` 中位耗時之比。
+
+| Integer 組別 | 耦合（Stokes MHz／探針 kHz） | 比 `common_frame` 快（CPU／wall） | 比 `dop853` 快（CPU／wall） | A/A CPU／wall | `floquet` 末態差 | k=0 omission 上界 | k=0 上界和 ÷ 末態差 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 20 態低 | 5.0630／0.20752 | 18.97×／18.96× | 13.30×／13.29× | 6.83%／6.83% | 1.24e-6 | 7.629 | 6.13e6× |
+| 20 態中 | 9.3032／0.20773 | 18.95×／18.94× | 15.07×／15.06× | 1.59%／1.57% | 3.97e-6 | 14.463 | 3.64e6× |
+| 20 態高 | 16.4224／0.20818 | 18.96×／18.96× | 16.99×／16.99× | 0.63%／0.60% | 3.71e-5 | 26.558 | 7.16e5× |
+| 10 態中 | 9.4779／0.36770 | 128.80×／128.80× | 111.55×／111.54× | 2.99%／2.98% | 4.19e-6 | 7.737 | 1.85e6× |
+
+四組都通過 k=0 convergence 檢查，但每個點都因 omission 超過 3.33e-4 而無法通過現行 guard。這四組實差不能取代保證上界。另案收緊 k=0 上界並保留其保證，等該案結果再決定 `floquet` 去留。試測場景與原始工作檔未入庫。
+
+#### 早期候選
 
 `floquet` 在 `fa3642a24` 試了三組 Integer 20 態雙 port 恆幅雙音。兩音皆以 0→1 為參照，每組 11 點共用 Stark frame，探針失諧掃 +490 至 +498 MHz。
 
