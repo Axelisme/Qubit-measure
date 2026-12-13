@@ -85,7 +85,16 @@ spectrum_type = "TwoTone"
 
 Reuse the same `TwoToneInputs` when changing settings. Changing only source 2 peak criteria or merge settings reuses the scan. Changing source 1 peak criteria, the scan clip or slope limit, or effective processing windows invalidates it.
 
-Whitening leaves an IQ axis with zero noise width unscaled. A purely real spectrum can still yield points. A constant trace yields none. Source 2 uses the median of available zero-slope background samples if it finds fewer than 400. With no samples it uses a white-noise scale of one.
+Preprocessing runs four steps in order:
+
+1. Apply zero-phase AR(2) whitening along frequency to reduce noise correlation without adding phase delay. A trace with no positive finite long-lag power skips this step.
+2. Smooth I and Q separately with a quadratic Savitzky–Golay filter to stabilize peak shape.
+3. Subtract a truncated running median from each axis to remove slow baselines.
+4. Whiten each trace in IQ using trimmed lagged differences to correct unequal axes and set the complex noise power to one. This step leaves a zero-width axis unscaled, so a purely real spectrum can still yield points.
+
+Neither whitening step pools estimates across traces. There is no final IQ background offset to subtract. A constant trace yields no points.
+
+Source 2 uses the median of available zero-slope background samples if it finds fewer than 400. With no samples it uses a white-noise scale of one.
 
 If a shrunken median window has fewer than three bins, or trimming the frequency edges leaves no cells, the affected sources have zero tests and no points. If the shrunken windows do not define a Gaussian noise scale, or the S noise floor cannot be estimated, only source 2 is disabled. The detector does not raise for these data limitations.
 
