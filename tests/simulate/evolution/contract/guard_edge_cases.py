@@ -32,7 +32,6 @@ EDGE_FAMILIES = (
     "floquet_period",
     "single_tone_gate",
     "shaped_sambe",
-    "gate_cache",
     "period_table",
     "common_frame",
     "multitone_rwa",
@@ -43,7 +42,7 @@ EDGE_FAMILIES = (
 def _edge_model(family: str) -> SecularModel:
     """Use a stronger bath for the split and spectral-convergence boundaries."""
     model = linear_drive_model()
-    if family in ("gate_cache", "floquet_period", "shaped_sambe"):
+    if family in ("floquet_period", "shaped_sambe"):
         return replace(
             model,
             rates_per_ns=np.array([[0.0, 1.0], [0.0, 0.0]]),
@@ -173,13 +172,6 @@ def guard_edge_case(family: str) -> AccuracyCase:
             batch=replace(case.batch, tracks=tracks),
             families=(family,),
         )
-    elif family == "gate_cache":
-        envelope = EnvelopeSpec(
-            "sampled", np.ones(3, complex), np.array([0.0, 4.0, 8.0])
-        )
-        # d^3 * Gamma * (gain * peak * ||X||)^2 / 16 = 0.00999999.
-        # A stronger bath approaches the split guard without a strong drive.
-        gain = np.sqrt(0.01 * (1 - 1e-6) * 16 / 8**3) / 0.002
     elif family == "period_table":
         frequency = 0.03
         envelope = EnvelopeSpec(

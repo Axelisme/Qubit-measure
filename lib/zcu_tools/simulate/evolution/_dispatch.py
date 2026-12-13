@@ -460,12 +460,9 @@ class Classifier:
                 row, AccuracyFallback(family, outcome.preparations, result.plan)
             )
         else:
-            reason = (
-                result.precondition
-                if family != "gate_cache"
-                else "gate_cache checked guard refused the segment"
+            self.preconditions.setdefault(row, {}).setdefault(
+                family, result.precondition
             )
-            self.preconditions.setdefault(row, {}).setdefault(family, reason)
 
     def adopt(
         self,

@@ -93,15 +93,15 @@ def _sampled_pair() -> tuple[DriveTrack, DriveTrack]:
 def test_complex_scaled_samples_on_the_same_clock_admit_a_shaped_family():
     timeline = replace(batch(1), tracks=_sampled_pair())
 
-    # Test the route without requiring this arbitrary model to pass a gate guard.
+    # Test the route without requiring this arbitrary model to pass a numerical guard.
     result = run(
-        Engine(1, kernels=(RecordingKernel("gate_cache"),)),
+        Engine(1, kernels=(RecordingKernel("shaped_sambe"),)),
         _source(*_drives()),
         (timeline,),
-        families=("gate_cache",),
+        families=("shaped_sambe",),
     )
 
-    assert result.paths.segments_by_kernel == {"gate_cache": 1}
+    assert result.paths.segments_by_kernel == {"shaped_sambe": 1}
 
 
 @pytest.mark.parametrize("level", [0, 2])
@@ -163,14 +163,14 @@ def test_incompatible_lines_stay_in_the_existing_multitone_route(mismatch: str):
     else:
         tracks = (pulse, replace(other, frequency_ghz=-pulse.frequency_ghz))
     timeline = replace(batch(1), tracks=tracks)
-    kernels = (RecordingKernel("gate_cache"), RecordingKernel("dop853"))
+    kernels = (RecordingKernel("shaped_sambe"), RecordingKernel("dop853"))
     # The multitone row must skip the single-tone offer and still accept direct.
     with (
         closing(Engine(1, kernels=kernels)) as engine,
         pytest.raises(NoValidKernel, match="domain multiple"),
     ):
         routing.evolve(
-            engine, _source(*_drives()), (timeline,), families=("gate_cache",)
+            engine, _source(*_drives()), (timeline,), families=("shaped_sambe",)
         )
     result = run(Engine(1, kernels=kernels), _source(*_drives()), (timeline,))
     assert result.paths.segments_by_kernel == {"dop853": 1}

@@ -68,7 +68,6 @@ Preparation 只打包 model operators；[`_t6_dispatch`](../_t6_dispatch.py) 保
 Kernel 分開回報前置不符、精度拒及通過，並為可執行列提供 apply 所需產物。
 略過精度仍保留數值建構所需的 cutoff、retention、分步、分母與 frame 檢查。
 `t4`、`t6`、`dop853`、`flux_dop853`、`adiabatic_map`、`slow_envelope` 與 `multitone_gate` 沒有可分離的精度 guard。
-`gate_cache` 保留原本的 checked 行為，不支援逐段指定或精度拒後照跑。
 Dispatch 合併 family 的唯讀 `RowPlan`，scheduler 在 `ApplyContext` 原樣傳遞它。
 Apply 使用已決定的 plan，不依這次收到的子集重新分類。
 

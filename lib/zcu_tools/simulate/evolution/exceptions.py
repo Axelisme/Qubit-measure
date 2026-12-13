@@ -4,10 +4,10 @@
 class NoValidKernel(RuntimeError):
     """No candidate can execute the first failing segment group.
 
-    The message describes the unmet precondition, or a checked gate_cache
-    refusal. A read-only inspection can also fail checked admission without
-    executing an accuracy fallback. The read-only fields describe the first
-    failing group; later groups in the same acquire have not been checked.
+    The message describes why no candidate was admitted. A read-only inspection
+    can fail checked admission without executing an accuracy fallback. The
+    read-only fields describe the first failing group; later groups in the same
+    acquire have not been checked.
 
     domain: structural row domain, such as ``idle``, ``plateau`` or ``shaped``,
         matching the diagnostic message.

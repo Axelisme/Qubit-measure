@@ -47,7 +47,7 @@ boundary and the decision to keep algorithm knowledge in dispatch.
 
 `routes={RowKey(0, 17, 2): Use("dop853")}` 指定單一段用哪個 family；`RowKey`、`Use` 從 `zcu_tools.simulate.routing` 匯入。
 鍵指向傳給 evolve 的最終批次，不是裁切或投影前的原始 acquisition。沒列出的段照預設選路。
-指令超出白名單、列或 family 不存在、或指定 `gate_cache` 時引發 `ValueError`。共享前綴只在前綴各列的指令相同時共用。
+指令指向不存在的列，或指定未知或不在白名單中的 family 時，引發 `ValueError`。共享前綴只在前綴各列的指令相同時共用。
 
 `Use(family, check_guard=False)` 只要求略過精度檢查，前置條件與播放準備照做。
 每次成功演化，`guard_failed_by_family` 按 family 記錄精度檢查未過但仍完成的段，並發一則警告列出各 family 與段數。
@@ -910,8 +910,7 @@ evolution uses the first actually offered family that could represent the row
 and failed only its accuracy check. It does not compare costs across rounds or
 try excluded families. A valid Floquet frame uses periodic k=0 playback when
 checked admission fails and no other family can take the row, or the caller
-skips the guard. `gate_cache` retains its checked refusal and cannot be selected
-with `Use`.
+skips the guard.
 
 Floquet provisionally selects an affordable state check when the two earlier
 admissions fail and the row input is not known. The timeline worker passes its
@@ -924,6 +923,8 @@ chains do not change.
 For plateau rows, default dispatch tries `single_tone_rwa` before
 `floquet_period` without comparing their costs. On the L and I workloads,
 kick-enabled `single_tone_rwa` is more than 10% slower than `floquet_period`.
+For single-tone shaped rows, dispatch offers `single_tone_gate` when preferred,
+then `shaped_sambe`, then `period_table` and `dop853` in cost order.
 
 `routing.evolve(engine, source, batches, families=("t4", "dop853"))`
 restricts every segment in the acquire,
@@ -946,16 +947,16 @@ excluded family.
 When checked candidates are exhausted, `routing.evolve` uses the earliest
 actually offered accuracy-rejected candidate that can execute. If none can
 run, `NoValidKernel` names the unmet precondition, domain, caller point IDs
-and affected segment rows. `gate_cache` retains its checked refusal. Its
-`attempted` tuple lists the final round's candidates, including any cost-skipped
-families. That list is not the first-offer order used for accuracy fallback.
+and affected segment rows. Its `attempted` tuple lists the final round's
+candidates, including any cost-skipped families. That list is not the
+first-offer order used for accuracy fallback.
 An empty tuple means none of the allowed families is a candidate for those rows.
 The allowlist does not add fallback routes to other domains. `kernels=` remains
 an internal numerical-collaborator seam.
 
 The family names are `t4`, `adiabatic_map`, `flux_dop853`, `slow_envelope`,
 `dyson`, `single_tone_rwa`, `floquet_period`, `t6`, `single_tone_gate`,
-`shaped_sambe`, `gate_cache`, `period_table`, `common_frame`, `multitone_gate`,
+`shaped_sambe`, `period_table`, `common_frame`, `multitone_gate`,
 `multitone_rwa`, `floquet` and `dop853`.
 
 No-drive rows use secular propagation or adiabatic transport. Driven rows use
@@ -972,7 +973,7 @@ thresholds and algorithm details live with their owners:
 | Dissipative DC channel pricing | [slow dispatch](_slow_dispatch.py) compares M⁶ channel construction amortized over complete-acquire exact prepare keys with DOP853 |
 | Slow/plateau carrier boundary | [slow-envelope comparison](kernels/slow_envelope.py) owns the strict absolute-carrier comparison shared by dispatch and its guard |
 | Common-frame pricing and numerical construction | [common-frame dispatch](_common_frame_dispatch.py), [kernel](kernels/common_frame_kernel.py) |
-| Constant and shaped period builders | [Floquet period](kernels/floquet_period.py), [period table](kernels/period_table.py), [shaped Sambe](kernels/shaped_sambe.py), [gate cache](kernels/gate_cache.py) |
+| Constant and shaped period builders | [Floquet period](kernels/floquet_period.py), [period table](kernels/period_table.py), [shaped Sambe](kernels/shaped_sambe.py) |
 | Two-tone Floquet admissions and variants | [Floquet](kernels/floquet.py) |
 | Shared RWA admission, retention and Hamiltonian coefficients | [RWA numerics](kernels/_rwa_numeric.py) owns policy, model/WorkPlan adapters and facts; [Fourier numerics](kernels/_rwa_fourier.py) owns the coefficient record and compiled Hamiltonian assembly. Family playback remains in [multitone RWA](kernels/multitone_rwa.py) and [single constant RWA](kernels/single_tone_rwa.py). |
 | Single-tone covariant gate admission, splitting and reuse | [single-tone gate](kernels/single_tone_gate.py), [RWA builder](kernels/_rwa_gate.py), [phase graph](kernels/_rwa_graph.py) |
@@ -1066,14 +1067,13 @@ not measurements of final full-density error. RWA slope and curvature limits
 are normalized by envelope peak. Retained real dimension counts populations
 and both real coordinates of within-component coherences.
 
-The matrix exercises 17 families. Small-model `multitone_gate` contracts
+The matrix exercises 16 families. Small-model `multitone_gate` contracts
 cover one or seven gates, fixed or independently varying dual phases, and
 Gaussian, flat-top, DRAG and sampled envelopes. They also cover mixed waveform
 keys, including constant+sampled pairs in one evolve. Routing contracts check
 build counts, price losses and numerical failure propagation. These cases do
 not qualify the full FTF sequences.
-Two existing guard-edge cases remain strict xfails: `gate_cache` at
-`9.296548e-3` and `shaped_sambe` at `3.091554e-3`.
+The `shaped_sambe` guard-edge case remains a strict xfail at `3.091554e-3`.
 The `single_tone_rwa` kappa2 inner-edge case has full-density error
 `3.061429e-13` and reference convergence difference `8.564902e-13`.
 Its two-level diagonal drive makes kappa2 equal to gain, set just below 0.08.
@@ -1128,7 +1128,6 @@ and the original route.
 | [`t6`](kernels/t6.py), full dissipative constant-tone evolution | `plateau`, terminal candidate | One constant tone at any strength. Direct integrates each density in the H0 frame with the common-bath coherence transfer and the shared dop853 policy: local rtol = min(1e-4, 0.03B), atol = min(1e-6, 0.0003B), without a fixed step ceiling. These are not whole-sequence error bounds. All rows use direct integration, irrespective of key reuse. It does not do RWA or density repair; numerical failure raises rather than reroutes. | [`weak_plateau`](../../../../tests/simulate/evolution/contract/accuracy_cases.py), [`strong_plateau`](../../../../tests/simulate/evolution/contract/accuracy_cases.py) | PASS |
 | [`single_tone_gate`](kernels/single_tone_gate.py), phase-covariant shaped RWA gates | `shaped` | Fixed flux, B ≥ 1e-3, real or complex sampled envelopes with at least 3 samples, carrier magnitude ≥ 50 MHz. Slope and curvature magnitudes divided by the peak envelope modulus must be ≤ 0.025/ns and ≤ 0.003/ns², respectively. Omission restoration requires transfer ≤ 0.0058, residual phase ≤ 0.0045 rad and retained real dimension ≤ 256. Every sampled envelope, real or complex, also requires π·duration·abs(gain)·peak·hypot(spread(X), spread(Y)) ≤ B, where spread is the range of the drive diagonal in GHz. This bounds omission of the oscillating diagonal alone, not total density error. Pruning ≤ min(B, 1e-3); adaptive secular split uses n ≥ 4 with d³ΓV²/n² ≤ 0.01. [Shared gate owner](kernels/_rwa_gate.py). | [`linear_shaped`](../../../../tests/simulate/evolution/contract/accuracy_cases.py), [DRAG, FAST-DRAG and guard edges](../../../../tests/simulate/evolution/contract/test_accuracy_matrix.py) | PASS |
 | [`shaped_sambe`](kernels/shaped_sambe.py), frozen-envelope finite-Fourier periods | `shaped` | Nonzero peak, carrier magnitude ≥ 0.03 GHz, subdivisions m ≤ 32, envelope slope ≤ 2·peak·abs(f)·m and peak drive bound ≤ 0.5·abs(f)·m. Subdivision policy limits real/complex motion to 0.01/0.0025 and secular split to 0.01. Compare adjacent harmonic cutoffs 2/3 or 3/4 and use 4 or 8 amplitude nodes; accumulated spectral plus interpolation estimate must be ≤ B/2. | [`linear_shaped`](../../../../tests/simulate/evolution/contract/accuracy_cases.py) | FAIL at guard edge: 3.091554e-3; strict xfail |
-| [`gate_cache`](kernels/gate_cache.py), phase-interpolated full-carrier shaped gates | `shaped` | Four Hilbert subsegments with secular half-steps. Model-only secular split d³ΓV²/16 ≤ 0.01. For 0 < d ≤ 30 ns, dispatch tries 6 phase nodes with 2 probes and full-unitary defect ≤ min(1e-4, 0.1B); other keys or failed convergence use 16 nodes. Fixed-order playback does not certify arbitrary-drive error against B. | [`shaped_complex`](../../../../tests/simulate/evolution/contract/accuracy_cases.py) | FAIL at guard edge: 9.296548e-3; strict xfail |
 | [`period_table`](kernels/period_table.py), shaped amplitude-band period playback | `shaped` | 8 Chebyshev amplitude nodes and 16 phase samples. Guard requires envelope-motion indicator ≤ 0.05, amplitude-band bandwidth ≤ 0.5 and secular split ≤ 0.01. These calibrated limits do not scale with B. DC is guard-admissible with local direct integration, but default costs prefer terminal DOP853. | [`linear_shaped`](../../../../tests/simulate/evolution/contract/accuracy_cases.py) | PASS |
 | [`common_frame`](kernels/common_frame.py), common-frame SW2 beat dynamics | `two` or two-tone `multiple` only | Fixed-flux common frame with second-order beat/two-photon terms, first-order endpoint dressing and CF4/secular playback. Absolute mean carrier must be ≥ 1e-10 GHz. CF4 steps are capped at 8 ns and 0.08 cycles of the fastest retained channel, with no lower cutoff. Dispatch prices first-order playback steps, so cost rises with active carrier spacing; numerical guards determine applicability. Fast-channel denominator must exceed 1e-10. Row-local coherent/bath indicators must be ≤ 0.0018/0.01, independent of B. | [`nearby_carriers`](../../../../tests/simulate/evolution/contract/accuracy_cases.py) | PASS at the new coherent guard edge |
 | [`multitone_gate`](kernels/multitone_gate.py), full-drive dual-phase gates | `multiple` | Two tones, fixed flux, positive duration, at least one sampled envelope. Four D(h/2)·U·D(h/2) quarters with complete drive, no RWA or pruning. Each key fits one 5×6 Fourier grid without refinement, at endpoint rtol/atol 2.75e-7/2.75e-9. Keys omit start and both phases. Dispatch compares cold build and playback costs before construction. Dispatch builds each selected key at most once per evolve and uses that product without a numerical admission probe. Numerical failures propagate without fallback. A pin skips pricing, not structural checks. | [Four envelopes and mixed waveform keys](../../../../tests/simulate/evolution/contract/test_accuracy_matrix.py), [per-key routing](../../../../tests/simulate/evolution/contract/test_shared_multitone_routing.py) | Small-model contracts; long-sequence qualification separate |
@@ -1295,18 +1294,17 @@ evidence. These observations do not authorize deletion or guard changes.
 | `floquet_period` | 4: F, I, F-bias045, N-bias045 | L, N and N-long are dominated by qualified `single_tone_rwa`; [F-bias045](../../../../tools/data/family_pareto/summaries/carrier_sweep_bias045.md) supplies a qualified alternative to RWA. |
 | `single_tone_gate` | No measured target | Shaped target groups refuse; no dominance conclusion. |
 | `shaped_sambe` | 3: A, S, S-long | [S-long](../../../../tools/data/family_pareto/summaries/long_shaped_gate_sequence.md) qualifies at 8.42157e-5; O2 is companion-blocked, not target-refused. |
-| `gate_cache` | 0 of 3 qualified workloads | A, S and S-long are dominated by `shaped_sambe` and `period_table`. A clear-history is unmeasured. No deletion is authorized. |
 | `period_table` | 1: O2 | [O2](../../../../tools/data/family_pareto/summaries/overlapping_shaped_tones.md) qualifies with `dop853` plus `t4` companions; A, S and S-long are dominated by `shaped_sambe`. |
 | `common_frame` | No measured target | M, O1 and O2 target guards/preconditions refuse; no dominance conclusion. |
 | `multitone_gate` | No measured target | M and O2 did not run this family in these historical measurements; no dominance conclusion. |
 | `multitone_rwa` | No qualified target in these historical tables | [O1](../../../../tools/data/family_pareto/summaries/overlapping_constant_tones.md) records 2.59000e-3 before the constant-pair changes; M and O2 refuse there. The fixed-input price calibration above qualifies the current O1 acquire with its `t4` companion. It does not replace the historical all-mode Pareto table or remeasure M and O2. |
 | `floquet` | 歷史 O1 候選被拒；兩列當時的 guard 下都不佔優 | [Stark 掃頻](../../../../tools/data/family_pareto/README.md#未找到優勢場景)的短、長兩列（`252f720aa`）均合格，但比 `dop853` 慢，只留 index。1 µs 平頂試測（`873eec32a`）在腳本中繞過 k=0 放行檢查，四組均合格且佔優。改用實際 density 的放行條件見 [kernel 表](#kernel-summary)。 |
 
-The long shaped sequence supplies final-error evidence for `shaped_sambe` and
-`period_table` as faster alternatives to `gate_cache`. It does not establish
-coverage of every shaped workload. Cavity-drive, multiple-readout and continuous
-flux workloads remain outside these tables. Family removal still requires the
-relevant workload evidence and user approval.
+`gate_cache` was removed because `shaped_sambe` and `period_table` both met
+the error limit and ran faster on the [long shaped sequence](../../../../docs/simulator-attempts/2026-12-07-gate-cache-long-sequences.md).
+That comparison does not cover every shaped workload. Cavity-drive,
+multiple-readout and continuous-flux workloads remain outside these tables.
+Family removal still requires relevant workload evidence and user approval.
 
 [t6](kernels/t6.py) always integrates each density directly in the H0 frame.
 Preparation packs model-only operators without scanning the complete acquire
@@ -1652,7 +1650,7 @@ class's methods.
 | Adaptive DOP853 and DP5(4) tableaux, tolerances and integration | [kernels/_dop853.py](kernels/_dop853.py), used by density solvers and Hilbert endpoint builders. Packing and chain traversal live in [kernels/_dop853_data.py](kernels/_dop853_data.py) and [kernels/_dop853_chain.py](kernels/_dop853_chain.py). [kernels/_dop853_intervals.py](kernels/_dop853_intervals.py) owns density knot partitioning and source-coordinate playback clocks. |
 | Ordinary density endpoints, including H0-rotating-frame integration | `advance_endpoints` in [kernels/dop853.py](kernels/dop853.py) owns the full-drive density equation and exact return to the model eigenbasis. CPU `dop853` rows, `t6` direct rows, period fractional tails and sampled multitone RWA probes share this entry point, supplying explicit frames and budgets. The CPU `dop853` plan selects DP5(4) and its tighter local tolerances for eligible rows. [OpenCL `dop853`](#gpu-backend) uses the same tableaux and tolerance rule in its device runner. |
 | Period interpolation, secular playback and fractional tails | [kernels/_period_table.py](kernels/_period_table.py), shared by [period_table](kernels/period_table.py) and [shaped_sambe](kernels/shaped_sambe.py). |
-| Gate Hilbert endpoint integration | [kernels/_gate_endpoints.py](kernels/_gate_endpoints.py), shared by sixteen-node, [adaptive single-phase](kernels/gate_phase.py) and [dual-phase](kernels/_multitone_gate_phase.py) builders. Single-tone integration is unchanged. |
+| Dual-tone gate Hilbert endpoint integration | [kernels/_gate_endpoints.py](kernels/_gate_endpoints.py) integrates the phase grid for the [dual-phase builder](kernels/_multitone_gate_phase.py). |
 | Constant-tone Hilbert period build and playback | [kernels/floquet_period.py](kernels/floquet_period.py) owns period builds and trajectories, with [CF4 grid](kernels/_cf4_grid.py) and [Sambe](kernels/_period_sambe.py) helpers. [kernels/_period_channel.py](kernels/_period_channel.py) owns complete secular-channel playback. Separate from two-tone Floquet frames. |
 | RWA row admission, retention orchestration, policy, model/WorkPlan coefficient adapters and facts | [kernels/_rwa_numeric.py](kernels/_rwa_numeric.py), shared by ordinary multitone, single-constant RWA, covariant gates and dispatch. The package root imports `rwa_coefficients` from this owner; it returns the Fourier owner's record. Family preparation and playback remain with their kernels. |
 | RWA Fourier coefficient record and numerics, compiled Hamiltonian assembly, omitted-edge endpoint kicks, omission estimates and retained-graph dimension | [kernels/_rwa_fourier.py](kernels/_rwa_fourier.py) owns `RWACoefficients` and `interaction_hamiltonian`, imported directly by the package root, RWA families, gate builder and joint-Fock diagnostic. Single-constant RWA and constant dual-tone `multitone_rwa` apply endpoint kicks using the resolved retention mask. Phase graphs and covariant gate construction remain in `_rwa_graph.py` and `_rwa_gate.py`. |
@@ -1709,8 +1707,8 @@ itself never rejects output or applies ADC's tolerance.
 
 Invalid inputs fail at construction or entry. Missing required registry entries
 raise with segment and family context. When no offered family can run an
-input, `NoValidKernel` reports the unmet precondition. `gate_cache` is the
-exception: it still reports a checked guard refusal. This is a `RuntimeError` subclass. Import it from `zcu_tools.simulate.evolution`. Its read-only `domain`,
+input, `NoValidKernel` reports the unmet precondition. This is a `RuntimeError`
+subclass. Import it from `zcu_tools.simulate.evolution`. Its read-only `domain`,
 `points` and `segments` fields match the message; point IDs and segment rows are
 tuples. `attempted` is the tuple of family names offered by that final round,
 none of which accepted those rows. With `families=`, it includes all allowed

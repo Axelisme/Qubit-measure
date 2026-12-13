@@ -774,7 +774,7 @@ to skip cache loading. Neither command solves a miss. Use the separately approve
 tests-side producer to prepare references. The commands grant no compute budget.
 
 `--families single_tone_rwa,floquet_period` measures only those families.
-Omitting it measures all 17 families. Unknown names fail with legal names.
+Omitting it measures all 16 families. Unknown names fail with legal names.
 The option changes neither physics nor reference keys. It cannot be combined
 with `--check-references`.
 The matrix records `measured_families`; partial reports identify omitted families
@@ -857,7 +857,7 @@ more than 24 gates. Neither these results nor long-sequence qualification
 authorize deletion without user approval.
 
 The first timed `routing.evolve` can raise `NoValidKernel` if no allowed
-candidate can run, including the `gate_cache` checked-refusal exception.
+candidate can run.
 An executable accuracy refusal can instead complete with counts in
 `PathDiagnostics.guard_failed_by_family`. A refusal in the target or in a
 named companion excludes the row from the checked comparison set. The matrix
@@ -1222,13 +1222,13 @@ targets. Unlisted targets keep that shared tuple; an explicit empty tuple pins
 the target alone. `companions_for(target)` resolves this declaration.
 Only inputs with a nonempty mapping add `companions_by_target` to the frozen
 manifest. Existing inputs keep their manifest keys and physical/oracle hashes.
-O2's `single_tone_gate`, `gate_cache` and `shaped_sambe` targets use
+O2's `single_tone_gate` and `shaped_sambe` targets use
 `common_frame` plus `t4`. Its `period_table` target uses `dop853` plus `t4`.
 Its `common_frame`, `multitone_gate` and `multitone_rwa` targets use
 `shaped_sambe` plus `t4`. `dop853` uses only `t4`.
 The original `multitone_rwa` overlap companion and `single_tone_gate` single-tone
 companion refused their respective spans on this fixed input. A subsequent
-`multitone_gate` overlap companion also refused, so the four shaped targets
+`multitone_gate` overlap companion also refused, so the shaped targets
 next tried `common_frame`. Overlap targets refused their own multiple-tone spans with
 `shaped_sambe` as companion; that is not a reason to replace the companion.
 Companion changes are input declarations, never runtime fallback choices.

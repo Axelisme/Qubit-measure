@@ -35,7 +35,7 @@ class RWACoefficients(NamedTuple):
     diagonal: (tones,M) GHz/gain² phase-independent virtual diagonal terms,
         multiplied by abs(gain*envelope)**2. Contains window-excluded single-tone
         second-order shifts; retained edges are not counted twice.
-    All consumers, including the gate cache, assemble through
+    All consumers, including the covariant gate builder, assemble through
     interaction_hamiltonian. They must not implement a separate drive RHS.
     """
 
@@ -52,8 +52,8 @@ def interaction_hamiltonian(time, energies, coefficients, amplitudes, edges=None
     either the joint energies for ordinary RWA or E+q@f for a covariant gate.
     coefficients is RWACoefficients and owns EVERY driven term, including
     phase-independent diagonal terms. amplitudes contains gain*envelope*phase
-    for every active tone. Diagonal terms come from the coefficient record;
-    the gate cache must not assemble its own RHS or add a separate shift.
+    for every active tone. The covariant gate builder uses these terms without
+    adding a separate shift.
     edges optionally lists all nonzero Fourier coordinates as (count,2) int64;
     ordinary RWA uses this exact sparsity, while other consumers default to the
     full matrix. Diagonal virtual shifts are always assembled for every state.

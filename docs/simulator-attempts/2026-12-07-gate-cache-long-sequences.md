@@ -37,7 +37,7 @@ S-long 把 S 的高斯 X、Y、−X、−Y 前綴重複到 50、100、200 個 ga
 
 在它設計要處理的長序列上，`gate_cache` 反而最慢。S-long 首次 wall 比 `period_table` 慢約 24 倍，比 `shaped_sambe` 慢約 420 倍。保留 history 讓快取重用時，S-long 只從 325.581 s 降到 319.916 s，少 1.7%；快取省下的工作很少，時間花在每個 gate key 的相位節點準備。三者都在精度門檻內，沒有為精度保留它的理由。
 
-使用者 2026-12-07 裁定刪除，不遷到共用 bath owner。刪除在共用 bath owner 第 4 批的 task 執行。
+使用者 2026-12-07 裁定刪除，不遷到共用 bath owner。刪除在其餘 family 遷移到共用 bath owner 前獨立執行。
 
 ## 留下的線索
 

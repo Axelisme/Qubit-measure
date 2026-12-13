@@ -58,7 +58,7 @@ from tools.family_pareto_storage import (
 )
 
 _PLATEAU = ("dyson", "single_tone_rwa", "floquet_period", "t6")
-_SHAPED = ("single_tone_gate", "shaped_sambe", "gate_cache", "period_table", "dop853")
+_SHAPED = ("single_tone_gate", "shaped_sambe", "period_table", "dop853")
 
 
 def carrier_sweep_input() -> Input:
@@ -675,7 +675,7 @@ def overlapping_shaped_tones_input() -> Input:
     historical synthetic STIRAP controls, not a calibrated transfer claim.
     No inventory repetitions are added for multitone_gate's cost preference.
     """
-    shaped = ("single_tone_gate", "shaped_sambe", "gate_cache", "period_table")
+    shaped = ("single_tone_gate", "shaped_sambe", "period_table")
     overlapping = ("common_frame", "multitone_gate", "multitone_rwa")
     single_companion = "common_frame"
     overlap_companion = "shaped_sambe"

@@ -63,7 +63,7 @@ status: accepted
 
 **例子。** 同一 π pulse 重複出現在 T1 掃描前綴時，呼叫端可以指定同一 family，並明示略過後續列的精度檢查。診斷將後續列計為未檢查，不能當成通過。共享前綴只在指令也一致時合併，計數仍按採用前綴的 timelines 累計。
 
-**邊界。** 這是演化工具的長期規則。逐段指定不接受 `gate_cache`；白名單仍能選用它，並保留既有的 checked 拒絕。沒有可執行候選時，`NoValidKernel` 說明第一組失敗的列。`inspect_dispatch` 是 checked 查詢，不採用精度拒後照跑的候選，也可能回報 `NoValidKernel`。略過 guard 不能放寬前置條件。結果重用不重新計數或重發 guard 警告。
+**邊界。** 這是演化工具的長期規則。沒有可執行候選時，`NoValidKernel` 說明第一組失敗的列。`inspect_dispatch` 是 checked 查詢，不採用精度拒後照跑的候選，也可能回報 `NoValidKernel`。略過 guard 不能放寬前置條件。結果重用不重新計數或重發 guard 警告。
 
 **否決的選項。**
 - 精度 guard 判不過就拒絕所有演化：沒有其他候選可用時，會捨棄仍可執行的段落。

@@ -1,4 +1,4 @@
-"""Importable finite sweeps of the four inaccurate guard-edge inputs.
+"""Importable inputs for guard gain sweeps and shaped fallback regressions.
 
 These builders vary physical inputs only, never production guards. Gain scale
 is a public admission-axis coordinate for common_frame and shaped_sambe, not
@@ -60,48 +60,6 @@ SCALED_SAMPLES = (
     ("shaped_sambe", 0.01431640625, None),
     ("shaped_sambe", 0.0143359375, 0.002000606697780786),
 )
-GATE_SAMPLES = (
-    (1, 0.018, 0.0001, None),
-    (1, 0.018, 0.00025, 0.002172180191409219),
-    (1, 0.018, 0.0005, 0.005515447677048631),
-    (1, 0.018, 0.001, 0.005880947950789922),
-    (1, 0.018, 0.002, 0.0020873329106250948),
-    (1, 0.018, 0.003, 0.002917304387132671),
-    (1, 0.018, 0.004, 0.007307560557721029),
-    (1, 0.018, 0.005, 0.0080745542318555),
-    (1, 0.018, 0.006, 0.009301157648956159),
-    (1, 0.018, 0.007, 0.008645463048205817),
-    (1, 0.018, 0.008, 0.009450772257367157),
-    (1, 0.018, 0.009, 0.008587737685302781),
-    (1, 0.018, 0.00999999, 0.006692074814160416),
-    (0.01, 0.018, 0.0001, None),
-    (0.01, 0.018, 0.00025, None),
-    (0.01, 0.018, 0.0005, None),
-    (0.01, 0.018, 0.001, None),
-    (0.01, 0.018, 0.002, None),
-    (0.01, 0.018, 0.003, 0.0022881885442749953),
-    (0.01, 0.018, 0.004, 0.003015382710179194),
-    (0.01, 0.018, 0.005, 0.0039805202839394436),
-    (0.01, 0.018, 0.006, 0.004371803365788659),
-    (0.01, 0.018, 0.007, 0.005033371893005003),
-    (0.01, 0.018, 0.008, 0.005335892195141911),
-    (0.01, 0.018, 0.009, 0.004983074897931769),
-    (0.01, 0.018, 0.00999999, 0.005381528914108578),
-    (0.01, 0.05, 0.00999999, None),
-    (0.01, 0.1, 0.00999999, None),
-    (1, 0.018, 0.00018984375000000002, None),
-    (1, 0.018, 0.00019023437500000003, 0.002002034486524994),
-    (0.01, 0.018, 0.002271875, None),
-    (0.01, 0.018, 0.0022720703125, 0.002000054029053949),
-    (0.01, 0.018, 0.002356640625, 0.0020010038115975412),
-    (0.01, 0.018, 0.0023568359374999998, None),
-    (0.01, 0.018, 0.0024378906250000004, None),
-    (0.01, 0.018, 0.0024380859375000004, 0.002000723587033869),
-    (0.01, 0.018, 0.0027375, 0.002000106363492022),
-    (0.01, 0.018, 0.0027376953125, None),
-    (0.01, 0.018, 0.0027603515624999996, None),
-    (0.01, 0.018, 0.0027605468749999995, 0.0020001496452692),
-)
 
 
 def scaled_edge_case(family: str, scale: float) -> AccuracyCase:
@@ -150,63 +108,35 @@ def scaled_edge_case(family: str, scale: float) -> AccuracyCase:
     )
 
 
-def gate_split_case(*, gamma: float, v: float, split: float) -> AccuracyCase:
-    """Build a gate_cache input with d=(16*split/(gamma*v**2))**(1/3) ns.
+def shaped_fallback_case(family: str) -> AccuracyCase:
+    """Rebuild a fixed shaped fallback input for the requested family.
 
-    gamma is positive directional relaxation /ns; pure dephasing is gamma/2.
-    v is positive gain*peak*norm(X) in GHz, without 2*pi; X is .002 GHz.
-    split is the positive target d**3*gamma*v**2/16, at most .01. Use .00999999
-    for an inside-edge sample rather than relying on rounding of exactly .01.
-    All other physical inputs match guard_edge_case("gate_cache"): two points,
-    coherent initial density, .6 GHz carrier and phases .17/1.37 rad. The
-    envelope is always [.8, 1, .8] at 0,d/2,d (peak=1), including both gamma
-    curves. This avoids the plateau extraction observed for the unity-sampled
-    long inputs; it is not the original unity guard-edge case. Source/history
-    are fresh on every call.
+    The two retained accuracy regressions use different baths and envelopes.
+    Each call owns a fresh source and history. Other families raise ValueError.
     """
-    if gamma <= 0 or v <= 0 or not 0 < split <= 0.01:
-        raise ValueError("gamma/v must be positive and split in (0, .01]")
-    base = guard_edge_case("gate_cache")
+    if family == "single_tone_gate":
+        gamma, duration = 1.0, 8.0
+        gain = np.sqrt(0.01 * (1 - 1e-6) * 16 / 8**3) / 0.002
+        samples = np.ones(3, complex)
+    elif family == "shaped_sambe":
+        gamma, v = 0.01, 0.018
+        duration = float(np.cbrt(16 * 0.00999999 / (gamma * v**2)))
+        gain = v / 0.002
+        samples = np.array([0.8, 1, 0.8], complex)
+    else:
+        raise ValueError(f"no shaped fallback case for {family}")
     model = replace(
-        base.source.model((0,)),
+        linear_drive_model(),
         rates_per_ns=np.array([[0.0, gamma], [0.0, 0.0]]),
         dephasing_per_ns=np.array([[0.0, gamma / 2], [gamma / 2, 0.0]]),
     )
-    base.source.close()
-    duration = float(np.cbrt(16 * split / (gamma * v**2)))
     batch = timeline(2, duration)
-    envelope = EnvelopeSpec(
-        "sampled",
-        np.array([0.8, 1.0, 0.8], complex),
-        np.array([0.0, duration / 2, duration]),
-    )
+    envelope = EnvelopeSpec("sampled", samples, np.array([0.0, duration / 2, duration]))
     return AccuracyCase(
-        f"guard_edge/sweep/gate_cache/gamma={gamma:.17g}/v={v:.17g}/split={split:.17g}",
+        "shaped_fallback/" + family,
         coherent_source(model),
         replace(
-            batch, tracks=(drive_track(batch, envelope, frequency=0.6, gain=v / 0.002),)
+            batch, tracks=(drive_track(batch, envelope, frequency=0.6, gain=gain),)
         ),
-        ("gate_cache",),
-    )
-
-
-def gate_shape_bridge_case(*, shaped: bool) -> AccuracyCase:
-    """Compare unity and [.8,1,.8] envelopes at gamma=1/ns and d=8 ns.
-
-    Both use the same peak V, one float below sqrt(.01*16/8**3), so the actual
-    split is just inside .01 rather than rounded outside. Only envelope samples
-    differ. This is a new comparison, not a replacement of the existing edge.
-    """
-    case = guard_edge_case("gate_cache")
-    v = float(np.nextafter(np.sqrt(0.01 * 16 / 8**3), 0.0))
-    track = case.batch.tracks[0]
-    envelope = replace(
-        track.envelopes[0],
-        samples=np.array([0.8, 1.0, 0.8] if shaped else [1.0, 1.0, 1.0], complex),
-    )
-    track = replace(track, amplitude=np.full(2, v / 0.002), envelopes=(envelope,))
-    return replace(
-        case,
-        name=f"guard_edge/sweep/gate_cache/bridge/shaped={shaped}",
-        batch=replace(case.batch, tracks=(track,)),
+        (family,),
     )

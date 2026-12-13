@@ -268,7 +268,7 @@ Lindblad solver 比對完整 density。960-knot 案例在測試內建構 24 能�
 
 矩陣用 `routing.evolve(engine, source, batches, families=(family,))` 固定可用 family，
 再從 `paths.segments_by_kernel` 確認實際路徑。
-17 個 family 都有 pinned density 案例，預期 family 沒有執行任何 segment 時獨立失敗。
+16 個 family 都有 pinned density 案例，預期 family 沒有執行任何 segment 時獨立失敗。
 `multitone_gate` 的 `test_multitone_gate_dual_phase_density` 驗 Gaussian、sampled、flat-top 與 DRAG。
 每種包絡跑 1 次或 7 次，重複時涵蓋固定與獨立變化的雙相位，完整 density 對獨立參考解。
 `test_multitone_gate_mixed_phase_keys_density` 在同次 evolve 驗不同波形的 key，包含 constant+sampled pair。
