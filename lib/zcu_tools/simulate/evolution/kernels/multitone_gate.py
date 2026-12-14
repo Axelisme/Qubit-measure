@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from hashlib import sha256
+from typing import NamedTuple
 
 import numpy as np
 from numba import njit
@@ -12,7 +13,13 @@ from ..workplan import FactKey
 from . import _multitone_gate_phase as phase
 from ._gate_endpoints import GATE_SUBSEGMENTS
 from ._rwa_gate import canonical_keys
-from ._secular import secular_half_step, split_step
+from ._secular import (
+    GateBathBatch,
+    LabBathStep,
+    cached_secular_bath,
+    gate_bath_at,
+    split_lab_bath_step,
+)
 from ._workload_facts import fixed_flux
 
 
@@ -21,24 +28,25 @@ class _Prepared:
     """Read-only key-aligned Fourier U and half-quarter secular D maps."""
 
     coefficients: NDArray[np.complex128]
-    populations: NDArray[np.float64]
-    coherences: NDArray[np.float64]
+    baths: GateBathBatch
 
     @property
     def nbytes(self) -> int:
-        return sum(
-            array.nbytes
-            for array in (self.coefficients, self.populations, self.coherences)
-        )
+        return self.coefficients.nbytes + self.baths.nbytes
+
+
+class _GateKey(NamedTuple):
+    coefficients: NDArray[np.complex128]
+    bath: LabBathStep
 
 
 @njit(nogil=True, cache=True)
 def _play(coefficients, baths, key_index, phases, states):
-    populations, coherences = baths
     size = states.shape[-1]
     count_a, count_b = coefficients.shape[2:4]
     for row in range(len(states)):
         key = key_index[row]
+        half_step = gate_bath_at(baths, key)
         rho = states[row].copy()
         for segment in range(GATE_SUBSEGMENTS):
             unitary = np.zeros((size, size), dtype=np.complex128)
@@ -49,19 +57,22 @@ def _play(coefficients, baths, key_index, phases, states):
                     mode_b = b if b <= (count_b - 1) // 2 else b - count_b
                     factor = factor_a * np.exp(1j * mode_b * phases[row, 1])
                     unitary += factor * coefficients[key, segment, a, b]
-            rho = split_step(rho, unitary, populations[key], coherences[key])
+            rho = split_lab_bath_step(rho, unitary, half_step)
         states[row] = rho
 
 
-def _build(table: SegmentTable, row: int, context: KernelContext) -> _Prepared:
+def _build(table: SegmentTable, row: int, context: KernelContext) -> _GateKey:
     model = table.model(context.source, row)
-    coefficient = phase.build(model, table, row)
-    half = float(table.duration_ns[row]) / (2 * GATE_SUBSEGMENTS)
-    population, coherence = secular_half_step(model, half)
-    arrays = (coefficient[None], population[None], coherence[None])
-    for array in arrays:
-        array.setflags(write=False)
-    return _Prepared(*arrays)
+    coefficients = phase.build(model, table, row)
+    coefficients.setflags(write=False)
+    duration = float(table.duration_ns[row])
+    bath = cached_secular_bath(context.source, model.level)
+    return _GateKey(
+        coefficients,
+        bath.gate_half_step(
+            model, duration / (2 * GATE_SUBSEGMENTS), duration, context.budget
+        ),
+    )
 
 
 def gate_candidates(table: SegmentTable, rows: NDArray[np.int64]) -> NDArray[np.int64]:
@@ -149,26 +160,24 @@ class MultitoneGateKernel:
             for key, row in zip(keys, rows, strict=True)
         ]
         if len(ordered) == 1:
-            return ordered[0]
-        arrays = (
-            np.concatenate([product.coefficients for product in ordered]),
-            np.concatenate([product.populations for product in ordered]),
-            np.concatenate([product.coherences for product in ordered]),
+            coefficients = ordered[0].coefficients[None]
+        else:
+            coefficients = np.stack([product.coefficients for product in ordered])
+        coefficients.setflags(write=False)
+        return _Prepared(
+            coefficients, GateBathBatch.pack([product.bath for product in ordered])
         )
-        for array in arrays:
-            array.setflags(write=False)
-        return _Prepared(*arrays)
 
     def _prepare_key(
         self, table: SegmentTable, row: int, context: KernelContext, key: np.void
-    ) -> _Prepared:
-        def build() -> _Prepared:
+    ) -> _GateKey:
+        def build() -> _GateKey:
             payload = _build(table, row, context)
             context.work_plan.routing.prepared_keys(self.name, 1)
             return payload
 
         return context.work_plan.fact(
-            FactKey(("full-drive-gate-preparation", key.tobytes()), _Prepared), build
+            FactKey(("full-drive-gate-preparation", key.tobytes()), _GateKey), build
         )
 
     def bind_input(
@@ -209,7 +218,7 @@ class MultitoneGateKernel:
             raise ValueError("full-drive gate state/index shape mismatch")
         _play(
             prepared.coefficients,
-            (prepared.populations, prepared.coherences),
+            prepared.baths,
             key_index,
             table.tone_theta_rad[rows, :2],
             states,

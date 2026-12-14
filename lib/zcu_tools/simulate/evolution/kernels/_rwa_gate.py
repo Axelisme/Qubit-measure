@@ -27,7 +27,12 @@ from ._rwa_numeric import (
     retained_mask,
     rwa_coefficients,
 )
-from ._secular import coherence_decay, secular_half_step, split_step
+from ._secular import (
+    GateBathBatch,
+    cached_secular_bath,
+    gate_bath_at,
+    split_lab_bath_step,
+)
 from ._workload_facts import TableIdentity, envelope_bounds, fixed_flux
 
 _MIN_SUBSEGMENTS = 4
@@ -63,28 +68,20 @@ class GatePrepared:
     """Owned, read-only joint products aligned with representative keys.
 
     unitaries: (keys,max(segments),M,M) canonical Hilbert propagators, zero padded.
-    populations/coherences: (keys,M,M) half-subsegment secular maps.
+    bath: key-aligned half-subsegment secular maps in the lab basis.
     charges: (keys,M,tones) integer dressed phase charges, not bare-qubit Z.
     """
 
     unitaries: NDArray[np.complex128]
-    populations: NDArray[np.float64]
-    coherences: NDArray[np.float64]
+    bath: GateBathBatch
     charges: NDArray[np.int64]
     segments: NDArray[np.int64]
     """Number of active Strang subsegments for each representative key."""
 
     @property
     def nbytes(self) -> int:
-        return sum(
-            a.nbytes
-            for a in (
-                self.unitaries,
-                self.populations,
-                self.coherences,
-                self.charges,
-                self.segments,
-            )
+        return self.bath.nbytes + sum(
+            a.nbytes for a in (self.unitaries, self.charges, self.segments)
         )
 
 
@@ -292,44 +289,78 @@ def _admit_physics(
     return accepted
 
 
-def gate_segments(table: SegmentTable, row: int, context: KernelContext) -> int:
-    """Return the least n >= 4 with duration**3*Gamma*V**2/n**2 <= 0.01.
+def _gate_transfer_defect(
+    table: SegmentTable, row: int, context: KernelContext
+) -> float:
+    # Expressing D at both endpoints in the dressed frame is equivalent to
+    # splitting in the lab. Bound the retained lab drive, including rotation of
+    # its carrier and the possibly noncommuting virtual diagonal shifts.
+    model = table.model(context.source, row)
+    bath = cached_secular_bath(context.source, model.level)
+    rates = bath.split_rates(model)
+    if not rates.transfer:
+        return 0.0
+    graph = _row_graph(table, row, context)
+    count = table.tones[row]
+    frequencies = table.tone_frequency_ghz[row, :count]
+    coefficients = rwa_coefficients(
+        model,
+        tuple(int(v) for v in table.tone_port[row, :count]),
+        tuple(float(v) for v in frequencies),
+        _row_retention(table, row, context),
+    )
+    envelope = envelope_bounds(table, context.work_plan)
+    slots = table.tone_envelope[row, :count]
+    gains = np.abs(table.tone_amplitude[row, :count])
+    peaks, slopes = gains * envelope.peaks[slots], gains * envelope.slopes[slots]
+    angular = 2 * np.pi * np.abs(frequencies)
+    linear = 8 * np.pi * np.linalg.norm(graph.positive, 2, axis=(1, 2))
+    quadratic = 2 * np.pi * np.ptp(coefficients.diagonal, axis=1)
+    drive = linear @ peaks + quadratic @ (peaks**2)
+    derivative = linear @ (slopes + angular * peaks) + quadratic @ (2 * peaks * slopes)
+    return rates.transfer_defect(float(drive), float(derivative))
 
-    This density-free, calibrated Strang proxy uses retained off-diagonal drive
-    only: diagonal shifts commute with the secular dissipator. Numerical RWA
-    and pruning admission remain separate. The result is shared per physics key.
+
+def gate_segments(table: SegmentTable, row: int, context: KernelContext) -> int:
+    """Return the density-free adaptive Strang count, shared per physics key.
+
+    The legacy drive/decay proxy is unchanged without transfer. With transfer,
+    include its lab-basis leading defect in the squared count, scaled by the
+    row budget. RWA and pruning admission remain separate.
     """
-    key = FactKey(("covariant-gate-segments", canonical_keys(table, context)[row]), int)
+    key = FactKey(
+        (
+            "covariant-gate-segments",
+            canonical_keys(table, context)[row],
+            context.budget,
+        ),
+        int,
+    )
 
     def build() -> int:
         graph = _row_graph(table, row, context)
         model = table.model(context.source, row)
+        bath = cached_secular_bath(context.source, model.level)
         peaks = envelope_bounds(table, context.work_plan).peaks
+        count = table.tones[row]
         amplitudes = (
-            np.abs(table.tone_amplitude[row, : table.tones[row]])
-            * peaks[table.tone_envelope[row, : table.tones[row]]]
+            np.abs(table.tone_amplitude[row, :count])
+            * peaks[table.tone_envelope[row, :count]]
         )
-        gamma = max(
-            float(np.max(coherence_decay(model))),
-            float(np.max(model.rates_per_ns.sum(axis=0))),
-        )
+        gamma = bath.gate_split_rate(model)
         strength = sum(
             amplitudes[k] * 2 * np.linalg.norm(graph.positive[k], 2)
-            for k in range(table.tones[row])
+            for k in range(count)
         )
-        return max(
-            _MIN_SUBSEGMENTS,
-            int(
-                np.ceil(
-                    np.sqrt(
-                        table.duration_ns[row] ** 3
-                        * gamma
-                        * strength**2
-                        / _SPLIT_ALLOWANCE
-                    )
-                )
-            ),
-        )
+        duration_cubed = table.duration_ns[row] ** 3
+        squared = duration_cubed * gamma * strength**2 / _SPLIT_ALLOWANCE
+        if model.coherence_groups:
+            squared += (
+                duration_cubed
+                * _gate_transfer_defect(table, row, context)
+                / context.budget
+            )
+        return max(_MIN_SUBSEGMENTS, int(np.ceil(np.sqrt(squared))))
 
     return context.work_plan.fact(key, build)
 
@@ -555,61 +586,52 @@ def _play(
     playback,
     states,
 ):
-    unitaries, populations, coherences, charges = data
+    unitaries, baths, charges, segments = data
     theta, frequency, duration, tones = playback
     for row in range(len(states)):
         key = keys[row]
-        count = tones[row]
-        size = states.shape[-1]
-        start = np.empty(size, dtype=np.complex128)
-        end = np.empty(size, dtype=np.complex128)
-        for i in range(size):
-            initial, final = 0.0, 0.0
-            for k in range(count):
-                initial += charges[key, i, k] * theta[row, k]
-                final += charges[key, i, k] * (
-                    theta[row, k] + 2 * np.pi * frequency[row, k] * duration[row]
-                )
-            start[i] = np.exp(1j * initial)
-            end[i] = np.exp(1j * final)
+        charge = charges[key, :, : tones[row]]
+        start = _charge_phases(charge, theta[row], frequency[row], 0.0)
+        end = _charge_phases(charge, theta[row], frequency[row], duration[row])
         rho = states[row] * start.conj()[:, None] * start[None, :]
-        for segment in range(4):
-            rho = split_step(
-                rho, unitaries[key, segment], populations[key], coherences[key]
-            )
+        half_step = gate_bath_at(baths, key)
+        count = (
+            _MIN_SUBSEGMENTS
+            if unitaries.shape[1] == _MIN_SUBSEGMENTS
+            else segments[key]
+        )
+        if len(half_step[2].rows):
+            left = start
+            for segment in range(count):
+                right = (
+                    end
+                    if segment + 1 == count
+                    else _charge_phases(
+                        charge,
+                        theta[row],
+                        frequency[row],
+                        duration[row] * (segment + 1) / count,
+                    )
+                )
+                rho = split_lab_bath_step(
+                    rho, unitaries[key, segment], half_step, (left, right)
+                )
+                left = right
+        else:
+            for segment in range(count):
+                rho = split_lab_bath_step(rho, unitaries[key, segment], half_step)
         states[row] = rho * end[:, None] * end.conj()[None, :]
 
 
 @njit(nogil=True, cache=True)
-def _adaptive_play(
-    data,
-    keys,
-    playback,
-    states,
-):
-    unitaries, populations, coherences, charges, segments = data
-    theta, frequency, duration, tones = playback
-    for row in range(len(states)):
-        key = keys[row]
-        count = tones[row]
-        size = states.shape[-1]
-        start = np.empty(size, dtype=np.complex128)
-        end = np.empty(size, dtype=np.complex128)
-        for i in range(size):
-            initial, final = 0.0, 0.0
-            for k in range(count):
-                initial += charges[key, i, k] * theta[row, k]
-                final += charges[key, i, k] * (
-                    theta[row, k] + 2 * np.pi * frequency[row, k] * duration[row]
-                )
-            start[i] = np.exp(1j * initial)
-            end[i] = np.exp(1j * final)
-        rho = states[row] * start.conj()[:, None] * start[None, :]
-        for segment in range(segments[key]):
-            rho = split_step(
-                rho, unitaries[key, segment], populations[key], coherences[key]
-            )
-        states[row] = rho * end[:, None] * end.conj()[None, :]
+def _charge_phases(charges, theta, frequency, time):
+    phase = np.empty(len(charges), dtype=np.complex128)
+    for i in range(len(charges)):
+        angle = 0.0
+        for k in range(charges.shape[1]):
+            angle += charges[i, k] * (theta[k] + 2 * np.pi * frequency[k] * time)
+        phase[i] = np.exp(1j * angle)
+    return phase
 
 
 class CovariantGateKernel:
@@ -696,7 +718,7 @@ class CovariantGateKernel:
         segments = np.array(
             [gate_segments(table, int(row), context) for row in rows], dtype=np.int64
         )
-        unitaries, populations, coherences, charges = [], [], [], []
+        unitaries, baths, charges = [], [], []
         width = int(np.max(table.tones[rows], initial=0))
         for row, count in zip(rows, segments, strict=True):
             graph = _row_graph(table, int(row), context)
@@ -706,24 +728,24 @@ class CovariantGateKernel:
             unitaries.append(
                 np.pad(u, ((0, padding), (0, 0), (0, 0))) if padding else u
             )
-            half = float(table.duration_ns[row] / (2 * count))
-            population, coherence = secular_half_step(model, half)
-            populations.append(population)
-            coherences.append(coherence)
+            duration = float(table.duration_ns[row])
+            bath = cached_secular_bath(context.source, model.level)
+            baths.append(
+                bath.gate_half_step(
+                    model, duration / (2 * count), duration, context.budget
+                )
+            )
             charges.append(
                 np.pad(graph.charges, ((0, 0), (0, width - graph.charges.shape[1])))
             )
         prepared = GatePrepared(
             np.array(unitaries, dtype=np.complex128),
-            np.array(populations, dtype=np.float64),
-            np.array(coherences, dtype=np.float64),
+            GateBathBatch.pack(baths),
             np.array(charges, dtype=np.int64),
             segments,
         )
         for a in (
             prepared.unitaries,
-            prepared.populations,
-            prepared.coherences,
             prepared.charges,
             prepared.segments,
         ):
@@ -771,27 +793,8 @@ class CovariantGateKernel:
             or np.any(key_index >= len(prepared.unitaries))
         ):
             raise ValueError("joint gate state/index shape mismatch")
-        data = (
-            prepared.unitaries,
-            prepared.populations,
-            prepared.coherences,
-            prepared.charges,
-        )
-        if prepared.unitaries.shape[1] == 4:
-            _play(
-                data,
-                key_index,
-                (
-                    table.tone_theta_rad[rows],
-                    table.tone_frequency_ghz[rows],
-                    table.duration_ns[rows],
-                    table.tones[rows],
-                ),
-                states,
-            )
-            return np.zeros(len(rows), dtype=bool)
-        _adaptive_play(
-            (*data, prepared.segments),
+        _play(
+            (prepared.unitaries, prepared.bath, prepared.charges, prepared.segments),
             key_index,
             (
                 table.tone_theta_rad[rows],

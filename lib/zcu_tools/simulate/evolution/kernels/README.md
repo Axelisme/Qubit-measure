@@ -17,6 +17,9 @@
 驅動可在段中產生相干，因此以對任意 density 都成立的轉移上界乘整段長度。只有在上界不超過預算的 1% 時，映射才省略轉移。
 `shaped_sambe` 的光譜尾段沿用整段的省略決定；兩族交給 DOP853 的尾段一律含轉移。
 兩族的 guard 向 owner 取最大 secular 率及轉移項對 Strang 領先缺陷的估計。
+`single_tone_gate` 與 `multitone_gate` 也從 owner 取含同浴轉移的半步，依整段長度套用相同的 1% 省略上界。
+`single_tone_gate` 在每個 Hilbert 子段的兩端用 dressed charge 相位換基，轉移帶轉入與轉出元素的相對相位。
+分段數沿用無群組時的率與門檻；有轉移時另計 owner 的 lab 座標 Strang 缺陷。
 CPU、OpenCL 的 `dop853`、`t6` 與 `flux_dop853` 從同一個 owner 取得 ODE 用的 population generator、逐元素衰減與稀疏相干轉移。
 RHS 將相干轉移疊加於逐元素項。H0 旋轉座標使用轉入與轉出元素的相對相位。
 `flux_dop853` 在每列固定的量化浴本徵基底積分，直接套用轉移係數，不加旋轉相位。
@@ -49,7 +52,7 @@ Guard 以固定 coherent 初態呼叫 `dop853.advance_endpoints` 的 DOP853 路�
 `multitone_gate` 用完整 drive 建四個 Hilbert 子段，在兩個起始相位上做 raw Fourier 展開。
 `_multitone_gate_phase.py` 用一張 5×6 網格擬合係數，不按包絡形狀或虛部分類。
 `_gate_endpoints.py` 以 rtol/atol 2.75e-7/2.75e-9 積分節點並做 polar retraction。
-Playback 以 secular 耗散半步包住各 Hilbert 子段。
+播放時，每個 lab 基底的 Hilbert 子段前後都套用共用 owner 的半步浴映射，不加座標相位。
 [Dispatch](../README.md#decision-graph) 在建構前逐 key 比價。每個冷 key 的端點和 Fourier 成本按使用次數攤提，另計 apply。
 Scheduler 只建構獲選的 key。Key 不含起始相位，同一次 evolve 的不同相位群、prefix 和 worker 共用產品。
 建構不跑密度精度探針。數值失敗向呼叫端拋出，不改用其他 family。

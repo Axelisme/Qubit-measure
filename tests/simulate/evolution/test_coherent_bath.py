@@ -288,6 +288,70 @@ def test_grouped_bath_transfers_coherence_during_shaped_period_evolution(
     assert density_error(result.densities, reference.density) <= 2e-3
 
 
+def _gate_case(family: str) -> tuple[evolution.SecularModel, evolution.TimelineBatch]:
+    # Only the ground-spectator transition has a drive edge. Its coherence
+    # and the target coherence therefore carry different dressed charges.
+    positive = np.zeros((4, 4), dtype=complex)
+    positive[0, 2] = 0.008
+    model = replace(
+        _model(0.13, 0.06, 0.10),
+        drives=(
+            evolution.SecularDrive(
+                "drive",
+                positive + positive.conj().T,
+                1j * (positive - positive.conj().T),
+            ),
+        ),
+    )
+    duration = 3.0
+    phases = np.array([0.0, 1.2])
+    envelope = evolution.EnvelopeSpec(
+        "sampled", np.array([1.0, 0.98, 0.96]), np.array([0.0, duration / 2, duration])
+    )
+    pulse = replace(
+        track(len(phases), envelope, duration=duration),
+        frequency_ghz=np.full(len(phases), _QUBIT_GHZ),
+        phase_rad=phases,
+        amplitude=np.full(len(phases), 0.25),
+    )
+    tracks = (pulse,)
+    if family == "multitone_gate":
+        tracks += (
+            replace(
+                pulse,
+                frequency_ghz=np.full(len(phases), 0.18),
+                phase_rad=0.3 - phases,
+                amplitude=np.full(len(phases), 0.1),
+            ),
+        )
+    return model, replace(batch(len(phases), duration=duration), tracks=tracks)
+
+
+@pytest.mark.parametrize("family", ["single_tone_gate", "multitone_gate"])
+def test_grouped_bath_transfers_coherence_across_gate_phases(family: str) -> None:
+    model, timeline = _gate_case(family)
+    with (
+        closing(evolution.ModelSource(_initial(0), lambda _: model)) as source,
+        closing(evolution.Engine(1, backend="cpu")) as engine,
+    ):
+        result = routing.evolve(engine, source, (timeline,), families=(family,))
+        reference = converged_reference(source, timeline)
+    assert result.paths.segments_by_kernel == {family: 2}
+    assert not result.paths.guard_failed_by_family
+    errors = [
+        (phase, density_error(actual, expected))
+        for phase, actual, expected in zip(
+            timeline.tracks[0].phase_rad,
+            result.densities,
+            reference.density,
+            strict=True,
+        )
+    ]
+    assert all(error <= 2e-3 for _, error in errors), (
+        f"{family}: (phase, error) {errors}"
+    )
+
+
 def test_period_table_guard_counts_transfer_between_detuned_coherences() -> None:
     # A very weak drive makes the old drive-only split score negligible.
     # Lab phases and transfer still fail to commute across the spectator jump.
