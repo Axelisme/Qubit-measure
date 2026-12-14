@@ -11,6 +11,7 @@ from numpy.typing import NDArray
 from ..kernel import SegmentTable
 from ..workplan import WorkPlan
 from ._dop853_data import pack_segments
+from ._secular import LabBathStep, apply_lab_coherences, power_coherence_blocks
 from ._workload_facts import envelope_bounds
 from .dop853 import DOP853Plan, DOP853Prepared, EndpointData, advance_endpoints
 
@@ -22,6 +23,7 @@ class PeriodPlayback(NamedTuple):
     amplitudes: (n,K) complex midpoint gains, K >= max(counts).
     phases: (n,) carrier phases at row start, in rad.
     counts: (n,) nonnegative complete-subperiod counts.
+    transfer: (n,) bool mask for segments that need coupled coherence maps.
     Arrays are borrowed for this call; playback does not mutate them.
     """
 
@@ -29,6 +31,7 @@ class PeriodPlayback(NamedTuple):
     amplitudes: NDArray[np.complex128]
     phases: NDArray[np.float64]
     counts: NDArray[np.int64]
+    transfer: NDArray[np.bool_]
 
 
 class UnitaryTable(NamedTuple):
@@ -50,17 +53,6 @@ class UnitaryTable(NamedTuple):
     project_unitary: bool
     direction: int
     harmonics: int
-
-
-class SecularMaps(NamedTuple):
-    """Borrowed (M,M) real maps for half a subperiod in the secular basis.
-
-    populations: dense linear map applied to the density diagonal.
-    coherences: elementwise decay map; its diagonal is ignored.
-    """
-
-    populations: NDArray[np.float64]
-    coherences: NDArray[np.float64]
 
 
 @dataclass(frozen=True)
@@ -119,7 +111,7 @@ class PeriodEntry:
     fallback/tail_budget: direct solver payload and allowance for ordinary tables.
     frequency: signed carrier in GHz. bound: maximum absolute gain.
     coefficients: dense (1,8,16,M,M) or losslessly compact subperiod polynomial.
-    populations/coherences: half-subperiod secular maps, (M,M).
+    bath_step: phase-free half-subperiod maps, absent for DC.
     subdivisions: positive subperiods per carrier period, at most 32.
     block_cycles: positive maximum integer-subperiod block, one when subdivided.
     project_unitary: retract interpolated U with two Newton polar iterations.
@@ -134,8 +126,7 @@ class PeriodEntry:
     frequency: float
     bound: float
     coefficients: NDArray[np.complex128] | CompactPolynomial
-    populations: NDArray[np.float64]
-    coherences: NDArray[np.float64]
+    bath_step: LabBathStep | None
     subdivisions: int = 1
     block_cycles: int = 1
     project_unitary: bool = False
@@ -180,7 +171,10 @@ class PeriodPrepared:
                 if isinstance(coefficients, CompactPolynomial)
                 else coefficients
             )
-            arrays.extend((entry.populations, entry.coherences, *entry.fallback.models))
+            step = entry.bath_step
+            if step is not None:
+                arrays.extend((step.populations, step.decay, *step.blocks))
+            arrays.extend(entry.fallback.models)
         return _allocation_bytes(arrays)
 
 
@@ -231,21 +225,52 @@ def _phase_tables(
 
 
 @njit(nogil=True, cache=True)
+def _advance_frozen_block(rho, unitary, count, bath, values):
+    populations, decay, blocks, _ = bath
+    if count > 1:
+        populations = np.linalg.matrix_power(populations, count)
+        decay = decay**count
+        unitary = np.linalg.matrix_power(unitary, count)
+    for half in range(2):
+        diagonal = np.diag(rho).copy()
+        if values is None:
+            rho *= decay
+        else:
+            apply_lab_coherences(rho, decay, blocks, values)
+        for i in range(len(rho)):
+            rho[i, i] = 0j
+            for j in range(len(rho)):
+                rho[i, i] += populations[i, j] * diagonal[j]
+        if half == 0:
+            rho = unitary @ rho @ unitary.conj().T
+    return rho
+
+
+@njit(nogil=True, cache=True)
+def _block_values(blocks, count, block_cycles, full_values):
+    if count == 1:
+        return blocks.values
+    if count == block_cycles:
+        return full_values
+    return power_coherence_blocks(blocks, count)
+
+
+@njit(nogil=True, cache=True)
 def periods(
     states: NDArray[np.complex128],
     playback: PeriodPlayback,
     unitary_table: UnitaryTable,
-    dissipator: SecularMaps,
+    dissipator: LabBathStep,
 ) -> None:
     """Advance states in place with immutable polynomial and secular maps.
 
     playback supplies aligned ports, midpoint amplitudes, start phases and
     subperiod counts. unitary_table supplies bound, coefficients, subdivisions,
     block ceiling, polar flag, carrier direction (+1/-1) and Fourier cutoff;
-    dissipator supplies two half-subperiod maps.
-    With block ceiling one, this is the original ordinary table playback.
+    dissipator supplies phase-free half-subperiod maps. The transfer mask
+    applies once per segment, including all complete and fractional blocks.
     """
-    ports, amplitudes, phases, cycles = playback
+    ports, amplitudes, phases, cycles, transfer = playback
     (
         bound,
         coefficients,
@@ -255,10 +280,13 @@ def periods(
         direction,
         harmonics,
     ) = unitary_table
-    populations, coherences = dissipator
+    blocks = dissipator.blocks
     size = states.shape[1]
     for row in range(len(states)):
         rho = states[row].copy()
+        full_values = blocks.values
+        if transfer[row] and 1 < block_cycles <= cycles[row]:
+            full_values = power_coherence_blocks(blocks, block_cycles)
         real = np.all(amplitudes[row].imag == 0)
         # Real envelopes only use two phases, including signed gains. Contract
         # Fourier modes once, rather than sixteen times per carrier cycle.
@@ -301,21 +329,12 @@ def periods(
                 eye = np.eye(size, dtype=np.complex128)
                 for _ in range(2):
                     u = u @ (3 * eye - u.conj().T @ u) / 2
-            population = populations
-            coherence = coherences
-            if count > 1:
-                population = np.linalg.matrix_power(populations, count)
-                coherence = coherences**count
-                u = np.linalg.matrix_power(u, count)
-            for half in range(2):
-                diagonal = np.diag(rho).copy()
-                rho *= coherence
-                for i in range(size):
-                    rho[i, i] = 0j
-                    for j in range(size):
-                        rho[i, i] += population[i, j] * diagonal[j]
-                if half == 0:
-                    rho = u @ rho @ u.conj().T
+            values = (
+                _block_values(blocks, count, block_cycles, full_values)
+                if transfer[row]
+                else None
+            )
+            rho = _advance_frozen_block(rho, u, count, dissipator, values)
             cycle += count
         states[row] = rho
 

@@ -7,6 +7,7 @@ model's energy basis. Callers supply time steps, Hamiltonian phases and frames.
 from collections.abc import Callable
 from dataclasses import dataclass
 from threading import Lock
+from typing import NamedTuple
 from weakref import WeakKeyDictionary
 
 import numpy as np
@@ -136,6 +137,48 @@ class SecularBathMap:
         return np.asarray(
             expm(duration_ns * self.population_generator), dtype=np.float64
         )
+
+    def split_rates(self, model: SecularModel) -> "SecularSplitRates":
+        """Return guard rates for the bath and this model's (possibly shifted) energies.
+
+        model must come from the same physical bath. Energies are in GHz;
+        its dephasing can include segment shifts. No drive or density is read.
+        """
+        q = self.population_generator
+        rate = float(max((-q.diagonal()).max(), model.dephasing_per_ns.max()))
+        layout = self._transfer_layout
+        if layout is None:
+            return SecularSplitRates(rate)
+        decay = coherence_decay(model)
+        dissipator = max(_spectral_norm_bound(q), float(decay.max()))
+        angular = 2 * np.pi * model.energies_ghz
+        phases = angular[layout.rows] - angular[layout.cols]
+        transfer, free_comm, free_double_comm = _transfer_commutator_bounds(
+            layout, phases
+        )
+        return SecularSplitRates(
+            rate,
+            dissipator,
+            transfer,
+            float(np.ptp(angular)),
+            free_comm,
+            free_double_comm,
+        )
+
+    def lab_step(self, model: SecularModel, half_ns: float) -> "LabBathStep":
+        """Build a read-only phase-free half step for this bath's (possibly shifted) model.
+
+        half_ns is the bath evolution time in ns. Decay includes the model's
+        shift. Coupled blocks replace scalar decay when enabled; no Hamiltonian
+        phase enters either map.
+        """
+        loss = coherence_decay(model)
+        population = self.population_step(half_ns)
+        decay = np.exp(-half_ns * loss)
+        blocks, rate = _lab_coherence_blocks(self._transfer_layout, loss, half_ns)
+        for array in (population, decay, *blocks):
+            array.setflags(write=False)
+        return LabBathStep(population, decay, blocks, rate)
 
     def coherence_step(
         self,
@@ -485,6 +528,164 @@ def secular_bath_ode(model: SecularModel, *, include_transfer: bool) -> SecularB
         np.asarray(terms.col, dtype=np.int64),
         np.asarray(terms.data, dtype=np.complex128),
     )
+
+
+@dataclass(frozen=True)
+class SecularSplitRates:
+    """Secular scalars for calibrated Strang estimates in the lab energy basis.
+
+    rate is the legacy max of outgoing relaxation and pure dephasing. The
+    other fields bound the Hilbert–Schmidt induced norms of the split bath D,
+    transfer T, free Hamiltonian Liouvillian H₀, and [H₀,T], [H₀,[H₀,T]].
+    Those five bounds are only needed for grouped baths.
+    """
+
+    rate: float
+    dissipator: float = 0.0
+    transfer: float = 0.0
+    free: float = 0.0
+    free_comm: float = 0.0
+    free_double_comm: float = 0.0
+
+    def transfer_defect(self, drive: float, drive_derivative: float) -> float:
+        """Bound transfer terms in the cubic Strang defect for a frozen envelope.
+
+        drive and drive_derivative bound the driven Hamiltonian Liouvillian
+        and its time derivative, in ns⁻¹ and ns⁻². Multiply the result by
+        duration times step squared for the leading accumulated error estimate.
+        This coefficient is not a finite-step accuracy certificate.
+        """
+        d, t, c = self.dissipator, self.transfer, self.free_comm
+        # [H₀,D]=0. Expanding the two nested commutators of Strang and
+        # applying Jacobi to [H₀,[drive,T]] leaves only the terms below.
+        bath_nested = 2 * (d + t) * c + 4 * t * (2 * d + t) * drive
+        unitary_nested = self.free_double_comm + 4 * drive * (
+            c + (self.free + drive) * t
+        )
+        return bath_nested / 24 + (unitary_nested + 2 * t * drive_derivative) / 12
+
+
+def _spectral_norm_bound(matrices: NDArray[np.float64]) -> float:
+    # The largest sqrt(||A||₁ ||A||∞), also valid for a stack of disjoint blocks.
+    absolute = np.abs(matrices)
+    return float(
+        np.sqrt(
+            absolute.sum(axis=-1).max(axis=-1) * absolute.sum(axis=-2).max(axis=-1)
+        ).max()
+    )
+
+
+def _transfer_commutator_bounds(
+    layout: _TransferLayout, phases: NDArray[np.float64]
+) -> tuple[float, float, float]:
+    transfer = comm = double_comm = 0.0
+    for positions, matrices in layout.batches:
+        values = np.abs(matrices)
+        gaps = phases[positions]
+        detuning = np.abs(gaps[..., None] - gaps[:, None, :])
+        transfer = max(transfer, _spectral_norm_bound(values))
+        comm = max(comm, _spectral_norm_bound(values * detuning))
+        double_comm = max(double_comm, _spectral_norm_bound(values * detuning**2))
+    return transfer, comm, double_comm
+
+
+class CoherenceBlocks(NamedTuple):
+    """Disjoint contiguous blocks for phase-free playback.
+
+    rows and cols select the entries of each block in density order; offsets
+    delimit these blocks (starting at zero). values concatenates the square
+    block matrices in C order. Empty rows mean no transfer.
+    """
+
+    rows: NDArray[np.int64]
+    cols: NDArray[np.int64]
+    offsets: NDArray[np.int64]
+    values: NDArray[np.complex128]
+
+
+class LabBathStep(NamedTuple):
+    """Immutable population, pair decay and coupled maps for a lab-basis step.
+
+    transfer_rate bounds the trace-norm error of omitting transfer per ns of
+    bath evolution, for any density. Use the entire driven segment's duration.
+    """
+
+    populations: NDArray[np.float64]
+    decay: NDArray[np.float64]
+    blocks: CoherenceBlocks
+    transfer_rate: float
+
+    def includes_transfer(
+        self, duration_ns: NDArray[np.float64], budget: float
+    ) -> NDArray[np.bool_]:
+        """Select entire segments that cannot omit transfer within 1% of budget."""
+        return duration_ns * self.transfer_rate > _TRANSFER_BUDGET_FRACTION * budget
+
+
+def _lab_coherence_blocks(
+    layout: _TransferLayout | None, loss: NDArray[np.float64], duration_ns: float
+) -> tuple[CoherenceBlocks, float]:
+    if layout is None:
+        indices = np.empty(0, dtype=np.int64)
+        return CoherenceBlocks(
+            indices,
+            indices,
+            np.zeros(1, dtype=np.int64),
+            np.empty(0, dtype=np.complex128),
+        ), 0.0
+    rows, cols = layout.rows, layout.cols
+    diagonal = np.asarray(-loss[rows, cols], dtype=np.complex128)
+    batches = _constant_blocks(layout, duration_ns, diagonal)
+    order = np.concatenate([positions.ravel() for positions, _ in batches])
+    widths = np.concatenate(
+        [
+            np.full(len(positions), positions.shape[1], dtype=np.int64)
+            for positions, _ in batches
+        ]
+    )
+    blocks = CoherenceBlocks(
+        rows[order],
+        cols[order],
+        np.r_[0, np.cumsum(widths)],
+        np.concatenate([matrix.ravel() for _, matrix in batches]),
+    )
+    # |rho[i,j]| <= (rho[i,i] + rho[j,j])/2. Sum by source label using
+    # Hermitian symmetry, then use trace(rho)=1. Duhamel and trace-norm
+    # contraction through the bath and unitaries add these bounds in time.
+    rate = float(np.bincount(rows, weights=layout.outgoing).max())
+    return blocks, rate
+
+
+@njit(nogil=True, cache=True)
+def power_coherence_blocks(blocks, count):
+    """Return the disjoint-block map composed count times for a frozen block."""
+    values = np.empty_like(blocks.values)
+    base = 0
+    for block in range(len(blocks.offsets) - 1):
+        width = blocks.offsets[block + 1] - blocks.offsets[block]
+        end = base + width * width
+        matrix = blocks.values[base:end].reshape(width, width)
+        values[base:end] = np.linalg.matrix_power(matrix, count).ravel()
+        base = end
+    return values
+
+
+@njit(nogil=True, cache=True)
+def apply_lab_coherences(rho, decay, blocks, values):
+    """Apply decay in place, replacing coupled entries with the supplied block powers."""
+    initial = np.empty(len(blocks.rows), dtype=np.complex128)
+    for i in range(len(initial)):
+        initial[i] = rho[blocks.rows[i], blocks.cols[i]]
+    rho *= decay
+    base = 0
+    for block in range(len(blocks.offsets) - 1):
+        start, end = blocks.offsets[block], blocks.offsets[block + 1]
+        for i in range(start, end):
+            value = 0j
+            for j in range(start, end):
+                value += values[base] * initial[j]
+                base += 1
+            rho[blocks.rows[i], blocks.cols[i]] = value
 
 
 def secular_half_step(

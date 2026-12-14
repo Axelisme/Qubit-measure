@@ -13,11 +13,15 @@
 `t4` 提供時長、H0 相位速率與含 shift 的衰減。Owner 用整疊 Padé 計算等尺寸相干區塊的矩陣指數，避免 SciPy `expm` 的三角路徑在對角近簡併時相消。
 `adiabatic_map` 從同一 owner 取布居映射，並把連續 flux 的動力學相位交給 owner，與衰減及轉移一起積分。Kernel 保留端點的幾何相位。
 這兩族在輸入相干造成的轉移上界不超過逐段預算的 1% 時，owner 只對相干套衰減與相位。
+`period_table` 與 `shaped_sambe` 從同一 owner 取不含 Hamiltonian 相位的半步浴映射。
+驅動可在段中產生相干，因此以對任意 density 都成立的轉移上界乘整段長度。只有在上界不超過預算的 1% 時，映射才省略轉移。
+`shaped_sambe` 的光譜尾段沿用整段的省略決定；兩族交給 DOP853 的尾段一律含轉移。
+兩族的 guard 向 owner 取最大 secular 率及轉移項對 Strang 領先缺陷的估計。
 CPU、OpenCL 的 `dop853`、`t6` 與 `flux_dop853` 從同一個 owner 取得 ODE 用的 population generator、逐元素衰減與稀疏相干轉移。
 RHS 將相干轉移疊加於逐元素項。H0 旋轉座標使用轉入與轉出元素的相對相位。
 `flux_dop853` 在每列固定的量化浴本徵基底積分，直接套用轉移係數，不加旋轉相位。
 獨立參考解從輸入群組重建共同跳躍，不讀 owner。
-`_workload_facts.py` 的 `SecularBath` 與未遷移的 secular family 仍只用 population generator 與逐元素相干衰減。
+`_workload_facts.py` 的 `SecularBath` 仍只提供 population generator 與逐元素相干衰減，供未遷移的 secular family 使用。
 `evolution/state.py` 擁有 density 基底轉換。
 `slow_envelope` 的耗散 DC channel 重用 `_dyson_model.py` 的 row-major generator
 與 commutator，不改 secular bath 定義。非零載波仍使用 midpoint-held Strang steps。
