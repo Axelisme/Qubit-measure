@@ -201,22 +201,50 @@ def test_bisync_initializes_then_tracks_changes_in_both_directions(
     assert invoke(checkout, "bisync", *other_scope) == 7
 
 
+def test_bisync_moves_renamed_run_on_path2_without_retransferring(
+    local_pair: tuple[Path, Path, Path],
+) -> None:
+    checkout, local, cloud = local_pair
+    old = "runs/20261019T100121Z-9ab245"
+    new = "runs/twotone.flux_dep.freq_20261019T100121Z-9ab245"
+    write_file(local, f"{old}/data.h5", b"run data")
+    # Keep one rename below bisync's default deletion limit.
+    write_file(local, "keep-a.txt", b"first unchanged file")
+    write_file(local, "keep-b.txt", b"second unchanged file")
+    assert invoke(checkout, "bisync", "--all", "--resync") == 0
+    previous = (cloud / old / "data.h5").stat()
+
+    (local / old).rename(local / new)
+    assert invoke(checkout, "bisync", "--all") == 0
+
+    renamed = cloud / new / "data.h5"
+    assert renamed.read_bytes() == b"run data"
+    assert os.path.samestat(previous, renamed.stat())
+    assert not (cloud / old).exists()
+
+
 @pytest.mark.parametrize(
-    "command",
+    ("command", "tracks_renames"),
     [
-        pytest.param(("bisync", "--resync"), id="resync"),
-        pytest.param(("bisync", "--resync-mode", "newer"), id="resync-mode"),
-        pytest.param(("bisync",), id="bisync"),
-        pytest.param(("copy", "push"), id="copy"),
-        pytest.param(("sync", "push"), id="sync"),
+        pytest.param(("bisync", "--resync"), False, id="resync"),
+        pytest.param(("bisync", "--resync-mode", "newer"), False, id="resync-mode"),
+        pytest.param(("bisync",), True, id="bisync"),
+        pytest.param(("copy", "push"), False, id="copy"),
+        pytest.param(("sync", "push"), True, id="sync"),
     ],
 )
 @pytest.mark.parametrize(
-    "fast_list_override", [None, "false"], ids=["default", "opt-out"]
+    "disabled_flag",
+    [
+        pytest.param(None, id="defaults"),
+        pytest.param("RCLONE_FAST_LIST", id="fast-list-opt-out"),
+        pytest.param("RCLONE_TRACK_RENAMES", id="track-renames-opt-out"),
+    ],
 )
-def test_transfers_default_to_fast_list_unless_overridden(
+def test_transfers_pass_applicable_rclone_defaults_unless_overridden(
     command: tuple[str, ...],
-    fast_list_override: str | None,
+    tracks_renames: bool,
+    disabled_flag: str | None,
     local_pair: tuple[Path, Path, Path],
     monkeypatch: pytest.MonkeyPatch,
     capfd: pytest.CaptureFixture[str],
@@ -228,17 +256,21 @@ def test_transfers_default_to_fast_list_unless_overridden(
         assert invoke(checkout, "bisync", "--all", "--resync") == 0
 
     monkeypatch.setenv("RCLONE_LOG_LEVEL", "DEBUG")
-    if fast_list_override is not None:
-        monkeypatch.setenv("RCLONE_FAST_LIST", fast_list_override)
+    if disabled_flag is not None:
+        monkeypatch.setenv(disabled_flag, "false")
 
     assert invoke(checkout, *command, "--all", "--dry-run") == 0
-    # The local alias cannot show Drive's batching; inspect the actual child argv.
+    # The local alias cannot show Drive's batching, and rclone can exit 0 even
+    # when a flag has no effect. Inspect the actual child argv.
     (native_start,) = (
         line
         for line in capfd.readouterr().err.splitlines()
         if "starting with parameters" in line
     )
-    assert ('"--fast-list"' in native_start) == (fast_list_override is None)
+    assert ('"--fast-list"' in native_start) == (disabled_flag != "RCLONE_FAST_LIST")
+    assert ('"--track-renames"' in native_start) == (
+        tracks_renames and disabled_flag != "RCLONE_TRACK_RENAMES"
+    )
 
 
 @pytest.mark.skipif(os.name == "nt", reason="Inject answers into native POSIX stdin")
