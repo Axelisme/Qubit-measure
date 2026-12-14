@@ -29,6 +29,7 @@ from zcu_tools.gui.form import (
     Option,
 )
 from zcu_tools.gui.form_adapter import ModuleInline, ModuleInput
+from zcu_tools.program.v2.modules import PulseCfg
 from zcu_tools.resources.context.library import (
     ComponentLibrary,
     LibrarySnapshot,
@@ -72,6 +73,74 @@ def selection_model(field: form_adapter.ModuleInputField) -> type[SelectionForm]
     return create_model(
         "GeneratedSelection", __base__=Consumer, selection=(field.annotation, ...)
     )
+
+
+def test_handwritten_module_logical_description_matches_generated_form():
+    model = selection_model(make_field(PulseSpec, nullable=True))
+
+    class MeasureCfg(ConfigBase):
+        selection: PulseCfg | None = None
+
+    form = form_adapter.Form(MeasureCfg, {})
+    env = library_env()
+    cases: tuple[tuple[JsonValue, str], ...] = (
+        ({"kind": "ref", "name": "Q.pulses.first"}, "key"),
+        ({"kind": "inline", "module": {"type": "pulse", "freq": 100}}, "inline"),
+        (None, "disabled"),
+    )
+    for raw, mode in cases:
+        authored: dict[str, JsonValue] = {"selection": raw}
+        observed = form_adapter.read_logical_field(
+            FormInput(model, authored), ("selection",), env
+        )
+        generated = form.read_logical_field(
+            FormInput(form.model, authored), ("selection",), env
+        )
+        assert observed.selector == generated.selector
+        assert observed.selector is not None and observed.selector.mode == mode
+        assert observed.input == raw
+        assert [child.path for child in observed.description.children] == [
+            child.path for child in generated.description.children
+        ]
+        if raw is not None:
+            path = ("selection", "freq")
+            leaf = form_adapter.read_logical_field(
+                FormInput(model, authored), path, env
+            )
+            assert leaf.description.path == path
+            assert leaf.value == 100
+            assert leaf.readonly is (mode == "key")
+            assert leaf.input_present is (mode == "inline")
+
+
+def test_ops_select_copy_and_write_successive_drafts():
+    model = selection_model(make_field(PulseSpec, nullable=True))
+    env = library_env()
+    path = ("selection",)
+    draft = FormInput(model, {"selection": None})
+    edits = [
+        form_adapter.LogicalSelection(path, "Q.pulses.first"),
+        form_adapter.LogicalCommand(path, "to_inline"),
+        form_adapter.LogicalEdit((*path, "freq"), 200),
+        form_adapter.LogicalEdit((*path, "freq"), {"expr": "100 + 300"}),
+        form_adapter.LogicalEdit((*path, "gain"), "not-a-number"),
+    ]
+    candidate = form_adapter.prepare_ops(draft, edits, env)
+    assert draft.data == {"selection": None}
+    assert candidate.changed and candidate.input.model is model
+    freq = form_adapter.read_logical_field(candidate.input, (*path, "freq"), env)
+    assert freq.input == {"expr": "100 + 300"} and freq.value == 400
+    gain = form_adapter.read_logical_field(candidate.input, (*path, "gain"), env)
+    assert gain.input == "not-a-number"
+    assert gain.errors is not None and (*path, "gain") in gain.errors.messages
+
+    disabled = form_adapter.prepare_ops(
+        candidate.input, [form_adapter.LogicalSelection(path, None)], env
+    )
+    assert not disabled.input.same_as(candidate.input) and disabled.input.same_as(draft)
+    assert not form_adapter.prepare_ops(
+        draft, edits[:2] + [form_adapter.LogicalSelection(path, None)], env
+    ).changed
 
 
 def selection_result(

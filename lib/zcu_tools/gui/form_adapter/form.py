@@ -2,7 +2,6 @@
 
 from collections.abc import Callable, Mapping, Sequence
 from copy import copy, deepcopy
-from dataclasses import replace
 from types import MappingProxyType, new_class
 from typing import Literal
 
@@ -27,7 +26,18 @@ from zcu_tools.gui.form import (
     preview_tree,
 )
 
-from . import _logical
+from ._logical import (
+    authored_element_path,
+    command,
+    errors_for_path,
+    logical_errors,
+    logical_paths,
+    prepare_logical_command,
+    prepare_logical_edits,
+    prepare_logical_selection,
+    read_logical_field,
+    select,
+)
 from ._modules import (
     ModuleField,
     ModuleValues,
@@ -261,18 +271,7 @@ class Form[C: ConfigBase]:
         not declare element identity.
         """
         self._check_logical_input(input)
-        observation = _logical.read(input, path, env)
-        if issubclass(input.model, FixedElementsForm):
-            # The deepest matching declaration owns a nested fixed-list field.
-            for declaration in sorted(
-                input.model.fixed_elements,
-                key=lambda item: len(item.list_path),
-                reverse=True,
-            ):
-                element = declaration.identify(input.data, path)
-                if element is not None:
-                    return replace(observation, element=element)
-        return observation
+        return read_logical_field(input, path, env)
 
     def read_elements(
         self,
@@ -298,7 +297,7 @@ class Form[C: ConfigBase]:
         self._check_logical_input(input)
         if any(not field for field in fields):
             raise FormPathError(path, "Element fields must be nonempty relative paths")
-        canonical = _logical.authored_element_path(input, path, env)
+        canonical = authored_element_path(input, path, env)
         state = FormState(input)
         target = state.describe(canonical, env).target
         if target is None or target.elements is None:
@@ -342,7 +341,7 @@ class Form[C: ConfigBase]:
                         for key, value in values.items()
                         if key[: len(row_path)] == row_path
                     },
-                    _logical.errors_for_path(errors, row_path),
+                    errors_for_path(errors, row_path),
                     tuple(
                         self.read_logical_field(input, (*row_path, *field), env)
                         for field in fields
@@ -371,7 +370,7 @@ class Form[C: ConfigBase]:
         model raises TypeError; declaration/provider failures retain their types.
         """
         self._check_logical_input(input)
-        return _logical.edits(input, edits, env)
+        return prepare_logical_edits(input, edits, env)
 
     def prepare_logical_selection(
         self,
@@ -389,7 +388,7 @@ class Form[C: ConfigBase]:
         invalid values remain draft candidates. Use within one guarded turn.
         """
         self._check_logical_input(input)
-        return _logical.choose(input, path, option, env)
+        return prepare_logical_selection(input, path, option, env)
 
     def prepare_command(
         self,
@@ -408,7 +407,7 @@ class Form[C: ConfigBase]:
         install the candidate in the same turn using the fixed env capture.
         """
         self._check_logical_input(input)
-        return _logical.command(input, path, name, env, canonical=True)
+        return command(input, path, name, env, canonical=True)
 
     def prepare_logical_command(
         self,
@@ -427,7 +426,7 @@ class Form[C: ConfigBase]:
         recapture or installation occurs. Candidate lifetime is one guarded turn.
         """
         self._check_logical_input(input)
-        return _logical.command(input, path, name, env)
+        return prepare_logical_command(input, path, name, env)
 
     def prepare_library_selection(
         self, input: FormInput[FormModel], path: FormWritePath, key: str, env: FormEnv
@@ -440,7 +439,7 @@ class Form[C: ConfigBase]:
         TypeError. The result is a same-turn detached candidate, not publication.
         """
         self._check_logical_input(input)
-        return _logical.select(input, path, env, action="library", key=key)
+        return select(input, path, env, action="library", key=key)
 
     def prepare_inline_copy(
         self, input: FormInput[FormModel], path: FormWritePath, env: FormEnv
@@ -455,7 +454,7 @@ class Form[C: ConfigBase]:
         Wrong model raises TypeError. Candidate lifetime is one guarded turn.
         """
         self._check_logical_input(input)
-        return _logical.select(input, path, env, action="copy")
+        return select(input, path, env, action="copy")
 
     def prepare_module_disable(
         self, input: FormInput[FormModel], path: FormWritePath, env: FormEnv
@@ -468,7 +467,7 @@ class Form[C: ConfigBase]:
         or publication occurs; use this candidate only in the same guarded turn.
         """
         self._check_logical_input(input)
-        return _logical.select(input, path, env, action="disable")
+        return select(input, path, env, action="disable")
 
     def logical_paths[V](
         self,
@@ -478,7 +477,7 @@ class Form[C: ConfigBase]:
     ) -> dict[FormWritePath, V]:
         """Translate path-keyed observations using the current authored input."""
         self._check_logical_input(input)
-        return _logical.logical_paths(input, entries, env)
+        return logical_paths(input, entries, env)
 
     def logical_errors(
         self, input: FormInput[FormModel], errors: FormErrors | None, env: FormEnv
@@ -491,7 +490,7 @@ class Form[C: ConfigBase]:
         model raises TypeError. No state, sources or errors are changed.
         """
         self._check_logical_input(input)
-        return _logical.logical_errors(input, errors, env)
+        return logical_errors(input, errors, env)
 
     def _module_field(
         self, input: FormInput[FormModel], path: FormWritePath
