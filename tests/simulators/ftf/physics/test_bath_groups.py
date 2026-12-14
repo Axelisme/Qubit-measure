@@ -246,12 +246,13 @@ def test_ftf_full_and_secular_baths_evolve_the_same_density(
     np.testing.assert_allclose(secular, explicit, rtol=0, atol=2e-7)
 
 
+@pytest.mark.parametrize("family", ["dop853", "flux_dop853"])
 def test_ftf_builder_groups_transfer_coherence_during_a_drive(
-    synthetic_bath: ftf.JointModel, resonators: tuple[ftf.Resonator, ftf.Resonator]
+    synthetic_bath: ftf.JointModel,
+    resonators: tuple[ftf.Resonator, ftf.Resonator],
+    family: str,
 ) -> None:
     drive = evolution.DriveSource("mw", synthetic_bath.charge_operator(0))
-    model = synthetic_bath.secular_model(_DC, (drive,), resonators=resonators)
-    assert model.coherence_groups
     state = np.array([1, 1j, -1j, 1], dtype=complex) / 2
     initial = np.asarray(np.outer(state, state.conj()), dtype=np.complex128)
     duration = np.array([2.7])
@@ -275,16 +276,29 @@ def test_ftf_builder_groups_transfer_coherence_during_a_drive(
         evolution.FluxSchedule(np.arange(2), np.zeros(1), np.zeros((1, 3), dtype=int)),
         duration,
         segment_boundaries=((1.35,),),
+        start_ns=np.zeros(1),
+        initial_densities=initial[None, :, :],
     )
+    if family == "flux_dop853":
+        waveform = evolution.FluxWaveform(
+            np.array([0, 3]),
+            np.array([0.0, 0.8, duration[0]]),
+            synthetic_bath.dc_flux
+            + np.array([[0.0, 0, 0], [0.008, 0, 0], [-0.004, 0, 0]]),
+        )
+        timeline = replace(timeline, flux_waveform=waveform)
     with (
-        closing(evolution.ModelSource(initial, lambda _: model)) as source,
+        closing(
+            ftf.model_source(synthetic_bath, (drive,), resonators=resonators)
+        ) as source,
         closing(evolution.Engine(1, backend="cpu")) as engine,
     ):
+        assert source.model(_DC).coherence_groups
         result = routing.evolve(
-            engine, source, (timeline,), budget=1e-5, families=("dop853",)
+            engine, source, (timeline,), budget=1e-5, families=(family,)
         )
         reference = converged_reference(source, timeline)
-    assert result.paths.segments_by_kernel == {"dop853": 2}
+    assert result.paths.segments_by_kernel == {family: 2}
     np.testing.assert_allclose(result.densities, reference.density, rtol=0, atol=1e-5)
 
 

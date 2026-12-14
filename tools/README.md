@@ -537,8 +537,9 @@ It times `routing.evolve`, not `program.acquire`. The program-to-acquire
 benchmark is retired. Sequence-level measurements exclude program compilation
 and ADC sampling.
 
-預設集合取自[凍結場景庫](data/family_pareto/README.md)，包含原始基線與補量後佔優的場景。
+預設集合取自[凍結場景庫](data/family_pareto/README.md)，包含原始基線、補量後佔優的場景，以及兩列 FTF 連續 flux 場景。
 `dyson` 的 `feature_dyson_ftf_low_power_spectrum` 在預設集合內。
+`b3-ftf-flux-ramp` 無微波驅動，只量 `adiabatic_map`；`b3-ftf-driven-flux` 全段帶微波驅動，只量 `flux_dop853`。兩列各一段，初態帶同浴可轉移的相干。
 `feature_floquet_integer_stark_short` 與 `feature_floquet_integer_stark_long` 只留在 index，可用 `--scenario NAME` 個別選取。
 Each library cell pins exactly one family. If the family cannot run the entire
 scene on its own, the table records a refusal. An admitted family that completes
@@ -552,7 +553,7 @@ companion declarations.
 The library declares couplings, detunings, envelopes, and timing on fixed models
 without compiling a program. It covers synthetic idle, single-fluxonium
 plateaus and Gaussian sequences, integer-fluxonium constant pairs and Gaussian
-overlap, an FTF Gaussian pair, and two FTF shared-bath rows. The indexes also
+overlap, an FTF Gaussian pair, and FTF shared-bath rows at fixed and continuous flux. The indexes also
 retain historical scans, numeric controls, and non-default profiles.
 Accuracy/guard grids and amplified test workloads stay in tests.
 
@@ -985,8 +986,10 @@ not one apply call's cost. Missing diagnostics are errors, not zeros.
 ### Fixed scenarios, companions and reference cache
 
 `family_pareto_scenarios.py` owns the scene producer CLI and historical scans.
-`family_pareto_features.py` converts physical pulses on a fixed `ModelSource`
-into a `TimelineBatch`. Each pulse names a port and an energy-state pair.
+`family_pareto_features.py` converts physical pulses on a `ModelSource` into a
+`TimelineBatch`. An optional waveform supplies absolute flux samples; its source
+must supply the exact Hamiltonian expansion. The scheduled flux level still sets
+the bath and calibrates the tones. Each pulse names a port and an energy-state pair.
 It gives the co-rotating matrix-element magnitude in GHz at unit envelope,
 carrier detuning from that energy gap, absolute phase at shot t=0, ns support,
 and a pulse-local envelope. Overlapping pulses add; uncovered support is idle.
@@ -994,8 +997,8 @@ A scan supplies the full shot at each point, with the same number of pulse
 slots and the same port per slot. Points do not carry state to one another.
 `family_pareto_feature_scenes.py` declares the Purcell-on single and integer
 sequences and obtains their sources directly from `SingleFluxoniumModel`.
-`family_pareto_ftf_scenes.py` declares the Purcell-on mixed FTF sequence and both
-B2 common-bath witnesses on the fixed joint model. See the
+`family_pareto_ftf_scenes.py` declares the Purcell-on mixed FTF sequence and the
+common-bath witnesses at fixed and continuous flux. See the
 [data README](data/family_pareto/README.md#場景範圍) for their coordinates.
 `family_pareto_scene_builders.py` owns historical single/integer model
 construction, public program compilation, source detachment and support-based

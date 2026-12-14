@@ -9,6 +9,7 @@ from zcu_tools.simulate.evolution import (
     EnvelopeSpec,
     FluxLevel,
     FluxSchedule,
+    FluxWaveform,
     ModelSource,
     SecularModel,
     TimelineBatch,
@@ -44,20 +45,26 @@ def feature_batch(
     level: FluxLevel,
     end_ns: float,
     additional_points: tuple[tuple[FeaturePulse, ...], ...] = (),
+    flux_waveform: FluxWaveform | None = None,
 ) -> TimelineBatch:
-    """Build a fixed-flux timeline without a program compiler or readout controls.
+    """Build a physical timeline without a program compiler or readout controls.
 
     source supplies the model at level and the DC-basis initial density. pulses
     is the first shot; additional_points supplies further independent shots in
     order, with the same number of pulse slots and port per slot. In each shot,
     overlapping pulses add and intervals with no active pulse are idle. end_ns
     is the common evaluation time and may include trailing idle. Empty pulse
-    tuples declare idle shots. Mismatched slots, invalid timing, port,
-    transition, carrier or zero matrix element raises ValueError. The caller
-    retains source ownership; no evolution runs.
+    tuples declare undriven shots. flux_waveform optionally supplies absolute
+    flux samples in shot order; source must then hold the exact Hamiltonian
+    expansion. level still sets the bath and the pulse calibration, even when
+    the waveform varies. Invalid slots, waveform, timing, port, transition,
+    carrier or zero matrix element raises ValueError. Missing expansion raises
+    ValueError. The caller retains source ownership; no evolution runs.
     """
     if not isfinite(end_ns) or end_ns <= 0:
         raise ValueError("feature end_ns must be positive and finite")
+    if flux_waveform is not None:
+        source.flux_expansion()
     model = source.model(level)
     points = (pulses, *additional_points)
     tracks = tuple(
@@ -69,6 +76,7 @@ def feature_batch(
         tracks,
         FluxSchedule(np.arange(count + 1), np.zeros(count), np.array([level] * count)),
         np.full(count, end_ns),
+        flux_waveform=flux_waveform,
     )
 
 

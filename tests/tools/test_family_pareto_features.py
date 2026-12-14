@@ -6,10 +6,15 @@ import numpy as np
 import pytest
 from zcu_tools.simulate.evolution import (
     EnvelopeSpec,
+    FluxExpansion,
+    FluxTerm,
+    FluxWaveform,
     ModelSource,
     SecularDrive,
     SecularModel,
     TimelineBatch,
+    physical_input,
+    read_physical_input,
     segment_spans,
 )
 
@@ -57,6 +62,42 @@ def test_physical_pulses_set_matrix_element_detuning_phase_and_idle_support() ->
     assert second.envelopes[second.envelope_index[0]].identity == constant.identity
     np.testing.assert_array_equal(batch.flux.level, [[3]])
     assert tuple(segment_spans(batch)[0]) == ((0, 4), (4, 7), (7, 10), (10, 12))
+
+
+def test_continuous_flux_batch_round_trips_waveform_and_hamiltonian() -> None:
+    field = np.array([[0, 0.5], [0.5, 0]], dtype=complex)
+    model = SecularModel(
+        (0,),
+        "continuous-feature-fixture",
+        np.array([0.0, 1.0]),
+        np.eye(2, dtype=complex),
+        (),
+        np.zeros((2, 2)),
+        np.zeros((2, 2)),
+    )
+    expansion = FluxExpansion(np.diag([0.0, 1.0]), (FluxTerm(0, "sin_2pi", field),))
+    waveform = FluxWaveform(
+        np.array([0, 3]), np.array([0.0, 2.0, 7.0]), np.array([[0.0], [0.01], [0.025]])
+    )
+    with closing(
+        ModelSource(np.diag([1.0, 0.0]), lambda _: model, expansion)
+    ) as source:
+        batch = feature_batch(
+            source, (), level=(0,), end_ns=7.0, flux_waveform=waveform
+        )
+        restored = read_physical_input(physical_input(source, batch))
+
+    with closing(restored.source) as decoded:
+        samples = restored.batch.flux_waveform
+        assert samples is not None
+        np.testing.assert_array_equal(samples.time_ns, [0.0, 2.0, 7.0])
+        np.testing.assert_array_equal(samples.flux[:, 0], [0.0, 0.01, 0.025])
+        assert tuple(segment_spans(restored.batch)[0]) == ((0.0, 7.0),)
+        physics = decoded.flux_expansion()
+        np.testing.assert_array_equal(physics.static, [[0.0, 0.0], [0.0, 1.0]])
+        (term,) = physics.terms
+        assert (term.loop, term.kind) == (0, "sin_2pi")
+        np.testing.assert_array_equal(term.matrix, [[0, 0.5], [0.5, 0]])
 
 
 def test_scan_points_keep_complete_independent_pulse_coordinates() -> None:
