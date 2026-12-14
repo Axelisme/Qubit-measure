@@ -16,7 +16,7 @@
 
 `sync` 與一般 `bisync` 預設加上 `--track-renames`。rclone 依檔案雜湊配對，讓支援的後端（例如 Google Drive）在目的端改名，不重傳配對到的檔案。`copy`、`bisync --resync` 和 `bisync --resync-mode` 不加此旗標，因為固定版 rclone 會忽略它並記錄錯誤。若環境已指定 `RCLONE_TRACK_RENAMES`，包裝不加旗標，由 rclone 讀取該值；設為 `false` 可關閉追蹤。
 
-改名仍計入 bisync 的 `--max-delete`（預設 50%），大批改名要分批同步。`bisync --dry-run` 的計畫行仍可能顯示 `Queue delete`／`Queue copy`；看摘要的 `Renamed:` 確認配對到的檔案數。操作方式見[改名後同步](../../../../docs/data-sync.md#改名後同步)。
+操作方式見資料同步指南的[改名後同步](../../../../docs/data-sync.md#改名後同步)。
 
 Bisync 的 Path1 固定是本機根或本機 prefix。rclone 在 `<cache-dir>/.data-sync/runtime/bisync/` 保存原生歷史，包裝不讀取這些清單。每個路徑對有固定的 `--filters-file`，以免重同步一對路徑時更新另一對的原生過濾校驗。rclone 負責辨識過濾內容是否改變，並要求重同步。舊 Python 紀錄不匯入新歷史。
 

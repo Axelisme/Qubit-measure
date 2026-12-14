@@ -5,13 +5,17 @@ from __future__ import annotations
 import argparse
 import re
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from stat import S_ISREG
 
 import h5py
-from zcu_tools.resources.entry.save_names import SaveContext, default_save_stem
+from zcu_tools.resources.entry import (
+    SaveContext,
+    default_save_stem,
+    validate_path_segment,
+)
 
 _RUN_ID = re.compile(r"[0-9]{8}T[0-9]{6}Z-[0-9a-f]{6}")
 _PRODUCER = "zcu_tools offline historical import"
@@ -79,6 +83,7 @@ def _destination(source: Path, experiment: str) -> Path:
             saved_at=datetime.now(UTC),
         )
     )
+    validate_path_segment(stem, field="stem")
     return source.with_name(stem)
 
 
@@ -104,8 +109,15 @@ def _check_run(source: Path) -> tuple[Path | None, list[str]]:
     problems.extend(metadata_problems)
     if not experiment:
         return None, problems
-    destination = _destination(source, experiment)
-    if _destination_exists(destination):
+    try:
+        destination = _destination(source, experiment)
+    except ValueError as error:
+        return None, [*problems, f"invalid save stem: {error}"]
+    try:
+        occupied = _destination_exists(destination)
+    except OSError as error:
+        return None, [*problems, f"cannot check destination: {error}"]
+    if occupied:
         problems.append(f"destination already exists: {destination.name}")
     return destination, problems
 
@@ -117,7 +129,7 @@ def _preflight(candidates: list[Path]) -> list[tuple[Path, Path]] | None:
     for source in candidates:
         try:
             destination, problems = _check_run(source)
-        except (OSError, ValueError) as error:
+        except OSError as error:
             destination, problems = None, [str(error)]
         if problems:
             for problem in problems:
@@ -128,14 +140,20 @@ def _preflight(candidates: list[Path]) -> list[tuple[Path, Path]] | None:
     return None if failed else plan
 
 
-def _apply(plan: list[tuple[Path, Path]]) -> int:
+def _format_mapping(source: Path, destination: Path) -> str:
+    return f"{source.name} -> {destination.name}"
+
+
+def _apply(
+    plan: list[tuple[Path, Path]], rename_run: Callable[[Path, Path], Path]
+) -> int:
     """Rename in order, reporting completed moves and stopping at the first failure."""
     for source, destination in plan:
-        mapping = f"{source.name} -> {destination.name}"
+        mapping = _format_mapping(source, destination)
         try:
             if _destination_exists(destination):
                 raise FileExistsError(f"destination already exists: {destination}")
-            source.rename(destination)
+            rename_run(source, destination)
         except OSError as error:
             print(f"Failed to rename {mapping}: {error}", file=sys.stderr)
             return 2
@@ -144,19 +162,25 @@ def _apply(plan: list[tuple[Path, Path]]) -> int:
     return 0
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+def main(
+    argv: Sequence[str] | None = None,
+    *,
+    rename_run: Callable[[Path, Path], Path] = Path.rename,
+) -> int:
     """Read argv as one Database entry directory and optional --apply.
 
     None reads process arguments. Check only immediate run-ID directories under
     the entry's runs directory. Preview prints old and new names without writes;
     --apply renames each directory in place after the entire batch passes checks.
+    rename_run receives source and destination paths. It atomically moves the
+    run and returns its new path, or raises OSError. It defaults to Path.rename.
 
     Return 0 for success or no candidates, 1 for rejected candidates or
     existing destinations, and 2 for invalid entry paths or failed renames.
     On rename failure, retain and report completed moves. Invalid command syntax
     raises argparse SystemExit(2).
     """
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("entry")
     parser.add_argument("--apply", action="store_true")
     options = parser.parse_args(argv)
@@ -174,9 +198,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         print("No run directories to rename")
         return 0
     if options.apply:
-        return _apply(plan)
+        return _apply(plan, rename_run)
     for source, destination in plan:
-        print(f"{source.name} -> {destination.name}")
+        print(_format_mapping(source, destination))
     print(f"Total to rename: {len(plan)}")
     return 0
 

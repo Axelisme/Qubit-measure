@@ -6,6 +6,7 @@ import h5py
 import pytest
 
 from migrations.rename_legacy_runs import main
+from tests._filesystem import symlink_or_skip
 
 _FIRST_ID = "20261019T100121Z-9ab245"
 _FIRST_NAME = "twotone.flux_dep.freq_20261019T100121Z-9ab245"
@@ -19,7 +20,7 @@ def runs(tmp_path: Path) -> Path:
 
 
 def _imported_run(
-    runs: Path, run_id: str, experiment: str = "twotone/flux_dep/freq"
+    runs: Path, run_id: str, experiment: str | bytes = "twotone/flux_dep/freq"
 ) -> Path:
     directory = runs / run_id
     directory.mkdir()
@@ -32,9 +33,12 @@ def _imported_run(
         )
         handle.create_group("docs")
         handle.create_group("vars").create_dataset("synthetic", data=[1, 2])
-        handle.create_group("groups/legacy").attrs.update(
-            experiment=experiment, run_id=run_id
-        )
+        legacy = handle.create_group("groups/legacy")
+        legacy.attrs["run_id"] = run_id
+        if isinstance(experiment, bytes):
+            legacy.attrs.create("experiment", experiment, dtype=f"S{len(experiment)}")
+        else:
+            legacy.attrs["experiment"] = experiment
     return directory
 
 
@@ -65,6 +69,16 @@ def test_preview_lists_renames_without_touching_files(
     assert data.read_bytes() == original
 
 
+def test_abbreviated_apply_is_rejected_without_renaming(runs: Path) -> None:
+    source = _imported_run(runs, _FIRST_ID)
+
+    with pytest.raises(SystemExit) as failure:
+        main([str(runs.parent), "--a"])
+
+    assert failure.value.code == 2
+    assert set(runs.iterdir()) == {source}
+
+
 @pytest.mark.parametrize("flags", [[], ["--apply"]], ids=["preview", "apply"])
 def test_invalid_candidates_and_existing_destinations_reject_whole_batch(
     runs: Path, capsys: pytest.CaptureFixture[str], flags: list[str]
@@ -83,9 +97,6 @@ def test_invalid_candidates_and_existing_destinations_reject_whole_batch(
     conflict = _imported_run(runs, "20261019T100126Z-aaaaaa", "TwoTone/flux")
     conflicting_name = "TwoTone.flux_20261019T100126Z-aaaaaa"
     (runs / conflicting_name).mkdir()
-    dangling_conflict = _imported_run(runs, "20261019T100127Z-aaaaaa", "TwoTone/flux")
-    dangling_name = "TwoTone.flux_20261019T100127Z-aaaaaa"
-    (runs / dangling_name).symlink_to(runs / "missing")
     before = set(runs.iterdir())
 
     assert main([str(runs.parent), *flags]) == 1
@@ -98,14 +109,83 @@ def test_invalid_candidates_and_existing_destinations_reject_whole_batch(
         (blank, "experiment"),
         (unreadable, "data.h5"),
         (conflict, conflicting_name),
-        (dangling_conflict, dangling_name),
     ):
         assert any(path.name in line and problem in line for line in diagnostics)
     assert set(runs.iterdir()) == before
 
 
+def test_dangling_destination_link_rejects_whole_batch(
+    runs: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    valid = _imported_run(runs, _FIRST_ID)
+    conflict = _imported_run(runs, "20261019T100127Z-aaaaaa", "TwoTone/flux")
+    link = runs / "TwoTone.flux_20261019T100127Z-aaaaaa"
+    missing = runs / "missing"
+    symlink_or_skip(link, missing, target_is_directory=True)
+
+    assert main([str(runs.parent), "--apply"]) == 1
+
+    error = capsys.readouterr().err
+    assert str(conflict) in error and link.name in error
+    assert set(runs.iterdir()) == {valid, conflict, link}
+    assert link.readlink() == missing
+
+
+def test_destination_io_error_keeps_other_problems_for_the_same_run(
+    runs: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    experiment = "x" * 4096
+    run_id = "20261019T100122Z-aaaaaa"
+    destination = runs / f"{experiment}_{run_id}"
+    try:
+        destination.lstat()
+    except FileNotFoundError:
+        pytest.skip("Filesystem does not report an error for an overlong destination")
+    except OSError as error:
+        destination_error = error.strerror
+    else:
+        pytest.fail("Unexpected file at the proposed destination")
+    assert destination_error
+
+    valid = _imported_run(runs, _FIRST_ID)
+    invalid = _imported_run(runs, run_id, experiment)
+    (invalid / "figure.png").touch()
+    with h5py.File(invalid / "data.h5", "r+") as handle:
+        handle.attrs["producer"] = "other writer"
+        handle["groups/legacy"].attrs["run_id"] = "other run"
+
+    assert main([str(runs.parent), "--apply"]) == 1
+
+    diagnostics = capsys.readouterr().err.splitlines()
+    for problem in (destination_error, "expected only data.h5", "producer", "run_id"):
+        assert any(
+            line.startswith(f"{invalid}: ") and problem in line for line in diagnostics
+        ), problem
+    assert set(runs.iterdir()) == {valid, invalid}
+
+
+@pytest.mark.parametrize(
+    "experiment",
+    [r"twotone\flux", "C:twotone", b"two\x00tone"],
+    ids=["backslash", "drive-prefix", "nul"],
+)
+def test_unsafe_save_stem_rejects_whole_batch(
+    runs: Path, capsys: pytest.CaptureFixture[str], experiment: str | bytes
+) -> None:
+    valid = _imported_run(runs, _FIRST_ID)
+    invalid = _imported_run(runs, "20261019T100122Z-aaaaaa", experiment)
+
+    assert main([str(runs.parent), "--apply"]) == 1
+
+    diagnostics = capsys.readouterr().err.splitlines()
+    assert any(
+        line.startswith(f"{invalid}: invalid save stem:") for line in diagnostics
+    )
+    assert set(runs.iterdir()) == {valid, invalid}
+
+
 def test_apply_stops_on_io_failure_and_retry_renames_only_remaining_runs(
-    runs: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+    runs: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     sources = {
         _imported_run(runs, _FIRST_ID): _FIRST_NAME,
@@ -122,21 +202,15 @@ def test_apply_stops_on_io_failure_and_retry_renames_only_remaining_runs(
         source: ((source / "data.h5").stat().st_ino, (source / "data.h5").read_bytes())
         for source in sources
     }
-    rename = Path.rename
-    attempts: list[Path] = []
+    completed, failed, _ = sources
 
-    def fail_second_rename(source: Path, target: Path) -> Path:
-        attempts.append(source)
-        if len(attempts) == 2:
+    def rename_with_io_failure(source: Path, target: Path) -> Path:
+        if source == failed:
             raise OSError("synthetic rename failure")
-        return rename(source, target)
+        return source.rename(target)
 
     args = [str(runs.parent), "--apply"]
-    with monkeypatch.context() as patch:
-        # The CLI has no way to inject an I/O error after exactly one successful rename.
-        patch.setattr(Path, "rename", fail_second_rename)
-        assert main(args) == 2
-    completed, failed = attempts
+    assert main(args, rename_run=rename_with_io_failure) == 2
     partial = capsys.readouterr()
     assert f"{completed.name} -> {sources[completed]}" in partial.out
     assert failed.name in partial.err and sources[failed] in partial.err
@@ -168,16 +242,21 @@ def test_input_must_be_a_directory_with_its_own_runs_directory(
     runs_file = tmp_path / "entry-with-runs-file"
     runs_file.mkdir()
     (runs_file / "runs").touch()
-    linked_runs = tmp_path / "entry-with-linked-runs"
-    linked_runs.mkdir()
-    (linked_runs / "runs").symlink_to(no_runs, target_is_directory=True)
 
-    for entry in (
-        tmp_path / "missing-entry",
-        not_a_directory,
-        no_runs,
-        runs_file,
-        linked_runs,
-    ):
+    for entry in (tmp_path / "missing-entry", not_a_directory, no_runs, runs_file):
         assert main([str(entry)]) == 2
         assert str(entry) in capsys.readouterr().err
+
+
+def test_runs_directory_must_not_be_a_symlink(
+    runs: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source = _imported_run(runs, _FIRST_ID)
+    linked_entry = tmp_path / "entry-with-linked-runs"
+    linked_entry.mkdir()
+    symlink_or_skip(linked_entry / "runs", runs, target_is_directory=True)
+
+    assert main([str(linked_entry), "--apply"]) == 2
+
+    assert str(linked_entry) in capsys.readouterr().err
+    assert set(runs.iterdir()) == {source}
