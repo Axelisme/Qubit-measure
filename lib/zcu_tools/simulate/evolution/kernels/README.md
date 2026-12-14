@@ -20,6 +20,7 @@
 `single_tone_gate` 與 `multitone_gate` 也從 owner 取含同浴轉移的半步，依整段長度套用相同的 1% 省略上界。
 `single_tone_gate` 在每個 Hilbert 子段的兩端用 dressed charge 相位換基，轉移帶轉入與轉出元素的相對相位。
 分段數沿用無群組時的率與門檻；有轉移時另計 owner 的 lab 座標 Strang 缺陷。
+`common_frame` 共用半步浴映射和整段轉移省略上界，在每個 CF4 unitary 的兩端各依當下共同載波相位換座標。Guard 向 owner 取浴率，估計 dressing 和轉移分裂誤差。
 CPU、OpenCL 的 `dop853`、`t6` 與 `flux_dop853` 從同一個 owner 取得 ODE 用的 population generator、逐元素衰減與稀疏相干轉移。
 RHS 將相干轉移疊加於逐元素項。H0 旋轉座標使用轉入與轉出元素的相對相位。
 `flux_dop853` 在每列固定的量化浴本徵基底積分，直接套用轉移係數，不加旋轉相位。
