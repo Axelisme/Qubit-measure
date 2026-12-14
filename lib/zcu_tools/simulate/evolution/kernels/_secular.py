@@ -132,6 +132,11 @@ class SecularBathMap:
     coherence_decay: NDArray[np.float64]
     _transfer_layout: _TransferLayout | None
 
+    @classmethod
+    def for_model(cls, model: SecularModel) -> "SecularBathMap":
+        """Build an uncached bath for this exact energy-basis model and shift."""
+        return _secular_bath_map(model)
+
     def population_step(self, duration_ns: float) -> NDArray[np.float64]:
         """Return a new column-convention population map exp(Q * duration_ns)."""
         return np.asarray(
@@ -530,6 +535,13 @@ def secular_bath_ode(model: SecularModel, *, include_transfer: bool) -> SecularB
     )
 
 
+def secular_dressing_rate(model: SecularModel) -> float:
+    """Return the legacy SW dressing scale in ns⁻¹, excluding grouped transfer."""
+    return float(
+        np.max(model.rates_per_ns.sum(axis=0)) + np.max(model.dephasing_per_ns)
+    )
+
+
 @dataclass(frozen=True)
 class SecularSplitRates:
     """Secular scalars for calibrated Strang estimates in the lab energy basis.
@@ -686,6 +698,35 @@ def apply_lab_coherences(rho, decay, blocks, values):
                 value += values[base] * initial[j]
                 base += 1
             rho[blocks.rows[i], blocks.cols[i]] = value
+
+
+@njit(nogil=True, cache=True)
+def _apply_rephased_half_step(rho, bath, into_lab):
+    populations = bath.populations.astype(np.complex128) @ np.diag(rho).copy()
+    rows, cols = bath.blocks.rows, bath.blocks.cols
+    phases = into_lab[rows] * np.conjugate(into_lab[cols])
+    for k in range(len(rows)):
+        rho[rows[k], cols[k]] *= phases[k]
+    apply_lab_coherences(rho, bath.decay, bath.blocks, bath.blocks.values)
+    for k in range(len(rows)):
+        rho[rows[k], cols[k]] *= np.conjugate(phases[k])
+    for i in range(len(rho)):
+        rho[i, i] = populations[i]
+
+
+@njit(nogil=True, cache=True)
+def rephased_split_step(rho, unitary, bath, into_lab_start, into_lab_end):
+    """Apply lab-basis half steps at the endpoints of a rotating-basis unitary.
+
+    bath is a LabBathStep. Each into_lab vector supplies one unit ket phase
+    per label at that endpoint. Coupled entries pick up relative source and
+    target phases. The input density is untouched.
+    """
+    result = rho.copy()
+    _apply_rephased_half_step(result, bath, into_lab_start)
+    result = unitary @ result @ unitary.conj().T
+    _apply_rephased_half_step(result, bath, into_lab_end)
+    return result
 
 
 def secular_half_step(

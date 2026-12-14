@@ -11,7 +11,7 @@ from numba import njit
 from numpy.typing import NDArray
 
 from .._envelope import sample_value
-from ._secular import split_step
+from ._secular import rephased_split_step, split_step
 
 
 class Channels(NamedTuple):
@@ -332,7 +332,7 @@ _DENSITY_ALLOWANCE = 1e-3
 
 
 @njit(cache=True, nogil=True)
-def density_step(dynamics, rho, time, dt, bath):
+def density_step(dynamics, rho, time, dt, bath, include_transfer):
     """One ordered CF4 / exact secular half-D, U, half-D density update."""
     channels, args, packed = dynamics
     a, b = (3 - 2 * np.sqrt(3)) / 12, (3 + 2 * np.sqrt(3)) / 12
@@ -340,33 +340,39 @@ def density_step(dynamics, rho, time, dt, bath):
     h1 = hamiltonian(time + c1 * dt, channels, args, packed)
     h2 = hamiltonian(time + c2 * dt, channels, args, packed)
     u = unitary(a * h1 + b * h2, dt) @ unitary(b * h1 + a * h2, dt)
-    return split_step(rho, u, bath[0], bath[1])
+    if not include_transfer:
+        return split_step(rho, u, bath.populations, bath.decay)
+    # This is a lab-basis Strang split written in the rotating frame. Its
+    # two bath maps are conjugated at the respective unitary endpoints.
+    into_lab_start = np.exp(-2j * np.pi * channels.frame * time)
+    into_lab_end = np.exp(-2j * np.pi * channels.frame * (time + dt))
+    return rephased_split_step(rho, u, bath, into_lab_start, into_lab_end)
 
 
 @njit(cache=True, nogil=True)
-def fixed_steps(dynamics, control, rho, bath):
+def fixed_steps(dynamics, control, rho, bath, include_transfer):
     """Run the fixed-step compatibility solver on (start, duration, steps)."""
     start, duration, steps = control
     dt = duration / steps
     for k in range(steps):
-        rho = density_step(dynamics, rho, start + k * dt, dt, bath)
+        rho = density_step(dynamics, rho, start + k * dt, dt, bath, include_transfer)
     return rho
 
 
 @njit(cache=True, nogil=True)
-def adaptive(dynamics, control, rho, bath):
+def adaptive(dynamics, control, rho, bath_bank, include_transfer):
     """Step-double a knot-free interval, without retaining a density schedule.
 
-    control is (start_ns, interval_ns, fixed_steps, row_duration_ns). bath holds
-    exact half-step maps for base/2 through 32*base, where base <= 8 ns.
-    Returns the propagated density.
-    After two consecutive minimum-step failures the remaining interval uses the
-    fixed runner. No fallback update is claimed to meet the local allowance.
+    control is (start_ns, interval_ns, fixed_steps, row_duration_ns). bath_bank
+    holds LabBathSteps for dyadic steps starting at base/2, with base <= 8 ns.
+    Grouped playback caps trials at base; independent playback allows 32*base.
+    Returns the propagated density. After two consecutive minimum-step failures
+    the remaining interval uses the fixed runner, without a local error claim.
     """
     start, duration, steps, row_duration = control
-    populations, coherences = bath
     base = duration / steps
-    remaining, elapsed, index = steps, start, 2
+    last = len(bath_bank) - 1
+    remaining, elapsed, index = steps, start, min(2, last)
     minimum_failures = 0
     while remaining > 0:
         units = 2 ** (index - 1)
@@ -375,11 +381,13 @@ def adaptive(dynamics, control, rho, bath):
             units = 2 ** (index - 1)
         dt = base * units
         coarse = density_step(
-            dynamics, rho, elapsed, dt, (populations[index], coherences[index])
+            dynamics, rho, elapsed, dt, bath_bank[index], include_transfer
         )
-        fine_bath = populations[index - 1], coherences[index - 1]
-        fine = density_step(dynamics, rho, elapsed, dt / 2, fine_bath)
-        fine = density_step(dynamics, fine, elapsed + dt / 2, dt / 2, fine_bath)
+        fine_bath = bath_bank[index - 1]
+        fine = density_step(dynamics, rho, elapsed, dt / 2, fine_bath, include_transfer)
+        fine = density_step(
+            dynamics, fine, elapsed + dt / 2, dt / 2, fine_bath, include_transfer
+        )
         # Raw full-density difference: no Richardson divisor or extrapolation.
         error = np.max(np.abs(fine - coarse))
         allowance = _DENSITY_ALLOWANCE * dt / row_duration
@@ -388,7 +396,7 @@ def adaptive(dynamics, control, rho, bath):
             minimum_failures = 0
             remaining -= units
             elapsed += dt
-            if error < allowance / 8 and index < 6:
+            if error < allowance / 8 and index < last:
                 index += 1
         else:
             if index > 1:
@@ -403,7 +411,8 @@ def adaptive(dynamics, control, rho, bath):
                     dynamics,
                     (elapsed, base * remaining, remaining),
                     rho,
-                    (populations[1], coherences[1]),
+                    bath_bank[1],
+                    include_transfer,
                 )
                 remaining = 0
     return rho

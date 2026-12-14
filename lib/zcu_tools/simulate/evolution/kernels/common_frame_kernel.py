@@ -193,6 +193,10 @@ class CommonFrameKernel:
             raise TypeError("common-frame requires its own preparation")
         for index, (row, key) in enumerate(zip(rows, key_index, strict=True)):
             states[index] = advance_common_frame_row(
-                prepared.frames[key], table, int(row), states[index]
+                prepared.frames[key],
+                table,
+                int(row),
+                states[index],
+                budget=context.budget,
             )
         return np.zeros(len(rows), dtype=bool)

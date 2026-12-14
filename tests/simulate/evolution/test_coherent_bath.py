@@ -200,6 +200,63 @@ def test_grouped_evolution_is_covariant_under_eigenvector_phases() -> None:
     )
 
 
+def test_common_frame_transfers_coherence_between_different_carrier_labels() -> None:
+    # The two spectator flips are 49 and 54 MHz, on opposite sides of the
+    # 50 MHz rounding boundary. Their Q1 coherences rotate at different rates.
+    drive = np.kron(np.array([[0, 0.01], [0.01, 0]]), np.eye(2)).astype(complex)
+    model = replace(
+        _model(0.0, 0.02, 0.03),
+        energies_ghz=np.array([0.0, 0.049, 0.120, 0.174]),
+        drives=(evolution.SecularDrive("drive", drive, np.zeros_like(drive)),),
+    )
+    duration = 3.4
+    pulse = track(1, evolution.EnvelopeSpec("constant"), duration=duration)
+    timeline = replace(
+        batch(1, duration=duration),
+        tracks=(
+            replace(
+                pulse,
+                frequency_ghz=np.array([0.098]),
+                phase_rad=np.array([0.41]),
+                amplitude=np.array([0.005]),
+            ),
+            replace(
+                pulse,
+                frequency_ghz=np.array([0.102]),
+                phase_rad=np.array([-0.77]),
+                amplitude=np.array([0.008]),
+            ),
+        ),
+    )
+    with (
+        closing(evolution.ModelSource(_initial(0), lambda _: model)) as source,
+        closing(evolution.Engine(1, backend="cpu")) as engine,
+    ):
+        result = routing.evolve(engine, source, (timeline,), families=("common_frame",))
+        reference = converged_reference(source, timeline)
+    assert result.paths.segments_by_kernel == {"common_frame": 1}
+    assert not result.paths.guard_failed_by_family
+    assert density_error(result.densities, reference.density) <= 2e-3
+
+
+def test_common_frame_guard_counts_transfer_splitting_without_sw_dressing() -> None:
+    zero = np.zeros((4, 4), dtype=np.complex128)
+    model = replace(
+        _model(0.0, 0.02, 0.03),
+        energies_ghz=np.array([0.0, 0.049, 0.120, 0.174]),
+        drives=(evolution.SecularDrive("drive", zero, zero),),
+    )
+    # Zero gains remove the SW dressing contribution. The free phase still
+    # does not commute with transfer between the two Q1 coherences.
+    inputs = ("drive", "drive"), (0.098, 0.102), (0.0, 0.0), 160.0
+    independent = evolution.common_frame_diagnostic(
+        replace(model, coherence_groups=()), *inputs
+    )
+    grouped = evolution.common_frame_diagnostic(model, *inputs)
+    assert independent.accepted
+    assert (grouped.accepted, grouped.reason) == (False, "bath")
+
+
 @pytest.mark.parametrize("family", ["dop853", "t6", "flux_dop853"])
 def test_grouped_bath_transfers_coherence_during_a_drive(family: str) -> None:
     drive = np.asarray(

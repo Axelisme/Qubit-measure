@@ -17,6 +17,7 @@
 驅動可在段中產生相干，因此以對任意 density 都成立的轉移上界乘整段長度。只有在上界不超過預算的 1% 時，映射才省略轉移。
 `shaped_sambe` 的光譜尾段沿用整段的省略決定；兩族交給 DOP853 的尾段一律含轉移。
 兩族的 guard 向 owner 取最大 secular 率及轉移項對 Strang 領先缺陷的估計。
+`common_frame` 共用半步浴映射和整段轉移省略上界，在每個 CF4 unitary 的兩端各依當下共同載波相位換座標。Guard 向 owner 取浴率，估計 dressing 和轉移分裂誤差。
 CPU、OpenCL 的 `dop853`、`t6` 與 `flux_dop853` 從同一個 owner 取得 ODE 用的 population generator、逐元素衰減與稀疏相干轉移。
 RHS 將相干轉移疊加於逐元素項。H0 旋轉座標使用轉入與轉出元素的相對相位。
 `flux_dop853` 在每列固定的量化浴本徵基底積分，直接套用轉移係數，不加旋轉相位。
