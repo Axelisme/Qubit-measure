@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import math
 import os
 import platform
 import sqlite3
@@ -9,10 +10,11 @@ from collections.abc import Generator, Mapping
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from string import hexdigits
 
 from .drive import CloudItem, SkippedCloudItem
 from .local import LocalItem
-from .settings import validate_prefix
+from .settings import is_protected_name, validate_prefix
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS synchronized (
@@ -182,22 +184,32 @@ class StateStore:
             if len(tables) != 2:
                 return None
             cursor = db.execute(
-                "SELECT page_token, listed_at FROM cloud_cursor"
-            ).fetchone()
-            if cursor is None or not cursor[0]:
+                "SELECT singleton, page_token, listed_at FROM cloud_cursor"
+            )
+            row = cursor.fetchone()
+            if row is None:
                 return None
-            items = {
-                item_id: (
-                    CloudItem(item_id, name, parent, bool(is_dir), size, md5, mtime)
-                    if mime is None
-                    else SkippedCloudItem(item_id, name, parent, mime)
-                )
-                for item_id, parent, name, is_dir, size, mtime, md5, mime in db.execute(
-                    "SELECT id, parent_id, name, is_dir, size, mtime_ms, md5, skipped_mime"
-                    " FROM cloud_index"
-                )
-            }
-            return CloudIndex(items, *cursor)
+            singleton, token, listed_at = row
+            if (
+                type(singleton) is not int
+                or singleton != 1
+                or cursor.fetchone() is not None
+            ):
+                raise ValueError("Invalid state field cloud_cursor.singleton")
+            if not isinstance(listed_at, (int, float)) or not (
+                math.isfinite(listed_at) and listed_at >= 0
+            ):
+                raise ValueError("Invalid state field cloud_cursor.listed_at")
+            page_token = _text(token, "page_token")
+            rows = db.execute(
+                "SELECT id, parent_id, name, is_dir, size, mtime_ms, md5, skipped_mime"
+                " FROM cloud_index"
+            )
+            return CloudIndex(
+                {item.id: item for item in map(_read_cloud_item, rows)},
+                page_token,
+                listed_at,
+            )
 
     def write_cloud_index(self, index: CloudIndex, previous: CloudIndex | None) -> None:
         """Commit an index and its resume token in one SQLite transaction.
@@ -242,18 +254,7 @@ class StateStore:
                 " FROM synchronized" + where,
                 parameters,
             )
-            return {
-                path: StateEntry(
-                    path,
-                    bool(is_dir),
-                    (int(device), int(inode)),
-                    cloud_id,
-                    size,
-                    mtime,
-                    md5,
-                )
-                for path, is_dir, device, inode, cloud_id, size, mtime, md5 in rows
-            }
+            return {entry.path: entry for entry in map(_read_state_entry, rows)}
 
     def update(
         self,
@@ -274,8 +275,7 @@ class StateStore:
         if prefix is not None:
             validate_prefix(prefix)
         for path in (*changes.remove, *(item.path for item in changes.upsert)):
-            if any(part in ("", ".", "..") for part in path.split("/")):
-                raise ValueError(f"Invalid state path: {path!r}")
+            _validate_state_path(path)
             if prefix is not None and not path.startswith(prefix + "/"):
                 raise ValueError(f"State path outside scope: {path!r}")
         if not (changes.upsert or changes.remove or cloud_changes):
@@ -321,6 +321,85 @@ class StateStore:
                     for item in changes.upsert
                 ),
             )
+
+
+def _text(value: object, field: str) -> str:
+    if not isinstance(value, str) or not value:
+        raise ValueError(f"Invalid state field {field}: expected nonempty text")
+    return value
+
+
+def _directory_flag(value: object) -> bool:
+    if not isinstance(value, int) or value not in (0, 1):
+        raise ValueError("Invalid state field is_dir: expected 0 or 1")
+    return value == 1
+
+
+def _identity(value: object, field: str) -> int:
+    text = _text(value, field)
+    if not text.isascii() or not text.isdecimal():
+        raise ValueError(f"Invalid state field {field}: expected unsigned decimal text")
+    return int(text)
+
+
+def _file_metadata(
+    size: object, mtime: object, md5: object
+) -> tuple[int | None, int | None, str | None]:
+    if size is not None and (not isinstance(size, int) or size < 0):
+        raise ValueError("Invalid state field size: expected a nonnegative byte count")
+    if mtime is not None and not isinstance(mtime, int):
+        raise ValueError("Invalid state field mtime_ms: expected integer milliseconds")
+    if md5 is not None and (
+        not isinstance(md5, str)
+        or len(md5) != 32
+        or any(c not in hexdigits for c in md5)
+    ):
+        raise ValueError("Invalid state field md5: expected a hexadecimal MD5 digest")
+    return size, mtime, md5
+
+
+def _validate_state_path(path: str) -> None:
+    if any(
+        part in ("", ".", "..") or "\x00" in part or is_protected_name(part)
+        for part in path.split("/")
+    ):
+        raise ValueError(f"Invalid state path: {path!r}")
+
+
+def _read_state_entry(row: tuple[object, ...]) -> StateEntry:
+    path, flag, device, inode, cloud_id, size, mtime, md5 = row
+    path = _text(path, "path")
+    _validate_state_path(path)
+    is_dir = _directory_flag(flag)
+    size, mtime, md5 = _file_metadata(size, mtime, md5)
+    if is_dir:
+        if (size, mtime, md5) != (None, None, None):
+            raise ValueError("Synchronized directory has file metadata")
+    elif size is None or mtime is None:
+        raise ValueError("Synchronized file has no size or modification time")
+    return StateEntry(
+        path,
+        is_dir,
+        (_identity(device, "device"), _identity(inode, "inode")),
+        _text(cloud_id, "cloud_id"),
+        size,
+        mtime,
+        md5,
+    )
+
+
+def _read_cloud_item(row: tuple[object, ...]) -> CloudItem | SkippedCloudItem:
+    item_id, parent_id, name, flag, size, mtime, md5, mime = row
+    item_id = _text(item_id, "id")
+    name = _text(name, "name")  # Keep names that must be reported as skipped.
+    parent_id = _text(parent_id, "parent_id")
+    is_dir = _directory_flag(flag)
+    size, mtime, md5 = _file_metadata(size, mtime, md5)
+    if mime is None:
+        return CloudItem(item_id, name, parent_id, is_dir, size, md5, mtime)
+    if is_dir or (size, mtime, md5) != (None, None, None):
+        raise ValueError("Skipped Drive item has directory or file metadata")
+    return SkippedCloudItem(item_id, name, parent_id, _text(mime, "skipped_mime"))
 
 
 def _cloud_row(item: CloudItem | SkippedCloudItem) -> tuple[object, ...]:

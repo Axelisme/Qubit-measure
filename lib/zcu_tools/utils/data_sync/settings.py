@@ -162,17 +162,27 @@ def local_scope(checkout: Path, labdata: Path, prefix: str | None) -> Path:
         except OSError:
             # Let rclone handle missing or uninspectable paths, not an empty tree.
             break
-        if is_link_entry(entry):
-            raise ValueError(f"LabData prefix contains a link: {component}")
-        if not stat.S_ISDIR(entry.st_mode):
-            raise ValueError(f"LabData prefix is not a directory: {component}")
-        try:
-            canonical = component.resolve(strict=True)
-        except OSError:
-            continue  # The directory is real, but its canonical name is unavailable.
-        if is_protected_name(canonical.name):
-            raise ValueError(f"Invalid prefix: {component} names protected {canonical}")
+        validate_scope_component(component, entry)
     return root / prefix
+
+
+def validate_scope_component(component: Path, entry: os.stat_result) -> None:
+    """Require an existing LabData component to be a physical, unprotected directory.
+
+    Pass its non-following stat result. Raise ValueError for a link, junction,
+    non-directory or protected name, including aliases if the name resolves.
+    The caller decides how to handle a component that could not be inspected.
+    """
+    if is_link_entry(entry):
+        raise ValueError(f"LabData prefix contains a link: {component}")
+    if not stat.S_ISDIR(entry.st_mode):
+        raise ValueError(f"LabData prefix is not a directory: {component}")
+    try:
+        canonical = component.resolve(strict=True)
+    except OSError:
+        return  # The directory's canonical name is unavailable.
+    if is_protected_name(canonical.name):
+        raise ValueError(f"Invalid prefix: {component} names protected {canonical}")
 
 
 def is_link_entry(entry: os.stat_result) -> bool:

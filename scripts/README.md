@@ -52,7 +52,7 @@ Entry 已存在時直接重開並選 `initial`，不覆寫。它使用一個 wor
 
 - `sync_data.py`：`setup` 預設沿用已儲存的根；首次設定或修改時，用 rclone GUI 選雲端根並保存兩端設定。用 `setup --prefix <prefix>` 或 `link <prefix>` 建立 checkout 資料連結並保存預設 prefix。`copy push|pull` 保留目的端獨有檔案，`sync push|pull` 鏡像並刪除目的端獨有檔案，`bisync [PATH | --all] [--dry-run] [--force] [--state-dir DIR]` 雙向同步個人 Google Drive。首次執行自動接管，之後用 Drive Changes API 更新索引，距上次完整列舉超過 24 小時時重建索引。改名不重傳，遇衝突保留兩端，刪除預設需確認。省略路徑時使用 `.data-sync/prefix`，沒有預設就報錯。只有 `--all` 操作整根。見[資料同步指南](../docs/data-sync.md)和各子命令的 `--help`。
 
-  SQLite 紀錄和 `bisync.lock` 預設放在使用者的 `qubit-measure/result-transfer/bisync-state/`。Linux 從 `$XDG_STATE_HOME` 或 `~/.local/state` 起算，macOS 從 `~/Library/Application Support` 起算，Windows 從 `%LOCALAPPDATA%` 起算。`--state-dir DIR` 可改用其他目錄。遇鎖時按訊息上的 PID 與開始時間確認持有者，等它結束或終止該行程後再試。Linux 和 macOS 可刪除鎖檔，但不會停止原行程；Windows 必須先結束持有者再刪。見[同步紀錄和鎖檔](../docs/data-sync.md#sync-state-and-lock)。
+  狀態目錄的位置、`--state-dir` 和遇鎖時的處理方式，見[同步紀錄和鎖檔](../docs/data-sync.md#sync-state-and-lock)。
 - `sync.py`：**用途待確認**。觀察到 `md2nb` 在 `notebook_md/` 到 `notebook/` 間同步，`nb2md` 反向同步；使用 Jupytext、Git 與工作站環境。會建立或覆寫對應檔案，`md2nb` 不同步時可互動詢問，`nb2md` 直接覆寫。未確認此流程是否仍為正式的 notebook 發布程序。
 
 ## 模擬資料庫產生

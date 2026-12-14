@@ -23,7 +23,7 @@ def alias_drive(
     local_pair: tuple[Path, Path, Path], monkeypatch: pytest.MonkeyPatch
 ) -> AliasDrive:
     drive = AliasDrive(local_pair[2])
-    # Replace the credential/HTTP boundary; actual content still goes through rclone.
+    # CLI flags cannot replace Drive metadata with an offline alias backend.
     monkeypatch.setattr(cli, "open_drive", lambda *args: drive)
     return drive
 
@@ -53,9 +53,9 @@ def local_pair(
         "[lab]\ntype = alias\nremote = r\n", encoding="utf-8"
     )
     monkeypatch.setenv("RCLONE_CACHE_DIR", str(tmp_path / "native-cache"))
-    # The GUI selection and verified-binary bootstrap are outside the CLI seam.
-    # Run all transfers against the actual isolated rclone local backend.
+    # The CLI has no flag to use the supplied offline rclone binary instead of bootstrapping it.
     monkeypatch.setattr(rclone, "prepare_rclone", lambda cache: binary)
+    # This fixture cannot select the isolated alias through the cloud browser picker.
     monkeypatch.setattr(setup, "select_remote_root", lambda *args, **kwargs: "lab:sets")
     monkeypatch.setattr(sys, "stdin", io.StringIO("\n\n"))
     assert invoke(checkout, "setup", "--labdata", str(local)) == 0

@@ -28,6 +28,7 @@ _ITEM_FIELDS = "id,name,parents,mimeType,size,md5Checksum,modifiedTime"
 _PARENT_BATCH = 40
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 _MAX_RETRIES = 5
+_TOKEN_REFRESH_MARGIN = 60
 _RATE_LIMIT_REASONS = ("rateLimitExceeded", "userRateLimitExceeded")
 
 
@@ -343,13 +344,13 @@ class DriveClient:
         self._wait = wait
         self._token_lock = Lock()
         self._token = ""
-        self._expires_at = 0.0
+        self._refresh_at = 0.0
 
-    def _access_token(self) -> str:
-        """Share a refreshed in-memory access token across this client's requests."""
+    def _access_token(self, *, rejected: str | None = None) -> str:
+        """Share a fresh in-memory token that is not the one rejected by Drive."""
         with self._token_lock:
             now = monotonic()
-            if self._token and now < self._expires_at:
+            if self._token and self._token != rejected and now < self._refresh_at:
                 return self._token
             request = Request(
                 self._token_url,
@@ -363,7 +364,7 @@ class DriveClient:
             if type(lifetime) is not int or lifetime <= 0:
                 raise DriveError("Drive OAuth response is missing a valid expires_in.")
             self._token = token
-            self._expires_at = now + lifetime
+            self._refresh_at = now + lifetime - min(_TOKEN_REFRESH_MARGIN, lifetime / 2)
             return token
 
     def _api_request(
@@ -385,9 +386,15 @@ class DriveClient:
                 headers={"Content-Type": "application/json"},
                 method=method,
             )
-        request.add_unredirected_header(
-            "Authorization", f"Bearer {self._access_token()}"
-        )
+        token = self._access_token()
+        request.add_unredirected_header("Authorization", f"Bearer {token}")
+        try:
+            return _request_json(request, self._wait)
+        except _DriveHTTPError as error:
+            if error.status != 401:
+                raise
+        fresh = self._access_token(rejected=token)
+        request.add_unredirected_header("Authorization", f"Bearer {fresh}")
         return _request_json(request, self._wait)
 
     def _file_pages(self, query: str, fields: str) -> Iterator[list[dict[str, object]]]:

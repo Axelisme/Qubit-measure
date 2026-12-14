@@ -9,10 +9,10 @@ from .drive import (
     CloudItem,
     CloudListing,
     DriveAccess,
-    DriveError,
     InvalidPageToken,
     SkippedCloudItem,
 )
+from .names import unique_cloud_folder
 from .state import CloudIndex, StateStore
 
 _FULL_LISTING_AGE_SECONDS = 24 * 60 * 60
@@ -34,6 +34,7 @@ def read_cloud_scope(
     prefix: str | None,
     *,
     dry_run: bool,
+    case_sensitive: bool,
 ) -> CloudScope:
     """Refresh the index for root_id, then read the validated PATH (None for all).
 
@@ -41,12 +42,15 @@ def read_cloud_scope(
     them later. Apply the latest feed records by ID without waiting for missing
     changes. Rebuild if the index or cursor is missing, the cursor is rejected,
     or the last full listing is more than 24 hours old. Dry runs do not save
-    the result. Drive and state errors propagate; a missing PATH returns an
-    empty listing with the known ancestors.
+    the result. Resolve each PATH component using the local case sensitivity.
+    Drive and state errors propagate; a missing PATH returns an empty listing
+    with the known ancestors.
     """
     previous = store.read_cloud_index()
     index = _refresh(drive, root_id, previous)
-    scope = _scope(root_id, prefix, _by_parent(index.items.values()))
+    scope = _scope(
+        root_id, prefix, _by_parent(index.items.values()), case_sensitive=case_sensitive
+    )
     if not dry_run:
         store.write_cloud_index(index, previous)
     return scope
@@ -156,21 +160,19 @@ def _scope(
     root_id: str,
     prefix: str | None,
     children: Mapping[str, Iterable[CloudItem | SkippedCloudItem]],
+    *,
+    case_sensitive: bool,
 ) -> CloudScope:
     folder_id = root_id
     ancestors: dict[str, str] = {}
     path = ""
     for part in prefix.split("/") if prefix is not None else ():
-        matches = [
-            item.id
-            for item in children.get(folder_id, ())
-            if isinstance(item, CloudItem) and item.is_dir and item.name == part
-        ]
-        if not matches:
+        folder = unique_cloud_folder(
+            children.get(folder_id, ()), part, case_sensitive=case_sensitive
+        )
+        if folder is None:
             return CloudScope(None, CloudListing((), ()), ancestors)
-        if len(matches) > 1:
-            raise DriveError("Drive folder path is ambiguous: duplicate folder names.")
-        folder_id = matches[0]
+        folder_id = folder.id
         path = f"{path}/{part}" if path else part
         ancestors[path] = folder_id
     items: list[CloudItem] = []

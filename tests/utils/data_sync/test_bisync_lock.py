@@ -23,6 +23,7 @@ def _pause_bisync(checkout: Path, ready: Connection) -> None:
         raise RuntimeError("Test holder released")
 
     with pytest.MonkeyPatch.context() as patch:
+        # The CLI cannot pause on demand after lock acquisition and before Drive access.
         patch.setattr(cli, "open_drive", open_paused_drive)
         raise SystemExit(invoke(checkout, "bisync", "holder-only", "--dry-run"))
 

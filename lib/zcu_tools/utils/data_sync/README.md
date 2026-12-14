@@ -22,19 +22,15 @@
 
 ## 雙向同步
 
-`bisync.run_bisync` 使用 `plan_sync` 的結果，先改名及搬移，再建資料夾及傳檔案，最後確認刪除。它依 Drive ID 操作雲端項目，在本機以 `os.rename` 搬移。兩端先搬外層，雲端可並行搬移同批互不相依的項目。新增及修改的檔案每個方向各用一次 `rclone copy --files-from-raw`，保留路徑原字串，不另設 `--transfers`。上傳後只重查相關上層資料夾，取得已上傳項目的 Drive ID。每批完成後寫入已收斂的狀態。重跑時比對現況和基準，不用先初始化或還原。
+`bisync.run_bisync` 使用 `plan_sync` 的結果，先改名及搬移，再建資料夾及傳檔案，最後確認刪除。它依 Drive ID 操作雲端項目，在本機以 `os.rename` 搬移。目的地的上層就緒後才搬移。雲端可並行搬移互不相依的項目。沒有可行順序的搬移列為衝突。新增及修改的檔案每個方向各用一次 `rclone copy --files-from-raw`，保留路徑原字串，不另設 `--transfers`。上傳後只重查相關上層資料夾，取得已上傳項目的 Drive ID。每批完成後寫入已收斂的狀態。建立雲端資料夾前，批次查詢上層的現有子項。若上次執行在建立後、寫入狀態前中斷，重跑時沿用同名資料夾。
 
 Drive 的變動紀錄可能晚於實際寫入。下一次同步直接從索引讀取本機這次已提交的雲端變動。之後收到同一變動時，依 ID 套用得到相同結果。其他來源的變動若尚未出現在紀錄中，由後續同步處理；引擎不等待也不輪詢。
 
-計畫逐行列出動作、衝突與略過，最後列各類數量。`--dry-run` 仍取得鎖，但不改兩端資料、同步紀錄、設定或快取。正式執行時，要刪除才提示；若無終端機或回答否，保留刪除待下次執行。`--force` 略過確認。雲端移到 Drive 垃圾桶，本機直接刪除。一般衝突維持原狀；目錄有排除項時保留目錄，只刪已同步且獲准刪除的子項。衝突和拒絕刪除回傳 3，不阻擋無關動作。
+計畫逐行列出動作、衝突與略過，最後列各類數量。`--dry-run` 仍取得鎖，但不改兩端資料、同步紀錄、設定或快取。正式執行時，要刪除才提示；若無終端機或回答否，保留刪除待下次執行。`--force` 略過確認。雲端移到 Drive 垃圾桶，本機直接刪除。衝突會保留項目和舊基準，包括目錄底下的所有子項。要刪除的目錄若含排除項，整個目錄列為衝突。衝突和拒絕刪除回傳 3，不阻擋無關動作。
 
 雙向同步只支援有自有 OAuth client 的個人 Google Drive remote。名稱規則依賴固定版 rclone 的預設編碼，不接受 remote 的 `encoding` 或 `RCLONE_DRIVE_ENCODING`、`RCLONE_LOCAL_ENCODING`。本機只用讀取操作判定大小寫；找不到可用名稱時視為不分大小寫，避免覆寫。
 
-`state.user_state_directory` 提供各平台的預設狀態目錄。Linux 放在 `$XDG_STATE_HOME/qubit-measure/result-transfer/bisync-state/`，未設定時從 `~/.local/state/` 起算。macOS 從 `~/Library/Application Support/` 起算，Windows 從 `%LOCALAPPDATA%\` 起算，不放在快取目錄。用 `bisync --state-dir DIR` 可同時改變 SQLite 和鎖檔的位置。紀錄無法讀取時，程式在改動兩端前停止並回報路徑。刪除資料庫會重新接管，另一端的舊副本可能被複製回來。
-
-`bisync_lock.hold_bisync_lock` 在整段執行期間鎖住狀態目錄的 `bisync.lock`。第二個使用同一目錄的 bisync 在改動兩端前退出，並印出鎖檔路徑、持有者 PID 與開始時間。等持有者結束或終止該行程後再試。Linux 和 macOS 也可手動刪除鎖檔，但不會停止原行程。Windows 必須先結束持有者。作業系統在行程退出時自動放開鎖，`copy` 和 `sync` 不取鎖。
-
-舊 rclone bisync 歷史及過濾檔留在 `<cache-dir>/.data-sync/runtime/bisync/`。現行程式不讀也不刪，操作員可手動刪除。操作方式見資料同步指南的[同步紀錄和鎖檔](../../../../docs/data-sync.md#sync-state-and-lock)。
+`state.user_state_directory` 提供預設狀態目錄。`bisync_lock.hold_bisync_lock` 在執行期間鎖住該目錄的 `bisync.lock`。`copy` 和 `sync` 不取鎖。各平台路徑、遇鎖的處置與舊 rclone 歷史的位置見[同步紀錄和鎖檔](../../../../docs/data-sync.md#sync-state-and-lock)。
 
 傳輸測試透過 `cli.main` 使用暫存資料根，rclone 用本機 alias 傳檔，假 Drive 使用同一 alias 目錄的 inode 模擬穩定 ID，並提供逐項目的變動紀錄。執行 `pytest tests/utils/data_sync` 前，將 `DATA_SYNC_TEST_RCLONE` 指向已驗證的固定版 rclone。Drive client 測試使用本機 HTTP stub 與暫存設定檔。離線測試不連雲端，不讀使用者的帳號、快取狀態或舊歷史。
 

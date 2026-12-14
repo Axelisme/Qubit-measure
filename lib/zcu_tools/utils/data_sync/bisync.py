@@ -5,7 +5,6 @@ import sys
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
-from graphlib import TopologicalSorter
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -20,7 +19,7 @@ from .drive import (
     SkippedCloudItem,
 )
 from .local import LocalScan, is_case_sensitive, scan_local
-from .names import filter_names
+from .names import filter_names, unique_cloud_folder
 from .plan import Action, SyncPlan, plan_sync
 from .settings import STATE_DIR, SyncSettings
 from .state import StateChanges, StateEntry, StateStore
@@ -87,46 +86,58 @@ class _Run:
             case_sensitive=self.case_sensitive,
         ).cloud
 
-    def ensure_cloud_folder(self, path: str, folders: dict[str, str]) -> str:
-        if path in folders:
-            return folders[path]
-        parent, _, name = path.rpartition("/")
+    def ensure_cloud_folders(
+        self, paths: Iterable[str], folders: dict[str, str]
+    ) -> None:
+        needed = set()
+        for path in paths:
+            while path not in folders and path not in needed:
+                needed.add(path)
+                path = path.rpartition("/")[0]
+        levels: dict[int, list[str]] = defaultdict(list)
+        for path in sorted(needed):
+            levels[path.count("/")].append(path)
+        for level in sorted(levels):
+            parents = {path: folders[path.rpartition("/")[0]] for path in levels[level]}
+            live = self.drive.list_children(set(parents.values()))
+            children: dict[str, list[CloudItem | SkippedCloudItem]] = defaultdict(list)
+            for item in (*live.items, *live.skipped):
+                children[item.parent_id].append(item)
+            for path, parent_id in parents.items():
+                folders[path] = self.create_or_reuse_folder(
+                    path, parent_id, children[parent_id]
+                )
+
+    def create_or_reuse_folder(
+        self,
+        path: str,
+        parent_id: str,
+        siblings: Iterable[CloudItem | SkippedCloudItem],
+    ) -> str:
+        # The live tree may already contain a folder created before a checkpoint.
+        name = path.rpartition("/")[2]
+        existing = unique_cloud_folder(
+            siblings, name, case_sensitive=self.case_sensitive
+        )
+        indexed = self.scope_ancestors.get(path)
+        if indexed is not None and (existing is None or existing.id != indexed):
+            raise DriveError(f"Drive folder {path!r} changed since the index refresh.")
+        folder = (
+            existing
+            if existing is not None
+            else self.drive.create_folder(parent_id, name)
+        )
+        self.pending_cloud[folder.id] = folder
         prefix = self.options.prefix or ""
-        parent_id = self.ensure_cloud_folder(parent, folders)
-        if path == prefix or prefix.startswith(path + "/"):
-            siblings = self.drive.list_children({parent_id})
-            existing = [
-                item for item in siblings.items if item.name == name and item.is_dir
-            ]
-            indexed = self.scope_ancestors.get(path)
-            if indexed is not None and (
-                len(existing) != 1 or existing[0].id != indexed
-            ):
-                raise DriveError(
-                    f"Drive folder {path!r} changed since the index refresh."
-                )
-            if len(existing) == 1 and path != prefix:
-                folder = existing[0]
-                if indexed is None:
-                    self.recover_cloud_ancestor(folder)
-                folders[path] = folder.id
-                return folder.id
-            if any(item.name == name for item in (*siblings.items, *siblings.skipped)):
-                raise DriveError(
-                    f"Cannot create Drive folder {path!r}: that name is occupied."
-                )
-        created = self.drive.create_folder(parent_id, name)
-        self.pending_cloud[created.id] = created
-        folders[path] = created.id
         if path == prefix:
-            self.scope_id = created.id
+            self.scope_id = folder.id
         elif not prefix or path.startswith(prefix + "/"):
-            self.listing = replace(self.listing, items=(*self.listing.items, created))
-        return created.id
+            self.listing = replace(self.listing, items=(*self.listing.items, folder))
+        elif existing is not None and indexed is None:
+            self.recover_cloud_ancestor(folder)
+        return folder.id
 
     def recover_cloud_ancestor(self, folder: CloudItem) -> None:
-        if folder.id in self.pending_cloud:
-            return
         # An unindexed ancestor may have moved in with unreported descendants.
         # Index that subtree once so later feed replay need not recover it again.
         listing = self.drive.list_items(folder.id)
@@ -134,20 +145,19 @@ class _Run:
             (item.id, item) for item in (folder, *listing.items, *listing.skipped)
         )
 
-    def move(self, actions: list[Action], root_id: str) -> None:
-        local_sources: dict[str, str] = {}
-        for batch in _move_batches(actions):
+    def move(self, batches: tuple[tuple[Action, ...], ...], root_id: str) -> None:
+        for batch in batches:
             folders = self.cloud_folders(root_id)
-            changes = [
-                self.cloud_move(action, folders)
-                for action in batch
-                if action.target == "cloud"
-            ]
+            cloud_moves = [action for action in batch if action.target == "cloud"]
+            self.ensure_cloud_folders(
+                (action.path.rpartition("/")[0] for action in cloud_moves), folders
+            )
+            changes = [self.cloud_move(action, folders) for action in cloud_moves]
             if changes:
                 self.relocate_cloud(changes)
             for action in batch:
                 if action.target == "local":
-                    self.move_local(action, local_sources)
+                    self.move_local(action)
             if any(action.target == "local" for action in batch):
                 self.local = scan_local(self.selection.labdata, self.options.prefix)
             self.checkpoint()
@@ -166,7 +176,7 @@ class _Run:
         if item is None:
             raise ValueError(f"Cloud move has no identity: {action.path!r}")
         parent, _, name = action.path.rpartition("/")
-        parent_id = self.ensure_cloud_folder(parent, folders)
+        parent_id = folders[parent]
         if parent_id == item.parent_id:
             return DriveRelocation(item.id, name)
         return DriveRelocation(item.id, name, item.parent_id, parent_id)
@@ -186,24 +196,23 @@ class _Run:
             self.checkpoint()
             raise DriveError(f"{len(errors)} Drive relocation(s) failed: {errors[0]}")
 
-    def move_local(self, action: Action, moved: dict[str, str]) -> None:
-        old = _move_source(action)
-        parent = next((path for path in _ancestors(old) if path in moved), None)
-        source = moved[parent] + old[len(parent) :] if parent else old
+    def move_local(self, action: Action) -> None:
+        source = action.previous_path
+        if source is None:
+            raise ValueError(f"Move has no source: {action.path!r}")
         target = self.selection.labdata / action.path
         target.parent.mkdir(parents=True, exist_ok=True)
         if os.path.lexists(target):
             raise FileExistsError(f"Move destination appeared after planning: {target}")
         os.rename(self.selection.labdata / source, target)
-        if action.is_dir:
-            moved[old] = action.path
 
     def create_folders(self, actions: list[Action], root_id: str) -> None:
         folders = self.cloud_folders(root_id)
+        self.ensure_cloud_folders(
+            (action.path for action in actions if action.target == "cloud"), folders
+        )
         for action in sorted(actions, key=lambda a: a.path):
-            if action.target == "cloud":
-                self.ensure_cloud_folder(action.path, folders)
-            else:
+            if action.target == "local":
                 (self.selection.labdata / action.path).mkdir(
                     parents=True, exist_ok=True
                 )
@@ -214,7 +223,9 @@ class _Run:
     def transfer(self, copies: list[Action], root_id: str) -> None:
         uploads = [action for action in copies if action.target == "cloud"]
         if uploads and self.scope_id is None and self.options.prefix is not None:
-            self.ensure_cloud_folder(self.options.prefix, self.cloud_folders(root_id))
+            self.ensure_cloud_folders(
+                (self.options.prefix,), self.cloud_folders(root_id)
+            )
             self.checkpoint()
         self.copy(uploads, upload=True)
         self.copy(
@@ -376,37 +387,6 @@ def _keep_pending_ancestors(
     )
 
 
-def _move_source(action: Action) -> str:
-    if action.previous_path is None:
-        raise ValueError(f"Move has no source: {action.path!r}")
-    return action.previous_path
-
-
-def _move_batches(actions: list[Action]) -> Iterable[tuple[Action, ...]]:
-    by_old = {
-        (action.target, _move_source(action)): action
-        for action in actions
-        if action.is_dir
-    }
-    by_new = {
-        (action.target, action.path): action for action in actions if action.is_dir
-    }
-    graph = TopologicalSorter[Action]()
-    for action in actions:
-        dependencies = (
-            directory
-            for path, index in ((_move_source(action), by_old), (action.path, by_new))
-            for parent in _ancestors(path)
-            if (directory := index.get((action.target, parent))) is not None
-        )
-        graph.add(action, *dependencies)
-    graph.prepare()
-    while graph.is_active():
-        batch = graph.get_ready()
-        yield batch
-        graph.done(*batch)
-
-
 def _action_label(action: Action) -> str:
     if action.kind == "copy":
         return "Upload" if action.target == "cloud" else "Download"
@@ -473,8 +453,14 @@ def run_bisync(
             raise DriveError("The configured Drive root does not exist.")
         store = StateStore(options.state_dir, selection.labdata, root_id)
         baseline = store.read(options.prefix)
+        case_sensitive = is_case_sensitive(selection.labdata, options.scope)
         scope = read_cloud_scope(
-            drive, store, root_id, options.prefix, dry_run=options.dry_run
+            drive,
+            store,
+            root_id,
+            options.prefix,
+            dry_run=options.dry_run,
+            case_sensitive=case_sensitive,
         )
     except DriveError as error:
         raise DriveError(f"{error} See docs/data-sync.md.") from error
@@ -486,7 +472,7 @@ def run_bisync(
         scope.folder_id,
         scope.listing,
         scan_local(selection.labdata, options.prefix),
-        is_case_sensitive(selection.labdata, options.scope),
+        case_sensitive,
         scope.ancestors,
     )
     plan = run.plan(baseline)
@@ -503,7 +489,7 @@ def _apply_plan(run: _Run, plan: SyncPlan, root_id: str) -> int:
     batches: dict[str, list[Action]] = defaultdict(list)
     for action in plan.actions:
         batches[action.kind].append(action)
-    run.move(batches["move"], root_id)
+    run.move(plan.move_batches, root_id)
     if directories := batches["mkdir"]:
         run.create_folders(directories, root_id)
     run.transfer(batches["copy"], root_id)

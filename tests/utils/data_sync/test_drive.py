@@ -9,6 +9,7 @@ from traceback import format_exception
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
+from zcu_tools.utils.data_sync import cli, drive
 from zcu_tools.utils.data_sync.drive import (
     CloudItem,
     DriveClient,
@@ -18,6 +19,8 @@ from zcu_tools.utils.data_sync.drive import (
     InvalidPageToken,
     SkippedCloudItem,
 )
+
+from ._support import invoke, write_file
 
 _CLIENT_ID = "synthetic-client-id"
 _CLIENT_SECRET = "synthetic%client&secret"
@@ -140,6 +143,37 @@ def test_unsupported_config_fails_before_any_request(
         drive_stub.client(config)
 
     assert drive_stub.requests == []
+
+
+@pytest.mark.usefixtures("isolated_user_state")
+@pytest.mark.parametrize(
+    "encoding", ["RCLONE_DRIVE_ENCODING", "RCLONE_LOCAL_ENCODING", "remote"]
+)
+def test_bisync_refuses_custom_encoding_before_changes_or_requests(
+    encoding: str,
+    local_pair: tuple[Path, Path, Path],
+    drive_stub: _DriveStub,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    checkout, local, cloud = local_pair
+    account = checkout.parent / "account" / "rclone.conf"
+    if encoding == "remote":
+        _write_config(account, _CONFIG | {"encoding": "InvalidUtf8"})
+    else:
+        _write_config(account, _CONFIG)
+        monkeypatch.setenv(encoding, "InvalidUtf8")
+    config = account.read_bytes()
+    write_file(local, "pending", b"no changes")
+
+    # CLI flags cannot route Drive HTTP to loopback; keep the real credential checks.
+    monkeypatch.setattr(cli, "open_drive", drive_stub.client)
+    assert invoke(checkout, "bisync", "--all") == 1
+    assert "encoding" in capfd.readouterr().err.lower()
+    assert drive_stub.requests == []
+    assert account.read_bytes() == config
+    assert not (cloud / "pending").exists()
+    assert not (checkout.parent / "cache").exists()
 
 
 def _queue_token(stub: _DriveStub) -> None:
@@ -281,6 +315,65 @@ def test_refreshes_in_memory_and_resolves_relative_folder(
 
     assert config.read_bytes() == original
     assert capsys.readouterr() == ("", "")
+
+
+def test_refreshes_a_cached_token_before_expiry(
+    tmp_path: Path, drive_stub: _DriveStub, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = tmp_path / "rclone.conf"
+    _write_config(config, _CONFIG)
+    now = 0.0
+    # Drive has no way to advance its client's clock; observe refreshes over HTTP.
+    monkeypatch.setattr(drive, "monotonic", lambda: now)
+    client = drive_stub.client(config)
+    _queue_token(drive_stub)
+    drive_stub.responses.put((200, {"startPageToken": "first"}))
+    assert client.start_page_token() == "first"
+    now = 3400.0
+    drive_stub.responses.put((200, {"startPageToken": "cached"}))
+    assert client.start_page_token() == "cached"
+    assert drive_stub.requests[-1].authorization == f"Bearer {_ACCESS_TOKEN}"
+
+    now = 3550.0
+    drive_stub.responses.put((200, {"access_token": "fresh", "expires_in": 3600}))
+    drive_stub.responses.put((200, {"startPageToken": "refreshed"}))
+    assert client.start_page_token() == "refreshed"
+    assert [request.method for request in drive_stub.requests] == [
+        "POST",
+        "GET",
+        "GET",
+        "POST",
+        "GET",
+    ]
+    assert drive_stub.requests[-1].authorization == "Bearer fresh"
+
+
+@pytest.mark.parametrize("retry_status", [200, 401])
+def test_retries_unauthorized_drive_requests_only_once_with_a_fresh_token(
+    tmp_path: Path, drive_stub: _DriveStub, retry_status: int
+) -> None:
+    config = tmp_path / "rclone.conf"
+    _write_config(config, _CONFIG)
+    _queue_token(drive_stub)
+    drive_stub.responses.put((401, {"error": "expired before advertised"}))
+    drive_stub.responses.put((200, {"access_token": "fresh", "expires_in": 3600}))
+    drive_stub.responses.put((retry_status, {"startPageToken": "new-cursor"}))
+    client = drive_stub.client(config)
+
+    if retry_status == 200:
+        assert client.start_page_token() == "new-cursor"
+    else:
+        with pytest.raises(DriveError, match="HTTP 401"):
+            client.start_page_token()
+    auth, first, refresh, retry = drive_stub.requests
+    assert auth == refresh
+    assert (first.method, first.path, first.body) == (
+        retry.method,
+        retry.path,
+        retry.body,
+    )
+    assert first.authorization == f"Bearer {_ACCESS_TOKEN}"
+    assert retry.authorization == "Bearer fresh"
 
 
 def test_missing_folder_returns_none_without_descending(
@@ -659,7 +752,7 @@ def test_stops_after_five_retries_with_status_but_without_credentials(
     assert _ACCESS_TOKEN not in str(failure.value)
 
 
-@pytest.mark.parametrize("status", [400, 401, 403, 404])
+@pytest.mark.parametrize("status", [400, 403, 404])
 def test_permanent_http_failures_propagate_instead_of_becoming_missing(
     tmp_path: Path, drive_stub: _DriveStub, status: int
 ) -> None:

@@ -2,10 +2,10 @@
 
 import os
 from collections import defaultdict
-from collections.abc import Set
+from collections.abc import Iterable, Set
 from dataclasses import dataclass, field
 
-from .drive import CloudItem, CloudListing, SkippedCloudItem
+from .drive import CloudItem, CloudListing, DriveError, SkippedCloudItem
 from .local import LocalItem, LocalScan
 from .settings import is_protected_name
 
@@ -124,6 +124,39 @@ def _cloud_reason(name: str, items: list[CloudItem | SkippedCloudItem]) -> str |
     if isinstance(item := items[0], SkippedCloudItem):
         return f"unsupported Drive item ({item.mime_type})"
     return _invalid_name(name)
+
+
+def unique_cloud_folder(
+    siblings: Iterable[CloudItem | SkippedCloudItem],
+    name: str,
+    *,
+    case_sensitive: bool,
+) -> CloudItem | None:
+    """Find a usable folder by exact component name, or return None if absent.
+
+    Supply all live or indexed items in the parent, including skipped items.
+    Raise DriveError if the name cannot be synced, is ambiguous, or is occupied
+    by something other than a folder. Apply case folding on insensitive volumes.
+    """
+    if reason := _invalid_name(name):
+        raise DriveError(f"Invalid Drive folder component {name!r}: {reason}.")
+    folded = name.casefold()
+    exact = []
+    for item in siblings:
+        if item.name == name:
+            exact.append(item)
+        elif not case_sensitive and item.name.casefold() == folded:
+            raise DriveError(
+                f"Drive folder component {name!r} has a case-insensitive name collision."
+            )
+    if not exact:
+        return None
+    if reason := _cloud_reason(name, exact):
+        raise DriveError(f"Invalid Drive folder component {name!r}: {reason}.")
+    first = exact[0]
+    if not isinstance(first, CloudItem) or not first.is_dir:
+        raise DriveError(f"Drive folder component {name!r} is not a folder.")
+    return first
 
 
 def _cloud_tree(

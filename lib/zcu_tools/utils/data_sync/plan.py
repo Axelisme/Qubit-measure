@@ -2,8 +2,10 @@
 
 from collections import defaultdict
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import suppress
 from dataclasses import dataclass, replace
 from functools import cache
+from graphlib import CycleError, TopologicalSorter
 from itertools import chain
 from typing import Literal
 
@@ -48,6 +50,9 @@ class SyncPlan:
     state: StateChanges  # Only already-converged items and removals.
     conflicts: tuple[Conflict, ...]  # Preserve these and their baselines.
     skipped: tuple[Skipped, ...]  # Do not synchronize or record these items.
+    move_batches: tuple[
+        tuple[Action, ...], ...
+    ]  # In apply order, with current sources.
 
 
 def plan_sync(
@@ -149,7 +154,7 @@ def _local_edit(
 
 
 def _cloud_edit(item: CloudItem, old: StateEntry) -> bool:
-    if item.is_dir != old.is_dir:
+    if item.id != old.cloud_id or item.is_dir != old.is_dir:
         return True
     if item.is_dir:
         return False
@@ -308,29 +313,36 @@ def _merge(
         for entry in tracked
         if not any(is_under(reserved, path) for path in _paths(entry))
     ]
-    conflicts, blocked = _find_conflicts(
+    moves = _decide_moves(eligible)
+    tracked_conflicts = _tracked_conflicts(
         eligible,
         new_local,
         new_cloud,
-        adoption_conflicts,
-        _move_collisions(eligible, names.local, names.cloud),
+        _move_collisions(eligible, moves, names.local, names.cloud),
         md5,
+        excluded_ancestors=excluded_ancestors,
     )
+    adopted_conflicts = [
+        ((conflict.path,), conflict) for conflict in adoption_conflicts
+    ]
+    conflicts, blocked = _block_conflicts([*adopted_conflicts, *tracked_conflicts])
     blocked.update(reserved)
-    actions, state = _merge_tracked(eligible, blocked, md5)
+    move_batches = _order_moves(eligible, moves, blocked, conflicts)
+    actions, state = _merge_tracked(eligible, moves, blocked, md5)
     actions.extend(action for action in adopted if not is_under(blocked, action.path))
-    actions = _keep_excluded_directories(actions, excluded_ancestors, conflicts)
     upsert = (*state.upsert, *(row for row in rows if not is_under(blocked, row.path)))
     return SyncPlan(
         tuple(actions),
         StateChanges(upsert, state.remove),
         tuple(conflicts),
         tuple(skipped),
+        move_batches,
     )
 
 
 def _merge_tracked(
     entries: list[_Tracked],
+    moves: Mapping[str, Action],
     blocked: set[str],
     md5: Callable[[LocalItem], str],
 ) -> tuple[list[Action], StateChanges]:
@@ -346,7 +358,7 @@ def _merge_tracked(
             continue
         if old.is_dir:
             destinations[old.path] = path
-        changes = _effects(entry, path, md5)
+        changes = _effects(entry, path, moves.get(old.path), md5)
         actions.extend(changes)
         if left is None and right is None:
             removed.append(old.path)
@@ -408,21 +420,19 @@ def _reserve_skips(
     return blocked, reports, ancestors
 
 
-def _keep_excluded_directories(
-    actions: list[Action], ancestors: set[str], conflicts: list[Conflict]
-) -> list[Action]:
-    """Suppress removal of a containing folder, not its independently synced children."""
-    safe = []
-    for action in actions:
-        if action.kind == "delete" and action.is_dir and action.path in ancestors:
-            excluded, missing = "contains excluded items", "deleted"
-            local, cloud = (
-                (excluded, missing) if action.target == "local" else (missing, excluded)
-            )
-            conflicts.append(Conflict(action.path, local, cloud))
-        else:
-            safe.append(action)
-    return safe
+def _excluded_deletion(entry: _Tracked, ancestors: set[str]) -> tuple[str, str] | None:
+    """Block a folder deletion before any descendant actions or state changes."""
+    left, right = entry.local, entry.cloud
+    if (
+        left is None
+        and right is not None
+        and right.is_dir
+        and entry.cloud_path in ancestors
+    ):
+        return "deleted", "contains excluded items"
+    if right is None and left is not None and left.is_dir and left.path in ancestors:
+        return "contains excluded items", "deleted"
+    return None
 
 
 def _destination(entry: _Tracked, directories: Mapping[str, str]) -> str:
@@ -476,44 +486,162 @@ def _descendant_changes(
     return changes
 
 
-def _move_collisions(
-    tracked: list[_Tracked],
-    local: Mapping[str, LocalItem],
-    cloud: Mapping[str, CloudItem],
-) -> dict[str, tuple[str, str]]:
-    """Check occupied targets both before and after inherited folder moves."""
+def _decide_moves(tracked: list[_Tracked]) -> dict[str, Action]:
+    """Choose the moving side once, for both collision checks and effects."""
     destinations: dict[str, str] = {}
-    directory_moves: dict[Side, dict[str, str]] = {"local": {}, "cloud": {}}
-    moves: list[tuple[_Tracked, Side, str, str]] = []
+    moves: dict[str, Action] = {}
     for entry in tracked:
         path = _destination(entry, destinations)
         if entry.old.is_dir:
             destinations[entry.old.path] = path
-        left, right = entry.local, entry.cloud_path
+        left, right = entry.local, entry.cloud
         if left is None or right is None:
             continue
-        if entry.local_move and path != right:
-            moves.append((entry, "cloud", right, path))
-            if entry.old.is_dir:
-                directory_moves["cloud"][right] = path
+        if entry.local_move and path != entry.cloud_path:
+            moves[entry.old.path] = Action(
+                "move", "cloud", path, left.is_dir, entry.cloud_path, right
+            )
         elif entry.cloud_move and path != left.path:
-            moves.append((entry, "local", left.path, path))
-            if entry.old.is_dir:
-                directory_moves["local"][left.path] = path
+            moves[entry.old.path] = Action(
+                "move", "local", path, right.is_dir, left.path
+            )
+    return moves
 
+
+def _order_moves(
+    entries: list[_Tracked],
+    moves: Mapping[str, Action],
+    blocked: set[str],
+    conflicts: list[Conflict],
+) -> tuple[tuple[Action, ...], ...]:
+    """Reserve unorderable subtrees in the plan, then schedule the remaining moves."""
+    by_move = {
+        moves[entry.old.path]: entry for entry in entries if entry.old.path in moves
+    }
+    while True:
+        eligible = [
+            move
+            for move, entry in by_move.items()
+            if not any(is_under(blocked, path) for path in _paths(entry))
+        ]
+        batches, remaining = _schedule_moves(eligible)
+        if not remaining:
+            return batches
+        for move in eligible:
+            if move not in remaining:
+                continue
+            entry = by_move[move]
+            blocked.update(_paths(entry))
+            reason, moved = "no valid move order", f"moved to {move.path!r}"
+            pair = (reason, moved) if move.target == "local" else (moved, reason)
+            conflicts.append(Conflict(entry.old.path, *pair))
+
+
+def _move_origin(move: Action) -> str:
+    if move.previous_path is None:
+        raise ValueError(f"Move has no source: {move.path!r}")
+    return move.previous_path
+
+
+def _destination_dependencies(actions: list[Action]) -> TopologicalSorter[Action]:
+    """Wait for destination ancestors to be moved into place or vacated."""
+    by_new = {(move.target, move.path): move for move in actions if move.is_dir}
+    by_old = {
+        (move.target, _move_origin(move)): move for move in actions if move.is_dir
+    }
+    graph = TopologicalSorter[Action]()
+    for move in actions:
+        graph.add(move)
+        parent = move.path
+        while parent := parent.rpartition("/")[0]:
+            for index in (by_new, by_old):
+                dependency = index.get((move.target, parent))
+                if dependency is not None and dependency != move:
+                    graph.add(move, dependency)
+    return graph
+
+
+def _schedule_moves(
+    actions: list[Action],
+) -> tuple[tuple[tuple[Action, ...], ...], set[Action]]:
+    graph = _destination_dependencies(actions)
+    # After a cycle, the independent nodes are still available through get_ready().
+    with suppress(CycleError):
+        graph.prepare()
+    remaining = set(actions)
+    ready: list[Action] = []
+    batches: list[tuple[Action, ...]] = []
+    moved: dict[Side, dict[str, str]] = {"local": {}, "cloud": {}}
+    while graph.is_active():
+        ready.extend(graph.get_ready())
+        batch = _ready_moves(ready, moved)
+        if not batch:
+            break
+        graph.done(*batch)
+        remaining.difference_update(batch)
+        ready = [move for move in ready if move not in batch]
+        batches.append(
+            tuple(
+                replace(move, previous_path=source)
+                for move, source in batch.items()
+                if source != move.path
+            )
+        )
+        for move in batch:
+            if move.is_dir:
+                moved[move.target][_move_origin(move)] = move.path
+    return tuple(batches), remaining
+
+
+def _ready_moves(
+    ready: list[Action], moved: Mapping[Side, Mapping[str, str]]
+) -> dict[Action, str]:
+    sources = {
+        move: _expected(_move_origin(move), moved[move.target]) for move in ready
+    }
+    batch: dict[Action, str] = {}
+    directories: dict[Side, set[str]] = {"local": set(), "cloud": set()}
+    for move, source in sorted(sources.items(), key=lambda pair: pair[1].count("/")):
+        # Prefer outer source folders only when destination prerequisites allow it.
+        if is_under(directories[move.target], source):
+            continue
+        if move.is_dir and move.path.startswith(source + "/"):
+            continue  # A rename cannot put a folder inside its own current subtree.
+        batch[move] = source
+        if move.is_dir:
+            directories[move.target].add(source)
+    return batch
+
+
+def _move_collisions(
+    tracked: list[_Tracked],
+    moves: Mapping[str, Action],
+    local: Mapping[str, LocalItem],
+    cloud: Mapping[str, CloudItem],
+) -> dict[str, tuple[str, str]]:
+    """Check occupied targets both before and after inherited folder moves."""
+    directory_moves: dict[Side, dict[str, str]] = {"local": {}, "cloud": {}}
+    for entry in tracked:
+        if (
+            entry.old.is_dir
+            and (move := moves.get(entry.old.path)) is not None
+            and move.previous_path is not None
+        ):
+            directory_moves[move.target][move.previous_path] = move.path
     projections = {
         "local": _inherit_occupancy(local, directory_moves["local"]),
         "cloud": _inherit_occupancy(cloud, directory_moves["cloud"]),
     }
 
     conflicts: dict[str, tuple[str, str]] = {}
-    for entry, side, origin, target in moves:
+    for old_path, move in moves.items():
+        side, origin, target = move.target, move.previous_path, move.path
         items = local if side == "local" else cloud
         projected = projections[side].get(target, set())
         if (target != origin and target in items) or projected - {origin}:
             occupied = f"{target!r} is occupied by a different item"
             moved = f"moved to {target!r}"
-            conflicts[entry.old.path] = (
+            conflicts[old_path] = (
                 (occupied, moved) if side == "local" else (moved, occupied)
             )
     return conflicts
@@ -533,26 +661,35 @@ def _inherit_occupancy(
     return projected
 
 
-def _find_conflicts(
+def _tracked_conflicts(
     tracked: list[_Tracked],
     new_local: Mapping[str, LocalItem],
     new_cloud: Mapping[str, CloudItem],
-    adoption_conflicts: list[Conflict],
     collisions: Mapping[str, tuple[str, str]],
     md5: Callable[[LocalItem], str],
-) -> tuple[list[Conflict], set[str]]:
-    """Reserve conflicting paths, including both versions of moved subtrees."""
+    *,
+    excluded_ancestors: set[str],
+) -> list[tuple[tuple[str, ...], Conflict]]:
     local_subtree = _descendant_changes(tracked, new_local, "local")
     cloud_subtree = _descendant_changes(tracked, new_cloud, "cloud")
-    candidates: list[tuple[tuple[str, ...], Conflict]] = [
-        ((conflict.path,), conflict) for conflict in adoption_conflicts
-    ]
+    candidates: list[tuple[tuple[str, ...], Conflict]] = []
     for entry in tracked:
-        pair = _item_conflict(entry, md5) or collisions.get(entry.old.path)
+        pair = (
+            _excluded_deletion(entry, excluded_ancestors)
+            or _item_conflict(entry, md5)
+            or collisions.get(entry.old.path)
+        )
         if pair is None and entry.old.is_dir:
             pair = _folder_conflict(entry, local_subtree, cloud_subtree)
         if pair is not None:
             candidates.append((_paths(entry), Conflict(entry.old.path, *pair)))
+    return candidates
+
+
+def _block_conflicts(
+    candidates: list[tuple[tuple[str, ...], Conflict]],
+) -> tuple[list[Conflict], set[str]]:
+    """Reserve conflicting paths, including both versions of moved subtrees."""
     conflicts: list[Conflict] = []
     blocked: set[str] = set()
     for paths, conflict in sorted(
@@ -635,6 +772,7 @@ def _folder_conflict(
 def _effects(
     entry: _Tracked,
     path: str,
+    move: Action | None,
     md5: Callable[[LocalItem], str],
 ) -> list[Action]:
     """Emit effects only after conflicts for this item and its ancestors are excluded."""
@@ -645,22 +783,18 @@ def _effects(
         return [Action("delete", "local", path, left.is_dir)]
     if left is None or right is None:
         return []
-    actions: list[Action] = []
-    if entry.local_move and path != entry.cloud_path:
-        actions.append(
-            Action("move", "cloud", path, left.is_dir, entry.cloud_path, right)
-        )
-    elif entry.cloud_move and path != left.path:
-        actions.append(Action("move", "local", path, right.is_dir, left.path))
-    if entry.local_edit != entry.cloud_edit and not _match_content(
-        left,
-        right,
-        md5,
-        trust_mtime=False,
-    ):
-        target = "cloud" if entry.local_edit else "local"
-        actions.append(Action("copy", target, path, False))
-    elif (align := _mtime_action(left, right)) is not None:
+    actions = [move] if move is not None else []
+    if entry.local_edit != entry.cloud_edit:
+        if not _match_content(left, right, md5, trust_mtime=False):
+            target = "cloud" if entry.local_edit else "local"
+            return [*actions, Action("copy", target, path, False)]
+        if (
+            right.id != entry.old.cloud_id
+            and not entry.local_move
+            and not entry.cloud_move
+        ):
+            return actions  # Identical replacement at the same path: adopt its ID only.
+    if (align := _mtime_action(left, right)) is not None:
         actions.append(replace(align, path=path))
     return actions
 

@@ -6,7 +6,12 @@ import stat
 from dataclasses import dataclass
 from pathlib import Path
 
-from .settings import is_link_entry, is_protected_name, validate_prefix
+from .settings import (
+    is_link_entry,
+    is_protected_name,
+    validate_prefix,
+    validate_scope_component,
+)
 
 
 @dataclass(frozen=True)
@@ -54,10 +59,7 @@ def scan_local(root: Path, prefix: str | None) -> LocalScan:
                 entry = scope.lstat()
             except FileNotFoundError:
                 return LocalScan(root, {}, frozenset())
-            if is_link_entry(entry):
-                raise ValueError(f"LabData prefix contains a link: {scope}")
-            if not stat.S_ISDIR(entry.st_mode):
-                raise ValueError(f"LabData prefix is not a directory: {scope}")
+            validate_scope_component(scope, entry)
     pending = [(scope, prefix or "")]
     while pending:
         directory, relative = pending.pop()
@@ -67,7 +69,8 @@ def scan_local(root: Path, prefix: str | None) -> LocalScan:
                 if is_protected_name(child.name):
                     protected.add(path)
                     continue
-                info = child.stat(follow_symlinks=False)
+                # DirEntry.stat reports zero device and inode on Windows.
+                info = os.lstat(child.path)
                 is_dir = stat.S_ISDIR(info.st_mode)
                 if is_link_entry(info) or not (is_dir or stat.S_ISREG(info.st_mode)):
                     ignored.add(path)
@@ -110,7 +113,7 @@ def is_case_sensitive(root: Path, scope: Path) -> bool:
                 )
                 if alternate == child.name:
                     continue
-                actual = child.stat(follow_symlinks=False)
+                actual = os.lstat(child.path)
                 try:
                     alias = (directory / alternate).lstat()
                 except FileNotFoundError:
@@ -128,8 +131,11 @@ def read_md5(root: Path, item: LocalItem) -> str:
     metadata changed since scanning. Do not read a replacement link's contents.
     """
     path = root / item.path
-    if is_link_entry(path.lstat()):
+    current = path.lstat()
+    if is_link_entry(current):
         raise OSError(f"Cannot hash a link: {path}")
+    if (current.st_dev, current.st_ino) != item.inode:
+        raise OSError(f"File changed since scanning: {path}")
     flags = (
         os.O_RDONLY
         | getattr(os, "O_NOFOLLOW", 0)

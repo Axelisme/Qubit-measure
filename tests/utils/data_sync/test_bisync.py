@@ -5,15 +5,18 @@ import shutil
 import sqlite3
 import sys
 from contextlib import closing
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from zcu_tools.utils.data_sync import cloud_index, drive
+from zcu_tools.utils.data_sync import cloud_index
 from zcu_tools.utils.data_sync.drive import (
+    CloudItem,
     CloudListing,
     DriveError,
     DriveRelocation,
     DriveWriteResult,
+    SkippedCloudItem,
 )
 from zcu_tools.utils.data_sync.state import StateStore, user_state_directory
 
@@ -58,6 +61,7 @@ def test_bisync_keeps_state_outside_the_rclone_cache(
     custom: bool,
 ) -> None:
     checkout, local, cloud = local_pair
+    # No CLI option switches the host to another OS for default-path selection.
     monkeypatch.setattr(platform, "system", lambda: system)
     if state_home == "home/.local/state":
         monkeypatch.delenv("XDG_STATE_HOME")
@@ -84,7 +88,23 @@ def test_bisync_keeps_state_outside_the_rclone_cache(
     assert alias_drive.change_reads
 
 
-@pytest.mark.parametrize("damage", ["not-sqlite", "unrelated-sqlite"])
+@pytest.mark.parametrize(
+    "damage",
+    [
+        "not-sqlite",
+        "unrelated-sqlite",
+        "UPDATE cloud_cursor SET listed_at = 'yesterday'",
+        "UPDATE cloud_cursor SET listed_at = -1",
+        "UPDATE cloud_cursor SET page_token = ''",
+        "UPDATE cloud_index SET is_dir = 2",
+        "UPDATE cloud_index SET name = X'61'",
+        "UPDATE cloud_index SET md5 = ''",
+        "UPDATE synchronized SET is_dir = 2",
+        "UPDATE synchronized SET size = -1",
+        "UPDATE synchronized SET mtime_ms = 1.5",
+        "UPDATE synchronized SET inode = '-1'",
+    ],
+)
 def test_bisync_reports_unreadable_state_and_leaves_both_sides_unchanged(
     local_pair: tuple[Path, Path, Path],
     alias_drive: _AliasDrive,
@@ -99,10 +119,13 @@ def test_bisync_reports_unreadable_state_and_leaves_both_sides_unchanged(
     (record,) = state_dir.glob("*.sqlite3")
     if damage == "not-sqlite":
         record.write_bytes(b"not a database")
-    else:
+    elif damage == "unrelated-sqlite":
         record.unlink()
         with closing(sqlite3.connect(record)) as db:
             db.execute("CREATE TABLE unrelated (value INTEGER)")
+    else:
+        with closing(sqlite3.connect(record)) as db, db:
+            db.execute(damage)
     unreadable = record.read_bytes()
     (local / "previous").unlink()
     write_file(local, "upload", b"local only")
@@ -124,6 +147,46 @@ def test_bisync_reports_unreadable_state_and_leaves_both_sides_unchanged(
         "download": b"cloud only",
     }
     assert record.read_bytes() == unreadable
+
+
+@pytest.mark.parametrize("local_deleted", [True, False])
+def test_bisync_treats_identical_cloud_replacement_as_a_change(
+    local_pair: tuple[Path, Path, Path],
+    alias_drive: _AliasDrive,
+    capfd: pytest.CaptureFixture[str],
+    local_deleted: bool,
+) -> None:
+    checkout, local, cloud = local_pair
+    original = write_file(cloud, "item", b"identical bytes")
+    timestamp = 1_700_000_000
+    _set_time(original, timestamp)
+    assert invoke(checkout, "bisync", "--all") == 0
+    old_id = original.stat().st_ino
+    original.rename(
+        cloud.parent / "old-item"
+    )  # Keep the old inode from being recycled.
+    replacement = write_file(cloud, "item", b"identical bytes")
+    _set_time(replacement, timestamp + int(not local_deleted))
+    if local_deleted:
+        (local / "item").unlink()
+    capfd.readouterr()
+
+    assert invoke(checkout, "bisync", "--all", "--force") == (3 if local_deleted else 0)
+    output = capfd.readouterr().out
+    assert replacement.is_file()
+    assert not alias_drive.trash_dir.exists()
+    if local_deleted:
+        assert "Conflict 'item'" in output and "cloud=modified" in output
+        assert not (local / "item").exists()
+    else:
+        assert "download=0 mtime=0 delete=0 conflicts=0" in output
+        assert (local / "item").stat().st_mtime == timestamp
+    root_id = alias_drive.resolve_folder(None)
+    assert root_id is not None
+    stored = StateStore(user_state_directory(), local, root_id).read(None)
+    assert stored["item"].cloud_id == str(
+        old_id if local_deleted else replacement.stat().st_ino
+    )
 
 
 def test_bisync_is_idle_after_upload_even_before_the_feed_catches_up(
@@ -232,6 +295,52 @@ def test_bisync_scoped_upload_under_a_parent_not_yet_in_the_feed(
     assert (local / "incoming/untouched/file").read_bytes() == b"external content"
 
 
+@pytest.mark.parametrize("sibling", ["folder", "file", "shortcut", "case-only"])
+def test_bisync_refuses_an_ambiguous_path_component_before_writes(
+    local_pair: tuple[Path, Path, Path],
+    alias_drive: _AliasDrive,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+    sibling: str,
+) -> None:
+    checkout, local, cloud = local_pair
+    cloud_only = write_file(cloud, "team/runs/cloud-only", b"do not download")
+    actual_list = alias_drive.list_items
+
+    def list_with_sibling(folder_id: str) -> CloudListing:
+        listing = actual_list(folder_id)
+        folder = next(item for item in listing.items if item.name == "team")
+        if sibling == "shortcut":
+            shortcut = SkippedCloudItem(
+                "shortcut",
+                "team",
+                folder.parent_id,
+                "application/vnd.google-apps.shortcut",
+            )
+            return replace(listing, skipped=(*listing.skipped, shortcut))
+        other = CloudItem(
+            "sibling",
+            "TEAM" if sibling == "case-only" else "team",
+            folder.parent_id,
+            sibling != "file",
+            None,
+            None,
+            None,
+        )
+        return replace(listing, items=(*listing.items, other))
+
+    # A filesystem alias cannot represent distinct Drive items sharing a name.
+    monkeypatch.setattr(alias_drive, "list_items", list_with_sibling)
+    # The local root is empty, so case detection uses its conservative fallback.
+    assert invoke(checkout, "bisync", "team/runs", "--force") == 1
+    output = capfd.readouterr()
+    assert "'team'" in output.err
+    assert "case" in output.err if sibling == "case-only" else "duplicate" in output.err
+    assert not list(local.iterdir())
+    assert cloud_only.read_bytes() == b"do not download"
+    assert not list(user_state_directory().glob("*.sqlite3"))
+
+
 def test_unchanged_scoped_sync_reads_changes_without_listing(
     local_pair: tuple[Path, Path, Path], alias_drive: _AliasDrive
 ) -> None:
@@ -333,6 +442,7 @@ def test_rebuilds_after_24_hours_from_listing_not_from_last_poll(
     checkout, _, cloud = local_pair
     now = 1_700_000_000
     # The wall clock is an external input; the CLI has no switch to change it.
+    # No CLI option advances the clock used to age the saved listing.
     monkeypatch.setattr(cloud_index, "time", lambda: now)
     assert invoke(checkout, "bisync", "--all") == 0
     now += 24 * 60 * 60
@@ -369,6 +479,7 @@ def test_cancelled_refresh_replays_cursor_and_both_entering_subtrees(
         return list_items(folder_id)
 
     with monkeypatch.context() as patch:
+        # The CLI cannot cancel between two particular Drive responses on demand.
         patch.setattr(alias_drive, "list_items", interrupt_second_subtree)
         assert invoke(checkout, "bisync", "--all") == 130
     assert len(alias_drive.tree_reads) == 1
@@ -445,21 +556,82 @@ def test_bisync_moves_directories_and_nested_items_in_place(
     (cloud / "work/destination").mkdir()
     (cloud / "work/pull").rename(cloud / "work/destination/pulled")
 
-    def unexpected_prompt(_: str) -> str:
-        pytest.fail("Renames must not prompt for deletion")
-
-    monkeypatch.setattr("builtins.input", unexpected_prompt)
     monkeypatch.setenv("RCLONE_LOG_LEVEL", "DEBUG")
     capfd.readouterr()
     assert invoke(checkout, "bisync", "work") == 0
     output = capfd.readouterr()
     assert "starting with parameters" not in output.err
+    assert "Deletions:" not in output.out
     assert os.path.samestat(cloud_before, (cloud / "work/folder/new").stat())
     assert os.path.samestat(child_before, (cloud / "work/folder/new/child").stat())
     assert os.path.samestat(local_before, (local / "work/destination/pulled").stat())
     assert not (cloud / "work/old").exists()
     assert not (local / "work/pull").exists()
     assert invoke(checkout, "bisync", "--all") == 0
+
+
+@pytest.mark.parametrize("target", ["local", "cloud"])
+def test_bisync_moves_a_child_out_before_moving_the_parent_into_it(
+    local_pair: tuple[Path, Path, Path],
+    alias_drive: _AliasDrive,
+    capfd: pytest.CaptureFixture[str],
+    target: str,
+) -> None:
+    checkout, local, cloud = local_pair
+    write_file(local, "A/B/child", b"child")
+    write_file(local, "A/parent", b"parent")
+    assert invoke(checkout, "bisync", "--all") == 0
+    source, destination = (cloud, local) if target == "local" else (local, cloud)
+    original_a, original_b = (destination / "A").stat(), (destination / "A/B").stat()
+    (source / "A/B").rename(source / "B")
+    (source / "A").rename(source / "B/A")
+
+    assert invoke(checkout, "bisync", "--all") == 0
+    assert os.path.samestat(original_a, (destination / "B/A").stat())
+    assert os.path.samestat(original_b, (destination / "B").stat())
+    assert (destination / "B/A/parent").read_bytes() == b"parent"
+    assert (destination / "B/child").read_bytes() == b"child"
+    assert not (destination / "A").exists()
+    _assert_idle_sync(checkout, capfd)
+
+
+@pytest.mark.parametrize("cycle", [False, True])
+def test_bisync_reports_unorderable_moves_without_changing_their_subtrees(
+    local_pair: tuple[Path, Path, Path],
+    alias_drive: _AliasDrive,
+    capfd: pytest.CaptureFixture[str],
+    cycle: bool,
+) -> None:
+    checkout, local, cloud = local_pair
+    names = ("A", "B") if cycle else ("A",)
+    for name in names:
+        write_file(local, f"{name}/item", name.encode())
+    assert invoke(checkout, "bisync", "--all") == 0
+    root_id = alias_drive.resolve_folder(None)
+    assert root_id is not None
+    store = StateStore(user_state_directory(), local, root_id)
+    baseline = store.read(None)
+    # Each destination requires a replacement for a still-occupied parent.
+    targets = dict(zip(names, reversed(names), strict=True))
+    for name in names:
+        (cloud / name).rename(cloud / (name + "-temporary"))
+        (cloud / name / "new").mkdir(parents=True)
+    for name, parent in targets.items():
+        (cloud / (name + "-temporary")).rename(cloud / parent / "new" / name)
+    write_file(local, "unrelated", b"still upload")
+    capfd.readouterr()
+
+    assert invoke(checkout, "bisync", "--all", "--force") == 3
+    output = capfd.readouterr().out
+    for name, parent in targets.items():
+        assert f"Conflict {name!r}" in output
+        assert (local / name / "item").read_bytes() == name.encode()
+        assert not (local / name / "new").exists()
+        assert (cloud / parent / "new" / name / "item").read_bytes() == name.encode()
+    assert (cloud / "unrelated").read_bytes() == b"still upload"
+    assert {
+        p: row for p, row in store.read(None).items() if p != "unrelated"
+    } == baseline
 
 
 def test_bisync_resumes_between_parent_and_child_moves_with_a_lagging_feed(
@@ -486,12 +658,13 @@ def test_bisync_resumes_between_parent_and_child_moves_with_a_lagging_feed(
             )
         return actual_move(changes)
 
-    monkeypatch.setattr(alias_drive, "relocate_many", interrupt)
-    assert invoke(checkout, "bisync", "--all") == 1
+    with monkeypatch.context() as patch:
+        # Reproduce a transport outage on only the child batch; the CLI cannot inject one.
+        patch.setattr(alias_drive, "relocate_many", interrupt)
+        assert invoke(checkout, "bisync", "--all") == 1
     assert (cloud / "after/sub/item").is_file()
     assert not (cloud / "before").exists()
 
-    monkeypatch.setattr(alias_drive, "relocate_many", actual_move)
     assert "Simulated outage" in capfd.readouterr().err
     status = invoke(checkout, "bisync", "--all")
 
@@ -566,7 +739,7 @@ def test_bisync_confirms_only_deletions_and_preserves_refused_baseline(
 
 
 @pytest.mark.parametrize("target", ["local", "cloud"])
-def test_bisync_keeps_excluded_children_when_deleting_a_directory(
+def test_bisync_keeps_the_entire_directory_conflict_when_it_contains_exclusions(
     target: str,
     local_pair: tuple[Path, Path, Path],
     alias_drive: _AliasDrive,
@@ -577,18 +750,29 @@ def test_bisync_keeps_excluded_children_when_deleting_a_directory(
         _set_time(write_file(root, "run/known", b"sync me"), 1_700_000_000)
         _set_time(write_file(root, "gone", b"unrelated"), 1_700_000_000)
     assert invoke(checkout, "bisync", "--all") == 0
+    root_id = alias_drive.resolve_folder(None)
+    assert root_id is not None
+    store = StateStore(user_state_directory(), local, root_id)
+    baseline = store.read(None)
     source, destination = (cloud, local) if target == "local" else (local, cloud)
     excluded = write_file(destination, "run/.DATA-SYNC/secret", b"leave me")
+    lock = write_file(destination, "run/running.lock", b"leave this too")
     shutil.rmtree(source / "run")
     (source / "gone").unlink()
 
     assert invoke(checkout, "bisync", "--all", "--force") == 3
     assert "contains excluded items" in capfd.readouterr().out
     assert excluded.read_bytes() == b"leave me"
-    assert not (destination / "run/known").exists()
+    assert lock.read_bytes() == b"leave this too"
+    assert (destination / "run/known").read_bytes() == b"sync me"
+    assert not (source / "run").exists()
     assert not (destination / "gone").exists()
+    assert store.read(None) == {
+        path: row for path, row in baseline.items() if path != "gone"
+    }
     assert invoke(checkout, "bisync", "--all", "--force") == 3
     shutil.rmtree(excluded.parent)
+    lock.unlink()
     assert invoke(checkout, "bisync", "--all", "--force") == 0
     assert not (destination / "run").exists()
 
@@ -596,7 +780,6 @@ def test_bisync_keeps_excluded_children_when_deleting_a_directory(
 def test_bisync_preview_lists_the_full_plan_without_changing_trees_or_state(
     local_pair: tuple[Path, Path, Path],
     alias_drive: _AliasDrive,
-    monkeypatch: pytest.MonkeyPatch,
     capfd: pytest.CaptureFixture[str],
 ) -> None:
     checkout, local, cloud = local_pair
@@ -618,13 +801,10 @@ def test_bisync_preview_lists_the_full_plan_without_changing_trees_or_state(
     _set_time(local / "align", 1_700_000_003)
     capfd.readouterr()
 
-    def unexpected_prompt(_: str) -> str:
-        pytest.fail("Dry runs never ask for deletion confirmation")
-
-    monkeypatch.setattr("builtins.input", unexpected_prompt)
-    assert invoke(checkout, "bisync", "--all", "--dry-run", "--force") == 3
+    assert invoke(checkout, "bisync", "--all", "--dry-run") == 3
     preview = capfd.readouterr().out.splitlines()
     assert preview[0] == "Dry run: no changes"
+    assert not any(line.startswith("Deletions:") for line in preview)
     for line in (
         "Move cloud: 'before' -> 'after'",
         "Upload cloud: 'up'",
@@ -652,6 +832,52 @@ def test_bisync_preview_lists_the_full_plan_without_changing_trees_or_state(
     assert invoke(checkout, "bisync", "--all") == 0
 
 
+def test_bisync_reuses_folders_created_before_checkpoint_with_a_lagging_feed(
+    local_pair: tuple[Path, Path, Path],
+    alias_drive: _AliasDrive,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    checkout, local, cloud = local_pair
+    for name in ("first", "second"):
+        (local / name).mkdir()
+    assert invoke(checkout, "bisync", "--all") == 0
+    parents = {str((cloud / name).stat().st_ino) for name in ("first", "second")}
+    for name in ("first", "second"):
+        (local / name / "new").mkdir()
+    alias_drive.hold_changes()
+    actual_create = alias_drive.create_folder
+
+    def create_then_interrupt(parent_id: str, name: str) -> CloudItem:
+        actual_create(parent_id, name)
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patch:
+        # Stop after the external write, at a point no CLI option can reach.
+        patch.setattr(alias_drive, "create_folder", create_then_interrupt)
+        assert invoke(checkout, "bisync", "--all") == 130
+    (created,) = cloud.glob("*/new")
+    original = created.stat()
+    reads: list[set[str]] = []
+    actual_list = alias_drive.list_children
+
+    def record_children(ids: set[str]) -> CloudListing:
+        reads.append(ids)
+        return actual_list(ids)
+
+    # The local alias hides HTTP request grouping; observe the Drive listing boundary.
+    monkeypatch.setattr(alias_drive, "list_children", record_children)
+    assert invoke(checkout, "bisync", "--all") == 0
+    assert os.path.samestat(created.stat(), original)
+    assert {str(path.relative_to(cloud)) for path in cloud.glob("*/new")} == {
+        "first/new",
+        "second/new",
+    }
+    assert reads == [parents]
+    reads.clear()
+    assert invoke(checkout, "bisync", "--all") == 0
+    assert reads == []
+
+
 def test_bisync_recovers_after_upload_was_applied_before_checkpoint(
     local_pair: tuple[Path, Path, Path],
     alias_drive: _AliasDrive,
@@ -669,12 +895,12 @@ def test_bisync_recovers_after_upload_was_applied_before_checkpoint(
             raise DriveError("Lost connection before reading uploaded metadata")
         return actual_list(folder_ids)
 
-    # The HTTP substitute fails after real rclone has already written the file.
-    monkeypatch.setattr(alias_drive, "list_children", interrupt)
-    assert invoke(checkout, "bisync", "new/missing/scope") == 1
+    with monkeypatch.context() as patch:
+        # The CLI cannot fail only the metadata read after rclone has uploaded.
+        patch.setattr(alias_drive, "list_children", interrupt)
+        assert invoke(checkout, "bisync", "new/missing/scope") == 1
     assert "Lost connection" in capfd.readouterr().err
     original = uploaded.stat()
-    monkeypatch.setattr(alias_drive, "list_children", actual_list)
     monkeypatch.setenv("RCLONE_LOG_LEVEL", "DEBUG")
 
     assert invoke(checkout, "bisync", "new/missing/scope") == 0
@@ -705,36 +931,6 @@ def test_bisync_uses_read_only_case_probe_with_conservative_fallback(
     assert ("Download local:" in output) == with_witness
     assert ("case-insensitive name collision" in output) != with_witness
     assert not (local / "123").exists()
-    assert not (checkout.parent / "cache").exists()
-
-
-@pytest.mark.parametrize(
-    "encoding", ["RCLONE_DRIVE_ENCODING", "RCLONE_LOCAL_ENCODING", "remote"]
-)
-def test_bisync_refuses_custom_encoding_before_changes(
-    encoding: str,
-    local_pair: tuple[Path, Path, Path],
-    monkeypatch: pytest.MonkeyPatch,
-    capfd: pytest.CaptureFixture[str],
-) -> None:
-    checkout, local, cloud = local_pair
-    account = checkout.parent / "account" / "rclone.conf"
-    config = '[lab]\ntype = drive\nclient_id = fake\nclient_secret = fake\ntoken = {"refresh_token": "fake"}\n'
-    if encoding == "remote":
-        config += "encoding = InvalidUtf8\n"
-    else:
-        monkeypatch.setenv(encoding, "InvalidUtf8")
-    account.write_text(config, encoding="utf-8")
-    write_file(local, "pending", b"no changes")
-
-    def unexpected_http(*_: object) -> None:
-        pytest.fail("Custom encoding must be rejected before any HTTP request")
-
-    monkeypatch.setattr(drive, "build_opener", unexpected_http)
-    assert invoke(checkout, "bisync", "--all") == 1
-    assert "encoding" in capfd.readouterr().err.lower()
-    assert account.read_text(encoding="utf-8") == config
-    assert not (cloud / "pending").exists()
     assert not (checkout.parent / "cache").exists()
 
 
