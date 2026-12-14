@@ -10,6 +10,7 @@
 | Native 舊文件檔名 | 原長期 CLI 的 [`--scope filenames`](../docs/parameter-upgrades.md#先改檔名再升級內容)，先改名再跑 components | 備份後只改名，bytes 不變，新舊並存拒絕 |
 | Native 舊 component YAML 或未標版文件 | 長期 [`upgrade_parameters.py`](../docs/flux-migration.md)，預設 dry-run | 完整分類後 v1→v2→v3，不補 records；先在副本核對 |
 | Library 2.0／2.1 module 的頂層 `desc` | [`migrate_module_desc`](#module-描述--metadata) | 逐檔預覽。套用時先備份原檔，再搬到 `metadata.desc`。已有該 key 的條目不改。 |
+| 歷史匯入中只有 run_id 的目錄 | [`python -m migrations.rename_legacy_runs`](../docs/storage-format-history/2026-12-14-legacy-run-names.md#預覽與套用) | 每次預覽一個 Database entry；加 `--apply` 才改名，檔案與匯入報告不變。 |
 | 舊 Fluxdep spectrum collection HDF5 | [`python -m migrations.upgrade_spectrums`](../docs/storage-format-history/fluxdep-spectrums-v2.md#明確升級) | 預設只預覽；`--apply` 備份原檔，再替換成已驗證的 v2 |
 | 舊樣本 CSV | [`sample_csv`](#sample-csv--jsonl) | JSONL 樣本歷史，保留來源 CSV |
 | Container 3.x 舊 Zigzag gain | [Zigzag gain 另存指南](zigzag-gain.md) | 現行 Load 可讀的 Native 結果；原始 cfg 保留但不能重跑 |
@@ -28,7 +29,7 @@ Component 的 [版本與備份語意](../docs/parameter-upgrades.md) 與一次�
 
 `migrations.storage_migration` 擁有離線轉換、歷史 evidence 與可續跑 publication。Caller 明填 mapping 與 native 驗證，不接正常 runtime。`migrations.legacy_labber.load_legacy_labber_payload` 以明確 disk schema 讀取 single 或 marker-qualified grouped Labber。未標記多 log 以 caller 的 schema 變數順序對應 root、Log_2 等，各自嚴格驗證 label、單位與 shape，不猜 variable identity 或單位。
 
-CLI 以 `python -m migrations.migrate_storage` 執行。同來源、同宣告可直接重跑，中斷補缺，完成後逐項重驗；`--resume` 仍可使用。相同目的以 typed `skipped` 列出且不重寫，不同目的以 `MigrationInputError.differences` 定位並 exit 2，不改目的、manifest 或原報告。YAML／JSON 按 owner typed 語意比較並保留 unknown raw，binary／JSONL 按已驗 SHA256。操作授權、dry-run、pending 與 resume 步驟見 [operator CLI 指南](../docs/storage-migration.md)，框架邊界見 [storage migration README](storage_migration/README.md)。具體 mapping 在 `storage_mapping.py`，固定 native declarations 在 `migration_experiments.py`，兩者都只為遷移存在，跟本目錄一起保留或刪除。`lib` 與 `zcu_lab` 都不 import 本目錄。
+CLI 以 `python -m migrations.migrate_storage` 執行。同來源、同宣告且目的路徑未改時可直接重跑，中斷補缺，完成後逐項重驗；`--resume` 仍可使用。相同目的以 typed `skipped` 列出且不重寫，不同目的以 `MigrationInputError.differences` 定位並 exit 2，不改目的、manifest 或原報告。YAML／JSON 按 owner typed 語意比較並保留 unknown raw，binary／JSONL 按已驗 SHA256。操作授權、dry-run、pending 與 resume 步驟見 [operator CLI 指南](../docs/storage-migration.md)，框架邊界見 [storage migration README](storage_migration/README.md)。具體 mapping 在 `storage_mapping.py`，固定 native declarations 在 `migration_experiments.py`，兩者都只為遷移存在，跟本目錄一起保留或刪除。`lib` 與 `zcu_lab` 都不 import 本目錄。
 
 Mux／單 qubit 的 Ramsey、Echo 共四個歷史 Labber 宣告由 [`migration_experiments.py`](migration_experiments.py) 固定，不從現行 Native 或 Labber 匯出選集推導。
 Mux 讀三個歷史 log，核對 Tone 原順序，把實際 detune 存入 Native 的 `docs/run_values`，保留原始 Labber carrier log，但 typed Load 的 carrier 只取歷史 cfg。單 qubit 讀一個歷史 log，將實際 detune 寫為 null，不以 cfg 名目值補入。
