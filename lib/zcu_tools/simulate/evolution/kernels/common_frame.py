@@ -27,7 +27,7 @@ from ._common_frame import (
     remainder_estimates,
 )
 from ._rwa_numeric import RWAGuardMetric, RWAUncomputed
-from ._secular import secular_operators
+from ._secular import LabBathStep, SecularBathMap, secular_dressing_rate
 
 # These are calibrated indicators, not rigorous trace-distance certificates.
 # The retained-grid coherent maximum is 0.00146942; the nearest known
@@ -128,7 +128,8 @@ class CommonFrameAdmission:
     second, third, fourth: omitted order-2/3/4 channel integral indicators.
     tail: fifth-and-higher BCH norm tail, without oscillatory cancellation.
     derivative: envelope-derivative omission indicator.
-    bath: first-order oscillatory bath dressing plus secular T*gamma*eta**2.
+    bath: first-order oscillatory dressing plus secular T*gamma*eta**2 and,
+        with common-bath transfer, its leading Strang splitting defect.
     Denominator exits have zero indicators, which do not imply accuracy.
     Slow-propagator detuning changes and mixed bath/envelope higher orders are
     not rigorously bounded. These are calibrated admission data only.
@@ -162,8 +163,9 @@ class CommonFrameDiagnostic:
     it must exceed 1e-10. It is uncomputed after carrier rejection.
     coherent is the dimensionless sum of second, third, fourth, tail and
     derivative, compared inclusively with the coherent admission threshold.
-    bath is the dimensionless oscillatory dressing plus secular T*gamma*eta**2,
-    compared inclusively with the bath admission threshold.
+    bath is the dimensionless oscillatory dressing plus secular T*gamma*eta**2.
+    With common-bath groups it also includes the leading splitting defect from
+    coherence transfer. It is compared inclusively with the bath threshold.
     eta is the dimensionless maximum absolute peak-weighted SW matrix row sum.
     second, third and fourth are dimensionless omitted-channel integral
     indicators at each order. tail is the dimensionless fifth-and-higher BCH
@@ -527,6 +529,41 @@ def _steps(frame: CommonFrame, duration: float) -> int:
     return max(1, int(np.ceil(duration / frame.step_ns)))
 
 
+def _transfer_split_terms(frame, peaks, slopes):
+    """Return the grouped dressing scale and lab-basis Strang coefficient."""
+    if not frame.model.coherence_groups:
+        return 0.0, 0.0
+    rates = SecularBathMap.for_model(frame.model).split_rates(frame.model)
+    if not rates.transfer:
+        return 0.0, 0.0
+    channels = frame.channels
+    first, second = channels.first, channels.second
+    paired = second >= 0
+    gains, slopes = np.repeat(peaks, 2), np.repeat(slopes, 2)
+    weights = gains[first].copy()
+    derivatives = slopes[first].copy()
+    derivatives[paired] = (
+        slopes[first[paired]] * gains[second[paired]]
+        + gains[first[paired]] * slopes[second[paired]]
+    )
+    weights[paired] *= gains[second[paired]]
+    # Undo the carrier frame: each retained operator has a definite frame
+    # charge, so its lab phase uses the original signed tone frequencies.
+    signed = (
+        2
+        * np.pi
+        * np.repeat(frame.frequencies_ghz, 2)
+        * np.tile([1, -1], len(frame.ports))
+    )
+    angular = signed[first].copy()
+    angular[paired] += signed[second[paired]]
+    # A commutator's norm is at most twice its Hamiltonian's norm.
+    norms = 4 * np.pi * np.linalg.norm(channels.operators, axis=(1, 2))
+    drive = float(norms @ weights)
+    derivative = float(norms @ (derivatives + np.abs(angular) * weights))
+    return rates.transfer, rates.transfer_defect(drive, derivative)
+
+
 def _admission(
     frame: CommonFrame, duration: float, peaks, slopes
 ) -> CommonFrameAdmission:
@@ -538,9 +575,8 @@ def _admission(
         [1, -1], len(frame.ports)
     )
     model = frame.model
-    gamma = float(
-        np.max(model.rates_per_ns.sum(axis=0)) + np.max(model.dephasing_per_ns)
-    )
+    transfer, split_defect = _transfer_split_terms(frame, peaks, slopes)
+    gamma = secular_dressing_rate(model) + transfer
     eta, second, third, fourth, derivative, bath = remainder_estimates(
         (
             model.energies_ghz - model.energies_ghz[0],
@@ -555,6 +591,9 @@ def _admission(
         duration,
         gamma,
     )
+    if transfer:
+        # Grouped trials never exceed this step; knot splitting only shortens it.
+        bath += duration * (duration / steps) ** 2 * split_defect
     # Sum positive factorial terms by recurrence, avoiding separate powers or
     # factorials overflowing on strong rejected rows. Large eta rejects early.
     x = 2 * eta
@@ -659,7 +698,7 @@ def advance_common_frame(
     return advance_common_frame_row(frame, table, row, state)
 
 
-def _propagate_row(frame, args, control, rho):
+def _propagate_row(frame, args, control, rho, budget):
     """Split at every local envelope knot, including held-endpoint transitions.
 
     Segment events already bound the row. Knot-free intervals with exactly equal
@@ -678,27 +717,36 @@ def _propagate_row(frame, args, control, rho):
         )
     )
     knots = knots[(knots >= 0) & (knots <= duration)]
-    generator, decay = secular_operators(frame.model)
+    bath = SecularBathMap.for_model(frame.model)
     dynamics = frame.channels, args, pack_entries(frame.channels)
-    bath_banks = {}
+    bath_banks: dict[float, tuple[tuple[LabBathStep, ...], bool]] = {}
     for start, end in zip(knots[:-1], knots[1:], strict=True):
         interval = end - start
         interval_steps = max(1, int(np.ceil(interval / (duration / steps))))
         base = interval / interval_steps
         # Do not merge nearby steps: the unchanged float defines the exact bank.
         if base not in bath_banks:
-            dts = base / 2 * 2.0 ** np.arange(7)
-            populations = np.stack([expm(generator * dt / 2) for dt in dts])
-            coherences = np.stack([np.exp(-decay * dt / 2) for dt in dts])
-            for coherence in coherences:
-                np.fill_diagonal(coherence, 1.0)
-            bath_banks[base] = populations, coherences
-        populations, coherences = bath_banks[base]
+            first = bath.lab_step(frame.model, base / 4)
+            include_transfer = bool(len(first.blocks.rows)) and (
+                budget is None
+                or bool(first.includes_transfer(np.asarray(duration), budget))
+            )
+            count = 2 if include_transfer else 7
+            bank = (
+                first,
+                *(
+                    bath.lab_step(frame.model, base / 4 * 2**index)
+                    for index in range(1, count)
+                ),
+            )
+            bath_banks[base] = bank, include_transfer
+        bank, include_transfer = bath_banks[base]
         rho = adaptive(
             dynamics,
             (float(start), float(interval), interval_steps, duration),
             rho,
-            (populations, coherences),
+            bank,
+            include_transfer,
         )
     return rho
 
@@ -708,8 +756,14 @@ def advance_common_frame_row(
     table: SegmentTable,
     row: int,
     state: NDArray[np.complex128],
+    *,
+    budget: float | None = None,
 ) -> NDArray[np.complex128]:
-    """Play SW2/CF4 for a matching fixed-flux row without accuracy indicators."""
+    """Play SW2/CF4 for a matching fixed-flux row without reassessing admission.
+
+    budget is the per-segment density allowance. None retains all transfer;
+    otherwise the bath owner may omit negligible transfer over the entire row.
+    """
     channels = frame.channels
     if channels.denominator_min <= 1e-10:
         raise ValueError("common-frame row has a singular SW denominator")
@@ -737,6 +791,7 @@ def advance_common_frame_row(
         args,
         (duration, _steps(frame, duration)),
         start @ state @ start.conj().T,
+        budget,
     )
     result = end.conj().T @ result @ end
     phase = np.exp(-2j * np.pi * channels.frame * duration)
