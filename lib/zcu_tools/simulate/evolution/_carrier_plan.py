@@ -2,6 +2,7 @@
 
 from collections.abc import Iterator
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 import numpy as np
 from numpy.typing import NDArray
@@ -10,10 +11,14 @@ from .kernel import KernelContext, SegmentTable
 from .secular import ModelSource
 from .workplan import CarrierFamilyPlan, FactKey, RampFamilyPlan, WorkPlan
 
+if TYPE_CHECKING:
+    from .kernels._workload_facts import DriveBound
+
 type _RampCoordinate = tuple[str, tuple[int, ...], int, float, float, int]
 
 # At +0.3 GHz a zero crossing with m=2 had frozen-envelope error 0.01243 > 0.01.
 _COMPLEX_MOTION_LIMIT = 0.0025
+SAMBE_MAX_SUBDIVISIONS = 32
 
 
 @dataclass(frozen=True)
@@ -56,38 +61,65 @@ def populate_carrier_plan(
         )
 
 
+def _grouped_subdivisions(
+    minimum: int,
+    drive: "DriveBound",
+    peak_gain: float,
+    frequency_ghz: float,
+    duration_ns: float,
+) -> int:
+    from .kernels._shaped import SAMBE_SPLIT_LIMIT, sambe_split
+
+    for count in range(minimum, SAMBE_MAX_SUBDIVISIONS + 1):
+        step_ns = 1 / (frequency_ghz * count)
+        split = sambe_split(drive, peak_gain, frequency_ghz, duration_ns, step_ns)
+        if split <= SAMBE_SPLIT_LIMIT:
+            return count
+    # The guard rejects anything beyond its executable limit.
+    return SAMBE_MAX_SUBDIVISIONS + 1
+
+
 def subdivisions(
     table: SegmentTable,
     rows: NDArray[np.int64],
     source: ModelSource,
     work_plan: WorkPlan,
 ) -> NDArray[np.int64]:
-    """Return the existing motion/split subperiod count for each selected row."""
+    """Return each row's least admissible count, or an above-limit count."""
     # Kernel registration imports this planner; defer numerical helper imports.
-    from .kernels._shaped import drive_bounds
+    from .kernels._shaped import SAMBE_SPLIT_LIMIT, row_drive_bounds
     from .kernels._workload_facts import envelope_bounds
 
-    strength, gamma, transfer = drive_bounds(table, rows, source, work_plan)
+    drives = row_drive_bounds(table, rows, source, work_plan)
+    strength = np.fromiter((drive.strength for drive in drives), dtype=np.float64)
+    gamma = np.fromiter((drive.secular.rate for drive in drives), dtype=np.float64)
     bounds = envelope_bounds(table, work_plan)
-    peaks, slopes = bounds.peaks, bounds.slopes
     envelope = table.tone_envelope[rows, 0]
     gain = np.abs(table.tone_amplitude[rows, 0])
+    peak_gain = gain * bounds.peaks[envelope]
     frequency = np.maximum(np.abs(table.tone_frequency_ghz[rows, 0]), 1e-20)
-    motion = 2 * np.pi * gain * strength * slopes[envelope] / frequency**2
-    split = (
-        table.duration_ns[rows]
-        * gamma
-        * (gain * peaks[envelope] * strength / frequency) ** 2
-    )
-    split += table.duration_ns[rows] * (transfer / frequency**2)
+    durations = table.duration_ns[rows]
+    motion = 2 * np.pi * gain * strength * bounds.slopes[envelope] / frequency**2
     motion_limit = np.where(bounds.real[envelope], 0.01, _COMPLEX_MOTION_LIMIT)
+    scaled_motion = motion / motion_limit
+    split = durations * gamma * (peak_gain * strength / frequency) ** 2
     counts = np.maximum(
-        1, np.ceil(np.sqrt(np.maximum(motion / motion_limit, split / 0.01)))
+        1, np.ceil(np.sqrt(np.maximum(scaled_motion, split / SAMBE_SPLIT_LIMIT)))
     )
-    # Unrepresentable counts saturate above the guard's 32-subperiod limit.
+    # Preserve the vectorized legacy counts without transfer. Unrepresentable
+    # counts saturate above the guard's 32-subperiod limit.
     result = np.full(len(rows), np.iinfo(np.int64).max, dtype=np.int64)
     representable = counts < 2.0**63
     result[representable] = counts[representable].astype(np.int64)
+    for index, drive in enumerate(drives):
+        if drive.secular.transfer and result[index] <= SAMBE_MAX_SUBDIVISIONS:
+            result[index] = _grouped_subdivisions(
+                int(result[index]),
+                drive,
+                float(peak_gain[index]),
+                float(frequency[index]),
+                float(durations[index]),
+            )
     return result
 
 
