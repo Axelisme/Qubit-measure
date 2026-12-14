@@ -49,7 +49,6 @@ def test_lab_registration_precedes_target_open_and_supplies_analysis_policies(
         assert target is not None
         assert target.component == "Q2"
         assert target.result_root == root / "result"
-        assert ctrl.flux_context() == synthetic_flux_context(SyntheticFluxonium())
         ctrl.state.put_spectrum(
             replace(
                 aligned_export_state(target).get_spectrum("aligned"),

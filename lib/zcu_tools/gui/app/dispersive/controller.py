@@ -84,13 +84,19 @@ class Controller(BaseController[DispersiveState, EventBus]):
     def load_onetone(
         self,
         filepath: str,
+        device: str,
         *,
         transpose_axes: bool = False,
         selection: NativeSpectrumSelection | None = None,
     ) -> str:
-        """Load the source with native choices or Labber transpose; return its realpath."""
+        """Load a source for a predictor device and return its absolute realpath.
+
+        Native inputs need variable/axis selection; transpose applies to Labber.
+        Invalid choices raise ValueError without changing the pipeline or emitting
+        a load event. I/O errors propagate.
+        """
         name = self._load.load_onetone(
-            filepath, transpose_axes=transpose_axes, selection=selection
+            filepath, device, transpose_axes=transpose_axes, selection=selection
         )
         self._invalidate_predictor()
         self._emit(OnetoneLoadedPayload(name=name))

@@ -579,25 +579,26 @@ class MainWindow(QMainWindow):
         self._pages.setCurrentWidget(self._spectra_page)
 
     def _on_load_clicked(self) -> None:
+        from zcu_tools.gui.app.analysis_project.native_dialog import DeviceChoices
+
         from .load_dialog import LoadSpectrumDialog
 
-        context_error = None
-        try:
-            flux_context = self._ctrl.flux_context()
-        except ValueError as error:
-            flux_context = None
-            context_error = str(error)
+        spectrums = self._ctrl.state.spectrums
+        devices = [entry.device for entry in spectrums.values()]
         dialog = LoadSpectrumDialog(
             {
                 name: (entry.flux_half, entry.flux_int)
-                for name, entry in self._ctrl.state.spectrums.items()
+                for name, entry in spectrums.items()
                 if entry.can_seed_alignment
             },
+            DeviceChoices(
+                tuple(dict.fromkeys(devices)),
+                default=devices[-1] if devices else "unnamed_device",
+                closed=False,
+            ),
             parent=self,
             location=self._load_location,
             last_type=self._last_load_type,
-            flux_context=flux_context,
-            context_error=context_error,
         )
         dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
 
@@ -610,6 +611,7 @@ class MainWindow(QMainWindow):
                 name = self._ctrl.load_spectrum(
                     req.filepath,
                     req.spec_type,
+                    req.device,
                     inherit_from=req.inherit_from,
                     transpose_axes=req.transpose_axes,
                     selection=req.selection,

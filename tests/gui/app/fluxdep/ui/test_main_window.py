@@ -141,6 +141,63 @@ def test_load_reopens_at_the_folder_cursor_after_accept_and_cancel(
             driver.dialog("Load spectrum").click("Cancel")
 
 
+def test_device_suggestions_follow_loaded_spectra_without_project(
+    driver, spectrum_hdf5, tmp_path, spectrum_evidence
+):
+    evidence = spectrum_evidence / "device-suggestions"
+    native = [
+        native_spectrum_file(tmp_path / f"scan-{i}.h5", None, device_points=6)
+        for i in range(3)
+    ]
+
+    def preview(path):
+        driver.click("Add spectrum…")
+        dialog = driver.dialog("Load spectrum")
+        dialog.enter_text(value=str(path), object_name="load.file", commit=False)
+        dialog.press_key(Qt.Key.Key_Tab, object_name="load.file")
+        return dialog
+
+    try:
+        dialog = preview(spectrum_hdf5[0])
+        assert dialog.observe(object_name="native_device").text == "unnamed_device"
+        dialog.screenshot(evidence / "01-first-labber.png")
+        dialog.enter_text(value="   ", object_name="load.device.text", commit=False)
+        assert not dialog.observe("OK").enabled
+        assert (
+            "Enter a device name"
+            in dialog.observe(object_name="native_input_error").text
+        )
+        dialog.screenshot(evidence / "02-blank-device.png")
+        dialog.enter_text(value=" bias ", object_name="load.device.text", commit=False)
+        assert dialog.observe("OK").enabled
+        dialog.screenshot(evidence / "03-typed-device.png")
+        dialog.click("OK")
+
+        dialog = preview(native[0])
+        assert dialog.observe(object_name="native_device").text == "bias"
+        dialog.enter_text(value="coil", object_name="load.device.text", commit=False)
+        dialog.screenshot(evidence / "04-native-new-device.png")
+        dialog.click("OK")
+
+        dialog = preview(native[1])
+        assert dialog.observe(object_name="native_device").text == "coil"
+        dialog.choose_option(value="bias", object_name="native_device")
+        assert dialog.observe(object_name="native_device").text == "bias"
+        dialog.screenshot(evidence / "05-reused-device.png")
+        dialog.click("OK")
+
+        dialog = preview(native[2])
+        assert dialog.observe(object_name="native_device").text == "bias"
+        # The driver requires a unique matching dropdown item.
+        dialog.choose_option(value="bias", object_name="native_device")
+        dialog.press_key(Qt.Key.Key_Down, object_name="native_device")
+        assert dialog.observe(object_name="native_device").text == "coil"
+        dialog.screenshot(evidence / "06-deduplicated-options.png")
+    finally:
+        if any(item.title == "Load spectrum" for item in driver.dialogs()):
+            driver.dialog("Load spectrum").click("Cancel")
+
+
 def _assert_editor_layout(driver: ComponentDriver) -> None:
     editor_bounds = driver.observe(object_name="fluxdep.editor").bounds
     assert editor_bounds is not None
@@ -365,7 +422,7 @@ def test_global_filter_draft_does_not_mark_spectrum_named_selection(
 
 def test_stage_bar_marks_open_locked_done_and_draft_stages(window, ctrl, spectrum_hdf5):
     filepath, *_ = spectrum_hdf5
-    name = ctrl.load_spectrum(filepath, spec_type="OneTone")
+    name = ctrl.load_spectrum(filepath, "OneTone", "bias")
     ctrl.set_active_spectrum(name)
     # Unaligned: Align can be opened; Sample stays locked until Align is done.
     assert stage_status(window, "align") == "open"
@@ -405,7 +462,7 @@ def test_aligned_onetone_shows_onetone_widget(window, ctrl, spectrum_hdf5):
     from zcu_tools.gui.app.fluxdep.ui.interactive.onetone import OneToneWidget
 
     filepath, *_ = spectrum_hdf5
-    name = ctrl.load_spectrum(filepath, spec_type="OneTone")
+    name = ctrl.load_spectrum(filepath, "OneTone", "bias")
     ctrl.set_active_spectrum(name)
     ctrl.set_alignment(name, flux_half=0.0, flux_int=1.0)
     assert isinstance(editor(window), OneToneWidget)
@@ -414,7 +471,7 @@ def test_aligned_onetone_shows_onetone_widget(window, ctrl, spectrum_hdf5):
 def test_aligned_twotone_shows_find_points_widget(window, ctrl, twotone_hdf5):
     from zcu_tools.gui.app.fluxdep.ui.interactive.find_points import FindPointsWidget
 
-    name = ctrl.load_spectrum(twotone_hdf5, spec_type="TwoTone")
+    name = ctrl.load_spectrum(twotone_hdf5, "TwoTone", "bias")
     ctrl.set_active_spectrum(name)
     ctrl.set_alignment(name, flux_half=0.0, flux_int=1.0)
     assert isinstance(editor(window), FindPointsWidget)
@@ -426,7 +483,7 @@ def test_selected_shows_result_preview(window, ctrl, spectrum_hdf5):
     )
 
     filepath, *_ = spectrum_hdf5
-    name = ctrl.load_spectrum(filepath, spec_type="OneTone")
+    name = ctrl.load_spectrum(filepath, "OneTone", "bias")
     ctrl.set_active_spectrum(name)
     ctrl.set_alignment(name, flux_half=0.0, flux_int=1.0)
     ctrl.set_points(name, np.array([0.0, 1.0]), np.array([5.0, 5.1]))
@@ -436,7 +493,7 @@ def test_selected_shows_result_preview(window, ctrl, spectrum_hdf5):
 
 def _sampled_onetone(ctrl, spectrum_hdf5) -> str:
     filepath, *_ = spectrum_hdf5
-    name = ctrl.load_spectrum(filepath, spec_type="OneTone")
+    name = ctrl.load_spectrum(filepath, "OneTone", "bias")
     ctrl.set_active_spectrum(name)
     ctrl.set_alignment(name, flux_half=0.0, flux_int=1.0)
     ctrl.set_points(name, np.array([0.0, 1.0]), np.array([5.0, 5.1]))
@@ -450,7 +507,7 @@ def test_unaligned_spectrum_opens_only_the_align_stage(window, ctrl, spectrum_hd
     )
 
     filepath, *_ = spectrum_hdf5
-    name = ctrl.load_spectrum(filepath, spec_type="OneTone")
+    name = ctrl.load_spectrum(filepath, "OneTone", "bias")
     # A display change alone shows the published spectrum without input.
     ctrl.set_active_spectrum(name)
     assert isinstance(editor(window), ResultPreviewWidget)
@@ -665,13 +722,13 @@ def test_empty_preview_reselect_can_commit_nonempty_points(qapp, onetone_control
 
 def test_remove_focuses_next_spectrum(window, ctrl, spectrum_hdf5, tmp_path):
     filepath, *_ = spectrum_hdf5
-    a = ctrl.load_spectrum(filepath, spec_type="OneTone")
+    a = ctrl.load_spectrum(filepath, "OneTone", "bias")
     # Load a second source so there are two drafts to switch between.
     import shutil
 
     second_path = str(tmp_path / "other.hdf5")
     shutil.copy(filepath, second_path)
-    b = ctrl.load_spectrum(second_path, spec_type="OneTone")
+    b = ctrl.load_spectrum(second_path, "OneTone", "bias")
     ctrl.set_active_spectrum(a)
     command(window, "fluxdep.spectrum.remove").click()  # remove a → focus b
     assert ctrl.state.active_spectrum == b
@@ -679,7 +736,7 @@ def test_remove_focuses_next_spectrum(window, ctrl, spectrum_hdf5, tmp_path):
 
 def test_fit_page_without_points_opens_no_filter_input(window, ctrl, spectrum_hdf5):
     filepath, *_ = spectrum_hdf5
-    name = ctrl.load_spectrum(filepath, "OneTone")
+    name = ctrl.load_spectrum(filepath, "OneTone", "bias")
     ctrl.set_alignment(name, 0.0, 1.0)
     ctrl.set_points(name, np.empty(0), np.empty(0))
     show_page(window, "fit")

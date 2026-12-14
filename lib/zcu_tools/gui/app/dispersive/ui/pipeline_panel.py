@@ -436,19 +436,18 @@ class PipelinePanelWidget(QWidget):
     def _on_load_onetone(self) -> None:
         from qtpy.QtCore import Qt
 
-        from zcu_tools.gui.app.analysis_project.native_dialog import NativeDeviceChoices
+        from zcu_tools.gui.app.analysis_project.native_dialog import DeviceChoices
 
         from .load_dialog import LoadOnetoneDialog
 
         inputs = self._ctrl.state.fit_inputs
         if inputs is None:
             return
+        names = tuple(inputs.flux.period)
         dialog = LoadOnetoneDialog(
+            DeviceChoices(names, default=names[0] if names else "", closed=True),
             self,
             location=self._load_location,
-            choices=NativeDeviceChoices(
-                inputs.flux.unit, next(iter(inputs.flux.period), None)
-            ),
         )
         dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
 
@@ -459,10 +458,11 @@ class PipelinePanelWidget(QWidget):
             try:
                 name = self._ctrl.load_onetone(
                     req.filepath,
+                    req.device,
                     transpose_axes=req.transpose_axes,
                     selection=req.selection,
                 )
-            # tolerated: Isolate arbitrary loader/provider failures from Qt.
+            # tolerated: Isolate arbitrary spectrum load failures from Qt.
             except Exception as exc:  # noqa: BLE001
                 self._warn(
                     "Load one-tone failed",

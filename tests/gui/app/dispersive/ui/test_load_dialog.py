@@ -10,14 +10,15 @@ import pytest
 from qtpy.QtCore import Qt
 from qtpy.QtWidgets import QFileDialog, QPushButton
 from zcu_tools.datafile import LabberData
-from zcu_tools.gui.app.analysis_project.native_dialog import NativeDeviceChoices
+from zcu_tools.gui.app.analysis_project.native_dialog import DeviceChoices
 from zcu_tools.gui.app.dispersive.ui.load_dialog import (
     LoadOnetoneDialog,
     LoadOnetoneRequest,
 )
 
 from tests.gui._user_input import ComponentDriver
-from tests.gui.app.analysis_project._native import native_spectrum_file
+
+_DEVICES = DeviceChoices(("bias",), "bias", closed=True)
 
 
 def _button(dialog: LoadOnetoneDialog, text: str) -> QPushButton:
@@ -27,7 +28,7 @@ def _button(dialog: LoadOnetoneDialog, text: str) -> QPushButton:
 
 
 def test_dialog_starts_with_no_file_and_disabled_ok(qapp):
-    dialog = LoadOnetoneDialog()
+    dialog = LoadOnetoneDialog(_DEVICES)
     dialog.show()
     try:
         assert dialog.result_request() is None
@@ -42,21 +43,21 @@ def test_pasted_path_loads_on_focus_loss_and_clearing_removes_selection(
 ):
     path, *_ = onetone_hdf5
     qapp.clipboard().setText(path)
-    dialog = LoadOnetoneDialog()
+    dialog = LoadOnetoneDialog(_DEVICES)
     try:
         dialog.resize(1100, 700)
         dialog.show()
         qapp.processEvents()
         driver = ComponentDriver(dialog)
-        driver.enter_text("", value="", commit=False)
+        driver.enter_text(object_name="load.file", value="", commit=False)
         driver.press_key(Qt.Key.Key_V, modifiers=Qt.KeyboardModifier.ControlModifier)
         driver.screenshot(tmp_path / "pasted-path.png")
         driver.press_key(Qt.Key.Key_Tab)
         driver.screenshot(tmp_path / "loaded-path.png")
         assert driver.plots().axes[0].ylabel == "Frequency"
-        assert dialog.result_request() == LoadOnetoneRequest(path, False)
+        assert dialog.result_request() == LoadOnetoneRequest(path, "bias", False)
         driver.press_key(Qt.Key.Key_Backtab)
-        driver.enter_text("", value="", commit=False)
+        driver.enter_text(object_name="load.file", value="", commit=False)
         driver.press_key(Qt.Key.Key_Tab)
         driver.screenshot(tmp_path / "cleared-path.png")
         assert dialog.result_request() is None
@@ -72,9 +73,9 @@ def test_result_request_after_file_chosen(qapp, onetone_hdf5, monkeypatch):
     monkeypatch.setattr(
         QFileDialog, "getOpenFileName", lambda *args, **kwargs: (path, "")
     )
-    dialog = LoadOnetoneDialog()
+    dialog = LoadOnetoneDialog(_DEVICES)
     _button(dialog, "File…").click()
-    assert dialog.result_request() == LoadOnetoneRequest(path, False)
+    assert dialog.result_request() == LoadOnetoneRequest(path, "bias", False)
 
 
 @pytest.mark.parametrize("final_transposed", [False, True])
@@ -82,7 +83,7 @@ def test_transpose_toggle_flips_request(
     qapp, onetone_hdf5, tmp_path, final_transposed: bool
 ):
     path, *_ = onetone_hdf5
-    dialog = LoadOnetoneDialog()
+    dialog = LoadOnetoneDialog(_DEVICES)
     dialog.show()
     qapp.processEvents()
     driver = ComponentDriver(dialog)
@@ -124,7 +125,9 @@ def test_transpose_toggle_flips_request(
         driver.click("OK")
         # The accepted dialog has no visible pixels to capture.
         assert not driver.visible().widgets
-        assert dialog.result_request() == LoadOnetoneRequest(path, final_transposed)
+        assert dialog.result_request() == LoadOnetoneRequest(
+            path, "bias", final_transposed
+        )
     finally:
         dialog.close()
         dialog.deleteLater()
@@ -138,7 +141,7 @@ def test_one_dimensional_labber_preview_cannot_be_submitted(qapp, tmp_path):
         str(path)
     )
     evidence = Path(os.environ.get("DISPERSIVE_LOAD_EVIDENCE", str(tmp_path)))
-    dialog = LoadOnetoneDialog()
+    dialog = LoadOnetoneDialog(_DEVICES)
     dialog.show()
     driver = ComponentDriver(dialog)
     try:
@@ -152,39 +155,5 @@ def test_one_dimensional_labber_preview_cannot_be_submitted(qapp, tmp_path):
         assert dialog.result_request() is None
     finally:
         dialog.close()
-        dialog.deleteLater()
-        qapp.processEvents()
-
-
-def test_native_choices_come_from_predictor_and_are_editable(
-    qapp, tmp_path, monkeypatch
-):
-    path = native_spectrum_file(tmp_path / "native.h5", {})
-    monkeypatch.chdir(tmp_path)
-    dialog = LoadOnetoneDialog(
-        choices=NativeDeviceChoices({"bias": "A", "coil": "V"}, default_device="bias"),
-    )
-    dialog.show()
-    qapp.processEvents()
-    driver = ComponentDriver(dialog)
-    try:
-        driver.screenshot(tmp_path / "before.png")
-        driver.choose_file(
-            "File…",
-            path.relative_to(tmp_path),
-            chooser_title="Load spectrum",
-            evidence=tmp_path / "chooser.png",
-        )
-        driver.screenshot(tmp_path / "preselected.png")
-        assert driver.observe(object_name="native_variable").text == "signal"
-        assert driver.observe(object_name="native_device_axis").text == "bias"
-        assert driver.observe(object_name="native_device").text == "bias"
-        assert driver.observe("OK").enabled
-        driver.select_combo("coil", object_name="native_device")
-        driver.screenshot(tmp_path / "selected-coil.png")
-        assert driver.observe(object_name="native_device").text == "coil"
-        assert driver.observe("V").visible
-    finally:
-        driver.click("Cancel")
         dialog.deleteLater()
         qapp.processEvents()

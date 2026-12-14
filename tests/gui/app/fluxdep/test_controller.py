@@ -60,7 +60,7 @@ def test_load_spectrum_emits_added(spectrum_hdf5):
     filepath, *_ = spectrum_hdf5
     ctrl = _ctrl()
     seen = _record(ctrl, SpectrumAddedPayload)
-    name = ctrl.load_spectrum(filepath, spec_type="OneTone")
+    name = ctrl.load_spectrum(filepath, "OneTone", "bias")
     assert name in ctrl.state.spectrums
     assert [p.name for p in seen] == [name]
 
@@ -68,7 +68,7 @@ def test_load_spectrum_emits_added(spectrum_hdf5):
 def test_set_alignment_emits_changed(spectrum_hdf5):
     filepath, *_ = spectrum_hdf5
     ctrl = _ctrl()
-    name = ctrl.load_spectrum(filepath, spec_type="OneTone")
+    name = ctrl.load_spectrum(filepath, "OneTone", "bias")
     seen = _record(ctrl, SpectrumChangedPayload)
     ctrl.set_alignment(name, flux_half=0.0, flux_int=1.0)
     assert ctrl.state.spectrums[name].aligned is True
@@ -101,7 +101,7 @@ def test_alignment_rejects_export_target_unit_before_publication(
     unit_checked_controller, spectrum_hdf5
 ):
     ctrl = unit_checked_controller
-    name = ctrl.load_spectrum(spectrum_hdf5[0], "OneTone")
+    name = ctrl.load_spectrum(spectrum_hdf5[0], "OneTone", "bias")
     original = ctrl.state.get_spectrum(name)
     versions = ctrl.state.version.snapshot()
     seen = _record(ctrl, SpectrumChangedPayload)
@@ -110,33 +110,6 @@ def test_alignment_rejects_export_target_unit_before_publication(
         ctrl.set_alignment(name, flux_half=0.0, flux_int=1.0)
 
     assert ctrl.state.get_spectrum(name) is original
-    assert ctrl.state.version.snapshot() == versions
-    assert seen == []
-    assert ctrl.state.fit.params is None
-
-
-def test_processed_unit_mismatch_rejects_the_whole_collection(
-    unit_checked_controller, spectrum_hdf5, tmp_path
-):
-    source = _ctrl()
-    try:
-        name = source.load_spectrum(spectrum_hdf5[0], "OneTone")
-        source.set_alignment(name, flux_half=0.25, flux_int=1.25)
-        entry = source.state.get_spectrum(name)
-        source.remove_spectrum(name)
-        source.state.put_spectrum(replace(entry, unit="A"))
-        source.state.put_spectrum(replace(entry, name="incompatible", unit="native"))
-        path = source.export_spectrums(str(tmp_path / "processed.hdf5"))
-    finally:
-        source.interactive.dispose()
-    ctrl = unit_checked_controller
-    versions = ctrl.state.version.snapshot()
-    seen = _record(ctrl, SpectrumAddedPayload)
-
-    with pytest.raises(ValueError, match="coil.*native.*A"):
-        ctrl.load_processed_spectrums(path)
-
-    assert ctrl.state.spectrums == {}
     assert ctrl.state.version.snapshot() == versions
     assert seen == []
     assert ctrl.state.fit.params is None
@@ -163,7 +136,7 @@ def test_compatible_alignment_and_processed_restore_keep_native_positions(
         )
     else:
         ctrl.state.set_project(None)
-    name = ctrl.load_spectrum(spectrum_hdf5[0], "OneTone")
+    name = ctrl.load_spectrum(spectrum_hdf5[0], "OneTone", "bias")
     ctrl.set_alignment(name, flux_half=0.25, flux_int=1.25)
     aligned = ctrl.state.get_spectrum(name)
     assert aligned.aligned
@@ -194,7 +167,7 @@ def test_compatible_alignment_and_processed_restore_keep_native_positions(
 def test_set_points_emits_changed(spectrum_hdf5):
     filepath, *_ = spectrum_hdf5
     ctrl = _ctrl()
-    name = ctrl.load_spectrum(filepath, spec_type="OneTone")
+    name = ctrl.load_spectrum(filepath, "OneTone", "bias")
     ctrl.set_alignment(name, flux_half=0.0, flux_int=1.0)
     seen = _record(ctrl, SpectrumChangedPayload)
     ctrl.set_points(name, np.array([0.0, 1.0]), np.array([5.0, 5.1]))
@@ -210,7 +183,7 @@ def test_reset_and_realignment_preserve_native_points_and_publish_once(
 
     filepath, *_ = spectrum_hdf5
     ctrl = _ctrl()
-    name = ctrl.load_spectrum(filepath, "OneTone")
+    name = ctrl.load_spectrum(filepath, "OneTone", "bias")
     ctrl.set_alignment(name, 0.0, 1.0)
     devs = np.array([], dtype=np.float64) if empty else np.array([1.0, 0.0])
     freqs = np.array([], dtype=np.float64) if empty else np.array([5.1, 5.0])
@@ -261,7 +234,7 @@ def test_reset_and_realignment_preserve_native_points_and_publish_once(
 def test_set_active_emits(spectrum_hdf5):
     filepath, *_ = spectrum_hdf5
     ctrl = _ctrl()
-    name = ctrl.load_spectrum(filepath, spec_type="OneTone")
+    name = ctrl.load_spectrum(filepath, "OneTone", "bias")
     seen = _record(ctrl, ActiveSpectrumChangedPayload)
     ctrl.set_active_spectrum(name)
     assert ctrl.state.active_spectrum == name
@@ -271,7 +244,7 @@ def test_set_active_emits(spectrum_hdf5):
 def test_remove_spectrum_emits(spectrum_hdf5):
     filepath, *_ = spectrum_hdf5
     ctrl = _ctrl()
-    name = ctrl.load_spectrum(filepath, spec_type="OneTone")
+    name = ctrl.load_spectrum(filepath, "OneTone", "bias")
     seen = _record(ctrl, SpectrumRemovedPayload)
     ctrl.remove_spectrum(name)
     assert name not in ctrl.state.spectrums
@@ -281,7 +254,7 @@ def test_remove_spectrum_emits(spectrum_hdf5):
 def test_selection_pipeline_emits(spectrum_hdf5):
     filepath, *_ = spectrum_hdf5
     ctrl = _ctrl()
-    name = ctrl.load_spectrum(filepath, spec_type="OneTone")
+    name = ctrl.load_spectrum(filepath, "OneTone", "bias")
     ctrl.set_alignment(name, flux_half=0.0, flux_int=1.0)
     ctrl.set_points(name, np.array([0.0, 1.0, 2.0]), np.array([5.0, 5.1, 5.2]))
     seen = _record(ctrl, SelectionChangedPayload)
@@ -294,7 +267,7 @@ def test_full_pipeline_export_roundtrip(spectrum_hdf5, tmp_path):
     """End-to-end: load → align → points → export through the Controller."""
     filepath, *_ = spectrum_hdf5
     ctrl = _ctrl()
-    name = ctrl.load_spectrum(filepath, spec_type="OneTone")
+    name = ctrl.load_spectrum(filepath, "OneTone", "bias")
     ctrl.set_alignment(name, flux_half=0.0, flux_int=1.0)
     ctrl.set_points(name, np.array([0.0, 2.0]), np.array([5.0, 5.5]))
     out = str(tmp_path / "spectrums.hdf5")
@@ -434,7 +407,7 @@ def _stages(ctrl: Controller) -> list[tuple[str, str, str, int]]:
 def test_spectrum_rows_report_published_stage_and_point_count(spectrum_hdf5):
     filepath, *_ = spectrum_hdf5
     ctrl = _ctrl()
-    name = ctrl.load_spectrum(filepath, spec_type="OneTone")
+    name = ctrl.load_spectrum(filepath, "OneTone", "bias")
     assert _stages(ctrl) == [(name, "OneTone", "loaded", 0)]
     ctrl.set_alignment(name, flux_half=0.0, flux_int=1.0)
     assert _stages(ctrl) == [(name, "OneTone", "aligned", 0)]
@@ -448,7 +421,7 @@ def test_spectrum_rows_report_published_stage_and_point_count(spectrum_hdf5):
 def test_spectrum_rows_count_zero_point_completion_as_sampled(spectrum_hdf5):
     filepath, *_ = spectrum_hdf5
     ctrl = _ctrl()
-    name = ctrl.load_spectrum(filepath, spec_type="OneTone")
+    name = ctrl.load_spectrum(filepath, "OneTone", "bias")
     ctrl.set_alignment(name, flux_half=0.0, flux_int=1.0)
     ctrl.set_points(name, np.empty(0), np.empty(0))
     assert _stages(ctrl) == [(name, "OneTone", "sampled", 0)]

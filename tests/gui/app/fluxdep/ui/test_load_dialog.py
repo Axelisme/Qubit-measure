@@ -11,6 +11,7 @@ from tempfile import TemporaryDirectory
 import pytest
 from qtpy.QtCore import Qt
 from qtpy.QtWidgets import QComboBox, QFileDialog, QPushButton
+from zcu_tools.gui.app.analysis_project.native_dialog import DeviceChoices
 from zcu_tools.gui.app.fluxdep.ui.load_dialog import LoadSpectrumDialog
 from zcu_tools.gui.app.fluxdep.ui.main_window import MainWindow
 
@@ -18,11 +19,12 @@ from tests.gui._user_input import ComponentDriver
 
 _INHERIT_IDENTITY = "/datasets/entry/previous-run/data.h5"
 _INHERIT_DISPLAY = "previous-run/data.h5"
+_DEVICES = DeviceChoices((), "unnamed_device", closed=False)
 
 
 @pytest.fixture
 def dialog(qapp):
-    d = LoadSpectrumDialog({_INHERIT_IDENTITY: (0.5, 1.5)})
+    d = LoadSpectrumDialog({_INHERIT_IDENTITY: (0.5, 1.5)}, _DEVICES)
     yield d
     # Retire focus/signals while the Python dialog is still owned by this fixture.
     d.close()
@@ -39,7 +41,7 @@ def preview_dialog(qapp, spectrum_hdf5, monkeypatch):
         context.chdir(directory)
         filename = Path("spectrum with spaces.hdf5")
         copyfile(spectrum_hdf5[0], filename)
-        d = LoadSpectrumDialog({"existing.hdf5": (0.5, 1.5)})
+        d = LoadSpectrumDialog({"existing.hdf5": (0.5, 1.5)}, _DEVICES)
         try:
             yield d, filename
         finally:
@@ -171,17 +173,16 @@ def test_result_request_reflects_choices(dialog, qapp, spectrum_hdf5, monkeypatc
     monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *a, **kw: (filepath, ""))
     buttons = dialog.findChildren(QPushButton)
     next(b for b in buttons if b.text() == "File…").click()
-    for combo in dialog.findChildren(QComboBox):
-        combo.setCurrentText(
-            "TwoTone" if combo.findText("TwoTone") >= 0 else _INHERIT_DISPLAY
-        )
     dialog.show()
     qapp.processEvents()
-    ComponentDriver(dialog).click("Axis: X=Flux, Y=Frequency")
+    driver = ComponentDriver(dialog)
+    driver.choose_option("(none)", _INHERIT_DISPLAY)
+    driver.click("Axis: X=Flux, Y=Frequency")
 
     req = dialog.result_request()
     assert req is not None
     assert req.filepath == filepath
     assert req.spec_type == "TwoTone"
+    assert req.device == "unnamed_device"
     assert req.transpose_axes is True
     assert req.inherit_from == _INHERIT_IDENTITY

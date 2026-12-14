@@ -9,13 +9,12 @@ from matplotlib.axes import Axes
 from qtpy.QtCore import Qt
 from qtpy.QtWidgets import QComboBox, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
-from zcu_tools.analysis.flux import ComponentFluxContext
 from zcu_tools.analysis.fluxdep.line_picker import HALF_FLUX_COLOR, INTEGER_FLUX_COLOR
 from zcu_tools.gui.app.analysis_project import spectrum_display_name
 from zcu_tools.gui.app.analysis_project.native import NativeSpectrumSelection
 from zcu_tools.gui.app.analysis_project.native_dialog import (
     ONETONE_EXPERIMENTS,
-    NativeDeviceChoices,
+    DeviceChoices,
     NativeSpectrumDialog,
 )
 from zcu_tools.gui.app.fluxdep.state import SpecType
@@ -32,14 +31,16 @@ _EXPERIMENT_TYPES.update(
 
 
 class LoadRequest(NamedTuple):
-    """Exact source path, tooling type, optional alignment seed and native choice.
+    """Exact source path, tooling type, device, alignment seed and native choice.
 
-    transpose_axes applies only to Labber. selection explicitly names native
-    variable, axis and device; inherit_from names a previously seeded spectrum.
+    device is the trimmed name for either format. inherit_from is a seeded
+    spectrum identity or None. transpose_axes applies only to Labber;
+    selection names the native variable and axis, or is None for Labber.
     """
 
     filepath: str
     spec_type: SpecType
+    device: str
     inherit_from: str | None
     transpose_axes: bool
     selection: NativeSpectrumSelection | None
@@ -51,34 +52,23 @@ class LoadSpectrumDialog(NativeSpectrumDialog):
     def __init__(
         self,
         inherit_sources: Mapping[str, tuple[float, float]],
+        devices: DeviceChoices,
         parent: QWidget | None = None,
         *,
         location: LoadLocation | None = None,
         last_type: SpecType = "TwoTone",
-        flux_context: ComponentFluxContext | None = None,
-        context_error: str | None = None,
     ) -> None:
         """Offer seeded/aligned sources and caller-projected device options.
 
         inherit_sources maps names to half/integer positions for the preview.
         location restores a previous folder cursor or chooser directory without
         previewing. last_type is the fallback for files without a mapped run name.
-        flux_context supplies calibrated devices/default/units. Without a frame
-        only unnamed_device is available. context_error remains visible.
+        devices supplies the suggested names and initial Device text.
         """
         self._inherit_sources = dict(inherit_sources)
         self._last_type = last_type
-        choices = NativeDeviceChoices(
-            units=flux_context.units
-            if flux_context is not None and flux_context.frame is not None
-            else {},
-            default_device=flux_context.default_device
-            if flux_context is not None
-            else None,
-            error=context_error,
-        )
         super().__init__(
-            choices, frozenset(_EXPERIMENT_TYPES), parent, location=location
+            devices, frozenset(_EXPERIMENT_TYPES), parent, location=location
         )
 
     def _build_options(self, rows: QVBoxLayout) -> None:
@@ -134,8 +124,9 @@ class LoadSpectrumDialog(NativeSpectrumDialog):
             ax.set_xlim(extent)
 
     def result_request(self) -> LoadRequest | None:
-        """Return the chosen source/type/seed, or None without required fields."""
-        if not self._ok_button.isEnabled():
+        """Return source, type, device and optional seed, or None if not ready."""
+        device = self.device_name()
+        if device is None or not self._ok_button.isEnabled():
             return None
         selection = self.native_selection()
         if self.is_native_source and selection is None:
@@ -146,6 +137,7 @@ class LoadSpectrumDialog(NativeSpectrumDialog):
         return LoadRequest(
             self._filepath,
             spec_type,
+            device,
             self._inherit.currentData(),
             self._transpose if not self.is_native_source else False,
             selection,

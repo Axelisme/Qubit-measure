@@ -374,11 +374,11 @@ Adapter 的 writeback 只從 Run／Load capture 解析 `$mux.resonators` 和成�
 
 ### Device snapshot 標量的解讀 owner
 
-**規則。** `device.snapshot_scalar_values` 是 acquisition snapshot 到 `DeviceScalar(value, unit)` 的唯一解讀入口。`analysis.flux` 擁有換算時的單位比對，apps 不解讀 driver settings 或 cfg。
+**規則。** `device` 擁有 acquisition snapshot 到 `DeviceScalar(value, unit)` 的解讀。`device.snapshot_scalar_values` 讀指名的儀器，`device.snapshot_numeric_values` 讀全部帶有限數值的儀器。`analysis.flux` 擁有換算時的單位比對，apps 不解讀 driver settings 或 cfg。
 
-**例子。** 儀器名稱缺席就不回該鍵；名稱在但 value 缺漏、為 bool 或非有限，報錯並指名。缺 unit 視為 native。詳細契約見 [Device README](../../lib/zcu_tools/device/README.md#實驗控制與-acquisition-snapshot)及 docstring。
+**例子。** 指名讀取時，名稱缺席不回傳該鍵，名稱在但沒有有限數值則報錯。讀全部時，缺值、非數值、bool 或非有限數值都略過。兩種讀法都把缺單位視為 `native`，讀取的數值項帶無效單位就報錯並指名。詳細契約見 [Device README](../../lib/zcu_tools/device/README.md#實驗控制與-acquisition-snapshot)。
 
-**邊界。** 被掃儀器的值來自掃描軸，不重用 snapshot 值。只比對實際參與換算的其他儀器，單位須完全相同，native 只等於 native，不換算。整份 snapshot 未記錄不等於已記錄但個別儀器缺席；個別缺席依 [[0082]] 貢獻 0。
+**邊界。** Fluxdep Load 保存全部數值型儀器，不比對 component 單位。換算時，被掃儀器的值來自掃描軸，不重加 snapshot 值。其他儀器只在參與換算時比對單位；單位須完全相同，`native` 只等於 `native`，不換算。整份 snapshot 未記錄不等於已記錄但個別儀器缺席；個別缺席依 [[0082]] 貢獻 0。
 
 **依據。** Advisor 於 2026-10-27 依同日使用者授權「C也是，可以直接派」代裁，未見使用者覆核這項分工的紀錄。原裁決未附入庫討論，見 Git `257e8cc3a`。
 

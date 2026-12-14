@@ -72,17 +72,17 @@ Fluxdep 用一個可反覆處理的譜集合接續 [Notebook 的能譜分析流�
 
 用 **Add spectrum…** 開啟 Load。**File…** 選單檔。**Folder…** 選資料夾，再用 ◀ ▶ 逐檔預覽。預設略過非掃 flux 的實驗，含舊名 `OneTone/flux` 與 `TwoTone/flux` 在內的 one-tone 與 two-tone 掃 flux 譜都會停下。Native 檔依實驗名預選 **Type**；其他檔沿用上次按 OK 時的 Type。起始目錄沿用上次 Load，首次使用程序工作目錄，不從 entry 推導。
 
-Fluxdep 不 import `experiment.v2`。共用的[原始譜讀取與 native 選擇](../analysis_project/README.md#選擇原始光譜)負責開檔、預覽、選變數與軸。`ui.load_dialog.LoadSpectrumDialog` 只加 Type、Inherit 和 alignment overlay。Labber 由 `analysis.fluxdep.native.project_labber_spectrum` 投影，儀器名仍為 `unnamed_device`、單位仍為 `native`，不使用 native 的儀器選項。Labber 的 step channel 順序取決於檔案。若預覽軸向對調，按 **Axis: X=Flux, Y=Frequency** 切換為 **Axis: X=Frequency, Y=Flux**，不覆蓋 native 的選擇。
+Fluxdep 不 import `experiment.v2`。共用的[原始譜對話框](../analysis_project/README.md#選擇原始光譜)負責開檔、預覽、選變數與軸。`ui.load_dialog.LoadSpectrumDialog` 加入 Type、Inherit 和 alignment overlay。Labber 由 `analysis.fluxdep.native.project_labber_spectrum` 投影，單位保存為 `native`。若 Labber 預覽軸向對調，按 **Axis: X=Flux, Y=Frequency** 切換為 **Axis: X=Frequency, Y=Flux**，不覆蓋 native 的選擇。
 
-Native 的儀器選項來自注入 context 的 `frame.devices`。沒有目標、可用 provider 或有效 frame 時，只能選 `unnamed_device`。`LoadSpectrumDialog` 顯示 provider 錯誤，`services.load.LoadService` 也記錄以 `unnamed_device` 載入時的 provider 錯誤。Context 的契約見 [`component_flux_context`](#component_flux_context)。
+Native 與 Labber 都可在 **Device** 欄輸入任意非空名稱，前後空白會去除。選單依載入順序列出集合中的儀器名稱，不重複。初值是最後一張譜的儀器名，集合為空時是 `unnamed_device`。Load 不需先開 Project，不對照 component 的儀器名稱或單位。
 
-`LoadService` 從同一個 `Container` 的 metadata 呼叫 `experiment.native_persistence.device_snapshot_from_container`。它只需 device snapshot，不需 provenance 或完整 `RunMetadata`。`device.snapshot_scalar_values` 依 context 指名的儀器投影 scalars，不解析 cfg 或 driver settings。未記錄的 snapshot 保留 `None`，已記錄的空 snapshot 保留空 mapping。
+`LoadService` 用 `experiment.native_persistence.device_snapshot_from_container` 從同一個 `Container` 讀 snapshot，不需完整的 `RunMetadata`。`device.snapshot_numeric_values` 保存所有有限的數值型儀器，略過布林、文字和其他非數值項。數值項的單位欄無效時，錯誤會指名儀器。未記錄的 snapshot 保留 `None`，已記錄但沒有數值的 snapshot 保留空 mapping。
 
 ### 採點 checkpoint
 
 `services.export.ExportService` 寫入採點後的中間集合，預設路徑是 `<entry>/fluxdep/spectrums.hdf5`。它保留全部已採點，Filter 遮罩留在 Session。匯出不變更分析資料或版本。對來源檔名為 `data.h5` 的譜，以檔案所在目錄的名稱作為 group 名。其他原始檔用檔名。還原的譜沿用原 group 名。如果 group 名為空（例如 `/data.h5` 沒有具名的上層目錄），或多張譜取到同一個 group 名，匯出列出相關身分，不建立檔案。寫入失敗不回復已完成的輸出，由 caller 決定後續清理。
 
-`services.load.LoadService` 還原對齊及採點，包括已完成但沒有點的譜。兩個 service 透過 `analysis.fluxdep.io` 只讀寫 spectrums v2。還原後，group 名就是譜的身分與顯示名。每張譜保存 offset、signed period、儀器身分及選填 snapshot。還原由 offset／period 算回 half／integer 線，不再加入 snapshot 的儀器貢獻。舊 collection 須先用 `python -m migrations.upgrade_spectrums` [離線升級](../../../../../docs/storage-format-history/fluxdep-spectrums-v2.md#明確升級)。
+`services.load.LoadService` 還原對齊及採點，包括已完成但沒有點的譜。Restore 不需先開 Project，也不做匯出單位預檢。兩個 service 透過 `analysis.fluxdep.io` 只讀寫 spectrums v2。還原後，group 名就是譜的身分與顯示名。每張譜保存 offset、signed period、儀器身分及選填 snapshot。還原由 offset／period 算回 half／integer 線，不再加入 snapshot 的儀器貢獻。舊 collection 須先用 `python -m migrations.upgrade_spectrums` [離線升級](../../../../../docs/storage-format-history/fluxdep-spectrums-v2.md#明確升級)。
 
 ### 搜尋、版本與繪圖
 
@@ -104,7 +104,7 @@ Native 的儀器選項來自注入 context 的 `frame.devices`。沒有目標、
 
 ### Architecture and owners
 
-[`app.py`](app.py) 的 `FluxDepGuiBehavior` 組裝 Controller 與 MainWindow，先透過 [`lab.FluxDepGuiLab`](lab.py) 呼叫 registrar，再從 `AnalysisSelection` 開啟目標。`FluxDepGuiLab` 也提供 planner 與 flux context provider，Controller 將 provider 交給 LoadService 與 FitService。Framework 不 import lab。程序的組合根是 [`apps.fluxdep`](../../../../../apps/fluxdep.py)，`scripts/app/run_fluxdep_gui.py` 只委派 `main(argv)`，見 [ADR-0064](../../../../../docs/adr/0064-process-startup.md)。
+[`app.py`](app.py) 的 `FluxDepGuiBehavior` 組裝 Controller 與 MainWindow，先透過 [`lab.FluxDepGuiLab`](lab.py) 呼叫 registrar，再從 `AnalysisSelection` 開啟目標。`FluxDepGuiLab` 也提供 planner 與 flux context provider，Controller 將 provider 交給 AlignmentService 與 FitService，不交給 LoadService。Framework 不 import lab。程序的組合根是 [`apps.fluxdep`](../../../../../apps/fluxdep.py)，`scripts/app/run_fluxdep_gui.py` 只委派 `main(argv)`，見 [ADR-0064](../../../../../docs/adr/0064-process-startup.md)。
 
 [`MainWindow`](ui/main_window.py) 把使用者操作交給 [`Controller`](controller.py)。[Services](services/) 是同步、Qt-free 且可獨立呼叫的 state 轉接，不發 bus 事件。純運算共用 `analysis.fluxdep` 與 `analysis.spectrum`。Controller 持有此 app 的 State、services 和 event bus，協調 State 更新後再送事件。[`event_bus.py`](event_bus.py) 定義本 app 的 payload，經 `gui.event_bus.BaseEventBus` 訂閱各 `BasePayload` 子型別。不共用 Measure 的 state、版本或背景工作。
 
@@ -122,15 +122,15 @@ Native 的儀器選項來自注入 context 的 `frame.devices`。沒有目標、
 
 ### `ComponentFluxProvider`
 
-`ComponentFluxProvider = Callable[[ComponentSchema], ComponentFluxContext]`。由 lab 實作這個 callable，解讀 detached global 元件 schema，提供[原始譜選擇](#領域邊界不碰-experimentv2)和[匯出](#entry-and-export)所需的儀器名稱、預設值、單位與 flux frame。框架不解讀 lab 的 flux 欄位，也不讀 live device。
+`ComponentFluxProvider = Callable[[ComponentSchema], ComponentFluxContext]`。由 lab 實作這個 callable，解讀 detached global 元件 schema，提供對齊預檢及[匯出](#entry-and-export)所需的儀器與 flux frame。框架不解讀 lab 的 flux 欄位，也不讀 live device。
 
 ### `component_flux_context`
 
-`component_flux_context(entry: ResultEntry, component: str, provider: ComponentFluxProvider | None) -> ComponentFluxContext` 從 entry 的 global 參數讀元件，交給 provider 取得[儀器與校準資訊](#領域邊界不碰-experimentv2)。它不依 kind 篩元件。元件不存在時先拋出 `ValueError`，不呼叫 provider。沒注入 provider 或 provider 以 `ValueError` 拒絕時，錯誤含元件與 kind。`frame=None` 表示 offset 未校準，不補零值 frame。
+`component_flux_context(entry: ResultEntry, component: str, provider: ComponentFluxProvider | None) -> ComponentFluxContext` 從 entry 的 global 參數讀元件，交給 provider 取得[儀器與校準資訊](#entry-and-export)。它不依 kind 篩元件。元件不存在時先拋出 `ValueError`，不呼叫 provider。沒注入 provider 或 provider 以 `ValueError` 拒絕時，錯誤含元件與 kind。`frame=None` 表示 offset 未校準，不補零值 frame。
 
 ### `ExportPlanner`
 
-`ExportPlanner = Callable[[ComponentSchema, SpectrumResult], ComponentExportPlan]`。輸入是 detached global 元件與對齊後的譜。對齊發布和 processed restore 可在還沒有 fit 時呼叫 planner。Planner 不寫檔，不依賴 fit 結果，也不猜儀器名稱或當時的儀器值。無效的校準拋出 `ValueError`。Lab 的[校準決策](#entry-and-export)由此注入。
+`ExportPlanner = Callable[[ComponentSchema, SpectrumResult], ComponentExportPlan]`。輸入是 detached global 元件與對齊後的譜。對齊發布可在還沒有 fit 時呼叫 planner。Planner 不寫檔，不依賴 fit 結果，也不猜儀器名稱或當時的儀器值。無效的校準拋出 `ValueError`。Lab 的[校準決策](#entry-and-export)由此注入。
 
 ### `ComponentExportPlan`
 
@@ -157,7 +157,7 @@ Native 的儀器選項來自注入 context 的 `frame.devices`。沒有目標、
 
 `require_export_unit(entry: ResultEntry, component: str, spectrum: SpectrumResult, *, planner: ExportPlanner, flux_context_provider: ComponentFluxProvider | None) -> None` 用對齊後的譜[預檢 P1](#entry-and-export)。缺元件或非 fluxonium 時在呼叫 planner 前拋出 `ValueError`。Planner 回報 `skipped` 時不用 provider，正常返回。回報 `written` 時，缺 provider 就拋出 `ValueError`；有 provider 時用 planner 收據的 `device` 查 `context.units`，缺 key 視為 `native`。它不以譜的 `device` 或 `context.default_device` 代替收據上的儀器，也不解析 component 欄位或 `plan.fields`。
 
-單位必須精確相同，`native` 只等於 `native`。`analysis.flux.require_matching_device_unit` 不換算，不相符時拋出指名儀器與兩個單位的 `ValueError`。檢查不擬合、不寫檔。GUI 在對齊發布及 processed collection 整批發布前使用同一個 planner 和此檢查。沒有目標或未設定 planner 時，GUI 不加這項限制。失配時保留原 State 與版本，不發事件。匯出在寫檔前重查。
+單位必須精確相同，`native` 只等於 `native`。`analysis.flux.require_matching_device_unit` 不換算，不相符時拋出指名儀器與兩個單位的 `ValueError`。檢查不擬合、不寫檔。GUI 在對齊發布前使用同一個 planner 和此檢查。沒有目標或未設定 planner 時，GUI 不加這項限制。失配時保留原 State 與版本，不發事件。匯出在寫檔前重查。
 
 ### `export_fluxdep_fit`
 

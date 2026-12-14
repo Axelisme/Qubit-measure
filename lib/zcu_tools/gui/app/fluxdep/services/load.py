@@ -2,7 +2,7 @@
 
 Native Container arrays use the shared explicit spectrum projection; metadata
 uses experiment.native_persistence and scalar values use the device owner.
-Labber files use the shared Labber projection and keep the unnamed_device instrument.
+Labber files use the shared Labber projection. Both formats take a caller-selected device.
 Both paths use format_rawdata for GHz and monotonic ordering. No experiment.v2
 or lab definitions are imported. OneTone/TwoTone only select downstream tools.
 
@@ -19,11 +19,9 @@ import os
 import numpy as np
 
 from zcu_tools.analysis.flux import (
-    ComponentFluxContext,
     DevicePeriod,
     FluxFrame,
     device_value_at_flux,
-    require_matching_device_unit,
 )
 from zcu_tools.analysis.fluxdep import project_native_spectrum
 from zcu_tools.analysis.fluxdep.io import load_spectrums
@@ -31,20 +29,13 @@ from zcu_tools.analysis.fluxdep.models import DeviceSnapshotValue, PointsData
 from zcu_tools.analysis.fluxdep.native import project_labber_spectrum
 from zcu_tools.analysis.spectrum import SpectrumData, format_rawdata
 from zcu_tools.datafile import Container, read_spectrum_source
-from zcu_tools.device import snapshot_scalar_values
+from zcu_tools.device import snapshot_numeric_values
 from zcu_tools.experiment.native_persistence import device_snapshot_from_container
 from zcu_tools.gui.app.analysis_project.native import NativeSpectrumSelection
-from zcu_tools.gui.app.fluxdep.core import (
-    ComponentFluxProvider,
-    ExportPlanner,
-    component_flux_context,
-    require_export_unit,
-)
 from zcu_tools.gui.app.fluxdep.state import (
     FluxDepState,
     SpectrumEntry,
     SpecType,
-    spectrum_result_from_entry,
 )
 from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputError
 from zcu_tools.simulate import value2flux
@@ -61,33 +52,15 @@ def _empty_points() -> PointsData:
 class LoadService:
     """Loads raw spectrum hdf5 files into the State's spectrum collection."""
 
-    def __init__(
-        self,
-        state: FluxDepState,
-        *,
-        flux_context_provider: ComponentFluxProvider | None = None,
-        export_planner: ExportPlanner | None = None,
-    ) -> None:
+    def __init__(self, state: FluxDepState) -> None:
+        """Bind raw Load and processed Restore to the given spectrum collection."""
         self._state = state
-        self._flux_context_provider = flux_context_provider
-        self._export_planner = export_planner
-
-    def flux_context(self) -> ComponentFluxContext | None:
-        """Return the target's injected context, or None without an opened target.
-
-        Missing/rejecting providers raise ValueError naming component and kind.
-        """
-        target = self._state.project
-        if target is None:
-            return None
-        return component_flux_context(
-            target.resource, target.component, self._flux_context_provider
-        )
 
     def load_spectrum(
         self,
         filepath: str,
         spec_type: SpecType,
+        device: str,
         inherit_from: str | None = None,
         *,
         transpose_axes: bool = False,
@@ -103,29 +76,27 @@ class LoadService:
         is refined later by the line-picker. The loaded ``fluxs`` are derived from
         whatever alignment is in effect at load time (re-derived on alignment).
 
-        selection is required for native Container inputs and explicitly names
-        variable, device axis and instrument. Native axis units are retained;
-        metadata comes from the same Container, and unrecorded snapshots stay
-        None. Saved scalars must be valid finite values, including the scanned
-        device. With a calibrated source frame, other recorded devices must
-        match context unit strings exactly. Mismatches raise ValueError naming
-        device and both units before state publication. The scanned snapshot
-        unit is retained without comparison; the spectrum unit comes from the
-        native axis. Missing scalars stay absent.
-        Only injected component context supplies legal named devices.
-        Missing/rejecting providers permit only the explicit unnamed_device
-        isolation choice, whose provider error the UI presents before submission.
+        ``device`` is the instrument name for either format, stripped of
+        surrounding whitespace. Native selection explicitly names the variable
+        and device axis. Native axis units are retained without comparison to
+        the component. Unrecorded snapshots stay None; recorded snapshots keep
+        all finite numeric scalar values and raise ValueError for invalid units
+        on those values.
         ``transpose_axes=True`` swaps only legacy Labber coordinates; it never
         overrides explicit native axes.
 
         Returns the spectrum identity. InvalidInputError reports
-        spectrum_name_conflict before reading a duplicate source, unknown_spectrum
+        invalid_device for blank names, spectrum_name_conflict before reading
+        a duplicate source, unknown_spectrum
         for absent inheritance, or spectrum_not_2d with the Labber projection
         diagnostic for an invalid grid, before State publication.
         FailedPreconditionError reports alignment_not_seeded when the source has
         neither committed nor seeded alignment. Native I/O and
         parsing failures propagate without caller-correctable classification.
         """
+        device = device.strip()
+        if not device:
+            raise InvalidInputError("Enter a device name", reason_code="invalid_device")
         name = self._new_spectrum_identity(filepath)
         source = read_spectrum_source(name)
         snapshots: dict[str, DeviceSnapshotValue] | None = None
@@ -138,46 +109,14 @@ class LoadService:
             projected = project_native_spectrum(
                 source, variable=selection.variable, device_axis=selection.device_axis
             )
-            device = selection.device
-            try:
-                context = self.flux_context()
-            except ValueError as error:
-                if device != "unnamed_device":
-                    raise
-                logger.warning("%s; loading as explicit unnamed_device", error)
-                context = None
-            choices = (
-                tuple(context.frame.devices)
-                if context is not None and context.frame is not None
-                else ("unnamed_device",)
-            )
-            if device not in choices:
-                raise InvalidInputError(
-                    f"Unknown native device {device!r}; choose from {list(choices)}",
-                    reason_code="unknown_device",
-                )
             if "metadata" in source.docs:
                 snapshot = device_snapshot_from_container(source)
                 if snapshot is not None:
-                    scalars = snapshot_scalar_values(
-                        snapshot, context.units if context is not None else [device]
-                    )
-                    if (
-                        context is not None
-                        and context.frame is not None
-                        and device in context.frame.devices
-                    ):
-                        for name, scalar in scalars.items():
-                            if name != device:
-                                require_matching_device_unit(
-                                    name, scalar.unit, context.units.get(name)
-                                )
                     snapshots = {
                         name: DeviceSnapshotValue(value=value.value, unit=value.unit)
-                        for name, value in scalars.items()
+                        for name, value in snapshot_numeric_values(snapshot).items()
                     }
         else:
-            device = "unnamed_device"
             try:
                 projected = project_labber_spectrum(source, transpose=transpose_axes)
             except ValueError as error:
@@ -250,11 +189,8 @@ class LoadService:
         persisted spectrum type; legacy missing type defaults to "TwoTone".
         No workflow metadata is required beyond the processed spectrum payload.
         Reject the entire restore with InvalidInputError if any name already
-        exists, listing all conflicts before publishing any spectrum. Before any
-        publication, query the configured export planner with each restored
-        alignment and require its written device's context unit to match the
-        axis. Mismatches raise ValueError naming the device and both units;
-        no conversion or fitting is performed.
+        exists, listing all conflicts before publishing any spectrum. No open
+        project, component context or export planner is required.
         """
         spectrums = load_spectrums(filepath)
         conflicts = [name for name in spectrums if name in self._state.spectrums]
@@ -263,7 +199,6 @@ class LoadService:
                 "Processed spectrum names already exist: " + ", ".join(conflicts),
                 reason_code="spectrum_name_conflict",
             )
-        target = self._state.project
         entries: list[SpectrumEntry] = []
         for name, result in spectrums.items():
             spec_type: SpecType = (
@@ -294,14 +229,6 @@ class LoadService:
                 points_completed=True,
                 alignment_seeded=True,
             )
-            if target is not None and self._export_planner is not None:
-                require_export_unit(
-                    target.resource,
-                    target.component,
-                    spectrum_result_from_entry(entry),
-                    planner=self._export_planner,
-                    flux_context_provider=self._flux_context_provider,
-                )
             entries.append(entry)
         names: list[str] = []
         for entry in entries:

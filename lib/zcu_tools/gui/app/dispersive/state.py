@@ -61,14 +61,14 @@ class OnetoneEntry:
     """One loaded one-tone spectrum (the single dispersive input spectrum).
 
     ``raw`` carries device values, projected Phi0, GHz frequencies and complex
-    signals. ``device`` records the explicit source instrument or unnamed_device
-    for unrecorded snapshots/Labber. ``unit`` retains the native source axis unit.
+    signals. ``device`` records the explicit predictor instrument used for the
+    scan. ``unit`` retains the source axis unit (native for Labber).
     Dispersive loads exactly one of these.
     """
 
     name: str  # Absolute realpath identity of the loaded file.
     raw: SpectrumData  # dev_values / fluxs / freqs(GHz) / signals(complex)
-    device: str = "unnamed_device"  # source identity, not an inferred alias
+    device: str = "unnamed_device"  # source identity; LoadService sets this explicitly
     unit: str = "native"  # source instrument-axis unit, no automatic conversion
 
 

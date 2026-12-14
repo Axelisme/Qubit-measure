@@ -16,7 +16,7 @@
 選填 `device_snapshot/` 每台儀器一個 scalar dataset，dataset attr `unit` 記錄單位。
 Snapshot 不再加到上述換算式，避免被掃儀器重複計算。
 沒有 snapshot 的檔案省略整個群組，有記錄但沒有儀器的 snapshot 保留空群組。
-外部 Labber 與舊檔升級使用 `device=unnamed_device`、`unit=native`。
+Fluxdep 載入 Labber 譜時保存使用者填的 `device` 與 `unit=native`。舊檔升級使用 `device=unnamed_device`、`unit=native`。
 
 App 仍以 half／integer 線對齊。
 存檔使用 `offset = 0.5 - flux_half / flux_period`。

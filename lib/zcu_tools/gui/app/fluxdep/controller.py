@@ -19,7 +19,6 @@ import numpy as np
 from matplotlib.figure import Figure
 from numpy.typing import NDArray
 
-from zcu_tools.analysis.flux import ComponentFluxContext
 from zcu_tools.analysis.fluxdep.models import TransitionDict
 from zcu_tools.analysis.fluxdep.search import DatabaseSearchResult, ParamBounds
 from zcu_tools.gui.app.analysis_project.entry import AnalysisTarget
@@ -201,6 +200,7 @@ class Controller(BaseController[FluxDepState, EventBus]):
         self,
         filepath: str,
         spec_type: SpecType,
+        device: str,
         inherit_from: str | None = None,
         *,
         transpose_axes: bool = False,
@@ -208,14 +208,15 @@ class Controller(BaseController[FluxDepState, EventBus]):
     ) -> str:
         """Load a raw spectrum and return its absolute realpath identity.
 
-        Reject duplicate identities with InvalidInputError (spectrum_name_conflict).
-        Native input requires explicit variable/axis/device selection; selections
-        and metadata are validated before publication. Labber keeps its transpose
-        option and unnamed_device instrument.
+        The stripped device name must be nonblank for either format. Native
+        input needs explicit variable and axis selection; transpose applies
+        only to Labber. inherit_from optionally names an aligned or seeded
+        spectrum. Invalid inputs raise before publishing or emitting an event.
         """
         name = self._load.load_spectrum(
             filepath,
             spec_type,
+            device,
             inherit_from,
             transpose_axes=transpose_axes,
             selection=selection,
@@ -224,31 +225,19 @@ class Controller(BaseController[FluxDepState, EventBus]):
         return name
 
     def configure_flux_context(self, provider: ComponentFluxProvider) -> None:
-        """Inject the lab projection for loads, alignment and predictor exports.
+        """Inject the lab projection for alignment and predictor exports.
 
-        Replaces stateless load/alignment services and the export provider,
-        preserving spectra and the configured export planner.
+        Replaces the alignment service and fit export provider, preserving
+        spectra and the configured export planner.
         """
         self._state.assert_owner_thread()
         self._flux_context_provider = provider
-        self._load = LoadService(
-            self.state,
-            flux_context_provider=provider,
-            export_planner=self._export_planner,
-        )
         self._alignment = AlignmentService(
             self.state,
             export_planner=self._export_planner,
             flux_context_provider=provider,
         )
         self._fit.configure_flux_context(provider)
-
-    def flux_context(self) -> ComponentFluxContext | None:
-        """Return the opened target's injected calibration; errors name component/kind.
-
-        None means no target; a context whose frame is None means uncalibrated.
-        """
-        return self._load.flux_context()
 
     def load_processed_spectrums(self, filepath: str) -> list[str]:
         """Restore a processed spectrums.hdf5 (aligned + selected spectra)."""
@@ -573,18 +562,13 @@ class Controller(BaseController[FluxDepState, EventBus]):
         Composition calls this after construction and before creating the window.
         Replaces any previous policy. The callback supplies
         calibration writes and a receipt from detached global/native positions;
-        alignment and processed restore also query its receipt before publishing,
-        so incompatible axis units fail before fitting. Its failures propagate
+        alignment also queries its receipt before publishing, so incompatible
+        axis units fail before fitting. Its failures propagate
         before publication or export output. Raises RuntimeError
         off-owner. Until configured, export rejects with export_planner_missing.
         """
         self._state.assert_owner_thread()
         self._export_planner = planner
-        self._load = LoadService(
-            self.state,
-            flux_context_provider=self._flux_context_provider,
-            export_planner=planner,
-        )
         self._alignment = AlignmentService(
             self.state,
             export_planner=planner,

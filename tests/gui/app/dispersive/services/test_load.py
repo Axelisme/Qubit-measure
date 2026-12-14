@@ -22,7 +22,7 @@ def test_load_onetone_requires_fit_inputs(onetone_hdf5):
     path, *_ = onetone_hdf5
     st = DispersiveState()
     with pytest.raises(RuntimeError, match="fit inputs"):
-        LoadService(st).load_onetone(path)
+        LoadService(st).load_onetone(path, "bias")
 
 
 def test_load_onetone_writes_entry_in_ghz(onetone_hdf5):
@@ -30,7 +30,7 @@ def test_load_onetone_writes_entry_in_ghz(onetone_hdf5):
     st = DispersiveState()
     st.set_fit_inputs(_inputs())
 
-    name = LoadService(st).load_onetone(path)
+    name = LoadService(st).load_onetone(path, "bias")
 
     assert name == path
     assert st.onetone is not None
@@ -49,7 +49,7 @@ def test_load_onetone_reports_labber_projection_reason(tmp_path):
     state.set_fit_inputs(_inputs())
 
     with pytest.raises(ValueError, match="Labber spectrum requires two axes") as caught:
-        LoadService(state).load_onetone(path)
+        LoadService(state).load_onetone(path, "bias")
 
     assert path in str(caught.value)
     assert state.onetone is None
@@ -60,12 +60,27 @@ def test_load_onetone_derives_flux_from_recorded_predictor(onetone_hdf5):
     st = DispersiveState()
     st.set_fit_inputs(_inputs())
 
-    LoadService(st).load_onetone(path)
+    LoadService(st).load_onetone(path, "bias")
 
     assert st.onetone is not None
     raw = st.onetone.raw
     np.testing.assert_allclose(raw["fluxs"][[0, -1]], [-2.25, 2.75])
-    assert st.onetone.device == "unnamed_device"
+    assert st.onetone.device == "bias"
+
+
+def test_labber_unknown_device_does_not_replace_loaded_one_tone(onetone_hdf5):
+    path, *_ = onetone_hdf5
+    state = DispersiveState()
+    state.set_fit_inputs(_inputs())
+    service = LoadService(state)
+    service.load_onetone(path, " bias ")
+    original = state.onetone
+    assert original is not None
+    versions = state.version.snapshot()
+    with pytest.raises(ValueError, match="unknown.*bias"):
+        service.load_onetone(path, "unknown")
+    assert state.onetone is original
+    assert state.version.snapshot() == versions
 
 
 def test_external_without_snapshot_rejects_multiple_predictor_devices(onetone_hdf5):
@@ -81,5 +96,5 @@ def test_external_without_snapshot_rejects_multiple_predictor_devices(onetone_hd
         )
     )
     with pytest.raises(ValueError, match="snapshot.*bias.*coil"):
-        LoadService(st).load_onetone(path)
+        LoadService(st).load_onetone(path, "bias")
     assert st.onetone is None

@@ -10,12 +10,14 @@ from shutil import copyfile
 import numpy as np
 import pytest
 from qtpy.QtCore import Qt
-from zcu_tools.analysis.flux import ComponentFluxContext, DevicePeriod, FluxFrame
 from zcu_tools.datafile import Axis, load, save
+from zcu_tools.gui.app.analysis_project.native_dialog import DeviceChoices
 from zcu_tools.gui.app.fluxdep.ui.load_dialog import LoadSpectrumDialog
 
 from tests.gui._user_input import ComponentDriver
 from tests.gui.app.analysis_project._native import native_spectrum_file
+
+_DEVICES = DeviceChoices((), "unnamed_device", closed=False)
 
 
 @pytest.fixture(autouse=True)
@@ -25,11 +27,10 @@ def chooser_cwd(tmp_path, monkeypatch):
 
 
 @pytest.fixture
-def uncalibrated_native_dialog(qapp, tmp_path):
-    """Show native loading without a calibrated component frame."""
+def native_dialog(qapp, tmp_path):
+    """Show a standalone dialog with the default device for an empty collection."""
     path = native_spectrum_file(tmp_path / "valid.h5", None)
-    context = ComponentFluxContext(None, "bias", {"bias": "A"})
-    dialog = LoadSpectrumDialog({}, flux_context=context)
+    dialog = LoadSpectrumDialog({}, _DEVICES)
     dialog.show()
     qapp.processEvents()
     driver = ComponentDriver(dialog)
@@ -42,30 +43,8 @@ def uncalibrated_native_dialog(qapp, tmp_path):
         qapp.processEvents()
 
 
-def test_native_uncalibrated_context_preserves_source_unit(
-    uncalibrated_native_dialog, tmp_path
-):
-    driver, path = uncalibrated_native_dialog
-    driver.screenshot(tmp_path / "initial.png")
-    driver.choose_file(
-        "File…",
-        path.relative_to(tmp_path),
-        chooser_title="Load spectrum",
-        evidence=tmp_path / "chooser.png",
-    )
-    driver.screenshot(tmp_path / "uncalibrated.png")
-    assert driver.observe(object_name="native_device").text == "unnamed_device"
-    assert driver.observe("OK").enabled
-    assert any(
-        widget.kind == "QLabel" and widget.text == "A"
-        for widget in driver.visible().widgets
-    ), "The uncalibrated native source must display its A axis unit"
-
-
-def test_native_read_failure_disables_submission_and_recovers(
-    uncalibrated_native_dialog, tmp_path
-):
-    driver, valid = uncalibrated_native_dialog
+def test_native_read_failure_disables_submission_and_recovers(native_dialog, tmp_path):
+    driver, valid = native_dialog
     broken = tmp_path / "broken.h5"
     broken.write_bytes(b"not an HDF5 file")
     driver.screenshot(tmp_path / "initial.png")
@@ -109,7 +88,6 @@ def test_native_read_failure_disables_submission_and_recovers(
     assert driver.observe(object_name="native_device_axis").text == "bias"
     assert driver.observe(object_name="native_device_axis").enabled
     assert driver.observe(object_name="native_device").text == "unnamed_device"
-    assert driver.observe("A").visible
 
 
 def test_native_unique_preselection_and_ambiguous_manual_selection(qapp, tmp_path):
@@ -120,7 +98,7 @@ def test_native_unique_preselection_and_ambiguous_manual_selection(qapp, tmp_pat
         ambiguous,
         replace(container, vars={**container.vars, "second": container.vars["signal"]}),
     )
-    dialog = LoadSpectrumDialog({})
+    dialog = LoadSpectrumDialog({}, _DEVICES)
     dialog.show()
     qapp.processEvents()
     driver = ComponentDriver(dialog)
@@ -142,7 +120,6 @@ def test_native_unique_preselection_and_ambiguous_manual_selection(qapp, tmp_pat
         assert driver.observe(object_name="native_variable").text == "signal"
         assert driver.observe(object_name="native_device_axis").text == "bias"
         assert driver.observe(object_name="native_device").text == "unnamed_device"
-        assert driver.observe("A").visible
         assert driver.observe("OK").enabled
 
         driver.choose_file(
@@ -164,9 +141,7 @@ def test_native_unique_preselection_and_ambiguous_manual_selection(qapp, tmp_pat
         qapp.processEvents()
 
 
-def test_native_axis_ambiguity_requires_explicit_choice_and_shows_context_error(
-    qapp, tmp_path
-):
+def test_native_axis_ambiguity_requires_explicit_choice(qapp, tmp_path):
     path = native_spectrum_file(tmp_path / "two-frequency-axes.h5", None)
     source = load(path)
     variable = source.vars["signal"]
@@ -186,10 +161,7 @@ def test_native_axis_ambiguity_requires_explicit_choice_and_shows_context_error(
         ),
         replace=True,
     )
-    dialog = LoadSpectrumDialog(
-        {},
-        context_error="No component flux provider configured for component 'Q1' (kind 'qubit/fluxonium')",
-    )
+    dialog = LoadSpectrumDialog({}, _DEVICES)
     dialog.show()
     qapp.processEvents()
     driver = ComponentDriver(dialog)
@@ -203,9 +175,9 @@ def test_native_axis_ambiguity_requires_explicit_choice_and_shows_context_error(
         driver.screenshot(tmp_path / "axis-required.png")
         assert driver.observe(object_name="native_device_axis").text == "(choose axis)"
         assert not driver.observe("OK").enabled
-        assert "Q1" in driver.observe(object_name="native_input_error").text
         assert (
-            "qubit/fluxonium" in driver.observe(object_name="native_input_error").text
+            "Choose a variable and device axis"
+            in driver.observe(object_name="native_input_error").text
         )
         driver.select_combo("bias", object_name="native_device_axis")
         driver.screenshot(tmp_path / "axis-selected.png")
@@ -246,7 +218,7 @@ def mixed_runs(tmp_path, spectrum_hdf5) -> Path:
 def test_folder_browse_filters_native_runs_and_can_visit_every_file(
     qapp, tmp_path, mixed_runs
 ):
-    dialog = LoadSpectrumDialog({}, last_type="OneTone")
+    dialog = LoadSpectrumDialog({}, _DEVICES, last_type="OneTone")
     dialog.show()
     qapp.processEvents()
     driver = ComponentDriver(dialog)
@@ -294,38 +266,5 @@ def test_folder_browse_filters_native_runs_and_can_visit_every_file(
         assert driver.observe(object_name="load.axes").enabled
     finally:
         dialog.close()
-        dialog.deleteLater()
-        qapp.processEvents()
-
-
-def test_native_device_choice_uses_injected_default_and_units(qapp, tmp_path):
-    path = native_spectrum_file(tmp_path / "data.h5", None)
-    context = ComponentFluxContext(
-        FluxFrame(
-            0.25, {"bias": DevicePeriod(1.0, "A"), "coil": DevicePeriod(2.0, "A")}
-        ),
-        "bias",
-        {"bias": "A", "coil": "A"},
-    )
-    dialog = LoadSpectrumDialog({}, flux_context=context)
-    dialog.show()
-    qapp.processEvents()
-    driver = ComponentDriver(dialog)
-    try:
-        driver.choose_file(
-            "File…",
-            path.relative_to(tmp_path),
-            chooser_title="Load spectrum",
-            evidence=tmp_path / "chooser.png",
-        )
-        driver.screenshot(tmp_path / "default-bias.png")
-        assert driver.observe(object_name="native_device").text == "bias"
-        assert driver.observe("OK").enabled
-        driver.select_combo("coil", object_name="native_device")
-        driver.screenshot(tmp_path / "selected-coil.png")
-        assert driver.observe(object_name="native_device").text == "coil"
-        assert driver.observe("A").visible
-    finally:
-        driver.click("Cancel")
         dialog.deleteLater()
         qapp.processEvents()

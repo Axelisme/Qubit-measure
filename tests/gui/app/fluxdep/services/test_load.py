@@ -26,12 +26,13 @@ def test_load_spectrum_populates_state(spectrum_hdf5):
     st = FluxDepState()
     svc = LoadService(st)
 
-    name = svc.load_spectrum(filepath, spec_type="OneTone")
+    name = svc.load_spectrum(filepath, "OneTone", " coil ")
 
     assert name == str(Path(filepath).resolve())
     assert name in st.spectrums
     entry = st.spectrums[name]
     assert entry.spec_type == "OneTone"
+    assert entry.device == "coil"
     # device values + freqs round-trip (freqs come back in GHz, already increasing)
     np.testing.assert_allclose(entry.raw["dev_values"], dev_values)
     np.testing.assert_allclose(entry.raw["freqs"], freqs_ghz)
@@ -44,10 +45,18 @@ def test_load_spectrum_populates_state(spectrum_hdf5):
     assert st.version.get(spectrum_version_key(name)) == 1
 
 
+def test_blank_device_cannot_publish_a_spectrum(spectrum_hdf5):
+    filepath, *_ = spectrum_hdf5
+    state = FluxDepState()
+    with pytest.raises(InvalidInputError, match="device name"):
+        LoadService(state).load_spectrum(filepath, "OneTone", " \t ")
+    assert state.spectrums == {}
+
+
 def test_load_spectrum_default_alignment_identity(spectrum_hdf5):
     filepath, dev_values, _, _ = spectrum_hdf5
     st = FluxDepState()
-    name = LoadService(st).load_spectrum(filepath, spec_type="OneTone")
+    name = LoadService(st).load_spectrum(filepath, "OneTone", "bias")
     entry = st.spectrums[name]
     # identity default: flux_half=0, period=1 → fluxs = dev_values + 0.5
     assert (entry.flux_half, entry.flux_int, entry.flux_period) == (0.0, 0.0, 1.0)
@@ -65,7 +74,7 @@ def test_load_spectrum_inherits_alignment(spectrum_hdf5, another_spectrum):
     st = FluxDepState()
     svc = LoadService(st)
 
-    first = svc.load_spectrum(filepath, spec_type="OneTone")
+    first = svc.load_spectrum(filepath, "OneTone", "bias")
     st.set_alignment(
         first,
         alignment=AlignmentPublication(flux_half=1.0, flux_int=2.0, flux_period=2.0),
@@ -73,9 +82,7 @@ def test_load_spectrum_inherits_alignment(spectrum_hdf5, another_spectrum):
         new_point_fluxs=np.empty(0, dtype=np.float64),
     )
 
-    second = svc.load_spectrum(
-        another_spectrum, spec_type="TwoTone", inherit_from=first
-    )
+    second = svc.load_spectrum(another_spectrum, "TwoTone", "bias", inherit_from=first)
     entry = st.spectrums[second]
     assert (entry.flux_half, entry.flux_int, entry.flux_period) == (1.0, 2.0, 2.0)
     # fluxs derived from inherited alignment: (dev - 1.0)/2.0 + 0.5
@@ -88,12 +95,12 @@ def test_load_rejects_unaligned_unseeded_inheritance_without_publication(
     filepath, *_ = spectrum_hdf5
     st = FluxDepState()
     svc = LoadService(st)
-    source = svc.load_spectrum(filepath, spec_type="OneTone")
+    source = svc.load_spectrum(filepath, "OneTone", "bias")
     original = st.get_spectrum(source)
     versions = st.version.snapshot()
 
     with pytest.raises(FailedPreconditionError):
-        svc.load_spectrum(another_spectrum, spec_type="TwoTone", inherit_from=source)
+        svc.load_spectrum(another_spectrum, "TwoTone", "bias", inherit_from=source)
 
     assert st.get_spectrum(source) is original
     assert st.version.snapshot() == versions
@@ -105,19 +112,17 @@ def test_load_accepts_seeded_unaligned_inheritance(
     filepath, *_ = spectrum_hdf5
     st = FluxDepState()
     svc = LoadService(st)
-    source = svc.load_spectrum(filepath, spec_type="OneTone")
+    source = svc.load_spectrum(filepath, "OneTone", "bias")
     st.set_alignment(
         source,
         alignment=AlignmentPublication(flux_half=1.0, flux_int=2.0, flux_period=2.0),
         new_fluxs=st.get_spectrum(source).raw["dev_values"].copy(),
         new_point_fluxs=np.empty(0, dtype=np.float64),
     )
-    seeded = svc.load_spectrum(
-        another_spectrum, spec_type="TwoTone", inherit_from=source
-    )
+    seeded = svc.load_spectrum(another_spectrum, "TwoTone", "bias", inherit_from=source)
     assert not st.get_spectrum(seeded).aligned
     third = str(copyfile(filepath, tmp_path / "third.hdf5"))
-    inherited = svc.load_spectrum(third, spec_type="OneTone", inherit_from=seeded)
+    inherited = svc.load_spectrum(third, "OneTone", "bias", inherit_from=seeded)
     entry = st.get_spectrum(inherited)
     assert entry.alignment_seeded
     assert (entry.flux_half, entry.flux_int, entry.flux_period) == (1.0, 2.0, 2.0)
@@ -127,9 +132,7 @@ def test_load_spectrum_inherit_from_unknown_raises(spectrum_hdf5):
     filepath, *_ = spectrum_hdf5
     st = FluxDepState()
     with pytest.raises(InvalidInputError) as caught:
-        LoadService(st).load_spectrum(
-            filepath, spec_type="OneTone", inherit_from="nope"
-        )
+        LoadService(st).load_spectrum(filepath, "OneTone", "bias", inherit_from="nope")
     assert caught.value.reason_code == "unknown_spectrum"
     assert st.spectrums == {}
     assert st.version.snapshot() == {}
@@ -144,7 +147,7 @@ def test_non_2d_native_load_is_nominal_invalid_input(tmp_path):
     with pytest.raises(
         InvalidInputError, match="Labber spectrum requires two axes"
     ) as caught:
-        LoadService(st).load_spectrum(path, "OneTone")
+        LoadService(st).load_spectrum(path, "OneTone", "bias")
     assert path in str(caught.value)
     assert caught.value.reason_code == "spectrum_not_2d"
     assert st.spectrums == {}
@@ -154,7 +157,7 @@ def test_non_2d_native_load_is_nominal_invalid_input(tmp_path):
 def test_native_load_io_failure_remains_unexpected(tmp_path):
     st = FluxDepState()
     with pytest.raises(FileNotFoundError) as caught:
-        LoadService(st).load_spectrum(str(tmp_path / "missing.hdf5"), "OneTone")
+        LoadService(st).load_spectrum(str(tmp_path / "missing.hdf5"), "OneTone", "bias")
     assert not isinstance(caught.value, ExpectedError)
     assert st.spectrums == {}
     assert st.version.snapshot() == {}
@@ -169,7 +172,7 @@ def test_load_transpose_recovers_canonical_axes(transposed_spectrum_hdf5):
     filepath, flux, freqs_ghz, _signals = transposed_spectrum_hdf5
     st = FluxDepState()
     name = LoadService(st).load_spectrum(
-        filepath, spec_type="OneTone", transpose_axes=True
+        filepath, "OneTone", "bias", transpose_axes=True
     )
     entry = st.spectrums[name]
     np.testing.assert_allclose(entry.raw["dev_values"], flux)
@@ -182,7 +185,7 @@ def test_load_without_transpose_keeps_legacy_axes_wrong(transposed_spectrum_hdf5
     (freqs ≈ 0 after the Hz→GHz scaling of what is really the flux axis)."""
     filepath, _flux, _freqs_ghz, _signals = transposed_spectrum_hdf5
     st = FluxDepState()
-    name = LoadService(st).load_spectrum(filepath, spec_type="OneTone")
+    name = LoadService(st).load_spectrum(filepath, "OneTone", "bias")
     entry = st.spectrums[name]
     # dev_values would be the freq axis (Hz, ~5e9), not the flux range
     assert entry.raw["dev_values"].max() > 1e6  # clearly not the flux range
@@ -195,7 +198,7 @@ def test_inherited_load_marks_alignment_seeded(spectrum_hdf5, another_spectrum):
     filepath, *_ = spectrum_hdf5
     st = FluxDepState()
     svc = LoadService(st)
-    first = svc.load_spectrum(filepath, spec_type="OneTone")
+    first = svc.load_spectrum(filepath, "OneTone", "bias")
     assert st.spectrums[first].alignment_seeded is False  # fresh load
     st.set_alignment(
         first,
@@ -203,9 +206,7 @@ def test_inherited_load_marks_alignment_seeded(spectrum_hdf5, another_spectrum):
         new_fluxs=st.spectrums[first].raw["dev_values"].copy(),
         new_point_fluxs=np.empty(0, dtype=np.float64),
     )
-    second = svc.load_spectrum(
-        another_spectrum, spec_type="TwoTone", inherit_from=first
-    )
+    second = svc.load_spectrum(another_spectrum, "TwoTone", "bias", inherit_from=first)
     # inheriting a spectrum's alignment marks the new one as seeded
     assert st.spectrums[second].alignment_seeded is True
     assert st.spectrums[second].flux_half == 1.0
@@ -260,7 +261,7 @@ def test_load_processed_roundtrip(spectrum_hdf5, tmp_path, empty):
     # build + export a processed spectrum
     filepath, *_ = spectrum_hdf5
     st = FluxDepState()
-    name = LoadService(st).load_spectrum(filepath, spec_type="OneTone")
+    name = LoadService(st).load_spectrum(filepath, "OneTone", "bias")
     AlignmentService(st).set_alignment(name, flux_half=0.0, flux_int=1.0)
     PointsService(st).set_points(
         name,
@@ -281,7 +282,7 @@ def test_load_processed_roundtrip(spectrum_hdf5, tmp_path, empty):
     assert entry.flux_period == 2.0
     np.testing.assert_allclose(entry.points["freqs"], [] if empty else [5.0, 5.5])
     assert entry.point_count == (0 if empty else 2)
-    raw_identity = LoadService(st2).load_spectrum(filepath, spec_type="OneTone")
+    raw_identity = LoadService(st2).load_spectrum(filepath, "OneTone", "bias")
     reloaded = st2.spectrums[raw_identity]
     assert not reloaded.points_completed and not reloaded.aligned
     assert reloaded.point_count == 0

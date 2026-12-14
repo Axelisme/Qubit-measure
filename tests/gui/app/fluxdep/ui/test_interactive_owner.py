@@ -48,7 +48,7 @@ def test_local_reopens_completed_point_picker_and_gui_uses_same_session(
 
     ctrl, window = composition
     path = spectrum_hdf5[0] if spec_type == "OneTone" else twotone_hdf5
-    name = ctrl.load_spectrum(path, spec_type=spec_type)
+    name = ctrl.load_spectrum(path, spec_type, "bias")
     ctrl.set_active_spectrum(name)
     ctrl.set_alignment(name, 0.0, 1.0)
     ctrl.set_points(name, np.array([0.0]), np.array([5.0]))
@@ -82,7 +82,7 @@ def test_production_twotone_preview_and_finish_advance_stage(composition, twoton
     )
 
     ctrl, window = composition
-    name = ctrl.load_spectrum(twotone_hdf5, spec_type="TwoTone")
+    name = ctrl.load_spectrum(twotone_hdf5, "TwoTone", "bias")
     ctrl.set_active_spectrum(name)
     ctrl.set_alignment(name, 0.0, 1.0)
     context = ctrl.interactive.current_twotone_pick()
@@ -105,7 +105,7 @@ def test_shown_twotone_pages_background_edit_and_finish(
     composition, twotone_hdf5: Path, tmp_path: Path
 ) -> None:
     ctrl, window = composition
-    name = ctrl.load_spectrum(twotone_hdf5, spec_type="TwoTone")
+    name = ctrl.load_spectrum(twotone_hdf5, "TwoTone", "bias")
     ctrl.set_active_spectrum(name)
     ctrl.set_alignment(name, 0.0, 1.0)
     window.resize(1240, 760)
@@ -225,7 +225,7 @@ def detection_host(
     qapp, twotone_controller: Controller, twotone_hdf5: str
 ) -> Iterator[tuple[ComponentDriver, str]]:
     ctrl = twotone_controller
-    ctrl.load_spectrum(twotone_hdf5, spec_type="TwoTone")
+    ctrl.load_spectrum(twotone_hdf5, "TwoTone", "bias")
     other = "/".join(Path(twotone_hdf5).parts[-2:])
     ctrl.set_active_spectrum("two")
     window = MainWindow(ctrl)
@@ -279,7 +279,7 @@ def test_production_background_delivery_and_gui_finish_publish_same_session(
     composition, spectrum_hdf5, qapp
 ):
     ctrl, window = composition
-    name = ctrl.load_spectrum(spectrum_hdf5[0], spec_type="OneTone")
+    name = ctrl.load_spectrum(spectrum_hdf5[0], "OneTone", "bias")
     window.show()
     driver = ComponentDriver(window)
     # Selecting the spectrum shows its preview; Align opens the line picker.

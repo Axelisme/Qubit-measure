@@ -31,7 +31,7 @@ def test_load_onetone_publishes_realpath_identity(
     ctrl = Controller(state, bus)
     ctrl.load_fit_inputs("fit.json")
 
-    assert ctrl.load_onetone(str(alias)) == str(source.resolve())
+    assert ctrl.load_onetone(str(alias), "bias") == str(source.resolve())
     assert state.onetone is not None
     assert state.onetone.name == str(source.resolve())
     assert [event.name for event in loaded] == [str(source.resolve())]
@@ -57,7 +57,7 @@ def test_full_pipeline(analysis_target, onetone_hdf5):
     assert "FitInputsLoadedPayload" in events
 
     # 2. load onetone
-    ctrl.load_onetone(onetone_path)
+    ctrl.load_onetone(onetone_path, "bias")
     assert state.onetone is not None
     assert "OnetoneLoadedPayload" in events
 
@@ -92,7 +92,7 @@ def test_predict_flux_axis_updates_when_preprocess_changes(
     state = DispersiveState(analysis_target)
     ctrl = Controller(state)
     ctrl.load_fit_inputs("fit.json")
-    ctrl.load_onetone(onetone_path)
+    ctrl.load_onetone(onetone_path, "bias")
     result = ctrl.preprocess()
     np.testing.assert_array_equal(ctrl.predict_flux_axis(), result.sp_fluxs)
 

@@ -724,7 +724,7 @@ def test_filter_skips_completed_empty_spectra(qapp, spectrum_hdf5, usable):
 
     filepath, *_ = spectrum_hdf5
     ctrl = Controller(FluxDepState())
-    name = ctrl.load_spectrum(filepath, "OneTone")
+    name = ctrl.load_spectrum(filepath, "OneTone", "bias")
     ctrl.set_alignment(name, 0.0, 1.0)
     ctrl.set_points(name, np.empty(0), np.empty(0))
     if usable:

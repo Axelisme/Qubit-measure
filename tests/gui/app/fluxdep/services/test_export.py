@@ -31,7 +31,7 @@ def test_export_empty_raises(tmp_path):
 def test_export_roundtrips_via_load_spectrums(spectrum_hdf5, tmp_path):
     filepath, *_ = spectrum_hdf5
     st = FluxDepState()
-    name = LoadService(st).load_spectrum(filepath, spec_type="OneTone")
+    name = LoadService(st).load_spectrum(filepath, "OneTone", "bias")
     AlignmentService(st).set_alignment(name, flux_half=0.0, flux_int=1.0)
     PointsService(st).set_points(name, np.array([0.0, 2.0]), np.array([5.0, 5.5]))
 
@@ -45,7 +45,7 @@ def test_export_roundtrips_via_load_spectrums(spectrum_hdf5, tmp_path):
     result = loaded["Q1_flux_1.hdf5"]
     assert result["offset"] == 0.5
     assert result["period"] == 2.0
-    assert result["device"] == "unnamed_device"
+    assert result["device"] == "bias"
     assert result["unit"] == "native"
     # points round-trip
     np.testing.assert_allclose(result["points"]["freqs"], [5.0, 5.5])
@@ -67,7 +67,7 @@ def test_native_run_groups_survive_checkpoint_restore_and_reexport(tmp_path):
         folder = tmp_path / run
         folder.mkdir()
         path = native_spectrum_file(folder / "data.h5", None)
-        loader.load_spectrum(str(path), kind, selection=selection)
+        loader.load_spectrum(str(path), kind, "bias", selection=selection)
 
     output = ExportService(state).export_spectrums(str(tmp_path / "checkpoint.h5"))
     groups = load_spectrums(output)
@@ -93,7 +93,7 @@ def test_export_rejects_each_colliding_group_before_writing(tmp_path):
             folder.mkdir(parents=True)
             path = native_spectrum_file(folder / "data.h5", None)
             identities.append(
-                loader.load_spectrum(str(path), "OneTone", selection=selection)
+                loader.load_spectrum(str(path), "OneTone", "bias", selection=selection)
             )
 
     output = tmp_path / "conflict.h5"
@@ -113,7 +113,7 @@ def test_export_rejects_data_h5_without_a_named_parent_before_writing(
 ):
     filepath, *_ = spectrum_hdf5
     state = FluxDepState()
-    identity = LoadService(state).load_spectrum(filepath, "OneTone")
+    identity = LoadService(state).load_spectrum(filepath, "OneTone", "bias")
     state.put_spectrum(replace(state.get_spectrum(identity), name="/data.h5"))
     output = tmp_path / "invalid.h5"
 

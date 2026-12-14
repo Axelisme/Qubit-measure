@@ -13,7 +13,7 @@ from zcu_tools.simulate import value2flux
 def _loaded(spectrum_hdf5) -> tuple[FluxDepState, str]:
     filepath, *_ = spectrum_hdf5
     st = FluxDepState()
-    name = LoadService(st).load_spectrum(filepath, spec_type="OneTone")
+    name = LoadService(st).load_spectrum(filepath, "OneTone", "bias")
     return st, name
 
 

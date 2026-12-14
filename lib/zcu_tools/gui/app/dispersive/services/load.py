@@ -3,7 +3,7 @@
 Native arrays share analysis.fluxdep's explicit projection. Snapshot metadata
 comes from the same Container and scalar values from the device owner. Labber
 and historical native inputs without snapshots require exactly one predictor
-device, retaining unnamed_device as source identity. Frequencies use GHz.
+device. The caller names the scanned device for either format. Frequencies use GHz.
 """
 
 from __future__ import annotations
@@ -31,8 +31,6 @@ from zcu_tools.gui.app.dispersive.state import DispersiveState, OnetoneEntry
 def _other_device_values(
     frame: FluxFrame, snapshot: Mapping[str, Mapping[str, object]], device: str
 ) -> dict[str, float]:
-    if device not in frame.devices:
-        raise ValueError(f"Source device {device!r} is not in predictor flux frame")
     scalars = snapshot_scalar_values(
         snapshot, [name for name in frame.devices if name != device]
     )
@@ -52,19 +50,22 @@ class LoadService:
     def load_onetone(
         self,
         filepath: str,
+        device: str,
         *,
         transpose_axes: bool = False,
         selection: NativeSpectrumSelection | None = None,
     ) -> str:
         """Read the source, project device values to Phi0, and return its realpath.
 
-        Requires loaded predictor inputs. Native selection explicitly names the
-        variable/device axis/instrument; transpose applies only to Labber. Native
-        metadata is decoded from the same Container. Only other predictor devices
-        use snapshot scalars; missing names contribute zero. No snapshot requires
-        exactly one predictor device and retains unnamed_device source identity.
-        Invalid selection, metadata, Labber grid or used scalars raise
-        ValueError without changing state. I/O errors propagate. No component or live device is read.
+        Requires loaded predictor inputs. The stripped device name must occur
+        in the predictor. Native selection names the variable and device axis;
+        transpose applies only to Labber. Native metadata is read from the same
+        Container. Only other predictor devices use snapshot scalars; missing
+        names contribute zero. A source without a snapshot requires exactly
+        one predictor device. The native axis and any used snapshot scalars
+        must match predictor units; Labber axes are not checked.
+        Invalid choices, metadata, projections or used scalars raise ValueError
+        without changing state. I/O errors propagate. No component is read.
         """
         inputs = self._state.fit_inputs
         if inputs is None:
@@ -72,23 +73,21 @@ class LoadService:
                 "load the fluxonium fit inputs before a one-tone spectrum"
             )
         frame = inputs.flux.to_frame()
+        device = device.strip()
+        if device not in frame.devices:
+            raise ValueError(
+                f"Source device {device!r} is not in predictor flux frame; "
+                f"available devices: {list(frame.devices)}"
+            )
         name = os.path.realpath(filepath)
         source = read_spectrum_source(name)
         snapshot = None
-        device = "unnamed_device"
         if isinstance(source, Container):
             if selection is None:
-                raise ValueError(
-                    "Native input requires variable, device_axis and device"
-                )
+                raise ValueError("Native input requires variable and device_axis")
             projected = project_native_spectrum(
                 source, variable=selection.variable, device_axis=selection.device_axis
             )
-            device = selection.device
-            if device not in frame.devices and device != "unnamed_device":
-                raise ValueError(
-                    f"Source device {device!r} is not in predictor flux frame"
-                )
             if "metadata" in source.docs:
                 snapshot = metadata_from_container(source).device_snapshot
         else:
@@ -98,30 +97,22 @@ class LoadService:
                 raise ValueError(f"{name!r} is not a 2D spectrum: {error}") from error
         unit = projected.unit
 
-        values: dict[str, float] = {}
-        if snapshot is None:
-            if len(frame.devices) != 1:
-                raise ValueError(
-                    "No device snapshot: predictor must have exactly one device; "
-                    f"found {list(frame.devices)}"
-                )
-            scanned_device = next(iter(frame.devices))
-            device = "unnamed_device"
-        else:
-            scanned_device = device
-            values = _other_device_values(frame, snapshot, scanned_device)
-
-        if isinstance(source, Container) and unit != frame.devices[scanned_device].unit:
+        if snapshot is None and len(frame.devices) != 1:
             raise ValueError(
-                f"Device {scanned_device!r} axis unit {unit!r} does not match "
-                f"predictor unit {frame.devices[scanned_device].unit!r}"
+                "No device snapshot: predictor must have exactly one device; "
+                f"found {list(frame.devices)}"
             )
+        if isinstance(source, Container):
+            require_matching_device_unit(device, unit, frame.devices[device].unit)
+        values = (
+            {} if snapshot is None else _other_device_values(frame, snapshot, device)
+        )
         dev_values, freqs, signals2d = format_rawdata(
             projected.dev_values, projected.freqs_mhz * 1e6, projected.signals
         )
         fluxs = np.array(
             [
-                flux_from_device_values(frame, {**values, scanned_device: float(value)})
+                flux_from_device_values(frame, {**values, device: float(value)})
                 for value in dev_values
             ]
         )

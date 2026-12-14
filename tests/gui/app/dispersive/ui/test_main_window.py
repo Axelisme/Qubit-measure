@@ -39,7 +39,9 @@ def folder_with_one_tones_and_predictor(analysis_target, tmp_path) -> Path:
         predictor_path,
         replace(
             load_predictor_file(predictor_path),
-            flux=PredictorFlux(1.25, {"bias": -0.002}, {"bias": "A"}),
+            flux=PredictorFlux(
+                1.25, {"bias": -0.002, "coil": 0.01}, {"bias": "A", "coil": "A"}
+            ),
         ),
     )
     runs = tmp_path / "runs"
@@ -68,6 +70,20 @@ def _select_predictor(driver: ComponentDriver, evidence: Path) -> None:
     driver.click("Load predictor…")
     if failures:
         raise failures[0]
+
+
+def _choose_onetone_device(dialog: ComponentDriver, evidence: Path) -> None:
+    assert dialog.observe(object_name="native_device").text == "bias"
+    dialog.enter_text(value="unknown", object_name="load.device.text", commit=False)
+    assert not dialog.observe("OK").enabled
+    assert (
+        "predictor: bias, coil" in dialog.observe(object_name="native_input_error").text
+    )
+    dialog.screenshot(evidence / "06a-unknown-device.png")
+    dialog.choose_option(value="coil", object_name="native_device")
+    assert dialog.observe(object_name="native_device").text == "coil"
+    assert dialog.observe("OK").enabled
+    dialog.screenshot(evidence / "06b-predictor-device.png")
 
 
 def test_predictor_and_folder_resume_are_driven_through_visible_controls(
@@ -101,7 +117,7 @@ def test_predictor_and_folder_resume_are_driven_through_visible_controls(
         dialog.screenshot(evidence / "06-first-one-tone.png")
         assert dialog.observe(object_name="load.position").text == "2 / 4"
         assert "OneTone/flux" in dialog.observe(object_name="load.info").text
-        assert dialog.observe(object_name="native_device").text == "bias"
+        _choose_onetone_device(dialog, evidence)
         dialog.click("OK")
         driver.screenshot(evidence / "07-source-loaded.png")
         loaded = driver.observe("Loaded: b-one/data.h5")
