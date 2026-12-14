@@ -31,7 +31,7 @@ creates its entry, first point and tab without a separate entry CLI or setup RPC
 
 ## 固定工具與 RPC
 
-`mcp_servers/measure.py` 把使用者的 `RecipeDeclaration` 清單注入 session 與 `assembly.py`。`@recipe(name, description)` 從 async 函式的 inputs model 產生 MCP JSON schema，工具表拒絕不一致的注入及重名。Framework 不反向 import 使用者 recipes，也不從 GUI catalog 產生 tools。共用工具為 `connect`、`status`、`wait`、`cancel`、`rpc_list`、`rpc_describe`、`rpc_call`、`tab_analyze`、`tab_interact`、`tab_close`、`answer_and_wait`、`apply_writeback`、`device_setup`、`recipe_guide` 與 `dialog_screenshot`。
+`mcp_servers/measure.py` 把使用者的 `RecipeDeclaration` 清單注入 session 與 `assembly.py`。`@recipe(name, description)` 從 async 函式的 inputs model 產生 MCP JSON schema，工具表拒絕不一致的注入及重名。Framework 不反向 import 使用者 recipes，也不從 GUI catalog 產生 tools。共用工具為 `connect`、`status`、`wait`、`cancel`、`rpc_list`、`rpc_describe`、`rpc_call`、`tab_analyze`、`tab_interact`、`tab_close`、`answer_and_wait`、`apply_writeback`、`device_setup`、`recipe_guide`、`dialog_screenshot`、`draft_read`、`draft_describe` 與 `draft_edit`。
 
 Server instructions 保留入口索引與共用 execution 生命週期，recipe description 只寫該 recipe 的用途。
 Tool description 與 schema 說明參數、回覆與錯誤，第一句寫用途與搜尋關鍵字。
@@ -177,6 +177,17 @@ filename 與 inline params 必須恰一個非 null。省略與 null 都視為未
 Raw RPC 不提供高層工具的結果聚合或 PNG 解碼。例如 `device.setup` 回傳 handle，caller 用 `wait(op)` 等待後再讀 `device.snapshot`。`tab.save_data` 與 `tab.save_artifacts` 同步返回當次完整 Save report，不回 Save handle。Report 的 run_id 沿用 Run 時產生的同一個 ID，即使全部輸出失敗也不為 null。Caller 用各路徑的 status 與 error 判斷保存成功，不以 run_id 是否存在判斷。Report 保留全部 members，不用 await 或再次讀 snapshot。Readonly snapshot 的 confirmed run_id 仍只表示已有持久輸出成功。
 
 ## Tab cfg 協定
+
+固定工具 `draft_read`、`draft_describe`、`draft_edit` 接受 `target={"kind":"tab","tab_id":"t3"}`。
+每次呼叫原樣轉送一個 GUI RPC，不補參數、不重試。此版本尚不支援 `workflow` 與 `writeback` 目標。
+
+- `draft_read(target, path=[])` 回傳指定子樹的 `input`、普通葉值與 Run readiness 錯誤。省略 `path` 讀根。每次都附整表的逐 tone 診斷。
+- `draft_describe(target, path)` 回傳指定欄位與直接子欄位的選項、指令與唯讀標記。同次讀取也回傳原始輸入是否存在、值的狀態、局部錯誤與來源。
+- `draft_edit(target, ops)` 依序處理 `{path,value}`、`{path,select}` 或 `{path,command}`。選擇分支請用 `select` 或 `command`，不要直接寫值。例：先對 `["pulse"]` 執行 `to_inline`，再寫 `["pulse","gain"]`。路徑或結構錯誤會標明失敗的操作，不安裝任何前綴。一般無效值仍可保留，並與整表 readiness 錯誤一起回傳。只有 holder 可編輯；observer 與 busy tab 仍可讀取。
+
+`input` 不含生成的包裝層。引用是 library key 字串；inline 是包含 `type` 或 `style` 的 Spec 內容。
+葉值、錯誤與診斷的路徑皆從根開始。欄位路徑可直接用於下一個請求；普通 mapping 或純量清單內的錯誤路徑只指示驗證位置，請求或取代時用整個欄位的路徑。
+用路徑索引子樹輸入時，先去掉回覆 `path` 的前綴；診斷則索引根輸入。
 
 Agent 用 logical path 操作 tab。先用 `tab.read_recipe_field(path=[])` 讀根，再用回覆的子欄位路徑逐層查詢。
 路徑是欄位名字串與原始清單整數索引，例如 `["tones", 2, "drive", "gain"]`。

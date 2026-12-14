@@ -328,6 +328,7 @@ This advances `GUI_VERSION` to 180.
 Wire version 148 removes `registered` from [`results.list` runs](#saved-results)
 and uses `data.h5` metadata for identity and start time. It advances
 `GUI_VERSION` to 181.
+Wire version 149 adds the [draft RPCs](#草稿讀寫) and advances `GUI_VERSION` to 182.
 MCP imports `WIRE_VERSION` from
 [`wire_version.py`](wire_version.py) and rejects a GUI with a different wire version.
 
@@ -371,6 +372,22 @@ Description 的 commands 列出 name、label、target 與 inputs。Sweep 指令�
 
 `tab.describe_cfg`、`tab.edit_cfg`、`tab.run_cfg_command` 仍可在 GUI 內部 dispatch，不出現在 agent 的 catalog，`rpc_call` 不接受這三個方法。
 `tab.get_cfg` 保留公開，提供 canonical 路徑與完整診斷。`tab.reset_cfg` 與 `tab.refresh_sources` 保留 authored input，values 與 errors 改用 logical 路徑。
+
+## 草稿讀寫
+
+`draft.read`、`draft.describe` 與 `draft.edit` 目前只接收 `target={"kind":"tab","tab_id":"t3"}`。
+其他 target kind 經欄位驗證後回 `invalid_params`。路徑由欄位名字串與 model-list 的原始整數索引組成，不解析字串內的點。普通 mapping 與純量清單視為整個欄位；不能請求其內部鍵或位置。
+
+- `draft.read` 省略 `path` 或傳 `[]` 讀根。回覆指定子樹的 `input`、普通葉值 `values`、與 Run admission 相同的 `errors`，以及整表的 `diagnostics`。
+- `draft.describe` 必須傳 `path`。回覆 `target` 與 `children` 的單層描述，以及同次讀取的 `input_present`、`input`、`value`、`value_status`、局部 `errors`、`selector`、`source`、`readonly`。`readonly` 涵蓋引用祖先與欄位宣告的限制。
+- `draft.edit` 必須傳 `ops`。每筆只接受 `value`、`select`、`command` 其中一個，與 `path` 一起送。分支欄位用 `select` 或 `command`。操作依序解析；單筆拒絕回 `ops[i]` 與請求路徑，不安裝整批。一般無效值仍會安裝。回覆 `{changed, errors}`，錯誤與根讀取相同。草稿有變更才切到該 tab 的 Run pane。
+
+讀取允許 observer 與 busy，不切焦點、不重抓來源。編輯仍須通過 holder、busy、資源存活與通知重入檢查。
+路徑錯誤回 `invalid_params`，reason 為 `form_path`，`data.form_path` 保留請求路徑。
+
+`input` 將引用投影成 library key，將 inline 投影成含自身標籤的 Spec 內容，不保留生成的 wrapper。
+所有列的路徑都從根開始。用子樹回覆索引 `input` 時，先去掉回覆的 `path` 前綴。
+`diagnostics` 始終索引整表的根輸入。普通 mapping 或純量清單內部的錯誤路徑只標出驗證位置；請求時用該欄位的路徑。缺值或引用後代的路徑可能無法走到底。
 
 ## Recipe 欄位
 

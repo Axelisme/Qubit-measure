@@ -10,7 +10,7 @@ from pydantic import JsonValue, TypeAdapter
 from zcu_tools.cfg_model import ConfigBase
 from zcu_tools.gui.app.measure.services.tab_form import TabFormResource
 from zcu_tools.gui.form import FormErrors, FormPath, FormPreview, FormWritePath
-from zcu_tools.gui.form_adapter import FieldDiagnostic
+from zcu_tools.gui.form_adapter import FieldDiagnostic, authored_view
 from zcu_tools.gui.remote.errors import ErrorCode, RemoteError
 from zcu_tools.gui.session.library_entry import (
     LibraryEntryInvalid,
@@ -18,7 +18,13 @@ from zcu_tools.gui.session.library_entry import (
     WaveformEntryForm,
 )
 
-from .form_description import RecipeFieldObservation, recipe_field_wire
+from .form_description import (
+    FormDescriptionWire,
+    RecipeFieldObservation,
+    RecipeSelectorWire,
+    RecipeSourceWire,
+    recipe_field_wire,
+)
 from .form_errors import FormError
 from .handlers._wire_values import context_wire_value
 
@@ -44,8 +50,23 @@ class FormObservation(TypedDict):
     diagnostics: NotRequired[list[FieldDiagnosticWire]]
 
 
+class DraftObservation(TypedDict):
+    """Tab draft slice with absolute logical paths and whole-tab diagnostics.
+
+    path identifies the requested subtree; input is its authored JSON, without
+    generated wrappers, or None if absent. values lists ordinary preview
+    leaves and errors lists readiness failures within that subtree.
+    """
+
+    path: list[str | int]
+    input: JsonValue
+    values: list[FormWrite]
+    errors: list[FormError]
+    diagnostics: list[FieldDiagnosticWire]
+
+
 class FieldDiagnosticWire(TypedDict):
-    """Canonical field error/seed facts; name/index identify the original element.
+    """Field error/seed facts; name/index identify the original element.
 
     message is None without a current error; seed_source identifies the original
     expression/key or author formula. seed_status is Open/Reset availability,
@@ -121,6 +142,89 @@ def observe_form(resource: TabFormResource) -> FormObservation:
     )
     observed["diagnostics"] = diagnostic_rows(resource.diagnostics())
     return observed
+
+
+def observe_draft(resource: TabFormResource, path: FormWritePath) -> DraftObservation:
+    """Project a logical subtree from the current fixed-source tab draft.
+
+    path uses field names and original integer indexes; () reads the root.
+    Validation/source failures from the field or resource propagate. Missing
+    authored input is null; all row paths stay absolute. No state is changed.
+    """
+    if path:
+        resource.read_recipe_field(path)
+    draft = resource.draft_snapshot()
+    size = len(path)
+    return {
+        "path": list(path),
+        "input": _authored_at(draft.input, path),
+        "values": [
+            {"path": list(leaf), "value": context_wire_value(value)}
+            for leaf, value in draft.values.items()
+            if leaf[:size] == path
+        ],
+        "errors": [
+            {"path": list(leaf), "message": message}
+            for leaf, message in (draft.errors.messages.items() if draft.errors else ())
+            if leaf[:size] == path
+        ],
+        "diagnostics": diagnostic_rows(draft.diagnostics),
+    }
+
+
+class DraftDescription(FormDescriptionWire):
+    """One active logical layer plus same-turn tab observations.
+
+    input_present distinguishes missing input from null; input omits generated
+    wrappers. value is the ordinary observation, with value_status reporting
+    whether it is available, missing or unavailable. errors are local Form
+    errors. selector describes the target, source the nearest captured ref;
+    either is None if absent. readonly includes refs and declaration locks.
+    """
+
+    input_present: bool
+    input: JsonValue
+    value: JsonValue
+    value_status: Literal["available", "missing", "unavailable"]
+    errors: list[FormError]
+    selector: RecipeSelectorWire | None
+    source: RecipeSourceWire | None
+    readonly: bool
+
+
+def describe_draft(resource: TabFormResource, path: FormWritePath) -> DraftDescription:
+    """Observe one logical field, using the tab's current input and fixed sources.
+
+    () describes the root. Readonly includes ref ancestry, fixed value,
+    fixed selection, and declared readonly. Invalid paths/source/lifetime
+    errors propagate; no capture, lowering or installation occurs.
+    """
+    field = resource.read_recipe_field(path)
+    wire = recipe_field_wire(field)
+    info = field.description.target
+    return {
+        **wire["description"],
+        "input_present": field.input_present,
+        "input": _authored_at(authored_view(resource.input, resource.env), path),
+        "value": wire["value"],
+        "value_status": wire["value_status"],
+        "errors": wire["errors"],
+        "selector": wire["selector"],
+        "source": wire["source"],
+        "readonly": field.readonly
+        or (info is not None and (info.readonly or info.fixed or info.selection_fixed)),
+    }
+
+
+def _authored_at(raw: JsonValue, path: FormWritePath) -> JsonValue:
+    for part in path:
+        if isinstance(raw, dict) and isinstance(part, str):
+            raw = raw.get(part)
+        elif isinstance(raw, list) and isinstance(part, int) and 0 <= part < len(raw):
+            raw = raw[part]
+        else:
+            return None
+    return raw
 
 
 def observe_recipe_form(resource: TabFormResource) -> FormObservation:

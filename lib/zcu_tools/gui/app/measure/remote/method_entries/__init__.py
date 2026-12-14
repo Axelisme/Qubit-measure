@@ -7,6 +7,7 @@ from .analysis import METHODS as ANALYSIS_METHODS
 from .catalog import METHODS as CATALOG_METHODS
 from .connection_device import METHODS as CONNECTION_DEVICE_METHODS
 from .context import METHODS as CONTEXT_METHODS
+from .draft import METHODS as DRAFT_METHODS
 from .operation import METHODS as OPERATION_METHODS
 from .point import METHODS as POINT_METHODS
 from .predictor import METHODS as PREDICTOR_METHODS
@@ -21,6 +22,7 @@ from .writeback import METHODS as WRITEBACK_METHODS
 METHOD_ENTRIES: tuple[RemoteMethodEntry, ...] = (
     *CATALOG_METHODS,
     *TAB_METHODS,
+    *DRAFT_METHODS,
     *RUN_SAVE_METHODS,
     *RESULTS_METHODS,
     *ANALYSIS_METHODS,

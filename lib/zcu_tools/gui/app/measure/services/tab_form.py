@@ -6,7 +6,7 @@ import json
 from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from logging import getLogger
 from typing import Literal
 
@@ -28,9 +28,11 @@ from zcu_tools.gui.form import (
     FormPath,
     FormPreview,
     FormState,
+    FormValue,
     FormWritePath,
 )
 from zcu_tools.gui.form_adapter import (
+    DraftOp,
     ElementsObservation,
     FieldDiagnostic,
     Form,
@@ -39,6 +41,8 @@ from zcu_tools.gui.form_adapter import (
     LogicalEditCandidate,
     LogicalFieldObservation,
     ModuleValues,
+    authored_view,
+    prepare_ops,
 )
 
 from .tab_input import TabInput
@@ -71,6 +75,21 @@ class AcceptedFormConfig:
     cfg: ConfigBase
     values: dict[str, ExperimentCfgValue]
     source_basis: SourceBasis
+
+
+@dataclass(frozen=True)
+class TabDraftSnapshot:
+    """Detached tab draft with absolute logical paths and fixed-source facts.
+
+    input is the full authored JSON without generated wrappers. values maps
+    currently available ordinary leaves. errors contains complete readiness
+    errors (None if ready). diagnostics includes whole-form seed/error facts.
+    """
+
+    input: JsonValue
+    values: Mapping[FormWritePath, FormValue]
+    errors: FormErrors | None
+    diagnostics: tuple[FieldDiagnostic, ...]
 
 
 @dataclass(frozen=True)
@@ -340,6 +359,18 @@ class TabFormResource:
         self._require_open()
         return self._form.read_logical_field(self._state.input, path, self._sources.env)
 
+    def apply_draft_ops(self, ops: Sequence[DraftOp]) -> bool:
+        """Apply ordered logical draft ops in one guarded mutation.
+
+        Each op sees the preceding candidate. Any path, source, structure or
+        field-guard refusal discards the whole candidate. Ordinary invalid
+        values remain authored. Return True and publish once only if input
+        changed. Busy, retired, or reentrant mutations reject even empty ops.
+        """
+        with self._mutation():
+            candidate = prepare_ops(self._state.input, ops, self._sources.env)
+            return self._install_recipe_candidate(candidate)
+
     def edit_recipe_fields(
         self, edits: Sequence[LogicalEdit], *, require_valid: bool = False
     ) -> bool | FormErrors:
@@ -455,6 +486,29 @@ class TabFormResource:
             self._state.input,
             result if isinstance(result, FormErrors) else None,
             self._sources.env,
+        )
+
+    def draft_snapshot(self) -> TabDraftSnapshot:
+        """Observe the full logical draft and readiness using the current capture.
+
+        Reads are allowed while busy and never recapture, install or publish.
+        Revoked resources raise RESOURCE_GONE. Author failures propagate.
+        """
+        result = self.result()
+        errors = result if isinstance(result, FormErrors) else None
+        input = self._state.input
+        env = self._sources.env
+        diagnostics = self._form.diagnostics(input, env, errors)
+        return TabDraftSnapshot(
+            authored_view(input, env),
+            self._form.logical_paths(input, self.preview().values, env),
+            self._form.logical_errors(input, errors, env),
+            tuple(
+                replace(row, path=path)
+                for path, row in self._form.logical_paths(
+                    input, {row.path: row for row in diagnostics}, env
+                ).items()
+            ),
         )
 
     def recipe_preview(self) -> FormPreview:
