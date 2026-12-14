@@ -276,6 +276,7 @@ def test_ftf_builder_groups_transfer_coherence_during_a_drive(
         evolution.FluxSchedule(np.arange(2), np.zeros(1), np.zeros((1, 3), dtype=int)),
         duration,
         segment_boundaries=((1.35,),),
+        start_ns=np.zeros(1),
         initial_densities=initial[None, :, :],
     )
     if family == "flux_dop853":
