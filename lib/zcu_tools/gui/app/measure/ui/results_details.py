@@ -59,7 +59,6 @@ class ResultsDetailsTree(QTreeWidget):
                 "experiment": run.experiment,
                 "run": run.run_path.name,
                 "time": run.at,
-                "registration": "Registered" if run.registered else "Unregistered",
                 "roles": roles,
                 "issues": list(run.issues),
             }

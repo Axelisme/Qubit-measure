@@ -129,7 +129,7 @@ uv run --directory . --no-sync -- python scripts/sync_data.py status --json
 
 To move old checkout data, back it up and close the GUI and other tools that use it. Inspect the corresponding LabData prefix for name collisions, move `result/` and `Database/` yourself, then run `link`. Neither `setup` nor `link` moves old data.
 
-Measure's [Results Browser](adr/0067-gui-application.md#results-browser-唯讀檢視) can follow the checkout data links without `--project-root`. If the `Database` link changes or becomes a regular file after indexing, the old index refuses to read files or open analysis tabs. Restart Measure GUI when it says "Restart Measure GUI". Closing and reopening Results Browser does not rebuild its index. If it reports an invalid `Database` link, make sure the target is a readable directory before you restart. If only `result` is unavailable, Database runs remain visible but the ledger cannot open. If no runs are available, the browser reports "Cannot index: result".
+Measure's [Results Browser](adr/0067-gui-application.md#results-browser-唯讀檢視) follows the checkout's `Database` link without `--project-root`. It does not use the `result` link. If the `Database` link changes or becomes a regular file after indexing, the old index refuses to read files or open analysis tabs. Restart Measure GUI when it says "Restart Measure GUI". Closing and reopening Results Browser does not rebuild its index. If it reports an invalid `Database` link, make sure the target is a readable directory before you restart.
 
 Use `sources` to list cloud prefixes that directly contain `result/` or `Database/`. After download, open the physical prefix directory on the reviewing computer as `--project-root`. Do not pass LabData itself or the `Database/` directory:
 

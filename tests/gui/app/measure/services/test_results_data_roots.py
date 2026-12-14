@@ -1,4 +1,4 @@
-"""Observable failures when binding Database and result roots."""
+"""Observable failures when binding the Results index Database."""
 
 from pathlib import Path
 from stat import S_IMODE
@@ -7,25 +7,6 @@ import pytest
 from zcu_tools.gui.app.measure.services.results_index import scan_results
 
 from tests.gui.app.measure._directory_link import link_directory
-
-
-def test_broken_result_root_is_reported_when_database_has_no_runs(
-    tmp_path: Path,
-) -> None:
-    (tmp_path / "Database/alpha/runs").mkdir(parents=True)
-    root = tmp_path / "result"
-    target = tmp_path / "target"
-    target.mkdir()
-    link_directory(root, target)
-    target.rmdir()
-
-    index = scan_results(tmp_path)
-
-    assert not index.runs
-    [issue] = index.issues
-    assert issue.entry is None
-    assert issue.path == root
-    assert "directory target" in issue.reason
 
 
 def _deny_directory_listing(root: Path, request: pytest.FixtureRequest) -> str:
@@ -42,15 +23,12 @@ def _deny_directory_listing(root: Path, request: pytest.FixtureRequest) -> str:
     pytest.skip("the test process can still list the directory after chmod")
 
 
-@pytest.mark.parametrize("name", ["Database", "result"])
 @pytest.mark.parametrize("fault", ["missing", "dangling", "file", "unreadable"])
 def test_data_root_faults_are_distinct_from_missing_roots(
-    tmp_path: Path, request: pytest.FixtureRequest, name: str, fault: str
+    tmp_path: Path, request: pytest.FixtureRequest, fault: str
 ) -> None:
     denied_reason = ""
-    if name == "result":
-        (tmp_path / "Database/alpha/runs/one").mkdir(parents=True)
-    root = tmp_path / name
+    root = tmp_path / "Database"
     if fault == "dangling":
         target = tmp_path / "target"
         target.mkdir()
@@ -64,16 +42,9 @@ def test_data_root_faults_are_distinct_from_missing_roots(
 
     # A scoped scan must not turn an inaccessible directory into an empty one.
     index = scan_results(tmp_path, entries=("alpha",))
-    if name == "Database":
-        assert not index.runs
-        reasons = [issue.reason for issue in index.issues]
-        assert all(issue.entry is None and issue.path == root for issue in index.issues)
-    else:
-        assert not index.issues
-        run = index.get_run("alpha/one")
-        assert not run.registered
-        reasons = list(run.issues)
-        assert all(str(root) in reason for reason in reasons)
+    assert not index.runs
+    reasons = [issue.reason for issue in index.issues]
+    assert all(issue.entry is None and issue.path == root for issue in index.issues)
     if fault == "missing":
         assert not reasons
         assert not root.exists()

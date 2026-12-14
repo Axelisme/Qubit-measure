@@ -19,15 +19,13 @@ UI 與 remote 經 Controller／control facets 呼叫這些 owners，不各自建
 | `results_index.py`、`results_comparison.py` | 唯讀索引保存成果，將已存 summary 投影為比較列，不重新分析。 |
 | `results_index_owner.py` | 為瀏覽器啟動一次背景索引，在 owner thread 交付每個 entry。 |
 
-Results index 隔離各 entry 的 global／ledger 與 run 成員讀取錯誤，保留其他成果。
+Results index 只讀 Database run 的原生檔。身分、角色與開始時間取自 `data.h5` metadata。
+Run 檔案的讀取錯誤留在 `ResultRun.issues`，不影響其他成果。
+無法安全列舉的 Database 項目以 `ResultsIndex.issues` 回報 entry、路徑與原因，不偽造 run。
+不跟隨超出索引範圍的 symlink。
 進度計入空目錄和有診斷的 entry，不計入 Database 下的普通檔案或不存在的指定名稱。
 ResultsIndexOwner 借用既有 executor 與 owner scheduler。索引不取得 operation handle 或 hardware lease。
 Controller 關閉時發出合作取消，再等背景工作與交付結束。掃描在每筆 run 之間檢查取消，不中斷已開始的檔案 I/O。
-Ledger 讀取使用 resources 的無 lock typed partial snapshot，只消費 acquired 身分／時間與 saved 成功路徑。未用的歷史 payload 或 attachment reference 不影響登錄；實際使用的壞值仍診斷並沿既有 entry 層級隔離。
-沒有對應 Result entry 的 Database run 仍可瀏覽。無法安全列舉的 Database 項目
-以 `ResultsIndex.issues` 回報 entry、路徑與原因，不偽造 run。若已綁定 Database
-卻沒有 run 可承載失效的 `result` 診斷，索引只回報一次 `result` 根問題。
-有 run 時仍由 `ResultRun.issues` 回報。Symlink escape 項目不讀、不跟隨。
 `ResultsIndex` 固定掃描時解析的 `Database`。文件和圖檔讀取、縮圖 stat、Open 的 native path 都重驗設定根與 run 範圍。`checked_data_path` 不讀檔、不做 Load admission。行為見 [ADR-0067〈Results browser 唯讀檢視〉](../../../../../../docs/adr/0067-gui-application.md#results-browser-唯讀檢視)。
 
 `RunService` 在提交 worker 前固定 DocumentSetCapture 的參數快照。Worker 以 RunMetadata 組內容並將 JSON dump 放入 record.metadata，後續切換 point 不改這份分析環境。

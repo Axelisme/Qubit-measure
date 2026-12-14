@@ -218,7 +218,7 @@ def test_global_controller_run_analyze_and_save_preserve_entry_capture(
     assert [event.kind for event in entry.ledger.events()] == ["acquired", "saved"]
     index = controller.query_results()
     assert len(index.runs) == 1
-    assert index.runs[0].point is None and index.runs[0].registered
+    assert index.runs[0].point is None
     assert index.runs[0].run_id == metadata.run_id
 
 
