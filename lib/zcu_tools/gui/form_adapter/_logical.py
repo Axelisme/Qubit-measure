@@ -607,14 +607,14 @@ def _with_input_errors(
     )
 
 
-def _candidate(
-    input: FormInput[FormModel],
+def _candidate[F: FormModel](
+    input: FormInput[F],
     batch: Mapping[FormWritePath, JsonValue],
     env: FormEnv,
     path: FormWritePath,
     index: int | None = None,
     origins: Mapping[FormWritePath, tuple[FormWritePath, int]] | None = None,
-) -> LogicalEditCandidate:
+) -> LogicalEditCandidate[F]:
     try:
         candidate = FormState(input).prepare_write(batch, env)
     except PydanticCustomError as exc:
@@ -629,9 +629,9 @@ def _candidate(
     return LogicalEditCandidate(candidate, not candidate.same_as(input))
 
 
-def prepare_logical_edits(
-    input: FormInput[FormModel], changes: Sequence[LogicalEdit], env: FormEnv
-) -> LogicalEditCandidate:
+def prepare_logical_edits[F: FormModel](
+    input: FormInput[F], changes: Sequence[LogicalEdit], env: FormEnv
+) -> LogicalEditCandidate[F]:
     """Prepare simultaneous authored replacements against the initial structure.
 
     Uses logical paths and the fixed env of any FormInput. Overlap, invalid
@@ -642,20 +642,20 @@ def prepare_logical_edits(
     return _prepare_edits(input, changes, env, explicit_selection=False)
 
 
-def prepare_draft_value(
-    input: FormInput[FormModel], change: LogicalEdit, env: FormEnv
-) -> LogicalEditCandidate:
+def prepare_draft_value[F: FormModel](
+    input: FormInput[F], change: LogicalEdit, env: FormEnv
+) -> LogicalEditCandidate[F]:
     """Prepare one replacement for draft ops, with branch selection forbidden."""
     return _prepare_edits(input, (change,), env, explicit_selection=True)
 
 
-def _prepare_edits(
-    input: FormInput[FormModel],
+def _prepare_edits[F: FormModel](
+    input: FormInput[F],
     changes: Sequence[LogicalEdit],
     env: FormEnv,
     *,
     explicit_selection: bool,
-) -> LogicalEditCandidate:
+) -> LogicalEditCandidate[F]:
     batch: dict[FormWritePath, JsonValue] = {}
     previous: list[FormWritePath] = []
     origins: dict[FormWritePath, tuple[FormWritePath, int]] = {}
@@ -724,14 +724,14 @@ def _prepare_edits(
         ) from exc
 
 
-def select(
-    input: FormInput[FormModel],
+def select[F: FormModel](
+    input: FormInput[F],
     path: FormWritePath,
     env: FormEnv,
     *,
     action: str,
     key: str | None = None,
-) -> LogicalEditCandidate:
+) -> LogicalEditCandidate[F]:
     try:
         position = _resolve(input, path, env, writing=True)
     except FormPathError as exc:
@@ -797,12 +797,12 @@ def select(
     return _candidate(input, {position.target.path: value}, env, path)
 
 
-def prepare_logical_selection(
-    input: FormInput[FormModel],
+def prepare_logical_selection[F: FormModel](
+    input: FormInput[F],
     path: FormWritePath,
     option: str | None,
     env: FormEnv,
-) -> LogicalEditCandidate:
+) -> LogicalEditCandidate[F]:
     """Prepare one selection at an active logical field, using its fixed env.
 
     option is an exact GUI label or captured key. None disables a nullable
@@ -834,9 +834,9 @@ def prepare_logical_selection(
     return LogicalEditCandidate(candidate, not candidate.same_as(input))
 
 
-def prepare_logical_command(
-    input: FormInput[FormModel], path: FormWritePath, name: str, env: FormEnv
-) -> LogicalEditCandidate:
+def prepare_logical_command[F: FormModel](
+    input: FormInput[F], path: FormWritePath, name: str, env: FormEnv
+) -> LogicalEditCandidate[F]:
     """Prepare one active command by name at a logical path in the fixed env.
 
     For example, to_inline copies a captured Spec without materializing it and
@@ -846,14 +846,14 @@ def prepare_logical_command(
     return command(input, path, name, env)
 
 
-def command(
-    input: FormInput[FormModel],
+def command[F: FormModel](
+    input: FormInput[F],
     path: FormWritePath,
     name: str,
     env: FormEnv,
     *,
     canonical: bool = False,
-) -> LogicalEditCandidate:
+) -> LogicalEditCandidate[F]:
     """Run an owner command; inline selectors accept to_inline without a menu action."""
     position = (
         _Position(resolve(input.model, input.data, path, env, input.selections), path)

@@ -581,27 +581,31 @@ Workflow 工具在同一 measure MCP session，透過 `workflow_answer` 回答 w
 | `workflow_start` | `tab_id/run_id`，可選 `plan/tunables` batches。回 pending `handle`，用既有 `wait(op=handle)` 觀察終局。 |
 | `workflow_stop` | 明填 native `run_id`。Stop 維持 script scope，等 terminal delivery。 |
 | `cancel` | 明填 `run_id`，可選 scope 與 expected，經 `workflow.cancel` 核對 native active_path，不另建 workflow execution。 |
-| `workflow_form` | `tab_id/form`，form 是 plan 或 tunables。可選 batch 只 preview，回 input/values/errors。 |
-| `workflow_describe_form` | 同上另給 typed `path`，root 是 []。只加同一 candidate 的單層 metadata，不回整棵 schema。 |
-| `workflow_edit_form` | `tab_id/form/batch`，修改 owner 的 shared draft，回更新後觀察。 |
+| `draft_read` | Workflow target 加可選 logical `path`；省略讀根，回 authored input、普通葉值與 Form 錯誤。 |
+| `draft_describe` | Workflow target 加 logical `path`；`[]` 是根。回該欄位與直接子欄位的描述，以及同次讀取的局部值。 |
+| `draft_edit` | Workflow target 加有序 `ops`。回 `changed/errors`；不提交 native tunables。 |
 | `workflow_tunables` | `run_id/batch`，經 owner Apply，回 native revision/values。空 batch 提交當前 draft。 |
 | `workflow_records` | `run_id` 與可選 `since=0`，回 commit_seq 嚴格大於 since 的 native records。 |
 | `workflow_figures` | `run_id`，只回 names，不 render。 |
 | `workflow_figure` | `run_id/name`，回識別與 validated PNG image content，text 不保留 base64。 |
 | `workflow_answer` | `run_id/request_id/answer`，request_id 必須是原題 `pending_question.request_id`，answer 符合其 answer_schema。回 Start 的同一 pending handle，不宣稱已完成。 |
 
-Batch 是 `[{"path": ["field", 0, "leaf"], "value": ...}]`，路徑是 canonical
-欄位名與原始 list index。Form owner 決定 branch、expression、有效值與錯誤。
-MCP 不計算 defaults、不做 lowering，也不另建 Engine、run registry 或 holder 規則。
-`workflow_describe_form` 在 input／values／errors 之外，只加指定 path 的目標與直接子欄位 metadata。
+Workflow target 是 `{"kind":"workflow","tab_id":"workflow-1","form":"plan"}`，
+`form` 也可選 `"tunables"`。Start、Apply 與 `draft_edit` 使用同一套 ops。
+每筆是 `{path, value}`、`{path, select}` 或 `{path, command}`。
+路徑是欄位名與原始清單索引，不含生成的包裝層。
+例如先用 `{"path":["readout"],"command":"to_inline"}` 複製固定來源的引用，
+再用 `{"path":["readout","freq"],"value":6000}` 修改 inline 欄位。
+MCP 不計算 defaults，也不另建 Engine、run registry 或 holder 規則。
 生成表單的顯示單位與群組提示見 [form adapter 的 `Display` 投影](../../gui/form_adapter/README.md#依賴方向)。
 
-Start 省略/null batch 使用 shared GUI draft。明填 batch，包括 []，使用 owner
-當次 fresh captured defaults 加 edits。Form preview 的 [] 則讀當前 parsed draft，
-不重算 defaults。Tunables Apply 的 [] 提交當前 draft，不把它重設為 defaults。
+Start 的 `plan` 與 `tunables` 各自判定。省略或傳 null 使用當前 GUI 草稿。
+明填 batch（含 `[]`）則套用到 owner 當次捕捉來源後產生的預設值。
+Tunables Apply 的 ops 套用到當前草稿，`[]` 直接提交當前草稿。
+執行中不能改 plan，但仍可編輯 tunables；要更新 native revision，另呼叫 `workflow_tunables`。
 
 工具表是固定手寫，沿 live catalog 的 timeout、權限及 session operation mapping。
-錯誤保留 code/message/reason/data，不重試、不回滾。Readonly 可查詢與 preview，
+錯誤保留 code/message/reason/data，不重試、不回滾。Observer 可讀取草稿與 native 狀態，
 mutation 仍受 holder、busy 與 RUN lease 限制。Terminal records/figures 可繼續讀取。
 Status 的 `pending_question` 是固定
 `{request_id, question_type, question, answer_schema}` envelope。只有 question 含

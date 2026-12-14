@@ -534,7 +534,9 @@ class TabFormResource:
             self._sources.env,
         )
 
-    def _install_recipe_candidate(self, candidate: LogicalEditCandidate) -> bool:
+    def _install_recipe_candidate(
+        self, candidate: LogicalEditCandidate[FormModel]
+    ) -> bool:
         if candidate.changed:
             self._state.install_input(candidate.input)
             self._notify()

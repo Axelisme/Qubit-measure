@@ -1,8 +1,8 @@
 """Input submission shared by GUI and remote callers, without GUI version guards."""
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Sequence
 
-from pydantic import BaseModel, JsonValue
+from pydantic import BaseModel
 
 from zcu_tools.experiment.workflows import (
     Actor,
@@ -15,8 +15,8 @@ from zcu_tools.gui.form import (
     FormInput,
     FormModel,
     FormState,
-    FormWritePath,
 )
+from zcu_tools.gui.form_adapter import DraftOp, logical_paths, prepare_ops
 
 
 class TunablesHost[F: FormModel, C]:
@@ -136,11 +136,11 @@ class TunablesHost[F: FormModel, C]:
 
     def apply_external(
         self,
-        batch: Mapping[FormWritePath, JsonValue],
+        batch: Sequence[DraftOp],
         *,
         actor: Actor,
     ) -> TunablesSnapshot | FormErrors:
-        """Write batch to the current shared draft and submit complete input.
+        """Apply logical ops to the current shared draft and submit complete input.
 
         Existing parsed GUI draft values participate in the submitted batch.
         Structural/source write errors propagate. Model-invalid input remains
@@ -151,8 +151,15 @@ class TunablesHost[F: FormModel, C]:
         Pending acceptance raises RuntimeError before any draft write.
         """
         self._accepted_engine()
-        self.state.write(batch, self._env)
-        return self.apply(actor=actor)
+        candidate = prepare_ops(self.state.input, batch, self._env)
+        if candidate.changed:
+            self.state.install_input(candidate.input)
+        result = self.apply(actor=actor)
+        if isinstance(result, FormErrors):
+            return FormErrors(
+                logical_paths(self.state.input, result.messages, self._env)
+            )
+        return result
 
     def discard(self) -> None:
         """Restore latest accepted expression input without changing Engine.

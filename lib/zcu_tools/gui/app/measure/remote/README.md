@@ -140,7 +140,7 @@ GUI／MCP 的所有權模型允許問答期間的 draft 編輯與替換，見 AD
 
 ## Workflow namespace
 
-`workflow.open/close/start/status/form/describe_form/edit_form/tunables/stop/cancel/records/figures/figure/answer`
+`workflow.open/close/start/status/tunables/stop/cancel/records/figures/figure/answer`
 call the same headless `WorkflowControlFacet` as Qt panes. Commands do not require
 any GUI mode or selected tab. When the GUI mounts a newly opened owner, it selects
 the new tab and switches to Workflow mode. `tab_id` names an opened draft owner;
@@ -149,20 +149,22 @@ snapshots. Start operation_id uses the existing measure operation owner;
 submission does not prove native acceptance. MCP exposes the same operation as
 an opaque handle for wait.
 
-Readonly methods allow observers, including batch previews. Mutations use the
-shared holder check and the owner's busy/Form/RUN admission. Preview and
-single-layer description use one owner candidate and fixed capture. The remote
-only encodes input, ordinary values/errors and metadata. Start omitted/null
-batches read shared drafts; explicit batches use fresh captured defaults. Apply
-with [] submits current tunables draft, not defaults.
+Use `draft.read`, `draft.describe` and `draft.edit` with
+`target={"kind":"workflow","tab_id":"workflow-1","form":"plan"}` (or
+`"tunables"`). Reads use the fixed capture and allow observers, including
+while busy. Plan edits are locked while a run is busy. Editing tunables does
+not publish them; submit through `workflow.tunables` with the native run ID.
 
-Native run mismatch and lifecycle errors preserve reason/data. Form paths keep
-form_path, Form refusal keeps form_input_rejected, and invalid Start/Apply
-returns form_errors with path/message rows. Workflow form edits/previews and
-`tab.edit_cfg` reject malformed model structures as invalid_params/form_structure;
-`data.form_path` identifies the consuming canonical field and the message lists
-the expected object/tag shape. Unexpected producer failures retain
-controller_error. No retry or rollback follows an error or transport timeout.
+Start and Apply take the same ordered `{path, value}`, `{path, select}` or
+`{path, command}` ops as `draft.edit`. Paths omit generated wrappers.
+Omitted/null Start batches use shared drafts; explicit batches, including
+`[]`, apply to fresh captured defaults. Apply ops use the current tunables
+draft, and `[]` submits it unchanged. Mutations still require the holder.
+
+Native run mismatch and lifecycle errors preserve reason/data. Invalid Form
+values at Start/Apply return `form_errors` with path/message rows. A rejected
+operation identifies `ops[i]` and its logical path. Unexpected producer failures
+retain `controller_error`. No retry or rollback follows an error or timeout.
 Figures and committed records remain readable after terminal delivery. Names
 and status do not render; figure returns png_b64 for validated MCP image delivery.
 Figures use the pane's same WorkflowPlots projection: workflow names stay
@@ -375,12 +377,12 @@ Description 的 commands 列出 name、label、target 與 inputs。Sweep 指令�
 
 ## 草稿讀寫
 
-`draft.read`、`draft.describe` 與 `draft.edit` 目前只接收 `target={"kind":"tab","tab_id":"t3"}`。
-其他 target kind 經欄位驗證後回 `invalid_params`。路徑由欄位名字串與 model-list 的原始整數索引組成，不解析字串內的點。普通 mapping 與純量清單視為整個欄位；不能請求其內部鍵或位置。
+`draft.read`、`draft.describe` 與 `draft.edit` 接收 `target={"kind":"tab","tab_id":"t3"}` 或上方 Workflow namespace 的 workflow target。
+未支援的 target kind 回 `invalid_params`。路徑由欄位名字串與 model-list 的原始整數索引組成，不解析字串內的點。普通 mapping 與純量清單視為整個欄位；不能請求其內部鍵或位置。
 
-- `draft.read` 省略 `path` 或傳 `[]` 讀根。回覆指定子樹的 `input`、普通葉值 `values`、與 Run admission 相同的 `errors`，以及整表的 `diagnostics`。
+- `draft.read` 省略 `path` 或傳 `[]` 讀根。回覆指定子樹的 `input`、普通葉值 `values` 與 `errors`。Tab 回與 Run admission 相同的錯誤及整表 `diagnostics`；workflow 只回 Form 錯誤。
 - `draft.describe` 必須傳 `path`。回覆 `target` 與 `children` 的單層描述，以及同次讀取的 `input_present`、`input`、`value`、`value_status`、局部 `errors`、`selector`、`source`、`readonly`。`readonly` 涵蓋引用祖先與欄位宣告的限制。
-- `draft.edit` 必須傳 `ops`。每筆只接受 `value`、`select`、`command` 其中一個，與 `path` 一起送。分支欄位用 `select` 或 `command`。操作依序解析；單筆拒絕回 `ops[i]` 與請求路徑，不安裝整批。一般無效值仍會安裝。回覆 `{changed, errors}`，錯誤與根讀取相同。草稿有變更才切到該 tab 的 Run pane。
+- `draft.edit` 必須傳 `ops`。每筆只接受 `value`、`select`、`command` 其中一個，與 `path` 一起送。分支欄位用 `select` 或 `command`。操作依序解析；單筆拒絕回 `ops[i]` 與請求路徑，不安裝整批。一般無效值仍會安裝。回覆 `{changed, errors}`，錯誤與根讀取相同。只有實驗 tab 的草稿有變更才切到 Run pane。
 
 讀取允許 observer 與 busy，不切焦點、不重抓來源。編輯仍須通過 holder、busy、資源存活與通知重入檢查。
 路徑錯誤回 `invalid_params`，reason 為 `form_path`，`data.form_path` 保留請求路徑。

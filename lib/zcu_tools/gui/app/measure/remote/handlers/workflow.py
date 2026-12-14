@@ -6,7 +6,7 @@ from base64 import b64encode
 from collections.abc import Generator, Mapping
 from contextlib import contextmanager
 from dataclasses import asdict
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING
 
 from pydantic import JsonValue, TypeAdapter, ValidationError
 
@@ -21,14 +21,14 @@ from zcu_tools.gui.app.measure.services.workflow_control import (
     WorkflowControlFacet,
     WorkflowTabSnapshot,
 )
-from zcu_tools.gui.form import FormErrors, FormWritePath
+from zcu_tools.gui.form import FormErrors
+from zcu_tools.gui.form_adapter import DraftOp
 from zcu_tools.gui.remote.errors import ErrorCode, RemoteError
 
-from ..form_description import description_wire
 from ..form_errors import recipe_form_errors
-from ..form_observation import form_writes
 from ..workflow_types import project_record, project_status
-from ._wire_values import cancel_scope_arguments, context_wire_value
+from ._draft_ops import decode_draft_ops
+from ._wire_values import cancel_scope_arguments
 
 if TYPE_CHECKING:
     from ..service import RemoteControlAdapter
@@ -96,29 +96,9 @@ def _snapshot(tab: WorkflowTabSnapshot) -> dict[str, object]:
     }
 
 
-def _form(params: Mapping[str, object]) -> Literal["plan", "tunables"]:
-    form = params["form"]
-    if form not in ("plan", "tunables"):
-        raise RemoteError(ErrorCode.INVALID_PARAMS, "form must be plan or tunables")
-    return "plan" if form == "plan" else "tunables"
-
-
-def _batch(
-    params: Mapping[str, object], key: str = "batch"
-) -> Mapping[FormWritePath, JsonValue] | None:
+def _batch(params: Mapping[str, object], key: str) -> list[DraftOp] | None:
     value = params.get(key)
-    return None if value is None else form_writes(value)
-
-
-def _path(raw: object) -> FormWritePath:
-    if not isinstance(raw, list) or any(
-        isinstance(part, bool) or not isinstance(part, (str, int)) or part == ""
-        for part in raw
-    ):
-        raise RemoteError(
-            ErrorCode.INVALID_PARAMS, "path must be a typed array; [] is root"
-        )
-    return tuple(TypeAdapter(list[str | int]).validate_python(raw))
+    return None if value is None else decode_draft_ops(value)
 
 
 def _valid[T](result: T | FormErrors) -> T:
@@ -176,7 +156,7 @@ def h_workflow_status(
 def h_workflow_start(
     adapter: RemoteControlAdapter, params: Mapping[str, object]
 ) -> Mapping[str, object]:
-    """Submit tab_id/run_id and optional batches; return pending operation_id.
+    """Submit tab_id/run_id and optional logical ops; return pending operation_id.
 
     Reject run_id outside [0-9a-f]{32} as invalid_params before entering the owner.
     """
@@ -199,77 +179,19 @@ def h_workflow_start(
     return {"tab_id": tab_id, "run_id": run_id, "operation_id": operation}
 
 
-def _observe(
-    adapter: RemoteControlAdapter, params: Mapping[str, object], *, describe: bool
-) -> dict[str, object]:
-    tab_id = str(params["tab_id"])
-    _tab(adapter.workflow_control, tab_id)
-    with _workflow_errors():
-        observation = adapter.workflow_control.observe_form(
-            tab_id,
-            _form(params),
-            batch=_batch(params),
-            path=_path(params["path"]) if describe else None,
-        )
-    preview = observation.preview
-    result: dict[str, object] = {
-        "tab_id": tab_id,
-        "form": params["form"],
-        "input": observation.input.data,
-        "values": [
-            {"path": list(path), "value": context_wire_value(value)}
-            for path, value in preview.values.items()
-        ],
-        "errors": [
-            {"path": list(path), "message": message}
-            for path, message in (
-                preview.errors.messages.items() if preview.errors else ()
-            )
-        ],
-    }
-    if observation.description is not None:
-        result["description"] = description_wire(observation.description)
-    return result
-
-
-def h_workflow_form(
-    adapter: RemoteControlAdapter, params: Mapping[str, object]
-) -> Mapping[str, object]:
-    """Read params.tab_id/form with optional preview batch, without committing input."""
-    return _observe(adapter, params, describe=False)
-
-
-def h_workflow_describe_form(
-    adapter: RemoteControlAdapter, params: Mapping[str, object]
-) -> Mapping[str, object]:
-    """Observe params.tab_id/form/batch plus one layer at params.path, [] for root."""
-    return _observe(adapter, params, describe=True)
-
-
-def h_workflow_edit_form(
-    adapter: RemoteControlAdapter, params: Mapping[str, object]
-) -> Mapping[str, object]:
-    """Write required params.batch to params.tab_id/form; return installed input/values/errors."""
-    tab_id = str(params["tab_id"])
-    _tab(adapter.workflow_control, tab_id)
-    with _workflow_errors():
-        adapter.workflow_control.write_form(
-            tab_id, _form(params), form_writes(params["batch"])
-        )
-    # Read installed draft, not the same batch applied for a second time.
-    return _observe(adapter, {"tab_id": tab_id, "form": params["form"]}, describe=False)
-
-
 def h_workflow_tunables(
     adapter: RemoteControlAdapter, params: Mapping[str, object]
 ) -> Mapping[str, object]:
-    """Apply required params.batch to params.run_id; return native revision/values or form_errors."""
+    """Apply params.batch logical ops and return native revision/values or form_errors.
+
+    An empty batch submits the run's current tunables draft unchanged.
+    """
     run_id = str(params["run_id"])
     with _workflow_errors():
         tab = _run(adapter.workflow_control, run_id)
         snapshot = _valid(
             adapter.workflow_control.apply_tunables(
-                run_id, form_writes(params["batch"]), actor=Actor("agent", "rpc")
+                run_id, decode_draft_ops(params["batch"]), actor=Actor("agent", "rpc")
             )
         )
     return {

@@ -81,7 +81,7 @@ MCP 在任何寫入前讀完所選 pane 的當前 preview，拒絕未知、重�
 寫入維持 Primary 先、Post 後，首錯停止。收據只列 GUI-confirmed writes，未選 stage 列為 skipped。
 收據保留失敗 stage 的不確定性，不 retry 或 rollback。
 
-Measure `tab.get_cfg` 回 Form authored input、ordinary leaf values 與 directed errors。`tab.edit_cfg`、`tab.reset_cfg` 與 `tab.run_start` 不收 cfg ref 或 expected revision。`tab.describe_cfg` 另回單層 metadata 與同次局部 input／value／Form preview errors，不附 lowered cfg errors。Workflows 的 `workflow.form` 不附 schema，`workflow.describe_form` 可描述同次 batch candidate，不提交 draft 或 Engine。
+Measure `tab.get_cfg` 回 Form authored input、ordinary leaf values 與 directed errors。`tab.edit_cfg`、`tab.reset_cfg` 與 `tab.run_start` 不收 cfg ref 或 expected revision。`tab.describe_cfg` 另回單層 metadata 與同次局部 input／value／Form preview errors，不附 lowered cfg errors。Workflow 使用 `draft.read` 與 `draft.describe` 讀 logical 路徑，不提交草稿或 Engine。
 
 `tab.run_cfg_command` 是 GUI 內部 dispatch 的 canonical Form 指令，不列入 agent catalog，`rpc_call` 不接受。`path` 目前只收欄位名字串組成的陣列；整數索引的目標契約見 [[0079]]。`name` 只選目前 active description 列出的 command，不提供任意方法執行。Remote 呼叫 `resource.run_command`，保留控制身份、busy、lifetime 與 mutation guard。成功回 Form input／values／errors；未知指令、inactive path 與換算失敗不留下部分寫入。Command 只修改掛載欄位與 descendants，sweep 的指令掛在 sweep row。Remote 不求值、不重建座標或採樣。Step 的 input 保留 authored 原稿，values 使用共用 Form 的有效端點投影，read 不寫回原稿。
 
@@ -123,12 +123,13 @@ records 和 figures 使用明填的 run_id。Status 省略 run_id 回 catalog na
 提供，不需要舊 Window，也不經 pane 的 port 反向執行 application 命令。
 Hosting 與 pane dispose 的責任見 [[0067]]。
 
-Start 省略/null batch 使用 shared parsed draft。明填 batch，包括 []，使用
-owner 當次 fresh captured defaults 加 edits。Form batch preview 則在 owner 的
-call-local candidate 上讀當前 draft，不提交。Description 與 values 來自同一
-candidate 和固定 capture，不下載 schema tree。Tunables Apply 的 [] 提交當前
-draft，只有 native publication 成功才接受 input/base。Expression 留在 FormInput，
-journal 只記普通值。Form 與 lowered cfg 的責任見 [[0065]]。
+Agent 用 `draft.read`、`draft.describe`、`draft.edit` 讀寫已開的 plan 或 tunables。
+Start 與 Tunables Apply 的 batch 沿用 `draft.edit` 的 value、select、command ops。
+Logical 路徑不含包裝層，例如 `["readout","freq"]`；引用須先轉 inline 才能寫後代。
+Start 省略 batch 或傳 null 使用當前草稿。明填 batch（含 `[]`）使用 owner 當次
+捕捉來源後產生的預設值，再依序套用 ops。Tunables Apply 將 ops 套用到當前草稿，
+`[]` 直接提交當前草稿；只有 native publication 成功才接受 input/base。
+Expression 留在 FormInput，journal 只記普通值。Form 與 lowered cfg 的責任見 [[0065]]。
 
 Start 回 pending operation receipt，不代表 native acceptance。
 Stop 只代表停止請求，不代表 producer 已停止。原 operation 與 RUN lease
@@ -136,7 +137,7 @@ Stop 只代表停止請求，不代表 producer 已停止。原 operation 與 RU
 Busy close 回 false，不暗中 Stop、drain 或 disconnect。這只是本程序互斥，
 不是跨程序硬體仲裁。原生 run、device capture 與保存仍依 [[0062]]、[[0063]]。
 
-Readonly methods 允許 observer 查 status、Form preview、records 與 figures。
+Readonly methods 允許 observer 查 status、草稿、records 與 figures。
 Mutation 要通過 holder、busy 與 owner 的 RUN/Form 規則。Native run mismatch、
 lifecycle、Form path 與拒絕保留 code/message/reason/data；unexpected producer
 失敗仍是 controller_error。不因 timeout、斷線或傳輸失敗重試或回滾。

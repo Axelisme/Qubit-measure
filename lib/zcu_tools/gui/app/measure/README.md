@@ -352,11 +352,10 @@ draft while editing is allowed. Running and waiting runs allow tunables edits
 and Apply; stopping locks edits, Apply and Discard. A new Ask selects its
 question page. Waiting means an Ask is awaiting its answer.
 Measure remote calls the same facet without a pane, toggle or selected-tab
-dependency. Form
-`observe_form` prepares one call-local candidate using the owner's fixed env;
-metadata and values come from that candidate, with no native lowering or commit.
-None Start batches use parsed shared drafts. Explicit batches use fresh captured
-defaults. Tunables Apply with an empty batch submits the current shared draft.
+dependency. Draft reads use the owner's fixed capture and do not change input or
+publish native values. Start without a batch uses the shared draft; explicit
+logical ops apply to fresh captured defaults. Tunables Apply with an empty
+batch submits the current shared draft.
 
 `WorkflowAttachment(script=...)` pairs an async workflow with its native plan,
 live tunables and optional summary types. One Runner worker calls Engine.execute

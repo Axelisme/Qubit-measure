@@ -352,7 +352,7 @@ class Form[C: ConfigBase]:
 
     def prepare_logical_edits(
         self, input: FormInput[FormModel], edits: Sequence[LogicalEdit], env: FormEnv
-    ) -> LogicalEditCandidate:
+    ) -> LogicalEditCandidate[FormModel]:
         """Prepare one detached canonical candidate for a sequence of logical edits.
 
         Resolve every path against the initial active structure. Duplicate and
@@ -378,7 +378,7 @@ class Form[C: ConfigBase]:
         path: FormWritePath,
         option: str | None,
         env: FormEnv,
-    ) -> LogicalEditCandidate:
+    ) -> LogicalEditCandidate[FormModel]:
         """Prepare an exact active Form option label or captured module key.
 
         path is logical, with original list indexes. None selects only a listed
@@ -396,7 +396,7 @@ class Form[C: ConfigBase]:
         path: FormWritePath,
         name: str,
         env: FormEnv,
-    ) -> LogicalEditCandidate:
+    ) -> LogicalEditCandidate[FormModel]:
         """Prepare an owner command at an active canonical model-field path.
 
         input belongs to this Form. to_inline on a generated inline selector
@@ -415,7 +415,7 @@ class Form[C: ConfigBase]:
         path: FormWritePath,
         name: str,
         env: FormEnv,
-    ) -> LogicalEditCandidate:
+    ) -> LogicalEditCandidate[FormModel]:
         """Prepare an active declared command at a logical field path.
 
         name is a command identifier, for example to_inline copies the fixed
@@ -430,7 +430,7 @@ class Form[C: ConfigBase]:
 
     def prepare_library_selection(
         self, input: FormInput[FormModel], path: FormWritePath, key: str, env: FormEnv
-    ) -> LogicalEditCandidate:
+    ) -> LogicalEditCandidate[FormModel]:
         """Prepare a generated selector's actual captured key, never an alias.
 
         Validate active ancestry, declaration policy, captured family and allowed
@@ -443,7 +443,7 @@ class Form[C: ConfigBase]:
 
     def prepare_inline_copy(
         self, input: FormInput[FormModel], path: FormWritePath, env: FormEnv
-    ) -> LogicalEditCandidate:
+    ) -> LogicalEditCandidate[FormModel]:
         """Copy this selector's captured Spec into detached inline input explicitly.
 
         Preserve child keys, omit unsupported fields, never materialize
@@ -458,7 +458,7 @@ class Form[C: ConfigBase]:
 
     def prepare_module_disable(
         self, input: FormInput[FormModel], path: FormWritePath, env: FormEnv
-    ) -> LogicalEditCandidate:
+    ) -> LogicalEditCandidate[FormModel]:
         """Prepare null only for a nullable generated selector with writable ancestry.
 
         Ref ancestors, nonselectors and declaration-fixed/nonnullable selections

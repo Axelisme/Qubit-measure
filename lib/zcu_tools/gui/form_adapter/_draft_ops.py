@@ -30,9 +30,9 @@ from .logical import (
 )
 
 
-def prepare_ops(
-    input: FormInput[FormModel], ops: Sequence[DraftOp], env: FormEnv
-) -> LogicalEditCandidate:
+def prepare_ops[F: FormModel](
+    input: FormInput[F], ops: Sequence[DraftOp], env: FormEnv
+) -> LogicalEditCandidate[F]:
     """Prepare ordered logical draft operations in the fixed environment.
 
     Each op sees the active structure left by the previous one. Paths omit
@@ -67,9 +67,9 @@ def prepare_ops(
     return LogicalEditCandidate(current, not current.same_as(input))
 
 
-def _apply_op(
-    input: FormInput[FormModel], op: DraftOp, env: FormEnv
-) -> FormInput[FormModel]:
+def _apply_op[F: FormModel](
+    input: FormInput[F], op: DraftOp, env: FormEnv
+) -> FormInput[F]:
     if isinstance(op, LogicalEdit):
         return prepare_draft_value(input, op, env).input
     if isinstance(op, LogicalSelection):
