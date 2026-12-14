@@ -68,7 +68,7 @@ Both commands default to `--fast-list`. On remotes such as Google Drive, rclone 
 
 ## Sync in both directions
 
-Set up the same cloud root on each computer. `bisync` requires a personal Google Drive remote with its own OAuth client ID, client secret, and refresh token. It does not support shared drives. Remove any `encoding` setting from that remote and unset `RCLONE_DRIVE_ENCODING` and `RCLONE_LOCAL_ENCODING`. The tool uses the pinned rclone's default name encoding on both sides.
+Set up the same cloud root on each computer. `bisync` requires a personal Google Drive remote with its own OAuth client ID, client secret, and refresh token. It does not support shared drives. Remove any `encoding` setting from that remote and unset `RCLONE_DRIVE_ENCODING` and `RCLONE_LOCAL_ENCODING`. The tool uses the pinned rclone's default name encoding on both sides. Like rclone, `bisync` follows folder shortcuts when resolving the configured cloud root. Below that root, an explicit path must resolve through real folders.
 
 ```bash
 uv run --directory . --no-sync -- python scripts/sync_data.py bisync alice/pc1/sim --dry-run
@@ -79,7 +79,7 @@ On the first run, `bisync` copies files present on only one side to the other. I
 
 Each computer keeps its own record of the last synchronized paths, local inodes, and Drive IDs. All scopes for the same pair of roots share that record, so you can switch between a subdirectory and `--all`. `bisync` matches renames by identity. A directory rename changes the same directory on the other side without copying its unchanged files. rclone transfers new and changed files and preserves their modification times.
 
-Preview before applying changes. `--dry-run` lists moves, uploads, downloads, deletions, conflicts, and skipped items without modifying files or the sync record. A conflict leaves the item unchanged while unrelated work proceeds. To resolve a conflict, make the copies agree and run `bisync` again. The tool skips local links, Google documents and shortcuts, and names that cannot be represented safely on both sides. It also skips names that differ only in case when the local filesystem ignores case or the read-only case probe cannot tell.
+Preview before applying changes. `--dry-run` lists moves, uploads, downloads, deletions, conflicts, and skipped items without modifying files or the sync record. A conflict leaves the item unchanged while unrelated work proceeds. To resolve a conflict, make the copies agree and run `bisync` again. Within the sync tree, the tool skips local links, Google documents and shortcuts, and names that cannot be represented safely on both sides. It also skips names that differ only in case when the local filesystem ignores case or the read-only case probe cannot tell.
 
 Before deleting, `bisync` prints a count for each side and up to 20 paths. Enter `y` to delete. Enter `n` or press Enter to keep all planned deletions for the next run. Without a terminal, `bisync` declines deletions. Use `--force` to apply planned deletions without asking. Renames do not trigger a prompt. Drive deletions go to Trash, where Drive normally keeps them for 30 days. Local deletions do not go to a trash folder. If a folder still contains excluded items, `bisync` reports a conflict and keeps the folder and excluded items. It still deletes synchronized children that were approved for deletion.
 

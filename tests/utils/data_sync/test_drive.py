@@ -23,6 +23,8 @@ _CLIENT_SECRET = "synthetic%client&secret"
 _REFRESH_TOKEN = "synthetic/refresh+token"
 _STORED_ACCESS = "synthetic-stored-access"
 _ACCESS_TOKEN = "synthetic-new-access"
+_FOLDER = "application/vnd.google-apps.folder"
+_SHORTCUT = "application/vnd.google-apps.shortcut"
 _CONFIG = {
     "type": "drive",
     "client_id": _CLIENT_ID,
@@ -46,6 +48,7 @@ class _DriveStub:
     url: str
     requests: list[_Request] = field(default_factory=list)
     responses: Queue[tuple[int, object]] = field(default_factory=Queue)
+    list_files: Callable[[str], list[dict[str, object]]] | None = None
     delays: list[float] = field(default_factory=list)
     patch: Callable[[_Request], tuple[int, object]] | None = None
     redirect_to: str | None = None
@@ -80,8 +83,11 @@ def drive_stub(monkeypatch: pytest.MonkeyPatch) -> Iterator[_DriveStub]:
                 self.rfile.read(int(self.headers.get("Content-Length", "0"))),
             )
             stub.requests.append(request)
+            url = urlsplit(request.path)
             if request.method == "PATCH" and stub.patch is not None:
                 status, payload = stub.patch(request)
+            elif url.path == "/drive/v3/files" and stub.list_files is not None:
+                status, payload = 200, {"files": stub.list_files(url.query)}
             elif stub.responses.empty():
                 status, payload = 500, {"error": "unexpected request"}
             else:
@@ -146,7 +152,9 @@ def test_refreshes_in_memory_and_resolves_relative_folder(
     _write_config(config, _CONFIG | {"team_drive": "", "root_folder_id": "anchor"})
     original = config.read_bytes()
     _queue_token(drive_stub)
-    drive_stub.responses.put((200, {"files": [{"id": "configured-root"}]}))
+    drive_stub.responses.put(
+        (200, {"files": [{"id": "configured-root", "mimeType": _FOLDER}]})
+    )
     drive_stub.responses.put((200, {"files": [{"id": "subfolder"}]}))
     client = drive_stub.client(config, "lab:raw's")
     assert client.resolve_folder("run") == "subfolder"
@@ -229,6 +237,97 @@ def _drive_item(
         "mimeType": mime,
         **metadata,
     }
+
+
+def _drive_shortcut(
+    file_id: str, name: str, parent: str, target_id: str, target_mime: str = _FOLDER
+) -> dict[str, object]:
+    return _drive_item(
+        file_id,
+        name,
+        parent,
+        _SHORTCUT,
+        shortcutDetails={"targetId": target_id, "targetMimeType": target_mime},
+    )
+
+
+def _stub_path_items(stub: _DriveStub, *items: dict[str, object]) -> None:
+    def matching_items(query_string: str) -> list[dict[str, object]]:
+        params = parse_qs(query_string)
+        query = params["q"][0]
+        fields = params["fields"][0]
+        return [
+            {key: value for key, value in item.items() if key in fields}
+            for item in items
+            if isinstance(parents := item["parents"], list)
+            and f"'{parents[0]}' in parents" in query
+            and f"name = '{item['name']}'" in query
+            and f"mimeType = '{item['mimeType']}'" in query
+        ]
+
+    stub.list_files = matching_items
+
+
+@pytest.mark.parametrize(
+    ("path", "folder_id"), [(None, "measurements"), ("run", "run-id")]
+)
+def test_resolves_configured_root_through_folder_shortcut(
+    tmp_path: Path, drive_stub: _DriveStub, path: str | None, folder_id: str
+) -> None:
+    config = tmp_path / "rclone.conf"
+    _write_config(config, _CONFIG | {"root_folder_id": "anchor"})
+    _queue_token(drive_stub)
+    _stub_path_items(
+        drive_stub,
+        _drive_shortcut("shortcut-id", "Shared", "anchor", "shared-folder"),
+        _drive_shortcut(
+            "doc-shortcut-id",
+            "Shared",
+            "anchor",
+            "doc",
+            "application/vnd.google-apps.document",
+        ),
+        _drive_item("measurements", "Measurements", "shared-folder", _FOLDER),
+        _drive_item("run-id", "run", "measurements", _FOLDER),
+    )
+
+    client = drive_stub.client(config, "lab:Shared/Measurements")
+
+    assert client.resolve_folder(path) == folder_id
+
+
+def test_does_not_follow_folder_shortcut_in_path_below_cloud_root(
+    tmp_path: Path, drive_stub: _DriveStub
+) -> None:
+    config = tmp_path / "rclone.conf"
+    _write_config(config, _CONFIG)
+    _queue_token(drive_stub)
+    _stub_path_items(
+        drive_stub,
+        _drive_item("cloud-root", "Measurements", "root", _FOLDER),
+        _drive_item("group-id", "group", "cloud-root", _FOLDER),
+        _drive_shortcut("shortcut-id", "run", "group-id", "outside-cloud-root"),
+    )
+
+    client = drive_stub.client(config, "lab:Measurements")
+
+    assert client.resolve_folder("group/run") is None
+
+
+def test_duplicate_folder_and_folder_shortcut_make_cloud_root_ambiguous(
+    tmp_path: Path, drive_stub: _DriveStub
+) -> None:
+    config = tmp_path / "rclone.conf"
+    _write_config(config, _CONFIG)
+    _queue_token(drive_stub)
+    _stub_path_items(
+        drive_stub,
+        _drive_item("folder-id", "Shared", "root", _FOLDER),
+        _drive_shortcut("shortcut-id", "Shared", "root", "shared-folder"),
+    )
+
+    with pytest.raises(DriveError, match="duplicate folder names"):
+        drive_stub.client(config, "lab:Shared").resolve_folder(None)
 
 
 def test_lists_paginated_tree_with_batched_parents_and_skips_native_items(

@@ -21,6 +21,7 @@ from .settings import validate_prefix, validate_remote_root
 _GUIDE = "See the data sync guide (docs/data-sync.md)."
 _NATIVE_MIME = "application/vnd.google-apps."
 _FOLDER_MIME = _NATIVE_MIME + "folder"
+_SHORTCUT_MIME = _NATIVE_MIME + "shortcut"
 _ITEM_FIELDS = "id,name,parents,mimeType,size,md5Checksum,modifiedTime"
 # Limit the length of the URL for files.list even when a directory has many children.
 _PARENT_BATCH = 40
@@ -195,6 +196,18 @@ def _text(row: dict[str, object], field: str) -> str:
     return value
 
 
+def _root_folder_target(row: dict[str, object]) -> str | None:
+    """Read the folder ID from a folder or a shortcut to a folder."""
+    if _text(row, "mimeType") == _FOLDER_MIME:
+        return _text(row, "id")
+    details = row.get("shortcutDetails")
+    if not isinstance(details, dict):
+        raise DriveError("Drive response is missing valid shortcutDetails.")
+    if _text(details, "targetMimeType") != _FOLDER_MIME:
+        return None
+    return _text(details, "targetId")
+
+
 def _literal(value: str) -> str:
     escaped = value.replace("\\", "\\\\").replace("'", "\\'")
     return f"'{escaped}'"
@@ -350,37 +363,54 @@ class DriveClient:
     def resolve_folder(self, prefix: str | None) -> str | None:
         """Resolve a validated relative directory, or the configured root for None.
 
-        Return its Drive folder ID, or None if a path segment has no live folder.
-        Raise ValueError for invalid prefix syntax and DriveError for ambiguous
-        folder names or failed requests.
+        Follow folder shortcuts in the configured root, but match only real
+        folders in prefix, which is relative to that root. Return the folder ID
+        or None if a segment has no match. Raise ValueError for invalid prefix
+        syntax and DriveError for ambiguity, unusable metadata or failed requests.
         """
         if prefix is not None:
             validate_prefix(prefix)
-        parts = [part for part in (self._root_path, prefix) if part]
+        root_parts = self._root_path.split("/") if self._root_path else []
+        prefix_parts = prefix.split("/") if prefix else []
         folder_id = self._base_id
-        if not parts:
+        if not root_parts and not prefix_parts:
             root = self._api_request(
                 f"files/{quote(folder_id, safe='')}", {"fields": "id"}
             )
             return _text(root, "id")
-        for name in "/".join(parts).split("/"):
-            query = (
-                f"{_literal(folder_id)} in parents and name = {_literal(name)} "
-                f"and mimeType = '{_FOLDER_MIME}' and trashed = false"
+        for index, name in enumerate(root_parts + prefix_parts):
+            match = self._find_folder(
+                folder_id, name, follow_shortcuts=index < len(root_parts)
             )
-            matches = [
-                _text(row, "id")
-                for page in self._file_pages(query, "id")
-                for row in page
-            ]
-            if not matches:
+            if match is None:
                 return None
-            if len(matches) > 1:
-                raise DriveError(
-                    "Drive folder path is ambiguous: duplicate folder names."
-                )
-            folder_id = matches[0]
+            folder_id = match
         return folder_id
+
+    def _find_folder(
+        self, parent_id: str, name: str, *, follow_shortcuts: bool
+    ) -> str | None:
+        """Resolve a single name across all pages, rejecting duplicate matches."""
+        mime_filter = f"mimeType = '{_FOLDER_MIME}'"
+        fields = "id"
+        if follow_shortcuts:
+            mime_filter = f"({mime_filter} or mimeType = '{_SHORTCUT_MIME}')"
+            fields = "id,mimeType,shortcutDetails(targetId,targetMimeType)"
+        query = (
+            f"{_literal(parent_id)} in parents and name = {_literal(name)} "
+            f"and {mime_filter} and trashed = false"
+        )
+        matches: list[str] = []
+        for page in self._file_pages(query, fields):
+            for row in page:
+                target = (
+                    _root_folder_target(row) if follow_shortcuts else _text(row, "id")
+                )
+                if target is not None:
+                    matches.append(target)
+        if len(matches) > 1:
+            raise DriveError("Drive folder path is ambiguous: duplicate folder names.")
+        return matches[0] if matches else None
 
     def list_items(self, folder_id: str) -> CloudListing:
         """Read every live descendant of an existing folder given its Drive ID.
