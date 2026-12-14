@@ -158,7 +158,7 @@ def _row_map(
             raise RuntimeError(
                 "adiabatic ramp cannot align its start gauge to the row bath"
             )
-        coupled = coupled.in_transport_gauge(overlap / magnitude)
+        coupled = coupled.rephased(overlap / magnitude)
     factors *= geometric[:, None] * geometric.conj()[None, :]
     return bath.population_step(duration), factors, coupled
 

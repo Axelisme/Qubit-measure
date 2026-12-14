@@ -64,6 +64,7 @@ def feature_batch(
     if not isfinite(end_ns) or end_ns <= 0:
         raise ValueError("feature end_ns must be positive and finite")
     if flux_waveform is not None:
+        # Reject a missing expansion here; the timeline only stores the waveform.
         source.flux_expansion()
     model = source.model(level)
     points = (pulses, *additional_points)
