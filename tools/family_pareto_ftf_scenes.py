@@ -6,7 +6,7 @@ from math import tau
 from pathlib import Path
 
 import numpy as np
-from zcu_tools.simulate.evolution import EnvelopeSpec, ModelSource
+from zcu_tools.simulate.evolution import EnvelopeSpec, FluxWaveform, ModelSource
 from zcu_tools.simulators.ftf.config import parse_ftf
 from zcu_tools.simulators.ftf.environment.numeric import (
     drive_sources,
@@ -22,6 +22,8 @@ from tools.family_pareto_settings import FTF_MODEL
 FTF_MIXED_SHAPED = "feature_ftf_mixed_shaped"
 B2_FTF_CONSTANT = "b2-ftf-q2-constant"
 B2_FTF_SAMPLED = "b2-ftf-overlap-sampled"
+B3_FTF_RAMP = "b3-ftf-flux-ramp"
+B3_FTF_DRIVEN = "b3-ftf-driven-flux"
 MULTITONE_RWA_FTF_GAUSSIAN_SCAN = "feature_multitone_rwa_ftf_gaussian_scan"
 DYSON_FTF_PHASE_SWEEP = "feature_dyson_ftf_phase_sweep"
 DYSON_FTF_DETUNED_PLATEAU = "feature_dyson_ftf_detuned_plateau"
@@ -45,6 +47,7 @@ def _source(
     retained: int,
     *,
     superposition: tuple[int, int] | None = None,
+    include_flux_expansion: bool = False,
 ) -> ModelSource:
     settings = parse_ftf(FTF_MODEL)
     truncation = settings.numerics.truncation.model_copy(
@@ -68,6 +71,7 @@ def _source(
     return ModelSource(
         np.outer(ket, ket.conj()),
         partial(joint.secular_model, sources=drives, resonators=cavities),
+        joint.flux_expansion() if include_flux_expansion else None,
     )
 
 
@@ -476,6 +480,80 @@ def dyson_ftf_low_power_spectrum_input() -> Input:
     )
 
 
+def b3_ftf_flux_input(*, driven: bool) -> Input:
+    """Declare one weak continuous coupler excursion with a common-bath witness.
+
+    driven=True adds a detuned constant F2 tone for the full 192 ns shot;
+    False selects a 256 ns undriven ramp. Each starts from the same coherent
+    FTF operating point as the fixed-flux bath witness. Each build supplies a
+    fresh source that the caller must close. Model and timeline errors propagate.
+    """
+    name = B3_FTF_DRIVEN if driven else B3_FTF_RAMP
+    family = "flux_dop853" if driven else "adiabatic_map"
+    shot_ns = 192.0 if driven else 256.0
+    # Use a small tail-scale excursion to isolate bath transfer from nonadiabatic motion.
+    excursion_phi0 = 5e-5
+    fraction = np.linspace(0.0, 1.0, 9)
+    times = fraction * shot_ns
+    flux = np.tile(_B2_FLUX_PHI0, (len(times), 1))
+    flux[:, 1] += excursion_phi0 * fraction**2 * (3.0 - 2.0 * fraction)
+    waveform = FluxWaveform(np.array([0, len(times)]), times, flux)
+    drive = (
+        FeaturePulse(
+            _F2, (0, 1), 0.0006, -0.005, 0.0, 0.0, shot_ns, EnvelopeSpec("constant")
+        )
+        if driven
+        else None
+    )
+
+    def build() -> Scene:
+        with ExitStack() as stack:
+            source = _source(
+                _B2_FLUX_PHI0,
+                _B2_RETENTION,
+                superposition=_B2_COHERENT_STATES,
+                include_flux_expansion=True,
+            )
+            stack.callback(source.close)
+            batch = feature_batch(
+                source,
+                (drive,) if drive is not None else (),
+                level=_DC,
+                end_ns=shot_ns,
+                flux_waveform=waveform,
+            )
+            stack.pop_all()
+        return Scene(name, source, batch, (family,))
+
+    return Input(
+        name,
+        build,
+        "Continuous coupler flux with common-bath coherence transfer",
+        category="real",
+        expected_routes={family: {family: (1, shot_ns)}},
+        manifest={
+            "dc_flux_phi0": _B2_FLUX_PHI0,
+            "retained_levels": _B2_RETENTION,
+            "initial_equal_superposition": _B2_COHERENT_STATES,
+            "witness_transitions": ((4, 1), (6, 3)),
+            "purcell": "one bath channel per cavity",
+            "bath_level": _DC,
+            "coupler_excursion_phi0": excursion_phi0,
+            "flux_shape": "nine uniform samples of cubic smoothstep, linear interpolation",
+            "shot_ns": shot_ns,
+            "f2_tone": {
+                "transition": drive.transition,
+                "coupling_ghz": drive.coupling_ghz,
+                "detuning_ghz": drive.detuning_ghz,
+                "phase_rad": drive.phase_rad,
+                "envelope": drive.envelope.kind,
+            }
+            if drive is not None
+            else None,
+        },
+    )
+
+
 # Map scenario names to declarations without constructing the joint model.
 FTF_FEATURE_BUILDERS = {
     FTF_MIXED_SHAPED: ftf_mixed_shaped_input,
@@ -485,4 +563,6 @@ FTF_FEATURE_BUILDERS = {
     DYSON_FTF_PHASE_SWEEP: dyson_ftf_phase_sweep_input,
     DYSON_FTF_DETUNED_PLATEAU: dyson_ftf_detuned_plateau_input,
     DYSON_FTF_LOW_POWER_SPECTRUM: dyson_ftf_low_power_spectrum_input,
+    B3_FTF_RAMP: partial(b3_ftf_flux_input, driven=False),
+    B3_FTF_DRIVEN: partial(b3_ftf_flux_input, driven=True),
 }
