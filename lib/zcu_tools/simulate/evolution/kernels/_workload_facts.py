@@ -14,10 +14,10 @@ if TYPE_CHECKING:
     from ._rwa_graph import PhaseGraph
 
 from ..kernel import SegmentTable
-from ..secular import SecularModel
+from ..secular import ModelSource, SecularModel
 from ..workplan import FactKey, WorkPlan
 from ._dop853_data import Models, Segments, pack_models, pack_segments
-from ._secular import secular_operators
+from ._secular import SecularSplitRates, cached_secular_bath, secular_operators
 
 
 def model_keys(table: SegmentTable, rows: NDArray[np.int64]) -> NDArray[np.void]:
@@ -225,31 +225,38 @@ class DriveBound:
     """Model/port scalars for shaped guards, independent of density and gain.
 
     strength is the maximum spectral norm of the two drive quadratures in GHz.
-    rate is the larger of total outgoing rates and pure-dephasing rates, in /ns.
+    secular holds the bath owner's legacy rate and transfer split bounds.
     """
 
     strength: float
-    rate: float
+    secular: SecularSplitRates
+
+    def transfer_defect(self, peak_gain: float, frequency_ghz: float) -> float:
+        """Return the transfer split coefficient for the peak gain and signed carrier."""
+        if not self.secular.transfer:
+            return 0.0
+        # Both quadrature norms are <= strength, so any carrier phase has
+        # ||[H, .]||₂ <= 4π sqrt(2) gain * strength.
+        angular_drive = 4 * np.pi * np.sqrt(2) * peak_gain * self.strength
+        carrier_rate = 2 * np.pi * abs(frequency_ghz)
+        return self.secular.transfer_defect(angular_drive, carrier_rate * angular_drive)
 
 
-def drive_bound(model: SecularModel, port: int, work_plan: WorkPlan) -> DriveBound:
-    """Resolve shaped drive/rate bounds once per full model identity/level/port.
+def drive_bound(
+    source: ModelSource, model: SecularModel, port: int, work_plan: WorkPlan
+) -> DriveBound:
+    """Resolve shaped guard scalars for a source model and zero-based drive port.
 
-    port indexes model.drives. Use the original spectral-norm and rate-reduction
-    formulas; only their immutable scalar results live until WorkPlan.close.
+    The model may include segment shifts. Reuse immutable scalars for equal
+    model identity, level and port until WorkPlan.close.
     """
     key = FactKey(("shaped-drive-bound", model.identity, model.level, port), DriveBound)
 
     def build() -> DriveBound:
         norms = quadrature_norms(model, port, work_plan)
+        bath = cached_secular_bath(source, model.level)
         return DriveBound(
-            max(norms.in_phase, norms.quadrature),
-            float(
-                max(
-                    model.rates_per_ns.sum(axis=0).max(),
-                    model.dephasing_per_ns.max(),
-                )
-            ),
+            max(norms.in_phase, norms.quadrature), bath.split_rates(model)
         )
 
     return work_plan.fact(key, build)

@@ -67,7 +67,7 @@ def subdivisions(
     from .kernels._shaped import drive_bounds
     from .kernels._workload_facts import envelope_bounds
 
-    strength, gamma = drive_bounds(table, rows, source, work_plan)
+    strength, gamma, transfer = drive_bounds(table, rows, source, work_plan)
     bounds = envelope_bounds(table, work_plan)
     peaks, slopes = bounds.peaks, bounds.slopes
     envelope = table.tone_envelope[rows, 0]
@@ -79,6 +79,7 @@ def subdivisions(
         * gamma
         * (gain * peaks[envelope] * strength / frequency) ** 2
     )
+    split += table.duration_ns[rows] * (transfer / frequency**2)
     motion_limit = np.where(bounds.real[envelope], 0.01, _COMPLEX_MOTION_LIMIT)
     counts = np.maximum(
         1, np.ceil(np.sqrt(np.maximum(motion / motion_limit, split / 0.01)))

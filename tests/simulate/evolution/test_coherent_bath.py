@@ -9,7 +9,7 @@ from numpy.typing import NDArray
 from zcu_tools.simulate import baths, evolution, routing
 
 from ._engine import batch, track
-from .contract.reference import converged_reference
+from .contract.reference import converged_reference, density_error
 
 _QUBIT_GHZ = 0.08
 _QUBIT_RELAXATION = 0.04  # ns^-1
@@ -249,6 +249,76 @@ def test_grouped_bath_transfers_coherence_during_a_drive(family: str) -> None:
         reference = converged_reference(source, timeline)
     assert result.paths.segments_by_kernel == {family: 1}
     np.testing.assert_allclose(result.densities, reference.density, rtol=0, atol=1e-3)
+
+
+@pytest.mark.parametrize(
+    ("family", "carrier", "duration"),
+    [
+        pytest.param("period_table", 0.8, 3.41, id="table-periods-and-tail"),
+        pytest.param("period_table", 0.8, 0.61, id="table-direct-tail"),
+        pytest.param("shaped_sambe", 0.8, 3.41, id="sambe-periods-and-tail"),
+        pytest.param("shaped_sambe", 0.8, 0.61, id="sambe-spectral-tail"),
+        pytest.param("shaped_sambe", 1.2, 0.61, id="sambe-direct-tail"),
+    ],
+)
+def test_grouped_bath_transfers_coherence_during_shaped_period_evolution(
+    family: str, carrier: float, duration: float
+) -> None:
+    drive = np.kron(np.array([[0, 0.01], [0.01, 0]]), np.eye(2)).astype(complex)
+    model = replace(
+        _model(0.13, 0.06, 0.10),
+        drives=(evolution.SecularDrive("drive", drive, np.zeros_like(drive)),),
+    )
+    envelope = evolution.EnvelopeSpec(
+        "sampled", np.array([1.0, 0.8]), np.array([0.0, duration])
+    )
+    pulse = replace(
+        track(1, envelope, duration=duration),
+        frequency_ghz=np.array([carrier]),
+        amplitude=np.array([0.1]),
+    )
+    timeline = replace(batch(1, duration=duration), tracks=(pulse,))
+    with (
+        closing(evolution.ModelSource(_initial(0), lambda _: model)) as source,
+        closing(evolution.Engine(1, backend="cpu")) as engine,
+    ):
+        result = routing.evolve(engine, source, (timeline,), families=(family,))
+        reference = converged_reference(source, timeline)
+    assert result.paths.segments_by_kernel == {family: 1}
+    assert density_error(result.densities, reference.density) <= 2e-3
+
+
+def test_period_table_guard_counts_transfer_between_detuned_coherences() -> None:
+    # A very weak drive makes the old drive-only split score negligible.
+    # Lab phases and transfer still fail to commute across the spectator jump.
+    drive = np.kron(np.array([[0, 0.001], [0.001, 0]]), np.eye(2)).astype(complex)
+    model = replace(
+        _model(1.1, 0.06, 0.10),
+        drives=(evolution.SecularDrive("drive", drive, np.zeros_like(drive)),),
+    )
+    duration = 3.4
+    envelope = evolution.EnvelopeSpec(
+        "sampled", np.array([1.0, 0.8]), np.array([0.0, duration])
+    )
+    pulse = replace(
+        track(1, envelope, duration=duration), frequency_ghz=np.array([0.8])
+    )
+    timeline = replace(batch(1, duration=duration), tracks=(pulse,))
+    split = replace(model, coherence_groups=())
+    with (
+        closing(evolution.Engine(1, backend="cpu")) as engine,
+        closing(evolution.ModelSource(_initial(0), lambda _: split)) as independent,
+        closing(evolution.ModelSource(_initial(0), lambda _: model)) as grouped,
+    ):
+        baseline = routing.evolve(
+            engine, independent, (timeline,), families=("period_table",)
+        )
+        with pytest.warns(RuntimeWarning, match="accuracy guard failed"):
+            result = routing.evolve(
+                engine, grouped, (timeline,), families=("period_table",)
+            )
+    assert not baseline.paths.guard_failed_by_family
+    assert result.paths.guard_failed_by_family == {"period_table": 1}
 
 
 def test_undriven_flux_ramp_near_t1_matches_secular_reference() -> None:
