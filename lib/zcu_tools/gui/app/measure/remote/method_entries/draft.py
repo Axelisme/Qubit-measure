@@ -8,7 +8,8 @@ from ._registry import AgentMethodPolicy, RemoteMethodEntry, method_entry
 
 _TARGET = required_object(
     "target",
-    "Draft address: {kind: 'tab', tab_id} or "
+    "Draft address: {kind: 'tab', tab_id}, "
+    "{kind: 'workflow', tab_id, form: 'plan'|'tunables'}, or "
     "{kind: 'writeback', tab_id, pane: 'analysis'|'post_analysis', id}.",
 )
 
@@ -32,7 +33,7 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
         MethodSpec(
             5.0,
             "Read authored input, ordinary leaf values, and errors at a logical "
-            "path. Only tab cfg includes whole-tab diagnostics. Omit path for the root.",
+            "path. Only tab cfg has diagnostics. Omit path for the root.",
             (_TARGET, _READ_PATH),
             readonly=True,
         ),
@@ -56,7 +57,7 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
         MethodSpec(
             5.0,
             "Install ordered value, select, or command operations atomically. "
-            "Ordinary invalid values remain; returns changed and readiness errors.",
+            "Ordinary invalid values remain; returns changed and full errors.",
             (
                 _TARGET,
                 ParamSpec(

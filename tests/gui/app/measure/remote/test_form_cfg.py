@@ -122,7 +122,9 @@ def test_malformed_nested_module_returns_consuming_field_error(form_rpc) -> None
     fixture.registry.register("module-rpc", ModuleRpcAdapter)
     tab = fixture.ctrl.tab_control.new_tab("module-rpc")
     try:
-        before = rpc.call("tab.get_cfg", {"tab_id": tab})["result"]
+        before = rpc.call("draft.read", {"target": {"kind": "tab", "tab_id": tab}})[
+            "result"
+        ]
         reply = rpc.call(
             "tab.edit_cfg",
             {
@@ -151,7 +153,10 @@ def test_malformed_nested_module_returns_consuming_field_error(form_rpc) -> None
         assert error["data"]["form_path"] == ["pulse", "module", "waveform"]
         assert "pulse.module.waveform" in error["message"]
         assert all(word in error["message"] for word in ("kind", "ref", "inline"))
-        assert rpc.call("tab.get_cfg", {"tab_id": tab})["result"] == before
+        assert (
+            rpc.call("draft.read", {"target": {"kind": "tab", "tab_id": tab}})["result"]
+            == before
+        )
     finally:
         fixture.ctrl.tab_control.close_tab(tab)
 
@@ -173,10 +178,10 @@ def test_dangling_module_rejects_unrelated_rpc_write_without_publication(
                 },
             )
         )
-        before = rpc.call("tab.get_cfg", {"tab_id": tab})
+        before = rpc.call("draft.read", {"target": {"kind": "tab", "tab_id": tab}})
         assert before["ok"], before
         assert any(
-            error["path"] == ["pulse", "name"] and "Q1.pulses.gone" in error["message"]
+            error["path"] == ["pulse"] and "Q1.pulses.gone" in error["message"]
             for error in before["result"]["errors"]
         )
         version_key = f"tab:{tab}:cfg"
@@ -196,26 +201,13 @@ def test_dangling_module_rejects_unrelated_rpc_write_without_publication(
         assert "pulse.name" in error["message"]
         assert "Q1.pulses.gone" in error["message"]
         assert "not in the captured library" in error["message"]
-        assert rpc.call("tab.get_cfg", {"tab_id": tab}) == before
+        assert (
+            rpc.call("draft.read", {"target": {"kind": "tab", "tab_id": tab}}) == before
+        )
         assert fixture.state.version.get(version_key) == version
         assert notices == []
     finally:
         fixture.ctrl.tab_control.close_tab(tab)
-
-
-def test_get_cfg_returns_authored_input_and_ordinary_leaf_values(form_rpc) -> None:
-    fixture, tab, rpc = form_rpc
-    owner = fixture.ctrl.cfg_resources.lookup(tab)
-    owner.write({("gain",): {"expr": "2 / 5"}})
-    reply = rpc.call("tab.get_cfg", {"tab_id": tab})
-    assert reply["ok"], reply
-    observed = reply["result"]
-    assert observed["input"]["gain"] == {"expr": "2 / 5"}
-    assert {tuple(item["path"]): item["value"] for item in observed["values"]}[
-        ("gain",)
-    ] == 0.4
-    assert set(observed) == {"input", "values", "errors", "diagnostics"}
-    assert observed["errors"] == []
 
 
 def test_describe_cfg_reads_current_local_input_and_errors_as_observer(
@@ -378,7 +370,6 @@ def test_canonical_cfg_methods_dispatch_internally_but_are_not_agent_methods(
     client = make_client(tmp_path)
     with closing(client.context.session):
         methods = {row["method"] for row in client.call("rpc_list", {})["methods"]}
-        assert "tab.get_cfg" in methods
         assert methods.isdisjoint(operations)
         for method, extra in operations.items():
             params = {"tab_id": tab, **extra}
@@ -387,36 +378,6 @@ def test_canonical_cfg_methods_dispatch_internally_but_are_not_agent_methods(
             assert caught.value.reason == "unknown_method"
             reply = rpc.call(method, params)
             assert reply["ok"], reply
-
-
-def test_read_recipe_field_root_is_single_layer_through_mcp(form_rpc, tmp_path) -> None:
-    from contextlib import closing
-
-    from tests.mcp.measure._support import make_client
-
-    _, tab, rpc = form_rpc
-
-    def respond(method, params):
-        reply = rpc.call(method, params)
-        assert reply["ok"], reply
-        return reply["result"]
-
-    client = make_client(tmp_path, respond)
-    with closing(client.context.session):
-        reply = client.call(
-            "rpc_call",
-            {"method": "tab.read_recipe_field", "params": {"tab_id": tab, "path": []}},
-        )
-        observed = reply
-        assert observed["description"]["target"] is None
-        assert "gain" in [
-            child["name"] for child in observed["description"]["children"]
-        ]
-        assert observed["input_present"] is True
-        fields = {child["name"]: child for child in observed["description"]["children"]}
-        assert fields["gain"]["can_expand"] is False
-        assert fields["gain"]["selection_fixed"] is False
-        assert fields["sweep"]["can_expand"] is True
 
 
 def test_edit_cfg_commits_leaf_batch_and_returns_invalid_input_errors(form_rpc) -> None:
@@ -447,7 +408,12 @@ def test_edit_cfg_commits_leaf_batch_and_returns_invalid_input_errors(form_rpc) 
     assert invalid["ok"], invalid
     assert invalid["result"]["input"]["gain"] == {"expr": "1 / 0"}
     assert invalid["result"]["errors"][0]["path"] == ["gain"]
-    assert rpc.call("tab.get_cfg", {"tab_id": tab})["result"] == invalid["result"]
+    observed = rpc.call("draft.read", {"target": {"kind": "tab", "tab_id": tab}})[
+        "result"
+    ]
+    assert observed["input"] == invalid["result"]["input"]
+    assert observed["values"] == invalid["result"]["values"]
+    assert observed["errors"] == invalid["result"]["errors"]
 
 
 def test_reset_returns_fresh_form_defaults_and_keeps_results(form_rpc) -> None:
@@ -511,7 +477,9 @@ def test_reset_aliases_fixes_parameter_reads_until_next_reset(form_rpc) -> None:
         assert frozen["ok"], frozen
         assert frozen["result"] == {"values": {"$qubit.rate": 20.0}, "modules": {}}
         assert (
-            rpc.call("tab.get_cfg", {"tab_id": tab})["result"]["input"]
+            rpc.call("draft.read", {"target": {"kind": "tab", "tab_id": tab}})[
+                "result"
+            ]["input"]
             == reset["result"]["input"]
         )
         assert context.get_aliases(point=context.current_point_label()) == rows
@@ -585,7 +553,7 @@ def test_form_tuple_complex_values_have_lossless_json_projection(form_rpc) -> No
     fixture.registry.register("tuple", TupleAdapter)
     tab = fixture.ctrl.tab_control.new_tab("tuple")
     try:
-        reply = rpc.call("tab.get_cfg", {"tab_id": tab})
+        reply = rpc.call("draft.read", {"target": {"kind": "tab", "tab_id": tab}})
         assert reply["ok"], reply
         observed = reply["result"]
         leaves = {tuple(item["path"]): item["value"] for item in observed["values"]}

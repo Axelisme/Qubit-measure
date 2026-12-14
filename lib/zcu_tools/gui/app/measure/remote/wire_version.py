@@ -43,9 +43,11 @@ from __future__ import annotations
 # Read-only ml_render_role returns saveable content, partition and field errors; set_parameter, aliases_set, ml_edit and ml_create_from_role give way to file edits and reload (same revisions). Snapshot and recipe overrides use array paths (literal keys or list indices) in requests, snapshot replies and override errors.
 # Results list reports native metadata identity and start time; no registration field.
 # Tab cfg drafts support logical reads, descriptions and ordered atomic edits.
+# Shared drafts replace legacy tab cfg RPCs; Reset and Refresh return logical input.
+# Workflow drafts use draft methods; Start and Apply batches take logical draft ops.
 # Writeback item drafts and submission edits use ordered ops at logical Spec paths.
-WIRE_VERSION = 150
+WIRE_VERSION = 152
 
 # Bump for meaningful GUI code changes that need a reload signal.
 # Wire-contract changes bump both versions.
-GUI_VERSION = 183
+GUI_VERSION = 185

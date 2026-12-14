@@ -103,11 +103,9 @@ def test_recipe_input_admission_rejects_invalid_values_before_measurement(
         assert accepted.snapshot().status == "completed", accepted.snapshot()
         assert received == [value]
         assert gui.runs == 1
-        assert [
-            p["edits"]
-            for m, p in client.transport.sent
-            if m == "tab.edit_recipe_fields"
-        ] == [[{"path": ["gain"], "value": value}]]
+        assert [p["ops"] for m, p in client.transport.sent if m == "draft.edit"] == [
+            [{"path": ["gain"], "value": value}]
+        ]
     finally:
         client.context.session.close()
 

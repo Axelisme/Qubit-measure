@@ -952,10 +952,13 @@ def test_registered_source_only_load_analyze_preview_keeps_concrete_collision_ta
     fx, client, tab, path = coupler_load_application
     context = fx.ctrl.context_control
     source = capture_focus(context).target
-    before_form = call(client, "tab.get_cfg", {"tab_id": tab})
+    before_form = call(client, "draft.read", {"target": {"kind": "tab", "tab_id": tab}})
     loaded = call(client, "tab.load_data", {"tab_id": tab, "data_path": str(path)})
     assert loaded["ok"], loaded
-    assert call(client, "tab.get_cfg", {"tab_id": tab}) == before_form
+    assert (
+        call(client, "draft.read", {"target": {"kind": "tab", "tab_id": tab}})
+        == before_form
+    )
     context.set_module(source, "coupler.pulses.cz_f2", _stored_pulse(gain=0.6))
     context.set_parameter(source, "coupler.rate", 0.7)
     fx.ctrl.entry_control.new_point(

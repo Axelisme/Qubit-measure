@@ -17,7 +17,7 @@ _OP_ACTIONS = {
     "select": {"type": ["string", "null"]},
     "command": {"type": "string"},
 }
-_OPS = {
+DRAFT_OPS_SCHEMA = {
     "type": "array",
     "items": {
         "oneOf": [
@@ -56,15 +56,15 @@ def build_draft_tools(ctx: MeasureToolContext) -> ToolTable:
             (
                 "draft_read",
                 "draft.read",
-                "Read tab cfg or writeback authored input, ordinary values and errors at a logical path. "
-                "Only tab cfg adds whole-tab diagnostics. Omit path for root. Allows observers and busy tabs.",
+                "Read authored input, ordinary values and errors for a tab, workflow or writeback draft. "
+                "Only tab cfg has diagnostics. Omit path for the root. Allows observers and busy drafts.",
                 {"path": _PATH},
                 ["target"],
             ),
             (
                 "draft_describe",
                 "draft.describe",
-                "Describe active options, commands and direct children at a tab cfg or writeback path. "
+                "Describe active options, commands and direct children at a logical draft path. "
                 "Returns same-turn input, value status, local errors, source and readonly facts.",
                 {"path": _PATH},
                 ["target", "path"],
@@ -72,12 +72,12 @@ def build_draft_tools(ctx: MeasureToolContext) -> ToolTable:
             (
                 "draft_edit",
                 "draft.edit",
-                "Edit tab cfg or a writeback item with ordered {path, value}, {path, select}, or "
-                "{path, command} ops. Use Spec paths for modules and [] for a parameter value. "
+                "Edit a tab, workflow or writeback draft with ordered {path, value}, {path, select}, or "
+                "{path, command} ops. For writeback, use Spec paths for modules and [] for parameters. "
                 "Record and arb items are read-only. "
                 "Structural rejection preserves the draft. Invalid ordinary values remain editable. "
-                "Returns changed and full readiness errors; requires control.",
-                {"ops": _OPS},
+                "Returns changed and full errors; requires control.",
+                {"ops": DRAFT_OPS_SCHEMA},
                 ["target", "ops"],
             ),
         )

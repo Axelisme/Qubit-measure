@@ -109,65 +109,6 @@ def test_run_invalid_reason_is_readonly_during_notification() -> None:
     assert caught.value.reason is CfgPreconditionReason.RESOURCE_GONE
 
 
-def test_elements_aggregate_keeps_partial_values_and_errors_without_recapture():
-    from tests.gui.form_adapter._indexed_models import indexed_env
-
-    captures = []
-
-    def capture(_aliases):
-        captures.append("capture")
-        return resource_api.TabFormSources(indexed_env())
-
-    resource = resource_api.TabFormResource(
-        lambda _ctx: explicit_choice_indexed_form(),
-        capture=capture,
-        mutation_allowed=lambda: True,
-    )
-    assert hasattr(resource, "read_elements"), "Missing single owner aggregate read"
-    events = []
-    resource.subscribe(lambda: events.append("changed"))
-    try:
-        resource.write(
-            {("tones", 0, "phase"): {"expr": "1 / 0"}, ("participants",): [1]}
-        )
-        resource.select(("tones", 1, "choice"), "second")
-        before, base = resource.input, resource.editor_state.base
-        observed = resource.read_elements(("tones",))
-        assert [(item.index, item.name, item.path) for item in observed.elements] == [
-            (0, "A", ("tones", 0)),
-            (1, "B", ("tones", 1)),
-        ]
-        first, second = observed.elements
-        assert first.input["phase"] == {"expr": "1 / 0"}
-        assert (
-            first.errors is not None and ("tones", 0, "phase") in first.errors.messages
-        )
-        assert first.values[("tones", 0, "sweep", "start")] == 2
-        assert second.values[("tones", 1, "sweep", "start")] == 10
-        assert second.errors is None
-        assert hasattr(second, "selections"), (
-            "Aggregate must retain authored selection overrides"
-        )
-        assert second.selections == {("tones", 1, "choice"): "second"}
-        assert second.input["choice"] == "second"
-        assert second.input["sweep"] == {
-            "kind": "linrange",
-            "start": 10,
-            "stop": 14,
-            "n": 3,
-        }
-        first.input["name"] = "detached"
-        assert resource.input.same_as(before)
-        assert resource.editor_state.base.same_as(base)
-        assert captures == ["capture"] and events == ["changed", "changed"]
-        with pytest.raises(CfgPreconditionError, match="not valid"):
-            resource.accept()
-    finally:
-        resource.revoke()
-    with pytest.raises(CfgPreconditionError):
-        resource.read_elements(("tones",))
-
-
 def test_indexed_restore_uses_saved_positions_selections_and_reports_dropped():
     from tests.gui.form_adapter._indexed_models import (
         element,

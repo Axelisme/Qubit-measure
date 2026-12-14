@@ -15,8 +15,8 @@ from zcu_tools.gui.form import (
 )
 
 from ._logical import (
-    prepare_draft_value,
     prepare_logical_command,
+    prepare_logical_edits,
     prepare_logical_selection,
 )
 from .logical import (
@@ -30,14 +30,15 @@ from .logical import (
 )
 
 
-def prepare_ops(
-    input: FormInput[FormModel], ops: Sequence[DraftOp], env: FormEnv
-) -> LogicalEditCandidate:
+def prepare_ops[F: FormModel](
+    input: FormInput[F], ops: Sequence[DraftOp], env: FormEnv
+) -> LogicalEditCandidate[F]:
     """Prepare ordered logical draft operations in the fixed environment.
 
     Each op sees the active structure left by the previous one. Paths omit
-    generated module wrappers and retain original list indexes. Only select
-    or command may target a branch selection. Ordinary invalid values stay
+    generated module wrappers and retain original list indexes. Use select or
+    command for generated module selectors; ordinary values (including unions
+    without generated selectors) follow logical write rules. Invalid values stay
     in the draft. Expected path, guard, structure, option and source refusals
     raise LogicalEditError with the failing index and logical path. No prefix
     is installed and no sources are recaptured.
@@ -67,11 +68,11 @@ def prepare_ops(
     return LogicalEditCandidate(current, not current.same_as(input))
 
 
-def _apply_op(
-    input: FormInput[FormModel], op: DraftOp, env: FormEnv
-) -> FormInput[FormModel]:
+def _apply_op[F: FormModel](
+    input: FormInput[F], op: DraftOp, env: FormEnv
+) -> FormInput[F]:
     if isinstance(op, LogicalEdit):
-        return prepare_draft_value(input, op, env).input
+        return prepare_logical_edits(input, (op,), env).input
     if isinstance(op, LogicalSelection):
         return prepare_logical_selection(input, op.path, op.select, env).input
     return prepare_logical_command(input, op.path, op.command, env).input

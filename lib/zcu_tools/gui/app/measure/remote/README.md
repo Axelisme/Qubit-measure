@@ -142,7 +142,7 @@ GUI／MCP 的所有權模型允許問答期間的 draft 編輯與替換，見 AD
 
 ## Workflow namespace
 
-`workflow.open/close/start/status/form/describe_form/edit_form/tunables/stop/cancel/records/figures/figure/answer`
+`workflow.open/close/start/status/tunables/stop/cancel/records/figures/figure/answer`
 call the same headless `WorkflowControlFacet` as Qt panes. Commands do not require
 any GUI mode or selected tab. When the GUI mounts a newly opened owner, it selects
 the new tab and switches to Workflow mode. `tab_id` names an opened draft owner;
@@ -151,20 +151,22 @@ snapshots. Start operation_id uses the existing measure operation owner;
 submission does not prove native acceptance. MCP exposes the same operation as
 an opaque handle for wait.
 
-Readonly methods allow observers, including batch previews. Mutations use the
-shared holder check and the owner's busy/Form/RUN admission. Preview and
-single-layer description use one owner candidate and fixed capture. The remote
-only encodes input, ordinary values/errors and metadata. Start omitted/null
-batches read shared drafts; explicit batches use fresh captured defaults. Apply
-with [] submits current tunables draft, not defaults.
+Use `draft.read`, `draft.describe` and `draft.edit` with
+`target={"kind":"workflow","tab_id":"workflow-1","form":"plan"}` (or
+`"tunables"`). Reads use the fixed capture and allow observers, including
+while busy. Plan edits are locked while a run is busy. Editing tunables does
+not publish them; submit through `workflow.tunables` with the native run ID.
 
-Native run mismatch and lifecycle errors preserve reason/data. Form paths keep
-form_path, Form refusal keeps form_input_rejected, and invalid Start/Apply
-returns form_errors with path/message rows. Workflow form edits/previews and
-`tab.edit_cfg` reject malformed model structures as invalid_params/form_structure;
-`data.form_path` identifies the consuming canonical field and the message lists
-the expected object/tag shape. Unexpected producer failures retain
-controller_error. No retry or rollback follows an error or transport timeout.
+Start and Apply take the same ordered `{path, value}`, `{path, select}` or
+`{path, command}` ops as `draft.edit`. Paths omit generated wrappers.
+Omitted/null Start batches use shared drafts; explicit batches, including
+`[]`, apply to fresh captured defaults. Apply ops use the current tunables
+draft, and `[]` submits it unchanged. Mutations still require the holder.
+
+Native run mismatch and lifecycle errors preserve reason/data. Invalid Form
+values at Start/Apply return `form_errors` with path/message rows. A rejected
+operation identifies `ops[i]` and its logical path. Unexpected producer failures
+retain `controller_error`. No retry or rollback follows an error or timeout.
 Figures and committed records remain readable after terminal delivery. Names
 and status do not render; figure returns png_b64 for validated MCP image delivery.
 Figures use the pane's same WorkflowPlots projection: workflow names stay
@@ -331,7 +333,7 @@ Wire version 148 removes `registered` from [`results.list` runs](#saved-results)
 and uses `data.h5` metadata for identity and start time. It advances
 `GUI_VERSION` to 181.
 Wire version 149 adds the [draft RPCs](#草稿讀寫) and advances `GUI_VERSION` to 182.
-Wire version 150 adds writeback drafts and uses Spec-path ops for [writeback edits](#captured-writeback). It advances `GUI_VERSION` to 183.
+Wire version 152 adds writeback drafts and uses Spec-path ops for [writeback edits](#captured-writeback). It advances `GUI_VERSION` to 185.
 MCP imports `WIRE_VERSION` from
 [`wire_version.py`](wire_version.py) and rejects a GUI with a different wire version.
 
@@ -351,7 +353,7 @@ MCP imports `WIRE_VERSION` from
 
 ## Fixed element paths
 
-內部 `tab.describe_cfg` 與 `tab.edit_cfg` 接受 str 欄位名與 FixedList 的 int index，例如 `["tones", 1, "gain"]`。Description 的 elements 列出原始 index、captured name 與 typed path，非固定 list 時為 null。數字字串不當成 index。Unknown、inactive、越界與 bool index 由 Form 拒絕，describe 的 form_path 保留完整請求路徑。Read 不改 input，也不抓取來源。Wire 的 values、errors、command target／inputs 都保留 typed paths，不把 index 轉成字串。
+內部 `tab.describe_cfg` 與 `tab.edit_cfg` 接受 str 欄位名與 FixedList 的 int index，例如 `["tones", 1, "gain"]`。Description 的 elements 列出原始 index、captured name 與 typed path，非固定 list 時為 null。數字字串不當成 index。Unknown、inactive、越界與 bool index 由 Form 拒絕，describe 的 form_path 保留完整請求路徑。Read 不改 input，也不抓取來源。Agent 用 `draft.describe` 讀 model-list 的 `target.elements`，用 logical 路徑定址元素。Wire 的 values、errors、command target／inputs 都保留 typed paths，不把 index 轉成字串。
 
 ## Library creation
 
@@ -368,23 +370,23 @@ Render 不需要 holder，不寫檔或建立資產目錄，也不改焦點或既
 
 ## Form commands
 
-`tab.get_cfg` 與 `tab.describe_cfg` 的 `diagnostics` 都涵蓋完整表單，包括未參與或未在 picker 顯示的 tone。每列保存 canonical path、目前 message，以及原始 name／index。Seed_source 是初值 expression、slot、template 或作者來源說明。Seed_status 的 missing／available／literal 是 Open／Reset 的事實，Refresh 和手動補值不改寫它。Uncalibrated 只投影作者的 seed metadata，未宣告則為 null，不從缺值或數值推論。全表 diagnostics 取目前已接受的 Form 驗證結果，Form 通過才轉 cfg。它不讀 Qt 本地文字；describe 的局部 errors 保持原契約。Owner 為 `Form.diagnostics` 與 `TabFormResource.diagnostics`，remote 不另建缺值規則。
+`draft.read` 與內部 `tab.describe_cfg` 的 `diagnostics` 都涵蓋完整表單，包括未參與或未在 picker 顯示的 tone。每列包含路徑、目前 message 及原始 name／index；`draft.read` 用 logical 路徑，`tab.describe_cfg` 用 canonical 路徑。Seed_source 是初值 expression、slot、template 或作者來源說明。Seed_status 的 missing／available／literal 是 Open／Reset 的事實，Refresh 和手動補值不改寫它。Uncalibrated 只投影作者的 seed metadata，未宣告則為 null，不從缺值或數值推論。全表 diagnostics 取目前已接受的 Form 驗證結果，Form 通過才轉 cfg。它不讀 Qt 本地文字；describe 的局部 errors 保持原契約。Owner 為 `Form.diagnostics` 與 `TabFormResource.diagnostics`，remote 不另建缺值規則。
 
 內部 `tab.run_cfg_command(tab_id, path, name)` 在 canonical model-field path 執行 Form command。
 Description 的 commands 列出 name、label、target 與 inputs。Sweep 指令掛在 sweep 欄位，不掛在座標或採樣葉欄位。控制身份、busy、lifetime 與 mutation guard 沿用 `resource.run_command`。
 
 `tab.describe_cfg`、`tab.edit_cfg`、`tab.run_cfg_command` 仍可在 GUI 內部 dispatch，不出現在 agent 的 catalog，`rpc_call` 不接受這三個方法。
-`tab.get_cfg` 保留公開，提供 canonical 路徑與完整診斷。`tab.reset_cfg` 與 `tab.refresh_sources` 保留 authored input，values 與 errors 改用 logical 路徑。
+`tab.reset_cfg` 與 `tab.refresh_sources` 回傳無生成包裝層的 `input`，`values` 與 `errors` 保持 logical 路徑。
 
 ## 草稿讀寫
 
-`draft.read`、`draft.describe` 與 `draft.edit` 接收 `target={"kind":"tab","tab_id":"t3"}` 或 `{"kind":"writeback","tab_id":"t3","pane":"analysis","id":"ml-1"}`。
-寫回 pane 可為 `analysis` 或 `post_analysis`。Module 使用 Spec 路徑，參數只有根 `[]` 且只接收 `value`。Record 與 arb 資產只能讀。
-不支援的 target kind 回 `invalid_params`。路徑由欄位名字串與 model-list 的原始整數索引組成，不解析字串內的點。普通 mapping 與純量清單視為整個欄位；不能請求其內部鍵或位置。
+`draft.read`、`draft.describe` 與 `draft.edit` 支援實驗 tab（`target={"kind":"tab","tab_id":"t3"}`）、上方 Workflow namespace 的 workflow target，以及寫回項目（`target={"kind":"writeback","tab_id":"t3","pane":"analysis","id":"ml-1"}`）。
+寫回 pane 可為 `analysis` 或 `post_analysis`。Module 使用 Spec 路徑。參數只有根路徑 `[]`，只接收 `value`。Record 與 arb 資產只能讀。
+未支援的 target kind 回 `invalid_params`。路徑由欄位名字串與 model-list 的原始整數索引組成，不解析字串內的點。普通 mapping 與純量清單視為整個欄位，不能請求其內部鍵或位置。
 
-- `draft.read` 省略 `path` 或傳 `[]` 讀根。回覆指定子樹的 `input`、普通葉值 `values` 與 `errors`。Tab 的錯誤與 Run admission 相同，並附整表 `diagnostics`。寫回 module 回 Spec 驗證錯誤。
+- `draft.read` 省略 `path` 或傳 `[]` 讀根。回覆指定子樹的 `input`、普通葉值 `values` 與 `errors`。Tab 回與 Run admission 相同的錯誤及整表 `diagnostics`。Workflow 回 Form 錯誤，寫回 module 回 Spec 驗證錯誤。
 - `draft.describe` 必須傳 `path`。回覆 `target` 與 `children` 的單層描述，以及同次讀取的 `input_present`、`input`、`value`、`value_status`、局部 `errors`、`selector`、`source`、`readonly`。`readonly` 涵蓋引用祖先與欄位宣告的限制。
-- `draft.edit` 必須傳 `ops`。每筆只接受 `value`、`select`、`command` 其中一個，與 `path` 一起送。生成的 module 選擇欄位用 `select` 或 `command`。操作依序解析；單筆拒絕回 `ops[i]` 與請求路徑，不安裝整批。一般無效值仍會安裝。回覆 `{changed, errors}`，錯誤與根讀取相同。Tab cfg 有變更才切到該 tab 的 Run pane。寫回草稿有變更時，該項目標為未套用。
+- `draft.edit` 必須傳 `ops`。每筆只接受 `value`、`select`、`command` 其中一個，與 `path` 一起送。生成的 module selector 用 `select` 或 `command`，含 selector 的容器也不能整筆替換。不含 selector 的一般 union 與普通欄位照常寫值。操作依序解析。單筆拒絕回 `ops[i]` 與請求路徑，不安裝整批。一般無效值仍會安裝。回覆 `{changed, errors}`，錯誤與根讀取相同。只有實驗 tab 的草稿有變更才切到 Run pane。寫回草稿有變更時，該項目標為未套用。
 
 讀取允許 observer 與 busy，不切焦點、不重抓來源。編輯仍須通過 holder、busy、資源存活與通知重入檢查。
 路徑錯誤回 `invalid_params`，reason 為 `form_path`，`data.form_path` 保留請求路徑。
@@ -395,30 +397,9 @@ Description 的 commands 列出 name、label、target 與 inputs。Sweep 指令�
 
 ## Recipe 欄位
 
-`tab.select_recipe_option(tab_id, path, option)` 讓 owner 依精確 Form option label 或 captured module key 選擇。option 必填，null 只可選 nullable 欄位。Inline labels 走既有 converter。`tab.run_recipe_command(tab_id, path, name)` 在 logical path 執行可用命令，to_inline 明確複製固定來源。兩者回 changed，合法不完整草稿仍可保留；readonly、來源、ref 祖先、holder 與 busy 限制仍生效。未知或歧義選項不 fallback。
-
-`tab.check_recipe_ready(tab_id)` 是 readonly 呼叫，以固定來源驗證完整 Form 與 lowered cfg。它回全部 logical path/message errors，不 mutation、不 Run、不重捕捉來源。Recipe 層把 errors 轉為 needs_parameters，不把這個檢查做成空 mutation batch。
-
-
-`tab.read_recipe_field`、`tab.edit_recipe_fields`、`tab.select_recipe_option` 與 `tab.run_recipe_command` 使用 typed logical path arrays。
-字串是欄位名，整數是完整清單中的原始位置。數字字串不轉成索引，元素名稱不作位置查找。
-Logical path 省略生成的 wrapper，保留真實欄位名。Handler 只解碼路徑，由 owner 判定是否可達。
-`form_description.py` 擁有 RecipeFieldObservation、RecipeEditResult 與 RecipeSelectionResult。
-Description、errors 與 selector paths 使用 logical 路徑。編輯 ref 後代前先用 `tab.run_recipe_command` 的 `to_inline`。
-
-`tab.read_elements(path)` 接受 authored model list 的 logical path，例如 `["readout", "tones"]`。
-一次 readonly owner turn 會回傳全部原始元素的 index、name、logical path、authored input、可用 preview values 及定向 errors。
-Row、selections、values 與 errors 的路徑都採 logical 欄位名與原始索引。完整 Form errors 另列在最外層。
-無效的元素不遮住其他元素。讀取不改 picker、focus、capture 或草稿，busy 和 observer 也能讀。
-可選的 `fields` 指定元素相對 logical paths，例如 `[["drive", "gain"], ["sweep", "start"]]`。
-每列按請求順序回傳 RecipeFieldObservation。這些觀察來自同次讀取，含 FixedElements identity、ref source、value_status 與 errors。
-Aggregate 不展開 ref 內的清單，個別欄位仍可用 `tab.read_recipe_field` 查固定來源。
-
-Read 使用一次 owner turn 的目前 input 與固定 capture。Value_status 區分 available、missing 與 unavailable，input_present/input 只觀察 authored draft。Selector 描述目標本身，source 識別最近 captured ref。`RecipeFieldObservation.readonly` 在 wire 上仍名為 `readonly`，表示穿過 ref 祖先，不表示宣告唯讀。公開 Recipe helper 的屬性命名由 MCP 層負責，wire 不改名。讀取不改 input、base、cfg version 或通知，也不授權寫入。
-
-Edit 保留 ordered list 與原始 index，owner 一次檢查路徑與 admission。結構、source、宣告 readonly、ref ancestor 或 guard 拒絕不提交前綴。一般 invalid draft 可回 changed=true 加 logical preview errors。`require_valid=true` 先以固定來源驗證 detached candidate 與 native cfg，錯誤回 changed=false 與完整 logical errors，不安裝或發布候選。省略或 false 保留一般 invalid draft 行為。空 batch 也可要求驗證目前 cfg。Select 回 changed 與同 turn 的 fresh field。
-
-Handler 將 LogicalEditError 投影為 invalid_params 與原 reason，保留 path、edit_index、selector_path、available_keys。FormPathError 保留 form_path，LogicalSourceError 回 precondition_failed/library_source，並帶 consuming path 與來源身分。Cfg/control 失敗沿既有投影。ParamSpec primitive/required/enum 失敗維持原生 reason；handler carrier 與 action/key 語義失敗才回 form_errors。Unexpected provider/declaration failures 不重分類。
+RecipeTab 的作者 API 不變。`read` 使用 `draft.describe` 的同次欄位觀察。Run 的 `conditions` 保存同一回覆的根觀察，`input` 不含生成包裝層。
+`set`、`select`、`command` 與每筆 override 都各送一次 `draft.edit`；失敗不回滾先前的操作。
+`check_ready` 用 `draft.read` 讀根，將所有 Form 與 lowered cfg 錯誤轉為 needs_parameters。
 
 ## Startup scripts
 
@@ -447,7 +428,7 @@ script on-close callbacks once in reverse order, then close managed drivers.
 `tab.refresh_sources(aliases=...)` recaptures sources while preserving all authored
 input and explicit selections, including expressions and prior direct values.
 `tab.reset_cfg(aliases=...)` recaptures and computes fresh defaults. Both return
-Form input, values and errors, and neither changes global aliases. Source events
+unwrapped Form input, logical values and errors, and neither changes global aliases. Source events
 do not refresh existing tabs. Recipe aliases continue through Reset, not Run.
 The Form owner defines these rules; RPC forwards them without a second evaluator
 or implicit refresh. See [ADR-0065](../../../../../../docs/adr/0065-cfg-editing.md).

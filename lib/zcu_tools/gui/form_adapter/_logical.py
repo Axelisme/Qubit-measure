@@ -33,7 +33,7 @@ from zcu_tools.gui.form._selection import (
     validate_path,
 )
 from zcu_tools.gui.form._sources import error_path
-from zcu_tools.gui.form._structure import StructureError, alternatives, discriminator
+from zcu_tools.gui.form._structure import StructureError, alternatives
 
 from ._seeds import (
     selected_model,
@@ -607,14 +607,14 @@ def _with_input_errors(
     )
 
 
-def _candidate(
-    input: FormInput[FormModel],
+def _candidate[F: FormModel](
+    input: FormInput[F],
     batch: Mapping[FormWritePath, JsonValue],
     env: FormEnv,
     path: FormWritePath,
     index: int | None = None,
     origins: Mapping[FormWritePath, tuple[FormWritePath, int]] | None = None,
-) -> LogicalEditCandidate:
+) -> LogicalEditCandidate[F]:
     try:
         candidate = FormState(input).prepare_write(batch, env)
     except PydanticCustomError as exc:
@@ -629,9 +629,9 @@ def _candidate(
     return LogicalEditCandidate(candidate, not candidate.same_as(input))
 
 
-def prepare_logical_edits(
-    input: FormInput[FormModel], changes: Sequence[LogicalEdit], env: FormEnv
-) -> LogicalEditCandidate:
+def prepare_logical_edits[F: FormModel](
+    input: FormInput[F], changes: Sequence[LogicalEdit], env: FormEnv
+) -> LogicalEditCandidate[F]:
     """Prepare simultaneous authored replacements against the initial structure.
 
     Uses logical paths and the fixed env of any FormInput. Overlap, invalid
@@ -639,23 +639,6 @@ def prepare_logical_edits(
     raise LogicalEditError with the failing index. Ordinary invalid values
     remain in the detached candidate. No installation or recapture occurs.
     """
-    return _prepare_edits(input, changes, env, explicit_selection=False)
-
-
-def prepare_draft_value(
-    input: FormInput[FormModel], change: LogicalEdit, env: FormEnv
-) -> LogicalEditCandidate:
-    """Prepare one replacement for draft ops, with branch selection forbidden."""
-    return _prepare_edits(input, (change,), env, explicit_selection=True)
-
-
-def _prepare_edits(
-    input: FormInput[FormModel],
-    changes: Sequence[LogicalEdit],
-    env: FormEnv,
-    *,
-    explicit_selection: bool,
-) -> LogicalEditCandidate:
     batch: dict[FormWritePath, JsonValue] = {}
     previous: list[FormWritePath] = []
     origins: dict[FormWritePath, tuple[FormWritePath, int]] = {}
@@ -682,26 +665,13 @@ def _prepare_edits(
             exc.edit_index = index
             raise
         if _contains_selector(position.target.info):
-            hint = (
-                "use select or command for module selection"
-                if explicit_selection
-                else "use dedicated operations for module selection"
-            )
             raise LogicalEditError(
-                f"Edit selector-bearing containers through logical children; {hint}",
+                "Edit selector-bearing containers through logical children; "
+                "use select or command for module selection",
                 reason_code="module_selector",
                 path=change.path,
                 edit_index=index,
                 selector_path=change.path if position.marker is not None else None,
-            )
-        if explicit_selection and (
-            discriminator(position.target.info) is not None or position.target.pinned
-        ):
-            raise LogicalEditError(
-                "Use select or command to change a branch selection",
-                reason_code="form_option",
-                path=change.path,
-                edit_index=index,
             )
         batch[position.target.path] = change.value
         origins[position.target.path] = (change.path, index)
@@ -724,14 +694,14 @@ def _prepare_edits(
         ) from exc
 
 
-def select(
-    input: FormInput[FormModel],
+def select[F: FormModel](
+    input: FormInput[F],
     path: FormWritePath,
     env: FormEnv,
     *,
     action: str,
     key: str | None = None,
-) -> LogicalEditCandidate:
+) -> LogicalEditCandidate[F]:
     try:
         position = _resolve(input, path, env, writing=True)
     except FormPathError as exc:
@@ -797,12 +767,12 @@ def select(
     return _candidate(input, {position.target.path: value}, env, path)
 
 
-def prepare_logical_selection(
-    input: FormInput[FormModel],
+def prepare_logical_selection[F: FormModel](
+    input: FormInput[F],
     path: FormWritePath,
     option: str | None,
     env: FormEnv,
-) -> LogicalEditCandidate:
+) -> LogicalEditCandidate[F]:
     """Prepare one selection at an active logical field, using its fixed env.
 
     option is an exact GUI label or captured key. None disables a nullable
@@ -834,9 +804,9 @@ def prepare_logical_selection(
     return LogicalEditCandidate(candidate, not candidate.same_as(input))
 
 
-def prepare_logical_command(
-    input: FormInput[FormModel], path: FormWritePath, name: str, env: FormEnv
-) -> LogicalEditCandidate:
+def prepare_logical_command[F: FormModel](
+    input: FormInput[F], path: FormWritePath, name: str, env: FormEnv
+) -> LogicalEditCandidate[F]:
     """Prepare one active command by name at a logical path in the fixed env.
 
     For example, to_inline copies a captured Spec without materializing it and
@@ -846,14 +816,14 @@ def prepare_logical_command(
     return command(input, path, name, env)
 
 
-def command(
-    input: FormInput[FormModel],
+def command[F: FormModel](
+    input: FormInput[F],
     path: FormWritePath,
     name: str,
     env: FormEnv,
     *,
     canonical: bool = False,
-) -> LogicalEditCandidate:
+) -> LogicalEditCandidate[F]:
     """Run an owner command; inline selectors accept to_inline without a menu action."""
     position = (
         _Position(resolve(input.model, input.data, path, env, input.selections), path)
@@ -873,16 +843,7 @@ def command(
     return LogicalEditCandidate(state.input, not state.input.same_as(input))
 
 
-def authored_element_path(
-    input: FormInput[FormModel], path: FormWritePath, env: FormEnv
-) -> FormWritePath:
-    position = _resolve(input, path, env)
-    if position.source is not None:
-        raise FormPathError(path, "Aggregate requires an authored model-list field")
-    return position.target.path
-
-
-def authored_view(input: FormInput[FormModel], env: FormEnv) -> JsonValue:
+def authored_view(input: FormInput[FormModel], env: FormEnv) -> dict[str, JsonValue]:
     """Project a detached FormInput using logical paths in its fixed env.
 
     A generated ref becomes its literal library key; inline becomes the authored
@@ -897,9 +858,11 @@ def authored_view(input: FormInput[FormModel], env: FormEnv) -> JsonValue:
     logical paths even when there is no authored value there.
     """
     raw = input.data
-    return _project_authored(
+    projected = _project_authored(
         raw, root_level(input.model, raw, env, input.selections), env
     )
+    assert isinstance(projected, dict), "FormInput root projection must stay an object"
+    return projected
 
 
 def _project_authored(raw: JsonValue, level: Level | None, env: FormEnv) -> JsonValue:

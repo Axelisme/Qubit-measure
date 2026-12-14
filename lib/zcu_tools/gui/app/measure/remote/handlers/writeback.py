@@ -30,8 +30,8 @@ if TYPE_CHECKING:
 from ..form_errors import recipe_form_errors
 from ..form_observation import entry_invalid_to_remote
 from ._common import follow_tab, require_tab_admission
+from ._draft_ops import decode_draft_ops
 from ._wire_values import coerce_wire_value, context_wire_value
-from .draft import decode_draft_ops
 
 _VALID_WRITEBACK_SUBTABS: Final = ("analysis", "post_analysis")
 
@@ -179,7 +179,7 @@ def _batch_change(raw: object) -> WritebackEdit:
     change = WritebackEdit(
         session_id,
         target_name=target,
-        edits=decode_draft_ops(raw["edits"]) if "edits" in raw else None,
+        edits=tuple(decode_draft_ops(raw["edits"])) if "edits" in raw else None,
     )
     if "value" in raw:
         change = replace(change, proposed_value=coerce_wire_value(raw["value"]))

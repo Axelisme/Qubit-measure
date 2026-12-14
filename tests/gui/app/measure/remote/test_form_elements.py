@@ -1,4 +1,4 @@
-"""Indexed module and fixed-element aggregate contracts through Form RPC."""
+"""Indexed module and fixed-element contracts through Form RPC."""
 
 from dataclasses import replace
 from typing import Annotated
@@ -59,7 +59,7 @@ DiagnosticAdapter = Adapter(
 )
 
 
-@pytest.mark.parametrize("method", ["tab.get_cfg", "tab.describe_cfg"])
+@pytest.mark.parametrize("method", ["draft.read", "tab.describe_cfg"])
 def test_cfg_diagnostics_include_every_original_tone_and_seed_without_mutation(
     form_rpc, method: str
 ) -> None:
@@ -69,9 +69,12 @@ def test_cfg_diagnostics_include_every_original_tone_and_seed_without_mutation(
     owner = fixture.ctrl.cfg_resources.lookup(tab)
     before = owner.input.to_json()
     try:
-        params: dict[str, object] = {"tab_id": tab}
-        if method == "tab.describe_cfg":
-            params["path"] = ["tones", 0, "frequency"]
+        path = ["tones", 0, "frequency"]
+        params = (
+            {"tab_id": tab, "path": path}
+            if method == "tab.describe_cfg"
+            else {"target": {"kind": "tab", "tab_id": tab}, "path": path}
+        )
         reply = rpc.call(method, params)
         assert reply["ok"], reply
         assert "diagnostics" in reply["result"], (
@@ -110,7 +113,7 @@ def test_seed_metadata_keeps_position_sources_and_only_declared_calibration(
     form_rpc,
 ) -> None:
     fixture, existing, rpc = form_rpc
-    initial = rpc.call("tab.get_cfg", {"tab_id": existing})
+    initial = rpc.call("draft.read", {"target": {"kind": "tab", "tab_id": existing}})
     assert "diagnostics" in initial["result"], "Cfg reads must expose seed diagnostics"
 
     def SeedMetadataAdapter_make_form(ctx: FormContext) -> Form[DiagnosticCfg]:
@@ -148,7 +151,9 @@ def test_seed_metadata_keeps_position_sources_and_only_declared_calibration(
     fixture.registry.register("seed-metadata", SeedMetadataAdapter)
     tab = fixture.ctrl.tab_control.new_tab("seed-metadata")
     try:
-        observed = rpc.call("tab.get_cfg", {"tab_id": tab})["result"]
+        observed = rpc.call("draft.read", {"target": {"kind": "tab", "tab_id": tab}})[
+            "result"
+        ]
         rows = {tuple(row["path"]): row for row in observed["diagnostics"]}
         assert rows[("tones", 0, "frequency")]["seed_source"] == "6000 + 1"
         assert rows[("tones", 0, "frequency")]["seed_status"] == "available"
@@ -162,128 +167,13 @@ def test_seed_metadata_keeps_position_sources_and_only_declared_calibration(
         assert rows[("tones", 2, "gain")]["uncalibrated"] is None
         owner = fixture.ctrl.cfg_resources.lookup(tab)
         owner.refresh_sources()
-        refreshed = rpc.call("tab.get_cfg", {"tab_id": tab})["result"]
+        refreshed = rpc.call("draft.read", {"target": {"kind": "tab", "tab_id": tab}})[
+            "result"
+        ]
         assert refreshed == observed
         local = rpc.call("tab.describe_cfg", {"tab_id": tab, "path": ["tones", 1]})
         assert local["result"]["diagnostics"] == observed["diagnostics"]
     finally:
-        fixture.ctrl.tab_control.close_tab(tab)
-
-
-def test_single_read_elements_keeps_sibling_drafts(form_rpc):
-    from tests.gui.form_adapter._indexed_models import indexed_env
-
-    from ._form_rpc import IndexedRpcAdapter
-
-    fixture, _, rpc = form_rpc
-    context = fixture.ctrl.context_control
-    library = indexed_env().library
-    assert library is not None
-    context.set_module(
-        capture_focus(context).target,
-        "Q.pulses.drive",
-        library.module_spec("Q.pulses.drive"),
-    )
-    fixture.registry.register("indexed-rpc", IndexedRpcAdapter)
-    tab = fixture.ctrl.tab_control.new_tab("indexed-rpc")
-    try:
-        owner = fixture.ctrl.cfg_resources.lookup(tab)
-        owner.write({("tones", 0, "phase"): {"expr": "1 / 0"}, ("participants",): [1]})
-        sibling = owner.input.data["tones"][0]
-        owner.use_inline(("tones", 1, "drive"))
-        assert owner.input.data["tones"][0] == sibling
-        edited = rpc.call(
-            "tab.edit_recipe_fields",
-            {
-                "tab_id": tab,
-                "edits": [
-                    {
-                        "path": ["tones", 1, "drive", "gain"],
-                        "value": {"expr": "3 / 10"},
-                    },
-                ],
-            },
-        )
-        assert edited["ok"], edited
-        before = owner.input
-        fixture.ctrl.control_identity.reclaim_local()
-        observed = rpc.call("tab.read_elements", {"tab_id": tab, "path": ["tones"]})
-        assert observed["ok"], observed
-        rows = observed["result"]["elements"]
-        assert [(row["index"], row["name"]) for row in rows] == [(0, "A"), (1, "B")]
-        assert rows[0]["input"]["phase"] == {"expr": "1 / 0"}
-        assert any(
-            error["path"] == ["tones", 0, "phase"] for error in rows[0]["errors"]
-        )
-        assert {"path": ["tones", 1, "drive", "gain"], "value": 0.3} in rows[1][
-            "values"
-        ]
-        assert owner.input.same_as(before)
-        fixture.state.set_tab_running(tab, running=True)
-        assert rpc.call("tab.read_elements", {"tab_id": tab, "path": ["tones"]})["ok"]
-        assert owner.input.same_as(before)
-        fixture.state.set_tab_running(tab, running=False)
-    finally:
-        fixture.state.set_tab_running(tab, running=False)
-        fixture.ctrl.tab_control.close_tab(tab)
-
-
-def test_aggregate_relative_fields_use_real_rpc_and_keep_owner_errors(form_rpc):
-    from tests.gui.form_adapter._indexed_models import indexed_env
-
-    from ._form_rpc import IndexedRpcAdapter
-
-    fixture, _, rpc = form_rpc
-    context = fixture.ctrl.context_control
-    library = indexed_env().library
-    assert library is not None
-    context.set_module(
-        capture_focus(context).target,
-        "Q.pulses.drive",
-        library.module_spec("Q.pulses.drive"),
-    )
-    fixture.registry.register("indexed-fields", IndexedRpcAdapter)
-    tab = fixture.ctrl.tab_control.new_tab("indexed-fields")
-    try:
-        owner = fixture.ctrl.cfg_resources.lookup(tab)
-        owner.write({("tones", 0, "phase"): {"expr": "1 / 0"}})
-        before = owner.input
-        fixture.ctrl.control_identity.reclaim_local()
-        fixture.state.set_tab_running(tab, running=True)
-        response = rpc.call(
-            "tab.read_elements",
-            {
-                "tab_id": tab,
-                "path": ["tones"],
-                "fields": [["drive", "gain"], ["phase"]],
-            },
-        )
-        assert response["ok"], response
-        rows = response["result"]["elements"]
-        assert [row["index"] for row in rows] == [0, 1]
-        assert [row["fields"][0]["value"] for row in rows] == [0.2, 0.2]
-        assert [row["fields"][0].get("element") for row in rows] == [
-            {"index": 0, "name": "A"},
-            {"index": 1, "name": "B"},
-        ]
-        assert rows[0]["fields"][1]["value_status"] != "available"
-        assert rows[0]["fields"][1]["errors"]
-        assert rows[1]["fields"][1]["value"] == 0
-        rows[1]["input"]["name"] = "detached"
-        assert owner.input.same_as(before)
-        for fields in ("bad", [[]], [["absent"]], [["drive", -1]]):
-            refused = rpc.call(
-                "tab.read_elements",
-                {
-                    "tab_id": tab,
-                    "path": ["tones"],
-                    "fields": fields,
-                },
-            )
-            assert not refused["ok"], refused
-        assert owner.input.same_as(before)
-    finally:
-        fixture.state.set_tab_running(tab, running=False)
         fixture.ctrl.tab_control.close_tab(tab)
 
 
@@ -333,29 +223,14 @@ def nested_list_rpc(form_rpc):
         fixture.ctrl.tab_control.close_tab(tab)
 
 
-def test_read_elements_accepts_logical_path_below_inline_selector(nested_list_rpc):
-    tab, rpc = nested_list_rpc
-    path = ["readout", "tones"]
-    observed = rpc.call(
-        "tab.read_elements", {"tab_id": tab, "path": path, "fields": [["gain"]]}
-    )
-    assert observed["ok"], observed
-    assert observed["result"]["path"] == path
-    [row] = observed["result"]["elements"]
-    assert row["path"] == [*path, 0]
-    assert {"path": [*path, 0, "gain"], "value": 0.1} in row["values"]
-    assert row["fields"][0]["value"] == 0.1
-    canonical = ["readout", "module", "tones"]
-    rejected = rpc.call("tab.read_elements", {"tab_id": tab, "path": canonical})
-    assert rejected["error"]["data"]["form_path"] == canonical
-
-
 def test_logical_list_description_uses_logical_element_paths(nested_list_rpc):
     tab, rpc = nested_list_rpc
     path = ["readout", "tones"]
-    reply = rpc.call("tab.read_recipe_field", {"tab_id": tab, "path": path})
+    reply = rpc.call(
+        "draft.describe", {"target": {"kind": "tab", "tab_id": tab}, "path": path}
+    )
     assert reply["ok"], reply
-    [item] = reply["result"]["description"]["target"]["elements"]
+    [item] = reply["result"]["target"]["elements"]
     assert item["path"] == [*path, 0]
 
 

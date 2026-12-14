@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Sequence
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from threading import RLock
@@ -29,7 +29,8 @@ from zcu_tools.experiment.workflows import (
     TunablesSnapshot,
 )
 from zcu_tools.experiment.workflows.declaration import WorkflowScript
-from zcu_tools.gui.form import FormErrors, FormModel, FormWritePath
+from zcu_tools.gui.form import FormErrors, FormModel
+from zcu_tools.gui.form_adapter import DraftOp
 from zcu_tools.gui.session.operation_handles import OperationOutcome
 from zcu_tools.gui.session.operation_runner import (
     BgResult,
@@ -433,7 +434,7 @@ class WorkflowController[F: FormModel, C]:
     def apply_tunables(
         self,
         run_id: str,
-        batch: Mapping[FormWritePath, JsonValue] | None = None,
+        batch: Sequence[DraftOp] | None = None,
         *,
         actor: Actor,
         local_errors: FormErrors | None = None,
@@ -441,7 +442,7 @@ class WorkflowController[F: FormModel, C]:
         """Submit GUI draft or external batch through the current unique Host.
 
         Target checks precede draft writes. None submits GUI input, with optional
-        local_errors; a mapping writes external edits then submits complete input.
+        local_errors; a sequence applies logical ops then submits complete input.
         Pending acceptance raises RuntimeError without writes. FormErrors retains
         invalid draft; native exceptions propagate unchanged. A native failure
         ends idle ownership immediately, or waits for active producer delivery.

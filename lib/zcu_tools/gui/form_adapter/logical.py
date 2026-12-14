@@ -74,14 +74,14 @@ type DraftOp = LogicalEdit | LogicalSelection | LogicalCommand
 
 
 @dataclass(frozen=True)
-class LogicalEditCandidate:
+class LogicalEditCandidate[F: FormModel]:
     """Complete detached input candidate and content-change flag, not valid cfg.
 
     input retains the incoming model specialization. changed compares authored
     content only. Install only in the same host-guarded turn/current input/env.
     """
 
-    input: FormInput[FormModel]
+    input: FormInput[F]
     changed: bool
 
 
