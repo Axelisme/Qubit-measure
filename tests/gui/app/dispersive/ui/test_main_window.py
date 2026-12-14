@@ -45,7 +45,9 @@ def folder_with_one_tones_and_predictor(analysis_target, tmp_path) -> Path:
     runs = tmp_path / "runs"
     runs.mkdir()
     native_spectrum_file(runs / "a-two.h5", {}, experiment="twotone/flux_dep")
-    native_spectrum_file(runs / "b-one.h5", {}, experiment="OneTone/flux")
+    first_one = runs / "b-one"
+    first_one.mkdir()
+    native_spectrum_file(first_one / "data.h5", {}, experiment="OneTone/flux")
     native_spectrum_file(runs / "c-two.h5", {}, experiment="TwoTone/flux")
     return native_spectrum_file(runs / "d-one.h5", {}, experiment="onetone/flux_dep")
 
@@ -102,7 +104,9 @@ def test_predictor_and_folder_resume_are_driven_through_visible_controls(
         assert dialog.observe(object_name="native_device").text == "bias"
         dialog.click("OK")
         driver.screenshot(evidence / "07-source-loaded.png")
-        assert driver.observe("Loaded: b-one.h5").visible
+        loaded = driver.observe("Loaded: b-one/data.h5")
+        assert loaded.visible
+        assert loaded.tooltip == str((tmp_path / "runs/b-one/data.h5").resolve())
         assert driver.observe("Run preprocessing").enabled
 
         driver.click("Load one-tone…")

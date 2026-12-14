@@ -24,6 +24,7 @@ from zcu_tools.analysis.fluxdep.models import (
 )
 from zcu_tools.analysis.fluxdep.search import DatabaseSearchResult, ParamBounds
 from zcu_tools.analysis.spectrum import SpectrumData
+from zcu_tools.gui.app.analysis_project import spectrum_display_name
 from zcu_tools.gui.app.analysis_project.entry import AnalysisTarget
 from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputError
 from zcu_tools.gui.owner import OwnerThreadGuard
@@ -105,7 +106,8 @@ class SpectrumEntry:
     is aligned on its own (the values may be *inherited* as an initial guess from
     an already-loaded spectrum, then fine-tuned). ``aligned`` / ``points_completed``
     gate the pipeline stage shown for this spectrum; completion includes zero
-    points. name is the collection identifier; spec_type selects OneTone or
+    points. name is the collection identity: the source's absolute realpath
+    or the restored checkpoint group name. spec_type selects OneTone or
     TwoTone tooling. raw holds native device values, normalized flux, GHz
     frequency and complex signals; points holds annotated coordinates in the
     same units. flux_half/flux_int are native device positions of half/integer
@@ -288,30 +290,22 @@ class FluxDepState:
     # ------------------------------------------------------------------
 
     def put_spectrum(self, entry: SpectrumEntry) -> None:
-        """Insert or replace a spectrum entry.
+        """Insert the caller's entry and bump its spectrum, pipeline and set versions.
 
-        Bumps ``spectrum:<name>`` always; bumps ``spectrums:__set__`` only when
-        the name is a *new* member (so a whole-set op such as ``export`` detects
-        a concurrently-added spectrum; a re-load/replace of an existing name
-        leaves the set cardinality unchanged). Discards this spectrum's Filter
-        and brush masks; bumps ``SELECTION_VERSION_KEY`` if the stored entry had
-        them. The incoming entry must have neither. Otherwise raises ValueError
-        before changing state or versions. Stores the caller's entry directly,
-        without changing it.
+        An existing name or incoming Filter/brush mask raises ValueError without
+        changing the entry, state or versions.
         """
         self._assert_owner()
+        if entry.name in self.spectrums:
+            raise ValueError(f"Spectrum {entry.name!r} already exists")
         if entry.filter_mask is not None or entry.brush_mask is not None:
             raise ValueError("a new spectrum entry cannot carry a Filter mask")
-        is_new = entry.name not in self.spectrums
-        if not is_new:
-            self._discard_filter_mask(entry.name)
         self.spectrums[entry.name] = entry
         self.version.bump(spectrum_version_key(entry.name))
         self.version.bump(f"__pipeline:alignment:{entry.name}")
         self.version.bump(f"__pipeline:points:{entry.name}")
-        if is_new:
-            self.version.bump(SPECTRUM_SET_VERSION_KEY)
-        logger.debug("put_spectrum: name=%r new=%s", entry.name, is_new)
+        self.version.bump(SPECTRUM_SET_VERSION_KEY)
+        logger.debug("put_spectrum: name=%r", entry.name)
 
     def get_spectrum(self, name: str) -> SpectrumEntry:
         """Return the live entry for an opaque literal name, on the owner thread.
@@ -672,6 +666,7 @@ class FluxDepState:
         stages: list[PipelineStage] = []
         masks: list[str] = []
         for name in self.spectrums:
+            display_name = spectrum_display_name(name)
             alignment = f"__pipeline:alignment:{name}"
             points = f"__pipeline:points:{name}"
             mask = f"__pipeline:mask:{name}"
@@ -683,7 +678,7 @@ class FluxDepState:
                         self.version.get(alignment),
                         (),
                         f"alignment of {name}",
-                        f"{name} re-aligned",
+                        f"{display_name} re-aligned",
                     ),
                     PipelineStage(
                         points,
@@ -691,7 +686,7 @@ class FluxDepState:
                         self.version.get(points),
                         (alignment,),
                         f"points of {name}",
-                        f"points of {name} changed",
+                        f"points of {display_name} changed",
                     ),
                     PipelineStage(
                         mask,

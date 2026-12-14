@@ -206,10 +206,12 @@ class Controller(BaseController[FluxDepState, EventBus]):
         transpose_axes: bool = False,
         selection: NativeSpectrumSelection | None = None,
     ) -> str:
-        """Load a raw spectrum with explicit native variable/axis/device selection.
+        """Load a raw spectrum and return its absolute realpath identity.
 
-        Labber keeps its transpose option and unnamed_device identity. Native
-        selections and metadata are validated before any State publication.
+        Reject duplicate identities with InvalidInputError (spectrum_name_conflict).
+        Native input requires explicit variable/axis/device selection; selections
+        and metadata are validated before publication. Labber keeps its transpose
+        option and unnamed_device instrument.
         """
         name = self._load.load_spectrum(
             filepath,

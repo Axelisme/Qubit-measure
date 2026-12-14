@@ -12,7 +12,6 @@ from zcu_tools.analysis.fluxdep.stroke import BrushPoint, BrushStroke
 from zcu_tools.gui.app.fluxdep.controller import Controller
 from zcu_tools.gui.app.fluxdep.event_bus import (
     SelectionChangedPayload,
-    SpectrumChangedPayload,
 )
 from zcu_tools.gui.app.fluxdep.interactive import (
     FluxDepInteractiveOwner,
@@ -159,7 +158,6 @@ def test_apply_result_mutation_cannot_change_published_or_committed_mask(
     "change",
     [
         "inactive_points",
-        "same_length_reload",
         "empty_source",
         "add",
         "remove",
@@ -171,21 +169,8 @@ def test_source_or_owner_switch_invalidates_old_full_cloud(cross_controller, cha
     context = ctrl.interactive.begin_cross_selection()
     if change == "inactive_points":
         ctrl.set_points("b", np.array([0.8]), np.array([4.8]))
-    elif change == "same_length_reload":
-        entry = ctrl.state.spectrums["b"]
-        ctrl.state.put_spectrum(
-            replace(
-                entry,
-                points={
-                    "dev_values": np.array([0.9]),
-                    "fluxs": np.array([0.9]),
-                    "freqs": np.array([4.9]),
-                },
-            )
-        )
     elif change == "empty_source":
-        ctrl.state.put_spectrum(replace(ctrl.state.spectrums["empty"]))
-        ctrl.bus.emit(SpectrumChangedPayload(name="empty"))
+        ctrl.set_alignment("empty", 0.4, 1.0)
     elif change == "add":
         ctrl.state.put_spectrum(replace(ctrl.state.spectrums["empty"], name="new"))
     elif change == "remove":
@@ -251,7 +236,7 @@ def test_apply_failure_keeps_input_and_releases_self_publication_guard(
         owner.dispose()
 
 
-def test_reopened_cloud_backgrounds_follow_replaced_spectrum_signals(
+def test_reopened_cloud_backgrounds_follow_removed_and_reloaded_signals(
     cross_controller,
 ):
     from zcu_tools.analysis.fluxdep.processing import cast2real_and_norm
@@ -267,6 +252,7 @@ def test_reopened_cloud_backgrounds_follow_replaced_spectrum_signals(
 
     entry = ctrl.state.spectrums["a"]
     signals = np.arange(15, dtype=np.float64).reshape(5, 3) * (1 + 1j)
+    ctrl.remove_spectrum("a")
     ctrl.state.put_spectrum(replace(entry, raw={**entry.raw, "signals": signals}))
     replaced = ctrl.interactive.begin_cross_selection()
     background = next(bg for bg in replaced.plugin.inputs.backgrounds if bg.name == "a")

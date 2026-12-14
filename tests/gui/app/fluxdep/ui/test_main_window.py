@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 from dataclasses import replace
 from pathlib import Path
+from shutil import copyfile
 
 import numpy as np
 import pytest
@@ -154,13 +155,22 @@ def _assert_editor_layout(driver: ComponentDriver) -> None:
         previous_x = x + width
 
 
+@pytest.fixture
+def same_named_sources(spectrum_hdf5, twotone_hdf5, tmp_path):
+    one, two = tmp_path / "one-run/data.h5", tmp_path / "two-run/data.h5"
+    for source, destination in [(spectrum_hdf5[0], one), (twotone_hdf5, two)]:
+        destination.parent.mkdir()
+        copyfile(source, destination)
+    return one, two
+
+
 def test_spectrum_dropdown_loads_switches_and_removes_spectra(
-    driver, spectrum_hdf5, twotone_hdf5, spectrum_evidence
+    driver, same_named_sources, spectrum_evidence
 ):
     evidence = spectrum_evidence / "workflow"
-    one, two = Path(spectrum_hdf5[0]), Path(twotone_hdf5)
-    one_draft = f"{one.name} — OneTone · loaded · 0 pts · align draft"
-    two_draft = f"{two.name} — TwoTone · aligned · 0 pts · sample draft"
+    one, two = same_named_sources
+    one_draft = "one-run/data.h5 — OneTone · loaded · 0 pts · align draft"
+    two_draft = "two-run/data.h5 — TwoTone · aligned · 0 pts · sample draft"
     assert driver.observe(object_name=SPECTRUM_CHOICE).visible
     remove = driver.observe(object_name=_REMOVE)
     assert remove.visible and not remove.enabled
@@ -176,8 +186,10 @@ def test_spectrum_dropdown_loads_switches_and_removes_spectra(
     driver.screenshot(evidence / "03-one-align.png")
 
     _add_spectrum(driver, two, "TwoTone", evidence / "04-add-two")
-    assert driver.observe(object_name=SPECTRUM_CHOICE).text == (
-        f"{two.name} — TwoTone · loaded · 0 pts · align draft"
+    choice = driver.observe(object_name=SPECTRUM_CHOICE)
+    assert (choice.text, choice.tooltip) == (
+        "two-run/data.h5 — TwoTone · loaded · 0 pts · align draft",
+        str(two.resolve()),
     )
     assert driver.observe("Conjugate Line").visible
     driver.screenshot(evidence / "05-two-align.png")
@@ -194,7 +206,8 @@ def test_spectrum_dropdown_loads_switches_and_removes_spectra(
     driver.screenshot(evidence / "07-spectrum-options.png")
     driver.press_key(Qt.Key.Key_Escape)
     driver.select_combo(one_draft, object_name=SPECTRUM_CHOICE)
-    assert driver.observe(object_name=SPECTRUM_CHOICE).text == one_draft
+    choice = driver.observe(object_name=SPECTRUM_CHOICE)
+    assert (choice.text, choice.tooltip) == (one_draft, str(one.resolve()))
     assert driver.observe("Conjugate Line").visible
     driver.screenshot(evidence / "08-resume-one-align.png")
 
@@ -207,11 +220,16 @@ def test_spectrum_dropdown_loads_switches_and_removes_spectra(
     )
     driver.screenshot(evidence / "09-remove-one-resume-two.png")
 
+    driver.click(object_name=finish)
+    title = driver.plots().axes[0].title
+    assert title.startswith("two-run/data.h5  (")
+    driver.screenshot(evidence / "10-two-result-preview.png")
+
     driver.click("Remove")
     assert not driver.observe(object_name=_REMOVE).enabled
     assert driver.observe(object_name=SPECTRUM_CHOICE).visible
     assert not driver.observe(object_name=_SAMPLE).visible
-    driver.screenshot(evidence / "10-remove-last.png")
+    driver.screenshot(evidence / "11-remove-last.png")
 
 
 def test_interactive_delivery_skips_window_closed_during_emit(qapp, ctrl, caplog):
@@ -454,7 +472,7 @@ def test_stage_realign_opens_a_draft_without_unpublishing(
     entry = ctrl.state.spectrums[name]
     assert entry.aligned and entry.points_completed and entry.point_count == 2
     assert driver.observe(object_name=SPECTRUM_CHOICE).text == (
-        f"{name} — OneTone · sampled · 2 pts · align draft"
+        f"{Path(name).parent.name}/Q1_flux_1.hdf5 — OneTone · sampled · 2 pts · align draft"
     )
     # Re-aligning an aligned spectrum can still move on to sampling.
     assert stage_button(window, "sample").isEnabled()
@@ -471,7 +489,7 @@ def test_stage_sample_opens_sampling_and_keeps_points_until_finish(
     entry = ctrl.state.spectrums[name]
     assert entry.points_completed and entry.point_count == 2
     assert driver.observe(object_name=SPECTRUM_CHOICE).text == (
-        f"{name} — OneTone · sampled · 2 pts · sample draft"
+        f"{Path(name).parent.name}/Q1_flux_1.hdf5 — OneTone · sampled · 2 pts · sample draft"
     )
 
 
@@ -648,7 +666,7 @@ def test_empty_preview_reselect_can_commit_nonempty_points(qapp, onetone_control
 def test_remove_focuses_next_spectrum(window, ctrl, spectrum_hdf5, tmp_path):
     filepath, *_ = spectrum_hdf5
     a = ctrl.load_spectrum(filepath, spec_type="OneTone")
-    # second load replaces same basename; use a distinct file path via tmp copy
+    # Load a second source so there are two drafts to switch between.
     import shutil
 
     second_path = str(tmp_path / "other.hdf5")
@@ -707,24 +725,34 @@ def _figure_labels(canvas: FigureCanvasQTAgg) -> list[Text]:
 
 
 def test_show_keeps_title_and_axis_labels_inside_a_1200x800_window(
-    qapp, cross_controller, search_database_hdf5
+    qapp, cross_controller, search_database_hdf5, spectrum_evidence
 ):
     ctrl = cross_controller
+    identity = (
+        "/datasets/entry/long-parent-directory/" + "archive/" * 8 + "fit-run/data.h5"
+    )
+    entry = ctrl.state.get_spectrum("a")
+    ctrl.remove_spectrum("a")
+    ctrl.state.put_spectrum(replace(entry, name=identity))
+    ctrl.set_active_spectrum(identity)
+    ctrl.set_selection(np.ones(4, dtype=np.bool_))
     _record_fit(ctrl, search_database_hdf5)
     win = MainWindow(ctrl)
     win.resize(1600, 1000)
     win.show()
     try:
-        show_page(win, "fit")
-        panel = fit_panel(win)
-        assert panel is not None
-        panel.show_tab("show")
-        qapp.processEvents()
-        # Redraw at the larger size; the Outdated line lengthens the title.
-        ctrl.set_alignment("a", 0.55, 1.05)
-        qapp.processEvents()
-        win.resize(1200, 800)
-        qapp.processEvents()
+        driver = ComponentDriver(win)
+        driver.select_tab("Fit")
+        driver.click(object_name="fluxdep.fit.stage.show")
+        driver.select_tab("Spectra")
+        driver.click(object_name=_ALIGN)
+        driver.click("Finish")
+        driver.select_tab("Fit")
+        driver.resize_window(1200, 800)
+        title = driver.plots().axes[0].title
+        assert "Outdated: fit-run/data.h5 re-aligned" in title
+        assert identity not in title
+        driver.screenshot(spectrum_evidence / "outdated-show.png")
         canvas = _show_canvas(win)
         canvas.draw()
         renderer = canvas.get_renderer()

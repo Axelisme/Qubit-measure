@@ -20,6 +20,7 @@ from zcu_tools.analysis.fluxdep.line_picker import (
     HALF_FLUX_COLOR,
     INTEGER_FLUX_COLOR,
 )
+from zcu_tools.gui.app.analysis_project import spectrum_display_name
 from zcu_tools.gui.app.fluxdep.state import SpectrumEntry
 from zcu_tools.plotting.fluxdep.palette import KEPT_COLOR
 
@@ -76,6 +77,7 @@ class ResultPreviewWidget(InteractiveMplWidget):
             )
         ax.set_xlabel("Device value")
         ax.set_ylabel("Frequency (GHz)")
-        ax.set_title(f"{entry.name}  ({pts['dev_values'].size} points)")
+        name = spectrum_display_name(entry.name)
+        ax.set_title(f"{name}  ({pts['dev_values'].size} points)")
         self.figure.tight_layout()
         self.canvas.draw_idle()

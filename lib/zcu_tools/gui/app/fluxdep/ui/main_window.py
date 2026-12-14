@@ -47,6 +47,7 @@ from qtpy.QtWidgets import (
     QWidget,
 )
 
+from zcu_tools.gui.app.analysis_project import spectrum_display_name
 from zcu_tools.gui.app.analysis_project.entry import require_target
 from zcu_tools.gui.app.fluxdep.controller import (
     Controller,
@@ -100,10 +101,11 @@ class _SpectrumCaptionDelegate(QStyledItemDelegate):
         # Qt can also ask the delegate to paint the unselected placeholder.
         if option is None or not index.isValid() or option.rect.isEmpty():
             return
-        name = index.data(Qt.ItemDataRole.UserRole)
-        if not isinstance(name, str):
+        identity = index.data(Qt.ItemDataRole.UserRole)
+        if not isinstance(identity, str):
             raise TypeError("spectrum options need a string name")
-        # The model keeps the full caption for keyboard search and accessibility.
+        # Elide the display name, not the identity stored for selection/tooltips.
+        name = spectrum_display_name(identity)
         suffix = str(option.text)[len(name) :]
         width = option.rect.width()
         style = QApplication.style()
@@ -125,7 +127,7 @@ def _spectrum_caption(row: SpectrumRow) -> str:
         details.append(f"{row.pending} draft")
     if row.filter_excluded_count:
         details.append(f"{row.filter_excluded_count} excluded")
-    return f"{row.name} — {' · '.join(details)}"
+    return f"{spectrum_display_name(row.name)} — {' · '.join(details)}"
 
 
 class MainWindow(QMainWindow):

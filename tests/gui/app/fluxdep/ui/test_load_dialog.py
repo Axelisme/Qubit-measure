@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from dataclasses import replace
 from pathlib import Path
 from shutil import copyfile
@@ -15,10 +16,13 @@ from zcu_tools.gui.app.fluxdep.ui.main_window import MainWindow
 
 from tests.gui._user_input import ComponentDriver
 
+_INHERIT_IDENTITY = "/datasets/entry/previous-run/data.h5"
+_INHERIT_DISPLAY = "previous-run/data.h5"
+
 
 @pytest.fixture
 def dialog(qapp):
-    d = LoadSpectrumDialog({"existing.hdf5": (0.5, 1.5)})
+    d = LoadSpectrumDialog({_INHERIT_IDENTITY: (0.5, 1.5)})
     yield d
     # Retire focus/signals while the Python dialog is still owned by this fixture.
     d.close()
@@ -103,17 +107,15 @@ def test_preview_axis_labels_follow_transpose_and_restore(
 @pytest.fixture
 def inheritance_window(qapp, cross_controller):
     # Include aligned-only, seeded-only and fresh identity-default sources.
-    for name, aligned, seeded in (
-        ("a", True, False),
-        ("b", False, True),
-        ("empty", False, False),
+    for name, identity, aligned, seeded in (
+        ("a", _INHERIT_IDENTITY, True, False),
+        ("b", "restored-run", False, True),
+        ("empty", "empty", False, False),
     ):
+        entry = cross_controller.state.get_spectrum(name)
+        cross_controller.remove_spectrum(name)
         cross_controller.state.put_spectrum(
-            replace(
-                cross_controller.state.get_spectrum(name),
-                aligned=aligned,
-                alignment_seeded=seeded,
-            )
+            replace(entry, name=identity, aligned=aligned, alignment_seeded=seeded)
         )
     window = MainWindow(cross_controller)
     window.show()
@@ -127,21 +129,22 @@ def test_add_spectrum_offers_only_aligned_or_seeded_inheritance(
     inheritance_window, tmp_path
 ):
     driver = ComponentDriver(inheritance_window)
+    evidence = Path(os.environ.get("FLUXDEP_SPECTRUM_EVIDENCE", str(tmp_path)))
     driver.click("Add spectrum…")
     try:
-        driver.screenshot(tmp_path / "inheritance-none.png")
-        driver.choose_option("(none)", "a")
-        assert driver.observe("a").text == "a"
-        driver.screenshot(tmp_path / "inheritance-aligned.png")
-        driver.choose_option("a", "b")
-        assert driver.observe("b").text == "b"
-        driver.screenshot(tmp_path / "inheritance-seeded.png")
-        driver.click("b")
-        driver.screenshot(tmp_path / "inheritance-options.png")
+        driver.screenshot(evidence / "inheritance-none.png")
+        driver.click("(none)")
+        driver.screenshot(evidence / "inheritance-options.png")
         driver.press_key(Qt.Key.Key_Escape)
+        driver.choose_option("(none)", _INHERIT_DISPLAY)
+        assert driver.observe(_INHERIT_DISPLAY).text == _INHERIT_DISPLAY
+        driver.screenshot(evidence / "inheritance-aligned.png")
+        driver.choose_option(_INHERIT_DISPLAY, "restored-run")
+        assert driver.observe("restored-run").text == "restored-run"
+        driver.screenshot(evidence / "inheritance-seeded.png")
         with pytest.raises(LookupError):
-            driver.choose_option("b", "empty")
-        assert driver.observe("b").text == "b"
+            driver.choose_option("restored-run", "empty")
+        assert driver.observe("restored-run").text == "restored-run"
     finally:
         driver.click("Cancel")
 
@@ -152,12 +155,13 @@ def test_builds_with_no_file(dialog):
     assert not ComponentDriver(dialog).observe("OK").enabled
 
 
-def test_inherit_dropdown_lists_loaded_names(dialog):
+def test_inherit_dropdown_exposes_the_identity_as_an_option_tooltip(dialog):
     inherit = next(
-        c for c in dialog.findChildren(QComboBox) if c.findText("existing.hdf5") >= 0
+        c for c in dialog.findChildren(QComboBox) if c.findText("(none)") >= 0
     )
     items = [inherit.itemText(i) for i in range(inherit.count())]
-    assert items == ["(none)", "existing.hdf5"]
+    assert items == ["(none)", _INHERIT_DISPLAY]
+    assert inherit.itemData(1, Qt.ItemDataRole.ToolTipRole) == _INHERIT_IDENTITY
     # default selection is (none) → None
     assert inherit.currentData() is None
 
@@ -169,7 +173,7 @@ def test_result_request_reflects_choices(dialog, qapp, spectrum_hdf5, monkeypatc
     next(b for b in buttons if b.text() == "File…").click()
     for combo in dialog.findChildren(QComboBox):
         combo.setCurrentText(
-            "TwoTone" if combo.findText("TwoTone") >= 0 else "existing.hdf5"
+            "TwoTone" if combo.findText("TwoTone") >= 0 else _INHERIT_DISPLAY
         )
     dialog.show()
     qapp.processEvents()
@@ -180,4 +184,4 @@ def test_result_request_reflects_choices(dialog, qapp, spectrum_hdf5, monkeypatc
     assert req.filepath == filepath
     assert req.spec_type == "TwoTone"
     assert req.transpose_axes is True
-    assert req.inherit_from == "existing.hdf5"
+    assert req.inherit_from == _INHERIT_IDENTITY

@@ -436,6 +436,7 @@ def test_show_keeps_search_capture_frame_after_alignment_and_source_publication(
         replacement = deepcopy(state.get_spectrum(entry.name))
         replacement.raw["freqs"][:] = [7.0, 8.0]
         replacement.raw["signals"][:] = 0
+        ctrl.remove_spectrum(entry.name)
         state.put_spectrum(replacement)
         expect_frame([0.2, 0.3], 0.25, [0.0, 0.2], [3.0, 4.0])
         record()

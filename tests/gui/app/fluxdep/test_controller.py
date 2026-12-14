@@ -123,6 +123,7 @@ def test_processed_unit_mismatch_rejects_the_whole_collection(
         name = source.load_spectrum(spectrum_hdf5[0], "OneTone")
         source.set_alignment(name, flux_half=0.25, flux_int=1.25)
         entry = source.state.get_spectrum(name)
+        source.remove_spectrum(name)
         source.state.put_spectrum(replace(entry, unit="A"))
         source.state.put_spectrum(replace(entry, name="incompatible", unit="native"))
         path = source.export_spectrums(str(tmp_path / "processed.hdf5"))
@@ -174,9 +175,9 @@ def test_compatible_alignment_and_processed_restore_keep_native_positions(
     output = ctrl.export_spectrums(str(tmp_path / "compatible.hdf5"))
     ctrl.remove_spectrum(name)
 
-    assert ctrl.load_processed_spectrums(output) == [name]
+    assert ctrl.load_processed_spectrums(output) == ["Q1_flux_1.hdf5"]
 
-    restored = ctrl.state.get_spectrum(name)
+    restored = ctrl.state.get_spectrum("Q1_flux_1.hdf5")
     assert restored.aligned and restored.points_completed
     # Processed offset/period reconstructs the canonical integer at flux=0,
     # rather than the equivalent integer at flux=1 chosen above.
@@ -302,8 +303,7 @@ def test_full_pipeline_export_roundtrip(spectrum_hdf5, tmp_path):
     from zcu_tools.analysis.fluxdep.io import load_spectrums
 
     loaded = load_spectrums(resolved)
-    assert name in loaded
-    assert loaded[name]["period"] == 2.0
+    assert loaded["Q1_flux_1.hdf5"]["period"] == 2.0
 
 
 # --- database-search fit (v2) ----------------------------------------------

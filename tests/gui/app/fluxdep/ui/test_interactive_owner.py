@@ -225,7 +225,8 @@ def detection_host(
     qapp, twotone_controller: Controller, twotone_hdf5: str
 ) -> Iterator[tuple[ComponentDriver, str]]:
     ctrl = twotone_controller
-    other = ctrl.load_spectrum(twotone_hdf5, spec_type="TwoTone")
+    ctrl.load_spectrum(twotone_hdf5, spec_type="TwoTone")
+    other = "/".join(Path(twotone_hdf5).parts[-2:])
     ctrl.set_active_spectrum("two")
     window = MainWindow(ctrl)
     window.resize(1100, 700)
@@ -282,7 +283,7 @@ def test_production_background_delivery_and_gui_finish_publish_same_session(
     window.show()
     driver = ComponentDriver(window)
     # Selecting the spectrum shows its preview; Align opens the line picker.
-    caption = f"{name} — OneTone · loaded · 0 pts"
+    caption = f"{Path(name).parent.name}/Q1_flux_1.hdf5 — OneTone · loaded · 0 pts"
     driver.select_combo(caption, object_name=SPECTRUM_CHOICE)
     assert driver.observe(object_name=SPECTRUM_CHOICE).text == caption
     assert ctrl.interactive.current_line_pick() is None

@@ -35,6 +35,8 @@ GUI 還要處理路徑、選單和預設值。它先以 [`AnalysisEntry`](#analy
 
 [`NativeSpectrumSelection`](#nativespectrumselection) 明示變數、儀器軸與儀器。共用 [`NativeSpectrumDialog`](#nativespectrumdialog) 預覽光譜，但不讀取 component 或 predictor。Caller 用 [`NativeDeviceChoices`](#nativedevicechoices) 提供儀器資訊。Fluxdep 從[注入的 component context](../fluxdep/README.md#領域邊界不碰-experimentv2) 取得選項，另加 Type、Inherit 與 alignment overlay。Dispersive 從[選定的 predictor](../dispersive/README.md#entry-and-predictor) 取得選項。
 
+Fluxdep 與 dispersive 使用共用的 `gui.app.analysis_project.spectrum_display_name(name)`。來源身分是絕對路徑時，只顯示「上層目錄/檔名」。已還原譜的 group 名不含斜線，直接顯示原名。此函式不讀檔，也不改變呼叫者保存的身分。
+
 ### 中性模組的依賴
 
 [ADR-0072](../../../../../docs/adr/0072-module-boundaries.md#分析-app-的-entrycomponent-owner) 把 GUI 組裝與腳本共用的判斷分開。`zcu_tools.gui.app.analysis_project.core` 是單一模組，由 `.importlinter` 的 `analysis-project-core-no-gui` 檢查。它不 import Qt binding、GUI state、session、widgets、remote、GUI plotting、GUI 錯誤型別 `gui.expected_error`，或同 app 的其他模組，包括 controller 和 UI。`zcu_tools.gui.app.fluxdep.core` 可 import 它，見 [Fluxdep 的中性邊界](../fluxdep/README.md#中性模組的依賴)。

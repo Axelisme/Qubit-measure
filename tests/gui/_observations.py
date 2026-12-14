@@ -135,7 +135,7 @@ class LegendObservation:
 
 @dataclass(frozen=True)
 class PlotAxesObservation:
-    """Visible axis labels and rendered line-curve count for one matplotlib axes."""
+    """Visible axis labels, title and rendered line-curve count for one axes."""
 
     xlabel: str  # Horizontal label text; empty if the label or axis is hidden.
     ylabel: str  # Vertical label text; empty if the label or axis is hidden.
@@ -146,6 +146,7 @@ class PlotAxesObservation:
     image_limits: tuple[
         tuple[float | None, float | None], ...
     ] = ()  # Visible color limits.
+    title: str = ""  # Center title text, empty if hidden or unset.
 
 
 @dataclass(frozen=True)

@@ -32,7 +32,7 @@ def test_load_onetone_writes_entry_in_ghz(onetone_hdf5):
 
     name = LoadService(st).load_onetone(path)
 
-    assert name == "R1_flux_1.hdf5"
+    assert name == path
     assert st.onetone is not None
     raw = st.onetone.raw
     np.testing.assert_allclose(raw["freqs"], freqs_ghz)  # GHz, not Hz

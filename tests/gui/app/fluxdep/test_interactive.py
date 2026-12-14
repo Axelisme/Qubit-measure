@@ -524,9 +524,11 @@ def test_begin_reuses_session_and_finish_publishes_alignment(controller: Control
 
 def test_equal_seed_finish_failure_keeps_context_editable(controller):
     entry = controller.state.spectrums["sample"]
+    controller.remove_spectrum("sample")
     controller.state.put_spectrum(
         replace(entry, alignment_seeded=True, flux_half=0.0, flux_int=0.0)
     )
+    controller.set_active_spectrum("sample")
     ctx = controller.interactive.begin_line_pick("sample")
     with pytest.raises(FailedPreconditionError, match="separat"):
         controller.interactive.finish_line_pick()
@@ -536,16 +538,11 @@ def test_equal_seed_finish_failure_keeps_context_editable(controller):
     assert controller.interactive.finish_line_pick().result.flux_period == 2.0
 
 
-@pytest.mark.parametrize("change", ["remove", "reload", "alignment"])
+@pytest.mark.parametrize("change", ["remove", "alignment"])
 def test_spectrum_change_closes_old_input(controller, change):
     ctx = controller.interactive.begin_line_pick("sample")
     if change == "remove":
         controller.remove_spectrum("sample")
-    elif change == "reload":
-        controller.state.put_spectrum(replace(controller.state.spectrums["sample"]))
-        from zcu_tools.gui.app.fluxdep.event_bus import SpectrumAddedPayload
-
-        controller.bus.emit(SpectrumAddedPayload(name="sample"))
     else:
         controller.set_alignment("sample", 0.0, 2.0)
     assert controller.interactive.current_line_pick() is None
@@ -663,31 +660,24 @@ def test_twotone_begin_prerequisites(twotone_controller, condition):
         name = "missing"
         error = InvalidInputError
     elif condition == "unaligned":
-        ctrl.state.put_spectrum(replace(ctrl.state.spectrums[name], aligned=False))
+        ctrl.reset_alignment(name)
     elif condition == "type":
-        ctrl.state.put_spectrum(
-            replace(ctrl.state.spectrums[name], spec_type="OneTone")
-        )
+        entry = ctrl.state.get_spectrum(name)
+        ctrl.remove_spectrum(name)
+        ctrl.state.put_spectrum(replace(entry, spec_type="OneTone"))
     else:
         ctrl.interactive.dispose()
     with pytest.raises(error):
         ctrl.interactive.begin_twotone_pick(name)
 
 
-@pytest.mark.parametrize(
-    "change", ["remove", "reload", "alignment", "cancel", "dispose"]
-)
+@pytest.mark.parametrize("change", ["remove", "alignment", "cancel", "dispose"])
 def test_twotone_invalidation_closes_input_without_points(twotone_controller, change):
-    from zcu_tools.gui.app.fluxdep.event_bus import SpectrumAddedPayload
-
     ctrl = twotone_controller
     owner = ctrl.interactive
     context = owner.begin_twotone_pick("two")
     if change == "remove":
         ctrl.remove_spectrum("two")
-    elif change == "reload":
-        ctrl.state.put_spectrum(replace(ctrl.state.spectrums["two"]))
-        ctrl.bus.emit(SpectrumAddedPayload(name="two"))
     elif change == "alignment":
         ctrl.set_alignment("two", 0.1, 0.6)
     elif change == "cancel":
@@ -822,31 +812,24 @@ def test_onetone_begin_prerequisites(onetone_controller, condition):
         name = "missing"
         error = InvalidInputError
     elif condition == "unaligned":
-        ctrl.state.put_spectrum(replace(ctrl.state.spectrums[name], aligned=False))
+        ctrl.reset_alignment(name)
     elif condition == "type":
-        ctrl.state.put_spectrum(
-            replace(ctrl.state.spectrums[name], spec_type="TwoTone")
-        )
+        entry = ctrl.state.get_spectrum(name)
+        ctrl.remove_spectrum(name)
+        ctrl.state.put_spectrum(replace(entry, spec_type="TwoTone"))
     else:
         ctrl.interactive.dispose()
     with pytest.raises(error):
         ctrl.interactive.begin_onetone_pick(name)
 
 
-@pytest.mark.parametrize(
-    "change", ["remove", "reload", "alignment", "cancel", "dispose"]
-)
+@pytest.mark.parametrize("change", ["remove", "alignment", "cancel", "dispose"])
 def test_onetone_invalidation_closes_input_without_points(onetone_controller, change):
     ctrl = onetone_controller
     owner = ctrl.interactive
     context = owner.begin_onetone_pick("one")
     if change == "remove":
         ctrl.remove_spectrum("one")
-    elif change == "reload":
-        ctrl.state.put_spectrum(replace(ctrl.state.spectrums["one"]))
-        from zcu_tools.gui.app.fluxdep.event_bus import SpectrumAddedPayload
-
-        ctrl.bus.emit(SpectrumAddedPayload(name="one"))
     elif change == "alignment":
         ctrl.set_alignment("one", 0.1, 0.6)
     elif change == "cancel":
