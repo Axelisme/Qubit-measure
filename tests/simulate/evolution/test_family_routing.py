@@ -37,7 +37,6 @@ def test_allowlist_excludes_other_admitted_families():
         for name in (
             "single_tone_gate",
             "shaped_sambe",
-            "gate_cache",
             "period_table",
             "dop853",
         )

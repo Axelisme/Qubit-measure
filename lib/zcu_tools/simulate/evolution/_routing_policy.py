@@ -15,7 +15,7 @@ _FAMILIES = frozenset(kernel.name for kernel in REGISTRY)
 class Use:
     """Select one production family for a segment instead of the default candidate order.
 
-    family: a production family name other than gate_cache.
+    family: a production family name.
     check_guard: True runs the accuracy guard; False requests skipping only
     that check. Preconditions and required playback products still apply.
     Accuracy refusals can still execute this family when its prerequisites hold.
@@ -43,8 +43,6 @@ class RoutingPolicy:
         for key, use in (routes or {}).items():
             if use.family not in _FAMILIES:
                 raise ValueError(f"{key}: unknown kernel family {use.family!r}")
-            if use.family == "gate_cache":
-                raise ValueError("gate_cache does not support per-segment routing")
             if allowed is not None and use.family not in allowed:
                 raise ValueError(
                     f"{key}: {use.family!r} is outside the family allowlist"

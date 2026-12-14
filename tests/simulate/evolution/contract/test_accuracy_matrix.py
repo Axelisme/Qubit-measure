@@ -76,7 +76,6 @@ CASE_NAMES = (
     *DISSIPATIVE_DC_CASES,
 )
 KNOWN_EDGE_ERRORS = {
-    "gate_cache": 0.00929654785179012,
     "shaped_sambe": 0.0030915535285839482,
 }
 PINNED = tuple(

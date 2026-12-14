@@ -22,7 +22,6 @@ ALL_FAMILIES = (
     "t6",
     "single_tone_gate",
     "shaped_sambe",
-    "gate_cache",
     "period_table",
     "common_frame",
     "multitone_gate",

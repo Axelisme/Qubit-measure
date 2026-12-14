@@ -42,7 +42,6 @@ _PLATEAU_FAMILIES = ("dyson", "single_tone_rwa", "floquet_period", "t6")
 _SHAPED_FAMILIES = (
     "single_tone_gate",
     "shaped_sambe",
-    "gate_cache",
     "period_table",
     "dop853",
 )

@@ -132,7 +132,6 @@ def test_incomplete_terminal_family_fails_instead_of_rerouting(family, n):
             "dyson",
             "floquet_period",
             "t6",
-            "gate_cache",
             "period_table",
             "dop853",
         )
@@ -941,7 +940,7 @@ def test_shared_prefix_paths_and_exceedances_count_each_adopting_timeline():
 
     spectral = ExceededPrefix("shaped_sambe")
     direct = RejectedDirect()
-    gate = RecordingKernel("gate_cache")
+    period = RecordingKernel("period_table")
     shaped = EnvelopeSpec(
         "sampled", sample_ns=np.array([0.0, 0.5, 1.0]), samples=np.array([0, 1, 0])
     )
@@ -960,7 +959,7 @@ def test_shared_prefix_paths_and_exceedances_count_each_adopting_timeline():
                 kernels=(
                     spectral,
                     direct,
-                    gate,
+                    period,
                     RecordingKernel("dyson"),
                     RecordingKernel("t4"),
                 ),
@@ -974,4 +973,4 @@ def test_shared_prefix_paths_and_exceedances_count_each_adopting_timeline():
     assert len(caught) == 1
     assert "3 segments (shaped_sambe: 3)" in str(caught[0].message)
     assert direct.guarded_rows == 0, "adopted prefix rows must not be reclassified"
-    assert not gate.preparations, "adopted prefix rows must not be prepared again"
+    assert not period.preparations, "adopted prefix rows must not be prepared again"

@@ -17,7 +17,6 @@ from .kernel import (
     SegmentTable,
 )
 from .kernels.common_frame_kernel import CommonFrameKernel
-from .kernels.gate_cache import GateCacheKernel
 from .kernels.multitone_gate import MultitoneGateKernel
 
 FULL_LOSS_PRECONDITIONS = {
@@ -88,24 +87,15 @@ def prepare(
     rows: NDArray[np.int64],
     context: KernelContext,
 ) -> Prepared:
-    """Select a key-level builder and prepare an aligned batch of representatives.
+    """Prepare aligned key representatives and record the work in routing telemetry.
 
-    Gate-cache keys with duration in (0, 30] ns try phase-adaptive preparation;
-    all other gate-cache keys use sixteen nodes. Failed phase probes fall back
-    inside that build. Keys, representatives, budget and failure semantics
-    follow Kernel.prepare.
+    Keys, representatives, budget and failure semantics follow Kernel.prepare.
     """
     routing = context.work_plan.routing
     # The multitone gate counts only the producer of each evolve-local key.
     if not isinstance(kernel, MultitoneGateKernel):
         routing.prepared_keys(kernel.name, len(keys))
     with routing.measure(kernel.name, "prepare"):
-        if isinstance(kernel, GateCacheKernel):
-            duration = keys["duration"]
-            phase_adaptive = (duration > 0) & (duration <= 30.0)
-            return kernel.prepare(
-                keys, table, rows, context, phase_adaptive=phase_adaptive
-            )
         return kernel.prepare(keys, table, rows, context)
 
 

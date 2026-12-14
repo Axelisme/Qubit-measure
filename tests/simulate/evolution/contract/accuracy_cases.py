@@ -815,7 +815,7 @@ def accuracy_case(name: str) -> AccuracyCase:
         families = ("floquet_period", "t6")
     elif name == "shaped_complex":
         batch = replace(batch, tracks=(drive_track(batch, shaped),))
-        families = ("gate_cache", "dop853")
+        families = ("dop853",)
     elif name == "two_carriers":
         model = replace(
             model,

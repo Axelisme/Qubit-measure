@@ -261,11 +261,11 @@ def test_comparisons_omit_only_the_explicitly_unmeasured_slow_mode(
 def test_dominance_relations_distinguish_equal_and_different_companion_groups() -> None:
     policies = [
         FamilyResult(
-            "gate_cache",
+            "shaped_sambe",
             1e-4,
             None,
             [],
-            whitelist=("gate_cache", "multitone_rwa", "t4"),
+            whitelist=("shaped_sambe", "multitone_rwa", "t4"),
         ),
         FamilyResult(
             "period_table",
@@ -288,11 +288,11 @@ def test_dominance_relations_distinguish_equal_and_different_companion_groups() 
         "oracle",
         0,
         policies,
-        {"gate_cache": {"first_evolve/wall": ["period_table", "multitone_gate"]}},
+        {"shaped_sambe": {"first_evolve/wall": ["period_table", "multitone_gate"]}},
         {},
     )
     assert row.dominance_same_companions == {
-        "gate_cache": {
+        "shaped_sambe": {
             "first_evolve/wall": {"period_table": True, "multitone_gate": False}
         }
     }
@@ -1450,7 +1450,7 @@ def test_saved_report_recomputes_qualified_dominance() -> None:
     policies = [
         policy("period_table", 1e-6, 10),
         policy("shaped_sambe", 2e-3, 1),
-        policy("gate_cache", 0.01, 0.1),
+        policy("single_tone_gate", 0.01, 0.1),
         policy("dop853", 1e-8, 0.01),
     ]
     stored = {

@@ -8,7 +8,6 @@ from .dyson import DysonKernel
 from .floquet import FloquetKernel
 from .floquet_period import FloquetPeriodKernel
 from .flux_dop853 import FluxDOP853Kernel
-from .gate_cache import GateCacheKernel
 from .multitone_gate import MultitoneGateKernel
 from .multitone_rwa import MultitoneRWAKernel
 from .period_table import PeriodTableKernel
@@ -29,7 +28,6 @@ REGISTRY: tuple[Kernel, ...] = (
     DysonKernel(),
     DOP853Kernel(),
     FluxDOP853Kernel(),
-    GateCacheKernel(),
     PeriodTableKernel(),
     ShapedSambeKernel(),
     FloquetKernel(),

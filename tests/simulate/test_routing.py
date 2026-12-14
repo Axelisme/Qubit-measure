@@ -62,7 +62,6 @@ def test_reuse_requires_the_registered_allowlist():
         ((0, 0, -1), "t4", None, "no segment.*segment_index=-1"),
         ((0, 0, 1), "t4", None, "no segment.*segment_index=1"),
         ((0, 0, 0), "t4", ("dop853",), "t4.*allowlist"),
-        ((0, 0, 0), "gate_cache", None, "gate_cache.*does not support"),
     ],
 )
 def test_invalid_route_fails_at_entry(coordinates, family, families, message):

@@ -48,7 +48,7 @@ Single 與 integer 分別使用 40 native／21 retained 和 80 native／20 retai
 | 場景 | 物理座標 | 候選 family |
 | --- | --- | --- |
 | `idle_coherence` | 原三能階相干初態。兩點各一段 1.5 ns 純 idle，沿用原 pin。 | `t4`。 |
-| `feature_single_shaped_long` | 0.5 Φ₀，52 段 100 ns Gaussian，σ20 ns、17 knots。0→1 零失諧、耦合 2.5 MHz，四相位循環。 | `single_tone_gate`、`shaped_sambe`、`period_table`、`dop853`，另有 `gate_cache` 過渡對照。 |
+| `feature_single_shaped_long` | 0.5 Φ₀，52 段 100 ns Gaussian，σ20 ns、17 knots。0→1 零失諧、耦合 2.5 MHz，四相位循環。 | `single_tone_gate`、`shaped_sambe`、`period_table`、`dop853`。原始基線另記已刪除的過渡對照。 |
 | `feature_single_plateau_long` | 0.5 Φ₀，52 段連續 20 ns 恆幅 gate，沒有 idle。0→1 零失諧、耦合 2.5 MHz、非週期相位。 | `dyson`、`single_tone_rwa`、`floquet_period`、`t6`。 |
 | `feature_single_plateau_biased` | 0.45 Φ₀，兩點各有兩段 100 ns 恆幅 X/Y gate。0→1 耦合 2.5 MHz，失諧分別為 −100 和 +100 MHz。 | `dyson`、`single_tone_rwa`、`floquet_period`、`t6`。 |
 | `feature_single_shaped_phase_order` | 0.5 Φ₀，兩點各有 44 段 100 ns Gaussian，σ20 ns、17 knots、非週期相位。0→1 零失諧，兩點的耦合為 0.3 和 1.5 MHz。 | 同循環相位長列；較低耦合用來探 `single_tone_gate` 和 `period_table` 的 guard。 |
@@ -74,7 +74,7 @@ Single 與 integer 分別使用 40 native／21 retained 和 80 native／20 retai
   同列補量（`8f9b044b5`）的 A/A 最大差都是 2.6%。預設每次的 52 段全走 `shaped_sambe`。`dop853` 超過單次 300 s 限時，沒有補量速度比。
 - `period_table` 的預設庫列為 `feature_period_table_band_reuse`。Integer 的 0→3 零失諧載波為 7.241842 GHz。96 點各一段 16 ns Gaussian，耦合由 0.50 降至 0.43 MHz，循環 8 種 σ 並改變 shot 原點相位。各點在同一次 acquire 共用同一 gain band 的周期表。
   該列補量（`8f9b044b5`）的 CPU／wall 中位為 1.690／1.691 s，固定 `shaped_sambe` 為 2.862／2.863 s，走 `shaped_sambe` 的預設選路為 2.714／2.716 s。A/A 最大差 0.66%／0.65%，`period_table` 末態差為 7.74e-7。
-  固定 `dop853` 合格且更慢，`single_tone_gate` 未過 guard，`gate_cache` 僅作歷史對照。
+  固定 `dop853` 合格且更慢，`single_tone_gate` 未過 guard。舊量測保留當時的候選與結果。
 - `floquet_period` 沿用 `feature_single_plateau_long`，單點 52 段恆幅 gate。
   該列補量（`fa3642a24`）比最快合格對手 `single_tone_rwa` 快 1.72×／1.72×。預設每次的 52 段全走 `single_tone_rwa`，固定 `floquet_period` 比它快 1.82×／1.82×。A/A 最大差為 4.99%／5.25%，`floquet_period` 末態差為 8.71e-7。
   固定 `t6` 合格且更慢，`dyson` 未過 guard。
@@ -194,5 +194,11 @@ Tests reference producer 的 `--scenario NAME` 在明確清單中要求恰好一
 新庫以空目錄逐列重建並比對入庫 pin。歷史列未以此流程重驗，不宣稱可逐位元重產。
 它不讀 metadata、不靠名稱清單選 solver，也不在失敗後換 solver。
 參考解準備與 cache-only 讀取的分工見 [tests README](../../../tests/README.md#evolution-精度矩陣) 與 [ADR-0078](../../../docs/adr/0078-evolution-module-boundary.md)。
+
+`feature_single_shaped_long`、`feature_single_shaped_phase_order` 與 `feature_period_table_band_reuse` 的入庫 pin 保留刪除 `gate_cache` 前的 `expected_families` 與 `expected_routes`。
+用空目錄做 cold check 時，這三列的 `physical_sha256` 與 `oracle_sha256` 仍相同，但 `metadata_sha256` 不符，producer 會報 `scene hash mismatch`。
+預設 Pareto 直接讀入庫 pin，且只量 `ALL_FAMILIES` 列出的 family，不受舊 metadata 影響。
+`manifest_sha256` 包含 metadata digest，現在重發會讓這三列的結果無法和[既有 187 格基線](../../README.md#library-baseline)比較。
+下次這些列需要新 pin 時，再連同更新後的 metadata 一併重發。
 
 Native thread 設定會改模型的最後幾位浮點，因此改 physical hash 與 reference key。快取遺失且重建不能逐位元重現時，只能明確 `--update-index`，並重算受影響的參考解。
