@@ -24,6 +24,8 @@ B2_FTF_CONSTANT = "b2-ftf-q2-constant"
 B2_FTF_SAMPLED = "b2-ftf-overlap-sampled"
 B3_FTF_RAMP = "b3-ftf-flux-ramp"
 B3_FTF_DRIVEN = "b3-ftf-driven-flux"
+B4_FTF_LONG_GAUSSIAN = "b4-ftf-long-gaussian"
+B4_FTF_SAME_PORT_TONES = "b4-ftf-same-port-tones"
 B5_FTF_GAUSSIAN_TRAIN = "b5-ftf-gaussian-train"
 B5_FTF_SHORT_GAUSSIANS = "b5-ftf-short-gaussians"
 MULTITONE_RWA_FTF_GAUSSIAN_SCAN = "feature_multitone_rwa_ftf_gaussian_scan"
@@ -39,6 +41,7 @@ _B2_FLUX_PHI0 = (0.499998008, 0.20047976, 0.49999864)
 _B2_DURATION_NS = 413.9957264957265
 _B2_RETENTION = 24
 _B2_COHERENT_STATES = (4, 6)
+_B4_DURATION_NS = 512.0
 _B5_DURATION_NS = 512.0
 _B2_ENVELOPES = (
     Path(__file__).resolve().parent / "data/family_pareto/b2-sampled-envelopes.csv.gz"
@@ -673,6 +676,95 @@ def b5_ftf_short_gaussians_input() -> Input:
     )
 
 
+def _b4_ftf_input(
+    name: str,
+    family: str,
+    pulses: tuple[FeaturePulse, ...],
+    envelope: dict[str, object],
+) -> Input:
+    def build() -> Scene:
+        with ExitStack() as stack:
+            source = _source(
+                _B2_FLUX_PHI0, _B2_RETENTION, superposition=_B2_COHERENT_STATES
+            )
+            stack.callback(source.close)
+            batch = feature_batch(source, pulses, level=_DC, end_ns=_B4_DURATION_NS)
+            stack.pop_all()
+        return Scene(name, source, batch, (family,))
+
+    return Input(
+        name,
+        build,
+        f"Single-segment F2 common-bath coherence transfer for {family}",
+        category="real",
+        expected_routes={family: {family: (1, _B4_DURATION_NS)}},
+        manifest={
+            "dc_flux_phi0": _B2_FLUX_PHI0,
+            "retained_levels": _B2_RETENTION,
+            "initial_equal_superposition": _B2_COHERENT_STATES,
+            "witness_transitions": ((4, 1), (6, 3)),
+            "purcell": "one bath channel per cavity",
+            "bath_level": _DC,
+            "port": _F2,
+            "transition": (0, 1),
+            "couplings_ghz": tuple(pulse.coupling_ghz for pulse in pulses),
+            "detunings_ghz": tuple(pulse.detuning_ghz for pulse in pulses),
+            "phase_origin_ns": 0.0,
+            "phases_rad": tuple(pulse.phase_rad for pulse in pulses),
+            "shot_ns": _B4_DURATION_NS,
+            "envelope": envelope,
+        },
+    )
+
+
+def b4_ftf_long_gaussian_input() -> Input:
+    """Declare one resonant F2 Gaussian on B2's fixed-flux common-bath model.
+
+    The pulse spans four sigma and has a nonzero phase at shot t=0. Build
+    returns a fresh source the caller must close. Model and timeline errors
+    propagate.
+    """
+    sigma_ns, knots = 128.0, 33
+    times_ns = np.linspace(0.0, _B4_DURATION_NS, knots)
+    values = np.exp(-0.5 * ((times_ns - _B4_DURATION_NS / 2) / sigma_ns) ** 2)
+    pulse = FeaturePulse(
+        _F2,
+        (0, 1),
+        0.00005,
+        0.0,
+        0.7,
+        0.0,
+        _B4_DURATION_NS,
+        EnvelopeSpec("sampled", values.astype(complex), times_ns),
+    )
+    return _b4_ftf_input(
+        B4_FTF_LONG_GAUSSIAN,
+        "single_tone_gate",
+        (pulse,),
+        {"shape": "Gaussian", "sigma_ns": sigma_ns, "knots": knots},
+    )
+
+
+def b4_ftf_same_port_tones_input() -> Input:
+    """Declare two constant F2 tones on B2's fixed-flux common-bath model.
+
+    One tone is resonant and the other is detuned by +50 MHz. Both span the
+    shot and have nonzero shot-origin phases. Build returns a fresh source
+    the caller must close. Model and timeline errors propagate.
+    """
+    envelope = EnvelopeSpec("constant")
+    pulses = (
+        FeaturePulse(_F2, (0, 1), 0.00005, 0.0, 0.7, 0.0, _B4_DURATION_NS, envelope),
+        FeaturePulse(_F2, (0, 1), 0.000005, 0.05, 1.2, 0.0, _B4_DURATION_NS, envelope),
+    )
+    return _b4_ftf_input(
+        B4_FTF_SAME_PORT_TONES,
+        "common_frame",
+        pulses,
+        {"shape": "constant"},
+    )
+
+
 # Map scenario names to declarations without constructing the joint model.
 FTF_FEATURE_BUILDERS = {
     FTF_MIXED_SHAPED: ftf_mixed_shaped_input,
@@ -686,4 +778,6 @@ FTF_FEATURE_BUILDERS = {
     B3_FTF_DRIVEN: partial(b3_ftf_flux_input, driven=True),
     B5_FTF_GAUSSIAN_TRAIN: b5_ftf_gaussian_train_input,
     B5_FTF_SHORT_GAUSSIANS: b5_ftf_short_gaussians_input,
+    B4_FTF_LONG_GAUSSIAN: b4_ftf_long_gaussian_input,
+    B4_FTF_SAME_PORT_TONES: b4_ftf_same_port_tones_input,
 }
