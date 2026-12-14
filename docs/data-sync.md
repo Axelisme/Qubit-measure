@@ -74,6 +74,12 @@ uv run --directory . --no-sync -- python scripts/sync_data.py sync push alice/pc
 
 `--dry-run` 預覽而不傳檔或刪檔。正式執行時可加 `--interactive` 讓 rclone 詢問。不帶這個旗標時，工具不另問就執行 rclone 的傳輸與刪除。命令參數見 `scripts/sync_data.py --help` 與各子命令的 `--help`。
 
+## 改名後同步
+
+`sync` 和一般 `bisync` 預設用 rclone 的 `--track-renames`。檔案內容不變時，rclone 可用雜湊配對新舊路徑，在 Google Drive 等支援的後端直接改名，不重傳配對到的檔案。`copy` 與用 `--resync` 或 `--resync-mode` 的重同步不加此旗標。要關閉改名追蹤，設定 `RCLONE_TRACK_RENAMES=false`；Windows CMD 用 `set "RCLONE_TRACK_RENAMES=false"`。
+
+改名仍計入 bisync 的 `--max-delete`（預設 50%）。要改大量檔案時，先改一小批，預覽並同步這批後再改下一批。`bisync --dry-run` 的計畫行仍可能寫 `Queue delete` 和 `Queue copy`。核對摘要的 `Renamed:` 是否符合這批改名的檔案數，並確認沒有預期外的傳輸或刪除，再正式同步。
+
 ## 兩台電腦輪流接手
 
 要雙向同步就用 `bisync`。在每台電腦各自設定同一個雲端根，並在每個要用的路徑對上初始化。**本機是 Path1，雲端是 Path2。** 一整棵樹和任何具名 prefix 都有不同的 rclone 歷史。若交替操作重疊的範圍，其中一組的修改會在另一組看到；交接同一批資料時，請用同一個範圍。
