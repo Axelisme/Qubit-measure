@@ -23,8 +23,6 @@ from zcu_tools.utils.data_sync.state import StateStore, user_state_directory
 from ._support import AliasDrive as _AliasDrive
 from ._support import invoke, write_file
 
-pytestmark = pytest.mark.usefixtures("isolated_user_state")
-
 
 def _set_time(path: Path, seconds: int) -> None:
     os.utime(path, (seconds, seconds))

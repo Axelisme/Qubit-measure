@@ -13,8 +13,6 @@ from zcu_tools.utils.data_sync.state import user_state_directory
 
 from ._support import AliasDrive, invoke, write_file
 
-pytestmark = pytest.mark.usefixtures("isolated_user_state")
-
 
 def _pause_bisync(checkout: Path, ready: Connection) -> None:
     def open_paused_drive(*_args: object) -> drive.DriveClient:

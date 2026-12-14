@@ -145,7 +145,6 @@ def test_unsupported_config_fails_before_any_request(
     assert drive_stub.requests == []
 
 
-@pytest.mark.usefixtures("isolated_user_state")
 @pytest.mark.parametrize(
     "encoding", ["RCLONE_DRIVE_ENCODING", "RCLONE_LOCAL_ENCODING", "remote"]
 )

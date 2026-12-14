@@ -1,6 +1,7 @@
 import io
 import os
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -9,13 +10,41 @@ from zcu_tools.utils.data_sync import cli, rclone, setup
 from ._support import AliasDrive, invoke
 
 
-@pytest.fixture
-def isolated_user_state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("HOME", str(tmp_path / "home"))
-    monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "user-state"))
-    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local-appdata"))
-    monkeypatch.setenv("APPDATA", str(tmp_path / "roaming-appdata"))
+def _set_user_directories(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("HOME", str(root / "home"))
+    monkeypatch.setenv("USERPROFILE", str(root / "home"))
+    monkeypatch.setenv("XDG_STATE_HOME", str(root / "user-state"))
+    monkeypatch.setenv("XDG_CACHE_HOME", str(root / "user-cache"))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(root / "user-config"))
+    monkeypatch.setenv("LOCALAPPDATA", str(root / "local-appdata"))
+    monkeypatch.setenv("APPDATA", str(root / "roaming-appdata"))
+
+
+@pytest.fixture(autouse=True)
+def guard_ambient_user_directories(
+    tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[None]:
+    # Resolve the opt-in credential source before redirecting the home directory.
+    if source_config := os.environ.get("DATA_SYNC_LIVE_RCLONE_CONFIG"):
+        monkeypatch.setenv(
+            "DATA_SYNC_LIVE_RCLONE_CONFIG", os.path.expanduser(source_config)
+        )
+
+    # Catch writes outside per-test isolation without inspecting the real home.
+    ambient = tmp_path_factory.mktemp("ambient-user")
+    _set_user_directories(ambient, monkeypatch)
+    yield
+    leaked = sorted(path.relative_to(ambient).as_posix() for path in ambient.rglob("*"))
+    assert not leaked, f"data_sync wrote to ambient user directories: {leaked}"
+
+
+@pytest.fixture(autouse=True)
+def isolated_user_state(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    guard_ambient_user_directories: None,
+) -> None:
+    _set_user_directories(tmp_path, monkeypatch)
 
 
 @pytest.fixture
