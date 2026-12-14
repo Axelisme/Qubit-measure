@@ -14,8 +14,6 @@ from qtpy import QtWidgets
 
 from zcu_tools.analysis.fluxdep.twotone_detect import (
     SourceDetection,
-    TwoToneDetection,
-    TwoToneInputs,
 )
 from zcu_tools.gui.lifetime import LifetimeScope
 from zcu_tools.plotting.fluxdep.palette import (
@@ -25,8 +23,7 @@ from zcu_tools.plotting.fluxdep.palette import (
 from zcu_tools.plotting.fluxdep.twotone import (
     TwoToneBackground,
     TwoTonePickDisplay,
-    default_background_range,
-    twotone_background,
+    background_range,
 )
 
 from ._twotone_histogram import GrayBound, TwoToneHistogram
@@ -58,22 +55,31 @@ class TwoToneDisplayPanel(QtWidgets.QWidget):
     def __init__(
         self,
         scope: LifetimeScope,
-        inputs: TwoToneInputs,
         redraw: Callable[[], None],
+        change_background: Callable[[], None],
         edit_threshold: Callable[[Literal[1, 2], float], None],
     ) -> None:
-        """Use inputs as the spectrum and redraw on presentation changes.
+        """Redraw presentation changes and notify the caller of background switches.
 
         A source threshold release calls edit_threshold with source number
         and noise-unit value; the caller owns detector edits and Undo.
         """
         super().__init__()
-        self._inputs = inputs
         self._redraw = redraw
+        self._change_background = change_background
         self._signal: TwoToneBackground = "z"
-        self._detection: TwoToneDetection | None = None
         self._ranges: dict[TwoToneBackground, _Range] = {}
-        self._reset_on_detection: set[Literal["z", "S"]] = set()
+        self._provisional_ranges: set[TwoToneBackground] = set()
+        self._reset_on_detection: set[TwoToneBackground] = set()
+        self._shown: (
+            tuple[
+                DetectionTab,
+                TwoToneBackground,
+                NDArray[np.float32] | None,
+                SourceDetection | None,
+            ]
+            | None
+        ) = None
         layout = QtWidgets.QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         self._background_buttons: list[
@@ -119,7 +125,9 @@ class TwoToneDisplayPanel(QtWidgets.QWidget):
             scope, "display_histogram", self._change_current_limit
         )
         layout.addWidget(self._display_histogram)
-        self._show_background_histograms()
+        for histogram in (self.signal_histogram, self._display_histogram):
+            histogram.set_limits(None)
+        self._show_limits()
 
     def _gray_fields(self, scope: LifetimeScope) -> QtWidgets.QHBoxLayout:
         gray = QtWidgets.QHBoxLayout()
@@ -173,11 +181,12 @@ class TwoToneDisplayPanel(QtWidgets.QWidget):
         self._set_background(signals[(signals.index(self._signal) + 1) % len(signals)])
 
     def _set_background(self, signal: TwoToneBackground) -> None:
+        if self._signal == signal:
+            return
         self._signal = signal
         for buttons in self._background_buttons:
             buttons[signal].setChecked(True)
-        self._show_background_histograms()
-        self._redraw()
+        self._change_background()
 
     def options(self, tab: DetectionTab, *, hide_points: bool) -> TwoTonePickDisplay:
         """Project this tab's background and source visibility without editing preferences.
@@ -205,65 +214,69 @@ class TwoToneDisplayPanel(QtWidgets.QWidget):
             show_erased=self.erased_area.isChecked(),
         )
 
-    def project(self, detection: TwoToneDetection) -> None:
-        """Show the latest distributions and source cutoffs; preserve existing gray ranges."""
-        if detection is self._detection and not self._reset_on_detection:
-            return
-        self._detection = detection
-        for signal in _BACKGROUND_LABELS:
-            if signal not in self._ranges or signal in self._reset_on_detection:
-                self._restore_range(signal, detection)
-        self._reset_on_detection.clear()
-        source_histograms: tuple[
-            tuple[TwoToneHistogram, TwoToneBackground, SourceDetection], ...
-        ] = (
-            (self.source1_histogram, "z", detection.source1),
-            (self.source2_histogram, "S", detection.source2),
-        )
-        for histogram, signal, source in source_histograms:
-            histogram.set_distribution(
-                self._background_values(signal),
-                label=_label(signal),
-                threshold=source.threshold,
-                noise=source.noise_level,
-            )
-        self._show_background_histograms()
-
-    def reset_source_range(
-        self, signal: Literal["z", "S"], *, wait_for_detection: bool
+    def project(
+        self,
+        tab: DetectionTab,
+        signal: TwoToneBackground,
+        values: NDArray[np.float32] | None,
+        source: SourceDetection | None,
     ) -> None:
-        """Restore |z| or S gray limits without committing detector settings.
+        """Update only this tab's histogram, with an empty distribution while pending.
 
-        When settings are pending (or the first detection is not available),
-        apply the defaults on delivery unless the caller cancels the reset
-        after a parameter change or the user edits that background's limits.
+        Supply the current background and, if available on this tab, its source
+        criteria. Only source tabs display threshold and noise lines.
         """
-        if wait_for_detection or self._detection is None:
-            self._reset_on_detection.add(signal)
-            return
-        self._restore_range(signal, self._detection)
+        shown = self._shown
+        if (
+            shown is None
+            or shown[:2] != (tab, signal)
+            or shown[2] is not values
+            or shown[3] is not source
+        ):
+            self._shown = (tab, signal, values, source)
+            histogram = (
+                self.signal_histogram,
+                self.source1_histogram,
+                self.source2_histogram,
+                self._display_histogram,
+            )[tab]
+            criteria = (
+                source if tab in (DetectionTab.SOURCE1, DetectionTab.SOURCE2) else None
+            )
+            histogram.set_distribution(
+                values if values is not None else np.empty(0, dtype=np.float32),
+                label=_label(signal),
+                threshold=criteria.threshold if criteria else math.nan,
+                noise=criteria.noise_level if criteria else math.nan,
+            )
+        if values is not None:
+            self._project_range(signal, values, source)
         self._show_limits()
-        self._redraw()
+
+    def _project_range(
+        self,
+        signal: TwoToneBackground,
+        values: NDArray[np.float32],
+        source: SourceDetection | None,
+    ) -> None:
+        if signal not in self._ranges:
+            self._ranges[signal] = background_range(values, source)
+            if source is None and signal != "mag":
+                self._provisional_ranges.add(signal)
+        if source is not None and (
+            signal in self._reset_on_detection or signal in self._provisional_ranges
+        ):
+            self._ranges[signal] = background_range(values, source)
+            self._reset_on_detection.discard(signal)
+            self._provisional_ranges.discard(signal)
+
+    def reset_source_range(self, signal: Literal["z", "S"]) -> None:
+        """Restore gray defaults on the next projection with current source criteria."""
+        self._reset_on_detection.add(signal)
 
     def cancel_pending_resets(self) -> None:
         """Drop deferred gray resets when their detector settings are superseded."""
         self._reset_on_detection.clear()
-
-    def _restore_range(
-        self, signal: TwoToneBackground, detection: TwoToneDetection
-    ) -> None:
-        self._ranges[signal] = default_background_range(self._inputs, detection, signal)
-
-    def _show_background_histograms(self) -> None:
-        values = self._background_values(self._signal)
-        for histogram in (self.signal_histogram, self._display_histogram):
-            histogram.set_distribution(values, label=_label(self._signal))
-        self._show_limits()
-
-    def _background_values(self, signal: TwoToneBackground) -> NDArray[np.float32]:
-        if self._detection is None:
-            return np.empty(0, dtype=np.float32)
-        return twotone_background(self._inputs, self._detection, signal)
 
     def _show_limits(self) -> None:
         limits = self._ranges.get(self._signal)
@@ -303,8 +316,8 @@ class TwoToneDisplayPanel(QtWidgets.QWidget):
         ):
             self._show_limits()
             return
-        if signal != "mag":
-            self._reset_on_detection.discard(signal)
+        self._reset_on_detection.discard(signal)
+        self._provisional_ranges.discard(signal)
         self._ranges[signal] = candidate
         self._show_limits()
         self._redraw()

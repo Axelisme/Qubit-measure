@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal, overload, override
 
 import numpy as np
@@ -26,8 +26,12 @@ from zcu_tools.analysis.fluxdep.twotone import (
     project_twotone_pick,
 )
 from zcu_tools.analysis.fluxdep.twotone_detect import (
+    Source2Scan,
+    SourceDetection,
+    SourcePoints,
     TwoToneDetection,
     TwoToneInputs,
+    TwoToneSignal,
 )
 
 from ._background import NonUniformBackground
@@ -45,23 +49,31 @@ TwoToneBackground = Literal["mag", "z", "S"]
 
 
 def twotone_background(
-    inputs: TwoToneInputs, detection: TwoToneDetection, signal: TwoToneBackground
+    inputs: TwoToneInputs,
+    kind: TwoToneBackground,
+    *,
+    signal: TwoToneSignal | None = None,
+    scan: Source2Scan | None = None,
 ) -> NDArray[np.float32]:
-    """Return the unmasked (device, frequency) values drawn for this spectrum.
+    """Return the unmasked (device, frequency) values for one background.
 
-    Use the detection from these inputs. 'mag' is the absolute value of the
-    raw complex signal in acquisition units, with no background subtraction.
-    'z' and 'S' are the detector scores in noise units, with NaN where missing.
-    An unknown background raises ValueError.
+    'mag' uses raw IQ magnitude in acquisition units. 'z' uses ``signal``
+    from these inputs; 'S' uses ``scan`` from these inputs. Both are in noise
+    units with NaN where scores are unavailable. Raise ValueError for an
+    unknown kind or a missing result required by that kind.
     """
-    match signal:
+    match kind:
         case "mag":
             return np.abs(inputs.spectrum.signals).astype(np.float32)
         case "z":
-            return detection.z_magnitude
+            if signal is None:
+                raise ValueError("The 'z' background requires a signal result")
+            return signal.z_magnitude
         case "S":
-            return detection.source2_signal
-    raise ValueError(f"Unknown TwoTone background: {signal!r}")
+            if scan is None:
+                raise ValueError("The 'S' background requires a scan result")
+            return scan.score
+    raise ValueError(f"Unknown TwoTone background: {kind!r}")
 
 
 def default_background_range(
@@ -75,18 +87,33 @@ def default_background_range(
     Unavailable source criteria use (0, 1). An unknown background raises
     ValueError.
     """
-    match signal:
-        case "mag":
-            low, high = np.percentile(
-                twotone_background(inputs, detection, "mag"), [1, 99]
-            )
-            return float(low), float(high)
-        case "z":
-            source = detection.source1
-        case "S":
-            source = detection.source2
-        case _:
-            raise ValueError(f"Unknown TwoTone background: {signal!r}")
+    values = twotone_background(
+        inputs, signal, signal=detection.signal, scan=detection.scan
+    )
+    return background_range(values, _background_source(detection, signal))
+
+
+def _background_source(
+    detection: TwoToneDetection, kind: TwoToneBackground
+) -> SourceDetection | None:
+    return {"mag": None, "z": detection.source1, "S": detection.source2}[kind]
+
+
+def background_range(
+    values: NDArray[np.float32], source: SourceDetection | None = None
+) -> tuple[float, float]:
+    """Choose gray limits from a plotted grid or its available source criteria.
+
+    Without criteria, use the 1st and 99th percentiles of finite cells. With
+    criteria, use the threshold minus half the nonnegative prominence and the
+    threshold. An empty grid or unavailable criteria use (0, 1).
+    """
+    if source is None:
+        finite = values[np.isfinite(values)]
+        if not finite.size:
+            return _PENDING_VALUE_RANGE
+        low, high = np.percentile(finite, [1, 99])
+        return float(low), float(high)
     if not (math.isfinite(source.threshold) and math.isfinite(source.prominence)):
         return _PENDING_VALUE_RANGE
     return source.threshold - max(0.0, source.prominence) / 2, source.threshold
@@ -236,17 +263,19 @@ class TwoTonePickPlot:
         selection = state.mask if mask is None else mask
         if selection.shape != state.mask.shape or selection.dtype != np.bool_:
             raise ValueError("mask must match the committed boolean selection shape")
-        self._show_background(selection, display, view.detection)
-        point_count = 0
-        for artist, source, show in (
-            (self._source1, view.detection.source1, display.show_source1),
-            (self._source2, view.detection.source2, display.show_source2),
-        ):
-            device, frequency = filter_twotone_source_points(source.points, selection)
-            point_count += device.size
-            artist.set_offsets(np.column_stack((device, frequency)))
-            artist.set_visible(display.show_points and show)
-        self._set_title(state, f"Points {point_count}")
+        detection = view.detection
+        values = twotone_background(
+            self._inputs, display.signal, signal=detection.signal, scan=detection.scan
+        )
+        if display.value_range is None:
+            source = _background_source(detection, display.signal)
+            display = replace(display, value_range=background_range(values, source))
+        self.show_page(
+            replace(state, mask=selection),
+            display,
+            values,
+            (detection.source1.points, detection.source2.points),
+        )
 
     def show_pending(
         self,
@@ -260,25 +289,75 @@ class TwoTonePickPlot:
         Use the previous detection's background when provided; otherwise leave
         the background blank. Do not present any previous points as current.
         """
-        self._show_background(state.mask, display, detection)
-        for artist in (self._source1, self._source2):
-            artist.set_visible(False)
-        self._set_title(state)
+        values = None
+        if detection is not None:
+            values = twotone_background(
+                self._inputs,
+                display.signal,
+                signal=detection.signal,
+                scan=detection.scan,
+            )
+            if display.value_range is None:
+                display = replace(
+                    display,
+                    value_range=default_background_range(
+                        self._inputs, detection, display.signal
+                    ),
+                )
+        self.show_page(state, display, values)
+
+    def show_page(
+        self,
+        state: TwoTonePickState,
+        display: TwoTonePickDisplay,
+        background: NDArray[np.float32] | None,
+        points: tuple[SourcePoints | None, SourcePoints | None] = (None, None),
+    ) -> None:
+        """Render a partial preview with the given (device, frequency) background.
+
+        None leaves the background blank. Points are supplied in source 1,
+        source 2 order; omit a source to hide it. state.mask filters the points
+        and background. Neither the state nor stage outputs are modified.
+        Without explicit gray limits, use the background's finite percentiles.
+        """
+        limits = display.value_range
+        if limits is None:
+            limits = (
+                _PENDING_VALUE_RANGE
+                if background is None
+                else background_range(background)
+            )
+        self._show_background(state.mask, display, background, limits)
+        point_count = 0
+        for artist, source, show in (
+            (self._source1, points[0], display.show_source1),
+            (self._source2, points[1], display.show_source2),
+        ):
+            artist.set_visible(source is not None and display.show_points and show)
+            if source is not None:
+                device, frequency = filter_twotone_source_points(source, state.mask)
+                point_count += device.size
+                artist.set_offsets(np.column_stack((device, frequency)))
+        self._set_title(
+            state,
+            f"Points {point_count}"
+            if any(point is not None for point in points)
+            else "",
+        )
 
     def _show_background(
         self,
         mask: NDArray[np.bool_],
         display: TwoTonePickDisplay,
-        detection: TwoToneDetection | None,
+        background: NDArray[np.float32] | None,
+        limits: tuple[float, float],
     ) -> None:
-        if detection is None:
-            signal = np.full(mask.shape, np.nan)
-            lower, upper = display.value_range or _PENDING_VALUE_RANGE
-        else:
-            signal = twotone_background(self._inputs, detection, display.signal)
-            lower, upper = display.value_range or default_background_range(
-                self._inputs, detection, display.signal
-            )
+        signal = (
+            np.full(mask.shape, np.nan, dtype=np.float32)
+            if background is None
+            else background
+        )
+        lower, upper = limits
         self._background.vmin, self._background.vmax = lower, upper
         if not display.show_origin:
             signal = np.where(mask, signal, np.nan)

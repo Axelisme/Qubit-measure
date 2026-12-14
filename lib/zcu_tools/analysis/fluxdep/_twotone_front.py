@@ -1,4 +1,4 @@
-"""Band-pass, IQ whitening and background estimation for the TwoTone detector."""
+"""Frequency whitening, band-pass and IQ whitening for the TwoTone detector."""
 
 from __future__ import annotations
 
@@ -9,27 +9,41 @@ from numba import njit, prange
 from numpy.typing import NDArray
 from scipy.signal import savgol_filter
 
-_BACKGROUND_RADIUS = 2.0
-_EXCLUDE_RADIUS = 3
+type IQAxes = tuple[NDArray[np.float32], NDArray[np.float32]]
 
 
-def whiten_twotone(
-    signals: NDArray[np.complex128], sg_window: int, median_window: int
+def whiten_frequency(
+    signals: NDArray[np.complex128], median_window: int
 ) -> NDArray[np.complex64]:
-    """Return complex z for device-major IQ using odd windows in frequency bins.
-
-    Smooth I and Q separately (quadratic SG), subtract a truncated running
-    median, whiten each trace with the median-window lag, then subtract E.
-    Leave any principal axis with no measurable width unscaled. Constant
-    traces return zero, without Savitzky–Golay roundoff at the edges.
-    """
-    raw = signals.astype(np.complex64)
+    """Apply per-trace zero-phase AR(2) whitening with a lag in frequency bins."""
+    raw = _whiten_frequency(signals.astype(np.complex64), median_window)
+    # Zero constant rows before SG to avoid roundoff near the edges.
     raw[np.all(raw == raw[:, :1], axis=1)] = 0
+    return raw
+
+
+def smooth_iq(raw: NDArray[np.complex64], sg_window: int) -> IQAxes:
+    """Smooth I and Q separately with a quadratic SG filter of odd bin width."""
     real = np.asarray(savgol_filter(raw.real, sg_window, 2, axis=-1), dtype=np.float32)
     imag = np.asarray(savgol_filter(raw.imag, sg_window, 2, axis=-1), dtype=np.float32)
-    real = np.ascontiguousarray(real - _truncated_median(real, median_window))
-    imag = np.ascontiguousarray(imag - _truncated_median(imag, median_window))
-    return _whiten(real, imag, median_window)
+    return real, imag
+
+
+def subtract_baseline(smoothed: IQAxes, median_window: int) -> IQAxes:
+    """Subtract the truncated running median on each IQ axis at odd bin width."""
+    real, imag = smoothed
+    return (
+        np.ascontiguousarray(real - _truncated_median(real, median_window)),
+        np.ascontiguousarray(imag - _truncated_median(imag, median_window)),
+    )
+
+
+def whiten_iq(residual: IQAxes, median_window: int) -> NDArray[np.complex64]:
+    """Scale each trace's IQ noise ellipse using lagged differences in bins.
+
+    Keep the IQ center fixed. An axis with no measurable width stays unscaled.
+    """
+    return _whiten(*residual, median_window)
 
 
 @njit(cache=True, inline="always")
@@ -81,6 +95,69 @@ def _truncated_median(a: NDArray[np.float32], window: int) -> NDArray[np.float32
                 _insert_sorted(buf, length, a[i, j + half + 1])
                 length += 1
     return out
+
+
+@njit(cache=True)
+def _trimmed_difference_power(
+    real: NDArray[np.float32], imag: NDArray[np.float32], lag: int
+) -> float:
+    """Estimate lagged noise power without letting large jumps set the scale."""
+    power = np.empty(real.size - lag, np.float64)
+    for k in range(power.size):
+        dr = np.float64(real[k + lag]) - real[k]
+        di = np.float64(imag[k + lag]) - imag[k]
+        power[k] = dr * dr + di * di
+        if math.isnan(power[k]):
+            return math.nan
+    limit = 9.0 * np.median(power)
+    return np.median(power[power <= limit])
+
+
+@njit(cache=True, nogil=True, parallel=True)
+def _frequency_ar2(
+    real: NDArray[np.float32], imag: NDArray[np.float32], lag: int
+) -> NDArray[np.float64]:
+    """Fit per-trace Yule–Walker coefficients against the long-lag noise power."""
+    coefficients = np.zeros((real.shape[0], 2), np.float64)
+    for i in prange(real.shape[0]):
+        r, q = real[i], imag[i]
+        long_power = _trimmed_difference_power(r, q, lag)
+        if long_power <= 0.0 or not math.isfinite(long_power):
+            continue
+        rho1 = 1.0 - _trimmed_difference_power(r, q, 1) / long_power
+        rho2 = 1.0 - _trimmed_difference_power(r, q, 2) / long_power
+        coefficients[i, 0] = rho1
+        denom = 1.0 - rho1 * rho1
+        if denom > 1e-12:
+            phi1 = rho1 * (1.0 - rho2) / denom
+            phi2 = (rho2 - rho1 * rho1) / denom
+            # These inequalities put both roots of x² - phi1*x - phi2 inside
+            # the unit circle. They also reject nonfinite coefficients.
+            if abs(phi2) < 1.0 and abs(phi1) < 1.0 - phi2:
+                coefficients[i, 0], coefficients[i, 1] = phi1, phi2
+    return coefficients
+
+
+def _whiten_frequency(raw: NDArray[np.complex64], lag: int) -> NDArray[np.complex64]:
+    """Estimate correlation on detrended IQ and filter raw IQ without phase shift."""
+    real = raw.real - _truncated_median(raw.real, lag)
+    imag = raw.imag - _truncated_median(raw.imag, lag)
+    coefficients = _frequency_ar2(real, imag, lag)
+    # Skip identity rows, including those with no usable long-lag estimate.
+    active = np.any(coefficients != 0.0, axis=1)
+    if np.any(active):
+        bins = raw.shape[1]
+        pad = min(64, bins - 1)
+        padded = np.pad(raw[active], ((0, 0), (pad, pad)), mode="reflect")
+        fft_bins = padded.shape[1]
+        delay = np.exp(-2j * np.pi * np.fft.rfftfreq(fft_bins))
+        phi1, phi2 = coefficients[active].T
+        response = np.abs(1.0 - phi1[:, None] * delay - phi2[:, None] * delay**2)
+        # Separate real FFTs keep a silent axis exactly zero for IQ whitening.
+        for original, extended in ((raw.real, padded.real), (raw.imag, padded.imag)):
+            filtered = np.fft.irfft(np.fft.rfft(extended) * response, n=fft_bins)
+            original[active] = filtered[:, pad : pad + bins]
+    return raw
 
 
 @njit(cache=True)
@@ -167,51 +244,6 @@ def _noise_transform(
     return transform
 
 
-@njit(cache=True)
-def _densest_neighborhood(
-    real: NDArray[np.float64], imag: NDArray[np.float64]
-) -> tuple[float, float]:
-    """Mean within two noise units of the densest sampled IQ point."""
-    radius_squared = _BACKGROUND_RADIUS**2
-    best_count = 0
-    winner = 0
-    for j in range(0, real.size, max(1, real.size // 100)):
-        count = 0
-        for k in range(real.size):
-            dr = real[k] - real[j]
-            di = imag[k] - imag[j]
-            count += dr * dr + di * di <= radius_squared
-        if count > best_count:
-            best_count, winner = count, j
-    sum_real = sum_imag = 0.0
-    for k in range(real.size):
-        dr = real[k] - real[winner]
-        di = imag[k] - imag[winner]
-        if dr * dr + di * di <= radius_squared:
-            sum_real += real[k]
-            sum_imag += imag[k]
-    return sum_real / best_count, sum_imag / best_count
-
-
-@njit(cache=True)
-def _background(
-    real: NDArray[np.float64], imag: NDArray[np.float64]
-) -> tuple[float, float]:
-    """Refine the IQ center once outside strong samples and their neighbors."""
-    center_real, center_imag = _densest_neighborhood(real, imag)
-    far = np.hypot(real - center_real, imag - center_imag) > _BACKGROUND_RADIUS
-    count = 0
-    sum_real = sum_imag = 0.0
-    for j in range(real.size):
-        if not np.any(far[max(0, j - _EXCLUDE_RADIUS) : j + _EXCLUDE_RADIUS + 1]):
-            sum_real += real[j]
-            sum_imag += imag[j]
-            count += 1
-    if count == 0:
-        return center_real, center_imag
-    return sum_real / count, sum_imag / count
-
-
 @njit(cache=True, nogil=True, parallel=True)
 def _whiten(
     real: NDArray[np.float32], imag: NDArray[np.float32], lag: int
@@ -223,6 +255,5 @@ def _whiten(
         row_imag = imag[i].astype(np.float64)
         white_real = row_real * transform[0, 0] + row_imag * transform[0, 1]
         white_imag = row_real * transform[1, 0] + row_imag * transform[1, 1]
-        center_real, center_imag = _background(white_real, white_imag)
-        out[i] = (white_real - center_real) + 1j * (white_imag - center_imag)
+        out[i] = white_real + 1j * white_imag
     return out

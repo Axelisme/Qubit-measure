@@ -31,6 +31,27 @@ def picker_inputs() -> TwoToneInputs:
     return TwoToneInputs(FluxPickInputs(signals, traces, 4 + bins / 1000))
 
 
+def test_source2_shows_candidates_but_display_toggle_shows_merged_points(
+    shown_picker: ComponentDriver, tmp_path: Path
+) -> None:
+    picker = shown_picker
+    _ready(picker)
+    picker.select_tab("Source 2")
+    _ready(picker)
+    picker.screenshot(tmp_path / "01-source2-candidates.png")
+    candidates = picker.plot_marker_count(object_name=_SPECTRUM)
+
+    picker.select_tab("Display")
+    _ready(picker)
+    picker.click(object_name=_PREFIX + "show_source1")
+    picker.screenshot(tmp_path / "02-display-merged-source2.png")
+    # Overlapping lines yield fewer source-2 marks after merge, but some survive.
+    assert 0 < picker.plot_marker_count(object_name=_SPECTRUM) < candidates
+    picker.click(object_name=_PREFIX + "show_source2")
+    picker.screenshot(tmp_path / "03-display-no-sources.png")
+    assert picker.plot_marker_count(object_name=_SPECTRUM) == 0
+
+
 def test_source_tabs_share_one_brush_selection(
     shown_picker: ComponentDriver, tmp_path: Path
 ) -> None:

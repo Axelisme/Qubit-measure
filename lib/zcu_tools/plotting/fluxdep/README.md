@@ -58,14 +58,14 @@ Builder 不接受 fit、不保存圖。GUI 將圖以名稱登記到自己的 `Pl
 
 OneTone preview、取點與頻譜圖的 dip 背景由 [`analysis.fluxdep.processing.onetone_background`](../../analysis/fluxdep/README.md#alignment-and-point-pickers) 計算。OneTone 與 TwoTone picker 共用本 package 私有的 sample-centered 背景 renderer。跨譜背景也依樣本中心排列。遞減或非均勻座標保留和 signal 的對應，不依賴 lab live 工具或獨立 liveplot backend。
 
-TwoTone 用 `show_cursor(point, width, mode)` 在游標下畫筆刷圓。Erase 是半透明的紅色實心圓，Select 是藍色空心環，`point=None` 隱藏游標。半徑按兩軸的完整取樣範圍換算。用 `show_state(view, display, mask=...)` 可依暫時的選區畫已偵測的點，不更動已提交的 view。更新保留目前的座標視窗。預設顯示標題與圖例（Notebook 和獨立 Figure）；Qt 的 J3 傳入 `annotated=False` 省略這兩項。
+TwoTone 用 `show_cursor(point, width, mode)` 在游標下畫筆刷圓。Erase 是半透明的紅色實心圓，Select 是藍色空心環，`point=None` 隱藏游標。半徑按兩軸的完整取樣範圍換算。用 `show_state(view, display, mask=...)` 可依暫時的選區畫已偵測的點，不更動已提交的 view。J3 用 `show_page(state, display, background, points)` 畫目前頁的部分結果，不需傳入完整偵測。更新保留目前的座標視窗。預設顯示標題與圖例（Notebook 和獨立 Figure）；Qt 的 J3 傳入 `annotated=False` 省略這兩項。
 跨譜 renderer 照舊用 [`BrushBand`](brush.py) 畫最近一次 stroke，也畫拖曳中的筆刷帶；每次更新都重排版面並折行。BrushBand 用同一條 compound path 包含每個頂點的圓及相鄰頂點間的帶，再以 nonzero rule 填滿一次。圓取樣幾何與 [`analysis.fluxdep.stroke`](../../analysis/fluxdep/stroke.py) 一致，顯示的是會選取或擦除的區域。
 
 ### TwoTone 顯示選項
 
-[`TwoTonePickDisplay`](twotone.py) 的 `signal` 可選原始訊號幅值（`"mag"`）、來源 1 的 |z|（`"z"`，預設）或來源 2 的 S（`"S"`）。`twotone_background(inputs, detection, signal)` 回傳繪圖使用的 (device, frequency) 數值。Mag 不扣背景。S 在頻率兩端沒有數值的格子留白。
+[`TwoTonePickDisplay`](twotone.py) 的 `signal` 可選原始訊號幅值（`"mag"`）、處理後的 |z|（`"z"`，預設）或來源 2 的 S（`"S"`）。`twotone_background(inputs, kind, *, signal=None, scan=None)` 回傳繪圖使用的 (device, frequency) 數值。`"mag"` 不扣背景，也不需要偵測結果。`"z"` 需要 `signal`，`"S"` 需要 `scan`；缺少所需的結果時拋出 `ValueError`。S 在頻率兩端沒有數值的格子留白。
 
-`default_background_range(inputs, detection, signal)` 提供灰階預設值。Mag 用第 1 至第 99 百分位。|z| 和 S 的下限為門檻減一半突出度，上限為門檻。突出度不為正時，兩端都設為門檻，底圖只畫白與黑。門檻或突出度無法算出時使用 0–1。低於下限全白，下限是淺灰，上限是黑色。傳入 `value_range` 可指定上下限。
+`default_background_range(inputs, detection, signal)` 提供灰階預設值。Mag 用第 1 至第 99 百分位。|z| 和 S 若沒有來源偵測結果，也可用 `background_range(values)` 取有限值的同一組百分位，不必算峰。已有來源偵測結果時，下限為門檻減一半突出度，上限為門檻。突出度不為正時，兩端都設為門檻，底圖只畫白與黑。門檻或突出度無法算出時使用 0–1。低於下限全白，下限是淺灰，上限是黑色。傳入 `value_range` 可指定上下限。
 
 兩個來源的點可分開隱藏。`show_points=False` 隱藏所有點。`show_erased` 疊出擦除格子；`show_origin=False` 讓選區外的底圖留白。這些選項不更動分析狀態。
 
