@@ -1,5 +1,6 @@
 """Smooth-envelope periods from shared finite Hilbert Fourier matrices."""
 
+from bisect import bisect_right
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -7,7 +8,7 @@ import numpy as np
 from numba import njit
 from numpy.typing import NDArray
 
-from .._carrier_plan import ramp_families_for_rows
+from .._carrier_plan import SAMBE_MAX_SUBDIVISIONS, ramp_families_for_rows
 from .._carrier_plan import subdivisions as ramp_subdivisions
 from ..kernel import (
     ApplyContext,
@@ -38,9 +39,39 @@ from ._secular import (
     apply_lab_coherences,
     cached_secular_bath,
 )
-from ._shaped import drive_bounds
-from ._workload_facts import drive_bound, envelope_bounds
+from ._shaped import SAMBE_SPLIT_LIMIT, row_drive_bounds, sambe_split
+from ._workload_facts import DriveBound, drive_bound, envelope_bounds
 from .dop853 import prepare_models
+
+
+def _frozen_block_cycles(
+    drive: DriveBound,
+    frequency_ghz: float,
+    peak_gain: float,
+    slope: float,
+    duration_ns: float,
+) -> int:
+    frequency = abs(frequency_ghz)
+    frozen_ns = min(
+        20.0, np.sqrt(0.05 / max(2 * np.pi * drive.strength * slope, 1e-30))
+    )
+    # Keep the conservative ceiling from the step-independent transfer estimate.
+    transfer = duration_ns * drive.transfer_defect(peak_gain, frequency)
+    if transfer > 0:
+        frozen_ns = min(frozen_ns, np.sqrt(SAMBE_SPLIT_LIMIT / transfer))
+    block = max(1, int(frozen_ns * frequency))
+    if block == 1 or not drive.secular.transfer:
+        return block
+
+    # Playback powers each bath half-step and the unitary separately, so the
+    # full block span (twice the powered bath half-step) is the split step.
+    period_ns = 1 / frequency
+    block = min(block, max(1, int(duration_ns / period_ns)))
+
+    def split(count: int) -> float:
+        return sambe_split(drive, peak_gain, frequency, duration_ns, count * period_ns)
+
+    return 1 + bisect_right(range(2, block + 1), SAMBE_SPLIT_LIMIT, key=split)
 
 
 def _spectral(
@@ -379,7 +410,8 @@ class ShapedSambeKernel:
         """Check calibrated bandwidth and envelope motion on buildable rows."""
         source = context.source
         subdivisions = ramp_subdivisions(table, rows, source, context.work_plan)
-        strength, _, _ = drive_bounds(table, rows, source, context.work_plan)
+        drives = row_drive_bounds(table, rows, source, context.work_plan)
+        strength = np.fromiter((drive.strength for drive in drives), dtype=np.float64)
         keys = self.prepare_keys(table, rows, context)
         frequency = np.abs(keys["frequency"])
         bounds = envelope_bounds(table, context.work_plan)
@@ -406,7 +438,9 @@ class ShapedSambeKernel:
                 table, selected, context.source, context.work_plan
             )
             executable[executable] = (
-                (frequency >= 0.03) & (bound > 0) & (subdivisions <= 32)
+                (frequency >= 0.03)
+                & (bound > 0)
+                & (subdivisions <= SAMBE_MAX_SUBDIVISIONS)
             )
         return executable
 
@@ -472,19 +506,12 @@ class ShapedSambeKernel:
             direct = prepare_models([model], include_transfer=True)
             # Integer-period blocks avoid thousands of tiny matrix products on
             # long high-carrier ramps. Subperiod playback retains every phase.
-            drive = drive_bound(source, model, port, context.work_plan)
-            frozen_ns = min(
-                20.0,
-                np.sqrt(
-                    0.05 / max(2 * np.pi * drive.strength * float(key["slope"]), 1e-30)
-                ),
-            )
-            # A frozen block composes unitary and bath powers separately.
-            # Its full span is the split step for the transfer commutators.
-            transfer = duration * drive.transfer_defect(bound, f)
-            if transfer > 0:
-                frozen_ns = min(frozen_ns, np.sqrt(0.01 / transfer))
-            block = max(1, int(frozen_ns * abs(f))) if m == 1 else 1
+            block = 1
+            if m == 1:
+                drive = drive_bound(source, model, port, context.work_plan)
+                block = _frozen_block_cycles(
+                    drive, f, bound, float(key["slope"]), duration
+                )
             entries.append(
                 PeriodEntry(
                     direct,

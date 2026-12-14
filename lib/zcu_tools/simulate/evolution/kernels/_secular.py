@@ -547,22 +547,39 @@ class SecularSplitRates:
     free_comm: float = 0.0
     free_double_comm: float = 0.0
 
-    def transfer_defect(self, drive: float, drive_derivative: float) -> float:
-        """Bound transfer terms in the cubic Strang defect for a frozen envelope.
+    def transfer_defect(
+        self,
+        drive: float,
+        drive_derivative: float,
+        *,
+        step_ns: float | None = None,
+    ) -> float:
+        """Estimate the transfer part of the Strang defect for a frozen envelope.
 
         drive and drive_derivative bound the driven Hamiltonian Liouvillian
-        and its time derivative, in ns⁻¹ and ns⁻². Multiply the result by
-        duration times step squared for the leading accumulated error estimate.
-        This coefficient is not a finite-step accuracy certificate.
+        and its time derivative, in ns⁻¹ and ns⁻². With a known positive step_ns,
+        cap the drive-dependent unitary term by a finite-step quadrature bound.
+        Multiply the coefficient by duration times step squared. The full
+        estimate is calibrated, not a finite-step accuracy certificate.
         """
         d, t, c = self.dissipator, self.transfer, self.free_comm
         # [H₀,D]=0. Expanding the two nested commutators of Strang and
         # applying Jacobi to [H₀,[drive,T]] leaves only the terms below.
         bath_nested = 2 * (d + t) * c + 4 * t * (2 * d + t) * drive
-        unitary_nested = self.free_double_comm + 4 * drive * (
-            c + (self.free + drive) * t
-        )
-        return bath_nested / 24 + (unitary_nested + 2 * t * drive_derivative) / 12
+        driven = 4 * drive * (c + (self.free + drive) * t)
+        derivative = 2 * t * drive_derivative
+        if step_ns is not None:
+            # To first order in the bath the two half-steps use endpoint
+            # trapezoid quadrature of T in the interaction picture. Anchor both
+            # the driven and free pictures at the step midpoint. At offset s
+            # their transfer operators differ by at most 2 |s| ||V|| ||T||.
+            # The integral and endpoints give (1/2 + 1) h² ||V|| ||T||.
+            return (
+                bath_nested / 24
+                + self.free_double_comm / 12
+                + min((driven + derivative) / 12, 1.5 * t * drive / step_ns)
+            )
+        return bath_nested / 24 + (self.free_double_comm + driven + derivative) / 12
 
 
 def _spectral_norm_bound(matrices: NDArray[np.float64]) -> float:

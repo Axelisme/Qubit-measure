@@ -125,7 +125,9 @@ class PeriodTableKernel:
         keys = self.prepare_keys(table, rows, context)
         frequencies = np.abs(keys["frequency"])
         period = 1 / np.where(frequencies > 0, frequencies, 1)
-        strength, gamma, transfer = drive_bounds(table, rows, source, context.work_plan)
+        strength, gamma, transfer = drive_bounds(
+            table, rows, source, context.work_plan, transfer_step_ns=period
+        )
         bounds = envelope_bounds(table, context.work_plan)
         peaks, slopes = bounds.peaks, bounds.slopes
         envelopes = table.tone_envelope[rows, 0]
