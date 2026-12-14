@@ -43,7 +43,9 @@ def _parser() -> argparse.ArgumentParser:
             "For copy and sync, push goes local → cloud; pull goes cloud → local.\n"
             "All transfers show rclone's live progress, including dry runs.\n"
             "Use --dry-run to preview or --interactive for native prompts. Without\n"
-            "--interactive, the tool does not ask before transferring or deleting.\n\n"
+            "--interactive, the tool does not ask before transferring or deleting.\n"
+            "sync and regular bisync default to --track-renames. The wrapper does not\n"
+            "add it for copy or resync. Set RCLONE_TRACK_RENAMES=false to disable it.\n\n"
             "For a new bisync path pair, preview with bisync --resync --dry-run.\n"
             "Check the preview before resyncing. Path1 (local) wins differing files\n"
             "by default on resync; rclone determines content and time comparisons,\n"
@@ -123,7 +125,12 @@ def _parser() -> argparse.ArgumentParser:
     sync = actions.add_parser(
         "sync",
         help="Mirror in one direction, deleting destination-only files",
-        description="Run rclone sync in one direction. Sync deletes destination-only files to mirror the source; use copy to keep them.",
+        description=(
+            "Run rclone sync in one direction. Sync deletes destination-only files "
+            "to mirror the source; use copy to keep them. "
+            "Uses --track-renames by default to move matched files without retransferring them "
+            "when the backend supports it. Set RCLONE_TRACK_RENAMES=false to disable it."
+        ),
     )
     _add_direction(sync)
     _add_transfer_options(sync)
@@ -136,7 +143,12 @@ def _parser() -> argparse.ArgumentParser:
             "bisync --resync --dry-run using the intended scope, then "
             "rerun without --dry-run after checking the preview. Later runs use "
             "the saved native history without --resync. "
-            "rclone handles conflicts and deletion propagation."
+            "rclone handles conflicts and deletion propagation. "
+            "Uses --track-renames by default to move matched files without retransferring them "
+            "when the backend supports it. The wrapper does not add it with --resync or --resync-mode. "
+            "Set RCLONE_TRACK_RENAMES=false to disable it. Renames still count toward "
+            "the default 50% --max-delete limit; split large batches. In a dry run, "
+            "look for the Renamed: summary even if the plan says Queue delete or Queue copy."
         ),
     )
     _add_transfer_options(bisync)
@@ -227,7 +239,9 @@ def _transfer(
     if "RCLONE_FAST_LIST" not in os.environ:
         options.append("--fast-list")
     source, target = local, remote
+    track_renames = args.action == "sync"
     if args.action == "bisync":
+        track_renames = not args.resync and args.resync_mode is None
         options += _prepare_bisync_options(
             args, runtime_cache / "bisync", local, remote
         )
@@ -236,6 +250,8 @@ def _transfer(
             source, target = remote, local
         for rule in TRANSFER_FILTERS:
             options += ["--filter", rule]
+    if track_renames and "RCLONE_TRACK_RENAMES" not in os.environ:
+        options.append("--track-renames")
     if args.dry_run:
         options.append("--dry-run")
     if args.interactive:
