@@ -9,6 +9,7 @@
 - `cli` 的 `setup` 可以沿用已儲存的兩端根，不啟動 rclone。需要設定根時，`setup` 模組使用官方 GUI 授權並驗證選定的雲端根。設定 prefix 時，`cli` 先委派 `binding` 建立或確認 Windows junction 或目錄符號連結，再保存設定。`binding` 只驗證指定目標，不推導 prefix。
 - `discovery` 從雲端列舉直接含 `result/` 或 `Database/` 的 GUI 專案來源。列舉檢查來源的路徑語法，不套用傳輸排除規則。
 - `rclone` 驗證固定版工具，啟動並清理 GUI 和 CLI 程序。使用者層的 `rclone.conf` 與快取沿用 `qubit-measure/result-transfer` 路徑。
+- `drive.DriveClient` 從指定的 `rclone.conf` 讀取個人 Google Drive remote 的自有 OAuth client 設定。它只在記憶體保存換得的 access token。它解析資料夾、列出帶穩定 ID 的 `CloudItem`，並依 ID 改名、搬移或移到垃圾桶。列舉保留原始名稱，另列略過的 Google 文件和捷徑。目前 CLI 不呼叫這個 client。
 
 ## 傳輸契約
 
@@ -20,7 +21,7 @@
 
 Bisync 的 Path1 固定是本機根或本機 prefix。rclone 在 `<cache-dir>/.data-sync/runtime/bisync/` 保存原生歷史，包裝不讀取這些清單。每個路徑對有固定的 `--filters-file`，以免重同步一對路徑時更新另一對的原生過濾校驗。rclone 負責辨識過濾內容是否改變，並要求重同步。舊 Python 紀錄不匯入新歷史。
 
-傳輸測試透過 `cli.main` 使用暫存資料根和 rclone 本機 alias。執行 `pytest tests/utils/data_sync` 前，將 `DATA_SYNC_TEST_RCLONE` 指向 `rclone.prepare_rclone` 在隔離快取中驗證的執行檔。測試不連雲端，不讀使用者的帳號或 bisync 歷史。
+傳輸測試透過 `cli.main` 使用暫存資料根和 rclone 本機 alias。執行 `pytest tests/utils/data_sync` 前，將 `DATA_SYNC_TEST_RCLONE` 指向 `rclone.prepare_rclone` 在隔離快取中驗證的執行檔。Drive client 測試使用本機 HTTP stub 與暫存設定檔。測試不連雲端，不讀使用者的帳號或 bisync 歷史。
 
 ## 預設傳輸範圍的決策
 

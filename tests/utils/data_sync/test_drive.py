@@ -1,0 +1,472 @@
+import json
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass, field
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from queue import Queue
+from threading import Condition, Thread
+from traceback import format_exception
+from urllib.parse import parse_qs, urlsplit
+
+import pytest
+from zcu_tools.utils.data_sync.drive import (
+    CloudItem,
+    DriveClient,
+    DriveError,
+    DriveRelocation,
+    DriveWriteResult,
+    SkippedCloudItem,
+)
+
+_CLIENT_ID = "synthetic-client-id"
+_CLIENT_SECRET = "synthetic%client&secret"
+_REFRESH_TOKEN = "synthetic/refresh+token"
+_STORED_ACCESS = "synthetic-stored-access"
+_ACCESS_TOKEN = "synthetic-new-access"
+_CONFIG = {
+    "type": "drive",
+    "client_id": _CLIENT_ID,
+    "client_secret": _CLIENT_SECRET,
+    "token": json.dumps(
+        {"access_token": _STORED_ACCESS, "refresh_token": _REFRESH_TOKEN}
+    ),
+}
+
+
+@dataclass(frozen=True)
+class _Request:
+    method: str
+    path: str
+    authorization: str | None
+    body: bytes
+
+
+@dataclass
+class _DriveStub:
+    url: str
+    requests: list[_Request] = field(default_factory=list)
+    responses: Queue[tuple[int, object]] = field(default_factory=Queue)
+    delays: list[float] = field(default_factory=list)
+    patch: Callable[[_Request], tuple[int, object]] | None = None
+    redirect_to: str | None = None
+
+    def client(self, config_path: Path, root: str = "lab:") -> DriveClient:
+        return DriveClient(
+            config_path,
+            root,
+            token_url=self.url + "/token",
+            api_url=self.url + "/drive/v3",
+            wait=self.delays.append,
+        )
+
+
+class _Server(ThreadingHTTPServer):
+    request_queue_size = (
+        32  # The stub must accept a full batch of simultaneous PATCHes.
+    )
+
+
+@pytest.fixture
+def drive_stub(monkeypatch: pytest.MonkeyPatch) -> Iterator[_DriveStub]:
+    # Never send loopback traffic to a proxy inherited from the environment.
+    monkeypatch.setenv("no_proxy", "127.0.0.1")
+
+    class Handler(BaseHTTPRequestHandler):
+        def respond(self) -> None:
+            request = _Request(
+                self.command,
+                self.path,
+                self.headers.get("Authorization"),
+                self.rfile.read(int(self.headers.get("Content-Length", "0"))),
+            )
+            stub.requests.append(request)
+            if request.method == "PATCH" and stub.patch is not None:
+                status, payload = stub.patch(request)
+            elif stub.responses.empty():
+                status, payload = 500, {"error": "unexpected request"}
+            else:
+                status, payload = stub.responses.get_nowait()
+            body = json.dumps(payload).encode()
+            self.send_response_only(status)
+            if status == 302 and stub.redirect_to is not None:
+                self.send_header("Location", stub.redirect_to)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        do_POST = do_GET = do_PATCH = respond
+
+    with _Server(("127.0.0.1", 0), Handler) as server:
+        stub = _DriveStub(f"http://127.0.0.1:{server.server_port}")
+        worker = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01})
+        worker.start()
+        try:
+            yield stub
+        finally:
+            server.shutdown()
+            worker.join()
+
+
+def _write_config(path: Path, options: dict[str, str]) -> None:
+    lines = [f"{key} = {value}" for key, value in options.items()]
+    path.write_text("\n".join(["[lab]", *lines, ""]), encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"type": "alias"},
+        {"client_id": ""},
+        {"client_secret": ""},
+        {"team_drive": "synthetic-team-drive"},
+        {"token": json.dumps({"access_token": _STORED_ACCESS})},
+    ],
+)
+def test_unsupported_config_fails_before_any_request(
+    tmp_path: Path, drive_stub: _DriveStub, overrides: dict[str, str]
+) -> None:
+    config = tmp_path / "rclone.conf"
+    _write_config(config, _CONFIG | overrides)
+
+    with pytest.raises(DriveError, match=r"docs/data-sync\.md"):
+        drive_stub.client(config)
+
+    assert drive_stub.requests == []
+
+
+def _queue_token(stub: _DriveStub) -> None:
+    stub.responses.put((200, {"access_token": _ACCESS_TOKEN, "expires_in": 3600}))
+
+
+def test_refreshes_in_memory_and_resolves_relative_folder(
+    tmp_path: Path, drive_stub: _DriveStub, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = tmp_path / "rclone.conf"
+    _write_config(config, _CONFIG | {"team_drive": "", "root_folder_id": "anchor"})
+    original = config.read_bytes()
+    _queue_token(drive_stub)
+    drive_stub.responses.put((200, {"files": [{"id": "configured-root"}]}))
+    drive_stub.responses.put((200, {"files": [{"id": "subfolder"}]}))
+    client = drive_stub.client(config, "lab:raw's")
+    assert client.resolve_folder("run") == "subfolder"
+
+    auth, root_lookup, run_lookup = drive_stub.requests
+    assert (auth.method, auth.path, auth.authorization) == ("POST", "/token", None)
+    assert parse_qs(auth.body.decode()) == {
+        "grant_type": ["refresh_token"],
+        "client_id": [_CLIENT_ID],
+        "client_secret": [_CLIENT_SECRET],
+        "refresh_token": [_REFRESH_TOKEN],
+    }
+    for request, expected in [
+        (root_lookup, ("'anchor' in parents", r"name = 'raw\'s'")),
+        (run_lookup, ("'configured-root' in parents", "name = 'run'")),
+    ]:
+        url = urlsplit(request.path)
+        assert (request.method, url.path) == ("GET", "/drive/v3/files")
+        assert request.authorization == "Bearer " + _ACCESS_TOKEN
+        (query,) = parse_qs(url.query)["q"]
+        assert all(part in query for part in (*expected, "trashed = false"))
+        assert "mimeType = 'application/vnd.google-apps.folder'" in query
+
+    assert config.read_bytes() == original
+    assert capsys.readouterr() == ("", "")
+
+
+def test_missing_folder_returns_none_without_descending(
+    tmp_path: Path, drive_stub: _DriveStub
+) -> None:
+    config = tmp_path / "rclone.conf"
+    _write_config(config, _CONFIG)
+    _queue_token(drive_stub)
+    drive_stub.responses.put((200, {"files": []}))
+
+    assert drive_stub.client(config).resolve_folder("absent/child") is None
+    _, lookup = drive_stub.requests
+    assert "name = 'absent'" in parse_qs(urlsplit(lookup.path).query)["q"][0]
+
+
+def test_ambiguous_folder_is_not_resolved_to_the_first_page(
+    tmp_path: Path, drive_stub: _DriveStub
+) -> None:
+    config = tmp_path / "rclone.conf"
+    _write_config(config, _CONFIG)
+    _queue_token(drive_stub)
+    drive_stub.responses.put((200, {"files": [{"id": "first"}], "nextPageToken": "2"}))
+    drive_stub.responses.put((200, {"files": [{"id": "second"}]}))
+
+    with pytest.raises(DriveError, match="duplicate folder names"):
+        drive_stub.client(config).resolve_folder("ambiguous")
+
+
+def test_oauth_failure_excludes_credentials_even_when_the_response_echoes_them(
+    tmp_path: Path, drive_stub: _DriveStub, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = tmp_path / "rclone.conf"
+    _write_config(config, _CONFIG)
+    original = config.read_bytes()
+    credentials = (_CLIENT_ID, _CLIENT_SECRET, _REFRESH_TOKEN, _STORED_ACCESS)
+    drive_stub.responses.put((400, {"error_description": " ".join(credentials)}))
+
+    with pytest.raises(DriveError, match="HTTP 400") as failure:
+        drive_stub.client(config).resolve_folder(None)
+
+    for secret in credentials:
+        assert secret not in "".join(format_exception(failure.value))
+    assert config.read_bytes() == original
+    assert capsys.readouterr() == ("", "")
+    assert [req.path for req in drive_stub.requests] == ["/token"]
+
+
+def _drive_item(
+    file_id: str, name: str, parent: str, mime: str, **metadata: object
+) -> dict[str, object]:
+    return {
+        "id": file_id,
+        "name": name,
+        "parents": [parent],
+        "mimeType": mime,
+        **metadata,
+    }
+
+
+def test_lists_paginated_tree_with_batched_parents_and_skips_native_items(
+    tmp_path: Path, drive_stub: _DriveStub
+) -> None:
+    config = tmp_path / "rclone.conf"
+    _write_config(config, _CONFIG)
+    _queue_token(drive_stub)
+    left = _drive_item("left", "Left", "top", "application/vnd.google-apps.folder")
+    right = _drive_item("right", "Right", "top", "application/vnd.google-apps.folder")
+    content = _drive_item(
+        "blob",
+        "run.dat",
+        "left",
+        "application/octet-stream",
+        size="4096",
+        md5Checksum="d41d8cd98f00b204e9800998ecf8427e",
+        modifiedTime="2026-12-13T20:00:00.123-04:00",
+    )
+    doc = _drive_item(
+        "doc", "Google doc", "right", "application/vnd.google-apps.document"
+    )
+    shortcut = _drive_item(
+        "link", "Shortcut", "right", "application/vnd.google-apps.shortcut"
+    )
+    for payload in [
+        {"files": [left], "nextPageToken": "page+/2"},
+        {"files": [right]},
+        {"files": [content, doc, shortcut]},
+    ]:
+        drive_stub.responses.put((200, payload))
+
+    listing = drive_stub.client(config).list_items("top")
+
+    assert set(listing.items) == {
+        CloudItem("left", "Left", "top", True, None, None, None),
+        CloudItem("right", "Right", "top", True, None, None, None),
+        CloudItem(
+            "blob",
+            "run.dat",
+            "left",
+            False,
+            4096,
+            "d41d8cd98f00b204e9800998ecf8427e",
+            1797206400123,
+        ),
+    }
+    assert set(listing.skipped) == {
+        SkippedCloudItem(
+            "doc", "Google doc", "right", "application/vnd.google-apps.document"
+        ),
+        SkippedCloudItem(
+            "link", "Shortcut", "right", "application/vnd.google-apps.shortcut"
+        ),
+    }
+    _, *requests = drive_stub.requests
+    assert len(requests) == 3
+    queries = [parse_qs(urlsplit(request.path).query) for request in requests]
+    assert all("trashed = false" in query["q"][0] for query in queries)
+    assert "'top' in parents" in queries[0]["q"][0]
+    assert queries[1]["q"] == queries[0]["q"]
+    assert queries[1]["pageToken"] == ["page+/2"]
+    (batched,) = queries[2]["q"]
+    assert "'left' in parents" in batched and "'right' in parents" in batched
+    assert " or " in batched
+    assert "pageToken" not in queries[2]
+
+
+def test_relocates_and_trashes_by_id_with_independent_results(
+    tmp_path: Path, drive_stub: _DriveStub
+) -> None:
+    config = tmp_path / "rclone.conf"
+    _write_config(config, _CONFIG)
+    _queue_token(drive_stub)
+
+    def patch(request: _Request) -> tuple[int, object]:
+        if urlsplit(request.path).path.endswith("/denied"):
+            return 403, {"error": {"message": _ACCESS_TOKEN}}
+        return 200, {"id": "updated"}
+
+    drive_stub.patch = patch
+    client = drive_stub.client(config)
+    changes = [
+        DriveRelocation("renamed", name="New name"),
+        DriveRelocation("denied", name="Rejected name"),
+        DriveRelocation(
+            "moved", name="Moved and renamed", old_parent_id="old", new_parent_id="new"
+        ),
+        DriveRelocation("move-only", old_parent_id="old", new_parent_id="new"),
+    ]
+
+    results = client.relocate_many(changes)
+    client.trash("discarded/child")
+
+    assert results[0] == DriveWriteResult("renamed", None)
+    assert results[1].item_id == "denied" and results[1].error is not None
+    assert "HTTP 403" in results[1].error and _ACCESS_TOKEN not in results[1].error
+    assert results[2:] == (
+        DriveWriteResult("moved", None),
+        DriveWriteResult("move-only", None),
+    )
+    auth, *patches = drive_stub.requests
+    assert auth.path == "/token"
+    assert len(patches) == 5
+    assert all(
+        req.method == "PATCH" and req.authorization == "Bearer " + _ACCESS_TOKEN
+        for req in patches
+    )
+    by_path = {urlsplit(req.path).path: req for req in patches}
+    base = "/drive/v3/files/"
+    assert json.loads(by_path[base + "renamed"].body) == {"name": "New name"}
+    assert json.loads(by_path[base + "denied"].body) == {"name": "Rejected name"}
+    assert json.loads(by_path[base + "moved"].body) == {"name": "Moved and renamed"}
+    assert json.loads(by_path[base + "move-only"].body) == {}
+    for item_id in ("moved", "move-only"):
+        query = parse_qs(urlsplit(by_path[base + item_id].path).query)
+        assert query["addParents"] == ["new"] and query["removeParents"] == ["old"]
+    assert json.loads(by_path[base + "discarded%2Fchild"].body) == {"trashed": True}
+
+
+def test_relocations_run_with_a_bounded_parallel_batch(
+    tmp_path: Path, drive_stub: _DriveStub
+) -> None:
+    config = tmp_path / "rclone.conf"
+    _write_config(config, _CONFIG)
+    _queue_token(drive_stub)
+    condition = Condition()
+    active = peak = 0
+    first_wave_closed = False
+
+    def patch(request: _Request) -> tuple[int, object]:
+        nonlocal active, peak, first_wave_closed
+        with condition:
+            active += 1
+            peak = max(peak, active)
+            if peak >= 16:
+                first_wave_closed = True
+                condition.notify_all()
+            # The first 16 submitted writes signal arrival before receiving a
+            # response. The watchdog releases all handlers if that cannot happen.
+            entered_in_parallel = first_wave_closed or condition.wait_for(
+                lambda: first_wave_closed, timeout=15
+            )
+            if not entered_in_parallel:
+                first_wave_closed = True
+                condition.notify_all()
+            active -= 1
+        return 200, {"id": urlsplit(request.path).path.rsplit("/", 1)[1]}
+
+    drive_stub.patch = patch
+    changes = [DriveRelocation(f"file-{index}", name="New name") for index in range(24)]
+    results = drive_stub.client(config).relocate_many(changes)
+
+    assert peak == 16
+    assert results == tuple(
+        DriveWriteResult(change.item_id, None) for change in changes
+    )
+    assert [req.path for req in drive_stub.requests if req.method == "POST"] == [
+        "/token"
+    ]
+
+
+def _error_payload(reason: str) -> dict[str, object]:
+    return {"error": {"errors": [{"reason": reason}], "message": _ACCESS_TOKEN}}
+
+
+@pytest.mark.parametrize(
+    ("status", "reason"),
+    [
+        (403, "rateLimitExceeded"),
+        (403, "userRateLimitExceeded"),
+        (429, "ignored"),
+        (500, "ignored"),
+        (503, "ignored"),
+    ],
+)
+def test_retries_transient_http_errors_on_the_same_request(
+    tmp_path: Path, drive_stub: _DriveStub, status: int, reason: str
+) -> None:
+    config = tmp_path / "rclone.conf"
+    _write_config(config, _CONFIG)
+    _queue_token(drive_stub)
+    for _ in range(2):
+        drive_stub.responses.put((status, _error_payload(reason)))
+    drive_stub.responses.put((200, {"id": "live-folder"}))
+
+    assert drive_stub.client(config).resolve_folder(None) == "live-folder"
+
+    _, first, second, third = drive_stub.requests
+    assert first == second == third
+    a, b = drive_stub.delays
+    assert a > 0 and b == 2 * a
+
+
+def test_stops_after_five_retries_with_status_but_without_credentials(
+    tmp_path: Path, drive_stub: _DriveStub
+) -> None:
+    config = tmp_path / "rclone.conf"
+    _write_config(config, _CONFIG)
+    _queue_token(drive_stub)
+    for _ in range(6):
+        drive_stub.responses.put((503, _error_payload("backendError")))
+
+    with pytest.raises(DriveError, match="HTTP 503") as failure:
+        drive_stub.client(config).trash("file")
+
+    assert len([req for req in drive_stub.requests if req.method == "PATCH"]) == 6
+    assert len(drive_stub.delays) == 5
+    assert _ACCESS_TOKEN not in str(failure.value)
+
+
+@pytest.mark.parametrize("status", [400, 401, 403, 404])
+def test_permanent_http_failures_propagate_instead_of_becoming_missing(
+    tmp_path: Path, drive_stub: _DriveStub, status: int
+) -> None:
+    config = tmp_path / "rclone.conf"
+    _write_config(config, _CONFIG)
+    _queue_token(drive_stub)
+    drive_stub.responses.put((status, _error_payload("forbidden")))
+
+    with pytest.raises(DriveError, match=f"HTTP {status}"):
+        drive_stub.client(config).resolve_folder("run")
+
+    assert len(drive_stub.requests) == 2
+    assert drive_stub.delays == []
+
+
+def test_drive_redirect_is_reported_instead_of_followed(
+    tmp_path: Path, drive_stub: _DriveStub
+) -> None:
+    config = tmp_path / "rclone.conf"
+    _write_config(config, _CONFIG)
+    _queue_token(drive_stub)
+    drive_stub.redirect_to = drive_stub.url + "/unexpected"
+    drive_stub.responses.put((302, {}))
+
+    with pytest.raises(DriveError, match="HTTP 302"):
+        drive_stub.client(config).resolve_folder(None)
+
+    assert len(drive_stub.requests) == 2
+    assert drive_stub.delays == []
