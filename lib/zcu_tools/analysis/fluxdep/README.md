@@ -42,7 +42,7 @@ alignment = analyze_flux_pick(inputs, line_state)
 
 ### J3: Pick points and checkpoint the aligned spectrum
 
-Choose the OneTone block or the [TwoTone alternative](#twotone-automatic-starting-points), then write the same checkpoint.
+Choose the OneTone block or the [TwoTone 自動採點](#twotone-自動採點), then write the same checkpoint.
 
 [`analyze_onetone_pick`](#alignment-and-point-pickers) takes `OneToneInputs` and `OneTonePickState` and returns `OneTonePickResult`: paired one-dimensional float arrays in device units and GHz. Use `pick_onetone_state` to fill the state from a prominence threshold.
 
@@ -55,67 +55,59 @@ point_devs, point_freqs_ghz = picked.dev_values, picked.freqs
 spectrum_type = "OneTone"
 ```
 
-#### TwoTone automatic starting points
+#### TwoTone 自動採點
 
-Pass the J2 `FluxPickInputs` to [`TwoToneInputs`](twotone_detect.py) to capture a read-only spectrum. Arrange complex IQ samples as `(device, frequency)` with native device coordinates and evenly spaced GHz bins. [`detect_twotone`](twotone_detect.py) returns the same default points as an all-selected Qt or Notebook picker. `result.points` contains the merged points sorted by native device value. `result.signal` contains the processed |z| and effective windows; `result.scan` contains S and the effective Gaussian width and slope cap. `result.source1` and `result.source2` report points, thresholds, prominences, noise levels and test counts by source. `result.source2_candidates` contains the source-2 points before spacing and source-1 exclusion; `result.source2.points` contains its survivors. The score grids use NaN where no score is available, including S at the frequency edges. If the interior Gaussian noise power is zero, S is zero everywhere.
+把 J2 的 `FluxPickInputs` 交給 [`TwoToneInputs`](twotone_detect.py)。輸入是 `(device, frequency)` 的有限複數 IQ，裝置座標用原始單位，頻率用等距 GHz 格點。`TwoToneInputs` 保留獨立的唯讀資料，讓同一張譜可以反覆調參。每條 trace 是固定裝置座標下的一次頻率掃描。
 
-Use [`default_twotone_params(inputs)`](twotone_detect.py) to get J3's starting settings without running detection. The numeric windows, slope cap and Gaussian σ preserve the default detection. The SG and median widths stay implicit if either numeric request rounds to fewer than three bins. [`frequency_step_mhz(inputs)`](twotone_detect.py) returns the bin spacing the detector uses to convert between frequency bins and MHz.
+兩個來源先共用同一份複數訊號 z。偵測器逐 trace 做零相位 AR(2) 白化，減少沿頻率的雜訊相關，不引入相位延遲。再對 I 和 Q 各做二次 Savitzky–Golay（SG）平滑，穩住峰形，並各減去截斷滑動中位數，扣除慢變背景。最後用截尾的長 lag 差值估計每條 trace 的 IQ 雜訊橢圓，轉到共同的雜訊單位。這四步不遮罩線，也不跨 trace 平滑估計值。IQ 白化後不另扣背景點 E。
 
-NFA sets a nominal false-alarm budget on a noise-only spectrum. Increasing NFA lowers the height threshold. Use a finite positive NFA, no greater than the source's test count when that count is positive.
+- **來源 1** 找單條 trace 上突出的峰。它直接在 |z| 上按峰高、突出度和半高寬篩選。預設半高寬上限是 20 MHz。
+- **來源 2** 找單條 trace 上不夠強、沿相鄰 trace 卻能同調相加的線。它先對 z 沿頻率做 Gaussian 平滑，再除以整張譜內區的實測雜訊幅度，最後限幅（預設 3 個雜訊單位，保留相位）。它不逐 trace 正規化，也不讀來源 1 的參數或點。掃描沿不同斜率的局部窗格累加複數訊號，取最佳分數 S。來源 2 在 S 上找峰，檢查峰高、突出度、半高寬和最佳窗格的最小平均振幅，再用未限幅的正規化 Gaussian 幅值修正峰的位置。
+
+兩個來源各用自己的檢定數把 NFA 換成峰高門檻。預設 NFA 為 1，是純雜訊譜上的**名目**誤報預算，不是保證的假點數。提高 NFA 會降低門檻。NFA 必須有限且大於零；檢定數大於零時，NFA 不能超過它。
+
+合併才讓兩個來源接觸。來源 2 在同一 trace 上先按分數和最小間距去重，再排除落在來源 1 峰的延伸範圍內、或離來源 1 峰太近的點。來源 1 過寬而沒輸出的峰仍可提供排除範圍。[`detect_twotone`](twotone_detect.py) 的 `result.points` 按原始裝置座標排序，可以直接交給下方的 checkpoint 步驟。`result.source2_candidates` 是合併前的點，`result.source2.points` 只含合併後留下的來源 2 點。`result.source1` 和 `result.source2` 都附上門檻、突出度、雜訊水準與檢定數。
+
+要重現 J3 全選時的初始點，使用 [`default_twotone_params(two)`](twotone_detect.py) 取得預設參數，再跑完整偵測。這個函式不找點。SG 預設 5 個 bin；中位數視窗取 50 MHz 和頻帶寬的 5% 中較大者。函式以 MHz 填入兩個視窗與 Gaussian σ，以 MHz/trace 填入斜率上限。任一訊號視窗換算不到 3 個 bin 時，兩個視窗都保留隱式預設。`source2.smoothing_sigma_mhz` 用 MHz，`None` 表示 σ 為 2 個頻率 bin。`frequency_step_mhz(two)` 可用來換算。
+
+只想看其中一段時，呼叫對應的函式。下例先取 |z|、S 和兩個來源的點，最後才合併。若只需要其中一項，保留對應的呼叫即可。
 
 ```python
 from dataclasses import replace
 
-from zcu_tools.analysis.fluxdep.twotone_detect import TwoToneInputs, detect_twotone
+from zcu_tools.analysis.fluxdep.twotone_detect import (
+    TwoToneInputs,
+    default_twotone_params,
+    detect_source1,
+    detect_source2,
+    detect_twotone,
+    twotone_signal,
+    twotone_source2_scan,
+)
 
 two = TwoToneInputs(inputs)
-result = detect_twotone(two)
-source1_threshold = result.source1.threshold
-source1_test_count = result.source1.tests
+params = default_twotone_params(two)
 
-# To relax source 1, reuse the captured input and change its NFA.
-# Keep the defaults instead if you want the GUI's initial points.
-if source1_test_count >= 2.0:
-    source1 = replace(result.params.source1, nfa=2.0)
-    result = detect_twotone(two, replace(result.params, source1=source1))
+z = twotone_signal(two, params).z_magnitude
+s = twotone_source2_scan(two, params).score
+first = detect_source1(two, params)
+second = detect_source2(two, params).points
+result = detect_twotone(two, params)
+
+# Optional: relax source 1 while reusing the source-2 results.
+if first.tests >= 2.0:
+    relaxed = replace(params, source1=replace(params.source1, nfa=2.0))
+    result = detect_twotone(two, relaxed)
 
 point_devs, point_freqs_ghz = result.points
 spectrum_type = "TwoTone"
 ```
 
-Source 2 smooths the complex signal along frequency to accumulate weak lines. Set `source2.smoothing_sigma_mhz` to change the Gaussian standard deviation; `None` uses two bins. The scan divides the smoothed IQ by one spectrum-wide noise amplitude estimated from interior median power, clips the normalized cells, then sums them along local lines. The scan uses a fixed unit-noise model. Peak refinement uses the unclipped Gaussian magnitude in the same noise units. Source 1 contributes line footprints only at merge.
+重用同一個 `TwoToneInputs`，每段與子段只保留最近一組結果。改有效中位數視窗會重算白化及其下游；只改有效 SG 視窗仍可沿用 AR(2)。來源 1 只改半高寬上限就沿用找峰結果。來源 2 改 Gaussian 寬度時重做平滑，改 clip 或斜率時沿用平滑結果與全譜雜訊幅度，改挑峰門檻時連 S 都可沿用。只改合併參數就沿用兩個來源。選區在合併後才篩點，不改偵測。重新建立輸入會從空快取開始，給定相同資料與參數仍得到同樣的結果。GUI 何時補算各段，見 [J3 的 TwoTone 採點工具](../../gui/app/fluxdep/ui/README.md#twotone-採點工具)。
 
-Use the same `TwoToneInputs` to inspect a stage without running the full detector. `twotone_signal` returns `TwoToneSignal` with the final whitened |z| in noise units. `twotone_source2_scan` returns `Source2Scan` without picking peaks. `detect_source1` and `detect_source2` return `SourceDetection`; the latter returns the same premerge points as `result.source2_candidates`. Neither source reads the other source's settings or points.
+常值 trace 不出點。某一 IQ 軸的雜訊寬度為零時，偵測器不縮放該軸，因此純實數譜仍可能出點。縮窗後任一訊號視窗不足 3 個 bin，|z| 全為 NaN。中位數視窗不足 3 個 bin 或兩側排除的頻率格已佔滿全譜時，兩個來源都沒有點，檢定數為 0，S 全為 NaN。否則 S 的頻率邊緣是 NaN；若內區的 Gaussian 雜訊功率為零，S 改為全零。Gaussian 雜訊功率為零或無法估計 S 的雜訊底時，來源 2 不出點。
 
-```python
-from zcu_tools.analysis.fluxdep.twotone_detect import (
-    detect_source1,
-    detect_source2,
-    twotone_signal,
-    twotone_source2_scan,
-)
-
-params = result.params
-z = twotone_signal(two, params).z_magnitude  # shared preprocessing only
-s = twotone_source2_scan(two, params).score  # preprocessing and the coherent scan
-p1 = detect_source1(two, params).points
-p2 = detect_source2(two, params).points  # before merge
-```
-
-Reuse `TwoToneInputs` when changing settings. Each step keeps only its latest result. Changing the effective median window invalidates preprocessing and all dependent results; changing only SG reuses AR(2) whitening. Source 1's FWHM limit reuses its peak search. Changing the Gaussian width rebuilds the smoothed IQ, while changing clip or slope reuses the smoothed IQ and its noise scale. Source-2 peak settings reuse the scan. Merge settings reuse both sources; selection masks filter the merged result without invalidating any step. Rebuilding the inputs starts with an empty cache and yields the same values.
-
-Preprocessing runs four steps in order:
-
-1. Apply zero-phase AR(2) whitening along frequency to reduce noise correlation without adding phase delay. A trace with no positive finite long-lag power skips this step.
-2. Smooth I and Q separately with a quadratic Savitzky–Golay filter to stabilize peak shape.
-3. Subtract a truncated running median from each axis to remove slow baselines.
-4. Whiten each trace in IQ using trimmed lagged differences to correct unequal axes and set the complex noise power to one. This step leaves a zero-width axis unscaled, so a purely real spectrum can still yield points.
-
-Neither whitening step pools estimates across traces. There is no final IQ background offset to subtract. A constant trace yields no points.
-
-Source 2 yields no points if the interior Gaussian noise power is zero or no S noise floor can be estimated. A median window below three bins after shrinking, or frequency edges that leave no interior, gives both sources zero tests and no points.
-
-Explicit SG or median widths that round to fewer than three bins raise `ValueError` with both bin counts before shrinking. Gaussian σ must be finite and positive. When there is a searchable interior, the Gaussian kernel half-width, `floor(3 × σ in bins)`, must be smaller than the frequency point count so kernel allocation is bounded by spectrum size.
+明示的 SG 或中位數視窗若在縮窗前換算不到 3 個 bin，會拋出 `ValueError` 並列出兩個視窗的 bin 數。Gaussian σ 必須有限且大於零。有可搜尋內區時，Gaussian kernel 的半寬（σ 換算成 bin 後乘 3 再向下取整）必須小於總頻率格數。
 
 #### Write the checkpoint
 
@@ -250,7 +242,7 @@ The same numerical rules serve scripts, Notebook, and Qt. Qt adapters translate 
 - [`line_state`](line_state.py) owns the Qt-free line positions, read-only inputs, folding of initial lines, moves and swaps, mirror loss, and auto-alignment candidates. `analyze_flux_pick` checks the final separation and returns a device-axis period equal to twice the absolute line spacing. It does not change inputs. This state does not track the active line gesture, preview, or Figure.
 - [`line_picker.TwoLinePicker`](line_picker.py) is the Notebook Matplotlib picker. [`gui.app.measure.flux_pick_frontend`](../../gui/app/measure/flux_pick_frontend.py) borrows its local artists and timer and calls `show_state` to redraw committed state. `onetone=True` changes the main background to dip depth, not the projection used for alignment and mirror loss.
 - [`onetone`](onetone.py) finds the frequency of maximum dispersion, smooths its slice, and detects peaks. `OneToneInputs` captures the spectrum and read-only preprocessing; `OneTonePickState` stores the threshold and complete index set. `analyze_onetone_pick` validates indices and allows an empty selection. It does not sort or calibrate the native device/GHz result; `gui.app.fluxdep.services.alignment.PointsService` does that for the app.
-- [`twotone_detect`](twotone_detect.py) captures the read-only inputs and calculates the [TwoTone automatic starting points](#twotone-automatic-starting-points).
+- [`twotone_detect`](twotone_detect.py) captures the read-only inputs and calculates the [TwoTone 自動採點](#twotone-自動採點).
 - [`twotone`](twotone.py) owns detached mask transitions and validates detector settings and tools. `make_twotone_state` starts with all cells selected and the brush in Erase mode. Detection and merging run on the full spectrum before the mask filters the points. A settings edit leaves the mask intact. `analyze_twotone_pick` returns a `TwoTonePickResult` with only native device values and GHz, sorted by device. `project_twotone_pick` exposes the full detection, the visible points, and counts of hidden points and erased cells. Use `project_twotone_detection(detection, state)` to project an already computed detection for the same settings and spectrum without rerunning it.
 - [`processing`](processing.py) owns real projection and normalization, downsampling, and mirror difference. `onetone_background` computes dip depth as the largest smoothed magnitude minus each smoothed sample and supplies percentile color limits. Resonator dips draw dark under `gray_r`. The Qt spectrum preview, `TwoLinePicker`, and the [OneTone pick and spectrum renderers](../../plotting/fluxdep/README.md#picker-and-spectrum-renderers) use this function. Keeping it in analysis lets the picker use it without importing plotting.
 
@@ -311,3 +303,37 @@ The kernel does not handle GUI or ipywidgets lifetimes, build diagnostic or expo
 - 平行迴圈改由 Python 執行緒池分配，以縮短冷編譯：預估只降到約 11–13 秒，要改執行緒模型，暖跑的時間餘裕也變小。
 
 **依據。** 使用者 2026-12-12 裁定。原始討論未入庫。
+
+### TwoTone 把跨 trace 的相關視為訊號
+
+**規則。** TwoTone 偵測器假設不同 trace 的雜訊互相獨立。跨 trace 的相關一律算訊號，即使那不是要找的線。來源 2 因此把相干窗格的 κ 固定為 1，不抽背景格校準 κ，也不從雜訊估計中排除線。S 的雜訊底另行估計，不用來校準 κ。
+
+**例子。** R32 的固定頻率 spur 跨越多條 trace，可以在 S 上得高分。要不要把它留作擬合點，由選區決定，不靠調大 κ 壓掉它。
+
+**邊界。** 這是 TwoTone 偵測器的長期規則，不延伸到其他量測。若要把跨 trace 的相關當成雜訊，先重新請使用者裁定。
+
+**否決的選項。**
+
+- 不排除線但照常校準 κ，會把相干訊號併入雜訊。R32 在比較實驗中的相鄰 trace 相關約為 0.024，累加 33 條時窗格功率約膨脹到 1.8 倍。
+- 借來源 1 的峰來抽無線背景，會讓來源 2 的 κ 隨來源 1 的參數變動。舊流程將峰足跡左右各擴 6 個 bin，未遮格不足 25% 又改回從全譜抽樣。
+
+**依據。** 使用者 2026-12-13 裁定。見[逐 trace 白化與分段快取](../../../../docs/discussions/2026-12-14-twotone-trace-whitening-stage-cache.md#來源-2-累加前需要哪一種尺度)。
+
+### TwoTone 先白化再共用訊號
+
+**規則。** 為了讓兩個來源共用雜訊尺度，偵測器逐 trace 做零相位 AR(2)，再做 SG 平滑、減截斷滑動中位數，最後逐 trace 做 IQ 白化。它不遮罩線、不跨 trace 平滑估計值，也不扣背景點 E。來源 2 要累加弱線，所以先做 Gaussian 平滑，再除以整張譜的實測雜訊幅度，最後 clip。它不逐 trace 正規化。
+
+**例子。** 調來源 1 的 NFA 不會改變 S 或來源 2 的候選點。調來源 2 的 Gaussian σ 會改變 S，但不會改變共用的 |z| 或來源 1 的點。
+
+**邊界。** 這是 TwoTone 偵測器的長期規則。若實測顯示白化或雜訊尺度失效，先分開核對弱線命中和假點，再請使用者裁定是否改流程。
+
+**否決的選項。** 以下數字來自以 `191467b67` 為基線的離線原型比較。各組輸入與對照見[討論紀錄](../../../../docs/discussions/2026-12-14-twotone-trace-whitening-stage-cache.md#否決的選項與理由)。
+
+- AR(1) 留下 lag 2–5 的相關 0.05–0.12，拿掉逐 trace 正規化後，R22 的明暗帶指標約為舊流程的兩倍。
+- 只在沿頻率白化時遮罩線，合成譜的命中差距不到 1.5 個百分點，最高相關組的弱線反而多漏 1.3 ± 0.2 個百分點。
+- 沿頻率白化與 IQ 白化都改用眾數估計，讓合成密線組在寬線區內命中的較強注入點從 760 降到 695 個（共 999 個）。
+- 用相鄰 5 條 trace 平滑估計值，在單列雜訊加倍的合成譜上讓該列出現 20–62 個假點；不平滑時為 0。
+- 在白化後保留 E，只多扣不到 0.3 個雜訊單位，移除後看不出損失。
+- 拿掉來源 2 的 clip，點數增加 5–26%，比較實驗中 R32 的明暗帶指標從 0.113 升到 0.313。
+
+**依據。** 使用者 2026-12-13 裁定。見[逐 trace 白化與分段快取](../../../../docs/discussions/2026-12-14-twotone-trace-whitening-stage-cache.md)。
