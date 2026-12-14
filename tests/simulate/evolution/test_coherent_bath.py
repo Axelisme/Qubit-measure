@@ -251,35 +251,46 @@ def test_grouped_bath_transfers_coherence_during_a_drive(family: str) -> None:
     np.testing.assert_allclose(result.densities, reference.density, rtol=0, atol=1e-3)
 
 
-@pytest.mark.parametrize("grouped", [False, True], ids=["near-t1", "grouped"])
-def test_undriven_flux_ramp_matches_secular_reference(grouped: bool) -> None:
+def test_undriven_flux_ramp_near_t1_matches_secular_reference() -> None:
+    dc = _model(0.13, 0.06, 0.10)
+    bath = replace(dc, coherence_groups=())
+    initial = np.diag([0.0, 0.0, 1.0, 0.0]).astype(complex)
+    _assert_undriven_flux_ramp_matches_reference(
+        dc, bath, initial, 1 / _QUBIT_RELAXATION
+    )
+
+
+def test_undriven_flux_ramp_grouped_bath_matches_secular_reference() -> None:
+    dc = _model(0.13, 0.06, 0.10)
+    # The quantized bath's eigenvector phases are independent of the
+    # waveform eigensolver's gauge. Only the G→E spectator flip has a
+    # physical relative line phase here (and its adjoint flips E→G).
+    gauge = np.array([1, 1j, -1, 1], dtype=complex)
+    groups = (
+        ((1, 0, complex(np.sqrt(0.06))), (3, 2, 1j * np.sqrt(0.06))),
+        ((0, 1, complex(np.sqrt(0.10))), (2, 3, -1j * np.sqrt(0.10))),
+    )
+    bath = replace(
+        dc,
+        eigenvectors=np.diag(gauge),
+        coherence_groups=tuple(
+            tuple((i, j, a * gauge[i].conjugate() * gauge[j]) for i, j, a in group)
+            for group in groups
+        ),
+    )
+    _assert_undriven_flux_ramp_matches_reference(dc, bath, _initial(0), 9.0)
+
+
+def _assert_undriven_flux_ramp_matches_reference(
+    dc: evolution.SecularModel,
+    bath: evolution.SecularModel,
+    initial: NDArray[np.complex128],
+    duration: float,
+) -> None:
     # Fixed eigenvectors isolate the bath and dynamic phase from nonadiabatic
     # errors. A large change in the conditional detuning during the middle of
     # the ramp makes the time of a coherence transfer matter.
-    duration = 9.0 if grouped else 1 / _QUBIT_RELAXATION
-    dc = _model(0.13, 0.06, 0.10)
-    bath = replace(dc, level=(1,), identity="ramp-bath")
-    if grouped:
-        # The quantized bath's eigenvector phases are independent of the
-        # waveform eigensolver's gauge. Only the G→E spectator flip has a
-        # physical relative line phase here (and its adjoint flips E→G).
-        gauge = np.array([1, 1j, -1, 1], dtype=complex)
-        groups = (
-            ((1, 0, complex(np.sqrt(0.06))), (3, 2, 1j * np.sqrt(0.06))),
-            ((0, 1, complex(np.sqrt(0.10))), (2, 3, -1j * np.sqrt(0.10))),
-        )
-        bath = replace(
-            bath,
-            eigenvectors=np.diag(gauge),
-            coherence_groups=tuple(
-                tuple((i, j, a * gauge[i].conjugate() * gauge[j]) for i, j, a in group)
-                for group in groups
-            ),
-        )
-        initial = _initial(0)
-    else:
-        bath = replace(bath, coherence_groups=())
-        initial = np.diag([0.0, 0.0, 1.0, 0.0]).astype(complex)
+    bath = replace(bath, level=(1,), identity="ramp-bath")
     dc = replace(dc, rates_per_ns=np.zeros((4, 4)), coherence_groups=())
     expansion = evolution.FluxExpansion(
         np.diag(dc.energies_ghz).astype(complex),
@@ -310,11 +321,6 @@ def test_undriven_flux_ramp_matches_secular_reference(grouped: bool) -> None:
         )
         reference = converged_reference(source, timeline)
     assert result.paths.segments_by_kernel == {"adiabatic_map": 1}
-    if grouped:
-        # The initial density has no coherence in this spectator sector.
-        np.testing.assert_allclose(
-            result.densities[0, 3, 1], reference.density[0, 3, 1], rtol=0, atol=2e-3
-        )
     np.testing.assert_allclose(result.densities, reference.density, rtol=0, atol=2e-3)
 
 

@@ -90,16 +90,14 @@ class CoupledCoherences:
                 evolved = matrices @ initial[positions, None]
                 rho[rows[positions], cols[positions]] = evolved[..., 0]
 
-    def in_transport_gauge(
-        self, into_bath: NDArray[np.complex128]
-    ) -> "CoupledCoherences":
-        """Express this bath map in a different gauge of the same energy labels.
+    def rephased(self, into_current: NDArray[np.complex128]) -> "CoupledCoherences":
+        """Express this map in a different gauge of the same energy labels.
 
-        Supply one unit ket phase per label to convert amplitudes from the
-        transport gauge to the bath gauge. The independent factors and the
-        input-dependent omission bound are unchanged by rephasing.
+        Supply one unit ket phase per label to convert amplitudes from the new
+        gauge to the current gauge. The independent factors and input-dependent
+        omission bound are unchanged by rephasing.
         """
-        phases = into_bath[self.rows] * into_bath[self.cols].conj()
+        phases = into_current[self.rows] * into_current[self.cols].conj()
         batches = []
         for positions, matrices in self.batches:
             phase = phases[positions]
@@ -254,7 +252,10 @@ def _ramp_stages(
     phase_rad: NDArray[np.float64],
     phase_rate: Callable[[float], NDArray[np.float64]],
 ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
-    """Return CF4 half-step durations and signed ket phase rates in order."""
+    """Return half-step durations and signed ket phase rates in time order.
+
+    CF4 is the fourth-order commutator-free Magnus method.
+    """
     edges = np.linspace(knots_ns[:-1], knots_ns[1:], subdivisions + 1, axis=1)
     left, right = edges[:, :-1].ravel(), edges[:, 1:].ravel()
     widths = right - left
@@ -278,6 +279,7 @@ def _ordered_blocks(
     rates: NDArray[np.float64],
     decay_per_ns: NDArray[np.float64],
 ) -> tuple[_BlockBatch, ...]:
+    """Multiply each block's step maps in time order, with later maps on the left."""
     rows, cols = layout.rows, layout.cols
     diagonals = 1j * (rates[:, rows] - rates[:, cols]) - decay_per_ns[rows, cols]
     result = tuple(
