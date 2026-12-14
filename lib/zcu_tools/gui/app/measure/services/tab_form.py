@@ -438,7 +438,9 @@ class TabFormResource:
         diagnostics = self._form.diagnostics(input, env, errors)
         return TabDraftSnapshot(
             authored_view(input, env),
-            self._form.logical_paths(input, self.preview().values, env),
+            self._form.logical_paths(
+                input, self.preview().values, env, omit_wrapper_tags=True
+            ),
             self._form.logical_errors(input, errors, env),
             tuple(
                 replace(row, path=path)
@@ -454,7 +456,9 @@ class TabFormResource:
         input = self._state.input
         env = self._sources.env
         return FormPreview(
-            self._form.logical_paths(input, preview.values, env),
+            self._form.logical_paths(
+                input, preview.values, env, omit_wrapper_tags=True
+            ),
             self._form.logical_errors(input, preview.errors, env),
         )
 

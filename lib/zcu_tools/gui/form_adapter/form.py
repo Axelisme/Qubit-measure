@@ -394,10 +394,17 @@ class Form[C: ConfigBase]:
         input: FormInput[FormModel],
         entries: Mapping[FormWritePath, V],
         env: FormEnv,
+        *,
+        omit_wrapper_tags: bool = False,
     ) -> dict[FormWritePath, V]:
-        """Translate path-keyed observations using the current authored input."""
+        """Translate canonical rows using this Form's input and captured env.
+
+        Set omit_wrapper_tags for ordinary leaves, where generated tags have
+        no logical value. Otherwise direct tag rows to their selector. Wrong
+        input model raises TypeError; input and entries stay unchanged.
+        """
         self._check_logical_input(input)
-        return logical_paths(input, entries, env)
+        return logical_paths(input, entries, env, omit_wrapper_tags=omit_wrapper_tags)
 
     def logical_errors(
         self, input: FormInput[FormModel], errors: FormErrors | None, env: FormEnv

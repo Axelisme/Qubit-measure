@@ -2,35 +2,20 @@
 
 from functools import partial
 
-from zcu_tools.gui.app.measure.remote.draft_types import DRAFT_TARGET
+from pydantic import TypeAdapter
+
+from zcu_tools.gui.app.measure.remote.draft_types import (
+    DRAFT_PATH,
+    DRAFT_TARGET,
+    DraftWireOp,
+)
 from zcu_tools.mcp.core.stdio_server import ToolTable
 
 from .tool_context import MeasureToolContext
 
-_PATH = {
-    "type": "array",
-    "items": {"type": ["string", "integer"]},
-    "description": "Logical field names and original list indexes; [] is the root.",
-}
-_OP_ACTIONS = {
-    "value": {},
-    "select": {"type": ["string", "null"]},
-    "command": {"type": "string"},
-}
-DRAFT_OPS_SCHEMA = {
-    "type": "array",
-    "items": {
-        "oneOf": [
-            {
-                "type": "object",
-                "properties": {"path": _PATH, action: schema},
-                "required": ["path", action],
-                "additionalProperties": False,
-            }
-            for action, schema in _OP_ACTIONS.items()
-        ]
-    },
-}
+# References inside a tool's parameters resolve against the inputSchema root.
+DRAFT_OPS_SCHEMA = TypeAdapter(list[DraftWireOp]).json_schema()
+DRAFT_OPS_DEFS = DRAFT_OPS_SCHEMA.pop("$defs")
 
 
 def build_draft_tools(ctx: MeasureToolContext) -> ToolTable:
@@ -41,6 +26,7 @@ def build_draft_tools(ctx: MeasureToolContext) -> ToolTable:
     """
     target = DRAFT_TARGET.json_schema()
     definitions = target.pop("$defs")
+    path = DRAFT_PATH.json_schema()
     return {
         name: {
             "handler": partial(ctx.send_gui_rpc, method),
@@ -49,25 +35,27 @@ def build_draft_tools(ctx: MeasureToolContext) -> ToolTable:
                 "type": "object",
                 "properties": {"target": target, **properties},
                 "required": required,
-                "$defs": definitions,
+                "$defs": definitions | extra_defs,
             },
         }
-        for name, method, description, properties, required in (
+        for name, method, description, properties, required, extra_defs in (
             (
                 "draft_read",
                 "draft.read",
                 "Read authored input, ordinary values and errors for a tab, workflow or writeback draft. "
                 "Only tab cfg has diagnostics. Omit path for the root. Allows observers and busy drafts.",
-                {"path": _PATH},
+                {"path": path},
                 ["target"],
+                {},
             ),
             (
                 "draft_describe",
                 "draft.describe",
                 "Describe active options, commands and direct children at a logical draft path. "
                 "Returns same-turn input, value status, local errors, source and readonly facts.",
-                {"path": _PATH},
+                {"path": path},
                 ["target", "path"],
+                {},
             ),
             (
                 "draft_edit",
@@ -79,6 +67,7 @@ def build_draft_tools(ctx: MeasureToolContext) -> ToolTable:
                 "Returns changed and full errors; requires control.",
                 {"ops": DRAFT_OPS_SCHEMA},
                 ["target", "ops"],
+                DRAFT_OPS_DEFS,
             ),
         )
     }

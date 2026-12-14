@@ -1,6 +1,6 @@
 """Shared JSON decoding for draft edits and workflow batches."""
 
-from pydantic import JsonValue, TypeAdapter
+from pydantic import ValidationError
 
 from zcu_tools.gui.form import FormWritePath
 from zcu_tools.gui.form_adapter import (
@@ -11,6 +11,8 @@ from zcu_tools.gui.form_adapter import (
 )
 from zcu_tools.gui.remote.errors import ErrorCode, RemoteError
 
+from ..draft_types import DRAFT_OP, DRAFT_PATH, DraftSelectOp, DraftValueOp
+
 
 def decode_draft_path(raw: object) -> FormWritePath:
     """Read a JSON path array, preserving literal keys and original indexes.
@@ -19,14 +21,15 @@ def decode_draft_path(raw: object) -> FormWritePath:
     the original request value. The Form owner checks active structure.
     """
     if isinstance(raw, list):
-        path: list[str | int] = []
-        for part in raw:
-            if not isinstance(part, str) and type(part) is not int:
-                break
-            path.append(part)
-        else:
-            return tuple(path)
-    raise RemoteError(
+        try:
+            return DRAFT_PATH.validate_python(tuple(raw), strict=True)
+        except ValidationError as exc:
+            raise _path_error(raw) from exc
+    raise _path_error(raw)
+
+
+def _path_error(raw: object) -> RemoteError:
+    return RemoteError(
         ErrorCode.INVALID_PARAMS,
         "path must be an array of field names or integer indexes",
         reason="form_path",
@@ -34,24 +37,32 @@ def decode_draft_path(raw: object) -> FormWritePath:
     )
 
 
-_JSON = TypeAdapter(JsonValue)
-
-
 def _decode_op(raw: object) -> DraftOp:
-    if not isinstance(raw, dict) or len(raw) != 2 or "path" not in raw:
+    if not isinstance(raw, dict):
         raise ValueError(
             "operation requires path and exactly one of value, select, command"
         )
-    path = decode_draft_path(raw["path"])
-    if "value" in raw:
-        return LogicalEdit(path, _JSON.validate_python(raw["value"], strict=True))
-    if "select" in raw and (raw["select"] is None or isinstance(raw["select"], str)):
-        return LogicalSelection(path, raw["select"])
-    if "command" in raw and isinstance(raw["command"], str):
-        return LogicalCommand(path, raw["command"])
-    raise ValueError(
-        "operation requires a JSON value, string/null select, or string command"
-    )
+    path = raw.get("path")
+    payload = {**raw, "path": tuple(path) if isinstance(path, list) else None}
+    try:
+        op = DRAFT_OP.validate_python(payload, strict=True)
+    except ValidationError as exc:
+        # Keep the original wire diagnostic order; the model decides admission.
+        if len(raw) != 2 or "path" not in raw:
+            raise ValueError(
+                "operation requires path and exactly one of value, select, command"
+            ) from exc
+        decode_draft_path(path)
+        if "value" in raw:
+            raise
+        raise ValueError(
+            "operation requires a JSON value, string/null select, or string command"
+        ) from exc
+    if isinstance(op, DraftValueOp):
+        return LogicalEdit(op.path, op.value)
+    if isinstance(op, DraftSelectOp):
+        return LogicalSelection(op.path, op.select)
+    return LogicalCommand(op.path, op.command)
 
 
 def decode_draft_ops(raw: object) -> list[DraftOp]:

@@ -19,6 +19,7 @@ from zcu_tools.gui.form import (
     FormEnv,
     FormErrors,
     FormInput,
+    FormInputRejected,
     FormModel,
     FormPath,
     FormPathError,
@@ -617,6 +618,32 @@ def test_root_nested_sections_and_captured_inline_subtrees_never_expose_wrappers
     assert source.errors is None
 
 
+def test_readonly_admission_reports_the_rejected_edit_in_a_batch() -> None:
+    class Plan(FormModel):
+        first: int = 0
+        serial: Annotated[int, Display(readonly=True)] = 42
+        last: int = 0
+
+    env = FormEnv()
+    input = Plan.default_input(env)
+    with pytest.raises((adapter.LogicalEditError, FormInputRejected)) as failure:
+        adapter.prepare_logical_edits(
+            input,
+            [
+                adapter.LogicalEdit(("first",), 1),
+                adapter.LogicalEdit(("serial",), 43),
+                adapter.LogicalEdit(("last",), 2),
+            ],
+            env,
+        )
+
+    error = failure.value
+    assert isinstance(error, adapter.LogicalEditError)
+    assert error.reason_code == "readonly"
+    assert (error.edit_index, error.path) == (1, ("serial",))
+    assert input.data == {"first": 0, "serial": 42, "last": 0}
+
+
 def test_source_admission_reports_consuming_edit_not_later_batch_item() -> None:
     from zcu_tools.gui.form import field_error
 
@@ -644,6 +671,21 @@ def test_source_admission_reports_consuming_edit_not_later_batch_item() -> None:
     assert failure.value.reason_code == "form_source"
     assert failure.value.edit_index == 0 and failure.value.path == ("name",)
     assert input.data["reps"] == 1
+
+
+def test_model_list_element_reports_its_authored_input() -> None:
+    class Tone(FormModel):
+        frequency: int
+
+    class Plan(FormModel):
+        tones: list[Tone]
+
+    input = FormInput(Plan, {"tones": [{"frequency": 10}, {"frequency": 20}]})
+    element = adapter.read_logical_field(input, ("tones", 1), FormEnv())
+
+    assert element.input_present is True
+    assert element.input == {"frequency": 20}
+    assert element.value == {"frequency": 20}
 
 
 def test_missing_null_and_failed_scalar_values_have_distinct_statuses() -> None:

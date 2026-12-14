@@ -109,6 +109,25 @@ def test_source_capture_returns_logical_input_and_readiness(
     assert result["errors"] == []
 
 
+def test_inline_module_read_and_refresh_only_report_leaves(module_draft) -> None:
+    _, rpc, target = module_draft
+    ref = _result(rpc, "draft.read", target=target, path=["pulse"])
+    assert ref["values"] == [{"path": ["pulse"], "value": "Q1.pulses.pi"}]
+    _result(
+        rpc,
+        "draft.edit",
+        target=target,
+        ops=[{"path": ["pulse"], "command": "to_inline"}],
+    )
+
+    inline = _result(rpc, "draft.read", target=target, path=["pulse"])
+    refreshed = _result(rpc, "tab.refresh_sources", tab_id=target["tab_id"])
+    assert inline["input"]["freq"] == 100.0
+    assert {"path": ["pulse", "freq"], "value": 100.0} in inline["values"]
+    for values in (inline["values"], refreshed["values"]):
+        assert [row for row in values if row["path"] == ["pulse"]] == []
+
+
 def test_draft_describe_combines_one_layer_with_captured_source_observation(
     module_draft,
 ) -> None:

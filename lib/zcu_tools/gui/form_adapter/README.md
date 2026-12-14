@@ -176,7 +176,7 @@ Log→List 帶入實際清單，List→Log 回填最大值與清單長度。切�
 從 `zcu_tools.gui.form_adapter` 匯入下列函式。每個函式接受任何 `FormInput`，包括手寫 `FormModel` 的 input，並使用宿主提供的固定 `FormEnv`。`Form` 的同名方法保留原本的 model 檢查與行為，並委派給這些函式。
 
 - `read_logical_field(input, path, env)` 回傳一層描述、直接子欄位、canonical authored input、普通值及其狀態、錯誤、selector 與來源。`LogicalFieldObservation.readonly` 只表示路徑穿過 ref；宣告唯讀另見欄位描述。讀 ref 後代只使用 captured Spec，不轉 native cfg、不載 asset samples。Ref 本身缺來源時仍可描述；讀其後代或複製缺來源的 ref 時拒絕，不補 defaults。
-- `logical_paths(input, entries, env)` 與 `logical_errors(input, errors, env)` 翻譯已有 canonical 路徑，保留真實同名欄位及原始清單索引，不求值或新增診斷。
+- `logical_paths(input, entries, env)` 與 `logical_errors(input, errors, env)` 翻譯已有 canonical 路徑，保留真實同名欄位及原始清單索引，不求值或新增診斷。普通葉值用 `omit_wrapper_tags=True` 略過生成的分支標籤；該標籤上的錯誤仍指向 selector。
 - `prepare_logical_edits` 一次準備一批不重疊的 `LogicalEdit`，所有路徑都按呼叫開始時的結構解析。`prepare_logical_selection` 接受精確 GUI 選項文字、可用 library key 或可停用欄位的 `None`。Select 沿用 GUI 的 converter 契約；手寫 tagged union 要切換 active branch 時必須宣告 converter。`prepare_logical_command` 執行欄位宣告的指令，例如 `to_inline` 複製 captured Spec 並保留 child keys。已 inline 時，`to_inline` 不改 input。
 - `prepare_ops(input, ops, env)` 依序套用 `LogicalEdit(path, value)`、`LogicalSelection(path, select)` 或 `LogicalCommand(path, command)`。每筆看到前一筆留下的結構。生成的 module selector 必須用 select 或 command；包含 selector 的容器也不可整筆替換。不含 selector 的一般 union 可整筆寫值。Ref 後代必須先將祖先轉成 inline。例如 agent 用 `draft_edit(target, [{"path": ["drive"], "command": "to_inline"}])` 複製固定來源。路徑、結構、來源或 guard 拒絕會帶 `ops[i]` 和請求路徑，原稿不變。一般無效值留在候選中。`changed` 表示候選有變更，不表示有效。
 - `authored_view(input, env)` 回傳去掉生成包裝層的 authored JSON。Ref 是 library key 字串；inline 是包括 `type`／`style` tag 的 authored Spec 內容。表達式、complex tag、掃描與清單原樣保留。沿 logical value 或 error 的路徑可找到 authored 值；缺值停在第一個缺席的欄位或索引，ref 後代停在 key 字串。無法索引的錯誤不折到祖先。

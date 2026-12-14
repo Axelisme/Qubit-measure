@@ -1,8 +1,17 @@
-"""JSON target addresses shared by measure draft clients and owner dispatch."""
+"""JSON draft addresses and operations shared by clients and owner dispatch."""
 
 from typing import Annotated, Literal, TypedDict
 
-from pydantic import ConfigDict, Field, TypeAdapter, with_config
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    JsonValue,
+    StrictInt,
+    StrictStr,
+    TypeAdapter,
+    with_config,
+)
 
 
 @with_config(ConfigDict(extra="forbid"))
@@ -38,3 +47,38 @@ type DraftTarget = Annotated[
 ]
 
 DRAFT_TARGET: TypeAdapter[DraftTarget] = TypeAdapter(DraftTarget)
+
+
+type DraftPath = Annotated[
+    tuple[StrictStr | StrictInt, ...],
+    Field(description="Logical field names and original list indexes; [] is the root."),
+]
+DRAFT_PATH: TypeAdapter[DraftPath] = TypeAdapter(DraftPath)
+
+
+class _DraftOperation(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    path: DraftPath
+
+
+class DraftValueOp(_DraftOperation):
+    """Replace the exact authored input at path with value (any JSON value)."""
+
+    value: JsonValue
+
+
+class DraftSelectOp(_DraftOperation):
+    """Select an option label or library key at path, or clear it with null."""
+
+    select: str | None
+
+
+class DraftCommandOp(_DraftOperation):
+    """Invoke the declared command name at path."""
+
+    command: str
+
+
+type DraftWireOp = DraftValueOp | DraftSelectOp | DraftCommandOp
+DRAFT_OP: TypeAdapter[DraftWireOp] = TypeAdapter(DraftWireOp)

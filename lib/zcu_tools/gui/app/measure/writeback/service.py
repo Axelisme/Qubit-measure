@@ -9,6 +9,7 @@ from typing import Any
 from pydantic import JsonValue
 
 from zcu_tools.cfg_model import ModuleSpec
+from zcu_tools.core.json_values import json_values_equal
 from zcu_tools.format_version import YamlMap
 from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputError
 from zcu_tools.gui.form import FormErrors, FormWritePath
@@ -813,11 +814,9 @@ class WritebackDraft:
         return {entry.item.session_id: entry.applied for entry in self._entries}
 
     @staticmethod
-    def _values_equal(left: Any, right: Any) -> bool:
-        if left is right:
-            return True
+    def _values_equal(left: object, right: object) -> bool:
         try:
-            return bool(left == right)
+            return json_values_equal(left, right)
         except (TypeError, ValueError):
             return False
 

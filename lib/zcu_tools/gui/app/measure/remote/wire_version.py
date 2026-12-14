@@ -46,8 +46,9 @@ from __future__ import annotations
 # Shared drafts replace legacy tab cfg RPCs; Reset and Refresh return logical input.
 # Workflow drafts use draft methods; Start and Apply batches take logical draft ops.
 # Writeback item drafts and submission edits use ordered ops at logical Spec paths.
-WIRE_VERSION = 152
+# Draft replies omit wrapper tag leaves, report authored list items and preserve JSON boolean changes; writeback submission errors use Spec paths.
+WIRE_VERSION = 153
 
 # Bump for meaningful GUI code changes that need a reload signal.
 # Wire-contract changes bump both versions.
-GUI_VERSION = 185
+GUI_VERSION = 186

@@ -63,7 +63,16 @@ class WritebackControlPort(Protocol):
     def edit_item_draft(
         self, tab_id: str, pane: WritebackPane, session_id: str, ops: Sequence[DraftOp]
     ) -> tuple[bool, FormErrors | None]:
-        """Admit item draft ops and return whether input changed and Spec errors."""
+        """Edit the item identified by tab_id, analysis pane and session_id.
+
+        Apply ordered ops to the live draft only. Module ops use Spec paths;
+        parameters only accept value at []. Record and arb items are read-only.
+        A missing or inactive pane draft raises FailedPreconditionError. Tab
+        admission, unknown item IDs and illegal ops reject before mutation.
+        Return (changed, Spec errors or None); ordinary invalid values stay
+        editable. A change marks the item unapplied and notifies observers.
+        Nothing is written to the destination.
+        """
         ...
 
     def get_writeback_item_form_for_pane(
@@ -206,7 +215,16 @@ class WritebackControlFacet:
     def edit_item_draft(
         self, tab_id: str, pane: WritebackPane, session_id: str, ops: Sequence[DraftOp]
     ) -> tuple[bool, FormErrors | None]:
-        """Admit item draft ops and return whether input changed and Spec errors."""
+        """Edit the item identified by tab_id, analysis pane and session_id.
+
+        Apply ordered ops to the live draft only. Module ops use Spec paths;
+        parameters only accept value at []. Record and arb items are read-only.
+        A missing or inactive pane draft raises FailedPreconditionError. Tab
+        admission, unknown item IDs and illegal ops reject before mutation.
+        Return (changed, Spec errors or None); ordinary invalid values stay
+        editable. A change marks the item unapplied and notifies observers.
+        Nothing is written to the destination.
+        """
         self._guard.require_admission(tab_id, TabAction.WRITEBACK)
         draft = self._draft_for_pane(tab_id, pane)
         draft.validate_selection(self._writeback, ())

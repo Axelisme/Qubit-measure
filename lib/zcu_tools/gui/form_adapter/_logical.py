@@ -16,6 +16,7 @@ from zcu_tools.gui.form import (
     FormErrors,
     FormFieldDescription,
     FormInput,
+    FormInputRejected,
     FormModel,
     FormPath,
     FormPathError,
@@ -241,6 +242,7 @@ def _resolve(
         raise FormPathError(path, "Root is not an editable field")
     level = root_level(input.model, input.data, env, input.selections)
     source: LogicalSource | None = None
+    # ADR-0079 (remote and recipe): list segments use original indexes, not labels.
     for index, name in enumerate(path):
         if not level.has(name):
             raise FormPathError(
@@ -282,11 +284,7 @@ def _shell(target: Field) -> tuple[type[FormModel], dict[str, JsonValue]]:
         __base__=LocalField,
         value=(target.info.annotation, deepcopy(target.info)),
     )
-    data = (
-        {"value": target.level.value(target.name)}
-        if target.name in target.level.data
-        else {}
-    )
+    data = {"value": target.level.value(target.name)} if target.input_present else {}
     return model, data
 
 
@@ -310,7 +308,10 @@ def _metadata(
                 command,
                 target=path,
                 inputs=tuple(
-                    (*path[:-1], *_logical_path(level, entry[len(level.prefix) :], env))
+                    (
+                        *path[:-1],
+                        *_logical_path(level, entry[len(level.prefix) :], env).path,
+                    )
                     for entry in command.inputs
                 ),
             )
@@ -456,7 +457,7 @@ def _read_reference(
     path = position.path
     target = position.target
     readonly = position.source is not None
-    input_present = not readonly and target.name in target.level.data
+    input_present = not readonly and target.input_present
     raw = target.level.value(target.name) if input_present else None
     try:
         level, source = _content(position, env, path, writing=False)
@@ -546,7 +547,7 @@ def _read(
     metadata = _metadata(position, input.model, env)
     selector = _selector(target, marker, env) if marker is not None else None
     authored = position.source is None
-    input_present = authored and target.name in target.level.data
+    input_present = authored and target.input_present
     raw = target.level.value(target.name) if input_present else None
     source = position.source
     if selector is not None and selector.mode == "key":
@@ -565,7 +566,7 @@ def _read(
         present, value, errors = _local_value(position, env)
     status = (
         "missing"
-        if not present and target.name not in target.level.data
+        if not present and not target.input_present
         else "unavailable"
         if errors and not present
         else "available"
@@ -689,6 +690,18 @@ def prepare_logical_edits[F: FormModel](
         raise LogicalEditError(
             str(exc),
             reason_code="form_structure",
+            path=path,
+            edit_index=index,
+        ) from exc
+    except FormInputRejected as exc:
+        # Core points at the request when the refusal matches a submitted field.
+        # A whole-candidate refusal without a matching path uses the last edit.
+        path, index = origins.get(
+            exc.path, (changes[-1].path, len(changes) - 1) if changes else ((), None)
+        )
+        raise LogicalEditError(
+            str(exc),
+            reason_code=exc.reason or "form_structure",
             path=path,
             edit_index=index,
         ) from exc
@@ -900,7 +913,13 @@ def _projected_field(
     return raw, None
 
 
-def _logical_path(root: Level, canonical: FormPath, env: FormEnv) -> FormPath:
+@dataclass(frozen=True)
+class _ProjectedPath:
+    path: FormPath
+    wrapper_tag: bool = False
+
+
+def _logical_path(root: Level, canonical: FormPath, env: FormEnv) -> _ProjectedPath:
     level = root
     logical: list[str | int] = []
     index = 0
@@ -913,10 +932,12 @@ def _logical_path(root: Level, canonical: FormPath, env: FormEnv) -> FormPath:
         marker = _marker(target.info)
         index += 1
         if marker is not None:
-            if index < len(canonical) and canonical[index] in ("kind", "name"):
-                return tuple(logical)
-            if index < len(canonical) and canonical[index] == marker.inline_field:
-                index += 1
+            if index < len(canonical):
+                member = canonical[index]
+                if member in ("kind", "name"):
+                    return _ProjectedPath(tuple(logical), wrapper_tag=member == "kind")
+                if member == marker.inline_field:
+                    index += 1
             position = _Position(target, tuple(logical))
             raw = level.value(name)
             child, _ = (
@@ -929,21 +950,32 @@ def _logical_path(root: Level, canonical: FormPath, env: FormEnv) -> FormPath:
         if child is None:
             break
         level = child
-    return (*logical, *canonical[index:])
+    return _ProjectedPath((*logical, *canonical[index:]))
 
 
 def logical_paths[V](
-    input: FormInput[FormModel], entries: Mapping[FormPath, V], env: FormEnv
+    input: FormInput[FormModel],
+    entries: Mapping[FormPath, V],
+    env: FormEnv,
+    *,
+    omit_wrapper_tags: bool = False,
 ) -> dict[FormPath, V]:
     """Rekey canonical entries for the active input structure in its fixed env.
 
     Remove generated module wrappers and ref internals. Keep real field names,
     original indexes and unknown suffixes; values are not changed or evaluated.
+    For preview leaves, set omit_wrapper_tags to skip internal branch tags.
+    Keep the default for diagnostics so tag failures point to the selector.
     """
     if not entries:
         return {}
     root = root_level(input.model, input.data, env, input.selections)
-    return {_logical_path(root, path, env): value for path, value in entries.items()}
+    result: dict[FormPath, V] = {}
+    for path, value in entries.items():
+        logical = _logical_path(root, path, env)
+        if not (omit_wrapper_tags and logical.wrapper_tag):
+            result[logical.path] = value
+    return result
 
 
 def logical_errors(

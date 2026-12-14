@@ -147,7 +147,7 @@ def h_tab_writeback_preview(
             else {}
         )
     except LibraryEntryInvalid as exc:
-        raise entry_invalid_to_remote(exc) from exc
+        raise entry_invalid_to_remote(exc, spec_paths=False) from exc
     return {
         "has_draft": pane.has_writeback_draft,
         "items": [
@@ -213,7 +213,7 @@ def h_tab_writeback_write(
                 ),
             )
     except LibraryEntryInvalid as exc:
-        raise entry_invalid_to_remote(exc) from exc
+        raise entry_invalid_to_remote(exc, spec_paths=True) from exc
     return {"written": [_writeback_wire_value(asdict(item)) for item in result]}
 
 
@@ -259,7 +259,7 @@ def h_tab_writeback_accept(
                 ),
             )
     except LibraryEntryInvalid as exc:
-        raise entry_invalid_to_remote(exc) from exc
+        raise entry_invalid_to_remote(exc, spec_paths=True) from exc
     return {
         "status": "failed" if result.error is not None else "completed",
         "written": [

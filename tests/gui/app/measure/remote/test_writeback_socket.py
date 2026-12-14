@@ -572,17 +572,14 @@ def test_writeback_submission_applies_ordered_spec_ops(module_fixture, submissio
 
         def submit(ops):
             row = {"id": "ml-1", "edits": ops}
-            selection = (
-                {"write": [row], "subtab_id": "analysis"}
-                if submission == "write"
-                else {
-                    "stages": [
-                        {"subtab_id": "analysis", "ids": ["ml-1"], "edits": [row]}
-                    ]
-                }
-            )
+            pane = {"subtab_id": "analysis"}
+            if submission == "write":
+                return call(
+                    sock, "tab.writeback_write", {"tab_id": tab, **pane, "write": [row]}
+                )
+            stage = {**pane, "ids": ["ml-1"], "edits": [row]}
             return call(
-                sock, f"tab.writeback_{submission}", {"tab_id": tab, **selection}
+                sock, "tab.writeback_accept", {"tab_id": tab, "stages": [stage]}
             )
 
         wrote = submit(
@@ -596,6 +593,12 @@ def test_writeback_submission_applies_ordered_spec_ops(module_fixture, submissio
         expected = _stored_pulse(gain=0.3, waveform=ConstWaveformCfg(length=0.21))
         library = capture_focus(fx.ctrl.context_control).library
         assert library.module_spec(MODULE_PROPOSAL_TARGET) == expected
+
+        invalid = submit([{"path": ["waveform", "length"], "value": "invalid"}])
+        assert invalid["error"]["reason"] == "form_errors"
+        (error,) = invalid["error"]["data"]["errors"]
+        assert error["path"] == ["waveform", "length"]
+        assert submit([{"path": error["path"], "value": 0.21}])["ok"]
 
         path = ["waveform", "module", "length"]
         rejected = submit([{"path": path, "value": 0.42}])

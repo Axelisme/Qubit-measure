@@ -377,6 +377,21 @@ def test_edits_require_a_module_item(session):
     assert draft.get_all_applied() == {"param-1": False}
 
 
+def test_parameter_draft_installs_boolean_over_number(session):
+    _entry, control, service = session
+    draft = service.create_draft(
+        [ParameterWriteback("general.ext.value", "fit", proposed_value=1)],
+        parameters=capture_focus(control),
+        experiment_name="test/writeback",
+    )
+    draft.apply()
+
+    assert draft.edit_item_draft("param-1", [LogicalEdit((), True)]) == (True, None)
+    assert draft.preview_values()["param-1"].proposed is True
+    assert draft.get_all_applied() == {"param-1": False}
+    assert draft.edit_item_draft("param-1", [LogicalEdit((), True)]) == (False, None)
+
+
 def test_context_free_module_draft_is_listed_but_not_editable(session):
     _entry, _control, service = session
     draft = service.create_draft(

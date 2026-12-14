@@ -138,6 +138,7 @@ Apply 使用提交當下作用中的文件組，global 的 point 為 null，已�
 Recipe receipt.items 是成功 ID 對應的原捕捉候選，實際值與目的地仍取提交當下的 draft。
 GUI／MCP 的所有權模型允許問答期間的 draft 編輯與替換，見 ADR-0075 的 2026-10-23 使用者裁定。
 第一次寫入失敗就停止，不 retry／rollback。單 pane `tab.writeback_write` 仍編輯當前 draft。
+兩個提交入口在 module 草稿驗證失敗時回 `form_errors`；`data.errors` 的路徑是同一套可交給 `edits` 的 Spec 路徑。
 只編輯、不提交時用 `draft.edit`，它和 GUI Edit 對話框共用同一份項目草稿。
 
 ## Workflow namespace
@@ -392,6 +393,8 @@ Description 的 commands 列出 name、label、target 與 inputs。Sweep 指令�
 路徑錯誤回 `invalid_params`，reason 為 `form_path`，`data.form_path` 保留請求路徑。
 
 `input` 將引用投影成 library key，將 inline 投影成含自身標籤的 Spec 內容，不保留生成的 wrapper。
+`values` 不列生成的 wrapper 標籤，但可在引用欄位的路徑列出 library key。
+描述 model-list 的現有元素時，`input_present` 為 true，`input` 是該元素的原始草稿。
 所有列的路徑都從根開始。用子樹回覆索引 `input` 時，先去掉回覆的 `path` 前綴。
 `diagnostics` 始終索引整表的根輸入。普通 mapping 或純量清單內部的錯誤路徑只標出驗證位置；請求時用該欄位的路徑。缺值或引用後代的路徑可能無法走到底。
 

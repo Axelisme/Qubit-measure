@@ -6,7 +6,7 @@ from zcu_tools.mcp.core.images import png_rpc_reply
 from zcu_tools.mcp.core.reply import ToolReply
 from zcu_tools.mcp.core.stdio_server import ToolTable
 from zcu_tools.mcp.measure.tool_context import MeasureToolContext
-from zcu_tools.mcp.measure.tools_draft import DRAFT_OPS_SCHEMA
+from zcu_tools.mcp.measure.tools_draft import DRAFT_OPS_DEFS, DRAFT_OPS_SCHEMA
 
 _STRING = {"type": "string"}
 
@@ -49,6 +49,8 @@ def _tool(
     description: str,
     properties: dict[str, object],
     required: tuple[str, ...],
+    *,
+    defs: dict[str, object] | None = None,
 ) -> dict[str, object]:
     return {
         "handler": partial(_call, ctx, method),
@@ -57,6 +59,7 @@ def _tool(
             "type": "object",
             "properties": properties,
             "required": list(required),
+            **({"$defs": defs} if defs is not None else {}),
         },
     }
 
@@ -102,6 +105,7 @@ def build_workflow_tools(ctx: MeasureToolContext) -> ToolTable:
                 "tunables": {"anyOf": [DRAFT_OPS_SCHEMA, {"type": "null"}]},
             },
             ("tab_id", "run_id"),
+            defs=DRAFT_OPS_DEFS,
         ),
         "workflow_stop": _tool(
             ctx,
@@ -116,6 +120,7 @@ def build_workflow_tools(ctx: MeasureToolContext) -> ToolTable:
             "Apply logical draft ops to the run's shared tunables draft; [] submits current draft, not defaults. Returns native revision/values.",
             {"run_id": _STRING, "batch": DRAFT_OPS_SCHEMA},
             ("run_id", "batch"),
+            defs=DRAFT_OPS_DEFS,
         ),
         "workflow_records": _tool(
             ctx,

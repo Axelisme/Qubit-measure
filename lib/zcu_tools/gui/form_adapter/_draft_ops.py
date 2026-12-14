@@ -65,6 +65,7 @@ def prepare_ops[F: FormModel](
                 if isinstance(exc, LogicalSourceError)
                 else None,
             ) from exc
+    # Ops can cancel each other; changed describes the net effect of the batch.
     return LogicalEditCandidate(current, not current.same_as(input))
 
 

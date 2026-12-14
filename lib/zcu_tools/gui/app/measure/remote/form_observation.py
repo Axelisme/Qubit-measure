@@ -246,17 +246,20 @@ def observe_entry(entry: ModuleEntryForm | WaveformEntryForm) -> FormObservation
     )
 
 
-def entry_invalid_to_remote(exc: LibraryEntryInvalid) -> RemoteError:
-    """Report a rejected entry Form as invalid_params with its field errors.
+def entry_invalid_to_remote(
+    exc: LibraryEntryInvalid, *, spec_paths: bool
+) -> RemoteError:
+    """Report invalid_params with reason form_errors for a rejected entry.
 
-    data.errors lists every {path, message} with the same rows as an
-    observation's errors; reason is form_errors.
+    data.errors lists {path, message} rows. Use spec_paths for submission
+    edits that address the saved Spec, not canonical Form fields.
     """
+    errors = exc.spec_errors if spec_paths else exc.errors
     return RemoteError(
         ErrorCode.INVALID_PARAMS,
         str(exc),
         reason="form_errors",
-        data={"errors": form_error_rows(exc.errors.messages)},
+        data={"errors": form_error_rows(errors.messages)},
     )
 
 
