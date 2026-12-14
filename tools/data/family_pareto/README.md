@@ -41,7 +41,7 @@ Single／integer 特徵列直接使用 `SingleFluxoniumModel`，FTF 特徵列直
 
 ## 場景範圍
 
-下表列出原始基線 11 列的物理座標與候選 family。每格只允許一個 family，不宣告 companion。候選仍須通過 guard 與末態誤差檢查才算合格。實測狀態、各列摘要與適用域缺口見 [Colab 同版基線](summaries/library-baseline.md)。
+下表列出原始基線與後續追加的同浴列的物理座標與候選 family。每格只允許一個 family，不宣告 companion。候選仍須通過 guard 與末態誤差檢查才算合格。實測狀態、各列摘要與適用域缺口見 [Colab 同版基線](summaries/library-baseline.md)。
 
 Single 與 integer 分別使用 40 native／21 retained 和 80 native／20 retained fluxonium，包含腔體 Purcell loss。FTF 保留兩個腔體各自的 Purcell loss。除了標出的相干初態，每個點從 DC Gibbs 初態出發。耦合是 co-rotating Hamiltonian 的躍遷矩陣元幅值，不是 DDS gain。載波相位以 shot t=0 為原點。場景不經程式編譯，也不含讀出。
 
@@ -58,6 +58,10 @@ Single 與 integer 分別使用 40 native／21 retained 和 80 native／20 retai
 | `feature_ftf_mixed_shaped` | 固定 0.48／0.20／0.49 Φ₀，32 態。只播放 100 ns 同起同止的雙音 Gaussian，σ25 ns、33 knots。F1 的 0→2 與 F2 的 0→1 皆零失諧、耦合 2.5 MHz。 | `multitone_gate`、`dop853`。 |
 | `b2-ftf-q2-constant` | 固定 0.499998008／0.20047976／0.49999864 Φ₀，24 態。DC 能態 4 與 6 等幅疊加初態。F2 恆幅 413.995726 ns，耦合 1.209030 MHz，失諧 −0.603476 kHz。 | `t6`、`floquet_period`。 |
 | `b2-ftf-overlap-sampled` | 與恆幅列共用 bias、初態、浴與時長。F1、F2 同時播放，各用原 [3,969 個包絡取樣點](b2-sampled-envelopes.csv.gz)。耦合 2.096531／2.418208 MHz，失諧 −1.296590／−0.603476 kHz。 | `dop853`、`multitone_gate`。 |
+| `b3-ftf-flux-ramp` | 沿用 B2 的 24 態、DC bias、浴與初態。256 ns 無驅動，coupler flux 增加 50 µΦ₀。 | `adiabatic_map`。 |
+| `b3-ftf-driven-flux` | 同一 coupler 波形縮至 192 ns，全段加 F2 恆幅 tone。以 DC 0→1 為準，耦合 0.6 MHz、失諧 −5 MHz。 | `flux_dop853`。 |
+
+兩列連續 flux 場景各一段。Coupler 波形用三次 smoothstep 的九個等距取樣點，點間線性插值。浴固定在 DC schedule level；共同跳躍 4→1 和 6→3 可將初態的 4–6 相干轉移至 1–3。
 
 兩個 B2 列保留 4→1 與 6→3 同浴躍遷，覆蓋相干轉移。包絡與 tone 數同時改變，不作單因子對照。
 

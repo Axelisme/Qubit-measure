@@ -537,8 +537,9 @@ It times `routing.evolve`, not `program.acquire`. The program-to-acquire
 benchmark is retired. Sequence-level measurements exclude program compilation
 and ADC sampling.
 
-預設集合取自[凍結場景庫](data/family_pareto/README.md)，包含原始基線與補量後佔優的場景。
+預設集合取自[凍結場景庫](data/family_pareto/README.md)，包含原始基線、補量後佔優的場景，以及兩列 FTF 連續 flux 場景。
 `dyson` 的 `feature_dyson_ftf_low_power_spectrum` 在預設集合內。
+`b3-ftf-flux-ramp` 無微波驅動，只量 `adiabatic_map`；`b3-ftf-driven-flux` 全段帶微波驅動，只量 `flux_dop853`。兩列各一段，初態帶同浴可轉移的相干。
 `feature_floquet_integer_stark_short` 與 `feature_floquet_integer_stark_long` 只留在 index，可用 `--scenario NAME` 個別選取。
 Each library cell pins exactly one family. If the family cannot run the entire
 scene on its own, the table records a refusal. An admitted family that completes
@@ -552,7 +553,7 @@ companion declarations.
 The library declares couplings, detunings, envelopes, and timing on fixed models
 without compiling a program. It covers synthetic idle, single-fluxonium
 plateaus and Gaussian sequences, integer-fluxonium constant pairs and Gaussian
-overlap, an FTF Gaussian pair, and two FTF shared-bath rows. The indexes also
+overlap, an FTF Gaussian pair, and FTF shared-bath rows at fixed and continuous flux. The indexes also
 retain historical scans, numeric controls, and non-default profiles.
 Accuracy/guard grids and amplified test workloads stay in tests.
 
