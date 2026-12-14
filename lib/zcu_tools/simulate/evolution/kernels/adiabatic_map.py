@@ -1,4 +1,4 @@
-"""Population-preserving adiabatic transport along continuous flux samples."""
+"""Adiabatic transport with secular relaxation along continuous flux samples."""
 
 from dataclasses import dataclass
 from hashlib import sha256
@@ -10,7 +10,7 @@ from scipy.special import roots_legendre
 from ..kernel import ApplyContext, GuardResult, KernelContext, Prepared, SegmentTable
 from ..secular import FluxExpansion, ModelSource
 from ._flux_expansion import TERM_KINDS, PackedExpansion, flux_hamiltonian
-from ._secular import coherence_decay
+from ._secular import CoupledCoherences, cached_secular_bath, coherence_decay
 
 
 def _waveform(table: SegmentTable, row: int):
@@ -83,9 +83,8 @@ def _transport(expansion, times, flux, knots, order):
     return np.sum(vectors.conj() * previous, axis=0), resolved
 
 
-def _integrate(expansion, times, flux, start, stop, order):
+def _integrate(expansion, times, flux, knots, order):
     nodes, weights = roots_legendre(order)
-    knots = np.r_[start, times[(times > start) & (times < stop)], stop]
     integral = np.zeros(len(expansion.static))
     for left, right in zip(knots[:-1], knots[1:], strict=True):
         half = (right - left) / 2
@@ -97,22 +96,11 @@ def _integrate(expansion, times, flux, start, stop, order):
     return integral, phase, resolved
 
 
-def _factor(table: SegmentTable, row: int, context: KernelContext):
-    source = context.source
-    times, flux = _waveform(table, row)
-    level = tuple(int(v) for v in table.level[row])
-    bath = source.shifted_model(level, table.shift(row))
-    shift = bath.energies_ghz - source.model(level).energies_ghz
-    duration = table.duration_ns[row]
-    start = table.start_ns[row]
-    expansion = _pack_expansion(source.flux_expansion(), flux.shape[1])
+def _phases(expansion, times, flux, knots, budget):
     previous = None
     previous_phase = None
     for order in (4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096):
-        integral, phase, resolved = _integrate(
-            expansion, times, flux, start, start + duration, order
-        )
-        integral += shift * duration
+        integral, phase, resolved = _integrate(expansion, times, flux, knots, order)
         corrected = phase
         if resolved and previous_phase is not None:
             # Uniform overlap transport has second-order phase error. Richardson
@@ -123,11 +111,9 @@ def _factor(table: SegmentTable, row: int, context: KernelContext):
         if (
             resolved
             and previous is not None
-            and np.max(np.abs(value - previous)) <= context.budget * 0.1
+            and np.max(np.abs(value - previous)) <= budget * 0.1
         ):
-            value *= np.exp(-duration * coherence_decay(bath))
-            np.fill_diagonal(value, 1)
-            return value
+            return integral, corrected
         previous = value if resolved and previous_phase is not None else None
         previous_phase = phase if resolved else None
     raise RuntimeError(
@@ -135,26 +121,75 @@ def _factor(table: SegmentTable, row: int, context: KernelContext):
     )
 
 
+def _row_map(
+    table: SegmentTable, row: int, context: KernelContext
+) -> tuple[NDArray[np.float64], NDArray[np.complex128], CoupledCoherences | None]:
+    source = context.source
+    times, flux = _waveform(table, row)
+    level = tuple(int(v) for v in table.level[row])
+    model = source.model(level)
+    bath = cached_secular_bath(source, level)
+    content = table.shift(row)
+    shifted = source.shifted_model(level, content)
+    energy_shift = shifted.energies_ghz - model.energies_ghz
+    decay = coherence_decay(shifted) if content else bath.coherence_decay
+    duration = float(table.duration_ns[row])
+    start = float(table.start_ns[row])
+    stop = start + duration
+    knots = np.r_[start, times[(times > start) & (times < stop)], stop]
+    expansion = _pack_expansion(source.flux_expansion(), flux.shape[1])
+    integral, geometric = _phases(expansion, times, flux, knots, context.budget)
+
+    def phase_rate(time_ns: float) -> NDArray[np.float64]:
+        energies = np.linalg.eigvalsh(flux_hamiltonian(expansion, times, flux, time_ns))
+        return -2 * np.pi * (energies + energy_shift)
+
+    phase_rad = -2 * np.pi * (integral + duration * energy_shift)
+    factors, coupled = bath.ramp_coherence_step(
+        knots, phase_rad, phase_rate, decay, context.budget
+    )
+    if coupled is not None:
+        # Anchor the transported bath gauge to the physical row level. The
+        # scheduler supplies canonical start/end gauges, not the bath gauge.
+        start_basis = np.linalg.eigh(flux_hamiltonian(expansion, times, flux, start))[1]
+        overlap = np.sum(model.eigenvectors.conj() * start_basis, axis=0)
+        magnitude = np.abs(overlap)
+        if np.any(magnitude == 0):
+            raise RuntimeError(
+                "adiabatic ramp cannot align its start gauge to the row bath"
+            )
+        coupled = coupled.in_transport_gauge(overlap / magnitude)
+    factors *= geometric[:, None] * geometric.conj()[None, :]
+    return bath.population_step(duration), factors, coupled
+
+
 @dataclass(frozen=True)
 class _Prepared:
+    populations: NDArray[np.float64]
     factors: NDArray[np.complex128]
+    coupled: tuple[CoupledCoherences | None, ...]
 
     @property
     def nbytes(self) -> int:
-        return self.factors.nbytes
+        return (
+            self.populations.nbytes
+            + self.factors.nbytes
+            + sum(step.nbytes for step in self.coupled if step is not None)
+        )
 
 
 class AdiabaticMapKernel:
     """No-tone adiabatic map in the continuous endpoint eigenbases.
 
     Input densities use row_basis(end=False); output uses row_basis(end=True).
-    Ordered populations stay unchanged, including when the row bath has rates.
-    Coherence mn acquires exp(-2j*pi*integral(f_m-f_n)dt-Gamma_mn(level)*dt).
+    Populations relax under the quantized row bath's population generator.
+    In the parallel-transport gauge, coherences decay and transfer under that
+    same bath while acquiring dynamical phase from the continuous energies.
+    The bath's line phases are aligned to the waveform at the row start.
     Energies/vectors come from the exact FluxExpansion at interpolated waveform
-    values. Gamma includes the quantized row bath's relaxation and dephasing;
-    registered SegmentShift energies/dephasing remain additive and constant.
-    No interlevel transitions or nonadiabatic corrections are modeled. Callers
-    own the slow-motion, noncrossing, nondegenerate-spectrum applicability.
+    values. Registered SegmentShift energies/dephasing are additive and constant.
+    Nonadiabatic transitions are not modeled. Callers own the slow-motion,
+    noncrossing, nondegenerate-spectrum applicability.
 
     Gauss-Legendre quadrature splits at every waveform knot inside the row.
     Orders 4,8,...,4096 per interval double until successive complex phase
@@ -165,9 +200,12 @@ class AdiabaticMapKernel:
     Overlaps below 0.25 force refinement. The final transported/canonical
     endpoint phase difference acts on both density indices. This retains Berry
     phase and is independent of intermediate eigensolver sign/phase choices.
+    The secular owner separately refines its coupled coherence maps along the
+    waveform and uses the live input to omit transfer only within its budget.
     This convergence estimate is not an adiabatic-error certificate. Failure
-    to converge raises RuntimeError; absent samples/expansion raises ValueError.
-    Preparation never reads density. All owned prepared arrays are immutable.
+    to converge or align the bath gauge raises RuntimeError. Absent samples or
+    expansion raise ValueError. Preparation never reads density. All owned
+    prepared arrays are immutable.
     name is the stable dispatch/cache family identifier "adiabatic_map".
     guard_builds=False selects ordinary row-local guards without handoff builds.
     """
@@ -234,18 +272,26 @@ class AdiabaticMapKernel:
         rows: NDArray[np.int64],
         context: KernelContext,
     ) -> Prepared:
-        """Build immutable coherence factors for unique keys/representative rows.
+        """Build population and coherence maps for unique keys/representative rows.
 
         keys and rows are aligned; context supplies source and budget. No input
         changes. Return model-only owned storage, or propagate numerical failure
         and malformed waveform/expansion errors described by the class contract.
         """
         del keys
-        factors = np.asarray(
-            [_factor(table, int(row), context) for row in rows], dtype=np.complex128
+        populations, factors, coupled = [], [], []
+        for row in rows:
+            population_map, factor, block_map = _row_map(table, int(row), context)
+            populations.append(population_map)
+            factors.append(factor)
+            coupled.append(block_map)
+        population_maps = np.asarray(populations, dtype=np.float64)
+        coherence_factors = np.asarray(factors, dtype=np.complex128)
+        population_maps.setflags(write=False)
+        coherence_factors.setflags(write=False)
+        return _Prepared(
+            population_maps, coherence_factors, tuple(coupled) if any(coupled) else ()
         )
-        factors.setflags(write=False)
-        return _Prepared(factors)
 
     def guard_prepared(
         self, table: SegmentTable, rows: NDArray[np.int64], context: KernelContext
@@ -262,7 +308,7 @@ class AdiabaticMapKernel:
         source_initial: NDArray[np.complex128],
         context: KernelContext,
     ) -> None:
-        """Decline input contraction; model-only factors apply to any density."""
+        """Decline input contraction; model-only maps apply to any density."""
         del prepared, key_index, table, rows, source_initial, context
 
     def apply(
@@ -285,5 +331,14 @@ class AdiabaticMapKernel:
         del table
         if not isinstance(prepared, _Prepared):
             raise ValueError("adiabatic_map requires its own prepared payload")
+        diagonal = np.diagonal(states, axis1=1, axis2=2)
+        populations = (prepared.populations[key_index] @ diagonal[..., None])[..., 0]
+        if prepared.coupled:
+            for key, rho in zip(key_index, states, strict=True):
+                step = prepared.coupled[key]
+                if step is not None:
+                    step.apply(rho, context.budget)
         states *= prepared.factors[key_index]
+        indices = np.arange(states.shape[1])
+        states[:, indices, indices] = populations
         return np.zeros(len(rows), dtype=np.bool_)
