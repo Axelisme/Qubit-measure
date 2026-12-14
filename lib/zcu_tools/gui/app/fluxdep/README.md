@@ -64,7 +64,7 @@ Fluxdep 用一個可反覆處理的譜集合接續 [Notebook 的能譜分析流�
 
 打開 J3 時，整張譜已選取，筆刷預設 Erase。拖曳即時預覽選區，放開才提交一步 Undo。選區只篩選已算出的點，不重跑偵測或補回合併時淘汰的點。調整任一來源的 NFA 或門檻會將該來源的突出度重設為門檻減去雜訊水準。主執行緒驗證並立即提交參數，背景 worker 經 80 ms 防抖後只補算目前頁面缺少的段。Undo 還原上一次參數或選區提交，沿用相同規則。Finish 用最新已提交的參數同步補算完整偵測，再發布經選區篩選的合併點。
 
-譜圖上方的工具列可拖動。右側的 Detection 面板可移到其他邊或浮成獨立視窗。面板有 Signal、Source 1、Source 2、Display 四頁。打開時顯示 Display 和 |z| 背景。Signal 和 Display 共用 Mag、|z|、S 的背景選擇；按 V 切換。來源分頁只畫各自的背景和點，Source 2 顯示合併前的候選點。Display 顯示合併後的點。來源直方圖可拖曳門檻與灰階上下界。灰階是獨立的顯示設定，不隨門檻或突出度變動。Signal、兩個來源與合併各有 Reset，來源 Reset 也恢復對應背景的預設灰階。底部一行顯示取點狀態，並提供 Erased area、Origin 和 Finish。按 Keys（F1）可查看目前的按鍵與滑鼠手勢。其他控制項見 [Fluxdep UI](ui/README.md#twotone-採點工具)；直接呼叫偵測器的方法見[腳本 J3](../../../analysis/fluxdep/README.md#twotone-automatic-starting-points)。
+譜圖上方的工具列可拖動。右側的 Detection 面板可移到其他邊或浮成獨立視窗。面板有 Signal、Source 1、Source 2、Display 四頁。打開時顯示 Display 和 |z| 背景。Signal 和 Display 共用 Mag、|z|、S 的背景選擇；按 V 切換。來源分頁只畫各自的背景和點，Source 2 顯示合併前的候選點。Display 顯示合併後的點。來源直方圖可拖曳門檻與灰階上下界。灰階是獨立的顯示設定，不隨門檻或突出度變動。Signal、兩個來源與合併各有 Reset，來源 Reset 也恢復對應背景的預設灰階。底部一行顯示取點狀態，並提供 Erased area、Origin 和 Finish。按 Keys（F1）可查看目前的按鍵與滑鼠手勢。其他控制項見 [Fluxdep UI](ui/README.md#twotone-採點工具)；直接呼叫偵測器的方法見[腳本 J3](../../../analysis/fluxdep/README.md#twotone-自動採點)。
 
 ### 領域邊界：不碰 experiment.v2
 
