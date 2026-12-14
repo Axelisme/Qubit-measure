@@ -14,11 +14,14 @@ def drive_bounds(
     rows: NDArray[np.int64],
     source: ModelSource,
     work_plan: WorkPlan,
+    *,
+    transfer_step_ns: NDArray[np.float64] | None = None,
 ) -> tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.float64]]:
     """Return drive norms, legacy secular rates and transfer split terms per row.
 
-    Multiply the transfer term by duration and step squared. The term is
-    zero without transfer. Share model/port scalars without reading density.
+    Multiply the transfer term by duration and step squared. Pass positive
+    transfer_step_ns aligned with rows to estimate at fixed steps; otherwise
+    return step-independent coefficients. No transfer gives a zero term.
     """
     bounds: dict[tuple[tuple[int, ...], bytes, int], DriveBound] = {}
     strengths, rates = np.empty(len(rows)), np.empty(len(rows))
@@ -37,7 +40,8 @@ def drive_bounds(
             gain = (
                 abs(table.tone_amplitude[row, 0]) * peaks[table.tone_envelope[row, 0]]
             )
+            step = None if transfer_step_ns is None else float(transfer_step_ns[index])
             transfer[index] = bound.transfer_defect(
-                gain, table.tone_frequency_ghz[row, 0]
+                gain, table.tone_frequency_ghz[row, 0], step_ns=step
             )
     return strengths, rates, transfer

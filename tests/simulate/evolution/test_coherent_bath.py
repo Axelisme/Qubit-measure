@@ -288,6 +288,37 @@ def test_grouped_bath_transfers_coherence_during_shaped_period_evolution(
     assert density_error(result.densities, reference.density) <= 2e-3
 
 
+def test_period_table_admits_weak_drive_with_near_matched_grouped_coherences() -> None:
+    # A large common Bohr frequency does not make the transfer detuning large.
+    # The weak drive couples the same qubit transition in each spectator sector.
+    drive = np.kron(np.array([[0, 0.006], [0.006, 0]]), np.eye(2)).astype(complex)
+    base = _model(0.13, 0.02, 0.03)
+    model = replace(
+        base,
+        energies_ghz=base.energies_ghz + np.array([0.0, 0.0, 9.0, 9.0]),
+        drives=(evolution.SecularDrive("drive", drive, np.zeros_like(drive)),),
+    )
+    duration = 3.4
+    envelope = evolution.EnvelopeSpec(
+        "sampled", np.array([1.0, 0.8]), np.array([0.0, duration])
+    )
+    pulse = replace(
+        track(1, envelope, duration=duration),
+        frequency_ghz=np.array([0.8]),
+        amplitude=np.array([0.1]),
+    )
+    timeline = replace(batch(1, duration=duration), tracks=(pulse,))
+    with (
+        closing(evolution.ModelSource(_initial(0), lambda _: model)) as source,
+        closing(evolution.Engine(1, backend="cpu")) as engine,
+    ):
+        result = routing.evolve(engine, source, (timeline,), families=("period_table",))
+        reference = converged_reference(source, timeline)
+    assert result.paths.segments_by_kernel == {"period_table": 1}
+    assert density_error(result.densities, reference.density) <= 2e-3
+    assert not result.paths.guard_failed_by_family
+
+
 def test_period_table_guard_counts_transfer_between_detuned_coherences() -> None:
     # A very weak drive makes the old drive-only split score negligible.
     # Lab phases and transfer still fail to commute across the spectator jump.
