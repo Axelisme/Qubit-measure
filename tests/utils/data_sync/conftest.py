@@ -21,8 +21,7 @@ def local_pair(
         if name.upper().startswith("RCLONE_"):
             monkeypatch.delenv(name)
 
-    # Bisync includes both roots in its native listing filenames. Keep these
-    # fixture paths short and use a relative alias target from tmp_path.
+    # Use a relative alias target from tmp_path for the isolated remote.
     checkout = tmp_path / "c"
     local = checkout / "data"
     cloud = tmp_path / "r" / "sets"

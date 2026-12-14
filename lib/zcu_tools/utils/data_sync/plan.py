@@ -70,7 +70,7 @@ def plan_sync(
     """
     if prefix is not None:
         validate_prefix(prefix)
-        for path in chain(local.items, local.ignored, baseline):
+        for path in chain(local.items, local.ignored, local.protected, baseline):
             if not path.startswith(prefix + "/"):
                 raise ValueError(f"Item is outside the selected scope: {path!r}")
     names = filter_names(
@@ -289,7 +289,7 @@ def _merge(
     tracked: list[_Tracked],
     md5: Callable[[LocalItem], str],
 ) -> SyncPlan:
-    reserved, skipped = _reserve_skips(names, tracked)
+    reserved, skipped, excluded_ancestors = _reserve_skips(names, tracked)
     used_local = {entry.local.path for entry in tracked if entry.local is not None}
     used_cloud = {entry.cloud_path for entry in tracked}
     new_local = {
@@ -319,6 +319,7 @@ def _merge(
     blocked.update(reserved)
     actions, state = _merge_tracked(eligible, blocked, md5)
     actions.extend(action for action in adopted if not is_under(blocked, action.path))
+    actions = _keep_excluded_directories(actions, excluded_ancestors, conflicts)
     upsert = (*state.upsert, *(row for row in rows if not is_under(blocked, row.path)))
     return SyncPlan(
         tuple(actions),
@@ -378,8 +379,8 @@ def _paths(entry: _Tracked) -> tuple[str, ...]:
 def _reserve_skips(
     names: SyncNames,
     tracked: list[_Tracked],
-) -> tuple[set[str], list[Skipped]]:
-    """Preserve the counterparts of skipped items and never move/delete them indirectly."""
+) -> tuple[set[str], list[Skipped], set[str]]:
+    """Reserve skipped items and identify directories that cannot move or be deleted."""
     blocked = names.blocked.copy()
     reports = list(names.skipped)
     for entry in tracked:
@@ -399,15 +400,29 @@ def _reserve_skips(
         if not entry.old.is_dir:
             continue
         paths = _paths(entry)
-        if (
-            entry.local_move
-            or entry.cloud_move
-            or entry.local is None
-            or entry.cloud is None
-        ) and any(path in ancestors for path in paths):
+        if (entry.local_move or entry.cloud_move) and any(
+            path in ancestors for path in paths
+        ):
             blocked.update(paths)
             reports.append(Skipped(entry.old.path, "contains excluded descendants"))
-    return blocked, reports
+    return blocked, reports, ancestors
+
+
+def _keep_excluded_directories(
+    actions: list[Action], ancestors: set[str], conflicts: list[Conflict]
+) -> list[Action]:
+    """Suppress removal of a containing folder, not its independently synced children."""
+    safe = []
+    for action in actions:
+        if action.kind == "delete" and action.is_dir and action.path in ancestors:
+            excluded, missing = "contains excluded items", "deleted"
+            local, cloud = (
+                (excluded, missing) if action.target == "local" else (missing, excluded)
+            )
+            conflicts.append(Conflict(action.path, local, cloud))
+        else:
+            safe.append(action)
+    return safe
 
 
 def _destination(entry: _Tracked, directories: Mapping[str, str]) -> str:

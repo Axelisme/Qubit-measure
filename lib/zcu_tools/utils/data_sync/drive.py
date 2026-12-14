@@ -2,6 +2,7 @@
 
 import configparser
 import json
+import os
 from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -101,6 +102,10 @@ def _read_remote(config_path: Path, remote_name: str) -> configparser.SectionPro
         raise DriveError(f"The rclone remote must be of type drive. {_GUIDE}")
     if section.get("team_drive"):
         raise DriveError(f"Shared Drive remotes are not supported. {_GUIDE}")
+    if "encoding" in section:
+        raise DriveError(
+            f"Remove the Drive remote's encoding option before bisync. {_GUIDE}"
+        )
     if not (section.get("client_id") and section.get("client_secret")):
         raise DriveError(f"The Drive remote needs its own OAuth client. {_GUIDE}")
     return section
@@ -255,10 +260,14 @@ class DriveClient:
     ) -> None:
         """Read the named remote in config_path, e.g. for "lab:measurements".
 
-        Raise DriveError before any HTTP request for unusable config or OAuth
-        credentials. token_url and api_url override the Google endpoints.
+        Raise DriveError before any HTTP request for unusable config, OAuth
+        credentials, or rclone encoding overrides. token_url and api_url override
+        the Google endpoints.
         wait receives the delay in seconds before a retry (defaults to sleeping).
         """
+        for variable in ("RCLONE_DRIVE_ENCODING", "RCLONE_LOCAL_ENCODING"):
+            if variable in os.environ:
+                raise DriveError(f"Unset {variable} before bisync. {_GUIDE}")
         try:
             name, _, self._root_path = validate_remote_root(remote_root).partition(":")
         except ValueError:
@@ -299,18 +308,19 @@ class DriveClient:
         path: str,
         params: dict[str, str],
         *,
-        patch: dict[str, object] | None = None,
+        body: dict[str, object] | None = None,
+        method: str = "GET",
     ) -> dict[str, object]:
-        """GET Drive JSON or PATCH the resource with the given JSON object."""
+        """Read Drive JSON or write a resource with a JSON request body."""
         url = f"{self._api_url}/{path}?{urlencode(params)}"
-        if patch is None:
+        if body is None:
             request = Request(url)
         else:
             request = Request(
                 url,
-                data=json.dumps(patch).encode(),
+                data=json.dumps(body).encode(),
                 headers={"Content-Type": "application/json"},
-                method="PATCH",
+                method=method,
             )
         request.add_unredirected_header(
             "Authorization", f"Bearer {self._access_token()}"
@@ -380,26 +390,70 @@ class DriveClient:
         """
         items: list[CloudItem] = []
         skipped: list[SkippedCloudItem] = []
-        frontier = [folder_id]
+        frontier = {folder_id}
         while frontier:
-            next_frontier: list[str] = []
-            for parents in batched(frontier, _PARENT_BATCH):
-                terms = " or ".join(
-                    f"{_literal(parent)} in parents" for parent in parents
-                )
-                for page in self._file_pages(
-                    f"({terms}) and trashed = false", _ITEM_FIELDS
-                ):
-                    for row in page:
-                        item = _decode_item(row)
-                        if isinstance(item, SkippedCloudItem):
-                            skipped.append(item)
-                        else:
-                            items.append(item)
-                            if item.is_dir:
-                                next_frontier.append(item.id)
-            frontier = next_frontier
+            children = self.list_children(frontier)
+            items.extend(children.items)
+            skipped.extend(children.skipped)
+            frontier = {item.id for item in children.items if item.is_dir}
         return CloudListing(tuple(items), tuple(skipped))
+
+    def list_children(self, folder_ids: set[str]) -> CloudListing:
+        """List only the live direct children of the given folder IDs, in batches.
+
+        An empty set requires no requests. Return files and folders separately
+        from skipped items. Raise DriveError for request or metadata failures.
+        """
+        items: list[CloudItem] = []
+        skipped: list[SkippedCloudItem] = []
+        for parents in batched(sorted(folder_ids), _PARENT_BATCH):
+            terms = " or ".join(f"{_literal(parent)} in parents" for parent in parents)
+            for page in self._file_pages(
+                f"({terms}) and trashed = false", _ITEM_FIELDS
+            ):
+                for row in page:
+                    item = _decode_item(row)
+                    if isinstance(item, SkippedCloudItem):
+                        skipped.append(item)
+                    else:
+                        items.append(item)
+        return CloudListing(tuple(items), tuple(skipped))
+
+    def create_folder(self, parent_id: str, name: str) -> CloudItem:
+        """Create a missing folder with this literal name under parent_id.
+
+        The caller checks destination occupancy first. Return the new folder's
+        metadata. Raise DriveError on a failed request or malformed response.
+        """
+        ids = self._api_request(
+            "files/generateIds", {"count": "1", "space": "drive"}
+        ).get("ids")
+        if not isinstance(ids, list) or len(ids) != 1 or not isinstance(ids[0], str):
+            raise DriveError("Drive did not generate a folder ID.")
+        item_id = ids[0]
+        params = {"fields": _ITEM_FIELDS}
+        # Retrying creation with a preallocated ID cannot create a duplicate.
+        try:
+            row = self._api_request(
+                "files",
+                params,
+                method="POST",
+                body={
+                    "id": item_id,
+                    "name": name,
+                    "parents": [parent_id],
+                    "mimeType": _FOLDER_MIME,
+                },
+            )
+        except DriveError as error:
+            try:
+                row = self._api_request(f"files/{quote(item_id, safe='')}", params)
+            except DriveError:
+                raise error from None
+        item = _decode_item(row)
+        if not isinstance(item, CloudItem) or not item.is_dir:
+            raise DriveError("Drive did not return the created folder.")
+        return item
 
     def _relocate_one(self, change: DriveRelocation) -> DriveWriteResult:
         """Contain a single item's failure so the rest of the batch can proceed."""
@@ -417,7 +471,10 @@ class DriveClient:
             return DriveWriteResult(change.item_id, "Expected a new name or parent.")
         try:
             self._api_request(
-                f"files/{quote(change.item_id, safe='')}", params, patch=patch
+                f"files/{quote(change.item_id, safe='')}",
+                params,
+                body=patch,
+                method="PATCH",
             )
         except DriveError as error:
             return DriveWriteResult(change.item_id, str(error))
@@ -439,5 +496,6 @@ class DriveClient:
         self._api_request(
             f"files/{quote(item_id, safe='')}",
             {"fields": "id"},
-            patch={"trashed": True},
+            body={"trashed": True},
+            method="PATCH",
         )

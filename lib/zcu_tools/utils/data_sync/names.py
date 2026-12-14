@@ -183,7 +183,7 @@ def filter_names(
     rclone backends use their v1.75.2 default encodings.
     """
     reports = {path: "local link or special entry" for path in local.ignored}
-    blocked = set(reports)
+    blocked = set(reports) | local.protected
     excluded = _Exclusions(reports, blocked)
     cloud = _cloud_tree(prefix, scope_id, listing, excluded)
     for path in sorted(local.items):

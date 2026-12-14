@@ -4,26 +4,32 @@
 
 `scripts/sync_data.py` 把 checkout 交給 `cli.main(argv, checkout=...)`。套件不從安裝位置或 cwd 推導 checkout，也不匯入 scripts。傳輸不解讀資料格式，依 [ADR-0072](../../../../docs/adr/0072-module-boundaries.md#分層) 留在 `utils`。指令與初次操作見[資料同步指南](../../../../docs/data-sync.md)。
 
-- `cli` 選擇傳輸範圍，把 `bisync`、`copy`、`sync` 各交給同名的 rclone 命令。單向命令按 `push` 或 `pull` 排列來源與目的地。
+- `cli` 選擇傳輸範圍並驗證本機路徑。`copy`、`sync` 按 `push` 或 `pull` 排列來源與目的地後交給 rclone。`bisync` 建立 Drive client 後交給雙向引擎。
 - `settings` 在 checkout 的 `.data-sync/sync.json` 保存兩端根，在 `.data-sync/prefix` 保存預設 prefix。傳輸查核實體根、checkout 的資料與狀態目錄，但不跟隨 checkout 資料連結。選定的本機 prefix 不能經過連結，也不能用別名進入排除目錄。
 - `cli` 的 `setup` 可以沿用已儲存的兩端根，不啟動 rclone。需要設定根時，`setup` 模組使用官方 GUI 授權並驗證選定的雲端根。設定 prefix 時，`cli` 先委派 `binding` 建立或確認 Windows junction 或目錄符號連結，再保存設定。`binding` 只驗證指定目標，不推導 prefix。
 - `discovery` 從雲端列舉直接含 `result/` 或 `Database/` 的 GUI 專案來源。列舉檢查來源的路徑語法，不套用傳輸排除規則。
 - `rclone` 驗證固定版工具，啟動並清理 GUI 和 CLI 程序。使用者層的 `rclone.conf` 與快取沿用 `qubit-measure/result-transfer` 路徑。
-- `drive.DriveClient` 從指定的 `rclone.conf` 讀取個人 Google Drive remote 的自有 OAuth client 設定。它只在記憶體保存換得的 access token。它解析資料夾、列出帶穩定 ID 的 `CloudItem`，並依 ID 改名、搬移或移到垃圾桶。列舉保留原始名稱，另列略過的 Google 文件和捷徑。目前 CLI 不呼叫這個 client。
+- `drive.DriveClient` 從指定的 `rclone.conf` 讀取個人 Google Drive remote 的自有 OAuth client 設定。它只在記憶體保存換得的 access token。它解析資料夾、列出帶穩定 ID 的 `CloudItem`，並依 ID 改名、搬移或移到垃圾桶。列舉保留原始名稱，另列略過的 Google 文件和捷徑。CLI 在雙向同步前建立這個 client，不在預覽時寫入兩側或快取。
 - `local.scan_local` 掃描 PATH，不跟隨連結。`plan.plan_sync` 比對掃描、Drive 列表與上次同步狀態，回傳待套用的動作、已收斂的狀態更新、衝突及略過項目。計畫不改兩側或快取。
 - `state.StateStore` 依實體 LabData 與完整 Drive 根 ID 選用工具快取下 `bisync-state/` 的 SQLite。重疊的 PATH 共用這份基準。讀寫只涵蓋 PATH 下的項目，未提交的動作、衝突及略過項目保留舊基準。
 
 ## 傳輸契約
 
-沒有明確指定 prefix 或 `--all` 時，傳輸讀取 checkout 保存的預設。預設缺失或無效時，命令在呼叫 rclone 前報錯。明確指定 prefix 或 `--all` 時不讀預設。命令排除 `.data-sync`、`*.lock` 和其中的內容，不跟隨或複製本機連結，也不建立空來源目錄的副本。目前 CLI 未接上新的計畫與狀態。預覽、確認、衝突、刪除與退出碼仍由 rclone 處理。所有傳輸命令預設加上 `--fast-list`；若環境已指定 `RCLONE_FAST_LIST`，則由 rclone 讀取該值。
+沒有明確指定 prefix 或 `--all` 時，命令讀取 checkout 保存的預設。預設缺失或無效時報錯；明確指定範圍時不讀預設。傳輸排除 `.data-sync`、`*.lock` 和其中的內容，也不跟隨或複製本機連結。
 
-`sync` 與一般 `bisync` 預設加上 `--track-renames`。rclone 依檔案雜湊配對，讓支援的後端（例如 Google Drive）在目的端改名，不重傳配對到的檔案。`copy`、`bisync --resync` 和 `bisync --resync-mode` 不加此旗標，因為固定版 rclone 會忽略它並記錄錯誤。若環境已指定 `RCLONE_TRACK_RENAMES`，包裝不加旗標，由 rclone 讀取該值；設為 `false` 可關閉追蹤。
+`copy` 與 `sync` 的預覽、確認、刪除及退出碼沿用 rclone 的契約。兩者預設加上 `--fast-list`，且不建立空來源目錄的副本。`sync` 預設加上 `--track-renames`，讓支援的後端依檔案雜湊在目的端改名。`copy` 不加此旗標。已設定 `RCLONE_FAST_LIST` 或 `RCLONE_TRACK_RENAMES` 時，包裝不另外指定對應旗標。
 
-操作方式見資料同步指南的[改名後同步](../../../../docs/data-sync.md#改名後同步)。
+## 雙向同步
 
-Bisync 的 Path1 固定是本機根或本機 prefix。rclone 在 `<cache-dir>/.data-sync/runtime/bisync/` 保存原生歷史，包裝不讀取這些清單。每個路徑對有固定的 `--filters-file`，以免重同步一對路徑時更新另一對的原生過濾校驗。rclone 負責辨識過濾內容是否改變，並要求重同步。舊 Python 紀錄不匯入新歷史。
+`bisync.run_bisync` 使用 `plan_sync` 的結果，先改名及搬移，再建資料夾及傳檔案，最後確認刪除。它依 Drive ID 操作雲端項目，在本機以 `os.rename` 搬移。兩端先搬外層，雲端可並行搬移同批互不相依的項目。新增及修改的檔案每個方向各用一次 `rclone copy --files-from-raw`，保留路徑原字串，不另設 `--transfers`。上傳後只重查相關上層資料夾，取得已上傳項目的 Drive ID。每批完成後寫入已收斂的狀態。重跑時比對現況和基準，不用先初始化或還原。
 
-傳輸測試透過 `cli.main` 使用暫存資料根和 rclone 本機 alias。執行 `pytest tests/utils/data_sync` 前，將 `DATA_SYNC_TEST_RCLONE` 指向 `rclone.prepare_rclone` 在隔離快取中驗證的執行檔。Drive client 測試使用本機 HTTP stub 與暫存設定檔。測試不連雲端，不讀使用者的帳號或 bisync 歷史。
+計畫逐行列出動作、衝突與略過，最後列各類數量。`--dry-run` 不改資料、設定或快取。正式執行時，要刪除才提示；若無終端機或回答否，保留刪除待下次執行。`--force` 略過確認。雲端移到 Drive 垃圾桶，本機直接刪除。一般衝突維持原狀；目錄有排除項時保留目錄，只刪已同步且獲准刪除的子項。衝突和拒絕刪除回傳 3，不阻擋無關動作。
+
+雙向同步只支援有自有 OAuth client 的個人 Google Drive remote。名稱規則依賴固定版 rclone 的預設編碼，不接受 remote 的 `encoding` 或 `RCLONE_DRIVE_ENCODING`、`RCLONE_LOCAL_ENCODING`。本機只用讀取操作判定大小寫；找不到可用名稱時視為不分大小寫，避免覆寫。
+
+目前的狀態在 `<cache-dir>/bisync-state/`。舊 rclone bisync 歷史及過濾檔留在 `<cache-dir>/.data-sync/runtime/bisync/`；現行程式不讀也不刪，操作員可手動刪除。操作方式見資料同步指南的[雙向同步](../../../../docs/data-sync.md#sync-in-both-directions)。
+
+傳輸測試透過 `cli.main` 使用暫存資料根，rclone 用本機 alias 傳檔，假 Drive 使用同一 alias 目錄的 inode 模擬穩定 ID。執行 `pytest tests/utils/data_sync` 前，將 `DATA_SYNC_TEST_RCLONE` 指向已驗證的固定版 rclone。Drive client 測試使用本機 HTTP stub 與暫存設定檔。測試不連雲端，不讀使用者的帳號、快取狀態或舊歷史。
 
 ## 預設傳輸範圍的決策
 

@@ -27,6 +27,9 @@ class LocalScan:
     root: Path  # Physical LabData root; files may be opened here to compare MD5.
     items: dict[str, LocalItem]  # Regular files and physical directories by path.
     ignored: frozenset[str]  # Links and special entries that must not be replaced.
+    protected: frozenset[str] = (
+        frozenset()
+    )  # Excluded names, without their descendants.
 
 
 def scan_local(root: Path, prefix: str | None) -> LocalScan:
@@ -43,6 +46,7 @@ def scan_local(root: Path, prefix: str | None) -> LocalScan:
     scope = root
     items: dict[str, LocalItem] = {}
     ignored: set[str] = set()
+    protected: set[str] = set()
     if prefix is not None:
         for part in validate_prefix(prefix).split("/"):
             scope /= part
@@ -59,9 +63,10 @@ def scan_local(root: Path, prefix: str | None) -> LocalScan:
         directory, relative = pending.pop()
         with os.scandir(directory) as entries:
             for child in entries:
-                if is_protected_name(child.name):
-                    continue
                 path = f"{relative}/{child.name}" if relative else child.name
+                if is_protected_name(child.name):
+                    protected.add(path)
+                    continue
                 info = child.stat(follow_symlinks=False)
                 is_dir = stat.S_ISDIR(info.st_mode)
                 if is_link_entry(info) or not (is_dir or stat.S_ISREG(info.st_mode)):
@@ -76,7 +81,44 @@ def scan_local(root: Path, prefix: str | None) -> LocalScan:
                 )
                 if is_dir:
                     pending.append((directory / child.name, path))
-    return LocalScan(root, items, frozenset(ignored))
+    return LocalScan(root, items, frozenset(ignored), frozenset(protected))
+
+
+def is_case_sensitive(root: Path, scope: Path) -> bool:
+    """Probe case lookup from validated local PATH up to the physical LabData root.
+
+    Skip missing directories and inspect an existing case-bearing name on the
+    same volume. A different-case lookup of the same entry means insensitive.
+    If there is no probe name on this chain, assume insensitive to avoid
+    overwriting aliases. Make no writes; unexpected OS errors propagate.
+    """
+    device = None
+    for directory in (scope, *scope.parents):
+        try:
+            entry = directory.stat()
+        except FileNotFoundError:
+            continue
+        if device is None:
+            device = entry.st_dev
+        if entry.st_dev != device:
+            break
+        with os.scandir(directory) as children:
+            for child in children:
+                # Probe ASCII case; Unicode folding varies across filesystems.
+                alternate = "".join(
+                    char.swapcase() if char.isascii() else char for char in child.name
+                )
+                if alternate == child.name:
+                    continue
+                actual = child.stat(follow_symlinks=False)
+                try:
+                    alias = (directory / alternate).lstat()
+                except FileNotFoundError:
+                    return True
+                return not os.path.samestat(actual, alias)
+        if directory == root:
+            break
+    return False
 
 
 def read_md5(root: Path, item: LocalItem) -> str:

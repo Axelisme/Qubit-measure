@@ -3,20 +3,19 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 import subprocess
 import sys
-import tempfile
 import zipfile
 from pathlib import Path
-
-from zcu_tools.utils import atomic_replace
+from sqlite3 import Error as SQLiteError
 
 from . import rclone, setup
 from .binding import bind_checkout
+from .bisync import BisyncOptions, run_bisync
 from .discovery import list_sources
+from .drive import DriveClient
 from .settings import (
     STATE_DIR,
     TRANSFER_FILTERS,
@@ -41,15 +40,9 @@ def _parser() -> argparse.ArgumentParser:
             "Transfers use the saved checkout prefix unless you specify a different\n"
             "prefix or use --all to transfer both entire roots.\n"
             "For copy and sync, push goes local → cloud; pull goes cloud → local.\n"
-            "All transfers show rclone's live progress, including dry runs.\n"
-            "Use --dry-run to preview or --interactive for native prompts. Without\n"
-            "--interactive, the tool does not ask before transferring or deleting.\n"
-            "sync and regular bisync default to --track-renames. The wrapper does not\n"
-            "add it for copy or resync. Set RCLONE_TRACK_RENAMES=false to disable it.\n\n"
-            "For a new bisync path pair, preview with bisync --resync --dry-run.\n"
-            "Check the preview before resyncing. Path1 (local) wins differing files\n"
-            "by default on resync; rclone determines content and time comparisons,\n"
-            "conflicts and deletion propagation. See COMMAND --help for details."
+            "For copy and sync, --interactive enables rclone's prompts.\n"
+            "Bisync previews with --dry-run and asks before deleting unless you use --force.\n"
+            "See COMMAND --help for details."
         ),
     )
     parser.add_argument(
@@ -62,7 +55,7 @@ def _parser() -> argparse.ArgumentParser:
         "--cache-dir",
         type=Path,
         default=cache_dir,
-        help="Verified rclone download cache and native bisync history",
+        help="Verified rclone download cache and bisync state",
     )
     actions = parser.add_subparsers(dest="action", required=True, metavar="COMMAND")
     configure = actions.add_parser(
@@ -136,31 +129,21 @@ def _parser() -> argparse.ArgumentParser:
     _add_transfer_options(sync)
     bisync = actions.add_parser(
         "bisync",
-        help="Synchronize in both directions using native bisync history",
+        help="Synchronize LabData and Google Drive in both directions",
         description=(
-            "Run rclone bisync with local LabData as Path1 and the cloud as Path2. "
-            "Each path pair needs its own initialization: first preview with "
-            "bisync --resync --dry-run using the intended scope, then "
-            "rerun without --dry-run after checking the preview. Later runs use "
-            "the saved native history without --resync. "
-            "rclone handles conflicts and deletion propagation. "
-            "Uses --track-renames by default to move matched files without retransferring them "
-            "when the backend supports it. The wrapper does not add it with --resync or --resync-mode. "
-            "Set RCLONE_TRACK_RENAMES=false to disable it. Renames still count toward "
-            "the default 50% --max-delete limit; split large batches. In a dry run, "
-            "look for the Renamed: summary even if the plan says Queue delete or Queue copy."
+            "Adopt existing data on the first run. Propagate moves and content changes, "
+            "ask before deleting, and leave conflicting items unchanged. "
+            "Exit 3 for unresolved conflicts or declined deletions."
         ),
     )
-    _add_transfer_options(bisync)
+    _add_scope(bisync, metavar="PATH")
     bisync.add_argument(
-        "--resync",
+        "--dry-run",
         action="store_true",
-        help="Initialize or rebuild native history, preferring local Path1 for differing files by default",
+        help="List the full plan without making changes",
     )
     bisync.add_argument(
-        "--resync-mode",
-        choices=("path1", "path2", "newer", "older", "larger", "smaller"),
-        help="Resync and choose which version to keep when files differ (Path1: local; Path2: cloud)",
+        "--force", action="store_true", help="Apply planned deletions without asking"
     )
     return parser
 
@@ -173,14 +156,12 @@ def _add_direction(parser: argparse.ArgumentParser) -> None:
     )
 
 
-def _add_transfer_options(parser: argparse.ArgumentParser) -> None:
-    parser.epilog = (
-        "Uses rclone --fast-list by default. Set RCLONE_FAST_LIST=false to disable it."
-    )
+def _add_scope(parser: argparse.ArgumentParser, *, metavar: str = "prefix") -> None:
     scope = parser.add_mutually_exclusive_group()
     scope.add_argument(
         "prefix",
         nargs="?",
+        metavar=metavar,
         help="Relative subdirectory on both sides (default: the saved checkout prefix)",
     )
     scope.add_argument(
@@ -189,6 +170,13 @@ def _add_transfer_options(parser: argparse.ArgumentParser) -> None:
         action="store_true",
         help="Transfer both entire roots instead of selecting a prefix",
     )
+
+
+def _add_transfer_options(parser: argparse.ArgumentParser) -> None:
+    parser.epilog = (
+        "Uses rclone --fast-list by default. Set RCLONE_FAST_LIST=false to disable it."
+    )
+    _add_scope(parser)
     parser.add_argument(
         "--dry-run",
         action="store_true",
@@ -238,27 +226,17 @@ def _transfer(
     ]
     if "RCLONE_FAST_LIST" not in os.environ:
         options.append("--fast-list")
-    source, target = local, remote
-    track_renames = args.action == "sync"
-    if args.action == "bisync":
-        track_renames = not args.resync and args.resync_mode is None
-        options += _prepare_bisync_options(
-            args, runtime_cache / "bisync", local, remote
-        )
-    else:
-        if args.direction == "pull":
-            source, target = remote, local
-        for rule in TRANSFER_FILTERS:
-            options += ["--filter", rule]
-    if track_renames and "RCLONE_TRACK_RENAMES" not in os.environ:
+    source, target = (remote, local) if args.direction == "pull" else (local, remote)
+    for rule in TRANSFER_FILTERS:
+        options += ["--filter", rule]
+    if args.action == "sync" and "RCLONE_TRACK_RENAMES" not in os.environ:
         options.append("--track-renames")
     if args.dry_run:
         options.append("--dry-run")
     if args.interactive:
         options.append("--interactive")
     binary = rclone.prepare_rclone(cache_dir)
-    arrow = "<->" if args.action == "bisync" else "->"
-    print(f"{args.action}: {source} {arrow} {target}", flush=True)
+    print(f"{args.action}: {source} -> {target}", flush=True)
     return rclone.run_cli(
         binary,
         config_dir,
@@ -267,28 +245,31 @@ def _transfer(
     ).returncode
 
 
-def _prepare_bisync_options(
-    args: argparse.Namespace, workdir: Path, local: str, remote: str
-) -> list[str]:
-    # rclone stores the filter checksum beside the filter file. Give each pair
-    # its own stable file so resyncing one pair cannot revalidate another's rules.
-    pair_id = hashlib.sha256(f"{local}\0{remote}".encode("utf-8")).hexdigest()
-    filters_dir = workdir / "filters"
-    filters_dir.mkdir(parents=True, exist_ok=True)
-    # Grep for the fixed bisync-filters- prefix to find these cached files.
-    filters = filters_dir / f"bisync-filters-{pair_id}.rules"
-    with tempfile.TemporaryDirectory(dir=filters_dir) as staging:
-        staged = Path(staging) / "filters.rules"
-        staged.write_text(
-            "\n".join(TRANSFER_FILTERS) + "\n", encoding="utf-8", newline="\n"
-        )
-        atomic_replace(staged, filters)
-    options = ["--workdir", str(workdir), "--filters-file", str(filters)]
-    if args.resync:
-        options.append("--resync")
-    if args.resync_mode is not None:
-        options += ["--resync-mode", args.resync_mode]
-    return options
+open_drive = DriveClient
+
+
+def _bisync(
+    args: argparse.Namespace,
+    checkout: Path,
+    selection: SyncSettings,
+    config_dir: Path,
+    cache_dir: Path,
+) -> int:
+    prefix = _transfer_prefix(args, checkout / STATE_DIR)
+    scope = local_scope(checkout, selection.labdata, prefix)
+    drive = open_drive(config_dir / "rclone.conf", selection.remote_root)
+    return run_bisync(
+        selection,
+        drive,
+        BisyncOptions(
+            prefix,
+            scope,
+            config_dir,
+            cache_dir,
+            dry_run=args.dry_run,
+            force=args.force,
+        ),
+    )
 
 
 def _print_roots(selection: SyncSettings) -> None:
@@ -470,7 +451,8 @@ def _run(args: argparse.Namespace, checkout: Path) -> int:
         ):
             print(source)
         return 0
-    return _transfer(args, checkout, selection, config_dir, cache_dir)
+    transfer = _bisync if args.action == "bisync" else _transfer
+    return transfer(args, checkout, selection, config_dir, cache_dir)
 
 
 def main(argv: list[str] | None = None, *, checkout: Path) -> int:
@@ -479,7 +461,9 @@ def main(argv: list[str] | None = None, *, checkout: Path) -> int:
     Setup can select new roots in the rclone Web GUI. Setting a prefix
     through setup or link binds checkout data directories before saving it.
     Transfers select the saved prefix, an override, or both roots with --all.
-    Return rclone's status after a transfer, or nonzero on a local error.
+    Return rclone's status for copy/sync. Bisync returns 0 after applying the
+    plan, 1 on error, or 3 for conflicts or declined deletions. Transfers
+    return 2 if not configured.
     Argparse raises SystemExit for help or invalid syntax.
     """
     # ADR-0072: The script supplies the checkout; this module does not locate it.
@@ -495,6 +479,6 @@ def main(argv: list[str] | None = None, *, checkout: Path) -> int:
             file=sys.stderr,
         )
         return exc.returncode
-    except (OSError, RuntimeError, ValueError, zipfile.BadZipFile) as exc:
+    except (OSError, RuntimeError, ValueError, SQLiteError, zipfile.BadZipFile) as exc:
         print(f"Data sync failed: {exc}", file=sys.stderr)
         return 1

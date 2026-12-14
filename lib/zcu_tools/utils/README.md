@@ -5,7 +5,7 @@
 `utils` 放可被 experiment / GUI 共用、且不反向依賴上層 domain 的 helper。
 資料檔格式、讀寫與 streaming 見 `zcu_tools.datafile`。
 
-[`utils.data_sync`](data_sync/README.md) 管理固定版 rclone、傳輸根設定與 checkout 資料連結。檔案傳輸用 rclone 原生 `bisync`、`copy` 或 `sync`。
+[`utils.data_sync`](data_sync/README.md) 管理固定版 rclone、傳輸根設定與 checkout 資料連結。單向傳輸執行 rclone `copy` 或 `sync`。雙向同步由套件比對本機與 Google Drive，rclone 只傳檔案內容。
 `scripts/sync_data.py` 注入 checkout；套件不從安裝位置推導資料根，也不匯入 scripts。
 
 Package 初始化不載入 QICK。`format_obj` 在 caller 呼叫時才載入 QickParam，保留其
