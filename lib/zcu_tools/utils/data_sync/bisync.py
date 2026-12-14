@@ -10,7 +10,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from . import rclone
-from .cloud_index import CloudScope, read_cloud_scope
+from .cloud_index import read_cloud_scope
 from .drive import (
     CloudItem,
     CloudListing,
@@ -33,9 +33,8 @@ class BisyncOptions:
     prefix: str | None  # Validated PATH relative to the roots; None selects both roots.
     scope: Path  # Absolute, possibly absent local PATH under the physical LabData root.
     config_dir: Path  # Directory holding the rclone account file.
-    cache_dir: (
-        Path  # Tool cache for the baseline, verified rclone, and transfer scratch.
-    )
+    cache_dir: Path  # Tool cache for the verified rclone and transfer scratch.
+    state_dir: Path  # Absolute directory whose bisync lock the caller holds.
     dry_run: bool  # Plan only, with no writes or prompts.
     force: bool  # Apply planned deletions without confirmation.
 
@@ -464,10 +463,21 @@ def run_bisync(
 ) -> int:
     """Scan and synchronize the selected PATH for validated roots with eligible Drive access.
 
-    Print the plan and return 0 or 3 (unresolved conflicts or declined deletions).
+    The caller holds the bisync lock in options.state_dir. Print the plan and
+    return 0 or 3 (unresolved conflicts or declined deletions).
     Filesystem, Drive, rclone or state failures raise for the CLI to report.
     """
-    root_id, store, scope = _scan_drive(selection, drive, options)
+    try:
+        root_id = drive.resolve_folder(None)
+        if root_id is None:
+            raise DriveError("The configured Drive root does not exist.")
+        store = StateStore(options.state_dir, selection.labdata, root_id)
+        baseline = store.read(options.prefix)
+        scope = read_cloud_scope(
+            drive, store, root_id, options.prefix, dry_run=options.dry_run
+        )
+    except DriveError as error:
+        raise DriveError(f"{error} See docs/data-sync.md.") from error
     run = _Run(
         selection,
         options,
@@ -479,7 +489,6 @@ def run_bisync(
         is_case_sensitive(selection.labdata, options.scope),
         scope.ancestors,
     )
-    baseline = run.store.read(options.prefix)
     plan = run.plan(baseline)
     _print_plan(plan, dry_run=options.dry_run)
     declined = 0
@@ -488,22 +497,6 @@ def run_bisync(
         declined = _apply_plan(run, plan, root_id)
     _print_summary(plan, declined=declined)
     return 3 if plan.conflicts or declined else 0
-
-
-def _scan_drive(
-    selection: SyncSettings, drive: DriveAccess, options: BisyncOptions
-) -> tuple[str, StateStore, CloudScope]:
-    try:
-        root_id = drive.resolve_folder(None)
-        if root_id is None:
-            raise DriveError("The configured Drive root does not exist.")
-        store = StateStore(options.cache_dir, selection.labdata, root_id)
-        scope = read_cloud_scope(
-            drive, store, root_id, options.prefix, dry_run=options.dry_run
-        )
-    except DriveError as error:
-        raise DriveError(f"{error} See docs/data-sync.md.") from error
-    return root_id, store, scope
 
 
 def _apply_plan(run: _Run, plan: SyncPlan, root_id: str) -> int:

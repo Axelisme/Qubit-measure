@@ -4,9 +4,28 @@ import sys
 from pathlib import Path
 
 import pytest
-from zcu_tools.utils.data_sync import rclone, setup
+from zcu_tools.utils.data_sync import cli, rclone, setup
 
-from ._support import invoke
+from ._support import AliasDrive, invoke
+
+
+@pytest.fixture
+def isolated_user_state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "user-state"))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local-appdata"))
+    monkeypatch.setenv("APPDATA", str(tmp_path / "roaming-appdata"))
+
+
+@pytest.fixture
+def alias_drive(
+    local_pair: tuple[Path, Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> AliasDrive:
+    drive = AliasDrive(local_pair[2])
+    # Replace the credential/HTTP boundary; actual content still goes through rclone.
+    monkeypatch.setattr(cli, "open_drive", lambda *args: drive)
+    return drive
 
 
 @pytest.fixture

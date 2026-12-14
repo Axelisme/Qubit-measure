@@ -41,6 +41,17 @@ class _LiveDrivePair:
     remote: str
     binary: Path
 
+    def bisync(self, *options: str) -> int:
+        """Sync the disposable roots using an isolated state directory."""
+        return invoke(
+            self.checkout,
+            "bisync",
+            "--all",
+            "--state-dir",
+            str(self.checkout.parent / "state"),
+            *options,
+        )
+
     def run_rclone(self, *args: str) -> str:
         """Run a test-side operation with the same isolated Drive remote as the CLI."""
         result = rclone.run_cli(
@@ -136,13 +147,13 @@ def test_bisync_renames_transfers_and_trashes_on_drive(
 ) -> None:
     pair = live_drive_pair
     write_file(pair.labdata, "original/seed.txt", b"unchanged through both renames")
-    assert invoke(pair.checkout, "bisync", "--all") == 0
+    assert pair.bisync() == 0
     assert _RCLONE_START in capfd.readouterr().err
     folder_id = pair.drive.resolve_folder("original")
     assert folder_id is not None
 
     (pair.labdata / "original").rename(pair.labdata / "local-rename")
-    assert invoke(pair.checkout, "bisync", "--all") == 0
+    assert pair.bisync() == 0
     assert _RCLONE_START not in capfd.readouterr().err
     assert pair.drive.resolve_folder("local-rename") == folder_id
     assert pair.drive.resolve_folder("original") is None
@@ -154,7 +165,7 @@ def test_bisync_renames_transfers_and_trashes_on_drive(
     )
     assert result.error is None, result.error
     _wait_for_feed_item(pair, token, "drive-rename", item_id=folder_id)
-    assert invoke(pair.checkout, "bisync", "--all") == 0
+    assert pair.bisync() == 0
     assert _RCLONE_START not in capfd.readouterr().err
     assert os.path.samestat(before, (pair.labdata / "drive-rename").stat())
     assert not (pair.labdata / "local-rename").exists()
@@ -166,7 +177,7 @@ def test_bisync_renames_transfers_and_trashes_on_drive(
     token = pair.drive.start_page_token()
     pair.run_rclone("copyto", str(incoming), f"{pair.remote}from-drive.txt")
     _wait_for_feed_item(pair, token, "from-drive.txt")
-    assert invoke(pair.checkout, "bisync", "--all") == 0
+    assert pair.bisync() == 0
     assert (pair.labdata / "from-drive.txt").read_bytes() == download
     (uploaded,) = [
         item
@@ -176,7 +187,7 @@ def test_bisync_renames_transfers_and_trashes_on_drive(
     assert uploaded.md5 == hashlib.md5(upload, usedforsecurity=False).hexdigest()
 
     outgoing.unlink()
-    assert invoke(pair.checkout, "bisync", "--all", "--force") == 0
+    assert pair.bisync("--force") == 0
     trashed = json.loads(pair.run_rclone("lsjson", pair.remote, "--drive-trashed-only"))
     assert any(item["ID"] == uploaded.id for item in trashed)
     capfd.readouterr()
@@ -238,7 +249,7 @@ def _rename_through_feed(
     with monkeypatch.context() as patch:
         patch.setattr(DriveClient, "list_changes", record_changes)
         patch.setattr(DriveClient, "list_items", record_listing)
-        assert invoke(pair.checkout, "bisync", "--all") == 0
+        assert pair.bisync() == 0
 
     assert folder_id in feed_ids
     assert listed == []

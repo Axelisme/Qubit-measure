@@ -1,164 +1,26 @@
-import hashlib
 import io
 import os
+import platform
 import shutil
+import sqlite3
 import sys
+from contextlib import closing
 from pathlib import Path
 
 import pytest
-from zcu_tools.utils.data_sync import cli, cloud_index, drive
+from zcu_tools.utils.data_sync import cloud_index, drive
 from zcu_tools.utils.data_sync.drive import (
-    CloudItem,
     CloudListing,
-    DriveChanges,
     DriveError,
     DriveRelocation,
     DriveWriteResult,
-    InvalidPageToken,
 )
-from zcu_tools.utils.data_sync.state import StateStore
+from zcu_tools.utils.data_sync.state import StateStore, user_state_directory
 
+from ._support import AliasDrive as _AliasDrive
 from ._support import invoke, write_file
 
-
-class _AliasDrive:
-    """Expose Drive metadata on the same files that rclone transfers through the alias."""
-
-    def __init__(self, root: Path) -> None:
-        self.root = root
-        self.outside = root.parent / "outside-drive-root"
-        self.trash_dir = root.parent / "trash"
-        self.tree_reads: list[str] = []
-        self.change_reads: list[str] = []
-        self._snapshots: dict[str, dict[str, CloudItem]] = {}
-        self._sequence = 0
-        self._held_feed: tuple[dict[str, CloudItem], set[str]] | None = None
-
-    def _snapshot(self) -> tuple[dict[str, CloudItem], set[str]]:
-        trashed = {item.id: item for item in map(self._item, self.trash_dir.rglob("*"))}
-        live = {
-            item.id: item
-            for folder in (self.root, self.outside)
-            for item in map(self._item, folder.rglob("*"))
-        }
-        return live | trashed, set(trashed)
-
-    def hold_changes(self) -> None:
-        """Freeze feed visibility, without affecting live Drive operations."""
-        self._held_feed = self._snapshot()
-
-    def release_changes(self) -> None:
-        """Make the withheld metadata visible at the next feed read."""
-        self._held_feed = None
-
-    def _feed_snapshot(self) -> tuple[dict[str, CloudItem], set[str]]:
-        return self._snapshot() if self._held_feed is None else self._held_feed
-
-    def _record(self, items: dict[str, CloudItem]) -> str:
-        self._sequence += 1
-        token = str(self._sequence)
-        self._snapshots[token] = items
-        return token
-
-    def start_page_token(self) -> str:
-        items, _ = self._feed_snapshot()
-        return self._record(items)
-
-    def list_changes(self, page_token: str) -> DriveChanges:
-        self.change_reads.append(page_token)
-        if page_token not in self._snapshots:
-            raise InvalidPageToken("Fake Drive rejected the page token.")
-        before = self._snapshots[page_token]
-        now, trashed = self._feed_snapshot()
-        # Only metadata changes generate a record, not a rename's inherited paths.
-        changes = {
-            item_id: None if item_id in trashed else now.get(item_id)
-            for item_id in before.keys() | now.keys()
-            if before.get(item_id) != now.get(item_id)
-        }
-        return DriveChanges(changes, self._record(now))
-
-    def invalidate_tokens(self) -> None:
-        self._snapshots.clear()
-
-    def resolve_folder(self, prefix: str | None) -> str | None:
-        path = self.root / (prefix or "")
-        return str(path.stat().st_ino) if path.is_dir() else None
-
-    def _path(self, item_id: str) -> Path:
-        return next(
-            path
-            for path in (self.root, *self.root.rglob("*"))
-            if str(path.stat().st_ino) == item_id
-        )
-
-    def _item(self, path: Path) -> CloudItem:
-        info = path.stat()
-        is_dir = path.is_dir()
-        return CloudItem(
-            str(info.st_ino),
-            path.name,
-            str(path.parent.stat().st_ino),
-            is_dir,
-            None if is_dir else info.st_size,
-            None
-            if is_dir
-            else hashlib.md5(path.read_bytes(), usedforsecurity=False).hexdigest(),
-            None if is_dir else info.st_mtime_ns // 1_000_000,
-        )
-
-    def list_items(self, folder_id: str) -> CloudListing:
-        self.tree_reads.append(folder_id)
-        return CloudListing(
-            tuple(map(self._item, self._path(folder_id).rglob("*"))), ()
-        )
-
-    def list_children(self, folder_ids: set[str]) -> CloudListing:
-        return CloudListing(
-            tuple(
-                self._item(path)
-                for folder_id in folder_ids
-                for path in self._path(folder_id).iterdir()
-            ),
-            (),
-        )
-
-    def trash(self, item_id: str) -> None:
-        self.trash_dir.mkdir(exist_ok=True)
-        os.rename(self._path(item_id), self.trash_dir / item_id)
-
-    def create_folder(self, folder_id: str, name: str) -> CloudItem:
-        path = self._path(folder_id) / name
-        path.mkdir()
-        return self._item(path)
-
-    def relocate_many(
-        self, changes: list[DriveRelocation]
-    ) -> tuple[DriveWriteResult, ...]:
-        results: list[DriveWriteResult] = []
-        for change in changes:
-            path = self._path(change.item_id)
-            parent = (
-                self._path(change.new_parent_id)
-                if change.new_parent_id
-                else path.parent
-            )
-            destination = parent / (change.name or path.name)
-            os.rename(path, destination)
-            results.append(
-                DriveWriteResult(change.item_id, None, self._item(destination))
-            )
-        return tuple(results)
-
-
-@pytest.fixture
-def alias_drive(
-    local_pair: tuple[Path, Path, Path], monkeypatch: pytest.MonkeyPatch
-) -> _AliasDrive:
-    drive = _AliasDrive(local_pair[2])
-    # Replace the credential/HTTP boundary; actual content still goes through rclone.
-    monkeypatch.setattr(cli, "open_drive", lambda *args: drive)
-    return drive
+pytestmark = pytest.mark.usefixtures("isolated_user_state")
 
 
 def _set_time(path: Path, seconds: int) -> None:
@@ -174,6 +36,94 @@ def _assert_idle_sync(checkout: Path, capfd: pytest.CaptureFixture[str]) -> None
         "Summary: move=0 mkdir=0 upload=0 download=0 mtime=0 delete=0"
         " conflicts=0 skipped=0 declined=0"
     ]
+
+
+@pytest.mark.parametrize(
+    ("system", "state_home", "custom"),
+    [
+        ("Linux", "user-state", False),
+        ("Linux", "home/.local/state", False),
+        ("Darwin", "home/Library/Application Support", False),
+        ("Windows", "local-appdata", False),
+        ("Linux", "explicit-state", True),
+    ],
+)
+def test_bisync_keeps_state_outside_the_rclone_cache(
+    local_pair: tuple[Path, Path, Path],
+    alias_drive: _AliasDrive,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+    system: str,
+    state_home: str,
+    custom: bool,
+) -> None:
+    checkout, local, cloud = local_pair
+    monkeypatch.setattr(platform, "system", lambda: system)
+    if state_home == "home/.local/state":
+        monkeypatch.delenv("XDG_STATE_HOME")
+    state_dir = checkout.parent / state_home
+    options = ("--state-dir", str(state_dir)) if custom else ()
+    if not custom:
+        state_dir /= "qubit-measure/result-transfer/bisync-state"
+
+    write_file(local, "original/seed.txt", b"data")
+    assert invoke(checkout, "bisync", "--all", *options) == 0
+    assert len(list(state_dir.glob("*.sqlite3"))) == 1
+    cloud_original = (cloud / "original").stat()
+    shutil.rmtree(checkout.parent / "cache")
+    (local / "original").rename(local / "renamed")
+    capfd.readouterr()
+
+    assert invoke(checkout, "bisync", "--all", *options) == 0
+
+    assert capfd.readouterr().out.splitlines()[:-1] == [
+        "Move cloud: 'original' -> 'renamed'"
+    ]
+    assert os.path.samestat(cloud_original, (cloud / "renamed").stat())
+    assert alias_drive.tree_reads == [str(cloud.stat().st_ino)]
+    assert alias_drive.change_reads
+
+
+@pytest.mark.parametrize("damage", ["not-sqlite", "unrelated-sqlite"])
+def test_bisync_reports_unreadable_state_and_leaves_both_sides_unchanged(
+    local_pair: tuple[Path, Path, Path],
+    alias_drive: _AliasDrive,
+    capfd: pytest.CaptureFixture[str],
+    damage: str,
+) -> None:
+    checkout, local, cloud = local_pair
+    state_dir = checkout.parent / "state"
+    options = ("--all", "--state-dir", str(state_dir))
+    write_file(local, "previous", b"last sync")
+    assert invoke(checkout, "bisync", *options) == 0
+    (record,) = state_dir.glob("*.sqlite3")
+    if damage == "not-sqlite":
+        record.write_bytes(b"not a database")
+    else:
+        record.unlink()
+        with closing(sqlite3.connect(record)) as db:
+            db.execute("CREATE TABLE unrelated (value INTEGER)")
+    unreadable = record.read_bytes()
+    (local / "previous").unlink()
+    write_file(local, "upload", b"local only")
+    write_file(cloud, "download", b"cloud only")
+    capfd.readouterr()
+
+    status = invoke(checkout, "bisync", *options, "--force")
+
+    out = capfd.readouterr()
+    assert status == 1, out
+    assert str(record) in out.err
+    assert "Deleting it" in out.err and "first-run" in out.err
+    assert "deleted files can be copied back" in out.err
+    assert {path.name: path.read_bytes() for path in local.iterdir()} == {
+        "upload": b"local only"
+    }
+    assert {path.name: path.read_bytes() for path in cloud.iterdir()} == {
+        "previous": b"last sync",
+        "download": b"cloud only",
+    }
+    assert record.read_bytes() == unreadable
 
 
 def test_bisync_is_idle_after_upload_even_before_the_feed_catches_up(
@@ -468,7 +418,7 @@ def test_bisync_adopts_existing_data_and_batches_each_direction(
     )
     root_id = alias_drive.resolve_folder(None)
     assert root_id is not None
-    rows = StateStore(checkout.parent / "cache", local, root_id).read(None)
+    rows = StateStore(user_state_directory(), local, root_id).read(None)
     for name, (_, data) in changes.items():
         assert (local / name).read_bytes() == (cloud / name).read_bytes() == data
         assert (local / name).stat().st_mtime_ns == (cloud / name).stat().st_mtime_ns
@@ -656,7 +606,7 @@ def test_bisync_preview_lists_the_full_plan_without_changing_trees_or_state(
     assert invoke(checkout, "bisync", "--all") == 0
     root_id = alias_drive.resolve_folder(None)
     assert root_id is not None
-    store = StateStore(checkout.parent / "cache", local, root_id)
+    store = StateStore(user_state_directory(), local, root_id)
     baseline = store.read(None)
     (local / "before").rename(local / "after")
     (cloud / "obsolete").unlink()

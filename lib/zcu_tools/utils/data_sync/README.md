@@ -4,7 +4,7 @@
 
 `scripts/sync_data.py` 把 checkout 交給 `cli.main(argv, checkout=...)`。套件不從安裝位置或 cwd 推導 checkout，也不匯入 scripts。傳輸不解讀資料格式，依 [ADR-0072](../../../../docs/adr/0072-module-boundaries.md#分層) 留在 `utils`。指令與初次操作見[資料同步指南](../../../../docs/data-sync.md)。
 
-- `cli` 選擇傳輸範圍並驗證本機路徑。`copy`、`sync` 按 `push` 或 `pull` 排列來源與目的地後交給 rclone。`bisync` 建立 Drive client 後交給雙向引擎。
+- `cli` 選擇傳輸範圍並驗證本機路徑。`copy`、`sync` 按 `push` 或 `pull` 排列來源與目的地後交給 rclone。`bisync` 先取得狀態目錄的鎖，再建立 Drive client 並呼叫雙向引擎。
 - `settings` 在 checkout 的 `.data-sync/sync.json` 保存兩端根，在 `.data-sync/prefix` 保存預設 prefix。傳輸查核實體根、checkout 的資料與狀態目錄，但不跟隨 checkout 資料連結。選定的本機 prefix 不能經過連結，也不能用別名進入排除目錄。
 - `cli` 的 `setup` 可以沿用已儲存的兩端根，不啟動 rclone。需要設定根時，`setup` 模組使用官方 GUI 授權並驗證選定的雲端根。設定 prefix 時，`cli` 先委派 `binding` 建立或確認 Windows junction 或目錄符號連結，再保存設定。`binding` 只驗證指定目標，不推導 prefix。
 - `discovery` 從雲端列舉直接含 `result/` 或 `Database/` 的 GUI 專案來源。列舉檢查來源的路徑語法，不套用傳輸排除規則。
@@ -12,7 +12,7 @@
 - `drive.DriveClient` 從指定的 `rclone.conf` 讀取個人 Google Drive remote 的自有 OAuth client 設定。它只在記憶體保存換得的 access token。它解析資料夾、列出帶穩定 ID 的 `CloudItem`、讀取帳號層級的 Changes API，並依 ID 改名、搬移或移到垃圾桶。解析設定的雲端根時跟隨指向資料夾的捷徑；雲端根下的 PATH 只認真正的資料夾。列舉保留原始名稱，另列略過的 Google 文件和捷徑。CLI 在雙向同步前建立這個 client，不在預覽時寫入兩側或快取。
 - `local.scan_local` 掃描 PATH，不跟隨連結。`plan.plan_sync` 比對掃描、Drive 列表與上次同步狀態，回傳待套用的動作、已收斂的狀態更新、衝突及略過項目。計畫不改兩側或快取。
 - `cloud_index.read_cloud_scope` 用 Changes API 更新整個雲端根的索引，再擷取所選 PATH 給比對器。它依解析後的根 ID 判斷歸屬，PATH 外的變動保留在索引中。資料夾移入根或從垃圾桶還原時，會列舉該資料夾以補齊子項。索引或頁面權杖缺失、權杖遭拒，或上次完整列舉超過 24 小時時，會重新列舉整個根。
-- `state.StateStore` 依實體 LabData 與完整 Drive 根 ID 選用工具快取下 `bisync-state/` 的 SQLite。讀取 Changes API 後，索引與頁面權杖在同一個交易提交。每批套用的雲端寫入也和該批的同步基準一起提交：建立、上傳及搬移寫入最新的中繼資料，移到垃圾桶則從索引移除。同步基準只讀寫所選 PATH 下的項目。未提交的動作、衝突及略過項目保留舊基準。
+- `state.StateStore` 依實體 LabData 與完整 Drive 根 ID 選用狀態目錄中的 SQLite。讀取 Changes API 後，索引與頁面權杖在同一個交易提交。每批套用的雲端寫入也和該批的同步基準一起提交：建立、上傳及搬移寫入最新的中繼資料，移到垃圾桶則從索引移除。同步基準只讀寫所選 PATH 下的項目。未提交的動作、衝突及略過項目保留舊基準。
 
 ## 傳輸契約
 
@@ -26,11 +26,15 @@
 
 Drive 的變動紀錄可能晚於實際寫入。下一次同步直接從索引讀取本機這次已提交的雲端變動。之後收到同一變動時，依 ID 套用得到相同結果。其他來源的變動若尚未出現在紀錄中，由後續同步處理；引擎不等待也不輪詢。
 
-計畫逐行列出動作、衝突與略過，最後列各類數量。`--dry-run` 不改資料、設定或快取。正式執行時，要刪除才提示；若無終端機或回答否，保留刪除待下次執行。`--force` 略過確認。雲端移到 Drive 垃圾桶，本機直接刪除。一般衝突維持原狀；目錄有排除項時保留目錄，只刪已同步且獲准刪除的子項。衝突和拒絕刪除回傳 3，不阻擋無關動作。
+計畫逐行列出動作、衝突與略過，最後列各類數量。`--dry-run` 仍取得鎖，但不改兩端資料、同步紀錄、設定或快取。正式執行時，要刪除才提示；若無終端機或回答否，保留刪除待下次執行。`--force` 略過確認。雲端移到 Drive 垃圾桶，本機直接刪除。一般衝突維持原狀；目錄有排除項時保留目錄，只刪已同步且獲准刪除的子項。衝突和拒絕刪除回傳 3，不阻擋無關動作。
 
 雙向同步只支援有自有 OAuth client 的個人 Google Drive remote。名稱規則依賴固定版 rclone 的預設編碼，不接受 remote 的 `encoding` 或 `RCLONE_DRIVE_ENCODING`、`RCLONE_LOCAL_ENCODING`。本機只用讀取操作判定大小寫；找不到可用名稱時視為不分大小寫，避免覆寫。
 
-目前的狀態在 `<cache-dir>/bisync-state/`。舊 rclone bisync 歷史及過濾檔留在 `<cache-dir>/.data-sync/runtime/bisync/`；現行程式不讀也不刪，操作員可手動刪除。操作方式見資料同步指南的[雙向同步](../../../../docs/data-sync.md#sync-in-both-directions)。
+`state.user_state_directory` 提供各平台的預設狀態目錄。Linux 放在 `$XDG_STATE_HOME/qubit-measure/result-transfer/bisync-state/`，未設定時從 `~/.local/state/` 起算。macOS 從 `~/Library/Application Support/` 起算，Windows 從 `%LOCALAPPDATA%\` 起算，不放在快取目錄。用 `bisync --state-dir DIR` 可同時改變 SQLite 和鎖檔的位置。紀錄無法讀取時，程式在改動兩端前停止並回報路徑。刪除資料庫會重新接管，另一端的舊副本可能被複製回來。
+
+`bisync_lock.hold_bisync_lock` 在整段執行期間鎖住狀態目錄的 `bisync.lock`。第二個使用同一目錄的 bisync 在改動兩端前退出，並印出鎖檔路徑、持有者 PID 與開始時間。等持有者結束或終止該行程後再試。Linux 和 macOS 也可手動刪除鎖檔，但不會停止原行程。Windows 必須先結束持有者。作業系統在行程退出時自動放開鎖，`copy` 和 `sync` 不取鎖。
+
+舊 rclone bisync 歷史及過濾檔留在 `<cache-dir>/.data-sync/runtime/bisync/`。現行程式不讀也不刪，操作員可手動刪除。操作方式見資料同步指南的[同步紀錄和鎖檔](../../../../docs/data-sync.md#sync-state-and-lock)。
 
 傳輸測試透過 `cli.main` 使用暫存資料根，rclone 用本機 alias 傳檔，假 Drive 使用同一 alias 目錄的 inode 模擬穩定 ID，並提供逐項目的變動紀錄。執行 `pytest tests/utils/data_sync` 前，將 `DATA_SYNC_TEST_RCLONE` 指向已驗證的固定版 rclone。Drive client 測試使用本機 HTTP stub 與暫存設定檔。離線測試不連雲端，不讀使用者的帳號、快取狀態或舊歷史。
 
@@ -45,7 +49,7 @@ uv run --directory "$PWD" --no-sync -- pytest -q -rs \
   tests/utils/data_sync/test_bisync_live_drive.py::test_bisync_renames_transfers_and_trashes_on_drive
 ```
 
-測試先確認沒有同名項目，再於指定父目錄建立唯一的 `data-sync-live-` 資料夾。它用暫存 checkout、LabData、帳號副本和快取執行雙向同步，不改原帳號檔。同步只寫入新建的資料夾。測試在自己的同步寫入後立刻再跑。由測試直接寫入 Drive 的變動，最多等 120 秒讓 Changes API 回報，再跑下一次同步。最後一輪確認雲端改名不需完整列舉或傳檔。測試結束時，包括斷言失敗時，會按 ID 將該資料夾移到 Drive 垃圾桶。
+測試先確認沒有同名項目，再於指定父目錄建立唯一的 `data-sync-live-` 資料夾。它用暫存 checkout、LabData、帳號副本、快取和狀態目錄執行雙向同步，不改原帳號檔。同步只寫入新建的資料夾。測試在自己的同步寫入後立刻再跑。由測試直接寫入 Drive 的變動，最多等 120 秒讓 Changes API 回報，再跑下一次同步。最後一輪確認雲端改名不需完整列舉或傳檔。測試結束時，包括斷言失敗時，會按 ID 將該資料夾移到 Drive 垃圾桶。
 
 ## 預設傳輸範圍的決策
 

@@ -14,6 +14,7 @@ from sqlite3 import Error as SQLiteError
 from . import rclone, setup
 from .binding import bind_checkout
 from .bisync import BisyncOptions, run_bisync
+from .bisync_lock import hold_bisync_lock
 from .discovery import list_sources
 from .drive import DriveClient
 from .settings import (
@@ -28,6 +29,7 @@ from .settings import (
     save_settings,
     validate_prefix,
 )
+from .state import user_state_directory
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -55,7 +57,7 @@ def _parser() -> argparse.ArgumentParser:
         "--cache-dir",
         type=Path,
         default=cache_dir,
-        help="Verified rclone download cache and bisync state",
+        help="Verified rclone download cache",
     )
     actions = parser.add_subparsers(dest="action", required=True, metavar="COMMAND")
     configure = actions.add_parser(
@@ -144,6 +146,12 @@ def _parser() -> argparse.ArgumentParser:
     )
     bisync.add_argument(
         "--force", action="store_true", help="Apply planned deletions without asking"
+    )
+    bisync.add_argument(
+        "--state-dir",
+        metavar="DIR",
+        type=Path,
+        help="Directory for the sync record and lock (default: the per-user state directory)",
     )
     return parser
 
@@ -255,21 +263,24 @@ def _bisync(
     config_dir: Path,
     cache_dir: Path,
 ) -> int:
-    prefix = _transfer_prefix(args, checkout / STATE_DIR)
-    scope = local_scope(checkout, selection.labdata, prefix)
-    drive = open_drive(config_dir / "rclone.conf", selection.remote_root)
-    return run_bisync(
-        selection,
-        drive,
-        BisyncOptions(
-            prefix,
-            scope,
-            config_dir,
-            cache_dir,
-            dry_run=args.dry_run,
-            force=args.force,
-        ),
-    )
+    state_dir = (args.state_dir or user_state_directory()).expanduser().resolve()
+    with hold_bisync_lock(state_dir):
+        prefix = _transfer_prefix(args, checkout / STATE_DIR)
+        scope = local_scope(checkout, selection.labdata, prefix)
+        drive = open_drive(config_dir / "rclone.conf", selection.remote_root)
+        return run_bisync(
+            selection,
+            drive,
+            BisyncOptions(
+                prefix,
+                scope,
+                config_dir,
+                cache_dir,
+                state_dir=state_dir,
+                dry_run=args.dry_run,
+                force=args.force,
+            ),
+        )
 
 
 def _print_roots(selection: SyncSettings) -> None:
@@ -462,7 +473,9 @@ def main(argv: list[str] | None = None, *, checkout: Path) -> int:
     through setup or link binds checkout data directories before saving it.
     Transfers select the saved prefix, an override, or both roots with --all.
     Return rclone's status for copy/sync. Bisync returns 0 after applying the
-    plan, 1 on error, or 3 for conflicts or declined deletions. Transfers
+    plan, 1 on error (including a held lock or unreadable record), or 3 for
+    conflicts or declined deletions. It locks the per-user state directory or
+    the directory selected with --state-dir, including for previews. Transfers
     return 2 if not configured.
     Argparse raises SystemExit for help or invalid syntax.
     """

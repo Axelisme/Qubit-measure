@@ -2,9 +2,11 @@
 
 import hashlib
 import json
+import os
+import platform
 import sqlite3
-from collections.abc import Mapping
-from contextlib import closing
+from collections.abc import Generator, Mapping
+from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -113,35 +115,65 @@ def synchronized_entry(local: LocalItem, cloud: CloudItem) -> StateEntry:
     )
 
 
+def user_state_directory() -> Path:
+    """Return the default per-user bisync state directory without creating it."""
+    home = Path.home()
+    match platform.system():
+        case "Windows":
+            root = Path(os.environ.get("LOCALAPPDATA") or home / "AppData/Local")
+        case "Darwin":
+            root = home / "Library/Application Support"
+        case _:
+            root = Path(os.environ.get("XDG_STATE_HOME") or home / ".local/state")
+    return root / "qubit-measure/result-transfer/bisync-state"
+
+
 class StateStore:
     """Store a PATH-scoped baseline and a whole-Drive-root index for a pair of roots."""
 
-    def __init__(self, cache_dir: Path, labdata: Path, cloud_root_id: str) -> None:
-        """Use the tool cache, physical LabData root and ID of the full Drive root.
+    def __init__(self, state_dir: Path, labdata: Path, cloud_root_id: str) -> None:
+        """Use the state directory, physical LabData root and ID of the full Drive root.
 
         Always pass the full roots, even for a scoped run. Construction does not
-        touch the cache. Raise ValueError for a relative LabData or empty ID.
+        touch the filesystem. Raise ValueError for a relative LabData or empty ID.
         """
         if not labdata.is_absolute() or not cloud_root_id:
             raise ValueError(
                 "State requires an absolute LabData and full Drive root ID"
             )
         key = json.dumps((str(labdata), cloud_root_id)).encode()
-        self._path = (
-            cache_dir.absolute()
-            / "bisync-state"
-            / (hashlib.sha256(key).hexdigest() + ".sqlite3")
+        self._path = state_dir.absolute() / (
+            hashlib.sha256(key).hexdigest() + ".sqlite3"
         )
 
+    @contextmanager
+    def _read_database(self) -> Generator[sqlite3.Connection | None]:
+        try:
+            try:
+                self._path.lstat()
+            except FileNotFoundError:
+                yield None
+                return
+            with closing(
+                sqlite3.connect(self._path.as_uri() + "?mode=ro", uri=True)
+            ) as db:
+                yield db
+        except (OSError, sqlite3.Error, ValueError) as error:
+            raise RuntimeError(
+                f"Cannot read bisync state file {self._path}: {error}. "
+                "Deleting it restarts first-run adoption; previously deleted files "
+                "can be copied back from the other side."
+            ) from error
+
     def read_cloud_index(self) -> CloudIndex | None:
-        """Read the full index and cursor together, without modifying the cache.
+        """Read the full index and cursor together, without modifying state.
 
         Return None if either is missing. An initialized empty index is valid.
-        Filesystem and SQLite failures propagate.
+        Raise RuntimeError naming the state file if it cannot be read.
         """
-        if not self._path.exists():
-            return None
-        with closing(sqlite3.connect(self._path.as_uri() + "?mode=ro", uri=True)) as db:
+        with self._read_database() as db:
+            if db is None:
+                return None
             db.execute("BEGIN")
             tables = db.execute(
                 "SELECT name FROM sqlite_schema WHERE type = 'table'"
@@ -192,7 +224,8 @@ class StateStore:
         """Read all rows for None, or strictly beneath a validated prefix.
 
         An uninitialized store returns an empty mapping without creating any
-        files. Invalid prefixes and filesystem/SQLite failures propagate.
+        files. Invalid prefixes raise ValueError. Raise RuntimeError naming the
+        state file if it cannot be read.
         """
         where = ""
         parameters: tuple[str, ...] = ()
@@ -201,9 +234,9 @@ class StateStore:
             # Under BINARY ordering, "/" and "0" are adjacent.
             where = " WHERE path >= ? AND path < ?"
             parameters = (prefix + "/", prefix + "0")
-        if not self._path.exists():
-            return {}
-        with closing(sqlite3.connect(self._path.as_uri() + "?mode=ro", uri=True)) as db:
+        with self._read_database() as db:
+            if db is None:
+                return {}
             rows = db.execute(
                 "SELECT path, is_dir, device, inode, cloud_id, size, mtime_ms, md5"
                 " FROM synchronized" + where,

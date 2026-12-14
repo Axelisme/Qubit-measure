@@ -27,7 +27,7 @@ uv run --directory . --no-sync -- python scripts/sync_data.py setup --labdata ..
 
 ![Google Drive connection form](images/data-sync/drive-form.jpg)
 
-LabData can be a separate directory inside or outside the checkout. Do not use the checkout itself, an ancestor of the checkout, or the checkout's `result/`, `Database/`, `.data-sync/`, or anything under those paths. Keep the account file and tool cache outside LabData.
+LabData can be a separate directory inside or outside the checkout. Do not use the checkout itself, an ancestor of the checkout, or the checkout's `result/`, `Database/`, `.data-sync/`, or anything under those paths. Keep the account file, tool cache, and bisync state directory outside LabData.
 
 The checkout stores the roots in `.data-sync/sync.json` and one default prefix in `.data-sync/prefix`. Git does not track either file. With reusable roots, `setup --prefix alice/pc1/sim` works like `link alice/pc1/sim`: it sets the links and default prefix without opening the GUI or changing the roots.
 
@@ -81,20 +81,36 @@ Each computer keeps its own record of the last synchronized paths, local inodes,
 
 `bisync` uses the Google Drive Changes API to update an index of the entire cloud root, even when you sync just one path. Changes outside the selected path stay in the index for later runs. The first run lists the entire cloud root. It lists it again if the index or page token is missing, Drive rejects the token, or the last full listing was more than 24 hours ago. When a folder enters the cloud root or returns from Trash, `bisync` lists that folder to find its contents. Drive can take time to report a change. Each computer records its own sync writes immediately. If a change from Drive or another computer does not appear yet, run `bisync` again later.
 
-Preview before applying changes. `--dry-run` lists moves, uploads, downloads, deletions, conflicts, and skipped items without modifying files, the index, or the sync record. A conflict leaves the item unchanged while unrelated work proceeds. To resolve a conflict, make the copies agree and run `bisync` again. Within the sync tree, the tool skips local links, Google documents and shortcuts, and names that cannot be represented safely on both sides. It also skips names that differ only in case when the local filesystem ignores case or the read-only case probe cannot tell.
+Preview before applying changes. `--dry-run` lists moves, uploads, downloads, deletions, conflicts, and skipped items. It takes the bisync lock but does not modify either data tree, the index, or the sync record. A conflict leaves the item unchanged while unrelated work proceeds. To resolve a conflict, make the copies agree and run `bisync` again. Within the sync tree, the tool skips local links, Google documents and shortcuts, and names that cannot be represented safely on both sides. It also skips names that differ only in case when the local filesystem ignores case or the read-only case probe cannot tell.
 
 Before deleting, `bisync` prints a count for each side and up to 20 paths. Enter `y` to delete. Enter `n` or press Enter to keep all planned deletions for the next run. Without a terminal, `bisync` declines deletions. Use `--force` to apply planned deletions without asking. Renames do not trigger a prompt. Drive deletions go to Trash, where Drive normally keeps them for 30 days. Local deletions do not go to a trash folder. If a folder still contains excluded items, `bisync` reports a conflict and keeps the folder and excluded items. It still deletes synchronized children that were approved for deletion.
 
 | Exit | Meaning |
 |---|---|
 | `0` | Completed, or preview found no conflicts. |
-| `1` | Local, Drive, or transfer error. Fix the reported cause and rerun. |
+| `1` | Another bisync holds the lock, the sync record cannot be read, or a local, Drive, or transfer error occurred. Read the error before retrying. |
 | `2` | Run `setup` first. |
 | `3` | Conflicts or declined deletions remain. Other planned work completed on a live run. |
 
 If a run stops midway, rerun the same command. `bisync` compares the current files with its saved state and does not need a recovery flag. Finish measuring and saving before handing off to another computer. Do not edit the same files from both computers at once.
 
-The sync record, cloud index, and page token live under `<cache-dir>/bisync-state/`. Deleting a database there makes the corresponding pair start over with first-run rules. Old rclone bisync history remains under `<cache-dir>/.data-sync/runtime/bisync/`, including its old pair-specific filter files. The new command does not read or remove it. You can delete that old directory by hand.
+### Sync state and lock
+
+Each pair of roots has one SQLite database in the state directory. It stores the sync record, cloud index, and page token. Clearing the rclone cache does not remove this database.
+
+| Platform | Default state directory |
+|---|---|
+| Linux | `$XDG_STATE_HOME/qubit-measure/result-transfer/bisync-state/`, or `~/.local/state/qubit-measure/result-transfer/bisync-state/` if `XDG_STATE_HOME` is unset. |
+| macOS | `~/Library/Application Support/qubit-measure/result-transfer/bisync-state/` |
+| Windows | `%LOCALAPPDATA%\qubit-measure\result-transfer\bisync-state\` |
+
+Use `bisync --state-dir DIR` to put the database and lock elsewhere. Choose a directory outside LabData and the rclone cache. If bisync cannot read the database, it reports the full path and stops before modifying either data tree. Delete that database only if you intend to start over with first-run adoption. Files previously deleted on one side can be copied back from the other.
+
+Every bisync run holds `bisync.lock` in its state directory, even during a preview. Runs that share the directory cannot overlap, even when they use different checkouts, paths, or roots. Runs with different state directories have separate locks. The lock does not affect `copy` or `sync`.
+
+A blocked run reports the full lock path, the holder's PID, and its start time. Wait for it to finish or stop that process. The operating system releases the lock on exit, even after a crash or force quit. You do not need to remove the lock file before retrying. On Linux and macOS, deleting the file while a run holds it lets a second run start but does not stop the first. Avoid doing this if they could change the same data or state. On Windows, stop the holder first if you need to delete the file.
+
+Old rclone bisync history remains under `<cache-dir>/.data-sync/runtime/bisync/`, including its old pair-specific filter files. The new command does not read or remove it. You can delete that old directory by hand.
 
 The default cache ends in `qubit-measure/result-transfer/`. On Linux it is under `$XDG_CACHE_HOME` or `~/.cache`, on macOS under `~/Library/Caches`, and on Windows under `%LOCALAPPDATA%/Cache`.
 
