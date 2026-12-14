@@ -318,6 +318,7 @@ def test_ftf_builder_groups_relax_and_transfer_coherence_on_undriven_flux(
                 np.array([0, duration]),
                 np.stack([joint.dc_flux, endpoint]),
             ),
+            start_ns=np.zeros(1),
             initial_densities=initial[None],
         )
         result = routing.evolve(
