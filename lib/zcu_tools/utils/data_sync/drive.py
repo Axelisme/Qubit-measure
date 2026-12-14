@@ -92,6 +92,7 @@ class DriveWriteResult:
 
     item_id: str  # Drive ID of the requested item.
     error: str | None  # Sanitized error message, or None when the request succeeded.
+    item: CloudItem | None = None  # Updated Drive metadata on success; None on failure.
 
 
 class DriveAccess(Protocol):
@@ -585,7 +586,7 @@ class DriveClient:
 
     def _relocate_one(self, change: DriveRelocation) -> DriveWriteResult:
         """Contain a single item's failure so the rest of the batch can proceed."""
-        params = {"fields": "id"}
+        params = {"fields": _ITEM_FIELDS}
         if change.old_parent_id and change.new_parent_id:
             params["removeParents"] = change.old_parent_id
             params["addParents"] = change.new_parent_id
@@ -598,23 +599,26 @@ class DriveClient:
         elif "addParents" not in params:
             return DriveWriteResult(change.item_id, "Expected a new name or parent.")
         try:
-            self._api_request(
+            row = self._api_request(
                 f"files/{quote(change.item_id, safe='')}",
                 params,
                 body=patch,
                 method="PATCH",
             )
+            item = _decode_item(row)
+            if not isinstance(item, CloudItem) or item.id != change.item_id:
+                raise DriveError("Drive did not return the relocated item.")
         except DriveError as error:
             return DriveWriteResult(change.item_id, str(error))
-        return DriveWriteResult(change.item_id, None)
+        return DriveWriteResult(change.item_id, None, item)
 
     def relocate_many(
         self, changes: Iterable[DriveRelocation]
     ) -> tuple[DriveWriteResult, ...]:
         """Apply relocations of distinct Drive items by ID.
 
-        Run at most 16 requests concurrently and return one success or error
-        per change, in input order.
+        Run at most 16 requests concurrently. Return updated Drive metadata
+        or an error for each change, in input order.
         """
         with ThreadPoolExecutor(max_workers=16) as pool:
             return tuple(pool.map(self._relocate_one, changes))

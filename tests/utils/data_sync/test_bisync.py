@@ -32,13 +32,27 @@ class _AliasDrive:
         self.change_reads: list[str] = []
         self._snapshots: dict[str, dict[str, CloudItem]] = {}
         self._sequence = 0
+        self._held_feed: tuple[dict[str, CloudItem], set[str]] | None = None
 
-    def _snapshot(self) -> dict[str, CloudItem]:
-        return {
+    def _snapshot(self) -> tuple[dict[str, CloudItem], set[str]]:
+        trashed = {item.id: item for item in map(self._item, self.trash_dir.rglob("*"))}
+        live = {
             item.id: item
-            for folder in (self.root, self.outside, self.trash_dir)
+            for folder in (self.root, self.outside)
             for item in map(self._item, folder.rglob("*"))
         }
+        return live | trashed, set(trashed)
+
+    def hold_changes(self) -> None:
+        """Freeze feed visibility, without affecting live Drive operations."""
+        self._held_feed = self._snapshot()
+
+    def release_changes(self) -> None:
+        """Make the withheld metadata visible at the next feed read."""
+        self._held_feed = None
+
+    def _feed_snapshot(self) -> tuple[dict[str, CloudItem], set[str]]:
+        return self._snapshot() if self._held_feed is None else self._held_feed
 
     def _record(self, items: dict[str, CloudItem]) -> str:
         self._sequence += 1
@@ -47,17 +61,16 @@ class _AliasDrive:
         return token
 
     def start_page_token(self) -> str:
-        return self._record(self._snapshot())
+        items, _ = self._feed_snapshot()
+        return self._record(items)
 
     def list_changes(self, page_token: str) -> DriveChanges:
         self.change_reads.append(page_token)
         if page_token not in self._snapshots:
             raise InvalidPageToken("Fake Drive rejected the page token.")
         before = self._snapshots[page_token]
-        now = self._snapshot()
-        # Only metadata changes generate a record, not a folder rename's
-        # inherited path changes. The trash folder keeps children's parent IDs.
-        trashed = {self._item(path).id for path in self.trash_dir.rglob("*")}
+        now, trashed = self._feed_snapshot()
+        # Only metadata changes generate a record, not a rename's inherited paths.
         changes = {
             item_id: None if item_id in trashed else now.get(item_id)
             for item_id in before.keys() | now.keys()
@@ -122,6 +135,7 @@ class _AliasDrive:
     def relocate_many(
         self, changes: list[DriveRelocation]
     ) -> tuple[DriveWriteResult, ...]:
+        results: list[DriveWriteResult] = []
         for change in changes:
             path = self._path(change.item_id)
             parent = (
@@ -129,8 +143,12 @@ class _AliasDrive:
                 if change.new_parent_id
                 else path.parent
             )
-            os.rename(path, parent / (change.name or path.name))
-        return tuple(DriveWriteResult(change.item_id, None) for change in changes)
+            destination = parent / (change.name or path.name)
+            os.rename(path, destination)
+            results.append(
+                DriveWriteResult(change.item_id, None, self._item(destination))
+            )
+        return tuple(results)
 
 
 @pytest.fixture
@@ -145,6 +163,123 @@ def alias_drive(
 
 def _set_time(path: Path, seconds: int) -> None:
     os.utime(path, (seconds, seconds))
+
+
+def _assert_idle_sync(checkout: Path, capfd: pytest.CaptureFixture[str]) -> None:
+    capfd.readouterr()
+    status = invoke(checkout, "bisync", "--all")
+    output = capfd.readouterr()
+    assert status == 0, output
+    assert output.out.splitlines() == [
+        "Summary: move=0 mkdir=0 upload=0 download=0 mtime=0 delete=0"
+        " conflicts=0 skipped=0 declined=0"
+    ]
+
+
+def test_bisync_is_idle_after_upload_even_before_the_feed_catches_up(
+    local_pair: tuple[Path, Path, Path],
+    alias_drive: _AliasDrive,
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    checkout, local, cloud = local_pair
+    write_file(local, "original/seed.txt", b"new upload")
+    alias_drive.hold_changes()
+    assert invoke(checkout, "bisync", "--all") == 0
+    assert (cloud / "original/seed.txt").read_bytes() == b"new upload"
+
+    _assert_idle_sync(checkout, capfd)
+
+    alias_drive.release_changes()
+    _assert_idle_sync(checkout, capfd)
+    assert alias_drive.tree_reads == [str(cloud.stat().st_ino)]
+
+
+def test_bisync_moves_an_uploaded_folder_once_while_the_feed_lags(
+    local_pair: tuple[Path, Path, Path],
+    alias_drive: _AliasDrive,
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    checkout, local, cloud = local_pair
+    write_file(local, "original/seed.txt", b"file")
+    (local / "destination").mkdir()
+    alias_drive.hold_changes()
+    assert invoke(checkout, "bisync", "--all") == 0
+    before = (cloud / "original").stat()
+    (local / "original").rename(local / "destination/renamed")
+    capfd.readouterr()
+
+    status = invoke(checkout, "bisync", "--all")
+
+    output = capfd.readouterr().out.splitlines()
+    assert status == 0, output
+    assert output[:-1] == ["Move cloud: 'original' -> 'destination/renamed'"]
+    assert os.path.samestat(before, (cloud / "destination/renamed").stat())
+    _assert_idle_sync(checkout, capfd)
+    alias_drive.release_changes()
+    _assert_idle_sync(checkout, capfd)
+
+
+def test_bisync_does_not_download_its_own_trash_while_the_feed_lags(
+    local_pair: tuple[Path, Path, Path],
+    alias_drive: _AliasDrive,
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    checkout, local, cloud = local_pair
+    for root in (local, cloud):
+        _set_time(write_file(root, "gone/sub/file", b"will be trashed"), 1_700_000_000)
+    assert invoke(checkout, "bisync", "--all") == 0
+    alias_drive.hold_changes()
+    shutil.rmtree(local / "gone")
+    assert invoke(checkout, "bisync", "--all", "--force") == 0
+    assert not (cloud / "gone").exists()
+
+    _assert_idle_sync(checkout, capfd)
+    alias_drive.release_changes()
+    _assert_idle_sync(checkout, capfd)
+    assert not (local / "gone").exists()
+
+
+def test_bisync_uploads_new_content_without_a_stale_download_or_conflict(
+    local_pair: tuple[Path, Path, Path],
+    alias_drive: _AliasDrive,
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    checkout, local, cloud = local_pair
+    for root in (local, cloud):
+        _set_time(write_file(root, "file", b"old"), 1_700_000_000)
+    assert invoke(checkout, "bisync", "--all") == 0
+    alias_drive.hold_changes()
+    _set_time(write_file(local, "file", b"longer new content"), 1_700_000_001)
+    assert invoke(checkout, "bisync", "--all") == 0
+    assert (cloud / "file").read_bytes() == b"longer new content"
+
+    _assert_idle_sync(checkout, capfd)
+    alias_drive.release_changes()
+    _assert_idle_sync(checkout, capfd)
+    assert (local / "file").read_bytes() == b"longer new content"
+
+
+def test_bisync_scoped_upload_under_a_parent_not_yet_in_the_feed(
+    local_pair: tuple[Path, Path, Path],
+    alias_drive: _AliasDrive,
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    checkout, local, cloud = local_pair
+    write_file(alias_drive.outside, "incoming/untouched/file", b"external content")
+    assert invoke(checkout, "bisync", "--all") == 0
+    alias_drive.hold_changes()
+    (alias_drive.outside / "incoming").rename(cloud / "incoming")
+    write_file(local, "incoming/selected/upload", b"local content")
+    assert invoke(checkout, "bisync", "incoming/selected") == 0
+    assert (cloud / "incoming/selected/upload").read_bytes() == b"local content"
+    capfd.readouterr()
+
+    status = invoke(checkout, "bisync", "incoming/selected")
+
+    assert status == 0, capfd.readouterr()
+    alias_drive.release_changes()
+    assert invoke(checkout, "bisync", "--all") == 0
+    assert (local / "incoming/untouched/file").read_bytes() == b"external content"
 
 
 def test_unchanged_scoped_sync_reads_changes_without_listing(
@@ -172,15 +307,21 @@ def test_scoped_sync_keeps_other_changes_after_advancing_the_feed(
     assert invoke(checkout, "bisync", "other") == 0
     alias_drive.tree_reads.clear()
     original = (local / "other/old").stat()
+    alias_drive.hold_changes()
     (cloud / "other/old").rename(cloud / "other/new")
+    assert invoke(checkout, "bisync", "other") == 0
+    assert os.path.samestat(original, (local / "other/old").stat())
 
+    alias_drive.release_changes()
     assert invoke(checkout, "bisync", "chosen") == 0
     assert os.path.samestat(original, (local / "other/old").stat())
     assert invoke(checkout, "bisync", "other") == 0
 
     assert os.path.samestat(original, (local / "other/new").stat())
-    first, second = alias_drive.change_reads
-    assert second != first  # The second PATH does not replay the earlier change.
+    waiting, received, next_scope = alias_drive.change_reads
+    assert (
+        len({waiting, received, next_scope}) == 3
+    )  # Each scope resumes from the saved token.
     assert alias_drive.tree_reads == []
 
 
@@ -371,15 +512,17 @@ def test_bisync_moves_directories_and_nested_items_in_place(
     assert invoke(checkout, "bisync", "--all") == 0
 
 
-def test_bisync_resumes_between_parent_and_child_moves(
+def test_bisync_resumes_between_parent_and_child_moves_with_a_lagging_feed(
     local_pair: tuple[Path, Path, Path],
     alias_drive: _AliasDrive,
     monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
 ) -> None:
     checkout, local, cloud = local_pair
     for root in (local, cloud):
         _set_time(write_file(root, "before/sub/item", b"unchanged"), 1_700_000_000)
     assert invoke(checkout, "bisync", "--all") == 0
+    alias_drive.hold_changes()
     before = (cloud / "before/sub").stat()
     (local / "before").rename(local / "after")
     (local / "after/sub").rename(local / "after/child")
@@ -399,8 +542,14 @@ def test_bisync_resumes_between_parent_and_child_moves(
     assert not (cloud / "before").exists()
 
     monkeypatch.setattr(alias_drive, "relocate_many", actual_move)
-    assert invoke(checkout, "bisync", "--all") == 0
+    assert "Simulated outage" in capfd.readouterr().err
+    status = invoke(checkout, "bisync", "--all")
+
+    output = capfd.readouterr().out.splitlines()
+    assert status == 0, output
+    assert output[:-1] == ["Move cloud: 'after/sub' -> 'after/child'"]
     assert os.path.samestat(before, (cloud / "after/child").stat())
+    _assert_idle_sync(checkout, capfd)
 
 
 def test_bisync_retries_declined_deletion_inside_a_moved_directory(

@@ -38,6 +38,9 @@ CREATE TABLE IF NOT EXISTS cloud_index (
     skipped_mime TEXT
 ) WITHOUT ROWID
 """
+_UPSERT_CLOUD_ITEM = (
+    "INSERT OR REPLACE INTO cloud_index VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+)
 _CURSOR_SCHEMA = """
 CREATE TABLE IF NOT EXISTS cloud_cursor (
     singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
@@ -49,7 +52,7 @@ CREATE TABLE IF NOT EXISTS cloud_cursor (
 
 @dataclass(frozen=True)
 class CloudIndex:
-    """Live descendants of the full Drive root at a saved Changes cursor."""
+    """Live Drive descendants from the saved Changes cursor and committed writes."""
 
     items: Mapping[
         str, CloudItem | SkippedCloudItem
@@ -219,12 +222,21 @@ class StateStore:
                 for path, is_dir, device, inode, cloud_id, size, mtime, md5 in rows
             }
 
-    def update(self, prefix: str | None, changes: StateChanges) -> None:
-        """Atomically remove and upsert confirmed paths within the selected scope.
+    def update(
+        self,
+        prefix: str | None,
+        changes: StateChanges,
+        *,
+        cloud_changes: Mapping[str, CloudItem | SkippedCloudItem | None] | None = None,
+    ) -> None:
+        """Commit confirmed baseline paths and their batch's Drive changes together.
 
-        Unmentioned rows stay unchanged, including conflicts and failed work.
-        None selects all paths. A path outside the scope (or the scope directory
-        itself) raises ValueError before any write. OS and SQLite errors propagate.
+        None selects all baseline paths. A path outside the scope (including
+        the scope directory itself) raises ValueError before any write. Supply
+        cloud_changes by Drive ID: current metadata to upsert, None to remove.
+        These writes affect the initialized whole-root index, not its cursor.
+        They cover writes Drive may not have reported in the feed yet.
+        Unmentioned rows stay unchanged. OS and SQLite errors propagate.
         """
         if prefix is not None:
             validate_prefix(prefix)
@@ -233,11 +245,29 @@ class StateStore:
                 raise ValueError(f"Invalid state path: {path!r}")
             if prefix is not None and not path.startswith(prefix + "/"):
                 raise ValueError(f"State path outside scope: {path!r}")
-        if not (changes.upsert or changes.remove):
+        if not (changes.upsert or changes.remove or cloud_changes):
             return
         self._path.parent.mkdir(parents=True, exist_ok=True)
         with closing(sqlite3.connect(self._path)) as db, db:
+            db.execute("BEGIN IMMEDIATE")
             db.execute(_SCHEMA)
+            if cloud_changes:
+                db.executemany(
+                    "DELETE FROM cloud_index WHERE id = ?",
+                    (
+                        (item_id,)
+                        for item_id, item in cloud_changes.items()
+                        if item is None
+                    ),
+                )
+                db.executemany(
+                    _UPSERT_CLOUD_ITEM,
+                    (
+                        _cloud_row(item)
+                        for item in cloud_changes.values()
+                        if item is not None
+                    ),
+                )
             db.executemany(
                 "DELETE FROM synchronized WHERE path = ?",
                 ((path,) for path in changes.remove),
@@ -283,7 +313,4 @@ def _write_cloud_items(
         changed = (
             item for item in index.items.values() if item != previous.items.get(item.id)
         )
-    db.executemany(
-        "INSERT OR REPLACE INTO cloud_index VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-        map(_cloud_row, changed),
-    )
+    db.executemany(_UPSERT_CLOUD_ITEM, map(_cloud_row, changed))

@@ -12,7 +12,7 @@
 - `drive.DriveClient` 從指定的 `rclone.conf` 讀取個人 Google Drive remote 的自有 OAuth client 設定。它只在記憶體保存換得的 access token。它解析資料夾、列出帶穩定 ID 的 `CloudItem`、讀取帳號層級的 Changes API，並依 ID 改名、搬移或移到垃圾桶。解析設定的雲端根時跟隨指向資料夾的捷徑；雲端根下的 PATH 只認真正的資料夾。列舉保留原始名稱，另列略過的 Google 文件和捷徑。CLI 在雙向同步前建立這個 client，不在預覽時寫入兩側或快取。
 - `local.scan_local` 掃描 PATH，不跟隨連結。`plan.plan_sync` 比對掃描、Drive 列表與上次同步狀態，回傳待套用的動作、已收斂的狀態更新、衝突及略過項目。計畫不改兩側或快取。
 - `cloud_index.read_cloud_scope` 用 Changes API 更新整個雲端根的索引，再擷取所選 PATH 給比對器。它依解析後的根 ID 判斷歸屬，PATH 外的變動保留在索引中。資料夾移入根或從垃圾桶還原時，會列舉該資料夾以補齊子項。索引或頁面權杖缺失、權杖遭拒，或上次完整列舉超過 24 小時時，會重新列舉整個根。
-- `state.StateStore` 依實體 LabData 與完整 Drive 根 ID 選用工具快取下 `bisync-state/` 的 SQLite。它在同一個交易寫入雲端索引與頁面權杖。同步基準獨立保存，只讀寫所選 PATH 下的項目。未提交的動作、衝突及略過項目保留舊基準。
+- `state.StateStore` 依實體 LabData 與完整 Drive 根 ID 選用工具快取下 `bisync-state/` 的 SQLite。讀取 Changes API 後，索引與頁面權杖在同一個交易提交。每批套用的雲端寫入也和該批的同步基準一起提交：建立、上傳及搬移寫入最新的中繼資料，移到垃圾桶則從索引移除。同步基準只讀寫所選 PATH 下的項目。未提交的動作、衝突及略過項目保留舊基準。
 
 ## 傳輸契約
 
@@ -23,6 +23,8 @@
 ## 雙向同步
 
 `bisync.run_bisync` 使用 `plan_sync` 的結果，先改名及搬移，再建資料夾及傳檔案，最後確認刪除。它依 Drive ID 操作雲端項目，在本機以 `os.rename` 搬移。兩端先搬外層，雲端可並行搬移同批互不相依的項目。新增及修改的檔案每個方向各用一次 `rclone copy --files-from-raw`，保留路徑原字串，不另設 `--transfers`。上傳後只重查相關上層資料夾，取得已上傳項目的 Drive ID。每批完成後寫入已收斂的狀態。重跑時比對現況和基準，不用先初始化或還原。
+
+Drive 的變動紀錄可能晚於實際寫入。下一次同步直接從索引讀取本機這次已提交的雲端變動。之後收到同一變動時，依 ID 套用得到相同結果。其他來源的變動若尚未出現在紀錄中，由後續同步處理；引擎不等待也不輪詢。
 
 計畫逐行列出動作、衝突與略過，最後列各類數量。`--dry-run` 不改資料、設定或快取。正式執行時，要刪除才提示；若無終端機或回答否，保留刪除待下次執行。`--force` 略過確認。雲端移到 Drive 垃圾桶，本機直接刪除。一般衝突維持原狀；目錄有排除項時保留目錄，只刪已同步且獲准刪除的子項。衝突和拒絕刪除回傳 3，不阻擋無關動作。
 
@@ -43,7 +45,7 @@ uv run --directory "$PWD" --no-sync -- pytest -q -rs \
   tests/utils/data_sync/test_bisync_live_drive.py::test_bisync_renames_transfers_and_trashes_on_drive
 ```
 
-測試先確認沒有同名項目，再於指定父目錄建立唯一的 `data-sync-live-` 資料夾。它用暫存 checkout、LabData、帳號副本和快取執行雙向同步，不改原帳號檔。同步只寫入新建的資料夾。測試最後透過 Changes API 同步一次雲端改名，確認沒有完整列舉或傳檔。測試結束時，包括斷言失敗時，會按 ID 將該資料夾移到 Drive 垃圾桶。
+測試先確認沒有同名項目，再於指定父目錄建立唯一的 `data-sync-live-` 資料夾。它用暫存 checkout、LabData、帳號副本和快取執行雙向同步，不改原帳號檔。同步只寫入新建的資料夾。測試在自己的同步寫入後立刻再跑。由測試直接寫入 Drive 的變動，最多等 120 秒讓 Changes API 回報，再跑下一次同步。最後一輪確認雲端改名不需完整列舉或傳檔。測試結束時，包括斷言失敗時，會按 ID 將該資料夾移到 Drive 垃圾桶。
 
 ## 預設傳輸範圍的決策
 

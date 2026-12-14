@@ -24,6 +24,7 @@ class CloudScope:
 
     folder_id: str | None  # ID of the scope folder, or None if it does not exist.
     listing: CloudListing  # Live descendants, not including the scope folder.
+    ancestors: Mapping[str, str]  # Indexed folders along PATH, not including the root.
 
 
 def read_cloud_scope(
@@ -36,10 +37,12 @@ def read_cloud_scope(
 ) -> CloudScope:
     """Refresh the index for root_id, then read the validated PATH (None for all).
 
-    Rebuild from a full listing if the index or cursor is missing, the cursor
-    is rejected, or the last full listing is more than 24 hours old. Dry runs
-    do not save the result. Other Drive and state errors propagate, and a
-    missing PATH returns an empty listing.
+    The index includes previous sync batches' writes because Drive may report
+    them later. Apply the latest feed records by ID without waiting for missing
+    changes. Rebuild if the index or cursor is missing, the cursor is rejected,
+    or the last full listing is more than 24 hours old. Dry runs do not save
+    the result. Drive and state errors propagate; a missing PATH returns an
+    empty listing with the known ancestors.
     """
     previous = store.read_cloud_index()
     index = _refresh(drive, root_id, previous)
@@ -155,6 +158,8 @@ def _scope(
     children: Mapping[str, Iterable[CloudItem | SkippedCloudItem]],
 ) -> CloudScope:
     folder_id = root_id
+    ancestors: dict[str, str] = {}
+    path = ""
     for part in prefix.split("/") if prefix is not None else ():
         matches = [
             item.id
@@ -162,10 +167,12 @@ def _scope(
             if isinstance(item, CloudItem) and item.is_dir and item.name == part
         ]
         if not matches:
-            return CloudScope(None, CloudListing((), ()))
+            return CloudScope(None, CloudListing((), ()), ancestors)
         if len(matches) > 1:
             raise DriveError("Drive folder path is ambiguous: duplicate folder names.")
         folder_id = matches[0]
+        path = f"{path}/{part}" if path else part
+        ancestors[path] = folder_id
     items: list[CloudItem] = []
     skipped: list[SkippedCloudItem] = []
     for item in _descendants(folder_id, children):
@@ -173,4 +180,4 @@ def _scope(
             items.append(item)
         else:
             skipped.append(item)
-    return CloudScope(folder_id, CloudListing(tuple(items), tuple(skipped)))
+    return CloudScope(folder_id, CloudListing(tuple(items), tuple(skipped)), ancestors)

@@ -4,14 +4,21 @@ import os
 import sys
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from graphlib import TopologicalSorter
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from . import rclone
 from .cloud_index import CloudScope, read_cloud_scope
-from .drive import CloudItem, CloudListing, DriveAccess, DriveError, DriveRelocation
+from .drive import (
+    CloudItem,
+    CloudListing,
+    DriveAccess,
+    DriveError,
+    DriveRelocation,
+    SkippedCloudItem,
+)
 from .local import LocalScan, is_case_sensitive, scan_local
 from .names import filter_names
 from .plan import Action, SyncPlan, plan_sync
@@ -43,6 +50,10 @@ class _Run:
     listing: CloudListing
     local: LocalScan
     case_sensitive: bool
+    scope_ancestors: Mapping[str, str]
+    pending_cloud: dict[str, CloudItem | SkippedCloudItem | None] = field(
+        default_factory=dict, init=False
+    )
 
     def plan(self, baseline: Mapping[str, StateEntry]) -> SyncPlan:
         return plan_sync(
@@ -62,8 +73,11 @@ class _Run:
         self, changes: StateChanges, baseline: Mapping[str, StateEntry]
     ) -> None:
         self.store.update(
-            self.options.prefix, _keep_pending_ancestors(changes, baseline)
+            self.options.prefix,
+            _keep_pending_ancestors(changes, baseline),
+            cloud_changes=self.pending_cloud,
         )
+        self.pending_cloud.clear()
 
     def cloud_paths(self) -> dict[str, CloudItem]:
         return filter_names(
@@ -79,30 +93,47 @@ class _Run:
             return folders[path]
         parent, _, name = path.rpartition("/")
         prefix = self.options.prefix or ""
-        # A missing PATH may also have missing ancestors outside the listing.
-        existing = (
-            self.drive.resolve_folder(path)
-            if path and prefix.startswith(path + "/")
-            else None
-        )
-        if existing is not None:
-            folders[path] = existing
-            return existing
         parent_id = self.ensure_cloud_folder(parent, folders)
         if path == prefix or prefix.startswith(path + "/"):
-            # The initial listing cannot see the scope itself or its ancestors.
             siblings = self.drive.list_children({parent_id})
+            existing = [
+                item for item in siblings.items if item.name == name and item.is_dir
+            ]
+            indexed = self.scope_ancestors.get(path)
+            if indexed is not None and (
+                len(existing) != 1 or existing[0].id != indexed
+            ):
+                raise DriveError(
+                    f"Drive folder {path!r} changed since the index refresh."
+                )
+            if len(existing) == 1 and path != prefix:
+                folder = existing[0]
+                if indexed is None:
+                    self.recover_cloud_ancestor(folder)
+                folders[path] = folder.id
+                return folder.id
             if any(item.name == name for item in (*siblings.items, *siblings.skipped)):
                 raise DriveError(
                     f"Cannot create Drive folder {path!r}: that name is occupied."
                 )
         created = self.drive.create_folder(parent_id, name)
+        self.pending_cloud[created.id] = created
         folders[path] = created.id
         if path == prefix:
             self.scope_id = created.id
         elif not prefix or path.startswith(prefix + "/"):
             self.listing = replace(self.listing, items=(*self.listing.items, created))
         return created.id
+
+    def recover_cloud_ancestor(self, folder: CloudItem) -> None:
+        if folder.id in self.pending_cloud:
+            return
+        # An unindexed ancestor may have moved in with unreported descendants.
+        # Index that subtree once so later feed replay need not recover it again.
+        listing = self.drive.list_items(folder.id)
+        self.pending_cloud.update(
+            (item.id, item) for item in (folder, *listing.items, *listing.skipped)
+        )
 
     def move(self, actions: list[Action], root_id: str) -> None:
         local_sources: dict[str, str] = {}
@@ -143,17 +174,13 @@ class _Run:
 
     def relocate_cloud(self, changes: list[DriveRelocation]) -> None:
         results = self.drive.relocate_many(changes)
-        succeeded = {
-            change.item_id: change
-            for change, result in zip(changes, results, strict=True)
-            if result.error is None
+        updated = {
+            result.item_id: result.item for result in results if result.item is not None
         }
+        self.pending_cloud.update(updated)
         self.listing = replace(
             self.listing,
-            items=tuple(
-                _relocated(item, succeeded[item.id]) if item.id in succeeded else item
-                for item in self.listing.items
-            ),
+            items=tuple(updated.get(item.id, item) for item in self.listing.items),
         )
         errors = [result.error for result in results if result.error is not None]
         if errors:
@@ -189,6 +216,7 @@ class _Run:
         uploads = [action for action in copies if action.target == "cloud"]
         if uploads and self.scope_id is None and self.options.prefix is not None:
             self.ensure_cloud_folder(self.options.prefix, self.cloud_folders(root_id))
+            self.checkpoint()
         self.copy(uploads, upload=True)
         self.copy(
             [action for action in copies if action.target == "local"], upload=False
@@ -275,6 +303,7 @@ class _Run:
         self.finish_deletions(trashed)
 
     def finish_deletions(self, trashed: set[str]) -> None:
+        self.pending_cloud.update(dict.fromkeys(trashed))
         self.listing = replace(
             self.listing,
             items=tuple(item for item in self.listing.items if item.id not in trashed),
@@ -307,17 +336,14 @@ class _Run:
             raise DriveError(
                 "Drive could not confirm each uploaded file; rerun bisync to check it again."
             )
-        self.listing = replace(
-            self.listing,
-            items=(
-                *(
-                    item
-                    for item in self.listing.items
-                    if (item.parent_id, item.name) not in uploaded
-                ),
-                *matches,
-            ),
-        )
+        retained: list[CloudItem] = []
+        for item in self.listing.items:
+            if (item.parent_id, item.name) in uploaded:
+                self.pending_cloud[item.id] = None
+            else:
+                retained.append(item)
+        self.pending_cloud.update((item.id, item) for item in matches)
+        self.listing = replace(self.listing, items=(*retained, *matches))
 
 
 def _ancestors(path: str) -> Iterable[str]:
@@ -380,14 +406,6 @@ def _move_batches(actions: list[Action]) -> Iterable[tuple[Action, ...]]:
         batch = graph.get_ready()
         yield batch
         graph.done(*batch)
-
-
-def _relocated(item: CloudItem, change: DriveRelocation) -> CloudItem:
-    return replace(
-        item,
-        name=change.name or item.name,
-        parent_id=change.new_parent_id or item.parent_id,
-    )
 
 
 def _action_label(action: Action) -> str:
@@ -459,6 +477,7 @@ def run_bisync(
         scope.listing,
         scan_local(selection.labdata, options.prefix),
         is_case_sensitive(selection.labdata, options.scope),
+        scope.ancestors,
     )
     baseline = run.store.read(options.prefix)
     plan = run.plan(baseline)

@@ -7,11 +7,13 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from time import monotonic, sleep
 from uuid import uuid4
 
 import pytest
 from zcu_tools.utils.data_sync import rclone
 from zcu_tools.utils.data_sync.drive import (
+    CloudItem,
     CloudListing,
     DriveChanges,
     DriveClient,
@@ -125,6 +127,8 @@ def live_drive_pair(
             parent.trash(disposable.id)
 
 
+# The external Changes feed has no delivery signal; poll it only in this live test.
+@pytest.mark.uses_wall_clock
 def test_bisync_renames_transfers_and_trashes_on_drive(
     live_drive_pair: _LiveDrivePair,
     capfd: pytest.CaptureFixture[str],
@@ -144,10 +148,12 @@ def test_bisync_renames_transfers_and_trashes_on_drive(
     assert pair.drive.resolve_folder("original") is None
 
     before = (pair.labdata / "local-rename").stat()
+    token = pair.drive.start_page_token()
     (result,) = pair.drive.relocate_many(
         [DriveRelocation(folder_id, name="drive-rename")]
     )
     assert result.error is None, result.error
+    _wait_for_feed_item(pair, token, "drive-rename", item_id=folder_id)
     assert invoke(pair.checkout, "bisync", "--all") == 0
     assert _RCLONE_START not in capfd.readouterr().err
     assert os.path.samestat(before, (pair.labdata / "drive-rename").stat())
@@ -157,7 +163,9 @@ def test_bisync_renames_transfers_and_trashes_on_drive(
     download = b"created on Drive"
     outgoing = write_file(pair.labdata, "from-local.txt", upload)
     incoming = write_file(pair.checkout.parent, "drive-source.txt", download)
+    token = pair.drive.start_page_token()
     pair.run_rclone("copyto", str(incoming), f"{pair.remote}from-drive.txt")
+    _wait_for_feed_item(pair, token, "from-drive.txt")
     assert invoke(pair.checkout, "bisync", "--all") == 0
     assert (pair.labdata / "from-drive.txt").read_bytes() == download
     (uploaded,) = [
@@ -175,6 +183,30 @@ def test_bisync_renames_transfers_and_trashes_on_drive(
 
     _rename_through_feed(pair, folder_id, monkeypatch)
     assert _RCLONE_START not in capfd.readouterr().err
+
+
+def _wait_for_feed_item(
+    pair: _LiveDrivePair, token: str, name: str, *, item_id: str | None = None
+) -> None:
+    # Only the live test waits for changes made outside the engine.
+    deadline = monotonic() + 120
+    while True:
+        changes = pair.drive.list_changes(token)
+        if any(
+            isinstance(item, CloudItem)
+            and item.parent_id == pair.folder_id
+            and item.name == name
+            and (item_id is None or item.id == item_id)
+            for item in changes.items.values()
+        ):
+            return
+        remaining = deadline - monotonic()
+        if remaining <= 0:
+            pytest.fail(
+                f"Drive Changes did not show {name!r} in the test folder within 120 seconds"
+            )
+        token = changes.next_token
+        sleep(min(2, remaining))
 
 
 def _rename_through_feed(
@@ -197,10 +229,12 @@ def _rename_through_feed(
         return list_items(client, folder)
 
     before = (pair.labdata / "drive-rename").stat()
+    token = pair.drive.start_page_token()
     (result,) = pair.drive.relocate_many(
         [DriveRelocation(folder_id, name="feed-rename")]
     )
     assert result.error is None, result.error
+    _wait_for_feed_item(pair, token, "feed-rename", item_id=folder_id)
     with monkeypatch.context() as patch:
         patch.setattr(DriveClient, "list_changes", record_changes)
         patch.setattr(DriveClient, "list_items", record_listing)

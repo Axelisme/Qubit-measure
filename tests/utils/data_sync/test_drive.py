@@ -505,9 +505,20 @@ def test_relocates_and_trashes_by_id_with_independent_results(
     _queue_token(drive_stub)
 
     def patch(request: _Request) -> tuple[int, object]:
-        if urlsplit(request.path).path.endswith("/denied"):
+        url = urlsplit(request.path)
+        item_id = url.path.rsplit("/", 1)[1]
+        if item_id == "denied":
             return 403, {"error": {"message": _ACCESS_TOKEN}}
-        return 200, {"id": "updated"}
+        body = json.loads(request.body)
+        if "trashed" in body:
+            return 200, {"id": item_id}
+        return 200, _drive_item(
+            item_id,
+            body.get("name", "Original name"),
+            parse_qs(url.query).get("addParents", ["old"])[0],
+            _FOLDER,
+            modifiedTime="2026-12-14T13:00:00.125Z",
+        )
 
     drive_stub.patch = patch
     client = drive_stub.client(config)
@@ -523,12 +534,14 @@ def test_relocates_and_trashes_by_id_with_independent_results(
     results = client.relocate_many(changes)
     client.trash("discarded/child")
 
-    assert results[0] == DriveWriteResult("renamed", None)
     assert results[1].item_id == "denied" and results[1].error is not None
     assert "HTTP 403" in results[1].error and _ACCESS_TOKEN not in results[1].error
-    assert results[2:] == (
-        DriveWriteResult("moved", None),
-        DriveWriteResult("move-only", None),
+    timestamp = 1_797_253_200_125
+    assert tuple(result.item for result in results) == (
+        CloudItem("renamed", "New name", "old", True, None, None, timestamp),
+        None,
+        CloudItem("moved", "Moved and renamed", "new", True, None, None, timestamp),
+        CloudItem("move-only", "Original name", "new", True, None, None, timestamp),
     )
     auth, *patches = drive_stub.requests
     assert auth.path == "/token"
@@ -576,7 +589,8 @@ def test_relocations_run_with_a_bounded_parallel_batch(
                 first_wave_closed = True
                 condition.notify_all()
             active -= 1
-        return 200, {"id": urlsplit(request.path).path.rsplit("/", 1)[1]}
+        item_id = urlsplit(request.path).path.rsplit("/", 1)[1]
+        return 200, _drive_item(item_id, "New name", "parent", _FOLDER)
 
     drive_stub.patch = patch
     changes = [DriveRelocation(f"file-{index}", name="New name") for index in range(24)]
@@ -584,7 +598,12 @@ def test_relocations_run_with_a_bounded_parallel_batch(
 
     assert peak == 16
     assert results == tuple(
-        DriveWriteResult(change.item_id, None) for change in changes
+        DriveWriteResult(
+            change.item_id,
+            None,
+            CloudItem(change.item_id, "New name", "parent", True, None, None, None),
+        )
+        for change in changes
     )
     assert [req.path for req in drive_stub.requests if req.method == "POST"] == [
         "/token"
