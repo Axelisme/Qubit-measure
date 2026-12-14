@@ -111,7 +111,7 @@ accepts `k` (linewidth multiplier, default `49.59`) and `minimum_rate_per_ns`
 enter the evolution model identity.
 ADC still receives the total directional rates. A segment Stark shift retains
 the original groups without rechecking the shifted transition frequencies.
-Idle `t4`, `dop853` (CPU and OpenCL), and `t6` apply common-bath coherence transfer.
+Idle `t4`, `adiabatic_map`, `dop853` (CPU and OpenCL) and `t6` apply common-bath coherence transfer.
 Unmigrated secular families still use only the directional and pure rates.
 
 `FluxTrack` carries one source slot across all template points in ns/GHz/rad.
@@ -145,14 +145,12 @@ nonzero-carrier flux supplies a continuous waveform. No-drive motion rows use
 no-drive park row uses `t4`, even within a sequence that has continuous ramps.
 There is no separate sudden/adiabatic setting.
 
-`adiabatic_map` preserves instantaneous ordered eigenstate populations, even
-when the quantized row bath has nonzero transition rates. Those rates only
-contribute coherence decay on this route. Neglecting population relaxation on
-a ramp is reasonable only when the ramp is much shorter than T1. Ramps near T1
-underestimate relaxation. A T1 reset therefore needs an actual constant park
-row routed to `t4`; a filtered tail or an entirely `adiabatic_map` sequence does
-not establish reset. The caller must also allow return-to-DC settling before
-terminal readout, whose model remains fixed at DC.
+`adiabatic_map` relaxes ordered populations and includes coherence decay and
+transfer at the quantized row bath. It retains dynamical and geometric phases
+from the waveform and omits nonadiabatic transitions. A ramp or filtered tail
+can contribute to reset, but it is not a hold at the park bath. The caller must
+also allow return-to-DC settling before terminal readout, whose model remains
+fixed at DC.
 
 The exact flux expansion is exact only inside the retained fixed-DC subspace.
 It does not restore states discarded by local or joint projection. Users must

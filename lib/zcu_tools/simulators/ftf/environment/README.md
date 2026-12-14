@@ -556,11 +556,10 @@ Ideal constant baseband platforms with zero tau and no distortion omit the
 continuous waveform. Without microwaves they use `t4`, with sudden basis changes
 between levels. Filtered or varying sampled envelopes provide a continuous
 waveform. Without microwaves, continuous varying spans use `adiabatic_map`.
-It preserves instantaneous eigenstate populations even when the row bath has
-nonzero rates. Those rates affect coherence decay only; this kernel models no
-interlevel transitions. The engine does not check the adiabatic condition.
-Neglecting population relaxation on a ramp is reasonable only when the ramp is
-much shorter than T1. A ramp near T1 underestimates relaxation on this route.
+The kernel applies population relaxation, coherence decay and common-bath
+coherence transfer at each row's quantized flux level. It keeps the dynamical
+and geometric phases from the continuous waveform. It does not model
+nonadiabatic transitions or check the physical adiabatic condition.
 With microwaves, continuous flux rows use [Evolution's `flux_dop853`](../../../simulate/evolution/README.md#flux-dop853).
 It integrates the continuous `H(flux(t))` with a fixed secular bath for each row
 at that row's quantized flux level. There is no separate sudden/adiabatic switch.
@@ -581,19 +580,18 @@ range nor device reset fidelity is certified.
 A reset sequence ramps to a park flux, holds there, returns to the snapshot DC,
 and starts terminal readout after the return. Disable drift when comparing hold
 times. Compute park Gibbs weights from `JointModel.eigensystem(park_flux)` at the
-configured temperature. Adiabatic return maps those energy-index populations
-back to DC. It does not rethermalize them to the DC Gibbs state.
+configured temperature. Adiabatic return follows the ordered energy labels
+back to DC. Relaxation can change their populations during the return; the
+change depends on the bath rates and time spent at each row's flux level.
 
-In the no-microwave sequence here, population relaxation occurs during a truly
-constant park span routed to `t4`, not during the continuous `adiabatic_map`
-ramps. In a two-state model, that constant hold approaches park equilibrium with
+The continuous `adiabatic_map` ramps can contribute to reset. A truly constant
+park span uses `t4`. In a two-state model, that hold approaches park equilibrium with
 `T1 = 1 / (rates[0,1] + rates[1,0])`. Read `rates_per_ns` from the secular
 model at the park level to include both intrinsic and Purcell rates.
 A larger park gap alone does not guarantee a shorter T1. Check the rates too.
-A filtered waveform routed entirely through `adiabatic_map` is not a T1 reset.
-A filter tail that has not formed a constant plateau does not guarantee reset.
-Callers must check the actual routing and allow settling into a constant park
-span, as well as settling back to DC before readout. The planner separates
+A filter tail can relax populations, but it is not a hold at the park bath.
+To use the park-equilibrium estimate, allow settling into a constant park span.
+Allow settling back to DC before DC readout. The planner separates
 constant plateaus at the sampled waveform's motion boundaries. A merged row
 that still contains motion can remain `adiabatic_map` even if its quantized
 level is constant.
@@ -602,8 +600,8 @@ level is constant.
 `plan_template` and `routing.evolve`, observing the density at terminal readout
 start. Long constant holds approach park Gibbs populations after adiabatic
 return. The constant-envelope control instead returns a basis-rotated park
-density through sudden steps. These checks verify the mapping semantics and
-constant-hold relaxation, including line delays between waveform samples.
+density through sudden steps. These checks verify energy-label following and constant-hold relaxation with
+ramp relaxation present, including line delays between waveform samples.
 The short ramps do not establish physical adiabaticity. These small-model checks
 also do not certify local/retained-level convergence, ADC reset fidelity, or
 large-excursion device accuracy.

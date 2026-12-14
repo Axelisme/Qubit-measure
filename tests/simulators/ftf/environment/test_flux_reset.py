@@ -1,7 +1,7 @@
 """Reset physics through synthetic program templates and the public FTF/Engine seam.
 
-These two-state checks validate existing flux wiring, not basis convergence or
-nonadiabatic accuracy for a physical device. No production behavior is added.
+These two-state checks validate flux reset and park relaxation, not basis
+convergence or nonadiabatic accuracy for a physical device.
 """
 
 import numpy as np
@@ -151,11 +151,13 @@ def test_cosine_reset_long_hold_approaches_park_gibbs_above_dc_equilibrium() -> 
     holds = 2 * np.rint(np.array([0.0, 1.0, 12.0]) * park_t1_ns / 2)
     densities = [evolve_reset(settings, facts, float(hold)) for hold in holds]
     ground = np.array([rho[0, 0].real for rho in densities])
-    # For two populations, p0(t)=pG+(p0(0)-pG)*exp(-t/T1).
-    expected = weights[0] + (dc_ground - weights[0]) * np.exp(-holds / park_t1_ns)
-    # Absolute population tolerance includes ramp/bath discretization, not just
-    # the 1e-3 default engine budget. This is not a large-excursion accuracy claim.
-    np.testing.assert_allclose(ground, expected, atol=5e-3, rtol=0)
+    # Both ramps can relax the state. The same return ramp applies an affine
+    # population map after each hold, so it does not change the park time
+    # constant measured between the no-hold and long-hold endpoints.
+    expected_short = ground[-1] + (ground[0] - ground[-1]) * np.exp(
+        -holds[1] / park_t1_ns
+    )
+    assert ground[1] == pytest.approx(expected_short, abs=5e-3)
     assert np.all(np.diff(ground) > 0.05)
     assert ground[-1] > dc_ground + 0.2
     assert ground[-1] == pytest.approx(weights[0], abs=5e-3)
@@ -205,7 +207,7 @@ def test_sudden_reset_returns_rotated_park_gibbs_not_adiabatic_populations() -> 
     flux[0] = 0.4
     _, vectors = facts.joint.eigensystem(flux)
     # Long sudden holds thermalize in the park basis. The instantaneous return
-    # projects that density onto DC, rather than preserving energy-index labels.
+    # projects that density onto DC instead of following the energy labels.
     sudden_prediction = (vectors * weights) @ vectors.conj().T
     np.testing.assert_allclose(sudden, sudden_prediction, atol=2e-3, rtol=0)
     assert ramped[0, 0].real == pytest.approx(weights[0], abs=5e-3)

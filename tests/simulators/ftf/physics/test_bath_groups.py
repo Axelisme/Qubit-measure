@@ -286,3 +286,45 @@ def test_ftf_builder_groups_transfer_coherence_during_a_drive(
         reference = converged_reference(source, timeline)
     assert result.paths.segments_by_kernel == {"dop853": 2}
     np.testing.assert_allclose(result.densities, reference.density, rtol=0, atol=1e-5)
+
+
+def test_ftf_builder_groups_relax_and_transfer_coherence_on_undriven_flux(
+    synthetic_bath: ftf.JointModel, resonators: tuple[ftf.Resonator, ftf.Resonator]
+) -> None:
+    joint = synthetic_bath
+    with (
+        closing(ftf.model_source(joint, (), resonators=resonators)) as source,
+        closing(evolution.Engine(1, backend="cpu")) as engine,
+    ):
+        group = max(
+            source.model(_DC).coherence_groups,
+            key=lambda lines: abs(lines[0][2] * lines[1][2]),
+        )
+        (target_i, source_i, _), (target_j, source_j, _) = group[:2]
+        state = np.zeros(4, dtype=complex)
+        state[[source_i, source_j]] = 1 / np.sqrt(2)
+        initial = np.outer(state, state.conj())
+        duration = 2.7
+        # This small excursion exercises the exact FTF waveform expansion
+        # without making the independent solution sensitive to nonadiabaticity.
+        endpoint = joint.dc_flux + np.array([4e-5, 0.0, 0.0])
+        timeline = evolution.TimelineBatch(
+            np.array([0]),
+            (),
+            evolution.FluxSchedule(np.array([0, 1]), np.zeros(1), np.array([_DC])),
+            np.array([duration]),
+            flux_waveform=evolution.FluxWaveform(
+                np.array([0, 2]),
+                np.array([0, duration]),
+                np.stack([joint.dc_flux, endpoint]),
+            ),
+            initial_densities=initial[None],
+        )
+        result = routing.evolve(
+            engine, source, (timeline,), families=("adiabatic_map",)
+        )
+        reference = converged_reference(source, timeline)
+    assert result.paths.segments_by_kernel == {"adiabatic_map": 1}
+    assert abs(reference.density[0, target_i, target_j]) > 2e-3
+    assert np.max(np.abs(np.diag(reference.density[0] - initial))) > 2e-3
+    np.testing.assert_allclose(result.densities, reference.density, rtol=0, atol=2e-3)

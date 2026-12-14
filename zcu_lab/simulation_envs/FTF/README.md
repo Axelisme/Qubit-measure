@@ -116,7 +116,7 @@ MCP 先呼叫 `predictor.list_files` 發現檔案，再使用
 
 FTF 的 `DriveLine.operator: flux` 仍只在 DC 附近線性化。Fast-flux 線的校準與該小訊號算符分開，數值接線與限制見 [FTF 契約](../../../lib/zcu_tools/simulators/ftf/environment/README.md)。未綁定 generator 沿用既有處理。採用新樣板時請保留自己的工作副本，逐欄核對，不覆寫尚未保存的本機調整。
 
-無微波的連續 flux motion 走 `adiabatic_map`，即使 bath 含 rates 也保持 populations，只衰減 coherence。只有 ramp 遠短於 T1 才能忽略這項近似，接近 T1 的 ramp 會低估弛豫。T1 reset 須有真正 constant park row 走 `t4`，不把 filter tail 視為 constant hold。物理 adiabatic 條件與 native／local／retained-level 收斂另需驗證。DAC 取樣、flux 量化、其他路由與 DC readout settling 限制見 [Flux lines 指南](field-guide.md#flux-lines序列內磁通校準與濾波)。
+無微波的連續 flux motion 走 `adiabatic_map`。每列依量化 flux level 的浴計算布居弛豫、相干衰減與轉移，不建模非絕熱躍遷。Ramp 和 filter tail 能促成 reset，但不是固定 park 浴下的停留。固定 park row 走 `t4`，長停留可趨近 park Gibbs 布居。物理 adiabatic 條件與 native／local／retained-level 收斂另需驗證。DAC 取樣、flux 量化、其他路由與 DC readout settling 限制見 [Flux lines 指南](field-guide.md#flux-lines序列內磁通校準與濾波)。
 
 啟動腳本會執行 Python，只載入可信來源。修改腳本或 YAML 後須重啟 GUI。腳本失敗時，GUI 保留已完成操作並顯示腳本位置與錯誤，不自動改跑預設腳本。
 
