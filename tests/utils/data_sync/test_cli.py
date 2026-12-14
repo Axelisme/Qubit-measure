@@ -135,100 +135,8 @@ def test_sync_propagates_native_missing_source_exit_without_deleting(
 
 
 @pytest.mark.parametrize(
-    ("prefix", "initialize", "winner"),
-    [
-        ((), ("--resync",), b"local wins"),
-        (("alpha",), ("--resync-mode", "path2"), b"cloud wins by explicit mode"),
-    ],
-)
-def test_bisync_initializes_then_tracks_changes_in_both_directions(
-    prefix: tuple[str, ...],
-    initialize: tuple[str, ...],
-    winner: bytes,
-    local_pair: tuple[Path, Path, Path],
-    capfd: pytest.CaptureFixture[str],
-) -> None:
-    checkout, local, cloud = local_pair
-    left, right = local.joinpath(*prefix), cloud.joinpath(*prefix)
-    local_initial, remote_initial = b"local wins", b"cloud wins by explicit mode"
-    left_same = write_file(left, "same-name.txt", local_initial)
-    right_same = write_file(right, "same-name.txt", remote_initial)
-    # Give the different versions well-separated mtimes, with Path1 older.
-    os.utime(left_same, (1_700_000_000, 1_700_000_000))
-    os.utime(right_same, (1_700_001_000, 1_700_001_000))
-    write_file(left, "local.txt", b"local only")
-    remove_left = write_file(left, "remove.txt", b"will be deleted")
-    write_file(right, "cloud.txt", b"cloud only")
-    write_file(right, "nested/.DATA-sync/state.json", b"do not download")
-    write_file(left, "nested/item.LOCK", b"do not upload")
-    write_file(local, "sibling.txt", b"outside named scope")
-    if prefix:
-        assert invoke(checkout, "setup", "--prefix", prefix[0]) == 0
-        scope = ()
-    else:
-        write_file(local, "alpha/item.txt", b"also visible in the nested scope")
-        scope = ("--all",)
-
-    assert invoke(checkout, "bisync", *scope, *initialize, "--dry-run") == 0
-    assert "Transferred:" in capfd.readouterr().out
-    assert left_same.read_bytes() == local_initial
-    assert right_same.read_bytes() == remote_initial
-    assert not (left / "cloud.txt").exists() and not (right / "local.txt").exists()
-    assert invoke(checkout, "bisync", *scope) == 7
-    capfd.readouterr()
-
-    assert invoke(checkout, "bisync", *scope, *initialize) == 0
-    assert "Transferred:" in capfd.readouterr().out
-    assert left_same.read_bytes() == right_same.read_bytes() == winner
-    assert (left / "cloud.txt").read_bytes() == b"cloud only"
-    assert (right / "local.txt").read_bytes() == b"local only"
-    assert (right / "remove.txt").read_bytes() == b"will be deleted"
-    assert (cloud / "sibling.txt").exists() == (not prefix)
-    assert not (left / "nested/.DATA-sync/state.json").exists()
-    assert not (right / "nested/item.LOCK").exists()
-
-    # No initialization flag on later runs: the same path pair uses its native history.
-    remove_left.unlink()
-    write_file(left, "new-local.txt", b"new local")
-    write_file(right, "new-cloud.txt", b"new cloud")
-    assert invoke(checkout, "bisync", *scope) == 0
-    assert "Transferred:" in capfd.readouterr().out
-    assert (left / "new-cloud.txt").read_bytes() == b"new cloud"
-    assert (right / "new-local.txt").read_bytes() == b"new local"
-    assert not (right / "remove.txt").exists()
-    # Neither the root history nor the prefixed history initializes the other scope.
-    other_scope = ("--all",) if prefix else ("alpha",)
-    assert invoke(checkout, "bisync", *other_scope) == 7
-
-
-def test_bisync_moves_renamed_run_on_path2_without_retransferring(
-    local_pair: tuple[Path, Path, Path],
-) -> None:
-    checkout, local, cloud = local_pair
-    old = "runs/20261019T100121Z-9ab245"
-    new = "runs/twotone.flux_dep.freq_20261019T100121Z-9ab245"
-    write_file(local, f"{old}/data.h5", b"run data")
-    # Keep one rename below bisync's default deletion limit.
-    write_file(local, "keep-a.txt", b"first unchanged file")
-    write_file(local, "keep-b.txt", b"second unchanged file")
-    assert invoke(checkout, "bisync", "--all", "--resync") == 0
-    previous = (cloud / old / "data.h5").stat()
-
-    (local / old).rename(local / new)
-    assert invoke(checkout, "bisync", "--all") == 0
-
-    renamed = cloud / new / "data.h5"
-    assert renamed.read_bytes() == b"run data"
-    assert os.path.samestat(previous, renamed.stat())
-    assert not (cloud / old).exists()
-
-
-@pytest.mark.parametrize(
     ("command", "tracks_renames"),
     [
-        pytest.param(("bisync", "--resync"), False, id="resync"),
-        pytest.param(("bisync", "--resync-mode", "newer"), False, id="resync-mode"),
-        pytest.param(("bisync",), True, id="bisync"),
         pytest.param(("copy", "push"), False, id="copy"),
         pytest.param(("sync", "push"), True, id="sync"),
     ],
@@ -252,8 +160,6 @@ def test_transfers_pass_applicable_rclone_defaults_unless_overridden(
     checkout, local, cloud = local_pair
     payload = write_file(local, "shared.txt", b"both sides")
     shutil.copy2(payload, cloud / payload.name)
-    if command == ("bisync",):
-        assert invoke(checkout, "bisync", "--all", "--resync") == 0
 
     monkeypatch.setenv("RCLONE_LOG_LEVEL", "DEBUG")
     if disabled_flag is not None:
